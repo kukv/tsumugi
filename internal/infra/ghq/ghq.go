@@ -8,11 +8,14 @@ import (
 	"os/exec"
 	"strings"
 
+	"github.com/kukv/tsumugi/internal/app/workspace"
 	"github.com/kukv/tsumugi/internal/domain/fspath"
 	"github.com/kukv/tsumugi/internal/domain/repo"
 )
 
 type Ghq struct{}
+
+var _ workspace.Ghq = Ghq{}
 
 func run(ctx context.Context, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, "ghq", args...) //nolint:gosec // 引数は呼び出し側が固定で渡す

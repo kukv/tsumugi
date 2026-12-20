@@ -1,0 +1,223 @@
+package task
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/kukv/tsumugi/internal/domain"
+	"github.com/kukv/tsumugi/internal/domain/agent"
+	"github.com/kukv/tsumugi/internal/domain/branch"
+	"github.com/kukv/tsumugi/internal/domain/fspath"
+	"github.com/kukv/tsumugi/internal/domain/repo"
+	"github.com/kukv/tsumugi/internal/domain/task"
+	"github.com/kukv/tsumugi/internal/domain/workspace"
+)
+
+// WorkspaceFinder はワークスペースを名前で引く。
+type WorkspaceFinder interface {
+	Find(ctx context.Context, name workspace.Name) (workspace.Workspace, error)
+}
+
+// Stopper はエージェントのプロセスを止める。実装は session.Manager。
+type Stopper interface {
+	Stop(ctx context.Context, id agent.ID) error
+}
+
+// TimelineDeleter はエージェントの記録を消す。
+type TimelineDeleter interface {
+	Delete(ctx context.Context, id agent.ID) error
+}
+
+// Dirs はディレクトリの操作。app で os を直接呼ばず、ここを通す。実装は infra/workspacedir に置く。
+type Dirs interface {
+	Exists(ctx context.Context, dir fspath.Abs) (bool, error)
+	RemoveAll(ctx context.Context, dir fspath.Abs) error
+}
+
+// NeedBaseError はデフォルトブランチが分からず、利用者に選んでもらう必要があることを表す。
+type NeedBaseError struct {
+	Candidates []branch.Name
+}
+
+func (e *NeedBaseError) Error() string { return "デフォルトブランチを選んでください" }
+
+func (e *NeedBaseError) Unwrap() error { return domain.ErrConflict }
+
+type CreateInput struct {
+	Workspace workspace.Name
+	Name      branch.Name
+	Repo      repo.Path
+	Base      branch.Name // IsZero なら自動(デフォルトブランチ)
+}
+
+type Deps struct {
+	Tasks      Repository
+	Workspaces WorkspaceFinder
+	Git        Git
+	Dirs       Dirs
+	GhqRoot    fspath.Abs
+	Stopper    Stopper
+	Timeline   TimelineDeleter
+	NewTaskID  func() task.ID
+	NewAgentID func() agent.ID
+}
+
+// Service はタスクのユースケース。
+type Service struct {
+	d Deps
+}
+
+func NewService(d Deps) *Service { return &Service{d: d} }
+
+func (s *Service) List(ctx context.Context) ([]task.Task, error) {
+	return s.d.Tasks.List(ctx)
+}
+
+// Create はソロのタスクを作る。worktree を作ったあとに失敗したら、作ったものを片づけてからエラーを返す。
+func (s *Service) Create(ctx context.Context, in CreateInput) (task.Task, error) {
+	ws, err := s.d.Workspaces.Find(ctx, in.Workspace)
+	if err != nil {
+		return task.Task{}, err
+	}
+	repoDir := s.d.GhqRoot.Join(in.Repo.String())
+	if err := s.d.Git.Fetch(ctx, repoDir); err != nil {
+		return task.Task{}, err
+	}
+	base, err := s.resolveBase(ctx, repoDir, in.Base)
+	if err != nil {
+		return task.Task{}, err
+	}
+	exists, err := s.d.Git.BranchExists(ctx, repoDir, in.Name)
+	if err != nil {
+		return task.Task{}, err
+	}
+	if exists {
+		return task.Task{}, fmt.Errorf("%w: 同じ名前のブランチがすでにあります: %s", domain.ErrConflict, in.Name)
+	}
+	taskDir := task.DirFor(ws, in.Name)
+	taken, err := s.d.Dirs.Exists(ctx, taskDir)
+	if err != nil {
+		return task.Task{}, err
+	}
+	if taken {
+		return task.Task{}, fmt.Errorf("%w: 同じ名前のタスクのディレクトリがすでにあります: %s", domain.ErrConflict, taskDir)
+	}
+	agentName, err := agent.NewName(in.Repo.Name())
+	if err != nil {
+		return task.Task{}, err
+	}
+	worktree := taskDir.Join(in.Repo.Name())
+	if err := s.d.Git.AddDetachedWorktree(ctx, repoDir, worktree, base); err != nil {
+		// git が親のディレクトリだけ作って失敗することがあるので、再試行できるよう消す
+		return task.Task{}, errors.Join(err, s.d.Dirs.RemoveAll(context.WithoutCancel(ctx), taskDir))
+	}
+	t, err := s.createTask(ctx, ws, in, agentName, repoDir, worktree, base)
+	if err != nil {
+		return task.Task{}, errors.Join(err, s.cleanup(context.WithoutCancel(ctx), repoDir, worktree, taskDir))
+	}
+	return t, nil
+}
+
+// resolveBase は base を決める。指定がなければデフォルトブランチを引き、分からなければ候補を添えて NeedBaseError を返す。
+func (s *Service) resolveBase(ctx context.Context, repoDir fspath.Abs, base branch.Name) (branch.Name, error) {
+	if !base.IsZero() {
+		return base, nil
+	}
+	def, err := s.d.Git.DefaultBranch(ctx, repoDir)
+	if err == nil {
+		return def, nil
+	}
+	if !errors.Is(err, domain.ErrNotFound) {
+		return branch.Name{}, err
+	}
+	candidates, err := s.d.Git.RemoteBranches(ctx, repoDir)
+	if err != nil {
+		return branch.Name{}, err
+	}
+	return branch.Name{}, &NeedBaseError{Candidates: candidates}
+}
+
+func (s *Service) createTask(ctx context.Context, ws workspace.Workspace, in CreateInput, name agent.Name, repoDir, worktree fspath.Abs, base branch.Name) (task.Task, error) {
+	if err := s.d.Git.SwitchCreate(ctx, worktree, in.Name); err != nil {
+		return task.Task{}, err
+	}
+	a := agent.New(s.d.NewAgentID(), name, in.Repo, repoDir, worktree, in.Name, base)
+	t := task.CreateSolo(s.d.NewTaskID(), ws, in.Name, a)
+	if err := s.d.Tasks.Save(ctx, t); err != nil {
+		return task.Task{}, err
+	}
+	return t, nil
+}
+
+func (s *Service) cleanup(ctx context.Context, repoDir, worktree, taskDir fspath.Abs) error {
+	return errors.Join(
+		s.d.Git.RemoveWorktree(ctx, repoDir, worktree, true),
+		s.d.Dirs.RemoveAll(ctx, taskDir),
+	)
+}
+
+func (s *Service) dirtiness(ctx context.Context, t task.Task) (map[agent.ID]task.Dirtiness, error) {
+	d := make(map[agent.ID]task.Dirtiness, len(t.Agents))
+	for _, a := range t.Agents {
+		dirt, err := s.d.Git.Dirtiness(ctx, a.Worktree)
+		if err != nil {
+			return nil, err
+		}
+		d[a.ID] = dirt
+	}
+	return d, nil
+}
+
+// CheckClose はタスクを閉じるのを妨げるエージェントを返す。
+func (s *Service) CheckClose(ctx context.Context, id task.ID) ([]task.Blocker, error) {
+	t, err := s.d.Tasks.Find(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	d, err := s.dirtiness(ctx, t)
+	if err != nil {
+		return nil, err
+	}
+	return t.Blockers(d), nil
+}
+
+// Close はタスクを閉じる。未コミット・未 push があれば何も消さずに ErrConflict を返す。
+func (s *Service) Close(ctx context.Context, id task.ID) error {
+	t, err := s.d.Tasks.Find(ctx, id)
+	if err != nil {
+		return err
+	}
+	d, err := s.dirtiness(ctx, t)
+	if err != nil {
+		return err
+	}
+	if err := t.RequireClosable(d); err != nil {
+		return err
+	}
+	for _, a := range t.Agents {
+		if err := s.d.Stopper.Stop(ctx, a.ID); err != nil {
+			return err
+		}
+		if err := s.d.Git.RemoveWorktree(ctx, a.RepoDir, a.Worktree, false); err != nil {
+			return err
+		}
+	}
+	if err := s.d.Dirs.RemoveAll(ctx, t.Dir); err != nil {
+		return err
+	}
+	for _, a := range t.Agents {
+		if _, err := s.d.Git.DeleteBranchIfMerged(ctx, a.RepoDir, a.Branch, a.Base); err != nil {
+			return err
+		}
+	}
+	if err := s.d.Tasks.Delete(ctx, t.ID); err != nil {
+		return err
+	}
+	for _, a := range t.Agents {
+		if err := s.d.Timeline.Delete(ctx, a.ID); err != nil {
+			return err
+		}
+	}
+	return nil
+}

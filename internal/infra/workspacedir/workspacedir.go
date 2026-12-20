@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	apptask "github.com/kukv/tsumugi/internal/app/task"
+	appworkspace "github.com/kukv/tsumugi/internal/app/workspace"
 	"github.com/kukv/tsumugi/internal/domain"
 	"github.com/kukv/tsumugi/internal/domain/fspath"
 	"github.com/kukv/tsumugi/internal/domain/repo"
@@ -20,6 +22,11 @@ import (
 type Dirs struct {
 	Root, GhqRoot fspath.Abs
 }
+
+var (
+	_ appworkspace.Dirs = Dirs{}
+	_ apptask.Dirs      = Dirs{}
+)
 
 // Scan は Root 直下の各ディレクトリをワークスペースとして返す。
 // 中のシンボリックリンクの実パスが GhqRoot の実パスの下にあれば、そのリポジトリを Repos に入れる。

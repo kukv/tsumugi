@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	apptask "github.com/kukv/tsumugi/internal/app/task"
 	"github.com/kukv/tsumugi/internal/domain"
 	"github.com/kukv/tsumugi/internal/domain/branch"
 	"github.com/kukv/tsumugi/internal/domain/fspath"
@@ -25,6 +26,8 @@ type Git struct {
 }
 
 func New() *Git { return &Git{gh: ghDefaultBranch} }
+
+var _ apptask.Git = (*Git)(nil)
 
 func ghDefaultBranch(ctx context.Context, dir fspath.Abs) (string, error) {
 	cmd := exec.CommandContext(ctx, "gh", "repo", "view", "--json", "defaultBranchRef", "-q", ".defaultBranchRef.name")
