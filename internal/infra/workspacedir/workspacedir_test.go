@@ -1,0 +1,146 @@
+package workspacedir
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/kukv/tsumugi/internal/domain"
+	"github.com/kukv/tsumugi/internal/domain/fspath"
+	"github.com/kukv/tsumugi/internal/domain/workspace"
+)
+
+func abs(t *testing.T, p string) fspath.Abs {
+	t.Helper()
+	a, err := fspath.NewAbs(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return a
+}
+
+func wsName(t *testing.T, s string) workspace.Name {
+	t.Helper()
+	n, err := workspace.NewName(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func mkdir(t *testing.T, p string) {
+	t.Helper()
+	if err := os.MkdirAll(p, 0o755); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestScanWorkspaces(t *testing.T) {
+	base := t.TempDir()
+	realGhq := filepath.Join(base, "real-ghq")
+	mkdir(t, filepath.Join(realGhq, "github.com", "o", "a"))
+	mkdir(t, filepath.Join(realGhq, "github.com", "o", "b"))
+	outside := filepath.Join(base, "outside")
+	mkdir(t, outside)
+	// GhqRoot 自体がシンボリックリンク越し
+	linkedGhq := filepath.Join(base, "ghq")
+	if err := os.Symlink(realGhq, linkedGhq); err != nil {
+		t.Fatal(err)
+	}
+
+	root := filepath.Join(base, "workspaces")
+	ws := filepath.Join(root, "work")
+	mkdir(t, ws)
+	mkdir(t, filepath.Join(root, "empty"))
+	if err := os.WriteFile(filepath.Join(root, "stray.txt"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// 実パスで張ったリンクと、GhqRoot 側のパスで張ったリンク
+	if err := os.Symlink(filepath.Join(realGhq, "github.com", "o", "a"), filepath.Join(ws, "a")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(linkedGhq, "github.com", "o", "b"), filepath.Join(ws, "b")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(ws, "out")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(ws, "file.txt"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	mkdir(t, filepath.Join(ws, "tasks"))
+
+	d := Dirs{Root: abs(t, root), GhqRoot: abs(t, linkedGhq)}
+	got, err := d.Scan(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 {
+		t.Fatalf("got %+v", got)
+	}
+	byName := map[string]workspace.Workspace{}
+	for _, w := range got {
+		byName[w.Name.String()] = w
+	}
+	w := byName["work"]
+	if len(w.Repos) != 2 || w.Repos[0].String() != "github.com/o/a" || w.Repos[1].String() != "github.com/o/b" {
+		t.Fatalf("repos: %v", w.Repos)
+	}
+	if w.Dir.String() != ws {
+		t.Fatalf("dir: %v", w.Dir)
+	}
+	if e, ok := byName["empty"]; !ok || len(e.Repos) != 0 {
+		t.Fatalf("empty: %+v", e)
+	}
+}
+
+func TestScanMissingRootIsEmpty(t *testing.T) {
+	d := Dirs{Root: abs(t, filepath.Join(t.TempDir(), "none")), GhqRoot: abs(t, t.TempDir())}
+	got, err := d.Scan(context.Background())
+	if err != nil || got == nil || len(got) != 0 {
+		t.Fatalf("got %#v %v", got, err)
+	}
+}
+
+func TestCreateWorkspaceDir(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "workspaces")
+	d := Dirs{Root: abs(t, root), GhqRoot: abs(t, t.TempDir())}
+	dir, err := d.Create(context.Background(), wsName(t, "work"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dir.String() != filepath.Join(root, "work") {
+		t.Fatalf("got %v", dir)
+	}
+	if fi, err := os.Stat(dir.String()); err != nil || !fi.IsDir() {
+		t.Fatalf("作られていない: %v", err)
+	}
+	if _, err := d.Create(context.Background(), wsName(t, "work")); !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestExistsAndRemoveAll(t *testing.T) {
+	base := t.TempDir()
+	d := Dirs{Root: abs(t, base), GhqRoot: abs(t, base)}
+	dir := abs(t, filepath.Join(base, "x"))
+	ctx := context.Background()
+	if ok, err := d.Exists(ctx, dir); err != nil || ok {
+		t.Fatalf("無いはず: %v %v", ok, err)
+	}
+	mkdir(t, filepath.Join(dir.String(), "sub"))
+	if ok, err := d.Exists(ctx, dir); err != nil || !ok {
+		t.Fatalf("あるはず: %v %v", ok, err)
+	}
+	if err := d.RemoveAll(ctx, dir); err != nil {
+		t.Fatal(err)
+	}
+	if ok, _ := d.Exists(ctx, dir); ok {
+		t.Fatal("消えていない")
+	}
+	if err := d.RemoveAll(ctx, dir); err != nil {
+		t.Fatalf("無いものを消してもエラーにしない: %v", err)
+	}
+}
