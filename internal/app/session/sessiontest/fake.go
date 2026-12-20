@@ -1,0 +1,277 @@
+// Package sessiontest は app/session のテスト用のフェイク。Manager は別の goroutine からも呼ぶので、どれも mutex で守る。
+package sessiontest
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/kukv/tsumugi/internal/app/session"
+	"github.com/kukv/tsumugi/internal/domain"
+	"github.com/kukv/tsumugi/internal/domain/agent"
+	"github.com/kukv/tsumugi/internal/domain/fspath"
+	"github.com/kukv/tsumugi/internal/domain/task"
+	"github.com/kukv/tsumugi/internal/domain/timeline"
+)
+
+// Adapter は session.Adapter のフェイク。Start のたびに新しい Process を作り、指定と一緒に記録する。
+type Adapter struct {
+	mu    sync.Mutex
+	opts  []session.StartOptions
+	procs []*Process
+}
+
+func (a *Adapter) Start(_ context.Context, opts session.StartOptions) (session.Process, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	p := NewProcess()
+	a.opts = append(a.opts, opts)
+	a.procs = append(a.procs, p)
+	return p, nil
+}
+
+// TerminalArgv は Resume と Cwd を並べた、見分けのつく引数を返す。
+func (a *Adapter) TerminalArgv(opts session.StartOptions) []string {
+	return []string{"claude", "--resume", opts.Resume.String(), "--cwd", opts.Cwd.String()}
+}
+
+// Starts は Start に渡された指定を順に返す。
+func (a *Adapter) Starts() []session.StartOptions {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return slices.Clone(a.opts)
+}
+
+// Last は最後に起動した Process を返す。まだなければ nil。
+func (a *Adapter) Last() *Process {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if len(a.procs) == 0 {
+		return nil
+	}
+	return a.procs[len(a.procs)-1]
+}
+
+// Response は RespondPermission への 1 回の呼び出し。
+type Response struct {
+	RequestID   string
+	Allow       bool
+	Input       json.RawMessage
+	DenyMessage string
+}
+
+// Process は session.Process のフェイク。Emit で記録を流し込み、Close か Stop で Events を閉じる。
+type Process struct {
+	emitMu sync.Mutex // Emit と Close を直列にし、閉じたあとの Emit を捨てる
+	events chan timeline.Event
+	once   sync.Once
+	closed chan struct{}
+
+	mu         sync.Mutex
+	sent       []string
+	interrupts int
+	responses  []Response
+	stops      int
+}
+
+func NewProcess() *Process {
+	return &Process{events: make(chan timeline.Event, 64), closed: make(chan struct{})}
+}
+
+func (p *Process) Events() <-chan timeline.Event { return p.events }
+
+// Emit は記録を 1 件流す。閉じたあとは捨てる。
+func (p *Process) Emit(ev timeline.Event) {
+	p.emitMu.Lock()
+	defer p.emitMu.Unlock()
+	select {
+	case <-p.closed:
+		return
+	default:
+	}
+	p.events <- ev
+}
+
+// Close はプロセスが終わったことにして Events を閉じる。何度呼んでもよい。
+func (p *Process) Close() {
+	p.once.Do(func() {
+		p.emitMu.Lock()
+		defer p.emitMu.Unlock()
+		close(p.closed)
+		close(p.events)
+	})
+}
+
+func (p *Process) SendUser(text string) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.sent = append(p.sent, text)
+	return nil
+}
+
+func (p *Process) Interrupt() error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.interrupts++
+	return nil
+}
+
+func (p *Process) RespondPermission(requestID string, allow bool, input json.RawMessage, denyMessage string) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.responses = append(p.responses, Response{RequestID: requestID, Allow: allow, Input: input, DenyMessage: denyMessage})
+	return nil
+}
+
+// Stop は本物と同じく、止めたあとに Events を閉じる。
+func (p *Process) Stop(time.Duration) error {
+	p.mu.Lock()
+	p.stops++
+	p.mu.Unlock()
+	p.Close()
+	return nil
+}
+
+// Sent は SendUser に渡された本文を順に返す。
+func (p *Process) Sent() []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return slices.Clone(p.sent)
+}
+
+// Interrupts は Interrupt が呼ばれた回数を返す。
+func (p *Process) Interrupts() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.interrupts
+}
+
+// Responses は RespondPermission への呼び出しを順に返す。
+func (p *Process) Responses() []Response {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return slices.Clone(p.responses)
+}
+
+// Stops は Stop が呼ばれた回数を返す。
+func (p *Process) Stops() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.stops
+}
+
+// AgentStore は session.AgentStore のインメモリ実装。
+type AgentStore struct {
+	mu    sync.Mutex
+	items []task.Task
+}
+
+func NewAgentStore(ts ...task.Task) *AgentStore {
+	return &AgentStore{items: slices.Clone(ts)}
+}
+
+func (s *AgentStore) FindByAgent(_ context.Context, id agent.ID) (task.Task, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, t := range s.items {
+		if _, err := t.Agent(id); err == nil {
+			return t, nil
+		}
+	}
+	return task.Task{}, fmt.Errorf("%w: agent %s", domain.ErrNotFound, id)
+}
+
+func (s *AgentStore) Save(_ context.Context, t task.Task) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i, it := range s.items {
+		if it.ID == t.ID {
+			s.items[i] = t
+			return nil
+		}
+	}
+	s.items = append(s.items, t)
+	return nil
+}
+
+// Timeline は session.TimelineRepository のインメモリ実装。
+type Timeline struct {
+	mu       sync.Mutex
+	events   map[agent.ID][]timeline.Event
+	err      error
+	rejected int
+}
+
+func NewTimeline() *Timeline {
+	return &Timeline{events: map[agent.ID][]timeline.Event{}}
+}
+
+// FailAppend は以後の Append が err を返すようにする。nil で元に戻す。
+func (r *Timeline) FailAppend(err error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.err = err
+}
+
+// Rejected は FailAppend で失敗させた Append の回数を返す。
+func (r *Timeline) Rejected() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.rejected
+}
+
+func (r *Timeline) Append(_ context.Context, id agent.ID, ev timeline.Event) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.err != nil {
+		r.rejected++
+		return r.err
+	}
+	r.events[id] = append(r.events[id], ev)
+	return nil
+}
+
+func (r *Timeline) List(_ context.Context, id agent.ID) ([]timeline.Event, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]timeline.Event{}, r.events[id]...), nil
+}
+
+func (r *Timeline) Delete(_ context.Context, id agent.ID) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	delete(r.events, id)
+	return nil
+}
+
+// Open は Terminal.Open への 1 回の呼び出し。
+type Open struct {
+	Dir  fspath.Abs
+	Env  []string
+	Argv []string
+}
+
+// Terminal は session.Terminal のフェイク。
+type Terminal struct {
+	mu    sync.Mutex
+	opens []Open
+	// Err があれば Open はそれを返す。
+	Err error
+}
+
+func (t *Terminal) Open(_ context.Context, dir fspath.Abs, env, argv []string) error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.opens = append(t.opens, Open{Dir: dir, Env: env, Argv: argv})
+	return t.Err
+}
+
+// Opens は Open への呼び出しを順に返す。
+func (t *Terminal) Opens() []Open {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return slices.Clone(t.opens)
+}
