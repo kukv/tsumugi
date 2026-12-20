@@ -1,0 +1,127 @@
+// Package agent は worktree ごとに動くエージェントの値と集約を定義する。
+package agent
+
+import (
+	"fmt"
+
+	"github.com/google/uuid"
+
+	"github.com/kukv/tsumugi/internal/domain"
+	"github.com/kukv/tsumugi/internal/domain/branch"
+	"github.com/kukv/tsumugi/internal/domain/fspath"
+	"github.com/kukv/tsumugi/internal/domain/repo"
+)
+
+type ID uuid.UUID
+
+// NewID は UUIDv7 の ID を採番する。
+func NewID() ID { return ID(uuid.Must(uuid.NewV7())) }
+
+func ParseID(raw string) (ID, error) {
+	u, err := uuid.Parse(raw)
+	if err != nil {
+		return ID{}, fmt.Errorf("%w: invalid agent id %q", domain.ErrValidation, raw)
+	}
+	return ID(u), nil
+}
+
+func (id ID) String() string { return uuid.UUID(id).String() }
+
+// Name はエージェント名。[A-Za-z0-9._-]+。
+type Name struct {
+	value string
+}
+
+func NewName(raw string) (Name, error) {
+	if raw == "" {
+		return Name{}, fmt.Errorf("%w: empty agent name", domain.ErrValidation)
+	}
+	for _, r := range raw {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '.', r == '_', r == '-':
+		default:
+			return Name{}, fmt.Errorf("%w: invalid agent name %q", domain.ErrValidation, raw)
+		}
+	}
+	return Name{value: raw}, nil
+}
+
+func (n Name) String() string { return n.value }
+
+// SessionID は claude CLI が振るセッション ID。ゼロ値は「まだ無い」。
+type SessionID struct {
+	value string
+}
+
+func NewSessionID(raw string) (SessionID, error) {
+	if raw == "" {
+		return SessionID{}, fmt.Errorf("%w: empty session id", domain.ErrValidation)
+	}
+	return SessionID{value: raw}, nil
+}
+
+func (s SessionID) String() string { return s.value }
+func (s SessionID) IsZero() bool   { return s.value == "" }
+
+// Status はエージェントの状態。
+type Status string
+
+const (
+	StatusStopped  Status = "stopped"
+	StatusStarting Status = "starting"
+	StatusIdle     Status = "idle"
+	StatusWorking  Status = "working"
+	StatusWaiting  Status = "waiting"
+	StatusTerminal Status = "terminal"
+)
+
+func ParseStatus(raw string) (Status, error) {
+	switch s := Status(raw); s {
+	case StatusStopped, StatusStarting, StatusIdle, StatusWorking, StatusWaiting, StatusTerminal:
+		return s, nil
+	}
+	return "", fmt.Errorf("%w: invalid agent status %q", domain.ErrValidation, raw)
+}
+
+func (s Status) IsStopped() bool  { return s == StatusStopped }
+func (s Status) IsStarting() bool { return s == StatusStarting }
+func (s Status) IsIdle() bool     { return s == StatusIdle }
+func (s Status) IsWorking() bool  { return s == StatusWorking }
+func (s Status) IsWaiting() bool  { return s == StatusWaiting }
+func (s Status) IsTerminal() bool { return s == StatusTerminal }
+
+// IsRunning は claude のプロセスが動いている状態(starting, idle, working, waiting)かを返す。
+func (s Status) IsRunning() bool {
+	return s.IsStarting() || s.IsIdle() || s.IsWorking() || s.IsWaiting()
+}
+
+// CanSend は画面からメッセージを送れる状態(terminal 以外)かを返す。
+func (s Status) CanSend() bool { return !s.IsTerminal() }
+
+// Agent は 1 つの worktree で動くエージェント。
+type Agent struct {
+	ID       ID
+	Name     Name
+	Repo     repo.Path
+	RepoDir  fspath.Abs // ghq の本体
+	Worktree fspath.Abs
+	Branch   branch.Name
+	Base     branch.Name // デフォルトブランチ
+
+	session SessionID
+}
+
+func New(id ID, name Name, r repo.Path, repoDir, worktree fspath.Abs, br, base branch.Name) Agent {
+	return Agent{ID: id, Name: name, Repo: r, RepoDir: repoDir, Worktree: worktree, Branch: br, Base: base}
+}
+
+// Session はセッション ID があればそれと true を返す。
+func (a Agent) Session() (SessionID, bool) {
+	return a.session, !a.session.IsZero()
+}
+
+// WithSession はセッション ID を持つコピーを返す。元の値は変えない。
+func (a Agent) WithSession(s SessionID) Agent {
+	a.session = s
+	return a
+}
