@@ -26,7 +26,9 @@ func CheckVersion(ctx context.Context, bin string) (got string, warning string, 
 		return "", "", fmt.Errorf("%s --version: %w", bin, err)
 	}
 	got = ParseVersion(string(out))
-	if got != TestedVersion {
+	if got == "" {
+		warning = fmt.Sprintf("Claude Code の版を読み取れませんでした。動作を確認したのは %s です。", TestedVersion)
+	} else if got != TestedVersion {
 		warning = fmt.Sprintf("動作を確認した Claude Code は %s です（いまは %s）。動きが違うかもしれません。", TestedVersion, got)
 	}
 	return got, warning, nil

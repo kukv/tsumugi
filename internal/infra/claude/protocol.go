@@ -11,9 +11,6 @@ import (
 	"github.com/kukv/tsumugi/internal/domain/timeline"
 )
 
-// now は記録の時刻の取り方。テストで差し替える。
-var now = time.Now
-
 // Args は stream-json でエージェントを起動するときの引数(コマンド名は含まない)。
 // --permission-mode は渡さない。利用者の普段の設定に従う。
 func Args(opts session.StartOptions) []string {
@@ -45,14 +42,28 @@ func TerminalArgs(opts session.StartOptions) []string {
 	return args
 }
 
-type line struct {
-	Type      string          `json:"type"`
-	Subtype   string          `json:"subtype"`
-	SessionID string          `json:"session_id"`
-	IsError   bool            `json:"is_error"`
-	Result    string          `json:"result"`
-	RequestID string          `json:"request_id"`
-	Message   json.RawMessage `json:"message"`
+// head はどの行にもある、種類を決める 2 つの項目。
+type head struct {
+	Type    string `json:"type"`
+	Subtype string `json:"subtype"`
+}
+
+type initLine struct {
+	SessionID string `json:"session_id"`
+}
+
+type resultLine struct {
+	SessionID string `json:"session_id"`
+	IsError   bool   `json:"is_error"`
+	Result    string `json:"result"`
+}
+
+type messageLine struct {
+	Message json.RawMessage `json:"message"`
+}
+
+type controlLine struct {
+	RequestID string `json:"request_id"`
 	Request   struct {
 		Subtype  string          `json:"subtype"`
 		ToolName string          `json:"tool_name"`
@@ -72,24 +83,40 @@ type block struct {
 }
 
 // ParseLine は出力の 1 行を記録に直す。対応しない行は空を返す。JSON として壊れているときだけエラー。
+// 知らない種類の行や、項目の型が想定と違う行は、エラーにせず読み飛ばす。
 func ParseLine(raw []byte) ([]timeline.Event, error) {
-	var l line
-	if err := json.Unmarshal(raw, &l); err != nil {
-		return nil, fmt.Errorf("parse stream-json line: %w", err)
+	if !json.Valid(raw) {
+		return nil, fmt.Errorf("parse stream-json line: invalid JSON")
 	}
-	at := now()
-	switch l.Type {
+	var h head
+	if json.Unmarshal(raw, &h) != nil {
+		// オブジェクトでない JSON や、type が文字列でない行
+		return nil, nil
+	}
+	at := time.Now()
+	// 型の食い違いは項目ごとに読み飛ばす(読めた項目はそのまま使う)ため、デコードのエラーは見ない。
+	switch h.Type {
 	case "system":
-		if l.Subtype == "init" {
+		if h.Subtype == "init" {
+			var l initLine
+			_ = json.Unmarshal(raw, &l)
 			return []timeline.Event{{Kind: timeline.KindSession, At: at, SessionID: l.SessionID}}, nil
 		}
 	case "assistant":
+		var l messageLine
+		_ = json.Unmarshal(raw, &l)
 		return assistantEvents(l.Message, at), nil
 	case "user":
+		var l messageLine
+		_ = json.Unmarshal(raw, &l)
 		return toolResultEvents(l.Message, at), nil
 	case "result":
+		var l resultLine
+		_ = json.Unmarshal(raw, &l)
 		return []timeline.Event{{Kind: timeline.KindTurnEnd, At: at, SessionID: l.SessionID, IsError: l.IsError, Text: l.Result}}, nil
 	case "control_request":
+		var l controlLine
+		_ = json.Unmarshal(raw, &l)
 		if l.Request.Subtype == "can_use_tool" {
 			return []timeline.Event{{Kind: timeline.KindPermission, At: at, RequestID: l.RequestID, ToolName: l.Request.ToolName, Input: l.Request.Input}}, nil
 		}

@@ -63,7 +63,10 @@ func TestArgsResumeAndModel(t *testing.T) {
 
 func TestTerminalArgs(t *testing.T) {
 	o := opts(t)
-	sid, _ := agent.NewSessionID("sess-1")
+	sid, err := agent.NewSessionID("sess-1")
+	if err != nil {
+		t.Fatal(err)
+	}
 	o.Resume = sid
 	o.Model = "haiku"
 	got := claude.TerminalArgs(o)
@@ -163,6 +166,14 @@ func TestParseLineUnknownIsIgnored(t *testing.T) {
 	}
 }
 
+func TestParseLineLenient(t *testing.T) {
+	for _, line := range []string{`{"type":"new_thing","request":"x"}`, `{"type":"new_thing","result":{}}`, `[]`, `42`, `{"type":1}`} {
+		if evs := parse(t, line); len(evs) != 0 {
+			t.Fatalf("%s: evs = %+v", line, evs)
+		}
+	}
+}
+
 func TestParseLineBroken(t *testing.T) {
 	if _, err := claude.ParseLine([]byte(`{"type":`)); err == nil {
 		t.Fatal("壊れた JSON はエラーになるはず")
@@ -234,6 +245,10 @@ func TestCheckVersion(t *testing.T) {
 	want := "動作を確認した Claude Code は 2.1.353 です（いまは 9.9.9）。動きが違うかもしれません。"
 	if err != nil || got != "9.9.9" || warn != want {
 		t.Fatalf("diff: %q %q %v", got, warn, err)
+	}
+	got, warn, err = claude.CheckVersion(ctx, fakeClaude(t, ""))
+	if err != nil || got != "" || warn != "Claude Code の版を読み取れませんでした。動作を確認したのは 2.1.353 です。" {
+		t.Fatalf("empty: %q %q %v", got, warn, err)
 	}
 	if _, _, err := claude.CheckVersion(ctx, t.TempDir()+"/none"); err == nil {
 		t.Fatal("実行できないときはエラー")
