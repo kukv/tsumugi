@@ -2,58 +2,178 @@
 package main
 
 import (
+	"context"
 	"embed"
 	"log"
+	"log/slog"
 	"os"
+	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
+	"github.com/kukv/tsumugi/internal/app"
+	"github.com/kukv/tsumugi/internal/app/session"
+	appsettings "github.com/kukv/tsumugi/internal/app/settings"
+	apptask "github.com/kukv/tsumugi/internal/app/task"
+	appworkspace "github.com/kukv/tsumugi/internal/app/workspace"
+	"github.com/kukv/tsumugi/internal/config"
+	"github.com/kukv/tsumugi/internal/desktop"
+	"github.com/kukv/tsumugi/internal/domain/agent"
+	"github.com/kukv/tsumugi/internal/domain/fspath"
+	"github.com/kukv/tsumugi/internal/domain/settings"
+	"github.com/kukv/tsumugi/internal/domain/task"
 	"github.com/kukv/tsumugi/internal/hook"
+	"github.com/kukv/tsumugi/internal/infra/claude"
+	"github.com/kukv/tsumugi/internal/infra/filestore"
+	"github.com/kukv/tsumugi/internal/infra/ghq"
+	"github.com/kukv/tsumugi/internal/infra/git"
+	"github.com/kukv/tsumugi/internal/infra/plugin"
+	"github.com/kukv/tsumugi/internal/infra/shellenv"
+	"github.com/kukv/tsumugi/internal/infra/terminal"
+	"github.com/kukv/tsumugi/internal/infra/workspacedir"
 )
 
-// Wails uses Go's `embed` package to embed the frontend files into the binary.
-// Any files in the frontend/dist folder will be embedded into the binary and
-// made available to the frontend.
-// See https://pkg.go.dev/embed for more information.
+// 実装が app の interface を満たすことを確かめる(infra/filestore の分は実装の隣にもある)。
+var (
+	_ apptask.Git                = (*git.Git)(nil)
+	_ apptask.Dirs               = workspacedir.Dirs{}
+	_ appworkspace.Dirs          = workspacedir.Dirs{}
+	_ appworkspace.Ghq           = ghq.Ghq{}
+	_ appworkspace.Repository    = (*filestore.WorkspaceRepository)(nil)
+	_ apptask.Repository         = (*filestore.TaskRepository)(nil)
+	_ apptask.WorkspaceFinder    = (*filestore.WorkspaceRepository)(nil)
+	_ appsettings.Repository     = (*filestore.SettingsRepository)(nil)
+	_ session.TimelineRepository = (*filestore.TimelineRepository)(nil)
+	_ apptask.TimelineDeleter    = (*filestore.TimelineRepository)(nil)
+	_ session.AgentStore         = (*filestore.TaskRepository)(nil)
+	_ apptask.Stopper            = (*session.Manager)(nil)
+	_ session.Adapter            = (*claude.Adapter)(nil)
+	_ session.Terminal           = terminal.CommandTerminal{}
+	_ app.Publisher              = (*desktop.Publisher)(nil)
+)
 
+const (
+	description = "複数リポのタスクを、リポごとの Claude Code のエージェントで進めるアプリ"
+	// claudeBin は PATH から探す claude CLI。起動時にログインシェルの PATH を取り込んでから使う。
+	claudeBin = "claude"
+	// versionTimeout は `claude --version` を待つ上限。
+	versionTimeout = 10 * time.Second
+)
+
+// frontend/dist の画面をバイナリに埋め込む。
+//
 //go:embed all:frontend/dist
 var assets embed.FS
 
-// main function serves as the application's entry point. It initializes the application, creates a window,
-// It subsequently runs the application and
-// logs any error that might occur.
 func main() {
 	// `tsumugi hook` は Claude Code の PreToolUse フック。ウィンドウを開かないよう Wails の初期化より前に処理する。
 	if len(os.Args) > 1 && os.Args[1] == "hook" {
 		os.Exit(hook.Run(os.Stdin, os.Stdout, os.Getenv))
 	}
+	if err := run(); err != nil {
+		log.Fatal(err)
+	}
+}
 
-	// Create a new Wails application by providing the necessary options.
-	// Variables 'Name' and 'Description' are for application metadata.
-	// 'Assets' configures the asset server with the 'FS' variable pointing to the frontend files.
-	// 'Bind' is a list of Go struct instances. The frontend has access to the methods of these instances.
-	// 'Mac' options tailor the application when running an macOS.
-	app := application.New(application.Options{
+// run は各層を手で組み立て、Wails のアプリを動かす。終了するまで戻らない。
+func run() error {
+	ctx := context.Background()
+	// Finder や Dock から開いた .app でも git、ghq、claude が見つかるよう、最初に取り込む
+	shellenv.Import(ctx)
+
+	support, err := config.AppSupportDir()
+	if err != nil {
+		return err
+	}
+	workspacesRoot, err := config.WorkspacesRoot()
+	if err != nil {
+		return err
+	}
+	store, err := filestore.Open(support)
+	if err != nil {
+		return err
+	}
+	ghqRoot, err := ghq.Ghq{}.Root(ctx)
+	if err != nil {
+		return err
+	}
+	self, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	pluginDir := support.Join("claude-plugin")
+
+	dirs := workspacedir.Dirs{Root: workspacesRoot, GhqRoot: ghqRoot}
+	settingsService := appsettings.NewService(store.Settings())
+	// Manager は application.New より前に作るので、Emit のたびに Wails のアプリを引く
+	publisher := desktop.NewPublisher(func(name string, data any) {
+		application.Get().Event.Emit(name, data)
+	})
+	sessions := session.NewManager(session.Deps{
+		CLI:       &claude.Adapter{Bin: claudeBin},
+		Agents:    store.Tasks(),
+		Timeline:  store.Timeline(),
+		Publisher: publisher,
+		Terminal: terminal.CommandTerminal{
+			ScriptDir: support.Join("run"),
+			Command: func(ctx context.Context) (settings.TerminalCommand, error) {
+				st, err := settingsService.Get(ctx)
+				if err != nil {
+					return settings.TerminalCommand{}, err
+				}
+				return st.Terminal, nil
+			},
+		},
+		Spec: func(t task.Task, a agent.Agent) session.StartOptions {
+			return desktop.Spec(t, a, pluginDir, self)
+		},
+		Now: time.Now,
+	})
+	workspaceService := appworkspace.NewService(store.Workspaces(), dirs, ghq.Ghq{})
+	taskService := apptask.NewService(apptask.Deps{
+		Tasks:      store.Tasks(),
+		Workspaces: store.Workspaces(),
+		Git:        git.New(),
+		Dirs:       dirs,
+		GhqRoot:    ghqRoot,
+		Stopper:    sessions,
+		Timeline:   store.Timeline(),
+		NewTaskID:  task.NewID,
+		NewAgentID: agent.NewID,
+	})
+
+	if err := workspaceService.ImportOnce(ctx); err != nil {
+		return err
+	}
+	warnings := startupWarnings(ctx, pluginDir, support.Join("claude-plugin.manifest.json"))
+
+	svc := desktop.NewService(desktop.Deps{
+		Workspaces: workspaceService,
+		Tasks:      taskService,
+		Sessions:   sessions,
+		Settings:   settingsService,
+		Warnings:   warnings,
+	})
+	wailsApp := application.New(application.Options{
 		Name:        "tsumugi",
-		Description: "",
+		Description: description,
+		Services: []application.Service{
+			application.NewServiceWithOptions(svc, application.ServiceOptions{MarshalError: desktop.MarshalError}),
+		},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),
 		},
 		Mac: application.MacOptions{
 			ApplicationShouldTerminateAfterLastWindowClosed: true,
 		},
+		// サービスの ServiceShutdown(エージェントを全部止める。そのあいだも発行する)が終わってから止める
+		PostShutdown: publisher.Close,
 	})
 
-	// Create a new window with the necessary options.
-	// 'Title' is the title of the window.
-	// 'Mac' options tailor the window when running on macOS.
-	// 'BackgroundColour' is the background colour of the window.
-	// 'URL' is the URL that will be loaded into the webview.
-	app.Window.NewWithOptions(application.WebviewWindowOptions{
-		Title: "tsumugi",
-		// Window sized to the golden ratio (1000 / 618 ≈ 1.618).
-		Width:  1000,
-		Height: 618,
+	wailsApp.Window.NewWithOptions(application.WebviewWindowOptions{
+		Title:  "tsumugi",
+		Width:  1280,
+		Height: 800,
 		Mac: application.MacWindow{
 			InvisibleTitleBarHeight: 50,
 			Backdrop:                application.MacBackdropTranslucent,
@@ -63,10 +183,26 @@ func main() {
 		URL:              "/",
 	})
 
-	// Run the application. This blocks until the application has been exited.
-	err := app.Run()
-	// If an error occurred while running the application, log it and exit.
-	if err != nil {
-		log.Fatal(err)
+	return wailsApp.Run()
+}
+
+// startupWarnings は起動を止めない問題を集める。画面の帯に出す。
+func startupWarnings(ctx context.Context, pluginDir, manifest fspath.Abs) []string {
+	warnings := []string{}
+	if err := plugin.Install(pluginDir, manifest); err != nil {
+		warnings = append(warnings, "同梱プラグインを設置できませんでした。エージェントの縛りが効かない可能性があります: "+err.Error())
 	}
+	vctx, cancel := context.WithTimeout(ctx, versionTimeout)
+	defer cancel()
+	_, warning, err := claude.CheckVersion(vctx, claudeBin)
+	switch {
+	case err != nil:
+		warnings = append(warnings, "Claude Code（claude）を実行できませんでした。インストールされていて PATH が通っているかを確かめてください: "+err.Error())
+	case warning != "":
+		warnings = append(warnings, warning)
+	}
+	for _, w := range warnings {
+		slog.Warn(w)
+	}
+	return warnings
 }

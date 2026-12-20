@@ -1,7 +1,7 @@
 [Desktop Entry]
 Version=1.0
-Name=My Product
-Comment=A tsumugi application
+Name=tsumugi
+Comment=複数リポのタスクを、リポごとの Claude Code のエージェントで進めるアプリ
 # The Exec line includes %u to pass the URL to the application
 Exec=/usr/local/bin/tsumugi %u
 Terminal=false
