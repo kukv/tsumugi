@@ -20,7 +20,7 @@ import (
 	"github.com/kukv/tsumugi/internal/domain/settings"
 )
 
-// quote は単一引用符で囲み、中の ' を '\'' にする。
+// quote は単一引用符で囲む。中の単一引用符は、閉じて、エスケープして、開き直す形に置き換える。
 func quote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
