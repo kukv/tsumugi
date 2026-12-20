@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -55,4 +56,48 @@ func TestPublisher(t *testing.T) {
 	// 止めたあとの Publish は捨てるだけで、詰まりも panic もしない
 	p.Publish(app.AgentStatusChanged{Agent: id, Status: agent.StatusStopped})
 	p.Close()
+}
+
+// emit が戻らなくても、Close はメインスレッドを長く止めずに戻る
+func TestPublisherCloseDoesNotWaitForStuckEmit(t *testing.T) {
+	stuck := make(chan struct{})
+	t.Cleanup(func() { close(stuck) })
+	entered := make(chan struct{}, 1)
+	p := NewPublisher(func(string, any) {
+		entered <- struct{}{}
+		<-stuck
+	})
+	p.Publish(app.AgentStatusChanged{Status: agent.StatusWorking})
+	<-entered
+
+	start := time.Now()
+	p.Close()
+	if d := time.Since(start); d > 1500*time.Millisecond {
+		t.Fatalf("Close took %v", d)
+	}
+}
+
+// 溜めきれないときは捨てて、Publish はすぐに戻る
+func TestPublisherDropsWhenFull(t *testing.T) {
+	release := make(chan struct{})
+	var count atomic.Int64
+	p := NewPublisher(func(string, any) {
+		<-release
+		count.Add(1)
+	})
+	t.Cleanup(p.Close)
+	start := time.Now()
+	for range publishBuffer + 100 {
+		p.Publish(app.AgentStatusChanged{Status: agent.StatusWorking})
+	}
+	if d := time.Since(start); d > time.Second {
+		t.Fatalf("Publish blocked for %v", d)
+	}
+	close(release)
+	// 溜まっている分が送り終わるのを待つ
+	time.Sleep(200 * time.Millisecond)
+	// emit 中の 1 件とバッファの分だけが送られ、残りは捨てられる
+	if got := count.Load(); got < publishBuffer || got > publishBuffer+1 {
+		t.Fatalf("emitted %d, want %d or %d", got, publishBuffer, publishBuffer+1)
+	}
 }

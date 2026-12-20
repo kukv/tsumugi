@@ -93,9 +93,12 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	// ghq が無くても起動は止めない(Finder から開いた .app は log.Fatal だと何も出さずに終わるため)。
+	// 失敗したときの ghqRoot はゼロ値で、タスクの作成が ErrConflict になる。
+	var warnings []string
 	ghqRoot, err := ghq.Ghq{}.Root(ctx)
 	if err != nil {
-		return err
+		warnings = append(warnings, "ghq が見つかりません。タスクを作るには ghq が必要です: "+err.Error())
 	}
 	self, err := os.Executable()
 	if err != nil {
@@ -142,10 +145,13 @@ func run() error {
 		NewAgentID: agent.NewID,
 	})
 
-	if err := workspaceService.ImportOnce(ctx); err != nil {
-		return err
+	// ghq が無いまま取り込むと、リポのリンクを拾えないまま取り込み済みになるので、見つかったときだけ取り込む
+	if !ghqRoot.IsZero() {
+		if err := workspaceService.ImportOnce(ctx); err != nil {
+			return err
+		}
 	}
-	warnings := startupWarnings(ctx, pluginDir, support.Join("claude-plugin.manifest.json"))
+	warnings = startupWarnings(ctx, warnings, pluginDir, support.Join("claude-plugin.manifest.json"))
 
 	svc := desktop.NewService(desktop.Deps{
 		Workspaces: workspaceService,
@@ -186,9 +192,8 @@ func run() error {
 	return wailsApp.Run()
 }
 
-// startupWarnings は起動を止めない問題を集める。画面の帯に出す。
-func startupWarnings(ctx context.Context, pluginDir, manifest fspath.Abs) []string {
-	warnings := []string{}
+// startupWarnings は起動を止めない問題を warnings に足して返す。画面の帯に出す。
+func startupWarnings(ctx context.Context, warnings []string, pluginDir, manifest fspath.Abs) []string {
 	if err := plugin.Install(pluginDir, manifest); err != nil {
 		warnings = append(warnings, "同梱プラグインを設置できませんでした。エージェントの縛りが効かない可能性があります: "+err.Error())
 	}

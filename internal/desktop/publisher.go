@@ -3,12 +3,17 @@ package desktop
 import (
 	"log/slog"
 	"sync"
+	"time"
 
 	"github.com/kukv/tsumugi/internal/app"
 )
 
-// publishBuffer は Emit を待たずに溜めておけるイベントの数。超えた分は捨ててログに残す。
-const publishBuffer = 1024
+const (
+	// publishBuffer は Emit を待たずに溜めておけるイベントの数。超えた分は捨ててログに残す。
+	publishBuffer = 1024
+	// closeTimeout は Close が送る goroutine の終わりを待つ上限。
+	closeTimeout = time.Second
+)
 
 // agentEventData は "agent:event" の中身。中身は載せず、画面が時系列を取り直す。
 type agentEventData struct {
@@ -83,8 +88,14 @@ func (p *Publisher) Publish(e app.Event) {
 	}
 }
 
-// Close は送る goroutine を止め、終わるまで待つ。まだ送っていないイベントは捨てる。何度呼んでもよい。
+// Close は送る goroutine を止め、closeTimeout まで終わるのを待つ。まだ送っていないイベントは捨てる。何度呼んでもよい。
+// Wails は PostShutdown をメインスレッドで呼び、Emit はメインスレッドが画面へ送るのを待って詰まることがあるので、
+// 待ち続けるとアプリが終われなくなる。
 func (p *Publisher) Close() {
 	p.closer.Do(func() { close(p.stop) })
-	<-p.done
+	select {
+	case <-p.done:
+	case <-time.After(closeTimeout):
+		slog.Warn("画面へのイベントの送り手が止まらないまま終了します")
+	}
 }

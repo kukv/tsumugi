@@ -56,7 +56,7 @@ type Deps struct {
 	Workspaces WorkspaceFinder
 	Git        Git
 	Dirs       Dirs
-	GhqRoot    fspath.Abs
+	GhqRoot    fspath.Abs // IsZero なら ghq が見つからなかった。Create は ErrConflict を返す
 	Stopper    Stopper
 	Timeline   TimelineDeleter
 	NewTaskID  func() task.ID
@@ -76,6 +76,9 @@ func (s *Service) List(ctx context.Context) ([]task.Task, error) {
 
 // Create はソロのタスクを作る。worktree を作ったあとに失敗したら、作ったものを片づけてからエラーを返す。
 func (s *Service) Create(ctx context.Context, in CreateInput) (task.Task, error) {
+	if s.d.GhqRoot.IsZero() {
+		return task.Task{}, fmt.Errorf("%w: ghq が見つからないため、タスクを作れません", domain.ErrConflict)
+	}
 	ws, err := s.d.Workspaces.Find(ctx, in.Workspace)
 	if err != nil {
 		return task.Task{}, err

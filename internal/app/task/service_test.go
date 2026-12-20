@@ -214,3 +214,24 @@ func TestCloseClean(t *testing.T) {
 		t.Fatalf("removed=%v tasks=%v", e.dirs.Removed, e.tasks.Items)
 	}
 }
+
+func TestCreateWithoutGhq(t *testing.T) {
+	e := newEnv(t)
+	e.svc = apptask.NewService(apptask.Deps{
+		Tasks:      e.tasks,
+		Workspaces: tasktest.Workspaces{Items: []workspace.Workspace{workspace.Open(e.in.Workspace, must(fspath.NewAbs("/ws/alpha")), nil)}},
+		Git:        e.git,
+		Dirs:       e.dirs,
+		Stopper:    e.stopper,
+		Timeline:   e.timeline,
+		NewTaskID:  task.NewID,
+		NewAgentID: agent.NewID,
+	})
+	_, err := e.svc.Create(context.Background(), e.in)
+	if !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("err = %v, want ErrConflict", err)
+	}
+	if len(e.git.Methods()) != 0 || len(e.tasks.Items) != 0 {
+		t.Fatalf("calls=%v saved=%v", e.git.Methods(), e.tasks.Items)
+	}
+}
