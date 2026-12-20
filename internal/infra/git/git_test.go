@@ -287,3 +287,33 @@ func TestRemoveWorktree(t *testing.T) {
 		t.Fatalf("残っている: %v", err)
 	}
 }
+
+func TestDeleteBranchIfMergedIgnoresSameNamedTag(t *testing.T) {
+	_, clone := newOriginAndClone(t)
+	g := New()
+	ctx := context.Background()
+	gitT(t, clone.String(), "tag", "feat") // origin/main と同じ位置のタグ
+	gitT(t, clone.String(), "switch", "-c", "feat")
+	commitFile(t, clone.String(), "extra")
+	gitT(t, clone.String(), "switch", "main")
+	ok, err := g.DeleteBranchIfMerged(ctx, clone, name(t, "feat"), name(t, "main"))
+	if err != nil || ok {
+		t.Fatalf("got %v %v", ok, err)
+	}
+	if got := gitT(t, clone.String(), "rev-parse", "--verify", "refs/heads/feat"); got == "" {
+		t.Fatal("ブランチが消えた")
+	}
+}
+
+func TestDeleteBranchIfMergedKeepsBase(t *testing.T) {
+	_, clone := newOriginAndClone(t)
+	g := New()
+	gitT(t, clone.String(), "switch", "-c", "other")
+	ok, err := g.DeleteBranchIfMerged(context.Background(), clone, name(t, "main"), name(t, "main"))
+	if err != nil || ok {
+		t.Fatalf("got %v %v", ok, err)
+	}
+	if exists, _ := g.BranchExists(context.Background(), clone, name(t, "main")); !exists {
+		t.Fatal("base が消えた")
+	}
+}

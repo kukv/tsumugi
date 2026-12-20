@@ -157,7 +157,11 @@ func (g *Git) RemoveWorktree(ctx context.Context, repoDir, path fspath.Abs, forc
 
 // DeleteBranchIfMerged は b が origin/<base> に取り込み済みのときだけ b を消し、消したかを返す。
 func (g *Git) DeleteBranchIfMerged(ctx context.Context, repoDir fspath.Abs, b, base branch.Name) (bool, error) {
-	_, code, err := run(ctx, "-C", repoDir.String(), "merge-base", "--is-ancestor", b.String(), remote+"/"+base.String())
+	if b == base {
+		return false, nil
+	}
+	// タグなど同名の ref と取り違えないよう、完全な ref 名で比べる
+	_, code, err := run(ctx, "-C", repoDir.String(), "merge-base", "--is-ancestor", "refs/heads/"+b.String(), "refs/remotes/"+remote+"/"+base.String())
 	switch {
 	case err == nil:
 	case code == 1:

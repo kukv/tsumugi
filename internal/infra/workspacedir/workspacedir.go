@@ -33,7 +33,8 @@ func (d Dirs) Scan(_ context.Context) ([]workspace.Workspace, error) {
 		return nil, fmt.Errorf("read workspaces root: %w", err)
 	}
 	ghqReal, err := filepath.EvalSymlinks(d.GhqRoot.String())
-	if err != nil {
+	hasGhq := err == nil
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, fmt.Errorf("resolve ghq root: %w", err)
 	}
 	for _, e := range entries {
@@ -45,9 +46,11 @@ func (d Dirs) Scan(_ context.Context) ([]workspace.Workspace, error) {
 			continue
 		}
 		dir := d.Root.Join(e.Name())
-		repos, err := scanRepos(dir, ghqReal)
-		if err != nil {
-			return nil, err
+		var repos []repo.Path // GhqRoot が無ければ Repos は空
+		if hasGhq {
+			if repos, err = scanRepos(dir, ghqReal); err != nil {
+				return nil, err
+			}
 		}
 		workspaces = append(workspaces, workspace.Open(name, dir, repos))
 	}

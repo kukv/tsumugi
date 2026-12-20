@@ -144,3 +144,13 @@ func TestExistsAndRemoveAll(t *testing.T) {
 		t.Fatalf("無いものを消してもエラーにしない: %v", err)
 	}
 }
+
+func TestScanWithoutGhqRoot(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "workspaces")
+	mkdir(t, filepath.Join(root, "work"))
+	d := Dirs{Root: abs(t, root), GhqRoot: abs(t, filepath.Join(t.TempDir(), "no-ghq"))}
+	got, err := d.Scan(context.Background())
+	if err != nil || len(got) != 1 || len(got[0].Repos) != 0 {
+		t.Fatalf("got %+v %v", got, err)
+	}
+}
