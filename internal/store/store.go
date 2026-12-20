@@ -52,7 +52,7 @@ type Store struct {
 
 // Open は dir の state.json を読む。なければ空の状態で始める（保存は Update まで行わない）。
 func Open(dir string) (*Store, error) {
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return nil, err
 	}
 	s := &Store{dir: dir}
@@ -114,11 +114,11 @@ func (s *Store) save(st State) error {
 		return err
 	}
 	tmp := s.statePath() + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o644); err != nil {
+	if err := os.WriteFile(tmp, b, 0o600); err != nil {
 		return err
 	}
 	if err := os.Rename(tmp, s.statePath()); err != nil {
-		os.Remove(tmp)
+		_ = os.Remove(tmp)
 		return err
 	}
 	return nil
@@ -131,10 +131,10 @@ func (s *Store) AppendEvent(agentID string, ev adapter.Event) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := os.MkdirAll(filepath.Join(s.dir, "events"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(s.dir, "events"), 0o750); err != nil {
 		return err
 	}
-	f, err := os.OpenFile(s.eventsPath(agentID), os.O_APPEND|os.O_CREATE|os.O_RDWR, 0o644)
+	f, err := os.OpenFile(s.eventsPath(agentID), os.O_APPEND|os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return err
 	}
@@ -146,7 +146,7 @@ func (s *Store) AppendEvent(agentID string, ev adapter.Event) error {
 		}
 	}
 	if _, err := f.Write(append(b, '\n')); err != nil {
-		f.Close()
+		_ = f.Close()
 		return err
 	}
 	return f.Close()
@@ -163,7 +163,7 @@ func (s *Store) Events(agentID string) ([]adapter.Event, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	var out []adapter.Event
 	r := bufio.NewReader(f)
 	for {

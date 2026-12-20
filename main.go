@@ -1,8 +1,8 @@
+// tsumugi は、複数リポのタスクを、リポごとの Claude Code のエージェントで進める macOS のデスクトップアプリ。
 package main
 
 import (
 	"embed"
-
 	"log"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -20,7 +20,6 @@ var assets embed.FS
 // It subsequently runs the application and
 // logs any error that might occur.
 func main() {
-
 	// Create a new Wails application by providing the necessary options.
 	// Variables 'Name' and 'Description' are for application metadata.
 	// 'Assets' configures the asset server with the 'FS' variable pointing to the frontend files.
@@ -58,7 +57,6 @@ func main() {
 
 	// Run the application. This blocks until the application has been exited.
 	err := app.Run()
-
 	// If an error occurred while running the application, log it and exit.
 	if err != nil {
 		log.Fatal(err)

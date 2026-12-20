@@ -1,0 +1,121 @@
+---
+paths:
+  - "**/*.go"
+---
+
+# Go Architecture
+
+Go の層と依存方向、サービス・イベント発行・Repository と外部境界の置き場所、DI の規約。
+
+## Rule
+
+### 配置
+
+- Wails の標準の配置(直下の `main.go`、`frontend/`、`build/`、`Taskfile.yml`)は変えない。テンプレートが入れたビルドの仕組み(`build/` と `Taskfile.yml`)にも手を入れない。
+- Go のコードは直下の `main.go` と `internal/` に置く。
+
+### 層と依存方向
+
+```
+desktop(Wails のサービス・画面向けの型・エラー変換・Wails のイベント発行)
+  │
+  ▼
+app(ユースケース = Service / session.Manager、Repository / 外部境界の interface、Event / Publisher)
+  ▲
+  │
+infra(filestore = state.json と events/*.jsonl、git = git と gh、ghq、workspacedir、claude = Claude CLI、plugin = 同梱プラグイン、terminal、shellenv = ログインシェルの環境変数)
+
+domain(集約・値オブジェクト・ドメインエラー・フックの判定 guard)← どの層からも参照してよい
+config(OS ごとの場所 = AppSupportDir / WorkspacesRoot)← main と infra が参照する
+hook(`tsumugi hook` の入口)→ domain/guard だけを使う
+```
+
+- 依存は `desktop → app ← infra`。`domain` は `domain` 自身と標準ライブラリ・`github.com/google/uuid` 以外を import しない。`app` は `domain` と `app` だけを import する。
+- `app` は `infra` / `desktop` / `config` / `hook` を import しない。`desktop` は `infra` と `config` を import しない(実装を名指しするのは `main.go` だけ)。`infra` は `desktop` と `hook` を import しない。
+- Wails(`github.com/wailsapp/wails`)を import するのは `desktop` と `main.go` だけ。
+- `config` は `domain` の値オブジェクト(`fspath.Abs`)だけを使う葉。OS によって変わる部分(パス、ターミナルで開く、ログインシェル)は `config` と `infra/*` の内側にまとめ、Mac 用だけを作る。
+- `hook` は PreToolUse フックとして Claude Code から呼ばれる別の入口。stdin の JSON を `guard.Request` にして `guard.Decide` を呼び、拒否のときだけ stdout に書く。判定そのものは `domain/guard` に置く。`main.go` は引数が `hook` なら Wails の初期化より前に `hook.Run` へ振り分ける。
+- 依存方向は `.golangci.yml` の depguard で検査する。層を足す・変えるときは depguard の設定も合わせて直す。
+
+### Service(`app/<ctx>/service.go`)と Manager(`app/session/manager.go`)
+
+- Service は薄い orchestration に留める。Repository で集約を読む → 集約のメソッドを呼ぶ → 保存する → イベントを発行する。
+- エージェントのプロセスは `session.Manager` が持つ(起動・停止・許可確認の待ち・状態の更新)。状態の遷移の規則は `agent.Status.Next`(domain)に置き、Manager はそれを呼ぶだけにする。
+- 判定・計算・状態遷移は集約と値オブジェクトに置く(`go-domain.md`)。Service / Manager に `if` でビジネス判定を書かない。
+- 公開メソッドの引数・戻り値は値オブジェクトと集約で表す(例外は `go-domain.md`)。区分の判定は区分の型の述語メソッドで書き、Service / desktop / infra で区分の定数と `==` 比較しない。
+- I/O を伴う app の Service / Manager / Repository のメソッドは第 1 引数で `ctx context.Context` を受ける。例外は、起動済みのプロセスを操作する `session.Process` のメソッドと、`Manager.Status` / `Manager.StopAll`(手元のプロセスの状態を見る、全部を止める)。
+
+### トランザクションは置かない
+
+- トランザクションの仕組み(`TxRunner` のようなもの)は置かない。アプリは 1 プロセスで、`infra/filestore` の `Store` が mutex で読み書きを直列にする。`state.json` は一時ファイルに書いてから rename で置き換える。
+- 同じエージェントへの操作は `session.Manager` がエージェントごとの mutex で直列にする。
+
+### イベント発行
+
+- `app.Publisher` の `Publish` は **保存が成功した後にだけ** 呼ぶ。保存に失敗したら発行しない。
+- イベントの型は `app/events.go`(`AgentEventAppended` / `AgentStatusChanged`)。実装は `desktop.Publisher` で、Wails のイベント `agent:event` / `agent:status` として画面に送る(`desktop-api.md`)。新しい種類を足すときは、Wails のイベント名と画面の無効化(`web-architecture.md`)も合わせて足す。
+
+### Repository と外部境界
+
+- interface は使う側の `app/<ctx>/` に置き、実装を `infra/*` に置く。
+
+| interface(app) | 実装 |
+|---|---|
+| `workspace.Repository` / `task.Repository` / `settings.Repository` / `session.TimelineRepository` | `infra/filestore`(`Store.Workspaces()` / `Tasks()` / `Settings()` / `Timeline()`) |
+| `task.WorkspaceFinder` / `session.AgentStore` / `task.TimelineDeleter` | `infra/filestore`(同じ Repository を渡す) |
+| `task.Git` | `infra/git`(`git.Git`。git と gh) |
+| `workspace.Ghq` | `infra/ghq`(`ghq.Ghq`) |
+| `workspace.Dirs` / `task.Dirs` | `infra/workspacedir`(`workspacedir.Dirs`) |
+| `session.Adapter` / `session.Process` | `infra/claude`(`claude.Adapter`。`claude -p` の stream-json) |
+| `session.Terminal` | `infra/terminal`(`terminal.CommandTerminal`) |
+| `task.Stopper` | `app/session`(`session.Manager`) |
+| `app.Publisher` | `desktop.Publisher` |
+
+- 同梱プラグインの設置(`plugin.Install`)、ログインシェルの環境変数の取り込み(`shellenv.Import`)、CLI の版の確認(`claude.CheckVersion`)は起動時に `main.go` が直接呼ぶ。interface は置かない。
+- JSON の形(非公開の `xxxRow`)は `infra/filestore` に閉じ込め、読むときに `NewXxx` / `ParseXxx` で検証してドメインの型に戻す。`app` / `desktop` に `xxxRow` を出さない。
+- ディレクトリの操作(存在確認・削除)は `app` で `os` を直接呼ばず、`Dirs` を通す。
+- 実装が interface を満たすことは `var _ task.Repository = (*TaskRepository)(nil)` の形で確かめる(`infra/filestore` は実装の隣、それ以外は `main.go` にまとめる)。
+- 不在は `domain.ErrNotFound` に包み直して返す(`error-handling.md`)。
+
+### 外に触れるときの約束
+
+- `~/.claude/` 以下には書き込まない。同梱プラグインは `--plugin-dir` で、アプリが起動したセッションにだけ渡す。エージェントに `--permission-mode` を渡さない。
+- アプリの状態は `~/Library/Application Support/tsumugi/` に置く。リポの中にアプリ用のファイルを書かない。
+- ghq の本体の checkout は編集しない。使うのは `git -C <本体> fetch`、`worktree add` / `worktree remove`、`branch -D` だけ。
+
+### DI
+
+- 配線は直下の `main.go` の手書きコンストラクタ注入だけで行う(`NewService(...)` / `NewManager(Deps{...})` に Repository・infra の実装・Publisher を渡す)。DI コンテナやグローバル変数は使わない。
+- 現在時刻(`session.Deps.Now`)と ID の採番(`task.Deps.NewTaskID` / `NewAgentID`)は関数で注入し、テストで固定できるようにする。
+
+## Why
+
+- 関心の分離: ビジネスロジックは domain、手順は app、I/O は infra、画面との境界の都合は desktop に置くと、どこを読めば何が分かるかが一定になる。
+- 逆向きの依存を許すと、テストで差し替えられなくなり、層の独立性が崩れる。interface を使う側(app)に置くのはそのため。
+- Service にロジックを書くと、ロジックが Service と domain に二重化し、domain がデータの写しになる。
+- 保存の前に発行すると、画面がイベントを受けて取り直したときに、まだ無い(あるいは保存に失敗した)記録を探すことになる。
+- 書き手が 1 プロセスだけなので、mutex で直列にし rename で置き換えれば、トランザクションの仕組みを持たなくても途中の状態は残らない。
+
+## How to apply
+
+✅ プロセスから届いたイベントの扱い(`app/session/manager.go`)
+
+```go
+// 保存してから発行する
+if err := m.timeline.Append(ctx, id, ev); err != nil {
+    return err
+}
+m.pub.Publish(app.AgentEventAppended{Agent: id, Event: ev})
+// 遷移の規則は domain の Status.Next に任せる
+if next := cur.Next(ev.Kind); next != cur {
+    m.pub.Publish(app.AgentStatusChanged{Agent: id, Status: next})
+}
+```
+
+❌ `Append` の前に `Publish` する / Manager で `if st == agent.StatusWaiting` のように判定する / `app` から `infra/filestore` を import する / `desktop` から `infra/git` を直接呼ぶ。
+
+## 関連
+
+- 設計書: [docs/design.md](../../docs/design.md) 6.2〜6.6 節
+- 実装計画: [docs/superpowers/plans/2026-12-20-solo-mvp.md](../../docs/superpowers/plans/2026-12-20-solo-mvp.md) 「ビルダーに任された点の決定」「ファイル構成」
+- rule: [go-domain](go-domain.md) / [error-handling](error-handling.md) / [desktop-api](desktop-api.md)

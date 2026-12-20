@@ -1,0 +1,68 @@
+---
+paths:
+  - "**/*.go"
+---
+
+# Error Handling
+
+Go のエラー設計と「不在」の表し方。全層に適用する。
+
+## Rule
+
+### 「nil かつエラー無し」を返さない
+
+- 単一値の検索は `(T, error)` を返す。見つからなければ `domain.ErrNotFound` を `%w` で包んだエラーを返す(`fmt.Errorf("%w: task", domain.ErrNotFound)`)。
+- domain / app の公開 API で「nil の `*T`、エラーも nil」という返し方をしない。有無は値オブジェクトのゼロ値か `(T, bool)` で表す(`go-domain.md`)。
+- 一覧は 0 件なら空のスライスを返す。エラーにしない。まだファイルが無いのも 0 件として扱う(`TimelineRepository.List`)。
+- どうしても nil を「不在」の意味で返したい場合は、**事前にユーザに理由を示して承認を得る**。勝手に導入しない。
+- `infra/filestore` の `xxxRow` は JSON の形を写すためのものなので対象外。
+
+### ドメインエラー
+
+`domain/errors.go` の 3 種を `%w` で包んで使う。新しい種類を勝手に増やさない(増やすときはユーザの承認を得る)。
+
+| エラー | 使う場面 |
+|---|---|
+| `domain.ErrValidation` | 値オブジェクトの検証失敗、画面から来た値の形式不正(ブランチ名、リポのパス、ターミナルのコマンド等) |
+| `domain.ErrNotFound` | 対象が無い(タスク、エージェント、ワークスペース、待っていない許可確認の ID、デフォルトブランチが分からない) |
+| `domain.ErrConflict` | 状態と矛盾する操作(未コミット・未 push があるタスクを閉じる、同じ名前のブランチやディレクトリがすでにある、ターミナルで操作中のエージェントに送る、セッション ID の無いエージェントをターミナルで開く) |
+
+- 画面に理由以外の情報も渡したいときは、ドメインエラーを `Unwrap` で返す型を app に置く(`task.NeedBaseError` は候補のブランチ `Candidates` を持ち、`Unwrap()` は `domain.ErrConflict`)。決まった文言のエラーは、ドメインエラーを包んだ変数にする(`session.ErrInTerminal` は `domain.ErrConflict` を包む)。
+- `infra` は外のエラーをドメインエラーに包み直す(ディレクトリがすでにある → `ErrConflict`、git でも gh でもデフォルトブランチが分からない → `ErrNotFound`)。
+- Service はエラーを `return err` で素通しする。catch して別のエラーに詰め替えない。
+- 例外: 業務上の分岐に使う場合は `errors.Is` で見てよい(`task.Service.Create` は `DefaultBranch` の `ErrNotFound` を見て、リモートのブランチを候補にした `*NeedBaseError` を返す)。
+- 壊れた保存データのように `ErrNotFound` と取り違えてはいけないエラーは `%v` で包む(`infra/filestore` で検証に失敗した行)。
+
+### 画面への変換
+
+- エラーから画面への変換は `internal/desktop/errors.go` の `MarshalError` 1 か所だけで行う。`main.go` が `application.ServiceOptions` の `MarshalError` に渡し、サービスのメソッドが返したエラーはすべてここを通る。サービスのメソッド・app で `code` を決めない。
+- 返す形は `{ code, message }` の JSON で統一する(`need_base` だけ `candidates` が付く)。
+
+| エラー | `code` | `message` |
+|---|---|---|
+| `*task.NeedBaseError` | `need_base` | 理由を出し、候補のブランチを `candidates` に入れる |
+| `domain.ErrValidation` | `validation` | 理由を出す |
+| `domain.ErrNotFound` | `not_found` | 固定文言(「見つかりません」) |
+| `domain.ErrConflict` | `conflict` | 理由を出す(利用者が 1 人のデスクトップアプリなので理由を隠す必要がない) |
+| それ以外 | `internal` | 固定文言(「予期しないエラーが起きました」)。原因はログにだけ出す |
+
+- `*task.NeedBaseError` は `domain.ErrConflict` を `Unwrap` するので、`ErrConflict` より先に `errors.As` で判定する。
+- 画面は `ApiError` の `code` で受ける(`web-architecture.md`)。新しい `code` を勝手に増やさない(増やすときはユーザの承認を得る)。
+
+## Why
+
+- 「nil かつエラー無し」は呼び出し側が分岐し忘れても型が教えてくれない。エラーで返せば無視できず、不在の理由も残る。
+- 変換を 1 か所に集めると、エラーと `code` の対応が画面全体で揃い、新しいエラーの扱いもそこを見れば分かる。
+- `internal` だけ文言を固定するのは、OS や外部コマンドのエラー文(パスや内部の事情)を画面に出さないため。原因はログで追う。
+- Service で詰め替えると、エラーの種類が層ごとに増えて追えなくなる。
+- 壊れたデータを `ErrNotFound` にすると、画面は「無い」と表示し、データが壊れていることに誰も気づかない。
+
+## How to apply
+
+✅ `return task.Task{}, fmt.Errorf("%w: task", domain.ErrNotFound)` / Service は `if err != nil { return err }` / `MarshalError` で `errors.As(err, &needBase)` を `errors.Is(err, domain.ErrConflict)` より先に書く
+❌ `func Find(...) (*task.Task, error)` で `nil, nil` を返す / desktop のメソッドで `code` を組み立てて返す / Service で `ErrNotFound` を `ErrConflict` に詰め替える / 壊れた行のエラーを `%w` で包み、ドメインエラーとして外に漏らす。
+
+## 関連
+
+- 実装計画: [docs/superpowers/plans/2026-12-20-solo-mvp.md](../../docs/superpowers/plans/2026-12-20-solo-mvp.md) Task 5・Task 7・Task 14
+- rule: [go-architecture](go-architecture.md) / [go-domain](go-domain.md) / [desktop-api](desktop-api.md)

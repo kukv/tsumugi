@@ -1,0 +1,11 @@
+coverage:
+  paths:
+    - coverage.out
+  # テスト用フェイク・起動の配線・画面は測らない
+  exclude:
+    - "**/*test/**"
+    - "main.go"
+    - "frontend/**"
+  acceptable: 80%
+comment:
+  if: is_pull_request

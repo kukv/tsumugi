@@ -1,0 +1,125 @@
+version: "2"
+
+linters:
+  default: standard
+  enable:
+    - revive
+    - gosec
+    - misspell
+    - gocritic
+    - bodyclose
+    - unconvert
+    - unparam
+    - depguard
+  settings:
+    depguard:
+      # 層と依存方向(.claude/rules/go-architecture.md)を機械的に守らせる。
+      # desktop → app ← infra。domain はどの層からも参照してよい。
+      # テストは組み立てのために他の層を使ってよいので対象外にする。
+      rules:
+        # domain は domain 自身と標準ライブラリ・uuid 以外を import しない。
+        domain-layer:
+          list-mode: strict
+          files:
+            - "**/internal/domain/**"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/google/uuid
+            - github.com/kukv/tsumugi/internal/domain
+        # app は domain と app だけを import する。I/O の実装も Wails も知らない。
+        app-layer:
+          files:
+            - "**/internal/app/**"
+            - "!$test"
+          deny:
+            - pkg: github.com/kukv/tsumugi/internal/infra
+              desc: app は infra を知らない。interface を app に置き、infra が実装する
+            - pkg: github.com/kukv/tsumugi/internal/desktop
+              desc: app は画面との境界を知らない
+            - pkg: github.com/kukv/tsumugi/internal/config
+              desc: app は OS の場所を知らない。パスは main がコンストラクタで渡す
+            - pkg: github.com/kukv/tsumugi/internal/hook
+              desc: hook は別の入口で、app から呼ばない
+            - pkg: github.com/wailsapp/wails
+              desc: Wails の型は desktop と main.go に閉じ込める
+        # infra は app の interface を実装する。画面との境界は知らない。
+        infra-layer:
+          files:
+            - "**/internal/infra/**"
+            - "!$test"
+          deny:
+            - pkg: github.com/kukv/tsumugi/internal/desktop
+              desc: infra は画面との境界を知らない
+            - pkg: github.com/kukv/tsumugi/internal/hook
+              desc: hook は別の入口で、infra から呼ばない
+            - pkg: github.com/wailsapp/wails
+              desc: Wails の型は desktop と main.go に閉じ込める
+        # desktop は app を通す。実装を名指しするのは main.go だけ。
+        desktop-layer:
+          files:
+            - "**/internal/desktop/**"
+            - "!$test"
+          deny:
+            - pkg: github.com/kukv/tsumugi/internal/infra
+              desc: desktop は app を通す。実装を組むのは main.go だけ
+            - pkg: github.com/kukv/tsumugi/internal/config
+              desc: desktop は OS の場所を知らない。パスは main がコンストラクタで渡す
+        # hook(`tsumugi hook`)は domain の判定だけを使う入口。
+        hook-layer:
+          files:
+            - "**/internal/hook/**"
+            - "!$test"
+          deny:
+            - pkg: github.com/kukv/tsumugi/internal/app
+              desc: hook は domain/guard の判定だけを使う
+            - pkg: github.com/kukv/tsumugi/internal/infra
+              desc: hook は domain/guard の判定だけを使う
+            - pkg: github.com/kukv/tsumugi/internal/desktop
+              desc: hook は domain/guard の判定だけを使う
+            - pkg: github.com/kukv/tsumugi/internal/config
+              desc: hook は環境変数で受けた値だけを使う
+            - pkg: github.com/wailsapp/wails
+              desc: hook は Wails を起動しない
+        # OS の場所を決める葉。domain の値オブジェクトだけを使う。
+        config-layer:
+          files:
+            - "**/internal/config/**"
+            - "!$test"
+          deny:
+            - pkg: github.com/kukv/tsumugi/internal/app
+              desc: config は domain 以外のパッケージに依存しない
+            - pkg: github.com/kukv/tsumugi/internal/infra
+              desc: config は domain 以外のパッケージに依存しない
+            - pkg: github.com/kukv/tsumugi/internal/desktop
+              desc: config は domain 以外のパッケージに依存しない
+            - pkg: github.com/kukv/tsumugi/internal/hook
+              desc: config は domain 以外のパッケージに依存しない
+  exclusions:
+    generated: lax
+    # build/ は Wails のテンプレートが置いたもの(build/ios に gofmt 前のファイルがある)。
+    paths:
+      - build/
+    rules:
+      - linters:
+          - revive
+        text: "^(exported|unused-parameter):"
+      # テストは組み立てのための固定値・ヘルパーが多く、これらの指摘は役に立たない。
+      # unparam はテストヘルパーで読みやすさのために残している引数を拾う。
+      - path: _test\.go
+        linters:
+          - gosec
+          - unparam
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+
+formatters:
+  enable:
+    - gofumpt
+    - goimports
+  exclusions:
+    generated: lax
+    paths:
+      - build/

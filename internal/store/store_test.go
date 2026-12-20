@@ -110,8 +110,12 @@ func TestEventsIgnoresTruncatedLastLine(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.WriteString(`{"kind":"mess`)
-	f.Close()
+	if _, err := f.WriteString(`{"kind":"mess`); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
 	got, err := s.Events("a1")
 	if err != nil {
 		t.Fatal(err)
@@ -157,8 +161,12 @@ func TestAppendAfterTruncatedTailKeepsNewEvent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.WriteString(`{"kind":"mess`)
-	f.Close()
+	if _, err := f.WriteString(`{"kind":"mess`); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
 	if err := s.AppendEvent("a1", evs[2]); err != nil {
 		t.Fatal(err)
 	}
