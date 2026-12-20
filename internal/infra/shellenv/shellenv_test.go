@@ -54,13 +54,18 @@ func TestLoginShellEnv(t *testing.T) {
 func TestImport(t *testing.T) {
 	t.Setenv("PATH", "/usr/bin")
 	t.Setenv("TSUMUGI_TEST_A", "")
-	t.Setenv("SHELL", fakeShell(t, `printf '__TSUMUGI_ENV__PATH=/opt/x:/usr/bin\0TSUMUGI_TEST_A=1\0'`))
+	t.Setenv("SHELL", fakeShell(t, `printf '__TSUMUGI_ENV__PATH=/opt/x:/usr/bin\0TSUMUGI_TEST_A=1\0PWD=/elsewhere\0SHLVL=9\0'`))
+	t.Setenv("PWD", "/keep")
+	t.Setenv("SHLVL", "1")
 	Import(context.Background())
 	if got := os.Getenv("PATH"); got != "/opt/x:/usr/bin" {
 		t.Errorf("PATH = %q", got)
 	}
 	if got := os.Getenv("TSUMUGI_TEST_A"); got != "1" {
 		t.Errorf("TSUMUGI_TEST_A = %q", got)
+	}
+	if os.Getenv("PWD") != "/keep" || os.Getenv("SHLVL") != "1" {
+		t.Errorf("PWD/SHLVL が上書きされた: %q %q", os.Getenv("PWD"), os.Getenv("SHLVL"))
 	}
 
 	// PATH が空か無い結果は取り込まない。

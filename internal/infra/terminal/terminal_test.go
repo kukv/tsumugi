@@ -2,13 +2,16 @@ package terminal_test
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/kukv/tsumugi/internal/app/session"
+	"github.com/kukv/tsumugi/internal/domain"
 	"github.com/kukv/tsumugi/internal/domain/fspath"
 	"github.com/kukv/tsumugi/internal/domain/settings"
 	"github.com/kukv/tsumugi/internal/infra/terminal"
@@ -152,5 +155,64 @@ func TestCommandTerminalReportsFailure(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "bad") {
 		t.Errorf("エラーに stderr が含まれない: %v", err)
+	}
+}
+
+func TestCommandTerminalDoesNotWaitForBackgroundChild(t *testing.T) {
+	tmp := t.TempDir()
+	term := commandTerminal(t, filepath.Join(tmp, "scripts"), "sh -c 'sleep 5 & exit 0' {script}")
+	start := time.Now()
+	if err := term.Open(context.Background(), abs(t, tmp), nil, []string{"claude"}); err != nil {
+		t.Fatal(err)
+	}
+	if d := time.Since(start); d > 3*time.Second {
+		t.Errorf("バックグラウンドの子を待っている: %v", d)
+	}
+	entries, _ := os.ReadDir(filepath.Join(tmp, "scripts"))
+	if len(entries) != 1 {
+		t.Errorf("成功時はスクリプトを消さない: %v", entries)
+	}
+}
+
+func TestCommandTerminalTimesOut(t *testing.T) {
+	tmp := t.TempDir()
+	term := commandTerminal(t, filepath.Join(tmp, "scripts"), "sleep 60 # {script}")
+	terminal.SetOpenTimeoutForTest(t, 200*time.Millisecond)
+	start := time.Now()
+	err := term.Open(context.Background(), abs(t, tmp), nil, []string{"claude"})
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("err = %v, want DeadlineExceeded", err)
+	}
+	if d := time.Since(start); d > 5*time.Second {
+		t.Errorf("時間切れが効いていない: %v", d)
+	}
+	entries, _ := os.ReadDir(filepath.Join(tmp, "scripts"))
+	if len(entries) != 1 {
+		t.Errorf("時間切れではスクリプトを消さない: %v", entries)
+	}
+}
+
+func TestCommandTerminalRemovesScriptOnFailure(t *testing.T) {
+	tmp := t.TempDir()
+	term := commandTerminal(t, filepath.Join(tmp, "scripts"), "sh -c 'exit 1' {script}")
+	if err := term.Open(context.Background(), abs(t, tmp), nil, []string{"claude"}); err == nil {
+		t.Fatal("エラーがない")
+	}
+	if entries, _ := os.ReadDir(filepath.Join(tmp, "scripts")); len(entries) != 0 {
+		t.Errorf("失敗時はスクリプトを消す: %v", entries)
+	}
+}
+
+func TestCommandTerminalRejectsInvalidEnvKey(t *testing.T) {
+	tmp := t.TempDir()
+	term := commandTerminal(t, filepath.Join(tmp, "scripts"), "cp {script} "+filepath.Join(tmp, "x"))
+	for _, kv := range []string{"1A=x", "A B=x", "A;rm=x", "=x"} {
+		err := term.Open(context.Background(), abs(t, tmp), []string{kv}, []string{"claude"})
+		if !errors.Is(err, domain.ErrValidation) {
+			t.Errorf("%q: err = %v, want ErrValidation", kv, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(tmp, "scripts")); !os.IsNotExist(err) {
+		t.Error("不正なキーでスクリプトが書かれた")
 	}
 }

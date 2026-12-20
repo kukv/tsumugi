@@ -18,6 +18,9 @@ const marker = "__TSUMUGI_ENV__"
 // テストで短くするため変数にしている。
 var loginShellTimeout = 5 * time.Second
 
+// skipKeys はログインシェル側の作業状態で、アプリには持ち込まない。
+var skipKeys = map[string]bool{"PWD": true, "OLDPWD": true, "SHLVL": true, "_": true}
+
 // LoginShellEnv は shell をログイン・対話シェルで起動し、その環境変数("K=V")を返す。
 func LoginShellEnv(ctx context.Context, shell string) ([]string, error) {
 	ctx, cancel := context.WithTimeout(ctx, loginShellTimeout)
@@ -69,6 +72,9 @@ func Import(ctx context.Context) {
 	}
 	for _, kv := range env {
 		k, v, _ := strings.Cut(kv, "=")
+		if skipKeys[k] {
+			continue
+		}
 		_ = os.Setenv(k, v)
 	}
 }

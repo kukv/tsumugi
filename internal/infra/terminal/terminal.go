@@ -6,23 +6,32 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
+	"regexp"
 	"strings"
+	"time"
 
 	"github.com/kukv/tsumugi/internal/app/session"
+	"github.com/kukv/tsumugi/internal/domain"
 	"github.com/kukv/tsumugi/internal/domain/fspath"
 	"github.com/kukv/tsumugi/internal/domain/settings"
 )
 
-// quote は単一引用符で囲み、中の ' を '\” にする。
+// quote は単一引用符で囲み、中の ' を '\'' にする。
 func quote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
+// openTimeout はターミナルを開くコマンドを待つ上限。テストで短くするため変数にしている。
+var openTimeout = 15 * time.Second
+
+var envKey = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
 // Script は dir に移って env を export し、argv を exec する zsh のスクリプトを返す。
-// スクリプトは最初に自分自身を消す。
+// スクリプトは最初に自分自身を消す。env のキーは [A-Za-z_][A-Za-z0-9_]* であること（Open が検証する）。
 func Script(dir fspath.Abs, env []string, argv []string) string {
 	var b strings.Builder
 	b.WriteString("#!/bin/zsh\n")
@@ -55,18 +64,34 @@ func (t CommandTerminal) Open(ctx context.Context, dir fspath.Abs, env []string,
 	if err != nil {
 		return err
 	}
+	for _, kv := range env {
+		k, _, _ := strings.Cut(kv, "=")
+		if !envKey.MatchString(k) {
+			return fmt.Errorf("%w: invalid env key: %q", domain.ErrValidation, k)
+		}
+	}
 	path, err := t.writeScript(Script(dir, env, argv))
 	if err != nil {
 		return err
 	}
+	ctx, cancel := context.WithTimeout(ctx, openTimeout)
+	defer cancel()
 	c := exec.CommandContext(ctx, "/bin/sh", "-c", cmd.Expand(path)) //nolint:gosec // 利用者が設定したコマンドを実行するのが目的
+	// ターミナルが sh の子として stderr を握ったままでも、終わるのを待ち続けない。
+	c.WaitDelay = time.Second
 	var stderr bytes.Buffer
 	c.Stderr = &stderr
-	if err := c.Run(); err != nil {
+	err = c.Run()
+	switch {
+	case ctx.Err() != nil:
+		// ターミナルがスクリプトを実行しに来るかもしれないので、スクリプトは消さない（自分で消える）。
+		return fmt.Errorf("terminal command: %w: %s", ctx.Err(), strings.TrimSpace(stderr.String()))
+	case err == nil, errors.Is(err, exec.ErrWaitDelay):
+		return nil
+	default:
 		_ = os.Remove(path.String())
 		return fmt.Errorf("terminal command: %w: %s", err, strings.TrimSpace(stderr.String()))
 	}
-	return nil
 }
 
 func (t CommandTerminal) writeScript(content string) (fspath.Abs, error) {
