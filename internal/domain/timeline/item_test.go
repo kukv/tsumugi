@@ -136,3 +136,18 @@ func TestParseKind(t *testing.T) {
 		t.Error("不正な kind はエラー")
 	}
 }
+
+func TestBuildResultAttachesToClosedWork(t *testing.T) {
+	items := timeline.Build([]timeline.Event{
+		{Kind: timeline.KindToolUse, ToolUseID: "A"},
+		{Kind: timeline.KindPermission, RequestID: "r"},
+		{Kind: timeline.KindPermissionResolved, RequestID: "r", Outcome: timeline.OutcomeAllow},
+		{Kind: timeline.KindToolResult, ToolUseID: "A", Output: "out-A"},
+	}, neverLive)
+	if len(items) != 2 || !items[0].Kind.IsWork() || !items[1].Kind.IsPermission() {
+		t.Fatalf("[work, permission] のはず: %+v", items)
+	}
+	if a := items[0].Tools[0]; !a.Done || a.Output != "out-A" {
+		t.Errorf("閉じた work の A に結果が付くはず: %+v", a)
+	}
+}

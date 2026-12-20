@@ -79,11 +79,11 @@ type Item struct {
 
 // Build は記録を画面の項目に組む。
 //
-// 続く tool_use と tool_result は 1 つの work にまとめる(対応する tool_use の無い tool_result は捨てる)。
+// 続く tool_use は 1 つの work にまとめ、tool_result は ToolUseID が合う道具に付ける(閉じた work の道具にも付く。合う道具が無ければ捨てる)。
 // message、permission_request、error の項目を挟むと work は切れる。
 // 許可確認の状態は、あとに同じ RequestID の permission_resolved があればその結果、
 // なければ live(RequestID) が true なら pending、それ以外は expired。
-// 項目が無いときも nil ではなく空のスライスを返す。
+// 項目が無いときも nil ではなく空のスライスを返す。live は nil にできない。
 func Build(events []Event, live func(requestID string) bool) []Item {
 	items := []Item{}
 	work := -1 // items のうち、いま伸ばせる work の位置。無ければ -1
@@ -97,18 +97,8 @@ func Build(events []Event, live func(requestID string) bool) []Item {
 			}
 			items[work].Tools = append(items[work].Tools, Tool{ID: ev.ToolUseID, Name: ev.ToolName, Input: ev.Input})
 		case ev.Kind.IsToolResult():
-			if work < 0 {
-				continue
-			}
-			tools := items[work].Tools
-			for j := range tools {
-				if tools[j].ID == ev.ToolUseID {
-					tools[j].Output = ev.Output
-					tools[j].IsError = ev.IsError
-					tools[j].Done = true
-					break
-				}
-			}
+			// 閉じた work の道具にも付けるため、後ろから全部の work を探す。work の切れ目は変えない。
+			attachResult(items, ev)
 		case ev.Kind.IsMessage():
 			items = append(items, Item{Kind: ItemMessage, At: ev.At, Role: ev.Role, Text: ev.Text})
 			work = -1
@@ -154,4 +144,19 @@ func permissionStatus(requestID string, later []Event, live func(string) bool) P
 		return PermissionPending
 	}
 	return PermissionExpired
+}
+
+// attachResult は tool_result を、ToolUseID が合う道具に付けて Done にする。合う道具が無ければ何もしない。
+func attachResult(items []Item, ev Event) {
+	for i := len(items) - 1; i >= 0; i-- {
+		tools := items[i].Tools
+		for j := range tools {
+			if tools[j].ID == ev.ToolUseID {
+				tools[j].Output = ev.Output
+				tools[j].IsError = ev.IsError
+				tools[j].Done = true
+				return
+			}
+		}
+	}
 }
