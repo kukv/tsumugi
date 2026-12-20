@@ -1,0 +1,1 @@
+{"mcpServers":{"ws":{"command":"python3","args":["-I","${CLAUDE_PLUGIN_ROOT}/mcp.py"]}}}
