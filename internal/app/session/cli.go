@@ -23,7 +23,7 @@ type StartOptions struct {
 // Adapter は CLI ごとの起動方法。実装は infra/claude に置く。
 type Adapter interface {
 	Start(ctx context.Context, opts StartOptions) (Process, error)
-	// TerminalArgv はターミナルで対話的に開くときの引数(コマンド名は含まない)を返す。
+	// TerminalArgv はターミナルで対話的に開くときの、コマンド名から始まる引数を返す。
 	TerminalArgv(opts StartOptions) []string
 }
 
