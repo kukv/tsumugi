@@ -1,0 +1,97 @@
+// Package timeline は claude CLI が出す記録(Event)と、それを画面の項目(Item)に組む規則を定義する。
+package timeline
+
+import (
+	"encoding/json"
+	"fmt"
+	"time"
+
+	"github.com/kukv/tsumugi/internal/domain"
+)
+
+// Kind は記録の種類。
+type Kind string
+
+const (
+	KindSession            Kind = "session"
+	KindMessage            Kind = "message"
+	KindToolUse            Kind = "tool_use"
+	KindToolResult         Kind = "tool_result"
+	KindPermission         Kind = "permission_request"
+	KindPermissionResolved Kind = "permission_resolved"
+	KindTurnEnd            Kind = "turn_end"
+	KindError              Kind = "error"
+)
+
+func ParseKind(raw string) (Kind, error) {
+	switch k := Kind(raw); k {
+	case KindSession, KindMessage, KindToolUse, KindToolResult, KindPermission, KindPermissionResolved, KindTurnEnd, KindError:
+		return k, nil
+	}
+	return "", fmt.Errorf("%w: invalid timeline kind %q", domain.ErrValidation, raw)
+}
+
+func (k Kind) IsSession() bool            { return k == KindSession }
+func (k Kind) IsMessage() bool            { return k == KindMessage }
+func (k Kind) IsToolUse() bool            { return k == KindToolUse }
+func (k Kind) IsToolResult() bool         { return k == KindToolResult }
+func (k Kind) IsPermission() bool         { return k == KindPermission }
+func (k Kind) IsPermissionResolved() bool { return k == KindPermissionResolved }
+func (k Kind) IsTurnEnd() bool            { return k == KindTurnEnd }
+func (k Kind) IsError() bool              { return k == KindError }
+
+// Role はメッセージの話し手。
+type Role string
+
+const (
+	RoleUser      Role = "user"
+	RoleAssistant Role = "assistant"
+)
+
+func ParseRole(raw string) (Role, error) {
+	switch r := Role(raw); r {
+	case RoleUser, RoleAssistant:
+		return r, nil
+	}
+	return "", fmt.Errorf("%w: invalid timeline role %q", domain.ErrValidation, raw)
+}
+
+func (r Role) IsUser() bool      { return r == RoleUser }
+func (r Role) IsAssistant() bool { return r == RoleAssistant }
+
+// Outcome は許可確認の結果。
+type Outcome string
+
+const (
+	OutcomeAllow   Outcome = "allow"
+	OutcomeDeny    Outcome = "deny"
+	OutcomeExpired Outcome = "expired"
+)
+
+func ParseOutcome(raw string) (Outcome, error) {
+	switch o := Outcome(raw); o {
+	case OutcomeAllow, OutcomeDeny, OutcomeExpired:
+		return o, nil
+	}
+	return "", fmt.Errorf("%w: invalid permission outcome %q", domain.ErrValidation, raw)
+}
+
+func (o Outcome) IsAllow() bool   { return o == OutcomeAllow }
+func (o Outcome) IsDeny() bool    { return o == OutcomeDeny }
+func (o Outcome) IsExpired() bool { return o == OutcomeExpired }
+
+// Event は claude CLI の出力から起こした 1 件の記録。中身は CLI の都合で決まるので生の値のまま持つ。
+type Event struct {
+	Kind      Kind
+	At        time.Time
+	Role      Role            // message のとき
+	Text      string          // message、turn_end、error
+	SessionID string          // session、turn_end
+	ToolUseID string          // tool_use、tool_result
+	ToolName  string          // tool_use、permission_request
+	Input     json.RawMessage // tool_use、permission_request
+	Output    string          // tool_result
+	IsError   bool            // tool_result、turn_end
+	RequestID string          // permission_request、permission_resolved
+	Outcome   Outcome         // permission_resolved
+}

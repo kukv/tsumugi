@@ -1,0 +1,157 @@
+package timeline
+
+import (
+	"encoding/json"
+	"fmt"
+	"time"
+
+	"github.com/kukv/tsumugi/internal/domain"
+)
+
+// ItemKind は画面の項目の種類。
+type ItemKind string
+
+const (
+	ItemMessage    ItemKind = "message"
+	ItemWork       ItemKind = "work"
+	ItemPermission ItemKind = "permission"
+	ItemError      ItemKind = "error"
+)
+
+func ParseItemKind(raw string) (ItemKind, error) {
+	switch k := ItemKind(raw); k {
+	case ItemMessage, ItemWork, ItemPermission, ItemError:
+		return k, nil
+	}
+	return "", fmt.Errorf("%w: invalid timeline item kind %q", domain.ErrValidation, raw)
+}
+
+func (k ItemKind) IsMessage() bool    { return k == ItemMessage }
+func (k ItemKind) IsWork() bool       { return k == ItemWork }
+func (k ItemKind) IsPermission() bool { return k == ItemPermission }
+func (k ItemKind) IsError() bool      { return k == ItemError }
+
+// PermissionStatus は許可確認の項目の状態。
+type PermissionStatus string
+
+const (
+	PermissionPending PermissionStatus = "pending"
+	PermissionAllowed PermissionStatus = "allow"
+	PermissionDenied  PermissionStatus = "deny"
+	PermissionExpired PermissionStatus = "expired"
+)
+
+func ParsePermissionStatus(raw string) (PermissionStatus, error) {
+	switch s := PermissionStatus(raw); s {
+	case PermissionPending, PermissionAllowed, PermissionDenied, PermissionExpired:
+		return s, nil
+	}
+	return "", fmt.Errorf("%w: invalid permission status %q", domain.ErrValidation, raw)
+}
+
+func (s PermissionStatus) IsPending() bool { return s == PermissionPending }
+func (s PermissionStatus) IsAllowed() bool { return s == PermissionAllowed }
+func (s PermissionStatus) IsDenied() bool  { return s == PermissionDenied }
+func (s PermissionStatus) IsExpired() bool { return s == PermissionExpired }
+
+// Tool は work の中の 1 回の道具の呼び出し。
+type Tool struct {
+	ID      string
+	Name    string
+	Input   json.RawMessage
+	Output  string
+	IsError bool
+	Done    bool
+}
+
+// Item は画面に並べる 1 項目。Kind ごとに使うフィールドが決まる。
+type Item struct {
+	Kind       ItemKind
+	At         time.Time
+	Role       Role             // message
+	Text       string           // message、error
+	Tools      []Tool           // work
+	RequestID  string           // permission
+	ToolName   string           // permission
+	Input      json.RawMessage  // permission
+	Permission PermissionStatus // permission
+}
+
+// Build は記録を画面の項目に組む。
+//
+// 続く tool_use と tool_result は 1 つの work にまとめる(対応する tool_use の無い tool_result は捨てる)。
+// message、permission_request、error の項目を挟むと work は切れる。
+// 許可確認の状態は、あとに同じ RequestID の permission_resolved があればその結果、
+// なければ live(RequestID) が true なら pending、それ以外は expired。
+// 項目が無いときも nil ではなく空のスライスを返す。
+func Build(events []Event, live func(requestID string) bool) []Item {
+	items := []Item{}
+	work := -1 // items のうち、いま伸ばせる work の位置。無ければ -1
+
+	for i, ev := range events {
+		switch {
+		case ev.Kind.IsToolUse():
+			if work < 0 {
+				items = append(items, Item{Kind: ItemWork, At: ev.At, Tools: []Tool{}})
+				work = len(items) - 1
+			}
+			items[work].Tools = append(items[work].Tools, Tool{ID: ev.ToolUseID, Name: ev.ToolName, Input: ev.Input})
+		case ev.Kind.IsToolResult():
+			if work < 0 {
+				continue
+			}
+			tools := items[work].Tools
+			for j := range tools {
+				if tools[j].ID == ev.ToolUseID {
+					tools[j].Output = ev.Output
+					tools[j].IsError = ev.IsError
+					tools[j].Done = true
+					break
+				}
+			}
+		case ev.Kind.IsMessage():
+			items = append(items, Item{Kind: ItemMessage, At: ev.At, Role: ev.Role, Text: ev.Text})
+			work = -1
+		case ev.Kind.IsPermission():
+			items = append(items, Item{
+				Kind:       ItemPermission,
+				At:         ev.At,
+				RequestID:  ev.RequestID,
+				ToolName:   ev.ToolName,
+				Input:      ev.Input,
+				Permission: permissionStatus(ev.RequestID, events[i+1:], live),
+			})
+			work = -1
+		case ev.Kind.IsError():
+			items = append(items, Item{Kind: ItemError, At: ev.At, Text: ev.Text})
+			work = -1
+		case ev.Kind.IsTurnEnd():
+			if ev.IsError {
+				items = append(items, Item{Kind: ItemError, At: ev.At, Text: ev.Text})
+				work = -1
+			}
+		}
+	}
+	return items
+}
+
+// permissionStatus は許可確認の状態を、後続の記録と live から決める。
+func permissionStatus(requestID string, later []Event, live func(string) bool) PermissionStatus {
+	for _, ev := range later {
+		if !ev.Kind.IsPermissionResolved() || ev.RequestID != requestID {
+			continue
+		}
+		switch {
+		case ev.Outcome.IsAllow():
+			return PermissionAllowed
+		case ev.Outcome.IsDeny():
+			return PermissionDenied
+		default:
+			return PermissionExpired
+		}
+	}
+	if live(requestID) {
+		return PermissionPending
+	}
+	return PermissionExpired
+}
