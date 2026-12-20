@@ -57,7 +57,8 @@ func TestSpec(t *testing.T) {
 	if got.PluginDir != pluginDir {
 		t.Errorf("plugin dir = %s, want %s", got.PluginDir, pluginDir)
 	}
-	for _, want := range []string{"feature/login", "tsumugi", "/ws/alpha/tasks/feature-login/tsumugi", "tsumugi:agent-rules"} {
+	// 名前がほかの値にも含まれるので、文の中の位置ごと確かめる
+	for _, want := range []string{"タスク『feature/login』", "エージェント tsumugi です", "worktree `/ws/alpha/tasks/feature-login/tsumugi`", "ブランチ `feature/login`", "`tsumugi:agent-rules`"} {
 		if !strings.Contains(got.SystemPrompt, want) {
 			t.Errorf("system prompt %q does not contain %q", got.SystemPrompt, want)
 		}
