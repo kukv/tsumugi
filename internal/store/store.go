@@ -134,9 +134,16 @@ func (s *Store) AppendEvent(agentID string, ev adapter.Event) error {
 	if err := os.MkdirAll(filepath.Join(s.dir, "events"), 0o755); err != nil {
 		return err
 	}
-	f, err := os.OpenFile(s.eventsPath(agentID), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	f, err := os.OpenFile(s.eventsPath(agentID), os.O_APPEND|os.O_CREATE|os.O_RDWR, 0o644)
 	if err != nil {
 		return err
+	}
+	// 途中で切れた最終行（末尾が改行でない）の後ろに続けて書くと、新しい行まで壊れる。
+	if fi, err := f.Stat(); err == nil && fi.Size() > 0 {
+		last := make([]byte, 1)
+		if _, err := f.ReadAt(last, fi.Size()-1); err == nil && last[0] != '\n' {
+			b = append([]byte{'\n'}, b...)
+		}
 	}
 	if _, err := f.Write(append(b, '\n')); err != nil {
 		f.Close()

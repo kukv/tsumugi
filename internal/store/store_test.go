@@ -146,3 +146,27 @@ func TestOpenEmptyDir(t *testing.T) {
 		t.Fatalf("%+v", st)
 	}
 }
+
+func TestAppendAfterTruncatedTailKeepsNewEvent(t *testing.T) {
+	dir := t.TempDir()
+	s, _ := Open(dir)
+	evs := mkEvents()
+	_ = s.AppendEvent("a1", evs[0])
+	_ = s.AppendEvent("a1", evs[1])
+	f, err := os.OpenFile(filepath.Join(dir, "events", "a1.jsonl"), os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.WriteString(`{"kind":"mess`)
+	f.Close()
+	if err := s.AppendEvent("a1", evs[2]); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.Events("a1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 3 || got[2].Kind != adapter.KindTurnEnd {
+		t.Fatalf("got %+v", got)
+	}
+}
