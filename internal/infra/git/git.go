@@ -56,7 +56,7 @@ func run(ctx context.Context, args ...string) (stdout string, exitCode int, err 
 }
 
 func (g *Git) Fetch(ctx context.Context, repoDir fspath.Abs) error {
-	_, _, err := run(ctx, "-C", repoDir.String(), "fetch", "--prune", remote)
+	_, _, err := run(ctx, "-C", repoDir.String(), "fetch", remote)
 	return err
 }
 
