@@ -4,8 +4,11 @@ package main
 import (
 	"embed"
 	"log"
+	"os"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
+
+	"github.com/kukv/tsumugi/internal/hook"
 )
 
 // Wails uses Go's `embed` package to embed the frontend files into the binary.
@@ -20,6 +23,11 @@ var assets embed.FS
 // It subsequently runs the application and
 // logs any error that might occur.
 func main() {
+	// `tsumugi hook` は Claude Code の PreToolUse フック。ウィンドウを開かないよう Wails の初期化より前に処理する。
+	if len(os.Args) > 1 && os.Args[1] == "hook" {
+		os.Exit(hook.Run(os.Stdin, os.Stdout, os.Getenv))
+	}
+
 	// Create a new Wails application by providing the necessary options.
 	// Variables 'Name' and 'Description' are for application metadata.
 	// 'Assets' configures the asset server with the 'FS' variable pointing to the frontend files.
