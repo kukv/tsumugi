@@ -87,8 +87,18 @@ func checkPermission(t *testing.T, evs []timeline.Event) {
 
 func checkInterrupt(t *testing.T, evs []timeline.Event) {
 	t.Helper()
-	if n := count(evs, isTurnEnd); n != 2 {
-		t.Errorf("KindTurnEnd = %d, want 2", n)
+	var ends []timeline.Event
+	for _, ev := range evs {
+		if ev.Kind.IsTurnEnd() {
+			ends = append(ends, ev)
+		}
+	}
+	if len(ends) != 2 {
+		t.Fatalf("KindTurnEnd = %d, want 2", len(ends))
+	}
+	// 中断したターンは error_during_execution で終わる
+	if !ends[0].IsError {
+		t.Errorf("中断したターンの KindTurnEnd が IsError でない: %+v", ends[0])
 	}
 }
 

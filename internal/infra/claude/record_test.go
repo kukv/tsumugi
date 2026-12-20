@@ -288,7 +288,26 @@ var (
 	idPattern = regexp.MustCompile(`"(session_id|uuid)":"[^"]*"`)
 	// xattrMark は macOS の ls -l が拡張属性のあるファイルに付ける @(メールアドレスの検査に引っかかるので外す)。
 	xattrMark = regexp.MustCompile(`([-dl][-rwxsStT]{9})@`)
+	// lsOwner は ls -l の行の、リンク数のあとの所有者とグループの欄。
+	lsOwner = regexp.MustCompile(`([-dl][-rwxsStT]{9}@?\s+\d+\s+)(\S+)(\s+)(\S+)`)
+	// thinkingSignature は thinking ブロックの暗号化された署名(読めない中身で、録画には要らない)。
+	thinkingSignature = regexp.MustCompile(`("type":"thinking","thinking":"(?:[^"\\]|\\.)*","signature":)"[^"]*"`)
 )
+
+// scrubLsOwner は ls -l の所有者とグループの欄が利用者名なら <user> にする。
+func scrubLsOwner(line, name string) string {
+	return lsOwner.ReplaceAllStringFunc(line, func(m string) string {
+		g := lsOwner.FindStringSubmatch(m)
+		owner, group := g[2], g[4]
+		if owner == name {
+			owner = "<user>"
+		}
+		if group == name {
+			group = "<user>"
+		}
+		return g[1] + owner + g[3] + group
+	})
+}
 
 // sanitize は公開リポに置けるよう、ホームと一時ディレクトリのパス、利用者の環境、ID を消す。
 func sanitize(t *testing.T, raw []byte) []byte {
@@ -306,19 +325,19 @@ func sanitize(t *testing.T, raw []byte) []byte {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// ホームは利用者名より前に置く(同じ位置からなら先に書いたものが勝つ)
 	paths := strings.NewReplacer(
 		realTmp, "<tmp>",
 		tmp, "<tmp>",
 		home, "<home>",
 		projectDirName(home), "-<home>",
-		who.Username, "<user>", // ls -l の所有者など
 	)
 	var out bytes.Buffer
 	for _, line := range strings.Split(strings.TrimSpace(string(raw)), "\n") {
 		line = paths.Replace(line)
 		line = idPattern.ReplaceAllString(line, `"$1":"`+zeroUUID+`"`)
+		line = scrubLsOwner(line, who.Username)
 		line = xattrMark.ReplaceAllString(line, "$1")
+		line = thinkingSignature.ReplaceAllString(line, `$1"<signature>"`)
 		var h head
 		if err := json.Unmarshal([]byte(line), &h); err != nil {
 			t.Fatalf("録画の行が JSON でない: %s", line)
