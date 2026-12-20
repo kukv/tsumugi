@@ -1,12 +1,15 @@
 import { Service } from "../../bindings/github.com/kukv/tsumugi/internal/desktop";
-import type {
-  BlockerView,
-  CreateTaskInput,
-  ItemView,
-  SettingsView,
-  TaskView,
-  WorkspaceView,
-} from "../../bindings/github.com/kukv/tsumugi/internal/desktop";
+import type * as Gen from "../../bindings/github.com/kukv/tsumugi/internal/desktop";
+
+// 画面が使う型。生成された型の一覧(T[] | null)を T[] にしたもの。null は Api が [] にそろえる
+export type AgentView = Gen.AgentView;
+export type ToolView = Gen.ToolView;
+export type CreateTaskInput = Gen.CreateTaskInput;
+export type SettingsView = Gen.SettingsView;
+export type TaskView = Omit<Gen.TaskView, "agents"> & { agents: AgentView[] };
+export type WorkspaceView = Omit<Gen.WorkspaceView, "repos" | "tasks"> & { repos: string[]; tasks: TaskView[] };
+export type ItemView = Omit<Gen.ItemView, "tools"> & { tools: ToolView[] };
+export type BlockerView = Omit<Gen.BlockerView, "uncommitted"> & { uncommitted: string[] };
 
 const internalMessage = "予期しないエラーが起きました";
 
@@ -67,25 +70,43 @@ async function call<T>(run: () => PromiseLike<T>): Promise<T> {
 }
 
 // 生成された型は一覧を T[] | null にするので、null を [] にそろえる(Go は空でも [] を返す)
-async function list<T>(run: () => PromiseLike<T[] | null>): Promise<T[]> {
-  return (await call(run)) ?? [];
+async function list<T, U>(run: () => PromiseLike<T[] | null>, each: (v: T) => U): Promise<U[]> {
+  return ((await call(run)) ?? []).map(each);
+}
+
+const same = <T>(v: T): T => v;
+
+function task(t: Gen.TaskView): TaskView {
+  return { ...t, agents: t.agents ?? [] };
+}
+
+function workspace(w: Gen.WorkspaceView): WorkspaceView {
+  return { ...w, repos: w.repos ?? [], tasks: (w.tasks ?? []).map(task) };
+}
+
+function item(it: Gen.ItemView): ItemView {
+  return { ...it, tools: it.tools ?? [] };
+}
+
+function blocker(b: Gen.BlockerView): BlockerView {
+  return { ...b, uncommitted: b.uncommitted ?? [] };
 }
 
 export function createApi(): Api {
   return {
-    tree: () => list(() => Service.Tree()),
-    warnings: () => list(() => Service.Warnings()),
-    ghqRepos: () => list(() => Service.GhqRepos()),
+    tree: () => list(() => Service.Tree(), workspace),
+    warnings: () => list(() => Service.Warnings(), same),
+    ghqRepos: () => list(() => Service.GhqRepos(), same),
     createWorkspace: (name) => call(() => Service.CreateWorkspace(name)),
-    createTask: (input) => call(() => Service.CreateTask(input)),
-    timeline: (agentId) => list(() => Service.Timeline(agentId)),
+    createTask: async (input) => task(await call(() => Service.CreateTask(input))),
+    timeline: (agentId) => list(() => Service.Timeline(agentId), item),
     send: (agentId, text) => call(() => Service.Send(agentId, text)),
     interrupt: (agentId) => call(() => Service.Interrupt(agentId)),
     respondPermission: (agentId, requestId, allow) =>
       call(() => Service.RespondPermission(agentId, requestId, allow)),
     openInTerminal: (agentId) => call(() => Service.OpenInTerminal(agentId)),
     returnFromTerminal: (agentId) => call(() => Service.ReturnFromTerminal(agentId)),
-    checkClose: (taskId) => list(() => Service.CheckClose(taskId)),
+    checkClose: (taskId) => list(() => Service.CheckClose(taskId), blocker),
     closeTask: (taskId) => call(() => Service.CloseTask(taskId)),
     settings: () => call(() => Service.Settings()),
     saveSettings: (input) => call(() => Service.SaveSettings(input)),

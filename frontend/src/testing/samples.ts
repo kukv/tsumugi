@@ -5,7 +5,7 @@ import type {
   SettingsView,
   TaskView,
   WorkspaceView,
-} from "../../bindings/github.com/kukv/tsumugi/internal/desktop";
+} from "../api/client";
 
 // テストと Story で使うサンプルデータ。ID は互いに参照が合うようにそろえる。
 

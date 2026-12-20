@@ -15,7 +15,7 @@ paths:
 - `app/`: 画面をまたぐもの。シェル(`Shell.tsx`。選択中のタスクとエージェントを state で持つ)、依存の注入(`AppProviders.tsx`)、Wails のイベント(`agentEvents.ts` / `useAgentEvents.ts`)、通知(`notice.ts` / `NoticeHost.tsx`)、起動時の警告の帯(`WarningBanner.tsx`)。
 - `api/`: `client.ts`(`createApi`・`Api`・`ApiError`)。`frontend/bindings/`(生成物。手で直さない。`desktop-api.md`)を包む。
 - `ui/`・`theme/`: 部品とデザイントークン(`web-ui.md`)。`testing/`: テストと Story で共有する偽の `Api`(`fakeApi.ts`)とサンプルデータ(`samples.ts`)。
-- `frontend/bindings/` の関数を呼ぶのは `api/client.ts` だけ(型は `import type` でどこからでも使ってよい。`Api` の引数と戻り値は bindings の型をそのまま使う)、`@wailsio/runtime` の `Events` を使うのは `app/agentEvents.ts` だけ。画面と hook は `useApp()` から受け取った `api` / `events` を使う。
+- `frontend/bindings/` を import するのは `api/client.ts` だけ。画面向けの型(`WorkspaceView`・`TaskView`・`ItemView` 等)は `api/client.ts` が bindings の型から作って export する(一覧を `T[] | null` でなく `T[]` にしたもの。`Api` が `null` を `[]` にそろえるので、画面は `null` を扱わない)。画面と hook はこの型を `api/client` から import する。`@wailsio/runtime` の `Events` を使うのは `app/agentEvents.ts` だけ。画面と hook は `useApp()` から受け取った `api` / `events` を使う。
 - ルーターは使わない。1 画面のデスクトップアプリなので、何を表示するかは `Shell.tsx` の state で決める。
 
 ### Go から取る状態は TanStack Query

@@ -72,4 +72,27 @@ describe("createApi", () => {
     expect(await api.timeline("a1")).toEqual([]);
     expect(await api.checkClose("t1")).toEqual([]);
   });
+
+  it("返す型の中の一覧が null なら [] にする", async () => {
+    const task = { id: "t1", name: "fix-login", workspace: "home-lab", solo: true, agents: null };
+    vi.mocked(Service.Tree).mockResolvedValue([
+      { name: "home-lab", repos: null, tasks: [task] },
+      { name: "empty", repos: ["github.com/kukv/tsumugi"], tasks: null },
+    ]);
+    vi.mocked(Service.CreateTask).mockResolvedValue(task);
+    vi.mocked(Service.Timeline).mockResolvedValue([
+      { kind: "work", at: "", role: "", text: "", requestId: "", toolName: "", input: "", permission: "", tools: null },
+    ]);
+    vi.mocked(Service.CheckClose).mockResolvedValue([{ agent: "a", worktree: "/w", uncommitted: null, unpushed: 1 }]);
+    const api = createApi();
+
+    const tree = await api.tree();
+    expect(tree[0].repos).toEqual([]);
+    expect(tree[0].tasks[0].agents).toEqual([]);
+    expect(tree[1].tasks).toEqual([]);
+    expect(tree[1].repos).toEqual(["github.com/kukv/tsumugi"]);
+    expect((await api.createTask(input)).agents).toEqual([]);
+    expect((await api.timeline("a1"))[0].tools).toEqual([]);
+    expect((await api.checkClose("t1"))[0].uncommitted).toEqual([]);
+  });
 });
