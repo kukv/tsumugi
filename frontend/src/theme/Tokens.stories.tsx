@@ -1,0 +1,82 @@
+import type { Meta, StoryObj } from "@storybook/react-vite";
+
+// 色の名前とクラス。値は index.css が正(ここには書かない)
+const colors = [
+  ["ground", "背景", "bg-ground"],
+  ["surface", "面", "bg-surface"],
+  ["surface-2", "面 2", "bg-surface-2"],
+  ["line", "枠線", "bg-line"],
+  ["ink", "文字", "bg-ink"],
+  ["ink-sub", "弱い文字", "bg-ink-sub"],
+  ["accent", "主", "bg-accent"],
+  ["on-accent", "主の上の文字", "bg-on-accent"],
+  ["working", "作業中", "bg-working"],
+  ["waiting", "返事待ち", "bg-waiting"],
+  ["idle", "待機と停止", "bg-idle"],
+  ["danger", "危険", "bg-danger"],
+  ["danger-soft", "危険の地", "bg-danger-soft"],
+  ["scrim", "ダイアログの幕", "bg-scrim"],
+] as const;
+
+const texts = [
+  ["text-base font-semibold", "16 / 600", "タスク名 fix-zitadel-login"],
+  ["text-sm", "14 / 400", "会話の本文。redirect_uris に末尾スラッシュ付きの URL を足して"],
+  ["text-ui", "13 / 400", "本文の基準。ツリー・ボタン・入力欄"],
+  ["text-xs text-ink-sub", "12 / 400", "補助の情報・欄の説明"],
+  ["text-2xs font-semibold text-ink-sub", "11 / 600", "区分のラベル"],
+  ["font-mono text-xs", "mono 12", "git push origin fix-zitadel-login"],
+] as const;
+
+const radii = [
+  ["rounded-chip", "4 チップ"],
+  ["rounded-control", "6 部品"],
+  ["rounded-card", "8 カード"],
+] as const;
+
+const meta: Meta = { title: "theme/Tokens" };
+export default meta;
+
+export const All: StoryObj = {
+  render: () => (
+    <div className="flex flex-col gap-5 p-6">
+      <div className="grid grid-cols-[repeat(auto-fill,minmax(104px,1fr))] gap-2.5">
+        {colors.map(([name, label, cls]) => (
+          <div key={name} className="flex flex-col gap-1 text-2xs">
+            <span className={`h-11 rounded-control border border-line ${cls}`} />
+            <b>{label}</b>
+            <code className="text-ink-sub">{name}</code>
+          </div>
+        ))}
+      </div>
+      <div className="flex flex-wrap items-center gap-3 rounded-control border border-line bg-surface px-2.5 py-2">
+        <span className="font-medium">fix-zitadel-login</span>
+        <span className="text-ink-sub">あなた ⇄ zitadel-tf</span>
+        <span className="text-working">作業中</span>
+        <span className="text-waiting">返事待ち</span>
+        <span className="text-idle">停止中</span>
+        <span className="rounded-chip bg-danger-soft px-1.5 text-danger">エラーの文</span>
+        <span className="ml-auto rounded-control bg-accent px-2.5 py-1 text-xs font-semibold text-on-accent">送信</span>
+      </div>
+      <div className="flex flex-col gap-1.5 rounded-control border border-line bg-surface-2 p-3">
+        {texts.map(([cls, size, sample]) => (
+          <div key={size} className="flex items-baseline gap-3">
+            <span className="w-16 shrink-0 text-2xs font-semibold text-ink-sub tabular-nums">{size}</span>
+            <span className={cls}>{sample}</span>
+          </div>
+        ))}
+      </div>
+      <div className="flex items-end gap-3">
+        {radii.map(([cls, label]) => (
+          <div key={cls} className="flex flex-col gap-1 text-2xs">
+            <span className={`h-10 w-14 border border-line bg-surface ${cls}`} />
+            {label}
+          </div>
+        ))}
+        <div className="flex flex-col gap-1 text-2xs">
+          <span className="h-10 w-16 rounded-control border border-line bg-surface shadow-overlay" />
+          浮くものの影
+        </div>
+      </div>
+    </div>
+  ),
+};

@@ -4,5 +4,6 @@ bin
 frontend/dist/*
 !frontend/dist/.gitkeep
 frontend/node_modules
+frontend/storybook-static
 coverage.out
 test-report.xml

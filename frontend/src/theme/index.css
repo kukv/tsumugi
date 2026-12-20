@@ -1,0 +1,49 @@
+@import "tailwindcss";
+
+/* 画面モック(docs/design.md 6.7 節)の配色。暗い配色だけを持つ */
+@theme {
+  --color-ground: #0f1115;
+  --color-surface: #12151a;
+  --color-surface-2: #161a20;
+  --color-line: #262b33;
+  --color-ink: #e6e8eb;
+  --color-ink-sub: #9aa3ad;
+  --color-accent: #b8f5d0;
+  --color-on-accent: #0f1115;
+  /* エージェントの状態の点 */
+  --color-working: #5aa9ff;
+  --color-waiting: #f5a524;
+  --color-idle: #8b949e;
+  /* 危険は字の色と地の色を組で使う */
+  --color-danger: #ffb3b3;
+  --color-danger-soft: #2a1517;
+  /* ダイアログの後ろの幕 */
+  --color-scrim: rgba(0, 0, 0, 0.6);
+
+  --radius-chip: 4px;
+  --radius-control: 6px;
+  --radius-card: 8px;
+
+  /* OS のフォントを使い、ネットワークから読み込まない */
+  --font-sans: "Hiragino Sans", system-ui, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
+
+  /* 基準の 13px と、補助のラベルの 11px。他の大きさは Tailwind の既定 */
+  --text-ui: 13px;
+  --text-ui--line-height: 1.5;
+  --text-2xs: 11px;
+  --text-2xs--line-height: 1.5;
+
+  /* 浮くもの(ダイアログ・通知)の影 */
+  --shadow-overlay: 0 12px 32px rgba(0, 0, 0, 0.5);
+}
+
+@layer base {
+  :root {
+    color-scheme: dark;
+  }
+
+  body {
+    @apply bg-ground font-sans text-ui text-ink;
+  }
+}

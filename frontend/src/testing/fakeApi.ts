@@ -1,0 +1,34 @@
+import { ApiError, type Api } from "../api/client";
+import { sampleGhqRepos, sampleSettings, sampleTask, sampleTimeline, sampleTree } from "./samples";
+
+/** 解決しない Promise を返す。読み込み中の Story 用。 */
+export const pending = (): Promise<never> => new Promise<never>(() => {});
+
+/** 予期しないエラーで失敗する。読み込み失敗の Story 用。 */
+export const failing = (): Promise<never> =>
+  Promise.reject(new ApiError("internal", "予期しないエラーが起きました"));
+
+/**
+ * 偽の Api。既定はサンプルデータを返し、更新は何もせずに成功する。
+ * メソッドごとに差し替える: fakeApi({ tree: pending }) / fakeApi({ timeline: failing }) / fakeApi({ send: vi.fn() })
+ */
+export function fakeApi(overrides: Partial<Api> = {}): Api {
+  const base: Api = {
+    tree: async () => sampleTree,
+    warnings: async () => [],
+    ghqRepos: async () => sampleGhqRepos,
+    createWorkspace: async () => {},
+    createTask: async () => sampleTask,
+    timeline: async () => sampleTimeline,
+    send: async () => {},
+    interrupt: async () => {},
+    respondPermission: async () => {},
+    openInTerminal: async () => {},
+    returnFromTerminal: async () => {},
+    checkClose: async () => [],
+    closeTask: async () => {},
+    settings: async () => sampleSettings,
+    saveSettings: async () => {},
+  };
+  return { ...base, ...overrides };
+}
