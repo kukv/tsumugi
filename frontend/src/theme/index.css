@@ -56,6 +56,13 @@
     height: 100%;
   }
 
+  /* 窓の中身は動かさない。スクロールは時系列やツリーの中だけにし、macOS の WebView が画面全体を弾ませるのも止める */
+  html,
+  body {
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
+
   body {
     @apply bg-ground font-sans text-ui text-ink;
   }
