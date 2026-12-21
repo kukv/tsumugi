@@ -90,6 +90,8 @@ type Event struct {
 	At        time.Time
 	Role      Role              // message のとき
 	Text      string            // message、turn_end、error
+	From      string            // message の user。"" は利用者、それ以外は orchestrator かエージェント名
+	To        string            // message の user。利用者がエージェントに書いたことをオーケストレーターに知らせるときの宛先
 	SessionID string            // session、turn_end
 	ToolUseID string            // tool_use、tool_result
 	ToolName  string            // tool_use、permission_request
@@ -99,4 +101,15 @@ type Event struct {
 	RequestID string            // permission_request、permission_resolved
 	Outcome   Outcome           // permission_resolved
 	Answers   map[string]string // permission_resolved で質問に答えたとき。質問の文 → 答え
+}
+
+// Prompt は CLI に流す文。送り手がいれば「［<From> より］」、宛先があれば「［あなた → <To>］」を本文の前に付ける。
+func (e Event) Prompt() string {
+	switch {
+	case e.From != "":
+		return "［" + e.From + " より］" + e.Text
+	case e.To != "":
+		return "［あなた → " + e.To + "］" + e.Text
+	}
+	return e.Text
 }

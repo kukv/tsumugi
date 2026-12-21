@@ -66,12 +66,17 @@ type Tool struct {
 	Done    bool
 }
 
+// ToolWsMsg はエージェントとオーケストレーターがメッセージを送る道具の名前。
+const ToolWsMsg = "mcp__plugin_tsumugi_ws__ws_msg"
+
 // Item は画面に並べる 1 項目。Kind ごとに使うフィールドが決まる。
 type Item struct {
 	Kind       ItemKind
 	At         time.Time
 	Role       Role              // message
 	Text       string            // message、error
+	From       string            // message の user。"" は利用者
+	To         string            // message。user のときは利用者の宛先、ws_msg 由来の assistant のときは送り先
 	Tools      []Tool            // work
 	RequestID  string            // permission、question
 	ToolName   string            // permission、question
@@ -81,9 +86,15 @@ type Item struct {
 	Answers    map[string]string // question で答えたあと。質問の文 → 答え
 }
 
+// IsOutgoing は、その会話の持ち主が送った側(右に出す側)の発言か。利用者かオーケストレーターの user の message が当たる。
+func (i Item) IsOutgoing() bool {
+	return i.Kind.IsMessage() && i.Role.IsUser() && (i.From == "" || i.From == FromOrchestrator)
+}
+
 // Build は記録を画面の項目に組む。
 //
 // 続く tool_use は 1 つの work にまとめ、tool_result は ToolUseID が合う道具に付ける(閉じた work の道具にも付く。合う道具が無ければ捨てる)。
+// ToolWsMsg の tool_use は、入力が読めれば作業に入れず、送った文の message(assistant)にする(対の tool_result は捨てる)。読めなければ作業のまま。
 // message、permission_request、error の項目を挟むと work は切れる。
 // permission_request のうち AskUserQuestion として読めるものは question にし、答えたあとは答えも付ける。
 // 許可確認の状態は、あとに同じ RequestID の permission_resolved があればその結果、
@@ -96,6 +107,11 @@ func Build(events []Event, live func(requestID string) bool) []Item {
 	for i, ev := range events {
 		switch {
 		case ev.Kind.IsToolUse():
+			if to, text, ok := wsMsgInput(ev); ok {
+				items = append(items, Item{Kind: ItemMessage, At: ev.At, Role: RoleAssistant, To: to, Text: text})
+				work = -1
+				continue
+			}
 			if work < 0 {
 				items = append(items, Item{Kind: ItemWork, At: ev.At, Tools: []Tool{}})
 				work = len(items) - 1
@@ -105,7 +121,7 @@ func Build(events []Event, live func(requestID string) bool) []Item {
 			// 閉じた work の道具にも付けるため、後ろから全部の work を探す。work の切れ目は変えない。
 			attachResult(items, ev)
 		case ev.Kind.IsMessage():
-			items = append(items, Item{Kind: ItemMessage, At: ev.At, Role: ev.Role, Text: ev.Text})
+			items = append(items, Item{Kind: ItemMessage, At: ev.At, Role: ev.Role, Text: ev.Text, From: ev.From, To: ev.To})
 			work = -1
 		case ev.Kind.IsPermission():
 			status, answers := resolution(ev.RequestID, events[i+1:], live)
@@ -134,6 +150,21 @@ func Build(events []Event, live func(requestID string) bool) []Item {
 		}
 	}
 	return items
+}
+
+// wsMsgInput は ws_msg の tool_use から宛先と本文を読む。別の道具、壊れた入力、to か text が空のときは false。
+func wsMsgInput(ev Event) (to, text string, ok bool) {
+	if ev.ToolName != ToolWsMsg {
+		return "", "", false
+	}
+	var in struct {
+		To   string `json:"to"`
+		Text string `json:"text"`
+	}
+	if err := json.Unmarshal(ev.Input, &in); err != nil || in.To == "" || in.Text == "" {
+		return "", "", false
+	}
+	return in.To, in.Text, true
 }
 
 // resolution は許可確認の状態を、後続の記録と live から決める。質問に答えていれば、その答えも返す。

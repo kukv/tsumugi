@@ -217,3 +217,76 @@ func TestBuildQuestionUnparseableFallsBack(t *testing.T) {
 		t.Fatalf("Bash は permission: %+v", items)
 	}
 }
+
+func TestIsOutgoing(t *testing.T) {
+	tests := []struct {
+		name string
+		item timeline.Item
+		want bool
+	}{
+		{"利用者", timeline.Item{Kind: timeline.ItemMessage, Role: timeline.RoleUser}, true},
+		{"オーケストレーター", timeline.Item{Kind: timeline.ItemMessage, Role: timeline.RoleUser, From: timeline.FromOrchestrator}, true},
+		{"エージェントからの報告", timeline.Item{Kind: timeline.ItemMessage, Role: timeline.RoleUser, From: "br-cluster"}, false},
+		{"assistant", timeline.Item{Kind: timeline.ItemMessage, Role: timeline.RoleAssistant}, false},
+		{"message でない", timeline.Item{Kind: timeline.ItemWork, Role: timeline.RoleUser}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := tt.item.IsOutgoing(); got != tt.want {
+				t.Errorf("IsOutgoing() = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestBuildCopiesFromAndTo(t *testing.T) {
+	items := timeline.Build([]timeline.Event{
+		{Kind: timeline.KindMessage, Role: timeline.RoleUser, From: "br-cluster", To: "x", Text: "a"},
+	}, neverLive)
+	if len(items) != 1 || items[0].From != "br-cluster" || items[0].To != "x" {
+		t.Fatalf("From と To が写るはず: %+v", items)
+	}
+}
+
+func TestBuildTurnsWsMsgIntoMessage(t *testing.T) {
+	events := []timeline.Event{
+		{Kind: timeline.KindToolUse, At: t0, ToolUseID: "A", ToolName: "Read"},
+		{Kind: timeline.KindToolUse, At: t0.Add(time.Second), ToolUseID: "W", ToolName: timeline.ToolWsMsg, Input: json.RawMessage(`{"to":"orchestrator","text":"終わりました"}`)},
+		{Kind: timeline.KindToolResult, At: t0.Add(2 * time.Second), ToolUseID: "W", Output: "ok"},
+		{Kind: timeline.KindToolUse, At: t0.Add(3 * time.Second), ToolUseID: "B", ToolName: "Bash"},
+	}
+	items := timeline.Build(events, neverLive)
+	if len(items) != 3 || !items[0].Kind.IsWork() || !items[1].Kind.IsMessage() || !items[2].Kind.IsWork() {
+		t.Fatalf("work, message, work のはず: %+v", items)
+	}
+	m := items[1]
+	if !m.Role.IsAssistant() || m.To != "orchestrator" || m.Text != "終わりました" || m.From != "" || !m.At.Equal(t0.Add(time.Second)) {
+		t.Errorf("message の中身が合わない: %+v", m)
+	}
+	for _, it := range items {
+		for _, tool := range it.Tools {
+			if tool.ID == "W" {
+				t.Errorf("ws_msg は作業に入らないはず: %+v", it)
+			}
+		}
+	}
+}
+
+func TestBuildKeepsUnreadableWsMsgAsWork(t *testing.T) {
+	for name, input := range map[string]string{
+		"壊れた JSON": `{`,
+		"to が無い":   `{"text":"a"}`,
+		"text が空":  `{"to":"orchestrator","text":""}`,
+		"入力が無い":    ``,
+	} {
+		t.Run(name, func(t *testing.T) {
+			items := timeline.Build([]timeline.Event{
+				{Kind: timeline.KindToolUse, ToolUseID: "W", ToolName: timeline.ToolWsMsg, Input: json.RawMessage(input)},
+				{Kind: timeline.KindToolResult, ToolUseID: "W", Output: "ng", IsError: true},
+			}, neverLive)
+			if len(items) != 1 || !items[0].Kind.IsWork() || len(items[0].Tools) != 1 || !items[0].Tools[0].Done {
+				t.Fatalf("作業のままのはず: %+v", items)
+			}
+		})
+	}
+}
