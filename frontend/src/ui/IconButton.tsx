@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes, ReactNode } from "react";
+import { type ButtonHTMLAttributes, forwardRef, type ReactNode } from "react";
 import { cx } from "./cx";
 
 type Props = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "children"> & {
@@ -13,10 +13,15 @@ const sizes = {
   md: "size-8 rounded-control border border-line bg-surface-2 text-ink-sub hover:bg-line hover:text-ink",
 };
 
-export function IconButton({ label, icon, size = "md", type = "button", className, ...rest }: Props) {
+// React 18 は関数の部品の ref を props で渡さないので forwardRef で受ける(フォーカスを移す側と、Radix の asChild が使う)
+export const IconButton = forwardRef<HTMLButtonElement, Props>(function IconButton(
+  { label, icon, size = "md", type = "button", className, ...rest },
+  ref,
+) {
   return (
     <button
       {...rest}
+      ref={ref}
       type={type}
       aria-label={label}
       className={cx(
@@ -28,4 +33,4 @@ export function IconButton({ label, icon, size = "md", type = "button", classNam
       {icon}
     </button>
   );
-}
+});

@@ -27,6 +27,25 @@ export const sampleTask: TaskView = {
   agents: [sampleAgent],
 };
 
+// リポを 2 つ選んで作ったタスク。作った直後はオーケストレーターだけで、エージェントはその依頼で増える
+export const sampleOrchestratedTask: TaskView = {
+  id: "00000000-0000-4000-8000-000000000104",
+  name: "unify-login",
+  workspace: "home-lab",
+  solo: false,
+  agents: [
+    {
+      id: "00000000-0000-4000-8000-000000000204",
+      role: "orchestrator",
+      name: "orchestrator",
+      repo: "",
+      branch: "",
+      worktree: "/Users/me/dev/workspaces/home-lab/tasks/unify-login",
+      status: "working",
+    },
+  ],
+};
+
 // 状態の違うエージェントを並べる。1 つは作業中、1 つは停止中
 const renovateTask: TaskView = {
   id: "00000000-0000-4000-8000-000000000102",

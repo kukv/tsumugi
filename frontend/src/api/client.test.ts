@@ -46,6 +46,26 @@ describe("createApi", () => {
     expect((error as ApiError).message).toBe("デフォルトブランチが分かりません");
   });
 
+  it("need_base のリポと fetch_failed のリポを ApiError に持たせる", async () => {
+    vi.mocked(Service.CreateTask)
+      .mockRejectedValueOnce(
+        rejected({ code: "need_base", message: "選んでください", repo: "github.com/kukv/tsumugi", candidates: [] }),
+      )
+      .mockRejectedValueOnce(
+        rejected({ code: "fetch_failed", message: "取得できませんでした", repos: ["github.com/kukv/a", 1, "github.com/kukv/b"] }),
+      );
+    const api = createApi();
+
+    const needBase = (await api.createTask(input).catch((e: unknown) => e)) as ApiError;
+    expect(needBase.repo).toBe("github.com/kukv/tsumugi");
+    expect(needBase.repos).toEqual([]);
+    const fetchFailed = (await api.createTask(input).catch((e: unknown) => e)) as ApiError;
+    expect(fetchFailed.code).toBe("fetch_failed");
+    // 文字列でないものは捨てる(candidates と同じ)
+    expect(fetchFailed.repos).toEqual(["github.com/kukv/a", "github.com/kukv/b"]);
+    expect(fetchFailed.repo).toBe("");
+  });
+
   it("cause がないか形が違えば code は internal", async () => {
     const causes = [undefined, null, '{"code":"conflict","message":"x"}', { code: 1, message: "x" }, { code: "conflict" }];
     for (const cause of causes) {
@@ -58,6 +78,8 @@ describe("createApi", () => {
       expect(error).toBeInstanceOf(ApiError);
       expect((error as ApiError).code).toBe("internal");
       expect((error as ApiError).candidates).toEqual([]);
+      expect((error as ApiError).repo).toBe("");
+      expect((error as ApiError).repos).toEqual([]);
       // Go のエラー文(パス)を画面に出さない
       expect((error as ApiError).message).toBe("予期しないエラーが起きました");
       // 元の拒否の値は調べるために cause に残す

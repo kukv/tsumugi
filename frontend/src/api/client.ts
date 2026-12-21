@@ -16,19 +16,34 @@ export type BlockerView = Omit<Gen.BlockerView, "uncommitted"> & { uncommitted: 
 
 const internalMessage = "予期しないエラーが起きました";
 
-// Go の MarshalError が返した { code, message, candidates? } を持つエラー。
-// cause は調べるときのために元の拒否の値を持つ(画面には出さない)
+// code ごとに添えられる値。need_base は repo と candidates、fetch_failed は repos
+type ApiErrorDetails = {
+  // need_base: ブランチを選ぶリポ
+  repo?: string;
+  // need_base: 元にするブランチの候補
+  candidates?: string[];
+  // fetch_failed: 取得できなかったリポ
+  repos?: string[];
+  cause?: unknown;
+};
+
+// Go の MarshalError が返した { code, message, repo?, candidates?, repos? } を持つエラー。
+// 無い値は "" と [] にそろえる。cause は調べるときのために元の拒否の値を持つ(画面には出さない)
 export class ApiError extends Error {
   readonly code: string;
+  readonly repo: string;
   readonly candidates: string[];
+  readonly repos: string[];
   // lib が ES2020 なので Error の cause が型に無い。自分で持つ
   readonly cause?: unknown;
 
-  constructor(code: string, message: string, candidates: string[] = [], cause?: unknown) {
+  constructor(code: string, message: string, { repo = "", candidates = [], repos = [], cause }: ApiErrorDetails = {}) {
     super(message);
     this.name = "ApiError";
     this.code = code;
+    this.repo = repo;
     this.candidates = candidates;
+    this.repos = repos;
     this.cause = cause;
   }
 }
@@ -66,12 +81,18 @@ function isRecord(v: unknown): v is Record<string, unknown> {
 function toApiError(e: unknown): ApiError {
   const cause = isRecord(e) ? e.cause : undefined;
   if (!isRecord(cause) || typeof cause.code !== "string" || typeof cause.message !== "string") {
-    return new ApiError("internal", internalMessage, [], e);
+    return new ApiError("internal", internalMessage, { cause: e });
   }
-  const candidates = Array.isArray(cause.candidates)
-    ? cause.candidates.filter((c): c is string => typeof c === "string")
-    : [];
-  return new ApiError(cause.code, cause.message, candidates);
+  return new ApiError(cause.code, cause.message, {
+    repo: typeof cause.repo === "string" ? cause.repo : "",
+    candidates: strings(cause.candidates),
+    repos: strings(cause.repos),
+  });
+}
+
+// 文字列の列だけを取り出す。列でなければ []
+function strings(v: unknown): string[] {
+  return Array.isArray(v) ? v.filter((s): s is string => typeof s === "string") : [];
 }
 
 async function call<T>(run: () => PromiseLike<T>): Promise<T> {
