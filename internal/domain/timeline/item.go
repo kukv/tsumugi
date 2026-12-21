@@ -87,6 +87,8 @@ const (
 	ToolWsSpawn = "mcp__plugin_tsumugi_ws__ws_spawn"
 	// ToolReceived は道具ではなく、オーケストレーターに届いたエージェントの文の行。
 	ToolReceived = "tsumugi:received"
+	// ToolHandoff は道具ではなく、昇格のときにアプリがオーケストレーターに渡した引き継ぎの行。
+	ToolHandoff = "tsumugi:handoff"
 )
 
 // toolLabels は ws の道具の、画面に出す名前。ws_msg が作業に残るのは入力が読めなかったときだけ。
@@ -95,6 +97,7 @@ var toolLabels = map[string]string{
 	ToolWsLs:     "エージェントの一覧",
 	ToolWsSpawn:  "エージェントを作る",
 	ToolReceived: "メッセージが届く",
+	ToolHandoff:  "引き継ぎ",
 }
 
 // Item は画面に並べる 1 項目。Kind ごとに使うフィールドが決まる。
@@ -142,6 +145,7 @@ func Build(events []Event, live func(requestID string) bool) []Item {
 // Build との違い: ws_spawn と ws_msg の tool_use は作業の行のまま、相手と本文を付ける。
 // エージェントから届いた文は作業の行にし、前後の作業とまとめる。
 // 利用者がエージェントに直接書いた文の写し(宛先つきの user の message)は出さない。
+// アプリからの知らせ(FromApp)は「引き継ぎ」の作業の行にする。
 func BuildOrchestrator(events []Event, live func(requestID string) bool) []Item {
 	return build(events, live, true)
 }
@@ -158,6 +162,9 @@ func build(events []Event, live func(requestID string) bool, orchestrator bool) 
 			work = appendTool(&items, work, ev.At, Tool{ID: ev.ToolUseID, Name: ev.ToolName, Input: ev.Input, Peer: peer, Text: text})
 		case ev.Kind.IsMessage() && orchestrator && ev.Role.IsUser() && ev.From == "" && ev.To != "":
 			// 利用者がエージェントに書いた文の写し。CLI に知らせるためだけのもの
+		case ev.Kind.IsMessage() && orchestrator && ev.Role.IsUser() && ev.From == FromApp:
+			row := Tool{ID: fmt.Sprintf("handoff:%d", i), Name: ToolHandoff, Done: true, Text: ev.Text}
+			work = appendTool(&items, work, ev.At, row)
 		case ev.Kind.IsMessage() && orchestrator && ev.Role.IsUser() && ev.From != "":
 			row := Tool{ID: fmt.Sprintf("received:%d", i), Name: ToolReceived, Done: true, Peer: ev.From, Text: ev.Text}
 			work = appendTool(&items, work, ev.At, row)
