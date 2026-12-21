@@ -31,6 +31,7 @@ import (
 	"github.com/kukv/tsumugi/internal/infra/shellenv"
 	"github.com/kukv/tsumugi/internal/infra/terminal"
 	"github.com/kukv/tsumugi/internal/infra/workspacedir"
+	"github.com/kukv/tsumugi/internal/mcp"
 )
 
 // 実装が app の interface を満たすことを確かめる(infra/filestore の分は実装の隣にもある)。
@@ -71,6 +72,10 @@ func main() {
 	// `tsumugi hook` は Claude Code の PreToolUse フック。ウィンドウを開かないよう Wails の初期化より前に処理する。
 	if len(os.Args) > 1 && os.Args[1] == "hook" {
 		os.Exit(hook.Run(os.Stdin, os.Stdout, os.Getenv))
+	}
+	// `tsumugi mcp` は同梱プラグインの MCP サーバー ws。stdout は MCP の通信路なので、これも Wails の初期化より前に処理する。
+	if len(os.Args) > 1 && os.Args[1] == "mcp" {
+		os.Exit(mcp.Run(context.Background(), os.Stdin, os.Stdout, os.Getenv))
 	}
 	if err := run(); err != nil {
 		log.Fatal(err)

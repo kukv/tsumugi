@@ -41,6 +41,8 @@ linters:
               desc: app は OS の場所を知らない。パスは main がコンストラクタで渡す
             - pkg: github.com/kukv/tsumugi/internal/hook
               desc: hook は別の入口で、app から呼ばない
+            - pkg: github.com/kukv/tsumugi/internal/mcp
+              desc: mcp は別の入口で、app から呼ばない
             - pkg: github.com/kukv/tsumugi/internal/wsapi
               desc: app はソケットの入口を知らない
             - pkg: github.com/kukv/tsumugi/internal/wsproto
@@ -57,6 +59,8 @@ linters:
               desc: infra は画面との境界を知らない
             - pkg: github.com/kukv/tsumugi/internal/hook
               desc: hook は別の入口で、infra から呼ばない
+            - pkg: github.com/kukv/tsumugi/internal/mcp
+              desc: mcp は別の入口で、infra から呼ばない
             - pkg: github.com/kukv/tsumugi/internal/wsapi
               desc: infra はソケットの入口を知らない
             - pkg: github.com/wailsapp/wails
@@ -90,6 +94,16 @@ linters:
             - "!$test"
           allow:
             - $gostd
+        # mcp(`tsumugi mcp`)は同梱プラグインの MCP サーバー ws の入口。道具の呼び出しを wsproto でアプリに中継するだけ。
+        mcp-layer:
+          list-mode: strict
+          files:
+            - "**/internal/mcp/**"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/kukv/tsumugi/internal/wsproto
+            - github.com/modelcontextprotocol/go-sdk
         # hook(`tsumugi hook`)は domain の判定だけを使う入口。
         hook-layer:
           files:
@@ -119,6 +133,8 @@ linters:
             - pkg: github.com/kukv/tsumugi/internal/desktop
               desc: config は domain 以外のパッケージに依存しない
             - pkg: github.com/kukv/tsumugi/internal/hook
+              desc: config は domain 以外のパッケージに依存しない
+            - pkg: github.com/kukv/tsumugi/internal/mcp
               desc: config は domain 以外のパッケージに依存しない
   exclusions:
     generated: lax

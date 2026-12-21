@@ -188,3 +188,28 @@ func TestEmbeddedHooks(t *testing.T) {
 		t.Fatalf("hook = %+v", h)
 	}
 }
+
+// TestInstallsMCPConfig は同梱の .mcp.json が設置され、ws の MCP サーバーをシェル経由で `$TSUMUGI_BIN mcp` として起動することを確かめる。
+// .mcp.json の中の ${...} の展開に頼らず、シェルに環境変数を展開させる形(Task 1 で確かめた形)から外れていないかを見る。
+func TestInstallsMCPConfig(t *testing.T) {
+	dst, manifest, dir := setup(t)
+	if err := Install(dst, manifest); err != nil {
+		t.Fatal(err)
+	}
+	var cfg struct {
+		MCPServers map[string]struct {
+			Command string   `json:"command"`
+			Args    []string `json:"args"`
+		} `json:"mcpServers"`
+	}
+	if err := json.Unmarshal([]byte(read(t, filepath.Join(dir, ".mcp.json"))), &cfg); err != nil {
+		t.Fatal(err)
+	}
+	ws, ok := cfg.MCPServers["ws"]
+	if len(cfg.MCPServers) != 1 || !ok {
+		t.Fatalf("mcpServers = %+v", cfg.MCPServers)
+	}
+	if ws.Command != "/bin/sh" || len(ws.Args) != 2 || ws.Args[0] != "-c" || ws.Args[1] != `exec "$TSUMUGI_BIN" mcp` {
+		t.Errorf("ws = %+v", ws)
+	}
+}
