@@ -218,6 +218,8 @@ export const sampleTimeline: ItemView[] = [
         output: "main.tf:12:  redirect_uris = [\"https://auth.example.com/callback\"]",
         isError: false,
         done: true,
+        peer: "",
+        text: "",
       },
       {
         id: "toolu_02",
@@ -227,6 +229,8 @@ export const sampleTimeline: ItemView[] = [
         output: "",
         isError: false,
         done: true,
+        peer: "",
+        text: "",
       },
     ],
   },
@@ -285,8 +289,8 @@ function item(overrides: Partial<ItemView>): ItemView {
   };
 }
 
-// オーケストレーターの会話。あなたの指示(右)、オーケストレーターの返事とエージェントへの指示(左)、
-// エージェントからの報告(左)、あなたがエージェントに書いたことの知らせ(右)
+// オーケストレーターの会話(Go の BuildOrchestrator の形)。あなたの指示(右)とオーケストレーターの返事(左)だけが吹き出しで、
+// エージェントを作った指示、送った文、届いた報告は作業の行にまとまる。あなたがエージェントに書いたことの写しは出ない
 export const sampleOrchestratorTimeline: ItemView[] = [
   item({
     at: "2026-12-21T10:00:00Z",
@@ -304,35 +308,48 @@ export const sampleOrchestratorTimeline: ItemView[] = [
         id: "toolu_11",
         name: "mcp__plugin_tsumugi_ws__ws_spawn",
         label: "エージェントを作る",
-        input: '{"repo":"br-cluster"}',
+        input: '{"repo":"br-cluster","instruction":"目的: コールバックを /auth/callback に揃える"}',
         output: "br-cluster",
         isError: false,
         done: true,
+        peer: "br-cluster",
+        text: "目的: コールバックを /auth/callback に揃える",
       },
       {
         id: "toolu_12",
         name: "mcp__plugin_tsumugi_ws__ws_spawn",
         label: "エージェントを作る",
-        input: '{"repo":"zitadel-tf"}',
+        input: '{"repo":"zitadel-tf","instruction":"目的: コールバックを /auth/callback に揃える"}',
         output: "zitadel-tf",
         isError: false,
         done: true,
+        peer: "zitadel-tf",
+        text: "目的: コールバックを /auth/callback に揃える",
+      },
+      {
+        id: "toolu_13",
+        name: "mcp__plugin_tsumugi_ws__ws_msg",
+        label: "メッセージを送る",
+        input: '{"to":"br-cluster","text":"ingress のコールバックを /auth/callback で受けるように直してください。"}',
+        output: "br-cluster に送りました",
+        isError: false,
+        done: true,
+        peer: "br-cluster",
+        text: "ingress のコールバックを /auth/callback で受けるように直してください。",
+      },
+      {
+        id: "received:7",
+        name: "tsumugi:received",
+        label: "メッセージが届く",
+        input: "",
+        output: "",
+        isError: false,
+        done: true,
+        peer: "br-cluster",
+        text: "【やったこと】ingress を直しました。\nkustomize build も通っています。",
       },
     ],
   }),
-  item({
-    at: "2026-12-21T10:01:00Z",
-    role: "assistant",
-    to: "br-cluster",
-    text: "ingress のコールバックを /auth/callback で受けるように直してください。",
-  }),
-  item({
-    at: "2026-12-21T10:06:00Z",
-    role: "user",
-    from: "br-cluster",
-    text: "直しました。kustomize build も通っています。",
-  }),
-  item({ at: "2026-12-21T10:07:00Z", role: "user", to: "br-cluster", text: "PR は下書きで作って", outgoing: true }),
   item({ at: "2026-12-21T10:07:30Z", role: "assistant", text: "zitadel-tf の報告を待っています。" }),
 ];
 
@@ -359,6 +376,8 @@ export const sampleTeamAgentTimeline: ItemView[] = [
         output: "",
         isError: false,
         done: true,
+        peer: "",
+        text: "",
       },
       {
         id: "toolu_22",
@@ -368,6 +387,8 @@ export const sampleTeamAgentTimeline: ItemView[] = [
         output: "",
         isError: false,
         done: true,
+        peer: "",
+        text: "",
       },
     ],
   }),

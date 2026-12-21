@@ -18,15 +18,25 @@ export function inputText(input: string): string {
   return first ?? input;
 }
 
-// たたんだ作業の要約に使う入力の頭。1 行にして長いものは切る
-export function inputHead(input: string): string {
-  const line = inputText(input).replace(/\s+/g, " ").trim();
+// 1 行にして長いものは切る
+function head(text: string): string {
+  const line = text.replace(/\s+/g, " ").trim();
   return line.length > headLength ? `${line.slice(0, headLength)}…` : line;
 }
 
-// たたんだ作業の要約。道具の表示の名前(Go が決める label)と入力の頭を ・ でつなぐ
+// たたんだ作業の要約に使う入力の頭。1 行にして長いものは切る
+export function inputHead(input: string): string {
+  return head(inputText(input));
+}
+
+// 作業の 1 行の頭。エージェントとのやり取りの行(Go が peer と text を付ける)は相手と本文の頭、ほかは入力の頭
+export function toolHead(tool: ToolView): string {
+  return tool.text === "" ? inputHead(tool.input) : `${tool.peer} ${head(tool.text)}`;
+}
+
+// たたんだ作業の要約。道具の表示の名前(Go が決める label)と行の頭を ・ でつなぐ
 export function workSummary(tools: ToolView[]): string {
-  return tools.map((t) => `${t.label} ${inputHead(t.input)}`.trim()).join(" ・ ");
+  return tools.map((t) => `${t.label} ${toolHead(t)}`.trim()).join(" ・ ");
 }
 
 // 入力の全体を読みやすくしたもの。JSON なら字下げし、読めなければ元の文字列

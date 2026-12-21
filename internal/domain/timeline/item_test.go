@@ -329,3 +329,101 @@ func TestToolLabel(t *testing.T) {
 		}
 	}
 }
+
+// オーケストレーターの会話では、エージェントを作った指示、送った文、届いた文を、吹き出しにせず作業の行にする。
+func TestBuildOrchestratorFoldsRelay(t *testing.T) {
+	items := timeline.BuildOrchestrator([]timeline.Event{
+		{Kind: timeline.KindToolUse, At: t0, ToolUseID: "S", ToolName: timeline.ToolWsSpawn, Input: json.RawMessage(`{"repo":"br-cluster","instruction":"目的: 調べる\n報告: ws_msg で"}`)},
+		{Kind: timeline.KindToolResult, ToolUseID: "S", Output: "br-cluster"},
+		{Kind: timeline.KindToolUse, At: t0.Add(time.Second), ToolUseID: "W", ToolName: timeline.ToolWsMsg, Input: json.RawMessage(`{"to":"br-cluster","text":"追加です\n読むだけ"}`)},
+		{Kind: timeline.KindToolResult, ToolUseID: "W", Output: "br-cluster に送りました"},
+		{Kind: timeline.KindMessage, At: t0.Add(2 * time.Second), Role: timeline.RoleUser, From: "br-cluster", Text: "【報告】\n終わりました"},
+		{Kind: timeline.KindMessage, At: t0.Add(3 * time.Second), Role: timeline.RoleUser, From: "zitadel-tf", Text: "【報告】二つ目"},
+	}, neverLive)
+	if len(items) != 1 || !items[0].Kind.IsWork() {
+		t.Fatalf("作業 1 つにまとまるはず: %+v", items)
+	}
+	tools := items[0].Tools
+	if len(tools) != 4 {
+		t.Fatalf("行は 4 つのはず: %+v", tools)
+	}
+	want := []struct {
+		peer, text, label string
+	}{
+		{"br-cluster", "目的: 調べる\n報告: ws_msg で", "エージェントを作る"},
+		{"br-cluster", "追加です\n読むだけ", "メッセージを送る"},
+		{"br-cluster", "【報告】\n終わりました", "メッセージが届く"},
+		{"zitadel-tf", "【報告】二つ目", "メッセージが届く"},
+	}
+	ids := map[string]bool{}
+	for i, w := range want {
+		got := tools[i]
+		if got.Peer != w.peer || got.Text != w.text || got.Label() != w.label || !got.Done {
+			t.Errorf("tools[%d] = %+v (label %q), want %+v", i, got, got.Label(), w)
+		}
+		if got.ID == "" || ids[got.ID] {
+			t.Errorf("tools[%d] の ID は空でなく重ならないはず: %q", i, got.ID)
+		}
+		ids[got.ID] = true
+	}
+	if tools[1].Output != "br-cluster に送りました" {
+		t.Errorf("送った文の結果が付くはず: %+v", tools[1])
+	}
+}
+
+// 利用者がエージェントに直接書いた文の写しは、オーケストレーターの会話に出さない(CLI には知らせる)。
+func TestBuildOrchestratorDropsUserNotice(t *testing.T) {
+	items := timeline.BuildOrchestrator([]timeline.Event{
+		{Kind: timeline.KindMessage, Role: timeline.RoleUser, To: "br-cluster", Text: "止めて"},
+		{Kind: timeline.KindMessage, Role: timeline.RoleUser, Text: "まとめて"},
+		{Kind: timeline.KindMessage, Role: timeline.RoleAssistant, Text: "はい"},
+	}, neverLive)
+	if len(items) != 2 || items[0].Text != "まとめて" || items[1].Text != "はい" {
+		t.Fatalf("利用者とオーケストレーターの発言だけが残るはず: %+v", items)
+	}
+}
+
+// 送れなかった ws_msg は、作業の行のまま失敗として残る(画面は作業をたたんでいても失敗を見せる)。
+func TestBuildOrchestratorKeepsFailedSend(t *testing.T) {
+	items := timeline.BuildOrchestrator([]timeline.Event{
+		{Kind: timeline.KindToolUse, ToolUseID: "W", ToolName: timeline.ToolWsMsg, Input: json.RawMessage(`{"to":"br-cluster","text":"a"}`)},
+		{Kind: timeline.KindToolResult, ToolUseID: "W", Output: "いまの状態ではできません", IsError: true},
+	}, neverLive)
+	if len(items) != 1 || len(items[0].Tools) != 1 {
+		t.Fatalf("作業の行 1 つのはず: %+v", items)
+	}
+	if tl := items[0].Tools[0]; !tl.IsError || tl.Output != "いまの状態ではできません" || tl.Peer != "br-cluster" {
+		t.Errorf("失敗した送信の行が合わない: %+v", tl)
+	}
+}
+
+// 実機の並び(2026-12-21): 許可確認を待つ間に報告が届き、許可のあとで Bash の結果が来る。
+func TestBuildOrchestratorRealOrder(t *testing.T) {
+	items := timeline.BuildOrchestrator([]timeline.Event{
+		{Kind: timeline.KindMessage, Role: timeline.RoleUser, Text: "コミット数も"},
+		{Kind: timeline.KindToolUse, ToolUseID: "W1", ToolName: timeline.ToolWsMsg, Input: json.RawMessage(`{"to":"a","text":"数えて"}`)},
+		{Kind: timeline.KindToolResult, ToolUseID: "W1", Output: "a に送りました"},
+		{Kind: timeline.KindToolUse, ToolUseID: "B", ToolName: "Bash", Input: json.RawMessage(`{"command":"for r in a b; do git -C $r log; done"}`)},
+		{Kind: timeline.KindPermission, RequestID: "R", ToolName: "Bash"},
+		{Kind: timeline.KindMessage, Role: timeline.RoleUser, From: "a", Text: "0 件"},
+		{Kind: timeline.KindMessage, Role: timeline.RoleUser, From: "b", Text: "0 件"},
+		{Kind: timeline.KindPermissionResolved, RequestID: "R", Outcome: timeline.OutcomeAllow},
+		{Kind: timeline.KindToolResult, ToolUseID: "B", Output: "a total=0"},
+		{Kind: timeline.KindMessage, Role: timeline.RoleAssistant, Text: "両方 0 件でした"},
+	}, neverLive)
+	kinds := []timeline.ItemKind{timeline.ItemMessage, timeline.ItemWork, timeline.ItemPermission, timeline.ItemWork, timeline.ItemMessage}
+	if len(items) != len(kinds) {
+		t.Fatalf("message, work, permission, work, message のはず: %+v", items)
+	}
+	for i, k := range kinds {
+		if items[i].Kind != k {
+			t.Fatalf("items[%d] は %s のはず: %+v", i, k, items)
+		}
+	}
+	if b := items[1].Tools[1]; b.ID != "B" || !b.Done || b.Output != "a total=0" {
+		t.Errorf("許可のあとの Bash の結果が付くはず: %+v", b)
+	}
+	if got := items[3].Tools; len(got) != 2 || got[0].Peer != "a" || got[1].Peer != "b" {
+		t.Errorf("許可確認のあとの報告 2 つが作業にまとまるはず: %+v", got)
+	}
+}

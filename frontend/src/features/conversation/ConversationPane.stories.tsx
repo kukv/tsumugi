@@ -23,7 +23,7 @@ type Story = StoryObj<typeof ConversationPane>;
 // 無効になった許可確認とエラーのあと、メッセージ、たたんだ作業、返事待ちの許可確認
 export const 通常: Story = { decorators: [withApi()] };
 
-// あなたの指示とエージェントに書いたことの知らせは右、オーケストレーターの返事と指示、エージェントの報告は左
+// あなたの指示は右、オーケストレーターの返事は左。エージェントとのやり取りは作業の行にまとまる
 export const オーケストレーターの会話: Story = {
   args: { agent: sampleOrchestrator },
   decorators: [withApi()],

@@ -114,7 +114,8 @@ export interface TaskView {
 }
 
 /**
- * ToolView は作業の中の 1 回の道具の呼び出し。Name は CLI の道具の名前、Label は画面に出す名前、Input は JSON の文字列。
+ * ToolView は作業の中の 1 行。Name は CLI の道具の名前、Label は画面に出す名前、Input は JSON の文字列。
+ * Peer と Text は、オーケストレーターの会話のエージェントとのやり取りの行だけが持つ(相手と本文)。
  */
 export interface ToolView {
     "id": string;
@@ -124,6 +125,8 @@ export interface ToolView {
     "output": string;
     "isError": boolean;
     "done": boolean;
+    "peer": string;
+    "text": string;
 }
 
 export interface WorkspaceView {

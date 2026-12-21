@@ -58,6 +58,17 @@ func TestItemView(t *testing.T) {
 		t.Errorf("permission tools = nil, want []")
 	}
 
+	// オーケストレーターの会話では、やり取りの行が相手と本文を持つ
+	relay := itemViews(timeline.BuildOrchestrator([]timeline.Event{
+		{Kind: timeline.KindMessage, At: at, Role: timeline.RoleUser, From: "br-cluster", Text: "終わりました"},
+	}, func(string) bool { return false }))
+	if len(relay) != 1 || len(relay[0].Tools) != 1 {
+		t.Fatalf("relay = %+v", relay)
+	}
+	if r := relay[0].Tools[0]; r.Peer != "br-cluster" || r.Text != "終わりました" || r.Label != "メッセージが届く" || !r.Done {
+		t.Errorf("relay tool = %+v", r)
+	}
+
 	empty := itemViews(timeline.Build(nil, func(string) bool { return false }))
 	if empty == nil || len(empty) != 0 {
 		t.Errorf("empty = %#v, want []", empty)

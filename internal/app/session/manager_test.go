@@ -613,3 +613,29 @@ func TestStopAll(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// オーケストレーターの会話は BuildOrchestrator で組む: 利用者がエージェントに書いた文の写しは出ない。
+func TestTimelineOfOrchestrator(t *testing.T) {
+	ws := workspace.Open(must(workspace.NewName("alpha")), must(fspath.NewAbs("/ws/alpha")), nil)
+	br := must(branch.NewName("fix-login"))
+	o := agent.NewOrchestrator(agent.NewID(), task.DirFor(ws, br))
+	tk := task.CreateOrchestrated(task.NewID(), ws, br, o, nil)
+	tk.Agents = []agent.Agent{newTask("tsumugi", "").Agents[0]}
+	e := newEnvWith(t, tk)
+	ctx := context.Background()
+	for _, ev := range []timeline.Event{
+		{Kind: timeline.KindMessage, Role: timeline.RoleUser, To: "tsumugi", Text: "止めて"},
+		{Kind: timeline.KindMessage, Role: timeline.RoleUser, Text: "まとめて"},
+	} {
+		if err := e.tl.Append(ctx, o.ID, ev); err != nil {
+			t.Fatal(err)
+		}
+	}
+	items, err := e.m.Timeline(ctx, o.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 1 || items[0].Text != "まとめて" {
+		t.Fatalf("写しは出ず、利用者の発言だけが残るはず: %+v", items)
+	}
+}

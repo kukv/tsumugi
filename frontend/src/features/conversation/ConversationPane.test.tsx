@@ -125,19 +125,25 @@ test("ws_msg で送れなかった文は、吹き出しの下に送れなかっ�
   expect(within(sent).queryByText(/送れませんでした/)).toBeNull();
 });
 
-test("オーケストレーターの会話では、エージェントからの報告が左で名前つき", async () => {
+test("オーケストレーターの会話は、あなたとオーケストレーターの発言だけが吹き出しで、エージェントとのやり取りは作業の行", async () => {
+  const user = userEvent.setup();
   renderWithApi(<ConversationPane agent={sampleOrchestrator} />);
 
-  expect(await sideOf("br-cluster", "kustomize build も通っています")).toBe("left");
-  // あなたがエージェントに書いたことは「あなた → br-cluster」で右
-  expect(await sideOf("あなた → br-cluster", "PR は下書きで作って")).toBe("right");
   expect(await sideOf("あなた", "/auth/callback に揃えて")).toBe("right");
-  // オーケストレーター自身の発言と、ws_msg で送った指示は左
   expect(await sideOf("オーケストレーター", "リポごとにエージェントを作って")).toBe("left");
-  expect(await sideOf("オーケストレーター → br-cluster", "ingress のコールバック")).toBe("left");
+  expect(screen.getAllByRole("article").map((a) => a.getAttribute("aria-label"))).toEqual([
+    "あなた",
+    "オーケストレーター",
+    "オーケストレーター",
+  ]);
   expect(screen.getByRole("textbox", { name: "あなたとして オーケストレーター に送る" })).toBeTruthy();
-  // ws の道具は CLI の名前でなく、利用者向けの名前で作業にまとめる
-  expect(screen.getByText("エージェントを作る br-cluster ・ エージェントを作る zitadel-tf")).toBeTruthy();
+
+  // 作業を開き、届いた報告の行を開くと全文が読める
+  await user.click(screen.getByRole("button", { name: /作業 4 件/ }));
+  const report = screen.getByRole("button", { name: /^br-cluster 【やったこと】/ });
+  await user.click(report);
+  expect(report.nextElementSibling?.textContent).toBe("【やったこと】ingress を直しました。\nkustomize build も通っています。");
+  // ws の道具は CLI の名前でなく、利用者向けの名前で出す
   expect(screen.queryByText(/mcp__/)).toBeNull();
 });
 

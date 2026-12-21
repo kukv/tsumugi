@@ -56,7 +56,8 @@ func (s PermissionStatus) IsAllowed() bool { return s == PermissionAllowed }
 func (s PermissionStatus) IsDenied() bool  { return s == PermissionDenied }
 func (s PermissionStatus) IsExpired() bool { return s == PermissionExpired }
 
-// Tool は work の中の 1 回の道具の呼び出し。
+// Tool は work の中の 1 行。ふつうは 1 回の道具の呼び出し。
+// オーケストレーターの会話では、エージェントとのやり取り(作った指示、送った文、届いた文)も行にし、Peer と Text を持つ。
 type Tool struct {
 	ID      string
 	Name    string
@@ -64,6 +65,8 @@ type Tool struct {
 	Output  string
 	IsError bool
 	Done    bool
+	Peer    string // やり取りの相手のエージェント名。やり取りでなければ空
+	Text    string // やり取りの本文(行を開くと読める)。やり取りでなければ空
 }
 
 // Label は画面に出す道具の名前。tsumugi の ws の道具は利用者向けの名前にし、ほかは CLI の名前のまま。
@@ -82,13 +85,16 @@ const (
 	ToolWsLs = "mcp__plugin_tsumugi_ws__ws_ls"
 	// ToolWsSpawn はオーケストレーターがエージェントを作る道具。
 	ToolWsSpawn = "mcp__plugin_tsumugi_ws__ws_spawn"
+	// ToolReceived は道具ではなく、オーケストレーターに届いたエージェントの文の行。
+	ToolReceived = "tsumugi:received"
 )
 
 // toolLabels は ws の道具の、画面に出す名前。ws_msg が作業に残るのは入力が読めなかったときだけ。
 var toolLabels = map[string]string{
-	ToolWsMsg:   "メッセージを送る",
-	ToolWsLs:    "エージェントの一覧",
-	ToolWsSpawn: "エージェントを作る",
+	ToolWsMsg:    "メッセージを送る",
+	ToolWsLs:     "エージェントの一覧",
+	ToolWsSpawn:  "エージェントを作る",
+	ToolReceived: "メッセージが届く",
 }
 
 // Item は画面に並べる 1 項目。Kind ごとに使うフィールドが決まる。
@@ -128,12 +134,33 @@ func (i Item) IsOutgoing() bool {
 // なければ live(RequestID) が true なら pending、それ以外は expired。
 // 項目が無いときも nil ではなく空のスライスを返す。live は nil にできない。
 func Build(events []Event, live func(requestID string) bool) []Item {
+	return build(events, live, false)
+}
+
+// BuildOrchestrator はオーケストレーターの会話を組む。利用者とオーケストレーターの会話だけを吹き出しにする。
+//
+// Build との違い: ws_spawn と ws_msg の tool_use は作業の行のまま、相手と本文を付ける。
+// エージェントから届いた文は作業の行にし、前後の作業とまとめる。
+// 利用者がエージェントに直接書いた文の写し(宛先つきの user の message)は出さない。
+func BuildOrchestrator(events []Event, live func(requestID string) bool) []Item {
+	return build(events, live, true)
+}
+
+func build(events []Event, live func(requestID string) bool, orchestrator bool) []Item {
 	items := []Item{}
 	work := -1               // items のうち、いま伸ばせる work の位置。無ければ -1
 	sent := map[string]int{} // ws_msg の ToolUseID → その message の位置
 
 	for i, ev := range events {
 		switch {
+		case ev.Kind.IsToolUse() && orchestrator:
+			peer, text := relayInput(ev)
+			work = appendTool(&items, work, ev.At, Tool{ID: ev.ToolUseID, Name: ev.ToolName, Input: ev.Input, Peer: peer, Text: text})
+		case ev.Kind.IsMessage() && orchestrator && ev.Role.IsUser() && ev.From == "" && ev.To != "":
+			// 利用者がエージェントに書いた文の写し。CLI に知らせるためだけのもの
+		case ev.Kind.IsMessage() && orchestrator && ev.Role.IsUser() && ev.From != "":
+			row := Tool{ID: fmt.Sprintf("received:%d", i), Name: ToolReceived, Done: true, Peer: ev.From, Text: ev.Text}
+			work = appendTool(&items, work, ev.At, row)
 		case ev.Kind.IsToolUse():
 			if to, text, ok := wsMsgInput(ev); ok {
 				items = append(items, Item{Kind: ItemMessage, At: ev.At, Role: RoleAssistant, To: to, Text: text})
@@ -141,11 +168,7 @@ func Build(events []Event, live func(requestID string) bool) []Item {
 				work = -1
 				continue
 			}
-			if work < 0 {
-				items = append(items, Item{Kind: ItemWork, At: ev.At, Tools: []Tool{}})
-				work = len(items) - 1
-			}
-			items[work].Tools = append(items[work].Tools, Tool{ID: ev.ToolUseID, Name: ev.ToolName, Input: ev.Input})
+			work = appendTool(&items, work, ev.At, Tool{ID: ev.ToolUseID, Name: ev.ToolName, Input: ev.Input})
 		case ev.Kind.IsToolResult():
 			if at, ok := sent[ev.ToolUseID]; ok {
 				if ev.IsError {
@@ -185,6 +208,37 @@ func Build(events []Event, live func(requestID string) bool) []Item {
 		}
 	}
 	return items
+}
+
+// appendTool は行をいま伸ばせる work に足す。無ければ新しい work を作る。足した work の位置を返す。
+func appendTool(items *[]Item, work int, at time.Time, tool Tool) int {
+	if work < 0 {
+		*items = append(*items, Item{Kind: ItemWork, At: at, Tools: []Tool{}})
+		work = len(*items) - 1
+	}
+	(*items)[work].Tools = append((*items)[work].Tools, tool)
+	return work
+}
+
+// relayInput は ws_spawn と ws_msg の tool_use から、相手と本文を読む。ほかの道具か、読めなければ空。
+func relayInput(ev Event) (peer, text string) {
+	var in struct {
+		Repo        string `json:"repo"`
+		Instruction string `json:"instruction"`
+		To          string `json:"to"`
+		Text        string `json:"text"`
+	}
+	switch ev.ToolName {
+	case ToolWsSpawn:
+		if json.Unmarshal(ev.Input, &in) == nil {
+			return in.Repo, in.Instruction
+		}
+	case ToolWsMsg:
+		if json.Unmarshal(ev.Input, &in) == nil {
+			return in.To, in.Text
+		}
+	}
+	return "", ""
 }
 
 // wsMsgInput は ws_msg の tool_use から宛先と本文を読む。別の道具、壊れた入力、to か text が空のときは false。

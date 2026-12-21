@@ -433,7 +433,16 @@ func (m *Manager) Status(id agent.ID) agent.Status {
 }
 
 // Timeline は記録を画面の項目に組む。いま待っている許可確認は pending、それ以外の未解決は expired になる。
+// オーケストレーターの会話は、エージェントとのやり取りを作業の行にして組む(timeline.BuildOrchestrator)。
 func (m *Manager) Timeline(ctx context.Context, id agent.ID) ([]timeline.Item, error) {
+	_, a, err := m.find(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	build := timeline.Build
+	if a.Role.IsOrchestrator() {
+		build = timeline.BuildOrchestrator
+	}
 	e := m.entry(id)
 	// 記録と待ちの一覧を同じ時点で見る(mu の中で保存と待ちの出し入れをしているので)
 	e.mu.Lock()
@@ -442,7 +451,7 @@ func (m *Manager) Timeline(ctx context.Context, id agent.ID) ([]timeline.Item, e
 	if err != nil {
 		return nil, err
 	}
-	return timeline.Build(evs, func(requestID string) bool {
+	return build(evs, func(requestID string) bool {
 		_, ok := e.pending[requestID]
 		return ok
 	}), nil

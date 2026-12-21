@@ -25,6 +25,8 @@ export const 通常: Story = {
         output: 'main.tf:12:  redirect_uris = ["https://auth.example.com/callback"]',
         isError: false,
         done: true,
+        peer: "",
+        text: "",
       },
       {
         id: "toolu_02",
@@ -34,6 +36,8 @@ export const 通常: Story = {
         output: "",
         isError: false,
         done: true,
+        peer: "",
+        text: "",
       },
       {
         id: "toolu_03",
@@ -43,6 +47,8 @@ export const 通常: Story = {
         output: "Error: Missing required argument",
         isError: true,
         done: true,
+        peer: "",
+        text: "",
       },
       {
         id: "toolu_04",
@@ -52,6 +58,8 @@ export const 通常: Story = {
         output: "",
         isError: false,
         done: false,
+        peer: "",
+        text: "",
       },
     ],
   },
@@ -62,7 +70,7 @@ export const 読めない入力: Story = {
   decorators: [wrap],
   args: {
     tools: [
-      { id: "toolu_05", name: "Mystery", label: "Mystery", input: "not json", output: "", isError: false, done: true },
+      { id: "toolu_05", name: "Mystery", label: "Mystery", input: "not json", output: "", isError: false, done: true, peer: "", text: "" },
     ],
   },
 };
@@ -80,15 +88,19 @@ export const ワークスペースの道具: Story = {
         output: "br-cluster 作業中",
         isError: false,
         done: true,
+        peer: "",
+        text: "",
       },
       {
         id: "toolu_07",
         name: "mcp__plugin_tsumugi_ws__ws_spawn",
         label: "エージェントを作る",
-        input: '{"repo":"zitadel-tf"}',
+        input: '{"repo":"zitadel-tf","instruction":"目的: コールバックを /auth/callback に揃える"}',
         output: "zitadel-tf",
         isError: false,
         done: true,
+        peer: "zitadel-tf",
+        text: "目的: コールバックを /auth/callback に揃える",
       },
       {
         id: "toolu_08",
@@ -98,6 +110,72 @@ export const ワークスペースの道具: Story = {
         output: "a1b2c3d fix: コールバックを /auth/callback にする",
         isError: false,
         done: true,
+        peer: "",
+        text: "",
+      },
+    ],
+  },
+};
+
+const longReport = [
+  "【hidden-content-scan 報告】",
+  "やったこと:",
+  "- README 最初の見出し（README.md 1 行目）: `# hidden-content-scan`",
+  "- 最新コミット: c424227（HEAD と origin/main は同じ）",
+  "  メッセージ全文: Merge pull request #16 from kukv/worktree-tingly-watching-eclipse",
+  "",
+  "変えていないこと: ファイルの変更、コミット、push はしていません。",
+].join("\n");
+
+// オーケストレーターの会話のエージェントとのやり取り。行の頭は相手と本文の頭で、押すと全文が出る。
+// 送れなかったメッセージは、たたんでいても見出しの右に件数が出る
+export const エージェントとのやり取り: Story = {
+  decorators: [wrap],
+  args: {
+    tools: [
+      {
+        id: "toolu_21",
+        name: "mcp__plugin_tsumugi_ws__ws_spawn",
+        label: "エージェントを作る",
+        input: '{"repo":"hidden-content-scan"}',
+        output: "",
+        isError: false,
+        done: false,
+        peer: "hidden-content-scan",
+        text: "目的: 2 つのリポの基本情報を集めて利用者に報告する（調査のみ）。\nこのリポでやること: README の最初の見出しと最新のコミットを調べる。",
+      },
+      {
+        id: "toolu_22",
+        name: "mcp__plugin_tsumugi_ws__ws_msg",
+        label: "メッセージを送る",
+        input: '{"to":"terraform-plan-comment-action"}',
+        output: "terraform-plan-comment-action に送りました",
+        isError: false,
+        done: true,
+        peer: "terraform-plan-comment-action",
+        text: "追加の調査です（今回も読むだけ）。直近 1 週間のコミット数を数えてください。",
+      },
+      {
+        id: "received:9",
+        name: "tsumugi:received",
+        label: "メッセージが届く",
+        input: "",
+        output: "",
+        isError: false,
+        done: true,
+        peer: "hidden-content-scan",
+        text: longReport,
+      },
+      {
+        id: "toolu_23",
+        name: "mcp__plugin_tsumugi_ws__ws_msg",
+        label: "メッセージを送る",
+        input: '{"to":"zitadel-tf"}',
+        output: "いまの状態ではできません: タスクを閉じている途中です",
+        isError: true,
+        done: true,
+        peer: "zitadel-tf",
+        text: "PR を下書きで作ってください。",
       },
     ],
   },

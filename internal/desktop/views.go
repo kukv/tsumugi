@@ -40,7 +40,8 @@ type WorkspaceView struct {
 	Tasks []TaskView `json:"tasks"`
 }
 
-// ToolView は作業の中の 1 回の道具の呼び出し。Name は CLI の道具の名前、Label は画面に出す名前、Input は JSON の文字列。
+// ToolView は作業の中の 1 行。Name は CLI の道具の名前、Label は画面に出す名前、Input は JSON の文字列。
+// Peer と Text は、オーケストレーターの会話のエージェントとのやり取りの行だけが持つ(相手と本文)。
 type ToolView struct {
 	ID      string `json:"id"`
 	Name    string `json:"name"`
@@ -49,6 +50,8 @@ type ToolView struct {
 	Output  string `json:"output"`
 	IsError bool   `json:"isError"`
 	Done    bool   `json:"done"`
+	Peer    string `json:"peer"`
+	Text    string `json:"text"`
 }
 
 // OptionView は質問の選択肢。
@@ -167,7 +170,7 @@ func itemViews(items []timeline.Item) []ItemView {
 	for _, it := range items {
 		tools := make([]ToolView, 0, len(it.Tools))
 		for _, tl := range it.Tools {
-			tools = append(tools, ToolView{ID: tl.ID, Name: tl.Name, Label: tl.Label(), Input: string(tl.Input), Output: tl.Output, IsError: tl.IsError, Done: tl.Done})
+			tools = append(tools, ToolView{ID: tl.ID, Name: tl.Name, Label: tl.Label(), Input: string(tl.Input), Output: tl.Output, IsError: tl.IsError, Done: tl.Done, Peer: tl.Peer, Text: tl.Text})
 		}
 		out = append(out, ItemView{
 			Kind:       string(it.Kind),
