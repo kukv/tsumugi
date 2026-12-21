@@ -23,9 +23,10 @@ paths:
 - 生の値は `String()` / `Name()` のような取り出しメソッドで返す。フィールドを公開しない。
 - **domain / app の公開メソッドの引数・戻り値は値オブジェクトと集約で表し、生の `string` / `int` を引き回さない**。例外は次のとおり:
   - 判定結果の `bool`(`IsClean()` / `IsSolo()` / `IsZero()` 等。VO で包まない)、時刻の `time.Time`、`context.Context`。
-  - **CLI から届く記録の中身**(本文、道具の入力と出力、CLI が振った ID)。検証する規則がないので `string` / `json.RawMessage` のまま持つ: `timeline.Event` の `Text` / `SessionID` / `ToolUseID` / `ToolName` / `Input` / `Output` / `RequestID` / `Answers`、`timeline.Question` の各フィールド、`guard.Request` の各フィールド、`session.Manager` の `Send` の `text`、`RespondPermission` の `requestID`、`AnswerQuestion` の `requestID` と `answers`(質問の文 → 答え)。
+  - **CLI から届く記録の中身**(本文、道具の入力と出力、CLI が振った ID)。検証する規則がないので `string` / `json.RawMessage` のまま持つ: `timeline.Event` の `Text` / `SessionID` / `ToolUseID` / `ToolName` / `Input` / `Output` / `RequestID`、`timeline.Question` の各フィールド、`guard.Request` の各フィールド、`session.Manager` の `Send` の `text`、`RespondPermission` と `AnswerQuestion` の `requestID`。
+  - **AskUserQuestion への答え**(質問の文 → 答え)。規則は「どの質問にも空でない答えがある」ことで、質問の組と照らし合わせないと決められないため、値オブジェクトにせず `timeline.AnsweredInput` で検証する: `timeline.Event` の `Answers`、`session.Manager` の `AnswerQuestion` の `answers`。
   - **git やプロセスとの間の生の値**: `task.Dirtiness` の `Uncommitted`(ファイル名)と `Unpushed`(件数)、`session.StartOptions` の `Env`(`K=V`)と `SystemPrompt` / `Model`、起動時の警告文。
-  - 例外を足すときは、検証する規則が本当にないかを確かめる。規則があるなら値オブジェクトにする。
+  - 例外を足すときは、検証する規則が本当にないかを確かめる。規則があるなら値オブジェクトにする。ほかの値と照らし合わせないと決められない規則(AskUserQuestion への答えなど)は、照らし合わせる側の関数で検証する。
 - 一覧は型付き要素のスライス・map で返してよい(`[]agent.Agent`、`[]repo.Path`、`map[agent.ID]task.Dirtiness`)。要素とキーは VO・集約にし、上の例外以外で `[]string` や `map[string]int` にしない。
 - 「有無」を持つ値は、ゼロ値と `IsZero()` を持つ値オブジェクト(`branch.Name`、`agent.SessionID`、`fspath.Abs`)か、`(T, bool)` の comma-ok(`Agent.Session()`)で表す。`*T` で有無を表さない。
 
