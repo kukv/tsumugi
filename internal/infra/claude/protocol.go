@@ -12,7 +12,7 @@ import (
 )
 
 // Args は stream-json でエージェントを起動するときの引数(コマンド名は含まない)。
-// --permission-mode は渡さない。利用者の普段の設定に従う。
+// 許可モードと道具の縛りは StartOptions に値があるときだけ渡す(空なら利用者の普段の設定に従う)。
 func Args(opts session.StartOptions) []string {
 	args := []string{
 		"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
@@ -25,6 +25,25 @@ func Args(opts session.StartOptions) []string {
 	}
 	if opts.Model != "" {
 		args = append(args, "--model", opts.Model)
+	}
+	return append(args, restrictionArgs(opts)...)
+}
+
+// restrictionArgs は許可モードと道具の許可・禁止の引数。空の項目は付けない。
+// --allowedTools と --disallowedTools は値を可変個とるので、パターンは 1 つずつ別の引数で渡し、
+// 位置引数を飲み込まないよう、呼び出し側は必ず引数の末尾に置く(後ろに続くのは -- 付きの引数だけにする)。
+func restrictionArgs(opts session.StartOptions) []string {
+	var args []string
+	if opts.PermissionMode != "" {
+		args = append(args, "--permission-mode", opts.PermissionMode)
+	}
+	if len(opts.AllowedTools) > 0 {
+		args = append(args, "--allowedTools")
+		args = append(args, opts.AllowedTools...)
+	}
+	if len(opts.DisallowedTools) > 0 {
+		args = append(args, "--disallowedTools")
+		args = append(args, opts.DisallowedTools...)
 	}
 	return args
 }
@@ -39,7 +58,7 @@ func TerminalArgs(opts session.StartOptions) []string {
 	if opts.Model != "" {
 		args = append(args, "--model", opts.Model)
 	}
-	return args
+	return append(args, restrictionArgs(opts)...)
 }
 
 // head はどの行にもある、種類を決める 2 つの項目。
