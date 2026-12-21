@@ -12,11 +12,9 @@ import (
 	apptask "github.com/kukv/tsumugi/internal/app/task"
 	"github.com/kukv/tsumugi/internal/app/task/tasktest"
 	"github.com/kukv/tsumugi/internal/domain"
-	"github.com/kukv/tsumugi/internal/domain/agent"
 	"github.com/kukv/tsumugi/internal/domain/branch"
 	"github.com/kukv/tsumugi/internal/domain/fspath"
 	"github.com/kukv/tsumugi/internal/domain/task"
-	"github.com/kukv/tsumugi/internal/domain/workspace"
 )
 
 // soloWorktree は newEnv の既定(tsumugi を 1 つ選ぶ)で作ったソロのエージェントの worktree。
@@ -36,19 +34,8 @@ func checkoutNames(cs []task.Checkout) []string {
 
 // withoutGhq は e のサービスを、ghq が見つからなかったときのものに差し替える。
 func withoutGhq(e *env) {
-	e.svc = apptask.NewService(apptask.Deps{
-		Tasks:      e.tasks,
-		Workspaces: tasktest.Workspaces{Items: []workspace.Workspace{workspace.Open(e.in.Workspace, abs("/ws/alpha"), nil)}},
-		Git:        e.git,
-		Dirs:       e.dirs,
-		Stopper:    e.stopper,
-		Statuses:   e.statuses,
-		Timeline:   e.timeline,
-		Outbox:     e.outbox,
-		Publisher:  e.pub,
-		NewTaskID:  task.NewID,
-		NewAgentID: agent.NewID,
-	})
+	e.deps.GhqRoot = fspath.Abs{}
+	e.svc = apptask.NewService(e.deps)
 }
 
 // requireStillSolo はタスクがソロのまま保存され、イベントが出ていないことを確かめる。
@@ -212,8 +199,11 @@ func TestPromoteRollbackKeepsSoloWorktree(t *testing.T) {
 		e := newEnv(t)
 		tk := createdTask(t, e)
 		boom := errors.New("worktree add failed")
+		failing := true
 		e.git.Fail = func(c tasktest.Call) error {
-			if c.Method == "AddDetachedWorktree" && c.Path == structure {
+			if failing && c.Method == "AddDetachedWorktree" && c.Path == structure {
+				// git が途中までディレクトリを作って失敗した
+				e.dirs.Present[structure] = true
 				return boom
 			}
 			return nil
@@ -223,14 +213,21 @@ func TestPromoteRollbackKeepsSoloWorktree(t *testing.T) {
 		if !errors.Is(err, boom) {
 			t.Fatalf("err = %v", err)
 		}
+		// 作れた 1 つ目は worktree ごと消し、失敗した 2 つ目は残ったディレクトリだけを消す
 		rm := e.git.Called("RemoveWorktree")
 		if !slices.Equal(paths(rm), []fspath.Abs{brCluster}) || !rm[0].Force || rm[0].RepoDir.String() != "/ghq/github.com/kukv/br-cluster" {
 			t.Fatalf("RemoveWorktree = %+v", rm)
 		}
-		if !slices.Equal(e.dirs.Removed, []fspath.Abs{brCluster}) {
-			t.Fatalf("removed = %v", e.dirs.Removed)
+		if !slices.Equal(e.dirs.Removed, []fspath.Abs{brCluster, structure}) || e.dirs.Present[structure] {
+			t.Fatalf("removed = %v, present = %v", e.dirs.Removed, e.dirs.Present)
 		}
 		requireSoloKept(t, e, tk)
+
+		// 残ったディレクトリに断られず、やり直せば昇格できる
+		failing = false
+		if _, err := e.svc.Promote(context.Background(), promoteInput(tk.ID, "github.com/kukv/br-cluster", "github.com/kukv/structure")); err != nil {
+			t.Fatal(err)
+		}
 	})
 
 	t.Run("保存に失敗した", func(t *testing.T) {

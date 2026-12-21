@@ -45,6 +45,16 @@ func TestPromote(t *testing.T) {
 	}
 }
 
+func TestRequireSolo(t *testing.T) {
+	solo := soloTask(t, "github.com/kukv/structure")
+	if err := solo.RequireSolo(); err != nil {
+		t.Errorf("ソロの err = %v", err)
+	}
+	if err := promoted(t, solo).RequireSolo(); !errors.Is(err, domain.ErrConflict) {
+		t.Errorf("昇格したタスクの err = %v", err)
+	}
+}
+
 func TestPromotedTaskPlansSecondAgent(t *testing.T) {
 	got := promoted(t, soloTask(t, "github.com/kukv/structure"))
 	p, err := got.PlanSpawn(mustCheckout(t, got, "structure"))

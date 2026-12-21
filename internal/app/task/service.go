@@ -37,7 +37,7 @@ type StatusReader interface {
 }
 
 // errNoGhq は ghq が見つからず、リポの本体を引けないことを表す。
-var errNoGhq = fmt.Errorf("%w: ghq が見つからないため、タスクを作れません", domain.ErrConflict)
+var errNoGhq = fmt.Errorf("%w: ghq が見つからないため、リポを扱えません", domain.ErrConflict)
 
 // ErrAgentInTerminal はターミナルで操作中のエージェントがいるタスクを閉じようとしたことを表す。
 var ErrAgentInTerminal = fmt.Errorf("%w: ターミナルで操作中のエージェントがあるため閉じられません", domain.ErrConflict)

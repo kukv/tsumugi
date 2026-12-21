@@ -26,7 +26,7 @@ func (s *Service) Promote(ctx context.Context, in PromoteInput) (task.Task, erro
 		return task.Task{}, err
 	}
 	// 時間のかかる fetch の前に断る
-	if err := requireSolo(t); err != nil {
+	if err := t.RequireSolo(); err != nil {
 		return task.Task{}, err
 	}
 	if len(in.Repos) > 0 && s.d.GhqRoot.IsZero() {
@@ -45,7 +45,7 @@ func (s *Service) Promote(ctx context.Context, in PromoteInput) (task.Task, erro
 	if err != nil {
 		return task.Task{}, err
 	}
-	if err := requireSolo(t); err != nil {
+	if err := t.RequireSolo(); err != nil {
 		return task.Task{}, err
 	}
 	cs, err := t.PlanAdded(picks)
@@ -67,12 +67,6 @@ func (s *Service) Promote(ctx context.Context, in PromoteInput) (task.Task, erro
 	return got, nil
 }
 
-// requireSolo は t がソロでなければ ErrConflict を返す。判定は Task.Promote に任せる。
-func requireSolo(t task.Task) error {
-	_, err := t.Promote(agent.Agent{}, nil)
-	return err
-}
-
 // requireVacant は足すリポの置き場所のディレクトリが、どれもまだ無いことを確かめる。
 // 片付けで消すのは、ここで無いと確かめたディレクトリだけにする。
 func (s *Service) requireVacant(ctx context.Context, cs []task.Checkout) error {
@@ -88,11 +82,14 @@ func (s *Service) requireVacant(ctx context.Context, cs []task.Checkout) error {
 	return nil
 }
 
-// addAdded は足すリポごとに detached の worktree を作る。途中で失敗したら、作った分だけを消す。
+// addAdded は足すリポごとに detached の worktree を作る。途中で失敗したら、作った分を消す。
+// 失敗したリポのディレクトリも消す(git が途中まで作って残すと、やり直すたびに「すでにある」で断られる。
+// requireVacant で無いと確かめたディレクトリなので、消しても利用者のものは失わない)。
 func (s *Service) addAdded(ctx context.Context, cs []task.Checkout) error {
 	for i, c := range cs {
 		if err := s.d.Git.AddDetachedWorktree(ctx, c.RepoDir, c.Worktree, c.Base); err != nil {
-			return errors.Join(err, s.removeAdded(context.WithoutCancel(ctx), cs[:i]))
+			cctx := context.WithoutCancel(ctx)
+			return errors.Join(err, s.removeAdded(cctx, cs[:i]), s.d.Dirs.RemoveAll(cctx, c.Worktree))
 		}
 	}
 	return nil
