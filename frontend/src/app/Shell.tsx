@@ -1,4 +1,4 @@
-import { Settings } from "lucide-react";
+import { FolderTree, Settings } from "lucide-react";
 import { useState } from "react";
 import { ConversationHeader, ConversationPane } from "../features/conversation/ConversationPane";
 import { SettingsDialog } from "../features/settings/SettingsDialog";
@@ -37,17 +37,23 @@ export function Shell() {
 
   return (
     <div className="flex h-full flex-col bg-ground">
-      <TitleBar treeShown={treeShown} onToggleTree={() => setTreeShown((v) => !v)}>
+      <TitleBar treeShown={treeShown}>
         {task && agent && (
           <ConversationHeader task={task} agent={agent} onCloseTask={() => setClosingTaskId(task.id)} />
         )}
       </TitleBar>
       <div className="flex min-h-0 flex-1">
-        <nav
-          aria-label="メニュー"
-          className="flex w-14 shrink-0 flex-col items-center justify-end gap-2 border-r border-line py-3"
-        >
+        {/* 機能ごとのボタンの列。上に左の欄を開閉するボタン(機能が増えたらここに足す)、下に設定 */}
+        <nav aria-label="メニュー" className="flex w-14 shrink-0 flex-col items-center gap-2 border-r border-line py-3">
           <IconButton
+            label="ワークスペース"
+            aria-pressed={treeShown}
+            onClick={() => setTreeShown((v) => !v)}
+            className="aria-pressed:border-accent/40 aria-pressed:bg-selected aria-pressed:text-ink"
+            icon={<FolderTree aria-hidden="true" className="size-5" strokeWidth={1.8} />}
+          />
+          <IconButton
+            className="mt-auto"
             label="設定"
             onClick={() => setDialog("settings")}
             icon={<Settings aria-hidden="true" className="size-5" strokeWidth={1.8} />}

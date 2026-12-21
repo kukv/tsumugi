@@ -1,3 +1,4 @@
+import { Browser } from "@wailsio/runtime";
 import { Service } from "../../bindings/github.com/kukv/tsumugi/internal/desktop";
 import type * as Gen from "../../bindings/github.com/kukv/tsumugi/internal/desktop";
 
@@ -74,6 +75,8 @@ export interface Api {
   closeTask(taskId: string): Promise<void>;
   settings(): Promise<SettingsView>;
   saveSettings(input: SettingsView): Promise<void>;
+  // URL を利用者の既定のブラウザで開く(アプリの画面の中では開かない)
+  openUrl(url: string): Promise<void>;
 }
 
 function isRecord(v: unknown): v is Record<string, unknown> {
@@ -154,5 +157,6 @@ export function createApi(): Api {
     closeTask: (taskId) => call(() => Service.CloseTask(taskId)),
     settings: () => call(() => Service.Settings()),
     saveSettings: (input) => call(() => Service.SaveSettings(input)),
+    openUrl: (url) => call(() => Browser.OpenURL(url)),
   };
 }

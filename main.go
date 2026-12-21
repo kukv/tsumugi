@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
 
 	"github.com/kukv/tsumugi/internal/app"
 	"github.com/kukv/tsumugi/internal/app/orchestration"
@@ -29,6 +30,7 @@ import (
 	"github.com/kukv/tsumugi/internal/infra/filestore"
 	"github.com/kukv/tsumugi/internal/infra/ghq"
 	"github.com/kukv/tsumugi/internal/infra/git"
+	"github.com/kukv/tsumugi/internal/infra/macwindow"
 	"github.com/kukv/tsumugi/internal/infra/plugin"
 	"github.com/kukv/tsumugi/internal/infra/shellenv"
 	"github.com/kukv/tsumugi/internal/infra/terminal"
@@ -223,17 +225,22 @@ func run() error {
 		PostShutdown: publisher.Close,
 	})
 
-	wailsApp.Window.NewWithOptions(application.WebviewWindowOptions{
+	window := wailsApp.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title:  "tsumugi",
 		Width:  1280,
 		Height: 800,
 		Mac: application.MacWindow{
-			InvisibleTitleBarHeight: 52, // 画面上端の帯(frontend/src/app/TitleBar.tsx)の高さと揃える
+			InvisibleTitleBarHeight: 40, // 画面上端の帯(frontend/src/app/TitleBar.tsx)の高さと揃える
 			Backdrop:                application.MacBackdropTranslucent,
-			TitleBar:                application.MacTitleBarHiddenInset,
+			// ツールバーを付けない。付けると、全画面で上に寄せたときに出る信号ボタンの帯がツールバーの高さまで太くなる
+			TitleBar: application.MacTitleBarHidden,
 		},
 		BackgroundColour: application.NewRGB(6, 7, 15),
 		URL:              "/",
+	})
+	// 全画面で上に寄せたときに出る信号ボタンの帯を透明にし、信号ボタンを画面の上の帯に並べる
+	window.OnWindowEvent(events.Mac.WindowDidEnterFullScreen, func(*application.WindowEvent) {
+		application.InvokeSync(func() { macwindow.ClearFullscreenTitlebar(window.NativeWindow()) })
 	})
 
 	// ws_msg の配達は画面へのイベントを発行するので、Wails のアプリができてから要求を受ける

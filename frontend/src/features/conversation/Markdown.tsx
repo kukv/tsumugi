@@ -1,0 +1,63 @@
+import { createContext, useContext, type MouseEvent, type ReactNode } from "react";
+import ReactMarkdown, { type Components } from "react-markdown";
+import remarkBreaks from "remark-breaks";
+import remarkGfm from "remark-gfm";
+import { useApp } from "../../app/AppProviders";
+import { Prose } from "../../ui/Prose";
+
+// 会話の本文の Markdown(GFM)。エージェントの文は空行を挟まずに行を分けるので、1 つの改行も改行にする。
+// 生の HTML は描かない(rehype-raw を入れない)。リンクは http(s) だけを、アプリの画面でなく既定のブラウザで開く
+
+function isWebUrl(url: string): boolean {
+  return /^https?:\/\//i.test(url);
+}
+
+// http(s) だけを残す。ほか(javascript:、file:、相対パスなど)は空にして、リンクにしない
+function urlTransform(url: string): string {
+  return isWebUrl(url) ? url : "";
+}
+
+// リンクの中かどうか。リンクの中の画像をリンクにすると、リンクの中にリンクができてしまう
+const InLink = createContext(false);
+
+function WebLink({ href, children }: { href?: string; children: ReactNode }) {
+  const { api } = useApp();
+  if (!href) return <>{children}</>;
+  const open = (e: MouseEvent) => {
+    e.preventDefault();
+    void api.openUrl(href);
+  };
+  return (
+    <InLink.Provider value={true}>
+      <a href={href} onClick={open}>
+        {children}
+      </a>
+    </InLink.Provider>
+  );
+}
+
+// 画像は読み込まない。外の URL を <img> にすると、開いただけで URL に入れた中身(エージェントが読んだコードなど)が
+// 外へ送られてしまうため。開くかは人が決められるようリンクにする(リンクの中なら文字だけ)
+function ImageLink({ src, alt }: { src?: string; alt?: string }) {
+  const inLink = useContext(InLink);
+  const label = alt || src || "";
+  if (!src || inLink) return <span>{label}</span>;
+  return <WebLink href={src}>{label}</WebLink>;
+}
+
+const components: Components = {
+  a: ({ href, children }) => <WebLink href={href}>{children}</WebLink>,
+  img: ({ src, alt }) => <ImageLink src={typeof src === "string" ? src : undefined} alt={alt} />,
+  // チェックリストの印は読み取りだけ。名前が無いと読み上げで何の印か分からないので付ける
+  input: ({ checked, type }) => <input type={type} checked={checked} disabled aria-label={checked ? "済み" : "未完了"} />,
+};
+
+export function Markdown({ source, className }: { source: string; className?: string }) {
+  return (
+    <Prose className={className}>
+      <ReactMarkdown remarkPlugins={[remarkGfm, remarkBreaks]} urlTransform={urlTransform} components={components}>
+        {source}
+      </ReactMarkdown>
+    </Prose>
+  );
+}

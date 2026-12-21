@@ -238,7 +238,15 @@ export const sampleTimeline: ItemView[] = [
     kind: "message",
     at: "2026-12-20T10:01:00Z",
     role: "assistant",
-    text: "main.tf の redirect_uris に足しました。push してよいですか?",
+    text: [
+      "`main.tf` の `redirect_uris` に足しました。",
+      "",
+      "```hcl",
+      'redirect_uris = ["https://auth.example.com/callback/"]',
+      "```",
+      "",
+      "push してよいですか?",
+    ].join("\n"),
     from: "",
     to: "",
     outgoing: false,
@@ -350,7 +358,20 @@ export const sampleOrchestratorTimeline: ItemView[] = [
       },
     ],
   }),
-  item({ at: "2026-12-21T10:07:30Z", role: "assistant", text: "zitadel-tf の報告を待っています。" }),
+  item({
+    at: "2026-12-21T10:07:30Z",
+    role: "assistant",
+    text: [
+      "br-cluster から報告が届きました。zitadel-tf の報告を待っています。",
+      "",
+      "| リポ | 状態 | 変えたもの |",
+      "|---|---|---|",
+      "| br-cluster | 済み | `ingress.yaml` のコールバック |",
+      "| zitadel-tf | 作業中 | - |",
+      "",
+      "**決めてほしいこと**: なし。詳しくは [PR #12](https://github.com/bright-room/br-cluster/pull/12) を見てください。",
+    ].join("\n"),
+  }),
 ];
 
 // オーケストレーターのいるタスクのエージェント(br-cluster)の会話。オーケストレーターの指示とあなたの発言(右)、

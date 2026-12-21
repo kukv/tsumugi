@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
 import { renderWithApi } from "../testing/render";
@@ -14,7 +14,7 @@ test("ツリーでエージェントを選ぶと会話が出る", async () => {
   await user.click(await screen.findByRole("button", { name: "zitadel-tf 返事待ち" }));
 
   expect(await screen.findByRole("heading", { name: "あなた ⇄ zitadel-tf" })).toBeTruthy();
-  expect(await screen.findByText("main.tf の redirect_uris に足しました。push してよいですか?")).toBeTruthy();
+  expect(await screen.findByText("push してよいですか?")).toBeTruthy();
   expect(screen.getByRole("textbox", { name: "あなたとして zitadel-tf に送る" })).toBeTruthy();
 });
 
@@ -30,4 +30,22 @@ test("設定を開いて Escape で閉じると、フォーカスが歯車に戻
 
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(document.activeElement).toBe(gear);
+});
+
+test("左端の列のワークスペースのボタンでツリーを閉じ、もう一度押すと開く。上の帯には開閉のボタンを置かない", async () => {
+  const user = userEvent.setup();
+  renderWithApi(<Shell />);
+
+  const menu = screen.getByRole("navigation", { name: "メニュー" });
+  const toggle = within(menu).getByRole("button", { name: "ワークスペース" });
+  expect(toggle.getAttribute("aria-pressed")).toBe("true");
+  expect(await screen.findByRole("button", { name: /新しいタスク/ })).toBeTruthy();
+  expect(within(screen.getByRole("banner")).queryByRole("button", { name: "ワークスペース" })).toBeNull();
+
+  await user.click(toggle);
+  expect(toggle.getAttribute("aria-pressed")).toBe("false");
+  expect(screen.queryByRole("button", { name: /新しいタスク/ })).toBeNull();
+
+  await user.click(toggle);
+  expect(await screen.findByRole("button", { name: /新しいタスク/ })).toBeTruthy();
 });
