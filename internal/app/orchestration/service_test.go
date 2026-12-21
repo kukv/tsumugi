@@ -320,18 +320,17 @@ func TestSendFromUserErrors(t *testing.T) {
 		t.Fatalf("calls = %v", e.log.Methods())
 	}
 
-	// 知らせが溜まっただけなら成功にする(エージェントには届いているので、送り直させない)
-	e = newEnv(tk)
-	e.sessions.DeliverErr = queued()
-	if err := e.svc.SendFromUser(context.Background(), br.ID, "ここも見て"); err != nil {
-		t.Fatalf("err = %v", err)
-	}
-
-	// 知らせを記録できなかったら、そのまま返す
-	e = newEnv(tk)
-	e.sessions.DeliverErr = errors.New("書けません")
-	if err := e.svc.SendFromUser(context.Background(), br.ID, "ここも見て"); !errors.Is(err, e.sessions.DeliverErr) {
-		t.Fatalf("err = %v", err)
+	// Send が通ったら、知らせが溜まっただけでも、記録の前に失敗しても成功にする
+	// (エージェントには届いているので、エラーを返すと利用者が送り直して二重に届く)
+	for _, copyErr := range []error{queued(), errors.New("書けません")} {
+		e = newEnv(tk)
+		e.sessions.DeliverErr = copyErr
+		if err := e.svc.SendFromUser(context.Background(), br.ID, "ここも見て"); err != nil {
+			t.Fatalf("知らせの失敗 %v: err = %v", copyErr, err)
+		}
+		if !slices.Equal(e.log.Methods(), []string{"Send", "Deliver"}) {
+			t.Fatalf("calls = %v", e.log.Methods())
+		}
 	}
 
 	// 知らないエージェント

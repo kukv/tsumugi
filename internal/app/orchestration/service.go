@@ -114,10 +114,14 @@ func (s *Service) Members(ctx context.Context, caller agent.ID) ([]Member, error
 
 // SendFromUser は利用者が画面から id に書いたメッセージを送り、オーケストレーターのいるタスクのエージェントなら、
 // 書いたことをオーケストレーターにも知らせる。
-// 知らせが溜まっただけ(session.ErrQueued)なら、ログに残して成功にする。エージェントには届いているので、
-// 画面にエラーを出すと利用者が送り直し、エージェントに二重に届くため。
+// Send が通ったあとは、知らせが溜まっただけ(session.ErrQueued)でも記録の前に失敗しても、ログに残して成功にする。
+// 知らせは通知にすぎず、エージェントには届いているので、エラーを返すと利用者が送り直し、エージェントに二重に届くため。
 func (s *Service) SendFromUser(ctx context.Context, id agent.ID, text string) error {
 	t, err := s.d.Tasks.FindByAgent(ctx, id)
+	if err != nil {
+		return err
+	}
+	a, err := t.Agent(id)
 	if err != nil {
 		return err
 	}
@@ -128,17 +132,10 @@ func (s *Service) SendFromUser(ctx context.Context, id agent.ID, text string) er
 	if !ok {
 		return nil
 	}
-	a, err := t.Agent(id)
-	if err != nil {
-		return err
+	if err := s.d.Sessions.Deliver(ctx, o.ID, s.message("", a.Name.String(), text)); err != nil {
+		slog.Error("オーケストレーターに利用者の発言を知らせられません", "agent", id.String(), "orchestrator", o.ID.String(), "err", err)
 	}
-	err = s.d.Sessions.Deliver(ctx, o.ID, s.message("", a.Name.String(), text))
-	// 業務上の分岐: 溜めてあれば次に起動したときに届く
-	if errors.Is(err, session.ErrQueued) {
-		slog.Warn("オーケストレーターへの知らせを溜めました", "agent", id.String(), "err", err)
-		return nil
-	}
-	return err
+	return nil
 }
 
 // message は利用者の側(user)のメッセージの記録を、今の時刻で作る。from は送り手、to は利用者が書いた宛先。
