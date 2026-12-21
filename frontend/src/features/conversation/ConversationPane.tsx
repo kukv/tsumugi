@@ -165,6 +165,8 @@ function TimelineItem({ agent, item }: { agent: AgentView; item: ItemView }) {
           // 左右は Go が決める(会話の持ち主へ送った側の発言が右)
           side={item.outgoing ? "right" : "left"}
           time={clock(item.at)}
+          // ws_msg で送れなかった理由(Go が決める。送れたか、結果がまだなら空)
+          failure={item.failure || undefined}
         >
           {item.text}
         </Message>

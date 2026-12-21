@@ -118,7 +118,7 @@ describe("createApi", () => {
     ]);
     vi.mocked(Service.CreateTask).mockResolvedValue(task);
     vi.mocked(Service.Timeline).mockResolvedValue([
-      { kind: "work", at: "", role: "", text: "", from: "", to: "", outgoing: false, requestId: "", toolName: "", input: "", permission: "", tools: null, questions: null },
+      { kind: "work", at: "", role: "", text: "", from: "", to: "", outgoing: false, requestId: "", toolName: "", input: "", permission: "", failure: "", tools: null, questions: null },
       {
         kind: "question",
         at: "",
@@ -127,6 +127,7 @@ describe("createApi", () => {
         from: "",
         to: "",
         outgoing: false,
+        failure: "",
         requestId: "q1",
         toolName: "AskUserQuestion",
         input: "",

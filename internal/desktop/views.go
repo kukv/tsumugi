@@ -68,6 +68,7 @@ type QuestionView struct {
 
 // ItemView は時系列の 1 項目。Kind ごとに使う項目は timeline.Item と同じ。At は RFC 3339、Input は JSON の文字列。
 // From は送り手(空なら利用者)、To は宛先。Outgoing はその会話の持ち主へ送った側の発言(右に出す)か。
+// Failure は ws_msg で送ろうとした文が送れなかったときの理由(送れたか、結果がまだなら空)。
 type ItemView struct {
 	Kind       string         `json:"kind"`
 	At         string         `json:"at"`
@@ -82,6 +83,7 @@ type ItemView struct {
 	Permission string         `json:"permission"`
 	Tools      []ToolView     `json:"tools"`
 	Questions  []QuestionView `json:"questions"`
+	Failure    string         `json:"failure"`
 }
 
 // AnswerInput は 1 つの質問への答え。Labels は選んだ選択肢、Other は「その他」に書いた文(空なら無し)。
@@ -181,6 +183,7 @@ func itemViews(items []timeline.Item) []ItemView {
 			Permission: string(it.Permission),
 			Tools:      tools,
 			Questions:  questionViews(it.Questions, it.Answers),
+			Failure:    it.Failure,
 		})
 	}
 	return out

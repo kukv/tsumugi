@@ -200,3 +200,15 @@ func TestItemViewCarriesSender(t *testing.T) {
 		t.Errorf("from user = %+v, want To br-cluster, outgoing", got[1])
 	}
 }
+
+func TestItemViewCarriesFailure(t *testing.T) {
+	items := timeline.Build([]timeline.Event{
+		{Kind: timeline.KindToolUse, ToolUseID: "W", ToolName: timeline.ToolWsMsg, Input: json.RawMessage(`{"to":"zitadel-tf","text":"直して"}`)},
+		{Kind: timeline.KindToolResult, ToolUseID: "W", Output: "送れません", IsError: true},
+	}, func(string) bool { return false })
+
+	got := itemViews(items)
+	if len(got) != 1 || got[0].Kind != "message" || got[0].Failure != "送れません" {
+		t.Fatalf("items = %+v, want a failed message", got)
+	}
+}

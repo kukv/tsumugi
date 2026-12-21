@@ -12,6 +12,7 @@ const item: ItemView = {
   from: "",
   to: "",
   outgoing: false,
+  failure: "",
   requestId: "req_01",
   toolName: "Bash",
   input: '{"command":"git push -u origin fix-zitadel-login"}',

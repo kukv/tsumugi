@@ -106,7 +106,11 @@ type Item struct {
 	Permission PermissionStatus  // permission、question
 	Questions  []Question        // question
 	Answers    map[string]string // question で答えたあと。質問の文 → 答え
+	Failure    string            // ws_msg 由来の assistant の message が送れなかったときの理由。送れたか、結果がまだなら空
 }
+
+// Failed は、ws_msg で送ろうとした文が送れなかった(アプリが断った、届けられなかった)か。
+func (i Item) Failed() bool { return i.Failure != "" }
 
 // IsOutgoing は、その会話の持ち主が送った側(右に出す側)の発言か。利用者かオーケストレーターの user の message が当たる。
 func (i Item) IsOutgoing() bool {
@@ -116,7 +120,8 @@ func (i Item) IsOutgoing() bool {
 // Build は記録を画面の項目に組む。
 //
 // 続く tool_use は 1 つの work にまとめ、tool_result は ToolUseID が合う道具に付ける(閉じた work の道具にも付く。合う道具が無ければ捨てる)。
-// ToolWsMsg の tool_use は、入力が読めれば作業に入れず、送った文の message(assistant)にする(対の tool_result は捨てる)。読めなければ作業のまま。
+// ToolWsMsg の tool_use は、入力が読めれば作業に入れず、送った文の message(assistant)にする。読めなければ作業のまま。
+// 対の tool_result がエラー(アプリが断った、届けられなかった)なら、その message に送れなかった理由を Failure として付ける。
 // message、permission_request、error の項目を挟むと work は切れる。
 // permission_request のうち AskUserQuestion として読めるものは question にし、答えたあとは答えも付ける。
 // 許可確認の状態は、あとに同じ RequestID の permission_resolved があればその結果、
@@ -124,13 +129,15 @@ func (i Item) IsOutgoing() bool {
 // 項目が無いときも nil ではなく空のスライスを返す。live は nil にできない。
 func Build(events []Event, live func(requestID string) bool) []Item {
 	items := []Item{}
-	work := -1 // items のうち、いま伸ばせる work の位置。無ければ -1
+	work := -1               // items のうち、いま伸ばせる work の位置。無ければ -1
+	sent := map[string]int{} // ws_msg の ToolUseID → その message の位置
 
 	for i, ev := range events {
 		switch {
 		case ev.Kind.IsToolUse():
 			if to, text, ok := wsMsgInput(ev); ok {
 				items = append(items, Item{Kind: ItemMessage, At: ev.At, Role: RoleAssistant, To: to, Text: text})
+				sent[ev.ToolUseID] = len(items) - 1
 				work = -1
 				continue
 			}
@@ -140,6 +147,12 @@ func Build(events []Event, live func(requestID string) bool) []Item {
 			}
 			items[work].Tools = append(items[work].Tools, Tool{ID: ev.ToolUseID, Name: ev.ToolName, Input: ev.Input})
 		case ev.Kind.IsToolResult():
+			if at, ok := sent[ev.ToolUseID]; ok {
+				if ev.IsError {
+					items[at].Failure = failureReason(ev.Output)
+				}
+				continue
+			}
 			// 閉じた work の道具にも付けるため、後ろから全部の work を探す。work の切れ目は変えない。
 			attachResult(items, ev)
 		case ev.Kind.IsMessage():
@@ -187,6 +200,14 @@ func wsMsgInput(ev Event) (to, text string, ok bool) {
 		return "", "", false
 	}
 	return in.To, in.Text, true
+}
+
+// failureReason は送れなかった ws_msg の理由。道具の出力が空でも、送れなかったことは分かるようにする。
+func failureReason(output string) string {
+	if output == "" {
+		return "理由は分かりません"
+	}
+	return output
 }
 
 // resolution は許可確認の状態を、後続の記録と live から決める。質問に答えていれば、その答えも返す。

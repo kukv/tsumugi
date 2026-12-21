@@ -272,6 +272,31 @@ func TestBuildTurnsWsMsgIntoMessage(t *testing.T) {
 	}
 }
 
+// 送れなかった ws_msg(アプリが断った、ソケットに届かなかった)は、送った文のまま、送れなかった理由を付ける。
+func TestBuildMarksFailedWsMsg(t *testing.T) {
+	msg := func(id, text string) timeline.Event {
+		return timeline.Event{Kind: timeline.KindToolUse, At: t0, ToolUseID: id, ToolName: timeline.ToolWsMsg, Input: json.RawMessage(`{"to":"zitadel-tf","text":"` + text + `"}`)}
+	}
+	items := timeline.Build([]timeline.Event{
+		msg("A", "一つ目"),
+		msg("B", "二つ目"),
+		msg("C", "三つ目"),
+		msg("D", "四つ目"),
+		{Kind: timeline.KindToolResult, ToolUseID: "B", Output: "いまの状態ではできません: エージェントへは送れません", IsError: true},
+		{Kind: timeline.KindToolResult, ToolUseID: "A", Output: "zitadel-tf に送りました"},
+		{Kind: timeline.KindToolResult, ToolUseID: "C", IsError: true},
+	}, neverLive)
+	if len(items) != 4 {
+		t.Fatalf("message が 4 つのはず: %+v", items)
+	}
+	for i, want := range []string{"", "いまの状態ではできません: エージェントへは送れません", "理由は分かりません", ""} {
+		it := items[i]
+		if !it.Kind.IsMessage() || it.Failure != want || it.Failed() != (want != "") {
+			t.Errorf("items[%d] = %+v, want Failure %q", i, it, want)
+		}
+	}
+}
+
 func TestBuildKeepsUnreadableWsMsgAsWork(t *testing.T) {
 	for name, input := range map[string]string{
 		"壊れた JSON": `{`,

@@ -1,4 +1,4 @@
-import { cleanup, screen, waitFor } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
 import type { AgentView, TaskView } from "../../api/client";
@@ -112,6 +112,17 @@ test("エージェントの会話では、ws_msg で送った報告が左に「b
   renderWithApi(<ConversationPane agent={sampleTeamAgent} />);
 
   expect(await sideOf("br-cluster → オーケストレーター", "kustomize build も通っています")).toBe("left");
+});
+
+test("ws_msg で送れなかった文は、吹き出しの下に送れなかった理由を出す", async () => {
+  renderWithApi(<ConversationPane agent={sampleTeamAgent} />);
+
+  const [failed] = await screen.findAllByRole("article", { name: "br-cluster → zitadel-tf" });
+  expect(failed.textContent).toContain("そちらも /auth/callback に合わせてください");
+  expect(within(failed).getByText("送れませんでした: 入力が正しくありません: エージェントが送れる宛先は orchestrator だけです")).toBeTruthy();
+  // 送れた報告には出さない
+  const [sent] = screen.getAllByRole("article", { name: "br-cluster → オーケストレーター" });
+  expect(within(sent).queryByText(/送れませんでした/)).toBeNull();
 });
 
 test("オーケストレーターの会話では、エージェントからの報告が左で名前つき", async () => {

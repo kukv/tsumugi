@@ -47,3 +47,36 @@ export const 送り手と宛先: StoryObj<typeof Message> = {
     </div>
   ),
 };
+
+// ws_msg で送れなかった文。吹き出しの縁を危険の色にし、下に理由を出す。送れた文と並べる
+export const 送れなかった: StoryObj<typeof Message> = {
+  render: () => (
+    <div className="flex w-[720px] flex-col gap-3.5 p-6">
+      <Message author="br-cluster" to="オーケストレーター" initial="B" tone="agent" side="left" time="10:06">
+        直しました。kustomize build も通っています。
+      </Message>
+      <Message
+        author="br-cluster"
+        to="zitadel-tf"
+        initial="B"
+        tone="agent"
+        side="left"
+        time="10:06"
+        failure="入力が正しくありません: エージェントが送れる宛先は orchestrator だけです"
+      >
+        そちらも /auth/callback に合わせてください。
+      </Message>
+      <Message
+        author="オーケストレーター"
+        to="structure"
+        initial="オ"
+        tone="orchestrator"
+        side="left"
+        time="10:08"
+        failure="いまの状態ではできません: 閉じているタスクです"
+      >
+        README の手順を直してください。
+      </Message>
+    </div>
+  ),
+};

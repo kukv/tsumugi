@@ -48,6 +48,7 @@ export interface CreateTaskInput {
 /**
  * ItemView は時系列の 1 項目。Kind ごとに使う項目は timeline.Item と同じ。At は RFC 3339、Input は JSON の文字列。
  * From は送り手(空なら利用者)、To は宛先。Outgoing はその会話の持ち主へ送った側の発言(右に出す)か。
+ * Failure は ws_msg で送ろうとした文が送れなかったときの理由(送れたか、結果がまだなら空)。
  */
 export interface ItemView {
     "kind": string;
@@ -63,6 +64,7 @@ export interface ItemView {
     "permission": string;
     "tools": ToolView[] | null;
     "questions": QuestionView[] | null;
+    "failure": string;
 }
 
 /**
