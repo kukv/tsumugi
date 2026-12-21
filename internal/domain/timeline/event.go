@@ -28,7 +28,7 @@ func ParseKind(raw string) (Kind, error) {
 	case KindSession, KindMessage, KindToolUse, KindToolResult, KindPermission, KindPermissionResolved, KindTurnEnd, KindError:
 		return k, nil
 	}
-	return "", fmt.Errorf("%w: invalid timeline kind %q", domain.ErrValidation, raw)
+	return "", fmt.Errorf("%w: 記録の種類 %q が正しくありません", domain.ErrValidation, raw)
 }
 
 func (k Kind) IsSession() bool            { return k == KindSession }
@@ -53,7 +53,7 @@ func ParseRole(raw string) (Role, error) {
 	case RoleUser, RoleAssistant:
 		return r, nil
 	}
-	return "", fmt.Errorf("%w: invalid timeline role %q", domain.ErrValidation, raw)
+	return "", fmt.Errorf("%w: 記録の話し手 %q が正しくありません", domain.ErrValidation, raw)
 }
 
 func (r Role) IsUser() bool      { return r == RoleUser }
@@ -73,7 +73,7 @@ func ParseOutcome(raw string) (Outcome, error) {
 	case OutcomeAllow, OutcomeDeny, OutcomeExpired:
 		return o, nil
 	}
-	return "", fmt.Errorf("%w: invalid permission outcome %q", domain.ErrValidation, raw)
+	return "", fmt.Errorf("%w: 許可確認の結果 %q が正しくありません", domain.ErrValidation, raw)
 }
 
 func (o Outcome) IsAllow() bool   { return o == OutcomeAllow }

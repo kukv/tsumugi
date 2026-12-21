@@ -16,7 +16,7 @@ type Name struct {
 // NewName は git check-ref-format --branch と同じ規則で検証する。
 func NewName(raw string) (Name, error) {
 	if reason := invalidReason(raw); reason != "" {
-		return Name{}, fmt.Errorf("%w: invalid branch name %q: %s", domain.ErrValidation, raw, reason)
+		return Name{}, fmt.Errorf("%w: ブランチ名 %q は使えません（%s）", domain.ErrValidation, raw, reason)
 	}
 	return Name{value: raw}, nil
 }
@@ -24,33 +24,33 @@ func NewName(raw string) (Name, error) {
 func invalidReason(s string) string {
 	switch {
 	case s == "":
-		return "empty"
+		return "空です"
 	case s == "@":
-		return "'@' alone"
+		return "「@」だけです"
 	case strings.HasPrefix(s, "-"):
-		return "starts with '-'"
+		return "「-」で始まっています"
 	case strings.HasPrefix(s, "/"), strings.HasSuffix(s, "/"):
-		return "starts or ends with '/'"
+		return "「/」で始まるか終わっています"
 	case strings.Contains(s, "//"):
-		return "contains '//'"
+		return "「//」を含んでいます"
 	case strings.Contains(s, ".."):
-		return "contains '..'"
+		return "「..」を含んでいます"
 	case strings.Contains(s, "@{"):
-		return "contains '@{'"
+		return "「@{」を含んでいます"
 	case strings.HasSuffix(s, "."):
-		return "ends with '.'"
+		return "「.」で終わっています"
 	}
 	for _, part := range strings.Split(s, "/") {
 		if strings.HasPrefix(part, ".") {
-			return "component starts with '.'"
+			return "「/」で区切った部分が「.」で始まっています"
 		}
 		if strings.HasSuffix(part, ".lock") {
-			return "component ends with '.lock'"
+			return "「/」で区切った部分が「.lock」で終わっています"
 		}
 	}
 	for _, r := range s {
 		if r < 0x20 || r == 0x7f || strings.ContainsRune(" ~^:?*[\\", r) {
-			return "contains a forbidden character"
+			return "使えない文字（空白、~ ^ : ? * [ \\ や制御文字）を含んでいます"
 		}
 	}
 	return ""

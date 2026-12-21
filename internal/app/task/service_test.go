@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 
 	apptask "github.com/kukv/tsumugi/internal/app/task"
@@ -165,8 +166,9 @@ func TestCreateFetchFailure(t *testing.T) {
 	boom := errors.New("network")
 	e.git.Errs["Fetch"] = boom
 	_, err := e.svc.Create(context.Background(), e.in)
-	if err != boom {
-		t.Fatalf("err = %v, want as-is", err)
+	// 理由が分かるよう、ErrConflict に包んで git の失敗の文を添える
+	if !errors.Is(err, domain.ErrConflict) || !strings.Contains(err.Error(), "git fetch に失敗しました") || !strings.Contains(err.Error(), "network") {
+		t.Fatalf("err = %v", err)
 	}
 	if slices.Contains(e.git.Methods(), "AddDetachedWorktree") {
 		t.Fatal("worktree created")

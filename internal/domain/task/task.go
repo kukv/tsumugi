@@ -22,7 +22,7 @@ func NewID() ID { return ID(uuid.Must(uuid.NewV7())) }
 func ParseID(raw string) (ID, error) {
 	u, err := uuid.Parse(raw)
 	if err != nil {
-		return ID{}, fmt.Errorf("%w: invalid task id %q", domain.ErrValidation, raw)
+		return ID{}, fmt.Errorf("%w: タスクの ID %q が正しくありません", domain.ErrValidation, raw)
 	}
 	return ID(u), nil
 }
@@ -38,7 +38,7 @@ func ParseMode(raw string) (Mode, error) {
 	if m := Mode(raw); m == ModeSolo {
 		return m, nil
 	}
-	return "", fmt.Errorf("%w: invalid task mode %q", domain.ErrValidation, raw)
+	return "", fmt.Errorf("%w: タスクの進め方 %q が正しくありません", domain.ErrValidation, raw)
 }
 
 func (m Mode) IsSolo() bool { return m == ModeSolo }
@@ -126,6 +126,6 @@ func (t Task) RequireClosable(d map[agent.ID]Dirtiness) error {
 	if len(blockers) == 0 {
 		return nil
 	}
-	return fmt.Errorf("%w: %d agent(s) have uncommitted or unpushed changes (first: %s)",
+	return fmt.Errorf("%w: 未コミットか未 push の変更があるエージェントが %d 体います（最初: %s）",
 		domain.ErrConflict, len(blockers), blockers[0].Agent.Name)
 }

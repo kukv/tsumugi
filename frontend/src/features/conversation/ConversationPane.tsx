@@ -58,6 +58,8 @@ function AgentActions({ agent, terminal }: { agent: AgentView; terminal: boolean
     return (
       <>
         <span className="text-xs text-ink-sub">ターミナルで操作中</span>
+        {/* 終了せずに戻すと、ターミナルとアプリの両方が同じセッションを動かしてしまう */}
+        <span className="text-xs text-ink-sub">ターミナルの claude を終了してから戻してください。</span>
         <Button variant="secondary" loading={back.isPending} onClick={() => back.mutate()}>
           アプリに戻す
         </Button>

@@ -54,6 +54,7 @@ test("terminal のときは入力欄が無効で「アプリに戻す」が出�
   const box = screen.getByRole("textbox", { name: "あなたとして zitadel-tf に送る" }) as HTMLTextAreaElement;
   expect(box.disabled).toBe(true);
   expect(screen.getByText("ターミナルで操作中")).toBeTruthy();
+  expect(screen.getByText("ターミナルの claude を終了してから戻してください。")).toBeTruthy();
   expect(screen.queryByRole("button", { name: "ターミナルで開く" })).toBeNull();
 
   await user.click(screen.getByRole("button", { name: "アプリに戻す" }));

@@ -20,7 +20,7 @@ func NewID() ID { return ID(uuid.Must(uuid.NewV7())) }
 func ParseID(raw string) (ID, error) {
 	u, err := uuid.Parse(raw)
 	if err != nil {
-		return ID{}, fmt.Errorf("%w: invalid agent id %q", domain.ErrValidation, raw)
+		return ID{}, fmt.Errorf("%w: エージェントの ID %q が正しくありません", domain.ErrValidation, raw)
 	}
 	return ID(u), nil
 }
@@ -34,13 +34,13 @@ type Name struct {
 
 func NewName(raw string) (Name, error) {
 	if raw == "" {
-		return Name{}, fmt.Errorf("%w: empty agent name", domain.ErrValidation)
+		return Name{}, fmt.Errorf("%w: エージェントの名前が空です", domain.ErrValidation)
 	}
 	for _, r := range raw {
 		switch {
 		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '.', r == '_', r == '-':
 		default:
-			return Name{}, fmt.Errorf("%w: invalid agent name %q", domain.ErrValidation, raw)
+			return Name{}, fmt.Errorf("%w: エージェントの名前 %q は使えません", domain.ErrValidation, raw)
 		}
 	}
 	return Name{value: raw}, nil
@@ -55,7 +55,7 @@ type SessionID struct {
 
 func NewSessionID(raw string) (SessionID, error) {
 	if raw == "" {
-		return SessionID{}, fmt.Errorf("%w: empty session id", domain.ErrValidation)
+		return SessionID{}, fmt.Errorf("%w: セッションの ID が空です", domain.ErrValidation)
 	}
 	return SessionID{value: raw}, nil
 }
@@ -80,7 +80,7 @@ func ParseStatus(raw string) (Status, error) {
 	case StatusStopped, StatusStarting, StatusIdle, StatusWorking, StatusWaiting, StatusTerminal:
 		return s, nil
 	}
-	return "", fmt.Errorf("%w: invalid agent status %q", domain.ErrValidation, raw)
+	return "", fmt.Errorf("%w: エージェントの状態 %q が正しくありません", domain.ErrValidation, raw)
 }
 
 func (s Status) IsStopped() bool  { return s == StatusStopped }

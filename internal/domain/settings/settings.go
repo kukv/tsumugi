@@ -20,7 +20,7 @@ type TerminalCommand struct {
 func NewTerminalCommand(raw string) (TerminalCommand, error) {
 	v := strings.TrimSpace(raw)
 	if v == "" || !strings.Contains(v, scriptPlaceholder) {
-		return TerminalCommand{}, fmt.Errorf("%w: terminal command must contain %s: %q", domain.ErrValidation, scriptPlaceholder, raw)
+		return TerminalCommand{}, fmt.Errorf("%w: ターミナルのコマンドには %s を入れてください: %q", domain.ErrValidation, scriptPlaceholder, raw)
 	}
 	return TerminalCommand{value: v}, nil
 }

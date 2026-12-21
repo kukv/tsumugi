@@ -16,7 +16,7 @@ type Abs struct {
 // NewAbs は絶対パスでなければ ErrValidation を返す。
 func NewAbs(raw string) (Abs, error) {
 	if !filepath.IsAbs(raw) {
-		return Abs{}, fmt.Errorf("%w: absolute path required: %q", domain.ErrValidation, raw)
+		return Abs{}, fmt.Errorf("%w: 絶対パスを指定してください: %q", domain.ErrValidation, raw)
 	}
 	return Abs{value: filepath.Clean(raw)}, nil
 }

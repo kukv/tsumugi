@@ -23,7 +23,7 @@ func ParseItemKind(raw string) (ItemKind, error) {
 	case ItemMessage, ItemWork, ItemPermission, ItemError:
 		return k, nil
 	}
-	return "", fmt.Errorf("%w: invalid timeline item kind %q", domain.ErrValidation, raw)
+	return "", fmt.Errorf("%w: 時系列の項目の種類 %q が正しくありません", domain.ErrValidation, raw)
 }
 
 func (k ItemKind) IsMessage() bool    { return k == ItemMessage }
@@ -46,7 +46,7 @@ func ParsePermissionStatus(raw string) (PermissionStatus, error) {
 	case PermissionPending, PermissionAllowed, PermissionDenied, PermissionExpired:
 		return s, nil
 	}
-	return "", fmt.Errorf("%w: invalid permission status %q", domain.ErrValidation, raw)
+	return "", fmt.Errorf("%w: 許可確認の状態 %q が正しくありません", domain.ErrValidation, raw)
 }
 
 func (s PermissionStatus) IsPending() bool { return s == PermissionPending }

@@ -11,6 +11,7 @@ import (
 	apptask "github.com/kukv/tsumugi/internal/app/task"
 	"github.com/kukv/tsumugi/internal/domain"
 	"github.com/kukv/tsumugi/internal/domain/branch"
+	"github.com/kukv/tsumugi/internal/domain/settings"
 )
 
 func TestMarshalError(t *testing.T) {
@@ -23,7 +24,7 @@ func TestMarshalError(t *testing.T) {
 		wantContains   string // 理由を出すときに含まれるべき文字列
 		wantCandidates []string
 	}{
-		{name: "validation", err: fmt.Errorf("%w: invalid branch name %q", domain.ErrValidation, "a..b"), wantCode: "validation", wantContains: "invalid branch name"},
+		{name: "validation", err: fmt.Errorf("%w: ブランチ名 %q は使えません", domain.ErrValidation, "a..b"), wantCode: "validation", wantContains: "ブランチ名"},
 		{name: "conflict", err: fmt.Errorf("%w: 同じ名前のブランチがすでにあります", domain.ErrConflict), wantCode: "conflict", wantContains: "同じ名前のブランチがすでにあります"},
 		{name: "not found", err: fmt.Errorf("%w: task 123", domain.ErrNotFound), wantCode: "not_found", wantMessage: "見つかりません"},
 		{name: "need base", err: fmt.Errorf("作れません: %w", &apptask.NeedBaseError{Candidates: []branch.Name{develop, trunk}}), wantCode: "need_base", wantContains: "デフォルトブランチを選んでください", wantCandidates: []string{"develop", "trunk"}},
@@ -58,6 +59,32 @@ func TestMarshalError(t *testing.T) {
 				t.Errorf("candidates = %v, want none", *got.Candidates)
 			case tt.wantCandidates != nil && (got.Candidates == nil || !slices.Equal(*got.Candidates, tt.wantCandidates)):
 				t.Errorf("candidates in %s, want %v", raw, tt.wantCandidates)
+			}
+		})
+	}
+}
+
+// TestMarshalErrorMessagesAreJapanese は、domain と app の実際のエラーが日本語の文言で画面に届くことを確かめる。
+func TestMarshalErrorMessagesAreJapanese(t *testing.T) {
+	_, branchErr := branch.NewName("a..b")
+	_, terminalErr := settings.NewTerminalCommand("open -a Terminal")
+	tests := []struct {
+		name string
+		err  error
+		want string
+	}{
+		{"ブランチ名", branchErr, `入力が正しくありません: ブランチ名 "a..b" は使えません（「..」を含んでいます）`},
+		{"ターミナルのコマンド", terminalErr, `入力が正しくありません: ターミナルのコマンドには {script} を入れてください: "open -a Terminal"`},
+		{"ターミナルで操作中", apptask.ErrAgentInTerminal, "いまの状態ではできません: ターミナルで操作中のエージェントがあるため閉じられません"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var got struct{ Message string }
+			if err := json.Unmarshal(MarshalError(tt.err), &got); err != nil {
+				t.Fatal(err)
+			}
+			if got.Message != tt.want {
+				t.Fatalf("message = %q, want %q", got.Message, tt.want)
 			}
 		})
 	}

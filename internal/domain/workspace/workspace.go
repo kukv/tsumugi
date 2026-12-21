@@ -18,7 +18,7 @@ type Name struct {
 
 func NewName(raw string) (Name, error) {
 	if raw == "" || strings.Contains(raw, "/") || strings.HasPrefix(raw, ".") {
-		return Name{}, fmt.Errorf("%w: invalid workspace name %q", domain.ErrValidation, raw)
+		return Name{}, fmt.Errorf("%w: ワークスペースの名前 %q は使えません", domain.ErrValidation, raw)
 	}
 	return Name{value: raw}, nil
 }

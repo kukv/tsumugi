@@ -31,6 +31,7 @@ Go のエラー設計と「不在」の表し方。全層に適用する。
 - `infra` は外のエラーをドメインエラーに包み直す(ディレクトリがすでにある → `ErrConflict`、git でも gh でもデフォルトブランチが分からない → `ErrNotFound`)。
 - Service はエラーを `return err` で素通しする。catch して別のエラーに詰め替えない。
 - 例外: 業務上の分岐に使う場合は `errors.Is` で見てよい(`task.Service.Create` は `DefaultBranch` の `ErrNotFound` を見て、リモートのブランチを候補にした `*NeedBaseError` を返す)。
+- 例外: `task.Service.Create` は `Git.Fetch` の失敗を `fmt.Errorf("%w: git fetch に失敗しました。ネットワークとリモートを確かめてください: %v", domain.ErrConflict, err)` に包み直す。素通しすると `internal` になり、利用者に理由が見えないため。
 - 壊れた保存データのように `ErrNotFound` と取り違えてはいけないエラーは `%v` で包む(`infra/filestore` で検証に失敗した行)。
 
 ### 画面への変換

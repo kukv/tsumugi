@@ -94,7 +94,8 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (task.Task, error)
 	}
 	repoDir := s.d.GhqRoot.Join(in.Repo.String())
 	if err := s.d.Git.Fetch(ctx, repoDir); err != nil {
-		return task.Task{}, err
+		// 素通しすると internal になって理由が見えないので、例外として理由を添えて ErrConflict に包む
+		return task.Task{}, fmt.Errorf("%w: git fetch に失敗しました。ネットワークとリモートを確かめてください: %v", domain.ErrConflict, err)
 	}
 	base, err := s.resolveBase(ctx, repoDir, in.Base)
 	if err != nil {

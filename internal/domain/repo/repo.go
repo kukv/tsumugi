@@ -17,11 +17,11 @@ type Path struct {
 func NewPath(raw string) (Path, error) {
 	parts := strings.Split(raw, "/")
 	if len(parts) != 3 {
-		return Path{}, fmt.Errorf("%w: repo path must be <host>/<owner>/<name>: %q", domain.ErrValidation, raw)
+		return Path{}, fmt.Errorf("%w: リポは <host>/<owner>/<name> の形で指定してください: %q", domain.ErrValidation, raw)
 	}
 	for _, p := range parts {
 		if !validPart(p) {
-			return Path{}, fmt.Errorf("%w: invalid repo path: %q", domain.ErrValidation, raw)
+			return Path{}, fmt.Errorf("%w: リポのパスが正しくありません: %q", domain.ErrValidation, raw)
 		}
 	}
 	return Path{host: parts[0], owner: parts[1], name: parts[2]}, nil

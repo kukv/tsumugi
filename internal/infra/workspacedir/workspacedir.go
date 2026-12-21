@@ -100,7 +100,7 @@ func (d Dirs) Create(_ context.Context, name workspace.Name) (fspath.Abs, error)
 	dir := d.Root.Join(name.String())
 	if err := os.Mkdir(dir.String(), 0o750); err != nil {
 		if errors.Is(err, fs.ErrExist) {
-			return fspath.Abs{}, fmt.Errorf("%w: workspace dir already exists: %s", domain.ErrConflict, dir)
+			return fspath.Abs{}, fmt.Errorf("%w: 同じ名前のワークスペースのディレクトリがすでにあります: %s", domain.ErrConflict, dir)
 		}
 		return fspath.Abs{}, fmt.Errorf("create workspace dir: %w", err)
 	}
