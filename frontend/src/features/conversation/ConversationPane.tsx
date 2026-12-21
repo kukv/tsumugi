@@ -164,7 +164,11 @@ function TimelineItem({ agent, item }: { agent: AgentView; item: ItemView }) {
       if (item.role === "user" && item.from === appSender) {
         return (
           <div className="ml-11 max-w-[620px]">
-            <Banner tone="info">{item.text}</Banner>
+            <Banner tone="info">
+              {/* 本文はエージェントに宛てた文(ws_msg など)なので、利用者が誰宛てか分かるよう先に書く */}
+              <p className="mb-1 font-semibold">アプリからエージェントへの知らせ</p>
+              <Markdown source={item.text} />
+            </Banner>
           </div>
         );
       }

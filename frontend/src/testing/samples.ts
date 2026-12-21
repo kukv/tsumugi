@@ -439,14 +439,17 @@ export const sampleTeamAgentTimeline: ItemView[] = [
   }),
 ];
 
-// ソロのタスクにオーケストレーターが付いたとき、既存のエージェントの会話に出る、アプリからの知らせ(from が "@tsumugi")
+// ソロのタスクにオーケストレーターが付いたとき、既存のエージェントの会話に出る、アプリからの知らせ(from が "@tsumugi")。
+// 本文は Go の noticeText(internal/app/orchestration/handoff.go)と同じにする
 export const sampleNoticeTimeline: ItemView[] = [
   item({ at: "2026-12-21T10:00:00Z", role: "user", text: "redirect_uris を直して", outgoing: true }),
   item({
     at: "2026-12-21T10:05:00Z",
     role: "user",
     from: "@tsumugi",
-    text: "このタスクにオーケストレーターを付けました。これからはオーケストレーターから指示が届くことがあります。",
+    text:
+      "このタスクにオーケストレーターが付きました。これからの指示はオーケストレーターから届きます。" +
+      "報告と質問は `ws_msg`（宛先 `orchestrator`）で送ってください。今の作業は、そのまま続けてください。",
   }),
 ];
 

@@ -174,7 +174,11 @@ test("ソロの会話では、あなたの発言が右、エージェントの�
 test("アプリからの知らせは吹き出しでなく案内にする", async () => {
   renderWithApi(<ConversationPane agent={sampleAgent} />, { api: fakeApi({ timeline: async () => sampleNoticeTimeline }) });
 
-  const notice = await screen.findByText(/オーケストレーターを付けました/);
+  const notice = await screen.findByText(/オーケストレーターが付きました/);
+  // エージェントに宛てた文だと分かる見出しが付き、本文の `ws_msg` はコードとして描かれる(バッククォートは見えない)
+  expect(screen.getByText("アプリからエージェントへの知らせ")).toBeTruthy();
+  expect(screen.getByText("ws_msg").tagName).toBe("CODE");
+  expect(notice.textContent).not.toContain("`");
   // 知らせは吹き出し(article)でなく、名前(あなた、@tsumugi)も付かない。吹き出しは 1 つ目のあなたの指示だけ
   expect(screen.getAllByRole("article")).toHaveLength(1);
   expect(notice.closest("article")).toBeNull();
