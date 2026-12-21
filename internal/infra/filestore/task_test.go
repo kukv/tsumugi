@@ -99,6 +99,46 @@ func TestLoadSoloMVPState(t *testing.T) {
 	}
 }
 
+func TestPromoteSoloMVPStateRoundTrip(t *testing.T) {
+	ctx := context.Background()
+	b, err := os.ReadFile(filepath.Join("testdata", "state-solo-mvp.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := abs(t, t.TempDir())
+	if err := os.WriteFile(filepath.Join(dir.String(), "state.json"), b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	list, err := open(t, dir).Tasks().List(ctx)
+	if err != nil || len(list) != 1 {
+		t.Fatalf("List = %v, %v", list, err)
+	}
+	solo := list[0]
+	o := agent.NewOrchestrator(agent.NewID(), solo.Dir).WithSession(sessionID(t, "sess-o"))
+	want, err := solo.Promote(o, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := open(t, dir).Tasks().Save(ctx, want); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := open(t, dir).Tasks().Find(ctx, solo.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.IsOrchestrated() || got.Orchestrator.ID != o.ID {
+		t.Errorf("Mode = %q, Orchestrator = %v", got.Mode, got.Orchestrator.ID)
+	}
+	if !reflect.DeepEqual(got.Checkouts, want.Checkouts) || len(got.Checkouts) != 1 || got.Checkouts[0].Worktree != solo.Agents[0].Worktree {
+		t.Errorf("Checkouts = %+v", got.Checkouts)
+	}
+	byOrch, err := open(t, dir).Tasks().FindByAgent(ctx, o.ID)
+	if err != nil || byOrch.ID != solo.ID {
+		t.Errorf("FindByAgent(オーケストレーター) = %v, %v", byOrch.ID, err)
+	}
+}
+
 func TestSaveOrchestratedRoundTrip(t *testing.T) {
 	ctx := context.Background()
 	dir := abs(t, t.TempDir())
