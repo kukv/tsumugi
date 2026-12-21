@@ -141,6 +141,7 @@ test("答えた質問は答えを出し、操作は出さない", () => {
 test("答えなかった質問には操作を出さない", () => {
   setup(question([color], "deny"));
   expect(screen.getByText("答えませんでした")).toBeTruthy();
+  expect(screen.getByRole("listitem").textContent).toBe("好きな色は？");
   expect(screen.queryByRole("button", { name: "回答する" })).toBeNull();
 });
 

@@ -131,14 +131,25 @@ function QuestionField({
   );
 }
 
-// 済んだ質問。答えたときは質問ごとの答えを出す
+// 済んだ質問。答えたときは質問ごとの答えを出し、答えなかった・無効になったときは質問だけを並べる
 function Answers({ item }: { item: ItemView }) {
+  if (item.permission !== "allow") {
+    return (
+      <ul className="m-0 flex list-none flex-col gap-1 p-0">
+        {item.questions.map((q) => (
+          <li key={q.text} className="text-xs text-ink-sub">
+            {q.text}
+          </li>
+        ))}
+      </ul>
+    );
+  }
   return (
     <dl className="m-0 flex flex-col gap-2">
       {item.questions.map((q) => (
         <div key={q.text} className="flex flex-col gap-0.5">
           <dt className="text-xs text-ink-sub">{q.text}</dt>
-          {item.permission === "allow" && <dd className="m-0 break-all text-ui text-ink">{q.answer}</dd>}
+          <dd className="m-0 break-all text-ui text-ink">{q.answer}</dd>
         </div>
       ))}
     </dl>
