@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "imported": true,
+  "settings": {
+    "terminalCommand": "open -a Terminal {script}"
+  },
+  "workspaces": [
+    {
+      "name": "alpha",
+      "dir": "/ws/alpha",
+      "repos": [
+        "github.com/example/app"
+      ]
+    }
+  ],
+  "tasks": [
+    {
+      "id": "019b4a10-0000-7000-8000-000000000001",
+      "workspace": "alpha",
+      "name": "fix/login",
+      "dir": "/ws/alpha/tasks/fix-login",
+      "mode": "solo",
+      "agents": [
+        {
+          "id": "019b4a10-0000-7000-8000-000000000002",
+          "name": "app",
+          "repo": "github.com/example/app",
+          "repoDir": "/ghq/github.com/example/app",
+          "worktree": "/ws/alpha/tasks/fix-login/app",
+          "branch": "fix/login",
+          "base": "main",
+          "sessionId": "sess-1"
+        }
+      ]
+    }
+  ]
+}

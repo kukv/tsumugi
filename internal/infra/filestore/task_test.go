@@ -1,0 +1,235 @@
+package filestore_test
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"reflect"
+	"sync"
+	"testing"
+
+	"github.com/kukv/tsumugi/internal/domain"
+	"github.com/kukv/tsumugi/internal/domain/agent"
+	"github.com/kukv/tsumugi/internal/domain/repo"
+	"github.com/kukv/tsumugi/internal/domain/task"
+)
+
+func repoPath(t *testing.T, raw string) repo.Path {
+	t.Helper()
+	p, err := repo.NewPath(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func agentName(t *testing.T, raw string) agent.Name {
+	t.Helper()
+	n, err := agent.NewName(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func sessionID(t *testing.T, raw string) agent.SessionID {
+	t.Helper()
+	s, err := agent.NewSessionID(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+// newOrchestratedTask はセッション ID つきのオーケストレーター、チェックアウト 2 つ、
+// 1 つ目のチェックアウトで動くエージェント 1 体のタスクを返す。
+func newOrchestratedTask(t *testing.T) task.Task {
+	t.Helper()
+	ws := newWorkspace(t)
+	name := branchName(t, "feat/x")
+	dir := task.DirFor(ws, name)
+	cs := []task.Checkout{
+		{
+			Name: agentName(t, "tsumugi"), Repo: repoPath(t, "github.com/kukv/tsumugi"), RepoDir: abs(t, "/g/tsumugi"),
+			Worktree: dir.Join("tsumugi"), Base: branchName(t, "main"),
+		},
+		{
+			Name: agentName(t, "structure"), Repo: repoPath(t, "github.com/kukv/structure"), RepoDir: abs(t, "/g/structure"),
+			Worktree: dir.Join("structure"), Base: branchName(t, "develop"),
+		},
+	}
+	o := agent.NewOrchestrator(agent.NewID(), dir).WithSession(sessionID(t, "sess-o"))
+	tk := task.CreateOrchestrated(task.NewID(), ws, name, o, cs)
+	a := agent.New(agent.NewID(), cs[0].Name, cs[0].Repo, cs[0].RepoDir, cs[0].Worktree, name, cs[0].Base)
+	tk.Agents = append(tk.Agents, a)
+	return tk
+}
+
+func TestLoadSoloMVPState(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("testdata", "state-solo-mvp.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "state.json"), b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	list, err := open(t, abs(t, dir)).Tasks().List(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 1 {
+		t.Fatalf("タスクの数 = %d", len(list))
+	}
+	got := list[0]
+	if !got.IsSolo() {
+		t.Errorf("Mode = %q", got.Mode)
+	}
+	if len(got.Agents) != 1 || got.Agents[0].Role != agent.RoleAgent {
+		t.Errorf("Agents = %+v", got.Agents)
+	}
+	if !reflect.DeepEqual(got.Orchestrator, agent.Agent{}) {
+		t.Errorf("Orchestrator がゼロ値でない: %+v", got.Orchestrator)
+	}
+	if len(got.Checkouts) != 0 {
+		t.Errorf("Checkouts = %+v", got.Checkouts)
+	}
+}
+
+func TestSaveOrchestratedRoundTrip(t *testing.T) {
+	ctx := context.Background()
+	dir := abs(t, t.TempDir())
+	want := newOrchestratedTask(t)
+	if err := open(t, dir).Tasks().Save(ctx, want); err != nil {
+		t.Fatal(err)
+	}
+	got, err := open(t, dir).Tasks().Find(ctx, want.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %+v\nwant %+v", got, want)
+	}
+	if sid, ok := got.Orchestrator.Session(); !ok || sid.String() != "sess-o" {
+		t.Fatalf("オーケストレーターのセッション ID = %v, %v", sid, ok)
+	}
+}
+
+func TestFindByAgentFindsOrchestrator(t *testing.T) {
+	ctx := context.Background()
+	s := open(t, abs(t, t.TempDir()))
+	if err := s.Tasks().Save(ctx, newTask(t)); err != nil {
+		t.Fatal(err)
+	}
+	want := newOrchestratedTask(t)
+	if err := s.Tasks().Save(ctx, want); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.Tasks().FindByAgent(ctx, want.Orchestrator.ID)
+	if err != nil || got.ID != want.ID {
+		t.Fatalf("FindByAgent = %v, %v", got.ID, err)
+	}
+}
+
+// setSession は tk の id のメンバーにセッション ID を持たせたコピーを返す。
+func setSession(tk task.Task, id agent.ID, sid agent.SessionID) (task.Task, error) {
+	a, err := tk.Agent(id)
+	if err != nil {
+		return task.Task{}, err
+	}
+	return tk.ReplaceAgent(a.WithSession(sid))
+}
+
+func TestUpdateIsAtomic(t *testing.T) {
+	ctx := context.Background()
+	dir := abs(t, t.TempDir())
+	s := open(t, dir)
+	tk := newOrchestratedTask(t)
+	if err := s.Tasks().Save(ctx, tk); err != nil {
+		t.Fatal(err)
+	}
+	const n = 50
+	members := []agent.ID{tk.Orchestrator.ID, tk.Agents[0].ID}
+	var wg sync.WaitGroup
+	for _, id := range members {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := range n {
+				sid, err := agent.NewSessionID(fmt.Sprintf("%s-%d", id, i))
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				if _, err := s.Tasks().Update(ctx, tk.ID, func(cur task.Task) (task.Task, error) {
+					return setSession(cur, id, sid)
+				}); err != nil {
+					t.Error(err)
+					return
+				}
+			}
+		}()
+	}
+	wg.Wait()
+	got, err := open(t, dir).Tasks().Find(ctx, tk.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range members {
+		a, err := got.Agent(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if sid, _ := a.Session(); sid.String() != fmt.Sprintf("%s-%d", id, n-1) {
+			t.Errorf("%s のセッション ID = %q", a.Name, sid)
+		}
+	}
+}
+
+func TestUpdateErrorWritesNothing(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	s := open(t, abs(t, dir))
+	tk := newOrchestratedTask(t)
+	if err := s.Tasks().Save(ctx, tk); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "state.json")
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	boom := errors.New("boom")
+	_, err = s.Tasks().Update(ctx, tk.ID, func(cur task.Task) (task.Task, error) {
+		cur.Agents = nil
+		return cur, boom
+	})
+	if !errors.Is(err, boom) {
+		t.Fatalf("Update = %v", err)
+	}
+	after, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(before, after) {
+		t.Fatal("fn がエラーを返したのに state.json が変わった")
+	}
+	got, err := s.Tasks().Find(ctx, tk.ID)
+	if err != nil || !reflect.DeepEqual(got, tk) {
+		t.Fatalf("Find = %+v, %v", got, err)
+	}
+}
+
+func TestUpdateMissingIsNotFound(t *testing.T) {
+	s := open(t, abs(t, t.TempDir()))
+	_, err := s.Tasks().Update(context.Background(), task.NewID(), func(cur task.Task) (task.Task, error) {
+		t.Fatal("無いタスクで fn が呼ばれた")
+		return cur, nil
+	})
+	if !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("Update = %v", err)
+	}
+}
