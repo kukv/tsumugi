@@ -23,7 +23,7 @@ paths:
 - Go のデータは `useQuery` で取り、コンポーネントの state に写して持たない。複数の画面で使う取得・更新は `features/<ctx>/` の hook(`useTree.ts` 等)にまとめる。1 つの画面やダイアログでしか使わない呼び出しは、その中で `useQuery` / `useMutation` から `api` を直接呼んでよい。
 - クエリのキーは `["tree"]`、`["timeline", agentId]`、`["settings"]`、`["warnings"]`、`["ghq-repos"]`、`["close-check", taskId]`(閉じるダイアログを開くたびに調べ直すので残さない)。キーを足すときはこの一覧に足し、Go 側の変更で古くなるなら `useAgentEvents.ts` の対応にも足す。
 - 更新が成功したら、影響するクエリを無効化する(`useMutation` の `onSuccess` で `queryClient.invalidateQueries`)。イベントを待たずに自分の画面はすぐ更新される。
-- Go 側で起きた変更(エージェントの出力、状態の変化)は Wails のイベントで無効化する。`agent:event` → `["timeline", agentId]`、`agent:status` → `["tree"]`。イベントとクエリキーの対応は `app/useAgentEvents.ts` に集める。作業中は行ごとにイベントが来るので、同じキーの無効化は 150ms にまとめる。
+- Go 側で起きた変更(エージェントの出力、状態の変化)は Wails のイベントで無効化する。`agent:event` → `["timeline", agentId]`、`agent:status` → `["tree"]`、`task:changed`(`ws_spawn` でエージェントが増えた)→ `["tree"]`。イベントとクエリキーの対応は `app/useAgentEvents.ts` に集める。作業中は行ごとにイベントが来るので、同じキーの無効化は 150ms にまとめる。
 
 ### ドメインロジックを TS に複製しない
 
@@ -34,7 +34,7 @@ paths:
 
 - `api`(`Api`)と `events`(`ConnectAgentEvents`)は `AppProviders` / `AppContextProvider` で渡し、コンポーネントと hook は `useApp()` で受け取る。モジュールのトップレベルで生成したものを直接 import しない。
 - テストと Story は `AppContextProvider` に偽の `Api`(`fakeApi`)を渡して差し替える。`events` を省くと `noopEvents`(何も購読しない)になる。
-- Go のエラーは `ApiError`(`code` と `candidates`)で届く(`error-handling.md`)。画面で個別に扱うのは意味のある場合だけ(例: `need_base` で候補からデフォルトブランチを選ぶ欄を出す)。それ以外は `message` をダイアログの中や欄の下に出す。
+- Go のエラーは `ApiError`(`code` と、`need_base` の `repo`・`candidates`、`fetch_failed` の `repos`・`reasons`)で届く(`error-handling.md`)。画面で個別に扱うのは意味のある場合だけ(例: `need_base` でそのリポの行に元にするブランチを選ぶ欄を出す、`fetch_failed` で取得できなかったリポを `reasons` の理由つきで並べ、外して作り直す)。Go の `message` を読み解いて値を取り出さない。それ以外は `message` をダイアログの中や欄の下に出す。
 - 画面をまたいで見せたいアプリ共通の通知は `app/notice.ts` の `showNotice` で出す。画面ごとに通知の仕組みを作らない。
 
 ### 画面は部品で組む

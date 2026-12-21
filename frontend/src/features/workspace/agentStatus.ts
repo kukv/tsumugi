@@ -1,3 +1,5 @@
+import type { AgentView } from "../../api/client";
+
 // エージェントの状態(AgentView.status)の表示の文言。知らない値はそのまま出す
 const labels: Record<string, string> = {
   idle: "待機中",
@@ -10,4 +12,18 @@ const labels: Record<string, string> = {
 
 export function statusLabel(status: string): string {
   return labels[status] ?? status;
+}
+
+// オーケストレーターの名前(Go の timeline.FromOrchestrator。ItemView.from / to にもこの名前で入る)と、その表示
+export const orchestratorName = "orchestrator";
+export const orchestratorLabel = "オーケストレーター";
+
+// 送り手・宛先の名前(ItemView.from / to)の表示。エージェントの名前は orchestrator にならない(Go が <owner>-<name> にする)
+export function displayName(name: string): string {
+  return name === orchestratorName ? orchestratorLabel : name;
+}
+
+// エージェント(オーケストレーターを含む)の表示の名前
+export function agentLabel(agent: AgentView): string {
+  return agent.role === "orchestrator" ? orchestratorLabel : agent.name;
 }

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"sync"
 	"time"
@@ -25,6 +26,8 @@ type stateRow struct {
 	Settings   settingsRow    `json:"settings"`
 	Workspaces []workspaceRow `json:"workspaces"`
 	Tasks      []taskRow      `json:"tasks"`
+	// Outbox はエージェント ID ごとの、まだ流していないメッセージ(古い順)。
+	Outbox map[string][]eventRow `json:"outbox,omitempty"`
 }
 
 // Store は state.json と events/ を持つ。読み書きは mutex で直列にする。
@@ -77,17 +80,29 @@ func (s *Store) Workspaces() *WorkspaceRepository { return &WorkspaceRepository{
 func (s *Store) Tasks() *TaskRepository           { return &TaskRepository{store: s} }
 func (s *Store) Settings() *SettingsRepository    { return &SettingsRepository{store: s} }
 func (s *Store) Timeline() *TimelineRepository    { return &TimelineRepository{store: s} }
+func (s *Store) Outbox() *OutboxRepository        { return &OutboxRepository{store: s} }
 
 func (s *Store) statePath() fspath.Abs { return s.dir.Join("state.json") }
 
 // update は状態を変える fn を適用し、保存に成功したときだけ反映する。
 func (s *Store) update(fn func(*stateRow)) error {
+	return s.tryUpdate(func(st *stateRow) error {
+		fn(st)
+		return nil
+	})
+}
+
+// tryUpdate は update と同じだが、fn がエラーを返したら何も書かずにそのエラーを返す。
+func (s *Store) tryUpdate(fn func(*stateRow) error) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	next := s.state
 	next.Workspaces = append([]workspaceRow(nil), s.state.Workspaces...)
 	next.Tasks = append([]taskRow(nil), s.state.Tasks...)
-	fn(&next)
+	next.Outbox = maps.Clone(s.state.Outbox)
+	if err := fn(&next); err != nil {
+		return err
+	}
 	if err := s.write(next); err != nil {
 		return err
 	}

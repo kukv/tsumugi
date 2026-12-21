@@ -71,6 +71,8 @@ type Process struct {
 	closed chan struct{}
 
 	mu         sync.Mutex
+	sendErr    error
+	sendOK     int // sendErr があるとき、まだ通す回数
 	sent       []string
 	interrupts int
 	responses  []Response
@@ -105,9 +107,22 @@ func (p *Process) Close() {
 	})
 }
 
+// FailSend は以後の SendUser を after 回だけ通し、そのあとは err を返すようにする(何も送らない)。err が nil なら元に戻す。
+func (p *Process) FailSend(after int, err error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.sendOK, p.sendErr = after, err
+}
+
 func (p *Process) SendUser(text string) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.sendErr != nil {
+		if p.sendOK == 0 {
+			return p.sendErr
+		}
+		p.sendOK--
+	}
 	p.sent = append(p.sent, text)
 	return nil
 }
@@ -194,6 +209,52 @@ func (s *AgentStore) Save(_ context.Context, t task.Task) error {
 		}
 	}
 	s.items = append(s.items, t)
+	return nil
+}
+
+// Update は本物と同じく、読んでから書くまで mutex を持ち続ける。
+func (s *AgentStore) Update(_ context.Context, id task.ID, fn func(task.Task) (task.Task, error)) (task.Task, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	i := slices.IndexFunc(s.items, func(t task.Task) bool { return t.ID == id })
+	if i < 0 {
+		return task.Task{}, fmt.Errorf("%w: task %s", domain.ErrNotFound, id)
+	}
+	next, err := fn(s.items[i])
+	if err != nil {
+		return task.Task{}, err
+	}
+	s.items[i] = next
+	return next, nil
+}
+
+// Outbox は session.Outbox のインメモリ実装。
+type Outbox struct {
+	mu     sync.Mutex
+	events map[agent.ID][]timeline.Event
+}
+
+func NewOutbox() *Outbox {
+	return &Outbox{events: map[agent.ID][]timeline.Event{}}
+}
+
+func (o *Outbox) Push(_ context.Context, id agent.ID, ev timeline.Event) error {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.events[id] = append(o.events[id], ev)
+	return nil
+}
+
+func (o *Outbox) List(_ context.Context, id agent.ID) ([]timeline.Event, error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return append([]timeline.Event{}, o.events[id]...), nil
+}
+
+func (o *Outbox) Drop(_ context.Context, id agent.ID, n int) error {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.events[id] = o.events[id][min(n, len(o.events[id])):]
 	return nil
 }
 

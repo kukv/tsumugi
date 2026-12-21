@@ -22,7 +22,8 @@ export default meta;
 
 type Story = StoryObj<typeof Shell>;
 
-// ツリーのエージェントを押すと会話が出る
+// ツリーのエージェントを押すと会話が出る。unify-callback はオーケストレーターのいるタスクで、
+// タスクを押すとオーケストレーターとの会話、エージェントを押すとオーケストレーターとそのエージェントの会話
 export const 通常: Story = { decorators: [withApi()] };
 
 export const 起動時の警告あり: Story = { decorators: [withApi({ warnings: async () => sampleWarnings })] };

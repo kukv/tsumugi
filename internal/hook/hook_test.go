@@ -197,3 +197,31 @@ func TestRunWritesDenyJSON(t *testing.T) {
 		}
 	})
 }
+
+func TestRunDeniesSiblingWorktree(t *testing.T) {
+	taskDir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	wt := filepath.Join(taskDir, "br-cluster")
+	in := `{"tool_name":"Bash","tool_input":{"command":"cat ` + taskDir + `/zitadel-tf/main.tf"},"cwd":"` + wt + `"}`
+
+	t.Run("WS_TASK_DIR があれば拒否", func(t *testing.T) {
+		got := run(t, in, map[string]string{"WS_ROLE": "agent", "WS_WORKTREE": wt, "WS_TASK_DIR": taskDir})
+		want := `{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"tsumugi: 同じタスクのほかの worktree には触れません。"}}` + "\n"
+		if got != want {
+			t.Fatalf("got %q\nwant %q", got, want)
+		}
+	})
+	t.Run("WS_TASK_DIR が壊れていれば拒否", func(t *testing.T) {
+		got := run(t, in, map[string]string{"WS_ROLE": "agent", "WS_WORKTREE": wt, "WS_TASK_DIR": "relative/dir"})
+		if !strings.Contains(got, `"permissionDecision":"deny"`) || !strings.Contains(got, "tsumugi: タスクのディレクトリが分かりません。") {
+			t.Fatalf("got %q", got)
+		}
+	})
+	t.Run("WS_TASK_DIR が無ければ判定しない", func(t *testing.T) {
+		if got := run(t, in, map[string]string{"WS_ROLE": "agent", "WS_WORKTREE": wt}); got != "" {
+			t.Fatalf("got %q", got)
+		}
+	})
+}

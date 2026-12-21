@@ -62,3 +62,11 @@ func (n Name) String() string { return n.value }
 func (n Name) DirName() string { return strings.ReplaceAll(n.value, "/", "-") }
 
 func (n Name) IsZero() bool { return n.value == "" }
+
+// Suffixed は同じリポの 2 体目以降のための "<n>-<i>" を返す。i は 2 以上。
+func (n Name) Suffixed(i int) (Name, error) {
+	if i < 2 {
+		return Name{}, fmt.Errorf("%w: ブランチ名の番号 %d は 2 以上にしてください", domain.ErrValidation, i)
+	}
+	return NewName(fmt.Sprintf("%s-%d", n.value, i))
+}

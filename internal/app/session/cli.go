@@ -18,6 +18,10 @@ type StartOptions struct {
 	Resume       agent.SessionID // IsZero なら付けない
 	PluginDir    fspath.Abs
 	Env          []string // "K=V"。os.Environ() に足す分
+	// PermissionMode は --permission-mode に渡す値。空なら付けない。
+	PermissionMode  string
+	AllowedTools    []string // --allowedTools。空なら付けない
+	DisallowedTools []string // --disallowedTools。空なら付けない
 }
 
 // Adapter は CLI ごとの起動方法。実装は infra/claude に置く。

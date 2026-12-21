@@ -217,3 +217,213 @@ func TestBuildQuestionUnparseableFallsBack(t *testing.T) {
 		t.Fatalf("Bash は permission: %+v", items)
 	}
 }
+
+func TestIsOutgoing(t *testing.T) {
+	tests := []struct {
+		name string
+		item timeline.Item
+		want bool
+	}{
+		{"利用者", timeline.Item{Kind: timeline.ItemMessage, Role: timeline.RoleUser}, true},
+		{"オーケストレーター", timeline.Item{Kind: timeline.ItemMessage, Role: timeline.RoleUser, From: timeline.FromOrchestrator}, true},
+		{"エージェントからの報告", timeline.Item{Kind: timeline.ItemMessage, Role: timeline.RoleUser, From: "br-cluster"}, false},
+		{"assistant", timeline.Item{Kind: timeline.ItemMessage, Role: timeline.RoleAssistant}, false},
+		{"message でない", timeline.Item{Kind: timeline.ItemWork, Role: timeline.RoleUser}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := tt.item.IsOutgoing(); got != tt.want {
+				t.Errorf("IsOutgoing() = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestBuildCopiesFromAndTo(t *testing.T) {
+	items := timeline.Build([]timeline.Event{
+		{Kind: timeline.KindMessage, Role: timeline.RoleUser, From: "br-cluster", To: "x", Text: "a"},
+	}, neverLive)
+	if len(items) != 1 || items[0].From != "br-cluster" || items[0].To != "x" {
+		t.Fatalf("From と To が写るはず: %+v", items)
+	}
+}
+
+func TestBuildTurnsWsMsgIntoMessage(t *testing.T) {
+	events := []timeline.Event{
+		{Kind: timeline.KindToolUse, At: t0, ToolUseID: "A", ToolName: "Read"},
+		{Kind: timeline.KindToolUse, At: t0.Add(time.Second), ToolUseID: "W", ToolName: timeline.ToolWsMsg, Input: json.RawMessage(`{"to":"orchestrator","text":"終わりました"}`)},
+		{Kind: timeline.KindToolResult, At: t0.Add(2 * time.Second), ToolUseID: "W", Output: "ok"},
+		{Kind: timeline.KindToolUse, At: t0.Add(3 * time.Second), ToolUseID: "B", ToolName: "Bash"},
+	}
+	items := timeline.Build(events, neverLive)
+	if len(items) != 3 || !items[0].Kind.IsWork() || !items[1].Kind.IsMessage() || !items[2].Kind.IsWork() {
+		t.Fatalf("work, message, work のはず: %+v", items)
+	}
+	m := items[1]
+	if !m.Role.IsAssistant() || m.To != "orchestrator" || m.Text != "終わりました" || m.From != "" || !m.At.Equal(t0.Add(time.Second)) {
+		t.Errorf("message の中身が合わない: %+v", m)
+	}
+	for _, it := range items {
+		for _, tool := range it.Tools {
+			if tool.ID == "W" {
+				t.Errorf("ws_msg は作業に入らないはず: %+v", it)
+			}
+		}
+	}
+}
+
+// 送れなかった ws_msg(アプリが断った、ソケットに届かなかった)は、送った文のまま、送れなかった理由を付ける。
+func TestBuildMarksFailedWsMsg(t *testing.T) {
+	msg := func(id, text string) timeline.Event {
+		return timeline.Event{Kind: timeline.KindToolUse, At: t0, ToolUseID: id, ToolName: timeline.ToolWsMsg, Input: json.RawMessage(`{"to":"zitadel-tf","text":"` + text + `"}`)}
+	}
+	items := timeline.Build([]timeline.Event{
+		msg("A", "一つ目"),
+		msg("B", "二つ目"),
+		msg("C", "三つ目"),
+		msg("D", "四つ目"),
+		{Kind: timeline.KindToolResult, ToolUseID: "B", Output: "いまの状態ではできません: エージェントへは送れません", IsError: true},
+		{Kind: timeline.KindToolResult, ToolUseID: "A", Output: "zitadel-tf に送りました"},
+		{Kind: timeline.KindToolResult, ToolUseID: "C", IsError: true},
+	}, neverLive)
+	if len(items) != 4 {
+		t.Fatalf("message が 4 つのはず: %+v", items)
+	}
+	for i, want := range []string{"", "いまの状態ではできません: エージェントへは送れません", "理由は分かりません", ""} {
+		it := items[i]
+		if !it.Kind.IsMessage() || it.Failure != want || it.Failed() != (want != "") {
+			t.Errorf("items[%d] = %+v, want Failure %q", i, it, want)
+		}
+	}
+}
+
+func TestBuildKeepsUnreadableWsMsgAsWork(t *testing.T) {
+	for name, input := range map[string]string{
+		"壊れた JSON": `{`,
+		"to が無い":   `{"text":"a"}`,
+		"text が空":  `{"to":"orchestrator","text":""}`,
+		"入力が無い":    ``,
+	} {
+		t.Run(name, func(t *testing.T) {
+			items := timeline.Build([]timeline.Event{
+				{Kind: timeline.KindToolUse, ToolUseID: "W", ToolName: timeline.ToolWsMsg, Input: json.RawMessage(input)},
+				{Kind: timeline.KindToolResult, ToolUseID: "W", Output: "ng", IsError: true},
+			}, neverLive)
+			if len(items) != 1 || !items[0].Kind.IsWork() || len(items[0].Tools) != 1 || !items[0].Tools[0].Done {
+				t.Fatalf("作業のままのはず: %+v", items)
+			}
+		})
+	}
+}
+
+func TestToolLabel(t *testing.T) {
+	for name, want := range map[string]string{
+		timeline.ToolWsSpawn:            "エージェントを作る",
+		timeline.ToolWsLs:               "エージェントの一覧",
+		timeline.ToolWsMsg:              "メッセージを送る",
+		"Bash":                          "Bash",
+		"mcp__plugin_other_x__ws_spawn": "mcp__plugin_other_x__ws_spawn",
+	} {
+		if got := (timeline.Tool{Name: name}).Label(); got != want {
+			t.Errorf("Label(%q) = %q, want %q", name, got, want)
+		}
+	}
+}
+
+// オーケストレーターの会話では、エージェントを作った指示、送った文、届いた文を、吹き出しにせず作業の行にする。
+func TestBuildOrchestratorFoldsRelay(t *testing.T) {
+	items := timeline.BuildOrchestrator([]timeline.Event{
+		{Kind: timeline.KindToolUse, At: t0, ToolUseID: "S", ToolName: timeline.ToolWsSpawn, Input: json.RawMessage(`{"repo":"br-cluster","instruction":"目的: 調べる\n報告: ws_msg で"}`)},
+		{Kind: timeline.KindToolResult, ToolUseID: "S", Output: "br-cluster"},
+		{Kind: timeline.KindToolUse, At: t0.Add(time.Second), ToolUseID: "W", ToolName: timeline.ToolWsMsg, Input: json.RawMessage(`{"to":"br-cluster","text":"追加です\n読むだけ"}`)},
+		{Kind: timeline.KindToolResult, ToolUseID: "W", Output: "br-cluster に送りました"},
+		{Kind: timeline.KindMessage, At: t0.Add(2 * time.Second), Role: timeline.RoleUser, From: "br-cluster", Text: "【報告】\n終わりました"},
+		{Kind: timeline.KindMessage, At: t0.Add(3 * time.Second), Role: timeline.RoleUser, From: "zitadel-tf", Text: "【報告】二つ目"},
+	}, neverLive)
+	if len(items) != 1 || !items[0].Kind.IsWork() {
+		t.Fatalf("作業 1 つにまとまるはず: %+v", items)
+	}
+	tools := items[0].Tools
+	if len(tools) != 4 {
+		t.Fatalf("行は 4 つのはず: %+v", tools)
+	}
+	want := []struct {
+		peer, text, label string
+	}{
+		{"br-cluster", "目的: 調べる\n報告: ws_msg で", "エージェントを作る"},
+		{"br-cluster", "追加です\n読むだけ", "メッセージを送る"},
+		{"br-cluster", "【報告】\n終わりました", "メッセージが届く"},
+		{"zitadel-tf", "【報告】二つ目", "メッセージが届く"},
+	}
+	ids := map[string]bool{}
+	for i, w := range want {
+		got := tools[i]
+		if got.Peer != w.peer || got.Text != w.text || got.Label() != w.label || !got.Done {
+			t.Errorf("tools[%d] = %+v (label %q), want %+v", i, got, got.Label(), w)
+		}
+		if got.ID == "" || ids[got.ID] {
+			t.Errorf("tools[%d] の ID は空でなく重ならないはず: %q", i, got.ID)
+		}
+		ids[got.ID] = true
+	}
+	if tools[1].Output != "br-cluster に送りました" {
+		t.Errorf("送った文の結果が付くはず: %+v", tools[1])
+	}
+}
+
+// 利用者がエージェントに直接書いた文の写しは、オーケストレーターの会話に出さない(CLI には知らせる)。
+func TestBuildOrchestratorDropsUserNotice(t *testing.T) {
+	items := timeline.BuildOrchestrator([]timeline.Event{
+		{Kind: timeline.KindMessage, Role: timeline.RoleUser, To: "br-cluster", Text: "止めて"},
+		{Kind: timeline.KindMessage, Role: timeline.RoleUser, Text: "まとめて"},
+		{Kind: timeline.KindMessage, Role: timeline.RoleAssistant, Text: "はい"},
+	}, neverLive)
+	if len(items) != 2 || items[0].Text != "まとめて" || items[1].Text != "はい" {
+		t.Fatalf("利用者とオーケストレーターの発言だけが残るはず: %+v", items)
+	}
+}
+
+// 送れなかった ws_msg は、作業の行のまま失敗として残る(画面は作業をたたんでいても失敗を見せる)。
+func TestBuildOrchestratorKeepsFailedSend(t *testing.T) {
+	items := timeline.BuildOrchestrator([]timeline.Event{
+		{Kind: timeline.KindToolUse, ToolUseID: "W", ToolName: timeline.ToolWsMsg, Input: json.RawMessage(`{"to":"br-cluster","text":"a"}`)},
+		{Kind: timeline.KindToolResult, ToolUseID: "W", Output: "いまの状態ではできません", IsError: true},
+	}, neverLive)
+	if len(items) != 1 || len(items[0].Tools) != 1 {
+		t.Fatalf("作業の行 1 つのはず: %+v", items)
+	}
+	if tl := items[0].Tools[0]; !tl.IsError || tl.Output != "いまの状態ではできません" || tl.Peer != "br-cluster" {
+		t.Errorf("失敗した送信の行が合わない: %+v", tl)
+	}
+}
+
+// 実機の並び(2026-12-21): 許可確認を待つ間に報告が届き、許可のあとで Bash の結果が来る。
+func TestBuildOrchestratorRealOrder(t *testing.T) {
+	items := timeline.BuildOrchestrator([]timeline.Event{
+		{Kind: timeline.KindMessage, Role: timeline.RoleUser, Text: "コミット数も"},
+		{Kind: timeline.KindToolUse, ToolUseID: "W1", ToolName: timeline.ToolWsMsg, Input: json.RawMessage(`{"to":"a","text":"数えて"}`)},
+		{Kind: timeline.KindToolResult, ToolUseID: "W1", Output: "a に送りました"},
+		{Kind: timeline.KindToolUse, ToolUseID: "B", ToolName: "Bash", Input: json.RawMessage(`{"command":"for r in a b; do git -C $r log; done"}`)},
+		{Kind: timeline.KindPermission, RequestID: "R", ToolName: "Bash"},
+		{Kind: timeline.KindMessage, Role: timeline.RoleUser, From: "a", Text: "0 件"},
+		{Kind: timeline.KindMessage, Role: timeline.RoleUser, From: "b", Text: "0 件"},
+		{Kind: timeline.KindPermissionResolved, RequestID: "R", Outcome: timeline.OutcomeAllow},
+		{Kind: timeline.KindToolResult, ToolUseID: "B", Output: "a total=0"},
+		{Kind: timeline.KindMessage, Role: timeline.RoleAssistant, Text: "両方 0 件でした"},
+	}, neverLive)
+	kinds := []timeline.ItemKind{timeline.ItemMessage, timeline.ItemWork, timeline.ItemPermission, timeline.ItemWork, timeline.ItemMessage}
+	if len(items) != len(kinds) {
+		t.Fatalf("message, work, permission, work, message のはず: %+v", items)
+	}
+	for i, k := range kinds {
+		if items[i].Kind != k {
+			t.Fatalf("items[%d] は %s のはず: %+v", i, k, items)
+		}
+	}
+	if b := items[1].Tools[1]; b.ID != "B" || !b.Done || b.Output != "a total=0" {
+		t.Errorf("許可のあとの Bash の結果が付くはず: %+v", b)
+	}
+	if got := items[3].Tools; len(got) != 2 || got[0].Peer != "a" || got[1].Peer != "b" {
+		t.Errorf("許可確認のあとの報告 2 つが作業にまとまるはず: %+v", got)
+	}
+}

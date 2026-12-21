@@ -18,6 +18,8 @@
   --color-waiting-soft: #1f1a10;
   /* 会話の相手(エージェント)の名前と頭文字 */
   --color-agent: #9ecbff;
+  /* オーケストレーターの名前と頭文字 */
+  --color-orchestrator: #d2bfff;
   /* ツリーで選んでいる行 */
   --color-selected: #1e2630;
   /* 危険は字の色と地の色を組で使う */

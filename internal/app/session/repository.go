@@ -13,7 +13,9 @@ import (
 type AgentStore interface {
 	// FindByAgent は id のエージェントを持つタスクを返す。なければ domain.ErrNotFound。
 	FindByAgent(ctx context.Context, id agent.ID) (task.Task, error)
-	Save(ctx context.Context, t task.Task) error
+	// Update は id のタスクを読み、fn を当てて保存する。読んでから書くまでを他の更新と取り合わない。
+	// fn は保存先の mutex の中で呼ばれるので、fn から保存先を呼ばない。
+	Update(ctx context.Context, id task.ID, fn func(task.Task) (task.Task, error)) (task.Task, error)
 }
 
 // TimelineRepository はエージェントごとの記録の保存先。実装は infra/filestore に置く。
@@ -23,4 +25,14 @@ type TimelineRepository interface {
 	List(ctx context.Context, id agent.ID) ([]timeline.Event, error)
 	// Delete は記録を消す。ファイルがなくても nil。
 	Delete(ctx context.Context, id agent.ID) error
+}
+
+// Outbox はターミナルで操作中などで、まだ CLI に流していないメッセージの溜め置き。実装は infra/filestore に置く。
+type Outbox interface {
+	// Push は id の溜め置きの末尾に ev を積む。
+	Push(ctx context.Context, id agent.ID, ev timeline.Event) error
+	// List は id の溜め置きを古い順に返す。無ければ空。
+	List(ctx context.Context, id agent.ID) ([]timeline.Event, error)
+	// Drop は id の溜め置きを先頭から n 件消す。
+	Drop(ctx context.Context, id agent.ID, n int) error
 }

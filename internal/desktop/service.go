@@ -4,7 +4,10 @@ package desktop
 
 import (
 	"context"
+	"io"
+	"log/slog"
 
+	"github.com/kukv/tsumugi/internal/app/orchestration"
 	"github.com/kukv/tsumugi/internal/app/session"
 	appsettings "github.com/kukv/tsumugi/internal/app/settings"
 	apptask "github.com/kukv/tsumugi/internal/app/task"
@@ -17,13 +20,17 @@ import (
 	"github.com/kukv/tsumugi/internal/domain/workspace"
 )
 
-// Deps はサービスが使うユースケース。Warnings は起動時に集めた警告(画面の帯に出す)。
+// Deps はサービスが使うユースケース。Socket は ws のソケットの待ち受けで、終了時にエージェントより先に閉じる。
+// Socket は必須(待ち受けていないときは何もしない io.Closer を渡す)。
+// Warnings は起動時に集めた警告(画面の帯に出す)。
 type Deps struct {
-	Workspaces *appworkspace.Service
-	Tasks      *apptask.Service
-	Sessions   *session.Manager
-	Settings   *appsettings.Service
-	Warnings   []string
+	Workspaces    *appworkspace.Service
+	Tasks         *apptask.Service
+	Sessions      *session.Manager
+	Orchestration *orchestration.Service
+	Settings      *appsettings.Service
+	Socket        io.Closer
+	Warnings      []string
 }
 
 // Service は画面から呼べるメソッドを持つ Wails のサービス。
@@ -35,8 +42,12 @@ type Service struct {
 
 func NewService(d Deps) *Service { return &Service{d: d} }
 
-// ServiceShutdown はアプリの終了時に Wails が呼ぶ。動いているエージェントを全部止める。
+// ServiceShutdown はアプリの終了時に Wails が呼ぶ。ws のソケットを閉じてから、動いているエージェントを全部止める
+// (先に止めると、終了の途中に届いた ws_msg が止めたプロセスを起こし直す)。
 func (s *Service) ServiceShutdown() error {
+	if err := s.d.Socket.Close(); err != nil {
+		slog.Error("ws のソケットを閉じられません", "err", err)
+	}
 	s.d.Sessions.StopAll()
 	return nil
 }
@@ -82,7 +93,8 @@ func (s *Service) CreateWorkspace(name string) error {
 	return err
 }
 
-// CreateTask はソロのタスクを作る。作れたら、FirstMessage が空でなければエージェントに送る。
+// CreateTask はタスクを作る。リポが 1 つならソロ、2 つ以上ならオーケストレーターのいるタスクになる。
+// 作れたら、FirstMessage が空でなければ、ソロならエージェントに、そうでなければオーケストレーターに送る。
 func (s *Service) CreateTask(in CreateTaskInput) (TaskView, error) {
 	ctx := context.Background()
 	ci, err := createInput(in)
@@ -94,7 +106,8 @@ func (s *Service) CreateTask(in CreateTaskInput) (TaskView, error) {
 		return TaskView{}, err
 	}
 	if in.FirstMessage != "" {
-		if err := s.d.Sessions.Send(ctx, t.Agents[0].ID, in.FirstMessage); err != nil {
+		// Members の先頭は、ソロならエージェント、そうでなければオーケストレーター
+		if err := s.d.Sessions.Send(ctx, t.Members()[0].ID, in.FirstMessage); err != nil {
 			return TaskView{}, err
 		}
 	}
@@ -111,17 +124,21 @@ func createInput(in CreateTaskInput) (apptask.CreateInput, error) {
 	if err != nil {
 		return apptask.CreateInput{}, err
 	}
-	r, err := repo.NewPath(in.Repo)
-	if err != nil {
-		return apptask.CreateInput{}, err
-	}
-	var base branch.Name
-	if in.Base != "" {
-		if base, err = branch.NewName(in.Base); err != nil {
+	repos := make([]apptask.RepoChoice, 0, len(in.Repos))
+	for _, ri := range in.Repos {
+		r, err := repo.NewPath(ri.Repo)
+		if err != nil {
 			return apptask.CreateInput{}, err
 		}
+		var base branch.Name
+		if ri.Base != "" {
+			if base, err = branch.NewName(ri.Base); err != nil {
+				return apptask.CreateInput{}, err
+			}
+		}
+		repos = append(repos, apptask.RepoChoice{Repo: r, Base: base})
 	}
-	return apptask.CreateInput{Workspace: ws, Name: name, Repo: r, Base: base}, nil
+	return apptask.CreateInput{Workspace: ws, Name: name, Repos: repos}, nil
 }
 
 // Timeline はエージェントの時系列を画面の項目に組んで返す。
@@ -137,12 +154,14 @@ func (s *Service) Timeline(agentID string) ([]ItemView, error) {
 	return itemViews(items), nil
 }
 
+// Send は利用者が書いたメッセージをエージェント(かオーケストレーター)に送る。
+// オーケストレーターのいるタスクのエージェントに送ったときは、オーケストレーターにも知らせる。
 func (s *Service) Send(agentID, text string) error {
 	id, err := agent.ParseID(agentID)
 	if err != nil {
 		return err
 	}
-	return s.d.Sessions.Send(context.Background(), id, text)
+	return s.d.Orchestration.SendFromUser(context.Background(), id, text)
 }
 
 func (s *Service) Interrupt(agentID string) error {
@@ -186,7 +205,7 @@ func (s *Service) ReturnFromTerminal(agentID string) error {
 	return s.d.Sessions.ReturnFromTerminal(context.Background(), id)
 }
 
-// CheckClose はタスクを閉じるのを妨げるエージェント(未コミット・未 push があるもの)を返す。
+// CheckClose はタスクを閉じるのを妨げる worktree(未コミット・未 push があるもの)を返す。
 func (s *Service) CheckClose(taskID string) ([]BlockerView, error) {
 	id, err := task.ParseID(taskID)
 	if err != nil {

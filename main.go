@@ -4,6 +4,7 @@ package main
 import (
 	"context"
 	"embed"
+	"io"
 	"log"
 	"log/slog"
 	"os"
@@ -12,6 +13,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"github.com/kukv/tsumugi/internal/app"
+	"github.com/kukv/tsumugi/internal/app/orchestration"
 	"github.com/kukv/tsumugi/internal/app/session"
 	appsettings "github.com/kukv/tsumugi/internal/app/settings"
 	apptask "github.com/kukv/tsumugi/internal/app/task"
@@ -31,6 +33,8 @@ import (
 	"github.com/kukv/tsumugi/internal/infra/shellenv"
 	"github.com/kukv/tsumugi/internal/infra/terminal"
 	"github.com/kukv/tsumugi/internal/infra/workspacedir"
+	"github.com/kukv/tsumugi/internal/mcp"
+	"github.com/kukv/tsumugi/internal/wsapi"
 )
 
 // 実装が app の interface を満たすことを確かめる(infra/filestore の分は実装の隣にもある)。
@@ -45,12 +49,18 @@ var (
 	_ appsettings.Repository     = (*filestore.SettingsRepository)(nil)
 	_ session.TimelineRepository = (*filestore.TimelineRepository)(nil)
 	_ apptask.TimelineDeleter    = (*filestore.TimelineRepository)(nil)
+	_ apptask.OutboxDeleter      = (*filestore.OutboxRepository)(nil)
+	_ session.Outbox             = (*filestore.OutboxRepository)(nil)
 	_ session.AgentStore         = (*filestore.TaskRepository)(nil)
 	_ apptask.Stopper            = (*session.Manager)(nil)
 	_ apptask.StatusReader       = (*session.Manager)(nil)
 	_ session.Adapter            = (*claude.Adapter)(nil)
 	_ session.Terminal           = terminal.CommandTerminal{}
 	_ app.Publisher              = (*desktop.Publisher)(nil)
+	_ orchestration.Tasks        = (*filestore.TaskRepository)(nil)
+	_ orchestration.Spawner      = (*apptask.Service)(nil)
+	_ orchestration.Sessions     = (*session.Manager)(nil)
+	_ wsapi.Handler              = (*orchestration.Service)(nil)
 )
 
 const (
@@ -70,6 +80,10 @@ func main() {
 	// `tsumugi hook` は Claude Code の PreToolUse フック。ウィンドウを開かないよう Wails の初期化より前に処理する。
 	if len(os.Args) > 1 && os.Args[1] == "hook" {
 		os.Exit(hook.Run(os.Stdin, os.Stdout, os.Getenv))
+	}
+	// `tsumugi mcp` は同梱プラグインの MCP サーバー ws。stdout は MCP の通信路なので、これも Wails の初期化より前に処理する。
+	if len(os.Args) > 1 && os.Args[1] == "mcp" {
+		os.Exit(mcp.Run(context.Background(), os.Stdin, os.Stdout, os.Getenv))
 	}
 	if err := run(); err != nil {
 		log.Fatal(err)
@@ -109,17 +123,25 @@ func run() error {
 		return err
 	}
 	pluginDir := support.Join("claude-plugin")
+	socket := support.Join("ws.sock")
 
 	dirs := workspacedir.Dirs{Root: workspacesRoot, GhqRoot: ghqRoot}
 	settingsService := appsettings.NewService(store.Settings())
 	// Manager は application.New より前に作るので、Emit のたびに Wails のアプリを引く
+	// application.New より前に届いたイベントは、送り先の画面がまだ無いので捨てる(nil の App を引いて落ちないように)
 	publisher := desktop.NewPublisher(func(name string, data any) {
-		application.Get().Event.Emit(name, data)
+		wails := application.Get()
+		if wails == nil {
+			slog.Warn("画面ができる前のイベントを捨てます", "name", name)
+			return
+		}
+		wails.Event.Emit(name, data)
 	})
 	sessions := session.NewManager(session.Deps{
 		CLI:       &claude.Adapter{Bin: claudeBin},
 		Agents:    store.Tasks(),
 		Timeline:  store.Timeline(),
+		Outbox:    store.Outbox(),
 		Publisher: publisher,
 		Terminal: terminal.CommandTerminal{
 			ScriptDir: support.Join("run"),
@@ -132,7 +154,7 @@ func run() error {
 			},
 		},
 		Spec: func(t task.Task, a agent.Agent) session.StartOptions {
-			return desktop.Spec(t, a, pluginDir, self)
+			return desktop.Spec(t, a, pluginDir, socket, self)
 		},
 		Now: time.Now,
 	})
@@ -146,9 +168,27 @@ func run() error {
 		Stopper:    sessions,
 		Statuses:   sessions,
 		Timeline:   store.Timeline(),
+		Outbox:     store.Outbox(),
+		Publisher:  publisher,
 		NewTaskID:  task.NewID,
 		NewAgentID: agent.NewID,
 	})
+
+	orchestrationService := orchestration.NewService(orchestration.Deps{
+		Tasks:    store.Tasks(),
+		Spawner:  taskService,
+		Sessions: sessions,
+		Now:      time.Now,
+	})
+	// ws のソケットで待ち受けられなくても起動は止めない(エージェントの ws_* がこのアプリに届かないだけ)。
+	// 警告を帯に出すため待ち受けはここで始め、要求を受けるのは application.New のあとにする
+	var socketCloser io.Closer = nopCloser{}
+	server, err := wsapi.Listen(socket, orchestrationService)
+	if err != nil {
+		warnings = append(warnings, "エージェントどうしのやり取り(ws)のソケットで待ち受けられません。オーケストレーターとエージェントが連絡できません: "+err.Error())
+	} else {
+		socketCloser = server
+	}
 
 	// ghq が無いまま取り込むと、リポのリンクを拾えないまま取り込み済みになるので、見つかったときだけ取り込む
 	if !ghqRoot.IsZero() {
@@ -159,11 +199,13 @@ func run() error {
 	warnings = startupWarnings(ctx, warnings, pluginDir, support.Join("claude-plugin.manifest.json"))
 
 	svc := desktop.NewService(desktop.Deps{
-		Workspaces: workspaceService,
-		Tasks:      taskService,
-		Sessions:   sessions,
-		Settings:   settingsService,
-		Warnings:   warnings,
+		Workspaces:    workspaceService,
+		Tasks:         taskService,
+		Sessions:      sessions,
+		Orchestration: orchestrationService,
+		Settings:      settingsService,
+		Socket:        socketCloser,
+		Warnings:      warnings,
 	})
 	wailsApp := application.New(application.Options{
 		Name:        "tsumugi",
@@ -177,7 +219,7 @@ func run() error {
 		Mac: application.MacOptions{
 			ApplicationShouldTerminateAfterLastWindowClosed: true,
 		},
-		// サービスの ServiceShutdown(エージェントを全部止める。そのあいだも発行する)が終わってから止める
+		// サービスの ServiceShutdown(ソケットを閉じ、エージェントを全部止める。そのあいだも発行する)が終わってから止める
 		PostShutdown: publisher.Close,
 	})
 
@@ -194,6 +236,10 @@ func run() error {
 		URL:              "/",
 	})
 
+	// ws_msg の配達は画面へのイベントを発行するので、Wails のアプリができてから要求を受ける
+	if server != nil {
+		go server.Serve()
+	}
 	return wailsApp.Run()
 }
 
@@ -216,3 +262,8 @@ func startupWarnings(ctx context.Context, warnings []string, pluginDir, manifest
 	}
 	return warnings
 }
+
+// nopCloser は ws のソケットで待ち受けられなかったときの、閉じるものの無い io.Closer。
+type nopCloser struct{}
+
+func (nopCloser) Close() error { return nil }

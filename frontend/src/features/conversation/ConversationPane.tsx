@@ -9,6 +9,7 @@ import { EmptyState } from "../../ui/EmptyState";
 import { ErrorState } from "../../ui/ErrorState";
 import { Message } from "../../ui/Message";
 import { Spinner } from "../../ui/Spinner";
+import { agentLabel, displayName, orchestratorLabel, orchestratorName } from "../workspace/agentStatus";
 import { Composer } from "./Composer";
 import { PermissionCard } from "./PermissionCard";
 import { QuestionCard } from "./QuestionCard";
@@ -21,13 +22,17 @@ type HeaderProps = {
   onCloseTask: () => void;
 };
 
-// 会話の見出し。タスク名と相手、右に操作。置き場所は窓の上端の帯(Shell が決める)
+// 会話の見出し。タスク名と相手、右に操作。置き場所は窓の上端の帯(Shell が決める)。
+// オーケストレーターのいるタスクのエージェントは、オーケストレーターとの会話になる
 export function ConversationHeader({ task, agent, onCloseTask }: HeaderProps) {
+  const counterpart = task.solo || agent.role === "orchestrator" ? "あなた" : orchestratorLabel;
   return (
     <div className="flex min-w-0 flex-1 items-center gap-2.5">
       <div className="flex min-w-0 flex-col">
         <span className="truncate text-2xs text-ink-sub">{task.name}</span>
-        <h2 className="m-0 truncate text-ui font-bold">あなた ⇄ {agent.name}</h2>
+        <h2 className="m-0 truncate text-ui font-bold">
+          {counterpart} ⇄ {agentLabel(agent)}
+        </h2>
       </div>
       <div className="flex-1" />
       <AgentActions agent={agent} terminal={agent.status === "terminal"} />
@@ -134,16 +139,34 @@ function Timeline({ agent }: { agent: AgentView }) {
   );
 }
 
+type Sender = { author: string; to?: string; tone: "user" | "orchestrator" | "agent" };
+
+// メッセージの送り手と宛先の表示。user は from(空ならあなた)、assistant はこの会話の持ち主。
+// 宛先は、エージェントが ws_msg で送った文(assistant)にだけ付ける
+function sender(agent: AgentView, item: ItemView): Sender {
+  if (item.role !== "user") {
+    const to = item.to === "" ? undefined : displayName(item.to);
+    return { author: agentLabel(agent), to, tone: agent.role === "orchestrator" ? "orchestrator" : "agent" };
+  }
+  if (item.from === "") return { author: "あなた", tone: "user" };
+  return { author: displayName(item.from), tone: item.from === orchestratorName ? "orchestrator" : "agent" };
+}
+
 function TimelineItem({ agent, item }: { agent: AgentView; item: ItemView }) {
   switch (item.kind) {
     case "message": {
-      const user = item.role === "user";
+      const { author, to, tone } = sender(agent, item);
       return (
         <Message
-          author={user ? "あなた" : agent.name}
-          initial={user ? "あ" : agent.name.charAt(0).toUpperCase()}
-          tone={user ? "user" : "agent"}
+          author={author}
+          to={to}
+          initial={author.charAt(0).toUpperCase()}
+          tone={tone}
+          // 左右は Go が決める(会話の持ち主へ送った側の発言が右)
+          side={item.outgoing ? "right" : "left"}
           time={clock(item.at)}
+          // ws_msg で送れなかった理由(Go が決める。送れたか、結果がまだなら空)
+          failure={item.failure || undefined}
         >
           {item.text}
         </Message>

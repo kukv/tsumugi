@@ -81,6 +81,41 @@ func TestTerminalArgs(t *testing.T) {
 	}
 }
 
+func TestArgsWithRestrictions(t *testing.T) {
+	o := opts(t)
+	sid, err := agent.NewSessionID("sess-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	o.Resume = sid
+	o.Model = "haiku"
+	o.PermissionMode = "default"
+	o.AllowedTools = []string{"mcp__plugin_tsumugi_ws__*", "Bash(git status*)"}
+	o.DisallowedTools = []string{"Edit", "Write"}
+	restrictions := []string{
+		"--permission-mode", "default",
+		"--allowedTools", "mcp__plugin_tsumugi_ws__*", "Bash(git status*)",
+		"--disallowedTools", "Edit", "Write",
+	}
+	// 可変個の引数のあとに位置引数が来ないよう、縛りは引数の末尾に置く。
+	for name, got := range map[string][]string{"Args": claude.Args(o), "TerminalArgs": claude.TerminalArgs(o)} {
+		if tail := got[len(got)-len(restrictions):]; !reflect.DeepEqual(tail, restrictions) {
+			t.Fatalf("%s: tail = %q, want %q", name, tail, restrictions)
+		}
+		if !strings.Contains(strings.Join(got, " "), "--resume sess-1") || !strings.Contains(strings.Join(got, " "), "--model haiku") {
+			t.Fatalf("%s: --resume/--model が欠けている: %q", name, got)
+		}
+	}
+}
+
+func TestTerminalArgsEmptyOmitsRestrictions(t *testing.T) {
+	for _, a := range claude.TerminalArgs(opts(t)) {
+		if a == "--permission-mode" || a == "--allowedTools" || a == "--disallowedTools" {
+			t.Fatalf("%s は空のとき付けない", a)
+		}
+	}
+}
+
 func parse(t *testing.T, line string) []timeline.Event {
 	t.Helper()
 	evs, err := claude.ParseLine([]byte(line))

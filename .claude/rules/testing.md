@@ -34,7 +34,7 @@ tsumugi のテスト方針。**意味のあるテストだけを書く**。テ�
 - 標準の `testing` で書き、エラーは `errors.Is(err, domain.ErrConflict)` で確かめる。アサーションライブラリは入れていない。
 - ファイルを書くテストは `t.TempDir()` の下だけを使う。`~/.claude/`、`~/Library/Application Support/tsumugi/`、`~/dev/workspaces/`、ghq の本体の checkout に触れない。
 - domain: 外部依存なしの単体テスト。
-- app: `app/<ctx>/<ctx>test`(`workspacetest` / `tasktest` / `sessiontest`)のインメモリのフェイクと、イベントを記録する `apptest.Recorder` で組む。手順・エラーの素通し・イベントの順を確かめる(業務規則そのものは domain のテストが担う)。app のテストは実際のファイルを触らない。
+- app: `app/<ctx>/<ctx>test`(`workspacetest` / `tasktest` / `sessiontest` / `orchestrationtest`)のインメモリのフェイクと、イベントを記録する `apptest.Recorder` で組む。手順・エラーの素通し・イベントの順を確かめる(業務規則そのものは domain のテストが担う)。app のテストは実際のファイルを触らない。
 - infra/filestore: `t.TempDir()` に実際のファイルを書いて確かめる(保存し直して読める、途中で切れた行、壊れた行)。
 - infra/git: 本物の git で確かめる。`t.TempDir()` に bare の origin と、ghq の本体に見立てた clone を作る。
 - infra/claude: 録画した入出力(`internal/infra/claude/testdata/*.jsonl`)で確かめる。本物の claude を動かして録画するテストは `//go:build record` で分け、普段の `go test ./...` では流さない(`go test -tags record -run TestRecord ./internal/infra/claude/`)。

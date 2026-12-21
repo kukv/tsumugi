@@ -22,6 +22,8 @@ type eventRow struct {
 	At        time.Time         `json:"at"`
 	Role      string            `json:"role,omitempty"`
 	Text      string            `json:"text,omitempty"`
+	From      string            `json:"from,omitempty"`
+	To        string            `json:"to,omitempty"`
 	SessionID string            `json:"sessionId,omitempty"`
 	ToolUseID string            `json:"toolUseId,omitempty"`
 	ToolName  string            `json:"toolName,omitempty"`
@@ -39,6 +41,8 @@ func newEventRow(ev timeline.Event) eventRow {
 		At:        ev.At,
 		Role:      string(ev.Role),
 		Text:      ev.Text,
+		From:      ev.From,
+		To:        ev.To,
 		SessionID: ev.SessionID,
 		ToolUseID: ev.ToolUseID,
 		ToolName:  ev.ToolName,
@@ -61,6 +65,8 @@ func (r eventRow) toDomain() (timeline.Event, error) {
 		Kind:      kind,
 		At:        r.At,
 		Text:      r.Text,
+		From:      r.From,
+		To:        r.To,
 		SessionID: r.SessionID,
 		ToolUseID: r.ToolUseID,
 		ToolName:  r.ToolName,

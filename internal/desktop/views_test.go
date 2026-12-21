@@ -22,6 +22,7 @@ func TestItemView(t *testing.T) {
 		{Kind: timeline.KindToolUse, At: at, ToolUseID: "tu1", ToolName: "Read", Input: json.RawMessage(`{"file_path":"a.go"}`)},
 		{Kind: timeline.KindToolResult, At: at, ToolUseID: "tu1", Output: "package a"},
 		{Kind: timeline.KindToolUse, At: at, ToolUseID: "tu2", ToolName: "Grep", Input: json.RawMessage(`{"pattern":"x"}`)},
+		{Kind: timeline.KindToolUse, At: at, ToolUseID: "tu3", ToolName: timeline.ToolWsSpawn, Input: json.RawMessage(`{"repo":"br-cluster"}`)},
 		{Kind: timeline.KindPermission, At: at, RequestID: "r1", ToolName: "Bash", Input: json.RawMessage(`{"command":"ls"}`)},
 	}
 	items := timeline.Build(events, func(string) bool { return true })
@@ -38,8 +39,9 @@ func TestItemView(t *testing.T) {
 		t.Errorf("message tools = %#v, want []", msg.Tools)
 	}
 	wantTools := []ToolView{
-		{ID: "tu1", Name: "Read", Input: `{"file_path":"a.go"}`, Output: "package a", Done: true},
-		{ID: "tu2", Name: "Grep", Input: `{"pattern":"x"}`},
+		{ID: "tu1", Name: "Read", Label: "Read", Input: `{"file_path":"a.go"}`, Output: "package a", Done: true},
+		{ID: "tu2", Name: "Grep", Label: "Grep", Input: `{"pattern":"x"}`},
+		{ID: "tu3", Name: timeline.ToolWsSpawn, Label: "エージェントを作る", Input: `{"repo":"br-cluster"}`},
 	}
 	if work.Kind != "work" || len(work.Tools) != len(wantTools) {
 		t.Fatalf("work = %+v", work)
@@ -54,6 +56,17 @@ func TestItemView(t *testing.T) {
 	}
 	if perm.Tools == nil {
 		t.Errorf("permission tools = nil, want []")
+	}
+
+	// オーケストレーターの会話では、やり取りの行が相手と本文を持つ
+	relay := itemViews(timeline.BuildOrchestrator([]timeline.Event{
+		{Kind: timeline.KindMessage, At: at, Role: timeline.RoleUser, From: "br-cluster", Text: "終わりました"},
+	}, func(string) bool { return false }))
+	if len(relay) != 1 || len(relay[0].Tools) != 1 {
+		t.Fatalf("relay = %+v", relay)
+	}
+	if r := relay[0].Tools[0]; r.Peer != "br-cluster" || r.Text != "終わりました" || r.Label != "メッセージが届く" || !r.Done {
+		t.Errorf("relay tool = %+v", r)
 	}
 
 	empty := itemViews(timeline.Build(nil, func(string) bool { return false }))
@@ -84,7 +97,7 @@ func TestTreeView(t *testing.T) {
 	if tv.ID != tk.ID.String() || tv.Name != "feature/login" || tv.Workspace != "alpha" || !tv.Solo || len(tv.Agents) != 1 {
 		t.Errorf("task = %+v", tv)
 	}
-	want := AgentView{ID: a.ID.String(), Name: "tsumugi", Repo: "github.com/kukv/tsumugi", Branch: "feature/login", Worktree: "/ws/alpha/tasks/feature-login/tsumugi", Status: "waiting"}
+	want := AgentView{ID: a.ID.String(), Role: "agent", Name: "tsumugi", Repo: "github.com/kukv/tsumugi", Branch: "feature/login", Worktree: "/ws/alpha/tasks/feature-login/tsumugi", Status: "waiting"}
 	if tv.Agents[0] != want {
 		t.Errorf("agent = %+v, want %+v", tv.Agents[0], want)
 	}
@@ -99,7 +112,7 @@ func TestTreeView(t *testing.T) {
 
 func TestBlockerView(t *testing.T) {
 	tk, a := soloTask()
-	blockers := tk.Blockers(map[agent.ID]task.Dirtiness{a.ID: {Unpushed: 2}})
+	blockers := tk.Blockers(map[fspath.Abs]task.Dirtiness{a.Worktree: {Unpushed: 2}})
 
 	got := blockerViews(blockers)
 	if len(got) != 1 || got[0].Agent != "tsumugi" || got[0].Worktree != a.Worktree.String() || got[0].Unpushed != 2 {
@@ -152,5 +165,61 @@ func TestAnswerMap(t *testing.T) {
 	}
 	if !maps.Equal(got, want) {
 		t.Fatalf("got %#v, want %#v", got, want)
+	}
+}
+
+func TestTreeViewPutsOrchestratorFirst(t *testing.T) {
+	tk, o, a := orchestratedTask()
+	stopped := func(agent.ID) agent.Status { return agent.StatusStopped }
+
+	got := taskView(tk, stopped)
+	if got.Solo || len(got.Agents) != 3 {
+		t.Fatalf("task = %+v, want orchestrator and 2 agents", got)
+	}
+	wantOrchestrator := AgentView{ID: o.ID.String(), Role: "orchestrator", Name: "orchestrator", Worktree: "/ws/alpha/tasks/feature-sso", Status: "stopped"}
+	if got.Agents[0] != wantOrchestrator {
+		t.Errorf("agents[0] = %+v, want %+v", got.Agents[0], wantOrchestrator)
+	}
+	if ag := got.Agents[1]; ag.ID != a.ID.String() || ag.Role != "agent" || ag.Repo != "github.com/kukv/br-cluster" {
+		t.Errorf("agents[1] = %+v, want br-cluster", ag)
+	}
+	if ag := got.Agents[2]; ag.Name != "br-cluster-2" || ag.Role != "agent" {
+		t.Errorf("agents[2] = %+v, want br-cluster-2", ag)
+	}
+
+	solo, sa := soloTask()
+	if got := taskView(solo, stopped); len(got.Agents) != 1 || got.Agents[0].ID != sa.ID.String() || got.Agents[0].Role != "agent" {
+		t.Errorf("solo agents = %+v, want the one agent", got.Agents)
+	}
+}
+
+func TestItemViewCarriesSender(t *testing.T) {
+	at := time.Date(2026, 12, 21, 9, 0, 0, 0, time.UTC)
+	items := timeline.Build([]timeline.Event{
+		{Kind: timeline.KindMessage, At: at, Role: timeline.RoleUser, From: "br-cluster", Text: "終わりました"},
+		{Kind: timeline.KindMessage, At: at, Role: timeline.RoleUser, To: "br-cluster", Text: "直して"},
+	}, func(string) bool { return false })
+
+	got := itemViews(items)
+	if len(got) != 2 {
+		t.Fatalf("items = %+v", got)
+	}
+	if got[0].From != "br-cluster" || got[0].To != "" || got[0].Outgoing {
+		t.Errorf("from br-cluster = %+v, want From br-cluster, not outgoing", got[0])
+	}
+	if got[1].From != "" || got[1].To != "br-cluster" || !got[1].Outgoing {
+		t.Errorf("from user = %+v, want To br-cluster, outgoing", got[1])
+	}
+}
+
+func TestItemViewCarriesFailure(t *testing.T) {
+	items := timeline.Build([]timeline.Event{
+		{Kind: timeline.KindToolUse, ToolUseID: "W", ToolName: timeline.ToolWsMsg, Input: json.RawMessage(`{"to":"zitadel-tf","text":"直して"}`)},
+		{Kind: timeline.KindToolResult, ToolUseID: "W", Output: "送れません", IsError: true},
+	}, func(string) bool { return false })
+
+	got := itemViews(items)
+	if len(got) != 1 || got[0].Kind != "message" || got[0].Failure != "送れません" {
+		t.Fatalf("items = %+v, want a failed message", got)
 	}
 }

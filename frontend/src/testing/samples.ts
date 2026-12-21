@@ -11,6 +11,7 @@ import type {
 
 export const sampleAgent: AgentView = {
   id: "00000000-0000-4000-8000-000000000201",
+  role: "agent",
   name: "zitadel-tf",
   repo: "github.com/kukv/zitadel-tf",
   branch: "fix-zitadel-login",
@@ -26,6 +27,25 @@ export const sampleTask: TaskView = {
   agents: [sampleAgent],
 };
 
+// リポを 2 つ選んで作ったタスク。作った直後はオーケストレーターだけで、エージェントはその依頼で増える
+export const sampleOrchestratedTask: TaskView = {
+  id: "00000000-0000-4000-8000-000000000104",
+  name: "unify-login",
+  workspace: "home-lab",
+  solo: false,
+  agents: [
+    {
+      id: "00000000-0000-4000-8000-000000000204",
+      role: "orchestrator",
+      name: "orchestrator",
+      repo: "",
+      branch: "",
+      worktree: "/Users/me/dev/workspaces/home-lab/tasks/unify-login",
+      status: "working",
+    },
+  ],
+};
+
 // 状態の違うエージェントを並べる。1 つは作業中、1 つは停止中
 const renovateTask: TaskView = {
   id: "00000000-0000-4000-8000-000000000102",
@@ -35,6 +55,7 @@ const renovateTask: TaskView = {
   agents: [
     {
       id: "00000000-0000-4000-8000-000000000202",
+      role: "agent",
       name: "br-cluster",
       repo: "github.com/kukv/br-cluster",
       branch: "add-renovate",
@@ -52,6 +73,7 @@ const loginTask: TaskView = {
   agents: [
     {
       id: "00000000-0000-4000-8000-000000000203",
+      role: "agent",
       name: "relaydesk",
       repo: "github.com/kukv/relaydesk",
       branch: "feat/login",
@@ -61,11 +83,52 @@ const loginTask: TaskView = {
   ],
 };
 
+// オーケストレーターのいるタスクで、エージェントが 2 体に増えたあと。Go と同じくオーケストレーターが先頭
+export const sampleOrchestrator: AgentView = {
+  id: "00000000-0000-4000-8000-000000000205",
+  role: "orchestrator",
+  name: "orchestrator",
+  repo: "",
+  branch: "",
+  worktree: "/Users/me/dev/workspaces/home-lab/tasks/unify-callback",
+  status: "working",
+};
+
+export const sampleTeamAgent: AgentView = {
+  id: "00000000-0000-4000-8000-000000000206",
+  role: "agent",
+  name: "br-cluster",
+  repo: "github.com/kukv/br-cluster",
+  branch: "unify-callback",
+  worktree: "/Users/me/dev/workspaces/home-lab/tasks/unify-callback/br-cluster",
+  status: "waiting",
+};
+
+export const sampleTeamTask: TaskView = {
+  id: "00000000-0000-4000-8000-000000000105",
+  name: "unify-callback",
+  workspace: "home-lab",
+  solo: false,
+  agents: [
+    sampleOrchestrator,
+    sampleTeamAgent,
+    {
+      id: "00000000-0000-4000-8000-000000000207",
+      role: "agent",
+      name: "zitadel-tf",
+      repo: "github.com/kukv/zitadel-tf",
+      branch: "unify-callback",
+      worktree: "/Users/me/dev/workspaces/home-lab/tasks/unify-callback/zitadel-tf",
+      status: "idle",
+    },
+  ],
+};
+
 export const sampleTree: WorkspaceView[] = [
   {
     name: "home-lab",
     repos: ["github.com/kukv/zitadel-tf", "github.com/kukv/br-cluster"],
-    tasks: [sampleTask, renovateTask],
+    tasks: [sampleTask, sampleTeamTask, renovateTask],
   },
   {
     name: "task-mgmt",
@@ -89,6 +152,10 @@ export const sampleTimeline: ItemView[] = [
     at: "2026-12-20T09:20:00Z",
     role: "",
     text: "",
+    from: "",
+    to: "",
+    outgoing: false,
+    failure: "",
     requestId: "req_00",
     toolName: "Bash",
     input: '{"command":"terraform plan"}',
@@ -101,6 +168,10 @@ export const sampleTimeline: ItemView[] = [
     at: "2026-12-20T09:30:00Z",
     role: "",
     text: "claude のプロセスが終了しました",
+    from: "",
+    to: "",
+    outgoing: false,
+    failure: "",
     requestId: "",
     toolName: "",
     input: "",
@@ -113,6 +184,10 @@ export const sampleTimeline: ItemView[] = [
     at: "2026-12-20T10:00:00Z",
     role: "user",
     text: "redirect_uris に末尾スラッシュ付きの URL を足して",
+    from: "",
+    to: "",
+    outgoing: true,
+    failure: "",
     requestId: "",
     toolName: "",
     input: "",
@@ -125,6 +200,10 @@ export const sampleTimeline: ItemView[] = [
     at: "2026-12-20T10:00:05Z",
     role: "",
     text: "",
+    from: "",
+    to: "",
+    outgoing: false,
+    failure: "",
     requestId: "",
     toolName: "",
     input: "",
@@ -134,18 +213,24 @@ export const sampleTimeline: ItemView[] = [
       {
         id: "toolu_01",
         name: "Bash",
+        label: "Bash",
         input: '{"command":"rg redirect_uris"}',
         output: "main.tf:12:  redirect_uris = [\"https://auth.example.com/callback\"]",
         isError: false,
         done: true,
+        peer: "",
+        text: "",
       },
       {
         id: "toolu_02",
         name: "Edit",
+        label: "Edit",
         input: '{"file_path":"main.tf"}',
         output: "",
         isError: false,
         done: true,
+        peer: "",
+        text: "",
       },
     ],
   },
@@ -154,6 +239,10 @@ export const sampleTimeline: ItemView[] = [
     at: "2026-12-20T10:01:00Z",
     role: "assistant",
     text: "main.tf の redirect_uris に足しました。push してよいですか?",
+    from: "",
+    to: "",
+    outgoing: false,
+    failure: "",
     requestId: "",
     toolName: "",
     input: "",
@@ -166,6 +255,10 @@ export const sampleTimeline: ItemView[] = [
     at: "2026-12-20T10:01:10Z",
     role: "",
     text: "",
+    from: "",
+    to: "",
+    outgoing: false,
+    failure: "",
     requestId: "req_01",
     toolName: "Bash",
     input: '{"command":"git push origin fix-zitadel-login"}',
@@ -175,12 +268,165 @@ export const sampleTimeline: ItemView[] = [
   },
 ];
 
+// 項目の既定(空の値)。sample の時系列で変えるところだけを書く
+function item(overrides: Partial<ItemView>): ItemView {
+  return {
+    kind: "message",
+    at: "",
+    role: "",
+    text: "",
+    from: "",
+    to: "",
+    outgoing: false,
+    failure: "",
+    requestId: "",
+    toolName: "",
+    input: "",
+    permission: "",
+    questions: [],
+    tools: [],
+    ...overrides,
+  };
+}
+
+// オーケストレーターの会話(Go の BuildOrchestrator の形)。あなたの指示(右)とオーケストレーターの返事(左)だけが吹き出しで、
+// エージェントを作った指示、送った文、届いた報告は作業の行にまとまる。あなたがエージェントに書いたことの写しは出ない
+export const sampleOrchestratorTimeline: ItemView[] = [
+  item({
+    at: "2026-12-21T10:00:00Z",
+    role: "user",
+    text: "br-cluster と zitadel-tf のコールバックを /auth/callback に揃えて",
+    outgoing: true,
+    failure: "",
+  }),
+  item({ at: "2026-12-21T10:00:20Z", role: "assistant", text: "リポごとにエージェントを作って進めます。" }),
+  item({
+    kind: "work",
+    at: "2026-12-21T10:00:30Z",
+    tools: [
+      {
+        id: "toolu_11",
+        name: "mcp__plugin_tsumugi_ws__ws_spawn",
+        label: "エージェントを作る",
+        input: '{"repo":"br-cluster","instruction":"目的: コールバックを /auth/callback に揃える"}',
+        output: "br-cluster",
+        isError: false,
+        done: true,
+        peer: "br-cluster",
+        text: "目的: コールバックを /auth/callback に揃える",
+      },
+      {
+        id: "toolu_12",
+        name: "mcp__plugin_tsumugi_ws__ws_spawn",
+        label: "エージェントを作る",
+        input: '{"repo":"zitadel-tf","instruction":"目的: コールバックを /auth/callback に揃える"}',
+        output: "zitadel-tf",
+        isError: false,
+        done: true,
+        peer: "zitadel-tf",
+        text: "目的: コールバックを /auth/callback に揃える",
+      },
+      {
+        id: "toolu_13",
+        name: "mcp__plugin_tsumugi_ws__ws_msg",
+        label: "メッセージを送る",
+        input: '{"to":"br-cluster","text":"ingress のコールバックを /auth/callback で受けるように直してください。"}',
+        output: "br-cluster に送りました",
+        isError: false,
+        done: true,
+        peer: "br-cluster",
+        text: "ingress のコールバックを /auth/callback で受けるように直してください。",
+      },
+      {
+        id: "received:7",
+        name: "tsumugi:received",
+        label: "メッセージが届く",
+        input: "",
+        output: "",
+        isError: false,
+        done: true,
+        peer: "br-cluster",
+        text: "【やったこと】ingress を直しました。\nkustomize build も通っています。",
+      },
+    ],
+  }),
+  item({ at: "2026-12-21T10:07:30Z", role: "assistant", text: "zitadel-tf の報告を待っています。" }),
+];
+
+// オーケストレーターのいるタスクのエージェント(br-cluster)の会話。オーケストレーターの指示とあなたの発言(右)、
+// エージェントの作業と、ws_msg で送った報告(左)
+export const sampleTeamAgentTimeline: ItemView[] = [
+  item({
+    at: "2026-12-21T10:01:00Z",
+    role: "user",
+    from: "orchestrator",
+    text: "ingress のコールバックを /auth/callback で受けるように直してください。",
+    outgoing: true,
+    failure: "",
+  }),
+  item({
+    kind: "work",
+    at: "2026-12-21T10:01:10Z",
+    tools: [
+      {
+        id: "toolu_21",
+        name: "Edit",
+        label: "Edit",
+        input: '{"file_path":"apps/auth/ingress.yaml"}',
+        output: "",
+        isError: false,
+        done: true,
+        peer: "",
+        text: "",
+      },
+      {
+        id: "toolu_22",
+        name: "Bash",
+        label: "Bash",
+        input: '{"command":"kustomize build apps/auth"}',
+        output: "",
+        isError: false,
+        done: true,
+        peer: "",
+        text: "",
+      },
+    ],
+  }),
+  item({
+    at: "2026-12-21T10:06:00Z",
+    role: "assistant",
+    to: "orchestrator",
+    text: "直しました。kustomize build も通っています。",
+  }),
+  // エージェント同士では送れないので、アプリが断った ws_msg
+  item({
+    at: "2026-12-21T10:06:10Z",
+    role: "assistant",
+    to: "zitadel-tf",
+    text: "そちらも /auth/callback に合わせてください。",
+    failure: "入力が正しくありません: エージェントが送れる宛先は orchestrator だけです",
+  }),
+  item({ at: "2026-12-21T10:07:00Z", role: "user", text: "PR は下書きで作って", outgoing: true }),
+  item({
+    kind: "permission",
+    at: "2026-12-21T10:07:20Z",
+    requestId: "req_21",
+    toolName: "Bash",
+    input: '{"command":"gh pr create --draft"}',
+    permission: "pending",
+  }),
+];
+
 // エージェントからの質問(AskUserQuestion)。返事待ち
 export const sampleQuestion: ItemView = {
   kind: "question",
   at: "2026-12-20T10:01:20Z",
   role: "",
   text: "",
+  from: "",
+  to: "",
+  outgoing: false,
+  failure: "",
   requestId: "req_02",
   toolName: "AskUserQuestion",
   input: "",

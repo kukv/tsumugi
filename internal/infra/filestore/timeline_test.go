@@ -101,3 +101,27 @@ func TestAppendAfterTruncatedTailKeepsNewEvent(t *testing.T) {
 		t.Fatalf("got %+v", got)
 	}
 }
+
+func TestEventFromToRoundTrip(t *testing.T) {
+	ctx := context.Background()
+	dir := abs(t, t.TempDir())
+	id := agent.NewID()
+	at := time.Date(2026, 12, 21, 1, 2, 3, 0, time.UTC)
+	want := []timeline.Event{
+		{Kind: timeline.KindMessage, At: at, Role: timeline.RoleUser, Text: "進めて", From: timeline.FromOrchestrator},
+		{Kind: timeline.KindMessage, At: at, Role: timeline.RoleUser, Text: "見て", To: "br-cluster"},
+	}
+	s := open(t, dir)
+	for _, ev := range want {
+		if err := s.Timeline().Append(ctx, id, ev); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := open(t, dir).Timeline().List(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %+v\nwant %+v", got, want)
+	}
+}

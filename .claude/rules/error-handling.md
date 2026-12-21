@@ -31,23 +31,27 @@ Go のエラー設計と「不在」の表し方。全層に適用する。
 - `infra` は外のエラーをドメインエラーに包み直す(ディレクトリがすでにある → `ErrConflict`、git でも gh でもデフォルトブランチが分からない → `ErrNotFound`)。
 - Service はエラーを `return err` で素通しする。catch して別のエラーに詰め替えない。
 - 例外: 業務上の分岐に使う場合は `errors.Is` で見てよい(`task.Service.Create` は `DefaultBranch` の `ErrNotFound` を見て、リモートのブランチを候補にした `*NeedBaseError` を返す)。
-- 例外: `task.Service.Create` は `Git.Fetch` の失敗を `fmt.Errorf("%w: git fetch に失敗しました。ネットワークとリモートを確かめてください: %v", domain.ErrConflict, err)` に包み直す。素通しすると `internal` になり、利用者に理由が見えないため。
+- 例外: `task.Service.Create` は `Git.Fetch` の失敗を、失敗したリポとそれぞれの理由(git の失敗の文)を全部並べた `*task.FetchFailedError`(`Unwrap()` は `domain.ErrConflict`)に包み直す。素通しすると `internal` になり、利用者に理由が見えないため。ctx が取り消されたときは包まずに `ctx.Err()` を返す。
+- 例外: `task.Service.Close` は、全員を引退(`Retire`)させたあとでタスクを消し終えるまでに失敗したとき、元のエラーを「途中で止まりました。もう一度閉じてください」と `domain.ErrConflict` で包み直す(元のエラーも `%w` で包むので `errors.Is` で見られる)。素通しすると `internal` になり、引退したまま誰にも送れないことと、閉じ直せば片づくことが利用者に見えないため。
+- 例外: `session.Manager.Deliver` は、記録して溜め置きに積んだがまだ流していないときだけ `session.ErrQueued` を返す(次に起動したときに届くので、送り手は送り直さない)。起動か送信に失敗したときは `ErrQueued` で包み、宛先がターミナルで操作中のときは `ErrQueued` を包んだ `session.ErrQueuedInTerminal` を返す。`orchestration.Service` はこれを `errors.Is` で見て分ける。`Message` は包んだまま返し(`ws_msg` は受け付けたと答え、ターミナルで操作中なら、アプリに戻ったときに届くと伝える)、`Spawn` は「エージェントを作ったが指示を溜めてある / 届けられなかった。`ws_spawn` をやり直さない」の文で包み、`SendFromUser` は利用者の文をエージェントに送れたら、オーケストレーターへの知らせの失敗(`ErrQueued` でも記録の前でも)はログに残すだけで成功にする(送り直しによる二重の配達を防ぐ。ターミナルで操作中で溜めただけのときはログにも残さない)。
+- 例外: `orchestration.Service` の `Spawn` と `Message` は、指示や本文が空白だけなら `domain.ErrValidation` で断る(宛先に「［X より］」だけが流れるのを防ぐ。`Spawn` はエージェントを作る前に断る)。
 - 壊れた保存データのように `ErrNotFound` と取り違えてはいけないエラーは `%v` で包む(`infra/filestore` で検証に失敗した行)。
 
 ### 画面への変換
 
 - エラーから画面への変換は `internal/desktop/errors.go` の `MarshalError` 1 か所だけで行う。`main.go` が `application.ServiceOptions` の `MarshalError` に渡し、サービスのメソッドが返したエラーはすべてここを通る。サービスのメソッド・app で `code` を決めない。
-- 返す形は `{ code, message }` の JSON で統一する(`need_base` だけ `candidates` が付く)。
+- 返す形は `{ code, message }` の JSON で統一する(`need_base` には `repo` と `candidates`、`fetch_failed` には `repos` と、同じ順の理由の `reasons` が付く)。
 
 | エラー | `code` | `message` |
 |---|---|---|
 | `*task.NeedBaseError` | `need_base` | 理由を出し、候補のブランチを `candidates` に入れる |
+| `*task.FetchFailedError` | `fetch_failed` | 失敗したリポとそれぞれの理由を出し、リポを `repos`、理由を同じ順で `reasons` に入れる(画面は `message` を読み解かない) |
 | `domain.ErrValidation` | `validation` | 理由を出す |
 | `domain.ErrNotFound` | `not_found` | 固定文言(「見つかりません」) |
 | `domain.ErrConflict` | `conflict` | 理由を出す(利用者が 1 人のデスクトップアプリなので理由を隠す必要がない) |
 | それ以外 | `internal` | 固定文言(「予期しないエラーが起きました」)。原因はログにだけ出す |
 
-- `*task.NeedBaseError` は `domain.ErrConflict` を `Unwrap` するので、`ErrConflict` より先に `errors.As` で判定する。
+- `*task.NeedBaseError` と `*task.FetchFailedError` は `domain.ErrConflict` を `Unwrap` するので、`ErrConflict` より先に `errors.As` で判定する。
 - 画面は `ApiError` の `code` で受ける(`web-architecture.md`)。新しい `code` を勝手に増やさない(増やすときはユーザの承認を得る)。
 
 ## Why

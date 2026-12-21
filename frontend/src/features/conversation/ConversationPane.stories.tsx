@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { failing, pending } from "../../testing/fakeApi";
-import { sampleAgent } from "../../testing/samples";
+import { sampleAgent, sampleOrchestrator, sampleTeamAgent } from "../../testing/samples";
 import { withApi } from "../../testing/StoryProviders";
 import { ConversationPane } from "./ConversationPane";
 
@@ -22,6 +22,18 @@ type Story = StoryObj<typeof ConversationPane>;
 
 // 無効になった許可確認とエラーのあと、メッセージ、たたんだ作業、返事待ちの許可確認
 export const 通常: Story = { decorators: [withApi()] };
+
+// あなたの指示は右、オーケストレーターの返事は左。エージェントとのやり取りは作業の行にまとまる
+export const オーケストレーターの会話: Story = {
+  args: { agent: sampleOrchestrator },
+  decorators: [withApi()],
+};
+
+// オーケストレーターの指示とあなたの発言は右、エージェントの作業と報告は左
+export const オーケストレーターのいるタスクのエージェント: Story = {
+  args: { agent: sampleTeamAgent },
+  decorators: [withApi()],
+};
 
 export const 空: Story = {
   args: { agent: { ...sampleAgent, status: "idle" } },

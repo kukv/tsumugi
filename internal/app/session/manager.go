@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"maps"
@@ -25,6 +26,19 @@ const (
 // ErrInTerminal はターミナルで操作中のエージェントに、アプリから送ろうとしたことを表す。
 var ErrInTerminal = fmt.Errorf("%w: ターミナルで操作中です。アプリに戻してから送ってください", domain.ErrConflict)
 
+// ErrQueued は、Deliver がメッセージを宛先の時系列に記録して溜め置きに積んだが、まだ流していないことを表す。
+// 起動か送信に失敗したときはこれで包み、宛先がターミナルで操作中のときは ErrQueuedInTerminal を返す。
+// 溜めた分は次に起動したとき(利用者が送ったとき、次の Deliver、「アプリに戻す」)に先に流れるので、送り手は送り直さない。
+// 記録や溜め置きの前の失敗は、これで包まない(そのときは何も届かない)。
+var ErrQueued = errors.New("受け付けて溜めてあります。次に起動したときに届きます")
+
+// ErrQueuedInTerminal は、宛先がターミナルで操作中なので、Deliver が記録して溜め置きに積んだだけで流していないことを表す。
+// ErrQueued を包む。「アプリに戻す」で流れる。
+var ErrQueuedInTerminal = fmt.Errorf("%w: 相手はターミナルで操作中です", ErrQueued)
+
+// errRetired は閉じている途中のタスクのエージェントに、送ろうとしたことを表す。
+var errRetired = fmt.Errorf("%w: 閉じているタスクです", domain.ErrConflict)
+
 // SpecFunc はエージェントを起動するときの指定を組む。Resume は Manager が入れる。
 type SpecFunc func(t task.Task, a agent.Agent) StartOptions
 
@@ -32,6 +46,7 @@ type Deps struct {
 	CLI       Adapter
 	Agents    AgentStore
 	Timeline  TimelineRepository
+	Outbox    Outbox
 	Publisher app.Publisher
 	Terminal  Terminal
 	Spec      SpecFunc
@@ -49,7 +64,7 @@ type Manager struct {
 // entry はエージェント 1 体の手元の状態。
 //
 // op は同じエージェントへの操作(Send など)を直列にする。プロセスの起動と停止を挟んでも持ち続ける。
-// mu は status・proc・done・pending と、記録の保存と発行を短く守る。
+// mu は status・proc・done・pending・retired と、記録の保存と発行を短く守る。
 // プロセスの記録を読む goroutine(pump)は mu だけを取り、op は取らない。op を持ったまま停止を待っても詰まらないようにするため。
 // 取る順は op → mu。
 type entry struct {
@@ -60,6 +75,7 @@ type entry struct {
 	proc    Process            // 動いていなければ nil
 	done    chan struct{}      // proc の記録を読み終えたら閉じる
 	pending map[string]request // 待っている許可確認の RequestID → 届いた確認
+	retired bool               // 閉じている途中。Send・Deliver・OpenInTerminal を断り、起動しない
 }
 
 // request は待っている許可確認の、返事に要る中身。
@@ -84,11 +100,15 @@ func (m *Manager) entry(id agent.ID) *entry {
 }
 
 // Send は利用者のメッセージを保存して送る。プロセスがなければ、セッション ID があれば再開する形で起動する。
+// 溜まっているメッセージがあれば、先に流してから送る。
 func (m *Manager) Send(ctx context.Context, id agent.ID, text string) error {
 	e := m.entry(id)
 	e.op.Lock()
 	defer e.op.Unlock()
 
+	if e.isRetired() {
+		return errRetired
+	}
 	if !e.currentStatus().CanSend() {
 		return ErrInTerminal
 	}
@@ -97,21 +117,80 @@ func (m *Manager) Send(ctx context.Context, id agent.ID, text string) error {
 		return err
 	}
 	ev := timeline.Event{Kind: timeline.KindMessage, At: m.d.Now(), Role: timeline.RoleUser, Text: text}
-	e.mu.Lock()
-	err = m.recordLocked(ctx, id, ev)
-	e.mu.Unlock()
+	if err := m.record(ctx, id, e, ev); err != nil {
+		return err
+	}
+	p, err := m.startAndFlush(ctx, id, e, t, a)
 	if err != nil {
 		return err
 	}
+	m.advance(id, e)
+	return p.SendUser(text)
+}
+
+// Deliver は利用者以外(オーケストレーターや別のエージェント)からのメッセージを id の時系列に記録し、溜め置きに積む。
+// ターミナルで操作中なら溜めたまま ErrQueuedInTerminal を返す。そうでなければ、動いていなければ再開する形で起動し、溜まっている分を先頭から流す。
+// 閉じている途中なら、記録も溜め置きもせずに断る。溜めたあとで起動か送信に失敗したら、ErrQueued で包んで返す。
+func (m *Manager) Deliver(ctx context.Context, id agent.ID, ev timeline.Event) error {
+	e := m.entry(id)
+	e.op.Lock()
+	defer e.op.Unlock()
+
+	if e.isRetired() {
+		return errRetired
+	}
+	t, a, err := m.find(ctx, id)
+	if err != nil {
+		return err
+	}
+	if err := m.record(ctx, id, e, ev); err != nil {
+		return err
+	}
+	if err := m.d.Outbox.Push(ctx, id, ev); err != nil {
+		return err
+	}
+	if e.currentStatus().IsTerminal() {
+		return ErrQueuedInTerminal
+	}
+	if _, err := m.startAndFlush(ctx, id, e, t, a); err != nil {
+		return fmt.Errorf("%w: %w", ErrQueued, err)
+	}
+	return nil
+}
+
+// startAndFlush は動いていなければ起動し、溜まっている分を先頭から流して 1 件ごとに溜め置きから外す。op を持って呼ぶ。
+// 送れなかったら、残りを溜めたままエラーを返す。
+func (m *Manager) startAndFlush(ctx context.Context, id agent.ID, e *entry, t task.Task, a agent.Agent) (Process, error) {
 	p, err := m.ensureStarted(ctx, id, e, t, a)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	// 送る前に状態を進める。送った直後に届く turn_end の idle を、あとから上書きしないため。
+	queued, err := m.d.Outbox.List(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	for _, ev := range queued {
+		m.advance(id, e)
+		if err := p.SendUser(ev.Prompt()); err != nil {
+			return nil, err
+		}
+		if err := m.d.Outbox.Drop(ctx, id, 1); err != nil {
+			return nil, err
+		}
+	}
+	return p, nil
+}
+
+// advance はメッセージを送る前に状態を進める。送った直後に届く turn_end の idle を、あとから上書きしないため。
+// 許可確認を待っているあいだは waiting のままにする(画面の返事待ちを消さないため)。
+// 中断などでターンが終わって待ちだけが残ったとき(waiting でない)は進める。
+func (m *Manager) advance(id agent.ID, e *entry) {
 	e.mu.Lock()
-	m.setStatusLocked(id, e, e.status.Next(ev.Kind))
-	e.mu.Unlock()
-	return p.SendUser(text)
+	defer e.mu.Unlock()
+	if e.status.IsWaiting() && len(e.pending) > 0 {
+		return
+	}
+	m.setStatusLocked(id, e, e.status.Next(timeline.KindMessage))
 }
 
 // ensureStarted は動いているプロセスを返す。なければ起動し、記録を読む goroutine を立てる。op を持って呼ぶ。
@@ -235,12 +314,15 @@ func (m *Manager) resolve(ctx context.Context, id agent.ID, e *entry, ev timelin
 	return nil
 }
 
-// OpenInTerminal はプロセスを止め、利用者のターミナルで同じセッションを開く。セッション ID がなければ ErrConflict。
+// OpenInTerminal はプロセスを止め、利用者のターミナルで同じセッションを開く。セッション ID がないときと、閉じている途中は ErrConflict。
 func (m *Manager) OpenInTerminal(ctx context.Context, id agent.ID) error {
 	e := m.entry(id)
 	e.op.Lock()
 	defer e.op.Unlock()
 
+	if e.isRetired() {
+		return errRetired
+	}
 	_, a, err := m.find(ctx, id)
 	if err != nil {
 		return err
@@ -265,18 +347,35 @@ func (m *Manager) OpenInTerminal(ctx context.Context, id agent.ID) error {
 	return nil
 }
 
-// ReturnFromTerminal はターミナルからアプリに戻し、stopped にする。次の Send で再開する形で起動する。
+// ReturnFromTerminal はターミナルからアプリに戻し、stopped にする。
+// 溜まっているメッセージがあれば再開する形で起動して流す(閉じている途中なら起動しない)。なければ次の Send で起動する。
 // ターミナルで操作中でなければ何もしない(動いているプロセスを stopped と取り違えないため)。
-func (m *Manager) ReturnFromTerminal(_ context.Context, id agent.ID) error {
+func (m *Manager) ReturnFromTerminal(ctx context.Context, id agent.ID) error {
 	e := m.entry(id)
 	e.op.Lock()
 	defer e.op.Unlock()
 	e.mu.Lock()
-	defer e.mu.Unlock()
-	if e.status.IsTerminal() {
-		m.setStatusLocked(id, e, agent.StatusStopped)
+	if !e.status.IsTerminal() {
+		e.mu.Unlock()
+		return nil
 	}
-	return nil
+	m.setStatusLocked(id, e, agent.StatusStopped)
+	retired := e.retired
+	e.mu.Unlock()
+	if retired {
+		return nil
+	}
+
+	queued, err := m.d.Outbox.List(ctx, id)
+	if err != nil || len(queued) == 0 {
+		return err
+	}
+	t, a, err := m.find(ctx, id)
+	if err != nil {
+		return err
+	}
+	_, err = m.startAndFlush(ctx, id, e, t, a)
+	return err
 }
 
 // Stop はプロセスを止め、記録を読み終えるまで待つ。プロセスがなければ何もしない。
@@ -285,6 +384,28 @@ func (m *Manager) Stop(_ context.Context, id agent.ID) error {
 	e.op.Lock()
 	defer e.op.Unlock()
 	return e.stop()
+}
+
+// Retire はプロセスを止め、以後の Send・Deliver・OpenInTerminal を ErrConflict で断る(タスクを閉じる途中に、起こさないため)。
+// 止めるのに失敗しても断ったままにする。閉じるのをやめるときは Reinstate で戻す。
+func (m *Manager) Retire(_ context.Context, id agent.ID) error {
+	e := m.entry(id)
+	e.op.Lock()
+	defer e.op.Unlock()
+	e.mu.Lock()
+	e.retired = true
+	e.mu.Unlock()
+	return e.stop()
+}
+
+// Reinstate は Retire で断っていたのをやめる。
+func (m *Manager) Reinstate(id agent.ID) {
+	e := m.entry(id)
+	e.op.Lock()
+	defer e.op.Unlock()
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.retired = false
 }
 
 // StopAll は全部のプロセスを並行して止め、全部終わるまで待つ。
@@ -312,7 +433,20 @@ func (m *Manager) Status(id agent.ID) agent.Status {
 }
 
 // Timeline は記録を画面の項目に組む。いま待っている許可確認は pending、それ以外の未解決は expired になる。
+// オーケストレーターの会話は、エージェントとのやり取りを作業の行にして組む(timeline.BuildOrchestrator)。
+// タスクを閉じて消えたエージェントは、記録も消えているので空を返す(閉じた直後の取り直しでエラーを出さない)。
 func (m *Manager) Timeline(ctx context.Context, id agent.ID) ([]timeline.Item, error) {
+	_, a, err := m.find(ctx, id)
+	if errors.Is(err, domain.ErrNotFound) {
+		return []timeline.Item{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	build := timeline.Build
+	if a.Role.IsOrchestrator() {
+		build = timeline.BuildOrchestrator
+	}
 	e := m.entry(id)
 	// 記録と待ちの一覧を同じ時点で見る(mu の中で保存と待ちの出し入れをしているので)
 	e.mu.Lock()
@@ -321,7 +455,7 @@ func (m *Manager) Timeline(ctx context.Context, id agent.ID) ([]timeline.Item, e
 	if err != nil {
 		return nil, err
 	}
-	return timeline.Build(evs, func(requestID string) bool {
+	return build(evs, func(requestID string) bool {
 		_, ok := e.pending[requestID]
 		return ok
 	}), nil
@@ -361,21 +495,24 @@ func (m *Manager) handle(ctx context.Context, id agent.ID, e *entry, ev timeline
 }
 
 // saveSession はエージェントのセッション ID をタスクに保存する。
-// 書くのはそのエージェントの pump だけで、pump は同時に 1 つしか動かないので、読んでから書くあいだに失われない。
+// 同じタスクの別のエージェントの pump や ws_spawn も同時にタスクを書くので、読み直しと書き込みを Update の中で行う。
 func (m *Manager) saveSession(ctx context.Context, id agent.ID, raw string) error {
 	sid, err := agent.NewSessionID(raw)
 	if err != nil {
 		return err
 	}
-	t, a, err := m.find(ctx, id)
+	t, err := m.d.Agents.FindByAgent(ctx, id)
 	if err != nil {
 		return err
 	}
-	t, err = t.ReplaceAgent(a.WithSession(sid))
-	if err != nil {
-		return err
-	}
-	return m.d.Agents.Save(ctx, t)
+	_, err = m.d.Agents.Update(ctx, t.ID, func(cur task.Task) (task.Task, error) {
+		a, err := cur.Agent(id)
+		if err != nil {
+			return task.Task{}, err
+		}
+		return cur.ReplaceAgent(a.WithSession(sid))
+	})
+	return err
 }
 
 // exited はプロセスが終わったあとの片づけ。待っていた許可確認を無効として記録し、stopped にする(terminal のときは terminal のまま)。
@@ -408,6 +545,12 @@ func (m *Manager) find(ctx context.Context, id agent.ID) (task.Task, agent.Agent
 	return t, a, nil
 }
 
+func (m *Manager) record(ctx context.Context, id agent.ID, e *entry, ev timeline.Event) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return m.recordLocked(ctx, id, ev)
+}
+
 // recordLocked は記録を保存し、成功したら発行する。e.mu を持って呼ぶ。
 func (m *Manager) recordLocked(ctx context.Context, id agent.ID, ev timeline.Event) error {
 	if err := m.d.Timeline.Append(ctx, id, ev); err != nil {
@@ -436,6 +579,12 @@ func (e *entry) currentStatus() agent.Status {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	return e.status
+}
+
+func (e *entry) isRetired() bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.retired
 }
 
 // stop はプロセスを止め、pump が記録を読み終えるまで待つ。op を持って呼ぶ。

@@ -4,6 +4,7 @@ import { type AgentView, errorMessage } from "../../api/client";
 import { useApp } from "../../app/AppProviders";
 import { Button } from "../../ui/Button";
 import { TextArea } from "../../ui/TextArea";
+import { agentLabel } from "../workspace/agentStatus";
 
 // 会話の入力欄。Enter で改行、⌘Enter で送信。ターミナルで操作中は送れない
 export function Composer({ agent }: { agent: AgentView }) {
@@ -35,7 +36,7 @@ export function Composer({ agent }: { agent: AgentView }) {
     >
       <div className="min-w-0 flex-1">
         <TextArea
-          label={`あなたとして ${agent.name} に送る`}
+          label={`あなたとして ${agentLabel(agent)} に送る`}
           rows={3}
           placeholder={disabled ? "ターミナルで操作中は送れません" : "指示を書く(⌘Enter で送信)"}
           value={text}

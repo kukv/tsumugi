@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { ConversationHeader } from "../features/conversation/ConversationPane";
-import { sampleAgent, sampleTask } from "../testing/samples";
+import { sampleAgent, sampleOrchestrator, sampleTask, sampleTeamAgent, sampleTeamTask } from "../testing/samples";
 import { withApi } from "../testing/StoryProviders";
 import { TitleBar } from "./TitleBar";
 
@@ -21,6 +21,22 @@ export const 会話: Story = {
   render: (args) => (
     <TitleBar {...args}>
       <ConversationHeader task={sampleTask} agent={sampleAgent} onCloseTask={() => {}} />
+    </TitleBar>
+  ),
+};
+
+export const オーケストレーターとの会話: Story = {
+  render: (args) => (
+    <TitleBar {...args}>
+      <ConversationHeader task={sampleTeamTask} agent={sampleOrchestrator} onCloseTask={() => {}} />
+    </TitleBar>
+  ),
+};
+
+export const オーケストレーターとエージェントの会話: Story = {
+  render: (args) => (
+    <TitleBar {...args}>
+      <ConversationHeader task={sampleTeamTask} agent={sampleTeamAgent} onCloseTask={() => {}} />
     </TitleBar>
   ),
 };

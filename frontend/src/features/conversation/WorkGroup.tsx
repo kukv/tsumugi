@@ -1,40 +1,74 @@
+import { useState } from "react";
 import type { ToolView } from "../../api/client";
 import { cx } from "../../ui/cx";
 import { Disclosure } from "../../ui/Disclosure";
-import { inputHead, workSummary } from "./summary";
+import { toolHead, workSummary } from "./summary";
 
 // 結果の頭の 1 行
 function firstLine(output: string): string {
   return output.split("\n", 1)[0];
 }
 
-// Go がまとめた作業(道具の呼び出しの並び)。「▶ 作業 N 件 <要約>」でたたむ
+// Go がまとめた作業(道具の呼び出しの並び)。「▶ 作業 N 件 <要約>」でたたむ。
+// オーケストレーターの会話では、エージェントとのやり取りも行になる。失敗したやり取り(作れなかった、送れなかった)は、たたんでいても件数を出す
 export function WorkGroup({ tools }: { tools: ToolView[] }) {
+  const failedRelays = tools.filter((t) => t.peer !== "" && t.isError).length;
   return (
     <Disclosure
       summary={
         <>
           <span className="shrink-0">作業 {tools.length} 件</span>
           <span className="min-w-0 truncate text-idle">{workSummary(tools)}</span>
+          {failedRelays > 0 && <span className="ml-auto shrink-0 text-danger">失敗 {failedRelays} 件</span>}
         </>
       }
     >
       <ul className="m-0 flex list-none flex-col gap-1 p-0 font-mono text-xs leading-relaxed">
         {tools.map((tool) => (
-          <li key={tool.id} className="flex flex-col">
-            <div className="flex min-w-0 gap-2.5">
-              <span className="w-20 shrink-0 truncate text-agent">{tool.name}</span>
-              <span className="min-w-0 break-all text-ink">{inputHead(tool.input)}</span>
-              {!tool.done && <span className="ml-auto shrink-0 text-working">実行中</span>}
+          // 名前の幅は名前に合わせる(「エージェントを作る」も切らない)。結果は入力の下に揃える
+          <li key={tool.id} className="flex min-w-0 gap-2.5">
+            <span className="max-w-40 min-w-20 shrink-0 truncate text-agent">{tool.label}</span>
+            <div className="flex min-w-0 flex-1 flex-col">
+              {tool.text === "" ? (
+                <div className="flex min-w-0 gap-2.5">
+                  <span className="min-w-0 break-all text-ink">{toolHead(tool)}</span>
+                  {!tool.done && <span className="ml-auto shrink-0 text-working">実行中</span>}
+                </div>
+              ) : (
+                <RelayText tool={tool} />
+              )}
+              {tool.output !== "" && (
+                <div className={cx("min-w-0 truncate", tool.isError ? "text-danger" : "text-ink-sub")}>
+                  {firstLine(tool.output)}
+                </div>
+              )}
             </div>
-            {tool.output !== "" && (
-              <div className={cx("min-w-0 truncate pl-[90px]", tool.isError ? "text-danger" : "text-ink-sub")}>
-                {firstLine(tool.output)}
-              </div>
-            )}
           </li>
         ))}
       </ul>
     </Disclosure>
+  );
+}
+
+// エージェントとのやり取りの行。頭の 1 行を押すと、本文の全体を改行つきで出す(開いている間、頭は相手の名前だけ)
+function RelayText({ tool }: { tool: ToolView }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+        className="flex min-w-0 gap-2.5 rounded-sm text-left text-ink hover:bg-ink/5 focus-visible:outline-2 focus-visible:outline-accent"
+      >
+        <span className="min-w-0 truncate">{open ? tool.peer : toolHead(tool)}</span>
+        {!tool.done && <span className="ml-auto shrink-0 text-working">実行中</span>}
+      </button>
+      {open && (
+        <div className="my-1 border-l-2 border-line pl-2.5 font-sans text-ui leading-relaxed whitespace-pre-wrap text-ink">
+          {tool.text}
+        </div>
+      )}
+    </>
   );
 }

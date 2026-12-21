@@ -1,0 +1,72 @@
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { expect, test } from "vitest";
+import type { ToolView } from "../../api/client";
+import { WorkGroup } from "./WorkGroup";
+
+const tool = (overrides: Partial<ToolView>): ToolView => ({
+  id: "t",
+  name: "mcp__plugin_tsumugi_ws__ws_msg",
+  label: "メッセージを送る",
+  input: "",
+  output: "",
+  isError: false,
+  done: true,
+  peer: "",
+  text: "",
+  ...overrides,
+});
+
+test("失敗したやり取り(送れなかった、作れなかった)は、作業をたたんだままでも件数が分かり、開くと理由が出る", async () => {
+  const user = userEvent.setup();
+  render(
+    <WorkGroup
+      tools={[
+        tool({ id: "a", peer: "br-cluster", text: "直して", output: "br-cluster に送りました" }),
+        tool({ id: "b", peer: "zitadel-tf", text: "止めて", output: "いまの状態ではできません", isError: true }),
+        tool({
+          id: "c",
+          name: "mcp__plugin_tsumugi_ws__ws_spawn",
+          label: "エージェントを作る",
+          peer: "br-cloudflare",
+          text: "調べて",
+          output: "エージェントは 5 体までです",
+          isError: true,
+        }),
+        tool({ id: "d", name: "Bash", label: "Bash", input: '{"command":"false"}', output: "exit 1", isError: true }),
+      ]}
+    />,
+  );
+
+  // 道具の失敗(Bash)は数えない
+  expect(screen.getByText("失敗 2 件")).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: /作業 4 件/ }));
+  expect(screen.getByText("いまの状態ではできません")).toBeTruthy();
+  expect(screen.getByText("エージェントは 5 体までです")).toBeTruthy();
+});
+
+test("やり取りがすべてうまくいっていれば、失敗の印は出ない", () => {
+  render(<WorkGroup tools={[tool({ peer: "br-cluster", text: "直して" })]} />);
+  expect(screen.queryByText(/失敗/)).toBeNull();
+});
+
+test("やり取りの行は、押すと本文の全体を改行つきで出し、もう一度押すと閉じる", async () => {
+  const user = userEvent.setup();
+  render(
+    <WorkGroup
+      tools={[tool({ id: "r", name: "tsumugi:received", label: "メッセージが届く", peer: "br-cluster", text: "【報告】\n直しました\nテストも通りました" })]}
+    />,
+  );
+  await user.click(screen.getByRole("button", { name: /作業 1 件/ }));
+  const row = screen.getByRole("button", { name: /^br-cluster 【報告】 直しました/ });
+  expect(row.getAttribute("aria-expanded")).toBe("false");
+
+  expect(row.nextElementSibling).toBeNull();
+
+  await user.click(row);
+  expect(row.getAttribute("aria-expanded")).toBe("true");
+  expect(row.nextElementSibling?.textContent).toBe("【報告】\n直しました\nテストも通りました");
+
+  await user.click(row);
+  expect(row.nextElementSibling).toBeNull();
+});

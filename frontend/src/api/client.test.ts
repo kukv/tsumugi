@@ -3,6 +3,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Service } from "../../bindings/github.com/kukv/tsumugi/internal/desktop";
 import { ApiError, createApi } from "./client";
 
+// 本物の runtime は読み込むと window を見るタイマーを仕掛け、jsdom を片付けたあとに鳴って落ちる。拒否の値の型だけ借りる
+vi.mock("@wailsio/runtime", () => ({
+  Call: { RuntimeError: class RuntimeError extends Error {} },
+}));
+
 vi.mock("../../bindings/github.com/kukv/tsumugi/internal/desktop", () => ({
   Service: {
     CheckClose: vi.fn(),
@@ -19,7 +24,12 @@ function rejected(cause: unknown): Error {
   return Object.assign(new Call.RuntimeError("open /Users/someone/secret: permission denied"), { cause });
 }
 
-const input = { workspace: "home-lab", name: "fix-login", repo: "github.com/kukv/tsumugi", base: "", firstMessage: "" };
+const input = {
+  workspace: "home-lab",
+  name: "fix-login",
+  repos: [{ repo: "github.com/kukv/tsumugi", base: "" }],
+  firstMessage: "",
+};
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -41,6 +51,33 @@ describe("createApi", () => {
     expect((error as ApiError).message).toBe("デフォルトブランチが分かりません");
   });
 
+  it("need_base のリポと fetch_failed のリポを ApiError に持たせる", async () => {
+    vi.mocked(Service.CreateTask)
+      .mockRejectedValueOnce(
+        rejected({ code: "need_base", message: "選んでください", repo: "github.com/kukv/tsumugi", candidates: [] }),
+      )
+      .mockRejectedValueOnce(
+        rejected({
+          code: "fetch_failed",
+          message: "取得できませんでした",
+          repos: ["github.com/kukv/a", 1, "github.com/kukv/b"],
+          reasons: ["timeout", "denied"],
+        }),
+      );
+    const api = createApi();
+
+    const needBase = (await api.createTask(input).catch((e: unknown) => e)) as ApiError;
+    expect(needBase.repo).toBe("github.com/kukv/tsumugi");
+    expect(needBase.repos).toEqual([]);
+    expect(needBase.reasons).toEqual([]);
+    const fetchFailed = (await api.createTask(input).catch((e: unknown) => e)) as ApiError;
+    expect(fetchFailed.code).toBe("fetch_failed");
+    // 文字列でないものは捨てる(candidates と同じ)
+    expect(fetchFailed.repos).toEqual(["github.com/kukv/a", "github.com/kukv/b"]);
+    expect(fetchFailed.reasons).toEqual(["timeout", "denied"]);
+    expect(fetchFailed.repo).toBe("");
+  });
+
   it("cause がないか形が違えば code は internal", async () => {
     const causes = [undefined, null, '{"code":"conflict","message":"x"}', { code: 1, message: "x" }, { code: "conflict" }];
     for (const cause of causes) {
@@ -53,6 +90,9 @@ describe("createApi", () => {
       expect(error).toBeInstanceOf(ApiError);
       expect((error as ApiError).code).toBe("internal");
       expect((error as ApiError).candidates).toEqual([]);
+      expect((error as ApiError).repo).toBe("");
+      expect((error as ApiError).repos).toEqual([]);
+      expect((error as ApiError).reasons).toEqual([]);
       // Go のエラー文(パス)を画面に出さない
       expect((error as ApiError).message).toBe("予期しないエラーが起きました");
       // 元の拒否の値は調べるために cause に残す
@@ -83,12 +123,16 @@ describe("createApi", () => {
     ]);
     vi.mocked(Service.CreateTask).mockResolvedValue(task);
     vi.mocked(Service.Timeline).mockResolvedValue([
-      { kind: "work", at: "", role: "", text: "", requestId: "", toolName: "", input: "", permission: "", tools: null, questions: null },
+      { kind: "work", at: "", role: "", text: "", from: "", to: "", outgoing: false, requestId: "", toolName: "", input: "", permission: "", failure: "", tools: null, questions: null },
       {
         kind: "question",
         at: "",
         role: "",
         text: "",
+        from: "",
+        to: "",
+        outgoing: false,
+        failure: "",
         requestId: "q1",
         toolName: "AskUserQuestion",
         input: "",

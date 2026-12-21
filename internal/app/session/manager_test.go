@@ -43,6 +43,7 @@ type env struct {
 	cli   *sessiontest.Adapter
 	store *sessiontest.AgentStore
 	tl    *sessiontest.Timeline
+	box   *sessiontest.Outbox
 	rec   *apptest.Recorder
 	term  *sessiontest.Terminal
 	id    agent.ID
@@ -70,11 +71,17 @@ func newTask(name, sid string) task.Task {
 
 func newEnv(t *testing.T, sid string) *env {
 	t.Helper()
-	tk := newTask("tsumugi", sid)
+	return newEnvWith(t, newTask("tsumugi", sid))
+}
+
+// newEnvWith は tk を持つ環境を作る。id と a は tk の最初のエージェント。
+func newEnvWith(t *testing.T, tk task.Task) *env {
+	t.Helper()
 	e := &env{
 		cli:   &sessiontest.Adapter{},
 		store: sessiontest.NewAgentStore(tk),
 		tl:    sessiontest.NewTimeline(),
+		box:   sessiontest.NewOutbox(),
 		rec:   &apptest.Recorder{},
 		term:  &sessiontest.Terminal{},
 		id:    tk.Agents[0].ID,
@@ -84,6 +91,7 @@ func newEnv(t *testing.T, sid string) *env {
 		CLI:       e.cli,
 		Agents:    e.store,
 		Timeline:  e.tl,
+		Outbox:    e.box,
 		Publisher: e.rec,
 		Terminal:  e.term,
 		Spec: func(_ task.Task, a agent.Agent) session.StartOptions {
@@ -603,5 +611,40 @@ func TestStopAll(t *testing.T) {
 	// 止めたものに Stop を呼んでもよい(task.Service.Close が呼ぶ)
 	if err := e.m.Stop(context.Background(), e.id); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// オーケストレーターの会話は BuildOrchestrator で組む: 利用者がエージェントに書いた文の写しは出ない。
+func TestTimelineOfOrchestrator(t *testing.T) {
+	ws := workspace.Open(must(workspace.NewName("alpha")), must(fspath.NewAbs("/ws/alpha")), nil)
+	br := must(branch.NewName("fix-login"))
+	o := agent.NewOrchestrator(agent.NewID(), task.DirFor(ws, br))
+	tk := task.CreateOrchestrated(task.NewID(), ws, br, o, nil)
+	tk.Agents = []agent.Agent{newTask("tsumugi", "").Agents[0]}
+	e := newEnvWith(t, tk)
+	ctx := context.Background()
+	for _, ev := range []timeline.Event{
+		{Kind: timeline.KindMessage, Role: timeline.RoleUser, To: "tsumugi", Text: "止めて"},
+		{Kind: timeline.KindMessage, Role: timeline.RoleUser, Text: "まとめて"},
+	} {
+		if err := e.tl.Append(ctx, o.ID, ev); err != nil {
+			t.Fatal(err)
+		}
+	}
+	items, err := e.m.Timeline(ctx, o.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 1 || items[0].Text != "まとめて" {
+		t.Fatalf("写しは出ず、利用者の発言だけが残るはず: %+v", items)
+	}
+}
+
+// タスクを閉じたあとに画面が取り直しても、消えたエージェントの会話は空で返す(記録も消えているので、エラーの画面を出さない)。
+func TestTimelineOfRemovedAgentIsEmpty(t *testing.T) {
+	e := newEnv(t, "")
+	items, err := e.m.Timeline(context.Background(), agent.NewID())
+	if err != nil || len(items) != 0 {
+		t.Fatalf("空で返すはず: %+v, %v", items, err)
 	}
 }

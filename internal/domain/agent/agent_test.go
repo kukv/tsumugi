@@ -9,6 +9,7 @@ import (
 	"github.com/kukv/tsumugi/internal/domain/branch"
 	"github.com/kukv/tsumugi/internal/domain/fspath"
 	"github.com/kukv/tsumugi/internal/domain/repo"
+	"github.com/kukv/tsumugi/internal/domain/timeline"
 )
 
 func TestAgentSession(t *testing.T) {
@@ -70,5 +71,35 @@ func TestStatusPredicates(t *testing.T) {
 		if p, err := agent.ParseStatus(string(c.s)); err != nil || p != c.s {
 			t.Errorf("ParseStatus(%q) = %v, %v", c.s, p, err)
 		}
+	}
+}
+
+func mustAbs(t *testing.T, raw string) fspath.Abs {
+	t.Helper()
+	p, err := fspath.NewAbs(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func TestParseRole(t *testing.T) {
+	for raw, want := range map[string]agent.Role{"": agent.RoleAgent, "agent": agent.RoleAgent, "orchestrator": agent.RoleOrchestrator} {
+		if got, err := agent.ParseRole(raw); err != nil || got != want {
+			t.Errorf("ParseRole(%q) = %q, %v", raw, got, err)
+		}
+	}
+	if _, err := agent.ParseRole("boss"); !errors.Is(err, domain.ErrValidation) {
+		t.Errorf("err = %v, want ErrValidation", err)
+	}
+}
+
+func TestNewOrchestrator(t *testing.T) {
+	o := agent.NewOrchestrator(agent.NewID(), mustAbs(t, "/ws/a/tasks/x"))
+	if !o.Role.IsOrchestrator() || o.Name != agent.OrchestratorName() || o.Worktree.String() != "/ws/a/tasks/x" {
+		t.Fatalf("orchestrator = %+v", o)
+	}
+	if agent.OrchestratorName().String() != timeline.FromOrchestrator {
+		t.Fatalf("OrchestratorName = %q, want %q", agent.OrchestratorName(), timeline.FromOrchestrator)
 	}
 }

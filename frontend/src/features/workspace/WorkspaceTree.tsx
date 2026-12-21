@@ -7,18 +7,19 @@ import { ErrorState } from "../../ui/ErrorState";
 import { Spinner } from "../../ui/Spinner";
 import { StatusDot } from "../../ui/StatusDot";
 import { TreeItem } from "../../ui/TreeItem";
-import { statusLabel } from "./agentStatus";
+import { agentLabel, statusLabel } from "./agentStatus";
 import { useTree } from "./useTree";
 
 type Props = {
   selectedAgentId: string | null;
-  // タスクを押したときは、そのタスクの最初のエージェント(ソロなら唯一のエージェント)を選ぶ
+  // タスクを押したときは、そのタスクの最初のエージェント(オーケストレーターのいるタスクならオーケストレーター、ソロなら唯一のエージェント)を選ぶ
   onSelect: (task: TaskView, agent: AgentView | null) => void;
   onNewTask: () => void;
   onNewWorkspace: () => void;
 };
 
-// 左のツリー。ワークスペース → タスク → エージェント。下に作るボタン
+// 左のツリー。ワークスペース → タスク → エージェント。下に作るボタン。
+// オーケストレーターのいるタスクでは、Go が agents の先頭にオーケストレーターを置くので、その順に並べる
 export function WorkspaceTree({ selectedAgentId, onSelect, onNewTask, onNewWorkspace }: Props) {
   const tree = useTree();
   // たたんだワークスペースの名前。初めは全部開いておく
@@ -68,7 +69,7 @@ export function WorkspaceTree({ selectedAgentId, onSelect, onNewTask, onNewWorks
                           <li key={agent.id}>
                             <TreeItem
                               depth={2}
-                              label={agent.name}
+                              label={agentLabel(agent)}
                               marker={<StatusDot status={agent.status} />}
                               note={statusLabel(agent.status)}
                               noteTone={agent.status === "waiting" ? "waiting" : "sub"}

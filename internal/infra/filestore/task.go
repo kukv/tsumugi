@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/kukv/tsumugi/internal/app/session"
 	apptask "github.com/kukv/tsumugi/internal/app/task"
 	"github.com/kukv/tsumugi/internal/domain"
 	"github.com/kukv/tsumugi/internal/domain/agent"
@@ -15,7 +16,10 @@ import (
 	"github.com/kukv/tsumugi/internal/domain/workspace"
 )
 
-var _ apptask.Repository = (*TaskRepository)(nil)
+var (
+	_ apptask.Repository = (*TaskRepository)(nil)
+	_ session.AgentStore = (*TaskRepository)(nil)
+)
 
 type taskRow struct {
 	ID        string     `json:"id"`
@@ -24,10 +28,15 @@ type taskRow struct {
 	Dir       string     `json:"dir"`
 	Mode      string     `json:"mode"`
 	Agents    []agentRow `json:"agents"`
+	// Orchestrator と Checkouts はオーケストレーターのいるタスクだけが持つ(ソロは前段の形のまま)。
+	Orchestrator *agentRow     `json:"orchestrator,omitempty"`
+	Checkouts    []checkoutRow `json:"checkouts,omitempty"`
 }
 
+// agentRow の Role は前段の state.json には無い。読むときは必ず agent.ParseRole を通す(空はエージェント)。
 type agentRow struct {
 	ID        string `json:"id"`
+	Role      string `json:"role,omitempty"`
 	Name      string `json:"name"`
 	Repo      string `json:"repo"`
 	RepoDir   string `json:"repoDir"`
@@ -37,24 +46,20 @@ type agentRow struct {
 	SessionID string `json:"sessionId,omitempty"`
 }
 
+type checkoutRow struct {
+	Name     string `json:"name"`
+	Repo     string `json:"repo"`
+	RepoDir  string `json:"repoDir"`
+	Worktree string `json:"worktree"`
+	Base     string `json:"base"`
+}
+
 func newTaskRow(t task.Task) taskRow {
 	agents := make([]agentRow, 0, len(t.Agents))
 	for _, a := range t.Agents {
-		row := agentRow{
-			ID:       a.ID.String(),
-			Name:     a.Name.String(),
-			Repo:     a.Repo.String(),
-			RepoDir:  a.RepoDir.String(),
-			Worktree: a.Worktree.String(),
-			Branch:   a.Branch.String(),
-			Base:     a.Base.String(),
-		}
-		if sid, ok := a.Session(); ok {
-			row.SessionID = sid.String()
-		}
-		agents = append(agents, row)
+		agents = append(agents, newAgentRow(a))
 	}
-	return taskRow{
+	row := taskRow{
 		ID:        t.ID.String(),
 		Workspace: t.Workspace.String(),
 		Name:      t.Name.String(),
@@ -62,6 +67,40 @@ func newTaskRow(t task.Task) taskRow {
 		Mode:      string(t.Mode),
 		Agents:    agents,
 	}
+	if t.IsOrchestrated() {
+		o := newAgentRow(t.Orchestrator)
+		row.Orchestrator = &o
+	}
+	for _, c := range t.Checkouts {
+		row.Checkouts = append(row.Checkouts, checkoutRow{
+			Name:     c.Name.String(),
+			Repo:     c.Repo.String(),
+			RepoDir:  c.RepoDir.String(),
+			Worktree: c.Worktree.String(),
+			Base:     c.Base.String(),
+		})
+	}
+	return row
+}
+
+// newAgentRow はオーケストレーターならリポとブランチを書かない(ゼロ値の repo.Path は "//" になるため)。
+func newAgentRow(a agent.Agent) agentRow {
+	row := agentRow{
+		ID:       a.ID.String(),
+		Role:     string(a.Role),
+		Name:     a.Name.String(),
+		Worktree: a.Worktree.String(),
+	}
+	if !a.Role.IsOrchestrator() {
+		row.Repo = a.Repo.String()
+		row.RepoDir = a.RepoDir.String()
+		row.Branch = a.Branch.String()
+		row.Base = a.Base.String()
+	}
+	if sid, ok := a.Session(); ok {
+		row.SessionID = sid.String()
+	}
+	return row
 }
 
 func (r taskRow) toDomain() (task.Task, error) {
@@ -93,7 +132,20 @@ func (r taskRow) toDomain() (task.Task, error) {
 		}
 		agents = append(agents, a)
 	}
-	return task.Task{ID: id, Workspace: ws, Name: name, Dir: dir, Mode: mode, Agents: agents}, nil
+	t := task.Task{ID: id, Workspace: ws, Name: name, Dir: dir, Mode: mode, Agents: agents}
+	if r.Orchestrator != nil {
+		if t.Orchestrator, err = r.Orchestrator.toDomain(); err != nil {
+			return task.Task{}, err
+		}
+	}
+	for _, cr := range r.Checkouts {
+		c, err := cr.toDomain()
+		if err != nil {
+			return task.Task{}, err
+		}
+		t.Checkouts = append(t.Checkouts, c)
+	}
+	return t, nil
 }
 
 func (r agentRow) toDomain() (agent.Agent, error) {
@@ -101,15 +153,7 @@ func (r agentRow) toDomain() (agent.Agent, error) {
 	if err != nil {
 		return agent.Agent{}, err
 	}
-	name, err := agent.NewName(r.Name)
-	if err != nil {
-		return agent.Agent{}, err
-	}
-	rp, err := repo.NewPath(r.Repo)
-	if err != nil {
-		return agent.Agent{}, err
-	}
-	repoDir, err := fspath.NewAbs(r.RepoDir)
+	role, err := agent.ParseRole(r.Role)
 	if err != nil {
 		return agent.Agent{}, err
 	}
@@ -117,15 +161,32 @@ func (r agentRow) toDomain() (agent.Agent, error) {
 	if err != nil {
 		return agent.Agent{}, err
 	}
-	br, err := branch.NewName(r.Branch)
-	if err != nil {
-		return agent.Agent{}, err
+	var a agent.Agent
+	if role.IsOrchestrator() {
+		a = agent.NewOrchestrator(id, worktree)
+	} else {
+		name, err := agent.NewName(r.Name)
+		if err != nil {
+			return agent.Agent{}, err
+		}
+		rp, err := repo.NewPath(r.Repo)
+		if err != nil {
+			return agent.Agent{}, err
+		}
+		repoDir, err := fspath.NewAbs(r.RepoDir)
+		if err != nil {
+			return agent.Agent{}, err
+		}
+		br, err := branch.NewName(r.Branch)
+		if err != nil {
+			return agent.Agent{}, err
+		}
+		base, err := branch.NewName(r.Base)
+		if err != nil {
+			return agent.Agent{}, err
+		}
+		a = agent.New(id, name, rp, repoDir, worktree, br, base)
 	}
-	base, err := branch.NewName(r.Base)
-	if err != nil {
-		return agent.Agent{}, err
-	}
-	a := agent.New(id, name, rp, repoDir, worktree, br, base)
 	if r.SessionID != "" {
 		sid, err := agent.NewSessionID(r.SessionID)
 		if err != nil {
@@ -134,6 +195,30 @@ func (r agentRow) toDomain() (agent.Agent, error) {
 		a = a.WithSession(sid)
 	}
 	return a, nil
+}
+
+func (r checkoutRow) toDomain() (task.Checkout, error) {
+	name, err := agent.NewName(r.Name)
+	if err != nil {
+		return task.Checkout{}, err
+	}
+	rp, err := repo.NewPath(r.Repo)
+	if err != nil {
+		return task.Checkout{}, err
+	}
+	repoDir, err := fspath.NewAbs(r.RepoDir)
+	if err != nil {
+		return task.Checkout{}, err
+	}
+	worktree, err := fspath.NewAbs(r.Worktree)
+	if err != nil {
+		return task.Checkout{}, err
+	}
+	base, err := branch.NewName(r.Base)
+	if err != nil {
+		return task.Checkout{}, err
+	}
+	return task.Checkout{Name: name, Repo: rp, RepoDir: repoDir, Worktree: worktree, Base: base}, nil
 }
 
 // TaskRepository は app/task.Repository の実装。
@@ -163,6 +248,9 @@ func (r *TaskRepository) Find(_ context.Context, id task.ID) (task.Task, error) 
 
 func (r *TaskRepository) FindByAgent(_ context.Context, id agent.ID) (task.Task, error) {
 	return r.findRow(func(row taskRow) bool {
+		if row.Orchestrator != nil && row.Orchestrator.ID == id.String() {
+			return true
+		}
 		return slices.ContainsFunc(row.Agents, func(a agentRow) bool { return a.ID == id.String() })
 	}, fmt.Errorf("%w: agent %s", domain.ErrNotFound, id))
 }
@@ -198,6 +286,34 @@ func (r *TaskRepository) Save(_ context.Context, t task.Task) error {
 		}
 		st.Tasks = append(st.Tasks, row)
 	})
+}
+
+// Update は id のタスクを読み、fn を当てて保存する。読んでから書くまで store の mutex を持ち続けるので、
+// 同時に呼ばれても互いの更新を失わない。fn がエラーを返したら何も書かずにそのエラーを返す。無い ID は ErrNotFound。
+// fn は mutex の中で呼ばれるため、fn から Store を呼ばない(止まる)。
+func (r *TaskRepository) Update(_ context.Context, id task.ID, fn func(task.Task) (task.Task, error)) (task.Task, error) {
+	var updated task.Task
+	err := r.store.tryUpdate(func(st *stateRow) error {
+		i := slices.IndexFunc(st.Tasks, func(row taskRow) bool { return row.ID == id.String() })
+		if i < 0 {
+			return fmt.Errorf("%w: task %s", domain.ErrNotFound, id)
+		}
+		cur, err := st.Tasks[i].toDomain()
+		if err != nil {
+			return corrupt("タスク "+st.Tasks[i].ID, err)
+		}
+		next, err := fn(cur)
+		if err != nil {
+			return err
+		}
+		st.Tasks[i] = newTaskRow(next)
+		updated = next
+		return nil
+	})
+	if err != nil {
+		return task.Task{}, err
+	}
+	return updated, nil
 }
 
 func (r *TaskRepository) Delete(_ context.Context, id task.ID) error {

@@ -14,7 +14,7 @@ linters:
   settings:
     depguard:
       # 層と依存方向(.claude/rules/go-architecture.md)を機械的に守らせる。
-      # desktop → app ← infra。domain はどの層からも参照してよい。
+      # desktop → app ← infra、wsapi → app。domain はどの層からも参照してよい。
       # テストは組み立てのために他の層を使ってよいので対象外にする。
       rules:
         # domain は domain 自身と標準ライブラリ・uuid 以外を import しない。
@@ -41,6 +41,12 @@ linters:
               desc: app は OS の場所を知らない。パスは main がコンストラクタで渡す
             - pkg: github.com/kukv/tsumugi/internal/hook
               desc: hook は別の入口で、app から呼ばない
+            - pkg: github.com/kukv/tsumugi/internal/mcp
+              desc: mcp は別の入口で、app から呼ばない
+            - pkg: github.com/kukv/tsumugi/internal/wsapi
+              desc: app はソケットの入口を知らない
+            - pkg: github.com/kukv/tsumugi/internal/wsproto
+              desc: app はソケットの JSON の形を知らない
             - pkg: github.com/wailsapp/wails
               desc: Wails の型は desktop と main.go に閉じ込める
         # infra は app の interface を実装する。画面との境界は知らない。
@@ -53,6 +59,10 @@ linters:
               desc: infra は画面との境界を知らない
             - pkg: github.com/kukv/tsumugi/internal/hook
               desc: hook は別の入口で、infra から呼ばない
+            - pkg: github.com/kukv/tsumugi/internal/mcp
+              desc: mcp は別の入口で、infra から呼ばない
+            - pkg: github.com/kukv/tsumugi/internal/wsapi
+              desc: infra はソケットの入口を知らない
             - pkg: github.com/wailsapp/wails
               desc: Wails の型は desktop と main.go に閉じ込める
         # desktop は app を通す。実装を名指しするのは main.go だけ。
@@ -65,6 +75,35 @@ linters:
               desc: desktop は app を通す。実装を組むのは main.go だけ
             - pkg: github.com/kukv/tsumugi/internal/config
               desc: desktop は OS の場所を知らない。パスは main がコンストラクタで渡す
+        # wsapi は ws の MCP サーバーからの要求をソケットで受ける入口(desktop と同じ向き)。app を通す。
+        wsapi-layer:
+          list-mode: strict
+          files:
+            - "**/internal/wsapi/**"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/kukv/tsumugi/internal/app
+            - github.com/kukv/tsumugi/internal/domain
+            - github.com/kukv/tsumugi/internal/wsproto
+        # wsproto はソケットの JSON の形と呼び出し。wsapi と `tsumugi mcp` が共有するので標準ライブラリだけを使う。
+        wsproto-layer:
+          list-mode: strict
+          files:
+            - "**/internal/wsproto/**"
+            - "!$test"
+          allow:
+            - $gostd
+        # mcp(`tsumugi mcp`)は同梱プラグインの MCP サーバー ws の入口。道具の呼び出しを wsproto でアプリに中継するだけ。
+        mcp-layer:
+          list-mode: strict
+          files:
+            - "**/internal/mcp/**"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/kukv/tsumugi/internal/wsproto
+            - github.com/modelcontextprotocol/go-sdk
         # hook(`tsumugi hook`)は domain の判定だけを使う入口。
         hook-layer:
           files:
@@ -94,6 +133,8 @@ linters:
             - pkg: github.com/kukv/tsumugi/internal/desktop
               desc: config は domain 以外のパッケージに依存しない
             - pkg: github.com/kukv/tsumugi/internal/hook
+              desc: config は domain 以外のパッケージに依存しない
+            - pkg: github.com/kukv/tsumugi/internal/mcp
               desc: config は domain 以外のパッケージに依存しない
   exclusions:
     generated: lax

@@ -36,7 +36,7 @@ paths:
 
 ### Wails のイベント
 
-- 画面への通知は `desktop.Publisher`(`app.Publisher` の実装)だけが出す。`AgentEventAppended` → `agent:event` に `{agentId, kind}`、`AgentStatusChanged` → `agent:status` に `{agentId, status}`。
+- 画面への通知は `desktop.Publisher`(`app.Publisher` の実装)だけが出す。`AgentEventAppended` → `agent:event` に `{agentId, kind}`、`AgentStatusChanged` → `agent:status` に `{agentId, status}`、`TaskChanged`(`ws_spawn` でエージェントが増えた)→ `task:changed` に `{taskId}`(画面はツリーを取り直す)。
 - イベントには ID と種類だけを載せ、中身は載せない。画面はクエリを無効化して取り直す(時系列の組み立てを Go の `timeline.Build` の 1 か所に保つため)。
 
 ## Why

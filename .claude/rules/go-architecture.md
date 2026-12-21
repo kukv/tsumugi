@@ -17,9 +17,9 @@ Go の層と依存方向、サービス・イベント発行・Repository と外
 ### 層と依存方向
 
 ```
-desktop(Wails のサービス・画面向けの型・エラー変換・Wails のイベント発行)
-  │
-  ▼
+desktop(Wails のサービス・画面向けの型・エラー変換・Wails のイベント発行)   wsapi(ws の MCP サーバーからの要求を Unix ソケットで受ける入口)
+  │                                                                          │
+  ▼                                                                          ▼
 app(ユースケース = Service / session.Manager、Repository / 外部境界の interface、Event / Publisher)
   ▲
   │
@@ -28,13 +28,18 @@ infra(filestore = state.json と events/*.jsonl、git = git と gh、ghq、works
 domain(集約・値オブジェクト・ドメインエラー・フックの判定 guard)← どの層からも参照してよい
 config(OS ごとの場所 = AppSupportDir / WorkspacesRoot)← main と infra が参照する
 hook(`tsumugi hook` の入口)→ domain/guard だけを使う
+mcp(`tsumugi mcp` = 同梱プラグインの MCP サーバー ws の入口)→ wsproto と go-sdk だけを使う
+wsproto(ソケットの JSON の形と `Call`)← wsapi と ws の MCP サーバー(`tsumugi mcp`)が共有する。標準ライブラリだけを使う
 ```
 
-- 依存は `desktop → app ← infra`。`domain` は `domain` 自身と標準ライブラリ・`github.com/google/uuid` 以外を import しない。`app` は `domain` と `app` だけを import する。
-- `app` は `infra` / `desktop` / `config` / `hook` を import しない。`desktop` は `infra` と `config` を import しない(実装を名指しするのは `main.go` だけ)。`infra` は `desktop` と `hook` を import しない。
+- 依存は `desktop → app ← infra`、`wsapi → app`。`domain` は `domain` 自身と標準ライブラリ・`github.com/google/uuid` 以外を import しない。`app` は `domain` と `app` だけを import する。
+- `app` は `infra` / `desktop` / `config` / `hook` / `mcp` を import しない。`desktop` は `infra` と `config` を import しない(実装を名指しするのは `main.go` だけ)。`infra` は `desktop` と `hook` と `mcp` を import しない。
 - Wails(`github.com/wailsapp/wails`)を import するのは `desktop` と `main.go` だけ。
 - `config` は `domain` の値オブジェクト(`fspath.Abs`)だけを使う葉。OS によって変わる部分(パス、ターミナルで開く、ログインシェル)は `config` と `infra/*` の内側にまとめ、Mac 用だけを作る。
+- `wsapi` は `desktop` と同じ向きの入口で、`app`・`domain`・`wsproto` だけを import する。1 回の接続で JSON の要求を 1 行読み、`orchestration.Service` を呼び、JSON の応答を 1 行書く。呼び出し元は要求の `agent`(`WS_AGENT_ID`)で名乗り、役割はアプリが自分の記録から引く(`WS_ROLE` を信じない)。エラーは理由を見せるために `err.Error()` をそのまま返す(`ws_msg` の `session.ErrQueued` だけは受け付けたと答え、送り直さないよう `Note` で伝える。宛先がターミナルで操作中の `session.ErrQueuedInTerminal` は、アプリに戻ったときに届くと伝える)。`app` と `infra` は `wsapi` を import しない(`app` は `wsproto` も import しない)。
+- `wsproto` は標準ライブラリだけを import する(`wsapi` と `tsumugi mcp` の両方から使うため)。
 - `hook` は PreToolUse フックとして Claude Code から呼ばれる別の入口。stdin の JSON を `guard.Request` にして `guard.Decide` を呼び、拒否のときだけ stdout に書く。判定そのものは `domain/guard` に置く。`main.go` は引数が `hook` なら Wails の初期化より前に `hook.Run` へ振り分ける。
+- `mcp` は同梱プラグインの `.mcp.json` から `/bin/sh -c 'exec "$TSUMUGI_BIN" mcp'` で起動される MCP サーバー ws の、もう 1 つの別の入口。`wsproto`・`github.com/modelcontextprotocol/go-sdk`・標準ライブラリだけを import する。stdin / stdout で MCP を話し、道具(`ws_msg` / `ws_ls`、`WS_ROLE=orchestrator` のときだけ `ws_spawn`)の呼び出しを `WS_SOCKET` に `wsproto.Call` で中継する(`WS_AGENT_ID` で名乗る)。判定はアプリ(`wsapi` の先)に任せ、`OK false` は理由を載せたツールのエラー(`isError: true`)にする。stdout は MCP の通信路なので、ログは標準エラーにだけ出す。`main.go` は引数が `mcp` なら Wails の初期化より前に `mcp.Run` へ振り分ける。
 - 依存方向は `.golangci.yml` の depguard で検査する。層を足す・変えるときは depguard の設定も合わせて直す。
 
 ### Service(`app/<ctx>/service.go`)と Manager(`app/session/manager.go`)
@@ -62,13 +67,17 @@ hook(`tsumugi hook` の入口)→ domain/guard だけを使う
 | interface(app) | 実装 |
 |---|---|
 | `workspace.Repository` / `task.Repository` / `settings.Repository` / `session.TimelineRepository` | `infra/filestore`(`Store.Workspaces()` / `Tasks()` / `Settings()` / `Timeline()`) |
-| `task.WorkspaceFinder` / `session.AgentStore` / `task.TimelineDeleter` | `infra/filestore`(同じ Repository を渡す) |
+| `task.WorkspaceFinder` / `session.AgentStore` / `task.TimelineDeleter` / `task.OutboxDeleter` | `infra/filestore`(同じ Repository を渡す) |
 | `task.Git` | `infra/git`(`git.Git`。git と gh) |
 | `workspace.Ghq` | `infra/ghq`(`ghq.Ghq`) |
 | `workspace.Dirs` / `task.Dirs` | `infra/workspacedir`(`workspacedir.Dirs`) |
 | `session.Adapter` / `session.Process` | `infra/claude`(`claude.Adapter`。`claude -p` の stream-json) |
 | `session.Terminal` | `infra/terminal`(`terminal.CommandTerminal`) |
 | `task.Stopper` / `task.StatusReader` | `app/session`(`session.Manager`) |
+| `orchestration.Tasks` | `infra/filestore`(`Store.Tasks()`) |
+| `orchestration.Spawner` | `app/task`(`task.Service`) |
+| `orchestration.Sessions` | `app/session`(`session.Manager`) |
+| `wsapi.Handler` | `app/orchestration`(`orchestration.Service`) |
 | `app.Publisher` | `desktop.Publisher` |
 
 - 同梱プラグインの設置(`plugin.Install`)、ログインシェルの環境変数の取り込み(`shellenv.Import`)、CLI の版の確認(`claude.CheckVersion`)は起動時に `main.go` が直接呼ぶ。interface は置かない。
