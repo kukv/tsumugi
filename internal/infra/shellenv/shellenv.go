@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/exec"
 	"strings"
@@ -51,7 +52,7 @@ func LoginShellEnv(ctx context.Context, shell string) ([]string, error) {
 }
 
 // Import は $SHELL(空なら /bin/zsh)の環境変数を os.Setenv で取り込む。
-// 失敗したときや、結果に PATH が無いときは何もしない。
+// 失敗したときや、結果に PATH が無いときは、ログに残して何もしない。
 func Import(ctx context.Context) {
 	shell := os.Getenv("SHELL")
 	if shell == "" {
@@ -59,6 +60,7 @@ func Import(ctx context.Context) {
 	}
 	env, err := LoginShellEnv(ctx, shell)
 	if err != nil {
+		slog.Warn("ログインシェルの環境変数を取り込めません", "shell", shell, "err", err)
 		return
 	}
 	hasPath := false
@@ -68,6 +70,7 @@ func Import(ctx context.Context) {
 		}
 	}
 	if !hasPath {
+		slog.Warn("ログインシェルの環境変数に PATH が無いので取り込みません", "shell", shell)
 		return
 	}
 	for _, kv := range env {

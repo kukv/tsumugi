@@ -90,13 +90,16 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	store, err := filestore.Open(support)
+	// 起動を止めない問題は warnings に集めて画面の帯に出す(Finder から開いた .app は log.Fatal だと何も出さずに終わるため)
+	var warnings []string
+	store, warning, err := filestore.Open(support)
 	if err != nil {
 		return err
 	}
-	// ghq が無くても起動は止めない(Finder から開いた .app は log.Fatal だと何も出さずに終わるため)。
-	// 失敗したときの ghqRoot はゼロ値で、タスクの作成が ErrConflict になる。
-	var warnings []string
+	if warning != "" {
+		warnings = append(warnings, warning)
+	}
+	// ghq が無くても起動は止めない。失敗したときの ghqRoot はゼロ値で、タスクの作成が ErrConflict になる。
 	ghqRoot, err := ghq.Ghq{}.Root(ctx)
 	if err != nil {
 		warnings = append(warnings, "ghq が見つかりません。タスクを作るには ghq が必要です: "+err.Error())
@@ -150,7 +153,7 @@ func run() error {
 	// ghq が無いまま取り込むと、リポのリンクを拾えないまま取り込み済みになるので、見つかったときだけ取り込む
 	if !ghqRoot.IsZero() {
 		if err := workspaceService.ImportOnce(ctx); err != nil {
-			return err
+			warnings = append(warnings, "既存のワークスペースを取り込めませんでした。次の起動でもう一度試します: "+err.Error())
 		}
 	}
 	warnings = startupWarnings(ctx, warnings, pluginDir, support.Join("claude-plugin.manifest.json"))

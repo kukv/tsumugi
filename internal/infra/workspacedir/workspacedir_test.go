@@ -154,3 +154,26 @@ func TestScanWithoutGhqRoot(t *testing.T) {
 		t.Fatalf("got %+v %v", got, err)
 	}
 }
+
+func TestScanSkipsUnreadableWorkspace(t *testing.T) {
+	root := t.TempDir()
+	mkdir(t, filepath.Join(root, "ok"))
+	locked := filepath.Join(root, "locked")
+	mkdir(t, locked)
+	if err := os.Chmod(locked, 0o000); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(locked, 0o755) }) //nolint:gosec // TempDir を消せるよう戻す
+	if _, err := os.ReadDir(locked); err == nil {
+		t.Skip("権限で読めなくできない(root で動いている)")
+	}
+
+	d := Dirs{Root: abs(t, root), GhqRoot: abs(t, t.TempDir())}
+	got, err := d.Scan(context.Background())
+	if err != nil {
+		t.Fatalf("読めないワークスペースで止まった: %v", err)
+	}
+	if len(got) != 1 || got[0].Name.String() != "ok" {
+		t.Fatalf("got %+v", got)
+	}
+}

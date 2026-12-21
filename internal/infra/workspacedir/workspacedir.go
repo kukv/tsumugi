@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -30,6 +31,7 @@ var (
 
 // Scan は Root 直下の各ディレクトリをワークスペースとして返す。
 // 中のシンボリックリンクの実パスが GhqRoot の実パスの下にあれば、そのリポジトリを Repos に入れる。
+// 中を読めないディレクトリは、ログに残して飛ばす(1 つのために起動を止めない)。
 func (d Dirs) Scan(_ context.Context) ([]workspace.Workspace, error) {
 	workspaces := []workspace.Workspace{}
 	entries, err := os.ReadDir(d.Root.String())
@@ -56,7 +58,8 @@ func (d Dirs) Scan(_ context.Context) ([]workspace.Workspace, error) {
 		var repos []repo.Path // GhqRoot が無ければ Repos は空
 		if hasGhq {
 			if repos, err = scanRepos(dir, ghqReal); err != nil {
-				return nil, err
+				slog.Warn("ワークスペースのディレクトリを読めないので飛ばします", "dir", dir.String(), "err", err)
+				continue
 			}
 		}
 		workspaces = append(workspaces, workspace.Open(name, dir, repos))

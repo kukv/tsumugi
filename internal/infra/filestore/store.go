@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"sync"
+	"time"
 
 	"github.com/kukv/tsumugi/internal/domain/fspath"
 )
@@ -34,26 +35,42 @@ type Store struct {
 }
 
 // Open は dir の state.json を読む。なければ空の状態で始める(保存は最初の Save まで行わない)。
-func Open(dir fspath.Abs) (*Store, error) {
+// 読めないか壊れていれば state.json.broken-<UTC の時刻> に退避して空の状態で始め、利用者に見せる warning を返す
+// (Finder から開いた .app はエラーで止まると何も出さずに終わるため)。
+func Open(dir fspath.Abs) (s *Store, warning string, err error) {
 	if err := os.MkdirAll(dir.String(), dirPerm); err != nil {
-		return nil, fmt.Errorf("状態の置き場を作れません: %w", err)
+		return nil, "", fmt.Errorf("状態の置き場を作れません: %w", err)
 	}
-	s := &Store{dir: dir}
-	b, err := os.ReadFile(s.statePath().String())
+	s = &Store{dir: dir, state: stateRow{Version: 1}}
+	state, err := readState(s.statePath())
 	switch {
 	case errors.Is(err, os.ErrNotExist):
-		s.state = stateRow{Version: 1}
+		return s, "", nil
 	case err != nil:
-		return nil, fmt.Errorf("state.json を読めません: %w", err)
-	default:
-		if err := json.Unmarshal(b, &s.state); err != nil {
-			return nil, fmt.Errorf("state.json を読めません: %w", err)
+		aside := s.statePath().String() + ".broken-" + time.Now().UTC().Format("20060102T150405Z")
+		if rerr := os.Rename(s.statePath().String(), aside); rerr != nil {
+			return nil, "", fmt.Errorf("%w(退避もできません: %v)", err, rerr)
 		}
-		if s.state.Version == 0 {
-			s.state.Version = 1
-		}
+		return s, "保存していた状態を読めなかったため、" + aside + " に退避して空の状態で起動しました", nil
 	}
-	return s, nil
+	if state.Version == 0 {
+		state.Version = 1
+	}
+	s.state = state
+	return s, "", nil
+}
+
+// readState は state.json を読む。無ければ os.ErrNotExist を包んだエラーを返す。
+func readState(path fspath.Abs) (stateRow, error) {
+	b, err := os.ReadFile(path.String())
+	if err != nil {
+		return stateRow{}, fmt.Errorf("state.json を読めません: %w", err)
+	}
+	var st stateRow
+	if err := json.Unmarshal(b, &st); err != nil {
+		return stateRow{}, fmt.Errorf("state.json を読めません: %w", err)
+	}
+	return st, nil
 }
 
 func (s *Store) Workspaces() *WorkspaceRepository { return &WorkspaceRepository{store: s} }

@@ -13,6 +13,7 @@ import (
 	"github.com/kukv/tsumugi/internal/domain/agent"
 	"github.com/kukv/tsumugi/internal/domain/settings"
 	"github.com/kukv/tsumugi/internal/domain/task"
+	"github.com/kukv/tsumugi/internal/infra/filestore"
 )
 
 func TestTaskRoundTrip(t *testing.T) {
@@ -167,5 +168,51 @@ func TestCorruptRowIsNotNotFound(t *testing.T) {
 	}
 	if _, err := s.Tasks().List(ctx); err == nil {
 		t.Fatal("List が壊れた行を通した")
+	}
+}
+
+func TestOpenBrokenStateMovesItAside(t *testing.T) {
+	cases := map[string]func(t *testing.T, path string){
+		"壊れた JSON": func(t *testing.T, path string) {
+			if err := os.WriteFile(path, []byte("{not json"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"読めないファイル": func(t *testing.T, path string) {
+			if err := os.WriteFile(path, []byte("{}"), 0o000); err != nil {
+				t.Fatal(err)
+			}
+		},
+	}
+	for name, prepare := range cases {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			dir := t.TempDir()
+			path := filepath.Join(dir, "state.json")
+			prepare(t, path)
+
+			s, warning, err := filestore.Open(abs(t, dir))
+			if err != nil {
+				t.Fatal(err)
+			}
+			broken, err := filepath.Glob(filepath.Join(dir, "state.json.broken-*"))
+			if err != nil || len(broken) != 1 {
+				t.Fatalf("退避したファイル: %v %v", broken, err)
+			}
+			if want := "保存していた状態を読めなかったため、" + broken[0] + " に退避して空の状態で起動しました"; warning != want {
+				t.Fatalf("warning = %q, want %q", warning, want)
+			}
+			if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("state.json が残っている: %v", err)
+			}
+			list, err := s.Tasks().List(ctx)
+			if err != nil || len(list) != 0 {
+				t.Fatalf("空で始まるはず: %v %v", list, err)
+			}
+			// 空の状態で保存し直せる
+			if err := s.Tasks().Save(ctx, newTask(t)); err != nil {
+				t.Fatal(err)
+			}
+		})
 	}
 }

@@ -23,9 +23,12 @@ func abs(t *testing.T, raw string) fspath.Abs {
 
 func open(t *testing.T, dir fspath.Abs) *filestore.Store {
 	t.Helper()
-	s, err := filestore.Open(dir)
+	s, warning, err := filestore.Open(dir)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if warning != "" {
+		t.Fatalf("壊れていないのに警告が出た: %s", warning)
 	}
 	return s
 }
