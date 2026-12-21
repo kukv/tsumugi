@@ -434,8 +434,12 @@ func (m *Manager) Status(id agent.ID) agent.Status {
 
 // Timeline は記録を画面の項目に組む。いま待っている許可確認は pending、それ以外の未解決は expired になる。
 // オーケストレーターの会話は、エージェントとのやり取りを作業の行にして組む(timeline.BuildOrchestrator)。
+// タスクを閉じて消えたエージェントは、記録も消えているので空を返す(閉じた直後の取り直しでエラーを出さない)。
 func (m *Manager) Timeline(ctx context.Context, id agent.ID) ([]timeline.Item, error) {
 	_, a, err := m.find(ctx, id)
+	if errors.Is(err, domain.ErrNotFound) {
+		return []timeline.Item{}, nil
+	}
 	if err != nil {
 		return nil, err
 	}

@@ -142,13 +142,13 @@ function Timeline({ agent }: { agent: AgentView }) {
 type Sender = { author: string; to?: string; tone: "user" | "orchestrator" | "agent" };
 
 // メッセージの送り手と宛先の表示。user は from(空ならあなた)、assistant はこの会話の持ち主。
-// 宛先は、あなたがエージェントに書いた文と、ws_msg で送った文(assistant)にだけ付ける
+// 宛先は、エージェントが ws_msg で送った文(assistant)にだけ付ける
 function sender(agent: AgentView, item: ItemView): Sender {
-  const to = item.to === "" ? undefined : displayName(item.to);
   if (item.role !== "user") {
+    const to = item.to === "" ? undefined : displayName(item.to);
     return { author: agentLabel(agent), to, tone: agent.role === "orchestrator" ? "orchestrator" : "agent" };
   }
-  if (item.from === "") return { author: "あなた", to, tone: "user" };
+  if (item.from === "") return { author: "あなた", tone: "user" };
   return { author: displayName(item.from), tone: item.from === orchestratorName ? "orchestrator" : "agent" };
 }
 

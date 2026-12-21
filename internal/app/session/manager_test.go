@@ -639,3 +639,12 @@ func TestTimelineOfOrchestrator(t *testing.T) {
 		t.Fatalf("写しは出ず、利用者の発言だけが残るはず: %+v", items)
 	}
 }
+
+// タスクを閉じたあとに画面が取り直しても、消えたエージェントの会話は空で返す(記録も消えているので、エラーの画面を出さない)。
+func TestTimelineOfRemovedAgentIsEmpty(t *testing.T) {
+	e := newEnv(t, "")
+	items, err := e.m.Timeline(context.Background(), agent.NewID())
+	if err != nil || len(items) != 0 {
+		t.Fatalf("空で返すはず: %+v, %v", items, err)
+	}
+}

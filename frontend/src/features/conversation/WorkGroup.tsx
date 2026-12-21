@@ -10,16 +10,16 @@ function firstLine(output: string): string {
 }
 
 // Go がまとめた作業(道具の呼び出しの並び)。「▶ 作業 N 件 <要約>」でたたむ。
-// オーケストレーターの会話では、エージェントとのやり取りも行になる。送れなかったものは、たたんでいても件数を出す
+// オーケストレーターの会話では、エージェントとのやり取りも行になる。失敗したやり取り(作れなかった、送れなかった)は、たたんでいても件数を出す
 export function WorkGroup({ tools }: { tools: ToolView[] }) {
-  const failedSends = tools.filter((t) => t.peer !== "" && t.isError).length;
+  const failedRelays = tools.filter((t) => t.peer !== "" && t.isError).length;
   return (
     <Disclosure
       summary={
         <>
           <span className="shrink-0">作業 {tools.length} 件</span>
           <span className="min-w-0 truncate text-idle">{workSummary(tools)}</span>
-          {failedSends > 0 && <span className="ml-auto shrink-0 text-danger">送れなかったメッセージ {failedSends} 件</span>}
+          {failedRelays > 0 && <span className="ml-auto shrink-0 text-danger">失敗 {failedRelays} 件</span>}
         </>
       }
     >
