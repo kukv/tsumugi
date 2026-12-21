@@ -64,7 +64,7 @@ type entry struct {
 	proc    Process            // 動いていなければ nil
 	done    chan struct{}      // proc の記録を読み終えたら閉じる
 	pending map[string]request // 待っている許可確認の RequestID → 届いた確認
-	retired bool               // 閉じている途中。Send と Deliver を断り、起動しない
+	retired bool               // 閉じている途中。Send・Deliver・OpenInTerminal を断り、起動しない
 }
 
 // request は待っている許可確認の、返事に要る中身。
@@ -169,9 +169,13 @@ func (m *Manager) startAndFlush(ctx context.Context, id agent.ID, e *entry, t ta
 }
 
 // advance はメッセージを送る前に状態を進める。送った直後に届く turn_end の idle を、あとから上書きしないため。
+// 許可確認を待っているあいだは waiting のままにする(画面の返事待ちを消さないため)。
 func (m *Manager) advance(id agent.ID, e *entry) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	if len(e.pending) > 0 {
+		return
+	}
 	m.setStatusLocked(id, e, e.status.Next(timeline.KindMessage))
 }
 
@@ -296,12 +300,15 @@ func (m *Manager) resolve(ctx context.Context, id agent.ID, e *entry, ev timelin
 	return nil
 }
 
-// OpenInTerminal はプロセスを止め、利用者のターミナルで同じセッションを開く。セッション ID がなければ ErrConflict。
+// OpenInTerminal はプロセスを止め、利用者のターミナルで同じセッションを開く。セッション ID がないときと、閉じている途中は ErrConflict。
 func (m *Manager) OpenInTerminal(ctx context.Context, id agent.ID) error {
 	e := m.entry(id)
 	e.op.Lock()
 	defer e.op.Unlock()
 
+	if e.isRetired() {
+		return errRetired
+	}
 	_, a, err := m.find(ctx, id)
 	if err != nil {
 		return err
@@ -365,7 +372,7 @@ func (m *Manager) Stop(_ context.Context, id agent.ID) error {
 	return e.stop()
 }
 
-// Retire はプロセスを止め、以後の Send と Deliver を ErrConflict で断る(タスクを閉じる途中に、起こさないため)。
+// Retire はプロセスを止め、以後の Send・Deliver・OpenInTerminal を ErrConflict で断る(タスクを閉じる途中に、起こさないため)。
 // 止めるのに失敗しても断ったままにする。閉じるのをやめるときは Reinstate で戻す。
 func (m *Manager) Retire(_ context.Context, id agent.ID) error {
 	e := m.entry(id)

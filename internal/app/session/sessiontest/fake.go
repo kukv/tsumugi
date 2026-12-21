@@ -72,6 +72,7 @@ type Process struct {
 
 	mu         sync.Mutex
 	sendErr    error
+	sendOK     int // sendErr があるとき、まだ通す回数
 	sent       []string
 	interrupts int
 	responses  []Response
@@ -106,18 +107,21 @@ func (p *Process) Close() {
 	})
 }
 
-// FailSend は以後の SendUser が err を返すようにする(何も送らない)。nil で元に戻す。
-func (p *Process) FailSend(err error) {
+// FailSend は以後の SendUser を after 回だけ通し、そのあとは err を返すようにする(何も送らない)。err が nil なら元に戻す。
+func (p *Process) FailSend(after int, err error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.sendErr = err
+	p.sendOK, p.sendErr = after, err
 }
 
 func (p *Process) SendUser(text string) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.sendErr != nil {
-		return p.sendErr
+		if p.sendOK == 0 {
+			return p.sendErr
+		}
+		p.sendOK--
 	}
 	p.sent = append(p.sent, text)
 	return nil

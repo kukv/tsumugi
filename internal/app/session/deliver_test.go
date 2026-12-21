@@ -122,7 +122,7 @@ func TestDeliverKeepsQueueWhenSendFails(t *testing.T) {
 	e.send(t, "hello")
 	p := e.cli.Last()
 	boom := errors.New("broken pipe")
-	p.FailSend(boom)
+	p.FailSend(0, boom)
 
 	if err := e.m.Deliver(context.Background(), e.id, fromEvent("orchestrator", "届かない")); !errors.Is(err, boom) {
 		t.Fatalf("err = %v", err)
@@ -132,7 +132,7 @@ func TestDeliverKeepsQueueWhenSendFails(t *testing.T) {
 	}
 
 	// 送れるようになったら、次に送るときに先に流れる
-	p.FailSend(nil)
+	p.FailSend(0, nil)
 	e.send(t, "again")
 	want := []string{"hello", "［orchestrator より］届かない", "again"}
 	if got := p.Sent(); !slices.Equal(got, want) {
@@ -140,6 +140,70 @@ func TestDeliverKeepsQueueWhenSendFails(t *testing.T) {
 	}
 	if q := e.queued(t); len(q) != 0 {
 		t.Fatalf("queued = %+v", q)
+	}
+}
+
+func TestFlushStopsAtFailure(t *testing.T) {
+	e := newEnv(t, "s1")
+	e.send(t, "hello")
+	p := e.cli.Last()
+	for _, text := range []string{"一つ目", "二つ目", "三つ目"} {
+		if err := e.box.Push(context.Background(), e.id, fromEvent("orchestrator", text)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	boom := errors.New("broken pipe")
+	p.FailSend(1, boom)
+
+	if err := e.m.Send(context.Background(), e.id, "next"); !errors.Is(err, boom) {
+		t.Fatalf("err = %v", err)
+	}
+	if got := p.Sent(); !slices.Equal(got, []string{"hello", "［orchestrator より］一つ目"}) {
+		t.Fatalf("sent = %v", got)
+	}
+	// 送れた 1 件だけ外し、送れなかった分から後ろは溜めたまま
+	if q := e.queued(t); len(q) != 2 || q[0].Text != "二つ目" || q[1].Text != "三つ目" {
+		t.Fatalf("queued = %+v", q)
+	}
+}
+
+func TestDeliverWhileWaitingKeepsWaiting(t *testing.T) {
+	e := newEnv(t, "s1")
+	e.send(t, "push")
+	p := e.cli.Last()
+	p.Emit(permissionEvent("r1"))
+	e.waitStatus(t, agent.StatusWaiting)
+
+	e.deliver(t, fromEvent("orchestrator", "途中の指示"))
+	if got := p.Sent(); !slices.Equal(got, []string{"push", "［orchestrator より］途中の指示"}) {
+		t.Fatalf("sent = %v", got)
+	}
+	// 許可確認はまだ待っているので、返事待ちのまま
+	if st := e.m.Status(e.id); !st.IsWaiting() {
+		t.Fatalf("status = %s", st)
+	}
+
+	if err := e.m.RespondPermission(context.Background(), e.id, "r1", true); err != nil {
+		t.Fatal(err)
+	}
+	if st := e.m.Status(e.id); !st.IsWorking() {
+		t.Fatalf("status = %s", st)
+	}
+}
+
+func TestRetiredRefusesOpenInTerminal(t *testing.T) {
+	e := newEnv(t, "s1")
+	if err := e.m.Retire(context.Background(), e.id); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.m.OpenInTerminal(context.Background(), e.id); !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("err = %v", err)
+	}
+	if opens := e.term.Opens(); len(opens) != 0 {
+		t.Fatalf("opens = %+v", opens)
+	}
+	if st := e.m.Status(e.id); !st.IsStopped() {
+		t.Fatalf("status = %s", st)
 	}
 }
 
