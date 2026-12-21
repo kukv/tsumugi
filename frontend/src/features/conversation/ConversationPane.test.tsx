@@ -12,6 +12,7 @@ import {
   sampleTeamAgent,
   sampleTeamTask,
   sampleTimeline,
+  sampleNoticeTimeline,
 } from "../../testing/samples";
 import { ConversationHeader, ConversationPane } from "./ConversationPane";
 
@@ -168,6 +169,17 @@ test("ソロの会話では、あなたの発言が右、エージェントの�
 
   expect(await sideOf("あなた", "redirect_uris に末尾スラッシュ付きの URL を足して")).toBe("right");
   expect(await sideOf("zitadel-tf", "push してよいですか?")).toBe("left");
+});
+
+test("アプリからの知らせは吹き出しでなく案内にする", async () => {
+  renderWithApi(<ConversationPane agent={sampleAgent} />, { api: fakeApi({ timeline: async () => sampleNoticeTimeline }) });
+
+  const notice = await screen.findByText(/オーケストレーターを付けました/);
+  // 知らせは吹き出し(article)でなく、名前(あなた、@tsumugi)も付かない。吹き出しは 1 つ目のあなたの指示だけ
+  expect(screen.getAllByRole("article")).toHaveLength(1);
+  expect(notice.closest("article")).toBeNull();
+  expect(screen.queryByText("@tsumugi")).toBeNull();
+  expect(notice.closest("div.ml-11")).toBeTruthy();
 });
 
 test("見出しは、オーケストレーターなら「あなた ⇄ オーケストレーター」、そのタスクのエージェントなら「オーケストレーター ⇄ 名前」", () => {

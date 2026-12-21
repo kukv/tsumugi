@@ -4,6 +4,7 @@ import type {
   ItemView,
   SettingsView,
   TaskView,
+  ToolView,
   WorkspaceView,
 } from "../api/client";
 
@@ -437,6 +438,30 @@ export const sampleTeamAgentTimeline: ItemView[] = [
     permission: "pending",
   }),
 ];
+
+// ソロのタスクにオーケストレーターが付いたとき、既存のエージェントの会話に出る、アプリからの知らせ(from が "@tsumugi")
+export const sampleNoticeTimeline: ItemView[] = [
+  item({ at: "2026-12-21T10:00:00Z", role: "user", text: "redirect_uris を直して", outgoing: true }),
+  item({
+    at: "2026-12-21T10:05:00Z",
+    role: "user",
+    from: "@tsumugi",
+    text: "このタスクにオーケストレーターを付けました。これからはオーケストレーターから指示が届くことがあります。",
+  }),
+];
+
+// 昇格したオーケストレーターの会話の最初。アプリが渡した引き継ぎは作業の行になる(peer は空、text は引き継ぎの本文)
+export const sampleHandoffTool: ToolView = {
+  id: "handoff:1",
+  name: "tsumugi:handoff",
+  label: "引き継ぎ",
+  input: "",
+  output: "",
+  isError: false,
+  done: true,
+  peer: "",
+  text: "このタスクは zitadel-tf のエージェントが作業していました。\n\n## これまでの会話\n- redirect_uris に末尾スラッシュ付きの URL を足す依頼",
+};
 
 // エージェントからの質問(AskUserQuestion)。返事待ち
 export const sampleQuestion: ItemView = {
