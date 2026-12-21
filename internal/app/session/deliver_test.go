@@ -7,6 +7,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/kukv/tsumugi/internal/app/session"
 	"github.com/kukv/tsumugi/internal/app/session/sessiontest"
 	"github.com/kukv/tsumugi/internal/domain"
 	"github.com/kukv/tsumugi/internal/domain/agent"
@@ -124,7 +125,7 @@ func TestDeliverKeepsQueueWhenSendFails(t *testing.T) {
 	boom := errors.New("broken pipe")
 	p.FailSend(0, boom)
 
-	if err := e.m.Deliver(context.Background(), e.id, fromEvent("orchestrator", "届かない")); !errors.Is(err, boom) {
+	if err := e.m.Deliver(context.Background(), e.id, fromEvent("orchestrator", "届かない")); !errors.Is(err, boom) || !errors.Is(err, session.ErrQueued) {
 		t.Fatalf("err = %v", err)
 	}
 	if q := e.queued(t); len(q) != 1 || q[0].Text != "届かない" {
@@ -221,7 +222,7 @@ func TestRetiredRefusesDeliver(t *testing.T) {
 	if st := e.m.Status(e.id); !st.IsStopped() {
 		t.Fatalf("status = %s", st)
 	}
-	if err := e.m.Deliver(context.Background(), e.id, fromEvent("orchestrator", "閉じる途中")); !errors.Is(err, domain.ErrConflict) {
+	if err := e.m.Deliver(context.Background(), e.id, fromEvent("orchestrator", "閉じる途中")); !errors.Is(err, domain.ErrConflict) || errors.Is(err, session.ErrQueued) {
 		t.Fatalf("deliver: err = %v", err)
 	}
 	if err := e.m.Send(context.Background(), e.id, "閉じる途中"); !errors.Is(err, domain.ErrConflict) {

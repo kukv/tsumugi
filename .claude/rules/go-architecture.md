@@ -69,6 +69,9 @@ hook(`tsumugi hook` の入口)→ domain/guard だけを使う
 | `session.Adapter` / `session.Process` | `infra/claude`(`claude.Adapter`。`claude -p` の stream-json) |
 | `session.Terminal` | `infra/terminal`(`terminal.CommandTerminal`) |
 | `task.Stopper` / `task.StatusReader` | `app/session`(`session.Manager`) |
+| `orchestration.Tasks` | `infra/filestore`(`Store.Tasks()`) |
+| `orchestration.Spawner` | `app/task`(`task.Service`) |
+| `orchestration.Sessions` | `app/session`(`session.Manager`) |
 | `app.Publisher` | `desktop.Publisher` |
 
 - 同梱プラグインの設置(`plugin.Install`)、ログインシェルの環境変数の取り込み(`shellenv.Import`)、CLI の版の確認(`claude.CheckVersion`)は起動時に `main.go` が直接呼ぶ。interface は置かない。

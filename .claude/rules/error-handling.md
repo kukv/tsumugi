@@ -32,6 +32,7 @@ Go のエラー設計と「不在」の表し方。全層に適用する。
 - Service はエラーを `return err` で素通しする。catch して別のエラーに詰め替えない。
 - 例外: 業務上の分岐に使う場合は `errors.Is` で見てよい(`task.Service.Create` は `DefaultBranch` の `ErrNotFound` を見て、リモートのブランチを候補にした `*NeedBaseError` を返す)。
 - 例外: `task.Service.Create` は `Git.Fetch` の失敗を、失敗したリポとそれぞれの理由(git の失敗の文)を全部並べた `*task.FetchFailedError`(`Unwrap()` は `domain.ErrConflict`)に包み直す。素通しすると `internal` になり、利用者に理由が見えないため。ctx が取り消されたときは包まずに `ctx.Err()` を返す。
+- 例外: `session.Manager.Deliver` は、記録して溜め置きに積んだあとで起動か送信に失敗したときだけ `session.ErrQueued` で包む(次に起動したときに届くので、送り手は送り直さない)。`orchestration.Service` はこれを `errors.Is` で見て分ける。`Message` は包んだまま返し(`ws_msg` は受け付けたと答える)、`Spawn` は「エージェントを作ったが指示を溜めてある / 届けられなかった。`ws_spawn` をやり直さない」の文で包み、`SendFromUser` はオーケストレーターへの知らせが溜まっただけなら成功にする。
 - 壊れた保存データのように `ErrNotFound` と取り違えてはいけないエラーは `%v` で包む(`infra/filestore` で検証に失敗した行)。
 
 ### 画面への変換

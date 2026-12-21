@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"maps"
@@ -24,6 +25,11 @@ const (
 
 // ErrInTerminal はターミナルで操作中のエージェントに、アプリから送ろうとしたことを表す。
 var ErrInTerminal = fmt.Errorf("%w: ターミナルで操作中です。アプリに戻してから送ってください", domain.ErrConflict)
+
+// ErrQueued は、Deliver がメッセージを宛先の時系列に記録して溜め置きに積んだあとで、起動か送信に失敗したことを表す。
+// 溜めた分は次に起動したとき(利用者が送ったとき、次の Deliver、「アプリに戻す」)に先に流れるので、送り手は送り直さない。
+// 記録や溜め置きの前の失敗は、これで包まない(そのときは何も届かない)。
+var ErrQueued = errors.New("受け付けましたが、相手を起動できなかったので溜めてあります。次に起動したときに届きます")
 
 // errRetired は閉じている途中のタスクのエージェントに、送ろうとしたことを表す。
 var errRetired = fmt.Errorf("%w: 閉じているタスクです", domain.ErrConflict)
@@ -119,7 +125,7 @@ func (m *Manager) Send(ctx context.Context, id agent.ID, text string) error {
 
 // Deliver は利用者以外(オーケストレーターや別のエージェント)からのメッセージを id の時系列に記録し、溜め置きに積む。
 // ターミナルで操作中なら溜めたまま返る。そうでなければ、動いていなければ再開する形で起動し、溜まっている分を先頭から流す。
-// 閉じている途中なら、記録も溜め置きもせずに断る。
+// 閉じている途中なら、記録も溜め置きもせずに断る。溜めたあとで起動か送信に失敗したら、ErrQueued で包んで返す。
 func (m *Manager) Deliver(ctx context.Context, id agent.ID, ev timeline.Event) error {
 	e := m.entry(id)
 	e.op.Lock()
@@ -141,8 +147,10 @@ func (m *Manager) Deliver(ctx context.Context, id agent.ID, ev timeline.Event) e
 	if e.currentStatus().IsTerminal() {
 		return nil
 	}
-	_, err = m.startAndFlush(ctx, id, e, t, a)
-	return err
+	if _, err := m.startAndFlush(ctx, id, e, t, a); err != nil {
+		return fmt.Errorf("%w: %w", ErrQueued, err)
+	}
+	return nil
 }
 
 // startAndFlush は動いていなければ起動し、溜まっている分を先頭から流して 1 件ごとに溜め置きから外す。op を持って呼ぶ。
