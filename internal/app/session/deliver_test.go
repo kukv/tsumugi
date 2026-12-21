@@ -19,9 +19,10 @@ func fromEvent(from, text string) timeline.Event {
 	return timeline.Event{Kind: timeline.KindMessage, At: now, Role: timeline.RoleUser, From: from, Text: text}
 }
 
+// deliver は ev を届ける。ターミナルで操作中で溜めただけ(ErrQueuedInTerminal)も、受け付けたので成功とみなす。
 func (e *env) deliver(t *testing.T, ev timeline.Event) {
 	t.Helper()
-	if err := e.m.Deliver(context.Background(), e.id, ev); err != nil {
+	if err := e.m.Deliver(context.Background(), e.id, ev); err != nil && !errors.Is(err, session.ErrQueuedInTerminal) {
 		t.Fatal(err)
 	}
 }
@@ -63,8 +64,13 @@ func TestDeliverQueuesWhileInTerminal(t *testing.T) {
 	if err := e.m.OpenInTerminal(context.Background(), e.id); err != nil {
 		t.Fatal(err)
 	}
-	e.deliver(t, fromEvent("orchestrator", "一つ目"))
-	e.deliver(t, fromEvent("orchestrator", "二つ目"))
+	// 溜めただけなので、送り手に溜めたことを伝える(受け付けてあるので、ErrQueued としても見える)
+	for _, text := range []string{"一つ目", "二つ目"} {
+		err := e.m.Deliver(context.Background(), e.id, fromEvent("orchestrator", text))
+		if !errors.Is(err, session.ErrQueuedInTerminal) || !errors.Is(err, session.ErrQueued) {
+			t.Fatalf("%s: err = %v", text, err)
+		}
+	}
 
 	if n := len(e.cli.Starts()); n != 0 {
 		t.Fatalf("starts = %d", n)
@@ -311,4 +317,21 @@ func TestConcurrentSessionsKeepBoth(t *testing.T) {
 		}
 		return true
 	})
+}
+
+func TestSendAfterInterruptedPermissionGoesWorking(t *testing.T) {
+	e := newEnv(t, "s1")
+	e.send(t, "push")
+	p := e.cli.Last()
+	p.Emit(permissionEvent("r1"))
+	e.waitStatus(t, agent.StatusWaiting)
+	// 中断でターンが終わり、許可確認の待ちだけが残った(プロセスは動いたまま)
+	p.Emit(timeline.Event{Kind: timeline.KindTurnEnd, At: now})
+	e.waitStatus(t, agent.StatusIdle)
+
+	// 返事待ちではないので、送ったら作業中になる
+	e.send(t, "続けて")
+	if st := e.m.Status(e.id); !st.IsWorking() {
+		t.Fatalf("status = %s", st)
+	}
 }

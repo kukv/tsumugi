@@ -224,6 +224,12 @@ func TestMessageDistinguishesQueued(t *testing.T) {
 		t.Fatalf("err = %v, want ErrQueued", err)
 	}
 
+	// 宛先がターミナルで操作中で溜めただけのときも、そのまま返す(ws_msg が溜めたことを伝えるため)
+	e.sessions.DeliverErr = session.ErrQueuedInTerminal
+	if err := e.svc.Message(context.Background(), tk.Agents[0].ID, agent.OrchestratorName(), "終わりました"); !errors.Is(err, session.ErrQueuedInTerminal) {
+		t.Fatalf("err = %v, want ErrQueuedInTerminal", err)
+	}
+
 	retired := fmt.Errorf("%w: 閉じているタスクです", domain.ErrConflict)
 	e.sessions.DeliverErr = retired
 	err := e.svc.Message(context.Background(), tk.Agents[0].ID, agent.OrchestratorName(), "終わりました")
@@ -336,5 +342,23 @@ func TestSendFromUserErrors(t *testing.T) {
 	// 知らないエージェント
 	if err := e.svc.SendFromUser(context.Background(), agent.NewID(), "やあ"); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("err = %v, want ErrNotFound", err)
+	}
+}
+
+// 本文の無いメッセージや指示は「［X より］」だけが届くので断る。ws_spawn ではエージェントも作らない。
+func TestRejectsEmptyText(t *testing.T) {
+	tk := teamTask()
+	for _, text := range []string{"", " \n\t　"} {
+		e := newEnv(tk)
+		e.spawner.Agent = newAgent("structure")
+		if _, err := e.svc.Spawn(context.Background(), tk.Orchestrator.ID, "structure", text); !errors.Is(err, domain.ErrValidation) {
+			t.Fatalf("Spawn(%q): err = %v, want ErrValidation", text, err)
+		}
+		if err := e.svc.Message(context.Background(), tk.Agents[0].ID, agent.OrchestratorName(), text); !errors.Is(err, domain.ErrValidation) {
+			t.Fatalf("Message(%q): err = %v, want ErrValidation", text, err)
+		}
+		if calls := e.log.Calls(); len(calls) != 0 {
+			t.Fatalf("%q: calls = %+v", text, calls)
+		}
 	}
 }

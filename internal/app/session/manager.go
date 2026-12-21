@@ -26,10 +26,15 @@ const (
 // ErrInTerminal はターミナルで操作中のエージェントに、アプリから送ろうとしたことを表す。
 var ErrInTerminal = fmt.Errorf("%w: ターミナルで操作中です。アプリに戻してから送ってください", domain.ErrConflict)
 
-// ErrQueued は、Deliver がメッセージを宛先の時系列に記録して溜め置きに積んだあとで、起動か送信に失敗したことを表す。
+// ErrQueued は、Deliver がメッセージを宛先の時系列に記録して溜め置きに積んだが、まだ流していないことを表す。
+// 起動か送信に失敗したときはこれで包み、宛先がターミナルで操作中のときは ErrQueuedInTerminal を返す。
 // 溜めた分は次に起動したとき(利用者が送ったとき、次の Deliver、「アプリに戻す」)に先に流れるので、送り手は送り直さない。
 // 記録や溜め置きの前の失敗は、これで包まない(そのときは何も届かない)。
-var ErrQueued = errors.New("受け付けましたが、相手を起動できなかったので溜めてあります。次に起動したときに届きます")
+var ErrQueued = errors.New("受け付けて溜めてあります。次に起動したときに届きます")
+
+// ErrQueuedInTerminal は、宛先がターミナルで操作中なので、Deliver が記録して溜め置きに積んだだけで流していないことを表す。
+// ErrQueued を包む。「アプリに戻す」で流れる。
+var ErrQueuedInTerminal = fmt.Errorf("%w: 相手はターミナルで操作中です", ErrQueued)
 
 // errRetired は閉じている途中のタスクのエージェントに、送ろうとしたことを表す。
 var errRetired = fmt.Errorf("%w: 閉じているタスクです", domain.ErrConflict)
@@ -124,7 +129,7 @@ func (m *Manager) Send(ctx context.Context, id agent.ID, text string) error {
 }
 
 // Deliver は利用者以外(オーケストレーターや別のエージェント)からのメッセージを id の時系列に記録し、溜め置きに積む。
-// ターミナルで操作中なら溜めたまま返る。そうでなければ、動いていなければ再開する形で起動し、溜まっている分を先頭から流す。
+// ターミナルで操作中なら溜めたまま ErrQueuedInTerminal を返す。そうでなければ、動いていなければ再開する形で起動し、溜まっている分を先頭から流す。
 // 閉じている途中なら、記録も溜め置きもせずに断る。溜めたあとで起動か送信に失敗したら、ErrQueued で包んで返す。
 func (m *Manager) Deliver(ctx context.Context, id agent.ID, ev timeline.Event) error {
 	e := m.entry(id)
@@ -145,7 +150,7 @@ func (m *Manager) Deliver(ctx context.Context, id agent.ID, ev timeline.Event) e
 		return err
 	}
 	if e.currentStatus().IsTerminal() {
-		return nil
+		return ErrQueuedInTerminal
 	}
 	if _, err := m.startAndFlush(ctx, id, e, t, a); err != nil {
 		return fmt.Errorf("%w: %w", ErrQueued, err)
@@ -178,10 +183,11 @@ func (m *Manager) startAndFlush(ctx context.Context, id agent.ID, e *entry, t ta
 
 // advance はメッセージを送る前に状態を進める。送った直後に届く turn_end の idle を、あとから上書きしないため。
 // 許可確認を待っているあいだは waiting のままにする(画面の返事待ちを消さないため)。
+// 中断などでターンが終わって待ちだけが残ったとき(waiting でない)は進める。
 func (m *Manager) advance(id agent.ID, e *entry) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if len(e.pending) > 0 {
+	if e.status.IsWaiting() && len(e.pending) > 0 {
 		return
 	}
 	m.setStatusLocked(id, e, e.status.Next(timeline.KindMessage))

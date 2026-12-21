@@ -6,9 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/kukv/tsumugi/internal/app/session"
+	"github.com/kukv/tsumugi/internal/domain"
 	"github.com/kukv/tsumugi/internal/domain/agent"
 	"github.com/kukv/tsumugi/internal/domain/task"
 	"github.com/kukv/tsumugi/internal/domain/timeline"
@@ -25,7 +27,8 @@ type Spawner interface {
 }
 
 // Sessions はエージェントのプロセスに届ける。実装は *session.Manager。
-// Deliver は、記録して溜めたあとで起動か送信に失敗したときだけ session.ErrQueued で包んだエラーを返す。
+// Deliver は、記録して溜めたがまだ流していないとき(起動か送信に失敗した、宛先がターミナルで操作中)だけ、
+// session.ErrQueued を包んだエラーを返す。ターミナルで操作中のときは session.ErrQueuedInTerminal。
 type Sessions interface {
 	Deliver(ctx context.Context, id agent.ID, ev timeline.Event) error
 	Send(ctx context.Context, id agent.ID, text string) error
@@ -58,7 +61,11 @@ func NewService(d Deps) *Service {
 //
 // エージェントを作ったあとで指示を届けられなかったときは、作ったことと、ws_spawn をやり直さないことを書いたエラーを返す
 // (やり直すと同じリポに 2 体目ができる)。指示が溜まっていれば session.ErrQueued を包んだまま返す。
+// 指示が空なら、何も作らずに ErrValidation を返す。
 func (s *Service) Spawn(ctx context.Context, caller agent.ID, ref, instruction string) (agent.Agent, error) {
+	if err := requireText(instruction, "最初の指示が空です。エージェントに渡す指示を書いてください"); err != nil {
+		return agent.Agent{}, err
+	}
 	t, err := s.d.Tasks.FindByAgent(ctx, caller)
 	if err != nil {
 		return agent.Agent{}, err
@@ -80,10 +87,13 @@ func (s *Service) Spawn(ctx context.Context, caller agent.ID, ref, instruction s
 	return a, nil
 }
 
-// Message は caller から to にメッセージを届ける。宛先の決まりは Task.Recipient に任せる。
-// 記録して溜めたあとで宛先を起動できなかったときは、session.ErrQueued を包んだエラーをそのまま返す。
+// Message は caller から to にメッセージを届ける。宛先の決まりは Task.Recipient に任せる。本文が空なら ErrValidation。
+// 記録して溜めたがまだ流していないとき(宛先を起動できなかった、ターミナルで操作中)は、session.ErrQueued を包んだエラーをそのまま返す。
 // 受け付けた(次に起動したときに届く)ので、ws_msg はこれをツールのエラーにせず、送り直さないよう伝える。
 func (s *Service) Message(ctx context.Context, caller agent.ID, to agent.Name, text string) error {
+	if err := requireText(text, "本文が空です。送る文を書いてください"); err != nil {
+		return err
+	}
 	t, err := s.d.Tasks.FindByAgent(ctx, caller)
 	if err != nil {
 		return err
@@ -133,6 +143,10 @@ func (s *Service) SendFromUser(ctx context.Context, id agent.ID, text string) er
 		return nil
 	}
 	if err := s.d.Sessions.Deliver(ctx, o.ID, s.message("", a.Name.String(), text)); err != nil {
+		// 業務上の分岐: ターミナルで操作中なので溜めただけ。アプリに戻したときに届くので、失敗ではない
+		if errors.Is(err, session.ErrQueuedInTerminal) {
+			return nil
+		}
 		slog.Error("オーケストレーターに利用者の発言を知らせられません", "agent", id.String(), "orchestrator", o.ID.String(), "err", err)
 	}
 	return nil
@@ -141,4 +155,13 @@ func (s *Service) SendFromUser(ctx context.Context, id agent.ID, text string) er
 // message は利用者の側(user)のメッセージの記録を、今の時刻で作る。from は送り手、to は利用者が書いた宛先。
 func (s *Service) message(from, to, text string) timeline.Event {
 	return timeline.Event{Kind: timeline.KindMessage, Role: timeline.RoleUser, From: from, To: to, Text: text, At: s.d.Now()}
+}
+
+// requireText は本文が空白だけでないことを確かめる。空なら msg を理由にした ErrValidation を返す
+// (空のまま届けると、宛先には「［X より］」だけが流れる)。
+func requireText(text, msg string) error {
+	if strings.TrimSpace(text) == "" {
+		return fmt.Errorf("%w: %s", domain.ErrValidation, msg)
+	}
+	return nil
 }

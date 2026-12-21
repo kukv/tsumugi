@@ -34,6 +34,9 @@ type Handler interface {
 // queuedNote は、ws_msg が溜まっただけ(session.ErrQueued)のときに返す文。受け付けたので送り直させない。
 const queuedNote = "受け付けました。相手を起動できなかったので溜めてあり、次に起動したときに届きます。送り直さないでください。"
 
+// terminalNote は、ws_msg の宛先がターミナルで操作中で溜めただけ(session.ErrQueuedInTerminal)のときに返す文。%s は宛先。
+const terminalNote = "%s はターミナルで操作中なので溜めました。アプリに戻ったときに届きます。送り直さないでください。"
+
 // readTimeout は接続してから要求の 1 行を読み終えるまでの上限。MCP サーバーはつないですぐに書く。
 var readTimeout = 10 * time.Second
 
@@ -168,6 +171,9 @@ func (s *Server) handle(req wsproto.Request) wsproto.Response {
 		}
 		if err := s.h.Message(s.ctx, caller, to, req.Text); err != nil {
 			// 業務上の分岐: 宛先の記録と溜め置きには入ったので、受け付けたと答える
+			if errors.Is(err, session.ErrQueuedInTerminal) {
+				return wsproto.Response{OK: true, Note: fmt.Sprintf(terminalNote, to)}
+			}
 			if errors.Is(err, session.ErrQueued) {
 				slog.Warn("ws_msg の宛先を起動できず、溜めました", "caller", caller.String(), "to", to.String(), "err", err)
 				return wsproto.Response{OK: true, Note: queuedNote}

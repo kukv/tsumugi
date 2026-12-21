@@ -209,6 +209,17 @@ func TestServerMessageQueuedIsAccepted(t *testing.T) {
 	}
 }
 
+func TestServerMessageQueuedInTerminalIsAccepted(t *testing.T) {
+	h := &fakeHandler{err: session.ErrQueuedInTerminal}
+	sock := serve(t, h)
+
+	res := call(t, sock, wsproto.Request{Op: "msg", Agent: agent.NewID().String(), To: "br-cluster", Text: "進み具合は?"})
+	want := "br-cluster はターミナルで操作中なので溜めました。アプリに戻ったときに届きます。送り直さないでください。"
+	if !res.OK || res.Error != "" || res.Note != want {
+		t.Fatalf("msg = %+v", res)
+	}
+}
+
 func TestServerReturnsErrorLine(t *testing.T) {
 	h := &fakeHandler{err: fmt.Errorf("%w: エージェントは 5 体までです", domain.ErrConflict)}
 	sock := serve(t, h)
