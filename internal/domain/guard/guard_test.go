@@ -130,6 +130,10 @@ func TestDecideSiblingWorktree(t *testing.T) {
 		{"自分の worktree から .. で出る", "cat " + wt + "/../zitadel-tf/main.tf", true},
 		{"タスクのディレクトリそのもの", "ls " + taskDir + "/", false},
 		{"タスクの外", "cat /ws/a/tasks/x-2/zitadel-tf/main.tf", false},
+		{"自分の worktree の後ろに :", "docker run -v " + wt + ":/app img", false},
+		{"自分の worktree の後ろに ,", "docker run --mount type=bind,source=" + wt + ",target=/app img", false},
+		{"自分の worktree の後ろに =", "tool --map " + wt + "=/app", false},
+		{"ほかの worktree の後ろに :", "docker run -v " + taskDir + "/zitadel-tf:/app img", true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

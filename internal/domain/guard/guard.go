@@ -46,8 +46,8 @@ func Decide(r Request, worktree, taskDir fspath.Abs, resolve func(string) string
 	return Decision{}
 }
 
-// pathTerminators はコマンドの中でパスの終わりとみなす文字。
-const pathTerminators = " \t\n'\"`;|&()<>"
+// pathTerminators はコマンドの中でパスの終わりとみなす文字。: , = は `docker -v <パス>:/app` や `--mount source=<パス>,target=…` の区切り。
+const pathTerminators = " \t\n'\"`;|&()<>:,="
 
 // bashTouchesSibling は、コマンドの中の taskDir/ で始まるパスのどれかが、自分の worktree の外を指すかを見る。
 // パスは字面で比べ（シンボリックリンクは解かない）、相対パスは見ない（ベストエフォート）。
