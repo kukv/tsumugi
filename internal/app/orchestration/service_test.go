@@ -326,9 +326,9 @@ func TestSendFromUserErrors(t *testing.T) {
 		t.Fatalf("calls = %v", e.log.Methods())
 	}
 
-	// Send が通ったら、知らせが溜まっただけでも、記録の前に失敗しても成功にする
+	// Send が通ったら、知らせが溜まっただけでも(オーケストレーターがターミナルで操作中を含む)、記録の前に失敗しても成功にする
 	// (エージェントには届いているので、エラーを返すと利用者が送り直して二重に届く)
-	for _, copyErr := range []error{queued(), errors.New("書けません")} {
+	for _, copyErr := range []error{queued(), session.ErrQueuedInTerminal, errors.New("書けません")} {
 		e = newEnv(tk)
 		e.sessions.DeliverErr = copyErr
 		if err := e.svc.SendFromUser(context.Background(), br.ID, "ここも見て"); err != nil {
