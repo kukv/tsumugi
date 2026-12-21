@@ -159,7 +159,7 @@ func (m *Manager) Deliver(ctx context.Context, id agent.ID, ev timeline.Event) e
 }
 
 // Enqueue は Deliver と同じく ev を id の時系列に記録して溜め置きに積むが、起動も送信もしない
-// (停止中のエージェントを起こさずに知らせを残すため)。溜めた分は、次に起動したときにほかのメッセージより先に流れる。
+// (停止中のエージェントを起こさずに知らせを残すため)。溜めた分は、次に起動したとき、それまでに溜まっていた分に続けて、新しく送るメッセージより先に流れる。
 // 閉じている途中なら、記録も溜め置きもせずに断る。
 func (m *Manager) Enqueue(ctx context.Context, id agent.ID, ev timeline.Event) error {
 	e := m.entry(id)

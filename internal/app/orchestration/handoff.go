@@ -35,7 +35,8 @@ const noticeText = "このタスクにオーケストレーターが付きまし
 // ② オーケストレーターへの引き継ぎ(ここでオーケストレーターが起動する)、③ 最初の指示 firstMessage(空白だけなら送らない)の順に届ける。
 //
 // 昇格は取り消さないので、届けられなくても昇格したことは変わらない。
-// ① の失敗はログだけにする。② と ③ が溜まっただけ(session.ErrQueued)なら、次に起動したときに先に流れるので成功にする。
+// ① の失敗はログだけにする。② が溜まっただけ(session.ErrQueued)なら、次に起動したとき、それまでに溜まっていた分に続けて、新しく送るメッセージより先に流れるので成功にする。
+// (③ の Send は、記録したあとの失敗も ErrQueued で包まずに返すので、失敗は常にここへ来る。)
 // それ以外で ② か ③ を届けられなかったら、オーケストレーターの会話で続けるよう伝える ErrConflict を返す
 // (② が届かなければ ③ は送らず、利用者が書き直せるよう「引き継ぎと最初の指示」を渡せなかったと伝える。
 // 要約の無いまま利用者の文だけが届くのを防ぐ)。
@@ -65,7 +66,7 @@ func (s *Service) Handoff(ctx context.Context, t task.Task, firstMessage string)
 	if !hasFirst {
 		return nil
 	}
-	if err := delivered(s.d.Sessions.Send(ctx, t.Orchestrator.ID, firstMessage)); err != nil {
+	if err := s.d.Sessions.Send(ctx, t.Orchestrator.ID, firstMessage); err != nil {
 		return handoffFailed("最初の指示", err)
 	}
 	return nil
@@ -84,7 +85,7 @@ func (s *Service) notify(ctx context.Context, a agent.Agent, st agent.Status) {
 	}
 }
 
-// delivered は、溜まっただけ(session.ErrQueued。次に起動したときに先に流れる)を届いたものとみなし、それ以外のエラーを返す。
+// delivered は、溜まっただけ(session.ErrQueued。次に起動したとき、溜まっていた分に続けて、新しく送るメッセージより先に流れる)を届いたものとみなし、それ以外のエラーを返す。
 func delivered(err error) error {
 	// 業務上の分岐: 溜めてあれば送り直す必要はない
 	if errors.Is(err, session.ErrQueued) {

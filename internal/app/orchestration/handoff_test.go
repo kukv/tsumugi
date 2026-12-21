@@ -162,19 +162,11 @@ func TestHandoffFailureAfterPromotion(t *testing.T) {
 		t.Fatalf("calls = %v", e.log.Methods())
 	}
 
-	// 引き継ぎや最初の指示が溜まっただけなら成功(次に起動したとき先に流れる)
+	// 引き継ぎが溜まっただけなら成功(次に起動したとき、溜まっていた分に続けて、新しく送るメッセージより先に流れる)
 	e = newEnv(tk)
 	e.sessions.DeliverErrs = map[agent.ID]error{o: queued()}
 	if err := e.svc.Handoff(context.Background(), tk, "続けて"); err != nil {
 		t.Fatalf("引き継ぎが溜まっただけ: err = %v", err)
-	}
-	if !slices.Equal(e.log.Methods(), []string{"Enqueue", "Deliver", "Send"}) {
-		t.Fatalf("calls = %v", e.log.Methods())
-	}
-	e = newEnv(tk)
-	e.sessions.SendErr = queued()
-	if err := e.svc.Handoff(context.Background(), tk, "続けて"); err != nil {
-		t.Fatalf("最初の指示が溜まっただけ: err = %v", err)
 	}
 	if !slices.Equal(e.log.Methods(), []string{"Enqueue", "Deliver", "Send"}) {
 		t.Fatalf("calls = %v", e.log.Methods())
