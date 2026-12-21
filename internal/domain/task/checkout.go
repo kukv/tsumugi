@@ -1,0 +1,71 @@
+package task
+
+import (
+	"fmt"
+	"slices"
+
+	"github.com/kukv/tsumugi/internal/domain"
+	"github.com/kukv/tsumugi/internal/domain/agent"
+	"github.com/kukv/tsumugi/internal/domain/branch"
+	"github.com/kukv/tsumugi/internal/domain/fspath"
+	"github.com/kukv/tsumugi/internal/domain/repo"
+)
+
+// Pick はタスクを作るときに選んだリポ。Base はデフォルトブランチ。
+type Pick struct {
+	Repo    repo.Path
+	RepoDir fspath.Abs
+	Base    branch.Name
+}
+
+// Checkout は選んだリポの置き場所。Name は worktree のディレクトリ名と、1 体目のエージェント名を兼ねる。
+type Checkout struct {
+	Name     agent.Name
+	Repo     repo.Path
+	RepoDir  fspath.Abs // ghq の本体
+	Worktree fspath.Abs
+	Base     branch.Name // デフォルトブランチ
+}
+
+// PlanCheckouts は選んだリポごとの置き場所 <taskDir>/<名前> を、選んだ順に決める。
+// 名前はリポ名。選んだリポの中で名前がぶつかるか、名前が orchestrator のときは、ぶつかったもの全部を <owner>-<name> にする。
+// 同じリポを 2 回選ぶか、<owner>-<name> にしてもぶつかるときは ErrValidation。
+func PlanCheckouts(taskDir fspath.Abs, picks []Pick) ([]Checkout, error) {
+	count := map[string]int{}
+	for i, p := range picks {
+		if slices.ContainsFunc(picks[:i], func(q Pick) bool { return q.Repo == p.Repo }) {
+			return nil, fmt.Errorf("%w: 同じリポを 2 回選んでいます: %s", domain.ErrValidation, p.Repo)
+		}
+		count[p.Repo.Name()]++
+	}
+	cs := make([]Checkout, 0, len(picks))
+	for _, p := range picks {
+		raw := p.Repo.Name()
+		if count[raw] > 1 || raw == agent.OrchestratorName().String() {
+			raw = p.Repo.Owner() + "-" + raw
+		}
+		name, err := agent.NewName(raw)
+		if err != nil {
+			return nil, err
+		}
+		if slices.ContainsFunc(cs, func(c Checkout) bool { return c.Name == name }) {
+			return nil, fmt.Errorf("%w: リポの置き場所の名前 %s がぶつかります", domain.ErrValidation, name)
+		}
+		cs = append(cs, Checkout{Name: name, Repo: p.Repo, RepoDir: p.RepoDir, Worktree: taskDir.Join(raw), Base: p.Base})
+	}
+	return cs, nil
+}
+
+// FindCheckout はチェックアウトを名前(br-cluster)かリポのフルパスで引く。どちらでもなければ ErrNotFound。
+func (t Task) FindCheckout(ref string) (Checkout, error) {
+	i := slices.IndexFunc(t.Checkouts, func(c Checkout) bool { return c.Name.String() == ref || c.Repo.String() == ref })
+	if i < 0 {
+		return Checkout{}, fmt.Errorf("%w: このタスクのリポではありません: %s", domain.ErrNotFound, ref)
+	}
+	return t.Checkouts[i], nil
+}
+
+// inUse は c の worktree をどれかのエージェントが使っているかを返す。
+func (t Task) inUse(c Checkout) bool {
+	return slices.ContainsFunc(t.Agents, func(a agent.Agent) bool { return a.Worktree == c.Worktree })
+}

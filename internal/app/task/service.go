@@ -170,29 +170,30 @@ func (s *Service) cleanup(ctx context.Context, repoDir, worktree, taskDir fspath
 	)
 }
 
-// dirtiness はエージェントごとの未コミット・未 push を返す。worktree のディレクトリが無ければ、ブランチのコミットだけで数える。
-func (s *Service) dirtiness(ctx context.Context, t task.Task) (map[agent.ID]task.Dirtiness, error) {
-	d := make(map[agent.ID]task.Dirtiness, len(t.Agents))
-	for _, a := range t.Agents {
-		present, err := s.d.Dirs.Exists(ctx, a.Worktree)
+// dirtiness は worktree ごとの未コミット・未 push を返す。worktree のディレクトリが無ければ、ブランチのコミットだけで数える。
+func (s *Service) dirtiness(ctx context.Context, t task.Task) (map[fspath.Abs]task.Dirtiness, error) {
+	ws := t.Worktrees()
+	d := make(map[fspath.Abs]task.Dirtiness, len(ws))
+	for _, w := range ws {
+		present, err := s.d.Dirs.Exists(ctx, w.Dir)
 		if err != nil {
 			return nil, err
 		}
 		var dirt task.Dirtiness
 		if present {
-			dirt, err = s.d.Git.Dirtiness(ctx, a.Worktree)
+			dirt, err = s.d.Git.Dirtiness(ctx, w.Dir)
 		} else {
-			dirt, err = s.d.Git.BranchDirtiness(ctx, a.RepoDir, a.Branch)
+			dirt, err = s.d.Git.BranchDirtiness(ctx, w.RepoDir, w.Branch)
 		}
 		if err != nil {
 			return nil, err
 		}
-		d[a.ID] = dirt
+		d[w.Dir] = dirt
 	}
 	return d, nil
 }
 
-// CheckClose はタスクを閉じるのを妨げるエージェントを返す。
+// CheckClose はタスクを閉じるのを妨げる worktree を返す。
 func (s *Service) CheckClose(ctx context.Context, id task.ID) ([]task.Blocker, error) {
 	t, err := s.d.Tasks.Find(ctx, id)
 	if err != nil {

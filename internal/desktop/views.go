@@ -194,8 +194,8 @@ func blockerViews(bs []task.Blocker) []BlockerView {
 		uncommitted := make([]string, 0, len(b.Dirtiness.Uncommitted))
 		uncommitted = append(uncommitted, b.Dirtiness.Uncommitted...)
 		out = append(out, BlockerView{
-			Agent:       b.Agent.Name.String(),
-			Worktree:    b.Agent.Worktree.String(),
+			Agent:       b.Name.String(),
+			Worktree:    b.Worktree.String(),
 			Uncommitted: uncommitted,
 			Unpushed:    b.Dirtiness.Unpushed,
 		})

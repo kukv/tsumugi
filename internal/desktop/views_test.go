@@ -99,7 +99,7 @@ func TestTreeView(t *testing.T) {
 
 func TestBlockerView(t *testing.T) {
 	tk, a := soloTask()
-	blockers := tk.Blockers(map[agent.ID]task.Dirtiness{a.ID: {Unpushed: 2}})
+	blockers := tk.Blockers(map[fspath.Abs]task.Dirtiness{a.Worktree: {Unpushed: 2}})
 
 	got := blockerViews(blockers)
 	if len(got) != 1 || got[0].Agent != "tsumugi" || got[0].Worktree != a.Worktree.String() || got[0].Unpushed != 2 {
