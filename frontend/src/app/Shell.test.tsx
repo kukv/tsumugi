@@ -14,7 +14,7 @@ test("ツリーでエージェントを選ぶと会話が出る", async () => {
   await user.click(await screen.findByRole("button", { name: "zitadel-tf 返事待ち" }));
 
   expect(await screen.findByRole("heading", { name: "あなた ⇄ zitadel-tf" })).toBeTruthy();
-  expect(await screen.findByText("main.tf の redirect_uris に足しました。push してよいですか?")).toBeTruthy();
+  expect(await screen.findByText("push してよいですか?")).toBeTruthy();
   expect(screen.getByRole("textbox", { name: "あなたとして zitadel-tf に送る" })).toBeTruthy();
 });
 

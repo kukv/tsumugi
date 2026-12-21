@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { ToolView } from "../../api/client";
 import { cx } from "../../ui/cx";
 import { Disclosure } from "../../ui/Disclosure";
+import { Markdown } from "./Markdown";
 import { toolHead, workSummary } from "./summary";
 
 // 結果の頭の 1 行
@@ -50,7 +51,7 @@ export function WorkGroup({ tools }: { tools: ToolView[] }) {
   );
 }
 
-// エージェントとのやり取りの行。頭の 1 行を押すと、本文の全体を改行つきで出す(開いている間、頭は相手の名前だけ)
+// エージェントとのやり取りの行。頭の 1 行を押すと、本文の全体を Markdown で出す(開いている間、頭は相手の名前だけ)
 function RelayText({ tool }: { tool: ToolView }) {
   const [open, setOpen] = useState(false);
   return (
@@ -64,11 +65,7 @@ function RelayText({ tool }: { tool: ToolView }) {
         <span className="min-w-0 truncate">{open ? tool.peer : toolHead(tool)}</span>
         {!tool.done && <span className="ml-auto shrink-0 text-working">実行中</span>}
       </button>
-      {open && (
-        <div className="my-1 border-l-2 border-line pl-2.5 font-sans text-ui leading-relaxed whitespace-pre-wrap text-ink">
-          {tool.text}
-        </div>
-      )}
+      {open && <Markdown source={tool.text} className="my-1 border-l-2 border-line pl-2.5 font-sans text-ui leading-relaxed text-ink" />}
     </>
   );
 }

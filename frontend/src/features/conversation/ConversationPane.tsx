@@ -11,6 +11,7 @@ import { Message } from "../../ui/Message";
 import { Spinner } from "../../ui/Spinner";
 import { agentLabel, displayName, orchestratorLabel, orchestratorName } from "../workspace/agentStatus";
 import { Composer } from "./Composer";
+import { Markdown } from "./Markdown";
 import { PermissionCard } from "./PermissionCard";
 import { QuestionCard } from "./QuestionCard";
 import { useTimeline } from "./useTimeline";
@@ -168,7 +169,8 @@ function TimelineItem({ agent, item }: { agent: AgentView; item: ItemView }) {
           // ws_msg で送れなかった理由(Go が決める。送れたか、結果がまだなら空)
           failure={item.failure || undefined}
         >
-          {item.text}
+          {/* あなたの発言は書いたまま。エージェントとオーケストレーターの文は Markdown で書かれるので描く */}
+          {item.role === "user" && item.from === "" ? item.text : <Markdown source={item.text} />}
         </Message>
       );
     }

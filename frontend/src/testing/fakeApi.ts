@@ -46,6 +46,7 @@ export function fakeApi(overrides: Partial<Api> = {}): Api {
     closeTask: async () => {},
     settings: async () => sampleSettings,
     saveSettings: async () => {},
+    openUrl: async () => {},
   };
   return { ...base, ...overrides };
 }

@@ -11,6 +11,7 @@ import {
   sampleTask,
   sampleTeamAgent,
   sampleTeamTask,
+  sampleTimeline,
 } from "../../testing/samples";
 import { ConversationHeader, ConversationPane } from "./ConversationPane";
 
@@ -145,6 +146,21 @@ test("オーケストレーターの会話は、あなたとオーケストレ�
   expect(report.nextElementSibling?.textContent).toBe("【やったこと】ingress を直しました。\nkustomize build も通っています。");
   // ws の道具は CLI の名前でなく、利用者向けの名前で出す
   expect(screen.queryByText(/mcp__/)).toBeNull();
+});
+
+test("エージェントとオーケストレーターの発言は Markdown で描き、あなたの発言は書いたまま出す", async () => {
+  const [mine, theirs] = sampleTimeline.filter((it) => it.kind === "message");
+  const timeline = async () => [
+    { ...mine, text: "**ここ**を直して" },
+    { ...theirs, text: "直しました。\n\n- **main.tf**: 1 行\n- `README.md`: 変更なし" },
+  ];
+  renderWithApi(<ConversationPane agent={sampleAgent} />, { api: fakeApi({ timeline }) });
+
+  const [you] = await screen.findAllByRole("article", { name: "あなた" });
+  expect(you.textContent).toContain("**ここ**を直して");
+  const [agent] = screen.getAllByRole("article", { name: "zitadel-tf" });
+  expect(within(agent).getAllByRole("listitem")).toHaveLength(2);
+  expect(within(agent).getByText("main.tf").tagName).toBe("STRONG");
 });
 
 test("ソロの会話では、あなたの発言が右、エージェントの発言が左", async () => {
