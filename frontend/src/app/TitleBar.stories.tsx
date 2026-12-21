@@ -8,7 +8,7 @@ import { TitleBar } from "./TitleBar";
 const meta: Meta<typeof TitleBar> = {
   title: "app/TitleBar",
   component: TitleBar,
-  args: { treeShown: true, fullscreen: false },
+  args: { treeShown: true },
   decorators: [withApi()],
 };
 export default meta;
@@ -54,16 +54,6 @@ export const ターミナルで操作中: Story = {
 // ツリーを閉じた窓。見出しは信号ボタンの右から始まる
 export const ツリーを閉じた: Story = {
   args: { treeShown: false },
-  render: (args) => (
-    <TitleBar {...args}>
-      <ConversationHeader task={sampleTask} agent={sampleAgent} onCloseTask={() => {}} />
-    </TitleBar>
-  ),
-};
-
-// 全画面でツリーを閉じた。信号ボタンが隠れるので、見出しは会話の左端(メニュー列の右)から始まる
-export const 全画面でツリーを閉じた: Story = {
-  args: { treeShown: false, fullscreen: true },
   render: (args) => (
     <TitleBar {...args}>
       <ConversationHeader task={sampleTask} agent={sampleAgent} onCloseTask={() => {}} />

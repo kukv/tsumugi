@@ -30,6 +30,7 @@ import (
 	"github.com/kukv/tsumugi/internal/infra/filestore"
 	"github.com/kukv/tsumugi/internal/infra/ghq"
 	"github.com/kukv/tsumugi/internal/infra/git"
+	"github.com/kukv/tsumugi/internal/infra/macwindow"
 	"github.com/kukv/tsumugi/internal/infra/plugin"
 	"github.com/kukv/tsumugi/internal/infra/shellenv"
 	"github.com/kukv/tsumugi/internal/infra/terminal"
@@ -237,13 +238,9 @@ func run() error {
 		BackgroundColour: application.NewRGB(6, 7, 15),
 		URL:              "/",
 	})
-	// 全画面の出入りを画面に知らせる。全画面では信号ボタンが隠れるので、上の帯の左に場所を取らない。
-	// Wails は Go 側で受けていない窓のイベントを画面へ流さないので、ここで受けて送る
+	// 全画面で上に寄せたときに出る信号ボタンの帯を透明にし、信号ボタンを画面の上の帯に並べる
 	window.OnWindowEvent(events.Mac.WindowDidEnterFullScreen, func(*application.WindowEvent) {
-		wailsApp.Event.Emit("window:fullscreen", true)
-	})
-	window.OnWindowEvent(events.Mac.WindowDidExitFullScreen, func(*application.WindowEvent) {
-		wailsApp.Event.Emit("window:fullscreen", false)
+		application.InvokeSync(func() { macwindow.ClearFullscreenTitlebar(window.NativeWindow()) })
 	})
 
 	// ws_msg の配達は画面へのイベントを発行するので、Wails のアプリができてから要求を受ける

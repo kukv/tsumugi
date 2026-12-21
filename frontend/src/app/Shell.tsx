@@ -11,7 +11,6 @@ import { EmptyState } from "../ui/EmptyState";
 import { IconButton } from "../ui/IconButton";
 import { TitleBar } from "./TitleBar";
 import { useAgentEvents } from "./useAgentEvents";
-import { useFullscreen } from "./useFullscreen";
 import { WarningBanner } from "./WarningBanner";
 
 // 選んでいるタスクとエージェント。中身はツリーのクエリから毎回引く(状態の変化を取りこぼさない)
@@ -22,7 +21,6 @@ type OpenDialog = "task" | "workspace" | "settings" | null;
 export function Shell() {
   useAgentEvents();
   const tree = useTree();
-  const fullscreen = useFullscreen();
   const [selection, setSelection] = useState<Selection | null>(null);
   const [dialog, setDialog] = useState<OpenDialog>(null);
   const [closingTaskId, setClosingTaskId] = useState<string | null>(null);
@@ -39,7 +37,7 @@ export function Shell() {
 
   return (
     <div className="flex h-full flex-col bg-ground">
-      <TitleBar treeShown={treeShown} fullscreen={fullscreen}>
+      <TitleBar treeShown={treeShown}>
         {task && agent && (
           <ConversationHeader task={task} agent={agent} onCloseTask={() => setClosingTaskId(task.id)} />
         )}
