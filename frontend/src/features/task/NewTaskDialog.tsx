@@ -38,7 +38,7 @@ function NewTaskContent({ onOpenChange, onCreated, workspace: preferred }: Props
   const [chosenWorkspace, setChosenWorkspace] = useState<string | null>(null);
   const [firstMessage, setFirstMessage] = useState("");
   // 「外して作る」で押したボタンが消えるときのフォーカスの行き先は指示の欄。探す欄は RepoPicker が最後のリポを外すときに使う
-  const searchRef = useRef<HTMLInputElement | null>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
   const messageRef = useRef<HTMLTextAreaElement>(null);
   const create = useMutation({
     mutationFn: (input: CreateTaskInput) => api.createTask(input),

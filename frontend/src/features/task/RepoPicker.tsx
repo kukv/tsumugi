@@ -29,7 +29,7 @@ type Props = {
   needBase: ApiError | null;
   disabled: boolean;
   // 探す欄。最後のリポを外すときにフォーカスを移すので、ref オブジェクトで受ける
-  searchRef: RefObject<HTMLInputElement | null>;
+  searchRef: RefObject<HTMLInputElement>;
   // 候補が無いときの案内
   emptyHint: string;
 };
@@ -194,7 +194,7 @@ function GhqSearch({
   selected: string[];
   onSelectWithin: (options: string[], next: string[]) => void;
   disabled: boolean;
-  inputRef: RefObject<HTMLInputElement | null>;
+  inputRef: RefObject<HTMLInputElement>;
 }) {
   const { api } = useApp();
   const repos = useQuery({ queryKey: ["ghq-repos"], queryFn: () => api.ghqRepos() });
