@@ -16,6 +16,7 @@ const item: ItemView = {
   toolName: "Bash",
   input: '{"command":"git push origin fix-zitadel-login"}',
   permission: "pending",
+  questions: [],
   tools: [],
 };
 

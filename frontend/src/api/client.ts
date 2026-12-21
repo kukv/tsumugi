@@ -4,11 +4,14 @@ import type * as Gen from "../../bindings/github.com/kukv/tsumugi/internal/deskt
 // 画面が使う型。生成された型の一覧(T[] | null)を T[] にしたもの。null は Api が [] にそろえる
 export type AgentView = Gen.AgentView;
 export type ToolView = Gen.ToolView;
+export type OptionView = Gen.OptionView;
 export type CreateTaskInput = Gen.CreateTaskInput;
 export type SettingsView = Gen.SettingsView;
 export type TaskView = Omit<Gen.TaskView, "agents"> & { agents: AgentView[] };
 export type WorkspaceView = Omit<Gen.WorkspaceView, "repos" | "tasks"> & { repos: string[]; tasks: TaskView[] };
-export type ItemView = Omit<Gen.ItemView, "tools"> & { tools: ToolView[] };
+export type QuestionView = Omit<Gen.QuestionView, "options"> & { options: OptionView[] };
+export type ItemView = Omit<Gen.ItemView, "tools" | "questions"> & { tools: ToolView[]; questions: QuestionView[] };
+export type AnswerInput = Omit<Gen.AnswerInput, "labels"> & { labels: string[] };
 export type BlockerView = Omit<Gen.BlockerView, "uncommitted"> & { uncommitted: string[] };
 
 const internalMessage = "予期しないエラーが起きました";
@@ -45,6 +48,7 @@ export interface Api {
   send(agentId: string, text: string): Promise<void>;
   interrupt(agentId: string): Promise<void>;
   respondPermission(agentId: string, requestId: string, allow: boolean): Promise<void>;
+  answerQuestion(agentId: string, requestId: string, answers: AnswerInput[]): Promise<void>;
   openInTerminal(agentId: string): Promise<void>;
   returnFromTerminal(agentId: string): Promise<void>;
   checkClose(taskId: string): Promise<BlockerView[]>;
@@ -93,8 +97,12 @@ function workspace(w: Gen.WorkspaceView): WorkspaceView {
   return { ...w, repos: w.repos ?? [], tasks: (w.tasks ?? []).map(task) };
 }
 
+function question(q: Gen.QuestionView): QuestionView {
+  return { ...q, options: q.options ?? [] };
+}
+
 function item(it: Gen.ItemView): ItemView {
-  return { ...it, tools: it.tools ?? [] };
+  return { ...it, tools: it.tools ?? [], questions: (it.questions ?? []).map(question) };
 }
 
 function blocker(b: Gen.BlockerView): BlockerView {
@@ -113,6 +121,7 @@ export function createApi(): Api {
     interrupt: (agentId) => call(() => Service.Interrupt(agentId)),
     respondPermission: (agentId, requestId, allow) =>
       call(() => Service.RespondPermission(agentId, requestId, allow)),
+    answerQuestion: (agentId, requestId, answers) => call(() => Service.AnswerQuestion(agentId, requestId, answers)),
     openInTerminal: (agentId) => call(() => Service.OpenInTerminal(agentId)),
     returnFromTerminal: (agentId) => call(() => Service.ReturnFromTerminal(agentId)),
     checkClose: (taskId) => list(() => Service.CheckClose(taskId), blocker),

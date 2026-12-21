@@ -18,18 +18,19 @@ var _ session.TimelineRepository = (*TimelineRepository)(nil)
 
 // eventRow は events/<agent>.jsonl の 1 行。
 type eventRow struct {
-	Kind      string          `json:"kind"`
-	At        time.Time       `json:"at"`
-	Role      string          `json:"role,omitempty"`
-	Text      string          `json:"text,omitempty"`
-	SessionID string          `json:"sessionId,omitempty"`
-	ToolUseID string          `json:"toolUseId,omitempty"`
-	ToolName  string          `json:"toolName,omitempty"`
-	Input     json.RawMessage `json:"input,omitempty"`
-	Output    string          `json:"output,omitempty"`
-	IsError   bool            `json:"isError,omitempty"`
-	RequestID string          `json:"requestId,omitempty"`
-	Outcome   string          `json:"outcome,omitempty"`
+	Kind      string            `json:"kind"`
+	At        time.Time         `json:"at"`
+	Role      string            `json:"role,omitempty"`
+	Text      string            `json:"text,omitempty"`
+	SessionID string            `json:"sessionId,omitempty"`
+	ToolUseID string            `json:"toolUseId,omitempty"`
+	ToolName  string            `json:"toolName,omitempty"`
+	Input     json.RawMessage   `json:"input,omitempty"`
+	Output    string            `json:"output,omitempty"`
+	IsError   bool              `json:"isError,omitempty"`
+	RequestID string            `json:"requestId,omitempty"`
+	Outcome   string            `json:"outcome,omitempty"`
+	Answers   map[string]string `json:"answers,omitempty"`
 }
 
 func newEventRow(ev timeline.Event) eventRow {
@@ -46,6 +47,7 @@ func newEventRow(ev timeline.Event) eventRow {
 		IsError:   ev.IsError,
 		RequestID: ev.RequestID,
 		Outcome:   string(ev.Outcome),
+		Answers:   ev.Answers,
 	}
 }
 
@@ -66,6 +68,7 @@ func (r eventRow) toDomain() (timeline.Event, error) {
 		Output:    r.Output,
 		IsError:   r.IsError,
 		RequestID: r.RequestID,
+		Answers:   r.Answers,
 	}
 	if r.Role != "" {
 		if ev.Role, err = timeline.ParseRole(r.Role); err != nil {

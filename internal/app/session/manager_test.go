@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"sync"
 	"testing"
@@ -296,6 +297,130 @@ func TestRespondUnknownRequest(t *testing.T) {
 	}
 	if resp := e.cli.Last().Responses(); len(resp) != 0 {
 		t.Fatalf("responses = %+v", resp)
+	}
+}
+
+// askInput は AskUserQuestion の入力(手動の確認で届いた形)。
+const askInput = `{"questions":[{"question":"好きな色は？","header":"色","multiSelect":false,"options":[{"label":"赤","description":""},{"label":"青","description":""}]}]}`
+
+func questionEvent(requestID string) timeline.Event {
+	return timeline.Event{Kind: timeline.KindPermission, At: now, RequestID: requestID, ToolName: "AskUserQuestion", Input: json.RawMessage(askInput)}
+}
+
+func (e *env) questionItem(t *testing.T, requestID string) timeline.Item {
+	t.Helper()
+	items, err := e.m.Timeline(context.Background(), e.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, it := range items {
+		if it.Kind.IsQuestion() && it.RequestID == requestID {
+			return it
+		}
+	}
+	t.Fatalf("no question item %s in %+v", requestID, items)
+	return timeline.Item{}
+}
+
+func TestAnswerQuestion(t *testing.T) {
+	e := newEnv(t, "")
+	e.send(t, "色を聞いて")
+	p := e.cli.Last()
+	p.Emit(questionEvent("q1"))
+	e.waitStatus(t, agent.StatusWaiting)
+	if it := e.questionItem(t, "q1"); !it.Permission.IsPending() {
+		t.Fatalf("permission = %s", it.Permission)
+	}
+
+	answers := map[string]string{"好きな色は？": "青"}
+	if err := e.m.AnswerQuestion(context.Background(), e.id, "q1", answers); err != nil {
+		t.Fatal(err)
+	}
+	resp := p.Responses()
+	want := `{"answers":{"好きな色は？":"青"},"questions":[{"question":"好きな色は？","header":"色","multiSelect":false,"options":[{"label":"赤","description":""},{"label":"青","description":""}]}]}`
+	if len(resp) != 1 || resp[0].RequestID != "q1" || !resp[0].Allow || string(resp[0].Input) != want {
+		t.Fatalf("responses = %+v", resp)
+	}
+	if st := e.m.Status(e.id); !st.IsWorking() {
+		t.Fatalf("status = %s", st)
+	}
+	evs := e.events(t)
+	last := evs[len(evs)-1]
+	if !last.Kind.IsPermissionResolved() || last.RequestID != "q1" || !last.Outcome.IsAllow() || !maps.Equal(last.Answers, answers) {
+		t.Fatalf("last saved = %+v", last)
+	}
+	if it := e.questionItem(t, "q1"); !it.Permission.IsAllowed() || !maps.Equal(it.Answers, answers) {
+		t.Fatalf("question = %+v", it)
+	}
+	// 答えたあとは待っていないので、もう一度は答えられない
+	if err := e.m.AnswerQuestion(context.Background(), e.id, "q1", answers); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("second answer: err = %v", err)
+	}
+}
+
+func TestAnswerQuestionMissingAnswer(t *testing.T) {
+	e := newEnv(t, "")
+	e.send(t, "色を聞いて")
+	p := e.cli.Last()
+	p.Emit(questionEvent("q1"))
+	e.waitStatus(t, agent.StatusWaiting)
+
+	err := e.m.AnswerQuestion(context.Background(), e.id, "q1", map[string]string{"好きな色は？": ""})
+	if !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("err = %v", err)
+	}
+	if resp := p.Responses(); len(resp) != 0 {
+		t.Fatalf("responses = %+v", resp)
+	}
+	// 何も送っていないので、まだ待っている
+	if it := e.questionItem(t, "q1"); !it.Permission.IsPending() {
+		t.Fatalf("permission = %s", it.Permission)
+	}
+}
+
+func TestAnswerQuestionUnknownRequest(t *testing.T) {
+	e := newEnv(t, "")
+	e.send(t, "hello")
+	err := e.m.AnswerQuestion(context.Background(), e.id, "nope", map[string]string{"好きな色は？": "青"})
+	if !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("err = %v", err)
+	}
+	if resp := e.cli.Last().Responses(); len(resp) != 0 {
+		t.Fatalf("responses = %+v", resp)
+	}
+}
+
+func TestAnswerQuestionNotAQuestion(t *testing.T) {
+	e := newEnv(t, "")
+	e.send(t, "push")
+	p := e.cli.Last()
+	p.Emit(permissionEvent("r1"))
+	e.waitStatus(t, agent.StatusWaiting)
+
+	if err := e.m.AnswerQuestion(context.Background(), e.id, "r1", map[string]string{"x": "y"}); !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("err = %v", err)
+	}
+	if resp := p.Responses(); len(resp) != 0 {
+		t.Fatalf("responses = %+v", resp)
+	}
+}
+
+func TestDeclineQuestion(t *testing.T) {
+	e := newEnv(t, "")
+	e.send(t, "色を聞いて")
+	p := e.cli.Last()
+	p.Emit(questionEvent("q1"))
+	e.waitStatus(t, agent.StatusWaiting)
+
+	if err := e.m.RespondPermission(context.Background(), e.id, "q1", false); err != nil {
+		t.Fatal(err)
+	}
+	resp := p.Responses()
+	if len(resp) != 1 || resp[0].Allow || resp[0].DenyMessage != "User declined" {
+		t.Fatalf("responses = %+v", resp)
+	}
+	if it := e.questionItem(t, "q1"); !it.Permission.IsDenied() {
+		t.Fatalf("permission = %s", it.Permission)
 	}
 }
 

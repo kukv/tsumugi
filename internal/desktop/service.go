@@ -161,6 +161,15 @@ func (s *Service) RespondPermission(agentID, requestID string, allow bool) error
 	return s.d.Sessions.RespondPermission(context.Background(), id, requestID, allow)
 }
 
+// AnswerQuestion は待っている質問(AskUserQuestion)に答える。答えないときは RespondPermission で拒否する。
+func (s *Service) AnswerQuestion(agentID, requestID string, answers []AnswerInput) error {
+	id, err := agent.ParseID(agentID)
+	if err != nil {
+		return err
+	}
+	return s.d.Sessions.AnswerQuestion(context.Background(), id, requestID, answerMap(answers))
+}
+
 func (s *Service) OpenInTerminal(agentID string) error {
 	id, err := agent.ParseID(agentID)
 	if err != nil {

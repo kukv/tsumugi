@@ -11,6 +11,7 @@ import { Message } from "../../ui/Message";
 import { Spinner } from "../../ui/Spinner";
 import { Composer } from "./Composer";
 import { PermissionCard } from "./PermissionCard";
+import { QuestionCard } from "./QuestionCard";
 import { useTimeline } from "./useTimeline";
 import { WorkGroup } from "./WorkGroup";
 
@@ -153,6 +154,12 @@ function TimelineItem({ agent, item }: { agent: AgentView; item: ItemView }) {
       return (
         <div className="ml-11 max-w-[620px]">
           <PermissionCard agentId={agent.id} item={item} />
+        </div>
+      );
+    case "question":
+      return (
+        <div className="ml-11 max-w-[620px]">
+          <QuestionCard agentId={agent.id} item={item} />
         </div>
       );
     case "error":

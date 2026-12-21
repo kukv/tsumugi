@@ -23,6 +23,7 @@ export function fakeApi(overrides: Partial<Api> = {}): Api {
     send: async () => {},
     interrupt: async () => {},
     respondPermission: async () => {},
+    answerQuestion: async () => {},
     openInTerminal: async () => {},
     returnFromTerminal: async () => {},
     checkClose: async () => [],

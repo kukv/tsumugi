@@ -17,6 +17,13 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 import * as $models from "./models.js";
 
 /**
+ * AnswerQuestion は待っている質問(AskUserQuestion)に答える。答えないときは RespondPermission で拒否する。
+ */
+export function AnswerQuestion(agentID: string, requestID: string, answers: $models.AnswerInput[] | null): $CancellablePromise<void> {
+    return $Call.ByID(4059134160, agentID, requestID, answers);
+}
+
+/**
  * CheckClose はタスクを閉じるのを妨げるエージェント(未コミット・未 push があるもの)を返す。
  */
 export function CheckClose(taskID: string): $CancellablePromise<$models.BlockerView[] | null> {

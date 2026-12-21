@@ -16,11 +16,22 @@ function Demo({ disabled }: { disabled?: boolean }) {
   return <RadioGroup label="リポ" options={repos} value={value} onValueChange={setValue} disabled={disabled} />;
 }
 
+const colors = [
+  { value: "赤", label: "赤", description: "暖色" },
+  { value: "青", label: "青", description: "寒色" },
+];
+
+function WithDescription() {
+  const [value, setValue] = useState("");
+  return <RadioGroup label="好きな色は？" options={colors} value={value} onValueChange={setValue} />;
+}
+
 export const States: StoryObj<typeof RadioGroup> = {
   render: () => (
     <div className="flex flex-col gap-6 p-6">
       <Demo />
       <Demo disabled />
+      <WithDescription />
     </div>
   ),
 };

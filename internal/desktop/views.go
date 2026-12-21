@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"strings"
 	"time"
 
 	"github.com/kukv/tsumugi/internal/domain/agent"
@@ -45,17 +46,40 @@ type ToolView struct {
 	Done    bool   `json:"done"`
 }
 
+// OptionView は質問の選択肢。
+type OptionView struct {
+	Label       string `json:"label"`
+	Description string `json:"description"`
+}
+
+// QuestionView は質問の項目の 1 つの質問。Answer は答えたあとの答え(まだなら空)。
+type QuestionView struct {
+	Text        string       `json:"text"`
+	Header      string       `json:"header"`
+	MultiSelect bool         `json:"multiSelect"`
+	Options     []OptionView `json:"options"`
+	Answer      string       `json:"answer"`
+}
+
 // ItemView は時系列の 1 項目。Kind ごとに使う項目は timeline.Item と同じ。At は RFC 3339、Input は JSON の文字列。
 type ItemView struct {
-	Kind       string     `json:"kind"`
-	At         string     `json:"at"`
-	Role       string     `json:"role"`
-	Text       string     `json:"text"`
-	RequestID  string     `json:"requestId"`
-	ToolName   string     `json:"toolName"`
-	Input      string     `json:"input"`
-	Permission string     `json:"permission"`
-	Tools      []ToolView `json:"tools"`
+	Kind       string         `json:"kind"`
+	At         string         `json:"at"`
+	Role       string         `json:"role"`
+	Text       string         `json:"text"`
+	RequestID  string         `json:"requestId"`
+	ToolName   string         `json:"toolName"`
+	Input      string         `json:"input"`
+	Permission string         `json:"permission"`
+	Tools      []ToolView     `json:"tools"`
+	Questions  []QuestionView `json:"questions"`
+}
+
+// AnswerInput は 1 つの質問への答え。Labels は選んだ選択肢、Other は「その他」に書いた文(空なら無し)。
+type AnswerInput struct {
+	Question string   `json:"question"`
+	Labels   []string `json:"labels"`
+	Other    string   `json:"other"`
 }
 
 // BlockerView はタスクを閉じるのを妨げるエージェント。Agent はエージェント名。
@@ -132,7 +156,34 @@ func itemViews(items []timeline.Item) []ItemView {
 			Input:      string(it.Input),
 			Permission: string(it.Permission),
 			Tools:      tools,
+			Questions:  questionViews(it.Questions, it.Answers),
 		})
+	}
+	return out
+}
+
+func questionViews(qs []timeline.Question, answers map[string]string) []QuestionView {
+	out := make([]QuestionView, 0, len(qs))
+	for _, q := range qs {
+		opts := make([]OptionView, 0, len(q.Options))
+		for _, o := range q.Options {
+			opts = append(opts, OptionView{Label: o.Label, Description: o.Description})
+		}
+		out = append(out, QuestionView{Text: q.Text, Header: q.Header, MultiSelect: q.MultiSelect, Options: opts, Answer: answers[q.Text]})
+	}
+	return out
+}
+
+// answerMap は画面の答えを、CLI に返す形(質問の文 → 答え)にする。
+// 選んだ選択肢は ", " でつなぎ、「その他」に書いた文があれば後ろに足す(選択肢を選んでいなければその文だけ)。
+func answerMap(in []AnswerInput) map[string]string {
+	out := make(map[string]string, len(in))
+	for _, a := range in {
+		parts := append([]string{}, a.Labels...)
+		if other := strings.TrimSpace(a.Other); other != "" {
+			parts = append(parts, other)
+		}
+		out[a.Question] = strings.Join(parts, ", ")
 	}
 	return out
 }

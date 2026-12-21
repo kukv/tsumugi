@@ -151,6 +151,18 @@ func TestParseLinePermission(t *testing.T) {
 	}
 }
 
+// AskUserQuestion も can_use_tool として届く。入力は質問の形のまま(答えの組み立ては domain が行う)。
+func TestParseLineAskUserQuestion(t *testing.T) {
+	input := `{"questions":[{"question":"push してよいですか？","header":"push と PR","multiSelect":false,"options":[{"label":"push する","description":"origin に送る"},{"label":"やめる","description":"手元に残す"}]}]}`
+	evs := parse(t, `{"type":"control_request","request_id":"q1","request":{"subtype":"can_use_tool","tool_name":"AskUserQuestion","input":`+input+`}}`)
+	if len(evs) != 1 || !evs[0].Kind.IsPermission() || evs[0].RequestID != "q1" || evs[0].ToolName != "AskUserQuestion" || string(evs[0].Input) != input {
+		t.Fatalf("evs = %+v", evs)
+	}
+	if qs, ok := timeline.ParseQuestions(evs[0].ToolName, evs[0].Input); !ok || len(qs) != 1 || len(qs[0].Options) != 2 {
+		t.Fatalf("questions = %+v, %v", qs, ok)
+	}
+}
+
 func TestParseLineResult(t *testing.T) {
 	evs := parse(t, `{"type":"result","subtype":"success","is_error":true,"result":"失敗","session_id":"s9"}`)
 	if len(evs) != 1 || !evs[0].Kind.IsTurnEnd() || evs[0].SessionID != "s9" || !evs[0].IsError || evs[0].Text != "失敗" {

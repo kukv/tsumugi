@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
 import { fakeApi } from "../../testing/fakeApi";
 import { renderWithApi } from "../../testing/render";
-import { sampleAgent, sampleTask } from "../../testing/samples";
+import { sampleAgent, sampleQuestion, sampleTask } from "../../testing/samples";
 import { ConversationPane } from "./ConversationPane";
 
 test("⌘Enter で送信し、入力欄が空になる", async () => {
@@ -41,6 +41,22 @@ test("許可を押すと respondPermission(agentId, requestId, true)", async () 
   await user.click(allow[0]);
 
   expect(respondPermission).toHaveBeenCalledWith(sampleAgent.id, "req_01", true);
+});
+
+test("質問の項目は許可確認ではなく、答える欄で出す", async () => {
+  const user = userEvent.setup();
+  const answerQuestion = vi.fn(async () => {});
+  renderWithApi(<ConversationPane task={sampleTask} agent={sampleAgent} onCloseTask={() => {}} />, {
+    api: fakeApi({ timeline: async () => [sampleQuestion], answerQuestion }),
+  });
+
+  await user.click(await screen.findByRole("radio", { name: "push だけ" }));
+  expect(screen.queryByRole("button", { name: "許可" })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "回答する" }));
+
+  expect(answerQuestion).toHaveBeenCalledWith(sampleAgent.id, "req_02", [
+    { question: "push したあと PR を作りますか？", labels: ["push だけ"], other: "" },
+  ]);
 });
 
 test("terminal のときは入力欄が無効で「アプリに戻す」が出る", async () => {

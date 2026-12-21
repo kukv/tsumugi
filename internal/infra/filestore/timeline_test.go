@@ -25,6 +25,8 @@ func TestTimelineRoundTrip(t *testing.T) {
 		{Kind: timeline.KindToolResult, At: at, ToolUseID: "tu1", Output: "ok", IsError: true},
 		{Kind: timeline.KindPermission, At: at, RequestID: "r1", ToolName: "Bash", Input: json.RawMessage(`{"command":"rm"}`)},
 		{Kind: timeline.KindPermissionResolved, At: at, RequestID: "r1", Outcome: timeline.OutcomeDeny},
+		{Kind: timeline.KindPermission, At: at, RequestID: "q1", ToolName: "AskUserQuestion", Input: json.RawMessage(`{"questions":[]}`)},
+		{Kind: timeline.KindPermissionResolved, At: at, RequestID: "q1", Outcome: timeline.OutcomeAllow, Answers: map[string]string{"色は？": "青"}},
 		{Kind: timeline.KindTurnEnd, At: at, Text: "done", SessionID: "s1", IsError: true},
 		{Kind: timeline.KindError, At: at, Text: "boom"},
 	}

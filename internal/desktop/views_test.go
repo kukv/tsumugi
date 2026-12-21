@@ -2,6 +2,8 @@ package desktop
 
 import (
 	"encoding/json"
+	"maps"
+	"reflect"
 	"testing"
 	"time"
 
@@ -105,5 +107,50 @@ func TestBlockerView(t *testing.T) {
 	}
 	if got[0].Uncommitted == nil {
 		t.Errorf("uncommitted = nil, want []")
+	}
+}
+
+func TestQuestionItemView(t *testing.T) {
+	input := `{"questions":[{"question":"色は？","header":"色","multiSelect":false,"options":[{"label":"赤","description":"暖色"}]},{"question":"果物は？","header":"果物","multiSelect":true,"options":[]}]}`
+	items := timeline.Build([]timeline.Event{
+		{Kind: timeline.KindPermission, RequestID: "q1", ToolName: "AskUserQuestion", Input: json.RawMessage(input)},
+		{Kind: timeline.KindPermissionResolved, RequestID: "q1", Outcome: timeline.OutcomeAllow, Answers: map[string]string{"色は？": "赤", "果物は？": "りんご"}},
+		{Kind: timeline.KindPermission, RequestID: "r1", ToolName: "Bash", Input: json.RawMessage(`{"command":"ls"}`)},
+	}, func(string) bool { return false })
+
+	got := itemViews(items)
+	if len(got) != 2 || got[0].Kind != "question" || got[0].Permission != "allow" || got[0].RequestID != "q1" {
+		t.Fatalf("items = %+v", got)
+	}
+	want := []QuestionView{
+		{Text: "色は？", Header: "色", Options: []OptionView{{Label: "赤", Description: "暖色"}}, Answer: "赤"},
+		{Text: "果物は？", Header: "果物", MultiSelect: true, Options: []OptionView{}, Answer: "りんご"},
+	}
+	if !reflect.DeepEqual(got[0].Questions, want) {
+		t.Errorf("questions = %#v, want %#v", got[0].Questions, want)
+	}
+	// 質問でない項目も questions は [] にする
+	if got[1].Kind != "permission" || got[1].Questions == nil || len(got[1].Questions) != 0 {
+		t.Errorf("permission = %#v", got[1])
+	}
+}
+
+func TestAnswerMap(t *testing.T) {
+	got := answerMap([]AnswerInput{
+		{Question: "色は？", Labels: []string{"赤"}},
+		{Question: "果物は？", Labels: []string{"りんご", "みかん"}},
+		{Question: "犬は？", Labels: []string{"柴"}, Other: "雑種"},
+		{Question: "猫は？", Labels: []string{}, Other: "三毛"},
+		{Question: "鳥は？", Labels: []string{}, Other: "  "},
+	})
+	want := map[string]string{
+		"色は？":  "赤",
+		"果物は？": "りんご, みかん",
+		"犬は？":  "柴, 雑種",
+		"猫は？":  "三毛",
+		"鳥は？":  "",
+	}
+	if !maps.Equal(got, want) {
+		t.Fatalf("got %#v, want %#v", got, want)
 	}
 }

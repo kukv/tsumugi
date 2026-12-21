@@ -83,7 +83,19 @@ describe("createApi", () => {
     ]);
     vi.mocked(Service.CreateTask).mockResolvedValue(task);
     vi.mocked(Service.Timeline).mockResolvedValue([
-      { kind: "work", at: "", role: "", text: "", requestId: "", toolName: "", input: "", permission: "", tools: null },
+      { kind: "work", at: "", role: "", text: "", requestId: "", toolName: "", input: "", permission: "", tools: null, questions: null },
+      {
+        kind: "question",
+        at: "",
+        role: "",
+        text: "",
+        requestId: "q1",
+        toolName: "AskUserQuestion",
+        input: "",
+        permission: "pending",
+        tools: [],
+        questions: [{ text: "色は？", header: "色", multiSelect: false, options: null, answer: "" }],
+      },
     ]);
     vi.mocked(Service.CheckClose).mockResolvedValue([{ agent: "a", worktree: "/w", uncommitted: null, unpushed: 1 }]);
     const api = createApi();
@@ -94,7 +106,10 @@ describe("createApi", () => {
     expect(tree[1].tasks).toEqual([]);
     expect(tree[1].repos).toEqual(["github.com/kukv/tsumugi"]);
     expect((await api.createTask(input)).agents).toEqual([]);
-    expect((await api.timeline("a1"))[0].tools).toEqual([]);
+    const timeline = await api.timeline("a1");
+    expect(timeline[0].tools).toEqual([]);
+    expect(timeline[0].questions).toEqual([]);
+    expect(timeline[1].questions[0].options).toEqual([]);
     expect((await api.checkClose("t1"))[0].uncommitted).toEqual([]);
   });
 });

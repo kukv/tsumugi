@@ -13,6 +13,7 @@ const item: ItemView = {
   toolName: "Bash",
   input: '{"command":"git push -u origin fix-zitadel-login"}',
   permission: "pending",
+  questions: [],
   tools: [],
 };
 

@@ -8,9 +8,12 @@ export {
 
 export type {
     AgentView,
+    AnswerInput,
     BlockerView,
     CreateTaskInput,
     ItemView,
+    OptionView,
+    QuestionView,
     SettingsView,
     TaskView,
     ToolView,

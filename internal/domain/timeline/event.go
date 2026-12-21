@@ -84,14 +84,15 @@ func (o Outcome) IsExpired() bool { return o == OutcomeExpired }
 type Event struct {
 	Kind      Kind
 	At        time.Time
-	Role      Role            // message のとき
-	Text      string          // message、turn_end、error
-	SessionID string          // session、turn_end
-	ToolUseID string          // tool_use、tool_result
-	ToolName  string          // tool_use、permission_request
-	Input     json.RawMessage // tool_use、permission_request
-	Output    string          // tool_result
-	IsError   bool            // tool_result、turn_end
-	RequestID string          // permission_request、permission_resolved
-	Outcome   Outcome         // permission_resolved
+	Role      Role              // message のとき
+	Text      string            // message、turn_end、error
+	SessionID string            // session、turn_end
+	ToolUseID string            // tool_use、tool_result
+	ToolName  string            // tool_use、permission_request
+	Input     json.RawMessage   // tool_use、permission_request
+	Output    string            // tool_result
+	IsError   bool              // tool_result、turn_end
+	RequestID string            // permission_request、permission_resolved
+	Outcome   Outcome           // permission_resolved
+	Answers   map[string]string // permission_resolved で質問に答えたとき。質問の文 → 答え
 }

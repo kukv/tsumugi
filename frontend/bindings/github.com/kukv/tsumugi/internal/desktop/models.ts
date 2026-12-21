@@ -11,6 +11,15 @@ export interface AgentView {
 }
 
 /**
+ * AnswerInput は 1 つの質問への答え。Labels は選んだ選択肢、Other は「その他」に書いた文(空なら無し)。
+ */
+export interface AnswerInput {
+    "question": string;
+    "labels": string[] | null;
+    "other": string;
+}
+
+/**
  * BlockerView はタスクを閉じるのを妨げるエージェント。Agent はエージェント名。
  */
 export interface BlockerView {
@@ -44,6 +53,26 @@ export interface ItemView {
     "input": string;
     "permission": string;
     "tools": ToolView[] | null;
+    "questions": QuestionView[] | null;
+}
+
+/**
+ * OptionView は質問の選択肢。
+ */
+export interface OptionView {
+    "label": string;
+    "description": string;
+}
+
+/**
+ * QuestionView は質問の項目の 1 つの質問。Answer は答えたあとの答え(まだなら空)。
+ */
+export interface QuestionView {
+    "text": string;
+    "header": string;
+    "multiSelect": boolean;
+    "options": OptionView[] | null;
+    "answer": string;
 }
 
 /**

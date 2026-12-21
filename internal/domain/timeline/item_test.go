@@ -2,6 +2,7 @@ package timeline_test
 
 import (
 	"encoding/json"
+	"reflect"
 	"testing"
 	"time"
 
@@ -149,5 +150,70 @@ func TestBuildResultAttachesToClosedWork(t *testing.T) {
 	}
 	if a := items[0].Tools[0]; !a.Done || a.Output != "out-A" {
 		t.Errorf("閉じた work の A に結果が付くはず: %+v", a)
+	}
+}
+
+// askInput は手動の確認で届いた AskUserQuestion の入力と同じ形。
+const askInput = `{"questions":[{"question":"push してよいですか？","header":"push と PR","multiSelect":false,"options":[{"label":"push する","description":"origin に送る"},{"label":"やめる","description":"手元に残す"}]}]}`
+
+func TestBuildQuestion(t *testing.T) {
+	items := timeline.Build([]timeline.Event{
+		{Kind: timeline.KindPermission, At: t0, RequestID: "q1", ToolName: "AskUserQuestion", Input: json.RawMessage(askInput)},
+	}, func(string) bool { return true })
+	if len(items) != 1 || !items[0].Kind.IsQuestion() || !items[0].Permission.IsPending() || items[0].RequestID != "q1" {
+		t.Fatalf("返事待ちの question のはず: %+v", items)
+	}
+	want := []timeline.Question{{
+		Text:        "push してよいですか？",
+		Header:      "push と PR",
+		MultiSelect: false,
+		Options:     []timeline.Option{{Label: "push する", Description: "origin に送る"}, {Label: "やめる", Description: "手元に残す"}},
+	}}
+	if !reflect.DeepEqual(items[0].Questions, want) {
+		t.Errorf("questions = %+v, want %+v", items[0].Questions, want)
+	}
+	if len(items[0].Answers) != 0 {
+		t.Errorf("答える前は answers が空: %+v", items[0].Answers)
+	}
+}
+
+func TestBuildQuestionAnswered(t *testing.T) {
+	answers := map[string]string{"push してよいですか？": "push する"}
+	items := timeline.Build([]timeline.Event{
+		{Kind: timeline.KindPermission, RequestID: "q1", ToolName: "AskUserQuestion", Input: json.RawMessage(askInput)},
+		{Kind: timeline.KindPermissionResolved, RequestID: "q1", Outcome: timeline.OutcomeAllow, Answers: answers},
+	}, neverLive)
+	if len(items) != 1 || !items[0].Kind.IsQuestion() || !items[0].Permission.IsAllowed() {
+		t.Fatalf("答えた question のはず: %+v", items)
+	}
+	if !reflect.DeepEqual(items[0].Answers, answers) {
+		t.Errorf("answers = %+v, want %+v", items[0].Answers, answers)
+	}
+}
+
+func TestBuildQuestionUnparseableFallsBack(t *testing.T) {
+	for name, input := range map[string]string{
+		"questions が無い":   `{}`,
+		"questions が空":    `{"questions":[]}`,
+		"questions の型が違う": `{"questions":"push?"}`,
+		"質問の文が空":          `{"questions":[{"question":"","options":[]}]}`,
+		"JSON でない":        `not json`,
+		"同じ文の質問が 2 つ":     `{"questions":[{"question":"色は？","options":[]},{"question":"色は？","options":[]}]}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			items := timeline.Build([]timeline.Event{
+				{Kind: timeline.KindPermission, RequestID: "q1", ToolName: "AskUserQuestion", Input: json.RawMessage(input)},
+			}, neverLive)
+			if len(items) != 1 || !items[0].Kind.IsPermission() || items[0].ToolName != "AskUserQuestion" {
+				t.Fatalf("読めない入力は permission に戻す: %+v", items)
+			}
+		})
+	}
+	// ほかの道具は同じ形の入力でも permission
+	items := timeline.Build([]timeline.Event{
+		{Kind: timeline.KindPermission, RequestID: "r1", ToolName: "Bash", Input: json.RawMessage(askInput)},
+	}, neverLive)
+	if !items[0].Kind.IsPermission() {
+		t.Fatalf("Bash は permission: %+v", items)
 	}
 }

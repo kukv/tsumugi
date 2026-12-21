@@ -15,12 +15,13 @@ const (
 	ItemMessage    ItemKind = "message"
 	ItemWork       ItemKind = "work"
 	ItemPermission ItemKind = "permission"
+	ItemQuestion   ItemKind = "question"
 	ItemError      ItemKind = "error"
 )
 
 func ParseItemKind(raw string) (ItemKind, error) {
 	switch k := ItemKind(raw); k {
-	case ItemMessage, ItemWork, ItemPermission, ItemError:
+	case ItemMessage, ItemWork, ItemPermission, ItemQuestion, ItemError:
 		return k, nil
 	}
 	return "", fmt.Errorf("%w: 時系列の項目の種類 %q が正しくありません", domain.ErrValidation, raw)
@@ -29,6 +30,7 @@ func ParseItemKind(raw string) (ItemKind, error) {
 func (k ItemKind) IsMessage() bool    { return k == ItemMessage }
 func (k ItemKind) IsWork() bool       { return k == ItemWork }
 func (k ItemKind) IsPermission() bool { return k == ItemPermission }
+func (k ItemKind) IsQuestion() bool   { return k == ItemQuestion }
 func (k ItemKind) IsError() bool      { return k == ItemError }
 
 // PermissionStatus は許可確認の項目の状態。
@@ -68,19 +70,22 @@ type Tool struct {
 type Item struct {
 	Kind       ItemKind
 	At         time.Time
-	Role       Role             // message
-	Text       string           // message、error
-	Tools      []Tool           // work
-	RequestID  string           // permission
-	ToolName   string           // permission
-	Input      json.RawMessage  // permission
-	Permission PermissionStatus // permission
+	Role       Role              // message
+	Text       string            // message、error
+	Tools      []Tool            // work
+	RequestID  string            // permission、question
+	ToolName   string            // permission、question
+	Input      json.RawMessage   // permission、question
+	Permission PermissionStatus  // permission、question
+	Questions  []Question        // question
+	Answers    map[string]string // question で答えたあと。質問の文 → 答え
 }
 
 // Build は記録を画面の項目に組む。
 //
 // 続く tool_use は 1 つの work にまとめ、tool_result は ToolUseID が合う道具に付ける(閉じた work の道具にも付く。合う道具が無ければ捨てる)。
 // message、permission_request、error の項目を挟むと work は切れる。
+// permission_request のうち AskUserQuestion として読めるものは question にし、答えたあとは答えも付ける。
 // 許可確認の状態は、あとに同じ RequestID の permission_resolved があればその結果、
 // なければ live(RequestID) が true なら pending、それ以外は expired。
 // 項目が無いときも nil ではなく空のスライスを返す。live は nil にできない。
@@ -103,14 +108,20 @@ func Build(events []Event, live func(requestID string) bool) []Item {
 			items = append(items, Item{Kind: ItemMessage, At: ev.At, Role: ev.Role, Text: ev.Text})
 			work = -1
 		case ev.Kind.IsPermission():
-			items = append(items, Item{
+			status, answers := resolution(ev.RequestID, events[i+1:], live)
+			it := Item{
 				Kind:       ItemPermission,
 				At:         ev.At,
 				RequestID:  ev.RequestID,
 				ToolName:   ev.ToolName,
 				Input:      ev.Input,
-				Permission: permissionStatus(ev.RequestID, events[i+1:], live),
-			})
+				Permission: status,
+			}
+			// AskUserQuestion として読めるものは質問にする。読めなければ普通の許可確認のまま
+			if qs, ok := ParseQuestions(ev.ToolName, ev.Input); ok {
+				it.Kind, it.Questions, it.Answers = ItemQuestion, qs, answers
+			}
+			items = append(items, it)
 			work = -1
 		case ev.Kind.IsError():
 			items = append(items, Item{Kind: ItemError, At: ev.At, Text: ev.Text})
@@ -125,25 +136,25 @@ func Build(events []Event, live func(requestID string) bool) []Item {
 	return items
 }
 
-// permissionStatus は許可確認の状態を、後続の記録と live から決める。
-func permissionStatus(requestID string, later []Event, live func(string) bool) PermissionStatus {
+// resolution は許可確認の状態を、後続の記録と live から決める。質問に答えていれば、その答えも返す。
+func resolution(requestID string, later []Event, live func(string) bool) (PermissionStatus, map[string]string) {
 	for _, ev := range later {
 		if !ev.Kind.IsPermissionResolved() || ev.RequestID != requestID {
 			continue
 		}
 		switch {
 		case ev.Outcome.IsAllow():
-			return PermissionAllowed
+			return PermissionAllowed, ev.Answers
 		case ev.Outcome.IsDeny():
-			return PermissionDenied
+			return PermissionDenied, nil
 		default:
-			return PermissionExpired
+			return PermissionExpired, nil
 		}
 	}
 	if live(requestID) {
-		return PermissionPending
+		return PermissionPending, nil
 	}
-	return PermissionExpired
+	return PermissionExpired, nil
 }
 
 // attachResult は tool_result を、ToolUseID が合う道具に付けて Done にする。合う道具が無ければ何もしない。

@@ -93,6 +93,7 @@ export const sampleTimeline: ItemView[] = [
     toolName: "Bash",
     input: '{"command":"terraform plan"}',
     permission: "expired",
+    questions: [],
     tools: [],
   },
   {
@@ -104,6 +105,7 @@ export const sampleTimeline: ItemView[] = [
     toolName: "",
     input: "",
     permission: "",
+    questions: [],
     tools: [],
   },
   {
@@ -115,6 +117,7 @@ export const sampleTimeline: ItemView[] = [
     toolName: "",
     input: "",
     permission: "",
+    questions: [],
     tools: [],
   },
   {
@@ -126,6 +129,7 @@ export const sampleTimeline: ItemView[] = [
     toolName: "",
     input: "",
     permission: "",
+    questions: [],
     tools: [
       {
         id: "toolu_01",
@@ -154,6 +158,7 @@ export const sampleTimeline: ItemView[] = [
     toolName: "",
     input: "",
     permission: "",
+    questions: [],
     tools: [],
   },
   {
@@ -165,9 +170,35 @@ export const sampleTimeline: ItemView[] = [
     toolName: "Bash",
     input: '{"command":"git push origin fix-zitadel-login"}',
     permission: "pending",
+    questions: [],
     tools: [],
   },
 ];
+
+// エージェントからの質問(AskUserQuestion)。返事待ち
+export const sampleQuestion: ItemView = {
+  kind: "question",
+  at: "2026-12-20T10:01:20Z",
+  role: "",
+  text: "",
+  requestId: "req_02",
+  toolName: "AskUserQuestion",
+  input: "",
+  permission: "pending",
+  tools: [],
+  questions: [
+    {
+      text: "push したあと PR を作りますか？",
+      header: "push と PR",
+      multiSelect: false,
+      options: [
+        { label: "PR を作る", description: "main 向けに下書きで作る" },
+        { label: "push だけ", description: "PR は自分で作る" },
+      ],
+      answer: "",
+    },
+  ],
+};
 
 export const sampleBlockers: BlockerView[] = [
   {

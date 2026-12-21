@@ -20,8 +20,6 @@ import (
 const (
 	// stopTimeout はプロセスを止めるときに、自分から終わるのを待つ上限。過ぎたら kill する。
 	stopTimeout = 5 * time.Second
-	// denyMessage は許可確認を拒否したときに CLI へ返す理由。
-	denyMessage = "利用者が拒否しました"
 )
 
 // ErrInTerminal はターミナルで操作中のエージェントに、アプリから送ろうとしたことを表す。
@@ -59,9 +57,15 @@ type entry struct {
 
 	mu      sync.Mutex
 	status  agent.Status
-	proc    Process                    // 動いていなければ nil
-	done    chan struct{}              // proc の記録を読み終えたら閉じる
-	pending map[string]json.RawMessage // 待っている許可確認の RequestID → 届いた Input
+	proc    Process            // 動いていなければ nil
+	done    chan struct{}      // proc の記録を読み終えたら閉じる
+	pending map[string]request // 待っている許可確認の RequestID → 届いた確認
+}
+
+// request は待っている許可確認の、返事に要る中身。
+type request struct {
+	toolName string
+	input    json.RawMessage
 }
 
 func NewManager(d Deps) *Manager {
@@ -73,7 +77,7 @@ func (m *Manager) entry(id agent.ID) *entry {
 	defer m.mu.Unlock()
 	e, ok := m.agents[id]
 	if !ok {
-		e = &entry{status: agent.StatusStopped, pending: map[string]json.RawMessage{}}
+		e = &entry{status: agent.StatusStopped, pending: map[string]request{}}
 		m.agents[id] = e
 	}
 	return e
@@ -162,29 +166,68 @@ func (m *Manager) RespondPermission(ctx context.Context, id agent.ID, requestID 
 	e.op.Lock()
 	defer e.op.Unlock()
 
-	e.mu.Lock()
-	input, ok := e.pending[requestID]
-	p := e.proc
-	e.mu.Unlock()
-	if !ok {
-		return fmt.Errorf("%w: permission request %s", domain.ErrNotFound, requestID)
+	req, p, err := e.waiting(requestID)
+	if err != nil {
+		return err
 	}
-	if err := p.RespondPermission(requestID, allow, input, denyMessage); err != nil {
+	if err := p.RespondPermission(requestID, allow, req.input, timeline.DenyMessage(req.toolName)); err != nil {
 		return err
 	}
 	outcome := timeline.OutcomeDeny
 	if allow {
 		outcome = timeline.OutcomeAllow
 	}
-	ev := timeline.Event{Kind: timeline.KindPermissionResolved, At: m.d.Now(), RequestID: requestID, Outcome: outcome}
+	return m.resolve(ctx, id, e, timeline.Event{Kind: timeline.KindPermissionResolved, At: m.d.Now(), RequestID: requestID, Outcome: outcome})
+}
 
+// AnswerQuestion は待っている質問(AskUserQuestion)に答える。answers は質問の文 → 答え。
+// 元の入力に answers を足して許可として返し、答えと一緒に保存する。
+// 待っていない ID は ErrNotFound、質問でない確認や答えの足りないときは ErrValidation(どちらも何も送らない)。
+func (m *Manager) AnswerQuestion(ctx context.Context, id agent.ID, requestID string, answers map[string]string) error {
+	e := m.entry(id)
+	e.op.Lock()
+	defer e.op.Unlock()
+
+	req, p, err := e.waiting(requestID)
+	if err != nil {
+		return err
+	}
+	input, err := timeline.AnsweredInput(req.toolName, req.input, answers)
+	if err != nil {
+		return err
+	}
+	if err := p.RespondPermission(requestID, true, input, ""); err != nil {
+		return err
+	}
+	return m.resolve(ctx, id, e, timeline.Event{
+		Kind:      timeline.KindPermissionResolved,
+		At:        m.d.Now(),
+		RequestID: requestID,
+		Outcome:   timeline.OutcomeAllow,
+		Answers:   maps.Clone(answers),
+	})
+}
+
+// waiting は待っている許可確認と、返事を送るプロセスを返す。待っていない ID は ErrNotFound。
+func (e *entry) waiting(requestID string) (request, Process, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	req, ok := e.pending[requestID]
+	if !ok {
+		return request{}, nil, fmt.Errorf("%w: permission request %s", domain.ErrNotFound, requestID)
+	}
+	return req, e.proc, nil
+}
+
+// resolve は返事を送った許可確認を待ちから外し、結果を保存して状態を進める。op を持って呼ぶ。
+func (m *Manager) resolve(ctx context.Context, id agent.ID, e *entry, ev timeline.Event) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	// 返事のあいだにプロセスが終わったときは、無効として記録済み。二重に記録しない。
-	if _, ok := e.pending[requestID]; !ok {
+	if _, ok := e.pending[ev.RequestID]; !ok {
 		return nil
 	}
-	delete(e.pending, requestID)
+	delete(e.pending, ev.RequestID)
 	if err := m.recordLocked(ctx, id, ev); err != nil {
 		return err
 	}
@@ -304,7 +347,7 @@ func (m *Manager) handle(ctx context.Context, id agent.ID, e *entry, ev timeline
 	}
 	// 発行より先に待ちに入れる。発行を受けて画面が Timeline を取り直したとき pending に見えるように。
 	if ev.Kind.IsPermission() {
-		e.pending[ev.RequestID] = ev.Input
+		e.pending[ev.RequestID] = request{toolName: ev.ToolName, input: ev.Input}
 	}
 	m.d.Publisher.Publish(app.AgentEventAppended{Agent: id, Event: ev})
 	m.setStatusLocked(id, e, e.status.Next(ev.Kind))
