@@ -9,6 +9,15 @@ import (
 	"github.com/kukv/tsumugi/internal/domain/task"
 )
 
+func mustName(t *testing.T, raw string) agent.Name {
+	t.Helper()
+	n, err := agent.NewName(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
 // teamTask は br-cluster と zitadel-tf のエージェントがいるタスクを返す。
 func teamTask(t *testing.T) (tk task.Task, br, zt agent.Agent) {
 	t.Helper()
@@ -27,28 +36,28 @@ func TestRecipient(t *testing.T) {
 	tk, br, _ := teamTask(t)
 	o := tk.Orchestrator
 
-	if got, err := tk.Recipient(o.ID, "br-cluster"); err != nil || got.ID != br.ID {
+	if got, err := tk.Recipient(o.ID, mustName(t, "br-cluster")); err != nil || got.ID != br.ID {
 		t.Errorf("オーケストレーター → br-cluster: %s, %v", got.Name, err)
 	}
-	if got, err := tk.Recipient(br.ID, "orchestrator"); err != nil || got.ID != o.ID {
+	if got, err := tk.Recipient(br.ID, mustName(t, "orchestrator")); err != nil || got.ID != o.ID {
 		t.Errorf("br-cluster → orchestrator: %s, %v", got.Name, err)
 	}
-	if _, err := tk.Recipient(br.ID, "zitadel-tf"); !errors.Is(err, domain.ErrValidation) {
+	if _, err := tk.Recipient(br.ID, mustName(t, "zitadel-tf")); !errors.Is(err, domain.ErrValidation) {
 		t.Errorf("エージェント同士: err = %v, want ErrValidation", err)
 	}
-	if _, err := tk.Recipient(o.ID, "nobody"); !errors.Is(err, domain.ErrNotFound) {
+	if _, err := tk.Recipient(o.ID, mustName(t, "nobody")); !errors.Is(err, domain.ErrNotFound) {
 		t.Errorf("知らない名前: err = %v, want ErrNotFound", err)
 	}
-	if _, err := tk.Recipient(o.ID, "orchestrator"); !errors.Is(err, domain.ErrValidation) {
+	if _, err := tk.Recipient(o.ID, mustName(t, "orchestrator")); !errors.Is(err, domain.ErrValidation) {
 		t.Errorf("自分宛て: err = %v, want ErrValidation", err)
 	}
-	if _, err := tk.Recipient(agent.NewID(), "orchestrator"); !errors.Is(err, domain.ErrNotFound) {
+	if _, err := tk.Recipient(agent.NewID(), mustName(t, "orchestrator")); !errors.Is(err, domain.ErrNotFound) {
 		t.Errorf("知らない送り手: err = %v, want ErrNotFound", err)
 	}
 
 	a := newAgent(t, "tsumugi")
 	solo := task.CreateSolo(task.NewID(), newWorkspace(t), mustBranch(t, "x"), a)
-	if _, err := solo.Recipient(a.ID, "orchestrator"); !errors.Is(err, domain.ErrConflict) {
+	if _, err := solo.Recipient(a.ID, mustName(t, "orchestrator")); !errors.Is(err, domain.ErrConflict) {
 		t.Errorf("ソロ: err = %v, want ErrConflict", err)
 	}
 }

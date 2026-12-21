@@ -67,10 +67,28 @@ func TestPlanSpawnSkipsTakenNames(t *testing.T) {
 	// br-cluster-2 という名前のリポがあれば、2 体目は br-cluster-3 にする
 	tk := orchestratedTask(t, "github.com/kukv/br-cluster", "github.com/kukv/br-cluster-2")
 	c := mustCheckout(t, tk, "br-cluster")
-	p, _ := tk.PlanSpawn(c)
+	p, err := tk.PlanSpawn(c)
+	if err != nil {
+		t.Fatal(err)
+	}
 	tk = addPlanned(t, tk, p)
 	p2, err := tk.PlanSpawn(c)
 	if err != nil || p2.Name.String() != "br-cluster-3" || p2.Branch.String() != "feature/x-3" || p2.Worktree != tk.Dir.Join("br-cluster-3") {
+		t.Fatalf("2 体目: %+v, %v", p2, err)
+	}
+}
+
+func TestPlanSpawnSkipsNamesIgnoringCase(t *testing.T) {
+	// macOS のファイルシステムは大文字と小文字を区別しないので、Br-Cluster-2 があれば br-cluster-2 も使えない
+	tk := orchestratedTask(t, "github.com/kukv/br-cluster", "github.com/kukv/Br-Cluster-2")
+	c := mustCheckout(t, tk, "br-cluster")
+	p, err := tk.PlanSpawn(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tk = addPlanned(t, tk, p)
+	p2, err := tk.PlanSpawn(c)
+	if err != nil || p2.Name.String() != "br-cluster-3" {
 		t.Fatalf("2 体目: %+v, %v", p2, err)
 	}
 }
@@ -97,7 +115,10 @@ func TestPlanSpawnRejects(t *testing.T) {
 
 func TestAddAgent(t *testing.T) {
 	tk := orchestratedTask(t, "github.com/kukv/br-cluster")
-	p, _ := tk.PlanSpawn(mustCheckout(t, tk, "br-cluster"))
+	p, err := tk.PlanSpawn(mustCheckout(t, tk, "br-cluster"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	a := agent.New(agent.NewID(), p.Name, p.Checkout.Repo, p.Checkout.RepoDir, p.Worktree, p.Branch, p.Checkout.Base)
 	got, err := tk.AddAgent(a)
 	if err != nil {

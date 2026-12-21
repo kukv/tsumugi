@@ -3,6 +3,7 @@ package task
 import (
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/kukv/tsumugi/internal/domain"
 	"github.com/kukv/tsumugi/internal/domain/agent"
@@ -29,6 +30,7 @@ type Checkout struct {
 
 // PlanCheckouts は選んだリポごとの置き場所 <taskDir>/<名前> を、選んだ順に決める。
 // 名前はリポ名。選んだリポの中で名前がぶつかるか、名前が orchestrator のときは、ぶつかったもの全部を <owner>-<name> にする。
+// macOS のファイルシステムは大文字と小文字を区別しないので、ぶつかるかは大文字と小文字を区別せずに見る。
 // 同じリポを 2 回選ぶか、<owner>-<name> にしてもぶつかるときは ErrValidation。
 func PlanCheckouts(taskDir fspath.Abs, picks []Pick) ([]Checkout, error) {
 	count := map[string]int{}
@@ -36,19 +38,19 @@ func PlanCheckouts(taskDir fspath.Abs, picks []Pick) ([]Checkout, error) {
 		if slices.ContainsFunc(picks[:i], func(q Pick) bool { return q.Repo == p.Repo }) {
 			return nil, fmt.Errorf("%w: 同じリポを 2 回選んでいます: %s", domain.ErrValidation, p.Repo)
 		}
-		count[p.Repo.Name()]++
+		count[strings.ToLower(p.Repo.Name())]++
 	}
 	cs := make([]Checkout, 0, len(picks))
 	for _, p := range picks {
 		raw := p.Repo.Name()
-		if count[raw] > 1 || raw == agent.OrchestratorName().String() {
+		if count[strings.ToLower(raw)] > 1 || strings.EqualFold(raw, agent.OrchestratorName().String()) {
 			raw = p.Repo.Owner() + "-" + raw
 		}
 		name, err := agent.NewName(raw)
 		if err != nil {
 			return nil, err
 		}
-		if slices.ContainsFunc(cs, func(c Checkout) bool { return c.Name == name }) {
+		if slices.ContainsFunc(cs, func(c Checkout) bool { return sameDir(c.Name, name) }) {
 			return nil, fmt.Errorf("%w: リポの置き場所の名前 %s がぶつかります", domain.ErrValidation, name)
 		}
 		cs = append(cs, Checkout{Name: name, Repo: p.Repo, RepoDir: p.RepoDir, Worktree: taskDir.Join(raw), Base: p.Base})
@@ -64,6 +66,9 @@ func (t Task) FindCheckout(ref string) (Checkout, error) {
 	}
 	return t.Checkouts[i], nil
 }
+
+// sameDir は 2 つの名前が同じディレクトリになるか(大文字と小文字を区別しない)を返す。
+func sameDir(a, b agent.Name) bool { return strings.EqualFold(a.String(), b.String()) }
 
 // inUse は c の worktree をどれかのエージェントが使っているかを返す。
 func (t Task) inUse(c Checkout) bool {

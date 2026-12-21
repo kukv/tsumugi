@@ -42,7 +42,7 @@ func (t Task) PlanSpawn(c Checkout) (SpawnPlan, error) {
 			return SpawnPlan{}, err
 		}
 		// 名前は worktree のディレクトリ名も兼ねるので、チェックアウトの名前も避ける
-		if t.memberNamed(name) || slices.ContainsFunc(t.Checkouts, func(o Checkout) bool { return o.Name == name }) {
+		if t.memberNamed(name) || slices.ContainsFunc(t.Checkouts, func(o Checkout) bool { return sameDir(o.Name, name) }) {
 			continue
 		}
 		br, err := t.Name.Suffixed(i)
@@ -72,6 +72,7 @@ func (t Task) requireRoom() error {
 	return nil
 }
 
+// memberNamed は name がメンバーの名前とぶつかるか(大文字と小文字を区別しない)を返す。
 func (t Task) memberNamed(name agent.Name) bool {
-	return slices.ContainsFunc(t.Members(), func(a agent.Agent) bool { return a.Name == name })
+	return slices.ContainsFunc(t.Members(), func(a agent.Agent) bool { return sameDir(a.Name, name) })
 }

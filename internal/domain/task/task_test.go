@@ -146,7 +146,10 @@ func TestCreateOrchestrated(t *testing.T) {
 	if got := tk.Dir.String(); got != "/w/work/tasks/feature-x" {
 		t.Errorf("Dir = %q", got)
 	}
-	p, _ := tk.PlanSpawn(mustCheckout(t, tk, "br-cluster"))
+	p, err := tk.PlanSpawn(mustCheckout(t, tk, "br-cluster"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	tk = addPlanned(t, tk, p)
 	m := tk.Members()
 	if len(m) != 2 || m[0].ID != tk.Orchestrator.ID || m[1].ID != tk.Agents[0].ID {

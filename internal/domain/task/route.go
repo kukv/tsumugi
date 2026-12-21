@@ -17,7 +17,7 @@ func (t Task) RequireOrchestrator(caller agent.ID) error {
 
 // Recipient は from が to に送るときの宛先を返す。
 // エージェントが送れる宛先は orchestrator だけ。オーケストレーターはエージェントの名前で送る。
-func (t Task) Recipient(from agent.ID, to string) (agent.Agent, error) {
+func (t Task) Recipient(from agent.ID, to agent.Name) (agent.Agent, error) {
 	if !t.IsOrchestrated() {
 		return agent.Agent{}, fmt.Errorf("%w: ソロのタスクには送り先がありません", domain.ErrConflict)
 	}
@@ -25,7 +25,7 @@ func (t Task) Recipient(from agent.ID, to string) (agent.Agent, error) {
 	if err != nil {
 		return agent.Agent{}, err
 	}
-	toOrchestrator := to == agent.OrchestratorName().String()
+	toOrchestrator := to == agent.OrchestratorName()
 	if !t.isOrchestrator(sender.ID) {
 		if !toOrchestrator {
 			return agent.Agent{}, fmt.Errorf("%w: エージェントが送れる宛先は orchestrator だけです", domain.ErrValidation)
@@ -36,7 +36,7 @@ func (t Task) Recipient(from agent.ID, to string) (agent.Agent, error) {
 		return agent.Agent{}, fmt.Errorf("%w: 自分には送れません", domain.ErrValidation)
 	}
 	for _, a := range t.Agents {
-		if a.Name.String() == to {
+		if a.Name == to {
 			return a, nil
 		}
 	}

@@ -91,6 +91,26 @@ func TestPlanCheckoutsRejects(t *testing.T) {
 	}
 }
 
+func TestPlanCheckoutsIgnoresCase(t *testing.T) {
+	// macOS のファイルシステムは大文字と小文字を区別しないので、Foo と foo は同じディレクトリになる
+	cs, err := task.PlanCheckouts(mustAbs(t, "/ws/a/tasks/x"), []task.Pick{
+		pick(t, "github.com/a/Foo"), pick(t, "github.com/b/foo"), pick(t, "github.com/kukv/Orchestrator"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"a-Foo", "b-foo", "kukv-Orchestrator"}
+	for i, c := range cs {
+		if c.Name.String() != want[i] || c.Worktree.String() != "/ws/a/tasks/x/"+want[i] {
+			t.Errorf("checkout[%d] = %s %s, want %s", i, c.Name, c.Worktree, want[i])
+		}
+	}
+	// <owner>-<name> にしても大文字と小文字だけが違う
+	if _, err := task.PlanCheckouts(mustAbs(t, "/ws/a/tasks/x"), []task.Pick{pick(t, "github.com/kukv/x"), pick(t, "gitlab.com/Kukv/X")}); !errors.Is(err, domain.ErrValidation) {
+		t.Errorf("大文字と小文字だけ違う <owner>-<name>: err = %v, want ErrValidation", err)
+	}
+}
+
 func TestFindCheckout(t *testing.T) {
 	tk := orchestratedTask(t, "github.com/kukv/br-cluster", "github.com/kukv/zitadel-tf")
 	for _, ref := range []string{"zitadel-tf", "github.com/kukv/zitadel-tf"} {
