@@ -43,6 +43,7 @@ type env struct {
 	cli   *sessiontest.Adapter
 	store *sessiontest.AgentStore
 	tl    *sessiontest.Timeline
+	box   *sessiontest.Outbox
 	rec   *apptest.Recorder
 	term  *sessiontest.Terminal
 	id    agent.ID
@@ -70,11 +71,17 @@ func newTask(name, sid string) task.Task {
 
 func newEnv(t *testing.T, sid string) *env {
 	t.Helper()
-	tk := newTask("tsumugi", sid)
+	return newEnvWith(t, newTask("tsumugi", sid))
+}
+
+// newEnvWith は tk を持つ環境を作る。id と a は tk の最初のエージェント。
+func newEnvWith(t *testing.T, tk task.Task) *env {
+	t.Helper()
 	e := &env{
 		cli:   &sessiontest.Adapter{},
 		store: sessiontest.NewAgentStore(tk),
 		tl:    sessiontest.NewTimeline(),
+		box:   sessiontest.NewOutbox(),
 		rec:   &apptest.Recorder{},
 		term:  &sessiontest.Terminal{},
 		id:    tk.Agents[0].ID,
@@ -84,6 +91,7 @@ func newEnv(t *testing.T, sid string) *env {
 		CLI:       e.cli,
 		Agents:    e.store,
 		Timeline:  e.tl,
+		Outbox:    e.box,
 		Publisher: e.rec,
 		Terminal:  e.term,
 		Spec: func(_ task.Task, a agent.Agent) session.StartOptions {

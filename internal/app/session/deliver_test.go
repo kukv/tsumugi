@@ -1,0 +1,249 @@
+package session_test
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"sync"
+	"testing"
+
+	"github.com/kukv/tsumugi/internal/app/session/sessiontest"
+	"github.com/kukv/tsumugi/internal/domain"
+	"github.com/kukv/tsumugi/internal/domain/agent"
+	"github.com/kukv/tsumugi/internal/domain/timeline"
+)
+
+// fromEvent は from から届いたメッセージの記録を作る。
+func fromEvent(from, text string) timeline.Event {
+	return timeline.Event{Kind: timeline.KindMessage, At: now, Role: timeline.RoleUser, From: from, Text: text}
+}
+
+func (e *env) deliver(t *testing.T, ev timeline.Event) {
+	t.Helper()
+	if err := e.m.Deliver(context.Background(), e.id, ev); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (e *env) queued(t *testing.T) []timeline.Event {
+	t.Helper()
+	evs, err := e.box.List(context.Background(), e.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return evs
+}
+
+func TestDeliverStartsStoppedAgent(t *testing.T) {
+	e := newEnv(t, "s1")
+	e.deliver(t, fromEvent("orchestrator", "本文"))
+
+	starts := e.cli.Starts()
+	if len(starts) != 1 || starts[0].Resume.String() != "s1" {
+		t.Fatalf("starts = %+v", starts)
+	}
+	if got := e.cli.Last().Sent(); !slices.Equal(got, []string{"［orchestrator より］本文"}) {
+		t.Fatalf("sent = %v", got)
+	}
+	evs := e.events(t)
+	if len(evs) != 1 || evs[0].From != "orchestrator" || evs[0].Text != "本文" || !evs[0].Role.IsUser() {
+		t.Fatalf("saved = %+v", evs)
+	}
+	if q := e.queued(t); len(q) != 0 {
+		t.Fatalf("queued = %+v", q)
+	}
+	if st := e.m.Status(e.id); !st.IsWorking() {
+		t.Fatalf("status = %s", st)
+	}
+}
+
+func TestDeliverQueuesWhileInTerminal(t *testing.T) {
+	e := newEnv(t, "s1")
+	if err := e.m.OpenInTerminal(context.Background(), e.id); err != nil {
+		t.Fatal(err)
+	}
+	e.deliver(t, fromEvent("orchestrator", "一つ目"))
+	e.deliver(t, fromEvent("orchestrator", "二つ目"))
+
+	if n := len(e.cli.Starts()); n != 0 {
+		t.Fatalf("starts = %d", n)
+	}
+	if q := e.queued(t); len(q) != 2 || q[0].Text != "一つ目" || q[1].Text != "二つ目" {
+		t.Fatalf("queued = %+v", q)
+	}
+	if evs := e.events(t); len(evs) != 2 {
+		t.Fatalf("saved = %+v", evs)
+	}
+	if st := e.m.Status(e.id); !st.IsTerminal() {
+		t.Fatalf("status = %s", st)
+	}
+
+	if err := e.m.ReturnFromTerminal(context.Background(), e.id); err != nil {
+		t.Fatal(err)
+	}
+	starts := e.cli.Starts()
+	if len(starts) != 1 || starts[0].Resume.String() != "s1" {
+		t.Fatalf("starts = %+v", starts)
+	}
+	want := []string{"［orchestrator より］一つ目", "［orchestrator より］二つ目"}
+	if got := e.cli.Last().Sent(); !slices.Equal(got, want) {
+		t.Fatalf("sent = %v", got)
+	}
+	if q := e.queued(t); len(q) != 0 {
+		t.Fatalf("queued = %+v", q)
+	}
+	if st := e.m.Status(e.id); !st.IsWorking() {
+		t.Fatalf("status = %s", st)
+	}
+}
+
+func TestSendFlushesQueuedFirst(t *testing.T) {
+	e := newEnv(t, "s1")
+	// アプリを閉じる前に溜まっていた分(時系列には届いたときに記録済み)
+	if err := e.box.Push(context.Background(), e.id, fromEvent("orchestrator", "溜まっていた")); err != nil {
+		t.Fatal(err)
+	}
+	e.send(t, "hello")
+
+	want := []string{"［orchestrator より］溜まっていた", "hello"}
+	if got := e.cli.Last().Sent(); !slices.Equal(got, want) {
+		t.Fatalf("sent = %v", got)
+	}
+	if q := e.queued(t); len(q) != 0 {
+		t.Fatalf("queued = %+v", q)
+	}
+	if evs := e.events(t); len(evs) != 1 || evs[0].Text != "hello" {
+		t.Fatalf("saved = %+v", evs)
+	}
+}
+
+func TestDeliverKeepsQueueWhenSendFails(t *testing.T) {
+	e := newEnv(t, "s1")
+	e.send(t, "hello")
+	p := e.cli.Last()
+	boom := errors.New("broken pipe")
+	p.FailSend(boom)
+
+	if err := e.m.Deliver(context.Background(), e.id, fromEvent("orchestrator", "届かない")); !errors.Is(err, boom) {
+		t.Fatalf("err = %v", err)
+	}
+	if q := e.queued(t); len(q) != 1 || q[0].Text != "届かない" {
+		t.Fatalf("queued = %+v", q)
+	}
+
+	// 送れるようになったら、次に送るときに先に流れる
+	p.FailSend(nil)
+	e.send(t, "again")
+	want := []string{"hello", "［orchestrator より］届かない", "again"}
+	if got := p.Sent(); !slices.Equal(got, want) {
+		t.Fatalf("sent = %v", got)
+	}
+	if q := e.queued(t); len(q) != 0 {
+		t.Fatalf("queued = %+v", q)
+	}
+}
+
+func TestRetiredRefusesDeliver(t *testing.T) {
+	e := newEnv(t, "s1")
+	e.send(t, "hello")
+	p := e.cli.Last()
+
+	if err := e.m.Retire(context.Background(), e.id); err != nil {
+		t.Fatal(err)
+	}
+	if n := p.Stops(); n != 1 {
+		t.Fatalf("stops = %d", n)
+	}
+	if st := e.m.Status(e.id); !st.IsStopped() {
+		t.Fatalf("status = %s", st)
+	}
+	if err := e.m.Deliver(context.Background(), e.id, fromEvent("orchestrator", "閉じる途中")); !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("deliver: err = %v", err)
+	}
+	if err := e.m.Send(context.Background(), e.id, "閉じる途中"); !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("send: err = %v", err)
+	}
+	if n := len(e.cli.Starts()); n != 1 {
+		t.Fatalf("starts = %d", n)
+	}
+	// 断ったものは記録も溜め置きもしない
+	if evs := e.events(t); len(evs) != 1 {
+		t.Fatalf("saved = %+v", evs)
+	}
+	if q := e.queued(t); len(q) != 0 {
+		t.Fatalf("queued = %+v", q)
+	}
+
+	e.m.Reinstate(e.id)
+	e.deliver(t, fromEvent("orchestrator", "戻った"))
+	if n := len(e.cli.Starts()); n != 2 {
+		t.Fatalf("starts = %d", n)
+	}
+	if got := e.cli.Last().Sent(); !slices.Equal(got, []string{"［orchestrator より］戻った"}) {
+		t.Fatalf("sent = %v", got)
+	}
+}
+
+func TestReturnFromTerminalKeepsRetiredStopped(t *testing.T) {
+	e := newEnv(t, "s1")
+	if err := e.m.OpenInTerminal(context.Background(), e.id); err != nil {
+		t.Fatal(err)
+	}
+	e.deliver(t, fromEvent("orchestrator", "溜まった"))
+	if err := e.m.Retire(context.Background(), e.id); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := e.m.ReturnFromTerminal(context.Background(), e.id); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(e.cli.Starts()); n != 0 {
+		t.Fatalf("starts = %d", n)
+	}
+	if st := e.m.Status(e.id); !st.IsStopped() {
+		t.Fatalf("status = %s", st)
+	}
+	if q := e.queued(t); len(q) != 1 {
+		t.Fatalf("queued = %+v", q)
+	}
+}
+
+func TestConcurrentSessionsKeepBoth(t *testing.T) {
+	tk := newTask("tsumugi", "")
+	other := newTask("relaydesk", "").Agents[0]
+	tk.Agents = append(tk.Agents, other)
+	e := newEnvWith(t, tk)
+
+	ids := []agent.ID{e.id, other.ID}
+	sids := []string{"s-a", "s-b"}
+	procs := make([]*sessiontest.Process, len(ids))
+	for i, id := range ids {
+		if err := e.m.Send(context.Background(), id, "hello"); err != nil {
+			t.Fatal(err)
+		}
+		procs[i] = e.cli.Last()
+	}
+
+	var wg sync.WaitGroup
+	for i := range ids {
+		wg.Go(func() { procs[i].Emit(timeline.Event{Kind: timeline.KindSession, At: now, SessionID: sids[i]}) })
+	}
+	wg.Wait()
+
+	waitFor(t, "both sessions saved", func() bool {
+		saved, err := e.store.FindByAgent(context.Background(), e.id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, id := range ids {
+			a, err := saved.Agent(id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if sid, ok := a.Session(); !ok || sid.String() != sids[i] {
+				return false
+			}
+		}
+		return true
+	})
+}

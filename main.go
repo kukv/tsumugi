@@ -120,6 +120,7 @@ func run() error {
 		CLI:       &claude.Adapter{Bin: claudeBin},
 		Agents:    store.Tasks(),
 		Timeline:  store.Timeline(),
+		Outbox:    store.Outbox(),
 		Publisher: publisher,
 		Terminal: terminal.CommandTerminal{
 			ScriptDir: support.Join("run"),

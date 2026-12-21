@@ -3,9 +3,12 @@ package filestore
 import (
 	"context"
 
+	"github.com/kukv/tsumugi/internal/app/session"
 	"github.com/kukv/tsumugi/internal/domain/agent"
 	"github.com/kukv/tsumugi/internal/domain/timeline"
 )
+
+var _ session.Outbox = (*OutboxRepository)(nil)
 
 // OutboxRepository は宛先のエージェントにまだ流していないメッセージを state.json の outbox に溜める。
 type OutboxRepository struct {
