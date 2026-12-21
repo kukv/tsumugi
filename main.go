@@ -128,8 +128,14 @@ func run() error {
 	dirs := workspacedir.Dirs{Root: workspacesRoot, GhqRoot: ghqRoot}
 	settingsService := appsettings.NewService(store.Settings())
 	// Manager は application.New より前に作るので、Emit のたびに Wails のアプリを引く
+	// application.New より前に届いたイベントは、送り先の画面がまだ無いので捨てる(nil の App を引いて落ちないように)
 	publisher := desktop.NewPublisher(func(name string, data any) {
-		application.Get().Event.Emit(name, data)
+		wails := application.Get()
+		if wails == nil {
+			slog.Warn("画面ができる前のイベントを捨てます", "name", name)
+			return
+		}
+		wails.Event.Emit(name, data)
 	})
 	sessions := session.NewManager(session.Deps{
 		CLI:       &claude.Adapter{Bin: claudeBin},
@@ -174,12 +180,13 @@ func run() error {
 		Sessions: sessions,
 		Now:      time.Now,
 	})
-	// ws のソケットで待ち受けられなくても起動は止めない(エージェントの ws_* がこのアプリに届かないだけ)
+	// ws のソケットで待ち受けられなくても起動は止めない(エージェントの ws_* がこのアプリに届かないだけ)。
+	// 警告を帯に出すため待ち受けはここで始め、要求を受けるのは application.New のあとにする
 	var socketCloser io.Closer = nopCloser{}
-	if server, err := wsapi.Listen(socket, orchestrationService); err != nil {
+	server, err := wsapi.Listen(socket, orchestrationService)
+	if err != nil {
 		warnings = append(warnings, "エージェントどうしのやり取り(ws)のソケットで待ち受けられません。オーケストレーターとエージェントが連絡できません: "+err.Error())
 	} else {
-		go server.Serve()
 		socketCloser = server
 	}
 
@@ -229,6 +236,10 @@ func run() error {
 		URL:              "/",
 	})
 
+	// ws_msg の配達は画面へのイベントを発行するので、Wails のアプリができてから要求を受ける
+	if server != nil {
+		go server.Serve()
+	}
 	return wailsApp.Run()
 }
 

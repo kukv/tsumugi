@@ -21,6 +21,7 @@ import (
 )
 
 // Deps はサービスが使うユースケース。Socket は ws のソケットの待ち受けで、終了時にエージェントより先に閉じる。
+// Socket は必須(待ち受けていないときは何もしない io.Closer を渡す)。
 // Warnings は起動時に集めた警告(画面の帯に出す)。
 type Deps struct {
 	Workspaces    *appworkspace.Service
