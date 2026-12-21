@@ -14,7 +14,7 @@ func TestPrompt(t *testing.T) {
 	}{
 		{"利用者の発言", timeline.Event{Kind: timeline.KindMessage, Role: timeline.RoleUser, Text: "直して"}, "直して"},
 		{"送り手あり", timeline.Event{Kind: timeline.KindMessage, Role: timeline.RoleUser, From: "br-cluster", Text: "終わりました"}, "［br-cluster より］終わりました"},
-		{"宛先あり", timeline.Event{Kind: timeline.KindMessage, Role: timeline.RoleUser, To: "br-cluster", Text: "止めて"}, "［あなた → br-cluster］止めて"},
+		{"宛先あり", timeline.Event{Kind: timeline.KindMessage, Role: timeline.RoleUser, To: "br-cluster", Text: "止めて"}, "［利用者 → br-cluster］止めて"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

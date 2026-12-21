@@ -103,13 +103,13 @@ type Event struct {
 	Answers   map[string]string // permission_resolved で質問に答えたとき。質問の文 → 答え
 }
 
-// Prompt は CLI に流す文。送り手がいれば「［<From> より］」、宛先があれば「［あなた → <To>］」を本文の前に付ける。
+// Prompt は CLI に流す文。送り手がいれば「［<From> より］」、宛先があれば「［利用者 → <To>］」を本文の前に付ける。
 func (e Event) Prompt() string {
 	switch {
 	case e.From != "":
 		return "［" + e.From + " より］" + e.Text
 	case e.To != "":
-		return "［あなた → " + e.To + "］" + e.Text
+		return "［利用者 → " + e.To + "］" + e.Text
 	}
 	return e.Text
 }
