@@ -38,6 +38,65 @@ func TestResolveRealPath(t *testing.T) {
 		}
 	})
 
+	t.Run("外を指す切れたリンクは指す先のパスになる", func(t *testing.T) {
+		wt := filepath.Join(root, "wt-dangling")
+		if err := os.MkdirAll(wt, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		target := filepath.Join(root, "outside2", "missing.txt")
+		if err := os.Symlink(target, filepath.Join(wt, "dangling")); err != nil {
+			t.Fatal(err)
+		}
+		if got := resolveRealPath(filepath.Join(wt, "dangling")); got != target {
+			t.Fatalf("got %q, want %q", got, target)
+		}
+	})
+
+	t.Run("相対の切れたリンクはリンクのある場所から解く", func(t *testing.T) {
+		wt := filepath.Join(root, "wt-relative")
+		if err := os.MkdirAll(filepath.Join(wt, "sub"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink("../new/x.txt", filepath.Join(wt, "sub", "link")); err != nil {
+			t.Fatal(err)
+		}
+		if got, want := resolveRealPath(filepath.Join(wt, "sub", "link")), filepath.Join(wt, "new", "x.txt"); got != want {
+			t.Fatalf("got %q, want %q", got, want)
+		}
+	})
+
+	t.Run(".. はリンクを解いてからたどる", func(t *testing.T) {
+		outside := filepath.Join(root, "far", "deep")
+		if err := os.MkdirAll(outside, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		wt := filepath.Join(root, "wt-dotdot")
+		if err := os.MkdirAll(wt, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(outside, filepath.Join(wt, "link")); err != nil {
+			t.Fatal(err)
+		}
+		// 字面では wt/x.txt だが、実際には far/x.txt
+		if got, want := resolveRealPath(wt+"/link/../x.txt"), filepath.Join(root, "far", "x.txt"); got != want {
+			t.Fatalf("got %q, want %q", got, want)
+		}
+	})
+
+	t.Run("リンクの輪でも止まる", func(t *testing.T) {
+		dir := filepath.Join(root, "loop")
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink("b", filepath.Join(dir, "a")); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink("a", filepath.Join(dir, "b")); err != nil {
+			t.Fatal(err)
+		}
+		_ = resolveRealPath(filepath.Join(dir, "a", "x"))
+	})
+
 	t.Run("/var と /private/var の揺れを吸収する", func(t *testing.T) {
 		dir := t.TempDir()
 		if resolveRealPath(filepath.Join(dir, "x")) != resolveRealPath(filepath.Join(resolveRealPath(dir), "x")) {
@@ -91,6 +150,36 @@ func TestRunWritesDenyJSON(t *testing.T) {
 	t.Run("WS_WORKTREE が空なら拒否", func(t *testing.T) {
 		got := run(t, bash("git status"), map[string]string{"WS_ROLE": "agent"})
 		if !strings.Contains(got, `"permissionDecision":"deny"`) || !strings.Contains(got, "tsumugi: 担当の worktree が分かりません。") {
+			t.Fatalf("got %q", got)
+		}
+	})
+	write := func(path string) string {
+		return `{"tool_name":"Write","tool_input":{"file_path":"` + path + `"},"cwd":"` + wt + `"}`
+	}
+	t.Run("外を指す切れたリンクへの Write は拒否", func(t *testing.T) {
+		outside, err := filepath.EvalSymlinks(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(filepath.Join(outside, "missing.txt"), filepath.Join(wt, "dangling-out")); err != nil {
+			t.Fatal(err)
+		}
+		if got := run(t, write(wt+"/dangling-out"), agentEnv); !strings.Contains(got, `"permissionDecision":"deny"`) {
+			t.Fatalf("got %q", got)
+		}
+	})
+	t.Run("中を指す切れたリンクへの Write は許可", func(t *testing.T) {
+		if err := os.Symlink(filepath.Join(wt, "new", "x.txt"), filepath.Join(wt, "dangling-in")); err != nil {
+			t.Fatal(err)
+		}
+		if got := run(t, write(wt+"/dangling-in"), agentEnv); got != "" {
+			t.Fatalf("got %q", got)
+		}
+	})
+	t.Run("パスの無い Edit は拒否", func(t *testing.T) {
+		in := `{"tool_name":"Edit","tool_input":{},"cwd":"` + wt + `"}`
+		got := run(t, in, agentEnv)
+		if !strings.Contains(got, `"permissionDecision":"deny"`) || !strings.Contains(got, "tsumugi: 編集するファイルのパスが分かりません。") {
 			t.Fatalf("got %q", got)
 		}
 	})

@@ -61,6 +61,24 @@ func TestDecideBash(t *testing.T) {
 		{"git commit -m 'switch to x'", false},
 		{"echo git switch", false},
 		{"git push", false},
+		{"git checkout main --", true},
+		{"(git switch x)", true},
+		{"true & git checkout y", true},
+		{"echo $(git switch z)", true},
+		{"echo `git switch z`", true},
+		{"{ git switch z; }", true},
+		{"FOO=1 git switch a", true},
+		{"/usr/bin/git switch a", true},
+		{"env git switch a", true},
+		{"sudo git switch a", true},
+		{"nohup git switch a", true},
+		{"git --work-tree . switch a", true},
+		{"git --git-dir .git checkout main", true},
+		{"git --git-dir=.git switch a", true},
+		{"git checkout main -- a.go", false},
+		{"git -C sub status", false},
+		{"FOO=1 git status", false},
+		{"cd x && git log --oneline", false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.command, func(t *testing.T) {
@@ -72,6 +90,15 @@ func TestDecideBash(t *testing.T) {
 				t.Fatalf("Reason = %q", d.Reason)
 			}
 		})
+	}
+}
+
+func TestDecideEditEmptyPath(t *testing.T) {
+	for _, tool := range []string{"Edit", "Write", "MultiEdit", "NotebookEdit"} {
+		d := guard.Decide(guard.Request{Tool: tool, Path: "", Cwd: "/w"}, mustAbs(t, "/w"), identity)
+		if !d.Deny || d.Reason != "tsumugi: 編集するファイルのパスが分かりません。" {
+			t.Fatalf("%s: パスが空なら拒否するはず: %+v", tool, d)
+		}
 	}
 }
 

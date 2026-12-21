@@ -157,3 +157,34 @@ func TestHooksJSONIsValid(t *testing.T) {
 		}
 	}
 }
+
+// TestEmbeddedHooks は同梱の hooks.json が、編集とコマンドの道具すべてで tsumugi hook を呼ぶことを確かめる。
+// matcher から道具が漏れると、その道具は worktree の縛りをすり抜ける。
+func TestEmbeddedHooks(t *testing.T) {
+	b, err := embedded.ReadFile("files/hooks/hooks.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cfg struct {
+		Hooks map[string][]struct {
+			Matcher string `json:"matcher"`
+			Hooks   []struct {
+				Type    string `json:"type"`
+				Command string `json:"command"`
+			} `json:"hooks"`
+		} `json:"hooks"`
+	}
+	if err := json.Unmarshal(b, &cfg); err != nil {
+		t.Fatal(err)
+	}
+	pre := cfg.Hooks["PreToolUse"]
+	if len(cfg.Hooks) != 1 || len(pre) != 1 || len(pre[0].Hooks) != 1 {
+		t.Fatalf("PreToolUse に 1 つだけのはず: %s", b)
+	}
+	if pre[0].Matcher != "Edit|Write|MultiEdit|NotebookEdit|Bash" {
+		t.Fatalf("matcher = %q", pre[0].Matcher)
+	}
+	if h := pre[0].Hooks[0]; h.Type != "command" || h.Command != `"$TSUMUGI_BIN" hook` {
+		t.Fatalf("hook = %+v", h)
+	}
+}

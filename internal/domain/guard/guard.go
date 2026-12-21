@@ -21,10 +21,14 @@ type Decision struct {
 	Reason string
 }
 
-const reasonBranch = "tsumugi: ブランチの切り替えと git worktree は使えません。今のブランチのまま作業してください。"
+const (
+	reasonBranch    = "tsumugi: ブランチの切り替えと git worktree は使えません。今のブランチのまま作業してください。"
+	reasonEmptyPath = "tsumugi: 編集するファイルのパスが分かりません。"
+)
 
 // Decide は worktree の外のファイル編集と、ブランチの切り替えを拒否する。
 // resolve はシンボリックリンクを解いた実パスを返す（ファイルシステムに触れる処理を呼び出し側に任せ、判定を純粋に保つ）。
+// resolve には .. を字面でたたむ前のパスを渡す（リンクの先で .. をたどるため）。
 func Decide(r Request, worktree fspath.Abs, resolve func(string) string) Decision {
 	switch r.Tool {
 	case "Edit", "Write", "MultiEdit", "NotebookEdit":
@@ -38,45 +42,87 @@ func Decide(r Request, worktree fspath.Abs, resolve func(string) string) Decisio
 }
 
 func decideEdit(r Request, worktree fspath.Abs, resolve func(string) string) Decision {
+	if r.Path == "" {
+		return Decision{Deny: true, Reason: reasonEmptyPath}
+	}
 	p := r.Path
 	if !filepath.IsAbs(p) {
-		p = filepath.Join(r.Cwd, p)
+		// filepath.Join は .. をたたんでしまうので、つなぐだけにする
+		p = r.Cwd + string(filepath.Separator) + p
 	}
-	resolved := resolve(filepath.Clean(p))
-	root := resolve(worktree.String())
+	resolved := filepath.Clean(resolve(p))
+	root := filepath.Clean(resolve(worktree.String()))
 	if resolved == root || strings.HasPrefix(resolved, strings.TrimSuffix(root, string(filepath.Separator))+string(filepath.Separator)) {
 		return Decision{}
 	}
 	return Decision{Deny: true, Reason: "tsumugi: 担当の worktree（" + worktree.String() + "）の外のファイルは編集できません。"}
 }
 
-// bashSwitchesBranch は、コマンドを ; && || | 改行で区切った各部分に git worktree / switch / checkout があるかを見る。
+// segmentSeparators はコマンドを区切る記号。長いものを先に置く（strings.Replacer は引数の順に比べる）。
+var segmentSeparators = strings.NewReplacer(
+	"&&", "\n", "||", "\n", "$(", "\n",
+	";", "\n", "|", "\n", "&", "\n", "(", "\n", ")", "\n", "`", "\n", "{", "\n", "}", "\n",
+)
+
+// wrappers は後ろのコマンドをそのまま動かす前置きのコマンド。
+var wrappers = map[string]bool{"env": true, "command": true, "exec": true, "nohup": true, "time": true, "sudo": true}
+
+// gitValueOptions は次の語を値に取る git の大域オプション。
+var gitValueOptions = map[string]bool{"-C": true, "-c": true, "--git-dir": true, "--work-tree": true, "--namespace": true, "--exec-path": true}
+
+// bashSwitchesBranch は、コマンドを ; && || | & ( ) $( ` { } 改行で区切った各部分に git worktree / switch / checkout があるかを見る。
 // シェルの完全な構文解析はせず、引用符の中までは見ない（ベストエフォート）。
 func bashSwitchesBranch(command string) bool {
-	segments := strings.FieldsFunc(strings.NewReplacer("&&", "\n", "||", "\n", ";", "\n", "|", "\n").Replace(command), func(r rune) bool { return r == '\n' })
-	for _, seg := range segments {
-		words := strings.Fields(seg)
-		if len(words) == 0 || words[0] != "git" {
-			continue
-		}
-		i := 1
-		for i < len(words) && strings.HasPrefix(words[i], "-") {
-			if words[i] == "-C" || words[i] == "-c" {
-				i++
-			}
-			i++
-		}
-		if i >= len(words) {
-			continue
-		}
-		switch words[i] {
-		case "worktree", "switch":
+	for _, seg := range strings.Split(segmentSeparators.Replace(command), "\n") {
+		if switchesBranch(strings.Fields(seg)) {
 			return true
-		case "checkout":
-			if !slices.Contains(words[i+1:], "--") {
-				return true
-			}
 		}
 	}
 	return false
+}
+
+// switchesBranch は 1 つのコマンドの語の列が、ブランチを切り替える git の呼び出しかを見る。
+func switchesBranch(words []string) bool {
+	i := 0
+	// 先頭の NAME=value と、前置きのコマンド（とそのオプション）を飛ばす
+	for i < len(words) && (isAssignment(words[i]) || wrappers[words[i]] || strings.HasPrefix(words[i], "-")) {
+		i++
+	}
+	if i >= len(words) || filepath.Base(words[i]) != "git" {
+		return false
+	}
+	i++
+	for i < len(words) && strings.HasPrefix(words[i], "-") {
+		if gitValueOptions[words[i]] {
+			i++
+		}
+		i++
+	}
+	if i >= len(words) {
+		return false
+	}
+	switch words[i] {
+	case "worktree", "switch":
+		return true
+	case "checkout":
+		// ファイルを戻す形（-- のあとにパスがある）だけを許す
+		args := words[i+1:]
+		sep := slices.Index(args, "--")
+		return sep < 0 || sep == len(args)-1
+	}
+	return false
+}
+
+// isAssignment は NAME=value の形の語か（環境変数の前置き）を返す。
+func isAssignment(w string) bool {
+	name, _, ok := strings.Cut(w, "=")
+	if !ok || name == "" {
+		return false
+	}
+	for i, r := range name {
+		if r != '_' && (r < 'A' || r > 'Z') && (r < 'a' || r > 'z') && (i == 0 || r < '0' || r > '9') {
+			return false
+		}
+	}
+	return true
 }

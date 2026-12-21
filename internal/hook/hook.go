@@ -5,7 +5,10 @@ package hook
 import (
 	"encoding/json"
 	"io"
+	"io/fs"
+	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/kukv/tsumugi/internal/domain/fspath"
 	"github.com/kukv/tsumugi/internal/domain/guard"
@@ -56,20 +59,47 @@ func deny(w io.Writer, reason string) {
 	_ = json.NewEncoder(w).Encode(out)
 }
 
-// resolveRealPath は存在する一番深い親まで EvalSymlinks し、残りをつなげる。
-// まだ無いファイルへの書き込みでも、親のシンボリックリンクで worktree の外へ出ないかを見られる。
+// maxLinks はたどるシンボリックリンクの上限。リンクの輪で止まらなくならないようにする(OS の ELOOP と同じ程度)。
+const maxLinks = 40
+
+// resolveRealPath は p を先頭から 1 要素ずつたどり、シンボリックリンクを解いた実パスを返す。
+// .. はそこまでのリンクを解いてからたどる。リンクの先が無くても(切れたリンクでも)指す先のパスをたどり、
+// まだ無い要素は字面のままつなぐ。まだ無いファイルへの書き込みでも、リンク越しに worktree の外へ出ないかを見られる。
 func resolveRealPath(p string) string {
-	rest := ""
-	cur := filepath.Clean(p)
-	for {
-		if resolved, err := filepath.EvalSymlinks(cur); err == nil {
-			return filepath.Join(resolved, rest)
-		}
-		parent := filepath.Dir(cur)
-		if parent == cur {
-			return filepath.Join(cur, rest)
-		}
-		rest = filepath.Join(filepath.Base(cur), rest)
-		cur = parent
+	if !filepath.IsAbs(p) {
+		return filepath.Clean(p)
 	}
+	sep := string(filepath.Separator)
+	resolved := sep
+	todo := strings.Split(p, sep)
+	links := 0
+	for len(todo) > 0 {
+		elem := todo[0]
+		todo = todo[1:]
+		switch elem {
+		case "", ".":
+			continue
+		case "..":
+			resolved = filepath.Dir(resolved)
+			continue
+		}
+		next := filepath.Join(resolved, elem)
+		fi, err := os.Lstat(next)
+		if err != nil || fi.Mode()&fs.ModeSymlink == 0 {
+			// 無い要素とふつうの要素はそのままつなぐ
+			resolved = next
+			continue
+		}
+		links++
+		target, err := os.Readlink(next)
+		if err != nil || links > maxLinks {
+			return filepath.Join(append([]string{next}, todo...)...)
+		}
+		if filepath.IsAbs(target) {
+			resolved = sep
+		}
+		// 相対のリンクはリンクのある場所(resolved)から解く
+		todo = append(strings.Split(target, sep), todo...)
+	}
+	return resolved
 }
