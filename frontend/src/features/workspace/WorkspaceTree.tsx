@@ -71,14 +71,18 @@ export function WorkspaceTree({ selectedAgentId, onSelect, onAddAgent, onNewTask
                         label={task.name}
                         onClick={() => onSelect(task, task.agents[0] ?? null)}
                         action={
-                          task.solo ? (
-                            <IconButton
-                              size="sm"
-                              label="エージェントを追加"
-                              onClick={() => onAddAgent(task)}
-                              icon={<Plus aria-hidden="true" className="size-3.5" strokeWidth={2} />}
-                            />
-                          ) : undefined
+                          task.solo
+                            ? (labelId) => (
+                                <IconButton
+                                  size="sm"
+                                  label="エージェントを追加"
+                                  // 同じ名前のボタンが並ぶので、どのタスクのものかを説明として読ませる
+                                  aria-describedby={labelId}
+                                  onClick={() => onAddAgent(task)}
+                                  icon={<Plus aria-hidden="true" className="size-3.5" strokeWidth={2} />}
+                                />
+                              )
+                            : undefined
                         }
                       />
                       <ul className="m-0 flex list-none flex-col gap-1 p-0">

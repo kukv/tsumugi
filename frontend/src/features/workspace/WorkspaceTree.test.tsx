@@ -81,3 +81,16 @@ test("キーボードでタスクの行から「エージェントを追加」�
   await user.keyboard("{Enter}");
   expect(onAddAgent).toHaveBeenCalledWith(sampleTask);
 });
+
+test("「エージェントを追加」は、どのタスクのものかを説明として読ませる", async () => {
+  renderTree();
+
+  await screen.findByRole("button", { name: "fix-zitadel-login" });
+  // 説明(aria-describedby の先)の文。同じ名前のボタンが並んでも、タスク名で区別できる
+  const descriptions = screen.getAllByRole("button", { name: "エージェントを追加" }).map((b) => {
+    const id = b.getAttribute("aria-describedby");
+    return id ? document.getElementById(id)?.textContent : undefined;
+  });
+  // sampleTree のソロのタスク
+  expect(descriptions).toEqual(["fix-zitadel-login", "add-renovate", "feat/login"]);
+});

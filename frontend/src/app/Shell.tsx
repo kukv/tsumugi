@@ -1,5 +1,5 @@
 import { FolderTree, Settings } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ConversationHeader, ConversationPane } from "../features/conversation/ConversationPane";
 import { SettingsDialog } from "../features/settings/SettingsDialog";
 import { CloseTaskDialog } from "../features/task/CloseTaskDialog";
@@ -27,6 +27,9 @@ export function Shell() {
   const [closingTaskId, setClosingTaskId] = useState<string | null>(null);
   const [promotingTaskId, setPromotingTaskId] = useState<string | null>(null);
   const [treeShown, setTreeShown] = useState(true);
+  // 昇格したあと、入力欄にフォーカスを置くエージェント(オーケストレーター)。押した「＋」は消えて戻す先が無いため
+  const focusComposerOf = useRef<string | null>(null);
+  const mainRef = useRef<HTMLElement>(null);
 
   const tasks = (tree.data ?? []).flatMap((w) => w.tasks);
   const task = tasks.find((t) => t.id === selection?.taskId) ?? null;
@@ -34,6 +37,13 @@ export function Shell() {
   const closingTask = tasks.find((t) => t.id === closingTaskId) ?? null;
   // 昇格の途中でツリーを取り直すとソロでなくなるが、終わるまでダイアログは出したままにする
   const promotingTask = tasks.find((t) => t.id === promotingTaskId) ?? null;
+
+  // そのエージェントの会話が出たら、入力欄へ移す。会話の部品は入力欄を 1 つだけ持つ
+  useEffect(() => {
+    if (agent === null || focusComposerOf.current !== agent.id) return;
+    focusComposerOf.current = null;
+    mainRef.current?.querySelector("textarea")?.focus();
+  }, [agent]);
 
   const closeDialog = (open: boolean) => {
     if (!open) setDialog(null);
@@ -72,7 +82,7 @@ export function Shell() {
             onNewWorkspace={() => setDialog("workspace")}
           />
         )}
-        <main className="flex min-w-0 flex-1 flex-col">
+        <main ref={mainRef} className="flex min-w-0 flex-1 flex-col">
           <WarningBanner />
           {task && agent ? (
             <ConversationPane key={agent.id} agent={agent} />
@@ -106,8 +116,12 @@ export function Shell() {
         onOpenChange={(open) => {
           if (!open) setPromotingTaskId(null);
         }}
-        // 先頭がオーケストレーター。その会話を開く
-        onPromoted={(t) => setSelection({ taskId: t.id, agentId: t.agents[0]?.id ?? null })}
+        // 先頭がオーケストレーター。その会話を開き、入力欄にフォーカスを置く
+        onPromoted={(t) => {
+          const orchestrator = t.agents[0]?.id ?? null;
+          focusComposerOf.current = orchestrator;
+          setSelection({ taskId: t.id, agentId: orchestrator });
+        }}
       />
     </div>
   );

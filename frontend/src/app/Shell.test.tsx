@@ -75,4 +75,10 @@ test("ツリーの「エージェントを追加」から昇格すると、オ�
 
   expect(await screen.findByRole("heading", { name: "あなた ⇄ オーケストレーター" })).toBeTruthy();
   expect(screen.queryByRole("dialog")).toBeNull();
+  // 押した「＋」はソロでなくなって消えたので、フォーカスはオーケストレーターへの入力欄に置く
+  const composer = screen.getByRole("textbox", { name: "あなたとして オーケストレーター に送る" });
+  await waitFor(() => expect(document.activeElement).toBe(composer));
+  // ダイアログが閉じたあとの、フォーカスを戻す処理(次のタスク)が終わっても奪われない
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(document.activeElement).toBe(composer);
 });

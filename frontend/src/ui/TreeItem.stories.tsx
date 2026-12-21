@@ -30,10 +30,11 @@ export const States: StoryObj<typeof TreeItem> = {
   ),
 };
 
-const addAgent = (
+const addAgent = (labelId: string) => (
   <IconButton
     size="sm"
     label="エージェントを追加"
+    aria-describedby={labelId}
     onClick={() => {}}
     icon={<Plus aria-hidden="true" className="size-3.5" strokeWidth={2} />}
   />

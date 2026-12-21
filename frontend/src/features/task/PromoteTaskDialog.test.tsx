@@ -95,11 +95,8 @@ test("足すリポと最初の指示を送る。今のリポは候補に出な�
   const promoteTask = vi.fn<PromoteTask>(async () => promoted);
   const { user, dialog, onPromoted } = await openDialog(promoteTask);
 
-  // 今のリポは候補のチェックにも、ghq の検索にも出ない
+  // 今のリポはワークスペースの候補にあっても、チェックに出ない
   expect(within(dialog).queryByRole("checkbox", { name: zitadel })).toBeNull();
-  await user.type(within(dialog).getByRole("textbox", { name: "ほかのリポを探す" }), "zitadel");
-  expect(await within(dialog).findByText("見つかりません")).toBeTruthy();
-  await user.clear(within(dialog).getByRole("textbox", { name: "ほかのリポを探す" }));
 
   await user.click(within(dialog).getByRole("checkbox", { name: cluster }));
   const message = within(dialog).getByRole("textbox", { name: "オーケストレーターへの最初の指示" });
@@ -116,6 +113,19 @@ test("足すリポと最初の指示を送る。今のリポは候補に出な�
     repos: [{ repo: cluster, base: "" }],
     firstMessage: "br-cluster のコールバックも揃えて",
   });
+});
+
+test("今のリポは、ワークスペースの候補に無くても ghq の検索に出ない", async () => {
+  // 候補に今のリポが無いワークスペース。候補として隠れるのではなく、今のリポだから検索から外れることを確かめる
+  const { user, dialog } = await openDialog(vi.fn<PromoteTask>(), [{ ...sampleTree[0], repos: [cluster] }]);
+
+  const search = within(dialog).getByRole("textbox", { name: "ほかのリポを探す" });
+  await user.type(search, "zitadel");
+  expect(await within(dialog).findByText("見つかりません")).toBeTruthy();
+  // ほかのリポは探せる
+  await user.clear(search);
+  await user.type(search, "tsumugi");
+  expect(await within(dialog).findByRole("checkbox", { name: tsumugi })).toBeTruthy();
 });
 
 test("ブランチを聞かれたら選んでから追加できる。選んだブランチは同じリポをまた聞かれても残る", async () => {
