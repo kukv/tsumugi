@@ -3,6 +3,7 @@ package app
 
 import (
 	"github.com/kukv/tsumugi/internal/domain/agent"
+	"github.com/kukv/tsumugi/internal/domain/task"
 	"github.com/kukv/tsumugi/internal/domain/timeline"
 )
 
@@ -22,8 +23,14 @@ type AgentStatusChanged struct {
 	Status agent.Status
 }
 
+// TaskChanged はタスクの形(エージェントの増減)が変わって保存されたことを表す。
+type TaskChanged struct {
+	Task task.ID
+}
+
 func (AgentEventAppended) isEvent() {}
 func (AgentStatusChanged) isEvent() {}
+func (TaskChanged) isEvent()        {}
 
 // Publisher はイベントの発行先。実装は desktop.Publisher。保存が成功した後にだけ呼ぶ。
 type Publisher interface {

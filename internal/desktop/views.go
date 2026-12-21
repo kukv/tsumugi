@@ -82,7 +82,7 @@ type AnswerInput struct {
 	Other    string   `json:"other"`
 }
 
-// BlockerView はタスクを閉じるのを妨げるエージェント。Agent はエージェント名。
+// BlockerView はタスクを閉じるのを妨げる worktree。Agent は worktree の名前(エージェント名か、誰も使っていないチェックアウトの名前)。
 type BlockerView struct {
 	Agent       string   `json:"agent"`
 	Worktree    string   `json:"worktree"`

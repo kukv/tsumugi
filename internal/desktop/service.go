@@ -121,7 +121,7 @@ func createInput(in CreateTaskInput) (apptask.CreateInput, error) {
 			return apptask.CreateInput{}, err
 		}
 	}
-	return apptask.CreateInput{Workspace: ws, Name: name, Repo: r, Base: base}, nil
+	return apptask.CreateInput{Workspace: ws, Name: name, Repos: []apptask.RepoChoice{{Repo: r, Base: base}}}, nil
 }
 
 // Timeline はエージェントの時系列を画面の項目に組んで返す。
@@ -186,7 +186,7 @@ func (s *Service) ReturnFromTerminal(agentID string) error {
 	return s.d.Sessions.ReturnFromTerminal(context.Background(), id)
 }
 
-// CheckClose はタスクを閉じるのを妨げるエージェント(未コミット・未 push があるもの)を返す。
+// CheckClose はタスクを閉じるのを妨げる worktree(未コミット・未 push があるもの)を返す。
 func (s *Service) CheckClose(taskID string) ([]BlockerView, error) {
 	id, err := task.ParseID(taskID)
 	if err != nil {

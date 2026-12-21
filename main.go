@@ -45,6 +45,7 @@ var (
 	_ appsettings.Repository     = (*filestore.SettingsRepository)(nil)
 	_ session.TimelineRepository = (*filestore.TimelineRepository)(nil)
 	_ apptask.TimelineDeleter    = (*filestore.TimelineRepository)(nil)
+	_ apptask.OutboxDeleter      = (*filestore.OutboxRepository)(nil)
 	_ session.AgentStore         = (*filestore.TaskRepository)(nil)
 	_ apptask.Stopper            = (*session.Manager)(nil)
 	_ apptask.StatusReader       = (*session.Manager)(nil)
@@ -147,6 +148,8 @@ func run() error {
 		Stopper:    sessions,
 		Statuses:   sessions,
 		Timeline:   store.Timeline(),
+		Outbox:     store.Outbox(),
+		Publisher:  publisher,
 		NewTaskID:  task.NewID,
 		NewAgentID: agent.NewID,
 	})

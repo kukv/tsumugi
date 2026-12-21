@@ -62,7 +62,7 @@ hook(`tsumugi hook` の入口)→ domain/guard だけを使う
 | interface(app) | 実装 |
 |---|---|
 | `workspace.Repository` / `task.Repository` / `settings.Repository` / `session.TimelineRepository` | `infra/filestore`(`Store.Workspaces()` / `Tasks()` / `Settings()` / `Timeline()`) |
-| `task.WorkspaceFinder` / `session.AgentStore` / `task.TimelineDeleter` | `infra/filestore`(同じ Repository を渡す) |
+| `task.WorkspaceFinder` / `session.AgentStore` / `task.TimelineDeleter` / `task.OutboxDeleter` | `infra/filestore`(同じ Repository を渡す) |
 | `task.Git` | `infra/git`(`git.Git`。git と gh) |
 | `workspace.Ghq` | `infra/ghq`(`ghq.Ghq`) |
 | `workspace.Dirs` / `task.Dirs` | `infra/workspacedir`(`workspacedir.Dirs`) |

@@ -121,15 +121,15 @@ func TestCreateInput(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Workspace.String() != "alpha" || got.Name.String() != "feature/login" || got.Repo.String() != "github.com/kukv/tsumugi" {
-		t.Errorf("input = %+v", got)
+	if got.Workspace.String() != "alpha" || got.Name.String() != "feature/login" || len(got.Repos) != 1 || got.Repos[0].Repo.String() != "github.com/kukv/tsumugi" {
+		t.Fatalf("input = %+v", got)
 	}
-	if !got.Base.IsZero() {
-		t.Errorf("base = %q, want zero (デフォルトブランチを使う)", got.Base)
+	if !got.Repos[0].Base.IsZero() {
+		t.Errorf("base = %q, want zero (デフォルトブランチを使う)", got.Repos[0].Base)
 	}
 
 	in.Base = "develop"
-	if got, err = createInput(in); err != nil || got.Base.String() != "develop" {
-		t.Errorf("base = %q, err = %v, want develop", got.Base, err)
+	if got, err = createInput(in); err != nil || got.Repos[0].Base.String() != "develop" {
+		t.Errorf("input = %+v, err = %v, want base develop", got, err)
 	}
 }
