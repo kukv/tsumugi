@@ -139,7 +139,7 @@ func run() error {
 			},
 		},
 		Spec: func(t task.Task, a agent.Agent) session.StartOptions {
-			return desktop.Spec(t, a, pluginDir, self)
+			return desktop.Spec(t, a, pluginDir, support.Join("ws.sock"), self)
 		},
 		Now: time.Now,
 	})

@@ -39,12 +39,14 @@ func soloTask() (task.Task, agent.Agent) {
 func TestSpec(t *testing.T) {
 	tk, a := soloTask()
 	pluginDir := must(fspath.NewAbs("/support/claude-plugin"))
-	got := Spec(tk, a, pluginDir, "/Applications/tsumugi.app/Contents/MacOS/tsumugi")
+	got := Spec(tk, a, pluginDir, socket, "/Applications/tsumugi.app/Contents/MacOS/tsumugi")
 
 	wantEnv := []string{
+		"WS_SOCKET=/support/ws.sock",
 		"WS_TASK_ID=0193f3a0-0000-7000-8000-000000000001",
 		"WS_AGENT_ID=0193f3a0-0000-7000-8000-000000000002",
 		"WS_WORKTREE=/ws/alpha/tasks/feature-login/tsumugi",
+		"WS_TASK_DIR=/ws/alpha/tasks/feature-login",
 		"WS_ROLE=agent",
 		"TSUMUGI_BIN=/Applications/tsumugi.app/Contents/MacOS/tsumugi",
 	}
@@ -65,5 +67,109 @@ func TestSpec(t *testing.T) {
 	}
 	if !got.Resume.IsZero() || got.Model != "" {
 		t.Errorf("resume = %q, model = %q, want both empty (Manager が入れる)", got.Resume, got.Model)
+	}
+	if got.PermissionMode != "" || !slices.Equal(got.AllowedTools, []string{"mcp__plugin_tsumugi_ws__*"}) || len(got.DisallowedTools) != 0 {
+		t.Errorf("permission mode = %q, allowed = %v, disallowed = %v", got.PermissionMode, got.AllowedTools, got.DisallowedTools)
+	}
+}
+
+var socket = must(fspath.NewAbs("/support/ws.sock"))
+
+// orchestratedTask は br-cluster と zitadel-tf を選んだタスクと、そのオーケストレーターとエージェント br-cluster。
+func orchestratedTask() (task.Task, agent.Agent, agent.Agent) {
+	ws := workspace.Open(must(workspace.NewName("alpha")), must(fspath.NewAbs("/ws/alpha")), nil)
+	name := must(branch.NewName("feature/sso"))
+	dir := task.DirFor(ws, name)
+	checkout := func(owner, n string) task.Checkout {
+		return task.Checkout{
+			Name:     must(agent.NewName(n)),
+			Repo:     must(repo.NewPath("github.com/" + owner + "/" + n)),
+			RepoDir:  must(fspath.NewAbs("/ghq/github.com/" + owner + "/" + n)),
+			Worktree: dir.Join(n),
+			Base:     must(branch.NewName("main")),
+		}
+	}
+	cs := []task.Checkout{checkout("kukv", "br-cluster"), checkout("bright-room", "zitadel-tf")}
+	o := agent.NewOrchestrator(must(agent.ParseID("0193f3a0-0000-7000-8000-000000000003")), dir)
+	tk := task.CreateOrchestrated(must(task.ParseID("0193f3a0-0000-7000-8000-000000000001")), ws, name, o, cs)
+	a := agent.New(must(agent.ParseID("0193f3a0-0000-7000-8000-000000000004")), cs[0].Name, cs[0].Repo, cs[0].RepoDir, cs[0].Worktree, name, cs[0].Base)
+	return tk, o, a
+}
+
+func TestSpecOrchestrator(t *testing.T) {
+	tk, o, _ := orchestratedTask()
+	got := Spec(tk, o, must(fspath.NewAbs("/support/claude-plugin")), socket, "/bin/tsumugi")
+
+	if got.Cwd != tk.Dir {
+		t.Errorf("cwd = %s, want %s", got.Cwd, tk.Dir)
+	}
+	if got.PermissionMode != "default" {
+		t.Errorf("permission mode = %q, want default", got.PermissionMode)
+	}
+	wantDisallowed := []string{"Edit", "Write", "NotebookEdit", "Bash(git diff*--output*)", "Bash(git log*--output*)", "Bash(git show*--output*)"}
+	if !slices.Equal(got.DisallowedTools, wantDisallowed) {
+		t.Errorf("disallowed = %v, want %v", got.DisallowedTools, wantDisallowed)
+	}
+	wantAllowed := []string{"mcp__plugin_tsumugi_ws__*", "Bash(git status*)", "Bash(git diff*)", "Bash(git log*)", "Bash(git show*)", "Bash(cat *)", "Bash(ls *)"}
+	if !slices.Equal(got.AllowedTools, wantAllowed) {
+		t.Errorf("allowed = %v, want %v", got.AllowedTools, wantAllowed)
+	}
+	wantEnv := []string{
+		"WS_SOCKET=/support/ws.sock",
+		"WS_TASK_ID=0193f3a0-0000-7000-8000-000000000001",
+		"WS_AGENT_ID=0193f3a0-0000-7000-8000-000000000003",
+		"WS_ROLE=orchestrator",
+		"TSUMUGI_BIN=/bin/tsumugi",
+	}
+	if !slices.Equal(got.Env, wantEnv) {
+		t.Errorf("env = %v, want %v (WS_WORKTREE と WS_TASK_DIR は渡さない)", got.Env, wantEnv)
+	}
+	want := "あなたはタスク『feature/sso』のオーケストレーターです。" +
+		"リポは br-cluster（github.com/kukv/br-cluster）、zitadel-tf（github.com/bright-room/zitadel-tf）で、それぞれ `/ws/alpha/tasks/feature-sso/<名前>` にあります。" +
+		"コードは編集せず、エージェントを `ws_spawn` で作って指示し、`ws_msg` でやり取りします。" +
+		"作業を始める前に `tsumugi:orchestrator` スキルを使ってください。"
+	if got.SystemPrompt != want {
+		t.Errorf("system prompt = %q\nwant %q", got.SystemPrompt, want)
+	}
+}
+
+func TestSpecAgentInOrchestratedTask(t *testing.T) {
+	tk, _, a := orchestratedTask()
+	got := Spec(tk, a, must(fspath.NewAbs("/support/claude-plugin")), socket, "/bin/tsumugi")
+
+	if got.Cwd != a.Worktree {
+		t.Errorf("cwd = %s, want %s", got.Cwd, a.Worktree)
+	}
+	if got.PermissionMode != "" || len(got.DisallowedTools) != 0 {
+		t.Errorf("permission mode = %q, disallowed = %v, want both empty", got.PermissionMode, got.DisallowedTools)
+	}
+	if !slices.Equal(got.AllowedTools, []string{"mcp__plugin_tsumugi_ws__*"}) {
+		t.Errorf("allowed = %v", got.AllowedTools)
+	}
+	wantEnv := []string{
+		"WS_SOCKET=/support/ws.sock",
+		"WS_TASK_ID=0193f3a0-0000-7000-8000-000000000001",
+		"WS_AGENT_ID=0193f3a0-0000-7000-8000-000000000004",
+		"WS_WORKTREE=/ws/alpha/tasks/feature-sso/br-cluster",
+		"WS_TASK_DIR=/ws/alpha/tasks/feature-sso",
+		"WS_ROLE=agent",
+		"TSUMUGI_BIN=/bin/tsumugi",
+	}
+	if !slices.Equal(got.Env, wantEnv) {
+		t.Errorf("env = %v, want %v", got.Env, wantEnv)
+	}
+	want := "あなたはタスク『feature/sso』のエージェント br-cluster です。担当は worktree `/ws/alpha/tasks/feature-sso/br-cluster` とブランチ `feature/sso` だけです。作業を始める前に `tsumugi:agent-rules` スキルを使ってください。" +
+		"指示はオーケストレーターから届きます。報告と質問は `ws_msg`（宛先 `orchestrator`）で送ってください。"
+	if got.SystemPrompt != want {
+		t.Errorf("system prompt = %q\nwant %q", got.SystemPrompt, want)
+	}
+}
+
+func TestSpecSoloUnchanged(t *testing.T) {
+	tk, a := soloTask()
+	got := Spec(tk, a, must(fspath.NewAbs("/support/claude-plugin")), socket, "/bin/tsumugi")
+	want := "あなたはタスク『feature/login』のエージェント tsumugi です。担当は worktree `/ws/alpha/tasks/feature-login/tsumugi` とブランチ `feature/login` だけです。作業を始める前に `tsumugi:agent-rules` スキルを使ってください。"
+	if got.SystemPrompt != want {
+		t.Errorf("system prompt = %q\nwant %q (ソロには ws_msg を案内しない)", got.SystemPrompt, want)
 	}
 }

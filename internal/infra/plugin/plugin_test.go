@@ -151,7 +151,7 @@ func TestHooksJSONIsValid(t *testing.T) {
 	if got := pre[0].Hooks[0]; got.Type != "command" || got.Command != `"$TSUMUGI_BIN" hook` {
 		t.Errorf("hook = %+v", got)
 	}
-	for _, f := range []string{".claude-plugin/plugin.json", "skills/agent-rules/SKILL.md"} {
+	for _, f := range []string{".claude-plugin/plugin.json", "skills/agent-rules/SKILL.md", "skills/orchestrator/SKILL.md"} {
 		if _, err := os.Stat(filepath.Join(dir, f)); err != nil {
 			t.Errorf("%s が無い: %v", f, err)
 		}

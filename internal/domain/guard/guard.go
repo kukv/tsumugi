@@ -24,12 +24,14 @@ type Decision struct {
 const (
 	reasonBranch    = "tsumugi: ブランチの切り替えと git worktree は使えません。今のブランチのまま作業してください。"
 	reasonEmptyPath = "tsumugi: 編集するファイルのパスが分かりません。"
+	reasonSibling   = "tsumugi: 同じタスクのほかの worktree には触れません。"
 )
 
-// Decide は worktree の外のファイル編集と、ブランチの切り替えを拒否する。
+// Decide は worktree の外のファイル編集と、ブランチの切り替えと、同じタスクのほかの worktree を指すコマンドを拒否する。
+// taskDir はタスクのディレクトリ。ゼロ値なら、ほかの worktree を指すかは見ない。
 // resolve はシンボリックリンクを解いた実パスを返す（ファイルシステムに触れる処理を呼び出し側に任せ、判定を純粋に保つ）。
 // resolve には .. を字面でたたむ前のパスを渡す（リンクの先で .. をたどるため）。
-func Decide(r Request, worktree fspath.Abs, resolve func(string) string) Decision {
+func Decide(r Request, worktree, taskDir fspath.Abs, resolve func(string) string) Decision {
 	switch r.Tool {
 	case "Edit", "Write", "MultiEdit", "NotebookEdit":
 		return decideEdit(r, worktree, resolve)
@@ -37,8 +39,41 @@ func Decide(r Request, worktree fspath.Abs, resolve func(string) string) Decisio
 		if bashSwitchesBranch(r.Command) {
 			return Decision{Deny: true, Reason: reasonBranch}
 		}
+		if !taskDir.IsZero() && bashTouchesSibling(r.Command, worktree, taskDir) {
+			return Decision{Deny: true, Reason: reasonSibling}
+		}
 	}
 	return Decision{}
+}
+
+// pathTerminators はコマンドの中でパスの終わりとみなす文字。
+const pathTerminators = " \t\n'\"`;|&()<>"
+
+// bashTouchesSibling は、コマンドの中の taskDir/ で始まるパスのどれかが、自分の worktree の外を指すかを見る。
+// パスは字面で比べ（シンボリックリンクは解かない）、相対パスは見ない（ベストエフォート）。
+func bashTouchesSibling(command string, worktree, taskDir fspath.Abs) bool {
+	sep := string(filepath.Separator)
+	prefix := taskDir.String() + sep
+	for rest := command; ; {
+		i := strings.Index(rest, prefix)
+		if i < 0 {
+			return false
+		}
+		rest = rest[i:]
+		end := strings.IndexAny(rest, pathTerminators)
+		if end < 0 {
+			end = len(rest)
+		}
+		p := filepath.Clean(rest[:end])
+		rest = rest[len(prefix):]
+		// タスクのディレクトリそのものと、.. で外へ出たものは見ない
+		if !strings.HasPrefix(p, prefix) {
+			continue
+		}
+		if p != worktree.String() && !strings.HasPrefix(p, worktree.String()+sep) {
+			return true
+		}
+	}
 }
 
 func decideEdit(r Request, worktree fspath.Abs, resolve func(string) string) Decision {

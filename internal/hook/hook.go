@@ -39,11 +39,13 @@ func Run(stdin io.Reader, stdout io.Writer, getenv func(string) string) int {
 		deny(stdout, "tsumugi: 担当の worktree が分かりません。")
 		return 0
 	}
+	// WS_TASK_DIR が無いか壊れていれば、ゼロ値のまま渡し、ほかの worktree を指すかは見ない
+	taskDir, _ := fspath.NewAbs(getenv("WS_TASK_DIR"))
 	path := in.ToolInput.FilePath
 	if path == "" {
 		path = in.ToolInput.NotebookPath
 	}
-	d := guard.Decide(guard.Request{Tool: in.ToolName, Path: path, Command: in.ToolInput.Command, Cwd: in.Cwd}, worktree, resolveRealPath)
+	d := guard.Decide(guard.Request{Tool: in.ToolName, Path: path, Command: in.ToolInput.Command, Cwd: in.Cwd}, worktree, taskDir, resolveRealPath)
 	if d.Deny {
 		deny(stdout, d.Reason)
 	}
