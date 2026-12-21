@@ -491,8 +491,13 @@ func TestCloseRetryAfterPartialFailure(t *testing.T) {
 	boom := errors.New("remove failed")
 	e.dirs.Err = boom // worktree を消したあと、タスクのディレクトリを消すところで失敗する
 
-	if err := e.svc.Close(context.Background(), tk.ID); !errors.Is(err, boom) {
+	err := e.svc.Close(context.Background(), tk.ID)
+	if !errors.Is(err, boom) {
 		t.Fatalf("1 回目: err = %v", err)
+	}
+	// 引退させたまま途中で止まったので、もう一度閉じるよう利用者に伝える(画面に理由が出るよう ErrConflict で包む)
+	if !errors.Is(err, domain.ErrConflict) || !strings.Contains(err.Error(), "もう一度閉じてください") {
+		t.Fatalf("1 回目: もう一度閉じるよう伝えるはず: %v", err)
 	}
 	if e.dirs.Present[tk.Agents[0].Worktree] || len(e.tasks.Items) != 1 {
 		t.Fatalf("worktree だけ消えてタスクは残るはず: present=%v tasks=%v", e.dirs.Present, e.tasks.Items)
@@ -562,12 +567,37 @@ func TestCreateSaveFailure(t *testing.T) {
 	if !errors.Is(err, boom) {
 		t.Fatalf("err = %v", err)
 	}
-	last := e.git.Calls[len(e.git.Calls)-1]
-	if last.Method != "RemoveWorktree" || !last.Force {
-		t.Fatalf("last call = %+v", last)
+	// worktree を消してから、作ったばかりのブランチを消す(worktree で使っているブランチは消せないため)
+	tail := e.git.Methods()[len(e.git.Calls)-2:]
+	if !slices.Equal(tail, []string{"RemoveWorktree", "DeleteBranchIfMerged"}) || !e.git.Called("RemoveWorktree")[0].Force {
+		t.Fatalf("calls = %v", e.git.Methods())
 	}
 	if len(e.dirs.Removed) != 1 || e.dirs.Removed[0].String() != "/ws/alpha/tasks/fix-login" {
 		t.Fatalf("removed = %v", e.dirs.Removed)
+	}
+	repoDir := abs("/ghq/github.com/kukv/tsumugi")
+	if e.git.HasBranch(repoDir, e.in.Name) {
+		t.Fatal("作ったばかりのブランチが残っている")
+	}
+
+	// 同じ名前でやり直せる
+	e.tasks.SaveErr = nil
+	if _, err := e.svc.Create(context.Background(), e.in); err != nil {
+		t.Fatalf("やり直し: %v", err)
+	}
+}
+
+func TestCreateSoloSwitchCreateFailureKeepsBranches(t *testing.T) {
+	e := newEnv(t)
+	boom := errors.New("switch failed")
+	e.git.Errs["SwitchCreate"] = boom
+
+	if _, err := e.svc.Create(context.Background(), e.in); !errors.Is(err, boom) {
+		t.Fatalf("err = %v", err)
+	}
+	// ブランチを作れていないので、同じ名前のほかのブランチを消さない
+	if slices.Contains(e.git.Methods(), "DeleteBranchIfMerged") || !slices.Contains(e.git.Methods(), "RemoveWorktree") {
+		t.Fatalf("calls = %v", e.git.Methods())
 	}
 }
 
@@ -703,6 +733,31 @@ func TestCloseRetireFailureReinstatesAll(t *testing.T) {
 	}
 	// 止めたあとの確認にも進まない
 	if !slices.Equal(e.git.Methods(), []string{"Dirtiness", "Dirtiness"}) || len(e.dirs.Removed) != 0 || len(e.tasks.Items) != 1 {
+		t.Fatalf("calls=%v removed=%v tasks=%v", e.git.Methods(), e.dirs.Removed, e.tasks.Items)
+	}
+}
+
+func TestCloseTerminalOpenedWhileRetiring(t *testing.T) {
+	e := newEnv(t)
+	tk := orchestratedTask(t, e)
+	a := spawn(t, e, tk.ID, "br-cluster")
+	e.git.Calls = nil
+	members := []agent.ID{tk.Orchestrator.ID, a.ID}
+	// 最初の確かめと Retire のあいだに、利用者がエージェントをターミナルで開いた
+	e.stopper.OnStop = func(id agent.ID) {
+		if id == tk.Orchestrator.ID {
+			e.statuses[a.ID] = agent.StatusTerminal
+		}
+	}
+
+	if err := e.svc.Close(context.Background(), tk.ID); !errors.Is(err, apptask.ErrAgentInTerminal) {
+		t.Fatalf("err = %v", err)
+	}
+	// 閉じるのをやめたので全員を戻し、何も消さない
+	if !slices.Equal(e.stopper.Retired, members) || !slices.Equal(e.stopper.Reinstated, members) {
+		t.Fatalf("retired=%v reinstated=%v", e.stopper.Retired, e.stopper.Reinstated)
+	}
+	if slices.Contains(e.git.Methods(), "RemoveWorktree") || len(e.dirs.Removed) != 0 || len(e.tasks.Items) != 1 {
 		t.Fatalf("calls=%v removed=%v tasks=%v", e.git.Methods(), e.dirs.Removed, e.tasks.Items)
 	}
 }

@@ -155,9 +155,17 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (task.Task, error)
 	if err := s.addWorktrees(ctx, cs, taskDir); err != nil {
 		return task.Task{}, err
 	}
-	t, err := s.createTask(ctx, ws, in.Name, cs)
+	t, branched, err := s.createTask(ctx, ws, in.Name, cs)
 	if err != nil {
-		return task.Task{}, errors.Join(err, s.cleanup(context.WithoutCancel(ctx), cs, taskDir))
+		cctx := context.WithoutCancel(ctx)
+		err = errors.Join(err, s.cleanup(cctx, cs, taskDir))
+		if branched {
+			// worktree を消したあとで、作ったばかりのブランチを消す(同じ名前でやり直せるように)。
+			// コミットが無く base に取り込み済みなので、DeleteBranchIfMerged が利用者の変更を消すことはない
+			_, derr := s.d.Git.DeleteBranchIfMerged(cctx, cs[0].RepoDir, in.Name, cs[0].Base)
+			err = errors.Join(err, derr)
+		}
+		return task.Task{}, err
 	}
 	return t, nil
 }
@@ -241,13 +249,16 @@ func (s *Service) resolveBase(ctx context.Context, r repo.Path, repoDir fspath.A
 
 // createTask はタスクを組んで保存する。リポが 1 つならソロで、worktree にタスク名のブランチを作ってエージェントを 1 体置く。
 // 2 つ以上ならオーケストレーターだけを置き、エージェントはオーケストレーターの依頼(Spawn)で増やす。
-func (s *Service) createTask(ctx context.Context, ws workspace.Workspace, name branch.Name, cs []task.Checkout) (task.Task, error) {
+// branched は、タスク名のブランチを作ったか(失敗したときに、そのブランチを片づけるため)。
+func (s *Service) createTask(ctx context.Context, ws workspace.Workspace, name branch.Name, cs []task.Checkout) (task.Task, bool, error) {
 	var t task.Task
+	branched := false
 	if len(cs) == 1 {
 		c := cs[0]
 		if err := s.d.Git.SwitchCreate(ctx, c.Worktree, name); err != nil {
-			return task.Task{}, err
+			return task.Task{}, false, err
 		}
+		branched = true
 		a := agent.New(s.d.NewAgentID(), c.Name, c.Repo, c.RepoDir, c.Worktree, name, c.Base)
 		t = task.CreateSolo(s.d.NewTaskID(), ws, name, a)
 	} else {
@@ -255,9 +266,9 @@ func (s *Service) createTask(ctx context.Context, ws workspace.Workspace, name b
 		t = task.CreateOrchestrated(s.d.NewTaskID(), ws, name, o, cs)
 	}
 	if err := s.d.Tasks.Save(ctx, t); err != nil {
-		return task.Task{}, err
+		return task.Task{}, branched, err
 	}
-	return t, nil
+	return t, false, nil
 }
 
 // cleanup は作った worktree をそれぞれの本体から消し、タスクのディレクトリを消す。
@@ -310,6 +321,7 @@ func (s *Service) CheckClose(ctx context.Context, id task.ID) ([]task.Blocker, e
 
 // Close はタスクを閉じる。ターミナルで操作中のメンバーがいるか、未コミット・未 push があれば、何も消さずに ErrConflict を返す。
 // 途中で失敗しても、もう一度呼べば残りを片づけられる(消えた worktree とブランチは消し済みとして進む)。
+// 全員を引退させたあとでタスクを消すまでに失敗したときは、もう一度閉じるよう伝えるエラー(ErrConflict と元のエラーを包む)を返す。
 func (s *Service) Close(ctx context.Context, id task.ID) error {
 	// 途中の Spawn が終わってから読み、閉じ終わるまで Spawn を待たせる
 	s.mu.Lock()
@@ -318,11 +330,8 @@ func (s *Service) Close(ctx context.Context, id task.ID) error {
 	if err != nil {
 		return err
 	}
-	members := t.Members()
-	for _, a := range members {
-		if s.d.Statuses.Status(a.ID).IsTerminal() {
-			return ErrAgentInTerminal
-		}
+	if err := s.requireNoTerminal(t); err != nil {
+		return err
 	}
 	if err := s.requireClosable(ctx, t); err != nil {
 		return err
@@ -330,6 +339,23 @@ func (s *Service) Close(ctx context.Context, id task.ID) error {
 	if err := s.retire(ctx, t); err != nil {
 		return err
 	}
+	if err := s.dismantle(ctx, t); err != nil {
+		// 全員を引退させたまま止まり、もう一度閉じるまで誰にも送れないので、それを伝える
+		return fmt.Errorf("%w: 途中で止まりました。もう一度閉じてください: %w", domain.ErrConflict, err)
+	}
+	for _, a := range t.Members() {
+		if err := s.d.Timeline.Delete(ctx, a.ID); err != nil {
+			return err
+		}
+		if err := s.d.Outbox.Delete(ctx, a.ID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// dismantle は worktree とタスクのディレクトリ、取り込み済みのブランチを消し、タスクを消す。
+func (s *Service) dismantle(ctx context.Context, t task.Task) error {
 	for _, w := range t.Worktrees() {
 		if err := s.removeWorktree(ctx, w); err != nil {
 			return err
@@ -343,15 +369,14 @@ func (s *Service) Close(ctx context.Context, id task.ID) error {
 			return err
 		}
 	}
-	if err := s.d.Tasks.Delete(ctx, t.ID); err != nil {
-		return err
-	}
-	for _, a := range members {
-		if err := s.d.Timeline.Delete(ctx, a.ID); err != nil {
-			return err
-		}
-		if err := s.d.Outbox.Delete(ctx, a.ID); err != nil {
-			return err
+	return s.d.Tasks.Delete(ctx, t.ID)
+}
+
+// requireNoTerminal はターミナルで操作中のメンバーがいれば ErrAgentInTerminal を返す。
+func (s *Service) requireNoTerminal(t task.Task) error {
+	for _, a := range t.Members() {
+		if s.d.Statuses.Status(a.ID).IsTerminal() {
+			return ErrAgentInTerminal
 		}
 	}
 	return nil
@@ -366,6 +391,10 @@ func (s *Service) retire(ctx context.Context, t task.Task) error {
 		if err = s.d.Stopper.Retire(ctx, a.ID); err != nil {
 			break
 		}
+	}
+	if err == nil {
+		// 最初の確かめから Retire までのあいだに、ターミナルで開かれたかもしれない(Retire のあとは開けない)
+		err = s.requireNoTerminal(t)
 	}
 	if err == nil {
 		// 止まる直前にエージェントが書いたファイルを force で消さないよう、止めてからもう一度確かめる
