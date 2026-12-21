@@ -37,22 +37,32 @@ const noticeText = "このタスクにオーケストレーターが付きまし
 // 昇格は取り消さないので、届けられなくても昇格したことは変わらない。
 // ① の失敗はログだけにする。② と ③ が溜まっただけ(session.ErrQueued)なら、次に起動したときに先に流れるので成功にする。
 // それ以外で ② か ③ を届けられなかったら、オーケストレーターの会話で続けるよう伝える ErrConflict を返す
-// (② が届かなければ ③ は送らない。要約の無いまま利用者の文だけが届くのを防ぐ)。
+// (② が届かなければ ③ は送らず、利用者が書き直せるよう「引き継ぎと最初の指示」を渡せなかったと伝える。
+// 要約の無いまま利用者の文だけが届くのを防ぐ)。
+// 昇格したタスク(オーケストレーターがいて、エージェントは 1 体)でなければ、誰にも届けずに ErrConflict を返す。
 func (s *Service) Handoff(ctx context.Context, t task.Task, firstMessage string) error {
+	if !t.IsOrchestrated() || len(t.Agents) != 1 {
+		return fmt.Errorf("%w: 昇格したばかりのタスク（オーケストレーターと、エージェント 1 体）ではないので、引き継げません", domain.ErrConflict)
+	}
 	a := t.Agents[0]
+	hasFirst := strings.TrimSpace(firstMessage) != ""
+	handoff := "引き継ぎ"
+	if hasFirst {
+		handoff = "引き継ぎと最初の指示"
+	}
 	// 一覧の状態は、知らせで変わる前のものを載せる
 	ms := s.members(t)
 	s.notify(ctx, a, ms[0].Status)
 
 	evs, err := s.d.Timeline.List(ctx, a.ID)
 	if err != nil {
-		return handoffFailed("引き継ぎ", err)
+		return handoffFailed(handoff, err)
 	}
 	text := fmt.Sprintf(handoffText, a.Name, MembersText(ms), timeline.Digest(evs, a.Name.String()))
 	if err := delivered(s.d.Sessions.Deliver(ctx, t.Orchestrator.ID, s.message(timeline.FromApp, "", text))); err != nil {
-		return handoffFailed("引き継ぎ", err)
+		return handoffFailed(handoff, err)
 	}
-	if strings.TrimSpace(firstMessage) == "" {
+	if !hasFirst {
 		return nil
 	}
 	if err := delivered(s.d.Sessions.Send(ctx, t.Orchestrator.ID, firstMessage)); err != nil {

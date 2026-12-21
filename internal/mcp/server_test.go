@@ -255,24 +255,26 @@ func lsMember(t *testing.T, name, owner string, st agent.Status) orchestration.M
 	return orchestration.Member{Agent: agent.New(agent.NewID(), n, r, dir, dir, br, base), Status: st}
 }
 
-// ws_ls は、アプリが組んだ一覧の文(orchestration.MembersText)をそのまま返す。
+// ws_ls は、エージェントからでもオーケストレーターからでも、アプリが組んだ一覧の文(orchestration.MembersText)をそのまま返す。
 func TestLsReturnsAppText(t *testing.T) {
-	for _, ms := range [][]orchestration.Member{
-		{lsMember(t, "br-cluster", "bright-room", agent.StatusWorking), lsMember(t, "zitadel-tf", "kukv", agent.StatusIdle)},
-		nil,
-	} {
-		want := orchestration.MembersText(ms)
-		app, sock := serveFake(t, wsproto.Response{OK: true, Text: want})
-		cs := connect(t, env(sock, "agent"))
-		res := callTool(t, cs, "ws_ls", nil)
-		if res.IsError {
-			t.Fatalf("error: %s", textOf(t, res))
-		}
-		if got := textOf(t, res); got != want {
-			t.Errorf("text = %q, want %q", got, want)
-		}
-		if reqs := app.requests(); len(reqs) != 1 || reqs[0] != (wsproto.Request{Op: wsproto.OpLs, Agent: "agent-1"}) {
-			t.Errorf("requests = %+v", reqs)
+	for _, role := range []string{"agent", "orchestrator"} {
+		for _, ms := range [][]orchestration.Member{
+			{lsMember(t, "br-cluster", "bright-room", agent.StatusWorking), lsMember(t, "zitadel-tf", "kukv", agent.StatusIdle)},
+			nil,
+		} {
+			want := orchestration.MembersText(ms)
+			app, sock := serveFake(t, wsproto.Response{OK: true, Text: want})
+			cs := connect(t, env(sock, role))
+			res := callTool(t, cs, "ws_ls", nil)
+			if res.IsError {
+				t.Fatalf("%s: error: %s", role, textOf(t, res))
+			}
+			if got := textOf(t, res); got != want {
+				t.Errorf("%s: text = %q, want %q", role, got, want)
+			}
+			if reqs := app.requests(); len(reqs) != 1 || reqs[0] != (wsproto.Request{Op: wsproto.OpLs, Agent: "agent-1"}) {
+				t.Errorf("%s: requests = %+v", role, reqs)
+			}
 		}
 	}
 }

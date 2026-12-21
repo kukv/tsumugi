@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"reflect"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/kukv/tsumugi/internal/app/session"
@@ -173,41 +175,59 @@ func TestHandoffFailureAfterPromotion(t *testing.T) {
 	if err := e.svc.Handoff(context.Background(), tk, "続けて"); err != nil {
 		t.Fatalf("最初の指示が溜まっただけ: err = %v", err)
 	}
+	if !slices.Equal(e.log.Methods(), []string{"Enqueue", "Deliver", "Send"}) {
+		t.Fatalf("calls = %v", e.log.Methods())
+	}
 
 	for _, c := range []struct {
 		name  string
 		setup func(e *env)
+		first string
 		what  string
-		cause error
 		calls []string
 	}{
 		{
-			// 引き継ぎが届かなかったので、最初の指示も送らない(要約の無いまま利用者の文だけが届くのを防ぐ)
+			// 引き継ぎが届かなかったので、最初の指示も送らない(要約の無いまま利用者の文だけが届くのを防ぐ)。
+			// 利用者が書き直せるよう、最初の指示も渡せなかったと伝える
 			name:  "引き継ぎの Deliver が記録の前に失敗",
 			setup: func(e *env) { e.sessions.DeliverErrs = map[agent.ID]error{o: boom} },
+			first: "続けて",
+			what:  "引き継ぎと最初の指示",
+			calls: []string{"Enqueue", "Deliver"},
+		},
+		{
+			name:  "引き継ぎの Deliver が記録の前に失敗(最初の指示なし)",
+			setup: func(e *env) { e.sessions.DeliverErrs = map[agent.ID]error{o: boom} },
+			first: "",
 			what:  "引き継ぎ",
-			cause: boom,
 			calls: []string{"Enqueue", "Deliver"},
 		},
 		{
 			name:  "要約に使う記録を読めない",
 			setup: func(e *env) { e.timeline.Err = boom },
+			first: "続けて",
+			what:  "引き継ぎと最初の指示",
+			calls: []string{"Enqueue"},
+		},
+		{
+			name:  "要約に使う記録を読めない(最初の指示なし)",
+			setup: func(e *env) { e.timeline.Err = boom },
+			first: " \n",
 			what:  "引き継ぎ",
-			cause: boom,
 			calls: []string{"Enqueue"},
 		},
 		{
 			name:  "最初の指示の Send が失敗",
 			setup: func(e *env) { e.sessions.SendErr = boom },
+			first: "続けて",
 			what:  "最初の指示",
-			cause: boom,
 			calls: []string{"Enqueue", "Deliver", "Send"},
 		},
 	} {
 		e := newEnv(tk)
 		c.setup(e)
-		err := e.svc.Handoff(context.Background(), tk, "続けて")
-		if !errors.Is(err, domain.ErrConflict) || !errors.Is(err, c.cause) {
+		err := e.svc.Handoff(context.Background(), tk, c.first)
+		if !errors.Is(err, domain.ErrConflict) || !errors.Is(err, boom) {
 			t.Fatalf("%s: err = %v, want ErrConflict", c.name, err)
 		}
 		for _, want := range []string{fmt.Sprintf("オーケストレーターは付きましたが、%sを渡せませんでした", c.what), "オーケストレーターの会話で、続きを指示してください"} {
@@ -217,6 +237,76 @@ func TestHandoffFailureAfterPromotion(t *testing.T) {
 		}
 		if !slices.Equal(e.log.Methods(), c.calls) {
 			t.Fatalf("%s: calls = %v, want %v", c.name, e.log.Methods(), c.calls)
+		}
+	}
+}
+
+// errorLogs は slog の Error 以上の記録を数える。
+type errorLogs struct{ n atomic.Int32 }
+
+func (h *errorLogs) Enabled(_ context.Context, l slog.Level) bool { return l >= slog.LevelError }
+func (h *errorLogs) Handle(context.Context, slog.Record) error    { h.n.Add(1); return nil }
+func (h *errorLogs) WithAttrs([]slog.Attr) slog.Handler           { return h }
+func (h *errorLogs) WithGroup(string) slog.Handler                { return h }
+
+// captureErrorLogs はテストのあいだ slog の既定を差し替え、Error の記録を数える。終わったら戻す。
+func captureErrorLogs(t *testing.T) *errorLogs {
+	t.Helper()
+	prev := slog.Default()
+	h := &errorLogs{}
+	slog.SetDefault(slog.New(h))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+	return h
+}
+
+// 知らせが溜まっただけ(ErrQueued / ErrQueuedInTerminal)は届いたものとみなしてログに残さず、本当の失敗だけを 1 回ログに残す。
+func TestHandoffNoticeLogsOnlyRealFailures(t *testing.T) {
+	tk := promotedTask()
+	st := tk.Agents[0]
+	boom := errors.New("boom")
+	for _, c := range []struct {
+		name    string
+		status  agent.Status
+		deliver error
+		enqueue error
+		want    int32
+	}{
+		{name: "Deliver が届いた", status: agent.StatusIdle, want: 0},
+		{name: "Deliver が溜まっただけ", status: agent.StatusIdle, deliver: queued(), want: 0},
+		{name: "ターミナルで操作中で溜めただけ", status: agent.StatusTerminal, deliver: session.ErrQueuedInTerminal, want: 0},
+		{name: "Deliver が失敗", status: agent.StatusIdle, deliver: boom, want: 1},
+		{name: "Enqueue が溜めた", status: agent.StatusStopped, want: 0},
+		{name: "Enqueue が失敗", status: agent.StatusStopped, enqueue: boom, want: 1},
+	} {
+		logs := captureErrorLogs(t)
+		e := newEnv(tk)
+		e.sessions.Statuses = map[agent.ID]agent.Status{st.ID: c.status}
+		e.sessions.DeliverErrs = map[agent.ID]error{st.ID: c.deliver}
+		e.sessions.EnqueueErr = c.enqueue
+		if err := e.svc.Handoff(context.Background(), tk, "続けて"); err != nil {
+			t.Fatalf("%s: err = %v", c.name, err)
+		}
+		if got := logs.n.Load(); got != c.want {
+			t.Errorf("%s: エラーのログ = %d 件, want %d", c.name, got, c.want)
+		}
+	}
+}
+
+// 昇格したタスク(オーケストレーターがいて、エージェントは 1 体)でなければ、誰にも何も届けずに断る。
+func TestHandoffRejectsNonPromotedTask(t *testing.T) {
+	empty := promotedTask()
+	empty.Agents = []agent.Agent{}
+	for name, tk := range map[string]task.Task{
+		"ソロ":          soloTask(),
+		"エージェントが 2 体": teamTask(),
+		"エージェントがいない":  empty,
+	} {
+		e := newEnv(tk)
+		if err := e.svc.Handoff(context.Background(), tk, "続けて"); !errors.Is(err, domain.ErrConflict) {
+			t.Fatalf("%s: err = %v, want ErrConflict", name, err)
+		}
+		if calls := e.log.Calls(); len(calls) != 0 {
+			t.Fatalf("%s: calls = %+v", name, calls)
 		}
 	}
 }
