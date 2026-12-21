@@ -14,6 +14,7 @@ export type {
     ItemView,
     OptionView,
     QuestionView,
+    RepoInput,
     SettingsView,
     TaskView,
     ToolView,

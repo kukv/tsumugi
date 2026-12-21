@@ -27,8 +27,6 @@ import (
 	"github.com/kukv/tsumugi/internal/wsproto"
 )
 
-var _ wsapi.Handler = (*orchestration.Service)(nil)
-
 func must[T any](v T, err error) T {
 	if err != nil {
 		panic(err)
@@ -327,6 +325,31 @@ func TestListenRemovesStaleSocketAndRestrictsMode(t *testing.T) {
 	}
 	if got := fi.Mode().Perm(); got != 0o600 {
 		t.Fatalf("perm = %o, want 600", got)
+	}
+}
+
+// ほかの tsumugi が待ち受けているソケットは消さずに断る(消すと、そちらのエージェントの ws_* が届かなくなる)
+func TestListenRefusesRunningServer(t *testing.T) {
+	quietLog(t)
+	sock := socketPath(t)
+	first, err := wsapi.Listen(sock, &fakeHandler{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	go first.Serve()
+	t.Cleanup(func() { _ = first.Close() })
+
+	second, err := wsapi.Listen(sock, &fakeHandler{})
+	if err == nil {
+		_ = second.Close()
+		t.Fatal("動いているソケットの上で待ち受けた")
+	}
+	if !strings.Contains(err.Error(), "別の tsumugi が動いています") {
+		t.Errorf("err = %v, want 別の tsumugi が動いています", err)
+	}
+	// 先に動いていた方は、そのまま要求に答える
+	if res := call(t, sock.String(), wsproto.Request{Op: "ls", Agent: agent.NewID().String()}); !res.OK {
+		t.Errorf("first server stopped answering: %+v", res)
 	}
 }
 

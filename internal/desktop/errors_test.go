@@ -11,6 +11,7 @@ import (
 	apptask "github.com/kukv/tsumugi/internal/app/task"
 	"github.com/kukv/tsumugi/internal/domain"
 	"github.com/kukv/tsumugi/internal/domain/branch"
+	"github.com/kukv/tsumugi/internal/domain/repo"
 	"github.com/kukv/tsumugi/internal/domain/settings"
 )
 
@@ -87,5 +88,43 @@ func TestMarshalErrorMessagesAreJapanese(t *testing.T) {
 				t.Fatalf("message = %q, want %q", got.Message, tt.want)
 			}
 		})
+	}
+}
+
+func TestMarshalErrorFetchFailed(t *testing.T) {
+	a, b := must(repo.NewPath("github.com/kukv/br-cluster")), must(repo.NewPath("github.com/bright-room/zitadel-tf"))
+	err := fmt.Errorf("作れません: %w", &apptask.FetchFailedError{Repos: []repo.Path{a, b}, Causes: []error{errors.New("timeout"), errors.New("denied")}})
+	var got struct {
+		Code    string   `json:"code"`
+		Message string   `json:"message"`
+		Repos   []string `json:"repos"`
+	}
+	if err := json.Unmarshal(MarshalError(err), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Code != "fetch_failed" {
+		t.Errorf("code = %q, want fetch_failed", got.Code)
+	}
+	if want := []string{"github.com/kukv/br-cluster", "github.com/bright-room/zitadel-tf"}; !slices.Equal(got.Repos, want) {
+		t.Errorf("repos = %v, want %v", got.Repos, want)
+	}
+	for _, cause := range []string{"timeout", "denied"} {
+		if !strings.Contains(got.Message, cause) {
+			t.Errorf("message = %q, want it to contain %q", got.Message, cause)
+		}
+	}
+}
+
+func TestMarshalErrorNeedBaseCarriesRepo(t *testing.T) {
+	r := must(repo.NewPath("github.com/kukv/br-cluster"))
+	var got struct {
+		Code string `json:"code"`
+		Repo string `json:"repo"`
+	}
+	if err := json.Unmarshal(MarshalError(&apptask.NeedBaseError{Repo: r}), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Code != "need_base" || got.Repo != "github.com/kukv/br-cluster" {
+		t.Fatalf("got %+v, want need_base for br-cluster", got)
 	}
 }

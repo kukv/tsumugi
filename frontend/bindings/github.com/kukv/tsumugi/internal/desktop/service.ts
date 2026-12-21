@@ -24,7 +24,7 @@ export function AnswerQuestion(agentID: string, requestID: string, answers: $mod
 }
 
 /**
- * CheckClose はタスクを閉じるのを妨げるエージェント(未コミット・未 push があるもの)を返す。
+ * CheckClose はタスクを閉じるのを妨げる worktree(未コミット・未 push があるもの)を返す。
  */
 export function CheckClose(taskID: string): $CancellablePromise<$models.BlockerView[] | null> {
     return $Call.ByID(324402502, taskID);
@@ -35,7 +35,8 @@ export function CloseTask(taskID: string): $CancellablePromise<void> {
 }
 
 /**
- * CreateTask はソロのタスクを作る。作れたら、FirstMessage が空でなければエージェントに送る。
+ * CreateTask はタスクを作る。リポが 1 つならソロ、2 つ以上ならオーケストレーターのいるタスクになる。
+ * 作れたら、FirstMessage が空でなければ、ソロならエージェントに、そうでなければオーケストレーターに送る。
  */
 export function CreateTask($in: $models.CreateTaskInput): $CancellablePromise<$models.TaskView> {
     return $Call.ByID(1252800931, $in);
@@ -72,6 +73,10 @@ export function SaveSettings($in: $models.SettingsView): $CancellablePromise<voi
     return $Call.ByID(1991050602, $in);
 }
 
+/**
+ * Send は利用者が書いたメッセージをエージェント(かオーケストレーター)に送る。
+ * オーケストレーターのいるタスクのエージェントに送ったときは、オーケストレーターにも知らせる。
+ */
 export function Send(agentID: string, text: string): $CancellablePromise<void> {
     return $Call.ByID(4216238952, agentID, text);
 }

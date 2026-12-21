@@ -76,8 +76,7 @@ function NewTaskContent({ onOpenChange, onCreated, workspace: preferred }: Props
       {
         workspace,
         name: name.trim(),
-        repo,
-        base: needBase ? base.trim() : "",
+        repos: [{ repo, base: needBase ? base.trim() : "" }],
         firstMessage: firstMessage.trim(),
       },
       {

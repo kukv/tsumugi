@@ -19,7 +19,12 @@ function rejected(cause: unknown): Error {
   return Object.assign(new Call.RuntimeError("open /Users/someone/secret: permission denied"), { cause });
 }
 
-const input = { workspace: "home-lab", name: "fix-login", repo: "github.com/kukv/tsumugi", base: "", firstMessage: "" };
+const input = {
+  workspace: "home-lab",
+  name: "fix-login",
+  repos: [{ repo: "github.com/kukv/tsumugi", base: "" }],
+  firstMessage: "",
+};
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -83,12 +88,15 @@ describe("createApi", () => {
     ]);
     vi.mocked(Service.CreateTask).mockResolvedValue(task);
     vi.mocked(Service.Timeline).mockResolvedValue([
-      { kind: "work", at: "", role: "", text: "", requestId: "", toolName: "", input: "", permission: "", tools: null, questions: null },
+      { kind: "work", at: "", role: "", text: "", from: "", to: "", outgoing: false, requestId: "", toolName: "", input: "", permission: "", tools: null, questions: null },
       {
         kind: "question",
         at: "",
         role: "",
         text: "",
+        from: "",
+        to: "",
+        outgoing: false,
         requestId: "q1",
         toolName: "AskUserQuestion",
         input: "",

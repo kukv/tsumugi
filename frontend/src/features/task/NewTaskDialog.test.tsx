@@ -30,8 +30,7 @@ test("need_base のエラーでデフォルトブランチを選び直して作�
   expect(createTask).toHaveBeenLastCalledWith({
     workspace: "home-lab",
     name: "fix-zitadel-login",
-    repo: "github.com/kukv/zitadel-tf",
-    base: "",
+    repos: [{ repo: "github.com/kukv/zitadel-tf", base: "" }],
     firstMessage: "redirect_uris を直して",
   });
   const bases = await within(dialog).findByRole("radiogroup", { name: "元にするブランチ" });
@@ -46,8 +45,7 @@ test("need_base のエラーでデフォルトブランチを選び直して作�
   expect(createTask).toHaveBeenLastCalledWith({
     workspace: "home-lab",
     name: "fix-zitadel-login",
-    repo: "github.com/kukv/zitadel-tf",
-    base: "develop",
+    repos: [{ repo: "github.com/kukv/zitadel-tf", base: "develop" }],
     firstMessage: "redirect_uris を直して",
   });
 });

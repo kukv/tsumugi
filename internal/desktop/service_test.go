@@ -2,36 +2,92 @@ package desktop
 
 import (
 	"errors"
+	"io"
 	"slices"
 	"testing"
+	"time"
 
+	"github.com/kukv/tsumugi/internal/app/apptest"
+	"github.com/kukv/tsumugi/internal/app/orchestration"
 	"github.com/kukv/tsumugi/internal/app/session"
+	"github.com/kukv/tsumugi/internal/app/session/sessiontest"
 	apptask "github.com/kukv/tsumugi/internal/app/task"
 	"github.com/kukv/tsumugi/internal/app/task/tasktest"
 	appworkspace "github.com/kukv/tsumugi/internal/app/workspace"
 	"github.com/kukv/tsumugi/internal/app/workspace/workspacetest"
 	"github.com/kukv/tsumugi/internal/domain"
+	"github.com/kukv/tsumugi/internal/domain/agent"
+	"github.com/kukv/tsumugi/internal/domain/branch"
 	"github.com/kukv/tsumugi/internal/domain/fspath"
 	"github.com/kukv/tsumugi/internal/domain/repo"
 	"github.com/kukv/tsumugi/internal/domain/task"
 	"github.com/kukv/tsumugi/internal/domain/workspace"
 )
 
-// newService はインメモリのフェイクで組んだサービスを返す。エージェントは動いていない(停止中)。
-func newService(ws []workspace.Workspace, ts []task.Task, ghq []repo.Path) (*Service, *workspacetest.Repository) {
-	wsRepo := &workspacetest.Repository{Items: ws}
-	return NewService(Deps{
-		Workspaces: appworkspace.NewService(wsRepo, &workspacetest.Dirs{Root: must(fspath.NewAbs("/ws"))}, workspacetest.Ghq{Repos: ghq}),
-		Tasks:      apptask.NewService(apptask.Deps{Tasks: &tasktest.Repository{Items: ts}}),
-		Sessions:   session.NewManager(session.Deps{}),
-		Warnings:   []string{"版が違います"},
-	}), wsRepo
+// env はインメモリのフェイクで組んだサービスと、その中身。エージェントは最初は動いていない(停止中)。
+type env struct {
+	s      *Service
+	wsRepo *workspacetest.Repository
+	tasks  *tasktest.Repository
+	cli    *sessiontest.Adapter
 }
+
+func newEnv(t *testing.T, ws []workspace.Workspace, ts []task.Task, ghq []repo.Path, socket io.Closer) *env {
+	t.Helper()
+	e := &env{wsRepo: &workspacetest.Repository{Items: ws}, tasks: &tasktest.Repository{Items: ts}, cli: &sessiontest.Adapter{}}
+	dirs := tasktest.NewDirs()
+	sessions := session.NewManager(session.Deps{
+		CLI:       e.cli,
+		Agents:    e.tasks,
+		Timeline:  sessiontest.NewTimeline(),
+		Outbox:    sessiontest.NewOutbox(),
+		Publisher: &apptest.Recorder{},
+		Spec: func(_ task.Task, a agent.Agent) session.StartOptions {
+			return session.StartOptions{Cwd: a.Worktree}
+		},
+		Now: time.Now,
+	})
+	t.Cleanup(sessions.StopAll)
+	tasks := apptask.NewService(apptask.Deps{
+		Tasks:      e.tasks,
+		Workspaces: tasktest.Workspaces{Items: ws},
+		Git:        &tasktest.Git{Dirs: dirs, Default: must(branch.NewName("main"))},
+		Dirs:       dirs,
+		GhqRoot:    must(fspath.NewAbs("/ghq")),
+		Stopper:    sessions,
+		Statuses:   sessions,
+		Timeline:   sessiontest.NewTimeline(),
+		Outbox:     &tasktest.Outbox{},
+		Publisher:  &apptest.Recorder{},
+		NewTaskID:  task.NewID,
+		NewAgentID: agent.NewID,
+	})
+	e.s = NewService(Deps{
+		Workspaces: appworkspace.NewService(e.wsRepo, &workspacetest.Dirs{Root: must(fspath.NewAbs("/ws"))}, workspacetest.Ghq{Repos: ghq}),
+		Tasks:      tasks,
+		Sessions:   sessions,
+		Orchestration: orchestration.NewService(orchestration.Deps{
+			Tasks: e.tasks, Spawner: tasks, Sessions: sessions, Now: time.Now,
+		}),
+		Socket:   socket,
+		Warnings: []string{"版が違います"},
+	})
+	return e
+}
+
+func newService(t *testing.T, ws []workspace.Workspace, ts []task.Task, ghq []repo.Path) (*Service, *workspacetest.Repository) {
+	e := newEnv(t, ws, ts, ghq, nopCloser{})
+	return e.s, e.wsRepo
+}
+
+type nopCloser struct{}
+
+func (nopCloser) Close() error { return nil }
 
 func TestServiceTree(t *testing.T) {
 	tk, a := soloTask()
 	alpha := workspace.Open(tk.Workspace, must(fspath.NewAbs("/ws/alpha")), nil)
-	s, _ := newService([]workspace.Workspace{alpha}, []task.Task{tk}, nil)
+	s, _ := newService(t, []workspace.Workspace{alpha}, []task.Task{tk}, nil)
 
 	got, err := s.Tree()
 	if err != nil {
@@ -46,7 +102,7 @@ func TestServiceTree(t *testing.T) {
 }
 
 func TestServiceWarningsReturnsACopy(t *testing.T) {
-	s, _ := newService(nil, nil, nil)
+	s, _ := newService(t, nil, nil, nil)
 	got := s.Warnings()
 	got[0] = "書き換え"
 	if again := s.Warnings(); again[0] != "版が違います" {
@@ -55,7 +111,7 @@ func TestServiceWarningsReturnsACopy(t *testing.T) {
 }
 
 func TestServiceGhqRepos(t *testing.T) {
-	s, _ := newService(nil, nil, []repo.Path{must(repo.NewPath("github.com/kukv/tsumugi")), must(repo.NewPath("github.com/kukv/structure"))})
+	s, _ := newService(t, nil, nil, []repo.Path{must(repo.NewPath("github.com/kukv/tsumugi")), must(repo.NewPath("github.com/kukv/structure"))})
 	got, err := s.GhqRepos()
 	if err != nil {
 		t.Fatal(err)
@@ -66,7 +122,7 @@ func TestServiceGhqRepos(t *testing.T) {
 }
 
 func TestServiceCreateWorkspace(t *testing.T) {
-	s, wsRepo := newService(nil, nil, nil)
+	s, wsRepo := newService(t, nil, nil, nil)
 	if err := s.CreateWorkspace("alpha"); err != nil {
 		t.Fatal(err)
 	}
@@ -77,11 +133,14 @@ func TestServiceCreateWorkspace(t *testing.T) {
 
 // 画面から来た文字列が値オブジェクトにならないときは、app を呼ぶ前に入力の誤りとして返す
 func TestServiceRejectsInvalidInput(t *testing.T) {
-	s, wsRepo := newService(nil, nil, nil)
-	valid := CreateTaskInput{Workspace: "alpha", Name: "feature/login", Repo: "github.com/kukv/tsumugi"}
-	withBase := func(in CreateTaskInput, base string) CreateTaskInput { in.Base = base; return in }
+	s, wsRepo := newService(t, nil, nil, nil)
+	valid := CreateTaskInput{Workspace: "alpha", Name: "feature/login", Repos: []RepoInput{{Repo: "github.com/kukv/tsumugi"}, {Repo: "github.com/kukv/structure"}}}
+	// withRepo は 2 つ目のリポを差し替える(先頭だけでなく、どの項目も確かめることを示す)
+	withRepo := func(in CreateTaskInput, r RepoInput) CreateTaskInput {
+		in.Repos = []RepoInput{in.Repos[0], r}
+		return in
+	}
 	withName := func(in CreateTaskInput, name string) CreateTaskInput { in.Name = name; return in }
-	withRepo := func(in CreateTaskInput, r string) CreateTaskInput { in.Repo = r; return in }
 	withWorkspace := func(in CreateTaskInput, w string) CreateTaskInput { in.Workspace = w; return in }
 
 	tests := []struct {
@@ -91,8 +150,11 @@ func TestServiceRejectsInvalidInput(t *testing.T) {
 		{"CreateWorkspace", func() error { return s.CreateWorkspace("") }},
 		{"CreateTask のワークスペース", func() error { _, err := s.CreateTask(withWorkspace(valid, "")); return err }},
 		{"CreateTask のブランチ名", func() error { _, err := s.CreateTask(withName(valid, "a..b")); return err }},
-		{"CreateTask のリポ", func() error { _, err := s.CreateTask(withRepo(valid, "")); return err }},
-		{"CreateTask の元のブランチ", func() error { _, err := s.CreateTask(withBase(valid, "a..b")); return err }},
+		{"CreateTask の空のリポ", func() error { _, err := s.CreateTask(withRepo(valid, RepoInput{Repo: ""})); return err }},
+		{"CreateTask の形の悪い元のブランチ", func() error {
+			_, err := s.CreateTask(withRepo(valid, RepoInput{Repo: "github.com/kukv/structure", Base: "a..b"}))
+			return err
+		}},
 		{"Timeline", func() error { _, err := s.Timeline("x"); return err }},
 		{"Send", func() error { return s.Send("x", "直して") }},
 		{"Interrupt", func() error { return s.Interrupt("x") }},
@@ -116,20 +178,104 @@ func TestServiceRejectsInvalidInput(t *testing.T) {
 }
 
 func TestCreateInput(t *testing.T) {
-	in := CreateTaskInput{Workspace: "alpha", Name: "feature/login", Repo: "github.com/kukv/tsumugi"}
+	in := CreateTaskInput{Workspace: "alpha", Name: "feature/login", Repos: []RepoInput{
+		{Repo: "github.com/kukv/tsumugi"},
+		{Repo: "github.com/kukv/structure", Base: "develop"},
+	}}
 	got, err := createInput(in)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Workspace.String() != "alpha" || got.Name.String() != "feature/login" || len(got.Repos) != 1 || got.Repos[0].Repo.String() != "github.com/kukv/tsumugi" {
+	if got.Workspace.String() != "alpha" || got.Name.String() != "feature/login" || len(got.Repos) != 2 {
 		t.Fatalf("input = %+v", got)
 	}
-	if !got.Repos[0].Base.IsZero() {
-		t.Errorf("base = %q, want zero (デフォルトブランチを使う)", got.Repos[0].Base)
+	if got.Repos[0].Repo.String() != "github.com/kukv/tsumugi" || !got.Repos[0].Base.IsZero() {
+		t.Errorf("repos[0] = %+v, want tsumugi with zero base (デフォルトブランチを使う)", got.Repos[0])
+	}
+	if got.Repos[1].Repo.String() != "github.com/kukv/structure" || got.Repos[1].Base.String() != "develop" {
+		t.Errorf("repos[1] = %+v, want structure on develop", got.Repos[1])
+	}
+}
+
+// 最初の指示は、ソロならエージェントに、オーケストレーターのいるタスクならオーケストレーターに送る
+func TestServiceCreateTaskSendsFirstMessage(t *testing.T) {
+	alpha := workspace.Open(must(workspace.NewName("alpha")), must(fspath.NewAbs("/ws/alpha")), nil)
+	tests := []struct {
+		name    string
+		repos   []RepoInput
+		wantCwd string
+	}{
+		{"ソロ", []RepoInput{{Repo: "github.com/kukv/tsumugi"}}, "/ws/alpha/tasks/feature-login/tsumugi"},
+		{"オーケストレーターのいるタスク", []RepoInput{{Repo: "github.com/kukv/tsumugi"}, {Repo: "github.com/kukv/structure"}}, "/ws/alpha/tasks/feature-login"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			e := newEnv(t, []workspace.Workspace{alpha}, nil, nil, nopCloser{})
+			tv, err := e.s.CreateTask(CreateTaskInput{Workspace: "alpha", Name: "feature/login", Repos: tt.repos, FirstMessage: "直して"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			starts := e.cli.Starts()
+			if len(starts) != 1 || starts[0].Cwd.String() != tt.wantCwd {
+				t.Fatalf("starts = %+v, want one start in %s", starts, tt.wantCwd)
+			}
+			if sent := e.cli.Last().Sent(); !slices.Equal(sent, []string{"直して"}) {
+				t.Errorf("sent = %v, want [直して]", sent)
+			}
+			if len(tv.Agents) != 1 || tv.Agents[0].Worktree != tt.wantCwd {
+				t.Errorf("agents = %+v, want the one that got the message", tv.Agents)
+			}
+		})
+	}
+}
+
+// 利用者がオーケストレーターのいるタスクのエージェントに送ると、オーケストレーターにも知らせる(orchestration.Service.SendFromUser)
+func TestServiceSendTellsOrchestrator(t *testing.T) {
+	tk, o, a := orchestratedTask()
+	e := newEnv(t, nil, []task.Task{tk}, nil, nopCloser{})
+
+	if err := e.s.Send(a.ID.String(), "直して"); err != nil {
+		t.Fatal(err)
+	}
+	var cwds []string
+	for _, st := range e.cli.Starts() {
+		cwds = append(cwds, st.Cwd.String())
+	}
+	if want := []string{a.Worktree.String(), o.Worktree.String()}; !slices.Equal(cwds, want) {
+		t.Fatalf("started in %v, want %v (エージェント、続けてオーケストレーター)", cwds, want)
+	}
+}
+
+// recordingSocket は Close が呼ばれた時点で、エージェントのプロセスが止められた回数を記録する。
+type recordingSocket struct {
+	proc         func() *sessiontest.Process
+	closed       bool
+	stopsAtClose int
+}
+
+func (r *recordingSocket) Close() error {
+	r.closed = true
+	r.stopsAtClose = r.proc().Stops()
+	return nil
+}
+
+// 終了時はソケットを閉じてからエージェントを止める(終了の途中に届いた ws_msg でプロセスを起こさないため)
+func TestServiceShutdownClosesSocketFirst(t *testing.T) {
+	tk, a := soloTask()
+	sock := &recordingSocket{}
+	e := newEnv(t, nil, []task.Task{tk}, nil, sock)
+	sock.proc = e.cli.Last
+	if err := e.s.Send(a.ID.String(), "直して"); err != nil {
+		t.Fatal(err)
 	}
 
-	in.Base = "develop"
-	if got, err = createInput(in); err != nil || got.Repos[0].Base.String() != "develop" {
-		t.Errorf("input = %+v, err = %v, want base develop", got, err)
+	if err := e.s.ServiceShutdown(); err != nil {
+		t.Fatal(err)
+	}
+	if !sock.closed || sock.stopsAtClose != 0 {
+		t.Fatalf("closed = %v, stops at close = %d, want closed before any stop", sock.closed, sock.stopsAtClose)
+	}
+	if got := e.cli.Last().Stops(); got != 1 {
+		t.Errorf("stops = %d, want 1", got)
 	}
 }

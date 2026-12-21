@@ -27,6 +27,11 @@ type agentStatusData struct {
 	Status  string `json:"status"`
 }
 
+// taskChangedData は "task:changed" の中身。タスクの形(エージェントの増減)が変わったので、画面はツリーを取り直す。
+type taskChangedData struct {
+	TaskID string `json:"taskId"`
+}
+
 type emission struct {
 	name string
 	data any
@@ -76,6 +81,8 @@ func (p *Publisher) Publish(e app.Event) {
 		em = emission{"agent:event", agentEventData{AgentID: ev.Agent.String(), Kind: string(ev.Event.Kind)}}
 	case app.AgentStatusChanged:
 		em = emission{"agent:status", agentStatusData{AgentID: ev.Agent.String(), Status: string(ev.Status)}}
+	case app.TaskChanged:
+		em = emission{"task:changed", taskChangedData{TaskID: ev.Task.String()}}
 	default:
 		slog.Error("知らない種類のイベントです", "event", e)
 		return

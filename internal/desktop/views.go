@@ -13,8 +13,11 @@ import (
 // 画面向けの型。JSON の名前(= 生成される TS の名前)は lowerCamelCase にそろえる。
 // 一覧は空でも nil にしない(JSON で null にならないように)。
 
+// AgentView はエージェントかオーケストレーター。Role は "agent" か "orchestrator"。
+// オーケストレーターの Repo と Branch は空、Worktree はタスクのディレクトリ。
 type AgentView struct {
 	ID       string `json:"id"`
+	Role     string `json:"role"`
 	Name     string `json:"name"`
 	Repo     string `json:"repo"`
 	Branch   string `json:"branch"`
@@ -22,6 +25,7 @@ type AgentView struct {
 	Status   string `json:"status"`
 }
 
+// TaskView はタスク。Agents はオーケストレーター(いれば先頭)とエージェント。
 type TaskView struct {
 	ID        string      `json:"id"`
 	Name      string      `json:"name"`
@@ -62,11 +66,15 @@ type QuestionView struct {
 }
 
 // ItemView は時系列の 1 項目。Kind ごとに使う項目は timeline.Item と同じ。At は RFC 3339、Input は JSON の文字列。
+// From は送り手(空なら利用者)、To は宛先。Outgoing はその会話の持ち主へ送った側の発言(右に出す)か。
 type ItemView struct {
 	Kind       string         `json:"kind"`
 	At         string         `json:"at"`
 	Role       string         `json:"role"`
 	Text       string         `json:"text"`
+	From       string         `json:"from"`
+	To         string         `json:"to"`
+	Outgoing   bool           `json:"outgoing"`
 	RequestID  string         `json:"requestId"`
 	ToolName   string         `json:"toolName"`
 	Input      string         `json:"input"`
@@ -96,13 +104,19 @@ type SettingsView struct {
 	DefaultTerminalCommand string `json:"defaultTerminalCommand"`
 }
 
-// CreateTaskInput はタスクを作るときの入力。Base が空ならデフォルトブランチ、FirstMessage が空なら送らない。
+// CreateTaskInput はタスクを作るときの入力。Repos が 1 つならソロ、2 つ以上ならオーケストレーターのいるタスク。
+// FirstMessage が空なら送らない。
 type CreateTaskInput struct {
-	Workspace    string `json:"workspace"`
-	Name         string `json:"name"`
-	Repo         string `json:"repo"`
-	Base         string `json:"base"`
-	FirstMessage string `json:"firstMessage"`
+	Workspace    string      `json:"workspace"`
+	Name         string      `json:"name"`
+	Repos        []RepoInput `json:"repos"`
+	FirstMessage string      `json:"firstMessage"`
+}
+
+// RepoInput はタスクを作るときに選んだリポ。Base が空ならデフォルトブランチ。
+type RepoInput struct {
+	Repo string `json:"repo"`
+	Base string `json:"base"`
 }
 
 // treeView はワークスペースごとに、そこに属するタスクを ts の順で並べる。
@@ -125,16 +139,22 @@ func treeView(ws []workspace.Workspace, ts []task.Task, status func(agent.ID) ag
 }
 
 func taskView(t task.Task, status func(agent.ID) agent.Status) TaskView {
-	agents := make([]AgentView, 0, len(t.Agents))
-	for _, a := range t.Agents {
-		agents = append(agents, AgentView{
+	members := t.Members()
+	agents := make([]AgentView, 0, len(members))
+	for _, a := range members {
+		v := AgentView{
 			ID:       a.ID.String(),
+			Role:     string(a.Role),
 			Name:     a.Name.String(),
-			Repo:     a.Repo.String(),
 			Branch:   a.Branch.String(),
 			Worktree: a.Worktree.String(),
 			Status:   string(status(a.ID)),
-		})
+		}
+		// オーケストレーターのリポはゼロ値で、String は空にならないので入れない
+		if a.Role.IsAgent() {
+			v.Repo = a.Repo.String()
+		}
+		agents = append(agents, v)
 	}
 	return TaskView{ID: t.ID.String(), Name: t.Name.String(), Workspace: t.Workspace.String(), Solo: t.IsSolo(), Agents: agents}
 }
@@ -151,6 +171,9 @@ func itemViews(items []timeline.Item) []ItemView {
 			At:         it.At.Format(time.RFC3339Nano),
 			Role:       string(it.Role),
 			Text:       it.Text,
+			From:       it.From,
+			To:         it.To,
+			Outgoing:   it.IsOutgoing(),
 			RequestID:  it.RequestID,
 			ToolName:   it.ToolName,
 			Input:      string(it.Input),

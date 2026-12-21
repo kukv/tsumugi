@@ -38,17 +38,18 @@ Go のエラー設計と「不在」の表し方。全層に適用する。
 ### 画面への変換
 
 - エラーから画面への変換は `internal/desktop/errors.go` の `MarshalError` 1 か所だけで行う。`main.go` が `application.ServiceOptions` の `MarshalError` に渡し、サービスのメソッドが返したエラーはすべてここを通る。サービスのメソッド・app で `code` を決めない。
-- 返す形は `{ code, message }` の JSON で統一する(`need_base` だけ `candidates` が付く)。
+- 返す形は `{ code, message }` の JSON で統一する(`need_base` には `repo` と `candidates`、`fetch_failed` には `repos` が付く)。
 
 | エラー | `code` | `message` |
 |---|---|---|
 | `*task.NeedBaseError` | `need_base` | 理由を出し、候補のブランチを `candidates` に入れる |
+| `*task.FetchFailedError` | `fetch_failed` | 失敗したリポとそれぞれの理由を出し、リポを `repos` に入れる |
 | `domain.ErrValidation` | `validation` | 理由を出す |
 | `domain.ErrNotFound` | `not_found` | 固定文言(「見つかりません」) |
 | `domain.ErrConflict` | `conflict` | 理由を出す(利用者が 1 人のデスクトップアプリなので理由を隠す必要がない) |
 | それ以外 | `internal` | 固定文言(「予期しないエラーが起きました」)。原因はログにだけ出す |
 
-- `*task.NeedBaseError` は `domain.ErrConflict` を `Unwrap` するので、`ErrConflict` より先に `errors.As` で判定する。
+- `*task.NeedBaseError` と `*task.FetchFailedError` は `domain.ErrConflict` を `Unwrap` するので、`ErrConflict` より先に `errors.As` で判定する。
 - 画面は `ApiError` の `code` で受ける(`web-architecture.md`)。新しい `code` を勝手に増やさない(増やすときはユーザの承認を得る)。
 
 ## Why

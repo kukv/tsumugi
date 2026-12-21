@@ -7,6 +7,7 @@ import (
 
 	"github.com/kukv/tsumugi/internal/app"
 	"github.com/kukv/tsumugi/internal/domain/agent"
+	"github.com/kukv/tsumugi/internal/domain/task"
 	"github.com/kukv/tsumugi/internal/domain/timeline"
 )
 
@@ -99,5 +100,22 @@ func TestPublisherDropsWhenFull(t *testing.T) {
 	// emit 中の 1 件とバッファの分だけが送られ、残りは捨てられる
 	if got := count.Load(); got < publishBuffer || got > publishBuffer+1 {
 		t.Fatalf("emitted %d, want %d or %d", got, publishBuffer, publishBuffer+1)
+	}
+}
+
+func TestPublisherTaskChanged(t *testing.T) {
+	id := must(task.ParseID("0193f3a0-0000-7000-8000-000000000001"))
+	out := make(chan emitted, 1)
+	p := NewPublisher(func(name string, data any) { out <- emitted{name, data} })
+	t.Cleanup(p.Close)
+
+	p.Publish(app.TaskChanged{Task: id})
+	select {
+	case got := <-out:
+		if want := (emitted{"task:changed", taskChangedData{TaskID: id.String()}}); got != want {
+			t.Fatalf("emit = %+v, want %+v", got, want)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("task:changed did not arrive")
 	}
 }

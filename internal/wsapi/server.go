@@ -42,6 +42,8 @@ const (
 	writeTimeout = 10 * time.Second
 	// maxRequest は要求の 1 行の大きさの上限。
 	maxRequest = 1 << 20
+	// probeTimeout は、待ち受ける前に、ほかの tsumugi がソケットで待ち受けていないかを確かめる接続の上限。
+	probeTimeout = 200 * time.Millisecond
 )
 
 type Server struct {
@@ -56,8 +58,13 @@ type Server struct {
 }
 
 // Listen は socket の残骸を消してから、自分だけが読み書きできる(0600)ソケットで待ち受ける。
+// socket に別の tsumugi がつながるときは、消さずにエラーを返す(消すと、そちらのエージェントの ws_* が届かなくなる)。
 func Listen(socket fspath.Abs, h Handler) (*Server, error) {
 	path := socket.String()
+	if conn, err := net.DialTimeout("unix", path, probeTimeout); err == nil {
+		_ = conn.Close()
+		return nil, fmt.Errorf("別の tsumugi が動いています。ソケット %s を使えません", path)
+	}
 	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, fmt.Errorf("ソケットの残骸 %s を消せません: %w", path, err)
 	}

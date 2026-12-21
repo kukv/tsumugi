@@ -84,7 +84,7 @@ func TestTreeView(t *testing.T) {
 	if tv.ID != tk.ID.String() || tv.Name != "feature/login" || tv.Workspace != "alpha" || !tv.Solo || len(tv.Agents) != 1 {
 		t.Errorf("task = %+v", tv)
 	}
-	want := AgentView{ID: a.ID.String(), Name: "tsumugi", Repo: "github.com/kukv/tsumugi", Branch: "feature/login", Worktree: "/ws/alpha/tasks/feature-login/tsumugi", Status: "waiting"}
+	want := AgentView{ID: a.ID.String(), Role: "agent", Name: "tsumugi", Repo: "github.com/kukv/tsumugi", Branch: "feature/login", Worktree: "/ws/alpha/tasks/feature-login/tsumugi", Status: "waiting"}
 	if tv.Agents[0] != want {
 		t.Errorf("agent = %+v, want %+v", tv.Agents[0], want)
 	}
@@ -152,5 +152,49 @@ func TestAnswerMap(t *testing.T) {
 	}
 	if !maps.Equal(got, want) {
 		t.Fatalf("got %#v, want %#v", got, want)
+	}
+}
+
+func TestTreeViewPutsOrchestratorFirst(t *testing.T) {
+	tk, o, a := orchestratedTask()
+	stopped := func(agent.ID) agent.Status { return agent.StatusStopped }
+
+	got := taskView(tk, stopped)
+	if got.Solo || len(got.Agents) != 3 {
+		t.Fatalf("task = %+v, want orchestrator and 2 agents", got)
+	}
+	wantOrchestrator := AgentView{ID: o.ID.String(), Role: "orchestrator", Name: "orchestrator", Worktree: "/ws/alpha/tasks/feature-sso", Status: "stopped"}
+	if got.Agents[0] != wantOrchestrator {
+		t.Errorf("agents[0] = %+v, want %+v", got.Agents[0], wantOrchestrator)
+	}
+	if ag := got.Agents[1]; ag.ID != a.ID.String() || ag.Role != "agent" || ag.Repo != "github.com/kukv/br-cluster" {
+		t.Errorf("agents[1] = %+v, want br-cluster", ag)
+	}
+	if ag := got.Agents[2]; ag.Name != "br-cluster-2" || ag.Role != "agent" {
+		t.Errorf("agents[2] = %+v, want br-cluster-2", ag)
+	}
+
+	solo, sa := soloTask()
+	if got := taskView(solo, stopped); len(got.Agents) != 1 || got.Agents[0].ID != sa.ID.String() || got.Agents[0].Role != "agent" {
+		t.Errorf("solo agents = %+v, want the one agent", got.Agents)
+	}
+}
+
+func TestItemViewCarriesSender(t *testing.T) {
+	at := time.Date(2026, 12, 21, 9, 0, 0, 0, time.UTC)
+	items := timeline.Build([]timeline.Event{
+		{Kind: timeline.KindMessage, At: at, Role: timeline.RoleUser, From: "br-cluster", Text: "終わりました"},
+		{Kind: timeline.KindMessage, At: at, Role: timeline.RoleUser, To: "br-cluster", Text: "直して"},
+	}, func(string) bool { return false })
+
+	got := itemViews(items)
+	if len(got) != 2 {
+		t.Fatalf("items = %+v", got)
+	}
+	if got[0].From != "br-cluster" || got[0].To != "" || got[0].Outgoing {
+		t.Errorf("from br-cluster = %+v, want From br-cluster, not outgoing", got[0])
+	}
+	if got[1].From != "" || got[1].To != "br-cluster" || !got[1].Outgoing {
+		t.Errorf("from user = %+v, want To br-cluster, outgoing", got[1])
 	}
 }

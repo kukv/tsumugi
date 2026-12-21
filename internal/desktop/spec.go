@@ -2,7 +2,6 @@ package desktop
 
 import (
 	"fmt"
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -40,7 +39,8 @@ func orchestratorTools(t task.Task) (allowed, disallowed []string) {
 	return allowed, disallowed
 }
 
-// worktreeNames はチェックアウトの名前の順に、続けてエージェントの worktree のディレクトリ名を、重ねずに返す。
+// worktreeNames はチェックアウトの名前の順に、続けてエージェントの名前を、重ねずに返す。
+// worktree のディレクトリ名はエージェントの名前と同じ。許可のパターンに検証済みの名前だけが入るよう、パスからは取らない。
 func worktreeNames(t task.Task) []string {
 	var names []string
 	add := func(n string) {
@@ -52,7 +52,7 @@ func worktreeNames(t task.Task) []string {
 		add(c.Name.String())
 	}
 	for _, a := range t.Agents {
-		add(filepath.Base(a.Worktree.String()))
+		add(a.Name.String())
 	}
 	return names
 }
