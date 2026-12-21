@@ -76,23 +76,26 @@ func TestSpec(t *testing.T) {
 var socket = must(fspath.NewAbs("/support/ws.sock"))
 
 // orchestratedTask は br-cluster と zitadel-tf を選んだタスクと、そのオーケストレーターとエージェント br-cluster。
+// タスクには br-cluster の 2 体目（worktree br-cluster-2）もいる。
 func orchestratedTask() (task.Task, agent.Agent, agent.Agent) {
 	ws := workspace.Open(must(workspace.NewName("alpha")), must(fspath.NewAbs("/ws/alpha")), nil)
 	name := must(branch.NewName("feature/sso"))
 	dir := task.DirFor(ws, name)
-	checkout := func(owner, n string) task.Checkout {
+	checkout := func(owner, n, base string) task.Checkout {
 		return task.Checkout{
 			Name:     must(agent.NewName(n)),
 			Repo:     must(repo.NewPath("github.com/" + owner + "/" + n)),
 			RepoDir:  must(fspath.NewAbs("/ghq/github.com/" + owner + "/" + n)),
 			Worktree: dir.Join(n),
-			Base:     must(branch.NewName("main")),
+			Base:     must(branch.NewName(base)),
 		}
 	}
-	cs := []task.Checkout{checkout("kukv", "br-cluster"), checkout("bright-room", "zitadel-tf")}
+	cs := []task.Checkout{checkout("kukv", "br-cluster", "main"), checkout("bright-room", "zitadel-tf", "develop")}
 	o := agent.NewOrchestrator(must(agent.ParseID("0193f3a0-0000-7000-8000-000000000003")), dir)
 	tk := task.CreateOrchestrated(must(task.ParseID("0193f3a0-0000-7000-8000-000000000001")), ws, name, o, cs)
 	a := agent.New(must(agent.ParseID("0193f3a0-0000-7000-8000-000000000004")), cs[0].Name, cs[0].Repo, cs[0].RepoDir, cs[0].Worktree, name, cs[0].Base)
+	a2 := agent.New(must(agent.ParseID("0193f3a0-0000-7000-8000-000000000005")), must(agent.NewName("br-cluster-2")), cs[0].Repo, cs[0].RepoDir, dir.Join("br-cluster-2"), must(branch.NewName("feature/sso-2")), cs[0].Base)
+	tk.Agents = []agent.Agent{a, a2}
 	return tk, o, a
 }
 
@@ -106,13 +109,26 @@ func TestSpecOrchestrator(t *testing.T) {
 	if got.PermissionMode != "default" {
 		t.Errorf("permission mode = %q, want default", got.PermissionMode)
 	}
-	wantDisallowed := []string{"Edit", "Write", "NotebookEdit", "Bash(git diff*--output*)", "Bash(git log*--output*)", "Bash(git show*--output*)"}
-	if !slices.Equal(got.DisallowedTools, wantDisallowed) {
-		t.Errorf("disallowed = %v, want %v", got.DisallowedTools, wantDisallowed)
+	// worktree の名前はチェックアウトの順に、続けてエージェントの worktree（br-cluster は重ねない）
+	wantDisallowed := []string{
+		"Edit", "Write", "NotebookEdit",
+		"Bash(git diff *--output*)", "Bash(git log *--output*)", "Bash(git show *--output*)",
+		"Bash(git -C br-cluster diff *--output*)", "Bash(git -C br-cluster log *--output*)", "Bash(git -C br-cluster show *--output*)",
+		"Bash(git -C zitadel-tf diff *--output*)", "Bash(git -C zitadel-tf log *--output*)", "Bash(git -C zitadel-tf show *--output*)",
+		"Bash(git -C br-cluster-2 diff *--output*)", "Bash(git -C br-cluster-2 log *--output*)", "Bash(git -C br-cluster-2 show *--output*)",
 	}
-	wantAllowed := []string{"mcp__plugin_tsumugi_ws__*", "Bash(git status*)", "Bash(git diff*)", "Bash(git log*)", "Bash(git show*)", "Bash(cat *)", "Bash(ls *)"}
+	if !slices.Equal(got.DisallowedTools, wantDisallowed) {
+		t.Errorf("disallowed = %v\nwant %v", got.DisallowedTools, wantDisallowed)
+	}
+	wantAllowed := []string{
+		"mcp__plugin_tsumugi_ws__*",
+		"Bash(git status *)", "Bash(git diff *)", "Bash(git log *)", "Bash(git show *)", "Bash(cat *)", "Bash(ls *)",
+		"Bash(git -C br-cluster status *)", "Bash(git -C br-cluster diff *)", "Bash(git -C br-cluster log *)", "Bash(git -C br-cluster show *)",
+		"Bash(git -C zitadel-tf status *)", "Bash(git -C zitadel-tf diff *)", "Bash(git -C zitadel-tf log *)", "Bash(git -C zitadel-tf show *)",
+		"Bash(git -C br-cluster-2 status *)", "Bash(git -C br-cluster-2 diff *)", "Bash(git -C br-cluster-2 log *)", "Bash(git -C br-cluster-2 show *)",
+	}
 	if !slices.Equal(got.AllowedTools, wantAllowed) {
-		t.Errorf("allowed = %v, want %v", got.AllowedTools, wantAllowed)
+		t.Errorf("allowed = %v\nwant %v", got.AllowedTools, wantAllowed)
 	}
 	wantEnv := []string{
 		"WS_SOCKET=/support/ws.sock",
@@ -125,7 +141,7 @@ func TestSpecOrchestrator(t *testing.T) {
 		t.Errorf("env = %v, want %v (WS_WORKTREE と WS_TASK_DIR は渡さない)", got.Env, wantEnv)
 	}
 	want := "あなたはタスク『feature/sso』のオーケストレーターです。" +
-		"リポは br-cluster（github.com/kukv/br-cluster）、zitadel-tf（github.com/bright-room/zitadel-tf）で、それぞれ `/ws/alpha/tasks/feature-sso/<名前>` にあります。" +
+		"リポは br-cluster（github.com/kukv/br-cluster、デフォルトブランチ main）、zitadel-tf（github.com/bright-room/zitadel-tf、デフォルトブランチ develop）で、それぞれ `/ws/alpha/tasks/feature-sso/<名前>` にあります。" +
 		"コードは編集せず、エージェントを `ws_spawn` で作って指示し、`ws_msg` でやり取りします。" +
 		"作業を始める前に `tsumugi:orchestrator` スキルを使ってください。"
 	if got.SystemPrompt != want {

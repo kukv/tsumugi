@@ -143,6 +143,19 @@ func TestDecideSiblingWorktree(t *testing.T) {
 		})
 	}
 
+	t.Run("taskDir に空白があっても見る", func(t *testing.T) {
+		const spaced = "/ws/My Project/tasks/x"
+		own := mustAbs(t, spaced+"/br-cluster")
+		for cmd, wantDeny := range map[string]bool{
+			`cat "` + spaced + `/zitadel-tf/main.tf"`: true,
+			`cat "` + spaced + `/br-cluster/a.go"`:    false,
+		} {
+			d := guard.Decide(guard.Request{Tool: "Bash", Command: cmd, Cwd: own.String()}, own, mustAbs(t, spaced), identity)
+			if d.Deny != wantDeny || (wantDeny && d.Reason != reason) {
+				t.Errorf("%s: got %+v, want Deny = %v", cmd, d, wantDeny)
+			}
+		}
+	})
 	t.Run("taskDir がゼロ値なら判定しない", func(t *testing.T) {
 		d := guard.Decide(guard.Request{Tool: "Bash", Command: "cat " + taskDir + "/zitadel-tf/main.tf", Cwd: wt}, mustAbs(t, wt), fspath.Abs{}, identity)
 		if d.Deny {

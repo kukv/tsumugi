@@ -60,9 +60,10 @@ func bashTouchesSibling(command string, worktree, taskDir fspath.Abs) bool {
 			return false
 		}
 		rest = rest[i:]
-		end := strings.IndexAny(rest, pathTerminators)
-		if end < 0 {
-			end = len(rest)
+		// taskDir 自体に空白などが含まれることがあるので、終わりは taskDir/ の後ろから探す
+		end := len(rest)
+		if j := strings.IndexAny(rest[len(prefix):], pathTerminators); j >= 0 {
+			end = len(prefix) + j
 		}
 		p := filepath.Clean(rest[:end])
 		rest = rest[len(prefix):]

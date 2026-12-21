@@ -39,8 +39,14 @@ func Run(stdin io.Reader, stdout io.Writer, getenv func(string) string) int {
 		deny(stdout, "tsumugi: 担当の worktree が分かりません。")
 		return 0
 	}
-	// WS_TASK_DIR が無いか壊れていれば、ゼロ値のまま渡し、ほかの worktree を指すかは見ない
-	taskDir, _ := fspath.NewAbs(getenv("WS_TASK_DIR"))
+	// WS_TASK_DIR が無ければ、ゼロ値のまま渡し、ほかの worktree を指すかは見ない。あるのに壊れていれば拒否する
+	var taskDir fspath.Abs
+	if raw := getenv("WS_TASK_DIR"); raw != "" {
+		if taskDir, err = fspath.NewAbs(raw); err != nil {
+			deny(stdout, "tsumugi: タスクのディレクトリが分かりません。")
+			return 0
+		}
+	}
 	path := in.ToolInput.FilePath
 	if path == "" {
 		path = in.ToolInput.NotebookPath
