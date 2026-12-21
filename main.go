@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
 
 	"github.com/kukv/tsumugi/internal/app"
 	"github.com/kukv/tsumugi/internal/app/orchestration"
@@ -223,17 +224,26 @@ func run() error {
 		PostShutdown: publisher.Close,
 	})
 
-	wailsApp.Window.NewWithOptions(application.WebviewWindowOptions{
+	window := wailsApp.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title:  "tsumugi",
 		Width:  1280,
 		Height: 800,
 		Mac: application.MacWindow{
-			InvisibleTitleBarHeight: 52, // 画面上端の帯(frontend/src/app/TitleBar.tsx)の高さと揃える
+			InvisibleTitleBarHeight: 40, // 画面上端の帯(frontend/src/app/TitleBar.tsx)の高さと揃える
 			Backdrop:                application.MacBackdropTranslucent,
-			TitleBar:                application.MacTitleBarHiddenInset,
+			// ツールバーを付けない。付けると、全画面で上に寄せたときに出る信号ボタンの帯がツールバーの高さまで太くなる
+			TitleBar: application.MacTitleBarHidden,
 		},
 		BackgroundColour: application.NewRGB(6, 7, 15),
 		URL:              "/",
+	})
+	// 全画面の出入りを画面に知らせる。全画面では信号ボタンが隠れるので、上の帯の左に場所を取らない。
+	// Wails は Go 側で受けていない窓のイベントを画面へ流さないので、ここで受けて送る
+	window.OnWindowEvent(events.Mac.WindowDidEnterFullScreen, func(*application.WindowEvent) {
+		wailsApp.Event.Emit("window:fullscreen", true)
+	})
+	window.OnWindowEvent(events.Mac.WindowDidExitFullScreen, func(*application.WindowEvent) {
+		wailsApp.Event.Emit("window:fullscreen", false)
 	})
 
 	// ws_msg の配達は画面へのイベントを発行するので、Wails のアプリができてから要求を受ける

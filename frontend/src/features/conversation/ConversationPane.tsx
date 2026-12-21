@@ -29,9 +29,13 @@ export function ConversationHeader({ task, agent, onCloseTask }: HeaderProps) {
   const counterpart = task.solo || agent.role === "orchestrator" ? "あなた" : orchestratorLabel;
   return (
     <div className="flex min-w-0 flex-1 items-center gap-2.5">
-      <div className="flex min-w-0 flex-col">
-        <span className="truncate text-2xs text-ink-sub">{task.name}</span>
-        <h2 className="m-0 truncate text-ui font-bold">
+      {/* 上の帯は低いので、タスク名と会話の名前を 1 行に並べる(タスク名 / 会話) */}
+      <div className="flex min-w-0 items-baseline gap-1.5 text-ui">
+        <span className="max-w-60 shrink truncate text-ink-sub">{task.name}</span>
+        <span aria-hidden="true" className="shrink-0 text-idle">
+          /
+        </span>
+        <h2 className="m-0 min-w-0 truncate text-ui font-bold">
           {counterpart} ⇄ {agentLabel(agent)}
         </h2>
       </div>

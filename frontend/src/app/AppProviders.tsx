@@ -2,22 +2,25 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createContext, type ReactNode, useContext, useState } from "react";
 import { type Api, createApi } from "../api/client";
 import { type ConnectAgentEvents, connectWailsEvents, noopEvents } from "./agentEvents";
+import { type ConnectFullscreen, connectWailsFullscreen, noFullscreen } from "./fullscreen";
 
-export type AppContext = { api: Api; events: ConnectAgentEvents };
+export type AppContext = { api: Api; events: ConnectAgentEvents; fullscreen: ConnectFullscreen };
 
 const Context = createContext<AppContext | null>(null);
 
-// events は省略可。省略時は何も購読しない(テストや Storybook 向け)
+// events と fullscreen は省略可。省略時は何も購読しない(テストや Storybook 向け)
 export function AppContextProvider({
   api,
   events = noopEvents,
+  fullscreen = noFullscreen,
   children,
 }: {
   api: Api;
   events?: ConnectAgentEvents;
+  fullscreen?: ConnectFullscreen;
   children: ReactNode;
 }) {
-  return <Context.Provider value={{ api, events }}>{children}</Context.Provider>;
+  return <Context.Provider value={{ api, events, fullscreen }}>{children}</Context.Provider>;
 }
 
 export function useApp(): AppContext {
@@ -40,7 +43,7 @@ export function AppProviders({ children }: { children: ReactNode }) {
   const [api] = useState(createApi);
   return (
     <QueryClientProvider client={queryClient}>
-      <AppContextProvider api={api} events={connectWailsEvents}>
+      <AppContextProvider api={api} events={connectWailsEvents} fullscreen={connectWailsFullscreen}>
         {children}
       </AppContextProvider>
     </QueryClientProvider>

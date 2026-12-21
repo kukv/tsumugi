@@ -4,11 +4,11 @@ import { sampleAgent, sampleOrchestrator, sampleTask, sampleTeamAgent, sampleTea
 import { withApi } from "../testing/StoryProviders";
 import { TitleBar } from "./TitleBar";
 
-// 左の 84px は信号ボタンの場所(Storybook では空いて見える)
+// ツリーを閉じた窓では、左の 84px が信号ボタンの場所(Storybook では空いて見える)
 const meta: Meta<typeof TitleBar> = {
   title: "app/TitleBar",
   component: TitleBar,
-  args: { treeShown: true, onToggleTree: () => {} },
+  args: { treeShown: true, fullscreen: false },
   decorators: [withApi()],
 };
 export default meta;
@@ -47,6 +47,26 @@ export const ターミナルで操作中: Story = {
   render: (args) => (
     <TitleBar {...args}>
       <ConversationHeader task={sampleTask} agent={{ ...sampleAgent, status: "terminal" }} onCloseTask={() => {}} />
+    </TitleBar>
+  ),
+};
+
+// ツリーを閉じた窓。見出しは信号ボタンの右から始まる
+export const ツリーを閉じた: Story = {
+  args: { treeShown: false },
+  render: (args) => (
+    <TitleBar {...args}>
+      <ConversationHeader task={sampleTask} agent={sampleAgent} onCloseTask={() => {}} />
+    </TitleBar>
+  ),
+};
+
+// 全画面でツリーを閉じた。信号ボタンが隠れるので、見出しは会話の左端(メニュー列の右)から始まる
+export const 全画面でツリーを閉じた: Story = {
+  args: { treeShown: false, fullscreen: true },
+  render: (args) => (
+    <TitleBar {...args}>
+      <ConversationHeader task={sampleTask} agent={sampleAgent} onCloseTask={() => {}} />
     </TitleBar>
   ),
 };
