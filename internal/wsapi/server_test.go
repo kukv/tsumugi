@@ -353,3 +353,62 @@ func TestCloseStopsServe(t *testing.T) {
 		t.Fatal("閉じたソケットにつながった")
 	}
 }
+
+// blockingHandler の Members は、release が閉じるか ctx が取り消されるまで返らない。
+type blockingHandler struct {
+	fakeHandler
+	entered  chan struct{}
+	release  chan struct{}
+	returned chan struct{}
+}
+
+func newBlockingHandler() *blockingHandler {
+	return &blockingHandler{entered: make(chan struct{}), release: make(chan struct{}), returned: make(chan struct{})}
+}
+
+func (b *blockingHandler) Members(ctx context.Context, _ agent.ID) ([]orchestration.Member, error) {
+	defer close(b.returned)
+	close(b.entered)
+	select {
+	case <-b.release:
+		return []orchestration.Member{}, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+func TestServerDeadlineExcludesHandlerTime(t *testing.T) {
+	wsapi.SetReadTimeoutForTest(t, 50*time.Millisecond)
+	h := newBlockingHandler()
+	sock := serve(t, h)
+
+	go func() {
+		<-h.entered
+		time.Sleep(200 * time.Millisecond) // 読む期限より長く Handler が処理する
+		close(h.release)
+	}()
+	if res := call(t, sock, wsproto.Request{Op: "ls", Agent: agent.NewID().String()}); !res.OK {
+		t.Fatalf("got %+v", res)
+	}
+}
+
+func TestCloseWaitsForHandlers(t *testing.T) {
+	h := newBlockingHandler()
+	sock := socketPath(t)
+	s, err := wsapi.Listen(sock, h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	go s.Serve()
+
+	go func() { _, _ = wsproto.Call(sock.String(), wsproto.Request{Op: "ls", Agent: agent.NewID().String()}) }()
+	<-h.entered
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-h.returned:
+	default:
+		t.Fatal("処理中の Handler が返る前に Close が返った")
+	}
+}
