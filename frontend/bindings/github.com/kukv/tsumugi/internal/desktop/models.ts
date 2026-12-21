@@ -112,11 +112,12 @@ export interface TaskView {
 }
 
 /**
- * ToolView は作業の中の 1 回の道具の呼び出し。Input は JSON の文字列。
+ * ToolView は作業の中の 1 回の道具の呼び出し。Name は CLI の道具の名前、Label は画面に出す名前、Input は JSON の文字列。
  */
 export interface ToolView {
     "id": string;
     "name": string;
+    "label": string;
     "input": string;
     "output": string;
     "isError": boolean;

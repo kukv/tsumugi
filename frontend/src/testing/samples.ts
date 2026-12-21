@@ -209,6 +209,7 @@ export const sampleTimeline: ItemView[] = [
       {
         id: "toolu_01",
         name: "Bash",
+        label: "Bash",
         input: '{"command":"rg redirect_uris"}',
         output: "main.tf:12:  redirect_uris = [\"https://auth.example.com/callback\"]",
         isError: false,
@@ -217,6 +218,7 @@ export const sampleTimeline: ItemView[] = [
       {
         id: "toolu_02",
         name: "Edit",
+        label: "Edit",
         input: '{"file_path":"main.tf"}',
         output: "",
         isError: false,
@@ -293,6 +295,7 @@ export const sampleOrchestratorTimeline: ItemView[] = [
       {
         id: "toolu_11",
         name: "mcp__plugin_tsumugi_ws__ws_spawn",
+        label: "エージェントを作る",
         input: '{"repo":"br-cluster"}',
         output: "br-cluster",
         isError: false,
@@ -301,6 +304,7 @@ export const sampleOrchestratorTimeline: ItemView[] = [
       {
         id: "toolu_12",
         name: "mcp__plugin_tsumugi_ws__ws_spawn",
+        label: "エージェントを作る",
         input: '{"repo":"zitadel-tf"}',
         output: "zitadel-tf",
         isError: false,
@@ -341,6 +345,7 @@ export const sampleTeamAgentTimeline: ItemView[] = [
       {
         id: "toolu_21",
         name: "Edit",
+        label: "Edit",
         input: '{"file_path":"apps/auth/ingress.yaml"}',
         output: "",
         isError: false,
@@ -349,6 +354,7 @@ export const sampleTeamAgentTimeline: ItemView[] = [
       {
         id: "toolu_22",
         name: "Bash",
+        label: "Bash",
         input: '{"command":"kustomize build apps/auth"}',
         output: "",
         isError: false,

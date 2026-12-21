@@ -40,10 +40,11 @@ type WorkspaceView struct {
 	Tasks []TaskView `json:"tasks"`
 }
 
-// ToolView は作業の中の 1 回の道具の呼び出し。Input は JSON の文字列。
+// ToolView は作業の中の 1 回の道具の呼び出し。Name は CLI の道具の名前、Label は画面に出す名前、Input は JSON の文字列。
 type ToolView struct {
 	ID      string `json:"id"`
 	Name    string `json:"name"`
+	Label   string `json:"label"`
 	Input   string `json:"input"`
 	Output  string `json:"output"`
 	IsError bool   `json:"isError"`
@@ -164,7 +165,7 @@ func itemViews(items []timeline.Item) []ItemView {
 	for _, it := range items {
 		tools := make([]ToolView, 0, len(it.Tools))
 		for _, tl := range it.Tools {
-			tools = append(tools, ToolView{ID: tl.ID, Name: tl.Name, Input: string(tl.Input), Output: tl.Output, IsError: tl.IsError, Done: tl.Done})
+			tools = append(tools, ToolView{ID: tl.ID, Name: tl.Name, Label: tl.Label(), Input: string(tl.Input), Output: tl.Output, IsError: tl.IsError, Done: tl.Done})
 		}
 		out = append(out, ItemView{
 			Kind:       string(it.Kind),

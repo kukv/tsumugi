@@ -290,3 +290,17 @@ func TestBuildKeepsUnreadableWsMsgAsWork(t *testing.T) {
 		})
 	}
 }
+
+func TestToolLabel(t *testing.T) {
+	for name, want := range map[string]string{
+		timeline.ToolWsSpawn:            "エージェントを作る",
+		timeline.ToolWsLs:               "エージェントの一覧",
+		timeline.ToolWsMsg:              "メッセージを送る",
+		"Bash":                          "Bash",
+		"mcp__plugin_other_x__ws_spawn": "mcp__plugin_other_x__ws_spawn",
+	} {
+		if got := (timeline.Tool{Name: name}).Label(); got != want {
+			t.Errorf("Label(%q) = %q, want %q", name, got, want)
+		}
+	}
+}

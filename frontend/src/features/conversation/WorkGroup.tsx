@@ -21,17 +21,20 @@ export function WorkGroup({ tools }: { tools: ToolView[] }) {
     >
       <ul className="m-0 flex list-none flex-col gap-1 p-0 font-mono text-xs leading-relaxed">
         {tools.map((tool) => (
-          <li key={tool.id} className="flex flex-col">
-            <div className="flex min-w-0 gap-2.5">
-              <span className="w-20 shrink-0 truncate text-agent">{tool.name}</span>
-              <span className="min-w-0 break-all text-ink">{inputHead(tool.input)}</span>
-              {!tool.done && <span className="ml-auto shrink-0 text-working">実行中</span>}
-            </div>
-            {tool.output !== "" && (
-              <div className={cx("min-w-0 truncate pl-[90px]", tool.isError ? "text-danger" : "text-ink-sub")}>
-                {firstLine(tool.output)}
+          // 名前の幅は名前に合わせる(「エージェントを作る」も切らない)。結果は入力の下に揃える
+          <li key={tool.id} className="flex min-w-0 gap-2.5">
+            <span className="max-w-40 min-w-20 shrink-0 truncate text-agent">{tool.label}</span>
+            <div className="flex min-w-0 flex-1 flex-col">
+              <div className="flex min-w-0 gap-2.5">
+                <span className="min-w-0 break-all text-ink">{inputHead(tool.input)}</span>
+                {!tool.done && <span className="ml-auto shrink-0 text-working">実行中</span>}
               </div>
-            )}
+              {tool.output !== "" && (
+                <div className={cx("min-w-0 truncate", tool.isError ? "text-danger" : "text-ink-sub")}>
+                  {firstLine(tool.output)}
+                </div>
+              )}
+            </div>
           </li>
         ))}
       </ul>

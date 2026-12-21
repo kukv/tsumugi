@@ -66,8 +66,30 @@ type Tool struct {
 	Done    bool
 }
 
-// ToolWsMsg はエージェントとオーケストレーターがメッセージを送る道具の名前。
-const ToolWsMsg = "mcp__plugin_tsumugi_ws__ws_msg"
+// Label は画面に出す道具の名前。tsumugi の ws の道具は利用者向けの名前にし、ほかは CLI の名前のまま。
+func (t Tool) Label() string {
+	if l, ok := toolLabels[t.Name]; ok {
+		return l
+	}
+	return t.Name
+}
+
+// tsumugi の ws の道具の名前(プラグイン tsumugi の MCP サーバー ws が出す)。
+const (
+	// ToolWsMsg はエージェントとオーケストレーターがメッセージを送る道具。
+	ToolWsMsg = "mcp__plugin_tsumugi_ws__ws_msg"
+	// ToolWsLs は同じタスクのエージェントの一覧を見る道具。
+	ToolWsLs = "mcp__plugin_tsumugi_ws__ws_ls"
+	// ToolWsSpawn はオーケストレーターがエージェントを作る道具。
+	ToolWsSpawn = "mcp__plugin_tsumugi_ws__ws_spawn"
+)
+
+// toolLabels は ws の道具の、画面に出す名前。ws_msg が作業に残るのは入力が読めなかったときだけ。
+var toolLabels = map[string]string{
+	ToolWsMsg:   "メッセージを送る",
+	ToolWsLs:    "エージェントの一覧",
+	ToolWsSpawn: "エージェントを作る",
+}
 
 // Item は画面に並べる 1 項目。Kind ごとに使うフィールドが決まる。
 type Item struct {

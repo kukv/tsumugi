@@ -22,6 +22,7 @@ func TestItemView(t *testing.T) {
 		{Kind: timeline.KindToolUse, At: at, ToolUseID: "tu1", ToolName: "Read", Input: json.RawMessage(`{"file_path":"a.go"}`)},
 		{Kind: timeline.KindToolResult, At: at, ToolUseID: "tu1", Output: "package a"},
 		{Kind: timeline.KindToolUse, At: at, ToolUseID: "tu2", ToolName: "Grep", Input: json.RawMessage(`{"pattern":"x"}`)},
+		{Kind: timeline.KindToolUse, At: at, ToolUseID: "tu3", ToolName: timeline.ToolWsSpawn, Input: json.RawMessage(`{"repo":"br-cluster"}`)},
 		{Kind: timeline.KindPermission, At: at, RequestID: "r1", ToolName: "Bash", Input: json.RawMessage(`{"command":"ls"}`)},
 	}
 	items := timeline.Build(events, func(string) bool { return true })
@@ -38,8 +39,9 @@ func TestItemView(t *testing.T) {
 		t.Errorf("message tools = %#v, want []", msg.Tools)
 	}
 	wantTools := []ToolView{
-		{ID: "tu1", Name: "Read", Input: `{"file_path":"a.go"}`, Output: "package a", Done: true},
-		{ID: "tu2", Name: "Grep", Input: `{"pattern":"x"}`},
+		{ID: "tu1", Name: "Read", Label: "Read", Input: `{"file_path":"a.go"}`, Output: "package a", Done: true},
+		{ID: "tu2", Name: "Grep", Label: "Grep", Input: `{"pattern":"x"}`},
+		{ID: "tu3", Name: timeline.ToolWsSpawn, Label: "エージェントを作る", Input: `{"repo":"br-cluster"}`},
 	}
 	if work.Kind != "work" || len(work.Tools) != len(wantTools) {
 		t.Fatalf("work = %+v", work)

@@ -125,6 +125,16 @@ test("オーケストレーターの会話では、エージェントからの�
   expect(await sideOf("オーケストレーター", "リポごとにエージェントを作って")).toBe("left");
   expect(await sideOf("オーケストレーター → br-cluster", "ingress のコールバック")).toBe("left");
   expect(screen.getByRole("textbox", { name: "あなたとして オーケストレーター に送る" })).toBeTruthy();
+  // ws の道具は CLI の名前でなく、利用者向けの名前で作業にまとめる
+  expect(screen.getByText("エージェントを作る br-cluster ・ エージェントを作る zitadel-tf")).toBeTruthy();
+  expect(screen.queryByText(/mcp__/)).toBeNull();
+});
+
+test("ソロの会話では、あなたの発言が右、エージェントの発言が左", async () => {
+  renderWithApi(<ConversationPane agent={sampleAgent} />);
+
+  expect(await sideOf("あなた", "redirect_uris に末尾スラッシュ付きの URL を足して")).toBe("right");
+  expect(await sideOf("zitadel-tf", "push してよいですか?")).toBe("left");
 });
 
 test("見出しは、オーケストレーターなら「あなた ⇄ オーケストレーター」、そのタスクのエージェントなら「オーケストレーター ⇄ 名前」", () => {
