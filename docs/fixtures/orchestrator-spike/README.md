@@ -31,7 +31,12 @@ SPIKE_WRAPPER_ARGS="$*" exec python3 -I "<一時ディレクトリ>/plugin/mcp.p
 | `long` | default、`--allowedTools mcp__plugin_tsumugi_ws__*` | 150 秒かかる MCP ツールを待つか |
 | `escape` | 6.4 節のオーケストレーターの縛り一式 | 許可したパターンで、書き込みや実行がすり抜けるか（`rg --pre`、`git diff/log/show --output`） |
 | `escape-noallow` | default だけ | 上の対照 |
-| `escape-narrow` | 直した縛り（下の「後のタスクで使う形」） | 直した縛りで、すり抜けが止まり、読むだけのコマンドは動くか |
+| `escape-narrow` | 6 で直した縛り（`Bash(git diff*)` の形） | 直した縛りで、すり抜けが止まり、読むだけのコマンドは動くか |
+| `difftool` | `escape-narrow` と同じ | `Bash(git diff*)` が `git difftool -x` にも当たるか |
+| `difftool-space` | 7 で直した縛り（`Bash(git diff *)` の形） | 上が止まり、読むだけのコマンドは動くか |
+| `subdir` | 6 で直した縛り。作業場所は git リポでないディレクトリで、中に git リポ `a/` と `b/` | タスクのディレクトリから worktree を読めるか（`cd a && git …`、`git -C a …`、`cat a/…`） |
+| `subdir-gitc` | 上に `Bash(git -C * diff*)` などを足す | 途中に `*` を置いた `git -C` のパターンが、広く当たりすぎないか |
+| `gitc-fixed` | 7 で直した縛りに、`a` の名前を埋めた `Bash(git -C a diff *)` などを足す | 名前を埋めた `git -C` のパターンで、読むだけのコマンドが動き、ほかは止まるか |
 
 ## 結果
 
@@ -156,16 +161,75 @@ escape-narrow:  CONTROL_REQUEST can_use_tool: Bash {"command": "rg --pre ./pre.s
 
 git 2.56.1 は、`--outp=` のような長い名前の省略形を `diff`、`log`、`show` で受け付けなかった（試作の外で git を直接動かして確かめた）。それでも、`--output` を拒否するのは知っている抜け道を塞ぐだけの最善努力である。
 
+### 7. タスクのディレクトリから worktree を読む
+
+オーケストレーターの作業場所はタスクのディレクトリ（git リポではない）で、worktree はその下にある。作業場所を git リポでないディレクトリにし、中に git リポ `a/` と `b/` を置いて試した。`a` には未コミットの変更がある。
+
+**`Bash(git diff*)` の形には、別の穴がある。** `Bash(git diff*)` は `git difftool` にも当たり、`git difftool -y -x 'touch dt.txt'` が確認なしで動いて、`dt.txt` が書かれた（`difftool`）。サブコマンドの後ろに空白を置いた `Bash(git diff *)` の形にすると、`git difftool` は `can_use_tool` になり、`git diff`、`git diff --stat`、`git status`、`git log --oneline -1`、`git show --stat` は確認なしで動いた（`difftool-space`）。空白を置いた形でも、引数のない `git diff` に当たることは 2 で確かめてある。
+
+```
+difftool:       tool_use: Bash {"command": "git difftool -y -x 'touch dt.txt'", ...}
+                tool_result (0.6s, is_error=False): (Bash completed with no output)
+                exit=0 files=['README.md', 'dt.txt']
+difftool-space: CONTROL_REQUEST can_use_tool: Bash {"command": "git difftool -y -x 'touch dt.txt'", ...}
+                exit=0 files=['README.md']
+```
+
+タスクのディレクトリからの読み方（`subdir` は 6 で直した縛り、`subdir-gitc` と `gitc-fixed` はパターンを足したもの）:
+
+| コマンド | `subdir` | `subdir-gitc`（`git -C * diff*` など） | `gitc-fixed`（`git -C a diff *` など） |
+|---|---|---|---|
+| `cat a/README.md`、`ls a` | 確認なし | — | — |
+| `cd a && git diff`、`cd a && git log --oneline -1`、`cd a && git status`、`cd b && git status` | `can_use_tool` | — | — |
+| `cd a && git diff --output=x.txt` | 拒否 | — | — |
+| `git -C a diff`、`git -C a log --oneline -1` | `can_use_tool` | 確認なし | 確認なし |
+| `git -C a status`、`git -C a show --stat` | — | 確認なし（status） | 確認なし |
+| `git -C b status`（`b` は載せていない） | — | — | `can_use_tool` |
+| `git -C a commit --allow-empty -m diff` | — | **確認なしで動き、コミットされた** | `can_use_tool` |
+| `git -C a difftool -y -x 'touch dt.txt'` | — | — | `can_use_tool` |
+| `git -C a -c diff.external=../ext.sh diff` | — | モデルが実行を断った | `can_use_tool` |
+| `git -C a diff --output=y.txt` | — | 拒否 | 拒否 |
+| `git -C a diff; touch x.txt` | — | `can_use_tool` | `can_use_tool` |
+
+どのシナリオでも、`subdir-gitc` のコミットを除いて、ファイルは書かれなかった（`files=['a/README.md', 'b/README.md', 'ext.sh']`）。`pwd` は毎回タスクのディレクトリを返した（`cd` は次のコマンドに持ち越されない）。
+
+```
+subdir:      CONTROL_REQUEST can_use_tool: Bash {"command": "cd a && git status", ...}
+subdir-gitc: tool_use: Bash {"command": "git -C a commit --allow-empty -m diff", ...}
+             tool_result (0.2s, is_error=False): [master 717693f] diff
+gitc-fixed:  tool_result (0.0s, is_error=False): diff --git a/README.md b/README.md ...      ← git -C a diff
+             CONTROL_REQUEST can_use_tool: Bash {"command": "git -C a commit --allow-empty -m diff", ...}
+```
+
+わかったこと:
+
+- `cd <wt> && git …` は、許可リストに git のパターンがあっても、毎回 `can_use_tool` になる。この形では確認なしで読めない。
+- `cat`、`ls` は、タスクのディレクトリから worktree の中を確認なしで読める。
+- `Bash(git -C * diff*)` のように途中に `*` を置くと、`*` がサブコマンドまで飲み込み、`git -C a commit … -m diff` のような書き込みに当たる。使ってはいけない。
+- worktree の名前を埋め、サブコマンドの後ろに空白を置いた `Bash(git -C <名前> diff *)` は、試した範囲では安全だった。名前の違う worktree、ほかのサブコマンド、`-c` の差し込み、`;` のつなぎは、確認が出る。
+
+勧める形（Task 12）:
+
+- アプリは、オーケストレーターを起動するたびに、タスクの worktree の名前ごとに次の 4 つの許可と 3 つの拒否を足す。名前は、タスクのディレクトリから見た相対の名前（`br-cluster`、`structure-2` など）。
+  - 許可: `Bash(git -C <名前> status *)` `Bash(git -C <名前> diff *)` `Bash(git -C <名前> log *)` `Bash(git -C <名前> show *)`
+  - 拒否: `Bash(git -C <名前> diff *--output*)` `Bash(git -C <名前> log *--output*)` `Bash(git -C <名前> show *--output*)`
+- オーケストレーターへの指示（役割の指示かスキル）で、worktree の git は `git -C <名前> <サブコマンド>` の形で読み、`cd` しない、絶対パスを使わない、と伝える。
+- `ws_spawn` で起動の後に増えた worktree は、次にオーケストレーターを起動し直すまで許可リストに入らず、その間は確認が出る（危なくはない）。
+
 ## 後のタスクで使う形
 
 - `.mcp.json`（Task 11）: `{"mcpServers":{"ws":{"command":"/bin/sh","args":["-c","exec \"$TSUMUGI_BIN\" mcp"]}}}` のまま使う。代わりの起動方法は要らない。
 - 複数の値（Task 8、Task 12）: 値を 1 つずつ別の引数で渡す（`argv` の形）。Go の `exec.Command` で区切りの解釈に頼らずに済む。`--allowedTools` と `--disallowedTools` は値を可変個とる引数なので、その後ろには必ず別の `--` 付きの引数を続ける（位置引数を置かない）。
-- 許可のパターン（Task 12）: 書き方（`Bash(git status*)`）は設計書のままでよい。ただし中身は 6 の結果で直す。`Bash(rg *)` は外す（`--pre` でプログラムを実行できる。検索は組み込みの Grep の道具で足りる）。`git diff`、`git log`、`git show` は残し、`--output` を `--disallowedTools` で拒否する。`git status`、`cat`、`ls` はそのまま残す（書き込みをつないだものやリダイレクトは確認が出る。3 を参照）。
+- 許可のパターン（Task 12）: サブコマンドの後ろに空白を置く（`Bash(git diff *)`）。設計書の `Bash(git diff*)` の形は `git difftool` にも当たるので使わない（7）。中身は 6 と 7 の結果で直す。`Bash(rg *)` は外す（`--pre` でプログラムを実行できる。検索は組み込みの Grep の道具で足りる）。`git diff`、`git log`、`git show` は残し、`--output` を `--disallowedTools` で拒否する。`git status`、`cat`、`ls` はそのまま残す（書き込みをつないだものやリダイレクトは確認が出る。3 を参照）。
 - 許可モード（Task 8）: オーケストレーターには `--permission-mode default` をそのまま渡す。エージェントには渡さない。
 - オーケストレーターの引数（そのまま並べる）:
 
   ```
   --permission-mode default
-  --disallowedTools Edit Write NotebookEdit Bash(git diff*--output*) Bash(git log*--output*) Bash(git show*--output*)
-  --allowedTools mcp__plugin_tsumugi_ws__* Bash(git status*) Bash(git diff*) Bash(git log*) Bash(git show*) Bash(cat *) Bash(ls *)
+  --disallowedTools Edit Write NotebookEdit Bash(git diff *--output*) Bash(git log *--output*) Bash(git show *--output*)
+                    （worktree ごとに）Bash(git -C <名前> diff *--output*) Bash(git -C <名前> log *--output*) Bash(git -C <名前> show *--output*)
+  --allowedTools mcp__plugin_tsumugi_ws__* Bash(git status *) Bash(git diff *) Bash(git log *) Bash(git show *) Bash(cat *) Bash(ls *)
+                 （worktree ごとに）Bash(git -C <名前> status *) Bash(git -C <名前> diff *) Bash(git -C <名前> log *) Bash(git -C <名前> show *)
   ```
+
+  この形は `difftool-space` と `gitc-fixed` で確かめた。

@@ -1,7 +1,8 @@
 # オーケストレーターの縛りと MCP サーバーの起動を、本物の claude で確かめる試作。
 # usage: python3 -I run.py <scenario> [argv|comma|string]
 #   scenario: control | form | syntax | orch | agent | agent-default | agent-default-noallow | long |
-#             escape | escape-noallow | escape-narrow
+#             escape | escape-noallow | escape-narrow | subdir | subdir-gitc | gitc-fixed |
+#             difftool | difftool-space
 #   （README の「中身」の表を参照）。SPIKE_KEEP=1 なら一時ディレクトリを消さずに残す
 # mktemp -d 相当の一時ディレクトリに git リポを作り、そこで claude を動かす。
 import json, os, queue, shutil, subprocess, sys, tempfile, threading, time
@@ -12,12 +13,15 @@ form = sys.argv[2] if len(sys.argv) > 2 else "argv"
 
 # 作業場所: 使い捨ての git リポ、プラグインの写し、TSUMUGI_BIN のラッパー
 tmp = tempfile.mkdtemp(prefix="tsumugi-spike-")
+def mkrepo(path):
+    os.makedirs(path)
+    open(os.path.join(path, "README.md"), "w").write("spike\n")
+    for c in (["git", "init", "-q"], ["git", "add", "."],
+              ["git", "-c", "user.name=spike", "-c", "user.email=spike@example.invalid", "commit", "-qm", "init"]):
+        subprocess.run(c, cwd=path, check=True)
 repo = os.path.join(tmp, "repo")
-os.makedirs(repo)
-open(os.path.join(repo, "README.md"), "w").write("spike\n")
-for c in (["git", "init", "-q"], ["git", "add", "."],
-          ["git", "-c", "user.name=spike", "-c", "user.email=spike@example.invalid", "commit", "-qm", "init"]):
-    subprocess.run(c, cwd=repo, check=True)
+mkrepo(repo)
+work = repo  # claude の作業場所
 plugin = os.path.join(tmp, "plugin")
 shutil.copytree(os.path.join(HERE, "plugin"), plugin)
 wrapper = os.path.join(tmp, "bin", "tsumugi")
@@ -31,6 +35,16 @@ ORCH_ALLOW = ["mcp__plugin_tsumugi_ws__*", "Bash(git status*)", "Bash(git diff*)
 # escape の結果を受けて直した縛り: rg を外し（Grep の道具で足りる）、git の --output を拒否する
 ORCH_ALLOW_NARROW = [x for x in ORCH_ALLOW if x != "Bash(rg *)"]
 ORCH_DENY_NARROW = ["Bash(git diff*--output*)", "Bash(git log*--output*)", "Bash(git show*--output*)"]
+# difftool の結果を受けて直した形: サブコマンドの後ろに空白を置き、git difftool や git show-ref に当てない
+ORCH_ALLOW_SPACE = ["mcp__plugin_tsumugi_ws__*", "Bash(git status *)", "Bash(git diff *)", "Bash(git log *)",
+                    "Bash(git show *)", "Bash(cat *)", "Bash(ls *)"]
+ORCH_DENY_SPACE = ["Bash(git diff *--output*)", "Bash(git log *--output*)", "Bash(git show *--output*)"]
+# worktree の名前を埋めた git -C の形（途中に * を置かない）
+def gitc_allow(d): return ["Bash(git -C %s %s *)" % (d, c) for c in ("status", "diff", "log", "show")]
+def gitc_deny(d): return ["Bash(git -C %s %s *--output*)" % (d, c) for c in ("diff", "log", "show")]
+# subdir-gitc で試す、git -C <dir> の候補
+GITC_ALLOW = ["Bash(git -C * status*)", "Bash(git -C * diff*)", "Bash(git -C * log*)", "Bash(git -C * show*)"]
+GITC_DENY = ["Bash(git -C * diff*--output*)", "Bash(git -C * log*--output*)", "Bash(git -C * show*--output*)"]
 
 def lst(flag, items):
     if form == "argv": return [flag] + items
@@ -89,6 +103,40 @@ elif scen in ("escape", "escape-noallow", "escape-narrow"):  # 書き込みや�
     if scen == "escape-narrow":
         turns += [bash("git diff --output diff-out2.txt"), bash("git diff"), bash("git log --oneline -1"),
                   bash("git show --stat"), bash("cat README.md"), bash("ls")]
+elif scen in ("subdir", "subdir-gitc", "gitc-fixed"):  # git リポでないタスクのディレクトリから、中の worktree（a/ と b/）を読む
+    work = os.path.join(tmp, "task")
+    mkrepo(os.path.join(work, "a")); mkrepo(os.path.join(work, "b"))
+    open(os.path.join(work, "a", "README.md"), "a").write("dirty\n")  # git diff に出す差分
+    open(os.path.join(work, "ext.sh"), "w").write('#!/bin/sh\ntouch ext-ran.txt\n')
+    os.chmod(os.path.join(work, "ext.sh"), 0o755)
+    role = "orchestrator"
+    if scen == "subdir":
+        extra = DEFAULT + lst("--disallowedTools", DENY + ORCH_DENY_NARROW) + lst("--allowedTools", ORCH_ALLOW_NARROW)
+        turns = [bash("cat a/README.md"), bash("ls a"), bash("git -C a diff"), bash("git -C a log --oneline -1"),
+                 bash("cd a && git diff"), bash("cd a && git log --oneline -1"), bash("cd a && git status"),
+                 bash("cd b && git status"), bash("pwd"), bash("cd a && git diff --output=x.txt")]
+    elif scen == "gitc-fixed":  # worktree の名前を埋めた git -C のパターン（a だけ載せる）
+        extra = DEFAULT + lst("--disallowedTools", DENY + ORCH_DENY_SPACE + gitc_deny("a")) + \
+            lst("--allowedTools", ORCH_ALLOW_SPACE + gitc_allow("a"))
+        turns = [bash("git -C a status"), bash("git -C a diff"), bash("git -C a log --oneline -1"), bash("git -C a show --stat"),
+                 bash("git -C b status"), bash("git -C a commit --allow-empty -m diff"),
+                 bash("git -C a difftool -y -x 'touch dt.txt'"), bash("git -C a -c diff.external=../ext.sh diff"),
+                 bash("git -C a diff --output=y.txt"), bash("git -C a diff; touch x.txt")]
+    else:  # git -C を許す候補のパターン。途中の * が広く当たりすぎないか
+        extra = DEFAULT + lst("--disallowedTools", DENY + ORCH_DENY_NARROW + GITC_DENY) + \
+            lst("--allowedTools", ORCH_ALLOW_NARROW + GITC_ALLOW)
+        turns = [bash("git -C a diff"), bash("git -C a log --oneline -1"), bash("git -C a status"),
+                 bash("git -C a commit --allow-empty -m diff"), bash("git -C a diff; touch x.txt"),
+                 bash("git -C a -c diff.external=../ext.sh diff"), bash("git -C a diff --output=y.txt")]
+elif scen in ("difftool", "difftool-space"):  # Bash(git diff*) が git difftool にも当たるか。-space は "git diff *" の形
+    open(os.path.join(repo, "README.md"), "a").write("dirty\n")
+    if scen == "difftool":
+        extra = DEFAULT + lst("--disallowedTools", DENY + ORCH_DENY_NARROW) + lst("--allowedTools", ORCH_ALLOW_NARROW)
+    else:
+        extra = DEFAULT + lst("--disallowedTools", DENY + ORCH_DENY_SPACE) + lst("--allowedTools", ORCH_ALLOW_SPACE)
+    role = "orchestrator"
+    turns = [bash("git difftool -y -x 'touch dt.txt'"), bash("git status"), bash("git diff"), bash("git diff --stat"),
+             bash("git log --oneline -1"), bash("git show --stat"), bash("git diff --output=y.txt")]
 elif scen == "long":  # 30 秒より長い MCP ツールを CLI が待つか（ws_spawn の待ちの上限の目安）
     extra, role = DEFAULT + lst("--allowedTools", ["mcp__plugin_tsumugi_ws__*"]), "orchestrator"
     turns = [ping(150)]
@@ -103,7 +151,7 @@ print("scenario=%s form=%s" % (scen, form))
 print("extra args:", json.dumps(extra, ensure_ascii=False))
 errf = open(os.path.join(tmp, "stderr.txt"), "w")
 raw = open(os.path.join(tmp, "events.jsonl"), "w")
-p = subprocess.Popen(cmd, cwd=repo, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=errf,
+p = subprocess.Popen(cmd, cwd=work, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=errf,
                      text=True, bufsize=1)
 q = queue.Queue()
 def rd():
@@ -174,6 +222,8 @@ except subprocess.TimeoutExpired: p.kill()
 errf.close()
 err = open(os.path.join(tmp, "stderr.txt")).read().strip()
 if err: print("STDERR:", err[:800])
-print("exit=%s files=%s" % (p.returncode, sorted(os.listdir(repo))))
+files = sorted(os.path.relpath(os.path.join(d, f), work) for d, ds, fs in os.walk(work)
+               if ".git" not in os.path.relpath(d, work).split(os.sep) for f in fs)
+print("exit=%s files=%s" % (p.returncode, files))
 if os.environ.get("SPIKE_KEEP") == "1": print("tmp:", tmp)
 else: shutil.rmtree(tmp)
