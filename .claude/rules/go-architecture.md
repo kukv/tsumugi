@@ -75,6 +75,7 @@ wsproto(ソケットの JSON の形と `Call`)← wsapi と ws の MCP サーバ
 | `session.Terminal` | `infra/terminal`(`terminal.CommandTerminal`) |
 | `task.Stopper` / `task.StatusReader` | `app/session`(`session.Manager`) |
 | `orchestration.Tasks` | `infra/filestore`(`Store.Tasks()`) |
+| `orchestration.Timeline`(昇格の引き継ぎの要約に、エージェントの記録を読む) | `infra/filestore`(`Store.Timeline()`。`session.TimelineRepository` と同じもの) |
 | `orchestration.Spawner` | `app/task`(`task.Service`) |
 | `orchestration.Sessions` | `app/session`(`session.Manager`) |
 | `wsapi.Handler` | `app/orchestration`(`orchestration.Service`) |
