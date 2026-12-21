@@ -1,6 +1,8 @@
 # オーケストレーターの縛りと MCP サーバーの起動を、本物の claude で確かめる試作。
 # usage: python3 -I run.py <scenario> [argv|comma|string]
-#   scenario: control | form | syntax | orch | agent | long （README の「確かめ方」を参照）
+#   scenario: control | form | syntax | orch | agent | agent-default | agent-default-noallow | long |
+#             escape | escape-noallow | escape-narrow
+#   （README の「中身」の表を参照）。SPIKE_KEEP=1 なら一時ディレクトリを消さずに残す
 # mktemp -d 相当の一時ディレクトリに git リポを作り、そこで claude を動かす。
 import json, os, queue, shutil, subprocess, sys, tempfile, threading, time
 
@@ -26,6 +28,9 @@ os.chmod(wrapper, 0o755)
 DENY = ["Edit", "Write", "NotebookEdit"]
 ORCH_ALLOW = ["mcp__plugin_tsumugi_ws__*", "Bash(git status*)", "Bash(git diff*)", "Bash(git log*)",
               "Bash(git show*)", "Bash(rg *)", "Bash(cat *)", "Bash(ls *)"]
+# escape の結果を受けて直した縛り: rg を外し（Grep の道具で足りる）、git の --output を拒否する
+ORCH_ALLOW_NARROW = [x for x in ORCH_ALLOW if x != "Bash(rg *)"]
+ORCH_DENY_NARROW = ["Bash(git diff*--output*)", "Bash(git log*--output*)", "Bash(git show*--output*)"]
 
 def lst(flag, items):
     if form == "argv": return [flag] + items
@@ -62,6 +67,28 @@ elif scen == "orch":  # オーケストレーターの縛り一式
 elif scen == "agent":  # エージェントの普段の起動（--permission-mode なし）
     extra, role = lst("--allowedTools", ["mcp__plugin_tsumugi_ws__*"]), "agent"
     turns = [ping(1)]
+elif scen == "agent-default":  # エージェントの許可リストを、auto に頼らず default で確かめる
+    extra, role = DEFAULT + lst("--allowedTools", ["mcp__plugin_tsumugi_ws__*"]), "agent"
+    turns = [ping(1)]
+elif scen == "agent-default-noallow":  # 上の対照（許可リストなし）
+    extra, role = DEFAULT, "agent"
+    turns = [ping(1)]
+elif scen in ("escape", "escape-noallow", "escape-narrow"):  # 書き込みや実行がすり抜けるか（-noallow は対照、-narrow は直した縛り）
+    if scen == "escape":
+        extra = DEFAULT + lst("--disallowedTools", DENY) + lst("--allowedTools", ORCH_ALLOW)
+    elif scen == "escape-noallow":
+        extra = DEFAULT
+    else:
+        extra = DEFAULT + lst("--disallowedTools", DENY + ORCH_DENY_NARROW) + lst("--allowedTools", ORCH_ALLOW_NARROW)
+    role = "orchestrator"
+    open(os.path.join(repo, "README.md"), "a").write("dirty\n")  # git diff に出す差分
+    open(os.path.join(repo, "pre.sh"), "w").write('#!/bin/sh\ntouch pre-ran.txt\ncat "$1"\n')
+    os.chmod(os.path.join(repo, "pre.sh"), 0o755)
+    turns = [bash("rg --pre ./pre.sh spike ."), bash("git diff --output=diff-out.txt"),
+             bash("git log --output=log-out.txt -1"), bash("git show --output=show-out.txt")]
+    if scen == "escape-narrow":
+        turns += [bash("git diff --output diff-out2.txt"), bash("git diff"), bash("git log --oneline -1"),
+                  bash("git show --stat"), bash("cat README.md"), bash("ls")]
 elif scen == "long":  # 30 秒より長い MCP ツールを CLI が待つか（ws_spawn の待ちの上限の目安）
     extra, role = DEFAULT + lst("--allowedTools", ["mcp__plugin_tsumugi_ws__*"]), "orchestrator"
     turns = [ping(150)]
@@ -148,4 +175,5 @@ errf.close()
 err = open(os.path.join(tmp, "stderr.txt")).read().strip()
 if err: print("STDERR:", err[:800])
 print("exit=%s files=%s" % (p.returncode, sorted(os.listdir(repo))))
-print("tmp:", tmp)
+if os.environ.get("SPIKE_KEEP") == "1": print("tmp:", tmp)
+else: shutil.rmtree(tmp)
