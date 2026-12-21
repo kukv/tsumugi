@@ -32,13 +32,13 @@
 - **失敗したときの片付け**: 昇格で作った worktree だけを消す。タスクのディレクトリは消さない（ソロのエージェントの worktree と、その未コミットの変更が中にある）。2a の `cleanup` と `addWorktrees` は最後にタスクのディレクトリを消すので、昇格からは呼ばない。
 - **直列にする**: `Promote` は、足すリポの fetch と検査（`pick`）を `task.Service.mu` の外で行う（`Create` と同じ。fetch が固まっても、ほかのタスクの `ws_spawn` と「閉じる」を止めないため）。そのあと `mu` を取り、ソロか、置き場所、worktree の作成、`Tasks.Update` を行う。ソロでないタスクには `ErrConflict`（「このタスクにはもうオーケストレーターがいます」）を、fetch の前に返し、`mu` を取ったあとにも確かめる（`Update` の中の `cur.Promote` も断る）。
 - **今のエージェントが動いているあいだ**: 止めない。ターミナルで操作中でも昇格できる。
-- **今のエージェントへの知らせ**: 役割の指示（`--append-system-prompt`）は起動のたびに今のタスクから組み直すので、次に起動したときから「報告は `ws_msg`」が入る（Task 1 で `--resume` でも新しい指示が効くことを確かめる）。動いているプロセスには届かないので、昇格したときに状態が停止中でなければ、アプリからの知らせを `Deliver` で流す（作業中ならそのターンの中で受け取られ、ターミナルで操作中なら溜めて「アプリに戻す」で流れる）。停止中なら起こさない（次の起動で新しい指示が入る）。
+- **今のエージェントへの知らせ**: Task 1 の試作で、`--resume` に渡した新しい `--append-system-prompt` は効かず、セッションを始めたときの値が残ると分かった（`docs/fixtures/promotion-spike/README.md`）。そのため、ソロで始めたエージェントは、起動し直しても役割の指示からは「報告は `ws_msg`」を知らない。昇格したときに、アプリからの知らせを必ず届ける。停止中でなければ `Deliver` で流す（作業中ならそのターンの中で受け取られ、ターミナルで操作中なら溜めて「アプリに戻す」で流れる）。停止中なら、起こさずに `session.Manager.Enqueue` で記録して溜める（次に起動したとき、ほかのメッセージより先に流れる）。
 - **アプリからの知らせの送り手**: `timeline.FromApp = "@tsumugi"`。`@` はエージェント名に使えない文字なので、`kukv/tsumugi` のエージェント `tsumugi` とぶつからない。CLI に流す文は「［tsumugi アプリより］本文」。
 - **引き継ぎの見え方**: オーケストレーターの会話では、送り手 `FromApp` の文はたたんだ作業の「引き継ぎ」の行にし、開くと全文を読める（利用者が嫌った大きな「あなた」の吹き出しにしない）。エージェントの会話では、送り手 `FromApp` の文を吹き出しでなく、会話の幅の案内（`Banner` の info）として出す。
 - **要約（`timeline.Digest`）**: ソロのエージェントの記録から、利用者の発言（`From` も `To` も空の user の message）とエージェントの発言（assistant の message）の本文だけを古い順に並べる。作業、許可確認、エラーは入れない。1 件は 2,000 文字（rune）までにし、超えた分は「…（以下略）」に置き換える。全体は 16,000 文字までにし、新しいものから残して、省いた件数を先頭に書く。
 - **`ws_ls` の文**: 2a では `internal/mcp/server.go` が組んでいた 1 行の形（`<名前>: リポ <repo>、ブランチ <branch>、状態 <status>`）を、`orchestration.MembersText` に移す。ソケットの応答は組んだ文（`wsproto.Response.Text`）を返し、MCP サーバーはそれを出すだけにする。引き継ぎも同じ関数を使う（形が 1 か所に決まる）。
 - **届ける順**: ① 今のエージェントへの知らせ → ② オーケストレーターへの引き継ぎ（`Deliver`。ここでオーケストレーターが起動する）→ ③ 最初の指示があれば `Send`（利用者の発言として、引き継ぎのターンの中で受け取られる）。
-- **昇格のあとで届けられなかったとき**: 昇格は取り消さない（もう一度昇格はできない）。① の失敗はログだけにする（次の起動で役割の指示が入る）。② と ③ が溜まっただけ（`session.ErrQueued`）なら成功にする（次に起動したときに先に流れる）。それ以外で失敗したら、`Handoff` は「オーケストレーターは付きましたが、<何>を渡せませんでした。オーケストレーターの会話で、続きを指示してください」という `ErrConflict` を返す。画面との境界はこれをエラーにせず、昇格したタスクと一緒に `Warning` として返す（エラーにすると、ダイアログが開いたまま残り、もう一度押すと「もうオーケストレーターがいます」になるため）。画面は成否によらずツリーを取り直し、昇格できたらダイアログを閉じてオーケストレーターの会話を開き、`Warning` があればアプリの通知で出す。
+- **昇格のあとで届けられなかったとき**: 昇格は取り消さない（もう一度昇格はできない）。① の失敗はログだけにする（エージェントは `ws_msg` を知らないままになるが、オーケストレーターからの `ws_msg` には「［orchestrator より］」が付くので、相手は分かる）。② と ③ が溜まっただけ（`session.ErrQueued`）なら成功にする（次に起動したときに先に流れる）。それ以外で失敗したら、`Handoff` は「オーケストレーターは付きましたが、<何>を渡せませんでした。オーケストレーターの会話で、続きを指示してください」という `ErrConflict` を返す。画面との境界はこれをエラーにせず、昇格したタスクと一緒に `Warning` として返す（エラーにすると、ダイアログが開いたまま残り、もう一度押すと「もうオーケストレーターがいます」になるため）。画面は成否によらずツリーを取り直し、昇格できたらダイアログを閉じてオーケストレーターの会話を開き、`Warning` があればアプリの通知で出す。
 - **文面（初版）**:
   - 引き継ぎ（`orchestration.handoffText`。`%[1]s` はエージェント名、`%[2]s` は `MembersText`、`%[3]s` は `Digest`）:
     ```
@@ -88,7 +88,7 @@
 
 - [ ] **Step 1: 一時ディレクトリの git リポで、上の 2 回の起動を stream-json で行うスクリプトを書く**（`~/dev/workspaces/` と ghq の本体には触れない）
 - [ ] **Step 2: 動かす** — Run: `python3 -I docs/fixtures/promotion-spike/run.py` / Expected: 2 回目の assistant の message の行を README に貼れる
-- [ ] **Step 3: README に結果を書く**（ホームディレクトリのパス、利用者の MCP サーバー名、メールアドレスは消す）。新しい値が効かなければ、コントローラーに知らせて止まる（そのときは、`session.Manager` に起動せずに記録して溜めるだけの `Enqueue(ctx, id, ev) error` を足し、停止中のエージェントにはそれで知らせを溜める形に Task 5 を変える。今の `Deliver` は停止中の宛先を起動してしまうため）。
+- [ ] **Step 3: README に結果を書く**（ホームディレクトリのパス、利用者の MCP サーバー名、メールアドレスは消す）。（結果: 効かなかった。下の代わりの形を採った）新しい値が効かなければ、コントローラーに知らせて止まる（そのときは、`session.Manager` に起動せずに記録して溜めるだけの `Enqueue(ctx, id, ev) error` を足し、停止中のエージェントにはそれで知らせを溜める形に Task 5 を変える。今の `Deliver` は停止中の宛先を起動してしまうため）。
 - [ ] **Step 4: Commit** — `git commit -m "docs: --resume で新しい役割の指示が効くことを試作で確かめる"`
 
 ---
@@ -276,11 +276,14 @@ func TestPromotePickErrors(t *testing.T) {
 - Modify: `internal/wsapi/server.go`（ls は `MembersText` の文を `Text` で返す）
 - Modify: `internal/mcp/server.go`（ws_ls は `res.Text` をそのまま返す）
 - Modify: `internal/app/orchestration/orchestrationtest/fake.go`
-- Test: `internal/app/orchestration/handoff_test.go`、`service_test.go`、`internal/wsapi/server_test.go`、`internal/mcp/server_test.go`、`internal/infra/filestore/timeline_test.go`、`outbox_test.go`
+- Modify: `internal/app/session/manager.go`（`Enqueue`）
+- Test: `internal/app/session/deliver_test.go`、`internal/app/orchestration/handoff_test.go`、`service_test.go`、`internal/wsapi/server_test.go`、`internal/mcp/server_test.go`、`internal/infra/filestore/timeline_test.go`、`outbox_test.go`
 
 **Interfaces:**
 - Consumes: Task 3 の `timeline.FromApp`、`timeline.Digest`。Task 4 が返す昇格したタスク。2a の `Sessions`
 - Produces:
+  - `func (m *Manager) Enqueue(ctx context.Context, id agent.ID, ev timeline.Event) error`（`session`）: `Deliver` と同じく `op` を取り、閉じている途中なら断り、宛先の時系列に記録して溜め置きに積む。起動はしない。溜めた分は、次に起動したときに `startAndFlush` が先に流す。
+  - `orchestration.Sessions` に `Enqueue` を足す（実装は `*session.Manager`）。
   - `Deps` に `Timeline interface{ List(ctx context.Context, id agent.ID) ([]timeline.Event, error) }`（実装は `session.TimelineRepository` と同じ filestore）
   - `func MembersText(ms []Member) string`: 1 体 1 行で `<名前>: リポ <repo>、ブランチ <branch>、状態 <status>`。0 体なら「エージェントはいません」。
   - `func (s *Service) Handoff(ctx context.Context, t task.Task, firstMessage string) error`: t は昇格したタスク（エージェントは 1 体）。届ける順、停止中の扱い、失敗の扱い、文面は「ビルダーに任された点の決定」。②の本文は `handoffText(a.Name, MembersText(今の Members), Digest(Timeline.List(a.ID), a.Name))`。
@@ -296,7 +299,7 @@ func TestHandoffOrder(t *testing.T) {
 }
 
 func TestHandoffNoticeByStatus(t *testing.T) {
-	// 停止中 → 知らせの Deliver をしない。ターミナルで操作中 → Deliver する（ErrQueuedInTerminal でも成功）
+	// 停止中 → 知らせは Deliver でなく Enqueue（起こさない）。ターミナルで操作中 → Deliver する（ErrQueuedInTerminal でも成功）
 	// 最初の指示が空 → Send しない
 }
 
@@ -305,6 +308,11 @@ func TestHandoffFailureAfterPromotion(t *testing.T) {
 	// 引き継ぎの Deliver が ErrQueued を包む → 成功
 	// 引き継ぎの Deliver が記録の前に失敗 → ErrConflict、文に「オーケストレーターは付きましたが」と「オーケストレーターの会話で、続きを指示してください」
 	// Send が失敗 → 同じ形の ErrConflict
+}
+
+func TestEnqueueDoesNotStart(t *testing.T) {
+	// session: 停止中のエージェントに Enqueue → 記録と溜め置きに入り、CLI を起動しない。次の Send で、溜めた分が先に流れる
+	// 閉じている途中（Retire 後）→ 断り、記録も溜め置きもしない
 }
 
 func TestMembersText(t *testing.T) {
@@ -367,7 +375,7 @@ func TestPromoteTaskWarning(t *testing.T) {
 - Test: `internal/infra/plugin/plugin_test.go`（skill の中身を確かめるテストがあれば、それが通ること）
 
 - [ ] **Step 1: skill に「ソロから引き継いだとき」の節を足す**。中身: 最初に「［tsumugi アプリより］」で引き継ぎが届く。そこに書かれたエージェントはもう動いていて、続きの指示は `ws_msg` で送る。同じリポに `ws_spawn` するのは、並べて進められる別の作業があるときだけ。会話の要約は本文だけなので、作業の中身が要るときはエージェントに `ws_msg` で聞く（自分で調べ直さない）。利用者の指示が無ければ、引き継いだことを 2〜3 文で利用者に伝えて待つ。
-- [ ] **Step 2: 設計書を直す**。6.2 節に足すリポの名前の規則、6.3 節の 1-2 に入口（ツリーの「＋」と 1 つのダイアログ、足すリポは 0 個でもよい、最初の指示は任意）、引き継ぎの中身と届ける順、今のエージェントへの知らせ、失敗したときの扱い、6.7 節のツリーに「＋」、8 節の 2b に「済み」とこの計画へのリンク。利用者が決めたことには「利用者の判断」と付ける。
+- [ ] **Step 2: 設計書を直す**。6.2 節に足すリポの名前の規則、6.3 節の 1-2 に入口（ツリーの「＋」と 1 つのダイアログ、足すリポは 0 個でもよい、最初の指示は任意）、引き継ぎの中身と届ける順、今のエージェントへの知らせ、失敗したときの扱い、6.7 節のツリーに「＋」、7 節の表に「`--resume` に新しい `--append-system-prompt` を渡しても、セッションを始めたときの値のまま」（Task 1 の試作）、8 節の 2b に「済み」とこの計画へのリンク。利用者が決めたことには「利用者の判断」と付ける。
 - [ ] **Step 3: 確かめる** — Run: `go test ./internal/infra/plugin/` / Expected: PASS
 - [ ] **Step 4: Commit** — `git commit -m "docs: ソロからの昇格の決まりを設計書と skill に書く"`
 
