@@ -1,15 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
-import { errorMessage } from "../../api/client";
+import { errorMessage, type SettingsView } from "../../api/client";
 import { useApp } from "../../app/AppProviders";
 import { Button } from "../../ui/Button";
 import { Dialog } from "../../ui/Dialog";
 import { ErrorState } from "../../ui/ErrorState";
 import { Spinner } from "../../ui/Spinner";
 import { TextField } from "../../ui/TextField";
-
-// Go の settings.DefaultTerminalCommand と同じ値。Api に既定を返すものが無いので写して持つ
-const defaultTerminalCommand = "open -a Terminal {script}";
 
 type Props = { open: boolean; onOpenChange: (open: boolean) => void };
 
@@ -28,7 +25,8 @@ function SettingsContent({ onOpenChange }: { onOpenChange: (open: boolean) => vo
   const [edited, setEdited] = useState<string | null>(null);
   const command = edited ?? settings.data?.terminalCommand ?? "";
   const save = useMutation({
-    mutationFn: () => api.saveSettings({ terminalCommand: command }),
+    // 既定の値は Go が保存のときに見ないので、読んだ値をそのまま返す
+    mutationFn: (current: SettingsView) => api.saveSettings({ ...current, terminalCommand: command }),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ["settings"] });
       onOpenChange(false);
@@ -61,7 +59,7 @@ function SettingsContent({ onOpenChange }: { onOpenChange: (open: boolean) => vo
         className="flex flex-col gap-2"
         onSubmit={(e) => {
           e.preventDefault();
-          if (!save.isPending) save.mutate();
+          if (!save.isPending) save.mutate(settings.data);
         }}
       >
         <TextField
@@ -75,7 +73,7 @@ function SettingsContent({ onOpenChange }: { onOpenChange: (open: boolean) => vo
           onChange={(e) => change(e.target.value)}
         />
         <div>
-          <Button variant="ghost" size="sm" onClick={() => change(defaultTerminalCommand)}>
+          <Button variant="ghost" size="sm" onClick={() => change(settings.data.defaultTerminalCommand)}>
             既定に戻す
           </Button>
         </div>

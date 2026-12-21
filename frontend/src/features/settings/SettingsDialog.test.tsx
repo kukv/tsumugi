@@ -27,16 +27,21 @@ test("設定で {script} のないコマンドを保存するとエラーが欄�
   await user.type(input, "open -a iTerm");
   await user.click(within(dialog).getByRole("button", { name: "保存" }));
 
-  expect(saveSettings).toHaveBeenCalledWith({ terminalCommand: "open -a iTerm" });
+  expect(saveSettings).toHaveBeenCalledWith(expect.objectContaining({ terminalCommand: "open -a iTerm" }));
   expect(await within(dialog).findByText("コマンドに {script} を入れてください")).toBeTruthy();
   expect(noteOf(input)).toBe("コマンドに {script} を入れてください");
   expect(input.getAttribute("aria-invalid")).toBe("true");
 });
 
-test("既定に戻すで既定のコマンドが欄に入る", async () => {
+test("既定に戻すで、Go が返した既定のコマンドが欄に入る", async () => {
   const user = userEvent.setup();
   renderWithApi(<SettingsDialog open onOpenChange={() => {}} />, {
-    api: fakeApi({ settings: async () => ({ terminalCommand: "open -a iTerm {script}" }) }),
+    api: fakeApi({
+      settings: async () => ({
+        terminalCommand: "open -a iTerm {script}",
+        defaultTerminalCommand: "open -a Ghostty {script}",
+      }),
+    }),
   });
   const input = (await screen.findByRole("textbox", { name: "ターミナルを開くコマンド" })) as HTMLInputElement;
   const dialog = screen.getByRole("dialog", { name: "設定" });
@@ -44,5 +49,5 @@ test("既定に戻すで既定のコマンドが欄に入る", async () => {
 
   await user.click(within(dialog).getByRole("button", { name: "既定に戻す" }));
 
-  expect(input.value).toBe("open -a Terminal {script}");
+  expect(input.value).toBe("open -a Ghostty {script}");
 });

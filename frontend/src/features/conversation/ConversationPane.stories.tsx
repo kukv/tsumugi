@@ -23,7 +23,10 @@ type Story = StoryObj<typeof ConversationPane>;
 // 無効になった許可確認とエラーのあと、メッセージ、たたんだ作業、返事待ちの許可確認
 export const 通常: Story = { decorators: [withApi()] };
 
-export const 空: Story = { args: { agent: { ...sampleAgent, status: "idle" } }, decorators: [withApi({ timeline: async () => [] })] };
+export const 空: Story = {
+  args: { agent: { ...sampleAgent, status: "idle" } },
+  decorators: [withApi({ timeline: async () => [] })],
+};
 
 export const 読み込み中: Story = { decorators: [withApi({ timeline: pending })] };
 

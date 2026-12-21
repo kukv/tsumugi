@@ -180,6 +180,7 @@ export const sampleBlockers: BlockerView[] = [
 
 export const sampleSettings: SettingsView = {
   terminalCommand: "open -a Terminal {script}",
+  defaultTerminalCommand: "open -a Terminal {script}",
 };
 
 // main.go が起動時に集める警告と同じ形の文

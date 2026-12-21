@@ -49,7 +49,11 @@ function CloseTaskContent({ task, onOpenChange, onClosed }: Props & { task: Task
     );
   } else if (check.isError) {
     body = (
-      <ErrorState message={errorMessage(check.error)} onRetry={() => void check.refetch()} retrying={check.isFetching} />
+      <ErrorState
+        message={errorMessage(check.error)}
+        onRetry={() => void check.refetch()}
+        retrying={check.isFetching}
+      />
     );
   } else if (check.data.length > 0) {
     body = <Blockers blockers={check.data} />;
@@ -100,21 +104,21 @@ function Blockers({ blockers }: { blockers: BlockerView[] }) {
           <li key={b.worktree}>
             <Card>
               <div className="flex flex-col gap-1">
-            <span className="font-semibold">{b.agent}</span>
-            <span className="font-mono text-xs break-all text-ink-sub">{b.worktree}</span>
-            {b.uncommitted.length > 0 && (
-              <>
-                <span className="text-xs text-ink-sub">未コミットのファイル</span>
-                <ul className="m-0 flex list-none flex-col p-0 font-mono text-xs">
-                  {b.uncommitted.map((file) => (
-                    <li key={file} className="break-all">
-                      {file}
-                    </li>
-                  ))}
-                </ul>
-              </>
-            )}
-            {b.unpushed > 0 && <span className="text-xs">未 push のコミット {b.unpushed} 件</span>}
+                <span className="font-semibold">{b.agent}</span>
+                <span className="font-mono text-xs break-all text-ink-sub">{b.worktree}</span>
+                {b.uncommitted.length > 0 && (
+                  <>
+                    <span className="text-xs text-ink-sub">未コミットのファイル</span>
+                    <ul className="m-0 flex list-none flex-col p-0 font-mono text-xs">
+                      {b.uncommitted.map((file) => (
+                        <li key={file} className="break-all">
+                          {file}
+                        </li>
+                      ))}
+                    </ul>
+                  </>
+                )}
+                {b.unpushed > 0 && <span className="text-xs">未 push のコミット {b.unpushed} 件</span>}
               </div>
             </Card>
           </li>

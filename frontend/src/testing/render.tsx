@@ -7,7 +7,10 @@ import { AppContextProvider } from "../app/AppProviders";
 import { fakeApi } from "./fakeApi";
 
 // テストで画面を偽の Api(と偽のイベント)で描く。テストごとに新しいキャッシュを使う
-export function renderWithApi(ui: ReactNode, { api = fakeApi(), events }: { api?: Api; events?: ConnectAgentEvents } = {}) {
+export function renderWithApi(
+  ui: ReactNode,
+  { api = fakeApi(), events }: { api?: Api; events?: ConnectAgentEvents } = {},
+) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const result = render(
     <QueryClientProvider client={queryClient}>

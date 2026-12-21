@@ -25,6 +25,8 @@ export function PermissionCard({ agentId, item }: { agentId: string; item: ItemV
     },
   });
   const pending = item.permission === "pending";
+  // 送れたあとは、取り直して項目が済んだ形になるまで押せなくする(2 回目の返事を送らない)
+  const locked = respond.isPending || respond.isSuccess;
   return (
     <Card tone="warning">
       <div className="flex flex-col gap-2.5">
@@ -38,13 +40,18 @@ export function PermissionCard({ agentId, item }: { agentId: string; item: ItemV
         </Disclosure>
         {pending && (
           <div className="flex gap-2">
-            <Button variant="primary" loading={respond.isPending && respond.variables} disabled={respond.isPending} onClick={() => respond.mutate(true)}>
+            <Button
+              variant="primary"
+              loading={respond.isPending && respond.variables}
+              disabled={locked}
+              onClick={() => respond.mutate(true)}
+            >
               許可
             </Button>
             <Button
               variant="secondary"
               loading={respond.isPending && !respond.variables}
-              disabled={respond.isPending}
+              disabled={locked}
               onClick={() => respond.mutate(false)}
             >
               拒否

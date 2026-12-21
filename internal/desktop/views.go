@@ -66,8 +66,10 @@ type BlockerView struct {
 	Unpushed    int      `json:"unpushed"`
 }
 
+// SettingsView は設定。DefaultTerminalCommand は「既定に戻す」で使う既定の値で、保存のときは見ない。
 type SettingsView struct {
-	TerminalCommand string `json:"terminalCommand"`
+	TerminalCommand        string `json:"terminalCommand"`
+	DefaultTerminalCommand string `json:"defaultTerminalCommand"`
 }
 
 // CreateTaskInput はタスクを作るときの入力。Base が空ならデフォルトブランチ、FirstMessage が空なら送らない。

@@ -29,7 +29,7 @@ export function Message({ author, initial, tone, time, children }: Props) {
           <span className={cx("text-ui font-bold", tone === "user" ? "text-accent" : "text-agent")}>{author}</span>
           <span className="text-idle">{time}</span>
         </div>
-        <div className="rounded-[10px] border border-line bg-surface-2 px-3.5 py-2.5 text-sm leading-relaxed break-words whitespace-pre-wrap">
+        <div className="rounded-card border border-line bg-surface-2 px-3.5 py-2.5 text-sm leading-relaxed break-words whitespace-pre-wrap">
           {children}
         </div>
       </div>

@@ -46,8 +46,12 @@ export interface ItemView {
     "tools": ToolView[] | null;
 }
 
+/**
+ * SettingsView は設定。DefaultTerminalCommand は「既定に戻す」で使う既定の値で、保存のときは見ない。
+ */
 export interface SettingsView {
     "terminalCommand": string;
+    "defaultTerminalCommand": string;
 }
 
 export interface TaskView {

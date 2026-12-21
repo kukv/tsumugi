@@ -138,7 +138,13 @@ function NewTaskContent({ onOpenChange, onCreated, workspace: preferred }: Props
           ) : (
             <p className="m-0 text-xs text-ink-sub">このワークスペースにはまだリポの候補がありません。下で探して選んでください。</p>
           )}
-          <GhqSearch query={query} onQueryChange={setQuery} exclude={candidates} repo={repo} onRepoChange={chooseRepo} />
+          <GhqSearch
+            query={query}
+            onQueryChange={setQuery}
+            exclude={candidates}
+            repo={repo}
+            onRepoChange={chooseRepo}
+          />
         </div>
         <TextArea
           label="最初の指示"

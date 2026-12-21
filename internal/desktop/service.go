@@ -203,7 +203,10 @@ func (s *Service) Settings() (SettingsView, error) {
 	if err != nil {
 		return SettingsView{}, err
 	}
-	return SettingsView{TerminalCommand: st.Terminal.String()}, nil
+	return SettingsView{
+		TerminalCommand:        st.Terminal.String(),
+		DefaultTerminalCommand: settings.DefaultTerminalCommand().String(),
+	}, nil
 }
 
 func (s *Service) SaveSettings(in SettingsView) error {
