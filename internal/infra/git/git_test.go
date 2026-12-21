@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/kukv/tsumugi/internal/domain"
 	"github.com/kukv/tsumugi/internal/domain/branch"
@@ -388,5 +389,21 @@ func TestDeleteBranchIfMergedMissingBranch(t *testing.T) {
 	ok, err := New().DeleteBranchIfMerged(context.Background(), clone, name(t, "gone"), name(t, "main"))
 	if err != nil || ok {
 		t.Fatalf("消し済みとして扱うはず: %v %v", ok, err)
+	}
+}
+
+func TestRunSucceedsWhenChildHoldsOutput(t *testing.T) {
+	isolate(t)
+	// git は 0 で終わるが、子(ssh の ControlPersist のようなもの)が出力を持ったまま残る
+	start := time.Now()
+	out, _, err := run(context.Background(), "-c", "alias.hold=!sleep 3 & echo ok", "hold")
+	if err != nil {
+		t.Fatalf("成功した git をエラーにした: %v", err)
+	}
+	if strings.TrimSpace(out) != "ok" {
+		t.Fatalf("out = %q", out)
+	}
+	if d := time.Since(start); d > 2900*time.Millisecond {
+		t.Fatalf("子が出力を閉じるまで待った: %v", d)
 	}
 }

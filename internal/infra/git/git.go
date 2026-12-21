@@ -56,7 +56,8 @@ func run(ctx context.Context, args ...string) (stdout string, exitCode int, err 
 	var out, stderr bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
+	// ErrWaitDelay は git 自身は 0 で終わり、子が出力を持ったまま残ったとき。git の結果としては成功
+	if err := cmd.Run(); err != nil && !errors.Is(err, exec.ErrWaitDelay) {
 		code := -1
 		var ee *exec.ExitError
 		if errors.As(err, &ee) {
