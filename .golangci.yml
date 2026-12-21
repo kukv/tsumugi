@@ -98,8 +98,10 @@ linters:
   exclusions:
     generated: lax
     # build/ は Wails のテンプレートが置いたもの(build/ios に gofmt 前のファイルがある)。
+    # frontend/node_modules は npm の依存で、Go のファイルを含むもの(flatted)がある。
     paths:
       - build/
+      - ^frontend/node_modules/
     rules:
       - linters:
           - revive
@@ -123,3 +125,4 @@ formatters:
     generated: lax
     paths:
       - build/
+      - ^frontend/node_modules/
