@@ -47,6 +47,7 @@ var (
 	_ apptask.TimelineDeleter    = (*filestore.TimelineRepository)(nil)
 	_ session.AgentStore         = (*filestore.TaskRepository)(nil)
 	_ apptask.Stopper            = (*session.Manager)(nil)
+	_ apptask.StatusReader       = (*session.Manager)(nil)
 	_ session.Adapter            = (*claude.Adapter)(nil)
 	_ session.Terminal           = terminal.CommandTerminal{}
 	_ app.Publisher              = (*desktop.Publisher)(nil)
@@ -140,6 +141,7 @@ func run() error {
 		Dirs:       dirs,
 		GhqRoot:    ghqRoot,
 		Stopper:    sessions,
+		Statuses:   sessions,
 		Timeline:   store.Timeline(),
 		NewTaskID:  task.NewID,
 		NewAgentID: agent.NewID,

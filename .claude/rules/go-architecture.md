@@ -68,7 +68,7 @@ hook(`tsumugi hook` の入口)→ domain/guard だけを使う
 | `workspace.Dirs` / `task.Dirs` | `infra/workspacedir`(`workspacedir.Dirs`) |
 | `session.Adapter` / `session.Process` | `infra/claude`(`claude.Adapter`。`claude -p` の stream-json) |
 | `session.Terminal` | `infra/terminal`(`terminal.CommandTerminal`) |
-| `task.Stopper` | `app/session`(`session.Manager`) |
+| `task.Stopper` / `task.StatusReader` | `app/session`(`session.Manager`) |
 | `app.Publisher` | `desktop.Publisher` |
 
 - 同梱プラグインの設置(`plugin.Install`)、ログインシェルの環境変数の取り込み(`shellenv.Import`)、CLI の版の確認(`claude.CheckVersion`)は起動時に `main.go` が直接呼ぶ。interface は置かない。
@@ -81,7 +81,7 @@ hook(`tsumugi hook` の入口)→ domain/guard だけを使う
 
 - `~/.claude/` 以下には書き込まない。同梱プラグインは `--plugin-dir` で、アプリが起動したセッションにだけ渡す。エージェントに `--permission-mode` を渡さない。
 - アプリの状態は `~/Library/Application Support/tsumugi/` に置く。リポの中にアプリ用のファイルを書かない。
-- ghq の本体の checkout は編集しない。使うのは `git -C <本体> fetch`、`worktree add` / `worktree remove`、`branch -D` だけ。
+- ghq の本体の checkout は編集しない。使うのは `git -C <本体> fetch`、`worktree add` / `worktree remove`、`branch -D` と、タスクを閉じるときに worktree のディレクトリがすでに無い場合だけの `worktree prune`(`.git/worktrees` の登録だけを消し、本体のファイルとブランチには触れない。同じリポの、ほかの消えた worktree の登録も一緒に消える)。
 
 ### DI
 

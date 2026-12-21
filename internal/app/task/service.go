@@ -24,6 +24,14 @@ type Stopper interface {
 	Stop(ctx context.Context, id agent.ID) error
 }
 
+// StatusReader はエージェントの手元の状態を返す。実装は session.Manager。
+type StatusReader interface {
+	Status(id agent.ID) agent.Status
+}
+
+// ErrAgentInTerminal はターミナルで操作中のエージェントがいるタスクを閉じようとしたことを表す。
+var ErrAgentInTerminal = fmt.Errorf("%w: ターミナルで操作中のエージェントがあるため閉じられません", domain.ErrConflict)
+
 // TimelineDeleter はエージェントの記録を消す。
 type TimelineDeleter interface {
 	Delete(ctx context.Context, id agent.ID) error
@@ -58,6 +66,7 @@ type Deps struct {
 	Dirs       Dirs
 	GhqRoot    fspath.Abs // IsZero なら ghq が見つからなかった。Create は ErrConflict を返す
 	Stopper    Stopper
+	Statuses   StatusReader
 	Timeline   TimelineDeleter
 	NewTaskID  func() task.ID
 	NewAgentID func() agent.ID
@@ -160,10 +169,20 @@ func (s *Service) cleanup(ctx context.Context, repoDir, worktree, taskDir fspath
 	)
 }
 
+// dirtiness はエージェントごとの未コミット・未 push を返す。worktree のディレクトリが無ければ、ブランチのコミットだけで数える。
 func (s *Service) dirtiness(ctx context.Context, t task.Task) (map[agent.ID]task.Dirtiness, error) {
 	d := make(map[agent.ID]task.Dirtiness, len(t.Agents))
 	for _, a := range t.Agents {
-		dirt, err := s.d.Git.Dirtiness(ctx, a.Worktree)
+		present, err := s.d.Dirs.Exists(ctx, a.Worktree)
+		if err != nil {
+			return nil, err
+		}
+		var dirt task.Dirtiness
+		if present {
+			dirt, err = s.d.Git.Dirtiness(ctx, a.Worktree)
+		} else {
+			dirt, err = s.d.Git.BranchDirtiness(ctx, a.RepoDir, a.Branch)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -185,11 +204,17 @@ func (s *Service) CheckClose(ctx context.Context, id task.ID) ([]task.Blocker, e
 	return t.Blockers(d), nil
 }
 
-// Close はタスクを閉じる。未コミット・未 push があれば何も消さずに ErrConflict を返す。
+// Close はタスクを閉じる。ターミナルで操作中のエージェントがいるか、未コミット・未 push があれば、何も消さずに ErrConflict を返す。
+// 途中で失敗しても、もう一度呼べば残りを片づけられる(消えた worktree とブランチは消し済みとして進む)。
 func (s *Service) Close(ctx context.Context, id task.ID) error {
 	t, err := s.d.Tasks.Find(ctx, id)
 	if err != nil {
 		return err
+	}
+	for _, a := range t.Agents {
+		if s.d.Statuses.Status(a.ID).IsTerminal() {
+			return ErrAgentInTerminal
+		}
 	}
 	d, err := s.dirtiness(ctx, t)
 	if err != nil {
@@ -202,7 +227,7 @@ func (s *Service) Close(ctx context.Context, id task.ID) error {
 		if err := s.d.Stopper.Stop(ctx, a.ID); err != nil {
 			return err
 		}
-		if err := s.d.Git.RemoveWorktree(ctx, a.RepoDir, a.Worktree, false); err != nil {
+		if err := s.removeWorktree(ctx, a); err != nil {
 			return err
 		}
 	}
@@ -223,4 +248,17 @@ func (s *Service) Close(ctx context.Context, id task.ID) error {
 		}
 	}
 	return nil
+}
+
+// removeWorktree は worktree を消す。RequireClosable を通ったあとなので、サブモジュールがあっても消せるよう force で消す。
+// ディレクトリがすでに無ければ、残った登録を prune で消す(登録が残るとブランチを消せないため)。
+func (s *Service) removeWorktree(ctx context.Context, a agent.Agent) error {
+	present, err := s.d.Dirs.Exists(ctx, a.Worktree)
+	if err != nil {
+		return err
+	}
+	if !present {
+		return s.d.Git.PruneWorktrees(ctx, a.RepoDir)
+	}
+	return s.d.Git.RemoveWorktree(ctx, a.RepoDir, a.Worktree, true)
 }

@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
+	"time"
 
 	apptask "github.com/kukv/tsumugi/internal/app/task"
 	"github.com/kukv/tsumugi/internal/domain"
@@ -17,7 +18,13 @@ import (
 	"github.com/kukv/tsumugi/internal/domain/task"
 )
 
-const remote = "origin"
+const (
+	remote = "origin"
+	// fetchTimeout は git fetch を待つ上限。ネットワークが詰まってもタスクの作成が終わるようにする。
+	fetchTimeout = 60 * time.Second
+	// waitDelay は git が終わったあと、子(ssh など)が受け継いだ出力が閉じられるのを待つ上限。
+	waitDelay = 2 * time.Second
+)
 
 // Git は git コマンドで worktree とブランチを扱う。
 type Git struct {
@@ -44,6 +51,8 @@ func ghDefaultBranch(ctx context.Context, dir fspath.Abs) (string, error) {
 // run は git を実行して標準出力をそのまま返す。失敗したときは終了コードも返す。
 func run(ctx context.Context, args ...string) (stdout string, exitCode int, err error) {
 	cmd := exec.CommandContext(ctx, "git", args...) //nolint:gosec // 引数は呼び出し側が固定のサブコマンドと値オブジェクトで組む
+	// ctx が切れて git を止めても、子が出力を持ったままだと Wait が戻らないので上限を置く
+	cmd.WaitDelay = waitDelay
 	var out, stderr bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = &stderr
@@ -59,6 +68,8 @@ func run(ctx context.Context, args ...string) (stdout string, exitCode int, err 
 }
 
 func (g *Git) Fetch(ctx context.Context, repoDir fspath.Abs) error {
+	ctx, cancel := context.WithTimeout(ctx, fetchTimeout)
+	defer cancel()
 	_, _, err := run(ctx, "-C", repoDir.String(), "fetch", remote)
 	return err
 }
@@ -138,15 +149,51 @@ func (g *Git) Dirtiness(ctx context.Context, worktree fspath.Abs) (task.Dirtines
 			uncommitted = append(uncommitted, line)
 		}
 	}
-	count, _, err := run(ctx, "-C", worktree.String(), "rev-list", "--count", "HEAD", "--not", "--remotes="+remote)
+	unpushed, err := countUnpushed(ctx, worktree, "HEAD")
 	if err != nil {
 		return task.Dirtiness{}, err
 	}
-	unpushed, err := strconv.Atoi(strings.TrimSpace(count))
-	if err != nil {
-		return task.Dirtiness{}, fmt.Errorf("git rev-list --count: unexpected output %q: %w", count, err)
-	}
 	return task.Dirtiness{Uncommitted: uncommitted, Unpushed: unpushed}, nil
+}
+
+// BranchDirtiness は worktree が無いときに、本体の checkout で b のコミットのうち origin のどこにも無いものを数える。
+// 未コミットの変更は worktree と一緒に消えているので無しとする。b が無ければ 0。
+func (g *Git) BranchDirtiness(ctx context.Context, repoDir fspath.Abs, b branch.Name) (task.Dirtiness, error) {
+	exists, err := localBranchExists(ctx, repoDir, b)
+	if err != nil || !exists {
+		return task.Dirtiness{Uncommitted: []string{}}, err
+	}
+	unpushed, err := countUnpushed(ctx, repoDir, "refs/heads/"+b.String())
+	if err != nil {
+		return task.Dirtiness{}, err
+	}
+	return task.Dirtiness{Uncommitted: []string{}, Unpushed: unpushed}, nil
+}
+
+// countUnpushed は rev のコミットのうち、origin のどこにも無いものを数える。
+func countUnpushed(ctx context.Context, dir fspath.Abs, rev string) (int, error) {
+	count, _, err := run(ctx, "-C", dir.String(), "rev-list", "--count", rev, "--not", "--remotes="+remote)
+	if err != nil {
+		return 0, err
+	}
+	n, err := strconv.Atoi(strings.TrimSpace(count))
+	if err != nil {
+		return 0, fmt.Errorf("git rev-list --count: unexpected output %q: %w", count, err)
+	}
+	return n, nil
+}
+
+// localBranchExists はローカルにブランチがあるかを返す(origin は見ない)。
+func localBranchExists(ctx context.Context, repoDir fspath.Abs, b branch.Name) (bool, error) {
+	_, code, err := run(ctx, "-C", repoDir.String(), "show-ref", "--verify", "--quiet", "refs/heads/"+b.String())
+	switch {
+	case err == nil:
+		return true, nil
+	case code == 1:
+		return false, nil
+	default:
+		return false, err
+	}
 }
 
 func (g *Git) RemoveWorktree(ctx context.Context, repoDir, path fspath.Abs, force bool) error {
@@ -158,10 +205,20 @@ func (g *Git) RemoveWorktree(ctx context.Context, repoDir, path fspath.Abs, forc
 	return err
 }
 
+// PruneWorktrees はディレクトリが無くなった worktree の登録を消す。.git/worktrees の登録だけを変え、本体のファイルとブランチには触れない。
+func (g *Git) PruneWorktrees(ctx context.Context, repoDir fspath.Abs) error {
+	_, _, err := run(ctx, "-C", repoDir.String(), "worktree", "prune")
+	return err
+}
+
 // DeleteBranchIfMerged は b が origin/<base> に取り込み済みのときだけ b を消し、消したかを返す。
+// b がすでに無ければ消し済みとして (false, nil) を返す。
 func (g *Git) DeleteBranchIfMerged(ctx context.Context, repoDir fspath.Abs, b, base branch.Name) (bool, error) {
 	if b == base {
 		return false, nil
+	}
+	if exists, err := localBranchExists(ctx, repoDir, b); err != nil || !exists {
+		return false, err
 	}
 	// タグなど同名の ref と取り違えないよう、完全な ref 名で比べる
 	_, code, err := run(ctx, "-C", repoDir.String(), "merge-base", "--is-ancestor", "refs/heads/"+b.String(), "refs/remotes/"+remote+"/"+base.String())

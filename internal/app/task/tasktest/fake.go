@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"strings"
 
 	"github.com/kukv/tsumugi/internal/domain"
 	"github.com/kukv/tsumugi/internal/domain/agent"
@@ -16,7 +17,8 @@ import (
 
 // Repository は task.Repository のインメモリ実装。
 type Repository struct {
-	Items []task.Task
+	Items   []task.Task
+	SaveErr error // Save が返すエラー
 }
 
 func (r *Repository) List(context.Context) ([]task.Task, error) {
@@ -42,6 +44,9 @@ func (r *Repository) FindByAgent(_ context.Context, id agent.ID) (task.Task, err
 }
 
 func (r *Repository) Save(_ context.Context, t task.Task) error {
+	if r.SaveErr != nil {
+		return r.SaveErr
+	}
 	for i, it := range r.Items {
 		if it.ID == t.ID {
 			r.Items[i] = t
@@ -80,7 +85,7 @@ func (w Workspaces) Find(_ context.Context, name workspace.Name) (workspace.Work
 type Dirs struct {
 	Present map[fspath.Abs]bool
 	Removed []fspath.Abs
-	Err     error // RemoveAll が返すエラー
+	Err     error // RemoveAll が返すエラー(エラーのときは何も消さない)
 }
 
 func NewDirs() *Dirs { return &Dirs{Present: map[fspath.Abs]bool{}} }
@@ -89,10 +94,19 @@ func (d *Dirs) Exists(_ context.Context, dir fspath.Abs) (bool, error) {
 	return d.Present[dir], nil
 }
 
+// RemoveAll は dir とその下のディレクトリを消す。無くてもエラーにしない。
 func (d *Dirs) RemoveAll(_ context.Context, dir fspath.Abs) error {
 	d.Removed = append(d.Removed, dir)
-	delete(d.Present, dir)
-	return d.Err
+	if d.Err != nil {
+		return d.Err
+	}
+	prefix := dir.String() + string(filepath.Separator)
+	for p := range d.Present {
+		if p == dir || strings.HasPrefix(p.String(), prefix) {
+			delete(d.Present, p)
+		}
+	}
+	return nil
 }
 
 // Call は Git への 1 回の呼び出し。
@@ -103,7 +117,9 @@ type Call struct {
 
 // Git は task.Git のフェイク。呼び出しを順に記録し、メソッドごとに返すエラーを差し替えられる。
 type Git struct {
-	Dirs *Dirs // AddDetachedWorktree が親のタスクのディレクトリを「ある」ことにする
+	// Dirs は worktree の有無を持つ。AddDetachedWorktree が worktree と親のタスクのディレクトリを「ある」ことにし、
+	// RemoveWorktree が worktree を消す。必ず渡す。
+	Dirs *Dirs
 
 	Calls []Call
 	// Errs はメソッド名ごとに返すエラー。
@@ -113,6 +129,8 @@ type Git struct {
 	Remote   []branch.Name // RemoteBranches の結果
 	Existing map[branch.Name]bool
 	Dirt     map[fspath.Abs]task.Dirtiness
+	// BranchDirt は worktree が無いときの BranchDirtiness の結果。
+	BranchDirt map[branch.Name]task.Dirtiness
 }
 
 func (g *Git) record(method string, force bool) error {
@@ -159,13 +177,13 @@ func (g *Git) AddDetachedWorktree(_ context.Context, _, path fspath.Abs, _ branc
 	if err := g.record("AddDetachedWorktree", false); err != nil {
 		return err
 	}
-	if g.Dirs != nil {
-		parent, perr := fspath.NewAbs(filepath.Dir(path.String()))
-		if perr != nil {
-			return perr
-		}
-		g.Dirs.Present[parent] = true
+	// 親のパスが作れないのはテストの準備の誤り。git の失敗と取り違えないよう、エラーで返さずに落とす
+	parent, err := fspath.NewAbs(filepath.Dir(path.String()))
+	if err != nil {
+		panic(fmt.Sprintf("tasktest: worktree の親のパスが不正: %v", err))
 	}
+	g.Dirs.Present[parent] = true
+	g.Dirs.Present[path] = true
 	return nil
 }
 
@@ -173,15 +191,38 @@ func (g *Git) SwitchCreate(context.Context, fspath.Abs, branch.Name) error {
 	return g.record("SwitchCreate", false)
 }
 
+// Dirtiness は worktree が無ければ、本物の git と同じく失敗する。
 func (g *Git) Dirtiness(_ context.Context, worktree fspath.Abs) (task.Dirtiness, error) {
 	if err := g.record("Dirtiness", false); err != nil {
 		return task.Dirtiness{}, err
 	}
+	if !g.Dirs.Present[worktree] {
+		return task.Dirtiness{}, fmt.Errorf("tasktest: worktree がない: %s", worktree)
+	}
 	return g.Dirt[worktree], nil
 }
 
-func (g *Git) RemoveWorktree(_ context.Context, _, _ fspath.Abs, force bool) error {
-	return g.record("RemoveWorktree", force)
+func (g *Git) BranchDirtiness(_ context.Context, _ fspath.Abs, b branch.Name) (task.Dirtiness, error) {
+	if err := g.record("BranchDirtiness", false); err != nil {
+		return task.Dirtiness{}, err
+	}
+	return g.BranchDirt[b], nil
+}
+
+// RemoveWorktree は worktree が無ければ、本物の git と同じく失敗する。
+func (g *Git) RemoveWorktree(_ context.Context, _, path fspath.Abs, force bool) error {
+	if err := g.record("RemoveWorktree", force); err != nil {
+		return err
+	}
+	if !g.Dirs.Present[path] {
+		return fmt.Errorf("tasktest: worktree がない: %s", path)
+	}
+	delete(g.Dirs.Present, path)
+	return nil
+}
+
+func (g *Git) PruneWorktrees(context.Context, fspath.Abs) error {
+	return g.record("PruneWorktrees", false)
 }
 
 func (g *Git) DeleteBranchIfMerged(context.Context, fspath.Abs, branch.Name, branch.Name) (bool, error) {
@@ -199,6 +240,16 @@ type Stopper struct {
 func (s *Stopper) Stop(_ context.Context, id agent.ID) error {
 	s.Stopped = append(s.Stopped, id)
 	return nil
+}
+
+// Statuses は task.StatusReader のフェイク。無い ID は stopped。
+type Statuses map[agent.ID]agent.Status
+
+func (s Statuses) Status(id agent.ID) agent.Status {
+	if st, ok := s[id]; ok {
+		return st
+	}
+	return agent.StatusStopped
 }
 
 // Timeline は task.TimelineDeleter のフェイク。

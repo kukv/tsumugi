@@ -317,3 +317,76 @@ func TestDeleteBranchIfMergedKeepsBase(t *testing.T) {
 		t.Fatal("base が消えた")
 	}
 }
+
+// worktreeOnBranchThenRemoveDir は feat/x の worktree を作り、コミットを 1 つ積んでから worktree のディレクトリを消す。
+func worktreeOnBranchThenRemoveDir(t *testing.T, clone fspath.Abs) fspath.Abs {
+	t.Helper()
+	g := New()
+	ctx := context.Background()
+	wt, err := fspath.NewAbs(filepath.Join(t.TempDir(), "wt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := g.AddDetachedWorktree(ctx, clone, wt, name(t, "main")); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.SwitchCreate(ctx, wt, name(t, "feat/x")); err != nil {
+		t.Fatal(err)
+	}
+	commitFile(t, wt.String(), "new.txt")
+	if err := os.RemoveAll(wt.String()); err != nil {
+		t.Fatal(err)
+	}
+	return wt
+}
+
+func TestBranchDirtinessWithoutWorktree(t *testing.T) {
+	_, clone := newOriginAndClone(t)
+	g := New()
+	ctx := context.Background()
+	worktreeOnBranchThenRemoveDir(t, clone)
+
+	d, err := g.BranchDirtiness(ctx, clone, name(t, "feat/x"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.Uncommitted == nil || len(d.Uncommitted) != 0 || d.Unpushed != 1 {
+		t.Fatalf("worktree が無くても未 push を数えるはず: %+v", d)
+	}
+
+	gitT(t, clone.String(), "push", "origin", "feat/x")
+	if d, err := g.BranchDirtiness(ctx, clone, name(t, "feat/x")); err != nil || !d.IsClean() {
+		t.Fatalf("push 後: %+v %v", d, err)
+	}
+
+	if d, err := g.BranchDirtiness(ctx, clone, name(t, "nope")); err != nil || !d.IsClean() {
+		t.Fatalf("ブランチが無ければ 0: %+v %v", d, err)
+	}
+}
+
+func TestPruneWorktreesThenDeleteBranch(t *testing.T) {
+	_, clone := newOriginAndClone(t)
+	g := New()
+	ctx := context.Background()
+	worktreeOnBranchThenRemoveDir(t, clone)
+	gitT(t, clone.String(), "push", "origin", "feat/x:main")
+	gitT(t, clone.String(), "fetch", "origin")
+
+	if err := g.PruneWorktrees(ctx, clone); err != nil {
+		t.Fatal(err)
+	}
+	// 登録が残っていると branch -D は断られる
+	ok, err := g.DeleteBranchIfMerged(ctx, clone, name(t, "feat/x"), name(t, "main"))
+	if err != nil || !ok {
+		t.Fatalf("got %v %v", ok, err)
+	}
+}
+
+func TestDeleteBranchIfMergedMissingBranch(t *testing.T) {
+	_, clone := newOriginAndClone(t)
+	// 前の Close がブランチを消したあとで失敗し、やり直したとき
+	ok, err := New().DeleteBranchIfMerged(context.Background(), clone, name(t, "gone"), name(t, "main"))
+	if err != nil || ok {
+		t.Fatalf("消し済みとして扱うはず: %v %v", ok, err)
+	}
+}
