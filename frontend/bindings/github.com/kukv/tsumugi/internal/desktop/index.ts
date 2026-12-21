@@ -13,6 +13,8 @@ export type {
     CreateTaskInput,
     ItemView,
     OptionView,
+    PromoteResultView,
+    PromoteTaskInput,
     QuestionView,
     RepoInput,
     SettingsView,

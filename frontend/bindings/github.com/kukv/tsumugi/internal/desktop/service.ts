@@ -61,6 +61,15 @@ export function OpenInTerminal(agentID: string): $CancellablePromise<void> {
     return $Call.ByID(2550321737, agentID);
 }
 
+/**
+ * PromoteTask はソロのタスクを、オーケストレーターのいるタスクに昇格する。足すリポは 0 個でもよい。
+ * 昇格できたら、オーケストレーターに引き継ぎと最初の指示(空なら送らない)を届ける。
+ * 引き継ぎを届けられなくても昇格は取り消せない(もう一度昇格できない)ので、エラーにせず、その旨を Warning に入れて成功で返す。
+ */
+export function PromoteTask($in: $models.PromoteTaskInput): $CancellablePromise<$models.PromoteResultView> {
+    return $Call.ByID(2651358515, $in);
+}
+
 export function RespondPermission(agentID: string, requestID: string, allow: boolean): $CancellablePromise<void> {
     return $Call.ByID(2449310540, agentID, requestID, allow);
 }
