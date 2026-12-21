@@ -1,9 +1,10 @@
-import { FolderPlus } from "lucide-react";
+import { FolderPlus, Plus } from "lucide-react";
 import { useState } from "react";
 import { type AgentView, errorMessage, type TaskView } from "../../api/client";
 import { Button } from "../../ui/Button";
 import { EmptyState } from "../../ui/EmptyState";
 import { ErrorState } from "../../ui/ErrorState";
+import { IconButton } from "../../ui/IconButton";
 import { Spinner } from "../../ui/Spinner";
 import { StatusDot } from "../../ui/StatusDot";
 import { TreeItem } from "../../ui/TreeItem";
@@ -14,13 +15,15 @@ type Props = {
   selectedAgentId: string | null;
   // タスクを押したときは、そのタスクの最初のエージェント(オーケストレーターのいるタスクならオーケストレーター、ソロなら唯一のエージェント)を選ぶ
   onSelect: (task: TaskView, agent: AgentView | null) => void;
+  // ソロのタスクの行の「＋」。そのタスクにオーケストレーターを付けるダイアログを開く
+  onAddAgent: (task: TaskView) => void;
   onNewTask: () => void;
   onNewWorkspace: () => void;
 };
 
 // 左のツリー。ワークスペース → タスク → エージェント。下に作るボタン。
 // オーケストレーターのいるタスクでは、Go が agents の先頭にオーケストレーターを置くので、その順に並べる
-export function WorkspaceTree({ selectedAgentId, onSelect, onNewTask, onNewWorkspace }: Props) {
+export function WorkspaceTree({ selectedAgentId, onSelect, onAddAgent, onNewTask, onNewWorkspace }: Props) {
   const tree = useTree();
   // たたんだワークスペースの名前。初めは全部開いておく
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
@@ -63,7 +66,21 @@ export function WorkspaceTree({ selectedAgentId, onSelect, onNewTask, onNewWorks
                 <ul className="m-0 flex list-none flex-col gap-1 p-0">
                   {ws.tasks.map((task) => (
                     <li key={task.id} className="flex flex-col gap-1">
-                      <TreeItem depth={1} label={task.name} onClick={() => onSelect(task, task.agents[0] ?? null)} />
+                      <TreeItem
+                        depth={1}
+                        label={task.name}
+                        onClick={() => onSelect(task, task.agents[0] ?? null)}
+                        action={
+                          task.solo ? (
+                            <IconButton
+                              size="sm"
+                              label="エージェントを追加"
+                              onClick={() => onAddAgent(task)}
+                              icon={<Plus aria-hidden="true" className="size-3.5" strokeWidth={2} />}
+                            />
+                          ) : undefined
+                        }
+                      />
                       <ul className="m-0 flex list-none flex-col gap-1 p-0">
                         {task.agents.map((agent) => (
                           <li key={agent.id}>

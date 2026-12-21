@@ -1,7 +1,9 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
+import { fakeApi } from "../testing/fakeApi";
 import { renderWithApi } from "../testing/render";
+import { samplePromotedTask, sampleTask, sampleTree } from "../testing/samples";
 import { Shell } from "./Shell";
 
 test("ツリーでエージェントを選ぶと会話が出る", async () => {
@@ -48,4 +50,29 @@ test("左端の列のワークスペースのボタンでツリーを閉じ、�
 
   await user.click(toggle);
   expect(await screen.findByRole("button", { name: /新しいタスク/ })).toBeTruthy();
+});
+
+test("ツリーの「エージェントを追加」から昇格すると、オーケストレーターの会話を開く", async () => {
+  const user = userEvent.setup();
+  // 昇格したあとは、ツリーを取り直すとオーケストレーターのいるタスクになる
+  let promoted = false;
+  const tree = async () =>
+    promoted
+      ? sampleTree.map((w) => ({ ...w, tasks: w.tasks.map((t) => (t.id === sampleTask.id ? samplePromotedTask : t)) }))
+      : sampleTree;
+  const promoteTask = async () => {
+    promoted = true;
+    return { task: samplePromotedTask, warning: "" };
+  };
+  renderWithApi(<Shell />, { api: fakeApi({ tree, promoteTask }) });
+
+  const row = (await screen.findByRole("button", { name: sampleTask.name })).closest("li");
+  if (!row) throw new Error("タスクの li がありません");
+  await user.click(within(row).getByRole("button", { name: "エージェントを追加" }));
+  const dialog = await screen.findByRole("dialog", { name: "エージェントを追加" });
+  await within(dialog).findByRole("checkbox", { name: "github.com/kukv/br-cluster" });
+  await user.click(within(dialog).getByRole("button", { name: "追加する" }));
+
+  expect(await screen.findByRole("heading", { name: "あなた ⇄ オーケストレーター" })).toBeTruthy();
+  expect(screen.queryByRole("dialog")).toBeNull();
 });

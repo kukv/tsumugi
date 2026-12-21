@@ -4,6 +4,7 @@ import { ConversationHeader, ConversationPane } from "../features/conversation/C
 import { SettingsDialog } from "../features/settings/SettingsDialog";
 import { CloseTaskDialog } from "../features/task/CloseTaskDialog";
 import { NewTaskDialog } from "../features/task/NewTaskDialog";
+import { PromoteTaskDialog } from "../features/task/PromoteTaskDialog";
 import { NewWorkspaceDialog } from "../features/workspace/NewWorkspaceDialog";
 import { useTree } from "../features/workspace/useTree";
 import { WorkspaceTree } from "../features/workspace/WorkspaceTree";
@@ -24,12 +25,15 @@ export function Shell() {
   const [selection, setSelection] = useState<Selection | null>(null);
   const [dialog, setDialog] = useState<OpenDialog>(null);
   const [closingTaskId, setClosingTaskId] = useState<string | null>(null);
+  const [promotingTaskId, setPromotingTaskId] = useState<string | null>(null);
   const [treeShown, setTreeShown] = useState(true);
 
   const tasks = (tree.data ?? []).flatMap((w) => w.tasks);
   const task = tasks.find((t) => t.id === selection?.taskId) ?? null;
   const agent = task?.agents.find((a) => a.id === selection?.agentId) ?? null;
   const closingTask = tasks.find((t) => t.id === closingTaskId) ?? null;
+  // 昇格の途中でツリーを取り直すとソロでなくなるが、終わるまでダイアログは出したままにする
+  const promotingTask = tasks.find((t) => t.id === promotingTaskId) ?? null;
 
   const closeDialog = (open: boolean) => {
     if (!open) setDialog(null);
@@ -63,6 +67,7 @@ export function Shell() {
           <WorkspaceTree
             selectedAgentId={agent?.id ?? null}
             onSelect={(t, a) => setSelection({ taskId: t.id, agentId: a?.id ?? null })}
+            onAddAgent={(t) => setPromotingTaskId(t.id)}
             onNewTask={() => setDialog("task")}
             onNewWorkspace={() => setDialog("workspace")}
           />
@@ -95,6 +100,14 @@ export function Shell() {
           if (!open) setClosingTaskId(null);
         }}
         onClosed={() => setSelection(null)}
+      />
+      <PromoteTaskDialog
+        task={promotingTask}
+        onOpenChange={(open) => {
+          if (!open) setPromotingTaskId(null);
+        }}
+        // 先頭がオーケストレーター。その会話を開く
+        onPromoted={(t) => setSelection({ taskId: t.id, agentId: t.agents[0]?.id ?? null })}
       />
     </div>
   );

@@ -508,3 +508,21 @@ export const sampleSettings: SettingsView = {
 
 // main.go が起動時に集める警告と同じ形の文
 export const sampleWarnings: string[] = ["動作を確認した Claude Code は 2.1.353 です（いまは 2.1.400）。動きが違うかもしれません。"];
+
+// sampleTask(ソロ)にオーケストレーターを付けたあと。Go と同じくオーケストレーターが先頭で、今のエージェントはそのまま配下に入る
+export const samplePromotedTask: TaskView = {
+  ...sampleTask,
+  solo: false,
+  agents: [
+    {
+      id: "00000000-0000-4000-8000-000000000208",
+      role: "orchestrator",
+      name: "orchestrator",
+      repo: "",
+      branch: "",
+      worktree: "/Users/me/dev/workspaces/home-lab/tasks/fix-zitadel-login",
+      status: "working",
+    },
+    sampleAgent,
+  ],
+};
