@@ -186,7 +186,7 @@ func run() error {
 		Width:  1280,
 		Height: 800,
 		Mac: application.MacWindow{
-			InvisibleTitleBarHeight: 50,
+			InvisibleTitleBarHeight: 52, // 画面上端の帯(frontend/src/app/TitleBar.tsx)の高さと揃える
 			Backdrop:                application.MacBackdropTranslucent,
 			TitleBar:                application.MacTitleBarHiddenInset,
 		},

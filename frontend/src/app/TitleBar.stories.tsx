@@ -1,0 +1,36 @@
+import type { Meta, StoryObj } from "@storybook/react-vite";
+import { ConversationHeader } from "../features/conversation/ConversationPane";
+import { sampleAgent, sampleTask } from "../testing/samples";
+import { withApi } from "../testing/StoryProviders";
+import { TitleBar } from "./TitleBar";
+
+// 左の 84px は信号ボタンの場所(Storybook では空いて見える)
+const meta: Meta<typeof TitleBar> = {
+  title: "app/TitleBar",
+  component: TitleBar,
+  args: { treeShown: true, onToggleTree: () => {} },
+  decorators: [withApi()],
+};
+export default meta;
+
+type Story = StoryObj<typeof TitleBar>;
+
+export const 会話を選んでいない: Story = {};
+
+export const 会話: Story = {
+  render: (args) => (
+    <TitleBar {...args}>
+      <ConversationHeader task={sampleTask} agent={sampleAgent} onCloseTask={() => {}} />
+    </TitleBar>
+  ),
+};
+
+export const ツリーを畳んだ: Story = { ...会話, args: { treeShown: false } };
+
+export const ターミナルで操作中: Story = {
+  render: (args) => (
+    <TitleBar {...args}>
+      <ConversationHeader task={sampleTask} agent={{ ...sampleAgent, status: "terminal" }} onCloseTask={() => {}} />
+    </TitleBar>
+  ),
+};

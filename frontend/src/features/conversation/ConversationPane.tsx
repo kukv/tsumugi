@@ -15,28 +15,33 @@ import { QuestionCard } from "./QuestionCard";
 import { useTimeline } from "./useTimeline";
 import { WorkGroup } from "./WorkGroup";
 
-type Props = {
+type HeaderProps = {
   task: TaskView;
   agent: AgentView;
   onCloseTask: () => void;
 };
 
-// 選んだエージェントとの会話。上にタスク名と操作、真ん中に時系列、下に入力欄
-export function ConversationPane({ task, agent, onCloseTask }: Props) {
-  const terminal = agent.status === "terminal";
+// 会話の見出し。タスク名と相手、右に操作。置き場所は窓の上端の帯(Shell が決める)
+export function ConversationHeader({ task, agent, onCloseTask }: HeaderProps) {
+  return (
+    <div className="flex min-w-0 flex-1 items-center gap-2.5">
+      <div className="flex min-w-0 flex-col">
+        <span className="truncate text-2xs text-ink-sub">{task.name}</span>
+        <h2 className="m-0 truncate text-ui font-bold">あなた ⇄ {agent.name}</h2>
+      </div>
+      <div className="flex-1" />
+      <AgentActions agent={agent} terminal={agent.status === "terminal"} />
+      <Button variant="ghost" onClick={onCloseTask}>
+        タスクを閉じる
+      </Button>
+    </div>
+  );
+}
+
+// 選んだエージェントとの会話。上に時系列、下に入力欄
+export function ConversationPane({ agent }: { agent: AgentView }) {
   return (
     <section aria-label="会話" className="flex min-h-0 flex-1 flex-col">
-      <header className="flex h-14 shrink-0 items-center gap-2.5 border-b border-line px-5">
-        <div className="flex min-w-0 flex-col">
-          <span className="truncate text-xs text-ink-sub">{task.name}</span>
-          <h2 className="m-0 truncate text-base font-bold">あなた ⇄ {agent.name}</h2>
-        </div>
-        <div className="flex-1" />
-        <AgentActions agent={agent} terminal={terminal} />
-        <Button variant="ghost" onClick={onCloseTask}>
-          タスクを閉じる
-        </Button>
-      </header>
       <Timeline agent={agent} />
       <Composer agent={agent} />
     </section>

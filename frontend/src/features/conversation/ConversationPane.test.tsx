@@ -4,12 +4,12 @@ import { expect, test, vi } from "vitest";
 import { fakeApi } from "../../testing/fakeApi";
 import { renderWithApi } from "../../testing/render";
 import { sampleAgent, sampleQuestion, sampleTask } from "../../testing/samples";
-import { ConversationPane } from "./ConversationPane";
+import { ConversationHeader, ConversationPane } from "./ConversationPane";
 
 test("⌘Enter で送信し、入力欄が空になる", async () => {
   const user = userEvent.setup();
   const send = vi.fn(async () => {});
-  renderWithApi(<ConversationPane task={sampleTask} agent={sampleAgent} onCloseTask={() => {}} />, {
+  renderWithApi(<ConversationPane agent={sampleAgent} />, {
     api: fakeApi({ send }),
   });
   const box = screen.getByRole("textbox", { name: "あなたとして zitadel-tf に送る" }) as HTMLTextAreaElement;
@@ -28,7 +28,7 @@ test("⌘Enter で送信し、入力欄が空になる", async () => {
 test("許可を押すと respondPermission(agentId, requestId, true)", async () => {
   const user = userEvent.setup();
   const respondPermission = vi.fn(async () => {});
-  renderWithApi(<ConversationPane task={sampleTask} agent={sampleAgent} onCloseTask={() => {}} />, {
+  renderWithApi(<ConversationPane agent={sampleAgent} />, {
     api: fakeApi({ respondPermission }),
   });
 
@@ -46,7 +46,7 @@ test("許可を押すと respondPermission(agentId, requestId, true)", async () 
 test("質問の項目は許可確認ではなく、答える欄で出す", async () => {
   const user = userEvent.setup();
   const answerQuestion = vi.fn(async () => {});
-  renderWithApi(<ConversationPane task={sampleTask} agent={sampleAgent} onCloseTask={() => {}} />, {
+  renderWithApi(<ConversationPane agent={sampleAgent} />, {
     api: fakeApi({ timeline: async () => [sampleQuestion], answerQuestion }),
   });
 
@@ -63,9 +63,15 @@ test("terminal のときは入力欄が無効で「アプリに戻す」が出�
   const user = userEvent.setup();
   const returnFromTerminal = vi.fn(async () => {});
   const agent = { ...sampleAgent, status: "terminal" };
-  renderWithApi(<ConversationPane task={sampleTask} agent={agent} onCloseTask={() => {}} />, {
-    api: fakeApi({ returnFromTerminal }),
-  });
+  renderWithApi(
+    <>
+      <ConversationHeader task={sampleTask} agent={agent} onCloseTask={() => {}} />
+      <ConversationPane agent={agent} />
+    </>,
+    {
+      api: fakeApi({ returnFromTerminal }),
+    },
+  );
 
   const box = screen.getByRole("textbox", { name: "あなたとして zitadel-tf に送る" }) as HTMLTextAreaElement;
   expect(box.disabled).toBe(true);

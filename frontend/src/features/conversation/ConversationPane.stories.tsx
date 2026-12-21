@@ -1,13 +1,13 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { failing, pending } from "../../testing/fakeApi";
-import { sampleAgent, sampleTask } from "../../testing/samples";
+import { sampleAgent } from "../../testing/samples";
 import { withApi } from "../../testing/StoryProviders";
 import { ConversationPane } from "./ConversationPane";
 
 const meta: Meta<typeof ConversationPane> = {
   title: "features/ConversationPane",
   component: ConversationPane,
-  args: { task: sampleTask, agent: sampleAgent, onCloseTask: () => {} },
+  args: { agent: sampleAgent },
   decorators: [
     (Story) => (
       <div className="flex h-svh flex-col">
@@ -32,7 +32,7 @@ export const 読み込み中: Story = { decorators: [withApi({ timeline: pending
 
 export const 読み込み失敗: Story = { decorators: [withApi({ timeline: failing })] };
 
-// 入力欄は無効で、「アプリに戻す」を出す
+// 入力欄は無効(「アプリに戻す」は見出しに出る。app/TitleBar で見る)
 export const ターミナルで操作中: Story = {
   args: { agent: { ...sampleAgent, status: "terminal" } },
   decorators: [withApi()],

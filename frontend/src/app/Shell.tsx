@@ -1,6 +1,6 @@
-import { LayoutGrid, Settings } from "lucide-react";
+import { Settings } from "lucide-react";
 import { useState } from "react";
-import { ConversationPane } from "../features/conversation/ConversationPane";
+import { ConversationHeader, ConversationPane } from "../features/conversation/ConversationPane";
 import { SettingsDialog } from "../features/settings/SettingsDialog";
 import { CloseTaskDialog } from "../features/task/CloseTaskDialog";
 import { NewTaskDialog } from "../features/task/NewTaskDialog";
@@ -9,6 +9,7 @@ import { useTree } from "../features/workspace/useTree";
 import { WorkspaceTree } from "../features/workspace/WorkspaceTree";
 import { EmptyState } from "../ui/EmptyState";
 import { IconButton } from "../ui/IconButton";
+import { TitleBar } from "./TitleBar";
 import { useAgentEvents } from "./useAgentEvents";
 import { WarningBanner } from "./WarningBanner";
 
@@ -16,7 +17,7 @@ import { WarningBanner } from "./WarningBanner";
 type Selection = { taskId: string; agentId: string | null };
 type OpenDialog = "task" | "workspace" | "settings" | null;
 
-// 画面全体の枠。左にメニュー列とツリー、中央に選んだ会話。何を出すかはここの state で決める
+// 画面全体の枠。上端に帯、その下の左にメニュー列とツリー、中央に選んだ会話。何を出すかはここの state で決める
 export function Shell() {
   useAgentEvents();
   const tree = useTree();
@@ -35,42 +36,45 @@ export function Shell() {
   };
 
   return (
-    <div className="flex h-full bg-ground">
-      <nav aria-label="メニュー" className="flex w-14 shrink-0 flex-col items-center gap-2 border-r border-line py-3">
-        <IconButton
-          label="ワークスペース"
-          aria-pressed={treeShown}
-          onClick={() => setTreeShown((v) => !v)}
-          icon={<LayoutGrid aria-hidden="true" className="size-5" strokeWidth={1.8} />}
-        />
-        <div className="flex-1" />
-        <IconButton
-          label="設定"
-          onClick={() => setDialog("settings")}
-          icon={<Settings aria-hidden="true" className="size-5" strokeWidth={1.8} />}
-        />
-      </nav>
-      {treeShown && (
-        <WorkspaceTree
-          selectedAgentId={agent?.id ?? null}
-          onSelect={(t, a) => setSelection({ taskId: t.id, agentId: a?.id ?? null })}
-          onNewTask={() => setDialog("task")}
-          onNewWorkspace={() => setDialog("workspace")}
-        />
-      )}
-      <main className="flex min-w-0 flex-1 flex-col">
-        <WarningBanner />
-        {task && agent ? (
-          <ConversationPane key={agent.id} task={task} agent={agent} onCloseTask={() => setClosingTaskId(task.id)} />
-        ) : (
-          <div className="flex flex-1 items-center justify-center p-6">
-            <EmptyState
-              title={task ? "このタスクにはエージェントがいません" : "タスクかエージェントを選んでください"}
-              description={task ? undefined : "左のツリーから選ぶと、ここに会話が出ます。"}
-            />
-          </div>
+    <div className="flex h-full flex-col bg-ground">
+      <TitleBar treeShown={treeShown} onToggleTree={() => setTreeShown((v) => !v)}>
+        {task && agent && (
+          <ConversationHeader task={task} agent={agent} onCloseTask={() => setClosingTaskId(task.id)} />
         )}
-      </main>
+      </TitleBar>
+      <div className="flex min-h-0 flex-1">
+        <nav
+          aria-label="メニュー"
+          className="flex w-14 shrink-0 flex-col items-center justify-end gap-2 border-r border-line py-3"
+        >
+          <IconButton
+            label="設定"
+            onClick={() => setDialog("settings")}
+            icon={<Settings aria-hidden="true" className="size-5" strokeWidth={1.8} />}
+          />
+        </nav>
+        {treeShown && (
+          <WorkspaceTree
+            selectedAgentId={agent?.id ?? null}
+            onSelect={(t, a) => setSelection({ taskId: t.id, agentId: a?.id ?? null })}
+            onNewTask={() => setDialog("task")}
+            onNewWorkspace={() => setDialog("workspace")}
+          />
+        )}
+        <main className="flex min-w-0 flex-1 flex-col">
+          <WarningBanner />
+          {task && agent ? (
+            <ConversationPane key={agent.id} agent={agent} />
+          ) : (
+            <div className="flex flex-1 items-center justify-center p-6">
+              <EmptyState
+                title={task ? "このタスクにはエージェントがいません" : "タスクかエージェントを選んでください"}
+                description={task ? undefined : "左のツリーから選ぶと、ここに会話が出ます。"}
+              />
+            </div>
+          )}
+        </main>
+      </div>
       <NewTaskDialog
         open={dialog === "task"}
         onOpenChange={closeDialog}
