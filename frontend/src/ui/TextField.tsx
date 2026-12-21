@@ -1,4 +1,4 @@
-import { type InputHTMLAttributes, useId } from "react";
+import { forwardRef, type InputHTMLAttributes, useId } from "react";
 import { cx } from "./cx";
 import { fieldClass, FieldFrame } from "./field";
 
@@ -9,7 +9,11 @@ type Props = InputHTMLAttributes<HTMLInputElement> & {
   hideLabel?: boolean;
 };
 
-export function TextField({ label, error, hint, hideLabel, className, id, onKeyDown, ...rest }: Props) {
+// React 18 は関数の部品の ref を props で渡さないので forwardRef で受ける(TextArea と同じ)
+export const TextField = forwardRef<HTMLInputElement, Props>(function TextField(
+  { label, error, hint, hideLabel, className, id, onKeyDown, ...rest },
+  ref,
+) {
   const autoId = useId();
   const inputId = id ?? autoId;
   const noteId = `${inputId}-note`;
@@ -18,6 +22,7 @@ export function TextField({ label, error, hint, hideLabel, className, id, onKeyD
     <FieldFrame label={label} htmlFor={inputId} noteId={noteId} error={error} hint={hint} hideLabel={hideLabel}>
       <input
         {...rest}
+        ref={ref}
         onKeyDown={(e) => {
           onKeyDown?.(e);
           // 変換確定の Enter でフォームを送らない(Safari は isComposing が偽で keyCode 229)
@@ -30,4 +35,4 @@ export function TextField({ label, error, hint, hideLabel, className, id, onKeyD
       />
     </FieldFrame>
   );
-}
+});

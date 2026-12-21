@@ -55,6 +55,8 @@ describe("createApi", () => {
       expect((error as ApiError).candidates).toEqual([]);
       // Go のエラー文(パス)を画面に出さない
       expect((error as ApiError).message).toBe("予期しないエラーが起きました");
+      // 元の拒否の値は調べるために cause に残す
+      expect((error as ApiError).cause).toBeInstanceOf(Call.RuntimeError);
     }
   });
 

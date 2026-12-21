@@ -1,0 +1,64 @@
+import type { ReactNode } from "react";
+import { cx } from "./cx";
+
+type Props = {
+  // 字下げの段(0 から 2)
+  depth: number;
+  label: string;
+  // 渡すと開閉の矢印を出し、aria-expanded を付ける
+  expanded?: boolean;
+  // 名前の前に置く印(状態の点など)
+  marker?: ReactNode;
+  // 右に添える短い文(状態の文言など)。読み上げの名前にも入る
+  note?: string;
+  // 注意を引く文にする(返事待ちなど)
+  noteTone?: "sub" | "waiting";
+  selected?: boolean;
+  // 見出しの行(ワークスペース)
+  heading?: boolean;
+  onClick: () => void;
+};
+
+// 段ごとの字下げ(ワークスペース → タスク → エージェント)
+const indents = ["pl-2", "pl-6", "pl-10"];
+
+// ツリーの 1 行。押すと開閉するか、その行を選ぶ
+export function TreeItem({
+  depth,
+  label,
+  expanded,
+  marker,
+  note,
+  noteTone = "sub",
+  selected = false,
+  heading = false,
+  onClick,
+}: Props) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-expanded={expanded}
+      aria-current={selected ? "true" : undefined}
+      className={cx(
+        indents[Math.min(depth, indents.length - 1)],
+        "flex h-[34px] w-full items-center gap-2 rounded-control pr-2 text-left text-ui hover:bg-ink/5 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent",
+        selected && "bg-selected hover:bg-selected",
+        heading ? "font-medium text-ink-sub" : "text-ink",
+      )}
+    >
+      <span aria-hidden="true" className="w-3 shrink-0 text-2xs text-idle">
+        {expanded === undefined ? "" : expanded ? "▼" : "▶"}
+      </span>
+      {marker}
+      <span className="min-w-0 truncate">{label}</span>
+      {/* 読み上げの名前が「名前 文言」になるよう間を空ける(flex なので見た目は変わらない) */}
+      {note && " "}
+      {note && (
+        <span className={cx("ml-auto shrink-0 text-2xs", noteTone === "waiting" ? "text-waiting" : "text-ink-sub")}>
+          {note}
+        </span>
+      )}
+    </button>
+  );
+}

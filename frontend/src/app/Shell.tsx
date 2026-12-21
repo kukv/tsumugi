@@ -1,0 +1,91 @@
+import { LayoutGrid, Settings } from "lucide-react";
+import { useState } from "react";
+import { ConversationPane } from "../features/conversation/ConversationPane";
+import { SettingsDialog } from "../features/settings/SettingsDialog";
+import { CloseTaskDialog } from "../features/task/CloseTaskDialog";
+import { NewTaskDialog } from "../features/task/NewTaskDialog";
+import { NewWorkspaceDialog } from "../features/workspace/NewWorkspaceDialog";
+import { useTree } from "../features/workspace/useTree";
+import { WorkspaceTree } from "../features/workspace/WorkspaceTree";
+import { EmptyState } from "../ui/EmptyState";
+import { IconButton } from "../ui/IconButton";
+import { useAgentEvents } from "./useAgentEvents";
+import { WarningBanner } from "./WarningBanner";
+
+// 選んでいるタスクとエージェント。中身はツリーのクエリから毎回引く(状態の変化を取りこぼさない)
+type Selection = { taskId: string; agentId: string | null };
+type OpenDialog = "task" | "workspace" | "settings" | null;
+
+// 画面全体の枠。左にメニュー列とツリー、中央に選んだ会話。何を出すかはここの state で決める
+export function Shell() {
+  useAgentEvents();
+  const tree = useTree();
+  const [selection, setSelection] = useState<Selection | null>(null);
+  const [dialog, setDialog] = useState<OpenDialog>(null);
+  const [closingTaskId, setClosingTaskId] = useState<string | null>(null);
+  const [treeShown, setTreeShown] = useState(true);
+
+  const tasks = (tree.data ?? []).flatMap((w) => w.tasks);
+  const task = tasks.find((t) => t.id === selection?.taskId) ?? null;
+  const agent = task?.agents.find((a) => a.id === selection?.agentId) ?? null;
+  const closingTask = tasks.find((t) => t.id === closingTaskId) ?? null;
+
+  const closeDialog = (open: boolean) => {
+    if (!open) setDialog(null);
+  };
+
+  return (
+    <div className="flex h-full bg-ground">
+      <nav aria-label="メニュー" className="flex w-14 shrink-0 flex-col items-center gap-2 border-r border-line py-3">
+        <IconButton
+          label="ワークスペース"
+          aria-pressed={treeShown}
+          onClick={() => setTreeShown((v) => !v)}
+          icon={<LayoutGrid aria-hidden="true" className="size-5" strokeWidth={1.8} />}
+        />
+        <div className="flex-1" />
+        <IconButton
+          label="設定"
+          onClick={() => setDialog("settings")}
+          icon={<Settings aria-hidden="true" className="size-5" strokeWidth={1.8} />}
+        />
+      </nav>
+      {treeShown && (
+        <WorkspaceTree
+          selectedAgentId={agent?.id ?? null}
+          onSelect={(t, a) => setSelection({ taskId: t.id, agentId: a?.id ?? null })}
+          onNewTask={() => setDialog("task")}
+          onNewWorkspace={() => setDialog("workspace")}
+        />
+      )}
+      <main className="flex min-w-0 flex-1 flex-col">
+        <WarningBanner />
+        {task && agent ? (
+          <ConversationPane key={agent.id} task={task} agent={agent} onCloseTask={() => setClosingTaskId(task.id)} />
+        ) : (
+          <div className="flex flex-1 items-center justify-center p-6">
+            <EmptyState
+              title={task ? "このタスクにはエージェントがいません" : "タスクかエージェントを選んでください"}
+              description={task ? undefined : "左のツリーから選ぶと、ここに会話が出ます。"}
+            />
+          </div>
+        )}
+      </main>
+      <NewTaskDialog
+        open={dialog === "task"}
+        onOpenChange={closeDialog}
+        workspace={task?.workspace}
+        onCreated={(t) => setSelection({ taskId: t.id, agentId: t.agents[0]?.id ?? null })}
+      />
+      <NewWorkspaceDialog open={dialog === "workspace"} onOpenChange={closeDialog} />
+      <SettingsDialog open={dialog === "settings"} onOpenChange={closeDialog} />
+      <CloseTaskDialog
+        task={closingTask}
+        onOpenChange={(open) => {
+          if (!open) setClosingTaskId(null);
+        }}
+        onClosed={() => setSelection(null)}
+      />
+    </div>
+  );
+}

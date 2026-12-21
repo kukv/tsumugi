@@ -14,6 +14,12 @@
   --color-working: #5aa9ff;
   --color-waiting: #f5a524;
   --color-idle: #8b949e;
+  /* 許可確認のカードの地(枠は waiting を薄くして使う) */
+  --color-waiting-soft: #1f1a10;
+  /* 会話の相手(エージェント)の名前と頭文字 */
+  --color-agent: #9ecbff;
+  /* ツリーで選んでいる行 */
+  --color-selected: #1e2630;
   /* 危険は字の色と地の色を組で使う */
   --color-danger: #ffb3b3;
   --color-danger-soft: #2a1517;
@@ -41,6 +47,13 @@
 @layer base {
   :root {
     color-scheme: dark;
+  }
+
+  /* 画面を窓いっぱいに広げる(シェルが h-full で高さを取る) */
+  html,
+  body,
+  #root {
+    height: 100%;
   }
 
   body {

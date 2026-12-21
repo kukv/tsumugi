@@ -13,17 +13,26 @@ export type BlockerView = Omit<Gen.BlockerView, "uncommitted"> & { uncommitted: 
 
 const internalMessage = "予期しないエラーが起きました";
 
-// Go の MarshalError が返した { code, message, candidates? } を持つエラー
+// Go の MarshalError が返した { code, message, candidates? } を持つエラー。
+// cause は調べるときのために元の拒否の値を持つ(画面には出さない)
 export class ApiError extends Error {
   readonly code: string;
   readonly candidates: string[];
+  // lib が ES2020 なので Error の cause が型に無い。自分で持つ
+  readonly cause?: unknown;
 
-  constructor(code: string, message: string, candidates: string[] = []) {
+  constructor(code: string, message: string, candidates: string[] = [], cause?: unknown) {
     super(message);
     this.name = "ApiError";
     this.code = code;
     this.candidates = candidates;
+    this.cause = cause;
   }
+}
+
+// 画面に出すエラーの文。ApiError なら Go の MarshalError が返した文、それ以外は決まった文にする
+export function errorMessage(e: unknown): string {
+  return e instanceof ApiError ? e.message : internalMessage;
 }
 
 export interface Api {
@@ -53,7 +62,7 @@ function isRecord(v: unknown): v is Record<string, unknown> {
 function toApiError(e: unknown): ApiError {
   const cause = isRecord(e) ? e.cause : undefined;
   if (!isRecord(cause) || typeof cause.code !== "string" || typeof cause.message !== "string") {
-    return new ApiError("internal", internalMessage);
+    return new ApiError("internal", internalMessage, [], e);
   }
   const candidates = Array.isArray(cause.candidates)
     ? cause.candidates.filter((c): c is string => typeof c === "string")

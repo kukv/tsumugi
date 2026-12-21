@@ -1,5 +1,13 @@
+import { NoticeHost } from "./app/NoticeHost";
+import { Shell } from "./app/Shell";
+
 function App() {
-  return <h1>tsumugi</h1>
+  return (
+    <>
+      <Shell />
+      <NoticeHost />
+    </>
+  );
 }
 
-export default App
+export default App;

@@ -1,0 +1,41 @@
+import { describe, expect, it } from "vitest";
+import { inputHead, inputPretty, workSummary } from "./summary";
+
+describe("inputHead", () => {
+  it("JSON の最初の文字列の値を頭にする", () => {
+    expect(inputHead('{"command":"rg redirect_uris -n","description":"探す"}')).toBe("rg redirect_uris -n");
+    expect(inputHead('{"limit":3,"file_path":"main.tf"}')).toBe("main.tf");
+  });
+
+  it("読めないか形が違えば元の文字列のまま", () => {
+    expect(inputHead("")).toBe("");
+    expect(inputHead("not json")).toBe("not json");
+    expect(inputHead("null")).toBe("null");
+    expect(inputHead('"just a string"')).toBe('"just a string"');
+    expect(inputHead('{"n":1}')).toBe('{"n":1}');
+  });
+
+  it("改行は空白にし、長いものは切る", () => {
+    expect(inputHead('{"command":"a\\nb"}')).toBe("a b");
+    expect(inputHead(JSON.stringify({ command: "x".repeat(100) }))).toBe(`${"x".repeat(60)}…`);
+  });
+});
+
+describe("workSummary", () => {
+  it("道具の名前と入力の頭を ・ でつなぐ", () => {
+    expect(
+      workSummary([
+        { id: "1", name: "Bash", input: '{"command":"rg redirect_uris"}', output: "", isError: false, done: true },
+        { id: "2", name: "Edit", input: '{"file_path":"main.tf"}', output: "", isError: false, done: true },
+        { id: "3", name: "TodoWrite", input: "{}", output: "", isError: false, done: false },
+      ]),
+    ).toBe("Bash rg redirect_uris ・ Edit main.tf ・ TodoWrite {}");
+  });
+});
+
+describe("inputPretty", () => {
+  it("JSON は字下げし、読めなければそのまま", () => {
+    expect(inputPretty('{"command":"git push","timeout":5}')).toBe('{\n  "command": "git push",\n  "timeout": 5\n}');
+    expect(inputPretty("not json")).toBe("not json");
+  });
+});
