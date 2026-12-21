@@ -217,17 +217,19 @@ func (s *Service) Close(ctx context.Context, id task.ID) error {
 			return ErrAgentInTerminal
 		}
 	}
-	d, err := s.dirtiness(ctx, t)
-	if err != nil {
-		return err
-	}
-	if err := t.RequireClosable(d); err != nil {
+	if err := s.requireClosable(ctx, t); err != nil {
 		return err
 	}
 	for _, a := range t.Agents {
 		if err := s.d.Stopper.Stop(ctx, a.ID); err != nil {
 			return err
 		}
+	}
+	// 止まる直前にエージェントが書いたファイルを force で消さないよう、止めてからもう一度確かめる
+	if err := s.requireClosable(ctx, t); err != nil {
+		return err
+	}
+	for _, a := range t.Agents {
 		if err := s.removeWorktree(ctx, a); err != nil {
 			return err
 		}
@@ -251,7 +253,16 @@ func (s *Service) Close(ctx context.Context, id task.ID) error {
 	return nil
 }
 
-// removeWorktree は worktree を消す。RequireClosable を通ったあとなので、サブモジュールがあっても消せるよう force で消す。
+// requireClosable は今の未コミット・未 push を調べ、あれば ErrConflict を返す。
+func (s *Service) requireClosable(ctx context.Context, t task.Task) error {
+	d, err := s.dirtiness(ctx, t)
+	if err != nil {
+		return err
+	}
+	return t.RequireClosable(d)
+}
+
+// removeWorktree は worktree を消す。止めたあとの RequireClosable を通ったあとなので、サブモジュールがあっても消せるよう force で消す。
 // ディレクトリがすでに無ければ、残った登録を prune で消す(登録が残るとブランチを消せないため)。
 func (s *Service) removeWorktree(ctx context.Context, a agent.Agent) error {
 	present, err := s.d.Dirs.Exists(ctx, a.Worktree)

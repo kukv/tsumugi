@@ -235,10 +235,15 @@ func (g *Git) DeleteBranchIfMerged(context.Context, fspath.Abs, branch.Name, bra
 // Stopper は task.Stopper のフェイク。
 type Stopper struct {
 	Stopped []agent.ID
+	// OnStop は止めるときに呼ぶ(止まる直前にエージェントがファイルを書いた、を再現する)。
+	OnStop func(id agent.ID)
 }
 
 func (s *Stopper) Stop(_ context.Context, id agent.ID) error {
 	s.Stopped = append(s.Stopped, id)
+	if s.OnStop != nil {
+		s.OnStop(id)
+	}
 	return nil
 }
 

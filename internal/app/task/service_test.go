@@ -207,12 +207,13 @@ func TestCloseClean(t *testing.T) {
 	if err := e.svc.Close(context.Background(), tk.ID); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"Dirtiness", "RemoveWorktree", "DeleteBranchIfMerged"}
+	// 止めたあとにもう一度確かめてから消す
+	want := []string{"Dirtiness", "Dirtiness", "RemoveWorktree", "DeleteBranchIfMerged"}
 	if !slices.Equal(e.git.Methods(), want) {
 		t.Fatalf("calls = %v, want %v", e.git.Methods(), want)
 	}
 	// 閉じられると確かめたあとなので、サブモジュールがあっても消せるよう force で消す
-	if !e.git.Calls[1].Force {
+	if !e.git.Calls[2].Force {
 		t.Fatal("RemoveWorktree は force のはず")
 	}
 	id := tk.Agents[0].ID
@@ -259,7 +260,7 @@ func TestCloseAfterWorktreeRemoved(t *testing.T) {
 	if err := e.svc.Close(context.Background(), tk.ID); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"BranchDirtiness", "PruneWorktrees", "DeleteBranchIfMerged"}
+	want := []string{"BranchDirtiness", "BranchDirtiness", "PruneWorktrees", "DeleteBranchIfMerged"}
 	if !slices.Equal(e.git.Methods(), want) {
 		t.Fatalf("calls = %v, want %v", e.git.Methods(), want)
 	}
@@ -370,5 +371,22 @@ func TestCreateSaveFailure(t *testing.T) {
 	}
 	if len(e.dirs.Removed) != 1 || e.dirs.Removed[0].String() != "/ws/alpha/tasks/fix-login" {
 		t.Fatalf("removed = %v", e.dirs.Removed)
+	}
+}
+
+func TestCloseDirtiedWhileStopping(t *testing.T) {
+	e := newEnv(t)
+	tk := createdTask(t, e)
+	// 止まる直前にエージェントがファイルを書いた
+	e.stopper.OnStop = func(agent.ID) {
+		e.git.Dirt[tk.Agents[0].Worktree] = task.Dirtiness{Uncommitted: []string{"?? late.txt"}}
+	}
+
+	err := e.svc.Close(context.Background(), tk.ID)
+	if !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("err = %v", err)
+	}
+	if slices.Contains(e.git.Methods(), "RemoveWorktree") || len(e.dirs.Removed) != 0 || len(e.tasks.Items) != 1 {
+		t.Fatalf("書いたばかりのファイルごと消した: calls=%v removed=%v tasks=%v", e.git.Methods(), e.dirs.Removed, e.tasks.Items)
 	}
 }
