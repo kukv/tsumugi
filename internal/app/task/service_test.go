@@ -47,7 +47,7 @@ func newEnv(t *testing.T) *env {
 	dirs := tasktest.NewDirs()
 	e := &env{
 		tasks:    &tasktest.Repository{},
-		git:      &tasktest.Git{Dirs: dirs, Default: must(branch.NewName("main")), Errs: map[string]error{}, Existing: map[branch.Name]bool{}, Dirt: map[fspath.Abs]task.Dirtiness{}, BranchDirt: map[branch.Name]task.Dirtiness{}},
+		git:      &tasktest.Git{Dirs: dirs, Default: must(branch.NewName("main")), Errs: map[string]error{}, Branches: map[tasktest.Ref]bool{}, Dirt: map[fspath.Abs]task.Dirtiness{}, BranchDirt: map[branch.Name]task.Dirtiness{}},
 		dirs:     dirs,
 		stopper:  &tasktest.Stopper{},
 		timeline: &tasktest.Timeline{},
@@ -184,15 +184,30 @@ func TestCreateFetchFailureListsRepos(t *testing.T) {
 	if !errors.As(err, &ff) || !errors.Is(err, domain.ErrConflict) {
 		t.Fatalf("err = %v, want *FetchFailedError", err)
 	}
-	if !slices.Equal(ff.Repos, []repo.Path{e.in.Repos[0].Repo, e.in.Repos[2].Repo}) {
-		t.Fatalf("repos = %v", ff.Repos)
+	if !slices.Equal(ff.Repos, []repo.Path{e.in.Repos[0].Repo, e.in.Repos[2].Repo}) || len(ff.Causes) != 2 {
+		t.Fatalf("repos = %v causes = %v", ff.Repos, ff.Causes)
 	}
-	if want := "次のリポを取得できませんでした: github.com/kukv/br-cluster, github.com/kukv/tsumugi"; err.Error() != want {
+	// 理由が分かるよう、リポごとに git の失敗の文を添える
+	if want := "次のリポを取得できませんでした: github.com/kukv/br-cluster（network）, github.com/kukv/tsumugi（network）"; err.Error() != want {
 		t.Fatalf("message = %q, want %q", err.Error(), want)
 	}
 	// 失敗したリポを全部集めてから返し、何も作らない
 	if !slices.Equal(e.git.Methods(), []string{"Fetch", "Fetch", "Fetch"}) || len(e.tasks.Items) != 0 {
 		t.Fatalf("calls=%v saved=%v", e.git.Methods(), e.tasks.Items)
+	}
+}
+
+func TestCreateFetchCancelled(t *testing.T) {
+	e := newEnv(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	e.git.Errs["Fetch"] = context.Canceled
+
+	_, err := e.svc.Create(ctx, e.in)
+	// 取り消しは利用者に見せる失敗ではないので、そのまま返す
+	var ff *apptask.FetchFailedError
+	if !errors.Is(err, context.Canceled) || errors.As(err, &ff) || errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("err = %v, want context.Canceled", err)
 	}
 }
 
@@ -226,12 +241,8 @@ func TestCreateNeedBaseNamesRepo(t *testing.T) {
 func TestCreateOrchestratedBranchExistsInOneRepo(t *testing.T) {
 	e := newEnv(t)
 	e.in.Repos = choices("github.com/kukv/br-cluster", "github.com/kukv/structure")
-	e.git.Fail = func(c tasktest.Call) error {
-		if c.Method == "BranchExists" && c.RepoDir.String() == "/ghq/github.com/kukv/structure" {
-			e.git.Existing[c.Branch] = true // 2 つ目のリポにだけある
-		}
-		return nil
-	}
+	// 2 つ目のリポにだけある
+	e.git.Branches[tasktest.Ref{RepoDir: abs("/ghq/github.com/kukv/structure"), Branch: e.in.Name}] = true
 	if _, err := e.svc.Create(context.Background(), e.in); !errors.Is(err, domain.ErrConflict) {
 		t.Fatalf("err = %v", err)
 	}
@@ -299,7 +310,7 @@ func TestCreateNameWithSlash(t *testing.T) {
 
 func TestCreateBranchExists(t *testing.T) {
 	e := newEnv(t)
-	e.git.Existing[e.in.Name] = true
+	e.git.Branches[tasktest.Ref{RepoDir: abs("/ghq/github.com/kukv/tsumugi"), Branch: e.in.Name}] = true
 	_, err := e.svc.Create(context.Background(), e.in)
 	if !errors.Is(err, domain.ErrConflict) {
 		t.Fatalf("err = %v", err)
@@ -671,5 +682,27 @@ func TestCloseOrchestratedIdleCheckoutRemoved(t *testing.T) {
 	}
 	if len(e.tasks.Items) != 0 {
 		t.Fatalf("tasks = %v", e.tasks.Items)
+	}
+}
+
+func TestCloseRetireFailureReinstatesAll(t *testing.T) {
+	e := newEnv(t)
+	tk := orchestratedTask(t, e)
+	a := spawn(t, e, tk.ID, "br-cluster")
+	e.git.Calls = nil
+	boom := errors.New("stop failed")
+	e.stopper.RetireErrs = map[agent.ID]error{a.ID: boom}
+	members := []agent.ID{tk.Orchestrator.ID, a.ID}
+
+	if err := e.svc.Close(context.Background(), tk.ID); !errors.Is(err, boom) {
+		t.Fatalf("err = %v", err)
+	}
+	// 止められなかったので閉じるのをやめ、先に Retire したオーケストレーターも含めて全員を戻す
+	if !slices.Equal(e.stopper.Retired, members) || !slices.Equal(e.stopper.Reinstated, members) {
+		t.Fatalf("retired=%v reinstated=%v", e.stopper.Retired, e.stopper.Reinstated)
+	}
+	// 止めたあとの確認にも進まない
+	if !slices.Equal(e.git.Methods(), []string{"Dirtiness", "Dirtiness"}) || len(e.dirs.Removed) != 0 || len(e.tasks.Items) != 1 {
+		t.Fatalf("calls=%v removed=%v tasks=%v", e.git.Methods(), e.dirs.Removed, e.tasks.Items)
 	}
 }

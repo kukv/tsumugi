@@ -190,6 +190,40 @@ func TestWorktreeAddAndSwitch(t *testing.T) {
 	}
 }
 
+func TestDetachThenDeleteBranch(t *testing.T) {
+	_, clone := newOriginAndClone(t)
+	g := New()
+	ctx := context.Background()
+	wt, err := fspath.NewAbs(filepath.Join(t.TempDir(), "wt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := g.AddDetachedWorktree(ctx, clone, wt, name(t, "main")); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.SwitchCreate(ctx, wt, name(t, "feat/x")); err != nil {
+		t.Fatal(err)
+	}
+
+	// 作ったばかりのブランチから、origin/<base> の detached に戻す
+	if err := g.Detach(ctx, wt, name(t, "main")); err != nil {
+		t.Fatal(err)
+	}
+	if got := gitT(t, wt.String(), "branch", "--show-current"); got != "" {
+		t.Fatalf("detached のはずが %q", got)
+	}
+	if head, want := gitT(t, wt.String(), "rev-parse", "HEAD"), gitT(t, clone.String(), "rev-parse", "origin/main"); head != want {
+		t.Fatalf("HEAD = %s, want origin/main %s", head, want)
+	}
+	// どの worktree も使っていないので消せ、同じ名前でもう一度作れる
+	if ok, err := g.DeleteBranchIfMerged(ctx, clone, name(t, "feat/x"), name(t, "main")); err != nil || !ok {
+		t.Fatalf("delete: %v %v", ok, err)
+	}
+	if err := g.SwitchCreate(ctx, wt, name(t, "feat/x")); err != nil {
+		t.Fatalf("作り直し: %v", err)
+	}
+}
+
 func TestDirtiness(t *testing.T) {
 	_, clone := newOriginAndClone(t)
 	g := New()

@@ -148,11 +148,18 @@ type Call struct {
 	Method  string
 	RepoDir fspath.Abs
 	Path    fspath.Abs  // worktree のパス
-	Branch  branch.Name // BranchExists・SwitchCreate のブランチ、AddDetachedWorktree の base
+	Branch  branch.Name // BranchExists・SwitchCreate・DeleteBranchIfMerged のブランチ、AddDetachedWorktree・Detach の base
 	Force   bool        // RemoveWorktree の force
 }
 
+// Ref はリポの中のブランチ。
+type Ref struct {
+	RepoDir fspath.Abs
+	Branch  branch.Name
+}
+
 // Git は task.Git のフェイク。呼び出しを順に記録し、メソッドごとに返すエラーを差し替えられる。
+// ブランチはリポごとに持ち、本物の git と同じく、あるブランチは作れず、worktree で使っているブランチは消せない。
 type Git struct {
 	// Dirs は worktree の有無を持つ。AddDetachedWorktree が worktree と親のタスクのディレクトリを「ある」ことにし、
 	// RemoveWorktree が worktree を消す。必ず渡す。
@@ -164,12 +171,25 @@ type Git struct {
 	// Fail は呼び出しごとに返すエラーを決める(リポや回数で変えたいとき)。nil を返せば Errs を見る。
 	Fail func(c Call) error
 
-	Default  branch.Name   // DefaultBranch の結果。ゼロ値なら ErrNotFound
-	Remote   []branch.Name // RemoteBranches の結果
-	Existing map[branch.Name]bool
+	Default branch.Name   // DefaultBranch の結果。ゼロ値なら ErrNotFound
+	Remote  []branch.Name // RemoteBranches の結果
+	// Branches はリポごとにあるブランチ(ローカルかリモート)。SwitchCreate が足し、DeleteBranchIfMerged が消す。
+	Branches map[Ref]bool
 	Dirt     map[fspath.Abs]task.Dirtiness
 	// BranchDirt は worktree が無いときの BranchDirtiness の結果。
 	BranchDirt map[branch.Name]task.Dirtiness
+
+	// heads は worktree ごとの本体と今のブランチ(ゼロ値なら detached)。
+	heads map[fspath.Abs]Ref
+}
+
+func (g *Git) init() {
+	if g.Branches == nil {
+		g.Branches = map[Ref]bool{}
+	}
+	if g.heads == nil {
+		g.heads = map[fspath.Abs]Ref{}
+	}
 }
 
 func (g *Git) record(c Call) error {
@@ -227,7 +247,7 @@ func (g *Git) BranchExists(_ context.Context, repoDir fspath.Abs, b branch.Name)
 	if err := g.record(Call{Method: "BranchExists", RepoDir: repoDir, Branch: b}); err != nil {
 		return false, err
 	}
-	return g.Existing[b], nil
+	return g.Branches[Ref{RepoDir: repoDir, Branch: b}], nil
 }
 
 func (g *Git) AddDetachedWorktree(_ context.Context, repoDir, path fspath.Abs, base branch.Name) error {
@@ -241,11 +261,41 @@ func (g *Git) AddDetachedWorktree(_ context.Context, repoDir, path fspath.Abs, b
 	}
 	g.Dirs.Present[parent] = true
 	g.Dirs.Present[path] = true
+	g.init()
+	g.heads[path] = Ref{RepoDir: repoDir}
 	return nil
 }
 
+// SwitchCreate は本物の git と同じく、worktree が無いか、同じ名前のブランチがあれば失敗する。
 func (g *Git) SwitchCreate(_ context.Context, worktree fspath.Abs, b branch.Name) error {
-	return g.record(Call{Method: "SwitchCreate", Path: worktree, Branch: b})
+	if err := g.record(Call{Method: "SwitchCreate", Path: worktree, Branch: b}); err != nil {
+		return err
+	}
+	g.init()
+	h, ok := g.heads[worktree]
+	if !ok {
+		return fmt.Errorf("tasktest: worktree がない: %s", worktree)
+	}
+	ref := Ref{RepoDir: h.RepoDir, Branch: b}
+	if g.Branches[ref] {
+		return fmt.Errorf("tasktest: ブランチ %s はもうある", b)
+	}
+	g.Branches[ref] = true
+	g.heads[worktree] = ref
+	return nil
+}
+
+func (g *Git) Detach(_ context.Context, worktree fspath.Abs, base branch.Name) error {
+	if err := g.record(Call{Method: "Detach", Path: worktree, Branch: base}); err != nil {
+		return err
+	}
+	g.init()
+	h, ok := g.heads[worktree]
+	if !ok {
+		return fmt.Errorf("tasktest: worktree がない: %s", worktree)
+	}
+	g.heads[worktree] = Ref{RepoDir: h.RepoDir}
+	return nil
 }
 
 // Dirtiness は worktree が無ければ、本物の git と同じく失敗する。
@@ -275,18 +325,44 @@ func (g *Git) RemoveWorktree(_ context.Context, repoDir, path fspath.Abs, force 
 		return fmt.Errorf("tasktest: worktree がない: %s", path)
 	}
 	delete(g.Dirs.Present, path)
+	delete(g.heads, path)
 	return nil
 }
 
+// PruneWorktrees はディレクトリが無くなった worktree の登録を消す。
 func (g *Git) PruneWorktrees(_ context.Context, repoDir fspath.Abs) error {
-	return g.record(Call{Method: "PruneWorktrees", RepoDir: repoDir})
+	if err := g.record(Call{Method: "PruneWorktrees", RepoDir: repoDir}); err != nil {
+		return err
+	}
+	for path, h := range g.heads {
+		if h.RepoDir == repoDir && !g.Dirs.Present[path] {
+			delete(g.heads, path)
+		}
+	}
+	return nil
 }
 
+// DeleteBranchIfMerged はいつも取り込み済みとして消す。無ければ (false, nil)、worktree で使っていれば本物と同じく失敗する。
 func (g *Git) DeleteBranchIfMerged(_ context.Context, repoDir fspath.Abs, b, _ branch.Name) (bool, error) {
 	if err := g.record(Call{Method: "DeleteBranchIfMerged", RepoDir: repoDir, Branch: b}); err != nil {
 		return false, err
 	}
+	ref := Ref{RepoDir: repoDir, Branch: b}
+	if !g.Branches[ref] {
+		return false, nil
+	}
+	for path, h := range g.heads {
+		if h == ref {
+			return false, fmt.Errorf("tasktest: ブランチ %s は worktree %s で使っている", b, path)
+		}
+	}
+	delete(g.Branches, ref)
 	return true, nil
+}
+
+// HasBranch は repoDir に b があるかを返す。
+func (g *Git) HasBranch(repoDir fspath.Abs, b branch.Name) bool {
+	return g.Branches[Ref{RepoDir: repoDir, Branch: b}]
 }
 
 // Stopper は task.Stopper のフェイク。
@@ -294,6 +370,8 @@ type Stopper struct {
 	Stopped    []agent.ID
 	Retired    []agent.ID
 	Reinstated []agent.ID
+	// RetireErrs は Retire が ID ごとに返すエラー(止めるのに失敗した、を再現する)。
+	RetireErrs map[agent.ID]error
 	// OnStop は止めるとき(Stop と Retire)に呼ぶ(止まる直前にエージェントがファイルを書いた、を再現する)。
 	OnStop func(id agent.ID)
 }
@@ -311,7 +389,7 @@ func (s *Stopper) Retire(_ context.Context, id agent.ID) error {
 	if s.OnStop != nil {
 		s.OnStop(id)
 	}
-	return nil
+	return s.RetireErrs[id]
 }
 
 func (s *Stopper) Reinstate(id agent.ID) {

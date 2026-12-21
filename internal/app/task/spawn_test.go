@@ -88,7 +88,7 @@ func TestSpawnBranchExists(t *testing.T) {
 	tk := orchestratedTask(t, e)
 	spawn(t, e, tk.ID, "br-cluster")
 	e.git.Calls = nil
-	e.git.Existing[must(branch.NewName("fix-login-2"))] = true
+	e.git.Branches[tasktest.Ref{RepoDir: abs("/ghq/github.com/kukv/br-cluster"), Branch: must(branch.NewName("fix-login-2"))}] = true
 
 	if _, err := e.svc.Spawn(context.Background(), tk.ID, "br-cluster"); !errors.Is(err, domain.ErrConflict) {
 		t.Fatalf("err = %v", err)
@@ -101,35 +101,72 @@ func TestSpawnBranchExists(t *testing.T) {
 	}
 }
 
+func TestSpawnRollsBackReusedCheckoutOnSaveFailure(t *testing.T) {
+	e := newEnv(t)
+	tk := orchestratedTask(t, e)
+	repoDir := abs("/ghq/github.com/kukv/br-cluster")
+	checkout := abs("/ws/alpha/tasks/fix-login/br-cluster")
+	e.tasks.UpdateErr = errors.New("update failed")
+
+	if _, err := e.svc.Spawn(context.Background(), tk.ID, "br-cluster"); !errors.Is(err, e.tasks.UpdateErr) {
+		t.Fatalf("err = %v", err)
+	}
+	// チェックアウトは消さず、origin/<base> の detached に戻してから、作ったブランチを消す
+	want := []string{"SwitchCreate", "Detach", "DeleteBranchIfMerged"}
+	if !slices.Equal(e.git.Methods(), want) {
+		t.Fatalf("calls = %v, want %v", e.git.Methods(), want)
+	}
+	if d := e.git.Calls[1]; d.Path != checkout || d.Branch.String() != "main" {
+		t.Fatalf("Detach = %+v", d)
+	}
+	if del := e.git.Calls[2]; del.RepoDir != repoDir || del.Branch != tk.Name {
+		t.Fatalf("DeleteBranchIfMerged = %+v", del)
+	}
+	if e.git.HasBranch(repoDir, tk.Name) || !e.dirs.Present[checkout] || len(e.pub.Events()) != 0 {
+		t.Fatalf("branch=%v present=%v events=%v", e.git.HasBranch(repoDir, tk.Name), e.dirs.Present[checkout], e.pub.Events())
+	}
+
+	// 元の形に戻ったので、やり直せば同じチェックアウトを使える
+	e.tasks.UpdateErr = nil
+	if a := spawn(t, e, tk.ID, "br-cluster"); a.Worktree != checkout || a.Branch != tk.Name {
+		t.Fatalf("agent = %+v", a)
+	}
+}
+
 func TestSpawnCleansUpNewWorktreeOnSaveFailure(t *testing.T) {
 	e := newEnv(t)
 	tk := orchestratedTask(t, e)
-	boom := errors.New("update failed")
-
-	// 使い回したチェックアウトは消さない
-	e.tasks.UpdateErr = boom
-	if _, err := e.svc.Spawn(context.Background(), tk.ID, "br-cluster"); !errors.Is(err, boom) {
-		t.Fatalf("1 回目: err = %v", err)
-	}
-	if slices.Contains(e.git.Methods(), "RemoveWorktree") || len(e.pub.Events()) != 0 {
-		t.Fatalf("calls=%v events=%v", e.git.Methods(), e.pub.Events())
-	}
-
-	e.tasks.UpdateErr = nil
 	spawn(t, e, tk.ID, "br-cluster")
 	e.git.Calls = nil
-	e.tasks.UpdateErr = boom
-	if _, err := e.svc.Spawn(context.Background(), tk.ID, "br-cluster"); !errors.Is(err, boom) {
-		t.Fatalf("2 回目: err = %v", err)
+	repoDir := abs("/ghq/github.com/kukv/br-cluster")
+	br2 := must(branch.NewName("fix-login-2"))
+	e.tasks.UpdateErr = errors.New("update failed")
+
+	if _, err := e.svc.Spawn(context.Background(), tk.ID, "br-cluster"); !errors.Is(err, e.tasks.UpdateErr) {
+		t.Fatalf("err = %v", err)
 	}
-	// 新しく作った worktree だけを消す
-	rm := e.git.Called("RemoveWorktree")
-	if len(rm) != 1 || rm[0].Path.String() != "/ws/alpha/tasks/fix-login/br-cluster-2" ||
-		rm[0].RepoDir.String() != "/ghq/github.com/kukv/br-cluster" || !rm[0].Force {
+	// 新しく作った worktree とブランチだけを消す(使い回したチェックアウトには触れない)
+	want := []string{"BranchExists", "AddDetachedWorktree", "SwitchCreate", "RemoveWorktree", "DeleteBranchIfMerged"}
+	if !slices.Equal(e.git.Methods(), want) {
+		t.Fatalf("calls = %v, want %v", e.git.Methods(), want)
+	}
+	if rm := e.git.Calls[3]; rm.Path.String() != "/ws/alpha/tasks/fix-login/br-cluster-2" || rm.RepoDir != repoDir || !rm.Force {
 		t.Fatalf("RemoveWorktree = %+v", rm)
 	}
-	if !e.dirs.Present[abs("/ws/alpha/tasks/fix-login/br-cluster")] || len(e.pub.Events()) != 1 {
-		t.Fatalf("present=%v events=%v", e.dirs.Present, e.pub.Events())
+	if del := e.git.Calls[4]; del.RepoDir != repoDir || del.Branch != br2 {
+		t.Fatalf("DeleteBranchIfMerged = %+v", del)
+	}
+	if e.git.HasBranch(repoDir, br2) || !e.git.HasBranch(repoDir, tk.Name) || !e.dirs.Present[abs("/ws/alpha/tasks/fix-login/br-cluster")] {
+		t.Fatalf("branches=%v present=%v", e.git.Branches, e.dirs.Present)
+	}
+	if len(e.pub.Events()) != 1 {
+		t.Fatalf("events = %v", e.pub.Events())
+	}
+
+	// <タスク名>-2 の枠が空いたので、やり直せば同じ名前で作れる
+	e.tasks.UpdateErr = nil
+	if a := spawn(t, e, tk.ID, "br-cluster"); a.Name.String() != "br-cluster-2" || a.Branch != br2 {
+		t.Fatalf("agent = %+v", a)
 	}
 }
 
@@ -144,11 +181,59 @@ func TestSpawnCleansUpNewWorktreeOnSwitchFailure(t *testing.T) {
 	if _, err := e.svc.Spawn(context.Background(), tk.ID, "br-cluster"); !errors.Is(err, boom) {
 		t.Fatalf("err = %v", err)
 	}
-	if rm := e.git.Called("RemoveWorktree"); len(rm) != 1 || rm[0].Path.String() != "/ws/alpha/tasks/fix-login/br-cluster-2" {
-		t.Fatalf("RemoveWorktree = %+v", rm)
+	// ブランチはできていないので、worktree だけを消す
+	want := []string{"BranchExists", "AddDetachedWorktree", "SwitchCreate", "RemoveWorktree"}
+	if !slices.Equal(e.git.Methods(), want) || e.git.Calls[3].Path.String() != "/ws/alpha/tasks/fix-login/br-cluster-2" {
+		t.Fatalf("calls = %+v", e.git.Calls)
 	}
 	if saved := must(e.tasks.Find(context.Background(), tk.ID)); len(saved.Agents) != 1 {
 		t.Fatalf("agents = %v", saved.Agents)
+	}
+}
+
+func TestSpawnReusedCheckoutSwitchFailureTouchesNothing(t *testing.T) {
+	e := newEnv(t)
+	tk := orchestratedTask(t, e)
+	boom := errors.New("switch failed")
+	e.git.Errs["SwitchCreate"] = boom
+
+	if _, err := e.svc.Spawn(context.Background(), tk.ID, "br-cluster"); !errors.Is(err, boom) {
+		t.Fatalf("err = %v", err)
+	}
+	// 何も作れていないので、チェックアウトもブランチも触らない
+	if !slices.Equal(e.git.Methods(), []string{"SwitchCreate"}) || !e.dirs.Present[abs("/ws/alpha/tasks/fix-login/br-cluster")] {
+		t.Fatalf("calls=%v present=%v", e.git.Methods(), e.dirs.Present)
+	}
+}
+
+func TestCloseWaitsForInFlightSpawn(t *testing.T) {
+	e := newEnv(t)
+	tk := orchestratedTask(t, e)
+	ctx := context.Background()
+
+	// Spawn が worktree にブランチを作っている途中で Close を呼ぶ。直列でなければ、増えたエージェントを Retire しないまま閉じる
+	var switches atomic.Int32
+	closed := make(chan error, 1)
+	e.git.Fail = func(c tasktest.Call) error {
+		if c.Method == "SwitchCreate" && switches.Add(1) == 1 {
+			go func() { closed <- e.svc.Close(ctx, tk.ID) }()
+			// 直列なら Close は待たされるので、ここで少し待ってから続ける
+			time.Sleep(100 * time.Millisecond)
+		}
+		return nil
+	}
+	a, err := e.svc.Spawn(ctx, tk.ID, "br-cluster")
+	if err != nil {
+		t.Fatalf("spawn: %v", err)
+	}
+	if err := <-closed; err != nil {
+		t.Fatalf("close: %v", err)
+	}
+	if !slices.Equal(e.stopper.Retired, []agent.ID{tk.Orchestrator.ID, a.ID}) {
+		t.Fatalf("retired = %v", e.stopper.Retired)
+	}
+	if !slices.Equal(e.timeline.Deleted, []agent.ID{tk.Orchestrator.ID, a.ID}) || len(e.tasks.Items) != 0 {
+		t.Fatalf("timeline=%v tasks=%v", e.timeline.Deleted, e.tasks.Items)
 	}
 }
 

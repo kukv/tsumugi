@@ -67,17 +67,18 @@ func (e *NeedBaseError) Error() string {
 
 func (e *NeedBaseError) Unwrap() error { return domain.ErrConflict }
 
-// FetchFailedError は選んだリポのうち、git fetch に失敗したリポを表す。
+// FetchFailedError は選んだリポのうち、git fetch に失敗したリポと、その理由を表す。
 type FetchFailedError struct {
-	Repos []repo.Path
+	Repos  []repo.Path
+	Causes []error // Repos と同じ順の、git fetch の失敗
 }
 
 func (e *FetchFailedError) Error() string {
-	names := make([]string, 0, len(e.Repos))
-	for _, r := range e.Repos {
-		names = append(names, r.String())
+	parts := make([]string, 0, len(e.Repos))
+	for i, r := range e.Repos {
+		parts = append(parts, fmt.Sprintf("%s（%v）", r, e.Causes[i]))
 	}
-	return "次のリポを取得できませんでした: " + strings.Join(names, ", ")
+	return "次のリポを取得できませんでした: " + strings.Join(parts, ", ")
 }
 
 func (e *FetchFailedError) Unwrap() error { return domain.ErrConflict }
@@ -112,8 +113,8 @@ type Deps struct {
 // Service はタスクのユースケース。
 type Service struct {
 	d Deps
-	// spawning は Spawn を直列にする。
-	spawning sync.Mutex
+	// mu は Spawn と Close を直列にする(閉じている途中に、Retire していないエージェントが増えないように)。
+	mu sync.Mutex
 }
 
 func NewService(d Deps) *Service { return &Service{d: d} }
@@ -189,16 +190,21 @@ func (s *Service) pick(ctx context.Context, in CreateInput) ([]task.Pick, error)
 	return picks, nil
 }
 
-// fetchAll は全部のリポを fetch し、失敗したリポを全部集めて FetchFailedError で返す。
+// fetchAll は全部のリポを fetch し、失敗したリポを理由ごと全部集めて FetchFailedError で返す。
+// 取り消されたときは、利用者に見せる失敗ではないので ctx のエラーをそのまま返す。
 func (s *Service) fetchAll(ctx context.Context, picks []task.Pick) error {
-	var failed []repo.Path
+	ff := &FetchFailedError{}
 	for _, p := range picks {
 		if err := s.d.Git.Fetch(ctx, p.RepoDir); err != nil {
-			failed = append(failed, p.Repo)
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			ff.Repos = append(ff.Repos, p.Repo)
+			ff.Causes = append(ff.Causes, err)
 		}
 	}
-	if len(failed) > 0 {
-		return &FetchFailedError{Repos: failed}
+	if len(ff.Repos) > 0 {
+		return ff
 	}
 	return nil
 }
@@ -305,6 +311,9 @@ func (s *Service) CheckClose(ctx context.Context, id task.ID) ([]task.Blocker, e
 // Close はタスクを閉じる。ターミナルで操作中のメンバーがいるか、未コミット・未 push があれば、何も消さずに ErrConflict を返す。
 // 途中で失敗しても、もう一度呼べば残りを片づけられる(消えた worktree とブランチは消し済みとして進む)。
 func (s *Service) Close(ctx context.Context, id task.ID) error {
+	// 途中の Spawn が終わってから読み、閉じ終わるまで Spawn を待たせる
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	t, err := s.d.Tasks.Find(ctx, id)
 	if err != nil {
 		return err

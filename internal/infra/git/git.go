@@ -138,6 +138,12 @@ func (g *Git) SwitchCreate(ctx context.Context, worktree fspath.Abs, b branch.Na
 	return err
 }
 
+// Detach は worktree を origin/<base> の detached に戻す(SwitchCreate で作ったブランチを外し、消せるようにする)。
+func (g *Git) Detach(ctx context.Context, worktree fspath.Abs, base branch.Name) error {
+	_, _, err := run(ctx, "-C", worktree.String(), "switch", "--detach", remote+"/"+base.String())
+	return err
+}
+
 // Dirtiness は未コミットの変更と、origin のどこにも無いコミットの数を返す。
 func (g *Git) Dirtiness(ctx context.Context, worktree fspath.Abs) (task.Dirtiness, error) {
 	status, _, err := run(ctx, "-C", worktree.String(), "status", "--porcelain")
