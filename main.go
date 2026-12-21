@@ -1,0 +1,218 @@
+// tsumugi は、複数リポのタスクを、リポごとの Claude Code のエージェントで進める macOS のデスクトップアプリ。
+package main
+
+import (
+	"context"
+	"embed"
+	"log"
+	"log/slog"
+	"os"
+	"time"
+
+	"github.com/wailsapp/wails/v3/pkg/application"
+
+	"github.com/kukv/tsumugi/internal/app"
+	"github.com/kukv/tsumugi/internal/app/session"
+	appsettings "github.com/kukv/tsumugi/internal/app/settings"
+	apptask "github.com/kukv/tsumugi/internal/app/task"
+	appworkspace "github.com/kukv/tsumugi/internal/app/workspace"
+	"github.com/kukv/tsumugi/internal/config"
+	"github.com/kukv/tsumugi/internal/desktop"
+	"github.com/kukv/tsumugi/internal/domain/agent"
+	"github.com/kukv/tsumugi/internal/domain/fspath"
+	"github.com/kukv/tsumugi/internal/domain/settings"
+	"github.com/kukv/tsumugi/internal/domain/task"
+	"github.com/kukv/tsumugi/internal/hook"
+	"github.com/kukv/tsumugi/internal/infra/claude"
+	"github.com/kukv/tsumugi/internal/infra/filestore"
+	"github.com/kukv/tsumugi/internal/infra/ghq"
+	"github.com/kukv/tsumugi/internal/infra/git"
+	"github.com/kukv/tsumugi/internal/infra/plugin"
+	"github.com/kukv/tsumugi/internal/infra/shellenv"
+	"github.com/kukv/tsumugi/internal/infra/terminal"
+	"github.com/kukv/tsumugi/internal/infra/workspacedir"
+)
+
+// 実装が app の interface を満たすことを確かめる(infra/filestore の分は実装の隣にもある)。
+var (
+	_ apptask.Git                = (*git.Git)(nil)
+	_ apptask.Dirs               = workspacedir.Dirs{}
+	_ appworkspace.Dirs          = workspacedir.Dirs{}
+	_ appworkspace.Ghq           = ghq.Ghq{}
+	_ appworkspace.Repository    = (*filestore.WorkspaceRepository)(nil)
+	_ apptask.Repository         = (*filestore.TaskRepository)(nil)
+	_ apptask.WorkspaceFinder    = (*filestore.WorkspaceRepository)(nil)
+	_ appsettings.Repository     = (*filestore.SettingsRepository)(nil)
+	_ session.TimelineRepository = (*filestore.TimelineRepository)(nil)
+	_ apptask.TimelineDeleter    = (*filestore.TimelineRepository)(nil)
+	_ session.AgentStore         = (*filestore.TaskRepository)(nil)
+	_ apptask.Stopper            = (*session.Manager)(nil)
+	_ apptask.StatusReader       = (*session.Manager)(nil)
+	_ session.Adapter            = (*claude.Adapter)(nil)
+	_ session.Terminal           = terminal.CommandTerminal{}
+	_ app.Publisher              = (*desktop.Publisher)(nil)
+)
+
+const (
+	description = "複数リポのタスクを、リポごとの Claude Code のエージェントで進めるアプリ"
+	// claudeBin は PATH から探す claude CLI。起動時にログインシェルの PATH を取り込んでから使う。
+	claudeBin = "claude"
+	// versionTimeout は `claude --version` を待つ上限。
+	versionTimeout = 10 * time.Second
+)
+
+// frontend/dist の画面をバイナリに埋め込む。
+//
+//go:embed all:frontend/dist
+var assets embed.FS
+
+func main() {
+	// `tsumugi hook` は Claude Code の PreToolUse フック。ウィンドウを開かないよう Wails の初期化より前に処理する。
+	if len(os.Args) > 1 && os.Args[1] == "hook" {
+		os.Exit(hook.Run(os.Stdin, os.Stdout, os.Getenv))
+	}
+	if err := run(); err != nil {
+		log.Fatal(err)
+	}
+}
+
+// run は各層を手で組み立て、Wails のアプリを動かす。終了するまで戻らない。
+func run() error {
+	ctx := context.Background()
+	// Finder や Dock から開いた .app でも git、ghq、claude が見つかるよう、最初に取り込む
+	shellenv.Import(ctx)
+
+	support, err := config.AppSupportDir()
+	if err != nil {
+		return err
+	}
+	workspacesRoot, err := config.WorkspacesRoot()
+	if err != nil {
+		return err
+	}
+	// 起動を止めない問題は warnings に集めて画面の帯に出す(Finder から開いた .app は log.Fatal だと何も出さずに終わるため)
+	var warnings []string
+	store, warning, err := filestore.Open(support)
+	if err != nil {
+		return err
+	}
+	if warning != "" {
+		warnings = append(warnings, warning)
+	}
+	// ghq が無くても起動は止めない。失敗したときの ghqRoot はゼロ値で、タスクの作成が ErrConflict になる。
+	ghqRoot, err := ghq.Ghq{}.Root(ctx)
+	if err != nil {
+		warnings = append(warnings, "ghq が見つかりません。タスクを作るには ghq が必要です: "+err.Error())
+	}
+	self, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	pluginDir := support.Join("claude-plugin")
+
+	dirs := workspacedir.Dirs{Root: workspacesRoot, GhqRoot: ghqRoot}
+	settingsService := appsettings.NewService(store.Settings())
+	// Manager は application.New より前に作るので、Emit のたびに Wails のアプリを引く
+	publisher := desktop.NewPublisher(func(name string, data any) {
+		application.Get().Event.Emit(name, data)
+	})
+	sessions := session.NewManager(session.Deps{
+		CLI:       &claude.Adapter{Bin: claudeBin},
+		Agents:    store.Tasks(),
+		Timeline:  store.Timeline(),
+		Publisher: publisher,
+		Terminal: terminal.CommandTerminal{
+			ScriptDir: support.Join("run"),
+			Command: func(ctx context.Context) (settings.TerminalCommand, error) {
+				st, err := settingsService.Get(ctx)
+				if err != nil {
+					return settings.TerminalCommand{}, err
+				}
+				return st.Terminal, nil
+			},
+		},
+		Spec: func(t task.Task, a agent.Agent) session.StartOptions {
+			return desktop.Spec(t, a, pluginDir, self)
+		},
+		Now: time.Now,
+	})
+	workspaceService := appworkspace.NewService(store.Workspaces(), dirs, ghq.Ghq{})
+	taskService := apptask.NewService(apptask.Deps{
+		Tasks:      store.Tasks(),
+		Workspaces: store.Workspaces(),
+		Git:        git.New(),
+		Dirs:       dirs,
+		GhqRoot:    ghqRoot,
+		Stopper:    sessions,
+		Statuses:   sessions,
+		Timeline:   store.Timeline(),
+		NewTaskID:  task.NewID,
+		NewAgentID: agent.NewID,
+	})
+
+	// ghq が無いまま取り込むと、リポのリンクを拾えないまま取り込み済みになるので、見つかったときだけ取り込む
+	if !ghqRoot.IsZero() {
+		if err := workspaceService.ImportOnce(ctx); err != nil {
+			warnings = append(warnings, "既存のワークスペースを取り込めませんでした。次の起動でもう一度試します: "+err.Error())
+		}
+	}
+	warnings = startupWarnings(ctx, warnings, pluginDir, support.Join("claude-plugin.manifest.json"))
+
+	svc := desktop.NewService(desktop.Deps{
+		Workspaces: workspaceService,
+		Tasks:      taskService,
+		Sessions:   sessions,
+		Settings:   settingsService,
+		Warnings:   warnings,
+	})
+	wailsApp := application.New(application.Options{
+		Name:        "tsumugi",
+		Description: description,
+		Services: []application.Service{
+			application.NewServiceWithOptions(svc, application.ServiceOptions{MarshalError: desktop.MarshalError}),
+		},
+		Assets: application.AssetOptions{
+			Handler: application.AssetFileServerFS(assets),
+		},
+		Mac: application.MacOptions{
+			ApplicationShouldTerminateAfterLastWindowClosed: true,
+		},
+		// サービスの ServiceShutdown(エージェントを全部止める。そのあいだも発行する)が終わってから止める
+		PostShutdown: publisher.Close,
+	})
+
+	wailsApp.Window.NewWithOptions(application.WebviewWindowOptions{
+		Title:  "tsumugi",
+		Width:  1280,
+		Height: 800,
+		Mac: application.MacWindow{
+			InvisibleTitleBarHeight: 52, // 画面上端の帯(frontend/src/app/TitleBar.tsx)の高さと揃える
+			Backdrop:                application.MacBackdropTranslucent,
+			TitleBar:                application.MacTitleBarHiddenInset,
+		},
+		BackgroundColour: application.NewRGB(6, 7, 15),
+		URL:              "/",
+	})
+
+	return wailsApp.Run()
+}
+
+// startupWarnings は起動を止めない問題を warnings に足して返す。画面の帯に出す。
+func startupWarnings(ctx context.Context, warnings []string, pluginDir, manifest fspath.Abs) []string {
+	if err := plugin.Install(pluginDir, manifest); err != nil {
+		warnings = append(warnings, "同梱プラグインを設置できませんでした。エージェントの縛りが効かない可能性があります: "+err.Error())
+	}
+	vctx, cancel := context.WithTimeout(ctx, versionTimeout)
+	defer cancel()
+	_, warning, err := claude.CheckVersion(vctx, claudeBin)
+	switch {
+	case err != nil:
+		warnings = append(warnings, "Claude Code（claude）を実行できませんでした。インストールされていて PATH が通っているかを確かめてください: "+err.Error())
+	case warning != "":
+		warnings = append(warnings, warning)
+	}
+	for _, w := range warnings {
+		slog.Warn(w)
+	}
+	return warnings
+}

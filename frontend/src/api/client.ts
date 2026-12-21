@@ -1,0 +1,132 @@
+import { Service } from "../../bindings/github.com/kukv/tsumugi/internal/desktop";
+import type * as Gen from "../../bindings/github.com/kukv/tsumugi/internal/desktop";
+
+// 画面が使う型。生成された型の一覧(T[] | null)を T[] にしたもの。null は Api が [] にそろえる
+export type AgentView = Gen.AgentView;
+export type ToolView = Gen.ToolView;
+export type OptionView = Gen.OptionView;
+export type CreateTaskInput = Gen.CreateTaskInput;
+export type SettingsView = Gen.SettingsView;
+export type TaskView = Omit<Gen.TaskView, "agents"> & { agents: AgentView[] };
+export type WorkspaceView = Omit<Gen.WorkspaceView, "repos" | "tasks"> & { repos: string[]; tasks: TaskView[] };
+export type QuestionView = Omit<Gen.QuestionView, "options"> & { options: OptionView[] };
+export type ItemView = Omit<Gen.ItemView, "tools" | "questions"> & { tools: ToolView[]; questions: QuestionView[] };
+export type AnswerInput = Omit<Gen.AnswerInput, "labels"> & { labels: string[] };
+export type BlockerView = Omit<Gen.BlockerView, "uncommitted"> & { uncommitted: string[] };
+
+const internalMessage = "予期しないエラーが起きました";
+
+// Go の MarshalError が返した { code, message, candidates? } を持つエラー。
+// cause は調べるときのために元の拒否の値を持つ(画面には出さない)
+export class ApiError extends Error {
+  readonly code: string;
+  readonly candidates: string[];
+  // lib が ES2020 なので Error の cause が型に無い。自分で持つ
+  readonly cause?: unknown;
+
+  constructor(code: string, message: string, candidates: string[] = [], cause?: unknown) {
+    super(message);
+    this.name = "ApiError";
+    this.code = code;
+    this.candidates = candidates;
+    this.cause = cause;
+  }
+}
+
+// 画面に出すエラーの文。ApiError なら Go の MarshalError が返した文、それ以外は決まった文にする
+export function errorMessage(e: unknown): string {
+  return e instanceof ApiError ? e.message : internalMessage;
+}
+
+export interface Api {
+  tree(): Promise<WorkspaceView[]>;
+  warnings(): Promise<string[]>;
+  ghqRepos(): Promise<string[]>;
+  createWorkspace(name: string): Promise<void>;
+  createTask(input: CreateTaskInput): Promise<TaskView>;
+  timeline(agentId: string): Promise<ItemView[]>;
+  send(agentId: string, text: string): Promise<void>;
+  interrupt(agentId: string): Promise<void>;
+  respondPermission(agentId: string, requestId: string, allow: boolean): Promise<void>;
+  answerQuestion(agentId: string, requestId: string, answers: AnswerInput[]): Promise<void>;
+  openInTerminal(agentId: string): Promise<void>;
+  returnFromTerminal(agentId: string): Promise<void>;
+  checkClose(taskId: string): Promise<BlockerView[]>;
+  closeTask(taskId: string): Promise<void>;
+  settings(): Promise<SettingsView>;
+  saveSettings(input: SettingsView): Promise<void>;
+}
+
+function isRecord(v: unknown): v is Record<string, unknown> {
+  return typeof v === "object" && v !== null;
+}
+
+// 拒否の値の cause(MarshalError の JSON を読み込んだもの)だけから作る。
+// 拒否の値そのものの message は Go のエラー文(内部のパスを含みうる)なので使わない
+function toApiError(e: unknown): ApiError {
+  const cause = isRecord(e) ? e.cause : undefined;
+  if (!isRecord(cause) || typeof cause.code !== "string" || typeof cause.message !== "string") {
+    return new ApiError("internal", internalMessage, [], e);
+  }
+  const candidates = Array.isArray(cause.candidates)
+    ? cause.candidates.filter((c): c is string => typeof c === "string")
+    : [];
+  return new ApiError(cause.code, cause.message, candidates);
+}
+
+async function call<T>(run: () => PromiseLike<T>): Promise<T> {
+  try {
+    return await run();
+  } catch (e) {
+    throw toApiError(e);
+  }
+}
+
+// 生成された型は一覧を T[] | null にするので、null を [] にそろえる(Go は空でも [] を返す)
+async function list<T, U>(run: () => PromiseLike<T[] | null>, each: (v: T) => U): Promise<U[]> {
+  return ((await call(run)) ?? []).map(each);
+}
+
+const same = <T>(v: T): T => v;
+
+function task(t: Gen.TaskView): TaskView {
+  return { ...t, agents: t.agents ?? [] };
+}
+
+function workspace(w: Gen.WorkspaceView): WorkspaceView {
+  return { ...w, repos: w.repos ?? [], tasks: (w.tasks ?? []).map(task) };
+}
+
+function question(q: Gen.QuestionView): QuestionView {
+  return { ...q, options: q.options ?? [] };
+}
+
+function item(it: Gen.ItemView): ItemView {
+  return { ...it, tools: it.tools ?? [], questions: (it.questions ?? []).map(question) };
+}
+
+function blocker(b: Gen.BlockerView): BlockerView {
+  return { ...b, uncommitted: b.uncommitted ?? [] };
+}
+
+export function createApi(): Api {
+  return {
+    tree: () => list(() => Service.Tree(), workspace),
+    warnings: () => list(() => Service.Warnings(), same),
+    ghqRepos: () => list(() => Service.GhqRepos(), same),
+    createWorkspace: (name) => call(() => Service.CreateWorkspace(name)),
+    createTask: async (input) => task(await call(() => Service.CreateTask(input))),
+    timeline: (agentId) => list(() => Service.Timeline(agentId), item),
+    send: (agentId, text) => call(() => Service.Send(agentId, text)),
+    interrupt: (agentId) => call(() => Service.Interrupt(agentId)),
+    respondPermission: (agentId, requestId, allow) =>
+      call(() => Service.RespondPermission(agentId, requestId, allow)),
+    answerQuestion: (agentId, requestId, answers) => call(() => Service.AnswerQuestion(agentId, requestId, answers)),
+    openInTerminal: (agentId) => call(() => Service.OpenInTerminal(agentId)),
+    returnFromTerminal: (agentId) => call(() => Service.ReturnFromTerminal(agentId)),
+    checkClose: (taskId) => list(() => Service.CheckClose(taskId), blocker),
+    closeTask: (taskId) => call(() => Service.CloseTask(taskId)),
+    settings: () => call(() => Service.Settings()),
+    saveSettings: (input) => call(() => Service.SaveSettings(input)),
+  };
+}

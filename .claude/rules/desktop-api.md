@@ -1,0 +1,56 @@
+---
+paths:
+  - "internal/desktop/**/*.go"
+  - "frontend/bindings/**"
+---
+
+# Desktop API
+
+画面との契約(`internal/desktop` の公開メソッドとその型)と、Wails のサービスの書き方。
+
+## Rule
+
+### 契約が正本
+
+- 画面との契約の正本は `internal/desktop` の公開メソッドとその型(`Service` のメソッドと、`TaskView` などの画面向けの型)。画面から呼ぶ操作・渡す値・返す値を変えるときは、まずここを書き換える。
+- 書き換えたら `mise run gen`(`wails3 generate bindings -clean=true -ts -i`。`Taskfile` の `generate:bindings` と同じ引数)で `frontend/bindings/` を作り直し、生成物をコミットする。
+- 生成物を手で書き換えない。CI は再生成して `git diff --exit-code` で差分を検査する。`wails3 build` / `wails3 dev` も同じものを生成するので、ビルドのあとに `frontend/bindings/` に差分が出たら再生成し忘れ。
+- エラーは `MarshalError` が返す `{ code, message }` に揃える(変換は `error-handling.md`)。
+
+### サービスのメソッド
+
+- `desktop.Service` が画面から呼べるメソッドを持つ。メソッドは `service.go`、画面向けの型と変換は `views.go`、エラーの変換は `errors.go`、イベントの発行は `publisher.go`、エージェントの起動の組み立ては `spec.go` に置く。
+- メソッドは薄く保つ: 画面から来た `string` を `NewXxx` / `ParseID` で値オブジェクトにする(検証エラーはそのまま返す)→ app を呼ぶ → 画面向けの型(`TaskView` 等)に詰める。業務判定を書かない。
+- 引数と戻り値は画面向けの型と `string` / `bool` / `int` / `[]string` にする。domain と app の型をバインディングに出さない。
+- エラーは `return ..., err` で返すだけ。`code` への変換は `MarshalError` に任せる。
+- メソッドは `ctx` を受けない。中で `context.Background()` を使ってよい。
+
+### 派生値は Go で計算して返す
+
+- エージェントの状態、時系列の項目(作業のまとまり、道具の入力と出力の対応)、許可確認の状態(`pending` / `allow` / `deny` / `expired`)は domain(`agent.Status`、`timeline.Build`)で計算し、画面向けの型(`AgentView.Status`、`ItemView`)に入れて返す。画面に計算させない。
+- 新しい派生値が要るときも、domain に足して返す。
+
+### 一覧は空でも `[]`
+
+- 一覧は `make([]TaskView, 0, len(ts))` のように長さ 0 の非 nil スライスで作る(nil は JSON で `null` になる)。画面向けの型の中の一覧(`Agents`、`Repos`、`Tasks`、`Tools`、`Uncommitted`)も同じ。
+
+### Wails のイベント
+
+- 画面への通知は `desktop.Publisher`(`app.Publisher` の実装)だけが出す。`AgentEventAppended` → `agent:event` に `{agentId, kind}`、`AgentStatusChanged` → `agent:status` に `{agentId, status}`。
+- イベントには ID と種類だけを載せ、中身は載せない。画面はクエリを無効化して取り直す(時系列の組み立てを Go の `timeline.Build` の 1 か所に保つため)。
+
+## Why
+
+- 契約を Go の型 1 つに決めて TS の型を生成すると、Go と画面の食い違いが型検査で見つかる。生成物をコミットして CI で差分を見れば、再生成し忘れも防げる。
+- 派生値を Go で計算すると、ロジックが domain の 1 か所に保たれ、TS に同じ規則を書き写さずに済む。
+- サービスのメソッドにロジックを置かないことで、画面との境界の都合と業務の規則が混ざらない。
+
+## How to apply
+
+✅ `views.go` の型を変える → `mise run gen` → 画面を直す → 生成物ごとコミット
+❌ `frontend/bindings/` を手で直す / サービスのメソッドで状態の文言や許可確認の状態を決める / `task.Task` をそのまま返してバインディングに domain の型を出す / 一覧を `var vs []TaskView` のまま返す。
+
+## 関連
+
+- 実装計画: [docs/superpowers/plans/2026-12-20-solo-mvp.md](../../docs/superpowers/plans/2026-12-20-solo-mvp.md) 「ビルダーに任された点の決定」・Task 14
+- rule: [error-handling](error-handling.md) / [go-architecture](go-architecture.md) / [web-architecture](web-architecture.md)

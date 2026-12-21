@@ -1,0 +1,3 @@
+# gitleaks の設定。既定のルールを使う。
+[extend]
+useDefault = true

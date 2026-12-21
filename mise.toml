@@ -1,0 +1,43 @@
+[tools]
+go = "1.27.5"
+node = "26.15.1"
+"github:gotestyourself/gotestsum" = "1.13.0"
+"go:github.com/wailsapp/wails/v3/cmd/wails3" = "3.1.0"
+
+# --- ローカル開発タスク(`mise run <name>`) ---
+
+[tasks.dev]
+description = "アプリを開発モードで起動する(Go と画面の変更を拾って作り直す)"
+run = "wails3 dev"
+
+[tasks.build]
+description = "アプリをビルドする(出力先は bin/)"
+run = "wails3 build"
+
+[tasks.package]
+description = "配布用の .app を作る"
+run = "wails3 package"
+
+[tasks.gen]
+description = "internal/desktop から frontend/bindings を再生成する"
+run = "wails3 generate bindings -clean=true -ts -i"
+
+[tasks.test]
+description = "Go のテストを流す"
+run = "go test ./..."
+
+[tasks.lint]
+description = "golangci-lint を流す"
+run = "golangci-lint run"
+
+[tasks.web-test]
+description = "画面のテストを流す"
+run = "cd frontend && npm test"
+
+[tasks.web-lint]
+description = "画面の ESLint を流す"
+run = "cd frontend && npm run lint"
+
+[tasks.storybook]
+description = "Storybook を起動する"
+run = "cd frontend && npm run storybook"

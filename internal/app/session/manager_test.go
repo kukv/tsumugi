@@ -1,0 +1,607 @@
+package session_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/kukv/tsumugi/internal/app"
+	"github.com/kukv/tsumugi/internal/app/apptest"
+	"github.com/kukv/tsumugi/internal/app/session"
+	"github.com/kukv/tsumugi/internal/app/session/sessiontest"
+	"github.com/kukv/tsumugi/internal/domain"
+	"github.com/kukv/tsumugi/internal/domain/agent"
+	"github.com/kukv/tsumugi/internal/domain/branch"
+	"github.com/kukv/tsumugi/internal/domain/fspath"
+	"github.com/kukv/tsumugi/internal/domain/repo"
+	"github.com/kukv/tsumugi/internal/domain/task"
+	"github.com/kukv/tsumugi/internal/domain/timeline"
+	"github.com/kukv/tsumugi/internal/domain/workspace"
+)
+
+var (
+	now     = time.Date(2026, 12, 21, 9, 0, 0, 0, time.UTC)
+	specEnv = []string{"TSUMUGI_BIN=/app/tsumugi"}
+)
+
+// must はテストの準備で値オブジェクトを作るときの補助。失敗したらテストごと落とす。
+func must[T any](v T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return v
+}
+
+type env struct {
+	m     *session.Manager
+	cli   *sessiontest.Adapter
+	store *sessiontest.AgentStore
+	tl    *sessiontest.Timeline
+	rec   *apptest.Recorder
+	term  *sessiontest.Terminal
+	id    agent.ID
+	a     agent.Agent
+}
+
+// newTask はエージェント 1 体のタスクを作る。sid が空でなければセッション ID を持たせる。
+func newTask(name, sid string) task.Task {
+	ws := workspace.Open(must(workspace.NewName("alpha")), must(fspath.NewAbs("/ws/alpha")), nil)
+	br := must(branch.NewName("fix-login"))
+	a := agent.New(
+		agent.NewID(),
+		must(agent.NewName(name)),
+		must(repo.NewPath("github.com/kukv/"+name)),
+		must(fspath.NewAbs("/ghq/github.com/kukv/"+name)),
+		must(fspath.NewAbs("/ws/alpha/tasks/fix-login/"+name)),
+		br,
+		must(branch.NewName("main")),
+	)
+	if sid != "" {
+		a = a.WithSession(must(agent.NewSessionID(sid)))
+	}
+	return task.CreateSolo(task.NewID(), ws, br, a)
+}
+
+func newEnv(t *testing.T, sid string) *env {
+	t.Helper()
+	tk := newTask("tsumugi", sid)
+	e := &env{
+		cli:   &sessiontest.Adapter{},
+		store: sessiontest.NewAgentStore(tk),
+		tl:    sessiontest.NewTimeline(),
+		rec:   &apptest.Recorder{},
+		term:  &sessiontest.Terminal{},
+		id:    tk.Agents[0].ID,
+		a:     tk.Agents[0],
+	}
+	e.m = session.NewManager(session.Deps{
+		CLI:       e.cli,
+		Agents:    e.store,
+		Timeline:  e.tl,
+		Publisher: e.rec,
+		Terminal:  e.term,
+		Spec: func(_ task.Task, a agent.Agent) session.StartOptions {
+			return session.StartOptions{Cwd: a.Worktree, SystemPrompt: "role", Env: specEnv}
+		},
+		Now: func() time.Time { return now },
+	})
+	t.Cleanup(e.m.StopAll)
+	return e
+}
+
+// waitFor は cond が true になるまで待つ。プロセスからの記録は別の goroutine で扱われるため。
+func waitFor(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for !cond() {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for %s", what)
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
+func (e *env) waitStatus(t *testing.T, want agent.Status) {
+	t.Helper()
+	waitFor(t, "status "+string(want), func() bool { return e.m.Status(e.id) == want })
+}
+
+func (e *env) send(t *testing.T, text string) {
+	t.Helper()
+	if err := e.m.Send(context.Background(), e.id, text); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (e *env) events(t *testing.T) []timeline.Event {
+	t.Helper()
+	evs, err := e.tl.List(context.Background(), e.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return evs
+}
+
+func (e *env) permissionItem(t *testing.T, requestID string) timeline.Item {
+	t.Helper()
+	items, err := e.m.Timeline(context.Background(), e.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, it := range items {
+		if it.Kind.IsPermission() && it.RequestID == requestID {
+			return it
+		}
+	}
+	t.Fatalf("no permission item %s in %+v", requestID, items)
+	return timeline.Item{}
+}
+
+// describe は発行されたイベントを "event:<kind>" / "status:<status>" の列にする。
+func describe(evs []app.Event) []string {
+	out := make([]string, 0, len(evs))
+	for _, ev := range evs {
+		switch e := ev.(type) {
+		case app.AgentEventAppended:
+			out = append(out, "event:"+string(e.Event.Kind))
+		case app.AgentStatusChanged:
+			out = append(out, "status:"+string(e.Status))
+		default:
+			out = append(out, fmt.Sprintf("unknown:%T", ev))
+		}
+	}
+	return out
+}
+
+func permissionEvent(requestID string) timeline.Event {
+	return timeline.Event{
+		Kind:      timeline.KindPermission,
+		At:        now,
+		RequestID: requestID,
+		ToolName:  "Bash",
+		Input:     json.RawMessage(`{"command":"git push"}`),
+	}
+}
+
+func TestSendStartsWithResume(t *testing.T) {
+	e := newEnv(t, "s1")
+	e.send(t, "hello")
+
+	starts := e.cli.Starts()
+	if len(starts) != 1 || starts[0].Resume.String() != "s1" || starts[0].Cwd != e.a.Worktree {
+		t.Fatalf("starts = %+v", starts)
+	}
+	if got := e.cli.Last().Sent(); !slices.Equal(got, []string{"hello"}) {
+		t.Fatalf("sent = %v", got)
+	}
+	evs := e.events(t)
+	if len(evs) != 1 || !evs[0].Kind.IsMessage() || !evs[0].Role.IsUser() || evs[0].Text != "hello" || !evs[0].At.Equal(now) {
+		t.Fatalf("saved = %+v", evs)
+	}
+	published := e.rec.Events()
+	if len(published) == 0 {
+		t.Fatal("nothing published")
+	}
+	if ev, ok := published[0].(app.AgentEventAppended); !ok || ev.Agent != e.id || ev.Event.Text != "hello" {
+		t.Fatalf("first published = %+v", published[0])
+	}
+	if st := e.m.Status(e.id); !st.IsWorking() {
+		t.Fatalf("status = %s", st)
+	}
+}
+
+func TestSendFirstTimeNoResume(t *testing.T) {
+	e := newEnv(t, "")
+	e.send(t, "hello")
+
+	if starts := e.cli.Starts(); len(starts) != 1 || !starts[0].Resume.IsZero() {
+		t.Fatalf("starts = %+v", starts)
+	}
+	e.cli.Last().Emit(timeline.Event{Kind: timeline.KindSession, At: now, SessionID: "s2"})
+	waitFor(t, "session saved", func() bool {
+		tk, err := e.store.FindByAgent(context.Background(), e.id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		a, err := tk.Agent(e.id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sid, ok := a.Session()
+		return ok && sid.String() == "s2"
+	})
+}
+
+func TestConcurrentSendStartsOnce(t *testing.T) {
+	e := newEnv(t, "")
+	var wg sync.WaitGroup
+	errs := make(chan error, 10)
+	for i := range 10 {
+		wg.Go(func() { errs <- e.m.Send(context.Background(), e.id, fmt.Sprintf("m%d", i)) })
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := len(e.cli.Starts()); n != 1 {
+		t.Fatalf("starts = %d", n)
+	}
+	if n := len(e.cli.Last().Sent()); n != 10 {
+		t.Fatalf("sent = %d", n)
+	}
+	if n := len(e.events(t)); n != 10 {
+		t.Fatalf("saved = %d", n)
+	}
+}
+
+func TestPermissionFlow(t *testing.T) {
+	e := newEnv(t, "")
+	e.send(t, "push")
+	p := e.cli.Last()
+
+	p.Emit(permissionEvent("r1"))
+	e.waitStatus(t, agent.StatusWaiting)
+	if it := e.permissionItem(t, "r1"); !it.Permission.IsPending() {
+		t.Fatalf("permission = %s", it.Permission)
+	}
+
+	if err := e.m.RespondPermission(context.Background(), e.id, "r1", true); err != nil {
+		t.Fatal(err)
+	}
+	resp := p.Responses()
+	if len(resp) != 1 || resp[0].RequestID != "r1" || !resp[0].Allow || string(resp[0].Input) != `{"command":"git push"}` {
+		t.Fatalf("responses = %+v", resp)
+	}
+	if st := e.m.Status(e.id); !st.IsWorking() {
+		t.Fatalf("status = %s", st)
+	}
+	evs := e.events(t)
+	last := evs[len(evs)-1]
+	if !last.Kind.IsPermissionResolved() || last.RequestID != "r1" || !last.Outcome.IsAllow() {
+		t.Fatalf("last saved = %+v", last)
+	}
+	if it := e.permissionItem(t, "r1"); !it.Permission.IsAllowed() {
+		t.Fatalf("permission = %s", it.Permission)
+	}
+
+	// 拒否は決まった理由を添えて返す
+	p.Emit(permissionEvent("r2"))
+	e.waitStatus(t, agent.StatusWaiting)
+	if err := e.m.RespondPermission(context.Background(), e.id, "r2", false); err != nil {
+		t.Fatal(err)
+	}
+	resp = p.Responses()
+	if len(resp) != 2 || resp[1].Allow || resp[1].DenyMessage != "利用者が拒否しました" {
+		t.Fatalf("responses = %+v", resp)
+	}
+	if it := e.permissionItem(t, "r2"); !it.Permission.IsDenied() {
+		t.Fatalf("permission = %s", it.Permission)
+	}
+}
+
+func TestRespondUnknownRequest(t *testing.T) {
+	e := newEnv(t, "")
+	e.send(t, "hello")
+	err := e.m.RespondPermission(context.Background(), e.id, "nope", true)
+	if !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("err = %v", err)
+	}
+	if resp := e.cli.Last().Responses(); len(resp) != 0 {
+		t.Fatalf("responses = %+v", resp)
+	}
+}
+
+// askInput は AskUserQuestion の入力(手動の確認で届いた形)。
+const askInput = `{"questions":[{"question":"好きな色は？","header":"色","multiSelect":false,"options":[{"label":"赤","description":""},{"label":"青","description":""}]}]}`
+
+func questionEvent(requestID string) timeline.Event {
+	return timeline.Event{Kind: timeline.KindPermission, At: now, RequestID: requestID, ToolName: "AskUserQuestion", Input: json.RawMessage(askInput)}
+}
+
+func (e *env) questionItem(t *testing.T, requestID string) timeline.Item {
+	t.Helper()
+	items, err := e.m.Timeline(context.Background(), e.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, it := range items {
+		if it.Kind.IsQuestion() && it.RequestID == requestID {
+			return it
+		}
+	}
+	t.Fatalf("no question item %s in %+v", requestID, items)
+	return timeline.Item{}
+}
+
+func TestAnswerQuestion(t *testing.T) {
+	e := newEnv(t, "")
+	e.send(t, "色を聞いて")
+	p := e.cli.Last()
+	p.Emit(questionEvent("q1"))
+	e.waitStatus(t, agent.StatusWaiting)
+	if it := e.questionItem(t, "q1"); !it.Permission.IsPending() {
+		t.Fatalf("permission = %s", it.Permission)
+	}
+
+	answers := map[string]string{"好きな色は？": "青"}
+	if err := e.m.AnswerQuestion(context.Background(), e.id, "q1", answers); err != nil {
+		t.Fatal(err)
+	}
+	resp := p.Responses()
+	want := `{"answers":{"好きな色は？":"青"},"questions":[{"question":"好きな色は？","header":"色","multiSelect":false,"options":[{"label":"赤","description":""},{"label":"青","description":""}]}]}`
+	if len(resp) != 1 || resp[0].RequestID != "q1" || !resp[0].Allow || string(resp[0].Input) != want {
+		t.Fatalf("responses = %+v", resp)
+	}
+	if st := e.m.Status(e.id); !st.IsWorking() {
+		t.Fatalf("status = %s", st)
+	}
+	evs := e.events(t)
+	last := evs[len(evs)-1]
+	if !last.Kind.IsPermissionResolved() || last.RequestID != "q1" || !last.Outcome.IsAllow() || !maps.Equal(last.Answers, answers) {
+		t.Fatalf("last saved = %+v", last)
+	}
+	if it := e.questionItem(t, "q1"); !it.Permission.IsAllowed() || !maps.Equal(it.Answers, answers) {
+		t.Fatalf("question = %+v", it)
+	}
+	// 答えたあとは待っていないので、もう一度は答えられない
+	if err := e.m.AnswerQuestion(context.Background(), e.id, "q1", answers); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("second answer: err = %v", err)
+	}
+}
+
+func TestAnswerQuestionMissingAnswer(t *testing.T) {
+	e := newEnv(t, "")
+	e.send(t, "色を聞いて")
+	p := e.cli.Last()
+	p.Emit(questionEvent("q1"))
+	e.waitStatus(t, agent.StatusWaiting)
+
+	err := e.m.AnswerQuestion(context.Background(), e.id, "q1", map[string]string{"好きな色は？": ""})
+	if !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("err = %v", err)
+	}
+	if resp := p.Responses(); len(resp) != 0 {
+		t.Fatalf("responses = %+v", resp)
+	}
+	// 何も送っていないので、まだ待っている
+	if it := e.questionItem(t, "q1"); !it.Permission.IsPending() {
+		t.Fatalf("permission = %s", it.Permission)
+	}
+}
+
+func TestAnswerQuestionUnknownRequest(t *testing.T) {
+	e := newEnv(t, "")
+	e.send(t, "hello")
+	err := e.m.AnswerQuestion(context.Background(), e.id, "nope", map[string]string{"好きな色は？": "青"})
+	if !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("err = %v", err)
+	}
+	if resp := e.cli.Last().Responses(); len(resp) != 0 {
+		t.Fatalf("responses = %+v", resp)
+	}
+}
+
+func TestAnswerQuestionNotAQuestion(t *testing.T) {
+	e := newEnv(t, "")
+	e.send(t, "push")
+	p := e.cli.Last()
+	p.Emit(permissionEvent("r1"))
+	e.waitStatus(t, agent.StatusWaiting)
+
+	if err := e.m.AnswerQuestion(context.Background(), e.id, "r1", map[string]string{"x": "y"}); !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("err = %v", err)
+	}
+	if resp := p.Responses(); len(resp) != 0 {
+		t.Fatalf("responses = %+v", resp)
+	}
+}
+
+func TestDeclineQuestion(t *testing.T) {
+	e := newEnv(t, "")
+	e.send(t, "色を聞いて")
+	p := e.cli.Last()
+	p.Emit(questionEvent("q1"))
+	e.waitStatus(t, agent.StatusWaiting)
+
+	if err := e.m.RespondPermission(context.Background(), e.id, "q1", false); err != nil {
+		t.Fatal(err)
+	}
+	resp := p.Responses()
+	if len(resp) != 1 || resp[0].Allow || resp[0].DenyMessage != "User declined" {
+		t.Fatalf("responses = %+v", resp)
+	}
+	if it := e.questionItem(t, "q1"); !it.Permission.IsDenied() {
+		t.Fatalf("permission = %s", it.Permission)
+	}
+}
+
+func TestProcessDiesWhileWaiting(t *testing.T) {
+	e := newEnv(t, "s1")
+	e.send(t, "push")
+	p := e.cli.Last()
+	p.Emit(permissionEvent("r1"))
+	e.waitStatus(t, agent.StatusWaiting)
+
+	p.Close()
+	e.waitStatus(t, agent.StatusStopped)
+
+	evs := e.events(t)
+	last := evs[len(evs)-1]
+	if !last.Kind.IsPermissionResolved() || last.RequestID != "r1" || !last.Outcome.IsExpired() {
+		t.Fatalf("last saved = %+v", last)
+	}
+	if it := e.permissionItem(t, "r1"); !it.Permission.IsExpired() {
+		t.Fatalf("permission = %s", it.Permission)
+	}
+	got := describe(e.rec.Events())
+	if tail := got[len(got)-2:]; !slices.Equal(tail, []string{"event:permission_resolved", "status:stopped"}) {
+		t.Fatalf("published = %v", got)
+	}
+	if err := e.m.RespondPermission(context.Background(), e.id, "r1", true); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("respond after exit: err = %v", err)
+	}
+
+	e.send(t, "again")
+	starts := e.cli.Starts()
+	if len(starts) != 2 || starts[1].Resume.String() != "s1" {
+		t.Fatalf("starts = %+v", starts)
+	}
+	if sent := e.cli.Last().Sent(); !slices.Equal(sent, []string{"again"}) {
+		t.Fatalf("sent = %v", sent)
+	}
+}
+
+func TestTurnEndGoesIdle(t *testing.T) {
+	e := newEnv(t, "")
+	e.send(t, "hello")
+	p := e.cli.Last()
+	p.Emit(timeline.Event{Kind: timeline.KindMessage, At: now, Role: timeline.RoleAssistant, Text: "done"})
+	p.Emit(timeline.Event{Kind: timeline.KindTurnEnd, At: now, SessionID: "s1"})
+	e.waitStatus(t, agent.StatusIdle)
+}
+
+func TestOpenInTerminal(t *testing.T) {
+	e := newEnv(t, "s1")
+	e.send(t, "hello")
+	p := e.cli.Last()
+
+	if err := e.m.OpenInTerminal(context.Background(), e.id); err != nil {
+		t.Fatal(err)
+	}
+	if n := p.Stops(); n != 1 {
+		t.Fatalf("stops = %d", n)
+	}
+	if st := e.m.Status(e.id); !st.IsTerminal() {
+		t.Fatalf("status = %s", st)
+	}
+	opens := e.term.Opens()
+	wantArgv := e.cli.TerminalArgv(session.StartOptions{Cwd: e.a.Worktree, Resume: must(agent.NewSessionID("s1"))})
+	if len(opens) != 1 || opens[0].Dir != e.a.Worktree || !slices.Equal(opens[0].Env, specEnv) || !slices.Equal(opens[0].Argv, wantArgv) {
+		t.Fatalf("opens = %+v", opens)
+	}
+
+	err := e.m.Send(context.Background(), e.id, "from app")
+	if !errors.Is(err, session.ErrInTerminal) || !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("send in terminal: err = %v", err)
+	}
+	if n := len(e.cli.Starts()); n != 1 {
+		t.Fatalf("starts = %d", n)
+	}
+
+	if err := e.m.ReturnFromTerminal(context.Background(), e.id); err != nil {
+		t.Fatal(err)
+	}
+	if st := e.m.Status(e.id); !st.IsStopped() {
+		t.Fatalf("status = %s", st)
+	}
+	e.send(t, "back")
+	starts := e.cli.Starts()
+	if len(starts) != 2 || starts[1].Resume.String() != "s1" {
+		t.Fatalf("starts = %+v", starts)
+	}
+}
+
+func TestOpenInTerminalWithoutSession(t *testing.T) {
+	e := newEnv(t, "")
+	e.send(t, "hello")
+	p := e.cli.Last()
+
+	err := e.m.OpenInTerminal(context.Background(), e.id)
+	if !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("err = %v", err)
+	}
+	if p.Stops() != 0 || len(e.term.Opens()) != 0 {
+		t.Fatalf("stops=%d opens=%+v", p.Stops(), e.term.Opens())
+	}
+	if st := e.m.Status(e.id); !st.IsWorking() {
+		t.Fatalf("status = %s", st)
+	}
+}
+
+func TestOpenInTerminalOpenFails(t *testing.T) {
+	e := newEnv(t, "s1")
+	e.term.Err = errors.New("boom")
+	err := e.m.OpenInTerminal(context.Background(), e.id)
+	if err == nil {
+		t.Fatal("want error")
+	}
+	if st := e.m.Status(e.id); !st.IsStopped() {
+		t.Fatalf("status = %s", st)
+	}
+	// stopped に戻っているので、アプリから送れる
+	e.send(t, "hello")
+}
+
+func TestPublishOrder(t *testing.T) {
+	e := newEnv(t, "")
+	e.send(t, "hello")
+	want := []string{"event:message", "status:starting", "status:working"}
+	if got := describe(e.rec.Events()); !slices.Equal(got, want) {
+		t.Fatalf("published = %v, want %v", got, want)
+	}
+
+	p := e.cli.Last()
+	p.Emit(timeline.Event{Kind: timeline.KindMessage, At: now, Role: timeline.RoleAssistant, Text: "ok"})
+	p.Emit(timeline.Event{Kind: timeline.KindToolUse, At: now, ToolUseID: "t1", ToolName: "Read"})
+	p.Emit(timeline.Event{Kind: timeline.KindTurnEnd, At: now})
+	e.waitStatus(t, agent.StatusIdle)
+	want = append(want, "event:message", "event:tool_use", "event:turn_end", "status:idle")
+	if got := describe(e.rec.Events()); !slices.Equal(got, want) {
+		t.Fatalf("published = %v, want %v", got, want)
+	}
+
+	// 保存に失敗したら発行しない
+	boom := errors.New("disk full")
+	e.tl.FailAppend(boom)
+	if err := e.m.Send(context.Background(), e.id, "lost"); !errors.Is(err, boom) {
+		t.Fatalf("send: err = %v", err)
+	}
+	if sent := p.Sent(); !slices.Equal(sent, []string{"hello"}) {
+		t.Fatalf("sent = %v", sent)
+	}
+	p.Emit(timeline.Event{Kind: timeline.KindToolUse, At: now, ToolUseID: "t2", ToolName: "Read"})
+	waitFor(t, "failed append of tool_use", func() bool { return e.tl.Rejected() == 2 })
+	e.tl.FailAppend(nil)
+	p.Emit(timeline.Event{Kind: timeline.KindMessage, At: now, Role: timeline.RoleAssistant, Text: "after"})
+	e.waitStatus(t, agent.StatusWorking)
+	want = append(want, "event:message", "status:working")
+	if got := describe(e.rec.Events()); !slices.Equal(got, want) {
+		t.Fatalf("published = %v, want %v", got, want)
+	}
+}
+
+func TestStopAll(t *testing.T) {
+	e := newEnv(t, "")
+	other := newTask("relaydesk", "")
+	if err := e.store.Save(context.Background(), other); err != nil {
+		t.Fatal(err)
+	}
+	otherID := other.Agents[0].ID
+	e.send(t, "a")
+	p1 := e.cli.Last()
+	if err := e.m.Send(context.Background(), otherID, "b"); err != nil {
+		t.Fatal(err)
+	}
+	p2 := e.cli.Last()
+
+	e.m.StopAll()
+	if p1.Stops() != 1 || p2.Stops() != 1 {
+		t.Fatalf("stops = %d, %d", p1.Stops(), p2.Stops())
+	}
+	if !e.m.Status(e.id).IsStopped() || !e.m.Status(otherID).IsStopped() {
+		t.Fatalf("status = %s, %s", e.m.Status(e.id), e.m.Status(otherID))
+	}
+	// 止めたものに Stop を呼んでもよい(task.Service.Close が呼ぶ)
+	if err := e.m.Stop(context.Background(), e.id); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -1,0 +1,455 @@
+package session
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"maps"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/kukv/tsumugi/internal/app"
+	"github.com/kukv/tsumugi/internal/domain"
+	"github.com/kukv/tsumugi/internal/domain/agent"
+	"github.com/kukv/tsumugi/internal/domain/task"
+	"github.com/kukv/tsumugi/internal/domain/timeline"
+)
+
+const (
+	// stopTimeout はプロセスを止めるときに、自分から終わるのを待つ上限。過ぎたら kill する。
+	stopTimeout = 5 * time.Second
+)
+
+// ErrInTerminal はターミナルで操作中のエージェントに、アプリから送ろうとしたことを表す。
+var ErrInTerminal = fmt.Errorf("%w: ターミナルで操作中です。アプリに戻してから送ってください", domain.ErrConflict)
+
+// SpecFunc はエージェントを起動するときの指定を組む。Resume は Manager が入れる。
+type SpecFunc func(t task.Task, a agent.Agent) StartOptions
+
+type Deps struct {
+	CLI       Adapter
+	Agents    AgentStore
+	Timeline  TimelineRepository
+	Publisher app.Publisher
+	Terminal  Terminal
+	Spec      SpecFunc
+	Now       func() time.Time
+}
+
+// Manager はエージェントのプロセスを持ち、起動・停止・許可確認の待ち・状態の更新を行う。
+type Manager struct {
+	d Deps
+
+	mu     sync.Mutex
+	agents map[agent.ID]*entry
+}
+
+// entry はエージェント 1 体の手元の状態。
+//
+// op は同じエージェントへの操作(Send など)を直列にする。プロセスの起動と停止を挟んでも持ち続ける。
+// mu は status・proc・done・pending と、記録の保存と発行を短く守る。
+// プロセスの記録を読む goroutine(pump)は mu だけを取り、op は取らない。op を持ったまま停止を待っても詰まらないようにするため。
+// 取る順は op → mu。
+type entry struct {
+	op sync.Mutex
+
+	mu      sync.Mutex
+	status  agent.Status
+	proc    Process            // 動いていなければ nil
+	done    chan struct{}      // proc の記録を読み終えたら閉じる
+	pending map[string]request // 待っている許可確認の RequestID → 届いた確認
+}
+
+// request は待っている許可確認の、返事に要る中身。
+type request struct {
+	toolName string
+	input    json.RawMessage
+}
+
+func NewManager(d Deps) *Manager {
+	return &Manager{d: d, agents: map[agent.ID]*entry{}}
+}
+
+func (m *Manager) entry(id agent.ID) *entry {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	e, ok := m.agents[id]
+	if !ok {
+		e = &entry{status: agent.StatusStopped, pending: map[string]request{}}
+		m.agents[id] = e
+	}
+	return e
+}
+
+// Send は利用者のメッセージを保存して送る。プロセスがなければ、セッション ID があれば再開する形で起動する。
+func (m *Manager) Send(ctx context.Context, id agent.ID, text string) error {
+	e := m.entry(id)
+	e.op.Lock()
+	defer e.op.Unlock()
+
+	if !e.currentStatus().CanSend() {
+		return ErrInTerminal
+	}
+	t, a, err := m.find(ctx, id)
+	if err != nil {
+		return err
+	}
+	ev := timeline.Event{Kind: timeline.KindMessage, At: m.d.Now(), Role: timeline.RoleUser, Text: text}
+	e.mu.Lock()
+	err = m.recordLocked(ctx, id, ev)
+	e.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	p, err := m.ensureStarted(ctx, id, e, t, a)
+	if err != nil {
+		return err
+	}
+	// 送る前に状態を進める。送った直後に届く turn_end の idle を、あとから上書きしないため。
+	e.mu.Lock()
+	m.setStatusLocked(id, e, e.status.Next(ev.Kind))
+	e.mu.Unlock()
+	return p.SendUser(text)
+}
+
+// ensureStarted は動いているプロセスを返す。なければ起動し、記録を読む goroutine を立てる。op を持って呼ぶ。
+func (m *Manager) ensureStarted(ctx context.Context, id agent.ID, e *entry, t task.Task, a agent.Agent) (Process, error) {
+	e.mu.Lock()
+	if e.proc != nil {
+		p := e.proc
+		e.mu.Unlock()
+		return p, nil
+	}
+	m.setStatusLocked(id, e, agent.StatusStarting)
+	e.mu.Unlock()
+
+	p, err := m.d.CLI.Start(ctx, m.spec(t, a))
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if err != nil {
+		m.setStatusLocked(id, e, agent.StatusStopped)
+		return nil, err
+	}
+	done := make(chan struct{})
+	e.proc, e.done = p, done
+	// エージェントは呼び出しより長く動くので、呼び出しの ctx の終わりを引き継がない。
+	go m.pump(context.WithoutCancel(ctx), id, e, p, done)
+	return p, nil
+}
+
+// spec は起動の指定を組み、セッション ID があれば Resume に入れる。
+func (m *Manager) spec(t task.Task, a agent.Agent) StartOptions {
+	opts := m.d.Spec(t, a)
+	opts.Resume, _ = a.Session()
+	return opts
+}
+
+// Interrupt は今のターンを中断する。プロセスがなければ何もしない。
+func (m *Manager) Interrupt(_ context.Context, id agent.ID) error {
+	e := m.entry(id)
+	e.op.Lock()
+	defer e.op.Unlock()
+	e.mu.Lock()
+	p := e.proc
+	e.mu.Unlock()
+	if p == nil {
+		return nil
+	}
+	return p.Interrupt()
+}
+
+// RespondPermission は待っている許可確認に返事をし、その結果を保存する。待っていない ID は ErrNotFound。
+func (m *Manager) RespondPermission(ctx context.Context, id agent.ID, requestID string, allow bool) error {
+	e := m.entry(id)
+	e.op.Lock()
+	defer e.op.Unlock()
+
+	req, p, err := e.waiting(requestID)
+	if err != nil {
+		return err
+	}
+	if err := p.RespondPermission(requestID, allow, req.input, timeline.DenyMessage(req.toolName)); err != nil {
+		return err
+	}
+	outcome := timeline.OutcomeDeny
+	if allow {
+		outcome = timeline.OutcomeAllow
+	}
+	return m.resolve(ctx, id, e, timeline.Event{Kind: timeline.KindPermissionResolved, At: m.d.Now(), RequestID: requestID, Outcome: outcome})
+}
+
+// AnswerQuestion は待っている質問(AskUserQuestion)に答える。answers は質問の文 → 答え。
+// 元の入力に answers を足して許可として返し、答えと一緒に保存する。
+// 待っていない ID は ErrNotFound、質問でない確認や答えの足りないときは ErrValidation(どちらも何も送らない)。
+func (m *Manager) AnswerQuestion(ctx context.Context, id agent.ID, requestID string, answers map[string]string) error {
+	e := m.entry(id)
+	e.op.Lock()
+	defer e.op.Unlock()
+
+	req, p, err := e.waiting(requestID)
+	if err != nil {
+		return err
+	}
+	input, err := timeline.AnsweredInput(req.toolName, req.input, answers)
+	if err != nil {
+		return err
+	}
+	if err := p.RespondPermission(requestID, true, input, ""); err != nil {
+		return err
+	}
+	return m.resolve(ctx, id, e, timeline.Event{
+		Kind:      timeline.KindPermissionResolved,
+		At:        m.d.Now(),
+		RequestID: requestID,
+		Outcome:   timeline.OutcomeAllow,
+		Answers:   maps.Clone(answers),
+	})
+}
+
+// waiting は待っている許可確認と、返事を送るプロセスを返す。待っていない ID は ErrNotFound。
+func (e *entry) waiting(requestID string) (request, Process, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	req, ok := e.pending[requestID]
+	if !ok {
+		return request{}, nil, fmt.Errorf("%w: permission request %s", domain.ErrNotFound, requestID)
+	}
+	return req, e.proc, nil
+}
+
+// resolve は返事を送った許可確認を待ちから外し、結果を保存して状態を進める。op を持って呼ぶ。
+func (m *Manager) resolve(ctx context.Context, id agent.ID, e *entry, ev timeline.Event) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	// 返事のあいだにプロセスが終わったときは、無効として記録済み。二重に記録しない。
+	if _, ok := e.pending[ev.RequestID]; !ok {
+		return nil
+	}
+	delete(e.pending, ev.RequestID)
+	if err := m.recordLocked(ctx, id, ev); err != nil {
+		return err
+	}
+	m.setStatusLocked(id, e, e.status.Next(ev.Kind))
+	return nil
+}
+
+// OpenInTerminal はプロセスを止め、利用者のターミナルで同じセッションを開く。セッション ID がなければ ErrConflict。
+func (m *Manager) OpenInTerminal(ctx context.Context, id agent.ID) error {
+	e := m.entry(id)
+	e.op.Lock()
+	defer e.op.Unlock()
+
+	_, a, err := m.find(ctx, id)
+	if err != nil {
+		return err
+	}
+	if _, ok := a.Session(); !ok {
+		return fmt.Errorf("%w: まだセッションがないので、ターミナルで開けません", domain.ErrConflict)
+	}
+	if err := e.stop(); err != nil {
+		return err
+	}
+	// 止めるまでのあいだに pump が新しいセッション ID を保存していることがあるので、読み直す
+	t, a, err := m.find(ctx, id)
+	if err != nil {
+		return err
+	}
+	m.setStatus(id, e, agent.StatusTerminal)
+	opts := m.spec(t, a)
+	if err := m.d.Terminal.Open(ctx, opts.Cwd, opts.Env, m.d.CLI.TerminalArgv(opts)); err != nil {
+		m.setStatus(id, e, agent.StatusStopped)
+		return err
+	}
+	return nil
+}
+
+// ReturnFromTerminal はターミナルからアプリに戻し、stopped にする。次の Send で再開する形で起動する。
+// ターミナルで操作中でなければ何もしない(動いているプロセスを stopped と取り違えないため)。
+func (m *Manager) ReturnFromTerminal(_ context.Context, id agent.ID) error {
+	e := m.entry(id)
+	e.op.Lock()
+	defer e.op.Unlock()
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.status.IsTerminal() {
+		m.setStatusLocked(id, e, agent.StatusStopped)
+	}
+	return nil
+}
+
+// Stop はプロセスを止め、記録を読み終えるまで待つ。プロセスがなければ何もしない。
+func (m *Manager) Stop(_ context.Context, id agent.ID) error {
+	e := m.entry(id)
+	e.op.Lock()
+	defer e.op.Unlock()
+	return e.stop()
+}
+
+// StopAll は全部のプロセスを並行して止め、全部終わるまで待つ。
+func (m *Manager) StopAll() {
+	m.mu.Lock()
+	agents := maps.Clone(m.agents)
+	m.mu.Unlock()
+
+	var wg sync.WaitGroup
+	for id, e := range agents {
+		wg.Go(func() {
+			e.op.Lock()
+			defer e.op.Unlock()
+			if err := e.stop(); err != nil {
+				slog.Error("エージェントを止められません", "agent", id.String(), "err", err)
+			}
+		})
+	}
+	wg.Wait()
+}
+
+// Status は手元の状態を返す。知らない ID は StatusStopped。
+func (m *Manager) Status(id agent.ID) agent.Status {
+	return m.entry(id).currentStatus()
+}
+
+// Timeline は記録を画面の項目に組む。いま待っている許可確認は pending、それ以外の未解決は expired になる。
+func (m *Manager) Timeline(ctx context.Context, id agent.ID) ([]timeline.Item, error) {
+	e := m.entry(id)
+	// 記録と待ちの一覧を同じ時点で見る(mu の中で保存と待ちの出し入れをしているので)
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	evs, err := m.d.Timeline.List(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	return timeline.Build(evs, func(requestID string) bool {
+		_, ok := e.pending[requestID]
+		return ok
+	}), nil
+}
+
+// pump はプロセスの記録を Events が閉じるまで読み続ける。
+// 途中でやめると CLI のプロセス側の送り手が詰まるので、保存に失敗しても読み続ける。
+func (m *Manager) pump(ctx context.Context, id agent.ID, e *entry, p Process, done chan struct{}) {
+	defer close(done)
+	for ev := range p.Events() {
+		m.handle(ctx, id, e, ev)
+	}
+	m.exited(ctx, id, e)
+}
+
+// handle はプロセスから届いた記録を 1 件扱う。保存 → 発行 → 状態の更新の順。保存に失敗したら何も発行しない。
+func (m *Manager) handle(ctx context.Context, id agent.ID, e *entry, ev timeline.Event) {
+	e.mu.Lock()
+	if err := m.d.Timeline.Append(ctx, id, ev); err != nil {
+		e.mu.Unlock()
+		slog.Error("エージェントの記録を保存できません", "agent", id.String(), "kind", string(ev.Kind), "err", err)
+		return
+	}
+	// 発行より先に待ちに入れる。発行を受けて画面が Timeline を取り直したとき pending に見えるように。
+	if ev.Kind.IsPermission() {
+		e.pending[ev.RequestID] = request{toolName: ev.ToolName, input: ev.Input}
+	}
+	m.d.Publisher.Publish(app.AgentEventAppended{Agent: id, Event: ev})
+	m.setStatusLocked(id, e, e.status.Next(ev.Kind))
+	e.mu.Unlock()
+
+	if ev.Kind.IsSession() {
+		if err := m.saveSession(ctx, id, ev.SessionID); err != nil {
+			slog.Error("セッション ID を保存できません", "agent", id.String(), "err", err)
+		}
+	}
+}
+
+// saveSession はエージェントのセッション ID をタスクに保存する。
+// 書くのはそのエージェントの pump だけで、pump は同時に 1 つしか動かないので、読んでから書くあいだに失われない。
+func (m *Manager) saveSession(ctx context.Context, id agent.ID, raw string) error {
+	sid, err := agent.NewSessionID(raw)
+	if err != nil {
+		return err
+	}
+	t, a, err := m.find(ctx, id)
+	if err != nil {
+		return err
+	}
+	t, err = t.ReplaceAgent(a.WithSession(sid))
+	if err != nil {
+		return err
+	}
+	return m.d.Agents.Save(ctx, t)
+}
+
+// exited はプロセスが終わったあとの片づけ。待っていた許可確認を無効として記録し、stopped にする(terminal のときは terminal のまま)。
+// 次の Send が新しいプロセスを起動できるよう、proc を外すのと状態を変えるのを同じ区間で行う。
+func (m *Manager) exited(ctx context.Context, id agent.ID, e *entry) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for _, requestID := range slices.Sorted(maps.Keys(e.pending)) {
+		delete(e.pending, requestID)
+		ev := timeline.Event{Kind: timeline.KindPermissionResolved, At: m.d.Now(), RequestID: requestID, Outcome: timeline.OutcomeExpired}
+		if err := m.recordLocked(ctx, id, ev); err != nil {
+			slog.Error("許可確認の無効を保存できません", "agent", id.String(), "err", err)
+		}
+	}
+	e.proc, e.done = nil, nil
+	if !e.status.IsTerminal() {
+		m.setStatusLocked(id, e, agent.StatusStopped)
+	}
+}
+
+func (m *Manager) find(ctx context.Context, id agent.ID) (task.Task, agent.Agent, error) {
+	t, err := m.d.Agents.FindByAgent(ctx, id)
+	if err != nil {
+		return task.Task{}, agent.Agent{}, err
+	}
+	a, err := t.Agent(id)
+	if err != nil {
+		return task.Task{}, agent.Agent{}, err
+	}
+	return t, a, nil
+}
+
+// recordLocked は記録を保存し、成功したら発行する。e.mu を持って呼ぶ。
+func (m *Manager) recordLocked(ctx context.Context, id agent.ID, ev timeline.Event) error {
+	if err := m.d.Timeline.Append(ctx, id, ev); err != nil {
+		return err
+	}
+	m.d.Publisher.Publish(app.AgentEventAppended{Agent: id, Event: ev})
+	return nil
+}
+
+func (m *Manager) setStatus(id agent.ID, e *entry, st agent.Status) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	m.setStatusLocked(id, e, st)
+}
+
+// setStatusLocked は状態を変え、変わったら発行する。e.mu を持って呼ぶ(発行の順を状態の順とそろえるため)。
+func (m *Manager) setStatusLocked(id agent.ID, e *entry, st agent.Status) {
+	if st == e.status {
+		return
+	}
+	e.status = st
+	m.d.Publisher.Publish(app.AgentStatusChanged{Agent: id, Status: st})
+}
+
+func (e *entry) currentStatus() agent.Status {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.status
+}
+
+// stop はプロセスを止め、pump が記録を読み終えるまで待つ。op を持って呼ぶ。
+// 待つあいだ pump は mu だけを取って読み続けるので、詰まらない。
+func (e *entry) stop() error {
+	e.mu.Lock()
+	p, done := e.proc, e.done
+	e.mu.Unlock()
+	if p == nil {
+		return nil
+	}
+	if err := p.Stop(stopTimeout); err != nil {
+		return err
+	}
+	<-done
+	return nil
+}
