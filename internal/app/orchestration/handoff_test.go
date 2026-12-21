@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/kukv/tsumugi/internal/app/orchestration"
 	"github.com/kukv/tsumugi/internal/app/session"
 	"github.com/kukv/tsumugi/internal/domain"
 	"github.com/kukv/tsumugi/internal/domain/agent"
@@ -229,6 +230,13 @@ func TestHandoffFailureAfterPromotion(t *testing.T) {
 		err := e.svc.Handoff(context.Background(), tk, c.first)
 		if !errors.Is(err, domain.ErrConflict) || !errors.Is(err, boom) {
 			t.Fatalf("%s: err = %v, want ErrConflict", c.name, err)
+		}
+		var he *orchestration.HandoffError
+		if !errors.As(err, &he) || he.What != c.what {
+			t.Fatalf("%s: err = %v, want HandoffError{What: %q}", c.name, err, c.what)
+		}
+		if want := "オーケストレーターは付きましたが、" + c.what + "を渡せませんでした。オーケストレーターの会話で、続きを指示してください"; he.UserMessage() != want || strings.Contains(he.UserMessage(), boom.Error()) {
+			t.Fatalf("%s: UserMessage = %q, want %q", c.name, he.UserMessage(), want)
 		}
 		for _, want := range []string{fmt.Sprintf("オーケストレーターは付きましたが、%sを渡せませんでした", c.what), "オーケストレーターの会話で、続きを指示してください"} {
 			if !strings.Contains(err.Error(), want) {

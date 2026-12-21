@@ -4,7 +4,6 @@ import (
 	"errors"
 	"io"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -298,7 +297,7 @@ func TestPromoteTaskWarning(t *testing.T) {
 	if err != nil {
 		t.Fatalf("err = %v, want nil", err)
 	}
-	if !strings.Contains(res.Warning, "オーケストレーターは付きましたが") {
+	if want := "オーケストレーターは付きましたが、引き継ぎを渡せませんでした。オーケストレーターの会話で、続きを指示してください"; res.Warning != want {
 		t.Errorf("warning = %q", res.Warning)
 	}
 	if res.Task.Solo || len(res.Task.Agents) != 2 || res.Task.Agents[0].Role != "orchestrator" {

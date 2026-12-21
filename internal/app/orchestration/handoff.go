@@ -93,7 +93,25 @@ func delivered(err error) error {
 	return err
 }
 
-// handoffFailed は、昇格のあとで what を渡せなかったことを、オーケストレーターの会話で続けるよう伝える ErrConflict にする。
+// HandoffError は、昇格のあとで What を渡せなかったこと。昇格は取り消さないので、オーケストレーターの会話で続けるよう伝える。
+// Error はログ向けに原因までを含み、画面に出す文は UserMessage。errors.Is で ErrConflict と Cause のどちらにも一致する。
+type HandoffError struct {
+	What  string
+	Cause error
+}
+
+func (e *HandoffError) Error() string {
+	return fmt.Sprintf("%v: %s: %v", domain.ErrConflict, e.UserMessage(), e.Cause)
+}
+
+func (e *HandoffError) Unwrap() []error { return []error{domain.ErrConflict, e.Cause} }
+
+// UserMessage は利用者に見せる文(原因は含めない)。
+func (e *HandoffError) UserMessage() string {
+	return fmt.Sprintf("オーケストレーターは付きましたが、%sを渡せませんでした。オーケストレーターの会話で、続きを指示してください", e.What)
+}
+
+// handoffFailed は、昇格のあとで what を渡せなかったことを HandoffError にする。
 func handoffFailed(what string, err error) error {
-	return fmt.Errorf("%w: オーケストレーターは付きましたが、%sを渡せませんでした。オーケストレーターの会話で、続きを指示してください: %w", domain.ErrConflict, what, err)
+	return &HandoffError{What: what, Cause: err}
 }

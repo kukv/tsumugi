@@ -4,6 +4,7 @@ package desktop
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"strings"
@@ -171,10 +172,19 @@ func (s *Service) PromoteTask(in PromoteTaskInput) (PromoteResultView, error) {
 	res := PromoteResultView{}
 	if err := s.d.Orchestration.Handoff(ctx, t, strings.TrimSpace(in.FirstMessage)); err != nil {
 		slog.Error("昇格したタスクに引き継げませんでした", "task", t.ID.String(), "err", err)
-		res.Warning = err.Error()
+		res.Warning = handoffWarning(err)
 	}
 	res.Task = taskView(t, s.d.Sessions.Status)
 	return res, nil
+}
+
+// handoffWarning は引き継ぎの失敗を、利用者に見せる文にする(原因はログだけに残す)。
+func handoffWarning(err error) string {
+	var he *orchestration.HandoffError
+	if errors.As(err, &he) {
+		return he.UserMessage()
+	}
+	return (&orchestration.HandoffError{What: "引き継ぎ"}).UserMessage()
 }
 
 // Timeline はエージェントの時系列を画面の項目に組んで返す。
