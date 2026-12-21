@@ -28,11 +28,15 @@ describe("connectWailsEvents", () => {
 
     handlers["agent:event"]({ data: null });
     handlers["agent:status"]({ data: null });
+    handlers["task:changed"]({ data: null });
     expect(onEvent).not.toHaveBeenCalled();
 
     handlers["agent:event"]({ data: { agentId: "a1", kind: "message" } });
     handlers["agent:status"]({ data: { agentId: "a1", status: "working" } });
     expect(onEvent).toHaveBeenCalledWith({ type: "event", agentId: "a1", kind: "message" });
     expect(onEvent).toHaveBeenCalledWith({ type: "status", agentId: "a1", status: "working" });
+
+    handlers["task:changed"]({ data: { taskId: "t1" } });
+    expect(onEvent).toHaveBeenCalledWith({ type: "task", taskId: "t1" });
   });
 });

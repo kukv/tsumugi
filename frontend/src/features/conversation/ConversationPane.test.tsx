@@ -1,9 +1,17 @@
-import { screen, waitFor } from "@testing-library/react";
+import { cleanup, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
+import type { AgentView, TaskView } from "../../api/client";
 import { fakeApi } from "../../testing/fakeApi";
 import { renderWithApi } from "../../testing/render";
-import { sampleAgent, sampleQuestion, sampleTask } from "../../testing/samples";
+import {
+  sampleAgent,
+  sampleOrchestrator,
+  sampleQuestion,
+  sampleTask,
+  sampleTeamAgent,
+  sampleTeamTask,
+} from "../../testing/samples";
 import { ConversationHeader, ConversationPane } from "./ConversationPane";
 
 test("⌘Enter で送信し、入力欄が空になる", async () => {
@@ -82,4 +90,53 @@ test("terminal のときは入力欄が無効で「アプリに戻す」が出�
   await user.click(screen.getByRole("button", { name: "アプリに戻す" }));
 
   expect(returnFromTerminal).toHaveBeenCalledWith(agent.id);
+});
+
+// 名前(「A → B」の形を含む)で会話の 1 通を探し、置かれた側を返す
+async function sideOf(name: string, text: string): Promise<string | undefined> {
+  const messages = await screen.findAllByRole("article", { name });
+  const message = messages.find((m) => m.textContent?.includes(text));
+  if (!message) throw new Error(`${name} の「${text}」がありません`);
+  return message.dataset.side;
+}
+
+test("エージェントの会話では、オーケストレーターからの指示が右で名前つき", async () => {
+  renderWithApi(<ConversationPane agent={sampleTeamAgent} />);
+
+  // from: "orchestrator" の user は、あなたの発言と同じ右
+  expect(await sideOf("オーケストレーター", "ingress のコールバック")).toBe("right");
+  expect(await sideOf("あなた", "PR は下書きで作って")).toBe("right");
+});
+
+test("エージェントの会話では、ws_msg で送った報告が左に「br-cluster → オーケストレーター」で出る", async () => {
+  renderWithApi(<ConversationPane agent={sampleTeamAgent} />);
+
+  expect(await sideOf("br-cluster → オーケストレーター", "kustomize build も通っています")).toBe("left");
+});
+
+test("オーケストレーターの会話では、エージェントからの報告が左で名前つき", async () => {
+  renderWithApi(<ConversationPane agent={sampleOrchestrator} />);
+
+  expect(await sideOf("br-cluster", "kustomize build も通っています")).toBe("left");
+  // あなたがエージェントに書いたことは「あなた → br-cluster」で右
+  expect(await sideOf("あなた → br-cluster", "PR は下書きで作って")).toBe("right");
+  expect(await sideOf("あなた", "/auth/callback に揃えて")).toBe("right");
+  // オーケストレーター自身の発言と、ws_msg で送った指示は左
+  expect(await sideOf("オーケストレーター", "リポごとにエージェントを作って")).toBe("left");
+  expect(await sideOf("オーケストレーター → br-cluster", "ingress のコールバック")).toBe("left");
+  expect(screen.getByRole("textbox", { name: "あなたとして オーケストレーター に送る" })).toBeTruthy();
+});
+
+test("見出しは、オーケストレーターなら「あなた ⇄ オーケストレーター」、そのタスクのエージェントなら「オーケストレーター ⇄ 名前」", () => {
+  const header = (task: TaskView, agent: AgentView) =>
+    renderWithApi(<ConversationHeader task={task} agent={agent} onCloseTask={() => {}} />);
+
+  header(sampleTeamTask, sampleOrchestrator);
+  expect(screen.getByRole("heading", { name: "あなた ⇄ オーケストレーター" })).toBeTruthy();
+  cleanup();
+  header(sampleTeamTask, sampleTeamAgent);
+  expect(screen.getByRole("heading", { name: "オーケストレーター ⇄ br-cluster" })).toBeTruthy();
+  cleanup();
+  header(sampleTask, sampleAgent);
+  expect(screen.getByRole("heading", { name: "あなた ⇄ zitadel-tf" })).toBeTruthy();
 });

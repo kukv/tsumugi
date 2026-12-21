@@ -1,5 +1,21 @@
-import { ApiError, type Api } from "../api/client";
-import { sampleGhqRepos, sampleSettings, sampleTask, sampleTimeline, sampleTree } from "./samples";
+import { ApiError, type Api, type ItemView } from "../api/client";
+import {
+  sampleGhqRepos,
+  sampleOrchestrator,
+  sampleOrchestratorTimeline,
+  sampleSettings,
+  sampleTask,
+  sampleTeamAgent,
+  sampleTeamAgentTimeline,
+  sampleTimeline,
+  sampleTree,
+} from "./samples";
+
+// 時系列の既定。オーケストレーターのいるタスクの 2 体はそれぞれの会話、ほかは sampleTimeline
+const timelines: Record<string, ItemView[]> = {
+  [sampleOrchestrator.id]: sampleOrchestratorTimeline,
+  [sampleTeamAgent.id]: sampleTeamAgentTimeline,
+};
 
 /** 解決しない Promise を返す。読み込み中の Story 用。 */
 export const pending = (): Promise<never> => new Promise<never>(() => {});
@@ -19,7 +35,7 @@ export function fakeApi(overrides: Partial<Api> = {}): Api {
     ghqRepos: async () => sampleGhqRepos,
     createWorkspace: async () => {},
     createTask: async () => sampleTask,
-    timeline: async () => sampleTimeline,
+    timeline: async (agentId) => timelines[agentId] ?? sampleTimeline,
     send: async () => {},
     interrupt: async () => {},
     respondPermission: async () => {},

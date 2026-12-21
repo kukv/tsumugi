@@ -67,3 +67,15 @@ test("agent:status で tree を取り直す", async () => {
   await waitFor(() => expect(tree).toHaveBeenCalledTimes(2));
   expect(calls("a1")).toBe(1);
 });
+
+test("task:changed で tree を取り直す", async () => {
+  const { tree, emit, calls } = setup();
+  await waitFor(() => expect(tree).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(calls("a1")).toBe(1));
+
+  // ws_spawn でエージェントが増えた
+  emit({ type: "task", taskId: "t1" });
+
+  await waitFor(() => expect(tree).toHaveBeenCalledTimes(2));
+  expect(calls("a1")).toBe(1);
+});

@@ -83,11 +83,52 @@ const loginTask: TaskView = {
   ],
 };
 
+// オーケストレーターのいるタスクで、エージェントが 2 体に増えたあと。Go と同じくオーケストレーターが先頭
+export const sampleOrchestrator: AgentView = {
+  id: "00000000-0000-4000-8000-000000000205",
+  role: "orchestrator",
+  name: "orchestrator",
+  repo: "",
+  branch: "",
+  worktree: "/Users/me/dev/workspaces/home-lab/tasks/unify-callback",
+  status: "working",
+};
+
+export const sampleTeamAgent: AgentView = {
+  id: "00000000-0000-4000-8000-000000000206",
+  role: "agent",
+  name: "br-cluster",
+  repo: "github.com/kukv/br-cluster",
+  branch: "unify-callback",
+  worktree: "/Users/me/dev/workspaces/home-lab/tasks/unify-callback/br-cluster",
+  status: "waiting",
+};
+
+export const sampleTeamTask: TaskView = {
+  id: "00000000-0000-4000-8000-000000000105",
+  name: "unify-callback",
+  workspace: "home-lab",
+  solo: false,
+  agents: [
+    sampleOrchestrator,
+    sampleTeamAgent,
+    {
+      id: "00000000-0000-4000-8000-000000000207",
+      role: "agent",
+      name: "zitadel-tf",
+      repo: "github.com/kukv/zitadel-tf",
+      branch: "unify-callback",
+      worktree: "/Users/me/dev/workspaces/home-lab/tasks/unify-callback/zitadel-tf",
+      status: "idle",
+    },
+  ],
+};
+
 export const sampleTree: WorkspaceView[] = [
   {
     name: "home-lab",
     repos: ["github.com/kukv/zitadel-tf", "github.com/kukv/br-cluster"],
-    tasks: [sampleTask, renovateTask],
+    tasks: [sampleTask, sampleTeamTask, renovateTask],
   },
   {
     name: "task-mgmt",
@@ -213,6 +254,123 @@ export const sampleTimeline: ItemView[] = [
     questions: [],
     tools: [],
   },
+];
+
+// 項目の既定(空の値)。sample の時系列で変えるところだけを書く
+function item(overrides: Partial<ItemView>): ItemView {
+  return {
+    kind: "message",
+    at: "",
+    role: "",
+    text: "",
+    from: "",
+    to: "",
+    outgoing: false,
+    requestId: "",
+    toolName: "",
+    input: "",
+    permission: "",
+    questions: [],
+    tools: [],
+    ...overrides,
+  };
+}
+
+// オーケストレーターの会話。あなたの指示(右)、オーケストレーターの返事とエージェントへの指示(左)、
+// エージェントからの報告(左)、あなたがエージェントに書いたことの知らせ(右)
+export const sampleOrchestratorTimeline: ItemView[] = [
+  item({
+    at: "2026-12-21T10:00:00Z",
+    role: "user",
+    text: "br-cluster と zitadel-tf のコールバックを /auth/callback に揃えて",
+    outgoing: true,
+  }),
+  item({ at: "2026-12-21T10:00:20Z", role: "assistant", text: "リポごとにエージェントを作って進めます。" }),
+  item({
+    kind: "work",
+    at: "2026-12-21T10:00:30Z",
+    tools: [
+      {
+        id: "toolu_11",
+        name: "mcp__plugin_tsumugi_ws__ws_spawn",
+        input: '{"repo":"br-cluster"}',
+        output: "br-cluster",
+        isError: false,
+        done: true,
+      },
+      {
+        id: "toolu_12",
+        name: "mcp__plugin_tsumugi_ws__ws_spawn",
+        input: '{"repo":"zitadel-tf"}',
+        output: "zitadel-tf",
+        isError: false,
+        done: true,
+      },
+    ],
+  }),
+  item({
+    at: "2026-12-21T10:01:00Z",
+    role: "assistant",
+    to: "br-cluster",
+    text: "ingress のコールバックを /auth/callback で受けるように直してください。",
+  }),
+  item({
+    at: "2026-12-21T10:06:00Z",
+    role: "user",
+    from: "br-cluster",
+    text: "直しました。kustomize build も通っています。",
+  }),
+  item({ at: "2026-12-21T10:07:00Z", role: "user", to: "br-cluster", text: "PR は下書きで作って", outgoing: true }),
+  item({ at: "2026-12-21T10:07:30Z", role: "assistant", text: "zitadel-tf の報告を待っています。" }),
+];
+
+// オーケストレーターのいるタスクのエージェント(br-cluster)の会話。オーケストレーターの指示とあなたの発言(右)、
+// エージェントの作業と、ws_msg で送った報告(左)
+export const sampleTeamAgentTimeline: ItemView[] = [
+  item({
+    at: "2026-12-21T10:01:00Z",
+    role: "user",
+    from: "orchestrator",
+    text: "ingress のコールバックを /auth/callback で受けるように直してください。",
+    outgoing: true,
+  }),
+  item({
+    kind: "work",
+    at: "2026-12-21T10:01:10Z",
+    tools: [
+      {
+        id: "toolu_21",
+        name: "Edit",
+        input: '{"file_path":"apps/auth/ingress.yaml"}',
+        output: "",
+        isError: false,
+        done: true,
+      },
+      {
+        id: "toolu_22",
+        name: "Bash",
+        input: '{"command":"kustomize build apps/auth"}',
+        output: "",
+        isError: false,
+        done: true,
+      },
+    ],
+  }),
+  item({
+    at: "2026-12-21T10:06:00Z",
+    role: "assistant",
+    to: "orchestrator",
+    text: "直しました。kustomize build も通っています。",
+  }),
+  item({ at: "2026-12-21T10:07:00Z", role: "user", text: "PR は下書きで作って", outgoing: true }),
+  item({
+    kind: "permission",
+    at: "2026-12-21T10:07:20Z",
+    requestId: "req_21",
+    toolName: "Bash",
+    input: '{"command":"gh pr create --draft"}',
+    permission: "pending",
+  }),
 ];
 
 // エージェントからの質問(AskUserQuestion)。返事待ち

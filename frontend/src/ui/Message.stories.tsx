@@ -8,14 +8,41 @@ export default meta;
 export const Tones: StoryObj<typeof Message> = {
   render: () => (
     <div className="flex w-[720px] flex-col gap-3.5 p-6">
-      <Message author="あなた" initial="あ" tone="user" time="10:43">
+      <Message author="あなた" initial="あ" tone="user" side="right" time="10:43">
         redirect_uris に新しいコールバックを追加して。br-cluster 側は /auth/callback に統一する
       </Message>
-      <Message author="zitadel-tf" initial="Z" tone="agent" time="10:47">
+      <Message author="zitadel-tf" initial="Z" tone="agent" side="left" time="10:47">
         redirect_uri は末尾スラッシュあり・なしのどちらに揃えますか？
       </Message>
-      <Message author="zitadel-tf" initial="Z" tone="agent" time="10:52">
+      <Message author="zitadel-tf" initial="Z" tone="agent" side="left" time="10:52">
         {"main.tf を直しました。\n- redirect_uris に https://auth.example.com/auth/callback を追加\n- terraform plan は 1 to change"}
+      </Message>
+    </div>
+  ),
+};
+
+// 送り手の種類 × 置く側 × 宛先の有無。エージェントの会話ではオーケストレーターが右、
+// オーケストレーターの会話ではオーケストレーター自身とエージェントの報告が左
+export const 送り手と宛先: StoryObj<typeof Message> = {
+  render: () => (
+    <div className="flex w-[720px] flex-col gap-3.5 p-6">
+      <Message author="オーケストレーター" initial="オ" tone="orchestrator" side="right" time="10:01">
+        ingress のコールバックを /auth/callback で受けるように直してください。
+      </Message>
+      <Message author="br-cluster" to="オーケストレーター" initial="B" tone="agent" side="left" time="10:06">
+        直しました。kustomize build も通っています。
+      </Message>
+      <Message author="オーケストレーター" initial="オ" tone="orchestrator" side="left" time="10:00">
+        リポごとにエージェントを作って進めます。
+      </Message>
+      <Message author="オーケストレーター" to="br-cluster" initial="オ" tone="orchestrator" side="left" time="10:01">
+        ingress のコールバックを /auth/callback で受けるように直してください。
+      </Message>
+      <Message author="br-cluster" initial="B" tone="agent" side="left" time="10:06">
+        直しました。kustomize build も通っています。
+      </Message>
+      <Message author="あなた" to="br-cluster" initial="あ" tone="user" side="right" time="10:07">
+        PR は下書きで作って
       </Message>
     </div>
   ),

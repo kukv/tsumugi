@@ -12,6 +12,7 @@ function keyFor(e: AgentEvent): string[] {
     case "event":
       return ["timeline", e.agentId];
     case "status":
+    case "task":
       return ["tree"];
   }
 }

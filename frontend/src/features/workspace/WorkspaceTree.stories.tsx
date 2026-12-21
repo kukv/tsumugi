@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { failing, pending } from "../../testing/fakeApi";
-import { sampleAgent } from "../../testing/samples";
+import { sampleAgent, sampleOrchestrator, sampleTeamAgent } from "../../testing/samples";
 import { withApi } from "../../testing/StoryProviders";
 import { WorkspaceTree } from "./WorkspaceTree";
 
@@ -20,7 +20,19 @@ export default meta;
 
 type Story = StoryObj<typeof WorkspaceTree>;
 
+// ソロのタスクと、オーケストレーターのいるタスク(先頭にオーケストレーターの行)が並ぶ
 export const 通常: Story = { decorators: [withApi()] };
+
+// タスクを押したときに選ばれる行
+export const オーケストレーターを選んだ: Story = {
+  args: { selectedAgentId: sampleOrchestrator.id },
+  decorators: [withApi()],
+};
+
+export const オーケストレーターのいるタスクのエージェントを選んだ: Story = {
+  args: { selectedAgentId: sampleTeamAgent.id },
+  decorators: [withApi()],
+};
 
 export const 空: Story = { decorators: [withApi({ tree: async () => [] })] };
 

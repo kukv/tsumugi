@@ -15,6 +15,7 @@ const colors = [
   ["idle", "待機と停止", "bg-idle"],
   ["waiting-soft", "許可確認の地", "bg-waiting-soft"],
   ["agent", "会話の相手", "bg-agent"],
+  ["orchestrator", "オーケストレーター", "bg-orchestrator"],
   ["selected", "選んでいる行", "bg-selected"],
   ["danger", "危険", "bg-danger"],
   ["danger-soft", "危険の地", "bg-danger-soft"],
