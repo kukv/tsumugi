@@ -3,6 +3,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Service } from "../../bindings/github.com/kukv/tsumugi/internal/desktop";
 import { ApiError, createApi } from "./client";
 
+// 本物の runtime は読み込むと window を見るタイマーを仕掛け、jsdom を片付けたあとに鳴って落ちる。拒否の値の型だけ借りる
+vi.mock("@wailsio/runtime", () => ({
+  Call: { RuntimeError: class RuntimeError extends Error {} },
+}));
+
 vi.mock("../../bindings/github.com/kukv/tsumugi/internal/desktop", () => ({
   Service: {
     CheckClose: vi.fn(),
