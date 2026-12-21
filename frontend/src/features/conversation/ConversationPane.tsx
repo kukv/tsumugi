@@ -41,7 +41,7 @@ export function ConversationHeader({ task, agent, onCloseTask }: HeaderProps) {
       </div>
       <div className="flex-1" />
       <AgentActions agent={agent} terminal={agent.status === "terminal"} />
-      <Button variant="ghost" onClick={onCloseTask}>
+      <Button size="sm" variant="ghost" onClick={onCloseTask}>
         タスクを閉じる
       </Button>
     </div>
@@ -58,7 +58,7 @@ export function ConversationPane({ agent }: { agent: AgentView }) {
   );
 }
 
-// ターミナルで開く・止める、ターミナルで操作中ならアプリに戻す。失敗はアプリの通知で出す
+// ターミナルで開く・止める、ターミナルで操作中ならアプリに戻す。上の帯に収まるよう小さいボタンにする。失敗はアプリの通知で出す
 function AgentActions({ agent, terminal }: { agent: AgentView; terminal: boolean }) {
   const { api } = useApp();
   const queryClient = useQueryClient();
@@ -76,7 +76,7 @@ function AgentActions({ agent, terminal }: { agent: AgentView; terminal: boolean
         <span className="text-xs text-ink-sub">ターミナルで操作中</span>
         {/* 終了せずに戻すと、ターミナルとアプリの両方が同じセッションを動かしてしまう */}
         <span className="text-xs text-ink-sub">ターミナルの claude を終了してから戻してください。</span>
-        <Button variant="secondary" loading={back.isPending} onClick={() => back.mutate()}>
+        <Button size="sm" variant="secondary" loading={back.isPending} onClick={() => back.mutate()}>
           アプリに戻す
         </Button>
       </>
@@ -86,10 +86,10 @@ function AgentActions({ agent, terminal }: { agent: AgentView; terminal: boolean
   const idle = agent.status === "idle" || agent.status === "stopped";
   return (
     <>
-      <Button variant="secondary" loading={open.isPending} onClick={() => open.mutate()}>
+      <Button size="sm" variant="secondary" loading={open.isPending} onClick={() => open.mutate()}>
         ターミナルで開く
       </Button>
-      <Button variant="danger" loading={stop.isPending} disabled={idle} onClick={() => stop.mutate()}>
+      <Button size="sm" variant="danger" loading={stop.isPending} disabled={idle} onClick={() => stop.mutate()}>
         止める
       </Button>
     </>
