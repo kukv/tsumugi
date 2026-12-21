@@ -34,7 +34,7 @@ paths:
 
 - `api`(`Api`)と `events`(`ConnectAgentEvents`)は `AppProviders` / `AppContextProvider` で渡し、コンポーネントと hook は `useApp()` で受け取る。モジュールのトップレベルで生成したものを直接 import しない。
 - テストと Story は `AppContextProvider` に偽の `Api`(`fakeApi`)を渡して差し替える。`events` を省くと `noopEvents`(何も購読しない)になる。
-- Go のエラーは `ApiError`(`code` と、`need_base` の `repo`・`candidates`、`fetch_failed` の `repos`)で届く(`error-handling.md`)。画面で個別に扱うのは意味のある場合だけ(例: `need_base` でそのリポの行に元にするブランチを選ぶ欄を出す、`fetch_failed` で取得できなかったリポを外して作り直す)。それ以外は `message` をダイアログの中や欄の下に出す。
+- Go のエラーは `ApiError`(`code` と、`need_base` の `repo`・`candidates`、`fetch_failed` の `repos`・`reasons`)で届く(`error-handling.md`)。画面で個別に扱うのは意味のある場合だけ(例: `need_base` でそのリポの行に元にするブランチを選ぶ欄を出す、`fetch_failed` で取得できなかったリポを `reasons` の理由つきで並べ、外して作り直す)。Go の `message` を読み解いて値を取り出さない。それ以外は `message` をダイアログの中や欄の下に出す。
 - 画面をまたいで見せたいアプリ共通の通知は `app/notice.ts` の `showNotice` で出す。画面ごとに通知の仕組みを作らない。
 
 ### 画面は部品で組む

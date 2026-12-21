@@ -52,17 +52,24 @@ describe("createApi", () => {
         rejected({ code: "need_base", message: "選んでください", repo: "github.com/kukv/tsumugi", candidates: [] }),
       )
       .mockRejectedValueOnce(
-        rejected({ code: "fetch_failed", message: "取得できませんでした", repos: ["github.com/kukv/a", 1, "github.com/kukv/b"] }),
+        rejected({
+          code: "fetch_failed",
+          message: "取得できませんでした",
+          repos: ["github.com/kukv/a", 1, "github.com/kukv/b"],
+          reasons: ["timeout", "denied"],
+        }),
       );
     const api = createApi();
 
     const needBase = (await api.createTask(input).catch((e: unknown) => e)) as ApiError;
     expect(needBase.repo).toBe("github.com/kukv/tsumugi");
     expect(needBase.repos).toEqual([]);
+    expect(needBase.reasons).toEqual([]);
     const fetchFailed = (await api.createTask(input).catch((e: unknown) => e)) as ApiError;
     expect(fetchFailed.code).toBe("fetch_failed");
     // 文字列でないものは捨てる(candidates と同じ)
     expect(fetchFailed.repos).toEqual(["github.com/kukv/a", "github.com/kukv/b"]);
+    expect(fetchFailed.reasons).toEqual(["timeout", "denied"]);
     expect(fetchFailed.repo).toBe("");
   });
 
@@ -80,6 +87,7 @@ describe("createApi", () => {
       expect((error as ApiError).candidates).toEqual([]);
       expect((error as ApiError).repo).toBe("");
       expect((error as ApiError).repos).toEqual([]);
+      expect((error as ApiError).reasons).toEqual([]);
       // Go のエラー文(パス)を画面に出さない
       expect((error as ApiError).message).toBe("予期しないエラーが起きました");
       // 元の拒否の値は調べるために cause に残す

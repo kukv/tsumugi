@@ -111,7 +111,10 @@ test("取得できなかったリポを外して作り直す", async () => {
   const createTask = vi
     .fn<CreateTask>()
     .mockRejectedValueOnce(
-      new ApiError("fetch_failed", `次のリポを取得できませんでした: ${cluster}（exit status 128）`, { repos: [cluster] }),
+      new ApiError("fetch_failed", `次のリポを取得できませんでした: ${cluster}（exit status 128）`, {
+        repos: [cluster],
+        reasons: ["exit status 128"],
+      }),
     )
     .mockResolvedValueOnce(sampleTask);
   const { user, dialog, onCreated } = await openDialog(createTask);
@@ -141,11 +144,10 @@ test("全部のリポを取得できなかったときは、外して作るを�
   const createTask = vi
     .fn<CreateTask>()
     .mockRejectedValue(
-      new ApiError(
-        "fetch_failed",
-        `次のリポを取得できませんでした: ${zitadel}（exit status 128）, ${cluster}（fatal: a, b）`,
-        { repos: [zitadel, cluster] },
-      ),
+      new ApiError("fetch_failed", "次のリポを取得できませんでした", {
+        repos: [zitadel, cluster],
+        reasons: ["exit status 128", "fatal: a, b"],
+      }),
     );
   const { user, dialog } = await openDialog(createTask);
 
@@ -154,8 +156,8 @@ test("全部のリポを取得できなかったときは、外して作るを�
   await user.click(within(dialog).getByRole("button", { name: "作る" }));
 
   const alert = await within(dialog).findByRole("alert");
-  expect(alert.textContent).toContain("次のリポを取得できませんでした");
-  // リポごとに 1 行。理由に読点が入っていても分けない
+  expect(alert.textContent).toContain("取得できなかったリポがあります");
+  // リポごとに 1 行。理由は reasons から(文を読み解かない)
   expect(within(alert).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
     `${zitadel}（exit status 128）`,
     `${cluster}（fatal: a, b）`,
@@ -280,7 +282,9 @@ test("ワークスペースを変えると、選んだリポと前の失敗と�
 test("取得できなかったあとにタスク名を消したら、外して作るを押せない", async () => {
   const createTask = vi
     .fn<CreateTask>()
-    .mockRejectedValueOnce(new ApiError("fetch_failed", "次のリポを取得できませんでした", { repos: [cluster] }));
+    .mockRejectedValueOnce(
+      new ApiError("fetch_failed", "次のリポを取得できませんでした", { repos: [cluster], reasons: ["timeout"] }),
+    );
   const { user, dialog } = await openDialog(createTask);
 
   await user.click(within(dialog).getByRole("checkbox", { name: zitadel }));

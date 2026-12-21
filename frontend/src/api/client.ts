@@ -16,7 +16,7 @@ export type BlockerView = Omit<Gen.BlockerView, "uncommitted"> & { uncommitted: 
 
 const internalMessage = "予期しないエラーが起きました";
 
-// code ごとに添えられる値。need_base は repo と candidates、fetch_failed は repos
+// code ごとに添えられる値。need_base は repo と candidates、fetch_failed は repos と reasons
 type ApiErrorDetails = {
   // need_base: ブランチを選ぶリポ
   repo?: string;
@@ -24,26 +24,30 @@ type ApiErrorDetails = {
   candidates?: string[];
   // fetch_failed: 取得できなかったリポ
   repos?: string[];
+  // fetch_failed: repos と同じ順の、取得できなかった理由
+  reasons?: string[];
   cause?: unknown;
 };
 
-// Go の MarshalError が返した { code, message, repo?, candidates?, repos? } を持つエラー。
+// Go の MarshalError が返した { code, message, repo?, candidates?, repos?, reasons? } を持つエラー。
 // 無い値は "" と [] にそろえる。cause は調べるときのために元の拒否の値を持つ(画面には出さない)
 export class ApiError extends Error {
   readonly code: string;
   readonly repo: string;
   readonly candidates: string[];
   readonly repos: string[];
+  readonly reasons: string[];
   // lib が ES2020 なので Error の cause が型に無い。自分で持つ
   readonly cause?: unknown;
 
-  constructor(code: string, message: string, { repo = "", candidates = [], repos = [], cause }: ApiErrorDetails = {}) {
+  constructor(code: string, message: string, { repo = "", candidates = [], repos = [], reasons = [], cause }: ApiErrorDetails = {}) {
     super(message);
     this.name = "ApiError";
     this.code = code;
     this.repo = repo;
     this.candidates = candidates;
     this.repos = repos;
+    this.reasons = reasons;
     this.cause = cause;
   }
 }
@@ -87,6 +91,7 @@ function toApiError(e: unknown): ApiError {
     repo: typeof cause.repo === "string" ? cause.repo : "",
     candidates: strings(cause.candidates),
     repos: strings(cause.repos),
+    reasons: strings(cause.reasons),
   });
 }
 

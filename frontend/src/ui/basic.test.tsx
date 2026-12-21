@@ -4,6 +4,7 @@ import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { Dialog } from "./Dialog";
 import { RadioGroup } from "./RadioGroup";
+import { RemovableList } from "./RemovableList";
 
 describe("基本部品", () => {
   it("Dialog は Escape で閉じ、閉じたら onOpenChange(false)", async () => {
@@ -67,5 +68,21 @@ describe("基本部品", () => {
 
     expect(screen.getByRole("radio", { name: "tsumugi" }).getAttribute("aria-checked")).toBe("false");
     expect(onValueChange).toHaveBeenLastCalledWith("github.com/kukv/relaydesk");
+  });
+
+  it("RemovableList は外さなかった項目の次へ、後の描き直しでフォーカスを移さない", async () => {
+    const user = userEvent.setup();
+    const items = [
+      { value: "a", label: "a" },
+      { value: "b", label: "b" },
+    ];
+    // 置く側が外さない(onRemove で何もしない)
+    const { rerender } = render(<RemovableList label="一覧" items={items} onRemove={() => {}} />);
+    await user.click(screen.getByRole("button", { name: "a を外す" }));
+    screen.getByRole("button", { name: "a を外す" }).focus();
+
+    rerender(<RemovableList label="一覧" items={[...items]} onRemove={() => {}} />);
+
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "a を外す" }));
   });
 });

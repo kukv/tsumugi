@@ -23,15 +23,17 @@ export function RemovableList({ label, items, onRemove, disabled }: Props) {
   const id = useId();
   const labelId = `${id}-label`;
   const buttons = useRef(new Map<string, HTMLButtonElement>());
-  // 外した後にフォーカスを移す項目。外した結果が描かれてから移す
-  const focusTo = useRef<string | null>(null);
+  // 外した項目と、外した後にフォーカスを移す項目。外した結果が描かれてから移す。
+  // 置く側が外さなかった(項目が残っている)ときは移さずに捨て、後の描き直しでフォーカスを奪わない
+  const pending = useRef<{ removed: string; next: string | undefined } | null>(null);
   useEffect(() => {
-    if (focusTo.current === null) return;
-    buttons.current.get(focusTo.current)?.focus();
-    focusTo.current = null;
+    if (pending.current === null) return;
+    const { removed, next } = pending.current;
+    pending.current = null;
+    if (next !== undefined && !items.some((item) => item.value === removed)) buttons.current.get(next)?.focus();
   });
   const remove = (i: number) => {
-    focusTo.current = (items[i + 1] ?? items[i - 1])?.value ?? null;
+    pending.current = { removed: items[i].value, next: (items[i + 1] ?? items[i - 1])?.value };
     onRemove(items[i].value);
   };
   return (

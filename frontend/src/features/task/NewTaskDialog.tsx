@@ -230,11 +230,11 @@ function NewTaskContent({ onOpenChange, onCreated, workspace: preferred }: Props
                 )
               }
             >
-              <p className="m-0">次のリポを取得できませんでした</p>
+              <p className="m-0">取得できなかったリポがあります</p>
               <ul role="list" className="m-0 list-none p-0">
-                {fetchFailures(fetchFailed).map(({ repo, reason }) => (
+                {fetchFailed.repos.map((repo, i) => (
                   <li key={repo} className="break-words">
-                    {reason ? `${repo}（${reason}）` : repo}
+                    {fetchFailed.reasons[i] ? `${repo}（${fetchFailed.reasons[i]}）` : repo}
                   </li>
                 ))}
               </ul>
@@ -317,19 +317,6 @@ function BaseChoiceField({
       )}
     </div>
   );
-}
-
-// fetch_failed の文(「…: <リポ>（<理由>）, <リポ>（<理由>）」。Go の FetchFailedError)から、repos の順にリポごとの理由を取り出す。
-// 理由に読点が入っても切らないよう、次のリポの「<リポ>（」の手前までを 1 つの理由にする
-function fetchFailures(e: ApiError): { repo: string; reason: string }[] {
-  const starts = e.repos.map((r) => e.message.indexOf(`${r}（`));
-  return e.repos.map((repo, i) => {
-    const start = starts[i];
-    if (start < 0) return { repo, reason: "" };
-    const next = starts.slice(i + 1).find((s) => s > start) ?? e.message.length;
-    const part = e.message.slice(start + repo.length + 1, next).replace(/, $/, "");
-    return { repo, reason: part.replace(/）$/, "") };
-  });
 }
 
 // ghq が持つリポ全体から探して選んだ一覧に足す。探す文字を入れたときだけ結果を出す

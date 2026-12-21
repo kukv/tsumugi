@@ -69,7 +69,7 @@ export const 取得できないリポがある: Story = {
           new ApiError(
             "fetch_failed",
             `次のリポを取得できませんでした: ${cluster}（ssh: Could not resolve hostname github.com）`,
-            { repos: [cluster] },
+            { repos: [cluster], reasons: ["ssh: Could not resolve hostname github.com"] },
           ),
         ),
     }),

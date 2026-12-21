@@ -98,6 +98,7 @@ func TestMarshalErrorFetchFailed(t *testing.T) {
 		Code    string   `json:"code"`
 		Message string   `json:"message"`
 		Repos   []string `json:"repos"`
+		Reasons []string `json:"reasons"`
 	}
 	if err := json.Unmarshal(MarshalError(err), &got); err != nil {
 		t.Fatal(err)
@@ -108,10 +109,20 @@ func TestMarshalErrorFetchFailed(t *testing.T) {
 	if want := []string{"github.com/kukv/br-cluster", "github.com/bright-room/zitadel-tf"}; !slices.Equal(got.Repos, want) {
 		t.Errorf("repos = %v, want %v", got.Repos, want)
 	}
+	// 理由は repos と同じ順。画面は文を読み解かずにリポごとの理由を出す
+	if want := []string{"timeout", "denied"}; !slices.Equal(got.Reasons, want) {
+		t.Errorf("reasons = %v, want %v", got.Reasons, want)
+	}
 	for _, cause := range []string{"timeout", "denied"} {
 		if !strings.Contains(got.Message, cause) {
 			t.Errorf("message = %q, want it to contain %q", got.Message, cause)
 		}
+	}
+}
+
+func TestMarshalErrorFetchFailedReasonsNotNull(t *testing.T) {
+	if got := string(MarshalError(&apptask.FetchFailedError{})); !strings.Contains(got, `"reasons":[]`) {
+		t.Errorf("body = %s, want reasons to be []", got)
 	}
 }
 

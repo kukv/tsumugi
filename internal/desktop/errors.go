@@ -27,10 +27,11 @@ type needBaseBody struct {
 	Candidates []string `json:"candidates"`
 }
 
-// fetchFailedBody は fetch_failed のときだけ、取得できなかったリポを添える。理由は message に並ぶ。
+// fetchFailedBody は fetch_failed のときだけ、取得できなかったリポと、同じ順にそれぞれの理由を添える。空でも [] で返す。
 type fetchFailedBody struct {
 	errorBody
-	Repos []string `json:"repos"`
+	Repos   []string `json:"repos"`
+	Reasons []string `json:"reasons"`
 }
 
 // MarshalError はサービスのメソッドが返したエラーを {"code","message"} の JSON にする。
@@ -48,10 +49,12 @@ func MarshalError(err error) []byte {
 	}
 	if errors.As(err, &fetchFailed) {
 		repos := make([]string, 0, len(fetchFailed.Repos))
-		for _, r := range fetchFailed.Repos {
+		reasons := make([]string, 0, len(fetchFailed.Repos))
+		for i, r := range fetchFailed.Repos {
 			repos = append(repos, r.String())
+			reasons = append(reasons, fetchFailed.Causes[i].Error())
 		}
-		return encode(fetchFailedBody{errorBody: errorBody{Code: "fetch_failed", Message: err.Error()}, Repos: repos})
+		return encode(fetchFailedBody{errorBody: errorBody{Code: "fetch_failed", Message: err.Error()}, Repos: repos, Reasons: reasons})
 	}
 	switch {
 	case errors.Is(err, domain.ErrValidation):
