@@ -40,6 +40,10 @@ func (k Kind) IsPermissionResolved() bool { return k == KindPermissionResolved }
 func (k Kind) IsTurnEnd() bool            { return k == KindTurnEnd }
 func (k Kind) IsError() bool              { return k == KindError }
 
+// FromOrchestrator はオーケストレーターの名前（記録の送り手として使う）。
+// agent は timeline を import するので、文字列の定数をここに置き、agent.OrchestratorName が使う。
+const FromOrchestrator = "orchestrator"
+
 // Role はメッセージの話し手。
 type Role string
 

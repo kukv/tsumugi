@@ -10,6 +10,7 @@ import (
 	"github.com/kukv/tsumugi/internal/domain/branch"
 	"github.com/kukv/tsumugi/internal/domain/fspath"
 	"github.com/kukv/tsumugi/internal/domain/repo"
+	"github.com/kukv/tsumugi/internal/domain/timeline"
 )
 
 type ID uuid.UUID
@@ -98,9 +99,32 @@ func (s Status) IsRunning() bool {
 // CanSend は画面からメッセージを送れる状態(terminal 以外)かを返す。
 func (s Status) CanSend() bool { return !s.IsTerminal() }
 
+// Role はエージェントの役割。
+type Role string
+
+const (
+	RoleAgent        Role = "agent"
+	RoleOrchestrator Role = "orchestrator"
+)
+
+// ParseRole は保存された役割を検証して戻す。空は RoleAgent（役割を持たない前段の state.json のため）。
+func ParseRole(raw string) (Role, error) {
+	switch r := Role(raw); r {
+	case "":
+		return RoleAgent, nil
+	case RoleAgent, RoleOrchestrator:
+		return r, nil
+	}
+	return "", fmt.Errorf("%w: エージェントの役割 %q が正しくありません", domain.ErrValidation, raw)
+}
+
+func (r Role) IsAgent() bool        { return r == RoleAgent }
+func (r Role) IsOrchestrator() bool { return r == RoleOrchestrator }
+
 // Agent は 1 つの worktree で動くエージェント。
 type Agent struct {
 	ID       ID
+	Role     Role
 	Name     Name
 	Repo     repo.Path
 	RepoDir  fspath.Abs // ghq の本体
@@ -112,7 +136,15 @@ type Agent struct {
 }
 
 func New(id ID, name Name, r repo.Path, repoDir, worktree fspath.Abs, br, base branch.Name) Agent {
-	return Agent{ID: id, Name: name, Repo: r, RepoDir: repoDir, Worktree: worktree, Branch: br, Base: base}
+	return Agent{ID: id, Role: RoleAgent, Name: name, Repo: r, RepoDir: repoDir, Worktree: worktree, Branch: br, Base: base}
+}
+
+// OrchestratorName はオーケストレーターの名前。timeline.FromOrchestrator と同じ文字列。
+func OrchestratorName() Name { return Name{value: timeline.FromOrchestrator} }
+
+// NewOrchestrator はタスクのディレクトリで動くオーケストレーターを作る。リポとブランチは持たない。
+func NewOrchestrator(id ID, taskDir fspath.Abs) Agent {
+	return Agent{ID: id, Role: RoleOrchestrator, Name: OrchestratorName(), Worktree: taskDir}
 }
 
 // Session はセッション ID があればそれと true を返す。

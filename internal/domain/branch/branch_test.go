@@ -59,3 +59,17 @@ func TestBranchDirName(t *testing.T) {
 		}
 	}
 }
+
+func TestSuffixed(t *testing.T) {
+	base, err := branch.NewName("feature/login")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := base.Suffixed(2)
+	if err != nil || got.String() != "feature/login-2" {
+		t.Fatalf("Suffixed(2) = %q, %v", got, err)
+	}
+	if _, err := base.Suffixed(1); !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("Suffixed(1) err = %v", err)
+	}
+}
