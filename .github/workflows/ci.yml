@@ -32,10 +32,10 @@ jobs:
           cache-dependency-path: go.sum
 
       # mise.toml で固定した wails3 を入れる(Renovate の mise マネージャが版を追従する)。
-      # go は setup-go で用意するので、ここでは wails3 だけを入れる。
+      # mise は go: の道具を入れる前に mise.toml の go を求めるので、go も一緒に入れる(setup-go と同じ版)。
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
-          install_args: go:github.com/wailsapp/wails/v3/cmd/wails3
+          install_args: go go:github.com/wailsapp/wails/v3/cmd/wails3
 
       - name: Verify go.mod and go.sum are tidy
         run: |
