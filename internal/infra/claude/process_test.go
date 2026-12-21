@@ -3,9 +3,12 @@ package claude
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -215,4 +218,97 @@ func TestProcessStopWhenStdinIsFull(t *testing.T) {
 		t.Fatal("kill したあとの書き込みはエラーになるはず")
 	}
 	drain(t, p)
+}
+
+// startWithChild は、子として sleep を起こし、その pid を書いてから 1 行出す偽の CLI を起動する。
+// sleep はテストが失敗しても残らないよう、Cleanup でプロセスグループごと kill する。
+func startWithChild(t *testing.T, body string) (session.Process, int) {
+	t.Helper()
+	o := startOpts(t)
+	bin := fakeCLI(t, body)
+	pidFile := bin + ".pid"
+	t.Cleanup(func() {
+		if pid, err := readPid(pidFile); err == nil {
+			_ = syscall.Kill(-pid, syscall.SIGKILL)
+			_ = syscall.Kill(pid, syscall.SIGKILL)
+		}
+	})
+	p, err := (&Adapter{Bin: bin}).Start(t.Context(), o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = p.Stop(time.Second) })
+	select {
+	case <-p.Events(): // pid を書き終えた合図
+	case <-time.After(5 * time.Second):
+		t.Fatal("偽の CLI が始まらない")
+	}
+	pid, err := readPid(pidFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p, pid
+}
+
+func readPid(path string) (int, error) {
+	b, err := os.ReadFile(path) //nolint:gosec // テスト用の一時ディレクトリ
+	if err != nil {
+		return 0, err
+	}
+	return strconv.Atoi(strings.TrimSpace(string(b)))
+}
+
+// waitGone は pid のプロセスが居なくなるまで待つ。親が居なくなった子は launchd が回収するまで少し残る。
+func waitGone(t *testing.T, pid int) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if err := syscall.Kill(pid, 0); errors.Is(err, syscall.ESRCH) {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatalf("子のプロセス %d が残っている", pid)
+}
+
+func TestProcessStopKillsChildren(t *testing.T) {
+	// stdout を受け継いだ子を残したまま、stdin の EOF で自分だけ終わる
+	p, child := startWithChild(t, `sleep 300 &
+echo $! > "$0.pid"
+echo '{"type":"system","subtype":"init","session_id":"s1"}'
+cat > /dev/null
+`)
+	start := time.Now()
+	if err := p.Stop(5 * time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if d := time.Since(start); d > 6*time.Second {
+		t.Fatalf("Stop に時間がかかりすぎ: %v", d)
+	}
+	waitGone(t, child)
+	drain(t, p)
+}
+
+func TestProcessEventsCloseWhenGrandchildHoldsStdout(t *testing.T) {
+	// set -m で子を別のプロセスグループに逃がす。グループごと kill しても stdout が閉じない
+	p, child := startWithChild(t, `set -m
+sleep 300 &
+echo $! > "$0.pid"
+echo '{"type":"system","subtype":"init","session_id":"s1"}'
+exit 0
+`)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for range p.Events() {
+		}
+	}()
+	select {
+	case <-done:
+	case <-time.After(8 * time.Second):
+		t.Fatal("孫が stdout を持ったままだと Events() が閉じない")
+	}
+	if err := syscall.Kill(child, 0); err != nil {
+		t.Fatalf("前提: 別のグループの孫は生きているはず: %v", err)
+	}
 }
