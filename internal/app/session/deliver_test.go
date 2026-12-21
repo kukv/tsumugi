@@ -335,3 +335,56 @@ func TestSendAfterInterruptedPermissionGoesWorking(t *testing.T) {
 		t.Fatalf("status = %s", st)
 	}
 }
+
+// 停止中のエージェントには、起こさずに記録して溜める。溜めた分は次に起動したときに先に流れる。
+// 閉じている途中なら、記録も溜め置きもせずに断る。
+func TestEnqueueDoesNotStart(t *testing.T) {
+	e := newEnv(t, "s1")
+	if err := e.m.Enqueue(context.Background(), e.id, fromEvent(timeline.FromApp, "知らせ")); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(e.cli.Starts()); n != 0 {
+		t.Fatalf("starts = %d", n)
+	}
+	if st := e.m.Status(e.id); !st.IsStopped() {
+		t.Fatalf("status = %s", st)
+	}
+	if evs := e.events(t); len(evs) != 1 || evs[0].From != timeline.FromApp || evs[0].Text != "知らせ" {
+		t.Fatalf("saved = %+v", evs)
+	}
+	if q := e.queued(t); len(q) != 1 || q[0].Text != "知らせ" {
+		t.Fatalf("queued = %+v", q)
+	}
+	// 保存した記録は画面に知らせる(状態は変えないので、状態の発行は無い)
+	if got := describe(e.rec.Events()); !slices.Equal(got, []string{"event:message"}) {
+		t.Fatalf("published = %v", got)
+	}
+
+	e.send(t, "hello")
+	if got := e.cli.Last().Sent(); !slices.Equal(got, []string{"［tsumugi アプリより］知らせ", "hello"}) {
+		t.Fatalf("sent = %v", got)
+	}
+	if q := e.queued(t); len(q) != 0 {
+		t.Fatalf("queued = %+v", q)
+	}
+
+	// 閉じている途中
+	r := newEnv(t, "s1")
+	if err := r.m.Retire(context.Background(), r.id); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.m.Enqueue(context.Background(), r.id, fromEvent(timeline.FromApp, "知らせ")); !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("err = %v, want ErrConflict", err)
+	}
+	if evs := r.events(t); len(evs) != 0 {
+		t.Fatalf("saved = %+v", evs)
+	}
+	if q := r.queued(t); len(q) != 0 {
+		t.Fatalf("queued = %+v", q)
+	}
+
+	// どのタスクにもいないエージェント
+	if err := r.m.Enqueue(context.Background(), agent.NewID(), fromEvent(timeline.FromApp, "知らせ")); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("err = %v, want ErrNotFound", err)
+	}
+}

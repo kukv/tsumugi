@@ -62,6 +62,7 @@ var (
 	_ orchestration.Tasks        = (*filestore.TaskRepository)(nil)
 	_ orchestration.Spawner      = (*apptask.Service)(nil)
 	_ orchestration.Sessions     = (*session.Manager)(nil)
+	_ orchestration.Timeline     = (*filestore.TimelineRepository)(nil)
 	_ wsapi.Handler              = (*orchestration.Service)(nil)
 )
 
@@ -180,6 +181,7 @@ func run() error {
 		Tasks:    store.Tasks(),
 		Spawner:  taskService,
 		Sessions: sessions,
+		Timeline: store.Timeline(),
 		Now:      time.Now,
 	})
 	// ws のソケットで待ち受けられなくても起動は止めない(エージェントの ws_* がこのアプリに届かないだけ)。

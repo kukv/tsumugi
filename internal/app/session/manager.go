@@ -158,6 +158,27 @@ func (m *Manager) Deliver(ctx context.Context, id agent.ID, ev timeline.Event) e
 	return nil
 }
 
+// Enqueue は Deliver と同じく ev を id の時系列に記録して溜め置きに積むが、起動も送信もしない
+// (停止中のエージェントを起こさずに知らせを残すため)。溜めた分は、次に起動したときにほかのメッセージより先に流れる。
+// 閉じている途中なら、記録も溜め置きもせずに断る。
+func (m *Manager) Enqueue(ctx context.Context, id agent.ID, ev timeline.Event) error {
+	e := m.entry(id)
+	e.op.Lock()
+	defer e.op.Unlock()
+
+	if e.isRetired() {
+		return errRetired
+	}
+	// タスクにいないエージェントの記録を作らないよう、宛先を確かめる
+	if _, _, err := m.find(ctx, id); err != nil {
+		return err
+	}
+	if err := m.record(ctx, id, e, ev); err != nil {
+		return err
+	}
+	return m.d.Outbox.Push(ctx, id, ev)
+}
+
 // startAndFlush は動いていなければ起動し、溜まっている分を先頭から流して 1 件ごとに溜め置きから外す。op を持って呼ぶ。
 // 送れなかったら、残りを溜めたままエラーを返す。
 func (m *Manager) startAndFlush(ctx context.Context, id agent.ID, e *entry, t task.Task, a agent.Agent) (Process, error) {

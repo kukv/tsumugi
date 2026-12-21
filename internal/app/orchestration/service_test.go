@@ -65,6 +65,7 @@ type env struct {
 	log      *orchestrationtest.Log
 	spawner  *orchestrationtest.Spawner
 	sessions *orchestrationtest.Sessions
+	timeline *orchestrationtest.Timeline
 }
 
 func newEnv(tasks ...task.Task) *env {
@@ -73,11 +74,13 @@ func newEnv(tasks ...task.Task) *env {
 		log:      log,
 		spawner:  &orchestrationtest.Spawner{Log: log},
 		sessions: &orchestrationtest.Sessions{Log: log},
+		timeline: &orchestrationtest.Timeline{},
 	}
 	e.svc = orchestration.NewService(orchestration.Deps{
 		Tasks:    &tasktest.Repository{Items: tasks},
 		Spawner:  e.spawner,
 		Sessions: e.sessions,
+		Timeline: e.timeline,
 		Now:      func() time.Time { return now },
 	})
 	return e
@@ -359,6 +362,26 @@ func TestRejectsEmptyText(t *testing.T) {
 		}
 		if calls := e.log.Calls(); len(calls) != 0 {
 			t.Fatalf("%q: calls = %+v", text, calls)
+		}
+	}
+}
+
+// ws_ls と昇格の引き継ぎが使う一覧の文。1 体 1 行で、エージェントがいなければそう書く。
+func TestMembersText(t *testing.T) {
+	br, zt := newAgent("br-cluster"), newAgent("zitadel-tf")
+	got := orchestration.MembersText([]orchestration.Member{
+		{Agent: br, Status: agent.StatusWorking},
+		{Agent: zt, Status: agent.StatusIdle},
+	})
+	want := "br-cluster: リポ github.com/kukv/br-cluster、ブランチ fix-login、状態 working\n" +
+		"zitadel-tf: リポ github.com/kukv/zitadel-tf、ブランチ fix-login、状態 idle"
+	if got != want {
+		t.Fatalf("text = %q, want %q", got, want)
+	}
+
+	for _, ms := range [][]orchestration.Member{nil, {}} {
+		if got := orchestration.MembersText(ms); got != "エージェントはいません" {
+			t.Fatalf("0 体: text = %q", got)
 		}
 	}
 }

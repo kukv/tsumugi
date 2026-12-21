@@ -48,14 +48,13 @@ func serveOnce(t *testing.T, reply string) (sock string, got <-chan string) {
 }
 
 func TestCallSendsOneLineAndReadsOneLine(t *testing.T) {
-	sock, got := serveOnce(t, `{"ok":true,"name":"br-cluster","members":[{"name":"br-cluster","repo":"github.com/kukv/br-cluster","branch":"fix-login","status":"idle"}]}`+"\n")
+	sock, got := serveOnce(t, `{"ok":true,"name":"br-cluster","text":"br-cluster: リポ github.com/kukv/br-cluster"}`+"\n")
 
 	res, err := wsproto.Call(sock, wsproto.Request{Op: "spawn", Agent: "id-1", Repo: "br-cluster", Text: "直して"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantMember := wsproto.Member{Name: "br-cluster", Repo: "github.com/kukv/br-cluster", Branch: "fix-login", Status: "idle"}
-	if !res.OK || res.Name != "br-cluster" || len(res.Members) != 1 || res.Members[0] != wantMember {
+	if !res.OK || res.Name != "br-cluster" || res.Text != "br-cluster: リポ github.com/kukv/br-cluster" {
 		t.Fatalf("res = %+v", res)
 	}
 

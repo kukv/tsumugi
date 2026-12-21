@@ -27,22 +27,14 @@ type Request struct {
 }
 
 // Response は要求への応答。OK が false なら Error に理由を入れる。
-// Name は spawn で作ったエージェント名、Members は ls の結果。
+// Name は spawn で作ったエージェント名、Text は ls の結果の文(アプリが組み、MCP サーバーはそのまま返す)。
 // Note は受け付けたが補足があるとき(msg が溜まっただけのとき)の文。
 type Response struct {
-	OK      bool     `json:"ok"`
-	Error   string   `json:"error,omitempty"`
-	Name    string   `json:"name,omitempty"`
-	Members []Member `json:"members,omitempty"`
-	Note    string   `json:"note,omitempty"`
-}
-
-// Member は ls に返すエージェント 1 体。Repo は github.com/<owner>/<name> の形のフルパス。
-type Member struct {
-	Name   string `json:"name"`
-	Repo   string `json:"repo"`
-	Branch string `json:"branch"`
-	Status string `json:"status"`
+	OK    bool   `json:"ok"`
+	Error string `json:"error,omitempty"`
+	Name  string `json:"name,omitempty"`
+	Text  string `json:"text,omitempty"`
+	Note  string `json:"note,omitempty"`
 }
 
 // timeout は 1 回の呼び出しの上限。ws_spawn は worktree を作ってエージェントを起動するまで待つので長めにとる。

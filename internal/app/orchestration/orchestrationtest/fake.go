@@ -15,7 +15,7 @@ import (
 
 // Call は Spawner と Sessions への 1 回の呼び出し。呼ばれた順を見るため、両方で 1 つの列に積む。
 type Call struct {
-	Method string // "Spawn" / "Deliver" / "Send"
+	Method string // "Spawn" / "Deliver" / "Enqueue" / "Send"
 	Task   task.ID
 	Ref    string
 	Agent  agent.ID
@@ -68,21 +68,34 @@ func (s *Spawner) Spawn(_ context.Context, id task.ID, ref string) (agent.Agent,
 	return s.Agent, nil
 }
 
-// Sessions は orchestration.Sessions のフェイク。DeliverErr / SendErr を返し、Statuses の状態を返す(なければ stopped)。
+// Sessions は orchestration.Sessions のフェイク。DeliverErr / EnqueueErr / SendErr を返し、Statuses の状態を返す(なければ stopped)。
+// DeliverErrs に宛先があれば、Deliver はその宛先には DeliverErr の代わりにそれを返す(nil も入れられる)。
 type Sessions struct {
 	Log *Log
 
-	mu         sync.Mutex
-	DeliverErr error
-	SendErr    error
-	Statuses   map[agent.ID]agent.Status
+	mu          sync.Mutex
+	DeliverErr  error
+	DeliverErrs map[agent.ID]error
+	EnqueueErr  error
+	SendErr     error
+	Statuses    map[agent.ID]agent.Status
 }
 
 func (s *Sessions) Deliver(_ context.Context, id agent.ID, ev timeline.Event) error {
 	s.Log.add(Call{Method: "Deliver", Agent: id, Event: ev})
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if err, ok := s.DeliverErrs[id]; ok {
+		return err
+	}
 	return s.DeliverErr
+}
+
+func (s *Sessions) Enqueue(_ context.Context, id agent.ID, ev timeline.Event) error {
+	s.Log.add(Call{Method: "Enqueue", Agent: id, Event: ev})
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.EnqueueErr
 }
 
 func (s *Sessions) Send(_ context.Context, id agent.ID, text string) error {
@@ -99,4 +112,17 @@ func (s *Sessions) Status(id agent.ID) agent.Status {
 		return st
 	}
 	return agent.StatusStopped
+}
+
+// Timeline は orchestration.Timeline のフェイク。Events の記録を返すか、Err を返す。テストの準備で入れるだけ。
+type Timeline struct {
+	Events map[agent.ID][]timeline.Event
+	Err    error
+}
+
+func (r *Timeline) List(_ context.Context, id agent.ID) ([]timeline.Event, error) {
+	if r.Err != nil {
+		return nil, r.Err
+	}
+	return append([]timeline.Event{}, r.Events[id]...), nil
 }
