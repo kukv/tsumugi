@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef } from "react";
+import { type Ref, useEffect, useRef } from "react";
 import { type AgentView, errorMessage, type ItemView, type TaskView } from "../../api/client";
 import { useApp } from "../../app/AppProviders";
 import { showNotice } from "../../app/notice";
@@ -48,11 +48,18 @@ export function ConversationHeader({ task, agent, onCloseTask }: HeaderProps) {
   );
 }
 
+type FocusRequest = {
+  // 通知から開いたときに、そこまで送ってフォーカスを置く確認の requestId
+  focusRequestId?: string | null;
+  // 送ったあとに呼ぶ。呼ばれた側は focusRequestId を null に戻す
+  onFocused?: () => void;
+};
+
 // 選んだエージェントとの会話。上に時系列、下に入力欄
-export function ConversationPane({ agent }: { agent: AgentView }) {
+export function ConversationPane({ agent, ...focus }: { agent: AgentView } & FocusRequest) {
   return (
     <section aria-label="会話" className="flex min-h-0 flex-1 flex-col">
-      <Timeline agent={agent} />
+      <Timeline agent={agent} {...focus} />
       <Composer agent={agent} />
     </section>
   );
@@ -103,16 +110,30 @@ function clock(at: string): string {
 }
 
 // Go が組んだ項目をそのまま上から並べる
-function Timeline({ agent }: { agent: AgentView }) {
+function Timeline({ agent, focusRequestId, onFocused }: { agent: AgentView } & FocusRequest) {
   const timeline = useTimeline(agent.id);
   const scroller = useRef<HTMLDivElement>(null);
   const count = timeline.data?.length ?? 0;
+  const scrolledCount = useRef(0);
+  const focusTarget = useRef<HTMLDivElement>(null);
 
-  // 項目が増えたらいちばん下を見せる
+  // 項目が増えたらいちばん下を見せる。通知の確認へ送るあいだは動かさない。
+  // focusRequestId が null に戻っただけでは動かさないよう、件数が変わったときだけにする
   useEffect(() => {
+    if (scrolledCount.current === count) return;
+    scrolledCount.current = count;
     const el = scroller.current;
-    if (el) el.scrollTop = el.scrollHeight;
-  }, [count]);
+    if (el && !focusRequestId) el.scrollTop = el.scrollHeight;
+  }, [count, focusRequestId]);
+
+  // 通知の確認が時系列に出たら、そこまで送る。まだ無ければ、取り直して出るまで待つ
+  useEffect(() => {
+    const el = focusTarget.current;
+    if (!focusRequestId || !el) return;
+    el.scrollIntoView({ block: "center" });
+    el.focus({ preventScroll: true });
+    onFocused?.();
+  }, [focusRequestId, onFocused, timeline.data]);
 
   let body;
   if (timeline.isPending) {
@@ -134,7 +155,12 @@ function Timeline({ agent }: { agent: AgentView }) {
   } else {
     body = timeline.data.map((item, i) => (
       // 項目は ID を持たず、古い順に後ろへ足されるだけなので位置で区別する(開いた作業が取り直しで閉じない)
-      <TimelineItem key={i} agent={agent} item={item} />
+      <TimelineItem
+        key={i}
+        agent={agent}
+        item={item}
+        focusRef={focusRequestId && item.requestId === focusRequestId ? focusTarget : undefined}
+      />
     ));
   }
   return (
@@ -157,7 +183,11 @@ function sender(agent: AgentView, item: ItemView): Sender {
   return { author: displayName(item.from), tone: item.from === orchestratorName ? "orchestrator" : "agent" };
 }
 
-function TimelineItem({ agent, item }: { agent: AgentView; item: ItemView }) {
+// 返事を求める項目(許可確認と質問)を包む枠。通知から開いたときにフォーカスを置けるようにする
+const requestClass =
+  "ml-11 max-w-[620px] rounded-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
+
+function TimelineItem({ agent, item, focusRef }: { agent: AgentView; item: ItemView; focusRef?: Ref<HTMLDivElement> }) {
   switch (item.kind) {
     case "message": {
       // アプリからの知らせは人の発言でないので、吹き出しにせず案内で出す
@@ -198,13 +228,13 @@ function TimelineItem({ agent, item }: { agent: AgentView; item: ItemView }) {
       );
     case "permission":
       return (
-        <div className="ml-11 max-w-[620px]">
+        <div ref={focusRef} tabIndex={-1} className={requestClass}>
           <PermissionCard agentId={agent.id} item={item} />
         </div>
       );
     case "question":
       return (
-        <div className="ml-11 max-w-[620px]">
+        <div ref={focusRef} tabIndex={-1} className={requestClass}>
           <QuestionCard agentId={agent.id} item={item} />
         </div>
       );

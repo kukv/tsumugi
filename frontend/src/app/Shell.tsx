@@ -24,6 +24,8 @@ export function Shell() {
   const { api } = useApp();
   const tree = useTree();
   const [selection, setSelection] = useState<Selection | null>(null);
+  // 通知から開いた会話で、そこまで送る確認。送り終えるか、自分で会話を選んだら捨てる
+  const [openTarget, setOpenTarget] = useState<{ agentId: string; requestId: string } | null>(null);
   const [dialog, setDialog] = useState<OpenDialog>(null);
   const [closingTaskId, setClosingTaskId] = useState<string | null>(null);
   const [promotingTaskId, setPromotingTaskId] = useState<string | null>(null);
@@ -33,7 +35,16 @@ export function Shell() {
   const mainRef = useRef<HTMLElement>(null);
 
   // 通知が押されたら、その会話に切り替える。開いているダイアログは入力中かもしれないので閉じない
-  useAgentEvents(({ taskId, agentId }) => setSelection({ taskId, agentId }));
+  useAgentEvents(({ taskId, agentId, requestId }) => {
+    setSelection({ taskId, agentId });
+    setOpenTarget({ agentId, requestId });
+  });
+
+  // 利用者の操作で会話を切り替える。通知の確認が出ないままでも、後でフォーカスを奪わないようにする
+  const select = (next: Selection) => {
+    setSelection(next);
+    setOpenTarget(null);
+  };
 
   const tasks = (tree.data ?? []).flatMap((w) => w.tasks);
   const task = tasks.find((t) => t.id === selection?.taskId) ?? null;
@@ -87,7 +98,7 @@ export function Shell() {
         {treeShown && (
           <WorkspaceTree
             selectedAgentId={agent?.id ?? null}
-            onSelect={(t, a) => setSelection({ taskId: t.id, agentId: a?.id ?? null })}
+            onSelect={(t, a) => select({ taskId: t.id, agentId: a?.id ?? null })}
             onAddAgent={(t) => setPromotingTaskId(t.id)}
             onNewTask={() => setDialog("task")}
             onNewWorkspace={() => setDialog("workspace")}
@@ -96,7 +107,12 @@ export function Shell() {
         <main ref={mainRef} className="flex min-w-0 flex-1 flex-col">
           <WarningBanner />
           {task && agent ? (
-            <ConversationPane key={agent.id} agent={agent} />
+            <ConversationPane
+              key={agent.id}
+              agent={agent}
+              focusRequestId={openTarget?.agentId === agent.id ? openTarget.requestId : null}
+              onFocused={() => setOpenTarget(null)}
+            />
           ) : (
             <div className="flex flex-1 items-center justify-center p-6">
               <EmptyState
@@ -111,7 +127,7 @@ export function Shell() {
         open={dialog === "task"}
         onOpenChange={closeDialog}
         workspace={task?.workspace}
-        onCreated={(t) => setSelection({ taskId: t.id, agentId: t.agents[0]?.id ?? null })}
+        onCreated={(t) => select({ taskId: t.id, agentId: t.agents[0]?.id ?? null })}
       />
       <NewWorkspaceDialog open={dialog === "workspace"} onOpenChange={closeDialog} />
       <SettingsDialog open={dialog === "settings"} onOpenChange={closeDialog} />
@@ -132,7 +148,7 @@ export function Shell() {
         onPromoted={(t) => {
           const orchestrator = t.agents[0]?.id ?? null;
           focusComposerOf.current = orchestrator;
-          setSelection({ taskId: t.id, agentId: orchestrator });
+          select({ taskId: t.id, agentId: orchestrator });
         }}
       />
     </div>

@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
 import { failing, fakeApi } from "../testing/fakeApi";
 import { renderWithApi } from "../testing/render";
+import { stubScroll } from "../testing/stubScroll";
 import { sampleAgent, samplePromotedTask, sampleTask, sampleTree } from "../testing/samples";
 import type { AgentEvent, ConnectAgentEvents } from "./agentEvents";
 import { Shell } from "./Shell";
@@ -188,4 +189,37 @@ test("閉じる確認の間に通知から別の会話を開いたら、閉じ�
   // 閉じ終えた後の処理が終わってから確かめる
   await act(() => new Promise((r) => setTimeout(r, 50)));
   expect(screen.getByRole("heading", { name: "あなた ⇄ br-cluster" })).toBeTruthy();
+});
+
+test("通知から会話を開くと、返事を待っている確認にフォーカスが移る", async () => {
+  const { scrollIntoView } = stubScroll();
+  const { events, emit } = fakeEvents();
+  renderWithApi(<Shell />, { events });
+  await screen.findByRole("button", { name: "zitadel-tf 返事待ち" });
+
+  emit({ type: "open", taskId: sampleTask.id, agentId: sampleAgent.id, requestId: "req_01" });
+
+  const command = await screen.findByText("Bash git push origin fix-zitadel-login");
+  await waitFor(() => expect(document.activeElement).toBe(command.closest('[tabindex="-1"]')));
+  expect(scrollIntoView).toHaveBeenCalledTimes(1);
+});
+
+test("確認が出ないまま自分で会話を選び直したら、通知の指定は捨てる", async () => {
+  const user = userEvent.setup();
+  const { scrollIntoView, scrollTops } = stubScroll();
+  const { events, emit } = fakeEvents();
+  renderWithApi(<Shell />, { events });
+  await screen.findByRole("button", { name: "zitadel-tf 返事待ち" });
+
+  // 時系列に無い確認を指す通知。出るまで待つので、いちばん下へは送らない
+  emit({ type: "open", taskId: sampleTask.id, agentId: sampleAgent.id, requestId: "req_none" });
+  await screen.findByText("push してよいですか?");
+  expect(scrollTops).toEqual([]);
+
+  await user.click(screen.getByRole("button", { name: "br-cluster 作業中" }));
+  await screen.findByRole("heading", { name: "あなた ⇄ br-cluster" });
+  const before = scrollTops.length;
+  await user.click(screen.getByRole("button", { name: "zitadel-tf 返事待ち" }));
+  await waitFor(() => expect(scrollTops.length).toBeGreaterThan(before));
+  expect(scrollIntoView).not.toHaveBeenCalled();
 });

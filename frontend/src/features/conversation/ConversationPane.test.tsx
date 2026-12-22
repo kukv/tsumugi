@@ -1,9 +1,11 @@
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { expect, test, vi } from "vitest";
 import type { AgentView, TaskView } from "../../api/client";
 import { fakeApi } from "../../testing/fakeApi";
 import { renderWithApi } from "../../testing/render";
+import { stubScroll } from "../../testing/stubScroll";
 import {
   sampleAgent,
   sampleOrchestrator,
@@ -198,4 +200,104 @@ test("見出しは、オーケストレーターなら「あなた ⇄ オーケ
   cleanup();
   header(sampleTask, sampleAgent);
   expect(screen.getByRole("heading", { name: "あなた ⇄ zitadel-tf" })).toBeTruthy();
+});
+
+// sampleTimeline の返事待ちの確認(req_01)と、その後ろに続くメッセージ
+const waiting = sampleTimeline.filter((it) => it.requestId === "req_01");
+const later = sampleTimeline.filter((it) => it.kind === "message");
+
+// Shell の代わりに focusRequestId を持つ。onFocused で null に戻し、ボタンで通知をもう一度押したことにする
+function Opened({ onFocused }: { onFocused: () => void }) {
+  const [requestId, setRequestId] = useState<string | null>("req_01");
+  return (
+    <>
+      <button type="button" onClick={() => setRequestId("req_01")}>
+        通知を押す
+      </button>
+      <ConversationPane
+        agent={sampleAgent}
+        focusRequestId={requestId}
+        onFocused={() => {
+          onFocused();
+          setRequestId(null);
+        }}
+      />
+    </>
+  );
+}
+
+test("通知から開くと、その確認まで送る。同じ通知をもう一度押すと、また送る", async () => {
+  const user = userEvent.setup();
+  const { scrollIntoView, scrollTops } = stubScroll();
+  const onFocused = vi.fn();
+  renderWithApi(<Opened onFocused={onFocused} />, {
+    api: fakeApi({ timeline: async () => [...waiting, ...later] }),
+  });
+
+  const command = await screen.findByText("Bash git push origin fix-zitadel-login");
+  await waitFor(() => expect(onFocused).toHaveBeenCalledTimes(1));
+  const card = command.closest<HTMLElement>('[tabindex="-1"]');
+  expect(document.activeElement).toBe(card);
+  expect(scrollIntoView.mock.contexts).toEqual([card]);
+  expect(scrollIntoView).toHaveBeenCalledWith({ block: "center" });
+  // focusRequestId が null に戻っても、いちばん下へは飛ばない
+  expect(scrollTops).toEqual([]);
+
+  await user.click(screen.getByRole("button", { name: "通知を押す" }));
+
+  expect(scrollIntoView.mock.contexts).toEqual([card, card]);
+  expect(document.activeElement).toBe(card);
+  expect(onFocused).toHaveBeenCalledTimes(2);
+  expect(scrollTops).toEqual([]);
+});
+
+test("質問の確認にも送る", async () => {
+  stubScroll();
+  renderWithApi(<ConversationPane agent={sampleAgent} focusRequestId="req_02" />, {
+    api: fakeApi({ timeline: async () => [sampleQuestion, ...later] }),
+  });
+
+  const radio = await screen.findByRole("radio", { name: "push だけ" });
+  await waitFor(() => expect(document.activeElement).toBe(radio.closest("div.ml-11")));
+  expect(document.activeElement?.getAttribute("tabindex")).toBe("-1");
+});
+
+test("確認がまだ届いていなければ、届いてから送る", async () => {
+  const { scrollIntoView, scrollTops } = stubScroll();
+  const onFocused = vi.fn();
+  let items = later;
+  const { queryClient } = renderWithApi(<Opened onFocused={onFocused} />, {
+    api: fakeApi({ timeline: async () => items }),
+  });
+
+  await screen.findByText("push してよいですか?");
+  expect(scrollIntoView).not.toHaveBeenCalled();
+  expect(onFocused).not.toHaveBeenCalled();
+  expect(scrollTops).toEqual([]);
+
+  items = [...later, ...waiting];
+  await act(() => queryClient.invalidateQueries({ queryKey: ["timeline", sampleAgent.id] }));
+
+  const command = await screen.findByText("Bash git push origin fix-zitadel-login");
+  await waitFor(() => expect(onFocused).toHaveBeenCalledTimes(1));
+  expect(document.activeElement).toBe(command.closest('[tabindex="-1"]'));
+  expect(scrollTops).toEqual([]);
+});
+
+test("focusRequestId が無ければ、いままでどおりいちばん下を見せる", async () => {
+  const { scrollIntoView, scrollTops } = stubScroll();
+  let items = waiting;
+  const { queryClient } = renderWithApi(<ConversationPane agent={sampleAgent} />, {
+    api: fakeApi({ timeline: async () => items }),
+  });
+
+  await screen.findByText("Bash git push origin fix-zitadel-login");
+  await waitFor(() => expect(scrollTops[scrollTops.length - 1]).toBe(1000));
+  expect(scrollIntoView).not.toHaveBeenCalled();
+  expect(document.activeElement).toBe(document.body);
+
+  const before = scrollTops.length;
+  items = [...waiting, ...later];
+  await act(() => queryClient.invalidateQueries({ queryKey: ["timeline", sampleAgent.id] }));
+  await waitFor(() => expect(scrollTops).toHaveLength(before + 1));
 });
