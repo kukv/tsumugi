@@ -1,6 +1,6 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useIsMutating, useMutation, useQueryClient } from "@tanstack/react-query";
 import { ArrowUp, Square } from "lucide-react";
-import { useEffect, useId, useRef } from "react";
+import { type RefObject, useEffect, useId } from "react";
 import { type AgentView, errorMessage } from "../../api/client";
 import { useApp } from "../../app/AppProviders";
 import { showNotice } from "../../app/notice";
@@ -13,6 +13,9 @@ type Props = {
   // 書きかけの文。ターミナルで操作中は入力欄が消えるので、外側が持つ
   text: string;
   onTextChange: (text: string) => void;
+  // 送れたとき。送った文を渡す(返事を待つあいだに、欄の文は変わっていることがある)
+  onSent: (text: string) => void;
+  inputRef: RefObject<HTMLTextAreaElement>;
 };
 
 const round =
@@ -27,20 +30,22 @@ function canTakeFocus(): boolean {
 }
 
 // 会話の入力欄。Enter で改行、⌘Enter で送信。作業中・返事待ちでも送れる
-export function Composer({ agent, text, onTextChange }: Props) {
+export function Composer({ agent, text, onTextChange, onSent, inputRef }: Props) {
   const { api } = useApp();
   const queryClient = useQueryClient();
-  const area = useRef<HTMLTextAreaElement>(null);
   const noteId = useId();
+  const sendKey = ["send", agent.id];
   const send = useMutation({
+    mutationKey: sendKey,
     mutationFn: (body: string) => api.send(agent.id, body),
-    onSuccess: () => {
-      // 送れたときだけ空にする(失敗したら書いたものを残す)
-      onTextChange("");
+    onSuccess: (_, body) => {
+      onSent(body);
       void queryClient.invalidateQueries({ queryKey: ["timeline", agent.id] });
       void queryClient.invalidateQueries({ queryKey: ["tree"] });
     },
   });
+  // 書きかけは会話を移って戻っても残るので、移る前に送った返事を待っているかも見る(同じ文を 2 回送らない)
+  const sending = useIsMutating({ mutationKey: sendKey }) > 0;
   const stop = useMutation({
     mutationFn: () => api.interrupt(agent.id),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["tree"] }),
@@ -50,16 +55,16 @@ export function Composer({ agent, text, onTextChange }: Props) {
   // 会話を開いたとき(ターミナルから戻したときも)、すぐ書けるようにする
   useEffect(() => {
     const timer = setTimeout(() => {
-      if (canTakeFocus()) area.current?.focus();
+      if (canTakeFocus()) inputRef.current?.focus();
     }, focusDelay);
     return () => clearTimeout(timer);
-  }, []);
+  }, [inputRef]);
 
   // 待機中と停止中は、止めるものが無い。判定の正本は Go
   const active = agent.status !== "idle" && agent.status !== "stopped";
   const hasText = text.trim() !== "";
   const submit = () => {
-    if (hasText && !send.isPending) send.mutate(text);
+    if (hasText && !sending) send.mutate(text);
   };
   return (
     <form
@@ -79,7 +84,7 @@ export function Composer({ agent, text, onTextChange }: Props) {
         )}
       >
         <textarea
-          ref={area}
+          ref={inputRef}
           rows={1}
           aria-label={`あなたとして ${agentLabel(agent)} に送る`}
           aria-invalid={send.isError ? true : undefined}
@@ -101,13 +106,15 @@ export function Composer({ agent, text, onTextChange }: Props) {
         />
       </div>
       <div className="flex items-center gap-2 pl-2.5">
-        <p
-          id={noteId}
-          role={send.isError ? "alert" : undefined}
-          className={cx("m-0 min-w-0 flex-1 text-2xs break-words", send.isError ? "text-danger" : "text-ink-sub")}
-        >
-          {send.isError ? errorMessage(send.error) : "⌘Enter で送信"}
-        </p>
+        <div id={noteId} className="min-w-0 flex-1 text-2xs break-words text-ink-sub">
+          {!send.isError && <p className="m-0">⌘Enter で送信</p>}
+          {/* 前からある要素に role を付け足すと読み上げないことがあるので、別の要素として差し込む */}
+          {send.isError && (
+            <p role="alert" className="m-0 text-danger">
+              {errorMessage(send.error)}
+            </p>
+          )}
+        </div>
         {active && (
           <button
             type="button"
@@ -126,11 +133,11 @@ export function Composer({ agent, text, onTextChange }: Props) {
             type="submit"
             aria-label="送信"
             title="送信 ⌘Enter"
-            aria-busy={send.isPending ? true : undefined}
-            disabled={!hasText || send.isPending}
+            aria-busy={sending ? true : undefined}
+            disabled={!hasText || sending}
             className={cx(round, "bg-accent text-on-accent hover:bg-accent/85 disabled:bg-hover disabled:text-ink-sub")}
           >
-            {send.isPending ? (
+            {sending ? (
               <Spinner decorative />
             ) : (
               <ArrowUp aria-hidden="true" className="size-[18px]" strokeWidth={2.2} />

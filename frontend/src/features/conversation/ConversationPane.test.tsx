@@ -1,7 +1,8 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { expect, test, vi } from "vitest";
+import type { AgentView } from "../../api/client";
 import { fakeApi } from "../../testing/fakeApi";
 import { renderWithApi } from "../../testing/render";
 import {
@@ -13,11 +14,19 @@ import {
   sampleNoticeTimeline,
 } from "../../testing/samples";
 import { ConversationPane } from "./ConversationPane";
+import { createDrafts } from "./drafts";
+
+// 書きかけの文と入力欄の ref は外側が持つ(本番では Shell)
+function Pane({ agent }: { agent: AgentView }) {
+  const [drafts] = useState(createDrafts);
+  const composerRef = useRef<HTMLTextAreaElement>(null);
+  return <ConversationPane agent={agent} drafts={drafts} composerRef={composerRef} />;
+}
 
 test("⌘Enter で送信し、入力欄が空になる", async () => {
   const user = userEvent.setup();
   const send = vi.fn(async () => {});
-  renderWithApi(<ConversationPane agent={sampleAgent} />, {
+  renderWithApi(<Pane agent={sampleAgent} />, {
     api: fakeApi({ send }),
   });
   const box = screen.getByRole("textbox", { name: "あなたとして zitadel-tf に送る" }) as HTMLTextAreaElement;
@@ -33,10 +42,22 @@ test("⌘Enter で送信し、入力欄が空になる", async () => {
   await waitFor(() => expect(box.value).toBe(""));
 });
 
+test("送信の返事を待つあいだに書き足した文は消さない", async () => {
+  const user = userEvent.setup();
+  let sent = () => {};
+  const send = () => new Promise<void>((resolve) => (sent = resolve));
+  renderWithApi(<Pane agent={sampleAgent} />, { api: fakeApi({ send }) });
+  await user.type(composer(), "直して{Meta>}{Enter}{/Meta}。あとテストも");
+
+  await act(async () => sent());
+
+  expect(composer().value).toBe("直して。あとテストも");
+});
+
 test("許可を押すと respondPermission(agentId, requestId, true)", async () => {
   const user = userEvent.setup();
   const respondPermission = vi.fn(async () => {});
-  renderWithApi(<ConversationPane agent={sampleAgent} />, {
+  renderWithApi(<Pane agent={sampleAgent} />, {
     api: fakeApi({ respondPermission }),
   });
 
@@ -54,7 +75,7 @@ test("許可を押すと respondPermission(agentId, requestId, true)", async () 
 test("質問の項目は許可確認ではなく、答える欄で出す", async () => {
   const user = userEvent.setup();
   const answerQuestion = vi.fn(async () => {});
-  renderWithApi(<ConversationPane agent={sampleAgent} />, {
+  renderWithApi(<Pane agent={sampleAgent} />, {
     api: fakeApi({ timeline: async () => [sampleQuestion], answerQuestion }),
   });
 
@@ -75,7 +96,7 @@ function WithStatus({ initial, children }: { initial: string; children?: ReactNo
       {children}
       <button onClick={() => setStatus("terminal")}>ターミナルへ</button>
       <button onClick={() => setStatus("idle")}>待機中へ</button>
-      <ConversationPane agent={{ ...sampleAgent, status }} />
+      <Pane agent={{ ...sampleAgent, status }} />
     </>
   );
 }
@@ -88,7 +109,7 @@ const settle = () => act(() => new Promise((r) => setTimeout(r, 150)));
 test("ターミナルで操作中は入力欄が無く、戻し方の文と「アプリに戻す」が出る", async () => {
   const user = userEvent.setup();
   const returnFromTerminal = vi.fn(async () => {});
-  renderWithApi(<ConversationPane agent={{ ...sampleAgent, status: "terminal" }} />, {
+  renderWithApi(<Pane agent={{ ...sampleAgent, status: "terminal" }} />, {
     api: fakeApi({ returnFromTerminal }),
   });
 
@@ -115,7 +136,7 @@ test("書きかけの文は、ターミナルで操作中になってアプリ�
 });
 
 test("会話を開くと入力欄にフォーカスが移る", async () => {
-  renderWithApi(<ConversationPane agent={sampleAgent} />);
+  renderWithApi(<Pane agent={sampleAgent} />);
   await waitFor(() => expect(document.activeElement).toBe(composer()));
 });
 
@@ -143,7 +164,7 @@ test("ダイアログが開いているあいだは、会話を開いても入�
       <div role="dialog" aria-label="新しいタスク">
         <button>閉じる</button>
       </div>
-      <ConversationPane agent={sampleAgent} />
+      <Pane agent={sampleAgent} />
     </>,
   );
   const close = screen.getByRole("button", { name: "閉じる" });
@@ -152,13 +173,50 @@ test("ダイアログが開いているあいだは、会話を開いても入�
   expect(document.activeElement).toBe(close);
 });
 
+test.each([
+  ["下端にいるときは、下端に付いて行く", 600, 700],
+  ["上を読んでいるときは、動かさない", 200, 200],
+])("入力欄が伸びて時系列の高さが縮んだとき、%s", async (_, before, after) => {
+  const callbacks: (() => void)[] = [];
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(callback: () => void) {
+        callbacks.push(callback);
+      }
+      observe() {}
+      disconnect() {}
+    },
+  );
+  // jsdom は高さを測らないので、中身 1000px が 400px の欄に入っていることにする
+  let height = 400;
+  const size = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(() => height);
+  const content = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(1000);
+  try {
+    renderWithApi(<Pane agent={sampleAgent} />);
+    const [message] = await screen.findAllByRole("article");
+    const scroller = message.closest(".overflow-y-auto") as HTMLElement;
+    scroller.scrollTop = before;
+
+    height = 300;
+    act(() => callbacks.forEach((callback) => callback()));
+
+    // jsdom は scrollTop を下端で止めないので、下端までの残りで比べる
+    expect(Math.min(scroller.scrollTop, 1000 - height)).toBe(after);
+  } finally {
+    size.mockRestore();
+    content.mockRestore();
+    vi.unstubAllGlobals();
+  }
+});
+
 test("やり取りが無いと「zitadel-tf に何を頼みますか?」と出す", async () => {
-  renderWithApi(<ConversationPane agent={sampleAgent} />, { api: fakeApi({ timeline: async () => [] }) });
+  renderWithApi(<Pane agent={sampleAgent} />, { api: fakeApi({ timeline: async () => [] }) });
   expect(await screen.findByText("zitadel-tf に何を頼みますか?")).toBeTruthy();
 });
 
 test("あなたの発言には頭文字を付けない。左の発言には付ける", async () => {
-  renderWithApi(<ConversationPane agent={sampleAgent} />);
+  renderWithApi(<Pane agent={sampleAgent} />);
 
   const [mine] = await screen.findAllByRole("article", { name: "あなた" });
   expect(within(mine).queryByText("あ")).toBeNull();
@@ -175,7 +233,7 @@ async function sideOf(name: string, text: string): Promise<string | undefined> {
 }
 
 test("エージェントの会話では、オーケストレーターからの指示が右で名前つき", async () => {
-  renderWithApi(<ConversationPane agent={sampleTeamAgent} />);
+  renderWithApi(<Pane agent={sampleTeamAgent} />);
 
   // from: "orchestrator" の user は、あなたの発言と同じ右
   expect(await sideOf("オーケストレーター", "ingress のコールバック")).toBe("right");
@@ -183,13 +241,13 @@ test("エージェントの会話では、オーケストレーターからの�
 });
 
 test("エージェントの会話では、ws_msg で送った報告が左に「br-cluster → オーケストレーター」で出る", async () => {
-  renderWithApi(<ConversationPane agent={sampleTeamAgent} />);
+  renderWithApi(<Pane agent={sampleTeamAgent} />);
 
   expect(await sideOf("br-cluster → オーケストレーター", "kustomize build も通っています")).toBe("left");
 });
 
 test("ws_msg で送れなかった文は、吹き出しの下に送れなかった理由を出す", async () => {
-  renderWithApi(<ConversationPane agent={sampleTeamAgent} />);
+  renderWithApi(<Pane agent={sampleTeamAgent} />);
 
   const [failed] = await screen.findAllByRole("article", { name: "br-cluster → zitadel-tf" });
   expect(failed.textContent).toContain("そちらも /auth/callback に合わせてください");
@@ -201,7 +259,7 @@ test("ws_msg で送れなかった文は、吹き出しの下に送れなかっ�
 
 test("オーケストレーターの会話は、あなたとオーケストレーターの発言だけが吹き出しで、エージェントとのやり取りは作業の行", async () => {
   const user = userEvent.setup();
-  renderWithApi(<ConversationPane agent={sampleOrchestrator} />);
+  renderWithApi(<Pane agent={sampleOrchestrator} />);
 
   expect(await sideOf("あなた", "/auth/callback に揃えて")).toBe("right");
   expect(await sideOf("オーケストレーター", "リポごとにエージェントを作って")).toBe("left");
@@ -227,7 +285,7 @@ test("エージェントとオーケストレーターの発言は Markdown で�
     { ...mine, text: "**ここ**を直して" },
     { ...theirs, text: "直しました。\n\n- **main.tf**: 1 行\n- `README.md`: 変更なし" },
   ];
-  renderWithApi(<ConversationPane agent={sampleAgent} />, { api: fakeApi({ timeline }) });
+  renderWithApi(<Pane agent={sampleAgent} />, { api: fakeApi({ timeline }) });
 
   const [you] = await screen.findAllByRole("article", { name: "あなた" });
   expect(you.textContent).toContain("**ここ**を直して");
@@ -237,14 +295,14 @@ test("エージェントとオーケストレーターの発言は Markdown で�
 });
 
 test("ソロの会話では、あなたの発言が右、エージェントの発言が左", async () => {
-  renderWithApi(<ConversationPane agent={sampleAgent} />);
+  renderWithApi(<Pane agent={sampleAgent} />);
 
   expect(await sideOf("あなた", "redirect_uris に末尾スラッシュ付きの URL を足して")).toBe("right");
   expect(await sideOf("zitadel-tf", "push してよいですか?")).toBe("left");
 });
 
 test("アプリからの知らせは吹き出しでなく案内にする", async () => {
-  renderWithApi(<ConversationPane agent={sampleAgent} />, { api: fakeApi({ timeline: async () => sampleNoticeTimeline }) });
+  renderWithApi(<Pane agent={sampleAgent} />, { api: fakeApi({ timeline: async () => sampleNoticeTimeline }) });
 
   const notice = await screen.findByText(/オーケストレーターが付きました/);
   // エージェントに宛てた文だと分かる見出しが付き、本文の `ws_msg` はコードとして描かれる(バッククォートは見えない)

@@ -4,6 +4,7 @@ import { errorMessage, type TaskView } from "../api/client";
 import { AgentsPanel } from "../features/conversation/AgentsPanel";
 import { ConversationHeader } from "../features/conversation/ConversationHeader";
 import { ConversationPane } from "../features/conversation/ConversationPane";
+import { createDrafts } from "../features/conversation/drafts";
 import { SettingsDialog } from "../features/settings/SettingsDialog";
 import { CloseTaskDialog } from "../features/task/CloseTaskDialog";
 import { NewTaskDialog } from "../features/task/NewTaskDialog";
@@ -58,6 +59,9 @@ export function Shell() {
   const countMenus = useCallback((delta: number) => setOpenMenus((n) => n + delta), []);
   const toggleRef = useRef<HTMLButtonElement>(null);
   const switcherRef = useRef<HTMLButtonElement>(null);
+  // 会話の入力欄。ターミナルで操作中は無い
+  const composerRef = useRef<HTMLTextAreaElement>(null);
+  const [drafts] = useState(createDrafts);
 
   const workspaces = useMemo(() => tree.data ?? [], [tree.data]);
   const { workspace, task, agent } = useMemo(() => resolveSeen(workspaces, seen), [workspaces, seen]);
@@ -185,14 +189,15 @@ export function Shell() {
         <Spinner />
       </Center>
     );
-  } else if (tree.isError) {
+  } else if (tree.isError && !tree.data) {
+    // 取り直しに失敗しただけなら、前のデータで会話を出したままにする
     body = (
       <Center>
         <ErrorState message={errorMessage(tree.error)} onRetry={() => void tree.refetch()} retrying={tree.isFetching} />
       </Center>
     );
   } else if (task && agent) {
-    body = <ConversationPane key={agent.id} agent={agent} />;
+    body = <ConversationPane key={agent.id} agent={agent} drafts={drafts} composerRef={composerRef} />;
   } else {
     const icon = <ListPlus aria-hidden="true" className="size-6" strokeWidth={1.6} />;
     body = (
@@ -249,7 +254,11 @@ export function Shell() {
           <WaitingMenu
             workspaces={workspaces}
             trigger={<BarButton icon={Inbox} label="返事待ち" badge={waitingMembers(workspaces).length} />}
-            onPick={seeTask}
+            onPick={(t, a) => {
+              seeTask(t, a);
+              // いま開いている会話は開き直さないので、入力欄が自分でフォーカスを取らない
+              if (a.id === agent?.id) composerRef.current?.focus();
+            }}
           />
           <BarButton
             icon={SquarePen}
@@ -264,7 +273,7 @@ export function Shell() {
         {sidebarShown && (
           <Sidebar
             workspace={workspace}
-            ready={tree.isSuccess}
+            ready={!!tree.data}
             switcher={switcher}
             selectedTaskId={task?.id ?? null}
             selectedAgentId={agent?.id ?? null}
@@ -289,6 +298,7 @@ export function Shell() {
                 agent={agent}
                 renaming={task.id === renamingTaskId}
                 onRenameEnd={() => setRenamingTaskId(null)}
+                composerRef={composerRef}
                 {...taskActions}
               />
             )}

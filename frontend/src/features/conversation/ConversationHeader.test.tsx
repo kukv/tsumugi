@@ -14,7 +14,8 @@ import { ConversationHeader } from "./ConversationHeader";
 // 通知はアプリ全体で 1 つのストアなので、テストごとに消す
 afterEach(() => act(clearNotice));
 
-const actions = { onRename: () => {}, onAddAgent: () => {}, onClose: () => {} };
+// 会話の入力欄は無いことにする(フォーカスの行き先は Shell のテストで確かめる)
+const actions = { composerRef: { current: null }, onRename: () => {}, onAddAgent: () => {}, onClose: () => {} };
 
 test("タスクの表示名と会話の相手を出し、名前に触れるとブランチ名が分かる", () => {
   const header = (task: TaskView, agent: AgentView) =>
@@ -115,6 +116,27 @@ test.each([
   expect(renameTask).not.toHaveBeenCalled();
   expect(onRenameEnd).toHaveBeenCalledTimes(1);
   expect(screen.getByRole("heading", { name: "コールバックを揃える" })).toBeTruthy();
+});
+
+test("窓がフォーカスを失っただけでは決めず、戻っても全部は選び直さないので、続きから書ける", async () => {
+  const { user, renameTask, onRenameEnd } = rename();
+  await user.keyboard("ログイン");
+
+  // 別のアプリへ移って戻る。blur は届くが、document.activeElement は欄のまま
+  fireEvent.blur(field());
+  await settle();
+  expect(onRenameEnd).not.toHaveBeenCalled();
+  expect(renameTask).not.toHaveBeenCalled();
+  fireEvent.focus(field());
+  await user.keyboard("の修正");
+
+  expect(field().value).toBe("ログインの修正");
+});
+
+test("名前は 100 文字までしか打てない", async () => {
+  const { user } = rename();
+  await user.keyboard("あ".repeat(101));
+  expect(field().value).toHaveLength(100);
 });
 
 test("空にして Enter なら、空の名前を渡す(ブランチ名の表示に戻る)", async () => {

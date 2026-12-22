@@ -1,4 +1,4 @@
-import { memo, type ReactNode, useEffect, useRef, useState } from "react";
+import { memo, type ReactNode, type RefObject, useEffect, useRef } from "react";
 import { type AgentView, errorMessage, type ItemView } from "../../api/client";
 import { Banner } from "../../ui/Banner";
 import { cx } from "../../ui/cx";
@@ -7,6 +7,7 @@ import { Message } from "../../ui/Message";
 import { Spinner } from "../../ui/Spinner";
 import { agentLabel, appSender, displayName, orchestratorName } from "../workspace/agentStatus";
 import { Composer } from "./Composer";
+import { type Drafts, useDraft } from "./drafts";
 import { Markdown } from "./Markdown";
 import { PermissionCard } from "./PermissionCard";
 import { QuestionCard } from "./QuestionCard";
@@ -17,10 +18,16 @@ import { WorkGroup } from "./WorkGroup";
 // 時系列と入力欄を収める中央の列
 const column = "mx-auto w-full max-w-[780px] px-6";
 
+type Props = {
+  agent: AgentView;
+  // 書きかけの文。会話を移ったときも、ターミナルで操作中に入力欄が消えたときも残るよう、外側が持つ
+  drafts: Drafts;
+  composerRef: RefObject<HTMLTextAreaElement>;
+};
+
 // 選んだエージェントとの会話。上に時系列、下に入力欄(ターミナルで操作中は戻し方)
-export function ConversationPane({ agent }: { agent: AgentView }) {
-  // 書きかけの文。入力欄はターミナルで操作中に消えるので、ここで持つ
-  const [text, setText] = useState("");
+export function ConversationPane({ agent, drafts, composerRef }: Props) {
+  const text = useDraft(drafts, agent.id);
   return (
     <section aria-label="会話" className="flex min-h-0 flex-1 flex-col">
       <Timeline agent={agent} />
@@ -28,7 +35,13 @@ export function ConversationPane({ agent }: { agent: AgentView }) {
         {agent.status === "terminal" ? (
           <TerminalBar agent={agent} />
         ) : (
-          <Composer agent={agent} text={text} onTextChange={setText} />
+          <Composer
+            agent={agent}
+            text={text}
+            onTextChange={(next) => drafts.set(agent.id, next)}
+            onSent={(sent) => drafts.clearSent(agent.id, sent)}
+            inputRef={composerRef}
+          />
         )}
       </div>
     </section>
@@ -44,15 +57,6 @@ function clock(at: string): string {
 // Go が組んだ項目をそのまま上から並べる。1 文字書くたびに会話の全体(Markdown)を描き直さないよう memo にする
 const Timeline = memo(function Timeline({ agent }: { agent: AgentView }) {
   const timeline = useTimeline(agent.id);
-  const scroller = useRef<HTMLDivElement>(null);
-  const count = timeline.data?.length ?? 0;
-
-  // 項目が増えたらいちばん下を見せる
-  useEffect(() => {
-    const el = scroller.current;
-    if (el) el.scrollTop = el.scrollHeight;
-  }, [count]);
-
   if (timeline.isPending) {
     return (
       <Centered>
@@ -82,16 +86,44 @@ const Timeline = memo(function Timeline({ agent }: { agent: AgentView }) {
     );
   }
   return (
-    <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto">
-      <div className={cx(column, "flex flex-col gap-4 pt-6 pb-8")}>
-        {timeline.data.map((item, i) => (
-          // 項目は ID を持たず、古い順に後ろへ足されるだけなので位置で区別する(開いた作業が取り直しで閉じない)
-          <TimelineItem key={i} agent={agent} item={item} />
-        ))}
-      </div>
-    </div>
+    <Scroller count={timeline.data.length}>
+      {timeline.data.map((item, i) => (
+        // 項目は ID を持たず、古い順に後ろへ足されるだけなので位置で区別する(開いた作業が取り直しで閉じない)
+        <TimelineItem key={i} agent={agent} item={item} />
+      ))}
+    </Scroller>
   );
 });
+
+// 時系列をスクロールする欄。項目が増えたらいちばん下を見せる。
+// 入力欄が伸びて欄が縮んだときは、いちばん下を見ていたときだけ下端に付いて行く
+function Scroller({ count, children }: { count: number; children: ReactNode }) {
+  const scroller = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const el = scroller.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [count]);
+
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    let height = el.clientHeight;
+    const observer = new ResizeObserver(() => {
+      // 縮んでも scrollTop は変わらないので、縮む前の高さで、下端にいたかを見る(2px は端数の丸め)
+      if (el.scrollHeight - el.scrollTop - height <= 2) el.scrollTop = el.scrollHeight;
+      height = el.clientHeight;
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  return (
+    <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto">
+      <div className={cx(column, "flex flex-col gap-4 pt-6 pb-8")}>{children}</div>
+    </div>
+  );
+}
 
 // 時系列の代わりに、真ん中に出すもの(読み込み中、失敗、やり取りが無い)
 function Centered({ children }: { children: ReactNode }) {

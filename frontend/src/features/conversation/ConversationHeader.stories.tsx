@@ -11,6 +11,7 @@ const meta: Meta<typeof ConversationHeader> = {
     agent: sampleAgent,
     renaming: false,
     onRenameEnd: () => {},
+    composerRef: { current: null },
     onRename: () => {},
     onAddAgent: () => {},
     onClose: () => {},

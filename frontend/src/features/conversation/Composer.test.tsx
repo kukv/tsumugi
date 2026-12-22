@@ -1,6 +1,6 @@
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 import type { AgentView } from "../../api/client";
 import { clearNotice } from "../../app/notice";
@@ -18,7 +18,8 @@ const idle = { ...sampleAgent, status: "idle" };
 // 書きかけの文は外側が持つ(本番では ConversationPane)
 function Written({ agent, initial = "" }: { agent: AgentView; initial?: string }) {
   const [text, setText] = useState(initial);
-  return <Composer agent={agent} text={text} onTextChange={setText} />;
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  return <Composer agent={agent} text={text} onTextChange={setText} onSent={() => setText("")} inputRef={inputRef} />;
 }
 
 const textbox = () => screen.getByRole("textbox", { name: "あなたとして zitadel-tf に送る" }) as HTMLTextAreaElement;
@@ -27,12 +28,14 @@ test.each([
   ["idle", "", ["送信"]],
   ["stopped", "", ["送信"]],
   ["idle", "直して", ["送信"]],
+  ["starting", "", ["止める"]],
   ["working", "", ["止める"]],
   ["waiting", "", ["止める"]],
+  ["starting", "直して", ["止める", "送信"]],
   ["working", "直して", ["止める", "送信"]],
   ["waiting", "直して", ["止める", "送信"]],
 ])("%s で「%s」と書いてあるとき、ボタンは %j", (status, text, names) => {
-  renderWithApi(<Composer agent={{ ...sampleAgent, status }} text={text} onTextChange={() => {}} />);
+  renderWithApi(<Written agent={{ ...sampleAgent, status }} initial={text} />);
   expect(screen.getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(names);
 });
 
@@ -86,9 +89,15 @@ test("送信に失敗したら文を残し、理由を欄の下に出す。書�
   const user = userEvent.setup();
   renderWithApi(<Written agent={idle} initial="直して" />, { api: fakeApi({ send: failing }) });
 
+  const hint = screen.getByText("⌘Enter で送信");
+
   await user.click(screen.getByRole("button", { name: "送信" }));
 
-  expect((await screen.findByRole("alert")).textContent).toBe("予期しないエラーが起きました");
+  const reason = await screen.findByRole("alert");
+  expect(reason.textContent).toBe("予期しないエラーが起きました");
+  // 前からある要素に role を後から付けると、読み上げられないことがある。別の要素として出す
+  expect(reason).not.toBe(hint);
+  expect(document.getElementById(textbox().getAttribute("aria-describedby") ?? "")?.textContent).toBe(reason.textContent);
   expect(textbox().value).toBe("直して");
   expect(textbox().getAttribute("aria-invalid")).toBe("true");
 

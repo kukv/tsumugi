@@ -114,7 +114,7 @@ function CloseWorkspaceContent({ workspace, onOpenChange, onOpenTask, onClosed }
                         <Button
                           variant="ghost"
                           size="sm"
-                          aria-label={`${row.task.title} を開く`}
+                          aria-label={`そのタスクを開く（${row.task.title}）`}
                           disabled={busy}
                           onClick={() => {
                             onOpenChange(false);

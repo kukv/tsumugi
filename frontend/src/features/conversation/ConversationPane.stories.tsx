@@ -1,13 +1,15 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { createRef } from "react";
 import { failing, pending } from "../../testing/fakeApi";
 import { sampleAgent, sampleNoticeTimeline, sampleOrchestrator, sampleTeamAgent } from "../../testing/samples";
 import { withApi } from "../../testing/StoryProviders";
 import { ConversationPane } from "./ConversationPane";
+import { createDrafts } from "./drafts";
 
 const meta: Meta<typeof ConversationPane> = {
   title: "features/ConversationPane",
   component: ConversationPane,
-  args: { agent: sampleAgent },
+  args: { agent: sampleAgent, drafts: createDrafts(), composerRef: createRef<HTMLTextAreaElement>() },
   decorators: [
     (Story) => (
       <div className="flex h-svh flex-col bg-surface">

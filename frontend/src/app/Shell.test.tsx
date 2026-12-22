@@ -176,6 +176,15 @@ test("返事待ちの一覧から、別のワークスペースの会話へ移�
   expect(await switcher("home-lab")).toBeTruthy();
 });
 
+test("返事待ちの一覧で、いま開いている会話を選んでも、入力欄にフォーカスが移る", async () => {
+  const { user } = await start();
+  await user.click(button("返事待ち 2 件"));
+  await user.click(button("zitadel-tf home-lab / fix-zitadel-login"));
+
+  await noDialog();
+  await composerFocused("zitadel-tf");
+});
+
 test("右の欄は、ソロでは閉じ、オーケストレーターのいるタスクでは開いている。一度開閉すると、タスクを替えてもその選択のまま", async () => {
   const { user } = await start();
   const panel = () => screen.queryByRole("complementary", { name: "エージェント" });
@@ -244,7 +253,7 @@ test("ワークスペースを閉じるシートで止まるタスクを開く�
   await user.click(await switcher("home-lab"));
   await user.click(button("home-lab を閉じる"));
   const sheet = await screen.findByRole("dialog", { name: "home-lab を閉じますか?" });
-  await user.click(await within(sheet).findByRole("button", { name: "コールバックを揃える を開く" }));
+  await user.click(await within(sheet).findByRole("button", { name: "そのタスクを開く（コールバックを揃える）" }));
 
   await noDialog();
   expect(await screen.findByText("あなた ⇄ オーケストレーター")).toBeTruthy();
@@ -293,6 +302,46 @@ test("名前を変えている途中で ⌘2 で別のワークスペースへ�
   expect(renameTask).not.toHaveBeenCalled();
 });
 
+// 見出しのメニューから、名前を変える欄を出す
+async function startRename(overrides: Partial<Api> = {}) {
+  const result = await start(overrides);
+  await result.user.click(button("タスクのメニュー"));
+  await result.user.click(button("名前を変える"));
+  await screen.findByRole("textbox", { name: "タスクの名前" });
+  return result;
+}
+
+test.each(["{Enter}", "{Escape}"])("名前の変更を %s で終えると、会話の入力欄にフォーカスが移り、改行は入らない", async (key) => {
+  const { user } = await startRename();
+  await user.keyboard(`ログインの修正${key}`);
+
+  expect(await heading("fix-zitadel-login")).toBeTruthy();
+  const composer = screen.getByRole("textbox", { name: "あなたとして zitadel-tf に送る" }) as HTMLTextAreaElement;
+  expect(document.activeElement).toBe(composer);
+  expect(composer.value).toBe("");
+});
+
+test("ターミナルで操作中に名前の変更を Enter で終えると、タスクのメニューのボタンにフォーカスが移り、メニューは開かない", async () => {
+  const user = userEvent.setup();
+  const tasks = [{ ...sampleTask, agents: [{ ...sampleTask.agents[0], status: "terminal" }] }];
+  renderWithApi(<Shell />, { api: fakeApi({ tree: async () => [{ ...sampleTree[0], tasks }] }) });
+  await user.dblClick(await heading("fix-zitadel-login"));
+  await user.keyboard("{Enter}");
+
+  expect(await heading("fix-zitadel-login")).toBeTruthy();
+  expect(document.activeElement).toBe(button("タスクのメニュー"));
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("名前の変更を外を押して終えたときは、押した先からフォーカスを奪わない", async () => {
+  const { user } = await startRename();
+  await user.click(button("エージェントの欄"));
+
+  expect(await heading("fix-zitadel-login")).toBeTruthy();
+  await act(() => new Promise((resolve) => setTimeout(resolve, 120)));
+  expect(document.activeElement).toBe(button("エージェントの欄"));
+});
+
 test("行のメニューから「タスクを閉じる」を開いて Escape で閉じると、フォーカスが行の「…」に戻る", async () => {
   const { user } = await start();
   await user.click(button("コールバックを揃える のメニュー"));
@@ -303,6 +352,17 @@ test("行のメニューから「タスクを閉じる」を開いて Escape で
   await noDialog();
   await waitFor(() => expect(document.activeElement).toBe(button("コールバックを揃える のメニュー")));
   expect(await heading("fix-zitadel-login")).toBeTruthy();
+});
+
+test("見出しのメニューから「タスクを閉じる」を開いて Escape で閉じると、フォーカスがメニューのボタンに戻る", async () => {
+  const { user } = await start();
+  await user.click(button("タスクのメニュー"));
+  await user.click(button("タスクを閉じる"));
+  expect(await screen.findByRole("dialog", { name: "タスクを閉じる" })).toBeTruthy();
+  await user.keyboard("{Escape}");
+
+  await noDialog();
+  await waitFor(() => expect(document.activeElement).toBe(button("タスクのメニュー")));
 });
 
 test("設定を開いて Escape で閉じると、フォーカスが「設定」に戻る", async () => {
@@ -410,6 +470,67 @@ test.each([
   await noDialog();
   expect(await switcher("blog")).toBeTruthy();
   expect(screen.getByText("blog で何を進めますか?")).toBeTruthy();
+});
+
+const composerValue = async (agent: string) => {
+  const composer = await screen.findByRole("textbox", { name: `あなたとして ${agent} に送る` });
+  return (composer as HTMLTextAreaElement).value;
+};
+
+test("書きかけの文は会話ごとに残り、ほかの会話へ移って戻ると続きから書ける", async () => {
+  const { user } = await start();
+  await user.keyboard("ログインの件");
+  await user.click(await row("add-renovate 作業中"));
+  expect(await composerValue("br-cluster")).toBe("");
+  await composerFocused("br-cluster");
+  await user.keyboard("renovate の件");
+
+  await user.click(await row("fix-zitadel-login 返事待ち"));
+  expect(await composerValue("zitadel-tf")).toBe("ログインの件");
+  await user.click(await row("add-renovate 作業中"));
+  expect(await composerValue("br-cluster")).toBe("renovate の件");
+});
+
+test("送信の返事を待つあいだに別の会話へ移っても、空になるのは送った会話の書きかけだけ", async () => {
+  let sent = () => {};
+  const { user } = await start({ send: () => new Promise<void>((resolve) => (sent = resolve)) });
+  await user.keyboard("ログインの件{Meta>}{Enter}{/Meta}");
+  await user.click(await row("add-renovate 作業中"));
+  await composerFocused("br-cluster");
+  // 送った文と同じでも、ほかの会話のものは消さない
+  await user.keyboard("ログインの件");
+
+  await act(async () => sent());
+
+  expect(await composerValue("br-cluster")).toBe("ログインの件");
+  await user.click(await row("fix-zitadel-login 返事待ち"));
+  expect(await composerValue("zitadel-tf")).toBe("");
+});
+
+test("送信の返事を待つあいだに別の会話へ移って戻っても、同じ文を 2 回は送れない", async () => {
+  const send = vi.fn(pending);
+  const { user } = await start({ send });
+  await user.keyboard("ログインの件{Meta>}{Enter}{/Meta}");
+  await user.click(await row("add-renovate 作業中"));
+  await user.click(await row("fix-zitadel-login 返事待ち"));
+  await composerFocused("zitadel-tf");
+  await user.keyboard("{Meta>}{Enter}{/Meta}");
+
+  expect(button("送信")).toHaveProperty("disabled", true);
+  expect(send).toHaveBeenCalledTimes(1);
+});
+
+test("ツリーの取り直しに失敗しても、会話と書きかけの文は残る", async () => {
+  let broken = false;
+  const { user, queryClient } = await start({ tree: () => (broken ? failing() : Promise.resolve(sampleTree)) });
+  await user.keyboard("書きかけ");
+  broken = true;
+  await act(() => queryClient.invalidateQueries({ queryKey: ["tree"] }));
+  // 失敗が画面に届くのは少し後
+  await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+
+  expect(queryClient.getQueryState(["tree"])?.status).toBe("error");
+  expect(await composerValue("zitadel-tf")).toBe("書きかけ");
 });
 
 test("タスクの無いワークスペースでは、作り方を案内し、右の欄のボタンは出さない", async () => {

@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { userEvent, within } from "storybook/test";
 import type { AgentView } from "../../api/client";
 import { failing } from "../../testing/fakeApi";
@@ -11,7 +11,8 @@ import { TerminalBar } from "./TerminalBar";
 // 書きかけの文は外側が持つ(本番では ConversationPane)
 function Written({ agent, initial = "" }: { agent: AgentView; initial?: string }) {
   const [text, setText] = useState(initial);
-  return <Composer agent={agent} text={text} onTextChange={setText} />;
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  return <Composer agent={agent} text={text} onTextChange={setText} onSent={() => setText("")} inputRef={inputRef} />;
 }
 
 const meta: Meta<typeof Written> = {
