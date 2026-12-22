@@ -144,7 +144,7 @@ function CloseWorkspaceContent({ workspace, onOpenChange, onOpenTask, onClosed }
             {
               value: removeDirValue,
               label: `~/dev/workspaces/${workspace.name} も消す`,
-              description: "中身がリポへのリンクと空の tasks/ だけのときに消します",
+              description: "中身がリポジトリへのリンクと空の tasks/ だけのときに消します",
             },
           ]}
           value={removeDir ? [removeDirValue] : []}

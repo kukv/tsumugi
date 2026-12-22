@@ -69,7 +69,7 @@ test("見出しのメニューの「エージェントを追加」から昇格�
 
   await pickFromMenu(user, "エージェントを追加");
   const dialog = await screen.findByRole("dialog", { name: "エージェントを追加" });
-  await within(dialog).findByRole("checkbox", { name: "github.com/kukv/br-cluster" });
+  await within(dialog).findByRole("textbox", { name: "足すリポジトリ（任意）" });
   await user.click(within(dialog).getByRole("button", { name: "追加する" }));
 
   expect(await screen.findByText("あなた ⇄ オーケストレーター")).toBeTruthy();
@@ -252,4 +252,15 @@ test("設定を開いて Escape で閉じると、フォーカスが「設定」
 
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(document.activeElement).toBe(gear);
+});
+
+test("「新しいタスク」は、選んでいるワークスペースに作るダイアログを出す", async () => {
+  const user = userEvent.setup();
+  renderWithApi(<Shell />);
+
+  const button = await screen.findByRole("button", { name: "＋ 新しいタスク" });
+  await waitFor(() => expect(button).toHaveProperty("disabled", false));
+  await user.click(button);
+
+  expect(screen.getByRole("dialog", { name: "home-lab に新しいタスク" })).toBeTruthy();
 });

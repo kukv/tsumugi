@@ -1,88 +1,61 @@
 import { useQuery } from "@tanstack/react-query";
-import { type ReactNode, type RefObject, useState } from "react";
+import type { RefObject } from "react";
 import type { ApiError } from "../../api/client";
 import { errorMessage } from "../../api/client";
 import { useApp } from "../../app/AppProviders";
 import { Banner } from "../../ui/Banner";
 import { Button } from "../../ui/Button";
-import { CheckboxGroup } from "../../ui/CheckboxGroup";
 import { RadioGroup } from "../../ui/RadioGroup";
 import { RemovableList } from "../../ui/RemovableList";
-import { Spinner } from "../../ui/Spinner";
+import { RepoName, SearchList } from "../../ui/SearchList";
 import { TextField } from "../../ui/TextField";
 import type { useRepoSelection } from "./useRepoSelection";
-
-// 探したリポを並べる上限
-const searchLimit = 20;
 
 // need_base で聞かれたリポの、元にするブランチの候補(無ければ書いてもらう)と選んだもの
 export type BaseChoice = { candidates: string[]; base: string };
 
 type Props = {
+  // 探す欄の名前
   label: string;
-  // チェックで選ぶリポの候補
-  candidates: string[];
-  // 候補にも ghq の検索にも出さないリポ
+  // 探しても出さないリポジトリ
   exclude: string[];
   selection: ReturnType<typeof useRepoSelection>;
-  // need_base で聞かれているとき。そのリポの行に理由を出す
+  // need_base で聞かれているとき。そのリポジトリの行に理由を出す
   needBase: ApiError | null;
   disabled: boolean;
-  // 探す欄。最後のリポを外すときにフォーカスを移すので、ref オブジェクトで受ける
+  // 探す欄。最後のリポジトリを外すときにフォーカスを移すので、ref オブジェクトで受ける
   searchRef: RefObject<HTMLInputElement>;
-  // 候補が無いときの案内
-  emptyHint: string;
 };
 
-// リポを選ぶ。候補のチェック、ghq の検索、選んだ一覧(need_base のブランチつき)
-export function RepoPicker({
-  label,
-  candidates,
-  exclude,
-  selection,
-  needBase,
-  disabled,
-  searchRef,
-  emptyHint,
-}: Props) {
-  const { selected, bases, selectWithin, remove, chooseBase } = selection;
-  const [query, setQuery] = useState("");
-  const shown = candidates.filter((r) => !exclude.includes(r));
+// リポジトリを選ぶ。ghq が持つものから探し、選んだ一覧(need_base のブランチつき)を探す欄の上に置く
+export function RepoPicker({ label, exclude, selection, needBase, disabled, searchRef }: Props) {
+  const { api } = useApp();
+  const repos = useQuery({ queryKey: ["ghq-repos"], queryFn: () => api.ghqRepos() });
+  const { selected, bases, toggle, chooseBase } = selection;
   const removeRepo = (repo: string) => {
     // 一覧が消えるので、ボタンが消える前に探す欄へ移す。ほかの行が残るときは一覧が次の行へ移す
     if (selected.length === 1) searchRef.current?.focus();
-    remove(repo);
+    toggle(repo);
   };
   return (
-    <>
-      <div className="flex flex-col gap-2">
-        {shown.length > 0 ? (
-          <CheckboxGroup
-            label={label}
-            options={shown.map((r) => ({ value: r, label: r }))}
-            value={selected.filter((r) => shown.includes(r))}
-            onValueChange={(next) => selectWithin(shown, next)}
-            disabled={disabled}
-          />
-        ) : (
-          <p className="m-0 text-xs text-ink-sub">{emptyHint}</p>
-        )}
-        <GhqSearch
-          query={query}
-          onQueryChange={setQuery}
-          exclude={[...shown, ...exclude]}
-          selected={selected}
-          onSelectWithin={selectWithin}
-          disabled={disabled}
-          inputRef={searchRef}
-        />
-      </div>
+    <SearchList
+      label={label}
+      placeholder={selected.length === 0 ? "名前で探す" : "ほかのリポジトリも足す"}
+      options={(repos.data ?? []).filter((r) => !exclude.includes(r))}
+      selected={selected}
+      onToggle={toggle}
+      loading={repos.isPending}
+      error={repos.isError ? errorMessage(repos.error) : undefined}
+      disabled={disabled}
+      inputRef={searchRef}
+    >
       {selected.length > 0 && (
         <RemovableList
-          label="選んだリポ"
+          label="選んだリポジトリ"
           items={selected.map((repo) => ({
             value: repo,
             label: repo,
+            content: <RepoName repo={repo} />,
             detail: bases[repo] && (
               <BaseChoiceField
                 choice={bases[repo]}
@@ -96,7 +69,7 @@ export function RepoPicker({
           disabled={disabled}
         />
       )}
-    </>
+    </SearchList>
   );
 }
 
@@ -124,7 +97,7 @@ export function FetchFailedBanner({
           )
         }
       >
-        <p className="m-0">取得できなかったリポがあります</p>
+        <p className="m-0">取得できなかったリポジトリがあります</p>
         <ul role="list" className="m-0 list-none p-0">
           {error.repos.map((repo, i) => (
             <li key={repo} className="break-words">
@@ -175,69 +148,5 @@ function BaseChoiceField({
         />
       )}
     </div>
-  );
-}
-
-// ghq が持つリポ全体から探して選んだ一覧に足す。探す文字を入れたときだけ結果を出す
-function GhqSearch({
-  query,
-  onQueryChange,
-  exclude,
-  selected,
-  onSelectWithin,
-  disabled,
-  inputRef,
-}: {
-  query: string;
-  onQueryChange: (query: string) => void;
-  exclude: string[];
-  selected: string[];
-  onSelectWithin: (options: string[], next: string[]) => void;
-  disabled: boolean;
-  inputRef: RefObject<HTMLInputElement>;
-}) {
-  const { api } = useApp();
-  const repos = useQuery({ queryKey: ["ghq-repos"], queryFn: () => api.ghqRepos() });
-  const q = query.trim().toLowerCase();
-  let result: ReactNode = null;
-  if (q !== "") {
-    if (repos.isPending) {
-      result = <Spinner />;
-    } else if (repos.isError) {
-      result = <p className="m-0 text-xs text-danger">{errorMessage(repos.error)}</p>;
-    } else {
-      const found = repos.data.filter((r) => !exclude.includes(r) && r.toLowerCase().includes(q)).slice(0, searchLimit);
-      result =
-        found.length === 0 ? (
-          <p className="m-0 text-xs text-ink-sub">見つかりません</p>
-        ) : (
-          <CheckboxGroup
-            label="見つかったリポ"
-            options={found.map((r) => ({ value: r, label: r }))}
-            value={selected.filter((r) => found.includes(r))}
-            onValueChange={(next) => onSelectWithin(found, next)}
-            disabled={disabled}
-          />
-        );
-    }
-  }
-  return (
-    <>
-      <TextField
-        label="ほかのリポを探す"
-        placeholder="github.com/..."
-        autoComplete="off"
-        spellCheck={false}
-        value={query}
-        onChange={(e) => onQueryChange(e.target.value)}
-        // 探す文字を入れて Enter を押しても、フォームを送らない
-        onKeyDown={(e) => {
-          if (e.key === "Enter") e.preventDefault();
-        }}
-        disabled={disabled}
-        ref={inputRef}
-      />
-      {result}
-    </>
   );
 }

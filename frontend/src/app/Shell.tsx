@@ -234,15 +234,18 @@ export function Shell() {
           onOpen={(a) => setSelection({ workspace: task.workspace, taskId: task.id, agentId: a.id })}
         />
       )}
-      <NewTaskDialog
-        open={dialog === "task"}
-        onOpenChange={closeDialog}
-        workspace={workspace ?? undefined}
-        onCreated={(t) => {
-          touch(t.workspace);
-          setSelection({ workspace: t.workspace, taskId: t.id, agentId: t.agents[0]?.id ?? null });
-        }}
-      />
+      {/* ワークスペースが無いときは「新しいタスク」を押せないので、作る先の無いダイアログは出ない */}
+      {workspace !== null && (
+        <NewTaskDialog
+          open={dialog === "task"}
+          onOpenChange={closeDialog}
+          workspace={workspace}
+          onCreated={(t) => {
+            touch(t.workspace);
+            setSelection({ workspace: t.workspace, taskId: t.id, agentId: t.agents[0]?.id ?? null });
+          }}
+        />
+      )}
       <NewWorkspaceDialog open={dialog === "workspace"} onOpenChange={closeDialog} />
       <SettingsDialog open={dialog === "settings"} onOpenChange={closeDialog} />
       <WorkspaceSwitcher

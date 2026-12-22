@@ -9,7 +9,7 @@ export type CloseRow = { task: TaskView; reasons: string[]; closable: boolean };
 export function closeRows(tasks: TaskView[], blockers: Record<string, BlockerView[] | undefined>): CloseRow[] {
   return tasks.map((task) => {
     const found = blockers[task.id];
-    if (found === undefined) return { task, reasons: ["調べています…"], closable: false };
+    if (found === undefined) return { task, reasons: ["調べています"], closable: false };
     const reasons: string[] = [];
     for (const b of found) {
       if (b.uncommitted.length > 0) reasons.push(`${b.agent}: 未コミットの変更 ${b.uncommitted.length} ファイル`);

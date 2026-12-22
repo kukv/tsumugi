@@ -41,5 +41,5 @@ test("妨げが無ければ閉じられる", () => {
 });
 
 test("まだ調べ終えていないタスクは閉じられない", () => {
-  expect(closeRows([sampleTask], {})[0]).toEqual({ task: sampleTask, reasons: ["調べています…"], closable: false });
+  expect(closeRows([sampleTask], {})[0]).toEqual({ task: sampleTask, reasons: ["調べています"], closable: false });
 });

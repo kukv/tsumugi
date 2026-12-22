@@ -190,7 +190,7 @@ func TestCreateFetchFailureListsRepos(t *testing.T) {
 		t.Fatalf("repos = %v causes = %v", ff.Repos, ff.Causes)
 	}
 	// 理由が分かるよう、リポごとに git の失敗の文を添える
-	if want := "次のリポを取得できませんでした: github.com/kukv/br-cluster（network）, github.com/kukv/tsumugi（network）"; err.Error() != want {
+	if want := "次のリポジトリを取得できませんでした: github.com/kukv/br-cluster（network）, github.com/kukv/tsumugi（network）"; err.Error() != want {
 		t.Fatalf("message = %q, want %q", err.Error(), want)
 	}
 	// 失敗したリポを全部集めてから返し、何も作らない

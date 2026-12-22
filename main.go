@@ -68,7 +68,7 @@ var (
 )
 
 const (
-	description = "複数リポのタスクを、リポごとの Claude Code のエージェントで進めるアプリ"
+	description = "複数リポジトリのタスクを、リポジトリごとの Claude Code のエージェントで進めるアプリ"
 	// claudeBin は PATH から探す claude CLI。起動時にログインシェルの PATH を取り込んでから使う。
 	claudeBin = "claude"
 	// versionTimeout は `claude --version` を待つ上限。

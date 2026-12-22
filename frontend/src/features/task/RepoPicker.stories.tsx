@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useEffect, useRef } from "react";
 import { ApiError } from "../../api/client";
+import { failing } from "../../testing/fakeApi";
 import { withApi } from "../../testing/StoryProviders";
 import { FetchFailedBanner, RepoPicker } from "./RepoPicker";
 import { useRepoSelection } from "./useRepoSelection";
@@ -9,16 +10,15 @@ const zitadel = "github.com/kukv/zitadel-tf";
 const cluster = "github.com/kukv/br-cluster";
 
 type Demo = {
-  candidates: string[];
-  // 初めに選んでおくリポ
+  // 初めに選んでおくリポジトリ
   initial?: string[];
-  // 初めにブランチを聞かれているリポ
+  // 初めにブランチを聞かれているリポジトリ
   asked?: { repo: string; candidates: string[] };
   exclude?: string[];
 };
 
 // RepoPicker を state つきで置く
-function Harness({ candidates, initial = [], asked, exclude = [] }: Demo) {
+function Harness({ initial = [], asked, exclude = [] }: Demo) {
   const selection = useRepoSelection(() => {});
   // 開いた状態から始める。選んだものを初期値にする入口が hook に無いので、描いた後に一度だけ写す
   useEffect(() => {
@@ -35,14 +35,12 @@ function Harness({ candidates, initial = [], asked, exclude = [] }: Demo) {
   return (
     <div className="flex w-[420px] flex-col gap-4">
       <RepoPicker
-        label="リポ"
-        candidates={candidates}
+        label="リポジトリ"
         exclude={exclude}
         selection={selection}
         needBase={needBase}
         disabled={false}
         searchRef={useRef<HTMLInputElement>(null)}
-        emptyHint="このワークスペースにはまだリポの候補がありません。下で探して足してください。"
       />
     </div>
   );
@@ -57,19 +55,17 @@ export default meta;
 
 type Story = StoryObj<typeof Harness>;
 
-export const 候補あり: Story = { args: { candidates: [zitadel, cluster], initial: [zitadel] } };
+export const 通常: Story = { args: { initial: [zitadel] } };
 
-export const 候補なし: Story = { args: { candidates: [] } };
+export const 空: Story = { args: {}, decorators: [withApi({ ghqRepos: async () => [] })] };
 
-// 候補にあるリポを exclude すると、候補にも検索にも出ない
-export const 除いたリポがある: Story = { args: { candidates: [zitadel, cluster], exclude: [cluster] } };
+export const 読み込み失敗: Story = { args: {}, decorators: [withApi({ ghqRepos: failing })] };
+
+// exclude したリポジトリは検索に出ない
+export const 除いたリポがある: Story = { args: { exclude: [cluster] } };
 
 export const ブランチを聞かれた: Story = {
-  args: {
-    candidates: [zitadel, cluster],
-    initial: [zitadel, cluster],
-    asked: { repo: cluster, candidates: ["main", "develop"] },
-  },
+  args: { initial: [zitadel, cluster], asked: { repo: cluster, candidates: ["main", "develop"] } },
 };
 
 export const 取得できないリポの帯: StoryObj<typeof FetchFailedBanner> = {
