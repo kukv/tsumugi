@@ -72,9 +72,13 @@ function CloseWorkspaceContent({ workspace, onOpenChange, onOpenTask, onClosed }
   });
   const busy = closeSome.isPending || closeAll.isPending;
   const failure = closeAll.error ?? closeSome.error;
+  // 閉じている途中は、Escape や幕のクリックでもシートを閉じない(失敗の理由を消さず、開き直して押し直させない)
+  const onSheetOpenChange = (open: boolean) => {
+    if (!busy) onOpenChange(open);
+  };
 
   return (
-    <Sheet open onOpenChange={onOpenChange} title={`${workspace.name} を閉じますか?`}>
+    <Sheet open onOpenChange={onSheetOpenChange} title={`${workspace.name} を閉じますか?`}>
       <div className="flex flex-col gap-3">
         <p className="m-0 text-ink-sub">
           閉じると、すべてのエージェントを止め、worktree とタスクの記録を消します。消すのはコミットのないブランチとマージ済みのローカルブランチだけで、push
@@ -111,6 +115,7 @@ function CloseWorkspaceContent({ workspace, onOpenChange, onOpenTask, onClosed }
                           variant="ghost"
                           size="sm"
                           aria-label={`${row.task.name} を開く`}
+                          disabled={busy}
                           onClick={() => {
                             onOpenChange(false);
                             onOpenTask(row.task);
@@ -152,7 +157,7 @@ function CloseWorkspaceContent({ workspace, onOpenChange, onOpenTask, onClosed }
           </p>
         )}
         <div className="flex justify-end gap-2">
-          <Button variant="ghost" onClick={() => onOpenChange(false)}>
+          <Button variant="ghost" disabled={busy} onClick={() => onOpenChange(false)}>
             キャンセル
           </Button>
           <Button

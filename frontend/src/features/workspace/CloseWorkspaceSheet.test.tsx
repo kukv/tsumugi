@@ -133,3 +133,25 @@ test("ディレクトリにほかのファイルがあって残したときは�
     await screen.findByText("/Users/me/dev/workspaces/home-lab にほかのファイルがあるため、ディレクトリは残しました"),
   ).toBeTruthy();
 });
+
+test("閉じている途中は、Escape でも「キャンセル」でも「そのタスクを開く」でも閉じない", async () => {
+  const user = userEvent.setup();
+  // 終わらない closeTask で、閉じている途中のままにする
+  const closeTask = vi.fn(() => new Promise<void>(() => {}));
+  const api = fakeApi({
+    checkClose: async (taskId) => (taskId === sampleTask.id ? sampleBlockers : []),
+    closeTask,
+  });
+  const { onOpenChange, onOpenTask, sheet } = renderSheet(homeLab, api);
+
+  await user.click(await within(sheet()).findByRole("button", { name: "閉じられる 2 件だけ閉じる" }));
+  await waitFor(() => expect(closeTask).toHaveBeenCalled());
+
+  await user.keyboard("{Escape}");
+  expect(onOpenChange).not.toHaveBeenCalledWith(false);
+  expect((within(sheet()).getByRole("button", { name: "キャンセル" }) as HTMLButtonElement).disabled).toBe(true);
+  const openTask = within(sheet()).getByRole("button", { name: "fix-zitadel-login を開く" }) as HTMLButtonElement;
+  expect(openTask.disabled).toBe(true);
+  await user.click(openTask);
+  expect(onOpenTask).not.toHaveBeenCalled();
+});
