@@ -97,6 +97,24 @@ test("作業中の枚に、いま動いている作業を出す", async () => {
   expect(await within(card).findByText("helm template を実行中…")).toBeTruthy();
 });
 
+test("作業中でない枚には、終わっていない作業が時系列に残っていても「を実行中…」を出さない", async () => {
+  // どちらの時系列も、終わっていない helm template で終わる。br-cluster は停止中、zitadel-tf は作業中
+  const task: TaskView = {
+    ...sampleTeamTask,
+    agents: sampleTeamTask.agents.map((a) =>
+      a.id === sampleTeamAgent.id ? { ...a, status: "stopped" } : a.role === "agent" ? { ...a, status: "working" } : a,
+    ),
+  };
+  renderWithApi(<NowPanel task={task} currentAgentId={sampleOrchestrator.id} onOpen={() => {}} />, {
+    api: fakeApi({ timeline: async () => sampleRunningTimeline }),
+  });
+
+  const working = (await screen.findByRole("button", { name: "zitadel-tf 作業中" })).closest("div") as HTMLElement;
+  expect(await within(working).findByText("helm template を実行中…")).toBeTruthy();
+  const stopped = screen.getByRole("button", { name: "br-cluster 停止中" }).closest("div") as HTMLElement;
+  expect(within(stopped).queryByText(/を実行中…$/)).toBeNull();
+});
+
 test("成果と PR の下に「まだありません」", () => {
   renderWithApi(<NowPanel task={sampleTeamTask} currentAgentId={sampleOrchestrator.id} onOpen={() => {}} />);
 

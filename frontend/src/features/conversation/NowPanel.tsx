@@ -43,6 +43,8 @@ function AgentCard({ agent, title, onOpen }: { agent: AgentView; title: string; 
       ]),
   });
   const locked = respond.isPending;
+  // 止まった後の時系列にも終わっていない作業が残るので、「を実行中…」は作業中のときだけ出す
+  const working = agent.status === "working" || agent.status === "starting";
   const open = (
     <Button variant="ghost" size="sm" aria-label={`${title} の会話へ`} onClick={() => onOpen(agent)}>
       会話へ
@@ -61,7 +63,7 @@ function AgentCard({ agent, title, onOpen }: { agent: AgentView; title: string; 
           {" "}
           <span className="shrink-0 text-xs text-ink-sub">{statusLabel(agent.status)}</span>
         </button>
-        {now.running && <p className="m-0 truncate text-xs text-ink-sub">{`${now.running} を実行中…`}</p>}
+        {working && now.running && <p className="m-0 truncate text-xs text-ink-sub">{`${now.running} を実行中…`}</p>}
         {now.permission && (
           <>
             <p className="m-0 font-mono text-xs break-all">
