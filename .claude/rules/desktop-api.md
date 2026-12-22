@@ -24,6 +24,7 @@ paths:
 - 引数と戻り値は画面向けの型と `string` / `bool` / `int` / `[]string` にする。domain と app の型をバインディングに出さない。
 - エラーは `return ..., err` で返すだけ。`code` への変換は `MarshalError` に任せる。
 - メソッドは `ctx` を受けない。中で `context.Background()` を使ってよい。
+- `CloseWorkspace(name, removeDir)` はワークスペースを閉じる。中にタスクが残っていれば `ErrConflict`(閉じない)。`removeDir` が真で、ディレクトリの中がリンクと空の `tasks/` だけなら消す。ほかのファイルがあれば消さず、`WorkspaceClosedView` の `DirKept` と `Dir` で返す。画面は先に、タスクごとに `CloseTask` を呼ぶ。
 
 ### 派生値は Go で計算して返す
 
@@ -52,5 +53,5 @@ paths:
 
 ## 関連
 
-- 実装計画: [docs/superpowers/plans/2026-12-20-solo-mvp.md](../../docs/superpowers/plans/2026-12-20-solo-mvp.md) 「ビルダーに任された点の決定」・Task 14
+- 実装計画: [docs/superpowers/plans/2026-12-20-solo-mvp.md](../../docs/superpowers/plans/2026-12-20-solo-mvp.md) 「ビルダーに任された点の決定」・Task 14 / [docs/superpowers/plans/2026-12-22-ui-redesign.md](../../docs/superpowers/plans/2026-12-22-ui-redesign.md)(`CloseWorkspace`)
 - rule: [error-handling](error-handling.md) / [go-architecture](go-architecture.md) / [web-architecture](web-architecture.md)

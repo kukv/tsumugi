@@ -11,17 +11,18 @@ paths:
 
 ### ディレクトリ
 
-- `features/<ctx>/`: 画面(`Sidebar.tsx`・`*Pane.tsx`・`*Dialog.tsx` 等)と、その画面のデータ取得 hooks(`useTree.ts`・`useTimeline.ts` 等)・純粋な補助関数。ctx は `workspace` / `task` / `conversation` / `settings`。一緒に変わるものを一緒に置く。
-- `app/`: 画面をまたぐもの。シェル(`Shell.tsx`。選択中のタスクとエージェントを state で持つ)、依存の注入(`AppProviders.tsx`)、Wails のイベント(`agentEvents.ts` / `useAgentEvents.ts`)、通知(`notice.ts` / `NoticeHost.tsx`)、起動時の警告の帯(`WarningBanner.tsx`)。
+- `features/<ctx>/`: 画面(`Sidebar.tsx`・`NowPanel.tsx`・`*Pane.tsx`・`*Dialog.tsx`・`CloseWorkspaceSheet.tsx` 等)と、その画面のデータ取得 hooks(`useTree.ts`・`useTimeline.ts`・`useRecentWorkspaces.ts` 等)・純粋な補助関数(`workspaceOrder.ts`・`closeWorkspace.ts`・`agentNow.ts` 等)。ctx は `workspace` / `task` / `conversation` / `settings`。一緒に変わるものを一緒に置く。
+- `app/`: 画面をまたぐもの。シェル(`Shell.tsx`。選んでいるワークスペース・タスク・エージェントと、サイドバーの開閉、開いているダイアログを state で持ち、ショートカットも受ける)、依存の注入(`AppProviders.tsx`)、Wails のイベント(`agentEvents.ts` / `useAgentEvents.ts`)、通知(`notice.ts` / `NoticeHost.tsx`)、起動時の警告の帯(`WarningBanner.tsx`)。窓の上端の帯(`TitleBar`)は無い。
 - `api/`: `client.ts`(`createApi`・`Api`・`ApiError`)。`frontend/bindings/`(生成物。手で直さない。`desktop-api.md`)を包む。
 - `ui/`・`theme/`: 部品とデザイントークン(`web-ui.md`)。`testing/`: テストと Story で共有する偽の `Api`(`fakeApi.ts`)とサンプルデータ(`samples.ts`)。
 - `frontend/bindings/` を import するのは `api/client.ts` だけ。画面向けの型(`WorkspaceView`・`TaskView`・`ItemView` 等)は `api/client.ts` が bindings の型から作って export する(一覧を `T[] | null` でなく `T[]` にしたもの。`Api` が `null` を `[]` にそろえるので、画面は `null` を扱わない)。画面と hook はこの型を `api/client` から import する。`@wailsio/runtime` の `Events` を使うのは `app/agentEvents.ts` だけ。画面と hook は `useApp()` から受け取った `api` / `events` を使う。
+- 最近開いたワークスペースの順(`localStorage` の `tsumugi.recentWorkspaces`)は画面の好みなので、Go に持たせず `useRecentWorkspaces.ts` で読み書きする。Go の状態ではないので TanStack Query に載せない。
 - ルーターは使わない。1 画面のデスクトップアプリなので、何を表示するかは `Shell.tsx` の state で決める。
 
 ### Go から取る状態は TanStack Query
 
 - Go のデータは `useQuery` で取り、コンポーネントの state に写して持たない。複数の画面で使う取得・更新は `features/<ctx>/` の hook(`useTree.ts` 等)にまとめる。1 つの画面やダイアログでしか使わない呼び出しは、その中で `useQuery` / `useMutation` から `api` を直接呼んでよい。
-- クエリのキーは `["tree"]`、`["timeline", agentId]`、`["settings"]`、`["warnings"]`、`["ghq-repos"]`、`["close-check", taskId]`(閉じるダイアログを開くたびに調べ直すので残さない)。キーを足すときはこの一覧に足し、Go 側の変更で古くなるなら `useAgentEvents.ts` の対応にも足す。
+- クエリのキーは `["tree"]`、`["timeline", agentId]`、`["settings"]`、`["warnings"]`、`["ghq-repos"]`、`["close-check", taskId]`(閉じるダイアログと、ワークスペースを閉じるシートを開くたびに調べ直すので残さない)。キーを足すときはこの一覧に足し、Go 側の変更で古くなるなら `useAgentEvents.ts` の対応にも足す。
 - 更新が成功したら、影響するクエリを無効化する(`useMutation` の `onSuccess` で `queryClient.invalidateQueries`)。イベントを待たずに自分の画面はすぐ更新される。
 - Go 側で起きた変更(エージェントの出力、状態の変化)は Wails のイベントで無効化する。`agent:event` → `["timeline", agentId]`、`agent:status` → `["tree"]`、`task:changed`(`ws_spawn` でエージェントが増えた)→ `["tree"]`。イベントとクエリキーの対応は `app/useAgentEvents.ts` に集める。作業中は行ごとにイベントが来るので、同じキーの無効化は 150ms にまとめる。
 
@@ -55,6 +56,6 @@ paths:
 
 ## 関連
 
-- 設計書: [docs/design.md](../../docs/design.md) 6.7 節
-- 実装計画: [docs/superpowers/plans/2026-12-20-solo-mvp.md](../../docs/superpowers/plans/2026-12-20-solo-mvp.md) Task 15・Task 16
+- 設計書: [docs/design.md](../../docs/design.md) 6.7 節 / [画面の作り直し](../../docs/superpowers/specs/2026-12-22-ui-redesign-design.md)
+- 実装計画: [docs/superpowers/plans/2026-12-20-solo-mvp.md](../../docs/superpowers/plans/2026-12-20-solo-mvp.md) Task 15・Task 16 / [docs/superpowers/plans/2026-12-22-ui-redesign.md](../../docs/superpowers/plans/2026-12-22-ui-redesign.md)
 - rule: [web-ui](web-ui.md) / [desktop-api](desktop-api.md) / [testing](testing.md)

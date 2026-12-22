@@ -13,21 +13,23 @@ paths:
 
 ### 部品層
 
-- 部品は `frontend/src/ui/` の自前層に置く。土台は Radix UI(`Dialog` / `RadioGroup`)+ Tailwind CSS v4 + `lucide-react`。MUI は使わない。
+- 部品は `frontend/src/ui/` の自前層に置く。土台は Radix UI(`Dialog` / `Sheet` / `RadioGroup`)+ Tailwind CSS v4 + `lucide-react`。MUI は使わない。
 - Radix は `ui/` の中でだけ import する。画面が必要とする振る舞いが無ければ、画面で Radix を使わず `ui/` に部品を足す。
 - 部品は見た目と操作だけを持つ。`useApp` や TanStack Query などのデータ取得に依存させず、値とコールバックを props で受ける。
 - クラス名の結合は `cx`(`ui/cx.ts`)を使う。
 
 ### 画面の骨組み
 
-- 左にメニュー列とツリー、中央に会話を置く(`docs/design.md` 6.7 節)。
-  - メニュー列(幅 56px): 上にワークスペース、下に設定の歯車。
-  - ツリー(幅 270px): ワークスペース → タスク → エージェント。状態の点と文言を付け、下に「＋ 新しいタスク」と「＋ ワークスペース」。
-  - 会話: 上部にタスク名と相手、操作のボタン。その下に時系列、いちばん下に入力欄。
-- 右の成果欄は後の段で足す。
+- 窓の地の上に、サイドバー・会話のカード・「いま」のカードを置く(`docs/design.md` 6.7 節)。カードは角丸 10px(`rounded-pane`)、カード間と窓の縁は 8px。地は `bg-ground`、カードは `bg-surface`。
+  - サイドバー(幅 250px、地に直接置く): 上に信号ボタンの場所(高さ 38px、窓をつかめる)、選んでいるワークスペースの名前と「閉じる…」、そのワークスペースのタスクだけの一覧(状態の点と文言を付け、返事待ちの件数も出す)、「＋ 新しいタスク」。いちばん下の帯にワークスペースのアイコン(最大 5 個、返事待ちのあるものは必ず並べ、6 個以上で「…」)、「＋」、設定。オーケストレーターのいるタスクは、選んでいるときだけエージェントを字下げして並べ、オーケストレーターは並べない。
+  - 会話のカード: 上に見出しの帯(高さ 46px)。左にサイドバーの開閉のボタン(ラベルは「サイドバー」、`aria-pressed`)とタスク名と相手、右に操作のボタン。その下に起動時の警告の帯、時系列、いちばん下に入力欄。帯の高さは `main.go` の `InvisibleTitleBarHeight` と揃える。帯はつかんで窓を動かせ、中のボタンは外す(`--wails-draggable`)。サイドバーを隠すと、左の信号ボタンの場所(左 76px)を空ける。
+  - 「いま」のカード(幅 290px): タスクを選んでいるときだけ出す。エージェントの状態、返事待ちの許可・質問、成果と PR の場所(中身は後の段で足す)。
+- ショートカット: ⌘⇧S でサイドバーの開閉、⌘O でワークスペースの切り替えの一覧、⌘1〜⌘5 で並んでいるアイコンへ。ダイアログやシートを開いている間は効かせない。
+- ワークスペースを閉じる操作は、窓の上端から下りるシート(`ui/Sheet.tsx`)で出す。ダイアログと同じく Radix は `ui/` の中に置く。
 
 ### デザイントークン
 
+- 配色は暗い 1 種類だけ。強調色は `accent`(`#0071e3`。白い字を載せる塗り)で、地の上に青い字を置くときは `accent-ink` を使う。字と地のコントラストは 4.5:1 以上にする。ワークスペースのアイコンの色は `ws-0`〜`ws-5`(名前から決めた固定の 6 色)。
 - 色・角丸・フォントのトークンは `frontend/src/theme/index.css` の `@theme` に定義し、`bg-surface` / `text-ink` のようにトークン名のクラスで使う。部品や画面に色コード(`#b8f5d0` 等)を直書きしない。
 - トークンを足す・変えるときは `index.css` だけを書き換え、`theme/Tokens.stories.tsx` で一覧を確かめる。
 - フォントはネットワークから読み込まない(OS のフォントを使う)。
@@ -53,6 +55,6 @@ paths:
 
 ## 関連
 
-- 設計書: [docs/design.md](../../docs/design.md) 6.7 節
-- 実装計画: [docs/superpowers/plans/2026-12-20-solo-mvp.md](../../docs/superpowers/plans/2026-12-20-solo-mvp.md) Task 15・Task 16
+- 設計書: [docs/design.md](../../docs/design.md) 6.7 節 / [画面の作り直し](../../docs/superpowers/specs/2026-12-22-ui-redesign-design.md)
+- 実装計画: [docs/superpowers/plans/2026-12-20-solo-mvp.md](../../docs/superpowers/plans/2026-12-20-solo-mvp.md) Task 15・Task 16 / [docs/superpowers/plans/2026-12-22-ui-redesign.md](../../docs/superpowers/plans/2026-12-22-ui-redesign.md)
 - rule: [web-architecture](web-architecture.md) / [testing](testing.md)
