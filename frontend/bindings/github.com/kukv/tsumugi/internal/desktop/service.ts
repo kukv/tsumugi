@@ -35,6 +35,14 @@ export function CloseTask(taskID: string): $CancellablePromise<void> {
 }
 
 /**
+ * CloseWorkspace はワークスペースを閉じる。removeDir のとき、ディレクトリの中がリンクだけなら消す。
+ * ほかのファイルがあって消さなかったときは、DirKept を true にして Dir にそのパスを入れる。
+ */
+export function CloseWorkspace(name: string, removeDir: boolean): $CancellablePromise<$models.WorkspaceClosedView> {
+    return $Call.ByID(1905533815, name, removeDir);
+}
+
+/**
  * CreateTask はタスクを作る。リポが 1 つならソロ、2 つ以上ならオーケストレーターのいるタスクになる。
  * 作れたら、FirstMessage が空でなければ、ソロならエージェントに、そうでなければオーケストレーターに送る。
  */
@@ -68,6 +76,13 @@ export function OpenInTerminal(agentID: string): $CancellablePromise<void> {
  */
 export function PromoteTask($in: $models.PromoteTaskInput): $CancellablePromise<$models.PromoteResultView> {
     return $Call.ByID(2651358515, $in);
+}
+
+/**
+ * RenameTask はタスクの表示名を変える。空(空白だけ)なら表示名を消し、ブランチ名の表示に戻す。
+ */
+export function RenameTask(taskID: string, title: string): $CancellablePromise<void> {
+    return $Call.ByID(2249387505, taskID, title);
 }
 
 export function RespondPermission(agentID: string, requestID: string, allow: boolean): $CancellablePromise<void> {

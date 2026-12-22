@@ -269,7 +269,7 @@ func (w *Watcher) notice(ctx context.Context, a *ask) (Notice, error) {
 	}
 	return Notice{
 		Request: Request{Task: t.ID, Agent: a.agent, RequestID: a.event.RequestID},
-		Title:   t.Name.String() + " / " + name,
+		Title:   t.DisplayName() + " / " + name,
 		Body:    a.event.AskText(),
 	}, nil
 }

@@ -64,10 +64,10 @@ func planCheckouts(taskDir fspath.Abs, existing []Checkout, picks []Pick) ([]Che
 	}
 	for i, p := range picks {
 		if slices.ContainsFunc(existing, func(c Checkout) bool { return c.Repo == p.Repo }) {
-			return nil, fmt.Errorf("%w: このタスクにもうあるリポです: %s", domain.ErrValidation, p.Repo)
+			return nil, fmt.Errorf("%w: このタスクにもうあるリポジトリです: %s", domain.ErrValidation, p.Repo)
 		}
 		if slices.ContainsFunc(picks[:i], func(q Pick) bool { return q.Repo == p.Repo }) {
-			return nil, fmt.Errorf("%w: 同じリポを 2 回選んでいます: %s", domain.ErrValidation, p.Repo)
+			return nil, fmt.Errorf("%w: 同じリポジトリを 2 回選んでいます: %s", domain.ErrValidation, p.Repo)
 		}
 		count[strings.ToLower(p.Repo.Name())]++
 	}
@@ -83,7 +83,7 @@ func planCheckouts(taskDir fspath.Abs, existing []Checkout, picks []Pick) ([]Che
 		}
 		taken := func(c Checkout) bool { return sameDir(c.Name, name) }
 		if slices.ContainsFunc(existing, taken) || slices.ContainsFunc(cs, taken) {
-			return nil, fmt.Errorf("%w: リポの置き場所の名前 %s がぶつかります", domain.ErrValidation, name)
+			return nil, fmt.Errorf("%w: リポジトリの置き場所の名前 %s がぶつかります", domain.ErrValidation, name)
 		}
 		cs = append(cs, Checkout{Name: name, Repo: p.Repo, RepoDir: p.RepoDir, Worktree: taskDir.Join(raw), Base: p.Base})
 	}

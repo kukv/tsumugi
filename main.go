@@ -8,6 +8,7 @@ import (
 	"log"
 	"log/slog"
 	"os"
+	"sync"
 	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -73,7 +74,7 @@ var (
 )
 
 const (
-	description = "複数リポのタスクを、リポごとの Claude Code のエージェントで進めるアプリ"
+	description = "複数リポジトリのタスクを、リポジトリごとの Claude Code のエージェントで進めるアプリ"
 	// claudeBin は PATH から探す claude CLI。起動時にログインシェルの PATH を取り込んでから使う。
 	claudeBin = "claude"
 	// versionTimeout は `claude --version` を待つ上限。
@@ -181,7 +182,7 @@ func run() error {
 		},
 		Now: time.Now,
 	})
-	workspaceService := appworkspace.NewService(store.Workspaces(), dirs, ghq.Ghq{})
+	workspaceService := appworkspace.NewService(store.Workspaces(), dirs, ghq.Ghq{}, store.Tasks())
 	taskService := apptask.NewService(apptask.Deps{
 		Tasks:      store.Tasks(),
 		Workspaces: store.Workspaces(),
@@ -258,17 +259,31 @@ func run() error {
 		Width:  1280,
 		Height: 800,
 		Mac: application.MacWindow{
-			InvisibleTitleBarHeight: 40, // 画面上端の帯(frontend/src/app/TitleBar.tsx)の高さと揃える
-			Backdrop:                application.MacBackdropTranslucent,
+			InvisibleTitleBarHeight: 50, // 画面の上端のこの高さをつかんで窓を動かせる
+			// 配色は暗い 1 種類だけなので、半透明の地や macOS の帯も OS の設定に関わらず暗くする
+			Appearance: application.NSAppearanceNameDarkAqua,
+			Backdrop:   application.MacBackdropTranslucent,
 			// ツールバーを付けない。付けると、全画面で上に寄せたときに出る信号ボタンの帯がツールバーの高さまで太くなる
 			TitleBar: application.MacTitleBarHidden,
 		},
 		BackgroundColour: application.NewRGB(6, 7, 15),
 		URL:              "/",
 	})
-	// 全画面で上に寄せたときに出る信号ボタンの帯を透明にし、信号ボタンを画面の上の帯に並べる
-	window.OnWindowEvent(events.Mac.WindowDidEnterFullScreen, func(*application.WindowEvent) {
-		application.InvokeSync(func() { macwindow.ClearFullscreenTitlebar(window.NativeWindow()) })
+	// 窓の実体(NativeWindow)ができてから手を入れる。どちらも見張りを足すので 1 度だけ呼ぶ
+	var adjustOnce sync.Once
+	window.OnWindowEvent(events.Mac.WindowDidBecomeKey, func(*application.WindowEvent) {
+		adjustOnce.Do(func() {
+			application.InvokeSync(func() {
+				// 信号ボタンを、画面の上端のボタンの列(中心が上端から 28px)に揃える
+				macwindow.KeepTrafficLights(window.NativeWindow(), 20, 28)
+				// 全画面で macOS の帯が出ているあいだは、隠れる高さを画面に知らせて下げてもらう
+				if err := macwindow.WatchTitlebarCover(window.NativeWindow(), func(height float64) {
+					wailsApp.Event.Emit("window:covered", height)
+				}); err != nil {
+					slog.Warn("全画面の帯を見張れません", "error", err)
+				}
+			})
+		})
 	})
 
 	notifier.Start(ctx)

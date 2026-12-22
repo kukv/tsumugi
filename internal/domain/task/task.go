@@ -52,8 +52,10 @@ type Task struct {
 	ID        ID
 	Workspace workspace.Name
 	Name      branch.Name
-	Dir       fspath.Abs
-	Mode      Mode
+	// Title は表示名。付けていなければゼロ値で、表示には DisplayName を使う。
+	Title Title
+	Dir   fspath.Abs
+	Mode  Mode
 	// Orchestrator はオーケストレーター。ソロのタスクではゼロ値。
 	Orchestrator agent.Agent
 	// Agents はエージェントだけを持つ(オーケストレーターは入れない)。
@@ -91,6 +93,20 @@ func CreateOrchestrated(id ID, ws workspace.Workspace, name branch.Name, orchest
 		Agents:       []agent.Agent{},
 		Checkouts:    cs,
 	}
+}
+
+// Rename は表示名を title にしたコピーを返す。ゼロ値なら「付けていない」に戻る。
+func (t Task) Rename(title Title) Task {
+	t.Title = title
+	return t
+}
+
+// DisplayName は画面に出す名前を返す。表示名を付けていなければブランチ名。
+func (t Task) DisplayName() string {
+	if t.Title.IsZero() {
+		return t.Name.String()
+	}
+	return t.Title.String()
 }
 
 func (t Task) IsSolo() bool         { return t.Mode.IsSolo() }

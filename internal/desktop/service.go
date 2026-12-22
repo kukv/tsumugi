@@ -97,6 +97,29 @@ func (s *Service) CreateWorkspace(name string) error {
 	return err
 }
 
+// CloseWorkspace はワークスペースを閉じる。removeDir のとき、ディレクトリの中がリンクだけなら消す。
+// ほかのファイルがあって消さなかったときは、DirKept を true にして Dir にそのパスを入れる。
+func (s *Service) CloseWorkspace(name string, removeDir bool) (WorkspaceClosedView, error) {
+	ctx := context.Background()
+	n, err := workspace.NewName(name)
+	if err != nil {
+		return WorkspaceClosedView{}, err
+	}
+	w, err := s.d.Workspaces.Find(ctx, n)
+	if err != nil {
+		return WorkspaceClosedView{}, err
+	}
+	dirKept, err := s.d.Workspaces.Close(ctx, n, removeDir)
+	if err != nil {
+		return WorkspaceClosedView{}, err
+	}
+	out := WorkspaceClosedView{DirKept: dirKept}
+	if dirKept {
+		out.Dir = w.Dir.String()
+	}
+	return out, nil
+}
+
 // CreateTask はタスクを作る。リポが 1 つならソロ、2 つ以上ならオーケストレーターのいるタスクになる。
 // 作れたら、FirstMessage が空でなければ、ソロならエージェントに、そうでなければオーケストレーターに送る。
 func (s *Service) CreateTask(in CreateTaskInput) (TaskView, error) {
@@ -187,6 +210,19 @@ func handoffWarning(err error) string {
 		return he.UserMessage()
 	}
 	return (&orchestration.HandoffError{What: "引き継ぎ"}).UserMessage()
+}
+
+// RenameTask はタスクの表示名を変える。空(空白だけ)なら表示名を消し、ブランチ名の表示に戻す。
+func (s *Service) RenameTask(taskID, title string) error {
+	id, err := task.ParseID(taskID)
+	if err != nil {
+		return err
+	}
+	t, err := task.NewTitle(title)
+	if err != nil {
+		return err
+	}
+	return s.d.Tasks.Rename(context.Background(), id, t)
 }
 
 // Timeline はエージェントの時系列を画面の項目に組んで返す。

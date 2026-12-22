@@ -25,10 +25,12 @@ type AgentView struct {
 	Status   string `json:"status"`
 }
 
-// TaskView はタスク。Agents はオーケストレーター(いれば先頭)とエージェント。
+// TaskView はタスク。Name はブランチ名、Title は画面に出す表示名(付けていなければ Name と同じ)。
+// Agents はオーケストレーター(いれば先頭)とエージェント。
 type TaskView struct {
 	ID        string      `json:"id"`
 	Name      string      `json:"name"`
+	Title     string      `json:"title"`
 	Workspace string      `json:"workspace"`
 	Solo      bool        `json:"solo"`
 	Agents    []AgentView `json:"agents"`
@@ -38,6 +40,12 @@ type WorkspaceView struct {
 	Name  string     `json:"name"`
 	Repos []string   `json:"repos"`
 	Tasks []TaskView `json:"tasks"`
+}
+
+// WorkspaceClosedView はワークスペースを閉じた結果。Dir は消さなかったときだけ、そのパス(消したら空)。
+type WorkspaceClosedView struct {
+	DirKept bool   `json:"dirKept"`
+	Dir     string `json:"dir"`
 }
 
 // ToolView は作業の中の 1 行。Name は CLI の道具の名前、Label は画面に出す名前、Input は JSON の文字列。
@@ -176,7 +184,7 @@ func taskView(t task.Task, status func(agent.ID) agent.Status) TaskView {
 		}
 		agents = append(agents, v)
 	}
-	return TaskView{ID: t.ID.String(), Name: t.Name.String(), Workspace: t.Workspace.String(), Solo: t.IsSolo(), Agents: agents}
+	return TaskView{ID: t.ID.String(), Name: t.Name.String(), Title: t.DisplayName(), Workspace: t.Workspace.String(), Solo: t.IsSolo(), Agents: agents}
 }
 
 func itemViews(items []timeline.Item) []ItemView {

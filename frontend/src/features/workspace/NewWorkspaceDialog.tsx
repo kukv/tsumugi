@@ -6,7 +6,12 @@ import { Button } from "../../ui/Button";
 import { Dialog } from "../../ui/Dialog";
 import { TextField } from "../../ui/TextField";
 
-type Props = { open: boolean; onOpenChange: (open: boolean) => void };
+type Props = {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  // 作り終えた後(ツリーを取り直してから)
+  onCreated: (name: string) => void;
+};
 
 // ワークスペースを作る。名前の形は Go が判定し、エラーは欄の下に出す
 export function NewWorkspaceDialog(props: Props) {
@@ -14,16 +19,17 @@ export function NewWorkspaceDialog(props: Props) {
   return props.open ? <NewWorkspaceForm {...props} /> : null;
 }
 
-function NewWorkspaceForm({ onOpenChange }: Props) {
+function NewWorkspaceForm({ onOpenChange, onCreated }: Props) {
   const { api } = useApp();
   const queryClient = useQueryClient();
   const formId = useId();
   const [name, setName] = useState("");
   const create = useMutation({
-    mutationFn: () => api.createWorkspace(name.trim()),
-    onSuccess: async () => {
+    mutationFn: (created: string) => api.createWorkspace(created),
+    onSuccess: async (_, created) => {
       await queryClient.invalidateQueries({ queryKey: ["tree"] });
       onOpenChange(false);
+      onCreated(created);
     },
   });
   const ready = name.trim() !== "";
@@ -47,7 +53,7 @@ function NewWorkspaceForm({ onOpenChange }: Props) {
         id={formId}
         onSubmit={(e) => {
           e.preventDefault();
-          if (ready && !create.isPending) create.mutate();
+          if (ready && !create.isPending) create.mutate(name.trim());
         }}
       >
         <TextField

@@ -1,16 +1,27 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { useRef, useState } from "react";
+import { userEvent, within } from "storybook/test";
+import type { AgentView } from "../../api/client";
 import { failing } from "../../testing/fakeApi";
 import { sampleAgent } from "../../testing/samples";
 import { withApi } from "../../testing/StoryProviders";
 import { Composer } from "./Composer";
+import { TerminalBar } from "./TerminalBar";
 
-const meta: Meta<typeof Composer> = {
+// 書きかけの文は外側が持つ(本番では ConversationPane)
+function Written({ agent, initial = "" }: { agent: AgentView; initial?: string }) {
+  const [text, setText] = useState(initial);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  return <Composer agent={agent} text={text} onTextChange={setText} onSent={() => setText("")} inputRef={inputRef} />;
+}
+
+const meta: Meta<typeof Written> = {
   title: "features/Composer",
-  component: Composer,
-  args: { agent: sampleAgent },
+  component: Written,
+  args: { agent: { ...sampleAgent, status: "idle" } },
   decorators: [
     (Story) => (
-      <div className="w-[720px]">
+      <div className="w-[780px] bg-surface p-6">
         <Story />
       </div>
     ),
@@ -18,12 +29,45 @@ const meta: Meta<typeof Composer> = {
 };
 export default meta;
 
-type Story = StoryObj<typeof Composer>;
+type Story = StoryObj<typeof Written>;
 
-// ⌘Enter で送信、Enter で改行
-export const 通常: Story = { decorators: [withApi()] };
+const working = { ...sampleAgent, status: "working" };
 
-export const ターミナルで操作中: Story = { args: { agent: { ...sampleAgent, status: "terminal" } }, decorators: [withApi()] };
+// 送信は押せない
+export const 空: Story = { decorators: [withApi()] };
 
-// 書いて送ると、送れなかった文が欄の下に出る(書いたものは残る)
-export const 送れない: Story = { decorators: [withApi({ send: failing })] };
+export const 文あり: Story = {
+  args: { initial: "redirect_uris に末尾スラッシュ付きの URL を足して。\nterraform plan の結果も見せて" },
+  decorators: [withApi()],
+};
+
+// 欄は 220px まで伸び、それより長い文は欄の中でスクロールする
+export const 長い文: Story = {
+  args: { initial: Array.from({ length: 20 }, (_, i) => `${i + 1}. redirect_uris を確かめる`).join("\n") },
+  decorators: [withApi()],
+};
+
+// 止めるだけが出る
+export const 作業中: Story = { args: { agent: working }, decorators: [withApi()] };
+
+// 作業中でも送れるので、止めると送信が並ぶ
+export const 作業中で文あり: Story = {
+  args: { agent: working, initial: "PR は下書きで作って" },
+  decorators: [withApi()],
+};
+
+// 送れなかった理由が欄の下に出る(書いたものは残る)
+export const 送信の失敗: Story = {
+  args: { initial: "PR は下書きで作って" },
+  decorators: [withApi({ send: failing })],
+  play: async ({ canvasElement }) => {
+    await userEvent.click(within(canvasElement).getByRole("button", { name: "送信" }));
+  },
+};
+
+// 入力欄の代わりに、戻し方が出る
+export const ターミナルで操作中: Story = {
+  render: ({ agent }) => <TerminalBar agent={agent} />,
+  args: { agent: { ...sampleAgent, status: "terminal" } },
+  decorators: [withApi()],
+};

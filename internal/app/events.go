@@ -23,7 +23,7 @@ type AgentStatusChanged struct {
 	Status agent.Status
 }
 
-// TaskChanged はタスクの形(エージェントの増減)が変わって保存されたことを表す。
+// TaskChanged はタスクの形(エージェントの増減)か表示名が変わって保存されたことを表す。
 type TaskChanged struct {
 	Task task.ID
 }

@@ -16,6 +16,8 @@ export function Prose({ children, className }: { children: ReactNode; className?
         "[&_li:has(>input)]:-ml-5 [&_li:has(>input)]:list-none [&_li>input]:mr-1.5 [&_li>input]:accent-accent",
         "[&_a]:cursor-pointer [&_a]:text-agent [&_a]:underline",
         "[&_code]:rounded-chip [&_code]:bg-ink/8 [&_code]:px-1 [&_code]:font-mono [&_code]:text-[0.9em]",
+        // 引用の副文字にコードの地が重なると、右の吹き出しで 4.5:1 を割る
+        "[&_blockquote_code]:text-ink",
         "[&_pre]:m-0 [&_pre]:overflow-x-auto [&_pre]:rounded-control [&_pre]:bg-ground [&_pre]:px-3 [&_pre]:py-2 [&_pre]:text-xs [&_pre]:leading-relaxed",
         "[&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_pre_code]:text-[1em]",
         "[&_table]:block [&_table]:max-w-full [&_table]:overflow-x-auto [&_table]:border-collapse [&_table]:text-ui",

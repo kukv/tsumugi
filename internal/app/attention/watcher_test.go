@@ -142,6 +142,15 @@ func TestNotifiesWaitingRequest(t *testing.T) {
 			e.wantCalls(t, count(1), e.notify(o, orchestratorTitle, "r1"))
 		})
 	})
+	t.Run("表示名を付けたタスク", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			e := newEnv(t, soloTask().Rename(must(task.NewTitle("ログインの修正"))))
+			st := e.task.Agents[0].ID
+			e.w.Start()
+			e.ask(st, "r1")
+			e.wantCalls(t, count(1), e.notify(st, "ログインの修正 / structure", "r1"))
+		})
+	})
 }
 
 func TestNoNotificationForViewedConversation(t *testing.T) {

@@ -4,7 +4,7 @@ import { Events } from "@wailsio/runtime";
 export type OpenTarget = { taskId: string; agentId: string; requestId: string };
 
 // Go が出すイベント。中身は ID と種類だけ。open 以外は、画面がクエリを無効化して取り直す。
-// task はタスクの形(エージェントの増減)が変わったこと、open は通知が押されたこと
+// task はタスクの形(エージェントの増減)か表示名が変わったこと、open は通知が押されたこと
 export type AgentEvent =
   | { type: "event"; agentId: string; kind: string }
   | { type: "status"; agentId: string; status: string }

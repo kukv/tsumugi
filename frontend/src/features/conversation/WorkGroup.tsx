@@ -16,6 +16,7 @@ export function WorkGroup({ tools }: { tools: ToolView[] }) {
   const failedRelays = tools.filter((t) => t.peer !== "" && t.isError).length;
   return (
     <Disclosure
+      quiet
       summary={
         <>
           <span className="shrink-0">作業 {tools.length} 件</span>

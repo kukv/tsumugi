@@ -23,7 +23,7 @@ desktop(Wails のサービス・画面向けの型・エラー変換・Wails の
 app(ユースケース = Service / session.Manager、Repository / 外部境界の interface、Event / Publisher)
   ▲
   │
-infra(filestore = state.json と events/*.jsonl、git = git と gh、ghq、workspacedir、claude = Claude CLI、plugin = 同梱プラグイン、terminal、shellenv = ログインシェルの環境変数)
+infra(filestore = state.json と events/*.jsonl、git = git と gh、ghq、workspacedir、claude = Claude CLI、plugin = 同梱プラグイン、terminal、shellenv = ログインシェルの環境変数、macwindow = 信号ボタンの位置と全画面の帯)
 
 domain(集約・値オブジェクト・ドメインエラー・フックの判定 guard)← どの層からも参照してよい
 config(OS ごとの場所 = AppSupportDir / WorkspacesRoot)← main と infra が参照する

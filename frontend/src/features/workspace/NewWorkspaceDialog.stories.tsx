@@ -6,7 +6,7 @@ import { NewWorkspaceDialog } from "./NewWorkspaceDialog";
 const meta: Meta<typeof NewWorkspaceDialog> = {
   title: "features/NewWorkspaceDialog",
   component: NewWorkspaceDialog,
-  args: { open: true, onOpenChange: () => {} },
+  args: { open: true, onOpenChange: () => {}, onCreated: () => {} },
 };
 export default meta;
 

@@ -3,13 +3,25 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 // 色の名前とクラス。値は index.css が正(ここには書かない)
 const colors = [
   ["ground", "背景", "bg-ground"],
+  ["glass", "半透明の地", "bg-glass"],
   ["surface", "面", "bg-surface"],
   ["surface-2", "面 2", "bg-surface-2"],
+  ["surface-3", "面 3(浮くもの)", "bg-surface-3"],
+  ["bubble", "自分の発言の地", "bg-bubble"],
+  ["hover", "触れた行", "bg-hover"],
   ["line", "枠線", "bg-line"],
+  ["edge", "浮くものの縁", "bg-edge"],
   ["ink", "文字", "bg-ink"],
   ["ink-sub", "弱い文字", "bg-ink-sub"],
   ["accent", "主", "bg-accent"],
   ["on-accent", "主の上の文字", "bg-on-accent"],
+  ["accent-ink", "地の上の主の文字", "bg-accent-ink"],
+  ["ws-0", "WS 0", "bg-ws-0"],
+  ["ws-1", "WS 1", "bg-ws-1"],
+  ["ws-2", "WS 2", "bg-ws-2"],
+  ["ws-3", "WS 3", "bg-ws-3"],
+  ["ws-4", "WS 4", "bg-ws-4"],
+  ["ws-5", "WS 5", "bg-ws-5"],
   ["working", "作業中", "bg-working"],
   ["waiting", "返事待ち", "bg-waiting"],
   ["idle", "待機と停止", "bg-idle"],
@@ -33,8 +45,9 @@ const texts = [
 
 const radii = [
   ["rounded-chip", "4 チップ"],
-  ["rounded-control", "6 部品"],
-  ["rounded-card", "8 カード"],
+  ["rounded-control", "7 部品"],
+  ["rounded-card", "12 カード"],
+  ["rounded-pane", "12 ペイン"],
 ] as const;
 
 const meta: Meta = { title: "theme/Tokens" };
@@ -79,6 +92,10 @@ export const All: StoryObj = {
         <div className="flex flex-col gap-1 text-2xs">
           <span className="h-10 w-16 rounded-control border border-line bg-surface shadow-overlay" />
           浮くものの影
+        </div>
+        <div className="flex flex-col gap-1 text-2xs">
+          <span className="h-10 w-16 rounded-pane bg-surface shadow-pane" />
+          カードの影
         </div>
       </div>
     </div>

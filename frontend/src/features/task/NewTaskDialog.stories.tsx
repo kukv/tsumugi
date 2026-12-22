@@ -8,7 +8,7 @@ import { NewTaskDialog } from "./NewTaskDialog";
 const meta: Meta<typeof NewTaskDialog> = {
   title: "features/NewTaskDialog",
   component: NewTaskDialog,
-  args: { open: true, onOpenChange: () => {}, onCreated: () => {} },
+  args: { open: true, workspace: "home-lab", onOpenChange: () => {}, onCreated: () => {} },
 };
 export default meta;
 
@@ -17,28 +17,43 @@ type Story = StoryObj<typeof NewTaskDialog>;
 const zitadel = "github.com/kukv/zitadel-tf";
 const cluster = "github.com/kukv/br-cluster";
 
-// タスク名を入れ、リポを選ぶ。submit なら「作る」も押す(ダイアログは body に出るので screen から探す)
+// タスク名を入れ、リポジトリを探して選ぶ。submit なら「作る」も押す(ダイアログは body に出るので screen から探す)
 async function fill(repos: string[], { submit = false } = {}) {
-  const dialog = within(await screen.findByRole("dialog", { name: "新しいタスク" }));
-  await userEvent.type(await dialog.findByRole("textbox", { name: "タスク名" }), "unify-login");
-  for (const repo of repos) await userEvent.click(dialog.getByRole("checkbox", { name: repo }));
+  const dialog = within(await screen.findByRole("dialog", { name: "home-lab に新しいタスク" }));
+  await userEvent.type(dialog.getByRole("textbox", { name: "タスク名" }), "unify-login");
+  for (const repo of repos) {
+    await userEvent.type(dialog.getByRole("textbox", { name: "リポジトリ" }), repo);
+    await userEvent.click(await dialog.findByRole("button", { name: repo }));
+  }
   if (submit) await userEvent.click(dialog.getByRole("button", { name: "作る" }));
 }
 
-// 「ほかのリポを探す」に文字を入れると ghq のリポから探して足せる
 export const 通常: Story = { decorators: [withApi()] };
 
-export const 空: Story = { decorators: [withApi({ tree: async () => [] })] };
+// ghq にリポジトリが無い
+export const 空: Story = {
+  decorators: [withApi({ ghqRepos: async () => [] })],
+  play: async () => {
+    const dialog = within(await screen.findByRole("dialog", { name: "home-lab に新しいタスク" }));
+    await userEvent.type(dialog.getByRole("textbox", { name: "リポジトリ" }), "kukv");
+  },
+};
 
-export const 読み込み失敗: Story = { decorators: [withApi({ tree: failing })] };
+export const 読み込み失敗: Story = {
+  decorators: [withApi({ ghqRepos: failing })],
+  play: async () => {
+    const dialog = within(await screen.findByRole("dialog", { name: "home-lab に新しいタスク" }));
+    await userEvent.type(dialog.getByRole("textbox", { name: "リポジトリ" }), "kukv");
+  },
+};
 
-// リポ 1 つはソロのタスク
+// リポジトリ 1 つはソロのタスク
 export const リポが1つ: Story = {
   decorators: [withApi()],
   play: () => fill([zitadel]),
 };
 
-// リポ 2 つ以上はオーケストレーターが起動する。最初の指示の欄もオーケストレーター宛てになる
+// リポジトリ 2 つ以上はオーケストレーターが起動する。案内の文が変わる
 export const リポが2つ: Story = {
   decorators: [withApi()],
   play: () => fill([zitadel, cluster]),
@@ -68,7 +83,7 @@ export const 取得できないリポがある: Story = {
         Promise.reject(
           new ApiError(
             "fetch_failed",
-            `次のリポを取得できませんでした: ${cluster}（ssh: Could not resolve hostname github.com）`,
+            `次のリポジトリを取得できませんでした: ${cluster}（ssh: Could not resolve hostname github.com）`,
             { repos: [cluster], reasons: ["ssh: Could not resolve hostname github.com"] },
           ),
         ),

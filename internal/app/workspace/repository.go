@@ -13,6 +13,8 @@ type Repository interface {
 	// Find は name のワークスペースを返す。なければ domain.ErrNotFound。
 	Find(ctx context.Context, name workspace.Name) (workspace.Workspace, error)
 	Save(ctx context.Context, w workspace.Workspace) error
+	// Delete は name のワークスペースの記録を消す。なければ domain.ErrNotFound。
+	Delete(ctx context.Context, name workspace.Name) error
 	// Imported は初回の取り込みが済んでいるかを返す。
 	Imported(ctx context.Context) (bool, error)
 	MarkImported(ctx context.Context) error

@@ -20,5 +20,6 @@ export type {
     SettingsView,
     TaskView,
     ToolView,
+    WorkspaceClosedView,
     WorkspaceView
 } from "./models.js";

@@ -124,3 +124,54 @@ func (d Dirs) RemoveAll(_ context.Context, dir fspath.Abs) error {
 	}
 	return nil
 }
+
+// RemoveIfOnlyLinks は dir の中が、シンボリックリンクと空の tasks/ だけのときに dir を消して true を返す。
+// ふつうのファイルや中身のある tasks/ などがあれば、何も消さずに false を返す。dir が無ければ true。
+// リンクはリンクだけを消し、行き先はたどらない。dir そのものがリンクなら、中を見ずに false を返す。
+func (d Dirs) RemoveIfOnlyLinks(_ context.Context, dir fspath.Abs) (bool, error) {
+	info, err := os.Lstat(dir.String())
+	if errors.Is(err, fs.ErrNotExist) {
+		return true, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("lstat %s: %w", dir, err)
+	}
+	if info.Mode()&fs.ModeSymlink != 0 {
+		return false, nil
+	}
+	entries, err := os.ReadDir(dir.String())
+	if err != nil {
+		return false, fmt.Errorf("read %s: %w", dir, err)
+	}
+	// 先に全部を調べ、消してよいと分かってから消す。
+	var toRemove []string
+	for _, e := range entries {
+		path := filepath.Join(dir.String(), e.Name())
+		info, err := os.Lstat(path)
+		if err != nil {
+			return false, fmt.Errorf("lstat %s: %w", path, err)
+		}
+		switch {
+		case info.Mode()&fs.ModeSymlink != 0:
+			toRemove = append(toRemove, path)
+		case info.IsDir() && e.Name() == "tasks":
+			inner, err := os.ReadDir(path)
+			if err != nil {
+				return false, fmt.Errorf("read %s: %w", path, err)
+			}
+			if len(inner) > 0 {
+				return false, nil
+			}
+			toRemove = append(toRemove, path)
+		default:
+			return false, nil
+		}
+	}
+	toRemove = append(toRemove, dir.String())
+	for _, p := range toRemove {
+		if err := os.Remove(p); err != nil {
+			return false, fmt.Errorf("remove %s: %w", p, err)
+		}
+	}
+	return true, nil
+}
