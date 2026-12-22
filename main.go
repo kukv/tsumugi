@@ -230,7 +230,7 @@ func run() error {
 		Width:  1280,
 		Height: 800,
 		Mac: application.MacWindow{
-			InvisibleTitleBarHeight: 40, // 画面上端の帯(frontend/src/app/TitleBar.tsx)の高さと揃える
+			InvisibleTitleBarHeight: 46, // 会話の見出しの帯(frontend/src/app/Shell.tsx)の高さと揃える。サイドバーの上端もつかめる
 			Backdrop:                application.MacBackdropTranslucent,
 			// ツールバーを付けない。付けると、全画面で上に寄せたときに出る信号ボタンの帯がツールバーの高さまで太くなる
 			TitleBar: application.MacTitleBarHidden,
@@ -238,7 +238,7 @@ func run() error {
 		BackgroundColour: application.NewRGB(6, 7, 15),
 		URL:              "/",
 	})
-	// 全画面で上に寄せたときに出る信号ボタンの帯を透明にし、信号ボタンを画面の上の帯に並べる
+	// 全画面で上に寄せたときに出る信号ボタンの帯を透明にし、信号ボタンをサイドバーの左上に重ねる
 	window.OnWindowEvent(events.Mac.WindowDidEnterFullScreen, func(*application.WindowEvent) {
 		application.InvokeSync(func() { macwindow.ClearFullscreenTitlebar(window.NativeWindow()) })
 	})

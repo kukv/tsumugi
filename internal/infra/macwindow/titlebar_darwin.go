@@ -41,7 +41,7 @@ import "C"
 import "unsafe"
 
 // ClearFullscreenTitlebar は、全画面で上に寄せたときに出る信号ボタンの帯を透明にする。
-// 帯の下にある画面の上の帯が透けて、信号ボタンがタスク名やボタンと同じ帯に並ぶ。
+// 帯の下にある画面(サイドバーの上端)が透けて、信号ボタンがサイドバーの左上に収まる。
 // macOS の内部の部品に手を入れるので、将来の macOS で効かなくなるおそれがある(そのときは帯が元の灰色に戻るだけ)。
 // 全画面に入った後に、メインスレッドで呼ぶ。
 func ClearFullscreenTitlebar(nsWindow unsafe.Pointer) {

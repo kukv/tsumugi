@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef } from "react";
+import { type CSSProperties, useEffect, useRef } from "react";
 import { type AgentView, errorMessage, type ItemView, type TaskView } from "../../api/client";
 import { useApp } from "../../app/AppProviders";
 import { showNotice } from "../../app/notice";
@@ -23,13 +23,16 @@ type HeaderProps = {
   onCloseTask: () => void;
 };
 
-// 会話の見出し。タスク名と相手、右に操作。置き場所は窓の上端の帯(Shell が決める)。
+// 見出しの帯はつかんで窓を動かせるので、操作のボタンだけ外す
+const noDrag = { "--wails-draggable": "no-drag" } as CSSProperties;
+
+// 会話の見出し。タスク名と相手、右に操作。置き場所は会話のカードの上端の帯(高さ 46px。Shell が決める)。
 // オーケストレーターのいるタスクのエージェントは、オーケストレーターとの会話になる
 export function ConversationHeader({ task, agent, onCloseTask }: HeaderProps) {
   const counterpart = task.solo || agent.role === "orchestrator" ? "あなた" : orchestratorLabel;
   return (
     <div className="flex min-w-0 flex-1 items-center gap-2.5">
-      {/* 上の帯は低いので、タスク名と会話の名前を 1 行に並べる(タスク名 / 会話) */}
+      {/* 帯は低いので、タスク名と会話の名前を 1 行に並べる(タスク名 / 会話) */}
       <div className="flex min-w-0 items-baseline gap-1.5 text-ui">
         <span className="max-w-60 shrink truncate text-ink-sub">{task.name}</span>
         <span aria-hidden="true" className="shrink-0 text-idle">
@@ -40,10 +43,12 @@ export function ConversationHeader({ task, agent, onCloseTask }: HeaderProps) {
         </h2>
       </div>
       <div className="flex-1" />
-      <AgentActions agent={agent} terminal={agent.status === "terminal"} />
-      <Button size="sm" variant="ghost" onClick={onCloseTask}>
-        タスクを閉じる
-      </Button>
+      <div style={noDrag} className="flex shrink-0 items-center gap-2.5">
+        <AgentActions agent={agent} terminal={agent.status === "terminal"} />
+        <Button size="sm" variant="ghost" onClick={onCloseTask}>
+          タスクを閉じる
+        </Button>
+      </div>
     </div>
   );
 }
@@ -58,7 +63,7 @@ export function ConversationPane({ agent }: { agent: AgentView }) {
   );
 }
 
-// ターミナルで開く・止める、ターミナルで操作中ならアプリに戻す。上の帯に収まるよう小さいボタンにする。失敗はアプリの通知で出す
+// ターミナルで開く・止める、ターミナルで操作中ならアプリに戻す。見出しの帯に収まるよう小さいボタンにする。失敗はアプリの通知で出す
 function AgentActions({ agent, terminal }: { agent: AgentView; terminal: boolean }) {
   const { api } = useApp();
   const queryClient = useQueryClient();

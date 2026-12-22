@@ -11,7 +11,7 @@ paths:
 
 ### ディレクトリ
 
-- `features/<ctx>/`: 画面(`WorkspaceTree.tsx`・`*Pane.tsx`・`*Dialog.tsx` 等)と、その画面のデータ取得 hooks(`useTree.ts`・`useTimeline.ts` 等)・純粋な補助関数。ctx は `workspace` / `task` / `conversation` / `settings`。一緒に変わるものを一緒に置く。
+- `features/<ctx>/`: 画面(`Sidebar.tsx`・`*Pane.tsx`・`*Dialog.tsx` 等)と、その画面のデータ取得 hooks(`useTree.ts`・`useTimeline.ts` 等)・純粋な補助関数。ctx は `workspace` / `task` / `conversation` / `settings`。一緒に変わるものを一緒に置く。
 - `app/`: 画面をまたぐもの。シェル(`Shell.tsx`。選択中のタスクとエージェントを state で持つ)、依存の注入(`AppProviders.tsx`)、Wails のイベント(`agentEvents.ts` / `useAgentEvents.ts`)、通知(`notice.ts` / `NoticeHost.tsx`)、起動時の警告の帯(`WarningBanner.tsx`)。
 - `api/`: `client.ts`(`createApi`・`Api`・`ApiError`)。`frontend/bindings/`(生成物。手で直さない。`desktop-api.md`)を包む。
 - `ui/`・`theme/`: 部品とデザイントークン(`web-ui.md`)。`testing/`: テストと Story で共有する偽の `Api`(`fakeApi.ts`)とサンプルデータ(`samples.ts`)。
