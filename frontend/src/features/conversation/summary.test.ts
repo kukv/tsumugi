@@ -68,6 +68,9 @@ describe("toolHead", () => {
     expect(toolHead({ ...base, peer: "br-cluster", text: "【報告】\n直しました" })).toBe("br-cluster 【報告】 直しました");
     expect(toolHead({ ...base, peer: "a", text: "x".repeat(100) })).toBe(`a ${"x".repeat(60)}…`);
   });
+  it("相手の無いやり取り(引き継ぎ)は、前に空白を付けず本文の頭から始まる", () => {
+    expect(toolHead({ ...base, peer: "", text: "このタスクは…\n続き" })).toBe("このタスクは… 続き");
+  });
   it("やり取りでなければ入力の頭", () => {
     expect(toolHead({ ...base, peer: "", text: "" })).toBe("br-cluster");
   });

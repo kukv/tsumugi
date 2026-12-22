@@ -30,16 +30,17 @@ type env struct {
 	wsRepo *workspacetest.Repository
 	tasks  *tasktest.Repository
 	cli    *sessiontest.Adapter
+	tl     *sessiontest.Timeline
 }
 
 func newEnv(t *testing.T, ws []workspace.Workspace, ts []task.Task, ghq []repo.Path, socket io.Closer) *env {
 	t.Helper()
-	e := &env{wsRepo: &workspacetest.Repository{Items: ws}, tasks: &tasktest.Repository{Items: ts}, cli: &sessiontest.Adapter{}}
+	e := &env{wsRepo: &workspacetest.Repository{Items: ws}, tasks: &tasktest.Repository{Items: ts}, cli: &sessiontest.Adapter{}, tl: sessiontest.NewTimeline()}
 	dirs := tasktest.NewDirs()
 	sessions := session.NewManager(session.Deps{
 		CLI:       e.cli,
 		Agents:    e.tasks,
-		Timeline:  sessiontest.NewTimeline(),
+		Timeline:  e.tl,
 		Outbox:    sessiontest.NewOutbox(),
 		Publisher: &apptest.Recorder{},
 		Spec: func(_ task.Task, a agent.Agent) session.StartOptions {
@@ -56,7 +57,7 @@ func newEnv(t *testing.T, ws []workspace.Workspace, ts []task.Task, ghq []repo.P
 		GhqRoot:    must(fspath.NewAbs("/ghq")),
 		Stopper:    sessions,
 		Statuses:   sessions,
-		Timeline:   sessiontest.NewTimeline(),
+		Timeline:   e.tl,
 		Outbox:     &tasktest.Outbox{},
 		Publisher:  &apptest.Recorder{},
 		NewTaskID:  task.NewID,
@@ -67,7 +68,7 @@ func newEnv(t *testing.T, ws []workspace.Workspace, ts []task.Task, ghq []repo.P
 		Tasks:      tasks,
 		Sessions:   sessions,
 		Orchestration: orchestration.NewService(orchestration.Deps{
-			Tasks: e.tasks, Spawner: tasks, Sessions: sessions, Now: time.Now,
+			Tasks: e.tasks, Spawner: tasks, Sessions: sessions, Timeline: e.tl, Now: time.Now,
 		}),
 		Socket:   socket,
 		Warnings: []string{"版が違います"},
@@ -253,6 +254,81 @@ func TestServiceCreateTaskSendsFirstMessage(t *testing.T) {
 				t.Errorf("agents = %+v, want the one that got the message", tv.Agents)
 			}
 		})
+	}
+}
+
+func promoteEnv(t *testing.T) (*env, task.Task) {
+	t.Helper()
+	tk, _ := soloTask()
+	ws := workspace.Open(must(workspace.NewName("alpha")), must(fspath.NewAbs("/ws/alpha")), nil)
+	return newEnv(t, []workspace.Workspace{ws}, []task.Task{tk}, nil, nopCloser{}), tk
+}
+
+// 昇格すると、オーケストレーターが先頭に付き、元のエージェントが配下に残る。足すリポは 0 個でもよい
+func TestPromoteTask(t *testing.T) {
+	for _, repos := range [][]RepoInput{{{Repo: "github.com/kukv/br-cluster"}}, nil} {
+		e, tk := promoteEnv(t)
+		res, err := e.s.PromoteTask(PromoteTaskInput{TaskID: tk.ID.String(), Repos: repos, FirstMessage: " 続けて\n"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.Warning != "" {
+			t.Errorf("warning = %q, want empty", res.Warning)
+		}
+		agents := res.Task.Agents
+		if res.Task.Solo || len(agents) != 2 || agents[0].Role != "orchestrator" || agents[1].ID != tk.Agents[0].ID.String() {
+			t.Fatalf("task = %+v, want orchestrator then the original agent", res.Task)
+		}
+		starts := e.cli.Starts()
+		if len(starts) != 1 || starts[0].Cwd.String() != "/ws/alpha/tasks/feature-login" {
+			t.Fatalf("starts = %+v, want the orchestrator only", starts)
+		}
+		sent := e.cli.Last().Sent()
+		if len(sent) != 2 || sent[1] != "続けて" {
+			t.Errorf("sent = %v, want 引き継ぎ then trimmed first message", sent)
+		}
+	}
+}
+
+func TestPromoteTaskErrors(t *testing.T) {
+	e, tk := promoteEnv(t)
+	orch, _, _ := orchestratedTask()
+	e2 := newEnv(t, nil, []task.Task{orch}, nil, nopCloser{})
+	tests := []struct {
+		name string
+		s    *Service
+		in   PromoteTaskInput
+		want error
+	}{
+		{"壊れたタスク ID", e.s, PromoteTaskInput{TaskID: "x"}, domain.ErrValidation},
+		{"壊れたリポのパス", e.s, PromoteTaskInput{TaskID: tk.ID.String(), Repos: []RepoInput{{Repo: "x"}}}, domain.ErrValidation},
+		{"ソロでない", e2.s, PromoteTaskInput{TaskID: orch.ID.String()}, domain.ErrConflict},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if _, err := tt.s.PromoteTask(tt.in); !errors.Is(err, tt.want) {
+				t.Fatalf("err = %v, want %v", err, tt.want)
+			}
+		})
+	}
+	if len(e.cli.Starts()) != 0 || len(e2.cli.Starts()) != 0 {
+		t.Error("失敗したのにエージェントが起動した")
+	}
+}
+
+// 引き継ぎを届けられなくても昇格は取り消せないので、エラーにせず Warning で返す
+func TestPromoteTaskWarning(t *testing.T) {
+	e, tk := promoteEnv(t)
+	e.tl.FailAppend(errors.New("書けません"))
+	res, err := e.s.PromoteTask(PromoteTaskInput{TaskID: tk.ID.String(), Repos: []RepoInput{{Repo: "github.com/kukv/br-cluster"}}})
+	if err != nil {
+		t.Fatalf("err = %v, want nil", err)
+	}
+	if want := "オーケストレーターは付きましたが、引き継ぎを渡せませんでした。オーケストレーターの会話で、続きを指示してください"; res.Warning != want {
+		t.Errorf("warning = %q", res.Warning)
+	}
+	if res.Task.Solo || len(res.Task.Agents) != 2 || res.Task.Agents[0].Role != "orchestrator" {
+		t.Errorf("task = %+v, want promoted", res.Task)
 	}
 }
 

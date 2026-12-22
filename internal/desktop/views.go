@@ -125,6 +125,20 @@ type CreateTaskInput struct {
 	FirstMessage string      `json:"firstMessage"`
 }
 
+// PromoteTaskInput はソロのタスクを昇格するときの入力。Repos は足すリポで、0 個でもよい(同じリポに 2 体目を頼む形)。
+// FirstMessage は昇格したオーケストレーターへの最初の指示で、空なら送らない。
+type PromoteTaskInput struct {
+	TaskID       string      `json:"taskId"`
+	Repos        []RepoInput `json:"repos"`
+	FirstMessage string      `json:"firstMessage"`
+}
+
+// PromoteResultView は昇格の結果。Warning は、昇格はできたが引き継ぎを届けられなかったときの文(届いたなら空)。
+type PromoteResultView struct {
+	Task    TaskView `json:"task"`
+	Warning string   `json:"warning"`
+}
+
 // RepoInput はタスクを作るときに選んだリポ。Base が空ならデフォルトブランチ。
 type RepoInput struct {
 	Repo string `json:"repo"`

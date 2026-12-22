@@ -9,7 +9,7 @@ import { EmptyState } from "../../ui/EmptyState";
 import { ErrorState } from "../../ui/ErrorState";
 import { Message } from "../../ui/Message";
 import { Spinner } from "../../ui/Spinner";
-import { agentLabel, displayName, orchestratorLabel, orchestratorName } from "../workspace/agentStatus";
+import { agentLabel, appSender, displayName, orchestratorLabel, orchestratorName } from "../workspace/agentStatus";
 import { Composer } from "./Composer";
 import { Markdown } from "./Markdown";
 import { PermissionCard } from "./PermissionCard";
@@ -165,6 +165,18 @@ function sender(agent: AgentView, item: ItemView): Sender {
 function TimelineItem({ agent, item }: { agent: AgentView; item: ItemView }) {
   switch (item.kind) {
     case "message": {
+      // アプリからの知らせは人の発言でないので、吹き出しにせず案内で出す
+      if (item.role === "user" && item.from === appSender) {
+        return (
+          <div className="ml-11 max-w-[620px]">
+            <Banner tone="info">
+              {/* 本文はエージェントに宛てた文(ws_msg など)なので、利用者が誰宛てか分かるよう先に書く */}
+              <p className="mb-1 font-semibold">アプリからエージェントへの知らせ</p>
+              <Markdown source={item.text} />
+            </Banner>
+          </div>
+        );
+      }
       const { author, to, tone } = sender(agent, item);
       return (
         <Message

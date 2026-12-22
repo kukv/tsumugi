@@ -1,4 +1,5 @@
 import type { Decorator, Meta, StoryObj } from "@storybook/react-vite";
+import { sampleHandoffTool } from "../../testing/samples";
 import { WorkGroup } from "./WorkGroup";
 
 const meta: Meta<typeof WorkGroup> = { title: "features/WorkGroup", component: WorkGroup };
@@ -178,5 +179,20 @@ export const エージェントとのやり取り: Story = {
         text: "PR を下書きで作ってください。",
       },
     ],
+  },
+};
+
+// 昇格したオーケストレーターの最初の行。引き継ぎの本文は押すと全体が出る(開いても頭は本文の頭のまま)
+export const 引き継ぎ: Story = { decorators: [wrap], args: { tools: [sampleHandoffTool] } };
+
+// 引き継ぎの行を開いた状態
+export const 引き継ぎを開いた: Story = {
+  decorators: [wrap],
+  args: { tools: [sampleHandoffTool] },
+  play: async ({ canvasElement }) => {
+    const { within, userEvent } = await import("storybook/test");
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("button", { name: /作業 1 件/ }));
+    await userEvent.click(canvas.getByRole("button", { name: /^このタスクは/ }));
   },
 };

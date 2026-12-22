@@ -78,3 +78,21 @@ func TestOutboxEmptyAndDelete(t *testing.T) {
 		t.Fatalf("Delete のあと List = %v, %v", got, err)
 	}
 }
+
+// 溜めたアプリからの知らせ(送り手 timeline.FromApp)は、読み直しても送り手がそのまま戻る(次に起動したとき「［tsumugi アプリより］」で流すため)。
+func TestOutboxKeepsAppSender(t *testing.T) {
+	ctx := context.Background()
+	dir := abs(t, t.TempDir())
+	id := agent.NewID()
+	want := []timeline.Event{{Kind: timeline.KindMessage, At: time.Date(2026, 12, 21, 1, 2, 3, 0, time.UTC), Role: timeline.RoleUser, From: timeline.FromApp, Text: "知らせ"}}
+	if err := open(t, dir).Outbox().Push(ctx, id, want[0]); err != nil {
+		t.Fatal(err)
+	}
+	got, err := open(t, dir).Outbox().List(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %+v\nwant %+v", got, want)
+	}
+}

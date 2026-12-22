@@ -7,6 +7,7 @@ export type AgentView = Gen.AgentView;
 export type ToolView = Gen.ToolView;
 export type OptionView = Gen.OptionView;
 export type CreateTaskInput = Gen.CreateTaskInput;
+export type PromoteTaskInput = Gen.PromoteTaskInput;
 export type SettingsView = Gen.SettingsView;
 export type WorkspaceClosedView = Gen.WorkspaceClosedView;
 export type TaskView = Omit<Gen.TaskView, "agents"> & { agents: AgentView[] };
@@ -15,6 +16,8 @@ export type QuestionView = Omit<Gen.QuestionView, "options"> & { options: Option
 export type ItemView = Omit<Gen.ItemView, "tools" | "questions"> & { tools: ToolView[]; questions: QuestionView[] };
 export type AnswerInput = Omit<Gen.AnswerInput, "labels"> & { labels: string[] };
 export type BlockerView = Omit<Gen.BlockerView, "uncommitted"> & { uncommitted: string[] };
+// 昇格の結果。warning は、昇格はできたが引き継ぎを届けられなかったときの文(届いたなら空)
+export type PromoteResult = Omit<Gen.PromoteResultView, "task"> & { task: TaskView };
 
 const internalMessage = "予期しないエラーが起きました";
 
@@ -65,6 +68,8 @@ export interface Api {
   ghqRepos(): Promise<string[]>;
   createWorkspace(name: string): Promise<void>;
   createTask(input: CreateTaskInput): Promise<TaskView>;
+  // ソロのタスクにオーケストレーターを付ける。エラーは createTask と同じ(need_base・fetch_failed など)
+  promoteTask(input: PromoteTaskInput): Promise<PromoteResult>;
   timeline(agentId: string): Promise<ItemView[]>;
   send(agentId: string, text: string): Promise<void>;
   interrupt(agentId: string): Promise<void>;
@@ -148,6 +153,10 @@ export function createApi(): Api {
     ghqRepos: () => list(() => Service.GhqRepos(), same),
     createWorkspace: (name) => call(() => Service.CreateWorkspace(name)),
     createTask: async (input) => task(await call(() => Service.CreateTask(input))),
+    promoteTask: async (input) => {
+      const result = await call(() => Service.PromoteTask(input));
+      return { ...result, task: task(result.task) };
+    },
     timeline: (agentId) => list(() => Service.Timeline(agentId), item),
     send: (agentId, text) => call(() => Service.Send(agentId, text)),
     interrupt: (agentId) => call(() => Service.Interrupt(agentId)),

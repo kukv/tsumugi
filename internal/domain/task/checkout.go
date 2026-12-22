@@ -33,8 +33,39 @@ type Checkout struct {
 // macOS のファイルシステムは大文字と小文字を区別しないので、ぶつかるかは大文字と小文字を区別せずに見る。
 // 同じリポを 2 回選ぶか、<owner>-<name> にしてもぶつかるときは ErrValidation。
 func PlanCheckouts(taskDir fspath.Abs, picks []Pick) ([]Checkout, error) {
+	return planCheckouts(taskDir, nil, picks)
+}
+
+// PlanAdded は t に足すリポの置き場所 <t.Dir>/<名前> を、選んだ順に決める。
+// 今あるチェックアウト(ソロならソロのエージェントのもの)は名前もディレクトリも変えない(エージェントが動いている)。
+// 足すリポは <name> にし、今あるチェックアウト、ほかの足すリポ、orchestrator とぶつかるものだけを <owner>-<name> にする。
+// 今あるリポと同じリポを選ぶか、<owner>-<name> にしてもぶつかるときは ErrValidation。
+func (t Task) PlanAdded(picks []Pick) ([]Checkout, error) {
+	return planCheckouts(t.Dir, t.currentCheckouts(), picks)
+}
+
+// currentCheckouts は今あるチェックアウトを返す。ソロはソロのエージェントの worktree から作る。
+func (t Task) currentCheckouts() []Checkout {
+	if !t.IsSolo() {
+		return slices.Clone(t.Checkouts)
+	}
+	cs := make([]Checkout, 0, len(t.Agents))
+	for _, a := range t.Agents {
+		cs = append(cs, Checkout{Name: a.Name, Repo: a.Repo, RepoDir: a.RepoDir, Worktree: a.Worktree, Base: a.Base})
+	}
+	return cs
+}
+
+// planCheckouts は existing の名前を変えずに残し、picks の置き場所を決める。返すのは picks の分だけ。
+func planCheckouts(taskDir fspath.Abs, existing []Checkout, picks []Pick) ([]Checkout, error) {
 	count := map[string]int{}
+	for _, c := range existing {
+		count[strings.ToLower(c.Name.String())]++
+	}
 	for i, p := range picks {
+		if slices.ContainsFunc(existing, func(c Checkout) bool { return c.Repo == p.Repo }) {
+			return nil, fmt.Errorf("%w: このタスクにもうあるリポです: %s", domain.ErrValidation, p.Repo)
+		}
 		if slices.ContainsFunc(picks[:i], func(q Pick) bool { return q.Repo == p.Repo }) {
 			return nil, fmt.Errorf("%w: 同じリポを 2 回選んでいます: %s", domain.ErrValidation, p.Repo)
 		}
@@ -50,7 +81,8 @@ func PlanCheckouts(taskDir fspath.Abs, picks []Pick) ([]Checkout, error) {
 		if err != nil {
 			return nil, err
 		}
-		if slices.ContainsFunc(cs, func(c Checkout) bool { return sameDir(c.Name, name) }) {
+		taken := func(c Checkout) bool { return sameDir(c.Name, name) }
+		if slices.ContainsFunc(existing, taken) || slices.ContainsFunc(cs, taken) {
 			return nil, fmt.Errorf("%w: リポの置き場所の名前 %s がぶつかります", domain.ErrValidation, name)
 		}
 		cs = append(cs, Checkout{Name: name, Repo: p.Repo, RepoDir: p.RepoDir, Worktree: taskDir.Join(raw), Base: p.Base})

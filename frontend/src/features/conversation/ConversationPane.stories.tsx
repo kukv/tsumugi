@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { failing, pending } from "../../testing/fakeApi";
-import { sampleAgent, sampleOrchestrator, sampleTeamAgent } from "../../testing/samples";
+import { sampleAgent, sampleNoticeTimeline, sampleOrchestrator, sampleTeamAgent } from "../../testing/samples";
 import { withApi } from "../../testing/StoryProviders";
 import { ConversationPane } from "./ConversationPane";
 
@@ -33,6 +33,11 @@ export const オーケストレーターの会話: Story = {
 export const オーケストレーターのいるタスクのエージェント: Story = {
   args: { agent: sampleTeamAgent },
   decorators: [withApi()],
+};
+
+// アプリからの知らせ(オーケストレーターが付いた)は、吹き出しでなく案内で出る
+export const アプリからの知らせ: Story = {
+  decorators: [withApi({ timeline: async () => sampleNoticeTimeline })],
 };
 
 export const 空: Story = {

@@ -189,3 +189,61 @@ func TestSpecSoloUnchanged(t *testing.T) {
 		t.Errorf("system prompt = %q\nwant %q (ソロには ws_msg を案内しない)", got.SystemPrompt, want)
 	}
 }
+
+// 昇格したタスクの Spec: オーケストレーターの許可に、ソロだったエージェントの worktree と足したリポが入り(重ならない)、
+// ソロだったエージェントは、オーケストレーターのいるタスクのエージェントとして起動し直せる。
+func TestSpecPromotedTask(t *testing.T) {
+	solo, a := soloTask()
+	added := task.Checkout{
+		Name:     must(agent.NewName("br-cluster")),
+		Repo:     must(repo.NewPath("github.com/kukv/br-cluster")),
+		RepoDir:  must(fspath.NewAbs("/ghq/github.com/kukv/br-cluster")),
+		Worktree: solo.Dir.Join("br-cluster"),
+		Base:     must(branch.NewName("main")),
+	}
+	o := agent.NewOrchestrator(must(agent.ParseID("0193f3a0-0000-7000-8000-000000000003")), solo.Dir)
+	tk, err := solo.Promote(o, []task.Checkout{added})
+	if err != nil {
+		t.Fatal(err)
+	}
+	plugin := must(fspath.NewAbs("/support/claude-plugin"))
+	count := func(ss []string, v string) int {
+		n := 0
+		for _, s := range ss {
+			if s == v {
+				n++
+			}
+		}
+		return n
+	}
+
+	got := Spec(tk, tk.Orchestrator, plugin, socket, "/bin/tsumugi")
+	for _, n := range []string{"tsumugi", "br-cluster"} {
+		want := "Bash(git -C " + n + " status *)"
+		if c := count(got.AllowedTools, want); c != 1 {
+			t.Errorf("%q は %d 件 (allowed = %v)", want, c, got.AllowedTools)
+		}
+	}
+	for _, p := range got.AllowedTools {
+		if c := count(got.AllowedTools, p); c != 1 {
+			t.Errorf("%q が %d 件ある", p, c)
+		}
+	}
+	if !slices.Contains(got.Env, "WS_ROLE=orchestrator") {
+		t.Errorf("env = %v", got.Env)
+	}
+
+	ag := Spec(tk, tk.Agents[0], plugin, socket, "/bin/tsumugi")
+	if ag.Cwd != a.Worktree {
+		t.Errorf("cwd = %s, want %s", ag.Cwd, a.Worktree)
+	}
+	if !slices.Contains(ag.Env, "WS_ROLE=agent") || !slices.Contains(ag.Env, "WS_AGENT_ID="+a.ID.String()) {
+		t.Errorf("env = %v", ag.Env)
+	}
+	if !slices.Equal(ag.AllowedTools, []string{"mcp__plugin_tsumugi_ws__*"}) {
+		t.Errorf("allowed = %v", ag.AllowedTools)
+	}
+	if !strings.Contains(ag.SystemPrompt, "ws_msg") {
+		t.Errorf("system prompt = %q (昇格したタスクのエージェントには ws_msg を案内する)", ag.SystemPrompt)
+	}
+}
