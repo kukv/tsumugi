@@ -1,10 +1,11 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, expect, test, vi } from "vitest";
-import type { Api, WorkspaceView } from "../api/client";
+import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
+import type { AgentView, Api, TaskView, WorkspaceView } from "../api/client";
 import { failing, fakeApi, pending } from "../testing/fakeApi";
 import { renderWithApi } from "../testing/render";
 import {
+  sampleAgent,
   sampleBlockers,
   sampleManyWorkspaces,
   sampleOrchestrator,
@@ -14,6 +15,8 @@ import {
   sampleTeamTask,
   sampleTree,
 } from "../testing/samples";
+import { stubScroll } from "../testing/stubScroll";
+import type { AgentEvent, ConnectAgentEvents } from "./agentEvents";
 import { Shell } from "./Shell";
 import type { WindowFrame } from "./windowFrame";
 
@@ -684,4 +687,212 @@ test("全画面では開閉のボタンが左端に寄り、帯が出ている�
   // 帯を出したまま全画面を抜けると、0 が届かないことがある
   act(() => emit({ fullscreen: false }));
   expect(root.style.marginTop).toBe("0px");
+});
+
+// 偽の ConnectAgentEvents。emit で購読者にイベントを流す
+function fakeEvents() {
+  const listeners = new Set<(e: AgentEvent) => void>();
+  const events: ConnectAgentEvents = (onEvent) => {
+    listeners.add(onEvent);
+    return () => listeners.delete(onEvent);
+  };
+  const emit = (e: AgentEvent) => act(() => listeners.forEach((l) => l(e)));
+  return { events, emit };
+}
+
+// 起動して先頭の会話(zitadel-tf)が開くのを待ち、通知を押せるようにする
+async function startWithEvents(overrides: Partial<Api> = {}) {
+  const user = userEvent.setup();
+  const scroll = stubScroll();
+  const { events, emit } = fakeEvents();
+  const result = renderWithApi(<Shell />, { api: fakeApi(overrides), events });
+  await composerFocused("zitadel-tf");
+  const open = (task: TaskView, agent: AgentView, requestId = "req_01") =>
+    emit({ type: "open", taskId: task.id, agentId: agent.id, requestId });
+  return { user, emit, open, ...scroll, ...result };
+}
+
+const soloOther = sampleTree[1].tasks[0];
+// 通知の確認(req_01)の枠
+const requestCard = async () =>
+  (await screen.findByText("Bash git push origin fix-zitadel-login")).closest<HTMLElement>('[tabindex="-1"]');
+
+test("出している会話が変わるたびに、見ている会話を伝える。ツリーの取り直しでは伝え直さない", async () => {
+  const setViewing = vi.fn<Api["setViewing"]>(async () => {});
+  const tree = vi.fn(async () => sampleTree);
+  const { user, emit } = await startWithEvents({ setViewing, tree });
+  expect(setViewing.mock.calls).toEqual([[""], [sampleAgent.id]]);
+
+  emit({ type: "status", agentId: sampleAgent.id, status: "working" });
+  await waitFor(() => expect(tree).toHaveBeenCalledTimes(2));
+  expect(setViewing).toHaveBeenCalledTimes(2);
+
+  await user.keyboard("{Meta>}2{/Meta}");
+  await waitFor(() => expect(setViewing).toHaveBeenLastCalledWith(soloOther.agents[0].id));
+});
+
+test("見ていたタスクを閉じると、代わりに出た会話を見ていると伝える", async () => {
+  const setViewing = vi.fn<Api["setViewing"]>(async () => {});
+  const { user } = await start({ ...closing(), setViewing });
+  await user.click(button("タスクのメニュー"));
+  await user.click(button("タスクを閉じる"));
+  await confirmClose(user, "タスクを閉じる", "タスクを閉じる");
+
+  await waitFor(() => expect(setViewing).toHaveBeenLastCalledWith(sampleOrchestrator.id));
+});
+
+test("見ている会話を伝えられなくても、何も出さずに会話を開く", async () => {
+  await start({ setViewing: failing });
+  expect(await screen.findByText("push してよいですか?")).toBeTruthy();
+  expect(screen.queryByText("予期しないエラーが起きました")).toBeNull();
+});
+
+test("通知から開くと、別のワークスペースの会話に変わり、確認に移ったフォーカスは入力欄に奪われない", async () => {
+  const { open, scrollIntoView } = await startWithEvents();
+
+  open(soloOther, soloOther.agents[0]);
+
+  expect(await heading("feat/login")).toBeTruthy();
+  expect(await switcher("task-mgmt")).toBeTruthy();
+  const card = await requestCard();
+  await waitFor(() => expect(document.activeElement).toBe(card));
+  expect(scrollIntoView).toHaveBeenCalledTimes(1);
+  // 会話を開いたときに入力欄がフォーカスを取る時間が過ぎても奪われない
+  await act(() => new Promise((resolve) => setTimeout(resolve, 120)));
+  expect(document.activeElement).toBe(card);
+});
+
+test("増えたばかりでツリーに無いエージェントの通知は、ツリーに出てから開く", async () => {
+  let tree = sampleTree.map((w) => ({ ...w, tasks: w.tasks.filter((t) => t.id !== sampleTeamTask.id) }));
+  const { open, queryClient } = await startWithEvents({ tree: async () => tree });
+  open(sampleTeamTask, sampleTeamAgent);
+  expect(await heading("fix-zitadel-login")).toBeTruthy();
+
+  tree = sampleTree;
+  await act(() => queryClient.invalidateQueries({ queryKey: ["tree"] }));
+
+  expect(await screen.findByText("オーケストレーター ⇄ br-cluster")).toBeTruthy();
+});
+
+test("確認が出ないまま自分で会話を選び直したら、通知の指定は捨てる", async () => {
+  const { user, open, queryClient, scrollIntoView, scrollTops } = await startWithEvents();
+  // 時系列に無い確認を指す通知
+  open(soloOther, soloOther.agents[0], "req_none");
+  expect(await heading("feat/login")).toBeTruthy();
+  const before = scrollTops.length;
+
+  await user.click(await switcher("task-mgmt"));
+  await user.click(button(/^home-lab/));
+  expect(await heading("fix-zitadel-login")).toBeTruthy();
+  await waitFor(() => expect(scrollTops.length).toBeGreaterThan(before));
+
+  // ツリーを取り直しても、通知の会話へ引き戻されない
+  await act(() => queryClient.invalidateQueries({ queryKey: ["tree"] }));
+  expect(await heading("fix-zitadel-login")).toBeTruthy();
+  expect(scrollIntoView).not.toHaveBeenCalled();
+});
+
+test("タスクを閉じる確認の間に通知から別の会話を開いたら、閉じ終えてもその会話を出したままにする", async () => {
+  const { user, open } = await startWithEvents(closing());
+  await user.click(button("タスクのメニュー"));
+  await user.click(button("タスクを閉じる"));
+  await screen.findByRole("dialog", { name: "タスクを閉じる" });
+  open(soloOther, soloOther.agents[0]);
+  await confirmClose(user, "タスクを閉じる", "タスクを閉じる");
+
+  expect(await heading("feat/login")).toBeTruthy();
+});
+
+test("ワークスペースを閉じる確認の間に通知から別の会話を開いたら、閉じ終えてもその会話を出したままにする", async () => {
+  // 閉じたあとの先頭(blog)と、通知の会話のワークスペース(task-mgmt)を別にする
+  const blogTask = { ...soloOther, id: "00000000-0000-4000-8000-000000000198", workspace: "blog", title: "blog-task" };
+  let tree: WorkspaceView[] = [sampleTree[0], { name: "blog", repos: [], tasks: [blogTask] }, sampleTree[1]];
+  const { user, open } = await startWithEvents({
+    tree: async () => tree,
+    closeWorkspace: async (name) => {
+      tree = tree.filter((w) => w.name !== name);
+      return { dirKept: false, dir: "" };
+    },
+  });
+  await user.click(await switcher("home-lab"));
+  await user.click(button("home-lab を閉じる"));
+  await screen.findByRole("dialog", { name: "home-lab を閉じますか?" });
+  open(soloOther, soloOther.agents[0]);
+  await confirmClose(user, "home-lab を閉じますか?", "ワークスペースを閉じる");
+
+  expect(await heading("feat/login")).toBeTruthy();
+});
+
+test("名前を変えている途中に通知から別のタスクへ移ると、変えずに終わり、戻っても欄は出ない", async () => {
+  const renameTask = vi.fn(async () => {});
+  const { user, open } = await startWithEvents({ renameTask });
+  await user.click(button("タスクのメニュー"));
+  await user.click(button("名前を変える"));
+  await screen.findByRole("textbox", { name: "タスクの名前" });
+  await user.keyboard("書きかけ");
+  open(soloOther, soloOther.agents[0]);
+  expect(await heading("feat/login")).toBeTruthy();
+  await user.keyboard("{Meta>}1{/Meta}");
+
+  expect(await heading("fix-zitadel-login")).toBeTruthy();
+  expect(renameTask).not.toHaveBeenCalled();
+});
+
+test("「新しいタスク」に入力している間に通知から開いても、作る先は変わらず、入力を続けられる", async () => {
+  const createTask = vi.fn(async () => soloOther);
+  const { user, open, scrollIntoView } = await startWithEvents({ createTask });
+  await user.click(button("新しいタスク"));
+  const dialog = await screen.findByRole("dialog", { name: "home-lab に新しいタスク" });
+  await user.type(within(dialog).getByRole("textbox", { name: "リポジトリ" }), "tsumugi{Enter}");
+  const name = within(dialog).getByRole<HTMLInputElement>("textbox", { name: "タスク名" });
+  await user.type(name, "add-");
+
+  open(soloOther, soloOther.agents[0]);
+  await waitFor(() => expect(scrollIntoView).toHaveBeenCalledTimes(1));
+  await user.keyboard("login");
+
+  // 入力がまるごと選ばれると、続きを打ったときに消えてしまう
+  expect(name.value).toBe("add-login");
+  expect(screen.getByRole("dialog", { name: "home-lab に新しいタスク" })).toBe(dialog);
+  await user.click(within(dialog).getByRole("button", { name: "作る" }));
+  expect(createTask).toHaveBeenCalledWith(expect.objectContaining({ workspace: "home-lab", name: "add-login" }));
+
+  // 開き直すと、今のワークスペースに作る
+  await noDialog();
+  await user.click(button("新しいタスク"));
+  expect(await screen.findByRole("dialog", { name: "task-mgmt に新しいタスク" })).toBeTruthy();
+});
+
+type User = ReturnType<typeof userEvent.setup>;
+const pick = async (user: User, menu: string, item: string) => {
+  await user.click(button(menu));
+  await user.click(button(item));
+};
+
+test.each<[string, (user: User) => Promise<void>]>([
+  ["home-lab に新しいタスク", (user) => user.click(button("新しいタスク"))],
+  ["新しいワークスペース", (user) => pick(user, "ワークスペース home-lab", "新しいワークスペース")],
+  ["設定", (user) => user.click(button("設定"))],
+  ["タスクを閉じる", (user) => pick(user, "タスクのメニュー", "タスクを閉じる")],
+  ["エージェントを追加", (user) => pick(user, "タスクのメニュー", "エージェントを追加")],
+  ["home-lab を閉じますか?", (user) => pick(user, "ワークスペース home-lab", "home-lab を閉じる")],
+  ["ワークスペース", (user) => user.click(button("ワークスペース home-lab"))],
+])("「%s」を開いている間は、通知から開いてもフォーカスを外へ出さず、閉じない", async (title, openDialog) => {
+  const { user, open, scrollIntoView } = await startWithEvents();
+  await openDialog(user);
+  const dialog = await screen.findByRole("dialog", { name: title });
+
+  // 外へ出かけたフォーカスはダイアログがすぐ引き戻すので、移ろうとした先をすべて見る
+  const outside: EventTarget[] = [];
+  const onFocusOut = (e: FocusEvent) => {
+    if (e.relatedTarget instanceof Node && !dialog.contains(e.relatedTarget)) outside.push(e.relatedTarget);
+  };
+  document.addEventListener("focusout", onFocusOut);
+  onTestFinished(() => document.removeEventListener("focusout", onFocusOut));
+
+  open(soloOther, soloOther.agents[0]);
+  await waitFor(() => expect(scrollIntoView).toHaveBeenCalledTimes(1));
+
+  expect(outside).toEqual([]);
+  expect(screen.getByRole("dialog", { name: title })).toBe(dialog);
 });

@@ -1,6 +1,6 @@
 import { ChevronsUpDown, Inbox, ListPlus, PanelLeft, PanelRight, SquarePen } from "lucide-react";
 import { type CSSProperties, type MouseEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { errorMessage, type TaskView } from "../api/client";
+import { type AgentView, errorMessage, type TaskView } from "../api/client";
 import { AgentsPanel } from "../features/conversation/AgentsPanel";
 import { ConversationHeader } from "../features/conversation/ConversationHeader";
 import { ConversationPane } from "../features/conversation/ConversationPane";
@@ -27,6 +27,8 @@ import { ErrorState } from "../ui/ErrorState";
 import { PopoverCounter } from "../ui/Popover";
 import { Spinner } from "../ui/Spinner";
 import { WorkspaceBadge } from "../ui/WorkspaceBadge";
+import type { OpenTarget } from "./agentEvents";
+import { useApp } from "./AppProviders";
 import { useAgentEvents } from "./useAgentEvents";
 import { WarningBanner } from "./WarningBanner";
 import { useWindowFrame } from "./windowFrame";
@@ -42,12 +44,19 @@ const focusRing = "outline-none focus-visible:ring-2 focus-visible:ring-accent-i
 // 画面全体の枠。左にサイドバー、中央に会話のカード、右にエージェントの欄。
 // 見ているワークスペース・タスク・エージェントは「最後に見ていたもの」をツリーから毎回引いて決める(状態の変化を取りこぼさない)
 export function Shell() {
-  useAgentEvents();
+  const { api } = useApp();
   const tree = useTree();
   const { fullscreen, covered } = useWindowFrame();
-  const { seen, seeTask, seeWorkspace } = useLastSeen();
+  const { seen, seeTask, seeWorkspace, leaveWorkspace } = useLastSeen();
+  // 通知から開く会話と確認。その確認まで送り終えるか、自分で会話を選んだら捨てる
+  const [openTarget, setOpenTarget] = useState<OpenTarget | null>(null);
   const [dialog, setDialog] = useState<OpenDialog>(null);
   const [renamingTaskId, setRenamingTaskId] = useState<string | null>(null);
+  useAgentEvents((target) => {
+    setOpenTarget(target);
+    // 別のタスクへ移ると名前を変える欄が消えるので、変えている途中の印も外す(⌘1〜⌘5 と同じ)
+    setRenamingTaskId((id) => (id === target.taskId ? id : null));
+  });
   const [promotingTaskId, setPromotingTaskId] = useState<string | null>(null);
   const [closingTaskId, setClosingTaskId] = useState<string | null>(null);
   const [closingWorkspaceName, setClosingWorkspaceName] = useState<string | null>(null);
@@ -72,11 +81,33 @@ export function Shell() {
   const closingWorkspace = workspaces.find((w) => w.name === closingWorkspaceName) ?? null;
   const panelShown = task !== null && (panelChoice ?? !task.solo);
 
-  const openTask = (t: TaskView) => seeTask(t, leadOf(t));
+  // 通知の会話に切り替える。ツリーにまだ無ければ(起動した直後や、増えたばかりのエージェント)、取り直して出るまで待つ。
+  // 開いているダイアログは入力中かもしれないので閉じない
+  useEffect(() => {
+    const t = workspaces.flatMap((w) => w.tasks).find((x) => x.id === openTarget?.taskId);
+    const a = t?.agents.find((x) => x.id === openTarget?.agentId);
+    if (t && a) seeTask(t, a);
+  }, [openTarget, workspaces, seeTask]);
+  const clearOpenTarget = useCallback(() => setOpenTarget(null), []);
+
+  // 出している会話を Go に伝える。失敗や、続けて呼んだときの順の入れ替わりは、通知が 1 つ余分に出るか
+  // 出ないだけなので、画面には出さない
+  const viewingAgentId = agent?.id ?? "";
+  useEffect(() => {
+    api.setViewing(viewingAgentId).catch(() => {});
+  }, [api, viewingAgentId]);
+
+  // 利用者の操作で会話を切り替える。通知の確認が出ないままでも、後で会話やフォーカスを奪わないようにする
+  const openAgent = (t: TaskView, a: AgentView | null) => {
+    setOpenTarget(null);
+    seeTask(t, a);
+  };
+  const openTask = (t: TaskView) => openAgent(t, leadOf(t));
 
   // ⌘1〜⌘5 では名前を変える欄がフォーカスを失わずに消えるので、変えている途中の印もここで外す
   const selectWorkspace = useCallback(
     (name: string) => {
+      setOpenTarget(null);
       seeWorkspace(name);
       if (name !== workspaceName) setRenamingTaskId(null);
     },
@@ -94,12 +125,8 @@ export function Shell() {
   // ⌘⇧S でサイドバーの開閉、⌘O でワークスペースのメニュー、⌘1〜⌘5 でツリーの順のワークスペースへ。入力欄にいても効く。
   // ダイアログやメニューを開いているあいだは、その上に別のものを重ねないよう何もしない。
   // ワークスペースのメニューだけは、行に出している ⌘1〜⌘5 と、閉じる ⌘O を受ける
-  const busy =
-    dialog !== null ||
-    promotingTask !== null ||
-    closingTask !== null ||
-    closingWorkspace !== null ||
-    (openMenus > 0 && !switcherOpen);
+  const dialogOpen = dialog !== null || promotingTask !== null || closingTask !== null || closingWorkspace !== null;
+  const busy = dialogOpen || (openMenus > 0 && !switcherOpen);
   useEffect(() => {
     if (busy) return;
     const onKey = (e: KeyboardEvent) => {
@@ -197,7 +224,17 @@ export function Shell() {
       </Center>
     );
   } else if (task && agent) {
-    body = <ConversationPane key={agent.id} agent={agent} drafts={drafts} composerRef={composerRef} />;
+    body = (
+      <ConversationPane
+        key={agent.id}
+        agent={agent}
+        drafts={drafts}
+        composerRef={composerRef}
+        focusRequestId={openTarget?.agentId === agent.id ? openTarget.requestId : null}
+        onFocused={clearOpenTarget}
+        dialogOpen={dialogOpen || openMenus > 0}
+      />
+    );
   } else {
     const icon = <ListPlus aria-hidden="true" className="size-6" strokeWidth={1.6} />;
     body = (
@@ -255,7 +292,7 @@ export function Shell() {
             workspaces={workspaces}
             trigger={<BarButton icon={Inbox} label="返事待ち" badge={waitingMembers(workspaces).length} />}
             onPick={(t, a) => {
-              seeTask(t, a);
+              openAgent(t, a);
               // いま開いている会話は開き直さないので、入力欄が自分でフォーカスを取らない
               if (a.id === agent?.id) composerRef.current?.focus();
             }}
@@ -277,7 +314,7 @@ export function Shell() {
             switcher={switcher}
             selectedTaskId={task?.id ?? null}
             selectedAgentId={agent?.id ?? null}
-            onSelect={seeTask}
+            onSelect={openAgent}
             onSettings={() => setDialog("settings")}
             {...taskActions}
           />
@@ -307,7 +344,7 @@ export function Shell() {
           {body}
         </main>
         {panelShown && (
-          <AgentsPanel task={task} currentAgentId={agent?.id ?? ""} onOpen={(a) => seeTask(task, a)} />
+          <AgentsPanel task={task} currentAgentId={agent?.id ?? ""} onOpen={(a) => openAgent(task, a)} />
         )}
         {task && (
           <div className="absolute top-3.5 right-3.5 z-10 flex">
@@ -328,7 +365,7 @@ export function Shell() {
             onCreated={openTask}
           />
         )}
-        <NewWorkspaceDialog open={dialog === "workspace"} onOpenChange={closeDialog} onCreated={seeWorkspace} />
+        <NewWorkspaceDialog open={dialog === "workspace"} onOpenChange={closeDialog} onCreated={selectWorkspace} />
         <SettingsDialog open={dialog === "settings"} onOpenChange={closeDialog} />
         <CloseWorkspaceSheet
           workspace={closingWorkspace}
@@ -340,7 +377,7 @@ export function Shell() {
             setClosingWorkspaceName(null);
             // 残りの先頭を見ていることにする。後で同じ名前で作ったものへ、勝手に移らない
             const next = workspaces.find((w) => w.name !== name);
-            if (next) seeWorkspace(next.name);
+            if (next) leaveWorkspace(name, next.name);
           }}
         />
         <PromoteTaskDialog

@@ -13,8 +13,10 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
+	"github.com/wailsapp/wails/v3/pkg/services/notifications"
 
 	"github.com/kukv/tsumugi/internal/app"
+	"github.com/kukv/tsumugi/internal/app/attention"
 	"github.com/kukv/tsumugi/internal/app/orchestration"
 	"github.com/kukv/tsumugi/internal/app/session"
 	appsettings "github.com/kukv/tsumugi/internal/app/settings"
@@ -60,6 +62,10 @@ var (
 	_ session.Adapter            = (*claude.Adapter)(nil)
 	_ session.Terminal           = terminal.CommandTerminal{}
 	_ app.Publisher              = (*desktop.Publisher)(nil)
+	_ app.Publisher              = (*attention.Watcher)(nil)
+	_ attention.Tasks            = (*filestore.TaskRepository)(nil)
+	_ attention.Notifier         = (*desktop.Notifier)(nil)
+	_ attention.Badge            = (*desktop.DockBadge)(nil)
 	_ orchestration.Tasks        = (*filestore.TaskRepository)(nil)
 	_ orchestration.Spawner      = (*apptask.Service)(nil)
 	_ orchestration.Sessions     = (*session.Manager)(nil)
@@ -141,12 +147,26 @@ func run() error {
 		}
 		wails.Event.Emit(name, data)
 	})
+	// 窓は application.New のあとで作る。notifier と watcher は、窓を作ってから Start するまで window を読まない
+	var window *application.WebviewWindow
+	notifier := desktop.NewNotifier(notifications.New(), func(r attention.Request) {
+		window.UnMinimise()
+		window.Show()
+		window.Focus()
+		application.Get().Event.Emit("attention:open", desktop.RequestData(r))
+	})
+	watcher := attention.NewWatcher(attention.Deps{
+		Tasks:    store.Tasks(),
+		Notifier: notifier,
+		Badge:    desktop.NewDockBadge(),
+		Focused:  func() bool { return window.IsFocused() },
+	})
 	sessions := session.NewManager(session.Deps{
 		CLI:       &claude.Adapter{Bin: claudeBin},
 		Agents:    store.Tasks(),
 		Timeline:  store.Timeline(),
 		Outbox:    store.Outbox(),
-		Publisher: publisher,
+		Publisher: app.Publishers{publisher, watcher},
 		Terminal: terminal.CommandTerminal{
 			ScriptDir: support.Join("run"),
 			Command: func(ctx context.Context) (settings.TerminalCommand, error) {
@@ -209,6 +229,7 @@ func run() error {
 		Sessions:      sessions,
 		Orchestration: orchestrationService,
 		Settings:      settingsService,
+		Attention:     watcher,
 		Socket:        socketCloser,
 		Warnings:      warnings,
 	})
@@ -225,10 +246,15 @@ func run() error {
 			ApplicationShouldTerminateAfterLastWindowClosed: true,
 		},
 		// サービスの ServiceShutdown(ソケットを閉じ、エージェントを全部止める。そのあいだも発行する)が終わってから止める
-		PostShutdown: publisher.Close,
+		// watcher を先に止めるのは、notifier が通知を全部消したあとで、また出さないため
+		PostShutdown: func() {
+			watcher.Close()
+			notifier.Close()
+			publisher.Close()
+		},
 	})
 
-	window := wailsApp.Window.NewWithOptions(application.WebviewWindowOptions{
+	window = wailsApp.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title:  "tsumugi",
 		Width:  1280,
 		Height: 800,
@@ -259,6 +285,9 @@ func run() error {
 			})
 		})
 	})
+
+	notifier.Start(ctx)
+	watcher.Start()
 
 	// ws_msg の配達は画面へのイベントを発行するので、Wails のアプリができてから要求を受ける
 	if server != nil {

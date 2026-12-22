@@ -186,6 +186,14 @@ func TestParseLinePermission(t *testing.T) {
 	}
 }
 
+// CLI が確認を取り下げた行(中断したときなど)は、無効になった確認の結果として読む。
+func TestParseLinePermissionCancelled(t *testing.T) {
+	evs := parse(t, `{"type":"control_cancel_request","request_id":"r1"}`)
+	if len(evs) != 1 || !evs[0].Kind.IsPermissionResolved() || evs[0].RequestID != "r1" || !evs[0].Outcome.IsExpired() || evs[0].At.IsZero() {
+		t.Fatalf("evs = %+v", evs)
+	}
+}
+
 // AskUserQuestion も can_use_tool として届く。入力は質問の形のまま(答えの組み立ては domain が行う)。
 func TestParseLineAskUserQuestion(t *testing.T) {
 	input := `{"questions":[{"question":"push してよいですか？","header":"push と PR","multiSelect":false,"options":[{"label":"push する","description":"origin に送る"},{"label":"やめる","description":"手元に残す"}]}]}`

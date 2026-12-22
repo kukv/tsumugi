@@ -319,17 +319,17 @@ func TestConcurrentSessionsKeepBoth(t *testing.T) {
 	})
 }
 
+// 中断すると、CLI は確認を取り下げてからターンを終える。待ちは残らないので、次に送ったら作業中になる。
 func TestSendAfterInterruptedPermissionGoesWorking(t *testing.T) {
 	e := newEnv(t, "s1")
 	e.send(t, "push")
 	p := e.cli.Last()
 	p.Emit(permissionEvent("r1"))
 	e.waitStatus(t, agent.StatusWaiting)
-	// 中断でターンが終わり、許可確認の待ちだけが残った(プロセスは動いたまま)
+	p.Emit(cancelEvent("r1"))
 	p.Emit(timeline.Event{Kind: timeline.KindTurnEnd, At: now})
 	e.waitStatus(t, agent.StatusIdle)
 
-	// 返事待ちではないので、送ったら作業中になる
 	e.send(t, "続けて")
 	if st := e.m.Status(e.id); !st.IsWorking() {
 		t.Fatalf("status = %s", st)

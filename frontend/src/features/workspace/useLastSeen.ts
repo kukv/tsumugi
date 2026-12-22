@@ -34,5 +34,12 @@ export function useLastSeen() {
   }, []);
   const seeWorkspace = useCallback((name: string) => setSeen((prev) => ({ ...prev, workspace: name })), []);
 
-  return { seen, seeTask, seeWorkspace };
+  // 閉じたワークスペースを見ていたら next へ移る。閉じるあいだに通知から別の会話へ移っていたら、そのままにする
+  const leaveWorkspace = useCallback(
+    (closed: string, next: string) =>
+      setSeen((prev) => (prev.workspace === null || prev.workspace === closed ? { ...prev, workspace: next } : prev)),
+    [],
+  );
+
+  return { seen, seeTask, seeWorkspace, leaveWorkspace };
 }

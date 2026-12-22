@@ -1,4 +1,4 @@
-import { memo, type ReactNode, type RefObject, useEffect, useRef } from "react";
+import { memo, type ReactNode, type Ref, type RefObject, useEffect, useRef } from "react";
 import { type AgentView, errorMessage, type ItemView } from "../../api/client";
 import { Banner } from "../../ui/Banner";
 import { cx } from "../../ui/cx";
@@ -18,19 +18,28 @@ import { WorkGroup } from "./WorkGroup";
 // 時系列と入力欄を収める中央の列
 const column = "mx-auto w-full max-w-[780px] px-6";
 
+type FocusRequest = {
+  // 通知から開いたときに、そこまで送ってフォーカスを置く確認の requestId
+  focusRequestId?: string | null;
+  // 送ったあとに呼ぶ。呼ばれた側は focusRequestId を null に戻す
+  onFocused?: () => void;
+  // ダイアログやメニューを開いているか。開いていれば送るだけで、フォーカスは置かない
+  dialogOpen?: boolean;
+};
+
 type Props = {
   agent: AgentView;
   // 書きかけの文。会話を移ったときも、ターミナルで操作中に入力欄が消えたときも残るよう、外側が持つ
   drafts: Drafts;
   composerRef: RefObject<HTMLTextAreaElement>;
-};
+} & FocusRequest;
 
 // 選んだエージェントとの会話。上に時系列、下に入力欄(ターミナルで操作中は戻し方)
-export function ConversationPane({ agent, drafts, composerRef }: Props) {
+export function ConversationPane({ agent, drafts, composerRef, ...focus }: Props) {
   const text = useDraft(drafts, agent.id);
   return (
     <section aria-label="会話" className="flex min-h-0 flex-1 flex-col">
-      <Timeline agent={agent} />
+      <Timeline agent={agent} {...focus} />
       <div className={cx(column, "shrink-0 pb-5")}>
         {agent.status === "terminal" ? (
           <TerminalBar agent={agent} />
@@ -55,8 +64,10 @@ function clock(at: string): string {
 }
 
 // Go が組んだ項目をそのまま上から並べる。1 文字書くたびに会話の全体(Markdown)を描き直さないよう memo にする
-const Timeline = memo(function Timeline({ agent }: { agent: AgentView }) {
+const Timeline = memo(function Timeline({ agent, ...focus }: { agent: AgentView } & FocusRequest) {
   const timeline = useTimeline(agent.id);
+  const focusTarget = useRef<HTMLDivElement>(null);
+  const { focusRequestId } = focus;
   if (timeline.isPending) {
     return (
       <Centered>
@@ -86,24 +97,54 @@ const Timeline = memo(function Timeline({ agent }: { agent: AgentView }) {
     );
   }
   return (
-    <Scroller count={timeline.data.length}>
+    <Scroller items={timeline.data} fetching={timeline.isFetching} focusTarget={focusTarget} {...focus}>
       {timeline.data.map((item, i) => (
         // 項目は ID を持たず、古い順に後ろへ足されるだけなので位置で区別する(開いた作業が取り直しで閉じない)
-        <TimelineItem key={i} agent={agent} item={item} />
+        <TimelineItem
+          key={i}
+          agent={agent}
+          item={item}
+          focusRef={focusRequestId && item.requestId === focusRequestId ? focusTarget : undefined}
+        />
       ))}
     </Scroller>
   );
 });
 
+type ScrollerProps = {
+  items: ItemView[];
+  // 時系列を取り直している途中か
+  fetching: boolean;
+  // focusRequestId の確認の枠。時系列に無ければ空
+  focusTarget: RefObject<HTMLDivElement>;
+  children: ReactNode;
+} & FocusRequest;
+
 // 時系列をスクロールする欄。項目が増えたらいちばん下を見せる。
 // 入力欄が伸びて欄が縮んだときは、いちばん下を見ていたときだけ下端に付いて行く
-function Scroller({ count, children }: { count: number; children: ReactNode }) {
+function Scroller({ items, fetching, focusTarget, focusRequestId, onFocused, dialogOpen, children }: ScrollerProps) {
   const scroller = useRef<HTMLDivElement>(null);
+  const count = items.length;
+  const scrolledCount = useRef(0);
 
+  // 通知の確認へ送るあいだは動かさない。focusRequestId が null に戻っただけでも動かさないよう、件数が変わったときだけにする
   useEffect(() => {
+    if (scrolledCount.current === count) return;
+    scrolledCount.current = count;
     const el = scroller.current;
-    if (el) el.scrollTop = el.scrollHeight;
-  }, [count]);
+    if (el && !focusRequestId) el.scrollTop = el.scrollHeight;
+  }, [count, focusRequestId]);
+
+  // 通知の確認が時系列に出たら、そこまで送る。まだ無ければ、取り直して出るまで待つ。
+  // 取り直しの途中(キャッシュを出しているあいだ)は送らない。先に指定を捨てると、取り直しで増えた分を見ていちばん下へ飛ぶ
+  useEffect(() => {
+    const el = focusTarget.current;
+    if (!focusRequestId || !el || fetching) return;
+    el.scrollIntoView({ block: "center" });
+    // ダイアログの裏へフォーカスを移すと、ダイアログが引き戻すときに入力欄の文をまるごと選び、続きを打つと消えてしまう
+    if (!dialogOpen) el.focus({ preventScroll: true });
+    onFocused?.();
+  }, [focusRequestId, onFocused, dialogOpen, items, fetching, focusTarget]);
 
   useEffect(() => {
     const el = scroller.current;
@@ -148,7 +189,24 @@ function Inset({ children }: { children: ReactNode }) {
   return <div className="ml-[38px]">{children}</div>;
 }
 
-function TimelineItem({ agent, item }: { agent: AgentView; item: ItemView }) {
+// 返事を求める項目(許可確認と質問)を包む枠。通知から開いたときにフォーカスを置く。
+// data-request は、入力欄(Composer)がここからフォーカスを奪わないための目印
+function Request({ focusRef, children }: { focusRef?: Ref<HTMLDivElement>; children: ReactNode }) {
+  return (
+    <Inset>
+      <div
+        ref={focusRef}
+        tabIndex={-1}
+        data-request=""
+        className="rounded-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-ink"
+      >
+        {children}
+      </div>
+    </Inset>
+  );
+}
+
+function TimelineItem({ agent, item, focusRef }: { agent: AgentView; item: ItemView; focusRef?: Ref<HTMLDivElement> }) {
   switch (item.kind) {
     case "message": {
       // アプリからの知らせは人の発言でないので、吹き出しにせず案内で出す
@@ -189,15 +247,15 @@ function TimelineItem({ agent, item }: { agent: AgentView; item: ItemView }) {
       );
     case "permission":
       return (
-        <Inset>
+        <Request focusRef={focusRef}>
           <PermissionCard agentId={agent.id} item={item} />
-        </Inset>
+        </Request>
       );
     case "question":
       return (
-        <Inset>
+        <Request focusRef={focusRef}>
           <QuestionCard agentId={agent.id} item={item} />
-        </Inset>
+        </Request>
       );
     case "error":
       return (

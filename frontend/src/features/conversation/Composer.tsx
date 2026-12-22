@@ -24,9 +24,9 @@ const round =
 // 閉じたダイアログは、元のボタンへフォーカスを戻す。それが済んでから移す
 const focusDelay = 80;
 
-// ほかの入力欄を使っているときと、ダイアログを開いているあいだは、フォーカスを奪わない
+// ほかの入力欄を使っているときと、通知から開いた確認にフォーカスがあるとき、ダイアログを開いているあいだは、フォーカスを奪わない
 function canTakeFocus(): boolean {
-  return !document.activeElement?.matches("input, textarea") && document.querySelector('[role="dialog"]') === null;
+  return !document.activeElement?.matches("input, textarea, [data-request]") && document.querySelector('[role="dialog"]') === null;
 }
 
 // 会話の入力欄。Enter で改行、⌘Enter で送信。作業中・返事待ちでも送れる

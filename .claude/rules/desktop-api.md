@@ -19,7 +19,7 @@ paths:
 
 ### サービスのメソッド
 
-- `desktop.Service` が画面から呼べるメソッドを持つ。メソッドは `service.go`、画面向けの型と変換は `views.go`、エラーの変換は `errors.go`、イベントの発行は `publisher.go`、エージェントの起動の組み立ては `spec.go` に置く。
+- `desktop.Service` が画面から呼べるメソッドを持つ。メソッドは `service.go`、画面向けの型と変換は `views.go`、エラーの変換は `errors.go`、イベントの発行は `publisher.go`、macOS の通知と Dock のバッジは `notifier.go`、エージェントの起動の組み立ては `spec.go` に置く。
 - メソッドは薄く保つ: 画面から来た `string` を `NewXxx` / `ParseID` で値オブジェクトにする(検証エラーはそのまま返す)→ app を呼ぶ → 画面向けの型(`TaskView` 等)に詰める。業務判定を書かない。
 - 引数と戻り値は画面向けの型と `string` / `bool` / `int` / `[]string` にする。domain と app の型をバインディングに出さない。
 - エラーは `return ..., err` で返すだけ。`code` への変換は `MarshalError` に任せる。
@@ -39,7 +39,8 @@ paths:
 
 ### Wails のイベント
 
-- app の出来事の通知は `desktop.Publisher`(`app.Publisher` の実装)だけが出す。`AgentEventAppended` → `agent:event` に `{agentId, kind}`、`AgentStatusChanged` → `agent:status` に `{agentId, status}`、`TaskChanged`(`ws_spawn` でエージェントが増えた、表示名が変わった)→ `task:changed` に `{taskId}`(画面はツリーを取り直す)。
+- 記録や状態の変化は `desktop.Publisher`(`app.Publisher` の実装)だけが画面に送る。`AgentEventAppended` → `agent:event` に `{agentId, kind}`、`AgentStatusChanged` → `agent:status` に `{agentId, status}`、`TaskChanged`(`ws_spawn` でエージェントが増えた、表示名が変わった)→ `task:changed` に `{taskId}`(画面はツリーを取り直す)。
+- macOS の通知が押されたら、窓を前面に出してから `attention:open` に `{taskId, agentId, requestId}`(`desktop.RequestData`)を載せて送る(`main.go` が `desktop.NewNotifier` に渡す関数)。画面はその確認の位置を開く。
 - 窓の出来事の `window:covered` は `main.go` が出す。中身は、全画面で macOS の帯が画面の上端を隠す高さ(px の数値。隠れていなければ 0)。
 - app の出来事のイベントには ID と種類だけを載せ、中身は載せない。画面はクエリを無効化して取り直す(時系列の組み立てを Go の `timeline.Build` の 1 か所に保つため)。
 

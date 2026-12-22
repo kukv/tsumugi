@@ -296,6 +296,154 @@ func TestPermissionFlow(t *testing.T) {
 	}
 }
 
+// resolvedEvents は、保存した記録と発行した記録のうち、requestID の permission_resolved をそれぞれ返す。
+func (e *env) resolvedEvents(t *testing.T, requestID string) (saved, published []timeline.Event) {
+	t.Helper()
+	for _, ev := range e.events(t) {
+		if ev.Kind.IsPermissionResolved() && ev.RequestID == requestID {
+			saved = append(saved, ev)
+		}
+	}
+	for _, ev := range e.rec.Events() {
+		if a, ok := ev.(app.AgentEventAppended); ok && a.Event.Kind.IsPermissionResolved() && a.Event.RequestID == requestID {
+			published = append(published, a.Event)
+		}
+	}
+	return saved, published
+}
+
+func cancelEvent(requestID string) timeline.Event {
+	return timeline.Event{Kind: timeline.KindPermissionResolved, At: now, RequestID: requestID, Outcome: timeline.OutcomeExpired}
+}
+
+func TestCancelledPermissionExpires(t *testing.T) {
+	e := newEnv(t, "")
+	e.send(t, "push")
+	p := e.cli.Last()
+	p.Emit(permissionEvent("r1"))
+	e.waitStatus(t, agent.StatusWaiting)
+	p.Emit(cancelEvent("r1"))
+	p.Emit(cancelEvent("r1")) // 2 回目は記録しない
+	p.Emit(timeline.Event{Kind: timeline.KindTurnEnd, At: now})
+	e.waitStatus(t, agent.StatusIdle)
+
+	if it := e.permissionItem(t, "r1"); !it.Permission.IsExpired() {
+		t.Fatalf("permission = %s", it.Permission)
+	}
+	saved, published := e.resolvedEvents(t, "r1")
+	if len(saved) != 1 || !saved[0].Outcome.IsExpired() || len(published) != 1 {
+		t.Fatalf("saved = %+v, published = %+v", saved, published)
+	}
+	if err := e.m.RespondPermission(context.Background(), e.id, "r1", true); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("respond after cancel: err = %v", err)
+	}
+	if resp := p.Responses(); len(resp) != 0 {
+		t.Fatalf("responses = %+v", resp)
+	}
+}
+
+// 答えたのとすれ違って取り下げが届いても、答えた結果を残し、二重に記録しない。
+func TestCancelAfterAnswerIsIgnored(t *testing.T) {
+	e := newEnv(t, "")
+	e.send(t, "push")
+	p := e.cli.Last()
+	p.Emit(permissionEvent("r1"))
+	e.waitStatus(t, agent.StatusWaiting)
+	if err := e.m.RespondPermission(context.Background(), e.id, "r1", true); err != nil {
+		t.Fatal(err)
+	}
+	p.Emit(cancelEvent("r1"))
+	p.Emit(timeline.Event{Kind: timeline.KindTurnEnd, At: now})
+	e.waitStatus(t, agent.StatusIdle)
+
+	saved, published := e.resolvedEvents(t, "r1")
+	if len(saved) != 1 || !saved[0].Outcome.IsAllow() || len(published) != 1 {
+		t.Fatalf("saved = %+v, published = %+v", saved, published)
+	}
+}
+
+// 取り下げを保存できなかったら発行もせず、待ちに残す。プロセスが終わったときに無効として記録される。
+func TestCancelStaysPendingWhenSaveFails(t *testing.T) {
+	e := newEnv(t, "")
+	e.send(t, "push")
+	p := e.cli.Last()
+	p.Emit(permissionEvent("r1"))
+	e.waitStatus(t, agent.StatusWaiting)
+
+	e.tl.FailAppend(errors.New("disk full"))
+	p.Emit(cancelEvent("r1"))
+	waitFor(t, "append rejected", func() bool { return e.tl.Rejected() == 1 })
+	if it := e.permissionItem(t, "r1"); !it.Permission.IsPending() {
+		t.Fatalf("permission = %s", it.Permission)
+	}
+	if _, published := e.resolvedEvents(t, "r1"); len(published) != 0 {
+		t.Fatalf("published = %+v", published)
+	}
+
+	e.tl.FailAppend(nil)
+	p.Close()
+	e.waitStatus(t, agent.StatusStopped)
+	saved, published := e.resolvedEvents(t, "r1")
+	if len(saved) != 1 || !saved[0].Outcome.IsExpired() || len(published) != 1 {
+		t.Fatalf("saved = %+v, published = %+v", saved, published)
+	}
+}
+
+func TestStaysWaitingWhileAnotherIsPending(t *testing.T) {
+	e := newEnv(t, "")
+	e.send(t, "read")
+	p := e.cli.Last()
+	p.Emit(permissionEvent("r1"))
+	p.Emit(permissionEvent("r2"))
+	waitFor(t, "r2 saved", func() bool { return len(e.events(t)) == 3 })
+
+	if err := e.m.RespondPermission(context.Background(), e.id, "r1", true); err != nil {
+		t.Fatal(err)
+	}
+	if st := e.m.Status(e.id); !st.IsWaiting() {
+		t.Fatalf("after r1: status = %s", st)
+	}
+	// 答えた道具の結果が届いても、r2 の返事待ちは消えない
+	p.Emit(timeline.Event{Kind: timeline.KindToolResult, At: now, ToolUseID: "t1", Output: "ok"})
+	waitFor(t, "tool_result saved", func() bool { return len(e.events(t)) == 5 })
+	if st := e.m.Status(e.id); !st.IsWaiting() {
+		t.Fatalf("after tool_result: status = %s", st)
+	}
+
+	if err := e.m.RespondPermission(context.Background(), e.id, "r2", true); err != nil {
+		t.Fatal(err)
+	}
+	if st := e.m.Status(e.id); !st.IsWorking() {
+		t.Fatalf("after r2: status = %s", st)
+	}
+}
+
+// 確認が残ったままターンが終わっても、返事待ちの印を消さない(件数と通知には残っているため)。
+func TestTurnEndKeepsWaitingWhilePending(t *testing.T) {
+	e := newEnv(t, "")
+	e.send(t, "push")
+	p := e.cli.Last()
+	p.Emit(permissionEvent("r1"))
+	p.Emit(timeline.Event{Kind: timeline.KindTurnEnd, At: now})
+	waitFor(t, "turn_end saved", func() bool { return len(e.events(t)) == 3 })
+	if st := e.m.Status(e.id); !st.IsWaiting() {
+		t.Fatalf("after turn_end: status = %s", st)
+	}
+
+	// 次の指示を送っても、確認に答えるまでは返事待ちのまま
+	e.send(t, "続けて")
+	if st := e.m.Status(e.id); !st.IsWaiting() {
+		t.Fatalf("after send: status = %s", st)
+	}
+
+	if err := e.m.RespondPermission(context.Background(), e.id, "r1", true); err != nil {
+		t.Fatal(err)
+	}
+	if st := e.m.Status(e.id); !st.IsWorking() {
+		t.Fatalf("after r1: status = %s", st)
+	}
+}
+
 func TestRespondUnknownRequest(t *testing.T) {
 	e := newEnv(t, "")
 	e.send(t, "hello")

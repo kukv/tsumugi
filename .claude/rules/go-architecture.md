@@ -79,7 +79,9 @@ wsproto(ソケットの JSON の形と `Call`)← wsapi と ws の MCP サーバ
 | `orchestration.Spawner` | `app/task`(`task.Service`) |
 | `orchestration.Sessions` | `app/session`(`session.Manager`) |
 | `wsapi.Handler` | `app/orchestration`(`orchestration.Service`) |
-| `app.Publisher` | `desktop.Publisher` |
+| `attention.Notifier` / `attention.Badge` | `desktop`(`desktop.Notifier` / `desktop.DockBadge`。Wails の通知と Dock のサービスを使う) |
+| `attention.Tasks` | `infra/filestore`(`Store.Tasks()`) |
+| `app.Publisher` | `desktop.Publisher` と `app/attention`(`attention.Watcher`)。`main.go` が `app.Publishers` で並べて `session.Manager` に渡す |
 
 - 同梱プラグインの設置(`plugin.Install`)、ログインシェルの環境変数の取り込み(`shellenv.Import`)、CLI の版の確認(`claude.CheckVersion`)は起動時に `main.go` が直接呼ぶ。interface は置かない。
 - JSON の形(非公開の `xxxRow`)は `infra/filestore` に閉じ込め、読むときに `NewXxx` / `ParseXxx` で検証してドメインの型に戻す。`app` / `desktop` に `xxxRow` を出さない。
@@ -116,8 +118,8 @@ if err := m.timeline.Append(ctx, id, ev); err != nil {
     return err
 }
 m.pub.Publish(app.AgentEventAppended{Agent: id, Event: ev})
-// 遷移の規則は domain の Status.Next に任せる
-if next := cur.Next(ev.Kind); next != cur {
+// 遷移の規則は domain の Status.Next に任せる(pending は、返事待ちの確認がまだ残っているか)
+if next := cur.Next(ev.Kind, pending); next != cur {
     m.pub.Publish(app.AgentStatusChanged{Agent: id, Status: next})
 }
 ```

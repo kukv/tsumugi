@@ -90,6 +90,11 @@ type controlLine struct {
 	} `json:"request"`
 }
 
+// cancelLine は CLI が can_use_tool を取り下げた行(返事を待っているあいだに中断したときなど)。
+type cancelLine struct {
+	RequestID string `json:"request_id"`
+}
+
 type block struct {
 	Type      string          `json:"type"`
 	Text      string          `json:"text"`
@@ -139,6 +144,10 @@ func ParseLine(raw []byte) ([]timeline.Event, error) {
 		if l.Request.Subtype == "can_use_tool" {
 			return []timeline.Event{{Kind: timeline.KindPermission, At: at, RequestID: l.RequestID, ToolName: l.Request.ToolName, Input: l.Request.Input}}, nil
 		}
+	case "control_cancel_request":
+		var l cancelLine
+		_ = json.Unmarshal(raw, &l)
+		return []timeline.Event{{Kind: timeline.KindPermissionResolved, At: at, RequestID: l.RequestID, Outcome: timeline.OutcomeExpired}}, nil
 	}
 	return nil, nil
 }
