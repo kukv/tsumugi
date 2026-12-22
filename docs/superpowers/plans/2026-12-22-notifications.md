@@ -29,10 +29,10 @@
 - **「今まさに見ている」**: アプリの窓が前面（キーウィンドウ）で、かつその会話を選んでいること。どちらかが欠ければ通知を出す。見ていて通知を出さなかった確認は、あとで会話を離れても通知しない（バッジには残る）。
 - **通知の文面**: 題は `<タスク名> / <名前>`（オーケストレーターは「オーケストレーター」）。本文は、許可確認なら「<道具の名前> の実行の許可を求めています」、質問なら「質問があります: <1 つ目の質問の文>」。コマンドの中身は出さない（画面に出しっぱなしになり、秘密の値が混ざりうるため。中身は押して開いた会話で読む）。音は macOS の既定。
 - **通知を消すとき**: 返事をしたか、確認が無効になったとき。アプリの終了時と起動時には、残っている通知を全部消す（プロセスが止まると確認は無効になる。6.9 節）。
-- **通知の許可**: 起動時に 1 回、macOS に求める（返事を待つあいだ、ほかの処理は止めない）。断られたら通知は出さず、ログに残すだけにする。バッジとツリーの印は動く。（追記: 許可が無いときにバッジが見えるかは確かめていない。Task 1 の結果を参照。）
+- **通知の許可**: 起動時に 1 回、macOS に求める（返事を待つあいだ、ほかの処理は止めない）。断られたら通知は出さず、ログに残すだけにする。バッジとツリーの印は動く。（追記: 許可が無いときにバッジが見えるかは確かめていない。Task 1 の結果を参照。）（追記: 断られたという結果はログに残すだけで、通知はその後も送るように変えた。あとから許可されることがあるため。）
 - **通知が使えないとき**: Wails のサービスとしては登録しない。登録すると、起動の失敗（バンドル ID の無い実行など）でアプリ全体が起動しなくなるため（`application.go` の `startupService`）。`desktop.Notifier` が自分で `ServiceStartup` を呼び、失敗したら以後の呼び出しを何もしないものにする。バインディングにも出ない。
 - **止まらないこと**: `Publish` は `session.Manager` の mutex の中で呼ばれるので、Wails も保存先も呼ばない。バッジの設定は Wails がメインスレッドを `dispatch_sync` で待つので、必ず Watcher の goroutine から呼ぶ。終了時の `Close` はメインスレッドで呼ばれるため、goroutine の終わりを 1 秒までしか待たない（`desktop.Publisher.Close` と同じ）。
-- **押したとき**: 窓を出して前面にし、Wails のイベント `attention:open` に `{taskId, agentId, requestId}` を載せる。画面はその会話を選び、確認のカードを中央まで送る。ダイアログを開いていても閉じない（書きかけを失わないため。後ろの会話だけが変わる）。
+- **押したとき**: 窓を出して前面にし、Wails のイベント `attention:open` に `{taskId, agentId, requestId}` を載せる。画面はその会話を選び、確認のカードを中央まで送る。ダイアログを開いていても閉じない（書きかけを失わないため。後ろの会話だけが変わる）。（追記: ダイアログを開いているあいだは、カードまで送るだけでフォーカスは移さない。「新しいタスク」のワークスペースも、開いたときのまま変えない。）
 
 ## Global Constraints
 
@@ -85,9 +85,9 @@
 **Interfaces:**
 - Produces:
   - `control_cancel_request` の行 → `timeline.Event{Kind: KindPermissionResolved, RequestID: <request_id>, Outcome: OutcomeExpired}`
-  - `func (s Status) Next(k timeline.Kind, pending bool) Status`: `pending` は「この記録のあとも返事待ちの確認が残っているか」。今の規則で working になるとき、`pending` なら waiting にする。idle と stopped、terminal は `pending` に左右されない。
+  - `func (s Status) Next(k timeline.Kind, pending bool) Status`: `pending` は「この記録のあとも返事待ちの確認が残っているか」。今の規則で working になるとき、`pending` なら waiting にする。idle と stopped、terminal は `pending` に左右されない。（追記: `turn_end` も、`pending` なら idle ではなく waiting にするように変えた。idle にすると、件数に入っている確認があるのに「返事待ち」の印が消えるため。「止める」を押したときは、確認の取り下げがターンの終わりより先に届くので idle になる。）
   - `Manager.handle` は、プロセスから届いた `KindPermissionResolved` で待ちを外す。待っていない ID なら保存も発行もしない（答えたのとすれ違ったとき、二重に記録しないため）。
-  - `Manager.advance` は今の動きのまま（`Next(KindMessage, false)`）。
+  - `Manager.advance` は今の動きのまま（`Next(KindMessage, false)`）。（追記: 上の変更に合わせて `Next(KindMessage, <待ちが残っているか>)` にした。）
 
 - [ ] **Step 1: 失敗するテストを書く**
 
@@ -99,7 +99,7 @@
 // waiting + permission_resolved + pending=true  → waiting
 // waiting + tool_result         + pending=true  → waiting
 // waiting + permission_resolved + pending=false → working
-// waiting + turn_end            + pending=true  → idle
+// waiting + turn_end            + pending=true  → idle（追記: waiting に変えた）
 
 func TestCancelledPermissionExpires(t *testing.T) {
 	e := newEnv(t, "")
