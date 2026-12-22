@@ -137,6 +137,12 @@ export const sampleTree: WorkspaceView[] = [
   },
 ];
 
+// ワークスペースが 7 つ。アイコンは 5 つまでなので「…」が出る。home-lab と task-mgmt 以外はタスクが無い
+export const sampleManyWorkspaces: WorkspaceView[] = [
+  ...sampleTree,
+  ...["dotfiles", "blog", "infra", "sandbox", "notes"].map((name) => ({ name, repos: [], tasks: [] })),
+];
+
 export const sampleGhqRepos: string[] = [
   "github.com/kukv/br-cluster",
   "github.com/kukv/relaydesk",
