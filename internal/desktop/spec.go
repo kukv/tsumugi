@@ -99,8 +99,11 @@ func Spec(t task.Task, a agent.Agent, pluginDir, socket fspath.Abs, selfBin stri
 // rolePrompt は --append-system-prompt で渡すエージェントの役割の指示(初版)。
 // オーケストレーターのいるタスクでだけ、報告の送り方を足す(ソロには ws_msg を案内しない)。
 func rolePrompt(t task.Task, a agent.Agent) string {
-	p := fmt.Sprintf("あなたはタスク『%s』のエージェント %s です。担当は worktree `%s` とブランチ `%s` だけです。作業を始める前に `tsumugi:agent-rules` スキルを使ってください。",
-		t.Name, a.Name, a.Worktree, a.Branch)
+	p := fmt.Sprintf("あなたはタスク『%s』のエージェント %s です。担当は worktree `%s` とブランチ `%s` だけです。", t.Name, a.Name, a.Worktree, a.Branch)
+	if a.Branch.IsZero() {
+		p = fmt.Sprintf("あなたはタスク『%s』のエージェント %s です。担当は worktree `%s` だけです。ブランチはまだありません。コードを変える前に、内容に合う名前を付けて `ws_branch` を呼んでください。", t.Name, a.Name, a.Worktree)
+	}
+	p += "作業を始める前に `tsumugi:agent-rules` スキルを使ってください。"
 	if t.IsOrchestrated() {
 		p += "指示はオーケストレーターから届きます。報告と質問は `ws_msg`（宛先 `orchestrator`）で送ってください。"
 	}

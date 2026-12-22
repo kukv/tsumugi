@@ -397,13 +397,16 @@ func TestRejectsEmptyText(t *testing.T) {
 
 // ws_ls と昇格の引き継ぎが使う一覧の文。1 体 1 行で、エージェントがいなければそう書く。
 func TestMembersText(t *testing.T) {
-	br, zt := newAgent("br-cluster"), newAgent("zitadel-tf")
+	br, zt, app := newAgent("br-cluster"), newAgent("zitadel-tf"), newAgent("app")
+	app.Branch = branch.Name{}
 	got := orchestration.MembersText([]orchestration.Member{
 		{Agent: br, Status: agent.StatusWorking},
 		{Agent: zt, Status: agent.StatusIdle},
+		{Agent: app, Status: agent.StatusIdle},
 	})
 	want := "br-cluster: リポ github.com/kukv/br-cluster、ブランチ fix-login、状態 working\n" +
-		"zitadel-tf: リポ github.com/kukv/zitadel-tf、ブランチ fix-login、状態 idle"
+		"zitadel-tf: リポ github.com/kukv/zitadel-tf、ブランチ fix-login、状態 idle\n" +
+		"app: リポ github.com/kukv/app、ブランチなし、状態 idle"
 	if got != want {
 		t.Fatalf("text = %q, want %q", got, want)
 	}

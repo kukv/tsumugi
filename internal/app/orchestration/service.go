@@ -60,7 +60,11 @@ func MembersText(ms []Member) string {
 	}
 	lines := make([]string, 0, len(ms))
 	for _, m := range ms {
-		lines = append(lines, fmt.Sprintf("%s: リポ %s、ブランチ %s、状態 %s", m.Agent.Name, m.Agent.Repo, m.Agent.Branch, m.Status))
+		br := "ブランチなし"
+		if !m.Agent.Branch.IsZero() {
+			br = "ブランチ " + m.Agent.Branch.String()
+		}
+		lines = append(lines, fmt.Sprintf("%s: リポ %s、%s、状態 %s", m.Agent.Name, m.Agent.Repo, br, m.Status))
 	}
 	return strings.Join(lines, "\n")
 }

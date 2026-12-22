@@ -190,6 +190,28 @@ func TestSpecSoloUnchanged(t *testing.T) {
 	}
 }
 
+// ブランチを切る前のエージェントには、ブランチ名の代わりに ws_branch を案内する。
+func TestSpecSoloWithoutBranch(t *testing.T) {
+	tk, a := soloTask()
+	a.Branch = branch.Name{}
+	tk.Agents = []agent.Agent{a}
+	plugin := must(fspath.NewAbs("/support/claude-plugin"))
+	want := "あなたはタスク『feature/login』のエージェント tsumugi です。担当は worktree `/ws/alpha/tasks/feature-login/tsumugi` だけです。ブランチはまだありません。コードを変える前に、内容に合う名前を付けて `ws_branch` を呼んでください。作業を始める前に `tsumugi:agent-rules` スキルを使ってください。"
+	if got := Spec(tk, a, plugin, socket, "/bin/tsumugi").SystemPrompt; got != want {
+		t.Errorf("system prompt = %q\nwant %q", got, want)
+	}
+
+	// 切る前に昇格したら、報告の送り方も足す
+	promoted, err := tk.Promote(agent.NewOrchestrator(agent.NewID(), tk.Dir), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want += "指示はオーケストレーターから届きます。報告と質問は `ws_msg`（宛先 `orchestrator`）で送ってください。"
+	if got := Spec(promoted, a, plugin, socket, "/bin/tsumugi").SystemPrompt; got != want {
+		t.Errorf("昇格したタスク: system prompt = %q\nwant %q", got, want)
+	}
+}
+
 // 昇格したタスクの Spec: オーケストレーターの許可に、ソロだったエージェントの worktree と足したリポが入り(重ならない)、
 // ソロだったエージェントは、オーケストレーターのいるタスクのエージェントとして起動し直せる。
 func TestSpecPromotedTask(t *testing.T) {
