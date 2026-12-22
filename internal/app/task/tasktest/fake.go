@@ -148,7 +148,7 @@ type Call struct {
 	Method  string
 	RepoDir fspath.Abs
 	Path    fspath.Abs  // worktree のパス
-	Branch  branch.Name // BranchExists・SwitchCreate・DeleteBranchIfMerged のブランチ、AddDetachedWorktree・Detach の base
+	Branch  branch.Name // BranchExists・SwitchCreate・UndoSwitchCreate・DeleteBranchIfMerged のブランチ、AddDetachedWorktree・Detach の base
 	Force   bool        // RemoveWorktree の force
 }
 
@@ -282,6 +282,21 @@ func (g *Git) SwitchCreate(_ context.Context, worktree fspath.Abs, b branch.Name
 	}
 	g.Branches[ref] = true
 	g.heads[worktree] = ref
+	return nil
+}
+
+// UndoSwitchCreate は本物の git と同じく、worktree が b にいなければ失敗する。
+func (g *Git) UndoSwitchCreate(_ context.Context, worktree fspath.Abs, b branch.Name) error {
+	if err := g.record(Call{Method: "UndoSwitchCreate", Path: worktree, Branch: b}); err != nil {
+		return err
+	}
+	g.init()
+	h, ok := g.heads[worktree]
+	if !ok || h.Branch != b {
+		return fmt.Errorf("tasktest: worktree %s は %s にいない", worktree, b)
+	}
+	delete(g.Branches, h)
+	g.heads[worktree] = Ref{RepoDir: h.RepoDir}
 	return nil
 }
 

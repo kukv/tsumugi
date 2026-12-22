@@ -57,16 +57,9 @@ func (s *Service) CutBranch(ctx context.Context, id task.ID, caller agent.ID, pr
 		return branch.Name{}, err
 	}
 	if _, err := s.d.Tasks.Update(ctx, id, func(cur task.Task) (task.Task, error) { return cur.GiveBranch(caller, name) }); err != nil {
-		return branch.Name{}, errors.Join(err, s.undoCut(context.WithoutCancel(ctx), a, name))
+		// エージェントが使っている worktree なので、コミットとファイルを動かさずに、切ったブランチだけを取り消す
+		return branch.Name{}, errors.Join(err, s.d.Git.UndoSwitchCreate(context.WithoutCancel(ctx), a.Worktree, name))
 	}
 	s.d.Publisher.Publish(app.TaskChanged{Task: id})
 	return name, nil
-}
-
-// undoCut は a の worktree を origin/<base> の detached に戻し、切ったばかりのブランチ b を消す(同じ名前でやり直せるように)。
-// 作業は失わない: 未コミットの変更とぶつかれば Detach が失敗して何も変えず、コミットがあれば DeleteBranchIfMerged がブランチを残す。
-func (s *Service) undoCut(ctx context.Context, a agent.Agent, b branch.Name) error {
-	err := s.d.Git.Detach(ctx, a.Worktree, a.Base)
-	_, derr := s.d.Git.DeleteBranchIfMerged(ctx, a.RepoDir, b, a.Base)
-	return errors.Join(err, derr)
 }

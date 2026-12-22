@@ -163,16 +163,13 @@ func TestCutBranchRollsBackOnSaveFailure(t *testing.T) {
 	if _, err := e.svc.CutBranch(context.Background(), tk.ID, id, br); !errors.Is(err, e.tasks.UpdateErr) {
 		t.Fatalf("err = %v", err)
 	}
-	// worktree は消さず、detached に戻してから、作ったブランチだけを消す
-	want := []string{"BranchExists", "SwitchCreate", "Detach", "DeleteBranchIfMerged"}
+	// エージェントが使っている worktree なので、origin/<base> に戻す Detach は使わない
+	want := []string{"BranchExists", "SwitchCreate", "UndoSwitchCreate"}
 	if !slices.Equal(e.git.Methods(), want) {
 		t.Fatalf("calls = %v, want %v", e.git.Methods(), want)
 	}
-	if d := e.git.Calls[2]; d.Path != abs(soloWorktree) || d.Branch.String() != "main" {
-		t.Fatalf("Detach = %+v", d)
-	}
-	if del := e.git.Calls[3]; del.RepoDir != abs(soloRepoDir) || del.Branch != br {
-		t.Fatalf("DeleteBranchIfMerged = %+v", del)
+	if undo := e.git.Calls[2]; undo.Path != abs(soloWorktree) || undo.Branch != br {
+		t.Fatalf("UndoSwitchCreate = %+v", undo)
 	}
 	if !taskBranch(t, e, tk.ID).IsZero() || len(e.pub.Events()) != 0 {
 		t.Fatalf("branch=%q events=%v", taskBranch(t, e, tk.ID), e.pub.Events())

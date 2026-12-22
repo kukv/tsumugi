@@ -267,28 +267,81 @@ func TestSwitchCreateKeepsUncommitted(t *testing.T) {
 	}
 }
 
-// ブランチを切ったあとの保存に失敗して取り消すとき、未コミットの変更もコミットも失わない。
+// ブランチを切ったあとの保存に失敗して取り消すとき、HEAD も中身も動かさず、同じ名前でやり直せる。
 func TestUndoSwitchCreateKeepsWork(t *testing.T) {
+	for title, moveBase := range map[string]bool{
+		"origin/<base> はそのまま":             false,
+		"origin/<base> が進み、未コミットの変更とぶつかる": true,
+	} {
+		t.Run(title, func(t *testing.T) {
+			_, clone := newOriginAndClone(t)
+			g := New()
+			ctx := context.Background()
+			wt := dirtyDetachedWorktree(t, g, clone)
+			br := name(t, "align-url")
+			commitFile(t, wt.String(), "committed.txt")
+			if moveBase {
+				if err := os.WriteFile(filepath.Join(clone.String(), "README"), []byte("origin の変更"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				gitT(t, clone.String(), "commit", "-am", "move")
+				gitT(t, clone.String(), "push", "origin", "main")
+			}
+			commit := gitT(t, wt.String(), "rev-parse", "HEAD")
+			status := gitT(t, wt.String(), "status", "--porcelain")
+			if err := g.SwitchCreate(ctx, wt, br); err != nil {
+				t.Fatal(err)
+			}
+
+			if err := g.UndoSwitchCreate(ctx, wt, br); err != nil {
+				t.Fatal(err)
+			}
+			if got := gitT(t, wt.String(), "rev-parse", "HEAD"); got != commit {
+				t.Errorf("HEAD = %s, want %s", got, commit)
+			}
+			if got := gitT(t, wt.String(), "branch", "--show-current"); got != "" {
+				t.Errorf("detached のはずが %q", got)
+			}
+			if got := gitT(t, wt.String(), "status", "--porcelain"); got != status {
+				t.Errorf("status = %q, want %q", got, status)
+			}
+			requireUncommittedKept(t, wt)
+			if _, err := os.Stat(filepath.Join(wt.String(), "committed.txt")); err != nil {
+				t.Errorf("コミットしたファイルが消えた: %v", err)
+			}
+			if exists, err := g.BranchExists(ctx, clone, br); err != nil || exists {
+				t.Errorf("BranchExists = %v, %v", exists, err)
+			}
+			if err := g.SwitchCreate(ctx, wt, br); err != nil {
+				t.Errorf("作り直し: %v", err)
+			}
+		})
+	}
+}
+
+// worktree が思っているブランチにいなければ、何も変えない。
+func TestUndoSwitchCreateOnOtherBranch(t *testing.T) {
 	_, clone := newOriginAndClone(t)
 	g := New()
 	ctx := context.Background()
 	wt := dirtyDetachedWorktree(t, g, clone)
-	br, base := name(t, "align-url"), name(t, "main")
-	commitFile(t, wt.String(), "committed.txt")
-	commit := gitT(t, wt.String(), "rev-parse", "HEAD")
-	if err := g.SwitchCreate(ctx, wt, br); err != nil {
-		t.Fatal(err)
-	}
+	br, other := name(t, "align-url"), name(t, "other")
+	gitT(t, clone.String(), "branch", br.String())
 
-	if err := g.Detach(ctx, wt, base); err != nil {
+	if err := g.UndoSwitchCreate(ctx, wt, br); err == nil {
+		t.Error("detached なのにエラーにならない")
+	}
+	if err := g.SwitchCreate(ctx, wt, other); err != nil {
 		t.Fatal(err)
 	}
-	if deleted, err := g.DeleteBranchIfMerged(ctx, clone, br, base); err != nil || deleted {
-		t.Fatalf("取り込んでいないコミットのあるブランチを消した: %v, %v", deleted, err)
+	if err := g.UndoSwitchCreate(ctx, wt, br); err == nil {
+		t.Error("別のブランチにいるのにエラーにならない")
 	}
-	requireUncommittedKept(t, wt)
-	if got := gitT(t, clone.String(), "rev-parse", "refs/heads/align-url"); got != commit {
-		t.Errorf("align-url = %s, want %s", got, commit)
+	if got := gitT(t, wt.String(), "branch", "--show-current"); got != other.String() {
+		t.Errorf("ブランチ = %q", got)
+	}
+	if exists, err := g.BranchExists(ctx, clone, br); err != nil || !exists {
+		t.Errorf("align-url を消した: %v, %v", exists, err)
 	}
 }
 
