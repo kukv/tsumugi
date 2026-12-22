@@ -69,6 +69,17 @@ test("返事待ちが無ければ、オーケストレーターの状態を出�
   expect(rowsOf("コールバックを揃える")).toEqual(["コールバックを揃える 指揮 待機中"]);
 });
 
+test.each([
+  ["working", "text-working"],
+  ["waiting", "text-waiting"],
+  ["idle", "text-idle"],
+])("指揮の印の色は、エージェントでなく指揮の状態に従う(%s)", (status, color) => {
+  const agents = [{ ...sampleOrchestrator, status }, ...sampleTeamTask.agents.slice(1)];
+  renderSidebar({ workspace: withTasks({ ...sampleTeamTask, agents }) });
+  const glyph = screen.getByRole("button", { name: /^コールバックを揃える 指揮/ }).querySelector("svg");
+  expect(glyph?.classList.contains(color)).toBe(true);
+});
+
 test("ソロのタスクは状態だけを添えた 1 行で、押すと唯一のエージェントを選ぶ", async () => {
   const user = userEvent.setup();
   const { onSelect } = renderSidebar();

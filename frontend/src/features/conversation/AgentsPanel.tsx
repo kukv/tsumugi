@@ -116,11 +116,13 @@ export function AgentsPanel({
   onOpen: (agent: AgentView) => void;
 }) {
   const cards = cardsOf(task, currentAgentId);
+  // 指揮は数えない。指揮が返事待ちになって枚が足されただけで、人が増えたように見せない
+  const count = task.agents.filter((a) => a.role !== "orchestrator").length;
   return (
     <aside aria-label="エージェント" className="flex w-[290px] shrink-0 flex-col overflow-hidden rounded-pane bg-surface shadow-pane">
       <div style={drag} className="flex h-11 shrink-0 items-center gap-2 px-4">
         <h2 className="m-0 text-ui font-semibold text-ink">エージェント</h2>
-        <span className="text-xs text-ink-sub">{cards.length}</span>
+        <span className="text-xs text-ink-sub">{count}</span>
       </div>
       <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-2.5 pt-0.5 pb-3">
         {cards.length === 0 && <p className="m-0 px-1.5 text-xs text-ink-sub">まだいません。指揮に頼むと増えます。</p>}

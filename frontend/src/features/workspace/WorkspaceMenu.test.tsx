@@ -74,6 +74,17 @@ test("6 個以上なら絞り込む欄にフォーカスが入り、打つと名
   expect(within(menu()).getByText("見つかりません")).toBeTruthy();
 });
 
+test("閉じて開き直すと、絞り込みの文字は空に戻る", async () => {
+  const { user } = open(sampleManyWorkspaces.slice(0, 6));
+  await user.keyboard("blog");
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+  await user.click(screen.getByRole("button", { name: "切り替える" }));
+  expect(screen.getByRole("textbox", { name: "絞り込む" })).toHaveProperty("value", "");
+  expect(rows()).toHaveLength(8);
+});
+
 test("行を押すと選び、メニューを閉じる", async () => {
   const { user, onPick } = open(sampleTree);
   await user.click(screen.getByRole("button", { name: /^task-mgmt/ }));

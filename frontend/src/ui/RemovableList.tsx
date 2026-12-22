@@ -65,7 +65,6 @@ export function RemovableList({ label, items, onRemove, disabled }: Props) {
                       if (el) buttons.current.set(item.value, el);
                       else buttons.current.delete(item.value);
                     }}
-                    size="sm"
                     label={`${item.label} を外す`}
                     onClick={() => remove(i)}
                     disabled={disabled}

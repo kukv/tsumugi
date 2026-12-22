@@ -52,7 +52,9 @@ export function SearchList({
   // 直前に選んだ(外した)ことの読み上げ。欄を空にすると結果が消えるので、ここで伝える
   const [picked, setPicked] = useState("");
   const q = query.trim().toLowerCase();
-  const found = q === "" ? [] : options.filter((o) => o.toLowerCase().includes(q)).slice(0, limit);
+  const matched = q === "" ? [] : options.filter((o) => o.toLowerCase().includes(q));
+  const found = matched.slice(0, limit);
+  const more = matched.length > limit;
   const pick = (value: string) => {
     setPicked(selected.includes(value) ? `${value} を外しました` : `${value} を選びました`);
     setQuery("");
@@ -62,9 +64,11 @@ export function SearchList({
   if (q !== "") {
     if (loading) status = "読み込み中";
     else if (error) status = "";
+    else if (more) status = "ほかにもあります。続けて打つと絞り込めます";
     else status = found.length === 0 ? "見つかりません" : `${found.length} 件`;
   }
-  const empty = q !== "" && !loading && !error && found.length === 0;
+  // 見つからないときと切れているときは画面にも出す。ほかは見れば分かるので読み上げだけ
+  const visible = q !== "" && !loading && !error && (found.length === 0 || more);
   return (
     <div className="flex flex-col gap-1.5">
       <label htmlFor={id} className="text-xs font-medium text-ink">
@@ -128,10 +132,14 @@ export function SearchList({
             ))}
           </ul>
         )}
-        {q !== "" && error && <p className="m-0 border-t border-line px-3 py-2 text-xs text-danger">{error}</p>}
+        {q !== "" && error && (
+          <p role="alert" className="m-0 border-t border-line px-3 py-2 text-xs text-danger">
+            {error}
+          </p>
+        )}
         <p
           role="status"
-          className={empty ? "m-0 border-t border-line px-3 py-2 text-xs text-ink-sub" : "sr-only"}
+          className={visible ? "m-0 border-t border-line px-3 py-2 text-xs text-ink-sub" : "sr-only"}
         >
           {status}
         </p>

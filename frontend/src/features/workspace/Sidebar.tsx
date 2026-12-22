@@ -155,10 +155,10 @@ function Row({
         className={cx(
           "flex h-8 w-full items-center gap-2 rounded-control pr-2.5 text-left",
           indent ? "pl-7" : "pl-2",
-          // 選んだ行の明るい地では副文字の比が 4.5:1 を割るので、文字の色まで上げる
+          // 選んだ行と触れている行の明るい地では、副文字の比が 4.5:1 を割るか余裕が無いので、文字の色まで上げる
           selected
             ? "bg-selected font-medium [--color-ink-sub:var(--color-ink)]"
-            : "text-ink/85 group-hover:bg-hover",
+            : "text-ink/85 group-hover:bg-hover group-hover:[--color-ink-sub:var(--color-ink)]",
           focusRing,
         )}
       >

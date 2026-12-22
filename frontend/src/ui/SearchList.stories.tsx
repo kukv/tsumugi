@@ -45,6 +45,12 @@ export const 通常: Story = {};
 
 export const 結果あり: Story = { args: { initial: [repos[1]] }, play: search("kukv") };
 
+// 並べるのは 20 件まで。ほかにもあることを下に出す
+export const 上限を超える: Story = {
+  args: { options: Array.from({ length: 21 }, (_, i) => `github.com/kukv/repo-${i + 1}`) },
+  play: search("repo"),
+};
+
 export const 見つからない: Story = { args: { options: [] }, play: search("kukv") };
 
 export const 読み込み中: Story = { args: { options: [], loading: true }, play: search("kukv") };

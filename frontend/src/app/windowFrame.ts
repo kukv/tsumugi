@@ -33,6 +33,13 @@ export const noopWindow: ConnectWindowFrame = () => () => {};
 export function useWindowFrame(): WindowFrame {
   const { windowFrame } = useApp();
   const [frame, setFrame] = useState<WindowFrame>({ fullscreen: false, covered: 0 });
-  useEffect(() => windowFrame((change) => setFrame((prev) => ({ ...prev, ...change }))), [windowFrame]);
+  useEffect(
+    () =>
+      windowFrame((change) =>
+        // 帯を出したまま全画面を抜けると covered の 0 が届かないことがあるので、ここで戻す
+        setFrame((prev) => ({ ...prev, ...change, ...(change.fullscreen === false && { covered: 0 }) })),
+      ),
+    [windowFrame],
+  );
   return frame;
 }

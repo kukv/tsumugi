@@ -36,6 +36,22 @@ test("窓の形は、届いた分だけを書き換え、画面を外すと購�
   expect(off).toHaveBeenCalledOnce();
 });
 
+test("帯を出したまま全画面を抜けたら、隠れる高さを 0 に戻し、次の全画面へ持ち越さない", () => {
+  let emit: (change: Partial<WindowFrame>) => void = () => {};
+  renderWithApi(<Probe />, {
+    windowFrame: (onChange) => {
+      emit = onChange;
+      return () => {};
+    },
+  });
+  act(() => emit({ fullscreen: true }));
+  act(() => emit({ covered: 60 }));
+  act(() => emit({ fullscreen: false }));
+  expect(screen.getByText("false 0")).toBeTruthy();
+  act(() => emit({ fullscreen: true }));
+  expect(screen.getByText("true 0")).toBeTruthy();
+});
+
 test("connectWailsWindow は、全画面かどうかを窓の大きさが変わるたびに調べ、帯の高さを伝える", async () => {
   let covered: (e: { data: unknown }) => void = () => {};
   const off = vi.fn();

@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
 import { ApiError, type ItemView, type TaskView } from "../../api/client";
 import { useNotice } from "../../app/notice";
-import { fakeApi } from "../../testing/fakeApi";
+import { fakeApi, pending } from "../../testing/fakeApi";
 import { renderWithApi } from "../../testing/render";
 import {
   sampleOrchestratedTask,
@@ -45,16 +45,26 @@ test("オーケストレーターの会話を見ているとき、枚はエー�
   expect(screen.queryByRole("button", { name: /^指揮/ })).toBeNull();
 });
 
-test("許可で respondPermission(agentId, requestId, true) を呼ぶ", async () => {
+test.each([
+  ["許可", true],
+  ["拒否", false],
+])("「%s」で respondPermission(agentId, requestId, %s) を 1 回だけ呼び、会話は開かない", async (name, allow) => {
   const user = userEvent.setup();
-  const respondPermission = vi.fn(async () => {});
-  renderWithApi(<AgentsPanel task={sampleTeamTask} currentAgentId={sampleOrchestrator.id} onOpen={() => {}} />, {
+  // 返事が終わらないあいだに、もう一度押す
+  const respondPermission = vi.fn(pending);
+  const onOpen = vi.fn();
+  renderWithApi(<AgentsPanel task={sampleTeamTask} currentAgentId={sampleOrchestrator.id} onOpen={onOpen} />, {
     api: fakeApi({ respondPermission }),
   });
 
-  await user.click(await screen.findByRole("button", { name: "br-cluster を許可" }));
+  const button = await screen.findByRole("button", { name: `br-cluster を${name}` });
+  expect(button).toHaveProperty("disabled", false);
+  await user.click(button);
+  await waitFor(() => expect(button).toHaveProperty("disabled", true));
+  await user.click(button);
 
-  expect(respondPermission).toHaveBeenCalledWith(sampleTeamAgent.id, "req_21", true);
+  expect(respondPermission.mock.calls).toEqual([[sampleTeamAgent.id, "req_21", allow]]);
+  expect(onOpen).not.toHaveBeenCalled();
 });
 
 test("respondPermission が失敗したら、通知にその理由を出す", async () => {
@@ -129,9 +139,13 @@ test("中身の無い成果と PR の見出しは出さない", () => {
   expect(screen.queryByRole("heading", { name: "PR" })).toBeNull();
 });
 
-test("題名の横に人数を出す", () => {
-  renderWithApi(<AgentsPanel task={sampleTeamTask} currentAgentId={sampleOrchestrator.id} onOpen={() => {}} />);
+test.each([
+  ["指揮の枚が無いとき", sampleTeamTask, sampleOrchestrator.id, 2],
+  ["指揮の枚があるとき", waitingOrchestratorTask, sampleTeamAgent.id, 3],
+])("題名の横の人数は、指揮を除いたエージェントの数(%s)", (_, task, currentAgentId, count) => {
+  renderWithApi(<AgentsPanel task={task} currentAgentId={currentAgentId} onOpen={() => {}} />);
 
+  expect(cards()).toHaveLength(count);
   const panel = screen.getByRole("complementary", { name: "エージェント" });
   expect(within(panel).getByRole("heading", { name: "エージェント" }).nextElementSibling?.textContent).toBe("2");
 });
@@ -160,17 +174,6 @@ test("エージェントがいなければ「まだいません。指揮に頼�
   renderWithApi(<AgentsPanel task={sampleOrchestratedTask} currentAgentId={sampleOrchestrator.id} onOpen={() => {}} />);
 
   expect(screen.getByText("まだいません。指揮に頼むと増えます。")).toBeTruthy();
-});
-
-test("許可と拒否を押しても、会話は開かない", async () => {
-  const user = userEvent.setup();
-  const onOpen = vi.fn();
-  renderWithApi(<AgentsPanel task={sampleTeamTask} currentAgentId={sampleOrchestrator.id} onOpen={onOpen} />);
-
-  await user.click(await screen.findByRole("button", { name: "br-cluster を許可" }));
-  await user.click(await screen.findByRole("button", { name: "br-cluster を拒否" }));
-
-  expect(onOpen).not.toHaveBeenCalled();
 });
 
 // 許可が済んだ形の時系列(取り直したあと)

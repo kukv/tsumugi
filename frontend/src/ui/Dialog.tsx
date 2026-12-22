@@ -28,7 +28,7 @@ export function Dialog({ open, onOpenChange, title, children, footer }: Props) {
           <div className="flex items-center gap-2 border-b border-line px-3.5 py-3">
             <RadixDialog.Title className="m-0 flex-1 text-ui font-semibold">{title}</RadixDialog.Title>
             <RadixDialog.Close asChild>
-              <IconButton size="sm" label="閉じる" icon={<X aria-hidden="true" className="size-3.5" strokeWidth={2} />} />
+              <IconButton label="閉じる" icon={<X aria-hidden="true" className="size-3.5" strokeWidth={2} />} />
             </RadixDialog.Close>
           </div>
           <div className="flex-1 overflow-y-auto px-3.5 py-3">{children}</div>
