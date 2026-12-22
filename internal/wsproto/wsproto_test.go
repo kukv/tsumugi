@@ -3,10 +3,12 @@ package wsproto_test
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/kukv/tsumugi/internal/wsproto"
@@ -70,8 +72,10 @@ func TestCallSendsOneLineAndReadsOneLine(t *testing.T) {
 
 func TestCallFails(t *testing.T) {
 	t.Run("つながらない", func(t *testing.T) {
-		if _, err := wsproto.Call(socketPath(t), wsproto.Request{Op: "ls"}); err == nil {
-			t.Fatal("err = nil")
+		_, err := wsproto.Call(socketPath(t), wsproto.Request{Op: "ls"})
+		// 原因を残し、次にすることで終わる
+		if !errors.Is(err, os.ErrNotExist) || !strings.HasSuffix(err.Error(), "。tsumugi アプリを起動してからやり直してください") {
+			t.Fatalf("err = %v", err)
 		}
 	})
 	t.Run("壊れた応答", func(t *testing.T) {

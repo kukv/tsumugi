@@ -172,10 +172,13 @@ func switchesBranch(sub string, args []string) bool {
 }
 
 // commits は git の副コマンドがコミットを作るかを見る。
-func commits(sub string, _ []string) bool {
+func commits(sub string, args []string) bool {
 	switch sub {
-	case "commit", "merge", "cherry-pick", "revert", "am":
+	case "commit":
 		return true
+	case "merge", "cherry-pick", "revert", "am":
+		// 途中でやめる形はコミットを作らない。止めると、衝突したあとに抜け出せなくなる
+		return len(args) == 0 || (args[0] != "--abort" && args[0] != "--quit")
 	}
 	return false
 }

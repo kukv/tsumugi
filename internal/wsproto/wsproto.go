@@ -46,7 +46,7 @@ const timeout = 120 * time.Second
 func Call(socket string, req Request) (Response, error) {
 	conn, err := net.DialTimeout("unix", socket, timeout)
 	if err != nil {
-		return Response{}, fmt.Errorf("tsumugi につなげません: %w", err)
+		return Response{}, fmt.Errorf("tsumugi につなげません: %w。tsumugi アプリを起動してからやり直してください", err)
 	}
 	defer func() { _ = conn.Close() }()
 	if err := conn.SetDeadline(time.Now().Add(timeout)); err != nil {

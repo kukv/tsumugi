@@ -325,8 +325,8 @@ func TestSpawnChecksEveryRepoWhenDeciding(t *testing.T) {
 	e.git.Branches = map[tasktest.Ref]bool{{RepoDir: abs("/ghq/github.com/kukv/structure"), Branch: br}: true}
 
 	_, err := e.svc.Spawn(context.Background(), tk.ID, "br-cluster", br)
-	want := "同じ名前のブランチが /ghq/github.com/kukv/structure にすでにあります: align-url"
-	if !errors.Is(err, domain.ErrConflict) || !strings.Contains(err.Error(), want) {
+	want := "同じ名前のブランチが /ghq/github.com/kukv/structure にすでにあります: align-url。別の名前で呼び直してください"
+	if !errors.Is(err, domain.ErrConflict) || !strings.HasSuffix(err.Error(), want) {
 		t.Fatalf("err = %v", err)
 	}
 	if len(e.git.Called("SwitchCreate")) != 0 || !taskBranch(t, e, tk.ID).IsZero() {

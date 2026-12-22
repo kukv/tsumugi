@@ -13,15 +13,22 @@ import (
 	"github.com/kukv/tsumugi/internal/domain/task"
 )
 
+// requireBranchFree の hint。エージェントが道具の結果として読む。
+const (
+	hintRename = "。別の名前で呼び直してください"
+	hintFixed  = "。このタスクのブランチ名は決まっているので、利用者に知らせてください"
+)
+
 // requireBranchFree は repoDirs のどの本体にも、ブランチ b がローカルにも origin にも無いことを確かめる。fetch はしない。
-func (s *Service) requireBranchFree(ctx context.Context, b branch.Name, repoDirs []fspath.Abs) error {
+// hint は断る文の終わりに付ける、次にすること(付けないなら空)。
+func (s *Service) requireBranchFree(ctx context.Context, b branch.Name, repoDirs []fspath.Abs, hint string) error {
 	for _, dir := range repoDirs {
 		exists, err := s.d.Git.BranchExists(ctx, dir, b)
 		if err != nil {
 			return err
 		}
 		if exists {
-			return fmt.Errorf("%w: 同じ名前のブランチが %s にすでにあります: %s", domain.ErrConflict, dir, b)
+			return fmt.Errorf("%w: 同じ名前のブランチが %s にすでにあります: %s%s", domain.ErrConflict, dir, b, hint)
 		}
 	}
 	return nil
@@ -46,11 +53,11 @@ func (s *Service) CutBranch(ctx context.Context, id task.ID, caller agent.ID, pr
 		return branch.Name{}, err
 	}
 	// 決まったあとは、ほかのリポに自分たちが作ったブランチがあるので、自分のリポだけを確かめる
-	dirs := []fspath.Abs{a.RepoDir}
+	dirs, hint := []fspath.Abs{a.RepoDir}, hintFixed
 	if t.Branch.IsZero() {
-		dirs = t.RepoDirs()
+		dirs, hint = t.RepoDirs(), hintRename
 	}
-	if err := s.requireBranchFree(ctx, name, dirs); err != nil {
+	if err := s.requireBranchFree(ctx, name, dirs, hint); err != nil {
 		return branch.Name{}, err
 	}
 	if err := s.d.Git.SwitchCreate(ctx, a.Worktree, name); err != nil {

@@ -496,6 +496,28 @@ func TestCloseAfterWorktreeRemoved(t *testing.T) {
 	}
 }
 
+func TestCloseWithoutBranchAfterWorktreeRemoved(t *testing.T) {
+	e := newEnv(t)
+	tk := createdTask(t, e)
+	// ブランチを切る前に、利用者が worktree のディレクトリを手で消した
+	delete(e.dirs.Present, tk.Agents[0].Worktree)
+
+	if blockers, err := e.svc.CheckClose(context.Background(), tk.ID); err != nil || len(blockers) != 0 {
+		t.Fatalf("blockers=%+v err=%v", blockers, err)
+	}
+	e.git.Calls = nil
+	if err := e.svc.Close(context.Background(), tk.ID); err != nil {
+		t.Fatal(err)
+	}
+	// 数えるブランチも消すブランチも無いので、登録だけ prune で消す
+	if want := []string{"PruneWorktrees"}; !slices.Equal(e.git.Methods(), want) {
+		t.Fatalf("calls = %v, want %v", e.git.Methods(), want)
+	}
+	if !slices.Equal(e.dirs.Removed, []fspath.Abs{tk.Dir}) || len(e.tasks.Items) != 0 {
+		t.Fatalf("removed=%v tasks=%v", e.dirs.Removed, e.tasks.Items)
+	}
+}
+
 func TestCloseAfterWorktreeRemovedKeepsUnpushed(t *testing.T) {
 	e := newEnv(t)
 	tk := branchedTask(t, e)

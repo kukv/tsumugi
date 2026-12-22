@@ -383,7 +383,7 @@ func TestPromoteChecksBranchDecidedDuringFetch(t *testing.T) {
 
 	_, err := e.svc.Promote(ctx, promoteInput(tk.ID, "github.com/kukv/br-cluster"))
 	want := "同じ名前のブランチが " + brClusterRepoDir + " にすでにあります: align-url"
-	if !errors.Is(err, domain.ErrConflict) || !strings.Contains(err.Error(), want) {
+	if !errors.Is(err, domain.ErrConflict) || !strings.HasSuffix(err.Error(), want) {
 		t.Fatalf("err = %v", err)
 	}
 	if add := e.git.Called("AddDetachedWorktree"); len(add) != 0 {

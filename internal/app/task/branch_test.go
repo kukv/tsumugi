@@ -113,7 +113,17 @@ func TestCutBranchRejects(t *testing.T) {
 				return unbranchedSolo(t, e)
 			},
 			proposed: "align-url",
-			msg:      "同じ名前のブランチが " + soloRepoDir + " にすでにあります: align-url",
+			msg:      "同じ名前のブランチが " + soloRepoDir + " にすでにあります: align-url。別の名前で呼び直してください",
+		},
+		"決まっている名前のブランチが自分のリポにある": {
+			setup: func(t *testing.T, e *env) task.Task {
+				tk := promotedUndecided(t, e)
+				must(e.svc.Spawn(context.Background(), tk.ID, "br-cluster", align))
+				e.git.Branches[tasktest.Ref{RepoDir: abs(soloRepoDir), Branch: align}] = true
+				return tk
+			},
+			proposed: "align-url",
+			msg:      "同じ名前のブランチが " + soloRepoDir + " にすでにあります: align-url。このタスクのブランチ名は決まっているので、利用者に知らせてください",
 		},
 		"名前を決めるとき、同じ名前のブランチがタスクのほかのリポにある": {
 			setup: func(t *testing.T, e *env) task.Task {
@@ -121,7 +131,7 @@ func TestCutBranchRejects(t *testing.T) {
 				return promotedUndecided(t, e)
 			},
 			proposed: "align-url",
-			msg:      "同じ名前のブランチが " + brClusterRepoDir + " にすでにあります: align-url",
+			msg:      "同じ名前のブランチが " + brClusterRepoDir + " にすでにあります: align-url。別の名前で呼び直してください",
 		},
 		"別のリポで先に決まった名前と違う": {
 			setup: func(t *testing.T, e *env) task.Task {
@@ -140,7 +150,7 @@ func TestCutBranchRejects(t *testing.T) {
 			before, events := must(e.tasks.Find(context.Background(), tk.ID)), len(e.pub.Events())
 
 			_, err := e.svc.CutBranch(context.Background(), tk.ID, tk.Agents[0].ID, must(branch.NewName(tc.proposed)))
-			if !errors.Is(err, domain.ErrConflict) || !strings.Contains(err.Error(), tc.msg) {
+			if !errors.Is(err, domain.ErrConflict) || !strings.HasSuffix(err.Error(), ": "+tc.msg) {
 				t.Fatalf("err = %v, want %q", err, tc.msg)
 			}
 			if sw := e.git.Called("SwitchCreate"); len(sw) != 0 || len(e.pub.Events()) != events {

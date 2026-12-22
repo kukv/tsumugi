@@ -50,7 +50,7 @@ func (s *Service) Promote(ctx context.Context, in PromoteInput) (task.Task, erro
 	}
 	// 決まっていなければ、名前を決めるときに足したリポも含めて確かめる
 	if !t.Branch.IsZero() {
-		if err := s.requireBranchFree(ctx, t.Branch, repoDirs(picks)); err != nil {
+		if err := s.requireBranchFree(ctx, t.Branch, repoDirs(picks), ""); err != nil {
 			return task.Task{}, err
 		}
 	}

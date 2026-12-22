@@ -44,10 +44,11 @@ func isLetterOrDigit(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigi
 func (n Name) String() string { return n.value }
 
 // DirName はタスクのディレクトリ名を返す。文字と数字(日本語も)、"-"、"_"、"." を残し、
-// それ以外の並びを "-" 1 つにして、両端の "-" を落とす(空白や記号を含むパスで動かない道具があるため)。
+// それ以外の並びを "-" 1 つにして、両端の "-" と先頭の "." を落とす
+// (空白や記号を含むパスで動かない道具があり、"." で始まると隠しディレクトリになるため)。
 func (n Name) DirName() string {
 	kept := strings.FieldsFunc(n.value, func(r rune) bool {
 		return !isLetterOrDigit(r) && !unicode.IsMark(r) && !strings.ContainsRune("-_.", r)
 	})
-	return strings.Trim(strings.Join(kept, "-"), "-")
+	return strings.TrimRight(strings.TrimLeft(strings.Join(kept, "-"), "-."), "-")
 }

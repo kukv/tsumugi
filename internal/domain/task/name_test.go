@@ -25,6 +25,8 @@ func TestNameDirName(t *testing.T) {
 		"  fix-login  ": "fix-login",
 		"A: B、C（仮）":     "A-B-C-仮",
 		"v1.2_test":     "v1.2_test",
+		"/.foo":         "foo", // 隠しディレクトリにしない
+		"/.-.foo":       "foo",
 		"か\u3099":       "か\u3099", // 濁点が結合文字に分かれていても落とさない
 	} {
 		n, err := task.NewName(in)

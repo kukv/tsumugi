@@ -34,7 +34,7 @@ func (s *Service) Spawn(ctx context.Context, id task.ID, ref string, proposed br
 	}
 	// 名前を決めるときだけ確かめる。決まったあとは、自分たちが作ったブランチがある
 	if t.Branch.IsZero() {
-		if err := s.requireBranchFree(ctx, name, t.RepoDirs()); err != nil {
+		if err := s.requireBranchFree(ctx, name, t.RepoDirs(), hintRename); err != nil {
 			return agent.Agent{}, err
 		}
 	}
