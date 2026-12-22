@@ -52,6 +52,8 @@ type Task struct {
 	ID        ID
 	Workspace workspace.Name
 	Name      branch.Name
+	// Branch はタスクのブランチ名。まだ決まっていなければゼロ値。
+	Branch branch.Name
 	// Title は表示名。付けていなければゼロ値で、表示には DisplayName を使う。
 	Title Title
 	Dir   fspath.Abs
@@ -75,6 +77,7 @@ func CreateSolo(id ID, ws workspace.Workspace, name branch.Name, a agent.Agent) 
 		ID:        id,
 		Workspace: ws.Name,
 		Name:      name,
+		Branch:    a.Branch,
 		Dir:       DirFor(ws, name),
 		Mode:      ModeSolo,
 		Agents:    []agent.Agent{a},

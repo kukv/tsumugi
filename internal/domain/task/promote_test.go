@@ -57,7 +57,7 @@ func TestRequireSolo(t *testing.T) {
 
 func TestPromotedTaskPlansSecondAgent(t *testing.T) {
 	got := promoted(t, soloTask(t, "github.com/kukv/structure"))
-	p, err := got.PlanSpawn(mustCheckout(t, got, "structure"))
+	p, err := got.PlanSpawn(mustCheckout(t, got, "structure"), mustBranch(t, "feature/x"))
 	if err != nil {
 		t.Fatal(err)
 	}

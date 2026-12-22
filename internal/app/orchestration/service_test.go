@@ -102,7 +102,11 @@ func TestSpawnDeliversFirstInstruction(t *testing.T) {
 	created := newAgent("structure")
 	e.spawner.Agent = created
 
-	got, err := e.svc.Spawn(context.Background(), tk.Orchestrator.ID, "github.com/kukv/structure", "README を直して")
+	br, err := branch.NewName("align-url")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := e.svc.Spawn(context.Background(), tk.Orchestrator.ID, orchestration.SpawnInput{Repo: "github.com/kukv/structure", Branch: br, Instruction: "README を直して"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,7 +117,7 @@ func TestSpawnDeliversFirstInstruction(t *testing.T) {
 	if !slices.Equal(e.log.Methods(), []string{"Spawn", "Deliver"}) {
 		t.Fatalf("calls = %v", e.log.Methods())
 	}
-	if sp := calls[0]; sp.Task != tk.ID || sp.Ref != "github.com/kukv/structure" {
+	if sp := calls[0]; sp.Task != tk.ID || sp.Ref != "github.com/kukv/structure" || sp.Branch != br {
 		t.Fatalf("Spawn = %+v", sp)
 	}
 	if d := calls[1]; d.Agent != created.ID || !reflect.DeepEqual(d.Event, message("orchestrator", "", "README を直して")) {
@@ -125,7 +129,7 @@ func TestSpawnByAgentIsRejected(t *testing.T) {
 	tk := teamTask()
 	e := newEnv(tk)
 
-	_, err := e.svc.Spawn(context.Background(), tk.Agents[0].ID, "br-cluster", "増やして")
+	_, err := e.svc.Spawn(context.Background(), tk.Agents[0].ID, orchestration.SpawnInput{Repo: "br-cluster", Instruction: "増やして"})
 	if !errors.Is(err, domain.ErrConflict) {
 		t.Fatalf("err = %v, want ErrConflict", err)
 	}
@@ -139,7 +143,7 @@ func TestSpawnPassesSpawnerError(t *testing.T) {
 	e := newEnv(tk)
 	e.spawner.Err = fmt.Errorf("%w: エージェントは 5 体までです", domain.ErrConflict)
 
-	if _, err := e.svc.Spawn(context.Background(), tk.Orchestrator.ID, "br-cluster", "増やして"); !errors.Is(err, e.spawner.Err) {
+	if _, err := e.svc.Spawn(context.Background(), tk.Orchestrator.ID, orchestration.SpawnInput{Repo: "br-cluster", Instruction: "増やして"}); !errors.Is(err, e.spawner.Err) {
 		t.Fatalf("err = %v", err)
 	}
 	if !slices.Equal(e.log.Methods(), []string{"Spawn"}) {
@@ -155,7 +159,7 @@ func TestSpawnReportsCreatedAgentWhenDeliverFails(t *testing.T) {
 	e := newEnv(tk)
 	e.spawner.Agent = newAgent("structure")
 	e.sessions.DeliverErr = queued()
-	_, err := e.svc.Spawn(context.Background(), tk.Orchestrator.ID, "structure", "直して")
+	_, err := e.svc.Spawn(context.Background(), tk.Orchestrator.ID, orchestration.SpawnInput{Repo: "structure", Instruction: "直して"})
 	if !errors.Is(err, session.ErrQueued) {
 		t.Fatalf("err = %v, want ErrQueued", err)
 	}
@@ -169,7 +173,7 @@ func TestSpawnReportsCreatedAgentWhenDeliverFails(t *testing.T) {
 	e = newEnv(tk)
 	e.spawner.Agent = newAgent("structure")
 	e.sessions.DeliverErr = errors.New("書けません")
-	_, err = e.svc.Spawn(context.Background(), tk.Orchestrator.ID, "structure", "直して")
+	_, err = e.svc.Spawn(context.Background(), tk.Orchestrator.ID, orchestration.SpawnInput{Repo: "structure", Instruction: "直して"})
 	if err == nil || errors.Is(err, session.ErrQueued) || !errors.Is(err, e.sessions.DeliverErr) {
 		t.Fatalf("err = %v", err)
 	}
@@ -354,7 +358,7 @@ func TestRejectsEmptyText(t *testing.T) {
 	for _, text := range []string{"", " \n\t　"} {
 		e := newEnv(tk)
 		e.spawner.Agent = newAgent("structure")
-		if _, err := e.svc.Spawn(context.Background(), tk.Orchestrator.ID, "structure", text); !errors.Is(err, domain.ErrValidation) {
+		if _, err := e.svc.Spawn(context.Background(), tk.Orchestrator.ID, orchestration.SpawnInput{Repo: "structure", Instruction: text}); !errors.Is(err, domain.ErrValidation) {
 			t.Fatalf("Spawn(%q): err = %v, want ErrValidation", text, err)
 		}
 		if err := e.svc.Message(context.Background(), tk.Agents[0].ID, agent.OrchestratorName(), text); !errors.Is(err, domain.ErrValidation) {

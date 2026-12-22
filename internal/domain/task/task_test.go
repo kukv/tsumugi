@@ -101,7 +101,7 @@ func TestTaskBlockers(t *testing.T) {
 
 func TestBlockersIncludeIdleCheckouts(t *testing.T) {
 	tk := orchestratedTask(t, "github.com/kukv/br-cluster", "github.com/kukv/zitadel-tf")
-	p, err := tk.PlanSpawn(mustCheckout(t, tk, "br-cluster"))
+	p, err := tk.PlanSpawn(mustCheckout(t, tk, "br-cluster"), mustBranch(t, "feature/x"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -146,7 +146,7 @@ func TestCreateOrchestrated(t *testing.T) {
 	if got := tk.Dir.String(); got != "/w/work/tasks/feature-x" {
 		t.Errorf("Dir = %q", got)
 	}
-	p, err := tk.PlanSpawn(mustCheckout(t, tk, "br-cluster"))
+	p, err := tk.PlanSpawn(mustCheckout(t, tk, "br-cluster"), mustBranch(t, "feature/x"))
 	if err != nil {
 		t.Fatal(err)
 	}

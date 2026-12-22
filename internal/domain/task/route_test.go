@@ -23,7 +23,7 @@ func teamTask(t *testing.T) (tk task.Task, br, zt agent.Agent) {
 	t.Helper()
 	tk = orchestratedTask(t, "github.com/kukv/br-cluster", "github.com/kukv/zitadel-tf")
 	for _, ref := range []string{"br-cluster", "zitadel-tf"} {
-		p, err := tk.PlanSpawn(mustCheckout(t, tk, ref))
+		p, err := tk.PlanSpawn(mustCheckout(t, tk, ref), mustBranch(t, "feature/x"))
 		if err != nil {
 			t.Fatal(err)
 		}

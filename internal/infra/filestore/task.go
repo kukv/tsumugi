@@ -25,6 +25,7 @@ type taskRow struct {
 	ID        string     `json:"id"`
 	Workspace string     `json:"workspace"`
 	Name      string     `json:"name"`
+	Branch    string     `json:"branch,omitempty"`
 	Title     string     `json:"title,omitempty"`
 	Dir       string     `json:"dir"`
 	Mode      string     `json:"mode"`
@@ -64,6 +65,7 @@ func newTaskRow(t task.Task) taskRow {
 		ID:        t.ID.String(),
 		Workspace: t.Workspace.String(),
 		Name:      t.Name.String(),
+		Branch:    t.Branch.String(),
 		Title:     t.Title.String(),
 		Dir:       t.Dir.String(),
 		Mode:      string(t.Mode),
@@ -118,6 +120,10 @@ func (r taskRow) toDomain() (task.Task, error) {
 	if err != nil {
 		return task.Task{}, err
 	}
+	br, err := r.branch(name)
+	if err != nil {
+		return task.Task{}, err
+	}
 	title, err := task.NewTitle(r.Title)
 	if err != nil {
 		return task.Task{}, err
@@ -138,7 +144,7 @@ func (r taskRow) toDomain() (task.Task, error) {
 		}
 		agents = append(agents, a)
 	}
-	t := task.Task{ID: id, Workspace: ws, Name: name, Title: title, Dir: dir, Mode: mode, Agents: agents}
+	t := task.Task{ID: id, Workspace: ws, Name: name, Branch: br, Title: title, Dir: dir, Mode: mode, Agents: agents}
 	if r.Orchestrator != nil {
 		if t.Orchestrator, err = r.Orchestrator.toDomain(); err != nil {
 			return task.Task{}, err
@@ -152,6 +158,18 @@ func (r taskRow) toDomain() (task.Task, error) {
 		t.Checkouts = append(t.Checkouts, c)
 	}
 	return t, nil
+}
+
+// branch はタスクのブランチ名を返す。まだ決まっていなければゼロ値。
+// 前の版の state.json はタスクに branch が無く、エージェントがいればタスク名 name がブランチ名だった。
+func (r taskRow) branch(name branch.Name) (branch.Name, error) {
+	if r.Branch != "" {
+		return branch.NewName(r.Branch)
+	}
+	if slices.ContainsFunc(r.Agents, func(a agentRow) bool { return a.Branch != "" }) {
+		return name, nil
+	}
+	return branch.Name{}, nil
 }
 
 func (r agentRow) toDomain() (agent.Agent, error) {

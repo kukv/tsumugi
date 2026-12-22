@@ -198,14 +198,12 @@ func (s *Service) pick(ctx context.Context, name branch.Name, repos []RepoChoice
 		}
 		picks[i].Base = base
 	}
+	dirs := make([]fspath.Abs, 0, len(picks))
 	for _, p := range picks {
-		exists, err := s.d.Git.BranchExists(ctx, p.RepoDir, name)
-		if err != nil {
-			return nil, err
-		}
-		if exists {
-			return nil, fmt.Errorf("%w: 同じ名前のブランチが %s にすでにあります: %s", domain.ErrConflict, p.Repo, name)
-		}
+		dirs = append(dirs, p.RepoDir)
+	}
+	if err := s.requireBranchFree(ctx, name, dirs); err != nil {
+		return nil, err
 	}
 	return picks, nil
 }

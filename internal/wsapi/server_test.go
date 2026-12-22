@@ -73,8 +73,8 @@ func (f *fakeHandler) record(call string) {
 	f.calls = append(f.calls, call)
 }
 
-func (f *fakeHandler) Spawn(_ context.Context, caller agent.ID, ref, instruction string) (agent.Agent, error) {
-	f.record(fmt.Sprintf("spawn %s %s %s", caller, ref, instruction))
+func (f *fakeHandler) Spawn(_ context.Context, caller agent.ID, in orchestration.SpawnInput) (agent.Agent, error) {
+	f.record(fmt.Sprintf("spawn %s %s [%s] %s", caller, in.Repo, in.Branch, in.Instruction))
 	if f.err != nil {
 		return agent.Agent{}, f.err
 	}
@@ -166,8 +166,11 @@ func TestServerRoundTrip(t *testing.T) {
 	sock := serve(t, h)
 	caller := agent.NewID().String()
 
-	if res := call(t, sock, wsproto.Request{Op: "spawn", Agent: caller, Repo: "br-cluster", Text: "ログインを直して"}); !res.OK || res.Name != "br-cluster" || res.Error != "" {
+	if res := call(t, sock, wsproto.Request{Op: "spawn", Agent: caller, Repo: "br-cluster", Branch: "align-url", Text: "ログインを直して"}); !res.OK || res.Name != "br-cluster" || res.Error != "" {
 		t.Fatalf("spawn = %+v", res)
+	}
+	if res := call(t, sock, wsproto.Request{Op: "spawn", Agent: caller, Repo: "zitadel-tf", Text: "直して"}); !res.OK {
+		t.Fatalf("branch の無い spawn = %+v", res)
 	}
 	if res := call(t, sock, wsproto.Request{Op: "msg", Agent: caller, To: "zitadel-tf", Text: "進み具合は?"}); !res.OK || res.Error != "" || res.Note != "" {
 		t.Fatalf("msg = %+v", res)
@@ -179,7 +182,8 @@ func TestServerRoundTrip(t *testing.T) {
 	}
 
 	wantCalls := []string{
-		"spawn " + caller + " br-cluster ログインを直して",
+		"spawn " + caller + " br-cluster [align-url] ログインを直して",
+		"spawn " + caller + " zitadel-tf [] 直して",
 		"msg " + caller + " zitadel-tf 進み具合は?",
 		"ls " + caller,
 	}
@@ -245,6 +249,7 @@ func TestServerReturnsErrorLine(t *testing.T) {
 		{"空の agent", wsproto.Request{Op: "ls"}, `エージェントの ID "" が正しくありません`},
 		{"知らない Op", wsproto.Request{Op: "rm", Agent: caller}, `知らない操作 "rm" です`},
 		{"形の悪い宛先", wsproto.Request{Op: "msg", Agent: caller, To: "a b", Text: "x"}, `エージェントの名前 "a b" は使えません`},
+		{"形の悪いブランチ名", wsproto.Request{Op: "spawn", Agent: caller, Repo: "br-cluster", Branch: "a..b", Text: "x"}, `ブランチ名 "a..b" は使えません`},
 		{"空の宛先", wsproto.Request{Op: "msg", Agent: caller, Text: "x"}, "エージェントの名前が空です"},
 	}
 	for _, c := range cases {

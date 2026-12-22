@@ -23,6 +23,7 @@ type msgInput struct {
 
 type spawnInput struct {
 	Repo        string `json:"repo" jsonschema:"作業するリポ。タスクで選んだリポの名前か、github.com/<owner>/<name> の形のフルパス"`
+	Branch      string `json:"branch,omitempty" jsonschema:"ブランチ名。このタスクで最初に ws_spawn するときは必ず渡す。英小文字と数字とハイフンで、内容が分かる 2〜4 語（例: align-callback-url）。利用者の指示かリポの決まりがあれば従う。タスクの全リポで同じ名前を使うので、2 回目からは省ける"`
 	Instruction string `json:"instruction" jsonschema:"エージェントに渡す最初の指示"`
 }
 
@@ -101,7 +102,7 @@ func newServer(getenv func(string) string) *sdk.Server {
 			Name:        "ws_spawn",
 			Description: "タスクのリポにエージェントを 1 体作り、最初の指示を渡す。worktree とブランチを作ってエージェントを起動し、最初の指示を渡すまで待ってから、新しいエージェントの名前を返す(エージェントの返事は待たない)。呼ぶたびに新しいエージェントを作る(同じリポでも 2 体目になる)ので、作ったエージェントへの続きの指示は ws_msg で送り、ws_spawn で作り直さない。",
 		}, func(_ context.Context, _ *sdk.CallToolRequest, in spawnInput) (*sdk.CallToolResult, any, error) {
-			res, err := c.call(wsproto.Request{Op: wsproto.OpSpawn, Repo: in.Repo, Text: in.Instruction})
+			res, err := c.call(wsproto.Request{Op: wsproto.OpSpawn, Repo: in.Repo, Branch: in.Branch, Text: in.Instruction})
 			if err != nil {
 				return nil, nil, err
 			}

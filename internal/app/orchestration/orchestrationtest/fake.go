@@ -9,6 +9,7 @@ import (
 	"sync"
 
 	"github.com/kukv/tsumugi/internal/domain/agent"
+	"github.com/kukv/tsumugi/internal/domain/branch"
 	"github.com/kukv/tsumugi/internal/domain/task"
 	"github.com/kukv/tsumugi/internal/domain/timeline"
 )
@@ -18,6 +19,7 @@ type Call struct {
 	Method string // "Spawn" / "Deliver" / "Enqueue" / "Send"
 	Task   task.ID
 	Ref    string
+	Branch branch.Name
 	Agent  agent.ID
 	Event  timeline.Event
 	Text   string
@@ -60,8 +62,8 @@ type Spawner struct {
 	Err   error
 }
 
-func (s *Spawner) Spawn(_ context.Context, id task.ID, ref string) (agent.Agent, error) {
-	s.Log.add(Call{Method: "Spawn", Task: id, Ref: ref})
+func (s *Spawner) Spawn(_ context.Context, id task.ID, ref string, proposed branch.Name) (agent.Agent, error) {
+	s.Log.add(Call{Method: "Spawn", Task: id, Ref: ref, Branch: proposed})
 	if s.Err != nil {
 		return agent.Agent{}, s.Err
 	}

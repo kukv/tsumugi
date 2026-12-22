@@ -17,13 +17,14 @@ const (
 )
 
 // Request は ws_* の道具 1 回分の要求。Agent は呼び出し元の WS_AGENT_ID。
-// spawn は Repo と Text(最初の指示)、msg は To と Text を使う。
+// spawn は Repo と Text(最初の指示)と Branch(ブランチ名。省ける)、msg は To と Text を使う。
 type Request struct {
-	Op    string `json:"op"`
-	Agent string `json:"agent"`
-	Repo  string `json:"repo,omitempty"`
-	To    string `json:"to,omitempty"`
-	Text  string `json:"text,omitempty"`
+	Op     string `json:"op"`
+	Agent  string `json:"agent"`
+	Repo   string `json:"repo,omitempty"`
+	Branch string `json:"branch,omitempty"`
+	To     string `json:"to,omitempty"`
+	Text   string `json:"text,omitempty"`
 }
 
 // Response は要求への応答。OK が false なら Error に理由を入れる。
