@@ -4,10 +4,10 @@ import { Message } from "./Message";
 const meta: Meta<typeof Message> = { title: "ui/Message", component: Message };
 export default meta;
 
-// あなた / 相手 / 改行を含む長い本文
+// あなた(右。頭文字なし) / 相手(左) / 改行を含む長い本文
 export const Tones: StoryObj<typeof Message> = {
   render: () => (
-    <div className="flex w-[720px] flex-col gap-3.5 p-6">
+    <div className="flex w-[780px] flex-col gap-4 bg-surface p-6">
       <Message author="あなた" initial="あ" tone="user" side="right" time="10:43">
         redirect_uris に新しいコールバックを追加して。br-cluster 側は /auth/callback に統一する
       </Message>
@@ -25,7 +25,7 @@ export const Tones: StoryObj<typeof Message> = {
 // オーケストレーターの会話ではオーケストレーター自身とエージェントの報告が左
 export const 送り手と宛先: StoryObj<typeof Message> = {
   render: () => (
-    <div className="flex w-[720px] flex-col gap-3.5 p-6">
+    <div className="flex w-[780px] flex-col gap-4 bg-surface p-6">
       <Message author="オーケストレーター" initial="オ" tone="orchestrator" side="right" time="10:01">
         ingress のコールバックを /auth/callback で受けるように直してください。
       </Message>
@@ -48,10 +48,10 @@ export const 送り手と宛先: StoryObj<typeof Message> = {
   ),
 };
 
-// ws_msg で送れなかった文。吹き出しの縁を危険の色にし、下に理由を出す。送れた文と並べる
+// ws_msg で送れなかった文。吹き出しを危険の色で縁取り、下に理由を出す。送れた文と並べる
 export const 送れなかった: StoryObj<typeof Message> = {
   render: () => (
-    <div className="flex w-[720px] flex-col gap-3.5 p-6">
+    <div className="flex w-[780px] flex-col gap-4 bg-surface p-6">
       <Message author="br-cluster" to="オーケストレーター" initial="B" tone="agent" side="left" time="10:06">
         直しました。kustomize build も通っています。
       </Message>

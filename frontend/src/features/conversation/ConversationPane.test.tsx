@@ -1,5 +1,6 @@
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { type ReactNode, useState } from "react";
 import { expect, test, vi } from "vitest";
 import type { AgentView, TaskView } from "../../api/client";
 import { fakeApi } from "../../testing/fakeApi";
@@ -69,29 +70,103 @@ test("質問の項目は許可確認ではなく、答える欄で出す", async
   ]);
 });
 
-test("terminal のときは入力欄が無効で「アプリに戻す」が出る", async () => {
+// 状態だけを外から変える(本番ではツリーの取り直しで変わる)。ほかの入力欄やダイアログも並べて描ける
+function WithStatus({ initial, children }: { initial: string; children?: ReactNode }) {
+  const [status, setStatus] = useState(initial);
+  return (
+    <>
+      {children}
+      <button onClick={() => setStatus("terminal")}>ターミナルへ</button>
+      <button onClick={() => setStatus("idle")}>待機中へ</button>
+      <ConversationPane agent={{ ...sampleAgent, status }} />
+    </>
+  );
+}
+
+const composerName = "あなたとして zitadel-tf に送る";
+const composer = () => screen.getByRole("textbox", { name: composerName }) as HTMLTextAreaElement;
+// フォーカスを移すのは少し後なので、移すならここまでに移る
+const settle = () => act(() => new Promise((r) => setTimeout(r, 150)));
+
+test("ターミナルで操作中は入力欄が無く、戻し方の文と「アプリに戻す」が出る", async () => {
   const user = userEvent.setup();
   const returnFromTerminal = vi.fn(async () => {});
-  const agent = { ...sampleAgent, status: "terminal" };
-  renderWithApi(
-    <>
-      <ConversationHeader task={sampleTask} agent={agent} onCloseTask={() => {}} />
-      <ConversationPane agent={agent} />
-    </>,
-    {
-      api: fakeApi({ returnFromTerminal }),
-    },
-  );
+  renderWithApi(<ConversationPane agent={{ ...sampleAgent, status: "terminal" }} />, {
+    api: fakeApi({ returnFromTerminal }),
+  });
 
-  const box = screen.getByRole("textbox", { name: "あなたとして zitadel-tf に送る" }) as HTMLTextAreaElement;
-  expect(box.disabled).toBe(true);
+  expect(screen.queryByRole("textbox", { name: composerName })).toBeNull();
   expect(screen.getByText("ターミナルで操作中")).toBeTruthy();
   expect(screen.getByText("ターミナルの claude を終了してから戻してください。")).toBeTruthy();
-  expect(screen.queryByRole("button", { name: "ターミナルで開く" })).toBeNull();
 
   await user.click(screen.getByRole("button", { name: "アプリに戻す" }));
 
-  expect(returnFromTerminal).toHaveBeenCalledWith(agent.id);
+  expect(returnFromTerminal).toHaveBeenCalledWith(sampleAgent.id);
+});
+
+test("書きかけの文は、ターミナルで操作中になってアプリに戻しても残り、入力欄にフォーカスが戻る", async () => {
+  const user = userEvent.setup();
+  renderWithApi(<WithStatus initial="idle" />);
+  await user.type(composer(), "書きかけ");
+
+  await user.click(screen.getByRole("button", { name: "ターミナルへ" }));
+  expect(screen.queryByRole("textbox", { name: composerName })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "待機中へ" }));
+
+  expect(composer().value).toBe("書きかけ");
+  await waitFor(() => expect(document.activeElement).toBe(composer()));
+});
+
+test("会話を開くと入力欄にフォーカスが移る", async () => {
+  renderWithApi(<ConversationPane agent={sampleAgent} />);
+  await waitFor(() => expect(document.activeElement).toBe(composer()));
+});
+
+test.each([
+  ["input", <input key="other" aria-label="ほかの欄" />],
+  ["textarea", <textarea key="other" aria-label="ほかの欄" />],
+])("ほかの入力欄(%s)にフォーカスがあるときは、会話を開いてもアプリに戻しても奪わない", async (_, field) => {
+  const user = userEvent.setup();
+  renderWithApi(<WithStatus initial="idle">{field}</WithStatus>);
+  const other = screen.getByRole("textbox", { name: "ほかの欄" });
+  act(() => other.focus());
+  await settle();
+  expect(document.activeElement).toBe(other);
+
+  await user.click(screen.getByRole("button", { name: "ターミナルへ" }));
+  await user.click(screen.getByRole("button", { name: "待機中へ" }));
+  act(() => other.focus());
+  await settle();
+  expect(document.activeElement).toBe(other);
+});
+
+test("ダイアログが開いているあいだは、会話を開いても入力欄へフォーカスを移さない", async () => {
+  renderWithApi(
+    <>
+      <div role="dialog" aria-label="新しいタスク">
+        <button>閉じる</button>
+      </div>
+      <ConversationPane agent={sampleAgent} />
+    </>,
+  );
+  const close = screen.getByRole("button", { name: "閉じる" });
+  act(() => close.focus());
+  await settle();
+  expect(document.activeElement).toBe(close);
+});
+
+test("やり取りが無いと「zitadel-tf に何を頼みますか?」と出す", async () => {
+  renderWithApi(<ConversationPane agent={sampleAgent} />, { api: fakeApi({ timeline: async () => [] }) });
+  expect(await screen.findByText("zitadel-tf に何を頼みますか?")).toBeTruthy();
+});
+
+test("あなたの発言には頭文字を付けない。左の発言には付ける", async () => {
+  renderWithApi(<ConversationPane agent={sampleAgent} />);
+
+  const [mine] = await screen.findAllByRole("article", { name: "あなた" });
+  expect(within(mine).queryByText("あ")).toBeNull();
+  const [theirs] = screen.getAllByRole("article", { name: "zitadel-tf" });
+  expect(within(theirs).getByText("Z")).toBeTruthy();
 });
 
 // 名前(「A → B」の形を含む)で会話の 1 通を探し、置かれた側を返す
@@ -183,7 +258,7 @@ test("アプリからの知らせは吹き出しでなく案内にする", async
   expect(screen.getAllByRole("article")).toHaveLength(1);
   expect(notice.closest("article")).toBeNull();
   expect(screen.queryByText("@tsumugi")).toBeNull();
-  expect(notice.closest("div.ml-11")).toBeTruthy();
+  expect(notice.closest("div.ml-\\[38px\\]")).toBeTruthy();
 });
 
 test("見出しは、オーケストレーターなら「あなた ⇄ オーケストレーター」、そのタスクのエージェントなら「オーケストレーター ⇄ 名前」", () => {

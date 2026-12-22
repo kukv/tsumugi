@@ -10,7 +10,7 @@ const meta: Meta<typeof ConversationPane> = {
   args: { agent: sampleAgent },
   decorators: [
     (Story) => (
-      <div className="flex h-svh flex-col">
+      <div className="flex h-svh flex-col bg-surface">
         <Story />
       </div>
     ),
@@ -49,7 +49,7 @@ export const 読み込み中: Story = { decorators: [withApi({ timeline: pending
 
 export const 読み込み失敗: Story = { decorators: [withApi({ timeline: failing })] };
 
-// 入力欄は無効(「アプリに戻す」は見出しに出る。app/Shell で見る)
+// 入力欄の代わりに、戻し方と「アプリに戻す」が出る
 export const ターミナルで操作中: Story = {
   args: { agent: { ...sampleAgent, status: "terminal" } },
   decorators: [withApi()],

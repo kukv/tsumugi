@@ -8,7 +8,7 @@ export default meta;
 type Story = StoryObj<typeof WorkGroup>;
 
 const wrap: Decorator = (Story) => (
-  <div className="w-[620px] p-6">
+  <div className="w-[620px] bg-surface p-6">
     <Story />
   </div>
 );
