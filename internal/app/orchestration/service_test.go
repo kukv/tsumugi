@@ -125,6 +125,31 @@ func TestSpawnDeliversFirstInstruction(t *testing.T) {
 	}
 }
 
+func TestBranchCutsForCaller(t *testing.T) {
+	tk := teamTask()
+	e := newEnv(tk)
+	br := must(branch.NewName("align-url"))
+
+	got, err := e.svc.Branch(context.Background(), tk.Agents[1].ID, br)
+	if err != nil || got != br {
+		t.Fatalf("Branch = %q, %v", got, err)
+	}
+	calls := e.log.Calls()
+	if len(calls) != 1 || calls[0].Method != "CutBranch" || calls[0].Task != tk.ID || calls[0].Agent != tk.Agents[1].ID || calls[0].Branch != br {
+		t.Fatalf("calls = %+v", calls)
+	}
+}
+
+func TestBranchByUnknownAgent(t *testing.T) {
+	e := newEnv(teamTask())
+	if _, err := e.svc.Branch(context.Background(), agent.NewID(), must(branch.NewName("align-url"))); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("err = %v", err)
+	}
+	if calls := e.log.Calls(); len(calls) != 0 {
+		t.Fatalf("calls = %+v", calls)
+	}
+}
+
 func TestSpawnByAgentIsRejected(t *testing.T) {
 	tk := teamTask()
 	e := newEnv(tk)

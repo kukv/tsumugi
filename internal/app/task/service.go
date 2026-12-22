@@ -116,7 +116,7 @@ type Deps struct {
 // Service はタスクのユースケース。
 type Service struct {
 	d Deps
-	// mu は Spawn と Close と Promote を直列にする(閉じている途中に、Retire していないエージェントや worktree が増えないように)。
+	// mu は Spawn と CutBranch と Close と Promote を直列にする(閉じている途中に、Retire していないエージェントや worktree が増えないように)。
 	mu sync.Mutex
 }
 
@@ -148,8 +148,11 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (task.Task, error)
 	if err != nil {
 		return task.Task{}, err
 	}
-	picks, err := s.pick(ctx, in.Name, in.Repos)
+	picks, err := s.pick(ctx, in.Repos)
 	if err != nil {
+		return task.Task{}, err
+	}
+	if err := s.requireBranchFree(ctx, in.Name, repoDirs(picks)); err != nil {
 		return task.Task{}, err
 	}
 	taskDir := task.DirFor(ws, in.Name)
@@ -182,8 +185,8 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (task.Task, error)
 	return t, nil
 }
 
-// pick は選んだリポを全部 fetch し、base を決め、どのリポにもタスク名 name のブランチが無いことを確かめる。
-func (s *Service) pick(ctx context.Context, name branch.Name, repos []RepoChoice) ([]task.Pick, error) {
+// pick は選んだリポを全部 fetch し、base を決める。
+func (s *Service) pick(ctx context.Context, repos []RepoChoice) ([]task.Pick, error) {
 	picks := make([]task.Pick, 0, len(repos))
 	for _, c := range repos {
 		picks = append(picks, task.Pick{Repo: c.Repo, RepoDir: s.d.GhqRoot.Join(c.Repo.String()), Base: c.Base})
@@ -198,14 +201,16 @@ func (s *Service) pick(ctx context.Context, name branch.Name, repos []RepoChoice
 		}
 		picks[i].Base = base
 	}
+	return picks, nil
+}
+
+// repoDirs は picks の本体を順に返す。
+func repoDirs(picks []task.Pick) []fspath.Abs {
 	dirs := make([]fspath.Abs, 0, len(picks))
 	for _, p := range picks {
 		dirs = append(dirs, p.RepoDir)
 	}
-	if err := s.requireBranchFree(ctx, name, dirs); err != nil {
-		return nil, err
-	}
-	return picks, nil
+	return dirs
 }
 
 // fetchAll は全部のリポを fetch し、失敗したリポを理由ごと全部集めて FetchFailedError で返す。

@@ -57,6 +57,7 @@ type fakeHandler struct {
 	mu sync.Mutex
 
 	spawned agent.Agent
+	cut     branch.Name
 	members []orchestration.Member
 	err     error
 	panics  bool
@@ -79,6 +80,14 @@ func (f *fakeHandler) Spawn(_ context.Context, caller agent.ID, in orchestration
 		return agent.Agent{}, f.err
 	}
 	return f.spawned, nil
+}
+
+func (f *fakeHandler) Branch(_ context.Context, caller agent.ID, name branch.Name) (branch.Name, error) {
+	f.record(fmt.Sprintf("branch %s %s", caller, name))
+	if f.err != nil {
+		return branch.Name{}, f.err
+	}
+	return f.cut, nil
 }
 
 func (f *fakeHandler) Message(_ context.Context, caller agent.ID, to agent.Name, text string) error {
@@ -161,6 +170,7 @@ func TestServerRoundTrip(t *testing.T) {
 	zt := newAgent("zitadel-tf")
 	h := &fakeHandler{
 		spawned: br,
+		cut:     must(branch.NewName("align-url")),
 		members: []orchestration.Member{{Agent: br, Status: agent.StatusIdle}, {Agent: zt, Status: agent.StatusWorking}},
 	}
 	sock := serve(t, h)
@@ -175,6 +185,9 @@ func TestServerRoundTrip(t *testing.T) {
 	if res := call(t, sock, wsproto.Request{Op: "msg", Agent: caller, To: "zitadel-tf", Text: "進み具合は?"}); !res.OK || res.Error != "" || res.Note != "" {
 		t.Fatalf("msg = %+v", res)
 	}
+	if res := call(t, sock, wsproto.Request{Op: "branch", Agent: caller, Branch: "align-url"}); !res.OK || res.Name != "align-url" || res.Error != "" {
+		t.Fatalf("branch = %+v", res)
+	}
 	// ls は、昇格の引き継ぎと同じ一覧の文を返す
 	res := call(t, sock, wsproto.Request{Op: "ls", Agent: caller})
 	if want := orchestration.MembersText(h.members); !res.OK || res.Text != want {
@@ -185,6 +198,7 @@ func TestServerRoundTrip(t *testing.T) {
 		"spawn " + caller + " br-cluster [align-url] ログインを直して",
 		"spawn " + caller + " zitadel-tf [] 直して",
 		"msg " + caller + " zitadel-tf 進み具合は?",
+		"branch " + caller + " align-url",
 		"ls " + caller,
 	}
 	if got := h.Calls(); !reflect.DeepEqual(got, wantCalls) {
@@ -230,6 +244,7 @@ func TestServerReturnsErrorLine(t *testing.T) {
 		for _, req := range []wsproto.Request{
 			{Op: "spawn", Agent: caller, Repo: "br-cluster", Text: "直して"},
 			{Op: "msg", Agent: caller, To: "orchestrator", Text: "終わりました"},
+			{Op: "branch", Agent: caller, Branch: "align-url"},
 			{Op: "ls", Agent: caller},
 		} {
 			res := call(t, sock, req)
@@ -250,6 +265,8 @@ func TestServerReturnsErrorLine(t *testing.T) {
 		{"知らない Op", wsproto.Request{Op: "rm", Agent: caller}, `知らない操作 "rm" です`},
 		{"形の悪い宛先", wsproto.Request{Op: "msg", Agent: caller, To: "a b", Text: "x"}, `エージェントの名前 "a b" は使えません`},
 		{"形の悪いブランチ名", wsproto.Request{Op: "spawn", Agent: caller, Repo: "br-cluster", Branch: "a..b", Text: "x"}, `ブランチ名 "a..b" は使えません`},
+		{"ws_branch の形の悪い名前", wsproto.Request{Op: "branch", Agent: caller, Branch: "a..b"}, `ブランチ名 "a..b" は使えません`},
+		{"ws_branch の空の名前", wsproto.Request{Op: "branch", Agent: caller}, `ブランチ名 "" は使えません`},
 		{"空の宛先", wsproto.Request{Op: "msg", Agent: caller, Text: "x"}, "エージェントの名前が空です"},
 	}
 	for _, c := range cases {

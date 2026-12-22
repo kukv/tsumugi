@@ -28,6 +28,7 @@ import (
 // Handler は ws_* の道具のユースケース。実装は *orchestration.Service。
 type Handler interface {
 	Spawn(ctx context.Context, caller agent.ID, in orchestration.SpawnInput) (agent.Agent, error)
+	Branch(ctx context.Context, caller agent.ID, name branch.Name) (branch.Name, error)
 	Message(ctx context.Context, caller agent.ID, to agent.Name, text string) error
 	Members(ctx context.Context, caller agent.ID) ([]orchestration.Member, error)
 }
@@ -171,6 +172,16 @@ func (s *Server) handle(req wsproto.Request) wsproto.Response {
 			return failure(err)
 		}
 		return wsproto.Response{OK: true, Name: a.Name.String()}
+	case wsproto.OpBranch:
+		name, err := branch.NewName(req.Branch)
+		if err != nil {
+			return failure(err)
+		}
+		cut, err := s.h.Branch(s.ctx, caller, name)
+		if err != nil {
+			return failure(err)
+		}
+		return wsproto.Response{OK: true, Name: cut.String()}
 	case wsproto.OpMsg:
 		to, err := agent.NewName(req.To)
 		if err != nil {

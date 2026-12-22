@@ -33,20 +33,26 @@ func (s *Service) Promote(ctx context.Context, in PromoteInput) (task.Task, erro
 		return task.Task{}, errNoGhq
 	}
 	// fetch が固まっても、ほかのタスクの Spawn と Close を止めないよう、mu の外で検査する
-	picks, err := s.pick(ctx, t.Name, in.Repos)
+	picks, err := s.pick(ctx, in.Repos)
 	if err != nil {
 		return task.Task{}, err
 	}
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	// fetch のあいだに、ほかの昇格が通ったかもしれない
+	// fetch のあいだに、ほかの昇格が通ったか、ソロのエージェントがブランチ名を決めたかもしれない
 	t, err = s.d.Tasks.Find(ctx, in.Task)
 	if err != nil {
 		return task.Task{}, err
 	}
 	if err := t.RequireSolo(); err != nil {
 		return task.Task{}, err
+	}
+	// 決まっていなければ、名前を決めるときに足したリポも含めて確かめる
+	if !t.Branch.IsZero() {
+		if err := s.requireBranchFree(ctx, t.Branch, repoDirs(picks)); err != nil {
+			return task.Task{}, err
+		}
 	}
 	cs, err := t.PlanAdded(picks)
 	if err != nil {

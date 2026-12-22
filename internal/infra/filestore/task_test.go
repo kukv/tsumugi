@@ -367,3 +367,21 @@ func TestLegacyTaskBranch(t *testing.T) {
 		})
 	}
 }
+
+func TestAgentWithoutBranchRoundTrip(t *testing.T) {
+	ctx := context.Background()
+	dir := abs(t, t.TempDir())
+	want := newTask(t)
+	want.Agents[0].Branch = branch.Name{}
+	want.Branch = branch.Name{}
+	if err := open(t, dir).Tasks().Save(ctx, want); err != nil {
+		t.Fatal(err)
+	}
+	got, err := open(t, dir).Tasks().Find(ctx, want.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %+v\nwant %+v", got, want)
+	}
+}

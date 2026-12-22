@@ -1,5 +1,5 @@
 // Package mcp は同梱プラグインの MCP サーバー ws(`tsumugi mcp`)の入口。
-// 道具 ws_msg / ws_ls / ws_spawn の呼び出しを、WS_SOCKET のアプリに wsproto.Call で中継する。
+// 道具 ws_msg / ws_ls / ws_spawn / ws_branch の呼び出しを、WS_SOCKET のアプリに wsproto.Call で中継する。
 package mcp
 
 import (
@@ -25,6 +25,10 @@ type spawnInput struct {
 	Repo        string `json:"repo" jsonschema:"作業するリポ。タスクで選んだリポの名前か、github.com/<owner>/<name> の形のフルパス"`
 	Branch      string `json:"branch,omitempty" jsonschema:"ブランチ名。このタスクで最初に ws_spawn するときは必ず渡す。英小文字と数字とハイフンで、内容が分かる 2〜4 語（例: align-callback-url）。利用者の指示かリポの決まりがあれば従う。タスクの全リポで同じ名前を使うので、2 回目からは省ける"`
 	Instruction string `json:"instruction" jsonschema:"エージェントに渡す最初の指示"`
+}
+
+type branchInput struct {
+	Name string `json:"name" jsonschema:"ブランチ名。英小文字と数字とハイフンで、内容が分かる 2〜4 語（例: align-callback-url）。利用者の指示かリポの決まりがあれば従う"`
 }
 
 type lsInput struct{}
@@ -66,7 +70,7 @@ func (c client) call(req wsproto.Request) (wsproto.Response, error) {
 	return res, nil
 }
 
-// newServer は道具を登録したサーバーを返す。ws_spawn は WS_ROLE が orchestrator のときだけ出す。
+// newServer は道具を登録したサーバーを返す。ws_spawn は WS_ROLE が orchestrator のとき、ws_branch は agent のときだけ出す。
 // 環境変数が欠けていてもサーバーは立て、道具を呼んだときにエラーを返す。
 func newServer(getenv func(string) string) *sdk.Server {
 	c := client{socket: getenv("WS_SOCKET"), agent: getenv("WS_AGENT_ID")}
@@ -107,6 +111,19 @@ func newServer(getenv func(string) string) *sdk.Server {
 				return nil, nil, err
 			}
 			return text(res.Name), nil, nil
+		})
+	}
+
+	if getenv("WS_ROLE") == "agent" {
+		sdk.AddTool(s, &sdk.Tool{
+			Name:        "ws_branch",
+			Description: "担当の worktree にブランチを切り、そこへ移る。コードを変える前に 1 回だけ呼ぶ。調べるだけなら呼ばない。未コミットの変更は残る。ブランチがもうあれば使えない",
+		}, func(_ context.Context, _ *sdk.CallToolRequest, in branchInput) (*sdk.CallToolResult, any, error) {
+			res, err := c.call(wsproto.Request{Op: wsproto.OpBranch, Branch: in.Name})
+			if err != nil {
+				return nil, nil, err
+			}
+			return text("ブランチ " + res.Name + " を切りました。このブランチで作業してください"), nil, nil
 		})
 	}
 	return s

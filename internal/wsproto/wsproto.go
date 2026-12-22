@@ -11,13 +11,14 @@ import (
 
 // Op の値。
 const (
-	OpSpawn = "spawn"
-	OpMsg   = "msg"
-	OpLs    = "ls"
+	OpSpawn  = "spawn"
+	OpBranch = "branch"
+	OpMsg    = "msg"
+	OpLs     = "ls"
 )
 
 // Request は ws_* の道具 1 回分の要求。Agent は呼び出し元の WS_AGENT_ID。
-// spawn は Repo と Text(最初の指示)と Branch(ブランチ名。省ける)、msg は To と Text を使う。
+// spawn は Repo と Text(最初の指示)と Branch(ブランチ名。省ける)、branch は Branch(切る名前)、msg は To と Text を使う。
 type Request struct {
 	Op     string `json:"op"`
 	Agent  string `json:"agent"`
@@ -28,7 +29,7 @@ type Request struct {
 }
 
 // Response は要求への応答。OK が false なら Error に理由を入れる。
-// Name は spawn で作ったエージェント名、Text は ls の結果の文(アプリが組み、MCP サーバーはそのまま返す)。
+// Name は spawn で作ったエージェント名か branch で切ったブランチ名、Text は ls の結果の文(アプリが組み、MCP サーバーはそのまま返す)。
 // Note は受け付けたが補足があるとき(msg が溜まっただけのとき)の文。
 type Response struct {
 	OK    bool   `json:"ok"`

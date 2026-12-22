@@ -337,3 +337,59 @@ func TestPromotePickErrors(t *testing.T) {
 		})
 	}
 }
+
+// ブランチ名がまだ決まっていなければ、足すリポのブランチは調べない(決めるときに、足したリポも含めて調べる)。
+func TestPromoteUndecidedSkipsBranchCheck(t *testing.T) {
+	e := newEnv(t)
+	tk := unbranchedSolo(t, e)
+	e.git.Branches[tasktest.Ref{RepoDir: abs(brClusterRepoDir), Branch: tk.Name}] = true
+
+	got, err := e.svc.Promote(context.Background(), promoteInput(tk.ID, "github.com/kukv/br-cluster"))
+	if err != nil || !got.IsOrchestrated() {
+		t.Fatalf("got = %+v, err = %v", got, err)
+	}
+	if be := e.git.Called("BranchExists"); len(be) != 0 {
+		t.Fatalf("BranchExists = %+v", be)
+	}
+}
+
+func TestPromoteChecksBranchDecidedDuringFetch(t *testing.T) {
+	e := newEnv(t)
+	tk := unbranchedSolo(t, e)
+	ctx := context.Background()
+	br := must(branch.NewName("align-url"))
+	e.git.Branches[tasktest.Ref{RepoDir: abs(brClusterRepoDir), Branch: br}] = true
+
+	// 足すリポの fetch の最中に、ソロのエージェントがブランチを切る
+	e.git.Fail = func(c tasktest.Call) error {
+		if c.Method != "Fetch" {
+			return nil
+		}
+		cut := make(chan error, 1)
+		go func() {
+			_, err := e.svc.CutBranch(ctx, tk.ID, tk.Agents[0].ID, br)
+			cut <- err
+		}()
+		select {
+		case err := <-cut:
+			if err != nil {
+				t.Errorf("CutBranch: %v", err)
+			}
+		case <-time.After(2 * time.Second):
+			t.Error("fetch のあいだ、CutBranch が待たされた")
+		}
+		return nil
+	}
+
+	_, err := e.svc.Promote(ctx, promoteInput(tk.ID, "github.com/kukv/br-cluster"))
+	want := "同じ名前のブランチが " + brClusterRepoDir + " にすでにあります: align-url"
+	if !errors.Is(err, domain.ErrConflict) || !strings.Contains(err.Error(), want) {
+		t.Fatalf("err = %v", err)
+	}
+	if add := e.git.Called("AddDetachedWorktree"); len(add) != 0 {
+		t.Fatalf("AddDetachedWorktree = %+v", add)
+	}
+	if saved := must(e.tasks.Find(ctx, tk.ID)); !saved.IsSolo() || saved.Branch != br {
+		t.Fatalf("saved = %+v", saved)
+	}
+}

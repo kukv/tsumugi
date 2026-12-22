@@ -16,7 +16,7 @@ import (
 
 // Call は Spawner と Sessions への 1 回の呼び出し。呼ばれた順を見るため、両方で 1 つの列に積む。
 type Call struct {
-	Method string // "Spawn" / "Deliver" / "Enqueue" / "Send"
+	Method string // "Spawn" / "CutBranch" / "Deliver" / "Enqueue" / "Send"
 	Task   task.ID
 	Ref    string
 	Branch branch.Name
@@ -55,7 +55,7 @@ func (l *Log) Methods() []string {
 	return names
 }
 
-// Spawner は orchestration.Spawner のフェイク。Agent を返すか、Err を返す。
+// Spawner は orchestration.Spawner のフェイク。Spawn は Agent、CutBranch は渡された名前を返すか、Err を返す。
 type Spawner struct {
 	Log   *Log
 	Agent agent.Agent
@@ -68,6 +68,14 @@ func (s *Spawner) Spawn(_ context.Context, id task.ID, ref string, proposed bran
 		return agent.Agent{}, s.Err
 	}
 	return s.Agent, nil
+}
+
+func (s *Spawner) CutBranch(_ context.Context, id task.ID, caller agent.ID, proposed branch.Name) (branch.Name, error) {
+	s.Log.add(Call{Method: "CutBranch", Task: id, Agent: caller, Branch: proposed})
+	if s.Err != nil {
+		return branch.Name{}, s.Err
+	}
+	return proposed, nil
 }
 
 // Sessions は orchestration.Sessions のフェイク。DeliverErr / EnqueueErr / SendErr を返し、Statuses の状態を返す(なければ stopped)。

@@ -22,10 +22,12 @@ type Tasks interface {
 	FindByAgent(ctx context.Context, id agent.ID) (task.Task, error)
 }
 
-// Spawner はタスクにエージェントを 1 体増やす。ref はチェックアウトの名前かリポのフルパス。
-// proposed はブランチ名で、渡していなければゼロ値。実装は *task.Service。
+// Spawner はタスクにエージェントを 1 体増やし、まだブランチの無いエージェントのブランチを切る。実装は *task.Service。
 type Spawner interface {
+	// Spawn の ref はチェックアウトの名前かリポのフルパス。proposed はブランチ名で、渡していなければゼロ値。
 	Spawn(ctx context.Context, id task.ID, ref string, proposed branch.Name) (agent.Agent, error)
+	// CutBranch は caller の worktree にブランチを切り、切った名前を返す。
+	CutBranch(ctx context.Context, id task.ID, caller agent.ID, proposed branch.Name) (branch.Name, error)
 }
 
 // Sessions はエージェントのプロセスに届ける。実装は *session.Manager。
@@ -115,6 +117,15 @@ func (s *Service) Spawn(ctx context.Context, caller agent.ID, in SpawnInput) (ag
 		return agent.Agent{}, fmt.Errorf("エージェント %s を作りましたが、最初の指示を届けられませんでした。ws_spawn はやり直さず、ws_msg で指示を送ってください: %w", a.Name, err)
 	}
 	return a, nil
+}
+
+// Branch はエージェント caller の依頼で、担当の worktree にブランチ name を切り、切った名前を返す。
+func (s *Service) Branch(ctx context.Context, caller agent.ID, name branch.Name) (branch.Name, error) {
+	t, err := s.d.Tasks.FindByAgent(ctx, caller)
+	if err != nil {
+		return branch.Name{}, err
+	}
+	return s.d.Spawner.CutBranch(ctx, t.ID, caller, name)
 }
 
 // Message は caller から to にメッセージを届ける。宛先の決まりは Task.Recipient に任せる。本文が空なら ErrValidation。

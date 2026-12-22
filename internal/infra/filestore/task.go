@@ -201,9 +201,11 @@ func (r agentRow) toDomain() (agent.Agent, error) {
 		if err != nil {
 			return agent.Agent{}, err
 		}
-		br, err := branch.NewName(r.Branch)
-		if err != nil {
-			return agent.Agent{}, err
+		var br branch.Name // 空は「まだブランチが無い」
+		if r.Branch != "" {
+			if br, err = branch.NewName(r.Branch); err != nil {
+				return agent.Agent{}, err
+			}
 		}
 		base, err := branch.NewName(r.Base)
 		if err != nil {

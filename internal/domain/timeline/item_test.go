@@ -320,6 +320,7 @@ func TestToolLabel(t *testing.T) {
 	for name, want := range map[string]string{
 		timeline.ToolWsSpawn:            "エージェントを作る",
 		timeline.ToolWsLs:               "エージェントの一覧",
+		timeline.ToolWsBranch:           "ブランチを切る",
 		timeline.ToolWsMsg:              "メッセージを送る",
 		"Bash":                          "Bash",
 		"mcp__plugin_other_x__ws_spawn": "mcp__plugin_other_x__ws_spawn",

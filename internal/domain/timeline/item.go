@@ -85,6 +85,8 @@ const (
 	ToolWsLs = "mcp__plugin_tsumugi_ws__ws_ls"
 	// ToolWsSpawn はオーケストレーターがエージェントを作る道具。
 	ToolWsSpawn = "mcp__plugin_tsumugi_ws__ws_spawn"
+	// ToolWsBranch はエージェントが担当の worktree にブランチを切る道具。
+	ToolWsBranch = "mcp__plugin_tsumugi_ws__ws_branch"
 	// ToolReceived は道具ではなく、オーケストレーターに届いたエージェントの文の行。
 	ToolReceived = "tsumugi:received"
 	// ToolHandoff は道具ではなく、昇格のときにアプリがオーケストレーターに渡した引き継ぎの行。
@@ -96,6 +98,7 @@ var toolLabels = map[string]string{
 	ToolWsMsg:    "メッセージを送る",
 	ToolWsLs:     "エージェントの一覧",
 	ToolWsSpawn:  "エージェントを作る",
+	ToolWsBranch: "ブランチを切る",
 	ToolReceived: "メッセージが届く",
 	ToolHandoff:  "引き継ぎ",
 }

@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"github.com/kukv/tsumugi/internal/domain"
+	"github.com/kukv/tsumugi/internal/domain/agent"
 	"github.com/kukv/tsumugi/internal/domain/branch"
 	"github.com/kukv/tsumugi/internal/domain/fspath"
 )
@@ -31,6 +32,33 @@ func (t Task) WithBranch(b branch.Name) Task {
 		t.Branch = b
 	}
 	return t
+}
+
+// Unbranched は id がブランチを切れるエージェントなら返す。
+// オーケストレーターと、もうブランチのあるエージェントは ErrConflict。知らない ID は ErrNotFound。
+func (t Task) Unbranched(id agent.ID) (agent.Agent, error) {
+	if t.isOrchestrator(id) {
+		return agent.Agent{}, fmt.Errorf("%w: オーケストレーターはブランチを切れません", domain.ErrConflict)
+	}
+	a, err := t.Agent(id)
+	if err != nil {
+		return agent.Agent{}, err
+	}
+	if !a.Branch.IsZero() {
+		return agent.Agent{}, fmt.Errorf("%w: もうブランチ %s にいます。このまま作業してください", domain.ErrConflict, a.Branch)
+	}
+	return a, nil
+}
+
+// GiveBranch はブランチの無いエージェント id に b を持たせ、タスクの名前もまだなら b に決めたコピーを返す。元の Task は変えない。
+// id がブランチを切れなければ Unbranched のエラーを返す。
+func (t Task) GiveBranch(id agent.ID, b branch.Name) (Task, error) {
+	a, err := t.Unbranched(id)
+	if err != nil {
+		return Task{}, err
+	}
+	a.Branch = b
+	return t.WithBranch(b).ReplaceAgent(a)
 }
 
 // RepoDirs はエージェントとチェックアウトの本体を、重ねずに出てきた順で返す。

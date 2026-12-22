@@ -224,6 +224,74 @@ func TestDetachThenDeleteBranch(t *testing.T) {
 	}
 }
 
+// dirtyDetachedWorktree は、追跡中の README を書き換え、新しいファイル new.txt を置いた detached の worktree を返す。
+func dirtyDetachedWorktree(t *testing.T, g *Git, clone fspath.Abs) fspath.Abs {
+	t.Helper()
+	wt, err := fspath.NewAbs(filepath.Join(t.TempDir(), "wt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := g.AddDetachedWorktree(context.Background(), clone, wt, name(t, "main")); err != nil {
+		t.Fatal(err)
+	}
+	for f, body := range map[string]string{"README": "書きかけ", "new.txt": "新しい"} {
+		if err := os.WriteFile(filepath.Join(wt.String(), f), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return wt
+}
+
+// requireUncommittedKept は dirtyDetachedWorktree が書いた変更が、どちらも残っていることを確かめる。
+func requireUncommittedKept(t *testing.T, wt fspath.Abs) {
+	t.Helper()
+	for f, want := range map[string]string{"README": "書きかけ", "new.txt": "新しい"} {
+		if b, err := os.ReadFile(filepath.Join(wt.String(), f)); err != nil || string(b) != want {
+			t.Errorf("%s = %q, %v, want %q", f, b, err, want)
+		}
+	}
+}
+
+// ブランチを切る前にシェルで編集していても、その変更を持ったままブランチに移る。
+func TestSwitchCreateKeepsUncommitted(t *testing.T) {
+	_, clone := newOriginAndClone(t)
+	g := New()
+	wt := dirtyDetachedWorktree(t, g, clone)
+
+	if err := g.SwitchCreate(context.Background(), wt, name(t, "align-url")); err != nil {
+		t.Fatal(err)
+	}
+	requireUncommittedKept(t, wt)
+	if head := gitT(t, wt.String(), "symbolic-ref", "HEAD"); head != "refs/heads/align-url" {
+		t.Errorf("HEAD = %q", head)
+	}
+}
+
+// ブランチを切ったあとの保存に失敗して取り消すとき、未コミットの変更もコミットも失わない。
+func TestUndoSwitchCreateKeepsWork(t *testing.T) {
+	_, clone := newOriginAndClone(t)
+	g := New()
+	ctx := context.Background()
+	wt := dirtyDetachedWorktree(t, g, clone)
+	br, base := name(t, "align-url"), name(t, "main")
+	commitFile(t, wt.String(), "committed.txt")
+	commit := gitT(t, wt.String(), "rev-parse", "HEAD")
+	if err := g.SwitchCreate(ctx, wt, br); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := g.Detach(ctx, wt, base); err != nil {
+		t.Fatal(err)
+	}
+	if deleted, err := g.DeleteBranchIfMerged(ctx, clone, br, base); err != nil || deleted {
+		t.Fatalf("取り込んでいないコミットのあるブランチを消した: %v, %v", deleted, err)
+	}
+	requireUncommittedKept(t, wt)
+	if got := gitT(t, clone.String(), "rev-parse", "refs/heads/align-url"); got != commit {
+		t.Errorf("align-url = %s, want %s", got, commit)
+	}
+}
+
 func TestDirtiness(t *testing.T) {
 	_, clone := newOriginAndClone(t)
 	g := New()
