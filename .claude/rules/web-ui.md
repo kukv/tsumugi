@@ -13,7 +13,7 @@ paths:
 
 ### 部品層
 
-- 部品は `frontend/src/ui/` の自前層に置く。土台は Radix UI(`Dialog` / `Sheet` / `RadioGroup`)+ Tailwind CSS v4 + `lucide-react`。MUI は使わない。
+- 部品は `frontend/src/ui/` の自前層に置く。土台は Radix UI(`Dialog` / `RadioGroup`。`ui/Sheet` は Radix の `Dialog` を包んだもの)+ Tailwind CSS v4 + `lucide-react`。MUI は使わない。
 - Radix は `ui/` の中でだけ import する。画面が必要とする振る舞いが無ければ、画面で Radix を使わず `ui/` に部品を足す。
 - 部品は見た目と操作だけを持つ。`useApp` や TanStack Query などのデータ取得に依存させず、値とコールバックを props で受ける。
 - クラス名の結合は `cx`(`ui/cx.ts`)を使う。
