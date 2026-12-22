@@ -2,6 +2,7 @@ import { FolderPlus, Plus, Settings } from "lucide-react";
 import type { CSSProperties } from "react";
 import type { AgentView, TaskView, WorkspaceView } from "../../api/client";
 import { Button } from "../../ui/Button";
+import { cx } from "../../ui/cx";
 import { EmptyState } from "../../ui/EmptyState";
 import { IconButton } from "../../ui/IconButton";
 import { StatusDot } from "../../ui/StatusDot";
@@ -153,13 +154,14 @@ function TaskRows({ task, selectedTaskId, selectedAgentId, onSelect }: TaskRowsP
   if (!orchestrator) {
     const agent = task.agents[0] ?? null;
     return (
-      <li>
+      <li className={cx("rounded-control", taskSelected && "bg-selected")}>
         <TreeItem
           depth={0}
           label={task.name}
           marker={agent ? <StatusDot status={agent.status} /> : undefined}
           note="ソロ"
           selected={taskSelected}
+          inBlock
           onClick={() => onSelect(task, agent)}
         />
       </li>
@@ -170,8 +172,9 @@ function TaskRows({ task, selectedTaskId, selectedAgentId, onSelect }: TaskRowsP
   const members = task.agents.filter((a) => a !== orchestrator);
   const waiting = waitingCount(task);
   return (
-    <li className="flex flex-col gap-1">
+    <li className={cx("flex flex-col gap-1 rounded-control", taskSelected && "bg-selected")}>
       <TreeItem
+        inBlock
         depth={0}
         label={task.name}
         note={waiting > 0 ? `返事待ち ${waiting}` : undefined}
@@ -184,6 +187,7 @@ function TaskRows({ task, selectedTaskId, selectedAgentId, onSelect }: TaskRowsP
           {members.map((agent) => (
             <li key={agent.id}>
               <TreeItem
+                inBlock
                 depth={1}
                 label={agent.name}
                 marker={<StatusDot status={agent.status} />}

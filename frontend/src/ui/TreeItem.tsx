@@ -14,6 +14,8 @@ type Props = {
   // 注意を引く文にする(返事待ちなど)
   noteTone?: "sub" | "waiting";
   selected?: boolean;
+  // 選んだタスクの明るい塊の中の行。選んでいる行は、塊の地より強い色にする
+  inBlock?: boolean;
   // 見出しの行(ワークスペース)
   heading?: boolean;
   onClick: () => void;
@@ -31,6 +33,7 @@ export function TreeItem({
   note,
   noteTone = "sub",
   selected = false,
+  inBlock = false,
   heading = false,
   onClick,
 }: Props) {
@@ -43,7 +46,7 @@ export function TreeItem({
       className={cx(
         indents[Math.min(depth, indents.length - 1)],
         "flex h-[34px] w-full items-center gap-2 rounded-control pr-2 text-left text-ui hover:bg-ink/5 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent",
-        selected && "bg-selected hover:bg-selected",
+        selected && (inBlock ? "bg-ink/10 hover:bg-ink/10" : "bg-selected hover:bg-selected"),
         heading ? "font-medium text-ink-sub" : "text-ink",
       )}
     >

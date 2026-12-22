@@ -122,3 +122,12 @@ test("ワークスペースが 0 件なら空の表示と「ワークスペー�
   expect(onNewWorkspace).toHaveBeenCalled();
   expect((screen.getByRole("button", { name: "＋ 新しいタスク" }) as HTMLButtonElement).disabled).toBe(true);
 });
+
+test("選んだタスクの行とエージェントの行は 1 つの明るい塊に入り、エージェントを選んでもタスクの行は塊に残る", () => {
+  renderSidebar({ selectedTaskId: sampleTeamTask.id, selectedAgentId: sampleTeamAgent.id });
+  const block = screen.getByRole("button", { name: "unify-callback 返事待ち 1" }).closest("li");
+  expect(block?.className).toContain("bg-selected");
+  expect(within(block as HTMLElement).getByRole("button", { name: "br-cluster 返事待ち" }).getAttribute("aria-current")).toBe("true");
+  // 選んでいないタスクは塊にならない
+  expect(screen.getByRole("button", { name: "fix-zitadel-login ソロ" }).closest("li")?.className).not.toContain("bg-selected");
+});
