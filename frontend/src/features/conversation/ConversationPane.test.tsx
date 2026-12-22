@@ -258,8 +258,61 @@ test("質問の確認にも送る", async () => {
   });
 
   const radio = await screen.findByRole("radio", { name: "push だけ" });
-  await waitFor(() => expect(document.activeElement).toBe(radio.closest("div.ml-11")));
-  expect(document.activeElement?.getAttribute("tabindex")).toBe("-1");
+  await waitFor(() => expect(document.activeElement).not.toBe(document.body));
+  expect(document.activeElement?.contains(radio)).toBe(true);
+  expect(document.activeElement?.contains(screen.getByText("push してよいですか?"))).toBe(false);
+});
+
+// 会話を開いたあと別の会話へ移り、通知から戻る。時系列はキャッシュに残っている
+function Returned({ onFocused }: { onFocused: () => void }) {
+  const [shown, setShown] = useState(true);
+  const [requestId, setRequestId] = useState<string | null>(null);
+  return (
+    <>
+      <button type="button" onClick={() => setShown(false)}>
+        ほかの会話へ
+      </button>
+      <button
+        type="button"
+        onClick={() => {
+          setShown(true);
+          setRequestId("req_01");
+        }}
+      >
+        通知を押す
+      </button>
+      {shown && (
+        <ConversationPane
+          agent={sampleAgent}
+          focusRequestId={requestId}
+          onFocused={() => {
+            onFocused();
+            setRequestId(null);
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+test("キャッシュに確認があるときは、取り直しを待ってから送り、増えた項目でいちばん下へ飛ばない", async () => {
+  const user = userEvent.setup();
+  const { scrollTops } = stubScroll();
+  const onFocused = vi.fn();
+  let items = waiting;
+  renderWithApi(<Returned onFocused={onFocused} />, { api: fakeApi({ timeline: async () => items }) });
+  await screen.findByText("Bash git push origin fix-zitadel-login");
+
+  await user.click(screen.getByRole("button", { name: "ほかの会話へ" }));
+  items = [...waiting, ...later];
+  const before = scrollTops.length;
+  await user.click(screen.getByRole("button", { name: "通知を押す" }));
+
+  await screen.findByText("push してよいですか?");
+  await waitFor(() => expect(onFocused).toHaveBeenCalledTimes(1));
+  const command = screen.getByText("Bash git push origin fix-zitadel-login");
+  expect(document.activeElement).toBe(command.closest('[tabindex="-1"]'));
+  expect(scrollTops.slice(before)).toEqual([]);
 });
 
 test("確認がまだ届いていなければ、届いてから送る", async () => {

@@ -126,14 +126,15 @@ function Timeline({ agent, focusRequestId, onFocused }: { agent: AgentView } & F
     if (el && !focusRequestId) el.scrollTop = el.scrollHeight;
   }, [count, focusRequestId]);
 
-  // 通知の確認が時系列に出たら、そこまで送る。まだ無ければ、取り直して出るまで待つ
+  // 通知の確認が時系列に出たら、そこまで送る。まだ無ければ、取り直して出るまで待つ。
+  // 取り直しの途中(キャッシュを出しているあいだ)は送らない。先に指定を捨てると、取り直しで増えた分を見ていちばん下へ飛ぶ
   useEffect(() => {
     const el = focusTarget.current;
-    if (!focusRequestId || !el) return;
+    if (!focusRequestId || !el || timeline.isFetching) return;
     el.scrollIntoView({ block: "center" });
     el.focus({ preventScroll: true });
     onFocused?.();
-  }, [focusRequestId, onFocused, timeline.data]);
+  }, [focusRequestId, onFocused, timeline.data, timeline.isFetching]);
 
   let body;
   if (timeline.isPending) {
