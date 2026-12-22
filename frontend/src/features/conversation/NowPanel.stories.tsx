@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import type { TaskView } from "../../api/client";
 import { failing } from "../../testing/fakeApi";
-import { sampleOrchestrator, sampleRunningTimeline, sampleTeamAgent, sampleTeamTask } from "../../testing/samples";
+import { sampleOrchestrator, sampleQuestion, sampleRunningTimeline, sampleTeamAgent, sampleTeamTask } from "../../testing/samples";
 import { withApi } from "../../testing/StoryProviders";
 import { NowPanel } from "./NowPanel";
 
@@ -24,7 +24,10 @@ type Story = StoryObj<typeof NowPanel>;
 // 返事待ちの枚が先頭。許可確認を待っていて「許可」「拒否」「会話へ」が出る
 export const 通常: Story = { decorators: [withApi()] };
 
-export const 許可待ちあり: Story = { decorators: [withApi()] };
+// 質問を待っている枚。質問の頭と「会話へ」だけを出す
+export const 質問待ち: Story = {
+  decorators: [withApi({ timeline: async () => [sampleQuestion] })],
+};
 
 // いま動いている作業の名前を 1 行出す
 export const 作業中: Story = {

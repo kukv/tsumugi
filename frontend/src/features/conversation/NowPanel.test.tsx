@@ -1,16 +1,23 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
-import { ApiError, type TaskView } from "../../api/client";
+import { ApiError, type ItemView, type TaskView } from "../../api/client";
 import { useNotice } from "../../app/notice";
 import { fakeApi } from "../../testing/fakeApi";
 import { renderWithApi } from "../../testing/render";
-import { sampleOrchestrator, sampleRunningTimeline, sampleTeamAgent, sampleTeamTask } from "../../testing/samples";
+import { sampleOrchestrator, sampleQuestion, sampleRunningTimeline, sampleTeamAgent, sampleTeamTask } from "../../testing/samples";
+import { useTree } from "../workspace/useTree";
 import { NowPanel } from "./NowPanel";
 
 // 通知が出たかを見るための覗き窓
 function NoticeProbe() {
   return <p data-testid="notice">{useNotice()?.message}</p>;
+}
+
+// ツリーを読んでいる画面(Shell)の代わり。取り直しの対象になる
+function TreeProbe() {
+  useTree();
+  return null;
 }
 
 const waitingOrchestratorTask: TaskView = {
@@ -37,7 +44,7 @@ test("許可で respondPermission(agentId, requestId, true) を呼ぶ", async ()
     api: fakeApi({ respondPermission }),
   });
 
-  await user.click(await screen.findByRole("button", { name: "許可" }));
+  await user.click(await screen.findByRole("button", { name: "br-cluster を許可" }));
 
   expect(respondPermission).toHaveBeenCalledWith(sampleTeamAgent.id, "req_21", true);
 });
@@ -55,7 +62,7 @@ test("respondPermission が失敗したら、通知にその理由を出す", as
     { api: fakeApi({ respondPermission }) },
   );
 
-  await user.click(await screen.findByRole("button", { name: "拒否" }));
+  await user.click(await screen.findByRole("button", { name: "br-cluster を拒否" }));
 
   await waitFor(() => expect(screen.getByTestId("notice").textContent).toBe("見つかりません"));
 });
@@ -86,7 +93,8 @@ test("作業中の枚に、いま動いている作業を出す", async () => {
     api: fakeApi({ timeline: async () => sampleRunningTimeline }),
   });
 
-  expect((await screen.findAllByText("helm template を実行中…")).length).toBeGreaterThan(0);
+  const card = (await screen.findByRole("button", { name: "br-cluster 作業中" })).closest("div") as HTMLElement;
+  expect(await within(card).findByText("helm template を実行中…")).toBeTruthy();
 });
 
 test("成果と PR の下に「まだありません」", () => {
@@ -96,4 +104,68 @@ test("成果と PR の下に「まだありません」", () => {
     const section = screen.getByRole("heading", { name }).parentElement as HTMLElement;
     expect(within(section).getByText("まだありません")).toBeTruthy();
   }
+});
+
+// 許可が済んだ形の時系列(取り直したあと)
+function answered(items: ItemView[]): ItemView[] {
+  return items.map((i) => (i.kind === "permission" ? { ...i, permission: "allow" } : i));
+}
+
+test("先に会話で答えた許可を押すと通知を出し、取り直して枚から許可が消える", async () => {
+  const user = userEvent.setup();
+  let done = false;
+  const respondPermission = vi.fn(async () => {
+    done = true;
+    throw new ApiError("not_found", "見つかりません");
+  });
+  const timeline = vi.fn(async (id: string) => {
+    const items = fakeApi().timeline(id);
+    return done ? answered(await items) : items;
+  });
+  renderWithApi(
+    <>
+      <NoticeProbe />
+      <NowPanel task={sampleTeamTask} currentAgentId={sampleOrchestrator.id} onOpen={() => {}} />
+    </>,
+    { api: fakeApi({ respondPermission, timeline }) },
+  );
+
+  await user.click(await screen.findByRole("button", { name: "br-cluster を許可" }));
+
+  await waitFor(() => expect(screen.getByTestId("notice").textContent).toBe("見つかりません"));
+  await waitFor(() => expect(screen.queryByRole("button", { name: "br-cluster を許可" })).toBeNull());
+});
+
+test("許可が成功したら、時系列とツリーを取り直す", async () => {
+  const user = userEvent.setup();
+  const timeline = vi.fn((id: string) => fakeApi().timeline(id));
+  const tree = vi.fn(() => fakeApi().tree());
+  renderWithApi(
+    <>
+      <TreeProbe />
+      <NowPanel task={sampleTeamTask} currentAgentId={sampleOrchestrator.id} onOpen={() => {}} />
+    </>,
+    { api: fakeApi({ timeline, tree }) },
+  );
+  await screen.findByRole("button", { name: "br-cluster を許可" });
+  await waitFor(() => expect(tree).toHaveBeenCalled());
+  const before = { timeline: timeline.mock.calls.length, tree: tree.mock.calls.length };
+
+  await user.click(await screen.findByRole("button", { name: "br-cluster を許可" }));
+
+  await waitFor(() => expect(timeline.mock.calls.length).toBeGreaterThan(before.timeline));
+  await waitFor(() => expect(tree.mock.calls.length).toBeGreaterThan(before.tree));
+});
+
+test("質問待ちの枚は、質問の頭と「会話へ」だけを出す", async () => {
+  const user = userEvent.setup();
+  const onOpen = vi.fn();
+  renderWithApi(<NowPanel task={sampleTeamTask} currentAgentId={sampleOrchestrator.id} onOpen={onOpen} />, {
+    api: fakeApi({ timeline: async (id) => (id === sampleTeamAgent.id ? [sampleQuestion] : []) }),
+  });
+
+  expect(await screen.findByText("push したあと PR を作りますか？")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /を許可|を拒否/ })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "br-cluster の会話へ" }));
+  expect(onOpen).toHaveBeenCalledWith(sampleTeamAgent);
 });

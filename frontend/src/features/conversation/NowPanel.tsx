@@ -35,14 +35,16 @@ function AgentCard({ agent, title, onOpen }: { agent: AgentView; title: string; 
     },
     // 二重に返事して断られたときも、通知で理由を出し、最新の状態に取り直す
     onError: (e: unknown) => showNotice(errorMessage(e)),
-    onSettled: () => {
-      void queryClient.invalidateQueries({ queryKey: ["timeline", agent.id] });
-      void queryClient.invalidateQueries({ queryKey: ["tree"] });
-    },
+    // 取り直しが終わるまで押せないままにする(await させる)
+    onSettled: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["timeline", agent.id] }),
+        queryClient.invalidateQueries({ queryKey: ["tree"] }),
+      ]),
   });
   const locked = respond.isPending;
   const open = (
-    <Button variant="ghost" size="sm" onClick={() => onOpen(agent)}>
+    <Button variant="ghost" size="sm" aria-label={`${title} の会話へ`} onClick={() => onOpen(agent)}>
       会話へ
     </Button>
   );
@@ -66,10 +68,10 @@ function AgentCard({ agent, title, onOpen }: { agent: AgentView; title: string; 
               {`${now.permission.toolName} ${head(inputText(now.permission.input))}`.trim()}
             </p>
             <div className="flex gap-2">
-              <Button variant="primary" size="sm" disabled={locked} onClick={() => respond.mutate(true)}>
+              <Button variant="primary" size="sm" aria-label={`${title} を許可`} disabled={locked} onClick={() => respond.mutate(true)}>
                 許可
               </Button>
-              <Button variant="secondary" size="sm" disabled={locked} onClick={() => respond.mutate(false)}>
+              <Button variant="secondary" size="sm" aria-label={`${title} を拒否`} disabled={locked} onClick={() => respond.mutate(false)}>
                 拒否
               </Button>
               {open}
