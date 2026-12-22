@@ -35,6 +35,18 @@ export interface BlockerView {
 }
 
 /**
+ * ChangesView はエージェントのブランチの変更の量。Files / Added / Deleted はコミット済みの差分、Uncommitted は未コミットのファイルの数。
+ * CanOpenPullRequest は、PR にできる進んだコミットがあるか(PR がもうあるかは見ない)。
+ */
+export interface ChangesView {
+    "files": number;
+    "added": number;
+    "deleted": number;
+    "uncommitted": number;
+    "canOpenPullRequest": boolean;
+}
+
+/**
  * CreateTaskInput はタスクを作るときの入力。Repos が 1 つならソロ、2 つ以上ならオーケストレーターのいるタスク。
  * FirstMessage が空なら送らない。
  */
@@ -91,6 +103,21 @@ export interface PromoteTaskInput {
     "taskId": string;
     "repos": RepoInput[] | null;
     "firstMessage": string;
+}
+
+/**
+ * PullRequestView はエージェントのブランチの PR。Exists が false なら、ほかの項目は空。
+ * State は "draft" / "open" / "merged" / "closed"、Review は "none" / "required" / "approved" / "changes_requested"、
+ * CI は "none" / "pending" / "success" / "failure"。
+ */
+export interface PullRequestView {
+    "exists": boolean;
+    "number": number;
+    "url": string;
+    "title": string;
+    "state": string;
+    "review": string;
+    "ci": string;
 }
 
 /**

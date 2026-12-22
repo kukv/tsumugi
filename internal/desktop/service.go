@@ -11,6 +11,7 @@ import (
 
 	"github.com/kukv/tsumugi/internal/app/attention"
 	"github.com/kukv/tsumugi/internal/app/orchestration"
+	appoutcome "github.com/kukv/tsumugi/internal/app/outcome"
 	"github.com/kukv/tsumugi/internal/app/session"
 	appsettings "github.com/kukv/tsumugi/internal/app/settings"
 	apptask "github.com/kukv/tsumugi/internal/app/task"
@@ -31,6 +32,7 @@ type Deps struct {
 	Tasks         *apptask.Service
 	Sessions      *session.Manager
 	Orchestration *orchestration.Service
+	Outcomes      *appoutcome.Service
 	Settings      *appsettings.Service
 	Attention     *attention.Watcher
 	Socket        io.Closer
@@ -301,6 +303,41 @@ func (s *Service) ReturnFromTerminal(agentID string) error {
 		return err
 	}
 	return s.d.Sessions.ReturnFromTerminal(context.Background(), id)
+}
+
+// Changes はエージェントのブランチの差分の量を返す。
+func (s *Service) Changes(agentID string) (ChangesView, error) {
+	id, err := agent.ParseID(agentID)
+	if err != nil {
+		return ChangesView{}, err
+	}
+	c, err := s.d.Outcomes.Changes(context.Background(), id)
+	if err != nil {
+		return ChangesView{}, err
+	}
+	return changesView(c), nil
+}
+
+// PullRequest はエージェントのブランチの PR と、レビューと CI の状況を返す。無ければ Exists が false。
+func (s *Service) PullRequest(agentID string) (PullRequestView, error) {
+	id, err := agent.ParseID(agentID)
+	if err != nil {
+		return PullRequestView{}, err
+	}
+	pr, ok, err := s.d.Outcomes.PullRequest(context.Background(), id)
+	if err != nil {
+		return PullRequestView{}, err
+	}
+	return pullRequestView(pr, ok), nil
+}
+
+// CreatePullRequest はエージェントのブランチを push して PR を作る。
+func (s *Service) CreatePullRequest(agentID string) error {
+	id, err := agent.ParseID(agentID)
+	if err != nil {
+		return err
+	}
+	return s.d.Outcomes.CreatePullRequest(context.Background(), id)
 }
 
 // CheckClose はタスクを閉じるのを妨げる worktree(未コミット・未 push があるもの)を返す。

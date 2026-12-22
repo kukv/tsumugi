@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/kukv/tsumugi/internal/domain/agent"
+	"github.com/kukv/tsumugi/internal/domain/outcome"
 	"github.com/kukv/tsumugi/internal/domain/task"
 	"github.com/kukv/tsumugi/internal/domain/timeline"
 	"github.com/kukv/tsumugi/internal/domain/workspace"
@@ -110,6 +111,29 @@ type BlockerView struct {
 	Worktree    string   `json:"worktree"`
 	Uncommitted []string `json:"uncommitted"`
 	Unpushed    int      `json:"unpushed"`
+}
+
+// ChangesView はエージェントのブランチの変更の量。Files / Added / Deleted はコミット済みの差分、Uncommitted は未コミットのファイルの数。
+// CanOpenPullRequest は、PR にできる進んだコミットがあるか(PR がもうあるかは見ない)。
+type ChangesView struct {
+	Files              int  `json:"files"`
+	Added              int  `json:"added"`
+	Deleted            int  `json:"deleted"`
+	Uncommitted        int  `json:"uncommitted"`
+	CanOpenPullRequest bool `json:"canOpenPullRequest"`
+}
+
+// PullRequestView はエージェントのブランチの PR。Exists が false なら、ほかの項目は空。
+// State は "draft" / "open" / "merged" / "closed"、Review は "none" / "required" / "approved" / "changes_requested"、
+// CI は "none" / "pending" / "success" / "failure"。
+type PullRequestView struct {
+	Exists bool   `json:"exists"`
+	Number int    `json:"number"`
+	URL    string `json:"url"`
+	Title  string `json:"title"`
+	State  string `json:"state"`
+	Review string `json:"review"`
+	CI     string `json:"ci"`
 }
 
 // SettingsView は設定。DefaultTerminalCommand は「既定に戻す」で使う既定の値で、保存のときは見ない。
@@ -253,4 +277,24 @@ func blockerViews(bs []task.Blocker) []BlockerView {
 		})
 	}
 	return out
+}
+
+func changesView(c outcome.Changes) ChangesView {
+	return ChangesView{Files: c.Files, Added: c.Added, Deleted: c.Deleted, Uncommitted: c.Uncommitted, CanOpenPullRequest: c.CanOpenPullRequest()}
+}
+
+// pullRequestView の ok は PR が見つかったか。
+func pullRequestView(pr outcome.PullRequest, ok bool) PullRequestView {
+	if !ok {
+		return PullRequestView{}
+	}
+	return PullRequestView{
+		Exists: true,
+		Number: pr.Number,
+		URL:    pr.URL,
+		Title:  pr.Title,
+		State:  string(pr.State),
+		Review: string(pr.Review),
+		CI:     string(pr.CI),
+	}
 }

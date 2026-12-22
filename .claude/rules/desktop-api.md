@@ -27,6 +27,10 @@ paths:
 - `CloseWorkspace(name, removeDir)` はワークスペースを閉じる。中にタスクが残っていれば `ErrConflict`(閉じない)。`removeDir` が真で、ディレクトリの中がリンクと空の `tasks/` だけなら消す。ほかのファイルがあれば消さず、`WorkspaceClosedView` の `DirKept` と `Dir` で返す。画面は先に、タスクごとに `CloseTask` を呼ぶ。
 - `RenameTask(taskID, title)` はタスクの表示名を変える(ブランチ名と作業ディレクトリは変えない)。前後の空白は落とし、空なら表示名を外してブランチ名の表示に戻す。制御文字と 100 文字超は `ErrValidation`。保存のあと `task:changed` を出す。
 - `TaskView.Name` はブランチ名、`TaskView.Title` は画面に出す表示名(付けていなければ `Name` と同じ。domain の `Task.DisplayName` が決める)。
+- `Changes(agentID)` / `PullRequest(agentID)` / `CreatePullRequest(agentID)` は成果欄のメソッド。どれも、オーケストレーターの ID なら `ErrConflict`。
+  - `Changes` は `origin/<Base>` からのコミット済みの差分の量と、未コミットのファイルの数を返す(fetch はしない)。`CanOpenPullRequest` は進んだコミットがあるかだけで、PR がもうあるかは見ない。
+  - `PullRequest` はエージェントのブランチの PR と、レビューと CI のまとめを返す。PR が無いのはエラーにせず、`Exists` を偽にしてほかの項目を空にする。エージェントを作るより前の PR は無いものとして扱う(domain の `outcome.Pick` が選ぶ)。
+  - `CreatePullRequest` は push してから PR を作る。進んだコミットが無いとき、PR がもうあるとき(マージ済みと閉じたものも含む)は、push せずに `ErrConflict`。イベントは出さないので、画面が取り直す。
 
 ### 派生値は Go で計算して返す
 
