@@ -36,6 +36,10 @@ func TestSummarize(t *testing.T) {
 			check("test", outcome.ResultFailure, at(10, 0)),
 			check("test", outcome.ResultSuccess, at(10, 5)),
 		}, outcome.CISuccess},
+		{"待ち行列の再実行は古い失敗より新しい", []outcome.Check{
+			check("test", outcome.ResultFailure, at(10, 0)),
+			check("test", outcome.ResultPending, time.Time{}),
+		}, outcome.CIPending},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

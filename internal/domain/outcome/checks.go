@@ -22,6 +22,17 @@ type Check struct {
 	StartedAt time.Time
 }
 
+// queued は待ち行列にあってまだ始まっていない実行かを返す。
+func (c Check) queued() bool { return c.Result.IsPending() && c.StartedAt.IsZero() }
+
+// newerThan は c が o より新しい実行かを返す。待ち行列の実行は、始まったどの実行よりも新しい。
+func (c Check) newerThan(o Check) bool {
+	if c.queued() || o.queued() {
+		return !o.queued()
+	}
+	return c.StartedAt.After(o.StartedAt)
+}
+
 // CI は PR のチェック全体のまとめ。
 type CI string
 
@@ -42,7 +53,7 @@ func (c CI) IsFailure() bool { return c == CIFailure }
 func Summarize(checks []Check) CI {
 	latest := map[string]Check{}
 	for _, c := range checks {
-		if prev, ok := latest[c.Name]; !ok || c.StartedAt.After(prev.StartedAt) {
+		if prev, ok := latest[c.Name]; !ok || c.newerThan(prev) {
 			latest[c.Name] = c
 		}
 	}
