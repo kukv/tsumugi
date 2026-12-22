@@ -5,7 +5,7 @@ import { ApiError, type TaskView, type WorkspaceView } from "../../api/client";
 import { clearNotice, useNotice } from "../../app/notice";
 import { fakeApi } from "../../testing/fakeApi";
 import { renderWithApi } from "../../testing/render";
-import { sampleBlockers, sampleTask, sampleTree } from "../../testing/samples";
+import { sampleBlockers, sampleTask, sampleTeamTask, sampleTree } from "../../testing/samples";
 import { CloseWorkspaceSheet } from "./CloseWorkspaceSheet";
 
 beforeEach(() => clearNotice());
@@ -154,4 +154,12 @@ test("閉じている途中は、Escape でも「キャンセル」でも「そ�
   expect(openTask.disabled).toBe(true);
   await user.click(openTask);
   expect(onOpenTask).not.toHaveBeenCalled();
+});
+
+test("タスクは表示名で出す", async () => {
+  const api = fakeApi({ checkClose: async () => sampleBlockers });
+  const { sheet } = renderSheet({ ...homeLab, tasks: [sampleTeamTask] }, api);
+
+  expect(await within(sheet()).findByRole("button", { name: "コールバックを揃える を開く" })).toBeTruthy();
+  expect(within(sheet()).getByText("コールバックを揃える")).toBeTruthy();
 });

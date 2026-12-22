@@ -210,6 +210,19 @@ func handoffWarning(err error) string {
 	return (&orchestration.HandoffError{What: "引き継ぎ"}).UserMessage()
 }
 
+// RenameTask はタスクの表示名を変える。空(空白だけ)なら表示名を消し、ブランチ名の表示に戻す。
+func (s *Service) RenameTask(taskID, title string) error {
+	id, err := task.ParseID(taskID)
+	if err != nil {
+		return err
+	}
+	t, err := task.NewTitle(title)
+	if err != nil {
+		return err
+	}
+	return s.d.Tasks.Rename(context.Background(), id, t)
+}
+
 // Timeline はエージェントの時系列を画面の項目に組んで返す。
 func (s *Service) Timeline(agentID string) ([]ItemView, error) {
 	id, err := agent.ParseID(agentID)

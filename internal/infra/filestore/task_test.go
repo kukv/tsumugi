@@ -273,3 +273,37 @@ func TestUpdateMissingIsNotFound(t *testing.T) {
 		t.Fatalf("Update = %v", err)
 	}
 }
+
+func TestTaskTitleRoundTrip(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	s := open(t, abs(t, dir))
+	untitled := newTask(t)
+	if err := s.Tasks().Save(ctx, untitled); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(filepath.Join(dir, "state.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(b, []byte(`"title"`)) {
+		t.Errorf("付けていないのに title がある: %s", b)
+	}
+	// title の無い行(今までのファイル)は「付けていない」になる
+	got, err := open(t, abs(t, dir)).Tasks().Find(ctx, untitled.ID)
+	if err != nil || !got.Title.IsZero() {
+		t.Fatalf("Find = %q, %v", got.Title, err)
+	}
+
+	title, err := task.NewTitle("ログインの修正")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Tasks().Save(ctx, untitled.Rename(title)); err != nil {
+		t.Fatal(err)
+	}
+	got, err = open(t, abs(t, dir)).Tasks().Find(ctx, untitled.ID)
+	if err != nil || got.Title != title {
+		t.Fatalf("Find = %q, %v", got.Title, err)
+	}
+}

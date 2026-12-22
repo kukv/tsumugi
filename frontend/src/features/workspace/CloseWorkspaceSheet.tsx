@@ -94,7 +94,7 @@ function CloseWorkspaceContent({ workspace, onOpenChange, onOpenTask, onClosed }
                   <Card>
                     <div className="flex items-start gap-3">
                       <div className="flex min-w-0 flex-1 flex-col gap-1">
-                        <span className="font-semibold break-all">{row.task.name}</span>
+                        <span className="font-semibold break-all">{row.task.title}</span>
                         {row.closable ? (
                           <span className="text-xs text-ink-sub">閉じられます</span>
                         ) : (
@@ -114,7 +114,7 @@ function CloseWorkspaceContent({ workspace, onOpenChange, onOpenTask, onClosed }
                         <Button
                           variant="ghost"
                           size="sm"
-                          aria-label={`${row.task.name} を開く`}
+                          aria-label={`${row.task.title} を開く`}
                           disabled={busy}
                           onClick={() => {
                             onOpenChange(false);

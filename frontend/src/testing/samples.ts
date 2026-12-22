@@ -23,6 +23,7 @@ export const sampleAgent: AgentView = {
 export const sampleTask: TaskView = {
   id: "00000000-0000-4000-8000-000000000101",
   name: "fix-zitadel-login",
+  title: "fix-zitadel-login",
   workspace: "home-lab",
   solo: true,
   agents: [sampleAgent],
@@ -32,6 +33,7 @@ export const sampleTask: TaskView = {
 export const sampleOrchestratedTask: TaskView = {
   id: "00000000-0000-4000-8000-000000000104",
   name: "unify-login",
+  title: "unify-login",
   workspace: "home-lab",
   solo: false,
   agents: [
@@ -51,6 +53,7 @@ export const sampleOrchestratedTask: TaskView = {
 const renovateTask: TaskView = {
   id: "00000000-0000-4000-8000-000000000102",
   name: "add-renovate",
+  title: "add-renovate",
   workspace: "home-lab",
   solo: true,
   agents: [
@@ -69,6 +72,7 @@ const renovateTask: TaskView = {
 const loginTask: TaskView = {
   id: "00000000-0000-4000-8000-000000000103",
   name: "feat/login",
+  title: "feat/login",
   workspace: "task-mgmt",
   solo: true,
   agents: [
@@ -108,6 +112,7 @@ export const sampleTeamAgent: AgentView = {
 export const sampleTeamTask: TaskView = {
   id: "00000000-0000-4000-8000-000000000105",
   name: "unify-callback",
+  title: "コールバックを揃える",
   workspace: "home-lab",
   solo: false,
   agents: [

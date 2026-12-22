@@ -6,6 +6,7 @@ import { closeRows } from "./closeWorkspace";
 const renovate: TaskView = {
   id: "task-renovate",
   name: "add-renovate",
+  title: "add-renovate",
   workspace: "home-lab",
   solo: true,
   agents: [{ ...sampleTask.agents[0], id: "agent-br", name: "br-cluster", status: "working" }],

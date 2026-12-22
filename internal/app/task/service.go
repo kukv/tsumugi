@@ -126,6 +126,15 @@ func (s *Service) List(ctx context.Context) ([]task.Task, error) {
 	return s.d.Tasks.List(ctx)
 }
 
+// Rename はタスクの表示名を title にして保存し、TaskChanged を発行する。ゼロ値の title は表示名を消す。
+func (s *Service) Rename(ctx context.Context, id task.ID, title task.Title) error {
+	if _, err := s.d.Tasks.Update(ctx, id, func(cur task.Task) (task.Task, error) { return cur.Rename(title), nil }); err != nil {
+		return err
+	}
+	s.d.Publisher.Publish(app.TaskChanged{Task: id})
+	return nil
+}
+
 // Create はタスクを作る。リポが 1 つならソロ、2 つ以上ならオーケストレーターのいるタスクにする。
 // worktree を作り始めたあとに失敗したら、作ったものを片づけてからエラーを返す。
 func (s *Service) Create(ctx context.Context, in CreateInput) (task.Task, error) {

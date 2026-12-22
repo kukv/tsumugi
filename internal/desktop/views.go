@@ -25,10 +25,12 @@ type AgentView struct {
 	Status   string `json:"status"`
 }
 
-// TaskView はタスク。Agents はオーケストレーター(いれば先頭)とエージェント。
+// TaskView はタスク。Name はブランチ名、Title は画面に出す表示名(付けていなければ Name と同じ)。
+// Agents はオーケストレーター(いれば先頭)とエージェント。
 type TaskView struct {
 	ID        string      `json:"id"`
 	Name      string      `json:"name"`
+	Title     string      `json:"title"`
 	Workspace string      `json:"workspace"`
 	Solo      bool        `json:"solo"`
 	Agents    []AgentView `json:"agents"`
@@ -182,7 +184,7 @@ func taskView(t task.Task, status func(agent.ID) agent.Status) TaskView {
 		}
 		agents = append(agents, v)
 	}
-	return TaskView{ID: t.ID.String(), Name: t.Name.String(), Workspace: t.Workspace.String(), Solo: t.IsSolo(), Agents: agents}
+	return TaskView{ID: t.ID.String(), Name: t.Name.String(), Title: t.DisplayName(), Workspace: t.Workspace.String(), Solo: t.IsSolo(), Agents: agents}
 }
 
 func itemViews(items []timeline.Item) []ItemView {

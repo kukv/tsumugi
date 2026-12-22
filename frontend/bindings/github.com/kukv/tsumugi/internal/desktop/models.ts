@@ -121,11 +121,13 @@ export interface SettingsView {
 }
 
 /**
- * TaskView はタスク。Agents はオーケストレーター(いれば先頭)とエージェント。
+ * TaskView はタスク。Name はブランチ名、Title は画面に出す表示名(付けていなければ Name と同じ)。
+ * Agents はオーケストレーター(いれば先頭)とエージェント。
  */
 export interface TaskView {
     "id": string;
     "name": string;
+    "title": string;
     "workspace": string;
     "solo": boolean;
     "agents": AgentView[] | null;

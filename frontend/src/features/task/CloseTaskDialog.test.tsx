@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
 import { fakeApi } from "../../testing/fakeApi";
 import { renderWithApi } from "../../testing/render";
-import { sampleBlockers, sampleTask } from "../../testing/samples";
+import { sampleBlockers, sampleTask, sampleTeamTask } from "../../testing/samples";
 import { CloseTaskDialog } from "./CloseTaskDialog";
 
 test("閉じるで未 push があれば一覧を出し、closeTask を呼ばない", async () => {
@@ -34,4 +34,10 @@ test("妨げが無ければ確かめてから closeTask を呼ぶ", async () => 
 
   expect(closeTask).toHaveBeenCalledWith(sampleTask.id);
   expect(onClosed).toHaveBeenCalled();
+});
+
+test("確かめる文には表示名を出す", async () => {
+  renderWithApi(<CloseTaskDialog task={sampleTeamTask} onOpenChange={() => {}} onClosed={() => {}} />);
+
+  expect(await screen.findByText(/コールバックを揃える を閉じます/)).toBeTruthy();
 });

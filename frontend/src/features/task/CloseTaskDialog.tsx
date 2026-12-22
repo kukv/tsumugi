@@ -60,7 +60,7 @@ function CloseTaskContent({ task, onOpenChange, onClosed }: Props & { task: Task
   } else {
     body = (
       <p className="m-0">
-        {task.name} を閉じます。エージェントを止め、worktree とタスクのディレクトリを消します。push 済みのブランチと PR
+        {task.title} を閉じます。エージェントを止め、worktree とタスクのディレクトリを消します。push 済みのブランチと PR
         はそのまま残ります。
       </p>
     );

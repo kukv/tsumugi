@@ -125,7 +125,7 @@ test("ワークスペースを閉じるシートで止まるタスクを開く�
 
   await user.click(await within(sidebar()).findByRole("button", { name: "home-lab を閉じる" }));
   const sheet = await screen.findByRole("dialog", { name: "home-lab を閉じますか?" });
-  await user.click(await within(sheet).findByRole("button", { name: "unify-callback を開く" }));
+  await user.click(await within(sheet).findByRole("button", { name: "コールバックを揃える を開く" }));
 
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(await screen.findByRole("heading", { name: "あなた ⇄ オーケストレーター" })).toBeTruthy();

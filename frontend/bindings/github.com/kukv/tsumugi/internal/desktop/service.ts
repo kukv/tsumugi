@@ -78,6 +78,13 @@ export function PromoteTask($in: $models.PromoteTaskInput): $CancellablePromise<
     return $Call.ByID(2651358515, $in);
 }
 
+/**
+ * RenameTask はタスクの表示名を変える。空(空白だけ)なら表示名を消し、ブランチ名の表示に戻す。
+ */
+export function RenameTask(taskID: string, title: string): $CancellablePromise<void> {
+    return $Call.ByID(2249387505, taskID, title);
+}
+
 export function RespondPermission(agentID: string, requestID: string, allow: boolean): $CancellablePromise<void> {
     return $Call.ByID(2449310540, agentID, requestID, allow);
 }

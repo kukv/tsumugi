@@ -87,7 +87,7 @@ describe("createApi", () => {
         rejected({ code: "fetch_failed", message: "取得できませんでした", repos: ["github.com/kukv/a"], reasons: ["timeout"] }),
       )
       .mockResolvedValueOnce({
-        task: { id: "t1", name: "fix-login", workspace: "home-lab", solo: false, agents: null },
+        task: { id: "t1", name: "fix-login", title: "fix-login", workspace: "home-lab", solo: false, agents: null },
         warning: "オーケストレーターは付きましたが、引き継ぎを渡せませんでした",
       });
     const api = createApi();
@@ -141,7 +141,7 @@ describe("createApi", () => {
   });
 
   it("返す型の中の一覧が null なら [] にする", async () => {
-    const task = { id: "t1", name: "fix-login", workspace: "home-lab", solo: true, agents: null };
+    const task = { id: "t1", name: "fix-login", title: "fix-login", workspace: "home-lab", solo: true, agents: null };
     vi.mocked(Service.Tree).mockResolvedValue([
       { name: "home-lab", repos: null, tasks: [task] },
       { name: "empty", repos: ["github.com/kukv/tsumugi"], tasks: null },

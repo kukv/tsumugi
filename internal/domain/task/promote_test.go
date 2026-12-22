@@ -65,3 +65,14 @@ func TestPromotedTaskPlansSecondAgent(t *testing.T) {
 		t.Errorf("plan = %+v", p)
 	}
 }
+
+func TestPromoteKeepsTitle(t *testing.T) {
+	title, err := task.NewTitle("ログインの修正")
+	if err != nil {
+		t.Fatal(err)
+	}
+	solo := soloTask(t, "github.com/kukv/structure").Rename(title)
+	if got := promoted(t, solo).DisplayName(); got != "ログインの修正" {
+		t.Errorf("昇格したあとの DisplayName = %q", got)
+	}
+}
