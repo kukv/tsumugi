@@ -127,12 +127,19 @@ func (d Dirs) RemoveAll(_ context.Context, dir fspath.Abs) error {
 
 // RemoveIfOnlyLinks は dir の中が、シンボリックリンクと空の tasks/ だけのときに dir を消して true を返す。
 // ふつうのファイルや中身のある tasks/ などがあれば、何も消さずに false を返す。dir が無ければ true。
-// リンクはリンクだけを消し、行き先はたどらない。
+// リンクはリンクだけを消し、行き先はたどらない。dir そのものがリンクなら、中を見ずに false を返す。
 func (d Dirs) RemoveIfOnlyLinks(_ context.Context, dir fspath.Abs) (bool, error) {
-	entries, err := os.ReadDir(dir.String())
+	info, err := os.Lstat(dir.String())
 	if errors.Is(err, fs.ErrNotExist) {
 		return true, nil
 	}
+	if err != nil {
+		return false, fmt.Errorf("lstat %s: %w", dir, err)
+	}
+	if info.Mode()&fs.ModeSymlink != 0 {
+		return false, nil
+	}
+	entries, err := os.ReadDir(dir.String())
 	if err != nil {
 		return false, fmt.Errorf("read %s: %w", dir, err)
 	}

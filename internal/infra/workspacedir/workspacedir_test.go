@@ -252,3 +252,30 @@ func TestRemoveIfOnlyLinksMissing(t *testing.T) {
 		t.Fatalf("ok=%v err=%v", ok, err)
 	}
 }
+
+func TestRemoveIfOnlyLinksKeepsSymlinkedDir(t *testing.T) {
+	base := t.TempDir()
+	target := filepath.Join(base, "repo")
+	mkdir(t, target)
+	// 行き先は、リンクと空の tasks/ だけ(dir そのものなら消してよい中身)
+	real := filepath.Join(base, "real")
+	linkWorkspace(t, real, target, "a")
+	mkdir(t, filepath.Join(real, "tasks"))
+	dir := filepath.Join(base, "alpha")
+	if err := os.Symlink(real, dir); err != nil {
+		t.Fatal(err)
+	}
+
+	ok, err := Dirs{}.RemoveIfOnlyLinks(context.Background(), abs(t, dir))
+	if err != nil || ok {
+		t.Fatalf("ok=%v err=%v", ok, err)
+	}
+	if _, err := os.Lstat(dir); err != nil {
+		t.Fatalf("dir のリンクが消えた: %v", err)
+	}
+	for _, p := range []string{filepath.Join(real, "a"), filepath.Join(real, "tasks")} {
+		if _, err := os.Lstat(p); err != nil {
+			t.Fatalf("リンクの行き先の中身が消えた: %v", err)
+		}
+	}
+}
