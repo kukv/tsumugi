@@ -1,9 +1,9 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, expect, test } from "vitest";
+import { beforeEach, expect, test, vi } from "vitest";
 import { failing, fakeApi, pending } from "../testing/fakeApi";
 import { renderWithApi } from "../testing/render";
-import { sampleBlockers, sampleTree } from "../testing/samples";
+import { sampleBlockers, samplePromotedTask, sampleTask, sampleTree } from "../testing/samples";
 import { Shell } from "./Shell";
 
 // 最近開いたワークスペースは localStorage に残るので、テストごとに消す
@@ -35,9 +35,98 @@ test("ソロのタスクを押すと会話が出る", async () => {
 
   await user.click(await within(sidebar()).findByRole("button", { name: /^fix-zitadel-login/ }));
 
-  expect(await screen.findByRole("heading", { name: "あなた ⇄ zitadel-tf" })).toBeTruthy();
+  expect(await screen.findByRole("heading", { name: "fix-zitadel-login" })).toBeTruthy();
+  expect(screen.getByText("あなた ⇄ zitadel-tf")).toBeTruthy();
   expect(await screen.findByText("push してよいですか?")).toBeTruthy();
   expect(screen.getByRole("textbox", { name: "あなたとして zitadel-tf に送る" })).toBeTruthy();
+});
+
+// サイドバーでソロのタスクを開き、見出しのメニューの項目を押す
+async function pickFromMenu(user: ReturnType<typeof userEvent.setup>, name: string) {
+  await user.click(await within(sidebar()).findByRole("button", { name: /^fix-zitadel-login/ }));
+  // 会話を開くと少し後に入力欄へフォーカスが移る。それより速く押し進めると、途中でフォーカスを奪われる
+  const composer = await screen.findByRole("textbox", { name: "あなたとして zitadel-tf に送る" });
+  await waitFor(() => expect(document.activeElement).toBe(composer));
+  await user.click(screen.getByRole("button", { name: "タスクのメニュー" }));
+  await user.click(screen.getByRole("button", { name }));
+}
+
+const renameField = () => screen.findByRole("textbox", { name: "タスクの名前" });
+
+test("見出しのメニューの「エージェントを追加」から昇格すると、オーケストレーターの会話を開く", async () => {
+  const user = userEvent.setup();
+  // 昇格したあとは、ツリーを取り直すとオーケストレーターのいるタスクになる
+  let promoted = false;
+  const tree = async () =>
+    promoted
+      ? sampleTree.map((w) => ({ ...w, tasks: w.tasks.map((t) => (t.id === sampleTask.id ? samplePromotedTask : t)) }))
+      : sampleTree;
+  const promoteTask = async () => {
+    promoted = true;
+    return { task: samplePromotedTask, warning: "" };
+  };
+  renderWithApi(<Shell />, { api: fakeApi({ tree, promoteTask }) });
+
+  await pickFromMenu(user, "エージェントを追加");
+  const dialog = await screen.findByRole("dialog", { name: "エージェントを追加" });
+  await within(dialog).findByRole("checkbox", { name: "github.com/kukv/br-cluster" });
+  await user.click(within(dialog).getByRole("button", { name: "追加する" }));
+
+  expect(await screen.findByText("あなた ⇄ オーケストレーター")).toBeTruthy();
+  expect(screen.queryByRole("dialog")).toBeNull();
+  // すぐ指示を書けるよう、フォーカスはオーケストレーターへの入力欄に置く
+  const composer = screen.getByRole("textbox", { name: "あなたとして オーケストレーター に送る" });
+  await waitFor(() => expect(document.activeElement).toBe(composer));
+  // ダイアログが閉じたあとの、フォーカスを戻す処理(次のタスク)が終わっても奪われない
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(document.activeElement).toBe(composer);
+});
+
+test("見出しのメニューの「名前を変える」で欄が出てフォーカスが入り、決めた名前が見出しに出る", async () => {
+  const user = userEvent.setup();
+  let title = sampleTask.title;
+  const tree = async () =>
+    sampleTree.map((w) => ({ ...w, tasks: w.tasks.map((t) => (t.id === sampleTask.id ? { ...t, title } : t)) }));
+  const renameTask = async (_: string, next: string) => void (title = next);
+  renderWithApi(<Shell />, { api: fakeApi({ tree, renameTask }) });
+
+  await pickFromMenu(user, "名前を変える");
+  const field = await renameField();
+  // メニューがフォーカスを戻す処理(次のタスク)が終わっても奪われない
+  await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+  expect(document.activeElement).toBe(field);
+  await user.keyboard("ログインの修正{Enter}");
+
+  expect(await screen.findByRole("heading", { name: "ログインの修正" })).toBeTruthy();
+  expect(screen.queryByRole("textbox", { name: "タスクの名前" })).toBeNull();
+});
+
+test("名前を変えている途中で ⌘2 で別のワークスペースへ移ると、変えずに終わり、戻っても欄は出ない", async () => {
+  const user = userEvent.setup();
+  const renameTask = vi.fn(async () => {});
+  renderWithApi(<Shell />, { api: fakeApi({ renameTask }) });
+
+  await pickFromMenu(user, "名前を変える");
+  await renameField();
+  await user.keyboard("書きかけ{Meta>}2{/Meta}");
+  expect(await within(sidebar()).findByRole("heading", { name: "task-mgmt" })).toBeTruthy();
+  await user.click(within(sidebar()).getByRole("button", { name: "home-lab(返事待ちあり)" }));
+  await user.click(await within(sidebar()).findByRole("button", { name: /^fix-zitadel-login/ }));
+
+  expect(await screen.findByRole("heading", { name: "fix-zitadel-login" })).toBeTruthy();
+  expect(renameTask).not.toHaveBeenCalled();
+});
+
+test("見出しのメニューの「タスクを閉じる」でダイアログを開き、Escape で閉じるとフォーカスがメニューのボタンに戻る", async () => {
+  const user = userEvent.setup();
+  renderWithApi(<Shell />);
+
+  await pickFromMenu(user, "タスクを閉じる");
+  expect(await screen.findByRole("dialog", { name: /閉じ/ })).toBeTruthy();
+  await user.keyboard("{Escape}");
+
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "タスクのメニュー" }));
 });
 
 test("「サイドバー」のボタンでサイドバーを消し、もう一度押すと戻る。⌘⇧S でも切り替わる", async () => {
@@ -128,7 +217,7 @@ test("ワークスペースを閉じるシートで止まるタスクを開く�
   await user.click(await within(sheet).findByRole("button", { name: "コールバックを揃える を開く" }));
 
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  expect(await screen.findByRole("heading", { name: "あなた ⇄ オーケストレーター" })).toBeTruthy();
+  expect(await screen.findByText("あなた ⇄ オーケストレーター")).toBeTruthy();
 });
 
 test("ワークスペースが 1 つも無いと、会話のカードに作るボタンを出す", async () => {

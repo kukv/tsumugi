@@ -1,15 +1,11 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { type CSSProperties, memo, type ReactNode, useEffect, useRef, useState } from "react";
-import { type AgentView, errorMessage, type ItemView, type TaskView } from "../../api/client";
-import { useApp } from "../../app/AppProviders";
-import { showNotice } from "../../app/notice";
+import { memo, type ReactNode, useEffect, useRef, useState } from "react";
+import { type AgentView, errorMessage, type ItemView } from "../../api/client";
 import { Banner } from "../../ui/Banner";
-import { Button } from "../../ui/Button";
 import { cx } from "../../ui/cx";
 import { ErrorState } from "../../ui/ErrorState";
 import { Message } from "../../ui/Message";
 import { Spinner } from "../../ui/Spinner";
-import { agentLabel, appSender, displayName, orchestratorLabel, orchestratorName } from "../workspace/agentStatus";
+import { agentLabel, appSender, displayName, orchestratorName } from "../workspace/agentStatus";
 import { Composer } from "./Composer";
 import { Markdown } from "./Markdown";
 import { PermissionCard } from "./PermissionCard";
@@ -17,42 +13,6 @@ import { QuestionCard } from "./QuestionCard";
 import { TerminalBar } from "./TerminalBar";
 import { useTimeline } from "./useTimeline";
 import { WorkGroup } from "./WorkGroup";
-
-type HeaderProps = {
-  task: TaskView;
-  agent: AgentView;
-  onCloseTask: () => void;
-};
-
-// 見出しの帯はつかんで窓を動かせるので、操作のボタンだけ外す
-const noDrag = { "--wails-draggable": "no-drag" } as CSSProperties;
-
-// 会話の見出し。タスク名と相手、右に操作。置き場所は会話のカードの上端の帯(高さ 46px。Shell が決める)。
-// オーケストレーターのいるタスクのエージェントは、オーケストレーターとの会話になる
-export function ConversationHeader({ task, agent, onCloseTask }: HeaderProps) {
-  const counterpart = task.solo || agent.role === "orchestrator" ? "あなた" : orchestratorLabel;
-  return (
-    <div className="flex min-w-0 flex-1 items-center gap-2.5">
-      {/* 帯は低いので、タスク名と会話の名前を 1 行に並べる(タスク名 / 会話) */}
-      <div className="flex min-w-0 items-baseline gap-1.5 text-ui">
-        <span className="max-w-60 shrink truncate text-ink-sub">{task.name}</span>
-        <span aria-hidden="true" className="shrink-0 text-idle">
-          /
-        </span>
-        <h2 className="m-0 min-w-0 truncate text-ui font-bold">
-          {counterpart} ⇄ {agentLabel(agent)}
-        </h2>
-      </div>
-      <div className="flex-1" />
-      <div style={noDrag} className="flex shrink-0 items-center gap-2.5">
-        <AgentActions agent={agent} terminal={agent.status === "terminal"} />
-        <Button size="sm" variant="ghost" onClick={onCloseTask}>
-          タスクを閉じる
-        </Button>
-      </div>
-    </div>
-  );
-}
 
 // 時系列と入力欄を収める中央の列
 const column = "mx-auto w-full max-w-[780px] px-6";
@@ -72,44 +32,6 @@ export function ConversationPane({ agent }: { agent: AgentView }) {
         )}
       </div>
     </section>
-  );
-}
-
-// ターミナルで開く・止める、ターミナルで操作中ならアプリに戻す。見出しの帯に収まるよう小さいボタンにする。失敗はアプリの通知で出す
-function AgentActions({ agent, terminal }: { agent: AgentView; terminal: boolean }) {
-  const { api } = useApp();
-  const queryClient = useQueryClient();
-  const options = {
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["tree"] }),
-    onError: (e: unknown) => showNotice(errorMessage(e)),
-  };
-  const open = useMutation({ mutationFn: () => api.openInTerminal(agent.id), ...options });
-  const back = useMutation({ mutationFn: () => api.returnFromTerminal(agent.id), ...options });
-  const stop = useMutation({ mutationFn: () => api.interrupt(agent.id), ...options });
-
-  if (terminal) {
-    return (
-      <>
-        <span className="text-xs text-ink-sub">ターミナルで操作中</span>
-        {/* 終了せずに戻すと、ターミナルとアプリの両方が同じセッションを動かしてしまう */}
-        <span className="text-xs text-ink-sub">ターミナルの claude を終了してから戻してください。</span>
-        <Button size="sm" variant="secondary" loading={back.isPending} onClick={() => back.mutate()}>
-          アプリに戻す
-        </Button>
-      </>
-    );
-  }
-  // 止めるものが無い(待機中・停止中)ときは押せなくする。判定の正本は Go
-  const idle = agent.status === "idle" || agent.status === "stopped";
-  return (
-    <>
-      <Button size="sm" variant="secondary" loading={open.isPending} onClick={() => open.mutate()}>
-        ターミナルで開く
-      </Button>
-      <Button size="sm" variant="danger" loading={stop.isPending} disabled={idle} onClick={() => stop.mutate()}>
-        止める
-      </Button>
-    </>
   );
 }
 

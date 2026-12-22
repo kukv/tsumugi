@@ -1,11 +1,13 @@
 import { FolderPlus, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { errorMessage, type TaskView } from "../api/client";
-import { ConversationHeader, ConversationPane } from "../features/conversation/ConversationPane";
+import { ConversationHeader } from "../features/conversation/ConversationHeader";
+import { ConversationPane } from "../features/conversation/ConversationPane";
 import { NowPanel } from "../features/conversation/NowPanel";
 import { SettingsDialog } from "../features/settings/SettingsDialog";
 import { CloseTaskDialog } from "../features/task/CloseTaskDialog";
 import { NewTaskDialog } from "../features/task/NewTaskDialog";
+import { PromoteTaskDialog } from "../features/task/PromoteTaskDialog";
 import { CloseWorkspaceSheet } from "../features/workspace/CloseWorkspaceSheet";
 import { NewWorkspaceDialog } from "../features/workspace/NewWorkspaceDialog";
 import { Sidebar } from "../features/workspace/Sidebar";
@@ -37,6 +39,8 @@ export function Shell() {
   const { recent, touch, forget } = useRecentWorkspaces();
   const [selection, setSelection] = useState<Selection>({ workspace: null, taskId: null, agentId: null });
   const [dialog, setDialog] = useState<OpenDialog>(null);
+  const [renamingTaskId, setRenamingTaskId] = useState<string | null>(null);
+  const [promotingTaskId, setPromotingTaskId] = useState<string | null>(null);
   const [closingTaskId, setClosingTaskId] = useState<string | null>(null);
   // 閉じようとしているワークスペースの名前
   const [closingWorkspaceName, setClosingWorkspace] = useState<string | null>(null);
@@ -48,16 +52,20 @@ export function Shell() {
   const tasks = workspaces.flatMap((w) => w.tasks);
   const task = tasks.find((t) => t.id === selection.taskId) ?? null;
   const agent = task?.agents.find((a) => a.id === selection.agentId) ?? null;
+  const promotingTask = tasks.find((t) => t.id === promotingTaskId) ?? null;
   const closingTask = tasks.find((t) => t.id === closingTaskId) ?? null;
   const closingWorkspace = workspaces.find((w) => w.name === closingWorkspaceName) ?? null;
 
-  // ワークスペースを替えたら、前のワークスペースのタスクの選択は外す
+  // ワークスペースを替えたら、前のワークスペースのタスクの選択は外す。
+  // ⌘1〜⌘5 では名前を変える欄がフォーカスを失わずに消えるので、変えている途中の印もここで外す
   const selectWorkspace = useCallback(
     (name: string) => {
       touch(name);
-      setSelection((s) => (s.workspace === name ? s : { workspace: name, taskId: null, agentId: null }));
+      if (selection.workspace === name) return;
+      setSelection({ workspace: name, taskId: null, agentId: null });
+      setRenamingTaskId(null);
     },
-    [touch],
+    [touch, selection.workspace],
   );
 
   // タスクを選ぶ。オーケストレーターがいればその会話、いなければ最初のエージェント(サイドバーで押したときと同じ)
@@ -81,7 +89,7 @@ export function Shell() {
 
   // ⌘⇧S でサイドバーの開閉、⌘O で切り替えの一覧、⌘1〜⌘5 で並んでいるアイコンへ。入力欄にいても効く。
   // ダイアログを開いている間は、その上に別のダイアログを重ねないよう何もしない
-  const busy = dialog !== null || closingTaskId !== null || closingWorkspace !== null;
+  const busy = dialog !== null || promotingTask !== null || closingTaskId !== null || closingWorkspace !== null;
   useEffect(() => {
     if (busy) return;
     const onKey = (e: KeyboardEvent) => {
@@ -204,7 +212,15 @@ export function Shell() {
             }
           />
           {task && agent && (
-            <ConversationHeader task={task} agent={agent} onCloseTask={() => setClosingTaskId(task.id)} />
+            <ConversationHeader
+              task={task}
+              agent={agent}
+              renaming={task.id === renamingTaskId}
+              onRenameEnd={() => setRenamingTaskId(null)}
+              onRename={(t) => setRenamingTaskId(t.id)}
+              onAddAgent={(t) => setPromotingTaskId(t.id)}
+              onClose={(t) => setClosingTaskId(t.id)}
+            />
           )}
         </div>
         <WarningBanner />
@@ -253,6 +269,13 @@ export function Shell() {
           // 閉じたワークスペースの選択は外す。後で同じ名前で作ったものを選んだままにしない
           setSelection((s) => (s.workspace === name ? { workspace: null, taskId: null, agentId: null } : s));
         }}
+      />
+      <PromoteTaskDialog
+        task={promotingTask}
+        onOpenChange={(open) => {
+          if (!open) setPromotingTaskId(null);
+        }}
+        onPromoted={openTask}
       />
       <CloseTaskDialog
         task={closingTask}

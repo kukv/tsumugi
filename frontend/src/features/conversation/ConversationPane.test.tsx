@@ -1,21 +1,18 @@
-import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { type ReactNode, useState } from "react";
 import { expect, test, vi } from "vitest";
-import type { AgentView, TaskView } from "../../api/client";
 import { fakeApi } from "../../testing/fakeApi";
 import { renderWithApi } from "../../testing/render";
 import {
   sampleAgent,
   sampleOrchestrator,
   sampleQuestion,
-  sampleTask,
   sampleTeamAgent,
-  sampleTeamTask,
   sampleTimeline,
   sampleNoticeTimeline,
 } from "../../testing/samples";
-import { ConversationHeader, ConversationPane } from "./ConversationPane";
+import { ConversationPane } from "./ConversationPane";
 
 test("⌘Enter で送信し、入力欄が空になる", async () => {
   const user = userEvent.setup();
@@ -259,18 +256,4 @@ test("アプリからの知らせは吹き出しでなく案内にする", async
   expect(notice.closest("article")).toBeNull();
   expect(screen.queryByText("@tsumugi")).toBeNull();
   expect(notice.closest("div.ml-\\[38px\\]")).toBeTruthy();
-});
-
-test("見出しは、オーケストレーターなら「あなた ⇄ オーケストレーター」、そのタスクのエージェントなら「オーケストレーター ⇄ 名前」", () => {
-  const header = (task: TaskView, agent: AgentView) =>
-    renderWithApi(<ConversationHeader task={task} agent={agent} onCloseTask={() => {}} />);
-
-  header(sampleTeamTask, sampleOrchestrator);
-  expect(screen.getByRole("heading", { name: "あなた ⇄ オーケストレーター" })).toBeTruthy();
-  cleanup();
-  header(sampleTeamTask, sampleTeamAgent);
-  expect(screen.getByRole("heading", { name: "オーケストレーター ⇄ br-cluster" })).toBeTruthy();
-  cleanup();
-  header(sampleTask, sampleAgent);
-  expect(screen.getByRole("heading", { name: "あなた ⇄ zitadel-tf" })).toBeTruthy();
 });
