@@ -17,7 +17,7 @@ SCENARIOS = {
 }
 README = "# demo\n\n標準入力の行を、辞書の順に並べ替えて出す小さな道具。\n\n## 動かし方\n\n`sh demo.sh < input.txt`\n"
 
-# 許可の返事は、この worktree の中の編集と、下の形の git だけに出す。ほかは拒否する（push と gh も）
+# 届いた確認に許可を返すのは、この worktree の中の Read・Edit・Write、下の形の git、すべての Skill だけ。ほかは拒否する（push と gh も）
 SAFE_GIT = ("status", "diff", "log", "show", "add", "commit")
 DENIED = "この試作で許可するのは、git の %s を && でつないだ形だけです（$( ) とヒアドキュメントは使えません）" % "、".join(SAFE_GIT)
 
@@ -80,7 +80,8 @@ def converse(base, spec, prompt):
     # 親の Claude Code と端末の道具の環境変数は渡さない
     env = {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE", "HERDR", "WS_", "TSUMUGI_"))}
     env.update(kv.split("=", 1) for kv in spec["env"])
-    # アプリの引数に足すのは、モデル、記録を残さないこと、費用の上限、許可モード（利用者の普段の設定によらず確認を届かせる）だけ
+    # アプリの引数に足すのは、モデル、記録を残さないこと、費用の上限、許可モードだけ。
+    # 許可モードは既定のモードを上書きするだけで、利用者の許可リストに当たる道具と、CLI が自動で通す読み取りのコマンドの確認は、ここに届かない
     argv = ["claude", "--model", MODEL, "--no-session-persistence", "--max-budget-usd", BUDGET_USD,
             "--permission-mode", "default", *spec["args"]]
     p = subprocess.Popen(argv, cwd=spec["cwd"], env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1)
