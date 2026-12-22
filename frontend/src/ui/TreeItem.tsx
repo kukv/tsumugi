@@ -11,6 +11,8 @@ type Props = {
   marker?: ReactNode;
   // 右に添える短い文(状態の文言など)。読み上げの名前にも入る
   note?: string;
+  // 見せずに読み上げの名前にだけ入れる文(名前と note の間に入る)
+  srNote?: string;
   // 注意を引く文にする(返事待ちなど)
   noteTone?: "sub" | "waiting";
   selected?: boolean;
@@ -31,6 +33,7 @@ export function TreeItem({
   expanded,
   marker,
   note,
+  srNote,
   noteTone = "sub",
   selected = false,
   inBlock = false,
@@ -63,6 +66,8 @@ export function TreeItem({
       {marker}
       <span className="min-w-0 truncate">{label}</span>
       {/* 読み上げの名前が「名前 文言」になるよう間を空ける(flex なので見た目は変わらない) */}
+      {srNote && " "}
+      {srNote && <span className="sr-only">{srNote}</span>}
       {note && " "}
       {note && (
         <span className={cx("ml-auto shrink-0 text-2xs", noteTone === "waiting" ? "text-waiting" : "text-ink-sub")}>

@@ -17,3 +17,22 @@ export function StatusDot({ status, className }: { status: string; className?: s
     />
   );
 }
+
+// オーケストレーターの状態ごとの ◎ の色。点と同じく、文言は隣に置く側が出す
+const ringColors: Record<string, string> = {
+  starting: "text-working",
+  working: "text-working",
+  waiting: "text-waiting",
+};
+
+export function OrchestratorMark({ status }: { status: string }) {
+  return (
+    <span
+      aria-hidden="true"
+      data-status={status}
+      className={cx("inline-block w-2 shrink-0 text-center text-2xs leading-none", ringColors[status] ?? "text-idle")}
+    >
+      ◎
+    </span>
+  );
+}

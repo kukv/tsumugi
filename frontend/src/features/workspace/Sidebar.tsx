@@ -5,7 +5,7 @@ import { Button } from "../../ui/Button";
 import { cx } from "../../ui/cx";
 import { EmptyState } from "../../ui/EmptyState";
 import { IconButton } from "../../ui/IconButton";
-import { StatusDot } from "../../ui/StatusDot";
+import { OrchestratorMark, StatusDot } from "../../ui/StatusDot";
 import { TreeItem } from "../../ui/TreeItem";
 import { WorkspaceIcon } from "../../ui/WorkspaceIcon";
 import { statusLabel } from "./agentStatus";
@@ -155,7 +155,7 @@ function TaskRows({ task, selectedTaskId, selectedAgentId, onSelect }: TaskRowsP
   const orchestrator = orchestratorOf(task);
   const taskSelected = task.id === selectedTaskId;
 
-  // ソロのタスク: 1 行。状態の点付き
+  // ソロのタスク: 1 行。状態の点と、色だけに頼らないよう状態の文言も付ける
   if (!orchestrator) {
     const agent = task.agents[0] ?? null;
     return (
@@ -164,7 +164,8 @@ function TaskRows({ task, selectedTaskId, selectedAgentId, onSelect }: TaskRowsP
           depth={0}
           label={task.name}
           marker={agent ? <StatusDot status={agent.status} /> : undefined}
-          note="ソロ"
+          note={agent ? `ソロ・${statusLabel(agent.status)}` : "ソロ"}
+          noteTone={agent?.status === "waiting" ? "waiting" : "sub"}
           selected={taskSelected}
           inBlock={taskSelected}
           onClick={() => onSelect(task, agent)}
@@ -176,14 +177,18 @@ function TaskRows({ task, selectedTaskId, selectedAgentId, onSelect }: TaskRowsP
   // オーケストレーターのいるタスク: 選んでいるときだけ、エージェントの行を並べる(オーケストレーターの行は作らない)
   const members = task.agents.filter((a) => a !== orchestrator);
   const waiting = waitingCount(task);
+  // 指揮の状態は ◎ の色と文言で出す。返事待ちがあれば件数を見せ、指揮の状態は読み上げにだけ入れる
+  const orchestratorState = `指揮 ${statusLabel(orchestrator.status)}`;
   return (
     <li className={cx("flex flex-col gap-1 rounded-control", taskSelected && "bg-selected")}>
       <TreeItem
         inBlock={taskSelected}
         depth={0}
         label={task.name}
-        note={waiting > 0 ? `返事待ち ${waiting}` : undefined}
-        noteTone="waiting"
+        marker={<OrchestratorMark status={orchestrator.status} />}
+        srNote={waiting > 0 ? orchestratorState : undefined}
+        note={waiting > 0 ? `返事待ち ${waiting}` : orchestratorState}
+        noteTone={waiting > 0 ? "waiting" : "sub"}
         selected={taskSelected && !members.some((a) => a.id === selectedAgentId)}
         onClick={() => onSelect(task, orchestrator)}
       />
