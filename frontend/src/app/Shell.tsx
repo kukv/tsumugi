@@ -42,7 +42,8 @@ export function Shell() {
   // 昇格の途中でツリーを取り直すとソロでなくなるが、終わるまでダイアログは出したままにする
   const promotingTask = tasks.find((t) => t.id === promotingTaskId) ?? null;
 
-  // 出している会話を Go に伝える。失敗しても通知が 1 つ余分に出るだけなので、画面には出さない
+  // 出している会話を Go に伝える。失敗や、続けて呼んだときの順の入れ替わりは、通知が 1 つ余分に出るか
+  // 出ないだけなので、画面には出さない
   const viewingAgentId = agent?.id ?? "";
   useEffect(() => {
     api.setViewing(viewingAgentId).catch(() => {});
@@ -119,7 +120,8 @@ export function Shell() {
         onOpenChange={(open) => {
           if (!open) setClosingTaskId(null);
         }}
-        onClosed={() => setSelection(null)}
+        // 閉じる間に通知から別の会話を開いていたら、その選択は残す
+        onClosed={(taskId) => setSelection((s) => (s?.taskId === taskId ? null : s))}
       />
       <PromoteTaskDialog
         task={promotingTask}

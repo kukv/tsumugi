@@ -131,6 +131,7 @@ test("見ていたタスクを閉じると、どの会話も見ていないと�
   await user.click(close);
 
   await waitFor(() => expect(setViewing.mock.calls).toEqual([[""], [sampleAgent.id], [""]]));
+  expect(screen.getByText("タスクかエージェントを選んでください")).toBeTruthy();
 });
 
 test("見ている会話を伝えられなくても、何も出さずに会話を開く", async () => {
@@ -160,4 +161,31 @@ test("通知から開くと、ほかの会話を見ていてもその会話に�
   // ダイアログの裏は支援技術から隠れるので hidden を指定する
   expect(await screen.findByRole("heading", { name: "あなた ⇄ zitadel-tf", hidden: true })).toBeTruthy();
   expect(screen.getByRole("dialog")).toBe(dialog);
+});
+
+test("閉じる確認の間に通知から別の会話を開いたら、閉じ終えてもその会話を出したままにする", async () => {
+  const user = userEvent.setup();
+  const other = sampleTree.flatMap((w) => w.tasks).find((t) => t.agents[0]?.name === "br-cluster");
+  if (!other) throw new Error("br-cluster のタスクがありません");
+  let closed = false;
+  const tree = async () =>
+    closed ? sampleTree.map((w) => ({ ...w, tasks: w.tasks.filter((t) => t.id !== sampleTask.id) })) : sampleTree;
+  const closeTask = async () => {
+    closed = true;
+  };
+  const { events, emit } = fakeEvents();
+  renderWithApi(<Shell />, { api: fakeApi({ tree, closeTask }), events });
+
+  await user.click(await screen.findByRole("button", { name: "zitadel-tf 返事待ち" }));
+  await user.click(await screen.findByRole("button", { name: "タスクを閉じる" }));
+  const dialog = await screen.findByRole("dialog");
+  const close = await within(dialog).findByRole("button", { name: "タスクを閉じる" });
+
+  emit({ type: "open", taskId: other.id, agentId: other.agents[0].id, requestId: "r1" });
+  await user.click(close);
+
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  // 閉じ終えた後の処理が終わってから確かめる
+  await act(() => new Promise((r) => setTimeout(r, 50)));
+  expect(screen.getByRole("heading", { name: "あなた ⇄ br-cluster" })).toBeTruthy();
 });

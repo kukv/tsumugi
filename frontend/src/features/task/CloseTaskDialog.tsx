@@ -11,8 +11,8 @@ type Props = {
   // 閉じるタスク。null なら出さない
   task: TaskView | null;
   onOpenChange: (open: boolean) => void;
-  // 閉じ終えた後(ツリーを取り直してから)
-  onClosed: () => void;
+  // 閉じ終えた後(ツリーを取り直してから)。閉じたタスクの ID を渡す
+  onClosed: (taskId: string) => void;
 };
 
 // タスクを閉じる。未コミット・未 push があれば一覧を出して止め、無ければ確かめてから閉じる
@@ -35,7 +35,7 @@ function CloseTaskContent({ task, onOpenChange, onClosed }: Props & { task: Task
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ["tree"] });
       onOpenChange(false);
-      onClosed();
+      onClosed(task.id);
     },
   });
   const closable = check.isSuccess && check.data.length === 0;
