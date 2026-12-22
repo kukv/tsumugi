@@ -177,3 +177,78 @@ func TestScanSkipsUnreadableWorkspace(t *testing.T) {
 		t.Fatalf("got %+v", got)
 	}
 }
+
+// linkWorkspace は dir の中に、target へのシンボリックリンクを names の数だけ作る。
+func linkWorkspace(t *testing.T, dir, target string, names ...string) {
+	t.Helper()
+	mkdir(t, dir)
+	for _, n := range names {
+		if err := os.Symlink(target, filepath.Join(dir, n)); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestRemoveIfOnlyLinks(t *testing.T) {
+	base := t.TempDir()
+	target := filepath.Join(base, "ghq", "repo")
+	mkdir(t, target)
+	dir := filepath.Join(base, "ws", "alpha")
+	linkWorkspace(t, dir, target, "a", "b")
+	mkdir(t, filepath.Join(dir, "tasks"))
+
+	ok, err := Dirs{}.RemoveIfOnlyLinks(context.Background(), abs(t, dir))
+	if err != nil || !ok {
+		t.Fatalf("ok=%v err=%v", ok, err)
+	}
+	if _, err := os.Lstat(dir); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("dir remains: %v", err)
+	}
+	if _, err := os.Stat(target); err != nil {
+		t.Fatalf("リンクの行き先が消えた: %v", err)
+	}
+}
+
+func TestRemoveIfOnlyLinksKeepsOtherFiles(t *testing.T) {
+	base := t.TempDir()
+	target := filepath.Join(base, "repo")
+	mkdir(t, target)
+	dir := filepath.Join(base, "alpha")
+	linkWorkspace(t, dir, target, "a")
+	if err := os.WriteFile(filepath.Join(dir, "notes.md"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	ok, err := Dirs{}.RemoveIfOnlyLinks(context.Background(), abs(t, dir))
+	if err != nil || ok {
+		t.Fatalf("ok=%v err=%v", ok, err)
+	}
+	if _, err := os.Lstat(filepath.Join(dir, "a")); err != nil {
+		t.Fatalf("リンクが消えた: %v", err)
+	}
+}
+
+func TestRemoveIfOnlyLinksKeepsNonEmptyTasks(t *testing.T) {
+	base := t.TempDir()
+	target := filepath.Join(base, "repo")
+	mkdir(t, target)
+	dir := filepath.Join(base, "alpha")
+	linkWorkspace(t, dir, target, "a")
+	mkdir(t, filepath.Join(dir, "tasks", "x"))
+
+	ok, err := Dirs{}.RemoveIfOnlyLinks(context.Background(), abs(t, dir))
+	if err != nil || ok {
+		t.Fatalf("ok=%v err=%v", ok, err)
+	}
+	if _, err := os.Lstat(filepath.Join(dir, "a")); err != nil {
+		t.Fatalf("リンクが消えた: %v", err)
+	}
+}
+
+func TestRemoveIfOnlyLinksMissing(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "nope")
+	ok, err := Dirs{}.RemoveIfOnlyLinks(context.Background(), abs(t, dir))
+	if err != nil || !ok {
+		t.Fatalf("ok=%v err=%v", ok, err)
+	}
+}

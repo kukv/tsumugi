@@ -8,6 +8,7 @@ import (
 	"github.com/kukv/tsumugi/internal/domain"
 	"github.com/kukv/tsumugi/internal/domain/fspath"
 	"github.com/kukv/tsumugi/internal/domain/repo"
+	"github.com/kukv/tsumugi/internal/domain/task"
 	"github.com/kukv/tsumugi/internal/domain/workspace"
 )
 
@@ -41,6 +42,16 @@ func (r *Repository) Save(_ context.Context, w workspace.Workspace) error {
 	return nil
 }
 
+func (r *Repository) Delete(_ context.Context, name workspace.Name) error {
+	for i, w := range r.Items {
+		if w.Name == name {
+			r.Items = append(r.Items[:i], r.Items[i+1:]...)
+			return nil
+		}
+	}
+	return fmt.Errorf("%w: workspace %s", domain.ErrNotFound, name)
+}
+
 func (r *Repository) Imported(context.Context) (bool, error) { return r.ImportedFlag, nil }
 
 func (r *Repository) MarkImported(context.Context) error {
@@ -55,6 +66,12 @@ type Dirs struct {
 	CreateErr   error
 	ScanCalls   int
 	CreateCalls []workspace.Name
+
+	// OnlyLinks は RemoveIfOnlyLinks が返す値(true なら消せた)。
+	OnlyLinks   bool
+	RemoveErr   error
+	RemoveCalls int
+	RemovedDirs []fspath.Abs
 }
 
 func (d *Dirs) Scan(context.Context) ([]workspace.Workspace, error) {
@@ -68,6 +85,26 @@ func (d *Dirs) Create(_ context.Context, name workspace.Name) (fspath.Abs, error
 		return fspath.Abs{}, d.CreateErr
 	}
 	return d.Root.Join(name.String()), nil
+}
+
+func (d *Dirs) RemoveIfOnlyLinks(_ context.Context, dir fspath.Abs) (bool, error) {
+	d.RemoveCalls++
+	if d.RemoveErr != nil {
+		return false, d.RemoveErr
+	}
+	if d.OnlyLinks {
+		d.RemovedDirs = append(d.RemovedDirs, dir)
+	}
+	return d.OnlyLinks, nil
+}
+
+// Tasks は workspace.TaskLister のフェイク。
+type Tasks struct {
+	Items []task.Task
+}
+
+func (t *Tasks) List(context.Context) ([]task.Task, error) {
+	return append([]task.Task{}, t.Items...), nil
 }
 
 // Ghq は workspace.Ghq のフェイク。

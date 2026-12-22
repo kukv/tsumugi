@@ -160,7 +160,7 @@ func run() error {
 		},
 		Now: time.Now,
 	})
-	workspaceService := appworkspace.NewService(store.Workspaces(), dirs, ghq.Ghq{})
+	workspaceService := appworkspace.NewService(store.Workspaces(), dirs, ghq.Ghq{}, store.Tasks())
 	taskService := apptask.NewService(apptask.Deps{
 		Tasks:      store.Tasks(),
 		Workspaces: store.Workspaces(),

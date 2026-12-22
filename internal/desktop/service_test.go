@@ -63,7 +63,7 @@ func newEnv(t *testing.T, ws []workspace.Workspace, ts []task.Task, ghq []repo.P
 		NewAgentID: agent.NewID,
 	})
 	e.s = NewService(Deps{
-		Workspaces: appworkspace.NewService(e.wsRepo, &workspacetest.Dirs{Root: must(fspath.NewAbs("/ws"))}, workspacetest.Ghq{Repos: ghq}),
+		Workspaces: appworkspace.NewService(e.wsRepo, &workspacetest.Dirs{Root: must(fspath.NewAbs("/ws"))}, workspacetest.Ghq{Repos: ghq}, &workspacetest.Tasks{}),
 		Tasks:      tasks,
 		Sessions:   sessions,
 		Orchestration: orchestration.NewService(orchestration.Deps{
