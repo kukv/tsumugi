@@ -1,7 +1,9 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { Inbox } from "lucide-react";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
+import { BarButton } from "./BarButton";
 import { Dialog } from "./Dialog";
 import { RadioGroup } from "./RadioGroup";
 import { RemovableList } from "./RemovableList";
@@ -102,6 +104,16 @@ describe("基本部品", () => {
 
     await user.click(waiting);
     expect(onClick).toHaveBeenCalledTimes(1);
+  });
+
+  it("BarButton は件数を名前に付け、触れるとショートカットを出す", () => {
+    const { rerender } = render(<BarButton icon={Inbox} label="返事待ち" hint="⌘⇧I" badge={0} />);
+    const button = screen.getByRole("button", { name: "返事待ち" });
+    expect(button.getAttribute("title")).toBe("返事待ち ⌘⇧I");
+    expect(button.textContent).toBe("");
+
+    rerender(<BarButton icon={Inbox} label="返事待ち" hint="⌘⇧I" badge={2} />);
+    expect(screen.getByRole("button", { name: "返事待ち 2 件" }).textContent).toBe("2");
   });
 
   it("Sheet は title の名前の dialog を出し、Escape で onOpenChange(false)", async () => {

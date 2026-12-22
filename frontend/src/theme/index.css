@@ -1,17 +1,25 @@
 @import "tailwindcss";
 
-/* Arc 風の配色(設計書 6 節)。暗い配色だけを持つ。文字と地は 4.5:1 以上 */
+/* 無彩色の濃淡の配色(画面の仕立て直しの設計書 6.9 節)。暗い配色だけを持つ。文字と地は 4.5:1 以上 */
 @theme {
   /* 窓の地 */
-  --color-ground: #1d2433;
+  --color-ground: #242426;
+  /* 半透明の窓の地。窓の後ろのぼかしに重ねる */
+  --color-glass: rgba(30, 30, 33, 0.5);
   /* カード */
-  --color-surface: #1c1c1e;
-  --color-surface-2: #232326;
+  --color-surface: #171719;
+  --color-surface-2: #222225;
   /* 浮くもの */
-  --color-surface-3: #2a2a2e;
-  --color-line: #2c2c30;
-  --color-ink: #e6e8eb;
-  --color-ink-sub: #9aa3ad;
+  --color-surface-3: #2b2b2f;
+  /* 自分の発言の地 */
+  --color-bubble: #34343a;
+  /* 触れたときに重ねる明るさ。surface-3 の上では ink-sub の字の比が 4.5:1 を割るので、ink にする */
+  --color-hover: rgba(255, 255, 255, 0.08);
+  --color-line: rgba(255, 255, 255, 0.09);
+  /* 浮くものの縁 */
+  --color-edge: rgba(255, 255, 255, 0.12);
+  --color-ink: #ededef;
+  --color-ink-sub: #a0a0a8;
   /* 白い字を載せる塗り(白との比 4.7:1)。地の上の文字には accent-ink を使う */
   --color-accent: #0071e3;
   --color-on-accent: #ffffff;
@@ -26,15 +34,15 @@
   /* エージェントの状態の点 */
   --color-working: #5aa9ff;
   --color-waiting: #f5a524;
-  --color-idle: #8b949e;
+  --color-idle: #8a8a93;
   /* 許可確認のカードの地(枠は waiting を薄くして使う) */
-  --color-waiting-soft: #1f1a10;
+  --color-waiting-soft: #262015;
   /* 会話の相手(エージェント)の名前と頭文字 */
   --color-agent: #9ecbff;
   /* オーケストレーターの名前と頭文字 */
   --color-orchestrator: #d2bfff;
-  /* 選んだタスクの明るい塊(地との比 1.17:1、カードとの比 1.29:1)。塊の中で選んでいる行は ink/5 を重ね、副文字との比 4.5:1 を保つ */
-  --color-selected: #29303e;
+  /* 選んでいる行に重ねる明るさ。ground と surface-3 の上では ink-sub の字の比が 4.5:1 を割るので、ink にする */
+  --color-selected: rgba(255, 255, 255, 0.11);
   /* 危険は字の色と地の色を組で使う */
   --color-danger: #ffb3b3;
   --color-danger-soft: #2a1517;
@@ -42,9 +50,9 @@
   --color-scrim: rgba(0, 0, 0, 0.6);
 
   --radius-chip: 4px;
-  --radius-control: 6px;
-  --radius-card: 8px;
-  --radius-pane: 10px;
+  --radius-control: 7px;
+  --radius-card: 12px;
+  --radius-pane: 12px;
 
   /* OS のフォントを使い、ネットワークから読み込まない */
   --font-sans: "Hiragino Sans", system-ui, sans-serif;
@@ -57,7 +65,18 @@
   --text-2xs--line-height: 1.5;
 
   /* 浮くもの(ダイアログ・通知)の影 */
-  --shadow-overlay: 0 12px 32px rgba(0, 0, 0, 0.5);
+  --shadow-overlay: 0 0 0 0.5px rgba(0, 0, 0, 0.6), 0 16px 48px rgba(0, 0, 0, 0.55);
+  /* 窓の地に置くカードの、細い明るい縁と影 */
+  --shadow-pane: 0 0 0 1px rgba(255, 255, 255, 0.07), 0 6px 20px rgba(0, 0, 0, 0.28);
+
+  /* 小窓が開くときの動き。「動きを減らす」では使わない(motion-safe を付ける) */
+  --animate-pop: pop 0.12s ease-out;
+  @keyframes pop {
+    from {
+      opacity: 0;
+      transform: translateY(-4px) scale(0.985);
+    }
+  }
 }
 
 @layer base {
@@ -79,7 +98,8 @@
     overscroll-behavior: none;
   }
 
+  /* 窓の後ろのぼかしを透かすので、地は塗らない(シェルの根元が塗る) */
   body {
-    @apply bg-ground font-sans text-ui text-ink;
+    @apply font-sans text-ui text-ink;
   }
 }
