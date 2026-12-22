@@ -10,6 +10,7 @@ import { useTree } from "../features/workspace/useTree";
 import { WorkspaceTree } from "../features/workspace/WorkspaceTree";
 import { EmptyState } from "../ui/EmptyState";
 import { IconButton } from "../ui/IconButton";
+import { useApp } from "./AppProviders";
 import { TitleBar } from "./TitleBar";
 import { useAgentEvents } from "./useAgentEvents";
 import { WarningBanner } from "./WarningBanner";
@@ -20,7 +21,7 @@ type OpenDialog = "task" | "workspace" | "settings" | null;
 
 // 画面全体の枠。上端に帯、その下の左にメニュー列とツリー、中央に選んだ会話。何を出すかはここの state で決める
 export function Shell() {
-  useAgentEvents();
+  const { api } = useApp();
   const tree = useTree();
   const [selection, setSelection] = useState<Selection | null>(null);
   const [dialog, setDialog] = useState<OpenDialog>(null);
@@ -31,12 +32,21 @@ export function Shell() {
   const focusComposerOf = useRef<string | null>(null);
   const mainRef = useRef<HTMLElement>(null);
 
+  // 通知が押されたら、その会話に切り替える。開いているダイアログは入力中かもしれないので閉じない
+  useAgentEvents(({ taskId, agentId }) => setSelection({ taskId, agentId }));
+
   const tasks = (tree.data ?? []).flatMap((w) => w.tasks);
   const task = tasks.find((t) => t.id === selection?.taskId) ?? null;
   const agent = task?.agents.find((a) => a.id === selection?.agentId) ?? null;
   const closingTask = tasks.find((t) => t.id === closingTaskId) ?? null;
   // 昇格の途中でツリーを取り直すとソロでなくなるが、終わるまでダイアログは出したままにする
   const promotingTask = tasks.find((t) => t.id === promotingTaskId) ?? null;
+
+  // 出している会話を Go に伝える。失敗しても通知が 1 つ余分に出るだけなので、画面には出さない
+  const viewingAgentId = agent?.id ?? "";
+  useEffect(() => {
+    api.setViewing(viewingAgentId).catch(() => {});
+  }, [api, viewingAgentId]);
 
   // そのエージェントの会話が出たら、入力欄へ移す。会話の部品は入力欄を 1 つだけ持つ
   useEffect(() => {

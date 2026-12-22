@@ -1,10 +1,22 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { expect, test } from "vitest";
-import { fakeApi } from "../testing/fakeApi";
+import { expect, test, vi } from "vitest";
+import { failing, fakeApi } from "../testing/fakeApi";
 import { renderWithApi } from "../testing/render";
-import { samplePromotedTask, sampleTask, sampleTree } from "../testing/samples";
+import { sampleAgent, samplePromotedTask, sampleTask, sampleTree } from "../testing/samples";
+import type { AgentEvent, ConnectAgentEvents } from "./agentEvents";
 import { Shell } from "./Shell";
+
+// 偽の ConnectAgentEvents。emit で購読者にイベントを流す
+function fakeEvents() {
+  const listeners = new Set<(e: AgentEvent) => void>();
+  const events: ConnectAgentEvents = (onEvent) => {
+    listeners.add(onEvent);
+    return () => listeners.delete(onEvent);
+  };
+  const emit = (e: AgentEvent) => act(() => listeners.forEach((l) => l(e)));
+  return { events, emit };
+}
 
 test("ツリーでエージェントを選ぶと会話が出る", async () => {
   const user = userEvent.setup();
@@ -81,4 +93,71 @@ test("ツリーの「エージェントを追加」から昇格すると、オ�
   // ダイアログが閉じたあとの、フォーカスを戻す処理(次のタスク)が終わっても奪われない
   await new Promise((resolve) => setTimeout(resolve, 50));
   expect(document.activeElement).toBe(composer);
+});
+
+test("会話を選ぶと見ている会話を伝え、ツリーの取り直しでは伝え直さない", async () => {
+  const user = userEvent.setup();
+  const setViewing = vi.fn(async () => {});
+  const tree = vi.fn(async () => sampleTree);
+  const { events, emit } = fakeEvents();
+  renderWithApi(<Shell />, { api: fakeApi({ setViewing, tree }), events });
+
+  await waitFor(() => expect(setViewing.mock.calls).toEqual([[""]]));
+  await user.click(await screen.findByRole("button", { name: "zitadel-tf 返事待ち" }));
+  await waitFor(() => expect(setViewing.mock.calls).toEqual([[""], [sampleAgent.id]]));
+
+  emit({ type: "status", agentId: sampleAgent.id, status: "working" });
+  await waitFor(() => expect(tree).toHaveBeenCalledTimes(2));
+  expect(setViewing).toHaveBeenCalledTimes(2);
+});
+
+test("見ていたタスクを閉じると、どの会話も見ていないと伝える", async () => {
+  const user = userEvent.setup();
+  const setViewing = vi.fn(async () => {});
+  // 閉じたあとは、ツリーを取り直すとタスクが消える
+  let closed = false;
+  const tree = async () =>
+    closed ? sampleTree.map((w) => ({ ...w, tasks: w.tasks.filter((t) => t.id !== sampleTask.id) })) : sampleTree;
+  const closeTask = async () => {
+    closed = true;
+  };
+  renderWithApi(<Shell />, { api: fakeApi({ setViewing, tree, closeTask }) });
+
+  await user.click(await screen.findByRole("button", { name: "zitadel-tf 返事待ち" }));
+  await user.click(await screen.findByRole("button", { name: "タスクを閉じる" }));
+  const dialog = await screen.findByRole("dialog");
+  const close = await within(dialog).findByRole("button", { name: "タスクを閉じる" });
+  await waitFor(() => expect((close as HTMLButtonElement).disabled).toBe(false));
+  await user.click(close);
+
+  await waitFor(() => expect(setViewing.mock.calls).toEqual([[""], [sampleAgent.id], [""]]));
+});
+
+test("見ている会話を伝えられなくても、何も出さずに会話を開く", async () => {
+  const user = userEvent.setup();
+  const setViewing = vi.fn(failing);
+  renderWithApi(<Shell />, { api: fakeApi({ setViewing }) });
+
+  await user.click(await screen.findByRole("button", { name: "zitadel-tf 返事待ち" }));
+
+  expect(await screen.findByText("push してよいですか?")).toBeTruthy();
+  await waitFor(() => expect(setViewing).toHaveBeenCalledTimes(2));
+  expect(screen.queryByText("予期しないエラーが起きました")).toBeNull();
+});
+
+test("通知から開くと、ほかの会話を見ていてもその会話に変わる。開いているダイアログは閉じない", async () => {
+  const user = userEvent.setup();
+  const { events, emit } = fakeEvents();
+  renderWithApi(<Shell />, { events });
+
+  await user.click(await screen.findByRole("button", { name: "br-cluster 作業中" }));
+  expect(await screen.findByRole("heading", { name: "あなた ⇄ br-cluster" })).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "設定" }));
+  const dialog = await screen.findByRole("dialog");
+
+  emit({ type: "open", taskId: sampleTask.id, agentId: sampleAgent.id, requestId: "r1" });
+
+  // ダイアログの裏は支援技術から隠れるので hidden を指定する
+  expect(await screen.findByRole("heading", { name: "あなた ⇄ zitadel-tf", hidden: true })).toBeTruthy();
+  expect(screen.getByRole("dialog")).toBe(dialog);
 });

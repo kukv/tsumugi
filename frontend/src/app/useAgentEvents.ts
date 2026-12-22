@@ -1,13 +1,13 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect } from "react";
-import type { AgentEvent } from "./agentEvents";
+import { useEffect, useRef } from "react";
+import type { AgentEvent, OpenTarget } from "./agentEvents";
 import { useApp } from "./AppProviders";
 
 // 作業中は行ごとにイベントが来るので、同じキーの無効化はこの間にまとめる
 const coalesceMs = 150;
 
 // イベントごとに無効にするクエリのキー。Go 側の変更で古くなるクエリを足したらここにも足す
-function keyFor(e: AgentEvent): string[] {
+function keyFor(e: Exclude<AgentEvent, { type: "open" }>): string[] {
   switch (e.type) {
     case "event":
       return ["timeline", e.agentId];
@@ -17,15 +17,24 @@ function keyFor(e: AgentEvent): string[] {
   }
 }
 
-// Wails のイベントを受けて、該当するクエリを無効にする(取り直す)。シェルで 1 回だけ使う
-export function useAgentEvents(): void {
+// Wails のイベントを受けて、該当するクエリを無効にする(取り直す)。open は onOpen に渡す。シェルで 1 回だけ使う
+export function useAgentEvents(onOpen: (target: OpenTarget) => void): void {
   const { events } = useApp();
   const queryClient = useQueryClient();
+  // onOpen が描き直しで新しくなっても購読し直さない(まとめている途中の無効化が捨てられる)
+  const onOpenRef = useRef(onOpen);
+  useEffect(() => {
+    onOpenRef.current = onOpen;
+  });
 
   useEffect(() => {
     // キーごとに、最初のイベントから coalesceMs 後に 1 回だけ無効にする
     const timers = new Map<string, ReturnType<typeof setTimeout>>();
     const off = events((e) => {
+      if (e.type === "open") {
+        onOpenRef.current({ taskId: e.taskId, agentId: e.agentId, requestId: e.requestId });
+        return;
+      }
       const queryKey = keyFor(e);
       const id = JSON.stringify(queryKey);
       if (timers.has(id)) return;

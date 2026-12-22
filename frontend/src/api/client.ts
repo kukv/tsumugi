@@ -78,6 +78,8 @@ export interface Api {
   returnFromTerminal(agentId: string): Promise<void>;
   checkClose(taskId: string): Promise<BlockerView[]>;
   closeTask(taskId: string): Promise<void>;
+  // 画面に出している会話を伝える(無ければ "")。見ている会話の返事待ちは通知されない
+  setViewing(agentId: string): Promise<void>;
   settings(): Promise<SettingsView>;
   saveSettings(input: SettingsView): Promise<void>;
   // URL を利用者の既定のブラウザで開く(アプリの画面の中では開かない)
@@ -164,6 +166,7 @@ export function createApi(): Api {
     returnFromTerminal: (agentId) => call(() => Service.ReturnFromTerminal(agentId)),
     checkClose: (taskId) => list(() => Service.CheckClose(taskId), blocker),
     closeTask: (taskId) => call(() => Service.CloseTask(taskId)),
+    setViewing: (agentId) => call(() => Service.SetViewing(agentId)),
     settings: () => call(() => Service.Settings()),
     saveSettings: (input) => call(() => Service.SaveSettings(input)),
     openUrl: (url) => call(() => Browser.OpenURL(url)),

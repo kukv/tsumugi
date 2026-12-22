@@ -23,7 +23,7 @@ paths:
 - Go のデータは `useQuery` で取り、コンポーネントの state に写して持たない。複数の画面で使う取得・更新は `features/<ctx>/` の hook(`useTree.ts` 等)にまとめる。1 つの画面やダイアログでしか使わない呼び出しは、その中で `useQuery` / `useMutation` から `api` を直接呼んでよい。
 - クエリのキーは `["tree"]`、`["timeline", agentId]`、`["settings"]`、`["warnings"]`、`["ghq-repos"]`、`["close-check", taskId]`(閉じるダイアログを開くたびに調べ直すので残さない)。キーを足すときはこの一覧に足し、Go 側の変更で古くなるなら `useAgentEvents.ts` の対応にも足す。
 - 更新が成功したら、影響するクエリを無効化する(`useMutation` の `onSuccess` で `queryClient.invalidateQueries`)。イベントを待たずに自分の画面はすぐ更新される。
-- Go 側で起きた変更(エージェントの出力、状態の変化)は Wails のイベントで無効化する。`agent:event` → `["timeline", agentId]`、`agent:status` → `["tree"]`、`task:changed`(`ws_spawn` でエージェントが増えた)→ `["tree"]`。イベントとクエリキーの対応は `app/useAgentEvents.ts` に集める。作業中は行ごとにイベントが来るので、同じキーの無効化は 150ms にまとめる。
+- Go 側で起きた変更(エージェントの出力、状態の変化)は Wails のイベントで無効化する。`agent:event` → `["timeline", agentId]`、`agent:status` → `["tree"]`、`task:changed`(`ws_spawn` でエージェントが増えた)→ `["tree"]`。`attention:open`(通知が押された)はどのキーも無効にせず、`useAgentEvents` の `onOpen` でシェルの選択を切り替える。イベントとクエリキーの対応は `app/useAgentEvents.ts` に集める。作業中は行ごとにイベントが来るので、同じキーの無効化は 150ms にまとめる。
 
 ### ドメインロジックを TS に複製しない
 

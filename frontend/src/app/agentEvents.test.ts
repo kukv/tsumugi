@@ -39,4 +39,15 @@ describe("connectWailsEvents", () => {
     handlers["task:changed"]({ data: { taskId: "t1" } });
     expect(onEvent).toHaveBeenCalledWith({ type: "task", taskId: "t1" });
   });
+
+  it("attention:open を open のイベントにする", () => {
+    const onEvent = vi.fn();
+    const handlers = subscribe(onEvent);
+
+    handlers["attention:open"]({ data: null });
+    expect(onEvent).not.toHaveBeenCalled();
+
+    handlers["attention:open"]({ data: { taskId: "t1", agentId: "a1", requestId: "r1" } });
+    expect(onEvent).toHaveBeenCalledWith({ type: "open", taskId: "t1", agentId: "a1", requestId: "r1" });
+  });
 });
