@@ -5,11 +5,19 @@ const colors = [
   ["ground", "背景", "bg-ground"],
   ["surface", "面", "bg-surface"],
   ["surface-2", "面 2", "bg-surface-2"],
+  ["surface-3", "面 3(浮くもの)", "bg-surface-3"],
   ["line", "枠線", "bg-line"],
   ["ink", "文字", "bg-ink"],
   ["ink-sub", "弱い文字", "bg-ink-sub"],
   ["accent", "主", "bg-accent"],
   ["on-accent", "主の上の文字", "bg-on-accent"],
+  ["accent-ink", "地の上の主の文字", "bg-accent-ink"],
+  ["ws-0", "WS 0", "bg-ws-0"],
+  ["ws-1", "WS 1", "bg-ws-1"],
+  ["ws-2", "WS 2", "bg-ws-2"],
+  ["ws-3", "WS 3", "bg-ws-3"],
+  ["ws-4", "WS 4", "bg-ws-4"],
+  ["ws-5", "WS 5", "bg-ws-5"],
   ["working", "作業中", "bg-working"],
   ["waiting", "返事待ち", "bg-waiting"],
   ["idle", "待機と停止", "bg-idle"],
@@ -35,6 +43,7 @@ const radii = [
   ["rounded-chip", "4 チップ"],
   ["rounded-control", "6 部品"],
   ["rounded-card", "8 カード"],
+  ["rounded-pane", "10 ペイン"],
 ] as const;
 
 const meta: Meta = { title: "theme/Tokens" };

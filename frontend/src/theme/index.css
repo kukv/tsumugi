@@ -1,15 +1,28 @@
 @import "tailwindcss";
 
-/* 画面モック(docs/design.md 6.7 節)の配色。暗い配色だけを持つ */
+/* Arc 風の配色(設計書 6 節)。暗い配色だけを持つ。文字と地は 4.5:1 以上 */
 @theme {
-  --color-ground: #0f1115;
-  --color-surface: #12151a;
-  --color-surface-2: #161a20;
-  --color-line: #262b33;
+  /* 窓の地 */
+  --color-ground: #1d2433;
+  /* カード */
+  --color-surface: #1c1c1e;
+  --color-surface-2: #232326;
+  /* 浮くもの */
+  --color-surface-3: #2a2a2e;
+  --color-line: #2c2c30;
   --color-ink: #e6e8eb;
   --color-ink-sub: #9aa3ad;
-  --color-accent: #b8f5d0;
-  --color-on-accent: #0f1115;
+  /* 白い字を載せる塗り(白との比 4.7:1)。地の上の文字には accent-ink を使う */
+  --color-accent: #0071e3;
+  --color-on-accent: #ffffff;
+  --color-accent-ink: #4da3ff;
+  /* ワークスペースのアイコンの色。白い頭文字との比はすべて 4.5:1 以上 */
+  --color-ws-0: #2d5bd7;
+  --color-ws-1: #1a7f53;
+  --color-ws-2: #8a4b1f;
+  --color-ws-3: #7a3fd1;
+  --color-ws-4: #b0306a;
+  --color-ws-5: #2a7f8f;
   /* エージェントの状態の点 */
   --color-working: #5aa9ff;
   --color-waiting: #f5a524;
@@ -31,6 +44,7 @@
   --radius-chip: 4px;
   --radius-control: 6px;
   --radius-card: 8px;
+  --radius-pane: 10px;
 
   /* OS のフォントを使い、ネットワークから読み込まない */
   --font-sans: "Hiragino Sans", system-ui, sans-serif;

@@ -4,7 +4,7 @@ import { cx } from "./cx";
 
 // 送り手ごとの色(頭文字の地と名前の字)。あなたは主の色
 const tones = {
-  user: { badge: "bg-accent", name: "text-accent" },
+  user: { badge: "bg-accent", name: "text-accent-ink" },
   orchestrator: { badge: "bg-orchestrator", name: "text-orchestrator" },
   agent: { badge: "bg-agent", name: "text-agent" },
 } as const;

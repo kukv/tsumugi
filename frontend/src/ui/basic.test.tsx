@@ -5,6 +5,8 @@ import { describe, expect, it, vi } from "vitest";
 import { Dialog } from "./Dialog";
 import { RadioGroup } from "./RadioGroup";
 import { RemovableList } from "./RemovableList";
+import { Sheet } from "./Sheet";
+import { WorkspaceIcon } from "./WorkspaceIcon";
 
 describe("基本部品", () => {
   it("Dialog は Escape で閉じ、閉じたら onOpenChange(false)", async () => {
@@ -84,5 +86,36 @@ describe("基本部品", () => {
     rerender(<RemovableList label="一覧" items={[...items]} onRemove={() => {}} />);
 
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "a を外す" }));
+  });
+
+  it("WorkspaceIcon は頭文字を出し、返事待ちは名前に付け、押すと onClick", async () => {
+    const user = userEvent.setup();
+    const onClick = vi.fn();
+    const { rerender } = render(<WorkspaceIcon name="home-lab" colorIndex={1} selected={false} waiting={false} onClick={onClick} />);
+    const plain = screen.getByRole("button", { name: "home-lab" });
+    expect(plain.textContent).toBe("H");
+    expect(plain.getAttribute("aria-pressed")).toBe("false");
+
+    rerender(<WorkspaceIcon name="home-lab" colorIndex={1} selected waiting onClick={onClick} />);
+    const waiting = screen.getByRole("button", { name: "home-lab(返事待ちあり)" });
+    expect(waiting.getAttribute("aria-pressed")).toBe("true");
+
+    await user.click(waiting);
+    expect(onClick).toHaveBeenCalledTimes(1);
+  });
+
+  it("Sheet は title の名前の dialog を出し、Escape で onOpenChange(false)", async () => {
+    const user = userEvent.setup();
+    const onOpenChange = vi.fn();
+    render(
+      <Sheet open onOpenChange={onOpenChange} title="ワークスペースを閉じる">
+        <p>中身</p>
+      </Sheet>,
+    );
+    expect(screen.getByRole("dialog", { name: "ワークスペースを閉じる" })).toBeTruthy();
+
+    await user.keyboard("{Escape}");
+
+    expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 });
