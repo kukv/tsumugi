@@ -1,7 +1,9 @@
 import type {
   AgentView,
   BlockerView,
+  ChangesView,
   ItemView,
+  PullRequestView,
   SettingsView,
   TaskView,
   ToolView,
@@ -128,6 +130,31 @@ export const sampleTeamTask: TaskView = {
       status: "idle",
     },
   ],
+};
+
+// エージェントのブランチの差分。PR にできるコミットがある
+export const sampleChanges: ChangesView = { files: 3, added: 120, deleted: 8, uncommitted: 0, canOpenPullRequest: true };
+
+// レビューと CI を待っている PR
+export const samplePullRequest: PullRequestView = {
+  exists: true,
+  number: 42,
+  url: "https://github.com/example/app/pull/42",
+  title: "コールバックを /auth/callback に揃える",
+  state: "open",
+  review: "required",
+  ci: "pending",
+};
+
+// PR が無いとき(Go はほかの項目を空にする)
+export const sampleNoPullRequest: PullRequestView = {
+  exists: false,
+  number: 0,
+  url: "",
+  title: "",
+  state: "",
+  review: "",
+  ci: "",
 };
 
 export const sampleTree: WorkspaceView[] = [

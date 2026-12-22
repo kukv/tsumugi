@@ -1,9 +1,12 @@
 import { ApiError, type Api, type ItemView } from "../api/client";
 import {
+  sampleChanges,
   sampleGhqRepos,
+  sampleNoPullRequest,
   sampleOrchestrator,
   sampleOrchestratorTimeline,
   samplePromotedTask,
+  samplePullRequest,
   sampleSettings,
   sampleTask,
   sampleTeamAgent,
@@ -44,6 +47,9 @@ export function fakeApi(overrides: Partial<Api> = {}): Api {
     answerQuestion: async () => {},
     openInTerminal: async () => {},
     returnFromTerminal: async () => {},
+    changes: async () => sampleChanges,
+    pullRequest: async (agentId) => (agentId === sampleTeamAgent.id ? samplePullRequest : sampleNoPullRequest),
+    createPullRequest: async () => {},
     renameTask: async () => {},
     checkClose: async () => [],
     closeTask: async () => {},

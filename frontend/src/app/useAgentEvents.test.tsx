@@ -1,10 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
 import { act, waitFor } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
-import type { ItemView } from "../api/client";
+import type { ChangesView, ItemView, PullRequestView } from "../api/client";
 import { fakeApi } from "../testing/fakeApi";
 import { renderWithApi } from "../testing/render";
-import { sampleTimeline, sampleTree } from "../testing/samples";
+import { sampleChanges, samplePullRequest, sampleTimeline, sampleTree } from "../testing/samples";
 import type { AgentEvent, ConnectAgentEvents } from "./agentEvents";
 import { useApp } from "./AppProviders";
 import { useAgentEvents } from "./useAgentEvents";
@@ -22,13 +22,17 @@ function fakeEvents() {
 
 type OnOpen = Parameters<typeof useAgentEvents>[0];
 
-// 2 体の時系列とツリーを見ている画面
+// 2 体の時系列と成果、ツリーを見ている画面
 function Probe({ onOpen }: { onOpen: OnOpen }) {
   const { api } = useApp();
   // Shell と同じく、描き直すたびに新しい関数を渡す
   useAgentEvents((target) => onOpen(target));
   useQuery({ queryKey: ["timeline", "a1"], queryFn: () => api.timeline("a1") });
   useQuery({ queryKey: ["timeline", "a2"], queryFn: () => api.timeline("a2") });
+  useQuery({ queryKey: ["changes", "a1"], queryFn: () => api.changes("a1") });
+  useQuery({ queryKey: ["changes", "a2"], queryFn: () => api.changes("a2") });
+  useQuery({ queryKey: ["pull-request", "a1"], queryFn: () => api.pullRequest("a1") });
+  useQuery({ queryKey: ["pull-request", "a2"], queryFn: () => api.pullRequest("a2") });
   useQuery({ queryKey: ["tree"], queryFn: () => api.tree() });
   return null;
 }
@@ -36,12 +40,14 @@ function Probe({ onOpen }: { onOpen: OnOpen }) {
 function setup() {
   const timeline = vi.fn<(agentId: string) => Promise<ItemView[]>>(async () => sampleTimeline);
   const tree = vi.fn(async () => sampleTree);
+  const changes = vi.fn<(agentId: string) => Promise<ChangesView>>(async () => sampleChanges);
+  const pullRequest = vi.fn<(agentId: string) => Promise<PullRequestView>>(async () => samplePullRequest);
   const { events, emit } = fakeEvents();
   const subscribe = vi.fn(events);
   const onOpen = vi.fn<OnOpen>();
-  renderWithApi(<Probe onOpen={onOpen} />, { api: fakeApi({ timeline, tree }), events: subscribe });
+  renderWithApi(<Probe onOpen={onOpen} />, { api: fakeApi({ timeline, tree, changes, pullRequest }), events: subscribe });
   const calls = (agentId: string) => timeline.mock.calls.filter(([id]) => id === agentId).length;
-  return { tree, emit, calls, subscribe, onOpen };
+  return { tree, emit, calls, changes, pullRequest, subscribe, onOpen };
 }
 
 test("agent:event で timeline を取り直す", async () => {
@@ -60,6 +66,30 @@ test("agent:event で timeline を取り直す", async () => {
   // ほかのエージェントの時系列とツリーは取り直さない
   expect(calls("a2")).toBe(1);
   expect(tree).toHaveBeenCalledTimes(1);
+});
+
+test("turn_end で差分と PR も取り直し、ほかの種類では取り直さない", async () => {
+  const { emit, calls, changes, pullRequest } = setup();
+  await waitFor(() => expect(calls("a1")).toBe(1));
+  await waitFor(() => expect(pullRequest).toHaveBeenCalledTimes(2));
+  expect(changes).toHaveBeenCalledTimes(2);
+
+  emit({ type: "event", agentId: "a1", kind: "tool_result" });
+  await waitFor(() => expect(calls("a1")).toBe(2));
+  await act(() => new Promise((r) => setTimeout(r, 300)));
+  expect(changes).toHaveBeenCalledTimes(2);
+  expect(pullRequest).toHaveBeenCalledTimes(2);
+
+  // 直前の message で時系列の取り直しが待っていても、差分と PR は落とさない。続けて来ても 1 回にまとめる
+  emit({ type: "event", agentId: "a1", kind: "message" });
+  emit({ type: "event", agentId: "a1", kind: "turn_end" });
+  emit({ type: "event", agentId: "a1", kind: "turn_end" });
+  await waitFor(() => expect(pullRequest).toHaveBeenCalledTimes(3));
+  await act(() => new Promise((r) => setTimeout(r, 300)));
+  expect(calls("a1")).toBe(3);
+  // 取り直すのは、ターンが終わったエージェントの分だけ
+  expect(changes.mock.calls.slice(2)).toEqual([["a1"]]);
+  expect(pullRequest.mock.calls.slice(2)).toEqual([["a1"]]);
 });
 
 test("agent:status で tree を取り直す", async () => {
