@@ -53,6 +53,9 @@ export function Shell() {
   // 昇格の途中でツリーを取り直すとソロでなくなるが、終わるまでダイアログは出したままにする
   const promotingTask = tasks.find((t) => t.id === promotingTaskId) ?? null;
 
+  // 下で出すダイアログのどれかを開いているか。ダイアログを足したらここにも足す
+  const dialogOpen = dialog !== null || closingTask !== null || promotingTask !== null;
+
   // 出している会話を Go に伝える。失敗や、続けて呼んだときの順の入れ替わりは、通知が 1 つ余分に出るか
   // 出ないだけなので、画面には出さない
   const viewingAgentId = agent?.id ?? "";
@@ -112,6 +115,7 @@ export function Shell() {
               agent={agent}
               focusRequestId={openTarget?.agentId === agent.id ? openTarget.requestId : null}
               onFocused={() => setOpenTarget(null)}
+              dialogOpen={dialogOpen}
             />
           ) : (
             <div className="flex flex-1 items-center justify-center p-6">

@@ -53,6 +53,8 @@ type FocusRequest = {
   focusRequestId?: string | null;
   // 送ったあとに呼ぶ。呼ばれた側は focusRequestId を null に戻す
   onFocused?: () => void;
+  // ダイアログを開いているか。開いていれば送るだけで、フォーカスは置かない
+  dialogOpen?: boolean;
 };
 
 // 選んだエージェントとの会話。上に時系列、下に入力欄
@@ -110,7 +112,7 @@ function clock(at: string): string {
 }
 
 // Go が組んだ項目をそのまま上から並べる
-function Timeline({ agent, focusRequestId, onFocused }: { agent: AgentView } & FocusRequest) {
+function Timeline({ agent, focusRequestId, onFocused, dialogOpen }: { agent: AgentView } & FocusRequest) {
   const timeline = useTimeline(agent.id);
   const scroller = useRef<HTMLDivElement>(null);
   const count = timeline.data?.length ?? 0;
@@ -132,9 +134,10 @@ function Timeline({ agent, focusRequestId, onFocused }: { agent: AgentView } & F
     const el = focusTarget.current;
     if (!focusRequestId || !el || timeline.isFetching) return;
     el.scrollIntoView({ block: "center" });
-    el.focus({ preventScroll: true });
+    // ダイアログの裏へフォーカスを移すと、ダイアログが引き戻すときに入力欄の文をまるごと選び、続きを打つと消えてしまう
+    if (!dialogOpen) el.focus({ preventScroll: true });
     onFocused?.();
-  }, [focusRequestId, onFocused, timeline.data, timeline.isFetching]);
+  }, [focusRequestId, onFocused, dialogOpen, timeline.data, timeline.isFetching]);
 
   let body;
   if (timeline.isPending) {

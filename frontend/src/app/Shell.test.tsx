@@ -1,6 +1,6 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { expect, test, vi } from "vitest";
+import { expect, onTestFinished, test, vi } from "vitest";
 import { failing, fakeApi } from "../testing/fakeApi";
 import { renderWithApi } from "../testing/render";
 import { stubScroll } from "../testing/stubScroll";
@@ -222,4 +222,79 @@ test("確認が出ないまま自分で会話を選び直したら、通知の�
   await user.click(screen.getByRole("button", { name: "zitadel-tf 返事待ち" }));
   await waitFor(() => expect(scrollTops.length).toBeGreaterThan(before));
   expect(scrollIntoView).not.toHaveBeenCalled();
+});
+
+test("「新しいタスク」を開いている間に通知から別のワークスペースの会話を開いても、作る先は変わらない。開き直すと今の会話に合わせる", async () => {
+  const user = userEvent.setup();
+  stubScroll();
+  const other = sampleTree[1].tasks[0];
+  const { events, emit } = fakeEvents();
+  renderWithApi(<Shell />, { events });
+  const checked = (dialog: HTMLElement, name: string) =>
+    within(dialog).getByRole("radio", { name }).getAttribute("aria-checked");
+
+  await user.click(await screen.findByRole("button", { name: "zitadel-tf 返事待ち" }));
+  await user.click(screen.getByRole("button", { name: /新しいタスク/ }));
+  const dialog = await screen.findByRole("dialog", { name: "新しいタスク" });
+  await user.click(within(dialog).getByRole("checkbox", { name: "github.com/kukv/br-cluster" }));
+
+  emit({ type: "open", taskId: other.id, agentId: other.agents[0].id, requestId: "req_01" });
+  expect(await screen.findByRole("heading", { name: "あなた ⇄ relaydesk", hidden: true })).toBeTruthy();
+
+  expect(checked(dialog, "home-lab")).toBe("true");
+  expect(within(dialog).getByRole<HTMLInputElement>("checkbox", { name: "github.com/kukv/br-cluster" }).checked).toBe(true);
+
+  await user.click(within(dialog).getByRole("button", { name: "キャンセル" }));
+  await user.click(screen.getByRole("button", { name: /新しいタスク/ }));
+  expect(checked(await screen.findByRole("dialog", { name: "新しいタスク" }), "task-mgmt")).toBe("true");
+});
+
+test("「新しいタスク」に入力している間に通知から開いても、確認まで送るだけで、入力を続けられる", async () => {
+  const user = userEvent.setup();
+  const { scrollIntoView } = stubScroll();
+  const { events, emit } = fakeEvents();
+  renderWithApi(<Shell />, { events });
+
+  await user.click(await screen.findByRole("button", { name: /新しいタスク/ }));
+  const name = await screen.findByRole<HTMLInputElement>("textbox", { name: "タスク名" });
+  await user.type(name, "add-");
+
+  emit({ type: "open", taskId: sampleTask.id, agentId: sampleAgent.id, requestId: "req_01" });
+  await waitFor(() => expect(scrollIntoView).toHaveBeenCalledTimes(1));
+  await user.keyboard("login");
+
+  // 入力がまるごと選ばれると、続きを打ったときに消えてしまう
+  expect(name.value).toBe("add-login");
+  expect(screen.getByRole("dialog", { name: "新しいタスク" })).toBeTruthy();
+  expect(scrollIntoView).toHaveBeenCalledTimes(1);
+});
+
+test.each([
+  { title: "新しいタスク", button: /新しいタスク/ },
+  { title: "新しいワークスペース", button: /＋ ワークスペース/ },
+  { title: "設定", button: "設定" },
+  { title: "タスクを閉じる", button: "タスクを閉じる" },
+  { title: "エージェントを追加", button: "エージェントを追加" },
+])("「$title」のダイアログを開いている間は、通知から開いてもフォーカスを外へ出さない", async ({ title, button }) => {
+  const user = userEvent.setup();
+  const { scrollIntoView } = stubScroll();
+  const { events, emit } = fakeEvents();
+  renderWithApi(<Shell />, { events });
+  await user.click(await screen.findByRole("button", { name: "br-cluster 作業中" }));
+  await user.click(screen.getAllByRole("button", { name: button })[0]);
+  const dialog = await screen.findByRole("dialog", { name: title });
+
+  // 外へ出かけたフォーカスはダイアログがすぐ引き戻すので、移ろうとした先をすべて見る
+  const outside: EventTarget[] = [];
+  const onFocusOut = (e: FocusEvent) => {
+    if (e.relatedTarget instanceof Node && !dialog.contains(e.relatedTarget)) outside.push(e.relatedTarget);
+  };
+  document.addEventListener("focusout", onFocusOut);
+  onTestFinished(() => document.removeEventListener("focusout", onFocusOut));
+
+  emit({ type: "open", taskId: sampleTask.id, agentId: sampleAgent.id, requestId: "req_01" });
+  await waitFor(() => expect(scrollIntoView).toHaveBeenCalledTimes(1));
+
+  expect(outside).toEqual([]);
+  expect(screen.getByRole("dialog", { name: title })).toBe(dialog);
 });
