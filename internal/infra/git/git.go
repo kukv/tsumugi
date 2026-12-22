@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"strconv"
 	"strings"
@@ -50,9 +51,15 @@ func ghDefaultBranch(ctx context.Context, dir fspath.Abs) (string, error) {
 
 // run は git を実行して標準出力をそのまま返す。失敗したときは終了コードも返す。
 func run(ctx context.Context, args ...string) (stdout string, exitCode int, err error) {
+	return runEnv(ctx, nil, args...)
+}
+
+// runEnv は run に、このプロセスの環境変数へ足すものを渡せるようにしたもの。
+func runEnv(ctx context.Context, env []string, args ...string) (stdout string, exitCode int, err error) {
 	cmd := exec.CommandContext(ctx, "git", args...) //nolint:gosec // 引数は呼び出し側が固定のサブコマンドと値オブジェクトで組む
 	// ctx が切れて git を止めても、子が出力を持ったままだと Wait が戻らないので上限を置く
 	cmd.WaitDelay = waitDelay
+	cmd.Env = append(os.Environ(), env...)
 	var out, stderr bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = &stderr
@@ -146,15 +153,9 @@ func (g *Git) Detach(ctx context.Context, worktree fspath.Abs, base branch.Name)
 
 // Dirtiness は未コミットの変更と、origin のどこにも無いコミットの数を返す。
 func (g *Git) Dirtiness(ctx context.Context, worktree fspath.Abs) (task.Dirtiness, error) {
-	status, _, err := run(ctx, "-C", worktree.String(), "status", "--porcelain")
+	uncommitted, err := uncommittedFiles(ctx, worktree)
 	if err != nil {
 		return task.Dirtiness{}, err
-	}
-	uncommitted := []string{}
-	for _, line := range strings.Split(status, "\n") {
-		if line != "" {
-			uncommitted = append(uncommitted, line)
-		}
 	}
 	unpushed, err := countUnpushed(ctx, worktree, "HEAD")
 	if err != nil {
@@ -177,9 +178,29 @@ func (g *Git) BranchDirtiness(ctx context.Context, repoDir fspath.Abs, b branch.
 	return task.Dirtiness{Uncommitted: []string{}, Unpushed: unpushed}, nil
 }
 
+// uncommittedFiles は worktree の未コミットの変更を、git status --porcelain の行で返す。
+func uncommittedFiles(ctx context.Context, worktree fspath.Abs) ([]string, error) {
+	status, _, err := run(ctx, "-C", worktree.String(), "status", "--porcelain")
+	if err != nil {
+		return nil, err
+	}
+	files := []string{}
+	for _, line := range strings.Split(status, "\n") {
+		if line != "" {
+			files = append(files, line)
+		}
+	}
+	return files, nil
+}
+
 // countUnpushed は rev のコミットのうち、origin のどこにも無いものを数える。
 func countUnpushed(ctx context.Context, dir fspath.Abs, rev string) (int, error) {
-	count, _, err := run(ctx, "-C", dir.String(), "rev-list", "--count", rev, "--not", "--remotes="+remote)
+	return revListCount(ctx, dir, rev, "--not", "--remotes="+remote)
+}
+
+// revListCount は revs が指すコミットを数える。
+func revListCount(ctx context.Context, dir fspath.Abs, revs ...string) (int, error) {
+	count, _, err := run(ctx, append([]string{"-C", dir.String(), "rev-list", "--count"}, revs...)...)
 	if err != nil {
 		return 0, err
 	}
