@@ -1,7 +1,7 @@
 # 画面の作り直し 設計書
 
 作成日: 2026-12-22
-状態: 利用者の確認待ち
+状態: `2026-12-22-ui-polish-design.md` に置き換えた
 画面モック: https://claude.ai/artifact/WxLTCJmkW3vEFUnpxVchqt (閲覧できるのは作成者のみ)
 - サイドバー: 「共通 サイドバー」(`#artboard-Sidebar`)。Arc-1 から分割を外したもの
 - 会話: 「会話-4 チャット + 右に「いま」」(`#artboard-S4Now`)
