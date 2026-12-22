@@ -116,11 +116,11 @@ func (r taskRow) toDomain() (task.Task, error) {
 	if err != nil {
 		return task.Task{}, err
 	}
-	name, err := branch.NewName(r.Name)
+	name, err := task.NewName(r.Name)
 	if err != nil {
 		return task.Task{}, err
 	}
-	br, err := r.branch(name)
+	br, err := r.branch()
 	if err != nil {
 		return task.Task{}, err
 	}
@@ -161,13 +161,13 @@ func (r taskRow) toDomain() (task.Task, error) {
 }
 
 // branch はタスクのブランチ名を返す。まだ決まっていなければゼロ値。
-// 前の版の state.json はタスクに branch が無く、エージェントがいればタスク名 name がブランチ名だった。
-func (r taskRow) branch(name branch.Name) (branch.Name, error) {
+// 前の版の state.json はタスクに branch が無く、エージェントがいればタスク名がブランチ名だった。
+func (r taskRow) branch() (branch.Name, error) {
 	if r.Branch != "" {
 		return branch.NewName(r.Branch)
 	}
 	if slices.ContainsFunc(r.Agents, func(a agentRow) bool { return a.Branch != "" }) {
-		return name, nil
+		return branch.NewName(r.Name)
 	}
 	return branch.Name{}, nil
 }

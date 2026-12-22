@@ -1,4 +1,4 @@
-// Package task はタスク(1 つのブランチ名で束ねたエージェントの集まり)の集約を定義する。
+// Package task はタスク(1 つの作業のために集めたエージェント)の集約を定義する。
 package task
 
 import (
@@ -51,7 +51,7 @@ func (m Mode) IsOrchestrated() bool { return m == ModeOrchestrated }
 type Task struct {
 	ID        ID
 	Workspace workspace.Name
-	Name      branch.Name
+	Name      Name
 	// Branch はタスクのブランチ名。まだ決まっていなければゼロ値。
 	Branch branch.Name
 	// Title は表示名。付けていなければゼロ値で、表示には DisplayName を使う。
@@ -67,12 +67,12 @@ type Task struct {
 }
 
 // DirFor はタスクのディレクトリ <ws.Dir>/tasks/<name.DirName()> を返す。
-func DirFor(ws workspace.Workspace, name branch.Name) fspath.Abs {
+func DirFor(ws workspace.Workspace, name Name) fspath.Abs {
 	return ws.Dir.Join("tasks", name.DirName())
 }
 
 // CreateSolo はエージェント 1 体のタスクを作る。
-func CreateSolo(id ID, ws workspace.Workspace, name branch.Name, a agent.Agent) Task {
+func CreateSolo(id ID, ws workspace.Workspace, name Name, a agent.Agent) Task {
 	return Task{
 		ID:        id,
 		Workspace: ws.Name,
@@ -85,7 +85,7 @@ func CreateSolo(id ID, ws workspace.Workspace, name branch.Name, a agent.Agent) 
 }
 
 // CreateOrchestrated はオーケストレーターと選んだリポの置き場所を持つタスクを作る。エージェントはまだいない。
-func CreateOrchestrated(id ID, ws workspace.Workspace, name branch.Name, orchestrator agent.Agent, cs []Checkout) Task {
+func CreateOrchestrated(id ID, ws workspace.Workspace, name Name, orchestrator agent.Agent, cs []Checkout) Task {
 	return Task{
 		ID:           id,
 		Workspace:    ws.Name,
@@ -104,7 +104,7 @@ func (t Task) Rename(title Title) Task {
 	return t
 }
 
-// DisplayName は画面に出す名前を返す。表示名を付けていなければブランチ名。
+// DisplayName は画面に出す名前を返す。表示名を付けていなければタスク名。
 func (t Task) DisplayName() string {
 	if t.Title.IsZero() {
 		return t.Name.String()
@@ -167,7 +167,7 @@ type Dirtiness struct {
 
 func (d Dirtiness) IsClean() bool { return len(d.Uncommitted) == 0 && d.Unpushed == 0 }
 
-// Worktree はタスクを閉じる前に調べる作業場所。Branch は誰も使っていないチェックアウトではゼロ値(detached)。
+// Worktree はタスクを閉じる前に調べる作業場所。Branch は誰も使っていないチェックアウトと、まだブランチの無いエージェントではゼロ値(detached)。
 type Worktree struct {
 	Name    agent.Name
 	Dir     fspath.Abs

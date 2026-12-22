@@ -46,7 +46,7 @@ func newWorkspace(t *testing.T) workspace.Workspace {
 func TestTaskCreateSolo(t *testing.T) {
 	ws := newWorkspace(t)
 	a := newAgent(t, "tsumugi")
-	tk := task.CreateSolo(task.NewID(), ws, mustBranch(t, "feature/login"), a)
+	tk := task.CreateSolo(task.NewID(), ws, mustTaskName(t, "feature/login"), a)
 	if !tk.IsSolo() {
 		t.Error("IsSolo = false")
 	}
@@ -60,7 +60,7 @@ func TestTaskCreateSolo(t *testing.T) {
 
 func TestTaskReplaceAgent(t *testing.T) {
 	a := newAgent(t, "tsumugi")
-	tk := task.CreateSolo(task.NewID(), newWorkspace(t), mustBranch(t, "x"), a)
+	tk := task.CreateSolo(task.NewID(), newWorkspace(t), mustTaskName(t, "x"), a)
 
 	if _, err := tk.ReplaceAgent(newAgent(t, "other")); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("知らない ID: err = %v, want ErrNotFound", err)
@@ -80,7 +80,7 @@ func TestTaskReplaceAgent(t *testing.T) {
 
 func TestTaskBlockers(t *testing.T) {
 	a, b := newAgent(t, "a"), newAgent(t, "b")
-	tk := task.CreateSolo(task.NewID(), newWorkspace(t), mustBranch(t, "x"), a)
+	tk := task.CreateSolo(task.NewID(), newWorkspace(t), mustTaskName(t, "x"), a)
 	tk.Agents = append(tk.Agents, b)
 
 	dirty := map[fspath.Abs]task.Dirtiness{b.Worktree: {Uncommitted: []string{"main.go"}}}
@@ -109,7 +109,7 @@ func TestBlockersIncludeIdleCheckouts(t *testing.T) {
 	idle := mustCheckout(t, tk, "zitadel-tf")
 
 	ws := tk.Worktrees()
-	if len(ws) != 2 || ws[0].Name.String() != "br-cluster" || ws[0].Branch != tk.Name ||
+	if len(ws) != 2 || ws[0].Name.String() != "br-cluster" || ws[0].Branch != mustBranch(t, "feature/x") ||
 		ws[1].Name != idle.Name || ws[1].Dir != idle.Worktree || ws[1].RepoDir != idle.RepoDir || !ws[1].Branch.IsZero() {
 		t.Fatalf("Worktrees = %+v", ws)
 	}
@@ -177,7 +177,7 @@ func TestAgentFindsOrchestrator(t *testing.T) {
 }
 
 func TestSoloHasNoOrchestrator(t *testing.T) {
-	tk := task.CreateSolo(task.NewID(), newWorkspace(t), mustBranch(t, "x"), newAgent(t, "tsumugi"))
+	tk := task.CreateSolo(task.NewID(), newWorkspace(t), mustTaskName(t, "x"), newAgent(t, "tsumugi"))
 	if m := tk.Members(); len(m) != 1 {
 		t.Errorf("Members = %d, want 1", len(m))
 	}

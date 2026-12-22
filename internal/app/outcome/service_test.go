@@ -53,7 +53,7 @@ func newEnvOn(b branch.Name) *env {
 			b, must(branch.NewName("main"))),
 	}
 	tk := task.Task{
-		ID: task.NewID(), Name: must(branch.NewName("fix-login")), Dir: taskDir, Mode: task.ModeOrchestrated,
+		ID: task.NewID(), Name: must(task.NewName("fix-login")), Dir: taskDir, Mode: task.ModeOrchestrated,
 		Orchestrator: e.orchestrator, Agents: []agent.Agent{e.agent},
 	}
 	e.svc = appoutcome.NewService(appoutcome.Deps{

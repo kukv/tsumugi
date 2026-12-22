@@ -49,7 +49,7 @@ func requireStillSolo(t *testing.T, e *env, id task.ID) {
 
 func TestPromote(t *testing.T) {
 	e := newEnv(t)
-	tk := createdTask(t, e)
+	tk := branchedTask(t, e)
 
 	got, err := e.svc.Promote(context.Background(), promoteInput(tk.ID, "github.com/kukv/br-cluster"))
 	if err != nil {
@@ -84,7 +84,7 @@ func TestPromote(t *testing.T) {
 			t.Fatalf("call = %+v", c)
 		}
 	}
-	if be := e.git.Calls[2]; be.Branch != tk.Name {
+	if be := e.git.Calls[2]; be.Branch != tk.Branch {
 		t.Fatalf("BranchExists = %+v", be)
 	}
 	if add := e.git.Calls[3]; add.RepoDir != repoDir || add.Path.String() != "/ws/alpha/tasks/fix-login/br-cluster" || add.Branch.String() != "main" {
@@ -94,7 +94,7 @@ func TestPromote(t *testing.T) {
 
 func TestPromoteWithoutRepos(t *testing.T) {
 	e := newEnv(t)
-	tk := createdTask(t, e)
+	tk := branchedTask(t, e)
 	// 足すリポが無ければ ghq も使わない
 	withoutGhq(e)
 
@@ -116,7 +116,7 @@ func TestPromoteWithoutRepos(t *testing.T) {
 func TestPromoteTwiceConflicts(t *testing.T) {
 	t.Run("昇格したタスク", func(t *testing.T) {
 		e := newEnv(t)
-		tk := createdTask(t, e)
+		tk := branchedTask(t, e)
 		if _, err := e.svc.Promote(context.Background(), promoteInput(tk.ID)); err != nil {
 			t.Fatal(err)
 		}
@@ -133,7 +133,7 @@ func TestPromoteTwiceConflicts(t *testing.T) {
 
 	t.Run("fetch の最中に昇格した", func(t *testing.T) {
 		e := newEnv(t)
-		tk := createdTask(t, e)
+		tk := branchedTask(t, e)
 		ctx := context.Background()
 
 		// 1 つ目の fetch の最中に、2 つ目(足すリポ 0 個)を通す。fetch を mu の中でしていれば 2 つ目は待たされる
@@ -197,7 +197,7 @@ func TestPromoteRollbackKeepsSoloWorktree(t *testing.T) {
 
 	t.Run("2 つ目の worktree が作れない", func(t *testing.T) {
 		e := newEnv(t)
-		tk := createdTask(t, e)
+		tk := branchedTask(t, e)
 		boom := errors.New("worktree add failed")
 		failing := true
 		e.git.Fail = func(c tasktest.Call) error {
@@ -232,7 +232,7 @@ func TestPromoteRollbackKeepsSoloWorktree(t *testing.T) {
 
 	t.Run("保存に失敗した", func(t *testing.T) {
 		e := newEnv(t)
-		tk := createdTask(t, e)
+		tk := branchedTask(t, e)
 		e.tasks.UpdateErr = errors.New("update failed")
 
 		_, err := e.svc.Promote(context.Background(), promoteInput(tk.ID, "github.com/kukv/br-cluster", "github.com/kukv/structure"))
@@ -287,9 +287,9 @@ func TestPromotePickErrors(t *testing.T) {
 			},
 		},
 		{
-			name: "タスク名のブランチが足すリポにある",
+			name: "タスクのブランチと同じ名前のブランチが足すリポにある",
 			setup: func(e *env) {
-				e.git.Branches[tasktest.Ref{RepoDir: abs("/ghq/github.com/kukv/structure"), Branch: e.in.Name}] = true
+				e.git.Branches[tasktest.Ref{RepoDir: abs("/ghq/github.com/kukv/structure"), Branch: fixLogin}] = true
 			},
 			check: func(t *testing.T, err error) {
 				if !errors.Is(err, domain.ErrConflict) || !strings.Contains(err.Error(), "github.com/kukv/structure") {
@@ -319,7 +319,7 @@ func TestPromotePickErrors(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			e := newEnv(t)
-			tk := createdTask(t, e)
+			tk := branchedTask(t, e)
 			tc.setup(e)
 
 			_, err := e.svc.Promote(context.Background(), promoteInput(tk.ID, added...))
@@ -342,7 +342,7 @@ func TestPromotePickErrors(t *testing.T) {
 func TestPromoteUndecidedSkipsBranchCheck(t *testing.T) {
 	e := newEnv(t)
 	tk := unbranchedSolo(t, e)
-	e.git.Branches[tasktest.Ref{RepoDir: abs(brClusterRepoDir), Branch: tk.Name}] = true
+	e.git.Branches[tasktest.Ref{RepoDir: abs(brClusterRepoDir), Branch: fixLogin}] = true
 
 	got, err := e.svc.Promote(context.Background(), promoteInput(tk.ID, "github.com/kukv/br-cluster"))
 	if err != nil || !got.IsOrchestrated() {

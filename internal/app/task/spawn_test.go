@@ -27,7 +27,7 @@ func orchestratedTask(t *testing.T, e *env) task.Task {
 func spawn(t *testing.T, e *env, id task.ID, ref string) agent.Agent {
 	t.Helper()
 	// 最初の 1 体で決めるブランチ名。2 体目からも同じ名前を渡せる
-	a, err := e.svc.Spawn(context.Background(), id, ref, must(branch.NewName("fix-login")))
+	a, err := e.svc.Spawn(context.Background(), id, ref, fixLogin)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,17 +39,17 @@ func TestSpawnReusesCheckoutThenAddsWorktree(t *testing.T) {
 	tk := orchestratedTask(t, e)
 	changed := app.TaskChanged{Task: tk.ID}
 
-	// 1 回目: 誰も使っていないチェックアウトを使い、タスク名のブランチを作る
+	// 1 回目: 誰も使っていないチェックアウトを使い、渡した名前のブランチを作る
 	a1 := spawn(t, e, tk.ID, "br-cluster")
 	// 名前を決める 1 回目は、全部のリポに同じ名前のブランチが無いことを確かめる
 	if !slices.Equal(e.git.Methods(), []string{"BranchExists", "BranchExists", "SwitchCreate"}) {
 		t.Fatalf("calls = %v", e.git.Methods())
 	}
-	if sw := e.git.Calls[2]; sw.Path.String() != "/ws/alpha/tasks/fix-login/br-cluster" || sw.Branch != tk.Name {
+	if sw := e.git.Calls[2]; sw.Path.String() != "/ws/alpha/tasks/fix-login/br-cluster" || sw.Branch != fixLogin {
 		t.Fatalf("SwitchCreate = %+v", sw)
 	}
 	if a1.Name.String() != "br-cluster" || !a1.Role.IsAgent() || a1.Worktree.String() != "/ws/alpha/tasks/fix-login/br-cluster" ||
-		a1.Branch != tk.Name || a1.Base.String() != "main" || a1.RepoDir.String() != "/ghq/github.com/kukv/br-cluster" ||
+		a1.Branch != fixLogin || a1.Base.String() != "main" || a1.RepoDir.String() != "/ghq/github.com/kukv/br-cluster" ||
 		a1.Repo.String() != "github.com/kukv/br-cluster" {
 		t.Fatalf("agent = %+v", a1)
 	}
@@ -93,7 +93,7 @@ func TestSpawnBranchExists(t *testing.T) {
 	e.git.Calls = nil
 	e.git.Branches[tasktest.Ref{RepoDir: abs("/ghq/github.com/kukv/br-cluster"), Branch: must(branch.NewName("fix-login-2"))}] = true
 
-	if _, err := e.svc.Spawn(context.Background(), tk.ID, "br-cluster", tk.Name); !errors.Is(err, domain.ErrConflict) {
+	if _, err := e.svc.Spawn(context.Background(), tk.ID, "br-cluster", fixLogin); !errors.Is(err, domain.ErrConflict) {
 		t.Fatalf("err = %v", err)
 	}
 	if !slices.Equal(e.git.Methods(), []string{"BranchExists"}) {
@@ -111,7 +111,7 @@ func TestSpawnRollsBackReusedCheckoutOnSaveFailure(t *testing.T) {
 	checkout := abs("/ws/alpha/tasks/fix-login/br-cluster")
 	e.tasks.UpdateErr = errors.New("update failed")
 
-	if _, err := e.svc.Spawn(context.Background(), tk.ID, "br-cluster", tk.Name); !errors.Is(err, e.tasks.UpdateErr) {
+	if _, err := e.svc.Spawn(context.Background(), tk.ID, "br-cluster", fixLogin); !errors.Is(err, e.tasks.UpdateErr) {
 		t.Fatalf("err = %v", err)
 	}
 	// チェックアウトは消さず、origin/<base> の detached に戻してから、作ったブランチを消す
@@ -122,16 +122,16 @@ func TestSpawnRollsBackReusedCheckoutOnSaveFailure(t *testing.T) {
 	if d := e.git.Calls[3]; d.Path != checkout || d.Branch.String() != "main" {
 		t.Fatalf("Detach = %+v", d)
 	}
-	if del := e.git.Calls[4]; del.RepoDir != repoDir || del.Branch != tk.Name {
+	if del := e.git.Calls[4]; del.RepoDir != repoDir || del.Branch != fixLogin {
 		t.Fatalf("DeleteBranchIfMerged = %+v", del)
 	}
-	if e.git.HasBranch(repoDir, tk.Name) || !e.dirs.Present[checkout] || len(e.pub.Events()) != 0 {
-		t.Fatalf("branch=%v present=%v events=%v", e.git.HasBranch(repoDir, tk.Name), e.dirs.Present[checkout], e.pub.Events())
+	if e.git.HasBranch(repoDir, fixLogin) || !e.dirs.Present[checkout] || len(e.pub.Events()) != 0 {
+		t.Fatalf("branch=%v present=%v events=%v", e.git.HasBranch(repoDir, fixLogin), e.dirs.Present[checkout], e.pub.Events())
 	}
 
 	// 元の形に戻ったので、やり直せば同じチェックアウトを使える
 	e.tasks.UpdateErr = nil
-	if a := spawn(t, e, tk.ID, "br-cluster"); a.Worktree != checkout || a.Branch != tk.Name {
+	if a := spawn(t, e, tk.ID, "br-cluster"); a.Worktree != checkout || a.Branch != fixLogin {
 		t.Fatalf("agent = %+v", a)
 	}
 }
@@ -145,7 +145,7 @@ func TestSpawnCleansUpNewWorktreeOnSaveFailure(t *testing.T) {
 	br2 := must(branch.NewName("fix-login-2"))
 	e.tasks.UpdateErr = errors.New("update failed")
 
-	if _, err := e.svc.Spawn(context.Background(), tk.ID, "br-cluster", tk.Name); !errors.Is(err, e.tasks.UpdateErr) {
+	if _, err := e.svc.Spawn(context.Background(), tk.ID, "br-cluster", fixLogin); !errors.Is(err, e.tasks.UpdateErr) {
 		t.Fatalf("err = %v", err)
 	}
 	// 新しく作った worktree とブランチだけを消す(使い回したチェックアウトには触れない)
@@ -159,7 +159,7 @@ func TestSpawnCleansUpNewWorktreeOnSaveFailure(t *testing.T) {
 	if del := e.git.Calls[4]; del.RepoDir != repoDir || del.Branch != br2 {
 		t.Fatalf("DeleteBranchIfMerged = %+v", del)
 	}
-	if e.git.HasBranch(repoDir, br2) || !e.git.HasBranch(repoDir, tk.Name) || !e.dirs.Present[abs("/ws/alpha/tasks/fix-login/br-cluster")] {
+	if e.git.HasBranch(repoDir, br2) || !e.git.HasBranch(repoDir, fixLogin) || !e.dirs.Present[abs("/ws/alpha/tasks/fix-login/br-cluster")] {
 		t.Fatalf("branches=%v present=%v", e.git.Branches, e.dirs.Present)
 	}
 	if len(e.pub.Events()) != 1 {
@@ -181,7 +181,7 @@ func TestSpawnCleansUpNewWorktreeOnSwitchFailure(t *testing.T) {
 	boom := errors.New("switch failed")
 	e.git.Errs["SwitchCreate"] = boom
 
-	if _, err := e.svc.Spawn(context.Background(), tk.ID, "br-cluster", tk.Name); !errors.Is(err, boom) {
+	if _, err := e.svc.Spawn(context.Background(), tk.ID, "br-cluster", fixLogin); !errors.Is(err, boom) {
 		t.Fatalf("err = %v", err)
 	}
 	// ブランチはできていないので、worktree だけを消す
@@ -200,7 +200,7 @@ func TestSpawnReusedCheckoutSwitchFailureTouchesNothing(t *testing.T) {
 	boom := errors.New("switch failed")
 	e.git.Errs["SwitchCreate"] = boom
 
-	if _, err := e.svc.Spawn(context.Background(), tk.ID, "br-cluster", tk.Name); !errors.Is(err, boom) {
+	if _, err := e.svc.Spawn(context.Background(), tk.ID, "br-cluster", fixLogin); !errors.Is(err, boom) {
 		t.Fatalf("err = %v", err)
 	}
 	// 何も作れていないので、チェックアウトもブランチも触らない
@@ -225,7 +225,7 @@ func TestCloseWaitsForInFlightSpawn(t *testing.T) {
 		}
 		return nil
 	}
-	a, err := e.svc.Spawn(ctx, tk.ID, "br-cluster", tk.Name)
+	a, err := e.svc.Spawn(ctx, tk.ID, "br-cluster", fixLogin)
 	if err != nil {
 		t.Fatalf("spawn: %v", err)
 	}
@@ -251,7 +251,7 @@ func TestConcurrentSpawns(t *testing.T) {
 	e.git.Fail = func(c tasktest.Call) error {
 		if c.Method == "SwitchCreate" && switches.Add(1) == 1 {
 			go func() {
-				_, err := e.svc.Spawn(ctx, tk.ID, "br-cluster", tk.Name)
+				_, err := e.svc.Spawn(ctx, tk.ID, "br-cluster", fixLogin)
 				second <- err
 			}()
 			// 直列なら 2 つ目は待たされるので、ここで少し待ってから続ける
@@ -259,7 +259,7 @@ func TestConcurrentSpawns(t *testing.T) {
 		}
 		return nil
 	}
-	_, err := e.svc.Spawn(ctx, tk.ID, "br-cluster", tk.Name)
+	_, err := e.svc.Spawn(ctx, tk.ID, "br-cluster", fixLogin)
 	if err := errors.Join(err, <-second); err != nil {
 		t.Fatal(err)
 	}

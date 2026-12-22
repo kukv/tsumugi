@@ -112,7 +112,7 @@ func TestServiceRenameTask(t *testing.T) {
 	alpha := workspace.Open(tk.Workspace, must(fspath.NewAbs("/ws/alpha")), nil)
 	s, _ := newService(t, []workspace.Workspace{alpha}, []task.Task{tk}, nil)
 
-	// 付けると表示名が変わり、空にするとブランチ名に戻る。Name はブランチ名のまま
+	// 付けると表示名が変わり、空にするとタスク名に戻る。Name は作ったときのタスク名のまま
 	for _, c := range []struct{ title, want string }{
 		{"ログインの修正", "ログインの修正"},
 		{"", "feature/login"},
@@ -207,7 +207,7 @@ func TestServiceRejectsInvalidInput(t *testing.T) {
 		{"RenameTask のタスク ID", func() error { return s.RenameTask("x", "名前") }},
 		{"RenameTask の名前", func() error { return s.RenameTask(task.NewID().String(), "a\nb") }},
 		{"CreateTask のワークスペース", func() error { _, err := s.CreateTask(withWorkspace(valid, "")); return err }},
-		{"CreateTask のブランチ名", func() error { _, err := s.CreateTask(withName(valid, "a..b")); return err }},
+		{"CreateTask のタスク名", func() error { _, err := s.CreateTask(withName(valid, "a\nb")); return err }},
 		{"CreateTask の空のリポ", func() error { _, err := s.CreateTask(withRepo(valid, RepoInput{Repo: ""})); return err }},
 		{"CreateTask の形の悪い元のブランチ", func() error {
 			_, err := s.CreateTask(withRepo(valid, RepoInput{Repo: "github.com/kukv/structure", Base: "a..b"}))
@@ -236,7 +236,7 @@ func TestServiceRejectsInvalidInput(t *testing.T) {
 }
 
 func TestCreateInput(t *testing.T) {
-	in := CreateTaskInput{Workspace: "alpha", Name: "feature/login", Repos: []RepoInput{
+	in := CreateTaskInput{Workspace: "alpha", Name: "ログインの callback URL を揃える", Repos: []RepoInput{
 		{Repo: "github.com/kukv/tsumugi"},
 		{Repo: "github.com/kukv/structure", Base: "develop"},
 	}}
@@ -244,7 +244,7 @@ func TestCreateInput(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Workspace.String() != "alpha" || got.Name.String() != "feature/login" || len(got.Repos) != 2 {
+	if got.Workspace.String() != "alpha" || got.Name.String() != "ログインの callback URL を揃える" || len(got.Repos) != 2 {
 		t.Fatalf("input = %+v", got)
 	}
 	if got.Repos[0].Repo.String() != "github.com/kukv/tsumugi" || !got.Repos[0].Base.IsZero() {

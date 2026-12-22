@@ -42,7 +42,7 @@ func newAgent(name string) agent.Agent {
 func teamTask() task.Task {
 	return task.Task{
 		ID:           task.NewID(),
-		Name:         must(branch.NewName("fix-login")),
+		Name:         must(task.NewName("fix-login")),
 		Dir:          must(fspath.NewAbs("/ws/alpha/tasks/fix-login")),
 		Mode:         task.ModeOrchestrated,
 		Orchestrator: agent.NewOrchestrator(agent.NewID(), must(fspath.NewAbs("/ws/alpha/tasks/fix-login"))),
@@ -53,7 +53,7 @@ func teamTask() task.Task {
 func soloTask() task.Task {
 	return task.Task{
 		ID:     task.NewID(),
-		Name:   must(branch.NewName("solo")),
+		Name:   must(task.NewName("solo")),
 		Dir:    must(fspath.NewAbs("/ws/alpha/tasks/solo")),
 		Mode:   task.ModeSolo,
 		Agents: []agent.Agent{newAgent("tsumugi")},

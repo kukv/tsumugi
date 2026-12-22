@@ -32,7 +32,7 @@ func addPlanned(t *testing.T, tk task.Task, p task.SpawnPlan) task.Task {
 func TestPlanSpawn(t *testing.T) {
 	tk := orchestratedTask(t, "github.com/kukv/br-cluster", "github.com/kukv/zitadel-tf")
 	// ブランチ名はタスク名と別に渡す
-	tk.Name = mustBranch(t, "feature/login")
+	tk.Name = mustTaskName(t, "feature/login")
 	br := mustBranch(t, "align-url")
 	c := mustCheckout(t, tk, "br-cluster")
 	p, err := tk.PlanSpawn(c, br)
@@ -110,7 +110,7 @@ func TestPlanSpawnRejects(t *testing.T) {
 		t.Errorf("6 体目: err = %v, want ErrConflict", err)
 	}
 
-	solo := task.CreateSolo(task.NewID(), newWorkspace(t), mustBranch(t, "x"), newAgent(t, "tsumugi"))
+	solo := task.CreateSolo(task.NewID(), newWorkspace(t), mustTaskName(t, "x"), newAgent(t, "tsumugi"))
 	if _, err := solo.PlanSpawn(c, mustBranch(t, "feature/x")); !errors.Is(err, domain.ErrConflict) {
 		t.Errorf("ソロ: err = %v, want ErrConflict", err)
 	}

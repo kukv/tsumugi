@@ -88,7 +88,7 @@ func (e *FetchFailedError) Unwrap() error { return domain.ErrConflict }
 
 type CreateInput struct {
 	Workspace workspace.Name
-	Name      branch.Name
+	Name      task.Name
 	Repos     []RepoChoice
 }
 
@@ -152,9 +152,6 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (task.Task, error)
 	if err != nil {
 		return task.Task{}, err
 	}
-	if err := s.requireBranchFree(ctx, in.Name, repoDirs(picks)); err != nil {
-		return task.Task{}, err
-	}
 	taskDir := task.DirFor(ws, in.Name)
 	taken, err := s.d.Dirs.Exists(ctx, taskDir)
 	if err != nil {
@@ -170,17 +167,9 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (task.Task, error)
 	if err := s.addWorktrees(ctx, cs, taskDir); err != nil {
 		return task.Task{}, err
 	}
-	t, branched, err := s.createTask(ctx, ws, in.Name, cs)
+	t, err := s.createTask(ctx, ws, in.Name, cs)
 	if err != nil {
-		cctx := context.WithoutCancel(ctx)
-		err = errors.Join(err, s.cleanup(cctx, cs, taskDir))
-		if branched {
-			// worktree を消したあとで、作ったばかりのブランチを消す(同じ名前でやり直せるように)。
-			// コミットが無く base に取り込み済みなので、DeleteBranchIfMerged が利用者の変更を消すことはない
-			_, derr := s.d.Git.DeleteBranchIfMerged(cctx, cs[0].RepoDir, in.Name, cs[0].Base)
-			err = errors.Join(err, derr)
-		}
-		return task.Task{}, err
+		return task.Task{}, errors.Join(err, s.cleanup(context.WithoutCancel(ctx), cs, taskDir))
 	}
 	return t, nil
 }
@@ -262,28 +251,22 @@ func (s *Service) resolveBase(ctx context.Context, r repo.Path, repoDir fspath.A
 	return branch.Name{}, &NeedBaseError{Repo: r, Candidates: candidates}
 }
 
-// createTask はタスクを組んで保存する。リポが 1 つならソロで、worktree にタスク名のブランチを作ってエージェントを 1 体置く。
+// createTask はタスクを組んで保存する。リポが 1 つならソロで、ブランチの無いエージェントを 1 体置く(ブランチは CutBranch で切る)。
 // 2 つ以上ならオーケストレーターだけを置き、エージェントはオーケストレーターの依頼(Spawn)で増やす。
-// branched は、タスク名のブランチを作ったか(失敗したときに、そのブランチを片づけるため)。
-func (s *Service) createTask(ctx context.Context, ws workspace.Workspace, name branch.Name, cs []task.Checkout) (task.Task, bool, error) {
+func (s *Service) createTask(ctx context.Context, ws workspace.Workspace, name task.Name, cs []task.Checkout) (task.Task, error) {
 	var t task.Task
-	branched := false
 	if len(cs) == 1 {
 		c := cs[0]
-		if err := s.d.Git.SwitchCreate(ctx, c.Worktree, name); err != nil {
-			return task.Task{}, false, err
-		}
-		branched = true
-		a := agent.New(s.d.NewAgentID(), c.Name, c.Repo, c.RepoDir, c.Worktree, name, c.Base)
+		a := agent.New(s.d.NewAgentID(), c.Name, c.Repo, c.RepoDir, c.Worktree, branch.Name{}, c.Base)
 		t = task.CreateSolo(s.d.NewTaskID(), ws, name, a)
 	} else {
 		o := agent.NewOrchestrator(s.d.NewAgentID(), task.DirFor(ws, name))
 		t = task.CreateOrchestrated(s.d.NewTaskID(), ws, name, o, cs)
 	}
 	if err := s.d.Tasks.Save(ctx, t); err != nil {
-		return task.Task{}, branched, err
+		return task.Task{}, err
 	}
-	return t, false, nil
+	return t, nil
 }
 
 // cleanup は作った worktree をそれぞれの本体から消し、タスクのディレクトリを消す。
@@ -297,7 +280,8 @@ func (s *Service) cleanup(ctx context.Context, cs []task.Checkout, taskDir fspat
 }
 
 // dirtiness は worktree ごとの未コミット・未 push を返す。worktree のディレクトリが無ければ、ブランチのコミットだけで数える。
-// 誰も使っていないチェックアウトは detached で、ブランチに未 push のコミットが無いので、ディレクトリが無ければ clean とする。
+// 誰も使っていないチェックアウトと、まだブランチの無いエージェントの worktree は detached で、数えるブランチが無いので、
+// ディレクトリが無ければ clean とする。
 func (s *Service) dirtiness(ctx context.Context, t task.Task) (map[fspath.Abs]task.Dirtiness, error) {
 	ws := t.Worktrees()
 	d := make(map[fspath.Abs]task.Dirtiness, len(ws))
@@ -380,6 +364,9 @@ func (s *Service) dismantle(ctx context.Context, t task.Task) error {
 		return err
 	}
 	for _, a := range t.Agents {
+		if a.Branch.IsZero() {
+			continue
+		}
 		if _, err := s.d.Git.DeleteBranchIfMerged(ctx, a.RepoDir, a.Branch, a.Base); err != nil {
 			return err
 		}

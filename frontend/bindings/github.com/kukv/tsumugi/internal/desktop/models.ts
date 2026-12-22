@@ -148,7 +148,7 @@ export interface SettingsView {
 }
 
 /**
- * TaskView はタスク。Name はブランチ名、Title は画面に出す表示名(付けていなければ Name と同じ)。
+ * TaskView はタスク。Name は作ったときのタスク名、Title は画面に出す表示名(付けていなければ Name と同じ)。
  * Agents はオーケストレーター(いれば先頭)とエージェント。
  */
 export interface TaskView {

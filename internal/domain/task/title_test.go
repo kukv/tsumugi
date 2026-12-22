@@ -30,7 +30,7 @@ func TestNewTitle(t *testing.T) {
 }
 
 func TestTaskDisplayName(t *testing.T) {
-	tk := task.CreateSolo(task.NewID(), newWorkspace(t), mustBranch(t, "fix-login"), newAgent(t, "tsumugi"))
+	tk := task.CreateSolo(task.NewID(), newWorkspace(t), mustTaskName(t, "fix-login"), newAgent(t, "tsumugi"))
 	if got := tk.DisplayName(); got != "fix-login" {
 		t.Errorf("付けていないときの DisplayName = %q", got)
 	}

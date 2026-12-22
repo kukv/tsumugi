@@ -23,14 +23,14 @@ func must[T any](v T, err error) T {
 
 func soloTask() (task.Task, agent.Agent) {
 	ws := workspace.Open(must(workspace.NewName("alpha")), must(fspath.NewAbs("/ws/alpha")), nil)
-	name := must(branch.NewName("feature/login"))
+	name := must(task.NewName("feature/login"))
 	a := agent.New(
 		must(agent.ParseID("0193f3a0-0000-7000-8000-000000000002")),
 		must(agent.NewName("tsumugi")),
 		must(repo.NewPath("github.com/kukv/tsumugi")),
 		must(fspath.NewAbs("/ghq/github.com/kukv/tsumugi")),
 		must(fspath.NewAbs("/ws/alpha/tasks/feature-login/tsumugi")),
-		name,
+		must(branch.NewName("feature/login")),
 		must(branch.NewName("main")),
 	)
 	return task.CreateSolo(must(task.ParseID("0193f3a0-0000-7000-8000-000000000001")), ws, name, a), a
@@ -79,7 +79,7 @@ var socket = must(fspath.NewAbs("/support/ws.sock"))
 // タスクには br-cluster の 2 体目（worktree br-cluster-2）もいる。
 func orchestratedTask() (task.Task, agent.Agent, agent.Agent) {
 	ws := workspace.Open(must(workspace.NewName("alpha")), must(fspath.NewAbs("/ws/alpha")), nil)
-	name := must(branch.NewName("feature/sso"))
+	name := must(task.NewName("feature/sso"))
 	dir := task.DirFor(ws, name)
 	checkout := func(owner, n, base string) task.Checkout {
 		return task.Checkout{
@@ -93,7 +93,7 @@ func orchestratedTask() (task.Task, agent.Agent, agent.Agent) {
 	cs := []task.Checkout{checkout("kukv", "br-cluster", "main"), checkout("bright-room", "zitadel-tf", "develop")}
 	o := agent.NewOrchestrator(must(agent.ParseID("0193f3a0-0000-7000-8000-000000000003")), dir)
 	tk := task.CreateOrchestrated(must(task.ParseID("0193f3a0-0000-7000-8000-000000000001")), ws, name, o, cs)
-	a := agent.New(must(agent.ParseID("0193f3a0-0000-7000-8000-000000000004")), cs[0].Name, cs[0].Repo, cs[0].RepoDir, cs[0].Worktree, name, cs[0].Base)
+	a := agent.New(must(agent.ParseID("0193f3a0-0000-7000-8000-000000000004")), cs[0].Name, cs[0].Repo, cs[0].RepoDir, cs[0].Worktree, must(branch.NewName("feature/sso")), cs[0].Base)
 	a2 := agent.New(must(agent.ParseID("0193f3a0-0000-7000-8000-000000000005")), must(agent.NewName("br-cluster-2")), cs[0].Repo, cs[0].RepoDir, dir.Join("br-cluster-2"), must(branch.NewName("feature/sso-2")), cs[0].Base)
 	tk.Agents = []agent.Agent{a, a2}
 	return tk, o, a

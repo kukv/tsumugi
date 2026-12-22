@@ -50,7 +50,7 @@ func sessionID(t *testing.T, raw string) agent.SessionID {
 func newOrchestratedTask(t *testing.T) task.Task {
 	t.Helper()
 	ws := newWorkspace(t)
-	name := branchName(t, "feat/x")
+	name, br := taskName(t, "x を足す"), branchName(t, "feat/x")
 	dir := task.DirFor(ws, name)
 	cs := []task.Checkout{
 		{
@@ -64,8 +64,8 @@ func newOrchestratedTask(t *testing.T) task.Task {
 	}
 	o := agent.NewOrchestrator(agent.NewID(), dir).WithSession(sessionID(t, "sess-o"))
 	tk := task.CreateOrchestrated(task.NewID(), ws, name, o, cs)
-	a := agent.New(agent.NewID(), cs[0].Name, cs[0].Repo, cs[0].RepoDir, cs[0].Worktree, name, cs[0].Base)
-	tk = tk.WithBranch(name)
+	a := agent.New(agent.NewID(), cs[0].Name, cs[0].Repo, cs[0].RepoDir, cs[0].Worktree, br, cs[0].Base)
+	tk = tk.WithBranch(br)
 	tk.Agents = append(tk.Agents, a)
 	return tk
 }
@@ -365,6 +365,22 @@ func TestLegacyTaskBranch(t *testing.T) {
 				t.Errorf("Branch = %q, want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+// 前の版は "/" だけを "-" にしたディレクトリを作っていた。名前から組み直さず、保存した場所を使う。
+func TestTaskDirIsReadAsStored(t *testing.T) {
+	ctx := context.Background()
+	dir := abs(t, t.TempDir())
+	tk := newTask(t)
+	tk.Name = taskName(t, "fix/#12")
+	tk.Dir = abs(t, "/w/main/tasks/fix-#12")
+	if err := open(t, dir).Tasks().Save(ctx, tk); err != nil {
+		t.Fatal(err)
+	}
+	got, err := open(t, dir).Tasks().Find(ctx, tk.ID)
+	if err != nil || got.Dir != tk.Dir {
+		t.Fatalf("Dir = %s, %v, want %s", got.Dir, err, tk.Dir)
 	}
 }
 

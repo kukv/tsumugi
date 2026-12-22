@@ -103,7 +103,7 @@ func TestCutBranchRejects(t *testing.T) {
 		msg      string
 	}{
 		"もうブランチがある": {
-			setup:    createdTask,
+			setup:    branchedTask,
 			proposed: "align-url",
 			msg:      "もうブランチ fix-login にいます。このまま作業してください",
 		},

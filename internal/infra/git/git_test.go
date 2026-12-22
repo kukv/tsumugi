@@ -394,6 +394,27 @@ func TestDirtiness(t *testing.T) {
 	}
 }
 
+// ブランチを切る前にコミットしてしまっても、閉じるときに気づけるよう数える。
+func TestDirtinessCountsDetachedCommits(t *testing.T) {
+	_, clone := newOriginAndClone(t)
+	g := New()
+	ctx := context.Background()
+	wt, err := fspath.NewAbs(filepath.Join(t.TempDir(), "wt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := g.AddDetachedWorktree(ctx, clone, wt, name(t, "main")); err != nil {
+		t.Fatal(err)
+	}
+	if d, err := g.Dirtiness(ctx, wt); err != nil || !d.IsClean() {
+		t.Fatalf("最初は clean のはず: %+v %v", d, err)
+	}
+	commitFile(t, wt.String(), "extra")
+	if d, err := g.Dirtiness(ctx, wt); err != nil || len(d.Uncommitted) != 0 || d.Unpushed != 1 {
+		t.Fatalf("コミット後: %+v %v", d, err)
+	}
+}
+
 func TestDeleteBranchIfMerged(t *testing.T) {
 	_, clone := newOriginAndClone(t)
 	g := New()

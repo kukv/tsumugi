@@ -34,7 +34,7 @@ func pick(t *testing.T, path string) task.Pick {
 func orchestratedTask(t *testing.T, repos ...string) task.Task {
 	t.Helper()
 	ws := newWorkspace(t)
-	name := mustBranch(t, "feature/x")
+	name := mustTaskName(t, "feature/x")
 	dir := task.DirFor(ws, name)
 	picks := make([]task.Pick, 0, len(repos))
 	for _, r := range repos {
@@ -129,11 +129,11 @@ func TestFindCheckout(t *testing.T) {
 func soloTask(t *testing.T, repoPath string) task.Task {
 	t.Helper()
 	ws := newWorkspace(t)
-	name := mustBranch(t, "feature/x")
+	name := mustTaskName(t, "feature/x")
 	dir := task.DirFor(ws, name)
 	p := pick(t, repoPath)
 	n := mustName(t, p.Repo.Name())
-	a := agent.New(agent.NewID(), n, p.Repo, p.RepoDir, dir.Join(n.String()), name, p.Base)
+	a := agent.New(agent.NewID(), n, p.Repo, p.RepoDir, dir.Join(n.String()), mustBranch(t, "feature/x"), p.Base)
 	return task.CreateSolo(task.NewID(), ws, name, a)
 }
 
