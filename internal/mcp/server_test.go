@@ -16,6 +16,11 @@ import (
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/kukv/tsumugi/internal/app/orchestration"
+	"github.com/kukv/tsumugi/internal/domain/agent"
+	"github.com/kukv/tsumugi/internal/domain/branch"
+	"github.com/kukv/tsumugi/internal/domain/fspath"
+	"github.com/kukv/tsumugi/internal/domain/repo"
 	"github.com/kukv/tsumugi/internal/wsproto"
 )
 
@@ -224,45 +229,53 @@ func TestSpawnForwardsToSocket(t *testing.T) {
 	}
 }
 
-func TestLsListsMembers(t *testing.T) {
-	app, sock := serveFake(t, wsproto.Response{OK: true, Members: []wsproto.Member{
-		{Name: "br-cluster", Repo: "github.com/bright-room/br-cluster", Branch: "fix-login", Status: "working"},
-		{Name: "zitadel-tf", Repo: "github.com/kukv/zitadel-tf", Branch: "fix-login", Status: "idle"},
-	}})
-	cs := connect(t, env(sock, "agent"))
-	res := callTool(t, cs, "ws_ls", nil)
-	if res.IsError {
-		t.Fatalf("error: %s", textOf(t, res))
+// lsMember はテストの ws_ls に載せるエージェント 1 体。
+func lsMember(t *testing.T, name, owner string, st agent.Status) orchestration.Member {
+	t.Helper()
+	n, err := agent.NewName(name)
+	if err != nil {
+		t.Fatal(err)
 	}
-	got := textOf(t, res)
-	lines := strings.Split(got, "\n")
-	if len(lines) != 2 {
-		t.Fatalf("1 体 1 行のはず: %q", got)
+	r, err := repo.NewPath("github.com/" + owner + "/" + name)
+	if err != nil {
+		t.Fatal(err)
 	}
-	for i, want := range [][]string{
-		{"br-cluster", "github.com/bright-room/br-cluster", "fix-login", "working"},
-		{"zitadel-tf", "github.com/kukv/zitadel-tf", "fix-login", "idle"},
-	} {
-		for _, w := range want {
-			if !strings.Contains(lines[i], w) {
-				t.Errorf("%d 行目 %q に %q が無い", i, lines[i], w)
-			}
-		}
+	dir, err := fspath.NewAbs("/ws/alpha/tasks/fix-login/" + name)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if reqs := app.requests(); len(reqs) != 1 || reqs[0] != (wsproto.Request{Op: wsproto.OpLs, Agent: "agent-1"}) {
-		t.Errorf("requests = %+v", reqs)
+	br, err := branch.NewName("fix-login")
+	if err != nil {
+		t.Fatal(err)
 	}
+	base, err := branch.NewName("main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return orchestration.Member{Agent: agent.New(agent.NewID(), n, r, dir, dir, br, base), Status: st}
 }
 
-func TestLsWithoutMembers(t *testing.T) {
-	_, sock := serveFake(t, wsproto.Response{OK: true})
-	cs := connect(t, env(sock, "orchestrator"))
-	res := callTool(t, cs, "ws_ls", nil)
-	if res.IsError {
-		t.Fatalf("error: %s", textOf(t, res))
-	}
-	if got := textOf(t, res); got != "エージェントはいません" {
-		t.Errorf("text = %q", got)
+// ws_ls は、エージェントからでもオーケストレーターからでも、アプリが組んだ一覧の文(orchestration.MembersText)をそのまま返す。
+func TestLsReturnsAppText(t *testing.T) {
+	for _, role := range []string{"agent", "orchestrator"} {
+		for _, ms := range [][]orchestration.Member{
+			{lsMember(t, "br-cluster", "bright-room", agent.StatusWorking), lsMember(t, "zitadel-tf", "kukv", agent.StatusIdle)},
+			nil,
+		} {
+			want := orchestration.MembersText(ms)
+			app, sock := serveFake(t, wsproto.Response{OK: true, Text: want})
+			cs := connect(t, env(sock, role))
+			res := callTool(t, cs, "ws_ls", nil)
+			if res.IsError {
+				t.Fatalf("%s: error: %s", role, textOf(t, res))
+			}
+			if got := textOf(t, res); got != want {
+				t.Errorf("%s: text = %q, want %q", role, got, want)
+			}
+			if reqs := app.requests(); len(reqs) != 1 || reqs[0] != (wsproto.Request{Op: wsproto.OpLs, Agent: "agent-1"}) {
+				t.Errorf("%s: requests = %+v", role, reqs)
+			}
+		}
 	}
 }
 

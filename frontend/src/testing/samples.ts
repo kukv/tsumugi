@@ -4,6 +4,7 @@ import type {
   ItemView,
   SettingsView,
   TaskView,
+  ToolView,
   WorkspaceView,
 } from "../api/client";
 
@@ -438,6 +439,33 @@ export const sampleTeamAgentTimeline: ItemView[] = [
   }),
 ];
 
+// ソロのタスクにオーケストレーターが付いたとき、既存のエージェントの会話に出る、アプリからの知らせ(from が "@tsumugi")。
+// 本文は Go の noticeText(internal/app/orchestration/handoff.go)と同じにする
+export const sampleNoticeTimeline: ItemView[] = [
+  item({ at: "2026-12-21T10:00:00Z", role: "user", text: "redirect_uris を直して", outgoing: true }),
+  item({
+    at: "2026-12-21T10:05:00Z",
+    role: "user",
+    from: "@tsumugi",
+    text:
+      "このタスクにオーケストレーターが付きました。これからの指示はオーケストレーターから届きます。" +
+      "報告と質問は `ws_msg`（宛先 `orchestrator`）で送ってください。今の作業は、そのまま続けてください。",
+  }),
+];
+
+// 昇格したオーケストレーターの会話の最初。アプリが渡した引き継ぎは作業の行になる(peer は空、text は引き継ぎの本文)
+export const sampleHandoffTool: ToolView = {
+  id: "handoff:1",
+  name: "tsumugi:handoff",
+  label: "引き継ぎ",
+  input: "",
+  output: "",
+  isError: false,
+  done: true,
+  peer: "",
+  text: "このタスクは zitadel-tf のエージェントが作業していました。\n\n## これまでの会話\n- redirect_uris に末尾スラッシュ付きの URL を足す依頼",
+};
+
 // エージェントからの質問(AskUserQuestion)。返事待ち
 export const sampleQuestion: ItemView = {
   kind: "question",
@@ -483,3 +511,21 @@ export const sampleSettings: SettingsView = {
 
 // main.go が起動時に集める警告と同じ形の文
 export const sampleWarnings: string[] = ["動作を確認した Claude Code は 2.1.353 です（いまは 2.1.400）。動きが違うかもしれません。"];
+
+// sampleTask(ソロ)にオーケストレーターを付けたあと。Go と同じくオーケストレーターが先頭で、今のエージェントはそのまま配下に入る
+export const samplePromotedTask: TaskView = {
+  ...sampleTask,
+  solo: false,
+  agents: [
+    {
+      id: "00000000-0000-4000-8000-000000000208",
+      role: "orchestrator",
+      name: "orchestrator",
+      repo: "",
+      branch: "",
+      worktree: "/Users/me/dev/workspaces/home-lab/tasks/fix-zitadel-login",
+      status: "working",
+    },
+    sampleAgent,
+  ],
+};

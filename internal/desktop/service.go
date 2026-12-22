@@ -4,8 +4,10 @@ package desktop
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
+	"strings"
 
 	"github.com/kukv/tsumugi/internal/app/orchestration"
 	"github.com/kukv/tsumugi/internal/app/session"
@@ -124,21 +126,65 @@ func createInput(in CreateTaskInput) (apptask.CreateInput, error) {
 	if err != nil {
 		return apptask.CreateInput{}, err
 	}
-	repos := make([]apptask.RepoChoice, 0, len(in.Repos))
-	for _, ri := range in.Repos {
+	repos, err := repoChoices(in.Repos)
+	if err != nil {
+		return apptask.CreateInput{}, err
+	}
+	return apptask.CreateInput{Workspace: ws, Name: name, Repos: repos}, nil
+}
+
+// repoChoices は画面で選んだリポを値オブジェクトにする。Base が空ならゼロ値(デフォルトブランチを使う)のまま。
+func repoChoices(in []RepoInput) ([]apptask.RepoChoice, error) {
+	repos := make([]apptask.RepoChoice, 0, len(in))
+	for _, ri := range in {
 		r, err := repo.NewPath(ri.Repo)
 		if err != nil {
-			return apptask.CreateInput{}, err
+			return nil, err
 		}
 		var base branch.Name
 		if ri.Base != "" {
 			if base, err = branch.NewName(ri.Base); err != nil {
-				return apptask.CreateInput{}, err
+				return nil, err
 			}
 		}
 		repos = append(repos, apptask.RepoChoice{Repo: r, Base: base})
 	}
-	return apptask.CreateInput{Workspace: ws, Name: name, Repos: repos}, nil
+	return repos, nil
+}
+
+// PromoteTask はソロのタスクを、オーケストレーターのいるタスクに昇格する。足すリポは 0 個でもよい。
+// 昇格できたら、オーケストレーターに引き継ぎと最初の指示(空なら送らない)を届ける。
+// 引き継ぎを届けられなくても昇格は取り消せない(もう一度昇格できない)ので、エラーにせず、その旨を Warning に入れて成功で返す。
+func (s *Service) PromoteTask(in PromoteTaskInput) (PromoteResultView, error) {
+	ctx := context.Background()
+	id, err := task.ParseID(in.TaskID)
+	if err != nil {
+		return PromoteResultView{}, err
+	}
+	repos, err := repoChoices(in.Repos)
+	if err != nil {
+		return PromoteResultView{}, err
+	}
+	t, err := s.d.Tasks.Promote(ctx, apptask.PromoteInput{Task: id, Repos: repos})
+	if err != nil {
+		return PromoteResultView{}, err
+	}
+	res := PromoteResultView{}
+	if err := s.d.Orchestration.Handoff(ctx, t, strings.TrimSpace(in.FirstMessage)); err != nil {
+		slog.Error("昇格したタスクに引き継げませんでした", "task", t.ID.String(), "err", err)
+		res.Warning = handoffWarning(err)
+	}
+	res.Task = taskView(t, s.d.Sessions.Status)
+	return res, nil
+}
+
+// handoffWarning は引き継ぎの失敗を、利用者に見せる文にする(原因はログだけに残す)。
+func handoffWarning(err error) string {
+	var he *orchestration.HandoffError
+	if errors.As(err, &he) {
+		return he.UserMessage()
+	}
+	return (&orchestration.HandoffError{What: "引き継ぎ"}).UserMessage()
 }
 
 // Timeline はエージェントの時系列を画面の項目に組んで返す。

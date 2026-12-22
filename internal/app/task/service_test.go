@@ -30,6 +30,7 @@ type env struct {
 	pub      *tasktest.Publisher
 	statuses tasktest.Statuses
 	in       apptask.CreateInput
+	deps     apptask.Deps // svc を作ったときの Deps(差し替えて作り直すため)
 }
 
 // must はテストの準備で値オブジェクトを作るときの補助。失敗したらテストごと落とす。
@@ -60,7 +61,7 @@ func newEnv(t *testing.T) *env {
 			Repos:     choices("github.com/kukv/tsumugi"),
 		},
 	}
-	e.svc = apptask.NewService(apptask.Deps{
+	e.deps = apptask.Deps{
 		Tasks:      e.tasks,
 		Workspaces: tasktest.Workspaces{Items: []workspace.Workspace{ws}},
 		Git:        e.git,
@@ -73,7 +74,8 @@ func newEnv(t *testing.T) *env {
 		Publisher:  e.pub,
 		NewTaskID:  task.NewID,
 		NewAgentID: agent.NewID,
-	})
+	}
+	e.svc = apptask.NewService(e.deps)
 	return e
 }
 

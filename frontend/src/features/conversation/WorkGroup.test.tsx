@@ -70,3 +70,16 @@ test("やり取りの行は、押すと本文の全体を改行つきで出し�
   await user.click(row);
   expect(row.nextElementSibling).toBeNull();
 });
+
+test("相手の無いやり取り(引き継ぎ)は、開いても頭の文が空にならず、本文の全体が出る", async () => {
+  const user = userEvent.setup();
+  const text = "このタスクは zitadel-tf が作業していました。\n続きをお願いします";
+  render(<WorkGroup tools={[tool({ id: "h", name: "tsumugi:handoff", label: "引き継ぎ", peer: "", text })]} />);
+  await user.click(screen.getByRole("button", { name: /作業 1 件/ }));
+  const row = screen.getByRole("button", { name: /^このタスクは zitadel-tf が作業していました。/ });
+
+  await user.click(row);
+  expect(row.getAttribute("aria-expanded")).toBe("true");
+  expect(row.textContent).toContain("このタスクは");
+  expect(row.nextElementSibling?.textContent).toBe(text);
+});

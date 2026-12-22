@@ -427,3 +427,37 @@ func TestBuildOrchestratorRealOrder(t *testing.T) {
 		t.Errorf("許可確認のあとの報告 2 つが作業にまとまるはず: %+v", got)
 	}
 }
+
+// オーケストレーターの会話では、アプリからの知らせ(引き継ぎ)を吹き出しにせず、作業の「引き継ぎ」の行にする。
+func TestBuildOrchestratorFoldsHandoff(t *testing.T) {
+	items := timeline.BuildOrchestrator([]timeline.Event{
+		{Kind: timeline.KindMessage, Role: timeline.RoleUser, From: timeline.FromApp, Text: "引き継ぎの本文", At: t0},
+		{Kind: timeline.KindMessage, Role: timeline.RoleUser, Text: "お願いします", At: t0},
+	}, neverLive)
+	if len(items) != 2 {
+		t.Fatalf("items = %d, want 2: %+v", len(items), items)
+	}
+	if !items[0].Kind.IsWork() || len(items[0].Tools) != 1 {
+		t.Fatalf("items[0] = %+v, want 道具 1 つの work", items[0])
+	}
+	tool := items[0].Tools[0]
+	if tool.Name != timeline.ToolHandoff || tool.Label() != "引き継ぎ" || tool.Text != "引き継ぎの本文" || tool.Peer != "" || !tool.Done || tool.ID != "handoff:0" {
+		t.Errorf("tool = %+v", tool)
+	}
+	if !items[1].Kind.IsMessage() || items[1].From != "" || items[1].Text != "お願いします" {
+		t.Errorf("items[1] = %+v, want 利用者の吹き出し", items[1])
+	}
+}
+
+// エージェントの会話では、アプリからの知らせは message の項目のまま(画面が案内として出す)。受け取る側なので右には出さない。
+func TestBuildKeepsAppNotice(t *testing.T) {
+	items := timeline.Build([]timeline.Event{
+		{Kind: timeline.KindMessage, Role: timeline.RoleUser, From: timeline.FromApp, Text: "オーケストレーターが付きました"},
+	}, neverLive)
+	if len(items) != 1 || !items[0].Kind.IsMessage() || items[0].From != timeline.FromApp {
+		t.Fatalf("items = %+v", items)
+	}
+	if items[0].IsOutgoing() {
+		t.Error("IsOutgoing() = true, want false")
+	}
+}

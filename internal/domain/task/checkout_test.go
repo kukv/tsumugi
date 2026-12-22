@@ -2,6 +2,7 @@ package task_test
 
 import (
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/kukv/tsumugi/internal/domain"
@@ -121,5 +122,90 @@ func TestFindCheckout(t *testing.T) {
 	}
 	if _, err := tk.FindCheckout("nope"); !errors.Is(err, domain.ErrNotFound) {
 		t.Errorf("知らないリポ: err = %v, want ErrNotFound", err)
+	}
+}
+
+// soloTask はソロのエージェント(名前はリポ名)が 1 体いるタスクを作る。
+func soloTask(t *testing.T, repoPath string) task.Task {
+	t.Helper()
+	ws := newWorkspace(t)
+	name := mustBranch(t, "feature/x")
+	dir := task.DirFor(ws, name)
+	p := pick(t, repoPath)
+	n := mustName(t, p.Repo.Name())
+	a := agent.New(agent.NewID(), n, p.Repo, p.RepoDir, dir.Join(n.String()), name, p.Base)
+	return task.CreateSolo(task.NewID(), ws, name, a)
+}
+
+func mustPlanAdded(t *testing.T, tk task.Task, repos ...string) []task.Checkout {
+	t.Helper()
+	picks := make([]task.Pick, 0, len(repos))
+	for _, r := range repos {
+		picks = append(picks, pick(t, r))
+	}
+	cs, err := tk.PlanAdded(picks)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return cs
+}
+
+func checkoutNames(cs []task.Checkout) []string {
+	names := make([]string, 0, len(cs))
+	for _, c := range cs {
+		names = append(names, c.Name.String())
+	}
+	return names
+}
+
+func TestPlanAddedKeepsExistingName(t *testing.T) {
+	solo := soloTask(t, "github.com/kukv/structure")
+	cs, err := solo.PlanAdded([]task.Pick{pick(t, "github.com/bright-room/structure"), pick(t, "github.com/kukv/tsumugi")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := checkoutNames(cs); !slices.Equal(got, []string{"bright-room-structure", "tsumugi"}) {
+		t.Errorf("名前 = %v", got)
+	}
+	if got := cs[0].Worktree.String(); got != solo.Dir.Join("bright-room-structure").String() {
+		t.Errorf("Worktree[0] = %q", got)
+	}
+	if got := cs[1].Worktree.String(); got != solo.Dir.Join("tsumugi").String() {
+		t.Errorf("Worktree[1] = %q", got)
+	}
+}
+
+func TestPlanAddedBothCollide(t *testing.T) {
+	solo := soloTask(t, "github.com/kukv/structure")
+	cs := mustPlanAdded(t, solo, "github.com/a/foo", "github.com/b/foo")
+	if got := checkoutNames(cs); !slices.Equal(got, []string{"a-foo", "b-foo"}) {
+		t.Errorf("名前 = %v", got)
+	}
+}
+
+func TestPlanAddedRejects(t *testing.T) {
+	solo := soloTask(t, "github.com/kukv/structure")
+	tests := map[string][]string{
+		"今あるリポ":     {"github.com/kukv/structure"},
+		"同じリポを 2 回": {"github.com/kukv/tsumugi", "github.com/kukv/tsumugi"},
+		// foo がぶつかり、<owner>-<name> にしても大文字と小文字を区別せず同じになる
+		"足すリポ同士で <owner>-<name> も同じ": {"github.com/X/foo", "github.com/x/foo"},
+	}
+	for name, repos := range tests {
+		picks := make([]task.Pick, 0, len(repos))
+		for _, r := range repos {
+			picks = append(picks, pick(t, r))
+		}
+		if _, err := solo.PlanAdded(picks); !errors.Is(err, domain.ErrValidation) {
+			t.Errorf("%s: err = %v", name, err)
+		}
+	}
+}
+
+func TestPlanAddedIgnoresCaseAndOrchestrator(t *testing.T) {
+	solo := soloTask(t, "github.com/kukv/structure")
+	cs := mustPlanAdded(t, solo, "github.com/x/Structure", "github.com/y/orchestrator")
+	if got := checkoutNames(cs); !slices.Equal(got, []string{"x-Structure", "y-orchestrator"}) {
+		t.Errorf("名前 = %v", got)
 	}
 }

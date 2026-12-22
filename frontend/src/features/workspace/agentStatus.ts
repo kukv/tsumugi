@@ -18,6 +18,9 @@ export function statusLabel(status: string): string {
 export const orchestratorName = "orchestrator";
 export const orchestratorLabel = "オーケストレーター";
 
+// アプリ自身が送り手のときの名前(Go の timeline.FromApp)。user の message でこの名前なら、人の発言でなくアプリの知らせ
+export const appSender = "@tsumugi";
+
 // 送り手・宛先の名前(ItemView.from / to)の表示。エージェントの名前は orchestrator にならない(Go が <owner>-<name> にする)
 export function displayName(name: string): string {
   return name === orchestratorName ? orchestratorLabel : name;

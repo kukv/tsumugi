@@ -7,7 +7,13 @@ import { WorkspaceTree } from "./WorkspaceTree";
 const meta: Meta<typeof WorkspaceTree> = {
   title: "features/WorkspaceTree",
   component: WorkspaceTree,
-  args: { selectedAgentId: sampleAgent.id, onSelect: () => {}, onNewTask: () => {}, onNewWorkspace: () => {} },
+  args: {
+    selectedAgentId: sampleAgent.id,
+    onSelect: () => {},
+    onAddAgent: () => {},
+    onNewTask: () => {},
+    onNewWorkspace: () => {},
+  },
   decorators: [
     (Story) => (
       <div className="flex h-svh">
@@ -20,7 +26,8 @@ export default meta;
 
 type Story = StoryObj<typeof WorkspaceTree>;
 
-// ソロのタスクと、オーケストレーターのいるタスク(先頭にオーケストレーターの行)が並ぶ
+// ソロのタスクと、オーケストレーターのいるタスク(先頭にオーケストレーターの行)が並ぶ。
+// ソロのタスクの行にマウスを乗せると、右端に「エージェントを追加」の「＋」が出る
 export const 通常: Story = { decorators: [withApi()] };
 
 // タスクを押したときに選ばれる行

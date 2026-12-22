@@ -44,6 +44,10 @@ func (k Kind) IsError() bool              { return k == KindError }
 // agent は timeline を import するので、文字列の定数をここに置き、agent.OrchestratorName が使う。
 const FromOrchestrator = "orchestrator"
 
+// FromApp はアプリ自身が送った文の送り手(昇格の引き継ぎなど)。
+// `@` はエージェント名に使えない文字なので、同じ名前のエージェントとぶつからない。
+const FromApp = "@tsumugi"
+
 // Role はメッセージの話し手。
 type Role string
 
@@ -103,9 +107,11 @@ type Event struct {
 	Answers   map[string]string // permission_resolved で質問に答えたとき。質問の文 → 答え
 }
 
-// Prompt は CLI に流す文。送り手がいれば「［<From> より］」、宛先があれば「［利用者 → <To>］」を本文の前に付ける。
+// Prompt は CLI に流す文。アプリからなら「［tsumugi アプリより］」、送り手がいれば「［<From> より］」、宛先があれば「［利用者 → <To>］」を本文の前に付ける。
 func (e Event) Prompt() string {
 	switch {
+	case e.From == FromApp:
+		return "［tsumugi アプリより］" + e.Text
 	case e.From != "":
 		return "［" + e.From + " より］" + e.Text
 	case e.To != "":

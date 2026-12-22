@@ -186,16 +186,7 @@ func (s *Server) handle(req wsproto.Request) wsproto.Response {
 		if err != nil {
 			return failure(err)
 		}
-		rows := make([]wsproto.Member, 0, len(ms))
-		for _, m := range ms {
-			rows = append(rows, wsproto.Member{
-				Name:   m.Agent.Name.String(),
-				Repo:   m.Agent.Repo.String(),
-				Branch: m.Agent.Branch.String(),
-				Status: string(m.Status),
-			})
-		}
-		return wsproto.Response{OK: true, Members: rows}
+		return wsproto.Response{OK: true, Text: orchestration.MembersText(ms)}
 	}
 	return wsproto.Response{Error: fmt.Sprintf("知らない操作 %q です", req.Op)}
 }

@@ -29,10 +29,18 @@ type Spawner interface {
 // Sessions はエージェントのプロセスに届ける。実装は *session.Manager。
 // Deliver は、記録して溜めたがまだ流していないとき(起動か送信に失敗した、宛先がターミナルで操作中)だけ、
 // session.ErrQueued を包んだエラーを返す。ターミナルで操作中のときは session.ErrQueuedInTerminal。
+// Enqueue は記録して溜めるだけで、起動しない(次に起動したときに先に流れる)。
 type Sessions interface {
 	Deliver(ctx context.Context, id agent.ID, ev timeline.Event) error
+	Enqueue(ctx context.Context, id agent.ID, ev timeline.Event) error
 	Send(ctx context.Context, id agent.ID, text string) error
 	Status(id agent.ID) agent.Status
+}
+
+// Timeline はエージェントの記録を読む(昇格の引き継ぎの要約に使う)。実装は infra/filestore(session.TimelineRepository と同じもの)。
+type Timeline interface {
+	// List は記録を古い順に返す。ファイルがなければ空。
+	List(ctx context.Context, id agent.ID) ([]timeline.Event, error)
 }
 
 // Member は ws_ls に返す、エージェント 1 体とその状態。
@@ -41,10 +49,23 @@ type Member struct {
 	Status agent.Status
 }
 
+// MembersText は ws_ls の結果と昇格の引き継ぎに載せる一覧の文。1 体 1 行で、エージェントがいなければそう書く。
+func MembersText(ms []Member) string {
+	if len(ms) == 0 {
+		return "エージェントはいません"
+	}
+	lines := make([]string, 0, len(ms))
+	for _, m := range ms {
+		lines = append(lines, fmt.Sprintf("%s: リポ %s、ブランチ %s、状態 %s", m.Agent.Name, m.Agent.Repo, m.Agent.Branch, m.Status))
+	}
+	return strings.Join(lines, "\n")
+}
+
 type Deps struct {
 	Tasks    Tasks
 	Spawner  Spawner
 	Sessions Sessions
+	Timeline Timeline
 	Now      func() time.Time
 }
 
@@ -115,11 +136,16 @@ func (s *Service) Members(ctx context.Context, caller agent.ID) ([]Member, error
 	if err != nil {
 		return nil, err
 	}
+	return s.members(t), nil
+}
+
+// members は t のエージェント(オーケストレーターは含めない)と、それぞれの今の状態。
+func (s *Service) members(t task.Task) []Member {
 	ms := make([]Member, 0, len(t.Agents))
 	for _, a := range t.Agents {
 		ms = append(ms, Member{Agent: a, Status: s.d.Sessions.Status(a.ID)})
 	}
-	return ms, nil
+	return ms
 }
 
 // SendFromUser は利用者が画面から id に書いたメッセージを送り、オーケストレーターのいるタスクのエージェントなら、

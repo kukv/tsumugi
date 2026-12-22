@@ -36,6 +36,9 @@ type StatusReader interface {
 	Status(id agent.ID) agent.Status
 }
 
+// errNoGhq は ghq が見つからず、リポの本体を引けないことを表す。
+var errNoGhq = fmt.Errorf("%w: ghq が見つからないため、リポを扱えません", domain.ErrConflict)
+
 // ErrAgentInTerminal はターミナルで操作中のエージェントがいるタスクを閉じようとしたことを表す。
 var ErrAgentInTerminal = fmt.Errorf("%w: ターミナルで操作中のエージェントがあるため閉じられません", domain.ErrConflict)
 
@@ -89,7 +92,7 @@ type CreateInput struct {
 	Repos     []RepoChoice
 }
 
-// RepoChoice はタスクを作るときに選んだリポ。
+// RepoChoice はタスクを作るときと昇格するときに選んだリポ。
 type RepoChoice struct {
 	Repo repo.Path
 	Base branch.Name // IsZero なら自動(デフォルトブランチ)
@@ -113,7 +116,7 @@ type Deps struct {
 // Service はタスクのユースケース。
 type Service struct {
 	d Deps
-	// mu は Spawn と Close を直列にする(閉じている途中に、Retire していないエージェントが増えないように)。
+	// mu は Spawn と Close と Promote を直列にする(閉じている途中に、Retire していないエージェントや worktree が増えないように)。
 	mu sync.Mutex
 }
 
@@ -130,13 +133,13 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (task.Task, error)
 		return task.Task{}, fmt.Errorf("%w: リポを 1 つ以上選んでください", domain.ErrValidation)
 	}
 	if s.d.GhqRoot.IsZero() {
-		return task.Task{}, fmt.Errorf("%w: ghq が見つからないため、タスクを作れません", domain.ErrConflict)
+		return task.Task{}, errNoGhq
 	}
 	ws, err := s.d.Workspaces.Find(ctx, in.Workspace)
 	if err != nil {
 		return task.Task{}, err
 	}
-	picks, err := s.pick(ctx, in)
+	picks, err := s.pick(ctx, in.Name, in.Repos)
 	if err != nil {
 		return task.Task{}, err
 	}
@@ -170,10 +173,10 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (task.Task, error)
 	return t, nil
 }
 
-// pick は選んだリポを全部 fetch し、base を決め、どのリポにもタスク名のブランチが無いことを確かめる。
-func (s *Service) pick(ctx context.Context, in CreateInput) ([]task.Pick, error) {
-	picks := make([]task.Pick, 0, len(in.Repos))
-	for _, c := range in.Repos {
+// pick は選んだリポを全部 fetch し、base を決め、どのリポにもタスク名 name のブランチが無いことを確かめる。
+func (s *Service) pick(ctx context.Context, name branch.Name, repos []RepoChoice) ([]task.Pick, error) {
+	picks := make([]task.Pick, 0, len(repos))
+	for _, c := range repos {
 		picks = append(picks, task.Pick{Repo: c.Repo, RepoDir: s.d.GhqRoot.Join(c.Repo.String()), Base: c.Base})
 	}
 	if err := s.fetchAll(ctx, picks); err != nil {
@@ -187,12 +190,12 @@ func (s *Service) pick(ctx context.Context, in CreateInput) ([]task.Pick, error)
 		picks[i].Base = base
 	}
 	for _, p := range picks {
-		exists, err := s.d.Git.BranchExists(ctx, p.RepoDir, in.Name)
+		exists, err := s.d.Git.BranchExists(ctx, p.RepoDir, name)
 		if err != nil {
 			return nil, err
 		}
 		if exists {
-			return nil, fmt.Errorf("%w: 同じ名前のブランチが %s にすでにあります: %s", domain.ErrConflict, p.Repo, in.Name)
+			return nil, fmt.Errorf("%w: 同じ名前のブランチが %s にすでにあります: %s", domain.ErrConflict, p.Repo, name)
 		}
 	}
 	return picks, nil

@@ -13,6 +13,7 @@ vi.mock("../../bindings/github.com/kukv/tsumugi/internal/desktop", () => ({
     CheckClose: vi.fn(),
     CreateTask: vi.fn(),
     GhqRepos: vi.fn(),
+    PromoteTask: vi.fn(),
     Timeline: vi.fn(),
     Tree: vi.fn(),
     Warnings: vi.fn(),
@@ -76,6 +77,29 @@ describe("createApi", () => {
     expect(fetchFailed.repos).toEqual(["github.com/kukv/a", "github.com/kukv/b"]);
     expect(fetchFailed.reasons).toEqual(["timeout", "denied"]);
     expect(fetchFailed.repo).toBe("");
+  });
+
+  it("昇格の拒否も ApiError にし、昇格したタスクの一覧が null なら [] にする", async () => {
+    const promote = { taskId: "t1", repos: [{ repo: "github.com/kukv/a", base: "" }], firstMessage: "" };
+    vi.mocked(Service.PromoteTask)
+      .mockRejectedValueOnce(
+        rejected({ code: "fetch_failed", message: "取得できませんでした", repos: ["github.com/kukv/a"], reasons: ["timeout"] }),
+      )
+      .mockResolvedValueOnce({
+        task: { id: "t1", name: "fix-login", workspace: "home-lab", solo: false, agents: null },
+        warning: "オーケストレーターは付きましたが、引き継ぎを渡せませんでした",
+      });
+    const api = createApi();
+
+    const error = (await api.promoteTask(promote).catch((e: unknown) => e)) as ApiError;
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error.code).toBe("fetch_failed");
+    expect(error.repos).toEqual(["github.com/kukv/a"]);
+    expect(error.reasons).toEqual(["timeout"]);
+    const result = await api.promoteTask(promote);
+    expect(result.task.agents).toEqual([]);
+    expect(result.warning).toBe("オーケストレーターは付きましたが、引き継ぎを渡せませんでした");
+    expect(Service.PromoteTask).toHaveBeenLastCalledWith(promote);
   });
 
   it("cause がないか形が違えば code は internal", async () => {

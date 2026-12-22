@@ -62,7 +62,7 @@ function RelayText({ tool }: { tool: ToolView }) {
         onClick={() => setOpen((v) => !v)}
         className="flex min-w-0 gap-2.5 rounded-sm text-left text-ink hover:bg-ink/5 focus-visible:outline-2 focus-visible:outline-accent"
       >
-        <span className="min-w-0 truncate">{open ? tool.peer : toolHead(tool)}</span>
+        <span className="min-w-0 truncate">{open && tool.peer !== "" ? tool.peer : toolHead(tool)}</span>
         {!tool.done && <span className="ml-auto shrink-0 text-working">実行中</span>}
       </button>
       {open && <Markdown source={tool.text} className="my-1 border-l-2 border-line pl-2.5 font-sans text-ui leading-relaxed text-ink" />}

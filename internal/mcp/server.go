@@ -5,10 +5,8 @@ package mcp
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"log/slog"
-	"strings"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -95,14 +93,7 @@ func newServer(getenv func(string) string) *sdk.Server {
 		if err != nil {
 			return nil, nil, err
 		}
-		if len(res.Members) == 0 {
-			return text("エージェントはいません"), nil, nil
-		}
-		lines := make([]string, 0, len(res.Members))
-		for _, m := range res.Members {
-			lines = append(lines, fmt.Sprintf("%s: リポ %s、ブランチ %s、状態 %s", m.Name, m.Repo, m.Branch, m.Status))
-		}
-		return text(strings.Join(lines, "\n")), nil, nil
+		return text(res.Text), nil, nil
 	})
 
 	if getenv("WS_ROLE") == "orchestrator" {

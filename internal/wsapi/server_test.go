@@ -172,13 +172,10 @@ func TestServerRoundTrip(t *testing.T) {
 	if res := call(t, sock, wsproto.Request{Op: "msg", Agent: caller, To: "zitadel-tf", Text: "進み具合は?"}); !res.OK || res.Error != "" || res.Note != "" {
 		t.Fatalf("msg = %+v", res)
 	}
+	// ls は、昇格の引き継ぎと同じ一覧の文を返す
 	res := call(t, sock, wsproto.Request{Op: "ls", Agent: caller})
-	want := []wsproto.Member{
-		{Name: "br-cluster", Repo: "github.com/kukv/br-cluster", Branch: "fix-login", Status: "idle"},
-		{Name: "zitadel-tf", Repo: "github.com/kukv/zitadel-tf", Branch: "fix-login", Status: "working"},
-	}
-	if !res.OK || !reflect.DeepEqual(res.Members, want) {
-		t.Fatalf("ls = %+v, want members %+v", res, want)
+	if want := orchestration.MembersText(h.members); !res.OK || res.Text != want {
+		t.Fatalf("ls = %+v, want text %q", res, want)
 	}
 
 	wantCalls := []string{
