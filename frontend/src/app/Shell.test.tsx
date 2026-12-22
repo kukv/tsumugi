@@ -387,6 +387,31 @@ test("ワークスペースが無いとき、画面の本体のボタンも鉛�
   expect(await screen.findByRole("dialog", { name: "新しいワークスペース" })).toBeTruthy();
 });
 
+// 作ると、その後のツリーに足される Api
+function creating(initial: WorkspaceView[]): Partial<Api> {
+  let tree = initial;
+  return {
+    tree: async () => tree,
+    createWorkspace: async (name) => void (tree = [...tree, { name, repos: [], tasks: [] }]),
+  };
+}
+
+test.each([
+  ["ワークスペースのメニュー", sampleTree, ["ワークスペース home-lab", "新しいワークスペース"]],
+  ["ワークスペースが無いときの鉛筆", [], ["新しいタスク"]],
+  ["空の画面のボタン", [], ["ワークスペースを作る"]],
+])("%sからワークスペースを作ると、そこへ移る", async (_, tree, path) => {
+  const user = userEvent.setup();
+  renderWithApi(<Shell />, { api: fakeApi(creating(tree)) });
+  await (tree.length > 0 ? composerFocused("zitadel-tf") : screen.findByText("ワークスペースを作りましょう"));
+  for (const name of path) await user.click(await screen.findByRole("button", { name }));
+  await user.type(await screen.findByRole("textbox", { name: "名前" }), " blog {Enter}");
+
+  await noDialog();
+  expect(await switcher("blog")).toBeTruthy();
+  expect(screen.getByText("blog で何を進めますか?")).toBeTruthy();
+});
+
 test("タスクの無いワークスペースでは、作り方を案内し、右の欄のボタンは出さない", async () => {
   renderWithApi(<Shell />, { api: fakeApi({ tree: async () => [{ name: "blog", repos: [], tasks: [] }] }) });
   expect(await screen.findByText("blog で何を進めますか?")).toBeTruthy();

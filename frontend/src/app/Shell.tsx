@@ -318,7 +318,7 @@ export function Shell() {
             onCreated={openTask}
           />
         )}
-        <NewWorkspaceDialog open={dialog === "workspace"} onOpenChange={closeDialog} />
+        <NewWorkspaceDialog open={dialog === "workspace"} onOpenChange={closeDialog} onCreated={seeWorkspace} />
         <SettingsDialog open={dialog === "settings"} onOpenChange={closeDialog} />
         <CloseWorkspaceSheet
           workspace={closingWorkspace}
