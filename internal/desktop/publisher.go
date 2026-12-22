@@ -27,7 +27,7 @@ type agentStatusData struct {
 	Status  string `json:"status"`
 }
 
-// taskChangedData は "task:changed" の中身。タスクの形(エージェントの増減)が変わったので、画面はツリーを取り直す。
+// taskChangedData は "task:changed" の中身。タスクの形(エージェントの増減)か表示名が変わったので、画面はツリーを取り直す。
 type taskChangedData struct {
 	TaskID string `json:"taskId"`
 }

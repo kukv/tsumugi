@@ -1,7 +1,7 @@
 import { Events } from "@wailsio/runtime";
 
 // Go の desktop.Publisher が出すイベント。中身は ID と種類だけで、画面はクエリを無効化して取り直す。
-// task はタスクの形(エージェントの増減)が変わったこと
+// task はタスクの形(エージェントの増減)か表示名が変わったこと
 export type AgentEvent =
   | { type: "event"; agentId: string; kind: string }
   | { type: "status"; agentId: string; status: string }

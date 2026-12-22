@@ -12,7 +12,7 @@ paths:
 ### ディレクトリ
 
 - `features/<ctx>/`: 画面(`Sidebar.tsx`・`AgentsPanel.tsx`・`*Menu.tsx`・`*Pane.tsx`・`*Dialog.tsx`・`CloseWorkspaceSheet.tsx` 等)と、その画面のデータ取得 hooks(`useTree.ts`・`useTimeline.ts`・`useLastSeen.ts` 等)・純粋な補助関数(`workspaceOrder.ts`・`lastSeen.ts`・`closeWorkspace.ts`・`agentNow.ts` 等)。ctx は `workspace` / `task` / `conversation` / `settings`。一緒に変わるものを一緒に置く。
-- `app/`: 画面をまたぐもの。シェル(`Shell.tsx`。最後に見ていたワークスペース・タスク・エージェントをツリーから引き、サイドバーと右の欄の開閉、開いているダイアログを state で持ち、ショートカットも受ける)、依存の注入(`AppProviders.tsx`)、Wails のイベント(`agentEvents.ts` / `useAgentEvents.ts`)、窓の状態(`windowFrame.ts`。全画面かどうかと、全画面の帯が隠す高さ)、通知(`notice.ts` / `NoticeHost.tsx`)、起動時の警告の帯(`WarningBanner.tsx`)。窓の上端の帯(`TitleBar`)は無い。
+- `app/`: 画面をまたぐもの。シェル(`Shell.tsx`。最後に見ていたワークスペース・タスク・エージェントをツリーから引き、サイドバーと右の欄の開閉、開いているダイアログを state で持ち、ショートカットも受ける。会話ごとの書きかけの文(`features/conversation/drafts.ts`)も持つ)、依存の注入(`AppProviders.tsx`)、Wails のイベント(`agentEvents.ts` / `useAgentEvents.ts`)、窓の状態(`windowFrame.ts`。全画面かどうかと、全画面の帯が隠す高さ)、通知(`notice.ts` / `NoticeHost.tsx`)、起動時の警告の帯(`WarningBanner.tsx`)。窓の上端の帯(`TitleBar`)は無い。
 - `api/`: `client.ts`(`createApi`・`Api`・`ApiError`)。`frontend/bindings/`(生成物。手で直さない。`desktop-api.md`)を包む。
 - `ui/`・`theme/`: 部品とデザイントークン(`web-ui.md`)。`testing/`: テストと Story で共有する偽の `Api`(`fakeApi.ts`)とサンプルデータ(`samples.ts`)。
 - `frontend/bindings/` を import するのは `api/client.ts` だけ。画面向けの型(`WorkspaceView`・`TaskView`・`ItemView` 等)は `api/client.ts` が bindings の型から作って export する(一覧を `T[] | null` でなく `T[]` にしたもの。`Api` が `null` を `[]` にそろえるので、画面は `null` を扱わない)。画面と hook はこの型を `api/client` から import する。`@wailsio/runtime` の `Events` を使うのは `app/agentEvents.ts`(エージェントのイベント)と `app/windowFrame.ts`(窓のイベント)だけで、`Window` を使うのは `app/windowFrame.ts` だけ。画面と hook は `useApp()` から受け取ったものを使う。
@@ -24,7 +24,7 @@ paths:
 - Go のデータは `useQuery` で取り、コンポーネントの state に写して持たない。複数の画面で使う取得・更新は `features/<ctx>/` の hook(`useTree.ts` 等)にまとめる。1 つの画面やダイアログでしか使わない呼び出しは、その中で `useQuery` / `useMutation` から `api` を直接呼んでよい。
 - クエリのキーは `["tree"]`、`["timeline", agentId]`、`["settings"]`、`["warnings"]`、`["ghq-repos"]`、`["close-check", taskId]`(閉じるダイアログと、ワークスペースを閉じるシートを開くたびに調べ直すので残さない)。キーを足すときはこの一覧に足し、Go 側の変更で古くなるなら `useAgentEvents.ts` の対応にも足す。
 - 更新が成功したら、影響するクエリを無効化する(`useMutation` の `onSuccess` で `queryClient.invalidateQueries`)。イベントを待たずに自分の画面はすぐ更新される。
-- Go 側で起きた変更(エージェントの出力、状態の変化)は Wails のイベントで無効化する。`agent:event` → `["timeline", agentId]`、`agent:status` → `["tree"]`、`task:changed`(`ws_spawn` でエージェントが増えた)→ `["tree"]`。イベントとクエリキーの対応は `app/useAgentEvents.ts` に集める。作業中は行ごとにイベントが来るので、同じキーの無効化は 150ms にまとめる。
+- Go 側で起きた変更(エージェントの出力、状態の変化)は Wails のイベントで無効化する。`agent:event` → `["timeline", agentId]`、`agent:status` → `["tree"]`、`task:changed`(エージェントが増えた、表示名が変わった)→ `["tree"]`。イベントとクエリキーの対応は `app/useAgentEvents.ts` に集める。作業中は行ごとにイベントが来るので、同じキーの無効化は 150ms にまとめる。
 
 ### ドメインロジックを TS に複製しない
 
