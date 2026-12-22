@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, test } from "vitest";
 import { failing, fakeApi, pending } from "../testing/fakeApi";
 import { renderWithApi } from "../testing/render";
-import { sampleTree } from "../testing/samples";
+import { sampleBlockers, sampleTree } from "../testing/samples";
 import { Shell } from "./Shell";
 
 // 最近開いたワークスペースは localStorage に残るので、テストごとに消す
@@ -92,6 +92,43 @@ test("選んでいたワークスペースが一覧から消えると、次の�
 
   expect(await within(sidebar()).findByRole("heading", { name: "task-mgmt" })).toBeTruthy();
   expect(within(sidebar()).getByRole("button", { name: /^feat\/login/ })).toBeTruthy();
+});
+
+test("ワークスペースを閉じると、選んでいたタスクを外して次のワークスペースを選ぶ", async () => {
+  const user = userEvent.setup();
+  let closed = false;
+  const api = fakeApi({
+    tree: async () => (closed ? sampleTree.filter((w) => w.name !== "home-lab") : sampleTree),
+    closeTask: async () => {},
+    closeWorkspace: async () => {
+      closed = true;
+      return { dirKept: false, dir: "" };
+    },
+  });
+  renderWithApi(<Shell />, { api });
+
+  await user.click(await within(sidebar()).findByRole("button", { name: /^fix-zitadel-login/ }));
+  await user.click(within(sidebar()).getByRole("button", { name: "home-lab を閉じる" }));
+  const sheet = await screen.findByRole("dialog", { name: "home-lab を閉じますか?" });
+  const close = within(sheet).getByRole("button", { name: "ワークスペースを閉じる" }) as HTMLButtonElement;
+  await waitFor(() => expect(close.disabled).toBe(false));
+  await user.click(close);
+
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(await within(sidebar()).findByRole("heading", { name: "task-mgmt" })).toBeTruthy();
+  expect(screen.getByText("タスクかエージェントを選んでください")).toBeTruthy();
+});
+
+test("ワークスペースを閉じるシートで止まるタスクを開くと、シートを閉じてそのタスクの会話を出す", async () => {
+  const user = userEvent.setup();
+  renderWithApi(<Shell />, { api: fakeApi({ checkClose: async () => sampleBlockers }) });
+
+  await user.click(await within(sidebar()).findByRole("button", { name: "home-lab を閉じる" }));
+  const sheet = await screen.findByRole("dialog", { name: "home-lab を閉じますか?" });
+  await user.click(await within(sheet).findByRole("button", { name: "unify-callback を開く" }));
+
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(await screen.findByRole("heading", { name: "あなた ⇄ オーケストレーター" })).toBeTruthy();
 });
 
 test("ワークスペースが 1 つも無いと、会話のカードに作るボタンを出す", async () => {
