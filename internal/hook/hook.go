@@ -4,6 +4,7 @@ package hook
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"io/fs"
 	"os"
@@ -51,11 +52,39 @@ func Run(stdin io.Reader, stdout io.Writer, getenv func(string) string) int {
 	if path == "" {
 		path = in.ToolInput.NotebookPath
 	}
-	d := guard.Decide(guard.Request{Tool: in.ToolName, Path: path, Command: in.ToolInput.Command, Cwd: in.Cwd}, worktree, taskDir, resolveRealPath)
+	d := guard.Decide(guard.Request{Tool: in.ToolName, Path: path, Command: in.ToolInput.Command, Cwd: in.Cwd, Detached: detached(worktree)}, worktree, taskDir, resolveRealPath)
 	if d.Deny {
 		deny(stdout, d.Reason)
 	}
 	return 0
+}
+
+// detached は worktree にまだブランチが無いかを、git のファイルだけを見て返す。
+// アプリを閉じたままターミナルで続けているときも同じに働くよう、アプリにも git にも聞かない。
+// 読めないときは「ある」とみなし、止めない。
+func detached(worktree fspath.Abs) bool {
+	dotGit, err := os.ReadFile(filepath.Join(worktree.String(), ".git"))
+	if err != nil {
+		return false
+	}
+	gitDir, ok := strings.CutPrefix(strings.TrimRight(string(dotGit), "\r\n"), "gitdir: ")
+	if !ok {
+		return false
+	}
+	if !filepath.IsAbs(gitDir) {
+		gitDir = filepath.Join(worktree.String(), gitDir)
+	}
+	head, err := os.ReadFile(filepath.Join(gitDir, "HEAD")) //nolint:gosec // 担当の worktree の .git が指す先を読むだけ
+	if err != nil || strings.HasPrefix(string(head), "ref: ") {
+		return false
+	}
+	// rebase・am・bisect の途中も HEAD はブランチを指さないが、作業の途中なので止めない
+	for _, name := range []string{"rebase-merge", "rebase-apply", "BISECT_LOG"} {
+		if _, err := os.Stat(filepath.Join(gitDir, name)); !errors.Is(err, fs.ErrNotExist) { //nolint:gosec // 担当の worktree の .git が指す先を見るだけ
+			return false
+		}
+	}
+	return true
 }
 
 func deny(w io.Writer, reason string) {
