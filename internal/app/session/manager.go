@@ -211,7 +211,7 @@ func (m *Manager) advance(id agent.ID, e *entry) {
 	if e.status.IsWaiting() && len(e.pending) > 0 {
 		return
 	}
-	m.setStatusLocked(id, e, e.status.Next(timeline.KindMessage))
+	m.setStatusLocked(id, e, e.status.Next(timeline.KindMessage, false))
 }
 
 // ensureStarted は動いているプロセスを返す。なければ起動し、記録を読む goroutine を立てる。op を持って呼ぶ。
@@ -323,7 +323,7 @@ func (e *entry) waiting(requestID string) (request, Process, error) {
 func (m *Manager) resolve(ctx context.Context, id agent.ID, e *entry, ev timeline.Event) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	// 返事のあいだにプロセスが終わったときは、無効として記録済み。二重に記録しない。
+	// 返事のあいだにプロセスが終わったか確認が取り下げられたときは、無効として記録済み。二重に記録しない。
 	if _, ok := e.pending[ev.RequestID]; !ok {
 		return nil
 	}
@@ -331,7 +331,7 @@ func (m *Manager) resolve(ctx context.Context, id agent.ID, e *entry, ev timelin
 	if err := m.recordLocked(ctx, id, ev); err != nil {
 		return err
 	}
-	m.setStatusLocked(id, e, e.status.Next(ev.Kind))
+	m.setStatusLocked(id, e, e.status.Next(ev.Kind, len(e.pending) > 0))
 	return nil
 }
 
@@ -492,20 +492,28 @@ func (m *Manager) pump(ctx context.Context, id agent.ID, e *entry, p Process, do
 	m.exited(ctx, id, e)
 }
 
-// handle はプロセスから届いた記録を 1 件扱う。保存 → 発行 → 状態の更新の順。保存に失敗したら何も発行しない。
+// handle はプロセスから届いた記録を 1 件扱う。保存 → 発行 → 状態の更新の順。保存に失敗したら何も発行せず、待ちも変えない。
 func (m *Manager) handle(ctx context.Context, id agent.ID, e *entry, ev timeline.Event) {
 	e.mu.Lock()
+	// 答えたのとすれ違って取り下げが届いたときは、答えた結果を記録済み。二重に記録しない。
+	if _, ok := e.pending[ev.RequestID]; ev.Kind.IsPermissionResolved() && !ok {
+		e.mu.Unlock()
+		return
+	}
 	if err := m.d.Timeline.Append(ctx, id, ev); err != nil {
 		e.mu.Unlock()
 		slog.Error("エージェントの記録を保存できません", "agent", id.String(), "kind", string(ev.Kind), "err", err)
 		return
 	}
-	// 発行より先に待ちに入れる。発行を受けて画面が Timeline を取り直したとき pending に見えるように。
+	// 発行より先に待ちを出し入れする。発行を受けて画面が Timeline を取り直したとき、記録と待ちが食い違わないように。
 	if ev.Kind.IsPermission() {
 		e.pending[ev.RequestID] = request{toolName: ev.ToolName, input: ev.Input}
 	}
+	if ev.Kind.IsPermissionResolved() {
+		delete(e.pending, ev.RequestID)
+	}
 	m.d.Publisher.Publish(app.AgentEventAppended{Agent: id, Event: ev})
-	m.setStatusLocked(id, e, e.status.Next(ev.Kind))
+	m.setStatusLocked(id, e, e.status.Next(ev.Kind, len(e.pending) > 0))
 	e.mu.Unlock()
 
 	if ev.Kind.IsSession() {
