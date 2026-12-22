@@ -1,6 +1,6 @@
 import type { ItemView } from "../../api/client";
 
-// 「いま」の欄に出す、エージェントの今の様子
+// 右の欄に出す、エージェントの今の様子
 export type AgentNow = {
   running: string | null;
   permission: { requestId: string; toolName: string; input: string } | null;

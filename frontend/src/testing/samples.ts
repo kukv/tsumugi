@@ -523,7 +523,7 @@ export const sampleSettings: SettingsView = {
 // main.go が起動時に集める警告と同じ形の文
 export const sampleWarnings: string[] = ["動作を確認した Claude Code は 2.1.353 です（いまは 2.1.400）。動きが違うかもしれません。"];
 
-// 終わっていない作業(helm template を実行中)で終わる時系列。「いま」の欄の作業中の枚で使う
+// 終わっていない作業(helm template を実行中)で終わる時系列。右の欄の作業中の枚で使う
 export const sampleRunningTimeline: ItemView[] = [
   item({ at: "2026-12-21T11:00:00Z", role: "user", text: "chart を確かめて", outgoing: true }),
   item({

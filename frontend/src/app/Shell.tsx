@@ -1,9 +1,9 @@
 import { FolderPlus, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { errorMessage, type TaskView } from "../api/client";
+import { AgentsPanel } from "../features/conversation/AgentsPanel";
 import { ConversationHeader } from "../features/conversation/ConversationHeader";
 import { ConversationPane } from "../features/conversation/ConversationPane";
-import { NowPanel } from "../features/conversation/NowPanel";
 import { SettingsDialog } from "../features/settings/SettingsDialog";
 import { CloseTaskDialog } from "../features/task/CloseTaskDialog";
 import { NewTaskDialog } from "../features/task/NewTaskDialog";
@@ -32,7 +32,7 @@ type OpenDialog = "task" | "workspace" | "settings" | "switcher" | null;
 const drag = { "--wails-draggable": "drag" } as CSSProperties;
 const noDrag = { "--wails-draggable": "no-drag" } as CSSProperties;
 
-// 画面全体の枠。左にサイドバー、中央に会話のカード、右に「いま」の欄。何を出すかはここの state で決める
+// 画面全体の枠。左にサイドバー、中央に会話のカード、右にエージェントの欄。何を出すかはここの state で決める
 export function Shell() {
   useAgentEvents();
   const tree = useTree();
@@ -226,9 +226,9 @@ export function Shell() {
         <WarningBanner />
         {body}
       </main>
-      {/* 「いま」の欄(幅 290px)。タスクを選んでいるときだけ出す */}
+      {/* エージェントの欄(幅 290px)。タスクを選んでいるときだけ出す */}
       {task && (
-        <NowPanel
+        <AgentsPanel
           task={task}
           currentAgentId={agent?.id ?? ""}
           onOpen={(a) => setSelection({ workspace: task.workspace, taskId: task.id, agentId: a.id })}
