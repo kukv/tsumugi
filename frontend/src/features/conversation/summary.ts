@@ -19,7 +19,7 @@ export function inputText(input: string): string {
 }
 
 // 1 行にして長いものは切る
-function head(text: string): string {
+export function head(text: string): string {
   const line = text.replace(/\s+/g, " ").trim();
   return line.length > headLength ? `${line.slice(0, headLength)}…` : line;
 }

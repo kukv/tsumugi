@@ -2,6 +2,7 @@ import { FolderPlus, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { errorMessage } from "../api/client";
 import { ConversationHeader, ConversationPane } from "../features/conversation/ConversationPane";
+import { NowPanel } from "../features/conversation/NowPanel";
 import { SettingsDialog } from "../features/settings/SettingsDialog";
 import { CloseTaskDialog } from "../features/task/CloseTaskDialog";
 import { NewTaskDialog } from "../features/task/NewTaskDialog";
@@ -200,8 +201,14 @@ export function Shell() {
         <WarningBanner />
         {body}
       </main>
-      {/* 「いま」の欄の置き場所(幅 290px)。タスクを選んでいるときだけ出す。中身はまだ無い */}
-      {task && <aside aria-label="いま" className="w-[290px] shrink-0 rounded-pane bg-surface" />}
+      {/* 「いま」の欄(幅 290px)。タスクを選んでいるときだけ出す */}
+      {task && (
+        <NowPanel
+          task={task}
+          currentAgentId={agent?.id ?? ""}
+          onOpen={(a) => setSelection({ workspace: task.workspace, taskId: task.id, agentId: a.id })}
+        />
+      )}
       <NewTaskDialog
         open={dialog === "task"}
         onOpenChange={closeDialog}
