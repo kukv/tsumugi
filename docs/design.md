@@ -332,6 +332,7 @@ claude -p --input-format stream-json --output-format stream-json --verbose \
 | 許可を待っているあいだの中断（Claude Code 2.1.354、2026-12-22） | `interrupt` を送ると、`result` より前に `control_cancel_request`（`request_id` つき）が届く。試作は `docs/fixtures/notification-spike/`（次の 2 行も同じ）。 |
 | 確認の要る道具を 2 つ呼ぶ（Claude Code 2.1.354、2026-12-22） | 道具による。Bash 2 つは 1 件ずつ届き、作業場所の外の Read 2 つは 2 件とも届く（1 体が 2 件待つことがある）。 |
 | ad-hoc 署名の `.app` の通知とバッジ（macOS 27.2.1、Wails v3.1.0、2026-12-22） | 通知は出て、押すとアプリが受け取れる。一時ディレクトリに置いた `.app` では許可を求められない。許可の結果が `false` でも、あとで許可済みになっていることがあった。バッジは、許可を待っていた 1 回では見えず、許可されたあとと断ったあとの見た目は確かめていない。 |
+| ブランチなしで始めたソロのエージェントが、変更するときだけ `ws_branch` を呼ぶか（Claude Code 2.1.355、haiku、2026-12-23） | 呼ぶ。README を変える依頼では、編集の前に英語の名前（`readme-usage-line`）で切ってコミットし、要約だけの依頼では切らず、ブランチ名を指定した依頼ではその名前で切った（各 2 回）。どの回も自分から先に切ったので、切り忘れをフックが止めるところは本物では通っていない。試作は `docs/fixtures/branch-spike/`。 |
 
 試作のスクリプトとプラグインは `docs/fixtures/` にある。プラグインは、名前を決める前に作ったので `mytmux` のままになっている。
 
@@ -344,7 +345,7 @@ claude -p --input-format stream-json --output-format stream-json --verbose \
    - **2c（済み）**: 返事待ちの知らせ方（通知と Dock のバッジ）。計画は [docs/superpowers/plans/2026-12-22-notifications.md](superpowers/plans/2026-12-22-notifications.md)。
 
 3. **成果欄（済み）**: 差分、PR、CI、「PR を作る」。計画は [docs/superpowers/plans/2026-12-23-outcomes.md](superpowers/plans/2026-12-23-outcomes.md)。
-4. **ブランチを変更するときに切る**: タスク名とブランチ名を分け、1 リポのタスクもブランチなしで始める（6.3 節の 2）。計画は [docs/superpowers/plans/2026-12-23-agent-branch.md](superpowers/plans/2026-12-23-agent-branch.md)。
+4. **ブランチを変更するときに切る（済み）**: タスク名とブランチ名を分け、1 リポのタスクもブランチなしで始める（6.3 節の 2）。計画は [docs/superpowers/plans/2026-12-23-agent-branch.md](superpowers/plans/2026-12-23-agent-branch.md)。
 5. **Codex アダプター**: 利用者が Codex を契約してから。
 
 問題が出たら、後ろの段から削る。

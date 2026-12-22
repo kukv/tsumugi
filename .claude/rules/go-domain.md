@@ -11,7 +11,7 @@ paths:
 
 ### リッチドメイン
 
-- ビジネスロジックは domain に置く: ブランチ名の検証(`branch.NewName`。`git check-ref-format --branch` と同じ規則)とディレクトリ名(`Name.DirName`)、タスクのディレクトリ(`task.DirFor`)、閉じられるかの判定(`Task.Blockers` / `Task.RequireClosable`)、エージェントの状態の遷移(`Status.Next`)と状態の意味(`Status.IsRunning` / `Status.CanSend`)、時系列を画面の項目に組む規則(`timeline.Build`)、フックの判定(`guard.Decide`)、ターミナルのコマンドの展開(`TerminalCommand.Expand`)。
+- ビジネスロジックは domain に置く: ブランチ名の検証(`branch.NewName`。`git check-ref-format --branch` と同じ規則)、タスク名の検証とディレクトリ名(`task.NewName` / `task.Name` の `DirName`)、タスクのディレクトリ(`task.DirFor`)、タスクのブランチ名の決め方(`Task.ResolveBranch`)、閉じられるかの判定(`Task.Blockers` / `Task.RequireClosable`)、エージェントの状態の遷移(`Status.Next`)と状態の意味(`Status.IsRunning` / `Status.CanSend`)、時系列を画面の項目に組む規則(`timeline.Build`)、フックの判定(`guard.Decide`)、ターミナルのコマンドの展開(`TerminalCommand.Expand`)。
 - 集約に「なぜ存在するか / 何ができるか」を言えるメソッドが無いなら貧血。メソッドを持たせるか概念ごと削る。
 - 集約は object graph。子を ID で持たず子そのものを持つ(`task.Task` は `[]agent.Agent` を持つ。エージェントの ID の列ではない)。別の集約を指すときだけ名前や ID で持つ(`Task.Workspace` は `workspace.Name`)。
 - 作成日時などの永続化メタは集約に持たせない(`infra/filestore` の `xxxRow` に留める)。
@@ -19,7 +19,7 @@ paths:
 
 ### 値オブジェクト
 
-- 集約の ID は `type ID uuid.UUID`(`task.ID` / `agent.ID`。`NewID` で UUIDv7、`ParseID` で検証付き変換)。名前・パスなどは非公開フィールドの struct(`branch.Name`、`repo.Path`、`fspath.Abs`、`workspace.Name`、`agent.Name`、`agent.SessionID`、`settings.TerminalCommand`)にし、`NewXxx(raw) (Xxx, error)` で生成時に検証する。検証失敗は `domain.ErrValidation` を `%w` で包む。
+- 集約の ID は `type ID uuid.UUID`(`task.ID` / `agent.ID`。`NewID` で UUIDv7、`ParseID` で検証付き変換)。名前・パスなどは非公開フィールドの struct(`branch.Name`、`task.Name`、`repo.Path`、`fspath.Abs`、`workspace.Name`、`agent.Name`、`agent.SessionID`、`settings.TerminalCommand`)にし、`NewXxx(raw) (Xxx, error)` で生成時に検証する。検証失敗は `domain.ErrValidation` を `%w` で包む。
 - 生の値は `String()` / `Name()` のような取り出しメソッドで返す。フィールドを公開しない。
 - **domain / app の公開メソッドの引数・戻り値は値オブジェクトと集約で表し、生の `string` / `int` を引き回さない**。例外は次のとおり:
   - 判定結果の `bool`(`IsClean()` / `IsSolo()` / `IsZero()` 等。VO で包まない)、時刻の `time.Time`、`context.Context`。

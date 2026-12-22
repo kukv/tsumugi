@@ -25,9 +25,9 @@ paths:
 - エラーは `return ..., err` で返すだけ。`code` への変換は `MarshalError` に任せる。
 - メソッドは `ctx` を受けない。中で `context.Background()` を使ってよい。
 - `CloseWorkspace(name, removeDir)` はワークスペースを閉じる。中にタスクが残っていれば `ErrConflict`(閉じない)。`removeDir` が真で、ディレクトリの中がリンクと空の `tasks/` だけなら消す。ほかのファイルがあれば消さず、`WorkspaceClosedView` の `DirKept` と `Dir` で返す。画面は先に、タスクごとに `CloseTask` を呼ぶ。
-- `RenameTask(taskID, title)` はタスクの表示名を変える(ブランチ名と作業ディレクトリは変えない)。前後の空白は落とし、空なら表示名を外してブランチ名の表示に戻す。制御文字と 100 文字超は `ErrValidation`。保存のあと `task:changed` を出す。
-- `TaskView.Name` はブランチ名、`TaskView.Title` は画面に出す表示名(付けていなければ `Name` と同じ。domain の `Task.DisplayName` が決める)。
-- `Changes(agentID)` / `PullRequest(agentID)` / `CreatePullRequest(agentID)` は成果欄のメソッド。どれも、オーケストレーターの ID なら `ErrConflict`。
+- `RenameTask(taskID, title)` はタスクの表示名を変える(ブランチ名と作業ディレクトリは変えない)。前後の空白は落とし、空なら表示名を外してタスク名の表示に戻す。制御文字と 100 文字超は `ErrValidation`。保存のあと `task:changed` を出す。
+- `TaskView.Name` は作ったときのタスク名(ブランチ名ではない。ブランチ名は `AgentView.Branch` で、まだ切っていなければ空)、`TaskView.Title` は画面に出す表示名(付けていなければ `Name` と同じ。domain の `Task.DisplayName` が決める)。
+- `Changes(agentID)` / `PullRequest(agentID)` / `CreatePullRequest(agentID)` は成果欄のメソッド。どれも、オーケストレーターの ID か、まだブランチの無いエージェントの ID なら `ErrConflict`。
   - `Changes` は `origin/<Base>` からのコミット済みの差分の量と、未コミットのファイルの数を返す(fetch はしない)。`CanOpenPullRequest` は進んだコミットがあるかだけで、PR がもうあるかは見ない。
   - `PullRequest` はエージェントのブランチの PR と、レビューと CI のまとめを返す。PR が無いのはエラーにせず、`Exists` を偽にしてほかの項目を空にする。エージェントを作るより前の PR は無いものとして扱う(domain の `outcome.Pick` が選ぶ)。
   - `CreatePullRequest` は push してから PR を作る。進んだコミットが無いとき、PR がもうあるとき(マージ済みと閉じたものも含む)は、push せずに `ErrConflict`。確かめたあとにコミットが消えたときも `ErrConflict` だが、ブランチは push 済みのまま残る。イベントは出さないので、画面が取り直す。
@@ -43,7 +43,7 @@ paths:
 
 ### Wails のイベント
 
-- 記録や状態の変化は `desktop.Publisher`(`app.Publisher` の実装)だけが画面に送る。`AgentEventAppended` → `agent:event` に `{agentId, kind}`、`AgentStatusChanged` → `agent:status` に `{agentId, status}`、`TaskChanged`(`ws_spawn` でエージェントが増えた、表示名が変わった)→ `task:changed` に `{taskId}`(画面はツリーを取り直す)。
+- 記録や状態の変化は `desktop.Publisher`(`app.Publisher` の実装)だけが画面に送る。`AgentEventAppended` → `agent:event` に `{agentId, kind}`、`AgentStatusChanged` → `agent:status` に `{agentId, status}`、`TaskChanged`(`ws_spawn` でエージェントが増えた、`ws_branch` でブランチを切った、ソロから昇格した、表示名が変わった)→ `task:changed` に `{taskId}`(画面はツリーを取り直す)。
 - macOS の通知が押されたら、窓を前面に出してから `attention:open` に `{taskId, agentId, requestId}`(`desktop.RequestData`)を載せて送る(`main.go` が `desktop.NewNotifier` に渡す関数)。画面はその確認の位置を開く。
 - 窓の出来事の `window:covered` は `main.go` が出す。中身は、全画面で macOS の帯が画面の上端を隠す高さ(px の数値。隠れていなければ 0)。
 - app の出来事のイベントには ID と種類だけを載せ、中身は載せない。画面はクエリを無効化して取り直す(時系列の組み立てを Go の `timeline.Build` の 1 か所に保つため)。
