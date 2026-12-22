@@ -6,12 +6,11 @@ type Props = InputHTMLAttributes<HTMLInputElement> & {
   label: string;
   error?: string;
   hint?: string;
-  hideLabel?: boolean;
 };
 
-// React 18 は関数の部品の ref を props で渡さないので forwardRef で受ける(TextArea と同じ)
+// React 18 は関数の部品の ref を props で渡さないので forwardRef で受ける
 export const TextField = forwardRef<HTMLInputElement, Props>(function TextField(
-  { label, error, hint, hideLabel, className, id, onKeyDown, ...rest },
+  { label, error, hint, className, id, onKeyDown, ...rest },
   ref,
 ) {
   const autoId = useId();
@@ -19,7 +18,7 @@ export const TextField = forwardRef<HTMLInputElement, Props>(function TextField(
   const noteId = `${inputId}-note`;
   const note = error ?? hint;
   return (
-    <FieldFrame label={label} htmlFor={inputId} noteId={noteId} error={error} hint={hint} hideLabel={hideLabel}>
+    <FieldFrame label={label} htmlFor={inputId} noteId={noteId} error={error} hint={hint}>
       <input
         {...rest}
         ref={ref}

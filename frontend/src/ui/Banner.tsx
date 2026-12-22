@@ -35,7 +35,6 @@ export function Banner({ tone = "info", children, action, onDismiss }: Props) {
       {action}
       {onDismiss && (
         <IconButton
-          size="sm"
           label="閉じる"
           onClick={onDismiss}
           icon={<X aria-hidden="true" className="size-3.5" strokeWidth={2} />}

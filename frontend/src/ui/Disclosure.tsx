@@ -1,23 +1,29 @@
 import { type ReactNode, useId, useState } from "react";
+import { cx } from "./cx";
 
 type Props = {
   // たたんでいても見える 1 行
   summary: ReactNode;
   children: ReactNode;
+  // 枠と地を外して低くする。会話の中で、発言より弱く見せるもの(作業のまとまり)に使う
+  quiet?: boolean;
 };
 
 // たためる枠。初めはたたんでおき、見出しの行を押すと開く
-export function Disclosure({ summary, children }: Props) {
+export function Disclosure({ summary, children, quiet = false }: Props) {
   const [open, setOpen] = useState(false);
   const contentId = useId();
   return (
-    <div className="rounded-card border border-line bg-surface">
+    <div className={cx(!quiet && "rounded-card border border-line bg-surface")}>
       <button
         type="button"
         aria-expanded={open}
         aria-controls={open ? contentId : undefined}
         onClick={() => setOpen((v) => !v)}
-        className="flex h-[38px] w-full min-w-0 items-center gap-2 rounded-card px-3 text-left text-ui text-ink-sub hover:bg-ink/5 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent"
+        className={cx(
+          "flex w-full min-w-0 items-center gap-2 text-left text-ink-sub hover:bg-ink/5 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent",
+          quiet ? "h-7 rounded-control px-1 text-xs" : "h-[38px] rounded-card px-3 text-ui",
+        )}
       >
         <span aria-hidden="true" className="w-3 shrink-0 text-2xs text-idle">
           {open ? "▼" : "▶"}

@@ -1,0 +1,33 @@
+import type { Meta, StoryObj } from "@storybook/react-vite";
+import { useState } from "react";
+import { sampleManyWorkspaces, sampleTree } from "../../testing/samples";
+import { Button } from "../../ui/Button";
+import { WorkspaceMenu } from "./WorkspaceMenu";
+
+const meta: Meta<typeof WorkspaceMenu> = {
+  title: "features/WorkspaceMenu",
+  component: WorkspaceMenu,
+  args: {
+    trigger: <Button variant="ghost">切り替える</Button>,
+    onPick: () => {},
+    onNew: () => {},
+    onClose: () => {},
+  },
+  // 開いた状態から始める
+  render: function Opened(args) {
+    const [open, setOpen] = useState(true);
+    return (
+      <div className="flex p-6">
+        <WorkspaceMenu {...args} open={open} onOpenChange={setOpen} />
+      </div>
+    );
+  },
+};
+export default meta;
+
+type Story = StoryObj<typeof WorkspaceMenu>;
+
+export const 通常: Story = { args: { workspaces: sampleTree, current: sampleTree[0] } };
+
+// 6 個以上なので絞り込む欄が出る
+export const ワークスペースが7つ: Story = { args: { workspaces: sampleManyWorkspaces, current: sampleManyWorkspaces[2] } };

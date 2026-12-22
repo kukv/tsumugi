@@ -1,0 +1,89 @@
+import { Archive, Plus } from "lucide-react";
+import { type ReactElement, useState } from "react";
+import type { WorkspaceView } from "../../api/client";
+import { Popover, PopoverItem, PopoverSeparator } from "../../ui/Popover";
+import { TextField } from "../../ui/TextField";
+import { WorkspaceBadge } from "../../ui/WorkspaceBadge";
+import { workspaceColors, workspaceWaiting } from "./workspaceOrder";
+
+// ⌘1〜⌘5 で移れる数。Shell のショートカットと揃える
+export const shortcutCount = 5;
+
+type RowsProps = {
+  // Go が返す順のまま並べる(切り替えても ⌘1〜⌘5 の行き先を変えない)
+  workspaces: WorkspaceView[];
+  current: WorkspaceView | null;
+  onPick: (name: string) => void;
+};
+
+type Props = RowsProps & {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  trigger: ReactElement;
+  onNew: () => void;
+  onClose: (name: string) => void;
+};
+
+// ワークスペースの切り替え(⌘O)。作成と、選んでいるワークスペースを閉じる操作も入れる
+export function WorkspaceMenu({ workspaces, current, open, onOpenChange, trigger, onPick, onNew, onClose }: Props) {
+  return (
+    <Popover label="ワークスペース" width={280} trigger={trigger} open={open} onOpenChange={onOpenChange}>
+      <Rows workspaces={workspaces} current={current} onPick={onPick} />
+      <PopoverSeparator />
+      <PopoverItem icon={Plus} onSelect={onNew}>
+        新しいワークスペース
+      </PopoverItem>
+      {current && (
+        <PopoverItem icon={Archive} onSelect={() => onClose(current.name)}>
+          {current.name} を閉じる
+        </PopoverItem>
+      )}
+    </Popover>
+  );
+}
+
+// 開いているあいだだけ描くので、絞り込みの文字は開き直すと空に戻る
+function Rows({ workspaces, current, onPick }: RowsProps) {
+  const [query, setQuery] = useState("");
+  const needle = query.trim().toLowerCase();
+  const colors = workspaceColors(workspaces.map((w) => w.name));
+  // 絞り込んでも、色と ⌘ の番号は元の並びのまま
+  const rows = workspaces
+    .map((workspace, index) => ({ workspace, index }))
+    .filter(({ workspace }) => workspace.name.toLowerCase().includes(needle));
+  return (
+    <>
+      {workspaces.length > shortcutCount && (
+        <div className="shrink-0 px-2 pt-1 pb-2">
+          <TextField
+            label="絞り込む"
+            data-autofocus
+            autoComplete="off"
+            spellCheck={false}
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+        </div>
+      )}
+      {rows.map(({ workspace, index }) => {
+        const waiting = workspaceWaiting(workspace);
+        return (
+          <PopoverItem
+            key={workspace.name}
+            current={workspace.name === current?.name}
+            onSelect={() => onPick(workspace.name)}
+          >
+            {/* 読み上げの名前が続かないよう間を空ける(flex なので見た目は変わらない) */}
+            <span className="flex h-10 items-center gap-2.5">
+              <WorkspaceBadge name={workspace.name} colorIndex={colors[index]} />
+              <span className="min-w-0 flex-1 truncate">{workspace.name}</span>{" "}
+              {waiting > 0 && <span className="text-2xs font-medium text-waiting">返事待ち {waiting}</span>}{" "}
+              {index < shortcutCount && <kbd className="font-sans text-2xs text-ink-sub">⌘{index + 1}</kbd>}
+            </span>
+          </PopoverItem>
+        );
+      })}
+      {rows.length === 0 && needle !== "" && <p className="m-0 px-2 py-2 text-ink-sub">見つかりません</p>}
+    </>
+  );
+}

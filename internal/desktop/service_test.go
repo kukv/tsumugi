@@ -64,7 +64,7 @@ func newEnv(t *testing.T, ws []workspace.Workspace, ts []task.Task, ghq []repo.P
 		NewAgentID: agent.NewID,
 	})
 	e.s = NewService(Deps{
-		Workspaces: appworkspace.NewService(e.wsRepo, &workspacetest.Dirs{Root: must(fspath.NewAbs("/ws"))}, workspacetest.Ghq{Repos: ghq}),
+		Workspaces: appworkspace.NewService(e.wsRepo, &workspacetest.Dirs{Root: must(fspath.NewAbs("/ws"))}, workspacetest.Ghq{Repos: ghq}, &workspacetest.Tasks{}),
 		Tasks:      tasks,
 		Sessions:   sessions,
 		Orchestration: orchestration.NewService(orchestration.Deps{
@@ -102,6 +102,29 @@ func TestServiceTree(t *testing.T) {
 	}
 }
 
+func TestServiceRenameTask(t *testing.T) {
+	tk, _ := soloTask()
+	alpha := workspace.Open(tk.Workspace, must(fspath.NewAbs("/ws/alpha")), nil)
+	s, _ := newService(t, []workspace.Workspace{alpha}, []task.Task{tk}, nil)
+
+	// 付けると表示名が変わり、空にするとブランチ名に戻る。Name はブランチ名のまま
+	for _, c := range []struct{ title, want string }{
+		{"ログインの修正", "ログインの修正"},
+		{"", "feature/login"},
+	} {
+		if err := s.RenameTask(tk.ID.String(), c.title); err != nil {
+			t.Fatal(err)
+		}
+		tree, err := s.Tree()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := tree[0].Tasks[0]; got.Title != c.want || got.Name != "feature/login" {
+			t.Errorf("RenameTask(%q) のあと Title = %q, Name = %q", c.title, got.Title, got.Name)
+		}
+	}
+}
+
 func TestServiceWarningsReturnsACopy(t *testing.T) {
 	s, _ := newService(t, nil, nil, nil)
 	got := s.Warnings()
@@ -132,6 +155,33 @@ func TestServiceCreateWorkspace(t *testing.T) {
 	}
 }
 
+func TestServiceCloseWorkspace(t *testing.T) {
+	alpha := workspace.Open(must(workspace.NewName("alpha")), must(fspath.NewAbs("/ws/alpha")), nil)
+	s, _ := newService(t, []workspace.Workspace{alpha}, nil, nil)
+
+	got, err := s.CloseWorkspace("alpha", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.DirKept || got.Dir != "" {
+		t.Errorf("got = %+v, want {DirKept:false Dir:\"\"}", got)
+	}
+	tree, err := s.Tree()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tree) != 0 {
+		t.Errorf("tree = %+v, want empty", tree)
+	}
+}
+
+func TestServiceCloseWorkspaceRejectsInvalidName(t *testing.T) {
+	s, _ := newService(t, nil, nil, nil)
+	if _, err := s.CloseWorkspace("", false); !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("err = %v, want ErrValidation", err)
+	}
+}
+
 // 画面から来た文字列が値オブジェクトにならないときは、app を呼ぶ前に入力の誤りとして返す
 func TestServiceRejectsInvalidInput(t *testing.T) {
 	s, wsRepo := newService(t, nil, nil, nil)
@@ -149,6 +199,8 @@ func TestServiceRejectsInvalidInput(t *testing.T) {
 		call func() error
 	}{
 		{"CreateWorkspace", func() error { return s.CreateWorkspace("") }},
+		{"RenameTask のタスク ID", func() error { return s.RenameTask("x", "名前") }},
+		{"RenameTask の名前", func() error { return s.RenameTask(task.NewID().String(), "a\nb") }},
 		{"CreateTask のワークスペース", func() error { _, err := s.CreateTask(withWorkspace(valid, "")); return err }},
 		{"CreateTask のブランチ名", func() error { _, err := s.CreateTask(withName(valid, "a..b")); return err }},
 		{"CreateTask の空のリポ", func() error { _, err := s.CreateTask(withRepo(valid, RepoInput{Repo: ""})); return err }},

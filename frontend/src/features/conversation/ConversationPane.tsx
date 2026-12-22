@@ -1,98 +1,50 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef } from "react";
-import { type AgentView, errorMessage, type ItemView, type TaskView } from "../../api/client";
-import { useApp } from "../../app/AppProviders";
-import { showNotice } from "../../app/notice";
+import { memo, type ReactNode, type RefObject, useEffect, useRef } from "react";
+import { type AgentView, errorMessage, type ItemView } from "../../api/client";
 import { Banner } from "../../ui/Banner";
-import { Button } from "../../ui/Button";
-import { EmptyState } from "../../ui/EmptyState";
+import { cx } from "../../ui/cx";
 import { ErrorState } from "../../ui/ErrorState";
 import { Message } from "../../ui/Message";
 import { Spinner } from "../../ui/Spinner";
-import { agentLabel, appSender, displayName, orchestratorLabel, orchestratorName } from "../workspace/agentStatus";
+import { agentLabel, appSender, displayName, orchestratorName } from "../workspace/agentStatus";
 import { Composer } from "./Composer";
+import { type Drafts, useDraft } from "./drafts";
 import { Markdown } from "./Markdown";
 import { PermissionCard } from "./PermissionCard";
 import { QuestionCard } from "./QuestionCard";
+import { TerminalBar } from "./TerminalBar";
 import { useTimeline } from "./useTimeline";
 import { WorkGroup } from "./WorkGroup";
 
-type HeaderProps = {
-  task: TaskView;
+// 時系列と入力欄を収める中央の列
+const column = "mx-auto w-full max-w-[780px] px-6";
+
+type Props = {
   agent: AgentView;
-  onCloseTask: () => void;
+  // 書きかけの文。会話を移ったときも、ターミナルで操作中に入力欄が消えたときも残るよう、外側が持つ
+  drafts: Drafts;
+  composerRef: RefObject<HTMLTextAreaElement>;
 };
 
-// 会話の見出し。タスク名と相手、右に操作。置き場所は窓の上端の帯(Shell が決める)。
-// オーケストレーターのいるタスクのエージェントは、オーケストレーターとの会話になる
-export function ConversationHeader({ task, agent, onCloseTask }: HeaderProps) {
-  const counterpart = task.solo || agent.role === "orchestrator" ? "あなた" : orchestratorLabel;
-  return (
-    <div className="flex min-w-0 flex-1 items-center gap-2.5">
-      {/* 上の帯は低いので、タスク名と会話の名前を 1 行に並べる(タスク名 / 会話) */}
-      <div className="flex min-w-0 items-baseline gap-1.5 text-ui">
-        <span className="max-w-60 shrink truncate text-ink-sub">{task.name}</span>
-        <span aria-hidden="true" className="shrink-0 text-idle">
-          /
-        </span>
-        <h2 className="m-0 min-w-0 truncate text-ui font-bold">
-          {counterpart} ⇄ {agentLabel(agent)}
-        </h2>
-      </div>
-      <div className="flex-1" />
-      <AgentActions agent={agent} terminal={agent.status === "terminal"} />
-      <Button size="sm" variant="ghost" onClick={onCloseTask}>
-        タスクを閉じる
-      </Button>
-    </div>
-  );
-}
-
-// 選んだエージェントとの会話。上に時系列、下に入力欄
-export function ConversationPane({ agent }: { agent: AgentView }) {
+// 選んだエージェントとの会話。上に時系列、下に入力欄(ターミナルで操作中は戻し方)
+export function ConversationPane({ agent, drafts, composerRef }: Props) {
+  const text = useDraft(drafts, agent.id);
   return (
     <section aria-label="会話" className="flex min-h-0 flex-1 flex-col">
       <Timeline agent={agent} />
-      <Composer agent={agent} />
+      <div className={cx(column, "shrink-0 pb-5")}>
+        {agent.status === "terminal" ? (
+          <TerminalBar agent={agent} />
+        ) : (
+          <Composer
+            agent={agent}
+            text={text}
+            onTextChange={(next) => drafts.set(agent.id, next)}
+            onSent={(sent) => drafts.clearSent(agent.id, sent)}
+            inputRef={composerRef}
+          />
+        )}
+      </div>
     </section>
-  );
-}
-
-// ターミナルで開く・止める、ターミナルで操作中ならアプリに戻す。上の帯に収まるよう小さいボタンにする。失敗はアプリの通知で出す
-function AgentActions({ agent, terminal }: { agent: AgentView; terminal: boolean }) {
-  const { api } = useApp();
-  const queryClient = useQueryClient();
-  const options = {
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["tree"] }),
-    onError: (e: unknown) => showNotice(errorMessage(e)),
-  };
-  const open = useMutation({ mutationFn: () => api.openInTerminal(agent.id), ...options });
-  const back = useMutation({ mutationFn: () => api.returnFromTerminal(agent.id), ...options });
-  const stop = useMutation({ mutationFn: () => api.interrupt(agent.id), ...options });
-
-  if (terminal) {
-    return (
-      <>
-        <span className="text-xs text-ink-sub">ターミナルで操作中</span>
-        {/* 終了せずに戻すと、ターミナルとアプリの両方が同じセッションを動かしてしまう */}
-        <span className="text-xs text-ink-sub">ターミナルの claude を終了してから戻してください。</span>
-        <Button size="sm" variant="secondary" loading={back.isPending} onClick={() => back.mutate()}>
-          アプリに戻す
-        </Button>
-      </>
-    );
-  }
-  // 止めるものが無い(待機中・停止中)ときは押せなくする。判定の正本は Go
-  const idle = agent.status === "idle" || agent.status === "stopped";
-  return (
-    <>
-      <Button size="sm" variant="secondary" loading={open.isPending} onClick={() => open.mutate()}>
-        ターミナルで開く
-      </Button>
-      <Button size="sm" variant="danger" loading={stop.isPending} disabled={idle} onClick={() => stop.mutate()}>
-        止める
-      </Button>
-    </>
   );
 }
 
@@ -102,46 +54,80 @@ function clock(at: string): string {
   return Number.isNaN(d.getTime()) ? "" : d.toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit" });
 }
 
-// Go が組んだ項目をそのまま上から並べる
-function Timeline({ agent }: { agent: AgentView }) {
+// Go が組んだ項目をそのまま上から並べる。1 文字書くたびに会話の全体(Markdown)を描き直さないよう memo にする
+const Timeline = memo(function Timeline({ agent }: { agent: AgentView }) {
   const timeline = useTimeline(agent.id);
-  const scroller = useRef<HTMLDivElement>(null);
-  const count = timeline.data?.length ?? 0;
+  if (timeline.isPending) {
+    return (
+      <Centered>
+        <Spinner />
+      </Centered>
+    );
+  }
+  if (timeline.isError) {
+    return (
+      <Centered>
+        <ErrorState
+          message={errorMessage(timeline.error)}
+          onRetry={() => void timeline.refetch()}
+          retrying={timeline.isFetching}
+        />
+      </Centered>
+    );
+  }
+  if (timeline.data.length === 0) {
+    return (
+      <Centered>
+        <div className="flex flex-col items-center gap-1.5 text-center">
+          <p className="m-0 text-lg font-semibold text-ink">{agentLabel(agent)} に何を頼みますか?</p>
+          <p className="m-0 text-ui">下の入力欄から指示を送ると始まります。</p>
+        </div>
+      </Centered>
+    );
+  }
+  return (
+    <Scroller count={timeline.data.length}>
+      {timeline.data.map((item, i) => (
+        // 項目は ID を持たず、古い順に後ろへ足されるだけなので位置で区別する(開いた作業が取り直しで閉じない)
+        <TimelineItem key={i} agent={agent} item={item} />
+      ))}
+    </Scroller>
+  );
+});
 
-  // 項目が増えたらいちばん下を見せる
+// 時系列をスクロールする欄。項目が増えたらいちばん下を見せる。
+// 入力欄が伸びて欄が縮んだときは、いちばん下を見ていたときだけ下端に付いて行く
+function Scroller({ count, children }: { count: number; children: ReactNode }) {
+  const scroller = useRef<HTMLDivElement>(null);
+
   useEffect(() => {
     const el = scroller.current;
     if (el) el.scrollTop = el.scrollHeight;
   }, [count]);
 
-  let body;
-  if (timeline.isPending) {
-    body = (
-      <div className="flex flex-1 items-center justify-center text-ink-sub">
-        <Spinner />
-      </div>
-    );
-  } else if (timeline.isError) {
-    body = (
-      <ErrorState
-        message={errorMessage(timeline.error)}
-        onRetry={() => void timeline.refetch()}
-        retrying={timeline.isFetching}
-      />
-    );
-  } else if (timeline.data.length === 0) {
-    body = <EmptyState title="まだやり取りはありません" description="下の入力欄から指示を送ると始まります。" />;
-  } else {
-    body = timeline.data.map((item, i) => (
-      // 項目は ID を持たず、古い順に後ろへ足されるだけなので位置で区別する(開いた作業が取り直しで閉じない)
-      <TimelineItem key={i} agent={agent} item={item} />
-    ));
-  }
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    let height = el.clientHeight;
+    const observer = new ResizeObserver(() => {
+      // 縮んでも scrollTop は変わらないので、縮む前の高さで、下端にいたかを見る(2px は端数の丸め)
+      if (el.scrollHeight - el.scrollTop - height <= 2) el.scrollTop = el.scrollHeight;
+      height = el.clientHeight;
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
   return (
-    <div ref={scroller} className="flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto px-6 py-[18px]">
-      {body}
+    <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto">
+      <div className={cx(column, "flex flex-col gap-4 pt-6 pb-8")}>{children}</div>
     </div>
   );
+}
+
+// 時系列の代わりに、真ん中に出すもの(読み込み中、失敗、やり取りが無い)
+function Centered({ children }: { children: ReactNode }) {
+  return <div className="flex min-h-0 flex-1 items-center justify-center p-6 text-ink-sub">{children}</div>;
 }
 
 type Sender = { author: string; to?: string; tone: "user" | "orchestrator" | "agent" };
@@ -157,19 +143,24 @@ function sender(agent: AgentView, item: ItemView): Sender {
   return { author: displayName(item.from), tone: item.from === orchestratorName ? "orchestrator" : "agent" };
 }
 
+// 左の発言の吹き出しに左端をそろえる(頭文字の 26px と間の 12px)
+function Inset({ children }: { children: ReactNode }) {
+  return <div className="ml-[38px]">{children}</div>;
+}
+
 function TimelineItem({ agent, item }: { agent: AgentView; item: ItemView }) {
   switch (item.kind) {
     case "message": {
       // アプリからの知らせは人の発言でないので、吹き出しにせず案内で出す
       if (item.role === "user" && item.from === appSender) {
         return (
-          <div className="ml-11 max-w-[620px]">
+          <Inset>
             <Banner tone="info">
               {/* 本文はエージェントに宛てた文(ws_msg など)なので、利用者が誰宛てか分かるよう先に書く */}
               <p className="mb-1 font-semibold">アプリからエージェントへの知らせ</p>
               <Markdown source={item.text} />
             </Banner>
-          </div>
+          </Inset>
         );
       }
       const { author, to, tone } = sender(agent, item);
@@ -192,27 +183,27 @@ function TimelineItem({ agent, item }: { agent: AgentView; item: ItemView }) {
     }
     case "work":
       return (
-        <div className="ml-11 max-w-[620px]">
+        <Inset>
           <WorkGroup tools={item.tools} />
-        </div>
+        </Inset>
       );
     case "permission":
       return (
-        <div className="ml-11 max-w-[620px]">
+        <Inset>
           <PermissionCard agentId={agent.id} item={item} />
-        </div>
+        </Inset>
       );
     case "question":
       return (
-        <div className="ml-11 max-w-[620px]">
+        <Inset>
           <QuestionCard agentId={agent.id} item={item} />
-        </div>
+        </Inset>
       );
     case "error":
       return (
-        <div className="ml-11 max-w-[620px]">
+        <Inset>
           <Banner tone="danger">{item.text}</Banner>
-        </div>
+        </Inset>
       );
     default:
       return null;

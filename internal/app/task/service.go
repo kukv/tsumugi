@@ -37,7 +37,7 @@ type StatusReader interface {
 }
 
 // errNoGhq は ghq が見つからず、リポの本体を引けないことを表す。
-var errNoGhq = fmt.Errorf("%w: ghq が見つからないため、リポを扱えません", domain.ErrConflict)
+var errNoGhq = fmt.Errorf("%w: ghq が見つからないため、リポジトリを扱えません", domain.ErrConflict)
 
 // ErrAgentInTerminal はターミナルで操作中のエージェントがいるタスクを閉じようとしたことを表す。
 var ErrAgentInTerminal = fmt.Errorf("%w: ターミナルで操作中のエージェントがあるため閉じられません", domain.ErrConflict)
@@ -81,7 +81,7 @@ func (e *FetchFailedError) Error() string {
 	for i, r := range e.Repos {
 		parts = append(parts, fmt.Sprintf("%s（%v）", r, e.Causes[i]))
 	}
-	return "次のリポを取得できませんでした: " + strings.Join(parts, ", ")
+	return "次のリポジトリを取得できませんでした: " + strings.Join(parts, ", ")
 }
 
 func (e *FetchFailedError) Unwrap() error { return domain.ErrConflict }
@@ -126,11 +126,20 @@ func (s *Service) List(ctx context.Context) ([]task.Task, error) {
 	return s.d.Tasks.List(ctx)
 }
 
+// Rename はタスクの表示名を title にして保存し、TaskChanged を発行する。ゼロ値の title は表示名を消す。
+func (s *Service) Rename(ctx context.Context, id task.ID, title task.Title) error {
+	if _, err := s.d.Tasks.Update(ctx, id, func(cur task.Task) (task.Task, error) { return cur.Rename(title), nil }); err != nil {
+		return err
+	}
+	s.d.Publisher.Publish(app.TaskChanged{Task: id})
+	return nil
+}
+
 // Create はタスクを作る。リポが 1 つならソロ、2 つ以上ならオーケストレーターのいるタスクにする。
 // worktree を作り始めたあとに失敗したら、作ったものを片づけてからエラーを返す。
 func (s *Service) Create(ctx context.Context, in CreateInput) (task.Task, error) {
 	if len(in.Repos) == 0 {
-		return task.Task{}, fmt.Errorf("%w: リポを 1 つ以上選んでください", domain.ErrValidation)
+		return task.Task{}, fmt.Errorf("%w: リポジトリを 1 つ以上選んでください", domain.ErrValidation)
 	}
 	if s.d.GhqRoot.IsZero() {
 		return task.Task{}, errNoGhq

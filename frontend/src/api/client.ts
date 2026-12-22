@@ -9,6 +9,7 @@ export type OptionView = Gen.OptionView;
 export type CreateTaskInput = Gen.CreateTaskInput;
 export type PromoteTaskInput = Gen.PromoteTaskInput;
 export type SettingsView = Gen.SettingsView;
+export type WorkspaceClosedView = Gen.WorkspaceClosedView;
 export type TaskView = Omit<Gen.TaskView, "agents"> & { agents: AgentView[] };
 export type WorkspaceView = Omit<Gen.WorkspaceView, "repos" | "tasks"> & { repos: string[]; tasks: TaskView[] };
 export type QuestionView = Omit<Gen.QuestionView, "options"> & { options: OptionView[] };
@@ -76,8 +77,12 @@ export interface Api {
   answerQuestion(agentId: string, requestId: string, answers: AnswerInput[]): Promise<void>;
   openInTerminal(agentId: string): Promise<void>;
   returnFromTerminal(agentId: string): Promise<void>;
+  // タスクの表示名を変える。空にするとブランチ名の表示に戻る
+  renameTask(taskId: string, title: string): Promise<void>;
   checkClose(taskId: string): Promise<BlockerView[]>;
   closeTask(taskId: string): Promise<void>;
+  // removeDir のとき、中がリンクだけのディレクトリを消す。ほかのファイルがあれば残し、dirKept と dir で知らせる
+  closeWorkspace(name: string, removeDir: boolean): Promise<WorkspaceClosedView>;
   settings(): Promise<SettingsView>;
   saveSettings(input: SettingsView): Promise<void>;
   // URL を利用者の既定のブラウザで開く(アプリの画面の中では開かない)
@@ -162,8 +167,10 @@ export function createApi(): Api {
     answerQuestion: (agentId, requestId, answers) => call(() => Service.AnswerQuestion(agentId, requestId, answers)),
     openInTerminal: (agentId) => call(() => Service.OpenInTerminal(agentId)),
     returnFromTerminal: (agentId) => call(() => Service.ReturnFromTerminal(agentId)),
+    renameTask: (taskId, title) => call(() => Service.RenameTask(taskId, title)),
     checkClose: (taskId) => list(() => Service.CheckClose(taskId), blocker),
     closeTask: (taskId) => call(() => Service.CloseTask(taskId)),
+    closeWorkspace: (name, removeDir) => call(() => Service.CloseWorkspace(name, removeDir)),
     settings: () => call(() => Service.Settings()),
     saveSettings: (input) => call(() => Service.SaveSettings(input)),
     openUrl: (url) => call(() => Browser.OpenURL(url)),

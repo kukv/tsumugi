@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { FolderPlus } from "lucide-react";
+import { ListPlus } from "lucide-react";
 import { Button } from "./Button";
 import { EmptyState } from "./EmptyState";
 
@@ -10,13 +10,11 @@ export const WithAction: StoryObj<typeof EmptyState> = {
   render: () => (
     <div className="w-96 p-6">
       <EmptyState
-        icon={<FolderPlus aria-hidden="true" className="size-7" strokeWidth={1.6} />}
-        title="ワークスペースがありません"
-        description="ワークスペースを作ると、その中にタスクを作れます。"
+        icon={<ListPlus aria-hidden="true" className="size-6" strokeWidth={1.6} />}
+        title="ワークスペースを作りましょう"
+        description="ワークスペースの中に、リポジトリをまたぐタスクを並べます。"
         action={
-          <Button variant="primary" size="sm">
-            ＋ ワークスペース
-          </Button>
+          <Button variant="primary">ワークスペースを作る</Button>
         }
       />
     </div>
@@ -26,7 +24,7 @@ export const WithAction: StoryObj<typeof EmptyState> = {
 export const TitleOnly: StoryObj<typeof EmptyState> = {
   render: () => (
     <div className="w-96 p-6">
-      <EmptyState title="まだやり取りはありません" />
+      <EmptyState title="このタスクにはエージェントがいません" />
     </div>
   ),
 };

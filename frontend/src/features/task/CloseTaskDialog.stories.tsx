@@ -7,7 +7,7 @@ import { CloseTaskDialog } from "./CloseTaskDialog";
 const meta: Meta<typeof CloseTaskDialog> = {
   title: "features/CloseTaskDialog",
   component: CloseTaskDialog,
-  args: { task: sampleTask, onOpenChange: () => {}, onClosed: () => {} },
+  args: { task: sampleTask, onOpenChange: () => {} },
 };
 export default meta;
 

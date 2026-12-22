@@ -1,0 +1,104 @@
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { useState } from "react";
+import { expect, test, vi } from "vitest";
+import type { WorkspaceView } from "../../api/client";
+import { sampleManyWorkspaces, sampleTree } from "../../testing/samples";
+import { WorkspaceMenu } from "./WorkspaceMenu";
+
+// メニューを開いて描く
+function open(workspaces: WorkspaceView[], current: WorkspaceView | null = workspaces[0]) {
+  const handlers = { onPick: vi.fn(), onNew: vi.fn(), onClose: vi.fn() };
+  function Harness() {
+    const [shown, setShown] = useState(true);
+    return (
+      <WorkspaceMenu
+        workspaces={workspaces}
+        current={current}
+        open={shown}
+        onOpenChange={setShown}
+        trigger={<button>切り替える</button>}
+        {...handlers}
+      />
+    );
+  }
+  render(<Harness />);
+  return { user: userEvent.setup(), ...handlers };
+}
+
+const menu = () => screen.getByRole("dialog", { name: "ワークスペース" });
+// 並んだ行の読み上げの名前(頭文字の印は除き、続く空白は 1 つに数える)
+const rows = () =>
+  within(menu())
+    .getAllByRole("button")
+    .map((b) => {
+      const copy = b.cloneNode(true) as HTMLElement;
+      copy.querySelectorAll('[aria-hidden="true"]').forEach((n) => n.remove());
+      return copy.textContent?.replace(/\s+/g, " ").trim();
+    });
+
+test("ツリーの順に返事待ちの件数と ⌘ の番号を付けて並べ、その下に作ると閉じるを置く", () => {
+  open(sampleTree);
+  expect(rows()).toEqual(["home-lab 返事待ち 2 ⌘1", "task-mgmt ⌘2", "新しいワークスペース", "home-lab を閉じる"]);
+  expect(within(menu()).getByRole("button", { name: /^home-lab 返事待ち/ }).getAttribute("aria-current")).toBe("true");
+});
+
+test("⌘ の番号は先頭の 5 個にだけ付く", () => {
+  open(sampleManyWorkspaces);
+  expect(rows().slice(0, 7)).toEqual([
+    "home-lab 返事待ち 2 ⌘1",
+    "task-mgmt ⌘2",
+    "dotfiles ⌘3",
+    "blog ⌘4",
+    "infra ⌘5",
+    "sandbox",
+    "notes",
+  ]);
+});
+
+test("5 個までは絞り込む欄が無い", () => {
+  open(sampleManyWorkspaces.slice(0, 5));
+  expect(screen.queryByRole("textbox")).toBeNull();
+});
+
+test("6 個以上なら絞り込む欄にフォーカスが入り、打つと名前の合う行だけが元の番号のまま残る", async () => {
+  const { user } = open(sampleManyWorkspaces.slice(0, 6));
+  const field = screen.getByRole("textbox", { name: "絞り込む" });
+  expect(document.activeElement).toBe(field);
+
+  await user.keyboard("BLOG");
+  expect(rows()).toEqual(["blog ⌘4", "新しいワークスペース", "home-lab を閉じる"]);
+
+  await user.keyboard("x");
+  expect(rows()).toEqual(["新しいワークスペース", "home-lab を閉じる"]);
+  expect(within(menu()).getByText("見つかりません")).toBeTruthy();
+});
+
+test("閉じて開き直すと、絞り込みの文字は空に戻る", async () => {
+  const { user } = open(sampleManyWorkspaces.slice(0, 6));
+  await user.keyboard("blog");
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+  await user.click(screen.getByRole("button", { name: "切り替える" }));
+  expect(screen.getByRole("textbox", { name: "絞り込む" })).toHaveProperty("value", "");
+  expect(rows()).toHaveLength(8);
+});
+
+test("行を押すと選び、メニューを閉じる", async () => {
+  const { user, onPick } = open(sampleTree);
+  await user.click(screen.getByRole("button", { name: /^task-mgmt/ }));
+  await waitFor(() => expect(onPick).toHaveBeenCalledWith("task-mgmt"));
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("「新しいワークスペース」と「<名前> を閉じる」", async () => {
+  const { user, onNew, onClose, onPick } = open(sampleTree, sampleTree[1]);
+  await user.click(screen.getByRole("button", { name: "task-mgmt を閉じる" }));
+  await waitFor(() => expect(onClose).toHaveBeenCalledWith("task-mgmt"));
+
+  await user.click(screen.getByRole("button", { name: "切り替える" }));
+  await user.click(screen.getByRole("button", { name: "新しいワークスペース" }));
+  await waitFor(() => expect(onNew).toHaveBeenCalledTimes(1));
+  expect(onPick).not.toHaveBeenCalled();
+});

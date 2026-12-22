@@ -25,6 +25,7 @@ type taskRow struct {
 	ID        string     `json:"id"`
 	Workspace string     `json:"workspace"`
 	Name      string     `json:"name"`
+	Title     string     `json:"title,omitempty"`
 	Dir       string     `json:"dir"`
 	Mode      string     `json:"mode"`
 	Agents    []agentRow `json:"agents"`
@@ -63,6 +64,7 @@ func newTaskRow(t task.Task) taskRow {
 		ID:        t.ID.String(),
 		Workspace: t.Workspace.String(),
 		Name:      t.Name.String(),
+		Title:     t.Title.String(),
 		Dir:       t.Dir.String(),
 		Mode:      string(t.Mode),
 		Agents:    agents,
@@ -116,6 +118,10 @@ func (r taskRow) toDomain() (task.Task, error) {
 	if err != nil {
 		return task.Task{}, err
 	}
+	title, err := task.NewTitle(r.Title)
+	if err != nil {
+		return task.Task{}, err
+	}
 	dir, err := fspath.NewAbs(r.Dir)
 	if err != nil {
 		return task.Task{}, err
@@ -132,7 +138,7 @@ func (r taskRow) toDomain() (task.Task, error) {
 		}
 		agents = append(agents, a)
 	}
-	t := task.Task{ID: id, Workspace: ws, Name: name, Dir: dir, Mode: mode, Agents: agents}
+	t := task.Task{ID: id, Workspace: ws, Name: name, Title: title, Dir: dir, Mode: mode, Agents: agents}
 	if r.Orchestrator != nil {
 		if t.Orchestrator, err = r.Orchestrator.toDomain(); err != nil {
 			return task.Task{}, err

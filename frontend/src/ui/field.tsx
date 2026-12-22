@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { cx } from "./cx";
 
-// TextField と TextArea が共有する入力欄の枠
+// 入力欄の枠
 export function fieldClass(invalid: boolean): string {
   return cx(
     "w-full rounded-control border bg-surface-2 text-ink placeholder:text-ink-sub focus:outline-none focus-visible:ring-3 disabled:cursor-not-allowed disabled:text-ink-sub",
@@ -17,7 +17,6 @@ export function FieldFrame({
   noteId,
   error,
   hint,
-  hideLabel = false,
   children,
 }: {
   label: string;
@@ -25,14 +24,12 @@ export function FieldFrame({
   noteId: string;
   error?: string;
   hint?: string;
-  // 名前を隣に別の形で出しているとき(会話の入力欄など)は、読み上げだけに残す
-  hideLabel?: boolean;
   children: ReactNode;
 }) {
   const note = error ?? hint;
   return (
     <div className="flex flex-col gap-1">
-      <label htmlFor={htmlFor} className={cx("text-xs font-medium text-ink", hideLabel && "sr-only")}>
+      <label htmlFor={htmlFor} className="text-xs font-medium text-ink">
         {label}
       </label>
       {children}

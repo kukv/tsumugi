@@ -4,17 +4,22 @@ import type { ReactNode } from "react";
 import type { Api } from "../api/client";
 import type { ConnectAgentEvents } from "../app/agentEvents";
 import { AppContextProvider } from "../app/AppProviders";
+import type { ConnectWindowFrame } from "../app/windowFrame";
 import { fakeApi } from "./fakeApi";
 
-// テストで画面を偽の Api(と偽のイベント)で描く。テストごとに新しいキャッシュを使う
+// テストで画面を偽の Api(と偽のイベント・窓の状態)で描く。テストごとに新しいキャッシュを使う
 export function renderWithApi(
   ui: ReactNode,
-  { api = fakeApi(), events }: { api?: Api; events?: ConnectAgentEvents } = {},
+  {
+    api = fakeApi(),
+    events,
+    windowFrame,
+  }: { api?: Api; events?: ConnectAgentEvents; windowFrame?: ConnectWindowFrame } = {},
 ) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const result = render(
     <QueryClientProvider client={queryClient}>
-      <AppContextProvider api={api} events={events}>
+      <AppContextProvider api={api} events={events} windowFrame={windowFrame}>
         {ui}
       </AppContextProvider>
     </QueryClientProvider>,

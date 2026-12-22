@@ -1,4 +1,5 @@
 import type { Decorator, Meta, StoryObj } from "@storybook/react-vite";
+import { userEvent, within } from "storybook/test";
 import { sampleHandoffTool } from "../../testing/samples";
 import { WorkGroup } from "./WorkGroup";
 
@@ -8,7 +9,7 @@ export default meta;
 type Story = StoryObj<typeof WorkGroup>;
 
 const wrap: Decorator = (Story) => (
-  <div className="w-[620px] p-6">
+  <div className="w-[620px] bg-surface p-6">
     <Story />
   </div>
 );
@@ -190,7 +191,6 @@ export const 引き継ぎを開いた: Story = {
   decorators: [wrap],
   args: { tools: [sampleHandoffTool] },
   play: async ({ canvasElement }) => {
-    const { within, userEvent } = await import("storybook/test");
     const canvas = within(canvasElement);
     await userEvent.click(canvas.getByRole("button", { name: /作業 1 件/ }));
     await userEvent.click(canvas.getByRole("button", { name: /^このタスクは/ }));

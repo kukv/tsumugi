@@ -3,6 +3,7 @@ package filestore
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	appworkspace "github.com/kukv/tsumugi/internal/app/workspace"
 	"github.com/kukv/tsumugi/internal/domain"
@@ -101,6 +102,17 @@ func (r *WorkspaceRepository) Save(_ context.Context, w workspace.Workspace) err
 			}
 		}
 		st.Workspaces = append(st.Workspaces, row)
+	})
+}
+
+func (r *WorkspaceRepository) Delete(_ context.Context, name workspace.Name) error {
+	return r.store.tryUpdate(func(st *stateRow) error {
+		i := slices.IndexFunc(st.Workspaces, func(row workspaceRow) bool { return row.Name == name.String() })
+		if i < 0 {
+			return fmt.Errorf("%w: workspace %s", domain.ErrNotFound, name)
+		}
+		st.Workspaces = slices.Delete(st.Workspaces, i, i+1)
+		return nil
 	})
 }
 
