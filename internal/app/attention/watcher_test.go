@@ -297,7 +297,15 @@ func TestNotifyFailureKeepsBadge(t *testing.T) {
 		e.wantCalls(t, count(1), e.notify(st, structureTitle, "r1"))
 
 		e.ask(st, "r2")
-		e.wantCalls(t, count(1), e.notify(st, structureTitle, "r1"), count(2), e.notify(st, structureTitle, "r2"))
+		want := []attentiontest.Call{
+			count(1), e.notify(st, structureTitle, "r1"), count(2), e.notify(st, structureTitle, "r2"),
+		}
+		e.wantCalls(t, want...)
+
+		// エラーでも通知は出ていることがあるので、片づいたら消す
+		e.resolve(st, "r1")
+		want = append(want, count(1), e.withdraw(st, "r1"))
+		e.wantCalls(t, want...)
 	})
 }
 

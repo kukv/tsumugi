@@ -69,7 +69,7 @@ func (a *ask) is(id agent.ID, requestID string) bool {
 type handled struct {
 	ask      *ask
 	request  Request
-	notified bool // 通知を出した。見ていて出さなかったときと、出せなかったときは false
+	notified bool // Notify を呼んだ(エラーでも true)。見ていたときと、タスクが分からなかったときは false
 }
 
 // Watcher は app.Publisher として記録を受け、返事待ちの一覧を持つ。
@@ -238,12 +238,11 @@ func (w *Watcher) handle(ctx context.Context, a *ask) handled {
 	if ctx.Err() != nil {
 		return h
 	}
-	h.request = n.Request
+	// 時間切れなどのエラーでも通知は出ていることがあるので、結果によらず、片づいたら消す
+	h.request, h.notified = n.Request, true
 	if err := w.d.Notifier.Notify(n); err != nil {
 		slog.Error("返事待ちを通知できません", "agent", a.agent.String(), "err", err)
-		return h
 	}
-	h.notified = true
 	return h
 }
 
