@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, test, vi } from "vitest";
 import type { Api, WorkspaceView } from "../api/client";
@@ -6,6 +6,7 @@ import { failing, fakeApi, pending } from "../testing/fakeApi";
 import { renderWithApi } from "../testing/render";
 import {
   sampleBlockers,
+  sampleManyWorkspaces,
   sampleOrchestrator,
   samplePromotedTask,
   sampleTask,
@@ -392,7 +393,7 @@ test("タスクの無いワークスペースでは、作り方を案内し、�
   expect(screen.queryByRole("button", { name: "エージェントの欄" })).toBeNull();
 });
 
-test("ダイアログやメニューを開いているあいだ、ショートカットは効かない", async () => {
+test("ダイアログやタスクのメニューを開いているあいだ、ショートカットは効かない", async () => {
   const { user } = await start();
   const pressAll = () => user.keyboard("{Meta>}2{/Meta}{Meta>}o{/Meta}{Meta>}{Shift>}S{/Shift}{/Meta}");
   // ダイアログの後ろは読み上げから外れるので、hidden も含めて探す
@@ -417,6 +418,76 @@ test("ダイアログやメニューを開いているあいだ、ショート�
 
   await user.keyboard("{Meta>}2{/Meta}");
   expect(await switcher("task-mgmt")).toBeTruthy();
+});
+
+const switcherMenu = () => screen.findByRole("dialog", { name: "ワークスペース" });
+
+test.each([
+  ["絞り込む欄が無い", sampleTree],
+  ["絞り込む欄にフォーカスがある", sampleManyWorkspaces],
+])("ワークスペースのメニューを開いているあいだも、⌘2 で移ってメニューを閉じる(%s)", async (_, tree) => {
+  const { user } = await start({ tree: async () => tree });
+  await user.keyboard("{Meta>}o{/Meta}");
+  const field = within(await switcherMenu()).queryByRole("textbox", { name: "絞り込む" });
+  if (field) expect(document.activeElement).toBe(field);
+  await user.keyboard("{Meta>}2{/Meta}");
+
+  await noDialog();
+  expect(await switcher("task-mgmt")).toBeTruthy();
+  await composerFocused("relaydesk");
+});
+
+test("ワークスペースのメニューは、見ているワークスペースの番号と ⌘O でも閉じ、フォーカスはメニューを出すボタンに戻る", async () => {
+  const { user } = await start();
+  for (const key of ["1", "o"]) {
+    await user.keyboard("{Meta>}o{/Meta}");
+    await switcherMenu();
+    await user.keyboard(`{Meta>}${key}{/Meta}`);
+    await noDialog();
+    await waitFor(() => expect(document.activeElement).toBe(button("ワークスペース home-lab")));
+  }
+});
+
+test("ワークスペースのメニューを開いているあいだ、⌘⇧S は効かない", async () => {
+  const { user } = await start();
+  await user.keyboard("{Meta>}o{/Meta}");
+  const menu = await switcherMenu();
+  await user.keyboard("{Meta>}{Shift>}S{/Shift}{/Meta}");
+
+  expect(sidebar()).toBeTruthy();
+  expect(menu.isConnected).toBe(true);
+  expect(menu.contains(document.activeElement)).toBe(true);
+});
+
+test.each([[{ isComposing: true }], [{ keyCode: 229 }]])("変換中(%o)の ⌘2 では移らない", async (composing) => {
+  const { user } = await start({ tree: async () => sampleManyWorkspaces });
+  await user.keyboard("{Meta>}o{/Meta}");
+  const field = within(await switcherMenu()).getByRole("textbox", { name: "絞り込む" });
+  fireEvent.keyDown(field, { key: "2", metaKey: true, ...composing });
+
+  expect(await switcher("home-lab")).toBeTruthy();
+  expect(field.isConnected).toBe(true);
+});
+
+// macOS の WebKit は、ボタンをマウスで押してもフォーカスを当てない。userEvent.click は当ててしまうので fireEvent で押す
+test.each([
+  ["設定", "設定", sampleTree],
+  ["新しいタスク", "home-lab に新しいタスク", sampleTree],
+  ["新しいタスク", "新しいワークスペース", []],
+  ["ワークスペースを作る", "新しいワークスペース", []],
+])("押してもフォーカスが当たらない環境でも、「%s」から開いた「%s」を閉じると、フォーカスが元のボタンに戻る", async (name, dialogName, tree) => {
+  const user = userEvent.setup();
+  renderWithApi(<Shell />, { api: fakeApi({ tree: async () => tree }) });
+  await (tree.length > 0 ? composerFocused("zitadel-tf") : screen.findByText("ワークスペースを作りましょう"));
+  act(() => (document.activeElement as HTMLElement).blur());
+  expect(document.activeElement).toBe(document.body);
+
+  fireEvent.click(button(name));
+  await screen.findByRole("dialog", { name: dialogName });
+  await user.keyboard("{Escape}");
+
+  await noDialog();
+  await waitFor(() => expect(document.activeElement).toBe(button(name)));
 });
 
 test("開いているメニューが行ごと消えても、ショートカットはまた効く", async () => {

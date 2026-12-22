@@ -43,7 +43,11 @@ export function Sidebar({ workspace, ready, switcher, onSettings, ...rest }: Pro
       <div className="p-2">
         <button
           type="button"
-          onClick={onSettings}
+          onClick={(e) => {
+            // macOS の WebKit は、ボタンをマウスで押してもフォーカスを当てない。設定を閉じたときに戻れるよう、自分で当てる
+            e.currentTarget.focus();
+            onSettings();
+          }}
           className={cx(
             "flex h-8 w-full items-center gap-2 rounded-control px-2 text-left text-ink-sub hover:bg-hover hover:text-ink",
             focusRing,

@@ -1,5 +1,5 @@
 import { ChevronsUpDown, Inbox, ListPlus, PanelLeft, PanelRight, SquarePen } from "lucide-react";
-import { type CSSProperties, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, type MouseEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { errorMessage, type TaskView } from "../api/client";
 import { AgentsPanel } from "../features/conversation/AgentsPanel";
 import { ConversationHeader } from "../features/conversation/ConversationHeader";
@@ -88,31 +88,45 @@ export function Shell() {
   }, []);
 
   // ⌘⇧S でサイドバーの開閉、⌘O でワークスペースのメニュー、⌘1〜⌘5 でツリーの順のワークスペースへ。入力欄にいても効く。
-  // ダイアログやメニューを開いているあいだは、その上に別のものを重ねないよう何もしない
+  // ダイアログやメニューを開いているあいだは、その上に別のものを重ねないよう何もしない。
+  // ワークスペースのメニューだけは、行に出している ⌘1〜⌘5 と、閉じる ⌘O を受ける
   const busy =
-    dialog !== null || promotingTask !== null || closingTask !== null || closingWorkspace !== null || openMenus > 0;
+    dialog !== null ||
+    promotingTask !== null ||
+    closingTask !== null ||
+    closingWorkspace !== null ||
+    (openMenus > 0 && !switcherOpen);
   useEffect(() => {
     if (busy) return;
     const onKey = (e: KeyboardEvent) => {
       if (!e.metaKey || e.ctrlKey || e.altKey) return;
+      // 変換中のキーでは動かない(Safari は isComposing が偽で keyCode 229)
+      if (e.isComposing || e.keyCode === 229) return;
       const key = e.key.toLowerCase();
       if (e.shiftKey) {
-        if (key !== "s") return;
+        // メニューの戻り先のボタンが消えるので、メニューを開いたままサイドバーは開閉しない
+        if (key !== "s" || openMenus > 0) return;
         toggleSidebar();
       } else if (key === "o") {
         // ワークスペースが無ければ、メニューを出すボタンも無い
-        if (workspaceName !== null) setSwitcherOpen(true);
+        if (workspaceName !== null) setSwitcherOpen((v) => !v);
       } else {
         const target = /^\d$/.test(key) && Number(key) <= shortcutCount ? workspaces[Number(key) - 1] : undefined;
         if (!target) return;
+        setSwitcherOpen(false);
         selectWorkspace(target.name);
       }
       e.preventDefault();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [busy, workspaces, workspaceName, selectWorkspace, toggleSidebar]);
+  }, [busy, openMenus, workspaces, workspaceName, selectWorkspace, toggleSidebar]);
 
+  // macOS の WebKit は、ボタンをマウスで押してもフォーカスを当てない。ダイアログを閉じたときに戻れるよう、押したボタンに当てておく
+  const openDialogFrom = (e: MouseEvent<HTMLButtonElement>, next: OpenDialog) => {
+    e.currentTarget.focus();
+    setDialog(next);
+  };
   const closeDialog = (open: boolean) => {
     if (!open) setDialog(null);
   };
@@ -189,7 +203,7 @@ export function Shell() {
             title="ワークスペースを作りましょう"
             description="ワークスペースの中に、リポジトリをまたぐタスクを並べます。"
             action={
-              <Button variant="primary" onClick={() => setDialog("workspace")}>
+              <Button variant="primary" onClick={(e) => openDialogFrom(e, "workspace")}>
                 ワークスペースを作る
               </Button>
             }
@@ -242,7 +256,7 @@ export function Shell() {
             label="新しいタスク"
             // ワークスペースがあるか分かるまでは、どちらのダイアログを出すか決められない
             disabled={!tree.data}
-            onClick={() => setDialog(workspace ? "task" : "workspace")}
+            onClick={(e) => openDialogFrom(e, workspace ? "task" : "workspace")}
           />
           {!sidebarShown && switcher}
         </div>
