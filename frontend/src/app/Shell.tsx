@@ -1,5 +1,5 @@
 import { FolderPlus, PanelLeftClose, PanelLeftOpen } from "lucide-react";
-import { type CSSProperties, useCallback, useEffect, useMemo, useState } from "react";
+import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { errorMessage } from "../api/client";
 import { ConversationHeader, ConversationPane } from "../features/conversation/ConversationPane";
 import { SettingsDialog } from "../features/settings/SettingsDialog";
@@ -39,6 +39,7 @@ export function Shell() {
   // 閉じようとしているワークスペース。閉じるシートはまだ無いので、入口から名前を受け取るだけ
   const [, setClosingWorkspace] = useState<string | null>(null);
   const [sidebarShown, setSidebarShown] = useState(true);
+  const toggleRef = useRef<HTMLButtonElement>(null);
 
   const workspaces = useMemo(() => tree.data ?? [], [tree.data]);
   const shown = useMemo(() => visibleWorkspaces(workspaces, recent).shown, [workspaces, recent]);
@@ -79,6 +80,8 @@ export function Shell() {
       if (e.shiftKey) {
         if (key === "s") {
           e.preventDefault();
+          // サイドバーの中にフォーカスがあれば、消える前に開閉のボタンへ移す
+          if (document.activeElement?.closest('[aria-label="ワークスペースとタスク"]')) toggleRef.current?.focus();
           setSidebarShown((v) => !v);
         }
         return;
@@ -148,6 +151,7 @@ export function Shell() {
       {sidebarShown && (
         <Sidebar
           workspaces={workspaces}
+          ready={tree.isSuccess}
           recent={recent}
           selectedWorkspace={workspace}
           selectedTaskId={task?.id ?? null}
@@ -177,7 +181,8 @@ export function Shell() {
           <IconButton
             size="sm"
             style={noDrag}
-            label={sidebarShown ? "サイドバーを隠す" : "サイドバーを表示"}
+            ref={toggleRef}
+            label="サイドバー"
             aria-pressed={sidebarShown}
             onClick={() => setSidebarShown((v) => !v)}
             icon={

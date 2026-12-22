@@ -13,6 +13,8 @@ import { orderWorkspaces, visibleWorkspaces, waitingCount, workspaceColor, works
 
 type Props = {
   workspaces: WorkspaceView[];
+  // ツリーをまだ取れていない(読み込み中・失敗)ときは偽。そのあいだは「ワークスペースがありません」を出さない
+  ready?: boolean;
   // 最近開いた順のワークスペース名
   recent: string[];
   selectedWorkspace: string | null;
@@ -37,6 +39,7 @@ const orchestratorOf = (task: TaskView) => task.agents.find((a) => a.role === "o
 // 下の帯にワークスペースのアイコン。データは受け取るだけで、取得は Shell が行う
 export function Sidebar({
   workspaces,
+  ready = true,
   recent,
   selectedWorkspace,
   selectedTaskId,
@@ -86,6 +89,8 @@ export function Sidebar({
             )}
           </div>
         </>
+      ) : !ready ? (
+        <div className="min-h-0 flex-1" />
       ) : (
         <div className="min-h-0 flex-1 overflow-y-auto px-2.5">
           <EmptyState

@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, test } from "vitest";
-import { fakeApi } from "../testing/fakeApi";
+import { failing, fakeApi, pending } from "../testing/fakeApi";
 import { renderWithApi } from "../testing/render";
 import { sampleTree } from "../testing/samples";
 import { Shell } from "./Shell";
@@ -40,23 +40,24 @@ test("ソロのタスクを押すと会話が出る", async () => {
   expect(screen.getByRole("textbox", { name: "あなたとして zitadel-tf に送る" })).toBeTruthy();
 });
 
-test("「サイドバーを隠す」でサイドバーを消し、もう一度押すと戻る。⌘⇧S でも切り替わる", async () => {
+test("「サイドバー」のボタンでサイドバーを消し、もう一度押すと戻る。⌘⇧S でも切り替わる", async () => {
   const user = userEvent.setup();
   renderWithApi(<Shell />);
   await within(sidebar()).findByRole("heading", { name: "home-lab" });
 
-  const hide = screen.getByRole("button", { name: "サイドバーを隠す" });
-  expect(hide.getAttribute("aria-pressed")).toBe("true");
-  await user.click(hide);
+  const toggle = screen.getByRole("button", { name: "サイドバー" });
+  expect(toggle.getAttribute("aria-pressed")).toBe("true");
+  await user.click(toggle);
   expect(screen.queryByRole("navigation", { name: "ワークスペースとタスク" })).toBeNull();
-
-  const show = screen.getByRole("button", { name: "サイドバーを表示" });
-  expect(show.getAttribute("aria-pressed")).toBe("false");
-  await user.click(show);
+  expect(toggle.getAttribute("aria-pressed")).toBe("false");
+  await user.click(toggle);
   expect(sidebar()).toBeTruthy();
 
+  // サイドバーの中にフォーカスがあるまま隠すと、フォーカスは開閉のボタンへ移る
+  within(sidebar()).getByRole("button", { name: "設定" }).focus();
   await user.keyboard("{Meta>}{Shift>}S{/Shift}{/Meta}");
   expect(screen.queryByRole("navigation", { name: "ワークスペースとタスク" })).toBeNull();
+  expect(document.activeElement).toBe(toggle);
   await user.keyboard("{Meta>}{Shift>}S{/Shift}{/Meta}");
   expect(sidebar()).toBeTruthy();
 });
@@ -99,6 +100,18 @@ test("ワークスペースが 1 つも無いと、会話のカードに作る�
   const main = screen.getByRole("main");
   expect(await within(main).findByText("ワークスペースがありません")).toBeTruthy();
   expect(within(main).getByRole("button", { name: "ワークスペースを作る" })).toBeTruthy();
+});
+
+test.each([
+  ["読み込み中", pending, false],
+  ["読み込み失敗", failing, true],
+])("ツリーが%sのとき、サイドバーに「ワークスペースがありません」を出さない", async (_, tree, failed) => {
+  renderWithApi(<Shell />, { api: fakeApi({ tree }) });
+
+  // 失敗なら、カードに失敗の表示が出るのを待ってから確かめる
+  if (failed) expect(await screen.findByRole("alert")).toBeTruthy();
+  expect(within(sidebar()).queryByText("ワークスペースがありません")).toBeNull();
+  expect(within(sidebar()).getByRole("button", { name: "設定" })).toBeTruthy();
 });
 
 test("設定を開いて Escape で閉じると、フォーカスが「設定」に戻る", async () => {
