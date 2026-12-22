@@ -36,3 +36,12 @@ func (TaskChanged) isEvent()        {}
 type Publisher interface {
 	Publish(e Event)
 }
+
+// Publishers は受け取ったイベントを、全部の発行先に並べた順に発行する。
+type Publishers []Publisher
+
+func (ps Publishers) Publish(e Event) {
+	for _, p := range ps {
+		p.Publish(e)
+	}
+}
