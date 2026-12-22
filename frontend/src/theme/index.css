@@ -33,8 +33,8 @@
   --color-agent: #9ecbff;
   /* オーケストレーターの名前と頭文字 */
   --color-orchestrator: #d2bfff;
-  /* ツリーで選んでいる行 */
-  --color-selected: #1e2630;
+  /* 選んだタスクの明るい塊(地との比 1.17:1、カードとの比 1.29:1)。塊の中で選んでいる行は ink/5 を重ね、副文字との比 4.5:1 を保つ */
+  --color-selected: #29303e;
   /* 危険は字の色と地の色を組で使う */
   --color-danger: #ffb3b3;
   --color-danger-soft: #2a1517;

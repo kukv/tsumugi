@@ -166,7 +166,7 @@ function TaskRows({ task, selectedTaskId, selectedAgentId, onSelect }: TaskRowsP
           marker={agent ? <StatusDot status={agent.status} /> : undefined}
           note="ソロ"
           selected={taskSelected}
-          inBlock
+          inBlock={taskSelected}
           onClick={() => onSelect(task, agent)}
         />
       </li>
@@ -179,7 +179,7 @@ function TaskRows({ task, selectedTaskId, selectedAgentId, onSelect }: TaskRowsP
   return (
     <li className={cx("flex flex-col gap-1 rounded-control", taskSelected && "bg-selected")}>
       <TreeItem
-        inBlock
+        inBlock={taskSelected}
         depth={0}
         label={task.name}
         note={waiting > 0 ? `返事待ち ${waiting}` : undefined}

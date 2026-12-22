@@ -24,7 +24,7 @@ const colors = [
   ["waiting-soft", "許可確認の地", "bg-waiting-soft"],
   ["agent", "会話の相手", "bg-agent"],
   ["orchestrator", "オーケストレーター", "bg-orchestrator"],
-  ["selected", "選んでいる行", "bg-selected"],
+  ["selected", "選んだタスクの塊", "bg-selected"],
   ["danger", "危険", "bg-danger"],
   ["danger-soft", "危険の地", "bg-danger-soft"],
   ["scrim", "ダイアログの幕", "bg-scrim"],

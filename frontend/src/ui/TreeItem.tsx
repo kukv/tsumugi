@@ -45,8 +45,15 @@ export function TreeItem({
       aria-current={selected ? "true" : undefined}
       className={cx(
         indents[Math.min(depth, indents.length - 1)],
-        "flex h-[34px] w-full items-center gap-2 rounded-control pr-2 text-left text-ui hover:bg-ink/5 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent",
-        selected && (inBlock ? "bg-ink/10 hover:bg-ink/10" : "bg-selected hover:bg-selected"),
+        "flex h-[34px] w-full items-center gap-2 rounded-control pr-2 text-left text-ui focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent",
+        // 塊の中は、触れている行を選んでいる行(ink/5)より弱くする。ink/5 より濃くすると副文字が 4.5:1 を割る
+        selected
+          ? inBlock
+            ? "bg-ink/5"
+            : "bg-selected"
+          : inBlock
+            ? "hover:bg-ink/3"
+            : "hover:bg-ink/5",
         heading ? "font-medium text-ink-sub" : "text-ink",
       )}
     >
