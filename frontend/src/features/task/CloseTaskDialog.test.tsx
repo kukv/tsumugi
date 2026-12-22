@@ -8,7 +8,7 @@ import { CloseTaskDialog } from "./CloseTaskDialog";
 
 test("閉じるで未 push があれば一覧を出し、closeTask を呼ばない", async () => {
   const closeTask = vi.fn(async () => {});
-  renderWithApi(<CloseTaskDialog task={sampleTask} onOpenChange={() => {}} onClosed={() => {}} />, {
+  renderWithApi(<CloseTaskDialog task={sampleTask} onOpenChange={() => {}} />, {
     api: fakeApi({ checkClose: async () => sampleBlockers, closeTask }),
   });
   const dialog = await screen.findByRole("dialog", { name: "タスクを閉じる" });
@@ -21,11 +21,11 @@ test("閉じるで未 push があれば一覧を出し、closeTask を呼ばな�
   expect(closeTask).not.toHaveBeenCalled();
 });
 
-test("妨げが無ければ確かめてから closeTask を呼ぶ", async () => {
+test("妨げが無ければ確かめてから closeTask を呼び、ダイアログを閉じる", async () => {
   const user = userEvent.setup();
   const closeTask = vi.fn(async () => {});
-  const onClosed = vi.fn();
-  renderWithApi(<CloseTaskDialog task={sampleTask} onOpenChange={() => {}} onClosed={onClosed} />, {
+  const onOpenChange = vi.fn();
+  renderWithApi(<CloseTaskDialog task={sampleTask} onOpenChange={onOpenChange} />, {
     api: fakeApi({ closeTask }),
   });
   const dialog = await screen.findByRole("dialog", { name: "タスクを閉じる" });
@@ -33,11 +33,11 @@ test("妨げが無ければ確かめてから closeTask を呼ぶ", async () => 
   await user.click(await within(dialog).findByRole("button", { name: "タスクを閉じる" }));
 
   expect(closeTask).toHaveBeenCalledWith(sampleTask.id);
-  expect(onClosed).toHaveBeenCalled();
+  expect(onOpenChange).toHaveBeenCalledWith(false);
 });
 
 test("確かめる文には表示名を出す", async () => {
-  renderWithApi(<CloseTaskDialog task={sampleTeamTask} onOpenChange={() => {}} onClosed={() => {}} />);
+  renderWithApi(<CloseTaskDialog task={sampleTeamTask} onOpenChange={() => {}} />);
 
   expect(await screen.findByText(/コールバックを揃える を閉じます/)).toBeTruthy();
 });

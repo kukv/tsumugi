@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 
+// 出すものがまだ無いときの、カードの中央の案内
 export function EmptyState({
   icon,
   title,
@@ -12,11 +13,13 @@ export function EmptyState({
   action?: ReactNode;
 }) {
   return (
-    <div className="flex flex-col items-center gap-2 rounded-card border border-dashed border-line p-6 text-center">
-      {icon && <span className="text-ink-sub">{icon}</span>}
-      <p className="m-0 font-semibold text-ink">{title}</p>
-      {description !== undefined && <p className="m-0 text-xs text-ink-sub">{description}</p>}
-      {action}
+    <div className="flex flex-col items-center gap-2 text-center">
+      {icon && (
+        <span className="mb-2 flex size-14 items-center justify-center rounded-2xl bg-surface-2 text-ink-sub">{icon}</span>
+      )}
+      <p className="m-0 text-lg font-semibold text-ink">{title}</p>
+      {description !== undefined && <p className="m-0 text-ink-sub">{description}</p>}
+      {action && <div className="mt-3">{action}</div>}
     </div>
   );
 }

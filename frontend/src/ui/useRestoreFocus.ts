@@ -17,7 +17,9 @@ export function useRestoreFocus() {
     },
     onCloseAutoFocus: (event: Event) => {
       event.preventDefault();
-      previous.current?.focus();
+      // 開いた元がもう無い(閉じたタスクの行のボタンなど)ときは、どこにも無くならないよう画面の本体へ移す
+      const target = previous.current?.isConnected ? previous.current : document.querySelector<HTMLElement>("main");
+      target?.focus();
     },
   };
 }

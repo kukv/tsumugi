@@ -1,6 +1,6 @@
 import * as RadixPopover from "@radix-ui/react-popover";
 import type { LucideIcon } from "lucide-react";
-import { createContext, type CSSProperties, type ReactElement, type ReactNode, useContext, useRef, useState } from "react";
+import { createContext, type CSSProperties, type ReactElement, type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { cx } from "./cx";
 import { useRestoreFocus } from "./useRestoreFocus";
 
@@ -19,6 +19,21 @@ type Props = {
 const SelectContext = createContext<(onSelect: () => void) => void>(() => {
   throw new Error("PopoverItem は Popover の中で使う");
 });
+
+const CountContext = createContext<(delta: 1 | -1) => void>(() => {});
+
+// 中の小窓が開くと 1、閉じると -1 を受け取る。小窓を開いているあいだショートカットを止める側が使う
+export const PopoverCounter = CountContext.Provider;
+
+// 開いているあいだだけ描く。開いたまま置き場所ごと消えたときも数え漏らさないよう、onOpenChange でなくここで数える
+function CountOpen() {
+  const count = useContext(CountContext);
+  useEffect(() => {
+    count(1);
+    return () => count(-1);
+  }, [count]);
+  return null;
+}
 
 // ボタンの下に出す小窓。外を押すか Esc で閉じる
 export function Popover({ label, trigger, open, onOpenChange, align = "start", width, children }: Props) {
@@ -62,6 +77,7 @@ export function Popover({ label, trigger, open, onOpenChange, align = "start", w
           style={{ "--wails-draggable": "no-drag", width } as CSSProperties}
           className="z-50 flex max-h-[70vh] flex-col overflow-y-auto rounded-card border border-edge bg-surface-3 p-1.5 text-ui text-ink shadow-overlay outline-none motion-safe:animate-pop"
         >
+          <CountOpen />
           <SelectContext.Provider value={(onSelect) => change(false, onSelect)}>{children}</SelectContext.Provider>
         </RadixPopover.Content>
       </RadixPopover.Portal>

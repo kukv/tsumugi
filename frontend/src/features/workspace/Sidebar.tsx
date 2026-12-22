@@ -1,208 +1,115 @@
-import { FolderPlus, Plus, Settings } from "lucide-react";
-import type { CSSProperties } from "react";
+import { Ellipsis, Settings } from "lucide-react";
+import type { CSSProperties, ReactNode } from "react";
 import type { AgentView, TaskView, WorkspaceView } from "../../api/client";
-import { Button } from "../../ui/Button";
 import { cx } from "../../ui/cx";
-import { EmptyState } from "../../ui/EmptyState";
-import { IconButton } from "../../ui/IconButton";
-import { OrchestratorMark, StatusDot } from "../../ui/StatusDot";
-import { TreeItem } from "../../ui/TreeItem";
-import { WorkspaceIcon } from "../../ui/WorkspaceIcon";
+import { OrchestratorGlyph, StatusGlyph } from "../../ui/StatusGlyph";
+import { type TaskActions, TaskMenu } from "../task/TaskMenu";
 import { statusLabel } from "./agentStatus";
-import { orderWorkspaces, visibleWorkspaces, waitingCount, workspaceColor, workspaceWaiting } from "./workspaceOrder";
+import { leadOf } from "./lastSeen";
+import { waitingCount } from "./workspaceOrder";
 
 type Props = {
-  workspaces: WorkspaceView[];
-  // ツリーをまだ取れていない(読み込み中・失敗)ときは偽。そのあいだは「ワークスペースがありません」を出さない
-  ready?: boolean;
-  // 最近開いた順のワークスペース名
-  recent: string[];
-  selectedWorkspace: string | null;
+  workspace: WorkspaceView | null;
+  // ツリーをまだ取れていない(読み込み中・失敗)ときは偽。そのあいだは「まだありません」を出さない
+  ready: boolean;
+  // ワークスペース名のボタンと、押して出るメニュー
+  switcher: ReactNode;
   selectedTaskId: string | null;
   selectedAgentId: string | null;
-  onSelectWorkspace: (name: string) => void;
-  // タスクを押したときは、オーケストレーターのいるタスクならオーケストレーター、ソロなら唯一のエージェントを選ぶ
+  // タスクを押したときは、オーケストレーターがいればオーケストレーター、ソロなら唯一のエージェントを選ぶ
   onSelect: (task: TaskView, agent: AgentView | null) => void;
-  onNewTask: () => void;
-  onNewWorkspace: () => void;
-  onOpenSwitcher: () => void;
-  onCloseWorkspace: (name: string) => void;
   onSettings: () => void;
-};
+} & TaskActions;
 
-// 信号ボタンの場所。つかんで窓を動かせる
+// 窓の上端の段。つかんで窓を動かせる
 const drag = { "--wails-draggable": "drag" } as CSSProperties;
 
-const orchestratorOf = (task: TaskView) => task.agents.find((a) => a.role === "orchestrator");
+const focusRing = "outline-none focus-visible:ring-2 focus-visible:ring-accent-ink focus-visible:ring-inset";
 
-// 左のサイドバー(幅 250px)。上から信号ボタンの場所、選んでいるワークスペースのタスク、「＋ 新しいタスク」、
-// 下の帯にワークスペースのアイコン。データは受け取るだけで、取得は Shell が行う
-export function Sidebar({
-  workspaces,
-  ready = true,
-  recent,
-  selectedWorkspace,
-  selectedTaskId,
-  selectedAgentId,
-  onSelectWorkspace,
-  onSelect,
-  onNewTask,
-  onNewWorkspace,
-  onOpenSwitcher,
-  onCloseWorkspace,
-  onSettings,
-}: Props) {
-  const current = workspaces.find((w) => w.name === selectedWorkspace) ?? orderWorkspaces(workspaces, recent)[0] ?? null;
-  const { shown, overflow } = visibleWorkspaces(workspaces, recent);
-
+// 左のサイドバー(幅 260px)。上から、上端の段(ボタンは Shell が重ねる)、ワークスペース名、タスクの一覧、設定。
+// 窓の地に直接置き、データは受け取るだけで、取得は Shell が行う
+export function Sidebar({ workspace, ready, switcher, onSettings, ...rest }: Props) {
   return (
-    <nav aria-label="ワークスペースとタスク" className="flex w-[250px] shrink-0 flex-col bg-ground">
-      <div aria-hidden="true" className="h-[38px] shrink-0" style={drag} />
-      {current ? (
-        <>
-          <div className="flex items-center gap-2 px-3.5 pb-2">
-            <h2 className="m-0 min-w-0 flex-1 truncate text-ui font-semibold text-ink">{current.name}</h2>
-            <Button
-              variant="ghost"
-              size="sm"
-              aria-label={`${current.name} を閉じる`}
-              onClick={() => onCloseWorkspace(current.name)}
-            >
-              閉じる…
-            </Button>
-          </div>
-          <div className="min-h-0 flex-1 overflow-y-auto px-2.5">
-            {current.tasks.length === 0 ? (
-              <p className="m-0 px-2 py-1 text-xs text-ink-sub">タスクはまだありません</p>
-            ) : (
-              <ul className="m-0 flex list-none flex-col gap-1 p-0">
-                {current.tasks.map((task) => (
-                  <TaskRows
-                    key={task.id}
-                    task={task}
-                    selectedTaskId={selectedTaskId}
-                    selectedAgentId={selectedAgentId}
-                    onSelect={onSelect}
-                  />
-                ))}
-              </ul>
-            )}
-          </div>
-        </>
-      ) : !ready ? (
-        <div className="min-h-0 flex-1" />
-      ) : (
-        <div className="min-h-0 flex-1 overflow-y-auto px-2.5">
-          <EmptyState
-            icon={<FolderPlus aria-hidden="true" className="size-7" strokeWidth={1.6} />}
-            title="ワークスペースがありません"
-            description="ワークスペースを作ると、その中にタスクを作れます。"
-            action={
-              <Button variant="secondary" onClick={onNewWorkspace}>
-                ワークスペースを作る
-              </Button>
-            }
-          />
-        </div>
-      )}
-      <div className="px-2.5 pt-2">
-        <Button variant="secondary" className="w-full" disabled={!current} onClick={onNewTask}>
-          ＋ 新しいタスク
-        </Button>
-      </div>
-      <div className="flex items-center gap-2 px-3.5 py-3">
-        <div role="group" aria-label="ワークスペース" className="flex items-center gap-2">
-          {shown.map((w) => (
-            <WorkspaceIcon
-              key={w.name}
-              name={w.name}
-              colorIndex={workspaceColor(w.name)}
-              selected={w.name === current?.name}
-              waiting={workspaceWaiting(w) > 0}
-              onClick={() => onSelectWorkspace(w.name)}
-            />
-          ))}
-        </div>
-        {overflow && (
-          <IconButton
-            size="sm"
-            label="ワークスペースの一覧を開く"
-            icon={<span aria-hidden="true">…</span>}
-            onClick={onOpenSwitcher}
-          />
-        )}
-        <IconButton
-          size="sm"
-          label="ワークスペースを追加"
-          icon={<Plus aria-hidden="true" className="size-4" strokeWidth={2} />}
-          onClick={onNewWorkspace}
-        />
-        <IconButton
-          size="sm"
-          className="ml-auto"
-          label="設定"
-          icon={<Settings aria-hidden="true" className="size-4" strokeWidth={2} />}
+    <nav aria-label="ワークスペースとタスク" className="flex w-[260px] shrink-0 flex-col">
+      <div aria-hidden="true" className="h-[52px] shrink-0" style={drag} />
+      {workspace && <div className="px-2">{switcher}</div>}
+      <h2 className="m-0 mt-3 flex h-7 shrink-0 items-center px-4 text-2xs font-semibold text-ink-sub">タスク</h2>
+      <ul className="m-0 flex min-h-0 flex-1 list-none flex-col gap-px overflow-y-auto px-2 py-0.5">
+        {workspace?.tasks.map((task) => (
+          <TaskRows key={task.id} task={task} {...rest} />
+        ))}
+        {ready && workspace?.tasks.length === 0 && <li className="px-2 py-1 text-ink-sub">まだありません</li>}
+      </ul>
+      <div className="p-2">
+        <button
+          type="button"
           onClick={onSettings}
-        />
+          className={cx(
+            "flex h-8 w-full items-center gap-2 rounded-control px-2 text-left text-ink-sub hover:bg-hover hover:text-ink",
+            focusRing,
+          )}
+        >
+          <Settings aria-hidden="true" className="size-4" strokeWidth={1.8} />
+          設定
+        </button>
       </div>
     </nav>
   );
 }
 
-type TaskRowsProps = Pick<Props, "selectedTaskId" | "selectedAgentId" | "onSelect"> & { task: TaskView };
+type TaskRowsProps = Omit<Props, "workspace" | "ready" | "switcher" | "onSettings"> & { task: TaskView };
 
-function TaskRows({ task, selectedTaskId, selectedAgentId, onSelect }: TaskRowsProps) {
-  const orchestrator = orchestratorOf(task);
-  const taskSelected = task.id === selectedTaskId;
-
-  // ソロのタスク: 1 行。状態の点と、色だけに頼らないよう状態の文言も付ける
-  if (!orchestrator) {
-    const agent = task.agents[0] ?? null;
-    return (
-      <li className={cx("rounded-control", taskSelected && "bg-selected")}>
-        <TreeItem
-          depth={0}
-          label={task.name}
-          marker={agent ? <StatusDot status={agent.status} /> : undefined}
-          note={agent ? `ソロ・${statusLabel(agent.status)}` : "ソロ"}
-          noteTone={agent?.status === "waiting" ? "waiting" : "sub"}
-          selected={taskSelected}
-          inBlock={taskSelected}
-          onClick={() => onSelect(task, agent)}
-        />
-      </li>
-    );
-  }
-
-  // オーケストレーターのいるタスク: 選んでいるときだけ、エージェントの行を並べる(オーケストレーターの行は作らない)
-  const members = task.agents.filter((a) => a !== orchestrator);
-  const waiting = waitingCount(task);
-  // 指揮の状態は ◎ の色と文言で出す。返事待ちがあれば件数を見せ、指揮の状態は読み上げにだけ入れる
-  const orchestratorState = `指揮 ${statusLabel(orchestrator.status)}`;
+function TaskRows({ task, selectedTaskId, selectedAgentId, onSelect, ...actions }: TaskRowsProps) {
+  const lead = leadOf(task);
+  const orchestrator = lead?.role === "orchestrator" ? lead : null;
+  const selected = task.id === selectedTaskId;
+  // エージェントの行を並べるのは、オーケストレーターのいるタスクを選んでいるときだけ。オーケストレーターの行は作らない
+  const members = orchestrator && selected ? task.agents.filter((a) => a !== orchestrator) : [];
+  const waiting = orchestrator ? waitingCount(task) : 0;
   return (
-    <li className={cx("flex flex-col gap-1 rounded-control", taskSelected && "bg-selected")}>
-      <TreeItem
-        inBlock={taskSelected}
-        depth={0}
-        label={task.name}
-        marker={<OrchestratorMark status={orchestrator.status} />}
-        srNote={waiting > 0 ? orchestratorState : undefined}
-        note={waiting > 0 ? `返事待ち ${waiting}` : orchestratorState}
-        noteTone={waiting > 0 ? "waiting" : "sub"}
-        selected={taskSelected && !members.some((a) => a.id === selectedAgentId)}
-        onClick={() => onSelect(task, orchestrator)}
+    <li className="flex flex-col gap-px">
+      <Row
+        glyph={orchestrator ? <OrchestratorGlyph status={orchestrator.status} /> : lead && <StatusGlyph status={lead.status} />}
+        label={task.title}
+        // 名前を変えたタスクでも、ブランチ名を確かめられるようにする
+        tooltip={task.name}
+        note={
+          <>
+            {/* 印の形と色で示していることを、読み上げにも入れる */}
+            {orchestrator && <span className="sr-only">指揮 {waiting > 0 && `${statusLabel(orchestrator.status)} `}</span>}
+            {waiting > 0 ? <WaitingNote>返事待ち {waiting}</WaitingNote> : lead && <StatusNote status={lead.status} />}
+          </>
+        }
+        selected={selected && !members.some((a) => a.id === selectedAgentId)}
+        onClick={() => onSelect(task, lead)}
+        menu={
+          <TaskMenu
+            task={task}
+            trigger={
+              <button
+                type="button"
+                aria-label={`${task.title} のメニュー`}
+                className={cx(
+                  "absolute top-1 right-1 flex size-6 items-center justify-center rounded-control text-ink-sub opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 hover:bg-hover hover:text-ink data-[state=open]:opacity-100",
+                  focusRing,
+                )}
+              >
+                <Ellipsis aria-hidden="true" className="size-4" strokeWidth={2} />
+              </button>
+            }
+            {...actions}
+          />
+        }
       />
-      {taskSelected && (
-        <ul className="m-0 flex list-none flex-col gap-1 p-0">
+      {members.length > 0 && (
+        <ul className="m-0 flex list-none flex-col gap-px p-0">
           {members.map((agent) => (
             <li key={agent.id}>
-              <TreeItem
-                inBlock
-                depth={1}
+              <Row
+                indent
+                glyph={<StatusGlyph status={agent.status} />}
                 label={agent.name}
-                marker={<StatusDot status={agent.status} />}
-                note={statusLabel(agent.status)}
-                noteTone={agent.status === "waiting" ? "waiting" : "sub"}
+                note={<StatusNote status={agent.status} />}
                 selected={agent.id === selectedAgentId}
                 onClick={() => onSelect(task, agent)}
               />
@@ -212,4 +119,67 @@ function TaskRows({ task, selectedTaskId, selectedAgentId, onSelect }: TaskRowsP
       )}
     </li>
   );
+}
+
+function Row({
+  glyph,
+  label,
+  tooltip,
+  note,
+  selected,
+  indent = false,
+  onClick,
+  menu,
+}: {
+  glyph: ReactNode;
+  label: string;
+  tooltip?: string;
+  note: ReactNode;
+  selected: boolean;
+  indent?: boolean;
+  onClick: () => void;
+  // 右端の文言に重ねて出すメニュー。行に触れるか、行の中にフォーカスがあるか、開いているあいだ見せる
+  menu?: ReactNode;
+}) {
+  return (
+    <div className="group relative">
+      <button
+        type="button"
+        title={tooltip}
+        aria-current={selected ? "true" : undefined}
+        onClick={onClick}
+        className={cx(
+          "flex h-8 w-full items-center gap-2 rounded-control pr-2.5 text-left",
+          indent ? "pl-7" : "pl-2",
+          // 選んだ行の明るい地では副文字の比が 4.5:1 を割るので、文字の色まで上げる
+          selected
+            ? "bg-selected font-medium [--color-ink-sub:var(--color-ink)]"
+            : "text-ink/85 group-hover:bg-hover",
+          focusRing,
+        )}
+      >
+        {glyph}
+        {/* 読み上げの名前が「名前 文言」になるよう間を空ける(flex なので見た目は変わらない) */}
+        <span className="min-w-0 flex-1 truncate">{label}</span>{" "}
+        <span
+          className={cx(
+            "shrink-0 text-2xs",
+            !!menu && "group-focus-within:opacity-0 group-hover:opacity-0 group-has-[[data-state=open]]:opacity-0",
+          )}
+        >
+          {note}
+        </span>
+      </button>
+      {menu}
+    </div>
+  );
+}
+
+const WaitingNote = ({ children }: { children: ReactNode }) => (
+  <span className="font-medium text-waiting">{children}</span>
+);
+
+function StatusNote({ status }: { status: string }) {
+  if (status === "waiting") return <WaitingNote>{statusLabel(status)}</WaitingNote>;
+  return <span className="text-ink-sub">{statusLabel(status)}</span>;
 }

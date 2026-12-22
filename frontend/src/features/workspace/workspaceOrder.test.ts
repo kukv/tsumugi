@@ -1,21 +1,17 @@
 import { describe, expect, it } from "vitest";
-import type { TaskView, WorkspaceView } from "../../api/client";
-import { sampleTask, sampleTeamTask, sampleTree } from "../../testing/samples";
-import { orderWorkspaces, visibleWorkspaces, waitingCount, workspaceColor, workspaceWaiting } from "./workspaceOrder";
+import type { TaskView } from "../../api/client";
+import { sampleOrchestrator, sampleTask, sampleTeamAgent, sampleTeamTask, sampleTree } from "../../testing/samples";
+import { waitingCount, waitingMembers, workspaceColors, workspaceWaiting } from "./workspaceOrder";
 
 const idle: TaskView = { ...sampleTask, agents: sampleTask.agents.map((a) => ({ ...a, status: "idle" })) };
 
-function ws(name: string, tasks: TaskView[] = [idle]): WorkspaceView {
-  return { name, repos: [], tasks };
-}
-
-const waitingTask: TaskView = sampleTask; // メンバーが返事待ち
-
-describe("workspaceColor", () => {
-  it("文字コードの和を 6 で割った余りを返す", () => {
-    expect(workspaceColor("a")).toBe(97 % 6);
-    expect(workspaceColor("ab")).toBe((97 + 98) % 6);
-    expect(workspaceColor("")).toBe(0);
+describe("workspaceColors", () => {
+  it("名前の色を基本にし、重なったら空いている次の色。6 個までは重ならない", () => {
+    // どれも文字コードの和を 6 で割った余りが同じ名前
+    expect(workspaceColors(["a", "g", "m"])).toEqual([1, 2, 3]);
+    expect(new Set(workspaceColors(["a", "g", "m", "s", "y", "ab"])).size).toBe(6);
+    // 空いている色が無くなったら、名前の色に戻る
+    expect(workspaceColors(["a", "b", "c", "d", "e", "f", "g"])[6]).toBe(1);
   });
 });
 
@@ -39,32 +35,16 @@ describe("workspaceWaiting", () => {
   });
 });
 
-describe("orderWorkspaces", () => {
-  it("recent の順に並べ、残りはツリーの順。知らない名前は無視する", () => {
-    const names = orderWorkspaces(sampleTree, ["task-mgmt", "gone"]).map((w) => w.name);
-    expect(names).toEqual(["task-mgmt", "home-lab"]);
-  });
-});
-
-describe("visibleWorkspaces", () => {
-  const seven = ["a", "b", "c", "d", "e", "f", "g"].map((n) => ws(n));
-
-  it("返事待ちがなければ最近の 5 個で overflow", () => {
-    const r = visibleWorkspaces(seven, ["g", "f", "e", "d", "c", "b", "a"]);
-    expect(r.shown.map((w) => w.name)).toEqual(["g", "f", "e", "d", "c"]);
-    expect(r.overflow).toBe(true);
-  });
-
-  it("最近の順で 7 番目が返事待ちなら入り、5 番目が外れる。並びは ordered の順", () => {
-    const list = seven.map((w) => (w.name === "a" ? ws("a", [waitingTask]) : w));
-    const r = visibleWorkspaces(list, ["g", "f", "e", "d", "c", "b", "a"]);
-    expect(r.shown.map((w) => w.name)).toEqual(["g", "f", "e", "d", "a"]);
-    expect(r.overflow).toBe(true);
-  });
-
-  it("5 個以下なら全部で overflow なし", () => {
-    const r = visibleWorkspaces(seven.slice(0, 4), []);
-    expect(r.shown).toHaveLength(4);
-    expect(r.overflow).toBe(false);
+describe("waitingMembers", () => {
+  it("全ワークスペースの返事待ちを、オーケストレーターも含めてツリーの順に並べる", () => {
+    const orchestrator = { ...sampleOrchestrator, status: "waiting" };
+    const team: TaskView = { ...sampleTeamTask, workspace: "task-mgmt", agents: [orchestrator, ...sampleTeamTask.agents.slice(1)] };
+    const tree = [sampleTree[0], { ...sampleTree[1], tasks: [team] }];
+    expect(waitingMembers(tree)).toEqual([
+      { task: sampleTask, agent: sampleTask.agents[0] },
+      { task: sampleTeamTask, agent: sampleTeamAgent },
+      { task: team, agent: orchestrator },
+      { task: team, agent: sampleTeamAgent },
+    ]);
   });
 });

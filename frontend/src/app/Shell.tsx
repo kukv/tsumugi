@@ -1,5 +1,5 @@
-import { FolderPlus, PanelLeftClose, PanelLeftOpen } from "lucide-react";
-import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ChevronsUpDown, Inbox, ListPlus, PanelLeft, PanelRight, SquarePen } from "lucide-react";
+import { type CSSProperties, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { errorMessage, type TaskView } from "../api/client";
 import { AgentsPanel } from "../features/conversation/AgentsPanel";
 import { ConversationHeader } from "../features/conversation/ConversationHeader";
@@ -8,285 +8,335 @@ import { SettingsDialog } from "../features/settings/SettingsDialog";
 import { CloseTaskDialog } from "../features/task/CloseTaskDialog";
 import { NewTaskDialog } from "../features/task/NewTaskDialog";
 import { PromoteTaskDialog } from "../features/task/PromoteTaskDialog";
+import type { TaskActions } from "../features/task/TaskMenu";
 import { CloseWorkspaceSheet } from "../features/workspace/CloseWorkspaceSheet";
+import { leadOf, resolveSeen } from "../features/workspace/lastSeen";
 import { NewWorkspaceDialog } from "../features/workspace/NewWorkspaceDialog";
 import { Sidebar } from "../features/workspace/Sidebar";
-import { useRecentWorkspaces } from "../features/workspace/useRecentWorkspaces";
+import { useLastSeen } from "../features/workspace/useLastSeen";
 import { useTree } from "../features/workspace/useTree";
-import { orderWorkspaces, visibleWorkspaces } from "../features/workspace/workspaceOrder";
-import { WorkspaceSwitcher } from "../features/workspace/WorkspaceSwitcher";
+import { WaitingMenu } from "../features/workspace/WaitingMenu";
+import { shortcutCount, WorkspaceMenu } from "../features/workspace/WorkspaceMenu";
+import { waitingMembers, workspaceColors } from "../features/workspace/workspaceOrder";
+import { BarButton } from "../ui/BarButton";
 import { Button } from "../ui/Button";
 import { cx } from "../ui/cx";
 import { EmptyState } from "../ui/EmptyState";
 import { ErrorState } from "../ui/ErrorState";
-import { IconButton } from "../ui/IconButton";
+import { PopoverCounter } from "../ui/Popover";
 import { Spinner } from "../ui/Spinner";
+import { WorkspaceBadge } from "../ui/WorkspaceBadge";
 import { useAgentEvents } from "./useAgentEvents";
 import { WarningBanner } from "./WarningBanner";
+import { useWindowFrame } from "./windowFrame";
 
-// 選んでいるワークスペースとタスクとエージェント。中身はツリーのクエリから毎回引く(状態の変化を取りこぼさない)
-type Selection = { workspace: string | null; taskId: string | null; agentId: string | null };
-type OpenDialog = "task" | "workspace" | "settings" | "switcher" | null;
+type OpenDialog = "task" | "workspace" | "settings" | null;
 
-// 見出しの帯はつかんで窓を動かせる。帯の中のボタンは押せるように外す
+// 上端の段はつかんで窓を動かせる。段の中のボタンは押せるように外す
 const drag = { "--wails-draggable": "drag" } as CSSProperties;
 const noDrag = { "--wails-draggable": "no-drag" } as CSSProperties;
 
-// 画面全体の枠。左にサイドバー、中央に会話のカード、右にエージェントの欄。何を出すかはここの state で決める
+const focusRing = "outline-none focus-visible:ring-2 focus-visible:ring-accent-ink";
+
+// 画面全体の枠。左にサイドバー、中央に会話のカード、右にエージェントの欄。
+// 見ているワークスペース・タスク・エージェントは「最後に見ていたもの」をツリーから毎回引いて決める(状態の変化を取りこぼさない)
 export function Shell() {
   useAgentEvents();
   const tree = useTree();
-  const { recent, touch, forget } = useRecentWorkspaces();
-  const [selection, setSelection] = useState<Selection>({ workspace: null, taskId: null, agentId: null });
+  const { fullscreen, covered } = useWindowFrame();
+  const { seen, seeTask, seeWorkspace } = useLastSeen();
   const [dialog, setDialog] = useState<OpenDialog>(null);
   const [renamingTaskId, setRenamingTaskId] = useState<string | null>(null);
   const [promotingTaskId, setPromotingTaskId] = useState<string | null>(null);
   const [closingTaskId, setClosingTaskId] = useState<string | null>(null);
-  // 閉じようとしているワークスペースの名前
-  const [closingWorkspaceName, setClosingWorkspace] = useState<string | null>(null);
+  const [closingWorkspaceName, setClosingWorkspaceName] = useState<string | null>(null);
   const [sidebarShown, setSidebarShown] = useState(true);
+  // null はまだ選んでいない。ソロなら閉じ、オーケストレーターがいれば開いておく
+  const [panelChoice, setPanelChoice] = useState<boolean | null>(null);
+  const [switcherOpen, setSwitcherOpen] = useState(false);
+  const [openMenus, setOpenMenus] = useState(0);
+  const countMenus = useCallback((delta: number) => setOpenMenus((n) => n + delta), []);
   const toggleRef = useRef<HTMLButtonElement>(null);
+  const switcherRef = useRef<HTMLButtonElement>(null);
 
   const workspaces = useMemo(() => tree.data ?? [], [tree.data]);
-  const shown = useMemo(() => visibleWorkspaces(workspaces, recent).shown, [workspaces, recent]);
+  const { workspace, task, agent } = useMemo(() => resolveSeen(workspaces, seen), [workspaces, seen]);
+  const workspaceName = workspace?.name ?? null;
   const tasks = workspaces.flatMap((w) => w.tasks);
-  const task = tasks.find((t) => t.id === selection.taskId) ?? null;
-  const agent = task?.agents.find((a) => a.id === selection.agentId) ?? null;
   const promotingTask = tasks.find((t) => t.id === promotingTaskId) ?? null;
   const closingTask = tasks.find((t) => t.id === closingTaskId) ?? null;
   const closingWorkspace = workspaces.find((w) => w.name === closingWorkspaceName) ?? null;
+  const panelShown = task !== null && (panelChoice ?? !task.solo);
 
-  // ワークスペースを替えたら、前のワークスペースのタスクの選択は外す。
+  const openTask = (t: TaskView) => seeTask(t, leadOf(t));
+
   // ⌘1〜⌘5 では名前を変える欄がフォーカスを失わずに消えるので、変えている途中の印もここで外す
   const selectWorkspace = useCallback(
     (name: string) => {
-      touch(name);
-      if (selection.workspace === name) return;
-      setSelection({ workspace: name, taskId: null, agentId: null });
-      setRenamingTaskId(null);
+      seeWorkspace(name);
+      if (name !== workspaceName) setRenamingTaskId(null);
     },
-    [touch, selection.workspace],
+    [seeWorkspace, workspaceName],
   );
 
-  // タスクを選ぶ。オーケストレーターがいればその会話、いなければ最初のエージェント(サイドバーで押したときと同じ)
-  const openTask = (t: TaskView) => {
-    touch(t.workspace);
-    const agent = t.agents.find((a) => a.role === "orchestrator") ?? t.agents[0] ?? null;
-    setSelection({ workspace: t.workspace, taskId: t.id, agentId: agent?.id ?? null });
-  };
+  const toggleSidebar = useCallback(() => {
+    // サイドバーの中か、閉じているあいだだけ上端にあるワークスペースのボタンにフォーカスがあれば、消える前に開閉のボタンへ移す
+    const focused = document.activeElement;
+    if (focused?.closest("nav") || (focused && focused === switcherRef.current)) toggleRef.current?.focus();
+    setSwitcherOpen(false);
+    setSidebarShown((v) => !v);
+  }, []);
 
-  // 選んでいたワークスペースが一覧に無い(起動した直後、または閉じた)ときは、切り替えの順で先頭を出す
-  const workspace =
-    workspaces.find((w) => w.name === selection.workspace)?.name ?? orderWorkspaces(workspaces, recent)[0]?.name ?? null;
-
-  // 閉じて一覧から消えたワークスペースは、最近開いた順からも外す
-  useEffect(() => {
-    if (!tree.data) return;
-    for (const name of recent) {
-      if (!tree.data.some((w) => w.name === name)) forget(name);
-    }
-  }, [tree.data, recent, forget]);
-
-  // ⌘⇧S でサイドバーの開閉、⌘O で切り替えの一覧、⌘1〜⌘5 で並んでいるアイコンへ。入力欄にいても効く。
-  // ダイアログを開いている間は、その上に別のダイアログを重ねないよう何もしない
-  const busy = dialog !== null || promotingTask !== null || closingTaskId !== null || closingWorkspace !== null;
+  // ⌘⇧S でサイドバーの開閉、⌘O でワークスペースのメニュー、⌘1〜⌘5 でツリーの順のワークスペースへ。入力欄にいても効く。
+  // ダイアログやメニューを開いているあいだは、その上に別のものを重ねないよう何もしない
+  const busy =
+    dialog !== null || promotingTask !== null || closingTask !== null || closingWorkspace !== null || openMenus > 0;
   useEffect(() => {
     if (busy) return;
     const onKey = (e: KeyboardEvent) => {
       if (!e.metaKey || e.ctrlKey || e.altKey) return;
       const key = e.key.toLowerCase();
       if (e.shiftKey) {
-        if (key === "s") {
-          e.preventDefault();
-          // サイドバーの中にフォーカスがあれば、消える前に開閉のボタンへ移す
-          if (document.activeElement?.closest('[aria-label="ワークスペースとタスク"]')) toggleRef.current?.focus();
-          setSidebarShown((v) => !v);
-        }
-        return;
-      }
-      if (key === "o") {
-        e.preventDefault();
-        setDialog("switcher");
-        return;
-      }
-      const target = /^[1-5]$/.test(key) ? shown[Number(key) - 1] : undefined;
-      if (target) {
-        e.preventDefault();
+        if (key !== "s") return;
+        toggleSidebar();
+      } else if (key === "o") {
+        // ワークスペースが無ければ、メニューを出すボタンも無い
+        if (workspaceName !== null) setSwitcherOpen(true);
+      } else {
+        const target = /^\d$/.test(key) && Number(key) <= shortcutCount ? workspaces[Number(key) - 1] : undefined;
+        if (!target) return;
         selectWorkspace(target.name);
       }
+      e.preventDefault();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [busy, shown, selectWorkspace]);
+  }, [busy, workspaces, workspaceName, selectWorkspace, toggleSidebar]);
 
   const closeDialog = (open: boolean) => {
     if (!open) setDialog(null);
   };
 
+  const taskActions: TaskActions = {
+    onRename: (t) => {
+      // 名前を変える欄は会話の見出しに出るので、先にそのタスクを開く
+      if (t.id !== task?.id) openTask(t);
+      setRenamingTaskId(t.id);
+    },
+    onAddAgent: (t) => setPromotingTaskId(t.id),
+    onClose: (t) => setClosingTaskId(t.id),
+  };
+
+  // サイドバーが開いていればその中に、閉じていれば上端のボタンの列に置く
+  let switcher: ReactNode = null;
+  if (workspace) {
+    const color = workspaceColors(workspaces.map((w) => w.name))[workspaces.indexOf(workspace)];
+    const badge = <WorkspaceBadge name={workspace.name} colorIndex={color} />;
+    const props = { ref: switcherRef, type: "button", title: `${workspace.name} ⌘O` } as const;
+    switcher = (
+      <WorkspaceMenu
+        workspaces={workspaces}
+        current={workspace}
+        open={switcherOpen}
+        onOpenChange={setSwitcherOpen}
+        onPick={selectWorkspace}
+        onNew={() => setDialog("workspace")}
+        onClose={setClosingWorkspaceName}
+        trigger={
+          sidebarShown ? (
+            <button
+              {...props}
+              className={cx("flex h-10 w-full items-center gap-2.5 rounded-control px-2 text-left hover:bg-hover", focusRing)}
+            >
+              {badge}
+              <span className="sr-only">ワークスペース</span>{" "}
+              <span className="min-w-0 flex-1 truncate text-sm font-semibold">{workspace.name}</span>
+              <ChevronsUpDown aria-hidden="true" className="size-3.5 text-ink-sub" strokeWidth={2} />
+            </button>
+          ) : (
+            <button {...props} style={noDrag} className={cx("ml-1 rounded-md", focusRing)}>
+              {badge}
+              <span className="sr-only">ワークスペース {workspace.name}</span>
+            </button>
+          )
+        }
+      />
+    );
+  }
+
   let body;
   if (tree.isPending) {
     body = (
-      <div className="flex flex-1 items-center justify-center text-ink-sub">
+      <Center>
         <Spinner />
-      </div>
+      </Center>
     );
   } else if (tree.isError) {
     body = (
-      <div className="flex flex-1 items-center justify-center p-6">
+      <Center>
         <ErrorState message={errorMessage(tree.error)} onRetry={() => void tree.refetch()} retrying={tree.isFetching} />
-      </div>
-    );
-  } else if (workspaces.length === 0) {
-    body = (
-      <div className="flex flex-1 items-center justify-center p-6">
-        <EmptyState
-          icon={<FolderPlus aria-hidden="true" className="size-7" strokeWidth={1.6} />}
-          title="ワークスペースがありません"
-          description="ワークスペースを作ると、その中にタスクを作れます。"
-          action={
-            <Button variant="secondary" onClick={() => setDialog("workspace")}>
-              ワークスペースを作る
-            </Button>
-          }
-        />
-      </div>
+      </Center>
     );
   } else if (task && agent) {
     body = <ConversationPane key={agent.id} agent={agent} />;
   } else {
+    const icon = <ListPlus aria-hidden="true" className="size-6" strokeWidth={1.6} />;
     body = (
-      <div className="flex flex-1 items-center justify-center p-6">
-        <EmptyState
-          title={task ? "このタスクにはエージェントがいません" : "タスクかエージェントを選んでください"}
-          description={task ? undefined : "左のサイドバーから選ぶと、ここに会話が出ます。"}
-        />
-      </div>
+      <Center>
+        {!workspace ? (
+          <EmptyState
+            icon={icon}
+            title="ワークスペースを作りましょう"
+            description="ワークスペースの中に、リポジトリをまたぐタスクを並べます。"
+            action={
+              <Button variant="primary" onClick={() => setDialog("workspace")}>
+                ワークスペースを作る
+              </Button>
+            }
+          />
+        ) : task ? (
+          <EmptyState icon={icon} title="このタスクにはエージェントがいません" />
+        ) : (
+          <EmptyState
+            icon={icon}
+            title={`${workspace.name} で何を進めますか?`}
+            description="タスクを作ると、リポジトリごとにエージェントが動きます。左上の鉛筆のボタンから作れます。"
+          />
+        )}
+      </Center>
     );
   }
 
+  // 上端のボタンの左端。信号ボタンの隣で、全画面では信号ボタンが無いので詰める
+  const lead = fullscreen ? 14 : 88;
+  // 全画面で macOS の帯が出ているあいだは、隠れる分だけ画面全体を下げる。
+  // 帯を出したまま全画面を抜けると 0 が届かないことがあるので、全画面のときだけ使う
+  const offset = fullscreen ? covered : 0;
+
   return (
-    <div className={cx("flex h-full gap-2 bg-ground p-2", sidebarShown && "pl-0")}>
-      {sidebarShown && (
-        <Sidebar
-          workspaces={workspaces}
-          ready={tree.isSuccess}
-          recent={recent}
-          selectedWorkspace={workspace}
-          selectedTaskId={task?.id ?? null}
-          selectedAgentId={agent?.id ?? null}
-          onSelectWorkspace={selectWorkspace}
-          onSelect={(t, a) => {
-            touch(t.workspace);
-            setSelection({ workspace: t.workspace, taskId: t.id, agentId: a?.id ?? null });
-          }}
-          onNewTask={() => setDialog("task")}
-          onNewWorkspace={() => setDialog("workspace")}
-          onOpenSwitcher={() => setDialog("switcher")}
-          onCloseWorkspace={setClosingWorkspace}
-          onSettings={() => setDialog("settings")}
-        />
-      )}
-      <main className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-pane bg-surface">
-        {/* 会話の見出しの帯(高さ 46px。main.go の InvisibleTitleBarHeight と揃える)。
-            サイドバーを隠しているときは、左の信号ボタンの場所を空ける */}
-        <div
-          style={drag}
-          className={cx(
-            "flex h-[46px] shrink-0 items-center gap-2.5 border-b border-line pr-4",
-            sidebarShown ? "pl-2" : "pl-[76px]",
-          )}
-        >
-          <IconButton
-            size="sm"
-            style={noDrag}
+    <PopoverCounter value={countMenus}>
+      <div
+        style={{ marginTop: offset, height: `calc(100% - ${offset}px)` }}
+        className={cx("relative flex gap-1.5 bg-glass p-1.5", sidebarShown && "pl-0")}
+      >
+        {/* 上端のボタンは欄の外に重ね、欄を開閉しても開閉のボタンを動かさない。ボタンの間もつかめるようにする */}
+        <div style={{ ...drag, left: lead }} className="absolute top-3.5 z-10 flex">
+          <BarButton
             ref={toggleRef}
+            icon={PanelLeft}
             label="サイドバー"
-            aria-pressed={sidebarShown}
-            onClick={() => setSidebarShown((v) => !v)}
-            icon={
-              sidebarShown ? (
-                <PanelLeftClose aria-hidden="true" className="size-4" strokeWidth={1.8} />
-              ) : (
-                <PanelLeftOpen aria-hidden="true" className="size-4" strokeWidth={1.8} />
-              )
-            }
+            hint="⌘⇧S"
+            pressed={sidebarShown}
+            onClick={toggleSidebar}
           />
-          {task && agent && (
-            <ConversationHeader
-              task={task}
-              agent={agent}
-              renaming={task.id === renamingTaskId}
-              onRenameEnd={() => setRenamingTaskId(null)}
-              onRename={(t) => setRenamingTaskId(t.id)}
-              onAddAgent={(t) => setPromotingTaskId(t.id)}
-              onClose={(t) => setClosingTaskId(t.id)}
-            />
-          )}
         </div>
-        <WarningBanner />
-        {body}
-      </main>
-      {/* エージェントの欄(幅 290px)。タスクを選んでいるときだけ出す */}
-      {task && (
-        <AgentsPanel
-          task={task}
-          currentAgentId={agent?.id ?? ""}
-          onOpen={(a) => setSelection({ workspace: task.workspace, taskId: task.id, agentId: a.id })}
-        />
-      )}
-      {/* ワークスペースが無いときは「新しいタスク」を押せないので、作る先の無いダイアログは出ない */}
-      {workspace !== null && (
-        <NewTaskDialog
-          open={dialog === "task"}
-          onOpenChange={closeDialog}
-          workspace={workspace}
-          onCreated={(t) => {
-            touch(t.workspace);
-            setSelection({ workspace: t.workspace, taskId: t.id, agentId: t.agents[0]?.id ?? null });
+        {/* 開いているときはサイドバーの右端、閉じているときは開閉のボタンの隣 */}
+        <div style={{ ...drag, left: sidebarShown ? 192 : lead + 32 }} className="absolute top-3.5 z-10 flex items-center gap-1">
+          <WaitingMenu
+            workspaces={workspaces}
+            trigger={<BarButton icon={Inbox} label="返事待ち" badge={waitingMembers(workspaces).length} />}
+            onPick={seeTask}
+          />
+          <BarButton
+            icon={SquarePen}
+            label="新しいタスク"
+            // ワークスペースがあるか分かるまでは、どちらのダイアログを出すか決められない
+            disabled={!tree.data}
+            onClick={() => setDialog(workspace ? "task" : "workspace")}
+          />
+          {!sidebarShown && switcher}
+        </div>
+
+        {sidebarShown && (
+          <Sidebar
+            workspace={workspace}
+            ready={tree.isSuccess}
+            switcher={switcher}
+            selectedTaskId={task?.id ?? null}
+            selectedAgentId={agent?.id ?? null}
+            onSelect={seeTask}
+            onSettings={() => setDialog("settings")}
+            {...taskActions}
+          />
+        )}
+        {/* tabIndex は、ダイアログを開いた元のボタンが消えたときに、フォーカスを受け取るため(ui/useRestoreFocus) */}
+        <main
+          tabIndex={-1}
+          className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-pane bg-surface shadow-pane outline-none"
+        >
+          {/* 会話の見出しの帯。サイドバーを閉じているときは左の、右の欄を閉じているときは右の、重ねたボタンの場所を空ける */}
+          <div
+            style={{ ...drag, paddingLeft: sidebarShown ? 20 : lead + 136 }}
+            className={cx("flex h-11 shrink-0 items-center border-b border-line", panelShown ? "pr-2" : "pr-11")}
+          >
+            {task && agent && (
+              <ConversationHeader
+                task={task}
+                agent={agent}
+                renaming={task.id === renamingTaskId}
+                onRenameEnd={() => setRenamingTaskId(null)}
+                {...taskActions}
+              />
+            )}
+          </div>
+          <WarningBanner />
+          {body}
+        </main>
+        {panelShown && (
+          <AgentsPanel task={task} currentAgentId={agent?.id ?? ""} onOpen={(a) => seeTask(task, a)} />
+        )}
+        {task && (
+          <div className="absolute top-3.5 right-3.5 z-10 flex">
+            <BarButton
+              icon={PanelRight}
+              label="エージェントの欄"
+              pressed={panelShown}
+              onClick={() => setPanelChoice(!panelShown)}
+            />
+          </div>
+        )}
+
+        {workspace && (
+          <NewTaskDialog
+            open={dialog === "task"}
+            onOpenChange={closeDialog}
+            workspace={workspace.name}
+            onCreated={openTask}
+          />
+        )}
+        <NewWorkspaceDialog open={dialog === "workspace"} onOpenChange={closeDialog} />
+        <SettingsDialog open={dialog === "settings"} onOpenChange={closeDialog} />
+        <CloseWorkspaceSheet
+          workspace={closingWorkspace}
+          onOpenChange={(open) => {
+            if (!open) setClosingWorkspaceName(null);
+          }}
+          onOpenTask={openTask}
+          onClosed={(name) => {
+            setClosingWorkspaceName(null);
+            // 残りの先頭を見ていることにする。後で同じ名前で作ったものへ、勝手に移らない
+            const next = workspaces.find((w) => w.name !== name);
+            if (next) seeWorkspace(next.name);
           }}
         />
-      )}
-      <NewWorkspaceDialog open={dialog === "workspace"} onOpenChange={closeDialog} />
-      <SettingsDialog open={dialog === "settings"} onOpenChange={closeDialog} />
-      <WorkspaceSwitcher
-        open={dialog === "switcher"}
-        // 「＋ 新しいワークスペース」は作るダイアログを開いてから一覧を閉じるので、一覧のときだけ閉じる
-        onOpenChange={(open) => {
-          if (!open) setDialog((d) => (d === "switcher" ? null : d));
-        }}
-        workspaces={workspaces}
-        recent={recent}
-        onPick={selectWorkspace}
-        onNewWorkspace={() => setDialog("workspace")}
-        onCloseWorkspace={setClosingWorkspace}
-      />
-      <CloseWorkspaceSheet
-        workspace={closingWorkspace}
-        onOpenChange={(open) => {
-          if (!open) setClosingWorkspace(null);
-        }}
-        onOpenTask={openTask}
-        onClosed={(name) => {
-          forget(name);
-          setClosingWorkspace(null);
-          // 閉じたワークスペースの選択は外す。後で同じ名前で作ったものを選んだままにしない
-          setSelection((s) => (s.workspace === name ? { workspace: null, taskId: null, agentId: null } : s));
-        }}
-      />
-      <PromoteTaskDialog
-        task={promotingTask}
-        onOpenChange={(open) => {
-          if (!open) setPromotingTaskId(null);
-        }}
-        onPromoted={openTask}
-      />
-      <CloseTaskDialog
-        task={closingTask}
-        onOpenChange={(open) => {
-          if (!open) setClosingTaskId(null);
-        }}
-        onClosed={() => setSelection((s) => ({ ...s, taskId: null, agentId: null }))}
-      />
-    </div>
+        <PromoteTaskDialog
+          task={promotingTask}
+          onOpenChange={(open) => {
+            if (!open) setPromotingTaskId(null);
+          }}
+          onPromoted={openTask}
+        />
+        <CloseTaskDialog
+          task={closingTask}
+          onOpenChange={(open) => {
+            if (!open) setClosingTaskId(null);
+          }}
+        />
+      </div>
+    </PopoverCounter>
   );
 }
+
+const Center = ({ children }: { children: ReactNode }) => (
+  <div className="flex flex-1 items-center justify-center p-6 text-ink-sub">{children}</div>
+);

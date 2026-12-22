@@ -1,266 +1,470 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, test, vi } from "vitest";
+import type { Api, WorkspaceView } from "../api/client";
 import { failing, fakeApi, pending } from "../testing/fakeApi";
 import { renderWithApi } from "../testing/render";
-import { sampleBlockers, samplePromotedTask, sampleTask, sampleTree } from "../testing/samples";
+import {
+  sampleBlockers,
+  sampleOrchestrator,
+  samplePromotedTask,
+  sampleTask,
+  sampleTeamAgent,
+  sampleTeamTask,
+  sampleTree,
+} from "../testing/samples";
 import { Shell } from "./Shell";
+import type { WindowFrame } from "./windowFrame";
 
-// 最近開いたワークスペースは localStorage に残るので、テストごとに消す
+// 最後に見ていたものは localStorage に残るので、テストごとに消す
 beforeEach(() => localStorage.clear());
 
 const sidebar = () => screen.getByRole("navigation", { name: "ワークスペースとタスク" });
+const button = (name: string | RegExp) => screen.getByRole("button", { name });
+const switcher = (workspace: string) => screen.findByRole("button", { name: `ワークスペース ${workspace}` });
+// 見出しのタスク名
+const heading = (name: string) => screen.findByRole("heading", { level: 1, name });
+const row = (name: string | RegExp) => within(sidebar()).findByRole("button", { name });
+const noDialog = () => waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 
-test("起動すると最初のワークスペースのタスクが並び、アイコンを押すとそのワークスペースのタスクに替わる", async () => {
-  const user = userEvent.setup();
-  renderWithApi(<Shell />);
-
-  expect(await within(sidebar()).findByRole("heading", { name: "home-lab" })).toBeTruthy();
-  expect(within(sidebar()).getByRole("button", { name: /^fix-zitadel-login/ })).toBeTruthy();
-  expect(within(sidebar()).queryByRole("button", { name: /^feat\/login/ })).toBeNull();
-
-  await user.click(within(sidebar()).getByRole("button", { name: "task-mgmt" }));
-
-  expect(await within(sidebar()).findByRole("heading", { name: "task-mgmt" })).toBeTruthy();
-  expect(within(sidebar()).getByRole("button", { name: /^feat\/login/ })).toBeTruthy();
-  expect(within(sidebar()).queryByRole("button", { name: /^fix-zitadel-login/ })).toBeNull();
-});
-
-test("ソロのタスクを押すと会話が出る", async () => {
-  const user = userEvent.setup();
-  renderWithApi(<Shell />);
-
-  // 選ぶ前は会話を出さない
-  expect(await screen.findByText("タスクかエージェントを選んでください")).toBeTruthy();
-
-  await user.click(await within(sidebar()).findByRole("button", { name: /^fix-zitadel-login/ }));
-
-  expect(await screen.findByRole("heading", { name: "fix-zitadel-login" })).toBeTruthy();
-  expect(screen.getByText("あなた ⇄ zitadel-tf")).toBeTruthy();
-  expect(await screen.findByText("push してよいですか?")).toBeTruthy();
-  expect(screen.getByRole("textbox", { name: "あなたとして zitadel-tf に送る" })).toBeTruthy();
-});
-
-// サイドバーでソロのタスクを開き、見出しのメニューの項目を押す
-async function pickFromMenu(user: ReturnType<typeof userEvent.setup>, name: string) {
-  await user.click(await within(sidebar()).findByRole("button", { name: /^fix-zitadel-login/ }));
-  // 会話を開くと少し後に入力欄へフォーカスが移る。それより速く押し進めると、途中でフォーカスを奪われる
-  const composer = await screen.findByRole("textbox", { name: "あなたとして zitadel-tf に送る" });
+// 会話を開くと少し後に入力欄へフォーカスが移る。それより速く押し進めると、途中でフォーカスを奪われる
+async function composerFocused(agent: string) {
+  const composer = await screen.findByRole("textbox", { name: `あなたとして ${agent} に送る` });
   await waitFor(() => expect(document.activeElement).toBe(composer));
-  await user.click(screen.getByRole("button", { name: "タスクのメニュー" }));
-  await user.click(screen.getByRole("button", { name }));
+  return composer;
 }
 
-const renameField = () => screen.findByRole("textbox", { name: "タスクの名前" });
-
-test("見出しのメニューの「エージェントを追加」から昇格すると、オーケストレーターの会話を開く", async () => {
+// 起動して、先頭のタスクの会話が開くのを待つ
+async function start(overrides: Partial<Api> = {}) {
   const user = userEvent.setup();
+  const result = renderWithApi(<Shell />, { api: fakeApi(overrides) });
+  await composerFocused("zitadel-tf");
+  return { user, ...result };
+}
+
+// 閉じると、その後のツリーから消える Api
+function closing(): Partial<Api> {
+  let tree: WorkspaceView[] = sampleTree;
+  return {
+    tree: async () => tree,
+    closeTask: async (id) => {
+      tree = tree.map((w) => ({ ...w, tasks: w.tasks.filter((t) => t.id !== id) }));
+    },
+    closeWorkspace: async (name) => {
+      tree = tree.filter((w) => w.name !== name);
+      return { dirKept: false, dir: "" };
+    },
+  };
+}
+
+async function confirmClose(user: ReturnType<typeof userEvent.setup>, dialogName: string, buttonName: string) {
+  const dialog = await screen.findByRole("dialog", { name: dialogName });
+  const close = await within(dialog).findByRole("button", { name: buttonName });
+  await waitFor(() => expect(close).toHaveProperty("disabled", false));
+  await user.click(close);
+  await noDialog();
+}
+
+test("起動すると、先頭のワークスペースの先頭のタスクの会話が出る", async () => {
+  await start();
+  expect(await heading("fix-zitadel-login")).toBeTruthy();
+  expect(await switcher("home-lab")).toBeTruthy();
+  expect(screen.getByText("あなた ⇄ zitadel-tf")).toBeTruthy();
+  expect(await screen.findByText("push してよいですか?")).toBeTruthy();
+});
+
+test("最後に見ていたワークスペースとタスクを、起動したときに開く", async () => {
+  const [task] = sampleTree[1].tasks;
+  localStorage.setItem(
+    "tsumugi.lastSeen",
+    JSON.stringify({ workspace: "task-mgmt", tasks: { "task-mgmt": { taskId: task.id, agentId: task.agents[0].id } } }),
+  );
+  renderWithApi(<Shell />);
+  expect(await heading("feat/login")).toBeTruthy();
+  expect(await switcher("task-mgmt")).toBeTruthy();
+});
+
+test("ワークスペースを替えて戻ると、最後に見ていたエージェントの会話に戻る", async () => {
+  const { user } = await start();
+  await user.click(await row(/^コールバックを揃える 指揮/));
+  await user.click(await row("br-cluster 返事待ち"));
+  expect(await screen.findByText("オーケストレーター ⇄ br-cluster")).toBeTruthy();
+
+  await user.click(await switcher("home-lab"));
+  await user.click(button(/^task-mgmt/));
+  expect(await heading("feat/login")).toBeTruthy();
+  await user.click(await switcher("task-mgmt"));
+  await user.click(button(/^home-lab/));
+
+  expect(await heading("コールバックを揃える")).toBeTruthy();
+  expect(screen.getByText("オーケストレーター ⇄ br-cluster")).toBeTruthy();
+});
+
+test("⌘2 で 2 番目のワークスペースへ移り、そのあとも ⌘1 は 1 番目のまま", async () => {
+  // 入力欄にフォーカスがあっても効く
+  const { user } = await start();
+  await user.keyboard("{Meta>}2{/Meta}");
+  expect(await switcher("task-mgmt")).toBeTruthy();
+  await user.keyboard("{Meta>}1{/Meta}");
+  expect(await switcher("home-lab")).toBeTruthy();
+});
+
+test("⌘O でワークスペースのメニューが開く。サイドバーを閉じていても開く", async () => {
+  const { user } = await start();
+  await user.keyboard("{Meta>}o{/Meta}");
+  expect(await screen.findByRole("dialog", { name: "ワークスペース" })).toBeTruthy();
+  // 開閉のボタンを押すと、メニューも閉じる
+  await user.click(button("サイドバー"));
+  await noDialog();
+  expect(screen.queryByRole("navigation")).toBeNull();
+
+  await user.keyboard("{Meta>}o{/Meta}");
+  const menu = await screen.findByRole("dialog", { name: "ワークスペース" });
+  await user.click(within(menu).getByRole("button", { name: /^task-mgmt/ }));
+  expect(await heading("feat/login")).toBeTruthy();
+});
+
+test("サイドバーを閉じても、返事待ちと新しいタスクとワークスペースのボタンが残る。「新しいタスク」は 1 つだけ", async () => {
+  const { user } = await start();
+  const toggle = button("サイドバー");
+  expect(toggle.getAttribute("aria-pressed")).toBe("true");
+  expect(screen.getAllByRole("button", { name: "新しいタスク" })).toHaveLength(1);
+
+  await user.click(toggle);
+
+  expect(screen.queryByRole("navigation")).toBeNull();
+  expect(button("サイドバー")).toBe(toggle);
+  expect(toggle.getAttribute("aria-pressed")).toBe("false");
+  expect(button("返事待ち 2 件")).toBeTruthy();
+  expect(screen.getAllByRole("button", { name: "新しいタスク" })).toHaveLength(1);
+  expect(button("ワークスペース home-lab")).toBeTruthy();
+});
+
+test("⌘⇧S でサイドバーを開閉する。消える場所にあったフォーカスは開閉のボタンへ移り、残るボタンのフォーカスは動かない", async () => {
+  const { user } = await start();
+  const press = () => user.keyboard("{Meta>}{Shift>}S{/Shift}{/Meta}");
+  const toggle = button("サイドバー");
+
+  button("設定").focus();
+  await press();
+  expect(screen.queryByRole("navigation")).toBeNull();
+  expect(document.activeElement).toBe(toggle);
+
+  // 閉じているあいだだけ上端にある、ワークスペースのボタン
+  button("ワークスペース home-lab").focus();
+  await press();
+  expect(sidebar()).toBeTruthy();
+  expect(document.activeElement).toBe(toggle);
+
+  const pencil = button("新しいタスク");
+  pencil.focus();
+  await press();
+  expect(document.activeElement).toBe(pencil);
+});
+
+test("返事待ちの一覧から、別のワークスペースの会話へ移る", async () => {
+  const { user } = await start();
+  await user.keyboard("{Meta>}2{/Meta}");
+  expect(await heading("feat/login")).toBeTruthy();
+
+  await user.click(button("返事待ち 2 件"));
+  await user.click(button("br-cluster home-lab / コールバックを揃える"));
+
+  expect(await heading("コールバックを揃える")).toBeTruthy();
+  expect(screen.getByText("オーケストレーター ⇄ br-cluster")).toBeTruthy();
+  expect(await switcher("home-lab")).toBeTruthy();
+});
+
+test("右の欄は、ソロでは閉じ、オーケストレーターのいるタスクでは開いている。一度開閉すると、タスクを替えてもその選択のまま", async () => {
+  const { user } = await start();
+  const panel = () => screen.queryByRole("complementary", { name: "エージェント" });
+  expect(panel()).toBeNull();
+  await user.click(await row(/^コールバックを揃える 指揮/));
+  expect(panel()).toBeTruthy();
+  await user.click(await row("add-renovate 作業中"));
+  expect(panel()).toBeNull();
+
+  await user.click(button("エージェントの欄"));
+  expect(panel()).toBeTruthy();
+  await user.click(await row("fix-zitadel-login 返事待ち"));
+  expect(panel()).toBeTruthy();
+  await user.click(button("エージェントの欄"));
+  await user.click(await row(/^コールバックを揃える 指揮/));
+  expect(panel()).toBeNull();
+});
+
+test("見ていたタスクを閉じると、残りの先頭が開き、その入力欄にフォーカスが入る", async () => {
+  const { user } = await start(closing());
+  await user.click(button("タスクのメニュー"));
+  await user.click(button("タスクを閉じる"));
+  await confirmClose(user, "タスクを閉じる", "タスクを閉じる");
+
+  expect(await heading("コールバックを揃える")).toBeTruthy();
+  await composerFocused("オーケストレーター");
+});
+
+test("見ていないタスクを行のメニューから閉じると、見ている会話はそのままで、フォーカスは本体に移る", async () => {
+  const { user } = await start(closing());
+  await user.click(button("add-renovate のメニュー"));
+  await user.click(button("タスクを閉じる"));
+  await confirmClose(user, "タスクを閉じる", "タスクを閉じる");
+
+  // 開いた元の「…」は行ごと消えている
+  expect(screen.queryByRole("button", { name: "add-renovate のメニュー" })).toBeNull();
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("main")));
+  expect(await heading("fix-zitadel-login")).toBeTruthy();
+});
+
+test("見ていたワークスペースを閉じると、残りの先頭が開く。同じ名前で作り直されても、そこへは戻らない", async () => {
+  const { user, queryClient } = await start(closing());
+  // 選んだことを覚えさせる(起動して出ているだけでは、まだ何も覚えていない)
+  await user.click(await row("fix-zitadel-login 返事待ち"));
+  await user.click(await switcher("home-lab"));
+  await user.click(button("home-lab を閉じる"));
+  await confirmClose(user, "home-lab を閉じますか?", "ワークスペースを閉じる");
+
+  expect(await heading("feat/login")).toBeTruthy();
+  expect(await switcher("task-mgmt")).toBeTruthy();
+
+  act(() => queryClient.setQueryData(["tree"], [sampleTree[1], { ...sampleTree[0], tasks: [] }]));
+  await user.click(await switcher("task-mgmt"));
+  expect(await screen.findByRole("button", { name: "home-lab ⌘2" })).toBeTruthy();
+  expect(button("task-mgmt を閉じる")).toBeTruthy();
+});
+
+test("選んでいたワークスペースがツリーから消えると、残りの先頭が開く", async () => {
+  const { queryClient } = await start();
+  act(() => queryClient.setQueryData(["tree"], [sampleTree[1]]));
+  expect(await heading("feat/login")).toBeTruthy();
+});
+
+test("ワークスペースを閉じるシートで止まるタスクを開くと、シートを閉じてそのタスクの会話を出す", async () => {
+  const { user } = await start({ checkClose: async () => sampleBlockers });
+  await user.click(await switcher("home-lab"));
+  await user.click(button("home-lab を閉じる"));
+  const sheet = await screen.findByRole("dialog", { name: "home-lab を閉じますか?" });
+  await user.click(await within(sheet).findByRole("button", { name: "コールバックを揃える を開く" }));
+
+  await noDialog();
+  expect(await screen.findByText("あなた ⇄ オーケストレーター")).toBeTruthy();
+});
+
+test("サイドバーの行のメニューの「名前を変える」で、そのタスクが開き、見出しが欄になってフォーカスが入る", async () => {
+  const { user } = await start();
+  await user.click(button("コールバックを揃える のメニュー"));
+  await user.click(button("名前を変える"));
+
+  const field = await screen.findByRole("textbox", { name: "タスクの名前" });
+  expect(field).toHaveProperty("value", "コールバックを揃える");
+  expect(screen.getByText("あなた ⇄ オーケストレーター")).toBeTruthy();
+  // 会話の入力欄がフォーカスを取る時間が過ぎても奪われない
+  await act(() => new Promise((resolve) => setTimeout(resolve, 120)));
+  expect(document.activeElement).toBe(field);
+});
+
+test("見出しのメニューの「名前を変える」で決めた名前が、見出しとサイドバーに出る", async () => {
+  let title = sampleTask.title;
+  const { user } = await start({
+    tree: async () =>
+      sampleTree.map((w) => ({ ...w, tasks: w.tasks.map((t) => (t.id === sampleTask.id ? { ...t, title } : t)) })),
+    renameTask: async (_, next) => void (title = next),
+  });
+  await user.click(button("タスクのメニュー"));
+  await user.click(button("名前を変える"));
+  await screen.findByRole("textbox", { name: "タスクの名前" });
+  await user.keyboard("ログインの修正{Enter}");
+
+  expect(await heading("ログインの修正")).toBeTruthy();
+  expect(await row("ログインの修正 返事待ち")).toBeTruthy();
+});
+
+test("名前を変えている途中で ⌘2 で別のワークスペースへ移ると、変えずに終わり、戻っても欄は出ない", async () => {
+  const renameTask = vi.fn(async () => {});
+  const { user } = await start({ renameTask });
+  await user.click(button("タスクのメニュー"));
+  await user.click(button("名前を変える"));
+  await screen.findByRole("textbox", { name: "タスクの名前" });
+  await user.keyboard("書きかけ{Meta>}2{/Meta}");
+  expect(await heading("feat/login")).toBeTruthy();
+  await user.keyboard("{Meta>}1{/Meta}");
+
+  expect(await heading("fix-zitadel-login")).toBeTruthy();
+  expect(renameTask).not.toHaveBeenCalled();
+});
+
+test("行のメニューから「タスクを閉じる」を開いて Escape で閉じると、フォーカスが行の「…」に戻る", async () => {
+  const { user } = await start();
+  await user.click(button("コールバックを揃える のメニュー"));
+  await user.click(button("タスクを閉じる"));
+  expect(await screen.findByRole("dialog", { name: "タスクを閉じる" })).toBeTruthy();
+  await user.keyboard("{Escape}");
+
+  await noDialog();
+  await waitFor(() => expect(document.activeElement).toBe(button("コールバックを揃える のメニュー")));
+  expect(await heading("fix-zitadel-login")).toBeTruthy();
+});
+
+test("設定を開いて Escape で閉じると、フォーカスが「設定」に戻る", async () => {
+  const { user } = await start();
+  await user.click(button("設定"));
+  // 読み込み中から読み込み後に変わっても、同じダイアログのまま
+  expect(await screen.findByRole("textbox", { name: "ターミナルを開くコマンド" })).toBeTruthy();
+  await user.keyboard("{Escape}");
+
+  await noDialog();
+  await waitFor(() => expect(document.activeElement).toBe(button("設定")));
+});
+
+test("「エージェントを追加」から昇格すると、オーケストレーターの会話を開き、入力欄にフォーカスを置く", async () => {
   // 昇格したあとは、ツリーを取り直すとオーケストレーターのいるタスクになる
   let promoted = false;
-  const tree = async () =>
-    promoted
-      ? sampleTree.map((w) => ({ ...w, tasks: w.tasks.map((t) => (t.id === sampleTask.id ? samplePromotedTask : t)) }))
-      : sampleTree;
-  const promoteTask = async () => {
-    promoted = true;
-    return { task: samplePromotedTask, warning: "" };
-  };
-  renderWithApi(<Shell />, { api: fakeApi({ tree, promoteTask }) });
-
-  await pickFromMenu(user, "エージェントを追加");
+  const { user } = await start({
+    tree: async () =>
+      promoted
+        ? sampleTree.map((w) => ({ ...w, tasks: w.tasks.map((t) => (t.id === sampleTask.id ? samplePromotedTask : t)) }))
+        : sampleTree,
+    promoteTask: async () => {
+      promoted = true;
+      return { task: samplePromotedTask, warning: "" };
+    },
+  });
+  // 今のエージェントを選んでいたことを覚えていても、昇格したらオーケストレーターへ移る
+  await user.click(await row("fix-zitadel-login 返事待ち"));
+  await user.click(button("fix-zitadel-login のメニュー"));
+  await user.click(button("エージェントを追加"));
   const dialog = await screen.findByRole("dialog", { name: "エージェントを追加" });
   await within(dialog).findByRole("textbox", { name: "足すリポジトリ（任意）" });
   await user.click(within(dialog).getByRole("button", { name: "追加する" }));
 
   expect(await screen.findByText("あなた ⇄ オーケストレーター")).toBeTruthy();
-  expect(screen.queryByRole("dialog")).toBeNull();
-  // すぐ指示を書けるよう、フォーカスはオーケストレーターへの入力欄に置く
-  const composer = screen.getByRole("textbox", { name: "あなたとして オーケストレーター に送る" });
-  await waitFor(() => expect(document.activeElement).toBe(composer));
+  await noDialog();
+  const composer = await composerFocused("オーケストレーター");
   // ダイアログが閉じたあとの、フォーカスを戻す処理(次のタスク)が終わっても奪われない
-  await new Promise((resolve) => setTimeout(resolve, 50));
+  await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
   expect(document.activeElement).toBe(composer);
 });
 
-test("見出しのメニューの「名前を変える」で欄が出てフォーカスが入り、決めた名前が見出しに出る", async () => {
-  const user = userEvent.setup();
-  let title = sampleTask.title;
-  const tree = async () =>
-    sampleTree.map((w) => ({ ...w, tasks: w.tasks.map((t) => (t.id === sampleTask.id ? { ...t, title } : t)) }));
-  const renameTask = async (_: string, next: string) => void (title = next);
-  renderWithApi(<Shell />, { api: fakeApi({ tree, renameTask }) });
-
-  await pickFromMenu(user, "名前を変える");
-  const field = await renameField();
-  // メニューがフォーカスを戻す処理(次のタスク)が終わっても奪われない
-  await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
-  expect(document.activeElement).toBe(field);
-  await user.keyboard("ログインの修正{Enter}");
-
-  expect(await screen.findByRole("heading", { name: "ログインの修正" })).toBeTruthy();
-  expect(screen.queryByRole("textbox", { name: "タスクの名前" })).toBeNull();
-});
-
-test("名前を変えている途中で ⌘2 で別のワークスペースへ移ると、変えずに終わり、戻っても欄は出ない", async () => {
-  const user = userEvent.setup();
-  const renameTask = vi.fn(async () => {});
-  renderWithApi(<Shell />, { api: fakeApi({ renameTask }) });
-
-  await pickFromMenu(user, "名前を変える");
-  await renameField();
-  await user.keyboard("書きかけ{Meta>}2{/Meta}");
-  expect(await within(sidebar()).findByRole("heading", { name: "task-mgmt" })).toBeTruthy();
-  await user.click(within(sidebar()).getByRole("button", { name: "home-lab(返事待ちあり)" }));
-  await user.click(await within(sidebar()).findByRole("button", { name: /^fix-zitadel-login/ }));
-
-  expect(await screen.findByRole("heading", { name: "fix-zitadel-login" })).toBeTruthy();
-  expect(renameTask).not.toHaveBeenCalled();
-});
-
-test("見出しのメニューの「タスクを閉じる」でダイアログを開き、Escape で閉じるとフォーカスがメニューのボタンに戻る", async () => {
-  const user = userEvent.setup();
-  renderWithApi(<Shell />);
-
-  await pickFromMenu(user, "タスクを閉じる");
-  expect(await screen.findByRole("dialog", { name: /閉じ/ })).toBeTruthy();
-  await user.keyboard("{Escape}");
-
-  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  expect(document.activeElement).toBe(screen.getByRole("button", { name: "タスクのメニュー" }));
-});
-
-test("「サイドバー」のボタンでサイドバーを消し、もう一度押すと戻る。⌘⇧S でも切り替わる", async () => {
-  const user = userEvent.setup();
-  renderWithApi(<Shell />);
-  await within(sidebar()).findByRole("heading", { name: "home-lab" });
-
-  const toggle = screen.getByRole("button", { name: "サイドバー" });
-  expect(toggle.getAttribute("aria-pressed")).toBe("true");
-  await user.click(toggle);
-  expect(screen.queryByRole("navigation", { name: "ワークスペースとタスク" })).toBeNull();
-  expect(toggle.getAttribute("aria-pressed")).toBe("false");
-  await user.click(toggle);
-  expect(sidebar()).toBeTruthy();
-
-  // サイドバーの中にフォーカスがあるまま隠すと、フォーカスは開閉のボタンへ移る
-  within(sidebar()).getByRole("button", { name: "設定" }).focus();
-  await user.keyboard("{Meta>}{Shift>}S{/Shift}{/Meta}");
-  expect(screen.queryByRole("navigation", { name: "ワークスペースとタスク" })).toBeNull();
-  expect(document.activeElement).toBe(toggle);
-  await user.keyboard("{Meta>}{Shift>}S{/Shift}{/Meta}");
-  expect(sidebar()).toBeTruthy();
-});
-
-test("⌘O で切り替えの一覧を開き、⌘2 で 2 番目のワークスペースを選ぶ", async () => {
-  const user = userEvent.setup();
-  renderWithApi(<Shell />);
-  await within(sidebar()).findByRole("heading", { name: "home-lab" });
-
-  await user.keyboard("{Meta>}o{/Meta}");
-  expect(await screen.findByRole("dialog", { name: "ワークスペースを切り替える" })).toBeTruthy();
-  await user.keyboard("{Escape}");
-  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-
-  // 入力欄にフォーカスがあっても効く
-  await user.click(await within(sidebar()).findByRole("button", { name: /^fix-zitadel-login/ }));
-  await user.click(await screen.findByRole("textbox", { name: "あなたとして zitadel-tf に送る" }));
-  await user.keyboard("{Meta>}2{/Meta}");
-  expect(await within(sidebar()).findByRole("heading", { name: "task-mgmt" })).toBeTruthy();
-});
-
-test("選んでいたワークスペースが一覧から消えると、次のワークスペースを選ぶ", async () => {
-  const user = userEvent.setup();
-  let calls = 0;
-  const api = fakeApi({
-    tree: async () => (calls++ === 0 ? sampleTree : sampleTree.filter((w) => w.name !== "home-lab")),
-  });
-  const { queryClient } = renderWithApi(<Shell />, { api });
-
-  await user.click(await within(sidebar()).findByRole("button", { name: "home-lab(返事待ちあり)" }));
-  await queryClient.invalidateQueries({ queryKey: ["tree"] });
-
-  expect(await within(sidebar()).findByRole("heading", { name: "task-mgmt" })).toBeTruthy();
-  expect(within(sidebar()).getByRole("button", { name: /^feat\/login/ })).toBeTruthy();
-});
-
-test("ワークスペースを閉じると、選んでいたタスクを外して次のワークスペースを選ぶ", async () => {
-  const user = userEvent.setup();
-  let closed = false;
-  const api = fakeApi({
-    tree: async () => (closed ? sampleTree.filter((w) => w.name !== "home-lab") : sampleTree),
-    closeTask: async () => {},
-    closeWorkspace: async () => {
-      closed = true;
-      return { dirKept: false, dir: "" };
+test("鉛筆で選んでいるワークスペースにタスクを作ると、その会話が開き、次に起動したときもそこを開く", async () => {
+  const created = {
+    ...sampleTeamTask,
+    id: "00000000-0000-4000-8000-000000000199",
+    name: "new-task",
+    title: "new-task",
+    agents: [sampleOrchestrator, sampleTeamAgent],
+  };
+  let tree = sampleTree;
+  const api: Partial<Api> = {
+    tree: async () => tree,
+    createTask: async () => {
+      tree = [{ ...sampleTree[0], tasks: [...sampleTree[0].tasks, created] }, sampleTree[1]];
+      return created;
     },
-  });
-  renderWithApi(<Shell />, { api });
+  };
+  const { user, unmount } = await start(api);
+  await user.click(button("新しいタスク"));
+  const dialog = await screen.findByRole("dialog", { name: "home-lab に新しいタスク" });
+  await user.type(within(dialog).getByRole("textbox", { name: "タスク名" }), "new-task");
+  await user.type(within(dialog).getByRole("textbox", { name: "リポジトリ" }), "tsumugi{Enter}");
+  await user.click(within(dialog).getByRole("button", { name: "作る" }));
+  expect(await heading("new-task")).toBeTruthy();
 
-  await user.click(await within(sidebar()).findByRole("button", { name: /^fix-zitadel-login/ }));
-  await user.click(within(sidebar()).getByRole("button", { name: "home-lab を閉じる" }));
-  const sheet = await screen.findByRole("dialog", { name: "home-lab を閉じますか?" });
-  const close = within(sheet).getByRole("button", { name: "ワークスペースを閉じる" }) as HTMLButtonElement;
-  await waitFor(() => expect(close.disabled).toBe(false));
-  await user.click(close);
-
-  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  expect(await within(sidebar()).findByRole("heading", { name: "task-mgmt" })).toBeTruthy();
-  expect(screen.getByText("タスクかエージェントを選んでください")).toBeTruthy();
+  unmount();
+  renderWithApi(<Shell />, { api: fakeApi(api) });
+  expect(await heading("new-task")).toBeTruthy();
 });
 
-test("ワークスペースを閉じるシートで止まるタスクを開くと、シートを閉じてそのタスクの会話を出す", async () => {
+test("ワークスペースが無いとき、画面の本体のボタンも鉛筆も、ワークスペースを作るダイアログを開く", async () => {
   const user = userEvent.setup();
-  renderWithApi(<Shell />, { api: fakeApi({ checkClose: async () => sampleBlockers }) });
+  renderWithApi(<Shell />, { api: fakeApi({ tree: async () => [] }) });
+  expect(await screen.findByText("ワークスペースを作りましょう")).toBeTruthy();
 
-  await user.click(await within(sidebar()).findByRole("button", { name: "home-lab を閉じる" }));
-  const sheet = await screen.findByRole("dialog", { name: "home-lab を閉じますか?" });
-  await user.click(await within(sheet).findByRole("button", { name: "コールバックを揃える を開く" }));
-
-  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  expect(await screen.findByText("あなた ⇄ オーケストレーター")).toBeTruthy();
+  await user.click(within(screen.getByRole("main")).getByRole("button", { name: "ワークスペースを作る" }));
+  expect(await screen.findByRole("dialog", { name: "新しいワークスペース" })).toBeTruthy();
+  await user.keyboard("{Escape}");
+  await noDialog();
+  await user.click(button("新しいタスク"));
+  expect(await screen.findByRole("dialog", { name: "新しいワークスペース" })).toBeTruthy();
 });
 
-test("ワークスペースが 1 つも無いと、会話のカードに作るボタンを出す", async () => {
-  renderWithApi(<Shell />, { api: fakeApi({ tree: async () => [] }) });
+test("タスクの無いワークスペースでは、作り方を案内し、右の欄のボタンは出さない", async () => {
+  renderWithApi(<Shell />, { api: fakeApi({ tree: async () => [{ name: "blog", repos: [], tasks: [] }] }) });
+  expect(await screen.findByText("blog で何を進めますか?")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "エージェントの欄" })).toBeNull();
+});
 
-  const main = screen.getByRole("main");
-  expect(await within(main).findByText("ワークスペースがありません")).toBeTruthy();
-  expect(within(main).getByRole("button", { name: "ワークスペースを作る" })).toBeTruthy();
+test("ダイアログやメニューを開いているあいだ、ショートカットは効かない", async () => {
+  const { user } = await start();
+  const pressAll = () => user.keyboard("{Meta>}2{/Meta}{Meta>}o{/Meta}{Meta>}{Shift>}S{/Shift}{/Meta}");
+  // ダイアログの後ろは読み上げから外れるので、hidden も含めて探す
+  const unchanged = () => {
+    const nav = screen.getByRole("navigation", { hidden: true });
+    expect(within(nav).getByText("home-lab")).toBeTruthy();
+    expect(screen.getAllByRole("dialog", { hidden: true })).toHaveLength(1);
+  };
+
+  await user.click(button("設定"));
+  await screen.findByRole("textbox", { name: "ターミナルを開くコマンド" });
+  await pressAll();
+  unchanged();
+  await user.keyboard("{Escape}");
+  await noDialog();
+
+  await user.click(button("コールバックを揃える のメニュー"));
+  await pressAll();
+  unchanged();
+  await user.keyboard("{Escape}");
+  await noDialog();
+
+  await user.keyboard("{Meta>}2{/Meta}");
+  expect(await switcher("task-mgmt")).toBeTruthy();
+});
+
+test("開いているメニューが行ごと消えても、ショートカットはまた効く", async () => {
+  const { user, queryClient } = await start();
+  await user.click(button("add-renovate のメニュー"));
+  expect(screen.getByRole("dialog", { name: "add-renovate" })).toBeTruthy();
+  const tasks = sampleTree[0].tasks.filter((t) => t.title !== "add-renovate");
+  act(() => queryClient.setQueryData(["tree"], [{ ...sampleTree[0], tasks }, sampleTree[1]]));
+  await noDialog();
+
+  await user.keyboard("{Meta>}2{/Meta}");
+  expect(await switcher("task-mgmt")).toBeTruthy();
 });
 
 test.each([
   ["読み込み中", pending, false],
   ["読み込み失敗", failing, true],
-])("ツリーが%sのとき、サイドバーに「ワークスペースがありません」を出さない", async (_, tree, failed) => {
+])("ツリーが%sのとき、空の案内を出さず、鉛筆は押せず、設定は押せる", async (_, tree, failed) => {
   renderWithApi(<Shell />, { api: fakeApi({ tree }) });
 
   // 失敗なら、カードに失敗の表示が出るのを待ってから確かめる
   if (failed) expect(await screen.findByRole("alert")).toBeTruthy();
-  expect(within(sidebar()).queryByText("ワークスペースがありません")).toBeNull();
-  expect(within(sidebar()).getByRole("button", { name: "設定" })).toBeTruthy();
+  expect(screen.queryByText("ワークスペースを作りましょう")).toBeNull();
+  expect(screen.queryByText("まだありません")).toBeNull();
+  expect(button("新しいタスク")).toHaveProperty("disabled", true);
+  expect(button("設定")).toHaveProperty("disabled", false);
 });
 
-test("設定を開いて Escape で閉じると、フォーカスが「設定」に戻る", async () => {
-  const user = userEvent.setup();
-  renderWithApi(<Shell />);
-  const gear = screen.getByRole("button", { name: "設定" });
+test("全画面では開閉のボタンが左端に寄り、帯が出ているあいだは画面全体がその分だけ下がる", async () => {
+  let emit: (change: Partial<WindowFrame>) => void = () => {};
+  renderWithApi(<Shell />, {
+    windowFrame: (onChange) => {
+      emit = onChange;
+      return () => {};
+    },
+  });
+  await composerFocused("zitadel-tf");
+  const lead = () => button("サイドバー").parentElement?.style.left;
+  const root = screen.getByRole("main").parentElement as HTMLElement;
+  expect(lead()).toBe("88px");
 
-  await user.click(gear);
-  // 読み込み中から読み込み後に変わっても、同じダイアログのまま
-  expect(await screen.findByRole("textbox", { name: "ターミナルを開くコマンド" })).toBeTruthy();
-  await user.keyboard("{Escape}");
+  act(() => emit({ fullscreen: true }));
+  expect(lead()).toBe("14px");
+  act(() => emit({ covered: 60 }));
+  expect(root.style.marginTop).toBe("60px");
+  expect(root.style.height).toBe("calc(100% - 60px)");
 
-  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  expect(document.activeElement).toBe(gear);
-});
-
-test("「新しいタスク」は、選んでいるワークスペースに作るダイアログを出す", async () => {
-  const user = userEvent.setup();
-  renderWithApi(<Shell />);
-
-  const button = await screen.findByRole("button", { name: "＋ 新しいタスク" });
-  await waitFor(() => expect(button).toHaveProperty("disabled", false));
-  await user.click(button);
-
-  expect(screen.getByRole("dialog", { name: "home-lab に新しいタスク" })).toBeTruthy();
+  // 帯を出したまま全画面を抜けると、0 が届かないことがある
+  act(() => emit({ fullscreen: false }));
+  expect(root.style.marginTop).toBe("0px");
 });

@@ -1,23 +1,24 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { sampleManyWorkspaces, sampleOrchestrator, sampleTeamTask, sampleTree } from "../../testing/samples";
+import { sampleOrchestrator, sampleTask, sampleTeamAgent, sampleTeamTask, sampleTree } from "../../testing/samples";
 import { Sidebar } from "./Sidebar";
+
+const nothingSelected = { selectedTaskId: null, selectedAgentId: null };
 
 const meta: Meta<typeof Sidebar> = {
   title: "features/Sidebar",
   component: Sidebar,
   args: {
-    workspaces: sampleTree,
-    recent: ["home-lab", "task-mgmt"],
-    selectedWorkspace: "home-lab",
+    workspace: sampleTree[0],
+    ready: true,
+    // 本物は Shell が渡す(app/Shell と features/WorkspaceMenu の Story で見る)
+    switcher: <p className="m-0 flex h-10 items-center px-2 text-sm font-semibold">home-lab</p>,
     selectedTaskId: sampleTeamTask.id,
     selectedAgentId: sampleOrchestrator.id,
-    onSelectWorkspace: () => {},
     onSelect: () => {},
-    onNewTask: () => {},
-    onNewWorkspace: () => {},
-    onOpenSwitcher: () => {},
-    onCloseWorkspace: () => {},
     onSettings: () => {},
+    onRename: () => {},
+    onAddAgent: () => {},
+    onClose: () => {},
   },
   decorators: [
     (Story) => (
@@ -33,17 +34,35 @@ type Story = StoryObj<typeof Sidebar>;
 
 export const 通常: Story = {};
 
-export const ワークスペースが7つ: Story = { args: { workspaces: sampleManyWorkspaces, recent: [] } };
+export const エージェントを選んでいる: Story = { args: { selectedAgentId: sampleTeamAgent.id } };
 
-export const タスク0件: Story = {
-  args: { workspaces: [{ name: "home-lab", repos: [], tasks: [] }], selectedTaskId: null, selectedAgentId: null },
+const statuses = ["starting", "working", "waiting", "idle", "stopped", "terminal"];
+
+// 状態ごとの印と文言。上はソロ、下はオーケストレーターのいるタスク
+export const 状態の一覧: Story = {
+  args: {
+    ...nothingSelected,
+    workspace: {
+      ...sampleTree[0],
+      tasks: [
+        ...statuses.map((status) => ({
+          ...sampleTask,
+          id: `solo-${status}`,
+          title: `solo-${status}`,
+          agents: [{ ...sampleTask.agents[0], status }],
+        })),
+        ...statuses.map((status) => ({
+          ...sampleTeamTask,
+          id: `team-${status}`,
+          title: `team-${status}-とても長い名前は途中で切る`,
+          agents: [{ ...sampleOrchestrator, status }],
+        })),
+      ],
+    },
+  },
 };
 
-// ツリーを読み込み中(または失敗)。空の表示は出さず、下の帯の「設定」は押せる
-export const 読み込み中: Story = {
-  args: { workspaces: [], ready: false, selectedWorkspace: null, selectedTaskId: null, selectedAgentId: null },
-};
+export const タスク0件: Story = { args: { ...nothingSelected, workspace: { name: "home-lab", repos: [], tasks: [] } } };
 
-export const ワークスペース0件: Story = {
-  args: { workspaces: [], selectedWorkspace: null, selectedTaskId: null, selectedAgentId: null },
-};
+// ツリーを読み込み中(または失敗)。「設定」は押せる
+export const 読み込み中: Story = { args: { ...nothingSelected, workspace: null, ready: false } };

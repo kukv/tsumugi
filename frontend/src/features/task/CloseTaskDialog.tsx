@@ -11,16 +11,14 @@ type Props = {
   // 閉じるタスク。null なら出さない
   task: TaskView | null;
   onOpenChange: (open: boolean) => void;
-  // 閉じ終えた後(ツリーを取り直してから)
-  onClosed: () => void;
 };
 
 // タスクを閉じる。未コミット・未 push があれば一覧を出して止め、無ければ確かめてから閉じる
-export function CloseTaskDialog({ task, onOpenChange, onClosed }: Props) {
-  return task ? <CloseTaskContent key={task.id} task={task} onOpenChange={onOpenChange} onClosed={onClosed} /> : null;
+export function CloseTaskDialog({ task, onOpenChange }: Props) {
+  return task ? <CloseTaskContent key={task.id} task={task} onOpenChange={onOpenChange} /> : null;
 }
 
-function CloseTaskContent({ task, onOpenChange, onClosed }: Props & { task: TaskView }) {
+function CloseTaskContent({ task, onOpenChange }: Props & { task: TaskView }) {
   const { api } = useApp();
   const queryClient = useQueryClient();
   // 開くたびに worktree の今の様子を調べ直す(残しておかない)
@@ -35,7 +33,6 @@ function CloseTaskContent({ task, onOpenChange, onClosed }: Props & { task: Task
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ["tree"] });
       onOpenChange(false);
-      onClosed();
     },
   });
   const closable = check.isSuccess && check.data.length === 0;

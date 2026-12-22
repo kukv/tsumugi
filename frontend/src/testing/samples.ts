@@ -143,7 +143,8 @@ export const sampleTree: WorkspaceView[] = [
   },
 ];
 
-// ワークスペースが 7 つ。アイコンは 5 つまでなので「…」が出る。home-lab と task-mgmt 以外はタスクが無い
+// ワークスペースが 7 つ。6 つ以上なので切り替えのメニューに絞り込む欄が出て、⌘ の番号は先頭の 5 つにだけ付く。
+// home-lab と task-mgmt 以外はタスクが無い
 export const sampleManyWorkspaces: WorkspaceView[] = [
   ...sampleTree,
   ...["dotfiles", "blog", "infra", "sandbox", "notes"].map((name) => ({ name, repos: [], tasks: [] })),

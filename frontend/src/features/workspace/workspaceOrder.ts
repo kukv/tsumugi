@@ -1,10 +1,19 @@
-import type { TaskView, WorkspaceView } from "../../api/client";
+import type { AgentView, TaskView, WorkspaceView } from "../../api/client";
 
-// ワークスペースのアイコンの色の番号(0〜5)。--color-ws-0..5 に対応する
-export function workspaceColor(name: string): number {
-  let sum = 0;
-  for (let i = 0; i < name.length; i++) sum += name.charCodeAt(i);
-  return sum % 6;
+const colorCount = 6;
+
+// ワークスペースのアイコンの色の番号(--color-ws-0..5)を、名前の並びごとに返す。
+// 名前から決めた色を基本にし、前の行と重なったら空いている次の色にする。6 個までは重ならない
+export function workspaceColors(names: string[]): number[] {
+  const used = new Set<number>();
+  return names.map((name) => {
+    let sum = 0;
+    for (let i = 0; i < name.length; i++) sum += name.charCodeAt(i);
+    let color = sum % colorCount;
+    while (used.size < colorCount && used.has(color)) color = (color + 1) % colorCount;
+    used.add(color);
+    return color;
+  });
 }
 
 // 返事待ちのメンバーの数。オーケストレーター自身も数える
@@ -16,30 +25,9 @@ export function workspaceWaiting(ws: WorkspaceView): number {
   return ws.tasks.reduce((sum, t) => sum + waitingCount(t), 0);
 }
 
-// recent にある順、残りはツリーの順。recent の知らない名前は無視する
-export function orderWorkspaces(all: WorkspaceView[], recent: string[]): WorkspaceView[] {
-  const byName = new Map(all.map((w) => [w.name, w]));
-  const head: WorkspaceView[] = [];
-  const seen = new Set<string>();
-  for (const name of recent) {
-    const w = byName.get(name);
-    if (w && !seen.has(name)) {
-      head.push(w);
-      seen.add(name);
-    }
-  }
-  return [...head, ...all.filter((w) => !seen.has(w.name))];
-}
-
-// アイコンに並べるワークスペース。返事待ちのあるものを先に確保し、残りの枠を最近の順で埋める
-export function visibleWorkspaces(
-  all: WorkspaceView[],
-  recent: string[],
-  limit = 5,
-): { shown: WorkspaceView[]; overflow: boolean } {
-  const ordered = orderWorkspaces(all, recent);
-  const waiting = ordered.filter((w) => workspaceWaiting(w) > 0).slice(0, limit);
-  const rest = ordered.filter((w) => !waiting.includes(w)).slice(0, limit - waiting.length);
-  const keep = new Set([...waiting, ...rest]);
-  return { shown: ordered.filter((w) => keep.has(w)), overflow: all.length > limit };
+// 全ワークスペースの返事待ちのエージェント(オーケストレーターも)。ツリーの順
+export function waitingMembers(all: WorkspaceView[]): { task: TaskView; agent: AgentView }[] {
+  return all.flatMap((w) =>
+    w.tasks.flatMap((task) => task.agents.filter((a) => a.status === "waiting").map((agent) => ({ task, agent }))),
+  );
 }
