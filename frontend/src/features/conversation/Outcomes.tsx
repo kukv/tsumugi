@@ -6,7 +6,7 @@ import { showNotice } from "../../app/notice";
 import { Button } from "../../ui/Button";
 import { cx } from "../../ui/cx";
 import { agentLabel } from "../workspace/agentStatus";
-import { useChanges, usePullRequest } from "./useOutcome";
+import { useChanges, usePullRequest, useSettledError } from "./useOutcome";
 
 // PR の状態の文言。開いている PR はレビューの状態で言い分ける
 const stateLabels: Record<string, string> = { draft: "下書き", merged: "マージ済み", closed: "閉じた" };
@@ -64,6 +64,8 @@ function OutcomeRow({ agent }: { agent: AgentView }) {
   const queryClient = useQueryClient();
   const changes = useChanges(agent.id);
   const pullRequest = usePullRequest(agent.id);
+  const changesError = useSettledError(changes);
+  const pullRequestError = useSettledError(pullRequest);
   const create = useMutation({
     mutationFn: () => api.createPullRequest(agent.id),
     onError: (e: unknown) => showNotice(errorMessage(e)),
@@ -89,7 +91,7 @@ function OutcomeRow({ agent }: { agent: AgentView }) {
         {changes.data && changes.data.uncommitted > 0 && (
           <span className="text-2xs text-ink-sub">{`未コミット ${changes.data.uncommitted}`}</span>
         )}
-        {changes.isError && <p className="m-0 text-2xs text-danger">差分を読めません</p>}
+        {changesError && <p className="m-0 text-2xs text-danger">差分を読めません</p>}
       </div>
       {pullRequest.data?.exists && <PullRequestButton pr={pullRequest.data} />}
       {canCreate && (
@@ -105,8 +107,8 @@ function OutcomeRow({ agent }: { agent: AgentView }) {
           </Button>
         </div>
       )}
-      {pullRequest.isError && (
-        <p className="m-0 px-2 pb-1.5 text-2xs wrap-anywhere text-danger">{errorMessage(pullRequest.error)}</p>
+      {pullRequestError && (
+        <p className="m-0 px-2 pb-1.5 text-2xs wrap-anywhere text-danger">{errorMessage(pullRequestError)}</p>
       )}
     </li>
   );

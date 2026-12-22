@@ -120,6 +120,54 @@ test("取り直しに失敗したら、前の差分と PR を残して理由も�
   expect(screen.getByRole("button", { name: /^#42/ })).toBeTruthy();
 });
 
+// 1 回目は失敗し、2 回目は settle を呼ぶまで待たせる
+function failThenWait<T>(message: string, value: T) {
+  let settle = () => {};
+  const fetch = vi
+    .fn<() => Promise<T>>()
+    .mockRejectedValueOnce(new ApiError("conflict", message))
+    .mockImplementationOnce(() => new Promise<T>((resolve) => (settle = () => resolve(value))));
+  return { fetch, settle: () => settle() };
+}
+
+test("前の値が無いまま差分を取り直すあいだ、理由を出したままにし、読めたら消す", async () => {
+  const { fetch, settle } = failThenWait("git を読めません", sampleChanges);
+  const { queryClient } = renderWithApi(<Outcomes agents={[sampleTeamAgent, sampleAgent]} />, {
+    api: fakeApi({ changes: (id) => (id === sampleTeamAgent.id ? fetch() : Promise.resolve(sampleChanges)) }),
+  });
+  await screen.findByText("差分を読めません");
+
+  act(() => void queryClient.invalidateQueries({ queryKey: ["changes", sampleTeamAgent.id] }));
+  await waitFor(() => expect(queryClient.isFetching()).toBe(1));
+  await act(() => new Promise((r) => setTimeout(r, 20)));
+  expect(within(row("br-cluster")).getByText("差分を読めません")).toBeTruthy();
+  // ほかのエージェントの行には出さない
+  expect(within(row("zitadel-tf")).queryByText("差分を読めません")).toBeNull();
+
+  await act(async () => settle());
+  expect(await within(row("br-cluster")).findByText("+120")).toBeTruthy();
+  expect(screen.queryByText("差分を読めません")).toBeNull();
+});
+
+test("前の値が無いまま PR を調べ直すあいだ、理由を出したままにし、調べられたら消す", async () => {
+  const { fetch, settle } = failThenWait(ghMessage, sampleNoPullRequest);
+  const { queryClient } = renderWithApi(<Outcomes agents={[sampleTeamAgent, sampleAgent]} />, {
+    api: fakeApi({ pullRequest: (id) => (id === sampleAgent.id ? fetch() : Promise.resolve(samplePullRequest)) }),
+  });
+  await screen.findByText(ghMessage);
+
+  act(() => void queryClient.invalidateQueries({ queryKey: ["pull-request", sampleAgent.id] }));
+  await waitFor(() => expect(queryClient.isFetching()).toBe(1));
+  await act(() => new Promise((r) => setTimeout(r, 20)));
+  expect(within(row("zitadel-tf")).getByText(ghMessage)).toBeTruthy();
+  expect(within(row("br-cluster")).queryByText(ghMessage)).toBeNull();
+  expect(createButton("zitadel-tf")).toBeNull();
+
+  await act(async () => settle());
+  await waitFor(() => expect(createButton("zitadel-tf")).toBeTruthy());
+  expect(screen.queryByText(ghMessage)).toBeNull();
+});
+
 test("PR が無いと分かったあとで調べられなくなったら、『PR を作る』を引っ込める", async () => {
   let broken = false;
   const pullRequest = async () => {
