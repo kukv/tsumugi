@@ -258,11 +258,11 @@ func TestRemoveIfOnlyLinksKeepsSymlinkedDir(t *testing.T) {
 	target := filepath.Join(base, "repo")
 	mkdir(t, target)
 	// 行き先は、リンクと空の tasks/ だけ(dir そのものなら消してよい中身)
-	real := filepath.Join(base, "real")
-	linkWorkspace(t, real, target, "a")
-	mkdir(t, filepath.Join(real, "tasks"))
+	realDir := filepath.Join(base, "realDir")
+	linkWorkspace(t, realDir, target, "a")
+	mkdir(t, filepath.Join(realDir, "tasks"))
 	dir := filepath.Join(base, "alpha")
-	if err := os.Symlink(real, dir); err != nil {
+	if err := os.Symlink(realDir, dir); err != nil {
 		t.Fatal(err)
 	}
 
@@ -273,7 +273,7 @@ func TestRemoveIfOnlyLinksKeepsSymlinkedDir(t *testing.T) {
 	if _, err := os.Lstat(dir); err != nil {
 		t.Fatalf("dir のリンクが消えた: %v", err)
 	}
-	for _, p := range []string{filepath.Join(real, "a"), filepath.Join(real, "tasks")} {
+	for _, p := range []string{filepath.Join(realDir, "a"), filepath.Join(realDir, "tasks")} {
 		if _, err := os.Lstat(p); err != nil {
 			t.Fatalf("リンクの行き先の中身が消えた: %v", err)
 		}
