@@ -1,0 +1,2 @@
+# 誤検知: テストの文字列 "gh auth login", "GH_PROMPT_DISABLED=1"(秘密の値ではない)
+3547a0b4e25455b6a6361983985e993b940a39ee:internal/infra/github/github_test.go:generic-api-key:202
