@@ -418,6 +418,32 @@ func TestStaysWaitingWhileAnotherIsPending(t *testing.T) {
 	}
 }
 
+// 確認が残ったままターンが終わっても、返事待ちの印を消さない(件数と通知には残っているため)。
+func TestTurnEndKeepsWaitingWhilePending(t *testing.T) {
+	e := newEnv(t, "")
+	e.send(t, "push")
+	p := e.cli.Last()
+	p.Emit(permissionEvent("r1"))
+	p.Emit(timeline.Event{Kind: timeline.KindTurnEnd, At: now})
+	waitFor(t, "turn_end saved", func() bool { return len(e.events(t)) == 3 })
+	if st := e.m.Status(e.id); !st.IsWaiting() {
+		t.Fatalf("after turn_end: status = %s", st)
+	}
+
+	// 次の指示を送っても、確認に答えるまでは返事待ちのまま
+	e.send(t, "続けて")
+	if st := e.m.Status(e.id); !st.IsWaiting() {
+		t.Fatalf("after send: status = %s", st)
+	}
+
+	if err := e.m.RespondPermission(context.Background(), e.id, "r1", true); err != nil {
+		t.Fatal(err)
+	}
+	if st := e.m.Status(e.id); !st.IsWorking() {
+		t.Fatalf("after r1: status = %s", st)
+	}
+}
+
 func TestRespondUnknownRequest(t *testing.T) {
 	e := newEnv(t, "")
 	e.send(t, "hello")

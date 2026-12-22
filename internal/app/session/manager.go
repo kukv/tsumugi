@@ -204,14 +204,10 @@ func (m *Manager) startAndFlush(ctx context.Context, id agent.ID, e *entry, t ta
 
 // advance はメッセージを送る前に状態を進める。送った直後に届く turn_end の idle を、あとから上書きしないため。
 // 許可確認を待っているあいだは waiting のままにする(画面の返事待ちを消さないため)。
-// 中断などでターンが終わって待ちだけが残ったとき(waiting でない)は進める。
 func (m *Manager) advance(id agent.ID, e *entry) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if e.status.IsWaiting() && len(e.pending) > 0 {
-		return
-	}
-	m.setStatusLocked(id, e, e.status.Next(timeline.KindMessage, false))
+	m.setStatusLocked(id, e, e.status.Next(timeline.KindMessage, len(e.pending) > 0))
 }
 
 // ensureStarted は動いているプロセスを返す。なければ起動し、記録を読む goroutine を立てる。op を持って呼ぶ。
