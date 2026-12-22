@@ -22,7 +22,7 @@ export function WorkspaceIcon({ name, colorIndex, selected, waiting, onClick }: 
       className={cx(
         "relative flex size-[30px] shrink-0 cursor-pointer items-center justify-center rounded-control border-0 text-ui font-bold text-on-accent outline-none focus-visible:ring-2 focus-visible:ring-accent-ink focus-visible:ring-offset-0",
         colors[((colorIndex % colors.length) + colors.length) % colors.length],
-        selected ? "ring-2 ring-ink ring-offset-2 ring-offset-ground" : "hover:brightness-110",
+        selected ? "ring-2 ring-ink ring-offset-2 ring-offset-ground" : "hover:ring-2 hover:ring-line",
       )}
     >
       <span aria-hidden="true">{[...name][0]?.toUpperCase()}</span>
