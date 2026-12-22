@@ -30,7 +30,7 @@ paths:
 - `Changes(agentID)` / `PullRequest(agentID)` / `CreatePullRequest(agentID)` は成果欄のメソッド。どれも、オーケストレーターの ID なら `ErrConflict`。
   - `Changes` は `origin/<Base>` からのコミット済みの差分の量と、未コミットのファイルの数を返す(fetch はしない)。`CanOpenPullRequest` は進んだコミットがあるかだけで、PR がもうあるかは見ない。
   - `PullRequest` はエージェントのブランチの PR と、レビューと CI のまとめを返す。PR が無いのはエラーにせず、`Exists` を偽にしてほかの項目を空にする。エージェントを作るより前の PR は無いものとして扱う(domain の `outcome.Pick` が選ぶ)。
-  - `CreatePullRequest` は push してから PR を作る。進んだコミットが無いとき、PR がもうあるとき(マージ済みと閉じたものも含む)は、push せずに `ErrConflict`。イベントは出さないので、画面が取り直す。
+  - `CreatePullRequest` は push してから PR を作る。進んだコミットが無いとき、PR がもうあるとき(マージ済みと閉じたものも含む)は、push せずに `ErrConflict`。確かめたあとにコミットが消えたときも `ErrConflict` だが、ブランチは push 済みのまま残る。イベントは出さないので、画面が取り直す。
 
 ### 派生値は Go で計算して返す
 

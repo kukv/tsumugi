@@ -3,6 +3,7 @@ package git
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"strconv"
 	"strings"
 	"time"
@@ -15,6 +16,9 @@ import (
 
 // pushTimeout は git push を待つ上限。pre-push フックが走ることがあるので長くとる。
 const pushTimeout = 5 * time.Minute
+
+// pushReasonLines は画面に出す push の失敗の理由の行数。フックは何百行も書くことがある。
+const pushReasonLines = 10
 
 // Changes は origin/<base> から b までのコミット済みの差分と、worktree の未コミットのファイルを数える。fetch はしない。
 func (g *Git) Changes(ctx context.Context, worktree fspath.Abs, b, base branch.Name) (outcome.Changes, error) {
@@ -51,20 +55,35 @@ func (g *Git) CommitSubjects(ctx context.Context, worktree fspath.Abs, b, base b
 	return strings.Split(strings.TrimSuffix(out, "\n"), "\n"), nil
 }
 
-// Push は force せずに b を origin の同じ名前へ送る。失敗は domain.ErrConflict で包み、git の理由を残す。
+// Push は force せずに b だけを origin の同じ名前へ送る(タグは送らない)。
+// 失敗は domain.ErrConflict で包み、git とフックの出力の終わりの行を理由にする。全文はログに残す。
 func (g *Git) Push(ctx context.Context, worktree fspath.Abs, b branch.Name) error {
 	ctx, cancel := context.WithTimeout(ctx, pushTimeout)
 	defer cancel()
 	ref := "refs/heads/" + b.String()
-	_, _, err := run(ctx, "-C", worktree.String(), "push", "-u", remote, ref+":"+ref)
+	stdout, stderr, _, err := execGit(ctx, nil, "-C", worktree.String(), "-c", "advice.pushUpdateRejected=false",
+		"push", "--no-follow-tags", "-u", remote, ref+":"+ref)
 	if err == nil {
 		return nil
 	}
+	// pre-push フックは標準出力にだけ書くことがある。git の失敗の行が終わりに残るよう、標準エラーを後に置く
+	output := strings.TrimSpace(strings.TrimSpace(stdout) + "\n" + stderr)
+	slog.Error("push できませんでした", "worktree", worktree.String(), "branch", b.String(), "err", err, "output", output)
+	reason := lastLines(output, pushReasonLines)
+	if reason == "" {
+		reason = err.Error()
+	}
 	// ctx が切れて止めたときの git のエラーは「signal: killed」だけなので、理由を足す
 	if ctxErr := ctx.Err(); ctxErr != nil {
-		return fmt.Errorf("%w: push が時間切れか取り消しで止まりました(%w): %w", domain.ErrConflict, ctxErr, err)
+		return fmt.Errorf("%w: push が時間切れか取り消しで止まりました(%w): %s", domain.ErrConflict, ctxErr, reason)
 	}
-	return fmt.Errorf("%w: %w", domain.ErrConflict, err)
+	return fmt.Errorf("%w: push できませんでした: %s", domain.ErrConflict, reason)
+}
+
+// lastLines は s の終わりの n 行を返す。
+func lastLines(s string, n int) string {
+	lines := strings.Split(s, "\n")
+	return strings.Join(lines[max(0, len(lines)-n):], "\n")
 }
 
 // aheadRange は b のコミットのうち origin/<base> に無いものの範囲。

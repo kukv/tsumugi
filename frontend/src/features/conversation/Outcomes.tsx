@@ -1,8 +1,7 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useMutationState, useQueryClient } from "@tanstack/react-query";
 import { ArrowUpRight } from "lucide-react";
 import { type AgentView, type ChangesView, errorMessage, type PullRequestView } from "../../api/client";
 import { useApp } from "../../app/AppProviders";
-import { showNotice } from "../../app/notice";
 import { Button } from "../../ui/Button";
 import { cx } from "../../ui/cx";
 import { agentLabel } from "../workspace/agentStatus";
@@ -66,9 +65,12 @@ function OutcomeRow({ agent }: { agent: AgentView }) {
   const pullRequest = usePullRequest(agent.id);
   const changesError = useSettledError(changes);
   const pullRequestError = useSettledError(pullRequest);
+  const createKey = ["create-pull-request", agent.id];
   const create = useMutation({
+    mutationKey: createKey,
     mutationFn: () => api.createPullRequest(agent.id),
-    onError: (e: unknown) => showNotice(errorMessage(e)),
+    // 欄を離れても、次に押すまで結果を残す
+    gcTime: Infinity,
     // 取り直しが終わるまで押せないままにする(await させる)
     onSettled: () =>
       Promise.all([
@@ -76,6 +78,11 @@ function OutcomeRow({ agent }: { agent: AgentView }) {
         queryClient.invalidateQueries({ queryKey: ["pull-request", agent.id] }),
       ]),
   });
+  // push のあいだに欄を離れて戻っても、進み具合と失敗の理由が分かるよう、最後に押した分をキャッシュから読む
+  const [lastCreate] = useMutationState({
+    filters: { mutationKey: createKey },
+    select: ({ state }) => ({ pending: state.status === "pending", error: state.error }),
+  }).slice(-1);
   const name = agentLabel(agent);
   // 「PR が無い」という前の値が残っていても、いま調べられていなければ作らせない
   const canCreate = pullRequest.isSuccess && !pullRequest.data.exists && changes.data?.canOpenPullRequest;
@@ -100,12 +107,17 @@ function OutcomeRow({ agent }: { agent: AgentView }) {
             variant="secondary"
             size="sm"
             aria-label={`${name} の PR を作る`}
-            loading={create.isPending}
+            loading={lastCreate?.pending}
             onClick={() => create.mutate()}
           >
             PR を作る
           </Button>
         </div>
+      )}
+      {lastCreate?.error && !pullRequest.data?.exists && (
+        <p role="alert" className="m-0 px-2 pb-1.5 text-2xs wrap-anywhere whitespace-pre-wrap text-danger">
+          {errorMessage(lastCreate.error)}
+        </p>
       )}
       {pullRequestError && (
         <p className="m-0 px-2 pb-1.5 text-2xs wrap-anywhere text-danger">{errorMessage(pullRequestError)}</p>

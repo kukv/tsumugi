@@ -1,5 +1,6 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { expect, test, vi } from "vitest";
 import { ApiError, type PullRequestView } from "../../api/client";
 import { useNotice } from "../../app/notice";
@@ -219,26 +220,96 @@ test("『PR を作る』は 1 回だけ呼び、終わったら PR に替わる"
   expect(createButton("zitadel-tf")).toBeNull();
 });
 
-test("失敗したら理由を通知し、取り直す", async () => {
+const pushMessage = "push できませんでした: lint 1 件\nerror: failed to push some refs";
+
+// 改行を残したまま照らし合わせる(既定では空白 1 つにまとめられる)
+const findPushMessage = () => screen.findByText(pushMessage, { normalizer: (text) => text });
+
+test("失敗したら理由を行に出して取り直し、次に押したら消す", async () => {
   const user = userEvent.setup();
-  let failed = false;
-  const createPullRequest = async () => {
-    failed = true;
-    throw new ApiError("conflict", "PR #7 がもうあります");
-  };
-  const pullRequest = async () => (failed ? { ...samplePullRequest, number: 7 } : sampleNoPullRequest);
-  renderWithApi(
+  const createPullRequest = vi
+    .fn<() => Promise<void>>()
+    .mockRejectedValueOnce(new ApiError("conflict", pushMessage))
+    .mockImplementationOnce(pending);
+  const changes = vi.fn(async () => sampleChanges);
+  const pullRequest = vi.fn(async () => sampleNoPullRequest);
+  const { queryClient } = renderWithApi(
     <>
       <NoticeProbe />
-      <Outcomes agents={[sampleAgent]} />
+      <Outcomes agents={[sampleAgent, { ...sampleAgent, id: "other", name: "other" }]} />
     </>,
-    { api: fakeApi({ createPullRequest, pullRequest }) },
+    { api: fakeApi({ createPullRequest, changes, pullRequest }) },
   );
+  const button = await screen.findByRole("button", { name: "zitadel-tf の PR を作る" });
+  changes.mockClear();
+  pullRequest.mockClear();
 
+  await user.click(button);
+
+  const reason = await findPushMessage();
+  expect(row("zitadel-tf").contains(reason)).toBe(true);
+  expect(screen.getByTestId("notice").textContent).toBe("");
+  expect(changes.mock.calls).toEqual([[sampleAgent.id]]);
+  expect(pullRequest.mock.calls).toEqual([[sampleAgent.id]]);
+
+  // 取り直しでは消えない
+  await act(() => queryClient.invalidateQueries());
+  expect(await findPushMessage()).toBeTruthy();
+
+  await user.click(button);
+  await waitFor(() => expect(screen.queryByText(/push できませんでした/)).toBeNull());
+  expect(button).toHaveProperty("disabled", true);
+});
+
+test("失敗の理由は、PR が見つかったら消す", async () => {
+  const user = userEvent.setup();
+  let found = false;
+  const createPullRequest = async () => {
+    throw new ApiError("conflict", "PR #7 がもうあります");
+  };
+  const pullRequest = async () => (found ? { ...samplePullRequest, number: 7 } : sampleNoPullRequest);
+  const { queryClient } = renderWithApi(<Outcomes agents={[sampleAgent]} />, {
+    api: fakeApi({ createPullRequest, pullRequest }),
+  });
+  await user.click(await screen.findByRole("button", { name: "zitadel-tf の PR を作る" }));
+  expect(await screen.findByText("PR #7 がもうあります")).toBeTruthy();
+
+  found = true;
+  await act(() => queryClient.invalidateQueries());
+
+  expect(await screen.findByRole("button", { name: /^#7 / })).toBeTruthy();
+  expect(screen.queryByText("PR #7 がもうあります")).toBeNull();
+});
+
+// push には時間がかかるので、待つあいだに別のタスクへ移ることがある
+test("欄を離れているあいだに失敗しても、戻れば理由が出る", async () => {
+  const user = userEvent.setup();
+  let fail = () => {};
+  const createPullRequest = () =>
+    new Promise<void>((_, reject) => (fail = () => reject(new ApiError("conflict", pushMessage))));
+  function Panel() {
+    const [open, setOpen] = useState(true);
+    return (
+      <>
+        <button onClick={() => setOpen(!open)}>欄の開閉</button>
+        {open && <Outcomes agents={[sampleAgent]} />}
+      </>
+    );
+  }
+  renderWithApi(<Panel />, { api: fakeApi({ createPullRequest }) });
+  const toggle = screen.getByRole("button", { name: "欄の開閉" });
   await user.click(await screen.findByRole("button", { name: "zitadel-tf の PR を作る" }));
 
-  await waitFor(() => expect(screen.getByTestId("notice").textContent).toBe("PR #7 がもうあります"));
-  expect(await screen.findByRole("button", { name: /^#7 / })).toBeTruthy();
+  // 戻っても、終わるまでは押せない
+  await user.click(toggle);
+  await user.click(toggle);
+  expect(await screen.findByRole("button", { name: "zitadel-tf の PR を作る" })).toHaveProperty("disabled", true);
+
+  await user.click(toggle);
+  await act(async () => fail());
+  await user.click(toggle);
+  expect(await findPushMessage()).toBeTruthy();
+  await waitFor(() => expect(createButton("zitadel-tf")).toHaveProperty("disabled", false));
 });
 
 test.each<[string, Partial<PullRequestView>, string]>([

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -188,8 +189,14 @@ func TestPushRejected(t *testing.T) {
 	before := gitT(t, origin.String(), "rev-parse", "refs/heads/fix")
 
 	err := New().Push(context.Background(), clone, name(t, "fix"))
-	if !errors.Is(err, domain.ErrConflict) || !strings.Contains(err.Error(), "rejected") {
+	if !errors.Is(err, domain.ErrConflict) || !strings.Contains(err.Error(), "push できませんでした: ") || !strings.Contains(err.Error(), "rejected") {
 		t.Fatalf("got %v", err)
+	}
+	// 流したコマンド、worktree の場所、git の使い方の助言は出さない
+	for _, noise := range []string{"git -C", clone.String(), "hint:"} {
+		if strings.Contains(err.Error(), noise) {
+			t.Errorf("%q が混ざっている: %v", noise, err)
+		}
 	}
 	if got := gitT(t, origin.String(), "rev-parse", "refs/heads/fix"); got != before {
 		t.Fatalf("origin の fix が変わった: %s -> %s", before, got)
@@ -203,5 +210,52 @@ func TestPushCanceled(t *testing.T) {
 	err := New().Push(ctx, clone, name(t, "fix"))
 	if !errors.Is(err, domain.ErrConflict) || !errors.Is(err, context.Canceled) {
 		t.Fatalf("got %v", err)
+	}
+	if !strings.Contains(err.Error(), "push が時間切れか取り消しで止まりました") || strings.Contains(err.Error(), clone.String()) {
+		t.Fatalf("got %v", err)
+	}
+}
+
+// pre-push フックの linter は、理由を標準出力にだけ書くことが多い。
+func TestPushShowsEndOfHookOutput(t *testing.T) {
+	_, clone := newClonedBranch(t)
+	commitFile(t, clone.String(), "a")
+	hook := "#!/bin/sh\nfor i in $(seq 1 30); do echo \"lint $i.\"; done\nexit 1\n"
+	if err := os.WriteFile(filepath.Join(clone.String(), ".git", "hooks", "pre-push"), []byte(hook), 0o755); err != nil { //nolint:gosec // フックは実行できないといけない
+		t.Fatal(err)
+	}
+	var logged bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logged, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+
+	err := New().Push(context.Background(), clone, name(t, "fix"))
+	if !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("got %v", err)
+	}
+	_, reason, ok := strings.Cut(err.Error(), "push できませんでした: ")
+	if !ok || len(strings.Split(reason, "\n")) != 10 {
+		t.Fatalf("理由が 10 行ではない: %v", err)
+	}
+	// フックの終わりの行と、git の失敗の行の両方が残る
+	if !strings.HasPrefix(reason, "lint 22.\n") || !strings.Contains(reason, "lint 30.") || !strings.Contains(reason, "failed to push") {
+		t.Fatalf("got %q", reason)
+	}
+	if !strings.Contains(logged.String(), "lint 1.") || !strings.Contains(logged.String(), "lint 30.") {
+		t.Fatalf("ログに全文が無い: %s", logged.String())
+	}
+}
+
+func TestPushSendsNoTags(t *testing.T) {
+	origin, clone := newClonedBranch(t)
+	gitT(t, clone.String(), "config", "push.followTags", "true")
+	commitFile(t, clone.String(), "a")
+	gitT(t, clone.String(), "tag", "-a", "-m", "手元のタグ", "local-tag")
+
+	if err := New().Push(context.Background(), clone, name(t, "fix")); err != nil {
+		t.Fatal(err)
+	}
+	if got := gitT(t, origin.String(), "tag", "--list"); got != "" {
+		t.Fatalf("タグも送られた: %s", got)
 	}
 }

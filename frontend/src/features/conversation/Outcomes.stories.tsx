@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { userEvent, within } from "storybook/test";
 import { ApiError } from "../../api/client";
 import { failing, pending } from "../../testing/fakeApi";
 import { sampleAgent, sampleChanges, samplePullRequest, sampleTeamAgent } from "../../testing/samples";
@@ -73,4 +74,29 @@ export const 読み込み失敗: Story = {
       },
     }),
   ],
+};
+
+// 「PR を作る」を押すと、理由がボタンの下に出る。改行は残し、長い行は折り返す
+export const PR作成の失敗: Story = {
+  args: { agents: [sampleAgent] },
+  decorators: [
+    withApi({
+      createPullRequest: async () => {
+        throw new ApiError(
+          "conflict",
+          [
+            "いまの状態ではできません: push できませんでした: frontend/src/features/conversation/a-very-long-file-name-without-breaks.tsx",
+            "  12:7  error  'unused' is assigned a value but never used",
+            "✖ 1 problem (1 error, 0 warnings)",
+            "error: failed to push some refs to 'https://github.com/example/app.git'",
+          ].join("\n"),
+        );
+      },
+    }),
+  ],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(await canvas.findByRole("button", { name: `${sampleAgent.name} の PR を作る` }));
+    await canvas.findByRole("alert");
+  },
 };
