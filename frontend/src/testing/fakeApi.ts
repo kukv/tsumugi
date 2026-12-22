@@ -44,6 +44,7 @@ export function fakeApi(overrides: Partial<Api> = {}): Api {
     returnFromTerminal: async () => {},
     checkClose: async () => [],
     closeTask: async () => {},
+    closeWorkspace: async () => ({ dirKept: false, dir: "" }),
     settings: async () => sampleSettings,
     saveSettings: async () => {},
     openUrl: async () => {},

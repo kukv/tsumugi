@@ -40,6 +40,12 @@ type WorkspaceView struct {
 	Tasks []TaskView `json:"tasks"`
 }
 
+// WorkspaceClosedView はワークスペースを閉じた結果。Dir は消さなかったときだけ、そのパス(消したら空)。
+type WorkspaceClosedView struct {
+	DirKept bool   `json:"dirKept"`
+	Dir     string `json:"dir"`
+}
+
 // ToolView は作業の中の 1 行。Name は CLI の道具の名前、Label は画面に出す名前、Input は JSON の文字列。
 // Peer と Text は、オーケストレーターの会話のエージェントとのやり取りの行だけが持つ(相手と本文)。
 type ToolView struct {

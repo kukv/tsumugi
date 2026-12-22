@@ -93,6 +93,29 @@ func (s *Service) CreateWorkspace(name string) error {
 	return err
 }
 
+// CloseWorkspace はワークスペースを閉じる。removeDir のとき、ディレクトリの中がリンクだけなら消す。
+// ほかのファイルがあって消さなかったときは、DirKept を true にして Dir にそのパスを入れる。
+func (s *Service) CloseWorkspace(name string, removeDir bool) (WorkspaceClosedView, error) {
+	ctx := context.Background()
+	n, err := workspace.NewName(name)
+	if err != nil {
+		return WorkspaceClosedView{}, err
+	}
+	w, err := s.d.Workspaces.Find(ctx, n)
+	if err != nil {
+		return WorkspaceClosedView{}, err
+	}
+	dirKept, err := s.d.Workspaces.Close(ctx, n, removeDir)
+	if err != nil {
+		return WorkspaceClosedView{}, err
+	}
+	out := WorkspaceClosedView{DirKept: dirKept}
+	if dirKept {
+		out.Dir = w.Dir.String()
+	}
+	return out, nil
+}
+
 // CreateTask はタスクを作る。リポが 1 つならソロ、2 つ以上ならオーケストレーターのいるタスクになる。
 // 作れたら、FirstMessage が空でなければ、ソロならエージェントに、そうでなければオーケストレーターに送る。
 func (s *Service) CreateTask(in CreateTaskInput) (TaskView, error) {

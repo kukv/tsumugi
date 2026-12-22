@@ -35,6 +35,14 @@ export function CloseTask(taskID: string): $CancellablePromise<void> {
 }
 
 /**
+ * CloseWorkspace はワークスペースを閉じる。removeDir のとき、ディレクトリの中がリンクだけなら消す。
+ * ほかのファイルがあって消さなかったときは、DirKept を true にして Dir にそのパスを入れる。
+ */
+export function CloseWorkspace(name: string, removeDir: boolean): $CancellablePromise<$models.WorkspaceClosedView> {
+    return $Call.ByID(1905533815, name, removeDir);
+}
+
+/**
  * CreateTask はタスクを作る。リポが 1 つならソロ、2 つ以上ならオーケストレーターのいるタスクになる。
  * 作れたら、FirstMessage が空でなければ、ソロならエージェントに、そうでなければオーケストレーターに送る。
  */

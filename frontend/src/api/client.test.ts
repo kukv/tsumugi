@@ -11,6 +11,7 @@ vi.mock("@wailsio/runtime", () => ({
 vi.mock("../../bindings/github.com/kukv/tsumugi/internal/desktop", () => ({
   Service: {
     CheckClose: vi.fn(),
+    CloseWorkspace: vi.fn(),
     CreateTask: vi.fn(),
     GhqRepos: vi.fn(),
     Timeline: vi.fn(),
@@ -155,5 +156,16 @@ describe("createApi", () => {
     expect(timeline[0].questions).toEqual([]);
     expect(timeline[1].questions[0].options).toEqual([]);
     expect((await api.checkClose("t1"))[0].uncommitted).toEqual([]);
+  });
+});
+
+describe("closeWorkspace", () => {
+  it("名前とディレクトリを消すかをそのまま渡し、結果を返す", async () => {
+    vi.mocked(Service.CloseWorkspace).mockResolvedValue({ dirKept: true, dir: "/ws/alpha" });
+
+    const got = await createApi().closeWorkspace("alpha", true);
+
+    expect(Service.CloseWorkspace).toHaveBeenCalledWith("alpha", true);
+    expect(got).toEqual({ dirKept: true, dir: "/ws/alpha" });
   });
 });

@@ -129,6 +129,14 @@ export interface ToolView {
     "text": string;
 }
 
+/**
+ * WorkspaceClosedView はワークスペースを閉じた結果。Dir は消さなかったときだけ、そのパス(消したら空)。
+ */
+export interface WorkspaceClosedView {
+    "dirKept": boolean;
+    "dir": string;
+}
+
 export interface WorkspaceView {
     "name": string;
     "repos": string[] | null;

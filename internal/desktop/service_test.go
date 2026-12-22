@@ -131,6 +131,33 @@ func TestServiceCreateWorkspace(t *testing.T) {
 	}
 }
 
+func TestServiceCloseWorkspace(t *testing.T) {
+	alpha := workspace.Open(must(workspace.NewName("alpha")), must(fspath.NewAbs("/ws/alpha")), nil)
+	s, _ := newService(t, []workspace.Workspace{alpha}, nil, nil)
+
+	got, err := s.CloseWorkspace("alpha", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.DirKept || got.Dir != "" {
+		t.Errorf("got = %+v, want {DirKept:false Dir:\"\"}", got)
+	}
+	tree, err := s.Tree()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tree) != 0 {
+		t.Errorf("tree = %+v, want empty", tree)
+	}
+}
+
+func TestServiceCloseWorkspaceRejectsInvalidName(t *testing.T) {
+	s, _ := newService(t, nil, nil, nil)
+	if _, err := s.CloseWorkspace("", false); !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("err = %v, want ErrValidation", err)
+	}
+}
+
 // 画面から来た文字列が値オブジェクトにならないときは、app を呼ぶ前に入力の誤りとして返す
 func TestServiceRejectsInvalidInput(t *testing.T) {
 	s, wsRepo := newService(t, nil, nil, nil)
