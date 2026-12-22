@@ -97,7 +97,7 @@ wsproto(ソケットの JSON の形と `Call`)← wsapi と ws の MCP サーバ
 - `~/.claude/` 以下には書き込まない。同梱プラグインは `--plugin-dir` で、アプリが起動したセッションにだけ渡す。エージェントに `--permission-mode` を渡さない。
 - アプリの状態は `~/Library/Application Support/tsumugi/` に置く。リポの中にアプリ用のファイルを書かない。
 - ghq の本体の checkout は編集しない。使うのは `git -C <本体> fetch`、`worktree add` / `worktree remove`、`branch -D` と、タスクを閉じるときに worktree のディレクトリがすでに無い場合だけの `worktree prune`(`.git/worktrees` の登録だけを消し、本体のファイルとブランチには触れない。同じリポの、ほかの消えた worktree の登録も一緒に消える)。
-- エージェントの worktree からは、差分と件名の読み取りのほかに、「PR を作る」が押されたときだけ `push -u origin <ブランチ>` を流す(force しない)。worktree は本体と `.git/config` を共有するので、本体の `.git/config` にブランチの追跡先が書かれる。
+- エージェントの worktree からは、差分と件名の読み取りのほかに、「PR を作る」が押されたときだけ `push -u origin <ブランチ>` を流す(force しない)。worktree は本体と `.git/config` を共有するので、本体の `.git/config` にブランチの追跡先が書かれる。未コミットの変更は `git --no-optional-locks status` で調べる(くり返し調べるので、ロックを取るとエージェントの `git add` や `git commit` が失敗する)。
 - GitHub に書き込むのは、「PR を作る」が押されたときの push と `gh pr create` だけ。ほかの gh の呼び出し(`gh repo view` / `gh pr list`)は読み取るだけ。
 
 ### DI

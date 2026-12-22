@@ -1,6 +1,7 @@
 package git
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"os"
@@ -9,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/kukv/tsumugi/internal/domain"
 	"github.com/kukv/tsumugi/internal/domain/fspath"
@@ -89,6 +91,32 @@ func TestChanges(t *testing.T) {
 	gitT(t, clone.String(), "commit", "-m", "rm")
 	if got, want := changes(t, clone), (outcome.Changes{Files: 3, Added: 2, Deleted: 1, Commits: 3, Uncommitted: 1}); got != want {
 		t.Fatalf("削除: got %+v want %+v", got, want)
+	}
+}
+
+// 60 秒ごとに調べるので、index を書き直すと(index.lock を取ると)エージェントの git add や commit とぶつかる。
+func TestChangesDoesNotWriteIndex(t *testing.T) {
+	_, clone := newClonedBranch(t)
+	index := filepath.Join(clone.String(), ".git", "index")
+	before, err := os.ReadFile(index) //nolint:gosec // テスト用の一時ディレクトリ
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 中身は同じまま更新時刻だけを変えると、普通の git status は index を書き直す
+	old := time.Now().Add(-time.Hour)
+	if err := os.Chtimes(filepath.Join(clone.String(), "README"), old, old); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := changes(t, clone); got != (outcome.Changes{}) {
+		t.Fatalf("got %+v", got)
+	}
+	after, err := os.ReadFile(index) //nolint:gosec // テスト用の一時ディレクトリ
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(before, after) {
+		t.Fatal("index が書き直された")
 	}
 }
 

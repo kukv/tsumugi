@@ -179,8 +179,9 @@ func (g *Git) BranchDirtiness(ctx context.Context, repoDir fspath.Abs, b branch.
 }
 
 // uncommittedFiles は worktree の未コミットの変更を、git status --porcelain の行で返す。
+// エージェントの git add や commit とぶつからないよう、index のロックを取らせない(取ると index の更新時刻を書き直す)。
 func uncommittedFiles(ctx context.Context, worktree fspath.Abs) ([]string, error) {
-	status, _, err := run(ctx, "-C", worktree.String(), "status", "--porcelain")
+	status, _, err := run(ctx, "--no-optional-locks", "-C", worktree.String(), "status", "--porcelain")
 	if err != nil {
 		return nil, err
 	}
