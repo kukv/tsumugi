@@ -41,7 +41,7 @@ func (g *Git) Changes(ctx context.Context, worktree fspath.Abs, b, base branch.N
 
 // CommitSubjects は origin/<base> より進んだコミットの件名を、古い順に返す。
 func (g *Git) CommitSubjects(ctx context.Context, worktree fspath.Abs, b, base branch.Name) ([]string, error) {
-	out, _, err := run(ctx, "-C", worktree.String(), "log", "--reverse", "--format=%s", aheadRange(b, base))
+	out, _, err := run(ctx, "-C", worktree.String(), "log", "--no-show-signature", "--reverse", "--format=%s", aheadRange(b, base))
 	if err != nil {
 		return nil, err
 	}

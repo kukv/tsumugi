@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -28,6 +29,31 @@ func cloneOf(t *testing.T, origin fspath.Abs) string {
 	dir := filepath.Join(t.TempDir(), "other")
 	gitT(t, origin.String(), "clone", origin.String(), dir)
 	return dir
+}
+
+// signCommits は使い捨ての SSH 鍵で、dir のコミットに署名するようにする。
+func signCommits(t *testing.T, dir string) {
+	t.Helper()
+	if _, err := exec.LookPath("ssh-keygen"); err != nil {
+		t.Skip("ssh-keygen がない")
+	}
+	tmp := t.TempDir()
+	key := filepath.Join(tmp, "key")
+	if out, err := exec.Command("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "t@example.com", "-f", key).CombinedOutput(); err != nil { //nolint:gosec // テスト用の一時ディレクトリ
+		t.Fatalf("ssh-keygen: %v\n%s", err, out)
+	}
+	pub, err := os.ReadFile(key + ".pub") //nolint:gosec // テスト用の一時ディレクトリ
+	if err != nil {
+		t.Fatal(err)
+	}
+	signers := filepath.Join(tmp, "allowed_signers")
+	if err := os.WriteFile(signers, append([]byte("t@example.com "), pub...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	gitT(t, dir, "config", "gpg.format", "ssh")
+	gitT(t, dir, "config", "user.signingkey", key)
+	gitT(t, dir, "config", "gpg.ssh.allowedSignersFile", signers)
+	gitT(t, dir, "config", "commit.gpgsign", "true")
 }
 
 func changes(t *testing.T, worktree fspath.Abs) outcome.Changes {
@@ -83,15 +109,29 @@ func TestChangesIgnoresNewerBase(t *testing.T) {
 
 func TestCommitSubjects(t *testing.T) {
 	_, clone := newClonedBranch(t)
+	// 署名を表示する設定でも、件名だけを返す
+	gitT(t, clone.String(), "config", "log.showSignature", "true")
 	commitFile(t, clone.String(), "a")
 	commitFile(t, clone.String(), "b")
-	got, err := New().CommitSubjects(context.Background(), clone, name(t, "fix"), name(t, "main"))
-	if err != nil {
-		t.Fatal(err)
+	subjects := func(t *testing.T) []string {
+		t.Helper()
+		got, err := New().CommitSubjects(context.Background(), clone, name(t, "fix"), name(t, "main"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
 	}
-	if !slices.Equal(got, []string{"a", "b"}) {
+	if got := subjects(t); !slices.Equal(got, []string{"a", "b"}) {
 		t.Fatalf("got %q", got)
 	}
+
+	t.Run("署名つき", func(t *testing.T) {
+		signCommits(t, clone.String())
+		commitFile(t, clone.String(), "c")
+		if got := subjects(t); !slices.Equal(got, []string{"a", "b", "c"}) {
+			t.Fatalf("got %q", got)
+		}
+	})
 }
 
 func TestPush(t *testing.T) {
