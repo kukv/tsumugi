@@ -90,6 +90,13 @@ export function Send(agentID: string, text: string): $CancellablePromise<void> {
     return $Call.ByID(4216238952, agentID, text);
 }
 
+/**
+ * SetViewing は画面が出している会話を伝える。空なら、どの会話も出していない。見ている会話の返事待ちは通知しない。
+ */
+export function SetViewing(agentID: string): $CancellablePromise<void> {
+    return $Call.ByID(4146381013, agentID);
+}
+
 export function Settings(): $CancellablePromise<$models.SettingsView> {
     return $Call.ByID(3621901935);
 }

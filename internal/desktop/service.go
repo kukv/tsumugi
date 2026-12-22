@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"strings"
 
+	"github.com/kukv/tsumugi/internal/app/attention"
 	"github.com/kukv/tsumugi/internal/app/orchestration"
 	"github.com/kukv/tsumugi/internal/app/session"
 	appsettings "github.com/kukv/tsumugi/internal/app/settings"
@@ -31,6 +32,7 @@ type Deps struct {
 	Sessions      *session.Manager
 	Orchestration *orchestration.Service
 	Settings      *appsettings.Service
+	Attention     *attention.Watcher
 	Socket        io.Closer
 	Warnings      []string
 }
@@ -233,6 +235,20 @@ func (s *Service) AnswerQuestion(agentID, requestID string, answers []AnswerInpu
 		return err
 	}
 	return s.d.Sessions.AnswerQuestion(context.Background(), id, requestID, answerMap(answers))
+}
+
+// SetViewing は画面が出している会話を伝える。空なら、どの会話も出していない。見ている会話の返事待ちは通知しない。
+func (s *Service) SetViewing(agentID string) error {
+	if agentID == "" {
+		s.d.Attention.SetViewing(agent.ID{}, false)
+		return nil
+	}
+	id, err := agent.ParseID(agentID)
+	if err != nil {
+		return err
+	}
+	s.d.Attention.SetViewing(id, true)
+	return nil
 }
 
 func (s *Service) OpenInTerminal(agentID string) error {

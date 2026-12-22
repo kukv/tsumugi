@@ -5,9 +5,13 @@ import (
 	"io"
 	"slices"
 	"testing"
+	"testing/synctest"
 	"time"
 
+	"github.com/kukv/tsumugi/internal/app"
 	"github.com/kukv/tsumugi/internal/app/apptest"
+	"github.com/kukv/tsumugi/internal/app/attention"
+	"github.com/kukv/tsumugi/internal/app/attention/attentiontest"
 	"github.com/kukv/tsumugi/internal/app/orchestration"
 	"github.com/kukv/tsumugi/internal/app/session"
 	"github.com/kukv/tsumugi/internal/app/session/sessiontest"
@@ -21,6 +25,7 @@ import (
 	"github.com/kukv/tsumugi/internal/domain/fspath"
 	"github.com/kukv/tsumugi/internal/domain/repo"
 	"github.com/kukv/tsumugi/internal/domain/task"
+	"github.com/kukv/tsumugi/internal/domain/timeline"
 	"github.com/kukv/tsumugi/internal/domain/workspace"
 )
 
@@ -354,4 +359,49 @@ func TestServiceShutdownClosesSocketFirst(t *testing.T) {
 	if got := e.cli.Last().Stops(); got != 1 {
 		t.Errorf("stops = %d, want 1", got)
 	}
+}
+
+// 見ている会話の確認は通知しない。空の ID は「見ている会話なし」なので、また通知する
+func TestSetViewing(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		tk, a := soloTask()
+		log := &attentiontest.Log{}
+		w := attention.NewWatcher(attention.Deps{
+			Tasks:    &tasktest.Repository{Items: []task.Task{tk}},
+			Notifier: &attentiontest.Notifier{Log: log},
+			Badge:    &attentiontest.Badge{Log: log},
+			Focused:  func() bool { return true },
+		})
+		w.Start()
+		defer w.Close()
+		s := NewService(Deps{Attention: w})
+		ask := func(requestID string) {
+			w.Publish(app.AgentEventAppended{Agent: a.ID, Event: timeline.Event{Kind: timeline.KindPermission, RequestID: requestID, ToolName: "Bash"}})
+			synctest.Wait()
+		}
+
+		if err := s.SetViewing(a.ID.String()); err != nil {
+			t.Fatal(err)
+		}
+		ask("r1")
+		// 壊れた ID は断り、見ている会話は変えない
+		if err := s.SetViewing("x"); !errors.Is(err, domain.ErrValidation) {
+			t.Errorf("SetViewing(x) = %v, want ErrValidation", err)
+		}
+		ask("r2")
+		if err := s.SetViewing(""); err != nil {
+			t.Fatal(err)
+		}
+		ask("r3")
+
+		var notified []string
+		for _, c := range log.Calls() {
+			if c.Method == "Notify" {
+				notified = append(notified, c.Notice.Request.RequestID)
+			}
+		}
+		if want := []string{"r3"}; !slices.Equal(notified, want) {
+			t.Fatalf("notified = %v, want %v", notified, want)
+		}
+	})
 }
