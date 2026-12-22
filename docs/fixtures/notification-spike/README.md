@@ -13,18 +13,20 @@
 
 ## 結果
 
+1 と 2 に引いた行は、どちらも `run.py` の 2 回目の実行のもの。1 回目の実行には Read の確認が無い（あとから足した）。
+
 ### 1. 許可を待っているあいだに `interrupt` を送ると、`control_cancel_request` は出るか → 出る
 
 `can_use_tool` の 3 秒あとに、答えないまま `interrupt` を送った。2 回動かして、行の順は同じだった（`>>` が送った行、`<<` が届いた行。`…` は省略）。
 
 ```
-  1.35s << {"type": "control_request", "request_id": "ea179eab-cac8-4627-bfb4-f020377507fc", "request": {"subtype": "can_use_tool", "tool_name": "Bash", …}}
-  4.36s >> {"type": "control_request", "request_id": "int-1", "request": {"subtype": "interrupt"}}
-  4.37s << {"type": "control_cancel_request", "request_id": "ea179eab-cac8-4627-bfb4-f020377507fc"}
-  4.37s << {"type": "control_response", "response": {"subtype": "success", "request_id": "int-1", "response": {"still_queued": []}}}
-  4.38s << {"type": "user", "message": {"content": [{"type": "tool_result", "content": "The user doesn't want to proceed with this tool use. …", "is_error": true, …}]}}
-  4.38s << {"type": "user", "message": {"content": [{"type": "text", "text": "[Request interrupted by user for tool use]"}]}}
-  4.38s << {"type": "result", "subtype": "error_during_execution", "is_error": true, "result": null, "terminal_reason": "aborted_tools"}
+  1.25s << {"type": "control_request", "request_id": "d64cfdf3-8a16-4f33-8d64-e81fc708ce02", "request": {"subtype": "can_use_tool", "tool_name": "Bash", …}}
+  4.25s >> {"type": "control_request", "request_id": "int-1", "request": {"subtype": "interrupt"}}
+  4.26s << {"type": "control_cancel_request", "request_id": "d64cfdf3-8a16-4f33-8d64-e81fc708ce02"}
+  4.26s << {"type": "control_response", "response": {"subtype": "success", "request_id": "int-1", "response": {"still_queued": []}}}
+  4.26s << {"type": "user", "message": {"content": [{"type": "tool_result", "content": "The user doesn't want to proceed with this tool use. …", "is_error": true, …}]}}
+  4.26s << {"type": "user", "message": {"content": [{"type": "text", "text": "[Request interrupted by user for tool use]"}]}}
+  4.27s << {"type": "result", "subtype": "error_during_execution", "is_error": true, "result": null, "terminal_reason": "aborted_tools"}
 ```
 
 `request_id` は取り下げる `can_use_tool` のもので、いちばん上の階層にある。`result` のあと 8 秒読んでも、何も届かなかった。
@@ -38,11 +40,11 @@
 
 ```
 （Bash）
-  1.84s << can_use_tool touch b.txt
-  1.99s << assistant tool_use touch c.txt
- 16.84s >> control_response（b.txt を許可）
- 17.43s << user tool_result（b.txt）
- 17.43s << can_use_tool touch c.txt
+  1.80s << can_use_tool touch b.txt
+  1.97s << assistant tool_use touch c.txt
+ 16.81s >> control_response（b.txt を許可）
+ 17.33s << user tool_result（b.txt）
+ 17.33s << can_use_tool touch c.txt
 （Read）
   1.86s << can_use_tool d.txt
   2.15s << assistant tool_use e.txt
@@ -54,7 +56,7 @@
 
 違いの理由は、CLI が並列に実行できる道具かどうかと見られるが、確かめていない。
 
-### 3. ad-hoc 署名の `.app` で、通知とバッジは動くか → 通知は動く。バッジの見た目は許可の前は出ず、許可のあとは未確認
+### 3. ad-hoc 署名の `.app` で、通知とバッジは動くか → 通知は動く。バッジは許可待ちの 1 回では見えず、許可のあとは未確認
 
 **一時ディレクトリに置いた `.app` では許可を求められない。** `/var/folders/…` と `/private/tmp/…` のどちらでも、ダイアログが出ずにすぐ断られた。同じ `.app` をリポの `bin/` に移すと、許可を求める表示が出た。
 
@@ -69,7 +71,7 @@ RequestNotificationAuthorization granted=false err=Error: Notifications are not 
 
 **`bin/` での 1 回目**: 許可を求める表示が出た。約 170 秒後に表示が消え、`granted=false` と上と同じエラーが返った。`SetBadge` は `nil` を返したが、許可を待っているあいだの Dock のアイコンにバッジは見えなかった。
 
-**`bin/` での 2 回目**（18 秒後に同じ `.app` を起動）: 許可済みになっていて、通知を押すとコールバックが呼ばれた。1 回目が `false` を返したのに許可済みになった経緯は分からない。
+**`bin/` での 2 回目**（18 秒後に同じ `.app` を起動）: 許可済みになっていて、通知を押すとコールバックが呼ばれた。1 回目が `false` を返したのに許可済みになった経緯は分からない（利用者は、確かめている途中で「許可」を押し、そのあと通知を押したと言っている）。
 
 ```
 10:31:32.433075 CheckNotificationAuthorization granted=true err=<nil>
@@ -78,7 +80,22 @@ RequestNotificationAuthorization granted=false err=Error: Notifications are not 
 10:31:35.608336 OnNotificationResponse id="spike-1" action="DEFAULT_ACTION" data=map[requestId:r1] err=<nil>
 ```
 
-確かめていないこと: 許可されたあとのバッジの見た目、許可を断ったあとのバッジ、ビルドし直して署名が変わったあとに許可が残るか。
+**ビルドし直したあとの 1 回**（下の「組み立て方」のとおりに、同じバンドル ID、同じ場所で組み直した）: ダイアログは出ず、許可は残っていた。バイナリに埋まるコミットの ID が前回と違うので中身は変わっているが、前回の署名のハッシュは控えていない。
+
+```
+10:40:04.122944 SetBadge(2) err=<nil>
+10:40:04.123363 CheckNotificationAuthorization granted=true err=<nil>
+10:40:04.123576 RequestNotificationAuthorization granted=true err=<nil>
+10:40:04.125462 SendNotification err=<nil>
+```
+
+この起動中に、Dock のアイコンのバッジをアクセシビリティ（`AXStatusLabel`）で読もうとしたが、`osascript` に補助アクセスの許可が無く、読めなかった。
+
+```
+63:68: execution error: System Eventsでエラーが起きました: osascriptには補助アクセスは許可されません。 (-1719)
+```
+
+確かめていないこと: 許可されたあとのバッジの見た目、許可を断ったあとのバッジ。
 
 ### 設計への影響
 
@@ -94,10 +111,12 @@ RequestNotificationAuthorization granted=false err=Error: Notifications are not 
 
 ```sh
 A=bin/tsumugi-spike.app
+LOG=$(mktemp -d)/spike.log
 mkdir -p $A/Contents/MacOS
-go build -o $A/Contents/MacOS/tsumugi-spike ./docs/fixtures/notification-spike/app
+CGO_CFLAGS=-mmacosx-version-min=12.0 CGO_LDFLAGS=-mmacosx-version-min=12.0 MACOSX_DEPLOYMENT_TARGET=12.0 \
+  go build -o $A/Contents/MacOS/tsumugi-spike ./docs/fixtures/notification-spike/app
 sed -e 's#<string>tsumugi</string>#<string>tsumugi-spike</string>#' \
     -e 's#com.github.kukv.tsumugi<#com.github.kukv.tsumugi.spike<#' build/darwin/Info.plist > $A/Contents/Info.plist
 codesign --force --deep --sign - $A
-open --stderr "$(mktemp -d)/spike.log" $A
+open --stderr $LOG $A
 ```
