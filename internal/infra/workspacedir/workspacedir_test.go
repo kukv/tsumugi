@@ -284,3 +284,30 @@ func TestRemoveIfOnlyLinksKeepsSymlinkedDir(t *testing.T) {
 		}
 	}
 }
+
+func TestEnsureDir(t *testing.T) {
+	ctx := context.Background()
+	base, err := fspath.NewAbs(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var d Dirs
+
+	dir := base.Join("a", "b")
+	for range 2 { // 無ければ作り、あれば何もしない
+		if err := d.EnsureDir(ctx, dir); err != nil {
+			t.Fatal(err)
+		}
+		if info, err := os.Stat(dir.String()); err != nil || !info.IsDir() {
+			t.Fatalf("ディレクトリが無い: %v", err)
+		}
+	}
+
+	file := base.Join("file")
+	if err := os.WriteFile(file.String(), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.EnsureDir(ctx, file); !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("ファイルを指定: err = %v, want ErrConflict", err)
+	}
+}

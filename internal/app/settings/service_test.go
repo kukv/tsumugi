@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"sync"
 	"testing"
+	"time"
 
 	appsettings "github.com/kukv/tsumugi/internal/app/settings"
 	"github.com/kukv/tsumugi/internal/domain/fspath"
@@ -123,5 +125,47 @@ func TestSaveTerminalKeepsLocations(t *testing.T) {
 	}
 	if got.Terminal != cmd || !got.Ready() || !slices.Equal(got.Locations.RepoRoots, l.RepoRoots) || got.Locations.WorkspaceRoot != l.WorkspaceRoot {
 		t.Fatalf("settings = %+v", got)
+	}
+}
+
+// slowRepository は読んでから返すまで間を置き、「読む → 保存」のあいだに他の保存が割り込めるようにする。
+type slowRepository struct {
+	mu sync.Mutex
+	repository
+}
+
+func (r *slowRepository) Load(ctx context.Context) (settings.Settings, error) {
+	r.mu.Lock()
+	st, err := r.repository.Load(ctx)
+	r.mu.Unlock()
+	time.Sleep(10 * time.Millisecond)
+	return st, err
+}
+
+func (r *slowRepository) Save(ctx context.Context, s settings.Settings) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.repository.Save(ctx, s)
+}
+
+func TestConcurrentSavesKeepBoth(t *testing.T) {
+	ctx := context.Background()
+	l, cmd := locations(t), terminal(t)
+	r := &slowRepository{}
+	svc := appsettings.NewService(r, &dirs{r: &repository{}})
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		if err := svc.SaveTerminal(ctx, cmd); err != nil {
+			t.Error(err)
+		}
+	})
+	wg.Go(func() {
+		if err := svc.SaveLocations(ctx, l); err != nil {
+			t.Error(err)
+		}
+	})
+	wg.Wait()
+	if r.saved.Terminal != cmd || !r.saved.Ready() {
+		t.Fatalf("saved = %+v", r.saved)
 	}
 }

@@ -2,6 +2,7 @@ package settings
 
 import (
 	"context"
+	"sync"
 
 	"github.com/kukv/tsumugi/internal/domain/settings"
 )
@@ -10,6 +11,8 @@ import (
 type Service struct {
 	r Repository
 	d Dirs
+	// mu は「読む → 差し替える → 保存」を直列にする。並行して保存すると片方の変更が失われるため。
+	mu sync.Mutex
 }
 
 func NewService(r Repository, d Dirs) *Service { return &Service{r: r, d: d} }
@@ -21,6 +24,8 @@ func (s *Service) Get(ctx context.Context) (settings.Settings, error) {
 
 // SaveTerminal はターミナルのコマンドだけを変えて保存する。
 func (s *Service) SaveTerminal(ctx context.Context, cmd settings.TerminalCommand) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	st, err := s.r.Load(ctx)
 	if err != nil {
 		return err
@@ -31,6 +36,8 @@ func (s *Service) SaveTerminal(ctx context.Context, cmd settings.TerminalCommand
 
 // SaveLocations はワークスペースの置き場所を作ってから、置き場所だけを変えて保存する。
 func (s *Service) SaveLocations(ctx context.Context, l settings.Locations) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	st, err := s.r.Load(ctx)
 	if err != nil {
 		return err

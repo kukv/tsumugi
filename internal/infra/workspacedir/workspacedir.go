@@ -178,10 +178,10 @@ func (d Dirs) RemoveIfOnlyLinks(_ context.Context, dir fspath.Abs) (bool, error)
 	return true, nil
 }
 
-// EnsureDir は dir を無ければ作る。
+// EnsureDir は dir を無ければ作る。作れないときは、理由を画面に出せるよう ErrConflict で包む。
 func (d Dirs) EnsureDir(_ context.Context, dir fspath.Abs) error {
 	if err := os.MkdirAll(dir.String(), 0o750); err != nil {
-		return fmt.Errorf("ensure dir: %w", err)
+		return fmt.Errorf("%w: ディレクトリを作れません: %w", domain.ErrConflict, err)
 	}
 	return nil
 }
