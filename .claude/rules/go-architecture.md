@@ -67,6 +67,7 @@ wsproto(ソケットの JSON の形と `Call`)← wsapi と ws の MCP サーバ
 | interface(app) | 実装 |
 |---|---|
 | `workspace.Repository` / `task.Repository` / `settings.Repository` / `session.TimelineRepository` | `infra/filestore`(`Store.Workspaces()` / `Tasks()` / `Settings()` / `Timeline()`) |
+| `session.CommandStore`(最後に取れたコマンドの一覧) | `infra/filestore`(`Store.Commands()`。`commands.json`) |
 | `task.WorkspaceFinder` / `session.AgentStore` / `task.TimelineDeleter` / `task.OutboxDeleter` | `infra/filestore`(同じ Repository を渡す) |
 | `task.Git` | `infra/git`(`git.Git`。git。デフォルトブランチの問い合わせにだけ gh も使う) |
 | `workspace.Ghq` | `infra/ghq`(`ghq.Ghq`) |
