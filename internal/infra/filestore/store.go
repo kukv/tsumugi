@@ -1,4 +1,5 @@
-// Package filestore はアプリの状態(state.json)とエージェントごとの記録(events/*.jsonl)をファイルに保存する。
+// Package filestore はアプリの状態(state.json)、エージェントごとの記録(events/*.jsonl)、
+// 最後に取れたコマンドの一覧(commands.json)をファイルに保存する。
 // JSON の形は非公開の xxxRow に閉じ込め、読むときに検証してドメインの型へ戻す。
 package filestore
 
@@ -30,7 +31,7 @@ type stateRow struct {
 	Outbox map[string][]eventRow `json:"outbox,omitempty"`
 }
 
-// Store は state.json と events/ を持つ。読み書きは mutex で直列にする。
+// Store は state.json と events/ と commands.json を持つ。読み書きは mutex で直列にする。
 type Store struct {
 	dir   fspath.Abs
 	mu    sync.Mutex
@@ -81,6 +82,7 @@ func (s *Store) Tasks() *TaskRepository           { return &TaskRepository{store
 func (s *Store) Settings() *SettingsRepository    { return &SettingsRepository{store: s} }
 func (s *Store) Timeline() *TimelineRepository    { return &TimelineRepository{store: s} }
 func (s *Store) Outbox() *OutboxRepository        { return &OutboxRepository{store: s} }
+func (s *Store) Commands() *CommandsRepository    { return &CommandsRepository{store: s} }
 
 func (s *Store) statePath() fspath.Abs { return s.dir.Join("state.json") }
 

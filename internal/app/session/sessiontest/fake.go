@@ -330,6 +330,45 @@ func (r *Timeline) Delete(_ context.Context, id agent.ID) error {
 	return nil
 }
 
+// CommandStore は session.CommandStore のインメモリ実装。
+type CommandStore struct {
+	mu    sync.Mutex
+	saved []command.Command
+	err   error
+}
+
+func NewCommandStore() *CommandStore { return &CommandStore{} }
+
+// FailLast は以後の Last が err を返すようにする。nil で元に戻す。
+func (s *CommandStore) FailLast(err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.err = err
+}
+
+func (s *CommandStore) Last(context.Context) ([]command.Command, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.err != nil {
+		return nil, s.err
+	}
+	return append([]command.Command{}, s.saved...), nil
+}
+
+func (s *CommandStore) SaveLast(_ context.Context, cmds []command.Command) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.saved = slices.Clone(cmds)
+	return nil
+}
+
+// Saved は最後に SaveLast された一覧を返す。FailLast の影響は受けない。
+func (s *CommandStore) Saved() []command.Command {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.saved)
+}
+
 // Open は Terminal.Open への 1 回の呼び出し。
 type Open struct {
 	Dir  fspath.Abs
