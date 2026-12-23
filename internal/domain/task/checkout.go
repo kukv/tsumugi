@@ -91,8 +91,14 @@ func planCheckouts(taskDir fspath.Abs, existing []Checkout, picks []Pick) ([]Che
 }
 
 // FindCheckout はチェックアウトを名前(br-cluster)かリポの本体の絶対パスで引く。どちらでもなければ ErrNotFound。
+// パスは Path.Equal で比べる(大文字と小文字、末尾の / の違いは同じリポとみなす)。
 func (t Task) FindCheckout(ref string) (Checkout, error) {
-	i := slices.IndexFunc(t.Checkouts, func(c Checkout) bool { return c.Name.String() == ref || c.Repo.String() == ref })
+	i := slices.IndexFunc(t.Checkouts, func(c Checkout) bool { return c.Name.String() == ref })
+	if i < 0 {
+		if p, err := repo.NewPath(ref); err == nil {
+			i = slices.IndexFunc(t.Checkouts, func(c Checkout) bool { return c.Repo.Equal(p) })
+		}
+	}
 	if i < 0 {
 		return Checkout{}, fmt.Errorf("%w: このタスクのリポではありません: %s", domain.ErrNotFound, ref)
 	}

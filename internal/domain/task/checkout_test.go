@@ -140,7 +140,8 @@ func TestPlanCheckoutsIgnoresCase(t *testing.T) {
 
 func TestFindCheckout(t *testing.T) {
 	tk := orchestratedTask(t, "github.com/kukv/br-cluster", "github.com/kukv/zitadel-tf")
-	for _, ref := range []string{"zitadel-tf", "/ghq/github.com/kukv/zitadel-tf"} {
+	// パスは大文字と小文字、末尾の / が違っても同じリポとして引く
+	for _, ref := range []string{"zitadel-tf", "/ghq/github.com/kukv/zitadel-tf", "/GHQ/github.com/kukv/Zitadel-tf", "/ghq/github.com/kukv/zitadel-tf/"} {
 		c, err := tk.FindCheckout(ref)
 		if err != nil || c.Name.String() != "zitadel-tf" {
 			t.Errorf("FindCheckout(%q) = %s, %v", ref, c.Name, err)
