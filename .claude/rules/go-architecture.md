@@ -87,7 +87,7 @@ wsproto(ソケットの JSON の形と `Call`)← wsapi と ws の MCP サーバ
 | `attention.Tasks` | `infra/filestore`(`Store.Tasks()`) |
 | `app.Publisher` | `desktop.Publisher` と `app/attention`(`attention.Watcher`)。`main.go` が `app.Publishers` で並べて `session.Manager` に渡す |
 
-- 同梱プラグインの設置(`plugin.Install`)、ログインシェルの環境変数の取り込み(`shellenv.Import`)、CLI の版の確認(`claude.CheckVersion`)は起動時に `main.go` が直接呼ぶ。interface は置かない。
+- 同梱プラグインの設置(`plugin.Install`)、ログインシェルの環境変数の取り込み(`shellenv.Import`)、CLI の版の確認(`claude.CheckVersion`)、使えるコマンドの一覧の取得(`Adapter.ProbeCommands`。取れた一覧は `Store.Commands()` に最後の一覧として残す)は起動時に `main.go` が直接呼ぶ。interface は置かない。
 - ログは `slog` の既定の出力に書く。`main.go` が起動の最初に、標準エラーと `~/Library/Logs/tsumugi/tsumugi.log`(`logfile.Open`)の両方へ出るようにする。`hook` と `mcp` は別のプロセスで、このファイルには書かない。
 - JSON の形(非公開の `xxxRow`)は `infra/filestore` に閉じ込め、読むときに `NewXxx` / `ParseXxx` で検証してドメインの型に戻す。`app` / `desktop` に `xxxRow` を出さない。
 - ディレクトリの操作(存在確認・削除)は `app` で `os` を直接呼ばず、`Dirs` を通す。
