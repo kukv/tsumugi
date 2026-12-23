@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { Inbox, PanelLeft, SquarePen, SquareTerminal } from "lucide-react";
+import { Inbox, PanelLeft, Settings, SquarePen } from "lucide-react";
 import { BarButton } from "./BarButton";
 
 const meta: Meta<typeof BarButton> = { title: "ui/BarButton", component: BarButton };
@@ -13,7 +13,7 @@ export const 状態: StoryObj<typeof BarButton> = {
       <BarButton icon={Inbox} label="返事待ち" badge={2} />
       <BarButton icon={Inbox} label="返事待ち" badge={12} />
       <BarButton icon={SquarePen} label="新しいタスク" />
-      <BarButton icon={SquareTerminal} label="ターミナルで開く" disabled />
+      <BarButton icon={Settings} label="設定" disabled />
     </div>
   ),
 };

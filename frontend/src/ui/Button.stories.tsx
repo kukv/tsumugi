@@ -3,7 +3,7 @@ import { Button } from "./Button";
 
 const variants = [
   ["primary", "送信"],
-  ["secondary", "ターミナルで開く"],
+  ["secondary", "差分を見る"],
   ["ghost", "キャンセル"],
   ["danger", "タスクを閉じる"],
 ] as const;

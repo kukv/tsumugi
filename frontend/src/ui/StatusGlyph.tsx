@@ -1,4 +1,4 @@
-import { Circle, CircleMinus, LoaderCircle, type LucideIcon, Network, SquareTerminal } from "lucide-react";
+import { Circle, CircleMinus, LoaderCircle, type LucideIcon, Network } from "lucide-react";
 import { cx } from "./cx";
 
 // エージェントの状態(AgentView.status)の印。色だけでなく形でも分ける。文言は隣に置く側が出すので、印は読み上げない
@@ -6,7 +6,6 @@ const icons: Record<string, { icon: LucideIcon; className: string; strokeWidth: 
   starting: { icon: LoaderCircle, className: "text-working motion-safe:animate-spin", strokeWidth: 2.4 },
   working: { icon: LoaderCircle, className: "text-working motion-safe:animate-spin", strokeWidth: 2.4 },
   stopped: { icon: CircleMinus, className: "text-idle", strokeWidth: 2 },
-  terminal: { icon: SquareTerminal, className: "text-ink-sub", strokeWidth: 2 },
 };
 // 待機中と、知らない値
 const idle = { icon: Circle, className: "text-idle", strokeWidth: 2 };

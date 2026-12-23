@@ -7,7 +7,6 @@ const labels: Record<string, string> = {
   working: "作業中",
   waiting: "返事待ち",
   stopped: "停止中",
-  terminal: "ターミナルで操作中",
 };
 
 export function statusLabel(status: string): string {

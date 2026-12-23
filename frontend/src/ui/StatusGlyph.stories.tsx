@@ -11,7 +11,6 @@ const statuses = [
   ["working", "作業中"],
   ["waiting", "返事待ち"],
   ["stopped", "停止中"],
-  ["terminal", "ターミナルで操作中"],
 ] as const;
 
 export const エージェント: StoryObj<typeof StatusGlyph> = {
