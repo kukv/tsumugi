@@ -2,6 +2,7 @@
 package workspace
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strings"
@@ -32,10 +33,13 @@ type Workspace struct {
 	Repos []repo.Path
 }
 
-// Open は Repos の重複を除き、文字列順に並べたワークスペースを返す。
+// Open は Repos の重複(大文字と小文字を区別しない)を除き、文字列順に並べたワークスペースを返す。
 func Open(name Name, dir fspath.Abs, repos []repo.Path) Workspace {
 	sorted := slices.Clone(repos)
-	slices.SortFunc(sorted, func(a, b repo.Path) int { return strings.Compare(a.String(), b.String()) })
-	sorted = slices.CompactFunc(sorted, func(a, b repo.Path) bool { return a == b })
+	// Equal でまとめるので、大文字と小文字を区別せずに並べ、同じものを隣に寄せる
+	slices.SortFunc(sorted, func(a, b repo.Path) int {
+		return cmp.Or(strings.Compare(strings.ToLower(a.String()), strings.ToLower(b.String())), strings.Compare(a.String(), b.String()))
+	})
+	sorted = slices.CompactFunc(sorted, func(a, b repo.Path) bool { return a.Equal(b) })
 	return Workspace{Name: name, Dir: dir, Repos: sorted}
 }

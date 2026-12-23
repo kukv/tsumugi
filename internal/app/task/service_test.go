@@ -61,7 +61,7 @@ func newEnv(t *testing.T) *env {
 		in: apptask.CreateInput{
 			Workspace: wsName,
 			Name:      must(task.NewName("fix-login")),
-			Repos:     choices("github.com/kukv/tsumugi"),
+			Repos:     choices("/ghq/github.com/kukv/tsumugi"),
 		},
 	}
 	e.deps = apptask.Deps{
@@ -133,7 +133,7 @@ func TestCreateSoloStartsWithoutBranch(t *testing.T) {
 
 func TestCreateOrchestrated(t *testing.T) {
 	e := newEnv(t)
-	e.in.Repos = choices("github.com/kukv/br-cluster", "github.com/kukv/structure")
+	e.in.Repos = choices("/ghq/github.com/kukv/br-cluster", "/ghq/github.com/kukv/structure")
 
 	got, err := e.svc.Create(context.Background(), e.in)
 	if err != nil {
@@ -176,7 +176,7 @@ func TestCreateNoRepos(t *testing.T) {
 
 func TestCreateFetchFailureListsRepos(t *testing.T) {
 	e := newEnv(t)
-	e.in.Repos = choices("github.com/kukv/br-cluster", "github.com/kukv/structure", "github.com/kukv/tsumugi")
+	e.in.Repos = choices("/ghq/github.com/kukv/br-cluster", "/ghq/github.com/kukv/structure", "/ghq/github.com/kukv/tsumugi")
 	failing := []fspath.Abs{abs("/ghq/github.com/kukv/br-cluster"), abs("/ghq/github.com/kukv/tsumugi")}
 	e.git.Fail = func(c tasktest.Call) error {
 		if c.Method == "Fetch" && slices.Contains(failing, c.RepoDir) {
@@ -194,7 +194,7 @@ func TestCreateFetchFailureListsRepos(t *testing.T) {
 		t.Fatalf("repos = %v causes = %v", ff.Repos, ff.Causes)
 	}
 	// 理由が分かるよう、リポごとに git の失敗の文を添える
-	if want := "次のリポジトリを取得できませんでした: github.com/kukv/br-cluster（network）, github.com/kukv/tsumugi（network）"; err.Error() != want {
+	if want := "次のリポジトリを取得できませんでした: /ghq/github.com/kukv/br-cluster（network）, /ghq/github.com/kukv/tsumugi（network）"; err.Error() != want {
 		t.Fatalf("message = %q, want %q", err.Error(), want)
 	}
 	// 失敗したリポを全部集めてから返し、何も作らない
@@ -219,7 +219,7 @@ func TestCreateFetchCancelled(t *testing.T) {
 
 func TestCreateNeedBaseNamesRepo(t *testing.T) {
 	e := newEnv(t)
-	e.in.Repos = choices("github.com/kukv/br-cluster", "github.com/kukv/structure")
+	e.in.Repos = choices("/ghq/github.com/kukv/br-cluster", "/ghq/github.com/kukv/structure")
 	e.git.Remote = []branch.Name{must(branch.NewName("develop"))}
 	e.git.Fail = func(c tasktest.Call) error {
 		if c.Method == "DefaultBranch" && c.RepoDir.String() == "/ghq/github.com/kukv/structure" {
@@ -236,7 +236,7 @@ func TestCreateNeedBaseNamesRepo(t *testing.T) {
 	if nb.Repo != e.in.Repos[1].Repo || !slices.Equal(nb.Candidates, e.git.Remote) {
 		t.Fatalf("need base = %+v", nb)
 	}
-	if !strings.Contains(err.Error(), "github.com/kukv/structure") {
+	if !strings.Contains(err.Error(), "/ghq/github.com/kukv/structure") {
 		t.Fatalf("message = %q", err.Error())
 	}
 	if slices.Contains(e.git.Methods(), "AddDetachedWorktree") || len(e.tasks.Items) != 0 {
@@ -246,7 +246,7 @@ func TestCreateNeedBaseNamesRepo(t *testing.T) {
 
 func TestCreateCleansUpOnSecondWorktreeFailure(t *testing.T) {
 	e := newEnv(t)
-	e.in.Repos = choices("github.com/kukv/br-cluster", "github.com/kukv/structure")
+	e.in.Repos = choices("/ghq/github.com/kukv/br-cluster", "/ghq/github.com/kukv/structure")
 	boom := errors.New("worktree add failed")
 	e.git.Fail = func(c tasktest.Call) error {
 		if c.Method == "AddDetachedWorktree" && c.RepoDir.String() == "/ghq/github.com/kukv/structure" {
@@ -271,7 +271,7 @@ func TestCreateCleansUpOnSecondWorktreeFailure(t *testing.T) {
 
 func TestCreateOrchestratedSaveFailure(t *testing.T) {
 	e := newEnv(t)
-	e.in.Repos = choices("github.com/kukv/br-cluster", "github.com/kukv/structure")
+	e.in.Repos = choices("/ghq/github.com/kukv/br-cluster", "/ghq/github.com/kukv/structure")
 	boom := errors.New("save failed")
 	e.tasks.SaveErr = boom
 
@@ -304,8 +304,8 @@ func TestCreateNameWithSlash(t *testing.T) {
 // タスク名はブランチ名と別なので、同じ名前のブランチがあっても作れる。
 func TestCreateIgnoresSameNamedBranch(t *testing.T) {
 	for name, repos := range map[string][]apptask.RepoChoice{
-		"ソロ":          choices("github.com/kukv/tsumugi"),
-		"オーケストレーターあり": choices("github.com/kukv/tsumugi", "github.com/kukv/structure"),
+		"ソロ":          choices("/ghq/github.com/kukv/tsumugi"),
+		"オーケストレーターあり": choices("/ghq/github.com/kukv/tsumugi", "/ghq/github.com/kukv/structure"),
 	} {
 		t.Run(name, func(t *testing.T) {
 			e := newEnv(t)

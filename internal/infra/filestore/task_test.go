@@ -54,11 +54,11 @@ func newOrchestratedTask(t *testing.T) task.Task {
 	dir := task.DirFor(ws, name)
 	cs := []task.Checkout{
 		{
-			Name: agentName(t, "tsumugi"), Repo: repoPath(t, "github.com/kukv/tsumugi"), RepoDir: abs(t, "/g/tsumugi"),
+			Name: agentName(t, "tsumugi"), Repo: repoPath(t, "/ghq/github.com/kukv/tsumugi"), RepoDir: abs(t, "/g/tsumugi"),
 			Worktree: dir.Join("tsumugi"), Base: branchName(t, "main"),
 		},
 		{
-			Name: agentName(t, "structure"), Repo: repoPath(t, "github.com/kukv/structure"), RepoDir: abs(t, "/g/structure"),
+			Name: agentName(t, "structure"), Repo: repoPath(t, "/ghq/github.com/kukv/structure"), RepoDir: abs(t, "/g/structure"),
 			Worktree: dir.Join("structure"), Base: branchName(t, "develop"),
 		},
 	}
@@ -341,7 +341,7 @@ func TestLegacyTaskBranch(t *testing.T) {
 			`"orchestrator":{"id":"019b4a10-0000-7000-8000-000000000003","role":"orchestrator","name":"orchestrator","worktree":"/ws/alpha/tasks/fix-login"},` +
 			`"agents":[` + agents + `]}]}`)
 	}
-	worker := `{"id":"019b4a10-0000-7000-8000-000000000002","name":"app","repo":"github.com/example/app","repoDir":"/ghq/github.com/example/app",` +
+	worker := `{"id":"019b4a10-0000-7000-8000-000000000002","name":"app","repo":"/ghq/github.com/example/app","repoDir":"/ghq/github.com/example/app",` +
 		`"worktree":"/ws/alpha/tasks/fix-login/app","branch":"fix/login-2","base":"main"}`
 	tests := map[string]struct {
 		state []byte

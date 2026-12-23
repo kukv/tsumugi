@@ -140,12 +140,12 @@ func TestServiceWarningsReturnsACopy(t *testing.T) {
 }
 
 func TestServiceGhqRepos(t *testing.T) {
-	s, _ := newService(t, nil, nil, []repo.Path{must(repo.NewPath("github.com/kukv/tsumugi")), must(repo.NewPath("github.com/kukv/structure"))})
+	s, _ := newService(t, nil, nil, []repo.Path{must(repo.NewPath("/ghq/github.com/kukv/tsumugi")), must(repo.NewPath("/ghq/github.com/kukv/structure"))})
 	got, err := s.GhqRepos()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"github.com/kukv/tsumugi", "github.com/kukv/structure"}; !slices.Equal(got, want) {
+	if want := []string{"/ghq/github.com/kukv/tsumugi", "/ghq/github.com/kukv/structure"}; !slices.Equal(got, want) {
 		t.Fatalf("repos = %v, want %v", got, want)
 	}
 }
@@ -190,7 +190,7 @@ func TestServiceCloseWorkspaceRejectsInvalidName(t *testing.T) {
 // 画面から来た文字列が値オブジェクトにならないときは、app を呼ぶ前に入力の誤りとして返す
 func TestServiceRejectsInvalidInput(t *testing.T) {
 	s, wsRepo := newService(t, nil, nil, nil)
-	valid := CreateTaskInput{Workspace: "alpha", Name: "feature/login", Repos: []RepoInput{{Repo: "github.com/kukv/tsumugi"}, {Repo: "github.com/kukv/structure"}}}
+	valid := CreateTaskInput{Workspace: "alpha", Name: "feature/login", Repos: []RepoInput{{Repo: "/ghq/github.com/kukv/tsumugi"}, {Repo: "/ghq/github.com/kukv/structure"}}}
 	// withRepo は 2 つ目のリポを差し替える(先頭だけでなく、どの項目も確かめることを示す)
 	withRepo := func(in CreateTaskInput, r RepoInput) CreateTaskInput {
 		in.Repos = []RepoInput{in.Repos[0], r}
@@ -210,7 +210,7 @@ func TestServiceRejectsInvalidInput(t *testing.T) {
 		{"CreateTask のタスク名", func() error { _, err := s.CreateTask(withName(valid, "a\nb")); return err }},
 		{"CreateTask の空のリポ", func() error { _, err := s.CreateTask(withRepo(valid, RepoInput{Repo: ""})); return err }},
 		{"CreateTask の形の悪い元のブランチ", func() error {
-			_, err := s.CreateTask(withRepo(valid, RepoInput{Repo: "github.com/kukv/structure", Base: "a..b"}))
+			_, err := s.CreateTask(withRepo(valid, RepoInput{Repo: "/ghq/github.com/kukv/structure", Base: "a..b"}))
 			return err
 		}},
 		{"Timeline", func() error { _, err := s.Timeline("x"); return err }},
@@ -237,8 +237,8 @@ func TestServiceRejectsInvalidInput(t *testing.T) {
 
 func TestCreateInput(t *testing.T) {
 	in := CreateTaskInput{Workspace: "alpha", Name: "ログインの callback URL を揃える", Repos: []RepoInput{
-		{Repo: "github.com/kukv/tsumugi"},
-		{Repo: "github.com/kukv/structure", Base: "develop"},
+		{Repo: "/ghq/github.com/kukv/tsumugi"},
+		{Repo: "/ghq/github.com/kukv/structure", Base: "develop"},
 	}}
 	got, err := createInput(in)
 	if err != nil {
@@ -247,10 +247,10 @@ func TestCreateInput(t *testing.T) {
 	if got.Workspace.String() != "alpha" || got.Name.String() != "ログインの callback URL を揃える" || len(got.Repos) != 2 {
 		t.Fatalf("input = %+v", got)
 	}
-	if got.Repos[0].Repo.String() != "github.com/kukv/tsumugi" || !got.Repos[0].Base.IsZero() {
+	if got.Repos[0].Repo.String() != "/ghq/github.com/kukv/tsumugi" || !got.Repos[0].Base.IsZero() {
 		t.Errorf("repos[0] = %+v, want tsumugi with zero base (デフォルトブランチを使う)", got.Repos[0])
 	}
-	if got.Repos[1].Repo.String() != "github.com/kukv/structure" || got.Repos[1].Base.String() != "develop" {
+	if got.Repos[1].Repo.String() != "/ghq/github.com/kukv/structure" || got.Repos[1].Base.String() != "develop" {
 		t.Errorf("repos[1] = %+v, want structure on develop", got.Repos[1])
 	}
 }
@@ -263,8 +263,8 @@ func TestServiceCreateTaskSendsFirstMessage(t *testing.T) {
 		repos   []RepoInput
 		wantCwd string
 	}{
-		{"ソロ", []RepoInput{{Repo: "github.com/kukv/tsumugi"}}, "/ws/alpha/tasks/feature-login/tsumugi"},
-		{"オーケストレーターのいるタスク", []RepoInput{{Repo: "github.com/kukv/tsumugi"}, {Repo: "github.com/kukv/structure"}}, "/ws/alpha/tasks/feature-login"},
+		{"ソロ", []RepoInput{{Repo: "/ghq/github.com/kukv/tsumugi"}}, "/ws/alpha/tasks/feature-login/tsumugi"},
+		{"オーケストレーターのいるタスク", []RepoInput{{Repo: "/ghq/github.com/kukv/tsumugi"}, {Repo: "/ghq/github.com/kukv/structure"}}, "/ws/alpha/tasks/feature-login"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -296,7 +296,7 @@ func promoteEnv(t *testing.T) (*env, task.Task) {
 
 // 昇格すると、オーケストレーターが先頭に付き、元のエージェントが配下に残る。足すリポは 0 個でもよい
 func TestPromoteTask(t *testing.T) {
-	for _, repos := range [][]RepoInput{{{Repo: "github.com/kukv/br-cluster"}}, nil} {
+	for _, repos := range [][]RepoInput{{{Repo: "/ghq/github.com/kukv/br-cluster"}}, nil} {
 		e, tk := promoteEnv(t)
 		res, err := e.s.PromoteTask(PromoteTaskInput{TaskID: tk.ID.String(), Repos: repos, FirstMessage: " 続けて\n"})
 		if err != nil {
@@ -350,7 +350,7 @@ func TestPromoteTaskErrors(t *testing.T) {
 func TestPromoteTaskWarning(t *testing.T) {
 	e, tk := promoteEnv(t)
 	e.tl.FailAppend(errors.New("書けません"))
-	res, err := e.s.PromoteTask(PromoteTaskInput{TaskID: tk.ID.String(), Repos: []RepoInput{{Repo: "github.com/kukv/br-cluster"}}})
+	res, err := e.s.PromoteTask(PromoteTaskInput{TaskID: tk.ID.String(), Repos: []RepoInput{{Repo: "/ghq/github.com/kukv/br-cluster"}}})
 	if err != nil {
 		t.Fatalf("err = %v, want nil", err)
 	}

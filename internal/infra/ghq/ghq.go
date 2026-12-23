@@ -37,14 +37,14 @@ func (Ghq) Root(ctx context.Context) (fspath.Abs, error) {
 }
 
 func (Ghq) List(ctx context.Context) ([]repo.Path, error) {
-	out, err := run(ctx, "list")
+	out, err := run(ctx, "list", "--full-path")
 	if err != nil {
 		return nil, err
 	}
 	return parseList(out), nil
 }
 
-// parseList は repo.NewPath に通らない行を飛ばす。
+// parseList は本体の絶対パスの行を読み、repo.NewPath に通らない行を飛ばす。
 func parseList(out string) []repo.Path {
 	paths := []repo.Path{}
 	for _, line := range strings.Split(out, "\n") {

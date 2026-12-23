@@ -85,7 +85,12 @@ func TestScanWorkspaces(t *testing.T) {
 		byName[w.Name.String()] = w
 	}
 	w := byName["work"]
-	if len(w.Repos) != 2 || w.Repos[0].String() != "github.com/o/a" || w.Repos[1].String() != "github.com/o/b" {
+	realA, err := filepath.EvalSymlinks(filepath.Join(realGhq, "github.com", "o", "a"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	realB := filepath.Join(filepath.Dir(realA), "b")
+	if len(w.Repos) != 2 || w.Repos[0].String() != realA || w.Repos[1].String() != realB {
 		t.Fatalf("repos: %v", w.Repos)
 	}
 	if w.Dir.String() != ws {

@@ -178,7 +178,7 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (task.Task, error)
 func (s *Service) pick(ctx context.Context, repos []RepoChoice) ([]task.Pick, error) {
 	picks := make([]task.Pick, 0, len(repos))
 	for _, c := range repos {
-		picks = append(picks, task.Pick{Repo: c.Repo, RepoDir: s.d.GhqRoot.Join(c.Repo.String()), Base: c.Base})
+		picks = append(picks, task.Pick{Repo: c.Repo, RepoDir: c.Repo.Dir(), Base: c.Base})
 	}
 	if err := s.fetchAll(ctx, picks); err != nil {
 		return nil, err

@@ -85,7 +85,7 @@ func scanRepos(dir fspath.Abs, ghqReal string) ([]repo.Path, error) {
 		if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 			continue
 		}
-		if p, err := repo.NewPath(filepath.ToSlash(rel)); err == nil {
+		if p, err := repo.NewPath(realPath); err == nil {
 			repos = append(repos, p)
 		}
 	}

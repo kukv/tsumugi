@@ -48,7 +48,7 @@ func newEnvOn(b branch.Name) *env {
 		git:          &outcometest.Git{Log: log, Diff: outcome.Changes{Commits: 2}, Subjects: []string{"fix: a", "test: b"}},
 		github:       &outcometest.GitHub{Log: log},
 		orchestrator: agent.NewOrchestrator(agent.NewID(), taskDir),
-		agent: agent.New(agent.NewID(), must(agent.NewName("br-cluster")), must(repo.NewPath("github.com/kukv/br-cluster")),
+		agent: agent.New(agent.NewID(), must(agent.NewName("br-cluster")), must(repo.NewPath("/ghq/github.com/kukv/br-cluster")),
 			must(fspath.NewAbs("/ghq/github.com/kukv/br-cluster")), taskDir.Join("br-cluster"),
 			b, must(branch.NewName("main"))),
 	}

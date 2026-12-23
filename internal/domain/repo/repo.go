@@ -1,33 +1,39 @@
-// Package repo は ghq のフルパスで表すリポジトリの値オブジェクトを定義する。
+// Package repo は本体の絶対パスで表すリポジトリの値オブジェクトを定義する。
 package repo
 
 import (
 	"fmt"
+	"path/filepath"
 	"strings"
 
 	"github.com/kukv/tsumugi/internal/domain"
+	"github.com/kukv/tsumugi/internal/domain/fspath"
 )
 
-// Path は "<host>/<owner>/<name>" の形のリポジトリのパス。
+// Path はリポジトリの本体の絶対パス。ゼロ値は「リポジトリ無し」。
 type Path struct {
-	host, owner, name string
+	dir fspath.Abs
 }
 
-// NewPath は 3 つの部分それぞれが [A-Za-z0-9._-]+ で、"." と ".." でないことを確かめる。
+// NewPath は絶対パスで、フォルダ名が [A-Za-z0-9._-]+ であることを確かめる。
+// フォルダ名は worktree のディレクトリ名とエージェント名になるので、エージェント名と同じ規則にする。
 func NewPath(raw string) (Path, error) {
-	parts := strings.Split(raw, "/")
-	if len(parts) != 3 {
-		return Path{}, fmt.Errorf("%w: リポジトリは <host>/<owner>/<name> の形で指定してください: %q", domain.ErrValidation, raw)
+	dir, err := fspath.NewAbs(raw)
+	if err != nil {
+		return Path{}, fmt.Errorf("%w: リポジトリは絶対パスで指定してください: %q", domain.ErrValidation, raw)
 	}
-	for _, p := range parts {
-		if !validPart(p) {
-			return Path{}, fmt.Errorf("%w: リポジトリのパスが正しくありません: %q", domain.ErrValidation, raw)
-		}
-	}
-	return Path{host: parts[0], owner: parts[1], name: parts[2]}, nil
+	return FromDir(dir)
 }
 
-func validPart(s string) bool {
+// FromDir は dir をリポジトリの本体とみなす。規則は NewPath と同じ。
+func FromDir(dir fspath.Abs) (Path, error) {
+	if dir.IsZero() || !validName(filepath.Base(dir.String())) {
+		return Path{}, fmt.Errorf("%w: リポジトリのフォルダ名に使えない文字があります: %q", domain.ErrValidation, dir.String())
+	}
+	return Path{dir: dir}, nil
+}
+
+func validName(s string) bool {
 	if s == "" || s == "." || s == ".." {
 		return false
 	}
@@ -41,9 +47,33 @@ func validPart(s string) bool {
 	return true
 }
 
-func (p Path) String() string { return p.host + "/" + p.owner + "/" + p.name }
+// Dir は本体のディレクトリ。
+func (p Path) Dir() fspath.Abs { return p.dir }
 
-// Name はリポジトリ名(worktree のディレクトリ名とエージェント名になる)。
-func (p Path) Name() string { return p.name }
+// String は本体の絶対パス。
+func (p Path) String() string { return p.dir.String() }
 
-func (p Path) Owner() string { return p.owner }
+// Name はフォルダ名(worktree のディレクトリ名とエージェント名になる)。
+func (p Path) Name() string { return filepath.Base(p.dir.String()) }
+
+// Parent は親フォルダ名。名前がぶつかったときの付け直しに使う。
+func (p Path) Parent() string { return filepath.Base(filepath.Dir(p.dir.String())) }
+
+// Equal は同じリポジトリかを返す。
+// macOS の APFS と Windows の NTFS は大文字と小文字を区別しないので、区別せずに比べる。
+func (p Path) Equal(o Path) bool { return strings.EqualFold(p.dir.String(), o.dir.String()) }
+
+func (p Path) IsZero() bool { return p.dir.IsZero() }
+
+// Label は画面に出す見出し。p を含む最初の置き場所のフォルダ名 + 相対パス(区切りは OS の区切り文字)を返す。
+// どの置き場所にも入らなければ絶対パスそのものを返す。
+func Label(p Path, roots []fspath.Abs) string {
+	for _, root := range roots {
+		rel, err := filepath.Rel(root.String(), p.String())
+		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			continue
+		}
+		return filepath.Join(filepath.Base(root.String()), rel)
+	}
+	return p.String()
+}

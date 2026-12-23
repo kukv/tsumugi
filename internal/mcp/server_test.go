@@ -277,7 +277,7 @@ func lsMember(t *testing.T, name, owner string, st agent.Status) orchestration.M
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := repo.NewPath("github.com/" + owner + "/" + name)
+	r, err := repo.NewPath("/ghq/github.com/" + owner + "/" + name)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -91,14 +91,14 @@ func TestTreeView(t *testing.T) {
 	if len(got) != 2 || got[0].Name != "alpha" || got[1].Name != "beta" {
 		t.Fatalf("tree = %+v", got)
 	}
-	if len(got[0].Tasks) != 1 || len(got[0].Repos) != 1 || got[0].Repos[0] != "github.com/kukv/tsumugi" {
+	if len(got[0].Tasks) != 1 || len(got[0].Repos) != 1 || got[0].Repos[0] != "/ghq/github.com/kukv/tsumugi" {
 		t.Fatalf("alpha = %+v", got[0])
 	}
 	tv := got[0].Tasks[0]
 	if tv.ID != tk.ID.String() || tv.Name != "feature/login" || tv.Workspace != "alpha" || !tv.Solo || len(tv.Agents) != 1 {
 		t.Errorf("task = %+v", tv)
 	}
-	want := AgentView{ID: a.ID.String(), Role: "agent", Name: "tsumugi", Repo: "github.com/kukv/tsumugi", Branch: "feature/login", Worktree: "/ws/alpha/tasks/feature-login/tsumugi", Status: "waiting"}
+	want := AgentView{ID: a.ID.String(), Role: "agent", Name: "tsumugi", Repo: "/ghq/github.com/kukv/tsumugi", Branch: "feature/login", Worktree: "/ws/alpha/tasks/feature-login/tsumugi", Status: "waiting"}
 	if tv.Agents[0] != want {
 		t.Errorf("agent = %+v, want %+v", tv.Agents[0], want)
 	}
@@ -181,7 +181,7 @@ func TestTreeViewPutsOrchestratorFirst(t *testing.T) {
 	if got.Agents[0] != wantOrchestrator {
 		t.Errorf("agents[0] = %+v, want %+v", got.Agents[0], wantOrchestrator)
 	}
-	if ag := got.Agents[1]; ag.ID != a.ID.String() || ag.Role != "agent" || ag.Repo != "github.com/kukv/br-cluster" {
+	if ag := got.Agents[1]; ag.ID != a.ID.String() || ag.Role != "agent" || ag.Repo != "/ghq/github.com/kukv/br-cluster" {
 		t.Errorf("agents[1] = %+v, want br-cluster", ag)
 	}
 	if ag := got.Agents[2]; ag.Name != "br-cluster-2" || ag.Role != "agent" {

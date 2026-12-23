@@ -9,7 +9,7 @@
       "name": "alpha",
       "dir": "/ws/alpha",
       "repos": [
-        "github.com/example/app"
+        "/ghq/github.com/example/app"
       ]
     }
   ],
@@ -24,7 +24,7 @@
         {
           "id": "019b4a10-0000-7000-8000-000000000002",
           "name": "app",
-          "repo": "github.com/example/app",
+          "repo": "/ghq/github.com/example/app",
           "repoDir": "/ghq/github.com/example/app",
           "worktree": "/ws/alpha/tasks/fix-login/app",
           "branch": "fix/login",

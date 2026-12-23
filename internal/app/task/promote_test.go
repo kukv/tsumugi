@@ -51,7 +51,7 @@ func TestPromote(t *testing.T) {
 	e := newEnv(t)
 	tk := branchedTask(t, e)
 
-	got, err := e.svc.Promote(context.Background(), promoteInput(tk.ID, "github.com/kukv/br-cluster"))
+	got, err := e.svc.Promote(context.Background(), promoteInput(tk.ID, "/ghq/github.com/kukv/br-cluster"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,7 +121,7 @@ func TestPromoteTwiceConflicts(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		_, err := e.svc.Promote(context.Background(), promoteInput(tk.ID, "github.com/kukv/br-cluster"))
+		_, err := e.svc.Promote(context.Background(), promoteInput(tk.ID, "/ghq/github.com/kukv/br-cluster"))
 		if !errors.Is(err, domain.ErrConflict) || !strings.Contains(err.Error(), "もうオーケストレーターがいます") {
 			t.Fatalf("err = %v", err)
 		}
@@ -159,7 +159,7 @@ func TestPromoteTwiceConflicts(t *testing.T) {
 			return nil
 		}
 
-		_, err := e.svc.Promote(ctx, promoteInput(tk.ID, "github.com/kukv/br-cluster"))
+		_, err := e.svc.Promote(ctx, promoteInput(tk.ID, "/ghq/github.com/kukv/br-cluster"))
 		if !errors.Is(err, domain.ErrConflict) {
 			t.Fatalf("err = %v", err)
 		}
@@ -209,7 +209,7 @@ func TestPromoteRollbackKeepsSoloWorktree(t *testing.T) {
 			return nil
 		}
 
-		_, err := e.svc.Promote(context.Background(), promoteInput(tk.ID, "github.com/kukv/br-cluster", "github.com/kukv/structure"))
+		_, err := e.svc.Promote(context.Background(), promoteInput(tk.ID, "/ghq/github.com/kukv/br-cluster", "/ghq/github.com/kukv/structure"))
 		if !errors.Is(err, boom) {
 			t.Fatalf("err = %v", err)
 		}
@@ -225,7 +225,7 @@ func TestPromoteRollbackKeepsSoloWorktree(t *testing.T) {
 
 		// 残ったディレクトリに断られず、やり直せば昇格できる
 		failing = false
-		if _, err := e.svc.Promote(context.Background(), promoteInput(tk.ID, "github.com/kukv/br-cluster", "github.com/kukv/structure")); err != nil {
+		if _, err := e.svc.Promote(context.Background(), promoteInput(tk.ID, "/ghq/github.com/kukv/br-cluster", "/ghq/github.com/kukv/structure")); err != nil {
 			t.Fatal(err)
 		}
 	})
@@ -235,7 +235,7 @@ func TestPromoteRollbackKeepsSoloWorktree(t *testing.T) {
 		tk := branchedTask(t, e)
 		e.tasks.UpdateErr = errors.New("update failed")
 
-		_, err := e.svc.Promote(context.Background(), promoteInput(tk.ID, "github.com/kukv/br-cluster", "github.com/kukv/structure"))
+		_, err := e.svc.Promote(context.Background(), promoteInput(tk.ID, "/ghq/github.com/kukv/br-cluster", "/ghq/github.com/kukv/structure"))
 		if !errors.Is(err, e.tasks.UpdateErr) {
 			t.Fatalf("err = %v", err)
 		}
@@ -249,7 +249,7 @@ func TestPromoteRollbackKeepsSoloWorktree(t *testing.T) {
 
 		// 足した分を片づけたので、やり直せば同じ置き場所で昇格できる
 		e.tasks.UpdateErr = nil
-		got, err := e.svc.Promote(context.Background(), promoteInput(tk.ID, "github.com/kukv/br-cluster", "github.com/kukv/structure"))
+		got, err := e.svc.Promote(context.Background(), promoteInput(tk.ID, "/ghq/github.com/kukv/br-cluster", "/ghq/github.com/kukv/structure"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -260,7 +260,7 @@ func TestPromoteRollbackKeepsSoloWorktree(t *testing.T) {
 }
 
 func TestPromotePickErrors(t *testing.T) {
-	added := []string{"github.com/kukv/br-cluster", "github.com/kukv/structure"}
+	added := []string{"/ghq/github.com/kukv/br-cluster", "/ghq/github.com/kukv/structure"}
 	cases := []struct {
 		name  string
 		setup func(e *env)
@@ -292,7 +292,7 @@ func TestPromotePickErrors(t *testing.T) {
 				e.git.Branches[tasktest.Ref{RepoDir: abs("/ghq/github.com/kukv/structure"), Branch: fixLogin}] = true
 			},
 			check: func(t *testing.T, err error) {
-				if !errors.Is(err, domain.ErrConflict) || !strings.Contains(err.Error(), "github.com/kukv/structure") {
+				if !errors.Is(err, domain.ErrConflict) || !strings.Contains(err.Error(), "/ghq/github.com/kukv/structure") {
 					t.Fatalf("err = %v", err)
 				}
 			},
@@ -344,7 +344,7 @@ func TestPromoteUndecidedSkipsBranchCheck(t *testing.T) {
 	tk := unbranchedSolo(t, e)
 	e.git.Branches[tasktest.Ref{RepoDir: abs(brClusterRepoDir), Branch: fixLogin}] = true
 
-	got, err := e.svc.Promote(context.Background(), promoteInput(tk.ID, "github.com/kukv/br-cluster"))
+	got, err := e.svc.Promote(context.Background(), promoteInput(tk.ID, "/ghq/github.com/kukv/br-cluster"))
 	if err != nil || !got.IsOrchestrated() {
 		t.Fatalf("got = %+v, err = %v", got, err)
 	}
@@ -381,7 +381,7 @@ func TestPromoteChecksBranchDecidedDuringFetch(t *testing.T) {
 		return nil
 	}
 
-	_, err := e.svc.Promote(ctx, promoteInput(tk.ID, "github.com/kukv/br-cluster"))
+	_, err := e.svc.Promote(ctx, promoteInput(tk.ID, "/ghq/github.com/kukv/br-cluster"))
 	want := "同じ名前のブランチが " + brClusterRepoDir + " にすでにあります: align-url"
 	if !errors.Is(err, domain.ErrConflict) || !strings.HasSuffix(err.Error(), want) {
 		t.Fatalf("err = %v", err)

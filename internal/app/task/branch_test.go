@@ -31,7 +31,7 @@ func unbranchedSolo(t *testing.T, e *env) task.Task {
 	if err := e.git.AddDetachedWorktree(ctx, abs(soloRepoDir), abs(soloWorktree), main); err != nil {
 		t.Fatal(err)
 	}
-	a := agent.New(agent.NewID(), must(agent.NewName("tsumugi")), must(repo.NewPath("github.com/kukv/tsumugi")),
+	a := agent.New(agent.NewID(), must(agent.NewName("tsumugi")), must(repo.NewPath("/ghq/github.com/kukv/tsumugi")),
 		abs(soloRepoDir), abs(soloWorktree), branch.Name{}, main)
 	tk := task.CreateSolo(task.NewID(), workspace.Open(e.in.Workspace, abs("/ws/alpha"), nil), e.in.Name, a)
 	if err := e.tasks.Save(ctx, tk); err != nil {
@@ -44,7 +44,7 @@ func unbranchedSolo(t *testing.T, e *env) task.Task {
 // promotedUndecided は、ブランチの無いソロに br-cluster を足して昇格したタスク(名前はまだ決まっていない)を返す。
 func promotedUndecided(t *testing.T, e *env) task.Task {
 	t.Helper()
-	tk, err := e.svc.Promote(context.Background(), promoteInput(unbranchedSolo(t, e).ID, "github.com/kukv/br-cluster"))
+	tk, err := e.svc.Promote(context.Background(), promoteInput(unbranchedSolo(t, e).ID, "/ghq/github.com/kukv/br-cluster"))
 	if err != nil {
 		t.Fatal(err)
 	}

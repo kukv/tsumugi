@@ -92,7 +92,7 @@ func TestMarshalErrorMessagesAreJapanese(t *testing.T) {
 }
 
 func TestMarshalErrorFetchFailed(t *testing.T) {
-	a, b := must(repo.NewPath("github.com/kukv/br-cluster")), must(repo.NewPath("github.com/bright-room/zitadel-tf"))
+	a, b := must(repo.NewPath("/ghq/github.com/kukv/br-cluster")), must(repo.NewPath("/ghq/github.com/bright-room/zitadel-tf"))
 	err := fmt.Errorf("作れません: %w", &apptask.FetchFailedError{Repos: []repo.Path{a, b}, Causes: []error{errors.New("timeout"), errors.New("denied")}})
 	var got struct {
 		Code    string   `json:"code"`
@@ -106,7 +106,7 @@ func TestMarshalErrorFetchFailed(t *testing.T) {
 	if got.Code != "fetch_failed" {
 		t.Errorf("code = %q, want fetch_failed", got.Code)
 	}
-	if want := []string{"github.com/kukv/br-cluster", "github.com/bright-room/zitadel-tf"}; !slices.Equal(got.Repos, want) {
+	if want := []string{"/ghq/github.com/kukv/br-cluster", "/ghq/github.com/bright-room/zitadel-tf"}; !slices.Equal(got.Repos, want) {
 		t.Errorf("repos = %v, want %v", got.Repos, want)
 	}
 	// 理由は repos と同じ順。画面は文を読み解かずにリポごとの理由を出す
@@ -127,7 +127,7 @@ func TestMarshalErrorFetchFailedReasonsNotNull(t *testing.T) {
 }
 
 func TestMarshalErrorNeedBaseCarriesRepo(t *testing.T) {
-	r := must(repo.NewPath("github.com/kukv/br-cluster"))
+	r := must(repo.NewPath("/ghq/github.com/kukv/br-cluster"))
 	var got struct {
 		Code string `json:"code"`
 		Repo string `json:"repo"`
@@ -135,7 +135,7 @@ func TestMarshalErrorNeedBaseCarriesRepo(t *testing.T) {
 	if err := json.Unmarshal(MarshalError(&apptask.NeedBaseError{Repo: r}), &got); err != nil {
 		t.Fatal(err)
 	}
-	if got.Code != "need_base" || got.Repo != "github.com/kukv/br-cluster" {
+	if got.Code != "need_base" || got.Repo != "/ghq/github.com/kukv/br-cluster" {
 		t.Fatalf("got %+v, want need_base for br-cluster", got)
 	}
 }

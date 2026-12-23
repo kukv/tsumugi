@@ -18,7 +18,7 @@ import (
 
 func appRepo(t *testing.T) repo.Path {
 	t.Helper()
-	r, err := repo.NewPath("github.com/example/app")
+	r, err := repo.NewPath("/ghq/github.com/example/app")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +74,7 @@ func TestPullRequests(t *testing.T) {
 		t.Errorf("PullRequests = %+v, want %+v", got, want)
 	}
 	wantArgs := []string{
-		"pr", "list", "-R", "github.com/example/app", "--head", "fix-login", "--state", "all", "--limit", "30",
+		"pr", "list", "-R", "/ghq/github.com/example/app", "--head", "fix-login", "--state", "all", "--limit", "30",
 		"--json", "number,url,title,state,isDraft,reviewDecision,isCrossRepository,createdAt,statusCheckRollup",
 	}
 	if !slices.Equal(args, wantArgs) {
@@ -175,7 +175,7 @@ func TestCreatePullRequest(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []string{
-		"pr", "create", "-R", "github.com/example/app", "--head", "fix-login", "--base", "main",
+		"pr", "create", "-R", "/ghq/github.com/example/app", "--head", "fix-login", "--base", "main",
 		"--title", "fix: 直す", "--body", "",
 	}
 	if !slices.Equal(args, want) {

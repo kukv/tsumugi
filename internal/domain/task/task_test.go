@@ -28,7 +28,7 @@ func newAgent(t *testing.T, name string) agent.Agent {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := repo.NewPath("github.com/kukv/" + name)
+	r, err := repo.NewPath("/ghq/" + name)
 	if err != nil {
 		t.Fatal(err)
 	}
