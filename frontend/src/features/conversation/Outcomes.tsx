@@ -84,8 +84,9 @@ function OutcomeRow({ agent }: { agent: AgentView }) {
     select: ({ state }) => ({ pending: state.status === "pending", error: state.error }),
   }).slice(-1);
   const name = agentLabel(agent);
-  // 「PR が無い」という前の値が残っていても、いま調べられていなければ作らせない
-  const canCreate = pullRequest.isSuccess && !pullRequest.data.exists && changes.data?.canOpenPullRequest;
+  // 「PR が無い」という前の値が残っていても、いま調べられていなければ作らせない。GitHub のリポジトリでなければ作れない
+  const canCreate =
+    pullRequest.isSuccess && !pullRequest.data.exists && !pullRequest.data.notHosted && changes.data?.canOpenPullRequest;
   return (
     <li className="shrink-0 rounded-card bg-surface-2 p-1">
       <div className="flex flex-col gap-0.5 px-2 py-1.5">
@@ -101,6 +102,9 @@ function OutcomeRow({ agent }: { agent: AgentView }) {
         {changesError && <p className="m-0 text-2xs text-danger">差分を読めません</p>}
       </div>
       {pullRequest.data?.exists && <PullRequestButton pr={pullRequest.data} />}
+      {pullRequest.data?.notHosted && (
+        <p className="m-0 px-2 pb-1.5 text-2xs text-ink-sub">GitHub のリポジトリではないため、PR は表示しません</p>
+      )}
       {canCreate && (
         <div className="px-2 pt-0.5 pb-2">
           <Button

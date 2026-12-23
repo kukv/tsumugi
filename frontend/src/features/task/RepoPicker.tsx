@@ -14,10 +14,22 @@ import type { useRepoSelection } from "./useRepoSelection";
 // need_base で聞かれたリポの、元にするブランチの候補(無ければ書いてもらう)と選んだもの
 export type BaseChoice = { candidates: string[]; base: string };
 
+// リポジトリの一覧。選んだ値(本体の絶対パス)から見出しを引くのにも使う
+function useRepos() {
+  const { api } = useApp();
+  return useQuery({ queryKey: ["repos"], queryFn: () => api.repos() });
+}
+
+// 本体の絶対パスの見出し。一覧に無ければパスのまま
+function useRepoLabel(): (path: string) => string {
+  const repos = useRepos();
+  return (path) => repos.data?.find((r) => r.path === path)?.label ?? path;
+}
+
 type Props = {
   // 探す欄の名前
   label: string;
-  // 探しても出さないリポジトリ
+  // 探しても出さないリポジトリ(本体の絶対パス)
   exclude: string[];
   selection: ReturnType<typeof useRepoSelection>;
   // need_base で聞かれているとき。そのリポジトリの行に理由を出す
@@ -27,10 +39,11 @@ type Props = {
   searchRef: RefObject<HTMLInputElement>;
 };
 
-// リポジトリを選ぶ。ghq が持つものから探し、選んだ一覧(need_base のブランチつき)を探す欄の上に置く
+// リポジトリを選ぶ。置き場所の下で見つかったものから見出しで探し、選んだ一覧(need_base のブランチつき)を探す欄の上に置く。
+// 選んだ値は本体の絶対パス。選べないものは理由つきで並べる
 export function RepoPicker({ label, exclude, selection, needBase, disabled, searchRef }: Props) {
-  const { api } = useApp();
-  const repos = useQuery({ queryKey: ["ghq-repos"], queryFn: () => api.ghqRepos() });
+  const repos = useRepos();
+  const labelOf = useRepoLabel();
   const { selected, bases, toggle, chooseBase } = selection;
   const removeRepo = (repo: string) => {
     // 一覧が消えるので、ボタンが消える前に探す欄へ移す。ほかの行が残るときは一覧が次の行へ移す
@@ -41,7 +54,9 @@ export function RepoPicker({ label, exclude, selection, needBase, disabled, sear
     <SearchList
       label={label}
       placeholder={selected.length === 0 ? "名前で探す" : "ほかのリポジトリも足す"}
-      options={(repos.data ?? []).filter((r) => !exclude.includes(r))}
+      options={(repos.data ?? [])
+        .filter((r) => !exclude.includes(r.path))
+        .map((r) => ({ value: r.path, label: r.label, problem: r.problem }))}
       selected={selected}
       onToggle={toggle}
       loading={repos.isPending}
@@ -54,12 +69,12 @@ export function RepoPicker({ label, exclude, selection, needBase, disabled, sear
           label="選んだリポジトリ"
           items={selected.map((repo) => ({
             value: repo,
-            label: repo,
-            content: <RepoName repo={repo} />,
+            label: labelOf(repo),
+            content: <RepoName label={labelOf(repo)} />,
             detail: bases[repo] && (
               <BaseChoiceField
                 choice={bases[repo]}
-                error={needBase?.repo === repo ? needBase.message : undefined}
+                error={needBase?.repoPath === repo ? needBase.message : undefined}
                 onChange={(base) => chooseBase(repo, base)}
                 disabled={disabled}
               />
@@ -73,7 +88,7 @@ export function RepoPicker({ label, exclude, selection, needBase, disabled, sear
   );
 }
 
-// fetch_failed で取得できなかったリポを、理由つきで並べる。取得できたリポが残るなら、外して作り直すボタンを出す
+// fetch_failed で取得できなかったリポ(本体の絶対パス)を、見出しと理由つきで並べる。取得できたリポが残るなら、外して作り直すボタンを出す
 export function FetchFailedBanner({
   error,
   retryLabel,
@@ -85,6 +100,7 @@ export function FetchFailedBanner({
   canRetry: boolean;
   onRetry?: () => void;
 }) {
+  const labelOf = useRepoLabel();
   return (
     <div role="alert">
       <Banner
@@ -101,7 +117,7 @@ export function FetchFailedBanner({
         <ul role="list" className="m-0 list-none p-0">
           {error.repos.map((repo, i) => (
             <li key={repo} className="break-words">
-              {error.reasons[i] ? `${repo}（${error.reasons[i]}）` : repo}
+              {error.reasons[i] ? `${labelOf(repo)}（${error.reasons[i]}）` : labelOf(repo)}
             </li>
           ))}
         </ul>

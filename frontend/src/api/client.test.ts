@@ -13,8 +13,9 @@ vi.mock("../../bindings/github.com/kukv/tsumugi/internal/desktop", () => ({
     CheckClose: vi.fn(),
     CloseWorkspace: vi.fn(),
     CreateTask: vi.fn(),
-    GhqRepos: vi.fn(),
     PromoteTask: vi.fn(),
+    Repos: vi.fn(),
+    Settings: vi.fn(),
     Timeline: vi.fn(),
     Tree: vi.fn(),
     Warnings: vi.fn(),
@@ -29,7 +30,7 @@ function rejected(cause: unknown): Error {
 const input = {
   workspace: "home-lab",
   name: "fix-login",
-  repos: [{ repo: "github.com/kukv/tsumugi", base: "" }],
+  repos: [{ repo: "/Users/me/ghq/github.com/kukv/tsumugi", base: "" }],
   firstMessage: "",
 };
 
@@ -56,26 +57,33 @@ describe("createApi", () => {
   it("need_base のリポと fetch_failed のリポを ApiError に持たせる", async () => {
     vi.mocked(Service.CreateTask)
       .mockRejectedValueOnce(
-        rejected({ code: "need_base", message: "選んでください", repo: "github.com/kukv/tsumugi", candidates: [] }),
+        rejected({
+          code: "need_base",
+          message: "選んでください",
+          repo: "ghq/github.com/kukv/tsumugi",
+          repoPath: "/Users/me/ghq/github.com/kukv/tsumugi",
+          candidates: [],
+        }),
       )
       .mockRejectedValueOnce(
         rejected({
           code: "fetch_failed",
           message: "取得できませんでした",
-          repos: ["github.com/kukv/a", 1, "github.com/kukv/b"],
+          repos: ["/Users/me/src/a", 1, "/Users/me/src/b"],
           reasons: ["timeout", "denied"],
         }),
       );
     const api = createApi();
 
     const needBase = (await api.createTask(input).catch((e: unknown) => e)) as ApiError;
-    expect(needBase.repo).toBe("github.com/kukv/tsumugi");
+    expect(needBase.repo).toBe("ghq/github.com/kukv/tsumugi");
+    expect(needBase.repoPath).toBe("/Users/me/ghq/github.com/kukv/tsumugi");
     expect(needBase.repos).toEqual([]);
     expect(needBase.reasons).toEqual([]);
     const fetchFailed = (await api.createTask(input).catch((e: unknown) => e)) as ApiError;
     expect(fetchFailed.code).toBe("fetch_failed");
     // 文字列でないものは捨てる(candidates と同じ)
-    expect(fetchFailed.repos).toEqual(["github.com/kukv/a", "github.com/kukv/b"]);
+    expect(fetchFailed.repos).toEqual(["/Users/me/src/a", "/Users/me/src/b"]);
     expect(fetchFailed.reasons).toEqual(["timeout", "denied"]);
     expect(fetchFailed.repo).toBe("");
   });
@@ -116,6 +124,7 @@ describe("createApi", () => {
       expect((error as ApiError).code).toBe("internal");
       expect((error as ApiError).candidates).toEqual([]);
       expect((error as ApiError).repo).toBe("");
+      expect((error as ApiError).repoPath).toBe("");
       expect((error as ApiError).repos).toEqual([]);
       expect((error as ApiError).reasons).toEqual([]);
       // Go のエラー文(パス)を画面に出さない
@@ -128,14 +137,14 @@ describe("createApi", () => {
   it("一覧が null で届いても [] にする", async () => {
     vi.mocked(Service.Tree).mockResolvedValue(null);
     vi.mocked(Service.Warnings).mockResolvedValue(null);
-    vi.mocked(Service.GhqRepos).mockResolvedValue(null);
+    vi.mocked(Service.Repos).mockResolvedValue(null);
     vi.mocked(Service.Timeline).mockResolvedValue(null);
     vi.mocked(Service.CheckClose).mockResolvedValue(null);
     const api = createApi();
 
     expect(await api.tree()).toEqual([]);
     expect(await api.warnings()).toEqual([]);
-    expect(await api.ghqRepos()).toEqual([]);
+    expect(await api.repos()).toEqual([]);
     expect(await api.timeline("a1")).toEqual([]);
     expect(await api.checkClose("t1")).toEqual([]);
   });
@@ -144,7 +153,7 @@ describe("createApi", () => {
     const task = { id: "t1", name: "fix-login", title: "fix-login", workspace: "home-lab", solo: true, agents: null };
     vi.mocked(Service.Tree).mockResolvedValue([
       { name: "home-lab", repos: null, tasks: [task] },
-      { name: "empty", repos: ["github.com/kukv/tsumugi"], tasks: null },
+      { name: "empty", repos: ["/Users/me/ghq/github.com/kukv/tsumugi"], tasks: null },
     ]);
     vi.mocked(Service.CreateTask).mockResolvedValue(task);
     vi.mocked(Service.Timeline).mockResolvedValue([
@@ -167,19 +176,27 @@ describe("createApi", () => {
       },
     ]);
     vi.mocked(Service.CheckClose).mockResolvedValue([{ agent: "a", worktree: "/w", uncommitted: null, unpushed: 1 }]);
+    vi.mocked(Service.Settings).mockResolvedValue({
+      terminalCommand: "",
+      defaultTerminalCommand: "",
+      repoRoots: null,
+      workspaceRoot: "",
+      ready: false,
+    });
     const api = createApi();
 
     const tree = await api.tree();
     expect(tree[0].repos).toEqual([]);
     expect(tree[0].tasks[0].agents).toEqual([]);
     expect(tree[1].tasks).toEqual([]);
-    expect(tree[1].repos).toEqual(["github.com/kukv/tsumugi"]);
+    expect(tree[1].repos).toEqual(["/Users/me/ghq/github.com/kukv/tsumugi"]);
     expect((await api.createTask(input)).agents).toEqual([]);
     const timeline = await api.timeline("a1");
     expect(timeline[0].tools).toEqual([]);
     expect(timeline[0].questions).toEqual([]);
     expect(timeline[1].questions[0].options).toEqual([]);
     expect((await api.checkClose("t1"))[0].uncommitted).toEqual([]);
+    expect((await api.settings()).repoRoots).toEqual([]);
   });
 });
 

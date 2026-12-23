@@ -1,12 +1,19 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
 import { userEvent, within } from "storybook/test";
-import { SearchList } from "./SearchList";
+import { type SearchOption, SearchList } from "./SearchList";
 
-const repos = ["github.com/kukv/br-cluster", "github.com/kukv/tsumugi", "github.com/kukv/zitadel-tf"];
+const option = (label: string, problem = ""): SearchOption => ({ value: `/Users/me/${label}`, label, problem });
+
+const repos = [
+  option("ghq/github.com/kukv/br-cluster"),
+  option("ghq/github.com/kukv/tsumugi"),
+  option("ghq/github.com/kukv/zitadel-tf"),
+  option("src/scratch", "origin がありません"),
+];
 
 type Demo = {
-  options?: string[];
+  options?: SearchOption[];
   initial?: string[];
   loading?: boolean;
   error?: string;
@@ -15,7 +22,7 @@ type Demo = {
 
 // 選んだものを持って置く
 function Harness({ options = repos, initial = [], loading = false, error, disabled }: Demo) {
-  const [selected, setSelected] = useState(initial);
+  const [selected, setSelected] = useState<string[]>(initial);
   return (
     <div className="w-[420px]">
       <SearchList
@@ -43,11 +50,14 @@ const search = (text: string): Story["play"] => async ({ canvasElement }) => {
 
 export const 通常: Story = {};
 
-export const 結果あり: Story = { args: { initial: [repos[1]] }, play: search("kukv") };
+export const 結果あり: Story = { args: { initial: [repos[1].value] }, play: search("kukv") };
+
+// 選べないものは理由を添えて並べ、押しても選ばない
+export const 選べないものがある: Story = { play: search("s") };
 
 // 並べるのは 20 件まで。ほかにもあることを下に出す
 export const 上限を超える: Story = {
-  args: { options: Array.from({ length: 21 }, (_, i) => `github.com/kukv/repo-${i + 1}`) },
+  args: { options: Array.from({ length: 21 }, (_, i) => option(`ghq/github.com/kukv/repo-${i + 1}`)) },
   play: search("repo"),
 };
 

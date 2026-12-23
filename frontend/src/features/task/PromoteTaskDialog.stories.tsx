@@ -1,8 +1,8 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { screen, userEvent, within } from "storybook/test";
-import { ApiError } from "../../api/client";
+import { ApiError, type RepoOptionView } from "../../api/client";
 import { failing, pending } from "../../testing/fakeApi";
-import { sampleTask } from "../../testing/samples";
+import { sampleRepos, sampleTask } from "../../testing/samples";
 import { withApi } from "../../testing/StoryProviders";
 import { PromoteTaskDialog } from "./PromoteTaskDialog";
 
@@ -15,14 +15,14 @@ export default meta;
 
 type Story = StoryObj<typeof PromoteTaskDialog>;
 
-const cluster = "github.com/kukv/br-cluster";
+const [cluster] = sampleRepos;
 
 // 足すリポジトリを探して選ぶ。submit なら「追加する」も押す(ダイアログは body に出るので screen から探す)
-async function fill({ repos = [cluster], submit = false }: { repos?: string[]; submit?: boolean }) {
+async function fill({ repos = [cluster], submit = false }: { repos?: RepoOptionView[]; submit?: boolean }) {
   const dialog = within(await screen.findByRole("dialog", { name: "エージェントを追加" }));
   for (const repo of repos) {
-    await userEvent.type(dialog.getByRole("textbox", { name: "足すリポジトリ（任意）" }), repo);
-    await userEvent.click(await dialog.findByRole("button", { name: repo }));
+    await userEvent.type(dialog.getByRole("textbox", { name: "足すリポジトリ（任意）" }), repo.name);
+    await userEvent.click(await dialog.findByRole("button", { name: repo.label }));
   }
   if (submit) await userEvent.click(dialog.getByRole("button", { name: "追加する" }));
 }
@@ -30,9 +30,9 @@ async function fill({ repos = [cluster], submit = false }: { repos?: string[]; s
 // 今のリポジトリ(zitadel-tf)は検索に出ない。何も選ばずに追加すると、今のリポジトリだけでオーケストレーターを付ける
 export const 初め: Story = { decorators: [withApi()] };
 
-// ghq にリポジトリが無い
+// 置き場所の下にリポジトリが無い
 export const 空: Story = {
-  decorators: [withApi({ ghqRepos: async () => [] })],
+  decorators: [withApi({ repos: async () => [] })],
   play: async () => {
     const dialog = within(await screen.findByRole("dialog", { name: "エージェントを追加" }));
     await userEvent.type(dialog.getByRole("textbox", { name: "足すリポジトリ（任意）" }), "kukv");
@@ -40,7 +40,7 @@ export const 空: Story = {
 };
 
 export const 読み込み失敗: Story = {
-  decorators: [withApi({ ghqRepos: failing })],
+  decorators: [withApi({ repos: failing })],
   play: async () => {
     const dialog = within(await screen.findByRole("dialog", { name: "エージェントを追加" }));
     await userEvent.type(dialog.getByRole("textbox", { name: "足すリポジトリ（任意）" }), "kukv");
@@ -58,8 +58,9 @@ export const ブランチを聞かれた: Story = {
     withApi({
       promoteTask: () =>
         Promise.reject(
-          new ApiError("need_base", `${cluster} のデフォルトブランチを選んでください`, {
-            repo: cluster,
+          new ApiError("need_base", `${cluster.label} のデフォルトブランチを選んでください`, {
+            repo: cluster.label,
+            repoPath: cluster.path,
             candidates: ["main", "develop"],
           }),
         ),
@@ -76,8 +77,8 @@ export const 取得できなかった: Story = {
         Promise.reject(
           new ApiError(
             "fetch_failed",
-            `次のリポジトリを取得できませんでした: ${cluster}（ssh: Could not resolve hostname github.com）`,
-            { repos: [cluster], reasons: ["ssh: Could not resolve hostname github.com"] },
+            `次のリポジトリを取得できませんでした: ${cluster.path}（ssh: Could not resolve hostname github.com）`,
+            { repos: [cluster.path], reasons: ["ssh: Could not resolve hostname github.com"] },
           ),
         ),
     }),

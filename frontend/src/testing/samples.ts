@@ -4,6 +4,7 @@ import type {
   ChangesView,
   ItemView,
   PullRequestView,
+  RepoOptionView,
   SettingsView,
   TaskView,
   ToolView,
@@ -16,7 +17,8 @@ export const sampleAgent: AgentView = {
   id: "00000000-0000-4000-8000-000000000201",
   role: "agent",
   name: "zitadel-tf",
-  repo: "github.com/kukv/zitadel-tf",
+  repo: "ghq/github.com/kukv/zitadel-tf",
+  repoPath: "/Users/me/ghq/github.com/kukv/zitadel-tf",
   branch: "fix-zitadel-login",
   worktree: "/Users/me/dev/workspaces/home-lab/tasks/fix-zitadel-login/zitadel-tf",
   status: "waiting",
@@ -44,6 +46,7 @@ export const sampleOrchestratedTask: TaskView = {
       role: "orchestrator",
       name: "orchestrator",
       repo: "",
+      repoPath: "",
       branch: "",
       worktree: "/Users/me/dev/workspaces/home-lab/tasks/unify-login",
       status: "working",
@@ -63,7 +66,8 @@ const renovateTask: TaskView = {
       id: "00000000-0000-4000-8000-000000000202",
       role: "agent",
       name: "br-cluster",
-      repo: "github.com/kukv/br-cluster",
+      repo: "ghq/github.com/kukv/br-cluster",
+      repoPath: "/Users/me/ghq/github.com/kukv/br-cluster",
       branch: "add-renovate",
       worktree: "/Users/me/dev/workspaces/home-lab/tasks/add-renovate/br-cluster",
       status: "working",
@@ -82,7 +86,8 @@ const loginTask: TaskView = {
       id: "00000000-0000-4000-8000-000000000203",
       role: "agent",
       name: "relaydesk",
-      repo: "github.com/kukv/relaydesk",
+      repo: "ghq/github.com/kukv/relaydesk",
+      repoPath: "/Users/me/ghq/github.com/kukv/relaydesk",
       branch: "feat/login",
       worktree: "/Users/me/dev/workspaces/task-mgmt/tasks/feat-login/relaydesk",
       status: "stopped",
@@ -96,6 +101,7 @@ export const sampleOrchestrator: AgentView = {
   role: "orchestrator",
   name: "orchestrator",
   repo: "",
+  repoPath: "",
   branch: "",
   worktree: "/Users/me/dev/workspaces/home-lab/tasks/unify-callback",
   status: "working",
@@ -105,7 +111,8 @@ export const sampleTeamAgent: AgentView = {
   id: "00000000-0000-4000-8000-000000000206",
   role: "agent",
   name: "br-cluster",
-  repo: "github.com/kukv/br-cluster",
+  repo: "ghq/github.com/kukv/br-cluster",
+  repoPath: "/Users/me/ghq/github.com/kukv/br-cluster",
   branch: "unify-callback",
   worktree: "/Users/me/dev/workspaces/home-lab/tasks/unify-callback/br-cluster",
   status: "waiting",
@@ -124,7 +131,8 @@ export const sampleTeamTask: TaskView = {
       id: "00000000-0000-4000-8000-000000000207",
       role: "agent",
       name: "zitadel-tf",
-      repo: "github.com/kukv/zitadel-tf",
+      repo: "ghq/github.com/kukv/zitadel-tf",
+      repoPath: "/Users/me/ghq/github.com/kukv/zitadel-tf",
       branch: "unify-callback",
       worktree: "/Users/me/dev/workspaces/home-lab/tasks/unify-callback/zitadel-tf",
       status: "idle",
@@ -138,6 +146,7 @@ export const sampleChanges: ChangesView = { files: 3, added: 120, deleted: 8, un
 // レビューと CI を待っている PR
 export const samplePullRequest: PullRequestView = {
   exists: true,
+  notHosted: false,
   number: 42,
   url: "https://github.com/example/app/pull/42",
   title: "コールバックを /auth/callback に揃える",
@@ -149,6 +158,7 @@ export const samplePullRequest: PullRequestView = {
 // PR が無いとき(Go はほかの項目を空にする)
 export const sampleNoPullRequest: PullRequestView = {
   exists: false,
+  notHosted: false,
   number: 0,
   url: "",
   title: "",
@@ -157,15 +167,18 @@ export const sampleNoPullRequest: PullRequestView = {
   ci: "",
 };
 
+// GitHub のリポジトリではないとき(PR は調べない)
+export const sampleNotHostedPullRequest: PullRequestView = { ...sampleNoPullRequest, notHosted: true };
+
 export const sampleTree: WorkspaceView[] = [
   {
     name: "home-lab",
-    repos: ["github.com/kukv/zitadel-tf", "github.com/kukv/br-cluster"],
+    repos: ["/Users/me/ghq/github.com/kukv/zitadel-tf", "/Users/me/ghq/github.com/kukv/br-cluster"],
     tasks: [sampleTask, sampleTeamTask, renovateTask],
   },
   {
     name: "task-mgmt",
-    repos: ["github.com/kukv/relaydesk"],
+    repos: ["/Users/me/ghq/github.com/kukv/relaydesk"],
     tasks: [loginTask],
   },
 ];
@@ -177,11 +190,20 @@ export const sampleManyWorkspaces: WorkspaceView[] = [
   ...["dotfiles", "blog", "infra", "sandbox", "notes"].map((name) => ({ name, repos: [], tasks: [] })),
 ];
 
-export const sampleGhqRepos: string[] = [
-  "github.com/kukv/br-cluster",
-  "github.com/kukv/relaydesk",
-  "github.com/kukv/tsumugi",
-  "github.com/kukv/zitadel-tf",
+// リポジトリの置き場所(/Users/me/ghq と /Users/me/src)の下で見つかったもの。Go と同じく置き場所の順のあと、相対パスの順
+function repoOption(root: string, rel: string, problem = ""): RepoOptionView {
+  const name = rel.split("/").pop() ?? rel;
+  return { path: `/Users/me/${root}/${rel}`, name, label: `${root}/${rel}`, problem };
+}
+
+export const sampleRepos: RepoOptionView[] = [
+  repoOption("ghq", "github.com/kukv/br-cluster"),
+  repoOption("ghq", "github.com/kukv/relaydesk"),
+  repoOption("ghq", "github.com/kukv/tsumugi"),
+  repoOption("ghq", "github.com/kukv/zitadel-tf"),
+  // 選べないもの。理由を添えて並べる
+  repoOption("src", "scratch", "origin がありません"),
+  repoOption("src", "メモ", "フォルダ名に使えない文字があります"),
 ];
 
 // Go と同じく古い順。プロセスが止まって無効になった許可確認とエラーのあと、再開して
@@ -546,7 +568,13 @@ export const sampleBlockers: BlockerView[] = [
 export const sampleSettings: SettingsView = {
   terminalCommand: "open -a Terminal {script}",
   defaultTerminalCommand: "open -a Terminal {script}",
+  repoRoots: ["/Users/me/ghq", "/Users/me/src"],
+  workspaceRoot: "/Users/me/dev/workspaces",
+  ready: true,
 };
+
+// 置き場所がまだ決まっていない(初回の設定画面を出す)
+export const sampleUnreadySettings: SettingsView = { ...sampleSettings, repoRoots: [], workspaceRoot: "", ready: false };
 
 // main.go が起動時に集める警告と同じ形の文
 export const sampleWarnings: string[] = ["動作を確認した Claude Code は 2.1.353 です（いまは 2.1.400）。動きが違うかもしれません。"];
@@ -594,6 +622,7 @@ export const samplePromotedTask: TaskView = {
       role: "orchestrator",
       name: "orchestrator",
       repo: "",
+      repoPath: "",
       branch: "",
       worktree: "/Users/me/dev/workspaces/home-lab/tasks/fix-zitadel-login",
       status: "working",

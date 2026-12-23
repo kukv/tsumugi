@@ -8,10 +8,13 @@ export type ToolView = Gen.ToolView;
 export type OptionView = Gen.OptionView;
 export type CreateTaskInput = Gen.CreateTaskInput;
 export type PromoteTaskInput = Gen.PromoteTaskInput;
-export type SettingsView = Gen.SettingsView;
+export type SettingsView = Omit<Gen.SettingsView, "repoRoots"> & { repoRoots: string[] };
 export type WorkspaceClosedView = Gen.WorkspaceClosedView;
 export type ChangesView = Gen.ChangesView;
 export type PullRequestView = Gen.PullRequestView;
+export type RepoOptionView = Gen.RepoOptionView;
+export type LocationView = Gen.LocationView;
+export type LocationsInput = Omit<Gen.LocationsInput, "repoRoots"> & { repoRoots: string[] };
 export type TaskView = Omit<Gen.TaskView, "agents"> & { agents: AgentView[] };
 export type WorkspaceView = Omit<Gen.WorkspaceView, "repos" | "tasks"> & { repos: string[]; tasks: TaskView[] };
 export type QuestionView = Omit<Gen.QuestionView, "options"> & { options: OptionView[] };
@@ -23,35 +26,39 @@ export type PromoteResult = Omit<Gen.PromoteResultView, "task"> & { task: TaskVi
 
 const internalMessage = "予期しないエラーが起きました";
 
-// code ごとに添えられる値。need_base は repo と candidates、fetch_failed は repos と reasons
+// code ごとに添えられる値。need_base は repo・repoPath と candidates、fetch_failed は repos と reasons
 type ApiErrorDetails = {
-  // need_base: ブランチを選ぶリポ
+  // need_base: ブランチを選ぶリポの見出し(画面に出す)
   repo?: string;
+  // need_base: ブランチを選ぶリポの本体の絶対パス(選んだリポと突き合わせる)
+  repoPath?: string;
   // need_base: 元にするブランチの候補
   candidates?: string[];
-  // fetch_failed: 取得できなかったリポ
+  // fetch_failed: 取得できなかったリポの本体の絶対パス
   repos?: string[];
   // fetch_failed: repos と同じ順の、取得できなかった理由
   reasons?: string[];
   cause?: unknown;
 };
 
-// Go の MarshalError が返した { code, message, repo?, candidates?, repos?, reasons? } を持つエラー。
+// Go の MarshalError が返した { code, message, repo?, repoPath?, candidates?, repos?, reasons? } を持つエラー。
 // 無い値は "" と [] にそろえる。cause は調べるときのために元の拒否の値を持つ(画面には出さない)
 export class ApiError extends Error {
   readonly code: string;
   readonly repo: string;
+  readonly repoPath: string;
   readonly candidates: string[];
   readonly repos: string[];
   readonly reasons: string[];
   // lib が ES2020 なので Error の cause が型に無い。自分で持つ
   readonly cause?: unknown;
 
-  constructor(code: string, message: string, { repo = "", candidates = [], repos = [], reasons = [], cause }: ApiErrorDetails = {}) {
+  constructor(code: string, message: string, { repo = "", repoPath = "", candidates = [], repos = [], reasons = [], cause }: ApiErrorDetails = {}) {
     super(message);
     this.name = "ApiError";
     this.code = code;
     this.repo = repo;
+    this.repoPath = repoPath;
     this.candidates = candidates;
     this.repos = repos;
     this.reasons = reasons;
@@ -67,7 +74,8 @@ export function errorMessage(e: unknown): string {
 export interface Api {
   tree(): Promise<WorkspaceView[]>;
   warnings(): Promise<string[]>;
-  ghqRepos(): Promise<string[]>;
+  // リポジトリの置き場所の下で見つかったリポジトリ。選べないものも problem に理由を入れて返す
+  repos(): Promise<RepoOptionView[]>;
   createWorkspace(name: string): Promise<void>;
   createTask(input: CreateTaskInput): Promise<TaskView>;
   // ソロのタスクにオーケストレーターを付ける。エラーは createTask と同じ(need_base・fetch_failed など)
@@ -94,7 +102,16 @@ export interface Api {
   // removeDir のとき、中がリンクだけのディレクトリを消す。ほかのファイルがあれば残し、dirKept と dir で知らせる
   closeWorkspace(name: string, removeDir: boolean): Promise<WorkspaceClosedView>;
   settings(): Promise<SettingsView>;
+  // ターミナルのコマンドだけを保存する。置き場所は saveLocations で保存する
   saveSettings(input: SettingsView): Promise<void>;
+  // 置き場所を保存し、まだなら既存のワークスペースを取り込む(取り込みに失敗しても、もう一度呼べる)
+  saveLocations(input: LocationsInput): Promise<void>;
+  // 置き場所の候補のフォルダがあるかと、その下のリポジトリの数
+  checkLocation(path: string): Promise<LocationView>;
+  // リポジトリの置き場所の候補(ghq root)。分からなければ ""
+  suggestedRepoRoot(): Promise<string>;
+  // OS のダイアログでフォルダを選ばせ、絶対パスを返す。取り消したら ""
+  pickFolder(): Promise<string>;
   // URL を利用者の既定のブラウザで開く(アプリの画面の中では開かない)
   openUrl(url: string): Promise<void>;
 }
@@ -112,6 +129,7 @@ function toApiError(e: unknown): ApiError {
   }
   return new ApiError(cause.code, cause.message, {
     repo: typeof cause.repo === "string" ? cause.repo : "",
+    repoPath: typeof cause.repoPath === "string" ? cause.repoPath : "",
     candidates: strings(cause.candidates),
     repos: strings(cause.repos),
     reasons: strings(cause.reasons),
@@ -162,7 +180,7 @@ export function createApi(): Api {
   return {
     tree: () => list(() => Service.Tree(), workspace),
     warnings: () => list(() => Service.Warnings(), same),
-    ghqRepos: () => list(() => Service.GhqRepos(), same),
+    repos: () => list(() => Service.Repos(), same),
     createWorkspace: (name) => call(() => Service.CreateWorkspace(name)),
     createTask: async (input) => task(await call(() => Service.CreateTask(input))),
     promoteTask: async (input) => {
@@ -185,8 +203,15 @@ export function createApi(): Api {
     closeTask: (taskId) => call(() => Service.CloseTask(taskId)),
     setViewing: (agentId) => call(() => Service.SetViewing(agentId)),
     closeWorkspace: (name, removeDir) => call(() => Service.CloseWorkspace(name, removeDir)),
-    settings: () => call(() => Service.Settings()),
+    settings: async () => {
+      const s = await call(() => Service.Settings());
+      return { ...s, repoRoots: s.repoRoots ?? [] };
+    },
     saveSettings: (input) => call(() => Service.SaveSettings(input)),
+    saveLocations: (input) => call(() => Service.SaveLocations(input)),
+    checkLocation: (path) => call(() => Service.CheckLocation(path)),
+    suggestedRepoRoot: () => call(() => Service.SuggestedRepoRoot()),
+    pickFolder: () => call(() => Service.PickFolder()),
     openUrl: (url) => call(() => Browser.OpenURL(url)),
   };
 }
