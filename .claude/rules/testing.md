@@ -32,7 +32,7 @@ tsumugi のテスト方針。**意味のあるテストだけを書く**。テ�
 ### Go
 
 - 標準の `testing` で書き、エラーは `errors.Is(err, domain.ErrConflict)` で確かめる。アサーションライブラリは入れていない。
-- ファイルを書くテストは `t.TempDir()` の下だけを使う。`~/.claude/`、`~/Library/Application Support/tsumugi/`、利用者のワークスペースの置き場所、利用者のリポジトリの本体の checkout に触れない。
+- ファイルを書くテストは `t.TempDir()` の下だけを使う。`~/.claude/`、アプリの状態の置き場所(`~/Library/Application Support/tsumugi/`、`%AppData%\tsumugi\`)、利用者のワークスペースの置き場所、利用者のリポジトリの本体の checkout に触れない。
 - domain: 外部依存なしの単体テスト。
 - app: `app/<ctx>/<ctx>test`(`workspacetest` / `tasktest` / `sessiontest` / `orchestrationtest` / `outcometest`)のインメモリのフェイクと、イベントを記録する `apptest.Recorder` で組む。手順・エラーの素通し・イベントの順を確かめる(業務規則そのものは domain のテストが担う)。app のテストは実際のファイルを触らない。
 - infra/filestore: `t.TempDir()` に実際のファイルを書いて確かめる(保存し直して読める、途中で切れた行、壊れた行)。

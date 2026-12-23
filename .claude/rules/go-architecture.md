@@ -23,7 +23,7 @@ desktop(Wails のサービス・画面向けの型・エラー変換・Wails の
 app(ユースケース = Service / session.Manager、Repository / 外部境界の interface、Event / Publisher)
   ▲
   │
-infra(filestore = state.json と events/*.jsonl、git = git(デフォルトブランチの問い合わせにだけ gh も使う)、github = origin の判定と gh の PR、ghq = `ghq root` を調べるだけ、reposcan = 置き場所の下のリポジトリを探す、workspacedir、claude = Claude CLI、plugin = 同梱プラグイン、terminal、shellenv = ログインシェルの環境変数、macwindow = 信号ボタンの位置と全画面の帯、logfile = ログのファイル)
+infra(filestore = state.json と events/*.jsonl、git = git(デフォルトブランチの問い合わせにだけ gh も使う)、github = origin の判定と gh の PR、ghq = `ghq root` を調べるだけ、reposcan = 置き場所の下のリポジトリを探す、workspacedir、claude = Claude CLI の起動・停止・起動前の確認、plugin = 同梱プラグイン、terminal、shellenv = ログインシェルの環境変数(Windows では何もしない)、macwindow = 信号ボタンの位置と全画面の帯(macOS だけ)、logfile = ログのファイル)
 
 domain(集約・値オブジェクト・ドメインエラー・フックの判定 guard)← どの層からも参照してよい
 config(OS ごとの場所 = AppSupportDir / LogDir)← main と infra が参照する
@@ -35,11 +35,11 @@ wsproto(ソケットの JSON の形と `Call`)← wsapi と ws の MCP サーバ
 - 依存は `desktop → app ← infra`、`wsapi → app`。`domain` は `domain` 自身と標準ライブラリ・`github.com/google/uuid` 以外を import しない。`app` は `domain` と `app` だけを import する。
 - `app` は `infra` / `desktop` / `config` / `hook` / `mcp` を import しない。`desktop` は `infra` と `config` を import しない(実装を名指しするのは `main.go` だけ)。`infra` は `desktop` と `hook` と `mcp` を import しない。
 - Wails(`github.com/wailsapp/wails`)を import するのは `desktop` と `main.go` だけ。
-- `config` は `domain` の値オブジェクト(`fspath.Abs`)だけを使う葉。OS によって変わる部分(パス、ターミナルで開く、ログインシェル)は `config` と `infra/*` の内側にまとめ、Mac 用だけを作る。
+- `config` は `domain` の値オブジェクト(`fspath.Abs`)だけを使う葉。OS(macOS と Windows)によって変わる部分(パス、プロセスの起動と停止、ターミナルで開く、ログインシェル)は `config` と `infra/*` の内側にまとめ、`xxx_windows.go` と `xxx_unix.go`(先頭に `//go:build !windows`)に分けて、外に見える関数と型を同じにする。`main.go`・`app`・`domain` には `runtime.GOOS` の分岐もビルドタグも置かない。例外は `wsapi` のソケットの権限(`perm_unix.go` / `perm_windows.go`。`wsapi` は `infra` を import しないので、そこに置く)。ガードのパスの書き方は、OS ではなく worktree のパスの形で `domain/guard` が選ぶ。
 - `wsapi` は `desktop` と同じ向きの入口で、`app`・`domain`・`wsproto` だけを import する。1 回の接続で JSON の要求を 1 行読み、`orchestration.Service` を呼び、JSON の応答を 1 行書く。呼び出し元は要求の `agent`(`WS_AGENT_ID`)で名乗り、役割はアプリが自分の記録から引く(`WS_ROLE` を信じない)。エラーは理由を見せるために `err.Error()` をそのまま返す(`ws_msg` の `session.ErrQueued` だけは受け付けたと答え、送り直さないよう `Note` で伝える。宛先がターミナルで操作中の `session.ErrQueuedInTerminal` は、アプリに戻ったときに届くと伝える)。`app` と `infra` は `wsapi` を import しない(`app` は `wsproto` も import しない)。
 - `wsproto` は標準ライブラリだけを import する(`wsapi` と `tsumugi mcp` の両方から使うため)。
 - `hook` は PreToolUse フックとして Claude Code から呼ばれる別の入口。stdin の JSON を `guard.Request` にして `guard.Decide` を呼び、拒否のときだけ stdout に書く。まだブランチが無いかは、アプリにも git にも聞かず、worktree の `HEAD` のファイルを読んで見る(アプリを閉じたままターミナルで続けているときも働くように。読めないときは止めない)。判定そのものは `domain/guard` に置く。`main.go` は引数が `hook` なら Wails の初期化より前に `hook.Run` へ振り分ける。
-- `mcp` は同梱プラグインの `.mcp.json` から `/bin/sh -c 'exec "$TSUMUGI_BIN" mcp'` で起動される MCP サーバー ws の、もう 1 つの別の入口。`wsproto`・`github.com/modelcontextprotocol/go-sdk`・標準ライブラリだけを import する。stdin / stdout で MCP を話し、道具(`ws_msg` / `ws_ls`、`WS_ROLE=orchestrator` のときだけ `ws_spawn`、`WS_ROLE=agent` のときだけ `ws_branch`)の呼び出しを `WS_SOCKET` に `wsproto.Call` で中継する(`WS_AGENT_ID` で名乗る)。判定はアプリ(`wsapi` の先)に任せ、`OK false` は理由を載せたツールのエラー(`isError: true`)にする。stdout は MCP の通信路なので、ログは標準エラーにだけ出す。`main.go` は引数が `mcp` なら Wails の初期化より前に `mcp.Run` へ振り分ける。
+- `mcp` は同梱プラグインの `.mcp.json` から `<実行ファイルの絶対パス> mcp` の形で、シェルを通さず起動される(パスは `plugin.Install` が書き出すときに埋め込む。`hooks.json` の `hook` も同じ) MCP サーバー ws の、もう 1 つの別の入口。`wsproto`・`github.com/modelcontextprotocol/go-sdk`・標準ライブラリだけを import する。stdin / stdout で MCP を話し、道具(`ws_msg` / `ws_ls`、`WS_ROLE=orchestrator` のときだけ `ws_spawn`、`WS_ROLE=agent` のときだけ `ws_branch`)の呼び出しを `WS_SOCKET` に `wsproto.Call` で中継する(`WS_AGENT_ID` で名乗る)。判定はアプリ(`wsapi` の先)に任せ、`OK false` は理由を載せたツールのエラー(`isError: true`)にする。stdout は MCP の通信路なので、ログは標準エラーにだけ出す。`main.go` は引数が `mcp` なら Wails の初期化より前に `mcp.Run` へ振り分ける。
 - 依存方向は `.golangci.yml` の depguard で検査する。層を足す・変えるときは depguard の設定も合わせて直す。
 
 ### Service(`app/<ctx>/service.go`)と Manager(`app/session/manager.go`)
@@ -88,8 +88,10 @@ wsproto(ソケットの JSON の形と `Call`)← wsapi と ws の MCP サーバ
 | `attention.Tasks` | `infra/filestore`(`Store.Tasks()`) |
 | `app.Publisher` | `desktop.Publisher` と `app/attention`(`attention.Watcher`)。`main.go` が `app.Publishers` で並べて `session.Manager` に渡す |
 
-- 同梱プラグインの設置(`plugin.Install`)、ログインシェルの環境変数の取り込み(`shellenv.Import`)、CLI の版の確認(`claude.CheckVersion`)は起動時に `main.go` が直接呼ぶ。interface は置かない。`ghq root`(`ghq.Ghq.Root`。初回の設定画面の候補と、前の版の `state.json` の移行に使うだけで、失敗しても続ける)も `main.go` が直接呼ぶ。`desktop` が置き場所を調べる `reposcan.Scanner.Count` は、`main.go` が関数(`desktop.Deps.CountRepos`)で渡す。
-- ログは `slog` の既定の出力に書く。`main.go` が起動の最初に、標準エラーと `~/Library/Logs/tsumugi/tsumugi.log`(`logfile.Open`)の両方へ出るようにする。`hook` と `mcp` は別のプロセスで、このファイルには書かない。
+- 同梱プラグインの設置(`plugin.Install`)、ログインシェルの環境変数の取り込み(`shellenv.Import`)、CLI の版の確認(`claude.CheckVersion`)は起動時に `main.go` が直接呼ぶ。interface は置かない。エージェントを起動できる最低の版(2.1.295)は、起動時の警告とは別に、`session.Adapter.Prepare` が起動のたびに確かめる。
+- `session.Manager` は、アプリで起動する前と「ターミナルで開く」の前に `session.Adapter.Prepare` を呼ぶ。`Prepare` は OS ごとの指定(Windows では Git Bash の場所と PowerShell の道具の禁止)を足し、`GuardProbe` があれば(エージェントなら)claude の版と、フックが worktree の外への Write を拒否することを確かめる。だめなら `domain.ErrConflict`。
+- `ghq root`(`ghq.Ghq.Root`。初回の設定画面の候補と、前の版の `state.json` の移行に使うだけで、失敗しても続ける)も `main.go` が直接呼ぶ。`desktop` が置き場所を調べる `reposcan.Scanner.Count` は、`main.go` が関数(`desktop.Deps.CountRepos`)で渡す。
+- ログは `slog` の既定の出力に書く。`main.go` が起動の最初に、標準エラーとログのファイル(`config.LogDir` の `tsumugi.log`。macOS は `~/Library/Logs/tsumugi/`、Windows は `%LOCALAPPDATA%\tsumugi\logs\`。`logfile.Open`)の両方へ出るようにする。`hook` と `mcp` は別のプロセスで、このファイルには書かない。
 - JSON の形(非公開の `xxxRow`)は `infra/filestore` に閉じ込め、読むときに `NewXxx` / `ParseXxx` で検証してドメインの型に戻す。`app` / `desktop` に `xxxRow` を出さない。
 - ディレクトリの操作(存在確認・削除)は `app` で `os` を直接呼ばず、`Dirs` を通す。
 - 実装が interface を満たすことは `var _ task.Repository = (*TaskRepository)(nil)` の形で確かめる(`infra/filestore` は実装の隣、それ以外は `main.go` にまとめる)。
@@ -98,7 +100,7 @@ wsproto(ソケットの JSON の形と `Call`)← wsapi と ws の MCP サーバ
 ### 外に触れるときの約束
 
 - `~/.claude/` 以下には書き込まない。同梱プラグインは `--plugin-dir` で、アプリが起動したセッションにだけ渡す。エージェントに `--permission-mode` を渡さない。
-- アプリの状態は `~/Library/Application Support/tsumugi/` に置く。リポの中にアプリ用のファイルを書かない。
+- アプリの状態は `config.AppSupportDir`(macOS は `~/Library/Application Support/tsumugi/`、Windows は `%AppData%\tsumugi\`)に置く。ws のソケット(`ws.sock`。Windows も AF_UNIX)も同じ場所。リポの中にアプリ用のファイルを書かない。
 - リポジトリの本体の checkout は編集しない。読み取り(origin の URL、デフォルトブランチ、ブランチの一覧など)のほかに使うのは `git -C <本体> fetch`、`worktree add` / `worktree remove`、`branch -D` と、タスクを閉じるときに worktree のディレクトリがすでに無い場合だけの `worktree prune`(`.git/worktrees` の登録だけを消し、本体のファイルとブランチには触れない。同じリポの、ほかの消えた worktree の登録も一緒に消える)。
 - エージェントの worktree からは、差分と件名の読み取りのほかに、`ws_branch` が呼ばれたときの `switch -c <ブランチ>`(未コミットの変更は残る。保存に失敗したら、コミットとファイルを動かさずに取り消す)と、`ws_spawn` でエージェントに渡すときの `switch -c <ブランチ>`(使い回したチェックアウトで保存に失敗したら、`switch --detach origin/<base>` で元の形に戻す)と、「PR を作る」が押されたときだけ `push --no-follow-tags -u origin <ブランチ>` を流す(ブランチだけを送り、force しない)。worktree は本体と `.git/config` を共有するので、本体の `.git/config` にブランチの追跡先が書かれる。未コミットの変更は `git --no-optional-locks status` で調べる(くり返し調べるので、ロックを取るとエージェントの `git add` や `git commit` が失敗する)。
 - GitHub に書き込むのは、「PR を作る」が押されたときの push と `gh pr create` だけ。ほかの gh の呼び出し(`gh repo view` / `gh pr list` / `gh auth status`)は読み取るだけ。

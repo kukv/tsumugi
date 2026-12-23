@@ -59,7 +59,8 @@ func worktreeNames(t task.Task) []string {
 
 // Spec はエージェントかオーケストレーターを起動するときの指定を組む。Resume は session.Manager が入れる。
 // socket はアプリの ws のソケットで、同梱プラグインの MCP サーバーが WS_SOCKET として使う。
-// selfBin はこのアプリの実行ファイルで、同梱プラグインのフックが "$TSUMUGI_BIN" hook として呼ぶ。
+// selfBin はこのアプリの実行ファイルで、TSUMUGI_BIN として渡す。同梱プラグインは書き出すときに絶対パスを埋め込むので使わないが、
+// 利用者が書き換えて残した古い hooks.json("$TSUMUGI_BIN" hook)が動き続けるようにする。
 func Spec(t task.Task, a agent.Agent, pluginDir, socket fspath.Abs, selfBin string) session.StartOptions {
 	if a.Role.IsOrchestrator() {
 		allowed, disallowed := orchestratorTools(t)
