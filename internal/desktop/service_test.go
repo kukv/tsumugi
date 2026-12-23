@@ -24,6 +24,7 @@ import (
 	"github.com/kukv/tsumugi/internal/domain/branch"
 	"github.com/kukv/tsumugi/internal/domain/fspath"
 	"github.com/kukv/tsumugi/internal/domain/repo"
+	"github.com/kukv/tsumugi/internal/domain/settings"
 	"github.com/kukv/tsumugi/internal/domain/task"
 	"github.com/kukv/tsumugi/internal/domain/timeline"
 	"github.com/kukv/tsumugi/internal/domain/workspace"
@@ -38,8 +39,9 @@ type env struct {
 	tl     *sessiontest.Timeline
 }
 
-func newEnv(t *testing.T, ws []workspace.Workspace, ts []task.Task, ghq []repo.Path, socket io.Closer) *env {
+func newEnv(t *testing.T, ws []workspace.Workspace, ts []task.Task, candidates []repo.Candidate, socket io.Closer) *env {
 	t.Helper()
+	locations := must(settings.NewLocations([]fspath.Abs{must(fspath.NewAbs("/ghq"))}, must(fspath.NewAbs("/ws"))))
 	e := &env{wsRepo: &workspacetest.Repository{Items: ws}, tasks: &tasktest.Repository{Items: ts}, cli: &sessiontest.Adapter{}, tl: sessiontest.NewTimeline()}
 	dirs := tasktest.NewDirs()
 	sessions := session.NewManager(session.Deps{
@@ -69,7 +71,7 @@ func newEnv(t *testing.T, ws []workspace.Workspace, ts []task.Task, ghq []repo.P
 		NewAgentID: agent.NewID,
 	})
 	e.s = NewService(Deps{
-		Workspaces: appworkspace.NewService(e.wsRepo, &workspacetest.Dirs{Root: must(fspath.NewAbs("/ws"))}, workspacetest.Ghq{Repos: ghq}, &workspacetest.Tasks{}),
+		Workspaces: appworkspace.NewService(e.wsRepo, &workspacetest.Dirs{}, &workspacetest.RepoScanner{Candidates: candidates}, &workspacetest.Settings{Value: settings.Settings{Locations: locations}}, &workspacetest.Tasks{}),
 		Tasks:      tasks,
 		Sessions:   sessions,
 		Orchestration: orchestration.NewService(orchestration.Deps{
@@ -81,8 +83,8 @@ func newEnv(t *testing.T, ws []workspace.Workspace, ts []task.Task, ghq []repo.P
 	return e
 }
 
-func newService(t *testing.T, ws []workspace.Workspace, ts []task.Task, ghq []repo.Path) (*Service, *workspacetest.Repository) {
-	e := newEnv(t, ws, ts, ghq, nopCloser{})
+func newService(t *testing.T, ws []workspace.Workspace, ts []task.Task, candidates []repo.Candidate) (*Service, *workspacetest.Repository) {
+	e := newEnv(t, ws, ts, candidates, nopCloser{})
 	return e.s, e.wsRepo
 }
 
@@ -140,7 +142,13 @@ func TestServiceWarningsReturnsACopy(t *testing.T) {
 }
 
 func TestServiceGhqRepos(t *testing.T) {
-	s, _ := newService(t, nil, nil, []repo.Path{must(repo.NewPath("/ghq/github.com/kukv/tsumugi")), must(repo.NewPath("/ghq/github.com/kukv/structure"))})
+	dir := func(raw string) fspath.Abs { return must(fspath.NewAbs(raw)) }
+	s, _ := newService(t, nil, nil, []repo.Candidate{
+		repo.Judge(dir("/ghq/github.com/kukv/tsumugi"), true),
+		repo.Judge(dir("/ghq/github.com/kukv/no-origin"), false),
+		repo.Judge(dir("/ghq/github.com/kukv/bad name"), true),
+		repo.Judge(dir("/ghq/github.com/kukv/structure"), true),
+	})
 	got, err := s.GhqRepos()
 	if err != nil {
 		t.Fatal(err)

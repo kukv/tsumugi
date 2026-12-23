@@ -1,4 +1,4 @@
-// Package workspacedir はワークスペースのディレクトリ(~/dev/workspaces/<名前>)を扱う infra。
+// Package workspacedir はワークスペースのディレクトリ(<ワークスペースの置き場所>/<名前>)を扱う infra。
 package workspacedir
 
 import (
@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	appsettings "github.com/kukv/tsumugi/internal/app/settings"
@@ -20,10 +21,8 @@ import (
 	"github.com/kukv/tsumugi/internal/domain/workspace"
 )
 
-// Dirs は Root の直下をワークスペースとして扱う。
-type Dirs struct {
-	Root, GhqRoot fspath.Abs
-}
+// Dirs は、引数で渡す置き場所の直下をワークスペースとして扱う。
+type Dirs struct{}
 
 var (
 	_ appsettings.Dirs  = Dirs{}
@@ -31,22 +30,28 @@ var (
 	_ apptask.Dirs      = Dirs{}
 )
 
-// Scan は Root 直下の各ディレクトリをワークスペースとして返す。
-// 中のシンボリックリンクの実パスが GhqRoot の実パスの下にあれば、そのリポジトリを Repos に入れる。
-// 中を読めないディレクトリは、ログに残して飛ばす(1 つのために起動を止めない)。
-func (d Dirs) Scan(_ context.Context) ([]workspace.Workspace, error) {
+// Scan は root 直下の各ディレクトリをワークスペースとして返す。root が無ければ空。
+// 中のシンボリックリンクの実パスが、repoRoots のどれかの実パスの下にあれば、そのリポジトリを Repos に入れる。
+// 無い置き場所は飛ばす。中を読めないディレクトリは、ログに残して飛ばす(1 つのために起動を止めない)。
+func (d Dirs) Scan(_ context.Context, root fspath.Abs, repoRoots []fspath.Abs) ([]workspace.Workspace, error) {
 	workspaces := []workspace.Workspace{}
-	entries, err := os.ReadDir(d.Root.String())
+	entries, err := os.ReadDir(root.String())
 	if errors.Is(err, fs.ErrNotExist) {
 		return workspaces, nil
 	}
 	if err != nil {
 		return nil, fmt.Errorf("read workspaces root: %w", err)
 	}
-	ghqReal, err := filepath.EvalSymlinks(d.GhqRoot.String())
-	hasGhq := err == nil
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return nil, fmt.Errorf("resolve ghq root: %w", err)
+	reals := make([]string, 0, len(repoRoots))
+	for _, r := range repoRoots {
+		resolved, err := filepath.EvalSymlinks(r.String())
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, fmt.Errorf("resolve repo root %s: %w", r, err)
+		}
+		reals = append(reals, resolved)
 	}
 	for _, e := range entries {
 		if !e.IsDir() {
@@ -56,20 +61,18 @@ func (d Dirs) Scan(_ context.Context) ([]workspace.Workspace, error) {
 		if err != nil {
 			continue
 		}
-		dir := d.Root.Join(e.Name())
-		var repos []repo.Path // GhqRoot が無ければ Repos は空
-		if hasGhq {
-			if repos, err = scanRepos(dir, ghqReal); err != nil {
-				slog.Warn("ワークスペースのディレクトリを読めないので飛ばします", "dir", dir.String(), "err", err)
-				continue
-			}
+		dir := root.Join(e.Name())
+		repos, err := scanRepos(dir, reals)
+		if err != nil {
+			slog.Warn("ワークスペースのディレクトリを読めないので飛ばします", "dir", dir.String(), "err", err)
+			continue
 		}
 		workspaces = append(workspaces, workspace.Open(name, dir, repos))
 	}
 	return workspaces, nil
 }
 
-func scanRepos(dir fspath.Abs, ghqReal string) ([]repo.Path, error) {
+func scanRepos(dir fspath.Abs, repoRoots []string) ([]repo.Path, error) {
 	entries, err := os.ReadDir(dir.String())
 	if err != nil {
 		return nil, fmt.Errorf("read workspace %s: %w", dir, err)
@@ -83,8 +86,7 @@ func scanRepos(dir fspath.Abs, ghqReal string) ([]repo.Path, error) {
 		if err != nil {
 			continue // リンク切れは無視する
 		}
-		rel, err := filepath.Rel(ghqReal, realPath)
-		if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		if !slices.ContainsFunc(repoRoots, func(root string) bool { return under(root, realPath) }) {
 			continue
 		}
 		if p, err := repo.NewPath(realPath); err == nil {
@@ -94,12 +96,18 @@ func scanRepos(dir fspath.Abs, ghqReal string) ([]repo.Path, error) {
 	return repos, nil
 }
 
-// Create はワークスペースのディレクトリを作る。すでにあれば ErrConflict を返す。
-func (d Dirs) Create(_ context.Context, name workspace.Name) (fspath.Abs, error) {
-	if err := os.MkdirAll(d.Root.String(), 0o750); err != nil {
+// under は p が root そのものではなく、root の下にあるかを返す。
+func under(root, p string) bool {
+	rel, err := filepath.Rel(root, p)
+	return err == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
+// Create は root の下にワークスペースのディレクトリを作る。すでにあれば ErrConflict を返す。
+func (d Dirs) Create(_ context.Context, root fspath.Abs, name workspace.Name) (fspath.Abs, error) {
+	if err := os.MkdirAll(root.String(), 0o750); err != nil {
 		return fspath.Abs{}, fmt.Errorf("create workspaces root: %w", err)
 	}
-	dir := d.Root.Join(name.String())
+	dir := root.Join(name.String())
 	if err := os.Mkdir(dir.String(), 0o750); err != nil {
 		if errors.Is(err, fs.ErrExist) {
 			return fspath.Abs{}, fmt.Errorf("%w: 同じ名前のワークスペースのディレクトリがすでにあります: %s", domain.ErrConflict, dir)

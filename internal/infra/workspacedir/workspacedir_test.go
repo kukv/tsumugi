@@ -72,8 +72,7 @@ func TestScanWorkspaces(t *testing.T) {
 	}
 	mkdir(t, filepath.Join(ws, "tasks"))
 
-	d := Dirs{Root: abs(t, root), GhqRoot: abs(t, linkedGhq)}
-	got, err := d.Scan(context.Background())
+	got, err := Dirs{}.Scan(context.Background(), abs(t, root), []fspath.Abs{abs(t, linkedGhq)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,8 +101,7 @@ func TestScanWorkspaces(t *testing.T) {
 }
 
 func TestScanMissingRootIsEmpty(t *testing.T) {
-	d := Dirs{Root: abs(t, filepath.Join(t.TempDir(), "none")), GhqRoot: abs(t, t.TempDir())}
-	got, err := d.Scan(context.Background())
+	got, err := Dirs{}.Scan(context.Background(), abs(t, filepath.Join(t.TempDir(), "none")), []fspath.Abs{abs(t, t.TempDir())})
 	if err != nil || got == nil || len(got) != 0 {
 		t.Fatalf("got %#v %v", got, err)
 	}
@@ -111,8 +109,8 @@ func TestScanMissingRootIsEmpty(t *testing.T) {
 
 func TestCreateWorkspaceDir(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "workspaces")
-	d := Dirs{Root: abs(t, root), GhqRoot: abs(t, t.TempDir())}
-	dir, err := d.Create(context.Background(), wsName(t, "work"))
+	var d Dirs
+	dir, err := d.Create(context.Background(), abs(t, root), wsName(t, "work"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,14 +120,14 @@ func TestCreateWorkspaceDir(t *testing.T) {
 	if fi, err := os.Stat(dir.String()); err != nil || !fi.IsDir() {
 		t.Fatalf("作られていない: %v", err)
 	}
-	if _, err := d.Create(context.Background(), wsName(t, "work")); !errors.Is(err, domain.ErrConflict) {
+	if _, err := d.Create(context.Background(), abs(t, root), wsName(t, "work")); !errors.Is(err, domain.ErrConflict) {
 		t.Fatalf("got %v", err)
 	}
 }
 
 func TestExistsAndRemoveAll(t *testing.T) {
 	base := t.TempDir()
-	d := Dirs{Root: abs(t, base), GhqRoot: abs(t, base)}
+	var d Dirs
 	dir := abs(t, filepath.Join(base, "x"))
 	ctx := context.Background()
 	if ok, err := d.Exists(ctx, dir); err != nil || ok {
@@ -150,11 +148,10 @@ func TestExistsAndRemoveAll(t *testing.T) {
 	}
 }
 
-func TestScanWithoutGhqRoot(t *testing.T) {
+func TestScanWithMissingRepoRoot(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "workspaces")
 	mkdir(t, filepath.Join(root, "work"))
-	d := Dirs{Root: abs(t, root), GhqRoot: abs(t, filepath.Join(t.TempDir(), "no-ghq"))}
-	got, err := d.Scan(context.Background())
+	got, err := Dirs{}.Scan(context.Background(), abs(t, root), []fspath.Abs{abs(t, filepath.Join(t.TempDir(), "no-repos"))})
 	if err != nil || len(got) != 1 || len(got[0].Repos) != 0 {
 		t.Fatalf("got %+v %v", got, err)
 	}
@@ -173,13 +170,42 @@ func TestScanSkipsUnreadableWorkspace(t *testing.T) {
 		t.Skip("権限で読めなくできない(root で動いている)")
 	}
 
-	d := Dirs{Root: abs(t, root), GhqRoot: abs(t, t.TempDir())}
-	got, err := d.Scan(context.Background())
+	got, err := Dirs{}.Scan(context.Background(), abs(t, root), []fspath.Abs{abs(t, t.TempDir())})
 	if err != nil {
 		t.Fatalf("読めないワークスペースで止まった: %v", err)
 	}
 	if len(got) != 1 || got[0].Name.String() != "ok" {
 		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestScanTakesLinksUnderAnyRepoRoot(t *testing.T) {
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	rootA, rootB, outside := filepath.Join(base, "a"), filepath.Join(base, "b"), filepath.Join(base, "outside")
+	for _, p := range []string{filepath.Join(rootA, "x"), filepath.Join(rootB, "o", "y"), filepath.Join(outside, "z")} {
+		mkdir(t, p)
+	}
+	root := filepath.Join(base, "workspaces")
+	ws := filepath.Join(root, "work")
+	linkWorkspace(t, ws, filepath.Join(rootA, "x"), "x")
+	linkWorkspace(t, ws, filepath.Join(rootB, "o", "y"), "y")
+	linkWorkspace(t, ws, filepath.Join(outside, "z"), "z")
+	// 無い置き場所は飛ばす
+	missing := filepath.Join(base, "missing")
+
+	got, err := Dirs{}.Scan(context.Background(), abs(t, root), []fspath.Abs{abs(t, missing), abs(t, rootA), abs(t, rootB)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 {
+		t.Fatalf("got %+v", got)
+	}
+	repos := got[0].Repos
+	if len(repos) != 2 || repos[0].String() != filepath.Join(rootA, "x") || repos[1].String() != filepath.Join(rootB, "o", "y") {
+		t.Fatalf("repos: %v", repos)
 	}
 }
 

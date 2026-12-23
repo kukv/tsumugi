@@ -77,15 +77,17 @@ func (s *Service) Warnings() []string {
 	return append(make([]string, 0, len(s.d.Warnings)), s.d.Warnings...)
 }
 
-// GhqRepos は ghq が持つリポジトリのパスを返す。
+// GhqRepos は置き場所の下で見つかった、選べるリポジトリのパスを返す。
 func (s *Service) GhqRepos() ([]string, error) {
-	rs, err := s.d.Workspaces.Repos(context.Background())
+	cs, err := s.d.Workspaces.Repos(context.Background())
 	if err != nil {
 		return nil, err
 	}
-	out := make([]string, 0, len(rs))
-	for _, r := range rs {
-		out = append(out, r.String())
+	out := make([]string, 0, len(cs))
+	for _, c := range cs {
+		if c.Problem.Selectable() {
+			out = append(out, c.Path.String())
+		}
 	}
 	return out, nil
 }

@@ -90,7 +90,7 @@ func run(tmp, bin, repoPath, taskName string) error {
 		Tasks:      store.Tasks(),
 		Workspaces: store.Workspaces(),
 		Git:        git.New(),
-		Dirs:       workspacedir.Dirs{Root: workspaces, GhqRoot: ghqRoot},
+		Dirs:       workspacedir.Dirs{},
 		GhqRoot:    ghqRoot,
 		Stopper:    sessions,
 		Statuses:   sessions,
