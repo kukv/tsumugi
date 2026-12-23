@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useRef, useState } from "react";
 import { afterEach, expect, test, vi } from "vitest";
@@ -7,7 +7,7 @@ import { clearNotice } from "../../app/notice";
 import { NoticeHost } from "../../app/NoticeHost";
 import { failing, fakeApi } from "../../testing/fakeApi";
 import { renderWithApi } from "../../testing/render";
-import { sampleAgent } from "../../testing/samples";
+import { sampleAgent, sampleCommands } from "../../testing/samples";
 import { Composer } from "./Composer";
 
 // 通知はアプリ全体で 1 つのストアなので、テストごとに消す
@@ -120,4 +120,144 @@ test("変換中の ⌘Enter では送らない", async () => {
 
   expect(send).not.toHaveBeenCalled();
   expect(box.value).toBe("なしで");
+});
+
+// / で始めると出るコマンドの候補
+const withCommands = () => fakeApi({ commands: async () => sampleCommands });
+const suggestions = () => screen.findByRole("listbox", { name: "コマンドの候補" });
+// 並び順どおりの option(名前は /コマンド名)
+const option = (list: HTMLElement, name: string) => within(list).getByRole("option", { name });
+
+test("/ を打つと、コマンドの候補が全部並ぶ", async () => {
+  const user = userEvent.setup();
+  renderWithApi(<Written agent={idle} />, { api: withCommands() });
+
+  await user.type(textbox(), "/");
+
+  const list = await suggestions();
+  expect(within(list).getAllByRole("option")).toEqual(sampleCommands.map((c) => option(list, `/${c.name}`)));
+});
+
+test("/brain で先頭が /superpowers:brainstorming になり、Enter で入れると候補は消える", async () => {
+  const user = userEvent.setup();
+  renderWithApi(<Written agent={idle} />, { api: withCommands() });
+
+  await user.type(textbox(), "/brain");
+  const list = await suggestions();
+  const first = within(list).getAllByRole("option")[0];
+  expect(first).toBe(option(list, "/superpowers:brainstorming"));
+  expect(first.getAttribute("aria-selected")).toBe("true");
+  expect(textbox().getAttribute("aria-activedescendant")).toBe(first.id);
+  expect(textbox().getAttribute("aria-controls")).toBe(list.id);
+
+  await user.keyboard("{Enter}");
+
+  expect(textbox().value).toBe("/superpowers:brainstorming ");
+  expect(screen.queryByRole("listbox")).toBeNull();
+});
+
+test("↓ と Tab で 2 番目を入れる。先頭で ↑ を押しても先頭のまま", async () => {
+  const user = userEvent.setup();
+  renderWithApi(<Written agent={idle} />, { api: withCommands() });
+
+  await user.type(textbox(), "/");
+  const list = await suggestions();
+  await user.keyboard("{ArrowUp}");
+  expect(within(list).getAllByRole("option")[0].getAttribute("aria-selected")).toBe("true");
+
+  await user.keyboard("{ArrowDown}{Tab}");
+
+  expect(textbox().value).toBe(`/${sampleCommands[1].name} `);
+  expect(textbox()).toBe(document.activeElement);
+});
+
+test("候補を押すと入る", async () => {
+  const user = userEvent.setup();
+  renderWithApi(<Written agent={idle} />, { api: withCommands() });
+
+  await user.type(textbox(), "/");
+  await user.click(within(await suggestions()).getAllByRole("option")[3]);
+
+  expect(textbox().value).toBe(`/${sampleCommands[3].name} `);
+  expect(textbox()).toBe(document.activeElement);
+});
+
+test("Esc で消え、もう 1 文字打つとまた出る", async () => {
+  const user = userEvent.setup();
+  renderWithApi(<Written agent={idle} />, { api: withCommands() });
+
+  await user.type(textbox(), "/s");
+  await suggestions();
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("listbox")).toBeNull();
+  expect(textbox().value).toBe("/s");
+
+  await user.type(textbox(), "u");
+  expect(await suggestions()).toBeTruthy();
+});
+
+test("当たるものが無いときは候補を出さず、Enter で改行する", async () => {
+  const user = userEvent.setup();
+  renderWithApi(<Written agent={idle} />, { api: withCommands() });
+
+  await user.type(textbox(), "/zzz");
+  await act(() => new Promise((r) => setTimeout(r, 20)));
+  expect(screen.queryByRole("listbox")).toBeNull();
+
+  await user.keyboard("{Enter}");
+  expect(textbox().value).toBe("/zzz\n");
+});
+
+test("文の途中の / では候補を出さない", async () => {
+  const user = userEvent.setup();
+  renderWithApi(<Written agent={idle} />, { api: withCommands() });
+
+  await user.type(textbox(), "直して /bra");
+  await act(() => new Promise((r) => setTimeout(r, 20)));
+
+  expect(screen.queryByRole("listbox")).toBeNull();
+});
+
+test("変換中の Enter では候補を選ばない", async () => {
+  const user = userEvent.setup();
+  renderWithApi(<Written agent={idle} />, { api: withCommands() });
+
+  await user.type(textbox(), "/bra");
+  await suggestions();
+  fireEvent.keyDown(textbox(), { key: "Enter", isComposing: true });
+  fireEvent.keyDown(textbox(), { key: "Enter", keyCode: 229 });
+
+  expect(textbox().value).toBe("/bra");
+  expect(screen.getByRole("listbox")).toBeTruthy();
+});
+
+test("コマンドの一覧が取れないときは、候補も通知も出さない", async () => {
+  const user = userEvent.setup();
+  const commands = vi.fn(failing);
+  renderWithApi(
+    <>
+      <Written agent={idle} />
+      <NoticeHost />
+    </>,
+    { api: fakeApi({ commands }) },
+  );
+
+  await user.type(textbox(), "/");
+  await waitFor(() => expect(commands).toHaveBeenCalledWith(sampleAgent.id));
+  await act(() => new Promise((r) => setTimeout(r, 20)));
+
+  expect(screen.queryByRole("listbox")).toBeNull();
+  expect(screen.queryByRole("status")?.textContent ?? "").toBe("");
+});
+
+test("候補が出ているときも ⌘Enter で送る", async () => {
+  const user = userEvent.setup();
+  const send = vi.fn(async () => {});
+  renderWithApi(<Written agent={idle} />, { api: fakeApi({ commands: async () => sampleCommands, send }) });
+
+  await user.type(textbox(), "/bra");
+  await suggestions();
+  await user.keyboard("{Meta>}{Enter}{/Meta}");
+
+  expect(send).toHaveBeenCalledWith(sampleAgent.id, "/bra");
 });

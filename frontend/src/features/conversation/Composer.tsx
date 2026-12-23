@@ -1,12 +1,14 @@
-import { useIsMutating, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowUp, Square } from "lucide-react";
-import { type RefObject, useEffect, useId } from "react";
-import { type AgentView, errorMessage } from "../../api/client";
+import { type RefObject, useEffect, useId, useState } from "react";
+import { type AgentView, type CommandView, errorMessage } from "../../api/client";
 import { useApp } from "../../app/AppProviders";
 import { showNotice } from "../../app/notice";
 import { cx } from "../../ui/cx";
 import { Spinner } from "../../ui/Spinner";
 import { agentLabel } from "../workspace/agentStatus";
+import { matchCommands, slashQuery } from "./slashCommands";
+import { SlashSuggestions, suggestionId } from "./SlashSuggestions";
 
 type Props = {
   agent: AgentView;
@@ -34,6 +36,7 @@ export function Composer({ agent, text, onTextChange, onSent, inputRef }: Props)
   const { api } = useApp();
   const queryClient = useQueryClient();
   const noteId = useId();
+  const listId = useId();
   const sendKey = ["send", agent.id];
   const send = useMutation({
     mutationKey: sendKey,
@@ -60,6 +63,33 @@ export function Composer({ agent, text, onTextChange, onSent, inputRef }: Props)
     return () => clearTimeout(timer);
   }, [inputRef]);
 
+  // / で始めてコマンド名を打っているあいだ、候補を出す。Esc で閉じたら、文が変わるまで出さない
+  const query = slashQuery(text);
+  const [dismissed, setDismissed] = useState<string | null>(null);
+  const open = query !== null && dismissed !== text;
+  // 開くたびに取り直す。取得中・失敗のときは何も出さない
+  const commands = useQuery({
+    queryKey: ["commands", agent.id],
+    queryFn: () => api.commands(agent.id),
+    enabled: open,
+    staleTime: 0,
+  });
+  const matches = open && query !== null && commands.data ? matchCommands(commands.data, query) : [];
+  const showing = matches.length > 0;
+  // 選択中の位置。絞り込みが変わったら先頭に戻す
+  const [cursor, setCursor] = useState({ query, index: 0 });
+  const selected = cursor.query === query ? Math.min(cursor.index, matches.length - 1) : 0;
+  const move = (by: number) =>
+    setCursor({ query, index: Math.max(0, Math.min(matches.length - 1, selected + by)) });
+
+  const change = (next: string) => {
+    onTextChange(next);
+    setDismissed(null);
+    if (send.isError) send.reset();
+  };
+  // 名前の後ろに空白を入れるので、候補は閉じる
+  const pick = (command: CommandView) => change(`/${command.name} `);
+
   // 待機中と停止中は、止めるものが無い。判定の正本は Go
   const active = agent.status !== "idle" && agent.status !== "stopped";
   const hasText = text.trim() !== "";
@@ -68,12 +98,13 @@ export function Composer({ agent, text, onTextChange, onSent, inputRef }: Props)
   };
   return (
     <form
-      className="flex flex-col gap-1 rounded-[18px] border border-edge bg-surface-2 p-2 shadow-pane focus-within:border-ink/25"
+      className="relative flex flex-col gap-1 rounded-[18px] border border-edge bg-surface-2 p-2 shadow-pane focus-within:border-ink/25"
       onSubmit={(e) => {
         e.preventDefault();
         submit();
       }}
     >
+      {showing && <SlashSuggestions id={listId} commands={matches} selected={selected} onPick={pick} />}
       {/* 書いた分だけ 220px まで伸ばす。同じ文を見えない形で重ね、その高さに欄を合わせる。
           字の大きさと余白は欄と同じにする。末尾の空白は、最後の改行を 1 行と数えるため */}
       <div
@@ -89,18 +120,31 @@ export function Composer({ agent, text, onTextChange, onSent, inputRef }: Props)
           aria-label={`あなたとして ${agentLabel(agent)} に送る`}
           aria-invalid={send.isError ? true : undefined}
           aria-describedby={noteId}
+          aria-controls={showing ? listId : undefined}
+          aria-activedescendant={showing ? suggestionId(listId, selected) : undefined}
           placeholder={`${agentLabel(agent)} に指示を書く`}
           value={text}
           className="min-w-0 resize-none bg-transparent px-2.5 py-1.5 text-sm leading-relaxed text-ink outline-none [grid-area:1/1] placeholder:text-ink-sub"
-          onChange={(e) => {
-            onTextChange(e.target.value);
-            if (send.isError) send.reset();
-          }}
+          onChange={(e) => change(e.target.value)}
           onKeyDown={(e) => {
-            // 変換の確定の Enter では送らない(Safari は isComposing が偽で keyCode 229)
-            if (e.key === "Enter" && e.metaKey && !e.nativeEvent.isComposing && e.keyCode !== 229) {
+            // 変換中のキーは送信にも候補の操作にも使わない(Safari は isComposing が偽で keyCode 229)
+            if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+            if (e.key === "Enter" && e.metaKey) {
               e.preventDefault();
               submit();
+              return;
+            }
+            if (!showing) return;
+            if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+              e.preventDefault();
+              move(e.key === "ArrowDown" ? 1 : -1);
+            } else if (e.key === "Enter" || e.key === "Tab") {
+              // 候補が出ているあいだの Enter は改行しない
+              e.preventDefault();
+              pick(matches[selected]);
+            } else if (e.key === "Escape") {
+              e.preventDefault();
+              setDismissed(text);
             }
           }}
         />
