@@ -42,8 +42,38 @@ func TestParseOriginURLRejects(t *testing.T) {
 	}
 }
 
-func TestRemoteSlug(t *testing.T) {
-	if got := outcome.NewRemote("gitlab.com", "group/sub", "api", false).Slug(); got != "gitlab.com/group/sub/api" {
-		t.Errorf("Slug = %q", got)
+func TestRemote(t *testing.T) {
+	tests := []struct {
+		remote     outcome.Remote
+		wantGitHub bool
+		wantSlug   string
+	}{
+		{outcome.NewRemote("github.com", "kukv", "tsumugi", true), true, "github.com/kukv/tsumugi"},
+		{outcome.NewRemote("ghe.example.com", "team", "api", true), true, "ghe.example.com/team/api"},
+		{outcome.NewRemote("gitlab.com", "group/sub", "api", false), false, "gitlab.com/group/sub/api"},
+	}
+	for _, tt := range tests {
+		if got := tt.remote.IsGitHub(); got != tt.wantGitHub {
+			t.Errorf("%s: IsGitHub = %v, want %v", tt.wantSlug, got, tt.wantGitHub)
+		}
+		if got := tt.remote.Slug(); got != tt.wantSlug {
+			t.Errorf("Slug = %q, want %q", got, tt.wantSlug)
+		}
+	}
+}
+
+func TestPresence(t *testing.T) {
+	tests := []struct {
+		p                          outcome.Presence
+		absent, present, notHosted bool
+	}{
+		{outcome.PresenceAbsent, true, false, false},
+		{outcome.PresencePresent, false, true, false},
+		{outcome.PresenceNotHosted, false, false, true},
+	}
+	for _, tt := range tests {
+		if tt.p.IsAbsent() != tt.absent || tt.p.IsPresent() != tt.present || tt.p.IsNotHosted() != tt.notHosted {
+			t.Errorf("%s: IsAbsent=%v IsPresent=%v IsNotHosted=%v", tt.p, tt.p.IsAbsent(), tt.p.IsPresent(), tt.p.IsNotHosted())
+		}
 	}
 }
