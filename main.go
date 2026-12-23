@@ -173,6 +173,7 @@ func run() error {
 		Timeline:  store.Timeline(),
 		Outbox:    store.Outbox(),
 		Publisher: app.Publishers{publisher, watcher},
+		Commands:  store.Commands(),
 		Terminal: terminal.CommandTerminal{
 			ScriptDir: support.Join("run"),
 			Command: func(ctx context.Context) (settings.TerminalCommand, error) {
@@ -188,6 +189,12 @@ func run() error {
 		},
 		Now: time.Now,
 	})
+	// 前の起動でターミナルに開いたままのエージェントに、アプリからも送ってしまわないよう、最初に戻す
+	if ts, err := store.Tasks().List(ctx); err != nil {
+		warnings = append(warnings, "ターミナルで開いたままのエージェントを確かめられません: "+err.Error())
+	} else {
+		sessions.Restore(ts)
+	}
 	workspaceService := appworkspace.NewService(store.Workspaces(), dirs, reposcan.Scanner{}, store.Settings(), store.Tasks())
 	taskService := apptask.NewService(apptask.Deps{
 		Tasks:      store.Tasks(),

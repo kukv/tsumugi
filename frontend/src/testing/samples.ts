@@ -2,6 +2,7 @@ import type {
   AgentView,
   BlockerView,
   ChangesView,
+  CommandView,
   ItemView,
   PullRequestView,
   RepoOptionView,
@@ -516,6 +517,18 @@ export const sampleNoticeTimeline: ItemView[] = [
   }),
 ];
 
+// 前の会話の記録が消えていて、新しい会話で始め直したとき。アプリから利用者への知らせ(from が "@tsumugi:user")。
+// 本文は Go の timeline.SessionRestarted と同じにする
+export const sampleRestartedTimeline: ItemView[] = [
+  item({ at: "2026-12-21T10:00:00Z", role: "user", text: "先月の続きをお願い", outgoing: true }),
+  item({
+    at: "2026-12-21T10:00:01Z",
+    role: "user",
+    from: "@tsumugi:user",
+    text: "前の会話の記録が Claude Code から消えていたので、これまでのやり取りの要約を渡して、新しい会話で続けます。",
+  }),
+];
+
 // 昇格したオーケストレーターの会話の最初。アプリが渡した引き継ぎは作業の行になる(peer は空、text は引き継ぎの本文)
 export const sampleHandoffTool: ToolView = {
   id: "handoff:1",
@@ -632,3 +645,15 @@ export const samplePromotedTask: TaskView = {
     sampleAgent,
   ],
 };
+
+export const sampleCommands: CommandView[] = [
+  { name: "compact", description: "会話を要約して、文脈を空ける", argumentHint: "[要約の指示]" },
+  { name: "superpowers:brainstorming", description: "作り始める前に、意図と設計を対話で詰める", argumentHint: "" },
+  { name: "superpowers:writing-plans", description: "仕様から実装計画を書く", argumentHint: "" },
+  {
+    name: "review",
+    description: "変更をレビューする\n設計を詰めるところから始めるなら brainstorm を使う",
+    argumentHint: "[PR 番号]",
+  },
+  { name: "natural-japanese", description: "仕事の日本語文書を、自然で読みやすく直す", argumentHint: "" },
+];

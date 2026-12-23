@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/kukv/tsumugi/internal/app/session"
+	"github.com/kukv/tsumugi/internal/domain/command"
 	"github.com/kukv/tsumugi/internal/domain/fspath"
 	"github.com/kukv/tsumugi/internal/domain/timeline"
 )
@@ -24,7 +26,7 @@ func collect(t *testing.T, input string) []timeline.Event {
 	t.Helper()
 	out := make(chan timeline.Event, 16)
 	var raw bytes.Buffer
-	readLines(strings.NewReader(input), out, &raw)
+	readLines(strings.NewReader(input), out, make(chan []command.Command, 1), &raw)
 	close(out)
 	var evs []timeline.Event
 	for ev := range out {
@@ -118,8 +120,9 @@ func drain(t *testing.T, p session.Process) []timeline.Event {
 }
 
 func TestProcessWithFakeCLI(t *testing.T) {
-	// 1 行読んだら応答を返し、残りの stdin を記録しながら EOF まで待つ
-	script := `IFS= read -r line
+	// 最初の initialize の行を読み飛ばし、次の 1 行を読んだら応答を返し、残りの stdin を記録しながら EOF まで待つ
+	script := `IFS= read -r _
+IFS= read -r line
 printf '%s\n' "$line" > "$0.in"
 echo '{"type":"system","subtype":"init","session_id":"s1"}'
 echo "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"$(pwd -P) $TSUMUGI_FAKE\"}]}}"
@@ -310,5 +313,57 @@ exit 0
 	}
 	if err := syscall.Kill(child, 0); err != nil {
 		t.Fatalf("前提: 別のグループの孫は生きているはず: %v", err)
+	}
+}
+
+// waitCommands は Commands() が閉じるまで読み、届いた一覧を順に返す。閉じなければ失敗にする。
+func waitCommands(t *testing.T, p session.Process) [][]command.Command {
+	t.Helper()
+	var got [][]command.Command
+	timeout := time.After(10 * time.Second)
+	for {
+		select {
+		case cmds, ok := <-p.Commands():
+			if !ok {
+				return got
+			}
+			got = append(got, cmds)
+		case <-timeout:
+			t.Fatalf("Commands() が閉じない: %+v", got)
+		}
+	}
+}
+
+func TestProcessSendsInitializeAndYieldsCommands(t *testing.T) {
+	resp, err := filepath.Abs(filepath.Join("testdata", "initialize.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := strings.TrimSuffix(string(EncodeInitialize()), "\n")
+	// 最初の行が initialize なら返事を 2 回書いて終わる(2 回目は捨てられるはず)
+	p, _ := startFake(t, `IFS= read -r line
+if [ "$line" = '`+want+`' ]; then
+  cat '`+resp+`'
+  cat '`+resp+`'
+fi
+`)
+	got := waitCommands(t, p)
+	if len(got) != 1 {
+		t.Fatalf("一覧は 1 回だけ届くはず: %+v", got)
+	}
+	want3 := []command.Command{
+		{Name: "compact", Description: "Clear conversation history but keep a summary in context", ArgumentHint: "<optional custom summarization instructions>"},
+		{Name: "review-skill", Description: "Review the current change"},
+		{Name: "tsumugi:agent-rules", Description: "エージェントの進め方"},
+	}
+	if !slices.Equal(got[0], want3) {
+		t.Fatalf("got %+v, want %+v", got[0], want3)
+	}
+}
+
+func TestProcessCommandsClosesWithoutResponse(t *testing.T) {
+	p, _ := startFake(t, "exit 0\n")
+	if got := waitCommands(t, p); len(got) != 0 {
+		t.Fatalf("返事が無ければ何も流さないはず: %+v", got)
 	}
 }

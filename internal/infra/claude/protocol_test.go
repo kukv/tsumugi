@@ -5,11 +5,13 @@ import (
 	"encoding/json"
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/kukv/tsumugi/internal/app/session"
 	"github.com/kukv/tsumugi/internal/domain/agent"
+	"github.com/kukv/tsumugi/internal/domain/command"
 	"github.com/kukv/tsumugi/internal/domain/fspath"
 	"github.com/kukv/tsumugi/internal/domain/timeline"
 	"github.com/kukv/tsumugi/internal/infra/claude"
@@ -307,5 +309,73 @@ func TestCheckVersion(t *testing.T) {
 	}
 	if _, _, err := claude.CheckVersion(ctx, t.TempDir()+"/none"); err == nil {
 		t.Fatal("実行できないときはエラー")
+	}
+}
+
+// wantInitCommands は testdata/initialize.json から読めるはずの一覧(名前が空の項目は落ちる)。
+var wantInitCommands = []command.Command{
+	{Name: "compact", Description: "Clear conversation history but keep a summary in context", ArgumentHint: "<optional custom summarization instructions>"},
+	{Name: "review-skill", Description: "Review the current change"},
+	{Name: "tsumugi:agent-rules", Description: "エージェントの進め方"},
+}
+
+func readInitialize(t *testing.T) []byte {
+	t.Helper()
+	raw, err := os.ReadFile("testdata/initialize.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return bytes.TrimSpace(raw)
+}
+
+func TestParseInitialize(t *testing.T) {
+	got, ok := claude.ParseInitialize(readInitialize(t))
+	if !ok {
+		t.Fatal("initialize の返事として読めるはず")
+	}
+	if !slices.Equal(got, wantInitCommands) {
+		t.Fatalf("got %+v, want %+v", got, wantInitCommands)
+	}
+}
+
+func TestParseInitializeIgnoresOthers(t *testing.T) {
+	for _, line := range []string{
+		`{"type":"control_response","response":{"subtype":"success","request_id":"int-1","response":{"commands":[{"name":"compact"}]}}}`,
+		`{"type":"control_response","response":{"subtype":"error","request_id":"tsumugi-init","error":"boom"}}`,
+		`{"type":"assistant","message":{"content":[{"type":"text","text":"hi"}]}}`,
+		`{"type":`,
+	} {
+		if got, ok := claude.ParseInitialize([]byte(line)); ok || got != nil {
+			t.Errorf("%s: (%+v, %v), want (nil, false)", line, got, ok)
+		}
+	}
+}
+
+func TestEncodeInitialize(t *testing.T) {
+	want := `{"type":"control_request","request_id":"tsumugi-init","request":{"subtype":"initialize"}}` + "\n"
+	if got := string(claude.EncodeInitialize()); got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+}
+
+func TestParseLineIgnoresInitializeResponse(t *testing.T) {
+	if evs := parse(t, string(readInitialize(t))); len(evs) != 0 {
+		t.Fatalf("initialize の返事はタイムラインに載せない: %+v", evs)
+	}
+}
+
+// 消えたセッションを --resume したときの出力(Claude Code 2.1.356)。
+func TestParseLineSessionLost(t *testing.T) {
+	evs := parse(t, `{"type":"result","subtype":"error_during_execution","is_error":true,"session_id":"s9","errors":["No conversation found with session ID: s9"],"startup_failure_reason":"resume_target_not_found"}`)
+	if len(evs) != 1 || !evs[0].Kind.IsSessionLost() {
+		t.Fatalf("evs = %+v", evs)
+	}
+}
+
+// result の無いエラーは、errors を理由にする(空のエラーを画面に出さない)。
+func TestParseLineResultErrors(t *testing.T) {
+	evs := parse(t, `{"type":"result","subtype":"error_during_execution","is_error":true,"errors":["a","b"]}`)
+	if len(evs) != 1 || !evs[0].Kind.IsTurnEnd() || !evs[0].IsError || evs[0].Text != "a\nb" {
+		t.Fatalf("evs = %+v", evs)
 	}
 }

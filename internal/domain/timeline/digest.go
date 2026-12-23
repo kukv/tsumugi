@@ -24,20 +24,50 @@ const (
 func Digest(events []Event, agentName string) string {
 	var blocks []string
 	for _, ev := range events {
-		if !ev.Kind.IsMessage() {
-			continue
-		}
-		var head string
 		switch {
+		case !ev.Kind.IsMessage():
 		case ev.Role.IsUser() && ev.From == "" && ev.To == "":
-			head = "【利用者】"
+			blocks = append(blocks, digestBlock("利用者", ev.Text))
 		case ev.Role.IsAssistant():
-			head = "【" + agentName + "】"
-		default:
-			continue
+			blocks = append(blocks, digestBlock(agentName, ev.Text))
 		}
-		blocks = append(blocks, head+"\n"+truncate(ev.Text, digestItemLimit))
 	}
+	return joinDigest(blocks)
+}
+
+// Recap は、セッションの記録が消えた name に渡す、それまでの自分のやり取りの要約。長さの上限は Digest と同じ。
+// Digest と違い、オーケストレーターやエージェント、アプリから届いた文と、ws_msg や ws_spawn で送った文も入れる
+// (利用者と直接話すのはタスクの一部だけなので、無いと何を頼まれ、何を頼んだかが分からなくなる)。
+func Recap(events []Event, name string) string {
+	var blocks []string
+	for _, ev := range events {
+		switch {
+		case ev.Kind.IsToolUse():
+			if peer, text := relayInput(ev); text != "" {
+				blocks = append(blocks, digestBlock(name+" → "+peer, text))
+			}
+		case !ev.Kind.IsMessage() || ev.From == FromAppToUser:
+		case ev.Role.IsAssistant():
+			blocks = append(blocks, digestBlock(name, ev.Text))
+		case ev.From == FromApp:
+			blocks = append(blocks, digestBlock("tsumugi アプリ", ev.Text))
+		case ev.From != "":
+			blocks = append(blocks, digestBlock(ev.From, ev.Text))
+		case ev.To != "":
+			blocks = append(blocks, digestBlock("利用者 → "+ev.To, ev.Text))
+		default:
+			blocks = append(blocks, digestBlock("利用者", ev.Text))
+		}
+	}
+	return joinDigest(blocks)
+}
+
+func digestBlock(head, text string) string {
+	return "【" + head + "】\n" + truncate(text, digestItemLimit)
+}
+
+// joinDigest は古い順の blocks を、全体の上限に収まるよう新しい方から残してつなぐ。
+func joinDigest(blocks []string) string {
 	if len(blocks) == 0 {
 		return digestEmpty
 	}

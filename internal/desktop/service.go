@@ -272,6 +272,15 @@ func (s *Service) Timeline(agentID string) ([]ItemView, error) {
 	return itemViews(items), nil
 }
 
+// Commands はエージェントで使えるスラッシュコマンドとスキルを返す。自分の一覧が無ければ最後に取れた一覧、それも無ければ空。
+func (s *Service) Commands(agentID string) ([]CommandView, error) {
+	id, err := agent.ParseID(agentID)
+	if err != nil {
+		return nil, err
+	}
+	return commandViews(s.d.Sessions.Commands(context.Background(), id)), nil
+}
+
 // Send は利用者が書いたメッセージをエージェント(かオーケストレーター)に送る。
 // オーケストレーターのいるタスクのエージェントに送ったときは、オーケストレーターにも知らせる。
 func (s *Service) Send(agentID, text string) error {

@@ -148,7 +148,7 @@ func Build(events []Event, live func(requestID string) bool) []Item {
 // Build との違い: ws_spawn と ws_msg の tool_use は作業の行のまま、相手と本文を付ける。
 // エージェントから届いた文は作業の行にし、前後の作業とまとめる。
 // 利用者がエージェントに直接書いた文の写し(宛先つきの user の message)は出さない。
-// アプリからの知らせ(FromApp)は「引き継ぎ」の作業の行にする。
+// アプリからの知らせ(FromApp)は「引き継ぎ」の作業の行にする。利用者に向けた知らせ(FromAppToUser)は、Build と同じく message のまま出す。
 func BuildOrchestrator(events []Event, live func(requestID string) bool) []Item {
 	return build(events, live, true)
 }
@@ -168,7 +168,7 @@ func build(events []Event, live func(requestID string) bool, orchestrator bool) 
 		case ev.Kind.IsMessage() && orchestrator && ev.Role.IsUser() && ev.From == FromApp:
 			row := Tool{ID: fmt.Sprintf("handoff:%d", i), Name: ToolHandoff, Done: true, Text: ev.Text}
 			work = appendTool(&items, work, ev.At, row)
-		case ev.Kind.IsMessage() && orchestrator && ev.Role.IsUser() && ev.From != "":
+		case ev.Kind.IsMessage() && orchestrator && ev.Role.IsUser() && ev.From != "" && ev.From != FromAppToUser:
 			row := Tool{ID: fmt.Sprintf("received:%d", i), Name: ToolReceived, Done: true, Peer: ev.From, Text: ev.Text}
 			work = appendTool(&items, work, ev.At, row)
 		case ev.Kind.IsToolUse():

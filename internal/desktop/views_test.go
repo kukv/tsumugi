@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/kukv/tsumugi/internal/domain/agent"
+	"github.com/kukv/tsumugi/internal/domain/command"
 	"github.com/kukv/tsumugi/internal/domain/fspath"
 	"github.com/kukv/tsumugi/internal/domain/outcome"
 	"github.com/kukv/tsumugi/internal/domain/repo"
@@ -280,5 +281,16 @@ func TestChangesView(t *testing.T) {
 	want := ChangesView{Files: 2, Added: 30, Deleted: 4, Uncommitted: 5, CanOpenPullRequest: true}
 	if got != want {
 		t.Errorf("changes = %+v, want %+v", got, want)
+	}
+}
+
+func TestCommandViewsEmptyIsNotNil(t *testing.T) {
+	if got := commandViews(nil); got == nil || len(got) != 0 {
+		t.Fatalf("commandViews(nil) = %#v, want []CommandView{}", got)
+	}
+	got := commandViews([]command.Command{{Name: "review", Description: "レビューする", ArgumentHint: "[PR]"}})
+	want := []CommandView{{Name: "review", Description: "レビューする", ArgumentHint: "[PR]"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("commandViews = %+v, want %+v", got, want)
 	}
 }

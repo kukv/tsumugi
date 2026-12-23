@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"os/exec"
 	"strings"
@@ -17,6 +18,7 @@ import (
 	"time"
 
 	"github.com/kukv/tsumugi/internal/app/session"
+	"github.com/kukv/tsumugi/internal/domain/command"
 	"github.com/kukv/tsumugi/internal/domain/timeline"
 )
 
@@ -84,34 +86,41 @@ func (a *Adapter) start(ctx context.Context, argv []string, opts session.StartOp
 	_ = pw.Close() // 書き手は子だけにする(子が終われば EOF になる)
 
 	p := &process{
-		cmd:    cmd,
-		stdin:  stdin,
-		events: make(chan timeline.Event, 64),
-		exited: make(chan struct{}),
+		cmd:      cmd,
+		stdin:    stdin,
+		events:   make(chan timeline.Event, 64),
+		commands: make(chan []command.Command, 1),
+		exited:   make(chan struct{}),
+	}
+	// コマンドの一覧は候補を出すためだけに使うので、送れなくても起動は続ける
+	if err := p.write(EncodeInitialize()); err != nil {
+		slog.Warn("claude に initialize を送れません", "err", err)
 	}
 	go p.run(pr, raw, tail)
 	return p, nil
 }
 
 type process struct {
-	cmd    *exec.Cmd
-	events chan timeline.Event
-	exited chan struct{} // Wait が返ったら閉じる
-	killed atomic.Bool   // Stop が kill したか
+	cmd      *exec.Cmd
+	events   chan timeline.Event
+	commands chan []command.Command // 容量 1。最初の一覧だけを置く
+	exited   chan struct{}          // Wait が返ったら閉じる
+	killed   atomic.Bool            // Stop が kill したか
 
 	mu        sync.Mutex // stdin への書き込みを直列にする
 	stdin     io.WriteCloser
 	interrupt int
 }
 
-// run は stdout を読み、終了を待ち、Events を 1 回だけ閉じる。
+// run は stdout を読み、終了を待ち、Events と Commands を 1 回だけ閉じる。
 // 終了の検知(exited)は読み手と切り離す。Events を読む側が止まっていても Stop が終わりを待てるようにするため。
 func (p *process) run(stdout *os.File, raw io.Writer, tail *tailBuffer) {
 	defer close(p.events)
+	defer close(p.commands)
 	read := make(chan struct{})
 	go func() {
 		defer close(read)
-		readLines(stdout, p.events, raw)
+		readLines(stdout, p.events, p.commands, raw)
 	}()
 	_ = p.cmd.Wait() // 終了コードは ProcessState から読む(ErrWaitDelay のときもある)
 	p.endGroup()
@@ -139,6 +148,8 @@ func exitText(code int, stderr string) string {
 }
 
 func (p *process) Events() <-chan timeline.Event { return p.events }
+
+func (p *process) Commands() <-chan []command.Command { return p.commands }
 
 func (p *process) SendUser(text string) error { return p.write(EncodeUser(text)) }
 
@@ -222,8 +233,9 @@ func (p *process) endGroup() {
 }
 
 // readLines は stdout を 1 行ずつ読んでイベントにする。長い行も途中で切らない(bufio.Scanner は使わない)。
-// 読めない行は KindError にして読み続ける。out は閉じない。
-func readLines(r io.Reader, out chan<- timeline.Event, raw io.Writer) {
+// initialize の返事はタイムラインに載せず、最初の 1 回だけ cmds(容量 1 で空のもの)に置く。2 回目以降は捨てる。
+// 読めない行は KindError にして読み続ける。out と cmds は閉じない。
+func readLines(r io.Reader, out chan<- timeline.Event, cmds chan<- []command.Command, raw io.Writer) {
 	br := bufio.NewReader(r)
 	for {
 		line, err := br.ReadBytes('\n')
@@ -231,12 +243,19 @@ func readLines(r io.Reader, out chan<- timeline.Event, raw io.Writer) {
 			if raw != nil {
 				_, _ = raw.Write(append(trimmed, '\n'))
 			}
-			evs, perr := ParseLine(trimmed)
-			if perr != nil {
-				out <- timeline.Event{Kind: timeline.KindError, At: time.Now(), Text: "claude の出力を読めませんでした: " + perr.Error()}
-			}
-			for _, ev := range evs {
-				out <- ev
+			if list, ok := ParseInitialize(trimmed); ok {
+				if cmds != nil {
+					cmds <- list
+					cmds = nil
+				}
+			} else {
+				evs, perr := ParseLine(trimmed)
+				if perr != nil {
+					out <- timeline.Event{Kind: timeline.KindError, At: time.Now(), Text: "claude の出力を読めませんでした: " + perr.Error()}
+				}
+				for _, ev := range evs {
+					out <- ev
+				}
 			}
 		}
 		if err != nil {

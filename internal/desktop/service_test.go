@@ -59,6 +59,7 @@ func newEnv(t *testing.T, ws []workspace.Workspace, ts []task.Task, candidates [
 		Timeline:  e.tl,
 		Outbox:    sessiontest.NewOutbox(),
 		Publisher: &apptest.Recorder{},
+		Commands:  sessiontest.NewCommandStore(),
 		Spec: func(_ task.Task, a agent.Agent) session.StartOptions {
 			return session.StartOptions{Cwd: a.Worktree}
 		},

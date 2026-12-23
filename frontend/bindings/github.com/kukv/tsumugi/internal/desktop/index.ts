@@ -11,6 +11,7 @@ export type {
     AnswerInput,
     BlockerView,
     ChangesView,
+    CommandView,
     CreateTaskInput,
     ItemView,
     LocationView,

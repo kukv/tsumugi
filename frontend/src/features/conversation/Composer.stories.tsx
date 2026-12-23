@@ -65,6 +65,22 @@ export const 送信の失敗: Story = {
   },
 };
 
+// / で始めると、欄の上にコマンドの候補が出る。↑↓ で選び、Enter か Tab で入れる
+export const コマンドの候補: Story = {
+  decorators: [
+    withApi(),
+    // 候補は欄の上に重なるので、上に場所を空ける
+    (Story) => (
+      <div className="pt-72">
+        <Story />
+      </div>
+    ),
+  ],
+  play: async ({ canvasElement }) => {
+    await userEvent.type(within(canvasElement).getByRole("textbox"), "/su");
+  },
+};
+
 // 入力欄の代わりに、戻し方が出る
 export const ターミナルで操作中: Story = {
   render: ({ agent }) => <TerminalBar agent={agent} />,

@@ -21,6 +21,9 @@ const (
 	KindPermissionResolved Kind = "permission_resolved"
 	KindTurnEnd            Kind = "turn_end"
 	KindError              Kind = "error"
+	// KindSessionLost は、再開しようとしたセッションの記録が CLI に残っていなかったこと。session.Manager への合図で、保存しない
+	// (ParseKind は受け付けない)。
+	KindSessionLost Kind = "session_lost"
 )
 
 func ParseKind(raw string) (Kind, error) {
@@ -39,6 +42,7 @@ func (k Kind) IsPermission() bool         { return k == KindPermission }
 func (k Kind) IsPermissionResolved() bool { return k == KindPermissionResolved }
 func (k Kind) IsTurnEnd() bool            { return k == KindTurnEnd }
 func (k Kind) IsError() bool              { return k == KindError }
+func (k Kind) IsSessionLost() bool        { return k == KindSessionLost }
 
 // FromOrchestrator はオーケストレーターの名前（記録の送り手として使う）。
 // agent は timeline を import するので、文字列の定数をここに置き、agent.OrchestratorName が使う。
@@ -47,6 +51,12 @@ const FromOrchestrator = "orchestrator"
 // FromApp はアプリ自身が送った文の送り手(昇格の引き継ぎなど)。
 // `@` はエージェント名に使えない文字なので、同じ名前のエージェントとぶつからない。
 const FromApp = "@tsumugi"
+
+// FromAppToUser はアプリが利用者に向けて会話に残す知らせの送り手。FromApp と違い、CLI には流さず、オーケストレーターの会話でもたたまない。
+const FromAppToUser = "@tsumugi:user"
+
+// SessionRestarted は、前のセッションの記録が消えていて新しく始めたときに、会話に残すアプリからの知らせの本文。
+const SessionRestarted = "前の会話の記録が Claude Code から消えていたので、これまでのやり取りの要約を渡して、新しい会話で続けます。"
 
 // Role はメッセージの話し手。
 type Role string
@@ -105,6 +115,11 @@ type Event struct {
 	RequestID string            // permission_request、permission_resolved
 	Outcome   Outcome           // permission_resolved
 	Answers   map[string]string // permission_resolved で質問に答えたとき。質問の文 → 答え
+}
+
+// SameMessage は、e と o が同じメッセージの記録か。溜め置きと時系列に入れた、同じ文を見分ける。
+func (e Event) SameMessage(o Event) bool {
+	return e.Kind.IsMessage() && o.Kind.IsMessage() && e.At.Equal(o.At) && e.Role == o.Role && e.From == o.From && e.To == o.To && e.Text == o.Text
 }
 
 // Prompt は CLI に流す文。アプリからなら「［tsumugi アプリより］」、送り手がいれば「［<From> より］」、宛先があれば「［利用者 → <To>］」を本文の前に付ける。

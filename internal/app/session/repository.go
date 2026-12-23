@@ -5,6 +5,7 @@ import (
 	"context"
 
 	"github.com/kukv/tsumugi/internal/domain/agent"
+	"github.com/kukv/tsumugi/internal/domain/command"
 	"github.com/kukv/tsumugi/internal/domain/task"
 	"github.com/kukv/tsumugi/internal/domain/timeline"
 )
@@ -31,8 +32,17 @@ type TimelineRepository interface {
 type Outbox interface {
 	// Push は id の溜め置きの末尾に ev を積む。
 	Push(ctx context.Context, id agent.ID, ev timeline.Event) error
+	// Prepend は id の溜め置きの先頭に、evs を並びのまま積む。
+	Prepend(ctx context.Context, id agent.ID, evs []timeline.Event) error
 	// List は id の溜め置きを古い順に返す。無ければ空。
 	List(ctx context.Context, id agent.ID) ([]timeline.Event, error)
 	// Drop は id の溜め置きを先頭から n 件消す。
 	Drop(ctx context.Context, id agent.ID, n int) error
+}
+
+// CommandStore は最後に取れたコマンドの一覧の保存先。実装は infra/filestore に置く。
+type CommandStore interface {
+	// Last は最後に保存した一覧を返す。まだ保存していなければ空。
+	Last(ctx context.Context) ([]command.Command, error)
+	SaveLast(ctx context.Context, cmds []command.Command) error
 }

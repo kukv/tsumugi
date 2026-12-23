@@ -1,6 +1,7 @@
 import { ApiError, type Api, type ItemView } from "../api/client";
 import {
   sampleChanges,
+  sampleCommands,
   sampleNoPullRequest,
   sampleOrchestrator,
   sampleOrchestratorTimeline,
@@ -41,6 +42,7 @@ export function fakeApi(overrides: Partial<Api> = {}): Api {
     createTask: async () => sampleTask,
     promoteTask: async () => ({ task: samplePromotedTask, warning: "" }),
     timeline: async (agentId) => timelines[agentId] ?? sampleTimeline,
+    commands: async () => sampleCommands,
     send: async () => {},
     interrupt: async () => {},
     respondPermission: async () => {},
