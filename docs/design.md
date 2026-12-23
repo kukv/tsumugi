@@ -379,8 +379,8 @@ claude -p --input-format stream-json --output-format stream-json --verbose \
 8. PowerShell の道具が出てこない。Git Bash を消すか名前を変えると起動を断られる。Scoop で入れた git だけのときに Git Bash が見つかる（見つからなければ、環境変数で回避できる）。
 9. npm で入れた claude（`claude.cmd`）でも、起動と停止が動き、引数が崩れない。動かなければ、ネイティブのインストーラを要件として README に書く。
 10. トーストが出て、押すとその会話に移る。答えたあともアクションセンターに残る。アプリを閉じてから古いトーストを押すと、アプリが起動する。タスクバーのバッジに件数が出る。
-12. `%AppData%\tsumugi\ws.sock` で待ち受けられ、2 つ目の tsumugi は「別の tsumugi が動いています」と出る。ログが `%LOCALAPPDATA%\tsumugi\logs` に残る。
-13. 最初のタグで、`wails3 build`、`bucket/v<版>` のブランチの作成（ruleset に止められないか）、checkout なしの `gh pr create` が通る。
+11. `%AppData%\tsumugi\ws.sock` で待ち受けられ、2 つ目の tsumugi は「別の tsumugi が動いています」と出る。ログが `%LOCALAPPDATA%\tsumugi\logs` に残る。
+12. 最初のタグで、`wails3 build`、`bucket/v<版>` のブランチの作成（ruleset に止められないか）、checkout なしの `gh pr create` が通る。
 
 ## 8. 作る順番
 

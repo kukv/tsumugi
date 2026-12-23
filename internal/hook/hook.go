@@ -60,7 +60,7 @@ func Run(stdin io.Reader, stdout io.Writer, getenv func(string) string) int {
 }
 
 // detached は worktree にまだブランチが無いかを、git のファイルだけを見て返す。
-// アプリを閉じたままターミナルで続けているときも同じに働くよう、アプリにも git にも聞かない。
+// フックは別のプロセスで動くので、アプリにも git にも聞かない。
 // 読めないときは「ある」とみなし、止めない。
 func detached(worktree fspath.Abs) bool {
 	dotGit, err := os.ReadFile(filepath.Join(worktree.String(), ".git"))

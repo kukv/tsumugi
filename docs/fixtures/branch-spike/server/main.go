@@ -78,7 +78,7 @@ func run(tmp, bin, repoPath, taskName string) error {
 		return err
 	}
 
-	// claude は run.py が起動するので、CLI と Terminal は渡さない(エージェントはずっと「停止中」に見える)
+	// claude は run.py が起動するので、CLI は渡さない(エージェントはずっと「停止中」に見える)
 	sessions := session.NewManager(session.Deps{
 		Agents:    store.Tasks(),
 		Timeline:  store.Timeline(),
