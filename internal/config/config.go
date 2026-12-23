@@ -13,6 +13,11 @@ func AppSupportDir() (fspath.Abs, error) {
 	return underHome("Library", "Application Support", "tsumugi")
 }
 
+// LogDir は ~/Library/Logs/tsumugi を返す。
+func LogDir() (fspath.Abs, error) {
+	return underHome("Library", "Logs", "tsumugi")
+}
+
 // WorkspacesRoot は ~/dev/workspaces を返す。
 func WorkspacesRoot() (fspath.Abs, error) {
 	return underHome("dev", "workspaces")

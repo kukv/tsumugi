@@ -23,10 +23,10 @@ desktop(Wails のサービス・画面向けの型・エラー変換・Wails の
 app(ユースケース = Service / session.Manager、Repository / 外部境界の interface、Event / Publisher)
   ▲
   │
-infra(filestore = state.json と events/*.jsonl、git = git(デフォルトブランチの問い合わせにだけ gh も使う)、github = gh の PR、ghq、workspacedir、claude = Claude CLI、plugin = 同梱プラグイン、terminal、shellenv = ログインシェルの環境変数、macwindow = 信号ボタンの位置と全画面の帯)
+infra(filestore = state.json と events/*.jsonl、git = git(デフォルトブランチの問い合わせにだけ gh も使う)、github = gh の PR、ghq、workspacedir、claude = Claude CLI、plugin = 同梱プラグイン、terminal、shellenv = ログインシェルの環境変数、macwindow = 信号ボタンの位置と全画面の帯、logfile = ログのファイル)
 
 domain(集約・値オブジェクト・ドメインエラー・フックの判定 guard)← どの層からも参照してよい
-config(OS ごとの場所 = AppSupportDir / WorkspacesRoot)← main と infra が参照する
+config(OS ごとの場所 = AppSupportDir / LogDir / WorkspacesRoot)← main と infra が参照する
 hook(`tsumugi hook` の入口)→ domain/guard だけを使う
 mcp(`tsumugi mcp` = 同梱プラグインの MCP サーバー ws の入口)→ wsproto と go-sdk だけを使う
 wsproto(ソケットの JSON の形と `Call`)← wsapi と ws の MCP サーバー(`tsumugi mcp`)が共有する。標準ライブラリだけを使う
@@ -87,6 +87,7 @@ wsproto(ソケットの JSON の形と `Call`)← wsapi と ws の MCP サーバ
 | `app.Publisher` | `desktop.Publisher` と `app/attention`(`attention.Watcher`)。`main.go` が `app.Publishers` で並べて `session.Manager` に渡す |
 
 - 同梱プラグインの設置(`plugin.Install`)、ログインシェルの環境変数の取り込み(`shellenv.Import`)、CLI の版の確認(`claude.CheckVersion`)は起動時に `main.go` が直接呼ぶ。interface は置かない。
+- ログは `slog` の既定の出力に書く。`main.go` が起動の最初に、標準エラーと `~/Library/Logs/tsumugi/tsumugi.log`(`logfile.Open`)の両方へ出るようにする。`hook` と `mcp` は別のプロセスで、このファイルには書かない。
 - JSON の形(非公開の `xxxRow`)は `infra/filestore` に閉じ込め、読むときに `NewXxx` / `ParseXxx` で検証してドメインの型に戻す。`app` / `desktop` に `xxxRow` を出さない。
 - ディレクトリの操作(存在確認・削除)は `app` で `os` を直接呼ばず、`Dirs` を通す。
 - 実装が interface を満たすことは `var _ task.Repository = (*TaskRepository)(nil)` の形で確かめる(`infra/filestore` は実装の隣、それ以外は `main.go` にまとめる)。
