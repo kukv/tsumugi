@@ -28,7 +28,8 @@ func (g *GitHub) Remote(ctx context.Context, repoDir fspath.Abs) (outcome.Remote
 		return outcome.NewRemote("", "", "", false), nil //nolint:nilerr // 形の分からない origin は GitHub ではない
 	}
 	if isGitHubCom(host) {
-		return outcome.NewRemote(host, owner, name, true), nil
+		// gh の -R に ssh.github.com や大文字のホストを渡さないよう、github.com にそろえる
+		return outcome.NewRemote("github.com", owner, name, true), nil
 	}
 	if _, err := g.run(ctx, "auth", "status", "--hostname", host); err != nil {
 		if strings.Contains(strings.ToLower(err.Error()), "not logged in") {

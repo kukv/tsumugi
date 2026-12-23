@@ -61,7 +61,7 @@ func TestRemoteGitHubComNeverNotHosted(t *testing.T) {
 		var args []string
 		r, err := ghAnswers(ghFailed("You are not logged into any GitHub hosts."), &args).
 			Remote(context.Background(), repoWithOrigin(t, url))
-		if err != nil || !r.IsGitHub() || !strings.HasSuffix(r.Slug(), "/kukv/tsumugi") {
+		if err != nil || !r.IsGitHub() || r.Slug() != "github.com/kukv/tsumugi" {
 			t.Errorf("Remote(%q) = %+v, %v, want github.com/kukv/tsumugi の GitHub", url, r, err)
 		}
 		if args != nil {
