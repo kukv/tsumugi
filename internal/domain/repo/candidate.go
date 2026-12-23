@@ -3,12 +3,13 @@ package repo
 import "github.com/kukv/tsumugi/internal/domain/fspath"
 
 // Problem は見つかったリポジトリを選べない理由。
-type Problem int
+// ゼロ値の ProblemNone は「選べる」。
+type Problem string
 
 const (
-	ProblemNone     Problem = iota // 選べる
-	ProblemBadName                 // フォルダ名がエージェント名の規則に合わない
-	ProblemNoOrigin                // origin が無い
+	ProblemNone     Problem = ""          // 選べる
+	ProblemBadName  Problem = "bad_name"  // フォルダ名がエージェント名の規則に合わない
+	ProblemNoOrigin Problem = "no_origin" // origin が無い
 )
 
 // Selectable はタスクで選べるかを返す。
