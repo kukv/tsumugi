@@ -29,6 +29,7 @@ import { Spinner } from "../ui/Spinner";
 import { WorkspaceBadge } from "../ui/WorkspaceBadge";
 import type { OpenTarget } from "./agentEvents";
 import { useApp } from "./AppProviders";
+import { isModShortcut, keyLabel } from "./platform";
 import { useAgentEvents } from "./useAgentEvents";
 import { WarningBanner } from "./WarningBanner";
 import { useWindowFrame } from "./windowFrame";
@@ -44,7 +45,7 @@ const focusRing = "outline-none focus-visible:ring-2 focus-visible:ring-accent-i
 // 画面全体の枠。左にサイドバー、中央に会話のカード、右にエージェントの欄。
 // 見ているワークスペース・タスク・エージェントは「最後に見ていたもの」をツリーから毎回引いて決める(状態の変化を取りこぼさない)
 export function Shell() {
-  const { api } = useApp();
+  const { api, platform } = useApp();
   const tree = useTree();
   const { fullscreen, covered } = useWindowFrame();
   const { seen, seeTask, seeWorkspace, leaveWorkspace } = useLastSeen();
@@ -122,6 +123,7 @@ export function Shell() {
     setSidebarShown((v) => !v);
   }, []);
 
+  // (以下の ⌘ は、Windows では Ctrl)
   // ⌘⇧S でサイドバーの開閉、⌘O でワークスペースのメニュー、⌘1〜⌘5 でツリーの順のワークスペースへ。入力欄にいても効く。
   // ダイアログやメニューを開いているあいだは、その上に別のものを重ねないよう何もしない。
   // ワークスペースのメニューだけは、行に出している ⌘1〜⌘5 と、閉じる ⌘O を受ける
@@ -130,7 +132,7 @@ export function Shell() {
   useEffect(() => {
     if (busy) return;
     const onKey = (e: KeyboardEvent) => {
-      if (!e.metaKey || e.ctrlKey || e.altKey) return;
+      if (!isModShortcut(e, platform)) return;
       // 変換中のキーでは動かない(Safari は isComposing が偽で keyCode 229)
       if (e.isComposing || e.keyCode === 229) return;
       const key = e.key.toLowerCase();
@@ -151,7 +153,7 @@ export function Shell() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [busy, openMenus, workspaces, workspaceName, selectWorkspace, toggleSidebar]);
+  }, [busy, openMenus, workspaces, workspaceName, selectWorkspace, toggleSidebar, platform]);
 
   // macOS の WebKit は、ボタンをマウスで押してもフォーカスを当てない。ダイアログを閉じたときに戻れるよう、押したボタンに当てておく
   const openDialogFrom = (e: MouseEvent<HTMLButtonElement>, next: OpenDialog) => {
@@ -177,7 +179,7 @@ export function Shell() {
   if (workspace) {
     const color = workspaceColors(workspaces.map((w) => w.name))[workspaces.indexOf(workspace)];
     const badge = <WorkspaceBadge name={workspace.name} colorIndex={color} />;
-    const props = { ref: switcherRef, type: "button", title: `${workspace.name} ⌘O` } as const;
+    const props = { ref: switcherRef, type: "button", title: `${workspace.name} ${keyLabel(platform, "O")}` } as const;
     switcher = (
       <WorkspaceMenu
         workspaces={workspaces}
@@ -263,8 +265,8 @@ export function Shell() {
     );
   }
 
-  // 上端のボタンの左端。信号ボタンの隣で、全画面では信号ボタンが無いので詰める
-  const lead = fullscreen ? 14 : 88;
+  // 上端のボタンの左端。信号ボタンの隣で、全画面と Windows では信号ボタンが無いので詰める
+  const lead = fullscreen || platform === "windows" ? 14 : 88;
   // 全画面で macOS の帯が出ているあいだは、隠れる分だけ画面全体を下げる。
   // 帯を出したまま全画面を抜けると 0 が届かないことがあるので、全画面のときだけ使う
   const offset = fullscreen ? covered : 0;
@@ -281,7 +283,7 @@ export function Shell() {
             ref={toggleRef}
             icon={PanelLeft}
             label="サイドバー"
-            hint="⌘⇧S"
+            hint={keyLabel(platform, "S", true)}
             pressed={sidebarShown}
             onClick={toggleSidebar}
           />

@@ -12,10 +12,10 @@ paths:
 ### ディレクトリ
 
 - `features/<ctx>/`: 画面(`Sidebar.tsx`・`AgentsPanel.tsx`・`*Menu.tsx`・`*Pane.tsx`・`*Dialog.tsx`・`CloseWorkspaceSheet.tsx` 等)と、その画面のデータ取得 hooks(`useTree.ts`・`useTimeline.ts`・`useLastSeen.ts` 等)・純粋な補助関数(`workspaceOrder.ts`・`lastSeen.ts`・`closeWorkspace.ts`・`agentNow.ts` 等)。ctx は `workspace` / `task` / `conversation` / `settings`。一緒に変わるものを一緒に置く。
-- `app/`: 画面をまたぐもの。シェル(`Shell.tsx`。最後に見ていたワークスペース・タスク・エージェントをツリーから引き、サイドバーと右の欄の開閉、開いているダイアログを state で持ち、ショートカットも受ける。会話ごとの書きかけの文(`features/conversation/drafts.ts`)も持つ)、依存の注入(`AppProviders.tsx`)、`QueryClient` の設定(`queryClient.ts`)、Wails のイベント(`agentEvents.ts` / `useAgentEvents.ts`)、窓の状態(`windowFrame.ts`。全画面かどうかと、全画面の帯が隠す高さ)、通知(`notice.ts` / `NoticeHost.tsx`)、起動時の警告の帯(`WarningBanner.tsx`)。窓の上端の帯(`TitleBar`)は無い。
+- `app/`: 画面をまたぐもの。シェル(`Shell.tsx`。最後に見ていたワークスペース・タスク・エージェントをツリーから引き、サイドバーと右の欄の開閉、開いているダイアログを state で持ち、ショートカットも受ける。会話ごとの書きかけの文(`features/conversation/drafts.ts`)も持つ)、依存の注入(`AppProviders.tsx`)、`QueryClient` の設定(`queryClient.ts`)、Wails のイベント(`agentEvents.ts` / `useAgentEvents.ts`)、窓の状態(`windowFrame.ts`。全画面かどうかと、全画面の帯が隠す高さ)、画面の OS とショートカット(`platform.ts`)、通知(`notice.ts` / `NoticeHost.tsx`)、起動時の警告の帯(`WarningBanner.tsx`)。窓の上端の帯(`TitleBar`)は無い。
 - `api/`: `client.ts`(`createApi`・`Api`・`ApiError`)。`frontend/bindings/`(生成物。手で直さない。`desktop-api.md`)を包む。
 - `ui/`・`theme/`: 部品とデザイントークン(`web-ui.md`)。`testing/`: テストと Story で共有する偽の `Api`(`fakeApi.ts`)とサンプルデータ(`samples.ts`)。
-- `frontend/bindings/` を import するのは `api/client.ts` だけ。画面向けの型(`WorkspaceView`・`TaskView`・`ItemView` 等)は `api/client.ts` が bindings の型から作って export する(一覧を `T[] | null` でなく `T[]` にしたもの。`Api` が `null` を `[]` にそろえるので、画面は `null` を扱わない)。画面と hook はこの型を `api/client` から import する。`@wailsio/runtime` の `Events` を使うのは `app/agentEvents.ts`(エージェントのイベント)と `app/windowFrame.ts`(窓のイベント)だけで、`Window` を使うのは `app/windowFrame.ts` だけ。画面と hook は `useApp()` から受け取ったものを使う。
+- `frontend/bindings/` を import するのは `api/client.ts` だけ。画面向けの型(`WorkspaceView`・`TaskView`・`ItemView` 等)は `api/client.ts` が bindings の型から作って export する(一覧を `T[] | null` でなく `T[]` にしたもの。`Api` が `null` を `[]` にそろえるので、画面は `null` を扱わない)。画面と hook はこの型を `api/client` から import する。`@wailsio/runtime` の `Events` を使うのは `app/agentEvents.ts`(エージェントのイベント)と `app/windowFrame.ts`(窓のイベント)だけで、`Window` を使うのは `app/windowFrame.ts` だけ、`System` を使うのは `app/platform.ts`(`detectPlatform`。`main.tsx` が描く前に 1 回呼ぶ)だけ。画面と hook は `useApp()` から受け取ったものを使う。
 - 最後に見ていたワークスペースと、ワークスペースごとのタスクとエージェント(`localStorage` の `tsumugi.lastSeen`)は画面の好みなので、Go に持たせず `useLastSeen.ts` で読み書きする。Go の状態ではないので TanStack Query に載せない。
 - ルーターは使わない。1 画面のデスクトップアプリなので、何を表示するかは `Shell.tsx` の state と `useLastSeen` で決める。`App.tsx` は、置き場所が決まるまで(`SettingsView.ready` が偽)、`Shell` の代わりに `features/settings/SetupScreen.tsx` を出す。ワークスペースの並びは Go が返す順のまま出す。
 
@@ -35,8 +35,8 @@ paths:
 
 ### 依存の注入とエラー
 
-- `api`(`Api`)、`events`(`ConnectAgentEvents`)、`windowFrame`(`ConnectWindowFrame`)は `AppProviders` / `AppContextProvider` で渡し、コンポーネントと hook は `useApp()` で受け取る。モジュールのトップレベルで生成したものを直接 import しない。
-- テストと Story は `AppContextProvider` に偽の `Api`(`fakeApi`)を渡して差し替える。`events` と `windowFrame` を省くと `noopEvents` / `noopWindow`(何も購読しない)になる。
+- `api`(`Api`)、`events`(`ConnectAgentEvents`)、`windowFrame`(`ConnectWindowFrame`)、`platform`(`Platform`。`"mac"` / `"windows"`)は `AppProviders` / `AppContextProvider` で渡し、コンポーネントと hook は `useApp()` で受け取る。モジュールのトップレベルで生成したものを直接 import しない。
+- テストと Story は `AppContextProvider` に偽の `Api`(`fakeApi`)を渡して差し替える。`events` と `windowFrame` を省くと `noopEvents` / `noopWindow`(何も購読しない)になる。`platform` を省くと `"mac"`。
 - Go のエラーは `ApiError`(`code` と、`need_base` の `repo`(見出し)・`repoPath`(本体の絶対パス。選んだリポと突き合わせる)・`candidates`、`fetch_failed` の `repos`・`reasons`)で届く(`error-handling.md`)。画面で個別に扱うのは意味のある場合だけ(例: `need_base` でそのリポの行に元にするブランチを選ぶ欄を出す、`fetch_failed` で取得できなかったリポを `reasons` の理由つきで並べ、外して作り直す)。Go の `message` を読み解いて値を取り出さない。それ以外は `message` をダイアログの中や欄の下に出す。
 - 画面をまたいで見せたいアプリ共通の通知は `app/notice.ts` の `showNotice` で出す。画面ごとに通知の仕組みを作らない。
 

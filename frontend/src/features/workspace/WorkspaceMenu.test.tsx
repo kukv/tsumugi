@@ -1,13 +1,15 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { expect, test, vi } from "vitest";
 import type { WorkspaceView } from "../../api/client";
+import type { Platform } from "../../app/platform";
+import { renderWithApi } from "../../testing/render";
 import { sampleManyWorkspaces, sampleTree } from "../../testing/samples";
 import { WorkspaceMenu } from "./WorkspaceMenu";
 
 // メニューを開いて描く
-function open(workspaces: WorkspaceView[], current: WorkspaceView | null = workspaces[0]) {
+function open(workspaces: WorkspaceView[], current: WorkspaceView | null = workspaces[0], platform?: Platform) {
   const handlers = { onPick: vi.fn(), onNew: vi.fn(), onClose: vi.fn() };
   function Harness() {
     const [shown, setShown] = useState(true);
@@ -22,7 +24,7 @@ function open(workspaces: WorkspaceView[], current: WorkspaceView | null = works
       />
     );
   }
-  render(<Harness />);
+  renderWithApi(<Harness />, { platform });
   return { user: userEvent.setup(), ...handlers };
 }
 
@@ -53,6 +55,18 @@ test("⌘ の番号は先頭の 5 個にだけ付く", () => {
     "infra ⌘5",
     "sandbox",
     "notes",
+  ]);
+});
+
+test("Windows では番号を Ctrl+ で出す", () => {
+  open(sampleManyWorkspaces, sampleManyWorkspaces[0], "windows");
+  expect(rows().slice(0, 6)).toEqual([
+    "home-lab 返事待ち 2 Ctrl+1",
+    "task-mgmt Ctrl+2",
+    "dotfiles Ctrl+3",
+    "blog Ctrl+4",
+    "infra Ctrl+5",
+    "sandbox",
   ]);
 });
 

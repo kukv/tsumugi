@@ -1,6 +1,8 @@
 import { Archive, Plus } from "lucide-react";
 import { type ReactElement, useState } from "react";
 import type { WorkspaceView } from "../../api/client";
+import { useApp } from "../../app/AppProviders";
+import { keyLabel } from "../../app/platform";
 import { Popover, PopoverItem, PopoverSeparator } from "../../ui/Popover";
 import { TextField } from "../../ui/TextField";
 import { WorkspaceBadge } from "../../ui/WorkspaceBadge";
@@ -44,6 +46,7 @@ export function WorkspaceMenu({ workspaces, current, open, onOpenChange, trigger
 
 // 開いているあいだだけ描くので、絞り込みの文字は開き直すと空に戻る
 function Rows({ workspaces, current, onPick }: RowsProps) {
+  const { platform } = useApp();
   const [query, setQuery] = useState("");
   const needle = query.trim().toLowerCase();
   const colors = workspaceColors(workspaces.map((w) => w.name));
@@ -78,7 +81,7 @@ function Rows({ workspaces, current, onPick }: RowsProps) {
               <WorkspaceBadge name={workspace.name} colorIndex={colors[index]} />
               <span className="min-w-0 flex-1 truncate">{workspace.name}</span>{" "}
               {waiting > 0 && <span className="text-2xs font-medium text-waiting">返事待ち {waiting}</span>}{" "}
-              {index < shortcutCount && <kbd className="font-sans text-2xs text-ink-sub">⌘{index + 1}</kbd>}
+              {index < shortcutCount && <kbd className="font-sans text-2xs text-ink-sub">{keyLabel(platform, String(index + 1))}</kbd>}
             </span>
           </PopoverItem>
         );
