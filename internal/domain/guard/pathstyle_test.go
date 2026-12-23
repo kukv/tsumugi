@@ -8,18 +8,18 @@ import (
 
 func TestStyleOf(t *testing.T) {
 	tests := []struct {
-		worktree string
-		want     guard.PathStyle
+		worktree    string
+		wantWindows bool
 	}{
-		{`C:\a`, guard.StyleWindows},
-		{`c:/a`, guard.StyleWindows},
-		{`\\srv\share`, guard.StyleWindows},
-		{`/a`, guard.StyleUnix},
-		{`/c/a`, guard.StyleUnix},
+		{`C:\a`, true},
+		{`c:/a`, true},
+		{`\\srv\share`, true},
+		{`/a`, false},
+		{`/c/a`, false},
 	}
 	for _, tt := range tests {
-		if got := guard.StyleOf(tt.worktree); got != tt.want {
-			t.Errorf("StyleOf(%q) = %v, want %v", tt.worktree, got, tt.want)
+		if got := guard.StyleOf(tt.worktree).IsWindows(); got != tt.wantWindows {
+			t.Errorf("StyleOf(%q).IsWindows() = %v, want %v", tt.worktree, got, tt.wantWindows)
 		}
 	}
 }

@@ -259,6 +259,7 @@ func TestDecideEditWindows(t *testing.T) {
 		{"ドライブの無い / で始まる", `/tmp/x`, true},
 		{"ドライブの無い \\ で始まる", `\Users\me\t\api\x`, true},
 		{"ドライブの相対", `C:x`, true},
+		{"ドライブの無い \\c\\ で始まる", `\c\Users\me\t\api\x`, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

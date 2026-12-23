@@ -125,22 +125,35 @@ func resolveRealPath(p string) string {
 		}
 		next := filepath.Join(resolved, elem)
 		fi, err := os.Lstat(next)
-		if err != nil || fi.Mode()&fs.ModeSymlink == 0 {
+		// Windows のジャンクションは ModeSymlink でなく ModeIrregular になるので、そちらも Readlink を試す
+		isLink := err == nil && fi.Mode()&fs.ModeSymlink != 0
+		if !isLink && (err != nil || fi.Mode()&fs.ModeIrregular == 0) {
 			// 無い要素とふつうの要素はそのままつなぐ
 			resolved = next
 			continue
 		}
-		links++
 		target, err := os.Readlink(next)
+		if err != nil && !isLink {
+			// 読めない特殊なファイル(ジャンクションでないもの)は、ふつうの要素として扱う
+			resolved = next
+			continue
+		}
+		links++
 		if err != nil || links > maxLinks {
 			return filepath.Join(append([]string{next}, todo...)...)
 		}
 		target = filepath.FromSlash(target)
-		if filepath.IsAbs(target) {
+		switch vol := filepath.VolumeName(target); {
+		case filepath.IsAbs(target):
 			// 絶対のリンク先は、そのボリュームから始め直す
-			vol := filepath.VolumeName(target)
 			resolved = vol + sep
 			target = target[len(vol):]
+		case vol != "":
+			// ドライブの相対(C:x)は分からない形なので、たどるのをやめて、worktree の外とみなされる形(C:x\...)で返す
+			return filepath.Join(append([]string{target}, todo...)...)
+		case strings.HasPrefix(target, sep):
+			// 根からの相対(\foo)は、今のボリュームの根から始め直す(filepath.EvalSymlinks と同じ)
+			resolved = filepath.VolumeName(resolved) + sep
 		}
 		// 相対のリンクはリンクのある場所(resolved)から解く
 		todo = append(strings.Split(target, sep), todo...)

@@ -6,14 +6,18 @@ import (
 )
 
 // PathStyle はパスの書き方。動いている OS ではなく、worktree のパスの形で決める(Mac 上のテストで Windows の書き方を確かめるため)。
-type PathStyle int
+// 保存しないので ParseXxx は置かない。
+type PathStyle string
 
 const (
 	// StyleUnix は / で区切り、大文字と小文字を区別する書き方。
-	StyleUnix PathStyle = iota
+	StyleUnix PathStyle = "unix"
 	// StyleWindows は \ と / を同じに扱い、大文字と小文字を区別しない書き方。Git Bash の /c/... は C:/... とみなす。
-	StyleWindows
+	StyleWindows PathStyle = "windows"
 )
+
+// IsWindows は Windows の書き方かを返す。
+func (s PathStyle) IsWindows() bool { return s == StyleWindows }
 
 // StyleOf は worktree がドライブ文字(C:\、C:/)か UNC(\\)で始まれば Windows の書き方、それ以外は Unix の書き方を返す。
 func StyleOf(worktree string) PathStyle {
@@ -24,13 +28,15 @@ func StyleOf(worktree string) PathStyle {
 }
 
 // Canon は区切りをそろえた形を返す。Windows: \ を / にし、先頭の /c/ か /c だけを C:/ にする。
+// Git Bash の書き方かは置き換える前の字面で見る(\c\... は今のドライブの根からのパスで、C:/... ではない)。
 // .. はたたまない(resolve がリンクの先で .. をたどるため)。Unix: そのまま。
 func (s PathStyle) Canon(p string) string {
-	if s != StyleWindows {
+	if !s.IsWindows() {
 		return p
 	}
+	gitBash := len(p) >= 2 && p[0] == '/' && isLetter(p[1]) && (len(p) == 2 || p[2] == '/' || p[2] == '\\')
 	p = strings.ReplaceAll(p, `\`, "/")
-	if len(p) >= 2 && p[0] == '/' && isLetter(p[1]) && (len(p) == 2 || p[2] == '/') {
+	if gitBash {
 		rest := ""
 		if len(p) > 3 {
 			rest = p[3:]
@@ -48,7 +54,7 @@ func (s PathStyle) Key(p string) string {
 		c = strings.ReplaceAll(c, "//", "/")
 	}
 	c = path.Clean(c)
-	if s != StyleWindows {
+	if !s.IsWindows() {
 		return c
 	}
 	if len(c) == 2 && hasDrive(c) {
@@ -59,7 +65,7 @@ func (s PathStyle) Key(p string) string {
 
 // IsAbs は p が絶対パスかを返す。Windows: Canon したものが X:/ か // で始まる。Unix: / で始まる。
 func (s PathStyle) IsAbs(p string) bool {
-	if s != StyleWindows {
+	if !s.IsWindows() {
 		return strings.HasPrefix(p, "/")
 	}
 	c := s.Canon(p)
@@ -69,7 +75,7 @@ func (s PathStyle) IsAbs(p string) bool {
 // isRelative は p が Cwd につないでよい相対パスかを返す。
 // Windows では、/ で始まって絶対でないもの(/tmp/x、\Users\...)と、ドライブの相対(C:x)は相対とみなさない(分からない書き方として通さない)。
 func (s PathStyle) isRelative(p string) bool {
-	if s != StyleWindows {
+	if !s.IsWindows() {
 		return !strings.HasPrefix(p, "/")
 	}
 	c := s.Canon(p)
@@ -78,7 +84,7 @@ func (s PathStyle) isRelative(p string) bool {
 
 // isGit はコマンドの語が git を指すかを返す。Windows では最後の要素(/ と \ で区切る)から .exe を除き、大文字と小文字を区別しない。
 func (s PathStyle) isGit(word string) bool {
-	if s != StyleWindows {
+	if !s.IsWindows() {
 		return path.Base(word) == "git"
 	}
 	base := word[strings.LastIndexAny(word, `/\`)+1:]
@@ -91,7 +97,7 @@ func (s PathStyle) isGit(word string) bool {
 // foldCommand は Bash のコマンドの写しを、Key の形のパスを探せる形にする。
 // Windows: \ を / に、連続する / をたたみ、小文字にする。Unix: そのまま。
 func (s PathStyle) foldCommand(command string) string {
-	if s != StyleWindows {
+	if !s.IsWindows() {
 		return command
 	}
 	command = strings.ReplaceAll(command, `\`, "/")
@@ -104,7 +110,7 @@ func (s PathStyle) foldCommand(command string) string {
 // spellings は Key の形のディレクトリの前置き(c:/users/me/t/)を、コマンドの中で探す書き方の一覧にする。
 // Windows のドライブ文字のものは、Git Bash の書き方(/c/users/me/t/)も加える。
 func (s PathStyle) spellings(prefix string) []string {
-	if s != StyleWindows || !hasDrive(prefix) {
+	if !s.IsWindows() || !hasDrive(prefix) {
 		return []string{prefix}
 	}
 	return []string{prefix, "/" + prefix[:1] + prefix[2:]}
