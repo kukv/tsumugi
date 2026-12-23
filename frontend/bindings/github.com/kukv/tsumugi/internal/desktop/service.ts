@@ -24,6 +24,13 @@ export function AnswerQuestion(agentID: string, requestID: string, answers: $mod
 }
 
 /**
+ * Changes はエージェントのブランチの差分の量を返す。
+ */
+export function Changes(agentID: string): $CancellablePromise<$models.ChangesView> {
+    return $Call.ByID(3713127735, agentID);
+}
+
+/**
  * CheckClose はタスクを閉じるのを妨げる worktree(未コミット・未 push があるもの)を返す。
  */
 export function CheckClose(taskID: string): $CancellablePromise<$models.BlockerView[] | null> {
@@ -40,6 +47,13 @@ export function CloseTask(taskID: string): $CancellablePromise<void> {
  */
 export function CloseWorkspace(name: string, removeDir: boolean): $CancellablePromise<$models.WorkspaceClosedView> {
     return $Call.ByID(1905533815, name, removeDir);
+}
+
+/**
+ * CreatePullRequest はエージェントのブランチを push して PR を作る。
+ */
+export function CreatePullRequest(agentID: string): $CancellablePromise<void> {
+    return $Call.ByID(417768458, agentID);
 }
 
 /**
@@ -76,6 +90,13 @@ export function OpenInTerminal(agentID: string): $CancellablePromise<void> {
  */
 export function PromoteTask($in: $models.PromoteTaskInput): $CancellablePromise<$models.PromoteResultView> {
     return $Call.ByID(2651358515, $in);
+}
+
+/**
+ * PullRequest はエージェントのブランチの PR と、レビューと CI の状況を返す。無ければ Exists が false。
+ */
+export function PullRequest(agentID: string): $CancellablePromise<$models.PullRequestView> {
+    return $Call.ByID(4012470198, agentID);
 }
 
 /**

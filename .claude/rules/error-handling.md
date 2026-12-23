@@ -25,10 +25,10 @@ Go のエラー設計と「不在」の表し方。全層に適用する。
 |---|---|
 | `domain.ErrValidation` | 値オブジェクトの検証失敗、画面から来た値の形式不正(ブランチ名、リポのパス、ターミナルのコマンド等) |
 | `domain.ErrNotFound` | 対象が無い(タスク、エージェント、ワークスペース、待っていない許可確認の ID、デフォルトブランチが分からない) |
-| `domain.ErrConflict` | 状態と矛盾する操作(未コミット・未 push があるタスクを閉じる、同じ名前のブランチやディレクトリがすでにある、ターミナルで操作中のエージェントに送る、セッション ID の無いエージェントをターミナルで開く) |
+| `domain.ErrConflict` | 状態と矛盾する操作(未コミット・未 push があるタスクを閉じる、同じ名前のブランチやディレクトリがすでにある、ターミナルで操作中のエージェントに送る、セッション ID の無いエージェントをターミナルで開く、オーケストレーターの成果を調べる、PR がもうあるかコミットが無いのに PR を作る)。push と、PR を扱う gh の失敗もこれで包む |
 
 - 画面に理由以外の情報も渡したいときは、ドメインエラーを `Unwrap` で返す型を app に置く(`task.NeedBaseError` は候補のブランチ `Candidates` を持ち、`Unwrap()` は `domain.ErrConflict`)。決まった文言のエラーは、ドメインエラーを包んだ変数にする(`session.ErrInTerminal` は `domain.ErrConflict` を包む)。
-- `infra` は外のエラーをドメインエラーに包み直す(ディレクトリがすでにある → `ErrConflict`、git でも gh でもデフォルトブランチが分からない → `ErrNotFound`)。
+- `infra` は外のエラーをドメインエラーに包み直す(ディレクトリがすでにある → `ErrConflict`、git でも gh でもデフォルトブランチが分からない → `ErrNotFound`)。push の失敗(`infra/git`)と、PR を調べる・作る gh の失敗(`infra/github`)は、git と gh の理由を残して `ErrConflict` で包む。素通しすると `internal` になり、利用者に理由(ログインしていない、push が拒まれた等)が見えないため。push の理由は、git とフックの出力(標準出力も含む)の終わりの 10 行だけにし、流したコマンドと worktree の場所は入れない。全文は `slog` でログに残す。
 - Service はエラーを `return err` で素通しする。catch して別のエラーに詰め替えない。
 - 例外: 業務上の分岐に使う場合は `errors.Is` で見てよい(`task.Service.Create` は `DefaultBranch` の `ErrNotFound` を見て、リモートのブランチを候補にした `*NeedBaseError` を返す)。
 - 例外: `task.Service.Create` は `Git.Fetch` の失敗を、失敗したリポとそれぞれの理由(git の失敗の文)を全部並べた `*task.FetchFailedError`(`Unwrap()` は `domain.ErrConflict`)に包み直す。素通しすると `internal` になり、利用者に理由が見えないため。ctx が取り消されたときは包まずに `ctx.Err()` を返す。

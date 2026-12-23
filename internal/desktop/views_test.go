@@ -9,6 +9,7 @@ import (
 
 	"github.com/kukv/tsumugi/internal/domain/agent"
 	"github.com/kukv/tsumugi/internal/domain/fspath"
+	"github.com/kukv/tsumugi/internal/domain/outcome"
 	"github.com/kukv/tsumugi/internal/domain/repo"
 	"github.com/kukv/tsumugi/internal/domain/task"
 	"github.com/kukv/tsumugi/internal/domain/timeline"
@@ -221,5 +222,30 @@ func TestItemViewCarriesFailure(t *testing.T) {
 	got := itemViews(items)
 	if len(got) != 1 || got[0].Kind != "message" || got[0].Failure != "送れません" {
 		t.Fatalf("items = %+v, want a failed message", got)
+	}
+}
+
+func TestPullRequestView(t *testing.T) {
+	if got := pullRequestView(outcome.PullRequest{}, false); got != (PullRequestView{}) {
+		t.Errorf("PR 無し = %+v, want 空", got)
+	}
+	got := pullRequestView(outcome.PullRequest{
+		Number: 7, URL: "https://github.com/kukv/tsumugi/pull/7", Title: "fix: a",
+		State: outcome.StateDraft, Review: outcome.ReviewChangesRequested, CI: outcome.CIFailure,
+	}, true)
+	want := PullRequestView{
+		Exists: true, Number: 7, URL: "https://github.com/kukv/tsumugi/pull/7", Title: "fix: a",
+		State: "draft", Review: "changes_requested", CI: "failure",
+	}
+	if got != want {
+		t.Errorf("PR = %+v, want %+v", got, want)
+	}
+}
+
+func TestChangesView(t *testing.T) {
+	got := changesView(outcome.Changes{Files: 2, Added: 30, Deleted: 4, Commits: 1, Uncommitted: 5})
+	want := ChangesView{Files: 2, Added: 30, Deleted: 4, Uncommitted: 5, CanOpenPullRequest: true}
+	if got != want {
+		t.Errorf("changes = %+v, want %+v", got, want)
 	}
 }

@@ -10,6 +10,8 @@ export type CreateTaskInput = Gen.CreateTaskInput;
 export type PromoteTaskInput = Gen.PromoteTaskInput;
 export type SettingsView = Gen.SettingsView;
 export type WorkspaceClosedView = Gen.WorkspaceClosedView;
+export type ChangesView = Gen.ChangesView;
+export type PullRequestView = Gen.PullRequestView;
 export type TaskView = Omit<Gen.TaskView, "agents"> & { agents: AgentView[] };
 export type WorkspaceView = Omit<Gen.WorkspaceView, "repos" | "tasks"> & { repos: string[]; tasks: TaskView[] };
 export type QuestionView = Omit<Gen.QuestionView, "options"> & { options: OptionView[] };
@@ -77,6 +79,12 @@ export interface Api {
   answerQuestion(agentId: string, requestId: string, answers: AnswerInput[]): Promise<void>;
   openInTerminal(agentId: string): Promise<void>;
   returnFromTerminal(agentId: string): Promise<void>;
+  // エージェントのブランチの、コミット済みの差分の量と未コミットのファイルの数
+  changes(agentId: string): Promise<ChangesView>;
+  // エージェントのブランチの PR。無ければ exists が false
+  pullRequest(agentId: string): Promise<PullRequestView>;
+  // push して PR を作る。イベントは来ないので、終わったら changes と pullRequest を取り直す
+  createPullRequest(agentId: string): Promise<void>;
   // タスクの表示名を変える。空にするとブランチ名の表示に戻る
   renameTask(taskId: string, title: string): Promise<void>;
   checkClose(taskId: string): Promise<BlockerView[]>;
@@ -169,6 +177,9 @@ export function createApi(): Api {
     answerQuestion: (agentId, requestId, answers) => call(() => Service.AnswerQuestion(agentId, requestId, answers)),
     openInTerminal: (agentId) => call(() => Service.OpenInTerminal(agentId)),
     returnFromTerminal: (agentId) => call(() => Service.ReturnFromTerminal(agentId)),
+    changes: (agentId) => call(() => Service.Changes(agentId)),
+    pullRequest: (agentId) => call(() => Service.PullRequest(agentId)),
+    createPullRequest: (agentId) => call(() => Service.CreatePullRequest(agentId)),
     renameTask: (taskId, title) => call(() => Service.RenameTask(taskId, title)),
     checkClose: (taskId) => list(() => Service.CheckClose(taskId), blocker),
     closeTask: (taskId) => call(() => Service.CloseTask(taskId)),

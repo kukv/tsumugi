@@ -23,7 +23,7 @@ desktop(Wails のサービス・画面向けの型・エラー変換・Wails の
 app(ユースケース = Service / session.Manager、Repository / 外部境界の interface、Event / Publisher)
   ▲
   │
-infra(filestore = state.json と events/*.jsonl、git = git と gh、ghq、workspacedir、claude = Claude CLI、plugin = 同梱プラグイン、terminal、shellenv = ログインシェルの環境変数、macwindow = 信号ボタンの位置と全画面の帯)
+infra(filestore = state.json と events/*.jsonl、git = git(デフォルトブランチの問い合わせにだけ gh も使う)、github = gh の PR、ghq、workspacedir、claude = Claude CLI、plugin = 同梱プラグイン、terminal、shellenv = ログインシェルの環境変数、macwindow = 信号ボタンの位置と全画面の帯)
 
 domain(集約・値オブジェクト・ドメインエラー・フックの判定 guard)← どの層からも参照してよい
 config(OS ごとの場所 = AppSupportDir / WorkspacesRoot)← main と infra が参照する
@@ -68,7 +68,7 @@ wsproto(ソケットの JSON の形と `Call`)← wsapi と ws の MCP サーバ
 |---|---|
 | `workspace.Repository` / `task.Repository` / `settings.Repository` / `session.TimelineRepository` | `infra/filestore`(`Store.Workspaces()` / `Tasks()` / `Settings()` / `Timeline()`) |
 | `task.WorkspaceFinder` / `session.AgentStore` / `task.TimelineDeleter` / `task.OutboxDeleter` | `infra/filestore`(同じ Repository を渡す) |
-| `task.Git` | `infra/git`(`git.Git`。git と gh) |
+| `task.Git` | `infra/git`(`git.Git`。git。デフォルトブランチの問い合わせにだけ gh も使う) |
 | `workspace.Ghq` | `infra/ghq`(`ghq.Ghq`) |
 | `workspace.Dirs` / `task.Dirs` | `infra/workspacedir`(`workspacedir.Dirs`) |
 | `session.Adapter` / `session.Process` | `infra/claude`(`claude.Adapter`。`claude -p` の stream-json) |
@@ -78,6 +78,9 @@ wsproto(ソケットの JSON の形と `Call`)← wsapi と ws の MCP サーバ
 | `orchestration.Timeline`(昇格の引き継ぎの要約に、エージェントの記録を読む) | `infra/filestore`(`Store.Timeline()`。`session.TimelineRepository` と同じもの) |
 | `orchestration.Spawner` | `app/task`(`task.Service`) |
 | `orchestration.Sessions` | `app/session`(`session.Manager`) |
+| `outcome.Tasks` | `infra/filestore`(`Store.Tasks()`) |
+| `outcome.Git` | `infra/git`(`git.Git`。差分の量、コミットの件名、push) |
+| `outcome.GitHub` | `infra/github`(`github.GitHub`。gh で PR と CI を調べ、PR を作る) |
 | `wsapi.Handler` | `app/orchestration`(`orchestration.Service`) |
 | `attention.Notifier` / `attention.Badge` | `desktop`(`desktop.Notifier` / `desktop.DockBadge`。Wails の通知と Dock のサービスを使う) |
 | `attention.Tasks` | `infra/filestore`(`Store.Tasks()`) |
@@ -94,6 +97,8 @@ wsproto(ソケットの JSON の形と `Call`)← wsapi と ws の MCP サーバ
 - `~/.claude/` 以下には書き込まない。同梱プラグインは `--plugin-dir` で、アプリが起動したセッションにだけ渡す。エージェントに `--permission-mode` を渡さない。
 - アプリの状態は `~/Library/Application Support/tsumugi/` に置く。リポの中にアプリ用のファイルを書かない。
 - ghq の本体の checkout は編集しない。使うのは `git -C <本体> fetch`、`worktree add` / `worktree remove`、`branch -D` と、タスクを閉じるときに worktree のディレクトリがすでに無い場合だけの `worktree prune`(`.git/worktrees` の登録だけを消し、本体のファイルとブランチには触れない。同じリポの、ほかの消えた worktree の登録も一緒に消える)。
+- エージェントの worktree からは、差分と件名の読み取りのほかに、「PR を作る」が押されたときだけ `push --no-follow-tags -u origin <ブランチ>` を流す(ブランチだけを送り、force しない)。worktree は本体と `.git/config` を共有するので、本体の `.git/config` にブランチの追跡先が書かれる。未コミットの変更は `git --no-optional-locks status` で調べる(くり返し調べるので、ロックを取るとエージェントの `git add` や `git commit` が失敗する)。
+- GitHub に書き込むのは、「PR を作る」が押されたときの push と `gh pr create` だけ。ほかの gh の呼び出し(`gh repo view` / `gh pr list`)は読み取るだけ。
 
 ### DI
 

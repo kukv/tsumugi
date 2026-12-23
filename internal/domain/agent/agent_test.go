@@ -3,6 +3,7 @@ package agent_test
 import (
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/kukv/tsumugi/internal/domain"
 	"github.com/kukv/tsumugi/internal/domain/agent"
@@ -101,5 +102,13 @@ func TestNewOrchestrator(t *testing.T) {
 	}
 	if agent.OrchestratorName().String() != timeline.FromOrchestrator {
 		t.Fatalf("OrchestratorName = %q, want %q", agent.OrchestratorName(), timeline.FromOrchestrator)
+	}
+}
+
+func TestIDIssuedAt(t *testing.T) {
+	before := time.Now().Truncate(time.Millisecond)
+	got := agent.NewID().IssuedAt()
+	if got.Before(before) || got.After(time.Now()) {
+		t.Errorf("IssuedAt = %v, 採番は %v 以降", got, before)
 	}
 }

@@ -132,11 +132,28 @@ test("作業中でない枚には、終わっていない作業が時系列に�
   expect(within(stopped).queryByText(/を実行中$/)).toBeNull();
 });
 
-test("中身の無い成果と PR の見出しは出さない", () => {
-  renderWithApi(<AgentsPanel task={sampleTeamTask} currentAgentId={sampleOrchestrator.id} onOpen={() => {}} />);
+test("エージェントがいれば『成果』を出し、並びは返事待ちでも変わらない", () => {
+  // ツリーの順は br-cluster、zitadel-tf。zitadel-tf だけを返事待ちにする
+  const task: TaskView = {
+    ...sampleTeamTask,
+    agents: sampleTeamTask.agents.map((a) =>
+      a.role === "agent" ? { ...a, status: a.name === "zitadel-tf" ? "waiting" : "idle" } : a,
+    ),
+  };
+  renderWithApi(<AgentsPanel task={task} currentAgentId={sampleOrchestrator.id} onOpen={() => {}} />);
+
+  expect(cards().map((b) => b.textContent?.trim().split(" ")[0])).toEqual(["zitadel-tf", "br-cluster"]);
+  const outcomes = screen.getByRole("heading", { name: "成果" }).parentElement as HTMLElement;
+  const rows = within(outcomes).getAllByRole("listitem");
+  expect(rows).toHaveLength(2);
+  expect(within(rows[0]).getByText("br-cluster")).toBeTruthy();
+  expect(within(rows[1]).getByText("zitadel-tf")).toBeTruthy();
+});
+
+test("エージェントがいなければ『成果』の見出しも出さない", () => {
+  renderWithApi(<AgentsPanel task={sampleOrchestratedTask} currentAgentId={sampleOrchestrator.id} onOpen={() => {}} />);
 
   expect(screen.queryByRole("heading", { name: "成果" })).toBeNull();
-  expect(screen.queryByRole("heading", { name: "PR" })).toBeNull();
 });
 
 test.each([

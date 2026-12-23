@@ -18,6 +18,7 @@ import (
 	"github.com/kukv/tsumugi/internal/app"
 	"github.com/kukv/tsumugi/internal/app/attention"
 	"github.com/kukv/tsumugi/internal/app/orchestration"
+	appoutcome "github.com/kukv/tsumugi/internal/app/outcome"
 	"github.com/kukv/tsumugi/internal/app/session"
 	appsettings "github.com/kukv/tsumugi/internal/app/settings"
 	apptask "github.com/kukv/tsumugi/internal/app/task"
@@ -33,6 +34,7 @@ import (
 	"github.com/kukv/tsumugi/internal/infra/filestore"
 	"github.com/kukv/tsumugi/internal/infra/ghq"
 	"github.com/kukv/tsumugi/internal/infra/git"
+	"github.com/kukv/tsumugi/internal/infra/github"
 	"github.com/kukv/tsumugi/internal/infra/macwindow"
 	"github.com/kukv/tsumugi/internal/infra/plugin"
 	"github.com/kukv/tsumugi/internal/infra/shellenv"
@@ -70,6 +72,9 @@ var (
 	_ orchestration.Spawner      = (*apptask.Service)(nil)
 	_ orchestration.Sessions     = (*session.Manager)(nil)
 	_ orchestration.Timeline     = (*filestore.TimelineRepository)(nil)
+	_ appoutcome.Tasks           = (*filestore.TaskRepository)(nil)
+	_ appoutcome.Git             = (*git.Git)(nil)
+	_ appoutcome.GitHub          = (*github.GitHub)(nil)
 	_ wsapi.Handler              = (*orchestration.Service)(nil)
 )
 
@@ -228,6 +233,7 @@ func run() error {
 		Tasks:         taskService,
 		Sessions:      sessions,
 		Orchestration: orchestrationService,
+		Outcomes:      appoutcome.NewService(appoutcome.Deps{Tasks: store.Tasks(), Git: git.New(), GitHub: github.New()}),
 		Settings:      settingsService,
 		Attention:     watcher,
 		Socket:        socketCloser,

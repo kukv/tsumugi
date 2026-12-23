@@ -3,6 +3,7 @@ package agent
 
 import (
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -27,6 +28,9 @@ func ParseID(raw string) (ID, error) {
 }
 
 func (id ID) String() string { return uuid.UUID(id).String() }
+
+// IssuedAt は UUIDv7 に入っている採番の時刻(ミリ秒まで)を返す。
+func (id ID) IssuedAt() time.Time { return time.Unix(uuid.UUID(id).Time().UnixTime()) }
 
 // Name はエージェント名。[A-Za-z0-9._-]+。
 type Name struct {

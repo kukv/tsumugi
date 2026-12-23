@@ -7,13 +7,16 @@ import { useApp } from "./AppProviders";
 const coalesceMs = 150;
 
 // イベントごとに無効にするクエリのキー。Go 側の変更で古くなるクエリを足したらここにも足す
-function keyFor(e: Exclude<AgentEvent, { type: "open" }>): string[] {
+function keysFor(e: Exclude<AgentEvent, { type: "open" }>): string[][] {
   switch (e.type) {
     case "event":
-      return ["timeline", e.agentId];
+      // 差分と PR はターンの中で変わるので、行ごとではなくターンの終わりに取り直す
+      return e.kind === "turn_end"
+        ? [["timeline", e.agentId], ["changes", e.agentId], ["pull-request", e.agentId]]
+        : [["timeline", e.agentId]];
     case "status":
     case "task":
-      return ["tree"];
+      return [["tree"]];
   }
 }
 
@@ -35,16 +38,17 @@ export function useAgentEvents(onOpen: (target: OpenTarget) => void): void {
         onOpenRef.current({ taskId: e.taskId, agentId: e.agentId, requestId: e.requestId });
         return;
       }
-      const queryKey = keyFor(e);
-      const id = JSON.stringify(queryKey);
-      if (timers.has(id)) return;
-      timers.set(
-        id,
-        setTimeout(() => {
-          timers.delete(id);
-          void queryClient.invalidateQueries({ queryKey });
-        }, coalesceMs),
-      );
+      for (const queryKey of keysFor(e)) {
+        const id = JSON.stringify(queryKey);
+        if (timers.has(id)) continue;
+        timers.set(
+          id,
+          setTimeout(() => {
+            timers.delete(id);
+            void queryClient.invalidateQueries({ queryKey });
+          }, coalesceMs),
+        );
+      }
     });
     return () => {
       off();

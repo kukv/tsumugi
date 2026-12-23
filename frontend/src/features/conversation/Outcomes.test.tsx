@@ -1,0 +1,337 @@
+import { act, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { useState } from "react";
+import { expect, test, vi } from "vitest";
+import { ApiError, type PullRequestView } from "../../api/client";
+import { useNotice } from "../../app/notice";
+import { failing, fakeApi, pending } from "../../testing/fakeApi";
+import { renderWithApi } from "../../testing/render";
+import {
+  sampleAgent,
+  sampleChanges,
+  sampleNoPullRequest,
+  samplePullRequest,
+  sampleTeamAgent,
+} from "../../testing/samples";
+import { Outcomes } from "./Outcomes";
+
+// 通知が出たかを見るための覗き窓
+function NoticeProbe() {
+  return <p data-testid="notice">{useNotice()?.message}</p>;
+}
+
+// 名前の行
+function row(name: string): HTMLElement {
+  return screen.getByText(name).closest("li") as HTMLElement;
+}
+
+const createButton = (name: string) => screen.queryByRole("button", { name: `${name} の PR を作る` });
+
+const ghMessage = "GitHub を読めません。ターミナルで gh auth login を実行してください";
+
+test("差分、未コミット、PR、CI を行に出す", async () => {
+  renderWithApi(<Outcomes agents={[sampleTeamAgent]} />, {
+    api: fakeApi({ changes: async () => ({ ...sampleChanges, uncommitted: 2 }) }),
+  });
+
+  const pr = await screen.findByRole("button", { name: /^#42 レビュー待ち CI 実行中/ });
+  expect(pr.title).toBe(samplePullRequest.title);
+  const br = within(row("br-cluster"));
+  expect(await br.findByText("+120")).toBeTruthy();
+  expect(br.getByText("−8")).toBeTruthy();
+  expect(br.getByText("3 件")).toBeTruthy();
+  expect(br.getByText("3 ファイル、120 行追加、8 行削除")).toBeTruthy();
+  expect(br.getByText("未コミット 2")).toBeTruthy();
+});
+
+test("差分も未コミットも無ければ「変更なし」とだけ出す", async () => {
+  renderWithApi(<Outcomes agents={[sampleAgent]} />, {
+    api: fakeApi({
+      changes: async () => ({ files: 0, added: 0, deleted: 0, uncommitted: 0, canOpenPullRequest: false }),
+    }),
+  });
+
+  expect(await screen.findByText("変更なし")).toBeTruthy();
+  expect(screen.queryByText(/未コミット/)).toBeNull();
+});
+
+test("PR を押すと、その URL を既定のブラウザで開く", async () => {
+  const user = userEvent.setup();
+  const openUrl = vi.fn(async () => {});
+  renderWithApi(<Outcomes agents={[sampleTeamAgent]} />, { api: fakeApi({ openUrl }) });
+
+  await user.click(await screen.findByRole("button", { name: /^#42/ }));
+
+  expect(openUrl.mock.calls).toEqual([["https://github.com/example/app/pull/42"]]);
+});
+
+test("PR が無く、コミットがあるときだけ『PR を作る』を出す", async () => {
+  // br-cluster は進んだコミットが無い。zitadel-tf はある
+  renderWithApi(<Outcomes agents={[sampleTeamAgent, sampleAgent]} />, {
+    api: fakeApi({
+      changes: async (id) => ({ ...sampleChanges, canOpenPullRequest: id === sampleAgent.id }),
+      pullRequest: async () => sampleNoPullRequest,
+    }),
+  });
+
+  await waitFor(() => expect(createButton("zitadel-tf")).toBeTruthy());
+  expect(createButton("br-cluster")).toBeNull();
+});
+
+test("PR を調べているあいだは『PR を作る』を出さない", async () => {
+  renderWithApi(<Outcomes agents={[sampleAgent]} />, { api: fakeApi({ pullRequest: pending }) });
+
+  expect(await screen.findByText("+120")).toBeTruthy();
+  expect(createButton("zitadel-tf")).toBeNull();
+});
+
+test("PR を調べられなくても差分は出し、『PR を作る』は出さない", async () => {
+  renderWithApi(<Outcomes agents={[sampleAgent]} />, {
+    api: fakeApi({
+      pullRequest: async () => {
+        throw new ApiError("conflict", ghMessage);
+      },
+    }),
+  });
+
+  expect(await screen.findByText(ghMessage)).toBeTruthy();
+  expect(await screen.findByText("+120")).toBeTruthy();
+  expect(createButton("zitadel-tf")).toBeNull();
+});
+
+test("取り直しに失敗したら、前の差分と PR を残して理由も出す", async () => {
+  let broken = false;
+  const api = fakeApi({
+    changes: async () => (broken ? failing() : sampleChanges),
+    pullRequest: async () => {
+      if (broken) throw new ApiError("conflict", ghMessage);
+      return samplePullRequest;
+    },
+  });
+  const { queryClient } = renderWithApi(<Outcomes agents={[sampleTeamAgent]} />, { api });
+  await screen.findByRole("button", { name: /^#42/ });
+  await screen.findByText("+120");
+
+  broken = true;
+  await act(() => queryClient.invalidateQueries());
+
+  expect(await screen.findByText("差分を読めません")).toBeTruthy();
+  expect(await screen.findByText(ghMessage)).toBeTruthy();
+  expect(screen.getByText("+120")).toBeTruthy();
+  expect(screen.getByRole("button", { name: /^#42/ })).toBeTruthy();
+});
+
+// 1 回目は失敗し、2 回目は settle を呼ぶまで待たせる
+function failThenWait<T>(message: string, value: T) {
+  let settle = () => {};
+  const fetch = vi
+    .fn<() => Promise<T>>()
+    .mockRejectedValueOnce(new ApiError("conflict", message))
+    .mockImplementationOnce(() => new Promise<T>((resolve) => (settle = () => resolve(value))));
+  return { fetch, settle: () => settle() };
+}
+
+test("前の値が無いまま差分を取り直すあいだ、理由を出したままにし、読めたら消す", async () => {
+  const { fetch, settle } = failThenWait("git を読めません", sampleChanges);
+  const { queryClient } = renderWithApi(<Outcomes agents={[sampleTeamAgent, sampleAgent]} />, {
+    api: fakeApi({ changes: (id) => (id === sampleTeamAgent.id ? fetch() : Promise.resolve(sampleChanges)) }),
+  });
+  await screen.findByText("差分を読めません");
+
+  act(() => void queryClient.invalidateQueries({ queryKey: ["changes", sampleTeamAgent.id] }));
+  await waitFor(() => expect(queryClient.isFetching()).toBe(1));
+  await act(() => new Promise((r) => setTimeout(r, 20)));
+  expect(within(row("br-cluster")).getByText("差分を読めません")).toBeTruthy();
+  // ほかのエージェントの行には出さない
+  expect(within(row("zitadel-tf")).queryByText("差分を読めません")).toBeNull();
+
+  await act(async () => settle());
+  expect(await within(row("br-cluster")).findByText("+120")).toBeTruthy();
+  expect(screen.queryByText("差分を読めません")).toBeNull();
+});
+
+test("前の値が無いまま PR を調べ直すあいだ、理由を出したままにし、調べられたら消す", async () => {
+  const { fetch, settle } = failThenWait(ghMessage, sampleNoPullRequest);
+  const { queryClient } = renderWithApi(<Outcomes agents={[sampleTeamAgent, sampleAgent]} />, {
+    api: fakeApi({ pullRequest: (id) => (id === sampleAgent.id ? fetch() : Promise.resolve(samplePullRequest)) }),
+  });
+  await screen.findByText(ghMessage);
+
+  act(() => void queryClient.invalidateQueries({ queryKey: ["pull-request", sampleAgent.id] }));
+  await waitFor(() => expect(queryClient.isFetching()).toBe(1));
+  await act(() => new Promise((r) => setTimeout(r, 20)));
+  expect(within(row("zitadel-tf")).getByText(ghMessage)).toBeTruthy();
+  expect(within(row("br-cluster")).queryByText(ghMessage)).toBeNull();
+  expect(createButton("zitadel-tf")).toBeNull();
+
+  await act(async () => settle());
+  await waitFor(() => expect(createButton("zitadel-tf")).toBeTruthy());
+  expect(screen.queryByText(ghMessage)).toBeNull();
+});
+
+test("PR が無いと分かったあとで調べられなくなったら、『PR を作る』を引っ込める", async () => {
+  let broken = false;
+  const pullRequest = async () => {
+    if (broken) throw new ApiError("conflict", ghMessage);
+    return sampleNoPullRequest;
+  };
+  const { queryClient } = renderWithApi(<Outcomes agents={[sampleAgent]} />, { api: fakeApi({ pullRequest }) });
+  await waitFor(() => expect(createButton("zitadel-tf")).toBeTruthy());
+
+  broken = true;
+  await act(() => queryClient.invalidateQueries());
+
+  expect(await screen.findByText(ghMessage)).toBeTruthy();
+  expect(createButton("zitadel-tf")).toBeNull();
+});
+
+test("『PR を作る』は 1 回だけ呼び、終わったら PR に替わる", async () => {
+  const user = userEvent.setup();
+  let finish = () => {};
+  let created = false;
+  const createPullRequest = vi.fn<(agentId: string) => Promise<void>>(
+    () =>
+      new Promise<void>((resolve) => {
+        finish = () => {
+          created = true;
+          resolve();
+        };
+      }),
+  );
+  // 作ったあとの取り直しは、答えるまで待たせる
+  let answer: (pr: PullRequestView) => void = () => {};
+  const pullRequest = () =>
+    created ? new Promise<PullRequestView>((resolve) => (answer = resolve)) : Promise.resolve(sampleNoPullRequest);
+  renderWithApi(<Outcomes agents={[sampleAgent]} />, { api: fakeApi({ createPullRequest, pullRequest }) });
+
+  const button = await screen.findByRole("button", { name: "zitadel-tf の PR を作る" });
+  await user.click(button);
+  await waitFor(() => expect(button).toHaveProperty("disabled", true));
+  await user.click(button);
+  await act(async () => finish());
+
+  // PR を取り直しているあいだも押せない
+  await user.click(button);
+  expect(button).toHaveProperty("disabled", true);
+  expect(createPullRequest.mock.calls).toEqual([[sampleAgent.id]]);
+
+  await act(async () => answer({ ...samplePullRequest, number: 43 }));
+  expect(await screen.findByRole("button", { name: /^#43/ })).toBeTruthy();
+  expect(createButton("zitadel-tf")).toBeNull();
+});
+
+const pushMessage = "push できませんでした: lint 1 件\nerror: failed to push some refs";
+
+// 改行を残したまま照らし合わせる(既定では空白 1 つにまとめられる)
+const findPushMessage = () => screen.findByText(pushMessage, { normalizer: (text) => text });
+
+test("失敗したら理由を行に出して取り直し、次に押したら消す", async () => {
+  const user = userEvent.setup();
+  const createPullRequest = vi
+    .fn<() => Promise<void>>()
+    .mockRejectedValueOnce(new ApiError("conflict", pushMessage))
+    .mockImplementationOnce(pending);
+  const changes = vi.fn(async () => sampleChanges);
+  const pullRequest = vi.fn(async () => sampleNoPullRequest);
+  const { queryClient } = renderWithApi(
+    <>
+      <NoticeProbe />
+      <Outcomes agents={[sampleAgent, { ...sampleAgent, id: "other", name: "other" }]} />
+    </>,
+    { api: fakeApi({ createPullRequest, changes, pullRequest }) },
+  );
+  const button = await screen.findByRole("button", { name: "zitadel-tf の PR を作る" });
+  changes.mockClear();
+  pullRequest.mockClear();
+
+  await user.click(button);
+
+  const reason = await findPushMessage();
+  expect(row("zitadel-tf").contains(reason)).toBe(true);
+  expect(screen.getByTestId("notice").textContent).toBe("");
+  expect(changes.mock.calls).toEqual([[sampleAgent.id]]);
+  expect(pullRequest.mock.calls).toEqual([[sampleAgent.id]]);
+
+  // 取り直しでは消えない
+  await act(() => queryClient.invalidateQueries());
+  expect(await findPushMessage()).toBeTruthy();
+
+  await user.click(button);
+  await waitFor(() => expect(screen.queryByText(/push できませんでした/)).toBeNull());
+  expect(button).toHaveProperty("disabled", true);
+});
+
+test("失敗の理由は、PR が見つかったら消す", async () => {
+  const user = userEvent.setup();
+  let found = false;
+  const createPullRequest = async () => {
+    throw new ApiError("conflict", "PR #7 がもうあります");
+  };
+  const pullRequest = async () => (found ? { ...samplePullRequest, number: 7 } : sampleNoPullRequest);
+  const { queryClient } = renderWithApi(<Outcomes agents={[sampleAgent]} />, {
+    api: fakeApi({ createPullRequest, pullRequest }),
+  });
+  await user.click(await screen.findByRole("button", { name: "zitadel-tf の PR を作る" }));
+  expect(await screen.findByText("PR #7 がもうあります")).toBeTruthy();
+
+  found = true;
+  await act(() => queryClient.invalidateQueries());
+
+  expect(await screen.findByRole("button", { name: /^#7 / })).toBeTruthy();
+  expect(screen.queryByText("PR #7 がもうあります")).toBeNull();
+});
+
+// push には時間がかかるので、待つあいだに別のタスクへ移ることがある
+test("欄を離れているあいだに失敗しても、戻れば理由が出る", async () => {
+  const user = userEvent.setup();
+  let fail = () => {};
+  const createPullRequest = () =>
+    new Promise<void>((_, reject) => (fail = () => reject(new ApiError("conflict", pushMessage))));
+  function Panel() {
+    const [open, setOpen] = useState(true);
+    return (
+      <>
+        <button onClick={() => setOpen(!open)}>欄の開閉</button>
+        {open && <Outcomes agents={[sampleAgent]} />}
+      </>
+    );
+  }
+  renderWithApi(<Panel />, { api: fakeApi({ createPullRequest }) });
+  const toggle = screen.getByRole("button", { name: "欄の開閉" });
+  await user.click(await screen.findByRole("button", { name: "zitadel-tf の PR を作る" }));
+
+  // 戻っても、終わるまでは押せない
+  await user.click(toggle);
+  await user.click(toggle);
+  expect(await screen.findByRole("button", { name: "zitadel-tf の PR を作る" })).toHaveProperty("disabled", true);
+
+  await user.click(toggle);
+  await act(async () => fail());
+  await user.click(toggle);
+  expect(await findPushMessage()).toBeTruthy();
+  await waitFor(() => expect(createButton("zitadel-tf")).toHaveProperty("disabled", false));
+});
+
+test.each<[string, Partial<PullRequestView>, string]>([
+  ["下書き", { state: "draft", review: "required", ci: "success" }, "#42 下書き CI 成功"],
+  ["修正の依頼", { review: "changes_requested", ci: "failure" }, "#42 修正の依頼あり CI 失敗"],
+  ["承認済みでチェックが無い", { review: "approved", ci: "none" }, "#42 承認済み"],
+  ["レビューが要らない", { review: "none", ci: "none" }, "#42 オープン"],
+])("PR の状態を 1 つの文言にまとめる(%s)", async (_, overrides, name) => {
+  renderWithApi(<Outcomes agents={[sampleTeamAgent]} />, {
+    api: fakeApi({ pullRequest: async () => ({ ...samplePullRequest, ...overrides }) }),
+  });
+
+  expect(await screen.findByRole("button", { name })).toBeTruthy();
+});
+
+test.each([
+  ["merged", "マージ済み"],
+  ["closed", "閉じた"],
+])("%s では CI を出さない", async (state, label) => {
+  renderWithApi(<Outcomes agents={[sampleTeamAgent]} />, {
+    api: fakeApi({ pullRequest: async () => ({ ...samplePullRequest, state, ci: "failure" }) }),
+  });
+
+  expect(await screen.findByRole("button", { name: `#42 ${label}` })).toBeTruthy();
+});
