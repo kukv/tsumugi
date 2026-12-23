@@ -39,14 +39,14 @@ type launch struct {
 
 func main() {
 	if len(os.Args) != 5 {
-		log.Fatal("usage: server <一時ディレクトリ> <tsumugi の実行ファイル> <リポのフルパス> <タスク名>")
+		log.Fatal("usage: server <一時ディレクトリ> <tsumugi の実行ファイル> <リポの本体の絶対パス> <タスク名>")
 	}
 	if err := run(os.Args[1], os.Args[2], os.Args[3], os.Args[4]); err != nil {
 		log.Fatal(err)
 	}
 }
 
-// run は tmp/ghq/<リポ> を ghq の本体に見立ててタスクを作り、標準入力が閉じるまで ws のソケットで待ち受ける。
+// run は repoPath のリポを本体としてタスクを作り、標準入力が閉じるまで ws のソケットで待ち受ける。
 func run(tmp, bin, repoPath, taskName string) error {
 	ctx := context.Background()
 	root, err := fspath.NewAbs(tmp)

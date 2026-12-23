@@ -18,11 +18,6 @@ func LogDir() (fspath.Abs, error) {
 	return underHome("Library", "Logs", "tsumugi")
 }
 
-// WorkspacesRoot は ~/dev/workspaces を返す。
-func WorkspacesRoot() (fspath.Abs, error) {
-	return underHome("dev", "workspaces")
-}
-
 func underHome(elem ...string) (fspath.Abs, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {

@@ -86,9 +86,11 @@
 
 - `gh` を呼ぶときのリポジトリの指定は、本体の `origin` の URL から作る(`https://github.com/kukv/tsumugi.git`、`git@github.com:kukv/tsumugi.git`、GitHub Enterprise のホストを含む)。
 - origin が GitHub かどうかは、次のように決める。**私の判断**。
-  - ホストが `github.com` なら GitHub とみなす。
-  - それ以外のホストは、`gh` がそのホストにログインしているか(`gh auth status` など)で決める。ホスト名に `github` が入っているかでは、GitHub Enterprise の独自ドメインを取りこぼすため。
-  - `gh` が入っていない、ログインしていない、ネットワークで失敗した、などで判定できないときは、「GitHub ではない」と決めつけず、今と同じく `gh` の失敗の理由を成果の欄に出す。GitHub のリポジトリに「GitHub ではない」と出るのを避けるため。
+  - ホストが `github.com` か `ssh.github.com`(大文字と小文字は区別しない)なら、`gh` を呼ばずに GitHub とみなす。
+  - それ以外のホストは、`gh auth status` が成功すれば GitHub、「not logged in」なら GitHub ではないとする(GitHub Enterprise は `gh auth login` が要る)。ホスト名に `github` が入っているかでは、GitHub Enterprise の独自ドメインを取りこぼすため。
+  - `gh` が入っていないなど、判定できない失敗のときは、「GitHub ではない」と決めつけず、`gh` の失敗の理由を成果の欄に出す。GitHub のリポジトリに「GitHub ではない」と出るのを避けるため。
+  - 形の分からない origin(ローカルのパスなど)は GitHub ではない。
+  - ssh の設定のホスト別名は対象外(別名はそのままホスト名として扱う)。
 - origin が GitHub でないと分かったリポジトリでは、成果の欄に PR と CI を出さず、「PR を作る」も出さない。そのことを画面で短く示す(例: 「GitHub のリポジトリではないため、PR は表示しません」)。
 - デフォルトブランチは、今と同じく先に `origin/HEAD` を見て、分からないときだけ `gh` に聞く。GitHub でないリポジトリで `origin/HEAD` も無いときは、今の「分からないとき」の扱いと同じにする。
 

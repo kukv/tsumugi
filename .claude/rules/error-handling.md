@@ -25,7 +25,7 @@ Go のエラー設計と「不在」の表し方。全層に適用する。
 |---|---|
 | `domain.ErrValidation` | 値オブジェクトの検証失敗、画面や `ws_*` の道具から来た値の形式不正(タスク名、ブランチ名、リポのパス、ターミナルのコマンド等) |
 | `domain.ErrNotFound` | 対象が無い(タスク、エージェント、ワークスペース、待っていない許可確認の ID、デフォルトブランチが分からない) |
-| `domain.ErrConflict` | 状態と矛盾する操作(未コミット・未 push があるタスクを閉じる、同じ名前のブランチやディレクトリがすでにある、ターミナルで操作中のエージェントに送る、セッション ID の無いエージェントをターミナルで開く、オーケストレーターやブランチの無いエージェントの成果を調べる、もうブランチのあるエージェントが `ws_branch` を呼ぶ、PR がもうあるかコミットが無いのに PR を作る)。push と、PR を扱う gh の失敗もこれで包む |
+| `domain.ErrConflict` | 状態と矛盾する操作(未コミット・未 push があるタスクを閉じる、同じ名前のブランチやディレクトリがすでにある、ターミナルで操作中のエージェントに送る、セッション ID の無いエージェントをターミナルで開く、オーケストレーターやブランチの無いエージェントの成果を調べる、もうブランチのあるエージェントが `ws_branch` を呼ぶ、PR がもうあるかコミットが無いのに PR を作る、GitHub でないリポジトリで PR を作る、置き場所が決まる前にワークスペースを作る、置き場所のディレクトリを作れない、origin が無い)。push と、PR を扱う gh(ホストを確かめる `gh auth status` を含む)の失敗もこれで包む |
 
 - 画面に理由以外の情報も渡したいときは、ドメインエラーを `Unwrap` で返す型を app に置く(`task.NeedBaseError` は候補のブランチ `Candidates` を持ち、`Unwrap()` は `domain.ErrConflict`)。決まった文言のエラーは、ドメインエラーを包んだ変数にする(`session.ErrInTerminal` は `domain.ErrConflict` を包む)。
 - `infra` は外のエラーをドメインエラーに包み直す(ディレクトリがすでにある → `ErrConflict`、git でも gh でもデフォルトブランチが分からない → `ErrNotFound`)。push の失敗(`infra/git`)と、PR を調べる・作る gh の失敗(`infra/github`)は、git と gh の理由を残して `ErrConflict` で包む。素通しすると `internal` になり、利用者に理由(ログインしていない、push が拒まれた等)が見えないため。push の理由は、git とフックの出力(標準出力も含む)の終わりの 10 行だけにし、流したコマンドと worktree の場所は入れない。全文は `slog` でログに残す。
@@ -40,8 +40,8 @@ Go のエラー設計と「不在」の表し方。全層に適用する。
 
 ### 画面への変換
 
-- エラーから画面への変換は `internal/desktop/errors.go` の `MarshalError` 1 か所だけで行う。`main.go` が `application.ServiceOptions` の `MarshalError` に渡し、サービスのメソッドが返したエラーはすべてここを通る。サービスのメソッド・app で `code` を決めない。
-- 返す形は `{ code, message }` の JSON で統一する(`need_base` には `repo` と `candidates`、`fetch_failed` には `repos` と、同じ順の理由の `reasons` が付く)。
+- エラーから画面への変換は `internal/desktop/errors.go` の `MarshalError` 1 か所だけで行う。`main.go` は `desktop.ErrorMarshaler(設定の Service)` を `application.ServiceOptions` の `MarshalError` に渡し、サービスのメソッドが返したエラーはすべてここを通る(`ErrorMarshaler` は、呼ばれるたびに今のリポジトリの置き場所を読んで `MarshalError` に渡す。`need_base` の見出しに使う。読めなければ見出しは絶対パス)。サービスのメソッド・app で `code` を決めない。
+- 返す形は `{ code, message }` の JSON で統一する(`need_base` には、置き場所からの見出し `repo`、本体の絶対パス `repoPath`(画面が選んだリポと突き合わせる)、`candidates`、`fetch_failed` には `repos` と、同じ順の理由の `reasons` が付く)。
 
 | エラー | `code` | `message` |
 |---|---|---|

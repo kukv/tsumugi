@@ -23,10 +23,10 @@ desktop(Wails のサービス・画面向けの型・エラー変換・Wails の
 app(ユースケース = Service / session.Manager、Repository / 外部境界の interface、Event / Publisher)
   ▲
   │
-infra(filestore = state.json と events/*.jsonl、git = git(デフォルトブランチの問い合わせにだけ gh も使う)、github = gh の PR、ghq、workspacedir、claude = Claude CLI、plugin = 同梱プラグイン、terminal、shellenv = ログインシェルの環境変数、macwindow = 信号ボタンの位置と全画面の帯、logfile = ログのファイル)
+infra(filestore = state.json と events/*.jsonl、git = git(デフォルトブランチの問い合わせにだけ gh も使う)、github = origin の判定と gh の PR、ghq = `ghq root` を調べるだけ、reposcan = 置き場所の下のリポジトリを探す、workspacedir、claude = Claude CLI、plugin = 同梱プラグイン、terminal、shellenv = ログインシェルの環境変数、macwindow = 信号ボタンの位置と全画面の帯、logfile = ログのファイル)
 
 domain(集約・値オブジェクト・ドメインエラー・フックの判定 guard)← どの層からも参照してよい
-config(OS ごとの場所 = AppSupportDir / LogDir / WorkspacesRoot)← main と infra が参照する
+config(OS ごとの場所 = AppSupportDir / LogDir)← main と infra が参照する
 hook(`tsumugi hook` の入口)→ domain/guard だけを使う
 mcp(`tsumugi mcp` = 同梱プラグインの MCP サーバー ws の入口)→ wsproto と go-sdk だけを使う
 wsproto(ソケットの JSON の形と `Call`)← wsapi と ws の MCP サーバー(`tsumugi mcp`)が共有する。標準ライブラリだけを使う
@@ -69,8 +69,9 @@ wsproto(ソケットの JSON の形と `Call`)← wsapi と ws の MCP サーバ
 | `workspace.Repository` / `task.Repository` / `settings.Repository` / `session.TimelineRepository` | `infra/filestore`(`Store.Workspaces()` / `Tasks()` / `Settings()` / `Timeline()`) |
 | `task.WorkspaceFinder` / `session.AgentStore` / `task.TimelineDeleter` / `task.OutboxDeleter` | `infra/filestore`(同じ Repository を渡す) |
 | `task.Git` | `infra/git`(`git.Git`。git。デフォルトブランチの問い合わせにだけ gh も使う) |
-| `workspace.Ghq` | `infra/ghq`(`ghq.Ghq`) |
-| `workspace.Dirs` / `task.Dirs` | `infra/workspacedir`(`workspacedir.Dirs`) |
+| `workspace.RepoScanner` | `infra/reposcan`(`reposcan.Scanner`) |
+| `workspace.SettingsReader` | `infra/filestore`(`Store.Settings()`。`settings.Repository` と同じもの) |
+| `workspace.Dirs` / `task.Dirs` / `settings.Dirs` | `infra/workspacedir`(`workspacedir.Dirs`。置き場所は固定せず、引数で受ける) |
 | `session.Adapter` / `session.Process` | `infra/claude`(`claude.Adapter`。`claude -p` の stream-json) |
 | `session.Terminal` | `infra/terminal`(`terminal.CommandTerminal`) |
 | `task.Stopper` / `task.StatusReader` | `app/session`(`session.Manager`) |
@@ -80,13 +81,13 @@ wsproto(ソケットの JSON の形と `Call`)← wsapi と ws の MCP サーバ
 | `orchestration.Sessions` | `app/session`(`session.Manager`) |
 | `outcome.Tasks` | `infra/filestore`(`Store.Tasks()`) |
 | `outcome.Git` | `infra/git`(`git.Git`。差分の量、コミットの件名、push) |
-| `outcome.GitHub` | `infra/github`(`github.GitHub`。gh で PR と CI を調べ、PR を作る) |
+| `outcome.GitHub` | `infra/github`(`github.GitHub`。本体の origin から GitHub のリポジトリかを決め、gh で PR と CI を調べ、PR を作る) |
 | `wsapi.Handler` | `app/orchestration`(`orchestration.Service`) |
 | `attention.Notifier` / `attention.Badge` | `desktop`(`desktop.Notifier` / `desktop.DockBadge`。Wails の通知と Dock のサービスを使う) |
 | `attention.Tasks` | `infra/filestore`(`Store.Tasks()`) |
 | `app.Publisher` | `desktop.Publisher` と `app/attention`(`attention.Watcher`)。`main.go` が `app.Publishers` で並べて `session.Manager` に渡す |
 
-- 同梱プラグインの設置(`plugin.Install`)、ログインシェルの環境変数の取り込み(`shellenv.Import`)、CLI の版の確認(`claude.CheckVersion`)は起動時に `main.go` が直接呼ぶ。interface は置かない。
+- 同梱プラグインの設置(`plugin.Install`)、ログインシェルの環境変数の取り込み(`shellenv.Import`)、CLI の版の確認(`claude.CheckVersion`)は起動時に `main.go` が直接呼ぶ。interface は置かない。`ghq root`(`ghq.Ghq.Root`。初回の設定画面の候補と、前の版の `state.json` の移行に使うだけで、失敗しても続ける)も `main.go` が直接呼ぶ。`desktop` が置き場所を調べる `reposcan.Scanner.Count` は、`main.go` が関数(`desktop.Deps.CountRepos`)で渡す。
 - ログは `slog` の既定の出力に書く。`main.go` が起動の最初に、標準エラーと `~/Library/Logs/tsumugi/tsumugi.log`(`logfile.Open`)の両方へ出るようにする。`hook` と `mcp` は別のプロセスで、このファイルには書かない。
 - JSON の形(非公開の `xxxRow`)は `infra/filestore` に閉じ込め、読むときに `NewXxx` / `ParseXxx` で検証してドメインの型に戻す。`app` / `desktop` に `xxxRow` を出さない。
 - ディレクトリの操作(存在確認・削除)は `app` で `os` を直接呼ばず、`Dirs` を通す。
@@ -97,9 +98,9 @@ wsproto(ソケットの JSON の形と `Call`)← wsapi と ws の MCP サーバ
 
 - `~/.claude/` 以下には書き込まない。同梱プラグインは `--plugin-dir` で、アプリが起動したセッションにだけ渡す。エージェントに `--permission-mode` を渡さない。
 - アプリの状態は `~/Library/Application Support/tsumugi/` に置く。リポの中にアプリ用のファイルを書かない。
-- ghq の本体の checkout は編集しない。使うのは `git -C <本体> fetch`、`worktree add` / `worktree remove`、`branch -D` と、タスクを閉じるときに worktree のディレクトリがすでに無い場合だけの `worktree prune`(`.git/worktrees` の登録だけを消し、本体のファイルとブランチには触れない。同じリポの、ほかの消えた worktree の登録も一緒に消える)。
+- リポジトリの本体の checkout は編集しない。読み取り(origin の URL、デフォルトブランチ、ブランチの一覧など)のほかに使うのは `git -C <本体> fetch`、`worktree add` / `worktree remove`、`branch -D` と、タスクを閉じるときに worktree のディレクトリがすでに無い場合だけの `worktree prune`(`.git/worktrees` の登録だけを消し、本体のファイルとブランチには触れない。同じリポの、ほかの消えた worktree の登録も一緒に消える)。
 - エージェントの worktree からは、差分と件名の読み取りのほかに、`ws_branch` が呼ばれたときの `switch -c <ブランチ>`(未コミットの変更は残る。保存に失敗したら、コミットとファイルを動かさずに取り消す)と、`ws_spawn` でエージェントに渡すときの `switch -c <ブランチ>`(使い回したチェックアウトで保存に失敗したら、`switch --detach origin/<base>` で元の形に戻す)と、「PR を作る」が押されたときだけ `push --no-follow-tags -u origin <ブランチ>` を流す(ブランチだけを送り、force しない)。worktree は本体と `.git/config` を共有するので、本体の `.git/config` にブランチの追跡先が書かれる。未コミットの変更は `git --no-optional-locks status` で調べる(くり返し調べるので、ロックを取るとエージェントの `git add` や `git commit` が失敗する)。
-- GitHub に書き込むのは、「PR を作る」が押されたときの push と `gh pr create` だけ。ほかの gh の呼び出し(`gh repo view` / `gh pr list`)は読み取るだけ。
+- GitHub に書き込むのは、「PR を作る」が押されたときの push と `gh pr create` だけ。ほかの gh の呼び出し(`gh repo view` / `gh pr list` / `gh auth status`)は読み取るだけ。
 
 ### DI
 

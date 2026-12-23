@@ -131,7 +131,7 @@ type Agent struct {
 	Role     Role
 	Name     Name
 	Repo     repo.Path
-	RepoDir  fspath.Abs // ghq の本体
+	RepoDir  fspath.Abs // リポジトリの本体
 	Worktree fspath.Abs
 	Branch   branch.Name
 	Base     branch.Name // デフォルトブランチ
