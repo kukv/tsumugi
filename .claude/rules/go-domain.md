@@ -11,7 +11,7 @@ paths:
 
 ### リッチドメイン
 
-- ビジネスロジックは domain に置く: ブランチ名の検証(`branch.NewName`。`git check-ref-format --branch` と同じ規則)、タスク名の検証とディレクトリ名(`task.NewName` / `task.Name` の `DirName`)、タスクのディレクトリ(`task.DirFor`)、タスクのブランチ名の決め方(`Task.ResolveBranch`)、閉じられるかの判定(`Task.Blockers` / `Task.RequireClosable`)、エージェントの状態の遷移(`Status.Next`)と状態の意味(`Status.IsRunning` / `Status.CanSend`)、時系列を画面の項目に組む規則(`timeline.Build`)、フックの判定(`guard.Decide`)、ターミナルのコマンドの展開(`TerminalCommand.Expand`)。
+- ビジネスロジックは domain に置く: ブランチ名の検証(`branch.NewName`。`git check-ref-format --branch` と同じ規則)、タスク名の検証とディレクトリ名(`task.NewName` / `task.Name` の `DirName`)、タスクのディレクトリ(`task.DirFor`)、タスクのブランチ名の決め方(`Task.ResolveBranch`)、閉じられるかの判定(`Task.Blockers` / `Task.RequireClosable`)、エージェントの状態の遷移(`Status.Next`)と状態の意味(`Status.IsRunning` / `Status.CanSend`)、時系列を画面の項目に組む規則(`timeline.Build`)、フックの判定(`guard.Decide`)、入力欄から使えるコマンドの判定と一覧の選び方(`Command.IsUsable` / `command.Prefer`)、ターミナルのコマンドの展開(`TerminalCommand.Expand`)。
 - 集約に「なぜ存在するか / 何ができるか」を言えるメソッドが無いなら貧血。メソッドを持たせるか概念ごと削る。
 - 集約は object graph。子を ID で持たず子そのものを持つ(`task.Task` は `[]agent.Agent` を持つ。エージェントの ID の列ではない)。別の集約を指すときだけ名前や ID で持つ(`Task.Workspace` は `workspace.Name`)。
 - 作成日時などの永続化メタは集約に持たせない(`infra/filestore` の `xxxRow` に留める)。
@@ -23,7 +23,7 @@ paths:
 - 生の値は `String()` / `Name()` のような取り出しメソッドで返す。フィールドを公開しない。
 - **domain / app の公開メソッドの引数・戻り値は値オブジェクトと集約で表し、生の `string` / `int` を引き回さない**。例外は次のとおり:
   - 判定結果の `bool`(`IsClean()` / `IsSolo()` / `IsZero()` 等。VO で包まない)、時刻の `time.Time`、`context.Context`。
-  - **CLI から届く記録の中身**(本文、道具の入力と出力、CLI が振った ID)。検証する規則がないので `string` / `json.RawMessage` のまま持つ: `timeline.Event` の `Text` / `SessionID` / `ToolUseID` / `ToolName` / `Input` / `Output` / `RequestID`、`timeline.Question` の各フィールド、`guard.Request` の各フィールド、`session.Manager` の `Send` の `text`、`RespondPermission` と `AnswerQuestion` の `requestID`。
+  - **CLI から届く記録の中身**(本文、道具の入力と出力、CLI が振った ID)。検証する規則がないので `string` / `json.RawMessage` のまま持つ: `timeline.Event` の `Text` / `SessionID` / `ToolUseID` / `ToolName` / `Input` / `Output` / `RequestID`、`timeline.Question` の各フィールド、`guard.Request` の各フィールド、`session.Manager` の `Send` の `text`、`RespondPermission` と `AnswerQuestion` の `requestID`、`command.Command` の各フィールド(CLI が知らせるスラッシュコマンドとスキルの名前・説明・引数のヒント)。
   - **AskUserQuestion への答え**(質問の文 → 答え)。規則は「どの質問にも空でない答えがある」ことで、質問の組と照らし合わせないと決められないため、値オブジェクトにせず `timeline.AnsweredInput` で検証する: `timeline.Event` の `Answers`、`session.Manager` の `AnswerQuestion` の `answers`。
   - **git やプロセスとの間の生の値**: `task.Dirtiness` の `Uncommitted`(ファイル名)と `Unpushed`(件数)、`session.StartOptions` の `Env`(`K=V`)と `SystemPrompt` / `Model`、起動時の警告文、`outcome.Changes` の件数、コミットの件名(`outcome.Git` の `CommitSubjects`)。
   - **GitHub との間の生の値**: `outcome.PullRequest` の `Number` / `URL` / `Title`、`outcome.Check` の `Name`、PR を作るときの題と本文(`outcome.GitHub` の `CreatePullRequest`)。
@@ -48,7 +48,7 @@ paths:
 
 ### パッケージ
 
-- 概念ごとにパッケージを分ける(`fspath` / `repo` / `branch` / `workspace` / `agent` / `task` / `settings` / `timeline` / `outcome` / `guard`)。ドメインエラーは `domain/errors.go` に集める。
+- 概念ごとにパッケージを分ける(`fspath` / `repo` / `branch` / `workspace` / `agent` / `task` / `settings` / `timeline` / `outcome` / `guard` / `command`)。ドメインエラーは `domain/errors.go` に集める。
 
 ## Why
 
