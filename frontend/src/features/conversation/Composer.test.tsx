@@ -122,6 +122,29 @@ test("変換中の ⌘Enter では送らない", async () => {
   expect(box.value).toBe("なしで");
 });
 
+// mac は今までどおり metaKey だけを見る(ほかの修飾キーが一緒でも送る)
+test.each([
+  ["mac", { metaKey: true }, true],
+  ["mac", { metaKey: true, ctrlKey: true }, true],
+  ["mac", { ctrlKey: true }, false],
+  ["windows", { ctrlKey: true }, true],
+  ["windows", { metaKey: true }, false],
+] as const)("%s で %o の Enter は、送る: %s", async (platform, keys, sends) => {
+  const send = vi.fn(async () => {});
+  renderWithApi(<Written agent={idle} initial="直して" />, { api: fakeApi({ send }), platform });
+
+  fireEvent.keyDown(textbox(), { key: "Enter", ...keys });
+  await act(() => new Promise((r) => setTimeout(r, 50)));
+
+  expect(send).toHaveBeenCalledTimes(sends ? 1 : 0);
+});
+
+test("Windows では、送るキーを Ctrl+Enter と出す", () => {
+  renderWithApi(<Written agent={idle} />, { platform: "windows" });
+  expect(screen.getByText("Ctrl+Enter で送信")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "送信" }).getAttribute("title")).toBe("送信 Ctrl+Enter");
+});
+
 // / で始めると出るコマンドの候補
 const withCommands = () => fakeApi({ commands: async () => sampleCommands });
 const suggestions = () => screen.findByRole("listbox", { name: "コマンドの候補" });

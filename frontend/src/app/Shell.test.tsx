@@ -166,6 +166,41 @@ test("⌘⇧S でサイドバーを開閉する。消える場所にあったフ
   expect(document.activeElement).toBe(pencil);
 });
 
+test("Windows では ⌘ の代わりに Ctrl で操作し、title にも Ctrl+ の形で出す", async () => {
+  const user = userEvent.setup();
+  renderWithApi(<Shell />, { platform: "windows" });
+  await composerFocused("zitadel-tf");
+  const toggle = button("サイドバー");
+  expect(toggle.getAttribute("title")).toBe("サイドバー Ctrl+Shift+S");
+  expect((await switcher("home-lab")).getAttribute("title")).toBe("home-lab Ctrl+O");
+
+  await user.keyboard("{Meta>}{Shift>}S{/Shift}{/Meta}");
+  expect(sidebar()).toBeTruthy();
+  await user.keyboard("{Control>}{Shift>}S{/Shift}{/Control}");
+  expect(screen.queryByRole("navigation")).toBeNull();
+  await user.keyboard("{Control>}{Shift>}S{/Shift}{/Control}");
+  expect(sidebar()).toBeTruthy();
+
+  await user.keyboard("{Control>}o{/Control}");
+  expect(await screen.findByRole("dialog", { name: "ワークスペース" })).toBeTruthy();
+  await user.keyboard("{Control>}o{/Control}");
+  await noDialog();
+
+  await user.keyboard("{Control>}2{/Control}");
+  expect(await switcher("task-mgmt")).toBeTruthy();
+  await user.keyboard("{Control>}1{/Control}");
+  expect(await switcher("home-lab")).toBeTruthy();
+});
+
+test.each([
+  ["mac", "88px"],
+  ["windows", "14px"],
+] as const)("%s の上端のボタンの左端は %s", async (platform, left) => {
+  renderWithApi(<Shell />, { platform });
+  await composerFocused("zitadel-tf");
+  expect(button("サイドバー").parentElement?.style.left).toBe(left);
+});
+
 test("返事待ちの一覧から、別のワークスペースの会話へ移る", async () => {
   const { user } = await start();
   await user.keyboard("{Meta>}2{/Meta}");

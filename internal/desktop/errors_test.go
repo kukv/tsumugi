@@ -16,6 +16,7 @@ import (
 	"github.com/kukv/tsumugi/internal/domain/fspath"
 	"github.com/kukv/tsumugi/internal/domain/repo"
 	"github.com/kukv/tsumugi/internal/domain/settings"
+	"github.com/kukv/tsumugi/internal/fspathtest"
 )
 
 func TestMarshalError(t *testing.T) {
@@ -95,7 +96,7 @@ func TestMarshalErrorMessagesAreJapanese(t *testing.T) {
 }
 
 func TestMarshalErrorFetchFailed(t *testing.T) {
-	a, b := must(repo.NewPath("/ghq/github.com/kukv/br-cluster")), must(repo.NewPath("/ghq/github.com/bright-room/zitadel-tf"))
+	a, b := must(repo.NewPath(fspathtest.Path("/ghq/github.com/kukv/br-cluster"))), must(repo.NewPath(fspathtest.Path("/ghq/github.com/bright-room/zitadel-tf")))
 	err := fmt.Errorf("作れません: %w", &apptask.FetchFailedError{Repos: []repo.Path{a, b}, Causes: []error{errors.New("timeout"), errors.New("denied")}})
 	var got struct {
 		Code    string   `json:"code"`
@@ -109,7 +110,7 @@ func TestMarshalErrorFetchFailed(t *testing.T) {
 	if got.Code != "fetch_failed" {
 		t.Errorf("code = %q, want fetch_failed", got.Code)
 	}
-	if want := []string{"/ghq/github.com/kukv/br-cluster", "/ghq/github.com/bright-room/zitadel-tf"}; !slices.Equal(got.Repos, want) {
+	if want := []string{fspathtest.Path("/ghq/github.com/kukv/br-cluster"), fspathtest.Path("/ghq/github.com/bright-room/zitadel-tf")}; !slices.Equal(got.Repos, want) {
 		t.Errorf("repos = %v, want %v", got.Repos, want)
 	}
 	// 理由は repos と同じ順。画面は文を読み解かずにリポごとの理由を出す
@@ -131,8 +132,8 @@ func TestMarshalErrorFetchFailedReasonsNotNull(t *testing.T) {
 
 // need_base の repo は置き場所からの見出し、repoPath は選んだリポと突き合わせる本体の絶対パス
 func TestMarshalErrorNeedBaseCarriesRepo(t *testing.T) {
-	r := must(repo.NewPath("/ghq/github.com/kukv/br-cluster"))
-	roots := []fspath.Abs{must(fspath.NewAbs("/ghq"))}
+	r := must(repo.NewPath(fspathtest.Path("/ghq/github.com/kukv/br-cluster")))
+	roots := []fspath.Abs{must(fspath.NewAbs(fspathtest.Path("/ghq")))}
 	var got struct {
 		Code     string `json:"code"`
 		Repo     string `json:"repo"`
@@ -141,7 +142,7 @@ func TestMarshalErrorNeedBaseCarriesRepo(t *testing.T) {
 	if err := json.Unmarshal(MarshalError(&apptask.NeedBaseError{Repo: r}, roots), &got); err != nil {
 		t.Fatal(err)
 	}
-	if want := filepath.Join("ghq", "github.com", "kukv", "br-cluster"); got.Code != "need_base" || got.Repo != want || got.RepoPath != "/ghq/github.com/kukv/br-cluster" {
+	if want := filepath.Join("ghq", "github.com", "kukv", "br-cluster"); got.Code != "need_base" || got.Repo != want || got.RepoPath != fspathtest.Path("/ghq/github.com/kukv/br-cluster") {
 		t.Fatalf("got %+v, want need_base for %s", got, want)
 	}
 }
@@ -149,8 +150,8 @@ func TestMarshalErrorNeedBaseCarriesRepo(t *testing.T) {
 // Wails に渡す関数は、呼ばれるたびに今の設定の置き場所で見出しを作る
 func TestErrorMarshalerUsesCurrentRoots(t *testing.T) {
 	st := &settingsRepository{}
-	marshal := ErrorMarshaler(appsettings.NewService(st, nil))
-	err := &apptask.NeedBaseError{Repo: must(repo.NewPath("/ghq/github.com/kukv/br-cluster"))}
+	marshal := ErrorMarshaler(appsettings.NewService(st, nil, testDefaultTerminal()))
+	err := &apptask.NeedBaseError{Repo: must(repo.NewPath(fspathtest.Path("/ghq/github.com/kukv/br-cluster")))}
 	repoOf := func() string {
 		var got struct {
 			Repo string `json:"repo"`
@@ -160,10 +161,10 @@ func TestErrorMarshalerUsesCurrentRoots(t *testing.T) {
 		}
 		return got.Repo
 	}
-	if got := repoOf(); got != "/ghq/github.com/kukv/br-cluster" {
+	if got := repoOf(); got != fspathtest.Path("/ghq/github.com/kukv/br-cluster") {
 		t.Errorf("置き場所が無いとき repo = %q, want the absolute path", got)
 	}
-	st.saved = settings.Settings{Locations: settings.Locations{RepoRoots: []fspath.Abs{must(fspath.NewAbs("/ghq/github.com"))}}}
+	st.saved = settings.Settings{Locations: settings.Locations{RepoRoots: []fspath.Abs{must(fspath.NewAbs(fspathtest.Path("/ghq/github.com")))}}}
 	if want := filepath.Join("github.com", "kukv", "br-cluster"); repoOf() != want {
 		t.Errorf("repo = %q, want %q", repoOf(), want)
 	}

@@ -51,6 +51,15 @@ jobs:
           # renovate: datasource=github-releases depName=golangci/golangci-lint
           version: v2.15.0
 
+      # Windows でだけコンパイルされるファイル(_windows.go)も検査する
+      - name: golangci-lint (Windows)
+        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9
+        env:
+          GOOS: windows
+        with:
+          # renovate: datasource=github-releases depName=golangci/golangci-lint
+          version: v2.15.0
+
       - name: Format check
         run: golangci-lint fmt --diff ./...
 
@@ -104,6 +113,77 @@ jobs:
       - name: Report coverage
         uses: k1LoW/octocov-action@a167dc0dee441b7ffc45e1b862ab55ec0d87f278 # v1.5.2
         if: ${{ !cancelled() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]' }}
+
+  windows:
+    # Windows 版(Git Bash と、Windows 版の git・gh・claude)のテストとビルド。
+    # -race は cgo が要るので付けない。
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      # runner の既定(core.autocrlf=true)だと CRLF で checkout され、testdata や埋め込むファイルの中身が macOS と変わる
+      - name: Keep LF on checkout
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Test
+        run: go test ./...
+
+      # 守りに関わる Windows のテスト(Job Object、ガードのリンクとジャンクション、ワークスペースのリンク)が
+      # 飛ばされずに流れたことを確かめる。1 件でも --- SKIP があるか、--- PASS が 10 件
+      # (claude 2、hook_windows 3、TestRemoveIfOnlyLinks* 5)に足りなければ落とす(改名で -run に当たらなくなったのを見落とさない)。
+      # ほかのテストが落ちても流す。
+      - name: Security tests ran
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          set -o pipefail
+          go test -v -count=1 -run 'Job|Volume|Junction|RootRelative|RemoveIfOnlyLinks|LeftoverChildren' \
+            ./internal/infra/claude/ ./internal/hook/ ./internal/infra/workspacedir/ | tee security-tests.log
+          if grep -q -- '--- SKIP' security-tests.log; then
+            echo "::error::守りに関わるテストが飛ばされた"
+            exit 1
+          fi
+          passed=$(grep -c -E '^--- PASS' security-tests.log || true)
+          if [ "$passed" -lt 10 ]; then
+            echo "::error::守りに関わるテストの PASS が ${passed} 件しかない(10 件以上のはず)"
+            exit 1
+          fi
+
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: "26.15.1"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install
+        working-directory: frontend
+        run: npm ci
+
+      # release.yml と同じ wails3 build で、配る exe と同じ作り方(画面の埋め込みとアイコンなど)を確かめる。
+      # mise は go: の道具を入れる前に mise.toml の go を求めるので、go も一緒に入れる(setup-go と同じ版)。
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          install_args: go go:github.com/wailsapp/wails/v3/cmd/wails3
+
+      - name: Build
+        run: wails3 build
+
+      - name: Web test
+        working-directory: frontend
+        run: npm test
 
   web:
     # 画面は cgo を使わないので ubuntu で流す。bindings はコミット済みなので生成しない

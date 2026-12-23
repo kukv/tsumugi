@@ -15,6 +15,7 @@ import (
 	"github.com/kukv/tsumugi/internal/domain/agent"
 	"github.com/kukv/tsumugi/internal/domain/branch"
 	"github.com/kukv/tsumugi/internal/domain/task"
+	"github.com/kukv/tsumugi/internal/fspathtest"
 )
 
 // orchestratedTask は br-cluster と structure を選んで作ったタスク(エージェント 0 体)を返す。
@@ -39,7 +40,7 @@ func TestSpawnFindsCheckoutByAbsolutePath(t *testing.T) {
 	e.in.Repos = choices("/src/api", "/work/web")
 	tk := createdTask(t, e)
 
-	a := spawn(t, e, tk.ID, "/work/web")
+	a := spawn(t, e, tk.ID, fspathtest.Path("/work/web"))
 	if a.RepoDir != abs("/work/web") || a.Worktree != tk.Dir.Join("web") {
 		t.Fatalf("agent = %+v", a)
 	}
@@ -56,12 +57,12 @@ func TestSpawnReusesCheckoutThenAddsWorktree(t *testing.T) {
 	if !slices.Equal(e.git.Methods(), []string{"BranchExists", "BranchExists", "SwitchCreate"}) {
 		t.Fatalf("calls = %v", e.git.Methods())
 	}
-	if sw := e.git.Calls[2]; sw.Path.String() != "/ws/alpha/tasks/fix-login/br-cluster" || sw.Branch != fixLogin {
+	if sw := e.git.Calls[2]; sw.Path.String() != fspathtest.Path("/ws/alpha/tasks/fix-login/br-cluster") || sw.Branch != fixLogin {
 		t.Fatalf("SwitchCreate = %+v", sw)
 	}
-	if a1.Name.String() != "br-cluster" || !a1.Role.IsAgent() || a1.Worktree.String() != "/ws/alpha/tasks/fix-login/br-cluster" ||
-		a1.Branch != fixLogin || a1.Base.String() != "main" || a1.RepoDir.String() != "/ghq/github.com/kukv/br-cluster" ||
-		a1.Repo.String() != "/ghq/github.com/kukv/br-cluster" {
+	if a1.Name.String() != "br-cluster" || !a1.Role.IsAgent() || a1.Worktree.String() != fspathtest.Path("/ws/alpha/tasks/fix-login/br-cluster") ||
+		a1.Branch != fixLogin || a1.Base.String() != "main" || a1.RepoDir.String() != fspathtest.Path("/ghq/github.com/kukv/br-cluster") ||
+		a1.Repo.String() != fspathtest.Path("/ghq/github.com/kukv/br-cluster") {
 		t.Fatalf("agent = %+v", a1)
 	}
 	if !slices.Equal(e.pub.Events(), []app.Event{changed}) {
@@ -70,19 +71,19 @@ func TestSpawnReusesCheckoutThenAddsWorktree(t *testing.T) {
 
 	// 2 回目: フルパスでも引け、新しい worktree <タスク>/br-cluster-2 とブランチ <タスク名>-2 を作る
 	e.git.Calls = nil
-	a2 := spawn(t, e, tk.ID, "/ghq/github.com/kukv/br-cluster")
+	a2 := spawn(t, e, tk.ID, fspathtest.Path("/ghq/github.com/kukv/br-cluster"))
 	if !slices.Equal(e.git.Methods(), []string{"BranchExists", "AddDetachedWorktree", "SwitchCreate"}) {
 		t.Fatalf("calls = %v", e.git.Methods())
 	}
 	br2 := must(branch.NewName("fix-login-2"))
-	if be := e.git.Calls[0]; be.RepoDir.String() != "/ghq/github.com/kukv/br-cluster" || be.Branch != br2 {
+	if be := e.git.Calls[0]; be.RepoDir.String() != fspathtest.Path("/ghq/github.com/kukv/br-cluster") || be.Branch != br2 {
 		t.Fatalf("BranchExists = %+v", be)
 	}
-	if add := e.git.Calls[1]; add.RepoDir.String() != "/ghq/github.com/kukv/br-cluster" ||
-		add.Path.String() != "/ws/alpha/tasks/fix-login/br-cluster-2" || add.Branch.String() != "main" {
+	if add := e.git.Calls[1]; add.RepoDir.String() != fspathtest.Path("/ghq/github.com/kukv/br-cluster") ||
+		add.Path.String() != fspathtest.Path("/ws/alpha/tasks/fix-login/br-cluster-2") || add.Branch.String() != "main" {
 		t.Fatalf("AddDetachedWorktree = %+v", add)
 	}
-	if sw := e.git.Calls[2]; sw.Path.String() != "/ws/alpha/tasks/fix-login/br-cluster-2" || sw.Branch != br2 {
+	if sw := e.git.Calls[2]; sw.Path.String() != fspathtest.Path("/ws/alpha/tasks/fix-login/br-cluster-2") || sw.Branch != br2 {
 		t.Fatalf("SwitchCreate = %+v", sw)
 	}
 	if a2.Name.String() != "br-cluster-2" || a2.Branch != br2 || a2.ID == a1.ID {
@@ -164,7 +165,7 @@ func TestSpawnCleansUpNewWorktreeOnSaveFailure(t *testing.T) {
 	if !slices.Equal(e.git.Methods(), want) {
 		t.Fatalf("calls = %v, want %v", e.git.Methods(), want)
 	}
-	if rm := e.git.Calls[3]; rm.Path.String() != "/ws/alpha/tasks/fix-login/br-cluster-2" || rm.RepoDir != repoDir || !rm.Force {
+	if rm := e.git.Calls[3]; rm.Path.String() != fspathtest.Path("/ws/alpha/tasks/fix-login/br-cluster-2") || rm.RepoDir != repoDir || !rm.Force {
 		t.Fatalf("RemoveWorktree = %+v", rm)
 	}
 	if del := e.git.Calls[4]; del.RepoDir != repoDir || del.Branch != br2 {
@@ -197,7 +198,7 @@ func TestSpawnCleansUpNewWorktreeOnSwitchFailure(t *testing.T) {
 	}
 	// ブランチはできていないので、worktree だけを消す
 	want := []string{"BranchExists", "AddDetachedWorktree", "SwitchCreate", "RemoveWorktree"}
-	if !slices.Equal(e.git.Methods(), want) || e.git.Calls[3].Path.String() != "/ws/alpha/tasks/fix-login/br-cluster-2" {
+	if !slices.Equal(e.git.Methods(), want) || e.git.Calls[3].Path.String() != fspathtest.Path("/ws/alpha/tasks/fix-login/br-cluster-2") {
 		t.Fatalf("calls = %+v", e.git.Calls)
 	}
 	if saved := must(e.tasks.Find(context.Background(), tk.ID)); len(saved.Agents) != 1 {
@@ -336,7 +337,7 @@ func TestSpawnChecksEveryRepoWhenDeciding(t *testing.T) {
 	e.git.Branches = map[tasktest.Ref]bool{{RepoDir: abs("/ghq/github.com/kukv/structure"), Branch: br}: true}
 
 	_, err := e.svc.Spawn(context.Background(), tk.ID, "br-cluster", br)
-	want := "同じ名前のブランチが /ghq/github.com/kukv/structure にすでにあります: align-url。別の名前で呼び直してください"
+	want := "同じ名前のブランチが " + fspathtest.Path("/ghq/github.com/kukv/structure") + " にすでにあります: align-url。別の名前で呼び直してください"
 	if !errors.Is(err, domain.ErrConflict) || !strings.HasSuffix(err.Error(), want) {
 		t.Fatalf("err = %v", err)
 	}

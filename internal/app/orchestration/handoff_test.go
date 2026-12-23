@@ -17,6 +17,7 @@ import (
 	"github.com/kukv/tsumugi/internal/domain/agent"
 	"github.com/kukv/tsumugi/internal/domain/task"
 	"github.com/kukv/tsumugi/internal/domain/timeline"
+	"github.com/kukv/tsumugi/internal/fspathtest"
 )
 
 // noticeWant は、昇格したときに今のエージェントへ届く知らせの本文。
@@ -62,7 +63,7 @@ func TestHandoffOrder(t *testing.T) {
 		"structure はそのまま動いていて、あなたの配下に入ります。structure への指示は `ws_msg` で送ってください（`ws_spawn` で作り直さない）。\n" +
 		"\n" +
 		"## 今のエージェント（ws_ls の結果）\n" +
-		"structure: リポ /ghq/github.com/kukv/structure、ブランチ fix-login、状態 working\n" +
+		"structure: リポ " + fspathtest.Path("/ghq/github.com/kukv/structure") + "、ブランチ fix-login、状態 working\n" +
 		"\n" +
 		"## これまでの利用者と structure の会話（メッセージの本文だけ）\n" +
 		"【利用者】\n直して\n\n【structure】\n直しました\n" +
@@ -93,7 +94,7 @@ func TestHandoffNoticeByStatus(t *testing.T) {
 	if c := calls[0]; c.Agent != st.ID || !reflect.DeepEqual(c.Event, message(timeline.FromApp, "", noticeWant)) {
 		t.Fatalf("停止中: 知らせ = %+v", c)
 	}
-	if !strings.Contains(calls[1].Event.Text, "structure: リポ /ghq/github.com/kukv/structure、ブランチ fix-login、状態 stopped") {
+	if !strings.Contains(calls[1].Event.Text, "structure: リポ "+fspathtest.Path("/ghq/github.com/kukv/structure")+"、ブランチ fix-login、状態 stopped") {
 		t.Fatalf("停止中: 引き継ぎ = %q", calls[1].Event.Text)
 	}
 

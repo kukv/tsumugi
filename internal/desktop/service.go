@@ -413,7 +413,7 @@ func (s *Service) Settings() (SettingsView, error) {
 	}
 	return SettingsView{
 		TerminalCommand:        st.Terminal.String(),
-		DefaultTerminalCommand: settings.DefaultTerminalCommand().String(),
+		DefaultTerminalCommand: s.d.Settings.DefaultTerminal().String(),
 		RepoRoots:              roots,
 		WorkspaceRoot:          st.Locations.WorkspaceRoot.String(),
 		Ready:                  st.Ready(),

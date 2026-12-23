@@ -32,7 +32,7 @@ tsumugi のテスト方針。**意味のあるテストだけを書く**。テ�
 ### Go
 
 - 標準の `testing` で書き、エラーは `errors.Is(err, domain.ErrConflict)` で確かめる。アサーションライブラリは入れていない。
-- ファイルを書くテストは `t.TempDir()` の下だけを使う。`~/.claude/`、`~/Library/Application Support/tsumugi/`、利用者のワークスペースの置き場所、利用者のリポジトリの本体の checkout に触れない。
+- ファイルを書くテストは `t.TempDir()` の下だけを使う。`~/.claude/`、アプリの状態の置き場所(`~/Library/Application Support/tsumugi/`、`%AppData%\tsumugi\`)、利用者のワークスペースの置き場所、利用者のリポジトリの本体の checkout に触れない。
 - domain: 外部依存なしの単体テスト。
 - app: `app/<ctx>/<ctx>test`(`workspacetest` / `tasktest` / `sessiontest` / `orchestrationtest` / `outcometest`)のインメモリのフェイクと、イベントを記録する `apptest.Recorder` で組む。手順・エラーの素通し・イベントの順を確かめる(業務規則そのものは domain のテストが担う)。app のテストは実際のファイルを触らない。
 - infra/filestore: `t.TempDir()` に実際のファイルを書いて確かめる(保存し直して読める、途中で切れた行、壊れた行)。
@@ -41,6 +41,10 @@ tsumugi のテスト方針。**意味のあるテストだけを書く**。テ�
 - infra/claude: 録画した入出力(`internal/infra/claude/testdata/*.jsonl`)で確かめる。本物の claude を動かして録画するテストは `//go:build record` で分け、普段の `go test ./...` では流さない(`go test -tags record -run TestRecord ./internal/infra/claude/`)。
 - 録画を `testdata` に入れるときは、ホームディレクトリのパス、利用者の MCP サーバー名、メールアドレスを残さない(リポは公開されている)。
 - 外部コマンド(git 等)が無い環境で流れないテストは `t.Skip` する。
+- テストは macOS と Windows の両方で流す(CI の `windows` の job。`-race` は cgo が要るので付けない)。
+  - テストの中の `/a/b` のような絶対パスは `internal/fspathtest` を通す。`fspathtest.Abs(t, "/a/b")` は `fspath.Abs`、`fspathtest.Path("/a/b")` は `.String()` と比べる期待の文字列(Unix ではそのまま、Windows では `C:\a\b`)。JSON の中に入れるパスは `json.Marshal` した値を使う(Windows の `\` を逃がす)。
+  - `guard` のテストのパスは書き方そのものを確かめるので、`fspathtest` を通さず文字列のまま書く。
+  - `sh` のスクリプトで偽のコマンドを作るテストは、Windows では `t.Skip` するか、Windows 用のテスト(`xxx_windows_test.go`)を別に置く。シンボリックリンクを作るテストは、作れなければ `t.Skip` する。
 - desktop: `MarshalError` の `code` と、画面向けの型への変換(空でも `[]`)を確かめる。ロジックの無い委譲だけのメソッドには個別のテストを書かない。
 - 並行して呼ばれるもの(`session.Manager`)は `go test -race` で確かめる。
 

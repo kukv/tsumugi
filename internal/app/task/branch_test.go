@@ -16,6 +16,7 @@ import (
 	"github.com/kukv/tsumugi/internal/domain/repo"
 	"github.com/kukv/tsumugi/internal/domain/task"
 	"github.com/kukv/tsumugi/internal/domain/workspace"
+	"github.com/kukv/tsumugi/internal/fspathtest"
 )
 
 const (
@@ -31,7 +32,7 @@ func unbranchedSolo(t *testing.T, e *env) task.Task {
 	if err := e.git.AddDetachedWorktree(ctx, abs(soloRepoDir), abs(soloWorktree), main); err != nil {
 		t.Fatal(err)
 	}
-	a := agent.New(agent.NewID(), must(agent.NewName("tsumugi")), must(repo.NewPath("/ghq/github.com/kukv/tsumugi")),
+	a := agent.New(agent.NewID(), must(agent.NewName("tsumugi")), must(repo.NewPath(fspathtest.Path("/ghq/github.com/kukv/tsumugi"))),
 		abs(soloRepoDir), abs(soloWorktree), branch.Name{}, main)
 	tk := task.CreateSolo(task.NewID(), workspace.Open(e.in.Workspace, abs("/ws/alpha"), nil), e.in.Name, a)
 	if err := e.tasks.Save(ctx, tk); err != nil {
@@ -113,7 +114,7 @@ func TestCutBranchRejects(t *testing.T) {
 				return unbranchedSolo(t, e)
 			},
 			proposed: "align-url",
-			msg:      "同じ名前のブランチが " + soloRepoDir + " にすでにあります: align-url。別の名前で呼び直してください",
+			msg:      "同じ名前のブランチが " + fspathtest.Path(soloRepoDir) + " にすでにあります: align-url。別の名前で呼び直してください",
 		},
 		"決まっている名前のブランチが自分のリポにある": {
 			setup: func(t *testing.T, e *env) task.Task {
@@ -123,7 +124,7 @@ func TestCutBranchRejects(t *testing.T) {
 				return tk
 			},
 			proposed: "align-url",
-			msg:      "同じ名前のブランチが " + soloRepoDir + " にすでにあります: align-url。このタスクのブランチ名は決まっているので、利用者に知らせてください",
+			msg:      "同じ名前のブランチが " + fspathtest.Path(soloRepoDir) + " にすでにあります: align-url。このタスクのブランチ名は決まっているので、利用者に知らせてください",
 		},
 		"名前を決めるとき、同じ名前のブランチがタスクのほかのリポにある": {
 			setup: func(t *testing.T, e *env) task.Task {
@@ -131,7 +132,7 @@ func TestCutBranchRejects(t *testing.T) {
 				return promotedUndecided(t, e)
 			},
 			proposed: "align-url",
-			msg:      "同じ名前のブランチが " + brClusterRepoDir + " にすでにあります: align-url。別の名前で呼び直してください",
+			msg:      "同じ名前のブランチが " + fspathtest.Path(brClusterRepoDir) + " にすでにあります: align-url。別の名前で呼び直してください",
 		},
 		"別のリポで先に決まった名前と違う": {
 			setup: func(t *testing.T, e *env) task.Task {

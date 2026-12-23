@@ -3,20 +3,10 @@ package guard_test
 import (
 	"testing"
 
-	"github.com/kukv/tsumugi/internal/domain/fspath"
 	"github.com/kukv/tsumugi/internal/domain/guard"
 )
 
 func identity(p string) string { return p }
-
-func mustAbs(t *testing.T, raw string) fspath.Abs {
-	t.Helper()
-	a, err := fspath.NewAbs(raw)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return a
-}
 
 func TestDecideEditPaths(t *testing.T) {
 	const wt = "/w/task/repo"
@@ -35,7 +25,7 @@ func TestDecideEditPaths(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			for _, tool := range []string{"Edit", "Write", "MultiEdit", "NotebookEdit"} {
-				d := guard.Decide(guard.Request{Tool: tool, Path: tt.path, Cwd: tt.cwd}, mustAbs(t, wt), fspath.Abs{}, identity)
+				d := guard.Decide(guard.Request{Tool: tool, Path: tt.path, Cwd: tt.cwd}, guard.Scope{Worktree: wt}, identity)
 				if d.Deny != tt.wantDeny {
 					t.Fatalf("%s: Deny = %v, want %v", tool, d.Deny, tt.wantDeny)
 				}
@@ -82,7 +72,7 @@ func TestDecideBash(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.command, func(t *testing.T) {
-			d := guard.Decide(guard.Request{Tool: "Bash", Command: tt.command, Cwd: "/w"}, mustAbs(t, "/w"), fspath.Abs{}, identity)
+			d := guard.Decide(guard.Request{Tool: "Bash", Command: tt.command, Cwd: "/w"}, guard.Scope{Worktree: "/w"}, identity)
 			if d.Deny != tt.wantDeny {
 				t.Fatalf("Deny = %v, want %v", d.Deny, tt.wantDeny)
 			}
@@ -95,7 +85,7 @@ func TestDecideBash(t *testing.T) {
 
 func TestDecideEditEmptyPath(t *testing.T) {
 	for _, tool := range []string{"Edit", "Write", "MultiEdit", "NotebookEdit"} {
-		d := guard.Decide(guard.Request{Tool: tool, Path: "", Cwd: "/w"}, mustAbs(t, "/w"), fspath.Abs{}, identity)
+		d := guard.Decide(guard.Request{Tool: tool, Path: "", Cwd: "/w"}, guard.Scope{Worktree: "/w"}, identity)
 		if !d.Deny || d.Reason != "tsumugi: 編集するファイルのパスが分かりません。" {
 			t.Fatalf("%s: パスが空なら拒否するはず: %+v", tool, d)
 		}
@@ -104,7 +94,7 @@ func TestDecideEditEmptyPath(t *testing.T) {
 
 func TestDecideOtherTools(t *testing.T) {
 	for _, tool := range []string{"Read", "Grep"} {
-		d := guard.Decide(guard.Request{Tool: tool, Path: "/etc/passwd", Cwd: "/w"}, mustAbs(t, "/w"), fspath.Abs{}, identity)
+		d := guard.Decide(guard.Request{Tool: tool, Path: "/etc/passwd", Cwd: "/w"}, guard.Scope{Worktree: "/w"}, identity)
 		if d.Deny {
 			t.Fatalf("%s: Deny = true", tool)
 		}
@@ -137,7 +127,7 @@ func TestDecideSiblingWorktree(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			d := guard.Decide(guard.Request{Tool: "Bash", Command: tt.command, Cwd: wt}, mustAbs(t, wt), mustAbs(t, taskDir), identity)
+			d := guard.Decide(guard.Request{Tool: "Bash", Command: tt.command, Cwd: wt}, guard.Scope{Worktree: wt, TaskDir: taskDir}, identity)
 			if d.Deny != tt.wantDeny {
 				t.Fatalf("Deny = %v, want %v", d.Deny, tt.wantDeny)
 			}
@@ -149,25 +139,25 @@ func TestDecideSiblingWorktree(t *testing.T) {
 
 	t.Run("taskDir に空白があっても見る", func(t *testing.T) {
 		const spaced = "/ws/My Project/tasks/x"
-		own := mustAbs(t, spaced+"/br-cluster")
+		own := spaced + "/br-cluster"
 		for cmd, wantDeny := range map[string]bool{
 			`cat "` + spaced + `/zitadel-tf/main.tf"`: true,
 			`cat "` + spaced + `/br-cluster/a.go"`:    false,
 		} {
-			d := guard.Decide(guard.Request{Tool: "Bash", Command: cmd, Cwd: own.String()}, own, mustAbs(t, spaced), identity)
+			d := guard.Decide(guard.Request{Tool: "Bash", Command: cmd, Cwd: own}, guard.Scope{Worktree: own, TaskDir: spaced}, identity)
 			if d.Deny != wantDeny || (wantDeny && d.Reason != reason) {
 				t.Errorf("%s: got %+v, want Deny = %v", cmd, d, wantDeny)
 			}
 		}
 	})
 	t.Run("taskDir がゼロ値なら判定しない", func(t *testing.T) {
-		d := guard.Decide(guard.Request{Tool: "Bash", Command: "cat " + taskDir + "/zitadel-tf/main.tf", Cwd: wt}, mustAbs(t, wt), fspath.Abs{}, identity)
+		d := guard.Decide(guard.Request{Tool: "Bash", Command: "cat " + taskDir + "/zitadel-tf/main.tf", Cwd: wt}, guard.Scope{Worktree: wt}, identity)
 		if d.Deny {
 			t.Fatalf("Deny = true: %+v", d)
 		}
 	})
 	t.Run("ブランチの切り替えは前と同じ理由で拒否", func(t *testing.T) {
-		d := guard.Decide(guard.Request{Tool: "Bash", Command: "git switch main", Cwd: wt}, mustAbs(t, wt), mustAbs(t, taskDir), identity)
+		d := guard.Decide(guard.Request{Tool: "Bash", Command: "git switch main", Cwd: wt}, guard.Scope{Worktree: wt, TaskDir: taskDir}, identity)
 		if !d.Deny || d.Reason != "tsumugi: ブランチの切り替えと git worktree は使えません。今のブランチのまま作業してください。" {
 			t.Fatalf("got %+v", d)
 		}
@@ -241,11 +231,152 @@ func TestDecideDetached(t *testing.T) {
 			for detached, want := range map[bool]string{true: tt.wantDetached, false: tt.wantBranch} {
 				r := tt.request
 				r.Detached = detached
-				d := guard.Decide(r, mustAbs(t, wt), mustAbs(t, taskDir), identity)
+				d := guard.Decide(r, guard.Scope{Worktree: wt, TaskDir: taskDir}, identity)
 				if d.Deny != (want != "") || d.Reason != want {
 					t.Errorf("Detached = %v: got %+v, want Reason = %q", detached, d, want)
 				}
 			}
 		})
+	}
+}
+
+func TestDecideEditWindows(t *testing.T) {
+	const wt = `C:\Users\me\t\api`
+	const outside = "tsumugi: 担当の worktree（" + wt + "）の外のファイルは編集できません。"
+	tests := []struct {
+		name     string
+		path     string
+		wantDeny bool
+	}{
+		{"\\ の書き方", `C:\Users\me\t\api\a.go`, false},
+		{"大文字と小文字と / が違う", `c:/users/me/T/API/a.go`, false},
+		{"Git Bash の書き方", `/c/Users/me/t/api/a.go`, false},
+		{"相対パスは Cwd 基準", `sub\x.go`, false},
+		{"前方一致の罠", `C:\Users\me\t\api-2\x`, true},
+		{".. で外へ出る", `C:\Users\me\t\api\..\web\x`, true},
+		{"ほかのドライブ", `D:\x`, true},
+		{"UNC", `\\srv\share\x`, true},
+		{"ドライブの無い / で始まる", `/tmp/x`, true},
+		{"ドライブの無い \\ で始まる", `\Users\me\t\api\x`, true},
+		{"ドライブの相対", `C:x`, true},
+		{"ドライブの無い \\c\\ で始まる", `\c\Users\me\t\api\x`, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			for _, tool := range []string{"Edit", "Write", "MultiEdit", "NotebookEdit"} {
+				d := guard.Decide(guard.Request{Tool: tool, Path: tt.path, Cwd: wt}, guard.Scope{Worktree: wt}, identity)
+				if d.Deny != tt.wantDeny {
+					t.Fatalf("%s: Deny = %v, want %v", tool, d.Deny, tt.wantDeny)
+				}
+				if tt.wantDeny && d.Reason != outside {
+					t.Fatalf("Reason = %q", d.Reason)
+				}
+			}
+		})
+	}
+}
+
+func TestDecideBashWindowsSibling(t *testing.T) {
+	const taskDir = `C:\Users\me\t`
+	const wt = `C:\Users\me\t\api`
+	const reason = "tsumugi: 同じタスクのほかの worktree には触れません。"
+	tests := []struct {
+		command  string
+		wantDeny bool
+	}{
+		{`cat /c/Users/me/t/web/a`, true},
+		{`cat C:/Users/me/t/web/a`, true},
+		{`cat "C:\Users\me\t\web\a"`, true},
+		{`cat "C:\\Users\\me\\t\\WEB\\a"`, true},
+		{`cat /c/Users/me/t/api/a`, false},
+		{`ls C:\Users\me\t`, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.command, func(t *testing.T) {
+			d := guard.Decide(guard.Request{Tool: "Bash", Command: tt.command, Cwd: wt}, guard.Scope{Worktree: wt, TaskDir: taskDir}, identity)
+			if d.Deny != tt.wantDeny {
+				t.Fatalf("Deny = %v, want %v", d.Deny, tt.wantDeny)
+			}
+			if tt.wantDeny && d.Reason != reason {
+				t.Fatalf("Reason = %q", d.Reason)
+			}
+		})
+	}
+}
+
+func TestDecideBashWindowsGitExe(t *testing.T) {
+	const reason = "tsumugi: ブランチの切り替えと git worktree は使えません。今のブランチのまま作業してください。"
+	const wt = `C:\w`
+	for _, command := range []string{"git.exe switch x", "C:/Git/cmd/git.exe checkout main", "GIT.EXE worktree add y"} {
+		d := guard.Decide(guard.Request{Tool: "Bash", Command: command, Cwd: wt}, guard.Scope{Worktree: wt}, identity)
+		if !d.Deny || d.Reason != reason {
+			t.Errorf("%s: got %+v", command, d)
+		}
+	}
+	t.Run("Unix の書き方では git.exe を見ない", func(t *testing.T) {
+		d := guard.Decide(guard.Request{Tool: "Bash", Command: "git.exe switch x", Cwd: "/w"}, guard.Scope{Worktree: "/w"}, identity)
+		if d.Deny {
+			t.Fatalf("got %+v", d)
+		}
+	})
+}
+
+func TestDecidePowerShell(t *testing.T) {
+	const reason = "tsumugi: PowerShell の道具は使えません。Bash を使ってください。"
+	for _, wt := range []string{"/w", `C:\w`} {
+		d := guard.Decide(guard.Request{Tool: "PowerShell", Command: "Get-ChildItem", Cwd: wt}, guard.Scope{Worktree: wt}, identity)
+		if !d.Deny || d.Reason != reason {
+			t.Errorf("%s: got %+v", wt, d)
+		}
+	}
+}
+
+func TestDecideEditUnresolvable(t *testing.T) {
+	// resolve がたどりきれないとき("" を返すとき)は、worktree の中の字面でも拒否する
+	const wt = "/w/task/repo"
+	unresolvable := func(p string) string {
+		if p == wt+"/loop/x" {
+			return ""
+		}
+		return p
+	}
+	d := guard.Decide(guard.Request{Tool: "Edit", Path: wt + "/loop/x", Cwd: wt}, guard.Scope{Worktree: wt}, unresolvable)
+	if !d.Deny {
+		t.Fatal("たどりきれないパスを通した")
+	}
+	// worktree 自身がたどりきれないときも、"" どうしで一致させない
+	d = guard.Decide(guard.Request{Tool: "Edit", Path: wt + "/x", Cwd: wt}, guard.Scope{Worktree: wt}, func(string) string { return "" })
+	if !d.Deny {
+		t.Fatal("worktree がたどりきれないのに通した")
+	}
+}
+
+func TestDecideEditTilde(t *testing.T) {
+	const reason = "tsumugi: ~ で始まるパスは使えません。絶対パスか、worktree からの相対パスで指定してください。"
+	for _, wt := range []string{"/w/task/repo", `C:\Users\me\t\api`} {
+		for _, p := range []string{"~/x", `~\x`, "~", "~user/x"} {
+			d := guard.Decide(guard.Request{Tool: "Edit", Path: p, Cwd: wt}, guard.Scope{Worktree: wt}, identity)
+			if !d.Deny || d.Reason != reason {
+				t.Errorf("worktree %q, path %q: %+v, want 拒否", wt, p, d)
+			}
+		}
+		if d := guard.Decide(guard.Request{Tool: "Edit", Path: "a/~b", Cwd: wt}, guard.Scope{Worktree: wt}, identity); d.Deny {
+			t.Errorf("worktree %q: a/~b を拒否した: %+v", wt, d)
+		}
+	}
+}
+
+func TestDecideBashWindowsSiblingNonASCII(t *testing.T) {
+	// 兄弟の検出はコマンドの写しと同じく Unicode 全体で小文字にそろえる(ASCII 以外の大文字を含む TaskDir でも外さない)
+	const taskDir = `C:\Users\Ärger\t`
+	const wt = taskDir + `\api`
+	for _, cmd := range []string{`cat C:\Users\Ärger\t\web\x`, `cat c:\users\ärger\t\WEB\x`} {
+		d := guard.Decide(guard.Request{Tool: "Bash", Command: cmd, Cwd: wt}, guard.Scope{Worktree: wt, TaskDir: taskDir}, identity)
+		if !d.Deny {
+			t.Errorf("%q を通した", cmd)
+		}
+	}
+	if d := guard.Decide(guard.Request{Tool: "Bash", Command: `cat C:\Users\Ärger\t\api\x`, Cwd: wt}, guard.Scope{Worktree: wt, TaskDir: taskDir}, identity); d.Deny {
+		t.Errorf("自分の worktree を拒否した: %+v", d)
 	}
 }

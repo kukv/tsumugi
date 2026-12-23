@@ -1,12 +1,14 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
 import { sampleManyWorkspaces, sampleTree } from "../../testing/samples";
+import { withApi } from "../../testing/StoryProviders";
 import { Button } from "../../ui/Button";
 import { WorkspaceMenu } from "./WorkspaceMenu";
 
 const meta: Meta<typeof WorkspaceMenu> = {
   title: "features/WorkspaceMenu",
   component: WorkspaceMenu,
+  decorators: [withApi()],
   args: {
     trigger: <Button variant="ghost">切り替える</Button>,
     onPick: () => {},

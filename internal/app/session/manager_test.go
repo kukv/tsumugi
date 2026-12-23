@@ -24,6 +24,7 @@ import (
 	"github.com/kukv/tsumugi/internal/domain/task"
 	"github.com/kukv/tsumugi/internal/domain/timeline"
 	"github.com/kukv/tsumugi/internal/domain/workspace"
+	"github.com/kukv/tsumugi/internal/fspathtest"
 )
 
 var (
@@ -54,13 +55,13 @@ type env struct {
 
 // newTask はエージェント 1 体のタスクを作る。sid が空でなければセッション ID を持たせる。
 func newTask(name, sid string) task.Task {
-	ws := workspace.Open(must(workspace.NewName("alpha")), must(fspath.NewAbs("/ws/alpha")), nil)
+	ws := workspace.Open(must(workspace.NewName("alpha")), must(fspath.NewAbs(fspathtest.Path("/ws/alpha"))), nil)
 	a := agent.New(
 		agent.NewID(),
 		must(agent.NewName(name)),
-		must(repo.NewPath("/ghq/github.com/kukv/"+name)),
-		must(fspath.NewAbs("/ghq/github.com/kukv/"+name)),
-		must(fspath.NewAbs("/ws/alpha/tasks/fix-login/"+name)),
+		must(repo.NewPath(fspathtest.Path("/ghq/github.com/kukv/"+name))),
+		must(fspath.NewAbs(fspathtest.Path("/ghq/github.com/kukv/"+name))),
+		must(fspath.NewAbs(fspathtest.Path("/ws/alpha/tasks/fix-login/"+name))),
 		must(branch.NewName("fix-login")),
 		must(branch.NewName("main")),
 	)
@@ -701,6 +702,60 @@ func TestOpenInTerminalOpenFails(t *testing.T) {
 	e.send(t, "hello")
 }
 
+func TestSendDoesNotStartWhenPrepareFails(t *testing.T) {
+	e := newEnv(t, "")
+	refused := fmt.Errorf("%w: フックが働くことを確かめられないため、エージェントを起動しません: x", domain.ErrConflict)
+	e.cli.FailPrepare(refused)
+
+	if err := e.m.Send(context.Background(), e.id, "hello"); !errors.Is(err, refused) {
+		t.Fatalf("err = %v, want %v", err, refused)
+	}
+	if n := len(e.cli.Starts()); n != 0 {
+		t.Fatalf("starts = %d, want 0", n)
+	}
+	if st := e.m.Status(e.id); !st.IsStopped() {
+		t.Fatalf("status = %s", st)
+	}
+	if got := describe(e.rec.Events()); !slices.Contains(got, "status:stopped") {
+		t.Fatalf("published = %v, want status:stopped", got)
+	}
+}
+
+func TestStartUsesPreparedOptions(t *testing.T) {
+	e := newEnv(t, "")
+	e.cli.AddOnPrepare("PREPARED=1")
+	e.send(t, "hello")
+
+	starts := e.cli.Starts()
+	want := append(slices.Clone(specEnv), "PREPARED=1")
+	if len(starts) != 1 || !slices.Equal(starts[0].Env, want) {
+		t.Fatalf("starts = %+v, want env %v", starts, want)
+	}
+}
+
+func TestOpenInTerminalDoesNotOpenWhenPrepareFails(t *testing.T) {
+	e := newEnv(t, "s1")
+	refused := fmt.Errorf("%w: Git Bash が見つかりません", domain.ErrConflict)
+	e.cli.FailPrepare(refused)
+
+	if err := e.m.OpenInTerminal(context.Background(), e.id); !errors.Is(err, refused) {
+		t.Fatalf("err = %v, want %v", err, refused)
+	}
+	if opens := e.term.Opens(); len(opens) != 0 {
+		t.Fatalf("opens = %+v", opens)
+	}
+	tk, err := e.store.FindByAgent(context.Background(), e.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a, err := tk.Agent(e.id); err != nil || a.InTerminal {
+		t.Fatalf("agent = %+v, err = %v: ターミナルで操作中を保存しないはず", a, err)
+	}
+	if st := e.m.Status(e.id); !st.IsStopped() {
+		t.Fatalf("status = %s", st)
+	}
+}
+
 func TestPublishOrder(t *testing.T) {
 	e := newEnv(t, "")
 	e.send(t, "hello")
@@ -768,7 +823,7 @@ func TestStopAll(t *testing.T) {
 
 // オーケストレーターの会話は BuildOrchestrator で組む: 利用者がエージェントに書いた文の写しは出ない。
 func TestTimelineOfOrchestrator(t *testing.T) {
-	ws := workspace.Open(must(workspace.NewName("alpha")), must(fspath.NewAbs("/ws/alpha")), nil)
+	ws := workspace.Open(must(workspace.NewName("alpha")), must(fspath.NewAbs(fspathtest.Path("/ws/alpha"))), nil)
 	name := must(task.NewName("fix-login"))
 	o := agent.NewOrchestrator(agent.NewID(), task.DirFor(ws, name))
 	tk := task.CreateOrchestrated(task.NewID(), ws, name, o, nil)

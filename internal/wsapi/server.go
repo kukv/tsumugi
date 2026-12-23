@@ -77,7 +77,7 @@ func Listen(socket fspath.Abs, h Handler) (*Server, error) {
 	if err != nil {
 		return nil, fmt.Errorf("ソケット %s で待ち受けられません: %w", path, err)
 	}
-	if err := os.Chmod(path, 0o600); err != nil {
+	if err := restrictSocket(path); err != nil {
 		_ = ln.Close()
 		return nil, fmt.Errorf("ソケット %s のパーミッションを変えられません: %w", path, err)
 	}

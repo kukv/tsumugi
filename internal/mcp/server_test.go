@@ -21,6 +21,7 @@ import (
 	"github.com/kukv/tsumugi/internal/domain/branch"
 	"github.com/kukv/tsumugi/internal/domain/fspath"
 	"github.com/kukv/tsumugi/internal/domain/repo"
+	"github.com/kukv/tsumugi/internal/fspathtest"
 	"github.com/kukv/tsumugi/internal/wsproto"
 )
 
@@ -277,11 +278,11 @@ func lsMember(t *testing.T, name, owner string, st agent.Status) orchestration.M
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := repo.NewPath("/ghq/github.com/" + owner + "/" + name)
+	r, err := repo.NewPath(fspathtest.Path("/ghq/github.com/" + owner + "/" + name))
 	if err != nil {
 		t.Fatal(err)
 	}
-	dir, err := fspath.NewAbs("/ws/alpha/tasks/fix-login/" + name)
+	dir, err := fspath.NewAbs(fspathtest.Path("/ws/alpha/tasks/fix-login/" + name))
 	if err != nil {
 		t.Fatal(err)
 	}

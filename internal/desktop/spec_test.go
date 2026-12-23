@@ -11,6 +11,7 @@ import (
 	"github.com/kukv/tsumugi/internal/domain/repo"
 	"github.com/kukv/tsumugi/internal/domain/task"
 	"github.com/kukv/tsumugi/internal/domain/workspace"
+	"github.com/kukv/tsumugi/internal/fspathtest"
 )
 
 // must はテストの準備で値オブジェクトを作るときの補助。失敗したらテストごと落とす。
@@ -22,14 +23,14 @@ func must[T any](v T, err error) T {
 }
 
 func soloTask() (task.Task, agent.Agent) {
-	ws := workspace.Open(must(workspace.NewName("alpha")), must(fspath.NewAbs("/ws/alpha")), nil)
+	ws := workspace.Open(must(workspace.NewName("alpha")), must(fspath.NewAbs(fspathtest.Path("/ws/alpha"))), nil)
 	name := must(task.NewName("feature/login"))
 	a := agent.New(
 		must(agent.ParseID("0193f3a0-0000-7000-8000-000000000002")),
 		must(agent.NewName("tsumugi")),
-		must(repo.NewPath("/ghq/github.com/kukv/tsumugi")),
-		must(fspath.NewAbs("/ghq/github.com/kukv/tsumugi")),
-		must(fspath.NewAbs("/ws/alpha/tasks/feature-login/tsumugi")),
+		must(repo.NewPath(fspathtest.Path("/ghq/github.com/kukv/tsumugi"))),
+		must(fspath.NewAbs(fspathtest.Path("/ghq/github.com/kukv/tsumugi"))),
+		must(fspath.NewAbs(fspathtest.Path("/ws/alpha/tasks/feature-login/tsumugi"))),
 		must(branch.NewName("feature/login")),
 		must(branch.NewName("main")),
 	)
@@ -38,17 +39,17 @@ func soloTask() (task.Task, agent.Agent) {
 
 func TestSpec(t *testing.T) {
 	tk, a := soloTask()
-	pluginDir := must(fspath.NewAbs("/support/claude-plugin"))
-	got := Spec(tk, a, pluginDir, socket, "/Applications/tsumugi.app/Contents/MacOS/tsumugi")
+	pluginDir := must(fspath.NewAbs(fspathtest.Path("/support/claude-plugin")))
+	got := Spec(tk, a, pluginDir, socket, fspathtest.Path("/Applications/tsumugi.app/Contents/MacOS/tsumugi"))
 
 	wantEnv := []string{
-		"WS_SOCKET=/support/ws.sock",
+		"WS_SOCKET=" + fspathtest.Path("/support/ws.sock"),
 		"WS_TASK_ID=0193f3a0-0000-7000-8000-000000000001",
 		"WS_AGENT_ID=0193f3a0-0000-7000-8000-000000000002",
-		"WS_WORKTREE=/ws/alpha/tasks/feature-login/tsumugi",
-		"WS_TASK_DIR=/ws/alpha/tasks/feature-login",
+		"WS_WORKTREE=" + fspathtest.Path("/ws/alpha/tasks/feature-login/tsumugi"),
+		"WS_TASK_DIR=" + fspathtest.Path("/ws/alpha/tasks/feature-login"),
 		"WS_ROLE=agent",
-		"TSUMUGI_BIN=/Applications/tsumugi.app/Contents/MacOS/tsumugi",
+		"TSUMUGI_BIN=" + fspathtest.Path("/Applications/tsumugi.app/Contents/MacOS/tsumugi"),
 	}
 	if !slices.Equal(got.Env, wantEnv) {
 		t.Errorf("env = %v, want %v", got.Env, wantEnv)
@@ -59,8 +60,11 @@ func TestSpec(t *testing.T) {
 	if got.PluginDir != pluginDir {
 		t.Errorf("plugin dir = %s, want %s", got.PluginDir, pluginDir)
 	}
+	if want := fspathtest.Path("/ws/alpha/tasks/feature-login/.tsumugi-guard-probe"); got.GuardProbe.String() != want {
+		t.Errorf("guard probe = %s, want %s", got.GuardProbe, want)
+	}
 	// 名前がほかの値にも含まれるので、文の中の位置ごと確かめる
-	for _, want := range []string{"タスク『feature/login』", "エージェント tsumugi です", "worktree `/ws/alpha/tasks/feature-login/tsumugi`", "ブランチ `feature/login`", "`tsumugi:agent-rules`"} {
+	for _, want := range []string{"タスク『feature/login』", "エージェント tsumugi です", "worktree `" + fspathtest.Path("/ws/alpha/tasks/feature-login/tsumugi") + "`", "ブランチ `feature/login`", "`tsumugi:agent-rules`"} {
 		if !strings.Contains(got.SystemPrompt, want) {
 			t.Errorf("system prompt %q does not contain %q", got.SystemPrompt, want)
 		}
@@ -73,19 +77,19 @@ func TestSpec(t *testing.T) {
 	}
 }
 
-var socket = must(fspath.NewAbs("/support/ws.sock"))
+var socket = must(fspath.NewAbs(fspathtest.Path("/support/ws.sock")))
 
 // orchestratedTask は br-cluster と zitadel-tf を選んだタスクと、そのオーケストレーターとエージェント br-cluster。
 // タスクには br-cluster の 2 体目（worktree br-cluster-2）もいる。
 func orchestratedTask() (task.Task, agent.Agent, agent.Agent) {
-	ws := workspace.Open(must(workspace.NewName("alpha")), must(fspath.NewAbs("/ws/alpha")), nil)
+	ws := workspace.Open(must(workspace.NewName("alpha")), must(fspath.NewAbs(fspathtest.Path("/ws/alpha"))), nil)
 	name := must(task.NewName("feature/sso"))
 	dir := task.DirFor(ws, name)
 	checkout := func(owner, n, base string) task.Checkout {
 		return task.Checkout{
 			Name:     must(agent.NewName(n)),
-			Repo:     must(repo.NewPath("/ghq/github.com/" + owner + "/" + n)),
-			RepoDir:  must(fspath.NewAbs("/ghq/github.com/" + owner + "/" + n)),
+			Repo:     must(repo.NewPath(fspathtest.Path("/ghq/github.com/" + owner + "/" + n))),
+			RepoDir:  must(fspath.NewAbs(fspathtest.Path("/ghq/github.com/" + owner + "/" + n))),
 			Worktree: dir.Join(n),
 			Base:     must(branch.NewName(base)),
 		}
@@ -101,13 +105,16 @@ func orchestratedTask() (task.Task, agent.Agent, agent.Agent) {
 
 func TestSpecOrchestrator(t *testing.T) {
 	tk, o, _ := orchestratedTask()
-	got := Spec(tk, o, must(fspath.NewAbs("/support/claude-plugin")), socket, "/bin/tsumugi")
+	got := Spec(tk, o, must(fspath.NewAbs(fspathtest.Path("/support/claude-plugin"))), socket, fspathtest.Path("/bin/tsumugi"))
 
 	if got.Cwd != tk.Dir {
 		t.Errorf("cwd = %s, want %s", got.Cwd, tk.Dir)
 	}
 	if got.PermissionMode != "default" {
 		t.Errorf("permission mode = %q, want default", got.PermissionMode)
+	}
+	if !got.GuardProbe.IsZero() {
+		t.Errorf("guard probe = %s, want zero (フックはエージェントにしか働かない)", got.GuardProbe)
 	}
 	// worktree の名前はチェックアウトの順に、続けてエージェントの worktree（br-cluster は重ねない）
 	wantDisallowed := []string{
@@ -131,17 +138,17 @@ func TestSpecOrchestrator(t *testing.T) {
 		t.Errorf("allowed = %v\nwant %v", got.AllowedTools, wantAllowed)
 	}
 	wantEnv := []string{
-		"WS_SOCKET=/support/ws.sock",
+		"WS_SOCKET=" + fspathtest.Path("/support/ws.sock"),
 		"WS_TASK_ID=0193f3a0-0000-7000-8000-000000000001",
 		"WS_AGENT_ID=0193f3a0-0000-7000-8000-000000000003",
 		"WS_ROLE=orchestrator",
-		"TSUMUGI_BIN=/bin/tsumugi",
+		"TSUMUGI_BIN=" + fspathtest.Path("/bin/tsumugi"),
 	}
 	if !slices.Equal(got.Env, wantEnv) {
 		t.Errorf("env = %v, want %v (WS_WORKTREE と WS_TASK_DIR は渡さない)", got.Env, wantEnv)
 	}
 	want := "あなたはタスク『feature/sso』のオーケストレーターです。" +
-		"リポは br-cluster（/ghq/github.com/kukv/br-cluster、デフォルトブランチ main）、zitadel-tf（/ghq/github.com/bright-room/zitadel-tf、デフォルトブランチ develop）で、それぞれ `/ws/alpha/tasks/feature-sso/<名前>` にあります。" +
+		"リポは br-cluster（" + fspathtest.Path("/ghq/github.com/kukv/br-cluster") + "、デフォルトブランチ main）、zitadel-tf（" + fspathtest.Path("/ghq/github.com/bright-room/zitadel-tf") + "、デフォルトブランチ develop）で、それぞれ `" + fspathtest.Path("/ws/alpha/tasks/feature-sso") + "/<名前>` にあります。" +
 		"コードは編集せず、エージェントを `ws_spawn` で作って指示し、`ws_msg` でやり取りします。" +
 		"作業を始める前に `tsumugi:orchestrator` スキルを使ってください。"
 	if got.SystemPrompt != want {
@@ -151,7 +158,7 @@ func TestSpecOrchestrator(t *testing.T) {
 
 func TestSpecAgentInOrchestratedTask(t *testing.T) {
 	tk, _, a := orchestratedTask()
-	got := Spec(tk, a, must(fspath.NewAbs("/support/claude-plugin")), socket, "/bin/tsumugi")
+	got := Spec(tk, a, must(fspath.NewAbs(fspathtest.Path("/support/claude-plugin"))), socket, fspathtest.Path("/bin/tsumugi"))
 
 	if got.Cwd != a.Worktree {
 		t.Errorf("cwd = %s, want %s", got.Cwd, a.Worktree)
@@ -163,18 +170,18 @@ func TestSpecAgentInOrchestratedTask(t *testing.T) {
 		t.Errorf("allowed = %v", got.AllowedTools)
 	}
 	wantEnv := []string{
-		"WS_SOCKET=/support/ws.sock",
+		"WS_SOCKET=" + fspathtest.Path("/support/ws.sock"),
 		"WS_TASK_ID=0193f3a0-0000-7000-8000-000000000001",
 		"WS_AGENT_ID=0193f3a0-0000-7000-8000-000000000004",
-		"WS_WORKTREE=/ws/alpha/tasks/feature-sso/br-cluster",
-		"WS_TASK_DIR=/ws/alpha/tasks/feature-sso",
+		"WS_WORKTREE=" + fspathtest.Path("/ws/alpha/tasks/feature-sso/br-cluster"),
+		"WS_TASK_DIR=" + fspathtest.Path("/ws/alpha/tasks/feature-sso"),
 		"WS_ROLE=agent",
-		"TSUMUGI_BIN=/bin/tsumugi",
+		"TSUMUGI_BIN=" + fspathtest.Path("/bin/tsumugi"),
 	}
 	if !slices.Equal(got.Env, wantEnv) {
 		t.Errorf("env = %v, want %v", got.Env, wantEnv)
 	}
-	want := "あなたはタスク『feature/sso』のエージェント br-cluster です。担当は worktree `/ws/alpha/tasks/feature-sso/br-cluster` とブランチ `feature/sso` だけです。作業を始める前に `tsumugi:agent-rules` スキルを使ってください。" +
+	want := "あなたはタスク『feature/sso』のエージェント br-cluster です。担当は worktree `" + fspathtest.Path("/ws/alpha/tasks/feature-sso/br-cluster") + "` とブランチ `feature/sso` だけです。作業を始める前に `tsumugi:agent-rules` スキルを使ってください。" +
 		"指示はオーケストレーターから届きます。報告と質問は `ws_msg`（宛先 `orchestrator`）で送ってください。"
 	if got.SystemPrompt != want {
 		t.Errorf("system prompt = %q\nwant %q", got.SystemPrompt, want)
@@ -183,8 +190,8 @@ func TestSpecAgentInOrchestratedTask(t *testing.T) {
 
 func TestSpecSoloUnchanged(t *testing.T) {
 	tk, a := soloTask()
-	got := Spec(tk, a, must(fspath.NewAbs("/support/claude-plugin")), socket, "/bin/tsumugi")
-	want := "あなたはタスク『feature/login』のエージェント tsumugi です。担当は worktree `/ws/alpha/tasks/feature-login/tsumugi` とブランチ `feature/login` だけです。作業を始める前に `tsumugi:agent-rules` スキルを使ってください。"
+	got := Spec(tk, a, must(fspath.NewAbs(fspathtest.Path("/support/claude-plugin"))), socket, fspathtest.Path("/bin/tsumugi"))
+	want := "あなたはタスク『feature/login』のエージェント tsumugi です。担当は worktree `" + fspathtest.Path("/ws/alpha/tasks/feature-login/tsumugi") + "` とブランチ `feature/login` だけです。作業を始める前に `tsumugi:agent-rules` スキルを使ってください。"
 	if got.SystemPrompt != want {
 		t.Errorf("system prompt = %q\nwant %q (ソロには ws_msg を案内しない)", got.SystemPrompt, want)
 	}
@@ -195,9 +202,9 @@ func TestSpecSoloWithoutBranch(t *testing.T) {
 	tk, a := soloTask()
 	a.Branch = branch.Name{}
 	tk.Agents = []agent.Agent{a}
-	plugin := must(fspath.NewAbs("/support/claude-plugin"))
-	want := "あなたはタスク『feature/login』のエージェント tsumugi です。担当は worktree `/ws/alpha/tasks/feature-login/tsumugi` だけです。ブランチはまだありません。コードを変える前に、内容に合う名前を付けて `ws_branch` を呼んでください。作業を始める前に `tsumugi:agent-rules` スキルを使ってください。"
-	if got := Spec(tk, a, plugin, socket, "/bin/tsumugi").SystemPrompt; got != want {
+	plugin := must(fspath.NewAbs(fspathtest.Path("/support/claude-plugin")))
+	want := "あなたはタスク『feature/login』のエージェント tsumugi です。担当は worktree `" + fspathtest.Path("/ws/alpha/tasks/feature-login/tsumugi") + "` だけです。ブランチはまだありません。コードを変える前に、内容に合う名前を付けて `ws_branch` を呼んでください。作業を始める前に `tsumugi:agent-rules` スキルを使ってください。"
+	if got := Spec(tk, a, plugin, socket, fspathtest.Path("/bin/tsumugi")).SystemPrompt; got != want {
 		t.Errorf("system prompt = %q\nwant %q", got, want)
 	}
 
@@ -207,7 +214,7 @@ func TestSpecSoloWithoutBranch(t *testing.T) {
 		t.Fatal(err)
 	}
 	want += "指示はオーケストレーターから届きます。報告と質問は `ws_msg`（宛先 `orchestrator`）で送ってください。"
-	if got := Spec(promoted, a, plugin, socket, "/bin/tsumugi").SystemPrompt; got != want {
+	if got := Spec(promoted, a, plugin, socket, fspathtest.Path("/bin/tsumugi")).SystemPrompt; got != want {
 		t.Errorf("昇格したタスク: system prompt = %q\nwant %q", got, want)
 	}
 }
@@ -218,8 +225,8 @@ func TestSpecPromotedTask(t *testing.T) {
 	solo, a := soloTask()
 	added := task.Checkout{
 		Name:     must(agent.NewName("br-cluster")),
-		Repo:     must(repo.NewPath("/ghq/github.com/kukv/br-cluster")),
-		RepoDir:  must(fspath.NewAbs("/ghq/github.com/kukv/br-cluster")),
+		Repo:     must(repo.NewPath(fspathtest.Path("/ghq/github.com/kukv/br-cluster"))),
+		RepoDir:  must(fspath.NewAbs(fspathtest.Path("/ghq/github.com/kukv/br-cluster"))),
 		Worktree: solo.Dir.Join("br-cluster"),
 		Base:     must(branch.NewName("main")),
 	}
@@ -228,7 +235,7 @@ func TestSpecPromotedTask(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	plugin := must(fspath.NewAbs("/support/claude-plugin"))
+	plugin := must(fspath.NewAbs(fspathtest.Path("/support/claude-plugin")))
 	count := func(ss []string, v string) int {
 		n := 0
 		for _, s := range ss {
@@ -239,7 +246,7 @@ func TestSpecPromotedTask(t *testing.T) {
 		return n
 	}
 
-	got := Spec(tk, tk.Orchestrator, plugin, socket, "/bin/tsumugi")
+	got := Spec(tk, tk.Orchestrator, plugin, socket, fspathtest.Path("/bin/tsumugi"))
 	for _, n := range []string{"tsumugi", "br-cluster"} {
 		want := "Bash(git -C " + n + " status *)"
 		if c := count(got.AllowedTools, want); c != 1 {
@@ -255,7 +262,7 @@ func TestSpecPromotedTask(t *testing.T) {
 		t.Errorf("env = %v", got.Env)
 	}
 
-	ag := Spec(tk, tk.Agents[0], plugin, socket, "/bin/tsumugi")
+	ag := Spec(tk, tk.Agents[0], plugin, socket, fspathtest.Path("/bin/tsumugi"))
 	if ag.Cwd != a.Worktree {
 		t.Errorf("cwd = %s, want %s", ag.Cwd, a.Worktree)
 	}

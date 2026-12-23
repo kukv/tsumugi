@@ -2,23 +2,19 @@ package settings_test
 
 import (
 	"errors"
-	"os/exec"
 	"slices"
 	"testing"
 
 	"github.com/kukv/tsumugi/internal/domain"
 	"github.com/kukv/tsumugi/internal/domain/fspath"
 	"github.com/kukv/tsumugi/internal/domain/settings"
+	"github.com/kukv/tsumugi/internal/fspathtest"
 )
 
 func TestNewLocations(t *testing.T) {
 	abs := func(raw string) fspath.Abs {
 		t.Helper()
-		a, err := fspath.NewAbs(raw)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return a
+		return fspathtest.Abs(t, raw)
 	}
 
 	if _, err := settings.NewLocations(nil, abs("/w")); !errors.Is(err, domain.ErrValidation) {
@@ -57,21 +53,11 @@ func TestTerminalCommand(t *testing.T) {
 		t.Errorf("String = %q", c.String())
 	}
 
-	if _, err := exec.LookPath("sh"); err != nil {
-		t.Skip("sh がない")
-	}
-	path, _ := fspath.NewAbs("/tmp/a b/it's.sh")
-	multi, _ := settings.NewTerminalCommand("{script}")
-	got, err := exec.Command("sh", "-c", "printf '%s\\n' "+multi.Expand(path)).Output()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(got) != path.String()+"\n" {
-		t.Errorf("展開後の出力 = %q, want %q", got, path.String()+"\n")
-	}
-
 	twice, _ := settings.NewTerminalCommand("{script} {script}")
-	if got := twice.Expand(path); got != `'/tmp/a b/it'\''s.sh' '/tmp/a b/it'\''s.sh'` {
-		t.Errorf("複数の {script}: %q", got)
+	if got := twice.Expand("X"); got != "X X" {
+		t.Errorf("複数の {script}: %q, want %q", got, "X X")
+	}
+	if !(settings.TerminalCommand{}).IsZero() || c.IsZero() {
+		t.Error("IsZero が保存の有無を表さない")
 	}
 }

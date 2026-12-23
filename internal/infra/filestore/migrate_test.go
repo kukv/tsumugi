@@ -11,11 +11,12 @@ import (
 
 	"github.com/kukv/tsumugi/internal/domain"
 	"github.com/kukv/tsumugi/internal/domain/fspath"
+	"github.com/kukv/tsumugi/internal/fspathtest"
 	"github.com/kukv/tsumugi/internal/infra/filestore"
 )
 
 // v1State は前の版(リポジトリを github.com/<owner>/<name> で持つ)の state.json。
-const v1State = `{"version":1,"imported":true,` +
+var v1State = jsonPaths(`{"version":1,"imported":true,` +
 	`"workspaces":[{"name":"main","dir":"/w/main","repos":["github.com/kukv/tsumugi"]}],` +
 	`"tasks":[{"id":"019b4a10-0000-7000-8000-000000000001","workspace":"main","name":"fix/login","branch":"fix/login",` +
 	`"dir":"/w/main/tasks/fix-login","mode":"orchestrated",` +
@@ -23,7 +24,7 @@ const v1State = `{"version":1,"imported":true,` +
 	`"agents":[{"id":"019b4a10-0000-7000-8000-000000000002","name":"tsumugi","repo":"github.com/kukv/tsumugi","repoDir":"/ghq/github.com/kukv/tsumugi",` +
 	`"worktree":"/w/main/tasks/fix-login/tsumugi","branch":"fix/login","base":"main"}],` +
 	`"checkouts":[{"name":"tsumugi","repo":"github.com/kukv/tsumugi","repoDir":"/ghq/github.com/kukv/tsumugi",` +
-	`"worktree":"/w/main/tasks/fix-login/tsumugi","base":"main"}]}]}`
+	`"worktree":"/w/main/tasks/fix-login/tsumugi","base":"main"}]}]}`)
 
 func writeState(t *testing.T, dir, content string) string {
 	t.Helper()
@@ -66,9 +67,9 @@ func TestOpenMigratesV1(t *testing.T) {
 	dir := t.TempDir()
 	path := writeState(t, dir, v1State)
 
-	s := openWith(t, dir, abs(t, "/ghq"))
+	s := openWith(t, dir, abs(t, fspathtest.Path("/ghq")))
 
-	const want = "/ghq/github.com/kukv/tsumugi"
+	want := fspathtest.Path("/ghq/github.com/kukv/tsumugi")
 	tasks, err := s.Tasks().List(ctx)
 	if err != nil || len(tasks) != 1 {
 		t.Fatalf("List = %v, %v", tasks, err)
@@ -112,15 +113,13 @@ func TestOpenMigratesV1ResolvesSymlinks(t *testing.T) {
 		t.Fatal(err)
 	}
 	linked := filepath.Join(base, "ghq")
-	if err := os.Symlink(filepath.Join(base, "real-ghq"), linked); err != nil {
-		t.Fatal(err)
-	}
+	fspathtest.Symlink(t, filepath.Join(base, "real-ghq"), linked)
 	want, err := filepath.EvalSymlinks(realRepo)
 	if err != nil {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
-	writeState(t, dir, strings.ReplaceAll(v1State, `"repoDir":"/ghq/`, `"repoDir":"`+linked+`/`))
+	writeState(t, dir, strings.ReplaceAll(v1State, `"repoDir":`+strings.TrimSuffix(jsonString(fspathtest.Path("/ghq")), `"`), `"repoDir":`+strings.TrimSuffix(jsonString(linked), `"`)))
 
 	s := openWith(t, dir, abs(t, linked))
 
@@ -158,7 +157,7 @@ func TestOpenMigratesV1WithoutGhqRoot(t *testing.T) {
 	if err != nil || len(tasks) != 1 {
 		t.Fatalf("List = %v, %v", tasks, err)
 	}
-	if got := tasks[0].Agents[0].Repo.String(); got != "/ghq/github.com/kukv/tsumugi" {
+	if got := tasks[0].Agents[0].Repo.String(); got != fspathtest.Path("/ghq/github.com/kukv/tsumugi") {
 		t.Errorf("エージェントの Repo = %q", got)
 	}
 	if _, err := os.Stat(path + ".v1-backup"); err != nil {
@@ -175,7 +174,7 @@ func TestOpenMigratesV1OverwritesOldBackup(t *testing.T) {
 	if err := os.WriteFile(path+".v1-backup", []byte("old"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	openWith(t, dir, abs(t, "/ghq"))
+	openWith(t, dir, abs(t, fspathtest.Path("/ghq")))
 	backup, err := os.ReadFile(path + ".v1-backup")
 	if err != nil || string(backup) != v1State {
 		t.Fatalf("backup = %q, %v", backup, err)
@@ -189,7 +188,7 @@ func TestOpenMigrateBackupFailureKeepsOriginal(t *testing.T) {
 	if err := os.Mkdir(path+".v1-backup", 0o750); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := filestore.Open(abs(t, dir), abs(t, "/ghq")); err == nil {
+	if _, _, err := filestore.Open(abs(t, dir), abs(t, fspathtest.Path("/ghq"))); err == nil {
 		t.Fatal("backup に失敗したのに開けた")
 	}
 	b, err := os.ReadFile(path)
@@ -200,10 +199,10 @@ func TestOpenMigrateBackupFailureKeepsOriginal(t *testing.T) {
 
 func TestOpenKeepsV2(t *testing.T) {
 	dir := t.TempDir()
-	const v2 = `{"version":2,"imported":true,"workspaces":[{"name":"main","dir":"/w/main","repos":["/r/tsumugi"]}],"tasks":[]}`
+	v2 := jsonPaths(`{"version":2,"imported":true,"workspaces":[{"name":"main","dir":"/w/main","repos":["/r/tsumugi"]}],"tasks":[]}`)
 	path := writeState(t, dir, v2)
 
-	s := openWith(t, dir, abs(t, "/ghq"))
+	s := openWith(t, dir, abs(t, fspathtest.Path("/ghq")))
 
 	b, err := os.ReadFile(path)
 	if err != nil || string(b) != v2 {
@@ -213,7 +212,7 @@ func TestOpenKeepsV2(t *testing.T) {
 		t.Errorf("backup ができた: %v", err)
 	}
 	wss, err := s.Workspaces().List(context.Background())
-	if err != nil || len(wss) != 1 || wss[0].Repos[0].String() != "/r/tsumugi" {
+	if err != nil || len(wss) != 1 || wss[0].Repos[0].String() != fspathtest.Path("/r/tsumugi") {
 		t.Fatalf("Workspaces.List = %v, %v", wss, err)
 	}
 }
@@ -221,7 +220,7 @@ func TestOpenKeepsV2(t *testing.T) {
 func TestOpenFreshStartsAtV2(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
-	s := openWith(t, dir, abs(t, "/ghq"))
+	s := openWith(t, dir, abs(t, fspathtest.Path("/ghq")))
 	if err := s.Tasks().Save(ctx, newTask(t)); err != nil {
 		t.Fatal(err)
 	}
@@ -237,11 +236,11 @@ func TestOpenFreshStartsAtV2(t *testing.T) {
 func TestOpenMigratesV1WithoutRepoDirIsCorrupt(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
-	writeState(t, dir, `{"version":1,"tasks":[{"id":"019b4a10-0000-7000-8000-000000000001","workspace":"main","name":"fix/login",`+
+	writeState(t, dir, jsonPaths(`{"version":1,"tasks":[{"id":"019b4a10-0000-7000-8000-000000000001","workspace":"main","name":"fix/login",`+
 		`"dir":"/w/main/tasks/fix-login","mode":"solo","agents":[{"id":"019b4a10-0000-7000-8000-000000000002","name":"tsumugi",`+
-		`"repo":"github.com/kukv/tsumugi","worktree":"/w/main/tasks/fix-login/tsumugi","branch":"fix/login","base":"main"}]}]}`)
+		`"repo":"github.com/kukv/tsumugi","worktree":"/w/main/tasks/fix-login/tsumugi","branch":"fix/login","base":"main"}]}]}`))
 
-	s := openWith(t, dir, abs(t, "/ghq"))
+	s := openWith(t, dir, abs(t, fspathtest.Path("/ghq")))
 
 	_, err := s.Tasks().List(ctx)
 	if err == nil {

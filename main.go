@@ -1,4 +1,4 @@
-// tsumugi は、複数リポのタスクを、リポごとの Claude Code のエージェントで進める macOS のデスクトップアプリ。
+// tsumugi は、複数リポのタスクを、リポごとの Claude Code のエージェントで進めるデスクトップアプリ(macOS と Windows)。
 package main
 
 import (
@@ -142,7 +142,7 @@ func run() error {
 	socket := support.Join("ws.sock")
 
 	dirs := workspacedir.Dirs{}
-	settingsService := appsettings.NewService(store.Settings(), dirs)
+	settingsService := appsettings.NewService(store.Settings(), dirs, terminal.DefaultCommand())
 	// Manager は application.New より前に作るので、Emit のたびに Wails のアプリを引く
 	// application.New より前に届いたイベントは、送り先の画面がまだ無いので捨てる(nil の App を引いて落ちないように)
 	publisher := desktop.NewPublisher(func(name string, data any) {
@@ -161,10 +161,11 @@ func run() error {
 		window.Focus()
 		application.Get().Event.Emit("attention:open", desktop.RequestData(r))
 	})
+	badge := desktop.NewDockBadge()
 	watcher := attention.NewWatcher(attention.Deps{
 		Tasks:    store.Tasks(),
 		Notifier: notifier,
-		Badge:    desktop.NewDockBadge(),
+		Badge:    badge,
 		Focused:  func() bool { return window.IsFocused() },
 	})
 	sessions := session.NewManager(session.Deps{
@@ -231,7 +232,7 @@ func run() error {
 	if err := workspaceService.ImportOnce(ctx); err != nil {
 		warnings = append(warnings, "既存のワークスペースを取り込めませんでした。次の起動でもう一度試します: "+err.Error())
 	}
-	warnings = startupWarnings(ctx, warnings, pluginDir, support.Join("claude-plugin.manifest.json"))
+	warnings = startupWarnings(ctx, warnings, pluginDir, support.Join("claude-plugin.manifest.json"), self)
 
 	svc := desktop.NewService(desktop.Deps{
 		Workspaces:    workspaceService,
@@ -304,6 +305,7 @@ func run() error {
 	})
 
 	notifier.Start(ctx)
+	badge.Start(ctx)
 	watcher.Start()
 
 	// ws_msg の配達は画面へのイベントを発行するので、Wails のアプリができてから要求を受ける
@@ -331,8 +333,8 @@ func startLog() error {
 }
 
 // startupWarnings は起動を止めない問題を warnings に足して返す。画面の帯に出す。
-func startupWarnings(ctx context.Context, warnings []string, pluginDir, manifest fspath.Abs) []string {
-	if err := plugin.Install(pluginDir, manifest); err != nil {
+func startupWarnings(ctx context.Context, warnings []string, pluginDir, manifest fspath.Abs, self string) []string {
+	if err := plugin.Install(pluginDir, manifest, self); err != nil {
 		warnings = append(warnings, "同梱プラグインを設置できませんでした。エージェントの縛りが効かない可能性があります: "+err.Error())
 	}
 	vctx, cancel := context.WithTimeout(ctx, versionTimeout)

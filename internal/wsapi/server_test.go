@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -23,6 +24,7 @@ import (
 	"github.com/kukv/tsumugi/internal/domain/branch"
 	"github.com/kukv/tsumugi/internal/domain/fspath"
 	"github.com/kukv/tsumugi/internal/domain/repo"
+	"github.com/kukv/tsumugi/internal/fspathtest"
 	"github.com/kukv/tsumugi/internal/wsapi"
 	"github.com/kukv/tsumugi/internal/wsproto"
 )
@@ -47,8 +49,8 @@ func socketPath(t *testing.T) fspath.Abs {
 }
 
 func newAgent(name string) agent.Agent {
-	return agent.New(agent.NewID(), must(agent.NewName(name)), must(repo.NewPath("/ghq/github.com/kukv/"+name)),
-		must(fspath.NewAbs("/ghq/github.com/kukv/"+name)), must(fspath.NewAbs("/ws/tasks/fix-login/"+name)),
+	return agent.New(agent.NewID(), must(agent.NewName(name)), must(repo.NewPath(fspathtest.Path("/ghq/github.com/kukv/"+name))),
+		must(fspath.NewAbs(fspathtest.Path("/ghq/github.com/kukv/"+name))), must(fspath.NewAbs(fspathtest.Path("/ws/tasks/fix-login/"+name))),
 		must(branch.NewName("fix-login")), must(branch.NewName("main")))
 }
 
@@ -346,6 +348,10 @@ func TestListenRemovesStaleSocketAndRestrictsMode(t *testing.T) {
 	}
 	defer func() { _ = s.Close() }()
 
+	// 残骸を消して待ち受けられたことまでは Windows でも確かめる。権限は Windows では効かない
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows ではソケットの権限を確かめない")
+	}
 	fi, err := os.Stat(sock.String())
 	if err != nil {
 		t.Fatal(err)

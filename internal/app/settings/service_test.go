@@ -11,9 +11,10 @@ import (
 	appsettings "github.com/kukv/tsumugi/internal/app/settings"
 	"github.com/kukv/tsumugi/internal/domain/fspath"
 	"github.com/kukv/tsumugi/internal/domain/settings"
+	"github.com/kukv/tsumugi/internal/fspathtest"
 )
 
-// repository は settings.Repository のインメモリ実装。保存がなければ Default を返す。
+// repository は settings.Repository のインメモリ実装。保存がなければゼロ値を返す。
 type repository struct {
 	saved settings.Settings
 	ok    bool
@@ -21,7 +22,7 @@ type repository struct {
 
 func (r *repository) Load(context.Context) (settings.Settings, error) {
 	if !r.ok {
-		return settings.Default(), nil
+		return settings.Settings{}, nil
 	}
 	return r.saved, nil
 }
@@ -54,13 +55,23 @@ func terminal(t *testing.T) settings.TerminalCommand {
 	return cmd
 }
 
-func locations(t *testing.T) settings.Locations {
+// defaultTerminal は NewService に渡す既定のコマンド。
+func defaultTerminal(t *testing.T) settings.TerminalCommand {
 	t.Helper()
-	root, err := fspath.NewAbs("/src")
+	cmd, err := settings.NewTerminalCommand("open -a Terminal {script}")
 	if err != nil {
 		t.Fatal(err)
 	}
-	ws, err := fspath.NewAbs("/w")
+	return cmd
+}
+
+func locations(t *testing.T) settings.Locations {
+	t.Helper()
+	root, err := fspath.NewAbs(fspathtest.Path("/src"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ws, err := fspath.NewAbs(fspathtest.Path("/w"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,18 +90,19 @@ func TestSaveLocationsEnsuresWorkspaceRoot(t *testing.T) {
 		cmd := terminal(t)
 		r := &repository{}
 		d := &dirs{r: r}
-		if err := appsettings.NewService(r, d).SaveLocations(ctx, l); err != nil {
+		if err := appsettings.NewService(r, d, defaultTerminal(t)).SaveLocations(ctx, l); err != nil {
 			t.Fatal(err)
 		}
 		if !slices.Equal(d.ensured, []fspath.Abs{l.WorkspaceRoot}) || d.savedAlready {
 			t.Fatalf("ensured = %v, savedAlready = %v", d.ensured, d.savedAlready)
 		}
-		if !r.saved.Ready() || r.saved.Terminal != settings.DefaultTerminalCommand() {
+		// 保存の無いコマンドは、既定で埋めずに保存の無いまま残す
+		if !r.saved.Ready() || !r.saved.Terminal.IsZero() {
 			t.Fatalf("saved = %+v", r.saved)
 		}
 
 		r.saved = settings.Settings{Terminal: cmd}
-		if err := appsettings.NewService(r, d).SaveLocations(ctx, l); err != nil {
+		if err := appsettings.NewService(r, d, defaultTerminal(t)).SaveLocations(ctx, l); err != nil {
 			t.Fatal(err)
 		}
 		if r.saved.Terminal != cmd {
@@ -101,7 +113,7 @@ func TestSaveLocationsEnsuresWorkspaceRoot(t *testing.T) {
 	t.Run("作れなければ保存しない", func(t *testing.T) {
 		r := &repository{}
 		fail := errors.New("mkdir")
-		if err := appsettings.NewService(r, &dirs{r: r, err: fail}).SaveLocations(ctx, l); !errors.Is(err, fail) {
+		if err := appsettings.NewService(r, &dirs{r: r, err: fail}, defaultTerminal(t)).SaveLocations(ctx, l); !errors.Is(err, fail) {
 			t.Fatalf("err = %v", err)
 		}
 		if r.ok {
@@ -110,11 +122,35 @@ func TestSaveLocationsEnsuresWorkspaceRoot(t *testing.T) {
 	})
 }
 
+func TestGetFillsDefaultTerminal(t *testing.T) {
+	ctx := context.Background()
+	def := defaultTerminal(t)
+	l := locations(t)
+	r := &repository{saved: settings.Settings{Locations: l}, ok: true}
+	svc := appsettings.NewService(r, &dirs{r: r}, def)
+	got, err := svc.Get(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Terminal != def || got.Locations.WorkspaceRoot != l.WorkspaceRoot {
+		t.Fatalf("Get = %+v, want terminal %s", got, def)
+	}
+	if svc.DefaultTerminal() != def {
+		t.Fatalf("DefaultTerminal = %s, want %s", svc.DefaultTerminal(), def)
+	}
+
+	custom := terminal(t)
+	r.saved.Terminal = custom
+	if got, err := svc.Get(ctx); err != nil || got.Terminal != custom {
+		t.Fatalf("保存したコマンドを既定で上書きした: %+v, %v", got, err)
+	}
+}
+
 func TestSaveTerminalKeepsLocations(t *testing.T) {
 	ctx := context.Background()
 	l := locations(t)
-	r := &repository{saved: settings.Settings{Terminal: settings.DefaultTerminalCommand(), Locations: l}, ok: true}
-	svc := appsettings.NewService(r, &dirs{r: r})
+	r := &repository{saved: settings.Settings{Terminal: defaultTerminal(t), Locations: l}, ok: true}
+	svc := appsettings.NewService(r, &dirs{r: r}, defaultTerminal(t))
 	cmd := terminal(t)
 	if err := svc.SaveTerminal(ctx, cmd); err != nil {
 		t.Fatal(err)
@@ -152,7 +188,7 @@ func TestConcurrentSavesKeepBoth(t *testing.T) {
 	ctx := context.Background()
 	l, cmd := locations(t), terminal(t)
 	r := &slowRepository{}
-	svc := appsettings.NewService(r, &dirs{r: &repository{}})
+	svc := appsettings.NewService(r, &dirs{r: &repository{}}, defaultTerminal(t))
 	var wg sync.WaitGroup
 	wg.Go(func() {
 		if err := svc.SaveTerminal(ctx, cmd); err != nil {

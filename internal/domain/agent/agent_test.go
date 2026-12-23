@@ -11,12 +11,13 @@ import (
 	"github.com/kukv/tsumugi/internal/domain/fspath"
 	"github.com/kukv/tsumugi/internal/domain/repo"
 	"github.com/kukv/tsumugi/internal/domain/timeline"
+	"github.com/kukv/tsumugi/internal/fspathtest"
 )
 
 func TestAgentSession(t *testing.T) {
 	name, _ := agent.NewName("tsumugi")
-	r, _ := repo.NewPath("/r")
-	dir, _ := fspath.NewAbs("/r")
+	r, _ := repo.NewPath(fspathtest.Path("/r"))
+	dir, _ := fspath.NewAbs(fspathtest.Path("/r"))
 	br, _ := branch.NewName("fix")
 	base, _ := branch.NewName("main")
 	a := agent.New(agent.NewID(), name, r, dir, dir.Join("wt"), br, base)
@@ -77,11 +78,7 @@ func TestStatusPredicates(t *testing.T) {
 
 func mustAbs(t *testing.T, raw string) fspath.Abs {
 	t.Helper()
-	p, err := fspath.NewAbs(raw)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return p
+	return fspathtest.Abs(t, raw)
 }
 
 func TestParseRole(t *testing.T) {
@@ -97,7 +94,7 @@ func TestParseRole(t *testing.T) {
 
 func TestNewOrchestrator(t *testing.T) {
 	o := agent.NewOrchestrator(agent.NewID(), mustAbs(t, "/ws/a/tasks/x"))
-	if !o.Role.IsOrchestrator() || o.Name != agent.OrchestratorName() || o.Worktree.String() != "/ws/a/tasks/x" {
+	if !o.Role.IsOrchestrator() || o.Name != agent.OrchestratorName() || o.Worktree.String() != fspathtest.Path("/ws/a/tasks/x") {
 		t.Fatalf("orchestrator = %+v", o)
 	}
 	if agent.OrchestratorName().String() != timeline.FromOrchestrator {

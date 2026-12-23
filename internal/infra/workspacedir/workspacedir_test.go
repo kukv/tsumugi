@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/kukv/tsumugi/internal/fspathtest"
+
 	"github.com/kukv/tsumugi/internal/domain"
 	"github.com/kukv/tsumugi/internal/domain/fspath"
 	"github.com/kukv/tsumugi/internal/domain/workspace"
@@ -46,9 +48,7 @@ func TestScanWorkspaces(t *testing.T) {
 	mkdir(t, outside)
 	// リポジトリの置き場所自体がシンボリックリンク越し
 	linkedGhq := filepath.Join(base, "ghq")
-	if err := os.Symlink(realGhq, linkedGhq); err != nil {
-		t.Fatal(err)
-	}
+	fspathtest.Symlink(t, realGhq, linkedGhq)
 
 	root := filepath.Join(base, "workspaces")
 	ws := filepath.Join(root, "work")
@@ -58,15 +58,9 @@ func TestScanWorkspaces(t *testing.T) {
 		t.Fatal(err)
 	}
 	// 実パスで張ったリンクと、リポジトリの置き場所の側のパスで張ったリンク
-	if err := os.Symlink(filepath.Join(realGhq, "github.com", "o", "a"), filepath.Join(ws, "a")); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(filepath.Join(linkedGhq, "github.com", "o", "b"), filepath.Join(ws, "b")); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(outside, filepath.Join(ws, "out")); err != nil {
-		t.Fatal(err)
-	}
+	fspathtest.Symlink(t, filepath.Join(realGhq, "github.com", "o", "a"), filepath.Join(ws, "a"))
+	fspathtest.Symlink(t, filepath.Join(linkedGhq, "github.com", "o", "b"), filepath.Join(ws, "b"))
+	fspathtest.Symlink(t, outside, filepath.Join(ws, "out"))
 	if err := os.WriteFile(filepath.Join(ws, "file.txt"), nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -233,9 +227,7 @@ func linkWorkspace(t *testing.T, dir, target string, names ...string) {
 	t.Helper()
 	mkdir(t, dir)
 	for _, n := range names {
-		if err := os.Symlink(target, filepath.Join(dir, n)); err != nil {
-			t.Fatal(err)
-		}
+		fspathtest.Symlink(t, target, filepath.Join(dir, n))
 	}
 }
 
@@ -312,9 +304,7 @@ func TestRemoveIfOnlyLinksKeepsSymlinkedDir(t *testing.T) {
 	linkWorkspace(t, realDir, target, "a")
 	mkdir(t, filepath.Join(realDir, "tasks"))
 	dir := filepath.Join(base, "alpha")
-	if err := os.Symlink(realDir, dir); err != nil {
-		t.Fatal(err)
-	}
+	fspathtest.Symlink(t, realDir, dir)
 
 	ok, err := Dirs{}.RemoveIfOnlyLinks(context.Background(), abs(t, dir))
 	if err != nil || ok {

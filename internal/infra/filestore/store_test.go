@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -91,7 +92,7 @@ func TestSettingsDefault(t *testing.T) {
 	ctx := context.Background()
 	dir := abs(t, t.TempDir())
 	got, err := open(t, dir).Settings().Load(ctx)
-	if err != nil || !reflect.DeepEqual(got, settings.Default()) {
+	if err != nil || !reflect.DeepEqual(got, settings.Settings{}) {
 		t.Fatalf("Load = %+v, %v", got, err)
 	}
 	cmd, err := settings.NewTerminalCommand("open -a iTerm {script}")
@@ -180,6 +181,9 @@ func TestOpenBrokenStateMovesItAside(t *testing.T) {
 			}
 		},
 		"読めないファイル": func(t *testing.T, path string) {
+			if runtime.GOOS == "windows" {
+				t.Skip("Windows では mode で読めないファイルを作れない(0o000 は読み取り専用になるだけ)")
+			}
 			if err := os.WriteFile(path, []byte("{}"), 0o000); err != nil {
 				t.Fatal(err)
 			}

@@ -70,7 +70,7 @@ func run(tmp, bin, repoPath, taskName string) error {
 		return err
 	}
 	pluginDir := root.Join("claude-plugin")
-	if err := plugin.Install(pluginDir, root.Join("claude-plugin.manifest.json")); err != nil {
+	if err := plugin.Install(pluginDir, root.Join("claude-plugin.manifest.json"), bin); err != nil {
 		return err
 	}
 	workspaces := root.Join("workspaces")

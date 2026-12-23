@@ -4,11 +4,15 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"testing/fstest"
 
 	"github.com/kukv/tsumugi/internal/domain/fspath"
 )
+
+// testBin は置き換えを確かめないテストで渡す、実行ファイルのパス。
+const testBin = "/Applications/tsumugi.app/Contents/MacOS/tsumugi"
 
 func abs(t *testing.T, p string) fspath.Abs {
 	t.Helper()
@@ -46,7 +50,7 @@ func setup(t *testing.T) (dst, manifest fspath.Abs, dstDir string) {
 func TestInstallFresh(t *testing.T) {
 	dst, manifest, dir := setup(t)
 	fsys := fsOf(map[string]string{"a.json": "A1", "sub/b.md": "B1"})
-	if err := install(fsys, dst, manifest); err != nil {
+	if err := install(fsys, dst, manifest, testBin); err != nil {
 		t.Fatal(err)
 	}
 	if got := read(t, filepath.Join(dir, "a.json")); got != "A1" {
@@ -66,13 +70,13 @@ func TestInstallFresh(t *testing.T) {
 
 func TestInstallKeepsUserEdits(t *testing.T) {
 	dst, manifest, dir := setup(t)
-	if err := install(fsOf(map[string]string{"a.json": "A1", "b.json": "B1"}), dst, manifest); err != nil {
+	if err := install(fsOf(map[string]string{"a.json": "A1", "b.json": "B1"}), dst, manifest, testBin); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "a.json"), []byte("user"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := install(fsOf(map[string]string{"a.json": "A2", "b.json": "B2"}), dst, manifest); err != nil {
+	if err := install(fsOf(map[string]string{"a.json": "A2", "b.json": "B2"}), dst, manifest, testBin); err != nil {
 		t.Fatal(err)
 	}
 	if got := read(t, filepath.Join(dir, "a.json")); got != "user" {
@@ -82,7 +86,7 @@ func TestInstallKeepsUserEdits(t *testing.T) {
 		t.Errorf("b.json = %q", got)
 	}
 	// 編集されたファイルの manifest は前回のまま（次回も編集扱いが続く）
-	if err := install(fsOf(map[string]string{"a.json": "A3", "b.json": "B3"}), dst, manifest); err != nil {
+	if err := install(fsOf(map[string]string{"a.json": "A3", "b.json": "B3"}), dst, manifest, testBin); err != nil {
 		t.Fatal(err)
 	}
 	if got := read(t, filepath.Join(dir, "a.json")); got != "user" {
@@ -92,17 +96,17 @@ func TestInstallKeepsUserEdits(t *testing.T) {
 
 func TestInstallUpdatesUntouched(t *testing.T) {
 	dst, manifest, dir := setup(t)
-	if err := install(fsOf(map[string]string{"a.json": "A1"}), dst, manifest); err != nil {
+	if err := install(fsOf(map[string]string{"a.json": "A1"}), dst, manifest, testBin); err != nil {
 		t.Fatal(err)
 	}
-	if err := install(fsOf(map[string]string{"a.json": "A2"}), dst, manifest); err != nil {
+	if err := install(fsOf(map[string]string{"a.json": "A2"}), dst, manifest, testBin); err != nil {
 		t.Fatal(err)
 	}
 	if got := read(t, filepath.Join(dir, "a.json")); got != "A2" {
 		t.Errorf("a.json = %q", got)
 	}
 	// 新しい中身を書いたあとも、触っていなければまた更新できる
-	if err := install(fsOf(map[string]string{"a.json": "A3"}), dst, manifest); err != nil {
+	if err := install(fsOf(map[string]string{"a.json": "A3"}), dst, manifest, testBin); err != nil {
 		t.Fatal(err)
 	}
 	if got := read(t, filepath.Join(dir, "a.json")); got != "A3" {
@@ -113,13 +117,13 @@ func TestInstallUpdatesUntouched(t *testing.T) {
 func TestInstallRecreatesDeleted(t *testing.T) {
 	dst, manifest, dir := setup(t)
 	fsys := fsOf(map[string]string{"a.json": "A1"})
-	if err := install(fsys, dst, manifest); err != nil {
+	if err := install(fsys, dst, manifest, testBin); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Remove(filepath.Join(dir, "a.json")); err != nil {
 		t.Fatal(err)
 	}
-	if err := install(fsys, dst, manifest); err != nil {
+	if err := install(fsys, dst, manifest, testBin); err != nil {
 		t.Fatal(err)
 	}
 	if got := read(t, filepath.Join(dir, "a.json")); got != "A1" {
@@ -127,30 +131,67 @@ func TestInstallRecreatesDeleted(t *testing.T) {
 	}
 }
 
+// hookConfig は hooks.json の、確かめたい項目だけを写す。
+type hookConfig struct {
+	Hooks map[string][]struct {
+		Matcher string `json:"matcher"`
+		Hooks   []struct {
+			Type      string   `json:"type"`
+			Command   string   `json:"command"`
+			Args      []string `json:"args"`
+			OnFailure string   `json:"onFailure"`
+		} `json:"hooks"`
+	} `json:"hooks"`
+}
+
+// mcpConfig は .mcp.json の、確かめたい項目だけを写す。
+type mcpConfig struct {
+	MCPServers map[string]struct {
+		Command string   `json:"command"`
+		Args    []string `json:"args"`
+	} `json:"mcpServers"`
+}
+
+// checkInstalled は書き出した hooks.json と .mcp.json が、selfBin を exec の形で起動することを確かめる。
+// フックは起動に失敗したら道具を止める(onFailure: block)。
+// matcher から道具が漏れると、その道具は worktree の縛りをすり抜ける。
+func checkInstalled(t *testing.T, dir, selfBin string) {
+	t.Helper()
+	var hooks hookConfig
+	if err := json.Unmarshal([]byte(read(t, filepath.Join(dir, "hooks", "hooks.json"))), &hooks); err != nil {
+		t.Fatalf("hooks.json が JSON として読めない: %v", err)
+	}
+	pre := hooks.Hooks["PreToolUse"]
+	if len(hooks.Hooks) != 1 || len(pre) != 1 || len(pre[0].Hooks) != 1 {
+		t.Fatalf("PreToolUse に 1 つだけのはず: %+v", hooks)
+	}
+	if pre[0].Matcher != "Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell" {
+		t.Errorf("matcher = %q", pre[0].Matcher)
+	}
+	h := pre[0].Hooks[0]
+	if h.Type != "command" || h.Command != selfBin || !slices.Equal(h.Args, []string{"hook"}) || h.OnFailure != "block" {
+		t.Errorf("hook = %+v", h)
+	}
+
+	var mcp mcpConfig
+	if err := json.Unmarshal([]byte(read(t, filepath.Join(dir, ".mcp.json"))), &mcp); err != nil {
+		t.Fatalf(".mcp.json が JSON として読めない: %v", err)
+	}
+	ws, ok := mcp.MCPServers["ws"]
+	if len(mcp.MCPServers) != 1 || !ok {
+		t.Fatalf("mcpServers = %+v", mcp.MCPServers)
+	}
+	if ws.Command != selfBin || !slices.Equal(ws.Args, []string{"mcp"}) {
+		t.Errorf("ws = %+v", ws)
+	}
+}
+
 func TestHooksJSONIsValid(t *testing.T) {
 	dst, manifest, dir := setup(t)
-	if err := Install(dst, manifest); err != nil {
+	if err := Install(dst, manifest, testBin); err != nil {
 		t.Fatal(err)
 	}
-	var cfg struct {
-		Hooks map[string][]struct {
-			Matcher string `json:"matcher"`
-			Hooks   []struct {
-				Type    string `json:"type"`
-				Command string `json:"command"`
-			} `json:"hooks"`
-		} `json:"hooks"`
-	}
-	if err := json.Unmarshal([]byte(read(t, filepath.Join(dir, "hooks", "hooks.json"))), &cfg); err != nil {
-		t.Fatal(err)
-	}
-	pre := cfg.Hooks["PreToolUse"]
-	if len(pre) != 1 || len(pre[0].Hooks) != 1 {
-		t.Fatalf("PreToolUse = %+v", pre)
-	}
-	if got := pre[0].Hooks[0]; got.Type != "command" || got.Command != `"$TSUMUGI_BIN" hook` {
-		t.Errorf("hook = %+v", got)
-	}
+	checkInstalled(t, dir, testBin)
 	for _, f := range []string{".claude-plugin/plugin.json", "skills/agent-rules/SKILL.md", "skills/orchestrator/SKILL.md"} {
 		if _, err := os.Stat(filepath.Join(dir, f)); err != nil {
 			t.Errorf("%s が無い: %v", f, err)
@@ -158,58 +199,41 @@ func TestHooksJSONIsValid(t *testing.T) {
 	}
 }
 
-// TestEmbeddedHooks は同梱の hooks.json が、編集とコマンドの道具すべてで tsumugi hook を呼ぶことを確かめる。
-// matcher から道具が漏れると、その道具は worktree の縛りをすり抜ける。
-func TestEmbeddedHooks(t *testing.T) {
-	b, err := embedded.ReadFile("files/hooks/hooks.json")
-	if err != nil {
+// TestInstallEmbedsSelfBin は、実行ファイルのパスに空白と日本語と \ が入っても、
+// hooks.json と .mcp.json が正しい JSON になり、そのパスをそのまま起動することを確かめる。
+func TestInstallEmbedsSelfBin(t *testing.T) {
+	dst, manifest, dir := setup(t)
+	selfBin := `C:\Users\山田 太郎\scoop\apps\tsumugi\current\tsumugi.exe`
+	if err := Install(dst, manifest, selfBin); err != nil {
 		t.Fatal(err)
 	}
-	var cfg struct {
-		Hooks map[string][]struct {
-			Matcher string `json:"matcher"`
-			Hooks   []struct {
-				Type    string `json:"type"`
-				Command string `json:"command"`
-			} `json:"hooks"`
-		} `json:"hooks"`
-	}
-	if err := json.Unmarshal(b, &cfg); err != nil {
-		t.Fatal(err)
-	}
-	pre := cfg.Hooks["PreToolUse"]
-	if len(cfg.Hooks) != 1 || len(pre) != 1 || len(pre[0].Hooks) != 1 {
-		t.Fatalf("PreToolUse に 1 つだけのはず: %s", b)
-	}
-	if pre[0].Matcher != "Edit|Write|MultiEdit|NotebookEdit|Bash" {
-		t.Fatalf("matcher = %q", pre[0].Matcher)
-	}
-	if h := pre[0].Hooks[0]; h.Type != "command" || h.Command != `"$TSUMUGI_BIN" hook` {
-		t.Fatalf("hook = %+v", h)
-	}
+	checkInstalled(t, dir, selfBin)
 }
 
-// TestInstallsMCPConfig は同梱の .mcp.json が設置され、ws の MCP サーバーをシェル経由で `$TSUMUGI_BIN mcp` として起動することを確かめる。
-// .mcp.json の中の ${...} の展開に頼らず、シェルに環境変数を展開させる形(Task 1 で確かめた形)から外れていないかを見る。
-func TestInstallsMCPConfig(t *testing.T) {
+// TestInstallRewritesWhenSelfBinChanges は、実行ファイルの場所が変わったら、利用者の編集とみなさずに書き直すことを確かめる。
+func TestInstallRewritesWhenSelfBinChanges(t *testing.T) {
 	dst, manifest, dir := setup(t)
-	if err := Install(dst, manifest); err != nil {
+	if err := Install(dst, manifest, "/Applications/A/tsumugi"); err != nil {
 		t.Fatal(err)
 	}
-	var cfg struct {
-		MCPServers map[string]struct {
-			Command string   `json:"command"`
-			Args    []string `json:"args"`
-		} `json:"mcpServers"`
-	}
-	if err := json.Unmarshal([]byte(read(t, filepath.Join(dir, ".mcp.json"))), &cfg); err != nil {
+	if err := Install(dst, manifest, "/Applications/B/tsumugi"); err != nil {
 		t.Fatal(err)
 	}
-	ws, ok := cfg.MCPServers["ws"]
-	if len(cfg.MCPServers) != 1 || !ok {
-		t.Fatalf("mcpServers = %+v", cfg.MCPServers)
+	checkInstalled(t, dir, "/Applications/B/tsumugi")
+}
+
+// TestInstallReplacesOnlyJSON は、置き換えが名前が .json で終わるファイルだけに効くことを確かめる。
+func TestInstallReplacesOnlyJSON(t *testing.T) {
+	dst, manifest, dir := setup(t)
+	fsys := fsOf(map[string]string{"a.json": `"{{TSUMUGI_BIN}}"`, "b.md": "{{TSUMUGI_BIN}}"})
+	if err := install(fsys, dst, manifest, `C:\x "y"`); err != nil {
+		t.Fatal(err)
 	}
-	if ws.Command != "/bin/sh" || len(ws.Args) != 2 || ws.Args[0] != "-c" || ws.Args[1] != `exec "$TSUMUGI_BIN" mcp` {
-		t.Errorf("ws = %+v", ws)
+	var got string
+	if err := json.Unmarshal([]byte(read(t, filepath.Join(dir, "a.json"))), &got); err != nil || got != `C:\x "y"` {
+		t.Errorf("a.json = %q (%v)", got, err)
+	}
+	if got := read(t, filepath.Join(dir, "b.md")); got != "{{TSUMUGI_BIN}}" {
+		t.Errorf("b.md = %q", got)
 	}
 }
