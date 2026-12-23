@@ -52,7 +52,7 @@ func Run(stdin io.Reader, stdout io.Writer, getenv func(string) string) int {
 	if path == "" {
 		path = in.ToolInput.NotebookPath
 	}
-	d := guard.Decide(guard.Request{Tool: in.ToolName, Path: path, Command: in.ToolInput.Command, Cwd: in.Cwd, Detached: detached(worktree)}, worktree, taskDir, resolveRealPath)
+	d := guard.Decide(guard.Request{Tool: in.ToolName, Path: path, Command: in.ToolInput.Command, Cwd: in.Cwd, Detached: detached(worktree)}, guard.Scope{Worktree: worktree.String(), TaskDir: taskDir.String()}, resolveRealPath)
 	if d.Deny {
 		deny(stdout, d.Reason)
 	}
@@ -102,13 +102,16 @@ const maxLinks = 40
 // resolveRealPath は p を先頭から 1 要素ずつたどり、シンボリックリンクを解いた実パスを返す。
 // .. はそこまでのリンクを解いてからたどる。リンクの先が無くても(切れたリンクでも)指す先のパスをたどり、
 // まだ無い要素は字面のままつなぐ。まだ無いファイルへの書き込みでも、リンク越しに worktree の外へ出ないかを見られる。
+// Windows ではボリューム(C: や \\srv\share)から始め、/ で区切った書き方も受ける。
 func resolveRealPath(p string) string {
 	if !filepath.IsAbs(p) {
 		return filepath.Clean(p)
 	}
+	p = filepath.FromSlash(p)
 	sep := string(filepath.Separator)
-	resolved := sep
-	todo := strings.Split(p, sep)
+	vol := filepath.VolumeName(p)
+	resolved := vol + sep
+	todo := strings.Split(p[len(vol):], sep)
 	links := 0
 	for len(todo) > 0 {
 		elem := todo[0]
@@ -132,8 +135,12 @@ func resolveRealPath(p string) string {
 		if err != nil || links > maxLinks {
 			return filepath.Join(append([]string{next}, todo...)...)
 		}
+		target = filepath.FromSlash(target)
 		if filepath.IsAbs(target) {
-			resolved = sep
+			// 絶対のリンク先は、そのボリュームから始め直す
+			vol := filepath.VolumeName(target)
+			resolved = vol + sep
+			target = target[len(vol):]
 		}
 		// 相対のリンクはリンクのある場所(resolved)から解く
 		todo = append(strings.Split(target, sep), todo...)

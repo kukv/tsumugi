@@ -135,6 +135,13 @@ func TestRunWritesDenyJSON(t *testing.T) {
 			t.Fatalf("got %q\nwant %q", got, want)
 		}
 	})
+	t.Run("PowerShell の道具は拒否", func(t *testing.T) {
+		in := `{"tool_name":"PowerShell","tool_input":{"command":"Get-ChildItem"},"cwd":"` + wt + `"}`
+		got := run(t, in, agentEnv)
+		if !strings.Contains(got, `"permissionDecision":"deny"`) || !strings.Contains(got, "tsumugi: PowerShell の道具は使えません。Bash を使ってください。") {
+			t.Fatalf("got %q", got)
+		}
+	})
 	t.Run("許可は何も書かない", func(t *testing.T) {
 		if got := run(t, bash("git status"), agentEnv); got != "" {
 			t.Fatalf("got %q", got)

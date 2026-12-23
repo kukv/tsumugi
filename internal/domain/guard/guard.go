@@ -2,11 +2,8 @@
 package guard
 
 import (
-	"path/filepath"
 	"slices"
 	"strings"
-
-	"github.com/kukv/tsumugi/internal/domain/fspath"
 )
 
 // Request は CLI から届いた道具の呼び出しの生の値。
@@ -17,6 +14,13 @@ type Request struct {
 	Detached bool
 }
 
+// Scope はエージェントが触れてよい範囲。hook が fspath.Abs で検証してから文字列で渡す
+// (fspath.Abs は動いている OS で絶対パスかを決めるので、Mac 上で Windows の書き方を確かめられないため)。
+// TaskDir はタスクのディレクトリ。空なら、ほかの worktree を指すかは見ない。
+type Scope struct {
+	Worktree, TaskDir string
+}
+
 // Decision は判定の結果。Deny のときだけ Reason に利用者へ見せる理由が入る。
 type Decision struct {
 	Deny   bool
@@ -24,35 +28,40 @@ type Decision struct {
 }
 
 const (
-	reasonBranch    = "tsumugi: ブランチの切り替えと git worktree は使えません。今のブランチのまま作業してください。"
-	reasonNoBranch  = "tsumugi: まだブランチがありません。変更の内容に合う名前を付けて ws_branch を呼び、ブランチを切ってからやり直してください。"
-	reasonEmptyPath = "tsumugi: 編集するファイルのパスが分かりません。"
-	reasonSibling   = "tsumugi: 同じタスクのほかの worktree には触れません。"
+	reasonBranch     = "tsumugi: ブランチの切り替えと git worktree は使えません。今のブランチのまま作業してください。"
+	reasonNoBranch   = "tsumugi: まだブランチがありません。変更の内容に合う名前を付けて ws_branch を呼び、ブランチを切ってからやり直してください。"
+	reasonEmptyPath  = "tsumugi: 編集するファイルのパスが分かりません。"
+	reasonSibling    = "tsumugi: 同じタスクのほかの worktree には触れません。"
+	reasonPowerShell = "tsumugi: PowerShell の道具は使えません。Bash を使ってください。"
 )
 
 // Decide は worktree の外のファイル編集と、ブランチの切り替えと、同じタスクのほかの worktree を指すコマンドを拒否する。
 // ブランチがまだ無いあいだ（r.Detached）は、worktree の中の編集とコミットも拒否し、ws_branch を使うよう伝える。
-// taskDir はタスクのディレクトリ。ゼロ値なら、ほかの worktree を指すかは見ない。
+// PowerShell の道具は、ガードがそのコマンドを見ないので、書き方に関わらず拒否する。
+// パスの書き方は StyleOf(s.Worktree) で決める。
 // resolve はシンボリックリンクを解いた実パスを返す（ファイルシステムに触れる処理を呼び出し側に任せ、判定を純粋に保つ）。
-// resolve には .. を字面でたたむ前のパスを渡す（リンクの先で .. をたどるため）。
-func Decide(r Request, worktree, taskDir fspath.Abs, resolve func(string) string) Decision {
+// resolve には Canon した、.. を字面でたたむ前のパスを渡す（リンクの先で .. をたどるため）。
+func Decide(r Request, s Scope, resolve func(string) string) Decision {
+	style := StyleOf(s.Worktree)
 	switch r.Tool {
 	case "Edit", "Write", "MultiEdit", "NotebookEdit":
-		return decideEdit(r, worktree, resolve)
+		return decideEdit(r, s.Worktree, style, resolve)
+	case "PowerShell":
+		return Decision{Deny: true, Reason: reasonPowerShell}
 	case "Bash":
-		if bashRunsGit(r.Command, usesWorktree) {
+		if bashRunsGit(r.Command, style, usesWorktree) {
 			return Decision{Deny: true, Reason: reasonBranch}
 		}
-		if bashRunsGit(r.Command, switchesBranch) {
+		if bashRunsGit(r.Command, style, switchesBranch) {
 			if r.Detached {
 				return Decision{Deny: true, Reason: reasonNoBranch}
 			}
 			return Decision{Deny: true, Reason: reasonBranch}
 		}
-		if !taskDir.IsZero() && bashTouchesSibling(r.Command, worktree, taskDir) {
+		if s.TaskDir != "" && bashTouchesSibling(r.Command, s, style) {
 			return Decision{Deny: true, Reason: reasonSibling}
 		}
-		if r.Detached && bashRunsGit(r.Command, commits) {
+		if r.Detached && bashRunsGit(r.Command, style, commits) {
 			return Decision{Deny: true, Reason: reasonNoBranch}
 		}
 	}
@@ -64,51 +73,67 @@ const pathTerminators = " \t\n'\"`;|&()<>:,="
 
 // bashTouchesSibling は、コマンドの中の taskDir/ で始まるパスのどれかが、自分の worktree の外を指すかを見る。
 // パスは字面で比べ（シンボリックリンクは解かない）、相対パスは見ない（ベストエフォート）。
-func bashTouchesSibling(command string, worktree, taskDir fspath.Abs) bool {
-	sep := string(filepath.Separator)
-	prefix := taskDir.String() + sep
-	for rest := command; ; {
-		i := strings.Index(rest, prefix)
-		if i < 0 {
-			return false
-		}
-		rest = rest[i:]
-		// taskDir 自体に空白などが含まれることがあるので、終わりは taskDir/ の後ろから探す
-		end := len(rest)
-		if j := strings.IndexAny(rest[len(prefix):], pathTerminators); j >= 0 {
-			end = len(prefix) + j
-		}
-		p := filepath.Clean(rest[:end])
-		rest = rest[len(prefix):]
-		// タスクのディレクトリそのものと、.. で外へ出たものは見ない
-		if !strings.HasPrefix(p, prefix) {
-			continue
-		}
-		if p != worktree.String() && !strings.HasPrefix(p, worktree.String()+sep) {
-			return true
+// Windows の書き方では、コマンドの写しの区切りと大文字と小文字をそろえ、C:/... と Git Bash の /c/... の両方の書き方で探す。
+func bashTouchesSibling(command string, s Scope, style PathStyle) bool {
+	command = style.foldCommand(command)
+	taskKey := dirPrefix(style.Key(s.TaskDir))
+	wtKey := style.Key(s.Worktree)
+	for _, prefix := range style.spellings(taskKey) {
+		for rest := command; ; {
+			i := strings.Index(rest, prefix)
+			if i < 0 {
+				break
+			}
+			rest = rest[i:]
+			// taskDir 自体に空白などが含まれることがあるので、終わりは taskDir/ の後ろから探す
+			end := len(rest)
+			if j := strings.IndexAny(rest[len(prefix):], pathTerminators); j >= 0 {
+				end = len(prefix) + j
+			}
+			p := style.Key(rest[:end])
+			rest = rest[len(prefix):]
+			// タスクのディレクトリそのものと、.. で外へ出たものは見ない
+			if !strings.HasPrefix(p, taskKey) {
+				continue
+			}
+			if p != wtKey && !strings.HasPrefix(p, dirPrefix(wtKey)) {
+				return true
+			}
 		}
 	}
+	return false
 }
 
-func decideEdit(r Request, worktree fspath.Abs, resolve func(string) string) Decision {
+func decideEdit(r Request, worktree string, style PathStyle, resolve func(string) string) Decision {
 	if r.Path == "" {
 		return Decision{Deny: true, Reason: reasonEmptyPath}
 	}
+	outside := Decision{Deny: true, Reason: "tsumugi: 担当の worktree（" + worktree + "）の外のファイルは編集できません。"}
 	p := r.Path
-	if !filepath.IsAbs(p) {
-		// filepath.Join は .. をたたんでしまうので、つなぐだけにする
-		p = r.Cwd + string(filepath.Separator) + p
+	if !style.IsAbs(p) {
+		// 分からない書き方（Windows の /tmp/x、\Users\...、C:x）は黙って通さない
+		if !style.isRelative(p) {
+			return outside
+		}
+		// path.Join は .. をたたんでしまうので、つなぐだけにする
+		p = r.Cwd + "/" + p
+		if !style.IsAbs(p) {
+			return outside
+		}
 	}
-	resolved := filepath.Clean(resolve(p))
-	root := filepath.Clean(resolve(worktree.String()))
-	if resolved == root || strings.HasPrefix(resolved, strings.TrimSuffix(root, string(filepath.Separator))+string(filepath.Separator)) {
+	resolved := style.Key(resolve(style.Canon(p)))
+	root := style.Key(resolve(style.Canon(worktree)))
+	if resolved == root || strings.HasPrefix(resolved, dirPrefix(root)) {
 		if r.Detached {
 			return Decision{Deny: true, Reason: reasonNoBranch}
 		}
 		return Decision{}
 	}
-	return Decision{Deny: true, Reason: "tsumugi: 担当の worktree（" + worktree.String() + "）の外のファイルは編集できません。"}
+	return outside
 }
+
+// dirPrefix は Key の形のディレクトリの下を表す前置き（末尾が / のもの）を返す。
+func dirPrefix(key string) string { return strings.TrimSuffix(key, "/") + "/" }
 
 // segmentSeparators はコマンドを区切る記号。長いものを先に置く（strings.Replacer は引数の順に比べる）。
 var segmentSeparators = strings.NewReplacer(
@@ -124,9 +149,9 @@ var gitValueOptions = map[string]bool{"-C": true, "-c": true, "--git-dir": true,
 
 // bashRunsGit は、コマンドを ; && || | & ( ) $( ` { } 改行で区切った各部分に、match に当てはまる git の呼び出しがあるかを見る。
 // シェルの完全な構文解析はせず、引用符の中までは見ない（ベストエフォート）。
-func bashRunsGit(command string, match func(sub string, args []string) bool) bool {
+func bashRunsGit(command string, style PathStyle, match func(sub string, args []string) bool) bool {
 	for _, seg := range strings.Split(segmentSeparators.Replace(command), "\n") {
-		if match(gitCommand(strings.Fields(seg))) {
+		if match(gitCommand(strings.Fields(seg), style)) {
 			return true
 		}
 	}
@@ -134,13 +159,13 @@ func bashRunsGit(command string, match func(sub string, args []string) bool) boo
 }
 
 // gitCommand は 1 つのコマンドの語の列から、git の副コマンドとその引数を取り出す。git の呼び出しでなければ sub は空。
-func gitCommand(words []string) (sub string, args []string) {
+func gitCommand(words []string, style PathStyle) (sub string, args []string) {
 	i := 0
 	// 先頭の NAME=value と、前置きのコマンド（とそのオプション）を飛ばす
 	for i < len(words) && (isAssignment(words[i]) || wrappers[words[i]] || strings.HasPrefix(words[i], "-")) {
 		i++
 	}
-	if i >= len(words) || filepath.Base(words[i]) != "git" {
+	if i >= len(words) || !style.isGit(words[i]) {
 		return "", nil
 	}
 	i++
