@@ -32,6 +32,7 @@ var (
 
 // Scan は root 直下の各ディレクトリをワークスペースとして返す。root が無ければ空。
 // 中のシンボリックリンクの実パスが、repoRoots のどれかの実パスの下にあれば、そのリポジトリを Repos に入れる。
+// .git(ディレクトリでもファイルでも)を持つディレクトリはリポジトリなので、ワークスペースにしない。
 // 無い置き場所は飛ばす。中を読めないディレクトリは、ログに残して飛ばす(1 つのために起動を止めない)。
 func (d Dirs) Scan(_ context.Context, root fspath.Abs, repoRoots []fspath.Abs) ([]workspace.Workspace, error) {
 	workspaces := []workspace.Workspace{}
@@ -62,6 +63,9 @@ func (d Dirs) Scan(_ context.Context, root fspath.Abs, repoRoots []fspath.Abs) (
 			continue
 		}
 		dir := root.Join(e.Name())
+		if _, err := os.Lstat(filepath.Join(dir.String(), ".git")); err == nil {
+			continue
+		}
 		repos, err := scanRepos(dir, reals)
 		if err != nil {
 			slog.Warn("ワークスペースのディレクトリを読めないので飛ばします", "dir", dir.String(), "err", err)

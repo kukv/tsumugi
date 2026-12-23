@@ -44,7 +44,7 @@ func TestScanWorkspaces(t *testing.T) {
 	mkdir(t, filepath.Join(realGhq, "github.com", "o", "b"))
 	outside := filepath.Join(base, "outside")
 	mkdir(t, outside)
-	// GhqRoot 自体がシンボリックリンク越し
+	// リポジトリの置き場所自体がシンボリックリンク越し
 	linkedGhq := filepath.Join(base, "ghq")
 	if err := os.Symlink(realGhq, linkedGhq); err != nil {
 		t.Fatal(err)
@@ -57,7 +57,7 @@ func TestScanWorkspaces(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "stray.txt"), nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	// 実パスで張ったリンクと、GhqRoot 側のパスで張ったリンク
+	// 実パスで張ったリンクと、リポジトリの置き場所の側のパスで張ったリンク
 	if err := os.Symlink(filepath.Join(realGhq, "github.com", "o", "a"), filepath.Join(ws, "a")); err != nil {
 		t.Fatal(err)
 	}
@@ -97,6 +97,25 @@ func TestScanWorkspaces(t *testing.T) {
 	}
 	if e, ok := byName["empty"]; !ok || len(e.Repos) != 0 {
 		t.Fatalf("empty: %+v", e)
+	}
+}
+
+// ワークスペースの置き場所をリポジトリの置き場所と同じにしても、リポジトリ(.git がディレクトリでもファイルでも)はワークスペースにしない
+func TestScanSkipsRepositories(t *testing.T) {
+	root := t.TempDir()
+	mkdir(t, filepath.Join(root, "repo", ".git"))
+	mkdir(t, filepath.Join(root, "linked-worktree"))
+	if err := os.WriteFile(filepath.Join(root, "linked-worktree", ".git"), []byte("gitdir: /x\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	mkdir(t, filepath.Join(root, "work"))
+
+	got, err := Dirs{}.Scan(context.Background(), abs(t, root), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Name.String() != "work" {
+		t.Fatalf("got %+v, want only work", got)
 	}
 }
 
