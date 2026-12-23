@@ -12,6 +12,7 @@ import (
 	"github.com/kukv/tsumugi/internal/app/session"
 	"github.com/kukv/tsumugi/internal/domain"
 	"github.com/kukv/tsumugi/internal/domain/agent"
+	"github.com/kukv/tsumugi/internal/domain/command"
 	"github.com/kukv/tsumugi/internal/domain/fspath"
 	"github.com/kukv/tsumugi/internal/domain/task"
 	"github.com/kukv/tsumugi/internal/domain/timeline"
@@ -74,12 +75,14 @@ type Response struct {
 	DenyMessage string
 }
 
-// Process は session.Process のフェイク。Emit で記録を流し込み、Close か Stop で Events を閉じる。
+// Process は session.Process のフェイク。Emit で記録を、EmitCommands で一覧を流し込み、Close か Stop で Events と Commands を閉じる。
 type Process struct {
-	emitMu sync.Mutex // Emit と Close を直列にし、閉じたあとの Emit を捨てる
-	events chan timeline.Event
-	once   sync.Once
-	closed chan struct{}
+	emitMu       sync.Mutex // Emit / EmitCommands と Close を直列にし、閉じたあとの Emit を捨てる
+	events       chan timeline.Event
+	commands     chan []command.Command
+	commandsSent bool // EmitCommands で一覧を流したか(emitMu で守る)
+	once         sync.Once
+	closed       chan struct{}
 
 	mu         sync.Mutex
 	sendErr    error
@@ -91,10 +94,12 @@ type Process struct {
 }
 
 func NewProcess() *Process {
-	return &Process{events: make(chan timeline.Event, 64), closed: make(chan struct{})}
+	return &Process{events: make(chan timeline.Event, 64), commands: make(chan []command.Command, 1), closed: make(chan struct{})}
 }
 
 func (p *Process) Events() <-chan timeline.Event { return p.events }
+
+func (p *Process) Commands() <-chan []command.Command { return p.commands }
 
 // Emit は記録を 1 件流す。閉じたあとは捨てる。
 func (p *Process) Emit(ev timeline.Event) {
@@ -108,13 +113,30 @@ func (p *Process) Emit(ev timeline.Event) {
 	p.events <- ev
 }
 
-// Close はプロセスが終わったことにして Events を閉じる。何度呼んでもよい。
+// EmitCommands はコマンドの一覧を流す。本物と同じく最初の 1 回だけ流し、2 回目以降と閉じたあとは捨てる。
+func (p *Process) EmitCommands(cmds []command.Command) {
+	p.emitMu.Lock()
+	defer p.emitMu.Unlock()
+	select {
+	case <-p.closed:
+		return
+	default:
+	}
+	if p.commandsSent {
+		return
+	}
+	p.commandsSent = true
+	p.commands <- cmds // 容量 1 の空のチャネルへの最初の送信なので詰まらない
+}
+
+// Close はプロセスが終わったことにして Events と Commands を閉じる。何度呼んでもよい。
 func (p *Process) Close() {
 	p.once.Do(func() {
 		p.emitMu.Lock()
 		defer p.emitMu.Unlock()
 		close(p.closed)
 		close(p.events)
+		close(p.commands)
 	})
 }
 
@@ -324,6 +346,45 @@ func (r *Timeline) Delete(_ context.Context, id agent.ID) error {
 	defer r.mu.Unlock()
 	delete(r.events, id)
 	return nil
+}
+
+// CommandStore は session.CommandStore のインメモリ実装。
+type CommandStore struct {
+	mu    sync.Mutex
+	saved []command.Command
+	err   error
+}
+
+func NewCommandStore() *CommandStore { return &CommandStore{} }
+
+// FailLast は以後の Last が err を返すようにする。nil で元に戻す。
+func (s *CommandStore) FailLast(err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.err = err
+}
+
+func (s *CommandStore) Last(context.Context) ([]command.Command, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.err != nil {
+		return nil, s.err
+	}
+	return append([]command.Command{}, s.saved...), nil
+}
+
+func (s *CommandStore) SaveLast(_ context.Context, cmds []command.Command) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.saved = slices.Clone(cmds)
+	return nil
+}
+
+// Saved は最後に SaveLast された一覧を返す。FailLast の影響は受けない。
+func (s *CommandStore) Saved() []command.Command {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.saved)
 }
 
 // Open は Terminal.Open への 1 回の呼び出し。

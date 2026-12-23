@@ -2,6 +2,7 @@ import type {
   AgentView,
   BlockerView,
   ChangesView,
+  CommandView,
   ItemView,
   PullRequestView,
   SettingsView,
@@ -613,3 +614,15 @@ export const samplePromotedTask: TaskView = {
     sampleAgent,
   ],
 };
+
+export const sampleCommands: CommandView[] = [
+  { name: "compact", description: "会話を要約して、文脈を空ける", argumentHint: "[要約の指示]" },
+  { name: "superpowers:brainstorming", description: "作り始める前に、意図と設計を対話で詰める", argumentHint: "" },
+  { name: "superpowers:writing-plans", description: "仕様から実装計画を書く", argumentHint: "" },
+  {
+    name: "review",
+    description: "変更をレビューする\n設計を詰めるところから始めるなら brainstorm を使う",
+    argumentHint: "[PR 番号]",
+  },
+  { name: "natural-japanese", description: "仕事の日本語文書を、自然で読みやすく直す", argumentHint: "" },
+];

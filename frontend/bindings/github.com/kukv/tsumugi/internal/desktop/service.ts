@@ -50,6 +50,13 @@ export function CloseWorkspace(name: string, removeDir: boolean): $CancellablePr
 }
 
 /**
+ * Commands はエージェントで使えるスラッシュコマンドとスキルを返す。自分の一覧が無ければ最後に取れた一覧、それも無ければ空。
+ */
+export function Commands(agentID: string): $CancellablePromise<$models.CommandView[] | null> {
+    return $Call.ByID(3765770296, agentID);
+}
+
+/**
  * CreatePullRequest はエージェントのブランチを push して PR を作る。
  */
 export function CreatePullRequest(agentID: string): $CancellablePromise<void> {

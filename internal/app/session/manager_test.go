@@ -18,6 +18,7 @@ import (
 	"github.com/kukv/tsumugi/internal/domain"
 	"github.com/kukv/tsumugi/internal/domain/agent"
 	"github.com/kukv/tsumugi/internal/domain/branch"
+	"github.com/kukv/tsumugi/internal/domain/command"
 	"github.com/kukv/tsumugi/internal/domain/fspath"
 	"github.com/kukv/tsumugi/internal/domain/repo"
 	"github.com/kukv/tsumugi/internal/domain/task"
@@ -46,6 +47,7 @@ type env struct {
 	box   *sessiontest.Outbox
 	rec   *apptest.Recorder
 	term  *sessiontest.Terminal
+	cmds  *sessiontest.CommandStore
 	id    agent.ID
 	a     agent.Agent
 }
@@ -83,6 +85,7 @@ func newEnvWith(t *testing.T, tk task.Task) *env {
 		box:   sessiontest.NewOutbox(),
 		rec:   &apptest.Recorder{},
 		term:  &sessiontest.Terminal{},
+		cmds:  sessiontest.NewCommandStore(),
 		id:    tk.Agents[0].ID,
 		a:     tk.Agents[0],
 	}
@@ -93,6 +96,7 @@ func newEnvWith(t *testing.T, tk task.Task) *env {
 		Outbox:    e.box,
 		Publisher: e.rec,
 		Terminal:  e.term,
+		Commands:  e.cmds,
 		Spec: func(_ task.Task, a agent.Agent) session.StartOptions {
 			return session.StartOptions{Cwd: a.Worktree, SystemPrompt: "role", Env: specEnv}
 		},
@@ -794,5 +798,82 @@ func TestTimelineOfRemovedAgentIsEmpty(t *testing.T) {
 	items, err := e.m.Timeline(context.Background(), agent.NewID())
 	if err != nil || len(items) != 0 {
 		t.Fatalf("空で返すはず: %+v, %v", items, err)
+	}
+}
+
+func commands(names ...string) []command.Command {
+	cmds := make([]command.Command, 0, len(names))
+	for _, n := range names {
+		cmds = append(cmds, command.Command{Name: n})
+	}
+	return cmds
+}
+
+func (e *env) waitCommands(t *testing.T, want []command.Command) {
+	t.Helper()
+	waitFor(t, "commands", func() bool { return slices.Equal(e.m.Commands(context.Background(), e.id), want) })
+}
+
+// 起動したプロセスが知らせた一覧から、入力欄で使えるものだけを返し、知らせた一覧はそのまま最後の一覧として残す。
+func TestCommandsFromOwnProcess(t *testing.T) {
+	e := newEnv(t, "")
+	e.send(t, "hello")
+	e.cli.Last().EmitCommands(commands("compact", "doctor"))
+
+	e.waitCommands(t, commands("compact"))
+	waitFor(t, "saved", func() bool { return slices.Equal(e.cmds.Saved(), commands("compact", "doctor")) })
+}
+
+// まだ起動していないエージェントは、最後に取れた一覧を返す。
+func TestCommandsFallBackToLast(t *testing.T) {
+	e := newEnv(t, "")
+	if err := e.cmds.SaveLast(context.Background(), commands("review-skill")); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.m.Commands(context.Background(), e.id); !slices.Equal(got, commands("review-skill")) {
+		t.Fatalf("最後の一覧を返すはず: %+v", got)
+	}
+}
+
+// 止めたあとも自分の一覧を返す。別のエージェントがあとで別の一覧を保存しても、自分のものが先。
+func TestCommandsKeepAfterStop(t *testing.T) {
+	e := newEnv(t, "")
+	e.send(t, "hello")
+	e.cli.Last().EmitCommands(commands("compact"))
+	e.waitCommands(t, commands("compact"))
+
+	if err := e.m.Stop(context.Background(), e.id); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.cmds.SaveLast(context.Background(), commands("other")); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.m.Commands(context.Background(), e.id); !slices.Equal(got, commands("compact")) {
+		t.Fatalf("自分の一覧を返すはず: %+v", got)
+	}
+}
+
+// 最後の一覧を読めなくても、エラーにせず空で返す。
+func TestCommandsEmptyWhenStoreBroken(t *testing.T) {
+	e := newEnv(t, "")
+	e.cmds.FailLast(errors.New("broken"))
+	got := e.m.Commands(context.Background(), e.id)
+	if got == nil || len(got) != 0 {
+		t.Fatalf("空(非 nil)のはず: %#v", got)
+	}
+}
+
+// 一覧を知らせずにプロセスが終わっても、見張りは終わり、最後の一覧を返す。
+func TestCommandsWatcherEndsWithoutList(t *testing.T) {
+	e := newEnv(t, "")
+	if err := e.cmds.SaveLast(context.Background(), commands("review-skill")); err != nil {
+		t.Fatal(err)
+	}
+	e.send(t, "hello")
+	e.cli.Last().Close()
+	e.waitStatus(t, agent.StatusStopped)
+
+	if got := e.m.Commands(context.Background(), e.id); !slices.Equal(got, commands("review-skill")) {
+		t.Fatalf("最後の一覧を返すはず: %+v", got)
 	}
 }

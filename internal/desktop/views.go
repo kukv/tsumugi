@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/kukv/tsumugi/internal/domain/agent"
+	"github.com/kukv/tsumugi/internal/domain/command"
 	"github.com/kukv/tsumugi/internal/domain/outcome"
 	"github.com/kukv/tsumugi/internal/domain/task"
 	"github.com/kukv/tsumugi/internal/domain/timeline"
@@ -96,6 +97,13 @@ type ItemView struct {
 	Tools      []ToolView     `json:"tools"`
 	Questions  []QuestionView `json:"questions"`
 	Failure    string         `json:"failure"`
+}
+
+// CommandView は入力欄の「/」の候補になるスラッシュコマンドかスキル。Name は先頭の「/」を含まない。
+type CommandView struct {
+	Name         string `json:"name"`
+	Description  string `json:"description"`
+	ArgumentHint string `json:"argumentHint"`
 }
 
 // AnswerInput は 1 つの質問への答え。Labels は選んだ選択肢、Other は「その他」に書いた文(空なら無し)。
@@ -234,6 +242,14 @@ func itemViews(items []timeline.Item) []ItemView {
 			Questions:  questionViews(it.Questions, it.Answers),
 			Failure:    it.Failure,
 		})
+	}
+	return out
+}
+
+func commandViews(cmds []command.Command) []CommandView {
+	out := make([]CommandView, 0, len(cmds))
+	for _, c := range cmds {
+		out = append(out, CommandView{Name: c.Name, Description: c.Description, ArgumentHint: c.ArgumentHint})
 	}
 	return out
 }

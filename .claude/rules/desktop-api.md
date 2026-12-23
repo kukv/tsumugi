@@ -26,6 +26,7 @@ paths:
 - メソッドは `ctx` を受けない。中で `context.Background()` を使ってよい。
 - `CloseWorkspace(name, removeDir)` はワークスペースを閉じる。中にタスクが残っていれば `ErrConflict`(閉じない)。`removeDir` が真で、ディレクトリの中がリンクと空の `tasks/` だけなら消す。ほかのファイルがあれば消さず、`WorkspaceClosedView` の `DirKept` と `Dir` で返す。画面は先に、タスクごとに `CloseTask` を呼ぶ。
 - `RenameTask(taskID, title)` はタスクの表示名を変える(ブランチ名と作業ディレクトリは変えない)。前後の空白は落とし、空なら表示名を外してタスク名の表示に戻す。制御文字と 100 文字超は `ErrValidation`。保存のあと `task:changed` を出す。
+- `Commands(agentID)` はそのエージェントで使えるスラッシュコマンドとスキル。自分の一覧が無ければ最後に取れた一覧、それも無ければ `[]`。ID の形が悪いときだけエラー。
 - `TaskView.Name` は作ったときのタスク名(ブランチ名ではない。ブランチ名は `AgentView.Branch` で、まだ切っていなければ空)、`TaskView.Title` は画面に出す表示名(付けていなければ `Name` と同じ。domain の `Task.DisplayName` が決める)。
 - `Changes(agentID)` / `PullRequest(agentID)` / `CreatePullRequest(agentID)` は成果欄のメソッド。どれも、オーケストレーターの ID か、まだブランチの無いエージェントの ID なら `ErrConflict`。
   - `Changes` は `origin/<Base>` からのコミット済みの差分の量と、未コミットのファイルの数を返す(fetch はしない)。`CanOpenPullRequest` は進んだコミットがあるかだけで、PR がもうあるかは見ない。

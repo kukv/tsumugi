@@ -5,6 +5,7 @@ import type * as Gen from "../../bindings/github.com/kukv/tsumugi/internal/deskt
 // 画面が使う型。生成された型の一覧(T[] | null)を T[] にしたもの。null は Api が [] にそろえる
 export type AgentView = Gen.AgentView;
 export type ToolView = Gen.ToolView;
+export type CommandView = Gen.CommandView;
 export type OptionView = Gen.OptionView;
 export type CreateTaskInput = Gen.CreateTaskInput;
 export type PromoteTaskInput = Gen.PromoteTaskInput;
@@ -73,6 +74,8 @@ export interface Api {
   // ソロのタスクにオーケストレーターを付ける。エラーは createTask と同じ(need_base・fetch_failed など)
   promoteTask(input: PromoteTaskInput): Promise<PromoteResult>;
   timeline(agentId: string): Promise<ItemView[]>;
+  // エージェントで使えるスラッシュコマンドとスキル
+  commands(agentId: string): Promise<CommandView[]>;
   send(agentId: string, text: string): Promise<void>;
   interrupt(agentId: string): Promise<void>;
   respondPermission(agentId: string, requestId: string, allow: boolean): Promise<void>;
@@ -170,6 +173,7 @@ export function createApi(): Api {
       return { ...result, task: task(result.task) };
     },
     timeline: (agentId) => list(() => Service.Timeline(agentId), item),
+    commands: (agentId) => list(() => Service.Commands(agentId), same),
     send: (agentId, text) => call(() => Service.Send(agentId, text)),
     interrupt: (agentId) => call(() => Service.Interrupt(agentId)),
     respondPermission: (agentId, requestId, allow) =>

@@ -5,6 +5,7 @@ import (
 	"context"
 
 	"github.com/kukv/tsumugi/internal/domain/agent"
+	"github.com/kukv/tsumugi/internal/domain/command"
 	"github.com/kukv/tsumugi/internal/domain/task"
 	"github.com/kukv/tsumugi/internal/domain/timeline"
 )
@@ -37,4 +38,11 @@ type Outbox interface {
 	List(ctx context.Context, id agent.ID) ([]timeline.Event, error)
 	// Drop は id の溜め置きを先頭から n 件消す。
 	Drop(ctx context.Context, id agent.ID, n int) error
+}
+
+// CommandStore は最後に取れたコマンドの一覧の保存先。実装は infra/filestore に置く。
+type CommandStore interface {
+	// Last は最後に保存した一覧を返す。まだ保存していなければ空。
+	Last(ctx context.Context) ([]command.Command, error)
+	SaveLast(ctx context.Context, cmds []command.Command) error
 }

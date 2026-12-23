@@ -178,6 +178,7 @@ func run() error {
 		Timeline:  store.Timeline(),
 		Outbox:    store.Outbox(),
 		Publisher: app.Publishers{publisher, watcher},
+		Commands:  store.Commands(),
 		Terminal: terminal.CommandTerminal{
 			ScriptDir: support.Join("run"),
 			Command: func(ctx context.Context) (settings.TerminalCommand, error) {
