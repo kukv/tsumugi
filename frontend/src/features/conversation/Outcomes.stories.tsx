@@ -2,7 +2,13 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { userEvent, within } from "storybook/test";
 import { ApiError } from "../../api/client";
 import { failing, pending } from "../../testing/fakeApi";
-import { sampleAgent, sampleChanges, samplePullRequest, sampleTeamAgent } from "../../testing/samples";
+import {
+  sampleAgent,
+  sampleChanges,
+  sampleNotHostedPullRequest,
+  samplePullRequest,
+  sampleTeamAgent,
+} from "../../testing/samples";
 import { withApi } from "../../testing/StoryProviders";
 import { Outcomes } from "./Outcomes";
 
@@ -110,4 +116,10 @@ export const PR作成の失敗: Story = {
     await userEvent.click(await canvas.findByRole("button", { name: `${sampleAgent.name} の PR を作る` }));
     await canvas.findByRole("alert");
   },
+};
+
+// GitHub のリポジトリではない(GitLab など)。差分は出すが、PR は出さず「PR を作る」も出さない
+export const GitHubではない: Story = {
+  args: { agents: [sampleAgent] },
+  decorators: [withApi({ pullRequest: async () => sampleNotHostedPullRequest })],
 };

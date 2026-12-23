@@ -1,5 +1,6 @@
 //go:build !darwin || ios
 
+// Package macwindow は Wails が持っていない macOS の窓の見た目を整える。macOS 以外では何もしない。
 package macwindow
 
 import "unsafe"

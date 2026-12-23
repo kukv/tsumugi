@@ -29,6 +29,11 @@ func ProbeArgs(pluginDir fspath.Abs) []string {
 func (a *Adapter) ProbeCommands(ctx context.Context, cwd, pluginDir fspath.Abs) ([]command.Command, error) {
 	// claude.ai のコネクタは MCP の設定の外から読まれるので、環境変数で別に止める
 	opts := session.StartOptions{Cwd: cwd, Env: []string{"ENABLE_CLAUDEAI_MCP_SERVERS=false"}}
+	// エージェントと同じく OS ごとの指定を足す(Windows では Git Bash の場所)
+	opts, err := platformOptions(opts)
+	if err != nil {
+		return nil, err
+	}
 	p, err := a.start(ctx, ProbeArgs(pluginDir), opts, nil)
 	if err != nil {
 		return nil, err

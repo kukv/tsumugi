@@ -37,6 +37,13 @@ export function CheckClose(taskID: string): $CancellablePromise<$models.BlockerV
     return $Call.ByID(324402502, taskID);
 }
 
+/**
+ * CheckLocation は置き場所の候補のフォルダがあるかと、その下のリポジトリの数を返す。無いフォルダはエラーにしない。
+ */
+export function CheckLocation(path: string): $CancellablePromise<$models.LocationView> {
+    return $Call.ByID(2202919657, path);
+}
+
 export function CloseTask(taskID: string): $CancellablePromise<void> {
     return $Call.ByID(1176644395, taskID);
 }
@@ -75,19 +82,19 @@ export function CreateWorkspace(name: string): $CancellablePromise<void> {
     return $Call.ByID(423625487, name);
 }
 
-/**
- * GhqRepos は ghq が持つリポジトリのパスを返す。
- */
-export function GhqRepos(): $CancellablePromise<string[] | null> {
-    return $Call.ByID(1549384953);
-}
-
 export function Interrupt(agentID: string): $CancellablePromise<void> {
     return $Call.ByID(3951566813, agentID);
 }
 
 export function OpenInTerminal(agentID: string): $CancellablePromise<void> {
     return $Call.ByID(2550321737, agentID);
+}
+
+/**
+ * PickFolder はフォルダを選ぶダイアログを出し、選んだフォルダの絶対パスを返す。取り消したら空。
+ */
+export function PickFolder(): $CancellablePromise<string> {
+    return $Call.ByID(1923077119);
 }
 
 /**
@@ -113,6 +120,13 @@ export function RenameTask(taskID: string, title: string): $CancellablePromise<v
     return $Call.ByID(2249387505, taskID, title);
 }
 
+/**
+ * Repos はリポジトリの置き場所の下で見つかったリポジトリを、選べないものも理由つきで返す。置き場所が決まる前は空。
+ */
+export function Repos(): $CancellablePromise<$models.RepoOptionView[] | null> {
+    return $Call.ByID(1500746551);
+}
+
 export function RespondPermission(agentID: string, requestID: string, allow: boolean): $CancellablePromise<void> {
     return $Call.ByID(2449310540, agentID, requestID, allow);
 }
@@ -121,6 +135,16 @@ export function ReturnFromTerminal(agentID: string): $CancellablePromise<void> {
     return $Call.ByID(2827249964, agentID);
 }
 
+/**
+ * SaveLocations はリポジトリとワークスペースの置き場所を保存し、まだなら既存のワークスペースを取り込む。
+ */
+export function SaveLocations($in: $models.LocationsInput): $CancellablePromise<void> {
+    return $Call.ByID(380885865, $in);
+}
+
+/**
+ * SaveSettings はターミナルのコマンドだけを保存する。置き場所は SaveLocations で保存する。
+ */
 export function SaveSettings($in: $models.SettingsView): $CancellablePromise<void> {
     return $Call.ByID(1991050602, $in);
 }
@@ -142,6 +166,13 @@ export function SetViewing(agentID: string): $CancellablePromise<void> {
 
 export function Settings(): $CancellablePromise<$models.SettingsView> {
     return $Call.ByID(3621901935);
+}
+
+/**
+ * SuggestedRepoRoot はリポジトリの置き場所の候補(ghq root)を返す。分からなければ空。
+ */
+export function SuggestedRepoRoot(): $CancellablePromise<string> {
+    return $Call.ByID(400657809);
 }
 
 /**

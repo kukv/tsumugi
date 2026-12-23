@@ -21,6 +21,7 @@ import (
 	"github.com/kukv/tsumugi/internal/domain/repo"
 	"github.com/kukv/tsumugi/internal/domain/task"
 	"github.com/kukv/tsumugi/internal/domain/timeline"
+	"github.com/kukv/tsumugi/internal/fspathtest"
 )
 
 var now = time.Date(2026, 12, 21, 9, 0, 0, 0, time.UTC)
@@ -33,9 +34,9 @@ func must[T any](v T, err error) T {
 }
 
 func newAgent(name string) agent.Agent {
-	dir := must(fspath.NewAbs("/ws/alpha/tasks/fix-login/" + name))
-	return agent.New(agent.NewID(), must(agent.NewName(name)), must(repo.NewPath("github.com/kukv/"+name)),
-		must(fspath.NewAbs("/ghq/github.com/kukv/"+name)), dir, must(branch.NewName("fix-login")), must(branch.NewName("main")))
+	dir := must(fspath.NewAbs(fspathtest.Path("/ws/alpha/tasks/fix-login/" + name)))
+	return agent.New(agent.NewID(), must(agent.NewName(name)), must(repo.NewPath(fspathtest.Path("/ghq/github.com/kukv/"+name))),
+		must(fspath.NewAbs(fspathtest.Path("/ghq/github.com/kukv/"+name))), dir, must(branch.NewName("fix-login")), must(branch.NewName("main")))
 }
 
 // teamTask はオーケストレーターと br-cluster・zitadel-tf のエージェントがいるタスク。
@@ -43,9 +44,9 @@ func teamTask() task.Task {
 	return task.Task{
 		ID:           task.NewID(),
 		Name:         must(task.NewName("fix-login")),
-		Dir:          must(fspath.NewAbs("/ws/alpha/tasks/fix-login")),
+		Dir:          must(fspath.NewAbs(fspathtest.Path("/ws/alpha/tasks/fix-login"))),
 		Mode:         task.ModeOrchestrated,
-		Orchestrator: agent.NewOrchestrator(agent.NewID(), must(fspath.NewAbs("/ws/alpha/tasks/fix-login"))),
+		Orchestrator: agent.NewOrchestrator(agent.NewID(), must(fspath.NewAbs(fspathtest.Path("/ws/alpha/tasks/fix-login")))),
 		Agents:       []agent.Agent{newAgent("br-cluster"), newAgent("zitadel-tf")},
 	}
 }
@@ -54,7 +55,7 @@ func soloTask() task.Task {
 	return task.Task{
 		ID:     task.NewID(),
 		Name:   must(task.NewName("solo")),
-		Dir:    must(fspath.NewAbs("/ws/alpha/tasks/solo")),
+		Dir:    must(fspath.NewAbs(fspathtest.Path("/ws/alpha/tasks/solo"))),
 		Mode:   task.ModeSolo,
 		Agents: []agent.Agent{newAgent("tsumugi")},
 	}
@@ -106,7 +107,7 @@ func TestSpawnDeliversFirstInstruction(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := e.svc.Spawn(context.Background(), tk.Orchestrator.ID, orchestration.SpawnInput{Repo: "github.com/kukv/structure", Branch: br, Instruction: "README を直して"})
+	got, err := e.svc.Spawn(context.Background(), tk.Orchestrator.ID, orchestration.SpawnInput{Repo: fspathtest.Path("/ghq/github.com/kukv/structure"), Branch: br, Instruction: "README を直して"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +118,7 @@ func TestSpawnDeliversFirstInstruction(t *testing.T) {
 	if !slices.Equal(e.log.Methods(), []string{"Spawn", "Deliver"}) {
 		t.Fatalf("calls = %v", e.log.Methods())
 	}
-	if sp := calls[0]; sp.Task != tk.ID || sp.Ref != "github.com/kukv/structure" || sp.Branch != br {
+	if sp := calls[0]; sp.Task != tk.ID || sp.Ref != fspathtest.Path("/ghq/github.com/kukv/structure") || sp.Branch != br {
 		t.Fatalf("Spawn = %+v", sp)
 	}
 	if d := calls[1]; d.Agent != created.ID || !reflect.DeepEqual(d.Event, message("orchestrator", "", "README を直して")) {
@@ -404,9 +405,9 @@ func TestMembersText(t *testing.T) {
 		{Agent: zt, Status: agent.StatusIdle},
 		{Agent: app, Status: agent.StatusIdle},
 	})
-	want := "br-cluster: リポ github.com/kukv/br-cluster、ブランチ fix-login、状態 working\n" +
-		"zitadel-tf: リポ github.com/kukv/zitadel-tf、ブランチ fix-login、状態 idle\n" +
-		"app: リポ github.com/kukv/app、ブランチなし、状態 idle"
+	want := "br-cluster: リポ " + fspathtest.Path("/ghq/github.com/kukv/br-cluster") + "、ブランチ fix-login、状態 working\n" +
+		"zitadel-tf: リポ " + fspathtest.Path("/ghq/github.com/kukv/zitadel-tf") + "、ブランチ fix-login、状態 idle\n" +
+		"app: リポ " + fspathtest.Path("/ghq/github.com/kukv/app") + "、ブランチなし、状態 idle"
 	if got != want {
 		t.Fatalf("text = %q, want %q", got, want)
 	}

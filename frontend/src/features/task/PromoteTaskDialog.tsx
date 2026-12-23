@@ -42,7 +42,7 @@ function PromoteContent({ task, onOpenChange, onPromoted }: Props & { task: Task
   const { selected } = selection;
   // 今のエージェント。昇格したあとツリーを取り直すと先頭はオーケストレーターになるので、役割で探す
   const agent = task.agents.find((a) => a.role === "agent");
-  const current = agent ? [agent.repo] : [];
+  const current = agent ? [agent.repoPath] : [];
   const error = promote.error instanceof ApiError ? promote.error : null;
   const needBase = error?.code === "need_base" ? error : null;
   const fetchFailed = error?.code === "fetch_failed" ? error : null;
@@ -65,7 +65,7 @@ function PromoteContent({ task, onOpenChange, onPromoted }: Props & { task: Task
         },
         // ブランチを聞かれたリポの欄を出す。すでに選んだブランチは残す
         onError: (e) => {
-          if (e instanceof ApiError && e.code === "need_base") selection.askBase(e.repo, e.candidates);
+          if (e instanceof ApiError && e.code === "need_base") selection.askBase(e.repoPath, e.candidates);
         },
       },
     );

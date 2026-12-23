@@ -3,13 +3,15 @@
 
 /**
  * AgentView はエージェントかオーケストレーター。Role は "agent" か "orchestrator"。
- * オーケストレーターの Repo と Branch は空、Worktree はタスクのディレクトリ。
+ * Repo はリポジトリの置き場所からの見出し、RepoPath は本体の絶対パス(リポを選ぶ画面と突き合わせる)。
+ * オーケストレーターの Repo と RepoPath と Branch は空、Worktree はタスクのディレクトリ。
  */
 export interface AgentView {
     "id": string;
     "role": string;
     "name": string;
     "repo": string;
+    "repoPath": string;
     "branch": string;
     "worktree": string;
     "status": string;
@@ -89,6 +91,22 @@ export interface ItemView {
 }
 
 /**
+ * LocationView は置き場所の候補のフォルダを調べた結果。Repos はその下のリポジトリの数(選べないものも含む)。
+ */
+export interface LocationView {
+    "exists": boolean;
+    "repos": number;
+}
+
+/**
+ * LocationsInput は置き場所を保存するときの入力。どれも絶対パス。
+ */
+export interface LocationsInput {
+    "repoRoots": string[] | null;
+    "workspaceRoot": string;
+}
+
+/**
  * OptionView は質問の選択肢。
  */
 export interface OptionView {
@@ -116,11 +134,13 @@ export interface PromoteTaskInput {
 
 /**
  * PullRequestView はエージェントのブランチの PR。Exists が false なら、ほかの項目は空。
+ * NotHosted は GitHub のリポジトリではないか(真なら Exists は偽)。
  * State は "draft" / "open" / "merged" / "closed"、Review は "none" / "required" / "approved" / "changes_requested"、
  * CI は "none" / "pending" / "success" / "failure"。
  */
 export interface PullRequestView {
     "exists": boolean;
+    "notHosted": boolean;
     "number": number;
     "url": string;
     "title": string;
@@ -141,7 +161,7 @@ export interface QuestionView {
 }
 
 /**
- * RepoInput はタスクを作るときに選んだリポ。Base が空ならデフォルトブランチ。
+ * RepoInput はタスクを作るときに選んだリポ。Repo は本体の絶対パス、Base が空ならデフォルトブランチ。
  */
 export interface RepoInput {
     "repo": string;
@@ -149,11 +169,27 @@ export interface RepoInput {
 }
 
 /**
+ * RepoOptionView はリポジトリを選ぶ画面の 1 行。Path は本体の絶対パス(CreateTaskInput の Repo に渡す)、
+ * Name はフォルダ名、Label は置き場所からの見出し。Problem は選べない理由の文で、選べるなら空。
+ */
+export interface RepoOptionView {
+    "path": string;
+    "name": string;
+    "label": string;
+    "problem": string;
+}
+
+/**
  * SettingsView は設定。DefaultTerminalCommand は「既定に戻す」で使う既定の値で、保存のときは見ない。
+ * RepoRoots と WorkspaceRoot は置き場所(未設定なら空)、Ready は置き場所が決まっていて、ワークスペースとタスクを作れるか。
+ * SaveSettings はターミナルのコマンドだけを保存する(置き場所は SaveLocations で保存する)。
  */
 export interface SettingsView {
     "terminalCommand": string;
     "defaultTerminalCommand": string;
+    "repoRoots": string[] | null;
+    "workspaceRoot": string;
+    "ready": boolean;
 }
 
 /**
@@ -193,8 +229,12 @@ export interface WorkspaceClosedView {
     "dir": string;
 }
 
+/**
+ * WorkspaceView はワークスペース。Dir は記録にあるディレクトリ(今の置き場所から組み立てない)。
+ */
 export interface WorkspaceView {
     "name": string;
+    "dir": string;
     "repos": string[] | null;
     "tasks": TaskView[] | null;
 }

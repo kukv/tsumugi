@@ -11,7 +11,6 @@ import (
 	"github.com/kukv/tsumugi/internal/domain/branch"
 	"github.com/kukv/tsumugi/internal/domain/fspath"
 	"github.com/kukv/tsumugi/internal/domain/outcome"
-	"github.com/kukv/tsumugi/internal/domain/repo"
 	"github.com/kukv/tsumugi/internal/domain/task"
 )
 
@@ -19,6 +18,7 @@ var (
 	errNoOutcome = fmt.Errorf("%w: オーケストレーターには成果がありません", domain.ErrConflict)
 	errNoBranch  = fmt.Errorf("%w: まだブランチがありません", domain.ErrConflict)
 	errNoCommits = fmt.Errorf("%w: PR にするコミットがありません", domain.ErrConflict)
+	errNotHosted = fmt.Errorf("%w: GitHub のリポジトリではないため、PR を作れません", domain.ErrConflict)
 )
 
 // Tasks はエージェント(オーケストレーターを含む)からタスクを引く。
@@ -38,10 +38,12 @@ type Git interface {
 
 // GitHub は PR を調べ、作る。実装は infra/github に置く。
 type GitHub interface {
+	// Remote は本体の origin を読み、GitHub のリポジトリかを決める。
+	Remote(ctx context.Context, repoDir fspath.Abs) (outcome.Remote, error)
 	// PullRequests は head の PR を、閉じたものも含めて返す。
-	PullRequests(ctx context.Context, r repo.Path, head branch.Name) ([]outcome.PullRequest, error)
+	PullRequests(ctx context.Context, r outcome.Remote, head branch.Name) ([]outcome.PullRequest, error)
 	// CreatePullRequest は push 済みの head から base への PR を作る。
-	CreatePullRequest(ctx context.Context, r repo.Path, head, base branch.Name, title, body string) error
+	CreatePullRequest(ctx context.Context, r outcome.Remote, head, base branch.Name, title, body string) error
 }
 
 type Deps struct {
@@ -65,13 +67,14 @@ func (s *Service) Changes(ctx context.Context, id agent.ID) (outcome.Changes, er
 	return s.d.Git.Changes(ctx, a.Worktree, a.Branch, a.Base)
 }
 
-// PullRequest はエージェントのブランチの PR を返す。無ければ false。
-func (s *Service) PullRequest(ctx context.Context, id agent.ID) (outcome.PullRequest, bool, error) {
+// PullRequest はエージェントのブランチの PR と、その有無を返す。GitHub のリポジトリでなければ NotHosted。
+func (s *Service) PullRequest(ctx context.Context, id agent.ID) (outcome.PullRequest, outcome.Presence, error) {
 	a, err := s.find(ctx, id)
 	if err != nil {
-		return outcome.PullRequest{}, false, err
+		return outcome.PullRequest{}, outcome.PresenceAbsent, err
 	}
-	return s.pullRequest(ctx, a)
+	_, pr, p, err := s.pullRequest(ctx, a)
+	return pr, p, err
 }
 
 // CreatePullRequest はエージェントのブランチを push して PR を作る。題は最初のコミットの件名、本文は件名の箇条書き。
@@ -88,11 +91,14 @@ func (s *Service) CreatePullRequest(ctx context.Context, id agent.ID) error {
 	if !c.CanOpenPullRequest() {
 		return errNoCommits
 	}
-	pr, ok, err := s.pullRequest(ctx, a)
+	r, pr, p, err := s.pullRequest(ctx, a)
 	if err != nil {
 		return err
 	}
-	if ok {
+	if p.IsNotHosted() {
+		return errNotHosted
+	}
+	if p.IsPresent() {
 		return fmt.Errorf("%w: PR #%d がもうあります", domain.ErrConflict, pr.Number)
 	}
 	if err := s.d.Git.Push(ctx, a.Worktree, a.Branch); err != nil {
@@ -106,16 +112,26 @@ func (s *Service) CreatePullRequest(ctx context.Context, id agent.ID) error {
 	if len(subjects) == 0 {
 		return errNoCommits
 	}
-	return s.d.GitHub.CreatePullRequest(ctx, a.Repo, a.Branch, a.Base, subjects[0], "- "+strings.Join(subjects, "\n- "))
+	return s.d.GitHub.CreatePullRequest(ctx, r, a.Branch, a.Base, subjects[0], "- "+strings.Join(subjects, "\n- "))
 }
 
-func (s *Service) pullRequest(ctx context.Context, a agent.Agent) (outcome.PullRequest, bool, error) {
-	prs, err := s.d.GitHub.PullRequests(ctx, a.Repo, a.Branch)
+// pullRequest は a の本体の origin と、a のブランチの PR を調べる。GitHub のリポジトリでなければ gh で PR を調べない。
+func (s *Service) pullRequest(ctx context.Context, a agent.Agent) (outcome.Remote, outcome.PullRequest, outcome.Presence, error) {
+	r, err := s.d.GitHub.Remote(ctx, a.RepoDir)
 	if err != nil {
-		return outcome.PullRequest{}, false, err
+		return outcome.Remote{}, outcome.PullRequest{}, outcome.PresenceAbsent, err
 	}
-	pr, ok := outcome.Pick(prs, a.ID.IssuedAt())
-	return pr, ok, nil
+	if !r.IsGitHub() {
+		return r, outcome.PullRequest{}, outcome.PresenceNotHosted, nil
+	}
+	prs, err := s.d.GitHub.PullRequests(ctx, r, a.Branch)
+	if err != nil {
+		return outcome.Remote{}, outcome.PullRequest{}, outcome.PresenceAbsent, err
+	}
+	if pr, ok := outcome.Pick(prs, a.ID.IssuedAt()); ok {
+		return r, pr, outcome.PresencePresent, nil
+	}
+	return r, outcome.PullRequest{}, outcome.PresenceAbsent, nil
 }
 
 // find は成果を持つエージェントを引く。オーケストレーターか、まだブランチが無ければ domain.ErrConflict。

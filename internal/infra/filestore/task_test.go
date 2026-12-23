@@ -16,11 +16,12 @@ import (
 	"github.com/kukv/tsumugi/internal/domain/branch"
 	"github.com/kukv/tsumugi/internal/domain/repo"
 	"github.com/kukv/tsumugi/internal/domain/task"
+	"github.com/kukv/tsumugi/internal/fspathtest"
 )
 
 func repoPath(t *testing.T, raw string) repo.Path {
 	t.Helper()
-	p, err := repo.NewPath(raw)
+	p, err := repo.NewPath(fspathtest.Path(raw))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,11 +55,11 @@ func newOrchestratedTask(t *testing.T) task.Task {
 	dir := task.DirFor(ws, name)
 	cs := []task.Checkout{
 		{
-			Name: agentName(t, "tsumugi"), Repo: repoPath(t, "github.com/kukv/tsumugi"), RepoDir: abs(t, "/g/tsumugi"),
+			Name: agentName(t, "tsumugi"), Repo: repoPath(t, "/ghq/github.com/kukv/tsumugi"), RepoDir: abs(t, fspathtest.Path("/g/tsumugi")),
 			Worktree: dir.Join("tsumugi"), Base: branchName(t, "main"),
 		},
 		{
-			Name: agentName(t, "structure"), Repo: repoPath(t, "github.com/kukv/structure"), RepoDir: abs(t, "/g/structure"),
+			Name: agentName(t, "structure"), Repo: repoPath(t, "/ghq/github.com/kukv/structure"), RepoDir: abs(t, fspathtest.Path("/g/structure")),
 			Worktree: dir.Join("structure"), Base: branchName(t, "develop"),
 		},
 	}
@@ -75,6 +76,7 @@ func TestLoadSoloMVPState(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	b = []byte(jsonPaths(string(b)))
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "state.json"), b, 0o600); err != nil {
 		t.Fatal(err)
@@ -107,6 +109,7 @@ func TestPromoteSoloMVPStateRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	b = []byte(jsonPaths(string(b)))
 	dir := abs(t, t.TempDir())
 	if err := os.WriteFile(filepath.Join(dir.String(), "state.json"), b, 0o600); err != nil {
 		t.Fatal(err)
@@ -334,12 +337,13 @@ func TestLegacyTaskBranch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	solo = []byte(jsonPaths(string(solo)))
 	// branch を持たない前の版のオーケストレーターのタスク
 	orchestrated := func(agents string) []byte {
-		return []byte(`{"version":1,"tasks":[{"id":"019b4a10-0000-7000-8000-000000000001","workspace":"alpha","name":"fix/login",` +
+		return []byte(jsonPaths(`{"version":1,"tasks":[{"id":"019b4a10-0000-7000-8000-000000000001","workspace":"alpha","name":"fix/login",` +
 			`"dir":"/ws/alpha/tasks/fix-login","mode":"orchestrated",` +
 			`"orchestrator":{"id":"019b4a10-0000-7000-8000-000000000003","role":"orchestrator","name":"orchestrator","worktree":"/ws/alpha/tasks/fix-login"},` +
-			`"agents":[` + agents + `]}]}`)
+			`"agents":[` + agents + `]}]}`))
 	}
 	worker := `{"id":"019b4a10-0000-7000-8000-000000000002","name":"app","repo":"github.com/example/app","repoDir":"/ghq/github.com/example/app",` +
 		`"worktree":"/ws/alpha/tasks/fix-login/app","branch":"fix/login-2","base":"main"}`
@@ -374,7 +378,7 @@ func TestTaskDirIsReadAsStored(t *testing.T) {
 	dir := abs(t, t.TempDir())
 	tk := newTask(t)
 	tk.Name = taskName(t, "fix/#12")
-	tk.Dir = abs(t, "/w/main/tasks/fix-#12")
+	tk.Dir = abs(t, fspathtest.Path("/w/main/tasks/fix-#12"))
 	if err := open(t, dir).Tasks().Save(ctx, tk); err != nil {
 		t.Fatal(err)
 	}

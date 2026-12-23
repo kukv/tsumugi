@@ -1,12 +1,16 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
-import { SearchList } from "./SearchList";
+import { type SearchOption, SearchList } from "./SearchList";
 
-const repos = (count: number) => Array.from({ length: count }, (_, i) => `github.com/kukv/repo-${i + 1}`);
+const repos = (count: number): SearchOption[] =>
+  Array.from({ length: count }, (_, i) => ({
+    value: `/Users/me/ghq/github.com/kukv/repo-${i + 1}`,
+    label: `ghq/github.com/kukv/repo-${i + 1}`,
+  }));
 const more = "ほかにもあります。続けて打つと絞り込めます";
 
-async function search(options: string[], text: string, error?: string) {
+async function search(options: SearchOption[], text: string, error?: string) {
   const user = userEvent.setup();
   render(
     <SearchList
@@ -47,4 +51,23 @@ test("ちょうど 20 件なら、ほかにもあるとは言わない", async (
 test("読み込みに失敗したら、理由を読み上げる", async () => {
   await search([], "repo", "予期しないエラーが起きました");
   expect(screen.getByRole("alert").textContent).toBe("予期しないエラーが起きました");
+});
+
+test("見出しを / でも \\ でも分けて、最後をリポジトリ名として出す", async () => {
+  const user = await search(
+    [
+      { value: "/Users/me/ghq/github.com/kukv/tsumugi", label: "ghq/github.com/kukv/tsumugi" },
+      { value: "C:\\Users\\me\\src\\api", label: "src\\api" },
+    ],
+    "tsumugi",
+  );
+  const [tsumugi] = results();
+  expect(within(tsumugi).getByText("tsumugi")).toBeTruthy();
+  expect(within(tsumugi).getByText("ghq/github.com/kukv")).toBeTruthy();
+
+  await user.clear(screen.getByRole("textbox", { name: "リポジトリ" }));
+  await user.type(screen.getByRole("textbox", { name: "リポジトリ" }), "api");
+  const [api] = results();
+  expect(within(api).getByText("api")).toBeTruthy();
+  expect(within(api).getByText("src")).toBeTruthy();
 });

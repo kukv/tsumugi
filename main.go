@@ -1,4 +1,4 @@
-// tsumugi は、複数リポのタスクを、リポごとの Claude Code のエージェントで進める macOS のデスクトップアプリ。
+// tsumugi は、複数リポのタスクを、リポごとの Claude Code のエージェントで進めるデスクトップアプリ(macOS と Windows)。
 package main
 
 import (
@@ -38,6 +38,7 @@ import (
 	"github.com/kukv/tsumugi/internal/infra/logfile"
 	"github.com/kukv/tsumugi/internal/infra/macwindow"
 	"github.com/kukv/tsumugi/internal/infra/plugin"
+	"github.com/kukv/tsumugi/internal/infra/reposcan"
 	"github.com/kukv/tsumugi/internal/infra/shellenv"
 	"github.com/kukv/tsumugi/internal/infra/terminal"
 	"github.com/kukv/tsumugi/internal/infra/workspacedir"
@@ -50,7 +51,8 @@ var (
 	_ apptask.Git                = (*git.Git)(nil)
 	_ apptask.Dirs               = workspacedir.Dirs{}
 	_ appworkspace.Dirs          = workspacedir.Dirs{}
-	_ appworkspace.Ghq           = ghq.Ghq{}
+	_ appsettings.Dirs           = workspacedir.Dirs{}
+	_ appworkspace.RepoScanner   = reposcan.Scanner{}
 	_ appworkspace.Repository    = (*filestore.WorkspaceRepository)(nil)
 	_ apptask.Repository         = (*filestore.TaskRepository)(nil)
 	_ apptask.WorkspaceFinder    = (*filestore.WorkspaceRepository)(nil)
@@ -125,21 +127,14 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	workspacesRoot, err := config.WorkspacesRoot()
-	if err != nil {
-		return err
-	}
-	store, warning, err := filestore.Open(support)
+	// 前の版の state.json の移行と、置き場所の候補に使う。移行があるので store を開くより先に調べる。ghq が無ければゼロ値のままにする。
+	ghqRoot, _ := ghq.Ghq{}.Root(ctx)
+	store, warning, err := filestore.Open(support, ghqRoot)
 	if err != nil {
 		return err
 	}
 	if warning != "" {
 		warnings = append(warnings, warning)
-	}
-	// ghq が無くても起動は止めない。失敗したときの ghqRoot はゼロ値で、タスクの作成が ErrConflict になる。
-	ghqRoot, err := ghq.Ghq{}.Root(ctx)
-	if err != nil {
-		warnings = append(warnings, "ghq が見つかりません。タスクを作るには ghq が必要です: "+err.Error())
 	}
 	self, err := os.Executable()
 	if err != nil {
@@ -148,8 +143,8 @@ func run() error {
 	pluginDir := support.Join("claude-plugin")
 	socket := support.Join("ws.sock")
 
-	dirs := workspacedir.Dirs{Root: workspacesRoot, GhqRoot: ghqRoot}
-	settingsService := appsettings.NewService(store.Settings())
+	dirs := workspacedir.Dirs{}
+	settingsService := appsettings.NewService(store.Settings(), dirs, terminal.DefaultCommand())
 	// Manager は application.New より前に作るので、Emit のたびに Wails のアプリを引く
 	// application.New より前に届いたイベントは、送り先の画面がまだ無いので捨てる(nil の App を引いて落ちないように)
 	publisher := desktop.NewPublisher(func(name string, data any) {
@@ -168,10 +163,11 @@ func run() error {
 		window.Focus()
 		application.Get().Event.Emit("attention:open", desktop.RequestData(r))
 	})
+	badge := desktop.NewDockBadge()
 	watcher := attention.NewWatcher(attention.Deps{
 		Tasks:    store.Tasks(),
 		Notifier: notifier,
-		Badge:    desktop.NewDockBadge(),
+		Badge:    badge,
 		Focused:  func() bool { return window.IsFocused() },
 	})
 	sessions := session.NewManager(session.Deps{
@@ -202,13 +198,12 @@ func run() error {
 	} else {
 		sessions.Restore(ts)
 	}
-	workspaceService := appworkspace.NewService(store.Workspaces(), dirs, ghq.Ghq{}, store.Tasks())
+	workspaceService := appworkspace.NewService(store.Workspaces(), dirs, reposcan.Scanner{}, store.Settings(), store.Tasks())
 	taskService := apptask.NewService(apptask.Deps{
 		Tasks:      store.Tasks(),
 		Workspaces: store.Workspaces(),
 		Git:        git.New(),
 		Dirs:       dirs,
-		GhqRoot:    ghqRoot,
 		Stopper:    sessions,
 		Statuses:   sessions,
 		Timeline:   store.Timeline(),
@@ -235,13 +230,11 @@ func run() error {
 		socketCloser = server
 	}
 
-	// ghq が無いまま取り込むと、リポのリンクを拾えないまま取り込み済みになるので、見つかったときだけ取り込む
-	if !ghqRoot.IsZero() {
-		if err := workspaceService.ImportOnce(ctx); err != nil {
-			warnings = append(warnings, "既存のワークスペースを取り込めませんでした。次の起動でもう一度試します: "+err.Error())
-		}
+	// 置き場所が決まる前は、ImportOnce は何もせず、決まったあとの呼び出しで取り込む
+	if err := workspaceService.ImportOnce(ctx); err != nil {
+		warnings = append(warnings, "既存のワークスペースを取り込めませんでした。次の起動でもう一度試します: "+err.Error())
 	}
-	warnings = startupWarnings(ctx, warnings, pluginDir, support.Join("claude-plugin.manifest.json"))
+	warnings = startupWarnings(ctx, warnings, pluginDir, support.Join("claude-plugin.manifest.json"), self)
 	// エージェントを一度も動かしていなくても「/」の候補を出せるよう、プラグインを置いたあとで一覧を取っておく
 	go refreshCommands(ctx, support, pluginDir, store.Commands())
 
@@ -255,12 +248,15 @@ func run() error {
 		Attention:     watcher,
 		Socket:        socketCloser,
 		Warnings:      warnings,
+
+		CountRepos:        reposcan.Scanner{}.Count,
+		SuggestedRepoRoot: ghqRoot,
 	})
 	wailsApp := application.New(application.Options{
 		Name:        "tsumugi",
 		Description: description,
 		Services: []application.Service{
-			application.NewServiceWithOptions(svc, application.ServiceOptions{MarshalError: desktop.MarshalError}),
+			application.NewServiceWithOptions(svc, application.ServiceOptions{MarshalError: desktop.ErrorMarshaler(settingsService)}),
 		},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),
@@ -313,6 +309,7 @@ func run() error {
 	})
 
 	notifier.Start(ctx)
+	badge.Start(ctx)
 	watcher.Start()
 
 	// ws_msg の配達は画面へのイベントを発行するので、Wails のアプリができてから要求を受ける
@@ -340,8 +337,8 @@ func startLog() error {
 }
 
 // startupWarnings は起動を止めない問題を warnings に足して返す。画面の帯に出す。
-func startupWarnings(ctx context.Context, warnings []string, pluginDir, manifest fspath.Abs) []string {
-	if err := plugin.Install(pluginDir, manifest); err != nil {
+func startupWarnings(ctx context.Context, warnings []string, pluginDir, manifest fspath.Abs, self string) []string {
+	if err := plugin.Install(pluginDir, manifest, self); err != nil {
 		warnings = append(warnings, "同梱プラグインを設置できませんでした。エージェントの縛りが効かない可能性があります: "+err.Error())
 	}
 	vctx, cancel := context.WithTimeout(ctx, versionTimeout)

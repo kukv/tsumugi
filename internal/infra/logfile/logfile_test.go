@@ -3,6 +3,7 @@ package logfile
 import (
 	"bytes"
 	"os"
+	"runtime"
 	"testing"
 
 	"github.com/kukv/tsumugi/internal/domain/fspath"
@@ -54,7 +55,8 @@ func TestOpenAppends(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := info.Mode().Perm(); got != 0o600 {
+	// Windows のファイルは Unix の権限を持たない(Perm は読み書きできるかだけを表す)
+	if got := info.Mode().Perm(); runtime.GOOS != "windows" && got != 0o600 {
 		t.Errorf("mode = %o, want 600", got)
 	}
 }

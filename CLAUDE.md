@@ -1,6 +1,6 @@
 # tsumugi
 
-複数リポのタスクを、リポごとの Claude Code のエージェントで進める macOS のデスクトップアプリ。Wails v3（Go）と React の画面を、Wails のサービスとバインディングでつなぐ。
+複数リポのタスクを、リポごとの Claude Code のエージェントで進める macOS と Windows のデスクトップアプリ。Wails v3（Go）と React の画面を、Wails のサービスとバインディングでつなぐ。
 
 ## コミュニケーション言語
 
@@ -19,7 +19,7 @@
 |---|---|
 | `dev` | アプリを開発モードで起動する(`wails3 dev`) |
 | `build` | アプリをビルドする(`wails3 build`。出力先は `bin/`) |
-| `package` | 配布用の .app を作る(`wails3 package`) |
+| `package` | macOS の .app を作る(`wails3 package`)。Windows の exe は、タグの push で `.github/workflows/release.yml` が作る |
 | `gen` | `internal/desktop` から `frontend/bindings/` を再生成する |
 | `test` | Go のテスト(`go test ./...`) |
 | `lint` | `golangci-lint run` |

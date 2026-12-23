@@ -15,7 +15,7 @@ function NoticeProbe() {
   return <p data-testid="notice">{useNotice()?.message}</p>;
 }
 
-const emptyWs: WorkspaceView = { name: "empty-ws", repos: [], tasks: [] };
+const emptyWs: WorkspaceView = { name: "empty-ws", dir: "/Users/me/dev/workspaces/empty-ws", repos: [], tasks: [] };
 // home-lab にはタスクが 3 つある
 const homeLab = sampleTree[0];
 
@@ -90,7 +90,7 @@ test("チェックを外して閉じると、ディレクトリを残す", async
   const closeWorkspace = vi.fn(async () => ({ dirKept: false, dir: "" }));
   const { onClosed, sheet } = renderSheet(emptyWs, fakeApi({ closeWorkspace }));
 
-  await user.click(within(sheet()).getByRole("checkbox", { name: "~/dev/workspaces/empty-ws も消す" }));
+  await user.click(within(sheet()).getByRole("checkbox", { name: "/Users/me/dev/workspaces/empty-ws も消す" }));
   await user.click(within(sheet()).getByRole("button", { name: "ワークスペースを閉じる" }));
 
   await waitFor(() => expect(onClosed).toHaveBeenCalled());

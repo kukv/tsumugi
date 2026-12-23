@@ -73,8 +73,10 @@ func TestCallSendsOneLineAndReadsOneLine(t *testing.T) {
 func TestCallFails(t *testing.T) {
 	t.Run("つながらない", func(t *testing.T) {
 		_, err := wsproto.Call(socketPath(t), wsproto.Request{Op: "ls"})
-		// 原因を残し、次にすることで終わる
-		if !errors.Is(err, os.ErrNotExist) || !strings.HasSuffix(err.Error(), "。tsumugi アプリを起動してからやり直してください") {
+		// 原因(dial の失敗)を残し、次にすることで終わる。無いソケットへの dial の失敗の種類は OS で違う
+		// (Unix は ENOENT、Windows は WSAECONNREFUSED)ので、*net.OpError が包まれていることを見る
+		var opErr *net.OpError
+		if !errors.As(err, &opErr) || !strings.HasSuffix(err.Error(), "。tsumugi アプリを起動してからやり直してください") {
 			t.Fatalf("err = %v", err)
 		}
 	})

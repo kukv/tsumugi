@@ -2,17 +2,17 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, expect, test, vi } from "vitest";
-import { ApiError, type PromoteResult, type PromoteTaskInput, type TaskView } from "../../api/client";
+import { type Api, ApiError, type PromoteResult, type PromoteTaskInput, type RepoOptionView, type TaskView } from "../../api/client";
 import { NoticeHost } from "../../app/NoticeHost";
 import { clearNotice } from "../../app/notice";
 import { fakeApi } from "../../testing/fakeApi";
 import { renderWithApi } from "../../testing/render";
-import { samplePromotedTask, sampleTask, sampleTree } from "../../testing/samples";
+import { samplePromotedTask, sampleRepos, sampleTask, sampleTree } from "../../testing/samples";
 import { useTree } from "../workspace/useTree";
 import { PromoteTaskDialog } from "./PromoteTaskDialog";
 
-const cluster = "github.com/kukv/br-cluster";
-const tsumugi = "github.com/kukv/tsumugi";
+// 選ぶときは見出し(label)で探し、送るときは本体の絶対パス(path)を渡す
+const [cluster, , tsumugi] = sampleRepos;
 
 type PromoteTask = (input: PromoteTaskInput) => Promise<PromoteResult>;
 
@@ -47,38 +47,42 @@ function Harness(props: { onOpenChange: (open: boolean) => void; onPromoted: (ta
 }
 
 // sampleTask(ソロ、リポジトリは zitadel-tf)のダイアログを開く
-async function openDialog(promoteTask: PromoteTask) {
+async function openDialog(promoteTask: PromoteTask, overrides: Partial<Api> = {}) {
   const user = userEvent.setup();
   const onPromoted = vi.fn();
   const onOpenChange = vi.fn();
   const tree = vi.fn(async () => sampleTree);
   renderWithApi(<Harness onOpenChange={onOpenChange} onPromoted={onPromoted} />, {
-    api: fakeApi({ promoteTask, tree }),
+    api: fakeApi({ promoteTask, tree, ...overrides }),
   });
   const dialog = screen.getByRole("dialog", { name: "エージェントを追加" });
   return { user, dialog, tree, onPromoted, onOpenChange };
 }
 
 // 探して選ぶ(選んでいれば外す)
-async function pick(user: UserEvent, dialog: HTMLElement, repo: string) {
-  await user.type(search(dialog), repo);
-  await user.click(await within(dialog).findByRole("button", { name: repo }));
+async function pick(user: UserEvent, dialog: HTMLElement, repo: RepoOptionView) {
+  await user.type(search(dialog), repo.name);
+  await user.click(await within(dialog).findByRole("button", { name: repo.label }));
 }
 
 const search = (dialog: HTMLElement) => within(dialog).getByRole("textbox", { name: "足すリポジトリ（任意）" }) as HTMLInputElement;
 
 // 選んだリポジトリの一覧の、そのリポの行
-function selectedRow(dialog: HTMLElement, repo: string) {
-  return within(within(dialog).getByRole("list", { name: "選んだリポジトリ" })).getByRole("group", { name: repo });
+function selectedRow(dialog: HTMLElement, repo: RepoOptionView) {
+  return within(within(dialog).getByRole("list", { name: "選んだリポジトリ" })).getByRole("group", { name: repo.label });
 }
 
-function needBase(repo: string, candidates: string[] = []) {
-  return new ApiError("need_base", `${repo} のデフォルトブランチを選んでください`, { repo, candidates });
+function needBase(repo: RepoOptionView, candidates: string[] = []) {
+  return new ApiError("need_base", `${repo.label} のデフォルトブランチを選んでください`, {
+    repo: repo.label,
+    repoPath: repo.path,
+    candidates,
+  });
 }
 
-function fetchFailed(repos: string[]) {
+function fetchFailed(repos: RepoOptionView[]) {
   return new ApiError("fetch_failed", "次のリポジトリを取得できませんでした", {
-    repos,
+    repos: repos.map((r) => r.path),
     reasons: repos.map(() => "exit status 128"),
   });
 }
@@ -116,9 +120,18 @@ test("足すリポジトリを送る。今のリポジトリは検索に出な�
   await waitFor(() => expect(onPromoted).toHaveBeenCalledWith(samplePromotedTask));
   expect(promoteTask).toHaveBeenCalledWith({
     taskId: sampleTask.id,
-    repos: [{ repo: cluster, base: "" }],
+    repos: [{ repo: cluster.path, base: "" }],
     firstMessage: "",
   });
+});
+
+test("今のリポジトリは、大文字と小文字だけが違うパスで見つかっても検索に出ない", async () => {
+  const promoteTask = vi.fn<PromoteTask>(async () => promoted);
+  const repos = async () => sampleRepos.map((r) => (r.name === "zitadel-tf" ? { ...r, path: r.path.toUpperCase() } : r));
+  const { user, dialog } = await openDialog(promoteTask, { repos });
+
+  await user.type(search(dialog), "zitadel");
+  await waitFor(() => expect(within(dialog).getByRole("status").textContent).toBe("見つかりません"));
 });
 
 test("ブランチを聞かれたら選んでから追加できる。選んだブランチは同じリポをまた聞かれても残る", async () => {
@@ -134,13 +147,13 @@ test("ブランチを聞かれたら選んでから追加できる。選んだ�
 
   const row = selectedRow(dialog, cluster);
   const bases = await within(row).findByRole("radiogroup", { name: "元にするブランチ" });
-  expect(within(row).getByRole("alert").textContent).toBe(`${cluster} のデフォルトブランチを選んでください`);
+  expect(within(row).getByRole("alert").textContent).toBe(`${cluster.label} のデフォルトブランチを選んでください`);
   // 選ぶまでは追加できない
   expect(within(dialog).getByRole("button", { name: "追加する" })).toHaveProperty("disabled", true);
   await user.click(within(bases).getByRole("radio", { name: "develop" }));
   await user.click(within(dialog).getByRole("button", { name: "追加する" }));
 
-  expect(promoteTask).toHaveBeenLastCalledWith(expect.objectContaining({ repos: [{ repo: cluster, base: "develop" }] }));
+  expect(promoteTask).toHaveBeenLastCalledWith(expect.objectContaining({ repos: [{ repo: cluster.path, base: "develop" }] }));
   // もう一度聞かれても、選んだブランチは残り、そのまま追加できる
   await waitFor(() => expect(promoteTask).toHaveBeenCalledTimes(2));
   await waitFor(() => expect(within(dialog).getByRole("button", { name: "追加する" })).toHaveProperty("disabled", false));
@@ -150,7 +163,7 @@ test("ブランチを聞かれたら選んでから追加できる。選んだ�
   await user.click(within(dialog).getByRole("button", { name: "追加する" }));
 
   await waitFor(() => expect(onPromoted).toHaveBeenCalledWith(samplePromotedTask));
-  expect(promoteTask).toHaveBeenLastCalledWith(expect.objectContaining({ repos: [{ repo: cluster, base: "develop" }] }));
+  expect(promoteTask).toHaveBeenLastCalledWith(expect.objectContaining({ repos: [{ repo: cluster.path, base: "develop" }] }));
 });
 
 test("取得できなかったリポを外して追加できる", async () => {
@@ -167,14 +180,14 @@ test("取得できなかったリポを外して追加できる", async () => {
   await user.click(within(dialog).getByRole("button", { name: "追加する" }));
 
   const alert = await within(dialog).findByRole("alert");
-  expect(within(alert).getAllByRole("listitem").map((li) => li.textContent)).toEqual([`${cluster}（exit status 128）`]);
+  expect(within(alert).getAllByRole("listitem").map((li) => li.textContent)).toEqual([`${cluster.label}（exit status 128）`]);
   await user.click(within(alert).getByRole("button", { name: "外して追加する" }));
 
   // 押したボタンは消えるので、探す欄にフォーカスを置く
   expect(document.activeElement).toBe(search(dialog));
   expect(promoteTask).toHaveBeenLastCalledWith({
     taskId: sampleTask.id,
-    repos: [{ repo: tsumugi, base: "" }],
+    repos: [{ repo: tsumugi.path, base: "" }],
     firstMessage: "",
   });
   finish(promoted);
@@ -231,6 +244,6 @@ test("追加している間はリポジトリを選び直せない", async () =>
   await user.click(within(dialog).getByRole("button", { name: "追加する" }));
 
   await waitFor(() => expect(within(dialog).getByRole("button", { name: "追加する" })).toHaveProperty("disabled", true));
-  expect(within(dialog).getByRole("button", { name: `${cluster} を外す` })).toHaveProperty("disabled", true);
+  expect(within(dialog).getByRole("button", { name: `${cluster.label} を外す` })).toHaveProperty("disabled", true);
   expect(search(dialog).readOnly).toBe(true);
 });

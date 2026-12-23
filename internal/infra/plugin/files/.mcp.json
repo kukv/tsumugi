@@ -1,1 +1,1 @@
-{"mcpServers":{"ws":{"command":"/bin/sh","args":["-c","exec \"$TSUMUGI_BIN\" mcp"]}}}
+{"mcpServers":{"ws":{"command":"{{TSUMUGI_BIN}}","args":["mcp"]}}}

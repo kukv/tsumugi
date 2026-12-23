@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -14,16 +15,17 @@ import (
 	"github.com/kukv/tsumugi/internal/domain/command"
 	"github.com/kukv/tsumugi/internal/domain/fspath"
 	"github.com/kukv/tsumugi/internal/domain/timeline"
+	"github.com/kukv/tsumugi/internal/fspathtest"
 	"github.com/kukv/tsumugi/internal/infra/claude"
 )
 
 func opts(t *testing.T) session.StartOptions {
 	t.Helper()
-	cwd, err := fspath.NewAbs("/work/task/repo")
+	cwd, err := fspath.NewAbs(fspathtest.Path("/work/task/repo"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	plugin, err := fspath.NewAbs("/app/claude-plugin")
+	plugin, err := fspath.NewAbs(fspathtest.Path("/app/claude-plugin"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,7 +37,7 @@ func TestArgsAgent(t *testing.T) {
 	want := []string{
 		"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
 		"--permission-prompt-tool", "stdio",
-		"--plugin-dir", "/app/claude-plugin",
+		"--plugin-dir", fspathtest.Path("/app/claude-plugin"),
 		"--append-system-prompt", "あなたはエージェント",
 	}
 	if !reflect.DeepEqual(got, want) {
@@ -72,7 +74,7 @@ func TestTerminalArgs(t *testing.T) {
 	o.Resume = sid
 	o.Model = "haiku"
 	got := claude.TerminalArgs(o)
-	want := []string{"--resume", "sess-1", "--plugin-dir", "/app/claude-plugin", "--append-system-prompt", "あなたはエージェント", "--model", "haiku"}
+	want := []string{"--resume", "sess-1", "--plugin-dir", fspathtest.Path("/app/claude-plugin"), "--append-system-prompt", "あなたはエージェント", "--model", "haiku"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %q, want %q", got, want)
 	}
@@ -285,6 +287,9 @@ func TestParseVersion(t *testing.T) {
 
 func fakeClaude(t *testing.T, out string) string {
 	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("sh のスクリプトで偽のコマンドを作るため")
+	}
 	p := t.TempDir() + "/claude"
 	if err := os.WriteFile(p, []byte("#!/bin/sh\necho '"+out+"'\n"), 0o755); err != nil {
 		t.Fatal(err)

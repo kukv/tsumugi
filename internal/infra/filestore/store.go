@@ -41,11 +41,12 @@ type Store struct {
 // Open は dir の state.json を読む。なければ空の状態で始める(保存は最初の Save まで行わない)。
 // 読めないか壊れていれば state.json.broken-<UTC の時刻> に退避して空の状態で始め、利用者に見せる warning を返す
 // (Finder から開いた .app はエラーで止まると何も出さずに終わるため)。
-func Open(dir fspath.Abs) (s *Store, warning string, err error) {
+// 前の版の state.json は、legacyGhqRoot(分からなければゼロ値)を使って今の版の形に移す(migrate)。
+func Open(dir fspath.Abs, legacyGhqRoot fspath.Abs) (s *Store, warning string, err error) {
 	if err := os.MkdirAll(dir.String(), dirPerm); err != nil {
 		return nil, "", fmt.Errorf("状態の置き場を作れません: %w", err)
 	}
-	s = &Store{dir: dir, state: stateRow{Version: 1}}
+	s = &Store{dir: dir, state: stateRow{Version: stateVersion}}
 	state, err := readState(s.statePath())
 	switch {
 	case errors.Is(err, os.ErrNotExist):
@@ -57,8 +58,9 @@ func Open(dir fspath.Abs) (s *Store, warning string, err error) {
 		}
 		return s, "保存していた状態を読めなかったため、" + aside + " に退避して空の状態で起動しました", nil
 	}
-	if state.Version == 0 {
-		state.Version = 1
+	state, err = s.migrate(state, legacyGhqRoot)
+	if err != nil {
+		return nil, "", err
 	}
 	s.state = state
 	return s, "", nil

@@ -1,3 +1,5 @@
+//go:build !windows
+
 // Package shellenv はログインシェルの環境変数を取り込む infra。
 // Finder や Dock から開いた .app は、シェルの PATH を引き継がないため。
 package shellenv

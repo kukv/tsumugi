@@ -7,6 +7,7 @@ import (
 	"github.com/kukv/tsumugi/internal/domain"
 	"github.com/kukv/tsumugi/internal/domain/agent"
 	"github.com/kukv/tsumugi/internal/domain/task"
+	"github.com/kukv/tsumugi/internal/fspathtest"
 )
 
 func mustCheckout(t *testing.T, tk task.Task, ref string) task.Checkout {
@@ -44,7 +45,7 @@ func TestPlanSpawn(t *testing.T) {
 	}
 
 	tk = addPlanned(t, tk, p)
-	p2, err := tk.PlanSpawn(mustCheckout(t, tk, "github.com/kukv/br-cluster"), br)
+	p2, err := tk.PlanSpawn(mustCheckout(t, tk, fspathtest.Path("/ghq/github.com/kukv/br-cluster")), br)
 	if err != nil {
 		t.Fatal(err)
 	}

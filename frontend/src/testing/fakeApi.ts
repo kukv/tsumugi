@@ -2,12 +2,12 @@ import { ApiError, type Api, type ItemView } from "../api/client";
 import {
   sampleChanges,
   sampleCommands,
-  sampleGhqRepos,
   sampleNoPullRequest,
   sampleOrchestrator,
   sampleOrchestratorTimeline,
   samplePromotedTask,
   samplePullRequest,
+  sampleRepos,
   sampleSettings,
   sampleTask,
   sampleTeamAgent,
@@ -37,7 +37,7 @@ export function fakeApi(overrides: Partial<Api> = {}): Api {
   const base: Api = {
     tree: async () => sampleTree,
     warnings: async () => [],
-    ghqRepos: async () => sampleGhqRepos,
+    repos: async () => sampleRepos,
     createWorkspace: async () => {},
     createTask: async () => sampleTask,
     promoteTask: async () => ({ task: samplePromotedTask, warning: "" }),
@@ -59,6 +59,14 @@ export function fakeApi(overrides: Partial<Api> = {}): Api {
     closeWorkspace: async () => ({ dirKept: false, dir: "" }),
     settings: async () => sampleSettings,
     saveSettings: async () => {},
+    saveLocations: async () => {},
+    // 置き場所の数は sampleRepos から数える。ほかのフォルダはあるがリポジトリが無い
+    checkLocation: async (path) => ({
+      exists: true,
+      repos: sampleRepos.filter((r) => r.path.startsWith(`${path}/`)).length,
+    }),
+    suggestedRepoRoot: async () => "",
+    pickFolder: async () => "",
     openUrl: async () => {},
   };
   return { ...base, ...overrides };

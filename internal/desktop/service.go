@@ -9,6 +9,8 @@ import (
 	"log/slog"
 	"strings"
 
+	"github.com/wailsapp/wails/v3/pkg/application"
+
 	"github.com/kukv/tsumugi/internal/app/attention"
 	"github.com/kukv/tsumugi/internal/app/orchestration"
 	appoutcome "github.com/kukv/tsumugi/internal/app/outcome"
@@ -18,6 +20,7 @@ import (
 	appworkspace "github.com/kukv/tsumugi/internal/app/workspace"
 	"github.com/kukv/tsumugi/internal/domain/agent"
 	"github.com/kukv/tsumugi/internal/domain/branch"
+	"github.com/kukv/tsumugi/internal/domain/fspath"
 	"github.com/kukv/tsumugi/internal/domain/repo"
 	"github.com/kukv/tsumugi/internal/domain/settings"
 	"github.com/kukv/tsumugi/internal/domain/task"
@@ -27,6 +30,8 @@ import (
 // Deps はサービスが使うユースケース。Socket は ws のソケットの待ち受けで、終了時にエージェントより先に閉じる。
 // Socket は必須(待ち受けていないときは何もしない io.Closer を渡す)。
 // Warnings は起動時に集めた警告(画面の帯に出す)。
+// CountRepos はフォルダがあるかと、その下のリポジトリの数を返す(infra/reposcan。desktop は infra を import しないので関数で受ける)。
+// SuggestedRepoRoot はリポジトリの置き場所の候補として出す ghq root(分からなければゼロ値)。
 type Deps struct {
 	Workspaces    *appworkspace.Service
 	Tasks         *apptask.Service
@@ -37,6 +42,9 @@ type Deps struct {
 	Attention     *attention.Watcher
 	Socket        io.Closer
 	Warnings      []string
+
+	CountRepos        func(ctx context.Context, root fspath.Abs) (exists bool, repos int, err error)
+	SuggestedRepoRoot fspath.Abs
 }
 
 // Service は画面から呼べるメソッドを持つ Wails のサービス。
@@ -69,7 +77,30 @@ func (s *Service) Tree() ([]WorkspaceView, error) {
 	if err != nil {
 		return nil, err
 	}
-	return treeView(ws, ts, s.d.Sessions.Status), nil
+	roots, err := s.repoRoots(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return treeView(ws, ts, s.d.Sessions.Status, roots), nil
+}
+
+// repoRoots は今の設定のリポジトリの置き場所を返す(見出しに使う。置き場所を変えても古い見出しが残らないよう毎回読む)。
+func (s *Service) repoRoots(ctx context.Context) ([]fspath.Abs, error) {
+	st, err := s.d.Settings.Get(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return st.Locations.RepoRoots, nil
+}
+
+// rootsOrNone は repoRoots と同じだが、読めなければログに残して空を返す(見出しは絶対パスになる)。
+// 作る・昇格するのは済んだあとなので、見出しのためだけに失敗にしない(やり直すと二重に作るため)。
+func (s *Service) rootsOrNone(ctx context.Context) []fspath.Abs {
+	roots, err := s.repoRoots(ctx)
+	if err != nil {
+		slog.Error("見出しに使う設定を読めません", "err", err)
+	}
+	return roots
 }
 
 // Warnings は起動時に集めた警告を返す。
@@ -77,17 +108,18 @@ func (s *Service) Warnings() []string {
 	return append(make([]string, 0, len(s.d.Warnings)), s.d.Warnings...)
 }
 
-// GhqRepos は ghq が持つリポジトリのパスを返す。
-func (s *Service) GhqRepos() ([]string, error) {
-	rs, err := s.d.Workspaces.Repos(context.Background())
+// Repos はリポジトリの置き場所の下で見つかったリポジトリを、選べないものも理由つきで返す。置き場所が決まる前は空。
+func (s *Service) Repos() ([]RepoOptionView, error) {
+	ctx := context.Background()
+	cs, err := s.d.Workspaces.Repos(ctx)
 	if err != nil {
 		return nil, err
 	}
-	out := make([]string, 0, len(rs))
-	for _, r := range rs {
-		out = append(out, r.String())
+	roots, err := s.repoRoots(ctx)
+	if err != nil {
+		return nil, err
 	}
-	return out, nil
+	return repoOptionViews(cs, roots), nil
 }
 
 func (s *Service) CreateWorkspace(name string) error {
@@ -140,7 +172,7 @@ func (s *Service) CreateTask(in CreateTaskInput) (TaskView, error) {
 			return TaskView{}, err
 		}
 	}
-	return taskView(t, s.d.Sessions.Status), nil
+	return taskView(t, s.d.Sessions.Status, s.rootsOrNone(ctx)), nil
 }
 
 // createInput は画面の入力を値オブジェクトにする。Base が空ならゼロ値(デフォルトブランチを使う)のまま。
@@ -201,7 +233,7 @@ func (s *Service) PromoteTask(in PromoteTaskInput) (PromoteResultView, error) {
 		slog.Error("昇格したタスクに引き継げませんでした", "task", t.ID.String(), "err", err)
 		res.Warning = handoffWarning(err)
 	}
-	res.Task = taskView(t, s.d.Sessions.Status)
+	res.Task = taskView(t, s.d.Sessions.Status, s.rootsOrNone(ctx))
 	return res, nil
 }
 
@@ -333,11 +365,11 @@ func (s *Service) PullRequest(agentID string) (PullRequestView, error) {
 	if err != nil {
 		return PullRequestView{}, err
 	}
-	pr, ok, err := s.d.Outcomes.PullRequest(context.Background(), id)
+	pr, presence, err := s.d.Outcomes.PullRequest(context.Background(), id)
 	if err != nil {
 		return PullRequestView{}, err
 	}
-	return pullRequestView(pr, ok), nil
+	return pullRequestView(pr, presence), nil
 }
 
 // CreatePullRequest はエージェントのブランチを push して PR を作る。
@@ -375,16 +407,79 @@ func (s *Service) Settings() (SettingsView, error) {
 	if err != nil {
 		return SettingsView{}, err
 	}
+	roots := make([]string, 0, len(st.Locations.RepoRoots))
+	for _, r := range st.Locations.RepoRoots {
+		roots = append(roots, r.String())
+	}
 	return SettingsView{
 		TerminalCommand:        st.Terminal.String(),
-		DefaultTerminalCommand: settings.DefaultTerminalCommand().String(),
+		DefaultTerminalCommand: s.d.Settings.DefaultTerminal().String(),
+		RepoRoots:              roots,
+		WorkspaceRoot:          st.Locations.WorkspaceRoot.String(),
+		Ready:                  st.Ready(),
 	}, nil
 }
 
+// SaveSettings はターミナルのコマンドだけを保存する。置き場所は SaveLocations で保存する。
 func (s *Service) SaveSettings(in SettingsView) error {
 	cmd, err := settings.NewTerminalCommand(in.TerminalCommand)
 	if err != nil {
 		return err
 	}
-	return s.d.Settings.Save(context.Background(), settings.Settings{Terminal: cmd})
+	return s.d.Settings.SaveTerminal(context.Background(), cmd)
+}
+
+// SaveLocations はリポジトリとワークスペースの置き場所を保存し、まだなら既存のワークスペースを取り込む。
+func (s *Service) SaveLocations(in LocationsInput) error {
+	ctx := context.Background()
+	roots := make([]fspath.Abs, 0, len(in.RepoRoots))
+	for _, raw := range in.RepoRoots {
+		r, err := fspath.NewAbs(raw)
+		if err != nil {
+			return err
+		}
+		roots = append(roots, r)
+	}
+	var wsRoot fspath.Abs
+	if in.WorkspaceRoot != "" {
+		var err error
+		if wsRoot, err = fspath.NewAbs(in.WorkspaceRoot); err != nil {
+			return err
+		}
+	}
+	l, err := settings.NewLocations(roots, wsRoot)
+	if err != nil {
+		return err
+	}
+	if err := s.d.Settings.SaveLocations(ctx, l); err != nil {
+		return err
+	}
+	return s.d.Workspaces.ImportOnce(ctx)
+}
+
+// CheckLocation は置き場所の候補のフォルダがあるかと、その下のリポジトリの数を返す。無いフォルダはエラーにしない。
+func (s *Service) CheckLocation(path string) (LocationView, error) {
+	root, err := fspath.NewAbs(path)
+	if err != nil {
+		return LocationView{}, err
+	}
+	exists, n, err := s.d.CountRepos(context.Background(), root)
+	if err != nil {
+		return LocationView{}, err
+	}
+	return LocationView{Exists: exists, Repos: n}, nil
+}
+
+// SuggestedRepoRoot はリポジトリの置き場所の候補(ghq root)を返す。分からなければ空。
+func (s *Service) SuggestedRepoRoot() string {
+	return s.d.SuggestedRepoRoot.String()
+}
+
+// PickFolder はフォルダを選ぶダイアログを出し、選んだフォルダの絶対パスを返す。取り消したら空。
+func (s *Service) PickFolder() (string, error) {
+	return application.Get().Dialog.OpenFile().
+		CanChooseDirectories(true).
+		CanChooseFiles(false).
+		CanCreateDirectories(true).
+		PromptForSingleSelection()
 }

@@ -166,6 +166,41 @@ test("⌘⇧S でサイドバーを開閉する。消える場所にあったフ
   expect(document.activeElement).toBe(pencil);
 });
 
+test("Windows では ⌘ の代わりに Ctrl で操作し、title にも Ctrl+ の形で出す", async () => {
+  const user = userEvent.setup();
+  renderWithApi(<Shell />, { platform: "windows" });
+  await composerFocused("zitadel-tf");
+  const toggle = button("サイドバー");
+  expect(toggle.getAttribute("title")).toBe("サイドバー Ctrl+Shift+S");
+  expect((await switcher("home-lab")).getAttribute("title")).toBe("home-lab Ctrl+O");
+
+  await user.keyboard("{Meta>}{Shift>}S{/Shift}{/Meta}");
+  expect(sidebar()).toBeTruthy();
+  await user.keyboard("{Control>}{Shift>}S{/Shift}{/Control}");
+  expect(screen.queryByRole("navigation")).toBeNull();
+  await user.keyboard("{Control>}{Shift>}S{/Shift}{/Control}");
+  expect(sidebar()).toBeTruthy();
+
+  await user.keyboard("{Control>}o{/Control}");
+  expect(await screen.findByRole("dialog", { name: "ワークスペース" })).toBeTruthy();
+  await user.keyboard("{Control>}o{/Control}");
+  await noDialog();
+
+  await user.keyboard("{Control>}2{/Control}");
+  expect(await switcher("task-mgmt")).toBeTruthy();
+  await user.keyboard("{Control>}1{/Control}");
+  expect(await switcher("home-lab")).toBeTruthy();
+});
+
+test.each([
+  ["mac", "88px"],
+  ["windows", "14px"],
+] as const)("%s の上端のボタンの左端は %s", async (platform, left) => {
+  renderWithApi(<Shell />, { platform });
+  await composerFocused("zitadel-tf");
+  expect(button("サイドバー").parentElement?.style.left).toBe(left);
+});
+
 test("返事待ちの一覧から、別のワークスペースの会話へ移る", async () => {
   const { user } = await start();
   await user.keyboard("{Meta>}2{/Meta}");
@@ -455,7 +490,7 @@ function creating(initial: WorkspaceView[]): Partial<Api> {
   let tree = initial;
   return {
     tree: async () => tree,
-    createWorkspace: async (name) => void (tree = [...tree, { name, repos: [], tasks: [] }]),
+    createWorkspace: async (name) => void (tree = [...tree, { name, dir: `/Users/me/dev/workspaces/${name}`, repos: [], tasks: [] }]),
   };
 }
 
@@ -537,7 +572,7 @@ test("ツリーの取り直しに失敗しても、会話と書きかけの文�
 });
 
 test("タスクの無いワークスペースでは、作り方を案内し、右の欄のボタンは出さない", async () => {
-  renderWithApi(<Shell />, { api: fakeApi({ tree: async () => [{ name: "blog", repos: [], tasks: [] }] }) });
+  renderWithApi(<Shell />, { api: fakeApi({ tree: async () => [{ name: "blog", dir: "/Users/me/dev/workspaces/blog", repos: [], tasks: [] }] }) });
   expect(await screen.findByText("blog で何を進めますか?")).toBeTruthy();
   expect(screen.queryByRole("button", { name: "エージェントの欄" })).toBeNull();
 });
@@ -806,7 +841,7 @@ test("タスクを閉じる確認の間に通知から別の会話を開いた�
 test("ワークスペースを閉じる確認の間に通知から別の会話を開いたら、閉じ終えてもその会話を出したままにする", async () => {
   // 閉じたあとの先頭(blog)と、通知の会話のワークスペース(task-mgmt)を別にする
   const blogTask = { ...soloOther, id: "00000000-0000-4000-8000-000000000198", workspace: "blog", title: "blog-task" };
-  let tree: WorkspaceView[] = [sampleTree[0], { name: "blog", repos: [], tasks: [blogTask] }, sampleTree[1]];
+  let tree: WorkspaceView[] = [sampleTree[0], { name: "blog", dir: "/Users/me/dev/workspaces/blog", repos: [], tasks: [blogTask] }, sampleTree[1]];
   const { user, open } = await startWithEvents({
     tree: async () => tree,
     closeWorkspace: async (name) => {

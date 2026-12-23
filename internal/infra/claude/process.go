@@ -5,7 +5,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -14,7 +13,6 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"time"
 
 	"github.com/kukv/tsumugi/internal/app/session"
@@ -27,8 +25,6 @@ const (
 	stderrTail = 8 << 10
 	// waitDelay は終了後に、子が受け継いだ stderr が閉じられるのを待つ上限。
 	waitDelay = 2 * time.Second
-	// groupGrace は終了後に、残った子へ SIGTERM を送ってから SIGKILL を送るまでの猶予。
-	groupGrace = time.Second
 	// readTimeout は子をすべて止めたあと、stdout を読み終えるのを待つ上限。
 	// 別のプロセスグループへ逃げた孫が stdout を持ったままでも、Events を閉じられるようにする。
 	readTimeout = 2 * time.Second
@@ -64,8 +60,7 @@ func (a *Adapter) start(ctx context.Context, argv []string, opts session.StartOp
 	cmd.Dir = opts.Cwd.String()
 	cmd.Env = append(os.Environ(), opts.Env...)
 	cmd.WaitDelay = waitDelay
-	// 子(MCP サーバーや道具のコマンド)も一緒に止められるよう、プロセスグループを分ける
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	prepareGroup(cmd)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, fmt.Errorf("claude の stdin を用意できません: %w", err)
@@ -84,9 +79,17 @@ func (a *Adapter) start(ctx context.Context, argv []string, opts session.StartOp
 		return nil, fmt.Errorf("claude を起動できません: %w", err)
 	}
 	_ = pw.Close() // 書き手は子だけにする(子が終われば EOF になる)
+	group, err := attachGroup(cmd)
+	if err != nil {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+		_ = pr.Close()
+		return nil, err
+	}
 
 	p := &process{
 		cmd:      cmd,
+		group:    group,
 		stdin:    stdin,
 		events:   make(chan timeline.Event, 64),
 		commands: make(chan []command.Command, 1),
@@ -100,8 +103,17 @@ func (a *Adapter) start(ctx context.Context, argv []string, opts session.StartOp
 	return p, nil
 }
 
+// procGroup は claude とその子孫をまとめて止める。OS ごとに group_unix.go と group_windows.go で作る。
+type procGroup interface {
+	// kill は Stop の時間切れに、まとめて強制的に止める。もう誰もいなければ何もしない。
+	kill() error
+	// end は claude が終わったあとに残った子を片づける。もう誰もいなければ何もしない。
+	end()
+}
+
 type process struct {
 	cmd      *exec.Cmd
+	group    procGroup
 	events   chan timeline.Event
 	commands chan []command.Command // 容量 1。最初の一覧だけを置く
 	exited   chan struct{}          // Wait が返ったら閉じる
@@ -123,7 +135,7 @@ func (p *process) run(stdout *os.File, raw io.Writer, tail *tailBuffer) {
 		readLines(stdout, p.events, p.commands, raw)
 	}()
 	_ = p.cmd.Wait() // 終了コードは ProcessState から読む(ErrWaitDelay のときもある)
-	p.endGroup()
+	p.group.end()
 	close(p.exited)
 	select {
 	case <-read:
@@ -201,35 +213,11 @@ func (p *process) Stop(timeout time.Duration) error {
 	case <-timer.C:
 	}
 	p.killed.Store(true)
-	if err := p.signalGroup(syscall.SIGKILL); err != nil {
+	if err := p.group.kill(); err != nil {
 		return fmt.Errorf("claude を止められません: %w", err)
 	}
 	<-p.exited
 	return nil
-}
-
-// signalGroup は claude のプロセスグループ全体に sig を送る。もう誰もいなければ何もしない。
-func (p *process) signalGroup(sig syscall.Signal) error {
-	if err := syscall.Kill(-p.cmd.Process.Pid, sig); err != nil && !errors.Is(err, syscall.ESRCH) {
-		return err
-	}
-	return nil
-}
-
-// endGroup は claude が終わったあとに残った子を、SIGTERM → 猶予 → SIGKILL の順で止める。
-// claude の pid はもう回収済みだが、グループに誰か残っているあいだはグループの ID は使い回されない。
-func (p *process) endGroup() {
-	if err := p.signalGroup(syscall.SIGTERM); err != nil {
-		return
-	}
-	deadline := time.Now().Add(groupGrace)
-	for time.Now().Before(deadline) {
-		if errors.Is(syscall.Kill(-p.cmd.Process.Pid, 0), syscall.ESRCH) {
-			return
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	_ = p.signalGroup(syscall.SIGKILL)
 }
 
 // readLines は stdout を 1 行ずつ読んでイベントにする。長い行も途中で切らない(bufio.Scanner は使わない)。

@@ -16,7 +16,7 @@ import (
 	"github.com/kukv/tsumugi/internal/domain/task"
 )
 
-// Center は macOS の通知センター。Wails の *notifications.NotificationService のうち、使うメソッドだけを並べる。
+// Center は OS の通知(macOS は通知センター、Windows はトースト)。Wails の *notifications.NotificationService のうち、使うメソッドだけを並べる。
 type Center interface {
 	ServiceStartup(ctx context.Context, options application.ServiceOptions) error
 	RequestNotificationAuthorization() (bool, error)
@@ -26,7 +26,7 @@ type Center interface {
 	RemoveAllDeliveredNotifications() error
 }
 
-// Notifier は attention.Notifier の実装で、返事待ちを macOS の通知で知らせる。
+// Notifier は attention.Notifier の実装で、返事待ちを OS の通知(macOS は通知センター、Windows はトースト)で知らせる。
 //
 // Center は Wails のサービスに登録せず、Start で自分で起動する。
 // 登録すると、通知を使えない環境(バンドル ID の無い実行ファイル)で、アプリごと起動に失敗するため。
@@ -140,13 +140,24 @@ func parseRequestData(data map[string]any) (attention.Request, error) {
 	return attention.Request{Task: t, Agent: a, RequestID: requestID}, nil
 }
 
-// DockBadge は attention.Badge の実装で、Dock のアイコンに件数を付ける。
+// DockBadge は attention.Badge の実装で、Dock(Windows はタスクバー)のアイコンに件数を付ける。
 // メインスレッドを待つので、メインスレッドからは呼ばない。
 type DockBadge struct {
 	dock *dock.DockService
 }
 
 func NewDockBadge() *DockBadge { return &DockBadge{dock: dock.New()} }
+
+// Start はバッジを付けられるようにする(Windows ではタスクバーにつなぐ)。起動はメインスレッドで行う。
+// 待たずに戻る。Run の前に呼ぶとメインスレッドがまだ無く、待つと進まないため(起動は Run が始まってから行われ、SetCount より先に済む)。
+// 失敗してもログに残すだけにする(バッジが出ないだけ)。
+func (b *DockBadge) Start(ctx context.Context) {
+	application.InvokeAsync(func() {
+		if err := b.dock.ServiceStartup(ctx, application.ServiceOptions{}); err != nil {
+			slog.Warn("バッジを使えません。返事待ちの件数はアイコンに出しません", "err", err)
+		}
+	})
+}
 
 // SetCount は件数を付ける。0 なら消す。
 func (b *DockBadge) SetCount(n int) error {

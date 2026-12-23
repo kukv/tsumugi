@@ -52,7 +52,7 @@ func Run(stdin io.Reader, stdout io.Writer, getenv func(string) string) int {
 	if path == "" {
 		path = in.ToolInput.NotebookPath
 	}
-	d := guard.Decide(guard.Request{Tool: in.ToolName, Path: path, Command: in.ToolInput.Command, Cwd: in.Cwd, Detached: detached(worktree)}, worktree, taskDir, resolveRealPath)
+	d := guard.Decide(guard.Request{Tool: in.ToolName, Path: path, Command: in.ToolInput.Command, Cwd: in.Cwd, Detached: detached(worktree)}, guard.Scope{Worktree: worktree.String(), TaskDir: taskDir.String()}, resolveRealPath)
 	if d.Deny {
 		deny(stdout, d.Reason)
 	}
@@ -102,13 +102,17 @@ const maxLinks = 40
 // resolveRealPath は p を先頭から 1 要素ずつたどり、シンボリックリンクを解いた実パスを返す。
 // .. はそこまでのリンクを解いてからたどる。リンクの先が無くても(切れたリンクでも)指す先のパスをたどり、
 // まだ無い要素は字面のままつなぐ。まだ無いファイルへの書き込みでも、リンク越しに worktree の外へ出ないかを見られる。
+// Windows ではボリューム(C: や \\srv\share)から始め、/ で区切った書き方も受ける。
+// リンクの先を読めないときと、たどるリンクが maxLinks を超えたときは、どの worktree とも一致しない "" を返す(拒否に倒す)。
 func resolveRealPath(p string) string {
 	if !filepath.IsAbs(p) {
 		return filepath.Clean(p)
 	}
+	p = filepath.FromSlash(p)
 	sep := string(filepath.Separator)
-	resolved := sep
-	todo := strings.Split(p, sep)
+	vol := filepath.VolumeName(p)
+	resolved := vol + sep
+	todo := strings.Split(p[len(vol):], sep)
 	links := 0
 	for len(todo) > 0 {
 		elem := todo[0]
@@ -122,18 +126,35 @@ func resolveRealPath(p string) string {
 		}
 		next := filepath.Join(resolved, elem)
 		fi, err := os.Lstat(next)
-		if err != nil || fi.Mode()&fs.ModeSymlink == 0 {
+		// Windows のジャンクションは ModeSymlink でなく ModeIrregular になるので、そちらも Readlink を試す
+		isLink := err == nil && fi.Mode()&fs.ModeSymlink != 0
+		if !isLink && (err != nil || fi.Mode()&fs.ModeIrregular == 0) {
 			// 無い要素とふつうの要素はそのままつなぐ
 			resolved = next
 			continue
 		}
-		links++
 		target, err := os.Readlink(next)
-		if err != nil || links > maxLinks {
-			return filepath.Join(append([]string{next}, todo...)...)
+		if err != nil && !isLink {
+			// 読めない特殊なファイル(ジャンクションでないもの)は、ふつうの要素として扱う
+			resolved = next
+			continue
 		}
-		if filepath.IsAbs(target) {
-			resolved = sep
+		links++
+		if err != nil || links > maxLinks {
+			return ""
+		}
+		target = filepath.FromSlash(target)
+		switch vol := filepath.VolumeName(target); {
+		case filepath.IsAbs(target):
+			// 絶対のリンク先は、そのボリュームから始め直す
+			resolved = vol + sep
+			target = target[len(vol):]
+		case vol != "":
+			// ドライブの相対(C:x)は分からない形なので、たどるのをやめて、worktree の外とみなされる形(C:x\...)で返す
+			return filepath.Join(append([]string{target}, todo...)...)
+		case strings.HasPrefix(target, sep):
+			// 根からの相対(\foo)は、今のボリュームの根から始め直す(filepath.EvalSymlinks と同じ)
+			resolved = filepath.VolumeName(resolved) + sep
 		}
 		// 相対のリンクはリンクのある場所(resolved)から解く
 		todo = append(strings.Split(target, sep), todo...)

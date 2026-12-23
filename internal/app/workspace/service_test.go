@@ -3,23 +3,23 @@ package workspace_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/kukv/tsumugi/internal/app/workspace"
 	"github.com/kukv/tsumugi/internal/app/workspace/workspacetest"
 	"github.com/kukv/tsumugi/internal/domain"
 	"github.com/kukv/tsumugi/internal/domain/fspath"
+	"github.com/kukv/tsumugi/internal/domain/repo"
+	"github.com/kukv/tsumugi/internal/domain/settings"
 	"github.com/kukv/tsumugi/internal/domain/task"
 	dws "github.com/kukv/tsumugi/internal/domain/workspace"
+	"github.com/kukv/tsumugi/internal/fspathtest"
 )
 
 func mustAbs(t *testing.T, raw string) fspath.Abs {
 	t.Helper()
-	a, err := fspath.NewAbs(raw)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return a
+	return fspathtest.Abs(t, raw)
 }
 
 func mustName(t *testing.T, raw string) dws.Name {
@@ -31,18 +31,32 @@ func mustName(t *testing.T, raw string) dws.Name {
 	return n
 }
 
+// ready は置き場所が整った設定を返す。
+func ready(t *testing.T) *workspacetest.Settings {
+	t.Helper()
+	l, err := settings.NewLocations([]fspath.Abs{mustAbs(t, "/repos/a"), mustAbs(t, "/repos/b")}, mustAbs(t, "/ws"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &workspacetest.Settings{Value: settings.Settings{Locations: l}}
+}
+
 func TestImportOnce(t *testing.T) {
 	ctx := context.Background()
 	found := dws.Open(mustName(t, "alpha"), mustAbs(t, "/ws/alpha"), nil)
 	repo := &workspacetest.Repository{}
 	dirs := &workspacetest.Dirs{Found: []dws.Workspace{found}}
-	svc := workspace.NewService(repo, dirs, workspacetest.Ghq{}, &workspacetest.Tasks{})
+	st := ready(t)
+	svc := workspace.NewService(repo, dirs, &workspacetest.RepoScanner{}, st, &workspacetest.Tasks{})
 
 	if err := svc.ImportOnce(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if len(repo.Items) != 1 || repo.Items[0].Name != found.Name || !repo.ImportedFlag {
 		t.Fatalf("saved=%v imported=%v", repo.Items, repo.ImportedFlag)
+	}
+	if dirs.ScanRoots[0] != st.Value.Locations.WorkspaceRoot || !slices.Equal(dirs.ScanRepos[0], st.Value.Locations.RepoRoots) {
+		t.Fatalf("Scan(%v, %v)", dirs.ScanRoots, dirs.ScanRepos)
 	}
 	if err := svc.ImportOnce(ctx); err != nil {
 		t.Fatal(err)
@@ -52,11 +66,106 @@ func TestImportOnce(t *testing.T) {
 	}
 }
 
+func TestImportOnceWaitsForSettings(t *testing.T) {
+	ctx := context.Background()
+	found := dws.Open(mustName(t, "alpha"), mustAbs(t, "/ws/alpha"), nil)
+	repo := &workspacetest.Repository{}
+	dirs := &workspacetest.Dirs{Found: []dws.Workspace{found}}
+	st := &workspacetest.Settings{}
+	svc := workspace.NewService(repo, dirs, &workspacetest.RepoScanner{}, st, &workspacetest.Tasks{})
+
+	if err := svc.ImportOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if dirs.ScanCalls != 0 || repo.ImportedFlag || len(repo.Items) != 0 {
+		t.Fatalf("整う前: Scan=%d imported=%v items=%v", dirs.ScanCalls, repo.ImportedFlag, repo.Items)
+	}
+
+	st.Value = ready(t).Value
+	if err := svc.ImportOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if dirs.ScanCalls != 1 || !repo.ImportedFlag || len(repo.Items) != 1 {
+		t.Fatalf("整ったあと: Scan=%d imported=%v items=%v", dirs.ScanCalls, repo.ImportedFlag, repo.Items)
+	}
+}
+
+func TestCreateUsesWorkspaceRoot(t *testing.T) {
+	ctx := context.Background()
+	repo := &workspacetest.Repository{}
+	dirs := &workspacetest.Dirs{}
+	st := &workspacetest.Settings{}
+	svc := workspace.NewService(repo, dirs, &workspacetest.RepoScanner{}, st, &workspacetest.Tasks{})
+
+	if _, err := svc.Create(ctx, mustName(t, "alpha")); !errors.Is(err, workspace.ErrNotReady) || !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("整う前: err = %v, want ErrNotReady", err)
+	}
+	if len(dirs.CreateCalls) != 0 || len(repo.Items) != 0 {
+		t.Fatalf("整う前に作った: calls=%v items=%v", dirs.CreateCalls, repo.Items)
+	}
+
+	st.Value = ready(t).Value
+	w, err := svc.Create(ctx, mustName(t, "alpha"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(dirs.CreateRoots) != 1 || dirs.CreateRoots[0] != st.Value.Locations.WorkspaceRoot {
+		t.Fatalf("Create の root = %v, want %v", dirs.CreateRoots, st.Value.Locations.WorkspaceRoot)
+	}
+	if w.Dir != mustAbs(t, "/ws/alpha") || len(repo.Items) != 1 {
+		t.Fatalf("w=%+v items=%v", w, repo.Items)
+	}
+}
+
+func TestReposPassesRootsAndSkip(t *testing.T) {
+	ctx := context.Background()
+	p, err := repo.NewPath(fspathtest.Path("/repos/a/tsumugi"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []repo.Candidate{{Dir: p.Dir(), Path: p}}
+	rs := &workspacetest.RepoScanner{Candidates: want}
+	st := &workspacetest.Settings{}
+	svc := workspace.NewService(&workspacetest.Repository{}, &workspacetest.Dirs{}, rs, st, &workspacetest.Tasks{})
+
+	got, err := svc.Repos(ctx)
+	if err != nil || got == nil || len(got) != 0 || rs.Calls != 0 {
+		t.Fatalf("整う前: got=%#v err=%v calls=%d, want 空で探さない", got, err, rs.Calls)
+	}
+
+	st.Value = ready(t).Value
+	got, err = svc.Repos(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+	if !slices.Equal(rs.Roots, st.Value.Locations.RepoRoots) || rs.Skip != st.Value.Locations.WorkspaceRoot {
+		t.Fatalf("Scan(%v, %v)", rs.Roots, rs.Skip)
+	}
+}
+
+func TestSettingsLoadErrorIsReturned(t *testing.T) {
+	ctx := context.Background()
+	st := &workspacetest.Settings{Err: errors.New("boom")}
+	svc := workspace.NewService(&workspacetest.Repository{}, &workspacetest.Dirs{}, &workspacetest.RepoScanner{}, st, &workspacetest.Tasks{})
+	if err := svc.ImportOnce(ctx); !errors.Is(err, st.Err) {
+		t.Errorf("ImportOnce: err = %v", err)
+	}
+	if _, err := svc.Create(ctx, mustName(t, "alpha")); !errors.Is(err, st.Err) {
+		t.Errorf("Create: err = %v", err)
+	}
+	if _, err := svc.Repos(ctx); !errors.Is(err, st.Err) {
+		t.Errorf("Repos: err = %v", err)
+	}
+}
+
 func TestCreateWorkspaceConflict(t *testing.T) {
 	conflict := errors.Join(domain.ErrConflict, errors.New("exists"))
 	repo := &workspacetest.Repository{}
-	dirs := &workspacetest.Dirs{Root: mustAbs(t, "/ws"), CreateErr: conflict}
-	svc := workspace.NewService(repo, dirs, workspacetest.Ghq{}, &workspacetest.Tasks{})
+	dirs := &workspacetest.Dirs{CreateErr: conflict}
+	svc := workspace.NewService(repo, dirs, &workspacetest.RepoScanner{}, ready(t), &workspacetest.Tasks{})
 
 	_, err := svc.Create(context.Background(), mustName(t, "alpha"))
 	if err != conflict {
@@ -73,7 +182,7 @@ func closeFixture(t *testing.T, onlyLinks bool, tasks ...task.Task) (*workspace.
 	w := dws.Open(mustName(t, "alpha"), mustAbs(t, "/ws/alpha"), nil)
 	repo := &workspacetest.Repository{Items: []dws.Workspace{w}}
 	dirs := &workspacetest.Dirs{OnlyLinks: onlyLinks}
-	return workspace.NewService(repo, dirs, workspacetest.Ghq{}, &workspacetest.Tasks{Items: tasks}), repo, dirs, w
+	return workspace.NewService(repo, dirs, &workspacetest.RepoScanner{}, ready(t), &workspacetest.Tasks{Items: tasks}), repo, dirs, w
 }
 
 func TestCloseRemovesRecordAndDir(t *testing.T) {

@@ -18,6 +18,7 @@ import (
 	"github.com/kukv/tsumugi/internal/domain/repo"
 	"github.com/kukv/tsumugi/internal/domain/task"
 	"github.com/kukv/tsumugi/internal/domain/timeline"
+	"github.com/kukv/tsumugi/internal/fspathtest"
 )
 
 func must[T any](v T, err error) T {
@@ -28,8 +29,8 @@ func must[T any](v T, err error) T {
 }
 
 func newAgent(name string) agent.Agent {
-	return agent.New(agent.NewID(), must(agent.NewName(name)), must(repo.NewPath("github.com/kukv/"+name)),
-		must(fspath.NewAbs("/ghq/github.com/kukv/"+name)), must(fspath.NewAbs("/ws/alpha/tasks/fix-login/"+name)),
+	return agent.New(agent.NewID(), must(agent.NewName(name)), must(repo.NewPath(fspathtest.Path("/ghq/github.com/kukv/"+name))),
+		must(fspath.NewAbs(fspathtest.Path("/ghq/github.com/kukv/"+name))), must(fspath.NewAbs(fspathtest.Path("/ws/alpha/tasks/fix-login/"+name))),
 		must(branch.NewName("fix-login")), must(branch.NewName("main")))
 }
 
@@ -48,7 +49,7 @@ func teamTask() task.Task {
 		ID:           task.NewID(),
 		Name:         must(task.NewName("fix-login")),
 		Mode:         task.ModeOrchestrated,
-		Orchestrator: agent.NewOrchestrator(agent.NewID(), must(fspath.NewAbs("/ws/alpha/tasks/fix-login"))),
+		Orchestrator: agent.NewOrchestrator(agent.NewID(), must(fspath.NewAbs(fspathtest.Path("/ws/alpha/tasks/fix-login")))),
 		Agents:       []agent.Agent{newAgent("structure"), newAgent("zitadel-tf")},
 	}
 }

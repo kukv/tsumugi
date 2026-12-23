@@ -20,10 +20,39 @@ import (
 
 // Adapter は session.Adapter のフェイク。Start のたびに新しい Process を作り、指定と一緒に記録する。
 type Adapter struct {
-	mu    sync.Mutex
-	opts  []session.StartOptions
-	procs []*Process
-	err   error
+	mu         sync.Mutex
+	opts       []session.StartOptions
+	procs      []*Process
+	err        error
+	prepareErr error
+	prepareEnv []string
+}
+
+// FailPrepare は以後の Prepare が err を返すようにする。nil で元に戻す。
+func (a *Adapter) FailPrepare(err error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.prepareErr = err
+}
+
+// AddOnPrepare は以後の Prepare が、指定の Env の末尾に env を足して返すようにする。
+func (a *Adapter) AddOnPrepare(env ...string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.prepareEnv = slices.Clone(env)
+}
+
+// Prepare は FailPrepare のエラーを返すか、AddOnPrepare の Env を足した指定を返す。元の指定は変えない。
+func (a *Adapter) Prepare(_ context.Context, opts session.StartOptions) (session.StartOptions, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.prepareErr != nil {
+		return session.StartOptions{}, a.prepareErr
+	}
+	if len(a.prepareEnv) > 0 {
+		opts.Env = append(slices.Clone(opts.Env), a.prepareEnv...)
+	}
+	return opts, nil
 }
 
 // FailStart は以後の Start が err を返すようにする。nil で元に戻す。
