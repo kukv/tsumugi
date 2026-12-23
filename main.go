@@ -125,7 +125,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	// 前の版の state.json の移行に使うので、store を開くより先に調べる。ghq が無ければゼロ値のままにする。
+	// 前の版の state.json の移行と、置き場所の候補に使う。移行があるので store を開くより先に調べる。ghq が無ければゼロ値のままにする。
 	ghqRoot, _ := ghq.Ghq{}.Root(ctx)
 	store, warning, err := filestore.Open(support, ghqRoot)
 	if err != nil {
@@ -236,12 +236,15 @@ func run() error {
 		Attention:     watcher,
 		Socket:        socketCloser,
 		Warnings:      warnings,
+
+		CountRepos:        reposcan.Scanner{}.Count,
+		SuggestedRepoRoot: ghqRoot,
 	})
 	wailsApp := application.New(application.Options{
 		Name:        "tsumugi",
 		Description: description,
 		Services: []application.Service{
-			application.NewServiceWithOptions(svc, application.ServiceOptions{MarshalError: desktop.MarshalError}),
+			application.NewServiceWithOptions(svc, application.ServiceOptions{MarshalError: desktop.ErrorMarshaler(settingsService)}),
 		},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),

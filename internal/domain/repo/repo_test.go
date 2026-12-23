@@ -89,3 +89,12 @@ func TestJudge(t *testing.T) {
 		t.Errorf("ProblemNoOrigin.Message() = %q", got)
 	}
 }
+
+// 名前が不正でパスを作れない候補も、フォルダから見出しを作る
+func TestCandidateLabel(t *testing.T) {
+	roots := []fspath.Abs{mustAbs(t, "/home/me/src")}
+	c := repo.Judge(mustAbs(t, "/home/me/src/bad name"), true)
+	if want := "src" + string(filepath.Separator) + "bad name"; c.Label(roots) != want {
+		t.Errorf("Label = %q, want %q", c.Label(roots), want)
+	}
+}

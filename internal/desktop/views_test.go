@@ -3,6 +3,7 @@ package desktop
 import (
 	"encoding/json"
 	"maps"
+	"path/filepath"
 	"reflect"
 	"testing"
 	"time"
@@ -87,7 +88,7 @@ func TestTreeView(t *testing.T) {
 		return agent.StatusStopped
 	}
 
-	got := treeView([]workspace.Workspace{alpha, beta}, []task.Task{tk}, status)
+	got := treeView([]workspace.Workspace{alpha, beta}, []task.Task{tk}, status, nil)
 	if len(got) != 2 || got[0].Name != "alpha" || got[1].Name != "beta" {
 		t.Fatalf("tree = %+v", got)
 	}
@@ -98,7 +99,7 @@ func TestTreeView(t *testing.T) {
 	if tv.ID != tk.ID.String() || tv.Name != "feature/login" || tv.Workspace != "alpha" || !tv.Solo || len(tv.Agents) != 1 {
 		t.Errorf("task = %+v", tv)
 	}
-	want := AgentView{ID: a.ID.String(), Role: "agent", Name: "tsumugi", Repo: "/ghq/github.com/kukv/tsumugi", Branch: "feature/login", Worktree: "/ws/alpha/tasks/feature-login/tsumugi", Status: "waiting"}
+	want := AgentView{ID: a.ID.String(), Role: "agent", Name: "tsumugi", Repo: "/ghq/github.com/kukv/tsumugi", RepoPath: "/ghq/github.com/kukv/tsumugi", Branch: "feature/login", Worktree: "/ws/alpha/tasks/feature-login/tsumugi", Status: "waiting"}
 	if tv.Agents[0] != want {
 		t.Errorf("agent = %+v, want %+v", tv.Agents[0], want)
 	}
@@ -106,7 +107,7 @@ func TestTreeView(t *testing.T) {
 	if got[1].Repos == nil || got[1].Tasks == nil {
 		t.Errorf("beta = %#v, want [] for repos and tasks", got[1])
 	}
-	if empty := treeView(nil, nil, status); empty == nil {
+	if empty := treeView(nil, nil, status, nil); empty == nil {
 		t.Errorf("empty tree = nil, want []")
 	}
 }
@@ -173,7 +174,8 @@ func TestTreeViewPutsOrchestratorFirst(t *testing.T) {
 	tk, o, a := orchestratedTask()
 	stopped := func(agent.ID) agent.Status { return agent.StatusStopped }
 
-	got := taskView(tk, stopped)
+	roots := []fspath.Abs{must(fspath.NewAbs("/ghq"))}
+	got := taskView(tk, stopped, roots)
 	if got.Solo || len(got.Agents) != 3 {
 		t.Fatalf("task = %+v, want orchestrator and 2 agents", got)
 	}
@@ -181,7 +183,7 @@ func TestTreeViewPutsOrchestratorFirst(t *testing.T) {
 	if got.Agents[0] != wantOrchestrator {
 		t.Errorf("agents[0] = %+v, want %+v", got.Agents[0], wantOrchestrator)
 	}
-	if ag := got.Agents[1]; ag.ID != a.ID.String() || ag.Role != "agent" || ag.Repo != "/ghq/github.com/kukv/br-cluster" {
+	if ag := got.Agents[1]; ag.ID != a.ID.String() || ag.Role != "agent" || ag.Repo != filepath.Join("ghq", "github.com", "kukv", "br-cluster") || ag.RepoPath != "/ghq/github.com/kukv/br-cluster" {
 		t.Errorf("agents[1] = %+v, want br-cluster", ag)
 	}
 	if ag := got.Agents[2]; ag.Name != "br-cluster-2" || ag.Role != "agent" {
@@ -189,7 +191,7 @@ func TestTreeViewPutsOrchestratorFirst(t *testing.T) {
 	}
 
 	solo, sa := soloTask()
-	if got := taskView(solo, stopped); len(got.Agents) != 1 || got.Agents[0].ID != sa.ID.String() || got.Agents[0].Role != "agent" {
+	if got := taskView(solo, stopped, roots); len(got.Agents) != 1 || got.Agents[0].ID != sa.ID.String() || got.Agents[0].Role != "agent" {
 		t.Errorf("solo agents = %+v, want the one agent", got.Agents)
 	}
 }
@@ -226,19 +228,46 @@ func TestItemViewCarriesFailure(t *testing.T) {
 }
 
 func TestPullRequestView(t *testing.T) {
-	if got := pullRequestView(outcome.PullRequest{}, false); got != (PullRequestView{}) {
+	if got := pullRequestView(outcome.PullRequest{}, outcome.PresenceAbsent); got != (PullRequestView{}) {
 		t.Errorf("PR 無し = %+v, want 空", got)
 	}
 	got := pullRequestView(outcome.PullRequest{
 		Number: 7, URL: "https://github.com/kukv/tsumugi/pull/7", Title: "fix: a",
 		State: outcome.StateDraft, Review: outcome.ReviewChangesRequested, CI: outcome.CIFailure,
-	}, true)
+	}, outcome.PresencePresent)
 	want := PullRequestView{
 		Exists: true, Number: 7, URL: "https://github.com/kukv/tsumugi/pull/7", Title: "fix: a",
 		State: "draft", Review: "changes_requested", CI: "failure",
 	}
 	if got != want {
 		t.Errorf("PR = %+v, want %+v", got, want)
+	}
+}
+
+// GitHub のリポジトリでなければ、PR は無い扱いにして NotHosted を立てる
+func TestPullRequestViewNotHosted(t *testing.T) {
+	got := pullRequestView(outcome.PullRequest{}, outcome.PresenceNotHosted)
+	if want := (PullRequestView{NotHosted: true}); got != want {
+		t.Errorf("PR = %+v, want %+v", got, want)
+	}
+}
+
+// エージェントの Repo は置き場所からの見出し。どの置き場所にも入らなければ絶対パス
+func TestAgentViewUsesLabel(t *testing.T) {
+	stopped := func(agent.ID) agent.Status { return agent.StatusStopped }
+	solo, _ := soloTask()
+	tests := []struct {
+		roots []fspath.Abs
+		want  string
+	}{
+		{[]fspath.Abs{must(fspath.NewAbs("/ghq/github.com"))}, filepath.Join("github.com", "kukv", "tsumugi")},
+		{nil, "/ghq/github.com/kukv/tsumugi"},
+	}
+	for _, tt := range tests {
+		ag := taskView(solo, stopped, tt.roots).Agents[0]
+		if ag.Repo != tt.want || ag.RepoPath != "/ghq/github.com/kukv/tsumugi" {
+			t.Errorf("roots %v: agent = %+v, want Repo %q", tt.roots, ag, tt.want)
+		}
 	}
 }
 

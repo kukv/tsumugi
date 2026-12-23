@@ -67,13 +67,16 @@ func (p Path) IsZero() bool { return p.dir.IsZero() }
 
 // Label は画面に出す見出し。p を含む最初の置き場所のフォルダ名 + 相対パス(区切りは OS の区切り文字)を返す。
 // どの置き場所にも入らなければ絶対パスそのものを返す。
-func Label(p Path, roots []fspath.Abs) string {
+func Label(p Path, roots []fspath.Abs) string { return dirLabel(p.dir, roots) }
+
+// dirLabel は dir の見出し(Label と同じ規則)を返す。
+func dirLabel(dir fspath.Abs, roots []fspath.Abs) string {
 	for _, root := range roots {
-		rel, err := filepath.Rel(root.String(), p.String())
+		rel, err := filepath.Rel(root.String(), dir.String())
 		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 			continue
 		}
 		return filepath.Join(filepath.Base(root.String()), rel)
 	}
-	return p.String()
+	return dir.String()
 }

@@ -46,3 +46,6 @@ func Judge(dir fspath.Abs, hasOrigin bool) Candidate {
 		return Candidate{Dir: dir, Path: p, Problem: ProblemNone}
 	}
 }
+
+// Label は画面に出す見出し(repo.Label と同じ規則)。名前が不正で Path がゼロ値でも、Dir から作る。
+func (c Candidate) Label(roots []fspath.Abs) string { return dirLabel(c.Dir, roots) }

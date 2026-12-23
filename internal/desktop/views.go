@@ -1,11 +1,14 @@
 package desktop
 
 import (
+	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/kukv/tsumugi/internal/domain/agent"
+	"github.com/kukv/tsumugi/internal/domain/fspath"
 	"github.com/kukv/tsumugi/internal/domain/outcome"
+	"github.com/kukv/tsumugi/internal/domain/repo"
 	"github.com/kukv/tsumugi/internal/domain/task"
 	"github.com/kukv/tsumugi/internal/domain/timeline"
 	"github.com/kukv/tsumugi/internal/domain/workspace"
@@ -15,12 +18,14 @@ import (
 // 一覧は空でも nil にしない(JSON で null にならないように)。
 
 // AgentView はエージェントかオーケストレーター。Role は "agent" か "orchestrator"。
-// オーケストレーターの Repo と Branch は空、Worktree はタスクのディレクトリ。
+// Repo はリポジトリの置き場所からの見出し、RepoPath は本体の絶対パス(リポを選ぶ画面と突き合わせる)。
+// オーケストレーターの Repo と RepoPath と Branch は空、Worktree はタスクのディレクトリ。
 type AgentView struct {
 	ID       string `json:"id"`
 	Role     string `json:"role"`
 	Name     string `json:"name"`
 	Repo     string `json:"repo"`
+	RepoPath string `json:"repoPath"`
 	Branch   string `json:"branch"`
 	Worktree string `json:"worktree"`
 	Status   string `json:"status"`
@@ -124,22 +129,50 @@ type ChangesView struct {
 }
 
 // PullRequestView はエージェントのブランチの PR。Exists が false なら、ほかの項目は空。
+// NotHosted は GitHub のリポジトリではないか(真なら Exists は偽)。
 // State は "draft" / "open" / "merged" / "closed"、Review は "none" / "required" / "approved" / "changes_requested"、
 // CI は "none" / "pending" / "success" / "failure"。
 type PullRequestView struct {
-	Exists bool   `json:"exists"`
-	Number int    `json:"number"`
-	URL    string `json:"url"`
-	Title  string `json:"title"`
-	State  string `json:"state"`
-	Review string `json:"review"`
-	CI     string `json:"ci"`
+	Exists    bool   `json:"exists"`
+	NotHosted bool   `json:"notHosted"`
+	Number    int    `json:"number"`
+	URL       string `json:"url"`
+	Title     string `json:"title"`
+	State     string `json:"state"`
+	Review    string `json:"review"`
+	CI        string `json:"ci"`
 }
 
 // SettingsView は設定。DefaultTerminalCommand は「既定に戻す」で使う既定の値で、保存のときは見ない。
+// RepoRoots と WorkspaceRoot は置き場所(未設定なら空)、Ready は置き場所が決まっていて、ワークスペースとタスクを作れるか。
+// SaveSettings はターミナルのコマンドだけを保存する(置き場所は SaveLocations で保存する)。
 type SettingsView struct {
-	TerminalCommand        string `json:"terminalCommand"`
-	DefaultTerminalCommand string `json:"defaultTerminalCommand"`
+	TerminalCommand        string   `json:"terminalCommand"`
+	DefaultTerminalCommand string   `json:"defaultTerminalCommand"`
+	RepoRoots              []string `json:"repoRoots"`
+	WorkspaceRoot          string   `json:"workspaceRoot"`
+	Ready                  bool     `json:"ready"`
+}
+
+// LocationsInput は置き場所を保存するときの入力。どれも絶対パス。
+type LocationsInput struct {
+	RepoRoots     []string `json:"repoRoots"`
+	WorkspaceRoot string   `json:"workspaceRoot"`
+}
+
+// LocationView は置き場所の候補のフォルダを調べた結果。Repos はその下のリポジトリの数(選べないものも含む)。
+type LocationView struct {
+	Exists bool `json:"exists"`
+	Repos  int  `json:"repos"`
+}
+
+// RepoOptionView はリポジトリを選ぶ画面の 1 行。Path は本体の絶対パス(CreateTaskInput の Repo に渡す)、
+// Name はフォルダ名、Label は置き場所からの見出し。Problem は選べない理由の文で、選べるなら空。
+type RepoOptionView struct {
+	Path    string `json:"path"`
+	Name    string `json:"name"`
+	Label   string `json:"label"`
+	Problem string `json:"problem"`
 }
 
 // CreateTaskInput はタスクを作るときの入力。Repos が 1 つならソロ、2 つ以上ならオーケストレーターのいるタスク。
@@ -165,14 +198,14 @@ type PromoteResultView struct {
 	Warning string   `json:"warning"`
 }
 
-// RepoInput はタスクを作るときに選んだリポ。Base が空ならデフォルトブランチ。
+// RepoInput はタスクを作るときに選んだリポ。Repo は本体の絶対パス、Base が空ならデフォルトブランチ。
 type RepoInput struct {
 	Repo string `json:"repo"`
 	Base string `json:"base"`
 }
 
-// treeView はワークスペースごとに、そこに属するタスクを ts の順で並べる。
-func treeView(ws []workspace.Workspace, ts []task.Task, status func(agent.ID) agent.Status) []WorkspaceView {
+// treeView はワークスペースごとに、そこに属するタスクを ts の順で並べる。roots はリポジトリの置き場所(見出しに使う)。
+func treeView(ws []workspace.Workspace, ts []task.Task, status func(agent.ID) agent.Status, roots []fspath.Abs) []WorkspaceView {
 	out := make([]WorkspaceView, 0, len(ws))
 	for _, w := range ws {
 		repos := make([]string, 0, len(w.Repos))
@@ -182,7 +215,7 @@ func treeView(ws []workspace.Workspace, ts []task.Task, status func(agent.ID) ag
 		tasks := []TaskView{}
 		for _, t := range ts {
 			if t.Workspace == w.Name {
-				tasks = append(tasks, taskView(t, status))
+				tasks = append(tasks, taskView(t, status, roots))
 			}
 		}
 		out = append(out, WorkspaceView{Name: w.Name.String(), Repos: repos, Tasks: tasks})
@@ -190,7 +223,7 @@ func treeView(ws []workspace.Workspace, ts []task.Task, status func(agent.ID) ag
 	return out
 }
 
-func taskView(t task.Task, status func(agent.ID) agent.Status) TaskView {
+func taskView(t task.Task, status func(agent.ID) agent.Status, roots []fspath.Abs) TaskView {
 	members := t.Members()
 	agents := make([]AgentView, 0, len(members))
 	for _, a := range members {
@@ -204,7 +237,8 @@ func taskView(t task.Task, status func(agent.ID) agent.Status) TaskView {
 		}
 		// オーケストレーターのリポはゼロ値で、String は空にならないので入れない
 		if a.Role.IsAgent() {
-			v.Repo = a.Repo.String()
+			v.Repo = repo.Label(a.Repo, roots)
+			v.RepoPath = a.Repo.String()
 		}
 		agents = append(agents, v)
 	}
@@ -279,13 +313,29 @@ func blockerViews(bs []task.Blocker) []BlockerView {
 	return out
 }
 
+func repoOptionViews(cs []repo.Candidate, roots []fspath.Abs) []RepoOptionView {
+	out := make([]RepoOptionView, 0, len(cs))
+	for _, c := range cs {
+		out = append(out, RepoOptionView{
+			Path:    c.Dir.String(),
+			Name:    filepath.Base(c.Dir.String()),
+			Label:   c.Label(roots),
+			Problem: c.Problem.Message(),
+		})
+	}
+	return out
+}
+
 func changesView(c outcome.Changes) ChangesView {
 	return ChangesView{Files: c.Files, Added: c.Added, Deleted: c.Deleted, Uncommitted: c.Uncommitted, CanOpenPullRequest: c.CanOpenPullRequest()}
 }
 
-// pullRequestView の ok は PR が見つかったか。
-func pullRequestView(pr outcome.PullRequest, ok bool) PullRequestView {
-	if !ok {
+// pullRequestView は PR があるときだけ中身を詰める。GitHub のリポジトリでなければ NotHosted を立てる。
+func pullRequestView(pr outcome.PullRequest, presence outcome.Presence) PullRequestView {
+	if presence.IsNotHosted() {
+		return PullRequestView{NotHosted: true}
+	}
+	if !presence.IsPresent() {
 		return PullRequestView{}
 	}
 	return PullRequestView{

@@ -1,9 +1,12 @@
 package desktop
 
 import (
+	"context"
 	"errors"
 	"io"
+	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -15,6 +18,7 @@ import (
 	"github.com/kukv/tsumugi/internal/app/orchestration"
 	"github.com/kukv/tsumugi/internal/app/session"
 	"github.com/kukv/tsumugi/internal/app/session/sessiontest"
+	appsettings "github.com/kukv/tsumugi/internal/app/settings"
 	apptask "github.com/kukv/tsumugi/internal/app/task"
 	"github.com/kukv/tsumugi/internal/app/task/tasktest"
 	appworkspace "github.com/kukv/tsumugi/internal/app/workspace"
@@ -32,17 +36,22 @@ import (
 
 // env はインメモリのフェイクで組んだサービスと、その中身。エージェントは最初は動いていない(停止中)。
 type env struct {
-	s      *Service
-	wsRepo *workspacetest.Repository
-	tasks  *tasktest.Repository
-	cli    *sessiontest.Adapter
-	tl     *sessiontest.Timeline
+	s        *Service
+	wsRepo   *workspacetest.Repository
+	wsDirs   *workspacetest.Dirs
+	settings *settingsRepository
+	tasks    *tasktest.Repository
+	cli      *sessiontest.Adapter
+	tl       *sessiontest.Timeline
 }
 
 func newEnv(t *testing.T, ws []workspace.Workspace, ts []task.Task, candidates []repo.Candidate, socket io.Closer) *env {
 	t.Helper()
 	locations := must(settings.NewLocations([]fspath.Abs{must(fspath.NewAbs("/ghq"))}, must(fspath.NewAbs("/ws"))))
-	e := &env{wsRepo: &workspacetest.Repository{Items: ws}, tasks: &tasktest.Repository{Items: ts}, cli: &sessiontest.Adapter{}, tl: sessiontest.NewTimeline()}
+	e := &env{
+		wsRepo: &workspacetest.Repository{Items: ws}, wsDirs: &workspacetest.Dirs{}, settings: &settingsRepository{saved: settings.Settings{Locations: locations}},
+		tasks: &tasktest.Repository{Items: ts}, cli: &sessiontest.Adapter{}, tl: sessiontest.NewTimeline(),
+	}
 	dirs := tasktest.NewDirs()
 	sessions := session.NewManager(session.Deps{
 		CLI:       e.cli,
@@ -70,14 +79,17 @@ func newEnv(t *testing.T, ws []workspace.Workspace, ts []task.Task, candidates [
 		NewAgentID: agent.NewID,
 	})
 	e.s = NewService(Deps{
-		Workspaces: appworkspace.NewService(e.wsRepo, &workspacetest.Dirs{}, &workspacetest.RepoScanner{Candidates: candidates}, &workspacetest.Settings{Value: settings.Settings{Locations: locations}}, &workspacetest.Tasks{}),
+		Workspaces: appworkspace.NewService(e.wsRepo, e.wsDirs, &workspacetest.RepoScanner{Candidates: candidates}, e.settings, &workspacetest.Tasks{}),
+		Settings:   appsettings.NewService(e.settings, &ensureDirs{}),
 		Tasks:      tasks,
 		Sessions:   sessions,
 		Orchestration: orchestration.NewService(orchestration.Deps{
 			Tasks: e.tasks, Spawner: tasks, Sessions: sessions, Timeline: e.tl, Now: time.Now,
 		}),
-		Socket:   socket,
-		Warnings: []string{"版が違います"},
+		Socket:            socket,
+		Warnings:          []string{"版が違います"},
+		CountRepos:        countRepos,
+		SuggestedRepoRoot: must(fspath.NewAbs("/Users/me/ghq")),
 	})
 	return e
 }
@@ -88,6 +100,22 @@ func newService(t *testing.T, ws []workspace.Workspace, ts []task.Task, candidat
 }
 
 type nopCloser struct{}
+
+// ensureDirs は app/settings.Dirs のフェイク。作ったつもりのフォルダを覚えるだけ。
+type ensureDirs struct{ made []fspath.Abs }
+
+func (d *ensureDirs) EnsureDir(_ context.Context, dir fspath.Abs) error {
+	d.made = append(d.made, dir)
+	return nil
+}
+
+// countRepos は /src にリポジトリが 2 つあり、ほかのフォルダは無いものとして数える。
+func countRepos(_ context.Context, root fspath.Abs) (bool, int, error) {
+	if root.String() == "/src" {
+		return true, 2, nil
+	}
+	return false, 0, nil
+}
 
 func (nopCloser) Close() error { return nil }
 
@@ -140,20 +168,111 @@ func TestServiceWarningsReturnsACopy(t *testing.T) {
 	}
 }
 
-func TestServiceGhqRepos(t *testing.T) {
+// 選べないリポジトリも、見出しと理由つきで並べる
+func TestReposView(t *testing.T) {
 	dir := func(raw string) fspath.Abs { return must(fspath.NewAbs(raw)) }
 	s, _ := newService(t, nil, nil, []repo.Candidate{
 		repo.Judge(dir("/ghq/github.com/kukv/tsumugi"), true),
 		repo.Judge(dir("/ghq/github.com/kukv/no-origin"), false),
 		repo.Judge(dir("/ghq/github.com/kukv/bad name"), true),
-		repo.Judge(dir("/ghq/github.com/kukv/structure"), true),
 	})
-	got, err := s.GhqRepos()
+	got, err := s.Repos()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"/ghq/github.com/kukv/tsumugi", "/ghq/github.com/kukv/structure"}; !slices.Equal(got, want) {
-		t.Fatalf("repos = %v, want %v", got, want)
+	sep := string(filepath.Separator)
+	label := func(rest string) string { return "ghq" + sep + strings.ReplaceAll(rest, "/", sep) }
+	want := []RepoOptionView{
+		{Path: "/ghq/github.com/kukv/tsumugi", Name: "tsumugi", Label: label("github.com/kukv/tsumugi"), Problem: ""},
+		{Path: "/ghq/github.com/kukv/no-origin", Name: "no-origin", Label: label("github.com/kukv/no-origin"), Problem: "origin がありません"},
+		{Path: "/ghq/github.com/kukv/bad name", Name: "bad name", Label: label("github.com/kukv/bad name"), Problem: "フォルダ名に使えない文字があります"},
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("repos = %+v, want %+v", got, want)
+	}
+}
+
+func TestReposViewEmptyIsNotNil(t *testing.T) {
+	s, _ := newService(t, nil, nil, nil)
+	got, err := s.Repos()
+	if err != nil || got == nil {
+		t.Fatalf("Repos() = %v, %v, want []", got, err)
+	}
+}
+
+// 置き場所を保存したら、既存のワークスペースの取り込みを走らせる
+func TestSaveLocationsImports(t *testing.T) {
+	e := newEnv(t, nil, nil, nil, nopCloser{})
+	e.settings.saved = settings.Default()
+
+	if err := e.s.SaveLocations(LocationsInput{RepoRoots: []string{}, WorkspaceRoot: "/w"}); !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("空の RepoRoots: err = %v, want ErrValidation", err)
+	}
+	if err := e.s.SaveLocations(LocationsInput{RepoRoots: []string{"src"}, WorkspaceRoot: "/w"}); !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("相対パス: err = %v, want ErrValidation", err)
+	}
+	if err := e.s.SaveLocations(LocationsInput{RepoRoots: []string{"/src"}, WorkspaceRoot: ""}); !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("空の WorkspaceRoot: err = %v, want ErrValidation", err)
+	}
+	if e.wsDirs.ScanCalls != 0 {
+		t.Fatalf("断ったのに取り込んだ: %d", e.wsDirs.ScanCalls)
+	}
+
+	if err := e.s.SaveLocations(LocationsInput{RepoRoots: []string{"/src", "/ghq"}, WorkspaceRoot: "/w"}); err != nil {
+		t.Fatal(err)
+	}
+	if e.wsDirs.ScanCalls != 1 || e.wsDirs.ScanRoots[0].String() != "/w" {
+		t.Fatalf("scan = %d %v, want one scan of /w", e.wsDirs.ScanCalls, e.wsDirs.ScanRoots)
+	}
+	if !e.wsRepo.ImportedFlag {
+		t.Error("取り込み済みになっていない")
+	}
+	got, err := e.s.Settings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.Ready || !slices.Equal(got.RepoRoots, []string{"/src", "/ghq"}) || got.WorkspaceRoot != "/w" {
+		t.Errorf("settings = %+v, want the saved locations", got)
+	}
+}
+
+func TestCheckLocation(t *testing.T) {
+	s, _ := newService(t, nil, nil, nil)
+	tests := []struct {
+		path string
+		want LocationView
+	}{
+		{"/src", LocationView{Exists: true, Repos: 2}},
+		{"/nowhere", LocationView{Exists: false, Repos: 0}},
+	}
+	for _, tt := range tests {
+		got, err := s.CheckLocation(tt.path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != tt.want {
+			t.Errorf("CheckLocation(%q) = %+v, want %+v", tt.path, got, tt.want)
+		}
+	}
+	for _, bad := range []string{"", "src"} {
+		if _, err := s.CheckLocation(bad); !errors.Is(err, domain.ErrValidation) {
+			t.Errorf("CheckLocation(%q) err = %v, want ErrValidation", bad, err)
+		}
+	}
+}
+
+// エージェントの Repo は置き場所からの見出し、RepoPath は本体の絶対パス
+func TestServiceTreeUsesLabel(t *testing.T) {
+	tk, _ := soloTask()
+	alpha := workspace.Open(tk.Workspace, must(fspath.NewAbs("/ws/alpha")), nil)
+	s, _ := newService(t, []workspace.Workspace{alpha}, []task.Task{tk}, nil)
+	got, err := s.Tree()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ag := got[0].Tasks[0].Agents[0]
+	if want := filepath.Join("ghq", "github.com", "kukv", "tsumugi"); ag.Repo != want || ag.RepoPath != "/ghq/github.com/kukv/tsumugi" {
+		t.Errorf("agent = %+v, want Repo %q", ag, want)
 	}
 }
 
