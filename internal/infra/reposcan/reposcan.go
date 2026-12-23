@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -44,6 +45,12 @@ func (Scanner) Scan(ctx context.Context, roots []fspath.Abs, skip fspath.Abs) ([
 				return err
 			}
 			ok, err := hasOrigin(ctx, dir)
+			// git が失敗で終わった(.git/config が壊れているなど)ものは、その 1 件だけ飛ばす
+			var exit *exec.ExitError
+			if errors.As(err, &exit) {
+				slog.Warn("リポジトリを読めないため飛ばします", "dir", dir.String(), "error", err)
+				return nil
+			}
 			if err != nil {
 				return err
 			}
@@ -129,8 +136,9 @@ func walk(ctx context.Context, root fspath.Abs, skip string, visit func(path str
 }
 
 // hasOrigin は dir のリポジトリに origin の URL があるかを返す。
+// --git-dir を指定して、.git が壊れていても親のリポジトリを探しに行かないようにする。
 func hasOrigin(ctx context.Context, dir fspath.Abs) (bool, error) {
-	cmd := exec.CommandContext(ctx, "git", "-C", dir.String(), "config", "--get", "remote.origin.url") //nolint:gosec // 引数は固定のサブコマンドと値オブジェクト
+	cmd := exec.CommandContext(ctx, "git", "--git-dir", dir.Join(".git").String(), "config", "--get", "remote.origin.url") //nolint:gosec // 引数は固定のサブコマンドと値オブジェクト
 	out, err := cmd.Output()
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return false, ctxErr
@@ -144,7 +152,7 @@ func hasOrigin(ctx context.Context, dir fspath.Abs) (bool, error) {
 		if exit != nil {
 			stderr = exit.Stderr
 		}
-		return false, fmt.Errorf("git -C %s config --get remote.origin.url: %w: %s", dir, err, strings.TrimSpace(string(stderr)))
+		return false, fmt.Errorf("git --git-dir %s config --get remote.origin.url: %w: %s", dir.Join(".git"), err, strings.TrimSpace(string(stderr)))
 	default:
 		return strings.TrimSpace(string(out)) != "", nil
 	}

@@ -231,3 +231,34 @@ func TestCount(t *testing.T) {
 		}
 	}
 }
+
+func TestScanSkipsRepoGitCannotRead(t *testing.T) {
+	root := newRoot(t)
+	initRepo(t, filepath.Join(root, "a"))
+	broken := filepath.Join(root, "b")
+	initRepo(t, broken)
+	if err := os.WriteFile(filepath.Join(broken, ".git", "config"), []byte("[broken"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	initRepo(t, filepath.Join(root, "c"))
+
+	got := scan(t, fspath.Abs{}, root)
+
+	wantDirs(t, got, filepath.Join(root, "a"), filepath.Join(root, "c"))
+}
+
+func TestScanDoesNotReadOuterRepoOrigin(t *testing.T) {
+	outer := newRoot(t)
+	initRepo(t, outer)
+	root := filepath.Join(outer, "root")
+	if err := os.MkdirAll(filepath.Join(root, "empty", ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	got := scan(t, fspath.Abs{}, root)
+
+	wantDirs(t, got, filepath.Join(root, "empty"))
+	if got[0].Problem != repo.ProblemNoOrigin {
+		t.Fatalf("problem = %q, want %q", got[0].Problem, repo.ProblemNoOrigin)
+	}
+}
