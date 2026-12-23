@@ -47,7 +47,7 @@ func (e *entry) submit(p Process, ev timeline.Event) error {
 }
 
 // restartLost は、セッションの記録が消えていて終わったエージェントを、新しいセッションで始め直す。
-// 閉じている途中、ターミナルで操作中、アプリの終了中なら起こさない(溜めた分は、次に起動したときに流れる)。
+// 閉じている途中、アプリの終了中なら起こさない(溜めた分は、次に起動したときに流れる)。
 func (m *Manager) restartLost(ctx context.Context, id agent.ID, e *entry) {
 	e.op.Lock()
 	defer e.op.Unlock()
@@ -56,7 +56,7 @@ func (m *Manager) restartLost(ctx context.Context, id agent.ID, e *entry) {
 		return
 	}
 	err := m.requeueLost(ctx, id, e)
-	if err == nil && e.currentStatus().CanSend() && !m.isClosing() {
+	if err == nil && !m.isClosing() {
 		_, err = m.startAndFlush(ctx, id, e)
 	}
 	if err == nil || errors.Is(err, domain.ErrNotFound) { // ErrNotFound は、そのあいだにタスクが閉じられたとき

@@ -27,7 +27,6 @@ import (
 	"github.com/kukv/tsumugi/internal/desktop"
 	"github.com/kukv/tsumugi/internal/domain/agent"
 	"github.com/kukv/tsumugi/internal/domain/fspath"
-	"github.com/kukv/tsumugi/internal/domain/settings"
 	"github.com/kukv/tsumugi/internal/domain/task"
 	"github.com/kukv/tsumugi/internal/hook"
 	"github.com/kukv/tsumugi/internal/infra/claude"
@@ -65,7 +64,6 @@ var (
 	_ apptask.Stopper            = (*session.Manager)(nil)
 	_ apptask.StatusReader       = (*session.Manager)(nil)
 	_ session.Adapter            = (*claude.Adapter)(nil)
-	_ session.Terminal           = terminal.CommandTerminal{}
 	_ app.Publisher              = (*desktop.Publisher)(nil)
 	_ app.Publisher              = (*attention.Watcher)(nil)
 	_ attention.Tasks            = (*filestore.TaskRepository)(nil)
@@ -177,27 +175,11 @@ func run() error {
 		Outbox:    store.Outbox(),
 		Publisher: app.Publishers{publisher, watcher},
 		Commands:  store.Commands(),
-		Terminal: terminal.CommandTerminal{
-			ScriptDir: support.Join("run"),
-			Command: func(ctx context.Context) (settings.TerminalCommand, error) {
-				st, err := settingsService.Get(ctx)
-				if err != nil {
-					return settings.TerminalCommand{}, err
-				}
-				return st.Terminal, nil
-			},
-		},
 		Spec: func(t task.Task, a agent.Agent) session.StartOptions {
 			return desktop.Spec(t, a, pluginDir, socket, self)
 		},
 		Now: time.Now,
 	})
-	// 前の起動でターミナルに開いたままのエージェントに、アプリからも送ってしまわないよう、最初に戻す
-	if ts, err := store.Tasks().List(ctx); err != nil {
-		warnings = append(warnings, "ターミナルで開いたままのエージェントを確かめられません: "+err.Error())
-	} else {
-		sessions.Restore(ts)
-	}
 	workspaceService := appworkspace.NewService(store.Workspaces(), dirs, reposcan.Scanner{}, store.Settings(), store.Tasks())
 	taskService := apptask.NewService(apptask.Deps{
 		Tasks:      store.Tasks(),

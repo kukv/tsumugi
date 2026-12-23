@@ -8,10 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/kukv/tsumugi/internal/app/session"
-	"github.com/kukv/tsumugi/internal/domain"
 	"github.com/kukv/tsumugi/internal/domain/agent"
-	"github.com/kukv/tsumugi/internal/domain/task"
 	"github.com/kukv/tsumugi/internal/domain/timeline"
 )
 
@@ -99,21 +96,6 @@ func TestLostSessionWhileShuttingDownKeepsQueue(t *testing.T) {
 	}
 }
 
-// ターミナルで開く途中で消えていると分かったら、開かずに、溜めた分を新しいセッションで流す。
-func TestOpenInTerminalFindsLostSession(t *testing.T) {
-	e := newEnv(t, "gone")
-	e.send(t, "hello")
-	e.cli.Last().Emit(timeline.Event{Kind: timeline.KindSessionLost, At: now})
-	if err := e.m.OpenInTerminal(context.Background(), e.id); !errors.Is(err, domain.ErrConflict) {
-		t.Fatalf("err = %v", err)
-	}
-	if n := len(e.term.Opens()); n != 0 {
-		t.Fatalf("opens = %d", n)
-	}
-	e.waitStarts(t, 2)
-	waitFor(t, "resent", func() bool { return len(e.cli.Last().Sent()) == 2 })
-}
-
 // 起動できなかったメッセージは会話に残さない(入力欄に残るので、送り直すと 2 つ並ぶ)。
 func TestSendDoesNotRecordWhenStartFails(t *testing.T) {
 	e := newEnv(t, "s1")
@@ -129,38 +111,5 @@ func TestSendDoesNotRecordWhenStartFails(t *testing.T) {
 	e.send(t, "hello")
 	if evs := e.events(t); len(evs) != 1 {
 		t.Fatalf("saved = %+v", evs)
-	}
-}
-
-// ターミナルで開いたままアプリを起動し直しても、ターミナルで操作中のまま。戻したら忘れる。
-func TestTerminalSurvivesRestart(t *testing.T) {
-	e := newEnv(t, "s1")
-	if err := e.m.OpenInTerminal(context.Background(), e.id); err != nil {
-		t.Fatal(err)
-	}
-	r := newEnvWith(t, must(e.store.FindByAgent(context.Background(), e.id)))
-	r.m.Restore([]task.Task{must(r.store.FindByAgent(context.Background(), r.id))})
-	if st := r.m.Status(r.id); !st.IsTerminal() {
-		t.Fatalf("status = %s", st)
-	}
-	if err := r.m.Send(context.Background(), r.id, "x"); !errors.Is(err, session.ErrInTerminal) {
-		t.Fatalf("err = %v", err)
-	}
-	if err := r.m.ReturnFromTerminal(context.Background(), r.id); err != nil {
-		t.Fatal(err)
-	}
-	if r.saved(t).InTerminal || !r.m.Status(r.id).IsStopped() {
-		t.Fatalf("saved = %v, status = %s", r.saved(t).InTerminal, r.m.Status(r.id))
-	}
-}
-
-func TestOpenInTerminalFailureIsForgotten(t *testing.T) {
-	e := newEnv(t, "s1")
-	e.term.Err = errors.New("boom")
-	if err := e.m.OpenInTerminal(context.Background(), e.id); err == nil {
-		t.Fatal("want error")
-	}
-	if e.saved(t).InTerminal {
-		t.Fatal("開けなかったのに、ターミナルで操作中として残っている")
 	}
 }

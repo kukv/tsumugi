@@ -80,7 +80,6 @@ func TestMarshalErrorMessagesAreJapanese(t *testing.T) {
 	}{
 		{"ブランチ名", branchErr, `入力が正しくありません: ブランチ名 "a..b" は使えません（「..」を含んでいます）`},
 		{"ターミナルのコマンド", terminalErr, `入力が正しくありません: ターミナルのコマンドには {script} を入れてください: "open -a Terminal"`},
-		{"ターミナルで操作中", apptask.ErrAgentInTerminal, "いまの状態ではできません: ターミナルで操作中のエージェントがあるため閉じられません"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

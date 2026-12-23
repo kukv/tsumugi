@@ -19,10 +19,10 @@ func fromEvent(from, text string) timeline.Event {
 	return timeline.Event{Kind: timeline.KindMessage, At: now, Role: timeline.RoleUser, From: from, Text: text}
 }
 
-// deliver は ev を届ける。ターミナルで操作中で溜めただけ(ErrQueuedInTerminal)も、受け付けたので成功とみなす。
+// deliver は ev を届ける。
 func (e *env) deliver(t *testing.T, ev timeline.Event) {
 	t.Helper()
-	if err := e.m.Deliver(context.Background(), e.id, ev); err != nil && !errors.Is(err, session.ErrQueuedInTerminal) {
+	if err := e.m.Deliver(context.Background(), e.id, ev); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -50,51 +50,6 @@ func TestDeliverStartsStoppedAgent(t *testing.T) {
 	evs := e.events(t)
 	if len(evs) != 1 || evs[0].From != "orchestrator" || evs[0].Text != "本文" || !evs[0].Role.IsUser() {
 		t.Fatalf("saved = %+v", evs)
-	}
-	if q := e.queued(t); len(q) != 0 {
-		t.Fatalf("queued = %+v", q)
-	}
-	if st := e.m.Status(e.id); !st.IsWorking() {
-		t.Fatalf("status = %s", st)
-	}
-}
-
-func TestDeliverQueuesWhileInTerminal(t *testing.T) {
-	e := newEnv(t, "s1")
-	if err := e.m.OpenInTerminal(context.Background(), e.id); err != nil {
-		t.Fatal(err)
-	}
-	// 溜めただけなので、送り手に溜めたことを伝える(受け付けてあるので、ErrQueued としても見える)
-	for _, text := range []string{"一つ目", "二つ目"} {
-		err := e.m.Deliver(context.Background(), e.id, fromEvent("orchestrator", text))
-		if !errors.Is(err, session.ErrQueuedInTerminal) || !errors.Is(err, session.ErrQueued) {
-			t.Fatalf("%s: err = %v", text, err)
-		}
-	}
-
-	if n := len(e.cli.Starts()); n != 0 {
-		t.Fatalf("starts = %d", n)
-	}
-	if q := e.queued(t); len(q) != 2 || q[0].Text != "一つ目" || q[1].Text != "二つ目" {
-		t.Fatalf("queued = %+v", q)
-	}
-	if evs := e.events(t); len(evs) != 2 {
-		t.Fatalf("saved = %+v", evs)
-	}
-	if st := e.m.Status(e.id); !st.IsTerminal() {
-		t.Fatalf("status = %s", st)
-	}
-
-	if err := e.m.ReturnFromTerminal(context.Background(), e.id); err != nil {
-		t.Fatal(err)
-	}
-	starts := e.cli.Starts()
-	if len(starts) != 1 || starts[0].Resume.String() != "s1" {
-		t.Fatalf("starts = %+v", starts)
-	}
-	want := []string{"［orchestrator より］一つ目", "［orchestrator より］二つ目"}
-	if got := e.cli.Last().Sent(); !slices.Equal(got, want) {
-		t.Fatalf("sent = %v", got)
 	}
 	if q := e.queued(t); len(q) != 0 {
 		t.Fatalf("queued = %+v", q)
@@ -198,22 +153,6 @@ func TestDeliverWhileWaitingKeepsWaiting(t *testing.T) {
 	}
 }
 
-func TestRetiredRefusesOpenInTerminal(t *testing.T) {
-	e := newEnv(t, "s1")
-	if err := e.m.Retire(context.Background(), e.id); err != nil {
-		t.Fatal(err)
-	}
-	if err := e.m.OpenInTerminal(context.Background(), e.id); !errors.Is(err, domain.ErrConflict) {
-		t.Fatalf("err = %v", err)
-	}
-	if opens := e.term.Opens(); len(opens) != 0 {
-		t.Fatalf("opens = %+v", opens)
-	}
-	if st := e.m.Status(e.id); !st.IsStopped() {
-		t.Fatalf("status = %s", st)
-	}
-}
-
 func TestRetiredRefusesDeliver(t *testing.T) {
 	e := newEnv(t, "s1")
 	e.send(t, "hello")
@@ -252,30 +191,6 @@ func TestRetiredRefusesDeliver(t *testing.T) {
 	}
 	if got := e.cli.Last().Sent(); !slices.Equal(got, []string{"［orchestrator より］戻った"}) {
 		t.Fatalf("sent = %v", got)
-	}
-}
-
-func TestReturnFromTerminalKeepsRetiredStopped(t *testing.T) {
-	e := newEnv(t, "s1")
-	if err := e.m.OpenInTerminal(context.Background(), e.id); err != nil {
-		t.Fatal(err)
-	}
-	e.deliver(t, fromEvent("orchestrator", "溜まった"))
-	if err := e.m.Retire(context.Background(), e.id); err != nil {
-		t.Fatal(err)
-	}
-
-	if err := e.m.ReturnFromTerminal(context.Background(), e.id); err != nil {
-		t.Fatal(err)
-	}
-	if n := len(e.cli.Starts()); n != 0 {
-		t.Fatalf("starts = %d", n)
-	}
-	if st := e.m.Status(e.id); !st.IsStopped() {
-		t.Fatalf("status = %s", st)
-	}
-	if q := e.queued(t); len(q) != 1 {
-		t.Fatalf("queued = %+v", q)
 	}
 }
 

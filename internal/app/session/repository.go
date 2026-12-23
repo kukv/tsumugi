@@ -28,7 +28,7 @@ type TimelineRepository interface {
 	Delete(ctx context.Context, id agent.ID) error
 }
 
-// Outbox はターミナルで操作中などで、まだ CLI に流していないメッセージの溜め置き。実装は infra/filestore に置く。
+// Outbox は、まだ CLI に流していないメッセージの溜め置き。実装は infra/filestore に置く。
 type Outbox interface {
 	// Push は id の溜め置きの末尾に ev を積む。
 	Push(ctx context.Context, id agent.ID, ev timeline.Event) error

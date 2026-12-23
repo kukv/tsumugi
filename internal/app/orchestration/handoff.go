@@ -73,7 +73,7 @@ func (s *Service) Handoff(ctx context.Context, t task.Task, firstMessage string)
 }
 
 // notify は今のエージェント a に昇格を知らせる。停止中なら起こさずに溜め、そうでなければ流す
-// (作業中ならそのターンの中で受け取られ、ターミナルで操作中なら溜めて「アプリに戻す」で流れる)。
+// (作業中ならそのターンの中で受け取られる)。
 // 届けられなくてもログに残すだけにする(オーケストレーターからの ws_msg には「［orchestrator より］」が付くので、相手は分かる)。
 func (s *Service) notify(ctx context.Context, a agent.Agent, st agent.Status) {
 	send := s.d.Sessions.Deliver

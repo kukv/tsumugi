@@ -47,7 +47,6 @@ type env struct {
 	tl    *sessiontest.Timeline
 	box   *sessiontest.Outbox
 	rec   *apptest.Recorder
-	term  *sessiontest.Terminal
 	cmds  *sessiontest.CommandStore
 	id    agent.ID
 	a     agent.Agent
@@ -85,7 +84,6 @@ func newEnvWith(t *testing.T, tk task.Task) *env {
 		tl:    sessiontest.NewTimeline(),
 		box:   sessiontest.NewOutbox(),
 		rec:   &apptest.Recorder{},
-		term:  &sessiontest.Terminal{},
 		cmds:  sessiontest.NewCommandStore(),
 		id:    tk.Agents[0].ID,
 		a:     tk.Agents[0],
@@ -96,7 +94,6 @@ func newEnvWith(t *testing.T, tk task.Task) *env {
 		Timeline:  e.tl,
 		Outbox:    e.box,
 		Publisher: e.rec,
-		Terminal:  e.term,
 		Commands:  e.cmds,
 		Spec: func(_ task.Task, a agent.Agent) session.StartOptions {
 			return session.StartOptions{Cwd: a.Worktree, SystemPrompt: "role", Env: specEnv}
@@ -630,78 +627,6 @@ func TestTurnEndGoesIdle(t *testing.T) {
 	e.waitStatus(t, agent.StatusIdle)
 }
 
-func TestOpenInTerminal(t *testing.T) {
-	e := newEnv(t, "s1")
-	e.send(t, "hello")
-	p := e.cli.Last()
-
-	if err := e.m.OpenInTerminal(context.Background(), e.id); err != nil {
-		t.Fatal(err)
-	}
-	if n := p.Stops(); n != 1 {
-		t.Fatalf("stops = %d", n)
-	}
-	if st := e.m.Status(e.id); !st.IsTerminal() {
-		t.Fatalf("status = %s", st)
-	}
-	opens := e.term.Opens()
-	wantArgv := e.cli.TerminalArgv(session.StartOptions{Cwd: e.a.Worktree, Resume: must(agent.NewSessionID("s1"))})
-	if len(opens) != 1 || opens[0].Dir != e.a.Worktree || !slices.Equal(opens[0].Env, specEnv) || !slices.Equal(opens[0].Argv, wantArgv) {
-		t.Fatalf("opens = %+v", opens)
-	}
-
-	err := e.m.Send(context.Background(), e.id, "from app")
-	if !errors.Is(err, session.ErrInTerminal) || !errors.Is(err, domain.ErrConflict) {
-		t.Fatalf("send in terminal: err = %v", err)
-	}
-	if n := len(e.cli.Starts()); n != 1 {
-		t.Fatalf("starts = %d", n)
-	}
-
-	if err := e.m.ReturnFromTerminal(context.Background(), e.id); err != nil {
-		t.Fatal(err)
-	}
-	if st := e.m.Status(e.id); !st.IsStopped() {
-		t.Fatalf("status = %s", st)
-	}
-	e.send(t, "back")
-	starts := e.cli.Starts()
-	if len(starts) != 2 || starts[1].Resume.String() != "s1" {
-		t.Fatalf("starts = %+v", starts)
-	}
-}
-
-func TestOpenInTerminalWithoutSession(t *testing.T) {
-	e := newEnv(t, "")
-	e.send(t, "hello")
-	p := e.cli.Last()
-
-	err := e.m.OpenInTerminal(context.Background(), e.id)
-	if !errors.Is(err, domain.ErrConflict) {
-		t.Fatalf("err = %v", err)
-	}
-	if p.Stops() != 0 || len(e.term.Opens()) != 0 {
-		t.Fatalf("stops=%d opens=%+v", p.Stops(), e.term.Opens())
-	}
-	if st := e.m.Status(e.id); !st.IsWorking() {
-		t.Fatalf("status = %s", st)
-	}
-}
-
-func TestOpenInTerminalOpenFails(t *testing.T) {
-	e := newEnv(t, "s1")
-	e.term.Err = errors.New("boom")
-	err := e.m.OpenInTerminal(context.Background(), e.id)
-	if err == nil {
-		t.Fatal("want error")
-	}
-	if st := e.m.Status(e.id); !st.IsStopped() {
-		t.Fatalf("status = %s", st)
-	}
-	// stopped に戻っているので、アプリから送れる
-	e.send(t, "hello")
-}
-
 func TestSendDoesNotStartWhenPrepareFails(t *testing.T) {
 	e := newEnv(t, "")
 	refused := fmt.Errorf("%w: フックが働くことを確かめられないため、エージェントを起動しません: x", domain.ErrConflict)
@@ -730,29 +655,6 @@ func TestStartUsesPreparedOptions(t *testing.T) {
 	want := append(slices.Clone(specEnv), "PREPARED=1")
 	if len(starts) != 1 || !slices.Equal(starts[0].Env, want) {
 		t.Fatalf("starts = %+v, want env %v", starts, want)
-	}
-}
-
-func TestOpenInTerminalDoesNotOpenWhenPrepareFails(t *testing.T) {
-	e := newEnv(t, "s1")
-	refused := fmt.Errorf("%w: Git Bash が見つかりません", domain.ErrConflict)
-	e.cli.FailPrepare(refused)
-
-	if err := e.m.OpenInTerminal(context.Background(), e.id); !errors.Is(err, refused) {
-		t.Fatalf("err = %v, want %v", err, refused)
-	}
-	if opens := e.term.Opens(); len(opens) != 0 {
-		t.Fatalf("opens = %+v", opens)
-	}
-	tk, err := e.store.FindByAgent(context.Background(), e.id)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if a, err := tk.Agent(e.id); err != nil || a.InTerminal {
-		t.Fatalf("agent = %+v, err = %v: ターミナルで操作中を保存しないはず", a, err)
-	}
-	if st := e.m.Status(e.id); !st.IsStopped() {
-		t.Fatalf("status = %s", st)
 	}
 }
 

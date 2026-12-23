@@ -14,7 +14,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/kukv/tsumugi/internal/app/session"
 	"github.com/kukv/tsumugi/internal/domain"
 	"github.com/kukv/tsumugi/internal/domain/fspath"
 	"github.com/kukv/tsumugi/internal/domain/settings"
@@ -39,8 +38,6 @@ type CommandTerminal struct {
 	ScriptDir fspath.Abs
 	Command   func(ctx context.Context) (settings.TerminalCommand, error) // 開くたびに今の設定を読む
 }
-
-var _ session.Terminal = CommandTerminal{}
 
 // Open はスクリプトを書き、設定のコマンドを実行する。コマンドが終わるまでは待つが、
 // ターミナルのセッションが終わるまでは待たない。

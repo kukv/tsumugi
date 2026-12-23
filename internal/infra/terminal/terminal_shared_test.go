@@ -11,14 +11,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/kukv/tsumugi/internal/app/session"
 	"github.com/kukv/tsumugi/internal/domain"
 	"github.com/kukv/tsumugi/internal/domain/fspath"
 	"github.com/kukv/tsumugi/internal/domain/settings"
 	"github.com/kukv/tsumugi/internal/infra/terminal"
 )
-
-var _ session.Terminal = terminal.CommandTerminal{}
 
 func abs(t *testing.T, p string) fspath.Abs {
 	t.Helper()
