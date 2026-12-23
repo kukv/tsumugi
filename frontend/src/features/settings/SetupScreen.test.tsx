@@ -110,6 +110,19 @@ test("ワークスペースの置き場所は打つたびには調べず、欄�
   await waitFor(() => expect(checkLocation.mock.calls.map(([p]) => p)).toEqual([ghq, workspaces, `${workspaces}2`]));
 });
 
+test("ワークスペースの置き場所の中にリポジトリがあれば、別のフォルダにするよう出し、始められない", async () => {
+  // リポジトリの置き場所と同じフォルダを選んだ
+  const { api } = setupApi([ghq, ghq]);
+  const { user, setup } = await start(api);
+
+  await user.click(setup.getByRole("button", { name: "置き場所を足す" }));
+  expect(await within(rootRow(setup, ghq)).findByText("4 個")).toBeTruthy();
+  await user.click(setup.getByRole("button", { name: "ワークスペースの置き場所を選ぶ" }));
+
+  expect(await setup.findByText("この中にリポジトリがあります。ワークスペースは別のフォルダにしてください")).toBeTruthy();
+  expect(startButton(setup)).toHaveProperty("disabled", true);
+});
+
 test("ghq root が分かれば候補として 1 押しで足せる", async () => {
   const { api } = setupApi([], { suggestedRepoRoot: async () => ghq });
   const { user, setup } = await start(api);

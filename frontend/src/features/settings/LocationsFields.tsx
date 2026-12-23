@@ -27,13 +27,14 @@ function useWorkspaceRootCheck(workspaceRoot: string) {
   return useQuery({ ...locationQuery(api, path), enabled: path !== "" });
 }
 
-// 置き場所が決まって始められるか(「始める」「保存」を押せるか)。調べ終えた値で決める。使い勝手のための即時チェックで、判定の正本は Go の検証。
-// 全部の置き場所を合わせて 1 つもリポジトリが無ければ始められない
+// 置き場所が決まって始められるか(「始める」「保存」を押せるか)。調べ終えた値で決める。
+// パスの形は Go でも検証するが、リポジトリの数はこの画面だけで確かめる(Go は見ない)。
+// 全部の置き場所を合わせて 1 つもリポジトリが無いか、ワークスペースの置き場所の中にリポジトリがあれば始められない
 export function useLocationsReady(value: Locations): boolean {
   const roots = useRepoRootChecks(value.repoRoots);
   const workspace = useWorkspaceRootCheck(value.workspaceRoot);
   const repos = roots.reduce((n, check) => n + (check.data?.repos ?? 0), 0);
-  return workspace.isSuccess && roots.every((check) => check.isSuccess) && repos > 0;
+  return workspace.isSuccess && workspace.data.repos === 0 && roots.every((check) => check.isSuccess) && repos > 0;
 }
 
 // 置き場所の行の右に出す、見つかったリポジトリの数
@@ -96,6 +97,9 @@ export function LocationsFields({ value, onChange, suggestion = "", createNote, 
   if (draft !== null) workspaceNote = {};
   else if (workspace.isError) workspaceNote = { error: errorMessage(workspace.error) };
   else if (workspace.data && !workspace.data.exists) workspaceNote = { hint: `フォルダがありません。${createNote}` };
+  // リポジトリの中をワークスペースの置き場所にすると、リポジトリがワークスペースとして取り込まれてしまう
+  else if (workspace.data && workspace.data.repos > 0)
+    workspaceNote = { error: "この中にリポジトリがあります。ワークスペースは別のフォルダにしてください" };
 
   return (
     <div className="flex flex-col gap-5">
