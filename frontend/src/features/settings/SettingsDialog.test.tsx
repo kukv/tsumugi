@@ -87,6 +87,8 @@ test("何も変えずに保存すると、何も保存せずに閉じる", async
   const onOpenChange = vi.fn();
   renderWithApi(<SettingsDialog open onOpenChange={onOpenChange} />, { api: fakeApi({ saveLocations }) });
   const dialog = await screen.findByRole("dialog", { name: "設定" });
+  // 読み込み中は「保存」が押せないので、中身が出てから押す
+  await within(dialog).findByRole("list", { name: "リポジトリの置き場所" });
   await user.click(within(dialog).getByRole("button", { name: "保存" }));
   await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
   expect(saveLocations).not.toHaveBeenCalled();
