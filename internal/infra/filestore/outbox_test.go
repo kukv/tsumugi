@@ -96,3 +96,26 @@ func TestOutboxKeepsAppSender(t *testing.T) {
 		t.Fatalf("got %+v\nwant %+v", got, want)
 	}
 }
+
+func TestOutboxPrepend(t *testing.T) {
+	ctx := context.Background()
+	dir := abs(t, t.TempDir())
+	id := agent.NewID()
+	ev := func(text string) timeline.Event {
+		return timeline.Event{Kind: timeline.KindMessage, At: time.Date(2026, 12, 21, 1, 2, 3, 0, time.UTC), Role: timeline.RoleUser, Text: text}
+	}
+	s := open(t, dir)
+	if err := s.Outbox().Push(ctx, id, ev("三")); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Outbox().Prepend(ctx, id, []timeline.Event{ev("一"), ev("二")}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := open(t, dir).Outbox().List(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []timeline.Event{ev("一"), ev("二"), ev("三")}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %+v\nwant %+v", got, want)
+	}
+}

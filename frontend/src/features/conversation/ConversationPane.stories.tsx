@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { createRef } from "react";
 import { failing, pending } from "../../testing/fakeApi";
-import { sampleAgent, sampleNoticeTimeline, sampleOrchestrator, sampleTeamAgent } from "../../testing/samples";
+import { sampleAgent, sampleNoticeTimeline, sampleOrchestrator, sampleRestartedTimeline, sampleTeamAgent } from "../../testing/samples";
 import { withApi } from "../../testing/StoryProviders";
 import { ConversationPane } from "./ConversationPane";
 import { createDrafts } from "./drafts";
@@ -40,6 +40,10 @@ export const オーケストレーターのいるタスクのエージェント:
 // アプリからの知らせ(オーケストレーターが付いた)は、吹き出しでなく案内で出る
 export const アプリからの知らせ: Story = {
   decorators: [withApi({ timeline: async () => sampleNoticeTimeline })],
+};
+
+export const 会話を始め直した: Story = {
+  decorators: [withApi({ timeline: async () => sampleRestartedTimeline })],
 };
 
 export const 空: Story = {

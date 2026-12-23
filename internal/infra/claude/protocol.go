@@ -76,7 +76,14 @@ type resultLine struct {
 	SessionID string `json:"session_id"`
 	IsError   bool   `json:"is_error"`
 	Result    string `json:"result"`
+	// Errors は、始まる前に失敗したときなど、Result の無いエラーの理由。
+	Errors []string `json:"errors"`
+	// StartupFailure は、始められなかったときの理由の種類。
+	StartupFailure string `json:"startup_failure_reason"`
 }
+
+// resumeNotFound は --resume で渡したセッションの記録が無いこと(Claude Code は古い記録を消す)。
+const resumeNotFound = "resume_target_not_found"
 
 type messageLine struct {
 	Message json.RawMessage `json:"message"`
@@ -138,7 +145,14 @@ func ParseLine(raw []byte) ([]timeline.Event, error) {
 	case "result":
 		var l resultLine
 		_ = json.Unmarshal(raw, &l)
-		return []timeline.Event{{Kind: timeline.KindTurnEnd, At: at, SessionID: l.SessionID, IsError: l.IsError, Text: l.Result}}, nil
+		if l.StartupFailure == resumeNotFound {
+			return []timeline.Event{{Kind: timeline.KindSessionLost, At: at}}, nil
+		}
+		text := l.Result
+		if text == "" && l.IsError {
+			text = strings.Join(l.Errors, "\n")
+		}
+		return []timeline.Event{{Kind: timeline.KindTurnEnd, At: at, SessionID: l.SessionID, IsError: l.IsError, Text: text}}, nil
 	case "control_request":
 		var l controlLine
 		_ = json.Unmarshal(raw, &l)

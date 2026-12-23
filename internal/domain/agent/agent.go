@@ -137,6 +137,8 @@ type Agent struct {
 	Base     branch.Name // デフォルトブランチ
 
 	session SessionID
+	// InTerminal は、利用者がターミナルで開いたままか。アプリを起動し直しても、同じセッションを二重に動かさないために残す。
+	InTerminal bool
 }
 
 func New(id ID, name Name, r repo.Path, repoDir, worktree fspath.Abs, br, base branch.Name) Agent {
@@ -159,5 +161,11 @@ func (a Agent) Session() (SessionID, bool) {
 // WithSession はセッション ID を持つコピーを返す。元の値は変えない。
 func (a Agent) WithSession(s SessionID) Agent {
 	a.session = s
+	return a
+}
+
+// WithTerminal は、ターミナルで開いているかを in にしたコピーを返す。
+func (a Agent) WithTerminal(in bool) Agent {
+	a.InTerminal = in
 	return a
 }

@@ -32,6 +32,8 @@ type TimelineRepository interface {
 type Outbox interface {
 	// Push は id の溜め置きの末尾に ev を積む。
 	Push(ctx context.Context, id agent.ID, ev timeline.Event) error
+	// Prepend は id の溜め置きの先頭に、evs を並びのまま積む。
+	Prepend(ctx context.Context, id agent.ID, evs []timeline.Event) error
 	// List は id の溜め置きを古い順に返す。無ければ空。
 	List(ctx context.Context, id agent.ID) ([]timeline.Event, error)
 	// Drop は id の溜め置きを先頭から n 件消す。

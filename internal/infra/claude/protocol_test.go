@@ -363,3 +363,19 @@ func TestParseLineIgnoresInitializeResponse(t *testing.T) {
 		t.Fatalf("initialize の返事はタイムラインに載せない: %+v", evs)
 	}
 }
+
+// 消えたセッションを --resume したときの出力(Claude Code 2.1.356)。
+func TestParseLineSessionLost(t *testing.T) {
+	evs := parse(t, `{"type":"result","subtype":"error_during_execution","is_error":true,"session_id":"s9","errors":["No conversation found with session ID: s9"],"startup_failure_reason":"resume_target_not_found"}`)
+	if len(evs) != 1 || !evs[0].Kind.IsSessionLost() {
+		t.Fatalf("evs = %+v", evs)
+	}
+}
+
+// result の無いエラーは、errors を理由にする(空のエラーを画面に出さない)。
+func TestParseLineResultErrors(t *testing.T) {
+	evs := parse(t, `{"type":"result","subtype":"error_during_execution","is_error":true,"errors":["a","b"]}`)
+	if len(evs) != 1 || !evs[0].Kind.IsTurnEnd() || !evs[0].IsError || evs[0].Text != "a\nb" {
+		t.Fatalf("evs = %+v", evs)
+	}
+}

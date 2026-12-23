@@ -5,7 +5,7 @@ import { cx } from "../../ui/cx";
 import { ErrorState } from "../../ui/ErrorState";
 import { Message } from "../../ui/Message";
 import { Spinner } from "../../ui/Spinner";
-import { agentLabel, appSender, displayName, orchestratorName } from "../workspace/agentStatus";
+import { agentLabel, appSender, appToUserSender, displayName, orchestratorName } from "../workspace/agentStatus";
 import { Composer } from "./Composer";
 import { type Drafts, useDraft } from "./drafts";
 import { Markdown } from "./Markdown";
@@ -218,6 +218,13 @@ function TimelineItem({ agent, item, focusRef }: { agent: AgentView; item: ItemV
               <p className="mb-1 font-semibold">アプリからエージェントへの知らせ</p>
               <Markdown source={item.text} />
             </Banner>
+          </Inset>
+        );
+      }
+      if (item.role === "user" && item.from === appToUserSender) {
+        return (
+          <Inset>
+            <Banner tone="info">{item.text}</Banner>
           </Inset>
         );
       }
