@@ -12,6 +12,7 @@ import {
   sampleTeamAgent,
   sampleTimeline,
   sampleNoticeTimeline,
+  sampleRestartedTimeline,
 } from "../../testing/samples";
 import { ConversationPane } from "./ConversationPane";
 import { createDrafts } from "./drafts";
@@ -314,6 +315,15 @@ test("アプリからの知らせは吹き出しでなく案内にする", async
   expect(notice.closest("article")).toBeNull();
   expect(screen.queryByText("@tsumugi")).toBeNull();
   expect(notice.closest("div.ml-\\[38px\\]")).toBeTruthy();
+});
+
+test("会話を始め直した知らせは、エージェント宛ての見出しを付けずに案内にする", async () => {
+  renderWithApi(<Pane agent={sampleAgent} />, { api: fakeApi({ timeline: async () => sampleRestartedTimeline }) });
+
+  const notice = await screen.findByText(/新しい会話で続けます/);
+  expect(notice.closest("article")).toBeNull();
+  expect(screen.queryByText("アプリからエージェントへの知らせ")).toBeNull();
+  expect(screen.queryByText(/@tsumugi/)).toBeNull();
 });
 
 // sampleTimeline の返事待ちの確認(req_01)と、その後ろに続くメッセージ

@@ -192,11 +192,12 @@ func TestSendStartsWithResume(t *testing.T) {
 		t.Fatalf("saved = %+v", evs)
 	}
 	published := e.rec.Events()
-	if len(published) == 0 {
-		t.Fatal("nothing published")
+	if len(published) < 2 {
+		t.Fatalf("published = %+v", published)
 	}
-	if ev, ok := published[0].(app.AgentEventAppended); !ok || ev.Agent != e.id || ev.Event.Text != "hello" {
-		t.Fatalf("first published = %+v", published[0])
+	// 起動できてから会話に残す
+	if ev, ok := published[1].(app.AgentEventAppended); !ok || ev.Agent != e.id || ev.Event.Text != "hello" {
+		t.Fatalf("published[1] = %+v", published[1])
 	}
 	if st := e.m.Status(e.id); !st.IsWorking() {
 		t.Fatalf("status = %s", st)
@@ -699,7 +700,7 @@ func TestOpenInTerminalOpenFails(t *testing.T) {
 func TestPublishOrder(t *testing.T) {
 	e := newEnv(t, "")
 	e.send(t, "hello")
-	want := []string{"event:message", "status:starting", "status:working"}
+	want := []string{"status:starting", "event:message", "status:working"}
 	if got := describe(e.rec.Events()); !slices.Equal(got, want) {
 		t.Fatalf("published = %v, want %v", got, want)
 	}
