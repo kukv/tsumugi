@@ -24,7 +24,7 @@ paths:
 - 引数と戻り値は画面向けの型と `string` / `bool` / `int` / `[]string` にする。domain と app の型をバインディングに出さない。
 - エラーは `return ..., err` で返すだけ。`code` への変換は `MarshalError` に任せる。
 - メソッドは `ctx` を受けない。中で `context.Background()` を使ってよい。
-- `Settings()` / `SaveSettings` / `SaveLocations` は設定のメソッド。`SaveSettings` はターミナルのコマンドだけを保存する。`SaveLocations` はワークスペースの置き場所を作って置き場所を保存し、まだなら既存のワークスペースを取り込む。`SettingsView.Ready` が偽の間、画面は初回の設定画面だけを出す。取り込み(`workspacedir.Scan`)は `.git` のあるフォルダをワークスペースにせず、画面はワークスペースの置き場所の中にリポジトリがあれば「始める」「保存」を押せなくする(リポジトリの数は画面だけで確かめ、Go は見ない)。
+- `Settings()` / `SaveLocations` は設定のメソッド。`SaveLocations` はワークスペースの置き場所を作って置き場所を保存し、まだなら既存のワークスペースを取り込む。`SettingsView.Ready` が偽の間、画面は初回の設定画面だけを出す。取り込み(`workspacedir.Scan`)は `.git` のあるフォルダをワークスペースにせず、画面はワークスペースの置き場所の中にリポジトリがあれば「始める」「保存」を押せなくする(リポジトリの数は画面だけで確かめ、Go は見ない)。
 - `Repos()` は置き場所の下で見つかったリポジトリを、選べないものも理由(`Problem`)つきで返す。`Path`(本体の絶対パス)が `CreateTaskInput` に渡す値で、`Label` は置き場所からの見出し。置き場所が決まる前は `[]`。
 - `CheckLocation(path)` はフォルダがあるかとリポジトリの数を返す(無いフォルダはエラーにしない)。`SuggestedRepoRoot()` は置き場所の候補(`ghq root`。分からなければ空)、`PickFolder()` は OS のフォルダ選択で選んだ絶対パス(取り消したら空)を返す。
 - `AgentView.Repo` は置き場所からの見出し、`AgentView.RepoPath` は本体の絶対パス(リポを選ぶ画面と突き合わせる)。オーケストレーターはどちらも空。

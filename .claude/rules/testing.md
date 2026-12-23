@@ -12,10 +12,10 @@ tsumugi のテスト方針。**意味のあるテストだけを書く**。テ�
 
 ### 書くべきテスト
 
-- **値オブジェクトの検証**: 異常系と境界(空文字、`..` を含むブランチ名、絶対パスでないか、フォルダ名に使えない文字があるリポのパス、`{script}` を含まないターミナルのコマンド → `domain.ErrValidation`)。
+- **値オブジェクトの検証**: 異常系と境界(空文字、`..` を含むブランチ名、絶対パスでないか、フォルダ名に使えない文字があるリポのパス → `domain.ErrValidation`)。
 - **ビジネスロジック**:
-  - 判定(`Task.Blockers`、`Status.IsRunning` / `CanSend`、`guard.Decide`)
-  - 計算・組み立て(`task.Name` の `DirName`、`task.DirFor`、`timeline.Build`、`TerminalCommand.Expand`)
+  - 判定(`Task.Blockers`、`Status.IsRunning`、`guard.Decide`)
+  - 計算・組み立て(`task.Name` の `DirName`、`task.DirFor`、`timeline.Build`)
   - 状態遷移の規則(`Status.Next`)
   - 前提崩れのエラー(未コミットがあるタスクを閉じる → `domain.ErrConflict`、知らないエージェント → `domain.ErrNotFound`)
 - **入力の正規化**: `filepath.Clean`・重複の除去・並べ替えなどが効くこと。
