@@ -141,8 +141,11 @@ jobs:
         run: go test ./...
 
       # 守りに関わる Windows のテスト(Job Object、ガードのリンクとジャンクション、ワークスペースのリンク)が
-      # 飛ばされずに流れたことを確かめる。1 件でも --- SKIP があれば落とす。
+      # 飛ばされずに流れたことを確かめる。1 件でも --- SKIP があるか、--- PASS が 10 件
+      # (claude 2、hook_windows 3、TestRemoveIfOnlyLinks* 5)に足りなければ落とす(改名で -run に当たらなくなったのを見落とさない)。
+      # ほかのテストが落ちても流す。
       - name: Security tests ran
+        if: ${{ !cancelled() }}
         shell: bash
         run: |
           set -o pipefail
@@ -150,6 +153,11 @@ jobs:
             ./internal/infra/claude/ ./internal/hook/ ./internal/infra/workspacedir/ | tee security-tests.log
           if grep -q -- '--- SKIP' security-tests.log; then
             echo "::error::守りに関わるテストが飛ばされた"
+            exit 1
+          fi
+          passed=$(grep -c -E '^--- PASS' security-tests.log || true)
+          if [ "$passed" -lt 10 ]; then
+            echo "::error::守りに関わるテストの PASS が ${passed} 件しかない(10 件以上のはず)"
             exit 1
           fi
 
