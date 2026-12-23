@@ -47,6 +47,15 @@ export interface ChangesView {
 }
 
 /**
+ * CommandView は入力欄の「/」の候補になるスラッシュコマンドかスキル。Name は先頭の「/」を含まない。
+ */
+export interface CommandView {
+    "name": string;
+    "description": string;
+    "argumentHint": string;
+}
+
+/**
  * CreateTaskInput はタスクを作るときの入力。Repos が 1 つならソロ、2 つ以上ならオーケストレーターのいるタスク。
  * FirstMessage が空なら送らない。
  */
