@@ -138,8 +138,8 @@ export function Composer({ agent, text, onTextChange, onSent, inputRef }: Props)
             if (e.key === "ArrowDown" || e.key === "ArrowUp") {
               e.preventDefault();
               move(e.key === "ArrowDown" ? 1 : -1);
-            } else if (e.key === "Enter" || e.key === "Tab") {
-              // 候補が出ているあいだの Enter は改行しない
+            } else if (e.key === "Enter" || (e.key === "Tab" && !e.shiftKey)) {
+              // 候補が出ているあいだの Enter は改行しない。Shift+Tab はフォーカスを戻すのに残す
               e.preventDefault();
               pick(matches[selected]);
             } else if (e.key === "Escape") {

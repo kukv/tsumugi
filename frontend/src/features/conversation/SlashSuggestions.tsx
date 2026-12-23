@@ -53,15 +53,15 @@ export function SlashSuggestions({ id, commands, selected, onPick }: Props) {
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => onPick(command)}
             className={cx(
-              "flex cursor-default items-baseline gap-2 rounded-control px-2.5 py-1.5 text-ui",
+              "group flex cursor-default items-baseline gap-2 rounded-control px-2.5 py-1.5 text-ui",
               active ? "bg-selected" : "hover:bg-hover",
             )}
           >
             <span id={`${rowId}-name`} className="shrink-0 text-ink">
               /{command.name}
             </span>
-            {/* surface-3 に重ねた行の上では ink-sub が 4.5:1 を割るので、選んでいる行は ink にする */}
-            <span id={`${rowId}-description`} className={cx("flex min-w-0 gap-2", active ? "text-ink" : "text-ink-sub")}>
+            {/* surface-3 に重ねた行の上では ink-sub が 4.5:1 を割るので、選んでいる行と触れている行は ink にする */}
+            <span id={`${rowId}-description`} className={cx("flex min-w-0 gap-2", active ? "text-ink" : "text-ink-sub group-hover:text-ink")}>
               {command.argumentHint !== "" && <span className="shrink-0">{command.argumentHint}</span>}
               <span className="min-w-0 truncate">{firstLine(command.description)}</span>
             </span>

@@ -261,3 +261,14 @@ test("候補が出ているときも ⌘Enter で送る", async () => {
 
   expect(send).toHaveBeenCalledWith(sampleAgent.id, "/bra");
 });
+
+test("候補が出ていても、Shift+Tab では選ばない", async () => {
+  const user = userEvent.setup();
+  renderWithApi(<Written agent={idle} />, { api: withCommands() });
+
+  await user.type(textbox(), "/bra");
+  await suggestions();
+  await user.keyboard("{Shift>}{Tab}{/Shift}");
+
+  expect(textbox().value).toBe("/bra");
+});
