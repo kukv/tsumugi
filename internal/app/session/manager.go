@@ -14,6 +14,7 @@ import (
 	"github.com/kukv/tsumugi/internal/app"
 	"github.com/kukv/tsumugi/internal/domain"
 	"github.com/kukv/tsumugi/internal/domain/agent"
+	"github.com/kukv/tsumugi/internal/domain/command"
 	"github.com/kukv/tsumugi/internal/domain/task"
 	"github.com/kukv/tsumugi/internal/domain/timeline"
 )
@@ -49,6 +50,7 @@ type Deps struct {
 	Outbox    Outbox
 	Publisher app.Publisher
 	Terminal  Terminal
+	Commands  CommandStore
 	Spec      SpecFunc
 	Now       func() time.Time
 }
@@ -64,18 +66,19 @@ type Manager struct {
 // entry はエージェント 1 体の手元の状態。
 //
 // op は同じエージェントへの操作(Send など)を直列にする。プロセスの起動と停止を挟んでも持ち続ける。
-// mu は status・proc・done・pending・retired と、記録の保存と発行を短く守る。
-// プロセスの記録を読む goroutine(pump)は mu だけを取り、op は取らない。op を持ったまま停止を待っても詰まらないようにするため。
+// mu は status・proc・done・pending・retired・commands と、記録の保存と発行を短く守る。
+// プロセスの記録を読む goroutine(pump)とコマンドの一覧を待つ goroutine(watchCommands)は mu だけを取り、op は取らない。op を持ったまま停止を待っても詰まらないようにするため。
 // 取る順は op → mu。
 type entry struct {
 	op sync.Mutex
 
-	mu      sync.Mutex
-	status  agent.Status
-	proc    Process            // 動いていなければ nil
-	done    chan struct{}      // proc の記録を読み終えたら閉じる
-	pending map[string]request // 待っている許可確認の RequestID → 届いた確認
-	retired bool               // 閉じている途中。Send・Deliver・OpenInTerminal を断り、起動しない
+	mu       sync.Mutex
+	status   agent.Status
+	proc     Process            // 動いていなければ nil
+	done     chan struct{}      // proc の記録を読み終えたら閉じる
+	pending  map[string]request // 待っている許可確認の RequestID → 届いた確認
+	retired  bool               // 閉じている途中。Send・Deliver・OpenInTerminal を断り、起動しない
+	commands []command.Command  // 自分のプロセスが最後に知らせたコマンドの一覧。止めたあとも持ち続ける
 }
 
 // request は待っている許可確認の、返事に要る中身。
@@ -232,7 +235,35 @@ func (m *Manager) ensureStarted(ctx context.Context, id agent.ID, e *entry, t ta
 	e.proc, e.done = p, done
 	// エージェントは呼び出しより長く動くので、呼び出しの ctx の終わりを引き継がない。
 	go m.pump(context.WithoutCancel(ctx), id, e, p, done)
+	go m.watchCommands(context.WithoutCancel(ctx), id, e, p)
 	return p, nil
+}
+
+// watchCommands はプロセスが知らせるコマンドの一覧を受け取り、手元に持って最後の一覧として保存する。
+// Commands が閉じたら(プロセスが終わったら)終わる。保存に失敗してもログに残すだけにする。
+func (m *Manager) watchCommands(ctx context.Context, id agent.ID, e *entry, p Process) {
+	for cmds := range p.Commands() {
+		e.mu.Lock()
+		e.commands = cmds
+		e.mu.Unlock()
+		if err := m.d.Commands.SaveLast(ctx, cmds); err != nil {
+			slog.Error("コマンドの一覧を保存できません", "agent", id.String(), "err", err)
+		}
+	}
+}
+
+// Commands は入力欄の「/」の候補にするコマンドの一覧を返す。自分のプロセスから届いた一覧があればそれを、
+// 無ければ最後に取れた一覧を、使えるものだけにして返す。最後の一覧を読めないときはログに残して空として扱う。
+func (m *Manager) Commands(ctx context.Context, id agent.ID) []command.Command {
+	e := m.entry(id)
+	e.mu.Lock()
+	own := e.commands
+	e.mu.Unlock()
+	last, err := m.d.Commands.Last(ctx)
+	if err != nil {
+		slog.Warn("最後のコマンドの一覧を読めません", "agent", id.String(), "err", err)
+	}
+	return command.Usable(command.Prefer(own, last))
 }
 
 // spec は起動の指定を組み、セッション ID があれば Resume に入れる。
