@@ -11,7 +11,7 @@ macOS と Windows で動くデスクトップアプリ。
 
 ## 入れ方
 
-Windows は [Scoop](https://scoop.sh/) で入れる。
+Windows は [Scoop](https://scoop.sh/) で入れる。最初のリリース(タグ `v*`)で bucket の定義の PR がマージされるまでは使えない。
 
 ```powershell
 scoop bucket add tsumugi https://github.com/kukv/tsumugi
