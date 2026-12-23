@@ -377,5 +377,5 @@ func (s *Service) SaveSettings(in SettingsView) error {
 	if err != nil {
 		return err
 	}
-	return s.d.Settings.Save(context.Background(), settings.Settings{Terminal: cmd})
+	return s.d.Settings.SaveTerminal(context.Background(), cmd)
 }

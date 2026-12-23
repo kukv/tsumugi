@@ -91,7 +91,7 @@ func TestSettingsDefault(t *testing.T) {
 	ctx := context.Background()
 	dir := abs(t, t.TempDir())
 	got, err := open(t, dir).Settings().Load(ctx)
-	if err != nil || got != settings.Default() {
+	if err != nil || !reflect.DeepEqual(got, settings.Default()) {
 		t.Fatalf("Load = %+v, %v", got, err)
 	}
 	cmd, err := settings.NewTerminalCommand("open -a iTerm {script}")

@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	appsettings "github.com/kukv/tsumugi/internal/app/settings"
 	apptask "github.com/kukv/tsumugi/internal/app/task"
 	appworkspace "github.com/kukv/tsumugi/internal/app/workspace"
 	"github.com/kukv/tsumugi/internal/domain"
@@ -25,6 +26,7 @@ type Dirs struct {
 }
 
 var (
+	_ appsettings.Dirs  = Dirs{}
 	_ appworkspace.Dirs = Dirs{}
 	_ apptask.Dirs      = Dirs{}
 )
@@ -174,4 +176,12 @@ func (d Dirs) RemoveIfOnlyLinks(_ context.Context, dir fspath.Abs) (bool, error)
 		}
 	}
 	return true, nil
+}
+
+// EnsureDir は dir を無ければ作る。
+func (d Dirs) EnsureDir(_ context.Context, dir fspath.Abs) error {
+	if err := os.MkdirAll(dir.String(), 0o750); err != nil {
+		return fmt.Errorf("ensure dir: %w", err)
+	}
+	return nil
 }

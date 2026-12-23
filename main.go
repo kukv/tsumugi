@@ -50,6 +50,7 @@ var (
 	_ apptask.Git                = (*git.Git)(nil)
 	_ apptask.Dirs               = workspacedir.Dirs{}
 	_ appworkspace.Dirs          = workspacedir.Dirs{}
+	_ appsettings.Dirs           = workspacedir.Dirs{}
 	_ appworkspace.Ghq           = ghq.Ghq{}
 	_ appworkspace.Repository    = (*filestore.WorkspaceRepository)(nil)
 	_ apptask.Repository         = (*filestore.TaskRepository)(nil)
@@ -148,7 +149,7 @@ func run() error {
 	socket := support.Join("ws.sock")
 
 	dirs := workspacedir.Dirs{Root: workspacesRoot, GhqRoot: ghqRoot}
-	settingsService := appsettings.NewService(store.Settings())
+	settingsService := appsettings.NewService(store.Settings(), dirs)
 	// Manager は application.New より前に作るので、Emit のたびに Wails のアプリを引く
 	// application.New より前に届いたイベントは、送り先の画面がまだ無いので捨てる(nil の App を引いて落ちないように)
 	publisher := desktop.NewPublisher(func(name string, data any) {

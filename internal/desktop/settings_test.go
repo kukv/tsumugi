@@ -24,7 +24,7 @@ func TestServiceSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	repo := &settingsRepository{saved: settings.Settings{Terminal: custom}}
-	s := NewService(Deps{Settings: appsettings.NewService(repo)})
+	s := NewService(Deps{Settings: appsettings.NewService(repo, nil)})
 
 	t.Run("今のコマンドと既定のコマンドを返す", func(t *testing.T) {
 		got, err := s.Settings()
