@@ -365,3 +365,18 @@ func TestDecideEditTilde(t *testing.T) {
 		}
 	}
 }
+
+func TestDecideBashWindowsSiblingNonASCII(t *testing.T) {
+	// 兄弟の検出はコマンドの写しと同じく Unicode 全体で小文字にそろえる(ASCII 以外の大文字を含む TaskDir でも外さない)
+	const taskDir = `C:\Users\Ärger\t`
+	const wt = taskDir + `\api`
+	for _, cmd := range []string{`cat C:\Users\Ärger\t\web\x`, `cat c:\users\ärger\t\WEB\x`} {
+		d := guard.Decide(guard.Request{Tool: "Bash", Command: cmd, Cwd: wt}, guard.Scope{Worktree: wt, TaskDir: taskDir}, identity)
+		if !d.Deny {
+			t.Errorf("%q を通した", cmd)
+		}
+	}
+	if d := guard.Decide(guard.Request{Tool: "Bash", Command: `cat C:\Users\Ärger\t\api\x`, Cwd: wt}, guard.Scope{Worktree: wt, TaskDir: taskDir}, identity); d.Deny {
+		t.Errorf("自分の worktree を拒否した: %+v", d)
+	}
+}

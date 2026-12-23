@@ -105,7 +105,7 @@ func (s PathStyle) isGit(word string) bool {
 	return strings.EqualFold(base, "git")
 }
 
-// foldCommand は Bash のコマンドの写しを、Key の形のパスを探せる形にする。
+// foldCommand は Bash のコマンドの写しを、foldKey の形のパスを探せる形にする。
 // Windows: \ を / に、連続する / をたたみ、小文字にする。Unix: そのまま。
 func (s PathStyle) foldCommand(command string) string {
 	if !s.IsWindows() {
@@ -116,6 +116,15 @@ func (s PathStyle) foldCommand(command string) string {
 		command = strings.ReplaceAll(command, "//", "/")
 	}
 	return strings.ToLower(command)
+}
+
+// foldKey は Key を、foldCommand と同じ小文字のそろえ方(Unicode 全体の strings.ToLower)にしたもの。
+// Bash のコマンドの写しの中でパスを探すときに、両側のそろえ方を合わせるために使う。Unix: Key のまま。
+func (s PathStyle) foldKey(p string) string {
+	if !s.IsWindows() {
+		return s.Key(p)
+	}
+	return strings.ToLower(s.Key(p))
 }
 
 // spellings は Key の形のディレクトリの前置き(c:/users/me/t/)を、コマンドの中で探す書き方の一覧にする。

@@ -77,8 +77,8 @@ const pathTerminators = " \t\n'\"`;|&()<>:,="
 // Windows の書き方では、コマンドの写しの区切りと大文字と小文字をそろえ、C:/... と Git Bash の /c/... の両方の書き方で探す。
 func bashTouchesSibling(command string, s Scope, style PathStyle) bool {
 	command = style.foldCommand(command)
-	taskKey := dirPrefix(style.Key(s.TaskDir))
-	wtKey := style.Key(s.Worktree)
+	taskKey := dirPrefix(style.foldKey(s.TaskDir))
+	wtKey := style.foldKey(s.Worktree)
 	for _, prefix := range style.spellings(taskKey) {
 		for rest := command; ; {
 			i := strings.Index(rest, prefix)
@@ -91,7 +91,7 @@ func bashTouchesSibling(command string, s Scope, style PathStyle) bool {
 			if j := strings.IndexAny(rest[len(prefix):], pathTerminators); j >= 0 {
 				end = len(prefix) + j
 			}
-			p := style.Key(rest[:end])
+			p := style.foldKey(rest[:end])
 			rest = rest[len(prefix):]
 			// タスクのディレクトリそのものと、.. で外へ出たものは見ない
 			if !strings.HasPrefix(p, taskKey) {
