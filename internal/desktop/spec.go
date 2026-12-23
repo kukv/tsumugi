@@ -93,6 +93,8 @@ func Spec(t task.Task, a agent.Agent, pluginDir, socket fspath.Abs, selfBin stri
 			"TSUMUGI_BIN=" + selfBin,
 		},
 		AllowedTools: []string{wsTools},
+		// タスクのディレクトリの中で worktree の外。フックが拒否するはずの宛先
+		GuardProbe: t.Dir.Join(".tsumugi-guard-probe"),
 	}
 }
 

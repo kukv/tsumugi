@@ -245,7 +245,11 @@ func (m *Manager) ensureStarted(ctx context.Context, id agent.ID, e *entry, t ta
 	m.setStatusLocked(id, e, agent.StatusStarting)
 	e.mu.Unlock()
 
-	p, err := m.d.CLI.Start(ctx, m.spec(t, a))
+	opts, err := m.d.CLI.Prepare(ctx, m.spec(t, a))
+	var p Process
+	if err == nil {
+		p, err = m.d.CLI.Start(ctx, opts)
+	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if err != nil {
@@ -421,12 +425,17 @@ func (m *Manager) OpenInTerminal(ctx context.Context, id agent.ID) error {
 	if _, ok := a.Session(); !ok {
 		return fmt.Errorf("%w: 前の会話の記録が消えていたので、新しい会話で始め直しています。返事が来てから開いてください", domain.ErrConflict)
 	}
+	// 断られたら開かず、ターミナルで操作中も残さない
+	opts, err := m.d.CLI.Prepare(ctx, m.spec(t, a))
+	if err != nil {
+		m.setStatus(id, e, agent.StatusStopped)
+		return err
+	}
 	// 開いたあとで保存に失敗すると二重に動かせてしまうので、開く前に残す
 	if err := m.updateAgent(ctx, id, func(a agent.Agent) agent.Agent { return a.WithTerminal(true) }); err != nil {
 		return err
 	}
 	m.setStatus(id, e, agent.StatusTerminal)
-	opts := m.spec(t, a)
 	if err := m.d.Terminal.Open(ctx, opts.Cwd, opts.Env, m.d.CLI.TerminalArgv(opts)); err != nil {
 		m.setStatus(id, e, agent.StatusStopped)
 		return errors.Join(err, m.updateAgent(ctx, id, func(a agent.Agent) agent.Agent { return a.WithTerminal(false) }))

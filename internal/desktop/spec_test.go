@@ -60,6 +60,9 @@ func TestSpec(t *testing.T) {
 	if got.PluginDir != pluginDir {
 		t.Errorf("plugin dir = %s, want %s", got.PluginDir, pluginDir)
 	}
+	if want := fspathtest.Path("/ws/alpha/tasks/feature-login/.tsumugi-guard-probe"); got.GuardProbe.String() != want {
+		t.Errorf("guard probe = %s, want %s", got.GuardProbe, want)
+	}
 	// 名前がほかの値にも含まれるので、文の中の位置ごと確かめる
 	for _, want := range []string{"タスク『feature/login』", "エージェント tsumugi です", "worktree `" + fspathtest.Path("/ws/alpha/tasks/feature-login/tsumugi") + "`", "ブランチ `feature/login`", "`tsumugi:agent-rules`"} {
 		if !strings.Contains(got.SystemPrompt, want) {
@@ -109,6 +112,9 @@ func TestSpecOrchestrator(t *testing.T) {
 	}
 	if got.PermissionMode != "default" {
 		t.Errorf("permission mode = %q, want default", got.PermissionMode)
+	}
+	if !got.GuardProbe.IsZero() {
+		t.Errorf("guard probe = %s, want zero (フックはエージェントにしか働かない)", got.GuardProbe)
 	}
 	// worktree の名前はチェックアウトの順に、続けてエージェントの worktree（br-cluster は重ねない）
 	wantDisallowed := []string{
