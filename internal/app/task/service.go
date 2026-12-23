@@ -31,11 +31,6 @@ type Stopper interface {
 	Reinstate(id agent.ID)
 }
 
-// StatusReader はエージェントの手元の状態を返す。実装は session.Manager。
-type StatusReader interface {
-	Status(id agent.ID) agent.Status
-}
-
 // TimelineDeleter はエージェントの記録を消す。
 type TimelineDeleter interface {
 	Delete(ctx context.Context, id agent.ID) error
@@ -98,7 +93,6 @@ type Deps struct {
 	Git        Git
 	Dirs       Dirs
 	Stopper    Stopper
-	Statuses   StatusReader
 	Timeline   TimelineDeleter
 	Outbox     OutboxDeleter
 	Publisher  app.Publisher

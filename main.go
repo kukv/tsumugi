@@ -62,7 +62,6 @@ var (
 	_ session.Outbox             = (*filestore.OutboxRepository)(nil)
 	_ session.AgentStore         = (*filestore.TaskRepository)(nil)
 	_ apptask.Stopper            = (*session.Manager)(nil)
-	_ apptask.StatusReader       = (*session.Manager)(nil)
 	_ session.Adapter            = (*claude.Adapter)(nil)
 	_ app.Publisher              = (*desktop.Publisher)(nil)
 	_ app.Publisher              = (*attention.Watcher)(nil)
@@ -187,7 +186,6 @@ func run() error {
 		Git:        git.New(),
 		Dirs:       dirs,
 		Stopper:    sessions,
-		Statuses:   sessions,
 		Timeline:   store.Timeline(),
 		Outbox:     store.Outbox(),
 		Publisher:  publisher,

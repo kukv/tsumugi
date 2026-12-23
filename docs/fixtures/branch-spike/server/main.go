@@ -92,7 +92,6 @@ func run(tmp, bin, repoPath, taskName string) error {
 		Git:        git.New(),
 		Dirs:       workspacedir.Dirs{},
 		Stopper:    sessions,
-		Statuses:   sessions,
 		Timeline:   store.Timeline(),
 		Outbox:     store.Outbox(),
 		Publisher:  app.Publishers{},

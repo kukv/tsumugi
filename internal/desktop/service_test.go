@@ -73,7 +73,6 @@ func newEnv(t *testing.T, ws []workspace.Workspace, ts []task.Task, candidates [
 		Git:        &tasktest.Git{Dirs: dirs, Default: must(branch.NewName("main"))},
 		Dirs:       dirs,
 		Stopper:    sessions,
-		Statuses:   sessions,
 		Timeline:   e.tl,
 		Outbox:     &tasktest.Outbox{},
 		Publisher:  &apptest.Recorder{},

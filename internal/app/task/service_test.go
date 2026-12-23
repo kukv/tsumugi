@@ -29,7 +29,6 @@ type env struct {
 	timeline *tasktest.Timeline
 	outbox   *tasktest.Outbox
 	pub      *tasktest.Publisher
-	statuses tasktest.Statuses
 	in       apptask.CreateInput
 	deps     apptask.Deps // svc を作ったときの Deps(差し替えて作り直すため)
 }
@@ -58,7 +57,6 @@ func newEnv(t *testing.T) *env {
 		timeline: &tasktest.Timeline{},
 		outbox:   &tasktest.Outbox{},
 		pub:      &tasktest.Publisher{},
-		statuses: tasktest.Statuses{},
 		in: apptask.CreateInput{
 			Workspace: wsName,
 			Name:      must(task.NewName("fix-login")),
@@ -71,7 +69,6 @@ func newEnv(t *testing.T) *env {
 		Git:        e.git,
 		Dirs:       e.dirs,
 		Stopper:    e.stopper,
-		Statuses:   e.statuses,
 		Timeline:   e.timeline,
 		Outbox:     e.outbox,
 		Publisher:  e.pub,
