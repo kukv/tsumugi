@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/kukv/tsumugi/internal/domain/agent"
+	"github.com/kukv/tsumugi/internal/domain/command"
 	"github.com/kukv/tsumugi/internal/domain/fspath"
 	"github.com/kukv/tsumugi/internal/domain/timeline"
 )
@@ -35,6 +36,8 @@ type Adapter interface {
 type Process interface {
 	// Events はプロセスが終わると閉じる。
 	Events() <-chan timeline.Event
+	// Commands は使えるコマンドの一覧が取れたら 1 回だけ流し、プロセスが終わると閉じる(取れなければ何も流さずに閉じる)。
+	Commands() <-chan []command.Command
 	SendUser(text string) error
 	Interrupt() error
 	RespondPermission(requestID string, allow bool, input json.RawMessage, denyMessage string) error

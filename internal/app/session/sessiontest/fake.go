@@ -12,6 +12,7 @@ import (
 	"github.com/kukv/tsumugi/internal/app/session"
 	"github.com/kukv/tsumugi/internal/domain"
 	"github.com/kukv/tsumugi/internal/domain/agent"
+	"github.com/kukv/tsumugi/internal/domain/command"
 	"github.com/kukv/tsumugi/internal/domain/fspath"
 	"github.com/kukv/tsumugi/internal/domain/task"
 	"github.com/kukv/tsumugi/internal/domain/timeline"
@@ -63,12 +64,13 @@ type Response struct {
 	DenyMessage string
 }
 
-// Process は session.Process のフェイク。Emit で記録を流し込み、Close か Stop で Events を閉じる。
+// Process は session.Process のフェイク。Emit で記録を、EmitCommands で一覧を流し込み、Close か Stop で Events と Commands を閉じる。
 type Process struct {
-	emitMu sync.Mutex // Emit と Close を直列にし、閉じたあとの Emit を捨てる
-	events chan timeline.Event
-	once   sync.Once
-	closed chan struct{}
+	emitMu   sync.Mutex // Emit / EmitCommands と Close を直列にし、閉じたあとの Emit を捨てる
+	events   chan timeline.Event
+	commands chan []command.Command
+	once     sync.Once
+	closed   chan struct{}
 
 	mu         sync.Mutex
 	sendErr    error
@@ -80,10 +82,12 @@ type Process struct {
 }
 
 func NewProcess() *Process {
-	return &Process{events: make(chan timeline.Event, 64), closed: make(chan struct{})}
+	return &Process{events: make(chan timeline.Event, 64), commands: make(chan []command.Command, 1), closed: make(chan struct{})}
 }
 
 func (p *Process) Events() <-chan timeline.Event { return p.events }
+
+func (p *Process) Commands() <-chan []command.Command { return p.commands }
 
 // Emit は記録を 1 件流す。閉じたあとは捨てる。
 func (p *Process) Emit(ev timeline.Event) {
@@ -97,13 +101,26 @@ func (p *Process) Emit(ev timeline.Event) {
 	p.events <- ev
 }
 
-// Close はプロセスが終わったことにして Events を閉じる。何度呼んでもよい。
+// EmitCommands はコマンドの一覧を流す。閉じたあとは捨てる。本物は 1 回しか流さないので、読まれる前に 2 回呼ぶと詰まる。
+func (p *Process) EmitCommands(cmds []command.Command) {
+	p.emitMu.Lock()
+	defer p.emitMu.Unlock()
+	select {
+	case <-p.closed:
+		return
+	default:
+	}
+	p.commands <- cmds
+}
+
+// Close はプロセスが終わったことにして Events と Commands を閉じる。何度呼んでもよい。
 func (p *Process) Close() {
 	p.once.Do(func() {
 		p.emitMu.Lock()
 		defer p.emitMu.Unlock()
 		close(p.closed)
 		close(p.events)
+		close(p.commands)
 	})
 }
 

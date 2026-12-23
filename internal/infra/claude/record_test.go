@@ -342,6 +342,10 @@ func sanitize(t *testing.T, raw []byte) []byte {
 		if err := json.Unmarshal([]byte(line), &h); err != nil {
 			t.Fatalf("録画の行が JSON でない: %s", line)
 		}
+		// initialize の返事は利用者のスキルや MCP の名前の一覧なので、行ごと落とす(形は testdata/initialize.json に置く)
+		if _, ok := ParseInitialize([]byte(line)); ok {
+			continue
+		}
 		switch {
 		case h.Type == "system" && h.Subtype == "init":
 			line = filterKeys(t, line, initKeys)

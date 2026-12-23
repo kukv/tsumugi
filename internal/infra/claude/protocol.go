@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/kukv/tsumugi/internal/app/session"
+	"github.com/kukv/tsumugi/internal/domain/command"
 	"github.com/kukv/tsumugi/internal/domain/timeline"
 )
 
@@ -272,4 +273,52 @@ func EncodePermission(requestID string, allow bool, input json.RawMessage, denyM
 		d = permissionDecision{Behavior: "allow", UpdatedInput: input}
 	}
 	return encode(permissionLine{Type: "control_response", Response: permissionEnvelope{Subtype: "success", RequestID: requestID, Response: d}})
+}
+
+// initRequestID は起動直後に送る initialize の要求の ID。返事をこの ID で見分ける。
+const initRequestID = "tsumugi-init"
+
+// EncodeInitialize は使えるコマンドの一覧を問い合わせる initialize の行。形は中断の要求と同じで subtype だけが違う。
+func EncodeInitialize() []byte {
+	return encode(interruptLine{Type: "control_request", RequestID: initRequestID, Request: interruptRequest{Subtype: "initialize"}})
+}
+
+type initializeLine struct {
+	Type     string `json:"type"`
+	Response struct {
+		Subtype   string `json:"subtype"`
+		RequestID string `json:"request_id"`
+		Response  struct {
+			Commands []struct {
+				Name              string `json:"name"`
+				Description       string `json:"description"`
+				ArgumentHint      string `json:"argumentHint"`
+				DescriptionEnding string `json:"descriptionEnding"`
+			} `json:"commands"`
+		} `json:"response"`
+	} `json:"response"`
+}
+
+// ParseInitialize は initialize への成功の返事から、コマンドの一覧を読む。それ以外の行は (nil, false)。
+// 説明の末尾に付く出どころ(" (user)" など)は落とし、名前が空の項目は捨てる。
+func ParseInitialize(raw []byte) ([]command.Command, bool) {
+	var l initializeLine
+	if json.Unmarshal(raw, &l) != nil {
+		return nil, false
+	}
+	if l.Type != "control_response" || l.Response.RequestID != initRequestID || l.Response.Subtype != "success" {
+		return nil, false
+	}
+	cmds := make([]command.Command, 0, len(l.Response.Response.Commands))
+	for _, c := range l.Response.Response.Commands {
+		if c.Name == "" {
+			continue
+		}
+		desc := c.Description
+		if c.DescriptionEnding != "" {
+			desc = strings.TrimSuffix(desc, c.DescriptionEnding)
+		}
+		cmds = append(cmds, command.Command{Name: c.Name, Description: desc, ArgumentHint: c.ArgumentHint})
+	}
+	return cmds, true
 }
