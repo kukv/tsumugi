@@ -401,3 +401,21 @@ func TestAgentWithoutBranchRoundTrip(t *testing.T) {
 		t.Fatalf("got %+v\nwant %+v", got, want)
 	}
 }
+
+// ターミナルで開いたままのことは、アプリを起動し直しても残る。
+func TestAgentInTerminalRoundTrip(t *testing.T) {
+	ctx := context.Background()
+	dir := abs(t, t.TempDir())
+	want := newTask(t)
+	want.Agents[0] = want.Agents[0].WithTerminal(true)
+	if err := open(t, dir).Tasks().Save(ctx, want); err != nil {
+		t.Fatal(err)
+	}
+	got, err := open(t, dir).Tasks().Find(ctx, want.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %+v\nwant %+v", got, want)
+	}
+}

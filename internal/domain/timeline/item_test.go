@@ -462,3 +462,13 @@ func TestBuildKeepsAppNotice(t *testing.T) {
 		t.Error("IsOutgoing() = true, want false")
 	}
 }
+
+// 利用者に向けた知らせは、オーケストレーターの会話でも作業にたたまない(たたむと気づけない)。
+func TestBuildOrchestratorShowsNoticeToUser(t *testing.T) {
+	items := timeline.BuildOrchestrator([]timeline.Event{
+		{Kind: timeline.KindMessage, Role: timeline.RoleUser, From: timeline.FromAppToUser, Text: timeline.SessionRestarted},
+	}, neverLive)
+	if len(items) != 1 || !items[0].Kind.IsMessage() || items[0].From != timeline.FromAppToUser || items[0].IsOutgoing() {
+		t.Fatalf("items = %+v", items)
+	}
+}

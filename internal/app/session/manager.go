@@ -57,8 +57,9 @@ type Deps struct {
 type Manager struct {
 	d Deps
 
-	mu     sync.Mutex
-	agents map[agent.ID]*entry
+	mu      sync.Mutex
+	agents  map[agent.ID]*entry
+	closing bool // StopAll のあと。消えたセッションの始め直しで、エージェントを起こさない
 }
 
 // entry はエージェント 1 体の手元の状態。
@@ -76,6 +77,10 @@ type entry struct {
 	done    chan struct{}      // proc の記録を読み終えたら閉じる
 	pending map[string]request // 待っている許可確認の RequestID → 届いた確認
 	retired bool               // 閉じている途中。Send・Deliver・OpenInTerminal を断り、起動しない
+
+	started bool             // proc がセッションを始めたか(KindSession が届いたか)
+	unread  []timeline.Event // セッションが始まる前に proc に送ったメッセージ。始まれば空にする
+	lost    bool             // 再開するセッションの記録が消えていた。unread を新しいセッションに送り直すまで true
 }
 
 // request は待っている許可確認の、返事に要る中身。
@@ -86,6 +91,18 @@ type request struct {
 
 func NewManager(d Deps) *Manager {
 	return &Manager{d: d, agents: map[agent.ID]*entry{}}
+}
+
+// Restore は前の起動でターミナルに開いたままのエージェントを、ターミナルで操作中に戻す。起動時に、ほかの操作より先に呼ぶ。
+// 画面はまだ無いので、イベントは発行しない。
+func (m *Manager) Restore(ts []task.Task) {
+	for _, t := range ts {
+		for _, a := range t.Members() {
+			if a.InTerminal {
+				m.entry(a.ID).status = agent.StatusTerminal
+			}
+		}
+	}
 }
 
 func (m *Manager) entry(id agent.ID) *entry {
@@ -100,6 +117,7 @@ func (m *Manager) entry(id agent.ID) *entry {
 }
 
 // Send は利用者のメッセージを保存して送る。プロセスがなければ、セッション ID があれば再開する形で起動する。
+// 起動できなければ保存しない(画面の入力欄に文が残るので、送り直すと会話に 2 つ並ぶ)。
 // 溜まっているメッセージがあれば、先に流してから送る。
 func (m *Manager) Send(ctx context.Context, id agent.ID, text string) error {
 	e := m.entry(id)
@@ -112,7 +130,7 @@ func (m *Manager) Send(ctx context.Context, id agent.ID, text string) error {
 	if !e.currentStatus().CanSend() {
 		return ErrInTerminal
 	}
-	t, a, err := m.find(ctx, id)
+	p, err := m.startAndFlush(ctx, id, e)
 	if err != nil {
 		return err
 	}
@@ -120,12 +138,8 @@ func (m *Manager) Send(ctx context.Context, id agent.ID, text string) error {
 	if err := m.record(ctx, id, e, ev); err != nil {
 		return err
 	}
-	p, err := m.startAndFlush(ctx, id, e, t, a)
-	if err != nil {
-		return err
-	}
 	m.advance(id, e)
-	return p.SendUser(text)
+	return e.submit(p, ev)
 }
 
 // Deliver は利用者以外(オーケストレーターや別のエージェント)からのメッセージを id の時系列に記録し、溜め置きに積む。
@@ -139,8 +153,8 @@ func (m *Manager) Deliver(ctx context.Context, id agent.ID, ev timeline.Event) e
 	if e.isRetired() {
 		return errRetired
 	}
-	t, a, err := m.find(ctx, id)
-	if err != nil {
+	// タスクにいないエージェントの記録を作らないよう、宛先を確かめる
+	if _, _, err := m.find(ctx, id); err != nil {
 		return err
 	}
 	if err := m.record(ctx, id, e, ev); err != nil {
@@ -152,7 +166,7 @@ func (m *Manager) Deliver(ctx context.Context, id agent.ID, ev timeline.Event) e
 	if e.currentStatus().IsTerminal() {
 		return ErrQueuedInTerminal
 	}
-	if _, err := m.startAndFlush(ctx, id, e, t, a); err != nil {
+	if _, err := m.startAndFlush(ctx, id, e); err != nil {
 		return fmt.Errorf("%w: %w", ErrQueued, err)
 	}
 	return nil
@@ -180,8 +194,15 @@ func (m *Manager) Enqueue(ctx context.Context, id agent.ID, ev timeline.Event) e
 }
 
 // startAndFlush は動いていなければ起動し、溜まっている分を先頭から流して 1 件ごとに溜め置きから外す。op を持って呼ぶ。
-// 送れなかったら、残りを溜めたままエラーを返す。
-func (m *Manager) startAndFlush(ctx context.Context, id agent.ID, e *entry, t task.Task, a agent.Agent) (Process, error) {
+// 送れなかったら、残りを溜めたままエラーを返す。セッションの記録が消えていたと分かっていれば、先に始め直す用意をする。
+func (m *Manager) startAndFlush(ctx context.Context, id agent.ID, e *entry) (Process, error) {
+	if err := m.requeueLost(ctx, id, e); err != nil {
+		return nil, err
+	}
+	t, a, err := m.find(ctx, id)
+	if err != nil {
+		return nil, err
+	}
 	p, err := m.ensureStarted(ctx, id, e, t, a)
 	if err != nil {
 		return nil, err
@@ -192,7 +213,7 @@ func (m *Manager) startAndFlush(ctx context.Context, id agent.ID, e *entry, t ta
 	}
 	for _, ev := range queued {
 		m.advance(id, e)
-		if err := p.SendUser(ev.Prompt()); err != nil {
+		if err := e.submit(p, ev); err != nil {
 			return nil, err
 		}
 		if err := m.d.Outbox.Drop(ctx, id, 1); err != nil {
@@ -230,6 +251,7 @@ func (m *Manager) ensureStarted(ctx context.Context, id agent.ID, e *entry, t ta
 	}
 	done := make(chan struct{})
 	e.proc, e.done = p, done
+	e.started, e.unread = false, nil
 	// エージェントは呼び出しより長く動くので、呼び出しの ctx の終わりを引き継がない。
 	go m.pump(context.WithoutCancel(ctx), id, e, p, done)
 	return p, nil
@@ -350,16 +372,26 @@ func (m *Manager) OpenInTerminal(ctx context.Context, id agent.ID) error {
 	if err := e.stop(); err != nil {
 		return err
 	}
+	if err := m.requeueLost(ctx, id, e); err != nil {
+		return err
+	}
 	// 止めるまでのあいだに pump が新しいセッション ID を保存していることがあるので、読み直す
 	t, a, err := m.find(ctx, id)
 	if err != nil {
+		return err
+	}
+	if _, ok := a.Session(); !ok {
+		return fmt.Errorf("%w: 前の会話の記録が消えていたので、新しい会話で始め直しています。返事が来てから開いてください", domain.ErrConflict)
+	}
+	// 開いたあとで保存に失敗すると二重に動かせてしまうので、開く前に残す
+	if err := m.updateAgent(ctx, id, func(a agent.Agent) agent.Agent { return a.WithTerminal(true) }); err != nil {
 		return err
 	}
 	m.setStatus(id, e, agent.StatusTerminal)
 	opts := m.spec(t, a)
 	if err := m.d.Terminal.Open(ctx, opts.Cwd, opts.Env, m.d.CLI.TerminalArgv(opts)); err != nil {
 		m.setStatus(id, e, agent.StatusStopped)
-		return err
+		return errors.Join(err, m.updateAgent(ctx, id, func(a agent.Agent) agent.Agent { return a.WithTerminal(false) }))
 	}
 	return nil
 }
@@ -371,15 +403,14 @@ func (m *Manager) ReturnFromTerminal(ctx context.Context, id agent.ID) error {
 	e := m.entry(id)
 	e.op.Lock()
 	defer e.op.Unlock()
-	e.mu.Lock()
-	if !e.status.IsTerminal() {
-		e.mu.Unlock()
+	if !e.currentStatus().IsTerminal() {
 		return nil
 	}
-	m.setStatusLocked(id, e, agent.StatusStopped)
-	retired := e.retired
-	e.mu.Unlock()
-	if retired {
+	if err := m.updateAgent(ctx, id, func(a agent.Agent) agent.Agent { return a.WithTerminal(false) }); err != nil {
+		return err
+	}
+	m.setStatus(id, e, agent.StatusStopped)
+	if e.isRetired() {
 		return nil
 	}
 
@@ -387,11 +418,7 @@ func (m *Manager) ReturnFromTerminal(ctx context.Context, id agent.ID) error {
 	if err != nil || len(queued) == 0 {
 		return err
 	}
-	t, a, err := m.find(ctx, id)
-	if err != nil {
-		return err
-	}
-	_, err = m.startAndFlush(ctx, id, e, t, a)
+	_, err = m.startAndFlush(ctx, id, e)
 	return err
 }
 
@@ -428,6 +455,7 @@ func (m *Manager) Reinstate(id agent.ID) {
 // StopAll は全部のプロセスを並行して止め、全部終わるまで待つ。
 func (m *Manager) StopAll() {
 	m.mu.Lock()
+	m.closing = true
 	agents := maps.Clone(m.agents)
 	m.mu.Unlock()
 
@@ -491,6 +519,15 @@ func (m *Manager) pump(ctx context.Context, id agent.ID, e *entry, p Process, do
 // handle はプロセスから届いた記録を 1 件扱う。保存 → 発行 → 状態の更新の順。保存に失敗したら何も発行せず、待ちも変えない。
 func (m *Manager) handle(ctx context.Context, id agent.ID, e *entry, ev timeline.Event) {
 	e.mu.Lock()
+	// セッションが無かったことは、終わったあとに始め直して利用者に知らせる。続く「終了しました」のエラーも出さない
+	if ev.Kind.IsSessionLost() || (e.lost && ev.Kind.IsError()) {
+		e.lost = true
+		e.mu.Unlock()
+		return
+	}
+	if ev.Kind.IsSession() {
+		e.started, e.unread = true, nil
+	}
 	// 答えたのとすれ違って取り下げが届いたときは、答えた結果を記録済み。二重に記録しない。
 	if _, ok := e.pending[ev.RequestID]; ev.Kind.IsPermissionResolved() && !ok {
 		e.mu.Unlock()
@@ -520,12 +557,17 @@ func (m *Manager) handle(ctx context.Context, id agent.ID, e *entry, ev timeline
 }
 
 // saveSession はエージェントのセッション ID をタスクに保存する。
-// 同じタスクの別のエージェントの pump や ws_spawn も同時にタスクを書くので、読み直しと書き込みを Update の中で行う。
 func (m *Manager) saveSession(ctx context.Context, id agent.ID, raw string) error {
 	sid, err := agent.NewSessionID(raw)
 	if err != nil {
 		return err
 	}
+	return m.updateAgent(ctx, id, func(a agent.Agent) agent.Agent { return a.WithSession(sid) })
+}
+
+// updateAgent は保存してあるエージェントを読み直し、fn を当てて書き込む。
+// 同じタスクの別のエージェントの pump や ws_spawn も同時にタスクを書くので、読み直しと書き込みを Update の中で行う。
+func (m *Manager) updateAgent(ctx context.Context, id agent.ID, fn func(agent.Agent) agent.Agent) error {
 	t, err := m.d.Agents.FindByAgent(ctx, id)
 	if err != nil {
 		return err
@@ -535,7 +577,7 @@ func (m *Manager) saveSession(ctx context.Context, id agent.ID, raw string) erro
 		if err != nil {
 			return task.Task{}, err
 		}
-		return cur.ReplaceAgent(a.WithSession(sid))
+		return cur.ReplaceAgent(fn(a))
 	})
 	return err
 }
@@ -555,6 +597,10 @@ func (m *Manager) exited(ctx context.Context, id agent.ID, e *entry) {
 	e.proc, e.done = nil, nil
 	if !e.status.IsTerminal() {
 		m.setStatusLocked(id, e, agent.StatusStopped)
+	}
+	if e.lost {
+		// 溜め置きは op を持って触るので、pump の外でする(op を持ったまま pump の終わりを待つ stop と詰まらないように)
+		go m.restartLost(ctx, id, e)
 	}
 }
 

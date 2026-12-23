@@ -2,6 +2,7 @@ package filestore
 
 import (
 	"context"
+	"slices"
 
 	"github.com/kukv/tsumugi/internal/app/session"
 	"github.com/kukv/tsumugi/internal/domain/agent"
@@ -23,6 +24,20 @@ func (r *OutboxRepository) Push(_ context.Context, id agent.ID, ev timeline.Even
 			st.Outbox = map[string][]eventRow{}
 		}
 		st.Outbox[id.String()] = append(st.Outbox[id.String()], row)
+	})
+}
+
+// Prepend は id の溜め置きの先頭に、evs を並びのまま積む。
+func (r *OutboxRepository) Prepend(_ context.Context, id agent.ID, evs []timeline.Event) error {
+	rows := make([]eventRow, 0, len(evs))
+	for _, ev := range evs {
+		rows = append(rows, newEventRow(ev))
+	}
+	return r.store.update(func(st *stateRow) {
+		if st.Outbox == nil {
+			st.Outbox = map[string][]eventRow{}
+		}
+		st.Outbox[id.String()] = slices.Concat(rows, st.Outbox[id.String()])
 	})
 }
 

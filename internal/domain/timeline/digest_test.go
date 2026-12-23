@@ -58,3 +58,23 @@ func TestDigestCapsLength(t *testing.T) {
 		}
 	})
 }
+
+// 要約には、利用者のほかに、届いた文と、ws_* で送った文も入る。利用者に向けた知らせは入れない。
+func TestRecap(t *testing.T) {
+	events := []timeline.Event{
+		{Kind: timeline.KindMessage, Role: timeline.RoleUser, From: timeline.FromApp, Text: "引き継ぎ"},
+		userMsg("そろえて"),
+		{Kind: timeline.KindToolUse, ToolName: timeline.ToolWsSpawn, Input: []byte(`{"repo":"api","instruction":"直して"}`)},
+		{Kind: timeline.KindToolUse, ToolName: "Bash", Input: []byte(`{"command":"ls"}`)},
+		{Kind: timeline.KindMessage, Role: timeline.RoleUser, To: "api", Text: "写し"},
+		{Kind: timeline.KindMessage, Role: timeline.RoleUser, From: "api", Text: "報告"},
+		{Kind: timeline.KindToolUse, ToolName: timeline.ToolWsMsg, Input: []byte(`{"to":"api","text":"続けて"}`)},
+		{Kind: timeline.KindMessage, Role: timeline.RoleUser, From: timeline.FromAppToUser, Text: timeline.SessionRestarted},
+		agentMsg("終わりました"),
+	}
+	want := "【tsumugi アプリ】\n引き継ぎ\n\n【利用者】\nそろえて\n\n【orchestrator → api】\n直して\n\n【利用者 → api】\n写し\n\n" +
+		"【api】\n報告\n\n【orchestrator → api】\n続けて\n\n【orchestrator】\n終わりました"
+	if got := timeline.Recap(events, "orchestrator"); got != want {
+		t.Errorf("Recap() = %q\nwant %q", got, want)
+	}
+}

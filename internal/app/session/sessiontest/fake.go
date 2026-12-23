@@ -22,11 +22,22 @@ type Adapter struct {
 	mu    sync.Mutex
 	opts  []session.StartOptions
 	procs []*Process
+	err   error
+}
+
+// FailStart は以後の Start が err を返すようにする。nil で元に戻す。
+func (a *Adapter) FailStart(err error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.err = err
 }
 
 func (a *Adapter) Start(_ context.Context, opts session.StartOptions) (session.Process, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if a.err != nil {
+		return nil, a.err
+	}
 	p := NewProcess()
 	a.opts = append(a.opts, opts)
 	a.procs = append(a.procs, p)
@@ -242,6 +253,13 @@ func (o *Outbox) Push(_ context.Context, id agent.ID, ev timeline.Event) error {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	o.events[id] = append(o.events[id], ev)
+	return nil
+}
+
+func (o *Outbox) Prepend(_ context.Context, id agent.ID, evs []timeline.Event) error {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.events[id] = slices.Concat(evs, o.events[id])
 	return nil
 }
 

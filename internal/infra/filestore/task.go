@@ -46,6 +46,8 @@ type agentRow struct {
 	Branch    string `json:"branch"`
 	Base      string `json:"base"`
 	SessionID string `json:"sessionId,omitempty"`
+	// InTerminal は前の版の state.json には無い(無ければ、開いていない)。
+	InTerminal bool `json:"inTerminal,omitempty"`
 }
 
 type checkoutRow struct {
@@ -94,6 +96,8 @@ func newAgentRow(a agent.Agent) agentRow {
 		Role:     string(a.Role),
 		Name:     a.Name.String(),
 		Worktree: a.Worktree.String(),
+
+		InTerminal: a.InTerminal,
 	}
 	if !a.Role.IsOrchestrator() {
 		row.Repo = a.Repo.String()
@@ -220,7 +224,7 @@ func (r agentRow) toDomain() (agent.Agent, error) {
 		}
 		a = a.WithSession(sid)
 	}
-	return a, nil
+	return a.WithTerminal(r.InTerminal), nil
 }
 
 func (r checkoutRow) toDomain() (task.Checkout, error) {
