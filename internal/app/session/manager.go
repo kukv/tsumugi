@@ -244,8 +244,15 @@ func (m *Manager) ensureStarted(ctx context.Context, id agent.ID, e *entry, t ta
 func (m *Manager) watchCommands(ctx context.Context, id agent.ID, e *entry, p Process) {
 	for cmds := range p.Commands() {
 		e.mu.Lock()
-		e.commands = cmds
+		// 新しいプロセスがもう動いていたら、古いプロセスの一覧で上書きしない(終わった直後で proc が nil なら受け取る)
+		stale := e.proc != nil && e.proc != p
+		if !stale {
+			e.commands = cmds
+		}
 		e.mu.Unlock()
+		if stale {
+			continue
+		}
 		if err := m.d.Commands.SaveLast(ctx, cmds); err != nil {
 			slog.Error("コマンドの一覧を保存できません", "agent", id.String(), "err", err)
 		}
