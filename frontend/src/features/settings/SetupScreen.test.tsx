@@ -86,6 +86,30 @@ test("ワークスペースの置き場所が無ければ、始めるときに�
   expect(await setup.findByText("フォルダがありません。始めるときに作ります")).toBeTruthy();
 });
 
+test("ワークスペースの置き場所は打つたびには調べず、欄を離れたときに調べる。打っている間は前の結果を出さない", async () => {
+  const checkLocation = vi.fn(async (path: string) =>
+    path === workspaces ? { exists: false, repos: 0 } : { exists: true, repos: 4 },
+  );
+  const { api } = setupApi([ghq], { checkLocation });
+  const { user, setup } = await start(api);
+  await user.click(setup.getByRole("button", { name: "置き場所を足す" }));
+  const field = setup.getByRole("textbox", { name: "ワークスペースの置き場所" });
+
+  await user.type(field, workspaces);
+  expect(checkLocation.mock.calls.map(([p]) => p)).toEqual([ghq]);
+  // まだ調べていないので始められない
+  expect(startButton(setup)).toHaveProperty("disabled", true);
+  await user.tab();
+  expect(await setup.findByText("フォルダがありません。始めるときに作ります")).toBeTruthy();
+  expect(checkLocation.mock.calls.map(([p]) => p)).toEqual([ghq, workspaces]);
+
+  // 打ち直している間は、前の結果を出さない。Enter で決めると調べる(フォームは送らない)
+  await user.type(field, "2");
+  expect(setup.queryByText("フォルダがありません。始めるときに作ります")).toBeNull();
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(checkLocation.mock.calls.map(([p]) => p)).toEqual([ghq, workspaces, `${workspaces}2`]));
+});
+
 test("ghq root が分かれば候補として 1 押しで足せる", async () => {
   const { api } = setupApi([], { suggestedRepoRoot: async () => ghq });
   const { user, setup } = await start(api);
@@ -103,13 +127,15 @@ test("始めると置き場所を保存し、設定とツリーを取り直し�
 
   await user.click(setup.getByRole("button", { name: "置き場所を足す" }));
   await user.type(setup.getByRole("textbox", { name: "ワークスペースの置き場所" }), workspaces);
+  await user.tab();
   await waitFor(() => expect(startButton(setup)).toHaveProperty("disabled", false));
+  const before = tree.mock.calls.length;
   await user.click(startButton(setup));
 
   expect(saveLocations).toHaveBeenCalledWith({ repoRoots: [ghq], workspaceRoot: workspaces });
   expect(await screen.findByRole("navigation", { name: "ワークスペースとタスク" })).toBeTruthy();
   expect(screen.queryByRole("main", { name: "はじめに" })).toBeNull();
-  expect(tree).toHaveBeenCalled();
+  await waitFor(() => expect(tree.mock.calls.length).toBeGreaterThan(before));
 });
 
 test("保存のあとの取り込みに失敗したら理由を出し、もう一度始められる", async () => {
@@ -119,6 +145,7 @@ test("保存のあとの取り込みに失敗したら理由を出し、もう�
 
   await user.click(setup.getByRole("button", { name: "置き場所を足す" }));
   await user.type(setup.getByRole("textbox", { name: "ワークスペースの置き場所" }), workspaces);
+  await user.tab();
   await waitFor(() => expect(startButton(setup)).toHaveProperty("disabled", false));
   await user.click(startButton(setup));
 

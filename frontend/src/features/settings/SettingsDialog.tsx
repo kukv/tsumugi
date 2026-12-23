@@ -41,8 +41,8 @@ function SettingsContent({ onOpenChange }: { onOpenChange: (open: boolean) => vo
   const saveLocations = useMutation({
     mutationFn: (next: Locations) =>
       api.saveLocations({ repoRoots: next.repoRoots, workspaceRoot: next.workspaceRoot.trim() }),
-    // 置き場所が変わると、リポジトリの一覧と、取り込んだワークスペースが変わる
-    onSuccess: () =>
+    // 置き場所が変わると、リポジトリの一覧と、取り込んだワークスペースが変わる。取り込みに失敗しても保存は済んでいるので、成否によらず取り直す
+    onSettled: () =>
       Promise.all(
         [["settings"], ["tree"], ["repos"]].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
       ),
@@ -91,7 +91,12 @@ function SettingsContent({ onOpenChange }: { onOpenChange: (open: boolean) => vo
           if (!pending) void submit(settings.data);
         }}
       >
-        <LocationsFields value={locations} onChange={changeLocations} disabled={pending} />
+        <LocationsFields
+          value={locations}
+          onChange={changeLocations}
+          createNote="保存するときに作ります"
+          disabled={pending}
+        />
         {saveLocations.isError && (
           <p role="alert" className="m-0 text-xs text-danger">
             {errorMessage(saveLocations.error)}

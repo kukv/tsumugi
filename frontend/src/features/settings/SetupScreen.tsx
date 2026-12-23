@@ -57,6 +57,7 @@ export function SetupScreen({ initial }: { initial: SettingsView }) {
             value={value}
             onChange={change}
             suggestion={suggestion.data ?? ""}
+            createNote="始めるときに作ります"
             disabled={start.isPending}
           />
           {start.isError && (

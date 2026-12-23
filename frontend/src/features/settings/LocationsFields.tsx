@@ -1,6 +1,6 @@
 import { useMutation, useQueries, useQuery } from "@tanstack/react-query";
 import { FolderOpen } from "lucide-react";
-import { useId } from "react";
+import { useId, useState } from "react";
 import { errorMessage, type LocationView } from "../../api/client";
 import { useApp } from "../../app/AppProviders";
 import { Button } from "../../ui/Button";
@@ -27,7 +27,7 @@ function useWorkspaceRootCheck(workspaceRoot: string) {
   return useQuery({ ...locationQuery(api, path), enabled: path !== "" });
 }
 
-// 置き場所が決まって始められるか(「始める」「保存」を押せるか)。使い勝手のための即時チェックで、判定の正本は Go の検証。
+// 置き場所が決まって始められるか(「始める」「保存」を押せるか)。調べ終えた値で決める。使い勝手のための即時チェックで、判定の正本は Go の検証。
 // 全部の置き場所を合わせて 1 つもリポジトリが無ければ始められない
 export function useLocationsReady(value: Locations): boolean {
   const roots = useRepoRootChecks(value.repoRoots);
@@ -50,15 +50,24 @@ type Props = {
   onChange: (next: Locations) => void;
   // リポジトリの置き場所の候補(ghq root)。あれば 1 押しで足せる。無ければ ""
   suggestion?: string;
+  // ワークスペースの置き場所が無いときに「フォルダがありません。」に続ける、いつ作るかの文
+  createNote: string;
   disabled?: boolean;
 };
 
 // 置き場所の欄。初回の設定画面と設定のダイアログで同じものを使う。フォルダは OS のダイアログで選ぶ
-export function LocationsFields({ value, onChange, suggestion = "", disabled = false }: Props) {
+export function LocationsFields({ value, onChange, suggestion = "", createNote, disabled = false }: Props) {
   const { api } = useApp();
   const id = useId();
   const addId = `${id}-add`;
   const roots = useRepoRootChecks(value.repoRoots);
+  // ワークスペースの置き場所の打ちかけ。打つたびには調べず、欄を離れたとき(か Enter)に value へ決める
+  const [draft, setDraft] = useState<string | null>(null);
+  const commitDraft = () => {
+    if (draft === null) return;
+    setDraft(null);
+    if (draft.trim() !== value.workspaceRoot) onChange({ ...value, workspaceRoot: draft.trim() });
+  };
   const workspace = useWorkspaceRootCheck(value.workspaceRoot);
   // 同じフォルダを 2 回足さない(Go と同じく大文字と小文字を区別しない)
   const has = (path: string) => value.repoRoots.some((r) => r.toLowerCase() === path.toLowerCase());
@@ -75,13 +84,18 @@ export function LocationsFields({ value, onChange, suggestion = "", disabled = f
     mutationFn: async (target: "repo" | "workspace") => ({ target, path: await api.pickFolder() }),
     onSuccess: ({ target, path }) => {
       if (target === "repo") addRoot(path);
-      else if (path !== "") onChange({ ...value, workspaceRoot: path });
+      else if (path !== "") {
+        setDraft(null);
+        onChange({ ...value, workspaceRoot: path });
+      }
     },
   });
 
+  // 打っている途中は、前に決めた値の結果を出さない(まだ調べていない)
   let workspaceNote: { error?: string; hint?: string } = {};
-  if (workspace.isError) workspaceNote = { error: errorMessage(workspace.error) };
-  else if (workspace.data && !workspace.data.exists) workspaceNote = { hint: "フォルダがありません。始めるときに作ります" };
+  if (draft !== null) workspaceNote = {};
+  else if (workspace.isError) workspaceNote = { error: errorMessage(workspace.error) };
+  else if (workspace.data && !workspace.data.exists) workspaceNote = { hint: `フォルダがありません。${createNote}` };
 
   return (
     <div className="flex flex-col gap-5">
@@ -137,9 +151,16 @@ export function LocationsFields({ value, onChange, suggestion = "", disabled = f
             label="ワークスペースの置き場所"
             autoComplete="off"
             spellCheck={false}
-            value={value.workspaceRoot}
+            value={draft ?? value.workspaceRoot}
             disabled={disabled}
-            onChange={(e) => onChange({ ...value, workspaceRoot: e.target.value })}
+            onChange={(e) => setDraft(e.target.value)}
+            onBlur={commitDraft}
+            onKeyDown={(e) => {
+              // Enter は決めるだけにし、まだ調べていない値でフォームを送らない
+              if (e.key !== "Enter" || e.nativeEvent.isComposing || e.keyCode === 229) return;
+              e.preventDefault();
+              commitDraft();
+            }}
             {...workspaceNote}
           />
         </div>
