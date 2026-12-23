@@ -43,7 +43,8 @@ export function SlashSuggestions({ id, commands, selected, onPick }: Props) {
         const rowId = suggestionId(id, i);
         return (
           <li
-            key={command.name}
+            // 出どころの違う同じ名前が並ぶことがあるので、位置も含める
+            key={`${i}-${command.name}`}
             id={rowId}
             role="option"
             aria-selected={active}

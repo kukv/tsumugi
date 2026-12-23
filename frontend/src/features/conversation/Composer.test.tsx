@@ -272,3 +272,27 @@ test("候補が出ていても、Shift+Tab では選ばない", async () => {
 
   expect(textbox().value).toBe("/bra");
 });
+
+test("同じ名前のコマンドが 2 つあっても別々の候補になり、↓ と Enter で 2 番目を入れる", async () => {
+  const user = userEvent.setup();
+  const error = vi.spyOn(console, "error");
+  const twins = [
+    { name: "deploy", description: "ユーザーのスキル", argumentHint: "" },
+    { name: "deploy", description: "プロジェクトのスキル", argumentHint: "" },
+  ];
+  renderWithApi(<Written agent={idle} />, { api: fakeApi({ commands: async () => twins }) });
+
+  await user.type(textbox(), "/");
+  const options = within(await suggestions()).getAllByRole("option");
+  expect(options).toHaveLength(2);
+
+  await user.keyboard("{ArrowDown}");
+  expect(options[1].getAttribute("aria-selected")).toBe("true");
+  expect(textbox().getAttribute("aria-activedescendant")).toBe(options[1].id);
+  expect(options[1].id).not.toBe(options[0].id);
+  await user.keyboard("{Enter}");
+
+  expect(textbox().value).toBe("/deploy ");
+  expect(error.mock.calls.filter((args) => String(args[0]).includes("same key"))).toEqual([]);
+  error.mockRestore();
+});
