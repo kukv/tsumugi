@@ -140,6 +140,19 @@ jobs:
       - name: Test
         run: go test ./...
 
+      # 守りに関わる Windows のテスト(Job Object、ガードのリンクとジャンクション、ワークスペースのリンク)が
+      # 飛ばされずに流れたことを確かめる。1 件でも --- SKIP があれば落とす。
+      - name: Security tests ran
+        shell: bash
+        run: |
+          set -o pipefail
+          go test -v -count=1 -run 'Job|Volume|Junction|RootRelative|RemoveIfOnlyLinks|LeftoverChildren' \
+            ./internal/infra/claude/ ./internal/hook/ ./internal/infra/workspacedir/ | tee security-tests.log
+          if grep -q -- '--- SKIP' security-tests.log; then
+            echo "::error::守りに関わるテストが飛ばされた"
+            exit 1
+          fi
+
       - name: Build
         run: go build -o bin/tsumugi.exe .
 

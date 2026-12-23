@@ -113,9 +113,7 @@ func TestOpenMigratesV1ResolvesSymlinks(t *testing.T) {
 		t.Fatal(err)
 	}
 	linked := filepath.Join(base, "ghq")
-	if err := os.Symlink(filepath.Join(base, "real-ghq"), linked); err != nil {
-		t.Skipf("シンボリックリンクを作れない: %v", err)
-	}
+	fspathtest.Symlink(t, filepath.Join(base, "real-ghq"), linked)
 	want, err := filepath.EvalSymlinks(realRepo)
 	if err != nil {
 		t.Fatal(err)

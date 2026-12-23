@@ -1,8 +1,9 @@
-// Package fspathtest はテストの中の絶対パスを、動いている OS の絶対パスにする補助。
+// Package fspathtest はテストの中のパスを、動いている OS に合わせる補助。
 // テストは `/a/b` のような Unix の書き方で書き、Windows では `C:\a\b` として扱う。
 package fspathtest
 
 import (
+	"os"
 	"path/filepath"
 	"runtime"
 	"testing"
@@ -26,4 +27,17 @@ func Abs(t testing.TB, unix string) fspath.Abs {
 		t.Fatal(err)
 	}
 	return a
+}
+
+// Symlink は os.Symlink で newname に oldname を指すリンクを作る。
+// Windows ではリンクを作る権限の無い runner があるので、作れなければ t.Skip する。
+// それ以外の OS では作れないのはおかしいので t.Fatal する(リンクを確かめるテストが黙って飛ばないように)。
+func Symlink(t testing.TB, oldname, newname string) {
+	t.Helper()
+	if err := os.Symlink(oldname, newname); err != nil {
+		if runtime.GOOS == "windows" {
+			t.Skipf("シンボリックリンクを作れない: %v", err)
+		}
+		t.Fatal(err)
+	}
 }

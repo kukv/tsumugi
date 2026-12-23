@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -180,6 +181,9 @@ func TestOpenBrokenStateMovesItAside(t *testing.T) {
 			}
 		},
 		"読めないファイル": func(t *testing.T, path string) {
+			if runtime.GOOS == "windows" {
+				t.Skip("Windows では mode で読めないファイルを作れない(0o000 は読み取り専用になるだけ)")
+			}
 			if err := os.WriteFile(path, []byte("{}"), 0o000); err != nil {
 				t.Fatal(err)
 			}

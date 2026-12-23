@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/kukv/tsumugi/internal/fspathtest"
+
 	"github.com/kukv/tsumugi/internal/domain/fspath"
 )
 
@@ -33,9 +35,7 @@ func TestResolveRealPath(t *testing.T) {
 		if err := os.MkdirAll(wt, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.Symlink(outside, filepath.Join(wt, "link")); err != nil {
-			t.Skipf("シンボリックリンクを作れない: %v", err)
-		}
+		fspathtest.Symlink(t, outside, filepath.Join(wt, "link"))
 		got := resolveRealPath(filepath.Join(wt, "link", "new.txt"))
 		if want := filepath.Join(outside, "new.txt"); got != want {
 			t.Fatalf("got %q, want %q", got, want)
@@ -48,9 +48,7 @@ func TestResolveRealPath(t *testing.T) {
 			t.Fatal(err)
 		}
 		target := filepath.Join(root, "outside2", "missing.txt")
-		if err := os.Symlink(target, filepath.Join(wt, "dangling")); err != nil {
-			t.Skipf("シンボリックリンクを作れない: %v", err)
-		}
+		fspathtest.Symlink(t, target, filepath.Join(wt, "dangling"))
 		if got := resolveRealPath(filepath.Join(wt, "dangling")); got != target {
 			t.Fatalf("got %q, want %q", got, target)
 		}
@@ -61,9 +59,7 @@ func TestResolveRealPath(t *testing.T) {
 		if err := os.MkdirAll(filepath.Join(wt, "sub"), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.Symlink("../new/x.txt", filepath.Join(wt, "sub", "link")); err != nil {
-			t.Skipf("シンボリックリンクを作れない: %v", err)
-		}
+		fspathtest.Symlink(t, "../new/x.txt", filepath.Join(wt, "sub", "link"))
 		if got, want := resolveRealPath(filepath.Join(wt, "sub", "link")), filepath.Join(wt, "new", "x.txt"); got != want {
 			t.Fatalf("got %q, want %q", got, want)
 		}
@@ -78,9 +74,7 @@ func TestResolveRealPath(t *testing.T) {
 		if err := os.MkdirAll(wt, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.Symlink(outside, filepath.Join(wt, "link")); err != nil {
-			t.Skipf("シンボリックリンクを作れない: %v", err)
-		}
+		fspathtest.Symlink(t, outside, filepath.Join(wt, "link"))
 		// 字面では wt/x.txt だが、実際には far/x.txt
 		if got, want := resolveRealPath(wt+"/link/../x.txt"), filepath.Join(root, "far", "x.txt"); got != want {
 			t.Fatalf("got %q, want %q", got, want)
@@ -92,12 +86,8 @@ func TestResolveRealPath(t *testing.T) {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.Symlink("b", filepath.Join(dir, "a")); err != nil {
-			t.Skipf("シンボリックリンクを作れない: %v", err)
-		}
-		if err := os.Symlink("a", filepath.Join(dir, "b")); err != nil {
-			t.Skipf("シンボリックリンクを作れない: %v", err)
-		}
+		fspathtest.Symlink(t, "b", filepath.Join(dir, "a"))
+		fspathtest.Symlink(t, "a", filepath.Join(dir, "b"))
 		_ = resolveRealPath(filepath.Join(dir, "a", "x"))
 	})
 
@@ -181,17 +171,13 @@ func TestRunWritesDenyJSON(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := os.Symlink(filepath.Join(outside, "missing.txt"), filepath.Join(wt, "dangling-out")); err != nil {
-			t.Skipf("シンボリックリンクを作れない: %v", err)
-		}
+		fspathtest.Symlink(t, filepath.Join(outside, "missing.txt"), filepath.Join(wt, "dangling-out"))
 		if got := run(t, write(filepath.Join(wt, "dangling-out")), agentEnv); !strings.Contains(got, `"permissionDecision":"deny"`) {
 			t.Fatalf("got %q", got)
 		}
 	})
 	t.Run("中を指す切れたリンクへの Write は許可", func(t *testing.T) {
-		if err := os.Symlink(filepath.Join(wt, "new", "x.txt"), filepath.Join(wt, "dangling-in")); err != nil {
-			t.Skipf("シンボリックリンクを作れない: %v", err)
-		}
+		fspathtest.Symlink(t, filepath.Join(wt, "new", "x.txt"), filepath.Join(wt, "dangling-in"))
 		if got := run(t, write(filepath.Join(wt, "dangling-in")), agentEnv); got != "" {
 			t.Fatalf("got %q", got)
 		}
@@ -208,9 +194,7 @@ func TestRunWritesDenyJSON(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := os.Symlink(outside, filepath.Join(wt, "link")); err != nil {
-			t.Skipf("シンボリックリンクを作れない: %v", err)
-		}
+		fspathtest.Symlink(t, outside, filepath.Join(wt, "link"))
 		in := `{"tool_name":"Write","tool_input":{"file_path":"` + jsonText(wt) + `/link/x.txt"},"cwd":"` + jsonText(wt) + `"}`
 		if got := run(t, in, agentEnv); !strings.Contains(got, `"permissionDecision":"deny"`) {
 			t.Fatalf("got %q", got)
