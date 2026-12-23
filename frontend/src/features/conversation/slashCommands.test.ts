@@ -28,6 +28,25 @@ describe("matchCommands", () => {
     expect(names("com")[0]).toBe("compact");
   });
 
+  it("名前の先頭・: の後ろ・名前の途中・説明の順に並べ、同じ段の中は元の順にする", () => {
+    const command = (name: string, description = "") => ({ name, description, argumentHint: "" });
+    // 期待する順と逆の段の順に並べる
+    const commands = [
+      command("history", "log を見る"),
+      command("changelog"),
+      command("auth:login"),
+      command("logout"),
+      command("login"),
+    ];
+    expect(matchCommands(commands, "log").map((c) => c.name)).toEqual([
+      "logout",
+      "login",
+      "auth:login",
+      "changelog",
+      "history",
+    ]);
+  });
+
   it("当たらないものは外し、空なら全部を元の順で返す", () => {
     expect(names("zzz")).toEqual([]);
     expect(names("")).toEqual(sampleCommands.map((c) => c.name));
