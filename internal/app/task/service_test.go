@@ -17,6 +17,7 @@ import (
 	"github.com/kukv/tsumugi/internal/domain/repo"
 	"github.com/kukv/tsumugi/internal/domain/task"
 	"github.com/kukv/tsumugi/internal/domain/workspace"
+	"github.com/kukv/tsumugi/internal/fspathtest"
 )
 
 type env struct {
@@ -47,7 +48,7 @@ var fixLogin = must(branch.NewName("fix-login"))
 func newEnv(t *testing.T) *env {
 	t.Helper()
 	wsName := must(workspace.NewName("alpha"))
-	ws := workspace.Open(wsName, must(fspath.NewAbs("/ws/alpha")), nil)
+	ws := workspace.Open(wsName, must(fspath.NewAbs(fspathtest.Path("/ws/alpha"))), nil)
 	dirs := tasktest.NewDirs()
 	e := &env{
 		tasks:    &tasktest.Repository{},
@@ -85,12 +86,12 @@ func newEnv(t *testing.T) *env {
 func choices(paths ...string) []apptask.RepoChoice {
 	out := make([]apptask.RepoChoice, 0, len(paths))
 	for _, p := range paths {
-		out = append(out, apptask.RepoChoice{Repo: must(repo.NewPath(p))})
+		out = append(out, apptask.RepoChoice{Repo: must(repo.NewPath(fspathtest.Path(p)))})
 	}
 	return out
 }
 
-func abs(p string) fspath.Abs { return must(fspath.NewAbs(p)) }
+func abs(p string) fspath.Abs { return must(fspath.NewAbs(fspathtest.Path(p))) }
 
 // paths は呼び出しの Path を順に返す。
 func paths(cs []tasktest.Call) []fspath.Abs {
@@ -125,7 +126,7 @@ func TestCreateSoloStartsWithoutBranch(t *testing.T) {
 	}
 	a := got.Agents[0]
 	if a.Name.String() != "tsumugi" || !a.Role.IsAgent() || !a.Branch.IsZero() || a.Base.String() != "main" ||
-		a.RepoDir.String() != "/ghq/github.com/kukv/tsumugi" || a.Worktree != got.Dir.Join("tsumugi") {
+		a.RepoDir.String() != fspathtest.Path("/ghq/github.com/kukv/tsumugi") || a.Worktree != got.Dir.Join("tsumugi") {
 		t.Fatalf("agent = %+v", a)
 	}
 }
@@ -146,7 +147,7 @@ func TestCreateOrchestrated(t *testing.T) {
 	if !got.IsOrchestrated() || len(got.Checkouts) != 2 || len(got.Agents) != 0 {
 		t.Fatalf("task = %+v", got)
 	}
-	if o := got.Orchestrator; !o.Role.IsOrchestrator() || o.Worktree != got.Dir || got.Dir.String() != "/ws/alpha/tasks/fix-login" {
+	if o := got.Orchestrator; !o.Role.IsOrchestrator() || o.Worktree != got.Dir || got.Dir.String() != fspathtest.Path("/ws/alpha/tasks/fix-login") {
 		t.Fatalf("orchestrator = %+v dir=%s", o, got.Dir)
 	}
 	if len(e.tasks.Items) != 1 || e.tasks.Items[0].ID != got.ID {
@@ -154,7 +155,7 @@ func TestCreateOrchestrated(t *testing.T) {
 	}
 	adds := e.git.Called("AddDetachedWorktree")
 	wantDirs := []fspath.Abs{abs("/ws/alpha/tasks/fix-login/br-cluster"), abs("/ws/alpha/tasks/fix-login/structure")}
-	if !slices.Equal(paths(adds), wantDirs) || adds[1].RepoDir.String() != "/ghq/github.com/kukv/structure" || adds[1].Branch.String() != "main" {
+	if !slices.Equal(paths(adds), wantDirs) || adds[1].RepoDir.String() != fspathtest.Path("/ghq/github.com/kukv/structure") || adds[1].Branch.String() != "main" {
 		t.Fatalf("AddDetachedWorktree = %+v", adds)
 	}
 	if c := got.Checkouts[1]; c.Name.String() != "structure" || c.Worktree != wantDirs[1] || c.Base.String() != "main" {
@@ -193,7 +194,7 @@ func TestCreateFetchFailureListsRepos(t *testing.T) {
 		t.Fatalf("repos = %v causes = %v", ff.Repos, ff.Causes)
 	}
 	// 理由が分かるよう、リポごとに git の失敗の文を添える
-	if want := "次のリポジトリを取得できませんでした: /ghq/github.com/kukv/br-cluster（network）, /ghq/github.com/kukv/tsumugi（network）"; err.Error() != want {
+	if want := "次のリポジトリを取得できませんでした: " + fspathtest.Path("/ghq/github.com/kukv/br-cluster") + "（network）, " + fspathtest.Path("/ghq/github.com/kukv/tsumugi") + "（network）"; err.Error() != want {
 		t.Fatalf("message = %q, want %q", err.Error(), want)
 	}
 	// 失敗したリポを全部集めてから返し、何も作らない
@@ -221,7 +222,7 @@ func TestCreateNeedBaseNamesRepo(t *testing.T) {
 	e.in.Repos = choices("/ghq/github.com/kukv/br-cluster", "/ghq/github.com/kukv/structure")
 	e.git.Remote = []branch.Name{must(branch.NewName("develop"))}
 	e.git.Fail = func(c tasktest.Call) error {
-		if c.Method == "DefaultBranch" && c.RepoDir.String() == "/ghq/github.com/kukv/structure" {
+		if c.Method == "DefaultBranch" && c.RepoDir.String() == fspathtest.Path("/ghq/github.com/kukv/structure") {
 			return fmt.Errorf("%w: default branch", domain.ErrNotFound)
 		}
 		return nil
@@ -235,7 +236,7 @@ func TestCreateNeedBaseNamesRepo(t *testing.T) {
 	if nb.Repo != e.in.Repos[1].Repo || !slices.Equal(nb.Candidates, e.git.Remote) {
 		t.Fatalf("need base = %+v", nb)
 	}
-	if !strings.Contains(err.Error(), "/ghq/github.com/kukv/structure") {
+	if !strings.Contains(err.Error(), fspathtest.Path("/ghq/github.com/kukv/structure")) {
 		t.Fatalf("message = %q", err.Error())
 	}
 	if slices.Contains(e.git.Methods(), "AddDetachedWorktree") || len(e.tasks.Items) != 0 {
@@ -248,7 +249,7 @@ func TestCreateCleansUpOnSecondWorktreeFailure(t *testing.T) {
 	e.in.Repos = choices("/ghq/github.com/kukv/br-cluster", "/ghq/github.com/kukv/structure")
 	boom := errors.New("worktree add failed")
 	e.git.Fail = func(c tasktest.Call) error {
-		if c.Method == "AddDetachedWorktree" && c.RepoDir.String() == "/ghq/github.com/kukv/structure" {
+		if c.Method == "AddDetachedWorktree" && c.RepoDir.String() == fspathtest.Path("/ghq/github.com/kukv/structure") {
 			return boom
 		}
 		return nil
@@ -260,10 +261,10 @@ func TestCreateCleansUpOnSecondWorktreeFailure(t *testing.T) {
 	}
 	// 作れた 1 つ目だけを、その本体から消す
 	rm := e.git.Called("RemoveWorktree")
-	if len(rm) != 1 || rm[0].Path.String() != "/ws/alpha/tasks/fix-login/br-cluster" || rm[0].RepoDir.String() != "/ghq/github.com/kukv/br-cluster" || !rm[0].Force {
+	if len(rm) != 1 || rm[0].Path.String() != fspathtest.Path("/ws/alpha/tasks/fix-login/br-cluster") || rm[0].RepoDir.String() != fspathtest.Path("/ghq/github.com/kukv/br-cluster") || !rm[0].Force {
 		t.Fatalf("RemoveWorktree = %+v", rm)
 	}
-	if len(e.dirs.Removed) != 1 || e.dirs.Removed[0].String() != "/ws/alpha/tasks/fix-login" || len(e.tasks.Items) != 0 {
+	if len(e.dirs.Removed) != 1 || e.dirs.Removed[0].String() != fspathtest.Path("/ws/alpha/tasks/fix-login") || len(e.tasks.Items) != 0 {
 		t.Fatalf("removed=%v saved=%v", e.dirs.Removed, e.tasks.Items)
 	}
 }
@@ -280,7 +281,7 @@ func TestCreateOrchestratedSaveFailure(t *testing.T) {
 	if rm := e.git.Called("RemoveWorktree"); len(rm) != 2 {
 		t.Fatalf("RemoveWorktree = %+v", rm)
 	}
-	if len(e.dirs.Removed) != 1 || e.dirs.Removed[0].String() != "/ws/alpha/tasks/fix-login" {
+	if len(e.dirs.Removed) != 1 || e.dirs.Removed[0].String() != fspathtest.Path("/ws/alpha/tasks/fix-login") {
 		t.Fatalf("removed = %v", e.dirs.Removed)
 	}
 }
@@ -292,10 +293,10 @@ func TestCreateNameWithSlash(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Dir.String() != "/ws/alpha/tasks/feature-login" || got.Name.String() != "feature/login" {
+	if got.Dir.String() != fspathtest.Path("/ws/alpha/tasks/feature-login") || got.Name.String() != "feature/login" {
 		t.Fatalf("dir=%s name=%s", got.Dir, got.Name)
 	}
-	if got.Agents[0].Worktree.String() != "/ws/alpha/tasks/feature-login/tsumugi" {
+	if got.Agents[0].Worktree.String() != fspathtest.Path("/ws/alpha/tasks/feature-login/tsumugi") {
 		t.Fatalf("worktree = %s", got.Agents[0].Worktree)
 	}
 }
@@ -572,7 +573,7 @@ func TestCloseAgentInTerminal(t *testing.T) {
 
 func TestCreateTaskDirExists(t *testing.T) {
 	e := newEnv(t)
-	e.dirs.Present[must(fspath.NewAbs("/ws/alpha/tasks/fix-login"))] = true
+	e.dirs.Present[must(fspath.NewAbs(fspathtest.Path("/ws/alpha/tasks/fix-login")))] = true
 
 	_, err := e.svc.Create(context.Background(), e.in)
 	if !errors.Is(err, domain.ErrConflict) {
@@ -596,7 +597,7 @@ func TestCreateAddWorktreeFailure(t *testing.T) {
 	if slices.Contains(e.git.Methods(), "RemoveWorktree") {
 		t.Fatalf("作れていない worktree を消そうとした: %v", e.git.Methods())
 	}
-	if len(e.dirs.Removed) != 1 || e.dirs.Removed[0].String() != "/ws/alpha/tasks/fix-login" {
+	if len(e.dirs.Removed) != 1 || e.dirs.Removed[0].String() != fspathtest.Path("/ws/alpha/tasks/fix-login") {
 		t.Fatalf("removed = %v", e.dirs.Removed)
 	}
 }
@@ -617,7 +618,7 @@ func TestCreateSaveFailure(t *testing.T) {
 	if slices.Contains(e.git.Methods(), "DeleteBranchIfMerged") {
 		t.Fatalf("calls = %v", e.git.Methods())
 	}
-	if len(e.dirs.Removed) != 1 || e.dirs.Removed[0].String() != "/ws/alpha/tasks/fix-login" {
+	if len(e.dirs.Removed) != 1 || e.dirs.Removed[0].String() != fspathtest.Path("/ws/alpha/tasks/fix-login") {
 		t.Fatalf("removed = %v", e.dirs.Removed)
 	}
 
@@ -702,7 +703,7 @@ func TestCloseOrchestrated(t *testing.T) {
 	}
 	rm := e.git.Called("RemoveWorktree")
 	if !slices.Equal(paths(rm), []fspath.Abs{a.Worktree, abs("/ws/alpha/tasks/fix-login/structure")}) ||
-		rm[1].RepoDir.String() != "/ghq/github.com/kukv/structure" || !rm[1].Force {
+		rm[1].RepoDir.String() != fspathtest.Path("/ghq/github.com/kukv/structure") || !rm[1].Force {
 		t.Fatalf("RemoveWorktree = %+v", rm)
 	}
 	// ブランチを消すのはエージェントの分だけ
@@ -734,7 +735,7 @@ func TestCloseOrchestratedIdleCheckoutRemoved(t *testing.T) {
 	if !slices.Equal(e.git.Methods(), want) {
 		t.Fatalf("calls = %v, want %v", e.git.Methods(), want)
 	}
-	if p := e.git.Called("PruneWorktrees")[0]; p.RepoDir.String() != "/ghq/github.com/kukv/structure" {
+	if p := e.git.Called("PruneWorktrees")[0]; p.RepoDir.String() != fspathtest.Path("/ghq/github.com/kukv/structure") {
 		t.Fatalf("PruneWorktrees = %+v", p)
 	}
 	if len(e.tasks.Items) != 0 {

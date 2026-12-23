@@ -11,15 +11,12 @@ import (
 	"github.com/kukv/tsumugi/internal/domain/fspath"
 	"github.com/kukv/tsumugi/internal/domain/repo"
 	"github.com/kukv/tsumugi/internal/domain/task"
+	"github.com/kukv/tsumugi/internal/fspathtest"
 )
 
 func mustAbs(t *testing.T, raw string) fspath.Abs {
 	t.Helper()
-	p, err := fspath.NewAbs(raw)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return p
+	return fspathtest.Abs(t, raw)
 }
 
 // pick は path を本体の絶対パスとして選ぶ。"/" で始まらない path は /ghq/ の下に置く。
@@ -28,7 +25,7 @@ func pick(t *testing.T, path string) task.Pick {
 	if !strings.HasPrefix(path, "/") {
 		path = "/ghq/" + path
 	}
-	r, err := repo.NewPath(path)
+	r, err := repo.NewPath(fspathtest.Path(path))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,11 +61,11 @@ func TestPlanCheckoutsNameCollision(t *testing.T) {
 		t.Fatalf("len = %d, want %d", len(cs), len(want))
 	}
 	for i, c := range cs {
-		if c.Name.String() != want[i] || c.Worktree.String() != "/ws/a/tasks/x/"+want[i] {
+		if c.Name.String() != want[i] || c.Worktree.String() != fspathtest.Path("/ws/a/tasks/x/"+want[i]) {
 			t.Errorf("checkout[%d] = %s %s, want %s", i, c.Name, c.Worktree, want[i])
 		}
 	}
-	if cs[2].Repo.String() != "/ghq/github.com/kukv/tsumugi" || cs[2].RepoDir.String() != "/ghq/github.com/kukv/tsumugi" || cs[2].Base.String() != "main" {
+	if cs[2].Repo.String() != fspathtest.Path("/ghq/github.com/kukv/tsumugi") || cs[2].RepoDir.String() != fspathtest.Path("/ghq/github.com/kukv/tsumugi") || cs[2].Base.String() != "main" {
 		t.Errorf("checkout[2] = %+v", cs[2])
 	}
 }
@@ -128,7 +125,7 @@ func TestPlanCheckoutsIgnoresCase(t *testing.T) {
 	}
 	want := []string{"a-Foo", "b-foo", "kukv-Orchestrator"}
 	for i, c := range cs {
-		if c.Name.String() != want[i] || c.Worktree.String() != "/ws/a/tasks/x/"+want[i] {
+		if c.Name.String() != want[i] || c.Worktree.String() != fspathtest.Path("/ws/a/tasks/x/"+want[i]) {
 			t.Errorf("checkout[%d] = %s %s, want %s", i, c.Name, c.Worktree, want[i])
 		}
 	}
@@ -141,7 +138,7 @@ func TestPlanCheckoutsIgnoresCase(t *testing.T) {
 func TestFindCheckout(t *testing.T) {
 	tk := orchestratedTask(t, "github.com/kukv/br-cluster", "github.com/kukv/zitadel-tf")
 	// パスは大文字と小文字、末尾の / が違っても同じリポとして引く
-	for _, ref := range []string{"zitadel-tf", "/ghq/github.com/kukv/zitadel-tf", "/GHQ/github.com/kukv/Zitadel-tf", "/ghq/github.com/kukv/zitadel-tf/"} {
+	for _, ref := range []string{"zitadel-tf", fspathtest.Path("/ghq/github.com/kukv/zitadel-tf"), fspathtest.Path("/GHQ/github.com/kukv/Zitadel-tf"), fspathtest.Path("/ghq/github.com/kukv/zitadel-tf/")} {
 		c, err := tk.FindCheckout(ref)
 		if err != nil || c.Name.String() != "zitadel-tf" {
 			t.Errorf("FindCheckout(%q) = %s, %v", ref, c.Name, err)

@@ -16,6 +16,7 @@ import (
 	"github.com/kukv/tsumugi/internal/domain/task"
 	"github.com/kukv/tsumugi/internal/domain/timeline"
 	"github.com/kukv/tsumugi/internal/domain/workspace"
+	"github.com/kukv/tsumugi/internal/fspathtest"
 )
 
 func TestItemView(t *testing.T) {
@@ -80,8 +81,8 @@ func TestItemView(t *testing.T) {
 
 func TestTreeView(t *testing.T) {
 	tk, a := soloTask()
-	alpha := workspace.Open(tk.Workspace, must(fspath.NewAbs("/ws/alpha")), []repo.Path{a.Repo})
-	beta := workspace.Open(must(workspace.NewName("beta")), must(fspath.NewAbs("/ws/beta")), nil)
+	alpha := workspace.Open(tk.Workspace, must(fspath.NewAbs(fspathtest.Path("/ws/alpha"))), []repo.Path{a.Repo})
+	beta := workspace.Open(must(workspace.NewName("beta")), must(fspath.NewAbs(fspathtest.Path("/ws/beta"))), nil)
 	status := func(id agent.ID) agent.Status {
 		if id == a.ID {
 			return agent.StatusWaiting
@@ -94,17 +95,17 @@ func TestTreeView(t *testing.T) {
 		t.Fatalf("tree = %+v", got)
 	}
 	// ディレクトリは記録のまま出す(今の置き場所から組み立てない)
-	if got[0].Dir != "/ws/alpha" || got[1].Dir != "/ws/beta" {
+	if got[0].Dir != fspathtest.Path("/ws/alpha") || got[1].Dir != fspathtest.Path("/ws/beta") {
 		t.Errorf("dirs = %q, %q", got[0].Dir, got[1].Dir)
 	}
-	if len(got[0].Tasks) != 1 || len(got[0].Repos) != 1 || got[0].Repos[0] != "/ghq/github.com/kukv/tsumugi" {
+	if len(got[0].Tasks) != 1 || len(got[0].Repos) != 1 || got[0].Repos[0] != fspathtest.Path("/ghq/github.com/kukv/tsumugi") {
 		t.Fatalf("alpha = %+v", got[0])
 	}
 	tv := got[0].Tasks[0]
 	if tv.ID != tk.ID.String() || tv.Name != "feature/login" || tv.Workspace != "alpha" || !tv.Solo || len(tv.Agents) != 1 {
 		t.Errorf("task = %+v", tv)
 	}
-	want := AgentView{ID: a.ID.String(), Role: "agent", Name: "tsumugi", Repo: "/ghq/github.com/kukv/tsumugi", RepoPath: "/ghq/github.com/kukv/tsumugi", Branch: "feature/login", Worktree: "/ws/alpha/tasks/feature-login/tsumugi", Status: "waiting"}
+	want := AgentView{ID: a.ID.String(), Role: "agent", Name: "tsumugi", Repo: fspathtest.Path("/ghq/github.com/kukv/tsumugi"), RepoPath: fspathtest.Path("/ghq/github.com/kukv/tsumugi"), Branch: "feature/login", Worktree: fspathtest.Path("/ws/alpha/tasks/feature-login/tsumugi"), Status: "waiting"}
 	if tv.Agents[0] != want {
 		t.Errorf("agent = %+v, want %+v", tv.Agents[0], want)
 	}
@@ -179,16 +180,16 @@ func TestTreeViewPutsOrchestratorFirst(t *testing.T) {
 	tk, o, a := orchestratedTask()
 	stopped := func(agent.ID) agent.Status { return agent.StatusStopped }
 
-	roots := []fspath.Abs{must(fspath.NewAbs("/ghq"))}
+	roots := []fspath.Abs{must(fspath.NewAbs(fspathtest.Path("/ghq")))}
 	got := taskView(tk, stopped, roots)
 	if got.Solo || len(got.Agents) != 3 {
 		t.Fatalf("task = %+v, want orchestrator and 2 agents", got)
 	}
-	wantOrchestrator := AgentView{ID: o.ID.String(), Role: "orchestrator", Name: "orchestrator", Worktree: "/ws/alpha/tasks/feature-sso", Status: "stopped"}
+	wantOrchestrator := AgentView{ID: o.ID.String(), Role: "orchestrator", Name: "orchestrator", Worktree: fspathtest.Path("/ws/alpha/tasks/feature-sso"), Status: "stopped"}
 	if got.Agents[0] != wantOrchestrator {
 		t.Errorf("agents[0] = %+v, want %+v", got.Agents[0], wantOrchestrator)
 	}
-	if ag := got.Agents[1]; ag.ID != a.ID.String() || ag.Role != "agent" || ag.Repo != filepath.Join("ghq", "github.com", "kukv", "br-cluster") || ag.RepoPath != "/ghq/github.com/kukv/br-cluster" {
+	if ag := got.Agents[1]; ag.ID != a.ID.String() || ag.Role != "agent" || ag.Repo != filepath.Join("ghq", "github.com", "kukv", "br-cluster") || ag.RepoPath != fspathtest.Path("/ghq/github.com/kukv/br-cluster") {
 		t.Errorf("agents[1] = %+v, want br-cluster", ag)
 	}
 	if ag := got.Agents[2]; ag.Name != "br-cluster-2" || ag.Role != "agent" {
@@ -265,12 +266,12 @@ func TestAgentViewUsesLabel(t *testing.T) {
 		roots []fspath.Abs
 		want  string
 	}{
-		{[]fspath.Abs{must(fspath.NewAbs("/ghq/github.com"))}, filepath.Join("github.com", "kukv", "tsumugi")},
-		{nil, "/ghq/github.com/kukv/tsumugi"},
+		{[]fspath.Abs{must(fspath.NewAbs(fspathtest.Path("/ghq/github.com")))}, filepath.Join("github.com", "kukv", "tsumugi")},
+		{nil, fspathtest.Path("/ghq/github.com/kukv/tsumugi")},
 	}
 	for _, tt := range tests {
 		ag := taskView(solo, stopped, tt.roots).Agents[0]
-		if ag.Repo != tt.want || ag.RepoPath != "/ghq/github.com/kukv/tsumugi" {
+		if ag.Repo != tt.want || ag.RepoPath != fspathtest.Path("/ghq/github.com/kukv/tsumugi") {
 			t.Errorf("roots %v: agent = %+v, want Repo %q", tt.roots, ag, tt.want)
 		}
 	}

@@ -9,16 +9,13 @@ import (
 	"github.com/kukv/tsumugi/internal/domain"
 	"github.com/kukv/tsumugi/internal/domain/fspath"
 	"github.com/kukv/tsumugi/internal/domain/settings"
+	"github.com/kukv/tsumugi/internal/fspathtest"
 )
 
 func TestNewLocations(t *testing.T) {
 	abs := func(raw string) fspath.Abs {
 		t.Helper()
-		a, err := fspath.NewAbs(raw)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return a
+		return fspathtest.Abs(t, raw)
 	}
 
 	if _, err := settings.NewLocations(nil, abs("/w")); !errors.Is(err, domain.ErrValidation) {
@@ -60,7 +57,7 @@ func TestTerminalCommand(t *testing.T) {
 	if _, err := exec.LookPath("sh"); err != nil {
 		t.Skip("sh がない")
 	}
-	path, _ := fspath.NewAbs("/tmp/a b/it's.sh")
+	path, _ := fspath.NewAbs(fspathtest.Path("/tmp/a b/it's.sh"))
 	multi, _ := settings.NewTerminalCommand("{script}")
 	got, err := exec.Command("sh", "-c", "printf '%s\\n' "+multi.Expand(path)).Output()
 	if err != nil {
@@ -71,7 +68,8 @@ func TestTerminalCommand(t *testing.T) {
 	}
 
 	twice, _ := settings.NewTerminalCommand("{script} {script}")
-	if got := twice.Expand(path); got != `'/tmp/a b/it'\''s.sh' '/tmp/a b/it'\''s.sh'` {
-		t.Errorf("複数の {script}: %q", got)
+	dir := fspathtest.Path("/tmp/a b/it")
+	if got, want := twice.Expand(path), `'`+dir+`'\''s.sh' '`+dir+`'\''s.sh'`; got != want {
+		t.Errorf("複数の {script}: %q, want %q", got, want)
 	}
 }

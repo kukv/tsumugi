@@ -15,6 +15,7 @@ import (
 	"github.com/kukv/tsumugi/internal/domain/branch"
 	"github.com/kukv/tsumugi/internal/domain/fspath"
 	"github.com/kukv/tsumugi/internal/domain/task"
+	"github.com/kukv/tsumugi/internal/fspathtest"
 )
 
 // soloWorktree は newEnv の既定(tsumugi を 1 つ選ぶ)で作ったソロのエージェントの worktree。
@@ -81,7 +82,7 @@ func TestPromote(t *testing.T) {
 	if be := e.git.Calls[2]; be.Branch != tk.Branch {
 		t.Fatalf("BranchExists = %+v", be)
 	}
-	if add := e.git.Calls[3]; add.RepoDir != repoDir || add.Path.String() != "/ws/alpha/tasks/fix-login/br-cluster" || add.Branch.String() != "main" {
+	if add := e.git.Calls[3]; add.RepoDir != repoDir || add.Path.String() != fspathtest.Path("/ws/alpha/tasks/fix-login/br-cluster") || add.Branch.String() != "main" {
 		t.Fatalf("AddDetachedWorktree = %+v", add)
 	}
 }
@@ -206,7 +207,7 @@ func TestPromoteRollbackKeepsSoloWorktree(t *testing.T) {
 		}
 		// 作れた 1 つ目は worktree ごと消し、失敗した 2 つ目は残ったディレクトリだけを消す
 		rm := e.git.Called("RemoveWorktree")
-		if !slices.Equal(paths(rm), []fspath.Abs{brCluster}) || !rm[0].Force || rm[0].RepoDir.String() != "/ghq/github.com/kukv/br-cluster" {
+		if !slices.Equal(paths(rm), []fspath.Abs{brCluster}) || !rm[0].Force || rm[0].RepoDir.String() != fspathtest.Path("/ghq/github.com/kukv/br-cluster") {
 			t.Fatalf("RemoveWorktree = %+v", rm)
 		}
 		if !slices.Equal(e.dirs.Removed, []fspath.Abs{brCluster, structure}) || e.dirs.Present[structure] {
@@ -262,7 +263,7 @@ func TestPromotePickErrors(t *testing.T) {
 			setup: func(e *env) { e.git.Errs["Fetch"] = errors.New("fetch failed") },
 			check: func(t *testing.T, err error) {
 				var ff *apptask.FetchFailedError
-				if !errors.As(err, &ff) || len(ff.Repos) != 2 || ff.Repos[0].String() != added[0] || ff.Repos[1].String() != added[1] {
+				if !errors.As(err, &ff) || len(ff.Repos) != 2 || ff.Repos[0].String() != fspathtest.Path(added[0]) || ff.Repos[1].String() != fspathtest.Path(added[1]) {
 					t.Fatalf("err = %v", err)
 				}
 			},
@@ -272,7 +273,7 @@ func TestPromotePickErrors(t *testing.T) {
 			setup: func(e *env) { e.git.Default = branch.Name{} },
 			check: func(t *testing.T, err error) {
 				var nb *apptask.NeedBaseError
-				if !errors.As(err, &nb) || nb.Repo.String() != added[0] {
+				if !errors.As(err, &nb) || nb.Repo.String() != fspathtest.Path(added[0]) {
 					t.Fatalf("err = %v", err)
 				}
 			},
@@ -283,7 +284,7 @@ func TestPromotePickErrors(t *testing.T) {
 				e.git.Branches[tasktest.Ref{RepoDir: abs("/ghq/github.com/kukv/structure"), Branch: fixLogin}] = true
 			},
 			check: func(t *testing.T, err error) {
-				if !errors.Is(err, domain.ErrConflict) || !strings.Contains(err.Error(), "/ghq/github.com/kukv/structure") {
+				if !errors.Is(err, domain.ErrConflict) || !strings.Contains(err.Error(), fspathtest.Path("/ghq/github.com/kukv/structure")) {
 					t.Fatalf("err = %v", err)
 				}
 			},
@@ -292,7 +293,7 @@ func TestPromotePickErrors(t *testing.T) {
 			name:  "置き場所のディレクトリがある",
 			setup: func(e *env) { e.dirs.Present[abs("/ws/alpha/tasks/fix-login/structure")] = true },
 			check: func(t *testing.T, err error) {
-				if !errors.Is(err, domain.ErrConflict) || !strings.Contains(err.Error(), "/ws/alpha/tasks/fix-login/structure") {
+				if !errors.Is(err, domain.ErrConflict) || !strings.Contains(err.Error(), fspathtest.Path("/ws/alpha/tasks/fix-login/structure")) {
 					t.Fatalf("err = %v", err)
 				}
 			},
@@ -308,7 +309,7 @@ func TestPromotePickErrors(t *testing.T) {
 			tc.check(t, err)
 			// 足すリポだけを fetch し、どれも worktree を作らない
 			for _, f := range e.git.Called("Fetch") {
-				if f.RepoDir.String() == "/ghq/github.com/kukv/tsumugi" {
+				if f.RepoDir.String() == fspathtest.Path("/ghq/github.com/kukv/tsumugi") {
 					t.Fatalf("Fetch = %+v", f)
 				}
 			}
@@ -364,7 +365,7 @@ func TestPromoteChecksBranchDecidedDuringFetch(t *testing.T) {
 	}
 
 	_, err := e.svc.Promote(ctx, promoteInput(tk.ID, "/ghq/github.com/kukv/br-cluster"))
-	want := "同じ名前のブランチが " + brClusterRepoDir + " にすでにあります: align-url"
+	want := "同じ名前のブランチが " + fspathtest.Path(brClusterRepoDir) + " にすでにあります: align-url"
 	if !errors.Is(err, domain.ErrConflict) || !strings.HasSuffix(err.Error(), want) {
 		t.Fatalf("err = %v", err)
 	}

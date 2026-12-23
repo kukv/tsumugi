@@ -11,6 +11,7 @@ import (
 	"github.com/kukv/tsumugi/internal/domain/repo"
 	"github.com/kukv/tsumugi/internal/domain/task"
 	"github.com/kukv/tsumugi/internal/domain/workspace"
+	"github.com/kukv/tsumugi/internal/fspathtest"
 )
 
 func mustBranch(t *testing.T, s string) branch.Name {
@@ -28,18 +29,18 @@ func newAgent(t *testing.T, name string) agent.Agent {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := repo.NewPath("/ghq/" + name)
+	r, err := repo.NewPath(fspathtest.Path("/ghq/" + name))
 	if err != nil {
 		t.Fatal(err)
 	}
-	dir, _ := fspath.NewAbs("/ghq/" + name)
+	dir, _ := fspath.NewAbs(fspathtest.Path("/ghq/" + name))
 	return agent.New(agent.NewID(), n, r, dir, dir.Join("wt"), mustBranch(t, "feature/login"), mustBranch(t, "main"))
 }
 
 func newWorkspace(t *testing.T) workspace.Workspace {
 	t.Helper()
 	n, _ := workspace.NewName("work")
-	dir, _ := fspath.NewAbs("/w/work")
+	dir, _ := fspath.NewAbs(fspathtest.Path("/w/work"))
 	return workspace.Open(n, dir, nil)
 }
 
@@ -50,7 +51,7 @@ func TestTaskCreateSolo(t *testing.T) {
 	if !tk.IsSolo() {
 		t.Error("IsSolo = false")
 	}
-	if got := tk.Dir.String(); got != "/w/work/tasks/feature-login" {
+	if got := tk.Dir.String(); got != fspathtest.Path("/w/work/tasks/feature-login") {
 		t.Errorf("Dir = %q", got)
 	}
 	if len(tk.Agents) != 1 || tk.Workspace != ws.Name {
@@ -143,7 +144,7 @@ func TestCreateOrchestrated(t *testing.T) {
 	if !tk.IsOrchestrated() || tk.IsSolo() || len(tk.Agents) != 0 || len(tk.Checkouts) != 1 {
 		t.Fatalf("task = %+v", tk)
 	}
-	if got := tk.Dir.String(); got != "/w/work/tasks/feature-x" {
+	if got := tk.Dir.String(); got != fspathtest.Path("/w/work/tasks/feature-x") {
 		t.Errorf("Dir = %q", got)
 	}
 	p, err := tk.PlanSpawn(mustCheckout(t, tk, "br-cluster"), mustBranch(t, "feature/x"))

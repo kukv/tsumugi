@@ -1,6 +1,7 @@
 package hook
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -33,7 +34,7 @@ func TestResolveRealPath(t *testing.T) {
 			t.Fatal(err)
 		}
 		if err := os.Symlink(outside, filepath.Join(wt, "link")); err != nil {
-			t.Fatal(err)
+			t.Skipf("シンボリックリンクを作れない: %v", err)
 		}
 		got := resolveRealPath(filepath.Join(wt, "link", "new.txt"))
 		if want := filepath.Join(outside, "new.txt"); got != want {
@@ -48,7 +49,7 @@ func TestResolveRealPath(t *testing.T) {
 		}
 		target := filepath.Join(root, "outside2", "missing.txt")
 		if err := os.Symlink(target, filepath.Join(wt, "dangling")); err != nil {
-			t.Fatal(err)
+			t.Skipf("シンボリックリンクを作れない: %v", err)
 		}
 		if got := resolveRealPath(filepath.Join(wt, "dangling")); got != target {
 			t.Fatalf("got %q, want %q", got, target)
@@ -61,7 +62,7 @@ func TestResolveRealPath(t *testing.T) {
 			t.Fatal(err)
 		}
 		if err := os.Symlink("../new/x.txt", filepath.Join(wt, "sub", "link")); err != nil {
-			t.Fatal(err)
+			t.Skipf("シンボリックリンクを作れない: %v", err)
 		}
 		if got, want := resolveRealPath(filepath.Join(wt, "sub", "link")), filepath.Join(wt, "new", "x.txt"); got != want {
 			t.Fatalf("got %q, want %q", got, want)
@@ -78,7 +79,7 @@ func TestResolveRealPath(t *testing.T) {
 			t.Fatal(err)
 		}
 		if err := os.Symlink(outside, filepath.Join(wt, "link")); err != nil {
-			t.Fatal(err)
+			t.Skipf("シンボリックリンクを作れない: %v", err)
 		}
 		// 字面では wt/x.txt だが、実際には far/x.txt
 		if got, want := resolveRealPath(wt+"/link/../x.txt"), filepath.Join(root, "far", "x.txt"); got != want {
@@ -92,10 +93,10 @@ func TestResolveRealPath(t *testing.T) {
 			t.Fatal(err)
 		}
 		if err := os.Symlink("b", filepath.Join(dir, "a")); err != nil {
-			t.Fatal(err)
+			t.Skipf("シンボリックリンクを作れない: %v", err)
 		}
 		if err := os.Symlink("a", filepath.Join(dir, "b")); err != nil {
-			t.Fatal(err)
+			t.Skipf("シンボリックリンクを作れない: %v", err)
 		}
 		_ = resolveRealPath(filepath.Join(dir, "a", "x"))
 	})
@@ -106,6 +107,15 @@ func TestResolveRealPath(t *testing.T) {
 			t.Fatalf("同じ場所なのに結果が違う: %q", dir)
 		}
 	})
+}
+
+// jsonText は s を JSON の文字列の中身(前後の " を除く)にする。Windows のパスの \ を逃がす。
+func jsonText(s string) string {
+	b, err := json.Marshal(s)
+	if err != nil {
+		panic(err)
+	}
+	return string(b[1 : len(b)-1])
 }
 
 func run(t *testing.T, stdin string, env map[string]string) string {
@@ -125,7 +135,7 @@ func TestRunWritesDenyJSON(t *testing.T) {
 	}
 	agentEnv := map[string]string{"WS_ROLE": "agent", "WS_WORKTREE": wt}
 	bash := func(cmd string) string {
-		return `{"tool_name":"Bash","tool_input":{"command":"` + cmd + `"},"cwd":"` + wt + `"}`
+		return `{"tool_name":"Bash","tool_input":{"command":"` + jsonText(cmd) + `"},"cwd":"` + jsonText(wt) + `"}`
 	}
 
 	t.Run("拒否", func(t *testing.T) {
@@ -136,7 +146,7 @@ func TestRunWritesDenyJSON(t *testing.T) {
 		}
 	})
 	t.Run("PowerShell の道具は拒否", func(t *testing.T) {
-		in := `{"tool_name":"PowerShell","tool_input":{"command":"Get-ChildItem"},"cwd":"` + wt + `"}`
+		in := `{"tool_name":"PowerShell","tool_input":{"command":"Get-ChildItem"},"cwd":"` + jsonText(wt) + `"}`
 		got := run(t, in, agentEnv)
 		if !strings.Contains(got, `"permissionDecision":"deny"`) || !strings.Contains(got, "tsumugi: PowerShell の道具は使えません。Bash を使ってください。") {
 			t.Fatalf("got %q", got)
@@ -164,7 +174,7 @@ func TestRunWritesDenyJSON(t *testing.T) {
 		}
 	})
 	write := func(path string) string {
-		return `{"tool_name":"Write","tool_input":{"file_path":"` + path + `"},"cwd":"` + wt + `"}`
+		return `{"tool_name":"Write","tool_input":{"file_path":"` + jsonText(path) + `"},"cwd":"` + jsonText(wt) + `"}`
 	}
 	t.Run("外を指す切れたリンクへの Write は拒否", func(t *testing.T) {
 		outside, err := filepath.EvalSymlinks(t.TempDir())
@@ -172,22 +182,22 @@ func TestRunWritesDenyJSON(t *testing.T) {
 			t.Fatal(err)
 		}
 		if err := os.Symlink(filepath.Join(outside, "missing.txt"), filepath.Join(wt, "dangling-out")); err != nil {
-			t.Fatal(err)
+			t.Skipf("シンボリックリンクを作れない: %v", err)
 		}
-		if got := run(t, write(wt+"/dangling-out"), agentEnv); !strings.Contains(got, `"permissionDecision":"deny"`) {
+		if got := run(t, write(filepath.Join(wt, "dangling-out")), agentEnv); !strings.Contains(got, `"permissionDecision":"deny"`) {
 			t.Fatalf("got %q", got)
 		}
 	})
 	t.Run("中を指す切れたリンクへの Write は許可", func(t *testing.T) {
 		if err := os.Symlink(filepath.Join(wt, "new", "x.txt"), filepath.Join(wt, "dangling-in")); err != nil {
-			t.Fatal(err)
+			t.Skipf("シンボリックリンクを作れない: %v", err)
 		}
-		if got := run(t, write(wt+"/dangling-in"), agentEnv); got != "" {
+		if got := run(t, write(filepath.Join(wt, "dangling-in")), agentEnv); got != "" {
 			t.Fatalf("got %q", got)
 		}
 	})
 	t.Run("パスの無い Edit は拒否", func(t *testing.T) {
-		in := `{"tool_name":"Edit","tool_input":{},"cwd":"` + wt + `"}`
+		in := `{"tool_name":"Edit","tool_input":{},"cwd":"` + jsonText(wt) + `"}`
 		got := run(t, in, agentEnv)
 		if !strings.Contains(got, `"permissionDecision":"deny"`) || !strings.Contains(got, "tsumugi: 編集するファイルのパスが分かりません。") {
 			t.Fatalf("got %q", got)
@@ -199,9 +209,9 @@ func TestRunWritesDenyJSON(t *testing.T) {
 			t.Fatal(err)
 		}
 		if err := os.Symlink(outside, filepath.Join(wt, "link")); err != nil {
-			t.Fatal(err)
+			t.Skipf("シンボリックリンクを作れない: %v", err)
 		}
-		in := `{"tool_name":"Write","tool_input":{"file_path":"` + wt + `/link/x.txt"},"cwd":"` + wt + `"}`
+		in := `{"tool_name":"Write","tool_input":{"file_path":"` + jsonText(wt) + `/link/x.txt"},"cwd":"` + jsonText(wt) + `"}`
 		if got := run(t, in, agentEnv); !strings.Contains(got, `"permissionDecision":"deny"`) {
 			t.Fatalf("got %q", got)
 		}
@@ -214,7 +224,7 @@ func TestRunDeniesSiblingWorktree(t *testing.T) {
 		t.Fatal(err)
 	}
 	wt := filepath.Join(taskDir, "br-cluster")
-	in := `{"tool_name":"Bash","tool_input":{"command":"cat ` + taskDir + `/zitadel-tf/main.tf"},"cwd":"` + wt + `"}`
+	in := `{"tool_name":"Bash","tool_input":{"command":"cat ` + jsonText(taskDir) + `/zitadel-tf/main.tf"},"cwd":"` + jsonText(wt) + `"}`
 
 	t.Run("WS_TASK_DIR があれば拒否", func(t *testing.T) {
 		got := run(t, in, map[string]string{"WS_ROLE": "agent", "WS_WORKTREE": wt, "WS_TASK_DIR": taskDir})
@@ -347,7 +357,7 @@ func TestDetached(t *testing.T) {
 func TestRunDeniesEditWithoutBranch(t *testing.T) {
 	wt := newDetachedWorktree(t)
 	env := map[string]string{"WS_ROLE": "agent", "WS_WORKTREE": wt.String()}
-	in := `{"tool_name":"Edit","tool_input":{"file_path":"` + wt.String() + `/a.txt"},"cwd":"` + wt.String() + `"}`
+	in := `{"tool_name":"Edit","tool_input":{"file_path":"` + jsonText(wt.String()) + `/a.txt"},"cwd":"` + jsonText(wt.String()) + `"}`
 
 	want := `{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"tsumugi: まだブランチがありません。変更の内容に合う名前を付けて ws_branch を呼び、ブランチを切ってからやり直してください。"}}` + "\n"
 	if got := run(t, in, env); got != want {
@@ -361,7 +371,7 @@ func TestRunDeniesEditWithoutBranch(t *testing.T) {
 
 func TestRunOrchestratorUnaffected(t *testing.T) {
 	wt := newDetachedWorktree(t)
-	in := `{"tool_name":"Edit","tool_input":{"file_path":"` + wt.String() + `/a.txt"},"cwd":"` + wt.String() + `"}`
+	in := `{"tool_name":"Edit","tool_input":{"file_path":"` + jsonText(wt.String()) + `/a.txt"},"cwd":"` + jsonText(wt.String()) + `"}`
 	if got := run(t, in, map[string]string{"WS_ROLE": "orchestrator", "WS_WORKTREE": wt.String()}); got != "" {
 		t.Fatalf("got %q", got)
 	}

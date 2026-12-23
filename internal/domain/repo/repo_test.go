@@ -8,20 +8,17 @@ import (
 	"github.com/kukv/tsumugi/internal/domain"
 	"github.com/kukv/tsumugi/internal/domain/fspath"
 	"github.com/kukv/tsumugi/internal/domain/repo"
+	"github.com/kukv/tsumugi/internal/fspathtest"
 )
 
 func mustAbs(t *testing.T, raw string) fspath.Abs {
 	t.Helper()
-	a, err := fspath.NewAbs(raw)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return a
+	return fspathtest.Abs(t, raw)
 }
 
 func mustPath(t *testing.T, raw string) repo.Path {
 	t.Helper()
-	p, err := repo.NewPath(raw)
+	p, err := repo.NewPath(fspathtest.Path(raw))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -30,10 +27,10 @@ func mustPath(t *testing.T, raw string) repo.Path {
 
 func TestNewPath(t *testing.T) {
 	p := mustPath(t, "/src/x/../api")
-	if p.Name() != "api" || p.Parent() != "src" || p.String() != "/src/api" || p.Dir().String() != "/src/api" {
+	if p.Name() != "api" || p.Parent() != "src" || p.String() != fspathtest.Path("/src/api") || p.Dir().String() != fspathtest.Path("/src/api") {
 		t.Fatalf("got %q name=%q parent=%q", p, p.Name(), p.Parent())
 	}
-	for _, raw := range []string{"src/api", "/src/my app", "/src/日本語", ""} {
+	for _, raw := range []string{"src/api", fspathtest.Path("/src/my app"), fspathtest.Path("/src/日本語"), ""} {
 		if _, err := repo.NewPath(raw); !errors.Is(err, domain.ErrValidation) {
 			t.Errorf("NewPath(%q): err = %v, want ErrValidation", raw, err)
 		}
@@ -59,8 +56,8 @@ func TestLabel(t *testing.T) {
 	tests := map[string]string{
 		"/home/me/ghq/github.com/kukv/tsumugi": "ghq" + sep + "github.com" + sep + "kukv" + sep + "tsumugi",
 		"/home/me/src/api":                     "src" + sep + "api",
-		"/opt/x":                               "/opt/x",
-		"/home/me/src2/a":                      "/home/me/src2/a", // 前方一致だけで src に入れない
+		"/opt/x":                               fspathtest.Path("/opt/x"),
+		"/home/me/src2/a":                      fspathtest.Path("/home/me/src2/a"), // 前方一致だけで src に入れない
 	}
 	for raw, want := range tests {
 		if got := repo.Label(mustPath(t, raw), roots); got != want {
@@ -71,15 +68,15 @@ func TestLabel(t *testing.T) {
 
 func TestJudge(t *testing.T) {
 	ok := repo.Judge(mustAbs(t, "/src/api"), true)
-	if ok.Problem != repo.ProblemNone || !ok.Problem.Selectable() || ok.Path.String() != "/src/api" || ok.Dir.String() != "/src/api" {
+	if ok.Problem != repo.ProblemNone || !ok.Problem.Selectable() || ok.Path.String() != fspathtest.Path("/src/api") || ok.Dir.String() != fspathtest.Path("/src/api") {
 		t.Errorf("origin あり = %+v", ok)
 	}
 	noOrigin := repo.Judge(mustAbs(t, "/src/api"), false)
-	if noOrigin.Problem != repo.ProblemNoOrigin || noOrigin.Problem.Selectable() || noOrigin.Path.String() != "/src/api" {
+	if noOrigin.Problem != repo.ProblemNoOrigin || noOrigin.Problem.Selectable() || noOrigin.Path.String() != fspathtest.Path("/src/api") {
 		t.Errorf("origin なし = %+v", noOrigin)
 	}
 	bad := repo.Judge(mustAbs(t, "/src/my app"), true)
-	if bad.Problem != repo.ProblemBadName || bad.Problem.Selectable() || !bad.Path.IsZero() || bad.Dir.String() != "/src/my app" {
+	if bad.Problem != repo.ProblemBadName || bad.Problem.Selectable() || !bad.Path.IsZero() || bad.Dir.String() != fspathtest.Path("/src/my app") {
 		t.Errorf("使えない名前 = %+v", bad)
 	}
 	if got := repo.ProblemBadName.Message(); got != "フォルダ名に使えない文字があります" {

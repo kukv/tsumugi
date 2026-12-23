@@ -24,6 +24,7 @@ import (
 	"github.com/kukv/tsumugi/internal/domain/task"
 	"github.com/kukv/tsumugi/internal/domain/timeline"
 	"github.com/kukv/tsumugi/internal/domain/workspace"
+	"github.com/kukv/tsumugi/internal/fspathtest"
 )
 
 var (
@@ -54,13 +55,13 @@ type env struct {
 
 // newTask はエージェント 1 体のタスクを作る。sid が空でなければセッション ID を持たせる。
 func newTask(name, sid string) task.Task {
-	ws := workspace.Open(must(workspace.NewName("alpha")), must(fspath.NewAbs("/ws/alpha")), nil)
+	ws := workspace.Open(must(workspace.NewName("alpha")), must(fspath.NewAbs(fspathtest.Path("/ws/alpha"))), nil)
 	a := agent.New(
 		agent.NewID(),
 		must(agent.NewName(name)),
-		must(repo.NewPath("/ghq/github.com/kukv/"+name)),
-		must(fspath.NewAbs("/ghq/github.com/kukv/"+name)),
-		must(fspath.NewAbs("/ws/alpha/tasks/fix-login/"+name)),
+		must(repo.NewPath(fspathtest.Path("/ghq/github.com/kukv/"+name))),
+		must(fspath.NewAbs(fspathtest.Path("/ghq/github.com/kukv/"+name))),
+		must(fspath.NewAbs(fspathtest.Path("/ws/alpha/tasks/fix-login/"+name))),
 		must(branch.NewName("fix-login")),
 		must(branch.NewName("main")),
 	)
@@ -768,7 +769,7 @@ func TestStopAll(t *testing.T) {
 
 // オーケストレーターの会話は BuildOrchestrator で組む: 利用者がエージェントに書いた文の写しは出ない。
 func TestTimelineOfOrchestrator(t *testing.T) {
-	ws := workspace.Open(must(workspace.NewName("alpha")), must(fspath.NewAbs("/ws/alpha")), nil)
+	ws := workspace.Open(must(workspace.NewName("alpha")), must(fspath.NewAbs(fspathtest.Path("/ws/alpha"))), nil)
 	name := must(task.NewName("fix-login"))
 	o := agent.NewOrchestrator(agent.NewID(), task.DirFor(ws, name))
 	tk := task.CreateOrchestrated(task.NewID(), ws, name, o, nil)

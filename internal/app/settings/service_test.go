@@ -11,6 +11,7 @@ import (
 	appsettings "github.com/kukv/tsumugi/internal/app/settings"
 	"github.com/kukv/tsumugi/internal/domain/fspath"
 	"github.com/kukv/tsumugi/internal/domain/settings"
+	"github.com/kukv/tsumugi/internal/fspathtest"
 )
 
 // repository は settings.Repository のインメモリ実装。保存がなければ Default を返す。
@@ -56,11 +57,11 @@ func terminal(t *testing.T) settings.TerminalCommand {
 
 func locations(t *testing.T) settings.Locations {
 	t.Helper()
-	root, err := fspath.NewAbs("/src")
+	root, err := fspath.NewAbs(fspathtest.Path("/src"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	ws, err := fspath.NewAbs("/w")
+	ws, err := fspath.NewAbs(fspathtest.Path("/w"))
 	if err != nil {
 		t.Fatal(err)
 	}

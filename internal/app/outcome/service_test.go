@@ -18,6 +18,7 @@ import (
 	"github.com/kukv/tsumugi/internal/domain/outcome"
 	"github.com/kukv/tsumugi/internal/domain/repo"
 	"github.com/kukv/tsumugi/internal/domain/task"
+	"github.com/kukv/tsumugi/internal/fspathtest"
 )
 
 func must[T any](v T, err error) T {
@@ -41,15 +42,15 @@ func newEnv() *env { return newEnvOn(must(branch.NewName("fix-login"))) }
 
 // newEnvOn は newEnv と同じ状態を、エージェントのブランチを b にして作る。
 func newEnvOn(b branch.Name) *env {
-	taskDir := must(fspath.NewAbs("/ws/alpha/tasks/fix-login"))
+	taskDir := must(fspath.NewAbs(fspathtest.Path("/ws/alpha/tasks/fix-login")))
 	log := &outcometest.Log{}
 	e := &env{
 		log:          log,
 		git:          &outcometest.Git{Log: log, Diff: outcome.Changes{Commits: 2}, Subjects: []string{"fix: a", "test: b"}},
 		github:       &outcometest.GitHub{Log: log, Origin: outcome.NewRemote("github.com", "kukv", "br-cluster", true)},
 		orchestrator: agent.NewOrchestrator(agent.NewID(), taskDir),
-		agent: agent.New(agent.NewID(), must(agent.NewName("br-cluster")), must(repo.NewPath("/ghq/github.com/kukv/br-cluster")),
-			must(fspath.NewAbs("/ghq/github.com/kukv/br-cluster")), taskDir.Join("br-cluster"),
+		agent: agent.New(agent.NewID(), must(agent.NewName("br-cluster")), must(repo.NewPath(fspathtest.Path("/ghq/github.com/kukv/br-cluster"))),
+			must(fspath.NewAbs(fspathtest.Path("/ghq/github.com/kukv/br-cluster"))), taskDir.Join("br-cluster"),
 			b, must(branch.NewName("main"))),
 	}
 	tk := task.Task{

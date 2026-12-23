@@ -10,6 +10,7 @@ import (
 	"github.com/kukv/tsumugi/internal/domain"
 	"github.com/kukv/tsumugi/internal/domain/fspath"
 	"github.com/kukv/tsumugi/internal/domain/settings"
+	"github.com/kukv/tsumugi/internal/fspathtest"
 )
 
 func TestSettingsLocationsRoundTrip(t *testing.T) {
@@ -24,7 +25,7 @@ func TestSettingsLocationsRoundTrip(t *testing.T) {
 		t.Fatalf("保存していないのに Ready: %+v", got)
 	}
 
-	l, err := settings.NewLocations([]fspath.Abs{abs(t, "/src"), abs(t, "/ghq")}, abs(t, "/w"))
+	l, err := settings.NewLocations([]fspath.Abs{abs(t, fspathtest.Path("/src")), abs(t, fspathtest.Path("/ghq"))}, abs(t, fspathtest.Path("/w")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,7 +46,7 @@ func TestSettingsLoad(t *testing.T) {
 	load := func(t *testing.T, row string) (settings.Settings, error) {
 		t.Helper()
 		dir := abs(t, t.TempDir())
-		body := `{"version":2,"settings":` + row + `}`
+		body := `{"version":2,"settings":` + jsonPaths(row) + `}`
 		if err := os.WriteFile(dir.Join("state.json").String(), []byte(body), 0o600); err != nil {
 			t.Fatal(err)
 		}

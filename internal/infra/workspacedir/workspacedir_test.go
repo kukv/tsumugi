@@ -47,7 +47,7 @@ func TestScanWorkspaces(t *testing.T) {
 	// リポジトリの置き場所自体がシンボリックリンク越し
 	linkedGhq := filepath.Join(base, "ghq")
 	if err := os.Symlink(realGhq, linkedGhq); err != nil {
-		t.Fatal(err)
+		t.Skipf("シンボリックリンクを作れない: %v", err)
 	}
 
 	root := filepath.Join(base, "workspaces")
@@ -59,13 +59,13 @@ func TestScanWorkspaces(t *testing.T) {
 	}
 	// 実パスで張ったリンクと、リポジトリの置き場所の側のパスで張ったリンク
 	if err := os.Symlink(filepath.Join(realGhq, "github.com", "o", "a"), filepath.Join(ws, "a")); err != nil {
-		t.Fatal(err)
+		t.Skipf("シンボリックリンクを作れない: %v", err)
 	}
 	if err := os.Symlink(filepath.Join(linkedGhq, "github.com", "o", "b"), filepath.Join(ws, "b")); err != nil {
-		t.Fatal(err)
+		t.Skipf("シンボリックリンクを作れない: %v", err)
 	}
 	if err := os.Symlink(outside, filepath.Join(ws, "out")); err != nil {
-		t.Fatal(err)
+		t.Skipf("シンボリックリンクを作れない: %v", err)
 	}
 	if err := os.WriteFile(filepath.Join(ws, "file.txt"), nil, 0o644); err != nil {
 		t.Fatal(err)
@@ -234,7 +234,7 @@ func linkWorkspace(t *testing.T, dir, target string, names ...string) {
 	mkdir(t, dir)
 	for _, n := range names {
 		if err := os.Symlink(target, filepath.Join(dir, n)); err != nil {
-			t.Fatal(err)
+			t.Skipf("シンボリックリンクを作れない: %v", err)
 		}
 	}
 }
@@ -313,7 +313,7 @@ func TestRemoveIfOnlyLinksKeepsSymlinkedDir(t *testing.T) {
 	mkdir(t, filepath.Join(realDir, "tasks"))
 	dir := filepath.Join(base, "alpha")
 	if err := os.Symlink(realDir, dir); err != nil {
-		t.Fatal(err)
+		t.Skipf("シンボリックリンクを作れない: %v", err)
 	}
 
 	ok, err := Dirs{}.RemoveIfOnlyLinks(context.Background(), abs(t, dir))

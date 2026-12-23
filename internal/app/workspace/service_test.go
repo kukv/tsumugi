@@ -14,15 +14,12 @@ import (
 	"github.com/kukv/tsumugi/internal/domain/settings"
 	"github.com/kukv/tsumugi/internal/domain/task"
 	dws "github.com/kukv/tsumugi/internal/domain/workspace"
+	"github.com/kukv/tsumugi/internal/fspathtest"
 )
 
 func mustAbs(t *testing.T, raw string) fspath.Abs {
 	t.Helper()
-	a, err := fspath.NewAbs(raw)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return a
+	return fspathtest.Abs(t, raw)
 }
 
 func mustName(t *testing.T, raw string) dws.Name {
@@ -122,7 +119,7 @@ func TestCreateUsesWorkspaceRoot(t *testing.T) {
 
 func TestReposPassesRootsAndSkip(t *testing.T) {
 	ctx := context.Background()
-	p, err := repo.NewPath("/repos/a/tsumugi")
+	p, err := repo.NewPath(fspathtest.Path("/repos/a/tsumugi"))
 	if err != nil {
 		t.Fatal(err)
 	}

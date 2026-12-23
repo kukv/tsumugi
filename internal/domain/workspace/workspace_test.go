@@ -9,6 +9,7 @@ import (
 	"github.com/kukv/tsumugi/internal/domain/fspath"
 	"github.com/kukv/tsumugi/internal/domain/repo"
 	"github.com/kukv/tsumugi/internal/domain/workspace"
+	"github.com/kukv/tsumugi/internal/fspathtest"
 )
 
 func TestWorkspaceNewName(t *testing.T) {
@@ -24,9 +25,9 @@ func TestWorkspaceNewName(t *testing.T) {
 
 func TestWorkspaceOpenSortsAndDedups(t *testing.T) {
 	name, _ := workspace.NewName("work")
-	dir, _ := fspath.NewAbs("/w/work")
+	dir, _ := fspath.NewAbs(fspathtest.Path("/w/work"))
 	mk := func(s string) repo.Path {
-		p, err := repo.NewPath(s)
+		p, err := repo.NewPath(fspathtest.Path(s))
 		if err != nil {
 			t.Fatal(err)
 		}
