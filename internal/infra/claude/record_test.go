@@ -342,8 +342,9 @@ func sanitize(t *testing.T, raw []byte) []byte {
 		if err := json.Unmarshal([]byte(line), &h); err != nil {
 			t.Fatalf("録画の行が JSON でない: %s", line)
 		}
-		// initialize の返事は利用者のスキルや MCP の名前の一覧なので、行ごと落とす(形は testdata/initialize.json に置く)
-		if _, ok := ParseInitialize([]byte(line)); ok {
+		// initialize の返事は利用者のスキルや MCP の名前の一覧なので、行ごと落とす(形は testdata/initialize.json に置く)。
+		// 中身の型が変わっても漏れないよう、ParseInitialize でなく外側の type と request_id だけで見分ける。
+		if h.Type == "control_response" && isInitializeResponse(t, line) {
 			continue
 		}
 		switch {
@@ -391,4 +392,18 @@ func filterKeys(t *testing.T, line string, keep func(string) bool) string {
 		t.Fatal(err)
 	}
 	return strings.TrimSpace(b.String())
+}
+
+// isInitializeResponse は control_response の行が initialize への返事(request_id が tsumugi-init)かを返す。
+func isInitializeResponse(t *testing.T, line string) bool {
+	t.Helper()
+	var l struct {
+		Response struct {
+			RequestID json.RawMessage `json:"request_id"`
+		} `json:"response"`
+	}
+	if err := json.Unmarshal([]byte(line), &l); err != nil {
+		t.Fatalf("control_response の行を読めない: %s", line)
+	}
+	return string(l.Response.RequestID) == `"`+initRequestID+`"`
 }

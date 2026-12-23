@@ -231,19 +231,20 @@ func EncodeUser(text string) []byte {
 	return encode(userLine{Type: "user", Message: userMessage{Role: "user", Content: text}})
 }
 
-type interruptLine struct {
-	Type      string           `json:"type"`
-	RequestID string           `json:"request_id"`
-	Request   interruptRequest `json:"request"`
+// controlRequestLine は CLI への control_request の行(中断と initialize で使う)。
+type controlRequestLine struct {
+	Type      string         `json:"type"`
+	RequestID string         `json:"request_id"`
+	Request   controlRequest `json:"request"`
 }
 
-type interruptRequest struct {
+type controlRequest struct {
 	Subtype string `json:"subtype"`
 }
 
 // EncodeInterrupt は現在のターンを中断する行。
 func EncodeInterrupt(requestID string) []byte {
-	return encode(interruptLine{Type: "control_request", RequestID: requestID, Request: interruptRequest{Subtype: "interrupt"}})
+	return encode(controlRequestLine{Type: "control_request", RequestID: requestID, Request: controlRequest{Subtype: "interrupt"}})
 }
 
 type permissionLine struct {
@@ -278,9 +279,9 @@ func EncodePermission(requestID string, allow bool, input json.RawMessage, denyM
 // initRequestID は起動直後に送る initialize の要求の ID。返事をこの ID で見分ける。
 const initRequestID = "tsumugi-init"
 
-// EncodeInitialize は使えるコマンドの一覧を問い合わせる initialize の行。形は中断の要求と同じで subtype だけが違う。
+// EncodeInitialize は使えるコマンドの一覧を問い合わせる initialize の行。
 func EncodeInitialize() []byte {
-	return encode(interruptLine{Type: "control_request", RequestID: initRequestID, Request: interruptRequest{Subtype: "initialize"}})
+	return encode(controlRequestLine{Type: "control_request", RequestID: initRequestID, Request: controlRequest{Subtype: "initialize"}})
 }
 
 type initializeLine struct {

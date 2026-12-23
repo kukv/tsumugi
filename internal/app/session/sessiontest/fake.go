@@ -66,11 +66,12 @@ type Response struct {
 
 // Process は session.Process のフェイク。Emit で記録を、EmitCommands で一覧を流し込み、Close か Stop で Events と Commands を閉じる。
 type Process struct {
-	emitMu   sync.Mutex // Emit / EmitCommands と Close を直列にし、閉じたあとの Emit を捨てる
-	events   chan timeline.Event
-	commands chan []command.Command
-	once     sync.Once
-	closed   chan struct{}
+	emitMu       sync.Mutex // Emit / EmitCommands と Close を直列にし、閉じたあとの Emit を捨てる
+	events       chan timeline.Event
+	commands     chan []command.Command
+	commandsSent bool // EmitCommands で一覧を流したか(emitMu で守る)
+	once         sync.Once
+	closed       chan struct{}
 
 	mu         sync.Mutex
 	sendErr    error
@@ -101,7 +102,7 @@ func (p *Process) Emit(ev timeline.Event) {
 	p.events <- ev
 }
 
-// EmitCommands はコマンドの一覧を流す。閉じたあとは捨てる。本物は 1 回しか流さないので、読まれる前に 2 回呼ぶと詰まる。
+// EmitCommands はコマンドの一覧を流す。本物と同じく最初の 1 回だけ流し、2 回目以降と閉じたあとは捨てる。
 func (p *Process) EmitCommands(cmds []command.Command) {
 	p.emitMu.Lock()
 	defer p.emitMu.Unlock()
@@ -110,7 +111,11 @@ func (p *Process) EmitCommands(cmds []command.Command) {
 		return
 	default:
 	}
-	p.commands <- cmds
+	if p.commandsSent {
+		return
+	}
+	p.commandsSent = true
+	p.commands <- cmds // 容量 1 の空のチャネルへの最初の送信なので詰まらない
 }
 
 // Close はプロセスが終わったことにして Events と Commands を閉じる。何度呼んでもよい。
