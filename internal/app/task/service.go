@@ -36,9 +36,6 @@ type StatusReader interface {
 	Status(id agent.ID) agent.Status
 }
 
-// errNoGhq は ghq が見つからず、リポの本体を引けないことを表す。
-var errNoGhq = fmt.Errorf("%w: ghq が見つからないため、リポジトリを扱えません", domain.ErrConflict)
-
 // ErrAgentInTerminal はターミナルで操作中のエージェントがいるタスクを閉じようとしたことを表す。
 var ErrAgentInTerminal = fmt.Errorf("%w: ターミナルで操作中のエージェントがあるため閉じられません", domain.ErrConflict)
 
@@ -103,7 +100,6 @@ type Deps struct {
 	Workspaces WorkspaceFinder
 	Git        Git
 	Dirs       Dirs
-	GhqRoot    fspath.Abs // IsZero なら ghq が見つからなかった。Create は ErrConflict を返す
 	Stopper    Stopper
 	Statuses   StatusReader
 	Timeline   TimelineDeleter
@@ -140,9 +136,6 @@ func (s *Service) Rename(ctx context.Context, id task.ID, title task.Title) erro
 func (s *Service) Create(ctx context.Context, in CreateInput) (task.Task, error) {
 	if len(in.Repos) == 0 {
 		return task.Task{}, fmt.Errorf("%w: リポジトリを 1 つ以上選んでください", domain.ErrValidation)
-	}
-	if s.d.GhqRoot.IsZero() {
-		return task.Task{}, errNoGhq
 	}
 	ws, err := s.d.Workspaces.Find(ctx, in.Workspace)
 	if err != nil {

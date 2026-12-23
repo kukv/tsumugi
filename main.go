@@ -125,12 +125,8 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	// ghq が無くても起動は止めない。失敗したときの ghqRoot はゼロ値で、タスクの作成が ErrConflict になる。
-	// 前の版の state.json の移行にも使うので、store を開くより先に調べる。
-	ghqRoot, err := ghq.Ghq{}.Root(ctx)
-	if err != nil {
-		warnings = append(warnings, "ghq が見つかりません。タスクを作るには ghq が必要です: "+err.Error())
-	}
+	// 前の版の state.json の移行に使うので、store を開くより先に調べる。ghq が無ければゼロ値のままにする。
+	ghqRoot, _ := ghq.Ghq{}.Root(ctx)
 	store, warning, err := filestore.Open(support, ghqRoot)
 	if err != nil {
 		return err
@@ -198,7 +194,6 @@ func run() error {
 		Workspaces: store.Workspaces(),
 		Git:        git.New(),
 		Dirs:       dirs,
-		GhqRoot:    ghqRoot,
 		Stopper:    sessions,
 		Statuses:   sessions,
 		Timeline:   store.Timeline(),

@@ -29,9 +29,6 @@ func (s *Service) Promote(ctx context.Context, in PromoteInput) (task.Task, erro
 	if err := t.RequireSolo(); err != nil {
 		return task.Task{}, err
 	}
-	if len(in.Repos) > 0 && s.d.GhqRoot.IsZero() {
-		return task.Task{}, errNoGhq
-	}
 	// fetch が固まっても、ほかのタスクの Spawn と Close を止めないよう、mu の外で検査する
 	picks, err := s.pick(ctx, in.Repos)
 	if err != nil {

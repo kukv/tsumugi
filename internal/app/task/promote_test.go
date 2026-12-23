@@ -32,12 +32,6 @@ func checkoutNames(cs []task.Checkout) []string {
 	return out
 }
 
-// withoutGhq は e のサービスを、ghq が見つからなかったときのものに差し替える。
-func withoutGhq(e *env) {
-	e.deps.GhqRoot = fspath.Abs{}
-	e.svc = apptask.NewService(e.deps)
-}
-
 // requireStillSolo はタスクがソロのまま保存され、イベントが出ていないことを確かめる。
 func requireStillSolo(t *testing.T, e *env, id task.ID) {
 	t.Helper()
@@ -95,9 +89,6 @@ func TestPromote(t *testing.T) {
 func TestPromoteWithoutRepos(t *testing.T) {
 	e := newEnv(t)
 	tk := branchedTask(t, e)
-	// 足すリポが無ければ ghq も使わない
-	withoutGhq(e)
-
 	got, err := e.svc.Promote(context.Background(), promoteInput(tk.ID))
 	if err != nil {
 		t.Fatal(err)
@@ -302,15 +293,6 @@ func TestPromotePickErrors(t *testing.T) {
 			setup: func(e *env) { e.dirs.Present[abs("/ws/alpha/tasks/fix-login/structure")] = true },
 			check: func(t *testing.T, err error) {
 				if !errors.Is(err, domain.ErrConflict) || !strings.Contains(err.Error(), "/ws/alpha/tasks/fix-login/structure") {
-					t.Fatalf("err = %v", err)
-				}
-			},
-		},
-		{
-			name:  "ghq が見つからない",
-			setup: withoutGhq,
-			check: func(t *testing.T, err error) {
-				if !errors.Is(err, domain.ErrConflict) || !strings.Contains(err.Error(), "ghq") {
 					t.Fatalf("err = %v", err)
 				}
 			},

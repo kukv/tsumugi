@@ -69,7 +69,6 @@ func newEnv(t *testing.T) *env {
 		Workspaces: tasktest.Workspaces{Items: []workspace.Workspace{ws}},
 		Git:        e.git,
 		Dirs:       e.dirs,
-		GhqRoot:    must(fspath.NewAbs("/ghq")),
 		Stopper:    e.stopper,
 		Statuses:   e.statuses,
 		Timeline:   e.timeline,
@@ -450,27 +449,19 @@ func TestCloseWithoutBranch(t *testing.T) {
 	}
 }
 
-func TestCreateWithoutGhq(t *testing.T) {
+// 本体がどこにあっても、選んだリポの絶対パスがそのまま fetch とチェックアウトに使われる。
+func TestCreateFetchesRepoDir(t *testing.T) {
 	e := newEnv(t)
-	e.svc = apptask.NewService(apptask.Deps{
-		Tasks:      e.tasks,
-		Workspaces: tasktest.Workspaces{Items: []workspace.Workspace{workspace.Open(e.in.Workspace, must(fspath.NewAbs("/ws/alpha")), nil)}},
-		Git:        e.git,
-		Dirs:       e.dirs,
-		Stopper:    e.stopper,
-		Statuses:   e.statuses,
-		Timeline:   e.timeline,
-		Outbox:     e.outbox,
-		Publisher:  e.pub,
-		NewTaskID:  task.NewID,
-		NewAgentID: agent.NewID,
-	})
-	_, err := e.svc.Create(context.Background(), e.in)
-	if !errors.Is(err, domain.ErrConflict) {
-		t.Fatalf("err = %v, want ErrConflict", err)
+	e.in.Repos = choices("/src/api")
+	got, err := e.svc.Create(context.Background(), e.in)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if len(e.git.Methods()) != 0 || len(e.tasks.Items) != 0 {
-		t.Fatalf("calls=%v saved=%v", e.git.Methods(), e.tasks.Items)
+	if f := e.git.Called("Fetch"); len(f) != 1 || f[0].RepoDir != abs("/src/api") {
+		t.Fatalf("Fetch = %+v", f)
+	}
+	if len(got.Agents) != 1 || got.Agents[0].RepoDir != abs("/src/api") {
+		t.Fatalf("agents = %+v", got.Agents)
 	}
 }
 

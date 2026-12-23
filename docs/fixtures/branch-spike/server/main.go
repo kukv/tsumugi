@@ -73,7 +73,7 @@ func run(tmp, bin, repoPath, taskName string) error {
 	if err := plugin.Install(pluginDir, root.Join("claude-plugin.manifest.json")); err != nil {
 		return err
 	}
-	workspaces, ghqRoot := root.Join("workspaces"), root.Join("ghq")
+	workspaces := root.Join("workspaces")
 	if err := store.Workspaces().Save(ctx, workspace.Open(wsName, workspaces.Join("spike"), []repo.Path{rp})); err != nil {
 		return err
 	}
@@ -91,7 +91,6 @@ func run(tmp, bin, repoPath, taskName string) error {
 		Workspaces: store.Workspaces(),
 		Git:        git.New(),
 		Dirs:       workspacedir.Dirs{},
-		GhqRoot:    ghqRoot,
 		Stopper:    sessions,
 		Statuses:   sessions,
 		Timeline:   store.Timeline(),

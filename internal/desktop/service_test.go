@@ -61,7 +61,6 @@ func newEnv(t *testing.T, ws []workspace.Workspace, ts []task.Task, candidates [
 		Workspaces: tasktest.Workspaces{Items: ws},
 		Git:        &tasktest.Git{Dirs: dirs, Default: must(branch.NewName("main"))},
 		Dirs:       dirs,
-		GhqRoot:    must(fspath.NewAbs("/ghq")),
 		Stopper:    sessions,
 		Statuses:   sessions,
 		Timeline:   e.tl,

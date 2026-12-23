@@ -223,14 +223,14 @@ func TestMsgQueuedReturnsNote(t *testing.T) {
 func TestSpawnForwardsToSocket(t *testing.T) {
 	app, sock := serveFake(t, wsproto.Response{OK: true, Name: "br-cluster"})
 	cs := connect(t, env(sock, "orchestrator"))
-	res := callTool(t, cs, "ws_spawn", map[string]any{"repo": "github.com/bright-room/br-cluster", "branch": "align-url", "instruction": "ログインを直して"})
+	res := callTool(t, cs, "ws_spawn", map[string]any{"repo": "/src/br-cluster", "branch": "align-url", "instruction": "ログインを直して"})
 	if res.IsError {
 		t.Fatalf("error: %s", textOf(t, res))
 	}
 	if got := textOf(t, res); !strings.Contains(got, "br-cluster") {
 		t.Errorf("text = %q", got)
 	}
-	want := wsproto.Request{Op: wsproto.OpSpawn, Agent: "agent-1", Repo: "github.com/bright-room/br-cluster", Branch: "align-url", Text: "ログインを直して"}
+	want := wsproto.Request{Op: wsproto.OpSpawn, Agent: "agent-1", Repo: "/src/br-cluster", Branch: "align-url", Text: "ログインを直して"}
 	if got := app.requests(); len(got) != 1 || got[0] != want {
 		t.Errorf("requests = %+v", got)
 	}

@@ -34,6 +34,17 @@ func spawn(t *testing.T, e *env, id task.ID, ref string) agent.Agent {
 	return a
 }
 
+func TestSpawnFindsCheckoutByAbsolutePath(t *testing.T) {
+	e := newEnv(t)
+	e.in.Repos = choices("/src/api", "/work/web")
+	tk := createdTask(t, e)
+
+	a := spawn(t, e, tk.ID, "/work/web")
+	if a.RepoDir != abs("/work/web") || a.Worktree != tk.Dir.Join("web") {
+		t.Fatalf("agent = %+v", a)
+	}
+}
+
 func TestSpawnReusesCheckoutThenAddsWorktree(t *testing.T) {
 	e := newEnv(t)
 	tk := orchestratedTask(t, e)

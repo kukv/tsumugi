@@ -22,7 +22,7 @@ type msgInput struct {
 }
 
 type spawnInput struct {
-	Repo        string `json:"repo" jsonschema:"作業するリポ。タスクで選んだリポの名前か、github.com/<owner>/<name> の形のフルパス"`
+	Repo        string `json:"repo" jsonschema:"作業するリポ。タスクで選んだリポの名前か、本体の絶対パス"`
 	Branch      string `json:"branch,omitempty" jsonschema:"ブランチ名。このタスクで最初に ws_spawn するときは必ず渡す。英小文字と数字とハイフンで、内容が分かる 2〜4 語（例: align-callback-url）。利用者の指示かリポの決まりがあれば従う。タスクの全リポで同じ名前を使うので、2 回目からは省ける"`
 	Instruction string `json:"instruction" jsonschema:"エージェントに渡す最初の指示"`
 }
