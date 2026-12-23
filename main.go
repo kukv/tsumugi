@@ -5,9 +5,9 @@ import (
 	"context"
 	"embed"
 	"io"
-	"log"
 	"log/slog"
 	"os"
+	"runtime/debug"
 	"sync"
 	"time"
 
@@ -35,6 +35,7 @@ import (
 	"github.com/kukv/tsumugi/internal/infra/ghq"
 	"github.com/kukv/tsumugi/internal/infra/git"
 	"github.com/kukv/tsumugi/internal/infra/github"
+	"github.com/kukv/tsumugi/internal/infra/logfile"
 	"github.com/kukv/tsumugi/internal/infra/macwindow"
 	"github.com/kukv/tsumugi/internal/infra/plugin"
 	"github.com/kukv/tsumugi/internal/infra/shellenv"
@@ -101,13 +102,20 @@ func main() {
 		os.Exit(mcp.Run(context.Background(), os.Stdin, os.Stdout, os.Getenv))
 	}
 	if err := run(); err != nil {
-		log.Fatal(err)
+		slog.Error("アプリを動かせません", "err", err)
+		os.Exit(1)
 	}
 }
 
 // run は各層を手で組み立て、Wails のアプリを動かす。終了するまで戻らない。
 func run() error {
 	ctx := context.Background()
+	// 起動を止めない問題は warnings に集めて画面の帯に出す(Finder から開いた .app は、起動に失敗すると画面に何も出さずに終わるため)
+	var warnings []string
+	// このあとの問題をどれも残せるよう、いちばん先に始める
+	if err := startLog(); err != nil {
+		warnings = append(warnings, "ログをファイルに残せません: "+err.Error())
+	}
 	// Finder や Dock から開いた .app でも git、ghq、claude が見つかるよう、最初に取り込む
 	shellenv.Import(ctx)
 
@@ -119,8 +127,6 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	// 起動を止めない問題は warnings に集めて画面の帯に出す(Finder から開いた .app は log.Fatal だと何も出さずに終わるため)
-	var warnings []string
 	store, warning, err := filestore.Open(support)
 	if err != nil {
 		return err
@@ -248,6 +254,9 @@ func run() error {
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),
 		},
+		// Wails は配布用のビルドで自分のログを捨てるので、警告とエラー(公開メソッドの panic など)はこちらで残す
+		WarningHandler: func(msg string) { slog.Warn("Wails の警告", "msg", msg) },
+		ErrorHandler:   func(err error) { slog.Error("Wails のエラー", "err", err) },
 		Mac: application.MacOptions{
 			ApplicationShouldTerminateAfterLastWindowClosed: true,
 		},
@@ -300,6 +309,23 @@ func run() error {
 		go server.Serve()
 	}
 	return wailsApp.Run()
+}
+
+// startLog はログと、落ちたときの panic の記録を、標準エラーに加えてファイルにも出す。
+// Finder や Dock から開いた .app の標準エラーはどこにも残らないため。ファイルは終了まで閉じない。
+func startLog() error {
+	dir, err := config.LogDir()
+	if err != nil {
+		return err
+	}
+	f, err := logfile.Open(dir)
+	if err != nil {
+		return err
+	}
+	// 標準エラーに書けなくてもファイルには残るよう、ファイルを先にする
+	slog.SetDefault(slog.New(slog.NewTextHandler(io.MultiWriter(f, os.Stderr), nil)))
+	slog.Info("起動しました", "pid", os.Getpid())
+	return debug.SetCrashOutput(f, debug.CrashOptions{})
 }
 
 // startupWarnings は起動を止めない問題を warnings に足して返す。画面の帯に出す。
