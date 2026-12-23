@@ -92,7 +92,7 @@ var scenarios = []scenario{
 func TestRecord(t *testing.T) {
 	cleanEnv(t)
 	bin := buildApp(t)
-	pluginDir := installPlugin(t)
+	pluginDir := installPlugin(t, bin)
 	for _, sc := range scenarios {
 		t.Run(sc.name, func(t *testing.T) { record(t, sc, bin, pluginDir) })
 	}
@@ -216,10 +216,10 @@ func buildApp(t *testing.T) string {
 	return bin
 }
 
-func installPlugin(t *testing.T) fspath.Abs {
+func installPlugin(t *testing.T, bin string) fspath.Abs {
 	dir := realTempDir(t)
 	dst := abs(t, filepath.Join(dir, "claude-plugin"))
-	if err := plugin.Install(dst, abs(t, filepath.Join(dir, "manifest.json"))); err != nil {
+	if err := plugin.Install(dst, abs(t, filepath.Join(dir, "manifest.json")), bin); err != nil {
 		t.Fatal(err)
 	}
 	return dst

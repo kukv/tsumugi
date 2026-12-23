@@ -232,7 +232,7 @@ func run() error {
 	if err := workspaceService.ImportOnce(ctx); err != nil {
 		warnings = append(warnings, "既存のワークスペースを取り込めませんでした。次の起動でもう一度試します: "+err.Error())
 	}
-	warnings = startupWarnings(ctx, warnings, pluginDir, support.Join("claude-plugin.manifest.json"))
+	warnings = startupWarnings(ctx, warnings, pluginDir, support.Join("claude-plugin.manifest.json"), self)
 
 	svc := desktop.NewService(desktop.Deps{
 		Workspaces:    workspaceService,
@@ -333,8 +333,8 @@ func startLog() error {
 }
 
 // startupWarnings は起動を止めない問題を warnings に足して返す。画面の帯に出す。
-func startupWarnings(ctx context.Context, warnings []string, pluginDir, manifest fspath.Abs) []string {
-	if err := plugin.Install(pluginDir, manifest); err != nil {
+func startupWarnings(ctx context.Context, warnings []string, pluginDir, manifest fspath.Abs, self string) []string {
+	if err := plugin.Install(pluginDir, manifest, self); err != nil {
 		warnings = append(warnings, "同梱プラグインを設置できませんでした。エージェントの縛りが効かない可能性があります: "+err.Error())
 	}
 	vctx, cancel := context.WithTimeout(ctx, versionTimeout)

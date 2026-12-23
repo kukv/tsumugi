@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/kukv/tsumugi/internal/domain/fspath"
 )
@@ -25,17 +26,25 @@ const (
 //go:embed all:files
 var embedded embed.FS
 
+// binPlaceholder は同梱の JSON の中で、実行ファイルの絶対パスに置き換える印。JSON の文字列の中身として書く。
+const binPlaceholder = "{{TSUMUGI_BIN}}"
+
 // Install は同梱のプラグインを dst に置く。
 // manifest は前回このアプリが書いた各ファイルの sha256 で、利用者が書き換えたファイルを上書きしないために使う。
-func Install(dst, manifest fspath.Abs) error {
+// selfBin は tsumugi の実行ファイルの絶対パスで、フックと MCP サーバーがシェルを通さずに起動する。
+func Install(dst, manifest fspath.Abs, selfBin string) error {
 	files, err := fs.Sub(embedded, "files")
 	if err != nil {
 		return err
 	}
-	return install(files, dst, manifest)
+	return install(files, dst, manifest, selfBin)
 }
 
-func install(fsys fs.FS, dst, manifest fspath.Abs) error {
+func install(fsys fs.FS, dst, manifest fspath.Abs, selfBin string) error {
+	bin, err := jsonStringBody(selfBin)
+	if err != nil {
+		return err
+	}
 	prev, err := readManifest(manifest)
 	if err != nil {
 		return err
@@ -52,6 +61,10 @@ func install(fsys fs.FS, dst, manifest fspath.Abs) error {
 		body, err := fs.ReadFile(fsys, name)
 		if err != nil {
 			return err
+		}
+		// manifest の sha256 は置き換えたあとの中身で取る。実行ファイルの場所が変わったら、利用者の編集とみなさず書き直す
+		if strings.HasSuffix(name, ".json") {
+			body = []byte(strings.ReplaceAll(string(body), binPlaceholder, bin))
 		}
 		target := filepath.Join(dst.String(), filepath.FromSlash(name))
 		write, record, err := decide(target, body, prev[name])
@@ -73,6 +86,16 @@ func install(fsys fs.FS, dst, manifest fspath.Abs) error {
 		return err
 	}
 	return writeManifest(manifest, next)
+}
+
+// jsonStringBody は s を JSON の文字列にしたときの、前後の " を除いた中身を返す。
+// \ や " や日本語が入ったパスでも、置き換えたあとの JSON が壊れない。
+func jsonStringBody(s string) (string, error) {
+	b, err := json.Marshal(s)
+	if err != nil {
+		return "", err
+	}
+	return string(b[1 : len(b)-1]), nil
 }
 
 // decide は target に新しい中身を書くか（write）、manifest に新しい中身の sha256 を記録するか（record）を返す。
