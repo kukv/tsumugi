@@ -13,16 +13,10 @@ import (
 	"github.com/kukv/tsumugi/internal/domain"
 	"github.com/kukv/tsumugi/internal/domain/branch"
 	"github.com/kukv/tsumugi/internal/domain/outcome"
-	"github.com/kukv/tsumugi/internal/domain/repo"
 )
 
-func appRepo(t *testing.T) repo.Path {
-	t.Helper()
-	r, err := repo.NewPath("/ghq/github.com/example/app")
-	if err != nil {
-		t.Fatal(err)
-	}
-	return r
+func appRepo(*testing.T) outcome.Remote {
+	return outcome.NewRemote("github.com", "example", "app", true)
 }
 
 func name(t *testing.T, raw string) branch.Name {
@@ -74,7 +68,7 @@ func TestPullRequests(t *testing.T) {
 		t.Errorf("PullRequests = %+v, want %+v", got, want)
 	}
 	wantArgs := []string{
-		"pr", "list", "-R", "/ghq/github.com/example/app", "--head", "fix-login", "--state", "all", "--limit", "30",
+		"pr", "list", "-R", "github.com/example/app", "--head", "fix-login", "--state", "all", "--limit", "30",
 		"--json", "number,url,title,state,isDraft,reviewDecision,isCrossRepository,createdAt,statusCheckRollup",
 	}
 	if !slices.Equal(args, wantArgs) {
@@ -167,6 +161,18 @@ func TestStateOfClosed(t *testing.T) {
 	}
 }
 
+// GitHub Enterprise のリポジトリも host/owner/name で指す。
+func TestPullRequestsUsesSlug(t *testing.T) {
+	var args []string
+	r := outcome.NewRemote("ghe.example.com", "team", "api", true)
+	if _, err := fake("[]", &args).PullRequests(context.Background(), r, name(t, "fix-login")); err != nil {
+		t.Fatal(err)
+	}
+	if i := slices.Index(args, "-R"); i < 0 || i+1 >= len(args) || args[i+1] != "ghe.example.com/team/api" {
+		t.Errorf("args = %q, want -R ghe.example.com/team/api", args)
+	}
+}
+
 func TestCreatePullRequest(t *testing.T) {
 	var args []string
 	err := fake("https://github.com/example/app/pull/13\n", &args).
@@ -175,7 +181,7 @@ func TestCreatePullRequest(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []string{
-		"pr", "create", "-R", "/ghq/github.com/example/app", "--head", "fix-login", "--base", "main",
+		"pr", "create", "-R", "github.com/example/app", "--head", "fix-login", "--base", "main",
 		"--title", "fix: 直す", "--body", "",
 	}
 	if !slices.Equal(args, want) {

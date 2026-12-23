@@ -15,7 +15,6 @@ import (
 	"github.com/kukv/tsumugi/internal/domain"
 	"github.com/kukv/tsumugi/internal/domain/branch"
 	"github.com/kukv/tsumugi/internal/domain/outcome"
-	"github.com/kukv/tsumugi/internal/domain/repo"
 )
 
 const (
@@ -82,8 +81,8 @@ type checkRow struct {
 }
 
 // PullRequests は head の PR を、閉じたものも含めて返す。fork の同じ名前のブランチの PR は除く。
-func (g *GitHub) PullRequests(ctx context.Context, r repo.Path, head branch.Name) ([]outcome.PullRequest, error) {
-	out, err := g.run(ctx, "pr", "list", "-R", r.String(), "--head", head.String(), "--state", "all", "--limit", "30",
+func (g *GitHub) PullRequests(ctx context.Context, r outcome.Remote, head branch.Name) ([]outcome.PullRequest, error) {
+	out, err := g.run(ctx, "pr", "list", "-R", r.Slug(), "--head", head.String(), "--state", "all", "--limit", "30",
 		"--json", "number,url,title,state,isDraft,reviewDecision,isCrossRepository,createdAt,statusCheckRollup")
 	if err != nil {
 		return nil, err
@@ -107,9 +106,9 @@ func (g *GitHub) PullRequests(ctx context.Context, r repo.Path, head branch.Name
 }
 
 // CreatePullRequest は push 済みの head から base への PR を作る。
-func (g *GitHub) CreatePullRequest(ctx context.Context, r repo.Path, head, base branch.Name, title, body string) error {
+func (g *GitHub) CreatePullRequest(ctx context.Context, r outcome.Remote, head, base branch.Name, title, body string) error {
 	// --head があると、gh は push も fork もせず、聞いてもこない。
-	_, err := g.run(ctx, "pr", "create", "-R", r.String(), "--head", head.String(), "--base", base.String(),
+	_, err := g.run(ctx, "pr", "create", "-R", r.Slug(), "--head", head.String(), "--base", base.String(),
 		"--title", title, "--body", body)
 	return err
 }

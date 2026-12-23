@@ -46,7 +46,7 @@ func newEnvOn(b branch.Name) *env {
 	e := &env{
 		log:          log,
 		git:          &outcometest.Git{Log: log, Diff: outcome.Changes{Commits: 2}, Subjects: []string{"fix: a", "test: b"}},
-		github:       &outcometest.GitHub{Log: log},
+		github:       &outcometest.GitHub{Log: log, Origin: outcome.NewRemote("github.com", "kukv", "br-cluster", true)},
 		orchestrator: agent.NewOrchestrator(agent.NewID(), taskDir),
 		agent: agent.New(agent.NewID(), must(agent.NewName("br-cluster")), must(repo.NewPath("/ghq/github.com/kukv/br-cluster")),
 			must(fspath.NewAbs("/ghq/github.com/kukv/br-cluster")), taskDir.Join("br-cluster"),
@@ -71,7 +71,7 @@ func TestCreatePushesThenCreates(t *testing.T) {
 	if err := e.svc.CreatePullRequest(context.Background(), e.agent.ID); err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"changes", "list", "push", "subjects", "create"}; !slices.Equal(e.log.Calls, want) {
+	if want := []string{"changes", "remote", "list", "push", "subjects", "create"}; !slices.Equal(e.log.Calls, want) {
 		t.Errorf("calls = %v, want %v", e.log.Calls, want)
 	}
 	a := e.agent
@@ -80,10 +80,13 @@ func TestCreatePushesThenCreates(t *testing.T) {
 	if want := []outcometest.Target{diff, push, diff}; !slices.Equal(e.git.Targets, want) {
 		t.Errorf("git targets = %v, want %v", e.git.Targets, want)
 	}
-	if e.github.ListedRepo != a.Repo || e.github.ListedHead != a.Branch {
-		t.Errorf("listed = %v %v", e.github.ListedRepo, e.github.ListedHead)
+	if e.github.RemoteDir != a.RepoDir {
+		t.Errorf("remote dir = %v, want %v", e.github.RemoteDir, a.RepoDir)
 	}
-	want := outcometest.Created{Repo: a.Repo, Head: a.Branch, Base: a.Base, Title: "fix: a", Body: "- fix: a\n- test: b"}
+	if e.github.ListedRemote != e.github.Origin || e.github.ListedHead != a.Branch {
+		t.Errorf("listed = %v %v", e.github.ListedRemote, e.github.ListedHead)
+	}
+	want := outcometest.Created{Remote: e.github.Origin, Head: a.Branch, Base: a.Base, Title: "fix: a", Body: "- fix: a\n- test: b"}
 	if e.github.Created != want {
 		t.Errorf("created = %+v, want %+v", e.github.Created, want)
 	}
@@ -109,6 +112,30 @@ func TestCreateStopsWhenLookupFails(t *testing.T) {
 	}
 	if slices.Contains(e.log.Calls, "push") {
 		t.Errorf("calls = %v, PR を調べられないのに push した", e.log.Calls)
+	}
+}
+
+// GitHub のリポジトリか分からないまま push しない。
+func TestCreateStopsWhenRemoteFails(t *testing.T) {
+	e := newEnv()
+	e.github.RemoteErr = errors.New("gh がありません")
+	if err := e.svc.CreatePullRequest(context.Background(), e.agent.ID); err != e.github.RemoteErr {
+		t.Errorf("err = %v, want RemoteErr そのまま", err)
+	}
+	if slices.Contains(e.log.Calls, "push") {
+		t.Errorf("calls = %v, GitHub か分からないのに push した", e.log.Calls)
+	}
+}
+
+func TestCreatePullRequestRefusesNotHosted(t *testing.T) {
+	e := newEnv()
+	e.github.Origin = outcome.NewRemote("gitlab.com", "kukv", "br-cluster", false)
+	err := e.svc.CreatePullRequest(context.Background(), e.agent.ID)
+	if !errors.Is(err, domain.ErrConflict) || !strings.Contains(err.Error(), "GitHub のリポジトリではないため、PR を作れません") {
+		t.Errorf("err = %v, want GitHub ではない ErrConflict", err)
+	}
+	if slices.Contains(e.log.Calls, "push") || slices.Contains(e.log.Calls, "list") {
+		t.Errorf("calls = %v, GitHub ではないのに PR を調べたか push した", e.log.Calls)
 	}
 }
 
@@ -151,11 +178,31 @@ func TestCreateRefusesWhenCommitsDisappear(t *testing.T) {
 	}
 }
 
+func TestPullRequestPresent(t *testing.T) {
+	e := newEnv()
+	e.github.PRs = []outcome.PullRequest{e.pullRequest(5, outcome.StateOpen, time.Hour)}
+	pr, p, err := e.svc.PullRequest(context.Background(), e.agent.ID)
+	if err != nil || !p.IsPresent() || pr.Number != 5 {
+		t.Errorf("PullRequest = %+v, %v, %v, want #5", pr, p, err)
+	}
+}
+
 func TestPullRequestSkipsOlderThanAgent(t *testing.T) {
 	e := newEnv()
 	e.github.PRs = []outcome.PullRequest{e.pullRequest(3, outcome.StateMerged, -time.Hour)}
-	if pr, ok, err := e.svc.PullRequest(context.Background(), e.agent.ID); err != nil || ok {
-		t.Errorf("PullRequest = %+v, %v, %v, want 無し", pr, ok, err)
+	if pr, p, err := e.svc.PullRequest(context.Background(), e.agent.ID); err != nil || !p.IsAbsent() {
+		t.Errorf("PullRequest = %+v, %v, %v, want 無し", pr, p, err)
+	}
+}
+
+func TestPullRequestNotHosted(t *testing.T) {
+	e := newEnv()
+	e.github.Origin = outcome.NewRemote("gitlab.com", "kukv", "br-cluster", false)
+	if pr, p, err := e.svc.PullRequest(context.Background(), e.agent.ID); err != nil || !p.IsNotHosted() {
+		t.Errorf("PullRequest = %+v, %v, %v, want NotHosted", pr, p, err)
+	}
+	if slices.Contains(e.log.Calls, "list") {
+		t.Errorf("calls = %v, GitHub ではないのに PR を調べた", e.log.Calls)
 	}
 }
 

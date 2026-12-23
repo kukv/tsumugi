@@ -326,11 +326,11 @@ func (s *Service) PullRequest(agentID string) (PullRequestView, error) {
 	if err != nil {
 		return PullRequestView{}, err
 	}
-	pr, ok, err := s.d.Outcomes.PullRequest(context.Background(), id)
+	pr, presence, err := s.d.Outcomes.PullRequest(context.Background(), id)
 	if err != nil {
 		return PullRequestView{}, err
 	}
-	return pullRequestView(pr, ok), nil
+	return pullRequestView(pr, presence.IsPresent()), nil
 }
 
 // CreatePullRequest はエージェントのブランチを push して PR を作る。
