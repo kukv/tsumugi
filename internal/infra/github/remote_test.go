@@ -54,11 +54,14 @@ func ghFailed(reason string) error {
 
 // github.com は、gh にログインしていなくても「GitHub ではない」にしない。
 func TestRemoteGitHubComNeverNotHosted(t *testing.T) {
-	for _, url := range []string{"https://github.com/kukv/tsumugi.git", "git@github.com:kukv/tsumugi.git"} {
+	for _, url := range []string{
+		"https://github.com/kukv/tsumugi.git", "git@github.com:kukv/tsumugi.git", "https://GitHub.com/kukv/tsumugi",
+		"ssh://git@ssh.github.com:443/kukv/tsumugi.git",
+	} {
 		var args []string
 		r, err := ghAnswers(ghFailed("You are not logged into any GitHub hosts."), &args).
 			Remote(context.Background(), repoWithOrigin(t, url))
-		if err != nil || !r.IsGitHub() || r.Slug() != "github.com/kukv/tsumugi" {
+		if err != nil || !r.IsGitHub() || !strings.HasSuffix(r.Slug(), "/kukv/tsumugi") {
 			t.Errorf("Remote(%q) = %+v, %v, want github.com/kukv/tsumugi の GitHub", url, r, err)
 		}
 		if args != nil {
@@ -100,5 +103,49 @@ func TestRemoteWithoutOrigin(t *testing.T) {
 	_, err := ghAnswers(nil, &args).Remote(context.Background(), repoWithOrigin(t, ""))
 	if !errors.Is(err, domain.ErrConflict) || !strings.Contains(err.Error(), "origin がありません") {
 		t.Errorf("err = %v, want 「origin がありません」の ErrConflict", err)
+	}
+}
+
+// url.<base>.insteadOf で書き換えた先で判定する。
+func TestRemoteFollowsInsteadOf(t *testing.T) {
+	dir := repoWithOrigin(t, "gh:kukv/tsumugi.git")
+	if out, err := exec.Command("git", "-C", dir.String(), "config", "url.https://github.com/.insteadOf", "gh:").CombinedOutput(); err != nil {
+		t.Fatalf("git config: %v\n%s", err, out)
+	}
+	var args []string
+	r, err := ghAnswers(nil, &args).Remote(context.Background(), dir)
+	if err != nil || !r.IsGitHub() || r.Slug() != "github.com/kukv/tsumugi" {
+		t.Errorf("Remote = %+v, %v, want github.com/kukv/tsumugi の GitHub", r, err)
+	}
+	if args != nil {
+		t.Errorf("gh を呼んだ: %q", args)
+	}
+}
+
+// ローカルのパスなど、形の分からない origin は GitHub ではない。gh にも聞かない。
+func TestRemoteUnknownOriginIsNotGitHub(t *testing.T) {
+	for _, url := range []string{"/srv/git/api.git", "../sibling"} {
+		var args []string
+		r, err := ghAnswers(nil, &args).Remote(context.Background(), repoWithOrigin(t, url))
+		if err != nil || r.IsGitHub() {
+			t.Errorf("Remote(%q) = %+v, %v, want GitHub ではない", url, r, err)
+		}
+		if args != nil {
+			t.Errorf("gh を呼んだ: %q", args)
+		}
+	}
+}
+
+// リポジトリでない場所では「origin がありません」にせず、git の理由を残す。
+func TestRemoteNotARepo(t *testing.T) {
+	repoWithOrigin(t, "") // git が無ければ飛ばし、利用者の設定を切り離す
+	dir, err := fspath.NewAbs(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var args []string
+	_, err = ghAnswers(nil, &args).Remote(context.Background(), dir)
+	if !errors.Is(err, domain.ErrConflict) || strings.Contains(err.Error(), "origin がありません") {
+		t.Errorf("err = %v, want git の理由の ErrConflict", err)
 	}
 }

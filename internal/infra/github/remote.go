@@ -15,8 +15,9 @@ import (
 var errNoOrigin = fmt.Errorf("%w: origin がありません", domain.ErrConflict)
 
 // Remote は repoDir の本体の origin を読み、GitHub のリポジトリかを決める。
-// github.com なら gh に聞かない。ほかのホストは gh がログインしているかで決め、
+// github.com(ssh.github.com を含む)なら gh に聞かない。ほかのホストは gh がログインしているかで決め、
 // gh が無いなど判定できないときは「GitHub ではない」と決めつけずにエラーにする。
+// ローカルのパスなど、URL の形が分からない origin は GitHub ではない。
 func (g *GitHub) Remote(ctx context.Context, repoDir fspath.Abs) (outcome.Remote, error) {
 	raw, err := originURL(ctx, repoDir)
 	if err != nil {
@@ -24,9 +25,9 @@ func (g *GitHub) Remote(ctx context.Context, repoDir fspath.Abs) (outcome.Remote
 	}
 	host, owner, name, err := outcome.ParseOriginURL(raw)
 	if err != nil {
-		return outcome.Remote{}, err
+		return outcome.NewRemote("", "", "", false), nil //nolint:nilerr // 形の分からない origin は GitHub ではない
 	}
-	if host == "github.com" {
+	if isGitHubCom(host) {
 		return outcome.NewRemote(host, owner, name, true), nil
 	}
 	if _, err := g.run(ctx, "auth", "status", "--hostname", host); err != nil {
@@ -38,14 +39,18 @@ func (g *GitHub) Remote(ctx context.Context, repoDir fspath.Abs) (outcome.Remote
 	return outcome.NewRemote(host, owner, name, true), nil
 }
 
-// originURL は本体の origin の URL を読む。
+func isGitHubCom(host string) bool {
+	return strings.EqualFold(host, "github.com") || strings.EqualFold(host, "ssh.github.com")
+}
+
+// originURL は本体の origin の URL を、url.<base>.insteadOf の書き換えを反映して読む。
 // --git-dir を指定して、.git が壊れていても親のリポジトリを探しに行かないようにする。
 func originURL(ctx context.Context, repoDir fspath.Abs) (string, error) {
-	cmd := exec.CommandContext(ctx, "git", "--git-dir", repoDir.Join(".git").String(), "config", "--get", "remote.origin.url") //nolint:gosec // 引数は固定のサブコマンドと値オブジェクト
+	cmd := exec.CommandContext(ctx, "git", "--git-dir", repoDir.Join(".git").String(), "remote", "get-url", "origin") //nolint:gosec // 引数は固定のサブコマンドと値オブジェクト
 	out, err := cmd.Output()
 	var exit *exec.ExitError
 	switch {
-	case errors.As(err, &exit) && exit.ExitCode() == 1: // 設定が無い
+	case errors.As(err, &exit) && exit.ExitCode() == 2: // origin が無い
 		return "", errNoOrigin
 	case err != nil:
 		reason := err.Error()

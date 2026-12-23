@@ -195,6 +195,15 @@ func TestPullRequestSkipsOlderThanAgent(t *testing.T) {
 	}
 }
 
+// origin の形が分からないリポジトリ(infra は空の Remote を返す)も GitHub ではない。
+func TestPullRequestUnknownOriginNotHosted(t *testing.T) {
+	e := newEnv()
+	e.github.Origin = outcome.Remote{}
+	if _, p, err := e.svc.PullRequest(context.Background(), e.agent.ID); err != nil || !p.IsNotHosted() {
+		t.Errorf("PullRequest = %v, %v, want NotHosted", p, err)
+	}
+}
+
 func TestPullRequestNotHosted(t *testing.T) {
 	e := newEnv()
 	e.github.Origin = outcome.NewRemote("gitlab.com", "kukv", "br-cluster", false)
