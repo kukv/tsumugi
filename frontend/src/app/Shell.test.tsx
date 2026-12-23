@@ -359,18 +359,6 @@ test.each(["{Enter}", "{Escape}"])("名前の変更を %s で終えると、会�
   expect(composer.value).toBe("");
 });
 
-test("ターミナルで操作中に名前の変更を Enter で終えると、タスクのメニューのボタンにフォーカスが移り、メニューは開かない", async () => {
-  const user = userEvent.setup();
-  const tasks = [{ ...sampleTask, agents: [{ ...sampleTask.agents[0], status: "terminal" }] }];
-  renderWithApi(<Shell />, { api: fakeApi({ tree: async () => [{ ...sampleTree[0], tasks }] }) });
-  await user.dblClick(await heading("fix-zitadel-login"));
-  await user.keyboard("{Enter}");
-
-  expect(await heading("fix-zitadel-login")).toBeTruthy();
-  expect(document.activeElement).toBe(button("タスクのメニュー"));
-  expect(screen.queryByRole("dialog")).toBeNull();
-});
-
 test("名前の変更を外を押して終えたときは、押した先からフォーカスを奪わない", async () => {
   const { user } = await startRename();
   await user.click(button("エージェントの欄"));
@@ -407,7 +395,7 @@ test("設定を開いて Escape で閉じると、フォーカスが「設定」
   const { user } = await start();
   await user.click(button("設定"));
   // 読み込み中から読み込み後に変わっても、同じダイアログのまま
-  expect(await screen.findByRole("textbox", { name: "ターミナルを開くコマンド" })).toBeTruthy();
+  expect(await screen.findByRole("list", { name: "リポジトリの置き場所" })).toBeTruthy();
   await user.keyboard("{Escape}");
 
   await noDialog();
@@ -588,7 +576,7 @@ test("ダイアログやタスクのメニューを開いているあいだ、�
   };
 
   await user.click(button("設定"));
-  await screen.findByRole("textbox", { name: "ターミナルを開くコマンド" });
+  await screen.findByRole("list", { name: "リポジトリの置き場所" });
   await pressAll();
   unchanged();
   await user.keyboard("{Escape}");

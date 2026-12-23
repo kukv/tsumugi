@@ -69,7 +69,7 @@ export function Shell() {
   const countMenus = useCallback((delta: number) => setOpenMenus((n) => n + delta), []);
   const toggleRef = useRef<HTMLButtonElement>(null);
   const switcherRef = useRef<HTMLButtonElement>(null);
-  // 会話の入力欄。ターミナルで操作中は無い
+  // 会話の入力欄
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const [drafts] = useState(createDrafts);
 

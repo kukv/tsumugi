@@ -13,7 +13,7 @@ import { SlashSuggestions, suggestionId } from "./SlashSuggestions";
 
 type Props = {
   agent: AgentView;
-  // 書きかけの文。ターミナルで操作中は入力欄が消えるので、外側が持つ
+  // 書きかけの文。会話を移っても残るよう、外側が持つ
   text: string;
   onTextChange: (text: string) => void;
   // 送れたとき。送った文を渡す(返事を待つあいだに、欄の文は変わっていることがある)
@@ -57,7 +57,7 @@ export function Composer({ agent, text, onTextChange, onSent, inputRef }: Props)
     onError: (e: unknown) => showNotice(errorMessage(e)),
   });
 
-  // 会話を開いたとき(ターミナルから戻したときも)、すぐ書けるようにする
+  // 会話を開いたとき、すぐ書けるようにする
   useEffect(() => {
     const timer = setTimeout(() => {
       if (canTakeFocus()) inputRef.current?.focus();

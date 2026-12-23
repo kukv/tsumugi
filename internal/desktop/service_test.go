@@ -346,8 +346,6 @@ func TestServiceRejectsInvalidInput(t *testing.T) {
 		{"Interrupt", func() error { return s.Interrupt("x") }},
 		{"RespondPermission", func() error { return s.RespondPermission("x", "r1", true) }},
 		{"AnswerQuestion", func() error { return s.AnswerQuestion("x", "r1", nil) }},
-		{"OpenInTerminal", func() error { return s.OpenInTerminal("x") }},
-		{"ReturnFromTerminal", func() error { return s.ReturnFromTerminal("x") }},
 		{"CheckClose", func() error { _, err := s.CheckClose("x"); return err }},
 		{"CloseTask", func() error { return s.CloseTask("x") }},
 	}

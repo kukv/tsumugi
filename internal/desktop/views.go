@@ -153,15 +153,12 @@ type PullRequestView struct {
 	CI        string `json:"ci"`
 }
 
-// SettingsView は設定。DefaultTerminalCommand は「既定に戻す」で使う既定の値で、保存のときは見ない。
+// SettingsView は設定。
 // RepoRoots と WorkspaceRoot は置き場所(未設定なら空)、Ready は置き場所が決まっていて、ワークスペースとタスクを作れるか。
-// SaveSettings はターミナルのコマンドだけを保存する(置き場所は SaveLocations で保存する)。
 type SettingsView struct {
-	TerminalCommand        string   `json:"terminalCommand"`
-	DefaultTerminalCommand string   `json:"defaultTerminalCommand"`
-	RepoRoots              []string `json:"repoRoots"`
-	WorkspaceRoot          string   `json:"workspaceRoot"`
-	Ready                  bool     `json:"ready"`
+	RepoRoots     []string `json:"repoRoots"`
+	WorkspaceRoot string   `json:"workspaceRoot"`
+	Ready         bool     `json:"ready"`
 }
 
 // LocationsInput は置き場所を保存するときの入力。どれも絶対パス。

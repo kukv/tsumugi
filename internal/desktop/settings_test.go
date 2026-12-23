@@ -24,43 +24,14 @@ func testDefaultTerminal() settings.TerminalCommand {
 	return must(settings.NewTerminalCommand("open -a Terminal {script}"))
 }
 
+// 置き場所が未設定でも、RepoRoots は null でなく [] で画面に届く
 func TestServiceSettings(t *testing.T) {
-	custom, err := settings.NewTerminalCommand("open -a iTerm {script}")
+	s := NewService(Deps{Settings: appsettings.NewService(&settingsRepository{}, nil, testDefaultTerminal())})
+	got, err := s.Settings()
 	if err != nil {
 		t.Fatal(err)
 	}
-	repo := &settingsRepository{saved: settings.Settings{Terminal: custom}}
-	s := NewService(Deps{Settings: appsettings.NewService(repo, nil, testDefaultTerminal())})
-
-	t.Run("今のコマンドと既定のコマンドを返す", func(t *testing.T) {
-		got, err := s.Settings()
-		if err != nil {
-			t.Fatal(err)
-		}
-		want := SettingsView{TerminalCommand: "open -a iTerm {script}", DefaultTerminalCommand: testDefaultTerminal().String(), RepoRoots: []string{}}
-		if !reflect.DeepEqual(got, want) {
-			t.Fatalf("Settings() = %+v, want %+v", got, want)
-		}
-	})
-
-	t.Run("保存の無いコマンドは既定を表示する", func(t *testing.T) {
-		s := NewService(Deps{Settings: appsettings.NewService(&settingsRepository{}, nil, testDefaultTerminal())})
-		got, err := s.Settings()
-		if err != nil {
-			t.Fatal(err)
-		}
-		if def := testDefaultTerminal().String(); got.TerminalCommand != def || got.DefaultTerminalCommand != def {
-			t.Fatalf("Settings() = %+v, want %q", got, def)
-		}
-	})
-
-	t.Run("保存は既定のコマンドを見ない", func(t *testing.T) {
-		in := SettingsView{TerminalCommand: "open -a Ghostty {script}", DefaultTerminalCommand: "ignored"}
-		if err := s.SaveSettings(in); err != nil {
-			t.Fatal(err)
-		}
-		if got := repo.saved.Terminal.String(); got != "open -a Ghostty {script}" {
-			t.Fatalf("saved = %q", got)
-		}
-	})
+	if want := (SettingsView{RepoRoots: []string{}}); !reflect.DeepEqual(got, want) {
+		t.Fatalf("Settings() = %+v, want %+v", got, want)
+	}
 }

@@ -88,8 +88,6 @@ export interface Api {
   interrupt(agentId: string): Promise<void>;
   respondPermission(agentId: string, requestId: string, allow: boolean): Promise<void>;
   answerQuestion(agentId: string, requestId: string, answers: AnswerInput[]): Promise<void>;
-  openInTerminal(agentId: string): Promise<void>;
-  returnFromTerminal(agentId: string): Promise<void>;
   // エージェントのブランチの、コミット済みの差分の量と未コミットのファイルの数
   changes(agentId: string): Promise<ChangesView>;
   // エージェントのブランチの PR。無ければ exists が false
@@ -105,8 +103,6 @@ export interface Api {
   // removeDir のとき、中がリンクだけのディレクトリを消す。ほかのファイルがあれば残し、dirKept と dir で知らせる
   closeWorkspace(name: string, removeDir: boolean): Promise<WorkspaceClosedView>;
   settings(): Promise<SettingsView>;
-  // ターミナルのコマンドだけを保存する。置き場所は saveLocations で保存する
-  saveSettings(input: SettingsView): Promise<void>;
   // 置き場所を保存し、まだなら既存のワークスペースを取り込む(取り込みに失敗しても、もう一度呼べる)
   saveLocations(input: LocationsInput): Promise<void>;
   // 置き場所の候補のフォルダがあるかと、その下のリポジトリの数
@@ -197,8 +193,6 @@ export function createApi(): Api {
     respondPermission: (agentId, requestId, allow) =>
       call(() => Service.RespondPermission(agentId, requestId, allow)),
     answerQuestion: (agentId, requestId, answers) => call(() => Service.AnswerQuestion(agentId, requestId, answers)),
-    openInTerminal: (agentId) => call(() => Service.OpenInTerminal(agentId)),
-    returnFromTerminal: (agentId) => call(() => Service.ReturnFromTerminal(agentId)),
     changes: (agentId) => call(() => Service.Changes(agentId)),
     pullRequest: (agentId) => call(() => Service.PullRequest(agentId)),
     createPullRequest: (agentId) => call(() => Service.CreatePullRequest(agentId)),
@@ -211,7 +205,6 @@ export function createApi(): Api {
       const s = await call(() => Service.Settings());
       return { ...s, repoRoots: s.repoRoots ?? [] };
     },
-    saveSettings: (input) => call(() => Service.SaveSettings(input)),
     saveLocations: (input) => call(() => Service.SaveLocations(input)),
     checkLocation: (path) => call(() => Service.CheckLocation(path)),
     suggestedRepoRoot: () => call(() => Service.SuggestedRepoRoot()),
