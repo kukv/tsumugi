@@ -42,12 +42,20 @@ func CheckVersion(ctx context.Context, bin string) (got string, warning string, 
 }
 
 // requireMinVersion は bin の版が minVersion 以上かを確かめる。古いか読めなければ domain.ErrConflict。
+// ctx が取り消されていれば ctx.Err() を返す(版が古いとは言わない)。
 func requireMinVersion(ctx context.Context, bin string) error {
-	ctx, cancel := context.WithTimeout(ctx, hookCheckTimeout)
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	runCtx, cancel := context.WithTimeout(ctx, hookCheckTimeout)
 	defer cancel()
 	got := ""
-	if out, err := exec.CommandContext(ctx, bin, "--version").Output(); err == nil { //nolint:gosec // 起動するのは設定された claude
+	if out, err := exec.CommandContext(runCtx, bin, "--version").Output(); err == nil { //nolint:gosec // 起動するのは設定された claude
 		got = ParseVersion(string(out))
+	}
+	// 待ちきれなかった(claude が答えない)のは版が読めないものとして断り、呼び出し元の取り消しだけをそのまま返す
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	if atLeast(got, minVersion) {
 		return nil

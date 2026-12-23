@@ -1,6 +1,7 @@
 package claude
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -108,5 +109,14 @@ func TestPrepareSkipsChecksWithoutGuardProbe(t *testing.T) {
 	a := &Adapter{Bin: filepath.Join(t.TempDir(), "claude-missing")}
 	if _, err := a.Prepare(t.Context(), session.StartOptions{Env: []string{"WS_ROLE=orchestrator"}}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestRequireMinVersionCanceled(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	a := versionAdapter(t, "2.1.353 (Claude Code)")
+	if err := requireMinVersion(ctx, a.Bin); !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v, want context.Canceled", err)
 	}
 }

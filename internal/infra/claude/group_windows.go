@@ -14,7 +14,8 @@ func prepareGroup(*exec.Cmd) {}
 
 // attachGroup は Job Object を作り、起動した claude を入れる。claude の子と孫も同じ Job に入る。
 // Job には JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE を付け、tsumugi が落ちてハンドルが閉じても子が残らないようにする。
-// 起動から Job に入れるまでのごく短い間に claude が作った子は Job に入らない(claude は stdin を読むまで子を作らない)。
+// Start から AssignProcessToJobObject までの短い隙間に起動された子は、Job の外に出うる
+// (npm で入れた claude.cmd では cmd.exe が node を起動するので、node がこの隙間に作られると Job に入らない)。
 func attachGroup(cmd *exec.Cmd) (procGroup, error) {
 	job, err := windows.CreateJobObject(nil, nil)
 	if err != nil {

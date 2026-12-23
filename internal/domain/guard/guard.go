@@ -33,6 +33,7 @@ const (
 	reasonEmptyPath  = "tsumugi: 編集するファイルのパスが分かりません。"
 	reasonSibling    = "tsumugi: 同じタスクのほかの worktree には触れません。"
 	reasonPowerShell = "tsumugi: PowerShell の道具は使えません。Bash を使ってください。"
+	reasonTilde      = "tsumugi: ~ で始まるパスは使えません。絶対パスか、worktree からの相対パスで指定してください。"
 )
 
 // Decide は worktree の外のファイル編集と、ブランチの切り替えと、同じタスクのほかの worktree を指すコマンドを拒否する。
@@ -40,7 +41,7 @@ const (
 // PowerShell の道具は、ガードがそのコマンドを見ないので、書き方に関わらず拒否する。
 // パスの書き方は StyleOf(s.Worktree) で決める。
 // resolve はシンボリックリンクを解いた実パスを返す（ファイルシステムに触れる処理を呼び出し側に任せ、判定を純粋に保つ）。
-// resolve には Canon した、.. を字面でたたむ前のパスを渡す（リンクの先で .. をたどるため）。
+// resolve には Canon した、.. を字面でたたむ前のパスを渡す（リンクの先で .. をたどるため）。たどりきれないときは "" を返す（拒否する）。
 func Decide(r Request, s Scope, resolve func(string) string) Decision {
 	style := StyleOf(s.Worktree)
 	switch r.Tool {
@@ -110,6 +111,10 @@ func decideEdit(r Request, worktree string, style PathStyle, resolve func(string
 	}
 	outside := Decision{Deny: true, Reason: "tsumugi: 担当の worktree（" + worktree + "）の外のファイルは編集できません。"}
 	p := r.Path
+	// ~ は誰が展開するか分からないので、相対として Cwd とつながない
+	if strings.HasPrefix(p, "~") {
+		return Decision{Deny: true, Reason: reasonTilde}
+	}
 	if !style.IsAbs(p) {
 		// 分からない書き方（Windows の /tmp/x、\Users\...、C:x）は黙って通さない
 		if !style.isRelative(p) {
@@ -121,8 +126,11 @@ func decideEdit(r Request, worktree string, style PathStyle, resolve func(string
 			return outside
 		}
 	}
-	resolved := style.Key(resolve(style.Canon(p)))
-	root := style.Key(resolve(style.Canon(worktree)))
+	realPath, realRoot := resolve(style.Canon(p)), resolve(style.Canon(worktree))
+	if realPath == "" || realRoot == "" {
+		return outside
+	}
+	resolved, root := style.Key(realPath), style.Key(realRoot)
 	if resolved == root || strings.HasPrefix(resolved, dirPrefix(root)) {
 		if r.Detached {
 			return Decision{Deny: true, Reason: reasonNoBranch}

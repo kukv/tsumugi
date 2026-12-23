@@ -46,7 +46,8 @@ func (s PathStyle) Canon(p string) string {
 	return p
 }
 
-// Key は比べるための形を返す。Canon して、連続する / をたたみ、path.Clean し、Windows なら小文字にする。
+// Key は比べるための形を返す。Canon して、連続する / をたたみ、path.Clean し、Windows なら ASCII の A-Z だけを小文字にする
+// (strings.ToLower は U+212A などの ASCII でない文字も k などにしてしまい、NTFS の比べ方と食い違うため)。
 // ドライブの根は X: 相対と区別するため x:/ にする。
 func (s PathStyle) Key(p string) string {
 	c := s.Canon(p)
@@ -60,7 +61,17 @@ func (s PathStyle) Key(p string) string {
 	if len(c) == 2 && hasDrive(c) {
 		c += "/"
 	}
-	return strings.ToLower(c)
+	return asciiLower(c)
+}
+
+// asciiLower は A-Z だけを a-z にする。
+func asciiLower(s string) string {
+	return strings.Map(func(r rune) rune {
+		if 'A' <= r && r <= 'Z' {
+			return r + ('a' - 'A')
+		}
+		return r
+	}, s)
 }
 
 // IsAbs は p が絶対パスかを返す。Windows: Canon したものが X:/ か // で始まる。Unix: / で始まる。

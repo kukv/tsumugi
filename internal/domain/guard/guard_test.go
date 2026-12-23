@@ -330,3 +330,38 @@ func TestDecidePowerShell(t *testing.T) {
 		}
 	}
 }
+
+func TestDecideEditUnresolvable(t *testing.T) {
+	// resolve がたどりきれないとき("" を返すとき)は、worktree の中の字面でも拒否する
+	const wt = "/w/task/repo"
+	unresolvable := func(p string) string {
+		if p == wt+"/loop/x" {
+			return ""
+		}
+		return p
+	}
+	d := guard.Decide(guard.Request{Tool: "Edit", Path: wt + "/loop/x", Cwd: wt}, guard.Scope{Worktree: wt}, unresolvable)
+	if !d.Deny {
+		t.Fatal("たどりきれないパスを通した")
+	}
+	// worktree 自身がたどりきれないときも、"" どうしで一致させない
+	d = guard.Decide(guard.Request{Tool: "Edit", Path: wt + "/x", Cwd: wt}, guard.Scope{Worktree: wt}, func(string) string { return "" })
+	if !d.Deny {
+		t.Fatal("worktree がたどりきれないのに通した")
+	}
+}
+
+func TestDecideEditTilde(t *testing.T) {
+	const reason = "tsumugi: ~ で始まるパスは使えません。絶対パスか、worktree からの相対パスで指定してください。"
+	for _, wt := range []string{"/w/task/repo", `C:\Users\me\t\api`} {
+		for _, p := range []string{"~/x", `~\x`, "~", "~user/x"} {
+			d := guard.Decide(guard.Request{Tool: "Edit", Path: p, Cwd: wt}, guard.Scope{Worktree: wt}, identity)
+			if !d.Deny || d.Reason != reason {
+				t.Errorf("worktree %q, path %q: %+v, want 拒否", wt, p, d)
+			}
+		}
+		if d := guard.Decide(guard.Request{Tool: "Edit", Path: "a/~b", Cwd: wt}, guard.Scope{Worktree: wt}, identity); d.Deny {
+			t.Errorf("worktree %q: a/~b を拒否した: %+v", wt, d)
+		}
+	}
+}

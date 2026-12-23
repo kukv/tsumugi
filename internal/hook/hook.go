@@ -103,6 +103,7 @@ const maxLinks = 40
 // .. はそこまでのリンクを解いてからたどる。リンクの先が無くても(切れたリンクでも)指す先のパスをたどり、
 // まだ無い要素は字面のままつなぐ。まだ無いファイルへの書き込みでも、リンク越しに worktree の外へ出ないかを見られる。
 // Windows ではボリューム(C: や \\srv\share)から始め、/ で区切った書き方も受ける。
+// リンクの先を読めないときと、たどるリンクが maxLinks を超えたときは、どの worktree とも一致しない "" を返す(拒否に倒す)。
 func resolveRealPath(p string) string {
 	if !filepath.IsAbs(p) {
 		return filepath.Clean(p)
@@ -140,7 +141,7 @@ func resolveRealPath(p string) string {
 		}
 		links++
 		if err != nil || links > maxLinks {
-			return filepath.Join(append([]string{next}, todo...)...)
+			return ""
 		}
 		target = filepath.FromSlash(target)
 		switch vol := filepath.VolumeName(target); {

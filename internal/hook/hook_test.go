@@ -88,7 +88,10 @@ func TestResolveRealPath(t *testing.T) {
 		}
 		fspathtest.Symlink(t, "b", filepath.Join(dir, "a"))
 		fspathtest.Symlink(t, "a", filepath.Join(dir, "b"))
-		_ = resolveRealPath(filepath.Join(dir, "a", "x"))
+		// たどりきれないときは字面を返さず、どの worktree とも一致しない "" にして拒否に倒す
+		if got := resolveRealPath(filepath.Join(dir, "a", "x")); got != "" {
+			t.Fatalf("got %q, want \"\"", got)
+		}
 	})
 
 	t.Run("/var と /private/var の揺れを吸収する", func(t *testing.T) {

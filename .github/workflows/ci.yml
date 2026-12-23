@@ -161,9 +161,6 @@ jobs:
             exit 1
           fi
 
-      - name: Build
-        run: go build -o bin/tsumugi.exe .
-
       - name: Set up Node
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
@@ -174,6 +171,15 @@ jobs:
       - name: Install
         working-directory: frontend
         run: npm ci
+
+      # release.yml と同じ wails3 build で、配る exe と同じ作り方(画面の埋め込みとアイコンなど)を確かめる。
+      # mise は go: の道具を入れる前に mise.toml の go を求めるので、go も一緒に入れる(setup-go と同じ版)。
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          install_args: go go:github.com/wailsapp/wails/v3/cmd/wails3
+
+      - name: Build
+        run: wails3 build
 
       - name: Web test
         working-directory: frontend

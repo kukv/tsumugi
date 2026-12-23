@@ -383,7 +383,7 @@ claude -p --input-format stream-json --output-format stream-json --verbose \
 2. エージェントを起動し、会話し、許可確認に答え、止められる。`ws_spawn`、`ws_msg`、`ws_branch` などが動く。止めたあとに claude、MCP サーバー、その子が残らない。
 3. Claude Code が、空白と日本語を含むパスの `.exe` を exec の形のフックと MCP サーバーとして起動でき、`onFailure: "block"` を受け付ける。
 4. ガードが、`C:\`、`C:/`、`/c/` のどの書き方でも、worktree の外の編集と、ほかの worktree のパスを含む Bash を拒否する。
-5. Claude Code の Edit と Write が、`/c/Users/...` を `C:\` に直すか。Edit の `~/…` を Claude Code が展開するか。
+5. Claude Code の Edit と Write が、`/c/Users/...` を `C:\` に直すか。`~` で始まる file_path（`~/…`、`~\…`、`~user/…`）は、Claude Code が展開するかに関わらず、ガードが分からない書き方として拒否する（Cwd とつながない）。Claude Code が `~` を展開せずにフックへ渡すとき、拒否の理由が会話の欄に出て、エージェントが絶対パスで書き直せる。
 6. Claude Code が自分の中で処理する read-only の Bash のコマンドでも、PreToolUse のフックが呼ばれる。
 7. `hooks.json` を壊すと起動前の確認で断られ、理由が会話の欄に出る。`~/.claude/settings.json` の `disableAllHooks: true` は、起動前の確認では気づけないことを確かめる。
 8. PowerShell の道具が出てこない。Git Bash を消すか名前を変えると起動を断られる。Scoop で入れた git だけのときに Git Bash が見つかる（見つからなければ、環境変数で回避できる）。
