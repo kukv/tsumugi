@@ -65,7 +65,7 @@ func run(tmp, bin, repoPath, taskName string) error {
 	if err != nil {
 		return err
 	}
-	store, _, err := filestore.Open(root.Join("state"))
+	store, _, err := filestore.Open(root.Join("state"), fspath.Abs{})
 	if err != nil {
 		return err
 	}

@@ -23,7 +23,7 @@ func abs(t *testing.T, raw string) fspath.Abs {
 
 func open(t *testing.T, dir fspath.Abs) *filestore.Store {
 	t.Helper()
-	s, warning, err := filestore.Open(dir)
+	s, warning, err := filestore.Open(dir, fspath.Abs{})
 	if err != nil {
 		t.Fatal(err)
 	}

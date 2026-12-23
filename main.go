@@ -127,17 +127,18 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	store, warning, err := filestore.Open(support)
+	// ghq が無くても起動は止めない。失敗したときの ghqRoot はゼロ値で、タスクの作成が ErrConflict になる。
+	// 前の版の state.json の移行にも使うので、store を開くより先に調べる。
+	ghqRoot, err := ghq.Ghq{}.Root(ctx)
+	if err != nil {
+		warnings = append(warnings, "ghq が見つかりません。タスクを作るには ghq が必要です: "+err.Error())
+	}
+	store, warning, err := filestore.Open(support, ghqRoot)
 	if err != nil {
 		return err
 	}
 	if warning != "" {
 		warnings = append(warnings, warning)
-	}
-	// ghq が無くても起動は止めない。失敗したときの ghqRoot はゼロ値で、タスクの作成が ErrConflict になる。
-	ghqRoot, err := ghq.Ghq{}.Root(ctx)
-	if err != nil {
-		warnings = append(warnings, "ghq が見つかりません。タスクを作るには ghq が必要です: "+err.Error())
 	}
 	self, err := os.Executable()
 	if err != nil {

@@ -341,7 +341,7 @@ func TestLegacyTaskBranch(t *testing.T) {
 			`"orchestrator":{"id":"019b4a10-0000-7000-8000-000000000003","role":"orchestrator","name":"orchestrator","worktree":"/ws/alpha/tasks/fix-login"},` +
 			`"agents":[` + agents + `]}]}`)
 	}
-	worker := `{"id":"019b4a10-0000-7000-8000-000000000002","name":"app","repo":"/ghq/github.com/example/app","repoDir":"/ghq/github.com/example/app",` +
+	worker := `{"id":"019b4a10-0000-7000-8000-000000000002","name":"app","repo":"github.com/example/app","repoDir":"/ghq/github.com/example/app",` +
 		`"worktree":"/ws/alpha/tasks/fix-login/app","branch":"fix/login-2","base":"main"}`
 	tests := map[string]struct {
 		state []byte
