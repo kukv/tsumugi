@@ -51,7 +51,7 @@ func commitFile(t *testing.T, dir, name string) {
 	gitT(t, dir, "commit", "-m", name)
 }
 
-// newOriginAndClone は bare の origin と、ghq の本体に見立てた clone を作る。
+// newOriginAndClone は bare の origin と、リポジトリの本体に見立てた clone を作る。
 func newOriginAndClone(t *testing.T) (origin, clone fspath.Abs) {
 	t.Helper()
 	isolate(t)

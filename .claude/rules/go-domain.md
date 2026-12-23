@@ -11,7 +11,7 @@ paths:
 
 ### リッチドメイン
 
-- ビジネスロジックは domain に置く: ブランチ名の検証(`branch.NewName`。`git check-ref-format --branch` と同じ規則)、タスク名の検証とディレクトリ名(`task.NewName` / `task.Name` の `DirName`)、タスクのディレクトリ(`task.DirFor`)、タスクのブランチ名の決め方(`Task.ResolveBranch`)、閉じられるかの判定(`Task.Blockers` / `Task.RequireClosable`)、エージェントの状態の遷移(`Status.Next`)と状態の意味(`Status.IsRunning` / `Status.CanSend`)、時系列を画面の項目に組む規則(`timeline.Build`)、フックの判定(`guard.Decide`)、入力欄から使えるコマンドの判定と一覧の選び方(`Command.IsUsable` / `command.Prefer`)、ターミナルのコマンドの展開(`TerminalCommand.Expand`)。
+- ビジネスロジックは domain に置く: ブランチ名の検証(`branch.NewName`。`git check-ref-format --branch` と同じ規則)、タスク名の検証とディレクトリ名(`task.NewName` / `task.Name` の `DirName`)、タスクのディレクトリ(`task.DirFor`)、タスクのブランチ名の決め方(`Task.ResolveBranch`)、閉じられるかの判定(`Task.Blockers` / `Task.RequireClosable`)、エージェントの状態の遷移(`Status.Next`)と状態の意味(`Status.IsRunning` / `Status.CanSend`)、時系列を画面の項目に組む規則(`timeline.Build`)、フックの判定(`guard.Decide`)、入力欄から使えるコマンドの判定と一覧の選び方(`Command.IsUsable` / `command.Prefer`)、ターミナルのコマンドの展開(`TerminalCommand.Expand`)、置き場所の検証(`settings.NewLocations`)、リポジトリを選べるかの判定と見出し(`repo.Judge` / `repo.Label`)、origin の URL の読み方(`outcome.ParseOriginURL`)。
 - 集約に「なぜ存在するか / 何ができるか」を言えるメソッドが無いなら貧血。メソッドを持たせるか概念ごと削る。
 - 集約は object graph。子を ID で持たず子そのものを持つ(`task.Task` は `[]agent.Agent` を持つ。エージェントの ID の列ではない)。別の集約を指すときだけ名前や ID で持つ(`Task.Workspace` は `workspace.Name`)。
 - 作成日時などの永続化メタは集約に持たせない(`infra/filestore` の `xxxRow` に留める)。
@@ -26,8 +26,8 @@ paths:
   - **CLI から届く記録の中身**(本文、道具の入力と出力、CLI が振った ID)。検証する規則がないので `string` / `json.RawMessage` のまま持つ: `timeline.Event` の `Text` / `SessionID` / `ToolUseID` / `ToolName` / `Input` / `Output` / `RequestID`、`timeline.Question` の各フィールド、`guard.Request` の各フィールド、`session.Manager` の `Send` の `text`、`RespondPermission` と `AnswerQuestion` の `requestID`、`command.Command` の各フィールド(CLI が知らせるスラッシュコマンドとスキルの名前・説明・引数のヒント)。
   - **AskUserQuestion への答え**(質問の文 → 答え)。規則は「どの質問にも空でない答えがある」ことで、質問の組と照らし合わせないと決められないため、値オブジェクトにせず `timeline.AnsweredInput` で検証する: `timeline.Event` の `Answers`、`session.Manager` の `AnswerQuestion` の `answers`。
   - **git やプロセスとの間の生の値**: `task.Dirtiness` の `Uncommitted`(ファイル名)と `Unpushed`(件数)、`session.StartOptions` の `Env`(`K=V`)と `SystemPrompt` / `Model`、起動時の警告文、`outcome.Changes` の件数、コミットの件名(`outcome.Git` の `CommitSubjects`)。
-  - **GitHub との間の生の値**: `outcome.PullRequest` の `Number` / `URL` / `Title`、`outcome.Check` の `Name`、PR を作るときの題と本文(`outcome.GitHub` の `CreatePullRequest`)。
-  - **`ws_*` の道具から届く、リポの指し方**: `task.Task.FindCheckout` の `ref`。チェックアウトの名前(`br-cluster`)かリポのフルパス(`github.com/kukv/br-cluster`)のどちらでもよく、1 つの値オブジェクトでは表せないため `string` のまま受け、チェックアウトの一覧と照らし合わせて引く。
+  - **GitHub との間の生の値**: `outcome.PullRequest` の `Number` / `URL` / `Title`、`outcome.Check` の `Name`、PR を作るときの題と本文(`outcome.GitHub` の `CreatePullRequest`)、origin の URL から取る host / owner / name(`outcome.ParseOriginURL` と `outcome.NewRemote`)。
+  - **`ws_*` の道具から届く、リポの指し方**: `task.Task.FindCheckout` の `ref`。チェックアウトの名前(`br-cluster`)かリポの本体の絶対パス(`/Users/me/src/br-cluster`)のどちらでもよく、1 つの値オブジェクトでは表せないため `string` のまま受け、チェックアウトの一覧と照らし合わせて引く。
   - 例外を足すときは、検証する規則が本当にないかを確かめる。規則があるなら値オブジェクトにする。ほかの値と照らし合わせないと決められない規則(AskUserQuestion への答えなど)は、照らし合わせる側の関数で検証する。
 - 一覧は型付き要素のスライス・map で返してよい(`[]agent.Agent`、`[]repo.Path`、`map[fspath.Abs]task.Dirtiness`)。要素とキーは VO・集約にし、上の例外以外で `[]string` や `map[string]int` にしない。
 - 「有無」を持つ値は、ゼロ値と `IsZero()` を持つ値オブジェクト(`branch.Name`、`agent.SessionID`、`fspath.Abs`)か、`(T, bool)` の comma-ok(`Agent.Session()`)で表す。`*T` で有無を表さない。

@@ -85,7 +85,7 @@ func NewService(d Deps) *Service {
 	return &Service{d: d}
 }
 
-// SpawnInput は ws_spawn の依頼。Repo はチェックアウトの名前かリポのフルパス。
+// SpawnInput は ws_spawn の依頼。Repo はチェックアウトの名前かリポの本体の絶対パス。
 type SpawnInput struct {
 	Repo        string
 	Branch      branch.Name // ゼロ値は「渡していない」

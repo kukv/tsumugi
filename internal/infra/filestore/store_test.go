@@ -11,6 +11,7 @@ import (
 
 	"github.com/kukv/tsumugi/internal/domain"
 	"github.com/kukv/tsumugi/internal/domain/agent"
+	"github.com/kukv/tsumugi/internal/domain/fspath"
 	"github.com/kukv/tsumugi/internal/domain/settings"
 	"github.com/kukv/tsumugi/internal/domain/task"
 	"github.com/kukv/tsumugi/internal/infra/filestore"
@@ -90,7 +91,7 @@ func TestSettingsDefault(t *testing.T) {
 	ctx := context.Background()
 	dir := abs(t, t.TempDir())
 	got, err := open(t, dir).Settings().Load(ctx)
-	if err != nil || got != settings.Default() {
+	if err != nil || !reflect.DeepEqual(got, settings.Default()) {
 		t.Fatalf("Load = %+v, %v", got, err)
 	}
 	cmd, err := settings.NewTerminalCommand("open -a iTerm {script}")
@@ -191,7 +192,7 @@ func TestOpenBrokenStateMovesItAside(t *testing.T) {
 			path := filepath.Join(dir, "state.json")
 			prepare(t, path)
 
-			s, warning, err := filestore.Open(abs(t, dir))
+			s, warning, err := filestore.Open(abs(t, dir), fspath.Abs{})
 			if err != nil {
 				t.Fatal(err)
 			}

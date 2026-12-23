@@ -15,7 +15,7 @@ import (
 
 func TestAgentSession(t *testing.T) {
 	name, _ := agent.NewName("tsumugi")
-	r, _ := repo.NewPath("github.com/kukv/tsumugi")
+	r, _ := repo.NewPath("/r")
 	dir, _ := fspath.NewAbs("/r")
 	br, _ := branch.NewName("fix")
 	base, _ := branch.NewName("main")

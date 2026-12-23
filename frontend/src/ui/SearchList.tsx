@@ -1,28 +1,34 @@
 import { Check, FolderGit2, Search } from "lucide-react";
 import { type ReactNode, type Ref, useId, useState } from "react";
+import { cx } from "./cx";
 import { Spinner } from "./Spinner";
 
 // 打った文字に合うものを並べる上限
 const limit = 20;
 
-// github.com/kukv/tsumugi を「tsumugi」と「github.com/kukv」に分けて見せる。見た目だけなので、名前は置く側が全体で付ける
-export function RepoName({ repo }: { repo: string }) {
-  const parts = repo.split("/");
+// 見出し(ghq/github.com/kukv/tsumugi、Windows では src\api)を、最後の「tsumugi」と残りの「ghq/github.com/kukv」に分けて見せる。
+// 区切りは / と \ のどちらでもよい。見た目だけなので、名前は置く側が全体で付ける
+export function RepoName({ label }: { label: string }) {
+  const name = label.split(/[\\/]/).pop() ?? label;
+  const rest = label.slice(0, Math.max(0, label.length - name.length - 1));
   return (
-    <span aria-hidden="true" title={repo} className="flex min-w-0 flex-1 items-center gap-2">
+    <span aria-hidden="true" title={label} className="flex min-w-0 flex-1 items-center gap-2">
       <FolderGit2 className="size-4 shrink-0 text-ink-sub" strokeWidth={1.8} />
-      <span className="min-w-0 truncate text-ui text-ink">{parts[parts.length - 1]}</span>
-      <span className="min-w-0 flex-1 truncate text-2xs text-ink-sub">{parts.slice(0, -1).join("/")}</span>
+      <span className="min-w-0 truncate text-ui text-ink">{name}</span>
+      <span className="min-w-0 flex-1 truncate text-2xs text-ink-sub">{rest}</span>
     </span>
   );
 }
+
+// 探す対象の 1 つ。value を選んだ値として渡し、label で探して見せる。problem があれば選べず、理由として出す
+export type SearchOption = { value: string; label: string; problem?: string };
 
 type Props = {
   // 探す欄の名前
   label: string;
   placeholder: string;
   // 探す対象のリポジトリ。打つまで出さない
-  options: string[];
+  options: SearchOption[];
   selected: string[];
   onToggle: (value: string) => void;
   loading: boolean;
@@ -52,13 +58,14 @@ export function SearchList({
   // 直前に選んだ(外した)ことの読み上げ。欄を空にすると結果が消えるので、ここで伝える
   const [picked, setPicked] = useState("");
   const q = query.trim().toLowerCase();
-  const matched = q === "" ? [] : options.filter((o) => o.toLowerCase().includes(q));
+  const matched = q === "" ? [] : options.filter((o) => o.label.toLowerCase().includes(q));
   const found = matched.slice(0, limit);
   const more = matched.length > limit;
-  const pick = (value: string) => {
-    setPicked(selected.includes(value) ? `${value} を外しました` : `${value} を選びました`);
+  const pick = (option: SearchOption) => {
+    if (option.problem) return;
+    setPicked(selected.includes(option.value) ? `${option.label} を外しました` : `${option.label} を選びました`);
     setQuery("");
-    onToggle(value);
+    onToggle(option.value);
   };
   let status = picked;
   if (q !== "") {
@@ -96,7 +103,7 @@ export function SearchList({
               // 結果の有無や変換中かによらず、Enter でフォームを送らない
               e.preventDefault();
               if (disabled || e.nativeEvent.isComposing || e.keyCode === 229) return;
-              const first = found.find((o) => !selected.includes(o));
+              const first = found.find((o) => !o.problem && !selected.includes(o.value));
               if (first) pick(first);
             }}
             className="min-w-0 flex-1 bg-transparent text-ui text-ink outline-none placeholder:text-ink-sub read-only:text-ink-sub"
@@ -109,22 +116,35 @@ export function SearchList({
             aria-label="検索結果"
             className="m-0 max-h-52 list-none overflow-y-auto border-t border-line p-1"
           >
-            {found.map((value) => (
-              <li key={value}>
+            {found.map((option) => (
+              <li key={option.value}>
                 <button
                   type="button"
-                  aria-label={value}
-                  aria-pressed={selected.includes(value)}
+                  aria-label={option.problem ? `${option.label}（${option.problem}）` : option.label}
+                  aria-pressed={option.problem ? undefined : selected.includes(option.value)}
+                  // 選べないものも理由を読めるよう、フォーカスは持てるままにする
+                  aria-disabled={option.problem ? true : undefined}
                   disabled={disabled}
                   onClick={() => {
+                    if (option.problem) return;
                     // 結果は消えるので、探す欄へ戻す
                     document.getElementById(id)?.focus();
-                    pick(value);
+                    pick(option);
                   }}
-                  className="flex h-8 w-full items-center gap-2 rounded-control px-2 text-left hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-ink"
+                  className={cx(
+                    "flex min-h-8 w-full items-center gap-2 rounded-control px-2 py-1 text-left disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-ink",
+                    option.problem ? "cursor-not-allowed" : "hover:bg-hover",
+                  )}
                 >
-                  <RepoName repo={value} />
-                  {selected.includes(value) && (
+                  <span className={cx("flex min-w-0 flex-1 flex-col", option.problem && "opacity-60")}>
+                    <RepoName label={option.label} />
+                    {option.problem && (
+                      <span aria-hidden="true" className="pl-6 text-2xs text-ink-sub">
+                        {option.problem}
+                      </span>
+                    )}
+                  </span>
+                  {!option.problem && selected.includes(option.value) && (
                     <Check aria-hidden="true" className="size-4 shrink-0 text-accent-ink" strokeWidth={2} />
                   )}
                 </button>

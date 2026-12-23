@@ -65,7 +65,7 @@ def run(tmp, exe, scenario, nth):
     git("push", "-q", "-u", "origin", "main", cwd=clone)
     git("remote", "set-head", "origin", "main", cwd=clone)
 
-    server = subprocess.Popen([exe["server"], base, exe["tsumugi"], REPO, "README を直す"],
+    server = subprocess.Popen([exe["server"], base, exe["tsumugi"], clone, "README を直す"],
                               stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
     try:
         spec = json.loads(server.stdout.readline())

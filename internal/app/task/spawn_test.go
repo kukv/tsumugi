@@ -20,7 +20,7 @@ import (
 // orchestratedTask は br-cluster と structure を選んで作ったタスク(エージェント 0 体)を返す。
 func orchestratedTask(t *testing.T, e *env) task.Task {
 	t.Helper()
-	e.in.Repos = choices("github.com/kukv/br-cluster", "github.com/kukv/structure")
+	e.in.Repos = choices("/ghq/github.com/kukv/br-cluster", "/ghq/github.com/kukv/structure")
 	return createdTask(t, e)
 }
 
@@ -32,6 +32,17 @@ func spawn(t *testing.T, e *env, id task.ID, ref string) agent.Agent {
 		t.Fatal(err)
 	}
 	return a
+}
+
+func TestSpawnFindsCheckoutByAbsolutePath(t *testing.T) {
+	e := newEnv(t)
+	e.in.Repos = choices("/src/api", "/work/web")
+	tk := createdTask(t, e)
+
+	a := spawn(t, e, tk.ID, "/work/web")
+	if a.RepoDir != abs("/work/web") || a.Worktree != tk.Dir.Join("web") {
+		t.Fatalf("agent = %+v", a)
+	}
 }
 
 func TestSpawnReusesCheckoutThenAddsWorktree(t *testing.T) {
@@ -50,7 +61,7 @@ func TestSpawnReusesCheckoutThenAddsWorktree(t *testing.T) {
 	}
 	if a1.Name.String() != "br-cluster" || !a1.Role.IsAgent() || a1.Worktree.String() != "/ws/alpha/tasks/fix-login/br-cluster" ||
 		a1.Branch != fixLogin || a1.Base.String() != "main" || a1.RepoDir.String() != "/ghq/github.com/kukv/br-cluster" ||
-		a1.Repo.String() != "github.com/kukv/br-cluster" {
+		a1.Repo.String() != "/ghq/github.com/kukv/br-cluster" {
 		t.Fatalf("agent = %+v", a1)
 	}
 	if !slices.Equal(e.pub.Events(), []app.Event{changed}) {
@@ -59,7 +70,7 @@ func TestSpawnReusesCheckoutThenAddsWorktree(t *testing.T) {
 
 	// 2 回目: フルパスでも引け、新しい worktree <タスク>/br-cluster-2 とブランチ <タスク名>-2 を作る
 	e.git.Calls = nil
-	a2 := spawn(t, e, tk.ID, "github.com/kukv/br-cluster")
+	a2 := spawn(t, e, tk.ID, "/ghq/github.com/kukv/br-cluster")
 	if !slices.Equal(e.git.Methods(), []string{"BranchExists", "AddDetachedWorktree", "SwitchCreate"}) {
 		t.Fatalf("calls = %v", e.git.Methods())
 	}

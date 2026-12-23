@@ -15,6 +15,9 @@ type Story = StoryObj<typeof SettingsDialog>;
 
 export const 通常: Story = { decorators: [withApi()] };
 
+// 置き場所の下にリポジトリが無い。全部外すか 0 個にすると保存できない
+export const 空: Story = { decorators: [withApi({ checkLocation: async () => ({ exists: true, repos: 0 }) })] };
+
 export const 読み込み中: Story = { decorators: [withApi({ settings: pending })] };
 
 export const 読み込み失敗: Story = { decorators: [withApi({ settings: failing })] };

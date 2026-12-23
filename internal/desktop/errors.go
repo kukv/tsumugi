@@ -1,12 +1,16 @@
 package desktop
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"log/slog"
 
+	appsettings "github.com/kukv/tsumugi/internal/app/settings"
 	apptask "github.com/kukv/tsumugi/internal/app/task"
 	"github.com/kukv/tsumugi/internal/domain"
+	"github.com/kukv/tsumugi/internal/domain/fspath"
+	"github.com/kukv/tsumugi/internal/domain/repo"
 )
 
 const (
@@ -21,9 +25,11 @@ type errorBody struct {
 }
 
 // needBaseBody は need_base のときだけ、ブランチを選ぶリポと候補のブランチを添える。候補が無くても [] で返す。
+// Repo は置き場所からの見出し、RepoPath は選んだリポと突き合わせる本体の絶対パス。
 type needBaseBody struct {
 	errorBody
 	Repo       string   `json:"repo"`
+	RepoPath   string   `json:"repoPath"`
 	Candidates []string `json:"candidates"`
 }
 
@@ -34,9 +40,21 @@ type fetchFailedBody struct {
 	Reasons []string `json:"reasons"`
 }
 
+// ErrorMarshaler は application.ServiceOptions の MarshalError に渡す関数を返す。
+// need_base の見出しを作るため、呼ばれるたびに設定からリポジトリの置き場所を読む(読めなければ見出しは絶対パスになる)。
+func ErrorMarshaler(st *appsettings.Service) func(error) []byte {
+	return func(err error) []byte {
+		cur, loadErr := st.Get(context.Background())
+		if loadErr != nil {
+			slog.Error("エラーの見出しに使う設定を読めません", "err", loadErr)
+		}
+		return MarshalError(err, cur.Locations.RepoRoots)
+	}
+}
+
 // MarshalError はサービスのメソッドが返したエラーを {"code","message"} の JSON にする。
-// application.ServiceOptions の MarshalError に渡す。エラーと code の対応はここ 1 か所に置く。
-func MarshalError(err error) []byte {
+// エラーと code の対応はここ 1 か所に置く。roots はリポジトリの置き場所で、need_base の見出しに使う。
+func MarshalError(err error, roots []fspath.Abs) []byte {
 	var needBase *apptask.NeedBaseError
 	var fetchFailed *apptask.FetchFailedError
 	// NeedBaseError と FetchFailedError は ErrConflict を Unwrap するので、ErrConflict より先に見る
@@ -45,7 +63,7 @@ func MarshalError(err error) []byte {
 		for _, c := range needBase.Candidates {
 			candidates = append(candidates, c.String())
 		}
-		return encode(needBaseBody{errorBody: errorBody{Code: "need_base", Message: err.Error()}, Repo: needBase.Repo.String(), Candidates: candidates})
+		return encode(needBaseBody{errorBody: errorBody{Code: "need_base", Message: err.Error()}, Repo: repo.Label(needBase.Repo, roots), RepoPath: needBase.Repo.String(), Candidates: candidates})
 	}
 	if errors.As(err, &fetchFailed) {
 		repos := make([]string, 0, len(fetchFailed.Repos))

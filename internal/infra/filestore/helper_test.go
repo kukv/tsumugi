@@ -23,7 +23,7 @@ func abs(t *testing.T, raw string) fspath.Abs {
 
 func open(t *testing.T, dir fspath.Abs) *filestore.Store {
 	t.Helper()
-	s, warning, err := filestore.Open(dir)
+	s, warning, err := filestore.Open(dir, fspath.Abs{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +62,7 @@ func wsName(t *testing.T, raw string) workspace.Name {
 
 func newWorkspace(t *testing.T) workspace.Workspace {
 	t.Helper()
-	r, err := repo.NewPath("github.com/kukv/tsumugi")
+	r, err := repo.NewPath("/ghq/github.com/kukv/tsumugi")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,7 +72,7 @@ func newWorkspace(t *testing.T) workspace.Workspace {
 // newTask はセッション ID を持つエージェント 1 体のタスクを返す。
 func newTask(t *testing.T) task.Task {
 	t.Helper()
-	r, err := repo.NewPath("github.com/kukv/tsumugi")
+	r, err := repo.NewPath("/ghq/github.com/kukv/tsumugi")
 	if err != nil {
 		t.Fatal(err)
 	}

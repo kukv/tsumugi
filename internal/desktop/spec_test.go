@@ -27,7 +27,7 @@ func soloTask() (task.Task, agent.Agent) {
 	a := agent.New(
 		must(agent.ParseID("0193f3a0-0000-7000-8000-000000000002")),
 		must(agent.NewName("tsumugi")),
-		must(repo.NewPath("github.com/kukv/tsumugi")),
+		must(repo.NewPath("/ghq/github.com/kukv/tsumugi")),
 		must(fspath.NewAbs("/ghq/github.com/kukv/tsumugi")),
 		must(fspath.NewAbs("/ws/alpha/tasks/feature-login/tsumugi")),
 		must(branch.NewName("feature/login")),
@@ -84,7 +84,7 @@ func orchestratedTask() (task.Task, agent.Agent, agent.Agent) {
 	checkout := func(owner, n, base string) task.Checkout {
 		return task.Checkout{
 			Name:     must(agent.NewName(n)),
-			Repo:     must(repo.NewPath("github.com/" + owner + "/" + n)),
+			Repo:     must(repo.NewPath("/ghq/github.com/" + owner + "/" + n)),
 			RepoDir:  must(fspath.NewAbs("/ghq/github.com/" + owner + "/" + n)),
 			Worktree: dir.Join(n),
 			Base:     must(branch.NewName(base)),
@@ -141,7 +141,7 @@ func TestSpecOrchestrator(t *testing.T) {
 		t.Errorf("env = %v, want %v (WS_WORKTREE と WS_TASK_DIR は渡さない)", got.Env, wantEnv)
 	}
 	want := "あなたはタスク『feature/sso』のオーケストレーターです。" +
-		"リポは br-cluster（github.com/kukv/br-cluster、デフォルトブランチ main）、zitadel-tf（github.com/bright-room/zitadel-tf、デフォルトブランチ develop）で、それぞれ `/ws/alpha/tasks/feature-sso/<名前>` にあります。" +
+		"リポは br-cluster（/ghq/github.com/kukv/br-cluster、デフォルトブランチ main）、zitadel-tf（/ghq/github.com/bright-room/zitadel-tf、デフォルトブランチ develop）で、それぞれ `/ws/alpha/tasks/feature-sso/<名前>` にあります。" +
 		"コードは編集せず、エージェントを `ws_spawn` で作って指示し、`ws_msg` でやり取りします。" +
 		"作業を始める前に `tsumugi:orchestrator` スキルを使ってください。"
 	if got.SystemPrompt != want {
@@ -218,7 +218,7 @@ func TestSpecPromotedTask(t *testing.T) {
 	solo, a := soloTask()
 	added := task.Checkout{
 		Name:     must(agent.NewName("br-cluster")),
-		Repo:     must(repo.NewPath("github.com/kukv/br-cluster")),
+		Repo:     must(repo.NewPath("/ghq/github.com/kukv/br-cluster")),
 		RepoDir:  must(fspath.NewAbs("/ghq/github.com/kukv/br-cluster")),
 		Worktree: solo.Dir.Join("br-cluster"),
 		Base:     must(branch.NewName("main")),

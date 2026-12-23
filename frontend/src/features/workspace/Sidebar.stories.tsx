@@ -62,7 +62,7 @@ export const 状態の一覧: Story = {
   },
 };
 
-export const タスク0件: Story = { args: { ...nothingSelected, workspace: { name: "home-lab", repos: [], tasks: [] } } };
+export const タスク0件: Story = { args: { ...nothingSelected, workspace: { name: "home-lab", dir: "/Users/me/dev/workspaces/home-lab", repos: [], tasks: [] } } };
 
 // ツリーを読み込み中(または失敗)。「設定」は押せる
 export const 読み込み中: Story = { args: { ...nothingSelected, workspace: null, ready: false } };

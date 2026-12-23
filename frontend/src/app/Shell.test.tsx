@@ -455,7 +455,7 @@ function creating(initial: WorkspaceView[]): Partial<Api> {
   let tree = initial;
   return {
     tree: async () => tree,
-    createWorkspace: async (name) => void (tree = [...tree, { name, repos: [], tasks: [] }]),
+    createWorkspace: async (name) => void (tree = [...tree, { name, dir: `/Users/me/dev/workspaces/${name}`, repos: [], tasks: [] }]),
   };
 }
 
@@ -537,7 +537,7 @@ test("ツリーの取り直しに失敗しても、会話と書きかけの文�
 });
 
 test("タスクの無いワークスペースでは、作り方を案内し、右の欄のボタンは出さない", async () => {
-  renderWithApi(<Shell />, { api: fakeApi({ tree: async () => [{ name: "blog", repos: [], tasks: [] }] }) });
+  renderWithApi(<Shell />, { api: fakeApi({ tree: async () => [{ name: "blog", dir: "/Users/me/dev/workspaces/blog", repos: [], tasks: [] }] }) });
   expect(await screen.findByText("blog で何を進めますか?")).toBeTruthy();
   expect(screen.queryByRole("button", { name: "エージェントの欄" })).toBeNull();
 });
@@ -806,7 +806,7 @@ test("タスクを閉じる確認の間に通知から別の会話を開いた�
 test("ワークスペースを閉じる確認の間に通知から別の会話を開いたら、閉じ終えてもその会話を出したままにする", async () => {
   // 閉じたあとの先頭(blog)と、通知の会話のワークスペース(task-mgmt)を別にする
   const blogTask = { ...soloOther, id: "00000000-0000-4000-8000-000000000198", workspace: "blog", title: "blog-task" };
-  let tree: WorkspaceView[] = [sampleTree[0], { name: "blog", repos: [], tasks: [blogTask] }, sampleTree[1]];
+  let tree: WorkspaceView[] = [sampleTree[0], { name: "blog", dir: "/Users/me/dev/workspaces/blog", repos: [], tasks: [blogTask] }, sampleTree[1]];
   const { user, open } = await startWithEvents({
     tree: async () => tree,
     closeWorkspace: async (name) => {

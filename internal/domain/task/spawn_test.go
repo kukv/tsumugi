@@ -44,7 +44,7 @@ func TestPlanSpawn(t *testing.T) {
 	}
 
 	tk = addPlanned(t, tk, p)
-	p2, err := tk.PlanSpawn(mustCheckout(t, tk, "github.com/kukv/br-cluster"), br)
+	p2, err := tk.PlanSpawn(mustCheckout(t, tk, "/ghq/github.com/kukv/br-cluster"), br)
 	if err != nil {
 		t.Fatal(err)
 	}

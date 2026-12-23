@@ -10,6 +10,7 @@ import {
   sampleAgent,
   sampleChanges,
   sampleNoPullRequest,
+  sampleNotHostedPullRequest,
   samplePullRequest,
   sampleTeamAgent,
 } from "../../testing/samples";
@@ -73,6 +74,18 @@ test("どのエージェントにもブランチが無ければ、見出しも�
   renderWithApi(<Outcomes agents={[{ ...sampleAgent, branch: "" }]} />);
 
   expect(screen.queryByRole("heading", { name: "成果" })).toBeNull();
+});
+
+test("GitHub のリポジトリでなければ、そう出して「PR を作る」を出さない", async () => {
+  renderWithApi(<Outcomes agents={[sampleAgent]} />, {
+    api: fakeApi({ pullRequest: async () => sampleNotHostedPullRequest }),
+  });
+
+  const zt = within(row("zitadel-tf"));
+  expect(await zt.findByText("GitHub のリポジトリではないため、PR は表示しません")).toBeTruthy();
+  // 差分は出す
+  expect(await zt.findByText("+120")).toBeTruthy();
+  expect(createButton("zitadel-tf")).toBeNull();
 });
 
 test("PR を押すと、その URL を既定のブラウザで開く", async () => {

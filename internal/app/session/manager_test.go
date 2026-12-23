@@ -58,7 +58,7 @@ func newTask(name, sid string) task.Task {
 	a := agent.New(
 		agent.NewID(),
 		must(agent.NewName(name)),
-		must(repo.NewPath("github.com/kukv/"+name)),
+		must(repo.NewPath("/ghq/github.com/kukv/"+name)),
 		must(fspath.NewAbs("/ghq/github.com/kukv/"+name)),
 		must(fspath.NewAbs("/ws/alpha/tasks/fix-login/"+name)),
 		must(branch.NewName("fix-login")),

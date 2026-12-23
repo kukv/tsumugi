@@ -7,10 +7,9 @@ import (
 	"github.com/kukv/tsumugi/internal/domain/branch"
 	"github.com/kukv/tsumugi/internal/domain/fspath"
 	"github.com/kukv/tsumugi/internal/domain/outcome"
-	"github.com/kukv/tsumugi/internal/domain/repo"
 )
 
-// Log は Git と GitHub が共有する呼び出しの記録。呼ばれた順に "changes" / "push" / "subjects" / "list" / "create" を積む。
+// Log は Git と GitHub が共有する呼び出しの記録。呼ばれた順に "changes" / "push" / "subjects" / "remote" / "list" / "create" を積む。
 type Log struct {
 	Calls []string
 }
@@ -53,30 +52,39 @@ func (g *Git) Push(_ context.Context, worktree fspath.Abs, b branch.Name) error 
 
 // Created は CreatePullRequest に渡された引数。
 type Created struct {
-	Repo        repo.Path
+	Remote      outcome.Remote
 	Head, Base  branch.Name
 	Title, Body string
 }
 
-// GitHub は outcome.GitHub のフェイク。PRs か ListErr を返し、作った PR の引数を Created に残す。
+// GitHub は outcome.GitHub のフェイク。Origin か RemoteErr、PRs か ListErr を返し、作った PR の引数を Created に残す。
 type GitHub struct {
-	Log     *Log
-	PRs     []outcome.PullRequest
-	ListErr error
+	Log       *Log
+	Origin    outcome.Remote
+	RemoteErr error
+	PRs       []outcome.PullRequest
+	ListErr   error
 
-	ListedRepo repo.Path
-	ListedHead branch.Name
-	Created    Created
+	RemoteDir    fspath.Abs
+	ListedRemote outcome.Remote
+	ListedHead   branch.Name
+	Created      Created
 }
 
-func (g *GitHub) PullRequests(_ context.Context, r repo.Path, head branch.Name) ([]outcome.PullRequest, error) {
+func (g *GitHub) Remote(_ context.Context, repoDir fspath.Abs) (outcome.Remote, error) {
+	g.Log.Calls = append(g.Log.Calls, "remote")
+	g.RemoteDir = repoDir
+	return g.Origin, g.RemoteErr
+}
+
+func (g *GitHub) PullRequests(_ context.Context, r outcome.Remote, head branch.Name) ([]outcome.PullRequest, error) {
 	g.Log.Calls = append(g.Log.Calls, "list")
-	g.ListedRepo, g.ListedHead = r, head
+	g.ListedRemote, g.ListedHead = r, head
 	return g.PRs, g.ListErr
 }
 
-func (g *GitHub) CreatePullRequest(_ context.Context, r repo.Path, head, base branch.Name, title, body string) error {
+func (g *GitHub) CreatePullRequest(_ context.Context, r outcome.Remote, head, base branch.Name, title, body string) error {
 	g.Log.Calls = append(g.Log.Calls, "create")
-	g.Created = Created{Repo: r, Head: head, Base: base, Title: title, Body: body}
+	g.Created = Created{Remote: r, Head: head, Base: base, Title: title, Body: body}
 	return nil
 }

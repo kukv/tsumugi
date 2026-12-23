@@ -69,7 +69,7 @@ function NewTaskContent({ onOpenChange, onCreated, workspace: initialWorkspace }
         },
         // ブランチを聞かれたリポの欄を出す。すでに選んだブランチは残す
         onError: (e) => {
-          if (e instanceof ApiError && e.code === "need_base") selection.askBase(e.repo, e.candidates);
+          if (e instanceof ApiError && e.code === "need_base") selection.askBase(e.repoPath, e.candidates);
         },
       },
     );

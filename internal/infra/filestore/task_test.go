@@ -54,11 +54,11 @@ func newOrchestratedTask(t *testing.T) task.Task {
 	dir := task.DirFor(ws, name)
 	cs := []task.Checkout{
 		{
-			Name: agentName(t, "tsumugi"), Repo: repoPath(t, "github.com/kukv/tsumugi"), RepoDir: abs(t, "/g/tsumugi"),
+			Name: agentName(t, "tsumugi"), Repo: repoPath(t, "/ghq/github.com/kukv/tsumugi"), RepoDir: abs(t, "/g/tsumugi"),
 			Worktree: dir.Join("tsumugi"), Base: branchName(t, "main"),
 		},
 		{
-			Name: agentName(t, "structure"), Repo: repoPath(t, "github.com/kukv/structure"), RepoDir: abs(t, "/g/structure"),
+			Name: agentName(t, "structure"), Repo: repoPath(t, "/ghq/github.com/kukv/structure"), RepoDir: abs(t, "/g/structure"),
 			Worktree: dir.Join("structure"), Base: branchName(t, "develop"),
 		},
 	}

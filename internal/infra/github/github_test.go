@@ -13,16 +13,10 @@ import (
 	"github.com/kukv/tsumugi/internal/domain"
 	"github.com/kukv/tsumugi/internal/domain/branch"
 	"github.com/kukv/tsumugi/internal/domain/outcome"
-	"github.com/kukv/tsumugi/internal/domain/repo"
 )
 
-func appRepo(t *testing.T) repo.Path {
-	t.Helper()
-	r, err := repo.NewPath("github.com/example/app")
-	if err != nil {
-		t.Fatal(err)
-	}
-	return r
+func appRepo(*testing.T) outcome.Remote {
+	return outcome.NewRemote("github.com", "example", "app", true)
 }
 
 func name(t *testing.T, raw string) branch.Name {
@@ -164,6 +158,18 @@ func TestStateOfClosed(t *testing.T) {
 	// 閉じた PR は、下書きのまま閉じていても closed。
 	if got, err := stateOf("CLOSED", true); err != nil || got != outcome.StateClosed {
 		t.Errorf("stateOf = %q, %v, want closed", got, err)
+	}
+}
+
+// GitHub Enterprise のリポジトリも host/owner/name で指す。
+func TestPullRequestsUsesSlug(t *testing.T) {
+	var args []string
+	r := outcome.NewRemote("ghe.example.com", "team", "api", true)
+	if _, err := fake("[]", &args).PullRequests(context.Background(), r, name(t, "fix-login")); err != nil {
+		t.Fatal(err)
+	}
+	if i := slices.Index(args, "-R"); i < 0 || i+1 >= len(args) || args[i+1] != "ghe.example.com/team/api" {
+		t.Errorf("args = %q, want -R ghe.example.com/team/api", args)
 	}
 }
 

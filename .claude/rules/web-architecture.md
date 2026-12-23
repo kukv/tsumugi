@@ -17,13 +17,13 @@ paths:
 - `ui/`・`theme/`: 部品とデザイントークン(`web-ui.md`)。`testing/`: テストと Story で共有する偽の `Api`(`fakeApi.ts`)とサンプルデータ(`samples.ts`)。
 - `frontend/bindings/` を import するのは `api/client.ts` だけ。画面向けの型(`WorkspaceView`・`TaskView`・`ItemView` 等)は `api/client.ts` が bindings の型から作って export する(一覧を `T[] | null` でなく `T[]` にしたもの。`Api` が `null` を `[]` にそろえるので、画面は `null` を扱わない)。画面と hook はこの型を `api/client` から import する。`@wailsio/runtime` の `Events` を使うのは `app/agentEvents.ts`(エージェントのイベント)と `app/windowFrame.ts`(窓のイベント)だけで、`Window` を使うのは `app/windowFrame.ts` だけ。画面と hook は `useApp()` から受け取ったものを使う。
 - 最後に見ていたワークスペースと、ワークスペースごとのタスクとエージェント(`localStorage` の `tsumugi.lastSeen`)は画面の好みなので、Go に持たせず `useLastSeen.ts` で読み書きする。Go の状態ではないので TanStack Query に載せない。
-- ルーターは使わない。1 画面のデスクトップアプリなので、何を表示するかは `Shell.tsx` の state と `useLastSeen` で決める。ワークスペースの並びは Go が返す順のまま出す。
+- ルーターは使わない。1 画面のデスクトップアプリなので、何を表示するかは `Shell.tsx` の state と `useLastSeen` で決める。`App.tsx` は、置き場所が決まるまで(`SettingsView.ready` が偽)、`Shell` の代わりに `features/settings/SetupScreen.tsx` を出す。ワークスペースの並びは Go が返す順のまま出す。
 
 ### Go から取る状態は TanStack Query
 
 - Go のデータは `useQuery` で取り、コンポーネントの state に写して持たない。複数の画面で使う取得・更新は `features/<ctx>/` の hook(`useTree.ts` 等)にまとめる。1 つの画面やダイアログでしか使わない呼び出しは、その中で `useQuery` / `useMutation` から `api` を直接呼んでよい。
 - 相手は同じ機械の Go なので、クエリも更新も `networkMode: "always"` にし、オフラインでも止めない(既定のままだと、理由が出ず、押した「PR を作る」がつながったときに push する)。つながったら取り直す(`refetchOnReconnect`)。
-- クエリのキーは `["tree"]`、`["timeline", agentId]`、`["changes", agentId]`、`["pull-request", agentId]`、`["settings"]`、`["warnings"]`、`["ghq-repos"]`、`["close-check", taskId]`(閉じるダイアログと、ワークスペースを閉じるシートを開くたびに調べ直すので残さない)、`["commands", agentId]`(入力欄の「/」の候補。候補を開くたびに取り直す)。キーを足すときはこの一覧に足し、Go 側の変更で古くなるなら `useAgentEvents.ts` の対応にも足す。
+- クエリのキーは `["tree"]`、`["timeline", agentId]`、`["changes", agentId]`、`["pull-request", agentId]`、`["settings"]`、`["warnings"]`、`["repos"]`、`["location", path]`(置き場所のフォルダを調べた結果)、`["suggested-repo-root"]`、`["close-check", taskId]`(閉じるダイアログと、ワークスペースを閉じるシートを開くたびに調べ直すので残さない)、`["commands", agentId]`(入力欄の「/」の候補。候補を開くたびに取り直す)。キーを足すときはこの一覧に足し、Go 側の変更で古くなるなら `useAgentEvents.ts` の対応にも足す。
 - 更新が成功したら、影響するクエリを無効化する(`useMutation` の `onSuccess` で `queryClient.invalidateQueries`)。イベントを待たずに自分の画面はすぐ更新される。
 - Go 側で起きた変更(エージェントの出力、状態の変化)は Wails のイベントで無効化する。`agent:event` → `["timeline", agentId]`(`kind` が `turn_end` なら `["changes", agentId]` と `["pull-request", agentId]` も)、`agent:status` → `["tree"]`、`task:changed`(エージェントが増えた、ブランチを切った、表示名が変わった)→ `["tree"]`。`attention:open`(通知が押された)はどのキーも無効にせず、`useAgentEvents` の `onOpen` でシェルの選択を切り替える。イベントとクエリキーの対応は `app/useAgentEvents.ts` に集める。作業中は行ごとにイベントが来るので、同じキーの無効化は 150ms にまとめる。
 - 差分と PR(`useOutcome.ts`)は、push やレビュー、CI のようにイベントの来ない変化があるので、右の欄を出しているあいだ 60 秒ごとにも取り直す(窓が隠れているあいだは止まる)。「PR を作る」の進み具合と失敗の理由は、欄を離れても残るよう、`["create-pull-request", agentId]` の mutation のキャッシュから読む(`useMutationState`)。
@@ -37,7 +37,7 @@ paths:
 
 - `api`(`Api`)、`events`(`ConnectAgentEvents`)、`windowFrame`(`ConnectWindowFrame`)は `AppProviders` / `AppContextProvider` で渡し、コンポーネントと hook は `useApp()` で受け取る。モジュールのトップレベルで生成したものを直接 import しない。
 - テストと Story は `AppContextProvider` に偽の `Api`(`fakeApi`)を渡して差し替える。`events` と `windowFrame` を省くと `noopEvents` / `noopWindow`(何も購読しない)になる。
-- Go のエラーは `ApiError`(`code` と、`need_base` の `repo`・`candidates`、`fetch_failed` の `repos`・`reasons`)で届く(`error-handling.md`)。画面で個別に扱うのは意味のある場合だけ(例: `need_base` でそのリポの行に元にするブランチを選ぶ欄を出す、`fetch_failed` で取得できなかったリポを `reasons` の理由つきで並べ、外して作り直す)。Go の `message` を読み解いて値を取り出さない。それ以外は `message` をダイアログの中や欄の下に出す。
+- Go のエラーは `ApiError`(`code` と、`need_base` の `repo`(見出し)・`repoPath`(本体の絶対パス。選んだリポと突き合わせる)・`candidates`、`fetch_failed` の `repos`・`reasons`)で届く(`error-handling.md`)。画面で個別に扱うのは意味のある場合だけ(例: `need_base` でそのリポの行に元にするブランチを選ぶ欄を出す、`fetch_failed` で取得できなかったリポを `reasons` の理由つきで並べ、外して作り直す)。Go の `message` を読み解いて値を取り出さない。それ以外は `message` をダイアログの中や欄の下に出す。
 - 画面をまたいで見せたいアプリ共通の通知は `app/notice.ts` の `showNotice` で出す。画面ごとに通知の仕組みを作らない。
 
 ### 画面は部品で組む

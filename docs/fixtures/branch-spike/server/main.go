@@ -39,14 +39,14 @@ type launch struct {
 
 func main() {
 	if len(os.Args) != 5 {
-		log.Fatal("usage: server <一時ディレクトリ> <tsumugi の実行ファイル> <リポのフルパス> <タスク名>")
+		log.Fatal("usage: server <一時ディレクトリ> <tsumugi の実行ファイル> <リポの本体の絶対パス> <タスク名>")
 	}
 	if err := run(os.Args[1], os.Args[2], os.Args[3], os.Args[4]); err != nil {
 		log.Fatal(err)
 	}
 }
 
-// run は tmp/ghq/<リポ> を ghq の本体に見立ててタスクを作り、標準入力が閉じるまで ws のソケットで待ち受ける。
+// run は repoPath のリポを本体としてタスクを作り、標準入力が閉じるまで ws のソケットで待ち受ける。
 func run(tmp, bin, repoPath, taskName string) error {
 	ctx := context.Background()
 	root, err := fspath.NewAbs(tmp)
@@ -65,7 +65,7 @@ func run(tmp, bin, repoPath, taskName string) error {
 	if err != nil {
 		return err
 	}
-	store, _, err := filestore.Open(root.Join("state"))
+	store, _, err := filestore.Open(root.Join("state"), fspath.Abs{})
 	if err != nil {
 		return err
 	}
@@ -73,7 +73,7 @@ func run(tmp, bin, repoPath, taskName string) error {
 	if err := plugin.Install(pluginDir, root.Join("claude-plugin.manifest.json")); err != nil {
 		return err
 	}
-	workspaces, ghqRoot := root.Join("workspaces"), root.Join("ghq")
+	workspaces := root.Join("workspaces")
 	if err := store.Workspaces().Save(ctx, workspace.Open(wsName, workspaces.Join("spike"), []repo.Path{rp})); err != nil {
 		return err
 	}
@@ -90,8 +90,7 @@ func run(tmp, bin, repoPath, taskName string) error {
 		Tasks:      store.Tasks(),
 		Workspaces: store.Workspaces(),
 		Git:        git.New(),
-		Dirs:       workspacedir.Dirs{Root: workspaces, GhqRoot: ghqRoot},
-		GhqRoot:    ghqRoot,
+		Dirs:       workspacedir.Dirs{},
 		Stopper:    sessions,
 		Statuses:   sessions,
 		Timeline:   store.Timeline(),

@@ -15,7 +15,7 @@ paths:
 - 画面との契約の正本は `internal/desktop` の公開メソッドとその型(`Service` のメソッドと、`TaskView` などの画面向けの型)。画面から呼ぶ操作・渡す値・返す値を変えるときは、まずここを書き換える。
 - 書き換えたら `mise run gen`(`wails3 generate bindings -clean=true -ts -i`。`Taskfile` の `generate:bindings` と同じ引数)で `frontend/bindings/` を作り直し、生成物をコミットする。
 - 生成物を手で書き換えない。CI は再生成して `git diff --exit-code` で差分を検査する。`wails3 build` / `wails3 dev` も同じものを生成するので、ビルドのあとに `frontend/bindings/` に差分が出たら再生成し忘れ。
-- エラーは `MarshalError` が返す `{ code, message }` に揃える(変換は `error-handling.md`)。
+- エラーは `MarshalError` が返す `{ code, message }` に揃える(`main.go` は `ErrorMarshaler(設定の Service)` で渡す。変換は `error-handling.md`)。
 
 ### サービスのメソッド
 
@@ -24,14 +24,18 @@ paths:
 - 引数と戻り値は画面向けの型と `string` / `bool` / `int` / `[]string` にする。domain と app の型をバインディングに出さない。
 - エラーは `return ..., err` で返すだけ。`code` への変換は `MarshalError` に任せる。
 - メソッドは `ctx` を受けない。中で `context.Background()` を使ってよい。
+- `Settings()` / `SaveSettings` / `SaveLocations` は設定のメソッド。`SaveSettings` はターミナルのコマンドだけを保存する。`SaveLocations` はワークスペースの置き場所を作って置き場所を保存し、まだなら既存のワークスペースを取り込む。`SettingsView.Ready` が偽の間、画面は初回の設定画面だけを出す。取り込み(`workspacedir.Scan`)は `.git` のあるフォルダをワークスペースにせず、画面はワークスペースの置き場所の中にリポジトリがあれば「始める」「保存」を押せなくする(リポジトリの数は画面だけで確かめ、Go は見ない)。
+- `Repos()` は置き場所の下で見つかったリポジトリを、選べないものも理由(`Problem`)つきで返す。`Path`(本体の絶対パス)が `CreateTaskInput` に渡す値で、`Label` は置き場所からの見出し。置き場所が決まる前は `[]`。
+- `CheckLocation(path)` はフォルダがあるかとリポジトリの数を返す(無いフォルダはエラーにしない)。`SuggestedRepoRoot()` は置き場所の候補(`ghq root`。分からなければ空)、`PickFolder()` は OS のフォルダ選択で選んだ絶対パス(取り消したら空)を返す。
+- `AgentView.Repo` は置き場所からの見出し、`AgentView.RepoPath` は本体の絶対パス(リポを選ぶ画面と突き合わせる)。オーケストレーターはどちらも空。
 - `CloseWorkspace(name, removeDir)` はワークスペースを閉じる。中にタスクが残っていれば `ErrConflict`(閉じない)。`removeDir` が真で、ディレクトリの中がリンクと空の `tasks/` だけなら消す。ほかのファイルがあれば消さず、`WorkspaceClosedView` の `DirKept` と `Dir` で返す。画面は先に、タスクごとに `CloseTask` を呼ぶ。
 - `RenameTask(taskID, title)` はタスクの表示名を変える(ブランチ名と作業ディレクトリは変えない)。前後の空白は落とし、空なら表示名を外してタスク名の表示に戻す。制御文字と 100 文字超は `ErrValidation`。保存のあと `task:changed` を出す。
 - `Commands(agentID)` はそのエージェントで使えるスラッシュコマンドとスキル。自分の一覧が無ければ最後に取れた一覧、それも無ければ `[]`。ID の形が悪いときだけエラー。
 - `TaskView.Name` は作ったときのタスク名(ブランチ名ではない。ブランチ名は `AgentView.Branch` で、まだ切っていなければ空)、`TaskView.Title` は画面に出す表示名(付けていなければ `Name` と同じ。domain の `Task.DisplayName` が決める)。
 - `Changes(agentID)` / `PullRequest(agentID)` / `CreatePullRequest(agentID)` は成果欄のメソッド。どれも、オーケストレーターの ID か、まだブランチの無いエージェントの ID なら `ErrConflict`。
   - `Changes` は `origin/<Base>` からのコミット済みの差分の量と、未コミットのファイルの数を返す(fetch はしない)。`CanOpenPullRequest` は進んだコミットがあるかだけで、PR がもうあるかは見ない。
-  - `PullRequest` はエージェントのブランチの PR と、レビューと CI のまとめを返す。PR が無いのはエラーにせず、`Exists` を偽にしてほかの項目を空にする。エージェントを作るより前の PR は無いものとして扱う(domain の `outcome.Pick` が選ぶ)。
-  - `CreatePullRequest` は push してから PR を作る。進んだコミットが無いとき、PR がもうあるとき(マージ済みと閉じたものも含む)は、push せずに `ErrConflict`。確かめたあとにコミットが消えたときも `ErrConflict` だが、ブランチは push 済みのまま残る。イベントは出さないので、画面が取り直す。
+  - `PullRequest` はエージェントのブランチの PR と、レビューと CI のまとめを返す。PR が無いのはエラーにせず、`Exists` を偽にしてほかの項目を空にする。エージェントを作るより前の PR は無いものとして扱う(domain の `outcome.Pick` が選ぶ)。GitHub のリポジトリでなければ、エラーにせず `NotHosted` を真にする(`Exists` は偽)。
+  - `CreatePullRequest` は push してから PR を作る。進んだコミットが無いとき、PR がもうあるとき(マージ済みと閉じたものも含む)、GitHub のリポジトリでないときは、push せずに `ErrConflict`。確かめたあとにコミットが消えたときも `ErrConflict` だが、ブランチは push 済みのまま残る。イベントは出さないので、画面が取り直す。
 
 ### 派生値は Go で計算して返す
 
@@ -40,7 +44,7 @@ paths:
 
 ### 一覧は空でも `[]`
 
-- 一覧は `make([]TaskView, 0, len(ts))` のように長さ 0 の非 nil スライスで作る(nil は JSON で `null` になる)。画面向けの型の中の一覧(`Agents`、`Repos`、`Tasks`、`Tools`、`Uncommitted`)も同じ。
+- 一覧は `make([]TaskView, 0, len(ts))` のように長さ 0 の非 nil スライスで作る(nil は JSON で `null` になる)。画面向けの型の中の一覧(`Agents`、`Repos`、`Tasks`、`Tools`、`Uncommitted`、`RepoRoots`)も同じ。
 
 ### Wails のイベント
 

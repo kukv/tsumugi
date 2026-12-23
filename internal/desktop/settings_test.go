@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"context"
+	"reflect"
 	"testing"
 
 	appsettings "github.com/kukv/tsumugi/internal/app/settings"
@@ -24,15 +25,15 @@ func TestServiceSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	repo := &settingsRepository{saved: settings.Settings{Terminal: custom}}
-	s := NewService(Deps{Settings: appsettings.NewService(repo)})
+	s := NewService(Deps{Settings: appsettings.NewService(repo, nil)})
 
 	t.Run("今のコマンドと既定のコマンドを返す", func(t *testing.T) {
 		got, err := s.Settings()
 		if err != nil {
 			t.Fatal(err)
 		}
-		want := SettingsView{TerminalCommand: "open -a iTerm {script}", DefaultTerminalCommand: settings.DefaultTerminalCommand().String()}
-		if got != want {
+		want := SettingsView{TerminalCommand: "open -a iTerm {script}", DefaultTerminalCommand: settings.DefaultTerminalCommand().String(), RepoRoots: []string{}}
+		if !reflect.DeepEqual(got, want) {
 			t.Fatalf("Settings() = %+v, want %+v", got, want)
 		}
 	})
