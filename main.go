@@ -87,6 +87,8 @@ const (
 	claudeBin = "claude"
 	// versionTimeout は `claude --version` を待つ上限。
 	versionTimeout = 10 * time.Second
+	// probeTimeout は、使えるコマンドの一覧を取るために起動した claude を待つ上限。
+	probeTimeout = 30 * time.Second
 )
 
 // frontend/dist の画面をバイナリに埋め込む。
@@ -233,6 +235,8 @@ func run() error {
 		warnings = append(warnings, "既存のワークスペースを取り込めませんでした。次の起動でもう一度試します: "+err.Error())
 	}
 	warnings = startupWarnings(ctx, warnings, pluginDir, support.Join("claude-plugin.manifest.json"), self)
+	// エージェントを一度も動かしていなくても「/」の候補を出せるよう、プラグインを置いたあとで一覧を取っておく
+	go refreshCommands(ctx, support, pluginDir, store.Commands())
 
 	svc := desktop.NewService(desktop.Deps{
 		Workspaces:    workspaceService,
@@ -350,6 +354,21 @@ func startupWarnings(ctx context.Context, warnings []string, pluginDir, manifest
 		slog.Warn(w)
 	}
 	return warnings
+}
+
+// refreshCommands は claude を一覧を取るためだけに起動し、取れた一覧を最後の一覧として残す。
+// 取れなくても起動は止めない(候補は、エージェントが動いたときに届く一覧で出る)。
+func refreshCommands(ctx context.Context, cwd, pluginDir fspath.Abs, store session.CommandStore) {
+	pctx, cancel := context.WithTimeout(ctx, probeTimeout)
+	defer cancel()
+	cmds, err := (&claude.Adapter{Bin: claudeBin}).ProbeCommands(pctx, cwd, pluginDir)
+	if err != nil {
+		slog.Warn("使えるコマンドの一覧を取れませんでした", "err", err)
+		return
+	}
+	if err := store.SaveLast(ctx, cmds); err != nil {
+		slog.Error("コマンドの一覧を保存できません", "err", err)
+	}
 }
 
 // nopCloser は ws のソケットで待ち受けられなかったときの、閉じるものの無い io.Closer。

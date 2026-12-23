@@ -88,7 +88,7 @@ wsproto(ソケットの JSON の形と `Call`)← wsapi と ws の MCP サーバ
 | `attention.Tasks` | `infra/filestore`(`Store.Tasks()`) |
 | `app.Publisher` | `desktop.Publisher` と `app/attention`(`attention.Watcher`)。`main.go` が `app.Publishers` で並べて `session.Manager` に渡す |
 
-- 同梱プラグインの設置(`plugin.Install`)、ログインシェルの環境変数の取り込み(`shellenv.Import`)、CLI の版の確認(`claude.CheckVersion`)は起動時に `main.go` が直接呼ぶ。interface は置かない。エージェントを起動できる最低の版(2.1.295)は、起動時の警告とは別に、`session.Adapter.Prepare` が起動のたびに確かめる。
+- 同梱プラグインの設置(`plugin.Install`)、ログインシェルの環境変数の取り込み(`shellenv.Import`)、CLI の版の確認(`claude.CheckVersion`)、使えるコマンドの一覧の取得(`Adapter.ProbeCommands`。取れた一覧は `Store.Commands()` に最後の一覧として残す)は起動時に `main.go` が直接呼ぶ。interface は置かない。エージェントを起動できる最低の版(2.1.295)は、起動時の警告とは別に、`session.Adapter.Prepare` が起動のたびに確かめる。
 - `session.Manager` は、アプリで起動する前と「ターミナルで開く」の前に `session.Adapter.Prepare` を呼ぶ。`Prepare` は OS ごとの指定(Windows では Git Bash の場所と PowerShell の道具の禁止)を足し、`GuardProbe` があれば(エージェントなら)claude の版と、フックが worktree の外への Write を拒否することを確かめる。だめなら `domain.ErrConflict`。
 - `ghq root`(`ghq.Ghq.Root`。初回の設定画面の候補と、前の版の `state.json` の移行に使うだけで、失敗しても続ける)も `main.go` が直接呼ぶ。`desktop` が置き場所を調べる `reposcan.Scanner.Count` は、`main.go` が関数(`desktop.Deps.CountRepos`)で渡す。
 - ログは `slog` の既定の出力に書く。`main.go` が起動の最初に、標準エラーとログのファイル(`config.LogDir` の `tsumugi.log`。macOS は `~/Library/Logs/tsumugi/`、Windows は `%LOCALAPPDATA%\tsumugi\logs\`。`logfile.Open`)の両方へ出るようにする。`hook` と `mcp` は別のプロセスで、このファイルには書かない。
