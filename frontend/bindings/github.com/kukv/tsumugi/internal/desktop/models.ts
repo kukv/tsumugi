@@ -220,8 +220,12 @@ export interface WorkspaceClosedView {
     "dir": string;
 }
 
+/**
+ * WorkspaceView はワークスペース。Dir は記録にあるディレクトリ(今の置き場所から組み立てない)。
+ */
 export interface WorkspaceView {
     "name": string;
+    "dir": string;
     "repos": string[] | null;
     "tasks": TaskView[] | null;
 }

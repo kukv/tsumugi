@@ -152,8 +152,8 @@ describe("createApi", () => {
   it("返す型の中の一覧が null なら [] にする", async () => {
     const task = { id: "t1", name: "fix-login", title: "fix-login", workspace: "home-lab", solo: true, agents: null };
     vi.mocked(Service.Tree).mockResolvedValue([
-      { name: "home-lab", repos: null, tasks: [task] },
-      { name: "empty", repos: ["/Users/me/ghq/github.com/kukv/tsumugi"], tasks: null },
+      { name: "home-lab", dir: "/Users/me/dev/workspaces/home-lab", repos: null, tasks: [task] },
+      { name: "empty", dir: "/Users/me/dev/workspaces/empty", repos: ["/Users/me/ghq/github.com/kukv/tsumugi"], tasks: null },
     ]);
     vi.mocked(Service.CreateTask).mockResolvedValue(task);
     vi.mocked(Service.Timeline).mockResolvedValue([

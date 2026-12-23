@@ -173,11 +173,13 @@ export const sampleNotHostedPullRequest: PullRequestView = { ...sampleNoPullRequ
 export const sampleTree: WorkspaceView[] = [
   {
     name: "home-lab",
+    dir: "/Users/me/dev/workspaces/home-lab",
     repos: ["/Users/me/ghq/github.com/kukv/zitadel-tf", "/Users/me/ghq/github.com/kukv/br-cluster"],
     tasks: [sampleTask, sampleTeamTask, renovateTask],
   },
   {
     name: "task-mgmt",
+    dir: "/Users/me/dev/workspaces/task-mgmt",
     repos: ["/Users/me/ghq/github.com/kukv/relaydesk"],
     tasks: [loginTask],
   },
@@ -187,7 +189,7 @@ export const sampleTree: WorkspaceView[] = [
 // home-lab と task-mgmt 以外はタスクが無い
 export const sampleManyWorkspaces: WorkspaceView[] = [
   ...sampleTree,
-  ...["dotfiles", "blog", "infra", "sandbox", "notes"].map((name) => ({ name, repos: [], tasks: [] })),
+  ...["dotfiles", "blog", "infra", "sandbox", "notes"].map((name) => ({ name, dir: `/Users/me/dev/workspaces/${name}`, repos: [], tasks: [] })),
 ];
 
 // リポジトリの置き場所(/Users/me/ghq と /Users/me/src)の下で見つかったもの。Go と同じく置き場所の順のあと、相対パスの順

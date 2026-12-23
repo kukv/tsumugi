@@ -187,7 +187,7 @@ test("失敗したら元の名前に戻り、通知に理由を出す", async ()
 test("名前を変えたら、ツリーを取り直した名前が出る", async () => {
   const user = userEvent.setup();
   let title = sampleTask.title;
-  const tree = async () => [{ name: "home-lab", repos: [], tasks: [{ ...sampleTask, title }] }];
+  const tree = async () => [{ name: "home-lab", dir: "/Users/me/dev/workspaces/home-lab", repos: [], tasks: [{ ...sampleTask, title }] }];
   const renameTask = async (_: string, next: string) => void (title = next);
   function FromTree() {
     const [renaming, setRenaming] = useState(true);

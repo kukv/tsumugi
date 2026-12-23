@@ -42,8 +42,10 @@ type TaskView struct {
 	Agents    []AgentView `json:"agents"`
 }
 
+// WorkspaceView はワークスペース。Dir は記録にあるディレクトリ(今の置き場所から組み立てない)。
 type WorkspaceView struct {
 	Name  string     `json:"name"`
+	Dir   string     `json:"dir"`
 	Repos []string   `json:"repos"`
 	Tasks []TaskView `json:"tasks"`
 }
@@ -218,7 +220,7 @@ func treeView(ws []workspace.Workspace, ts []task.Task, status func(agent.ID) ag
 				tasks = append(tasks, taskView(t, status, roots))
 			}
 		}
-		out = append(out, WorkspaceView{Name: w.Name.String(), Repos: repos, Tasks: tasks})
+		out = append(out, WorkspaceView{Name: w.Name.String(), Dir: w.Dir.String(), Repos: repos, Tasks: tasks})
 	}
 	return out
 }

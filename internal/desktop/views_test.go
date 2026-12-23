@@ -92,6 +92,10 @@ func TestTreeView(t *testing.T) {
 	if len(got) != 2 || got[0].Name != "alpha" || got[1].Name != "beta" {
 		t.Fatalf("tree = %+v", got)
 	}
+	// ディレクトリは記録のまま出す(今の置き場所から組み立てない)
+	if got[0].Dir != "/ws/alpha" || got[1].Dir != "/ws/beta" {
+		t.Errorf("dirs = %q, %q", got[0].Dir, got[1].Dir)
+	}
 	if len(got[0].Tasks) != 1 || len(got[0].Repos) != 1 || got[0].Repos[0] != "/ghq/github.com/kukv/tsumugi" {
 		t.Fatalf("alpha = %+v", got[0])
 	}
