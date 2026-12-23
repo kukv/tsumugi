@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -347,6 +348,10 @@ func TestListenRemovesStaleSocketAndRestrictsMode(t *testing.T) {
 	}
 	defer func() { _ = s.Close() }()
 
+	// 残骸を消して待ち受けられたことまでは Windows でも確かめる。権限は Windows では効かない
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows ではソケットの権限を確かめない")
+	}
 	fi, err := os.Stat(sock.String())
 	if err != nil {
 		t.Fatal(err)

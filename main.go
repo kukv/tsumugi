@@ -1,4 +1,4 @@
-// tsumugi は、複数リポのタスクを、リポごとの Claude Code のエージェントで進める macOS のデスクトップアプリ。
+// tsumugi は、複数リポのタスクを、リポごとの Claude Code のエージェントで進めるデスクトップアプリ(macOS と Windows)。
 package main
 
 import (
@@ -161,10 +161,11 @@ func run() error {
 		window.Focus()
 		application.Get().Event.Emit("attention:open", desktop.RequestData(r))
 	})
+	badge := desktop.NewDockBadge()
 	watcher := attention.NewWatcher(attention.Deps{
 		Tasks:    store.Tasks(),
 		Notifier: notifier,
-		Badge:    desktop.NewDockBadge(),
+		Badge:    badge,
 		Focused:  func() bool { return window.IsFocused() },
 	})
 	sessions := session.NewManager(session.Deps{
@@ -304,6 +305,7 @@ func run() error {
 	})
 
 	notifier.Start(ctx)
+	badge.Start(ctx)
 	watcher.Start()
 
 	// ws_msg の配達は画面へのイベントを発行するので、Wails のアプリができてから要求を受ける
