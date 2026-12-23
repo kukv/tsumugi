@@ -17,6 +17,7 @@ import (
 
 var (
 	errNoOutcome = fmt.Errorf("%w: オーケストレーターには成果がありません", domain.ErrConflict)
+	errNoBranch  = fmt.Errorf("%w: まだブランチがありません", domain.ErrConflict)
 	errNoCommits = fmt.Errorf("%w: PR にするコミットがありません", domain.ErrConflict)
 )
 
@@ -117,7 +118,7 @@ func (s *Service) pullRequest(ctx context.Context, a agent.Agent) (outcome.PullR
 	return pr, ok, nil
 }
 
-// find は成果を持つエージェントを引く。オーケストレーターなら domain.ErrConflict。
+// find は成果を持つエージェントを引く。オーケストレーターか、まだブランチが無ければ domain.ErrConflict。
 func (s *Service) find(ctx context.Context, id agent.ID) (agent.Agent, error) {
 	t, err := s.d.Tasks.FindByAgent(ctx, id)
 	if err != nil {
@@ -129,6 +130,9 @@ func (s *Service) find(ctx context.Context, id agent.ID) (agent.Agent, error) {
 	}
 	if a.Role.IsOrchestrator() {
 		return agent.Agent{}, errNoOutcome
+	}
+	if a.Branch.IsZero() {
+		return agent.Agent{}, errNoBranch
 	}
 	return a, nil
 }

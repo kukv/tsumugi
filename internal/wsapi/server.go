@@ -20,13 +20,15 @@ import (
 	"github.com/kukv/tsumugi/internal/app/orchestration"
 	"github.com/kukv/tsumugi/internal/app/session"
 	"github.com/kukv/tsumugi/internal/domain/agent"
+	"github.com/kukv/tsumugi/internal/domain/branch"
 	"github.com/kukv/tsumugi/internal/domain/fspath"
 	"github.com/kukv/tsumugi/internal/wsproto"
 )
 
 // Handler は ws_* の道具のユースケース。実装は *orchestration.Service。
 type Handler interface {
-	Spawn(ctx context.Context, caller agent.ID, ref, instruction string) (agent.Agent, error)
+	Spawn(ctx context.Context, caller agent.ID, in orchestration.SpawnInput) (agent.Agent, error)
+	Branch(ctx context.Context, caller agent.ID, name branch.Name) (branch.Name, error)
 	Message(ctx context.Context, caller agent.ID, to agent.Name, text string) error
 	Members(ctx context.Context, caller agent.ID) ([]orchestration.Member, error)
 }
@@ -159,11 +161,27 @@ func (s *Server) handle(req wsproto.Request) wsproto.Response {
 	}
 	switch req.Op {
 	case wsproto.OpSpawn:
-		a, err := s.h.Spawn(s.ctx, caller, req.Repo, req.Text)
+		var br branch.Name // 空は「渡していない」
+		if req.Branch != "" {
+			if br, err = branch.NewName(req.Branch); err != nil {
+				return failure(err)
+			}
+		}
+		a, err := s.h.Spawn(s.ctx, caller, orchestration.SpawnInput{Repo: req.Repo, Branch: br, Instruction: req.Text})
 		if err != nil {
 			return failure(err)
 		}
 		return wsproto.Response{OK: true, Name: a.Name.String()}
+	case wsproto.OpBranch:
+		name, err := branch.NewName(req.Branch)
+		if err != nil {
+			return failure(err)
+		}
+		cut, err := s.h.Branch(s.ctx, caller, name)
+		if err != nil {
+			return failure(err)
+		}
+		return wsproto.Response{OK: true, Name: cut.String()}
 	case wsproto.OpMsg:
 		to, err := agent.NewName(req.To)
 		if err != nil {

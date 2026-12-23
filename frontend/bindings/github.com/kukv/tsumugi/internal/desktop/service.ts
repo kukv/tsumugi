@@ -100,7 +100,7 @@ export function PullRequest(agentID: string): $CancellablePromise<$models.PullRe
 }
 
 /**
- * RenameTask はタスクの表示名を変える。空(空白だけ)なら表示名を消し、ブランチ名の表示に戻す。
+ * RenameTask はタスクの表示名を変える。空(空白だけ)なら表示名を消し、作ったときのタスク名の表示に戻す。
  */
 export function RenameTask(taskID: string, title: string): $CancellablePromise<void> {
     return $Call.ByID(2249387505, taskID, title);

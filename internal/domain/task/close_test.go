@@ -10,13 +10,13 @@ import (
 	"github.com/kukv/tsumugi/internal/domain/workspace"
 )
 
-func taskIn(t *testing.T, wsName, branchName string) task.Task {
+func taskIn(t *testing.T, wsName, name string) task.Task {
 	t.Helper()
 	ws, err := workspace.NewName(wsName)
 	if err != nil {
 		t.Fatal(err)
 	}
-	tk := task.CreateSolo(task.NewID(), newWorkspace(t), mustBranch(t, branchName), newAgent(t, "tsumugi"))
+	tk := task.CreateSolo(task.NewID(), newWorkspace(t), mustTaskName(t, name), newAgent(t, "tsumugi"))
 	tk.Workspace = ws
 	return tk
 }

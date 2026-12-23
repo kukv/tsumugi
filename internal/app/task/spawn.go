@@ -8,12 +8,15 @@ import (
 	"github.com/kukv/tsumugi/internal/app"
 	"github.com/kukv/tsumugi/internal/domain"
 	"github.com/kukv/tsumugi/internal/domain/agent"
+	"github.com/kukv/tsumugi/internal/domain/branch"
 	"github.com/kukv/tsumugi/internal/domain/task"
 )
 
 // Spawn は ref(チェックアウトの名前かリポのフルパス)のリポにエージェントを 1 体増やして保存し、TaskChanged を発行する。
-// プロセスは起動しない。保存の前に失敗したら、そこまでに作ったもの(worktree とブランチ)を片づけてから返す。
-func (s *Service) Spawn(ctx context.Context, id task.ID, ref string) (agent.Agent, error) {
+// プロセスは起動しない。
+// proposed はブランチ名(渡していなければゼロ値)。まだ決まっていないタスクは、ここで決めて保存する(task.Task.ResolveBranch)。
+// 保存の前に失敗したら、そこまでに作ったもの(worktree とブランチ)を片づけてから返す。
+func (s *Service) Spawn(ctx context.Context, id task.ID, ref string, proposed branch.Name) (agent.Agent, error) {
 	// 同時に呼ばれると同じチェックアウトや同じ -2 を選び合い、負けた側の後始末が勝った側の worktree を消すので、直列にする
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -25,11 +28,21 @@ func (s *Service) Spawn(ctx context.Context, id task.ID, ref string) (agent.Agen
 	if err != nil {
 		return agent.Agent{}, err
 	}
-	plan, err := t.PlanSpawn(c)
+	name, err := t.ResolveBranch(proposed)
 	if err != nil {
 		return agent.Agent{}, err
 	}
-	a, err := s.spawn(ctx, id, plan)
+	// 名前を決めるときだけ確かめる。決まったあとは、自分たちが作ったブランチがある
+	if t.Branch.IsZero() {
+		if err := s.requireBranchFree(ctx, name, t.RepoDirs(), hintRename); err != nil {
+			return agent.Agent{}, err
+		}
+	}
+	plan, err := t.PlanSpawn(c, name)
+	if err != nil {
+		return agent.Agent{}, err
+	}
+	a, err := s.spawn(ctx, id, name, plan)
 	if err != nil {
 		return agent.Agent{}, err
 	}
@@ -38,7 +51,8 @@ func (s *Service) Spawn(ctx context.Context, id task.ID, ref string) (agent.Agen
 }
 
 // spawn は plan の worktree とブランチを用意し、エージェントをタスクに足して保存する。
-func (s *Service) spawn(ctx context.Context, id task.ID, plan task.SpawnPlan) (agent.Agent, error) {
+// タスクのブランチ名 name も同じ保存で決める(失敗したら決まらないまま残る)。
+func (s *Service) spawn(ctx context.Context, id task.ID, name branch.Name, plan task.SpawnPlan) (agent.Agent, error) {
 	c := plan.Checkout
 	if plan.NewWorktree {
 		if err := s.addSpawnWorktree(ctx, plan); err != nil {
@@ -49,7 +63,7 @@ func (s *Service) spawn(ctx context.Context, id task.ID, plan task.SpawnPlan) (a
 		return agent.Agent{}, errors.Join(err, s.rollback(context.WithoutCancel(ctx), plan, false))
 	}
 	a := agent.New(s.d.NewAgentID(), plan.Name, c.Repo, c.RepoDir, plan.Worktree, plan.Branch, c.Base)
-	if _, err := s.d.Tasks.Update(ctx, id, func(cur task.Task) (task.Task, error) { return cur.AddAgent(a) }); err != nil {
+	if _, err := s.d.Tasks.Update(ctx, id, func(cur task.Task) (task.Task, error) { return cur.WithBranch(name).AddAgent(a) }); err != nil {
 		return agent.Agent{}, errors.Join(err, s.rollback(context.WithoutCancel(ctx), plan, true))
 	}
 	return a, nil

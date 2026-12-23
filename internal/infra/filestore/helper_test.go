@@ -42,6 +42,15 @@ func branchName(t *testing.T, raw string) branch.Name {
 	return b
 }
 
+func taskName(t *testing.T, raw string) task.Name {
+	t.Helper()
+	n, err := task.NewName(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
 func wsName(t *testing.T, raw string) workspace.Name {
 	t.Helper()
 	n, err := workspace.NewName(raw)
@@ -75,7 +84,7 @@ func newTask(t *testing.T) task.Task {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a := agent.New(agent.NewID(), name, r, abs(t, "/g/tsumugi"), abs(t, "/w/main/tasks/fix-x/tsumugi"),
+	a := agent.New(agent.NewID(), name, r, abs(t, "/g/tsumugi"), abs(t, "/w/main/tasks/x-を直す/tsumugi"),
 		branchName(t, "fix/x"), branchName(t, "main")).WithSession(sid)
-	return task.CreateSolo(task.NewID(), newWorkspace(t), branchName(t, "fix/x"), a)
+	return task.CreateSolo(task.NewID(), newWorkspace(t), taskName(t, "x を直す"), a)
 }

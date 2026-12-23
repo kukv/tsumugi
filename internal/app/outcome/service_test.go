@@ -37,7 +37,10 @@ type env struct {
 }
 
 // newEnv はオーケストレーターとエージェントが 1 体ずつのタスクで、PR がまだ無く、進んだコミットが 2 つある状態を作る。
-func newEnv() *env {
+func newEnv() *env { return newEnvOn(must(branch.NewName("fix-login"))) }
+
+// newEnvOn は newEnv と同じ状態を、エージェントのブランチを b にして作る。
+func newEnvOn(b branch.Name) *env {
 	taskDir := must(fspath.NewAbs("/ws/alpha/tasks/fix-login"))
 	log := &outcometest.Log{}
 	e := &env{
@@ -47,10 +50,10 @@ func newEnv() *env {
 		orchestrator: agent.NewOrchestrator(agent.NewID(), taskDir),
 		agent: agent.New(agent.NewID(), must(agent.NewName("br-cluster")), must(repo.NewPath("github.com/kukv/br-cluster")),
 			must(fspath.NewAbs("/ghq/github.com/kukv/br-cluster")), taskDir.Join("br-cluster"),
-			must(branch.NewName("fix-login")), must(branch.NewName("main"))),
+			b, must(branch.NewName("main"))),
 	}
 	tk := task.Task{
-		ID: task.NewID(), Name: e.agent.Branch, Dir: taskDir, Mode: task.ModeOrchestrated,
+		ID: task.NewID(), Name: must(task.NewName("fix-login")), Dir: taskDir, Mode: task.ModeOrchestrated,
 		Orchestrator: e.orchestrator, Agents: []agent.Agent{e.agent},
 	}
 	e.svc = appoutcome.NewService(appoutcome.Deps{
@@ -166,6 +169,24 @@ func TestOrchestratorHasNoOutcome(t *testing.T) {
 	} {
 		if !errors.Is(err, domain.ErrConflict) {
 			t.Errorf("%s: err = %v, want ErrConflict", name, err)
+		}
+	}
+	if len(e.log.Calls) != 0 {
+		t.Errorf("calls = %v, want なし", e.log.Calls)
+	}
+}
+
+// ブランチを切る前は、空のブランチ名で git と gh を呼ばない。
+func TestWithoutBranch(t *testing.T) {
+	e := newEnvOn(branch.Name{})
+	ctx, id := context.Background(), e.agent.ID
+	_, changesErr := e.svc.Changes(ctx, id)
+	_, _, prErr := e.svc.PullRequest(ctx, id)
+	for name, err := range map[string]error{
+		"Changes": changesErr, "PullRequest": prErr, "CreatePullRequest": e.svc.CreatePullRequest(ctx, id),
+	} {
+		if !errors.Is(err, domain.ErrConflict) || !strings.Contains(err.Error(), "まだブランチがありません") {
+			t.Errorf("%s: err = %v, want 「まだブランチがありません」の ErrConflict", name, err)
 		}
 	}
 	if len(e.log.Calls) != 0 {

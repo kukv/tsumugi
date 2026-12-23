@@ -23,10 +23,10 @@ type SpawnPlan struct {
 }
 
 // PlanSpawn は c のリポにエージェントを 1 体増やす計画を返す。
-// c をまだ誰も使っていなければ、c の worktree とタスク名のブランチを使う。
-// 使っていれば、空いている最小の i ≥ 2 で、名前 <c.Name>-<i>、worktree <タスク>/<c.Name>-<i>、ブランチ <タスク名>-<i> を新しく作る。
+// b は ResolveBranch を通したブランチ名。c をまだ誰も使っていなければ、c の worktree とブランチ b を使う。
+// 使っていれば、空いている最小の i ≥ 2 で、名前 <c.Name>-<i>、worktree <タスク>/<c.Name>-<i>、ブランチ <b>-<i> を新しく作る。
 // ソロのタスクと、エージェントが MaxAgents 体いるときは ErrConflict。
-func (t Task) PlanSpawn(c Checkout) (SpawnPlan, error) {
+func (t Task) PlanSpawn(c Checkout, b branch.Name) (SpawnPlan, error) {
 	if !t.IsOrchestrated() {
 		return SpawnPlan{}, fmt.Errorf("%w: ソロのタスクにはエージェントを増やせません", domain.ErrConflict)
 	}
@@ -34,7 +34,7 @@ func (t Task) PlanSpawn(c Checkout) (SpawnPlan, error) {
 		return SpawnPlan{}, err
 	}
 	if !t.inUse(c) {
-		return SpawnPlan{Name: c.Name, Checkout: c, Worktree: c.Worktree, Branch: t.Name}, nil
+		return SpawnPlan{Name: c.Name, Checkout: c, Worktree: c.Worktree, Branch: b}, nil
 	}
 	for i := 2; ; i++ {
 		name, err := agent.NewName(fmt.Sprintf("%s-%d", c.Name, i))
@@ -45,7 +45,7 @@ func (t Task) PlanSpawn(c Checkout) (SpawnPlan, error) {
 		if t.memberNamed(name) || slices.ContainsFunc(t.Checkouts, func(o Checkout) bool { return sameDir(o.Name, name) }) {
 			continue
 		}
-		br, err := t.Name.Suffixed(i)
+		br, err := b.Suffixed(i)
 		if err != nil {
 			return SpawnPlan{}, err
 		}

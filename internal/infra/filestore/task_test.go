@@ -13,6 +13,7 @@ import (
 
 	"github.com/kukv/tsumugi/internal/domain"
 	"github.com/kukv/tsumugi/internal/domain/agent"
+	"github.com/kukv/tsumugi/internal/domain/branch"
 	"github.com/kukv/tsumugi/internal/domain/repo"
 	"github.com/kukv/tsumugi/internal/domain/task"
 )
@@ -49,7 +50,7 @@ func sessionID(t *testing.T, raw string) agent.SessionID {
 func newOrchestratedTask(t *testing.T) task.Task {
 	t.Helper()
 	ws := newWorkspace(t)
-	name := branchName(t, "feat/x")
+	name, br := taskName(t, "x を足す"), branchName(t, "feat/x")
 	dir := task.DirFor(ws, name)
 	cs := []task.Checkout{
 		{
@@ -63,7 +64,8 @@ func newOrchestratedTask(t *testing.T) task.Task {
 	}
 	o := agent.NewOrchestrator(agent.NewID(), dir).WithSession(sessionID(t, "sess-o"))
 	tk := task.CreateOrchestrated(task.NewID(), ws, name, o, cs)
-	a := agent.New(agent.NewID(), cs[0].Name, cs[0].Repo, cs[0].RepoDir, cs[0].Worktree, name, cs[0].Base)
+	a := agent.New(agent.NewID(), cs[0].Name, cs[0].Repo, cs[0].RepoDir, cs[0].Worktree, br, cs[0].Base)
+	tk = tk.WithBranch(br)
 	tk.Agents = append(tk.Agents, a)
 	return tk
 }
@@ -305,5 +307,97 @@ func TestTaskTitleRoundTrip(t *testing.T) {
 	got, err = open(t, abs(t, dir)).Tasks().Find(ctx, untitled.ID)
 	if err != nil || got.Title != title {
 		t.Fatalf("Find = %q, %v", got.Title, err)
+	}
+}
+
+func TestTaskBranchRoundTrip(t *testing.T) {
+	ctx := context.Background()
+	repo := open(t, abs(t, t.TempDir())).Tasks()
+	undecided := newOrchestratedTask(t)
+	undecided.Agents = []agent.Agent{}
+	undecided.Branch = branch.Name{}
+	decided := newOrchestratedTask(t)
+	decided.Branch = branchName(t, "align-url")
+	for _, want := range []task.Task{undecided, decided} {
+		if err := repo.Save(ctx, want); err != nil {
+			t.Fatal(err)
+		}
+		got, err := repo.Find(ctx, want.ID)
+		if err != nil || got.Branch != want.Branch {
+			t.Errorf("Branch = %q, %v, want %q", got.Branch, err, want.Branch)
+		}
+	}
+}
+
+func TestLegacyTaskBranch(t *testing.T) {
+	solo, err := os.ReadFile(filepath.Join("testdata", "state-solo-mvp.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// branch を持たない前の版のオーケストレーターのタスク
+	orchestrated := func(agents string) []byte {
+		return []byte(`{"version":1,"tasks":[{"id":"019b4a10-0000-7000-8000-000000000001","workspace":"alpha","name":"fix/login",` +
+			`"dir":"/ws/alpha/tasks/fix-login","mode":"orchestrated",` +
+			`"orchestrator":{"id":"019b4a10-0000-7000-8000-000000000003","role":"orchestrator","name":"orchestrator","worktree":"/ws/alpha/tasks/fix-login"},` +
+			`"agents":[` + agents + `]}]}`)
+	}
+	worker := `{"id":"019b4a10-0000-7000-8000-000000000002","name":"app","repo":"github.com/example/app","repoDir":"/ghq/github.com/example/app",` +
+		`"worktree":"/ws/alpha/tasks/fix-login/app","branch":"fix/login-2","base":"main"}`
+	tests := map[string]struct {
+		state []byte
+		want  string
+	}{
+		"ソロ": {state: solo, want: "fix/login"},
+		"エージェントがいればタスク名":      {state: orchestrated(worker), want: "fix/login"},
+		"エージェントがいなければ決まっていない": {state: orchestrated(""), want: ""},
+	}
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, "state.json"), tc.state, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			tasks, err := open(t, abs(t, dir)).Tasks().List(context.Background())
+			if err != nil || len(tasks) != 1 {
+				t.Fatalf("tasks = %v, %v", tasks, err)
+			}
+			if got := tasks[0].Branch.String(); got != tc.want {
+				t.Errorf("Branch = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// 前の版は "/" だけを "-" にしたディレクトリを作っていた。名前から組み直さず、保存した場所を使う。
+func TestTaskDirIsReadAsStored(t *testing.T) {
+	ctx := context.Background()
+	dir := abs(t, t.TempDir())
+	tk := newTask(t)
+	tk.Name = taskName(t, "fix/#12")
+	tk.Dir = abs(t, "/w/main/tasks/fix-#12")
+	if err := open(t, dir).Tasks().Save(ctx, tk); err != nil {
+		t.Fatal(err)
+	}
+	got, err := open(t, dir).Tasks().Find(ctx, tk.ID)
+	if err != nil || got.Dir != tk.Dir {
+		t.Fatalf("Dir = %s, %v, want %s", got.Dir, err, tk.Dir)
+	}
+}
+
+func TestAgentWithoutBranchRoundTrip(t *testing.T) {
+	ctx := context.Background()
+	dir := abs(t, t.TempDir())
+	want := newTask(t)
+	want.Agents[0].Branch = branch.Name{}
+	want.Branch = branch.Name{}
+	if err := open(t, dir).Tasks().Save(ctx, want); err != nil {
+		t.Fatal(err)
+	}
+	got, err := open(t, dir).Tasks().Find(ctx, want.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %+v\nwant %+v", got, want)
 	}
 }

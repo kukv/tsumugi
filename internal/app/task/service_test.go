@@ -41,6 +41,9 @@ func must[T any](v T, err error) T {
 	return v
 }
 
+// fixLogin はテストで切るブランチ名。タスク名 fix-login とは別に決める。
+var fixLogin = must(branch.NewName("fix-login"))
+
 func newEnv(t *testing.T) *env {
 	t.Helper()
 	wsName := must(workspace.NewName("alpha"))
@@ -57,7 +60,7 @@ func newEnv(t *testing.T) *env {
 		statuses: tasktest.Statuses{},
 		in: apptask.CreateInput{
 			Workspace: wsName,
-			Name:      must(branch.NewName("fix-login")),
+			Name:      must(task.NewName("fix-login")),
 			Repos:     choices("github.com/kukv/tsumugi"),
 		},
 	}
@@ -99,31 +102,32 @@ func paths(cs []tasktest.Call) []fspath.Abs {
 	return out
 }
 
-func TestCreateSoloStillWorks(t *testing.T) {
+func TestCreateSoloStartsWithoutBranch(t *testing.T) {
 	e := newEnv(t)
+	e.in.Name = must(task.NewName("ログインを直す"))
 	got, err := e.svc.Create(context.Background(), e.in)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"Fetch", "DefaultBranch", "BranchExists", "AddDetachedWorktree", "SwitchCreate"}
+	// ブランチは変更するときに切るので、作るときは調べも切りもしない
+	want := []string{"Fetch", "DefaultBranch", "AddDetachedWorktree"}
 	if !slices.Equal(e.git.Methods(), want) {
 		t.Fatalf("calls = %v, want %v", e.git.Methods(), want)
 	}
 	if !got.IsSolo() || len(e.tasks.Items) != 1 || e.tasks.Items[0].ID != got.ID {
 		t.Fatalf("saved = %+v", e.tasks.Items)
 	}
+	if got.Name != e.in.Name || !got.Branch.IsZero() || got.Dir != abs("/ws/alpha/tasks/ログインを直す") {
+		t.Fatalf("name=%s branch=%s dir=%s", got.Name, got.Branch, got.Dir)
+	}
 	// ソロは前段と同じ形(チェックアウトもオーケストレーターも持たない)
 	if len(got.Agents) != 1 || len(got.Checkouts) != 0 || len(got.Members()) != 1 {
 		t.Fatalf("agents=%v checkouts=%v", got.Agents, got.Checkouts)
 	}
 	a := got.Agents[0]
-	if a.Name.String() != "tsumugi" || !a.Role.IsAgent() || a.Branch != e.in.Name || a.Base.String() != "main" ||
-		a.RepoDir.String() != "/ghq/github.com/kukv/tsumugi" || a.Worktree.String() != "/ws/alpha/tasks/fix-login/tsumugi" {
+	if a.Name.String() != "tsumugi" || !a.Role.IsAgent() || !a.Branch.IsZero() || a.Base.String() != "main" ||
+		a.RepoDir.String() != "/ghq/github.com/kukv/tsumugi" || a.Worktree != got.Dir.Join("tsumugi") {
 		t.Fatalf("agent = %+v", a)
-	}
-	sw := e.git.Called("SwitchCreate")[0]
-	if sw.Path != a.Worktree || sw.Branch != e.in.Name {
-		t.Fatalf("SwitchCreate = %+v", sw)
 	}
 }
 
@@ -135,8 +139,8 @@ func TestCreateOrchestrated(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// 全リポで fetch → base → ブランチの有無を確かめてから worktree を作る。ブランチはエージェントを増やすときに作る
-	want := []string{"Fetch", "Fetch", "DefaultBranch", "DefaultBranch", "BranchExists", "BranchExists", "AddDetachedWorktree", "AddDetachedWorktree"}
+	// 全リポで fetch → base を確かめてから worktree を作る。ブランチはエージェントを増やすときに作る
+	want := []string{"Fetch", "Fetch", "DefaultBranch", "DefaultBranch", "AddDetachedWorktree", "AddDetachedWorktree"}
 	if !slices.Equal(e.git.Methods(), want) {
 		t.Fatalf("calls = %v, want %v", e.git.Methods(), want)
 	}
@@ -240,19 +244,6 @@ func TestCreateNeedBaseNamesRepo(t *testing.T) {
 	}
 }
 
-func TestCreateOrchestratedBranchExistsInOneRepo(t *testing.T) {
-	e := newEnv(t)
-	e.in.Repos = choices("github.com/kukv/br-cluster", "github.com/kukv/structure")
-	// 2 つ目のリポにだけある
-	e.git.Branches[tasktest.Ref{RepoDir: abs("/ghq/github.com/kukv/structure"), Branch: e.in.Name}] = true
-	if _, err := e.svc.Create(context.Background(), e.in); !errors.Is(err, domain.ErrConflict) {
-		t.Fatalf("err = %v", err)
-	}
-	if slices.Contains(e.git.Methods(), "AddDetachedWorktree") || len(e.tasks.Items) != 0 {
-		t.Fatalf("calls=%v saved=%v", e.git.Methods(), e.tasks.Items)
-	}
-}
-
 func TestCreateCleansUpOnSecondWorktreeFailure(t *testing.T) {
 	e := newEnv(t)
 	e.in.Repos = choices("github.com/kukv/br-cluster", "github.com/kukv/structure")
@@ -297,7 +288,7 @@ func TestCreateOrchestratedSaveFailure(t *testing.T) {
 
 func TestCreateNameWithSlash(t *testing.T) {
 	e := newEnv(t)
-	e.in.Name = must(branch.NewName("feature/login"))
+	e.in.Name = must(task.NewName("feature/login"))
 	got, err := e.svc.Create(context.Background(), e.in)
 	if err != nil {
 		t.Fatal(err)
@@ -310,15 +301,24 @@ func TestCreateNameWithSlash(t *testing.T) {
 	}
 }
 
-func TestCreateBranchExists(t *testing.T) {
-	e := newEnv(t)
-	e.git.Branches[tasktest.Ref{RepoDir: abs("/ghq/github.com/kukv/tsumugi"), Branch: e.in.Name}] = true
-	_, err := e.svc.Create(context.Background(), e.in)
-	if !errors.Is(err, domain.ErrConflict) {
-		t.Fatalf("err = %v", err)
-	}
-	if slices.Contains(e.git.Methods(), "AddDetachedWorktree") || len(e.tasks.Items) != 0 {
-		t.Fatalf("calls=%v saved=%v", e.git.Methods(), e.tasks.Items)
+// タスク名はブランチ名と別なので、同じ名前のブランチがあっても作れる。
+func TestCreateIgnoresSameNamedBranch(t *testing.T) {
+	for name, repos := range map[string][]apptask.RepoChoice{
+		"ソロ":          choices("github.com/kukv/tsumugi"),
+		"オーケストレーターあり": choices("github.com/kukv/tsumugi", "github.com/kukv/structure"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t)
+			e.in.Repos = repos
+			e.git.Branches[tasktest.Ref{RepoDir: abs(soloRepoDir), Branch: fixLogin}] = true
+			got, err := e.svc.Create(context.Background(), e.in)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !got.Branch.IsZero() || len(e.tasks.Items) != 1 {
+				t.Fatalf("branch=%s saved=%v", got.Branch, e.tasks.Items)
+			}
+		})
 	}
 }
 
@@ -348,26 +348,6 @@ func TestCreateNeedBase(t *testing.T) {
 	}
 }
 
-func TestCreateCleansUpOnFailure(t *testing.T) {
-	e := newEnv(t)
-	boom := errors.New("switch failed")
-	e.git.Errs["SwitchCreate"] = boom
-	_, err := e.svc.Create(context.Background(), e.in)
-	if !errors.Is(err, boom) {
-		t.Fatalf("err = %v", err)
-	}
-	last := e.git.Calls[len(e.git.Calls)-1]
-	if last.Method != "RemoveWorktree" || !last.Force {
-		t.Fatalf("last call = %+v", last)
-	}
-	if len(e.dirs.Removed) != 1 || e.dirs.Removed[0].String() != "/ws/alpha/tasks/fix-login" {
-		t.Fatalf("removed = %v", e.dirs.Removed)
-	}
-	if len(e.tasks.Items) != 0 {
-		t.Fatal("saved despite failure")
-	}
-}
-
 // createdTask は Create 済みのタスクと、その worktree を返す。
 func createdTask(t *testing.T, e *env) task.Task {
 	t.Helper()
@@ -379,9 +359,25 @@ func createdTask(t *testing.T, e *env) task.Task {
 	return got
 }
 
+// branchedTask は Create 済みのソロのタスクで、エージェントがブランチ fix-login を切ったあとのものを返す。
+func branchedTask(t *testing.T, e *env) task.Task {
+	t.Helper()
+	ctx := context.Background()
+	tk := createdTask(t, e)
+	if err := e.git.SwitchCreate(ctx, tk.Agents[0].Worktree, fixLogin); err != nil {
+		t.Fatal(err)
+	}
+	tk = must(tk.GiveBranch(tk.Agents[0].ID, fixLogin))
+	if err := e.tasks.Save(ctx, tk); err != nil {
+		t.Fatal(err)
+	}
+	e.git.Calls = nil
+	return tk
+}
+
 func TestCloseBlocked(t *testing.T) {
 	e := newEnv(t)
-	tk := createdTask(t, e)
+	tk := branchedTask(t, e)
 	e.git.Dirt[tk.Agents[0].Worktree] = task.Dirtiness{Uncommitted: []string{" M a.go"}}
 
 	err := e.svc.Close(context.Background(), tk.ID)
@@ -395,7 +391,7 @@ func TestCloseBlocked(t *testing.T) {
 
 func TestCloseClean(t *testing.T) {
 	e := newEnv(t)
-	tk := createdTask(t, e)
+	tk := branchedTask(t, e)
 
 	if err := e.svc.Close(context.Background(), tk.ID); err != nil {
 		t.Fatal(err)
@@ -418,6 +414,38 @@ func TestCloseClean(t *testing.T) {
 		t.Fatalf("timeline=%v outbox=%v", e.timeline.Deleted, e.outbox.Deleted)
 	}
 	if len(e.dirs.Removed) != 1 || e.dirs.Removed[0] != tk.Dir || len(e.tasks.Items) != 0 {
+		t.Fatalf("removed=%v tasks=%v", e.dirs.Removed, e.tasks.Items)
+	}
+}
+
+func TestCloseWithoutBranch(t *testing.T) {
+	e := newEnv(t)
+	tk := createdTask(t, e)
+
+	// ブランチが無くても、未コミットか未 push があれば何も消さずに止める
+	for name, dirt := range map[string]task.Dirtiness{
+		"未コミット":  {Uncommitted: []string{" M a.go"}},
+		"未 push": {Unpushed: 1},
+	} {
+		e.git.Dirt[tk.Agents[0].Worktree] = dirt
+		if err := e.svc.Close(context.Background(), tk.ID); !errors.Is(err, domain.ErrConflict) {
+			t.Fatalf("%s: err = %v", name, err)
+		}
+		if slices.Contains(e.git.Methods(), "RemoveWorktree") || len(e.stopper.Retired) != 0 || len(e.dirs.Removed) != 0 || len(e.tasks.Items) != 1 {
+			t.Fatalf("%s: calls=%v removed=%v tasks=%v", name, e.git.Methods(), e.dirs.Removed, e.tasks.Items)
+		}
+	}
+
+	delete(e.git.Dirt, tk.Agents[0].Worktree)
+	e.git.Calls = nil
+	if err := e.svc.Close(context.Background(), tk.ID); err != nil {
+		t.Fatal(err)
+	}
+	// 消すブランチが無いので DeleteBranchIfMerged を呼ばない
+	if want := []string{"Dirtiness", "Dirtiness", "RemoveWorktree"}; !slices.Equal(e.git.Methods(), want) {
+		t.Fatalf("calls = %v, want %v", e.git.Methods(), want)
+	}
+	if !slices.Equal(e.dirs.Removed, []fspath.Abs{tk.Dir}) || len(e.tasks.Items) != 0 {
 		t.Fatalf("removed=%v tasks=%v", e.dirs.Removed, e.tasks.Items)
 	}
 }
@@ -448,7 +476,7 @@ func TestCreateWithoutGhq(t *testing.T) {
 
 func TestCloseAfterWorktreeRemoved(t *testing.T) {
 	e := newEnv(t)
-	tk := createdTask(t, e)
+	tk := branchedTask(t, e)
 	// 利用者が worktree のディレクトリを手で消した
 	delete(e.dirs.Present, tk.Agents[0].Worktree)
 
@@ -468,11 +496,33 @@ func TestCloseAfterWorktreeRemoved(t *testing.T) {
 	}
 }
 
-func TestCloseAfterWorktreeRemovedKeepsUnpushed(t *testing.T) {
+func TestCloseWithoutBranchAfterWorktreeRemoved(t *testing.T) {
 	e := newEnv(t)
 	tk := createdTask(t, e)
+	// ブランチを切る前に、利用者が worktree のディレクトリを手で消した
 	delete(e.dirs.Present, tk.Agents[0].Worktree)
-	e.git.BranchDirt[tk.Name] = task.Dirtiness{Unpushed: 2}
+
+	if blockers, err := e.svc.CheckClose(context.Background(), tk.ID); err != nil || len(blockers) != 0 {
+		t.Fatalf("blockers=%+v err=%v", blockers, err)
+	}
+	e.git.Calls = nil
+	if err := e.svc.Close(context.Background(), tk.ID); err != nil {
+		t.Fatal(err)
+	}
+	// 数えるブランチも消すブランチも無いので、登録だけ prune で消す
+	if want := []string{"PruneWorktrees"}; !slices.Equal(e.git.Methods(), want) {
+		t.Fatalf("calls = %v, want %v", e.git.Methods(), want)
+	}
+	if !slices.Equal(e.dirs.Removed, []fspath.Abs{tk.Dir}) || len(e.tasks.Items) != 0 {
+		t.Fatalf("removed=%v tasks=%v", e.dirs.Removed, e.tasks.Items)
+	}
+}
+
+func TestCloseAfterWorktreeRemovedKeepsUnpushed(t *testing.T) {
+	e := newEnv(t)
+	tk := branchedTask(t, e)
+	delete(e.dirs.Present, tk.Agents[0].Worktree)
+	e.git.BranchDirt[tk.Branch] = task.Dirtiness{Unpushed: 2}
 
 	blockers, err := e.svc.CheckClose(context.Background(), tk.ID)
 	if err != nil || len(blockers) != 1 || blockers[0].Dirtiness.Unpushed != 2 {
@@ -489,7 +539,7 @@ func TestCloseAfterWorktreeRemovedKeepsUnpushed(t *testing.T) {
 
 func TestCloseRetryAfterPartialFailure(t *testing.T) {
 	e := newEnv(t)
-	tk := createdTask(t, e)
+	tk := branchedTask(t, e)
 	boom := errors.New("remove failed")
 	e.dirs.Err = boom // worktree を消したあと、タスクのディレクトリを消すところで失敗する
 
@@ -569,17 +619,15 @@ func TestCreateSaveFailure(t *testing.T) {
 	if !errors.Is(err, boom) {
 		t.Fatalf("err = %v", err)
 	}
-	// worktree を消してから、作ったばかりのブランチを消す(worktree で使っているブランチは消せないため)
-	tail := e.git.Methods()[len(e.git.Calls)-2:]
-	if !slices.Equal(tail, []string{"RemoveWorktree", "DeleteBranchIfMerged"}) || !e.git.Called("RemoveWorktree")[0].Force {
+	// ブランチは作っていないので、worktree だけを消す
+	if last := e.git.Calls[len(e.git.Calls)-1]; last.Method != "RemoveWorktree" || last.Path != abs(soloWorktree) || !last.Force {
+		t.Fatalf("calls = %+v", e.git.Calls)
+	}
+	if slices.Contains(e.git.Methods(), "DeleteBranchIfMerged") {
 		t.Fatalf("calls = %v", e.git.Methods())
 	}
 	if len(e.dirs.Removed) != 1 || e.dirs.Removed[0].String() != "/ws/alpha/tasks/fix-login" {
 		t.Fatalf("removed = %v", e.dirs.Removed)
-	}
-	repoDir := abs("/ghq/github.com/kukv/tsumugi")
-	if e.git.HasBranch(repoDir, e.in.Name) {
-		t.Fatal("作ったばかりのブランチが残っている")
 	}
 
 	// 同じ名前でやり直せる
@@ -589,23 +637,9 @@ func TestCreateSaveFailure(t *testing.T) {
 	}
 }
 
-func TestCreateSoloSwitchCreateFailureKeepsBranches(t *testing.T) {
-	e := newEnv(t)
-	boom := errors.New("switch failed")
-	e.git.Errs["SwitchCreate"] = boom
-
-	if _, err := e.svc.Create(context.Background(), e.in); !errors.Is(err, boom) {
-		t.Fatalf("err = %v", err)
-	}
-	// ブランチを作れていないので、同じ名前のほかのブランチを消さない
-	if slices.Contains(e.git.Methods(), "DeleteBranchIfMerged") || !slices.Contains(e.git.Methods(), "RemoveWorktree") {
-		t.Fatalf("calls = %v", e.git.Methods())
-	}
-}
-
 func TestCloseDirtiedWhileStopping(t *testing.T) {
 	e := newEnv(t)
-	tk := createdTask(t, e)
+	tk := branchedTask(t, e)
 	// 止まる直前にエージェントがファイルを書いた
 	e.stopper.OnStop = func(agent.ID) {
 		e.git.Dirt[tk.Agents[0].Worktree] = task.Dirtiness{Uncommitted: []string{"?? late.txt"}}

@@ -36,7 +36,7 @@ func newAgent(name string) agent.Agent {
 func soloTask() task.Task {
 	return task.Task{
 		ID:     task.NewID(),
-		Name:   must(branch.NewName("fix-login")),
+		Name:   must(task.NewName("fix-login")),
 		Mode:   task.ModeSolo,
 		Agents: []agent.Agent{newAgent("structure")},
 	}
@@ -46,7 +46,7 @@ func soloTask() task.Task {
 func teamTask() task.Task {
 	return task.Task{
 		ID:           task.NewID(),
-		Name:         must(branch.NewName("fix-login")),
+		Name:         must(task.NewName("fix-login")),
 		Mode:         task.ModeOrchestrated,
 		Orchestrator: agent.NewOrchestrator(agent.NewID(), must(fspath.NewAbs("/ws/alpha/tasks/fix-login"))),
 		Agents:       []agent.Agent{newAgent("structure"), newAgent("zitadel-tf")},

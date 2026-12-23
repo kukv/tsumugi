@@ -23,7 +23,7 @@ func teamTask(t *testing.T) (tk task.Task, br, zt agent.Agent) {
 	t.Helper()
 	tk = orchestratedTask(t, "github.com/kukv/br-cluster", "github.com/kukv/zitadel-tf")
 	for _, ref := range []string{"br-cluster", "zitadel-tf"} {
-		p, err := tk.PlanSpawn(mustCheckout(t, tk, ref))
+		p, err := tk.PlanSpawn(mustCheckout(t, tk, ref), mustBranch(t, "feature/x"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -56,7 +56,7 @@ func TestRecipient(t *testing.T) {
 	}
 
 	a := newAgent(t, "tsumugi")
-	solo := task.CreateSolo(task.NewID(), newWorkspace(t), mustBranch(t, "x"), a)
+	solo := task.CreateSolo(task.NewID(), newWorkspace(t), mustTaskName(t, "x"), a)
 	if _, err := solo.Recipient(a.ID, mustName(t, "orchestrator")); !errors.Is(err, domain.ErrConflict) {
 		t.Errorf("ソロ: err = %v, want ErrConflict", err)
 	}
@@ -70,7 +70,7 @@ func TestRequireOrchestrator(t *testing.T) {
 	if err := tk.RequireOrchestrator(br.ID); !errors.Is(err, domain.ErrConflict) {
 		t.Errorf("エージェント: err = %v, want ErrConflict", err)
 	}
-	solo := task.CreateSolo(task.NewID(), newWorkspace(t), mustBranch(t, "x"), newAgent(t, "tsumugi"))
+	solo := task.CreateSolo(task.NewID(), newWorkspace(t), mustTaskName(t, "x"), newAgent(t, "tsumugi"))
 	if err := solo.RequireOrchestrator(agent.ID{}); !errors.Is(err, domain.ErrConflict) {
 		t.Errorf("ソロでゼロの ID: err = %v, want ErrConflict", err)
 	}
@@ -85,7 +85,7 @@ func TestUserCopyTo(t *testing.T) {
 		t.Error("オーケストレーター自身: ok = true")
 	}
 	a := newAgent(t, "tsumugi")
-	solo := task.CreateSolo(task.NewID(), newWorkspace(t), mustBranch(t, "x"), a)
+	solo := task.CreateSolo(task.NewID(), newWorkspace(t), mustTaskName(t, "x"), a)
 	if _, ok := solo.UserCopyTo(a.ID); ok {
 		t.Error("ソロ: ok = true")
 	}

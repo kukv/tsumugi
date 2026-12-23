@@ -118,8 +118,8 @@ function NewTaskContent({ onOpenChange, onCreated, workspace: initialWorkspace }
           data-autofocus
           autoComplete="off"
           spellCheck={false}
-          placeholder="fix-login"
-          hint="ブランチ名にもなります"
+          placeholder="ログインの callback URL を揃える"
+          hint="ブランチ名は、コードを変えるときに AI が付けます"
           value={name}
           onChange={(e) => setName(e.target.value)}
         />

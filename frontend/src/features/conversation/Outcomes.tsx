@@ -126,13 +126,16 @@ function OutcomeRow({ agent }: { agent: AgentView }) {
   );
 }
 
-// エージェントごとの成果(差分、PR、CI)。枚と違い、押すボタンが動かないように並びは変えない
+// エージェントごとの成果(差分、PR、CI)。枚と違い、押すボタンが動かないように並びは変えない。
+// ブランチを切るまでは、差分も PR も無いので行を出さない
 export function Outcomes({ agents }: { agents: AgentView[] }) {
+  const branched = agents.filter((agent) => agent.branch);
+  if (branched.length === 0) return null;
   return (
     <section className="flex shrink-0 flex-col gap-2 pt-2">
       <h2 className="m-0 px-1.5 text-ui font-semibold text-ink">成果</h2>
       <ul className="m-0 flex list-none flex-col gap-2 p-0">
-        {agents.map((agent) => (
+        {branched.map((agent) => (
           <OutcomeRow key={agent.id} agent={agent} />
         ))}
       </ul>

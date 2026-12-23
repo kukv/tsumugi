@@ -47,6 +47,17 @@ export const 変更なし: Story = {
   ],
 };
 
+// 3 体のうち、ブランチを切った 1 体だけを出す
+export const ブランチなし: Story = {
+  args: {
+    agents: [
+      sampleTeamAgent,
+      { ...sampleAgent, branch: "" },
+      { ...sampleAgent, id: "app", name: "app", branch: "" },
+    ],
+  },
+};
+
 export const CI失敗: Story = {
   args: { agents: [sampleTeamAgent] },
   decorators: [withApi({ pullRequest: async () => ({ ...samplePullRequest, review: "changes_requested", ci: "failure" }) })],

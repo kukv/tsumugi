@@ -129,7 +129,7 @@ func TestToolsByRole(t *testing.T) {
 		role string
 		want []string
 	}{
-		{"agent", []string{"ws_ls", "ws_msg"}},
+		{"agent", []string{"ws_branch", "ws_ls", "ws_msg"}},
 		{"orchestrator", []string{"ws_ls", "ws_msg", "ws_spawn"}},
 		{"", []string{"ws_ls", "ws_msg"}},
 	}
@@ -153,9 +153,13 @@ func TestToolsByRole(t *testing.T) {
 				}
 				var schema struct {
 					Properties map[string]any `json:"properties"`
+					Required   []string       `json:"required"`
 				}
 				if err := json.Unmarshal(b, &schema); err != nil {
 					t.Fatal(err)
+				}
+				if tool.Name == "ws_branch" && !slices.Equal(schema.Required, []string{"name"}) {
+					t.Errorf("ws_branch の必須の引数 = %v", schema.Required)
 				}
 				for k := range schema.Properties {
 					props[tool.Name] = append(props[tool.Name], k)
@@ -173,8 +177,11 @@ func TestToolsByRole(t *testing.T) {
 			if p := props["ws_ls"]; len(p) != 0 {
 				t.Errorf("ws_ls の引数 = %v", p)
 			}
-			if p, ok := props["ws_spawn"]; ok && !slices.Equal(p, []string{"instruction", "repo"}) {
+			if p, ok := props["ws_spawn"]; ok && !slices.Equal(p, []string{"branch", "instruction", "repo"}) {
 				t.Errorf("ws_spawn の引数 = %v", p)
+			}
+			if p, ok := props["ws_branch"]; ok && !slices.Equal(p, []string{"name"}) {
+				t.Errorf("ws_branch の引数 = %v", p)
 			}
 		})
 	}
@@ -216,16 +223,50 @@ func TestMsgQueuedReturnsNote(t *testing.T) {
 func TestSpawnForwardsToSocket(t *testing.T) {
 	app, sock := serveFake(t, wsproto.Response{OK: true, Name: "br-cluster"})
 	cs := connect(t, env(sock, "orchestrator"))
-	res := callTool(t, cs, "ws_spawn", map[string]any{"repo": "github.com/bright-room/br-cluster", "instruction": "ログインを直して"})
+	res := callTool(t, cs, "ws_spawn", map[string]any{"repo": "github.com/bright-room/br-cluster", "branch": "align-url", "instruction": "ログインを直して"})
 	if res.IsError {
 		t.Fatalf("error: %s", textOf(t, res))
 	}
 	if got := textOf(t, res); !strings.Contains(got, "br-cluster") {
 		t.Errorf("text = %q", got)
 	}
-	want := wsproto.Request{Op: wsproto.OpSpawn, Agent: "agent-1", Repo: "github.com/bright-room/br-cluster", Text: "ログインを直して"}
+	want := wsproto.Request{Op: wsproto.OpSpawn, Agent: "agent-1", Repo: "github.com/bright-room/br-cluster", Branch: "align-url", Text: "ログインを直して"}
 	if got := app.requests(); len(got) != 1 || got[0] != want {
 		t.Errorf("requests = %+v", got)
+	}
+
+	// branch は任意の引数。省くと空のまま送る
+	res = callTool(t, cs, "ws_spawn", map[string]any{"repo": "structure", "instruction": "直して"})
+	if res.IsError {
+		t.Fatalf("error: %s", textOf(t, res))
+	}
+	if got := app.requests(); len(got) != 2 || got[1].Branch != "" || got[1].Repo != "structure" {
+		t.Errorf("requests = %+v", got)
+	}
+}
+
+func TestBranchForwardsToSocket(t *testing.T) {
+	app, sock := serveFake(t, wsproto.Response{OK: true, Name: "align-url"})
+	cs := connect(t, env(sock, "agent"))
+	res := callTool(t, cs, "ws_branch", map[string]any{"name": "align-url"})
+	if res.IsError {
+		t.Fatalf("error: %s", textOf(t, res))
+	}
+	if got := textOf(t, res); got != "ブランチ align-url を切りました。このブランチで作業してください" {
+		t.Errorf("text = %q", got)
+	}
+	want := wsproto.Request{Op: wsproto.OpBranch, Agent: "agent-1", Branch: "align-url"}
+	if got := app.requests(); len(got) != 1 || got[0] != want {
+		t.Errorf("requests = %+v", got)
+	}
+}
+
+// アプリが断ったら、その理由をツールのエラーにする(切れたと伝えない)。
+func TestBranchErrorFromApp(t *testing.T) {
+	_, sock := serveFake(t, wsproto.Response{Error: "もうブランチ x にいます"})
+	res := callTool(t, connect(t, env(sock, "agent")), "ws_branch", map[string]any{"name": "align-url"})
+	if !res.IsError || !strings.Contains(textOf(t, res), "もうブランチ x にいます") {
+		t.Errorf("IsError=%v text=%q", res.IsError, textOf(t, res))
 	}
 }
 

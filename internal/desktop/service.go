@@ -149,7 +149,7 @@ func createInput(in CreateTaskInput) (apptask.CreateInput, error) {
 	if err != nil {
 		return apptask.CreateInput{}, err
 	}
-	name, err := branch.NewName(in.Name)
+	name, err := task.NewName(in.Name)
 	if err != nil {
 		return apptask.CreateInput{}, err
 	}
@@ -214,7 +214,7 @@ func handoffWarning(err error) string {
 	return (&orchestration.HandoffError{What: "引き継ぎ"}).UserMessage()
 }
 
-// RenameTask はタスクの表示名を変える。空(空白だけ)なら表示名を消し、ブランチ名の表示に戻す。
+// RenameTask はタスクの表示名を変える。空(空白だけ)なら表示名を消し、作ったときのタスク名の表示に戻す。
 func (s *Service) RenameTask(taskID, title string) error {
 	id, err := task.ParseID(taskID)
 	if err != nil {

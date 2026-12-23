@@ -108,6 +108,22 @@ test("題名は「<ワークスペース> に新しいタスク」で、欄は�
   });
 });
 
+test("日本語と空白を含むタスク名を、そのまま渡す", async () => {
+  const createTask = vi.fn<CreateTask>(async () => sampleTask);
+  const { user, dialog, onCreated } = await openDialog(createTask);
+
+  const name = within(dialog).getByRole("textbox", { name: "タスク名" });
+  expect(name.getAttribute("placeholder")).toBe("ログインの callback URL を揃える");
+  expect(dialog.textContent).toContain("ブランチ名は、コードを変えるときに AI が付けます");
+  await user.clear(name);
+  await user.type(name, "Zitadel の login 画面を直す");
+  await pick(user, dialog, zitadel);
+  await user.click(within(dialog).getByRole("button", { name: "作る" }));
+
+  await waitFor(() => expect(onCreated).toHaveBeenCalledWith(sampleTask));
+  expect(createTask).toHaveBeenCalledWith(expect.objectContaining({ name: "Zitadel の login 画面を直す" }));
+});
+
 test("Enter でまだ選んでいない先頭を選び、欄を空にする。タスクは作らない", async () => {
   const createTask = vi.fn<CreateTask>();
   const { user, dialog } = await openDialog(createTask);

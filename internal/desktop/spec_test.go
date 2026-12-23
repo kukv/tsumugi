@@ -23,14 +23,14 @@ func must[T any](v T, err error) T {
 
 func soloTask() (task.Task, agent.Agent) {
 	ws := workspace.Open(must(workspace.NewName("alpha")), must(fspath.NewAbs("/ws/alpha")), nil)
-	name := must(branch.NewName("feature/login"))
+	name := must(task.NewName("feature/login"))
 	a := agent.New(
 		must(agent.ParseID("0193f3a0-0000-7000-8000-000000000002")),
 		must(agent.NewName("tsumugi")),
 		must(repo.NewPath("github.com/kukv/tsumugi")),
 		must(fspath.NewAbs("/ghq/github.com/kukv/tsumugi")),
 		must(fspath.NewAbs("/ws/alpha/tasks/feature-login/tsumugi")),
-		name,
+		must(branch.NewName("feature/login")),
 		must(branch.NewName("main")),
 	)
 	return task.CreateSolo(must(task.ParseID("0193f3a0-0000-7000-8000-000000000001")), ws, name, a), a
@@ -79,7 +79,7 @@ var socket = must(fspath.NewAbs("/support/ws.sock"))
 // タスクには br-cluster の 2 体目（worktree br-cluster-2）もいる。
 func orchestratedTask() (task.Task, agent.Agent, agent.Agent) {
 	ws := workspace.Open(must(workspace.NewName("alpha")), must(fspath.NewAbs("/ws/alpha")), nil)
-	name := must(branch.NewName("feature/sso"))
+	name := must(task.NewName("feature/sso"))
 	dir := task.DirFor(ws, name)
 	checkout := func(owner, n, base string) task.Checkout {
 		return task.Checkout{
@@ -93,7 +93,7 @@ func orchestratedTask() (task.Task, agent.Agent, agent.Agent) {
 	cs := []task.Checkout{checkout("kukv", "br-cluster", "main"), checkout("bright-room", "zitadel-tf", "develop")}
 	o := agent.NewOrchestrator(must(agent.ParseID("0193f3a0-0000-7000-8000-000000000003")), dir)
 	tk := task.CreateOrchestrated(must(task.ParseID("0193f3a0-0000-7000-8000-000000000001")), ws, name, o, cs)
-	a := agent.New(must(agent.ParseID("0193f3a0-0000-7000-8000-000000000004")), cs[0].Name, cs[0].Repo, cs[0].RepoDir, cs[0].Worktree, name, cs[0].Base)
+	a := agent.New(must(agent.ParseID("0193f3a0-0000-7000-8000-000000000004")), cs[0].Name, cs[0].Repo, cs[0].RepoDir, cs[0].Worktree, must(branch.NewName("feature/sso")), cs[0].Base)
 	a2 := agent.New(must(agent.ParseID("0193f3a0-0000-7000-8000-000000000005")), must(agent.NewName("br-cluster-2")), cs[0].Repo, cs[0].RepoDir, dir.Join("br-cluster-2"), must(branch.NewName("feature/sso-2")), cs[0].Base)
 	tk.Agents = []agent.Agent{a, a2}
 	return tk, o, a
@@ -187,6 +187,28 @@ func TestSpecSoloUnchanged(t *testing.T) {
 	want := "あなたはタスク『feature/login』のエージェント tsumugi です。担当は worktree `/ws/alpha/tasks/feature-login/tsumugi` とブランチ `feature/login` だけです。作業を始める前に `tsumugi:agent-rules` スキルを使ってください。"
 	if got.SystemPrompt != want {
 		t.Errorf("system prompt = %q\nwant %q (ソロには ws_msg を案内しない)", got.SystemPrompt, want)
+	}
+}
+
+// ブランチを切る前のエージェントには、ブランチ名の代わりに ws_branch を案内する。
+func TestSpecSoloWithoutBranch(t *testing.T) {
+	tk, a := soloTask()
+	a.Branch = branch.Name{}
+	tk.Agents = []agent.Agent{a}
+	plugin := must(fspath.NewAbs("/support/claude-plugin"))
+	want := "あなたはタスク『feature/login』のエージェント tsumugi です。担当は worktree `/ws/alpha/tasks/feature-login/tsumugi` だけです。ブランチはまだありません。コードを変える前に、内容に合う名前を付けて `ws_branch` を呼んでください。作業を始める前に `tsumugi:agent-rules` スキルを使ってください。"
+	if got := Spec(tk, a, plugin, socket, "/bin/tsumugi").SystemPrompt; got != want {
+		t.Errorf("system prompt = %q\nwant %q", got, want)
+	}
+
+	// 切る前に昇格したら、報告の送り方も足す
+	promoted, err := tk.Promote(agent.NewOrchestrator(agent.NewID(), tk.Dir), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want += "指示はオーケストレーターから届きます。報告と質問は `ws_msg`（宛先 `orchestrator`）で送ってください。"
+	if got := Spec(promoted, a, plugin, socket, "/bin/tsumugi").SystemPrompt; got != want {
+		t.Errorf("昇格したタスク: system prompt = %q\nwant %q", got, want)
 	}
 }
 

@@ -55,7 +55,7 @@ export function ConversationHeader({ task, agent, renaming, onRenameEnd, compose
   );
 }
 
-// タスクの名前を変える欄。Enter か外を押すと決まり、Esc でやめる。空にすると、ブランチ名の表示に戻る
+// タスクの名前を変える欄。Enter か外を押すと決まり、Esc でやめる。空にすると、作ったときのタスク名の表示に戻る
 function RenameField({ task, onEnd, onLeaveByKey }: { task: TaskView; onEnd: () => void; onLeaveByKey: () => void }) {
   const { api } = useApp();
   const queryClient = useQueryClient();

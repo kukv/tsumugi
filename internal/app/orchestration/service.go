@@ -12,6 +12,7 @@ import (
 	"github.com/kukv/tsumugi/internal/app/session"
 	"github.com/kukv/tsumugi/internal/domain"
 	"github.com/kukv/tsumugi/internal/domain/agent"
+	"github.com/kukv/tsumugi/internal/domain/branch"
 	"github.com/kukv/tsumugi/internal/domain/task"
 	"github.com/kukv/tsumugi/internal/domain/timeline"
 )
@@ -21,9 +22,12 @@ type Tasks interface {
 	FindByAgent(ctx context.Context, id agent.ID) (task.Task, error)
 }
 
-// Spawner はタスクにエージェントを 1 体増やす。ref はチェックアウトの名前かリポのフルパス。実装は *task.Service。
+// Spawner はタスクにエージェントを 1 体増やし、まだブランチの無いエージェントのブランチを切る。実装は *task.Service。
 type Spawner interface {
-	Spawn(ctx context.Context, id task.ID, ref string) (agent.Agent, error)
+	// Spawn の ref はチェックアウトの名前かリポのフルパス。proposed はブランチ名で、渡していなければゼロ値。
+	Spawn(ctx context.Context, id task.ID, ref string, proposed branch.Name) (agent.Agent, error)
+	// CutBranch は caller の worktree にブランチを切り、切った名前を返す。
+	CutBranch(ctx context.Context, id task.ID, caller agent.ID, proposed branch.Name) (branch.Name, error)
 }
 
 // Sessions はエージェントのプロセスに届ける。実装は *session.Manager。
@@ -56,7 +60,11 @@ func MembersText(ms []Member) string {
 	}
 	lines := make([]string, 0, len(ms))
 	for _, m := range ms {
-		lines = append(lines, fmt.Sprintf("%s: リポ %s、ブランチ %s、状態 %s", m.Agent.Name, m.Agent.Repo, m.Agent.Branch, m.Status))
+		br := "ブランチなし"
+		if !m.Agent.Branch.IsZero() {
+			br = "ブランチ " + m.Agent.Branch.String()
+		}
+		lines = append(lines, fmt.Sprintf("%s: リポ %s、%s、状態 %s", m.Agent.Name, m.Agent.Repo, br, m.Status))
 	}
 	return strings.Join(lines, "\n")
 }
@@ -77,14 +85,21 @@ func NewService(d Deps) *Service {
 	return &Service{d: d}
 }
 
-// Spawn はオーケストレーター caller の依頼で ref のリポにエージェントを増やし、最初の指示 instruction を届ける。
+// SpawnInput は ws_spawn の依頼。Repo はチェックアウトの名前かリポのフルパス。
+type SpawnInput struct {
+	Repo        string
+	Branch      branch.Name // ゼロ値は「渡していない」
+	Instruction string
+}
+
+// Spawn はオーケストレーター caller の依頼で in.Repo のリポにエージェントを増やし、最初の指示 in.Instruction を届ける。
 // Spawner.Spawn は呼び出し元の goroutine で呼び、返ってから Deliver する(pump や Manager のロックの中で呼ぶと Close と止め合う)。
 //
 // エージェントを作ったあとで指示を届けられなかったときは、作ったことと、ws_spawn をやり直さないことを書いたエラーを返す
 // (やり直すと同じリポに 2 体目ができる)。指示が溜まっていれば session.ErrQueued を包んだまま返す。
 // 指示が空なら、何も作らずに ErrValidation を返す。
-func (s *Service) Spawn(ctx context.Context, caller agent.ID, ref, instruction string) (agent.Agent, error) {
-	if err := requireText(instruction, "最初の指示が空です。エージェントに渡す指示を書いてください"); err != nil {
+func (s *Service) Spawn(ctx context.Context, caller agent.ID, in SpawnInput) (agent.Agent, error) {
+	if err := requireText(in.Instruction, "最初の指示が空です。エージェントに渡す指示を書いてください"); err != nil {
 		return agent.Agent{}, err
 	}
 	t, err := s.d.Tasks.FindByAgent(ctx, caller)
@@ -94,11 +109,11 @@ func (s *Service) Spawn(ctx context.Context, caller agent.ID, ref, instruction s
 	if err := t.RequireOrchestrator(caller); err != nil {
 		return agent.Agent{}, err
 	}
-	a, err := s.d.Spawner.Spawn(ctx, t.ID, ref)
+	a, err := s.d.Spawner.Spawn(ctx, t.ID, in.Repo, in.Branch)
 	if err != nil {
 		return agent.Agent{}, err
 	}
-	if err := s.d.Sessions.Deliver(ctx, a.ID, s.message(timeline.FromOrchestrator, "", instruction)); err != nil {
+	if err := s.d.Sessions.Deliver(ctx, a.ID, s.message(timeline.FromOrchestrator, "", in.Instruction)); err != nil {
 		// 業務上の分岐: 溜めてあるかどうかで、オーケストレーターにしてほしいことが変わる
 		if errors.Is(err, session.ErrQueued) {
 			return agent.Agent{}, fmt.Errorf("エージェント %s を作りましたが、起動できませんでした。最初の指示は溜めてあり、次に起動したときに届きます。ws_spawn をやり直さないでください: %w", a.Name, err)
@@ -106,6 +121,15 @@ func (s *Service) Spawn(ctx context.Context, caller agent.ID, ref, instruction s
 		return agent.Agent{}, fmt.Errorf("エージェント %s を作りましたが、最初の指示を届けられませんでした。ws_spawn はやり直さず、ws_msg で指示を送ってください: %w", a.Name, err)
 	}
 	return a, nil
+}
+
+// Branch はエージェント caller の依頼で、担当の worktree にブランチ name を切り、切った名前を返す。
+func (s *Service) Branch(ctx context.Context, caller agent.ID, name branch.Name) (branch.Name, error) {
+	t, err := s.d.Tasks.FindByAgent(ctx, caller)
+	if err != nil {
+		return branch.Name{}, err
+	}
+	return s.d.Spawner.CutBranch(ctx, t.ID, caller, name)
 }
 
 // Message は caller から to にメッセージを届ける。宛先の決まりは Task.Recipient に任せる。本文が空なら ErrValidation。

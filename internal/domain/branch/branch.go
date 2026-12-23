@@ -58,9 +58,6 @@ func invalidReason(s string) string {
 
 func (n Name) String() string { return n.value }
 
-// DirName は "/" を "-" に置き換えた、ディレクトリ名に使える形を返す。
-func (n Name) DirName() string { return strings.ReplaceAll(n.value, "/", "-") }
-
 func (n Name) IsZero() bool { return n.value == "" }
 
 // Suffixed は同じリポの 2 体目以降のための "<n>-<i>" を返す。i は 2 以上。

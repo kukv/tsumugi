@@ -75,7 +75,7 @@ function TaskRows({ task, selectedTaskId, selectedAgentId, onSelect, ...actions 
       <Row
         glyph={orchestrator ? <OrchestratorGlyph status={orchestrator.status} /> : lead && <StatusGlyph status={lead.status} />}
         label={task.title}
-        // 名前を変えたタスクでも、ブランチ名を確かめられるようにする
+        // 名前を変えたタスクでも、作ったときのタスク名を確かめられるようにする
         tooltip={task.name}
         note={
           <>

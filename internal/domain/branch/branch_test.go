@@ -48,18 +48,6 @@ func TestBranchNewNameMatchesGit(t *testing.T) {
 	}
 }
 
-func TestBranchDirName(t *testing.T) {
-	for in, want := range map[string]string{"feature/login": "feature-login", "a/b/c": "a-b-c", "plain": "plain"} {
-		n, err := branch.NewName(in)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got := n.DirName(); got != want {
-			t.Errorf("DirName(%q) = %q, want %q", in, got, want)
-		}
-	}
-}
-
 func TestSuffixed(t *testing.T) {
 	base, err := branch.NewName("feature/login")
 	if err != nil {

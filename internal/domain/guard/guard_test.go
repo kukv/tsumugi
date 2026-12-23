@@ -173,3 +173,79 @@ func TestDecideSiblingWorktree(t *testing.T) {
 		}
 	})
 }
+
+func TestDecideDetached(t *testing.T) {
+	const taskDir = "/ws/a/tasks/x"
+	const wt = taskDir + "/br-cluster"
+	const (
+		noBranch = "tsumugi: まだブランチがありません。変更の内容に合う名前を付けて ws_branch を呼び、ブランチを切ってからやり直してください。"
+		outside  = "tsumugi: 担当の worktree（" + wt + "）の外のファイルは編集できません。"
+		noPath   = "tsumugi: 編集するファイルのパスが分かりません。"
+		switches = "tsumugi: ブランチの切り替えと git worktree は使えません。今のブランチのまま作業してください。"
+		sibling  = "tsumugi: 同じタスクのほかの worktree には触れません。"
+	)
+	edit := func(tool, path string) guard.Request { return guard.Request{Tool: tool, Path: path, Cwd: wt} }
+	bash := func(command string) guard.Request { return guard.Request{Tool: "Bash", Command: command, Cwd: wt} }
+	// 理由が空なら止めない
+	tests := []struct {
+		name         string
+		request      guard.Request
+		wantDetached string
+		wantBranch   string
+	}{
+		{"中への Edit", edit("Edit", wt+"/a.go"), noBranch, ""},
+		{"中への Write", edit("Write", wt+"/a.go"), noBranch, ""},
+		{"中への MultiEdit", edit("MultiEdit", wt+"/a.go"), noBranch, ""},
+		{"中への NotebookEdit", edit("NotebookEdit", wt+"/a.ipynb"), noBranch, ""},
+		{"外への Edit", edit("Edit", "/etc/hosts"), outside, outside},
+		{"パスの無い Edit", edit("Edit", ""), noPath, noPath},
+		{"中の Read", edit("Read", wt+"/a.go"), "", ""},
+
+		{"commit", bash("git commit -m x"), noBranch, ""},
+		{"add のあとの commit", bash("git add . && git commit -m x"), noBranch, ""},
+		{"merge", bash("git -C . merge y"), noBranch, ""},
+		{"cherry-pick", bash("git cherry-pick a"), noBranch, ""},
+		{"revert", bash("git revert a"), noBranch, ""},
+		{"am", bash("git am p"), noBranch, ""},
+		{"merge --abort", bash("git merge --abort"), "", ""},
+		{"merge --quit", bash("git merge --quit"), "", ""},
+		{"cherry-pick --abort", bash("git cherry-pick --abort"), "", ""},
+		{"cherry-pick --quit", bash("git -C . cherry-pick --quit 2>&1"), "", ""},
+		{"revert --abort", bash("git revert --abort"), "", ""},
+		{"revert --quit", bash("git revert --quit"), "", ""},
+		{"am --abort", bash("git am --abort"), "", ""},
+		{"am --quit", bash("git am --quit"), "", ""},
+		{"merge --continue", bash("git merge --continue"), noBranch, ""},
+		{"cherry-pick --continue", bash("git cherry-pick --continue"), noBranch, ""},
+		{"revert --continue", bash("git revert --continue"), noBranch, ""},
+		{"am --continue", bash("git am --continue"), noBranch, ""},
+		{"--abort が値の merge", bash("git merge -m --abort y"), noBranch, ""},
+		{"--abort に似た引数の merge", bash("git merge --abort-x"), noBranch, ""},
+		{"commit --abort", bash("git commit --abort"), noBranch, ""},
+		{"merge --abort のあとの commit", bash("git merge --abort && git commit -m x"), noBranch, ""},
+
+		{"switch -c", bash("git switch -c x"), noBranch, switches},
+		{"checkout -b", bash("git checkout -b x"), noBranch, switches},
+		{"worktree", bash("git worktree add ../x"), switches, switches},
+		{"ほかの worktree での commit", bash("git -C " + taskDir + "/zitadel-tf commit -m x"), sibling, sibling},
+
+		{"status", bash("git status"), "", ""},
+		{"log --grep commit", bash("git log --grep commit"), "", ""},
+		{"diff", bash("git diff"), "", ""},
+		{"fetch", bash("git fetch"), "", ""},
+		{"ファイルを戻す checkout", bash("git checkout -- a.go"), "", ""},
+		{"git でないコマンド", bash("go test ./..."), "", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			for detached, want := range map[bool]string{true: tt.wantDetached, false: tt.wantBranch} {
+				r := tt.request
+				r.Detached = detached
+				d := guard.Decide(r, mustAbs(t, wt), mustAbs(t, taskDir), identity)
+				if d.Deny != (want != "") || d.Reason != want {
+					t.Errorf("Detached = %v: got %+v, want Reason = %q", detached, d, want)
+				}
+			}
+		})
+	}
+}

@@ -154,6 +154,23 @@ func (g *Git) SwitchCreate(ctx context.Context, worktree fspath.Abs, b branch.Na
 	return err
 }
 
+// UndoSwitchCreate は worktree を今のコミットのまま detached にして、b を消す。
+// HEAD が b と同じコミットを指したまま残るので、b を消してもコミットは失わない。
+func (g *Git) UndoSwitchCreate(ctx context.Context, worktree fspath.Abs, b branch.Name) error {
+	head, _, err := run(ctx, "-C", worktree.String(), "symbolic-ref", "HEAD")
+	if err != nil {
+		return err
+	}
+	if got := strings.TrimSpace(head); got != "refs/heads/"+b.String() {
+		return fmt.Errorf("%s は %s ではなく %s にいるため、取り消せません", worktree, b, got)
+	}
+	if _, _, err := run(ctx, "-C", worktree.String(), "switch", "--detach"); err != nil {
+		return err
+	}
+	_, _, err = run(ctx, "-C", worktree.String(), "branch", "-D", b.String())
+	return err
+}
+
 // Detach は worktree を origin/<base> の detached に戻す(SwitchCreate で作ったブランチを外し、消せるようにする)。
 func (g *Git) Detach(ctx context.Context, worktree fspath.Abs, base branch.Name) error {
 	_, _, err := run(ctx, "-C", worktree.String(), "switch", "--detach", remote+"/"+base.String())

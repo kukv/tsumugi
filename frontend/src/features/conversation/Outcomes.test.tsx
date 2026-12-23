@@ -55,6 +55,26 @@ test("差分も未コミットも無ければ「変更なし」とだけ出す",
   expect(screen.queryByText(/未コミット/)).toBeNull();
 });
 
+test("ブランチの無いエージェントの行は出さず、差分も PR も取りに行かない", async () => {
+  const changes = vi.fn(async () => sampleChanges);
+  const pullRequest = vi.fn(async () => samplePullRequest);
+  renderWithApi(<Outcomes agents={[{ ...sampleAgent, branch: "" }, sampleTeamAgent]} />, {
+    api: fakeApi({ changes, pullRequest }),
+  });
+
+  await screen.findByRole("button", { name: /^#42/ });
+  await screen.findByText("+120");
+  expect(screen.queryByText(sampleAgent.name)).toBeNull();
+  expect(changes.mock.calls).toEqual([[sampleTeamAgent.id]]);
+  expect(pullRequest.mock.calls).toEqual([[sampleTeamAgent.id]]);
+});
+
+test("どのエージェントにもブランチが無ければ、見出しも出さない", () => {
+  renderWithApi(<Outcomes agents={[{ ...sampleAgent, branch: "" }]} />);
+
+  expect(screen.queryByRole("heading", { name: "成果" })).toBeNull();
+});
+
 test("PR を押すと、その URL を既定のブラウザで開く", async () => {
   const user = userEvent.setup();
   const openUrl = vi.fn(async () => {});

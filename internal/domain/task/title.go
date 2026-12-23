@@ -12,7 +12,7 @@ import (
 // titleMaxLen は表示名の長さの上限(文字数)。
 const titleMaxLen = 100
 
-// Title はタスクの表示名(ブランチ名とは別)。ゼロ値は「付けていない」。
+// Title はタスクの表示名(タスク名とは別)。ゼロ値は「付けていない」。
 type Title struct{ value string }
 
 // NewTitle は前後の空白を落として表示名にする。空白だけならゼロ値。

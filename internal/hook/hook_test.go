@@ -2,9 +2,12 @@ package hook
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/kukv/tsumugi/internal/domain/fspath"
 )
 
 func TestResolveRealPath(t *testing.T) {
@@ -224,4 +227,135 @@ func TestRunDeniesSiblingWorktree(t *testing.T) {
 			t.Fatalf("got %q", got)
 		}
 	})
+}
+
+// gitT は利用者の git の設定に左右されずに git を流す。
+func gitT(t *testing.T, dir string, args ...string) (string, error) {
+	t.Helper()
+	cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+	cmd.Env = append(os.Environ(),
+		"GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_SYSTEM="+os.DevNull, "GIT_CONFIG_NOSYSTEM=1",
+		"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com",
+		"GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.com",
+	)
+	out, err := cmd.CombinedOutput()
+	return string(out), err
+}
+
+func mustGit(t *testing.T, dir string, args ...string) {
+	t.Helper()
+	if out, err := gitT(t, dir, args...); err != nil {
+		t.Fatalf("git %v: %v\n%s", args, err, out)
+	}
+}
+
+func writeFile(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// newDetachedWorktree は、ブランチの無い worktree を本物の git で作る。
+func newDetachedWorktree(t *testing.T) fspath.Abs {
+	t.Helper()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git がない")
+	}
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo := filepath.Join(root, "repo")
+	mustGit(t, root, "init", "-b", "main", repo)
+	writeFile(t, filepath.Join(repo, "a.txt"), "base")
+	mustGit(t, repo, "add", "a.txt")
+	mustGit(t, repo, "commit", "-m", "base")
+	wt, err := fspath.NewAbs(filepath.Join(root, "wt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustGit(t, repo, "worktree", "add", "--detach", wt.String())
+	return wt
+}
+
+func TestDetached(t *testing.T) {
+	check := func(t *testing.T, wt fspath.Abs, want bool) {
+		t.Helper()
+		if got := detached(wt); got != want {
+			t.Fatalf("detached = %v, want %v", got, want)
+		}
+	}
+
+	t.Run("ブランチを切ると false になる", func(t *testing.T) {
+		wt := newDetachedWorktree(t)
+		check(t, wt, true)
+		mustGit(t, wt.String(), "switch", "-c", "x")
+		check(t, wt, false)
+	})
+	t.Run("gitdir が相対パスでも worktree から解く", func(t *testing.T) {
+		wt := newDetachedWorktree(t)
+		writeFile(t, filepath.Join(wt.String(), ".git"), "gitdir: ../repo/.git/worktrees/wt\n")
+		check(t, wt, true)
+	})
+	// am の途中も rebase-apply を置く
+	for _, backend := range []string{"--merge", "--apply"} {
+		t.Run("衝突で止まった rebase "+backend+" の途中は false", func(t *testing.T) {
+			wt := newDetachedWorktree(t)
+			dir := wt.String()
+			for _, b := range []string{"x", "y"} {
+				mustGit(t, dir, "switch", "-c", b, "main")
+				writeFile(t, filepath.Join(dir, "a.txt"), b)
+				mustGit(t, dir, "commit", "-am", b)
+			}
+			if out, err := gitT(t, dir, "rebase", backend, "x"); err == nil {
+				t.Fatalf("衝突するはず: %s", out)
+			}
+			// HEAD がブランチを指していないことを確かめておく（そうでないと途中かを見ていない）
+			if out, err := gitT(t, dir, "symbolic-ref", "HEAD"); err == nil {
+				t.Fatalf("rebase の途中は detached のはず: %s", out)
+			}
+			check(t, wt, false)
+		})
+	}
+	t.Run("bisect の途中は false", func(t *testing.T) {
+		wt := newDetachedWorktree(t)
+		mustGit(t, wt.String(), "bisect", "start")
+		check(t, wt, false)
+	})
+	t.Run(".git が無ければ false", func(t *testing.T) {
+		wt, err := fspath.NewAbs(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		check(t, wt, false)
+	})
+	t.Run("HEAD を読めなければ false", func(t *testing.T) {
+		wt := newDetachedWorktree(t)
+		writeFile(t, filepath.Join(wt.String(), ".git"), "gitdir: /nonexistent/tsumugi\n")
+		check(t, wt, false)
+	})
+}
+
+func TestRunDeniesEditWithoutBranch(t *testing.T) {
+	wt := newDetachedWorktree(t)
+	env := map[string]string{"WS_ROLE": "agent", "WS_WORKTREE": wt.String()}
+	in := `{"tool_name":"Edit","tool_input":{"file_path":"` + wt.String() + `/a.txt"},"cwd":"` + wt.String() + `"}`
+
+	want := `{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"tsumugi: まだブランチがありません。変更の内容に合う名前を付けて ws_branch を呼び、ブランチを切ってからやり直してください。"}}` + "\n"
+	if got := run(t, in, env); got != want {
+		t.Fatalf("got %q\nwant %q", got, want)
+	}
+	mustGit(t, wt.String(), "switch", "-c", "x")
+	if got := run(t, in, env); got != "" {
+		t.Fatalf("ブランチを切ったあとは何も書かないはず: %q", got)
+	}
+}
+
+func TestRunOrchestratorUnaffected(t *testing.T) {
+	wt := newDetachedWorktree(t)
+	in := `{"tool_name":"Edit","tool_input":{"file_path":"` + wt.String() + `/a.txt"},"cwd":"` + wt.String() + `"}`
+	if got := run(t, in, map[string]string{"WS_ROLE": "orchestrator", "WS_WORKTREE": wt.String()}); got != "" {
+		t.Fatalf("got %q", got)
+	}
 }

@@ -17,7 +17,7 @@ afterEach(() => act(clearNotice));
 // 会話の入力欄は無いことにする(フォーカスの行き先は Shell のテストで確かめる)
 const actions = { composerRef: { current: null }, onRename: () => {}, onAddAgent: () => {}, onClose: () => {} };
 
-test("タスクの表示名と会話の相手を出し、名前に触れるとブランチ名が分かる", () => {
+test("タスクの表示名と会話の相手を出し、名前に触れると作ったときのタスク名が分かる", () => {
   const header = (task: TaskView, agent: AgentView) =>
     renderWithApi(<ConversationHeader task={task} agent={agent} renaming={false} onRenameEnd={() => {}} {...actions} />);
 
@@ -139,7 +139,7 @@ test("名前は 100 文字までしか打てない", async () => {
   expect(field().value).toHaveLength(100);
 });
 
-test("空にして Enter なら、空の名前を渡す(ブランチ名の表示に戻る)", async () => {
+test("空にして Enter なら、空の名前を渡す(作ったときのタスク名の表示に戻る)", async () => {
   const { user, renameTask } = rename();
 
   await user.clear(field());

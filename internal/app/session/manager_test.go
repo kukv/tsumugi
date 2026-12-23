@@ -53,20 +53,19 @@ type env struct {
 // newTask はエージェント 1 体のタスクを作る。sid が空でなければセッション ID を持たせる。
 func newTask(name, sid string) task.Task {
 	ws := workspace.Open(must(workspace.NewName("alpha")), must(fspath.NewAbs("/ws/alpha")), nil)
-	br := must(branch.NewName("fix-login"))
 	a := agent.New(
 		agent.NewID(),
 		must(agent.NewName(name)),
 		must(repo.NewPath("github.com/kukv/"+name)),
 		must(fspath.NewAbs("/ghq/github.com/kukv/"+name)),
 		must(fspath.NewAbs("/ws/alpha/tasks/fix-login/"+name)),
-		br,
+		must(branch.NewName("fix-login")),
 		must(branch.NewName("main")),
 	)
 	if sid != "" {
 		a = a.WithSession(must(agent.NewSessionID(sid)))
 	}
-	return task.CreateSolo(task.NewID(), ws, br, a)
+	return task.CreateSolo(task.NewID(), ws, must(task.NewName("fix-login")), a)
 }
 
 func newEnv(t *testing.T, sid string) *env {
@@ -765,9 +764,9 @@ func TestStopAll(t *testing.T) {
 // オーケストレーターの会話は BuildOrchestrator で組む: 利用者がエージェントに書いた文の写しは出ない。
 func TestTimelineOfOrchestrator(t *testing.T) {
 	ws := workspace.Open(must(workspace.NewName("alpha")), must(fspath.NewAbs("/ws/alpha")), nil)
-	br := must(branch.NewName("fix-login"))
-	o := agent.NewOrchestrator(agent.NewID(), task.DirFor(ws, br))
-	tk := task.CreateOrchestrated(task.NewID(), ws, br, o, nil)
+	name := must(task.NewName("fix-login"))
+	o := agent.NewOrchestrator(agent.NewID(), task.DirFor(ws, name))
+	tk := task.CreateOrchestrated(task.NewID(), ws, name, o, nil)
 	tk.Agents = []agent.Agent{newTask("tsumugi", "").Agents[0]}
 	e := newEnvWith(t, tk)
 	ctx := context.Background()

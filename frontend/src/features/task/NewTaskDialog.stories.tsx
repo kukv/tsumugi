@@ -96,7 +96,7 @@ export const 取得できないリポがある: Story = {
 export const 作れない: Story = {
   decorators: [
     withApi({
-      createTask: () => Promise.reject(new ApiError("conflict", "同じ名前のブランチがすでにあります")),
+      createTask: () => Promise.reject(new ApiError("conflict", "同じ名前のタスクのディレクトリがすでにあります")),
     }),
   ],
   play: () => fill([zitadel], { submit: true }),

@@ -38,8 +38,8 @@ wsproto(ソケットの JSON の形と `Call`)← wsapi と ws の MCP サーバ
 - `config` は `domain` の値オブジェクト(`fspath.Abs`)だけを使う葉。OS によって変わる部分(パス、ターミナルで開く、ログインシェル)は `config` と `infra/*` の内側にまとめ、Mac 用だけを作る。
 - `wsapi` は `desktop` と同じ向きの入口で、`app`・`domain`・`wsproto` だけを import する。1 回の接続で JSON の要求を 1 行読み、`orchestration.Service` を呼び、JSON の応答を 1 行書く。呼び出し元は要求の `agent`(`WS_AGENT_ID`)で名乗り、役割はアプリが自分の記録から引く(`WS_ROLE` を信じない)。エラーは理由を見せるために `err.Error()` をそのまま返す(`ws_msg` の `session.ErrQueued` だけは受け付けたと答え、送り直さないよう `Note` で伝える。宛先がターミナルで操作中の `session.ErrQueuedInTerminal` は、アプリに戻ったときに届くと伝える)。`app` と `infra` は `wsapi` を import しない(`app` は `wsproto` も import しない)。
 - `wsproto` は標準ライブラリだけを import する(`wsapi` と `tsumugi mcp` の両方から使うため)。
-- `hook` は PreToolUse フックとして Claude Code から呼ばれる別の入口。stdin の JSON を `guard.Request` にして `guard.Decide` を呼び、拒否のときだけ stdout に書く。判定そのものは `domain/guard` に置く。`main.go` は引数が `hook` なら Wails の初期化より前に `hook.Run` へ振り分ける。
-- `mcp` は同梱プラグインの `.mcp.json` から `/bin/sh -c 'exec "$TSUMUGI_BIN" mcp'` で起動される MCP サーバー ws の、もう 1 つの別の入口。`wsproto`・`github.com/modelcontextprotocol/go-sdk`・標準ライブラリだけを import する。stdin / stdout で MCP を話し、道具(`ws_msg` / `ws_ls`、`WS_ROLE=orchestrator` のときだけ `ws_spawn`)の呼び出しを `WS_SOCKET` に `wsproto.Call` で中継する(`WS_AGENT_ID` で名乗る)。判定はアプリ(`wsapi` の先)に任せ、`OK false` は理由を載せたツールのエラー(`isError: true`)にする。stdout は MCP の通信路なので、ログは標準エラーにだけ出す。`main.go` は引数が `mcp` なら Wails の初期化より前に `mcp.Run` へ振り分ける。
+- `hook` は PreToolUse フックとして Claude Code から呼ばれる別の入口。stdin の JSON を `guard.Request` にして `guard.Decide` を呼び、拒否のときだけ stdout に書く。まだブランチが無いかは、アプリにも git にも聞かず、worktree の `HEAD` のファイルを読んで見る(アプリを閉じたままターミナルで続けているときも働くように。読めないときは止めない)。判定そのものは `domain/guard` に置く。`main.go` は引数が `hook` なら Wails の初期化より前に `hook.Run` へ振り分ける。
+- `mcp` は同梱プラグインの `.mcp.json` から `/bin/sh -c 'exec "$TSUMUGI_BIN" mcp'` で起動される MCP サーバー ws の、もう 1 つの別の入口。`wsproto`・`github.com/modelcontextprotocol/go-sdk`・標準ライブラリだけを import する。stdin / stdout で MCP を話し、道具(`ws_msg` / `ws_ls`、`WS_ROLE=orchestrator` のときだけ `ws_spawn`、`WS_ROLE=agent` のときだけ `ws_branch`)の呼び出しを `WS_SOCKET` に `wsproto.Call` で中継する(`WS_AGENT_ID` で名乗る)。判定はアプリ(`wsapi` の先)に任せ、`OK false` は理由を載せたツールのエラー(`isError: true`)にする。stdout は MCP の通信路なので、ログは標準エラーにだけ出す。`main.go` は引数が `mcp` なら Wails の初期化より前に `mcp.Run` へ振り分ける。
 - 依存方向は `.golangci.yml` の depguard で検査する。層を足す・変えるときは depguard の設定も合わせて直す。
 
 ### Service(`app/<ctx>/service.go`)と Manager(`app/session/manager.go`)
@@ -97,7 +97,7 @@ wsproto(ソケットの JSON の形と `Call`)← wsapi と ws の MCP サーバ
 - `~/.claude/` 以下には書き込まない。同梱プラグインは `--plugin-dir` で、アプリが起動したセッションにだけ渡す。エージェントに `--permission-mode` を渡さない。
 - アプリの状態は `~/Library/Application Support/tsumugi/` に置く。リポの中にアプリ用のファイルを書かない。
 - ghq の本体の checkout は編集しない。使うのは `git -C <本体> fetch`、`worktree add` / `worktree remove`、`branch -D` と、タスクを閉じるときに worktree のディレクトリがすでに無い場合だけの `worktree prune`(`.git/worktrees` の登録だけを消し、本体のファイルとブランチには触れない。同じリポの、ほかの消えた worktree の登録も一緒に消える)。
-- エージェントの worktree からは、差分と件名の読み取りのほかに、「PR を作る」が押されたときだけ `push --no-follow-tags -u origin <ブランチ>` を流す(ブランチだけを送り、force しない)。worktree は本体と `.git/config` を共有するので、本体の `.git/config` にブランチの追跡先が書かれる。未コミットの変更は `git --no-optional-locks status` で調べる(くり返し調べるので、ロックを取るとエージェントの `git add` や `git commit` が失敗する)。
+- エージェントの worktree からは、差分と件名の読み取りのほかに、`ws_branch` が呼ばれたときの `switch -c <ブランチ>`(未コミットの変更は残る。保存に失敗したら、コミットとファイルを動かさずに取り消す)と、`ws_spawn` でエージェントに渡すときの `switch -c <ブランチ>`(使い回したチェックアウトで保存に失敗したら、`switch --detach origin/<base>` で元の形に戻す)と、「PR を作る」が押されたときだけ `push --no-follow-tags -u origin <ブランチ>` を流す(ブランチだけを送り、force しない)。worktree は本体と `.git/config` を共有するので、本体の `.git/config` にブランチの追跡先が書かれる。未コミットの変更は `git --no-optional-locks status` で調べる(くり返し調べるので、ロックを取るとエージェントの `git add` や `git commit` が失敗する)。
 - GitHub に書き込むのは、「PR を作る」が押されたときの push と `gh pr create` だけ。ほかの gh の呼び出し(`gh repo view` / `gh pr list`)は読み取るだけ。
 
 ### DI
