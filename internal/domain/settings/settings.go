@@ -10,33 +10,6 @@ import (
 	"github.com/kukv/tsumugi/internal/domain/fspath"
 )
 
-const scriptPlaceholder = "{script}"
-
-// TerminalCommand はターミナルで起動スクリプトを開くコマンド。"{script}" を含む。
-type TerminalCommand struct {
-	value string
-}
-
-// NewTerminalCommand は前後の空白を除き、空か "{script}" を含まなければ ErrValidation を返す。
-func NewTerminalCommand(raw string) (TerminalCommand, error) {
-	v := strings.TrimSpace(raw)
-	if v == "" || !strings.Contains(v, scriptPlaceholder) {
-		return TerminalCommand{}, fmt.Errorf("%w: ターミナルのコマンドには %s を入れてください: %q", domain.ErrValidation, scriptPlaceholder, raw)
-	}
-	return TerminalCommand{value: v}, nil
-}
-
-func (c TerminalCommand) String() string { return c.value }
-
-// IsZero はコマンドが保存されていない(ゼロ値)かを返す。
-func (c TerminalCommand) IsZero() bool { return c.value == "" }
-
-// Expand はすべての {script} を quoted に置き換える。quoted はコマンドを動かすシェルの規則で
-// 引用済みのスクリプトのパスで、引用の仕方は OS ごとに infra/terminal が決める。
-func (c TerminalCommand) Expand(quoted string) string {
-	return strings.ReplaceAll(c.value, scriptPlaceholder, quoted)
-}
-
 // Locations はリポジトリとワークスペースの置き場所。ゼロ値は「未設定」。
 type Locations struct {
 	RepoRoots     []fspath.Abs
@@ -62,9 +35,8 @@ func NewLocations(repoRoots []fspath.Abs, workspaceRoot fspath.Abs) (Locations, 
 	return Locations{RepoRoots: roots, WorkspaceRoot: workspaceRoot}, nil
 }
 
-// Settings は利用者の設定。Terminal のゼロ値は「保存されていない」で、既定は app/settings.Service が埋める。
+// Settings は利用者の設定。
 type Settings struct {
-	Terminal  TerminalCommand
 	Locations Locations
 }
 

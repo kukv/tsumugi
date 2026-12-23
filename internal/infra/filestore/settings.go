@@ -11,9 +11,8 @@ import (
 var _ appsettings.Repository = (*SettingsRepository)(nil)
 
 type settingsRow struct {
-	TerminalCommand string   `json:"terminalCommand"`
-	RepoRoots       []string `json:"repoRoots"`
-	WorkspaceRoot   string   `json:"workspaceRoot"`
+	RepoRoots     []string `json:"repoRoots"`
+	WorkspaceRoot string   `json:"workspaceRoot"`
 }
 
 // SettingsRepository は app/settings.Repository の実装。
@@ -21,17 +20,10 @@ type SettingsRepository struct {
 	store *Store
 }
 
-// Load は保存した設定を返す。コマンドが空ならゼロ値(保存が無い)、置き場所が空なら未設定にする(それぞれ別に見る)。
+// Load は保存した設定を返す。置き場所が空なら未設定にする。
 func (r *SettingsRepository) Load(_ context.Context) (settings.Settings, error) {
 	var out settings.Settings
 	err := r.store.view(func(st stateRow) error {
-		if st.Settings.TerminalCommand != "" {
-			cmd, err := settings.NewTerminalCommand(st.Settings.TerminalCommand)
-			if err != nil {
-				return corrupt("設定", err)
-			}
-			out.Terminal = cmd
-		}
 		l, err := st.Settings.locations()
 		if err != nil {
 			return corrupt("設定", err)
@@ -67,9 +59,8 @@ func (row settingsRow) locations() (settings.Locations, error) {
 
 func (r *SettingsRepository) Save(_ context.Context, s settings.Settings) error {
 	row := settingsRow{
-		TerminalCommand: s.Terminal.String(),
-		RepoRoots:       []string{},
-		WorkspaceRoot:   s.Locations.WorkspaceRoot.String(),
+		RepoRoots:     []string{},
+		WorkspaceRoot: s.Locations.WorkspaceRoot.String(),
 	}
 	for _, root := range s.Locations.RepoRoots {
 		row.RepoRoots = append(row.RepoRoots, root.String())

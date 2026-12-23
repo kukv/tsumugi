@@ -81,7 +81,7 @@ func newEnv(t *testing.T, ws []workspace.Workspace, ts []task.Task, candidates [
 	})
 	e.s = NewService(Deps{
 		Workspaces: appworkspace.NewService(e.wsRepo, e.wsDirs, &workspacetest.RepoScanner{Candidates: candidates}, e.settings, &workspacetest.Tasks{}),
-		Settings:   appsettings.NewService(e.settings, &ensureDirs{}, testDefaultTerminal()),
+		Settings:   appsettings.NewService(e.settings, &ensureDirs{}),
 		Tasks:      tasks,
 		Sessions:   sessions,
 		Orchestration: orchestration.NewService(orchestration.Deps{

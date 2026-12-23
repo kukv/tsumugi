@@ -29,7 +29,7 @@ func TestSettingsLocationsRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := settings.Settings{Locations: l} // コマンドは保存の無いまま往復する
+	want := settings.Settings{Locations: l}
 	if err := open(t, dir).Settings().Save(ctx, want); err != nil {
 		t.Fatal(err)
 	}
@@ -53,15 +53,6 @@ func TestSettingsLoad(t *testing.T) {
 		return open(t, dir).Settings().Load(context.Background())
 	}
 
-	t.Run("コマンドが空なら保存の無いまま返し、置き場所は読む", func(t *testing.T) {
-		got, err := load(t, `{"terminalCommand":"","repoRoots":["/src"],"workspaceRoot":"/w"}`)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !got.Ready() || !got.Terminal.IsZero() {
-			t.Fatalf("Load = %+v", got)
-		}
-	})
 	t.Run("置き場所が片方だけなら未設定", func(t *testing.T) {
 		for _, row := range []string{
 			`{"repoRoots":[],"workspaceRoot":"/w"}`,
@@ -84,4 +75,29 @@ func TestSettingsLoad(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestSettingsIgnoresLegacyTerminalCommand(t *testing.T) {
+	// 前の版が書いた terminalCommand が残っていても、読めて置き場所が保たれ、保存し直せる
+	ctx := context.Background()
+	dir := abs(t, t.TempDir())
+	body := `{"version":2,"settings":` + jsonPaths(`{"terminalCommand":"open -a Terminal {script}","repoRoots":["/src"],"workspaceRoot":"/w"}`) + `}`
+	if err := os.WriteFile(dir.Join("state.json").String(), []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	repo := open(t, dir).Settings()
+
+	got, err := repo.Load(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []fspath.Abs{abs(t, fspathtest.Path("/src"))}; !reflect.DeepEqual(got.Locations.RepoRoots, want) {
+		t.Fatalf("RepoRoots = %v, want %v", got.Locations.RepoRoots, want)
+	}
+	if want := abs(t, fspathtest.Path("/w")); got.Locations.WorkspaceRoot != want {
+		t.Fatalf("WorkspaceRoot = %v, want %v", got.Locations.WorkspaceRoot, want)
+	}
+	if err := repo.Save(ctx, got); err != nil {
+		t.Fatal(err)
+	}
 }

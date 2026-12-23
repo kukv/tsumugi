@@ -19,14 +19,9 @@ func (r *settingsRepository) Save(_ context.Context, s settings.Settings) error 
 	return nil
 }
 
-// testDefaultTerminal は app/settings.NewService に渡す既定のコマンド(main.go では terminal.DefaultCommand())。
-func testDefaultTerminal() settings.TerminalCommand {
-	return must(settings.NewTerminalCommand("open -a Terminal {script}"))
-}
-
 // 置き場所が未設定でも、RepoRoots は null でなく [] で画面に届く
 func TestServiceSettings(t *testing.T) {
-	s := NewService(Deps{Settings: appsettings.NewService(&settingsRepository{}, nil, testDefaultTerminal())})
+	s := NewService(Deps{Settings: appsettings.NewService(&settingsRepository{}, nil)})
 	got, err := s.Settings()
 	if err != nil {
 		t.Fatal(err)

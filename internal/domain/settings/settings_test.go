@@ -38,26 +38,3 @@ func TestNewLocations(t *testing.T) {
 		t.Error("置き場所があるのに Ready でない")
 	}
 }
-
-func TestTerminalCommand(t *testing.T) {
-	for _, raw := range []string{"", "  ", "open -a Terminal"} {
-		if _, err := settings.NewTerminalCommand(raw); !errors.Is(err, domain.ErrValidation) {
-			t.Errorf("NewTerminalCommand(%q): err = %v, want ErrValidation", raw, err)
-		}
-	}
-	c, err := settings.NewTerminalCommand("  open -a Terminal {script}  ")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if c.String() != "open -a Terminal {script}" {
-		t.Errorf("String = %q", c.String())
-	}
-
-	twice, _ := settings.NewTerminalCommand("{script} {script}")
-	if got := twice.Expand("X"); got != "X X" {
-		t.Errorf("複数の {script}: %q, want %q", got, "X X")
-	}
-	if !(settings.TerminalCommand{}).IsZero() || c.IsZero() {
-		t.Error("IsZero が保存の有無を表さない")
-	}
-}

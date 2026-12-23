@@ -95,17 +95,6 @@ func TestSettingsDefault(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(got, settings.Settings{}) {
 		t.Fatalf("Load = %+v, %v", got, err)
 	}
-	cmd, err := settings.NewTerminalCommand("open -a iTerm {script}")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := open(t, dir).Settings().Save(ctx, settings.Settings{Terminal: cmd}); err != nil {
-		t.Fatal(err)
-	}
-	got, err = open(t, dir).Settings().Load(ctx)
-	if err != nil || got.Terminal != cmd {
-		t.Fatalf("Load = %+v, %v", got, err)
-	}
 }
 
 func TestImported(t *testing.T) {
