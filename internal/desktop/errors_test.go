@@ -150,7 +150,7 @@ func TestMarshalErrorNeedBaseCarriesRepo(t *testing.T) {
 // Wails に渡す関数は、呼ばれるたびに今の設定の置き場所で見出しを作る
 func TestErrorMarshalerUsesCurrentRoots(t *testing.T) {
 	st := &settingsRepository{}
-	marshal := ErrorMarshaler(appsettings.NewService(st, nil))
+	marshal := ErrorMarshaler(appsettings.NewService(st, nil, testDefaultTerminal()))
 	err := &apptask.NeedBaseError{Repo: must(repo.NewPath(fspathtest.Path("/ghq/github.com/kukv/br-cluster")))}
 	repoOf := func() string {
 		var got struct {

@@ -2,7 +2,6 @@ package settings_test
 
 import (
 	"errors"
-	"os/exec"
 	"slices"
 	"testing"
 
@@ -54,22 +53,11 @@ func TestTerminalCommand(t *testing.T) {
 		t.Errorf("String = %q", c.String())
 	}
 
-	if _, err := exec.LookPath("sh"); err != nil {
-		t.Skip("sh がない")
-	}
-	path, _ := fspath.NewAbs(fspathtest.Path("/tmp/a b/it's.sh"))
-	multi, _ := settings.NewTerminalCommand("{script}")
-	got, err := exec.Command("sh", "-c", "printf '%s\\n' "+multi.Expand(path)).Output()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(got) != path.String()+"\n" {
-		t.Errorf("展開後の出力 = %q, want %q", got, path.String()+"\n")
-	}
-
 	twice, _ := settings.NewTerminalCommand("{script} {script}")
-	dir := fspathtest.Path("/tmp/a b/it")
-	if got, want := twice.Expand(path), `'`+dir+`'\''s.sh' '`+dir+`'\''s.sh'`; got != want {
-		t.Errorf("複数の {script}: %q, want %q", got, want)
+	if got := twice.Expand("X"); got != "X X" {
+		t.Errorf("複数の {script}: %q, want %q", got, "X X")
+	}
+	if !(settings.TerminalCommand{}).IsZero() || c.IsZero() {
+		t.Error("IsZero が保存の有無を表さない")
 	}
 }

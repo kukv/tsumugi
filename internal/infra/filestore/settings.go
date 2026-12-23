@@ -21,9 +21,9 @@ type SettingsRepository struct {
 	store *Store
 }
 
-// Load は保存した設定を返す。コマンドが空なら初期値、置き場所が空なら未設定にする(それぞれ別に見る)。
+// Load は保存した設定を返す。コマンドが空ならゼロ値(保存が無い)、置き場所が空なら未設定にする(それぞれ別に見る)。
 func (r *SettingsRepository) Load(_ context.Context) (settings.Settings, error) {
-	out := settings.Default()
+	var out settings.Settings
 	err := r.store.view(func(st stateRow) error {
 		if st.Settings.TerminalCommand != "" {
 			cmd, err := settings.NewTerminalCommand(st.Settings.TerminalCommand)

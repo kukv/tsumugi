@@ -19,22 +19,38 @@ func (r *settingsRepository) Save(_ context.Context, s settings.Settings) error 
 	return nil
 }
 
+// testDefaultTerminal は app/settings.NewService に渡す既定のコマンド(main.go では terminal.DefaultCommand())。
+func testDefaultTerminal() settings.TerminalCommand {
+	return must(settings.NewTerminalCommand("open -a Terminal {script}"))
+}
+
 func TestServiceSettings(t *testing.T) {
 	custom, err := settings.NewTerminalCommand("open -a iTerm {script}")
 	if err != nil {
 		t.Fatal(err)
 	}
 	repo := &settingsRepository{saved: settings.Settings{Terminal: custom}}
-	s := NewService(Deps{Settings: appsettings.NewService(repo, nil)})
+	s := NewService(Deps{Settings: appsettings.NewService(repo, nil, testDefaultTerminal())})
 
 	t.Run("今のコマンドと既定のコマンドを返す", func(t *testing.T) {
 		got, err := s.Settings()
 		if err != nil {
 			t.Fatal(err)
 		}
-		want := SettingsView{TerminalCommand: "open -a iTerm {script}", DefaultTerminalCommand: settings.DefaultTerminalCommand().String(), RepoRoots: []string{}}
+		want := SettingsView{TerminalCommand: "open -a iTerm {script}", DefaultTerminalCommand: testDefaultTerminal().String(), RepoRoots: []string{}}
 		if !reflect.DeepEqual(got, want) {
 			t.Fatalf("Settings() = %+v, want %+v", got, want)
+		}
+	})
+
+	t.Run("保存の無いコマンドは既定を表示する", func(t *testing.T) {
+		s := NewService(Deps{Settings: appsettings.NewService(&settingsRepository{}, nil, testDefaultTerminal())})
+		got, err := s.Settings()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if def := testDefaultTerminal().String(); got.TerminalCommand != def || got.DefaultTerminalCommand != def {
+			t.Fatalf("Settings() = %+v, want %q", got, def)
 		}
 	})
 

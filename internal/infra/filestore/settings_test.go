@@ -29,7 +29,7 @@ func TestSettingsLocationsRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := settings.Settings{Terminal: settings.DefaultTerminalCommand(), Locations: l}
+	want := settings.Settings{Locations: l} // コマンドは保存の無いまま往復する
 	if err := open(t, dir).Settings().Save(ctx, want); err != nil {
 		t.Fatal(err)
 	}
@@ -53,12 +53,12 @@ func TestSettingsLoad(t *testing.T) {
 		return open(t, dir).Settings().Load(context.Background())
 	}
 
-	t.Run("コマンドが空でも置き場所は読む", func(t *testing.T) {
+	t.Run("コマンドが空なら保存の無いまま返し、置き場所は読む", func(t *testing.T) {
 		got, err := load(t, `{"terminalCommand":"","repoRoots":["/src"],"workspaceRoot":"/w"}`)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !got.Ready() || got.Terminal != settings.DefaultTerminalCommand() {
+		if !got.Ready() || !got.Terminal.IsZero() {
 			t.Fatalf("Load = %+v", got)
 		}
 	})

@@ -82,7 +82,7 @@ func newEnv(t *testing.T, ws []workspace.Workspace, ts []task.Task, candidates [
 	})
 	e.s = NewService(Deps{
 		Workspaces: appworkspace.NewService(e.wsRepo, e.wsDirs, &workspacetest.RepoScanner{Candidates: candidates}, e.settings, &workspacetest.Tasks{}),
-		Settings:   appsettings.NewService(e.settings, &ensureDirs{}),
+		Settings:   appsettings.NewService(e.settings, &ensureDirs{}, testDefaultTerminal()),
 		Tasks:      tasks,
 		Sessions:   sessions,
 		Orchestration: orchestration.NewService(orchestration.Deps{
@@ -205,7 +205,7 @@ func TestReposViewEmptyIsNotNil(t *testing.T) {
 // 置き場所を保存したら、既存のワークスペースの取り込みを走らせる
 func TestSaveLocationsImports(t *testing.T) {
 	e := newEnv(t, nil, nil, nil, nopCloser{})
-	e.settings.saved = settings.Default()
+	e.settings.saved = settings.Settings{}
 
 	if err := e.s.SaveLocations(LocationsInput{RepoRoots: []string{}, WorkspaceRoot: fspathtest.Path("/w")}); !errors.Is(err, domain.ErrValidation) {
 		t.Fatalf("空の RepoRoots: err = %v, want ErrValidation", err)

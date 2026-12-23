@@ -142,7 +142,7 @@ func run() error {
 	socket := support.Join("ws.sock")
 
 	dirs := workspacedir.Dirs{}
-	settingsService := appsettings.NewService(store.Settings(), dirs)
+	settingsService := appsettings.NewService(store.Settings(), dirs, terminal.DefaultCommand())
 	// Manager は application.New より前に作るので、Emit のたびに Wails のアプリを引く
 	// application.New より前に届いたイベントは、送り先の画面がまだ無いので捨てる(nil の App を引いて落ちないように)
 	publisher := desktop.NewPublisher(func(name string, data any) {

@@ -26,15 +26,14 @@ func NewTerminalCommand(raw string) (TerminalCommand, error) {
 	return TerminalCommand{value: v}, nil
 }
 
-func DefaultTerminalCommand() TerminalCommand {
-	return TerminalCommand{value: "open -a Terminal " + scriptPlaceholder}
-}
-
 func (c TerminalCommand) String() string { return c.value }
 
-// Expand はすべての {script} を、単一引用符で囲んだパスに置き換える。
-func (c TerminalCommand) Expand(script fspath.Abs) string {
-	quoted := "'" + strings.ReplaceAll(script.String(), "'", `'\''`) + "'"
+// IsZero はコマンドが保存されていない(ゼロ値)かを返す。
+func (c TerminalCommand) IsZero() bool { return c.value == "" }
+
+// Expand はすべての {script} を quoted に置き換える。quoted はコマンドを動かすシェルの規則で
+// 引用済みのスクリプトのパスで、引用の仕方は OS ごとに infra/terminal が決める。
+func (c TerminalCommand) Expand(quoted string) string {
 	return strings.ReplaceAll(c.value, scriptPlaceholder, quoted)
 }
 
@@ -63,6 +62,7 @@ func NewLocations(repoRoots []fspath.Abs, workspaceRoot fspath.Abs) (Locations, 
 	return Locations{RepoRoots: roots, WorkspaceRoot: workspaceRoot}, nil
 }
 
+// Settings は利用者の設定。Terminal のゼロ値は「保存されていない」で、既定は app/settings.Service が埋める。
 type Settings struct {
 	Terminal  TerminalCommand
 	Locations Locations
@@ -71,8 +71,4 @@ type Settings struct {
 // Ready は置き場所が決まっていて、ワークスペースとタスクを作れるかを返す。
 func (s Settings) Ready() bool {
 	return len(s.Locations.RepoRoots) > 0 && !s.Locations.WorkspaceRoot.IsZero()
-}
-
-func Default() Settings {
-	return Settings{Terminal: DefaultTerminalCommand()}
 }
