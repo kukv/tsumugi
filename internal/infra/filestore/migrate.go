@@ -3,6 +3,7 @@ package filestore
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 
 	"github.com/kukv/tsumugi/internal/domain/fspath"
 )
@@ -34,6 +35,7 @@ func (s *Store) migrate(st stateRow, legacyGhqRoot fspath.Abs) (stateRow, error)
 // migrateV1 は version 1(リポジトリを github.com/<owner>/<name> で持つ)の状態を version 2 の形にする。
 // エージェントとチェックアウトのリポジトリは repoDir で置き換える(repoDir が無い行は空のままにし、読むときに壊れた行になる)。
 // ワークスペースの候補リポジトリは legacyGhqRoot + 古い値にし、legacyGhqRoot がゼロ値なら捨てる。
+// 書くリポジトリのパスは実パスにする(探して見つかるリポジトリと同じに区別するため)。
 func migrateV1(st stateRow, legacyGhqRoot fspath.Abs) stateRow {
 	next := st
 	next.Version = stateVersion
@@ -42,7 +44,7 @@ func migrateV1(st stateRow, legacyGhqRoot fspath.Abs) stateRow {
 		repos := []string{}
 		if !legacyGhqRoot.IsZero() {
 			for _, old := range w.Repos {
-				repos = append(repos, legacyGhqRoot.Join(old).String())
+				repos = append(repos, realPath(legacyGhqRoot.Join(old).String()))
 			}
 		}
 		w.Repos = repos
@@ -52,14 +54,14 @@ func migrateV1(st stateRow, legacyGhqRoot fspath.Abs) stateRow {
 	for _, t := range st.Tasks {
 		agents := make([]agentRow, 0, len(t.Agents))
 		for _, a := range t.Agents {
-			a.Repo = a.RepoDir
+			a.Repo = realPath(a.RepoDir)
 			agents = append(agents, a)
 		}
 		t.Agents = agents
 		if len(t.Checkouts) > 0 {
 			checkouts := make([]checkoutRow, 0, len(t.Checkouts))
 			for _, c := range t.Checkouts {
-				c.Repo = c.RepoDir
+				c.Repo = realPath(c.RepoDir)
 				checkouts = append(checkouts, c)
 			}
 			t.Checkouts = checkouts
@@ -67,4 +69,16 @@ func migrateV1(st stateRow, legacyGhqRoot fspath.Abs) stateRow {
 		next.Tasks = append(next.Tasks, t)
 	}
 	return next
+}
+
+// realPath は p のシンボリックリンクをたどった実パスを返す。たどれなければ(空や、もう無いフォルダ)p のまま。
+func realPath(p string) string {
+	if p == "" {
+		return p
+	}
+	resolved, err := filepath.EvalSymlinks(p)
+	if err != nil {
+		return p
+	}
+	return resolved
 }

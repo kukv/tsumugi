@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/kukv/tsumugi/internal/domain"
@@ -99,6 +100,43 @@ func TestOpenMigratesV1(t *testing.T) {
 	again, err := openWith(t, dir, fspath.Abs{}).Tasks().List(ctx)
 	if err != nil || len(again) != 1 || again[0].Agents[0].Repo.String() != want {
 		t.Fatalf("開き直し: %v, %v", again, err)
+	}
+}
+
+// ghq root がシンボリックリンク越しでも、移行で書くリポジトリのパスは実パスにする(探して見つかるリポジトリと同じに区別する)
+func TestOpenMigratesV1ResolvesSymlinks(t *testing.T) {
+	ctx := context.Background()
+	base := t.TempDir()
+	realRepo := filepath.Join(base, "real-ghq", "github.com", "kukv", "tsumugi")
+	if err := os.MkdirAll(realRepo, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	linked := filepath.Join(base, "ghq")
+	if err := os.Symlink(filepath.Join(base, "real-ghq"), linked); err != nil {
+		t.Fatal(err)
+	}
+	want, err := filepath.EvalSymlinks(realRepo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	writeState(t, dir, strings.ReplaceAll(v1State, `"repoDir":"/ghq/`, `"repoDir":"`+linked+`/`))
+
+	s := openWith(t, dir, abs(t, linked))
+
+	tasks, err := s.Tasks().List(ctx)
+	if err != nil || len(tasks) != 1 {
+		t.Fatalf("List = %v, %v", tasks, err)
+	}
+	if got := tasks[0].Agents[0].Repo.String(); got != want {
+		t.Errorf("エージェントの Repo = %q, want %q", got, want)
+	}
+	if got := tasks[0].Checkouts[0].Repo.String(); got != want {
+		t.Errorf("チェックアウトの Repo = %q, want %q", got, want)
+	}
+	wss, err := s.Workspaces().List(ctx)
+	if err != nil || len(wss) != 1 || len(wss[0].Repos) != 1 || wss[0].Repos[0].String() != want {
+		t.Fatalf("ワークスペースの Repos = %v, %v", wss, err)
 	}
 }
 

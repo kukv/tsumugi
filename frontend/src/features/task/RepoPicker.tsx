@@ -29,7 +29,7 @@ function useRepoLabel(): (path: string) => string {
 type Props = {
   // 探す欄の名前
   label: string;
-  // 探しても出さないリポジトリ(本体の絶対パス)
+  // 探しても出さないリポジトリ(本体の絶対パス。Go と同じく大文字と小文字を区別せずに比べる)
   exclude: string[];
   selection: ReturnType<typeof useRepoSelection>;
   // need_base で聞かれているとき。そのリポジトリの行に理由を出す
@@ -45,6 +45,7 @@ export function RepoPicker({ label, exclude, selection, needBase, disabled, sear
   const repos = useRepos();
   const labelOf = useRepoLabel();
   const { selected, bases, toggle, chooseBase } = selection;
+  const excluded = new Set(exclude.map((p) => p.toLowerCase()));
   const removeRepo = (repo: string) => {
     // 一覧が消えるので、ボタンが消える前に探す欄へ移す。ほかの行が残るときは一覧が次の行へ移す
     if (selected.length === 1) searchRef.current?.focus();
@@ -55,7 +56,7 @@ export function RepoPicker({ label, exclude, selection, needBase, disabled, sear
       label={label}
       placeholder={selected.length === 0 ? "名前で探す" : "ほかのリポジトリも足す"}
       options={(repos.data ?? [])
-        .filter((r) => !exclude.includes(r.path))
+        .filter((r) => !excluded.has(r.path.toLowerCase()))
         .map((r) => ({ value: r.path, label: r.label, problem: r.problem }))}
       selected={selected}
       onToggle={toggle}

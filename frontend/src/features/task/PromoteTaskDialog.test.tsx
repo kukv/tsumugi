@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, expect, test, vi } from "vitest";
-import { ApiError, type PromoteResult, type PromoteTaskInput, type RepoOptionView, type TaskView } from "../../api/client";
+import { type Api, ApiError, type PromoteResult, type PromoteTaskInput, type RepoOptionView, type TaskView } from "../../api/client";
 import { NoticeHost } from "../../app/NoticeHost";
 import { clearNotice } from "../../app/notice";
 import { fakeApi } from "../../testing/fakeApi";
@@ -47,13 +47,13 @@ function Harness(props: { onOpenChange: (open: boolean) => void; onPromoted: (ta
 }
 
 // sampleTask(ソロ、リポジトリは zitadel-tf)のダイアログを開く
-async function openDialog(promoteTask: PromoteTask) {
+async function openDialog(promoteTask: PromoteTask, overrides: Partial<Api> = {}) {
   const user = userEvent.setup();
   const onPromoted = vi.fn();
   const onOpenChange = vi.fn();
   const tree = vi.fn(async () => sampleTree);
   renderWithApi(<Harness onOpenChange={onOpenChange} onPromoted={onPromoted} />, {
-    api: fakeApi({ promoteTask, tree }),
+    api: fakeApi({ promoteTask, tree, ...overrides }),
   });
   const dialog = screen.getByRole("dialog", { name: "エージェントを追加" });
   return { user, dialog, tree, onPromoted, onOpenChange };
@@ -123,6 +123,15 @@ test("足すリポジトリを送る。今のリポジトリは検索に出な�
     repos: [{ repo: cluster.path, base: "" }],
     firstMessage: "",
   });
+});
+
+test("今のリポジトリは、大文字と小文字だけが違うパスで見つかっても検索に出ない", async () => {
+  const promoteTask = vi.fn<PromoteTask>(async () => promoted);
+  const repos = async () => sampleRepos.map((r) => (r.name === "zitadel-tf" ? { ...r, path: r.path.toUpperCase() } : r));
+  const { user, dialog } = await openDialog(promoteTask, { repos });
+
+  await user.type(search(dialog), "zitadel");
+  await waitFor(() => expect(within(dialog).getByRole("status").textContent).toBe("見つかりません"));
 });
 
 test("ブランチを聞かれたら選んでから追加できる。選んだブランチは同じリポをまた聞かれても残る", async () => {
