@@ -12,12 +12,12 @@ export type GuardVerdict = { readonly deny: true; readonly reason: string } | { 
 
 const allow: GuardVerdict = { deny: false };
 
-const reasonNoWorktree = "tsumugi: 担当の worktree が分かりません。";
+export const reasonNoWorktree = "tsumugi: 担当の worktree が分かりません。";
 // 入力が読めない(tool_input が object でない、パスやコマンドが文字列でない)とき。
 // Go は JSON を struct に読めなければ何もせず通していたが、ガードは安全の柵なので拒否に倒す。
-const reasonUnreadable = "tsumugi: 道具の入力が読めません。";
+export const reasonUnreadable = "tsumugi: 道具の入力が読めません。";
 // 判定の途中で投げたとき(fs の失敗・取り消しなど)。
-const reasonFailed = "tsumugi: 道具の呼び出しを確かめられませんでした。";
+export const reasonFailed = "tsumugi: 道具の呼び出しを確かめられませんでした。";
 
 // checkTool は、エージェントの道具の呼び出しを scope の外に出ないかで判定する。
 // input は CLI から届いた道具の入力(形は確かめていない)。cwd は CLI が道具を動かすディレクトリ(相対パスをつなぐのに使う)。
@@ -40,7 +40,8 @@ export async function checkTool(
     }
     const { filePath, notebookPath, command } = fields;
     const r: guard.Request = {
-      tool: toolName,
+      // Monitor は任意のシェルのコマンドを流すので、Bash と同じに判定する
+      tool: toolName === "Monitor" ? "Bash" : toolName,
       path: filePath !== "" ? filePath : notebookPath,
       command,
       cwd,
@@ -105,6 +106,8 @@ export async function detached(worktree: fspath.Abs, signal?: AbortSignal): Prom
   try {
     dotGit = await readFile(path.join(worktree.toString(), ".git"), { encoding: "utf8", signal });
   } catch {
+    // 取り消しは false(通す)にせず投げる。checkTool が拒否にする
+    signal?.throwIfAborted();
     return false;
   }
   const line = dotGit.replace(/[\r\n]+$/, "");
@@ -119,6 +122,7 @@ export async function detached(worktree: fspath.Abs, signal?: AbortSignal): Prom
   try {
     head = await readFile(path.join(gitDir, "HEAD"), { encoding: "utf8", signal });
   } catch {
+    signal?.throwIfAborted();
     return false;
   }
   if (head.startsWith("ref: ")) {

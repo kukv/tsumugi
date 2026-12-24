@@ -272,6 +272,38 @@ describe("Review Focus", () => {
     });
   });
 
+  // Monitor は任意のシェルのコマンドを流すので、command を Bash と同じに判定する
+  test("Monitor の git switch main は拒否", async () => {
+    const wt = tempDir();
+    expect(await checkTool(scope(wt), "Monitor", { command: "git switch main", description: "見張る" }, wt)).toEqual({
+      deny: true,
+      reason: "tsumugi: ブランチの切り替えと git worktree は使えません。今のブランチのまま作業してください。",
+    });
+  });
+
+  test("Monitor の害の無いコマンドは許可", async () => {
+    const wt = tempDir();
+    expect(await checkTool(scope(wt), "Monitor", { command: "tail -f log.txt", description: "見張る" }, wt)).toEqual({
+      deny: false,
+    });
+  });
+
+  for (const bad of [42, null, ["git", "switch", "main"]]) {
+    test(`Monitor の command が ${JSON.stringify(bad)} なら拒否`, async () => {
+      const wt = tempDir();
+      expect(await checkTool(scope(wt), "Monitor", { command: bad }, wt)).toEqual({ deny: true, reason: unreadable });
+    });
+  }
+
+  test("detached は取り消されたら false にせず投げる", async () => {
+    // 投げれば checkTool が拒否にする。false にすると「ブランチがある」とみなして通してしまう
+    const wt = tempDir();
+    writeFileSync(path.join(wt, ".git"), "gitdir: /nonexistent\n");
+    const ac = new AbortController();
+    ac.abort();
+    await expect(detached(fspath.newAbs(wt), ac.signal)).rejects.toThrow();
+  });
+
   test("判定の途中で投げたら拒否", async () => {
     const wt = tempDir();
     const broken = {

@@ -79,7 +79,7 @@ describe("TestRunWritesDenyJSON", () => {
     expect(guardHooks({ ok: false })).toEqual({});
   });
 
-  test("壊れた stdin は何も書かない", async () => {
+  test("壊れた入力は拒否する", async () => {
     // Go は読めない入力を通していた。TS は拒否に倒す(Review Focus 2)
     const wt = tempDir();
     expect(await call(scope(wt), pre("Bash", "{not json", wt))).toEqual(deny("tsumugi: 道具の入力が読めません。"));
@@ -170,8 +170,9 @@ describe("guardHooks", () => {
     expect(Object.keys(got)).toEqual(["PreToolUse"]);
     const matchers = got.PreToolUse ?? [];
     expect(matchers).toHaveLength(1);
-    expect(matchers[0]?.matcher).toBe("Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell");
-    expect(guardMatcher).toBe("Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell");
+    // Go の hooks.json の matcher に、任意のシェルのコマンドを流す Monitor を足したもの
+    expect(matchers[0]?.matcher).toBe("Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell|Monitor");
+    expect(guardMatcher.split("|")).toContain("Monitor");
     expect(matchers[0]?.onFailure).toBe("block");
     expect(matchers[0]?.hooks).toHaveLength(1);
   });
@@ -227,9 +228,17 @@ describe("Review Focus", () => {
     expect(isDeny(await call(scope(wt), input))).toBe(true);
   });
 
-  test("ほかのフックの出来事には何も決めない", async () => {
+  test("PreToolUse でない出来事も拒否", async () => {
     const wt = tempDir();
     const input = { hook_event_name: "PostToolUse", cwd: wt, session_id: "s", transcript_path: "" } as unknown as HookInput;
-    expect(await call(scope(wt), input)).toEqual({});
+    expect(isDeny(await call(scope(wt), input))).toBe(true);
+  });
+
+  test("Monitor のコマンドも Bash と同じに判定する", async () => {
+    const wt = tempDir();
+    expect(await call(scope(wt), pre("Monitor", { command: "git switch main", description: "d" }, wt))).toEqual(
+      deny("tsumugi: ブランチの切り替えと git worktree は使えません。今のブランチのまま作業してください。"),
+    );
+    expect(await call(scope(wt), pre("Monitor", { command: "tail -f log.txt", description: "d" }, wt))).toEqual({});
   });
 });

@@ -3,12 +3,10 @@
 import type { HookCallback, HookCallbackMatcher, HookEvent, HookJSONOutput } from "@anthropic-ai/claude-agent-sdk";
 import type { GuardScope } from "../../../app/session/cli";
 import type { Maybe } from "../../../domain/maybe";
-import { checkTool } from "../guard";
+import { checkTool, reasonFailed, reasonUnreadable } from "../guard";
 
-// フックを掛ける道具(Go の hooks.json の matcher と同じ)。
-export const guardMatcher = "Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell";
-
-const reasonUnreadable = "tsumugi: 道具の入力が読めません。";
+// フックを掛ける道具(Go の hooks.json の matcher に、任意のシェルのコマンドを流す Monitor を足したもの)。
+export const guardMatcher = "Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell|Monitor";
 
 function deny(reason: string): HookJSONOutput {
   return {
@@ -27,10 +25,7 @@ export function preToolUseHook(scope: GuardScope): HookCallback {
         return deny(reasonUnreadable);
       }
       const rec = raw as Record<string, unknown>;
-      // PreToolUse にだけ付けるので、ほかの出来事は来ない。来ても止める形が無いので何も決めない
-      if (rec["hook_event_name"] !== undefined && rec["hook_event_name"] !== "PreToolUse") {
-        return {};
-      }
+      // PreToolUse にだけ付けるので、ほかの出来事は来ない。来たら入力が読めないものとして拒否する
       const toolName = rec["tool_name"];
       const cwd = rec["cwd"];
       if (rec["hook_event_name"] !== "PreToolUse" || typeof toolName !== "string" || typeof cwd !== "string") {
@@ -39,7 +34,7 @@ export function preToolUseHook(scope: GuardScope): HookCallback {
       const v = await checkTool(scope, toolName, rec["tool_input"], cwd, signal);
       return v.deny ? deny(v.reason) : {};
     } catch {
-      return deny("tsumugi: 道具の呼び出しを確かめられませんでした。");
+      return deny(reasonFailed);
     }
   };
 }
