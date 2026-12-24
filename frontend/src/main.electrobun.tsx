@@ -19,7 +19,9 @@ const hub = createMessageHub();
 const rpc = Electroview.defineRPC<TsumugiRPC>({ maxRequestTime, handlers: { requests: {}, messages: hub.messages } });
 new Electroview({ rpc });
 
-const api = createElectrobunApi((method, params) => rpc.request(method, params));
+// Electrobun の request は、引数と結果の型を method ごとの条件型で決めるので、総称の M のままでは TS が解けない。
+// 名前と params の対応は Request の型(TsumugiRPC から作る)が守るので、ここだけ型を外してつなぐ
+const api = createElectrobunApi((method, params) => rpc.request(method, params as never) as Promise<never>);
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>

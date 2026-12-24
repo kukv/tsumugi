@@ -55,6 +55,27 @@ describe("createElectrobunApi", () => {
     ]);
   });
 
+  it("成功の結果の形は契約の型で確かめる(as never を使わない)", async () => {
+    const task = {
+      id: "t1",
+      name: "fix-login",
+      title: "fix-login",
+      workspace: "home-lab",
+      solo: true,
+      agents: [],
+    };
+    const { request } = fakeRequest({
+      promoteTask: { ok: true, value: { task, warning: "" } },
+      checkLocation: { ok: true, value: { exists: true, repos: 2 } },
+      createWorkspace: { ok: true, value: undefined },
+    });
+    const api = createElectrobunApi(request);
+
+    expect(await api.promoteTask({ taskId: "t1", repos: [], firstMessage: "" })).toEqual({ task, warning: "" });
+    expect(await api.checkLocation("/Users/me/ghq")).toEqual({ exists: true, repos: 2 });
+    expect(await api.createWorkspace("home-lab")).toBeUndefined();
+  });
+
   it("need_base で断られたら、repo・repoPath・candidates のそろった ApiError にする", async () => {
     const { request } = fakeRequest({
       createTask: {
