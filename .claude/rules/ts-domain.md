@@ -74,8 +74,8 @@ paths: ["backend/src/domain/**/*.ts"]
 ### 依存の境界
 
 - domain の本体(`.test.ts` 以外)は `backend/src/domain/` の中だけを import する。例外は `fspath/fspath.ts` の `node:path`(Go の `path/filepath` に当たる)だけ。
-- npm の依存を足さない。Bun と Electrobun に固有の API(`Bun.*`、`bun:*`)は本体で使わない(テストでは使ってよい)。
-- `boundary.test.ts` がこれを確かめる。例外を足すときは、その表を直す前にユーザに確かめる。
+- npm の依存を足さない。Bun と Electrobun に固有の API(`Bun`、`bun:*`)と `process` は本体で使わない(テストでは使ってよい)。`globalThis` を経て使ってよいのは `globalThis.crypto` だけ。
+- `boundary.test.ts` がこれを確かめる(`Bun` と `process` は `Bun.x` の形に限らず名前そのものを探す)。検査の正規表現を変えたら、同じファイルの見本のテストで拾うべきものを全部拾うことを確かめる。例外を足すときは、その表を直す前にユーザに確かめる。
 
 ### テスト
 
