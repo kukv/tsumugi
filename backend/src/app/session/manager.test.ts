@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import * as agent from "../../domain/agent/agent";
 import { ConflictError, NotFoundError, ValidationError } from "../../domain/errors";
 import * as task from "../../domain/task/task";
@@ -476,6 +476,28 @@ describe("killAll", () => {
 
     release();
     await stopping;
+  });
+
+  test("killAll は 1 つの kill が投げても、残りを kill し、投げない", async () => {
+    const logged = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const e = newEnv("");
+      const other = newTask("relaydesk", "");
+      await e.store.save(other);
+      const otherID = other.agents[0]!.id;
+      await send(e, "a");
+      const p1 = e.cli.last();
+      await e.m.send(otherID, "b");
+      const p2 = e.cli.last();
+      p1.failKill(new Error("止められない"));
+
+      expect(() => e.m.killAll()).not.toThrow();
+      expect(p1.kills()).toBe(1);
+      expect(p2.kills()).toBe(1);
+      expect(logged).toHaveBeenCalledWith("エージェントを止められません", { agent: e.id.toString(), err: "止められない" });
+    } finally {
+      logged.mockRestore();
+    }
   });
 
   test("killAll は起動していないエージェントでは何もしない", async () => {

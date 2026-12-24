@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { SpawnOptions } from "@anthropic-ai/claude-agent-sdk";
@@ -432,6 +432,31 @@ describe("kill", () => {
     p.kill();
     expect(fp.killed).toBe(true);
     expect(fp.signalCode).toBe("SIGKILL");
+    expect(await drain(p)).toEqual([]);
+  });
+
+  test("kill は、起動したプロセスが killSync を持てば、kill ではなくそれで止める", async () => {
+    // spawnGroup の GroupProcess と同じく killSync を持つ偽物(Windows でも taskkill を待ってから戻る側を選ぶか)
+    const f = fakeSpawner({ exitOnEof: false });
+    let syncs = 0;
+    const spawn = (o: SpawnOptions) => {
+      const fp = f.spawn(o);
+      return Object.assign(fp, {
+        killSync: () => {
+          syncs++;
+          fp.kill("SIGKILL");
+        },
+      });
+    };
+    const p = await new ClaudeAdapter(fakeBin, spawn).start(startOpts());
+    procs.push(p);
+    const fp = await started(f);
+    const killed = spyOn(fp, "kill");
+    p.kill();
+    expect(syncs).toBe(1);
+    // kill は killSync の中からの 1 回だけ(ClaudeProcess が直に kill を呼んでいない)
+    expect(killed).toHaveBeenCalledTimes(1);
+    expect(fp.killed).toBe(true);
     expect(await drain(p)).toEqual([]);
   });
 });

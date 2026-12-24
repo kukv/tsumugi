@@ -167,6 +167,7 @@ export class Process implements SessionProcess {
   private stopCount = 0;
   private stopGate: Promise<void> | undefined;
   private killCount = 0;
+  private killErr: unknown;
 
   constructor(watch: Watch) {
     this.watch = watch;
@@ -264,10 +265,16 @@ export class Process implements SessionProcess {
     this.watch.notify();
   }
 
+  // failKill は以後の kill が、数えたあとに err を投げるようにする(本物は投げない。Manager の守りを確かめるため)。
+  failKill(err: unknown): void {
+    this.killErr = err;
+  }
+
   // kill は呼ばれた回数を数えるだけ。本物と違い、events は閉じない(止めたあとの Manager の動きは見ない)。
   kill(): void {
     this.killCount++;
     this.watch.notify();
+    if (this.killErr !== undefined) throw this.killErr;
   }
 
   // sent は sendUser に渡された本文を順に返す。

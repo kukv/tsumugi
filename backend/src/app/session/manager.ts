@@ -425,7 +425,14 @@ export class Manager {
   // Serial の決まりの例外として op も mu も取らずに proc を読む。同期で読むだけなので、最後に確定した proc が見える。
   // 起動の途中で proc がまだ入っていないものは止められない(起動はあとで stopAll が止める。アプリはもう終える)。
   killAll(): void {
-    for (const e of this.agents.values()) e.proc?.kill();
+    // kill は投げない決まりだが、1 つが投げても残りを止める
+    for (const [key, e] of this.agents) {
+      try {
+        e.proc?.kill();
+      } catch (err) {
+        console.error("エージェントを止められません", { agent: key, err: errorText(err) });
+      }
+    }
   }
 
   // status は手元の状態を返す。知らない ID は stopped。読んで返すだけなので同期のまま(最後に確定した値が見える)。

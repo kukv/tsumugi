@@ -290,7 +290,15 @@ export class GroupProcess {
     const pid = this.#child.pid;
     if (pid === undefined || this.#child.exitCode !== null || this.#child.signalCode !== null) return;
     if (process.platform === "win32") {
-      const r = spawnSync("taskkill", ["/T", "/F", "/PID", String(pid)], { windowsHide: true, encoding: "utf8" });
+      // run と同じく、PATH を自分で歩いて絶対パスで起動する(作業ディレクトリの taskkill.exe を起動しない)
+      let file: string;
+      try {
+        file = lookPath("taskkill");
+      } catch (e) {
+        console.warn("taskkill を起動できません", { pid, err: message(e) });
+        return;
+      }
+      const r = spawnSync(file, ["/T", "/F", "/PID", String(pid)], { windowsHide: true, encoding: "utf8", timeout: 5000 });
       if (r.error !== undefined) {
         console.warn("taskkill を起動できません", { pid, err: message(r.error) });
         return;
