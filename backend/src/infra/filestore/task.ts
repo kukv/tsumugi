@@ -1,0 +1,335 @@
+// タスクの保存(Go の internal/infra/filestore/task.go に当たる)。
+import type * as appattention from "../../app/attention/watcher";
+import type * as apporchestration from "../../app/orchestration/service";
+import type * as appoutcome from "../../app/outcome/service";
+import type * as appsession from "../../app/session/repository";
+import type * as apptask from "../../app/task/repository";
+import * as agent from "../../domain/agent/agent";
+import * as branch from "../../domain/branch/branch";
+import { NotFoundError } from "../../domain/errors";
+import * as fspath from "../../domain/fspath/fspath";
+import * as repo from "../../domain/repo/repo";
+import * as task from "../../domain/task/task";
+import * as workspace from "../../domain/workspace/workspace";
+import * as decode from "./decode";
+import type { Store } from "./store";
+import { corrupt } from "./workspace";
+
+export type TaskRow = {
+  id: string;
+  workspace: string;
+  name: string;
+  branch: string; // 空なら書かない
+  title: string; // 空なら書かない
+  dir: string;
+  mode: string;
+  agents: AgentRow[];
+  // orchestrator と checkouts はオーケストレーターのいるタスクだけが持つ(ソロは前段の形のまま)。
+  orchestrator: AgentRow | undefined;
+  checkouts: CheckoutRow[]; // 空なら書かない
+};
+
+// AgentRow の role は前段の state.json には無い。読むときは必ず agent.parseRole を通す(空はエージェント)。
+type AgentRow = {
+  id: string;
+  role: string; // 空なら書かない
+  name: string;
+  repo: string;
+  repoDir: string;
+  worktree: string;
+  branch: string;
+  base: string;
+  sessionId: string; // 空なら書かない
+};
+
+type CheckoutRow = {
+  name: string;
+  repo: string;
+  repoDir: string;
+  worktree: string;
+  base: string;
+};
+
+function newTaskRow(t: task.Task): TaskRow {
+  const o = t.orchestratorIfAny();
+  return {
+    id: t.id.toString(),
+    workspace: t.workspace.toString(),
+    name: t.name.toString(),
+    branch: t.branch.toString(),
+    title: t.title.toString(),
+    dir: t.dir.toString(),
+    mode: t.mode,
+    agents: t.agents.map(newAgentRow),
+    orchestrator: o.ok ? newAgentRow(o.value) : undefined,
+    checkouts: t.checkouts.map((c) => ({
+      name: c.name.toString(),
+      repo: c.repo.toString(),
+      repoDir: c.repoDir.toString(),
+      worktree: c.worktree.toString(),
+      base: c.base.toString(),
+    })),
+  };
+}
+
+// newAgentRow はオーケストレーターならリポとブランチを書かない(空の値の repo.Path を書かないため)。
+function newAgentRow(a: agent.Agent): AgentRow {
+  const row: AgentRow = {
+    id: a.id.toString(),
+    role: a.role,
+    name: a.name.toString(),
+    repo: "",
+    repoDir: "",
+    worktree: a.worktree.toString(),
+    branch: "",
+    base: "",
+    sessionId: "",
+  };
+  if (!agent.isOrchestrator(a.role)) {
+    row.repo = a.repo.toString();
+    row.repoDir = a.repoDir.toString();
+    row.branch = a.branch.toString();
+    row.base = a.base.toString();
+  }
+  const sid = a.session();
+  if (sid.ok) {
+    row.sessionId = sid.value.toString();
+  }
+  return row;
+}
+
+// encodeTaskRow は Go の taskRow と同じ項目の順の JSON にする(omitempty の項目は空なら書かない)。
+export function encodeTaskRow(r: TaskRow): Record<string, unknown> {
+  const out: Record<string, unknown> = { id: r.id, workspace: r.workspace, name: r.name };
+  if (r.branch !== "") out["branch"] = r.branch;
+  if (r.title !== "") out["title"] = r.title;
+  out["dir"] = r.dir;
+  out["mode"] = r.mode;
+  out["agents"] = r.agents.map(encodeAgentRow);
+  if (r.orchestrator !== undefined) out["orchestrator"] = encodeAgentRow(r.orchestrator);
+  if (r.checkouts.length > 0) out["checkouts"] = r.checkouts;
+  return out;
+}
+
+function encodeAgentRow(r: AgentRow): Record<string, unknown> {
+  const out: Record<string, unknown> = { id: r.id };
+  if (r.role !== "") out["role"] = r.role;
+  out["name"] = r.name;
+  out["repo"] = r.repo;
+  out["repoDir"] = r.repoDir;
+  out["worktree"] = r.worktree;
+  out["branch"] = r.branch;
+  out["base"] = r.base;
+  if (r.sessionId !== "") out["sessionId"] = r.sessionId;
+  return out;
+}
+
+export function decodeTaskRow(v: unknown): TaskRow {
+  const w = "taskRow";
+  const o = decode.object(v, w);
+  const orch = decode.field(o, "orchestrator");
+  return {
+    id: decode.str(o, "id", w),
+    workspace: decode.str(o, "workspace", w),
+    name: decode.str(o, "name", w),
+    branch: decode.str(o, "branch", w),
+    title: decode.str(o, "title", w),
+    dir: decode.str(o, "dir", w),
+    mode: decode.str(o, "mode", w),
+    agents: decode.list(o, "agents", w, decodeAgentRow),
+    // Go の *agentRow。null と無い項目は「いない」
+    orchestrator: orch === undefined || orch === null ? undefined : decodeAgentRow(orch),
+    checkouts: decode.list(o, "checkouts", w, decodeCheckoutRow),
+  };
+}
+
+function decodeAgentRow(v: unknown): AgentRow {
+  const w = "agentRow";
+  const o = decode.object(v, w);
+  return {
+    id: decode.str(o, "id", w),
+    role: decode.str(o, "role", w),
+    name: decode.str(o, "name", w),
+    repo: decode.str(o, "repo", w),
+    repoDir: decode.str(o, "repoDir", w),
+    worktree: decode.str(o, "worktree", w),
+    branch: decode.str(o, "branch", w),
+    base: decode.str(o, "base", w),
+    sessionId: decode.str(o, "sessionId", w),
+  };
+}
+
+function decodeCheckoutRow(v: unknown): CheckoutRow {
+  const w = "checkoutRow";
+  const o = decode.object(v, w);
+  return {
+    name: decode.str(o, "name", w),
+    repo: decode.str(o, "repo", w),
+    repoDir: decode.str(o, "repoDir", w),
+    worktree: decode.str(o, "worktree", w),
+    base: decode.str(o, "base", w),
+  };
+}
+
+function taskToDomain(r: TaskRow): task.Task {
+  const id = task.parseID(r.id);
+  const ws = workspace.newName(r.workspace);
+  const name = task.newName(r.name);
+  const br = taskBranch(r);
+  const title = task.newTitle(r.title);
+  const dir = fspath.newAbs(r.dir);
+  const mode = task.parseMode(r.mode);
+  const agents = r.agents.map(agentToDomain);
+  const orchestrator = r.orchestrator === undefined ? undefined : agentToDomain(r.orchestrator);
+  const checkouts = r.checkouts.map(checkoutToDomain);
+  return new task.Task({
+    id,
+    workspace: ws,
+    name,
+    branch: br,
+    title,
+    dir,
+    mode,
+    agents,
+    orchestrator: orchestrator === undefined ? { ok: false } : { ok: true, value: orchestrator },
+    checkouts,
+  });
+}
+
+// taskBranch はタスクのブランチ名を返す。まだ決まっていなければ空の値。
+// 前の版の state.json はタスクに branch が無く、エージェントがいればタスク名がブランチ名だった。
+function taskBranch(r: TaskRow): branch.Name {
+  if (r.branch !== "") {
+    return branch.newName(r.branch);
+  }
+  if (r.agents.some((a) => a.branch !== "")) {
+    return branch.newName(r.name);
+  }
+  return branch.zeroName;
+}
+
+function agentToDomain(r: AgentRow): agent.Agent {
+  const id = agent.parseID(r.id);
+  const role = agent.parseRole(r.role);
+  const worktree = fspath.newAbs(r.worktree);
+  let a: agent.Agent;
+  if (agent.isOrchestrator(role)) {
+    a = agent.newOrchestrator(id, worktree);
+  } else {
+    const name = agent.newName(r.name);
+    const rp = repo.newPath(r.repo);
+    const repoDir = fspath.newAbs(r.repoDir);
+    // 空は「まだブランチが無い」
+    const br = r.branch === "" ? branch.zeroName : branch.newName(r.branch);
+    const base = branch.newName(r.base);
+    a = agent.newAgent(id, name, rp, repoDir, worktree, br, base);
+  }
+  if (r.sessionId !== "") {
+    a = a.withSession(agent.newSessionID(r.sessionId));
+  }
+  return a;
+}
+
+function checkoutToDomain(r: CheckoutRow): task.Checkout {
+  return {
+    name: agent.newName(r.name),
+    repo: repo.newPath(r.repo),
+    repoDir: fspath.newAbs(r.repoDir),
+    worktree: fspath.newAbs(r.worktree),
+    base: branch.newName(r.base),
+  };
+}
+
+function toDomainOrCorrupt(row: TaskRow): task.Task {
+  try {
+    return taskToDomain(row);
+  } catch (e) {
+    throw corrupt(`タスク ${row.id}`, e);
+  }
+}
+
+// TaskRepository は app/task の Repository の実装。
+export class TaskRepository
+  implements
+    apptask.Repository,
+    appsession.AgentStore,
+    apporchestration.Tasks,
+    appoutcome.Tasks,
+    appattention.Tasks
+{
+  private readonly store: Store;
+
+  constructor(store: Store) {
+    this.store = store;
+  }
+
+  list(_signal?: AbortSignal): Promise<task.Task[]> {
+    return this.store.view((st) => st.tasks.map(toDomainOrCorrupt));
+  }
+
+  find(id: task.ID, _signal?: AbortSignal): Promise<task.Task> {
+    return this.findRow(
+      (row) => row.id === id.toString(),
+      () => new NotFoundError(`task ${id.toString()}`),
+    );
+  }
+
+  findByAgent(id: agent.ID, _signal?: AbortSignal): Promise<task.Task> {
+    return this.findRow(
+      (row) => {
+        if (row.orchestrator !== undefined && row.orchestrator.id === id.toString()) {
+          return true;
+        }
+        return row.agents.some((a) => a.id === id.toString());
+      },
+      () => new NotFoundError(`agent ${id.toString()}`),
+    );
+  }
+
+  // findRow は match する最初の行をドメインの型に戻す。なければ notFound() を投げる。
+  private findRow(match: (row: TaskRow) => boolean, notFound: () => Error): Promise<task.Task> {
+    return this.store.view((st) => {
+      const row = st.tasks.find(match);
+      if (row === undefined) {
+        throw notFound();
+      }
+      return toDomainOrCorrupt(row);
+    });
+  }
+
+  save(t: task.Task, _signal?: AbortSignal): Promise<void> {
+    const row = newTaskRow(t);
+    return this.store.update((st) => {
+      const i = st.tasks.findIndex((r) => r.id === row.id);
+      if (i >= 0) {
+        st.tasks[i] = row;
+        return;
+      }
+      st.tasks.push(row);
+    });
+  }
+
+  // update は id のタスクを読み、fn を当てて保存する。読んでから書くまで store の列を持ち続けるので、
+  // 同時に呼ばれても互いの更新を失わない。fn が投げたら何も書かずにそのエラーを投げる。無い ID は NotFoundError。
+  // fn は store の列の中で呼ばれるため、fn から Store を呼ばない(同期の関数なので待てない)。
+  async update(id: task.ID, fn: (cur: task.Task) => task.Task, _signal?: AbortSignal): Promise<task.Task> {
+    let updated: task.Task | undefined;
+    await this.store.update((st) => {
+      const i = st.tasks.findIndex((r) => r.id === id.toString());
+      const row = st.tasks[i];
+      if (row === undefined) {
+        throw new NotFoundError(`task ${id.toString()}`);
+      }
+      const next = fn(toDomainOrCorrupt(row));
+      st.tasks[i] = newTaskRow(next);
+      updated = next;
+    });
+    return updated as task.Task;
+  }
+
+  delete(id: task.ID, _signal?: AbortSignal): Promise<void> {
+    return this.store.update((st) => {
+      st.tasks = st.tasks.filter((r) => r.id !== id.toString());
+    });
+  }
+}

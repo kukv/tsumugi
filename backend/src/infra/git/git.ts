@@ -1,0 +1,307 @@
+// git と gh のコマンドを呼ぶ infra(Go の internal/infra/git に当たる)。
+import type * as appoutcome from "../../app/outcome/service";
+import type * as apptask from "../../app/task/git";
+import * as branch from "../../domain/branch/branch";
+import { NotFoundError, quote } from "../../domain/errors";
+import type * as fspath from "../../domain/fspath/fspath";
+import type * as outcome from "../../domain/outcome/outcome";
+import { trimSpace } from "../../domain/strings";
+import * as task from "../../domain/task/task";
+import * as proc from "../proc/proc";
+import { exitStatus, message, withTimeout } from "../proc/proc";
+import * as outcomeImpl from "./outcome";
+
+export const remote = "origin";
+// fetchTimeout は git fetch を待つ上限。ネットワークが詰まってもタスクの作成が終わるようにする。
+const fetchTimeout = 60_000;
+// git が終わったあと、子(ssh など)が受け継いだ出力が閉じられるのを待つ上限(2 秒)は proc の run が持つ。
+
+// gh にデフォルトブランチを聞く関数(テストで差し替える)。
+export type GhDefaultBranch = (dir: fspath.Abs, signal?: AbortSignal) => Promise<string>;
+
+// Git は git コマンドで worktree とブランチを扱う。
+export class Git implements apptask.Git, appoutcome.Git {
+  // gh は origin/HEAD から分からないときのデフォルトブランチの問い合わせ(テストで差し替える)。
+  private readonly gh: GhDefaultBranch;
+
+  constructor(gh: GhDefaultBranch = ghDefaultBranch) {
+    this.gh = gh;
+  }
+
+  async fetch(repoDir: fspath.Abs, signal?: AbortSignal): Promise<void> {
+    await run(["-C", repoDir.toString(), "fetch", remote], withTimeout(signal, fetchTimeout));
+  }
+
+  // defaultBranch は origin/HEAD を見て、分からなければ gh に聞く。どちらもだめなら NotFoundError を投げる。
+  async defaultBranch(repoDir: fspath.Abs, signal?: AbortSignal): Promise<branch.Name> {
+    try {
+      const out = await run(
+        ["-C", repoDir.toString(), "symbolic-ref", "--short", `refs/remotes/${remote}/HEAD`],
+        signal,
+      );
+      return branch.newName(trimPrefix(trimSpace(out), `${remote}/`));
+    } catch {
+      // 取り消されたら gh に聞かずに、取り消しのエラーで終わる
+      if (signal?.aborted) throw signal.reason;
+    }
+    let out: string;
+    try {
+      out = await this.gh(repoDir, signal);
+    } catch (e) {
+      if (signal?.aborted) throw signal.reason;
+      throw new NotFoundError(`default branch of ${repoDir.toString()}: ${message(e)}`, { cause: e });
+    }
+    try {
+      return branch.newName(trimSpace(out));
+    } catch (e) {
+      throw new NotFoundError(`default branch of ${repoDir.toString()}: ${message(e)}`, { cause: e });
+    }
+  }
+
+  // remoteBranches は origin のブランチを名前順で返す(for-each-ref の並び)。
+  async remoteBranches(repoDir: fspath.Abs, signal?: AbortSignal): Promise<branch.Name[]> {
+    const out = await run(
+      ["-C", repoDir.toString(), "for-each-ref", "--format=%(refname)", `refs/remotes/${remote}/`],
+      signal,
+    );
+    const names: branch.Name[] = [];
+    for (const line of out.split("\n")) {
+      const short = trimPrefix(trimSpace(line), `refs/remotes/${remote}/`);
+      if (short === "" || short === "HEAD") continue;
+      try {
+        names.push(branch.newName(short));
+      } catch {
+        // ブランチ名として使えないものは飛ばす
+      }
+    }
+    return names;
+  }
+
+  // branchExists はローカルか origin にブランチがあるかを返す。
+  async branchExists(repoDir: fspath.Abs, b: branch.Name, signal?: AbortSignal): Promise<boolean> {
+    for (const ref of [`refs/heads/${b.toString()}`, `refs/remotes/${remote}/${b.toString()}`]) {
+      if (await showRef(repoDir, ref, signal)) return true;
+    }
+    return false;
+  }
+
+  // addDetachedWorktree は origin/<base> から detached の worktree を作る。
+  async addDetachedWorktree(
+    repoDir: fspath.Abs,
+    path: fspath.Abs,
+    base: branch.Name,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    await run(
+      ["-C", repoDir.toString(), "worktree", "add", "--detach", path.toString(), `${remote}/${base.toString()}`],
+      signal,
+    );
+  }
+
+  async switchCreate(worktree: fspath.Abs, b: branch.Name, signal?: AbortSignal): Promise<void> {
+    await run(["-C", worktree.toString(), "switch", "-c", b.toString()], signal);
+  }
+
+  // undoSwitchCreate は worktree を今のコミットのまま detached にして、b を消す。
+  // HEAD が b と同じコミットを指したまま残るので、b を消してもコミットは失わない。
+  async undoSwitchCreate(worktree: fspath.Abs, b: branch.Name, signal?: AbortSignal): Promise<void> {
+    const head = await run(["-C", worktree.toString(), "symbolic-ref", "HEAD"], signal);
+    const got = trimSpace(head);
+    if (got !== `refs/heads/${b.toString()}`) {
+      throw new Error(`${worktree.toString()} は ${b.toString()} ではなく ${got} にいるため、取り消せません`);
+    }
+    await run(["-C", worktree.toString(), "switch", "--detach"], signal);
+    await run(["-C", worktree.toString(), "branch", "-D", b.toString()], signal);
+  }
+
+  // detach は worktree を origin/<base> の detached に戻す(switchCreate で作ったブランチを外し、消せるようにする)。
+  async detach(worktree: fspath.Abs, base: branch.Name, signal?: AbortSignal): Promise<void> {
+    await run(["-C", worktree.toString(), "switch", "--detach", `${remote}/${base.toString()}`], signal);
+  }
+
+  // dirtiness は未コミットの変更と、origin のどこにも無いコミットの数を返す。
+  async dirtiness(worktree: fspath.Abs, signal?: AbortSignal): Promise<task.Dirtiness> {
+    const uncommitted = await uncommittedFiles(worktree, signal);
+    const unpushed = await countUnpushed(worktree, "HEAD", signal);
+    return new task.Dirtiness({ uncommitted, unpushed });
+  }
+
+  // branchDirtiness は worktree が無いときに、本体の checkout で b のコミットのうち origin のどこにも無いものを数える。
+  // 未コミットの変更は worktree と一緒に消えているので無しとする。b が無ければ 0。
+  async branchDirtiness(repoDir: fspath.Abs, b: branch.Name, signal?: AbortSignal): Promise<task.Dirtiness> {
+    if (!(await localBranchExists(repoDir, b, signal))) {
+      return new task.Dirtiness({ uncommitted: [] });
+    }
+    const unpushed = await countUnpushed(repoDir, `refs/heads/${b.toString()}`, signal);
+    return new task.Dirtiness({ uncommitted: [], unpushed });
+  }
+
+  async removeWorktree(repoDir: fspath.Abs, path: fspath.Abs, force: boolean, signal?: AbortSignal): Promise<void> {
+    const args = ["-C", repoDir.toString(), "worktree", "remove"];
+    if (force) args.push("--force");
+    await run([...args, path.toString()], signal);
+  }
+
+  // pruneWorktrees はディレクトリが無くなった worktree の登録を消す。.git/worktrees の登録だけを変え、本体のファイルとブランチには触れない。
+  async pruneWorktrees(repoDir: fspath.Abs, signal?: AbortSignal): Promise<void> {
+    await run(["-C", repoDir.toString(), "worktree", "prune"], signal);
+  }
+
+  // deleteBranchIfMerged は b が origin/<base> に取り込み済みのときだけ b を消し、消したかを返す。
+  // b がすでに無ければ消し済みとして false を返す。
+  async deleteBranchIfMerged(
+    repoDir: fspath.Abs,
+    b: branch.Name,
+    base: branch.Name,
+    signal?: AbortSignal,
+  ): Promise<boolean> {
+    if (b.equals(base)) return false;
+    if (!(await localBranchExists(repoDir, b, signal))) return false;
+    // タグなど同名の ref と取り違えないよう、完全な ref 名で比べる
+    try {
+      await run(
+        [
+          "-C",
+          repoDir.toString(),
+          "merge-base",
+          "--is-ancestor",
+          `refs/heads/${b.toString()}`,
+          `refs/remotes/${remote}/${base.toString()}`,
+        ],
+        signal,
+      );
+    } catch (e) {
+      if (exitCode(e) === 1) return false;
+      throw e;
+    }
+    await run(["-C", repoDir.toString(), "branch", "-D", b.toString()], signal);
+    return true;
+  }
+
+  // 以下、本体は Go と同じ名前のファイル(outcome.ts)にある。
+
+  changes(worktree: fspath.Abs, b: branch.Name, base: branch.Name, signal?: AbortSignal): Promise<outcome.Changes> {
+    return outcomeImpl.changes(worktree, b, base, signal);
+  }
+
+  commitSubjects(worktree: fspath.Abs, b: branch.Name, base: branch.Name, signal?: AbortSignal): Promise<string[]> {
+    return outcomeImpl.commitSubjects(worktree, b, base, signal);
+  }
+
+  push(worktree: fspath.Abs, b: branch.Name, signal?: AbortSignal): Promise<void> {
+    return outcomeImpl.push(worktree, b, signal);
+  }
+}
+
+async function ghDefaultBranch(dir: fspath.Abs, signal?: AbortSignal): Promise<string> {
+  let r: proc.RunResult;
+  try {
+    r = await proc.run("gh", ["repo", "view", "--json", "defaultBranchRef", "-q", ".defaultBranchRef.name"], {
+      cwd: dir.toString(),
+      signal,
+    });
+  } catch (e) {
+    if (signal?.aborted) throw e;
+    throw new Error(`gh repo view: ${message(e)}: `, { cause: e });
+  }
+  if (r.code !== 0) {
+    throw new Error(`gh repo view: ${exitStatus(r.code)}: ${trimSpace(r.stderr)}`);
+  }
+  return r.stdout;
+}
+
+// git が 0 以外で終わったこと(Go の *exec.ExitError を包んだエラー)。exitCode は終了コード。
+class ExitError extends Error {
+  readonly exitCode: number;
+
+  constructor(msg: string, exitCode: number) {
+    super(msg);
+    this.name = "ExitError";
+    this.exitCode = exitCode;
+  }
+}
+
+// e が git の 0 以外の終わりなら終了コードを、それ以外(起動の失敗や取り消し)なら -1 を返す(Go の run の exitCode)。
+export function exitCode(e: unknown): number {
+  return e instanceof ExitError ? e.exitCode : -1;
+}
+
+// run は git を実行して標準出力をそのまま返す。0 以外で終わったら ExitError を投げる(テストからも使う)。
+export function run(args: readonly string[], signal?: AbortSignal): Promise<string> {
+  return runEnv({}, args, signal);
+}
+
+// runEnv は run に、このプロセスの環境変数へ足すものを渡せるようにしたもの。
+// 投げる文は Go と同じ「git <引数>: <理由>: <標準エラー>」。取り消されたときは signal.reason をそのまま投げる。
+export async function runEnv(
+  env: Readonly<Record<string, string>>,
+  args: readonly string[],
+  signal?: AbortSignal,
+): Promise<string> {
+  let r: proc.RunResult;
+  try {
+    r = await execGit(env, args, signal);
+  } catch (e) {
+    if (signal?.aborted) throw e;
+    throw new Error(`git ${args.join(" ")}: ${message(e)}: `, { cause: e });
+  }
+  if (r.code !== 0) {
+    throw new ExitError(`git ${args.join(" ")}: ${exitStatus(r.code)}: ${trimSpace(r.stderr)}`, r.code);
+  }
+  return r.stdout;
+}
+
+// execGit は git を実行して、標準出力、標準エラー、終了コードをそのまま返す。
+// 子が出力を持ったまま残っても、proc の run が 2 秒で待つのをやめて成功として返す(Go の WaitDelay)。
+export function execGit(
+  env: Readonly<Record<string, string>>,
+  args: readonly string[],
+  signal?: AbortSignal,
+): Promise<proc.RunResult> {
+  return proc.run("git", args, { env, signal });
+}
+
+function trimPrefix(s: string, prefix: string): string {
+  return s.startsWith(prefix) ? s.slice(prefix.length) : s;
+}
+
+// showRef は ref があるかを返す。無ければ(終了コード 1)false、それ以外の失敗は投げる。
+async function showRef(repoDir: fspath.Abs, ref: string, signal?: AbortSignal): Promise<boolean> {
+  try {
+    await run(["-C", repoDir.toString(), "show-ref", "--verify", "--quiet", ref], signal);
+    return true;
+  } catch (e) {
+    if (exitCode(e) === 1) return false;
+    throw e;
+  }
+}
+
+// uncommittedFiles は worktree の未コミットの変更を、git status --porcelain の行で返す。
+// エージェントの git add や commit とぶつからないよう、index のロックを取らせない(取ると index の更新時刻を書き直す)。
+export async function uncommittedFiles(worktree: fspath.Abs, signal?: AbortSignal): Promise<string[]> {
+  const status = await run(["--no-optional-locks", "-C", worktree.toString(), "status", "--porcelain"], signal);
+  return status.split("\n").filter((line) => line !== "");
+}
+
+// countUnpushed は rev のコミットのうち、origin のどこにも無いものを数える。
+function countUnpushed(dir: fspath.Abs, rev: string, signal?: AbortSignal): Promise<number> {
+  return revListCount(dir, [rev, "--not", `--remotes=${remote}`], signal);
+}
+
+// revListCount は revs が指すコミットを数える。
+export async function revListCount(dir: fspath.Abs, revs: readonly string[], signal?: AbortSignal): Promise<number> {
+  const count = await run(["-C", dir.toString(), "rev-list", "--count", ...revs], signal);
+  const s = trimSpace(count);
+  // Go の strconv.Atoi と同じく、符号と数字だけを受け付ける
+  if (!/^[+-]?[0-9]+$/.test(s)) {
+    throw new Error(
+      `git rev-list --count: unexpected output ${quote(count)}: strconv.Atoi: parsing ${quote(s)}: invalid syntax`,
+    );
+  }
+  return Number.parseInt(s, 10);
+}
+
+// localBranchExists はローカルにブランチがあるかを返す(origin は見ない)。
+function localBranchExists(repoDir: fspath.Abs, b: branch.Name, signal?: AbortSignal): Promise<boolean> {
+  return showRef(repoDir, `refs/heads/${b.toString()}`, signal);
+}

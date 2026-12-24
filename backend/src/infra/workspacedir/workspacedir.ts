@@ -1,0 +1,252 @@
+// ワークスペースのディレクトリ(<ワークスペースの置き場所>/<名前>)を扱う infra(Go の internal/infra/workspacedir に当たる)。
+import type { Dirent } from "node:fs";
+import { lstat, mkdir, readdir, realpath, rm, rmdir, stat, unlink } from "node:fs/promises";
+import path from "node:path";
+import type * as appsettings from "../../app/settings/dirs";
+import type * as apptask from "../../app/task/service";
+import type * as appworkspace from "../../app/workspace/service";
+import { ConflictError } from "../../domain/errors";
+import * as fspath from "../../domain/fspath/fspath";
+import * as repo from "../../domain/repo/repo";
+import { compare } from "../../domain/strings";
+import * as workspace from "../../domain/workspace/workspace";
+import { message } from "../proc/proc";
+
+// Dirs は、引数で渡す置き場所の直下をワークスペースとして扱う。
+export class Dirs implements appsettings.Dirs, appworkspace.Dirs, apptask.Dirs {
+  // scan は root 直下の各ディレクトリをワークスペースとして返す。root が無ければ空。
+  // 中のシンボリックリンクの実パスが、repoRoots のどれかの実パスの下にあれば、そのリポジトリを repos に入れる。
+  // .git(ディレクトリでもファイルでも)を持つディレクトリはリポジトリなので、ワークスペースにしない。
+  // 無い置き場所は飛ばす。中を読めないディレクトリは、ログに残して飛ばす(1 つのために起動を止めない)。
+  async scan(root: fspath.Abs, repoRoots: readonly fspath.Abs[], signal?: AbortSignal): Promise<workspace.Workspace[]> {
+    signal?.throwIfAborted();
+    const workspaces: workspace.Workspace[] = [];
+    let entries: Dirent[];
+    try {
+      entries = await readDir(root.toString());
+    } catch (e) {
+      if (notExist(e)) return workspaces;
+      throw wrap("read workspaces root", e);
+    }
+    const reals: string[] = [];
+    for (const r of repoRoots) {
+      signal?.throwIfAborted();
+      try {
+        reals.push(await realpath(r.toString()));
+      } catch (e) {
+        if (notExist(e)) continue;
+        throw wrap(`resolve repo root ${r.toString()}`, e);
+      }
+    }
+    for (const e of entries) {
+      signal?.throwIfAborted();
+      if (!e.isDirectory()) continue;
+      let name: workspace.Name;
+      try {
+        name = workspace.newName(e.name);
+      } catch {
+        continue;
+      }
+      const dir = root.join(e.name);
+      if (await lstatOk(path.join(dir.toString(), ".git"))) continue;
+      let repos: repo.Path[];
+      try {
+        repos = await scanRepos(dir, reals, signal);
+      } catch (err) {
+        if (signal?.aborted) throw signal.reason;
+        console.warn("ワークスペースのディレクトリを読めないので飛ばします", { dir: dir.toString(), err: message(err) });
+        continue;
+      }
+      workspaces.push(workspace.open(name, dir, repos));
+    }
+    return workspaces;
+  }
+
+  // create は root の下にワークスペースのディレクトリを作る。すでにあれば ConflictError を投げる。
+  async create(root: fspath.Abs, name: workspace.Name, signal?: AbortSignal): Promise<fspath.Abs> {
+    signal?.throwIfAborted();
+    try {
+      await mkdir(root.toString(), { recursive: true, mode: 0o750 });
+    } catch (e) {
+      throw wrap("create workspaces root", e);
+    }
+    signal?.throwIfAborted();
+    const dir = root.join(name.toString());
+    try {
+      await mkdir(dir.toString(), { mode: 0o750 });
+    } catch (e) {
+      if (code(e) === "EEXIST") {
+        throw new ConflictError(`同じ名前のワークスペースのディレクトリがすでにあります: ${dir.toString()}`);
+      }
+      throw wrap("create workspace dir", e);
+    }
+    return dir;
+  }
+
+  async exists(dir: fspath.Abs, signal?: AbortSignal): Promise<boolean> {
+    signal?.throwIfAborted();
+    try {
+      await stat(dir.toString());
+      return true;
+    } catch (e) {
+      if (notExist(e)) return false;
+      throw wrap(`stat ${dir.toString()}`, e);
+    }
+  }
+
+  async removeAll(dir: fspath.Abs, signal?: AbortSignal): Promise<void> {
+    signal?.throwIfAborted();
+    try {
+      // Go の os.RemoveAll と同じく、無くてもエラーにせず、リンクはたどらずにリンクだけを消す
+      await rm(dir.toString(), { recursive: true, force: true });
+    } catch (e) {
+      throw wrap(`remove ${dir.toString()}`, e);
+    }
+  }
+
+  // removeIfOnlyLinks は dir の中が、シンボリックリンクと空の tasks/ だけのときに dir を消して true を返す。
+  // ふつうのファイルや中身のある tasks/ などがあれば、何も消さずに false を返す。dir が無ければ true。
+  // リンクはリンクだけを消し、行き先はたどらない。dir そのものがリンクなら、中を見ずに false を返す。
+  async removeIfOnlyLinks(dir: fspath.Abs, signal?: AbortSignal): Promise<boolean> {
+    signal?.throwIfAborted();
+    try {
+      if ((await lstat(dir.toString())).isSymbolicLink()) return false;
+    } catch (e) {
+      if (notExist(e)) return true;
+      throw wrap(`lstat ${dir.toString()}`, e);
+    }
+    let entries: Dirent[];
+    try {
+      entries = await readDir(dir.toString());
+    } catch (e) {
+      throw wrap(`read ${dir.toString()}`, e);
+    }
+    // 先に全部を調べ、消してよいと分かってから消す。
+    const toRemove: string[] = [];
+    for (const e of entries) {
+      signal?.throwIfAborted();
+      const p = path.join(dir.toString(), e.name);
+      let info: Awaited<ReturnType<typeof lstat>>;
+      try {
+        info = await lstat(p);
+      } catch (err) {
+        throw wrap(`lstat ${p}`, err);
+      }
+      // Windows ではジャンクションもリンクとして扱う(Go 1.23 以降はリンクとみなさない)。消すのはリンク自身だけで、行き先はたどらない。
+      if (info.isSymbolicLink()) {
+        toRemove.push(p);
+      } else if (info.isDirectory() && e.name === "tasks") {
+        let inner: Dirent[];
+        try {
+          inner = await readDir(p);
+        } catch (err) {
+          throw wrap(`read ${p}`, err);
+        }
+        if (inner.length > 0) return false;
+        toRemove.push(p);
+      } else {
+        return false;
+      }
+    }
+    toRemove.push(dir.toString());
+    signal?.throwIfAborted();
+    for (const p of toRemove) {
+      try {
+        await remove(p);
+      } catch (e) {
+        throw wrap(`remove ${p}`, e);
+      }
+    }
+    return true;
+  }
+
+  // ensureDir は dir を無ければ作る。作れないときは、理由を画面に出せるよう ConflictError で包む。
+  async ensureDir(dir: fspath.Abs, signal?: AbortSignal): Promise<void> {
+    signal?.throwIfAborted();
+    try {
+      await mkdir(dir.toString(), { recursive: true, mode: 0o750 });
+    } catch (e) {
+      throw new ConflictError(`ディレクトリを作れません: ${message(e)}`, { cause: e });
+    }
+  }
+}
+
+async function scanRepos(dir: fspath.Abs, repoRoots: readonly string[], signal?: AbortSignal): Promise<repo.Path[]> {
+  let entries: Dirent[];
+  try {
+    entries = await readDir(dir.toString());
+  } catch (e) {
+    throw wrap(`read workspace ${dir.toString()}`, e);
+  }
+  const repos: repo.Path[] = [];
+  for (const e of entries) {
+    signal?.throwIfAborted();
+    // Windows ではジャンクションもリンクとして扱う(Go 1.23 以降はリンクとみなさない)。
+    if (!e.isSymbolicLink()) continue;
+    let realPath: string;
+    try {
+      realPath = await realpath(path.join(dir.toString(), e.name));
+    } catch {
+      continue; // リンク切れは無視する
+    }
+    if (!repoRoots.some((root) => under(root, realPath))) continue;
+    try {
+      repos.push(repo.newPath(realPath));
+    } catch {
+      // リポジトリのパスにできないものは入れない
+    }
+  }
+  return repos;
+}
+
+// under は p が root そのものではなく、root の下にあるかを返す。
+function under(root: string, p: string): boolean {
+  const r = fspath.newAbs(root).rel(fspath.newAbs(p));
+  return r.ok && r.value !== "." && r.value !== ".." && !r.value.startsWith(".." + path.sep);
+}
+
+// Go の os.ReadDir と同じく、名前の順に並べて返す。
+async function readDir(dir: string): Promise<Dirent[]> {
+  const entries = await readdir(dir, { withFileTypes: true });
+  return entries.sort((a, b) => compare(a.name, b.name));
+}
+
+// Go の os.Remove。ファイルとリンクは unlink、空のディレクトリは rmdir で消す。
+async function remove(p: string): Promise<void> {
+  try {
+    await unlink(p);
+    return;
+  } catch (e) {
+    try {
+      await rmdir(p);
+      return;
+    } catch (e1) {
+      // Go と同じく、ディレクトリでなかったときは unlink の失敗を返す
+      throw code(e1) === "ENOTDIR" ? e : e1;
+    }
+  }
+}
+
+// Go の os.Lstat が成功するか。
+async function lstatOk(p: string): Promise<boolean> {
+  try {
+    await lstat(p);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function code(e: unknown): unknown {
+  return (e as { code?: unknown } | undefined)?.code;
+}
+
+// Go の errors.Is(err, fs.ErrNotExist)。
+function notExist(e: unknown): boolean {
+  return code(e) === "ENOENT";
+}
+
+// Go の fmt.Errorf("前置き: %w", err)。
+function wrap(prefix: string, e: unknown): Error {
+  return new Error(`${prefix}: ${message(e)}`, { cause: e });
+}

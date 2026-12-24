@@ -1,0 +1,75 @@
+[
+  {
+    "number": 12,
+    "url": "https://github.com/example/app/pull/12",
+    "title": "fix: ログインできない不具合を直す",
+    "state": "OPEN",
+    "isDraft": false,
+    "reviewDecision": "REVIEW_REQUIRED",
+    "isCrossRepository": false,
+    "createdAt": "2026-12-22T14:48:00Z",
+    "statusCheckRollup": [
+      {
+        "__typename": "CheckRun",
+        "completedAt": "2026-12-22T14:50:00Z",
+        "conclusion": "SUCCESS",
+        "detailsUrl": "https://github.com/example/app/actions/runs/1/job/1",
+        "name": "lint",
+        "startedAt": "2026-12-22T14:48:50Z",
+        "status": "COMPLETED",
+        "workflowName": "CI"
+      },
+      {
+        "__typename": "CheckRun",
+        "completedAt": "0001-01-01T00:00:00Z",
+        "conclusion": "",
+        "detailsUrl": "https://github.com/example/app/actions/runs/1/job/2",
+        "name": "test",
+        "startedAt": "2026-12-22T14:48:50Z",
+        "status": "IN_PROGRESS",
+        "workflowName": "CI"
+      }
+    ]
+  },
+  {
+    "number": 11,
+    "url": "https://github.com/example/app/pull/11",
+    "title": "wip: ログイン画面を作り直す",
+    "state": "OPEN",
+    "isDraft": true,
+    "reviewDecision": "",
+    "isCrossRepository": false,
+    "createdAt": "2026-12-21T09:00:00Z",
+    "statusCheckRollup": [
+      {
+        "__typename": "StatusContext",
+        "context": "ci/build",
+        "startedAt": "2026-12-21T09:01:00Z",
+        "state": "FAILURE",
+        "targetUrl": "https://ci.example.com/builds/1"
+      }
+    ]
+  },
+  {
+    "number": 9,
+    "url": "https://github.com/example/app/pull/9",
+    "title": "fix: ログインの文言を直す",
+    "state": "MERGED",
+    "isDraft": false,
+    "reviewDecision": "APPROVED",
+    "isCrossRepository": false,
+    "createdAt": "2026-12-20T09:00:00Z",
+    "statusCheckRollup": null
+  },
+  {
+    "number": 10,
+    "url": "https://github.com/example/app/pull/10",
+    "title": "fork からの同じ名前のブランチ",
+    "state": "OPEN",
+    "isDraft": false,
+    "reviewDecision": "",
+    "isCrossRepository": true,
+    "createdAt": "2026-12-21T10:00:00Z",
+    "statusCheckRollup": []
+  }
+]

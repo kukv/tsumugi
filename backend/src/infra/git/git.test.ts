@@ -1,0 +1,517 @@
+import { describe, expect, test } from "bun:test";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { NotFoundError } from "../../domain/errors";
+import * as fspath from "../../domain/fspath/fspath";
+import { trimSpace } from "../../domain/strings";
+import { Git, run } from "./git";
+import { commitFile, gitT, hasGit, isolate, name, newOriginAndClone, setup, tempDir, timeout } from "./helpers.test";
+
+setup();
+
+const it = test.skipIf(!hasGit);
+
+function ghReturning(s: string) {
+  return async () => s;
+}
+
+// テストが投げた値を返す。
+async function rejection(p: Promise<unknown>): Promise<unknown> {
+  return p.then(
+    () => {
+      throw new Error("投げなかった");
+    },
+    (e: unknown) => e,
+  );
+}
+
+describe("TestDefaultBranchFromSymbolicRef", () => {
+  it(
+    "DefaultBranchFromSymbolicRef",
+    async () => {
+      const { clone } = await newOriginAndClone();
+      const g = new Git(async () => {
+        throw new Error("gh を呼んではいけない");
+      });
+      expect((await g.defaultBranch(clone)).toString()).toBe("main");
+    },
+    timeout,
+  );
+});
+
+describe("TestDefaultBranchFallsBackToGh", () => {
+  it(
+    "DefaultBranchFallsBackToGh",
+    async () => {
+      const { clone } = await newOriginAndClone();
+      await gitT(clone.toString(), "remote", "set-head", "origin", "-d");
+      const g = new Git(ghReturning("trunk\n"));
+      expect((await g.defaultBranch(clone)).toString()).toBe("trunk");
+    },
+    timeout,
+  );
+});
+
+describe("TestDefaultBranchNone", () => {
+  it(
+    "DefaultBranchNone",
+    async () => {
+      const { clone } = await newOriginAndClone();
+      await gitT(clone.toString(), "remote", "set-head", "origin", "-d");
+      const noGh = new Git(async () => {
+        throw new Error("gh がない");
+      });
+      const e = await rejection(noGh.defaultBranch(clone));
+      expect(e).toBeInstanceOf(NotFoundError);
+      expect((e as Error).message).toBe(`見つかりません: default branch of ${clone.toString()}: gh がない`);
+
+      // gh が空のとき
+      expect(await rejection(new Git(ghReturning("")).defaultBranch(clone))).toBeInstanceOf(NotFoundError);
+    },
+    timeout,
+  );
+});
+
+describe("TestBranchExists", () => {
+  const cases: [string, boolean][] = [
+    ["local-only", true],
+    ["remote-only", true],
+    ["main", true],
+    ["nope", false],
+  ];
+  for (const [b, want] of cases) {
+    it(
+      `"${b}"`,
+      async () => {
+        const { clone } = await newOriginAndClone();
+        await gitT(clone.toString(), "branch", "local-only");
+        await gitT(clone.toString(), "push", "origin", "main:remote-only");
+        expect(await new Git().branchExists(clone, name(b))).toBe(want);
+      },
+      timeout,
+    );
+  }
+});
+
+describe("TestRemoteBranches", () => {
+  it(
+    "RemoteBranches",
+    async () => {
+      const { clone } = await newOriginAndClone();
+      await gitT(clone.toString(), "push", "origin", "main:feat/a");
+      const got = await new Git().remoteBranches(clone);
+      expect(got.map((b) => b.toString())).toEqual(["feat/a", "main"]);
+    },
+    timeout,
+  );
+});
+
+describe("TestWorktreeAddAndSwitch", () => {
+  it(
+    "WorktreeAddAndSwitch",
+    async () => {
+      const { clone } = await newOriginAndClone();
+      const g = new Git();
+      const wt = fspath.newAbs(path.join(tempDir(), "wt"));
+      await g.addDetachedWorktree(clone, wt, name("main"));
+      // detached のはず
+      expect(await gitT(wt.toString(), "branch", "--show-current")).toBe("");
+      await g.switchCreate(wt, name("feat/x"));
+      expect(await gitT(wt.toString(), "branch", "--show-current")).toBe("feat/x");
+      // 本体のブランチは変わらない
+      expect(await gitT(clone.toString(), "branch", "--show-current")).toBe("main");
+    },
+    timeout,
+  );
+});
+
+describe("TestDetachThenDeleteBranch", () => {
+  it(
+    "DetachThenDeleteBranch",
+    async () => {
+      const { clone } = await newOriginAndClone();
+      const g = new Git();
+      const wt = fspath.newAbs(path.join(tempDir(), "wt"));
+      await g.addDetachedWorktree(clone, wt, name("main"));
+      await g.switchCreate(wt, name("feat/x"));
+
+      // 作ったばかりのブランチから、origin/<base> の detached に戻す
+      await g.detach(wt, name("main"));
+      expect(await gitT(wt.toString(), "branch", "--show-current")).toBe("");
+      expect(await gitT(wt.toString(), "rev-parse", "HEAD")).toBe(
+        await gitT(clone.toString(), "rev-parse", "origin/main"),
+      );
+      // どの worktree も使っていないので消せ、同じ名前でもう一度作れる
+      expect(await g.deleteBranchIfMerged(clone, name("feat/x"), name("main"))).toBe(true);
+      await g.switchCreate(wt, name("feat/x"));
+    },
+    timeout,
+  );
+});
+
+const dirtyFiles: Record<string, string> = { README: "書きかけ", "new.txt": "新しい" };
+
+// dirtyDetachedWorktree は、追跡中の README を書き換え、新しいファイル new.txt を置いた detached の worktree を返す。
+async function dirtyDetachedWorktree(g: Git, clone: fspath.Abs): Promise<fspath.Abs> {
+  const wt = fspath.newAbs(path.join(tempDir(), "wt"));
+  await g.addDetachedWorktree(clone, wt, name("main"));
+  for (const [f, body] of Object.entries(dirtyFiles)) {
+    writeFileSync(path.join(wt.toString(), f), body, { mode: 0o644 });
+  }
+  return wt;
+}
+
+// requireUncommittedKept は dirtyDetachedWorktree が書いた変更が、どちらも残っていることを確かめる。
+function requireUncommittedKept(wt: fspath.Abs): void {
+  for (const [f, want] of Object.entries(dirtyFiles)) {
+    expect(readFileSync(path.join(wt.toString(), f), "utf8")).toBe(want);
+  }
+}
+
+// ブランチを切る前にシェルで編集していても、その変更を持ったままブランチに移る。
+describe("TestSwitchCreateKeepsUncommitted", () => {
+  it(
+    "SwitchCreateKeepsUncommitted",
+    async () => {
+      const { clone } = await newOriginAndClone();
+      const g = new Git();
+      const wt = await dirtyDetachedWorktree(g, clone);
+
+      await g.switchCreate(wt, name("align-url"));
+      requireUncommittedKept(wt);
+      expect(await gitT(wt.toString(), "symbolic-ref", "HEAD")).toBe("refs/heads/align-url");
+    },
+    timeout,
+  );
+});
+
+// ブランチを切ったあとの保存に失敗して取り消すとき、HEAD も中身も動かさず、同じ名前でやり直せる。
+describe("TestUndoSwitchCreateKeepsWork", () => {
+  const cases: [string, boolean][] = [
+    ["origin/<base> はそのまま", false],
+    ["origin/<base> が進み、未コミットの変更とぶつかる", true],
+  ];
+  for (const [title, moveBase] of cases) {
+    it(
+      title,
+      async () => {
+        const { clone } = await newOriginAndClone();
+        const g = new Git();
+        const wt = await dirtyDetachedWorktree(g, clone);
+        const br = name("align-url");
+        await commitFile(wt.toString(), "committed.txt");
+        if (moveBase) {
+          writeFileSync(path.join(clone.toString(), "README"), "origin の変更", { mode: 0o644 });
+          await gitT(clone.toString(), "commit", "-am", "move");
+          await gitT(clone.toString(), "push", "origin", "main");
+        }
+        const commit = await gitT(wt.toString(), "rev-parse", "HEAD");
+        const status = await gitT(wt.toString(), "status", "--porcelain");
+        await g.switchCreate(wt, br);
+
+        await g.undoSwitchCreate(wt, br);
+        expect(await gitT(wt.toString(), "rev-parse", "HEAD")).toBe(commit);
+        // detached のはず
+        expect(await gitT(wt.toString(), "branch", "--show-current")).toBe("");
+        expect(await gitT(wt.toString(), "status", "--porcelain")).toBe(status);
+        requireUncommittedKept(wt);
+        // コミットしたファイルが消えていない
+        expect(existsSync(path.join(wt.toString(), "committed.txt"))).toBe(true);
+        expect(await g.branchExists(clone, br)).toBe(false);
+        // 作り直せる
+        await g.switchCreate(wt, br);
+      },
+      timeout,
+    );
+  }
+});
+
+// worktree が思っているブランチにいなければ、何も変えない。
+describe("TestUndoSwitchCreateOnOtherBranch", () => {
+  it(
+    "UndoSwitchCreateOnOtherBranch",
+    async () => {
+      const { clone } = await newOriginAndClone();
+      const g = new Git();
+      const wt = await dirtyDetachedWorktree(g, clone);
+      const br = name("align-url");
+      const other = name("other");
+      await gitT(clone.toString(), "branch", br.toString());
+
+      // detached なので投げる
+      expect(await rejection(g.undoSwitchCreate(wt, br))).toBeInstanceOf(Error);
+      await g.switchCreate(wt, other);
+      // 別のブランチにいるので投げる
+      const e = await rejection(g.undoSwitchCreate(wt, br));
+      expect((e as Error).message).toBe(
+        `${wt.toString()} は align-url ではなく refs/heads/other にいるため、取り消せません`,
+      );
+      expect(await gitT(wt.toString(), "branch", "--show-current")).toBe(other.toString());
+      // align-url を消していない
+      expect(await g.branchExists(clone, br)).toBe(true);
+    },
+    timeout,
+  );
+});
+
+describe("TestDirtiness", () => {
+  it(
+    "Dirtiness",
+    async () => {
+      const { clone } = await newOriginAndClone();
+      const g = new Git();
+      const wt = fspath.newAbs(path.join(tempDir(), "wt"));
+      await g.addDetachedWorktree(clone, wt, name("main"));
+      await g.switchCreate(wt, name("feat/x"));
+      // 最初は clean のはず
+      expect((await g.dirtiness(wt)).isClean()).toBe(true);
+
+      writeFileSync(path.join(wt.toString(), "new.txt"), "x", { mode: 0o644 });
+      let d = await g.dirtiness(wt);
+      expect([d.uncommitted.length, d.unpushed]).toEqual([1, 0]);
+
+      await gitT(wt.toString(), "add", "new.txt");
+      await gitT(wt.toString(), "commit", "-m", "new");
+      d = await g.dirtiness(wt);
+      expect([d.uncommitted.length, d.unpushed]).toEqual([0, 1]);
+
+      await gitT(wt.toString(), "push", "origin", "feat/x");
+      expect((await g.dirtiness(wt)).isClean()).toBe(true);
+    },
+    timeout,
+  );
+});
+
+// ブランチを切る前にコミットしてしまっても、閉じるときに気づけるよう数える。
+describe("TestDirtinessCountsDetachedCommits", () => {
+  it(
+    "DirtinessCountsDetachedCommits",
+    async () => {
+      const { clone } = await newOriginAndClone();
+      const g = new Git();
+      const wt = fspath.newAbs(path.join(tempDir(), "wt"));
+      await g.addDetachedWorktree(clone, wt, name("main"));
+      expect((await g.dirtiness(wt)).isClean()).toBe(true);
+      await commitFile(wt.toString(), "extra");
+      const d = await g.dirtiness(wt);
+      expect([d.uncommitted.length, d.unpushed]).toEqual([0, 1]);
+    },
+    timeout,
+  );
+});
+
+describe("TestDeleteBranchIfMerged", () => {
+  it(
+    "DeleteBranchIfMerged",
+    async () => {
+      const { clone } = await newOriginAndClone();
+      const g = new Git();
+
+      await gitT(clone.toString(), "branch", "merged");
+      expect(await g.deleteBranchIfMerged(clone, name("merged"), name("main"))).toBe(true);
+      // 消えている
+      expect(await g.branchExists(clone, name("merged"))).toBe(false);
+
+      await gitT(clone.toString(), "switch", "-c", "unmerged");
+      await commitFile(clone.toString(), "extra");
+      await gitT(clone.toString(), "switch", "main");
+      expect(await g.deleteBranchIfMerged(clone, name("unmerged"), name("main"))).toBe(false);
+      // 残っている
+      expect(await g.branchExists(clone, name("unmerged"))).toBe(true);
+    },
+    timeout,
+  );
+});
+
+describe("TestRemoveWorktree", () => {
+  it(
+    "RemoveWorktree",
+    async () => {
+      const { clone } = await newOriginAndClone();
+      const g = new Git();
+      const wt = fspath.newAbs(path.join(tempDir(), "wt"));
+      await g.addDetachedWorktree(clone, wt, name("main"));
+      writeFileSync(path.join(wt.toString(), "dirty"), "x", { mode: 0o644 });
+      await gitT(wt.toString(), "add", "dirty");
+      // force なしで未コミットがあるので消せない
+      const e = await rejection(g.removeWorktree(clone, wt, false));
+      expect((e as Error).message).toStartWith(
+        `git -C ${clone.toString()} worktree remove ${wt.toString()}: exit status `,
+      );
+      await g.removeWorktree(clone, wt, true);
+      expect(existsSync(wt.toString())).toBe(false);
+    },
+    timeout,
+  );
+});
+
+describe("TestDeleteBranchIfMergedIgnoresSameNamedTag", () => {
+  it(
+    "DeleteBranchIfMergedIgnoresSameNamedTag",
+    async () => {
+      const { clone } = await newOriginAndClone();
+      const g = new Git();
+      await gitT(clone.toString(), "tag", "feat"); // origin/main と同じ位置のタグ
+      await gitT(clone.toString(), "switch", "-c", "feat");
+      await commitFile(clone.toString(), "extra");
+      await gitT(clone.toString(), "switch", "main");
+      expect(await g.deleteBranchIfMerged(clone, name("feat"), name("main"))).toBe(false);
+      // ブランチが消えていない
+      expect(await gitT(clone.toString(), "rev-parse", "--verify", "refs/heads/feat")).not.toBe("");
+    },
+    timeout,
+  );
+});
+
+describe("TestDeleteBranchIfMergedKeepsBase", () => {
+  it(
+    "DeleteBranchIfMergedKeepsBase",
+    async () => {
+      const { clone } = await newOriginAndClone();
+      const g = new Git();
+      await gitT(clone.toString(), "switch", "-c", "other");
+      expect(await g.deleteBranchIfMerged(clone, name("main"), name("main"))).toBe(false);
+      // base が消えていない
+      expect(await g.branchExists(clone, name("main"))).toBe(true);
+    },
+    timeout,
+  );
+});
+
+// worktreeOnBranchThenRemoveDir は feat/x の worktree を作り、コミットを 1 つ積んでから worktree のディレクトリを消す。
+async function worktreeOnBranchThenRemoveDir(clone: fspath.Abs): Promise<fspath.Abs> {
+  const g = new Git();
+  const wt = fspath.newAbs(path.join(tempDir(), "wt"));
+  await g.addDetachedWorktree(clone, wt, name("main"));
+  await g.switchCreate(wt, name("feat/x"));
+  await commitFile(wt.toString(), "new.txt");
+  rmSync(wt.toString(), { recursive: true, force: true });
+  return wt;
+}
+
+describe("TestBranchDirtinessWithoutWorktree", () => {
+  it(
+    "BranchDirtinessWithoutWorktree",
+    async () => {
+      const { clone } = await newOriginAndClone();
+      const g = new Git();
+      await worktreeOnBranchThenRemoveDir(clone);
+
+      // worktree が無くても未 push を数えるはず
+      const d = await g.branchDirtiness(clone, name("feat/x"));
+      expect(d.uncommitted).toEqual([]);
+      expect(d.unpushed).toBe(1);
+
+      await gitT(clone.toString(), "push", "origin", "feat/x");
+      expect((await g.branchDirtiness(clone, name("feat/x"))).isClean()).toBe(true);
+
+      // ブランチが無ければ 0
+      expect((await g.branchDirtiness(clone, name("nope"))).isClean()).toBe(true);
+    },
+    timeout,
+  );
+});
+
+describe("TestPruneWorktreesThenDeleteBranch", () => {
+  it(
+    "PruneWorktreesThenDeleteBranch",
+    async () => {
+      const { clone } = await newOriginAndClone();
+      const g = new Git();
+      await worktreeOnBranchThenRemoveDir(clone);
+      await gitT(clone.toString(), "push", "origin", "feat/x:main");
+      await gitT(clone.toString(), "fetch", "origin");
+
+      await g.pruneWorktrees(clone);
+      // 登録が残っていると branch -D は断られる
+      expect(await g.deleteBranchIfMerged(clone, name("feat/x"), name("main"))).toBe(true);
+    },
+    timeout,
+  );
+});
+
+describe("TestDeleteBranchIfMergedMissingBranch", () => {
+  it(
+    "DeleteBranchIfMergedMissingBranch",
+    async () => {
+      const { clone } = await newOriginAndClone();
+      // 前の Close がブランチを消したあとで失敗し、やり直したとき。消し済みとして扱う
+      expect(await new Git().deleteBranchIfMerged(clone, name("gone"), name("main"))).toBe(false);
+    },
+    timeout,
+  );
+});
+
+// git_unix_test.go
+describe("TestRunSucceedsWhenChildHoldsOutput", () => {
+  test.skipIf(!hasGit || process.platform === "win32")(
+    "RunSucceedsWhenChildHoldsOutput",
+    async () => {
+      isolate();
+      const pidFile = path.join(tempDir(), "pid");
+      try {
+        // git は 0 で終わるが、子(ssh の ControlPersist のようなもの)が出力を持ったまま残る。
+        // 子は長く残し、WaitDelay(2s)との差を大きくとって、負荷が高くても揺れないようにする
+        const start = Date.now();
+        const out = await run(["-c", `alias.hold=!sleep 60 & echo $! > '${pidFile}'; echo ok`, "hold"]);
+        expect(trimSpace(out)).toBe("ok");
+        // 子が出力を閉じるまで待っていない
+        expect(Date.now() - start).toBeLessThan(30_000);
+      } finally {
+        if (existsSync(pidFile)) {
+          const pid = Number.parseInt(readFileSync(pidFile, "utf8"), 10);
+          if (pid > 0) {
+            try {
+              process.kill(pid, "SIGKILL");
+            } catch {
+              // もう終わっている
+            }
+          }
+        }
+      }
+    },
+    timeout,
+  );
+});
+
+// Go に無いテスト。パスに空白・日本語・' があっても、引数をシェルに通さないので同じに動く。
+describe("Review Focus", () => {
+  it(
+    "空白と日本語を含むディレクトリのリポで worktree を作ってブランチを切れる",
+    async () => {
+      const root = path.join(tempDir(), "作業 dir");
+      const { clone } = await newOriginAndClone(root, "app");
+      const g = new Git();
+      const wt = fspath.newAbs(path.join(root, "it's 作業ツリー"));
+      await g.addDetachedWorktree(clone, wt, name("main"));
+      await g.switchCreate(wt, name("feat/x"));
+      expect(await gitT(wt.toString(), "branch", "--show-current")).toBe("feat/x");
+      expect((await g.dirtiness(wt)).isClean()).toBe(true);
+
+      writeFileSync(path.join(wt.toString(), "メモ.txt"), "x", { mode: 0o644 });
+      const d = await g.dirtiness(wt);
+      expect([d.uncommitted.length, d.unpushed]).toEqual([1, 0]);
+    },
+    timeout,
+  );
+
+  it(
+    "取り消すと、gh に聞かずに取り消しのエラーで終わる",
+    async () => {
+      const { clone } = await newOriginAndClone();
+      let called = false;
+      const g = new Git(async () => {
+        called = true;
+        throw new Error("gh を呼んではいけない");
+      });
+      const ac = new AbortController();
+      ac.abort();
+      const e = await rejection(g.defaultBranch(clone, ac.signal));
+      expect(e).not.toBeInstanceOf(NotFoundError);
+      expect((e as DOMException).name).toBe("AbortError");
+      expect(((await rejection(g.fetch(clone, ac.signal))) as DOMException).name).toBe("AbortError");
+      expect(called).toBe(false);
+    },
+    timeout,
+  );
+});

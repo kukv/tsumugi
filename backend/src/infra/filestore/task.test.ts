@@ -1,0 +1,259 @@
+import { describe, expect, test } from "bun:test";
+import { readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import * as agent from "../../domain/agent/agent";
+import * as branch from "../../domain/branch/branch";
+import { NotFoundError } from "../../domain/errors";
+import * as task from "../../domain/task/task";
+import * as fspathtest from "../../fspathtest/fspathtest";
+import {
+  abs,
+  branchName,
+  jsonPaths,
+  newOrchestratedTask,
+  newTask,
+  open,
+  sessionID,
+  setSession,
+  setup,
+  taskName,
+  tempDir,
+} from "./helpers.test";
+
+setup();
+
+// Go の testdata/state-solo-mvp.json は version 1(移行で読む形)。TS は移行を持たないので、
+// 同じ前段の形(役割もタスクのブランチも無い)のまま version 2 にしたものを読む。
+function soloMVP(): string {
+  return jsonPaths(readFileSync(path.join(import.meta.dir, "testdata", "state-solo-mvp.json"), "utf8"));
+}
+
+describe("TestLoadSoloMVPState", () => {
+  test("LoadSoloMVPState", async () => {
+    const dir = tempDir();
+    writeFileSync(path.join(dir, "state.json"), soloMVP(), { mode: 0o600 });
+    const list = await open(abs(dir)).tasks().list();
+    expect(list.length).toBe(1);
+    const got = list[0] as task.Task;
+    expect(got.isSolo()).toBe(true);
+    expect(got.agents.length).toBe(1);
+    expect(got.agents[0]?.role).toBe(agent.roleAgent);
+    expect(got.orchestrator.ok).toBe(false);
+    expect(got.checkouts.length).toBe(0);
+  });
+});
+
+describe("TestPromoteSoloMVPStateRoundTrip", () => {
+  test("PromoteSoloMVPStateRoundTrip", async () => {
+    const dir = abs(tempDir());
+    writeFileSync(path.join(dir.toString(), "state.json"), soloMVP(), { mode: 0o600 });
+    const list = await open(dir).tasks().list();
+    expect(list.length).toBe(1);
+    const solo = list[0] as task.Task;
+    const o = agent.newOrchestrator(agent.newID(), solo.dir).withSession(sessionID("sess-o"));
+    const want = solo.promote(o, []);
+    await open(dir).tasks().save(want);
+
+    const got = await open(dir).tasks().find(solo.id);
+    expect(got.isOrchestrated()).toBe(true);
+    expect(got.isOrchestrator(o.id)).toBe(true);
+    expect(got.checkouts).toEqual(want.checkouts);
+    expect(got.checkouts.length).toBe(1);
+    expect(got.checkouts[0]?.worktree).toEqual((solo.agents[0] as agent.Agent).worktree);
+    const byOrch = await open(dir).tasks().findByAgent(o.id);
+    expect(byOrch.id).toEqual(solo.id);
+  });
+});
+
+describe("TestSaveOrchestratedRoundTrip", () => {
+  test("SaveOrchestratedRoundTrip", async () => {
+    const dir = abs(tempDir());
+    const want = newOrchestratedTask();
+    await open(dir).tasks().save(want);
+    const got = await open(dir).tasks().find(want.id);
+    expect(got).toEqual(want);
+    const o = got.orchestratorIfAny();
+    expect(o.ok).toBe(true);
+    const sid = o.ok ? o.value.session() : { ok: false as const };
+    expect(sid.ok && sid.value.toString()).toBe("sess-o");
+  });
+});
+
+describe("TestFindByAgentFindsOrchestrator", () => {
+  test("FindByAgentFindsOrchestrator", async () => {
+    const s = open(abs(tempDir()));
+    await s.tasks().save(newTask());
+    const want = newOrchestratedTask();
+    await s.tasks().save(want);
+    const o = want.orchestratorIfAny();
+    if (!o.ok) throw new Error("オーケストレーターがいない");
+    const got = await s.tasks().findByAgent(o.value.id);
+    expect(got.id).toEqual(want.id);
+  });
+});
+
+describe("TestUpdateIsAtomic", () => {
+  test("UpdateIsAtomic", async () => {
+    const dir = abs(tempDir());
+    const s = open(dir);
+    const tk = newOrchestratedTask();
+    await s.tasks().save(tk);
+    const n = 50;
+    const o = tk.orchestratorIfAny();
+    if (!o.ok) throw new Error("オーケストレーターがいない");
+    const members = [o.value.id, (tk.agents[0] as agent.Agent).id];
+    // Go の goroutine 2 本に当たる。それぞれが順に update を待ち、2 本は並んで進む。
+    await Promise.all(
+      members.map(async (id) => {
+        for (let i = 0; i < n; i++) {
+          const sid = agent.newSessionID(`${id.toString()}-${i}`);
+          await s.tasks().update(tk.id, (cur) => setSession(cur, id, sid));
+        }
+      }),
+    );
+    const got = await open(dir).tasks().find(tk.id);
+    for (const id of members) {
+      const a = got.agent(id);
+      const sid = a.session();
+      expect(sid.ok && sid.value.toString()).toBe(`${id.toString()}-${n - 1}`);
+    }
+  });
+});
+
+describe("TestUpdateErrorWritesNothing", () => {
+  test("UpdateErrorWritesNothing", async () => {
+    const dir = tempDir();
+    const s = open(abs(dir));
+    const tk = newOrchestratedTask();
+    await s.tasks().save(tk);
+    const p = path.join(dir, "state.json");
+    const before = readFileSync(p);
+    const boom = new Error("boom");
+    await expect(
+      s.tasks().update(tk.id, (cur) => {
+        // Go は cur のエージェントを消してから失敗する。TS の Task は書き換えられないので、消した写しを作ってから投げる
+        cur.with({ agents: [] });
+        throw boom;
+      }),
+    ).rejects.toBe(boom);
+    const after = readFileSync(p);
+    expect(after.equals(before)).toBe(true);
+    expect(await s.tasks().find(tk.id)).toEqual(tk);
+  });
+});
+
+describe("TestUpdateMissingIsNotFound", () => {
+  test("UpdateMissingIsNotFound", async () => {
+    const s = open(abs(tempDir()));
+    const id = task.newID();
+    const err = s.tasks().update(id, () => {
+      throw new Error("無いタスクで fn が呼ばれた");
+    });
+    await expect(err).rejects.toBeInstanceOf(NotFoundError);
+    await expect(err).rejects.toThrow(`見つかりません: task ${id.toString()}`);
+  });
+});
+
+describe("TestTaskTitleRoundTrip", () => {
+  test("TaskTitleRoundTrip", async () => {
+    const dir = tempDir();
+    const s = open(abs(dir));
+    const untitled = newTask();
+    await s.tasks().save(untitled);
+    const b = readFileSync(path.join(dir, "state.json"), "utf8");
+    expect(b).not.toContain(`"title"`);
+    // title の無い行(今までのファイル)は「付けていない」になる
+    let got = await open(abs(dir)).tasks().find(untitled.id);
+    expect(got.title.isZero()).toBe(true);
+
+    const title = task.newTitle("ログインの修正");
+    await s.tasks().save(untitled.rename(title));
+    got = await open(abs(dir)).tasks().find(untitled.id);
+    expect(got.title).toEqual(title);
+  });
+});
+
+describe("TestTaskBranchRoundTrip", () => {
+  test("TaskBranchRoundTrip", async () => {
+    const repo = open(abs(tempDir())).tasks();
+    const undecided = newOrchestratedTask().with({ agents: [], branch: branch.zeroName });
+    const decided = newOrchestratedTask().with({ branch: branchName("align-url") });
+    for (const want of [undecided, decided]) {
+      await repo.save(want);
+      const got = await repo.find(want.id);
+      expect(got.branch).toEqual(want.branch);
+    }
+  });
+});
+
+describe("TestLegacyTaskBranch", () => {
+  // branch を持たない前の版のオーケストレーターのタスク(Go は version 1。TS は移行を持たないので version 2 で読む)
+  const orchestrated = (agents: string) =>
+    jsonPaths(
+      `{"version":2,"tasks":[{"id":"019b4a10-0000-7000-8000-000000000001","workspace":"alpha","name":"fix/login",` +
+        `"dir":"/ws/alpha/tasks/fix-login","mode":"orchestrated",` +
+        `"orchestrator":{"id":"019b4a10-0000-7000-8000-000000000003","role":"orchestrator","name":"orchestrator","worktree":"/ws/alpha/tasks/fix-login"},` +
+        `"agents":[${agents}]}]}`,
+    );
+  const worker =
+    `{"id":"019b4a10-0000-7000-8000-000000000002","name":"app","repo":"/ghq/github.com/example/app","repoDir":"/ghq/github.com/example/app",` +
+    `"worktree":"/ws/alpha/tasks/fix-login/app","branch":"fix/login-2","base":"main"}`;
+  const tests: [string, () => string, string][] = [
+    ["ソロ", soloMVP, "fix/login"],
+    ["エージェントがいればタスク名", () => orchestrated(worker), "fix/login"],
+    ["エージェントがいなければ決まっていない", () => orchestrated(""), ""],
+  ];
+  for (const [name, state, want] of tests) {
+    test(name, async () => {
+      const dir = tempDir();
+      writeFileSync(path.join(dir, "state.json"), state(), { mode: 0o600 });
+      const tasks = await open(abs(dir)).tasks().list();
+      expect(tasks.length).toBe(1);
+      expect(tasks[0]?.branch.toString()).toBe(want);
+    });
+  }
+});
+
+// 前の版は "/" だけを "-" にしたディレクトリを作っていた。名前から組み直さず、保存した場所を使う。
+describe("TestTaskDirIsReadAsStored", () => {
+  test("TaskDirIsReadAsStored", async () => {
+    const dir = abs(tempDir());
+    const tk = newTask().with({ name: taskName("fix/#12"), dir: fspathtest.abs("/w/main/tasks/fix-#12") });
+    await open(dir).tasks().save(tk);
+    const got = await open(dir).tasks().find(tk.id);
+    expect(got.dir).toEqual(tk.dir);
+  });
+});
+
+describe("TestAgentWithoutBranchRoundTrip", () => {
+  test("AgentWithoutBranchRoundTrip", async () => {
+    const dir = abs(tempDir());
+    const base = newTask();
+    const want = base.with({
+      agents: [(base.agents[0] as agent.Agent).with({ branch: branch.zeroName })],
+      branch: branch.zeroName,
+    });
+    await open(dir).tasks().save(want);
+    expect(await open(dir).tasks().find(want.id)).toEqual(want);
+  });
+});
+
+describe("TestLegacyInTerminalAgentLoadsAsStopped", () => {
+  test("LegacyInTerminalAgentLoadsAsStopped", async () => {
+    // 前の版が "inTerminal": true を書いたエージェントが残っていても、読めてセッション ID が残る(再開できる)
+    const dir = abs(tempDir());
+    const body = jsonPaths(
+      `{"version":2,"tasks":[{"id":"019b4a10-0000-7000-8000-000000000001","workspace":"alpha","name":"fix/login","branch":"fix/login",` +
+        `"dir":"/ws/alpha/tasks/fix-login","mode":"solo",` +
+        `"agents":[{"id":"019b4a10-0000-7000-8000-000000000002","name":"app","repo":"/ghq/github.com/example/app","repoDir":"/ghq/github.com/example/app",` +
+        `"worktree":"/ws/alpha/tasks/fix-login/app","branch":"fix/login","base":"main","sessionId":"sess-a","inTerminal":true}]}]}`,
+    );
+    writeFileSync(dir.join("state.json").toString(), body, { mode: 0o600 });
+    const taskID = task.parseID("019b4a10-0000-7000-8000-000000000001");
+    const agentID = agent.parseID("019b4a10-0000-7000-8000-000000000002");
+
+    const got = await open(dir).tasks().find(taskID);
+    const sid = got.agent(agentID).session();
+    expect(sid.ok && sid.value.toString()).toBe("sess-a");
+  });
+});
