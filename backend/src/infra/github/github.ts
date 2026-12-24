@@ -6,7 +6,7 @@ import type * as fspath from "../../domain/fspath/fspath";
 import * as outcome from "../../domain/outcome/outcome";
 import { trimSpace } from "../../domain/strings";
 import * as proc from "../proc/proc";
-import { exitStatus, message, withTimeout } from "../proc/proc";
+import { errorName, exitStatus, message, withTimeout } from "../proc/proc";
 import * as remoteImpl from "./remote";
 
 // timeout は gh を待つ上限。
@@ -111,14 +111,10 @@ async function ghRun(args: readonly string[], signal?: AbortSignal): Promise<str
       // 起動できなかった。標準エラーは無いので、起動の失敗の文を理由にする
       throw new ConflictError(`GitHub とやり取りできませんでした: ${message(e)}`, { cause: e });
     }
-    if (nameOf(ctx.reason) !== "TimeoutError") throw e;
+    if (errorName(ctx.reason) !== "TimeoutError") throw e;
     reason = "時間内に返事がありませんでした（タイムアウト）";
   }
   throw new ConflictError(`GitHub とやり取りできませんでした: ${reason}`);
-}
-
-function nameOf(e: unknown): string {
-  return e instanceof Error || e instanceof DOMException ? e.name : "";
 }
 
 // PrRow は gh pr list --json の 1 件(Go の prRow)。

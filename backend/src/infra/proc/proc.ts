@@ -137,6 +137,7 @@ function mergeEnv(extra: Readonly<Record<string, string>>): Record<string, strin
 // 探すのは .exe だけで、.cmd と .bat は起動しない。作業ディレクトリは探さない(Go の ErrDot と同じく、
 // 利用者のリポの中に置かれた gh.exe などを起動しないため)。PATH の相対のディレクトリも見ない。
 // cmd に区切り(\ / :)があれば、探さずにそのまま使う。拡張子があれば .exe を足さない。
+// 調べられない項目(ファイルを指す、権限が無い、名前に使えない文字があるなど)は、Go と同じく飛ばして次を見る。
 function lookPath(cmd: string, env: Readonly<Record<string, string>>): string {
   if (/[\\/:]/.test(cmd)) return cmd;
   const name = path.win32.extname(cmd) === "" ? `${cmd}.exe` : cmd;
@@ -145,7 +146,11 @@ function lookPath(cmd: string, env: Readonly<Record<string, string>>): string {
   for (const dir of dirs) {
     if (!fspath.isAbs(dir, path.win32)) continue;
     const file = path.win32.join(dir, name);
-    if (statSync(file, { throwIfNoEntry: false })?.isFile()) return file;
+    try {
+      if (statSync(file).isFile()) return file;
+    } catch {
+      // 次の項目を見る
+    }
   }
   throw new Error(`exec: ${quote(cmd)}: executable file not found in %PATH%`);
 }
@@ -161,6 +166,11 @@ export function withTimeout(signal: AbortSignal | undefined, ms: number): AbortS
 // Go の exec.ExitError の文。シグナルで止まったとき(code が -1)はシグナルの名前が分からないので、終了コードのまま書く。
 export function exitStatus(code: number): string {
   return `exit status ${code}`;
+}
+
+// エラーの name(取り消しの "AbortError"、時間切れの "TimeoutError" など)。Error でも DOMException でもなければ空。
+export function errorName(e: unknown): string {
+  return e instanceof Error || e instanceof DOMException ? e.name : "";
 }
 
 // Go の err.Error()。Error でない値はそのまま文字列にする。

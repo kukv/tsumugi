@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { copyFileSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { run } from "./proc";
@@ -168,7 +168,8 @@ describe("run", () => {
           }, 5000),
         ).toBe(true);
       } finally {
-        if (alive(pid)) process.kill(pid);
+        // pid が 0 や NaN(子が pid を書く前に落ちた)なら送らない。process.kill(0) は自分のプロセスグループに送る
+        if (pid > 0 && alive(pid)) process.kill(pid);
       }
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -187,6 +188,29 @@ describe("run", () => {
         const got = await run("tsumugi-probe", script('process.stdout.write("ok")'), {
           cwd: dir,
           env: { PATH: `${dir};${process.env["PATH"] ?? ""}` },
+        });
+        expect(got).toEqual({ code: 0, stdout: "ok", stderr: "" });
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
+
+  test.skipIf(process.platform !== "win32")(
+    "Windows では PATH の調べられない項目(ファイル・名前に使えない文字・長すぎる名前)を飛ばし、そのあとの .exe を見つける",
+    async () => {
+      const dir = tempDir();
+      try {
+        const bin = path.join(dir, "bin");
+        mkdirSync(bin);
+        copyFileSync(node, path.join(bin, "tsumugi-probe.exe"));
+        // ディレクトリでなくファイルを指す項目、Windows の名前に使えない文字を含む項目、名前の長さの上限(255)を超える項目
+        const file = path.join(dir, "not-a-dir");
+        writeFileSync(file, "");
+        const bad = path.join(dir, "bad<>|");
+        const long = path.join(dir, "x".repeat(300));
+        const got = await run("tsumugi-probe", script('process.stdout.write("ok")'), {
+          env: { PATH: `${file};${bad};${long};${bin}` },
         });
         expect(got).toEqual({ code: 0, stdout: "ok", stderr: "" });
       } finally {

@@ -3,7 +3,7 @@
 // Windows のアプリは利用者の環境変数をそのまま引き継ぐので、取り込むものが無い(importEnv は何もしない)。
 import { trimSpace } from "../../domain/strings";
 import * as proc from "../proc/proc";
-import { exitStatus, message, withTimeout } from "../proc/proc";
+import { errorName, exitStatus, message, withTimeout } from "../proc/proc";
 
 const marker = "__TSUMUGI_ENV__";
 
@@ -22,7 +22,7 @@ export async function loginShellEnv(shell: string, signal?: AbortSignal): Promis
     r = await proc.run(shell, ["-l", "-i", "-c", `printf '${marker}'; env -0`], { signal: ctx });
   } catch (e) {
     if (ctx.aborted) {
-      if (nameOf(ctx.reason) !== "TimeoutError") throw e;
+      if (errorName(ctx.reason) !== "TimeoutError") throw e;
       throw new Error(`login shell ${shell}: timed out after ${loginShellTimeout / 1000}s`, { cause: e });
     }
     throw new Error(`login shell ${shell}: ${message(e)}: `, { cause: e });
@@ -36,10 +36,6 @@ export async function loginShellEnv(shell: string, signal?: AbortSignal): Promis
     .slice(at + marker.length)
     .split("\0")
     .filter((entry) => entry.indexOf("=") > 0);
-}
-
-function nameOf(e: unknown): string {
-  return e instanceof Error || e instanceof DOMException ? e.name : "";
 }
 
 // importEnv は $SHELL(空なら /bin/zsh)の環境変数を、このプロセスの環境変数に取り込む(Go の Import)。
