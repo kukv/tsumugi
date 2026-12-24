@@ -4,6 +4,7 @@ import path from "node:path";
 import type { SpawnOptions } from "@anthropic-ai/claude-agent-sdk";
 import type { Process, StartOptions } from "../../../app/session/cli";
 import * as command from "../../../domain/command/command";
+import { toLower } from "../../../domain/strings";
 import * as timeline from "../../../domain/timeline/timeline";
 import { spawnGroup } from "../../proc/proc";
 import { cleanup as cleanupGuard, scope, tempDir as guardTempDir } from "../helpers.test";
@@ -185,7 +186,10 @@ describe("TestProcessWithFakeCLI", () => {
     const so: SpawnOptions = f.last().spawnOptions;
     expect(so.cwd).toBe(o.cwd.toString());
     expect(so.env["TSUMUGI_FAKE"]).toBe("env-ok");
-    expect(so.env["PATH"]).toBe(process.env["PATH"]);
+    // Windows では名前の大文字と小文字を区別しないので、PATH は元の書き方(Path など)のまま渡る
+    const pathKeys = Object.keys(so.env).filter((k) => (onWindows ? toLower(k) === "path" : k === "PATH"));
+    expect(pathKeys.length).toBe(1);
+    expect(so.env[pathKeys[0] ?? ""]).toBe(process.env["PATH"]);
 
     await p.stop(5000);
     const rest: timeline.Event[] = [];

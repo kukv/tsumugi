@@ -165,6 +165,10 @@ const echoTool: ToolSpec = {
   handle: async () => ({ text: "ok", isError: false }),
 };
 
+// SDK が断ったあと、Windows の SDK は stdin を閉じてから 5 秒待って claude を SIGKILL で止める(POSIX はすぐ SIGTERM)。
+// bun の既定の 5 秒では足りないので、Windows では長く待つ。
+const refusedTimeout = onWindows ? 15_000 : 5_000;
+
 describe("ガードのフックと道具の配線", () => {
   test("エージェント(範囲が有る)には PreToolUse のガードを onFailure: block で付ける", async () => {
     const wt = guardTempDir();
@@ -202,8 +206,9 @@ describe("ガードのフックと道具の配線", () => {
     const errs = evs.filter((ev) => timeline.isError(ev.kind));
     expect(errs.length).toBe(1);
     expect(errs[0]?.text).toContain("does not honor onFailure");
-    expect(f.last().signalCode).toBe("SIGTERM");
-  });
+    // Windows の SDK は SIGTERM を送らず、5 秒待ってから SIGKILL で止める
+    expect(f.last().signalCode).toBe(onWindows ? "SIGKILL" : "SIGTERM");
+  }, refusedTimeout);
 
   test("SDK が断ったあと、SIGTERM を受けた claude が 143 で終わっても、理由を error に出す", async () => {
     const wt = guardTempDir();
@@ -216,7 +221,7 @@ describe("ガードのフックと道具の配線", () => {
     expect(errs.length).toBe(1);
     expect(errs[0]?.text).toContain("does not honor onFailure");
     expect(f.last().exitCode).toBe(143);
-  });
+  }, refusedTimeout);
 
   test("prepare を通らずに start しても、エージェントには EnterWorktree と ExitWorktree を禁じる", async () => {
     const wt = guardTempDir();

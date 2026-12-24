@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import type { GuardScope } from "../../app/session/cli";
 import * as fspath from "../../domain/fspath/fspath";
+import { run } from "../proc/proc";
 import { checkTool, detached, resolveRealPath } from "./guard";
 import {
   cannotSymlink,
@@ -105,7 +106,10 @@ describe("TestResolveRealPathRootRelativeLink", () => {
   test.skipIf(process.platform !== "win32" || cannotSymlink)("ResolveRealPathRootRelativeLink", async () => {
     const root = tempDir();
     // \ を指すリンクは、リンクのある場所ではなく、今のドライブの根を指す
-    symlink("\\", path.join(root, "rootlink"), "dir");
+    // node と bun の symlink は \ を作業ディレクトリのドライブ(CI では D:)の絶対パスに直して書くので、
+    // Go の os.Symlink と同じく \ のまま書くよう、cmd の mklink /D で作る
+    const made = await run("cmd", ["/c", "mklink", "/D", path.join(root, "rootlink"), "\\"]);
+    expect(made.code).toBe(0);
     const got = await resolveRealPath(path.join(root, "rootlink", "Windows", "x"));
     const vol = path.win32.parse(root).root.replace(/\\$/, "");
     expect(got).toBe(vol + "\\Windows\\x");

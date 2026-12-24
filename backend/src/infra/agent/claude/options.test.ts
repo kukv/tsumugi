@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { CanUseTool } from "@anthropic-ai/claude-agent-sdk";
 import type { StartOptions } from "../../../app/session/cli";
 import * as agent from "../../../domain/agent/agent";
+import { toLower } from "../../../domain/strings";
 import * as fspathtest from "../../../fspathtest/fspathtest";
 import { type SdkParts, sdkOptions } from "./options";
 
@@ -75,7 +76,11 @@ describe("TestArgsWithRestrictions", () => {
 describe("sdkOptions", () => {
   test("env はこのプロセスの環境変数に足す", () => {
     const got = sdkOptions({ ...opts(), env: ["WS_X=1", "PATH=/override", "B=a=b"] }, parts());
-    expect(got.env).toEqual({ ...process.env, WS_X: "1", PATH: "/override", B: "a=b" });
+    // Windows では名前の大文字と小文字を区別しないので、元の Path などは落ち、上書きの PATH だけが残る
+    const base = Object.fromEntries(
+      Object.entries(process.env).filter(([k]) => !(process.platform === "win32" && toLower(k) === "path")),
+    );
+    expect(got.env).toEqual({ ...base, WS_X: "1", PATH: "/override", B: "a=b" });
   });
 
   test("差し込む部品はそのまま入れる", () => {
