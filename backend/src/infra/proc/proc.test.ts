@@ -499,6 +499,29 @@ describe("Review Focus 3", () => {
     }
   }, 15000);
 
+  // 段階 7: 片づけが上限に当たったら、すぐ終えるので同期で止める。子も孫も SIGTERM を無視しても残らない
+  test.skipIf(process.platform === "win32")("killSync はグループごと止める", async () => {
+    const dir = tempDir();
+    try {
+      const pidFile = path.join(dir, "pids");
+      const p = spawnGroup(node, parentScript(pidFile, { ignoreTerm: true, parentIgnoreTerm: true }), { env: process.env });
+      const [child, grandchild] = await pids(pidFile, 2);
+      try {
+        const done = exited(p);
+        p.killSync();
+        expect(p.killed).toBe(true);
+        expect((await done).signal).toBe("SIGKILL");
+        expect(await waitFor(() => !alive(child ?? 0) && !alive(grandchild ?? 0), 5000)).toBe(true);
+        // 終わったあとに呼んでも投げない
+        expect(() => p.killSync()).not.toThrow();
+      } finally {
+        for (const pid of [child, grandchild]) if (pid !== undefined && pid > 0 && alive(pid)) process.kill(pid, "SIGKILL");
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 15000);
+
   // Go の unixGroup.end: 子が終わったあと残った孫に SIGTERM → 1 秒 → SIGKILL。exit を知らせるのは片づけのあと
   test.skipIf(process.platform === "win32")("子が先に終わると、SIGTERM を無視する孫も 1 秒の猶予のあと SIGKILL で止め、それから exit を知らせる", async () => {
     const dir = tempDir();

@@ -165,6 +165,8 @@ export class Process implements SessionProcess {
   private interruptCount = 0;
   private readonly responseList: Response[] = [];
   private stopCount = 0;
+  private stopGate: Promise<void> | undefined;
+  private killCount = 0;
 
   constructor(watch: Watch) {
     this.watch = watch;
@@ -243,10 +245,28 @@ export class Process implements SessionProcess {
     this.watch.notify();
   }
 
-  // stop は本物と同じく、止めたあとに events を閉じる。
+  // holdStop は以後の stop を、返した関数が呼ばれるまで待たせる(止めるのが詰まったときを確かめるテストのため。Go に無い)。
+  holdStop(): () => void {
+    const { promise, resolve } = Promise.withResolvers<void>();
+    this.stopGate = promise;
+    return () => {
+      this.stopGate = undefined;
+      resolve();
+    };
+  }
+
+  // stop は本物と同じく、止めたあとに events を閉じる。holdStop で待たされているあいだは閉じない。
   async stop(): Promise<void> {
     this.stopCount++;
+    this.watch.notify();
+    if (this.stopGate !== undefined) await this.stopGate;
     this.close();
+    this.watch.notify();
+  }
+
+  // kill は呼ばれた回数を数えるだけ。本物と違い、events は閉じない(止めたあとの Manager の動きは見ない)。
+  kill(): void {
+    this.killCount++;
     this.watch.notify();
   }
 
@@ -268,6 +288,11 @@ export class Process implements SessionProcess {
   // stops は stop が呼ばれた回数を返す。
   stops(): number {
     return this.stopCount;
+  }
+
+  // kills は kill が呼ばれた回数を返す。
+  kills(): number {
+    return this.killCount;
   }
 }
 

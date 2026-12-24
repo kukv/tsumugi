@@ -453,6 +453,48 @@ describe("TestStopAll", () => {
   });
 });
 
+// Go に無いテスト(段階 7): 片づけが上限に当たったときは op が詰まっている前提なので、killAll は op も mu も取らずに止める。
+describe("killAll", () => {
+  test("killAll は op が詰まっていても動いているプロセスをすべて kill する", async () => {
+    const e = newEnv("");
+    const other = newTask("relaydesk", "");
+    await e.store.save(other);
+    const otherID = other.agents[0]!.id;
+    await send(e, "a");
+    const p1 = e.cli.last();
+    await e.m.send(otherID, "b");
+    const p2 = e.cli.last();
+
+    // p1 の op を、終わらない stop で塞ぐ
+    const release = p1.holdStop();
+    const stopping = e.m.stop(e.id);
+    await e.watch.until("p1 の stop", () => p1.stops() === 1);
+
+    e.m.killAll();
+    expect(p1.kills()).toBe(1);
+    expect(p2.kills()).toBe(1);
+
+    release();
+    await stopping;
+  });
+
+  test("killAll は起動していないエージェントでは何もしない", async () => {
+    const e = newEnv("");
+    // 一度も起動していない(状態を読むと Entry だけができる)
+    expect(agent.isStopped(e.m.status(e.id))).toBe(true);
+    expect(() => e.m.killAll()).not.toThrow();
+    expect(e.cli.starts()).toHaveLength(0);
+
+    // 起動して止めたあと(proc が外れたあと)も何もしない
+    await send(e, "a");
+    const p = e.cli.last();
+    await e.m.stop(e.id);
+    await waitStatus(e, agent.statusStopped);
+    e.m.killAll();
+    expect(p.kills()).toBe(0);
+  });
+});
+
 // オーケストレーターの会話は buildOrchestrator で組む: 利用者がエージェントに書いた文の写しは出ない。
 describe("TestTimelineOfOrchestrator", () => {
   test("TimelineOfOrchestrator", async () => {

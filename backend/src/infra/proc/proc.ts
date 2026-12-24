@@ -1,5 +1,5 @@
 // 外のコマンド(git・gh・ghq・ログインシェル・claude)を起動する(Go の os/exec に当たる)。infra はこれだけを通してコマンドを流す。
-import { type ChildProcess, spawn } from "node:child_process";
+import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { statSync } from "node:fs";
 import path from "node:path";
@@ -281,6 +281,25 @@ export class GroupProcess {
     }
     this.#killed = true;
     return true;
+  }
+
+  // killSync は kill と同じく子孫ごと止めるが、Windows でも送り終えてから戻る(片づけが上限に当たったときに使う)。
+  // 上限に当たったあとはすぐ quit に進むので、kill の非同期の taskkill は流れ切らない。
+  // POSIX はグループに SIGKILL を送る。Windows は taskkill /T /F を同期で流す。起動していない・もう終わったときは何もしない。投げない。
+  killSync(): void {
+    const pid = this.#child.pid;
+    if (pid === undefined || this.#child.exitCode !== null || this.#child.signalCode !== null) return;
+    if (process.platform === "win32") {
+      const r = spawnSync("taskkill", ["/T", "/F", "/PID", String(pid)], { windowsHide: true, encoding: "utf8" });
+      if (r.error !== undefined) {
+        console.warn("taskkill を起動できません", { pid, err: message(r.error) });
+        return;
+      }
+      if (r.status !== 0) console.warn("taskkill で claude を止められません", { pid, err: r.stderr });
+    } else if (!signalGroup(pid, "SIGKILL")) {
+      return;
+    }
+    this.#killed = true;
   }
 
   on(event: "exit", listener: ExitListener): this;

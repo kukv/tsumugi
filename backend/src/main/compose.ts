@@ -208,6 +208,7 @@ export async function compose(host: Host, sys: System): Promise<Composed> {
     stopAll: () => sessions.stopAll(),
     closeWatcher: () => watcher.close(),
     disconnect: () => publisher.disconnect(),
+    killAll: () => sessions.killAll(),
   });
   return {
     handlers: handlers(service, errorMarshaler(settingsService), () => shutdown.started),
