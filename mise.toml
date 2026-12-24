@@ -6,6 +6,7 @@ node = "26.15.1"
 
 # Electrobun のビルドの道具。install.sh は ~/.zshrc を書き換えるので、mise で入れる。
 # 上げるときは https://hutch.blackboard.sh/hutch/releases/<version>/manifest.json から OS ごとの URL と sha256 を写す(Renovate では上がらない)
+# 上げるときは backend/hutch.config.ts の先頭の `@hutch` の行も合わせる
 [tools."http:hutch"]
 version = "0.31.0"
 bin_path = "bin"

@@ -26,6 +26,10 @@
 | `web-test` | 画面のテスト(`frontend/` で `npm test`) |
 | `web-lint` | 画面の ESLint(`frontend/` で `npm run lint`) |
 | `storybook` | Storybook を起動する |
+| `ts:dev` | TS 版を開発モードで起動する(先に画面を Electrobun 向けにビルドする) |
+| `ts:build` | TS 版をビルドする(出力先は `backend/build/`) |
+| `ts:test` | TS 版のバックエンドのテスト(`hutch test`) |
+| `ts:typecheck` | TS 版のバックエンドの型検査 |
 
 ## 絶対に守る原則
 
