@@ -1,0 +1,47 @@
+// OS ごとに変わる場所を決める(macOS と Windows。Go の internal/config に当たる)。
+// ディレクトリの名前は Go 版の tsumugi ではなく、アプリの識別子の dev.kukv.tsumugi にする(Go 版と場所をぶつけない)。
+import * as fspath from "../../domain/fspath/fspath";
+
+const dirName = "dev.kukv.tsumugi";
+
+// アプリの状態の置き場所を返す。macOS は ~/Library/Application Support/dev.kukv.tsumugi、Windows は %AppData%\dev.kukv.tsumugi。
+export function appSupportDir(): fspath.Abs {
+  if (process.platform === "win32") {
+    return under(userConfigDir(), "アプリの設定の置き場所が分かりません", dirName);
+  }
+  return underHome("Library", "Application Support", dirName);
+}
+
+// ログの置き場所を返す。macOS は ~/Library/Logs/dev.kukv.tsumugi、Windows は %LOCALAPPDATA%\dev.kukv.tsumugi\logs。
+export function logDir(): fspath.Abs {
+  if (process.platform === "win32") {
+    const dir = process.env["LOCALAPPDATA"] ?? "";
+    if (dir === "") {
+      throw new Error("環境変数 LOCALAPPDATA が空なので、ログの置き場所が分かりません");
+    }
+    return fspath.newAbs(dir).join(dirName, "logs");
+  }
+  return underHome("Library", "Logs", dirName);
+}
+
+function underHome(...elem: string[]): fspath.Abs {
+  return under(userHomeDir(), "ホームディレクトリが分かりません", ...elem);
+}
+
+// dir が分からなければ what を前に付けて投げ、分かれば絶対パスにして elem を連ねる。
+function under(dir: string | Error, what: string, ...elem: string[]): fspath.Abs {
+  if (dir instanceof Error) throw new Error(`${what}: ${dir.message}`, { cause: dir });
+  return fspath.newAbs(dir).join(...elem);
+}
+
+// Go の os.UserHomeDir(Windows 以外は $HOME を見るだけ。node の homedir のように passwd を引かない)。
+function userHomeDir(): string | Error {
+  const home = process.env["HOME"] ?? "";
+  return home === "" ? new Error("$HOME is not defined") : home;
+}
+
+// Go の os.UserConfigDir の Windows の分(%AppData% を見るだけ)。
+function userConfigDir(): string | Error {
+  const dir = process.env["APPDATA"] ?? "";
+  return dir === "" ? new Error("%AppData% is not defined") : dir;
+}

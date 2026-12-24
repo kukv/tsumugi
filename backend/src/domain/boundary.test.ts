@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { specifiers } from "../specifiers.test";
 
 // domain は domain の中だけを import する。例外は fspath が node:path を使うことだけ
 // (Go の path/filepath に当たる)。外に依存すると domain の規則が外の都合で変わるため。
@@ -8,25 +9,6 @@ const root = path.resolve(import.meta.dir);
 const allowedExternal: Record<string, readonly string[]> = {
   "node:path": ["fspath/fspath.ts"],
 };
-
-// import と export ... from の指す先を取り出す。複数行にまたがる import、
-// 副作用だけの import "x"、import("x")、require("x") も拾う。
-const specifierPatterns = [
-  /\b(?:import|export)\s[^"';]*?\bfrom\s*["']([^"']+)["']/g,
-  /\bimport\s*["']([^"']+)["']/g,
-  /\b(?:import|require)\s*\(\s*["']([^"']+)["']/g,
-];
-
-function specifiers(src: string): { spec: string; line: number }[] {
-  const found: { spec: string; line: number }[] = [];
-  for (const pattern of specifierPatterns) {
-    for (const m of src.matchAll(pattern)) {
-      const at = m.index + m[0].length;
-      found.push({ spec: m[1] ?? "", line: src.slice(0, at).split("\n").length });
-    }
-  }
-  return found;
-}
 
 function sources(dir: string): string[] {
   return readdirSync(dir, { recursive: true, encoding: "utf8" })
