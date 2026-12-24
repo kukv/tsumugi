@@ -12,6 +12,10 @@ export const guardMatcher = "Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell|M
 // ガードを掛ける出来事。PreSkillShellCommand は、スキルの本文の ! のシェルのコマンド(道具の呼び出しを通らない)。
 type GuardEvent = "PreToolUse" | "PreSkillShellCommand";
 
+// スキルの ! のシェルを動かす道具(SDK の PreSkillShellCommandHookInput の tool_name)。matcher を付けないので、
+// ほかの名前が来ても checkTool に渡さず拒否する(checkTool は知らない道具を通すため)。
+const skillShellTools: readonly string[] = ["Bash", "PowerShell"];
+
 function deny(event: GuardEvent, reason: string): HookJSONOutput {
   const d = { permissionDecision: "deny", permissionDecisionReason: reason } as const;
   return {
@@ -46,6 +50,9 @@ function guardHook(event: GuardEvent, scope: GuardScope): HookCallback {
       const toolName = rec["tool_name"];
       const cwd = rec["cwd"];
       if (rec["hook_event_name"] !== event || typeof toolName !== "string" || typeof cwd !== "string") {
+        return deny(event, reasonUnreadable);
+      }
+      if (event === "PreSkillShellCommand" && !skillShellTools.includes(toolName)) {
         return deny(event, reasonUnreadable);
       }
       const v = await checkTool(scope, toolName, rec["tool_input"], cwd, signal);

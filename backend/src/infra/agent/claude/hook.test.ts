@@ -325,6 +325,18 @@ describe("PreSkillShellCommand", () => {
     }
   });
 
+  test("Bash と PowerShell のほかの道具の名前は、害の無いコマンドでも拒否", async () => {
+    const wt = tempDir();
+    // 名前は大文字と小文字まで合っていなければならない(bash は Bash ではない)
+    for (const name of ["Agent", "Zsh", "bash", "Edit", "Monitor", ""]) {
+      for (const cmd of ["git switch main", "git status"]) {
+        expect(await callSkill(scope(wt), skill(name, { command: cmd }, wt))).toEqual(
+          denySkill("tsumugi: 道具の入力が読めません。"),
+        );
+      }
+    }
+  });
+
   test("PreToolUse のフックは PreSkillShellCommand の入力を拒否する", async () => {
     const wt = tempDir();
     expect(isDeny(await call(scope(wt), skill("Bash", { command: "git status" }, wt)))).toBe(true);
