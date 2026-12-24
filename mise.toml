@@ -4,6 +4,19 @@ node = "26.15.1"
 "github:gotestyourself/gotestsum" = "1.13.0"
 "go:github.com/wailsapp/wails/v3/cmd/wails3" = "3.1.0"
 
+# Electrobun のビルドの道具。install.sh は ~/.zshrc を書き換えるので、mise で入れる。
+# 上げるときは https://hutch.blackboard.sh/hutch/releases/<version>/manifest.json から OS ごとの URL と sha256 を写す(Renovate では上がらない)
+# 上げるときは backend/hutch.config.ts の先頭の `@hutch` の行も合わせる
+[tools."http:hutch"]
+version = "0.31.0"
+bin_path = "bin"
+strip_components = 1
+
+[tools."http:hutch".platforms]
+macos-arm64 = { url = "https://hutch.blackboard.sh/hutch/builds/647ba2d311c28b5d785cbb68aec56c62bd32e595/macos-arm64/hutch.tar.gz", checksum = "sha256:cbcd604b47290325f7e930d4244dffc3d52895424b8474cbd6902ed84fb6c067" }
+macos-x64 = { url = "https://hutch.blackboard.sh/hutch/builds/647ba2d311c28b5d785cbb68aec56c62bd32e595/macos-x64/hutch.tar.gz", checksum = "sha256:a29b831c5e0528d466b8317727429d982214ff73822d583ad5082e04a35a2d08" }
+windows-x64 = { url = "https://hutch.blackboard.sh/hutch/builds/647ba2d311c28b5d785cbb68aec56c62bd32e595/windows-x64/hutch.tar.gz", checksum = "sha256:15808c7fa6bd8fcad06c29613d29a38610deb16f70a7fc23cbad8e90c8d82abf" }
+
 # --- ローカル開発タスク(`mise run <name>`) ---
 
 [tasks.dev]
@@ -41,3 +54,19 @@ run = "cd frontend && npm run lint"
 [tasks.storybook]
 description = "Storybook を起動する"
 run = "cd frontend && npm run storybook"
+
+[tasks."ts:dev"]
+description = "TS 版を開発モードで起動する(画面を Electrobun 向けにビルドしてから)"
+run = ["cd frontend && npm run build:electrobun", "cd backend && hutch install && hutch run dev"]
+
+[tasks."ts:build"]
+description = "TS 版をビルドする(出力先は backend/build/)"
+run = ["cd frontend && npm run build:electrobun", "cd backend && hutch install && hutch run build"]
+
+[tasks."ts:test"]
+description = "TS 版のバックエンドのテストを流す"
+run = "cd backend && hutch install && hutch test"
+
+[tasks."ts:typecheck"]
+description = "TS 版のバックエンドの型を検査する"
+run = "cd backend && hutch install && hutch electrobun prepare && hutch run typecheck"

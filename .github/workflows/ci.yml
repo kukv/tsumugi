@@ -218,3 +218,53 @@ jobs:
 
       - name: Build Storybook
         run: npm run build-storybook
+
+  ts:
+    # TS 版(backend/)の型検査とテストとビルド。配る OS の両方で流す。
+    strategy:
+      # 片方の OS が落ちても、もう片方の結果は見る
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      # mise run は mise.toml の道具をすべて入れようとする。ここで使うのは hutch だけ
+      MISE_TASK_RUN_AUTO_INSTALL: "false"
+    steps:
+      # windows ジョブと同じく、CRLF で checkout させない
+      - name: Keep LF on checkout
+        if: runner.os == 'Windows'
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: "26.15.1"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          install_args: http:hutch
+
+      - name: Install
+        working-directory: frontend
+        run: npm ci
+
+      - name: Type check
+        run: mise run ts:typecheck
+
+      - name: Test
+        run: mise run ts:test
+
+      - name: Build
+        run: mise run ts:build
+
+      # hutch install がロックファイルを書き換えたら、コミットした版とずれている
+      - name: Lockfiles are unchanged
+        run: git diff --exit-code -- backend/package-lock.json frontend/package-lock.json
