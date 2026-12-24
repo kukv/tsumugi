@@ -1,0 +1,225 @@
+// claude を Agent SDK で起動する Adapter(Go の internal/infra/claude の Adapter。
+// prepare.go・prepare_windows.go・gitbash_windows.go・probe.go と process.go の Start に当たる)。
+import { realpathSync, statSync } from "node:fs";
+import path from "node:path";
+import type { Options } from "@anthropic-ai/claude-agent-sdk";
+import type { Adapter, Process, StartOptions } from "../../../app/session/cli";
+import type * as command from "../../../domain/command/command";
+import { ConflictError } from "../../../domain/errors";
+import type { Maybe } from "../../../domain/maybe";
+import { equalFold } from "../../../domain/strings";
+import { lookPath, mergeEnv, message, spawnGroup, withTimeout } from "../../proc/proc";
+import { guardHooks } from "./hook";
+import { envOf, sdkOptions } from "./options";
+import { ClaudeProcess, type Spawner } from "./process";
+import { mcpServer, serverName } from "./tools";
+import { requireMinVersion } from "./version";
+
+// claude に使わせる Git Bash の場所を渡す環境変数。
+const gitBashEnv = "CLAUDE_CODE_GIT_BASH_PATH";
+// Windows の claude の PowerShell の道具の名前。
+const powerShellTool = "PowerShell";
+// エージェントに使わせない道具。worktree を作ったり移ったりすると、ガードの範囲(担当の worktree)の外で動いてしまう。
+const worktreeTools = ["EnterWorktree", "ExitWorktree"];
+
+// 一覧を取るためだけに起動した claude を待つ上限(Go の main.go の probeTimeout)。
+const probeTimeout = 30_000;
+// 一覧を受け取ったあと、claude が自分から終わるのを待つ上限。過ぎたら止める(Go の probeStopTimeout)。
+const probeStopTimeout = 2000;
+
+const errNoGitBash =
+  "Git Bash が見つからないため、エージェントを起動しません。Git for Windows を入れるか、環境変数 CLAUDE_CODE_GIT_BASH_PATH に bash.exe の場所を設定してください。";
+
+// Git for Windows の既定の入れ先の bash.exe。
+const defaultGitBash = [String.raw`C:\Program Files\Git\bin\bash.exe`, String.raw`C:\Program Files (x86)\Git\bin\bash.exe`];
+
+// 既定の起動。claude を子孫ごと止められるように起動する(env は SDK が渡す環境変数の全部)。
+const defaultSpawn: Spawner = (o) => spawnGroup(o.command, o.args, { cwd: o.cwd, env: o.env, signal: o.signal });
+
+// ClaudeAdapter は claude を Agent SDK で動かす。bin は claude の実行ファイル(名前なら PATH から探す)。
+// spawn はテストで偽のプロセスに差し替える。
+export class ClaudeAdapter implements Adapter {
+  readonly #bin: string;
+  readonly #spawn: Spawner;
+
+  constructor(bin = "claude", spawn: Spawner = defaultSpawn) {
+    this.#bin = bin;
+    this.#spawn = spawn;
+  }
+
+  // prepare は OS ごとの指定を足す。エージェント(ガードの範囲が有る)なら worktree を動かす道具を禁じ、
+  // claude の版がフックの onFailure: "block" に対応しているかを確かめる(古いか読めなければ ConflictError)。
+  async prepare(opts: StartOptions, signal?: AbortSignal): Promise<StartOptions> {
+    if (signal?.aborted) throw signal.reason;
+    let o = platformOptions(opts);
+    if (!o.guard.ok) return o;
+    o = { ...o, disallowedTools: addMissing(o.disallowedTools, worktreeTools) };
+    await requireMinVersion(this.#bin, signal);
+    return o;
+  }
+
+  async start(opts: StartOptions, signal?: AbortSignal): Promise<Process> {
+    if (signal?.aborted) throw signal.reason;
+    const exe = this.#executable();
+    return new ClaudeProcess(
+      (parts) =>
+        sdkOptions(opts, {
+          ...parts,
+          pathToClaudeCodeExecutable: exe,
+          // ガードはエージェントに必ず付ける(範囲が無いオーケストレーターには付けない)
+          hooks: guardHooks(opts.guard),
+          ...(opts.tools.length > 0 ? { mcpServers: { [serverName]: mcpServer(opts.tools) } } : {}),
+        }),
+      this.#spawn,
+    );
+  }
+
+  // commands は claude を一覧を取るためだけに起動し、initialize の返事のコマンドの一覧を返して止める(Go の ProbeCommands)。
+  // モデルは呼ばない。返事の前に終わったか、待つ上限を過ぎたら ok が false。呼び出し元の取り消しは signal.reason で投げる。
+  async commands(opts: StartOptions, signal?: AbortSignal): Promise<Maybe<command.Command[]>> {
+    if (signal?.aborted) throw signal.reason;
+    // エージェントと同じく OS ごとの指定を足す(Windows では Git Bash の場所)
+    const o = platformOptions(opts);
+    const exe = this.#executable();
+    const p = new ClaudeProcess((parts) => probeOptions(o, { ...parts, pathToClaudeCodeExecutable: exe }), this.#spawn);
+    // 記録は使わないが、読まないと溜まり続けるので捨て続ける(stop で閉じる)
+    void (async () => {
+      for await (const _ of p.events()) {
+        // 捨てる
+      }
+    })();
+    const deadline = withTimeout(signal, probeTimeout);
+    try {
+      const got = await new Promise<Maybe<command.Command[]>>((resolve) => {
+        const onAbort = () => resolve({ ok: false });
+        deadline.addEventListener("abort", onAbort, { once: true });
+        void p.commands().then((c) => {
+          deadline.removeEventListener("abort", onAbort);
+          resolve(c);
+        });
+      });
+      if (signal?.aborted) throw signal.reason;
+      if (!got.ok) {
+        const why = deadline.aborted ? "claude からコマンドの一覧が届きません" : "claude がコマンドの一覧を返さずに終わりました";
+        console.warn("使えるコマンドの一覧を取れませんでした", { err: why });
+      }
+      return got;
+    } finally {
+      await p.stop(probeStopTimeout);
+    }
+  }
+
+  // executable は claude の実行ファイルの絶対パス(SDK の pathToClaudeCodeExecutable)。
+  // Windows の spawnGroup は見つからないと同期で投げるので、起動の前に探しておく。
+  #executable(): string {
+    try {
+      return lookPath(this.#bin);
+    } catch (e) {
+      throw new Error(`claude を起動できません: ${message(e)}`, { cause: e });
+    }
+  }
+}
+
+// probeOptions は一覧を取るためだけに起動するときの Options(Go の ProbeArgs)。
+// フック(SessionStart など)と MCP サーバーを読まず、セッションも残さない。スキルとコマンドの設定は普段どおり読む。
+// claude.ai のコネクタは MCP の設定の外から読まれるので、環境変数で別に止める。
+export function probeOptions(
+  opts: StartOptions,
+  parts: Pick<Options, "pathToClaudeCodeExecutable" | "spawnClaudeCodeProcess">,
+): Options {
+  return {
+    pathToClaudeCodeExecutable: parts.pathToClaudeCodeExecutable,
+    spawnClaudeCodeProcess: parts.spawnClaudeCodeProcess,
+    cwd: opts.cwd.toString(),
+    plugins: [{ type: "local", path: opts.pluginDir.toString() }],
+    settings: { disableAllHooks: true },
+    // Go と同じくコマンドラインで渡す(stdin で渡すには 2.1.327 以降が要る。最低の版は 2.1.295)
+    settingsDelivery: "argv",
+    strictMcpConfig: true,
+    persistSession: false,
+    env: mergeEnv({ ...envOf(opts.env), ENABLE_CLAUDEAI_MCP_SERVERS: "false" }),
+  };
+}
+
+// platformOptions は Windows では Git Bash を Claude Code と同じ順で探し、claude に渡す。見つからなければ ConflictError。
+// Windows 以外では何も足さない。
+function platformOptions(opts: StartOptions): StartOptions {
+  if (process.platform !== "win32") return opts;
+  const bash = findGitBash((k) => process.env[k] ?? "", lookPathReal, isFile);
+  return windowsOptions(opts, bash);
+}
+
+// windowsOptions は Windows の claude に、見つけた Git Bash を使わせ、PowerShell の道具を止める指定を足す。元の指定は変えない。
+export function windowsOptions(opts: StartOptions, bash: string): StartOptions {
+  return {
+    ...opts,
+    env: [...opts.env, `${gitBashEnv}=${bash}`, "CLAUDE_CODE_USE_POWERSHELL_TOOL=0"],
+    disallowedTools: addMissing(opts.disallowedTools, [powerShellTool]),
+  };
+}
+
+// addMissing は list に無いものだけを後ろに足した新しい配列を返す。
+function addMissing(list: readonly string[], add: readonly string[]): string[] {
+  const out = [...list];
+  for (const t of add) if (!out.includes(t)) out.push(t);
+  return out;
+}
+
+// findGitBash は Claude Code と同じ順で Git Bash を探す: 環境変数 CLAUDE_CODE_GIT_BASH_PATH(名前が bash か sh で、ファイルがあるときだけ)
+// → 既定の入れ先の 2 か所 → PATH の git のある Git の bin\bash.exe(git の場所から親へ 3 段まで上る。node_modules と .venv の下の git は使わない)。
+// lookPath はリンクを解いた実体の場所を返し、見つからなければ投げる。見つからなければ ConflictError。
+// パスは Windows の形として扱う(path.win32)。
+export function findGitBash(
+  getenv: (name: string) => string,
+  lookPathFn: (name: string) => string,
+  exists: (p: string) => boolean,
+): string {
+  const p = getenv(gitBashEnv);
+  if (p !== "" && isShellName(path.win32.basename(p)) && exists(p)) return p;
+  for (const d of defaultGitBash) {
+    if (exists(d)) return d;
+  }
+  let git = "";
+  try {
+    git = lookPathFn("git");
+  } catch {
+    // git も無い
+  }
+  if (git !== "" && !underToolDir(git)) {
+    let dir = path.win32.dirname(git);
+    // git のあるフォルダと、その親を 3 段まで
+    for (let i = 0; i < 4; i++) {
+      const bash = path.win32.join(dir, "bin", "bash.exe");
+      if (exists(bash)) return bash;
+      dir = path.win32.dirname(dir);
+    }
+  }
+  throw new ConflictError(errNoGitBash);
+}
+
+function isShellName(name: string): boolean {
+  return ["bash.exe", "sh.exe", "bash", "sh"].some((n) => equalFold(n, name));
+}
+
+// underToolDir は p が node_modules か .venv の下にあるか。そこの git は Git for Windows ではないので使わない。
+function underToolDir(p: string): boolean {
+  return p.split(/[\\/]/).some((e) => equalFold(e, "node_modules") || equalFold(e, ".venv"));
+}
+
+// lookPathReal は PATH から name を探し、リンクを解いた実体の場所を返す(解けなければ見つけた場所のまま)。
+function lookPathReal(name: string): string {
+  const p = lookPath(name);
+  try {
+    return realpathSync(p);
+  } catch {
+    return p;
+  }
+}
+
+function isFile(p: string): boolean {
+  try {
+    return !statSync(p).isDirectory();
+  } catch {
+    return false;
+  }
+}

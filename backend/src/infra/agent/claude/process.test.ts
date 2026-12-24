@@ -1,0 +1,475 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import type { SpawnOptions } from "@anthropic-ai/claude-agent-sdk";
+import type { Process, StartOptions } from "../../../app/session/cli";
+import * as command from "../../../domain/command/command";
+import * as timeline from "../../../domain/timeline/timeline";
+import { spawnGroup } from "../../proc/proc";
+import { cleanup as cleanupGuard, scope, tempDir as guardTempDir } from "../helpers.test";
+import { ClaudeAdapter } from "./adapter";
+import { type FakeOptions, type FakeProcess, fakeSpawner } from "./fake.test";
+import { count, drain, removeTemps, sleep, startOpts, until, waitFor } from "./testutil.test";
+
+const onWindows = process.platform === "win32";
+
+// 偽の claude の場所。偽のプロセスを起動するときは使わないが、SDK は無いと起動の前に投げる。
+const fakeBin = path.join(path.parse(process.cwd()).root, "tsumugi-fake", "claude");
+
+// 実プロセスのテストで、テストが落ちても子と孫が残らないよう止める pid。
+const leftovers: number[] = [];
+
+afterEach(() => {
+  for (const pid of leftovers.splice(0)) {
+    try {
+      process.kill(pid, "SIGKILL");
+    } catch {
+      // もういない
+    }
+  }
+  removeTemps();
+  cleanupGuard();
+});
+
+const procs: Process[] = [];
+afterEach(async () => {
+  for (const p of procs.splice(0)) await p.stop(1000);
+});
+
+// 偽のプロセスで起動する(Go の startFake)。
+async function startFake(fake: FakeOptions = {}, o: StartOptions = startOpts()) {
+  const f = fakeSpawner(fake);
+  const p = await new ClaudeAdapter(fakeBin, f.spawn).start(o);
+  procs.push(p);
+  return { p, f, o };
+}
+
+// 起動した偽のプロセスが initialize を受け取るまで待つ。
+async function started(f: ReturnType<typeof fakeSpawner>): Promise<FakeProcess> {
+  await waitFor(() => f.procs.length > 0, 5000);
+  const fp = f.last();
+  await fp.waitLine((l) => l["type"] === "control_request" && (l["request"] as { subtype?: unknown })["subtype"] === "initialize");
+  return fp;
+}
+
+const isTurnEnd = (ev: timeline.Event) => timeline.isTurnEnd(ev.kind);
+
+// --- 録画(Go の fixtures_test.go) ---
+
+function checkChat(evs: timeline.Event[]): void {
+  expect(count(evs, (ev) => timeline.isSession(ev.kind))).toBeGreaterThanOrEqual(1);
+  expect(count(evs, isTurnEnd)).toBe(2);
+  expect(count(evs, (ev) => timeline.isToolUse(ev.kind) && ev.toolName === "Bash")).toBeGreaterThanOrEqual(1);
+}
+
+function checkPermission(evs: timeline.Event[]): void {
+  const perms = evs.flatMap((ev, i) => (timeline.isPermission(ev.kind) ? [i] : []));
+  expect(perms.length).toBe(2);
+  const [a = 0, b = 0] = perms;
+  // 1 回目(許可)と 2 回目(拒否)のあいだに成功した結果、2 回目のあとに失敗した結果がある
+  expect(count(evs.slice(a, b), (ev) => timeline.isToolResult(ev.kind) && !ev.isError)).toBeGreaterThanOrEqual(1);
+  expect(count(evs.slice(b), (ev) => timeline.isToolResult(ev.kind) && ev.isError)).toBeGreaterThanOrEqual(1);
+}
+
+function checkInterrupt(evs: timeline.Event[]): void {
+  const ends = evs.filter(isTurnEnd);
+  expect(ends.length).toBe(2);
+  // 中断したターンは error_during_execution で終わる
+  expect(ends[0]?.isError).toBe(true);
+}
+
+function checkHookDeny(evs: timeline.Event[]): void {
+  // "Launching skill: tsumugi:agent-rules" のような成功した結果は数えない
+  expect(count(evs, (ev) => timeline.isToolResult(ev.kind) && ev.isError && ev.output.includes("tsumugi:"))).toBe(2);
+}
+
+// 2 ターンを流し、全部の記録を返す。onEvent は記録が届くたびに呼ぶ。
+async function twoTurns(p: Process, onEvent: (ev: timeline.Event) => Promise<void> = async () => {}) {
+  const it = p.events()[Symbol.asyncIterator]();
+  const evs: timeline.Event[] = [];
+  for (const text of ["1 つめ", "2 つめ"]) {
+    await p.sendUser(text);
+    for (;;) {
+      const got = await until(it, () => true);
+      const ev = got[0] as timeline.Event;
+      evs.push(ev);
+      await onEvent(ev);
+      if (isTurnEnd(ev)) break;
+    }
+  }
+  return evs;
+}
+
+describe("TestFixtureChat", () => {
+  test("FixtureChat", async () => {
+    const { p } = await startFake({ fixture: "chat" });
+    checkChat(await twoTurns(p));
+  });
+});
+
+describe("TestFixturePermission", () => {
+  test("FixturePermission", async () => {
+    const { p, f } = await startFake({ fixture: "permission" });
+    const asked: timeline.Event[] = [];
+    const evs = await twoTurns(p, async (ev) => {
+      if (!timeline.isPermission(ev.kind)) return;
+      asked.push(ev);
+      if (asked.length === 1) await p.respondPermission(ev.requestID, true, ev.input, "");
+      else await p.respondPermission(ev.requestID, false, null, "だめです");
+    });
+    checkPermission(evs);
+    // 許可は受け取った入力を updatedInput に入れ、拒否は文を添えて返す
+    const responses = f
+      .last()
+      .received.filter((l) => l["type"] === "control_response")
+      .map((l) => l["response"] as { request_id: string; response: Record<string, unknown> });
+    expect(responses.find((r) => r.request_id === asked[0]?.requestID)?.response).toMatchObject({
+      behavior: "allow",
+      updatedInput: asked[0]?.input as Record<string, unknown>,
+    });
+    expect(responses.find((r) => r.request_id === asked[1]?.requestID)?.response).toMatchObject({
+      behavior: "deny",
+      message: "だめです",
+    });
+  });
+});
+
+describe("TestFixtureInterrupt", () => {
+  test("FixtureInterrupt", async () => {
+    const { p, f } = await startFake({ fixture: "interrupt" });
+    let interrupted = false;
+    const evs = await twoTurns(p, async () => {
+      if (interrupted) return;
+      interrupted = true;
+      await p.interrupt();
+    });
+    checkInterrupt(evs);
+    await f
+      .last()
+      .waitLine((l) => l["type"] === "control_request" && (l["request"] as { subtype?: unknown })["subtype"] === "interrupt");
+  });
+});
+
+describe("TestFixtureHookDeny", () => {
+  test("FixtureHookDeny", async () => {
+    // 録画には外のフックの結果しか無いので、拒否はアプリの中のフックを合成した hook_callback で呼んで確かめる
+    const wt = guardTempDir();
+    const outside = guardTempDir();
+    const { p, f } = await startFake({ fixture: "hook-deny" }, { ...startOpts(wt), guard: { ok: true, value: scope(wt) } });
+    const fp = await started(f);
+    const res = await fp.hookCallback("Write", { file_path: path.join(outside, "x.txt") }, wt);
+    const out = (res["response"] as { response: { hookSpecificOutput?: Record<string, unknown> } }).response;
+    expect(out.hookSpecificOutput?.["permissionDecision"]).toBe("deny");
+    expect(String(out.hookSpecificOutput?.["permissionDecisionReason"])).toStartWith("tsumugi:");
+    checkHookDeny(await twoTurns(p));
+  });
+});
+
+// --- プロセス(Go の process_unix_test.go。偽のプロセスで確かめられるもの) ---
+
+describe("TestProcessWithFakeCLI", () => {
+  test("ProcessWithFakeCLI", async () => {
+    const turn = [
+      { type: "system", subtype: "init", session_id: "s1" },
+      { type: "assistant", message: { content: [{ type: "text", text: "やあ" }] } },
+      { type: "result", subtype: "success", result: "done", session_id: "s1" },
+    ];
+    const { p, f, o } = await startFake({ turns: [turn] });
+    await p.sendUser("こんにちは");
+    const it = p.events()[Symbol.asyncIterator]();
+    const got = await until(it, isTurnEnd);
+    expect(got.map((ev) => ev.kind)).toEqual([timeline.kindSession, timeline.kindMessage, timeline.kindTurnEnd]);
+    expect(got[0]?.sessionID).toBe("s1");
+    expect(got[1]?.text).toBe("やあ");
+    // 作業場所と環境変数が渡っている
+    const so: SpawnOptions = f.last().spawnOptions;
+    expect(so.cwd).toBe(o.cwd.toString());
+    expect(so.env["TSUMUGI_FAKE"]).toBe("env-ok");
+    expect(so.env["PATH"]).toBe(process.env["PATH"]);
+
+    await p.stop(5000);
+    const rest: timeline.Event[] = [];
+    for (;;) {
+      const r = await it.next();
+      if (r.done) break;
+      rest.push(r.value);
+    }
+    expect(rest).toEqual([]);
+    // stdin に届いたのは initialize・利用者の文・止めるときの中断
+    const sent = f.last().received.map((l) =>
+      l["type"] === "control_request" ? `control_request/${(l["request"] as { subtype: string }).subtype}` : String(l["type"]),
+    );
+    expect(sent).toEqual(["control_request/initialize", "user", "control_request/interrupt"]);
+    expect((f.last().received[1] as { message: unknown }).message).toEqual({ role: "user", content: "こんにちは" });
+    // 終わったプロセスを止めてもエラーにしない
+    await p.stop(1000);
+  });
+});
+
+describe("TestProcessExitCodeBecomesError", () => {
+  test("ProcessExitCodeBecomesError", async () => {
+    const { p, f } = await startFake();
+    const fp = await started(f);
+    fp.exit(3, "boom\n");
+    const evs = await drain(p);
+    expect(evs.length).toBeGreaterThan(0);
+    const last = evs.at(-1) as timeline.Event;
+    expect(timeline.isError(last.kind)).toBe(true);
+    expect(last.text).toBe("claude が終了しました（コード 3）: boom");
+    // error は 1 回だけ
+    expect(count(evs, (ev) => timeline.isError(ev.kind))).toBe(1);
+  });
+
+  test("自分で止めたあとに 0 でないコードで終わっても error を出さない", async () => {
+    const { p, f } = await startFake({ eofExitCode: 1 });
+    await started(f);
+    await p.stop(5000);
+    expect(f.last().exitCode).toBe(1);
+    expect(await drain(p)).toEqual([]);
+  });
+
+  test("再開するセッションが無いと session_lost が 1 回だけ出て、流れが閉じる", async () => {
+    const lost = { type: "result", subtype: "error_during_execution", is_error: true, errors: ["no conversation"], startup_failure_reason: "resume_target_not_found", session_id: "s1" };
+    const { p, f } = await startFake({ turns: [[lost]] });
+    const fp = await started(f);
+    await p.sendUser("続き");
+    await fp.waitLine((l) => l["type"] === "user");
+    await sleep(100);
+    fp.exit(1);
+    const evs = await drain(p);
+    expect(count(evs, (ev) => timeline.isSessionLost(ev.kind))).toBe(1);
+    // Go と同じく、続く「終了しました」の error も 1 回だけ出す(session.Manager が session_lost のあとの error を捨てる)
+    expect(count(evs, (ev) => timeline.isError(ev.kind))).toBe(1);
+  });
+});
+
+describe("TestProcessSendsInitializeAndYieldsCommands", () => {
+  test("ProcessSendsInitializeAndYieldsCommands", async () => {
+    const { p, f } = await startFake();
+    const got = await p.commands();
+    expect(got).toEqual({
+      ok: true,
+      value: [
+        new command.Command({
+          name: "compact",
+          description: "Clear conversation history but keep a summary in context",
+          argumentHint: "<optional custom summarization instructions>",
+        }),
+        new command.Command({ name: "review-skill", description: "Review the current change", argumentHint: "" }),
+        new command.Command({ name: "tsumugi:agent-rules", description: "エージェントの進め方", argumentHint: "" }),
+      ],
+    });
+    // initialize は 1 回だけ送り、一覧も同じものを返す
+    expect(
+      f.last().received.filter((l) => l["type"] === "control_request" && (l["request"] as { subtype: string }).subtype === "initialize").length,
+    ).toBe(1);
+    expect(await p.commands()).toEqual(got);
+  });
+});
+
+describe("TestProcessCommandsClosesWithoutResponse", () => {
+  test("ProcessCommandsClosesWithoutResponse", async () => {
+    const { p, f } = await startFake({ answerInitialize: false });
+    const fp = await started(f);
+    fp.exit(0);
+    expect(await p.commands()).toEqual({ ok: false });
+    await drain(p);
+  });
+});
+
+describe("許可確認の取り下げ", () => {
+  test("返事の前に CLI が取り下げると期限切れになり、あとの返事は何も送らない", async () => {
+    const { p, f } = await startFake();
+    const fp = await started(f);
+    void fp.request({ subtype: "can_use_tool", tool_name: "Bash", input: { command: "ls" }, tool_use_id: "toolu_1" }, "req-1");
+    const it = p.events()[Symbol.asyncIterator]();
+    const asked = await until(it, (ev) => timeline.isPermission(ev.kind));
+    expect(asked.at(-1)?.requestID).toBe("req-1");
+    fp.cancel("req-1");
+    const resolved = (await until(it, (ev) => timeline.isPermissionResolved(ev.kind))).at(-1) as timeline.Event;
+    expect(resolved.requestID).toBe("req-1");
+    expect(resolved.outcome).toBe(timeline.outcomeExpired);
+    // 取り下げたあとの返事はエラーにせず、CLI にも送らない
+    await p.respondPermission("req-1", true, { command: "ls" }, "");
+    await sleep(200);
+    expect(f.last().received.filter((l) => l["type"] === "control_response")).toEqual([]);
+  });
+});
+
+// --- 実プロセス(Go の process_unix_test.go と process_windows_test.go) ---
+
+// 偽の claude のスクリプト。環境変数 TSUMUGI_FAKE_CLAUDE の役を務める(pid のファイルは作業場所に書く)。
+//   - sleep: 眠る
+//   - stubborn: initialize に答え、中断も stdin の EOF も SIGTERM も無視して居座る
+//   - nostdin: stdin を読まずに居座る
+//   - eofchild: stdout を受け継いだ子(sleep)を起こして child.pid に書き、initialize に答えて init を出し、stdin の EOF で自分だけ終わる
+//   - escape: 子(sleep)を別のプロセスグループに逃がして child.pid に書き、init を出して 0 で終わる
+//   - tree: 子(treechild)を起こして child.pid に書き、stdin を読まずに眠る。treechild は孫(sleep)を起こして grandchild.pid に書いて眠る
+//   - exit: 子(sleep)を起こして child.pid に書き、0 で終わる
+// 起動する子はどれも stdout を受け継ぐ。
+const fakeScript = `
+const { spawn } = require("node:child_process");
+const fs = require("node:fs");
+const self = __filename;
+const role = process.env.TSUMUGI_FAKE_CLAUDE;
+function spawnRole(r, file, detached) {
+  const c = spawn(process.execPath, [self], { env: { ...process.env, TSUMUGI_FAKE_CLAUDE: r }, stdio: ["ignore", "inherit", "ignore"], detached: !!detached });
+  fs.writeFileSync(file + ".tmp", String(c.pid));
+  fs.renameSync(file + ".tmp", file);
+  if (detached) c.unref();
+}
+function line(o) { process.stdout.write(JSON.stringify(o) + "\\n"); }
+const init = { type: "system", subtype: "init", session_id: "s1" };
+function answerInit(after) {
+  let buf = "";
+  let done = false;
+  process.stdin.setEncoding("utf8");
+  process.stdin.on("data", (d) => {
+    buf += d;
+    for (let i = buf.indexOf("\\n"); !done && i >= 0; i = buf.indexOf("\\n")) {
+      const l = JSON.parse(buf.slice(0, i));
+      buf = buf.slice(i + 1);
+      if (l.type === "control_request" && l.request.subtype === "initialize") {
+        done = true;
+        line({ type: "control_response", response: { subtype: "success", request_id: l.request_id, response: { commands: [] } } });
+        if (after) after();
+      }
+    }
+  });
+}
+const forever = () => setInterval(() => {}, 1000);
+const ignoreSignals = () => { process.on("SIGTERM", () => {}); process.on("SIGINT", () => {}); };
+switch (role) {
+  case "sleep": forever(); break;
+  case "stubborn": ignoreSignals(); answerInit(); forever(); break;
+  case "nostdin": ignoreSignals(); forever(); break;
+  case "eofchild":
+    spawnRole("sleep", "child.pid");
+    answerInit(() => line(init));
+    process.stdin.on("end", () => process.exit(0));
+    break;
+  case "escape":
+    spawnRole("sleep", "child.pid", true);
+    process.stdout.write(JSON.stringify(init) + "\\n", () => process.exit(0));
+    break;
+  case "tree": spawnRole("treechild", "child.pid"); forever(); break;
+  case "treechild": spawnRole("sleep", "grandchild.pid"); forever(); break;
+  case "exit": spawnRole("sleep", "child.pid"); process.exit(0); break;
+  default: process.exit(2);
+}
+`;
+
+function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// pid のファイルができるまで待って読み、テストのあとに止めるものに加える。
+async function waitPid(file: string): Promise<number> {
+  let pid = 0;
+  await waitFor(() => {
+    try {
+      pid = Number(readFileSync(file, "utf8"));
+      return pid > 0;
+    } catch {
+      return false;
+    }
+  }, 10_000);
+  if (pid <= 0) throw new Error(`${file} が書かれない`);
+  leftovers.push(pid);
+  return pid;
+}
+
+// 偽の claude のスクリプトを spawnGroup で起動する(Go の startFakeClaude)。SDK が渡すコマンドの代わりに、
+// テストを流している bun でスクリプトを流す。作業場所・環境変数・signal は SDK が渡したものをそのまま使う。
+async function startReal(role: string): Promise<{ p: Process; dir: string }> {
+  const o = startOpts();
+  const dir = o.cwd.toString();
+  const script = path.join(dir, "fake-claude.js");
+  writeFileSync(script, fakeScript);
+  const spawn = (so: SpawnOptions) => spawnGroup(process.execPath, [script], { cwd: so.cwd, env: so.env, signal: so.signal });
+  const p = await new ClaudeAdapter(fakeBin, spawn).start({ ...o, env: [...o.env, `TSUMUGI_FAKE_CLAUDE=${role}`] });
+  procs.push(p);
+  return { p, dir };
+}
+
+describe("TestProcessStopKillsAfterTimeout", () => {
+  test("ProcessStopKillsAfterTimeout", async () => {
+    // 中断も stdin の EOF も無視して居座る
+    const { p } = await startReal("stubborn");
+    await sleep(300);
+    const start = Date.now();
+    await p.stop(300);
+    expect(Date.now() - start).toBeLessThan(5000);
+    // stop で止めたときはエラーを出さない
+    expect(await drain(p)).toEqual([]);
+  });
+});
+
+describe("TestProcessStopWhenStdinIsFull", () => {
+  test("ProcessStopWhenStdinIsFull", async () => {
+    // stdin を読まない子。大きな文を送っても stop が詰まらない
+    const { p } = await startReal("nostdin");
+    await p.sendUser("a".repeat(1 << 20));
+    await sleep(200);
+    const start = Date.now();
+    await p.stop(300);
+    expect(Date.now() - start).toBeLessThan(5000);
+    // 止めたあとの送信はエラーになる
+    await expect(p.sendUser("もう一度")).rejects.toThrow("claude に送れません");
+    await drain(p);
+  });
+});
+
+describe("TestProcessStopKillsChildren", () => {
+  test.skipIf(onWindows)("ProcessStopKillsChildren", async () => {
+    // stdout を受け継いだ子を残したまま、stdin の EOF で自分だけ終わる
+    const { p, dir } = await startReal("eofchild");
+    const child = await waitPid(path.join(dir, "child.pid"));
+    await until(p.events()[Symbol.asyncIterator](), (ev) => timeline.isSession(ev.kind));
+    const start = Date.now();
+    await p.stop(5000);
+    // stdin を閉じてから claude が自分で終わり、残った子をグループごと止める(Go の 6 秒の上限と同じ)
+    expect(Date.now() - start).toBeLessThan(6000);
+    expect(await waitFor(() => !alive(child), 5000)).toBe(true);
+    await drain(p);
+  }, 15_000);
+});
+
+describe("TestProcessEventsCloseWhenGrandchildHoldsStdout", () => {
+  test.skipIf(onWindows)("ProcessEventsCloseWhenGrandchildHoldsStdout", async () => {
+    // 子を別のプロセスグループに逃がす。グループごと止めても stdout が閉じない
+    const { p, dir } = await startReal("escape");
+    const child = await waitPid(path.join(dir, "child.pid"));
+    await drain(p, 8000);
+    // 前提: 別のグループの孫は生きている
+    expect(alive(child)).toBe(true);
+  }, 15_000);
+});
+
+describe("TestProcessStopKillsJob", () => {
+  test.skipIf(!onWindows)("ProcessStopKillsJob", async () => {
+    // claude → 子 → 孫。どれも stdout を持ったまま眠り、claude は stdin を読まない。Windows は taskkill /T /F で木ごと止める
+    const { p, dir } = await startReal("tree");
+    const child = await waitPid(path.join(dir, "child.pid"));
+    const grandchild = await waitPid(path.join(dir, "grandchild.pid"));
+    await p.stop(200);
+    expect(await waitFor(() => !alive(child), 5000)).toBe(true);
+    expect(await waitFor(() => !alive(grandchild), 5000)).toBe(true);
+    await drain(p, 5000);
+  }, 15_000);
+});
+
+describe("TestProcessExitEndsLeftoverChildren", () => {
+  test.skipIf(!onWindows)("ProcessExitEndsLeftoverChildren", async () => {
+    // claude は stdout を受け継いだ子を残して 0 で終わる。Job Object を使わないので、残った子は止めない
+    // (この計画の判断。Go は Job で止めていた)。ここでは、子が stdout を持ったままでも流れが閉じることを確かめる
+    const { p, dir } = await startReal("exit");
+    await drain(p, 10_000);
+    await waitPid(path.join(dir, "child.pid"));
+  }, 15_000);
+});

@@ -1,0 +1,302 @@
+// 起動した claude を Agent SDK の query() で動かす(Go の internal/infra/claude/process.go に当たる)。
+// 利用者の文は入力の流れ(AsyncIterable)で渡し続け、SDK のメッセージを時系列の記録に写して流す。
+import { PassThrough, type Readable } from "node:stream";
+import {
+  type CanUseTool,
+  type Options,
+  type PermissionResult,
+  type Query,
+  query,
+  type SDKUserMessage,
+  type SpawnedProcess,
+  type SpawnOptions,
+} from "@anthropic-ai/claude-agent-sdk";
+import type { Process } from "../../../app/session/cli";
+import type * as command from "../../../domain/command/command";
+import type { Maybe } from "../../../domain/maybe";
+import { trimSpace } from "../../../domain/strings";
+import * as timeline from "../../../domain/timeline/timeline";
+import { message } from "../../proc/proc";
+import { commandsOf, eventsOf, permissionExpired, permissionRequest } from "./protocol";
+
+// 終了時のエラーに添える stderr の末尾の大きさ(Go の stderrTail)。
+const stderrTail = 8 << 10;
+
+// Spawned は spawnClaudeCodeProcess が返すプロセス。stderr があれば、終了時のエラーに添える末尾を読む
+// (spawnGroup の GroupProcess は stderr を持つ。SDK の SpawnedProcess の型には無い)。
+export type Spawned = SpawnedProcess & { readonly stderr?: Readable | null };
+
+export type Spawner = (o: SpawnOptions) => Spawned;
+
+// ProcessParts は ClaudeProcess が Options に差し込む部品。
+export type ProcessParts = Required<Pick<Options, "canUseTool" | "spawnClaudeCodeProcess">>;
+
+// exitText は claude が 0 でないコードで終わったときの記録の文(Go の exitText)。
+export function exitText(code: number, stderr: string): string {
+  let text = `claude が終了しました（コード ${code}）`;
+  // 末尾だけを残したので、先頭で文字が欠けていることがある(Go の strings.ToValidUTF8 と同じく、壊れた文字は落とす)
+  const s = trimSpace(stderr.replaceAll("\uFFFD", ""));
+  if (s !== "") text += `: ${s}`;
+  return text;
+}
+
+// withStdout は p の stdout だけを stdout に替えたものを返す(ほかは p に任せる)。
+function withStdout(p: SpawnedProcess, stdout: Readable): SpawnedProcess {
+  // on・once・off は "exit" と "error" の重ね書きなので、まとめて渡せるように緩めて呼ぶ
+  type Listen = (event: "exit" | "error", listener: never) => unknown;
+  const e = p as unknown as { on: Listen; once: Listen; off: Listen };
+  const w = {
+    stdin: p.stdin,
+    stdout,
+    get killed() {
+      return p.killed;
+    },
+    get exitCode() {
+      return p.exitCode;
+    },
+    get signalCode() {
+      return p.signalCode;
+    },
+    kill: (sig: NodeJS.Signals) => p.kill(sig),
+    on: (event: "exit" | "error", listener: never) => {
+      e.on(event, listener);
+      return w;
+    },
+    once: (event: "exit" | "error", listener: never) => {
+      e.once(event, listener);
+      return w;
+    },
+    off: (event: "exit" | "error", listener: never) => {
+      e.off(event, listener);
+      return w;
+    },
+  };
+  return w as unknown as SpawnedProcess;
+}
+
+// Channel は 1 人が読む、閉じられる非同期の列(Go の channel に当たる)。容量の上限は持たない。
+class Channel<T> implements AsyncIterable<T> {
+  #buf: T[] = [];
+  #closed = false;
+  #wake: (() => void) | undefined;
+
+  get closed(): boolean {
+    return this.#closed;
+  }
+
+  push(v: T): void {
+    if (this.#closed) return;
+    this.#buf.push(v);
+    this.#notify();
+  }
+
+  close(): void {
+    this.#closed = true;
+    this.#notify();
+  }
+
+  #notify(): void {
+    const w = this.#wake;
+    this.#wake = undefined;
+    w?.();
+  }
+
+  async *[Symbol.asyncIterator](): AsyncIterator<T> {
+    for (;;) {
+      while (this.#buf.length > 0) yield this.#buf.shift() as T;
+      if (this.#closed) return;
+      await new Promise<void>((r) => {
+        this.#wake = r;
+      });
+    }
+  }
+}
+
+// ClaudeProcess は query() で動かす claude。build に、許可確認と起動の部品を差し込んだ Options を作らせる。
+export class ClaudeProcess implements Process {
+  readonly #events = new Channel<timeline.Event>();
+  readonly #input = new Channel<SDKUserMessage>();
+  // 返事を待っている許可確認(request_id → SDK への返事)。
+  readonly #pending = new Map<string, (r: PermissionResult | null) => void>();
+  readonly #query: Query;
+  readonly #commands: Promise<Maybe<command.Command[]>>;
+  readonly #exited: Promise<void>;
+  #markExited: () => void = () => {};
+  #hasExited = false;
+  #proc: Spawned | undefined;
+  #tail: Buffer = Buffer.alloc(0);
+  // stop が呼ばれたか(Go の killed。自分で止めたあとは error を出さない)。
+  #stopped = false;
+  // claude の stdout が閉じたか。閉じたあとの取り下げ(SDK の後片づけ)は期限切れにしない。
+  #outputEnded = false;
+
+  constructor(build: (parts: ProcessParts) => Options, spawn: Spawner) {
+    this.#exited = new Promise((r) => {
+      this.#markExited = () => {
+        this.#hasExited = true;
+        r();
+      };
+    });
+    const options = build({ canUseTool: this.#canUseTool, spawnClaudeCodeProcess: (o) => this.#spawn(o, spawn) });
+    this.#query = query({ prompt: this.#input, options });
+    // 一覧は initialize の返事。返事の無いままプロセスが終わったら ok が false
+    this.#commands = this.#query.supportedCommands().then(
+      (cmds): Maybe<command.Command[]> => ({ ok: true, value: commandsOf(cmds) }),
+      (): Maybe<command.Command[]> => ({ ok: false }),
+    );
+    void this.#pump();
+  }
+
+  events(): AsyncIterable<timeline.Event> {
+    return this.#events;
+  }
+
+  commands(): Promise<Maybe<command.Command[]>> {
+    return this.#commands;
+  }
+
+  async sendUser(text: string): Promise<void> {
+    if (this.#input.closed) throw new Error("claude に送れません: プロセスは終わっています");
+    this.#input.push({ type: "user", message: { role: "user", content: text }, parent_tool_use_id: null });
+  }
+
+  // interrupt は中断を送る。返事は待たない(Go も書き込むだけだった)。届かなかったときはログに残す。
+  async interrupt(): Promise<void> {
+    if (this.#input.closed) throw new Error("claude に送れません: プロセスは終わっています");
+    this.#sendInterrupt();
+  }
+
+  #sendInterrupt(): void {
+    this.#query.interrupt().catch((e: unknown) => {
+      if (!this.#stopped && !this.#hasExited) console.warn("claude に中断を送れません", { err: message(e) });
+    });
+  }
+
+  // respondPermission は待っている許可確認に答える。取り下げられた(期限切れ)か知らない request_id には何もしない。
+  // 許可では input を道具の入力として返す(AskUserQuestion の答えを入れた入力など)。オブジェクトでなければ元の入力のまま動かす。
+  async respondPermission(requestID: string, allow: boolean, input: unknown, denyMessage: string): Promise<void> {
+    const resolve = this.#pending.get(requestID);
+    if (resolve === undefined) return;
+    this.#pending.delete(requestID);
+    if (!allow) {
+      resolve({ behavior: "deny", message: denyMessage });
+      return;
+    }
+    const updated = typeof input === "object" && input !== null && !Array.isArray(input) ? (input as Record<string, unknown>) : undefined;
+    resolve(updated === undefined ? { behavior: "allow" } : { behavior: "allow", updatedInput: updated });
+  }
+
+  // stop は中断 → stdin を閉じる → timeoutMs 待つ → 子孫ごと止める、の順で止め、終わるまで待つ。終わっていれば何もしない。
+  // 子孫を止めるのは spawnGroup の kill(POSIX はグループに SIGKILL、Windows は taskkill /T /F)。
+  // spawnGroup は残った子孫を片づけてから exit を知らせるので、待つのは最大で timeoutMs と片づけの約 1 秒。
+  async stop(timeoutMs: number): Promise<void> {
+    if (this.#hasExited) return;
+    this.#stopped = true;
+    if (!this.#input.closed) this.#sendInterrupt();
+    // 入力の流れを閉じると、SDK が claude の stdin を閉じる(close() と違い、SDK 自身の kill の時計は動かさない)
+    this.#input.close();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timedOut = await Promise.race([
+      this.#exited.then(() => false),
+      new Promise<boolean>((r) => {
+        timer = setTimeout(() => r(true), timeoutMs);
+      }),
+    ]);
+    clearTimeout(timer);
+    if (!timedOut) return;
+    if (this.#proc === undefined) {
+      // まだ起動していない(SDK が起動の前に断った)ときは SDK に片づけさせる
+      this.#query.close();
+    } else {
+      this.#proc.kill("SIGKILL");
+    }
+    await this.#exited;
+  }
+
+  // spawn で起動し、SDK には stdout を差し替えたものを返す。
+  // 孫が stdout を持ったままだと、親の側のパイプを閉じても(spawnGroup は exit の 2 秒後に destroy する)'end' が来ず、
+  // SDK の読み手が終わらない。閉じたら差し替えた側を end して、events() を閉じられるようにする(Go の readTimeout)。
+  #spawn(o: SpawnOptions, spawn: Spawner): SpawnedProcess {
+    const p = spawn(o);
+    this.#proc = p;
+    p.stderr?.on("data", (b: Buffer | string) => this.#appendTail(typeof b === "string" ? Buffer.from(b) : b));
+    const stdout = new PassThrough();
+    p.stdout.pipe(stdout);
+    p.stdout.once("close", () => {
+      this.#outputEnded = true;
+      if (!stdout.writableEnded) stdout.end();
+    });
+    p.stdout.once("end", () => {
+      this.#outputEnded = true;
+    });
+    p.once("exit", () => this.#markExited());
+    p.on("error", () => {
+      // 起動できなかった(pid が無い)ときは exit が来ないので、ここで終わったことにする
+      if ((p as { pid?: number }).pid === undefined) this.#markExited();
+    });
+    return withStdout(p, stdout);
+  }
+
+
+  #appendTail(b: Buffer): void {
+    const all = Buffer.concat([this.#tail, b]);
+    this.#tail = all.length > stderrTail ? all.subarray(all.length - stderrTail) : all;
+  }
+
+  // canUseTool は許可確認を記録にし、respondPermission の返事を待つ。
+  // CLI が取り下げた(signal の abort)ら期限切れの記録を出し、何も返さない(null。SDK は CLI に返事を書かない)。
+  readonly #canUseTool: CanUseTool = (toolName, input, options) =>
+    new Promise((resolve) => {
+      const id = options.requestId;
+      if (options.signal.aborted) {
+        resolve(null);
+        return;
+      }
+      this.#pending.set(id, resolve);
+      options.signal.addEventListener(
+        "abort",
+        () => {
+          if (this.#pending.get(id) !== resolve) return;
+          this.#pending.delete(id);
+          // 終わるときの SDK の後片づけでも abort されるので、そのときは期限切れにしない(Go も出さなかった)
+          if (!this.#stopped && !this.#outputEnded) this.#events.push(permissionExpired(id));
+          resolve(null);
+        },
+        { once: true },
+      );
+      this.#events.push(permissionRequest(toolName, input, options));
+    });
+
+  // pump は SDK のメッセージを記録にして流し、終わったら 0 でない終了コード(自分で止めたときを除く)を error にして閉じる。
+  async #pump(): Promise<void> {
+    let failure: { readonly e: unknown } | undefined;
+    try {
+      for await (const m of this.#query) {
+        for (const ev of eventsOf(m)) this.#events.push(ev);
+      }
+    } catch (e) {
+      failure = { e };
+    }
+    this.#input.close();
+    // 読み終えても claude が残っていれば(SDK が断ったときなど)、SDK に止めさせる
+    if (!this.#hasExited) this.#query.close();
+    if (this.#proc !== undefined) await this.#exited;
+    for (const resolve of this.#pending.values()) resolve(null);
+    this.#pending.clear();
+    const text = this.#errorText(failure);
+    if (text !== "") this.#events.push(new timeline.Event({ kind: timeline.kindError, at: new Date(), text }));
+    this.#events.close();
+  }
+
+  // errorText は終わったときに出す error の文。出さないなら空。
+  #errorText(failure: { readonly e: unknown } | undefined): string {
+    if (this.#stopped) return "";
+    const p = this.#proc;
+    // シグナルで止まったときは Go の ExitCode() と同じく -1
+    const code = p === undefined ? null : (p.exitCode ?? (p.signalCode ? -1 : null));
+    if (code !== null && code !== 0) return exitText(code, this.#tail.toString("utf8"));
+    if (failure === undefined) return "";
+    if (p === undefined) return `claude を起動できません: ${message(failure.e)}`;
+    return `claude とのやり取りが止まりました: ${message(failure.e)}`;
+  }
+}

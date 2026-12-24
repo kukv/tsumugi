@@ -121,7 +121,8 @@ export function run(cmd: string, args: readonly string[], opts: RunOptions = {})
 
 // このプロセスの環境変数に extra を重ねる。Windows では環境変数の名前の大文字と小文字を区別しないので、
 // 同じ名前を別の書き方で持たないよう、extra と同じ名前のものを先に落とす(Go の exec の dedupEnv と同じ)。
-function mergeEnv(extra: Readonly<Record<string, string>>): Record<string, string> {
+// claude の起動(Agent SDK の Options.env)でも使う。
+export function mergeEnv(extra: Readonly<Record<string, string>>): Record<string, string> {
   const base: Record<string, string> = {};
   for (const [k, v] of Object.entries(process.env)) {
     if (v !== undefined) base[k] = v;
