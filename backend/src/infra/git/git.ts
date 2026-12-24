@@ -8,6 +8,7 @@ import type * as outcome from "../../domain/outcome/outcome";
 import { trimSpace } from "../../domain/strings";
 import * as task from "../../domain/task/task";
 import * as proc from "../proc/proc";
+import { exitStatus, message, withTimeout } from "../proc/proc";
 import * as outcomeImpl from "./outcome";
 
 export const remote = "origin";
@@ -225,11 +226,6 @@ export function exitCode(e: unknown): number {
   return e instanceof ExitError ? e.exitCode : -1;
 }
 
-// Go の exec.ExitError の文。シグナルで止まったとき(code が -1)はシグナルの名前が分からないので、終了コードのまま書く。
-export function exitStatus(code: number): string {
-  return `exit status ${code}`;
-}
-
 // run は git を実行して標準出力をそのまま返す。0 以外で終わったら ExitError を投げる(テストからも使う)。
 export function run(args: readonly string[], signal?: AbortSignal): Promise<string> {
   return runEnv({}, args, signal);
@@ -263,16 +259,6 @@ export function execGit(
   signal?: AbortSignal,
 ): Promise<proc.RunResult> {
   return proc.run("git", args, { env, signal });
-}
-
-// Go の context.WithTimeout(ctx, ms)。
-export function withTimeout(signal: AbortSignal | undefined, ms: number): AbortSignal {
-  const t = AbortSignal.timeout(ms);
-  return signal === undefined ? t : AbortSignal.any([signal, t]);
-}
-
-export function message(e: unknown): string {
-  return e instanceof Error ? e.message : String(e);
 }
 
 function trimPrefix(s: string, prefix: string): string {

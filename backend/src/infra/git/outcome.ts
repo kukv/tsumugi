@@ -6,7 +6,8 @@ import type * as fspath from "../../domain/fspath/fspath";
 import * as outcome from "../../domain/outcome/outcome";
 import { trimSpace } from "../../domain/strings";
 import type * as proc from "../proc/proc";
-import { execGit, exitStatus, message, remote, revListCount, run, runEnv, uncommittedFiles, withTimeout } from "./git";
+import { exitStatus, message, withTimeout } from "../proc/proc";
+import { execGit, remote, revListCount, run, runEnv, uncommittedFiles } from "./git";
 
 // pushTimeout は git push を待つ上限。pre-push フックが走ることがあるので長くとる。
 const pushTimeout = 5 * 60_000;

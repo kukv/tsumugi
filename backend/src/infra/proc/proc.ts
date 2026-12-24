@@ -149,3 +149,21 @@ function lookPath(cmd: string, env: Readonly<Record<string, string>>): string {
   }
   throw new Error(`exec: ${quote(cmd)}: executable file not found in %PATH%`);
 }
+
+// 以下は run を呼ぶ側(git・gh・ghq・ログインシェル)で共有する補助。
+
+// Go の context.WithTimeout(ctx, ms)。
+export function withTimeout(signal: AbortSignal | undefined, ms: number): AbortSignal {
+  const t = AbortSignal.timeout(ms);
+  return signal === undefined ? t : AbortSignal.any([signal, t]);
+}
+
+// Go の exec.ExitError の文。シグナルで止まったとき(code が -1)はシグナルの名前が分からないので、終了コードのまま書く。
+export function exitStatus(code: number): string {
+  return `exit status ${code}`;
+}
+
+// Go の err.Error()。Error でない値はそのまま文字列にする。
+export function message(e: unknown): string {
+  return e instanceof Error ? e.message : String(e);
+}

@@ -12,3 +12,20 @@ export interface Git {
   // push は force せずに b を origin の同じ名前へ送る。
   push(worktree: fspath.Abs, b: branch.Name, signal?: AbortSignal): Promise<void>;
 }
+
+// GitHub は PR を調べ、作る。実装は infra/github に置く。
+export interface GitHub {
+  // remote は本体の origin を読み、GitHub のリポジトリかを決める。
+  remote(repoDir: fspath.Abs, signal?: AbortSignal): Promise<outcome.Remote>;
+  // pullRequests は head の PR を、閉じたものも含めて返す。
+  pullRequests(r: outcome.Remote, head: branch.Name, signal?: AbortSignal): Promise<outcome.PullRequest[]>;
+  // createPullRequest は push 済みの head から base への PR を作る。
+  createPullRequest(
+    r: outcome.Remote,
+    head: branch.Name,
+    base: branch.Name,
+    title: string,
+    body: string,
+    signal?: AbortSignal,
+  ): Promise<void>;
+}
