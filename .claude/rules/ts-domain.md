@@ -53,7 +53,9 @@ paths: ["backend/src/domain/**/*.ts"]
 
 ### 区分
 
-- `type Status = "stopped" | "starting" | ...` の文字列の union と、`parseStatus(raw)`、述語の関数(`isWaiting(s)`)を同じモジュールに置く。モジュールの外で `===` で比べない。呼び出し元の無い述語も消さない([go-domain](go-domain.md) の区分の決まりと同じ)。
+- `type Status = "stopped" | "starting" | ...` の文字列の union と、その定数(`statusStopped`)、述語の関数(`isWaiting(s)`)を同じモジュールに置く。モジュールの外で `===` で比べない。呼び出し元の無い述語も消さない([go-domain](go-domain.md) の区分の決まりと同じ)。
+- `parseXxx(raw)` は、Go に `ParseXxx` があるものだけ作る(`agent.parseStatus`、`timeline.parseKind`)。Go に無い区分(`outcome.State` など)に足さない。
+- Go のゼロ値の `""` の扱いは 2 通りにする。`""` が区分の値の 1 つとして意味を持つもの(`repo.Problem` の `problemNone` =「選べる」)は、union に `""` を入れて定数を置く。`""` が「この項目では使わない」だけのもの(`timeline.Event` の `role` や `outcome`、`timeline.Item` の `permission`)は union に入れず、フィールドの型を `Role | ""` にし、述語も `Role | ""` を受ける(`isUser(r: Role | "")`)。
 
 ### 文字数
 
@@ -62,6 +64,8 @@ paths: ["backend/src/domain/**/*.ts"]
 - JS の `trim` / `toLowerCase` / `sort`(比べる関数なし)/ `localeCompare` を、Go と同じ結果が要るところで使わない。`trim` は U+FEFF を落として U+0085 を残し、`toLowerCase` は İ を 2 文字にして語末の Σ を ς にし、`sort` と `<` は UTF-16 の単位で比べ、`localeCompare` は言語の設定で変わる。app と infra も Go の `strings.ToLower` などに当たるところはこれを使う(ASCII だけと決まっているところは JS のままでよい)。
 
 ### 時刻と JSON
+
+- 値オブジェクトと集約は TS の private のフィールドを持つクラスなので、`JSON.stringify` に渡しても Go の JSON と同じ形にならない。domain の外(app・infra・画面へのバインディング)で JSON にするときは、`toString()` やフィールドで素の値に詰め替える。domain に `toJSON` を足さない。
 
 - 時刻は `Date`、`time.Duration` はミリ秒の `number`。
 - `json.RawMessage` は JSON として読んだ値の `unknown`。Go のテストが JSON の文字列で比べているところは `toEqual` で比べる。
@@ -82,6 +86,7 @@ paths: ["backend/src/domain/**/*.ts"]
 - Go の `func TestXxx` 1 つを `describe("TestXxx", ...)` にし、`t.Run` と表の行をそれぞれ `test(...)` にする(表の行に名前が無ければ入力の値を `quote` したものを、`t.Run` の無い関数は `Test` を除いた名前を `test` の名前にする)。入力と期待する値は Go のテストのまま写す。
 - Go に無いテストは `describe("TestXxx")` の中か、`Test` で始まらない名前の `describe`(`describe("Review Focus", ...)`、`describe("quote", ...)`)に置く。`describe("Test...")` の数が Go のテスト関数の数と合うようにする。
 - エラーを投げるテストは、少なくとも 1 つは `message` まで比べる。
+- パッケージの中のテストで共有する補助(Go では同じ `_test` パッケージの各ファイルに散っているもの)は、`<pkg>/helpers.test.ts` に置く(`task/helpers.test.ts`)。テストは置かない。`.test.ts` にするのは、本体とみなされて境界テストにかからないようにするため(`fspathtest` のように domain の外を import する)。
 
 ## Why
 

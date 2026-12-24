@@ -1,5 +1,6 @@
 // UUID の解釈・文字列化・UUIDv7 の採番・採番時刻(Go の github.com/google/uuid のうち使う分)。
 // agent.ID と task.ID が使う。失敗を ValidationError にして投げるのは、文を決める各パッケージの側。
+import { quote } from "./errors";
 
 const hexDigit = /^[0-9a-fA-F]{2}$/;
 
@@ -10,7 +11,7 @@ function canonical(hex32: string): string {
 }
 
 function invalid(raw: string): Error {
-  return new Error(`UUID の形が正しくありません: ${JSON.stringify(raw)}`);
+  return new Error(`UUID の形が正しくありません: ${quote(raw)}`);
 }
 
 // Go の uuid.Parse と同じ書き方を受け付け、正規の小文字の 36 文字にして返す。

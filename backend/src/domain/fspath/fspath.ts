@@ -51,7 +51,9 @@ export class Abs {
   }
 
   // このディレクトリから target への相対パスを返す(Go の filepath.Rel)。同じなら "."。
-  // ドライブが違うなど相対で表せないときと、どちらかが空の値のときは ok が false。
+  // ドライブや UNC のサーバーが違うなど node の relative が相対で表せないときと、どちらかが空の値のときは ok が false。
+  // Go と違い、Windows で同じサーバーの別の共有(\\srv\a から \\srv\b\c)は ok で "..\b\c" になる(Go はボリューム名が
+  // 違うのでエラー)。いま使うのは repo の dirLabel だけで、".." で始まる結果を除くので、結果は Go と変わらない。
   rel(target: Abs): Maybe<string> {
     if (this.value === "" || target.value === "") return { ok: false };
     const r = path.relative(this.value, target.value);

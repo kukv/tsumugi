@@ -34,6 +34,10 @@ describe("parseUUID", () => {
       expect(() => parseUUID(raw)).toThrow();
     });
   }
+
+  test("エラーの文は入力を Go の %q と同じに逃がす", () => {
+    expect(() => parseUUID("a\x7fb")).toThrow(new Error('UUID の形が正しくありません: "a\\x7fb"'));
+  });
 });
 
 describe("newUUIDv7", () => {
