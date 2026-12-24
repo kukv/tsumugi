@@ -1,6 +1,7 @@
 // 絶対パスの値オブジェクト(Go の internal/domain/fspath に当たる)。
 import path from "node:path";
 import { quote, ValidationError } from "../errors";
+import type { Maybe } from "../maybe";
 
 // Go の filepath.Clean に合わせて整える。node:path の normalize は末尾の区切りを残すので、
 // 根(/、C:\、\\server\share\)でなければ落とす。区切りの重なりと . と .. は normalize が畳む。
@@ -37,6 +38,28 @@ export class Abs {
     return create(clean(path.join(this.value, ...elem)));
   }
 
+  // 最後の要素を返す(Go の filepath.Base)。根は区切り文字、空の値は "."。
+  base(): string {
+    if (this.value === "") return ".";
+    if (this.value === path.parse(this.value).root) return path.sep;
+    return path.basename(this.value);
+  }
+
+  // 親ディレクトリを返す(Go の filepath.Dir)。空の値の親は空の値。
+  dir(): Abs {
+    return this.value === "" ? this : create(clean(path.dirname(this.value)));
+  }
+
+  // このディレクトリから target への相対パスを返す(Go の filepath.Rel)。同じなら "."。
+  // ドライブが違うなど相対で表せないときと、どちらかが空の値のときは ok が false。
+  rel(target: Abs): Maybe<string> {
+    if (this.value === "" || target.value === "") return { ok: false };
+    const r = path.relative(this.value, target.value);
+    // node の relative は、相対で表せないと target の絶対パスを返す
+    if (path.isAbsolute(r)) return { ok: false };
+    return { ok: true, value: r === "" ? "." : r };
+  }
+
   isZero(): boolean {
     return this.value === "";
   }
@@ -45,6 +68,9 @@ export class Abs {
     return this.value === other.value;
   }
 }
+
+// OS の区切り文字(Go の filepath.Separator)。
+export const separator: string = path.sep;
 
 const isWin32Sep = (c: string | undefined) => c === "\\" || c === "/";
 

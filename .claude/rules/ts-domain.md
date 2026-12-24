@@ -53,7 +53,7 @@ paths: ["backend/src/domain/**/*.ts"]
 ### 文字数
 
 - Go が rune で数えるところ(`utf8.RuneCountInString`、`[]rune`、`for _, r := range s`)は、コードポイントで数える(`[...s].length`、`for (const r of s)`)。`s.length`(UTF-16 の単位)で数えない。
-- Go の `strings.EqualFold` は、1 文字ずつ大文字と小文字をそろえて比べる(`settings.ts` の `equalFold`)。文字列ごと `toLowerCase` しない。
+- Go の `strings.EqualFold` は、1 文字ずつ大文字と小文字をそろえて比べる(`equalfold.ts` の `equalFold`)。文字列ごと `toLowerCase` しない。
 
 ### 時刻と JSON
 
