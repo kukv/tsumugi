@@ -522,6 +522,24 @@ describe("OpenUrl", () => {
     });
   }
 
+  test("確かめた形(URL の href)で開く", async () => {
+    const e = newEnv([], [], []);
+    await e.s.openUrl("HTTPS://GitHub.com/kukv/a b");
+    expect(e.opened).toEqual(["https://github.com/kukv/a%20b"]);
+  });
+
+  test("開けなければ、入力の誤りでないエラーを投げる", async () => {
+    const { deps } = newEnv([], [], []);
+    const s = new Service({ ...deps, openExternal: () => false });
+    const err = await s.openUrl("https://github.com/").then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+    expect(err).toBeInstanceOf(Error);
+    expect(err).not.toBeInstanceOf(ValidationError);
+    expect((err as Error).message).toBe('URL "https://github.com/" を開けませんでした');
+  });
+
   for (const url of ["file:///etc/passwd", "javascript:alert(1)", "x-apple.systempreferences:", "github.com", ""]) {
     test(`${JSON.stringify(url)} は入力の誤りで、開かない`, async () => {
       const e = newEnv([], [], []);

@@ -7,7 +7,7 @@ import type { TsumugiRPC } from "../rpc/schema";
 import { errorMarshaler } from "./errors";
 import { newEnv, stopLive } from "./helpers.test";
 import { handlers } from "./rpc";
-import type { Service } from "./service";
+import { Service } from "./service";
 
 // Go に無いテスト: Go は Wails がメソッドを画面に出していた。TS は受け手を 1 つずつ書くので、抜けと、投げないことを確かめる。
 
@@ -107,6 +107,25 @@ describe("handlers", () => {
       repo: path.join("ghq", "github.com", "kukv", "tsumugi"),
       repoPath: fspathtest.path("/ghq/github.com/kukv/tsumugi"),
       candidates: ["develop", "trunk"],
+    });
+  });
+
+  test("変換そのものが reject しても internal を返す", async () => {
+    const e = newEnv([], [], []);
+    const h = handlers(e.s, () => Promise.reject(new Error("変換が壊れた")));
+    expect(await h.timeline({ agentId: "x" })).toEqual({
+      ok: false,
+      error: { code: "internal", message: "予期しないエラーが起きました" },
+    });
+  });
+
+  test("URL を開けなければ internal を返す", async () => {
+    const e = newEnv([], [], []);
+    const s = new Service({ ...e.deps, openExternal: () => false });
+    const h = handlers(s, errorMarshaler(e.deps.settings));
+    expect(await h.openUrl({ url: "https://github.com/" })).toEqual({
+      ok: false,
+      error: { code: "internal", message: "予期しないエラーが起きました" },
     });
   });
 

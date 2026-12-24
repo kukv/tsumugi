@@ -294,16 +294,17 @@ export class Service {
 
   // openUrl は url を既定のブラウザで開く(Go に無い)。http と https のほかは、ほかのアプリやファイルを開けるので断る。
   async openUrl(url: string): Promise<void> {
-    let protocol: string;
+    let parsed: URL;
     try {
-      protocol = new URL(url).protocol;
+      parsed = new URL(url);
     } catch (cause) {
       throw new ValidationError(`URL ${quote(url)} が正しくありません`, { cause });
     }
-    if (!openableProtocols.includes(protocol)) {
+    if (!openableProtocols.includes(parsed.protocol)) {
       throw new ValidationError(`URL ${quote(url)} は開けません。http か https だけを開けます`);
     }
-    if (!this.d.openExternal(url)) {
+    // 確かめた URL と開く URL を同じにするため、読んだ結果を渡す
+    if (!this.d.openExternal(parsed.href)) {
       throw new Error(`URL ${quote(url)} を開けませんでした`);
     }
   }

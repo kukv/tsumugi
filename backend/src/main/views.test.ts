@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import path from "node:path";
 import * as agent from "../domain/agent/agent";
-import * as branch from "../domain/branch/branch";
 import * as command from "../domain/command/command";
 import { quote } from "../domain/errors";
 import type * as fspath from "../domain/fspath/fspath";
@@ -12,6 +11,7 @@ import * as timeline from "../domain/timeline/timeline";
 import * as workspace from "../domain/workspace/workspace";
 import * as fspathtest from "../fspathtest/fspathtest";
 import type { AgentView, ChangesView, CommandView, PullRequestView, QuestionView, ToolView } from "../rpc/views";
+import { orchestratedTask, soloTask } from "./helpers.test";
 import {
   answerMap,
   blockerViews,
@@ -23,60 +23,6 @@ import {
   taskView,
   treeView,
 } from "./views";
-
-// Go の spec_test.go の soloTask。
-function soloTask(): { tk: task.Task; a: agent.Agent } {
-  const ws = workspace.open(workspace.newName("alpha"), fspathtest.abs("/ws/alpha"), []);
-  const name = task.newName("feature/login");
-  const a = agent.newAgent(
-    agent.parseID("0193f3a0-0000-7000-8000-000000000002"),
-    agent.newName("tsumugi"),
-    repo.newPath(fspathtest.path("/ghq/github.com/kukv/tsumugi")),
-    fspathtest.abs("/ghq/github.com/kukv/tsumugi"),
-    fspathtest.abs("/ws/alpha/tasks/feature-login/tsumugi"),
-    branch.newName("feature/login"),
-    branch.newName("main"),
-  );
-  return { tk: task.createSolo(task.parseID("0193f3a0-0000-7000-8000-000000000001"), ws, name, a), a };
-}
-
-// Go の spec_test.go の orchestratedTask。
-function orchestratedTask(): { tk: task.Task; o: agent.Agent; a: agent.Agent } {
-  const ws = workspace.open(workspace.newName("alpha"), fspathtest.abs("/ws/alpha"), []);
-  const name = task.newName("feature/sso");
-  const dir = task.dirFor(ws, name);
-  const checkout = (owner: string, n: string, base: string): task.Checkout => ({
-    name: agent.newName(n),
-    repo: repo.newPath(fspathtest.path(`/ghq/github.com/${owner}/${n}`)),
-    repoDir: fspathtest.abs(`/ghq/github.com/${owner}/${n}`),
-    worktree: dir.join(n),
-    base: branch.newName(base),
-  });
-  const cs = [checkout("kukv", "br-cluster", "main"), checkout("bright-room", "zitadel-tf", "develop")];
-  const c0 = cs[0];
-  if (c0 === undefined) throw new Error("checkout がありません");
-  const o = agent.newOrchestrator(agent.parseID("0193f3a0-0000-7000-8000-000000000003"), dir);
-  const created = task.createOrchestrated(task.parseID("0193f3a0-0000-7000-8000-000000000001"), ws, name, o, cs);
-  const a = agent.newAgent(
-    agent.parseID("0193f3a0-0000-7000-8000-000000000004"),
-    c0.name,
-    c0.repo,
-    c0.repoDir,
-    c0.worktree,
-    branch.newName("feature/sso"),
-    c0.base,
-  );
-  const a2 = agent.newAgent(
-    agent.parseID("0193f3a0-0000-7000-8000-000000000005"),
-    agent.newName("br-cluster-2"),
-    c0.repo,
-    c0.repoDir,
-    dir.join("br-cluster-2"),
-    branch.newName("feature/sso-2"),
-    c0.base,
-  );
-  return { tk: created.with({ agents: [a, a2] }), o, a };
-}
 
 const stopped = (): agent.Status => agent.statusStopped;
 

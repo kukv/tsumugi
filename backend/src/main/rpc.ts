@@ -4,6 +4,9 @@
 import type { ApiErrorBody, Result, TsumugiRPC } from "../rpc/schema";
 import type { Service } from "./service";
 
+// internalError は変換そのものが失敗したときに返す形(errors.ts の予期しないエラーと同じ文)。
+const internalError: ApiErrorBody = { code: "internal", message: "予期しないエラーが起きました" };
+
 type Requests = TsumugiRPC["bun"]["requests"];
 
 // Handlers は要求ごとの受け手。要求の名前から作るので、受け手の抜けも余りも型の誤りになる。
@@ -20,7 +23,8 @@ export function handlers(service: Service, marshal: (e: unknown) => Promise<ApiE
       try {
         return { ok: true, value: await fn(params) };
       } catch (e) {
-        return { ok: false, error: await marshal(e) };
+        // marshal が reject しても(渡された変換が決まりを破っても)、画面には internal を返す
+        return { ok: false, error: await marshal(e).catch((): ApiErrorBody => internalError) };
       }
     };
   const s = service;
