@@ -108,6 +108,20 @@ describe("同梱をやめたファイル", () => {
     expect(readManifest(manifest)).toEqual({ "a.json": sum("A1") });
   });
 
+  test("置き場所の外を指す manifest の名前では、ファイルを消さない", () => {
+    const { dst, manifest, dir } = setup();
+    const root = path.dirname(dir);
+    const victim = path.join(root, "victim.txt");
+    writeFileSync(victim, "V");
+    const names = ["../victim.txt", victim, "a/../../victim.txt", "./../victim.txt", "..\\victim.txt", ""];
+    writeFileSync(manifest.toString(), JSON.stringify(Object.fromEntries(names.map((n) => [n, sum("V")]))));
+    installFiles({ "a.json": "A1" }, dst, manifest);
+    expect(read(victim)).toBe("V");
+    // 記録もそのまま残す
+    const m = readManifest(manifest);
+    for (const n of names) expect(m[n]).toBe(sum("V"));
+  });
+
   test("Go 版が置いた、manifest どおりの .mcp.json と hooks/hooks.json を消す", () => {
     const { dst, manifest, dir } = setup();
     // Go 版は実行ファイルの場所を埋めた中身の sha256 を manifest に記録していた

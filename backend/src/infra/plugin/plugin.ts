@@ -43,6 +43,8 @@ export function installFiles(files: Readonly<Record<string, string>>, dst: fspat
   }
   for (const [name, recorded] of Object.entries(prev)) {
     if (Object.hasOwn(files, name)) continue;
+    // manifest は書き換えられうるので、置き場所の外を指す名前では何も消さない(記録もそのまま残す)
+    if (!isInside(dst, name)) continue;
     const target = path.join(dst.toString(), ...name.split("/"));
     const cur = readIfExists(target);
     if (cur === undefined) {
@@ -53,6 +55,16 @@ export function installFiles(files: Readonly<Record<string, string>>, dst: fspat
     }
   }
   writeManifest(manifest, next);
+}
+
+// isInside は name が dst の中のファイルを指す相対パスか(絶対パス・ドライブ・".." の段・空の段を拒む)。
+function isInside(dst: fspath.Abs, name: string): boolean {
+  if (name === "" || path.isAbsolute(name) || path.win32.isAbsolute(name) || /^[A-Za-z]:/.test(name)) return false;
+  const parts = name.split(/[\\/]/);
+  if (parts.some((p) => p === "" || p === "." || p === "..")) return false;
+  const root = path.resolve(dst.toString());
+  const target = path.resolve(root, ...parts);
+  return target.startsWith(root + path.sep);
 }
 
 // decide は target に新しい中身を書くか(write)、manifest に新しい中身の sha256 を記録するか(record)を返す。

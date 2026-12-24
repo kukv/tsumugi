@@ -164,6 +164,18 @@ export class Session {
       if (timeline.isTurnEnd(ev.kind)) return got;
     }
   }
+
+  // drain は claude が終わるまで記録を読み、届いた分を返す。signal が取り消されたら signal.reason で投げる。
+  async drain(signal: AbortSignal): Promise<timeline.Event[]> {
+    const got: timeline.Event[] = [];
+    for (;;) {
+      const r = await abortable(this.#it.next(), signal);
+      if (r.done) return got;
+      got.push(r.value);
+      this.all.push(r.value);
+      logEvent(r.value);
+    }
+  }
 }
 
 function quoteText(s: string): string {

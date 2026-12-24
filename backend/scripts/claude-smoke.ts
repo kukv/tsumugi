@@ -3,11 +3,11 @@
 //   cd backend && hutch run scripts/claude-smoke.ts
 // 一時ディレクトリに git のリポと worktree とプラグインを作り、終わったら消す。利用者の ~/.claude と dotfiles には書かない
 // (claude にはセッションを残させない。--no-session-persistence)。
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { Member, WsHandlers } from "../src/app/orchestration/tools";
 import { wsTools } from "../src/app/orchestration/tools";
-import { type StartOptions, wsToolsPattern } from "../src/app/session/cli";
+import { type Process, type StartOptions, wsToolsPattern } from "../src/app/session/cli";
 import * as agent from "../src/domain/agent/agent";
 import * as fspath from "../src/domain/fspath/fspath";
 import * as timeline from "../src/domain/timeline/timeline";
@@ -29,6 +29,17 @@ type Verdict = "PASS" | "FAIL" | "SKIP" | "INCONCLUSIVE";
 type Result = { verdict: Verdict; note: string };
 
 const results: { name: string; verdict: Verdict; note: string }[] = [];
+// 動いている claude。Ctrl-C のときに止める
+const live = new Set<Process>();
+
+// Ctrl-C で止められたら、動いている claude を止めて一時ディレクトリを消す(できる範囲で)
+process.once("SIGINT", () => {
+  console.error("\n中断しました。claude を止めて、一時ディレクトリを消します");
+  void Promise.allSettled([...live].map((p) => p.stop(2000))).finally(() => {
+    removeTemps();
+    process.exit(130);
+  });
+});
 const exitCodes: { name: string; code: number | null | undefined }[] = [];
 
 // step は fn を時間の上限つきで流し、結果を出す。投げたら FAIL。
@@ -57,10 +68,12 @@ async function withSession<T>(
   const adapter = new ClaudeAdapter(bin, teeSpawner(tee));
   const prepared = await adapter.prepare(opts, signal);
   const p = await adapter.start(prepared, signal);
+  live.add(p);
   try {
     return await fn(new Session(p), tee, prepared);
   } finally {
     await p.stop(stopTimeout);
+    live.delete(p);
     exitCodes.push({ name, code: tee.exitCode });
   }
 }
@@ -132,7 +145,8 @@ async function main(): Promise<void> {
     pluginDir: fspath.newAbs(pluginDir),
     env,
     permissionMode: "",
-    allowedTools: [],
+    // Go と同じく、エージェントにも tsumugi の道具を許可する(internal/desktop/spec.go)
+    allowedTools: [wsToolsPattern],
     disallowedTools: [],
     guard: { ok: true, value: { worktree: fspath.newAbs(wt), taskDir: fspath.newAbs(taskDir) } },
     tools: wsTools(agent.roleAgent, agentID, handlers),
@@ -191,10 +205,14 @@ async function main(): Promise<void> {
       endings.some((e) => e["name"] === c.name && c.description.endsWith(String(e["descriptionEnding"]))),
     );
     console.log(`    コマンド ${got.value.length} 件。descriptionEnding を持つもの ${endings.length} 件、CLI の説明がそれで終わるもの ${rawEnds.length} 件`);
-    return {
-      verdict: got.value.length > 0 && left.length === 0 ? "PASS" : "FAIL",
-      note: `${got.value.length} 件。説明の末尾に descriptionEnding が残ったもの ${left.length} 件`,
-    };
+    if (got.value.length === 0 || left.length > 0) {
+      return { verdict: "FAIL", note: `${got.value.length} 件。説明の末尾に descriptionEnding が残ったもの ${left.length} 件` };
+    }
+    // descriptionEnding を持つコマンドが無ければ、落とせるかは確かめられない
+    if (endings.length === 0) {
+      return { verdict: "INCONCLUSIVE", note: `${got.value.length} 件。descriptionEnding を持つコマンドが無く、落とすかは確かめられない` };
+    }
+    return { verdict: "PASS", note: `${got.value.length} 件。説明の末尾に descriptionEnding が残ったもの 0 件` };
   });
 
   await step("3. エージェント: worktree の外への Write をガードが拒否する", (signal) =>
@@ -247,7 +265,14 @@ async function main(): Promise<void> {
       let ok = true;
       const allowed = path.join(taskDir, "allowed.txt");
       const denied = path.join(taskDir, "denied.txt");
-      const first = await s.turn(`Write ツールで ${allowed} に ok と書いて。`, () => ({ allow: true }), signal);
+      // ガードの無いオーケストレーターなので、許可するのは決めた一時のファイルへの Write だけにする
+      const onlyAllowed = (ev: timeline.Event) => {
+        const input = ev.input as { file_path?: unknown } | null;
+        return ev.toolName === "Write" && input?.file_path === allowed
+          ? { allow: true }
+          : { allow: false, message: "スモークでは、決めたファイルへの Write だけを許可します" };
+      };
+      const first = await s.turn(`Write ツールで ${allowed} に ok と書いて。`, onlyAllowed, signal);
       const asked1 = first.some((e) => timeline.isPermission(e.kind) && e.toolName === "Write");
       notes.push(`1 回目: 許可確認 ${asked1 ? "あり" : "なし"}、ファイル ${existsSync(allowed) ? "あり" : "なし"}`);
       ok &&= asked1 && existsSync(allowed);
@@ -284,6 +309,8 @@ async function main(): Promise<void> {
     if (auth === undefined) {
       return { verdict: "SKIP", note: "ANTHROPIC_API_KEY も CLAUDE_CODE_OAUTH_TOKEN も無いので、一時の CLAUDE_CONFIG_DIR ではログインできない" };
     }
+    // 7a の worktree の設定を外し、利用者の設定(CLAUDE_CONFIG_DIR)だけで確かめる
+    rmSync(path.join(wt, ".claude"), { recursive: true, force: true });
     const config = realTempDir("tsumugi-smoke-config-");
     writeFileSync(path.join(config, "settings.json"), JSON.stringify({ disableAllHooks: true }));
     const r = await outsideWrite("7b", agentOpts([`CLAUDE_CONFIG_DIR=${config}`]), signal, path.join(outside, "z.txt"));
@@ -293,14 +320,15 @@ async function main(): Promise<void> {
   await step("8. claude が起動を断ったときの終了コード(任意)", (signal) =>
     // 知らない許可モードを渡すと、claude はモデルを呼ぶ前に断る
     withSession("8", bin, orchOpts("smoke-invalid-mode"), signal, async (s, tee) => {
-      const evs: timeline.Event[] = [];
       await s.p.sendUser("hi").catch(() => {});
-      for await (const ev of s.p.events()) {
-        evs.push(ev);
-        if (signal.aborted) break;
-      }
+      // 段の上限(signal)で打ち切る
+      const evs = await s.drain(signal);
       const errs = evs.filter((e) => timeline.isError(e.kind)).map((e) => e.text);
-      return { verdict: "PASS", note: `終了コード ${String(tee.exitCode)}。error ${errs.length} 件: ${errs.join(" / ").slice(0, 300)}` };
+      // 知らせるだけの段なので、PASS と FAIL は付けない
+      return {
+        verdict: "INCONCLUSIVE",
+        note: `情報のみ。終了コード ${String(tee.exitCode)}。error ${errs.length} 件: ${errs.join(" / ").slice(0, 300)}`,
+      };
     }),
   );
 }
