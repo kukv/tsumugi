@@ -10,7 +10,43 @@ import { Scanner } from "./reposcan";
 // git を使うテストの時間の上限。Windows の CI では git の起動が遅い。
 const timeout = 30_000;
 
-const it = test.skipIf(Bun.which("git") === null);
+const noGit = Bun.which("git") === null;
+const it = test.skipIf(noGit);
+
+// シンボリックリンクを作れない(Windows でリンクを作る権限の無い runner など)ときは飛ばす(Go の t.Skip)。
+// テストの中で飛ばせないので、読み込むときに作れるかを確かめる。
+const cannotSymlink: boolean = (() => {
+  const dir = mkdtempSync(path.join(tmpdir(), "tsumugi-reposcan-probe-"));
+  try {
+    mkdirSync(path.join(dir, "target"));
+    symlinkSync(path.join(dir, "target"), path.join(dir, "link"), "dir");
+    return false;
+  } catch {
+    return true;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+})();
+
+// 権限で読めないディレクトリを作れない(Windows や root で動いている)ときは飛ばす(Go の t.Skip)。
+const cannotLock: boolean = (() => {
+  const dir = mkdtempSync(path.join(tmpdir(), "tsumugi-reposcan-probe-"));
+  const locked = path.join(dir, "locked");
+  try {
+    mkdirSync(locked, { mode: 0o000 });
+    readdirSync(locked);
+    return true;
+  } catch {
+    return false;
+  } finally {
+    try {
+      chmodSync(locked, 0o755);
+    } catch {
+      // mkdirSync が失敗して無い
+    }
+    rmSync(dir, { recursive: true, force: true });
+  }
+})();
 
 const saved = new Map<string, string | undefined>();
 const temps: string[] = [];
@@ -142,19 +178,14 @@ describe("TestScanSkipsWorkspaceRootAndLinkedWorktrees", () => {
 });
 
 describe("TestScanResolvesSymlinks", () => {
-  it(
+  test.skipIf(noGit || cannotSymlink)(
     "ScanResolvesSymlinks",
     async () => {
       const root = newRoot();
       await initRepo(path.join(root, "a"));
       await initRepo(path.join(root, "work", "r"));
       const link = path.join(newRoot(), "link");
-      try {
-        symlinkSync(root, link, "dir");
-      } catch {
-        // シンボリックリンクを作れない(Go の t.Skip)
-        return;
-      }
+      symlinkSync(root, link, "dir");
 
       const got = await scan(abs(path.join(link, "work")), link, root);
 
@@ -198,7 +229,7 @@ describe("TestScanSkipsMissingRoot", () => {
 });
 
 describe("TestScanUnreadableFolder", () => {
-  it(
+  test.skipIf(noGit || cannotLock)(
     "ScanUnreadableFolder",
     async () => {
       const root = newRoot();
@@ -206,13 +237,6 @@ describe("TestScanUnreadableFolder", () => {
       const locked = path.join(root, "locked");
       mkdirSync(locked, { mode: 0o000 });
       cleanups.push(() => chmodSync(locked, 0o755));
-      try {
-        readdirSync(locked);
-        // 権限のないフォルダを作れない(Go の t.Skip)
-        return;
-      } catch {
-        // 読めないことを確かめた
-      }
 
       // 途中の読めないフォルダは飛ばす
       expect(dirs(await scan(fspath.zeroAbs, root))).toEqual([path.join(root, "a")]);
@@ -267,6 +291,27 @@ describe("TestCount", () => {
     },
     timeout,
   );
+
+  test("数えているあいだもイベントループに処理を返す(先に積んだ setImmediate が、count が終わる前に動く)", async () => {
+    const root = newRoot();
+    for (const a of ["a", "b", "c"]) {
+      for (const b of ["x", "y", "z"]) mkdirSync(path.join(root, a, b), { recursive: true });
+    }
+    // setTimeout(0) は bun では 1 ミリ秒あとなので、fs の 1 回の往復より遅いことがある。イベントループを 1 周すれば動く setImmediate で見る
+    let fired = false;
+    const immediate = setImmediate(() => {
+      fired = true;
+    });
+    try {
+      let firedBeforeDone = false;
+      await new Scanner().count(abs(root)).then(() => {
+        firedBeforeDone = fired;
+      });
+      expect(firedBeforeDone).toBe(true);
+    } finally {
+      clearImmediate(immediate);
+    }
+  });
 });
 
 describe("TestScanSkipsRepoGitCannotRead", () => {

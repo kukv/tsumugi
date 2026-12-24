@@ -1,5 +1,6 @@
 // 置き場所の下をたどってリポジトリを探す infra(Go の internal/infra/reposcan に当たる)。
-import { readdirSync, realpathSync, type Stats, statSync } from "node:fs";
+import type { Stats } from "node:fs";
+import { readdir, realpath, stat } from "node:fs/promises";
 import path from "node:path";
 import type * as appworkspace from "../../app/workspace/service";
 import * as fspath from "../../domain/fspath/fspath";
@@ -29,7 +30,7 @@ export class Scanner implements appworkspace.RepoScanner {
     let skipDir = skip.toString();
     if (skipDir !== "") {
       try {
-        skipDir = realpathSync(skipDir);
+        skipDir = await realpath(skipDir);
       } catch {
         // そのまま比べる
       }
@@ -89,14 +90,14 @@ async function walk(
 ): Promise<boolean> {
   let top: string;
   try {
-    top = realpathSync(root.toString());
+    top = await realpath(root.toString());
   } catch (e) {
     if (notExist(e)) return false;
     throw cantRead(e);
   }
   let isDir: boolean;
   try {
-    isDir = statSync(top).isDirectory();
+    isDir = (await stat(top)).isDirectory();
   } catch (e) {
     throw cantRead(e);
   }
@@ -105,7 +106,7 @@ async function walk(
   // dir の中を見る。.git があるか深さの上限なら、それより下には入らない
   const visitDir = async (dir: string, depth: number): Promise<void> => {
     if (signal?.aborted) throw signal.reason;
-    const git = statOrUndefined(path.join(dir, ".git"));
+    const git = await statOrUndefined(path.join(dir, ".git"));
     if (git !== undefined) {
       // `.git` がファイルのフォルダ(worktree など)は出さない。どちらもそれ以上入らない
       if (git.isDirectory()) await visit(dir);
@@ -115,7 +116,7 @@ async function walk(
     let entries: string[];
     try {
       // Go の os.ReadDir と同じく名前の順にする。シンボリックリンクはたどらない
-      entries = readdirSync(dir, { withFileTypes: true })
+      entries = (await readdir(dir, { withFileTypes: true }))
         .filter((d) => d.isDirectory())
         .map((d) => d.name)
         .sort(compare);
@@ -137,9 +138,9 @@ async function walk(
 }
 
 // Go の os.Stat が成功したときだけ結果を返す。無いときも、権限が無いなどで調べられないときも undefined。
-function statOrUndefined(p: string): Stats | undefined {
+async function statOrUndefined(p: string): Promise<Stats | undefined> {
   try {
-    return statSync(p);
+    return await stat(p);
   } catch {
     return undefined;
   }
