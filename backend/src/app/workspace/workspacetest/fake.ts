@@ -1,0 +1,146 @@
+// app/workspace のテスト用のインメモリのフェイク(Go の internal/app/workspace/workspacetest に当たる)。
+// テストを持たない補助。テストのファイルからだけ import する。
+import { NotFoundError } from "../../../domain/errors";
+import * as fspath from "../../../domain/fspath/fspath";
+import type * as repo from "../../../domain/repo/repo";
+import * as settings from "../../../domain/settings/settings";
+import type * as task from "../../../domain/task/task";
+import type * as workspace from "../../../domain/workspace/workspace";
+import type { Repository as WorkspaceRepository } from "../repository";
+import type { Dirs as WorkspaceDirs, RepoScanner as WorkspaceRepoScanner, SettingsReader, TaskLister } from "../service";
+
+// Repository は workspace の Repository のインメモリ実装。
+export class Repository implements WorkspaceRepository {
+  items: workspace.Workspace[];
+  importedFlag = false;
+
+  constructor(init: { items?: workspace.Workspace[] } = {}) {
+    this.items = init.items ?? [];
+  }
+
+  async list(): Promise<workspace.Workspace[]> {
+    return [...this.items];
+  }
+
+  async find(name: workspace.Name): Promise<workspace.Workspace> {
+    const w = this.items.find((it) => it.name.equals(name));
+    if (w === undefined) throw new NotFoundError(`workspace ${name.toString()}`);
+    return w;
+  }
+
+  async save(w: workspace.Workspace): Promise<void> {
+    const i = this.items.findIndex((it) => it.name.equals(w.name));
+    if (i >= 0) {
+      this.items[i] = w;
+      return;
+    }
+    this.items.push(w);
+  }
+
+  async delete(name: workspace.Name): Promise<void> {
+    const i = this.items.findIndex((it) => it.name.equals(name));
+    if (i < 0) throw new NotFoundError(`workspace ${name.toString()}`);
+    this.items.splice(i, 1);
+  }
+
+  async imported(): Promise<boolean> {
+    return this.importedFlag;
+  }
+
+  async markImported(): Promise<void> {
+    this.importedFlag = true;
+  }
+}
+
+// Dirs は workspace の Dirs のフェイク。
+export class Dirs implements WorkspaceDirs {
+  found: workspace.Workspace[];
+  createErr: unknown;
+  scanCalls = 0;
+  readonly scanRoots: fspath.Abs[] = []; // scan に渡された root
+  readonly scanRepos: (readonly fspath.Abs[])[] = []; // scan に渡された repoRoots
+  readonly createCalls: workspace.Name[] = [];
+  readonly createRoots: fspath.Abs[] = []; // create に渡された root
+
+  // onlyLinks は removeIfOnlyLinks が返す値(true なら消せた)。
+  onlyLinks: boolean;
+  removeErr: unknown;
+  removeCalls = 0;
+  readonly removedDirs: fspath.Abs[] = [];
+
+  constructor(init: { found?: workspace.Workspace[]; createErr?: unknown; onlyLinks?: boolean } = {}) {
+    this.found = init.found ?? [];
+    this.createErr = init.createErr;
+    this.onlyLinks = init.onlyLinks ?? false;
+  }
+
+  async scan(root: fspath.Abs, repoRoots: readonly fspath.Abs[]): Promise<workspace.Workspace[]> {
+    this.scanCalls++;
+    this.scanRoots.push(root);
+    this.scanRepos.push(repoRoots);
+    return this.found;
+  }
+
+  // create は root の下の name のパスを返す。
+  async create(root: fspath.Abs, name: workspace.Name): Promise<fspath.Abs> {
+    this.createCalls.push(name);
+    this.createRoots.push(root);
+    if (this.createErr !== undefined) throw this.createErr;
+    return root.join(name.toString());
+  }
+
+  async removeIfOnlyLinks(dir: fspath.Abs): Promise<boolean> {
+    this.removeCalls++;
+    if (this.removeErr !== undefined) throw this.removeErr;
+    if (this.onlyLinks) this.removedDirs.push(dir);
+    return this.onlyLinks;
+  }
+}
+
+// Tasks は TaskLister のフェイク。
+export class Tasks implements TaskLister {
+  items: task.Task[];
+
+  constructor(init: { items?: task.Task[] } = {}) {
+    this.items = init.items ?? [];
+  }
+
+  async list(): Promise<task.Task[]> {
+    return [...this.items];
+  }
+}
+
+// RepoScanner は workspace の RepoScanner のフェイク。
+export class RepoScanner implements WorkspaceRepoScanner {
+  candidates: repo.Candidate[];
+  calls = 0;
+  roots: readonly fspath.Abs[] = []; // 最後の scan に渡された roots
+  skip: fspath.Abs = fspath.zeroAbs; // 最後の scan に渡された skip
+
+  constructor(init: { candidates?: repo.Candidate[] } = {}) {
+    this.candidates = init.candidates ?? [];
+  }
+
+  async scan(roots: readonly fspath.Abs[], skip: fspath.Abs): Promise<repo.Candidate[]> {
+    this.calls++;
+    this.roots = roots;
+    this.skip = skip;
+    return [...this.candidates];
+  }
+}
+
+// Settings は SettingsReader のフェイク。
+export class Settings implements SettingsReader {
+  value: settings.Settings;
+  err: unknown; // load が投げるエラー
+
+  constructor(init: { value?: settings.Settings; err?: unknown } = {}) {
+    this.value = init.value ?? new settings.Settings({ locations: settings.zeroLocations });
+    this.err = init.err;
+  }
+
+  async load(): Promise<settings.Settings> {
+    if (this.err !== undefined) throw this.err;
+    return this.value;
+  }
+}

@@ -1,0 +1,69 @@
+---
+paths: ["backend/src/app/**/*.ts"]
+---
+
+# TS App
+
+`backend/src/app` は Go の `internal/app`(ユースケースのサービスと、その境界の型)を TS に移したもの。層と依存の向きは [ts-infra](ts-infra.md) の「層」、名前・エラー・不在・値オブジェクトの扱いは [ts-domain](ts-domain.md)、非同期と `signal` は [ts-infra](ts-infra.md) の「非同期と `signal`」に従う。ここには app に固有の書き方だけを置く。
+
+## Rule
+
+### 置き場所
+
+- Go の `internal/app/<ctx>/<file>.go` → `backend/src/app/<ctx>/<file>.ts`。サービスのクラスは、Go と同じファイル(`settings/service.go` → `settings/service.ts`)に、段階 3 で置いた境界の `interface` と並べて置く。テストは隣の `<file>.test.ts`。
+- Go の `internal/app/events.go` → `app/events.ts`、`internal/app/apptest` → `app/apptest/recorder.ts`。app の中だけで使う補助は `app/internal/`(`serial.ts`)。
+- Go の `<ctx>test` パッケージのフェイク(`workspacetest`、`outcometest`)は `app/<ctx>/<ctx>test/fake.ts` に置く。`recorder.ts` と同じく、テストを持たない `.ts` にし(`.test.ts` にすると bun が import した側でもテストを流すことがある)、テストのファイルからだけ import する。app と domain だけを import するので層の検査は通る。
+
+### サービスと `Deps`
+
+- Go の `NewService(...)` はクラスのコンストラクタにし、引数は 1 つの `Deps` で受ける(`new workspace.Service({ repo, dirs, repos, st, ts })`)。`Deps` のフィールドの名前は Go の `Service` のフィールドの名前の先頭を小文字にしたもの(Go がもともと `Deps` を持つ `outcome` は、その `Deps` のフィールド: `{ tasks, git, gitHub }`)。`Deps` は `readonly` のフィールドの `type` にし、サービスは `private readonly` で持つ。
+- 時刻と ID の採番は Go と同じく `Deps` で受ける(`now` など)。app で `Date.now()`・`setTimeout` の既定の時計・`process.platform` に頼る判定を書かない。待ちの上限は引数で受ける。
+- Go の `ctx` を取るメソッドは `Promise` を返し、最後の引数に `signal?: AbortSignal` を取って、境界の型の呼び出しへそのまま渡す。
+
+### エラー
+
+- Go のパッケージの変数のエラー(`errNoBranch = fmt.Errorf("%w: まだブランチがありません", domain.ErrConflict)`)は、理由の文字列の定数にして、投げるたびに `new ConflictError(理由)` を作る。外のパッケージが `errors.Is` で比べていないものは export しない。テストは `instanceof` と `message` の全文で比べる。
+- 境界の型が投げたものは、Go が包まずに返していたところでは包まずに投げ直す(`await` をそのまま通す)。
+
+### 戻り値
+
+- Go が複数の値を返し、そのどれかがゼロ値になりうるもの(`outcome.Service.PullRequest` の `(PullRequest, Presence, error)`)は、名前の付いたフィールドの `type` で返し、ゼロ値になりうる値は `Maybe<T>` で持つ(`{ pr: Maybe<PullRequest>; presence: Presence }`)。
+- Go の `(bool, error)` のような 1 つの値は、その値の `Promise` で返す(`close` の `dirKept` は `Promise<boolean>`)。
+
+### イベント
+
+- `app/events.ts` の `Event` は `type` で見分ける判別共用体で、`type` の値は Go の型の名前(`"AgentEventAppended"`・`"AgentStatusChanged"`・`"TaskChanged"`)。フィールドは Go のフィールドの先頭を小文字にしたもの。`Event` を受け取る側は `e.type` で分ける(domain の区分と違い、述語の関数は置かない)。
+- `Publisher.publish` は保存が成功した後にだけ呼ぶ。複数の発行先は `Publishers` で束ねる。
+
+### 順番待ち(`Serial`)
+
+- Go の `sync.Mutex` は `app/internal/serial.ts` の `Serial` で表す。`run(fn)` は前の仕事が終わってから `fn` を始め、`fn` の結果を返す。`fn` が投げても、次の仕事は動く(投げたものはその `run` の呼び出しにだけ返る)。
+- Go がロックを持ったまま待っていたところは `run` の中で待ち、ロックを外して待っていたところは `run` の外で待つ。Go のコメントにある「ロックの順序」を変えない。
+- `run` の中から同じ `Serial` の `run` を `await` しない(前の仕事が終わるのを待ち合って止まる。Go で同じロックを 2 回取るのと同じ)。
+
+### 投げっぱなしの Promise
+
+- Go の `go f()` は `void f().catch((e) => console.error("…", { …, err: e instanceof Error ? e.message : String(e) }))` にする。文とキーは Go の `slog` と同じ([ts-infra](ts-infra.md) の「ログ」)。捕まえ損ねた rejection を残さない。app は infra の `proc.message` を import できないので、エラーの文は同じ式で取り出す(`orchestration/tools.ts` と同じ)。
+
+### テスト
+
+- Go のテストの訳し方は [ts-domain](ts-domain.md) の「テスト」と同じ(`func TestXxx` 1 つに `describe("TestXxx")` 1 つ)。Go の `errors.Is(err, X)` で、`X` が境界の型のフェイクが返したものなら `rejects.toBe(X)`、domain の種類なら `rejects.toBeInstanceOf(ConflictError)`。
+- 投げっぱなしの仕事が終わるのを待つときは、`Recorder.waitFor(pred, timeoutMs)` で、終わりを表すイベントが届くまで待つ。`waitFor` はもう届いたイベントからも探し、上限までに来なければ、届いたイベントの種類を添えて投げる。固定の `sleep` で待たない。
+- 順番の決まりを確かめるテストは、仕事の中で `await` を挟み、`await` せずに並べて呼ぶ(実際に割り込みうる形で確かめる)。
+
+## Why
+
+- サービスを Go と同じファイルに置き、`Deps` の名前を Go のフィールドにそろえると、Go と並べて読み比べられる。
+- JS は 1 本のスレッドでも `await` のたびに別の仕事が割り込むので、Go がロックで守っていた「読んでから書くまで」を守るには順番待ちが要る。ロックの中と外を Go のまま写さないと、取り合いや待ち合いが起きる。
+- 捕まえ損ねた rejection は bun を落とすか、黙って消える。どちらも Go の `go f()` と振る舞いが違う。
+- 固定の `sleep` で待つテストは、遅い CI(Windows)で落ち、速い所では無駄に待つ。
+
+## How to apply
+
+✅ `new outcome.Service({ tasks, git, gitHub })` / `throw new ConflictError(errNoBranch)` / `serial.run(async () => { … })` / `void this.pump(id).catch((e) => console.error("…", { agent: id.toString(), err: e instanceof Error ? e.message : String(e) }))` / `await rec.waitFor((e) => e.type === "AgentStatusChanged" && agent.isIdle(e.status), 1000)`
+❌ `new Service(r, d)`(引数を並べる) / `export const errNoBranch = new ConflictError(…)` を投げ回す / `void this.pump(id)`(catch なし) / `await Bun.sleep(50)` で投げっぱなしの仕事を待つ / app で `Date.now()` を直に呼ぶ
+
+## 関連
+
+- rule: [ts-infra](ts-infra.md) / [ts-domain](ts-domain.md) / [go-architecture](go-architecture.md) / [error-handling](error-handling.md) / [testing](testing.md)
+- 実装計画: [docs/superpowers/plans/2026-12-24-ts-rewrite-5-app.md](../../docs/superpowers/plans/2026-12-24-ts-rewrite-5-app.md)

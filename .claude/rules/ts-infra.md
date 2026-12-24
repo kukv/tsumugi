@@ -18,7 +18,7 @@ paths: ["backend/src/infra/**/*.ts", "backend/src/app/**/*.ts"]
 
 ### 層
 
-- `app` が import してよいのは `app` と `domain` だけ(`import type` も含む。`node:` と npm も使わない)。
+- `app` が import してよいのは `app` と `domain` だけ(`import type` も含む。`node:` と npm も使わない)。app のサービスの書き方は [ts-app](ts-app.md) に置く。
 - `infra` が import してよいのは `infra`・`domain`・`node:` のモジュール・npm のパッケージと、`app` の型だけ。`app` は文の全体が型だけの `import type` / `export type` で指す(`import { type X }` は値の import とみなす)。`bun:` は使わない。
 - `main/` を import してよいのは `main/` だけ。実装を名指しして配線するのは `main/`(Go の `main.go`)。
 - `electrobun`(と `electrobun/*`)を使うのは `main/` だけ。infra・app・domain では使わない。
@@ -28,7 +28,7 @@ paths: ["backend/src/infra/**/*.ts", "backend/src/app/**/*.ts"]
 
 ### 境界の型と `implements`
 
-- Go の `internal/app/<ctx>/` の interface は、`backend/src/app/<ctx>/<file>.ts` に TS の `interface` として写す(Go と同じファイル名)。サービスや関数は写さない。
+- Go の `internal/app/<ctx>/` の interface は、`backend/src/app/<ctx>/<file>.ts` に TS の `interface` として写す(Go と同じファイル名)。サービスは段階 5 で同じファイルに足した([ts-app](ts-app.md))。
 - 実装のクラスには `implements apptask.Git` のように付けて型で確かめる。Go の `var _ apptask.Git = (*Git)(nil)` に当たる `export const _check: ... = new Impl(...)` は書かない。
 
 ### 非同期と `signal`
@@ -107,5 +107,5 @@ paths: ["backend/src/infra/**/*.ts", "backend/src/app/**/*.ts"]
 
 ## 関連
 
-- rule: [ts-domain](ts-domain.md) / [go-architecture](go-architecture.md) / [error-handling](error-handling.md) / [testing](testing.md)
+- rule: [ts-domain](ts-domain.md) / [ts-app](ts-app.md) / [go-architecture](go-architecture.md) / [error-handling](error-handling.md) / [testing](testing.md)
 - 実装計画: [docs/superpowers/plans/2026-12-24-ts-rewrite-3-infra.md](../../docs/superpowers/plans/2026-12-24-ts-rewrite-3-infra.md)
