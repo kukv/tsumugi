@@ -143,10 +143,11 @@ describe("run", () => {
         `setTimeout(() => process.exit(1), 20000);`,
       ].join(" ");
       const at = Date.now();
+      // 孫は detached にする(Windows で中間の子のジョブごと止まらず、POSIX でもプロセスグループから外れ、パイプを持ったまま生き続けるように)
       const got = await run(
         node,
         script(
-          `const c = require("node:child_process").spawn(process.execPath, ["-e", ${JSON.stringify(grandchild)}], { stdio: "inherit" }); process.stdout.write(c.pid + "\\n"); setTimeout(() => process.exit(0), 100)`,
+          `const c = require("node:child_process").spawn(process.execPath, ["-e", ${JSON.stringify(grandchild)}], { stdio: "inherit", detached: true, windowsHide: true }); process.stdout.write(c.pid + "\\n"); setTimeout(() => process.exit(0), 100)`,
         ),
       );
       const took = Date.now() - at;
