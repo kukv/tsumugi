@@ -38,7 +38,7 @@ paths: ["backend/src/infra/**/*.ts", "backend/src/app/**/*.ts"]
   - 取り消し(時間切れでないもの)は、包まずに `signal.reason` で投げる。
   - 例外は Go に合わせたものだけ。`git` の push は取り消しも時間切れも `ConflictError` に包み、`cause` に `reason` を持つ。`gh` の時間切れは「タイムアウト」を理由にした `ConflictError`。ログインシェル(shellenv)の時間切れは `timed out after Ns` の素の `Error`。
   - 内側で付けた上限の時間切れ(`git.fetch` の 60 秒など)は、包まずに `name` が `"TimeoutError"` の `reason` のまま出る。app は取り消しをエラーの `name` ではなく、自分が渡した外の `signal?.aborted` で見分ける。
-- `ctx` を取るメソッドで fs に触れるところは `node:fs/promises` を使い、同期の `xxxSync` で木を歩かない(イベントループを止めないため。reposcan と workspacedir。Windows の `run` が PATH の項目を `statSync` で調べるのは除く)。filestore は Go と同じく `signal` を使わず(引数は `_signal`)、小さなファイルを同期で読み書きする。
+- `ctx` を取るメソッドで fs に触れるところは `node:fs/promises` を使い、同期の `xxxSync` で木を歩かない(イベントループを止めないため。reposcan と workspacedir。Windows の `run` が PATH の項目を `statSync` で調べるのは除く)。filestore は Go と同じく `signal` を使わない(引数は `_signal`)。読み書きは `node:fs/promises` で、同期の fs を使うのは `ctx` を取らない `open`(起動時に一度だけ `state.json` を読む)だけ。
 - Go の `context.WithoutCancel(ctx)` は、`signal` を渡さないことにする。
 - `ctx` を取らない Go の関数(`config.AppSupportDir`、`logfile.Open` など)は同期のままにする(`node:fs` の `xxxSync` を使う)。
 
