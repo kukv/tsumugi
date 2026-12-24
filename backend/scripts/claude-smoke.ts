@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { Member, WsHandlers } from "../src/app/orchestration/tools";
 import { wsTools } from "../src/app/orchestration/tools";
-import { type Process, type StartOptions, wsToolsPattern } from "../src/app/session/cli";
+import type { Process, StartOptions } from "../src/app/session/cli";
 import * as agent from "../src/domain/agent/agent";
 import * as fspath from "../src/domain/fspath/fspath";
 import * as timeline from "../src/domain/timeline/timeline";
@@ -146,8 +146,8 @@ async function main(): Promise<void> {
     pluginDir: fspath.newAbs(pluginDir),
     env,
     permissionMode: "",
-    // Go と同じく、エージェントにも tsumugi の道具を許可する(internal/desktop/spec.go)
-    allowedTools: [wsToolsPattern],
+    // tsumugi の道具の許可(mcp__tsumugi__*)は、道具を渡すとアダプターが足す(Go の internal/desktop/spec.go と同じ結果)
+    allowedTools: [],
     disallowedTools: [],
     guard: { ok: true, value: { worktree: fspath.newAbs(wt), taskDir: fspath.newAbs(taskDir) } },
     tools: wsTools(agent.roleAgent, agentID, handlers),
@@ -160,7 +160,7 @@ async function main(): Promise<void> {
     pluginDir: fspath.newAbs(pluginDir),
     env: [],
     permissionMode,
-    allowedTools: [wsToolsPattern],
+    allowedTools: [],
     disallowedTools: [],
     guard: { ok: false },
     tools: wsTools(agent.roleOrchestrator, orchID, handlers),

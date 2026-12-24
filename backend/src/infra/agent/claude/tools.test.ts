@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import type { McpSdkServerConfigWithInstance } from "@anthropic-ai/claude-agent-sdk";
 import { type WsHandlers, wsTools } from "../../../app/orchestration/tools";
-import { type ToolSpec, wsToolsPattern } from "../../../app/session/cli";
+import type { ToolSpec } from "../../../app/session/cli";
 import * as agent from "../../../domain/agent/agent";
 import * as timeline from "../../../domain/timeline/timeline";
-import { mcpServer, serverName } from "./tools";
+import { mcpServer, serverName, wsToolsPattern } from "./tools";
 
 // JSON-RPC の行をやりとりする、メモリの上の MCP の通信路(CLI の代わり)。
 // MCP SDK を依存に足さないよう、McpServer.connect が求める形(start・send・close と onmessage)だけを持つ。
@@ -80,8 +80,9 @@ describe("mcpServer", () => {
     expect(serverName).toBe("tsumugi");
     const names = (await listTools(server)).map((t) => `mcp__${serverName}__${t.name}`).sort();
     expect(names).toEqual([timeline.toolWsBranch, timeline.toolWsLs, timeline.toolWsMsg, timeline.toolWsSpawn].sort());
-    // オーケストレーターの許可リストの mcp__tsumugi__* が全部を覆う
+    // アダプターが許可リストに足す mcp__tsumugi__* が全部を覆う
     for (const n of names) expect(n.startsWith(wsToolsPattern.slice(0, -1))).toBe(true);
+    expect(wsToolsPattern).toBe("mcp__tsumugi__*");
   });
 
   test("入力の形は文字列で、optional でないものが必須になり、説明が付く", async () => {

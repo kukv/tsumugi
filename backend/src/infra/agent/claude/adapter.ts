@@ -12,7 +12,7 @@ import { lookPath, mergeEnv, message, spawnGroup, withTimeout } from "../../proc
 import { guardHooks } from "./hook";
 import { envOf, pluginsOf, sdkOptions } from "./options";
 import { ClaudeProcess, type Spawner } from "./process";
-import { mcpServer, serverName } from "./tools";
+import { mcpServer, serverName, wsToolsPattern } from "./tools";
 import { requireMinVersion } from "./version";
 
 // claude に使わせる Git Bash の場所を渡す環境変数。
@@ -59,10 +59,12 @@ export class ClaudeAdapter implements Adapter {
   }
 
   // start は prepare を通らずに呼ばれても、エージェントには worktree を動かす道具を禁じる。
+  // 道具を渡されたら、その道具の全部(mcp__tsumugi__*)を許可リストに足す。
   async start(opts: StartOptions, signal?: AbortSignal): Promise<Process> {
     if (signal?.aborted) throw signal.reason;
     const exe = this.#executable();
-    const o = opts.guard.ok ? { ...opts, disallowedTools: addMissing(opts.disallowedTools, worktreeTools) } : opts;
+    let o = opts.guard.ok ? { ...opts, disallowedTools: addMissing(opts.disallowedTools, worktreeTools) } : opts;
+    if (o.tools.length > 0) o = { ...o, allowedTools: addMissing(o.allowedTools, [wsToolsPattern]) };
     return new ClaudeProcess(
       (parts) =>
         sdkOptions(o, {

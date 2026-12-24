@@ -6,9 +6,6 @@ import type * as fspath from "../../domain/fspath/fspath";
 import type { Maybe } from "../../domain/maybe";
 import type * as timeline from "../../domain/timeline/timeline";
 
-// オーケストレーターの許可リストに入れる、tsumugi の道具の全部(アプリの中で動く MCP サーバー tsumugi のもの)。
-export const wsToolsPattern = "mcp__tsumugi__*";
-
 // エージェントが触れてよい範囲(Go の hook が環境変数 WS_WORKTREE・WS_TASK_DIR から読んでいたもの)。
 // guard.decide の Scope に、文字列にして渡す。役割(Go の WS_ROLE)は持たない。
 // StartOptions.guard が有るとき(エージェント)だけガードを掛けるため。
