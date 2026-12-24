@@ -294,12 +294,15 @@ export class ClaudeProcess implements Process {
   #errorText(failure: { readonly e: unknown } | undefined): string {
     if (this.#stopped) return "";
     const p = this.#proc;
-    // シグナルで止まったときは Go の ExitCode() と同じく -1
-    // SDK が断って(initialize の返事が onFailure: "block" に応じないなど)自分で止めたときは、子はシグナルで終わる。
-    // 終了コードの文では理由が消えるので、SDK の例外の文を使う(ガードを掛けられなかったことが見えるように)
-    if (failure !== undefined && p !== undefined && p.exitCode === null) {
+    // SDK が断って(initialize の返事が onFailure: "block" に応じないなど)子を止めたときは、終了コードの文では理由が消えるので、
+    // SDK の例外の文を使う(ガードを掛けられなかったことが見えるように)。SDK が止めたかは killed で見る。
+    // spawnGroup の killed は、生きている子にこちら側(SDK・取り消しの signal)からシグナルを送れたときだけ true になり、
+    // 子がシグナルで終わったか、受けて自分で終わったか(143 など)には関わらない。外から止められた(OOM など)ときは false。
+    // 自分の stop で止めたときは、上で先に返している
+    if (failure !== undefined && p?.killed === true) {
       return `claude とのやり取りが止まりました: ${message(failure.e)}`;
     }
+    // シグナルで止まったときは Go の ExitCode() と同じく -1
     const code = p === undefined ? null : (p.exitCode ?? (p.signalCode ? -1 : null));
     if (code !== null && code !== 0) return exitText(code, this.#tail.toString("utf8"));
     if (failure === undefined) return "";

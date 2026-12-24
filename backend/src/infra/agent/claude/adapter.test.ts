@@ -192,7 +192,7 @@ describe("ガードのフックと道具の配線", () => {
 
   test("SDK が initialize で断ると、その理由を error に 1 回だけ出して流れを閉じる", async () => {
     // ガードを onFailure: block で付けたのに、CLI が応じない(古い claude など)。
-    // stdin が閉じても居座らせ、SDK の kill(SIGTERM)で終わらせる(本物の claude と同じくシグナルで終わる)
+    // stdin が閉じても居座らせ、SDK の kill(SIGTERM)で終わらせる(シグナルで終わる場合)
     const wt = guardTempDir();
     const { p, f } = await startFake(
       { initialize: { hook_on_failure_supported: false }, exitOnEof: false },
@@ -203,6 +203,19 @@ describe("ガードのフックと道具の配線", () => {
     expect(errs.length).toBe(1);
     expect(errs[0]?.text).toContain("does not honor onFailure");
     expect(f.last().signalCode).toBe("SIGTERM");
+  });
+
+  test("SDK が断ったあと、SIGTERM を受けた claude が 143 で終わっても、理由を error に出す", async () => {
+    const wt = guardTempDir();
+    const { p, f } = await startFake(
+      { initialize: { hook_on_failure_supported: false }, exitOnEof: false, exitCodeOnKill: 143 },
+      { ...startOpts(wt), guard: { ok: true, value: scope(wt) } },
+    );
+    const evs = await drain(p);
+    const errs = evs.filter((ev) => timeline.isError(ev.kind));
+    expect(errs.length).toBe(1);
+    expect(errs[0]?.text).toContain("does not honor onFailure");
+    expect(f.last().exitCode).toBe(143);
   });
 
   test("オーケストレーター(範囲が無い)にはフックを付けない", async () => {

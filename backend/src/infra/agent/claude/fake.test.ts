@@ -43,6 +43,8 @@ export type FakeOptions = {
   readonly exitOnEof?: boolean;
   // stdin が閉じて終わるときの終了コード(既定は 0)。
   readonly eofExitCode?: number;
+  // kill を受けたときに、シグナルで終わらず、受けて自分でこのコードで終わる(SIGTERM を受けて 143 で終わる CLI)。
+  readonly exitCodeOnKill?: number;
 };
 
 // FakeProcess は SDK の SpawnedProcess を満たす偽のプロセス。
@@ -103,8 +105,17 @@ export class FakeProcess {
   kill(sig: NodeJS.Signals = "SIGTERM"): boolean {
     if (this.#ended) return false;
     this.#killed = true;
-    this.#finish(null, sig);
+    const code = this.#opts.exitCodeOnKill;
+    if (code === undefined) this.#finish(null, sig);
+    else this.#finish(code, null);
     return true;
+  }
+
+  // 外から(OOM や手で)シグナルで止められたことにする。こちら側の kill ではないので killed は false のまま。
+  killedOutside(sig: NodeJS.Signals, stderr = ""): void {
+    if (this.#ended) return;
+    if (stderr !== "") this.stderr.write(stderr);
+    this.#finish(null, sig);
   }
 
   on(event: "exit" | "error", listener: Listener): this {

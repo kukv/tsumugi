@@ -220,6 +220,15 @@ describe("TestProcessExitCodeBecomesError", () => {
     expect(count(evs, (ev) => timeline.isError(ev.kind))).toBe(1);
   });
 
+  test("外からシグナルで止められたら、Go と同じくコード -1 と stderr の末尾を出す", async () => {
+    const { p, f } = await startFake();
+    const fp = await started(f);
+    fp.killedOutside("SIGKILL", "out of memory\n");
+    const evs = await drain(p);
+    const errs = evs.filter((ev) => timeline.isError(ev.kind));
+    expect(errs.map((ev) => ev.text)).toEqual(["claude が終了しました（コード -1）: out of memory"]);
+  });
+
   test("自分で止めたあとに 0 でないコードで終わっても error を出さない", async () => {
     const { p, f } = await startFake({ eofExitCode: 1 });
     await started(f);
