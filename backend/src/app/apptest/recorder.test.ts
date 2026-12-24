@@ -46,4 +46,23 @@ describe("Recorder", () => {
       "10 ミリ秒待っても、条件に合うイベントが届きませんでした(届いたもの: TaskChanged)",
     );
   });
+
+  test("pred が投げたら、発行した側には投げず、その待ちだけが投げる", async () => {
+    const r = new Recorder();
+    const bad = new Error("pred");
+    const failing = r.waitFor(() => {
+      throw bad;
+    }, 1000);
+    const want = changed();
+    const ok = r.waitFor((e): boolean => e.type === "TaskChanged", 1000);
+    expect(() => r.publish(want)).not.toThrow();
+    await expect(failing).rejects.toBe(bad);
+    expect(await ok).toBe(want);
+    // もう届いたものを探すときに投げても、同じく投げる
+    await expect(
+      r.waitFor(() => {
+        throw bad;
+      }, 1000),
+    ).rejects.toBe(bad);
+  });
 });

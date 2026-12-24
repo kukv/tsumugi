@@ -24,6 +24,7 @@ paths: ["backend/src/app/**/*.ts"]
 
 - Go のパッケージの変数のエラー(`errNoBranch = fmt.Errorf("%w: まだブランチがありません", domain.ErrConflict)`)は、理由の文字列の定数にして、投げるたびに `new ConflictError(理由)` を作る。外のパッケージが `errors.Is` で比べていないものは export しない。テストは `instanceof` と `message` の全文で比べる。
 - 境界の型が投げたものは、Go が包まずに返していたところでは包まずに投げ直す(`await` をそのまま通す)。
+- domain の種類でない目印のエラー(Go の `session.ErrQueued`)は、`app/<ctx>/errors.ts` に `Error` の子のクラスで置く(`app/session/errors.ts` の `QueuedError`)。Go の `fmt.Errorf("%w: %w", ErrQueued, err)` は `new QueuedError({ cause: err })`。呼ぶ側は `instanceof` で見分け、包まれていることがあるところでは `cause` をたどる関数(`isQueued(e)`。Go の `errors.Is`)で見分ける。
 
 ### 戻り値
 
@@ -39,7 +40,12 @@ paths: ["backend/src/app/**/*.ts"]
 
 - Go の `sync.Mutex` は `app/internal/serial.ts` の `Serial` で表す。`run(fn)` は前の仕事が終わってから `fn` を始め、`fn` の結果を返す。`fn` が投げても、次の仕事は動く(投げたものはその `run` の呼び出しにだけ返る)。
 - Go がロックを持ったまま待っていたところは `run` の中で待ち、ロックを外して待っていたところは `run` の外で待つ。Go のコメントにある「ロックの順序」を変えない。
-- `run` の中から同じ `Serial` の `run` を `await` しない(前の仕事が終わるのを待ち合って止まる。Go で同じロックを 2 回取るのと同じ)。
+- ロックの順序: Go の「op を取ってから mu を取る」(`session.Manager` の「取る順は op → mu」)は `op.run(async () => { … await mu.run(async () => { … }) … })` と書く。違う `Serial` を入れ子にするのは、Go のコメントに書かれた順でだけよい。逆の順(`mu.run` の中で `op.run` を `await` する)は書かない。
+- 同じ `Serial` の `run` の中で、その `Serial` の `run` を `await` しない。外の仕事が終わるのを中の仕事が待ち、中の仕事を外の仕事が待つので、二度と決まらない(Go で同じロックを 2 回取るのと同じ)。例外も時間切れも出ず、黙って止まるだけなので、テストでも気付きにくい。
+- 「ロックを持って呼ぶ」補助(Go の `xxxLocked`、コメントに「op を持って呼ぶ」「e.mu を持って呼ぶ」とあるもの)は、自分では `run` を呼ばない。呼ぶ側の `run` の中で呼ばれる前提で書く。名前の `Locked` は残す(`recordLocked`・`setStatusLocked`)。
+- Go のロックの区間が待ちを含まない(メモリの上の状態を読む・書くだけ)なら、TS では `Serial` を使わず同期のまま書く。JS は `await` の無い区間に割り込めないので、それで守れる。Go で同期のメソッド(`Manager.Status` など)は TS でも同期のままにし、`Promise` を返す形にしない。
+- `run` の中から投げっぱなしにした仕事(`await` しないもの)は、同じ `Serial` の `run` を呼んでよい。外の `run` が終わってから動くだけで、待ち合わない。Go の「pump は mu だけを取り、op は取らない」はこの形で、pump は `op` の外で `mu.run` を呼ぶ。
+- Go の `Lock` は空いていればその場で取れるが、`run` は空いていても `fn` を次のマイクロタスクで始める。`run` を呼んだ側の続きの同期の処理が、`fn` より先に動く。`run` の前後の同期の処理の順に頼らない。
 
 ### 投げっぱなしの Promise
 
