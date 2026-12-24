@@ -1,0 +1,223 @@
+// エージェントごとの記録(events/<agent>.jsonl)の保存(Go の internal/infra/filestore/timeline.go に当たる)。
+import type { FileHandle } from "node:fs/promises";
+import { mkdir, open, readFile, rm } from "node:fs/promises";
+import type * as apporchestration from "../../app/orchestration/service";
+import type * as appsession from "../../app/session/repository";
+import type * as apptask from "../../app/task/service";
+import type * as agent from "../../domain/agent/agent";
+import { compare } from "../../domain/strings";
+import * as timeline from "../../domain/timeline/timeline";
+import { message } from "../proc/proc";
+import * as decode from "./decode";
+import { code, dirPerm, filePerm, type Store, wrap } from "./store";
+
+// EventRow は events/<agent>.jsonl の 1 行(溜め置きの 1 件も同じ形)。
+export type EventRow = {
+  kind: string;
+  at: Date;
+  role: string;
+  text: string;
+  from: string;
+  to: string;
+  sessionId: string;
+  toolUseId: string;
+  toolName: string;
+  input: unknown; // 無ければ null(Go の json.RawMessage の nil)
+  output: string;
+  isError: boolean;
+  requestId: string;
+  outcome: string;
+  answers: Map<string, string>;
+};
+
+export function newEventRow(ev: timeline.Event): EventRow {
+  return {
+    kind: ev.kind,
+    at: ev.at,
+    role: ev.role,
+    text: ev.text,
+    from: ev.from,
+    to: ev.to,
+    sessionId: ev.sessionID,
+    toolUseId: ev.toolUseID,
+    toolName: ev.toolName,
+    input: ev.input,
+    output: ev.output,
+    isError: ev.isError,
+    requestId: ev.requestID,
+    outcome: ev.outcome,
+    answers: new Map(ev.answers),
+  };
+}
+
+// encodeEventRow は Go の eventRow と同じ項目の順の JSON にする(omitempty の項目は空なら書かない)。
+export function encodeEventRow(r: EventRow): Record<string, unknown> {
+  const out: Record<string, unknown> = { kind: r.kind, at: decode.formatTime(r.at) };
+  const put = (key: string, v: string) => {
+    if (v !== "") out[key] = v;
+  };
+  put("role", r.role);
+  put("text", r.text);
+  put("from", r.from);
+  put("to", r.to);
+  put("sessionId", r.sessionId);
+  put("toolUseId", r.toolUseId);
+  put("toolName", r.toolName);
+  if (r.input !== null && r.input !== undefined) out["input"] = r.input;
+  put("output", r.output);
+  if (r.isError) out["isError"] = true;
+  put("requestId", r.requestId);
+  put("outcome", r.outcome);
+  if (r.answers.size > 0) {
+    // Go の map の JSON と同じく、キーの順に並べる
+    const keys = [...r.answers.keys()].sort(compare);
+    out["answers"] = Object.fromEntries(keys.map((k) => [k, r.answers.get(k)]));
+  }
+  return out;
+}
+
+// decodeEventRow は JSON の値を行に読む。型が違えば投げる(Go の json.Unmarshal の失敗)。
+export function decodeEventRow(v: unknown): EventRow {
+  const w = "eventRow";
+  const o = decode.object(v, w);
+  const answers = new Map<string, string>();
+  for (const [q, a] of Object.entries(decode.object(decode.field(o, "answers"), `${w}.answers`))) {
+    if (a !== null && typeof a !== "string") {
+      throw new Error(`json: cannot unmarshal ${typeof a} into Go value ${w}.answers of type string`);
+    }
+    answers.set(q, a ?? "");
+  }
+  const input = decode.field(o, "input");
+  return {
+    kind: decode.str(o, "kind", w),
+    at: decode.time(o, "at", w),
+    role: decode.str(o, "role", w),
+    text: decode.str(o, "text", w),
+    from: decode.str(o, "from", w),
+    to: decode.str(o, "to", w),
+    sessionId: decode.str(o, "sessionId", w),
+    toolUseId: decode.str(o, "toolUseId", w),
+    toolName: decode.str(o, "toolName", w),
+    input: input === undefined ? null : input,
+    output: decode.str(o, "output", w),
+    isError: decode.bool(o, "isError", w),
+    requestId: decode.str(o, "requestId", w),
+    outcome: decode.str(o, "outcome", w),
+    answers,
+  };
+}
+
+// eventToDomain は role と outcome が空のときは空のまま戻す(message / permission_resolved 以外では使わない)。
+export function eventToDomain(r: EventRow): timeline.Event {
+  const kind = timeline.parseKind(r.kind);
+  return new timeline.Event({
+    kind,
+    at: r.at,
+    role: r.role === "" ? "" : timeline.parseRole(r.role),
+    text: r.text,
+    from: r.from,
+    to: r.to,
+    sessionID: r.sessionId,
+    toolUseID: r.toolUseId,
+    toolName: r.toolName,
+    input: r.input,
+    output: r.output,
+    isError: r.isError,
+    requestID: r.requestId,
+    outcome: r.outcome === "" ? "" : timeline.parseOutcome(r.outcome),
+    answers: new Map(r.answers),
+  });
+}
+
+// TimelineRepository は app/session の TimelineRepository の実装。
+export class TimelineRepository
+  implements appsession.TimelineRepository, apporchestration.Timeline, apptask.TimelineDeleter
+{
+  private readonly store: Store;
+
+  constructor(store: Store) {
+    this.store = store;
+  }
+
+  private path(id: agent.ID): string {
+    return this.store.dir.join("events", `${id.toString()}.jsonl`).toString();
+  }
+
+  append(id: agent.ID, ev: timeline.Event, _signal?: AbortSignal): Promise<void> {
+    let line = JSON.stringify(encodeEventRow(newEventRow(ev)));
+    return this.store.locked(async () => {
+      try {
+        await mkdir(this.store.dir.join("events").toString(), { recursive: true, mode: dirPerm });
+      } catch (e) {
+        throw wrap("events を作れません", e);
+      }
+      let f: FileHandle;
+      try {
+        f = await open(this.path(id), "a+", filePerm);
+      } catch (e) {
+        throw wrap("記録を開けません", e);
+      }
+      // 途中で切れた最終行(末尾が改行でない)の後ろに続けて書くと、新しい行まで壊れる。
+      try {
+        const { size } = await f.stat();
+        if (size > 0) {
+          const last = new Uint8Array(1);
+          const { bytesRead } = await f.read(last, 0, 1, size - 1);
+          if (bytesRead === 1 && last[0] !== 0x0a) {
+            line = `\n${line}`;
+          }
+        }
+      } catch {
+        // 末尾を読めなければ、そのまま続けて書く(Go と同じ)
+      }
+      try {
+        await f.appendFile(`${line}\n`);
+      } catch (e) {
+        await f.close().catch(() => {});
+        throw wrap("記録を書けません", e);
+      }
+      await f.close();
+    });
+  }
+
+  // list は記録を古い順に返す。JSON として読めない行(途中で切れた最終行など)は読み飛ばす。
+  // JSON として読めても検証に通らない行は投げる。
+  list(id: agent.ID, _signal?: AbortSignal): Promise<timeline.Event[]> {
+    return this.store.locked(async () => {
+      let text: string;
+      try {
+        text = await readFile(this.path(id), "utf8");
+      } catch (e) {
+        if (code(e) === "ENOENT") return [];
+        throw wrap("記録を開けません", e);
+      }
+      const out: timeline.Event[] = [];
+      for (const line of text.split("\n")) {
+        if (line === "") continue;
+        let row: EventRow;
+        try {
+          row = decodeEventRow(decode.parseJSON(line));
+        } catch {
+          continue;
+        }
+        try {
+          out.push(eventToDomain(row));
+        } catch (e) {
+          throw new Error(`記録 ${id.toString()} が壊れています: ${message(e)}`, { cause: e });
+        }
+      }
+      return out;
+    });
+  }
+
+  delete(id: agent.ID, _signal?: AbortSignal): Promise<void> {
+    return this.store.locked(async () => {
+      try {
+        await rm(this.path(id));
+      } catch (e) {
+        if (code(e) === "ENOENT") return;
+        throw wrap("記録を消せません", e);
+      }
+    });
+  }
+}
