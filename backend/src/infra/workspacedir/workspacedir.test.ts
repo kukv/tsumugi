@@ -80,7 +80,11 @@ const cannotLock: boolean = (() => {
   } catch {
     return false;
   } finally {
-    chmodSync(locked, 0o755);
+    try {
+      chmodSync(locked, 0o755);
+    } catch {
+      // mkdirSync が失敗して無い
+    }
     rmSync(dir, { recursive: true, force: true });
   }
 })();

@@ -499,7 +499,9 @@ describe("Review Focus", () => {
     "取り消すと、gh に聞かずに取り消しのエラーで終わる",
     async () => {
       const { clone } = await newOriginAndClone();
+      let called = false;
       const g = new Git(async () => {
+        called = true;
         throw new Error("gh を呼んではいけない");
       });
       const ac = new AbortController();
@@ -508,6 +510,7 @@ describe("Review Focus", () => {
       expect(e).not.toBeInstanceOf(NotFoundError);
       expect((e as DOMException).name).toBe("AbortError");
       expect(((await rejection(g.fetch(clone, ac.signal))) as DOMException).name).toBe("AbortError");
+      expect(called).toBe(false);
     },
     timeout,
   );
