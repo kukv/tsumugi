@@ -20,7 +20,9 @@ paths: ["backend/src/infra/**/*.ts", "backend/src/app/**/*.ts"]
 - `app` が import してよいのは `app` と `domain` だけ(`import type` も含む。`node:` と npm も使わない)。
 - `infra` が import してよいのは `infra`・`domain`・`node:` のモジュール・npm のパッケージと、`app` の型だけ。`app` は文の全体が型だけの `import type` / `export type` で指す(`import { type X }` は値の import とみなす)。`bun:` は使わない。
 - `main/` を import してよいのは `main/` だけ。実装を名指しして配線するのは `main/`(Go の `main.go`)。
-- `backend/src/layers.test.ts` がこれを確かめる。import を読み取る `specifiers()` は `backend/src/specifiers.test.ts` にあり、`domain/boundary.test.ts` と共有する(テストのファイルからテストの入ったファイルを import すると、bun がそのテストを import した側でも流すことがあるので、補助はテストを持たない `.test.ts` に置く)。
+- `electrobun`(と `electrobun/*`)を使うのは `main/` だけ。infra・app・domain では使わない。
+- `node:child_process`(と `child_process`)を import してよいのは `infra/proc/proc.ts` だけ。app と infra の本体で Bun のプロセスの起動(`Bun.spawn`・`Bun.spawnSync`・`Bun.$`)を使わず、infra で `"bun"` を import しない。
+- `backend/src/layers.test.ts` がこれを確かめる(検査を変えたら、同じファイルの見本のテストで拾うべきものを全部拾うことを確かめる)。import を読み取る `specifiers()` は `backend/src/specifiers.test.ts` にあり、`domain/boundary.test.ts` と共有する(テストのファイルからテストの入ったファイルを import すると、bun がそのテストを import した側でも流すことがあるので、補助はテストを持たない `.test.ts` に置く)。
 
 ### 境界の型と `implements`
 
@@ -40,7 +42,8 @@ paths: ["backend/src/infra/**/*.ts", "backend/src/app/**/*.ts"]
 - Go の `cmd.Dir` は `cwd`、`cmd.Env = append(os.Environ(), env...)` は `env`(このプロセスの環境変数に重ねる。Windows では名前の大文字と小文字を区別せずに上書きする)、`cmd.Stdin` は `stdin`。
 - `run` は終了コードが 0 でなくても投げずに `{ code, stdout, stderr }` を返す(シグナルで止まったときの `code` は Go の `ExitCode()` と同じ -1)。Go の `exit status N` を文に入れるところは、呼ぶ側が `code` から組む。起動できなかったときは `exec: "<cmd>": <理由>` の `Error`(元のエラーは `cause`)を投げる。
 - 取り消されると子を `SIGKILL` で止め(Windows は TerminateProcess)、子が終わってから `signal.reason` を投げる。止めるのは起動した子だけ(Go の git と gh の起動と同じ。プロセスグループを止めるのは段階 4 の claude の起動)。
-- 子が終わっても孫(ssh など)が出力を持ったままのときは、Go の `cmd.WaitDelay` と同じく 2 秒で待つのをやめ、それまでに読めた分を結果にする(Go が `exec.ErrWaitDelay` を成功として扱うのと同じ)。
+- 子が終わっても孫(ssh など)が出力を持ったままのときは、Go の `cmd.WaitDelay` と同じく 2 秒で待つのをやめ、親の側のパイプを閉じて、それまでに読めた分を結果にする(Go が `exec.ErrWaitDelay` を成功として扱うのと同じ。孫はそのあと書けば EPIPE で終わる)。決着したあと(取り消しのときも)はパイプを閉じ、出力を溜めない。
+- Windows で起動できるのは PATH の上の `.exe` だけ。`.cmd` / `.bat` は起動しない(段階 4 で `claude.cmd` が要るなら、そこで決める)。作業ディレクトリは探さない(Go の `ErrDot` と同じく、利用者のリポの中の `gh.exe` などを起動しないため)。`run` が自分で PATH(`env` で渡したものがあればそれ)を歩いて絶対パスにしてから起動し、PATH の相対のディレクトリは見ない。`cmd` に区切り(`\` `/` `:`)があれば探さずにそのまま使う。見つからなければ `exec: "<cmd>": executable file not found in %PATH%` を投げる。macOS では `spawn` の探し方のまま(Go も POSIX では PATH に `.` があるときだけ作業ディレクトリを見る)。
 - 標準出力と標準エラーは UTF-8 として読む。
 - テストで外のコマンドを差し替えるところ(Go で `run` のフィールドを持つ `gh`)は、TS でも同じ形の関数をコンストラクタで受ける。git は Go と同じく一時ディレクトリに本物のリポを作って確かめる。
 

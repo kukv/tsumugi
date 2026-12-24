@@ -1,6 +1,9 @@
 // 外のコマンド(git・gh・ghq・ログインシェル)を起動する(Go の os/exec に当たる)。infra はこれだけを通してコマンドを流す。
 import { spawn } from "node:child_process";
+import { statSync } from "node:fs";
+import path from "node:path";
 import { quote } from "../../domain/errors";
+import * as fspath from "../../domain/fspath/fspath";
 import { toLower } from "../../domain/strings";
 
 // コマンドが終わったあと、子(ssh など)が受け継いだ出力が閉じられるのを待つ上限(Go の cmd.WaitDelay)。
@@ -29,21 +32,36 @@ export type RunResult = {
 // 終了コードが 0 でなくても投げない(結果の code で見る)。起動できなかったときと、取り消されたときは投げる。
 // 取り消しのエラーは signal.reason(既定は name が "AbortError" の DOMException、AbortSignal.timeout なら "TimeoutError")。
 // 止めるのは起動した子だけで、孫は止めない(Go の git と gh の起動と同じ)。
+// Windows では PATH の上の .exe だけを探し、作業ディレクトリは探さない(lookPath)。
 export function run(cmd: string, args: readonly string[], opts: RunOptions = {}): Promise<RunResult> {
   const { signal } = opts;
   if (signal?.aborted) return Promise.reject(signal.reason);
+  const env = mergeEnv(opts.env ?? {});
+  let file = cmd;
+  if (process.platform === "win32") {
+    try {
+      file = lookPath(cmd, env);
+    } catch (e) {
+      return Promise.reject(e);
+    }
+  }
   return new Promise((resolve, reject) => {
-    const child = spawn(cmd, args, {
+    const child = spawn(file, args, {
       cwd: opts.cwd,
-      env: mergeEnv(opts.env ?? {}),
+      env,
       shell: false,
       windowsHide: true,
       stdio: [opts.stdin === undefined ? "ignore" : "pipe", "pipe", "pipe"],
     });
     const out: Buffer[] = [];
     const errOut: Buffer[] = [];
-    child.stdout?.on("data", (b: Buffer) => out.push(b));
-    child.stderr?.on("data", (b: Buffer) => errOut.push(b));
+    // 決着したあとは溜めない
+    child.stdout?.on("data", (b: Buffer) => {
+      if (!settled) out.push(b);
+    });
+    child.stderr?.on("data", (b: Buffer) => {
+      if (!settled) errOut.push(b);
+    });
 
     let settled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -52,6 +70,9 @@ export function run(cmd: string, args: readonly string[], opts: RunOptions = {})
       settled = true;
       clearTimeout(timer);
       signal?.removeEventListener("abort", onAbort);
+      // 親の側のパイプを閉じる(Go の WaitDelay と同じ。出力を持ったままの孫は、書けば EPIPE で終わる)
+      child.stdout?.destroy();
+      child.stderr?.destroy();
       f();
     };
     const result = (): RunResult => ({
@@ -85,8 +106,8 @@ export function run(cmd: string, args: readonly string[], opts: RunOptions = {})
       // 出力が閉じるのを待つ。孫が出力を持ったままなら waitDelay で切り上げる
       timer = setTimeout(() => finish(() => resolve(result())), waitDelay);
     });
-    // exit のあとに来る。取り消して止めたときは exit で投げ終えている
-    child.on("close", () => finish(() => resolve(result())));
+    // ふつうは exit のあとに来る。取り消したときは、exit より先に来ても投げる
+    child.on("close", () => finish(() => (aborted ? reject(signal?.reason) : resolve(result()))));
 
     if (child.stdin) {
       // 子が読まずに終わったときの EPIPE は無視する(Go の exec も標準入力の EPIPE を失敗にしない)
@@ -110,4 +131,21 @@ function mergeEnv(extra: Readonly<Record<string, string>>): Record<string, strin
     }
   }
   return { ...base, ...extra };
+}
+
+// Windows で cmd の実行ファイルを PATH(env のもの)から探し、絶対パスを返す(Go の exec.LookPath に当たる)。
+// 探すのは .exe だけで、.cmd と .bat は起動しない。作業ディレクトリは探さない(Go の ErrDot と同じく、
+// 利用者のリポの中に置かれた gh.exe などを起動しないため)。PATH の相対のディレクトリも見ない。
+// cmd に区切り(\ / :)があれば、探さずにそのまま使う。拡張子があれば .exe を足さない。
+function lookPath(cmd: string, env: Readonly<Record<string, string>>): string {
+  if (/[\\/:]/.test(cmd)) return cmd;
+  const name = path.win32.extname(cmd) === "" ? `${cmd}.exe` : cmd;
+  const pathKey = Object.keys(env).find((k) => toLower(k) === "path");
+  const dirs = (pathKey === undefined ? "" : (env[pathKey] ?? "")).split(";").map((d) => d.replaceAll('"', ""));
+  for (const dir of dirs) {
+    if (!fspath.isAbs(dir, path.win32)) continue;
+    const file = path.win32.join(dir, name);
+    if (statSync(file, { throwIfNoEntry: false })?.isFile()) return file;
+  }
+  throw new Error(`exec: ${quote(cmd)}: executable file not found in %PATH%`);
 }

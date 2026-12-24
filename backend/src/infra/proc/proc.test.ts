@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { copyFileSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { run } from "./proc";
@@ -131,21 +131,68 @@ describe("run", () => {
     expect(got.stdout).toBe("あ");
   });
 
-  test("コマンドが終わったのに孫が出力を持ったままなら、待つのを切り上げて結果を返す(Go の WaitDelay)", async () => {
-    const at = Date.now();
-    const got = await run(
-      node,
-      script(
-        'const c = require("node:child_process").spawn(process.execPath, ["-e", "setTimeout(() => {}, 20000)"], { stdio: "inherit" }); process.stdout.write(String(c.pid)); process.exit(0)',
-      ),
-    );
+  test("コマンドが終わったのに孫が出力を持ったままなら、WaitDelay で切り上げてパイプを閉じる(Go の WaitDelay)", async () => {
+    const dir = tempDir();
     try {
-      expect(got.code).toBe(0);
-      expect(Date.now() - at).toBeLessThan(10000);
+      const closedFile = path.join(dir, "closed");
+      // 孫は出力を受け継いで書き続け、書けなくなったら(親の側のパイプが閉じたら)印のファイルを書いて終わる
+      const grandchild = [
+        `const fs = require("node:fs");`,
+        `process.stdout.on("error", () => { fs.writeFileSync(${JSON.stringify(closedFile)}, "closed"); process.exit(0); });`,
+        `setInterval(() => process.stdout.write("."), 50);`,
+        `setTimeout(() => process.exit(1), 20000);`,
+      ].join(" ");
+      const at = Date.now();
+      const got = await run(
+        node,
+        script(
+          `const c = require("node:child_process").spawn(process.execPath, ["-e", ${JSON.stringify(grandchild)}], { stdio: "inherit" }); process.stdout.write(c.pid + "\\n"); setTimeout(() => process.exit(0), 100)`,
+        ),
+      );
+      const took = Date.now() - at;
+      const pid = Number(got.stdout.split("\n")[0]);
+      try {
+        expect(got.code).toBe(0);
+        // waitDelay(2 秒)の少しあとに決着する
+        expect(took).toBeGreaterThanOrEqual(1900);
+        expect(took).toBeLessThan(6000);
+        // 孫が書けなくなる = 親の側のパイプが閉じた。そのあとは溜めない(決着のあとで data が来ても結果は変わらない)
+        expect(
+          await waitFor(() => {
+            try {
+              return readFileSync(closedFile, "utf8") === "closed";
+            } catch {
+              return false;
+            }
+          }, 5000),
+        ).toBe(true);
+      } finally {
+        if (alive(pid)) process.kill(pid);
+      }
     } finally {
-      process.kill(Number(got.stdout));
+      rmSync(dir, { recursive: true, force: true });
     }
-  });
+  }, 15000);
+
+  test.skipIf(process.platform !== "win32")(
+    "Windows では作業ディレクトリの実行ファイルを探さず、PATH の上の .exe を拡張子なしで見つける",
+    async () => {
+      const dir = tempDir();
+      try {
+        copyFileSync(node, path.join(dir, "tsumugi-probe.exe"));
+        await expect(run("tsumugi-probe", script("0"), { cwd: dir })).rejects.toThrow(
+          'exec: "tsumugi-probe": executable file not found in %PATH%',
+        );
+        const got = await run("tsumugi-probe", script('process.stdout.write("ok")'), {
+          cwd: dir,
+          env: { PATH: `${dir};${process.env["PATH"] ?? ""}` },
+        });
+        expect(got).toEqual({ code: 0, stdout: "ok", stderr: "" });
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
 
   test("無いコマンドは投げる", async () => {
     const p = run("tsumugi-no-such-command", ["x"]);

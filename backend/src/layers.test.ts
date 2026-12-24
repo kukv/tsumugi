@@ -7,6 +7,9 @@ import { specifiers } from "./specifiers.test";
 // - app は app と domain だけを指す(import type も含む)
 // - infra は infra・domain と、app の型(import type / export type だけ)、node: のモジュール、npm のパッケージを指す
 // - main の外から main を指さない
+// - 外のコマンドは infra/proc/proc.ts の run だけで流す: child_process を import するのは proc.ts だけ、
+//   app と infra の本体で Bun のプロセスの起動(Bun.spawn、Bun.spawnSync、Bun.$)を使わない、infra で "bun" を import しない
+// - electrobun は main だけが使う(infra・app・domain では使わない)
 // domain の中は domain/boundary.test.ts が確かめる。
 const root = path.resolve(import.meta.dir);
 
@@ -17,6 +20,19 @@ function target(rel: string, spec: string): string {
   if (resolved.startsWith("../")) return "outside";
   return resolved.split("/")[0] ?? "";
 }
+
+const childProcess = ["node:child_process", "child_process"];
+const procFile = "infra/proc/proc.ts";
+
+function isElectrobun(spec: string): boolean {
+  return spec === "electrobun" || spec.startsWith("electrobun/");
+}
+
+// Bun のプロセスの起動。Bun.spawn(...)、Bun["spawn"]、const { spawn } = Bun の形を拾う。
+const bunProcess = [
+  /\bBun\s*(?:\.\s*(?:spawnSync|spawn|\$)|\[\s*["'`](?:spawnSync|spawn|\$)["'`]\s*\])/,
+  /\{[^}]*(?:\bspawn|\bspawnSync|\$)[^}]*\}\s*=\s*(?:globalThis\s*\.\s*)?Bun\b/,
+];
 
 // 1 つのファイルの違反を「位置:行: 文」の形で返す。
 function violations(rel: string, src: string): string[] {
@@ -33,9 +49,16 @@ function violations(rel: string, src: string): string[] {
         to === "infra" ||
         to === "domain" ||
         (to === "app" && typeOnly) ||
-        (to === "external" && !spec.startsWith("bun:"));
+        (to === "external" && spec !== "bun" && !spec.startsWith("bun:"));
     }
+    if (childProcess.includes(spec) && rel !== procFile) ok = false;
+    if (isElectrobun(spec) && (layer === "infra" || layer === "app" || layer === "domain")) ok = false;
     if (!ok) found.push(`${rel}:${line}: ${lines[line - 1]?.trim()}`);
+  }
+  if (layer === "app" || layer === "infra") {
+    lines.forEach((l, i) => {
+      if (bunProcess.some((p) => p.test(l))) found.push(`${rel}:${i + 1}: ${l.trim()}`);
+    });
   }
   return found;
 }
@@ -83,7 +106,7 @@ describe("層の検査の見本", () => {
       'export type { Git } from "../../app/task/git";',
       'import { run } from "../proc/proc";',
       'import * as fspath from "../../domain/fspath/fspath";',
-      'import { spawn } from "node:child_process";',
+      'import { readFileSync } from "node:fs";',
       'import x from "some-package";',
       'import { Service } from "../../app/task/service";',
       'import { type Git } from "../../app/task/git";',
@@ -98,6 +121,56 @@ describe("層の検査の見本", () => {
       'infra/git/git.ts:10: import { $ } from "bun:sqlite";',
       'infra/git/git.ts:11: import { z } from "../../fspathtest/fspathtest";',
     ]);
+  });
+
+  test("child_process は proc.ts だけが import してよい", () => {
+    const src = ['import { spawn } from "node:child_process";', 'const cp = require("child_process");'].join("\n");
+    expect(violations("infra/proc/proc.ts", src)).toEqual([]);
+    expect(violations("infra/git/git.ts", src)).toEqual([
+      'infra/git/git.ts:1: import { spawn } from "node:child_process";',
+      'infra/git/git.ts:2: const cp = require("child_process");',
+    ]);
+    expect(violations("main/index.ts", src)).toEqual([
+      'main/index.ts:1: import { spawn } from "node:child_process";',
+      'main/index.ts:2: const cp = require("child_process");',
+    ]);
+  });
+
+  test("electrobun は infra・app・domain で拾い、main では拾わない", () => {
+    const src = ['import { BrowserWindow } from "electrobun/main";', 'import Electrobun from "electrobun";'].join("\n");
+    for (const rel of ["infra/git/git.ts", "app/task/service.ts", "domain/task/task.ts"]) {
+      expect(violations(rel, src)).toEqual([
+        `${rel}:1: import { BrowserWindow } from "electrobun/main";`,
+        `${rel}:2: import Electrobun from "electrobun";`,
+      ]);
+    }
+    expect(violations("main/index.ts", src)).toEqual([]);
+  });
+
+  test("app と infra で Bun のプロセスの起動を拾い、名前の似たものは拾わない", () => {
+    const src = [
+      'Bun.spawn(["git"]);',
+      'Bun.spawnSync(["git"]);',
+      "await Bun.$`git status`;",
+      'Bun["spawn"](["git"]);',
+      "const { spawn } = Bun;",
+      "const { $ } = globalThis.Bun;",
+      'import { $ } from "bun";',
+      'const f = Bun.file("x");',
+      "const respawn = 1;",
+      'run("git", ["spawn"]);',
+    ].join("\n");
+    expect(violations("infra/git/git.ts", src)).toEqual([
+      'infra/git/git.ts:7: import { $ } from "bun";',
+      'infra/git/git.ts:1: Bun.spawn(["git"]);',
+      'infra/git/git.ts:2: Bun.spawnSync(["git"]);',
+      "infra/git/git.ts:3: await Bun.$`git status`;",
+      'infra/git/git.ts:4: Bun["spawn"](["git"]);',
+      "infra/git/git.ts:5: const { spawn } = Bun;",
+      "infra/git/git.ts:6: const { $ } = globalThis.Bun;",
+    ]);
+    expect(violations("app/task/service.ts", "Bun.spawn([]);")).toEqual(["app/task/service.ts:1: Bun.spawn([]);"]);
+    expect(violations("main/index.ts", "Bun.spawn([]);")).toEqual([]);
   });
 
   test("main の外から main を指すと拾い、main の中は何を指してもよい", () => {
