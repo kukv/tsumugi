@@ -1,0 +1,579 @@
+// エージェントのプロセスを持ち、起動・停止・許可確認の待ち・状態の更新を行う(Go の internal/app/session/manager.go に当たる)。
+// 消えたセッションの始め直しと、送ったメッセージの控えは recover.ts に置く(Go の recover.go)。
+import * as agent from "../../domain/agent/agent";
+import * as command from "../../domain/command/command";
+import { ConflictError, NotFoundError } from "../../domain/errors";
+import { compare } from "../../domain/strings";
+import type * as task from "../../domain/task/task";
+import * as timeline from "../../domain/timeline/timeline";
+import type { Publisher } from "../events";
+import { errorText } from "../internal/errors";
+import { Serial } from "../internal/serial";
+import type { Adapter, Process, StartOptions } from "./cli";
+import { QueuedError } from "./errors";
+import * as recover from "./recover";
+import type { AgentStore, CommandStore, Outbox, TimelineRepository } from "./repository";
+
+// stopTimeoutMs はプロセスを止めるときに、自分から終わるのを待つ上限。過ぎたら kill する。
+const stopTimeoutMs = 5000;
+
+// errRetired は閉じている途中のタスクのエージェントに、送ろうとしたことを表す。
+const errRetired = "閉じているタスクです";
+
+// SpecFunc はエージェントを起動するときの指定を組む。resume は Manager が入れる。
+export type SpecFunc = (t: task.Task, a: agent.Agent) => StartOptions;
+
+export type Deps = {
+  readonly cli: Adapter;
+  readonly agents: AgentStore;
+  readonly timeline: TimelineRepository;
+  readonly outbox: Outbox;
+  readonly publisher: Publisher;
+  readonly commands: CommandStore;
+  readonly spec: SpecFunc;
+  readonly now: () => Date;
+};
+
+// Request は待っている許可確認の、返事に要る中身。
+type Request = {
+  readonly toolName: string;
+  readonly input: unknown;
+};
+
+// Entry はエージェント 1 体の手元の状態。パッケージの中(manager.ts と recover.ts)だけで使う。
+//
+// op は同じエージェントへの操作(send など)を直列にする。プロセスの起動と停止を挟んでも持ち続ける。
+// mu は status・proc・done・pending・retired・commands と、記録の保存と発行を短く守る。
+// プロセスの記録を読む仕事(pump)とコマンドの一覧を待つ仕事(watchCommands)は mu だけを取り、op は取らない。
+// op を持ったまま停止を待っても詰まらないようにするため。
+// 取る順は op → mu(op.run の中で mu.run を待ってよく、逆は書かない)。
+export class Entry {
+  readonly op = new Serial();
+  readonly mu = new Serial();
+
+  status: agent.Status = agent.statusStopped;
+  proc: Process | undefined; // 動いていなければ undefined
+  done: Promise<void> | undefined; // proc の記録を読み終えたら決まる
+  readonly pending = new Map<string, Request>(); // 待っている許可確認の requestID → 届いた確認
+  retired = false; // 閉じている途中。send・deliver を断り、起動しない
+  commands: readonly command.Command[] = []; // 自分のプロセスが最後に知らせたコマンドの一覧。止めたあとも持ち続ける
+
+  started = false; // proc がセッションを始めたか(session が届いたか)
+  unread: timeline.Event[] = []; // セッションが始まる前に proc に送ったメッセージ。始まれば空にする
+  lost = false; // 再開するセッションの記録が消えていた。unread を新しいセッションに送り直すまで true
+
+  // isRetired は閉じている途中かを返す。読んだ値で断るかを決めるので、mu を通す。
+  isRetired(): Promise<boolean> {
+    return this.mu.run(async () => this.retired);
+  }
+
+  // waiting は待っている許可確認と、返事を送るプロセスを返す。待っていない ID は NotFoundError。
+  waiting(requestID: string): Promise<{ req: Request; p: Process }> {
+    return this.mu.run(async () => {
+      const req = this.pending.get(requestID);
+      // 待ちがあるのはプロセスが動いているあいだだけ(exited が待ちを空にしてから proc を外す)
+      if (req === undefined || this.proc === undefined) {
+        throw new NotFoundError(`permission request ${requestID}`);
+      }
+      return { req, p: this.proc };
+    });
+  }
+
+  // submit は ev を p に送る。本体は recover.ts。
+  submit(p: Process, ev: timeline.Event): Promise<void> {
+    return recover.submit(this, p, ev);
+  }
+
+  // stop はプロセスを止め、pump が記録を読み終えるまで待つ。op を持って呼ぶ。
+  // 待つあいだ pump は mu だけを取って読み続けるので、詰まらない。
+  async stop(): Promise<void> {
+    const { p, done } = await this.mu.run(async () => ({ p: this.proc, done: this.done }));
+    if (p === undefined) return;
+    await p.stop(stopTimeoutMs);
+    await done;
+  }
+}
+
+// Internals は recover.ts が使う、Manager の中の手続き(Go では同じパッケージなので直に呼んでいたもの)。
+export type Internals = {
+  readonly deps: Deps;
+  find(id: agent.ID, signal?: AbortSignal): Promise<{ t: task.Task; a: agent.Agent }>;
+  updateAgent(id: agent.ID, fn: (a: agent.Agent) => agent.Agent, signal?: AbortSignal): Promise<void>;
+  startAndFlush(id: agent.ID, e: Entry, signal?: AbortSignal): Promise<Process>;
+  requeueLost(id: agent.ID, e: Entry, signal?: AbortSignal): Promise<void>;
+  record(id: agent.ID, e: Entry, ev: timeline.Event, signal?: AbortSignal): Promise<void>;
+  recordLocked(id: agent.ID, ev: timeline.Event, signal?: AbortSignal): Promise<void>;
+  isClosing(): boolean;
+};
+
+// Manager はエージェントのプロセスを持ち、起動・停止・許可確認の待ち・状態の更新を行う。
+// task の Stopper を満たす。
+//
+// Go の Manager.mu(agents・closing を守る)は、どの区間も待たないので Serial を使わずに同期で書く。
+export class Manager {
+  private readonly deps: Deps;
+  private readonly agents = new Map<string, Entry>(); // キーは agent.ID の toString()
+  private closing = false; // stopAll のあと。消えたセッションの始め直しで、エージェントを起こさない
+  private readonly internals: Internals;
+
+  constructor(deps: Deps) {
+    this.deps = deps;
+    this.internals = {
+      deps,
+      find: (id, signal) => this.find(id, signal),
+      updateAgent: (id, fn, signal) => this.updateAgent(id, fn, signal),
+      startAndFlush: (id, e, signal) => this.startAndFlush(id, e, signal),
+      requeueLost: (id, e, signal) => this.requeueLost(id, e, signal),
+      record: (id, e, ev, signal) => this.record(id, e, ev, signal),
+      recordLocked: (id, ev, signal) => this.recordLocked(id, ev, signal),
+      isClosing: () => this.isClosing(),
+    };
+  }
+
+  private entry(id: agent.ID): Entry {
+    let e = this.agents.get(id.toString());
+    if (e === undefined) {
+      e = new Entry();
+      this.agents.set(id.toString(), e);
+    }
+    return e;
+  }
+
+  // send は利用者のメッセージを保存して送る。プロセスがなければ、セッション ID があれば再開する形で起動する。
+  // 起動できなければ保存しない(画面の入力欄に文が残るので、送り直すと会話に 2 つ並ぶ)。
+  // 溜まっているメッセージがあれば、先に流してから送る。
+  send(id: agent.ID, text: string, signal?: AbortSignal): Promise<void> {
+    const e = this.entry(id);
+    return e.op.run(async () => {
+      if (await e.isRetired()) throw new ConflictError(errRetired);
+      const p = await this.startAndFlush(id, e, signal);
+      const ev = new timeline.Event({
+        kind: timeline.kindMessage,
+        at: this.deps.now(),
+        role: timeline.roleUser,
+        text,
+      });
+      await this.record(id, e, ev, signal);
+      await this.advance(id, e);
+      await e.submit(p, ev);
+    });
+  }
+
+  // deliver は利用者以外(オーケストレーターや別のエージェント)からのメッセージを id の時系列に記録し、溜め置きに積む。
+  // 動いていなければ再開する形で起動し、溜まっている分を先頭から流す。
+  // 閉じている途中なら、記録も溜め置きもせずに断る。溜めたあとで起動か送信に失敗したら、QueuedError で包んで投げる。
+  deliver(id: agent.ID, ev: timeline.Event, signal?: AbortSignal): Promise<void> {
+    const e = this.entry(id);
+    return e.op.run(async () => {
+      if (await e.isRetired()) throw new ConflictError(errRetired);
+      // タスクにいないエージェントの記録を作らないよう、宛先を確かめる
+      await this.find(id, signal);
+      await this.record(id, e, ev, signal);
+      await this.deps.outbox.push(id, ev, signal);
+      try {
+        await this.startAndFlush(id, e, signal);
+      } catch (err) {
+        throw new QueuedError({ cause: err });
+      }
+    });
+  }
+
+  // enqueue は deliver と同じく ev を id の時系列に記録して溜め置きに積むが、起動も送信もしない
+  // (停止中のエージェントを起こさずに知らせを残すため)。溜めた分は、次に起動したとき、それまでに溜まっていた分に続けて、
+  // 新しく送るメッセージより先に流れる。閉じている途中なら、記録も溜め置きもせずに断る。
+  enqueue(id: agent.ID, ev: timeline.Event, signal?: AbortSignal): Promise<void> {
+    const e = this.entry(id);
+    return e.op.run(async () => {
+      if (await e.isRetired()) throw new ConflictError(errRetired);
+      // タスクにいないエージェントの記録を作らないよう、宛先を確かめる
+      await this.find(id, signal);
+      await this.record(id, e, ev, signal);
+      await this.deps.outbox.push(id, ev, signal);
+    });
+  }
+
+  // startAndFlush は動いていなければ起動し、溜まっている分を先頭から流して 1 件ごとに溜め置きから外す。op を持って呼ぶ
+  // (op.run は呼ばず、中で advance と submit を通して mu を取る)。
+  // 送れなかったら、残りを溜めたまま投げる。セッションの記録が消えていたと分かっていれば、先に始め直す用意をする。
+  private async startAndFlush(id: agent.ID, e: Entry, signal?: AbortSignal): Promise<Process> {
+    await this.requeueLost(id, e, signal);
+    const { t, a } = await this.find(id, signal);
+    const p = await this.ensureStarted(id, e, t, a, signal);
+    const queued = await this.deps.outbox.list(id, signal);
+    for (const ev of queued) {
+      await this.advance(id, e);
+      await e.submit(p, ev);
+      await this.deps.outbox.drop(id, 1, signal);
+    }
+    return p;
+  }
+
+  // advance はメッセージを送る前に状態を進める。送った直後に届く turn_end の idle を、あとから上書きしないため。
+  // 許可確認を待っているあいだは waiting のままにする(画面の返事待ちを消さないため)。
+  private advance(id: agent.ID, e: Entry): Promise<void> {
+    return e.mu.run(async () => {
+      this.setStatusLocked(id, e, agent.next(e.status, timeline.kindMessage, e.pending.size > 0));
+    });
+  }
+
+  // ensureStarted は動いているプロセスを返す。なければ起動し、記録を読む仕事を立てる。op を持って呼ぶ。
+  private async ensureStarted(
+    id: agent.ID,
+    e: Entry,
+    t: task.Task,
+    a: agent.Agent,
+    signal?: AbortSignal,
+  ): Promise<Process> {
+    const running = await e.mu.run(async () => {
+      if (e.proc !== undefined) return e.proc;
+      this.setStatusLocked(id, e, agent.statusStarting);
+      return undefined;
+    });
+    if (running !== undefined) return running;
+
+    // 起動は mu を外して待つ(Go と同じ。op は持ったまま)
+    let started: { ok: true; p: Process } | { ok: false; err: unknown };
+    try {
+      const opts = await this.deps.cli.prepare(this.spec(t, a), signal);
+      started = { ok: true, p: await this.deps.cli.start(opts, signal) };
+    } catch (err) {
+      started = { ok: false, err };
+    }
+    return e.mu.run(async () => {
+      if (!started.ok) {
+        this.setStatusLocked(id, e, agent.statusStopped);
+        throw started.err;
+      }
+      const p = started.p;
+      const done = Promise.withResolvers<void>();
+      e.proc = p;
+      e.done = done.promise;
+      e.started = false;
+      e.unread = [];
+      // エージェントは呼び出しより長く動くので、呼び出しの signal を引き継がない(Go の context.WithoutCancel)
+      void this.pump(id, e, p, done.resolve).catch((err: unknown) =>
+        console.error("エージェントの記録を読めません", { agent: id.toString(), err: errorText(err) }),
+      );
+      void this.watchCommands(id, e, p).catch((err: unknown) =>
+        console.error("コマンドの一覧を保存できません", { agent: id.toString(), err: errorText(err) }),
+      );
+      return p;
+    });
+  }
+
+  // watchCommands はプロセスが知らせるコマンドの一覧を受け取り、手元に持って最後の一覧として保存する。
+  // 一覧が取れないままプロセスが終わったら、何もせずに終わる。保存に失敗してもログに残すだけにする。
+  private async watchCommands(id: agent.ID, e: Entry, p: Process): Promise<void> {
+    const cmds = await p.commands();
+    if (!cmds.ok) return;
+    const stale = await e.mu.run(async () => {
+      // 新しいプロセスがもう動いていたら、古いプロセスの一覧で上書きしない(終わった直後で proc が無ければ受け取る)
+      const stale = e.proc !== undefined && e.proc !== p;
+      if (!stale) e.commands = cmds.value;
+      return stale;
+    });
+    if (stale) return;
+    try {
+      await this.deps.commands.saveLast(cmds.value);
+    } catch (err) {
+      console.error("コマンドの一覧を保存できません", { agent: id.toString(), err: errorText(err) });
+    }
+  }
+
+  // commands は入力欄の「/」の候補にするコマンドの一覧を返す。自分のプロセスから届いた一覧があればそれを、
+  // 無ければ最後に取れた一覧を、使えるものだけにして返す。最後の一覧を読めないときはログに残して空として扱う。
+  async commands(id: agent.ID, signal?: AbortSignal): Promise<readonly command.Command[]> {
+    // 読んで返すだけなので mu を通さない(最後に確定した一覧が見える)
+    const own = this.entry(id).commands;
+    let last: readonly command.Command[] = [];
+    try {
+      last = await this.deps.commands.last(signal);
+    } catch (err) {
+      console.warn("最後のコマンドの一覧を読めません", { agent: id.toString(), err: errorText(err) });
+    }
+    return command.usable(command.prefer(own, last));
+  }
+
+  // spec は起動の指定を組み、セッション ID があれば resume に入れる。
+  private spec(t: task.Task, a: agent.Agent): StartOptions {
+    const opts = this.deps.spec(t, a);
+    const s = a.session();
+    return { ...opts, resume: s.ok ? s.value : agent.zeroSessionID };
+  }
+
+  // interrupt は今のターンを中断する。プロセスがなければ何もしない。
+  interrupt(id: agent.ID, _signal?: AbortSignal): Promise<void> {
+    const e = this.entry(id);
+    return e.op.run(async () => {
+      const p = await e.mu.run(async () => e.proc);
+      if (p === undefined) return;
+      await p.interrupt();
+    });
+  }
+
+  // respondPermission は待っている許可確認に返事をし、その結果を保存する。待っていない ID は NotFoundError。
+  respondPermission(id: agent.ID, requestID: string, allow: boolean, signal?: AbortSignal): Promise<void> {
+    const e = this.entry(id);
+    return e.op.run(async () => {
+      const { req, p } = await e.waiting(requestID);
+      await p.respondPermission(requestID, allow, req.input, timeline.denyMessage(req.toolName));
+      const outcome = allow ? timeline.outcomeAllow : timeline.outcomeDeny;
+      await this.resolve(
+        id,
+        e,
+        new timeline.Event({
+          kind: timeline.kindPermissionResolved,
+          at: this.deps.now(),
+          requestID,
+          outcome,
+        }),
+        signal,
+      );
+    });
+  }
+
+  // answerQuestion は待っている質問(AskUserQuestion)に答える。answers は質問の文 → 答え。
+  // 元の入力に answers を足して許可として返し、答えと一緒に保存する。
+  // 待っていない ID は NotFoundError、質問でない確認や答えの足りないときは ValidationError(どちらも何も送らない)。
+  answerQuestion(
+    id: agent.ID,
+    requestID: string,
+    answers: ReadonlyMap<string, string>,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    const e = this.entry(id);
+    return e.op.run(async () => {
+      const { req, p } = await e.waiting(requestID);
+      const input = timeline.answeredInput(req.toolName, req.input, answers);
+      await p.respondPermission(requestID, true, input, "");
+      await this.resolve(
+        id,
+        e,
+        new timeline.Event({
+          kind: timeline.kindPermissionResolved,
+          at: this.deps.now(),
+          requestID,
+          outcome: timeline.outcomeAllow,
+          answers: new Map(answers),
+        }),
+        signal,
+      );
+    });
+  }
+
+  // resolve は返事を送った許可確認を待ちから外し、結果を保存して状態を進める。op を持って呼ぶ。
+  private resolve(id: agent.ID, e: Entry, ev: timeline.Event, signal?: AbortSignal): Promise<void> {
+    return e.mu.run(async () => {
+      // 返事のあいだにプロセスが終わったか確認が取り下げられたときは、無効として記録済み。二重に記録しない。
+      if (!e.pending.has(ev.requestID)) return;
+      e.pending.delete(ev.requestID);
+      await this.recordLocked(id, ev, signal);
+      this.setStatusLocked(id, e, agent.next(e.status, ev.kind, e.pending.size > 0));
+    });
+  }
+
+  // stop はプロセスを止め、記録を読み終えるまで待つ。プロセスがなければ何もしない。
+  stop(id: agent.ID, _signal?: AbortSignal): Promise<void> {
+    const e = this.entry(id);
+    return e.op.run(() => e.stop());
+  }
+
+  // retire はプロセスを止め、以後の send・deliver を ConflictError で断る(タスクを閉じる途中に、起こさないため)。
+  // 止めるのに失敗しても断ったままにする。閉じるのをやめるときは reinstate で戻す。
+  retire(id: agent.ID, _signal?: AbortSignal): Promise<void> {
+    const e = this.entry(id);
+    return e.op.run(async () => {
+      await e.mu.run(async () => {
+        e.retired = true;
+      });
+      await e.stop();
+    });
+  }
+
+  // reinstate は retire で断っていたのをやめる。Go と同じく失敗しない(reject しない)。
+  // op は起動と停止を挟んで持たれるので、空くのを待つ Promise を返す。
+  reinstate(id: agent.ID): Promise<void> {
+    const e = this.entry(id);
+    return e.op.run(() =>
+      e.mu.run(async () => {
+        e.retired = false;
+      }),
+    );
+  }
+
+  // stopAll は全部のプロセスを並行して止め、全部終わるまで待つ。止められなかったものはログに残すだけで、reject しない。
+  async stopAll(): Promise<void> {
+    this.closing = true;
+    const agents = [...this.agents.entries()];
+    await Promise.all(
+      agents.map(([key, e]) =>
+        e.op
+          .run(() => e.stop())
+          .catch((err: unknown) => console.error("エージェントを止められません", { agent: key, err: errorText(err) })),
+      ),
+    );
+  }
+
+  // status は手元の状態を返す。知らない ID は stopped。読んで返すだけなので同期のまま(最後に確定した値が見える)。
+  status(id: agent.ID): agent.Status {
+    return this.entry(id).status;
+  }
+
+  // timeline は記録を画面の項目に組む。いま待っている許可確認は pending、それ以外の未解決は expired になる。
+  // オーケストレーターの会話は、エージェントとのやり取りを作業の行にして組む(timeline.buildOrchestrator)。
+  // タスクを閉じて消えたエージェントは、記録も消えているので空を返す(閉じた直後の取り直しでエラーを出さない)。
+  async timeline(id: agent.ID, signal?: AbortSignal): Promise<readonly timeline.Item[]> {
+    let a: agent.Agent;
+    try {
+      ({ a } = await this.find(id, signal));
+    } catch (err) {
+      if (err instanceof NotFoundError) return [];
+      throw err;
+    }
+    const build = agent.isOrchestrator(a.role) ? timeline.buildOrchestrator : timeline.build;
+    const e = this.entry(id);
+    // 記録と待ちの一覧を同じ時点で見る(mu の中で保存と待ちの出し入れをしているので)
+    return e.mu.run(async () => {
+      const evs = await this.deps.timeline.list(id, signal);
+      return build(evs, (requestID) => e.pending.has(requestID));
+    });
+  }
+
+  // pump はプロセスの記録を events が閉じるまで読み続け、終わったら exited で片づける。mu だけを取り、op は取らない
+  // (stop が op を持ったまま done を待つため)。events の読み手はここだけ。
+  // 途中でやめると CLI のプロセス側の送り手が詰まるので、保存に失敗しても読み続ける。
+  private async pump(id: agent.ID, e: Entry, p: Process, done: () => void): Promise<void> {
+    try {
+      try {
+        for await (const ev of p.events()) {
+          await this.handle(id, e, ev);
+        }
+      } finally {
+        // 読むのが投げて終わっても、待ちと状態を片づけ、次の send が起動できるようにする
+        await this.exited(id, e);
+      }
+    } finally {
+      done();
+    }
+  }
+
+  // handle はプロセスから届いた記録を 1 件扱う。保存 → 発行 → 状態の更新の順。保存に失敗したら何も発行せず、待ちも変えない。
+  private async handle(id: agent.ID, e: Entry, ev: timeline.Event): Promise<void> {
+    const session = await e.mu.run(async () => {
+      // セッションが無かったことは、終わったあとに始め直して利用者に知らせる。続く「終了しました」のエラーも出さない
+      if (timeline.isSessionLost(ev.kind) || (e.lost && timeline.isError(ev.kind))) {
+        e.lost = true;
+        return false;
+      }
+      if (timeline.isSession(ev.kind)) {
+        e.started = true;
+        e.unread = [];
+      }
+      // 答えたのとすれ違って取り下げが届いたときは、答えた結果を記録済み。二重に記録しない。
+      if (timeline.isPermissionResolved(ev.kind) && !e.pending.has(ev.requestID)) return false;
+      try {
+        await this.deps.timeline.append(id, ev);
+      } catch (err) {
+        console.error("エージェントの記録を保存できません", { agent: id.toString(), kind: ev.kind, err: errorText(err) });
+        return false;
+      }
+      // 発行より先に待ちを出し入れする。発行を受けて画面が timeline を取り直したとき、記録と待ちが食い違わないように。
+      if (timeline.isPermission(ev.kind)) {
+        e.pending.set(ev.requestID, { toolName: ev.toolName, input: ev.input });
+      }
+      if (timeline.isPermissionResolved(ev.kind)) {
+        e.pending.delete(ev.requestID);
+      }
+      this.deps.publisher.publish({ type: "AgentEventAppended", agent: id, event: ev });
+      this.setStatusLocked(id, e, agent.next(e.status, ev.kind, e.pending.size > 0));
+      return timeline.isSession(ev.kind);
+    });
+
+    if (session) {
+      try {
+        await this.saveSession(id, ev.sessionID);
+      } catch (err) {
+        console.error("セッション ID を保存できません", { agent: id.toString(), err: errorText(err) });
+      }
+    }
+  }
+
+  // saveSession はエージェントのセッション ID をタスクに保存する。
+  private async saveSession(id: agent.ID, raw: string): Promise<void> {
+    const sid = agent.newSessionID(raw);
+    await this.updateAgent(id, (a) => a.withSession(sid));
+  }
+
+  // updateAgent は保存してあるエージェントを読み直し、fn を当てて書き込む。
+  // 同じタスクの別のエージェントの pump や ws_spawn も同時にタスクを書くので、読み直しと書き込みを update の中で行う。
+  private async updateAgent(id: agent.ID, fn: (a: agent.Agent) => agent.Agent, signal?: AbortSignal): Promise<void> {
+    const t = await this.deps.agents.findByAgent(id, signal);
+    await this.deps.agents.update(t.id, (cur) => cur.replaceAgent(fn(cur.agent(id))), signal);
+  }
+
+  // exited はプロセスが終わったあとの片づけ。待っていた許可確認を無効として記録し、stopped にする。
+  // 次の send が新しいプロセスを起動できるよう、proc を外すのと状態を変えるのを同じ区間で行う。
+  private exited(id: agent.ID, e: Entry): Promise<void> {
+    return e.mu.run(async () => {
+      for (const requestID of [...e.pending.keys()].sort(compare)) {
+        e.pending.delete(requestID);
+        const ev = new timeline.Event({
+          kind: timeline.kindPermissionResolved,
+          at: this.deps.now(),
+          requestID,
+          outcome: timeline.outcomeExpired,
+        });
+        try {
+          await this.recordLocked(id, ev);
+        } catch (err) {
+          console.error("許可確認の無効を保存できません", { agent: id.toString(), err: errorText(err) });
+        }
+      }
+      e.proc = undefined;
+      e.done = undefined;
+      this.setStatusLocked(id, e, agent.statusStopped);
+      if (e.lost) {
+        // 溜め置きは op を持って触るので、pump の外でする(op を持ったまま pump の終わりを待つ stop と詰まらないように)
+        void this.restartLost(id, e).catch((err: unknown) =>
+          console.error("消えたセッションを始め直せません", { agent: id.toString(), err: errorText(err) }),
+        );
+      }
+    });
+  }
+
+  // restartLost は、セッションの記録が消えていて終わったエージェントを、新しいセッションで始め直す。本体は recover.ts。
+  private restartLost(id: agent.ID, e: Entry): Promise<void> {
+    return recover.restartLost(this.internals, id, e);
+  }
+
+  // requeueLost は、セッションの記録が消えていたなら、始め直す用意をする。op を持って呼ぶ。本体は recover.ts。
+  private requeueLost(id: agent.ID, e: Entry, signal?: AbortSignal): Promise<void> {
+    return recover.requeueLost(this.internals, id, e, signal);
+  }
+
+  private async find(id: agent.ID, signal?: AbortSignal): Promise<{ t: task.Task; a: agent.Agent }> {
+    const t = await this.deps.agents.findByAgent(id, signal);
+    return { t, a: t.agent(id) };
+  }
+
+  private record(id: agent.ID, e: Entry, ev: timeline.Event, signal?: AbortSignal): Promise<void> {
+    return e.mu.run(() => this.recordLocked(id, ev, signal));
+  }
+
+  // recordLocked は記録を保存し、成功したら発行する。e.mu を持って呼ぶ(mu.run は呼ばない)。
+  private async recordLocked(id: agent.ID, ev: timeline.Event, signal?: AbortSignal): Promise<void> {
+    await this.deps.timeline.append(id, ev, signal);
+    this.deps.publisher.publish({ type: "AgentEventAppended", agent: id, event: ev });
+  }
+
+  // setStatusLocked は状態を変え、変わったら発行する。e.mu を持って呼ぶ(発行の順を状態の順とそろえるため。mu.run は呼ばない)。
+  private setStatusLocked(id: agent.ID, e: Entry, st: agent.Status): void {
+    if (st === e.status) return;
+    e.status = st;
+    this.deps.publisher.publish({ type: "AgentStatusChanged", agent: id, status: st });
+  }
+
+  private isClosing(): boolean {
+    return this.closing;
+  }
+}

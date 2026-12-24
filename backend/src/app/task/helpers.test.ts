@@ -1,0 +1,211 @@
+// app/task のテストで共有する補助(Go では service_test.go などの各ファイルに散っているもの)。テストは置かない。
+import { expect } from "bun:test";
+import * as agent from "../../domain/agent/agent";
+import * as branch from "../../domain/branch/branch";
+import type * as fspath from "../../domain/fspath/fspath";
+import * as repo from "../../domain/repo/repo";
+import * as task from "../../domain/task/task";
+import * as workspace from "../../domain/workspace/workspace";
+import * as fspathtest from "../../fspathtest/fspathtest";
+import { Recorder } from "../apptest/recorder";
+import { type CreateInput, type Deps, type PromoteInput, type RepoChoice, Service } from "./service";
+import * as tasktest from "./tasktest/fake";
+
+export type Env = {
+  svc: Service;
+  tasks: tasktest.Repository;
+  git: tasktest.Git;
+  dirs: tasktest.Dirs;
+  stopper: tasktest.Stopper;
+  timeline: tasktest.Timeline;
+  outbox: tasktest.Outbox;
+  pub: Recorder;
+  in: CreateInput;
+  deps: Deps; // svc を作ったときの Deps(差し替えて作り直すため)
+};
+
+// fixLogin はテストで切るブランチ名。タスク名 fix-login とは別に決める。
+export const fixLogin = branch.newName("fix-login");
+
+// soloWorktree は newEnv の既定(tsumugi を 1 つ選ぶ)で作ったソロのエージェントの worktree。
+export const soloWorktree = "/ws/alpha/tasks/fix-login/tsumugi";
+export const soloRepoDir = "/ghq/github.com/kukv/tsumugi";
+export const brClusterRepoDir = "/ghq/github.com/kukv/br-cluster";
+
+export const abs = fspathtest.abs;
+export const path = fspathtest.path;
+
+export function newEnv(): Env {
+  const wsName = workspace.newName("alpha");
+  const ws = workspace.open(wsName, abs("/ws/alpha"), []);
+  const dirs = new tasktest.Dirs();
+  const tasks = new tasktest.Repository();
+  const git = new tasktest.Git({ dirs, defaultBranch: branch.newName("main") });
+  const stopper = new tasktest.Stopper();
+  const timeline = new tasktest.Timeline();
+  const outbox = new tasktest.Outbox();
+  const pub = new Recorder();
+  const deps: Deps = {
+    tasks,
+    workspaces: new tasktest.Workspaces([ws]),
+    git,
+    dirs,
+    stopper,
+    timeline,
+    outbox,
+    publisher: pub,
+    newTaskID: task.newID,
+    newAgentID: agent.newID,
+  };
+  return {
+    svc: new Service(deps),
+    tasks,
+    git,
+    dirs,
+    stopper,
+    timeline,
+    outbox,
+    pub,
+    in: { workspace: wsName, name: task.newName("fix-login"), repos: choices(soloRepoDir) },
+    deps,
+  };
+}
+
+// choices は選んだリポの並び。base は空の値(デフォルトブランチ)。
+export function choices(...paths: string[]): RepoChoice[] {
+  return paths.map((p) => ({ repo: repo.newPath(path(p)), base: branch.zeroName }));
+}
+
+// paths は呼び出しの path を順に返す。
+export function paths(cs: readonly tasktest.Call[]): fspath.Abs[] {
+  return cs.map((c) => c.path);
+}
+
+// 投げたものを返す。投げなければ落とす。
+export async function caught(p: Promise<unknown>): Promise<unknown> {
+  try {
+    await p;
+  } catch (e) {
+    return e;
+  }
+  throw new Error("投げなかった");
+}
+
+// 投げた Error の message を返す。
+export function messageOf(e: unknown): string {
+  return e instanceof Error ? e.message : String(e);
+}
+
+// createdTask は create 済みのタスクを返す。
+export async function createdTask(e: Env): Promise<task.Task> {
+  const got = await e.svc.create(e.in);
+  e.git.calls = [];
+  return got;
+}
+
+// branchedTask は create 済みのソロのタスクで、エージェントがブランチ fix-login を切ったあとのものを返す。
+export async function branchedTask(e: Env): Promise<task.Task> {
+  let tk = await createdTask(e);
+  const a = first(tk.agents);
+  await e.git.switchCreate(a.worktree, fixLogin);
+  tk = tk.giveBranch(a.id, fixLogin);
+  await e.tasks.save(tk);
+  e.git.calls = [];
+  return tk;
+}
+
+// orchestratedTask は br-cluster と structure を選んで作ったタスク(エージェント 0 体)を返す。
+export async function orchestratedTask(e: Env): Promise<task.Task> {
+  e.in = { ...e.in, repos: choices(brClusterRepoDir, "/ghq/github.com/kukv/structure") };
+  return createdTask(e);
+}
+
+// spawn は最初の 1 体で決めるブランチ名 fix-login でエージェントを増やす。2 体目からも同じ名前を渡せる。
+export function spawn(e: Env, id: task.ID, ref: string): Promise<agent.Agent> {
+  return e.svc.spawn(id, ref, fixLogin);
+}
+
+export async function taskBranch(e: Env, id: task.ID): Promise<branch.Name> {
+  return (await e.tasks.find(id)).branch;
+}
+
+// unbranchedSolo は、まだブランチの無いソロのタスク(worktree は detached)を保存して返す。
+export async function unbranchedSolo(e: Env): Promise<task.Task> {
+  const main = branch.newName("main");
+  await e.git.addDetachedWorktree(abs(soloRepoDir), abs(soloWorktree), main);
+  const a = agent.newAgent(
+    agent.newID(),
+    agent.newName("tsumugi"),
+    repo.newPath(path(soloRepoDir)),
+    abs(soloRepoDir),
+    abs(soloWorktree),
+    branch.zeroName,
+    main,
+  );
+  const tk = task.createSolo(task.newID(), workspace.open(e.in.workspace, abs("/ws/alpha"), []), e.in.name, a);
+  await e.tasks.save(tk);
+  e.git.calls = [];
+  return tk;
+}
+
+// promotedUndecided は、ブランチの無いソロに br-cluster を足して昇格したタスク(名前はまだ決まっていない)を返す。
+export async function promotedUndecided(e: Env): Promise<task.Task> {
+  const tk = await e.svc.promote(promoteInput((await unbranchedSolo(e)).id, brClusterRepoDir));
+  e.git.calls = [];
+  return tk;
+}
+
+export function promoteInput(id: task.ID, ...repos: string[]): PromoteInput {
+  return { task: id, repos: choices(...repos) };
+}
+
+export function checkoutNames(cs: readonly task.Checkout[]): string[] {
+  return cs.map((c) => c.name.toString());
+}
+
+// requireStillSolo はタスクがソロのまま保存され、イベントが出ていないことを確かめる。
+export async function requireStillSolo(e: Env, id: task.ID): Promise<void> {
+  const saved = await e.tasks.find(id);
+  expect(saved.isSolo()).toBe(true);
+  expect(saved.checkouts.length).toBe(0);
+  expect(e.pub.events()).toEqual([]);
+}
+
+// first は先頭の要素を返す。無ければ落とす。
+export function first<T>(xs: readonly T[]): T {
+  const x = xs[0];
+  if (x === undefined) throw new Error("空");
+  return x;
+}
+
+// at は i 番目の要素を返す。無ければ落とす。
+export function at<T>(xs: readonly T[], i: number): T {
+  const x = xs[i];
+  if (x === undefined) throw new Error(`${i} 番目が無い`);
+  return x;
+}
+
+// orchestratorOf はタスクのオーケストレーターを返す。いなければ落とす。
+export function orchestratorOf(t: task.Task): agent.Agent {
+  if (!t.orchestrator.ok) throw new Error("オーケストレーターがいない");
+  return t.orchestrator.value;
+}
+
+// yieldToOthers は、ほかの仕事が進めるよう一度だけマクロタスクに譲る(フェイクはマイクロタスクで進むので、
+// 直列でなければ割り込んだ側はこのあいだに終わる)。Go のテストの time.Sleep(100ms) に当たる。
+export function yieldToOthers(): Promise<void> {
+  return new Promise((r) => setTimeout(r, 0));
+}
+
+// within は p が ms までに決まらなければ落とす(Go のテストの select と time.After に当たる)。
+export async function within<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(what)), ms);
+  });
+  try {
+    return await Promise.race([p, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}

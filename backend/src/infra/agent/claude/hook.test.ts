@@ -15,7 +15,7 @@ import {
   tempDir,
   timeout,
 } from "../helpers.test";
-import { guardHooks, guardMatcher, preToolUseHook } from "./hook";
+import { guardHooks, guardMatcher, preSkillShellCommandHook, preToolUseHook } from "./hook";
 
 afterEach(cleanup);
 
@@ -167,7 +167,7 @@ describe("guardHooks", () => {
   test("範囲があれば PreToolUse に Go の hooks.json と同じ matcher で付け、失敗したら止める", () => {
     const wt = tempDir();
     const got = guardHooks({ ok: true, value: scope(wt) });
-    expect(Object.keys(got)).toEqual(["PreToolUse"]);
+    expect(Object.keys(got)).toEqual(["PreToolUse", "PreSkillShellCommand"]);
     const matchers = got.PreToolUse ?? [];
     expect(matchers).toHaveLength(1);
     // Go の hooks.json の matcher に、任意のシェルのコマンドを流す Monitor と Agent を足したもの
@@ -175,6 +175,16 @@ describe("guardHooks", () => {
     expect(matchers[0]?.matcher).toBe("Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell|Monitor|Agent");
     expect(guardMatcher.split("|")).toContain("Monitor");
     expect(guardMatcher.split("|")).toContain("Agent");
+    expect(matchers[0]?.onFailure).toBe("block");
+    expect(matchers[0]?.hooks).toHaveLength(1);
+  });
+
+  test("範囲があれば PreSkillShellCommand にも matcher 無しで付け、失敗したら止める", () => {
+    const wt = tempDir();
+    const matchers = guardHooks({ ok: true, value: scope(wt) }).PreSkillShellCommand ?? [];
+    expect(matchers).toHaveLength(1);
+    // 道具の名前(Bash か PowerShell)を問わず全部を見る
+    expect(matchers[0]?.matcher).toBeUndefined();
     expect(matchers[0]?.onFailure).toBe("block");
     expect(matchers[0]?.hooks).toHaveLength(1);
   });
@@ -242,5 +252,102 @@ describe("Review Focus", () => {
       deny("tsumugi: ブランチの切り替えと git worktree は使えません。今のブランチのまま作業してください。"),
     );
     expect(await call(scope(wt), pre("Monitor", { command: "tail -f log.txt", description: "d" }, wt))).toEqual({});
+  });
+});
+
+// スキルの ! のシェル(PreSkillShellCommand)にも、エージェントのときは同じガードを掛ける(段階 4 の申し送り)。
+describe("PreSkillShellCommand", () => {
+  // PreSkillShellCommand のフックの入力(SDK の PreSkillShellCommandHookInput)。
+  function skill(toolName: string, toolInput: unknown, cwd: string): HookInput {
+    return {
+      hook_event_name: "PreSkillShellCommand",
+      tool_name: toolName,
+      tool_input: toolInput as { command: string },
+      tool_use_id: "skill_1",
+      command_name: "tsumugi:agent-rules",
+      invoked_by: "claude",
+      cwd,
+      session_id: "s",
+      transcript_path: "",
+    };
+  }
+
+  function callSkill(s: GuardScope, input: HookInput): Promise<HookJSONOutput> {
+    return preSkillShellCommandHook(s)(input, undefined, { signal: new AbortController().signal });
+  }
+
+  function denySkill(reason: string): HookJSONOutput {
+    return {
+      hookSpecificOutput: {
+        hookEventName: "PreSkillShellCommand",
+        permissionDecision: "deny",
+        permissionDecisionReason: reason,
+      },
+    };
+  }
+
+  test("ブランチの切り替えは拒否", async () => {
+    const wt = tempDir();
+    expect(await callSkill(scope(wt), skill("Bash", { command: "git switch main" }, wt))).toEqual(
+      denySkill("tsumugi: ブランチの切り替えと git worktree は使えません。今のブランチのまま作業してください。"),
+    );
+  });
+
+  test("害の無いコマンドは何も書かない", async () => {
+    const wt = tempDir();
+    expect(await callSkill(scope(wt), skill("Bash", { command: "git status" }, wt))).toEqual({});
+  });
+
+  test("PowerShell は道具と同じく拒否", async () => {
+    const wt = tempDir();
+    expect(await callSkill(scope(wt), skill("PowerShell", { command: "Get-ChildItem" }, wt))).toEqual(
+      denySkill("tsumugi: PowerShell の道具は使えません。Bash を使ってください。"),
+    );
+  });
+
+  test("壊れた入力は拒否", async () => {
+    const wt = tempDir();
+    const signal = new AbortController().signal;
+    const hook = preSkillShellCommandHook(scope(wt));
+    const bad: unknown[] = [
+      null,
+      42,
+      { hook_event_name: "PreSkillShellCommand" },
+      skill("Bash", "{not json", wt),
+      skill("Bash", { command: ["git", "switch", "main"] }, wt),
+      { ...skill("Bash", { command: "git status" }, wt), cwd: 1 },
+      { ...skill("Bash", { command: "git status" }, wt), tool_name: 1 },
+      // 別の出来事の入力が来たら読めないものとする
+      pre("Bash", { command: "git status" }, wt),
+    ];
+    for (const b of bad) {
+      expect(await hook(b as HookInput, undefined, { signal })).toEqual(denySkill("tsumugi: 道具の入力が読めません。"));
+    }
+  });
+
+  test("Bash と PowerShell のほかの道具の名前は、害の無いコマンドでも拒否", async () => {
+    const wt = tempDir();
+    // 名前は大文字と小文字まで合っていなければならない(bash は Bash ではない)
+    for (const name of ["Agent", "Zsh", "bash", "Edit", "Monitor", ""]) {
+      for (const cmd of ["git switch main", "git status"]) {
+        expect(await callSkill(scope(wt), skill(name, { command: cmd }, wt))).toEqual(
+          denySkill("tsumugi: 道具の入力が読めません。"),
+        );
+      }
+    }
+  });
+
+  test("PreToolUse のフックは PreSkillShellCommand の入力を拒否する", async () => {
+    const wt = tempDir();
+    expect(isDeny(await call(scope(wt), skill("Bash", { command: "git status" }, wt)))).toBe(true);
+  });
+
+  test("guardHooks で付けたフックは範囲を閉包に持つ", async () => {
+    const wt = tempDir();
+    const hook = guardHooks({ ok: true, value: scope(wt) }).PreSkillShellCommand?.[0]?.hooks[0];
+    if (hook === undefined) throw new Error("フックが無い");
+    expect(await hook(skill("Bash", { command: "git switch main" }, wt), undefined, { signal: new AbortController().signal })).toEqual(
+      denySkill("tsumugi: ブランチの切り替えと git worktree は使えません。今のブランチのまま作業してください。"),
+    );
   });
 });

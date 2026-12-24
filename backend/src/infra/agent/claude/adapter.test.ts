@@ -169,11 +169,17 @@ const echoTool: ToolSpec = {
 // bun の既定の 5 秒では足りないので、Windows では長く待つ。
 const refusedTimeout = onWindows ? 15_000 : 5_000;
 
+// エージェントの initialize に載るフック。スキルの ! のシェル(PreSkillShellCommand)には matcher を付けない。
+const agentHooks = {
+  PreToolUse: [{ matcher: guardMatcher, hookCallbackIds: ["hook_0"], onFailure: "block" }],
+  PreSkillShellCommand: [{ hookCallbackIds: ["hook_1"], onFailure: "block" }],
+};
+
 describe("ガードのフックと道具の配線", () => {
-  test("エージェント(範囲が有る)には PreToolUse のガードを onFailure: block で付ける", async () => {
+  test("エージェント(範囲が有る)には PreToolUse と PreSkillShellCommand のガードを onFailure: block で付ける", async () => {
     const wt = guardTempDir();
     const { init } = await startFake({}, { ...startOpts(wt), guard: { ok: true, value: scope(wt) } });
-    expect(init["hooks"]).toEqual({ PreToolUse: [{ matcher: guardMatcher, hookCallbackIds: ["hook_0"], onFailure: "block" }] });
+    expect(init["hooks"]).toEqual(agentHooks);
   });
 
   test("再開するときも、エージェントには PreToolUse のガードを付ける", async () => {
@@ -182,7 +188,7 @@ describe("ガードのフックと道具の配線", () => {
       {},
       { ...startOpts(wt), resume: agent.newSessionID("sess-1"), guard: { ok: true, value: scope(wt) } },
     );
-    expect(init["hooks"]).toEqual({ PreToolUse: [{ matcher: guardMatcher, hookCallbackIds: ["hook_0"], onFailure: "block" }] });
+    expect(init["hooks"]).toEqual(agentHooks);
   });
 
   test("ふつうの起動ではフックを止めない(disableAllHooks は一覧を取るときだけ)", async () => {
@@ -244,6 +250,23 @@ describe("ガードのフックと道具の配線", () => {
     expect(withTools.init["sdkMcpServers"]).toEqual(["tsumugi"]);
     const without = await startFake({}, startOpts());
     expect(without.init["sdkMcpServers"]).toBeUndefined();
+  });
+
+  test("道具を渡すと --allowedTools に mcp__tsumugi__* を足し、渡さなければ足さない", async () => {
+    const allowed = (args: string[]) =>
+      args.find((a) => a.startsWith("--allowedTools="))?.slice("--allowedTools=".length).split(",");
+    const o: StartOptions = { ...startOpts(), allowedTools: ["Bash(git status *)"], tools: [echoTool] };
+    const withTools = await startFake({}, o);
+    expect(allowed(withTools.f.last().spawnOptions.args)).toEqual(["Bash(git status *)", "mcp__tsumugi__*"]);
+    // 元の指定は変えない
+    expect(o.allowedTools).toEqual(["Bash(git status *)"]);
+    // すでに入っていれば重ねない
+    const dup = await startFake({}, { ...startOpts(), allowedTools: ["mcp__tsumugi__*"], tools: [echoTool] });
+    expect(allowed(dup.f.last().spawnOptions.args)).toEqual(["mcp__tsumugi__*"]);
+    const without = await startFake({}, startOpts());
+    expect(allowed(without.f.last().spawnOptions.args)).toBeUndefined();
+    const onlyAllowed = await startFake({}, { ...startOpts(), allowedTools: ["Bash(git status *)"] });
+    expect(allowed(onlyAllowed.f.last().spawnOptions.args)).toEqual(["Bash(git status *)"]);
   });
 
   test("CLI から MCP サーバー tsumugi の道具の一覧を引ける(CLI からは mcp__tsumugi__ws_ls に見える)", async () => {

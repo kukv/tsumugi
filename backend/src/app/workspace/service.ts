@@ -1,8 +1,11 @@
-// ワークスペースのサービスが使う境界の型(Go の internal/app/workspace/service.go の interface に当たる)。サービスは写さない。
+// ワークスペースのユースケースと、それが使う境界の型(Go の internal/app/workspace/service.go に当たる)。
+import { ConflictError } from "../../domain/errors";
 import type * as fspath from "../../domain/fspath/fspath";
 import type * as repo from "../../domain/repo/repo";
 import type * as settings from "../../domain/settings/settings";
-import type * as workspace from "../../domain/workspace/workspace";
+import * as task from "../../domain/task/task";
+import * as workspace from "../../domain/workspace/workspace";
+import type { Repository } from "./repository";
 
 // Dirs はワークスペースのディレクトリの操作。実装は infra/workspacedir に置く。
 export interface Dirs {
@@ -16,6 +19,11 @@ export interface Dirs {
   removeIfOnlyLinks(dir: fspath.Abs, signal?: AbortSignal): Promise<boolean>;
 }
 
+// TaskLister はタスクの一覧。ワークスペースを閉じてよいかの判定に使う。
+export interface TaskLister {
+  list(signal?: AbortSignal): Promise<task.Task[]>;
+}
+
 // RepoScanner は置き場所の下のリポジトリを探す。実装は infra/reposcan に置く。
 export interface RepoScanner {
   // scan は roots の下のリポジトリを返す。skip の下には入らない。
@@ -25,4 +33,82 @@ export interface RepoScanner {
 // SettingsReader は保存した設定を読む。
 export interface SettingsReader {
   load(signal?: AbortSignal): Promise<settings.Settings>;
+}
+
+// 置き場所が決まる前にワークスペースを作ろうとしたときの理由(Go の ErrNotReady)。
+const notReady = "先にリポジトリとワークスペースの置き場所を決めてください";
+
+// Service が使うもの(Go の NewService の引数。名前は Go の Service のフィールド)。
+export type Deps = {
+  readonly repo: Repository;
+  readonly dirs: Dirs;
+  readonly repos: RepoScanner;
+  readonly st: SettingsReader;
+  readonly ts: TaskLister;
+};
+
+// Service はワークスペースのユースケース。
+export class Service {
+  private readonly deps: Deps;
+
+  constructor(deps: Deps) {
+    this.deps = deps;
+  }
+
+  // 初回だけ、既存のディレクトリをワークスペースとして取り込む。取り込み済みなら何もしない。
+  // 置き場所が決まっていなければ何もせず、取り込み済みにもしない(決まったあとの呼び出しで取り込む)。
+  async importOnce(signal?: AbortSignal): Promise<void> {
+    if (await this.deps.repo.imported(signal)) return;
+    const st = await this.deps.st.load(signal);
+    if (!st.ready()) return;
+    const found = await this.deps.dirs.scan(st.locations.workspaceRoot, st.locations.repoRoots, signal);
+    for (const w of found) {
+      await this.deps.repo.save(w, signal);
+    }
+    await this.deps.repo.markImported(signal);
+  }
+
+  list(signal?: AbortSignal): Promise<workspace.Workspace[]> {
+    return this.deps.repo.list(signal);
+  }
+
+  // ワークスペースの置き場所の下にディレクトリを作り、空のワークスペースとして保存する。
+  // 置き場所が決まっていなければ ConflictError(Go の ErrNotReady)を投げる。
+  async create(name: workspace.Name, signal?: AbortSignal): Promise<workspace.Workspace> {
+    const st = await this.deps.st.load(signal);
+    if (!st.ready()) throw new ConflictError(notReady);
+    const dir = await this.deps.dirs.create(st.locations.workspaceRoot, name, signal);
+    const w = workspace.open(name, dir, []);
+    await this.deps.repo.save(w, signal);
+    return w;
+  }
+
+  // リポジトリの置き場所の下で見つかったリポジトリを返す。ワークスペースの置き場所の下は探さない。
+  // 置き場所が決まっていなければ空。
+  async repos(signal?: AbortSignal): Promise<repo.Candidate[]> {
+    const st = await this.deps.st.load(signal);
+    if (!st.ready()) return [];
+    return this.deps.repos.scan(st.locations.repoRoots, st.locations.workspaceRoot, signal);
+  }
+
+  // name のワークスペースを返す。なければ NotFoundError を投げる。
+  find(name: workspace.Name, signal?: AbortSignal): Promise<workspace.Workspace> {
+    return this.deps.repo.find(name, signal);
+  }
+
+  // ワークスペースを閉じる。タスクが残っていれば ConflictError を投げる。
+  // removeDir のとき、ディレクトリの中がリンクだけなら消す。ほかのファイルがあれば残し、true(dirKept)を返す。
+  // ディレクトリの削除に失敗したときは記録を消さずに投げる(閉じ直せるように)。
+  async close(name: workspace.Name, removeDir: boolean, signal?: AbortSignal): Promise<boolean> {
+    const w = await this.deps.repo.find(name, signal);
+    const ts = await this.deps.ts.list(signal);
+    task.requireNoTasksIn(name, ts);
+    let dirKept = false;
+    if (removeDir) {
+      const removed = await this.deps.dirs.removeIfOnlyLinks(w.dir, signal);
+      dirKept = !removed;
+    }
+    await this.deps.repo.delete(name, signal);
+    return dirKept;
+  }
 }

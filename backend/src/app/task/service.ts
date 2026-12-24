@@ -1,11 +1,38 @@
-// タスクのサービスが使う境界の型(Go の internal/app/task/service.go の interface に当たる)。サービスは写さない。
-import type * as agent from "../../domain/agent/agent";
+// タスクのユースケースと、それが使う境界の型(Go の internal/app/task/service.go に当たる)。
+// Go では同じ task パッケージの branch.go などにある Service のメソッドも、TS ではクラスが 1 つのファイルにしか書けないので、
+// Service のメソッドは 1 行で各ファイルの関数に渡し、本体は Go と同じ名前のファイル(branch.ts・promote.ts・spawn.ts)に置く。
+import * as agent from "../../domain/agent/agent";
+import * as branch from "../../domain/branch/branch";
+import { ConflictError, NotFoundError, ValidationError } from "../../domain/errors";
 import type * as fspath from "../../domain/fspath/fspath";
+import type * as repo from "../../domain/repo/repo";
+import * as task from "../../domain/task/task";
 import type * as workspace from "../../domain/workspace/workspace";
+import type { Publisher } from "../events";
+import { runAll, undoThenThrow } from "../internal/errors";
+import { Serial } from "../internal/serial";
+import * as branchImpl from "./branch";
+import type { Git } from "./git";
+import * as promoteImpl from "./promote";
+import type { Repository } from "./repository";
+import * as spawnImpl from "./spawn";
+
+export type { PromoteInput } from "./promote";
 
 // WorkspaceFinder はワークスペースを名前で引く。
 export interface WorkspaceFinder {
   find(name: workspace.Name, signal?: AbortSignal): Promise<workspace.Workspace>;
+}
+
+// Stopper はエージェントのプロセスを止める。実装は session.Manager。
+export interface Stopper {
+  stop(id: agent.ID, signal?: AbortSignal): Promise<void>;
+  // retire はプロセスを止め、以後の send と deliver を断る(閉じる途中のタスクのプロセスを起こさないため)。
+  retire(id: agent.ID, signal?: AbortSignal): Promise<void>;
+  // reinstate は retire で断っていたのをやめる。Go では同期だが、Manager の reinstate は起動と停止を挟んで持たれる
+  // ロック(op)を取るので、空くのを待つ Promise を返す。Go の Reinstate と同じく失敗しない(reject しない)。
+  // close の巻き戻しはこれを await し、reject したらそこで止まるので、実装は reject しないこと。
+  reinstate(id: agent.ID): Promise<void>;
 }
 
 // TimelineDeleter はエージェントの記録を消す。
@@ -22,4 +49,321 @@ export interface OutboxDeleter {
 export interface Dirs {
   exists(dir: fspath.Abs, signal?: AbortSignal): Promise<boolean>;
   removeAll(dir: fspath.Abs, signal?: AbortSignal): Promise<void>;
+}
+
+// NeedBaseError は repo のデフォルトブランチが分からず、利用者に選んでもらう必要があることを表す。
+// Go の Unwrap() が domain.ErrConflict を返すのに合わせ、ConflictError の子にする(instanceof ConflictError で一致する)。
+// message は Go の Error() と同じく、ConflictError の前置きを付けない。
+export class NeedBaseError extends ConflictError {
+  readonly repo: repo.Path;
+  readonly candidates: readonly branch.Name[];
+
+  constructor(r: repo.Path, candidates: readonly branch.Name[]) {
+    super();
+    this.message = `${r.toString()} のデフォルトブランチを選んでください`;
+    this.repo = r;
+    this.candidates = candidates;
+  }
+}
+
+// FetchFailedError は選んだリポのうち、git fetch に失敗したリポと、その理由を表す。
+// NeedBaseError と同じく ConflictError の子で、message は Go の Error() と同じ。
+export class FetchFailedError extends ConflictError {
+  readonly repos: readonly repo.Path[];
+  readonly causes: readonly unknown[]; // repos と同じ順の、git fetch の失敗
+
+  constructor(repos: readonly repo.Path[], causes: readonly unknown[]) {
+    super();
+    const parts = repos.map((r, i) => {
+      const c = causes[i];
+      return `${r.toString()}（${c instanceof Error ? c.message : String(c)}）`;
+    });
+    this.message = "次のリポジトリを取得できませんでした: " + parts.join(", ");
+    this.repos = repos;
+    this.causes = causes;
+  }
+}
+
+export type CreateInput = {
+  readonly workspace: workspace.Name;
+  readonly name: task.Name;
+  readonly repos: readonly RepoChoice[];
+};
+
+// RepoChoice はタスクを作るときと昇格するときに選んだリポ。
+export type RepoChoice = {
+  readonly repo: repo.Path;
+  readonly base: branch.Name; // 空の値なら自動(デフォルトブランチ)
+};
+
+// Service が使うもの(Go の Deps。名前は Go の Deps のフィールド)。
+export type Deps = {
+  readonly tasks: Repository;
+  readonly workspaces: WorkspaceFinder;
+  readonly git: Git;
+  readonly dirs: Dirs;
+  readonly stopper: Stopper;
+  readonly timeline: TimelineDeleter;
+  readonly outbox: OutboxDeleter;
+  readonly publisher: Publisher;
+  readonly newTaskID: () => task.ID;
+  readonly newAgentID: () => agent.ID;
+};
+
+const noRepos = "リポジトリを 1 つ以上選んでください";
+const taskDirTaken = "同じ名前のタスクのディレクトリがすでにあります: ";
+const closeStopped = "途中で止まりました。もう一度閉じてください: ";
+
+// Service はタスクのユースケース。
+export class Service {
+  private readonly deps: Deps;
+  // mu は spawn と cutBranch と close と promote を直列にする(閉じている途中に、retire していないエージェントや worktree が増えないように)。
+  private readonly mu = new Serial();
+
+  constructor(deps: Deps) {
+    this.deps = deps;
+  }
+
+  list(signal?: AbortSignal): Promise<task.Task[]> {
+    return this.deps.tasks.list(signal);
+  }
+
+  // rename はタスクの表示名を title にして保存し、TaskChanged を発行する。空の値の title は表示名を消す。
+  async rename(id: task.ID, title: task.Title, signal?: AbortSignal): Promise<void> {
+    await this.deps.tasks.update(id, (cur) => cur.rename(title), signal);
+    this.deps.publisher.publish({ type: "TaskChanged", task: id });
+  }
+
+  // create はタスクを作る。リポが 1 つならソロ、2 つ以上ならオーケストレーターのいるタスクにする。
+  // worktree を作り始めたあとに失敗したら、作ったものを片づけてから投げる。
+  async create(input: CreateInput, signal?: AbortSignal): Promise<task.Task> {
+    if (input.repos.length === 0) throw new ValidationError(noRepos);
+    const ws = await this.deps.workspaces.find(input.workspace, signal);
+    const picks = await pick(this.deps, input.repos, signal);
+    const taskDir = task.dirFor(ws, input.name);
+    if (await this.deps.dirs.exists(taskDir, signal)) {
+      throw new ConflictError(taskDirTaken + taskDir.toString());
+    }
+    const cs = task.planCheckouts(taskDir, picks);
+    await this.addWorktrees(cs, taskDir, signal);
+    try {
+      return await this.createTask(ws, input.name, cs, signal);
+    } catch (e) {
+      // 片づけは取り消さない(Go の context.WithoutCancel)
+      return undoThenThrow(e, () => this.cleanup(cs, taskDir));
+    }
+  }
+
+  // addWorktrees はチェックアウトごとに detached の worktree を作る。途中で失敗したら、作った分とタスクのディレクトリを消す。
+  private async addWorktrees(cs: readonly task.Checkout[], taskDir: fspath.Abs, signal?: AbortSignal): Promise<void> {
+    for (const [i, c] of cs.entries()) {
+      try {
+        await this.deps.git.addDetachedWorktree(c.repoDir, c.worktree, c.base, signal);
+      } catch (e) {
+        // git が親のディレクトリだけ作って失敗することがあるので、再試行できるよう消す
+        return undoThenThrow(e, () => this.cleanup(cs.slice(0, i), taskDir));
+      }
+    }
+  }
+
+  // createTask はタスクを組んで保存する。リポが 1 つならソロで、ブランチの無いエージェントを 1 体置く(ブランチは cutBranch で切る)。
+  // 2 つ以上ならオーケストレーターだけを置き、エージェントはオーケストレーターの依頼(spawn)で増やす。
+  private async createTask(
+    ws: workspace.Workspace,
+    name: task.Name,
+    cs: readonly task.Checkout[],
+    signal?: AbortSignal,
+  ): Promise<task.Task> {
+    let t: task.Task;
+    const only = cs[0];
+    if (cs.length === 1 && only !== undefined) {
+      const a = agent.newAgent(
+        this.deps.newAgentID(),
+        only.name,
+        only.repo,
+        only.repoDir,
+        only.worktree,
+        branch.zeroName,
+        only.base,
+      );
+      t = task.createSolo(this.deps.newTaskID(), ws, name, a);
+    } else {
+      const o = agent.newOrchestrator(this.deps.newAgentID(), task.dirFor(ws, name));
+      t = task.createOrchestrated(this.deps.newTaskID(), ws, name, o, cs);
+    }
+    await this.deps.tasks.save(t, signal);
+    return t;
+  }
+
+  // cleanup は作った worktree をそれぞれの本体から消し、タスクのディレクトリを消す。途中で失敗しても残りを消す。
+  private cleanup(cs: readonly task.Checkout[], taskDir: fspath.Abs, signal?: AbortSignal): Promise<void> {
+    return runAll([
+      ...cs.map((c) => () => this.deps.git.removeWorktree(c.repoDir, c.worktree, true, signal)),
+      () => this.deps.dirs.removeAll(taskDir, signal),
+    ]);
+  }
+
+  // dirtiness は worktree ごとの未コミット・未 push を返す(キーは worktree の toString())。
+  // worktree のディレクトリが無ければ、ブランチのコミットだけで数える。
+  // 誰も使っていないチェックアウトと、まだブランチの無いエージェントの worktree は detached で、数えるブランチが無いので、
+  // ディレクトリが無ければ clean とする。
+  private async dirtiness(t: task.Task, signal?: AbortSignal): Promise<Map<string, task.Dirtiness>> {
+    const d = new Map<string, task.Dirtiness>();
+    for (const w of t.worktrees()) {
+      const present = await this.deps.dirs.exists(w.dir, signal);
+      let dirt = new task.Dirtiness({});
+      if (present) {
+        dirt = await this.deps.git.dirtiness(w.dir, signal);
+      } else if (!w.branch.isZero()) {
+        dirt = await this.deps.git.branchDirtiness(w.repoDir, w.branch, signal);
+      }
+      d.set(w.dir.toString(), dirt);
+    }
+    return d;
+  }
+
+  // checkClose はタスクを閉じるのを妨げる worktree を返す。
+  async checkClose(id: task.ID, signal?: AbortSignal): Promise<readonly task.Blocker[]> {
+    const t = await this.deps.tasks.find(id, signal);
+    const d = await this.dirtiness(t, signal);
+    return t.blockers(d);
+  }
+
+  // close はタスクを閉じる。未コミット・未 push があれば、何も消さずに ConflictError を投げる。
+  // 途中で失敗しても、もう一度呼べば残りを片づけられる(消えた worktree とブランチは消し済みとして進む)。
+  // 全員を引退させたあとでタスクを消すまでに失敗したときは、もう一度閉じるよう伝える ConflictError(cause に元のエラー)を投げる。
+  close(id: task.ID, signal?: AbortSignal): Promise<void> {
+    // 途中の spawn が終わってから読み、閉じ終わるまで spawn を待たせる
+    return this.mu.run(async () => {
+      const t = await this.deps.tasks.find(id, signal);
+      await this.requireClosable(t, signal);
+      await this.retire(t, signal);
+      try {
+        await this.dismantle(t, signal);
+      } catch (e) {
+        // 全員を引退させたまま止まり、もう一度閉じるまで誰にも送れないので、それを伝える
+        throw new ConflictError(closeStopped + (e instanceof Error ? e.message : String(e)), { cause: e });
+      }
+      for (const a of t.members()) {
+        await this.deps.timeline.delete(a.id, signal);
+        await this.deps.outbox.delete(a.id, signal);
+      }
+    });
+  }
+
+  // dismantle は worktree とタスクのディレクトリ、取り込み済みのブランチを消し、タスクを消す。
+  private async dismantle(t: task.Task, signal?: AbortSignal): Promise<void> {
+    for (const w of t.worktrees()) {
+      await this.removeWorktree(w, signal);
+    }
+    await this.deps.dirs.removeAll(t.dir, signal);
+    for (const a of t.agents) {
+      if (a.branch.isZero()) continue;
+      await this.deps.git.deleteBranchIfMerged(a.repoDir, a.branch, a.base, signal);
+    }
+    await this.deps.tasks.delete(t.id, signal);
+  }
+
+  // retire はメンバー全員を retire で止め(閉じる途中に届いたメッセージでプロセスを起こさないため)、止めたあとにもう一度閉じられるか確かめる。
+  // 閉じるのをやめるときは、全員を reinstate してから投げる。
+  private async retire(t: task.Task, signal?: AbortSignal): Promise<void> {
+    const members = t.members();
+    try {
+      for (const a of members) {
+        await this.deps.stopper.retire(a.id, signal);
+      }
+      // 止まる直前にエージェントが書いたファイルを force で消さないよう、止めてからもう一度確かめる
+      await this.requireClosable(t, signal);
+    } catch (e) {
+      for (const a of members) {
+        await this.deps.stopper.reinstate(a.id);
+      }
+      throw e;
+    }
+  }
+
+  // requireClosable は今の未コミット・未 push を調べ、あれば ConflictError を投げる。
+  private async requireClosable(t: task.Task, signal?: AbortSignal): Promise<void> {
+    const d = await this.dirtiness(t, signal);
+    t.requireClosable(d);
+  }
+
+  // removeWorktree は worktree を消す。止めたあとの requireClosable を通ったあとなので、サブモジュールがあっても消せるよう force で消す。
+  // ディレクトリがすでに無ければ、残った登録を prune で消す(登録が残るとブランチを消せないため)。
+  private async removeWorktree(w: task.Worktree, signal?: AbortSignal): Promise<void> {
+    if (!(await this.deps.dirs.exists(w.dir, signal))) {
+      await this.deps.git.pruneWorktrees(w.repoDir, signal);
+      return;
+    }
+    await this.deps.git.removeWorktree(w.repoDir, w.dir, true, signal);
+  }
+
+  // 以下、本体は Go と同じ名前のファイルにある。
+
+  // branch.ts
+  cutBranch(id: task.ID, caller: agent.ID, proposed: branch.Name, signal?: AbortSignal): Promise<branch.Name> {
+    return this.mu.run(() => branchImpl.cutBranch(this.deps, id, caller, proposed, signal));
+  }
+
+  // promote.ts(mu は fetch のあとで本体が取る)
+  promote(input: promoteImpl.PromoteInput, signal?: AbortSignal): Promise<task.Task> {
+    return promoteImpl.promote(this.deps, this.mu, input, signal);
+  }
+
+  // spawn.ts
+  spawn(id: task.ID, ref: string, proposed: branch.Name, signal?: AbortSignal): Promise<agent.Agent> {
+    return this.mu.run(() => spawnImpl.spawn(this.deps, id, ref, proposed, signal));
+  }
+}
+
+// 以下はパッケージの中(branch.ts・promote.ts・spawn.ts)から使う補助。Go では小文字のもの。
+
+// pick は選んだリポを全部 fetch し、base を決める。
+export async function pick(d: Deps, repos: readonly RepoChoice[], signal?: AbortSignal): Promise<task.Pick[]> {
+  const picks: task.Pick[] = repos.map((c) => ({ repo: c.repo, repoDir: c.repo.dir(), base: c.base }));
+  await fetchAll(d, picks, signal);
+  for (const [i, p] of picks.entries()) {
+    picks[i] = { ...p, base: await resolveBase(d, p.repo, p.repoDir, p.base, signal) };
+  }
+  return picks;
+}
+
+// repoDirs は picks の本体を順に返す。
+export function repoDirs(picks: readonly task.Pick[]): fspath.Abs[] {
+  return picks.map((p) => p.repoDir);
+}
+
+// fetchAll は全部のリポを fetch し、失敗したリポを理由ごと全部集めて FetchFailedError で投げる。
+// 取り消されたときは、利用者に見せる失敗ではないので signal.reason をそのまま投げる。
+async function fetchAll(d: Deps, picks: readonly task.Pick[], signal?: AbortSignal): Promise<void> {
+  const repos: repo.Path[] = [];
+  const causes: unknown[] = [];
+  for (const p of picks) {
+    try {
+      await d.git.fetch(p.repoDir, signal);
+    } catch (e) {
+      if (signal?.aborted) throw signal.reason;
+      repos.push(p.repo);
+      causes.push(e);
+    }
+  }
+  if (repos.length > 0) throw new FetchFailedError(repos, causes);
+}
+
+// resolveBase は base を決める。指定がなければデフォルトブランチを引き、分からなければ候補を添えて NeedBaseError を投げる。
+async function resolveBase(
+  d: Deps,
+  r: repo.Path,
+  repoDir: fspath.Abs,
+  base: branch.Name,
+  signal?: AbortSignal,
+): Promise<branch.Name> {
+  if (!base.isZero()) return base;
+  try {
+    return await d.git.defaultBranch(repoDir, signal);
+  } catch (e) {
+    if (!(e instanceof NotFoundError)) throw e;
+  }
+  const candidates = await d.git.remoteBranches(repoDir, signal);
+  throw new NeedBaseError(r, candidates);
 }

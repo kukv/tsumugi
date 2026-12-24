@@ -18,7 +18,7 @@ paths: ["backend/src/infra/**/*.ts", "backend/src/app/**/*.ts"]
 
 ### 層
 
-- `app` が import してよいのは `app` と `domain` だけ(`import type` も含む。`node:` と npm も使わない)。
+- `app` が import してよいのは `app` と `domain` だけ(`import type` も含む。`node:` と npm も使わない)。app のサービスの書き方は [ts-app](ts-app.md) に置く。
 - `infra` が import してよいのは `infra`・`domain`・`node:` のモジュール・npm のパッケージと、`app` の型だけ。`app` は文の全体が型だけの `import type` / `export type` で指す(`import { type X }` は値の import とみなす)。`bun:` は使わない。
 - `main/` を import してよいのは `main/` だけ。実装を名指しして配線するのは `main/`(Go の `main.go`)。
 - `electrobun`(と `electrobun/*`)を使うのは `main/` だけ。infra・app・domain では使わない。
@@ -28,7 +28,7 @@ paths: ["backend/src/infra/**/*.ts", "backend/src/app/**/*.ts"]
 
 ### 境界の型と `implements`
 
-- Go の `internal/app/<ctx>/` の interface は、`backend/src/app/<ctx>/<file>.ts` に TS の `interface` として写す(Go と同じファイル名)。サービスや関数は写さない。
+- Go の `internal/app/<ctx>/` の interface は、`backend/src/app/<ctx>/<file>.ts` に TS の `interface` として写す(Go と同じファイル名)。サービスは段階 5 で同じファイルに足した([ts-app](ts-app.md))。
 - 実装のクラスには `implements apptask.Git` のように付けて型で確かめる。Go の `var _ apptask.Git = (*Git)(nil)` に当たる `export const _check: ... = new Impl(...)` は書かない。
 
 ### 非同期と `signal`
@@ -54,7 +54,7 @@ paths: ["backend/src/infra/**/*.ts", "backend/src/app/**/*.ts"]
   - POSIX は `detached` で起動して新しいプロセスグループの長にし(Go の `Setpgid`)、`kill(sig)` はグループ全体へ送る。claude が終わったあとは、Go の `unixGroup.end` と同じく、残った子孫に SIGTERM → 1 秒 → SIGKILL を送り、それから `exit` を知らせる。
   - Windows は Job Object を使わず、`kill` で `run("taskkill", ["/T", "/F", "/PID", pid])` を流して木ごと止める(`bun:ffi` を infra に入れないため。アプリが落ちたときと、claude が先に終わったときは孫が残りうる)。起動できるのは PATH の上の `claude.exe` だけ(`.cmd` は起動しない)。
   - `exit` のあと、子孫が出力を持ったままなら `waitDelay`(2 秒)で親の側のパイプを閉じる。取り消し(`signal`)はグループへの SIGTERM。
-- ガード(`infra/agent/claude/hook.ts` の PreToolUse フック)の matcher は `Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell|Monitor|Agent`。フックは確かめられなければ拒否する(fail closed。`onFailure: "block"`)。エージェントには `EnterWorktree` と `ExitWorktree` を `disallowedTools` で禁じ、`Agent` の `isolation: "worktree"` はガードが拒否する。
+- ガード(`infra/agent/claude/hook.ts` の PreToolUse フック)の matcher は `Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell|Monitor|Agent`。スキルの `!` のシェル(`PreSkillShellCommand`)にも、matcher を付けずに同じ `checkTool` を掛ける(道具の名前は `tool_name`、コマンドは `tool_input.command`。`tool_name` が `Bash` か `PowerShell` でなければ拒否する)。フックは確かめられなければ拒否する(fail closed。`onFailure: "block"`)。エージェントには `EnterWorktree` と `ExitWorktree` を `disallowedTools` で禁じ、`Agent` の `isolation: "worktree"` はガードが拒否する。
 - SDK は `allowedTools` / `disallowedTools` を `,` でつないで CLI に渡すので、道具の名前と型(`mcp__tsumugi__*` など)に `,` を入れない。
 - PATH を歩く `lookPath(cmd, env?)` は `proc.ts` から全 OS で公開する(Go の `exec.LookPath`。claude の場所を探すのに使う)。POSIX は PATH の上の、ディレクトリでなく実行の権限が付いたファイルを探し、作業ディレクトリ・空の項目・相対の項目は見ない。見つからなければ `exec: "<cmd>": executable file not found in $PATH`。Windows は下の決まりのまま。
 - 子が終わっても孫(ssh など)が出力を持ったままのときは、Go の `cmd.WaitDelay` と同じく 2 秒で待つのをやめ、親の側のパイプを閉じて、それまでに読めた分を結果にする(Go が `exec.ErrWaitDelay` を成功として扱うのと同じ。孫はそのあと書けば EPIPE で終わる)。決着したあと(取り消しのときも)はパイプを閉じ、出力を溜めない。
@@ -107,5 +107,5 @@ paths: ["backend/src/infra/**/*.ts", "backend/src/app/**/*.ts"]
 
 ## 関連
 
-- rule: [ts-domain](ts-domain.md) / [go-architecture](go-architecture.md) / [error-handling](error-handling.md) / [testing](testing.md)
+- rule: [ts-domain](ts-domain.md) / [ts-app](ts-app.md) / [go-architecture](go-architecture.md) / [error-handling](error-handling.md) / [testing](testing.md)
 - 実装計画: [docs/superpowers/plans/2026-12-24-ts-rewrite-3-infra.md](../../docs/superpowers/plans/2026-12-24-ts-rewrite-3-infra.md)

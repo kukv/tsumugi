@@ -1,0 +1,326 @@
+import { describe, expect, test } from "bun:test";
+import * as agent from "../../domain/agent/agent";
+import * as branch from "../../domain/branch/branch";
+import { ConflictError, ValidationError } from "../../domain/errors";
+import type { Event } from "../events";
+import {
+  abs,
+  at,
+  caught,
+  choices,
+  createdTask,
+  fixLogin,
+  messageOf,
+  newEnv,
+  orchestratedTask,
+  orchestratorOf,
+  path,
+  spawn,
+  taskBranch,
+  yieldToOthers,
+} from "./helpers.test";
+
+describe("TestSpawnFindsCheckoutByAbsolutePath", () => {
+  test("SpawnFindsCheckoutByAbsolutePath", async () => {
+    const e = newEnv();
+    e.in = { ...e.in, repos: choices("/src/api", "/work/web") };
+    const tk = await createdTask(e);
+
+    const a = await spawn(e, tk.id, path("/work/web"));
+    expect(a.repoDir).toEqual(abs("/work/web"));
+    expect(a.worktree).toEqual(tk.dir.join("web"));
+  });
+});
+
+describe("TestSpawnReusesCheckoutThenAddsWorktree", () => {
+  test("SpawnReusesCheckoutThenAddsWorktree", async () => {
+    const e = newEnv();
+    const tk = await orchestratedTask(e);
+    const changed: Event = { type: "TaskChanged", task: tk.id };
+
+    // 1 回目: 誰も使っていないチェックアウトを使い、渡した名前のブランチを作る
+    const a1 = await spawn(e, tk.id, "br-cluster");
+    // 名前を決める 1 回目は、全部のリポに同じ名前のブランチが無いことを確かめる
+    expect(e.git.methods()).toEqual(["BranchExists", "BranchExists", "SwitchCreate"]);
+    const sw1 = at(e.git.calls, 2);
+    expect(sw1.path.toString()).toBe(path("/ws/alpha/tasks/fix-login/br-cluster"));
+    expect(sw1.branch).toEqual(fixLogin);
+    expect(a1.name.toString()).toBe("br-cluster");
+    expect(agent.isAgent(a1.role)).toBe(true);
+    expect(a1.worktree.toString()).toBe(path("/ws/alpha/tasks/fix-login/br-cluster"));
+    expect(a1.branch).toEqual(fixLogin);
+    expect(a1.base.toString()).toBe("main");
+    expect(a1.repoDir.toString()).toBe(path("/ghq/github.com/kukv/br-cluster"));
+    expect(a1.repo.toString()).toBe(path("/ghq/github.com/kukv/br-cluster"));
+    expect(e.pub.events()).toEqual([changed]);
+
+    // 2 回目: フルパスでも引け、新しい worktree <タスク>/br-cluster-2 とブランチ <タスク名>-2 を作る
+    e.git.calls = [];
+    const a2 = await spawn(e, tk.id, path("/ghq/github.com/kukv/br-cluster"));
+    expect(e.git.methods()).toEqual(["BranchExists", "AddDetachedWorktree", "SwitchCreate"]);
+    const br2 = branch.newName("fix-login-2");
+    const be = at(e.git.calls, 0);
+    expect(be.repoDir.toString()).toBe(path("/ghq/github.com/kukv/br-cluster"));
+    expect(be.branch).toEqual(br2);
+    const add = at(e.git.calls, 1);
+    expect(add.repoDir.toString()).toBe(path("/ghq/github.com/kukv/br-cluster"));
+    expect(add.path.toString()).toBe(path("/ws/alpha/tasks/fix-login/br-cluster-2"));
+    expect(add.branch.toString()).toBe("main");
+    const sw2 = at(e.git.calls, 2);
+    expect(sw2.path.toString()).toBe(path("/ws/alpha/tasks/fix-login/br-cluster-2"));
+    expect(sw2.branch).toEqual(br2);
+    expect(a2.name.toString()).toBe("br-cluster-2");
+    expect(a2.branch).toEqual(br2);
+    expect(a2.id.equals(a1.id)).toBe(false);
+    expect(e.pub.events()).toEqual([changed, changed]);
+    const saved = await e.tasks.find(tk.id);
+    expect(saved.agents.map((a) => a.id)).toEqual([a1.id, a2.id]);
+  });
+});
+
+describe("TestSpawnBranchExists", () => {
+  test("SpawnBranchExists", async () => {
+    const e = newEnv();
+    const tk = await orchestratedTask(e);
+    await spawn(e, tk.id, "br-cluster");
+    e.git.calls = [];
+    e.git.addBranch(abs("/ghq/github.com/kukv/br-cluster"), branch.newName("fix-login-2"));
+
+    const err = await caught(e.svc.spawn(tk.id, "br-cluster", fixLogin));
+    expect(err).toBeInstanceOf(ConflictError);
+    expect(messageOf(err)).toBe("いまの状態ではできません: 同じ名前のブランチがすでにあります: fix-login-2");
+    expect(e.git.methods()).toEqual(["BranchExists"]);
+    expect((await e.tasks.find(tk.id)).agents.length).toBe(1);
+    expect(e.pub.events().length).toBe(1);
+  });
+});
+
+describe("TestSpawnRollsBackReusedCheckoutOnSaveFailure", () => {
+  test("SpawnRollsBackReusedCheckoutOnSaveFailure", async () => {
+    const e = newEnv();
+    const tk = await orchestratedTask(e);
+    const repoDir = abs("/ghq/github.com/kukv/br-cluster");
+    const checkout = abs("/ws/alpha/tasks/fix-login/br-cluster");
+    const updateErr = new Error("update failed");
+    e.tasks.updateErr = updateErr;
+
+    expect(await caught(e.svc.spawn(tk.id, "br-cluster", fixLogin))).toBe(updateErr);
+    // チェックアウトは消さず、origin/<base> の detached に戻してから、作ったブランチを消す
+    expect(e.git.methods()).toEqual(["BranchExists", "BranchExists", "SwitchCreate", "Detach", "DeleteBranchIfMerged"]);
+    const d = at(e.git.calls, 3);
+    expect(d.path).toEqual(checkout);
+    expect(d.branch.toString()).toBe("main");
+    const del = at(e.git.calls, 4);
+    expect(del.repoDir).toEqual(repoDir);
+    expect(del.branch).toEqual(fixLogin);
+    expect(e.git.hasBranch(repoDir, fixLogin)).toBe(false);
+    expect(e.dirs.has(checkout)).toBe(true);
+    expect(e.pub.events()).toEqual([]);
+
+    // 元の形に戻ったので、やり直せば同じチェックアウトを使える
+    e.tasks.updateErr = undefined;
+    const a = await spawn(e, tk.id, "br-cluster");
+    expect(a.worktree).toEqual(checkout);
+    expect(a.branch).toEqual(fixLogin);
+  });
+});
+
+describe("TestSpawnCleansUpNewWorktreeOnSaveFailure", () => {
+  test("SpawnCleansUpNewWorktreeOnSaveFailure", async () => {
+    const e = newEnv();
+    const tk = await orchestratedTask(e);
+    await spawn(e, tk.id, "br-cluster");
+    e.git.calls = [];
+    const repoDir = abs("/ghq/github.com/kukv/br-cluster");
+    const br2 = branch.newName("fix-login-2");
+    const updateErr = new Error("update failed");
+    e.tasks.updateErr = updateErr;
+
+    expect(await caught(e.svc.spawn(tk.id, "br-cluster", fixLogin))).toBe(updateErr);
+    // 新しく作った worktree とブランチだけを消す(使い回したチェックアウトには触れない)
+    expect(e.git.methods()).toEqual([
+      "BranchExists",
+      "AddDetachedWorktree",
+      "SwitchCreate",
+      "RemoveWorktree",
+      "DeleteBranchIfMerged",
+    ]);
+    const rm = at(e.git.calls, 3);
+    expect(rm.path.toString()).toBe(path("/ws/alpha/tasks/fix-login/br-cluster-2"));
+    expect(rm.repoDir).toEqual(repoDir);
+    expect(rm.force).toBe(true);
+    const del = at(e.git.calls, 4);
+    expect(del.repoDir).toEqual(repoDir);
+    expect(del.branch).toEqual(br2);
+    expect(e.git.hasBranch(repoDir, br2)).toBe(false);
+    expect(e.git.hasBranch(repoDir, fixLogin)).toBe(true);
+    expect(e.dirs.has(abs("/ws/alpha/tasks/fix-login/br-cluster"))).toBe(true);
+    expect(e.pub.events().length).toBe(1);
+
+    // <タスク名>-2 の枠が空いたので、やり直せば同じ名前で作れる
+    e.tasks.updateErr = undefined;
+    const a = await spawn(e, tk.id, "br-cluster");
+    expect(a.name.toString()).toBe("br-cluster-2");
+    expect(a.branch).toEqual(br2);
+  });
+});
+
+describe("TestSpawnCleansUpNewWorktreeOnSwitchFailure", () => {
+  test("SpawnCleansUpNewWorktreeOnSwitchFailure", async () => {
+    const e = newEnv();
+    const tk = await orchestratedTask(e);
+    await spawn(e, tk.id, "br-cluster");
+    e.git.calls = [];
+    const boom = new Error("switch failed");
+    e.git.errs.set("SwitchCreate", boom);
+
+    expect(await caught(e.svc.spawn(tk.id, "br-cluster", fixLogin))).toBe(boom);
+    // ブランチはできていないので、worktree だけを消す
+    expect(e.git.methods()).toEqual(["BranchExists", "AddDetachedWorktree", "SwitchCreate", "RemoveWorktree"]);
+    expect(at(e.git.calls, 3).path.toString()).toBe(path("/ws/alpha/tasks/fix-login/br-cluster-2"));
+    expect((await e.tasks.find(tk.id)).agents.length).toBe(1);
+  });
+});
+
+describe("TestSpawnReusedCheckoutSwitchFailureTouchesNothing", () => {
+  test("SpawnReusedCheckoutSwitchFailureTouchesNothing", async () => {
+    const e = newEnv();
+    const tk = await orchestratedTask(e);
+    const boom = new Error("switch failed");
+    e.git.errs.set("SwitchCreate", boom);
+
+    expect(await caught(e.svc.spawn(tk.id, "br-cluster", fixLogin))).toBe(boom);
+    // 何も作れていないので、チェックアウトもブランチも触らない
+    expect(e.git.methods()).toEqual(["BranchExists", "BranchExists", "SwitchCreate"]);
+    expect(e.dirs.has(abs("/ws/alpha/tasks/fix-login/br-cluster"))).toBe(true);
+  });
+});
+
+describe("TestCloseWaitsForInFlightSpawn", () => {
+  test("CloseWaitsForInFlightSpawn", async () => {
+    const e = newEnv();
+    const tk = await orchestratedTask(e);
+
+    // spawn が worktree にブランチを作っている途中で close を呼ぶ。直列でなければ、増えたエージェントを Retire しないまま閉じる
+    let switches = 0;
+    let closed: Promise<unknown> | undefined;
+    e.git.fail = async (c) => {
+      if (c.method === "SwitchCreate" && ++switches === 1) {
+        // 投げたものを値で受け、あとで確かめる(捕まえ損ねた rejection を残さない)
+        closed = e.svc.close(tk.id).then(
+          () => undefined,
+          (err: unknown) => err,
+        );
+        // 直列なら close は待たされるので、ここで一度譲ってから続ける
+        await yieldToOthers();
+      }
+      return undefined;
+    };
+    const a = await e.svc.spawn(tk.id, "br-cluster", fixLogin);
+    expect(closed).toBeDefined();
+    expect(await closed).toBeUndefined();
+    const o = orchestratorOf(tk);
+    expect(e.stopper.retired).toEqual([o.id, a.id]);
+    expect(e.timeline.deleted).toEqual([o.id, a.id]);
+    expect(e.tasks.items).toEqual([]);
+  });
+});
+
+describe("TestConcurrentSpawns", () => {
+  test("ConcurrentSpawns", async () => {
+    const e = newEnv();
+    const tk = await orchestratedTask(e);
+
+    // 1 つ目が worktree にブランチを作っている途中で 2 つ目を呼ぶ。直列でなければ、2 つ目は同じチェックアウトを選ぶ
+    let switches = 0;
+    let second: Promise<unknown> | undefined;
+    e.git.fail = async (c) => {
+      if (c.method === "SwitchCreate" && ++switches === 1) {
+        second = e.svc.spawn(tk.id, "br-cluster", fixLogin).then(
+          () => undefined,
+          (err: unknown) => err,
+        );
+        // 直列なら 2 つ目は待たされるので、ここで一度譲ってから続ける
+        await yieldToOthers();
+      }
+      return undefined;
+    };
+    await e.svc.spawn(tk.id, "br-cluster", fixLogin);
+    expect(second).toBeDefined();
+    expect(await second).toBeUndefined();
+    // 同じチェックアウトや同じ -2 を選び合わず、負けた側の後始末で勝った側の worktree を消さない
+    const saved = await e.tasks.find(tk.id);
+    expect(saved.agents.map((a) => a.name.toString())).toEqual(["br-cluster", "br-cluster-2"]);
+    expect(e.git.called("RemoveWorktree")).toEqual([]);
+    expect(e.pub.events().length).toBe(2);
+  });
+});
+
+describe("TestSpawnDecidesBranch", () => {
+  test("SpawnDecidesBranch", async () => {
+    const e = newEnv();
+    const tk = await orchestratedTask(e);
+    const br = branch.newName("align-url");
+
+    const a1 = await e.svc.spawn(tk.id, "br-cluster", br);
+    expect(a1.branch).toEqual(br);
+    expect(await taskBranch(e, tk.id)).toEqual(br);
+    // 決まったあとは省いても同じ名前になる
+    const a2 = await e.svc.spawn(tk.id, "structure", branch.zeroName);
+    expect(a2.branch).toEqual(br);
+  });
+});
+
+describe("TestSpawnWithoutBranchTouchesNothing", () => {
+  test("SpawnWithoutBranchTouchesNothing", async () => {
+    const e = newEnv();
+    const tk = await orchestratedTask(e);
+    const switches = e.git.called("SwitchCreate").length;
+    const adds = e.git.called("AddDetachedWorktree").length;
+
+    expect(await caught(e.svc.spawn(tk.id, "br-cluster", branch.zeroName))).toBeInstanceOf(ValidationError);
+    expect(e.git.called("SwitchCreate").length).toBe(switches);
+    expect(e.git.called("AddDetachedWorktree").length).toBe(adds);
+    const saved = await e.tasks.find(tk.id);
+    expect(saved.branch.isZero()).toBe(true);
+    expect(saved.agents.length).toBe(0);
+    expect(e.pub.events()).toEqual([]);
+  });
+});
+
+describe("TestSpawnChecksEveryRepoWhenDeciding", () => {
+  test("SpawnChecksEveryRepoWhenDeciding", async () => {
+    const e = newEnv();
+    const tk = await orchestratedTask(e);
+    const br = branch.newName("align-url");
+    e.git.branches.clear();
+    e.git.addBranch(abs("/ghq/github.com/kukv/structure"), br);
+
+    const err = await caught(e.svc.spawn(tk.id, "br-cluster", br));
+    expect(err).toBeInstanceOf(ConflictError);
+    expect(messageOf(err)).toBe(
+      "いまの状態ではできません: 同じ名前のブランチが " +
+        path("/ghq/github.com/kukv/structure") +
+        " にすでにあります: align-url。別の名前で呼び直してください",
+    );
+    expect(e.git.called("SwitchCreate")).toEqual([]);
+    expect((await taskBranch(e, tk.id)).isZero()).toBe(true);
+  });
+});
+
+describe("TestSpawnFailureLeavesBranchUndecided", () => {
+  test("SpawnFailureLeavesBranchUndecided", async () => {
+    const e = newEnv();
+    const tk = await orchestratedTask(e);
+    const updateErr = new Error("update failed");
+    e.tasks.updateErr = updateErr;
+    expect(await caught(e.svc.spawn(tk.id, "br-cluster", branch.newName("align-url")))).toBe(updateErr);
+    expect((await taskBranch(e, tk.id)).isZero()).toBe(true);
+
+    e.tasks.updateErr = undefined;
+    const br = branch.newName("other");
+    const a = await e.svc.spawn(tk.id, "br-cluster", br);
+    expect(a.branch).toEqual(br);
+    expect(await taskBranch(e, tk.id)).toEqual(br);
+  });
+});

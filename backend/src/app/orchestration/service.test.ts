@@ -1,0 +1,435 @@
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import * as agent from "../../domain/agent/agent";
+import * as branch from "../../domain/branch/branch";
+import { ConflictError, NotFoundError, ValidationError } from "../../domain/errors";
+import * as fspath from "../../domain/fspath/fspath";
+import * as fspathtest from "../../fspathtest/fspathtest";
+import { Recorder } from "../apptest/recorder";
+import { isQueued } from "../session/errors";
+import { Manager } from "../session/manager";
+import * as sessiontest from "../session/sessiontest/fake";
+import {
+  at,
+  caught,
+  message,
+  newAgent,
+  newEnv,
+  now,
+  orchestratorOf,
+  queued,
+  soloTask,
+  teamTask,
+} from "./helpers.test";
+import * as orchestrationtest from "./orchestrationtest/fake";
+import { Service } from "./service";
+import { type Member, membersText, wsTools } from "./tools";
+
+describe("TestSpawnDeliversFirstInstruction", () => {
+  test("SpawnDeliversFirstInstruction", async () => {
+    const tk = teamTask();
+    const e = newEnv(tk);
+    const created = newAgent("structure");
+    e.spawner.agent = created;
+
+    const br = branch.newName("align-url");
+    const got = await e.svc.spawn(orchestratorOf(tk).id, {
+      repo: fspathtest.path("/ghq/github.com/kukv/structure"),
+      branch: br,
+      instruction: "README を直して",
+    });
+    expect(got.id).toEqual(created.id);
+    expect(e.log.methods()).toEqual(["Spawn", "Deliver"]);
+    const calls = e.log.calls();
+    const sp = at(calls, 0);
+    expect(sp.task).toEqual(tk.id);
+    expect(sp.ref).toBe(fspathtest.path("/ghq/github.com/kukv/structure"));
+    expect(sp.branch).toEqual(br);
+    const d = at(calls, 1);
+    expect(d.agent).toEqual(created.id);
+    expect(d.event).toEqual(message("orchestrator", "", "README を直して"));
+  });
+});
+
+describe("TestBranchCutsForCaller", () => {
+  test("BranchCutsForCaller", async () => {
+    const tk = teamTask();
+    const e = newEnv(tk);
+    const br = branch.newName("align-url");
+
+    const got = await e.svc.branch(at(tk.agents, 1).id, br);
+    expect(got).toEqual(br);
+    const calls = e.log.calls();
+    expect(calls.length).toBe(1);
+    const c = at(calls, 0);
+    expect(c.method).toBe("CutBranch");
+    expect(c.task).toEqual(tk.id);
+    expect(c.agent).toEqual(at(tk.agents, 1).id);
+    expect(c.branch).toEqual(br);
+  });
+});
+
+describe("TestBranchByUnknownAgent", () => {
+  test("BranchByUnknownAgent", async () => {
+    const e = newEnv(teamTask());
+    await expect(e.svc.branch(agent.newID(), branch.newName("align-url"))).rejects.toBeInstanceOf(NotFoundError);
+    expect(e.log.calls()).toEqual([]);
+  });
+});
+
+describe("TestSpawnByAgentIsRejected", () => {
+  test("SpawnByAgentIsRejected", async () => {
+    const tk = teamTask();
+    const e = newEnv(tk);
+
+    const err = await caught(
+      e.svc.spawn(at(tk.agents, 0).id, { repo: "br-cluster", branch: branch.zeroName, instruction: "増やして" }),
+    );
+    expect(err).toBeInstanceOf(ConflictError);
+    expect((err as Error).message).toBe("いまの状態ではできません: オーケストレーターだけが使えます");
+    expect(e.log.calls()).toEqual([]);
+  });
+});
+
+describe("TestSpawnPassesSpawnerError", () => {
+  test("SpawnPassesSpawnerError", async () => {
+    const tk = teamTask();
+    const e = newEnv(tk);
+    const err = new ConflictError("エージェントは 5 体までです");
+    e.spawner.err = err;
+
+    await expect(
+      e.svc.spawn(orchestratorOf(tk).id, { repo: "br-cluster", branch: branch.zeroName, instruction: "増やして" }),
+    ).rejects.toBe(err);
+    expect(e.log.methods()).toEqual(["Spawn"]);
+  });
+});
+
+// エージェントを作ったあとで最初の指示を届けられなかったときは、作ったことと、やり直さないことを伝える。
+describe("TestSpawnReportsCreatedAgentWhenDeliverFails", () => {
+  test("溜めてある: 次に起動したときに届く", async () => {
+    const tk = teamTask();
+    const e = newEnv(tk);
+    e.spawner.agent = newAgent("structure");
+    const q = queued();
+    e.sessions.deliverErr = q;
+    const err = await caught(
+      e.svc.spawn(orchestratorOf(tk).id, { repo: "structure", branch: branch.zeroName, instruction: "直して" }),
+    );
+    expect(isQueued(err)).toBe(true);
+    expect((err as Error).cause).toBe(q);
+    expect((err as Error).message).toBe(
+      "エージェント structure を作りましたが、起動できませんでした。最初の指示は溜めてあり、次に起動したときに届きます。ws_spawn をやり直さないでください: 受け付けて溜めてあります。次に起動したときに届きます: 起動できません",
+    );
+  });
+
+  test("記録の前に失敗した: 溜まっていないので ws_msg で送り直してもらう", async () => {
+    const tk = teamTask();
+    const e = newEnv(tk);
+    e.spawner.agent = newAgent("structure");
+    const boom = new Error("書けません");
+    e.sessions.deliverErr = boom;
+    const err = await caught(
+      e.svc.spawn(orchestratorOf(tk).id, { repo: "structure", branch: branch.zeroName, instruction: "直して" }),
+    );
+    expect(isQueued(err)).toBe(false);
+    expect((err as Error).cause).toBe(boom);
+    expect((err as Error).message).toBe(
+      "エージェント structure を作りましたが、最初の指示を届けられませんでした。ws_spawn はやり直さず、ws_msg で指示を送ってください: 書けません",
+    );
+  });
+});
+
+describe("TestMessageRoutes", () => {
+  const tk = teamTask();
+  const br = at(tk.agents, 0);
+
+  test("エージェント → orchestrator", async () => {
+    const e = newEnv(tk);
+    await e.svc.message(br.id, agent.orchestratorName(), "終わりました");
+    const calls = e.log.calls();
+    expect(calls.length).toBe(1);
+    expect(at(calls, 0).method).toBe("Deliver");
+    expect(at(calls, 0).agent).toEqual(orchestratorOf(tk).id);
+    expect(at(calls, 0).event).toEqual(message("br-cluster", "", "終わりました"));
+  });
+
+  test("orchestrator → エージェント", async () => {
+    const e = newEnv(tk);
+    await e.svc.message(orchestratorOf(tk).id, br.name, "直して");
+    const calls = e.log.calls();
+    expect(calls.length).toBe(1);
+    expect(at(calls, 0).agent).toEqual(br.id);
+    expect(at(calls, 0).event).toEqual(message("orchestrator", "", "直して"));
+  });
+
+  test("エージェント → 別のエージェント", async () => {
+    const e = newEnv(tk);
+    await expect(e.svc.message(br.id, at(tk.agents, 1).name, "やあ")).rejects.toBeInstanceOf(ValidationError);
+    expect(e.log.calls()).toEqual([]);
+  });
+
+  test("どのタスクにもいない送り手", async () => {
+    const e = newEnv(tk);
+    await expect(e.svc.message(agent.newID(), agent.orchestratorName(), "やあ")).rejects.toBeInstanceOf(NotFoundError);
+  });
+});
+
+// 記録して溜めたあとの失敗は QueuedError のまま返し、送り手が送り直さないと分かるようにする。記録の前の失敗はそのまま返す。
+describe("TestMessageDistinguishesQueued", () => {
+  test("MessageDistinguishesQueued", async () => {
+    const tk = teamTask();
+    const e = newEnv(tk);
+    const q = queued();
+    e.sessions.deliverErr = q;
+    await expect(e.svc.message(at(tk.agents, 0).id, agent.orchestratorName(), "終わりました")).rejects.toBe(q);
+
+    const retired = new ConflictError("閉じているタスクです");
+    e.sessions.deliverErr = retired;
+    const err = await caught(e.svc.message(at(tk.agents, 0).id, agent.orchestratorName(), "終わりました"));
+    expect(err).toBe(retired);
+    expect(isQueued(err)).toBe(false);
+  });
+});
+
+describe("TestMembersListsAgentsWithStatus", () => {
+  test("誰が呼んでも、オーケストレーターを除いた同じタスクのエージェント", async () => {
+    const tk = teamTask();
+    const e = newEnv(tk);
+    e.sessions.statuses.set(at(tk.agents, 0).id.toString(), agent.statusWorking);
+    e.sessions.statuses.set(orchestratorOf(tk).id.toString(), agent.statusIdle);
+
+    for (const caller of [orchestratorOf(tk).id, at(tk.agents, 1).id]) {
+      const got = await e.svc.list(caller);
+      const want: Member[] = [
+        { agent: at(tk.agents, 0), status: agent.statusWorking },
+        { agent: at(tk.agents, 1), status: agent.statusStopped },
+      ];
+      expect(got).toEqual(want);
+    }
+  });
+
+  test("エージェントのいないタスクは空", async () => {
+    const empty = teamTask().with({ agents: [] });
+    const e = newEnv(empty);
+    expect(await e.svc.list(orchestratorOf(empty).id)).toEqual([]);
+  });
+
+  test("知らないエージェント", async () => {
+    const e = newEnv(teamTask());
+    await expect(e.svc.list(agent.newID())).rejects.toBeInstanceOf(NotFoundError);
+  });
+});
+
+describe("TestSendFromUserCopiesToOrchestrator", () => {
+  const tk = teamTask();
+  const br = at(tk.agents, 0);
+
+  test("オーケストレーターのいるタスクのエージェント: 送ってから、オーケストレーターに知らせる", async () => {
+    const e = newEnv(tk);
+    await e.svc.sendFromUser(br.id, "ここも見て");
+    expect(e.log.methods()).toEqual(["Send", "Deliver"]);
+    const calls = e.log.calls();
+    expect(at(calls, 0).agent).toEqual(br.id);
+    expect(at(calls, 0).text).toBe("ここも見て");
+    expect(at(calls, 1).agent).toEqual(orchestratorOf(tk).id);
+    expect(at(calls, 1).event).toEqual(message("", "br-cluster", "ここも見て"));
+  });
+
+  test("オーケストレーター本人に送る: 知らせない", async () => {
+    const e = newEnv(tk);
+    await e.svc.sendFromUser(orchestratorOf(tk).id, "進めて");
+    expect(e.log.methods()).toEqual(["Send"]);
+  });
+
+  test("ソロ: Send だけ", async () => {
+    const solo = soloTask();
+    const e = newEnv(solo);
+    await e.svc.sendFromUser(at(solo.agents, 0).id, "直して");
+    expect(e.log.methods()).toEqual(["Send"]);
+  });
+});
+
+describe("TestSendFromUserErrors", () => {
+  const tk = teamTask();
+  const br = at(tk.agents, 0);
+
+  test("送れなければ知らせない", async () => {
+    const e = newEnv(tk);
+    const refused = new ConflictError("閉じているタスクです");
+    e.sessions.sendErr = refused;
+    await expect(e.svc.sendFromUser(br.id, "ここも見て")).rejects.toBe(refused);
+    expect(e.log.methods()).toEqual(["Send"]);
+  });
+
+  // エージェントには届いているので、エラーを返すと利用者が送り直して二重に届く
+  test("Send が通ったら、知らせが溜まっただけでも、記録の前に失敗しても成功にする", async () => {
+    const errLog = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      for (const copyErr of [queued(), new Error("書けません")]) {
+        const e = newEnv(tk);
+        e.sessions.deliverErr = copyErr;
+        await e.svc.sendFromUser(br.id, "ここも見て");
+        expect(e.log.methods()).toEqual(["Send", "Deliver"]);
+      }
+      expect(errLog).toHaveBeenCalledTimes(2);
+      expect(errLog.mock.calls[1]).toEqual([
+        "オーケストレーターに利用者の発言を知らせられません",
+        { agent: br.id.toString(), orchestrator: orchestratorOf(tk).id.toString(), err: "書けません" },
+      ]);
+    } finally {
+      errLog.mockRestore();
+    }
+  });
+
+  test("知らないエージェント", async () => {
+    const e = newEnv(tk);
+    await expect(e.svc.sendFromUser(agent.newID(), "やあ")).rejects.toBeInstanceOf(NotFoundError);
+  });
+});
+
+// 本文の無いメッセージや指示は「［X より］」だけが届くので断る。ws_spawn ではエージェントも作らない。
+describe("TestRejectsEmptyText", () => {
+  const tk = teamTask();
+  for (const text of ["", " \n\t　"]) {
+    test(JSON.stringify(text), async () => {
+      const e = newEnv(tk);
+      e.spawner.agent = newAgent("structure");
+      const spawnErr = await caught(
+        e.svc.spawn(orchestratorOf(tk).id, { repo: "structure", branch: branch.zeroName, instruction: text }),
+      );
+      expect(spawnErr).toBeInstanceOf(ValidationError);
+      expect((spawnErr as Error).message).toBe(
+        "入力が正しくありません: 最初の指示が空です。エージェントに渡す指示を書いてください",
+      );
+      const msgErr = await caught(e.svc.message(at(tk.agents, 0).id, agent.orchestratorName(), text));
+      expect(msgErr).toBeInstanceOf(ValidationError);
+      expect((msgErr as Error).message).toBe("入力が正しくありません: 本文が空です。送る文を書いてください");
+      expect(e.log.calls()).toEqual([]);
+    });
+  }
+});
+
+// ws_ls と昇格の引き継ぎが使う一覧の文。1 体 1 行で、エージェントがいなければそう書く。
+// membersText は段階 4 で tools.ts に置いた。ここでは Go の TestMembersText をそのまま訳す。
+describe("TestMembersText", () => {
+  test("MembersText", () => {
+    const br = newAgent("br-cluster");
+    const zt = newAgent("zitadel-tf");
+    const app = newAgent("app").with({ branch: branch.zeroName });
+    const got = membersText([
+      { agent: br, status: agent.statusWorking },
+      { agent: zt, status: agent.statusIdle },
+      { agent: app, status: agent.statusIdle },
+    ]);
+    const want =
+      "br-cluster: リポ " +
+      fspathtest.path("/ghq/github.com/kukv/br-cluster") +
+      "、ブランチ fix-login、状態 working\n" +
+      "zitadel-tf: リポ " +
+      fspathtest.path("/ghq/github.com/kukv/zitadel-tf") +
+      "、ブランチ fix-login、状態 idle\n" +
+      "app: リポ " +
+      fspathtest.path("/ghq/github.com/kukv/app") +
+      "、ブランチなし、状態 idle";
+    expect(got).toBe(want);
+    expect(membersText([])).toBe("エージェントはいません");
+  });
+});
+
+// Go に無いテスト: Service を wsTools に渡して ws_msg を呼ぶと、相手のエージェントに Manager を通して届く
+// (Go はソケットの先で Service を呼んでいた。TS は道具の処理が Service を直に呼ぶ)。
+describe("wsTools から Manager へ", () => {
+  const live: Manager[] = [];
+  afterEach(async () => {
+    await Promise.all(live.splice(0).map((m) => m.stopAll()));
+  });
+
+  function newManagerEnv() {
+    const tk = teamTask();
+    const watch = new sessiontest.Watch();
+    const cli = new sessiontest.Adapter(watch);
+    const store = new sessiontest.AgentStore(watch, tk);
+    const tl = new sessiontest.Timeline(watch);
+    const box = new sessiontest.Outbox(watch);
+    const m = new Manager({
+      cli,
+      agents: store,
+      timeline: tl,
+      outbox: box,
+      publisher: new Recorder(),
+      commands: new sessiontest.CommandStore(watch),
+      spec: (_t, a) => ({
+        cwd: a.worktree,
+        systemPrompt: "role",
+        model: "",
+        resume: agent.zeroSessionID,
+        pluginDir: fspath.zeroAbs,
+        env: [],
+        permissionMode: "",
+        allowedTools: [],
+        disallowedTools: [],
+        guard: { ok: false },
+        tools: [],
+      }),
+      now: () => now,
+    });
+    live.push(m);
+    const svc = new Service({
+      tasks: store,
+      spawner: new orchestrationtest.Spawner(new orchestrationtest.Log()),
+      sessions: m,
+      timeline: tl,
+      now: () => now,
+    });
+    return { tk, cli, tl, box, m, svc };
+  }
+
+  function wsMsg(tools: ReturnType<typeof wsTools>) {
+    const t = tools.find((x) => x.name === "ws_msg");
+    if (t === undefined) throw new Error("ws_msg が無い");
+    return t;
+  }
+
+  test("オーケストレーターの ws_msg が、止まっているエージェントを起こして届く", async () => {
+    const env = newManagerEnv();
+    const o = orchestratorOf(env.tk);
+    const br = at(env.tk.agents, 0);
+    const tools = wsTools(agent.roleOrchestrator, o.id, env.svc);
+
+    const res = await wsMsg(tools).handle({ to: "br-cluster", text: "直して" });
+    expect(res).toEqual({ text: "br-cluster に送りました", isError: false });
+    expect(env.cli.starts().length).toBe(1);
+    expect(env.cli.last().sent()).toEqual(["［orchestrator より］直して"]);
+    expect(await env.tl.list(br.id)).toEqual([message("orchestrator", "", "直して")]);
+    expect(await env.box.list(br.id)).toEqual([]);
+  });
+
+  test("宛先を起動できなければ、溜めたと答える", async () => {
+    const env = newManagerEnv();
+    const o = orchestratorOf(env.tk);
+    const br = at(env.tk.agents, 0);
+    env.cli.failStart(new Error("起動できません"));
+    const start = spyOn(env.cli, "start");
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const tools = wsTools(agent.roleOrchestrator, o.id, env.svc);
+      const res = await wsMsg(tools).handle({ to: "br-cluster", text: "直して" });
+      expect(res.isError).toBe(false);
+      expect(res.text).toBe(
+        "受け付けました。相手を起動できなかったので溜めてあり、次に起動したときに届きます。送り直さないでください。",
+      );
+      expect(await env.box.list(br.id)).toEqual([message("orchestrator", "", "直して")]);
+      // 起動を試みてから溜めたことを、Go の slog.Warn と同じ文とキーで残す
+      expect(start).toHaveBeenCalledTimes(1);
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn).toHaveBeenCalledWith("ws_msg の宛先を起動できず、溜めました", {
+        caller: o.id.toString(),
+        to: "br-cluster",
+        err: "受け付けて溜めてあります。次に起動したときに届きます: 起動できません",
+      });
+    } finally {
+      warn.mockRestore();
+      start.mockRestore();
+    }
+  });
+});

@@ -267,22 +267,6 @@ describe("TestToolErrorFromApp", () => {
   });
 });
 
-describe("TestMembersText", () => {
-  test("MembersText", () => {
-    const br = lsMember("br-cluster", "kukv", agent.statusWorking);
-    const zt = lsMember("zitadel-tf", "kukv", agent.statusIdle);
-    const app = lsMember("app", "kukv", agent.statusIdle);
-    const noBranch: Member = { agent: app.agent.with({ branch: branch.zeroName }), status: agent.statusIdle };
-    expect(membersText([br, zt, noBranch])).toBe(
-      `br-cluster: リポ ${fspathtest.path("/ghq/github.com/kukv/br-cluster")}、ブランチ fix-login、状態 working\n` +
-        `zitadel-tf: リポ ${fspathtest.path("/ghq/github.com/kukv/zitadel-tf")}、ブランチ fix-login、状態 idle\n` +
-        `app: リポ ${fspathtest.path("/ghq/github.com/kukv/app")}、ブランチなし、状態 idle`,
-    );
-    // 0 体
-    expect(membersText([])).toBe("エージェントはいません");
-  });
-});
-
 // Go の wsapi の handle が、ハンドラーを呼ぶ前に入力を検証していたところ。
 describe("handle の検証", () => {
   test("ws_msg の宛先が名前として正しくなければ、ハンドラーを呼ばずにエラー", async () => {

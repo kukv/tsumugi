@@ -1,0 +1,48 @@
+// 画面に知らせるイベントと、その発行先の境界の型(Go の internal/app/events.go に当たる)。
+import type * as agent from "../domain/agent/agent";
+import type * as task from "../domain/task/task";
+import type * as timeline from "../domain/timeline/timeline";
+
+// エージェントの記録が 1 件保存されたことを表す。
+export type AgentEventAppended = {
+  readonly type: "AgentEventAppended";
+  readonly agent: agent.ID;
+  readonly event: timeline.Event;
+};
+
+// エージェントの状態が変わったことを表す。
+export type AgentStatusChanged = {
+  readonly type: "AgentStatusChanged";
+  readonly agent: agent.ID;
+  readonly status: agent.Status;
+};
+
+// タスクの形(エージェントの増減、ブランチ)か表示名が変わって保存されたことを表す。
+export type TaskChanged = {
+  readonly type: "TaskChanged";
+  readonly task: task.ID;
+};
+
+// 画面に知らせる出来事。type は Go の型の名前。
+// 種類を足すときは、画面へ流す側(段階 6 の main/)のイベント名と、画面の無効化も合わせて足す。
+export type Event = AgentEventAppended | AgentStatusChanged | TaskChanged;
+
+// Publisher はイベントの発行先。保存が成功した後にだけ呼ぶ。
+export interface Publisher {
+  publish(e: Event): void;
+}
+
+// Publishers は受け取ったイベントを、全部の発行先に並べた順に発行する。
+export class Publishers implements Publisher {
+  private readonly ps: readonly Publisher[];
+
+  constructor(ps: readonly Publisher[]) {
+    this.ps = ps;
+  }
+
+  publish(e: Event): void {
+    for (const p of this.ps) {
+      p.publish(e);
+    }
+  }
+}

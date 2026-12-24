@@ -1,0 +1,259 @@
+// app/session のテストで共有する補助(Go では manager_test.go などの各ファイルに散っているもの)。テストは置かない。
+import { afterEach } from "bun:test";
+import * as agent from "../../domain/agent/agent";
+import * as branch from "../../domain/branch/branch";
+import * as command from "../../domain/command/command";
+import * as fspath from "../../domain/fspath/fspath";
+import * as repo from "../../domain/repo/repo";
+import * as task from "../../domain/task/task";
+import * as timeline from "../../domain/timeline/timeline";
+import * as workspace from "../../domain/workspace/workspace";
+import * as fspathtest from "../../fspathtest/fspathtest";
+import { Recorder } from "../apptest/recorder";
+import { type Event, Publishers } from "../events";
+import { Manager } from "./manager";
+import * as sessiontest from "./sessiontest/fake";
+
+export const now = new Date("2026-12-21T09:00:00Z");
+export const specEnv = ["TSUMUGI_BIN=/app/tsumugi"];
+
+export type Env = {
+  m: Manager;
+  cli: sessiontest.Adapter;
+  store: sessiontest.AgentStore;
+  tl: sessiontest.Timeline;
+  box: sessiontest.Outbox;
+  rec: Recorder;
+  cmds: sessiontest.CommandStore;
+  watch: sessiontest.Watch;
+  id: agent.ID;
+  a: agent.Agent;
+};
+
+// newTask はエージェント 1 体のタスクを作る。sid が空でなければセッション ID を持たせる。
+export function newTask(name: string, sid: string): task.Task {
+  const ws = workspace.open(workspace.newName("alpha"), fspathtest.abs("/ws/alpha"), []);
+  let a = agent.newAgent(
+    agent.newID(),
+    agent.newName(name),
+    repo.newPath(fspathtest.path("/ghq/github.com/kukv/" + name)),
+    fspathtest.abs("/ghq/github.com/kukv/" + name),
+    fspathtest.abs("/ws/alpha/tasks/fix-login/" + name),
+    branch.newName("fix-login"),
+    branch.newName("main"),
+  );
+  if (sid !== "") {
+    a = a.withSession(agent.newSessionID(sid));
+  }
+  return task.createSolo(task.newID(), ws, task.newName("fix-login"), a);
+}
+
+// 作った環境は、テストのあとに全部止める(Go の t.Cleanup(e.m.StopAll))。
+const live: Manager[] = [];
+
+afterEach(async () => {
+  const ms = live.splice(0);
+  await Promise.all(ms.map((m) => m.stopAll()));
+});
+
+export function newEnv(sid: string): Env {
+  return newEnvWith(newTask("tsumugi", sid));
+}
+
+// newEnvWith は tk を持つ環境を作る。id と a は tk の最初のエージェント。
+export function newEnvWith(tk: task.Task): Env {
+  const watch = new sessiontest.Watch();
+  const first = tk.agents[0];
+  if (first === undefined) throw new Error("エージェントのいないタスクです");
+  const e = {
+    cli: new sessiontest.Adapter(watch),
+    store: new sessiontest.AgentStore(watch, tk),
+    tl: new sessiontest.Timeline(watch),
+    box: new sessiontest.Outbox(watch),
+    rec: new Recorder(),
+    cmds: new sessiontest.CommandStore(watch),
+    watch,
+    id: first.id,
+    a: first,
+  };
+  const m = new Manager({
+    cli: e.cli,
+    agents: e.store,
+    timeline: e.tl,
+    outbox: e.box,
+    // 状態の変化でも待ちを見直せるよう、発行を Watch にも知らせる
+    publisher: new Publishers([e.rec, { publish: () => watch.notify() }]),
+    commands: e.cmds,
+    spec: (_t, a) => ({
+      cwd: a.worktree,
+      systemPrompt: "role",
+      model: "",
+      resume: agent.zeroSessionID,
+      pluginDir: fspath.zeroAbs,
+      env: specEnv,
+      permissionMode: "",
+      allowedTools: [],
+      disallowedTools: [],
+      guard: { ok: false },
+      tools: [],
+    }),
+    now: () => now,
+  });
+  live.push(m);
+  return { ...e, m };
+}
+
+// waitFor は cond が true になるまで待つ。プロセスからの記録は投げっぱなしの仕事で扱われるため。
+export function waitFor(e: Env, what: string, cond: () => boolean | Promise<boolean>): Promise<void> {
+  return e.watch.until(what, cond);
+}
+
+export function waitStatus(e: Env, want: agent.Status, id: agent.ID = e.id): Promise<void> {
+  return waitFor(e, "status " + want, () => e.m.status(id) === want);
+}
+
+export function send(e: Env, text: string): Promise<void> {
+  return e.m.send(e.id, text);
+}
+
+export function events(e: Env): Promise<timeline.Event[]> {
+  return e.tl.list(e.id);
+}
+
+export async function permissionItem(e: Env, requestID: string): Promise<timeline.Item> {
+  const items = await e.m.timeline(e.id);
+  const it = items.find((it) => timeline.isItemPermission(it.kind) && it.requestID === requestID);
+  if (it === undefined) throw new Error(`no permission item ${requestID}`);
+  return it;
+}
+
+export async function questionItem(e: Env, requestID: string): Promise<timeline.Item> {
+  const items = await e.m.timeline(e.id);
+  const it = items.find((it) => timeline.isItemQuestion(it.kind) && it.requestID === requestID);
+  if (it === undefined) throw new Error(`no question item ${requestID}`);
+  return it;
+}
+
+// describeEvents は発行されたイベントを "event:<kind>" / "status:<status>" の列にする(Go の describe)。
+export function describeEvents(evs: readonly Event[]): string[] {
+  return evs.map((ev) => {
+    switch (ev.type) {
+      case "AgentEventAppended":
+        return "event:" + ev.event.kind;
+      case "AgentStatusChanged":
+        return "status:" + ev.status;
+      default:
+        return "unknown:" + ev.type;
+    }
+  });
+}
+
+export function permissionEvent(requestID: string): timeline.Event {
+  return new timeline.Event({
+    kind: timeline.kindPermission,
+    at: now,
+    requestID,
+    toolName: "Bash",
+    input: { command: "git push" },
+  });
+}
+
+export function cancelEvent(requestID: string): timeline.Event {
+  return new timeline.Event({
+    kind: timeline.kindPermissionResolved,
+    at: now,
+    requestID,
+    outcome: timeline.outcomeExpired,
+  });
+}
+
+export function turnEnd(): timeline.Event {
+  return new timeline.Event({ kind: timeline.kindTurnEnd, at: now });
+}
+
+// resolvedEvents は、保存した記録と発行した記録のうち、requestID の permission_resolved をそれぞれ返す。
+export async function resolvedEvents(
+  e: Env,
+  requestID: string,
+): Promise<{ saved: timeline.Event[]; published: timeline.Event[] }> {
+  const saved = (await events(e)).filter(
+    (ev) => timeline.isPermissionResolved(ev.kind) && ev.requestID === requestID,
+  );
+  const published: timeline.Event[] = [];
+  for (const ev of e.rec.events()) {
+    if (
+      ev.type === "AgentEventAppended" &&
+      timeline.isPermissionResolved(ev.event.kind) &&
+      ev.event.requestID === requestID
+    ) {
+      published.push(ev.event);
+    }
+  }
+  return { saved, published };
+}
+
+// askInput は AskUserQuestion の入力(手動の確認で届いた形)。
+export const askInput = {
+  questions: [
+    {
+      question: "好きな色は？",
+      header: "色",
+      multiSelect: false,
+      options: [
+        { label: "赤", description: "" },
+        { label: "青", description: "" },
+      ],
+    },
+  ],
+};
+
+export function questionEvent(requestID: string): timeline.Event {
+  return new timeline.Event({
+    kind: timeline.kindPermission,
+    at: now,
+    requestID,
+    toolName: "AskUserQuestion",
+    input: askInput,
+  });
+}
+
+export function commands(...names: string[]): command.Command[] {
+  return names.map((name) => new command.Command({ name, description: "", argumentHint: "" }));
+}
+
+export function waitCommands(e: Env, want: command.Command[]): Promise<void> {
+  return waitFor(e, "commands", async () => {
+    const got = await e.m.commands(e.id);
+    return JSON.stringify(got.map((c) => c.name)) === JSON.stringify(want.map((c) => c.name));
+  });
+}
+
+// fromEvent は from から届いたメッセージの記録を作る。
+export function fromEvent(from: string, text: string): timeline.Event {
+  return new timeline.Event({ kind: timeline.kindMessage, at: now, role: timeline.roleUser, from, text });
+}
+
+export function deliver(e: Env, ev: timeline.Event): Promise<void> {
+  return e.m.deliver(e.id, ev);
+}
+
+export function queued(e: Env): Promise<timeline.Event[]> {
+  return e.box.list(e.id);
+}
+
+// lose は claude と同じく、再開するセッションが無いことを知らせて終わる。
+export function lose(e: Env): void {
+  const p = e.cli.last();
+  p.emit(new timeline.Event({ kind: timeline.kindSessionLost, at: now }));
+  p.emit(new timeline.Event({ kind: timeline.kindError, at: now, text: "claude が終了しました（コード 1）" }));
+  p.close();
+}
+
+export function waitStarts(e: Env, n: number): Promise<void> {
+  return waitFor(e, "starts", () => e.cli.starts().length === n);
+}
+
+export async function saved(e: Env): Promise<agent.Agent> {
+  const tk = await e.store.findByAgent(e.id);
+  return tk.agent(e.id);
+}
