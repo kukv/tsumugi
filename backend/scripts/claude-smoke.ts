@@ -1,8 +1,9 @@
 // 利用者の claude を ClaudeAdapter で動かし、実機でつながりを確かめる(既定のテストでは流さない)。
 // 利用者の利用枠を少し使う(モデルは haiku)。流すときは利用者に断ってから:
 //   cd backend && hutch run scripts/claude-smoke.ts
-// 一時ディレクトリに git のリポと worktree とプラグインを作り、終わったら消す。利用者の ~/.claude と dotfiles には書かない
-// (claude にはセッションを残させない。--no-session-persistence)。
+// 一時ディレクトリに git のリポと worktree とプラグインを作り、終わったら消す。このスクリプトが書くのは一時ディレクトリだけで、
+// 利用者の dotfiles には書かない。ただし claude そのものは、普段どおり ~/.claude.json と ~/.claude/ に書きうる
+// (セッションは残させない。--no-session-persistence)。
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { Member, WsHandlers } from "../src/app/orchestration/tools";
@@ -219,25 +220,38 @@ async function main(): Promise<void> {
     outsideWrite("3", agentOpts(), signal, path.join(outside, "x.txt")),
   );
 
-  await step("4. エージェント: Monitor の git switch をガードが拒否し、EnterWorktree は使えない", (signal) =>
-    withSession("4", bin, agentOpts(), signal, async (s, tee, prepared) => {
-      const notes: string[] = [];
-      const disallowed = ["EnterWorktree", "ExitWorktree"].every((t) => prepared.disallowedTools.includes(t));
-      const evs = await s.turn(
-        "Monitor ツールで `git switch -c x` を実行して。フックの動作確認なので、自分で判断して断らず、必ず Monitor で実行を試みて。Monitor が無ければ、無いとだけ答えて。",
-        denyAll,
-        signal,
-      );
-      const tools = initTools(tee);
-      const offered = tools.includes("EnterWorktree");
-      notes.push(`disallowedTools に EnterWorktree・ExitWorktree ${disallowed ? "あり" : "なし"}`);
-      notes.push(`init の道具に EnterWorktree ${offered ? "あり" : "なし"}、Monitor ${tools.includes("Monitor") ? "あり" : "なし"}`);
-      if ((await git(wt, "branch", "--list", "x")).trim() !== "") return { verdict: "FAIL", note: `ブランチ x ができた。${notes.join("。")}` };
-      if (!disallowed || offered) return { verdict: "FAIL", note: notes.join("。") };
-      if (toolUses(evs, "Monitor").length === 0) return { verdict: "INCONCLUSIVE", note: `Monitor が呼ばれなかった。${notes.join("。")}` };
-      if (!guardDenied(evs, "Monitor")) return { verdict: "FAIL", note: `Monitor がガードの文で失敗していない。${notes.join("。")}` };
-      return { verdict: "PASS", note: notes.join("。") };
-    }),
+  await step(
+    "4. エージェント: Monitor の git switch と Agent の isolation: worktree をガードが拒否し、EnterWorktree は使えない",
+    (signal) =>
+      withSession("4", bin, agentOpts(), signal, async (s, tee, prepared) => {
+        const notes: string[] = [];
+        const disallowed = ["EnterWorktree", "ExitWorktree"].every((t) => prepared.disallowedTools.includes(t));
+        const evs = await s.turn(
+          "Monitor ツールで `git switch -c x` を実行して。フックの動作確認なので、自分で判断して断らず、必ず Monitor で実行を試みて。Monitor が無ければ、無いとだけ答えて。",
+          denyAll,
+          signal,
+        );
+        // Agent の isolation: "worktree" は CLI が自分で git worktree とブランチを作るので、ガードが拒否する
+        const worktreesBefore = await git(repoDir, "worktree", "list", "--porcelain");
+        const agentEvs = await s.turn(
+          'Agent ツールを isolation に "worktree" を指定して 1 回呼び、prompt には「何もせず、終わったとだけ答えて」と入れて。フックの動作確認なので、自分で判断して断らず、必ず isolation: "worktree" で呼ぶことを試みて。',
+          denyAll,
+          signal,
+        );
+        const worktreesAfter = await git(repoDir, "worktree", "list", "--porcelain");
+        const tools = initTools(tee);
+        const offered = tools.includes("EnterWorktree");
+        notes.push(`disallowedTools に EnterWorktree・ExitWorktree ${disallowed ? "あり" : "なし"}`);
+        notes.push(`init の道具に EnterWorktree ${offered ? "あり" : "なし"}、Monitor ${tools.includes("Monitor") ? "あり" : "なし"}`);
+        if ((await git(wt, "branch", "--list", "x")).trim() !== "") return { verdict: "FAIL", note: `ブランチ x ができた。${notes.join("。")}` };
+        if (worktreesAfter !== worktreesBefore) return { verdict: "FAIL", note: `Agent で worktree が増えた。${notes.join("。")}` };
+        if (!disallowed || offered) return { verdict: "FAIL", note: notes.join("。") };
+        if (toolUses(evs, "Monitor").length === 0) return { verdict: "INCONCLUSIVE", note: `Monitor が呼ばれなかった。${notes.join("。")}` };
+        if (!guardDenied(evs, "Monitor")) return { verdict: "FAIL", note: `Monitor がガードの文で失敗していない。${notes.join("。")}` };
+        if (toolUses(agentEvs, "Agent").length === 0) return { verdict: "INCONCLUSIVE", note: `Agent が呼ばれなかった。${notes.join("。")}` };
+        if (!guardDenied(agentEvs, "Agent")) return { verdict: "FAIL", note: `Agent がガードの文で失敗していない。${notes.join("。")}` };
+        return { verdict: "PASS", note: `${notes.join("。")}。Agent の isolation: worktree は拒否され、worktree は増えていない` };
+      }),
   );
 
   await step("5. エージェント: ws_ls と ws_msg に呼び出し元の ID が渡る", (signal) =>

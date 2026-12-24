@@ -10,7 +10,7 @@ import type { Maybe } from "../../../domain/maybe";
 import { equalFold } from "../../../domain/strings";
 import { lookPath, mergeEnv, message, spawnGroup, withTimeout } from "../../proc/proc";
 import { guardHooks } from "./hook";
-import { envOf, sdkOptions } from "./options";
+import { envOf, pluginsOf, sdkOptions } from "./options";
 import { ClaudeProcess, type Spawner } from "./process";
 import { mcpServer, serverName } from "./tools";
 import { requireMinVersion } from "./version";
@@ -58,17 +58,19 @@ export class ClaudeAdapter implements Adapter {
     return o;
   }
 
+  // start は prepare を通らずに呼ばれても、エージェントには worktree を動かす道具を禁じる。
   async start(opts: StartOptions, signal?: AbortSignal): Promise<Process> {
     if (signal?.aborted) throw signal.reason;
     const exe = this.#executable();
+    const o = opts.guard.ok ? { ...opts, disallowedTools: addMissing(opts.disallowedTools, worktreeTools) } : opts;
     return new ClaudeProcess(
       (parts) =>
-        sdkOptions(opts, {
+        sdkOptions(o, {
           ...parts,
           pathToClaudeCodeExecutable: exe,
           // ガードはエージェントに必ず付ける(範囲が無いオーケストレーターには付けない)
-          hooks: guardHooks(opts.guard),
-          ...(opts.tools.length > 0 ? { mcpServers: { [serverName]: mcpServer(opts.tools) } } : {}),
+          hooks: guardHooks(o.guard),
+          ...(o.tools.length > 0 ? { mcpServers: { [serverName]: mcpServer(o.tools) } } : {}),
         }),
       this.#spawn,
     );
@@ -131,7 +133,7 @@ export function probeOptions(
     pathToClaudeCodeExecutable: parts.pathToClaudeCodeExecutable,
     spawnClaudeCodeProcess: parts.spawnClaudeCodeProcess,
     cwd: opts.cwd.toString(),
-    plugins: [{ type: "local", path: opts.pluginDir.toString(), skipMcpDiscovery: true }],
+    plugins: pluginsOf(opts),
     settings: { disableAllHooks: true },
     // Go と同じくコマンドラインで渡す(stdin で渡すには 2.1.327 以降が要る。最低の版は 2.1.295)
     settingsDelivery: "argv",

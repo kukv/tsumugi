@@ -235,7 +235,9 @@ export class GroupProcess {
           this.stderr.destroy();
         }, waitDelay);
         timer.unref();
-      });
+      })
+        // exit の listener が投げても、拒否を拾われないまま残さない
+        .catch((e: unknown) => console.error("子のプロセスの終わりを知らせられませんでした", { err: message(e) }));
     });
     if (signal?.aborted) onAbort();
     else signal?.addEventListener("abort", onAbort, { once: true });

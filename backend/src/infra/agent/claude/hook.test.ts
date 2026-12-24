@@ -170,9 +170,11 @@ describe("guardHooks", () => {
     expect(Object.keys(got)).toEqual(["PreToolUse"]);
     const matchers = got.PreToolUse ?? [];
     expect(matchers).toHaveLength(1);
-    // Go の hooks.json の matcher に、任意のシェルのコマンドを流す Monitor を足したもの
-    expect(matchers[0]?.matcher).toBe("Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell|Monitor");
+    // Go の hooks.json の matcher に、任意のシェルのコマンドを流す Monitor と Agent を足したもの
+    // Agent は isolation: "worktree" で worktree を作らせないために見る
+    expect(matchers[0]?.matcher).toBe("Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell|Monitor|Agent");
     expect(guardMatcher.split("|")).toContain("Monitor");
+    expect(guardMatcher.split("|")).toContain("Agent");
     expect(matchers[0]?.onFailure).toBe("block");
     expect(matchers[0]?.hooks).toHaveLength(1);
   });

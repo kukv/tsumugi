@@ -218,6 +218,17 @@ describe("ガードのフックと道具の配線", () => {
     expect(f.last().exitCode).toBe(143);
   });
 
+  test("prepare を通らずに start しても、エージェントには EnterWorktree と ExitWorktree を禁じる", async () => {
+    const wt = guardTempDir();
+    const o: StartOptions = { ...startOpts(wt), disallowedTools: ["Edit"], guard: { ok: true, value: scope(wt) } };
+    const { f } = await startFake({}, o);
+    const args = f.last().spawnOptions.args;
+    // SDK は --disallowedTools=<, でつないだ名前> の形で渡す
+    const arg = args.find((a) => a.startsWith("--disallowedTools="));
+    expect(arg?.slice("--disallowedTools=".length).split(",")).toEqual(["Edit", "EnterWorktree", "ExitWorktree"]);
+    expect(o.disallowedTools).toEqual(["Edit"]);
+  });
+
   test("オーケストレーター(範囲が無い)にはフックを付けない", async () => {
     const { init } = await startFake({}, startOpts());
     expect((init["hooks"] as Record<string, unknown> | undefined)?.["PreToolUse"]).toBeUndefined();

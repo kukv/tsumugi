@@ -328,3 +328,47 @@ describe("Review Focus", () => {
     });
   });
 });
+
+// Agent の isolation: "worktree" は CLI が自分で git worktree とブランチを作るので、EnterWorktree を禁じても抜けられてしまう。
+describe("Agent の isolation", () => {
+  const branch = "tsumugi: ブランチの切り替えと git worktree は使えません。今のブランチのまま作業してください。";
+  const unreadable = "tsumugi: 道具の入力が読めません。";
+
+  test("isolation が worktree なら拒否", async () => {
+    const wt = tempDir();
+    const got = await checkTool(scope(wt), "Agent", { description: "d", prompt: "p", isolation: "worktree" }, wt);
+    expect(got).toEqual({ deny: true, reason: branch });
+  });
+
+  test("isolation が無ければ許可", async () => {
+    const wt = tempDir();
+    expect(await checkTool(scope(wt), "Agent", { description: "d", prompt: "p" }, wt)).toEqual({ deny: false });
+    expect(await checkTool(scope(wt), "Agent", { description: "d", prompt: "p", isolation: undefined }, wt)).toEqual({
+      deny: false,
+    });
+  });
+
+  test("isolation が remote なら許可(手元には何も書かない)", async () => {
+    const wt = tempDir();
+    expect(await checkTool(scope(wt), "Agent", { description: "d", prompt: "p", isolation: "remote" }, wt)).toEqual({
+      deny: false,
+    });
+  });
+
+  for (const bad of [42, null, ["worktree"], { worktree: true }, true]) {
+    test(`isolation が ${JSON.stringify(bad)} なら拒否`, async () => {
+      const wt = tempDir();
+      expect(await checkTool(scope(wt), "Agent", { prompt: "p", isolation: bad }, wt)).toEqual({
+        deny: true,
+        reason: unreadable,
+      });
+    });
+  }
+
+  for (const bad of [undefined, null, 42, "worktree", [{ isolation: "worktree" }]]) {
+    test(`tool_input が ${JSON.stringify(bad) ?? "undefined"} なら拒否`, async () => {
+      const wt = tempDir();
+      expect(await checkTool(scope(wt), "Agent", bad, wt)).toEqual({ deny: true, reason: unreadable });
+    });
+  }
+});

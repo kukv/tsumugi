@@ -21,9 +21,7 @@ export function sdkOptions(opts: StartOptions, parts: SdkParts): Options {
     ...parts,
     cwd: opts.cwd.toString(),
     systemPrompt: { type: "preset", preset: "claude_code", append: opts.systemPrompt, snapshot: false },
-    // プラグインの .mcp.json は読ませない(道具はアプリの中の MCP サーバー。Go 版の置き場所に残った .mcp.json が
-    // 古い tsumugi mcp を起動しないように)
-    plugins: [{ type: "local", path: opts.pluginDir.toString(), skipMcpDiscovery: true }],
+    plugins: pluginsOf(opts),
     env: mergeEnv(envOf(opts.env)),
   };
   if (!opts.resume.isZero()) o.resume = opts.resume.toString();
@@ -33,6 +31,13 @@ export function sdkOptions(opts: StartOptions, parts: SdkParts): Options {
   if (opts.allowedTools.length > 0) o.allowedTools = [...opts.allowedTools];
   if (opts.disallowedTools.length > 0) o.disallowedTools = [...opts.disallowedTools];
   return o;
+}
+
+// pluginsOf は同梱のプラグインを読ませる指定。
+// プラグインの .mcp.json は読ませない(道具はアプリの中の MCP サーバー。Go 版の置き場所に残った .mcp.json が
+// 古い tsumugi mcp を起動しないように)。
+export function pluginsOf(opts: StartOptions): NonNullable<Options["plugins"]> {
+  return [{ type: "local", path: opts.pluginDir.toString(), skipMcpDiscovery: true }];
 }
 
 // "K=V" の並びを名前と値の組にする。値は最初の = より後ろ。= の無い項目は捨てる。同じ名前は後のものを使う。

@@ -5,8 +5,9 @@ import type { GuardScope } from "../../../app/session/cli";
 import type { Maybe } from "../../../domain/maybe";
 import { checkTool, reasonFailed, reasonUnreadable } from "../guard";
 
-// フックを掛ける道具(Go の hooks.json の matcher に、任意のシェルのコマンドを流す Monitor を足したもの)。
-export const guardMatcher = "Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell|Monitor";
+// フックを掛ける道具(Go の hooks.json の matcher に、任意のシェルのコマンドを流す Monitor と、
+// isolation: "worktree" で worktree を作れる Agent を足したもの)。
+export const guardMatcher = "Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell|Monitor|Agent";
 
 function deny(reason: string): HookJSONOutput {
   return {

@@ -299,7 +299,11 @@ async function pids(file: string, want: number): Promise<number[]> {
 // 子は孫を 1 つ起動し(detached にしないので同じグループ・同じ木に入る)、自分と孫の pid を書く。
 // ignoreTerm なら孫は SIGTERM を無視する(SIGKILL でしか止まらない)。exitAfter ms たつと子だけ終わる(0 なら終わらない)。
 // parentIgnoreTerm なら子が SIGTERM を無視する。
-function parentScript(pidFile: string, opts: { ignoreTerm?: boolean; parentIgnoreTerm?: boolean; exitAfter?: number } = {}): string[] {
+// exitAtFile があれば、子は exitAfter で終わる直前に、その時刻(Date.now())を書く。
+function parentScript(
+  pidFile: string,
+  opts: { ignoreTerm?: boolean; parentIgnoreTerm?: boolean; exitAfter?: number; exitAtFile?: string } = {},
+): string[] {
   const grandchild = [
     opts.ignoreTerm === true ? 'process.on("SIGTERM", () => {});' : "",
     `require("node:fs").appendFileSync(${JSON.stringify(pidFile)}, process.pid + "\\n");`,
@@ -311,7 +315,9 @@ function parentScript(pidFile: string, opts: { ignoreTerm?: boolean; parentIgnor
       opts.parentIgnoreTerm === true ? 'process.on("SIGTERM", () => {});' : "",
       `fs.appendFileSync(${JSON.stringify(pidFile)}, process.pid + "\\n");`,
       `require("node:child_process").spawn(process.execPath, ["-e", ${JSON.stringify(grandchild)}], { stdio: "ignore", windowsHide: true });`,
-      opts.exitAfter ? `setTimeout(() => process.exit(0), ${opts.exitAfter});` : "setTimeout(() => {}, 60000);",
+      opts.exitAfter
+        ? `setTimeout(() => { ${opts.exitAtFile ? `fs.writeFileSync(${JSON.stringify(opts.exitAtFile)}, String(Date.now()));` : ""} process.exit(0); }, ${opts.exitAfter});`
+        : "setTimeout(() => {}, 60000);",
     ].join(" "),
   );
 }
@@ -498,15 +504,19 @@ describe("Review Focus 3", () => {
     const dir = tempDir();
     try {
       const pidFile = path.join(dir, "pids");
-      const p = spawnGroup(node, parentScript(pidFile, { ignoreTerm: true, exitAfter: 1000 }), { env: process.env });
+      const exitAtFile = path.join(dir, "exit-at");
+      const p = spawnGroup(node, parentScript(pidFile, { ignoreTerm: true, exitAfter: 1000, exitAtFile }), {
+        env: process.env,
+      });
       const done = exited(p);
       const [child, grandchild] = await pids(pidFile, 2);
       try {
-        // 孫の pid が書かれたあと(子が終わるより前)から測る
-        const at = Date.now();
         expect(await done).toEqual({ code: 0, signal: null });
+        const notifiedAt = Date.now();
+        // 子が自分で終わった時刻から測る(遅い CI で、孫の pid を読むまでの遅れに左右されないように)
+        const childExitAt = Number(readFileSync(exitAtFile, "utf8"));
         // 孫は SIGTERM を無視するので、exit を知らせるのは猶予(1 秒)が過ぎて SIGKILL を送ったあと
-        expect(Date.now() - at).toBeGreaterThanOrEqual(1500);
+        expect(notifiedAt - childExitAt).toBeGreaterThanOrEqual(900);
         // SIGKILL は送ったあと少しして届く(回収されるまで kill(pid, 0) は通る)ので、すぐに消えることを見る
         expect(await waitFor(() => !alive(grandchild ?? 0) && !alive(child ?? 0), 1000)).toBe(true);
       } finally {

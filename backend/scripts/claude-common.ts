@@ -1,5 +1,6 @@
 // claude-smoke.ts と claude-record.ts で共有する補助。本物の claude を起動するので、テストからは使わない。
-// 書き込むのは一時ディレクトリ(と claude-record.ts の testdata/)だけ。利用者の ~/.claude と dotfiles には書かない。
+// このスクリプトが書き込むのは一時ディレクトリ(と claude-record.ts の testdata/)だけで、利用者の dotfiles には書かない。
+// ただし claude そのものは、普段どおり ~/.claude.json と ~/.claude/ に書きうる。
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { devNull, tmpdir } from "node:os";
 import path from "node:path";

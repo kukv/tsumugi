@@ -42,7 +42,8 @@ export type Decision = {
 
 const allow: Decision = { deny: false, reason: "" };
 
-const reasonBranch = "tsumugi: ブランチの切り替えと git worktree は使えません。今のブランチのまま作業してください。";
+// infra のガードが Agent の isolation: "worktree" を拒否するときにも使う。
+export const reasonBranch = "tsumugi: ブランチの切り替えと git worktree は使えません。今のブランチのまま作業してください。";
 const reasonNoBranch =
   "tsumugi: まだブランチがありません。変更の内容に合う名前を付けて ws_branch を呼び、ブランチを切ってからやり直してください。";
 const reasonEmptyPath = "tsumugi: 編集するファイルのパスが分かりません。";

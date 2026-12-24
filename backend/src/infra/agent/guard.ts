@@ -12,7 +12,7 @@ export type GuardVerdict = { readonly deny: true; readonly reason: string } | { 
 
 const allow: GuardVerdict = { deny: false };
 
-export const reasonNoWorktree = "tsumugi: 担当の worktree が分かりません。";
+const reasonNoWorktree = "tsumugi: 担当の worktree が分かりません。";
 // 入力が読めない(tool_input が object でない、パスやコマンドが文字列でない)とき。
 // Go は JSON を struct に読めなければ何もせず通していたが、ガードは安全の柵なので拒否に倒す。
 export const reasonUnreadable = "tsumugi: 道具の入力が読めません。";
@@ -34,6 +34,9 @@ export async function checkTool(
     if (scope.worktree.isZero()) {
       return { deny: true, reason: reasonNoWorktree };
     }
+    if (toolName === "Agent") {
+      return checkAgent(input);
+    }
     const fields = readFields(input);
     if (!fields.ok) {
       return { deny: true, reason: reasonUnreadable };
@@ -53,6 +56,19 @@ export async function checkTool(
   } catch {
     return { deny: true, reason: reasonFailed };
   }
+}
+
+// checkAgent は Agent の呼び出しを判定する。isolation: "worktree" は CLI が自分で git worktree とブランチを作るので、
+// EnterWorktree と同じく拒否する。ほかの呼び出し(isolation が無い・"remote")は通す(子のエージェントの道具にもフックが掛かる)。
+// 入力が object でないときと、isolation が文字列でないときは読めないとする。
+function checkAgent(input: unknown): GuardVerdict {
+  if (typeof input !== "object" || input === null || Array.isArray(input)) {
+    return { deny: true, reason: reasonUnreadable };
+  }
+  const isolation = (input as Record<string, unknown>)["isolation"];
+  if (isolation === undefined) return allow;
+  if (typeof isolation !== "string") return { deny: true, reason: reasonUnreadable };
+  return isolation === "worktree" ? { deny: true, reason: guard.reasonBranch } : allow;
 }
 
 type Fields =

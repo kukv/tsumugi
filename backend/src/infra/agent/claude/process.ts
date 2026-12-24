@@ -29,10 +29,10 @@ export type Spawned = SpawnedProcess & { readonly stderr?: Readable | null };
 export type Spawner = (o: SpawnOptions) => Spawned;
 
 // ProcessParts は ClaudeProcess が Options に差し込む部品。
-export type ProcessParts = Required<Pick<Options, "canUseTool" | "spawnClaudeCodeProcess">>;
+type ProcessParts = Required<Pick<Options, "canUseTool" | "spawnClaudeCodeProcess">>;
 
 // exitText は claude が 0 でないコードで終わったときの記録の文(Go の exitText)。
-export function exitText(code: number, stderr: string): string {
+function exitText(code: number, stderr: string): string {
   let text = `claude が終了しました（コード ${code}）`;
   // 末尾だけを残したので、先頭で文字が欠けていることがある(Go の strings.ToValidUTF8 と同じく、壊れた文字は落とす)
   const s = trimSpace(stderr.replaceAll("\uFFFD", ""));
@@ -238,7 +238,6 @@ export class ClaudeProcess implements Process {
     });
     return withStdout(p, stdout);
   }
-
 
   #appendTail(b: Buffer): void {
     const all = Buffer.concat([this.#tail, b]);
