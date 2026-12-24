@@ -7,9 +7,11 @@ import { specifiers } from "./specifiers.test";
 // - app は app と domain だけを指す(import type も含む)
 // - infra は infra・domain と、app の型(import type / export type だけ)、node: のモジュール、npm のパッケージを指す
 // - main の外から main を指さない
+// - rpc は型と定数だけなので、rpc の外(npm や node: も)を何も指さない
+// - frontend が backend を指すのは、backend/src/rpc の型(import type / export type)だけ
 // - 外のコマンドは infra/proc/proc.ts の run だけで流す: child_process を import するのは proc.ts だけ、
 //   app と infra の本体で Bun のプロセスの起動(Bun.spawn、Bun.spawnSync、Bun.$)を使わない、infra で "bun" を import しない
-// - electrobun は main だけが使う(infra・app・domain では使わない)
+// - electrobun は main/electrobun.ts と main/index.ts だけが使う
 // - Agent SDK(@anthropic-ai/claude-agent-sdk と、その下の入口)と zod は infra/agent/claude/ の中だけが使う
 // domain の中は domain/boundary.test.ts が確かめる。
 const root = path.resolve(import.meta.dir);
@@ -24,6 +26,8 @@ function target(rel: string, spec: string): string {
 
 const childProcess = ["node:child_process", "child_process"];
 const procFile = "infra/proc/proc.ts";
+
+const electrobunFiles = ["main/electrobun.ts", "main/index.ts"];
 
 function isElectrobun(spec: string): boolean {
   return spec === "electrobun" || spec.startsWith("electrobun/");
@@ -51,6 +55,7 @@ function violations(rel: string, src: string): string[] {
     const to = target(rel, spec);
     let ok = true;
     if (to === "main" && layer !== "main") ok = false;
+    if (layer === "rpc") ok = to === "rpc";
     if (layer === "app") ok = to === "app" || to === "domain";
     if (layer === "infra") {
       ok =
@@ -60,7 +65,7 @@ function violations(rel: string, src: string): string[] {
         (to === "external" && spec !== "bun" && !spec.startsWith("bun:"));
     }
     if (childProcess.includes(spec) && rel !== procFile) ok = false;
-    if (isElectrobun(spec) && (layer === "infra" || layer === "app" || layer === "domain")) ok = false;
+    if (isElectrobun(spec) && !electrobunFiles.includes(rel)) ok = false;
     if (isClaudeOnly(spec) && !rel.startsWith(claudeDir)) ok = false;
     if (!ok) found.push(`${rel}:${line}: ${lines[line - 1]?.trim()}`);
   }
@@ -72,9 +77,24 @@ function violations(rel: string, src: string): string[] {
   return found;
 }
 
+const frontendRoot = path.resolve(root, "../../frontend/src");
+
+// frontend/src の 1 つのファイルから backend を指す import のうち、rpc の型だけでないものを返す。
+function frontendViolations(rel: string, src: string): string[] {
+  const from = path.join(frontendRoot, rel);
+  return specifiers(src)
+    .filter(({ spec, typeOnly }) => {
+      if (!spec.startsWith(".")) return false;
+      const to = path.relative(path.resolve(root, ".."), path.resolve(path.dirname(from), spec));
+      if (to.startsWith("..")) return false;
+      return !(typeOnly && to.split(path.sep).join("/").startsWith("src/rpc/"));
+    })
+    .map(({ spec, line }) => `${rel}:${line}: ${spec}`);
+}
+
 function sources(dir: string): string[] {
   return readdirSync(dir, { recursive: true, encoding: "utf8" })
-    .filter((f) => f.endsWith(".ts") && !f.endsWith(".test.ts"))
+    .filter((f) => /\.tsx?$/.test(f) && !/\.test\.tsx?$/.test(f))
     .map((f) => f.split(path.sep).join("/"));
 }
 
@@ -86,8 +106,17 @@ test("本体の import は層の向きを守る", () => {
   expect(found).toEqual([]);
 });
 
+test("frontend が backend から読むのは rpc の型だけ", () => {
+  const found: string[] = [];
+  for (const rel of sources(frontendRoot)) {
+    found.push(...frontendViolations(rel, readFileSync(path.join(frontendRoot, rel), "utf8")));
+  }
+  expect(found).toEqual([]);
+});
+
 test("本体を読み落としていない", () => {
-  expect(sources(root)).toEqual(expect.arrayContaining(["main/index.ts", "infra/proc/proc.ts", "domain/errors.ts"]));
+  expect(sources(root)).toEqual(expect.arrayContaining(["main/index.ts", "rpc/schema.ts", "infra/proc/proc.ts", "domain/errors.ts"]));
+  expect(sources(frontendRoot)).toEqual(expect.arrayContaining(["api/contract.ts", "main.tsx"]));
 });
 
 // 上は違反が無いことしか見ないので、判定が壊れて何も拾わなくなっても通ってしまう。見本で確かめる。
@@ -172,15 +201,44 @@ describe("層の検査の見本", () => {
     expect(violations("domain/guard/guard.ts", 'import { z } from "zod";')).toEqual(['domain/guard/guard.ts:1: import { z } from "zod";']);
   });
 
-  test("electrobun は infra・app・domain で拾い、main では拾わない", () => {
+  test("electrobun は main/electrobun.ts と main/index.ts のほかで拾う", () => {
     const src = ['import { BrowserWindow } from "electrobun/main";', 'import Electrobun from "electrobun";'].join("\n");
-    for (const rel of ["infra/git/git.ts", "app/task/service.ts", "domain/task/task.ts"]) {
+    for (const rel of ["infra/git/git.ts", "app/task/service.ts", "domain/task/task.ts", "main/window.ts", "rpc/schema.ts"]) {
       expect(violations(rel, src)).toEqual([
         `${rel}:1: import { BrowserWindow } from "electrobun/main";`,
         `${rel}:2: import Electrobun from "electrobun";`,
       ]);
     }
-    expect(violations("main/index.ts", src)).toEqual([]);
+    for (const rel of ["main/index.ts", "main/electrobun.ts"]) {
+      expect(violations(rel, src)).toEqual([]);
+    }
+  });
+
+  test("rpc は rpc の外を指すと、型だけでも拾う", () => {
+    const src = [
+      'import type { TaskView } from "./views";',
+      'import type { Task } from "../domain/task/task";',
+      'import { readFileSync } from "node:fs";',
+      'import type x from "some-package";',
+    ].join("\n");
+    expect(violations("rpc/schema.ts", src)).toEqual([
+      'rpc/schema.ts:2: import type { Task } from "../domain/task/task";',
+      'rpc/schema.ts:3: import { readFileSync } from "node:fs";',
+      'rpc/schema.ts:4: import type x from "some-package";',
+    ]);
+  });
+
+  test("frontend は backend を rpc の型だけ指せる", () => {
+    const src = [
+      'import type { TaskView } from "../../../backend/src/rpc/views";',
+      'import { maxRequestTime } from "../../../backend/src/rpc/schema";',
+      'import type { Task } from "../../../backend/src/domain/task/task";',
+      'import { x } from "./client";',
+    ].join("\n");
+    expect(frontendViolations("api/electrobun.ts", src)).toEqual([
+      "api/electrobun.ts:2: ../../../backend/src/rpc/schema",
+      "api/electrobun.ts:3: ../../../backend/src/domain/task/task",
+    ]);
   });
 
   test("app と infra で Bun のプロセスの起動を拾い、名前の似たものは拾わない", () => {

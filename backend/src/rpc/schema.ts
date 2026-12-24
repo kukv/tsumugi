@@ -1,0 +1,88 @@
+// 画面(webview)と bun の間の契約。Electrobun の RPCSchema の形を、型だけで書く。
+// rpc/ は electrobun を import しないので、形が合うことは main/index.ts で確かめる。
+// Electrobun の形に当てはめるには、interface ではなく type で書く必要がある。
+
+import type {
+  AnswerInput,
+  BlockerView,
+  ChangesView,
+  CommandView,
+  CreateTaskInput,
+  ItemView,
+  LocationView,
+  LocationsInput,
+  PromoteResultView,
+  PromoteTaskInput,
+  PullRequestView,
+  RepoOptionView,
+  SettingsView,
+  TaskView,
+  WorkspaceClosedView,
+  WorkspaceView,
+} from "./views";
+
+// 要求の上限。Electrobun の既定は 1 秒で、ブランチの取得や push、フォルダ選びが切れるので、bun と webview の両側で外す
+export const maxRequestTime = Infinity;
+
+// 失敗の中身。code ごとに添える値がある。need_base は repo・repoPath と candidates、fetch_failed は repos と reasons
+export type ApiErrorBody = {
+  code: "validation" | "not_found" | "conflict" | "need_base" | "fetch_failed" | "internal";
+  message: string;
+  repo?: string;
+  repoPath?: string;
+  candidates?: string[];
+  repos?: string[];
+  reasons?: string[];
+};
+
+// Electrobun は投げた例外の message しか運ばないので、要求はどれも結果の型で返す
+export type Result<T> = { ok: true; value: T } | { ok: false; error: ApiErrorBody };
+
+type Request<Params, Value> = { params: Params; response: Result<Value> };
+
+export type TsumugiRPC = {
+  bun: {
+    // 名前は画面の Api のメソッドと同じ。params は引数をまとめたもので、引数が無ければ undefined
+    requests: {
+      tree: Request<undefined, WorkspaceView[]>;
+      warnings: Request<undefined, string[]>;
+      repos: Request<undefined, RepoOptionView[]>;
+      createWorkspace: Request<{ name: string }, void>;
+      createTask: Request<{ input: CreateTaskInput }, TaskView>;
+      promoteTask: Request<{ input: PromoteTaskInput }, PromoteResultView>;
+      timeline: Request<{ agentId: string }, ItemView[]>;
+      commands: Request<{ agentId: string }, CommandView[]>;
+      send: Request<{ agentId: string; text: string }, void>;
+      interrupt: Request<{ agentId: string }, void>;
+      respondPermission: Request<{ agentId: string; requestId: string; allow: boolean }, void>;
+      answerQuestion: Request<{ agentId: string; requestId: string; answers: AnswerInput[] }, void>;
+      changes: Request<{ agentId: string }, ChangesView>;
+      pullRequest: Request<{ agentId: string }, PullRequestView>;
+      createPullRequest: Request<{ agentId: string }, void>;
+      renameTask: Request<{ taskId: string; title: string }, void>;
+      checkClose: Request<{ taskId: string }, BlockerView[]>;
+      closeTask: Request<{ taskId: string }, void>;
+      setViewing: Request<{ agentId: string }, void>;
+      closeWorkspace: Request<{ name: string; removeDir: boolean }, WorkspaceClosedView>;
+      settings: Request<undefined, SettingsView>;
+      saveLocations: Request<{ input: LocationsInput }, void>;
+      checkLocation: Request<{ path: string }, LocationView>;
+      suggestedRepoRoot: Request<undefined, string>;
+      pickFolder: Request<undefined, string>;
+      openUrl: Request<{ url: string }, void>;
+    };
+    // 画面から bun へのメッセージは無い
+    messages: Record<never, never>;
+  };
+  webview: {
+    // bun から画面への要求は無い
+    requests: Record<never, never>;
+    messages: {
+      agentEvent: { agentId: string; kind: string };
+      agentStatus: { agentId: string; status: string };
+      taskChanged: { taskId: string };
+      attentionOpen: { taskId: string; agentId: string; requestId: string };
+      windowFrame: { fullscreen: boolean };
+    };
+  };
+};

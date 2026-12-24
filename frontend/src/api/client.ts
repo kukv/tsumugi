@@ -7,8 +7,8 @@ export type AgentView = Gen.AgentView;
 export type ToolView = Gen.ToolView;
 export type CommandView = Gen.CommandView;
 export type OptionView = Gen.OptionView;
-export type CreateTaskInput = Gen.CreateTaskInput;
-export type PromoteTaskInput = Gen.PromoteTaskInput;
+export type CreateTaskInput = Omit<Gen.CreateTaskInput, "repos"> & { repos: Gen.RepoInput[] };
+export type PromoteTaskInput = Omit<Gen.PromoteTaskInput, "repos"> & { repos: Gen.RepoInput[] };
 export type SettingsView = Omit<Gen.SettingsView, "repoRoots"> & { repoRoots: string[] };
 export type WorkspaceClosedView = Gen.WorkspaceClosedView;
 export type ChangesView = Gen.ChangesView;
@@ -119,20 +119,25 @@ function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null;
 }
 
+// 失敗の中身({ code, message, repo?, repoPath?, candidates?, repos?, reasons? })から作る。Wails 版と Electrobun 版で使う。
+// 形が違えば予期しないエラーにし、original(元の拒否の値)を cause に持たせる
+export function apiErrorFrom(body: unknown, original: unknown): ApiError {
+  if (!isRecord(body) || typeof body.code !== "string" || typeof body.message !== "string") {
+    return new ApiError("internal", internalMessage, { cause: original });
+  }
+  return new ApiError(body.code, body.message, {
+    repo: typeof body.repo === "string" ? body.repo : "",
+    repoPath: typeof body.repoPath === "string" ? body.repoPath : "",
+    candidates: strings(body.candidates),
+    repos: strings(body.repos),
+    reasons: strings(body.reasons),
+  });
+}
+
 // 拒否の値の cause(MarshalError の JSON を読み込んだもの)だけから作る。
 // 拒否の値そのものの message は Go のエラー文(内部のパスを含みうる)なので使わない
 function toApiError(e: unknown): ApiError {
-  const cause = isRecord(e) ? e.cause : undefined;
-  if (!isRecord(cause) || typeof cause.code !== "string" || typeof cause.message !== "string") {
-    return new ApiError("internal", internalMessage, { cause: e });
-  }
-  return new ApiError(cause.code, cause.message, {
-    repo: typeof cause.repo === "string" ? cause.repo : "",
-    repoPath: typeof cause.repoPath === "string" ? cause.repoPath : "",
-    candidates: strings(cause.candidates),
-    repos: strings(cause.repos),
-    reasons: strings(cause.reasons),
-  });
+  return apiErrorFrom(isRecord(e) ? e.cause : undefined, e);
 }
 
 // 文字列の列だけを取り出す。列でなければ []
@@ -155,11 +160,12 @@ async function list<T, U>(run: () => PromiseLike<T[] | null>, each: (v: T) => U)
 
 const same = <T>(v: T): T => v;
 
-function task(t: Gen.TaskView): TaskView {
+// 中の一覧の null を [] にそろえる。Electrobun 版(electrobun.ts)も使う
+export function task(t: Gen.TaskView): TaskView {
   return { ...t, agents: t.agents ?? [] };
 }
 
-function workspace(w: Gen.WorkspaceView): WorkspaceView {
+export function workspace(w: Gen.WorkspaceView): WorkspaceView {
   return { ...w, repos: w.repos ?? [], tasks: (w.tasks ?? []).map(task) };
 }
 
@@ -167,11 +173,11 @@ function question(q: Gen.QuestionView): QuestionView {
   return { ...q, options: q.options ?? [] };
 }
 
-function item(it: Gen.ItemView): ItemView {
+export function item(it: Gen.ItemView): ItemView {
   return { ...it, tools: it.tools ?? [], questions: (it.questions ?? []).map(question) };
 }
 
-function blocker(b: Gen.BlockerView): BlockerView {
+export function blocker(b: Gen.BlockerView): BlockerView {
   return { ...b, uncommitted: b.uncommitted ?? [] };
 }
 

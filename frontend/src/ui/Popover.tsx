@@ -1,7 +1,8 @@
 import * as RadixPopover from "@radix-ui/react-popover";
 import type { LucideIcon } from "lucide-react";
-import { createContext, type CSSProperties, type ReactElement, type ReactNode, useContext, useEffect, useRef, useState } from "react";
+import { createContext, type ReactElement, type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { cx } from "./cx";
+import { noDrag } from "./drag";
 import { useRestoreFocus } from "./useRestoreFocus";
 
 type Props = {
@@ -74,7 +75,7 @@ export function Popover({ label, trigger, open, onOpenChange, align = "start", w
           collisionPadding={8}
           onOpenAutoFocus={onOpenAutoFocus}
           onCloseAutoFocus={onCloseAutoFocus}
-          style={{ "--wails-draggable": "no-drag", width } as CSSProperties}
+          style={{ ...noDrag, width }}
           className="z-50 flex max-h-[70vh] flex-col overflow-y-auto rounded-card border border-edge bg-surface-3 p-1.5 text-ui text-ink shadow-overlay outline-none motion-safe:animate-pop"
         >
           <CountOpen />

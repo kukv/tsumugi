@@ -1,4 +1,6 @@
 /// <reference types="vitest/config" />
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
@@ -10,6 +12,12 @@ export default defineConfig(({ mode }) => ({
   ...(mode === "electrobun" && {
     base: "./",
     build: { outDir: "dist-electrobun", rollupOptions: { input: "electrobun.html" } },
+    // electrobun/view は Hutch が用意する devkit から読む。Wails 版のビルドとテストは devkit が無くても通る
+    resolve: {
+      alias: {
+        "electrobun/view": path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../backend/.hutch/devkit/api/browser/index.ts"),
+      },
+    },
   }),
   server: {
     host: "127.0.0.1",

@@ -1,0 +1,76 @@
+// Electrobun の bun の側の要求の受け手(Go では Wails が Service のメソッドをそのまま画面に出していた)。
+// 受け手はどれも Service のメソッドを 1 つ呼び、結果の型(Result)で返す。
+// Electrobun は投げた例外の message しか運ばず、Error でない値が投げられると画面は時間切れまで待つので、受け手は投げない。
+import { errorText } from "../app/internal/errors";
+import type { ApiErrorBody, Result, TsumugiRPC } from "../rpc/schema";
+import type { Service } from "./service";
+
+// internalError は変換そのものが失敗したときに返す形(errors.ts の予期しないエラーと同じ文)。
+const internalError: ApiErrorBody = { code: "internal", message: "予期しないエラーが起きました" };
+
+// closingError は終わり始めたあとの要求に返す形。
+const closingError: ApiErrorBody = { code: "conflict", message: "アプリを終えています" };
+
+type Requests = TsumugiRPC["bun"]["requests"];
+
+// Handlers は要求ごとの受け手。要求の名前から作るので、受け手の抜けも余りも型の誤りになる。
+export type Handlers = {
+  [K in keyof Requests]: (params: Requests[K]["params"]) => Promise<Requests[K]["response"]>;
+};
+
+// handlers は service のメソッドを要求の受け手にする。marshal は投げられたものを画面に返す形にする(errors.ts の errorMarshaler)。
+// closing は終わり始めたか(shutdown.ts の started)。終わり始めたら、サービスを呼ばずに conflict で断る
+// (stopAll のあとに届いた send などで claude を起動し直さないため。Go はソケットを閉じてから StopAll した)。
+export function handlers(
+  service: Service,
+  marshal: (e: unknown) => Promise<ApiErrorBody>,
+  closing: () => boolean = () => false,
+): Handlers {
+  // wrap は fn の結果を Result にする。fn が投げても(同期でも、Error でない値でも)、失敗の結果にして返す。
+  const wrap =
+    <P, T>(fn: (params: P) => T | Promise<T>) =>
+    async (params: P): Promise<Result<T>> => {
+      if (closing()) return { ok: false, error: closingError };
+      try {
+        return { ok: true, value: await fn(params) };
+      } catch (e) {
+        // marshal が同期で投げても reject しても(渡された変換が決まりを破っても)、理由をログに残し、画面には internal を返す
+        const error = await Promise.resolve()
+          .then(() => marshal(e))
+          .catch((err: unknown): ApiErrorBody => {
+            console.error("予期しないエラー", { err: errorText(err) });
+            return internalError;
+          });
+        return { ok: false, error };
+      }
+    };
+  const s = service;
+  return {
+    tree: wrap(() => s.tree()),
+    warnings: wrap(() => s.warnings()),
+    repos: wrap(() => s.repos()),
+    createWorkspace: wrap((p) => s.createWorkspace(p.name)),
+    createTask: wrap((p) => s.createTask(p.input)),
+    promoteTask: wrap((p) => s.promoteTask(p.input)),
+    timeline: wrap((p) => s.timeline(p.agentId)),
+    commands: wrap((p) => s.commands(p.agentId)),
+    send: wrap((p) => s.send(p.agentId, p.text)),
+    interrupt: wrap((p) => s.interrupt(p.agentId)),
+    respondPermission: wrap((p) => s.respondPermission(p.agentId, p.requestId, p.allow)),
+    answerQuestion: wrap((p) => s.answerQuestion(p.agentId, p.requestId, p.answers)),
+    changes: wrap((p) => s.changes(p.agentId)),
+    pullRequest: wrap((p) => s.pullRequest(p.agentId)),
+    createPullRequest: wrap((p) => s.createPullRequest(p.agentId)),
+    renameTask: wrap((p) => s.renameTask(p.taskId, p.title)),
+    checkClose: wrap((p) => s.checkClose(p.taskId)),
+    closeTask: wrap((p) => s.closeTask(p.taskId)),
+    setViewing: wrap((p) => s.setViewing(p.agentId)),
+    closeWorkspace: wrap((p) => s.closeWorkspace(p.name, p.removeDir)),
+    settings: wrap(() => s.settings()),
+    saveLocations: wrap((p) => s.saveLocations(p.input)),
+    checkLocation: wrap((p) => s.checkLocation(p.path)),
+    suggestedRepoRoot: wrap(() => s.suggestedRepoRoot()),
+    pickFolder: wrap(() => s.pickFolder()),
+    openUrl: wrap((p) => s.openUrl(p.url)),
+  };
+}

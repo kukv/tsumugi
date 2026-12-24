@@ -20,7 +20,7 @@ paths: ["backend/src/infra/**/*.ts", "backend/src/app/**/*.ts"]
 
 - `app` が import してよいのは `app` と `domain` だけ(`import type` も含む。`node:` と npm も使わない)。app のサービスの書き方は [ts-app](ts-app.md) に置く。
 - `infra` が import してよいのは `infra`・`domain`・`node:` のモジュール・npm のパッケージと、`app` の型だけ。`app` は文の全体が型だけの `import type` / `export type` で指す(`import { type X }` は値の import とみなす)。`bun:` は使わない。
-- `main/` を import してよいのは `main/` だけ。実装を名指しして配線するのは `main/`(Go の `main.go`)。
+- `main/` を import してよいのは `main/` だけ。実装を名指しして配線するのは `main/`(Go の `main.go`)。`main/` の書き方は [ts-main](ts-main.md) に置く。
 - `electrobun`(と `electrobun/*`)を使うのは `main/` だけ。infra・app・domain では使わない。
 - Agent SDK(`@anthropic-ai/claude-agent-sdk` と `@anthropic-ai/claude-agent-sdk/*`)と `zod`(と `zod/*`)を import してよいのは `infra/agent/claude/` の中だけ(型だけの import も)。app と domain は SDK の型を知らず、`app/session/cli.ts` の境界の型だけを使う。
 - `node:child_process`(と `child_process`)を import してよいのは `infra/proc/proc.ts` だけ。app と infra の本体で Bun のプロセスの起動(`Bun.spawn`・`Bun.spawnSync`・`Bun.$`)を使わず、infra で `"bun"` を import しない。
@@ -71,7 +71,7 @@ paths: ["backend/src/infra/**/*.ts", "backend/src/app/**/*.ts"]
 
 ### ログ
 
-- Go の `slog.Warn` / `slog.Error` は `console.warn` / `console.error` にし、文と、2 つめの引数のオブジェクトのキーは Go と同じにする(`{ dir, err }` など。reposcan は Go と同じく `error`。エラーの値は `message(e)` の文)。`console` をログのファイルへ流すのは段階 6。
+- Go の `slog.Warn` / `slog.Error` は `console.warn` / `console.error` にし、文と、2 つめの引数のオブジェクトのキーは Go と同じにする(`{ dir, err }` など。reposcan は Go と同じく `error`。エラーの値は `message(e)` の文)。`console` をログのファイルへ流すのは `main/log.ts`([ts-main](ts-main.md))。
 
 ### 文字列
 
@@ -107,5 +107,5 @@ paths: ["backend/src/infra/**/*.ts", "backend/src/app/**/*.ts"]
 
 ## 関連
 
-- rule: [ts-domain](ts-domain.md) / [ts-app](ts-app.md) / [go-architecture](go-architecture.md) / [error-handling](error-handling.md) / [testing](testing.md)
+- rule: [ts-domain](ts-domain.md) / [ts-app](ts-app.md) / [ts-main](ts-main.md) / [go-architecture](go-architecture.md) / [error-handling](error-handling.md) / [testing](testing.md)
 - 実装計画: [docs/superpowers/plans/2026-12-24-ts-rewrite-3-infra.md](../../docs/superpowers/plans/2026-12-24-ts-rewrite-3-infra.md)

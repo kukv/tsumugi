@@ -1,19 +1,16 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import type { CSSProperties } from "react";
 import { type AgentView, errorMessage, type TaskView } from "../../api/client";
 import { useApp } from "../../app/AppProviders";
 import { showNotice } from "../../app/notice";
 import { Button } from "../../ui/Button";
 import { cx } from "../../ui/cx";
+import { drag } from "../../ui/drag";
 import { StatusGlyph } from "../../ui/StatusGlyph";
 import { agentLabel, statusLabel } from "../workspace/agentStatus";
 import { agentNow } from "./agentNow";
 import { Outcomes } from "./Outcomes";
 import { head, inputText } from "./summary";
 import { useTimeline } from "./useTimeline";
-
-// 見出しの帯はつかんで窓を動かせる
-const drag = { "--wails-draggable": "drag" } as CSSProperties;
 
 // 右の欄に並べる枚。orchestrator は会話で見ているので、エージェントの会話を見ているときに返事待ちなら「指揮」として足す
 function cardsOf(task: TaskView, currentAgentId: string): { agent: AgentView; title: string }[] {

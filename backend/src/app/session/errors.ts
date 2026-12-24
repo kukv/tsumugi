@@ -1,4 +1,5 @@
 // セッションのエラー(Go の internal/app/session/manager.go の ErrQueued に当たる)。
+import { findError } from "../../domain/errors";
 
 const queuedText = "受け付けて溜めてあります。次に起動したときに届きます";
 
@@ -13,16 +14,7 @@ export class QueuedError extends Error {
 }
 
 // isQueued は e か、その cause と AggregateError.errors を深さ優先でたどった先が QueuedError かを返す
-// (Go の errors.Is(err, ErrQueued)。Go は errors.Join の中も見る)。
-// 輪になっていても止まるよう、たどったものを覚える。
+// (Go の errors.Is(err, ErrQueued)。Go は errors.Join の中も見る)。たどり方は findError と同じ。
 export function isQueued(e: unknown): boolean {
-  const seen = new Set<unknown>();
-  const walk = (cur: unknown): boolean => {
-    if (!(cur instanceof Error) || seen.has(cur)) return false;
-    if (cur instanceof QueuedError) return true;
-    seen.add(cur);
-    if (cur instanceof AggregateError && cur.errors.some(walk)) return true;
-    return walk(cur.cause);
-  };
-  return walk(e);
+  return findError(e, QueuedError).ok;
 }

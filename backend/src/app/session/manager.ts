@@ -20,6 +20,9 @@ const stopTimeoutMs = 5000;
 // errRetired は閉じている途中のタスクのエージェントに、送ろうとしたことを表す。
 const errRetired = "閉じているタスクです";
 
+// errClosing は stopAll のあと(アプリを終える途中)に、起動しようとしたことを表す。
+const errClosing = "アプリを終えています";
+
 // SpecFunc はエージェントを起動するときの指定を組む。resume は Manager が入れる。
 export type SpecFunc = (t: task.Task, a: agent.Agent) => StartOptions;
 
@@ -226,6 +229,9 @@ export class Manager {
   ): Promise<Process> {
     const running = await e.mu.run(async () => {
       if (e.proc !== undefined) return e.proc;
+      // stopAll のあとは起動しない。Go は終えるときに ws のソケットを先に閉じて道具からの起動を止めたが、
+      // TS の道具はアプリの中で動くので、ここで断る(Go から変えたところ。stop のうしろに積まれた send も、道具の deliver も)
+      if (this.closing) throw new ConflictError(errClosing);
       this.setStatusLocked(id, e, agent.statusStarting);
       return undefined;
     });

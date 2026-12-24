@@ -1,7 +1,8 @@
 import { Ellipsis, Settings } from "lucide-react";
-import type { CSSProperties, ReactNode } from "react";
+import type { ReactNode } from "react";
 import type { AgentView, TaskView, WorkspaceView } from "../../api/client";
 import { cx } from "../../ui/cx";
+import { drag } from "../../ui/drag";
 import { OrchestratorGlyph, StatusGlyph } from "../../ui/StatusGlyph";
 import { type TaskActions, TaskMenu } from "../task/TaskMenu";
 import { statusLabel } from "./agentStatus";
@@ -20,9 +21,6 @@ type Props = {
   onSelect: (task: TaskView, agent: AgentView | null) => void;
   onSettings: () => void;
 } & TaskActions;
-
-// 窓の上端の段。つかんで窓を動かせる
-const drag = { "--wails-draggable": "drag" } as CSSProperties;
 
 const focusRing = "outline-none focus-visible:ring-2 focus-visible:ring-accent-ink focus-visible:ring-inset";
 

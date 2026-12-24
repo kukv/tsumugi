@@ -1,0 +1,10 @@
+{
+  // Electrobun 版の型を、Hutch の devkit の本物の型で確かめる(npm run build:electrobun だけが使う)。
+  // ふだんの tsc は devkit が無くても通るよう src/electrobun-view.d.ts を読むので、ここではそれを外す
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "paths": { "electrobun/view": ["../backend/.hutch/devkit/api/browser/index.ts"] }
+  },
+  "exclude": ["src/electrobun-view.d.ts"]
+}

@@ -1,13 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { type CSSProperties, useId, useState } from "react";
+import { useId, useState } from "react";
 import { errorMessage, type SettingsView } from "../../api/client";
 import { useApp } from "../../app/AppProviders";
 import { Button } from "../../ui/Button";
+import { drag, noDrag } from "../../ui/drag";
 import { type Locations, LocationsFields, useLocationsReady } from "./LocationsFields";
-
-// 窓の地はつかんで動かせる。カードの中は押せるように外す
-const drag = { "--wails-draggable": "drag" } as CSSProperties;
-const noDrag = { "--wails-draggable": "no-drag" } as CSSProperties;
 
 // 初回の設定画面。置き場所が決まるまで、シェルの代わりにこれだけを出す。
 // 「始める」で保存したら設定とツリーを取り直し、設定が整えばシェルに替わる
