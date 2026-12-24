@@ -28,10 +28,10 @@ let create: (value: string) => Name;
 
 // git check-ref-format --branch を通るブランチ名。空の値(zeroName)は「名前無し」。
 export class Name {
-  readonly #value: string;
+  private readonly value: string;
 
   private constructor(value: string) {
-    this.#value = value;
+    this.value = value;
   }
 
   static {
@@ -39,15 +39,15 @@ export class Name {
   }
 
   toString(): string {
-    return this.#value;
+    return this.value;
   }
 
   isZero(): boolean {
-    return this.#value === "";
+    return this.value === "";
   }
 
   equals(other: Name): boolean {
-    return this.#value === other.#value;
+    return this.value === other.value;
   }
 
   // 同じリポの 2 体目以降のための "<n>-<i>" を返す。i は 2 以上。
@@ -55,7 +55,7 @@ export class Name {
     if (i < 2) {
       throw new ValidationError(`ブランチ名の番号 ${i} は 2 以上にしてください`);
     }
-    return newName(`${this.#value}-${i}`);
+    return newName(`${this.value}-${i}`);
   }
 }
 

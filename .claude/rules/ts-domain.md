@@ -36,10 +36,10 @@ paths: ["backend/src/domain/**/*.ts"]
 
 ### 値オブジェクト
 
-- `readonly #value` の private フィールドを持つクラスにする。private フィールドで型が名目的になり、`task.ID` と `agent.ID` を取り違えない。
+- TS の `private readonly value: string` を持つクラスにする。private のメンバーを持つクラスは TS で名目的になり、`task.ID` と `agent.ID` を取り違えない。ES の private(`#value`)は使わない。bun の `toEqual` が `#` のフィールドを見ず、違う値でも等しいと判定するため、値オブジェクトを含む集約を `toEqual` で比べると値オブジェクトの部分が黙って素通りする。
 - コンストラクタは `private` にし、生成は `newXxx` / `parseXxx` と `zeroXxx` だけにする。モジュールの関数から作るため、クラスの前に `let create: (value: string) => Xxx;` を置き、クラスの `static { create = (v) => new Xxx(v); }` で受け取る(`fspath.ts`、`branch.ts`)。
 - 比べるときは `equals(other)`。`===` で比べない。Go で `map` のキーにしているところは、`toString()` をキーにした `Map` にする。
-- テストで値オブジェクトを `toEqual` で比べない(private フィールドは見られず、違う値でも等しくなる)。`toString()` か `equals` で比べる。
+- テストでは値オブジェクトも集約も `toEqual` で比べてよい(TS の private は実行時にはふつうのフィールドなので中身が比べられる)。本体のコードでは `equals` で比べる。
 
 ### 集約と更新
 
@@ -61,6 +61,10 @@ paths: ["backend/src/domain/**/*.ts"]
 - `json.RawMessage` は JSON として読んだ値の `unknown`。Go のテストが JSON の文字列で比べているところは `toEqual` で比べる。
 - ID の採番は `id.ts` の `newUUIDv7(now?)`、採番の時刻は `uuidV7Time`(ミリ秒まで)。乱数は `globalThis.crypto.getRandomValues`。
 
+### パス
+
+- `fspath.isAbs` は Go の `filepath.IsAbs` に合わせる。Windows では node の `isAbsolute` が `\a` や `/c/Users` のようにボリュームの無いものも絶対パスにするが、Go はドライブ文字(`C:\`)か UNC(`\\srv\share`)で始まらないものを拒むので、それに合わせる。判定は `isAbs(raw, path.win32)` のように `node:path` の実装を渡して Mac でも確かめる。
+
 ### 依存の境界
 
 - domain の本体(`.test.ts` 以外)は `backend/src/domain/` の中だけを import する。例外は `fspath/fspath.ts` の `node:path`(Go の `path/filepath` に当たる)だけ。
@@ -77,7 +81,7 @@ paths: ["backend/src/domain/**/*.ts"]
 
 - Go と並べて読めるように、置き場所と名前を Go にそろえる。移している間は両方を見比べて直すため。
 - 画面に出るエラーの文は Go と同じでないと、移した後に利用者から見て変わってしまう。`%q` を `JSON.stringify` で代えると制御文字の書き方がずれる。
-- TS の型は構造的なので、private フィールドが無いと同じ形の別の値オブジェクトを取り違える。
+- TS の型は構造的なので、private のメンバーが無いと同じ形の別の値オブジェクトを取り違える。`#` ではなく TS の private にするのは、テストの `toEqual` で中身まで比べられるようにするため。
 - `s.length` は UTF-16 の単位なので、絵文字で Go の rune の数と 1 ずれる。
 - domain が外に依存すると、domain の規則が外の都合で変わる。テストで落とせば、気付かずに依存することがない。
 

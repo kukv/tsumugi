@@ -17,8 +17,7 @@ describe("TestNewLocations", () => {
     expect(() => settings.newLocations([abs("/a")], fspath.zeroAbs)).toThrow(ValidationError);
 
     const got = settings.newLocations([abs("/a"), abs("/A"), abs("/b")], abs("/w"));
-    // 値オブジェクトは private フィールドを持つので toEqual では比べられない。文字列の形で比べる
-    expect(got.repoRoots.map(String)).toEqual([abs("/a"), abs("/b")].map(String));
+    expect(got.repoRoots).toEqual([abs("/a"), abs("/b")]);
 
     // 置き場所が無いのに Ready でない
     expect(new settings.Settings({ locations: settings.zeroLocations }).ready()).toBe(false);
