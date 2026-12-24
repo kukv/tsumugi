@@ -5,7 +5,7 @@ import tseslint from "typescript-eslint";
 
 export default tseslint.config(
   // bindings は Wails の生成物なので見ない
-  { ignores: ["node_modules", "dist", "bindings", "storybook-static"] },
+  { ignores: ["node_modules", "dist", "dist-electrobun", "bindings", "storybook-static"] },
   {
     files: ["**/*.{ts,tsx}"],
     extends: [js.configs.recommended, ...tseslint.configs.recommended],

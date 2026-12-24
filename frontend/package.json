@@ -7,6 +7,7 @@
     "dev": "vite",
     "build:dev": "tsc && vite build --minify false --mode development && node -e \"require('fs').writeFileSync('dist/.gitkeep','')\"",
     "build": "tsc && vite build --mode production && node -e \"require('fs').writeFileSync('dist/.gitkeep','')\"",
+    "build:electrobun": "tsc && vite build --mode electrobun",
     "preview": "vite preview",
     "test": "vitest run",
     "lint": "eslint .",

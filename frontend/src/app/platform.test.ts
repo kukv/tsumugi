@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { isModShortcut, keyLabel } from "./platform";
+import { isModShortcut, keyLabel, platformFromUserAgent } from "./platform";
 
 test.each([
   ["mac", "S", true, "⌘⇧S"],
@@ -24,4 +24,10 @@ test.each([
   ["windows", { ctrlKey: true, altKey: true }, false],
 ] as const)("%s で %o はショートカットか: %s", (platform, keys, expected) => {
   expect(isModShortcut({ metaKey: false, ctrlKey: false, altKey: false, ...keys }, platform)).toBe(expected);
+});
+
+test("Electrobun の窓では、User-Agent で OS を決める", () => {
+  expect(platformFromUserAgent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Edg/131.0")).toBe("windows");
+  expect(platformFromUserAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15")).toBe("mac");
+  expect(platformFromUserAgent("")).toBe("mac");
 });

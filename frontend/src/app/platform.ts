@@ -12,6 +12,11 @@ export async function detectPlatform(): Promise<Platform> {
   }
 }
 
+// Electrobun の窓には Wails の System が無いので、User-Agent で決める
+export function platformFromUserAgent(ua: string): Platform {
+  return ua.includes("Windows") ? "windows" : "mac";
+}
+
 // ショートカットの修飾キー(mac は ⌘、windows は Ctrl)だけが押されているか。Windows の AltGr は Ctrl+Alt なので Alt は除く
 export function isModShortcut(e: { metaKey: boolean; ctrlKey: boolean; altKey: boolean }, p: Platform): boolean {
   const [mod, other] = p === "mac" ? [e.metaKey, e.ctrlKey] : [e.ctrlKey, e.metaKey];
