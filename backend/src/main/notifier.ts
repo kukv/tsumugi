@@ -38,14 +38,18 @@ export type Deps = {
 // Notifier は attention.Notifier の実装で、返事待ちを OS の通知で知らせる。
 export class Notifier implements attention.Notifier {
   private readonly d: Deps;
+  private unsubscribe: (() => void) | undefined; // start するまで無い
 
   constructor(d: Deps) {
     this.d = d;
   }
 
-  // start は押された通知を受けるようにする。
+  // start は押された通知を受けるようにする。2 度目からは何もしない(受け手を 2 つ結ばない)。
   start(): void {
-    this.d.notifications.onNotificationClick((c) => this.respond(c));
+    if (this.unsubscribe !== undefined) {
+      return;
+    }
+    this.unsubscribe = this.d.notifications.onNotificationClick((c) => this.respond(c));
     // 許可は OS が初めての通知のときに求める。許可されなければ通知は出ないが、バッジは出る
     console.info("通知の許可は求めません。Electrobun に許可を求める API がありません");
   }
@@ -59,10 +63,13 @@ export class Notifier implements attention.Notifier {
       console.error("押された通知の中身を読めません", { id: c.id, err: errorText(e) });
       return;
     }
+    const failed = (e: unknown): void => console.error("押された通知を開けません", { id: c.id, err: errorText(e) });
     try {
-      this.d.onOpen(r);
+      // async の onOpen も渡せるので、Promise が返ったら捕まえ損ねた rejection を残さない
+      const res: unknown = this.d.onOpen(r);
+      if (res instanceof Promise) res.catch(failed);
     } catch (e) {
-      console.error("押された通知を開けません", { id: c.id, err: errorText(e) });
+      failed(e);
     }
   }
 

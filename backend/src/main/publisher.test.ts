@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, type Mock, spyOn, test } from "bun:test";
+import type { Event } from "../app/events";
 import * as agent from "../domain/agent/agent";
 import * as task from "../domain/task/task";
 import * as timeline from "../domain/timeline/timeline";
@@ -91,5 +92,13 @@ describe("Publisher", () => {
     });
     expect(() => p.publish({ type: "TaskChanged", task: id })).not.toThrow();
     expect(logged).toHaveBeenCalledWith("画面へイベントを送れません", { name: "taskChanged", err: "壊れた" });
+  });
+
+  test("知らない種類のイベントはログに残して捨て、投げない", () => {
+    const { p, sent } = connected();
+    const unknown = { type: "Unknown" } as unknown as Event;
+    expect(() => p.publish(unknown)).not.toThrow();
+    expect(sent).toEqual([]);
+    expect(logged).toHaveBeenCalledWith("知らない種類のイベントです", { event: unknown });
   });
 });

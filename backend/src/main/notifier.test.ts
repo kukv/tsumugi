@@ -164,6 +164,34 @@ describe("Notifier", () => {
     expect(logged).toHaveBeenCalledTimes(5);
   });
 
+  test("start を 2 度呼んでも受け手は 1 つで、押された通知を 1 度だけ開く", () => {
+    const c = new FakeNotifications();
+    const opened: attention.Request[] = [];
+    const n = new Notifier({ notifications: c, onOpen: (r) => opened.push(r) });
+    n.start();
+    n.start();
+    expect(c.listeners).toHaveLength(1);
+    expect(infoed).toHaveBeenCalledTimes(1);
+    c.click({ id: noticeID, data: requestData(notice().request), actionIdentifier: "default" });
+    expect(opened).toEqual([notice().request]);
+  });
+
+  test("async の onOpen が reject してもログに残し、捕まえ損ねた rejection を残さない", async () => {
+    const c = new FakeNotifications();
+    const n = new Notifier({
+      notifications: c,
+      onOpen: async () => {
+        throw new Error("窓がありません");
+      },
+    });
+    n.start();
+    expect(() =>
+      c.click({ id: noticeID, data: requestData(notice().request), actionIdentifier: "default" }),
+    ).not.toThrow();
+    await settle();
+    expect(logged).toHaveBeenCalledWith("押された通知を開けません", { id: noticeID, err: "窓がありません" });
+  });
+
   test("onOpen が投げても受け手は投げない", () => {
     const c = new FakeNotifications();
     const n = new Notifier({

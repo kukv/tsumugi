@@ -36,6 +36,11 @@ export class Publisher implements app.Publisher {
         // タスクの形(エージェントの増減)か表示名が変わったので、画面はツリーを取り直す
         this.emit("taskChanged", { taskId: e.task.toString() });
         return;
+      default: {
+        // 戻り値が void なので、種類を足し忘れても型では落ちない。ここで never にして型で気づき、実行時はログに残して捨てる
+        const unknown: never = e;
+        console.error("知らない種類のイベントです", { event: unknown });
+      }
     }
   }
 
