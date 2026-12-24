@@ -1,0 +1,286 @@
+// worktree ごとに動くエージェントの値と集約(Go の internal/domain/agent に当たる)。
+import * as branch from "../branch/branch";
+import { quote, ValidationError } from "../errors";
+import * as fspath from "../fspath/fspath";
+import { newUUIDv7, parseUUID, uuidV7Time } from "../id";
+import type { Maybe } from "../maybe";
+import * as repo from "../repo/repo";
+import * as timeline from "../timeline/timeline";
+
+// Go では transition.go も同じ agent パッケージなので、agent.next のように呼べるようにする
+export * from "./transition";
+
+// ID のコンストラクタはクラスの外から呼べないので、モジュールの中の生成だけをここで受け取る
+let createID: (value: string) => ID;
+
+export class ID {
+  private readonly value: string;
+
+  private constructor(value: string) {
+    this.value = value;
+  }
+
+  static {
+    createID = (value) => new ID(value);
+  }
+
+  toString(): string {
+    return this.value;
+  }
+
+  // UUIDv7 に入っている採番の時刻(ミリ秒まで)を返す。
+  issuedAt(): Date {
+    return uuidV7Time(this.value);
+  }
+
+  equals(other: ID): boolean {
+    return this.value === other.value;
+  }
+}
+
+// UUIDv7 の ID を採番する。
+export function newID(): ID {
+  return createID(newUUIDv7());
+}
+
+export function parseID(raw: string): ID {
+  try {
+    return createID(parseUUID(raw));
+  } catch (cause) {
+    throw new ValidationError(`エージェントの ID ${quote(raw)} が正しくありません`, { cause });
+  }
+}
+
+let createName: (value: string) => Name;
+
+// エージェント名。[A-Za-z0-9._-]+。
+export class Name {
+  private readonly value: string;
+
+  private constructor(value: string) {
+    this.value = value;
+  }
+
+  static {
+    createName = (value) => new Name(value);
+  }
+
+  toString(): string {
+    return this.value;
+  }
+
+  equals(other: Name): boolean {
+    return this.value === other.value;
+  }
+}
+
+export function newName(raw: string): Name {
+  if (raw === "") {
+    throw new ValidationError("エージェントの名前が空です");
+  }
+  if (!/^[A-Za-z0-9._-]+$/.test(raw)) {
+    throw new ValidationError(`エージェントの名前 ${quote(raw)} は使えません`);
+  }
+  return createName(raw);
+}
+
+let createSessionID: (value: string) => SessionID;
+
+// claude CLI が振るセッション ID。空の値(zeroSessionID)は「まだ無い」。
+export class SessionID {
+  private readonly value: string;
+
+  private constructor(value: string) {
+    this.value = value;
+  }
+
+  static {
+    createSessionID = (value) => new SessionID(value);
+  }
+
+  toString(): string {
+    return this.value;
+  }
+
+  isZero(): boolean {
+    return this.value === "";
+  }
+
+  equals(other: SessionID): boolean {
+    return this.value === other.value;
+  }
+}
+
+export function newSessionID(raw: string): SessionID {
+  if (raw === "") {
+    throw new ValidationError("セッションの ID が空です");
+  }
+  return createSessionID(raw);
+}
+
+// 「まだ無い」の値(Go の agent.SessionID{})。
+export const zeroSessionID: SessionID = createSessionID("");
+
+// エージェントの状態。
+export type Status = "stopped" | "starting" | "idle" | "working" | "waiting";
+
+export const statusStopped: Status = "stopped";
+export const statusStarting: Status = "starting";
+export const statusIdle: Status = "idle";
+export const statusWorking: Status = "working";
+export const statusWaiting: Status = "waiting";
+
+export function parseStatus(raw: string): Status {
+  switch (raw) {
+    case statusStopped:
+    case statusStarting:
+    case statusIdle:
+    case statusWorking:
+    case statusWaiting:
+      return raw as Status;
+  }
+  throw new ValidationError(`エージェントの状態 ${quote(raw)} が正しくありません`);
+}
+
+export function isStopped(s: Status): boolean {
+  return s === statusStopped;
+}
+export function isStarting(s: Status): boolean {
+  return s === statusStarting;
+}
+export function isIdle(s: Status): boolean {
+  return s === statusIdle;
+}
+export function isWorking(s: Status): boolean {
+  return s === statusWorking;
+}
+export function isWaiting(s: Status): boolean {
+  return s === statusWaiting;
+}
+
+// claude のプロセスが動いている状態(starting, idle, working, waiting)かを返す。
+export function isRunning(s: Status): boolean {
+  return isStarting(s) || isIdle(s) || isWorking(s) || isWaiting(s);
+}
+
+// エージェントの役割。
+export type Role = "agent" | "orchestrator";
+
+export const roleAgent: Role = "agent";
+export const roleOrchestrator: Role = "orchestrator";
+
+// 保存された役割を検証して戻す。空は roleAgent（役割を持たない前段の state.json のため）。
+export function parseRole(raw: string): Role {
+  switch (raw) {
+    case "":
+      return roleAgent;
+    case roleAgent:
+    case roleOrchestrator:
+      return raw as Role;
+  }
+  throw new ValidationError(`エージェントの役割 ${quote(raw)} が正しくありません`);
+}
+
+export function isAgent(r: Role): boolean {
+  return r === roleAgent;
+}
+export function isOrchestrator(r: Role): boolean {
+  return r === roleOrchestrator;
+}
+
+// Agent の組み立てに使う値。
+export type AgentInit = {
+  readonly id: ID;
+  readonly role: Role;
+  readonly name: Name;
+  readonly repo: repo.Path;
+  readonly repoDir: fspath.Abs;
+  readonly worktree: fspath.Abs;
+  readonly branch: branch.Name;
+  readonly base: branch.Name;
+  readonly session?: SessionID;
+};
+
+// 1 つの worktree で動くエージェント。
+export class Agent {
+  readonly id: ID;
+  readonly role: Role;
+  readonly name: Name;
+  readonly repo: repo.Path;
+  readonly repoDir: fspath.Abs; // リポジトリの本体
+  readonly worktree: fspath.Abs;
+  readonly branch: branch.Name;
+  readonly base: branch.Name; // デフォルトブランチ
+
+  private readonly sessionID: SessionID;
+
+  constructor(init: AgentInit) {
+    this.id = init.id;
+    this.role = init.role;
+    this.name = init.name;
+    this.repo = init.repo;
+    this.repoDir = init.repoDir;
+    this.worktree = init.worktree;
+    this.branch = init.branch;
+    this.base = init.base;
+    this.sessionID = init.session ?? zeroSessionID;
+  }
+
+  // セッション ID があれば返す。
+  session(): Maybe<SessionID> {
+    return this.sessionID.isZero() ? { ok: false } : { ok: true, value: this.sessionID };
+  }
+
+  // changes のフィールドを差し替えたコピーを返す。元の Agent は変えない(Go の値レシーバでフィールドを書き換えて返すのに当たる)。
+  with(changes: Partial<AgentInit>): Agent {
+    return new Agent({
+      id: this.id,
+      role: this.role,
+      name: this.name,
+      repo: this.repo,
+      repoDir: this.repoDir,
+      worktree: this.worktree,
+      branch: this.branch,
+      base: this.base,
+      session: this.sessionID,
+      ...changes,
+    });
+  }
+
+  // セッション ID を持つコピーを返す。元の値は変えない。
+  withSession(s: SessionID): Agent {
+    return this.with({ session: s });
+  }
+}
+
+// Go の agent.New。
+export function newAgent(
+  id: ID,
+  name: Name,
+  r: repo.Path,
+  repoDir: fspath.Abs,
+  worktree: fspath.Abs,
+  br: branch.Name,
+  base: branch.Name,
+): Agent {
+  return new Agent({ id, role: roleAgent, name, repo: r, repoDir, worktree, branch: br, base });
+}
+
+// オーケストレーターの名前。timeline.fromOrchestrator と同じ文字列。
+export function orchestratorName(): Name {
+  return createName(timeline.fromOrchestrator);
+}
+
+// タスクのディレクトリで動くオーケストレーターを作る。リポとブランチは持たない。
+export function newOrchestrator(id: ID, taskDir: fspath.Abs): Agent {
+  return new Agent({
+    id,
+    role: roleOrchestrator,
+    name: orchestratorName(),
+    repo: repo.zeroPath,
+    repoDir: fspath.zeroAbs,
+    worktree: taskDir,
+    branch: branch.zeroName,
+    base: branch.zeroName,
+  });
+}

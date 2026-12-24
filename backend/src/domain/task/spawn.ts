@@ -1,0 +1,62 @@
+// エージェントを増やす計画(Go の internal/domain/task/spawn.go に当たる)。Task のメソッドの本体。
+import * as agent from "../agent/agent";
+import type * as branch from "../branch/branch";
+import { ConflictError } from "../errors";
+import type * as fspath from "../fspath/fspath";
+import { type Checkout, sameDir } from "./checkout";
+import type { Task } from "./task";
+
+// 1 タスクのエージェントの上限。オーケストレーターは数えない。
+export const maxAgents = 5;
+
+// エージェントを 1 体増やす計画。newWorktree が true なら、worktree と branch を新しく作る。
+export type SpawnPlan = {
+  readonly name: agent.Name;
+  readonly checkout: Checkout;
+  readonly worktree: fspath.Abs;
+  readonly branch: branch.Name;
+  readonly newWorktree: boolean;
+};
+
+// c のリポにエージェントを 1 体増やす計画を返す。
+// b は resolveBranch を通したブランチ名。c をまだ誰も使っていなければ、c の worktree とブランチ b を使う。
+// 使っていれば、空いている最小の i ≥ 2 で、名前 <c.name>-<i>、worktree <タスク>/<c.name>-<i>、ブランチ <b>-<i> を新しく作る。
+// ソロのタスクと、エージェントが maxAgents 体いるときは ConflictError。
+export function planSpawn(t: Task, c: Checkout, b: branch.Name): SpawnPlan {
+  if (!t.isOrchestrated()) {
+    throw new ConflictError("ソロのタスクにはエージェントを増やせません");
+  }
+  requireRoom(t);
+  if (!t.inUse(c)) {
+    return { name: c.name, checkout: c, worktree: c.worktree, branch: b, newWorktree: false };
+  }
+  for (let i = 2; ; i++) {
+    const name = agent.newName(`${c.name.toString()}-${i}`);
+    // 名前は worktree のディレクトリ名も兼ねるので、チェックアウトの名前も避ける
+    if (memberNamed(t, name) || t.checkouts.some((o) => sameDir(o.name, name))) {
+      continue;
+    }
+    const br = b.suffixed(i);
+    return { name, checkout: c, worktree: t.dir.join(name.toString()), branch: br, newWorktree: true };
+  }
+}
+
+// エージェントを足したコピーを返す。上限を超えるか、名前がほかのメンバーとぶつかれば ConflictError。
+export function addAgent(t: Task, a: agent.Agent): Task {
+  requireRoom(t);
+  if (memberNamed(t, a.name)) {
+    throw new ConflictError(`エージェントの名前 ${a.name.toString()} はもう使われています`);
+  }
+  return t.with({ agents: [...t.agents, a] });
+}
+
+function requireRoom(t: Task): void {
+  if (t.agents.length >= maxAgents) {
+    throw new ConflictError(`エージェントは ${maxAgents} 体までです`);
+  }
+}
+
+// name がメンバーの名前とぶつかるか(大文字と小文字を区別しない)を返す。
+function memberNamed(t: Task, name: agent.Name): boolean {
+  return t.members().some((a) => sameDir(a.name, name));
+}

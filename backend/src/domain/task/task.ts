@@ -1,0 +1,397 @@
+// タスク(1 つの作業のために集めたエージェント)の集約(Go の internal/domain/task に当たる)。
+// Go では同じ task パッケージの branch.go などにあるメソッドも、TS ではクラスが 1 つのファイルにしか書けないので、
+// Task のメソッドは 1 行で各ファイルの関数に渡し、本体は Go と同じ名前のファイルに置く。
+import type * as agent from "../agent/agent";
+import * as branch from "../branch/branch";
+import { NotFoundError, quote, ValidationError, ConflictError } from "../errors";
+import type * as fspath from "../fspath/fspath";
+import { newUUIDv7, parseUUID } from "../id";
+import type { Maybe } from "../maybe";
+import type * as workspace from "../workspace/workspace";
+import * as branchImpl from "./branch";
+import type { Checkout, Pick } from "./checkout";
+import * as checkoutImpl from "./checkout";
+import type { Name } from "./name";
+import * as promoteImpl from "./promote";
+import * as routeImpl from "./route";
+import type { SpawnPlan } from "./spawn";
+import * as spawnImpl from "./spawn";
+import { type Title, zeroTitle } from "./title";
+
+// Go では同じ task パッケージなので、task.newName や task.planCheckouts のように呼べるようにする
+export { type Checkout, type Pick, planCheckouts } from "./checkout";
+export { requireNoTasksIn } from "./close";
+export { Name, newName } from "./name";
+export { maxAgents, type SpawnPlan } from "./spawn";
+export { newTitle, Title, zeroTitle } from "./title";
+
+// ID のコンストラクタはクラスの外から呼べないので、モジュールの中の生成だけをここで受け取る
+let createID: (value: string) => ID;
+
+export class ID {
+  private readonly value: string;
+
+  private constructor(value: string) {
+    this.value = value;
+  }
+
+  static {
+    createID = (value) => new ID(value);
+  }
+
+  toString(): string {
+    return this.value;
+  }
+
+  equals(other: ID): boolean {
+    return this.value === other.value;
+  }
+}
+
+// UUIDv7 の ID を採番する。
+export function newID(): ID {
+  return createID(newUUIDv7());
+}
+
+export function parseID(raw: string): ID {
+  try {
+    return createID(parseUUID(raw));
+  } catch (cause) {
+    throw new ValidationError(`タスクの ID ${quote(raw)} が正しくありません`, { cause });
+  }
+}
+
+// タスクの進め方。
+export type Mode = "solo" | "orchestrated";
+
+export const modeSolo: Mode = "solo";
+export const modeOrchestrated: Mode = "orchestrated";
+
+export function parseMode(raw: string): Mode {
+  switch (raw) {
+    case modeSolo:
+    case modeOrchestrated:
+      return raw as Mode;
+  }
+  throw new ValidationError(`タスクの進め方 ${quote(raw)} が正しくありません`);
+}
+
+export function isSolo(m: Mode): boolean {
+  return m === modeSolo;
+}
+export function isOrchestrated(m: Mode): boolean {
+  return m === modeOrchestrated;
+}
+
+// Task の組み立てに使う値。省いたものは Go のゼロ値(ブランチと表示名は空の値、配列は空)。
+export type TaskInit = {
+  readonly id: ID;
+  readonly workspace: workspace.Name;
+  readonly name: Name;
+  readonly branch?: branch.Name;
+  readonly title?: Title;
+  readonly dir: fspath.Abs;
+  readonly mode: Mode;
+  readonly orchestrator?: Maybe<agent.Agent>;
+  readonly agents?: readonly agent.Agent[];
+  readonly checkouts?: readonly Checkout[];
+};
+
+const noOrchestrator: Maybe<agent.Agent> = { ok: false };
+
+export class Task {
+  readonly id: ID;
+  readonly workspace: workspace.Name;
+  readonly name: Name;
+  // タスクのブランチ名。まだ決まっていなければ空の値。
+  readonly branch: branch.Name;
+  // 表示名。付けていなければ空の値で、表示には displayName を使う。
+  readonly title: Title;
+  readonly dir: fspath.Abs;
+  readonly mode: Mode;
+  // オーケストレーター。ソロのタスクでは ok が false
+  // (Go はゼロ値の Agent。TS の agent.ID と agent.Name には空の値が無いので Maybe で持つ)。
+  readonly orchestrator: Maybe<agent.Agent>;
+  // エージェントだけを持つ(オーケストレーターは入れない)。
+  readonly agents: readonly agent.Agent[];
+  // 選んだリポごとの置き場所。ソロのタスクは持たない。
+  readonly checkouts: readonly Checkout[];
+
+  constructor(init: TaskInit) {
+    this.id = init.id;
+    this.workspace = init.workspace;
+    this.name = init.name;
+    this.branch = init.branch ?? branch.zeroName;
+    this.title = init.title ?? zeroTitle;
+    this.dir = init.dir;
+    this.mode = init.mode;
+    this.orchestrator = init.orchestrator ?? noOrchestrator;
+    this.agents = init.agents ?? [];
+    this.checkouts = init.checkouts ?? [];
+  }
+
+  // changes のフィールドを差し替えたコピーを返す。元の Task は変えない(Go の値レシーバでフィールドを書き換えて返すのに当たる)。
+  with(changes: Partial<TaskInit>): Task {
+    return new Task({
+      id: this.id,
+      workspace: this.workspace,
+      name: this.name,
+      branch: this.branch,
+      title: this.title,
+      dir: this.dir,
+      mode: this.mode,
+      orchestrator: this.orchestrator,
+      agents: this.agents,
+      checkouts: this.checkouts,
+      ...changes,
+    });
+  }
+
+  // 表示名を title にしたコピーを返す。zeroTitle なら「付けていない」に戻る。
+  rename(title: Title): Task {
+    return this.with({ title });
+  }
+
+  // 画面に出す名前を返す。表示名を付けていなければタスク名。
+  displayName(): string {
+    if (this.title.isZero()) {
+      return this.name.toString();
+    }
+    return this.title.toString();
+  }
+
+  isSolo(): boolean {
+    return isSolo(this.mode);
+  }
+  isOrchestrated(): boolean {
+    return isOrchestrated(this.mode);
+  }
+
+  // オーケストレーターのいるタスクなら、そのオーケストレーターを返す。
+  // (Go は IsOrchestrated() のときに Orchestrator を使う。TS ではここで両方を確かめる)
+  // Go では小文字(パッケージの中だけ)。branch.ts などから使うので公開している。
+  orchestratorIfAny(): Maybe<agent.Agent> {
+    return this.isOrchestrated() ? this.orchestrator : noOrchestrator;
+  }
+
+  // id がこのタスクのオーケストレーターかを返す。ソロのタスクには当たらない。
+  // Go では小文字(パッケージの中だけ)。branch.ts などから使うので公開している。
+  isOrchestrator(id: agent.ID): boolean {
+    const o = this.orchestratorIfAny();
+    return o.ok && o.value.id.equals(id);
+  }
+
+  // オーケストレーター(いれば先頭)とエージェントを返す。
+  members(): readonly agent.Agent[] {
+    const o = this.orchestratorIfAny();
+    if (!o.ok) {
+      return [...this.agents];
+    }
+    return [o.value, ...this.agents];
+  }
+
+  // agents の中の id の位置。無ければ -1。
+  // Go では小文字(パッケージの中だけ)。route.ts などから使うので公開している。
+  index(id: agent.ID): number {
+    return this.agents.findIndex((a) => a.id.equals(id));
+  }
+
+  // ID のエージェント(オーケストレーターを含む)を返す。なければ NotFoundError。
+  agent(id: agent.ID): agent.Agent {
+    const o = this.orchestratorIfAny();
+    if (o.ok && o.value.id.equals(id)) {
+      return o.value;
+    }
+    const a = this.agents[this.index(id)];
+    if (a === undefined) {
+      throw new NotFoundError(`agent ${id.toString()}`);
+    }
+    return a;
+  }
+
+  // 同じ ID のエージェント(オーケストレーターを含む)を置き換えたコピーを返す。元の Task は変えない。
+  replaceAgent(a: agent.Agent): Task {
+    if (this.isOrchestrator(a.id)) {
+      return this.with({ orchestrator: { ok: true, value: a } });
+    }
+    const i = this.index(a.id);
+    if (i < 0) {
+      throw new NotFoundError(`agent ${a.id.toString()}`);
+    }
+    return this.with({ agents: this.agents.with(i, a) });
+  }
+
+  // エージェントの worktree を agents の順に、続けてどのエージェントも使っていないチェックアウトを返す。
+  // オーケストレーターの作業場所(タスクのディレクトリ)は含めない。
+  worktrees(): readonly Worktree[] {
+    const ws: Worktree[] = this.agents.map((a) => ({
+      name: a.name,
+      dir: a.worktree,
+      repoDir: a.repoDir,
+      branch: a.branch,
+    }));
+    for (const c of this.checkouts) {
+      if (!this.inUse(c)) {
+        ws.push({ name: c.name, dir: c.worktree, repoDir: c.repoDir, branch: branch.zeroName });
+      }
+    }
+    return ws;
+  }
+
+  // clean でない worktree を worktrees の順に返す。
+  // d は worktree のディレクトリごとの状況で、キーは fspath.Abs の toString()(Go の map[fspath.Abs]Dirtiness)。
+  blockers(d: ReadonlyMap<string, Dirtiness>): readonly Blocker[] {
+    const blockers: Blocker[] = [];
+    for (const w of this.worktrees()) {
+      const dirt = d.get(w.dir.toString()) ?? zeroDirtiness;
+      if (!dirt.isClean()) {
+        blockers.push({ name: w.name, worktree: w.dir, dirtiness: dirt });
+      }
+    }
+    return blockers;
+  }
+
+  // blockers があれば ConflictError を投げる。d のキーは fspath.Abs の toString()。
+  requireClosable(d: ReadonlyMap<string, Dirtiness>): void {
+    const blockers = this.blockers(d);
+    const first = blockers[0];
+    if (first === undefined) return;
+    throw new ConflictError(
+      `未コミットか未 push の変更がある worktree が ${blockers.length} 個あります（最初: ${first.name.toString()}）`,
+    );
+  }
+
+  // 以下、本体は Go と同じ名前のファイルにある。
+
+  // branch.ts
+  resolveBranch(proposed: branch.Name): branch.Name {
+    return branchImpl.resolveBranch(this, proposed);
+  }
+  withBranch(b: branch.Name): Task {
+    return branchImpl.withBranch(this, b);
+  }
+  unbranched(id: agent.ID): agent.Agent {
+    return branchImpl.unbranched(this, id);
+  }
+  giveBranch(id: agent.ID, b: branch.Name): Task {
+    return branchImpl.giveBranch(this, id, b);
+  }
+  repoDirs(): readonly fspath.Abs[] {
+    return branchImpl.repoDirs(this);
+  }
+
+  // checkout.ts
+  planAdded(picks: readonly Pick[]): readonly Checkout[] {
+    return checkoutImpl.planAdded(this, picks);
+  }
+  findCheckout(ref: string): Checkout {
+    return checkoutImpl.findCheckout(this, ref);
+  }
+  // Go では小文字(パッケージの中だけ)。promote.ts から使うので公開している。
+  currentCheckouts(): readonly Checkout[] {
+    return checkoutImpl.currentCheckouts(this);
+  }
+  // Go では小文字(パッケージの中だけ)。spawn.ts から使うので公開している。
+  inUse(c: Checkout): boolean {
+    return checkoutImpl.inUse(this, c);
+  }
+
+  // promote.ts
+  requireSolo(): void {
+    promoteImpl.requireSolo(this);
+  }
+  promote(o: agent.Agent, added: readonly Checkout[]): Task {
+    return promoteImpl.promote(this, o, added);
+  }
+
+  // route.ts
+  requireOrchestrator(caller: agent.ID): void {
+    routeImpl.requireOrchestrator(this, caller);
+  }
+  recipient(from: agent.ID, to: agent.Name): agent.Agent {
+    return routeImpl.recipient(this, from, to);
+  }
+  userCopyTo(id: agent.ID): Maybe<agent.Agent> {
+    return routeImpl.userCopyTo(this, id);
+  }
+
+  // spawn.ts
+  planSpawn(c: Checkout, b: branch.Name): SpawnPlan {
+    return spawnImpl.planSpawn(this, c, b);
+  }
+  addAgent(a: agent.Agent): Task {
+    return spawnImpl.addAgent(this, a);
+  }
+}
+
+// タスクのディレクトリ <ws.dir>/tasks/<name.dirName()> を返す。
+export function dirFor(ws: workspace.Workspace, name: Name): fspath.Abs {
+  return ws.dir.join("tasks", name.dirName());
+}
+
+// エージェント 1 体のタスクを作る。
+export function createSolo(id: ID, ws: workspace.Workspace, name: Name, a: agent.Agent): Task {
+  return new Task({
+    id,
+    workspace: ws.name,
+    name,
+    branch: a.branch,
+    dir: dirFor(ws, name),
+    mode: modeSolo,
+    agents: [a],
+  });
+}
+
+// オーケストレーターと選んだリポの置き場所を持つタスクを作る。エージェントはまだいない。
+export function createOrchestrated(
+  id: ID,
+  ws: workspace.Workspace,
+  name: Name,
+  orchestrator: agent.Agent,
+  cs: readonly Checkout[],
+): Task {
+  return new Task({
+    id,
+    workspace: ws.name,
+    name,
+    dir: dirFor(ws, name),
+    mode: modeOrchestrated,
+    orchestrator: { ok: true, value: orchestrator },
+    agents: [],
+    checkouts: cs,
+  });
+}
+
+// worktree の未コミット・未 push の状況(git との間の生の値)。省いたものは Go のゼロ値。
+export class Dirtiness {
+  readonly uncommitted: readonly string[];
+  readonly unpushed: number;
+
+  constructor(init: { readonly uncommitted?: readonly string[]; readonly unpushed?: number }) {
+    this.uncommitted = init.uncommitted ?? [];
+    this.unpushed = init.unpushed ?? 0;
+  }
+
+  isClean(): boolean {
+    return this.uncommitted.length === 0 && this.unpushed === 0;
+  }
+}
+
+// Map に無い worktree の状況(Go の map を引いて無いときのゼロ値)。
+const zeroDirtiness = new Dirtiness({});
+
+// タスクを閉じる前に調べる作業場所。branch は誰も使っていないチェックアウトと、
+// まだブランチの無いエージェントでは空の値(detached)。
+export type Worktree = {
+  readonly name: agent.Name;
+  readonly dir: fspath.Abs;
+  readonly repoDir: fspath.Abs;
+  readonly branch: branch.Name;
+};
+
+// タスクを閉じるのを妨げる worktree。
+export type Blocker = {
+  readonly name: agent.Name;
+  readonly worktree: fspath.Abs;
+  readonly dirtiness: Dirtiness;
+};
