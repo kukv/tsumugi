@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import * as agent from "../../domain/agent/agent";
 import * as timeline from "../../domain/timeline/timeline";
+import { settle } from "../apptest/settle";
 import {
   deliver,
   events,
@@ -11,7 +12,6 @@ import {
   queued,
   saved,
   send,
-  settle,
   waitFor,
   waitStarts,
   waitStatus,

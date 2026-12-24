@@ -5,6 +5,7 @@
 import * as agent from "../../domain/agent/agent";
 import { NotFoundError } from "../../domain/errors";
 import * as timeline from "../../domain/timeline/timeline";
+import { errorText } from "../internal/errors";
 import type { Process } from "./cli";
 import type { Entry, Internals } from "./manager";
 
@@ -21,10 +22,6 @@ function recapText(recap: string): string {
     "\n" +
     "これには返事をせず、このあとに届くメッセージに答えてください。"
   );
-}
-
-function errText(e: unknown): string {
-  return e instanceof Error ? e.message : String(e);
 }
 
 // submit は ev を p に送る。セッションが始まるまでは、読まれずに終わったときに送り直せるよう控えておく。
@@ -62,7 +59,7 @@ export function restartLost(m: Internals, id: agent.ID, e: Entry): Promise<void>
     } catch (err) {
       // NotFoundError は、そのあいだにタスクが閉じられたとき
       if (err instanceof NotFoundError) return;
-      console.error("消えたセッションを始め直せません", { agent: id.toString(), err: errText(err) });
+      console.error("消えたセッションを始め直せません", { agent: id.toString(), err: errorText(err) });
     }
     const ev = new timeline.Event({
       kind: timeline.kindError,
@@ -72,7 +69,7 @@ export function restartLost(m: Internals, id: agent.ID, e: Entry): Promise<void>
     try {
       await m.record(id, e, ev);
     } catch (err) {
-      console.error("始め直せなかったことを保存できません", { agent: id.toString(), err: errText(err) });
+      console.error("始め直せなかったことを保存できません", { agent: id.toString(), err: errorText(err) });
     }
   });
 }
@@ -110,7 +107,7 @@ export async function requeueLost(m: Internals, id: agent.ID, e: Entry, signal?:
     try {
       await m.recordLocked(id, notice, signal);
     } catch (err) {
-      console.error("始め直したことを保存できません", { agent: id.toString(), err: errText(err) });
+      console.error("始め直したことを保存できません", { agent: id.toString(), err: errorText(err) });
     }
   });
 }

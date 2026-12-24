@@ -6,6 +6,7 @@ import * as task from "../../domain/task/task";
 import * as timeline from "../../domain/timeline/timeline";
 import * as workspace from "../../domain/workspace/workspace";
 import * as fspathtest from "../../fspathtest/fspathtest";
+import { settle } from "../apptest/settle";
 import * as tasktest from "../task/tasktest/fake";
 import * as attentiontest from "./attentiontest/fake";
 import { type Request, Watcher } from "./watcher";
@@ -137,12 +138,6 @@ function withdraw(e: Env, id: agent.ID, requestID: string): attentiontest.Call {
 
 function count(n: number): attentiontest.Call {
   return { method: "SetCount", count: n };
-}
-
-// settle はマイクロタスクを流し切る(Go の synctest.Wait に当たる)。
-// フェイクはどれもマイクロタスクで決まるので、マクロタスクを 1 つ待てば、止められていない仕事は全部進み終える。
-function settle(): Promise<void> {
-  return new Promise((r) => setImmediate(r));
 }
 
 // wantCalls は見張りがすることをし終えるのを待ち、最初からの呼び出しの全部を確かめる。

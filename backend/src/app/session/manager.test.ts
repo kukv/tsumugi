@@ -5,7 +5,10 @@ import * as task from "../../domain/task/task";
 import * as timeline from "../../domain/timeline/timeline";
 import * as workspace from "../../domain/workspace/workspace";
 import * as fspathtest from "../../fspathtest/fspathtest";
+import { settle } from "../apptest/settle";
+import type { Sessions } from "../orchestration/service";
 import type { Stopper } from "../task/service";
+import { QueuedError } from "./errors";
 import {
   askInput,
   cancelEvent,
@@ -25,7 +28,6 @@ import {
   queued,
   resolvedEvents,
   send,
-  settle,
   specEnv,
   turnEnd,
   waitCommands,
@@ -445,6 +447,9 @@ describe("TestStopAll", () => {
     // 止めたものに stop を呼んでもよい(task.Service.close が呼ぶ)。Manager は task の Stopper を満たす
     const stopper: Stopper = e.m;
     await stopper.stop(e.id);
+    // Manager は orchestration の Sessions も満たす
+    const sessions: Sessions = e.m;
+    expect(agent.isStopped(sessions.status(e.id))).toBe(true);
   });
 });
 
@@ -577,8 +582,12 @@ describe("Review Focus", () => {
     });
     p.emit(new timeline.Event({ kind: timeline.kindToolUse, at: now, toolUseID: "t1", toolName: "Read" }));
     await waitFor(e, "tool_use saved", async () => (await events(e)).length === 2);
-    // 動いているあいだに溜めた知らせ(起こさないので、まだ送っていない)
-    await e.m.enqueue(e.id, new timeline.Event({ kind: timeline.kindMessage, at: now, role: timeline.roleUser, from: timeline.fromApp, text: "知らせ" }));
+    // 動いているあいだに届けたが、送るのに失敗した知らせ(溜め置きに残る)
+    p.failSend(0, new Error("broken pipe"));
+    const err = await e.m
+      .deliver(e.id, new timeline.Event({ kind: timeline.kindMessage, at: now, role: timeline.roleUser, from: timeline.fromApp, text: "知らせ" }))
+      .catch((x: unknown) => x);
+    expect(err).toBeInstanceOf(QueuedError);
     p.close();
     await waitStatus(e, agent.statusStopped);
     expect((await queued(e)).map((ev) => ev.text)).toEqual(["知らせ"]);
@@ -718,5 +727,32 @@ describe("順番待ち", () => {
 
     const it = (await items).find((it) => timeline.isItemPermission(it.kind) && it.requestID === "r1");
     expect(it?.permission).toBe(timeline.permissionPending);
+  });
+
+  // ensureStarted は動いているプロセスを mu の中で見る。プロセスが終わり、exited が mu を持って許可確認の無効を
+  // 保存しているあいだに送っても、終わったプロセスを掴まず、exited が proc を外すのを待ってから起動し直す
+  test("終わったプロセスの片づけを待つあいだに送っても、終わったプロセスに送らず起動し直す", async () => {
+    const e = newEnv("");
+    await send(e, "push");
+    const p1 = e.cli.last();
+    p1.emit(permissionEvent("r1"));
+    await waitStatus(e, agent.statusWaiting);
+    // 送る側を、requeueLost を過ぎたあとの find で止める
+    const releaseFind = e.store.holdFind();
+    const sending = e.m.send(e.id, "again");
+    await waitFor(e, "find held", () => e.store.findsWaiting() === 1);
+    // exited を、mu を持ったまま無効の記録の保存で止める(まだ proc を外していない)
+    const releaseAppend = e.tl.holdAppend((ev) => timeline.isPermissionResolved(ev.kind));
+    p1.close();
+    await waitFor(e, "expiry held", () => e.tl.appendsWaiting() === 1);
+    releaseFind();
+    await settle();
+    releaseAppend();
+    await sending;
+
+    expect(e.cli.starts().length).toBe(2);
+    expect(p1.sent()).toEqual(["push"]);
+    expect(e.cli.last()).not.toBe(p1);
+    expect(e.cli.last().sent()).toEqual(["again"]);
   });
 });

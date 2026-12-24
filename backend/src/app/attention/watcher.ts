@@ -4,6 +4,7 @@ import type { Maybe } from "../../domain/maybe";
 import type * as task from "../../domain/task/task";
 import * as timeline from "../../domain/timeline/timeline";
 import type { Event, Publisher } from "../events";
+import { errorText } from "../internal/errors";
 
 // closeTimeoutMs は close が見張りの終わりを待つ上限の既定(Go の closeTimeout)。テストは Deps で短くする。
 export const closeTimeoutMs = 1000;
@@ -65,10 +66,6 @@ type Handled = {
 };
 
 const notNotified: Maybe<Request> = { ok: false };
-
-function message(e: unknown): string {
-  return e instanceof Error ? e.message : String(e);
-}
 
 // Watcher は Publisher として記録を受け、返事待ちの一覧を持つ。
 //
@@ -172,7 +169,7 @@ export class Watcher implements Publisher {
     const ac = new AbortController();
     this.cancel = ac;
     // Go の run は投げないが、Deps が思わぬところで投げても、捕まえ損ねた rejection を残さない
-    this.done = this.run(ac.signal).catch((e) => console.error("返事待ちの見張りが止まりました", { err: message(e) }));
+    this.done = this.run(ac.signal).catch((e) => console.error("返事待ちの見張りが止まりました", { err: errorText(e) }));
   }
 
   // close は見張りを止め、上限(Deps の closeTimeoutMs)まで終わるのを待つ。start の前でも、何度呼んでもよい。
@@ -217,7 +214,7 @@ export class Watcher implements Publisher {
       try {
         await this.d.badge.setCount(n);
       } catch (e) {
-        console.error("返事待ちの件数をバッジに出せません", { count: n, err: message(e) });
+        console.error("返事待ちの件数をバッジに出せません", { count: n, err: errorText(e) });
       }
       return true;
     }
@@ -229,7 +226,7 @@ export class Watcher implements Publisher {
         try {
           await this.d.notifier.withdraw(gone.notified.value);
         } catch (e) {
-          console.error("返事待ちの通知を消せません", { agent: gone.notified.value.agent.toString(), err: message(e) });
+          console.error("返事待ちの通知を消せません", { agent: gone.notified.value.agent.toString(), err: errorText(e) });
         }
       }
       return true;
@@ -255,7 +252,7 @@ export class Watcher implements Publisher {
     } catch (e) {
       console.error("返事待ちのエージェントのタスクが分からないので通知しません", {
         agent: a.agent.toString(),
-        err: message(e),
+        err: errorText(e),
       });
       return h;
     }
@@ -267,7 +264,7 @@ export class Watcher implements Publisher {
     try {
       await this.d.notifier.notify(n);
     } catch (e) {
-      console.error("返事待ちを通知できません", { agent: a.agent.toString(), err: message(e) });
+      console.error("返事待ちを通知できません", { agent: a.agent.toString(), err: errorText(e) });
     }
     return { ask: a, notified: { ok: true, value: n.request } };
   }

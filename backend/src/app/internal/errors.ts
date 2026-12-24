@@ -1,6 +1,7 @@
 // 失敗のあとの片づけで出たエラーを束ねる補助(Go の errors.Join に当たる)。app の中だけで使う。
 
-function messageOf(e: unknown): string {
+// errorText はエラーの文(Go の err.Error())。
+export function errorText(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
 
@@ -9,7 +10,7 @@ function messageOf(e: unknown): string {
 // errs は 1 つ以上渡す。
 export function joinErrors(errs: readonly unknown[]): unknown {
   if (errs.length === 1) return errs[0];
-  return new AggregateError(errs, errs.map(messageOf).join("\n"));
+  return new AggregateError(errs, errs.map(errorText).join("\n"));
 }
 
 // runAll は fns を順に全部動かし(途中で投げても残りを動かす)、投げたものがあれば joinErrors で束ねて投げる。

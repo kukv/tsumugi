@@ -12,13 +12,17 @@ export class QueuedError extends Error {
   }
 }
 
-// isQueued は e か、その cause をたどった先が QueuedError かを返す(Go の errors.Is(err, ErrQueued))。
-// cause が輪になっていても止まるよう、たどったものを覚える。
+// isQueued は e か、その cause と AggregateError.errors を深さ優先でたどった先が QueuedError かを返す
+// (Go の errors.Is(err, ErrQueued)。Go は errors.Join の中も見る)。
+// 輪になっていても止まるよう、たどったものを覚える。
 export function isQueued(e: unknown): boolean {
   const seen = new Set<unknown>();
-  for (let cur = e; cur instanceof Error && !seen.has(cur); cur = cur.cause) {
+  const walk = (cur: unknown): boolean => {
+    if (!(cur instanceof Error) || seen.has(cur)) return false;
     if (cur instanceof QueuedError) return true;
     seen.add(cur);
-  }
-  return false;
+    if (cur instanceof AggregateError && cur.errors.some(walk)) return true;
+    return walk(cur.cause);
+  };
+  return walk(e);
 }

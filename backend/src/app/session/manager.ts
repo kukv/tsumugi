@@ -7,6 +7,7 @@ import { compare } from "../../domain/strings";
 import type * as task from "../../domain/task/task";
 import * as timeline from "../../domain/timeline/timeline";
 import type { Publisher } from "../events";
+import { errorText } from "../internal/errors";
 import { Serial } from "../internal/serial";
 import type { Adapter, Process, StartOptions } from "./cli";
 import { QueuedError } from "./errors";
@@ -32,11 +33,6 @@ export type Deps = {
   readonly spec: SpecFunc;
   readonly now: () => Date;
 };
-
-// errText はログに残すエラーの文(Go の err.Error())。
-function errText(e: unknown): string {
-  return e instanceof Error ? e.message : String(e);
-}
 
 // Request は待っている許可確認の、返事に要る中身。
 type Request = {
@@ -256,10 +252,10 @@ export class Manager {
       e.unread = [];
       // エージェントは呼び出しより長く動くので、呼び出しの signal を引き継がない(Go の context.WithoutCancel)
       void this.pump(id, e, p, done.resolve).catch((err: unknown) =>
-        console.error("エージェントの記録を読めません", { agent: id.toString(), err: errText(err) }),
+        console.error("エージェントの記録を読めません", { agent: id.toString(), err: errorText(err) }),
       );
       void this.watchCommands(id, e, p).catch((err: unknown) =>
-        console.error("コマンドの一覧を保存できません", { agent: id.toString(), err: errText(err) }),
+        console.error("コマンドの一覧を保存できません", { agent: id.toString(), err: errorText(err) }),
       );
       return p;
     });
@@ -280,7 +276,7 @@ export class Manager {
     try {
       await this.deps.commands.saveLast(cmds.value);
     } catch (err) {
-      console.error("コマンドの一覧を保存できません", { agent: id.toString(), err: errText(err) });
+      console.error("コマンドの一覧を保存できません", { agent: id.toString(), err: errorText(err) });
     }
   }
 
@@ -293,7 +289,7 @@ export class Manager {
     try {
       last = await this.deps.commands.last(signal);
     } catch (err) {
-      console.warn("最後のコマンドの一覧を読めません", { agent: id.toString(), err: errText(err) });
+      console.warn("最後のコマンドの一覧を読めません", { agent: id.toString(), err: errorText(err) });
     }
     return command.usable(command.prefer(own, last));
   }
@@ -413,7 +409,7 @@ export class Manager {
       agents.map(([key, e]) =>
         e.op
           .run(() => e.stop())
-          .catch((err: unknown) => console.error("エージェントを止められません", { agent: key, err: errText(err) })),
+          .catch((err: unknown) => console.error("エージェントを止められません", { agent: key, err: errorText(err) })),
       ),
     );
   }
@@ -478,7 +474,7 @@ export class Manager {
       try {
         await this.deps.timeline.append(id, ev);
       } catch (err) {
-        console.error("エージェントの記録を保存できません", { agent: id.toString(), kind: ev.kind, err: errText(err) });
+        console.error("エージェントの記録を保存できません", { agent: id.toString(), kind: ev.kind, err: errorText(err) });
         return false;
       }
       // 発行より先に待ちを出し入れする。発行を受けて画面が timeline を取り直したとき、記録と待ちが食い違わないように。
@@ -497,7 +493,7 @@ export class Manager {
       try {
         await this.saveSession(id, ev.sessionID);
       } catch (err) {
-        console.error("セッション ID を保存できません", { agent: id.toString(), err: errText(err) });
+        console.error("セッション ID を保存できません", { agent: id.toString(), err: errorText(err) });
       }
     }
   }
@@ -530,7 +526,7 @@ export class Manager {
         try {
           await this.recordLocked(id, ev);
         } catch (err) {
-          console.error("許可確認の無効を保存できません", { agent: id.toString(), err: errText(err) });
+          console.error("許可確認の無効を保存できません", { agent: id.toString(), err: errorText(err) });
         }
       }
       e.proc = undefined;
@@ -539,7 +535,7 @@ export class Manager {
       if (e.lost) {
         // 溜め置きは op を持って触るので、pump の外でする(op を持ったまま pump の終わりを待つ stop と詰まらないように)
         void this.restartLost(id, e).catch((err: unknown) =>
-          console.error("消えたセッションを始め直せません", { agent: id.toString(), err: errText(err) }),
+          console.error("消えたセッションを始め直せません", { agent: id.toString(), err: errorText(err) }),
         );
       }
     });

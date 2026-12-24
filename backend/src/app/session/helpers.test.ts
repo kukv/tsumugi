@@ -257,9 +257,3 @@ export async function saved(e: Env): Promise<agent.Agent> {
   const tk = await e.store.findByAgent(e.id);
   return tk.agent(e.id);
 }
-
-// settle はマイクロタスクを流し切る(attention/watcher.test.ts の settle と同じ)。
-// フェイクはどれもマイクロタスクで決まるので、マクロタスクを 1 つ待てば、止められていない仕事は全部進み終える。
-export function settle(): Promise<void> {
-  return new Promise((r) => setImmediate(r));
-}

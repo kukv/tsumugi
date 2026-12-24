@@ -409,6 +409,7 @@ describe("wsTools から Manager へ", () => {
     const o = orchestratorOf(env.tk);
     const br = at(env.tk.agents, 0);
     env.cli.failStart(new Error("起動できません"));
+    const start = spyOn(env.cli, "start");
     const warn = spyOn(console, "warn").mockImplementation(() => {});
     try {
       const tools = wsTools(agent.roleOrchestrator, o.id, env.svc);
@@ -418,8 +419,17 @@ describe("wsTools から Manager へ", () => {
         "受け付けました。相手を起動できなかったので溜めてあり、次に起動したときに届きます。送り直さないでください。",
       );
       expect(await env.box.list(br.id)).toEqual([message("orchestrator", "", "直して")]);
+      // 起動を試みてから溜めたことを、Go の slog.Warn と同じ文とキーで残す
+      expect(start).toHaveBeenCalledTimes(1);
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn).toHaveBeenCalledWith("ws_msg の宛先を起動できず、溜めました", {
+        caller: o.id.toString(),
+        to: "br-cluster",
+        err: "受け付けて溜めてあります。次に起動したときに届きます: 起動できません",
+      });
     } finally {
       warn.mockRestore();
+      start.mockRestore();
     }
   });
 });

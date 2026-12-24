@@ -3,6 +3,7 @@ import * as agent from "../../domain/agent/agent";
 import * as branch from "../../domain/branch/branch";
 import { ConflictError, NotFoundError, ValidationError } from "../../domain/errors";
 import * as task from "../../domain/task/task";
+import type { Spawner } from "../orchestration/service";
 import {
   abs,
   at,
@@ -21,9 +22,7 @@ import {
   soloWorktree,
   spawn,
 } from "./helpers.test";
-import type { Spawner } from "../orchestration/service";
 import { FetchFailedError, NeedBaseError, Service } from "./service";
-
 
 // Go に無いテスト(T5 の orchestration が使う入口の形を確かめる)。
 describe("Spawner", () => {

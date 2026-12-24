@@ -5,6 +5,7 @@ import { ConflictError } from "../../domain/errors";
 import { trimSpace } from "../../domain/strings";
 import type * as task from "../../domain/task/task";
 import * as timeline from "../../domain/timeline/timeline";
+import { errorText } from "../internal/errors";
 import { isQueued } from "../session/errors";
 import { type Deps, members, userMessage } from "./service";
 import { membersText } from "./tools";
@@ -33,11 +34,6 @@ const noticeText =
   "このタスクにオーケストレーターが付きました。これからの指示はオーケストレーターから届きます。" +
   "報告と質問は `ws_msg`（宛先 `orchestrator`）で送ってください。今の作業は、そのまま続けてください。";
 
-// errText はログに残すエラーの文(Go の err.Error())。
-function errText(e: unknown): string {
-  return e instanceof Error ? e.message : String(e);
-}
-
 // HandoffError は、昇格のあとで what を渡せなかったこと。昇格は取り消さないので、オーケストレーターの会話で続けるよう伝える。
 // message はログ向けに原因までを含み、画面に出す文は userMessage()。
 // Go の errors.Is で ErrConflict と Cause のどちらにも一致するのは、ConflictError の子で cause に元のエラーを持つことで表す。
@@ -45,7 +41,7 @@ export class HandoffError extends ConflictError {
   readonly what: string;
 
   constructor(what: string, cause: unknown) {
-    super(`${handoffUserMessage(what)}: ${errText(cause)}`, { cause });
+    super(`${handoffUserMessage(what)}: ${errorText(cause)}`, { cause });
     this.what = what;
   }
 
@@ -72,15 +68,16 @@ function handoffUserMessage(what: string): string {
 export async function handoff(d: Deps, t: task.Task, firstMessage: string, signal?: AbortSignal): Promise<void> {
   // オーケストレーターは orchestratorIfAny を通して読む(ソロなら ok が false)
   const o = t.orchestratorIfAny();
-  const a = t.agents[0];
-  if (!o.ok || t.agents.length !== 1 || a === undefined) {
+  // 一覧の状態は、知らせで変わる前のものを載せる。知らせも一覧の状態で分ける(Go の ms[0].Status)
+  const ms = members(d, t);
+  const m = ms[0];
+  if (!o.ok || ms.length !== 1 || m === undefined) {
     throw new ConflictError(notPromoted);
   }
+  const a = m.agent;
   const hasFirst = trimSpace(firstMessage) !== "";
   const what = hasFirst ? "引き継ぎと最初の指示" : "引き継ぎ";
-  // 一覧の状態は、知らせで変わる前のものを載せる
-  const ms = members(d, t);
-  await notify(d, a, d.sessions.status(a.id), signal);
+  await notify(d, a, m.status, signal);
 
   let text: string;
   try {
@@ -109,7 +106,7 @@ async function notify(d: Deps, a: agent.Agent, st: agent.Status, signal?: AbortS
   try {
     await delivered(sent);
   } catch (e) {
-    console.error("昇格したことをエージェントに知らせられません", { agent: a.id.toString(), err: errText(e) });
+    console.error("昇格したことをエージェントに知らせられません", { agent: a.id.toString(), err: errorText(e) });
   }
 }
 

@@ -8,6 +8,7 @@ import { ValidationError } from "../../domain/errors";
 import { trimSpace } from "../../domain/strings";
 import type * as task from "../../domain/task/task";
 import * as timeline from "../../domain/timeline/timeline";
+import { errorText } from "../internal/errors";
 import { isQueued } from "../session/errors";
 import * as handoffImpl from "./handoff";
 import type { Member, SpawnInput, WsHandlers } from "./tools";
@@ -52,11 +53,6 @@ export type Deps = {
 const emptyInstruction = "最初の指示が空です。エージェントに渡す指示を書いてください";
 const emptyText = "本文が空です。送る文を書いてください";
 
-// errText はエラーの文(Go の err.Error())。
-function errText(e: unknown): string {
-  return e instanceof Error ? e.message : String(e);
-}
-
 export class Service implements WsHandlers {
   private readonly deps: Deps;
 
@@ -85,12 +81,12 @@ export class Service implements WsHandlers {
       // 業務上の分岐: 溜めてあるかどうかで、オーケストレーターにしてほしいことが変わる
       if (isQueued(e)) {
         throw new Error(
-          `エージェント ${a.name.toString()} を作りましたが、起動できませんでした。最初の指示は溜めてあり、次に起動したときに届きます。ws_spawn をやり直さないでください: ${errText(e)}`,
+          `エージェント ${a.name.toString()} を作りましたが、起動できませんでした。最初の指示は溜めてあり、次に起動したときに届きます。ws_spawn をやり直さないでください: ${errorText(e)}`,
           { cause: e },
         );
       }
       throw new Error(
-        `エージェント ${a.name.toString()} を作りましたが、最初の指示を届けられませんでした。ws_spawn はやり直さず、ws_msg で指示を送ってください: ${errText(e)}`,
+        `エージェント ${a.name.toString()} を作りましたが、最初の指示を届けられませんでした。ws_spawn はやり直さず、ws_msg で指示を送ってください: ${errorText(e)}`,
         { cause: e },
       );
     }
@@ -138,7 +134,7 @@ export class Service implements WsHandlers {
       console.error("オーケストレーターに利用者の発言を知らせられません", {
         agent: id.toString(),
         orchestrator: o.value.id.toString(),
-        err: errText(e),
+        err: errorText(e),
       });
     }
   }

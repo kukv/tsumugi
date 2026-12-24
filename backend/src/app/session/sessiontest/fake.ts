@@ -275,13 +275,37 @@ export class Process implements SessionProcess {
 export class AgentStore implements SessionAgentStore {
   private readonly watch: Watch;
   private readonly items: task.Task[];
+  private findGate: Promise<void> | undefined;
+  private findWaiting = 0;
 
   constructor(watch: Watch, ...ts: task.Task[]) {
     this.watch = watch;
     this.items = [...ts];
   }
 
+  // holdFind は以後の findByAgent を、返した関数が呼ばれるまで待たせる(順番待ちを確かめるテストのため。Go に無い)。
+  // 返す値は待ったあとに読む(待つあいだの書き込みが見える形)。
+  holdFind(): () => void {
+    const { promise, resolve } = Promise.withResolvers<void>();
+    this.findGate = promise;
+    return () => {
+      this.findGate = undefined;
+      resolve();
+    };
+  }
+
+  // findsWaiting は holdFind で待たされている findByAgent の数を返す。
+  findsWaiting(): number {
+    return this.findWaiting;
+  }
+
   async findByAgent(id: agent.ID): Promise<task.Task> {
+    if (this.findGate !== undefined) {
+      this.findWaiting++;
+      this.watch.notify();
+      await this.findGate;
+      this.findWaiting--;
+    }
     const t = this.items.find((it) => it.members().some((a) => a.id.equals(id)));
     if (t === undefined) throw new NotFoundError(`agent ${id.toString()}`);
     return t;
