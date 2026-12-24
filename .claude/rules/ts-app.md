@@ -42,9 +42,14 @@ paths: ["backend/src/app/**/*.ts"]
 - Go がロックを持ったまま待っていたところは `run` の中で待ち、ロックを外して待っていたところは `run` の外で待つ。Go のコメントにある「ロックの順序」を変えない。
 - ロックの順序: Go の「op を取ってから mu を取る」(`session.Manager` の「取る順は op → mu」)は `op.run(async () => { … await mu.run(async () => { … }) … })` と書く。違う `Serial` を入れ子にするのは、Go のコメントに書かれた順でだけよい。逆の順(`mu.run` の中で `op.run` を `await` する)は書かない。
 - 同じ `Serial` の `run` の中で、その `Serial` の `run` を `await` しない。外の仕事が終わるのを中の仕事が待ち、中の仕事を外の仕事が待つので、二度と決まらない(Go で同じロックを 2 回取るのと同じ)。例外も時間切れも出ず、黙って止まるだけなので、テストでも気付きにくい。
-- 「ロックを持って呼ぶ」補助(Go の `xxxLocked`、コメントに「op を持って呼ぶ」「e.mu を持って呼ぶ」とあるもの)は、自分では `run` を呼ばない。呼ぶ側の `run` の中で呼ばれる前提で書く。名前の `Locked` は残す(`recordLocked`・`setStatusLocked`)。
-- Go のロックの区間が待ちを含まない(メモリの上の状態を読む・書くだけ)なら、TS では `Serial` を使わず同期のまま書く。JS は `await` の無い区間に割り込めないので、それで守れる。Go で同期のメソッド(`Manager.Status` など)は TS でも同期のままにし、`Promise` を返す形にしない。
-- `run` の中から投げっぱなしにした仕事(`await` しないもの)は、同じ `Serial` の `run` を呼んでよい。外の `run` が終わってから動くだけで、待ち合わない。Go の「pump は mu だけを取り、op は取らない」はこの形で、pump は `op` の外で `mu.run` を呼ぶ。
+- 「ロックを持って呼ぶ」補助は、持っているのと同じ `Serial` の `run` を呼ばない。呼ぶ側の `run` の中で呼ばれる前提で書く。ほかのロックは、Go のコメントに書かれた順で自分で取る。
+  - 「op を持って呼ぶ」補助(`session.Manager` の `startAndFlush`(`advance` と `record` を通して)・`ensureStarted`・`resolve`・`stop`・`requeueLost`)は `op.run` を呼ばないが、中で `mu.run` を取る(Go も中で `e.mu.Lock()` を取る)。
+  - 「e.mu を持って呼ぶ」補助(`recordLocked`・`setStatusLocked`)は `mu.run` を呼ばない。名前の `Locked` は残す。
+- `Serial` を使わずに同期で書いてよいのは、そのロックのどの区間も待たない(どこでも `await` が要らない)ときだけ。`session.Manager` の `Manager.mu`(`entry` の引き当て・`StopAll` の写し取り・`isClosing`)はどれも待たないので、同期のまま書く。
+- そのロックに 1 つでも待つ区間があるなら、待たない区間も `run` を通す。同期の区間は割り込まれないが、同じロックを持って `await` している別の区間の途中に入り込める。例: `entry.mu` で、`handle` が `Timeline.append(turn_end)` を待っているあいだに、同期の `advance` が状態を working に進め、そのあと `handle` が idle で上書きする(Go では `handle` が mu を持っているので `advance` は待たされる)。`entry.mu` の区間のうち、状態を書くもの・状態を見て次にすることを決めるもの(`advance`・`isRetired`・`waiting`・`Retire` の `retired = true`・`Reinstate` など)は、待たなくても `mu.run` を通す。
+- 状態を読んで返すだけ(読んだ値で次にすることを決めない)のものは、同期のままでよい。最後に確定した値が見える。Go の `Manager.Status`(`currentStatus` は mu の中で `status` を読むだけ)は TS でも同期のメソッドにする。
+- `await` を挟んで持たれるロック(`run` の中で待つ区間のある `Serial`)を取るメソッドと、何かの終わりを待つメソッドは、Go で同期でも TS では `Promise` を返す。`Manager.Reinstate`(op を取る。op は起動と停止を挟んで持ち続けるので、空くのを待つ)と `Manager.StopAll`(全部の停止の終わりを待つ)は `Promise<void>` にする。そのため、これを呼ぶ境界の型も `Promise` を返す: Go の `task.Stopper.Reinstate(id)`(`internal/app/task/service.go`)は、TS の `Stopper` で `reinstate(id): Promise<void>` にする(T2 で定める)。
+- `run` の中から投げっぱなしにした仕事(`await` しないもの)は、同じ `Serial` の `run` を呼んでよい。外の `run` が終わってから動くだけで、待ち合わない。ただし、外の `run` があとでその仕事の終わりを待つなら、その仕事は外と同じ `Serial` を取らない。例: `stop` は op を持ったまま pump の終わり(`done`)を待つので、pump は op を取らず mu だけを取る(Go の「pump は mu だけを取り、op は取らない」)。`exited` が投げっぱなしにする `restartLost` は op を取るが、`stop` が待つのは pump の終わりだけなので詰まらない。
 - Go の `Lock` は空いていればその場で取れるが、`run` は空いていても `fn` を次のマイクロタスクで始める。`run` を呼んだ側の続きの同期の処理が、`fn` より先に動く。`run` の前後の同期の処理の順に頼らない。
 
 ### 投げっぱなしの Promise
