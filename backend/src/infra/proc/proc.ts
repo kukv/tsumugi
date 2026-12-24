@@ -1,7 +1,9 @@
-// 外のコマンド(git・gh・ghq・ログインシェル)を起動する(Go の os/exec に当たる)。infra はこれだけを通してコマンドを流す。
-import { spawn } from "node:child_process";
+// 外のコマンド(git・gh・ghq・ログインシェル・claude)を起動する(Go の os/exec に当たる)。infra はこれだけを通してコマンドを流す。
+import { type ChildProcess, spawn } from "node:child_process";
+import { EventEmitter } from "node:events";
 import { statSync } from "node:fs";
 import path from "node:path";
+import type { Readable, Writable } from "node:stream";
 import { quote } from "../../domain/errors";
 import * as fspath from "../../domain/fspath/fspath";
 import { toLower } from "../../domain/strings";
@@ -133,12 +135,33 @@ function mergeEnv(extra: Readonly<Record<string, string>>): Record<string, strin
   return { ...base, ...extra };
 }
 
-// Windows で cmd の実行ファイルを PATH(env のもの)から探し、絶対パスを返す(Go の exec.LookPath に当たる)。
-// 探すのは .exe だけで、.cmd と .bat は起動しない。作業ディレクトリは探さない(Go の ErrDot と同じく、
-// 利用者のリポの中に置かれた gh.exe などを起動しないため)。PATH の相対のディレクトリも見ない。
-// cmd に区切り(\ / :)があれば、探さずにそのまま使う。拡張子があれば .exe を足さない。
+// cmd の実行ファイルを PATH(env のもの)から探し、パスを返す(Go の exec.LookPath に当たる)。見つからなければ投げる。
+// 作業ディレクトリは探さない(Go の ErrDot と同じく、利用者のリポの中に置かれた gh などを起動しないため)。
+// PATH の空の項目と相対のディレクトリも見ない。cmd に区切りがあれば、探さずにそのまま使う。
 // 調べられない項目(ファイルを指す、権限が無い、名前に使えない文字があるなど)は、Go と同じく飛ばして次を見る。
-function lookPath(cmd: string, env: Readonly<Record<string, string>>): string {
+export function lookPath(cmd: string, env: Readonly<Record<string, string | undefined>> = process.env): string {
+  return process.platform === "win32" ? lookPathWindows(cmd, env) : lookPathPosix(cmd, env);
+}
+
+// POSIX では、PATH の上の、ディレクトリでなく実行の権限(どれかの x)が付いたファイルを探す(Go の findExecutable と同じ)。
+function lookPathPosix(cmd: string, env: Readonly<Record<string, string | undefined>>): string {
+  if (cmd.includes("/")) return cmd;
+  for (const dir of (env["PATH"] ?? "").split(":")) {
+    if (!path.posix.isAbsolute(dir)) continue;
+    const file = path.posix.join(dir, cmd);
+    try {
+      const st = statSync(file);
+      if (!st.isDirectory() && (st.mode & 0o111) !== 0) return file;
+    } catch {
+      // 次の項目を見る
+    }
+  }
+  throw new Error(`exec: ${quote(cmd)}: executable file not found in $PATH`);
+}
+
+// Windows では .exe だけを探し、.cmd と .bat は起動しない。区切りは \ / :。拡張子があれば .exe を足さない。
+// 環境変数の名前は大文字と小文字を区別しない。
+function lookPathWindows(cmd: string, env: Readonly<Record<string, string | undefined>>): string {
   if (/[\\/:]/.test(cmd)) return cmd;
   const name = path.win32.extname(cmd) === "" ? `${cmd}.exe` : cmd;
   const pathKey = Object.keys(env).find((k) => toLower(k) === "path");
@@ -153,6 +176,177 @@ function lookPath(cmd: string, env: Readonly<Record<string, string>>): string {
     }
   }
   throw new Error(`exec: ${quote(cmd)}: executable file not found in %PATH%`);
+}
+
+// 子が終わったあと、残った子孫に SIGTERM を送ってから SIGKILL を送るまでの猶予(Go の groupGrace)。
+const groupGrace = 1000;
+
+export type GroupOptions = {
+  // コマンドを流すディレクトリ。無ければこのプロセスの作業ディレクトリ。
+  readonly cwd?: string;
+  // 子の環境変数の全部(run と違い、このプロセスの環境変数に重ねない。Agent SDK の SpawnOptions.env と同じ)。
+  // 値が undefined の名前は渡さない。
+  readonly env: Readonly<Record<string, string | undefined>>;
+  // 取り消すと、子孫ごと SIGTERM で止める(Node の spawn の signal と同じ既定のシグナル)。
+  readonly signal?: AbortSignal;
+};
+
+type ExitListener = (code: number | null, signal: NodeJS.Signals | null) => void;
+type ErrorListener = (error: Error) => void;
+
+// spawnGroup で起動した、子孫ごと止められるプロセス。Agent SDK の SpawnedProcess を満たす形にしてある
+// (stdin・stdout・killed・exitCode・signalCode・kill・on/once/off の "exit" と "error")。
+// exit を知らせるのは、残った子孫を片づけたあと(Go の run が group.end のあとに exited を閉じるのと同じ)。
+// exitCode と signalCode も、exit を知らせるまでは null。
+export class GroupProcess {
+  readonly stdin: Writable;
+  readonly stdout: Readable;
+  readonly stderr: Readable;
+  readonly #child: ChildProcess;
+  readonly #events = new EventEmitter();
+  #killed = false;
+  #exitCode: number | null = null;
+  #signalCode: NodeJS.Signals | null = null;
+
+  constructor(child: ChildProcess, signal: AbortSignal | undefined) {
+    this.#child = child;
+    // stdio はすべて pipe で起動するので、どれも有る
+    this.stdin = child.stdin as Writable;
+    this.stdout = child.stdout as Readable;
+    this.stderr = child.stderr as Readable;
+    // 子が読まずに終わったときの EPIPE で落ちないようにする(使う側の listener にも届く)
+    this.stdin.on("error", () => {});
+
+    const onAbort = () => this.kill("SIGTERM");
+    child.on("error", (e) => {
+      if (this.#events.listenerCount("error") > 0) this.#events.emit("error", e);
+      else console.warn("子のプロセスのエラー", { err: message(e) });
+    });
+    child.on("exit", (code, sig) => {
+      signal?.removeEventListener("abort", onAbort);
+      void this.#end().then(() => {
+        this.#exitCode = code;
+        this.#signalCode = sig;
+        this.#events.emit("exit", code, sig);
+        // 子孫が出力を持ったままでも、waitDelay で親の側のパイプを閉じる(Go の cmd.WaitDelay)
+        const timer = setTimeout(() => {
+          this.stdout.destroy();
+          this.stderr.destroy();
+        }, waitDelay);
+        timer.unref();
+      });
+    });
+    if (signal?.aborted) onAbort();
+    else signal?.addEventListener("abort", onAbort, { once: true });
+  }
+
+  get pid(): number | undefined {
+    return this.#child.pid;
+  }
+
+  get killed(): boolean {
+    return this.#killed;
+  }
+
+  get exitCode(): number | null {
+    return this.#exitCode;
+  }
+
+  get signalCode(): NodeJS.Signals | null {
+    return this.#signalCode;
+  }
+
+  // 子と、その子孫をまとめて止める。送れたら true。起動していない・もう終わったときは false。
+  // POSIX はプロセスグループに sig を送る。Windows は sig に関わらず taskkill /T /F で木ごと止める
+  // (終わるのを待たずに true を返す。taskkill の失敗はログに残す)。
+  kill(sig: NodeJS.Signals = "SIGTERM"): boolean {
+    const pid = this.#child.pid;
+    if (pid === undefined || this.#child.exitCode !== null || this.#child.signalCode !== null) return false;
+    if (process.platform === "win32") {
+      run("taskkill", ["/T", "/F", "/PID", String(pid)]).then(
+        (r) => {
+          if (r.code !== 0) console.warn("taskkill で claude を止められません", { pid, err: r.stderr });
+        },
+        (e: unknown) => console.warn("taskkill を起動できません", { pid, err: message(e) }),
+      );
+    } else {
+      try {
+        process.kill(-pid, sig);
+      } catch {
+        return false;
+      }
+    }
+    this.#killed = true;
+    return true;
+  }
+
+  on(event: "exit", listener: ExitListener): this;
+  on(event: "error", listener: ErrorListener): this;
+  on(event: "exit" | "error", listener: ExitListener | ErrorListener): this {
+    this.#events.on(event, listener);
+    return this;
+  }
+
+  once(event: "exit", listener: ExitListener): this;
+  once(event: "error", listener: ErrorListener): this;
+  once(event: "exit" | "error", listener: ExitListener | ErrorListener): this {
+    this.#events.once(event, listener);
+    return this;
+  }
+
+  off(event: "exit", listener: ExitListener): this;
+  off(event: "error", listener: ErrorListener): this;
+  off(event: "exit" | "error", listener: ExitListener | ErrorListener): this {
+    this.#events.off(event, listener);
+    return this;
+  }
+
+  // 子が終わったあと、残った子孫を SIGTERM → 猶予 → SIGKILL の順で止める(Go の unixGroup.end)。
+  // 子の pid はもう回収済みだが、グループに誰か残っているあいだはグループの ID は使い回されない。
+  // Windows では何もしない(子が終わると木のつながりが切れ、taskkill /T で孫を辿れないため)。
+  async #end(): Promise<void> {
+    const pid = this.#child.pid;
+    if (process.platform === "win32" || pid === undefined) return;
+    if (!signalGroup(pid, "SIGTERM")) return;
+    const deadline = Date.now() + groupGrace;
+    while (Date.now() < deadline) {
+      if (!signalGroup(pid, 0)) return;
+      await new Promise((r) => setTimeout(r, 20));
+    }
+    signalGroup(pid, "SIGKILL");
+  }
+}
+
+// グループ pgid の全体に sig を送る。もう誰もいなければ(送れなければ) false。
+function signalGroup(pgid: number, sig: NodeJS.Signals | 0): boolean {
+  try {
+    process.kill(-pgid, sig);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// claude を、子孫(MCP サーバーや道具のコマンド)ごと止められるように起動する。stdin・stdout・stderr はパイプ。
+// POSIX は detached で起動して新しいプロセスグループの長にする(Go の Setpgid)。
+// Windows は Job Object を使わず、止めるときに taskkill /T /F で木ごと止める(アプリが落ちたときは孫が残りうる)。
+// Windows では PATH(env のもの)の上の .exe だけを探す(lookPath)。見つからなければ投げる。
+// 起動の失敗(無いコマンドなど)は "error" で知らせる。
+export function spawnGroup(cmd: string, args: readonly string[], opts: GroupOptions): GroupProcess {
+  const env: Record<string, string> = {};
+  for (const [k, v] of Object.entries(opts.env)) {
+    if (v !== undefined) env[k] = v;
+  }
+  const file = process.platform === "win32" ? lookPath(cmd, env) : cmd;
+  const child = spawn(file, args, {
+    cwd: opts.cwd,
+    env,
+    shell: false,
+    windowsHide: true,
+    detached: process.platform !== "win32",
+    stdio: ["pipe", "pipe", "pipe"],
+  });
+  return new GroupProcess(child, opts.signal);
 }
 
 // 以下は run を呼ぶ側(git・gh・ghq・ログインシェル)で共有する補助。

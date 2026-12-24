@@ -76,16 +76,16 @@ export function isPermissionExpired(s: PermissionStatus | ""): boolean {
   return s === permissionExpired;
 }
 
-// tsumugi の ws の道具の名前(プラグイン tsumugi の MCP サーバー ws が出す)。
+// tsumugi の ws の道具の名前(アプリの中で動く MCP サーバー tsumugi が出す)。
 
 // エージェントとオーケストレーターがメッセージを送る道具。
-export const toolWsMsg = "mcp__plugin_tsumugi_ws__ws_msg";
+export const toolWsMsg = "mcp__tsumugi__ws_msg";
 // 同じタスクのエージェントの一覧を見る道具。
-export const toolWsLs = "mcp__plugin_tsumugi_ws__ws_ls";
+export const toolWsLs = "mcp__tsumugi__ws_ls";
 // オーケストレーターがエージェントを作る道具。
-export const toolWsSpawn = "mcp__plugin_tsumugi_ws__ws_spawn";
+export const toolWsSpawn = "mcp__tsumugi__ws_spawn";
 // エージェントが担当の worktree にブランチを切る道具。
-export const toolWsBranch = "mcp__plugin_tsumugi_ws__ws_branch";
+export const toolWsBranch = "mcp__tsumugi__ws_branch";
 // 道具ではなく、オーケストレーターに届いたエージェントの文の行。
 export const toolReceived = "tsumugi:received";
 // 道具ではなく、昇格のときにアプリがオーケストレーターに渡した引き継ぎの行。
