@@ -231,8 +231,8 @@ export class Agent {
     return this.sessionID.isZero() ? { ok: false } : { ok: true, value: this.sessionID };
   }
 
-  // セッション ID を持つコピーを返す。元の値は変えない。
-  withSession(s: SessionID): Agent {
+  // changes のフィールドを差し替えたコピーを返す。元の Agent は変えない(Go の値レシーバでフィールドを書き換えて返すのに当たる)。
+  with(changes: Partial<AgentInit>): Agent {
     return new Agent({
       id: this.id,
       role: this.role,
@@ -242,8 +242,14 @@ export class Agent {
       worktree: this.worktree,
       branch: this.branch,
       base: this.base,
-      session: s,
+      session: this.sessionID,
+      ...changes,
     });
+  }
+
+  // セッション ID を持つコピーを返す。元の値は変えない。
+  withSession(s: SessionID): Agent {
+    return this.with({ session: s });
   }
 }
 

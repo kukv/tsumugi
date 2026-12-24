@@ -23,6 +23,38 @@ describe("TestAgentSession", () => {
   });
 });
 
+describe("Agent.with", () => {
+  test("渡したフィールドだけを差し替え、セッションとほかのフィールドは残す", () => {
+    const dir = fspath.newAbs(fspathtest.path("/r"));
+    const a = agent
+      .newAgent(
+        agent.newID(),
+        agent.newName("tsumugi"),
+        repo.newPath(fspathtest.path("/r")),
+        dir,
+        dir.join("wt"),
+        branch.zeroName,
+        branch.newName("main"),
+      )
+      .withSession(agent.newSessionID("abc"));
+    const b = a.with({ branch: branch.newName("fix") });
+    expect(b).toEqual(
+      new agent.Agent({
+        id: a.id,
+        role: a.role,
+        name: a.name,
+        repo: a.repo,
+        repoDir: a.repoDir,
+        worktree: a.worktree,
+        branch: branch.newName("fix"),
+        base: a.base,
+        session: agent.newSessionID("abc"),
+      }),
+    );
+    expect(a.branch.isZero()).toBe(true); // 元の Agent は書き換わらない
+  });
+});
+
 describe("TestAgentValidation", () => {
   test("AgentValidation", () => {
     expect(() => agent.newSessionID("")).toThrow(ValidationError);

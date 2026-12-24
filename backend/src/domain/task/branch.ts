@@ -1,5 +1,5 @@
 // タスクのブランチ(Go の internal/domain/task/branch.go に当たる)。Task のメソッドの本体。
-import * as agent from "../agent/agent";
+import type * as agent from "../agent/agent";
 import type * as branch from "../branch/branch";
 import { ConflictError, ValidationError } from "../errors";
 import type * as fspath from "../fspath/fspath";
@@ -45,19 +45,7 @@ export function unbranched(t: Task, id: agent.ID): agent.Agent {
 // ブランチの無いエージェント id に b を持たせ、タスクの名前もまだなら b に決めたコピーを返す。元の Task は変えない。
 // id がブランチを切れなければ unbranched のエラーを投げる。
 export function giveBranch(t: Task, id: agent.ID, b: branch.Name): Task {
-  const a = unbranched(t, id);
-  const s = a.session();
-  const given = new agent.Agent({
-    id: a.id,
-    role: a.role,
-    name: a.name,
-    repo: a.repo,
-    repoDir: a.repoDir,
-    worktree: a.worktree,
-    branch: b,
-    base: a.base,
-    session: s.ok ? s.value : agent.zeroSessionID,
-  });
+  const given = unbranched(t, id).with({ branch: b });
   return withBranch(t, b).replaceAgent(given);
 }
 
