@@ -7,6 +7,9 @@ import * as repo from "../../domain/repo/repo";
 import { run } from "../proc/proc";
 import { Scanner } from "./reposcan";
 
+// Git for Windows は node の devNull(\\.\nul)を読めないので、Go の os.DevNull と同じ NUL を使う。
+const nullFile = process.platform === "win32" ? "NUL" : devNull;
+
 // git を使うテストの時間の上限。Windows の CI では git の起動が遅い。
 const timeout = 30_000;
 
@@ -69,8 +72,8 @@ afterEach(() => {
 
 // newRoot はユーザーの git の設定を切り離して、実パスにした置き場所を作る。
 function newRoot(): string {
-  setenv("GIT_CONFIG_GLOBAL", devNull);
-  setenv("GIT_CONFIG_SYSTEM", devNull);
+  setenv("GIT_CONFIG_GLOBAL", nullFile);
+  setenv("GIT_CONFIG_SYSTEM", nullFile);
   setenv("GIT_CONFIG_NOSYSTEM", "1");
   setenv("GIT_AUTHOR_NAME", "t");
   setenv("GIT_AUTHOR_EMAIL", "t@example.com");

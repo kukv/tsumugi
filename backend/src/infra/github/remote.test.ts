@@ -6,6 +6,9 @@ import { run } from "../proc/proc";
 import { GitHub } from "./github";
 import { hasGit, rejection, setenv, setup, tempDir, timeout } from "./helpers.test";
 
+// Git for Windows は node の devNull(\\.\nul)を読めないので、Go の os.DevNull と同じ NUL を使う。
+const nullFile = process.platform === "win32" ? "NUL" : devNull;
+
 setup();
 
 const it = test.skipIf(!hasGit);
@@ -17,7 +20,7 @@ async function gitT(dir: string, ...args: string[]): Promise<void> {
 
 // repoWithOrigin は origin を url にした本体を作る。url が空なら origin を足さない。
 async function repoWithOrigin(url: string): Promise<fspath.Abs> {
-  setenv("GIT_CONFIG_GLOBAL", devNull);
+  setenv("GIT_CONFIG_GLOBAL", nullFile);
   setenv("GIT_CONFIG_NOSYSTEM", "1");
   const dir = tempDir();
   await gitT(dir, "init", "-q");

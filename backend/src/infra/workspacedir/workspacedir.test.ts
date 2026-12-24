@@ -5,12 +5,12 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
-  realpathSync,
   rmSync,
   statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
+import { realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { ConflictError } from "../../domain/errors";
@@ -144,7 +144,8 @@ describe("TestScanWorkspaces", () => {
     expect(got).toHaveLength(2);
     const byName = new Map(got.map((w) => [w.name.toString(), w]));
     const w = byName.get("work");
-    const realA = realpathSync(path.join(realGhq, "github.com", "o", "a"));
+    // 本体と同じ fs/promises の realpath で期待値を作る(Windows の Bun は RUNNER~1 のような 8.3 の名前をこちらでだけ展開する)。
+    const realA = await realpath(path.join(realGhq, "github.com", "o", "a"));
     const realB = path.join(path.dirname(realA), "b");
     expect(w?.repos.map(String)).toEqual([realA, realB]);
     expect(w?.dir.toString()).toBe(ws);
@@ -239,7 +240,7 @@ describe("TestScanSkipsUnreadableWorkspace", () => {
 
 describe("TestScanTakesLinksUnderAnyRepoRoot", () => {
   withLinks("ScanTakesLinksUnderAnyRepoRoot", async () => {
-    const base = realpathSync(tempDir());
+    const base = await realpath(tempDir());
     const rootA = path.join(base, "a");
     const rootB = path.join(base, "b");
     const outside = path.join(base, "outside");

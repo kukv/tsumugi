@@ -1,3 +1,4 @@
-# 誤検知。どちらも gh の環境変数の名前を含む文で、秘密の値ではない
+# 誤検知。どれも gh の環境変数の名前を含む文で、秘密の値ではない
 3547a0b4e25455b6a6361983985e993b940a39ee:internal/infra/github/github_test.go:generic-api-key:202
 9878232ddac76ac941761d896685c8887bf265cf:.gitleaksignore:generic-api-key:1
+6b0e3b1495ec01591966df3e92131748b877430b:backend/src/infra/github/github.test.ts:generic-api-key:219

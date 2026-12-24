@@ -1,5 +1,5 @@
 // アプリのログを書くファイルを開く(Go の internal/infra/logfile に当たる)。
-import { closeSync, mkdirSync, openSync, renameSync, statSync, writeSync } from "node:fs";
+import { closeSync, fstatSync, mkdirSync, openSync, renameSync, statSync, writeSync } from "node:fs";
 import type * as fspath from "../../domain/fspath/fspath";
 
 const name = "tsumugi.log";
@@ -44,11 +44,18 @@ export function open(dir: fspath.Abs): File {
       throw wrap("古いログを移せません", e);
     }
   }
+  let fd: number;
   try {
-    return new File(openSync(path, "a", 0o600));
+    fd = openSync(path, "a", 0o600);
   } catch (e) {
     throw wrap("ログを開けません", e);
   }
+  // Windows の Bun はディレクトリも "a" で開けてしまう(Go の os.OpenFile は失敗する)ので、ここで弾く。
+  if (fstatSync(fd).isDirectory()) {
+    closeSync(fd);
+    throw wrap("ログを開けません", new Error(`open ${path}: is a directory`));
+  }
+  return new File(fd);
 }
 
 function wrap(what: string, e: unknown): Error {

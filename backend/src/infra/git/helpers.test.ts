@@ -8,6 +8,9 @@ import * as fspath from "../../domain/fspath/fspath";
 import { trimSpace } from "../../domain/strings";
 import { run } from "../proc/proc";
 
+// Git for Windows は node の devNull(\\.\nul)を読めないので、Go の os.DevNull と同じ NUL を使う。
+const nullFile = process.platform === "win32" ? "NUL" : devNull;
+
 // git を使うテストの時間の上限。Windows の CI では git の起動が遅い。
 export const timeout = 30_000;
 
@@ -36,8 +39,8 @@ export function setup(): void {
 
 // isolate はユーザーの git の設定に左右されないようにする(利用者の設定のファイルは読みも書きもしない)。
 export function isolate(): void {
-  setenv("GIT_CONFIG_GLOBAL", devNull);
-  setenv("GIT_CONFIG_SYSTEM", devNull);
+  setenv("GIT_CONFIG_GLOBAL", nullFile);
+  setenv("GIT_CONFIG_SYSTEM", nullFile);
   setenv("GIT_CONFIG_NOSYSTEM", "1");
   setenv("GIT_AUTHOR_NAME", "t");
   setenv("GIT_AUTHOR_EMAIL", "t@example.com");
