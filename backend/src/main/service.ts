@@ -6,6 +6,7 @@
 // - Go に無い openUrl を足す(Go は画面が Wails の Browser.OpenURL を直に呼んでいた)。
 // - Electrobun に触れるもの(フォルダ選びのダイアログと、URL を開くこと)は Deps の関数で受ける(main/ で electrobun を import してよいのは electrobun.ts と index.ts だけ)。
 import type { Watcher } from "../app/attention/watcher";
+import { errorText } from "../app/internal/errors";
 import { HandoffError } from "../app/orchestration/handoff";
 import type { Service as OrchestrationService } from "../app/orchestration/service";
 import type { Service as OutcomeService } from "../app/outcome/service";
@@ -79,10 +80,6 @@ const noAgent = agent.parseID("00000000-0000-0000-0000-000000000000");
 
 // openUrl が開いてよい URL の種類。
 const openableProtocols = ["http:", "https:"];
-
-function errorText(e: unknown): string {
-  return e instanceof Error ? e.message : String(e);
-}
 
 export class Service {
   private readonly d: Deps;

@@ -15,7 +15,14 @@ export function createMessageHub(): {
   const emit =
     <K extends keyof Messages>(name: K) =>
     (payload: Messages[K]) => {
-      for (const listener of listeners.get(name) ?? []) (listener as (p: Messages[K]) => void)(payload);
+      // 1 つの購読者が投げても、残りの購読者には配る(投げたものはログに残す)
+      for (const listener of listeners.get(name) ?? []) {
+        try {
+          (listener as (p: Messages[K]) => void)(payload);
+        } catch (err) {
+          console.error("メッセージの購読者が投げました", { name, err });
+        }
+      }
     };
   return {
     // 型で 5 種類すべてを書かせる。足し忘れると tsc が落ちる

@@ -41,8 +41,8 @@ export function electrobunHost(): ElectrobunHost {
       win.activate();
     },
     send: <K extends keyof Messages>(name: K, payload: Messages[K]) => {
-      // 窓ができる前は投げる(送り出しがログに残して捨てる)
-      if (send === undefined) throw new Error("窓がまだありません");
+      // 窓ができる前と閉じたあとは投げる(送り出しがログに残して捨てる)
+      if (send === undefined) throw new Error("窓がありません");
       send(name, payload);
     },
     // ファイルは選ばせず、フォルダを 1 つだけ選ばせる。取り消したときの [] は service.ts が "" にする
@@ -56,6 +56,11 @@ export function electrobunHost(): ElectrobunHost {
       });
       w.on("blur", () => {
         focused = false;
+      });
+      // 閉じた窓へは送らない(閉じたあとの送り先は Electrobun まかせにせず、投げて送り出しのログに残す)
+      w.on("close", () => {
+        win = undefined;
+        send = undefined;
       });
       // 全画面かどうかが変わると大きさが変わるので、そのたびに画面へ知らせる
       w.on("resize", () => {

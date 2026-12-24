@@ -1,6 +1,7 @@
 // Electrobun の bun の側の要求の受け手(Go では Wails が Service のメソッドをそのまま画面に出していた)。
 // 受け手はどれも Service のメソッドを 1 つ呼び、結果の型(Result)で返す。
 // Electrobun は投げた例外の message しか運ばず、Error でない値が投げられると画面は時間切れまで待つので、受け手は投げない。
+import { errorText } from "../app/internal/errors";
 import type { ApiErrorBody, Result, TsumugiRPC } from "../rpc/schema";
 import type { Service } from "./service";
 
@@ -33,8 +34,14 @@ export function handlers(
       try {
         return { ok: true, value: await fn(params) };
       } catch (e) {
-        // marshal が reject しても(渡された変換が決まりを破っても)、画面には internal を返す
-        return { ok: false, error: await marshal(e).catch((): ApiErrorBody => internalError) };
+        // marshal が同期で投げても reject しても(渡された変換が決まりを破っても)、理由をログに残し、画面には internal を返す
+        const error = await Promise.resolve()
+          .then(() => marshal(e))
+          .catch((err: unknown): ApiErrorBody => {
+            console.error("予期しないエラー", { err: errorText(err) });
+            return internalError;
+          });
+        return { ok: false, error };
       }
     };
   const s = service;

@@ -1,4 +1,4 @@
-// 失敗のあとの片づけで出たエラーを束ねる補助(Go の errors.Join に当たる)。app の中だけで使う。
+// 失敗のあとの片づけで出たエラーを束ねる補助(Go の errors.Join に当たる)。app と main で使う。
 
 // errorText はエラーの文(Go の err.Error())。
 export function errorText(e: unknown): string {

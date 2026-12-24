@@ -3,7 +3,7 @@ import path from "node:path";
 import * as branch from "../domain/branch/branch";
 import * as workspace from "../domain/workspace/workspace";
 import * as fspathtest from "../fspathtest/fspathtest";
-import type { TsumugiRPC } from "../rpc/schema";
+import { maxRequestTime, type TsumugiRPC } from "../rpc/schema";
 import { wsTools } from "../app/orchestration/tools";
 import { errorMarshaler } from "./errors";
 import { newEnv, orchestratedTask, stopLive } from "./helpers.test";
@@ -120,6 +120,24 @@ describe("handlers", () => {
     });
   });
 
+  // 変換が同期で投げても(決まりを破っても)、受け手は reject せず internal を返し、理由をログに残す
+  test("変換そのものが同期で投げても internal を返す", async () => {
+    const e = newEnv([], [], []);
+    const h = handlers(e.s, () => {
+      throw new Error("変換が壊れた");
+    });
+    expect(await h.timeline({ agentId: "x" })).toEqual({
+      ok: false,
+      error: { code: "internal", message: "予期しないエラーが起きました" },
+    });
+    expect(logged).toHaveBeenCalledWith("予期しないエラー", { err: "変換が壊れた" });
+  });
+
+  // Electrobun の既定の上限は 1 秒で、ブランチの取得や push、フォルダ選びが切れるので、bun の側も上限を外す
+  test("要求の上限は無い", () => {
+    expect(maxRequestTime).toBe(Infinity);
+  });
+
   test("URL を開けなければ internal を返す", async () => {
     const e = newEnv([], [], []);
     const s = new Service({ ...e.deps, openExternal: () => false });
@@ -194,7 +212,10 @@ describe("終わり始めたあと", () => {
     const ws = wsTools(a.role, a.id, e.deps.orchestration).find((t) => t.name === "ws_msg");
     if (ws === undefined) throw new Error("ws_msg がありません");
     // 溜めただけ(QueuedError)なので、道具は受け付けたと答える。次に起動したときに届く
-    await ws.handle({ to: "orchestrator", text: "終わりました" });
+    expect(await ws.handle({ to: "orchestrator", text: "終わりました" })).toEqual({
+      text: "受け付けました。相手を起動できなかったので溜めてあり、次に起動したときに届きます。送り直さないでください。",
+      isError: false,
+    });
     expect(e.cli.starts()).toEqual([]);
   });
 

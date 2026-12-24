@@ -38,4 +38,23 @@ describe("createMessageHub", () => {
     expect(first).toHaveBeenCalledWith({ taskId: "t1" });
     expect(second).toHaveBeenCalledWith({ taskId: "t1" });
   });
+
+  it("購読者の 1 つが投げても、残りの購読者に配り、投げたものをログに残す", () => {
+    const hub = createMessageHub();
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    const broken = new Error("壊れた");
+    try {
+      hub.subscribe("taskChanged", () => {
+        throw broken;
+      });
+      const second = vi.fn();
+      hub.subscribe("taskChanged", second);
+
+      expect(() => hub.messages.taskChanged({ taskId: "t1" })).not.toThrow();
+      expect(second).toHaveBeenCalledWith({ taskId: "t1" });
+      expect(logged).toHaveBeenCalledWith("メッセージの購読者が投げました", { name: "taskChanged", err: broken });
+    } finally {
+      logged.mockRestore();
+    }
+  });
 });

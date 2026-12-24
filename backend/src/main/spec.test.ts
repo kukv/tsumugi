@@ -44,7 +44,7 @@ async function lsCaller(o: StartOptions, callers: string[]): Promise<string | un
 
 // Go は環境変数で WS_* と TSUMUGI_BIN を渡していた。TS では道具もガードもアプリの中で動くので、何も渡さない。
 const noWsEnv = (o: StartOptions): void => {
-  expect(o.env.filter((e) => e.startsWith("WS_") || e.startsWith("TSUMUGI_BIN="))).toEqual([]);
+  expect(o.env).toEqual([]);
 };
 
 describe("TestSpec", () => {
@@ -195,7 +195,7 @@ describe("TestSpecSoloWithoutBranch", () => {
 // 昇格したタスクの spec: オーケストレーターの許可に、ソロだったエージェントの worktree と足したリポが入り(重ならない)、
 // ソロだったエージェントは、オーケストレーターのいるタスクのエージェントとして起動し直せる。
 describe("TestSpecPromotedTask", () => {
-  test("SpecPromotedTask", () => {
+  test("SpecPromotedTask", async () => {
     const { tk: solo, a } = soloTask();
     const added: task.Checkout = {
       name: agent.newName("br-cluster"),
@@ -222,11 +222,18 @@ describe("TestSpecPromotedTask", () => {
 
     const first = tk.agents[0];
     if (first === undefined) throw new Error("エージェントがいません");
-    const ag = build(tk, first);
+    const callers: string[] = [];
+    const ag = build(tk, first, callers);
     expect(ag.cwd.equals(a.worktree)).toBe(true);
     // Go の WS_ROLE=agent の代わりに、エージェントの道具(ws_branch)とガードが渡ること
     expect(toolNames(ag)).toEqual(["ws_msg", "ws_ls", "ws_branch"]);
     expect(ag.guard.ok).toBe(true);
+    if (ag.guard.ok) {
+      expect(ag.guard.value.worktree.toString()).toBe(fspathtest.path("/ws/alpha/tasks/feature-login/tsumugi"));
+      expect(ag.guard.value.taskDir.toString()).toBe(fspathtest.path("/ws/alpha/tasks/feature-login"));
+    }
+    // 道具の呼び出し元は、ソロだったエージェントのまま
+    expect(await lsCaller(ag, callers)).toBe(a.id.toString());
     noWsEnv(ag);
     expect(ag.allowedTools).toEqual([]);
     // 昇格したタスクのエージェントには ws_msg を案内する
