@@ -1,0 +1,108 @@
+import { describe, expect, test } from "bun:test";
+import type { CanUseTool } from "@anthropic-ai/claude-agent-sdk";
+import type { StartOptions } from "../../../app/session/cli";
+import * as agent from "../../../domain/agent/agent";
+import { toLower } from "../../../domain/strings";
+import * as fspathtest from "../../../fspathtest/fspathtest";
+import { type SdkParts, sdkOptions } from "./options";
+
+function opts(): StartOptions {
+  return {
+    cwd: fspathtest.abs("/work/task/repo"),
+    systemPrompt: "あなたはエージェント",
+    model: "",
+    resume: agent.zeroSessionID,
+    pluginDir: fspathtest.abs("/app/claude-plugin"),
+    env: [],
+    permissionMode: "",
+    allowedTools: [],
+    disallowedTools: [],
+    guard: { ok: false },
+    tools: [],
+  };
+}
+
+const canUseTool: CanUseTool = async () => ({ behavior: "allow" });
+
+function parts(): SdkParts {
+  return { pathToClaudeCodeExecutable: "/bin/claude", canUseTool };
+}
+
+describe("TestArgsAgent", () => {
+  test("ArgsAgent", () => {
+    const got = sdkOptions(opts(), parts());
+    expect(got.cwd).toBe(fspathtest.path("/work/task/repo"));
+    expect(got.systemPrompt).toEqual({ type: "preset", preset: "claude_code", append: "あなたはエージェント", snapshot: false });
+    expect(got.plugins).toEqual([{ type: "local", path: fspathtest.path("/app/claude-plugin"), skipMcpDiscovery: true }]);
+    // Go の --permission-prompt-tool stdio は、canUseTool を渡すと SDK が付ける
+    expect(got.canUseTool).toBe(canUseTool);
+    expect(got.pathToClaudeCodeExecutable).toBe("/bin/claude");
+    // 許可モードは渡さない。settingSources も省き、claude -p と同じく全部の設定を読ませる
+    for (const key of ["permissionMode", "resume", "model", "allowedTools", "disallowedTools", "settingSources"]) {
+      expect(Object.hasOwn(got, key)).toBe(false);
+    }
+  });
+});
+
+describe("TestArgsResumeAndModel", () => {
+  test("ArgsResumeAndModel", () => {
+    const got = sdkOptions({ ...opts(), resume: agent.newSessionID("sess-1"), model: "haiku" }, parts());
+    expect(got.resume).toBe("sess-1");
+    expect(got.model).toBe("haiku");
+  });
+});
+
+describe("TestArgsWithRestrictions", () => {
+  test("ArgsWithRestrictions", () => {
+    const got = sdkOptions(
+      {
+        ...opts(),
+        resume: agent.newSessionID("sess-1"),
+        model: "haiku",
+        permissionMode: "default",
+        allowedTools: ["mcp__tsumugi__*", "Bash(git status*)"],
+        disallowedTools: ["Edit", "Write"],
+      },
+      parts(),
+    );
+    expect(got.permissionMode).toBe("default");
+    expect(got.allowedTools).toEqual(["mcp__tsumugi__*", "Bash(git status*)"]);
+    expect(got.disallowedTools).toEqual(["Edit", "Write"]);
+    expect(got.resume).toBe("sess-1");
+    expect(got.model).toBe("haiku");
+  });
+});
+
+describe("sdkOptions", () => {
+  test("env はこのプロセスの環境変数に足す", () => {
+    const got = sdkOptions({ ...opts(), env: ["WS_X=1", "PATH=/override", "B=a=b"] }, parts());
+    // Windows では名前の大文字と小文字を区別しないので、元の Path などは落ち、上書きの PATH だけが残る
+    const base = Object.fromEntries(
+      Object.entries(process.env).filter(([k]) => !(process.platform === "win32" && toLower(k) === "path")),
+    );
+    expect(got.env).toEqual({ ...base, WS_X: "1", PATH: "/override", B: "a=b" });
+  });
+
+  test("差し込む部品はそのまま入れる", () => {
+    const abortController = new AbortController();
+    const stderr = (_: string) => {};
+    const spawnClaudeCodeProcess = (() => {
+      throw new Error("起動しない");
+    }) as unknown as SdkParts["spawnClaudeCodeProcess"];
+    const hooks: SdkParts["hooks"] = { PreToolUse: [] };
+    const mcpServers: SdkParts["mcpServers"] = {};
+    const got = sdkOptions(opts(), { ...parts(), abortController, stderr, spawnClaudeCodeProcess, hooks, mcpServers });
+    expect(got.abortController).toBe(abortController);
+    expect(got.stderr).toBe(stderr);
+    expect(got.spawnClaudeCodeProcess).toBe(spawnClaudeCodeProcess);
+    expect(got.hooks).toBe(hooks);
+    expect(got.mcpServers).toBe(mcpServers);
+  });
+
+  test("指定の配列を書き換えても、組み立てた Options は変わらない", () => {
+    const allowedTools = ["Read"];
+    const got = sdkOptions({ ...opts(), allowedTools }, parts());
+    allowedTools.push("Edit");
+    expect(got.allowedTools).toEqual(["Read"]);
+  });
+});

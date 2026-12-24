@@ -325,12 +325,15 @@ describe("TestBuildKeepsUnreadableWsMsgAsWork", () => {
 
 describe("TestToolLabel", () => {
   const tests: [string, string][] = [
-    [timeline.toolWsSpawn, "エージェントを作る"],
-    [timeline.toolWsLs, "エージェントの一覧"],
-    [timeline.toolWsBranch, "ブランチを切る"],
-    [timeline.toolWsMsg, "メッセージを送る"],
+    // 道具の名前は in-process の MCP サーバー tsumugi のもの(定数でなく字面で確かめる)
+    ["mcp__tsumugi__ws_spawn", "エージェントを作る"],
+    ["mcp__tsumugi__ws_ls", "エージェントの一覧"],
+    ["mcp__tsumugi__ws_branch", "ブランチを切る"],
+    ["mcp__tsumugi__ws_msg", "メッセージを送る"],
     ["Bash", "Bash"],
     ["mcp__plugin_other_x__ws_spawn", "mcp__plugin_other_x__ws_spawn"],
+    // Go のプラグインの MCP サーバーの名前は、もう ws の道具ではない
+    ["mcp__plugin_tsumugi_ws__ws_msg", "mcp__plugin_tsumugi_ws__ws_msg"],
   ];
   for (const [name, want] of tests) {
     test(name, () => {

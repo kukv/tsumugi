@@ -1,0 +1,231 @@
+// CLI に依存しないガードの入口(Go の internal/hook/hook.go に当たる)。
+// 道具の名前と入力を guard.decide で判定する。実パスの解決と、worktree にまだブランチが無いかの判定はここで fs に触れて行う。
+// CLI ごとのフック(claude なら claude/hook.ts)は、これを呼んで拒否の形に直すだけにする。
+import { lstat, readFile, readlink, stat } from "node:fs/promises";
+import path from "node:path";
+import type { GuardScope } from "../../app/session/cli";
+import * as fspath from "../../domain/fspath/fspath";
+import * as guard from "../../domain/guard/guard";
+
+// 判定の結果。拒否のときだけ理由が入る。
+export type GuardVerdict = { readonly deny: true; readonly reason: string } | { readonly deny: false };
+
+const allow: GuardVerdict = { deny: false };
+
+const reasonNoWorktree = "tsumugi: 担当の worktree が分かりません。";
+// 入力が読めない(tool_input が object でない、パスやコマンドが文字列でない)とき。
+// Go は JSON を struct に読めなければ何もせず通していたが、ガードは安全の柵なので拒否に倒す。
+export const reasonUnreadable = "tsumugi: 道具の入力が読めません。";
+// 判定の途中で投げたとき(fs の失敗・取り消しなど)。
+export const reasonFailed = "tsumugi: 道具の呼び出しを確かめられませんでした。";
+
+// checkTool は、エージェントの道具の呼び出しを scope の外に出ないかで判定する。
+// input は CLI から届いた道具の入力(形は確かめていない)。cwd は CLI が道具を動かすディレクトリ(相対パスをつなぐのに使う)。
+// 何が起きても投げず、確かめられなければ拒否を返す(fail closed)。
+export async function checkTool(
+  scope: GuardScope,
+  toolName: string,
+  input: unknown,
+  cwd: string,
+  signal?: AbortSignal,
+): Promise<GuardVerdict> {
+  try {
+    signal?.throwIfAborted();
+    if (scope.worktree.isZero()) {
+      return { deny: true, reason: reasonNoWorktree };
+    }
+    if (toolName === "Agent") {
+      return checkAgent(input);
+    }
+    const fields = readFields(input);
+    if (!fields.ok) {
+      return { deny: true, reason: reasonUnreadable };
+    }
+    const { filePath, notebookPath, command } = fields;
+    const r: guard.Request = {
+      // Monitor は任意のシェルのコマンドを流すので、Bash と同じに判定する
+      tool: toolName === "Monitor" ? "Bash" : toolName,
+      path: filePath !== "" ? filePath : notebookPath,
+      command,
+      cwd,
+      detached: await detached(scope.worktree, signal),
+    };
+    const s: guard.Scope = { worktree: scope.worktree.toString(), taskDir: scope.taskDir.toString() };
+    const d = await decideAsync(r, s, signal);
+    return d.deny ? { deny: true, reason: d.reason } : allow;
+  } catch {
+    return { deny: true, reason: reasonFailed };
+  }
+}
+
+// checkAgent は Agent の呼び出しを判定する。isolation: "worktree" は CLI が自分で git worktree とブランチを作るので、
+// EnterWorktree と同じく拒否する。ほかの呼び出し(isolation が無い・"remote")は通す(子のエージェントの道具にもフックが掛かる)。
+// 入力が object でないときと、isolation が文字列でないときは読めないとする。
+function checkAgent(input: unknown): GuardVerdict {
+  if (typeof input !== "object" || input === null || Array.isArray(input)) {
+    return { deny: true, reason: reasonUnreadable };
+  }
+  const isolation = (input as Record<string, unknown>)["isolation"];
+  if (isolation === undefined) return allow;
+  if (typeof isolation !== "string") return { deny: true, reason: reasonUnreadable };
+  return isolation === "worktree" ? { deny: true, reason: guard.reasonBranch } : allow;
+}
+
+type Fields =
+  | { readonly ok: true; readonly filePath: string; readonly notebookPath: string; readonly command: string }
+  | { readonly ok: false };
+
+// 入力から、判定に使う項目を取り出す。無い項目は ""(Go の struct のゼロ値と同じ)。
+// 項目があるのに文字列でない(数・null・配列・object)ときと、入力が object でないときは読めないとする。
+// 文字列でない値を "" にそろえるだけだと、command が "" の Bash を decide が許してしまうため。
+function readFields(input: unknown): Fields {
+  if (typeof input !== "object" || input === null || Array.isArray(input)) {
+    return { ok: false };
+  }
+  const rec = input as Record<string, unknown>;
+  const out = { filePath: "", notebookPath: "", command: "" };
+  for (const [key, field] of [
+    ["file_path", "filePath"],
+    ["notebook_path", "notebookPath"],
+    ["command", "command"],
+  ] as const) {
+    const v = rec[key];
+    if (v === undefined) continue;
+    if (typeof v !== "string") return { ok: false };
+    out[field] = v;
+  }
+  return { ok: true, ...out };
+}
+
+// guard.decide の resolve は同期の関数なので、fs を同期で歩かないよう 2 回に分けて呼ぶ。
+// 1 回目は resolve に渡されたパスを集めるだけにし、それらを非同期で解いてから、2 回目で解いた結果を引く。
+// decide は純粋なので、2 回目も同じパスを求める。万一 1 回目に無かったパスを求められたら ""(拒否)を返す。
+async function decideAsync(r: guard.Request, s: guard.Scope, signal?: AbortSignal): Promise<guard.Decision> {
+  const wanted = new Set<string>();
+  guard.decide(r, s, (p) => {
+    wanted.add(p);
+    return p;
+  });
+  const resolved = new Map<string, string>();
+  for (const p of wanted) {
+    signal?.throwIfAborted();
+    resolved.set(p, await resolveRealPath(p));
+  }
+  return guard.decide(r, s, (p) => resolved.get(p) ?? "");
+}
+
+// detached は worktree にまだブランチが無いかを、git のファイルだけを見て返す。
+// フックはエージェントの道具の呼び出しごとに動くので、git を起動しない。
+// 読めないときは「ある」とみなし、止めない。
+export async function detached(worktree: fspath.Abs, signal?: AbortSignal): Promise<boolean> {
+  let dotGit: string;
+  try {
+    dotGit = await readFile(path.join(worktree.toString(), ".git"), { encoding: "utf8", signal });
+  } catch {
+    // 取り消しは false(通す)にせず投げる。checkTool が拒否にする
+    signal?.throwIfAborted();
+    return false;
+  }
+  const line = dotGit.replace(/[\r\n]+$/, "");
+  if (!line.startsWith("gitdir: ")) {
+    return false;
+  }
+  let gitDir = line.slice("gitdir: ".length);
+  if (!fspath.isAbs(gitDir)) {
+    gitDir = path.join(worktree.toString(), gitDir);
+  }
+  let head: string;
+  try {
+    head = await readFile(path.join(gitDir, "HEAD"), { encoding: "utf8", signal });
+  } catch {
+    signal?.throwIfAborted();
+    return false;
+  }
+  if (head.startsWith("ref: ")) {
+    return false;
+  }
+  // rebase・am・bisect の途中も HEAD はブランチを指さないが、作業の途中なので止めない
+  for (const name of ["rebase-merge", "rebase-apply", "BISECT_LOG"]) {
+    try {
+      await stat(path.join(gitDir, name));
+      return false;
+    } catch (e) {
+      // 無いこと以外の失敗(権限など)は、Go と同じく「ある」とみなす
+      if ((e as NodeJS.ErrnoException).code !== "ENOENT") return false;
+    }
+  }
+  return true;
+}
+
+// maxLinks はたどるシンボリックリンクの上限。リンクの輪で止まらなくならないようにする(OS の ELOOP と同じ程度)。
+const maxLinks = 40;
+
+// Go の filepath.VolumeName。POSIX は ""、Windows は C: や \\srv\share。
+function volumeName(p: string): string {
+  if (process.platform !== "win32") return "";
+  return path.win32.parse(p).root.replace(/[\\/]$/, "");
+}
+
+// resolveRealPath は p を先頭から 1 要素ずつたどり、シンボリックリンクを解いた実パスを返す。
+// .. はそこまでのリンクを解いてからたどる。リンクの先が無くても(切れたリンクでも)指す先のパスをたどり、
+// まだ無い要素は字面のままつなぐ。まだ無いファイルへの書き込みでも、リンク越しに worktree の外へ出ないかを見られる。
+// Windows ではボリューム(C: や \\srv\share)から始め、/ で区切った書き方も受ける。
+// リンクの先を読めないときと、たどるリンクが maxLinks を超えたときは、どの worktree とも一致しない "" を返す(拒否に倒す)。
+// (Go はジャンクションを ModeIrregular で見分けていた。node はジャンクションもシンボリックリンクとして返すので分けない)
+export async function resolveRealPath(p: string): Promise<string> {
+  if (!fspath.isAbs(p)) {
+    return path.normalize(p);
+  }
+  const sep = path.sep;
+  if (process.platform === "win32") p = p.replaceAll("/", sep);
+  const vol = volumeName(p);
+  let resolved = vol + sep;
+  let todo = p.slice(vol.length).split(sep);
+  let links = 0;
+  while (todo.length > 0) {
+    const elem = todo[0] ?? "";
+    todo = todo.slice(1);
+    if (elem === "" || elem === ".") continue;
+    if (elem === "..") {
+      resolved = path.dirname(resolved);
+      continue;
+    }
+    const next = path.join(resolved, elem);
+    let isLink = false;
+    try {
+      isLink = (await lstat(next)).isSymbolicLink();
+    } catch {
+      // 無い要素はそのままつなぐ
+    }
+    if (!isLink) {
+      resolved = next;
+      continue;
+    }
+    links++;
+    let target: string;
+    try {
+      target = await readlink(next);
+    } catch {
+      return "";
+    }
+    if (links > maxLinks) {
+      return "";
+    }
+    if (process.platform === "win32") target = target.replaceAll("/", sep);
+    const tvol = volumeName(target);
+    if (fspath.isAbs(target)) {
+      // 絶対のリンク先は、そのボリュームから始め直す
+      resolved = tvol + sep;
+      target = target.slice(tvol.length);
+    } else if (tvol !== "") {
+      // ドライブの相対(C:x)は分からない形なので、たどるのをやめて、worktree の外とみなされる形(C:x\...)で返す
+      return path.join(target, ...todo);
+    } else if (target.startsWith(sep)) {
+      // 根からの相対(\foo)は、今のボリュームの根から始め直す(filepath.EvalSymlinks と同じ)
+      resolved = volumeName(resolved) + sep;
+    }
+    // 相対のリンクはリンクのある場所(resolved)から解く
+    todo = [...target.split(sep), ...todo];
+  }
+  return resolved;
+}

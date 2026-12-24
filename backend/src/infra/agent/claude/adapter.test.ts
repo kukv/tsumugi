@@ -1,0 +1,346 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { chmodSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import type { SpawnOptions } from "@anthropic-ai/claude-agent-sdk";
+import type { Process, StartOptions, ToolSpec } from "../../../app/session/cli";
+import * as agent from "../../../domain/agent/agent";
+import * as command from "../../../domain/command/command";
+import { ConflictError } from "../../../domain/errors";
+import * as timeline from "../../../domain/timeline/timeline";
+import { cleanup as cleanupGuard, scope, tempDir as guardTempDir } from "../helpers.test";
+import { ClaudeAdapter, findGitBash, probeOptions, windowsOptions } from "./adapter";
+import { type FakeOptions, fakeSpawner } from "./fake.test";
+import { guardMatcher } from "./hook";
+import { drain, removeTemps, startOpts, tempDir, waitFor } from "./testutil.test";
+
+const onWindows = process.platform === "win32";
+const fakeBin = path.join(path.parse(process.cwd()).root, "tsumugi-fake", "claude");
+
+const procs: Process[] = [];
+afterEach(async () => {
+  for (const p of procs.splice(0)) await p.stop(1000);
+  removeTemps();
+  cleanupGuard();
+});
+
+// `--version` で out を書いて終わる偽の claude(テストを流している bun を shebang にしたスクリプト)。
+// Windows は .exe しか起動しないので、使うテストは Windows で飛ばす。
+function fakeClaude(out: string): string {
+  const p = path.join(tempDir(), "claude");
+  writeFileSync(p, `#!${process.execPath}\nconsole.log(${JSON.stringify(out)});\n`);
+  chmodSync(p, 0o755);
+  return p;
+}
+
+const conflict = (detail: string) => `いまの状態ではできません: ${detail}`;
+
+describe("TestWindowsOptions", () => {
+  test("WindowsOptions", () => {
+    const orig: StartOptions = { ...startOpts(), env: ["A=1"], disallowedTools: ["Edit"] };
+    const bash = String.raw`C:\Program Files\Git\bin\bash.exe`;
+    const got = windowsOptions(orig, bash);
+    expect(got.env).toEqual(["A=1", `CLAUDE_CODE_GIT_BASH_PATH=${bash}`, "CLAUDE_CODE_USE_POWERSHELL_TOOL=0"]);
+    expect(got.disallowedTools).toEqual(["Edit", "PowerShell"]);
+    // PowerShell を重ねない
+    expect(windowsOptions(got, bash).disallowedTools).toEqual(["Edit", "PowerShell"]);
+    // 元の指定は変えない
+    expect(orig.env).toEqual(["A=1"]);
+    expect(orig.disallowedTools).toEqual(["Edit"]);
+  });
+});
+
+describe("TestPrepareRefusesOldClaude", () => {
+  const refuse = (shown: string) =>
+    conflict(
+      `Claude Code の版が古いため、エージェントを起動しません(2.1.295 以降が要ります。今は ${shown})。claude update で更新してください。`,
+    );
+  const agentOpts = (): StartOptions => {
+    const wt = tempDir();
+    return { ...startOpts(wt), guard: { ok: true, value: scope(wt) } };
+  };
+
+  for (const [name, out, shown] of [
+    ["古い版", "2.1.294 (Claude Code)", "2.1.294"],
+    ["読めない版", "garbage", "分かりません"],
+  ] as const) {
+    test.skipIf(onWindows)(name, async () => {
+      const err = await new ClaudeAdapter(fakeClaude(out)).prepare(agentOpts()).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(ConflictError);
+      expect((err as Error).message).toBe(refuse(shown));
+    });
+  }
+
+  test("claude が無い", async () => {
+    const err = await new ClaudeAdapter(path.join(tempDir(), "claude-missing")).prepare(agentOpts()).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ConflictError);
+    expect((err as Error).message).toBe(refuse("分かりません"));
+  });
+});
+
+describe("TestPrepareSkipsChecksWithoutGuardProbe", () => {
+  test("エージェントでなければ版を確かめない", async () => {
+    // オーケストレーターにはガードの範囲が無く、版を確かめない(claude が無くても通る)
+    const a = new ClaudeAdapter(path.join(tempDir(), "claude-missing"));
+    const got = await a.prepare({ ...startOpts(), env: ["WS_ROLE=orchestrator"] });
+    expect(got.disallowedTools).not.toContain("EnterWorktree");
+  });
+});
+
+describe("エージェントの worktree の道具", () => {
+  test.skipIf(onWindows)("エージェントには EnterWorktree と ExitWorktree を禁じ、重ねない", async () => {
+    const wt = tempDir();
+    const a = new ClaudeAdapter(fakeClaude("2.1.358 (Claude Code)"));
+    const o: StartOptions = { ...startOpts(wt), disallowedTools: ["Edit"], guard: { ok: true, value: scope(wt) } };
+    const got = await a.prepare(o);
+    const want = ["Edit", "EnterWorktree", "ExitWorktree", ...(onWindows ? ["PowerShell"] : [])];
+    expect([...got.disallowedTools].sort()).toEqual(want.sort());
+    expect([...(await a.prepare(got)).disallowedTools].sort()).toEqual(want.sort());
+    expect(o.disallowedTools).toEqual(["Edit"]);
+  });
+});
+
+describe("TestFindGitBash", () => {
+  // 探し方は path.win32 の文字列の操作だけなので、どの OS でも流す
+  const programFiles = String.raw`C:\Program Files\Git\bin\bash.exe`;
+  const programX86 = String.raw`C:\Program Files (x86)\Git\bin\bash.exe`;
+  const custom = String.raw`D:\tools\git\bin\bash.exe`;
+  const fromPath = String.raw`D:\apps\git\bin\bash.exe`;
+  const rows: [name: string, env: string, git: string, exists: string[], want: string][] = [
+    ["環境変数", custom, String.raw`D:\apps\git\cmd\git.exe`, [custom, programFiles, fromPath], custom],
+    ["環境変数が git-bash.exe なら使わない", String.raw`D:\tools\git\git-bash.exe`, "", [String.raw`D:\tools\git\git-bash.exe`, programFiles], programFiles],
+    ["環境変数のファイルが無ければ使わない", custom, "", [programFiles], programFiles],
+    ["既定の場所", "", String.raw`D:\apps\git\cmd\git.exe`, [programFiles, programX86, fromPath], programFiles],
+    ["既定の 2 つ目", "", String.raw`D:\apps\git\cmd\git.exe`, [programX86, fromPath], programX86],
+    ["PATH の git", "", String.raw`D:\apps\git\cmd\git.exe`, [fromPath], fromPath],
+    ["PATH の git が mingw64 の下", "", String.raw`D:\apps\git\mingw64\bin\git.exe`, [fromPath], fromPath],
+    ["node_modules の下の git は使わない", "", String.raw`D:\w\node_modules\git\cmd\git.exe`, [String.raw`D:\w\node_modules\git\bin\bash.exe`], ""],
+    ["どこにも無い", "", String.raw`D:\apps\git\cmd\git.exe`, [], ""],
+    ["git も無い", "", "", [], ""],
+  ];
+  for (const [name, env, git, exists, want] of rows) {
+    test(name, () => {
+      const getenv = (k: string) => (k === "CLAUDE_CODE_GIT_BASH_PATH" ? env : "");
+      const lookPath = () => {
+        if (git === "") throw new Error("executable file not found in %PATH%");
+        return git;
+      };
+      const has = (p: string) => exists.some((e) => e.toLowerCase() === p.toLowerCase());
+      if (want === "") {
+        let err: unknown;
+        try {
+          findGitBash(getenv, lookPath, has);
+        } catch (e) {
+          err = e;
+        }
+        expect(err).toBeInstanceOf(ConflictError);
+        expect((err as Error).message).toBe(
+          conflict(
+            "Git Bash が見つからないため、エージェントを起動しません。Git for Windows を入れるか、環境変数 CLAUDE_CODE_GIT_BASH_PATH に bash.exe の場所を設定してください。",
+          ),
+        );
+        return;
+      }
+      expect(findGitBash(getenv, lookPath, has)).toBe(want);
+    });
+  }
+});
+
+// --- 起動の配線 ---
+
+async function startFake(fake: FakeOptions, o: StartOptions) {
+  const f = fakeSpawner(fake);
+  const p = await new ClaudeAdapter(fakeBin, f.spawn).start(o);
+  procs.push(p);
+  await waitFor(() => f.procs.length > 0, 5000);
+  const init = await f
+    .last()
+    .waitLine((l) => l["type"] === "control_request" && (l["request"] as { subtype?: unknown })["subtype"] === "initialize");
+  return { p, f, init: init["request"] as Record<string, unknown> };
+}
+
+const echoTool: ToolSpec = {
+  name: "ws_ls",
+  description: "一覧",
+  input: {},
+  handle: async () => ({ text: "ok", isError: false }),
+};
+
+// SDK が断ったあと、Windows の SDK は stdin を閉じてから 5 秒待って claude を SIGKILL で止める(POSIX はすぐ SIGTERM)。
+// bun の既定の 5 秒では足りないので、Windows では長く待つ。
+const refusedTimeout = onWindows ? 15_000 : 5_000;
+
+describe("ガードのフックと道具の配線", () => {
+  test("エージェント(範囲が有る)には PreToolUse のガードを onFailure: block で付ける", async () => {
+    const wt = guardTempDir();
+    const { init } = await startFake({}, { ...startOpts(wt), guard: { ok: true, value: scope(wt) } });
+    expect(init["hooks"]).toEqual({ PreToolUse: [{ matcher: guardMatcher, hookCallbackIds: ["hook_0"], onFailure: "block" }] });
+  });
+
+  test("再開するときも、エージェントには PreToolUse のガードを付ける", async () => {
+    const wt = guardTempDir();
+    const { init } = await startFake(
+      {},
+      { ...startOpts(wt), resume: agent.newSessionID("sess-1"), guard: { ok: true, value: scope(wt) } },
+    );
+    expect(init["hooks"]).toEqual({ PreToolUse: [{ matcher: guardMatcher, hookCallbackIds: ["hook_0"], onFailure: "block" }] });
+  });
+
+  test("ふつうの起動ではフックを止めない(disableAllHooks は一覧を取るときだけ)", async () => {
+    const wt = guardTempDir();
+    const { f, init } = await startFake({}, { ...startOpts(wt), guard: { ok: true, value: scope(wt) } });
+    const args = f.last().spawnOptions.args;
+    expect(args).not.toContain("--settings");
+    expect(args.join(" ")).not.toContain("disableAllHooks");
+    expect(JSON.stringify(init)).not.toContain("disableAllHooks");
+  });
+
+  test("SDK が initialize で断ると、その理由を error に 1 回だけ出して流れを閉じる", async () => {
+    // ガードを onFailure: block で付けたのに、CLI が応じない(古い claude など)。
+    // stdin が閉じても居座らせ、SDK の kill(SIGTERM)で終わらせる(シグナルで終わる場合)
+    const wt = guardTempDir();
+    const { p, f } = await startFake(
+      { initialize: { hook_on_failure_supported: false }, exitOnEof: false },
+      { ...startOpts(wt), guard: { ok: true, value: scope(wt) } },
+    );
+    const evs = await drain(p);
+    const errs = evs.filter((ev) => timeline.isError(ev.kind));
+    expect(errs.length).toBe(1);
+    expect(errs[0]?.text).toContain("does not honor onFailure");
+    // Windows の SDK は SIGTERM を送らず、5 秒待ってから SIGKILL で止める
+    expect(f.last().signalCode).toBe(onWindows ? "SIGKILL" : "SIGTERM");
+  }, refusedTimeout);
+
+  test("SDK が断ったあと、SIGTERM を受けた claude が 143 で終わっても、理由を error に出す", async () => {
+    const wt = guardTempDir();
+    const { p, f } = await startFake(
+      { initialize: { hook_on_failure_supported: false }, exitOnEof: false, exitCodeOnKill: 143 },
+      { ...startOpts(wt), guard: { ok: true, value: scope(wt) } },
+    );
+    const evs = await drain(p);
+    const errs = evs.filter((ev) => timeline.isError(ev.kind));
+    expect(errs.length).toBe(1);
+    expect(errs[0]?.text).toContain("does not honor onFailure");
+    expect(f.last().exitCode).toBe(143);
+  }, refusedTimeout);
+
+  test("prepare を通らずに start しても、エージェントには EnterWorktree と ExitWorktree を禁じる", async () => {
+    const wt = guardTempDir();
+    const o: StartOptions = { ...startOpts(wt), disallowedTools: ["Edit"], guard: { ok: true, value: scope(wt) } };
+    const { f } = await startFake({}, o);
+    const args = f.last().spawnOptions.args;
+    // SDK は --disallowedTools=<, でつないだ名前> の形で渡す
+    const arg = args.find((a) => a.startsWith("--disallowedTools="));
+    expect(arg?.slice("--disallowedTools=".length).split(",")).toEqual(["Edit", "EnterWorktree", "ExitWorktree"]);
+    expect(o.disallowedTools).toEqual(["Edit"]);
+  });
+
+  test("オーケストレーター(範囲が無い)にはフックを付けない", async () => {
+    const { init } = await startFake({}, startOpts());
+    expect((init["hooks"] as Record<string, unknown> | undefined)?.["PreToolUse"]).toBeUndefined();
+  });
+
+  test("道具があれば in-process の MCP サーバー tsumugi を渡し、無ければ渡さない", async () => {
+    const withTools = await startFake({}, { ...startOpts(), tools: [echoTool] });
+    expect(withTools.init["sdkMcpServers"]).toEqual(["tsumugi"]);
+    const without = await startFake({}, startOpts());
+    expect(without.init["sdkMcpServers"]).toBeUndefined();
+  });
+
+  test("CLI から MCP サーバー tsumugi の道具の一覧を引ける(CLI からは mcp__tsumugi__ws_ls に見える)", async () => {
+    const { f } = await startFake({}, { ...startOpts(), tools: [echoTool] });
+    const fp = f.last();
+    await fp.mcpMessage("tsumugi", {
+      jsonrpc: "2.0",
+      id: 1,
+      method: "initialize",
+      params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "fake", version: "0" } },
+    });
+    const list = await fp.mcpMessage("tsumugi", { jsonrpc: "2.0", id: 2, method: "tools/list" });
+    expect((list["result"] as { tools: { name: string }[] }).tools.map((t) => t.name)).toEqual(["ws_ls"]);
+  });
+
+  test.skipIf(onWindows)("env は名前を重ねずに、このプロセスの環境変数に足す", async () => {
+    const { f } = await startFake({}, { ...startOpts(), env: ["TSUMUGI_FAKE=env-ok", "PATH=/tsumugi/bin"] });
+    const env = f.last().spawnOptions.env;
+    expect(env["TSUMUGI_FAKE"]).toBe("env-ok");
+    expect(env["PATH"]).toBe("/tsumugi/bin");
+    expect(env["HOME"]).toBe(process.env["HOME"]);
+  });
+});
+
+// --- 一覧を取るためだけの起動(Go の probe_unix_test.go) ---
+
+describe("TestProbeArgs", () => {
+  test("ProbeArgs", () => {
+    const o = startOpts();
+    const spawn = () => {
+      throw new Error("起動しない");
+    };
+    const got = probeOptions(o, { pathToClaudeCodeExecutable: fakeBin, spawnClaudeCodeProcess: spawn });
+    expect(got.cwd).toBe(o.cwd.toString());
+    expect(got.settings).toEqual({ disableAllHooks: true });
+    expect(got.strictMcpConfig).toBe(true);
+    expect(got.persistSession).toBe(false);
+    expect(got.plugins).toEqual([{ type: "local", path: o.pluginDir.toString(), skipMcpDiscovery: true }]);
+    expect(got.env?.["ENABLE_CLAUDEAI_MCP_SERVERS"]).toBe("false");
+    expect(got.pathToClaudeCodeExecutable).toBe(fakeBin);
+    expect(got.spawnClaudeCodeProcess).toBe(spawn);
+    // フックも道具も許可確認も付けない
+    for (const key of ["hooks", "mcpServers", "canUseTool", "resume", "permissionMode"]) {
+      expect(Object.hasOwn(got, key)).toBe(false);
+    }
+  });
+});
+
+describe("TestProbeCommands", () => {
+  test("ProbeCommands", async () => {
+    const f = fakeSpawner();
+    const got = await new ClaudeAdapter(fakeBin, f.spawn).commands(startOpts());
+    expect(got).toEqual({
+      ok: true,
+      value: [
+        new command.Command({
+          name: "compact",
+          description: "Clear conversation history but keep a summary in context",
+          argumentHint: "<optional custom summarization instructions>",
+        }),
+        new command.Command({ name: "review-skill", description: "Review the current change", argumentHint: "" }),
+        new command.Command({ name: "tsumugi:agent-rules", description: "エージェントの進め方", argumentHint: "" }),
+      ],
+    });
+    const so: SpawnOptions = f.last().spawnOptions;
+    expect(so.env["ENABLE_CLAUDEAI_MCP_SERVERS"]).toBe("false");
+    expect(so.args).toContain("--no-session-persistence");
+    expect(so.args).toContain("--strict-mcp-config");
+    expect(so.args).toContain("--settings");
+    // 取ったあとは止める(stdin を閉じれば偽のプロセスは終わる)
+    expect(await waitFor(() => f.last().exitCode !== null, 5000)).toBe(true);
+  });
+});
+
+describe("TestProbeCommandsFailsWithoutResponse", () => {
+  test("ProbeCommandsFailsWithoutResponse", async () => {
+    const f = fakeSpawner({ answerInitialize: false });
+    const spawn = (o: SpawnOptions) => {
+      const p = f.spawn(o);
+      setTimeout(() => p.exit(0), 20);
+      return p;
+    };
+    expect(await new ClaudeAdapter(fakeBin, spawn).commands(startOpts())).toEqual({ ok: false });
+  });
+});
+
+describe("TestProbeCommandsStopsAtDeadline", () => {
+  test("ProbeCommandsStopsAtDeadline", async () => {
+    // 返事をせずに居座る CLI
+    const f = fakeSpawner({ answerInitialize: false, exitOnEof: false });
+    const start = Date.now();
+    const signal = AbortSignal.timeout(200);
+    const err = await new ClaudeAdapter(fakeBin, f.spawn).commands(startOpts(), signal).catch((e: unknown) => e);
+    // 呼び出し元の取り消しは包まずに signal.reason で投げる
+    expect(err).toBe(signal.reason);
+    expect(Date.now() - start).toBeLessThan(5000);
+    // 居座った CLI は止める
+    expect(f.last().killed).toBe(true);
+  });
+});
