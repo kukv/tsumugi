@@ -21,7 +21,9 @@ export function sdkOptions(opts: StartOptions, parts: SdkParts): Options {
     ...parts,
     cwd: opts.cwd.toString(),
     systemPrompt: { type: "preset", preset: "claude_code", append: opts.systemPrompt, snapshot: false },
-    plugins: [{ type: "local", path: opts.pluginDir.toString() }],
+    // プラグインの .mcp.json は読ませない(道具はアプリの中の MCP サーバー。Go 版の置き場所に残った .mcp.json が
+    // 古い tsumugi mcp を起動しないように)
+    plugins: [{ type: "local", path: opts.pluginDir.toString(), skipMcpDiscovery: true }],
     env: mergeEnv(envOf(opts.env)),
   };
   if (!opts.resume.isZero()) o.resume = opts.resume.toString();

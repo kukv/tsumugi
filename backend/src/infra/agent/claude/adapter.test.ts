@@ -265,7 +265,7 @@ describe("TestProbeArgs", () => {
     expect(got.settings).toEqual({ disableAllHooks: true });
     expect(got.strictMcpConfig).toBe(true);
     expect(got.persistSession).toBe(false);
-    expect(got.plugins).toEqual([{ type: "local", path: o.pluginDir.toString() }]);
+    expect(got.plugins).toEqual([{ type: "local", path: o.pluginDir.toString(), skipMcpDiscovery: true }]);
     expect(got.env?.["ENABLE_CLAUDEAI_MCP_SERVERS"]).toBe("false");
     expect(got.pathToClaudeCodeExecutable).toBe(fakeBin);
     expect(got.spawnClaudeCodeProcess).toBe(spawn);

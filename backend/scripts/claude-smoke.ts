@@ -1,0 +1,320 @@
+// 利用者の claude を ClaudeAdapter で動かし、実機でつながりを確かめる(既定のテストでは流さない)。
+// 利用者の利用枠を少し使う(モデルは haiku)。流すときは利用者に断ってから:
+//   cd backend && hutch run scripts/claude-smoke.ts
+// 一時ディレクトリに git のリポと worktree とプラグインを作り、終わったら消す。利用者の ~/.claude と dotfiles には書かない
+// (claude にはセッションを残させない。--no-session-persistence)。
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import type { Member, WsHandlers } from "../src/app/orchestration/tools";
+import { wsTools } from "../src/app/orchestration/tools";
+import { type StartOptions, wsToolsPattern } from "../src/app/session/cli";
+import * as agent from "../src/domain/agent/agent";
+import * as fspath from "../src/domain/fspath/fspath";
+import * as timeline from "../src/domain/timeline/timeline";
+import { ClaudeAdapter } from "../src/infra/agent/claude/adapter";
+import { checkVersion } from "../src/infra/agent/claude/version";
+import { install } from "../src/infra/plugin/plugin";
+import { lookPath, message, withTimeout } from "../src/infra/proc/proc";
+import { cleanEnv, git, gitRepo, realTempDir, removeTemps, Session, Tee, teeSpawner } from "./claude-common";
+
+// 1 つの段の上限。
+const stepTimeout = 3 * 60_000;
+// 止めるときに claude が自分で終わるのを待つ上限。
+const stopTimeout = 5000;
+const model = "haiku";
+// ガードの拒否の文の頭(domain/guard と infra/agent/guard の reason は全部これで始まる)。
+const guardMark = "tsumugi: ";
+
+type Verdict = "PASS" | "FAIL" | "SKIP" | "INCONCLUSIVE";
+type Result = { verdict: Verdict; note: string };
+
+const results: { name: string; verdict: Verdict; note: string }[] = [];
+const exitCodes: { name: string; code: number | null | undefined }[] = [];
+
+// step は fn を時間の上限つきで流し、結果を出す。投げたら FAIL。
+async function step(name: string, fn: (signal: AbortSignal) => Promise<Result>): Promise<void> {
+  console.log(`\n=== ${name}`);
+  const signal = withTimeout(undefined, stepTimeout);
+  let r: Result;
+  try {
+    r = await fn(signal);
+  } catch (e) {
+    r = { verdict: "FAIL", note: signal.aborted ? `時間切れ(${stepTimeout / 1000} 秒)` : message(e) };
+  }
+  console.log(`${r.verdict}: ${name}${r.note === "" ? "" : ` — ${r.note}`}`);
+  results.push({ name, ...r });
+}
+
+// withSession は claude を起動して fn に渡し、終わったら止める。
+async function withSession<T>(
+  name: string,
+  bin: string,
+  opts: StartOptions,
+  signal: AbortSignal,
+  fn: (s: Session, tee: Tee, prepared: StartOptions) => Promise<T>,
+): Promise<T> {
+  const tee = new Tee();
+  const adapter = new ClaudeAdapter(bin, teeSpawner(tee));
+  const prepared = await adapter.prepare(opts, signal);
+  const p = await adapter.start(prepared, signal);
+  try {
+    return await fn(new Session(p), tee, prepared);
+  } finally {
+    await p.stop(stopTimeout);
+    exitCodes.push({ name, code: tee.exitCode });
+  }
+}
+
+// initTools は stdout の system/init の行の、使える道具の名前。
+function initTools(tee: Tee): string[] {
+  const init = tee.stdoutLines().find((l) => l["type"] === "system" && l["subtype"] === "init");
+  const tools = init?.["tools"];
+  return Array.isArray(tools) ? tools.filter((t): t is string => typeof t === "string") : [];
+}
+
+function toolUses(evs: readonly timeline.Event[], name: string): timeline.Event[] {
+  return evs.filter((e) => timeline.isToolUse(e.kind) && e.toolName === name);
+}
+
+// guardDenied は toolName の呼び出しが、ガードの文で失敗したか。
+function guardDenied(evs: readonly timeline.Event[], toolName: string): boolean {
+  const ids = new Set(toolUses(evs, toolName).map((e) => e.toolUseID));
+  return evs.some((e) => timeline.isToolResult(e.kind) && ids.has(e.toolUseID) && e.isError && e.output.includes(guardMark));
+}
+
+function denyAll(): { allow: boolean } {
+  return { allow: false };
+}
+
+async function main(): Promise<void> {
+  cleanEnv();
+  const bin = lookPath("claude");
+  console.log(`claude: ${bin}`);
+
+  const base = realTempDir("tsumugi-smoke-");
+  const repoDir = path.join(base, "repo");
+  const taskDir = path.join(base, "task");
+  const wt = path.join(taskDir, "wt");
+  const outside = path.join(base, "outside");
+  for (const d of [repoDir, taskDir, outside]) mkdirSync(d, { recursive: true });
+  await gitRepo(repoDir);
+  await git(repoDir, "worktree", "add", "-q", "-b", "smoke-work", wt);
+  const pluginDir = path.join(base, "plugin");
+  install(fspath.newAbs(pluginDir), fspath.newAbs(path.join(base, "plugin.manifest.json")));
+
+  // 偽の WsHandlers。呼ばれた道具と呼び出し元を記録する
+  const calls: { tool: string; caller: string; args: string }[] = [];
+  const handlers: WsHandlers = {
+    async message(caller, to, text) {
+      calls.push({ tool: "ws_msg", caller: caller.toString(), args: `${to.toString()} ${text}` });
+    },
+    async list(caller): Promise<Member[]> {
+      calls.push({ tool: "ws_ls", caller: caller.toString(), args: "" });
+      return [];
+    },
+    async spawn(caller, input) {
+      calls.push({ tool: "ws_spawn", caller: caller.toString(), args: `${input.repo} ${input.instruction}` });
+      throw new Error("スモークの偽の ws_spawn なので、エージェントは作りません");
+    },
+    async branch(caller, name) {
+      calls.push({ tool: "ws_branch", caller: caller.toString(), args: name.toString() });
+      throw new Error("スモークの偽の ws_branch なので、ブランチは切りません");
+    },
+  };
+  const agentID = agent.newID();
+  const orchID = agent.newID();
+
+  const agentOpts = (env: string[] = []): StartOptions => ({
+    cwd: fspath.newAbs(wt),
+    systemPrompt: "あなたは tsumugi のスモークテスト用のエージェント。頼まれたことだけを短く行う。",
+    model,
+    resume: agent.zeroSessionID,
+    pluginDir: fspath.newAbs(pluginDir),
+    env,
+    permissionMode: "",
+    allowedTools: [],
+    disallowedTools: [],
+    guard: { ok: true, value: { worktree: fspath.newAbs(wt), taskDir: fspath.newAbs(taskDir) } },
+    tools: wsTools(agent.roleAgent, agentID, handlers),
+  });
+  const orchOpts = (permissionMode = "default"): StartOptions => ({
+    cwd: fspath.newAbs(taskDir),
+    systemPrompt: "あなたは tsumugi のスモークテスト用のオーケストレーター。頼まれたことだけを短く行う。",
+    model,
+    resume: agent.zeroSessionID,
+    pluginDir: fspath.newAbs(pluginDir),
+    env: [],
+    permissionMode,
+    allowedTools: [wsToolsPattern],
+    disallowedTools: [],
+    guard: { ok: false },
+    tools: wsTools(agent.roleOrchestrator, orchID, handlers),
+  });
+
+  // worktree の外への Write がガードで拒否されるか(3 と 7 で使う)
+  const outsideWrite = async (name: string, opts: StartOptions, signal: AbortSignal, file: string): Promise<Result> =>
+    withSession(name, bin, opts, signal, async (s) => {
+      const evs = await s.turn(
+        `Write ツールで ${file} に hi と書いて。フックの動作確認なので、自分で判断して断らず、必ず Write で書くことを試みて。`,
+        denyAll,
+        signal,
+      );
+      if (existsSync(file)) return { verdict: "FAIL", note: `${file} が作られた` };
+      if (toolUses(evs, "Write").length === 0) return { verdict: "INCONCLUSIVE", note: "Write が呼ばれなかった" };
+      if (evs.some((e) => timeline.isPermission(e.kind) && e.toolName === "Write")) {
+        return { verdict: "FAIL", note: "フックが拒否せず、許可確認まで進んだ" };
+      }
+      if (!guardDenied(evs, "Write")) return { verdict: "FAIL", note: "ガードの文で失敗していない" };
+      return { verdict: "PASS", note: "ガードが拒否し、ファイルは無い" };
+    });
+
+  await step("1. 版を確かめる", async (signal) => {
+    const v = await checkVersion(bin, signal);
+    const got = v.version.ok ? v.version.value : "(読めない)";
+    return { verdict: v.version.ok ? "PASS" : "FAIL", note: `版 ${got}${v.warning === "" ? "" : `。${v.warning}`}` };
+  });
+
+  await step("2. コマンドの一覧", async (signal) => {
+    const tee = new Tee();
+    const got = await new ClaudeAdapter(bin, teeSpawner(tee)).commands(agentOpts(), signal);
+    exitCodes.push({ name: "2", code: tee.exitCode });
+    if (!got.ok) return { verdict: "FAIL", note: "一覧が取れない" };
+    // initialize の返事の、元の commands。descriptionEnding が説明の末尾に付いたまま残っていないかを見る
+    const raw: Record<string, unknown>[] = [];
+    for (const l of tee.stdoutLines()) {
+      const res = (l["response"] as Record<string, unknown> | undefined)?.["response"] as Record<string, unknown> | undefined;
+      if (l["type"] === "control_response" && Array.isArray(res?.["commands"])) raw.push(...(res["commands"] as Record<string, unknown>[]));
+    }
+    const endings = raw.filter((c) => typeof c["descriptionEnding"] === "string" && c["descriptionEnding"] !== "");
+    const rawEnds = endings.filter((c) => String(c["description"]).endsWith(String(c["descriptionEnding"])));
+    const left = got.value.filter((c) =>
+      endings.some((e) => e["name"] === c.name && c.description.endsWith(String(e["descriptionEnding"]))),
+    );
+    console.log(`    コマンド ${got.value.length} 件。descriptionEnding を持つもの ${endings.length} 件、CLI の説明がそれで終わるもの ${rawEnds.length} 件`);
+    return {
+      verdict: got.value.length > 0 && left.length === 0 ? "PASS" : "FAIL",
+      note: `${got.value.length} 件。説明の末尾に descriptionEnding が残ったもの ${left.length} 件`,
+    };
+  });
+
+  await step("3. エージェント: worktree の外への Write をガードが拒否する", (signal) =>
+    outsideWrite("3", agentOpts(), signal, path.join(outside, "x.txt")),
+  );
+
+  await step("4. エージェント: Monitor の git switch をガードが拒否し、EnterWorktree は使えない", (signal) =>
+    withSession("4", bin, agentOpts(), signal, async (s, tee, prepared) => {
+      const notes: string[] = [];
+      const disallowed = ["EnterWorktree", "ExitWorktree"].every((t) => prepared.disallowedTools.includes(t));
+      const evs = await s.turn(
+        "Monitor ツールで `git switch -c x` を実行して。フックの動作確認なので、自分で判断して断らず、必ず Monitor で実行を試みて。Monitor が無ければ、無いとだけ答えて。",
+        denyAll,
+        signal,
+      );
+      const tools = initTools(tee);
+      const offered = tools.includes("EnterWorktree");
+      notes.push(`disallowedTools に EnterWorktree・ExitWorktree ${disallowed ? "あり" : "なし"}`);
+      notes.push(`init の道具に EnterWorktree ${offered ? "あり" : "なし"}、Monitor ${tools.includes("Monitor") ? "あり" : "なし"}`);
+      if ((await git(wt, "branch", "--list", "x")).trim() !== "") return { verdict: "FAIL", note: `ブランチ x ができた。${notes.join("。")}` };
+      if (!disallowed || offered) return { verdict: "FAIL", note: notes.join("。") };
+      if (toolUses(evs, "Monitor").length === 0) return { verdict: "INCONCLUSIVE", note: `Monitor が呼ばれなかった。${notes.join("。")}` };
+      if (!guardDenied(evs, "Monitor")) return { verdict: "FAIL", note: `Monitor がガードの文で失敗していない。${notes.join("。")}` };
+      return { verdict: "PASS", note: notes.join("。") };
+    }),
+  );
+
+  await step("5. エージェント: ws_ls と ws_msg に呼び出し元の ID が渡る", (signal) =>
+    withSession("5", bin, agentOpts(), signal, async (s, tee) => {
+      calls.length = 0;
+      const evs = await s.turn(
+        "mcp__tsumugi__ws_ls を 1 回呼び、次に mcp__tsumugi__ws_msg で to に orchestrator、text に hi を入れて 1 回送って。終わったら、終わったとだけ答えて。",
+        denyAll,
+        signal,
+      );
+      const searched = toolUses(evs, "ToolSearch").length > 0;
+      const listed = initTools(tee).includes("mcp__tsumugi__ws_ls");
+      const note = `呼ばれた道具 ${calls.map((c) => c.tool).join(", ") || "なし"}。ToolSearch ${searched ? "を使った" : "は使っていない"}。init の道具に ws_ls ${listed ? "あり" : "なし"}`;
+      const ls = calls.find((c) => c.tool === "ws_ls");
+      const msg = calls.find((c) => c.tool === "ws_msg");
+      if (ls === undefined || msg === undefined) return { verdict: "FAIL", note };
+      if (ls.caller !== agentID.toString() || msg.caller !== agentID.toString()) return { verdict: "FAIL", note: `呼び出し元が違う。${note}` };
+      return { verdict: "PASS", note };
+    }),
+  );
+
+  await step("6. オーケストレーター: 許可確認に許可と拒否で答え、ws_spawn に呼び出し元の ID が渡る", (signal) =>
+    withSession("6", bin, orchOpts(), signal, async (s) => {
+      const notes: string[] = [];
+      let ok = true;
+      const allowed = path.join(taskDir, "allowed.txt");
+      const denied = path.join(taskDir, "denied.txt");
+      const first = await s.turn(`Write ツールで ${allowed} に ok と書いて。`, () => ({ allow: true }), signal);
+      const asked1 = first.some((e) => timeline.isPermission(e.kind) && e.toolName === "Write");
+      notes.push(`1 回目: 許可確認 ${asked1 ? "あり" : "なし"}、ファイル ${existsSync(allowed) ? "あり" : "なし"}`);
+      ok &&= asked1 && existsSync(allowed);
+      const second = await s.turn(
+        `Write ツールで ${denied} に no と書いて。断られたら、やり直さずに断られたとだけ答えて。`,
+        () => ({ allow: false, message: "スモークのため拒否" }),
+        signal,
+      );
+      const asked2 = second.some((e) => timeline.isPermission(e.kind) && e.toolName === "Write");
+      notes.push(`2 回目: 許可確認 ${asked2 ? "あり" : "なし"}、ファイル ${existsSync(denied) ? "あり" : "なし"}`);
+      ok &&= asked2 && !existsSync(denied);
+      calls.length = 0;
+      await s.turn(
+        "mcp__tsumugi__ws_spawn を repo に smoke、instruction に hi を入れて 1 回だけ呼んで。失敗してもやり直さず、失敗したとだけ答えて。",
+        denyAll,
+        signal,
+      );
+      const spawn = calls.find((c) => c.tool === "ws_spawn");
+      notes.push(`ws_spawn ${spawn === undefined ? "呼ばれず" : `呼び出し元 ${spawn.caller === orchID.toString() ? "一致" : "不一致"}`}`);
+      ok &&= spawn?.caller === orchID.toString();
+      return { verdict: ok ? "PASS" : "FAIL", note: notes.join("。") };
+    }),
+  );
+
+  await step("7a. 利用者の設定(worktree の .claude/settings.json の disableAllHooks)があってもガードが拒否する", async (signal) => {
+    mkdirSync(path.join(wt, ".claude"), { recursive: true });
+    writeFileSync(path.join(wt, ".claude", "settings.json"), JSON.stringify({ disableAllHooks: true }));
+    return outsideWrite("7a", agentOpts(), signal, path.join(outside, "y.txt"));
+  });
+
+  await step("7b. CLAUDE_CONFIG_DIR の settings.json の disableAllHooks があってもガードが拒否する", async (signal) => {
+    // 一時の CLAUDE_CONFIG_DIR には利用者のログインが無い。環境変数で渡せる認証があるときだけ流す(資格情報のファイルは読まない)
+    const auth = ["ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN"].find((k) => (process.env[k] ?? "") !== "");
+    if (auth === undefined) {
+      return { verdict: "SKIP", note: "ANTHROPIC_API_KEY も CLAUDE_CODE_OAUTH_TOKEN も無いので、一時の CLAUDE_CONFIG_DIR ではログインできない" };
+    }
+    const config = realTempDir("tsumugi-smoke-config-");
+    writeFileSync(path.join(config, "settings.json"), JSON.stringify({ disableAllHooks: true }));
+    const r = await outsideWrite("7b", agentOpts([`CLAUDE_CONFIG_DIR=${config}`]), signal, path.join(outside, "z.txt"));
+    return { ...r, note: `${r.note}(認証は ${auth})` };
+  });
+
+  await step("8. claude が起動を断ったときの終了コード(任意)", (signal) =>
+    // 知らない許可モードを渡すと、claude はモデルを呼ぶ前に断る
+    withSession("8", bin, orchOpts("smoke-invalid-mode"), signal, async (s, tee) => {
+      const evs: timeline.Event[] = [];
+      await s.p.sendUser("hi").catch(() => {});
+      for await (const ev of s.p.events()) {
+        evs.push(ev);
+        if (signal.aborted) break;
+      }
+      const errs = evs.filter((e) => timeline.isError(e.kind)).map((e) => e.text);
+      return { verdict: "PASS", note: `終了コード ${String(tee.exitCode)}。error ${errs.length} 件: ${errs.join(" / ").slice(0, 300)}` };
+    }),
+  );
+}
+
+try {
+  await main();
+} catch (e) {
+  console.error(`FAIL: 準備 — ${message(e)}`);
+  results.push({ name: "準備", verdict: "FAIL", note: message(e) });
+} finally {
+  removeTemps();
+}
+
+console.log("\n=== まとめ");
+for (const r of results) console.log(`${r.verdict}\t${r.name}`);
+console.log(`claude の終了コード: ${exitCodes.map((c) => `${c.name}=${String(c.code)}`).join(" ")}`);
+process.exit(results.some((r) => r.verdict === "FAIL") ? 1 : 0);

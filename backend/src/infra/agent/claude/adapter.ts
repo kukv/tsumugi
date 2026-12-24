@@ -131,7 +131,7 @@ export function probeOptions(
     pathToClaudeCodeExecutable: parts.pathToClaudeCodeExecutable,
     spawnClaudeCodeProcess: parts.spawnClaudeCodeProcess,
     cwd: opts.cwd.toString(),
-    plugins: [{ type: "local", path: opts.pluginDir.toString() }],
+    plugins: [{ type: "local", path: opts.pluginDir.toString(), skipMcpDiscovery: true }],
     settings: { disableAllHooks: true },
     // Go と同じくコマンドラインで渡す(stdin で渡すには 2.1.327 以降が要る。最低の版は 2.1.295)
     settingsDelivery: "argv",
