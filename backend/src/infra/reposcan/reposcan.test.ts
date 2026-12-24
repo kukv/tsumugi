@@ -80,7 +80,8 @@ function newRoot(): string {
   setenv("GIT_COMMITTER_NAME", "t");
   setenv("GIT_COMMITTER_EMAIL", "t@example.com");
   // macOS の一時ディレクトリはシンボリックリンクの下なので、期待値は実パスで組む
-  const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "tsumugi-reposcan-")));
+  // 本体の fs/promises の realpath と同じ展開にする(Windows の Bun は RUNNER~1 のような 8.3 の名前を native の方でだけ展開する)。
+  const dir = realpathSync.native(mkdtempSync(path.join(tmpdir(), "tsumugi-reposcan-")));
   temps.push(dir);
   return dir;
 }
