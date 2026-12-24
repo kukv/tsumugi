@@ -1,0 +1,55 @@
+// Electrobun の bun の側の要求の受け手(Go では Wails が Service のメソッドをそのまま画面に出していた)。
+// 受け手はどれも Service のメソッドを 1 つ呼び、結果の型(Result)で返す。
+// Electrobun は投げた例外の message しか運ばず、Error でない値が投げられると画面は時間切れまで待つので、受け手は投げない。
+import type { ApiErrorBody, Result, TsumugiRPC } from "../rpc/schema";
+import type { Service } from "./service";
+
+type Requests = TsumugiRPC["bun"]["requests"];
+
+// Handlers は要求ごとの受け手。要求の名前から作るので、受け手の抜けも余りも型の誤りになる。
+export type Handlers = {
+  [K in keyof Requests]: (params: Requests[K]["params"]) => Promise<Requests[K]["response"]>;
+};
+
+// handlers は service のメソッドを要求の受け手にする。marshal は投げられたものを画面に返す形にする(errors.ts の errorMarshaler)。
+export function handlers(service: Service, marshal: (e: unknown) => Promise<ApiErrorBody>): Handlers {
+  // wrap は fn の結果を Result にする。fn が投げても(同期でも、Error でない値でも)、失敗の結果にして返す。
+  const wrap =
+    <P, T>(fn: (params: P) => T | Promise<T>) =>
+    async (params: P): Promise<Result<T>> => {
+      try {
+        return { ok: true, value: await fn(params) };
+      } catch (e) {
+        return { ok: false, error: await marshal(e) };
+      }
+    };
+  const s = service;
+  return {
+    tree: wrap(() => s.tree()),
+    warnings: wrap(() => s.warnings()),
+    repos: wrap(() => s.repos()),
+    createWorkspace: wrap((p) => s.createWorkspace(p.name)),
+    createTask: wrap((p) => s.createTask(p.input)),
+    promoteTask: wrap((p) => s.promoteTask(p.input)),
+    timeline: wrap((p) => s.timeline(p.agentId)),
+    commands: wrap((p) => s.commands(p.agentId)),
+    send: wrap((p) => s.send(p.agentId, p.text)),
+    interrupt: wrap((p) => s.interrupt(p.agentId)),
+    respondPermission: wrap((p) => s.respondPermission(p.agentId, p.requestId, p.allow)),
+    answerQuestion: wrap((p) => s.answerQuestion(p.agentId, p.requestId, p.answers)),
+    changes: wrap((p) => s.changes(p.agentId)),
+    pullRequest: wrap((p) => s.pullRequest(p.agentId)),
+    createPullRequest: wrap((p) => s.createPullRequest(p.agentId)),
+    renameTask: wrap((p) => s.renameTask(p.taskId, p.title)),
+    checkClose: wrap((p) => s.checkClose(p.taskId)),
+    closeTask: wrap((p) => s.closeTask(p.taskId)),
+    setViewing: wrap((p) => s.setViewing(p.agentId)),
+    closeWorkspace: wrap((p) => s.closeWorkspace(p.name, p.removeDir)),
+    settings: wrap(() => s.settings()),
+    saveLocations: wrap((p) => s.saveLocations(p.input)),
+    checkLocation: wrap((p) => s.checkLocation(p.path)),
+    suggestedRepoRoot: wrap(() => s.suggestedRepoRoot()),
+    pickFolder: wrap(() => s.pickFolder()),
+    openUrl: wrap((p) => s.openUrl(p.url)),
+  };
+}

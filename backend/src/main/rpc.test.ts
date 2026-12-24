@@ -1,0 +1,135 @@
+import { afterEach, beforeEach, describe, expect, type Mock, spyOn, test } from "bun:test";
+import path from "node:path";
+import * as branch from "../domain/branch/branch";
+import * as workspace from "../domain/workspace/workspace";
+import * as fspathtest from "../fspathtest/fspathtest";
+import type { TsumugiRPC } from "../rpc/schema";
+import { errorMarshaler } from "./errors";
+import { newEnv, stopLive } from "./helpers.test";
+import { handlers } from "./rpc";
+import type { Service } from "./service";
+
+// Go に無いテスト: Go は Wails がメソッドを画面に出していた。TS は受け手を 1 つずつ書くので、抜けと、投げないことを確かめる。
+
+// 予期しないエラーはログに出すので、テストの出力を汚さないように止める
+let logged: Mock<typeof console.error>;
+beforeEach(() => {
+  logged = spyOn(console, "error").mockImplementation(() => {});
+});
+afterEach(async () => {
+  logged.mockRestore();
+  await stopLive();
+});
+
+// requestKeys は TsumugiRPC の bun の要求の名前。satisfies で、抜けも余りも型の誤りにする
+const requestKeys = {
+  tree: true,
+  warnings: true,
+  repos: true,
+  createWorkspace: true,
+  createTask: true,
+  promoteTask: true,
+  timeline: true,
+  commands: true,
+  send: true,
+  interrupt: true,
+  respondPermission: true,
+  answerQuestion: true,
+  changes: true,
+  pullRequest: true,
+  createPullRequest: true,
+  renameTask: true,
+  checkClose: true,
+  closeTask: true,
+  setViewing: true,
+  closeWorkspace: true,
+  settings: true,
+  saveLocations: true,
+  checkLocation: true,
+  suggestedRepoRoot: true,
+  pickFolder: true,
+  openUrl: true,
+} as const satisfies Record<keyof TsumugiRPC["bun"]["requests"], true>;
+
+function env(ws: readonly workspace.Workspace[] = []) {
+  const e = newEnv(ws, [], []);
+  return { ...e, h: handlers(e.s, errorMarshaler(e.deps.settings)) };
+}
+
+describe("handlers", () => {
+  test("受け手は要求と同じ数だけある", () => {
+    const { h } = env();
+    expect(Object.keys(h).sort()).toEqual(Object.keys(requestKeys).sort());
+  });
+
+  test("成功は ok と値で返す", async () => {
+    const { h } = env();
+    expect(await h.warnings(undefined)).toEqual({ ok: true, value: ["版が違います"] });
+    expect(await h.checkLocation({ path: fspathtest.path("/src") })).toEqual({
+      ok: true,
+      value: { exists: true, repos: 2 },
+    });
+  });
+
+  test("値の無い要求は value が undefined", async () => {
+    const { h } = env();
+    expect(await h.setViewing({ agentId: "" })).toEqual({ ok: true, value: undefined });
+  });
+
+  test("入力の誤りは validation で返し、投げない", async () => {
+    const { h } = env();
+    const got = await h.timeline({ agentId: "x" });
+    expect(got.ok).toBe(false);
+    if (got.ok) return;
+    expect(got.error.code).toBe("validation");
+  });
+
+  // タスクの作成が need_base で断られたら、画面に code・repo・repoPath・candidates が届く(Review Focus 2)
+  test("need_base は repo・repoPath・candidates つきで返す", async () => {
+    const e = env([workspace.open(workspace.newName("alpha"), fspathtest.abs("/ws/alpha"), [])]);
+    // デフォルトブランチが分からず、リモートに候補がある
+    e.git.defaultName = branch.zeroName;
+    e.git.remote = [branch.newName("develop"), branch.newName("trunk")];
+
+    const got = await e.h.createTask({
+      input: {
+        workspace: "alpha",
+        name: "feature/login",
+        repos: [{ repo: fspathtest.path("/ghq/github.com/kukv/tsumugi"), base: "" }],
+        firstMessage: "",
+      },
+    });
+    expect(got.ok).toBe(false);
+    if (got.ok) return;
+    expect(got.error).toEqual({
+      code: "need_base",
+      message: `${fspathtest.path("/ghq/github.com/kukv/tsumugi")} のデフォルトブランチを選んでください`,
+      repo: path.join("ghq", "github.com", "kukv", "tsumugi"),
+      repoPath: fspathtest.path("/ghq/github.com/kukv/tsumugi"),
+      candidates: ["develop", "trunk"],
+    });
+  });
+
+  // 受け手の中で Error でない値が投げられても、画面は時間切れを待たず、すぐ internal を受け取る(Review Focus 2)
+  test("文字列が投げられても internal を返す", async () => {
+    const e = env();
+    const s: Service = e.s;
+    const tree = spyOn(s, "tree").mockImplementation(() => {
+      throw "壊れた";
+    });
+    const pick = spyOn(s, "pickFolder").mockImplementation(() => Promise.reject("取り消せません"));
+    try {
+      expect(await e.h.tree(undefined)).toEqual({
+        ok: false,
+        error: { code: "internal", message: "予期しないエラーが起きました" },
+      });
+      expect(await e.h.pickFolder(undefined)).toEqual({
+        ok: false,
+        error: { code: "internal", message: "予期しないエラーが起きました" },
+      });
+    } finally {
+      tree.mockRestore();
+      pick.mockRestore();
+    }
+  });
+});

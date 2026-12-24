@@ -1,0 +1,540 @@
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import path from "node:path";
+import { settle } from "../app/apptest/settle";
+import * as attentiontest from "../app/attention/attentiontest/fake";
+import { Watcher } from "../app/attention/watcher";
+import { Service as SettingsService } from "../app/settings/service";
+import * as tasktest from "../app/task/tasktest/fake";
+import { ConflictError, ValidationError } from "../domain/errors";
+import * as repo from "../domain/repo/repo";
+import * as settings from "../domain/settings/settings";
+import * as task from "../domain/task/task";
+import * as timeline from "../domain/timeline/timeline";
+import * as workspace from "../domain/workspace/workspace";
+import * as fspathtest from "../fspathtest/fspathtest";
+import type { CreateTaskInput, RepoInput, RepoOptionView } from "../rpc/views";
+import {
+  EnsureDirs,
+  type Env,
+  InMemorySettings,
+  newEnv,
+  orchestratedTask,
+  soloTask,
+  stopLive,
+} from "./helpers.test";
+import { createInput, Service } from "./service";
+
+afterEach(stopLive);
+
+function alphaOf(tk: task.Task): workspace.Workspace {
+  return workspace.open(tk.workspace, fspathtest.abs("/ws/alpha"), []);
+}
+
+function alpha(): workspace.Workspace {
+  return workspace.open(workspace.newName("alpha"), fspathtest.abs("/ws/alpha"), []);
+}
+
+function at<T>(xs: readonly T[], i: number): T {
+  const x = xs[i];
+  if (x === undefined) throw new Error(`${i} 番目がありません`);
+  return x;
+}
+
+describe("TestServiceTree", () => {
+  test("ServiceTree", async () => {
+    const { tk, a } = soloTask();
+    const { s } = newEnv([alphaOf(tk)], [tk], []);
+
+    const got = await s.tree();
+    expect(got.length).toBe(1);
+    expect(at(got, 0).tasks.length).toBe(1);
+    expect(at(at(got, 0).tasks, 0).agents.length).toBe(1);
+    const ag = at(at(at(got, 0).tasks, 0).agents, 0);
+    expect(ag.id).toBe(a.id.toString());
+    expect(ag.status).toBe("stopped");
+  });
+});
+
+describe("TestServiceRenameTask", () => {
+  test("ServiceRenameTask", async () => {
+    const { tk } = soloTask();
+    const { s } = newEnv([alphaOf(tk)], [tk], []);
+
+    // 付けると表示名が変わり、空にするとタスク名に戻る。Name は作ったときのタスク名のまま
+    for (const c of [
+      { title: "ログインの修正", want: "ログインの修正" },
+      { title: "", want: "feature/login" },
+    ]) {
+      await s.renameTask(tk.id.toString(), c.title);
+      const got = at(at(await s.tree(), 0).tasks, 0);
+      expect({ title: got.title, name: got.name }).toEqual({ title: c.want, name: "feature/login" });
+    }
+  });
+});
+
+describe("TestServiceWarningsReturnsACopy", () => {
+  test("ServiceWarningsReturnsACopy", () => {
+    const { s } = newEnv([], [], []);
+    const got = s.warnings();
+    got[0] = "書き換え";
+    expect(s.warnings()).toEqual(["版が違います"]);
+  });
+});
+
+// 選べないリポジトリも、見出しと理由つきで並べる
+describe("TestReposView", () => {
+  test("ReposView", async () => {
+    const { s } = newEnv(
+      [],
+      [],
+      [
+        repo.judge(fspathtest.abs("/ghq/github.com/kukv/tsumugi"), true),
+        repo.judge(fspathtest.abs("/ghq/github.com/kukv/no-origin"), false),
+        repo.judge(fspathtest.abs("/ghq/github.com/kukv/bad name"), true),
+      ],
+    );
+    const got = await s.repos();
+    const label = (rest: string): string => "ghq" + path.sep + rest.replaceAll("/", path.sep);
+    const want: RepoOptionView[] = [
+      {
+        path: fspathtest.path("/ghq/github.com/kukv/tsumugi"),
+        name: "tsumugi",
+        label: label("github.com/kukv/tsumugi"),
+        problem: "",
+      },
+      {
+        path: fspathtest.path("/ghq/github.com/kukv/no-origin"),
+        name: "no-origin",
+        label: label("github.com/kukv/no-origin"),
+        problem: "origin がありません",
+      },
+      {
+        path: fspathtest.path("/ghq/github.com/kukv/bad name"),
+        name: "bad name",
+        label: label("github.com/kukv/bad name"),
+        problem: "フォルダ名に使えない文字があります",
+      },
+    ];
+    expect(got).toEqual(want);
+  });
+});
+
+describe("TestReposViewEmptyIsNotNil", () => {
+  test("ReposViewEmptyIsNotNil", async () => {
+    const { s } = newEnv([], [], []);
+    expect(await s.repos()).toEqual([]);
+  });
+});
+
+// 置き場所を保存したら、既存のワークスペースの取り込みを走らせる
+describe("TestSaveLocationsImports", () => {
+  test("SaveLocationsImports", async () => {
+    const e = newEnv([], [], []);
+    e.settings.saved = new settings.Settings({ locations: settings.zeroLocations });
+
+    // 空の RepoRoots
+    await expect(e.s.saveLocations({ repoRoots: [], workspaceRoot: fspathtest.path("/w") })).rejects.toBeInstanceOf(
+      ValidationError,
+    );
+    // 相対パス
+    await expect(
+      e.s.saveLocations({ repoRoots: ["src"], workspaceRoot: fspathtest.path("/w") }),
+    ).rejects.toBeInstanceOf(ValidationError);
+    // 空の WorkspaceRoot
+    await expect(
+      e.s.saveLocations({ repoRoots: [fspathtest.path("/src")], workspaceRoot: "" }),
+    ).rejects.toBeInstanceOf(ValidationError);
+    expect(e.wsDirs.scanCalls).toBe(0);
+
+    await e.s.saveLocations({
+      repoRoots: [fspathtest.path("/src"), fspathtest.path("/ghq")],
+      workspaceRoot: fspathtest.path("/w"),
+    });
+    expect(e.wsDirs.scanCalls).toBe(1);
+    expect(at(e.wsDirs.scanRoots, 0).toString()).toBe(fspathtest.path("/w"));
+    expect(e.wsRepo.importedFlag).toBe(true);
+    const got = await e.s.settings();
+    expect(got.ready).toBe(true);
+    expect(got.repoRoots).toEqual([fspathtest.path("/src"), fspathtest.path("/ghq")]);
+    expect(got.workspaceRoot).toBe(fspathtest.path("/w"));
+  });
+});
+
+describe("TestCheckLocation", () => {
+  const tests = [
+    { path: fspathtest.path("/src"), want: { exists: true, repos: 2 } },
+    { path: fspathtest.path("/nowhere"), want: { exists: false, repos: 0 } },
+  ];
+  for (const tt of tests) {
+    test(`CheckLocation(${tt.path})`, async () => {
+      const { s } = newEnv([], [], []);
+      expect(await s.checkLocation(tt.path)).toEqual(tt.want);
+    });
+  }
+  for (const bad of ["", "src"]) {
+    test(`CheckLocation(${JSON.stringify(bad)}) は入力の誤り`, async () => {
+      const { s } = newEnv([], [], []);
+      await expect(s.checkLocation(bad)).rejects.toBeInstanceOf(ValidationError);
+    });
+  }
+});
+
+// エージェントの Repo は置き場所からの見出し、RepoPath は本体の絶対パス
+describe("TestServiceTreeUsesLabel", () => {
+  test("ServiceTreeUsesLabel", async () => {
+    const { tk } = soloTask();
+    const { s } = newEnv([alphaOf(tk)], [tk], []);
+    const ag = at(at(at(await s.tree(), 0).tasks, 0).agents, 0);
+    expect(ag.repo).toBe(path.join("ghq", "github.com", "kukv", "tsumugi"));
+    expect(ag.repoPath).toBe(fspathtest.path("/ghq/github.com/kukv/tsumugi"));
+  });
+});
+
+describe("TestServiceCreateWorkspace", () => {
+  test("ServiceCreateWorkspace", async () => {
+    const { s, wsRepo } = newEnv([], [], []);
+    await s.createWorkspace("alpha");
+    expect(wsRepo.items.map((w) => w.name.toString())).toEqual(["alpha"]);
+  });
+});
+
+describe("TestServiceCloseWorkspace", () => {
+  test("ServiceCloseWorkspace", async () => {
+    const { s } = newEnv([alpha()], [], []);
+    expect(await s.closeWorkspace("alpha", false)).toEqual({ dirKept: false, dir: "" });
+    expect(await s.tree()).toEqual([]);
+  });
+
+  // Go に無いテスト: 消さなかったときは、残したディレクトリを返す
+  test("中にほかのファイルがあって消さなかったら、dirKept とそのパス", async () => {
+    const e = newEnv([alpha()], [], []);
+    e.wsDirs.onlyLinks = false;
+    expect(await e.s.closeWorkspace("alpha", true)).toEqual({ dirKept: true, dir: fspathtest.path("/ws/alpha") });
+  });
+});
+
+describe("TestServiceCloseWorkspaceRejectsInvalidName", () => {
+  test("ServiceCloseWorkspaceRejectsInvalidName", async () => {
+    const { s } = newEnv([], [], []);
+    await expect(s.closeWorkspace("", false)).rejects.toBeInstanceOf(ValidationError);
+  });
+});
+
+// 画面から来た文字列が値オブジェクトにならないときは、app を呼ぶ前に入力の誤りとして返す
+describe("TestServiceRejectsInvalidInput", () => {
+  const valid: CreateTaskInput = {
+    workspace: "alpha",
+    name: "feature/login",
+    repos: [
+      { repo: fspathtest.path("/ghq/github.com/kukv/tsumugi"), base: "" },
+      { repo: fspathtest.path("/ghq/github.com/kukv/structure"), base: "" },
+    ],
+    firstMessage: "",
+  };
+  // withRepo は 2 つ目のリポを差し替える(先頭だけでなく、どの項目も確かめることを示す)
+  const withRepo = (in_: CreateTaskInput, r: RepoInput): CreateTaskInput => ({
+    ...in_,
+    repos: [at(in_.repos, 0), r],
+  });
+  const withName = (in_: CreateTaskInput, name: string): CreateTaskInput => ({ ...in_, name });
+  const withWorkspace = (in_: CreateTaskInput, w: string): CreateTaskInput => ({ ...in_, workspace: w });
+
+  const tests: { name: string; call: (s: Service) => Promise<unknown> }[] = [
+    { name: "CreateWorkspace", call: (s) => s.createWorkspace("") },
+    { name: "RenameTask のタスク ID", call: (s) => s.renameTask("x", "名前") },
+    { name: "RenameTask の名前", call: (s) => s.renameTask(task.newID().toString(), "a\nb") },
+    { name: "CreateTask のワークスペース", call: (s) => s.createTask(withWorkspace(valid, "")) },
+    { name: "CreateTask のタスク名", call: (s) => s.createTask(withName(valid, "a\nb")) },
+    { name: "CreateTask の空のリポ", call: (s) => s.createTask(withRepo(valid, { repo: "", base: "" })) },
+    {
+      name: "CreateTask の形の悪い元のブランチ",
+      call: (s) =>
+        s.createTask(withRepo(valid, { repo: fspathtest.path("/ghq/github.com/kukv/structure"), base: "a..b" })),
+    },
+    { name: "Timeline", call: (s) => s.timeline("x") },
+    { name: "Send", call: (s) => s.send("x", "直して") },
+    { name: "Interrupt", call: (s) => s.interrupt("x") },
+    { name: "RespondPermission", call: (s) => s.respondPermission("x", "r1", true) },
+    { name: "AnswerQuestion", call: (s) => s.answerQuestion("x", "r1", []) },
+    { name: "CheckClose", call: (s) => s.checkClose("x") },
+    { name: "CloseTask", call: (s) => s.closeTask("x") },
+  ];
+  for (const tt of tests) {
+    test(tt.name, async () => {
+      const { s, wsRepo } = newEnv([], [], []);
+      await expect(tt.call(s)).rejects.toBeInstanceOf(ValidationError);
+      expect(wsRepo.items).toEqual([]);
+    });
+  }
+});
+
+describe("TestCreateInput", () => {
+  test("CreateInput", () => {
+    const got = createInput({
+      workspace: "alpha",
+      name: "ログインの callback URL を揃える",
+      repos: [
+        { repo: fspathtest.path("/ghq/github.com/kukv/tsumugi"), base: "" },
+        { repo: fspathtest.path("/ghq/github.com/kukv/structure"), base: "develop" },
+      ],
+      firstMessage: "",
+    });
+    expect(got.workspace.toString()).toBe("alpha");
+    expect(got.name.toString()).toBe("ログインの callback URL を揃える");
+    expect(got.repos.length).toBe(2);
+    // 元のブランチが空なら空の値のまま(デフォルトブランチを使う)
+    expect(at(got.repos, 0).repo.toString()).toBe(fspathtest.path("/ghq/github.com/kukv/tsumugi"));
+    expect(at(got.repos, 0).base.isZero()).toBe(true);
+    expect(at(got.repos, 1).repo.toString()).toBe(fspathtest.path("/ghq/github.com/kukv/structure"));
+    expect(at(got.repos, 1).base.toString()).toBe("develop");
+  });
+});
+
+// 最初の指示は、ソロならエージェントに、オーケストレーターのいるタスクならオーケストレーターに送る
+describe("TestServiceCreateTaskSendsFirstMessage", () => {
+  const tests = [
+    {
+      name: "ソロ",
+      repos: [{ repo: fspathtest.path("/ghq/github.com/kukv/tsumugi"), base: "" }],
+      wantCwd: fspathtest.path("/ws/alpha/tasks/feature-login/tsumugi"),
+    },
+    {
+      name: "オーケストレーターのいるタスク",
+      repos: [
+        { repo: fspathtest.path("/ghq/github.com/kukv/tsumugi"), base: "" },
+        { repo: fspathtest.path("/ghq/github.com/kukv/structure"), base: "" },
+      ],
+      wantCwd: fspathtest.path("/ws/alpha/tasks/feature-login"),
+    },
+  ];
+  for (const tt of tests) {
+    test(tt.name, async () => {
+      const e = newEnv([alpha()], [], []);
+      const tv = await e.s.createTask({
+        workspace: "alpha",
+        name: "feature/login",
+        repos: tt.repos,
+        firstMessage: "直して",
+      });
+      const starts = e.cli.starts();
+      expect(starts.map((st) => st.cwd.toString())).toEqual([tt.wantCwd]);
+      expect(e.cli.last().sent()).toEqual(["直して"]);
+      expect(tv.agents.map((a) => a.worktree)).toEqual([tt.wantCwd]);
+    });
+  }
+});
+
+function promoteEnv(): { e: Env; tk: task.Task } {
+  const { tk } = soloTask();
+  return { e: newEnv([alpha()], [tk], []), tk };
+}
+
+// 昇格すると、オーケストレーターが先頭に付き、元のエージェントが配下に残る。足すリポは 0 個でもよい
+describe("TestPromoteTask", () => {
+  const cases: { name: string; repos: RepoInput[] }[] = [
+    { name: "リポを足す", repos: [{ repo: fspathtest.path("/ghq/github.com/kukv/br-cluster"), base: "" }] },
+    { name: "リポを足さない", repos: [] },
+  ];
+  for (const c of cases) {
+    test(c.name, async () => {
+      const { e, tk } = promoteEnv();
+      const res = await e.s.promoteTask({ taskId: tk.id.toString(), repos: c.repos, firstMessage: " 続けて\n" });
+      expect(res.warning).toBe("");
+      const agents = res.task.agents;
+      expect(res.task.solo).toBe(false);
+      expect(agents.length).toBe(2);
+      expect(at(agents, 0).role).toBe("orchestrator");
+      expect(at(agents, 1).id).toBe(at(tk.agents, 0).id.toString());
+      expect(e.cli.starts().map((st) => st.cwd.toString())).toEqual([fspathtest.path("/ws/alpha/tasks/feature-login")]);
+      // 引き継ぎのあとに、前後の空白を落とした最初の指示
+      const sent = e.cli.last().sent();
+      expect(sent.length).toBe(2);
+      expect(sent[1]).toBe("続けて");
+    });
+  }
+});
+
+describe("TestPromoteTaskErrors", () => {
+  const tests: {
+    name: string;
+    run: () => { e: Env; call: () => Promise<unknown> };
+    want: typeof ValidationError | typeof ConflictError;
+  }[] = [
+    {
+      name: "壊れたタスク ID",
+      run: () => {
+        const { e } = promoteEnv();
+        return { e, call: () => e.s.promoteTask({ taskId: "x", repos: [], firstMessage: "" }) };
+      },
+      want: ValidationError,
+    },
+    {
+      name: "壊れたリポのパス",
+      run: () => {
+        const { e, tk } = promoteEnv();
+        return {
+          e,
+          call: () =>
+            e.s.promoteTask({ taskId: tk.id.toString(), repos: [{ repo: "x", base: "" }], firstMessage: "" }),
+        };
+      },
+      want: ValidationError,
+    },
+    {
+      name: "ソロでない",
+      run: () => {
+        const { tk: orch } = orchestratedTask();
+        const e = newEnv([], [orch], []);
+        return { e, call: () => e.s.promoteTask({ taskId: orch.id.toString(), repos: [], firstMessage: "" }) };
+      },
+      want: ConflictError,
+    },
+  ];
+  for (const tt of tests) {
+    test(tt.name, async () => {
+      const { e, call } = tt.run();
+      await expect(call()).rejects.toBeInstanceOf(tt.want);
+      // 失敗したのにエージェントが起動していない
+      expect(e.cli.starts()).toEqual([]);
+    });
+  }
+});
+
+// 引き継ぎを届けられなくても昇格は取り消せないので、エラーにせず Warning で返す
+describe("TestPromoteTaskWarning", () => {
+  test("PromoteTaskWarning", async () => {
+    const logged = spyOn(console, "error").mockImplementation(() => {});
+    const warned = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const { e, tk } = promoteEnv();
+      e.tl.failAppend(new Error("書けません"));
+      const res = await e.s.promoteTask({
+        taskId: tk.id.toString(),
+        repos: [{ repo: fspathtest.path("/ghq/github.com/kukv/br-cluster"), base: "" }],
+        firstMessage: "",
+      });
+      expect(res.warning).toBe(
+        "オーケストレーターは付きましたが、引き継ぎを渡せませんでした。オーケストレーターの会話で、続きを指示してください",
+      );
+      expect(res.task.solo).toBe(false);
+      expect(res.task.agents.length).toBe(2);
+      expect(at(res.task.agents, 0).role).toBe("orchestrator");
+      // 原因はログだけに残す
+      expect(logged.mock.calls.some((c) => c[0] === "昇格したタスクに引き継げませんでした")).toBe(true);
+    } finally {
+      logged.mockRestore();
+      warned.mockRestore();
+    }
+  });
+});
+
+// 利用者がオーケストレーターのいるタスクのエージェントに送ると、オーケストレーターにも知らせる(orchestration.Service.sendFromUser)
+describe("TestServiceSendTellsOrchestrator", () => {
+  test("ServiceSendTellsOrchestrator", async () => {
+    const { tk, o, a } = orchestratedTask();
+    const e = newEnv([], [tk], []);
+
+    await e.s.send(a.id.toString(), "直して");
+    // エージェント、続けてオーケストレーター
+    expect(e.cli.starts().map((st) => st.cwd.toString())).toEqual([a.worktree.toString(), o.worktree.toString()]);
+  });
+});
+
+// TestServiceShutdownClosesSocketFirst は訳さない。TS 版には ws のソケットが無く(道具はアプリの中で動く)、
+// 終了の片づけはサービスでなく main/shutdown.ts(T6)に置き、その順はそちらのテストで確かめる。
+
+// 見ている会話の確認は通知しない。空の ID は「見ている会話なし」なので、また通知する
+describe("TestSetViewing", () => {
+  test("SetViewing", async () => {
+    const { tk, a } = soloTask();
+    const log = new attentiontest.Log();
+    const tasks = new tasktest.Repository();
+    tasks.items = [tk];
+    const w = new Watcher({
+      tasks,
+      notifier: new attentiontest.Notifier(log),
+      badge: new attentiontest.Badge(log),
+      focused: () => true,
+    });
+    w.start();
+    try {
+      const { deps } = newEnv([], [], []);
+      const s = new Service({ ...deps, attention: w });
+      // ask は確認を 1 つ出し、見張りが calls 回目の呼び出しまで済ませるのを待つ
+      const ask = async (requestID: string, calls: number): Promise<void> => {
+        w.publish({
+          type: "AgentEventAppended",
+          agent: a.id,
+          event: new timeline.Event({ kind: timeline.kindPermission, requestID, toolName: "Bash" }),
+        });
+        await log.waitFor(calls, 1000);
+        await settle();
+      };
+
+      await s.setViewing(a.id.toString());
+      await ask("r1", 1);
+      // 壊れた ID は断り、見ている会話は変えない
+      await expect(s.setViewing("x")).rejects.toBeInstanceOf(ValidationError);
+      await ask("r2", 2);
+      await s.setViewing("");
+      await ask("r3", 4);
+
+      const notified = log
+        .all()
+        .flatMap((c) => (c.method === "Notify" ? [c.notice.request.requestID] : []));
+      expect(notified).toEqual(["r3"]);
+    } finally {
+      await w.close();
+    }
+  });
+});
+
+// 置き場所が未設定でも、RepoRoots は null でなく [] で画面に届く(Go の settings_test.go)
+describe("TestServiceSettings", () => {
+  test("ServiceSettings", async () => {
+    const { deps } = newEnv([], [], []);
+    const s = new Service({ ...deps, settings: new SettingsService({ r: new InMemorySettings(), d: new EnsureDirs() }) });
+    expect(await s.settings()).toEqual({ repoRoots: [], workspaceRoot: "", ready: false });
+  });
+});
+
+// Go に無いテスト: Go は Wails のダイアログを直に呼んでいた。TS は Electrobun のダイアログを Deps で受ける
+describe("PickFolder", () => {
+  test("選んだフォルダを返す", async () => {
+    const e = newEnv([], [], []);
+    e.picked.push(fspathtest.path("/src"));
+    expect(await e.s.pickFolder()).toBe(fspathtest.path("/src"));
+  });
+
+  test("取り消したら空", async () => {
+    const e = newEnv([], [], []);
+    expect(await e.s.pickFolder()).toBe("");
+  });
+});
+
+// Go に無いテスト: Go は画面が Wails の Browser.OpenURL を直に呼んでいた。TS は http と https だけを通す
+describe("OpenUrl", () => {
+  for (const url of ["https://github.com/kukv/tsumugi/pull/1", "http://localhost:3000/"]) {
+    test(`${url} は開く`, async () => {
+      const e = newEnv([], [], []);
+      await e.s.openUrl(url);
+      expect(e.opened).toEqual([url]);
+    });
+  }
+
+  for (const url of ["file:///etc/passwd", "javascript:alert(1)", "x-apple.systempreferences:", "github.com", ""]) {
+    test(`${JSON.stringify(url)} は入力の誤りで、開かない`, async () => {
+      const e = newEnv([], [], []);
+      await expect(e.s.openUrl(url)).rejects.toBeInstanceOf(ValidationError);
+      expect(e.opened).toEqual([]);
+    });
+  }
+});
+
+// Go に無いテスト: 起動のときに分かった ghq root を返す
+describe("SuggestedRepoRoot", () => {
+  test("候補を返す", () => {
+    const { s } = newEnv([], [], []);
+    expect(s.suggestedRepoRoot()).toBe(fspathtest.path("/Users/me/ghq"));
+  });
+});

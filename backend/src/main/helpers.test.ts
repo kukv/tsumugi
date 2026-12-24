@@ -1,0 +1,247 @@
+// main のテストで共有する補助(Go では service_test.go と settings_test.go の同じパッケージに置いたもの)。テストは置かない。
+import { Recorder } from "../app/apptest/recorder";
+import * as attentiontest from "../app/attention/attentiontest/fake";
+import { Watcher } from "../app/attention/watcher";
+import { Service as OrchestrationService } from "../app/orchestration/service";
+import * as outcometest from "../app/outcome/outcometest/fake";
+import { Service as OutcomeService } from "../app/outcome/service";
+import { Manager } from "../app/session/manager";
+import * as sessiontest from "../app/session/sessiontest/fake";
+import type { Dirs as SettingsDirs } from "../app/settings/dirs";
+import type { Repository as SettingsRepository } from "../app/settings/repository";
+import { Service as SettingsService } from "../app/settings/service";
+import { Service as TaskService } from "../app/task/service";
+import * as tasktest from "../app/task/tasktest/fake";
+import { Service as WorkspaceService } from "../app/workspace/service";
+import * as workspacetest from "../app/workspace/workspacetest/fake";
+import * as agent from "../domain/agent/agent";
+import * as branch from "../domain/branch/branch";
+import * as fspath from "../domain/fspath/fspath";
+import * as outcome from "../domain/outcome/outcome";
+import * as repo from "../domain/repo/repo";
+import * as settings from "../domain/settings/settings";
+import * as task from "../domain/task/task";
+import * as workspace from "../domain/workspace/workspace";
+import * as fspathtest from "../fspathtest/fspathtest";
+import { type Deps, Service } from "./service";
+
+// settingsRepository は保存済みの設定を返すだけのインメモリ実装(Go の settings_test.go の settingsRepository)。
+export class InMemorySettings implements SettingsRepository {
+  saved: settings.Settings;
+
+  constructor(saved: settings.Settings = new settings.Settings({ locations: settings.zeroLocations })) {
+    this.saved = saved;
+  }
+
+  async load(): Promise<settings.Settings> {
+    return this.saved;
+  }
+
+  async save(s: settings.Settings): Promise<void> {
+    this.saved = s;
+  }
+}
+
+// EnsureDirs は app/settings の Dirs のフェイク。作ったつもりのフォルダを覚えるだけ(Go の ensureDirs)。
+export class EnsureDirs implements SettingsDirs {
+  readonly made: fspath.Abs[] = [];
+
+  async ensureDir(dir: fspath.Abs): Promise<void> {
+    this.made.push(dir);
+  }
+}
+
+// countRepos は /src にリポジトリが 2 つあり、ほかのフォルダは無いものとして数える。
+async function countRepos(root: fspath.Abs): Promise<{ exists: boolean; repos: number }> {
+  if (root.toString() === fspathtest.path("/src")) return { exists: true, repos: 2 };
+  return { exists: false, repos: 0 };
+}
+
+// Env はインメモリのフェイクで組んだサービスと、その中身。エージェントは最初は動いていない(停止中)。
+export type Env = {
+  s: Service;
+  deps: Deps;
+  wsRepo: workspacetest.Repository;
+  wsDirs: workspacetest.Dirs;
+  settings: InMemorySettings;
+  tasks: tasktest.Repository;
+  git: tasktest.Git;
+  cli: sessiontest.Adapter;
+  tl: sessiontest.Timeline;
+  sessions: Manager;
+  picked: string[]; // pickFolder が返すもの
+  opened: string[]; // openExternal に渡された URL
+};
+
+// Go の t.Cleanup(sessions.StopAll)。afterEach で stopAll する
+export const live: Manager[] = [];
+
+export async function stopLive(): Promise<void> {
+  await Promise.all(live.splice(0).map((m) => m.stopAll()));
+}
+
+export function newEnv(
+  ws: readonly workspace.Workspace[],
+  ts: readonly task.Task[],
+  candidates: readonly repo.Candidate[],
+): Env {
+  const locations = settings.newLocations([fspathtest.abs("/ghq")], fspathtest.abs("/ws"));
+  const watch = new sessiontest.Watch();
+  const wsRepo = new workspacetest.Repository({ items: [...ws] });
+  const wsDirs = new workspacetest.Dirs();
+  const st = new InMemorySettings(new settings.Settings({ locations }));
+  const tasks = new tasktest.Repository();
+  tasks.items = [...ts];
+  const cli = new sessiontest.Adapter(watch);
+  const tl = new sessiontest.Timeline(watch);
+  const sessions = new Manager({
+    cli,
+    agents: tasks,
+    timeline: tl,
+    outbox: new sessiontest.Outbox(watch),
+    publisher: new Recorder(),
+    commands: new sessiontest.CommandStore(watch),
+    spec: (_t, a) => ({
+      cwd: a.worktree,
+      systemPrompt: "",
+      model: "",
+      resume: agent.zeroSessionID,
+      pluginDir: fspath.zeroAbs,
+      env: [],
+      permissionMode: "",
+      allowedTools: [],
+      disallowedTools: [],
+      guard: { ok: false },
+      tools: [],
+    }),
+    now: () => new Date(),
+  });
+  live.push(sessions);
+  const dirs = new tasktest.Dirs();
+  const git = new tasktest.Git({ dirs, defaultBranch: branch.newName("main") });
+  const taskService = new TaskService({
+    tasks,
+    workspaces: new tasktest.Workspaces(ws),
+    git,
+    dirs,
+    stopper: sessions,
+    timeline: tl,
+    outbox: new tasktest.Outbox(),
+    publisher: new Recorder(),
+    newTaskID: task.newID,
+    newAgentID: agent.newID,
+  });
+  const log = new attentiontest.Log();
+  const outlog = new outcometest.Log();
+  const picked: string[] = [];
+  const opened: string[] = [];
+  const deps: Deps = {
+    workspaces: new WorkspaceService({
+      repo: wsRepo,
+      dirs: wsDirs,
+      repos: new workspacetest.RepoScanner({ candidates: [...candidates] }),
+      st,
+      ts: new workspacetest.Tasks(),
+    }),
+    settings: new SettingsService({ r: st, d: new EnsureDirs() }),
+    tasks: taskService,
+    sessions,
+    orchestration: new OrchestrationService({
+      tasks,
+      spawner: taskService,
+      sessions,
+      timeline: tl,
+      now: () => new Date(),
+    }),
+    // Go は Outcomes と Attention を渡さない(nil)。TS は型で要るので、使わないフェイクで組む
+    outcomes: new OutcomeService({
+      tasks,
+      git: new outcometest.Git({ log: outlog }),
+      gitHub: new outcometest.GitHub({ log: outlog, origin: outcome.newRemote("github.com", "kukv", "tsumugi", true) }),
+    }),
+    attention: new Watcher({
+      tasks,
+      notifier: new attentiontest.Notifier(log),
+      badge: new attentiontest.Badge(log),
+      focused: () => true,
+    }),
+    warnings: ["版が違います"],
+    countRepos,
+    suggestedRepoRoot: fspathtest.abs("/Users/me/ghq"),
+    pickFolder: async () => picked,
+    openExternal: (url) => {
+      opened.push(url);
+      return true;
+    },
+  };
+  return {
+    s: new Service(deps),
+    deps,
+    wsRepo,
+    wsDirs,
+    settings: st,
+    tasks,
+    git,
+    cli,
+    tl,
+    sessions,
+    picked,
+    opened,
+  };
+}
+
+// Go の spec_test.go の soloTask。
+export function soloTask(): { tk: task.Task; a: agent.Agent } {
+  const ws = workspace.open(workspace.newName("alpha"), fspathtest.abs("/ws/alpha"), []);
+  const name = task.newName("feature/login");
+  const a = agent.newAgent(
+    agent.parseID("0193f3a0-0000-7000-8000-000000000002"),
+    agent.newName("tsumugi"),
+    repo.newPath(fspathtest.path("/ghq/github.com/kukv/tsumugi")),
+    fspathtest.abs("/ghq/github.com/kukv/tsumugi"),
+    fspathtest.abs("/ws/alpha/tasks/feature-login/tsumugi"),
+    branch.newName("feature/login"),
+    branch.newName("main"),
+  );
+  return { tk: task.createSolo(task.parseID("0193f3a0-0000-7000-8000-000000000001"), ws, name, a), a };
+}
+
+// Go の spec_test.go の orchestratedTask。br-cluster と zitadel-tf を選んだタスクと、そのオーケストレーターとエージェント br-cluster。
+// タスクには br-cluster の 2 体目(worktree br-cluster-2)もいる。
+export function orchestratedTask(): { tk: task.Task; o: agent.Agent; a: agent.Agent } {
+  const ws = workspace.open(workspace.newName("alpha"), fspathtest.abs("/ws/alpha"), []);
+  const name = task.newName("feature/sso");
+  const dir = task.dirFor(ws, name);
+  const checkout = (owner: string, n: string, base: string): task.Checkout => ({
+    name: agent.newName(n),
+    repo: repo.newPath(fspathtest.path(`/ghq/github.com/${owner}/${n}`)),
+    repoDir: fspathtest.abs(`/ghq/github.com/${owner}/${n}`),
+    worktree: dir.join(n),
+    base: branch.newName(base),
+  });
+  const cs = [checkout("kukv", "br-cluster", "main"), checkout("bright-room", "zitadel-tf", "develop")];
+  const c0 = cs[0];
+  if (c0 === undefined) throw new Error("checkout がありません");
+  const o = agent.newOrchestrator(agent.parseID("0193f3a0-0000-7000-8000-000000000003"), dir);
+  const created = task.createOrchestrated(task.parseID("0193f3a0-0000-7000-8000-000000000001"), ws, name, o, cs);
+  const a = agent.newAgent(
+    agent.parseID("0193f3a0-0000-7000-8000-000000000004"),
+    c0.name,
+    c0.repo,
+    c0.repoDir,
+    c0.worktree,
+    branch.newName("feature/sso"),
+    c0.base,
+  );
+  const a2 = agent.newAgent(
+    agent.parseID("0193f3a0-0000-7000-8000-000000000005"),
+    agent.newName("br-cluster-2"),
+    c0.repo,
+    c0.repoDir,
+    dir.join("br-cluster-2"),
+    branch.newName("feature/sso-2"),
+    c0.base,
+  );
+  return { tk: created.with({ agents: [a, a2] }), o, a };
+}
+
