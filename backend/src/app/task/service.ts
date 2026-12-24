@@ -30,7 +30,8 @@ export interface Stopper {
   // retire はプロセスを止め、以後の send と deliver を断る(閉じる途中のタスクのプロセスを起こさないため)。
   retire(id: agent.ID, signal?: AbortSignal): Promise<void>;
   // reinstate は retire で断っていたのをやめる。Go では同期だが、Manager の reinstate は起動と停止を挟んで持たれる
-  // ロック(op)を取るので、空くのを待つ Promise を返す。
+  // ロック(op)を取るので、空くのを待つ Promise を返す。Go の Reinstate と同じく失敗しない(reject しない)。
+  // close の巻き戻しはこれを await し、reject したらそこで止まるので、実装は reject しないこと。
   reinstate(id: agent.ID): Promise<void>;
 }
 

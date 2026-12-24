@@ -25,6 +25,7 @@ paths: ["backend/src/app/**/*.ts"]
 - Go のパッケージの変数のエラー(`errNoBranch = fmt.Errorf("%w: まだブランチがありません", domain.ErrConflict)`)は、理由の文字列の定数にして、投げるたびに `new ConflictError(理由)` を作る。外のパッケージが `errors.Is` で比べていないものは export しない。テストは `instanceof` と `message` の全文で比べる。
 - 境界の型が投げたものは、Go が包まずに返していたところでは包まずに投げ直す(`await` をそのまま通す)。
 - domain の種類でない目印のエラー(Go の `session.ErrQueued`)は、`app/<ctx>/errors.ts` に `Error` の子のクラスで置く(`app/session/errors.ts` の `QueuedError`)。Go の `fmt.Errorf("%w: %w", ErrQueued, err)` は `new QueuedError({ cause: err })`。呼ぶ側は `instanceof` で見分け、包まれていることがあるところでは `cause` をたどる関数(`isQueued(e)`。Go の `errors.Is`)で見分ける。
+- 束ねられていることがあるエラー(`app/internal/errors.ts` の `joinErrors` が作る `AggregateError`。Go の `errors.Join`)の種類を見分けるときは、一番上の `instanceof` に頼らず、`isQueued` と同じ考えで `cause` と `AggregateError.errors` を深さ優先でたどる(Go の `errors.Is` / `errors.As` は Join の中も見る)。段階 6 の画面へのエラーの変換は、Go の `desktop/errors.go` と同じく `NeedBaseError` と `FetchFailedError` を `ConflictError` より先に調べる(どちらも Go では `domain.ErrConflict` を `Unwrap` する)。
 
 ### 戻り値
 
@@ -43,7 +44,7 @@ paths: ["backend/src/app/**/*.ts"]
 - ロックの順序: Go の「op を取ってから mu を取る」(`session.Manager` の「取る順は op → mu」)は `op.run(async () => { … await mu.run(async () => { … }) … })` と書く。違う `Serial` を入れ子にするのは、Go のコメントに書かれた順でだけよい。逆の順(`mu.run` の中で `op.run` を `await` する)は書かない。
 - 同じ `Serial` の `run` の中で、その `Serial` の `run` を `await` しない。外の仕事が終わるのを中の仕事が待ち、中の仕事を外の仕事が待つので、二度と決まらない(Go で同じロックを 2 回取るのと同じ)。例外も時間切れも出ず、黙って止まるだけなので、テストでも気付きにくい。
 - 「ロックを持って呼ぶ」補助は、持っているのと同じ `Serial` の `run` を呼ばない。呼ぶ側の `run` の中で呼ばれる前提で書く。ほかのロックは、Go のコメントに書かれた順で自分で取る。
-  - 「op を持って呼ぶ」補助(`session.Manager` の `startAndFlush`(`advance` と `record` を通して)・`ensureStarted`・`resolve`・`stop`・`requeueLost`)は `op.run` を呼ばないが、中で `mu.run` を取る(Go も中で `e.mu.Lock()` を取る)。
+  - 「op を持って呼ぶ」補助(`session.Manager` の `startAndFlush`(`advance` と `submit` を通して。`record` を呼ぶのは `send`・`deliver`・`enqueue`・`restartLost`)・`ensureStarted`・`resolve`・`stop`・`requeueLost`)は `op.run` を呼ばないが、中で `mu.run` を取る(Go も中で `e.mu.Lock()` を取る)。
   - 「e.mu を持って呼ぶ」補助(`recordLocked`・`setStatusLocked`)は `mu.run` を呼ばない。名前の `Locked` は残す。
 - `Serial` を使わずに同期で書いてよいのは、そのロックのどの区間も待たない(どこでも `await` が要らない)ときだけ。`session.Manager` の `Manager.mu`(`entry` の引き当て・`StopAll` の写し取り・`isClosing`)はどれも待たないので、同期のまま書く。
 - そのロックに 1 つでも待つ区間があるなら、待たない区間も `run` を通す。同期の区間は割り込まれないが、同じロックを持って `await` している別の区間の途中に入り込める。例: `entry.mu` で、`handle` が `Timeline.append(turn_end)` を待っているあいだに、同期の `advance` が状態を working に進め、そのあと `handle` が idle で上書きする(Go では `handle` が mu を持っているので `advance` は待たされる)。`entry.mu` の区間のうち、状態を書くもの・状態を見て次にすることを決めるもの(`advance`・`isRetired`・`waiting`・`Retire` の `retired = true`・`Reinstate` など)は、待たなくても `mu.run` を通す。

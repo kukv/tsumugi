@@ -1,0 +1,463 @@
+// app/session のテスト用のフェイク(Go の internal/app/session/sessiontest に当たる)。
+// テストを持たない補助。テストのファイルからだけ import する。発行先のフェイクは apptest の Recorder を使う。
+// Manager は投げっぱなしの仕事(pump など)からも呼ぶので、フェイクは書き換えるたびに Watch に知らせ、
+// テストは Watch.until で「条件が成り立つまで」待つ(固定の sleep で待たない)。
+import type * as agent from "../../../domain/agent/agent";
+import type * as command from "../../../domain/command/command";
+import { NotFoundError } from "../../../domain/errors";
+import type { Maybe } from "../../../domain/maybe";
+import type * as task from "../../../domain/task/task";
+import type * as timeline from "../../../domain/timeline/timeline";
+import type { Adapter as SessionAdapter, Process as SessionProcess, StartOptions } from "../cli";
+import type {
+  AgentStore as SessionAgentStore,
+  CommandStore as SessionCommandStore,
+  Outbox as SessionOutbox,
+  TimelineRepository,
+} from "../repository";
+
+// Watch はフェイクの書き換えを知らせ、条件が成り立つのを待つ(Go のテストの waitFor の、待ち方を変えたもの)。
+export class Watch {
+  private readonly listeners = new Set<() => void>();
+
+  // notify はフェイクが書き換わったことを知らせる。
+  notify(): void {
+    for (const l of [...this.listeners]) {
+      l();
+    }
+  }
+
+  // until は cond が true になるまで待つ。cond は今と、知らせが来るたびに見直す。
+  // timeoutMs までに成り立たなければ、what を添えて投げる。
+  async until(what: string, cond: () => boolean | Promise<boolean>, timeoutMs = 5000): Promise<void> {
+    let dirty = true;
+    let timedOut = false;
+    let wake: (() => void) | undefined;
+    const listener = (): void => {
+      dirty = true;
+      wake?.();
+    };
+    this.listeners.add(listener);
+    const timer = setTimeout(() => {
+      timedOut = true;
+      wake?.();
+    }, timeoutMs);
+    try {
+      for (;;) {
+        if (dirty) {
+          dirty = false;
+          if (await cond()) return;
+          continue;
+        }
+        if (timedOut) throw new Error(`${what} を ${timeoutMs} ミリ秒待っても、成り立ちませんでした`);
+        await new Promise<void>((r) => {
+          wake = r;
+        });
+        wake = undefined;
+      }
+    } finally {
+      clearTimeout(timer);
+      this.listeners.delete(listener);
+    }
+  }
+}
+
+// Adapter は session の Adapter のフェイク。start のたびに新しい Process を作り、指定と一緒に記録する。
+export class Adapter implements SessionAdapter {
+  private readonly watch: Watch;
+  private readonly opts: StartOptions[] = [];
+  private readonly procs: Process[] = [];
+  private err: unknown;
+  private prepareErr: unknown;
+  private prepareEnv: readonly string[] = [];
+  private gate: Promise<void> | undefined;
+
+  constructor(watch: Watch) {
+    this.watch = watch;
+  }
+
+  // failPrepare は以後の prepare が err を投げるようにする。undefined で元に戻す。
+  failPrepare(err: unknown): void {
+    this.prepareErr = err;
+  }
+
+  // addOnPrepare は以後の prepare が、指定の env の末尾に env を足して返すようにする。
+  addOnPrepare(...env: string[]): void {
+    this.prepareEnv = [...env];
+  }
+
+  // prepare は failPrepare のエラーを投げるか、addOnPrepare の env を足した指定を返す。元の指定は変えない。
+  async prepare(opts: StartOptions): Promise<StartOptions> {
+    if (this.prepareErr !== undefined) throw this.prepareErr;
+    if (this.prepareEnv.length > 0) {
+      return { ...opts, env: [...opts.env, ...this.prepareEnv] };
+    }
+    return opts;
+  }
+
+  // failStart は以後の start が err を投げるようにする。undefined で元に戻す。
+  failStart(err: unknown): void {
+    this.err = err;
+  }
+
+  // holdStart は以後の start を、返した関数が呼ばれるまで待たせる(起動の途中に割り込むテストのため。Go に無い)。
+  holdStart(): () => void {
+    const { promise, resolve } = Promise.withResolvers<void>();
+    this.gate = promise;
+    return () => {
+      this.gate = undefined;
+      resolve();
+    };
+  }
+
+  async start(opts: StartOptions): Promise<Process> {
+    // 待たされていることをテストから見られるよう、待つ前に知らせる
+    this.watch.notify();
+    if (this.gate !== undefined) await this.gate;
+    if (this.err !== undefined) throw this.err;
+    const p = new Process(this.watch);
+    this.opts.push(opts);
+    this.procs.push(p);
+    this.watch.notify();
+    return p;
+  }
+
+  // commands は使わない(Manager は呼ばない)。取れなかったことにする。
+  async commands(): Promise<Maybe<command.Command[]>> {
+    return { ok: false };
+  }
+
+  // starts は start に渡された指定を順に返す。
+  starts(): StartOptions[] {
+    return [...this.opts];
+  }
+
+  // last は最後に起動した Process を返す。まだ無ければ投げる(テストの前提が崩れている)。
+  last(): Process {
+    const p = this.procs.at(-1);
+    if (p === undefined) throw new Error("まだ起動していません");
+    return p;
+  }
+}
+
+// Response は respondPermission への 1 回の呼び出し。
+export type Response = {
+  readonly requestID: string;
+  readonly allow: boolean;
+  readonly input: unknown;
+  readonly denyMessage: string;
+};
+
+// Process は session の Process のフェイク。emit で記録を、emitCommands で一覧を流し込み、close か stop で終わらせる。
+// events() は本物と同じく読み手 1 人だけで、2 回目の呼び出しは投げる。
+export class Process implements SessionProcess {
+  private readonly watch: Watch;
+  private readonly buffered: timeline.Event[] = [];
+  private closed = false;
+  private reading = false;
+  private wake: (() => void) | undefined;
+  private commandsSent = false;
+  private readonly commandList = Promise.withResolvers<Maybe<command.Command[]>>();
+
+  private sendErr: unknown;
+  private sendOK = 0; // sendErr があるとき、まだ通す回数
+  private readonly sentTexts: string[] = [];
+  private interruptCount = 0;
+  private readonly responseList: Response[] = [];
+  private stopCount = 0;
+
+  constructor(watch: Watch) {
+    this.watch = watch;
+  }
+
+  events(): AsyncIterable<timeline.Event> {
+    if (this.reading) throw new Error("events の読み手は 1 人だけです");
+    this.reading = true;
+    return this.iterate();
+  }
+
+  private async *iterate(): AsyncGenerator<timeline.Event> {
+    for (;;) {
+      const ev = this.buffered.shift();
+      if (ev !== undefined) {
+        yield ev;
+        continue;
+      }
+      if (this.closed) return;
+      await new Promise<void>((r) => {
+        this.wake = r;
+      });
+      this.wake = undefined;
+    }
+  }
+
+  commands(): Promise<Maybe<command.Command[]>> {
+    return this.commandList.promise;
+  }
+
+  // emit は記録を 1 件流す。閉じたあとは捨てる。
+  emit(ev: timeline.Event): void {
+    if (this.closed) return;
+    this.buffered.push(ev);
+    this.wake?.();
+  }
+
+  // emitCommands はコマンドの一覧を流す。本物と同じく最初の 1 回だけ流し、2 回目以降と閉じたあとは捨てる。
+  emitCommands(cmds: command.Command[]): void {
+    if (this.closed || this.commandsSent) return;
+    this.commandsSent = true;
+    this.commandList.resolve({ ok: true, value: cmds });
+  }
+
+  // close はプロセスが終わったことにして events と commands を閉じる。何度呼んでもよい。
+  close(): void {
+    if (this.closed) return;
+    this.closed = true;
+    this.commandList.resolve({ ok: false });
+    this.wake?.();
+  }
+
+  // failSend は以後の sendUser を after 回だけ通し、そのあとは err を投げるようにする(何も送らない)。
+  // err が undefined なら元に戻す。
+  failSend(after: number, err: unknown): void {
+    this.sendOK = after;
+    this.sendErr = err;
+  }
+
+  async sendUser(text: string): Promise<void> {
+    if (this.sendErr !== undefined) {
+      if (this.sendOK === 0) throw this.sendErr;
+      this.sendOK--;
+    }
+    this.sentTexts.push(text);
+    this.watch.notify();
+  }
+
+  async interrupt(): Promise<void> {
+    this.interruptCount++;
+    this.watch.notify();
+  }
+
+  async respondPermission(requestID: string, allow: boolean, input: unknown, denyMessage: string): Promise<void> {
+    this.responseList.push({ requestID, allow, input, denyMessage });
+    this.watch.notify();
+  }
+
+  // stop は本物と同じく、止めたあとに events を閉じる。
+  async stop(): Promise<void> {
+    this.stopCount++;
+    this.close();
+    this.watch.notify();
+  }
+
+  // sent は sendUser に渡された本文を順に返す。
+  sent(): string[] {
+    return [...this.sentTexts];
+  }
+
+  // interrupts は interrupt が呼ばれた回数を返す。
+  interrupts(): number {
+    return this.interruptCount;
+  }
+
+  // responses は respondPermission への呼び出しを順に返す。
+  responses(): Response[] {
+    return [...this.responseList];
+  }
+
+  // stops は stop が呼ばれた回数を返す。
+  stops(): number {
+    return this.stopCount;
+  }
+}
+
+// AgentStore は session の AgentStore のインメモリ実装。
+export class AgentStore implements SessionAgentStore {
+  private readonly watch: Watch;
+  private readonly items: task.Task[];
+
+  constructor(watch: Watch, ...ts: task.Task[]) {
+    this.watch = watch;
+    this.items = [...ts];
+  }
+
+  async findByAgent(id: agent.ID): Promise<task.Task> {
+    const t = this.items.find((it) => it.members().some((a) => a.id.equals(id)));
+    if (t === undefined) throw new NotFoundError(`agent ${id.toString()}`);
+    return t;
+  }
+
+  async save(t: task.Task): Promise<void> {
+    const i = this.items.findIndex((it) => it.id.equals(t.id));
+    if (i >= 0) {
+      this.items[i] = t;
+    } else {
+      this.items.push(t);
+    }
+    this.watch.notify();
+  }
+
+  // update は本物と同じく、読んでから書くまでを割り込ませない(fn は同期なので、await を挟まずに書く)。
+  async update(id: task.ID, fn: (cur: task.Task) => task.Task): Promise<task.Task> {
+    const i = this.items.findIndex((it) => it.id.equals(id));
+    const cur = this.items[i];
+    if (cur === undefined) throw new NotFoundError(`task ${id.toString()}`);
+    const next = fn(cur);
+    this.items[i] = next;
+    this.watch.notify();
+    return next;
+  }
+}
+
+// Outbox は session の Outbox のインメモリ実装。キーは agent.ID の toString()。
+export class Outbox implements SessionOutbox {
+  private readonly watch: Watch;
+  private readonly events = new Map<string, timeline.Event[]>();
+  private listGate: Promise<void> | undefined;
+  private listWaiting = 0;
+
+  constructor(watch: Watch) {
+    this.watch = watch;
+  }
+
+  private of(id: agent.ID): timeline.Event[] {
+    return this.events.get(id.toString()) ?? [];
+  }
+
+  async push(id: agent.ID, ev: timeline.Event): Promise<void> {
+    this.events.set(id.toString(), [...this.of(id), ev]);
+    this.watch.notify();
+  }
+
+  async prepend(id: agent.ID, evs: readonly timeline.Event[]): Promise<void> {
+    this.events.set(id.toString(), [...evs, ...this.of(id)]);
+    this.watch.notify();
+  }
+
+  // holdList は以後の list を、返した関数が呼ばれるまで待たせる(順番待ちを確かめるテストのため。Go に無い)。
+  holdList(): () => void {
+    const { promise, resolve } = Promise.withResolvers<void>();
+    this.listGate = promise;
+    return () => {
+      this.listGate = undefined;
+      resolve();
+    };
+  }
+
+  // listsWaiting は holdList で待たされている list の数を返す。
+  listsWaiting(): number {
+    return this.listWaiting;
+  }
+
+  async list(id: agent.ID): Promise<timeline.Event[]> {
+    if (this.listGate !== undefined) {
+      this.listWaiting++;
+      this.watch.notify();
+      await this.listGate;
+      this.listWaiting--;
+    }
+    return [...this.of(id)];
+  }
+
+  async drop(id: agent.ID, n: number): Promise<void> {
+    this.events.set(id.toString(), this.of(id).slice(n));
+    this.watch.notify();
+  }
+}
+
+// Timeline は session の TimelineRepository のインメモリ実装。キーは agent.ID の toString()。
+export class Timeline implements TimelineRepository {
+  private readonly watch: Watch;
+  private readonly events = new Map<string, timeline.Event[]>();
+  private err: unknown;
+  private rejectedCount = 0;
+  private appendGate: { readonly pred: (ev: timeline.Event) => boolean; readonly promise: Promise<void> } | undefined;
+  private appendWaiting = 0;
+
+  constructor(watch: Watch) {
+    this.watch = watch;
+  }
+
+  // holdAppend は以後の、pred に合う記録の append を、返した関数が呼ばれるまで終わらせない(順番待ちを確かめるテストのため。Go に無い)。
+  // 記録は待つ前に残す(書き終えたが append がまだ返っていないところに、読み手が割り込める形)。
+  holdAppend(pred: (ev: timeline.Event) => boolean): () => void {
+    const { promise, resolve } = Promise.withResolvers<void>();
+    this.appendGate = { pred, promise };
+    return () => {
+      this.appendGate = undefined;
+      resolve();
+    };
+  }
+
+  // appendsWaiting は holdAppend で待たされている append の数を返す。
+  appendsWaiting(): number {
+    return this.appendWaiting;
+  }
+
+  // failAppend は以後の append が err を投げるようにする。undefined で元に戻す。
+  failAppend(err: unknown): void {
+    this.err = err;
+  }
+
+  // rejected は failAppend で失敗させた append の回数を返す。
+  rejected(): number {
+    return this.rejectedCount;
+  }
+
+  async append(id: agent.ID, ev: timeline.Event): Promise<void> {
+    if (this.err !== undefined) {
+      this.rejectedCount++;
+      this.watch.notify();
+      throw this.err;
+    }
+    this.events.set(id.toString(), [...(this.events.get(id.toString()) ?? []), ev]);
+    this.watch.notify();
+    const gate = this.appendGate;
+    if (gate !== undefined && gate.pred(ev)) {
+      this.appendWaiting++;
+      this.watch.notify();
+      await gate.promise;
+      this.appendWaiting--;
+    }
+  }
+
+  async list(id: agent.ID): Promise<timeline.Event[]> {
+    return [...(this.events.get(id.toString()) ?? [])];
+  }
+
+  async delete(id: agent.ID): Promise<void> {
+    this.events.delete(id.toString());
+    this.watch.notify();
+  }
+}
+
+// CommandStore は session の CommandStore のインメモリ実装。
+export class CommandStore implements SessionCommandStore {
+  private readonly watch: Watch;
+  private savedList: command.Command[] = [];
+  private err: unknown;
+
+  constructor(watch: Watch) {
+    this.watch = watch;
+  }
+
+  // failLast は以後の last が err を投げるようにする。undefined で元に戻す。
+  failLast(err: unknown): void {
+    this.err = err;
+  }
+
+  async last(): Promise<command.Command[]> {
+    if (this.err !== undefined) throw this.err;
+    return [...this.savedList];
+  }
+
+  async saveLast(cmds: readonly command.Command[]): Promise<void> {
+    this.savedList = [...cmds];
+    this.watch.notify();
+  }
+
+  // saved は最後に saveLast された一覧を返す。failLast の影響は受けない。
+  saved(): command.Command[] {
+    return [...this.savedList];
+  }
+}
