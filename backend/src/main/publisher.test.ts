@@ -101,4 +101,13 @@ describe("Publisher", () => {
     expect(sent).toEqual([]);
     expect(logged).toHaveBeenCalledWith("知らない種類のイベントです", { event: unknown });
   });
+
+  test("disconnect のあとのイベントは捨ててログに残し、送り先を呼ばない", () => {
+    const id = task.parseID("0193f3a0-0000-7000-8000-000000000001");
+    const { p, sent } = connected();
+    p.disconnect();
+    expect(() => p.publish({ type: "TaskChanged", task: id })).not.toThrow();
+    expect(sent).toEqual([]);
+    expect(warned).toHaveBeenCalledWith("画面がまだ無いのでイベントを捨てます", { name: "taskChanged" });
+  });
 });

@@ -1,0 +1,288 @@
+// 各層を手で組み立てる(Go の main.go の run に当たる)。順は Go と同じにする。
+// Electrobun に触れるもの(Host)と、利用者の環境に触れるもの(System)は引数で受け、テストでは偽物に差し替える。
+// Go から変えたところ:
+// - hook と mcp の入口、ws のソケット、os.Executable は無い(道具とガードはアプリの中で動く)。
+// - filestore.open は ghq root を受けない(前の版からの移行が無い)。ghq root は置き場所の候補にだけ使う。
+// - 窓は compose のあとで index.ts が作る。start で通知の受け手と見張りを始め、イベントの送り先を結ぶ。
+import { Publishers } from "../app/events";
+import { errorText } from "../app/internal/errors";
+import { Watcher } from "../app/attention/watcher";
+import { Service as OrchestrationService } from "../app/orchestration/service";
+import { Service as OutcomeService } from "../app/outcome/service";
+import type { Adapter, StartOptions } from "../app/session/cli";
+import { Manager } from "../app/session/manager";
+import type { CommandStore } from "../app/session/repository";
+import { Service as SettingsService } from "../app/settings/service";
+import { Service as TaskService } from "../app/task/service";
+import { Service as WorkspaceService } from "../app/workspace/service";
+import * as agent from "../domain/agent/agent";
+import * as fspath from "../domain/fspath/fspath";
+import * as task from "../domain/task/task";
+import { ClaudeAdapter } from "../infra/agent/claude/adapter";
+import { checkVersion } from "../infra/agent/claude/version";
+import * as config from "../infra/config/config";
+import * as filestore from "../infra/filestore/filestore";
+import { Ghq } from "../infra/ghq/ghq";
+import { Git } from "../infra/git/git";
+import { GitHub } from "../infra/github/github";
+import * as plugin from "../infra/plugin/plugin";
+import { withTimeout } from "../infra/proc/proc";
+import { Scanner } from "../infra/reposcan/reposcan";
+import { importEnv } from "../infra/shellenv/shellenv";
+import { Dirs } from "../infra/workspacedir/workspacedir";
+import { errorMarshaler } from "./errors";
+import { startLog } from "./log";
+import { type Dock, DockBadge, type Notifications, Notifier, requestData } from "./notifier";
+import { Publisher, type Send } from "./publisher";
+import { type Handlers, handlers } from "./rpc";
+import { Service } from "./service";
+import { Shutdown } from "./shutdown";
+import { spec } from "./spec";
+
+// claudeBin は PATH から探す claude CLI。起動時にログインシェルの PATH を取り込んでから使う。
+const claudeBin = "claude";
+// versionTimeoutMs は `claude --version` を待つ上限。
+export const versionTimeoutMs = 10_000;
+// probeTimeoutMs は、使えるコマンドの一覧を取るために起動した claude を待つ上限。
+export const probeTimeoutMs = 30_000;
+
+// Host は Electrobun に触れるもの(実装は electrobun.ts)。
+// focused は窓が前にあるか。bringToFront は最小化を戻し、窓を出して前に出す。
+// send は画面へメッセージを送る(窓ができる前と閉じたあとは投げてよい。送り出しがログに残して捨てる)。
+// pickFolder はフォルダを 1 つだけ選ばせる(取り消したら空の配列)。openExternal は URL を既定のブラウザで開く。
+export interface Host {
+  readonly notifications: Notifications;
+  readonly dock: Dock;
+  readonly focused: () => boolean;
+  readonly bringToFront: () => void;
+  readonly send: Send;
+  readonly pickFolder: () => Promise<string[]>;
+  readonly openExternal: (url: string) => boolean;
+}
+
+// System は利用者の環境に触れるもの。テストでは、利用者のログ・dotfiles・状態の置き場所・claude に触れないよう差し替える。
+// startLog はログを始める(始められなければ投げる。起動は止めない)。
+// appSupportDir は状態の置き場所(投げたら起動しない)。ghqRoot は `ghq root`(投げたら候補は空)。
+// cli はエージェントを起動するアダプター。checkVersion は claude の版を調べ、違えば warning を返す。
+export type System = {
+  readonly startLog: () => void;
+  readonly importEnv: () => Promise<void>;
+  readonly appSupportDir: () => fspath.Abs;
+  readonly ghqRoot: () => Promise<fspath.Abs>;
+  readonly cli: Adapter;
+  readonly checkVersion: (signal: AbortSignal) => Promise<{ warning: string }>;
+};
+
+// realSystem は本物の System。
+export function realSystem(): System {
+  return {
+    startLog: () => {
+      startLog(config.logDir());
+    },
+    importEnv: () => importEnv(),
+    appSupportDir: () => config.appSupportDir(),
+    ghqRoot: (): Promise<fspath.Abs> => new Ghq().root(),
+    cli: new ClaudeAdapter(claudeBin),
+    checkVersion: (signal) => checkVersion(claudeBin, signal),
+  };
+}
+
+// Composed は組み立てたもの。
+// handlers は画面の要求の受け手(終わり始めたら断る)。start は窓を作ったあとに呼ぶ。
+// sessions と publisher はテストで見るために出す。refreshed は投げっぱなしのコマンドの一覧の取り直し(テストで待つ)。
+export type Composed = {
+  readonly handlers: Handlers;
+  readonly shutdown: Shutdown;
+  readonly sessions: Manager;
+  readonly publisher: Publisher;
+  readonly refreshed: Promise<void>;
+  start(): void;
+};
+
+// compose は各層を組み立てる。状態の置き場所が分からないか、保存した状態を読めなければ投げる(Go の run が err を返すところ)。
+export async function compose(host: Host, sys: System): Promise<Composed> {
+  // 起動を止めない問題は warnings に集めて画面の帯に出す(Finder から開いた .app は、起動に失敗すると画面に何も出さずに終わるため)
+  const warnings: string[] = [];
+  // このあとの問題をどれも残せるよう、いちばん先に始める
+  try {
+    sys.startLog();
+  } catch (e) {
+    warnings.push(`ログをファイルに残せません: ${errorText(e)}`);
+  }
+  // Finder や Dock から開いた .app でも git、ghq、claude が見つかるよう、最初に取り込む
+  await sys.importEnv();
+
+  const support = sys.appSupportDir();
+  // 置き場所の候補に使う。ghq が無ければ空の値のままにする
+  const ghqRoot = await sys.ghqRoot().catch((): fspath.Abs => fspath.zeroAbs);
+  const { store, warning } = filestore.open(support);
+  if (warning !== "") warnings.push(warning);
+  const pluginDir = support.join("claude-plugin");
+
+  const dirs = new Dirs();
+  const settingsService = new SettingsService({ r: store.settings(), d: dirs });
+  // 窓は compose のあとで作る。送り先は start で結ぶので、それより前のイベントは捨てる
+  const publisher = new Publisher();
+  const notifier = new Notifier({
+    notifications: host.notifications,
+    onOpen: (r) => {
+      host.bringToFront();
+      host.send("attentionOpen", requestData(r));
+    },
+  });
+  const badge = new DockBadge(host.dock);
+  const watcher = new Watcher({ tasks: store.tasks(), notifier, badge, focused: host.focused });
+  // Manager → spec → orchestration → Manager の循環は、spec が呼ばれるたびに引くことで遅れて結ぶ(Go の window の変数と同じ)
+  let orchestration: OrchestrationService | undefined;
+  const sessions = new Manager({
+    cli: sys.cli,
+    agents: store.tasks(),
+    timeline: store.timeline(),
+    outbox: store.outbox(),
+    publisher: new Publishers([publisher, watcher]),
+    commands: store.commands(),
+    spec: (t, a) =>
+      spec(t, a, {
+        pluginDir,
+        handlers: () => {
+          if (orchestration === undefined) throw new Error("オーケストレーションをまだ組み立てていません");
+          return orchestration;
+        },
+      }),
+    now: () => new Date(),
+  });
+  const scanner = new Scanner();
+  const workspaceService = new WorkspaceService({
+    repo: store.workspaces(),
+    dirs,
+    repos: scanner,
+    st: store.settings(),
+    ts: store.tasks(),
+  });
+  const taskService = new TaskService({
+    tasks: store.tasks(),
+    workspaces: store.workspaces(),
+    git: new Git(),
+    dirs,
+    stopper: sessions,
+    timeline: store.timeline(),
+    outbox: store.outbox(),
+    publisher,
+    newTaskID: task.newID,
+    newAgentID: agent.newID,
+  });
+  orchestration = new OrchestrationService({
+    tasks: store.tasks(),
+    spawner: taskService,
+    sessions,
+    timeline: store.timeline(),
+    now: () => new Date(),
+  });
+
+  // 置き場所が決まる前は、importOnce は何もせず、決まったあとの呼び出しで取り込む
+  try {
+    await workspaceService.importOnce();
+  } catch (e) {
+    warnings.push(`既存のワークスペースを取り込めませんでした。次の起動でもう一度試します: ${errorText(e)}`);
+  }
+  await startupWarnings(sys, warnings, pluginDir, support.join("claude-plugin.manifest.json"));
+  // エージェントを一度も動かしていなくても「/」の候補を出せるよう、プラグインを置いたあとで一覧を取っておく
+  const refreshed = refreshCommands(sys.cli, support, pluginDir, store.commands());
+
+  const service = new Service({
+    workspaces: workspaceService,
+    tasks: taskService,
+    sessions,
+    orchestration,
+    outcomes: new OutcomeService({ tasks: store.tasks(), git: new Git(), gitHub: new GitHub() }),
+    settings: settingsService,
+    attention: watcher,
+    warnings,
+    countRepos: (root) => scanner.count(root),
+    suggestedRepoRoot: ghqRoot,
+    pickFolder: host.pickFolder,
+    openExternal: host.openExternal,
+  });
+  // エージェントを止めているあいだも状態を発行するので、見張りと送り先は stopAll のあとで外す
+  const shutdown = new Shutdown({
+    stopAll: () => sessions.stopAll(),
+    closeWatcher: () => watcher.close(),
+    disconnect: () => publisher.disconnect(),
+  });
+  return {
+    handlers: handlers(service, errorMarshaler(settingsService), () => shutdown.started),
+    shutdown,
+    sessions,
+    publisher,
+    refreshed,
+    start: () => {
+      publisher.connect(host.send);
+      notifier.start();
+      watcher.start();
+    },
+  };
+}
+
+// startupWarnings は起動を止めない問題を warnings に足す。画面の帯に出す。
+async function startupWarnings(
+  sys: System,
+  warnings: string[],
+  pluginDir: fspath.Abs,
+  manifest: fspath.Abs,
+): Promise<void> {
+  try {
+    plugin.install(pluginDir, manifest);
+  } catch (e) {
+    warnings.push(`同梱プラグインを設置できませんでした。エージェントの縛りが効かない可能性があります: ${errorText(e)}`);
+  }
+  try {
+    const { warning } = await sys.checkVersion(withTimeout(undefined, versionTimeoutMs));
+    if (warning !== "") warnings.push(warning);
+  } catch (e) {
+    warnings.push(
+      `Claude Code（claude）を実行できませんでした。インストールされていて PATH が通っているかを確かめてください: ${errorText(e)}`,
+    );
+  }
+  for (const w of warnings) console.warn(w);
+}
+
+// refreshCommands は claude を一覧を取るためだけに起動し、取れた一覧を最後の一覧として残す。reject しない。
+// 取れなくても起動は止めない(候補は、エージェントが動いたときに届く一覧で出る)。
+async function refreshCommands(
+  cli: Adapter,
+  cwd: fspath.Abs,
+  pluginDir: fspath.Abs,
+  store: CommandStore,
+): Promise<void> {
+  let got;
+  try {
+    got = await cli.commands(probeOptions(cwd, pluginDir), withTimeout(undefined, probeTimeoutMs));
+  } catch (e) {
+    console.warn("使えるコマンドの一覧を取れませんでした", { err: errorText(e) });
+    return;
+  }
+  // 取れなかった理由はアダプターがログに残す
+  if (!got.ok) return;
+  try {
+    await store.saveLast(got.value);
+  } catch (e) {
+    console.error("コマンドの一覧を保存できません", { err: errorText(e) });
+  }
+}
+
+// probeOptions は一覧を取るためだけに起動するときの指定(Go の ProbeCommands の cwd と pluginDir。ほかは空)。
+function probeOptions(cwd: fspath.Abs, pluginDir: fspath.Abs): StartOptions {
+  return {
+    cwd,
+    systemPrompt: "",
+    model: "",
+    resume: agent.zeroSessionID,
+    pluginDir,
+    env: [],
+    permissionMode: "",
+    allowedTools: [],
+    disallowedTools: [],
+    guard: { ok: false },
+    tools: [],
+  };
+}

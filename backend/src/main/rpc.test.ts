@@ -5,7 +5,7 @@ import * as workspace from "../domain/workspace/workspace";
 import * as fspathtest from "../fspathtest/fspathtest";
 import type { TsumugiRPC } from "../rpc/schema";
 import { errorMarshaler } from "./errors";
-import { newEnv, stopLive } from "./helpers.test";
+import { newEnv, orchestratedTask, stopLive } from "./helpers.test";
 import { handlers } from "./rpc";
 import { Service } from "./service";
 
@@ -150,5 +150,48 @@ describe("handlers", () => {
       tree.mockRestore();
       pick.mockRestore();
     }
+  });
+});
+
+// T4 からの申し送り: 終わり始めたら、画面の要求で claude を起動し直さない(Go はソケットを先に閉じてから StopAll した)。
+// Manager の closing は消えたセッションの始め直しを止めるだけで、send の起動は止めないので、受け手で断る。
+describe("終わり始めたあと", () => {
+  test("終わる前の send はエージェントを起動する(下のテストの前提)", async () => {
+    const { tk, a } = orchestratedTask();
+    const e = newEnv([], [tk], []);
+    const h = handlers(e.s, errorMarshaler(e.deps.settings), () => false);
+    expect(await h.send({ agentId: a.id.toString(), text: "直して" })).toEqual({ ok: true, value: undefined });
+    expect(e.cli.starts().length).toBeGreaterThan(0);
+  });
+
+  test("send はサービスを呼ばずに conflict で断り、エージェントを起動しない", async () => {
+    const { tk, a } = orchestratedTask();
+    const e = newEnv([], [tk], []);
+    let closing = false;
+    const h = handlers(e.s, errorMarshaler(e.deps.settings), () => closing);
+    // 終わり始める(stopAll を流す)
+    closing = true;
+    await e.sessions.stopAll();
+    const send = spyOn(e.s, "send");
+    try {
+      expect(await h.send({ agentId: a.id.toString(), text: "直して" })).toEqual({
+        ok: false,
+        error: { code: "conflict", message: "アプリを終えています" },
+      });
+      expect(send).not.toHaveBeenCalled();
+      expect(e.cli.starts()).toEqual([]);
+    } finally {
+      send.mockRestore();
+    }
+  });
+
+  test("どの要求も同じく断る", async () => {
+    const e = newEnv([], [], []);
+    const h = handlers(e.s, errorMarshaler(e.deps.settings), () => true);
+    expect(await h.tree(undefined)).toEqual({ ok: false, error: { code: "conflict", message: "アプリを終えています" } });
+    expect(await h.pickFolder(undefined)).toEqual({
+      ok: false,
+      error: { code: "conflict", message: "アプリを終えています" },
+    });
   });
 });

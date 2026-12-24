@@ -7,6 +7,9 @@ import type { Service } from "./service";
 // internalError は変換そのものが失敗したときに返す形(errors.ts の予期しないエラーと同じ文)。
 const internalError: ApiErrorBody = { code: "internal", message: "予期しないエラーが起きました" };
 
+// closingError は終わり始めたあとの要求に返す形。
+const closingError: ApiErrorBody = { code: "conflict", message: "アプリを終えています" };
+
 type Requests = TsumugiRPC["bun"]["requests"];
 
 // Handlers は要求ごとの受け手。要求の名前から作るので、受け手の抜けも余りも型の誤りになる。
@@ -15,11 +18,18 @@ export type Handlers = {
 };
 
 // handlers は service のメソッドを要求の受け手にする。marshal は投げられたものを画面に返す形にする(errors.ts の errorMarshaler)。
-export function handlers(service: Service, marshal: (e: unknown) => Promise<ApiErrorBody>): Handlers {
+// closing は終わり始めたか(shutdown.ts の started)。終わり始めたら、サービスを呼ばずに conflict で断る
+// (stopAll のあとに届いた send などで claude を起動し直さないため。Go はソケットを閉じてから StopAll した)。
+export function handlers(
+  service: Service,
+  marshal: (e: unknown) => Promise<ApiErrorBody>,
+  closing: () => boolean = () => false,
+): Handlers {
   // wrap は fn の結果を Result にする。fn が投げても(同期でも、Error でない値でも)、失敗の結果にして返す。
   const wrap =
     <P, T>(fn: (params: P) => T | Promise<T>) =>
     async (params: P): Promise<Result<T>> => {
+      if (closing()) return { ok: false, error: closingError };
       try {
         return { ok: true, value: await fn(params) };
       } catch (e) {

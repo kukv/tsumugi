@@ -22,6 +22,11 @@ export class Publisher implements app.Publisher {
     this.send = send;
   }
 
+  // disconnect は送り先を外す。終わるときの片づけの最後に呼ぶ(Go の Close)。あとのイベントは捨てる。
+  disconnect(): void {
+    this.send = undefined;
+  }
+
   publish(e: app.Event): void {
     switch (e.type) {
       case "AgentEventAppended":
