@@ -1,0 +1,153 @@
+import { describe, expect, test } from "bun:test";
+import * as fspathtest from "../../fspathtest/fspathtest";
+import { NotFoundError, quote, ValidationError } from "../errors";
+import { checkoutNames, mustAbs, mustPlanAdded, orchestratedTask, pick, soloTask } from "./helpers.test";
+import * as task from "./task";
+
+describe("TestPlanCheckoutsNameCollision", () => {
+  test("PlanCheckoutsNameCollision", () => {
+    const cs = task.planCheckouts(mustAbs("/ws/a/tasks/x"), [
+      pick("github.com/bright-room/structure"),
+      pick("github.com/kukv/structure"),
+      pick("github.com/kukv/tsumugi"),
+    ]);
+    const want = ["bright-room-structure", "kukv-structure", "tsumugi"];
+    expect(cs).toHaveLength(want.length);
+    cs.forEach((c, i) => {
+      expect(c.name.toString()).toBe(want[i] ?? "");
+      expect(c.worktree.toString()).toBe(fspathtest.path("/ws/a/tasks/x/" + want[i]));
+    });
+    expect(cs[2]?.repo.toString()).toBe(fspathtest.path("/ghq/github.com/kukv/tsumugi"));
+    expect(cs[2]?.repoDir.toString()).toBe(fspathtest.path("/ghq/github.com/kukv/tsumugi"));
+    expect(cs[2]?.base.toString()).toBe("main");
+  });
+});
+
+describe("TestPlanCheckoutsRejects", () => {
+  test("PlanCheckoutsRejects", () => {
+    const dir = mustAbs("/ws/a/tasks/x");
+    // 同じリポを 2 回
+    const twice = () => task.planCheckouts(dir, [pick("github.com/kukv/a"), pick("github.com/kukv/a")]);
+    expect(twice).toThrow(ValidationError);
+    expect(twice).toThrow(
+      `入力が正しくありません: 同じリポジトリを 2 回選んでいます: ${fspathtest.path("/ghq/github.com/kukv/a")}`,
+    );
+
+    const cs = task.planCheckouts(dir, [pick("github.com/kukv/orchestrator"), pick("github.com/kukv/tsumugi")]);
+    expect(checkoutNames(cs)).toEqual(["kukv-orchestrator", "tsumugi"]);
+
+    // <親フォルダ名>-<name> にしてもぶつかるもの(ホストだけ違う)は、同じ名前を作らずに断る
+    const hosts = () => task.planCheckouts(dir, [pick("github.com/kukv/x"), pick("gitlab.com/kukv/x")]);
+    expect(hosts).toThrow(ValidationError);
+    expect(hosts).toThrow("入力が正しくありません: リポジトリの置き場所の名前 kukv-x がぶつかります");
+    // <親フォルダ名>-<name> が、別のリポの名前とぶつかる
+    expect(() =>
+      task.planCheckouts(dir, [pick("github.com/a/x"), pick("github.com/b/x"), pick("github.com/c/a-x")]),
+    ).toThrow(ValidationError);
+  });
+});
+
+describe("TestPlanCheckoutsUsesParentOnClash", () => {
+  test("PlanCheckoutsUsesParentOnClash", () => {
+    const taskDir = mustAbs("/ws/a/tasks/x");
+    const cs = task.planCheckouts(taskDir, [pick("/a/api"), pick("/b/api")]);
+    const want = ["a-api", "b-api"];
+    cs.forEach((c, i) => {
+      expect(c.name.toString()).toBe(want[i] ?? "");
+      expect(c.worktree).toEqual(taskDir.join(want[i] ?? ""));
+    });
+  });
+});
+
+describe("TestPlanCheckoutsRejectsSameRepoIgnoringCase", () => {
+  test("PlanCheckoutsRejectsSameRepoIgnoringCase", () => {
+    const f = () => task.planCheckouts(mustAbs("/ws/a/tasks/x"), [pick("/src/API"), pick("/src/api")]);
+    expect(f).toThrow(ValidationError);
+    expect(f).toThrow("同じリポジトリを 2 回");
+  });
+});
+
+describe("TestPlanCheckoutsIgnoresCase", () => {
+  test("PlanCheckoutsIgnoresCase", () => {
+    // macOS のファイルシステムは大文字と小文字を区別しないので、Foo と foo は同じディレクトリになる
+    const cs = task.planCheckouts(mustAbs("/ws/a/tasks/x"), [
+      pick("github.com/a/Foo"),
+      pick("github.com/b/foo"),
+      pick("github.com/kukv/Orchestrator"),
+    ]);
+    const want = ["a-Foo", "b-foo", "kukv-Orchestrator"];
+    cs.forEach((c, i) => {
+      expect(c.name.toString()).toBe(want[i] ?? "");
+      expect(c.worktree.toString()).toBe(fspathtest.path("/ws/a/tasks/x/" + want[i]));
+    });
+    // <親フォルダ名>-<name> にしても大文字と小文字だけが違う
+    expect(() =>
+      task.planCheckouts(mustAbs("/ws/a/tasks/x"), [pick("github.com/kukv/x"), pick("gitlab.com/Kukv/X")]),
+    ).toThrow(ValidationError);
+  });
+});
+
+describe("TestFindCheckout", () => {
+  const tk = orchestratedTask("github.com/kukv/br-cluster", "github.com/kukv/zitadel-tf");
+  // パスは大文字と小文字、末尾の / が違っても同じリポとして引く
+  for (const ref of [
+    "zitadel-tf",
+    fspathtest.path("/ghq/github.com/kukv/zitadel-tf"),
+    fspathtest.path("/GHQ/github.com/kukv/Zitadel-tf"),
+    fspathtest.path("/ghq/github.com/kukv/zitadel-tf/"),
+  ]) {
+    test(quote(ref), () => {
+      expect(tk.findCheckout(ref).name.toString()).toBe("zitadel-tf");
+    });
+  }
+  test(quote("nope"), () => {
+    expect(() => tk.findCheckout("nope")).toThrow(NotFoundError);
+    expect(() => tk.findCheckout("nope")).toThrow("見つかりません: このタスクのリポではありません: nope");
+  });
+});
+
+describe("TestPlanAddedKeepsExistingName", () => {
+  test("PlanAddedKeepsExistingName", () => {
+    const solo = soloTask("github.com/kukv/structure");
+    const cs = solo.planAdded([pick("github.com/bright-room/structure"), pick("github.com/kukv/tsumugi")]);
+    expect(checkoutNames(cs)).toEqual(["bright-room-structure", "tsumugi"]);
+    expect(cs[0]?.worktree.toString()).toBe(solo.dir.join("bright-room-structure").toString());
+    expect(cs[1]?.worktree.toString()).toBe(solo.dir.join("tsumugi").toString());
+  });
+});
+
+describe("TestPlanAddedBothCollide", () => {
+  test("PlanAddedBothCollide", () => {
+    const solo = soloTask("github.com/kukv/structure");
+    const cs = mustPlanAdded(solo, "github.com/a/foo", "github.com/b/foo");
+    expect(checkoutNames(cs)).toEqual(["a-foo", "b-foo"]);
+  });
+});
+
+describe("TestPlanAddedRejects", () => {
+  const solo = soloTask("github.com/kukv/structure");
+  const tests: [string, string[]][] = [
+    ["今あるリポ", ["github.com/kukv/structure"]],
+    ["同じリポを 2 回", ["github.com/kukv/tsumugi", "github.com/kukv/tsumugi"]],
+    // foo がぶつかり、<親フォルダ名>-<name> にしても大文字と小文字を区別せず同じになる
+    ["足すリポ同士で <親フォルダ名>-<name> も同じ", ["github.com/X/foo", "gitlab.com/x/foo"]],
+  ];
+  for (const [name, repos] of tests) {
+    test(name, () => {
+      expect(() => solo.planAdded(repos.map(pick))).toThrow(ValidationError);
+      if (name === "今あるリポ") {
+        expect(() => solo.planAdded(repos.map(pick))).toThrow(
+          `入力が正しくありません: このタスクにもうあるリポジトリです: ${fspathtest.path("/ghq/github.com/kukv/structure")}`,
+        );
+      }
+    });
+  }
+});
+
+describe("TestPlanAddedIgnoresCaseAndOrchestrator", () => {
+  test("PlanAddedIgnoresCaseAndOrchestrator", () => {
+    const solo = soloTask("github.com/kukv/structure");
+    const cs = mustPlanAdded(solo, "github.com/x/Structure", "github.com/y/orchestrator");
+    expect(checkoutNames(cs)).toEqual(["x-Structure", "y-orchestrator"]);
+  });
+});

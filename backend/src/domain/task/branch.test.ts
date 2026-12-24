@@ -1,0 +1,139 @@
+import { describe, expect, test } from "bun:test";
+import * as agent from "../agent/agent";
+import * as branch from "../branch/branch";
+import { ConflictError, type DomainError, NotFoundError, ValidationError } from "../errors";
+import {
+  addPlanned,
+  agentAt,
+  mustBranch,
+  mustCheckout,
+  orch,
+  orchestratedTask,
+  promoted,
+  soloTask,
+  withAgentBranch,
+} from "./helpers.test";
+import * as task from "./task";
+
+// Go の task.Task{Branch: b}。ブランチのほかは使わないので、ソロのタスクのブランチだけを差し替える。
+function taskWithBranch(b: branch.Name): task.Task {
+  return soloTask("github.com/kukv/structure").with({ branch: b });
+}
+
+type ErrorClass = abstract new (...args: never[]) => DomainError;
+
+describe("TestResolveBranch", () => {
+  const fix = mustBranch("align-url");
+  const other = mustBranch("other");
+  const z = branch.zeroName;
+  const tests: [string, { decided: branch.Name; proposed: branch.Name; want: branch.Name; err?: ErrorClass; msg?: string }][] = [
+    ["最初の名前に決まる", { decided: z, proposed: fix, want: fix }],
+    ["決まっていれば省ける", { decided: fix, proposed: z, want: fix }],
+    ["同じ名前はそのまま", { decided: fix, proposed: fix, want: fix }],
+    [
+      "決まっておらず、渡していない",
+      { decided: z, proposed: z, want: z, err: ValidationError, msg: "入力が正しくありません: ブランチ名を決めて渡してください" },
+    ],
+    [
+      "決まった名前と違う",
+      {
+        decided: fix,
+        proposed: other,
+        want: z,
+        err: ConflictError,
+        msg: "いまの状態ではできません: このタスクのブランチ名は align-url に決まっています",
+      },
+    ],
+  ];
+  for (const [name, tc] of tests) {
+    test(name, () => {
+      const tk = taskWithBranch(tc.decided);
+      if (tc.err !== undefined) {
+        expect(() => tk.resolveBranch(tc.proposed)).toThrow(tc.err);
+        expect(() => tk.resolveBranch(tc.proposed)).toThrow(tc.msg ?? "");
+        return;
+      }
+      expect(tk.resolveBranch(tc.proposed)).toEqual(tc.want);
+    });
+  }
+});
+
+describe("TestWithBranch", () => {
+  test("WithBranch", () => {
+    const fix = mustBranch("align-url");
+    const other = mustBranch("other");
+    const undecided = taskWithBranch(branch.zeroName);
+    const decided = undecided.withBranch(fix);
+    expect(decided.branch).toEqual(fix);
+    expect(undecided.branch.isZero()).toBe(true);
+    expect(decided.withBranch(other).branch).toEqual(fix); // 決まった名前を上書きしない
+  });
+});
+
+describe("TestRepoDirs", () => {
+  test("RepoDirs", () => {
+    // 昇格したタスクのように、エージェントとチェックアウトが同じ本体を指しても 1 回だけ返す
+    let tk = orchestratedTask("github.com/kukv/br-cluster", "github.com/kukv/zitadel-tf");
+    const p = tk.planSpawn(mustCheckout(tk, "zitadel-tf"), mustBranch("align-url"));
+    tk = addPlanned(tk, p);
+    const want = [tk.checkouts[1]?.repoDir, tk.checkouts[0]?.repoDir];
+    expect(tk.repoDirs()).toEqual(want);
+  });
+});
+
+// unbranchedSolo はエージェントにもタスクにもまだブランチが無いソロのタスクを返す。
+function unbranchedSolo(): task.Task {
+  const tk = soloTask("github.com/kukv/structure");
+  return tk.with({ agents: [withAgentBranch(agentAt(tk, 0), branch.zeroName)], branch: branch.zeroName });
+}
+
+describe("TestUnbranched", () => {
+  const tk = promoted(unbranchedSolo());
+  test("ブランチの無いエージェント", () => {
+    const a = agentAt(tk, 0);
+    expect(tk.unbranched(a.id)).toEqual(a);
+  });
+
+  const solo = soloTask("github.com/kukv/structure");
+  const has = solo.with({ agents: [withAgentBranch(agentAt(solo, 0), mustBranch("x"))] });
+  const cases: [string, { tk: task.Task; id: agent.ID; err: ErrorClass; msg: string }][] = [
+    [
+      "オーケストレーター",
+      { tk, id: orch(tk).id, err: ConflictError, msg: "いまの状態ではできません: オーケストレーターはブランチを切れません" },
+    ],
+    [
+      "もうブランチがある",
+      {
+        tk: has,
+        id: agentAt(has, 0).id,
+        err: ConflictError,
+        msg: "いまの状態ではできません: もうブランチ x にいます。このまま作業してください",
+      },
+    ],
+    ["このタスクにいないエージェント", { tk, id: agent.newID(), err: NotFoundError, msg: "" }],
+  ];
+  for (const [name, tc] of cases) {
+    test(name, () => {
+      expect(() => tc.tk.unbranched(tc.id)).toThrow(tc.err);
+      expect(() => tc.tk.unbranched(tc.id)).toThrow(tc.msg);
+    });
+  }
+});
+
+describe("TestGiveBranch", () => {
+  test("GiveBranch", () => {
+    const tk = unbranchedSolo();
+    const id = agentAt(tk, 0).id;
+    const br = mustBranch("align-url");
+
+    const got = tk.giveBranch(id, br);
+    expect(got.branch).toEqual(br);
+    expect(agentAt(got, 0).branch).toEqual(br);
+    expect(agentAt(got, 0).id).toEqual(id);
+    // 元のタスクは変わらない
+    expect(tk.branch.isZero()).toBe(true);
+    expect(agentAt(tk, 0).branch.isZero()).toBe(true);
+    // もうブランチがある
+    expect(() => got.giveBranch(id, mustBranch("other"))).toThrow(ConflictError);
+  });
+});
