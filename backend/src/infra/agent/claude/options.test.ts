@@ -18,7 +18,6 @@ function opts(): StartOptions {
     disallowedTools: [],
     guard: { ok: false },
     tools: [],
-    caller: agent.newID(),
   };
 }
 

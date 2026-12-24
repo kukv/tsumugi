@@ -56,10 +56,8 @@ export type StartOptions = {
   readonly disallowedTools: readonly string[];
   // ガードの範囲。エージェントのときだけ有る(オーケストレーターには掛けない)。
   readonly guard: Maybe<GuardScope>;
-  // CLI に渡す道具。
+  // CLI に渡す道具。呼び出し元(このセッションを起動したエージェント)は、各道具が閉包に持つ(app/orchestration の wsTools)。
   readonly tools: readonly ToolSpec[];
-  // このセッションを起動したエージェント。道具の処理には必ずこの ID が渡る。
-  readonly caller: agent.ID;
 };
 
 // Adapter は CLI ごとの起動方法。実装は infra/agent/claude に置く。
