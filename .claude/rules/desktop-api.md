@@ -2,6 +2,7 @@
 paths:
   - "internal/desktop/**/*.go"
   - "frontend/bindings/**"
+  - "backend/src/rpc/**"
 ---
 
 # Desktop API
@@ -16,6 +17,7 @@ paths:
 - 書き換えたら `mise run gen`(`wails3 generate bindings -clean=true -ts -i`。`Taskfile` の `generate:bindings` と同じ引数)で `frontend/bindings/` を作り直し、生成物をコミットする。
 - 生成物を手で書き換えない。CI は再生成して `git diff --exit-code` で差分を検査する。`wails3 build` / `wails3 dev` も同じものを生成するので、ビルドのあとに `frontend/bindings/` に差分が出たら再生成し忘れ。
 - エラーは `MarshalError` が返す `{ code, message }` に揃える(`main.go` は `ErrorMarshaler(設定の Service)` で渡す。変換は `error-handling.md`)。
+- TS 版(Electrobun)の契約の正本は `backend/src/rpc/`(`schema.ts` の `TsumugiRPC` と、`views.ts` の画面向けの型)。段階 8 で Wails 版を外すまで両方を持ち、変えるときは両方を同じ形に変える(`frontend/src/api/contract.ts` が食い違いを tsc で見つける)。画面の側の実装は `frontend/src/api/electrobun.ts`(要求)、`app/electrobunMessages.ts`・`electrobunEvents.ts`・`electrobunWindow.ts`(メッセージ)、`main.electrobun.tsx`(`Electroview` につなぐ。要求の上限 `maxRequestTime` は `Infinity`)。
 
 ### サービスのメソッド
 

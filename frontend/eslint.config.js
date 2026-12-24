@@ -11,6 +11,11 @@ export default tseslint.config(
     extends: [js.configs.recommended, ...tseslint.configs.recommended],
     languageOptions: { globals: globals.browser },
     plugins: { "react-hooks": reactHooks },
-    rules: reactHooks.configs.recommended.rules,
+    rules: {
+      ...reactHooks.configs.recommended.rules,
+      // electrobun/view は Hutch の devkit にしか無いので、読むのは Electrobun 版の入口だけにする
+      "no-restricted-imports": ["error", { paths: [{ name: "electrobun/view", message: "main.electrobun.tsx だけが import する" }] }],
+    },
   },
+  { files: ["src/main.electrobun.tsx"], rules: { "no-restricted-imports": "off" } },
 );

@@ -1,6 +1,7 @@
 import type { LucideIcon } from "lucide-react";
-import { type ButtonHTMLAttributes, type CSSProperties, forwardRef } from "react";
+import { type ButtonHTMLAttributes, forwardRef } from "react";
 import { cx } from "./cx";
+import { noDrag } from "./drag";
 
 type Props = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "children"> & {
   icon: LucideIcon;
@@ -10,8 +11,6 @@ type Props = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "children"> & {
   badge?: number;
   pressed?: boolean;
 };
-
-const noDrag = { "--wails-draggable": "no-drag" } as CSSProperties;
 
 // 窓の上端のボタン(28px、枠なし、触れると地が付く)。ref と残りの属性は、Popover の trigger(Radix の asChild)が使う
 export const BarButton = forwardRef<HTMLButtonElement, Props>(function BarButton(

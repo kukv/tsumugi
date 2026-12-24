@@ -1,5 +1,5 @@
 import { ChevronsUpDown, Inbox, ListPlus, PanelLeft, PanelRight, SquarePen } from "lucide-react";
-import { type CSSProperties, type MouseEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type MouseEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type AgentView, errorMessage, type TaskView } from "../api/client";
 import { AgentsPanel } from "../features/conversation/AgentsPanel";
 import { ConversationHeader } from "../features/conversation/ConversationHeader";
@@ -22,6 +22,7 @@ import { waitingMembers, workspaceColors } from "../features/workspace/workspace
 import { BarButton } from "../ui/BarButton";
 import { Button } from "../ui/Button";
 import { cx } from "../ui/cx";
+import { drag, noDrag } from "../ui/drag";
 import { EmptyState } from "../ui/EmptyState";
 import { ErrorState } from "../ui/ErrorState";
 import { PopoverCounter } from "../ui/Popover";
@@ -35,10 +36,6 @@ import { WarningBanner } from "./WarningBanner";
 import { useWindowFrame } from "./windowFrame";
 
 type OpenDialog = "task" | "workspace" | "settings" | null;
-
-// 上端の段はつかんで窓を動かせる。段の中のボタンは押せるように外す
-const drag = { "--wails-draggable": "drag" } as CSSProperties;
-const noDrag = { "--wails-draggable": "no-drag" } as CSSProperties;
 
 const focusRing = "outline-none focus-visible:ring-2 focus-visible:ring-accent-ink";
 
