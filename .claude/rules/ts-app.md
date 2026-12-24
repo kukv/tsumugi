@@ -60,6 +60,7 @@ paths: ["backend/src/app/**/*.ts"]
 
 - Go のテストの訳し方は [ts-domain](ts-domain.md) の「テスト」と同じ(`func TestXxx` 1 つに `describe("TestXxx")` 1 つ)。Go の `errors.Is(err, X)` で、`X` が境界の型のフェイクが返したものなら `rejects.toBe(X)`、domain の種類なら `rejects.toBeInstanceOf(ConflictError)`。
 - 投げっぱなしの仕事が終わるのを待つときは、`Recorder.waitFor(pred, timeoutMs)` で、終わりを表すイベントが届くまで待つ。`waitFor` はもう届いたイベントからも探し、上限までに来なければ、届いたイベントの種類を添えて投げる。固定の `sleep` で待たない。
+- 「呼び出しが増えない」ことを確かめるために `setImmediate` を 1 回待って流し切る(`attention/watcher.test.ts` の `settle`)のは、フェイクがマイクロタスクだけで決まるときに限る。タイマーや I/O を使うフェイクでは流し切れないので、`waitFor` で待つ。
 - 順番の決まりを確かめるテストは、仕事の中で `await` を挟み、`await` せずに並べて呼ぶ(実際に割り込みうる形で確かめる)。
 
 ## Why

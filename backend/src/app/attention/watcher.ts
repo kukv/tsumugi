@@ -140,6 +140,10 @@ export class Watcher implements Publisher {
 
   // 合図か取り消しを待つ(Go の select { case <-ctx.Done(): case <-w.wake: })。
   private waitWake(signal: AbortSignal): Promise<void> {
+    // step を待つあいだに取り消されていたら、abort はもう起きないので、待たずに抜ける
+    if (signal.aborted) {
+      return Promise.resolve();
+    }
     if (this.woken) {
       this.woken = false;
       return Promise.resolve();

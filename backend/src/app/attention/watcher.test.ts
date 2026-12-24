@@ -81,7 +81,7 @@ type Env = {
 };
 
 // start は呼ばない。テストが終わるときに close する。
-function newEnv(tk: task.Task): Env {
+function newEnv(tk: task.Task, timeoutMs = closeTimeoutMs): Env {
   const log = new attentiontest.Log();
   const tasks = new tasktest.Repository();
   tasks.items = [tk];
@@ -98,7 +98,7 @@ function newEnv(tk: task.Task): Env {
     notifier: e.notifier,
     badge: e.badge,
     focused: () => e.focused,
-    closeTimeoutMs,
+    closeTimeoutMs: timeoutMs,
   });
   opened.push(e.w);
   return e;
@@ -439,5 +439,23 @@ describe("TestCloseWithoutStart", () => {
     ask(e, at(e.task.agents, 0).id, "r1");
     e.w.start();
     await wantCalls(e);
+  });
+});
+
+// Go に無いテスト。step の await のあいだに close が取り消すと、合図を待つ前に取り消し済みの signal を見ることになる。
+// Go の select は ctx.Done() ですぐ抜けるので、TS でも上限まで待たずに終わる。
+describe("CloseRightAfterStart", () => {
+  test("start の直後の close は、見張りの終わりを上限まで待たない", async () => {
+    const e = newEnv(soloTask(), 1000);
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      e.w.start(); // run は step を await している
+      const start = performance.now();
+      await e.w.close();
+      expect(performance.now() - start).toBeLessThan(500);
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
   });
 });
