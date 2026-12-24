@@ -1,6 +1,7 @@
 // ログを、標準エラーに加えてファイル(infra/logfile)にも出す(Go の main.go の startLog に当たる)。
 // Finder や Dock から開いた .app の標準エラーはどこにも残らないため。
-// Go の slog の代わりに console を差し替える。Go の debug.SetCrashOutput の代わりに、捕まえ損ねた例外と rejection をログに残す。
+// Go の slog の代わりに console を差し替える。Go の debug.SetCrashOutput の代わりに、捕まえ損ねた例外と rejection をログに残す
+// (捕まえ損ねた例外では、Go の panic と同じくアプリは終わる。終えるのは Electrobun の受け手)。
 import { formatWithOptions } from "node:util";
 import { errorText } from "../app/internal/errors";
 import type * as fspath from "../domain/fspath/fspath";
@@ -44,11 +45,13 @@ export function startLog(dir: fspath.Abs, stderr: Writer = stderrWriter): Loggin
       write(`${new Date().toISOString()} ${levels[m]} ${formatWithOptions({ colors: false, breakLength: Infinity }, ...args)}\n`);
     };
   }
-  // 受け手を足すと既定の「落ちる」が止まるので、ログに残して動き続ける(窓が黙って消えないように)
+  // Electrobun は読み込んだときに自分の受け手を足している(proc/native.ts)。捕まえ損ねた例外ではそれがログを書いてアプリを終え、
+  // rejection ではログを書くだけで動き続ける。どちらも console に書くので、その行もファイルに残る(rejection は自分の行と 2 行になる)。
+  // 終える前に積まれた呼び出しを残せるよう、こちらの受け手を前に置く
   const onException = (e: unknown): void => console.error("捕まえ損ねた例外です", { err: stack(e) });
   const onRejection = (e: unknown): void => console.error("捕まえ損ねた rejection です", { err: stack(e) });
-  process.on("uncaughtException", onException);
-  process.on("unhandledRejection", onRejection);
+  process.prependListener("uncaughtException", onException);
+  process.prependListener("unhandledRejection", onRejection);
   console.info("起動しました", { pid: process.pid });
   return {
     stop: () => {

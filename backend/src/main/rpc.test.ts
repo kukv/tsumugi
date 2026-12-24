@@ -4,6 +4,7 @@ import * as branch from "../domain/branch/branch";
 import * as workspace from "../domain/workspace/workspace";
 import * as fspathtest from "../fspathtest/fspathtest";
 import type { TsumugiRPC } from "../rpc/schema";
+import { wsTools } from "../app/orchestration/tools";
 import { errorMarshaler } from "./errors";
 import { newEnv, orchestratedTask, stopLive } from "./helpers.test";
 import { handlers } from "./rpc";
@@ -183,6 +184,18 @@ describe("終わり始めたあと", () => {
     } finally {
       send.mockRestore();
     }
+  });
+
+  // 受け手を通らないアプリの中の道具(ws_msg)も、終わり始めたら claude を起動しない(Manager が断る)
+  test("ws_msg はオーケストレーターを起動しない", async () => {
+    const { tk, a } = orchestratedTask();
+    const e = newEnv([], [tk], []);
+    await e.sessions.stopAll();
+    const ws = wsTools(a.role, a.id, e.deps.orchestration).find((t) => t.name === "ws_msg");
+    if (ws === undefined) throw new Error("ws_msg がありません");
+    // 溜めただけ(QueuedError)なので、道具は受け付けたと答える。次に起動したときに届く
+    await ws.handle({ to: "orchestrator", text: "終わりました" });
+    expect(e.cli.starts()).toEqual([]);
   });
 
   test("どの要求も同じく断る", async () => {

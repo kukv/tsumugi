@@ -756,3 +756,31 @@ describe("順番待ち", () => {
     expect(e.cli.last().sent()).toEqual(["again"]);
   });
 });
+
+// Go に無いテスト: Go は終えるときに ws のソケットを先に閉じ、道具からの起動を止めていた。
+// TS の道具はアプリの中で動くので、stopAll のあとは Manager が起動を断る(ensureStarted で closing を見る)。
+describe("stopAll のあとは起動しない", () => {
+  test("send は conflict、deliver は溜めて QueuedError で、どちらも起動しない", async () => {
+    const e = newEnv("");
+    await e.m.stopAll();
+    await expect(send(e, "a")).rejects.toThrow(new ConflictError("アプリを終えています"));
+    const err = await e.m.deliver(e.id, fromEvent("orchestrator", "指示")).catch((x: unknown) => x);
+    expect(err).toBeInstanceOf(QueuedError);
+    expect((err as QueuedError).cause).toBeInstanceOf(ConflictError);
+    expect(e.cli.starts()).toHaveLength(0);
+    expect(agent.isStopped(e.m.status(e.id))).toBe(true);
+  });
+
+  test("stop のうしろに積まれた send は、止めたあとで起動し直さない", async () => {
+    const e = newEnv("");
+    await send(e, "a");
+    expect(e.cli.starts()).toHaveLength(1);
+    const stopping = e.m.stopAll();
+    // stopAll が積んだ stop のうしろに積む
+    const late = send(e, "b").catch((x: unknown) => x);
+    await stopping;
+    expect(await late).toBeInstanceOf(ConflictError);
+    expect(e.cli.starts()).toHaveLength(1);
+    expect(e.cli.last().stops()).toBe(1);
+  });
+});

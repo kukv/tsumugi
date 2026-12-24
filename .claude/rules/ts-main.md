@@ -58,7 +58,7 @@ paths: ["backend/src/main/**/*.ts"]
 
 ### ログ
 
-- `log.ts` の `startLog` は `console` を標準エラーとログのファイル(`infra/logfile`)の両方へ流し、捕まえ損ねた例外と rejection をログに残す(Go の `debug.SetCrashOutput` の代わり)。受け手を足すと既定の「落ちる」が止まるので、ログに残して動き続ける。
+- `log.ts` の `startLog` は `console` を標準エラーとログのファイル(`infra/logfile`)の両方へ流し、捕まえ損ねた例外と rejection をログに残す(Go の `debug.SetCrashOutput` の代わり)。受け手は `prependListener` で、Electrobun が読み込んだときに足す受け手より前に置く。捕まえ損ねた例外では Electrobun の受け手がアプリを終える(Go の panic と同じ)。rejection では終えない。Electrobun の受け手も `console` に書くので、その行もファイルに残る(rejection は 2 行になる)。
 - ログの文と、2 つめの引数のオブジェクトのキーは Go と同じにする([ts-infra](ts-infra.md) の「ログ」)。
 
 ### テスト

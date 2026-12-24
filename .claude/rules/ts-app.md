@@ -25,6 +25,7 @@ paths: ["backend/src/app/**/*.ts"]
 - Go のパッケージの変数のエラー(`errNoBranch = fmt.Errorf("%w: まだブランチがありません", domain.ErrConflict)`)は、理由の文字列の定数にして、投げるたびに `new ConflictError(理由)` を作る。外のパッケージが `errors.Is` で比べていないものは export しない。テストは `instanceof` と `message` の全文で比べる。
 - 境界の型が投げたものは、Go が包まずに返していたところでは包まずに投げ直す(`await` をそのまま通す)。
 - domain の種類でない目印のエラー(Go の `session.ErrQueued`)は、`app/<ctx>/errors.ts` に `Error` の子のクラスで置く(`app/session/errors.ts` の `QueuedError`)。Go の `fmt.Errorf("%w: %w", ErrQueued, err)` は `new QueuedError({ cause: err })`。呼ぶ側は `instanceof` で見分け、包まれていることがあるところでは `cause` をたどる関数(`isQueued(e)`。Go の `errors.Is`)で見分ける。
+- Go から変えたところ: `session.Manager` は `stopAll` のあと、`ensureStarted` で起動を `ConflictError`(「アプリを終えています」)で断る。Go は終えるときに ws のソケットを先に閉じて道具からの起動を止めたが、TS の道具はアプリの中で動くため(`deliver` は記録して溜めてから `QueuedError` になる)。
 - 束ねられていることがあるエラー(`app/internal/errors.ts` の `joinErrors` が作る `AggregateError`。Go の `errors.Join`)の種類を見分けるときは、一番上の `instanceof` に頼らず、`isQueued` と同じ考えで `cause` と `AggregateError.errors` を深さ優先でたどる(Go の `errors.Is` / `errors.As` は Join の中も見る)。段階 6 の画面へのエラーの変換は、Go の `desktop/errors.go` と同じく `NeedBaseError` と `FetchFailedError` を `ConflictError` より先に調べる(どちらも Go では `domain.ErrConflict` を `Unwrap` する)。
 
 ### 戻り値

@@ -85,6 +85,8 @@ export function bindQuit(events: QuitEvents, quit: () => void, shutdown: Shutdow
     void shutdown.run().then(() => {
       done = true;
       try {
+        // quit は before-quit をもう一度流す。ほかの受け手が止めると false を返して終わらない。
+        // そのときは片づけ済みのまま動き続け、次の終わりの操作では止めずに終える(片づけは流し直さない)
         quit();
       } catch (err) {
         console.error("アプリを終えられません", { err: errorText(err) });

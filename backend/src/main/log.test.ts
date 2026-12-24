@@ -62,6 +62,22 @@ describe("startLog", () => {
     expect(text).toContain("断られた");
   });
 
+  // Electrobun は読み込んだときに自分の受け手(ログを書いてアプリを終える)を足すので、こちらの受け手をその前に置く
+  test("受け手は、先に足された受け手より前に置く", () => {
+    const electrobun = (): void => {};
+    process.on("uncaughtException", electrobun);
+    process.on("unhandledRejection", electrobun);
+    try {
+      start();
+      expect(process.listeners("uncaughtException")[0]).not.toBe(electrobun);
+      expect(process.listeners("unhandledRejection")[0]).not.toBe(electrobun);
+      expect(process.listeners("uncaughtException")).toContain(electrobun);
+    } finally {
+      process.off("uncaughtException", electrobun);
+      process.off("unhandledRejection", electrobun);
+    }
+  });
+
   test("標準エラーに書けなくても、ファイルには残し、console は投げない", () => {
     logging = startLog(fspath.newAbs(dir), {
       writeString: () => {
