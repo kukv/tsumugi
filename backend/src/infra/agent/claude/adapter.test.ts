@@ -3,13 +3,15 @@ import { chmodSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { SpawnOptions } from "@anthropic-ai/claude-agent-sdk";
 import type { Process, StartOptions, ToolSpec } from "../../../app/session/cli";
+import * as agent from "../../../domain/agent/agent";
 import * as command from "../../../domain/command/command";
 import { ConflictError } from "../../../domain/errors";
+import * as timeline from "../../../domain/timeline/timeline";
 import { cleanup as cleanupGuard, scope, tempDir as guardTempDir } from "../helpers.test";
 import { ClaudeAdapter, findGitBash, probeOptions, windowsOptions } from "./adapter";
 import { type FakeOptions, fakeSpawner } from "./fake.test";
 import { guardMatcher } from "./hook";
-import { removeTemps, startOpts, tempDir, waitFor } from "./testutil.test";
+import { drain, removeTemps, startOpts, tempDir, waitFor } from "./testutil.test";
 
 const onWindows = process.platform === "win32";
 const fakeBin = path.join(path.parse(process.cwd()).root, "tsumugi-fake", "claude");
@@ -168,6 +170,39 @@ describe("ガードのフックと道具の配線", () => {
     const wt = guardTempDir();
     const { init } = await startFake({}, { ...startOpts(wt), guard: { ok: true, value: scope(wt) } });
     expect(init["hooks"]).toEqual({ PreToolUse: [{ matcher: guardMatcher, hookCallbackIds: ["hook_0"], onFailure: "block" }] });
+  });
+
+  test("再開するときも、エージェントには PreToolUse のガードを付ける", async () => {
+    const wt = guardTempDir();
+    const { init } = await startFake(
+      {},
+      { ...startOpts(wt), resume: agent.newSessionID("sess-1"), guard: { ok: true, value: scope(wt) } },
+    );
+    expect(init["hooks"]).toEqual({ PreToolUse: [{ matcher: guardMatcher, hookCallbackIds: ["hook_0"], onFailure: "block" }] });
+  });
+
+  test("ふつうの起動ではフックを止めない(disableAllHooks は一覧を取るときだけ)", async () => {
+    const wt = guardTempDir();
+    const { f, init } = await startFake({}, { ...startOpts(wt), guard: { ok: true, value: scope(wt) } });
+    const args = f.last().spawnOptions.args;
+    expect(args).not.toContain("--settings");
+    expect(args.join(" ")).not.toContain("disableAllHooks");
+    expect(JSON.stringify(init)).not.toContain("disableAllHooks");
+  });
+
+  test("SDK が initialize で断ると、その理由を error に 1 回だけ出して流れを閉じる", async () => {
+    // ガードを onFailure: block で付けたのに、CLI が応じない(古い claude など)。
+    // stdin が閉じても居座らせ、SDK の kill(SIGTERM)で終わらせる(本物の claude と同じくシグナルで終わる)
+    const wt = guardTempDir();
+    const { p, f } = await startFake(
+      { initialize: { hook_on_failure_supported: false }, exitOnEof: false },
+      { ...startOpts(wt), guard: { ok: true, value: scope(wt) } },
+    );
+    const evs = await drain(p);
+    const errs = evs.filter((ev) => timeline.isError(ev.kind));
+    expect(errs.length).toBe(1);
+    expect(errs[0]?.text).toContain("does not honor onFailure");
+    expect(f.last().signalCode).toBe("SIGTERM");
   });
 
   test("オーケストレーター(範囲が無い)にはフックを付けない", async () => {

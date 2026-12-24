@@ -193,7 +193,9 @@ export class ClaudeProcess implements Process {
     if (this.#hasExited) return;
     this.#stopped = true;
     if (!this.#input.closed) this.#sendInterrupt();
-    // 入力の流れを閉じると、SDK が claude の stdin を閉じる(close() と違い、SDK 自身の kill の時計は動かさない)
+    // 入力の流れを閉じると、SDK が claude の stdin を閉じる(close() と違い、SDK 自身の kill の時計は動かさない)。
+    // canUseTool を渡しているので、SDK が stdin を閉じるのは今のターンが終わってから(waitForRunEnd)。
+    // 中断でターンが終わらなければ、timeoutMs のあとに止める
     this.#input.close();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const timedOut = await Promise.race([
@@ -205,11 +207,11 @@ export class ClaudeProcess implements Process {
     clearTimeout(timer);
     if (!timedOut) return;
     if (this.#proc === undefined) {
-      // まだ起動していない(SDK が起動の前に断った)ときは SDK に片づけさせる
+      // まだ起動していない(SDK が起動の前に断った)ときは SDK に片づけさせる。exit は来ないので待たない
       this.#query.close();
-    } else {
-      this.#proc.kill("SIGKILL");
+      return;
     }
+    this.#proc.kill("SIGKILL");
     await this.#exited;
   }
 
@@ -293,6 +295,11 @@ export class ClaudeProcess implements Process {
     if (this.#stopped) return "";
     const p = this.#proc;
     // シグナルで止まったときは Go の ExitCode() と同じく -1
+    // SDK が断って(initialize の返事が onFailure: "block" に応じないなど)自分で止めたときは、子はシグナルで終わる。
+    // 終了コードの文では理由が消えるので、SDK の例外の文を使う(ガードを掛けられなかったことが見えるように)
+    if (failure !== undefined && p !== undefined && p.exitCode === null) {
+      return `claude とのやり取りが止まりました: ${message(failure.e)}`;
+    }
     const code = p === undefined ? null : (p.exitCode ?? (p.signalCode ? -1 : null));
     if (code !== null && code !== 0) return exitText(code, this.#tail.toString("utf8"));
     if (failure === undefined) return "";

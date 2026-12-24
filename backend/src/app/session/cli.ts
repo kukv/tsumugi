@@ -72,7 +72,7 @@ export interface Adapter {
 
 // Process は起動済みの CLI のプロセス。
 export interface Process {
-  // events はプロセスが終わると閉じる。
+  // events はプロセスが終わると閉じる。読み手は 1 人だけで、1 回だけ読む(同じ流れを返すので、2 人で読むと記録を取り合う)。
   events(): AsyncIterable<timeline.Event>;
   // commands は使えるコマンドの一覧が取れたら返す。取れないままプロセスが終わったら ok が false。
   commands(): Promise<Maybe<command.Command[]>>;
