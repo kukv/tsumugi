@@ -1,0 +1,28 @@
+import { describe, expect, test } from "bun:test";
+import * as event from "./event";
+
+const twoQuestions = `{"questions":[{"question":"色は？","header":"色","multiSelect":false,"options":[{"label":"赤","description":""}]},{"question":"果物は？","header":"果物","multiSelect":true,"options":[{"label":"りんご","description":""}],"extra":1}],"metadata":{"source":"x"}}`;
+
+describe("TestAskText", () => {
+  const tests: { name: string; tool: string; input: string; want: string }[] = [
+    { name: "許可確認", tool: "Bash", input: `{"command":"git push"}`, want: "Bash の実行の許可を求めています" },
+    { name: "質問は 1 つ目の文を出す", tool: "AskUserQuestion", input: twoQuestions, want: "質問があります: 色は？" },
+    {
+      name: "読めない質問",
+      tool: "AskUserQuestion",
+      input: `{"questions":[]}`,
+      want: "AskUserQuestion の実行の許可を求めています",
+    },
+  ];
+  for (const tt of tests) {
+    test(tt.name, () => {
+      const ev = new event.Event({
+        kind: event.kindPermission,
+        requestID: "r1",
+        toolName: tt.tool,
+        input: JSON.parse(tt.input),
+      });
+      expect(ev.askText()).toBe(tt.want);
+    });
+  }
+});

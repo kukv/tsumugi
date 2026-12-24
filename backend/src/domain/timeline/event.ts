@@ -1,0 +1,220 @@
+// claude CLI が出す記録(Event)(Go の internal/domain/timeline/event.go に当たる)。
+import { quote, ValidationError } from "../errors";
+import { askText } from "./ask";
+
+// 記録の種類。
+export type Kind =
+  | "session"
+  | "message"
+  | "tool_use"
+  | "tool_result"
+  | "permission_request"
+  | "permission_resolved"
+  | "turn_end"
+  | "error"
+  | "session_lost";
+
+export const kindSession: Kind = "session";
+export const kindMessage: Kind = "message";
+export const kindToolUse: Kind = "tool_use";
+export const kindToolResult: Kind = "tool_result";
+export const kindPermission: Kind = "permission_request";
+export const kindPermissionResolved: Kind = "permission_resolved";
+export const kindTurnEnd: Kind = "turn_end";
+export const kindError: Kind = "error";
+// 再開しようとしたセッションの記録が CLI に残っていなかったこと。session.Manager への合図で、保存しない
+// (parseKind は受け付けない)。
+export const kindSessionLost: Kind = "session_lost";
+
+export function parseKind(raw: string): Kind {
+  switch (raw) {
+    case kindSession:
+    case kindMessage:
+    case kindToolUse:
+    case kindToolResult:
+    case kindPermission:
+    case kindPermissionResolved:
+    case kindTurnEnd:
+    case kindError:
+      return raw as Kind;
+  }
+  throw new ValidationError(`記録の種類 ${quote(raw)} が正しくありません`);
+}
+
+export function isSession(k: Kind): boolean {
+  return k === kindSession;
+}
+export function isMessage(k: Kind): boolean {
+  return k === kindMessage;
+}
+export function isToolUse(k: Kind): boolean {
+  return k === kindToolUse;
+}
+export function isToolResult(k: Kind): boolean {
+  return k === kindToolResult;
+}
+export function isPermission(k: Kind): boolean {
+  return k === kindPermission;
+}
+export function isPermissionResolved(k: Kind): boolean {
+  return k === kindPermissionResolved;
+}
+export function isTurnEnd(k: Kind): boolean {
+  return k === kindTurnEnd;
+}
+export function isError(k: Kind): boolean {
+  return k === kindError;
+}
+export function isSessionLost(k: Kind): boolean {
+  return k === kindSessionLost;
+}
+
+// オーケストレーターの名前(記録の送り手として使う)。
+// agent は timeline を import するので、文字列の定数をここに置き、agent の orchestratorName が使う。
+export const fromOrchestrator = "orchestrator";
+
+// アプリ自身が送った文の送り手(昇格の引き継ぎなど)。
+// `@` はエージェント名に使えない文字なので、同じ名前のエージェントとぶつからない。
+export const fromApp = "@tsumugi";
+
+// アプリが利用者に向けて会話に残す知らせの送り手。fromApp と違い、CLI には流さず、オーケストレーターの会話でもたたまない。
+export const fromAppToUser = "@tsumugi:user";
+
+// 前のセッションの記録が消えていて新しく始めたときに、会話に残すアプリからの知らせの本文。
+export const sessionRestarted =
+  "前の会話の記録が Claude Code から消えていたので、これまでのやり取りの要約を渡して、新しい会話で続けます。";
+
+// メッセージの話し手。message でない記録では空(Go のゼロ値)。
+export type Role = "user" | "assistant";
+
+export const roleUser: Role = "user";
+export const roleAssistant: Role = "assistant";
+
+export function parseRole(raw: string): Role {
+  switch (raw) {
+    case roleUser:
+    case roleAssistant:
+      return raw as Role;
+  }
+  throw new ValidationError(`記録の話し手 ${quote(raw)} が正しくありません`);
+}
+
+export function isUser(r: Role | ""): boolean {
+  return r === roleUser;
+}
+export function isAssistant(r: Role | ""): boolean {
+  return r === roleAssistant;
+}
+
+// 許可確認の結果。permission_resolved でない記録では空(Go のゼロ値)。
+export type Outcome = "allow" | "deny" | "expired";
+
+export const outcomeAllow: Outcome = "allow";
+export const outcomeDeny: Outcome = "deny";
+export const outcomeExpired: Outcome = "expired";
+
+export function parseOutcome(raw: string): Outcome {
+  switch (raw) {
+    case outcomeAllow:
+    case outcomeDeny:
+    case outcomeExpired:
+      return raw as Outcome;
+  }
+  throw new ValidationError(`許可確認の結果 ${quote(raw)} が正しくありません`);
+}
+
+export function isAllow(o: Outcome | ""): boolean {
+  return o === outcomeAllow;
+}
+export function isDeny(o: Outcome | ""): boolean {
+  return o === outcomeDeny;
+}
+export function isExpired(o: Outcome | ""): boolean {
+  return o === outcomeExpired;
+}
+
+// Event の組み立てに使う値。kind のほかは、書かなければ Go のゼロ値になる。
+export type EventInit = {
+  readonly kind: Kind;
+  readonly at?: Date;
+  readonly role?: Role | "";
+  readonly text?: string;
+  readonly from?: string;
+  readonly to?: string;
+  readonly sessionID?: string;
+  readonly toolUseID?: string;
+  readonly toolName?: string;
+  readonly input?: unknown;
+  readonly output?: string;
+  readonly isError?: boolean;
+  readonly requestID?: string;
+  readonly outcome?: Outcome | "";
+  readonly answers?: ReadonlyMap<string, string>;
+};
+
+// Go の time.Time のゼロ値。
+const zeroTime = "0001-01-01T00:00:00Z";
+
+// claude CLI の出力から起こした 1 件の記録。中身は CLI の都合で決まるので生の値のまま持つ。
+export class Event {
+  readonly kind: Kind;
+  readonly at: Date;
+  readonly role: Role | ""; // message のとき
+  readonly text: string; // message、turn_end、error
+  readonly from: string; // message の user。"" は利用者、それ以外は orchestrator かエージェント名
+  readonly to: string; // message の user。利用者がエージェントに書いたことをオーケストレーターに知らせるときの宛先
+  readonly sessionID: string; // session、turn_end
+  readonly toolUseID: string; // tool_use、tool_result
+  readonly toolName: string; // tool_use、permission_request
+  readonly input: unknown; // tool_use、permission_request。無ければ null
+  readonly output: string; // tool_result
+  readonly isError: boolean; // tool_result、turn_end
+  readonly requestID: string; // permission_request、permission_resolved
+  readonly outcome: Outcome | ""; // permission_resolved
+  readonly answers: ReadonlyMap<string, string>; // permission_resolved で質問に答えたとき。質問の文 → 答え
+
+  constructor(init: EventInit) {
+    this.kind = init.kind;
+    this.at = init.at ?? new Date(zeroTime);
+    this.role = init.role ?? "";
+    this.text = init.text ?? "";
+    this.from = init.from ?? "";
+    this.to = init.to ?? "";
+    this.sessionID = init.sessionID ?? "";
+    this.toolUseID = init.toolUseID ?? "";
+    this.toolName = init.toolName ?? "";
+    this.input = init.input ?? null;
+    this.output = init.output ?? "";
+    this.isError = init.isError ?? false;
+    this.requestID = init.requestID ?? "";
+    this.outcome = init.outcome ?? "";
+    this.answers = init.answers ?? new Map();
+  }
+
+  // この記録と o が同じメッセージの記録か。溜め置きと時系列に入れた、同じ文を見分ける。
+  sameMessage(o: Event): boolean {
+    return (
+      isMessage(this.kind) &&
+      isMessage(o.kind) &&
+      this.at.getTime() === o.at.getTime() &&
+      this.role === o.role &&
+      this.from === o.from &&
+      this.to === o.to &&
+      this.text === o.text
+    );
+  }
+
+  // CLI に流す文。アプリからなら「［tsumugi アプリより］」、送り手がいれば「［<from> より］」、
+  // 宛先があれば「［利用者 → <to>］」を本文の前に付ける。
+  prompt(): string {
+    if (this.from === fromApp) return "［tsumugi アプリより］" + this.text;
+    if (this.from !== "") return "［" + this.from + " より］" + this.text;
+    if (this.to !== "") return "［利用者 → " + this.to + "］" + this.text;
+    return this.text;
+  }
+
+  // 許可確認の記録を、通知に出す 1 文にする。
+  askText(): string {
+    return askText(this.toolName, this.input);
+  }
+}
