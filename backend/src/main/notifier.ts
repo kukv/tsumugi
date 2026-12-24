@@ -1,0 +1,126 @@
+// 返事待ちを OS の通知と Dock のバッジで知らせる(Go の internal/desktop/notifier.go に当たる)。
+import { errorText } from "../app/internal/errors";
+import type * as attention from "../app/attention/watcher";
+import * as agent from "../domain/agent/agent";
+import * as task from "../domain/task/task";
+import type { TsumugiRPC } from "../rpc/schema";
+
+// RequestData は確認の指し方を画面向けの形にしたもの。通知に持たせるデータと、attentionOpen の中身に使う。
+export type RequestData = TsumugiRPC["webview"]["messages"]["attentionOpen"];
+
+// NotificationOptions は出す通知。Electrobun の NotificationOptions のうち、使うものだけを並べる。
+export type NotificationOptions = {
+  readonly id: string;
+  readonly title: string;
+  readonly body: string;
+  readonly data: RequestData;
+};
+
+// NotificationClick は押された通知。Electrobun の NotificationClick と同じ形。data は JSON を読み直したもので、形は確かめていない。
+export type NotificationClick = {
+  readonly id: string;
+  readonly data?: unknown;
+  readonly actionIdentifier: string;
+};
+
+// Notifications は OS の通知。T6 で Electrobun の Utils.showNotification と Utils.onNotificationClick に結ぶ。
+// Electrobun には許可を求める API も、出した通知を消す API も無い。
+export interface Notifications {
+  readonly showNotification: (options: NotificationOptions) => string;
+  readonly onNotificationClick: (callback: (click: NotificationClick) => void) => () => void;
+}
+
+export type Deps = {
+  readonly notifications: Notifications;
+  readonly onOpen: (r: attention.Request) => void; // 通知が押されたときに呼ぶ
+};
+
+// Notifier は attention.Notifier の実装で、返事待ちを OS の通知で知らせる。
+export class Notifier implements attention.Notifier {
+  private readonly d: Deps;
+
+  constructor(d: Deps) {
+    this.d = d;
+  }
+
+  // start は押された通知を受けるようにする。
+  start(): void {
+    this.d.notifications.onNotificationClick((c) => this.respond(c));
+    // 許可は OS が初めての通知のときに求める。許可されなければ通知は出ないが、バッジは出る
+    console.info("通知の許可は求めません。Electrobun に許可を求める API がありません");
+  }
+
+  // respond は通知が押されたときに呼ばれる。ffi のコールバックから呼ばれるので投げない。
+  private respond(c: NotificationClick): void {
+    let r: attention.Request;
+    try {
+      r = parseRequestData(c.data);
+    } catch (e) {
+      console.error("押された通知の中身を読めません", { id: c.id, err: errorText(e) });
+      return;
+    }
+    try {
+      this.d.onOpen(r);
+    } catch (e) {
+      console.error("押された通知を開けません", { id: c.id, err: errorText(e) });
+    }
+  }
+
+  // notify は通知を 1 件出す。出せなくても(署名の無い開発中のアプリ、許可が無い)ログに残すだけにする。
+  async notify(n: attention.Notice): Promise<void> {
+    const id = notificationID(n.request);
+    try {
+      this.d.notifications.showNotification({ id, title: n.title, body: n.body, data: requestData(n.request) });
+    } catch (e) {
+      console.error("通知を出せません", { id, err: errorText(e) });
+    }
+  }
+
+  // withdraw は何もしない。Electrobun に出した通知を消す API が無い。
+  async withdraw(_r: attention.Request): Promise<void> {}
+}
+
+// notificationID は通知の ID。確認の ID はエージェントの中でしか一意でないので、エージェントの ID を付ける。
+function notificationID(r: attention.Request): string {
+  return `${r.agent.toString()}/${r.requestID}`;
+}
+
+// requestData は確認の指し方を画面向けの形にする。
+export function requestData(r: attention.Request): RequestData {
+  return { taskId: r.task.toString(), agentId: r.agent.toString(), requestId: r.requestID };
+}
+
+// parseRequestData は requestData の逆。形が違えば投げる。
+function parseRequestData(data: unknown): attention.Request {
+  // 無いかオブジェクトでなければ空のオブジェクトとして読み、下の検証で落とす
+  const m: Record<string, unknown> =
+    typeof data === "object" && data !== null && !Array.isArray(data) ? (data as Record<string, unknown>) : {};
+  // 文字列でなければ空文字になり、下の検証で落ちる
+  const str = (v: unknown): string => (typeof v === "string" ? v : "");
+  const t = task.parseID(str(m["taskId"]));
+  const a = agent.parseID(str(m["agentId"]));
+  const requestID = str(m["requestId"]);
+  if (requestID === "") {
+    throw new Error("確認の ID がありません");
+  }
+  return { task: t, agent: a, requestID };
+}
+
+// Dock はアプリのアイコンのバッジ。T6 で Electrobun の Dock.setBadge に結ぶ。"" で消す。付けられなければ(mac でない)false を返す。
+export interface Dock {
+  readonly setBadge: (label: string) => boolean;
+}
+
+// DockBadge は attention.Badge の実装で、Dock のアイコンに件数を付ける。
+export class DockBadge implements attention.Badge {
+  private readonly dock: Dock;
+
+  constructor(dock: Dock) {
+    this.dock = dock;
+  }
+
+  // setCount は件数を付ける。0 なら消す。付けられなくても(mac でない)何もしない。
+  async setCount(n: number): Promise<void> {
+    this.dock.setBadge(n === 0 ? "" : String(n));
+  }
+}
