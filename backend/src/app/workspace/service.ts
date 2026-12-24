@@ -1,6 +1,7 @@
 // ワークスペースのサービスが使う境界の型(Go の internal/app/workspace/service.go の interface に当たる)。サービスは写さない。
 import type * as fspath from "../../domain/fspath/fspath";
 import type * as repo from "../../domain/repo/repo";
+import type * as settings from "../../domain/settings/settings";
 import type * as workspace from "../../domain/workspace/workspace";
 
 // Dirs はワークスペースのディレクトリの操作。実装は infra/workspacedir に置く。
@@ -19,4 +20,9 @@ export interface Dirs {
 export interface RepoScanner {
   // scan は roots の下のリポジトリを返す。skip の下には入らない。
   scan(roots: readonly fspath.Abs[], skip: fspath.Abs, signal?: AbortSignal): Promise<repo.Candidate[]>;
+}
+
+// SettingsReader は保存した設定を読む。
+export interface SettingsReader {
+  load(signal?: AbortSignal): Promise<settings.Settings>;
 }

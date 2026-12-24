@@ -1,7 +1,14 @@
 // 成果のサービスが使う境界の型(Go の internal/app/outcome/service.go の interface に当たる)。サービスは写さない。
+import type * as agent from "../../domain/agent/agent";
 import type * as branch from "../../domain/branch/branch";
 import type * as fspath from "../../domain/fspath/fspath";
 import type * as outcome from "../../domain/outcome/outcome";
+import type * as task from "../../domain/task/task";
+
+// Tasks はエージェント(オーケストレーターを含む)からタスクを引く。
+export interface Tasks {
+  findByAgent(id: agent.ID, signal?: AbortSignal): Promise<task.Task>;
+}
 
 // Git はエージェントの worktree とブランチを調べ、push する。実装は infra/git に置く。
 export interface Git {
