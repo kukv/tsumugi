@@ -353,3 +353,38 @@ describe("TestEnsureDir", () => {
     expect(e).toBeInstanceOf(ConflictError);
   });
 });
+
+// Go には無い TS だけのテスト。Windows の Bun の rm と removeIfOnlyLinks が、リンクの中へ入って行き先を消さないことを確かめる。
+describe("Review Focus", () => {
+  // newLinkedWorkspace は、中身のあるディレクトリを指すディレクトリのリンクを置いたワークスペースを作る。
+  function newLinkedWorkspace(): { dir: string; target: string; inner: string } {
+    const base = tempDir();
+    const target = path.join(base, "repo");
+    const inner = path.join(target, "src", "main.go");
+    mkdir(path.dirname(inner));
+    writeFileSync(inner, "package main\n", { mode: 0o644 });
+    const dir = path.join(base, "ws", "alpha");
+    linkWorkspace(dir, target, "repo");
+    return { dir, target, inner };
+  }
+
+  withLinks("removeAll はリンクの行き先とその中身を残す", async () => {
+    const { dir, target, inner } = newLinkedWorkspace();
+
+    await new Dirs().removeAll(abs(dir));
+
+    expect(lstatOk(dir)).toBe(false);
+    expect(statSync(target).isDirectory()).toBe(true);
+    expect(statSync(inner).isFile()).toBe(true);
+  });
+
+  withLinks("removeIfOnlyLinks はリンクの行き先とその中身を残す", async () => {
+    const { dir, target, inner } = newLinkedWorkspace();
+
+    expect(await new Dirs().removeIfOnlyLinks(abs(dir))).toBe(true);
+
+    expect(lstatOk(dir)).toBe(false);
+    expect(statSync(target).isDirectory()).toBe(true);
+    expect(statSync(inner).isFile()).toBe(true);
+  });
+});

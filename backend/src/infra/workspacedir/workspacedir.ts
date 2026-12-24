@@ -132,6 +132,7 @@ export class Dirs implements appsettings.Dirs, appworkspace.Dirs, apptask.Dirs {
       } catch (err) {
         throw wrap(`lstat ${p}`, err);
       }
+      // Windows ではジャンクションもリンクとして扱う(Go 1.23 以降はリンクとみなさない)。消すのはリンク自身だけで、行き先はたどらない。
       if (info.isSymbolicLink()) {
         toRemove.push(p);
       } else if (info.isDirectory() && e.name === "tasks") {
@@ -180,6 +181,7 @@ async function scanRepos(dir: fspath.Abs, repoRoots: readonly string[], signal?:
   const repos: repo.Path[] = [];
   for (const e of entries) {
     signal?.throwIfAborted();
+    // Windows ではジャンクションもリンクとして扱う(Go 1.23 以降はリンクとみなさない)。消すのはリンク自身だけで、行き先はたどらない。
     if (!e.isSymbolicLink()) continue;
     let realPath: string;
     try {
