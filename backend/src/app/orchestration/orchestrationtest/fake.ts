@@ -1,0 +1,114 @@
+// app/orchestration のテスト用のフェイク(Go の internal/app/orchestration/orchestrationtest に当たる)。
+// テストを持たない補助。テストのファイルからだけ import する。Tasks は tasktest の Repository を使う。
+// Spawner の agent と err、Sessions と Timeline の値はテストの準備で入れる。
+import * as agent from "../../../domain/agent/agent";
+import type * as branch from "../../../domain/branch/branch";
+import type * as task from "../../../domain/task/task";
+import type * as timeline from "../../../domain/timeline/timeline";
+import type {
+  Sessions as OrchestrationSessions,
+  Spawner as OrchestrationSpawner,
+  Timeline as OrchestrationTimeline,
+} from "../service";
+
+// Call は Spawner と Sessions への 1 回の呼び出し。呼ばれた順を見るため、両方で 1 つの列に積む。
+// 使わないフィールドは持たない(Go はゼロ値)。
+export type Call = {
+  readonly method: "Spawn" | "CutBranch" | "Deliver" | "Enqueue" | "Send";
+  readonly task?: task.ID;
+  readonly ref?: string;
+  readonly branch?: branch.Name;
+  readonly agent?: agent.ID;
+  readonly event?: timeline.Event;
+  readonly text?: string;
+};
+
+// Log は Spawner と Sessions が共有する呼び出しの記録。
+export class Log {
+  private readonly list: Call[] = [];
+
+  add(c: Call): void {
+    this.list.push(c);
+  }
+
+  // calls は呼び出しを呼ばれた順に返す。
+  calls(): Call[] {
+    return [...this.list];
+  }
+
+  // methods は呼び出しのメソッド名を呼ばれた順に返す。
+  methods(): string[] {
+    return this.list.map((c) => c.method);
+  }
+}
+
+// Spawner は orchestration の Spawner のフェイク。spawn は agent、cutBranch は渡された名前を返すか、err を投げる。
+export class Spawner implements OrchestrationSpawner {
+  private readonly log: Log;
+  agent: agent.Agent | undefined;
+  err: unknown;
+
+  constructor(log: Log) {
+    this.log = log;
+  }
+
+  async spawn(id: task.ID, ref: string, proposed: branch.Name): Promise<agent.Agent> {
+    this.log.add({ method: "Spawn", task: id, ref, branch: proposed });
+    if (this.err !== undefined) throw this.err;
+    if (this.agent === undefined) throw new Error("Spawner.agent を入れていません");
+    return this.agent;
+  }
+
+  async cutBranch(id: task.ID, caller: agent.ID, proposed: branch.Name): Promise<branch.Name> {
+    this.log.add({ method: "CutBranch", task: id, agent: caller, branch: proposed });
+    if (this.err !== undefined) throw this.err;
+    return proposed;
+  }
+}
+
+// Sessions は orchestration の Sessions のフェイク。deliverErr / enqueueErr / sendErr を投げ、statuses の状態を返す(なければ stopped)。
+// deliverErrs に宛先(agent.ID の toString())があれば、deliver はその宛先には deliverErr の代わりにそれを使う
+// (undefined も入れられ、そのときは投げない)。
+export class Sessions implements OrchestrationSessions {
+  private readonly log: Log;
+  deliverErr: unknown;
+  deliverErrs = new Map<string, unknown>();
+  enqueueErr: unknown;
+  sendErr: unknown;
+  statuses = new Map<string, agent.Status>();
+
+  constructor(log: Log) {
+    this.log = log;
+  }
+
+  async deliver(id: agent.ID, ev: timeline.Event): Promise<void> {
+    this.log.add({ method: "Deliver", agent: id, event: ev });
+    const err = this.deliverErrs.has(id.toString()) ? this.deliverErrs.get(id.toString()) : this.deliverErr;
+    if (err !== undefined) throw err;
+  }
+
+  async enqueue(id: agent.ID, ev: timeline.Event): Promise<void> {
+    this.log.add({ method: "Enqueue", agent: id, event: ev });
+    if (this.enqueueErr !== undefined) throw this.enqueueErr;
+  }
+
+  async send(id: agent.ID, text: string): Promise<void> {
+    this.log.add({ method: "Send", agent: id, text });
+    if (this.sendErr !== undefined) throw this.sendErr;
+  }
+
+  status(id: agent.ID): agent.Status {
+    return this.statuses.get(id.toString()) ?? agent.statusStopped;
+  }
+}
+
+// Timeline は orchestration の Timeline のフェイク。events の記録(キーは agent.ID の toString())を返すか、err を投げる。
+export class Timeline implements OrchestrationTimeline {
+  events = new Map<string, timeline.Event[]>();
+  err: unknown;
+
+  async list(id: agent.ID): Promise<timeline.Event[]> {
+    if (this.err !== undefined) throw this.err;
+    return [...(this.events.get(id.toString()) ?? [])];
+  }
+}

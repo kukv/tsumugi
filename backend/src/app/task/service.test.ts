@@ -21,13 +21,9 @@ import {
   soloWorktree,
   spawn,
 } from "./helpers.test";
+import type { Spawner } from "../orchestration/service";
 import { FetchFailedError, NeedBaseError, Service } from "./service";
 
-// Go の orchestration.Spawner(internal/app/orchestration/service.go)の形。task.Service がこれを満たすことを型で確かめる。
-type Spawner = {
-  spawn(id: task.ID, ref: string, proposed: branch.Name, signal?: AbortSignal): Promise<agent.Agent>;
-  cutBranch(id: task.ID, caller: agent.ID, proposed: branch.Name, signal?: AbortSignal): Promise<branch.Name>;
-};
 
 // Go に無いテスト(T5 の orchestration が使う入口の形を確かめる)。
 describe("Spawner", () => {
