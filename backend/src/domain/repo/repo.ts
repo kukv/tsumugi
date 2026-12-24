@@ -2,9 +2,20 @@
 import { quote, ValidationError } from "../errors";
 import * as fspath from "../fspath/fspath";
 import { equalFold } from "../strings";
+import { dirLabel } from "./candidate";
 
-// Go では candidate.go も同じ repo パッケージなので、repo.judge のように呼べるようにする
-export * from "./candidate";
+// Go では candidate.go も同じ repo パッケージなので、repo.judge のように呼べるようにする。
+// dirLabel は repo の中だけで使うので、窓口から出さない
+export {
+  Candidate,
+  judge,
+  message,
+  type Problem,
+  problemBadName,
+  problemNoOrigin,
+  problemNone,
+  selectable,
+} from "./candidate";
 
 // Path のコンストラクタはクラスの外から呼べないので、モジュールの中の生成だけをここで受け取る
 let create: (value: fspath.Abs) => Path;
@@ -84,18 +95,4 @@ function validName(s: string): boolean {
 // どの置き場所にも入らなければ絶対パスそのものを返す。
 export function label(p: Path, roots: readonly fspath.Abs[]): string {
   return dirLabel(p.dir(), roots);
-}
-
-// dir の見出し(label と同じ規則)を返す。repo の中(candidate.ts)だけで使う。
-export function dirLabel(dir: fspath.Abs, roots: readonly fspath.Abs[]): string {
-  const sep = fspath.separator;
-  for (const root of roots) {
-    const rel = root.rel(dir);
-    if (!rel.ok || rel.value === ".." || rel.value.startsWith(".." + sep)) continue;
-    const base = root.base();
-    if (rel.value === ".") return base;
-    // 根の base は区切り文字そのものなので、重ねない
-    return base === sep ? base + rel.value : base + sep + rel.value;
-  }
-  return dir.toString();
 }

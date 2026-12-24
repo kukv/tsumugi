@@ -1,5 +1,5 @@
 // エージェントの状態の移り変わり(Go の internal/domain/agent/transition.go に当たる)。
-import * as timeline from "../timeline/event";
+import * as timeline from "../timeline/timeline";
 import { isRunning, type Status, statusIdle, statusWaiting, statusWorking } from "./agent";
 
 // 記録が 1 件届いたあとの状態を返す。動いていない状態(stopped)は変えない。

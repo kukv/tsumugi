@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { ValidationError } from "../errors";
-import * as question from "./question";
+import * as timeline from "./timeline";
 
 const twoQuestions = `{"questions":[{"question":"色は？","header":"色","multiSelect":false,"options":[{"label":"赤","description":""}]},{"question":"果物は？","header":"果物","multiSelect":true,"options":[{"label":"りんご","description":""}],"extra":1}],"metadata":{"source":"x"}}`;
 
@@ -8,7 +8,7 @@ const answersOf = (o: Record<string, string>): ReadonlyMap<string, string> => ne
 
 describe("TestAnsweredInput", () => {
   test("AnsweredInput", () => {
-    const got = question.answeredInput(
+    const got = timeline.answeredInput(
       "AskUserQuestion",
       JSON.parse(twoQuestions),
       answersOf({ "色は？": "赤", "果物は？": "りんご, みかん" }),
@@ -59,7 +59,7 @@ describe("TestAnsweredInputRejects", () => {
   ];
   for (const tt of tests) {
     test(tt.name, () => {
-      const run = () => question.answeredInput(tt.tool, JSON.parse(tt.input), answersOf(tt.answers));
+      const run = () => timeline.answeredInput(tt.tool, JSON.parse(tt.input), answersOf(tt.answers));
       expect(run).toThrow(ValidationError);
       expect(run).toThrow(tt.message);
     });
@@ -68,7 +68,7 @@ describe("TestAnsweredInputRejects", () => {
 
 describe("TestDenyMessage", () => {
   test("DenyMessage", () => {
-    expect(question.denyMessage("AskUserQuestion")).toBe("User declined");
-    expect(question.denyMessage("Bash")).toBe("利用者が拒否しました");
+    expect(timeline.denyMessage("AskUserQuestion")).toBe("User declined");
+    expect(timeline.denyMessage("Bash")).toBe("利用者が拒否しました");
   });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import * as outcome from "./changes";
+import * as outcome from "./outcome";
 
 describe("TestChangesCanOpenPullRequest", () => {
   test("ChangesCanOpenPullRequest", () => {

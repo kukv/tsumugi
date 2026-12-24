@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import * as outcome from "./checks";
+import * as outcome from "./outcome";
 
 const at = (hour: number, minute: number) => new Date(Date.UTC(2026, 11, 23, hour, minute));
 

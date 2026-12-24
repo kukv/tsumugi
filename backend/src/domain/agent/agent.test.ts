@@ -4,7 +4,7 @@ import * as branch from "../branch/branch";
 import { quote, ValidationError } from "../errors";
 import * as fspath from "../fspath/fspath";
 import * as repo from "../repo/repo";
-import * as timeline from "../timeline/event";
+import * as timeline from "../timeline/timeline";
 import * as agent from "./agent";
 
 describe("TestAgentSession", () => {

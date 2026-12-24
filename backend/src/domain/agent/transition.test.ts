@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import * as timeline from "../timeline/event";
+import * as timeline from "../timeline/timeline";
 import * as agent from "./agent";
 
 describe("TestStatusNext", () => {

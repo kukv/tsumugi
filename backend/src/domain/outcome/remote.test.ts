@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { quote, ValidationError } from "../errors";
-import * as outcome from "./remote";
+import * as outcome from "./outcome";
 
 describe("TestParseOriginURL", () => {
   const tests: [string, string, string, string][] = [

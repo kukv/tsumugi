@@ -26,19 +26,21 @@ export function parseItemKind(raw: string): ItemKind {
   throw new ValidationError(`時系列の項目の種類 ${quote(raw)} が正しくありません`);
 }
 
-export function isMessage(k: ItemKind): boolean {
+// 述語の名前は、同じ timeline の Kind と Outcome の述語(isMessage、isExpired など)とぶつからないように
+// ItemKind は isItem、PermissionStatus は isPermission を前に付ける(Go ではどちらも型のメソッドなのでぶつからない)。
+export function isItemMessage(k: ItemKind): boolean {
   return k === itemMessage;
 }
-export function isWork(k: ItemKind): boolean {
+export function isItemWork(k: ItemKind): boolean {
   return k === itemWork;
 }
-export function isPermission(k: ItemKind): boolean {
+export function isItemPermission(k: ItemKind): boolean {
   return k === itemPermission;
 }
-export function isQuestion(k: ItemKind): boolean {
+export function isItemQuestion(k: ItemKind): boolean {
   return k === itemQuestion;
 }
-export function isError(k: ItemKind): boolean {
+export function isItemError(k: ItemKind): boolean {
   return k === itemError;
 }
 
@@ -61,16 +63,16 @@ export function parsePermissionStatus(raw: string): PermissionStatus {
   throw new ValidationError(`許可確認の状態 ${quote(raw)} が正しくありません`);
 }
 
-export function isPending(s: PermissionStatus | ""): boolean {
+export function isPermissionPending(s: PermissionStatus | ""): boolean {
   return s === permissionPending;
 }
-export function isAllowed(s: PermissionStatus | ""): boolean {
+export function isPermissionAllowed(s: PermissionStatus | ""): boolean {
   return s === permissionAllowed;
 }
-export function isDenied(s: PermissionStatus | ""): boolean {
+export function isPermissionDenied(s: PermissionStatus | ""): boolean {
   return s === permissionDenied;
 }
-export function isExpired(s: PermissionStatus | ""): boolean {
+export function isPermissionExpired(s: PermissionStatus | ""): boolean {
   return s === permissionExpired;
 }
 
@@ -201,7 +203,7 @@ export class Item {
   // その会話の持ち主が送った側(右に出す側)の発言かを返す。利用者かオーケストレーターの user の message が当たる。
   isOutgoing(): boolean {
     return (
-      isMessage(this.kind) && event.isUser(this.role) && (this.from === "" || this.from === event.fromOrchestrator)
+      isItemMessage(this.kind) && event.isUser(this.role) && (this.from === "" || this.from === event.fromOrchestrator)
     );
   }
 }

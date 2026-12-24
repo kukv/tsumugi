@@ -1,7 +1,7 @@
 // 置き場所の下で見つかったリポジトリ(Go の internal/domain/repo/candidate.go に当たる)。
 import { ValidationError } from "../errors";
-import type * as fspath from "../fspath/fspath";
-import { dirLabel, fromDir, type Path, zeroPath } from "./repo";
+import * as fspath from "../fspath/fspath";
+import { fromDir, type Path, zeroPath } from "./repo";
 
 // 見つかったリポジトリを選べない理由。problemNone は「選べる」。
 export type Problem = "" | "bad_name" | "no_origin";
@@ -55,4 +55,19 @@ export function judge(dir: fspath.Abs, hasOrigin: boolean): Candidate {
     return new Candidate({ dir, path: zeroPath, problem: problemBadName });
   }
   return new Candidate({ dir, path, problem: hasOrigin ? problemNone : problemNoOrigin });
+}
+
+// dir の見出し(repo.label と同じ規則)を返す。repo の中(repo.ts と Candidate.label)だけで使う。
+// Go では repo.go にあるが、窓口(repo.ts)から出さないためにここに置く。
+export function dirLabel(dir: fspath.Abs, roots: readonly fspath.Abs[]): string {
+  const sep = fspath.separator;
+  for (const root of roots) {
+    const rel = root.rel(dir);
+    if (!rel.ok || rel.value === ".." || rel.value.startsWith(".." + sep)) continue;
+    const base = root.base();
+    if (rel.value === ".") return base;
+    // 根の base は区切り文字そのものなので、重ねない
+    return base === sep ? base + rel.value : base + sep + rel.value;
+  }
+  return dir.toString();
 }

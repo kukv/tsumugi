@@ -12,12 +12,17 @@ paths: ["backend/src/domain/**/*.ts"]
 
 - Go の `internal/domain/<pkg>/<file>.go` → `backend/src/domain/<pkg>/<file>.ts`。テストは隣の `<file>.test.ts`。`internal/domain/errors.go` → `backend/src/domain/errors.ts`。
 - 相対の import に拡張子の `.ts` を付けない(`import * as fspath from "../fspath/fspath"`)。`backend/src/main` と同じ書き方。
+- 複数ファイルのパッケージは `<pkg>/<pkg>.ts` を窓口にする(Go の `<pkg>.go` の中身もここに置く。Go に `<pkg>.go` が無いパッケージは窓口だけのファイルにする: `outcome/outcome.ts`、`timeline/timeline.ts`)。窓口はほかのファイルを re-export する。そのファイルの export が全部公開してよいものなら `export * from "./x"`、パッケージの中だけで使う export(`task` の各ファイルの本体の関数、`guard` の `foldCommand`、`timeline` の `relayInput`、`repo` の `dirLabel` など)があるなら、公開するものを名前で挙げる(`export { Candidate, judge, ... } from "./candidate"`)。
+- 他のパッケージ(テストを含む)は窓口だけを import する(`"../timeline/timeline"`。`"../timeline/event"` としない)。サブファイルの export はパッケージの中向け。パッケージの中では、サブファイルどうしが直に import してよく、テストは窓口を import する(`import * as timeline from "./timeline"`)。
+- サブファイルは、窓口(と窓口を経て読み込まれるほかのサブファイル)から import した値をトップレベルで使わない(関数やメソッドの中で使うのはよい)。窓口とサブファイルは互いに import し合うので、トップレベルで使うと読み込みの順によって初期化前の参照(TDZ)で落ちる。型だけの import は構わない。
 - Go の `internal/fspathtest` に当たるテストの補助は `backend/src/fspathtest/fspathtest.ts`(domain の外。テストからだけ使う)。
 
 ### 名前
 
 - 型は Go と同じ PascalCase。関数とメソッドは Go の名前の先頭を小文字にする(`NewName` → `newName`、`IsZero` → `isZero`、`String()` → `toString()`)。
-- 他のパッケージからは `import * as branch from "../branch/branch"` の形で使い、`branch.newName(...)` と書く。
+- 他のパッケージからは `import * as branch from "../branch/branch"` の形で使い、`branch.newName(...)` と書く。別名はパッケージ名にする(`import * as timeline from "../timeline/timeline"`。ファイルの名前の `event` のような別名にしない)。
+- 根の補助(`errors.ts`・`id.ts`・`maybe.ts`・`strings.ts`)は、パッケージではないので名前を挙げて import する(`import { quote, ValidationError } from "../errors"`、`import { equalFold } from "../strings"`)。
+- Go では型のメソッドなのでぶつからない述語(`Kind.IsMessage` と `ItemKind.IsMessage`)が、TS でパッケージの中の同じ名前の関数になってぶつかるときは、後から足す側の型の述語すべてに型の名前を前に付ける(`isItemMessage`、`isPermissionExpired`、`outcome` の `isResultPending` と `isCIPending`)。ぶつかる 1 つだけでなく、その型の述語をそろえて付ける。
 - Go のゼロ値(`branch.Name{}`、`fspath.Abs{}`、`settings.Locations{}`)は `zero<型名>` の定数にする(`branch.zeroName`、`fspath.zeroAbs`、`settings.zeroLocations`)。
 
 ### エラー

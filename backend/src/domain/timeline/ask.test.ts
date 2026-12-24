@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import * as event from "./event";
+import * as timeline from "./timeline";
 
 const twoQuestions = `{"questions":[{"question":"色は？","header":"色","multiSelect":false,"options":[{"label":"赤","description":""}]},{"question":"果物は？","header":"果物","multiSelect":true,"options":[{"label":"りんご","description":""}],"extra":1}],"metadata":{"source":"x"}}`;
 
@@ -16,8 +16,8 @@ describe("TestAskText", () => {
   ];
   for (const tt of tests) {
     test(tt.name, () => {
-      const ev = new event.Event({
-        kind: event.kindPermission,
+      const ev = new timeline.Event({
+        kind: timeline.kindPermission,
         requestID: "r1",
         toolName: tt.tool,
         input: JSON.parse(tt.input),
