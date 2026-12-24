@@ -108,8 +108,23 @@ async function build(over: Partial<System> = {}) {
 
 describe("compose", () => {
   test("Go の main.go と同じ順に始め、同梱のプラグインを状態の置き場所に置く", async () => {
-    const { calls } = await build();
-    expect(calls).toEqual(["startLog", "importEnv", "appSupportDir", "ghqRoot", "checkVersion"]);
+    const h = fakeHost();
+    const s = fakeSystem();
+    const plugin = path.join(dir, "claude-plugin", ".claude-plugin", "plugin.json");
+    // コマンドの一覧の取り直しは pluginDir を使うので、呼ばれた時点でプラグインが置いてあることも残す
+    spyOn(s.cli, "commands").mockImplementation(async () => {
+      s.calls.push(`commands(プラグイン${existsSync(plugin) ? "あり" : "なし"})`);
+      return { ok: false };
+    });
+    composed = await compose(h.host, s.sys);
+    expect(s.calls).toEqual([
+      "startLog",
+      "importEnv",
+      "appSupportDir",
+      "ghqRoot",
+      "checkVersion",
+      "commands(プラグインあり)",
+    ]);
     expect(existsSync(path.join(dir, "claude-plugin", ".claude-plugin", "plugin.json"))).toBe(true);
     expect(existsSync(path.join(dir, "claude-plugin.manifest.json"))).toBe(true);
   });
@@ -152,6 +167,36 @@ describe("compose", () => {
     expect(await c.handlers.warnings(undefined)).toEqual({
       ok: true,
       value: ["動作を確認した Claude Code は 2.1.358 です"],
+    });
+  });
+
+  test("版の確かめが終わる前に compose が戻る", async () => {
+    // 答えない claude でも窓を出せるよう、compose は版の確かめを待たない
+    let asked = false;
+    await build({
+      checkVersion: () => {
+        asked = true;
+        return new Promise(() => {});
+      },
+    });
+    expect(asked).toBe(true);
+  });
+
+  test("warnings は版の確かめを待って、その警告を返す", async () => {
+    let fail: (e: Error) => void = () => {};
+    const { c } = await build({
+      checkVersion: () =>
+        new Promise((_, reject) => {
+          fail = reject;
+        }),
+    });
+    const got = c.handlers.warnings(undefined);
+    fail(new Error("claude --version: exit status 1"));
+    expect(await got).toEqual({
+      ok: true,
+      value: [
+        "Claude Code（claude）を実行できませんでした。インストールされていて PATH が通っているかを確かめてください: claude --version: exit status 1",
+      ],
     });
   });
 

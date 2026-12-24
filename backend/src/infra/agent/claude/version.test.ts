@@ -91,10 +91,28 @@ describe("requireMinVersion", () => {
     });
   }
 
-  test("claude が無い", async () => {
-    const err = await requireMinVersion(path.join(tempDir(), "claude-missing")).catch((e: unknown) => e);
+  test("claude を実行できないときは、版が古いではなく実行できない旨を言う", async () => {
+    const bin = path.join(tempDir(), "claude-missing");
+    const err = await requireMinVersion(bin).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(ConflictError);
-    expect((err as Error).message).toBe(refuse("分かりません"));
+    const msg = (err as Error).message;
+    expect(msg).toStartWith(
+      `いまの状態ではできません: Claude Code(claude)を実行できません。インストールされていて PATH が通っているかを確かめてください: ${bin} --version: `,
+    );
+    expect(msg).not.toContain("版が古い");
+  });
+
+  test.skipIf(onWindows)("0 でない終了コードのときも、実行できない旨を言う", async () => {
+    const p = path.join(tempDir(), "claude");
+    writeFileSync(p, `#!${process.execPath}\nprocess.exit(3);\n`);
+    chmodSync(p, 0o755);
+    const err = await requireMinVersion(p).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ConflictError);
+    const msg = (err as Error).message;
+    expect(msg).toStartWith(
+      `いまの状態ではできません: Claude Code(claude)を実行できません。インストールされていて PATH が通っているかを確かめてください: ${p} --version: `,
+    );
+    expect(msg).not.toContain("版が古い");
   });
 
   for (const v of ["2.1.295 (Claude Code)", "2.1.358 (Claude Code)", "2.10.0 (Claude Code)", "3.0.0"]) {

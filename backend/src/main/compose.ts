@@ -4,6 +4,7 @@
 // - hook と mcp の入口、ws のソケット、os.Executable は無い(道具とガードはアプリの中で動く)。
 // - filestore.open は ghq root を受けない(前の版からの移行が無い)。ghq root は置き場所の候補にだけ使う。
 // - 窓は compose のあとで index.ts が作る。start で通知の受け手と見張りを始め、イベントの送り先を結ぶ。
+// - 版の確かめ(claude --version)は待たずに窓を出す。警告の欄の要求が、確かめが終わるのを待つ。
 import { Publishers } from "../app/events";
 import { errorText } from "../app/internal/errors";
 import { Watcher } from "../app/attention/watcher";
@@ -185,7 +186,9 @@ export async function compose(host: Host, sys: System): Promise<Composed> {
   } catch (e) {
     warnings.push(`既存のワークスペースを取り込めませんでした。次の起動でもう一度試します: ${errorText(e)}`);
   }
-  await startupWarnings(sys, warnings, pluginDir, support.join("claude-plugin.manifest.json"));
+  installPlugin(warnings, pluginDir, support.join("claude-plugin.manifest.json"));
+  // 答えない claude を待って窓が遅れないよう、版の確かめは待たない(reject しない。終え方も待たない)
+  const checked = checkClaude(sys, warnings);
   // エージェントを一度も動かしていなくても「/」の候補を出せるよう、プラグインを置いたあとで一覧を取っておく
   const refreshed = refreshCommands(sys.cli, support, pluginDir, store.commands());
 
@@ -197,7 +200,7 @@ export async function compose(host: Host, sys: System): Promise<Composed> {
     outcomes: new OutcomeService({ tasks: store.tasks(), git: new Git(), gitHub: new GitHub() }),
     settings: settingsService,
     attention: watcher,
-    warnings,
+    warnings: { list: warnings, ready: checked },
     countRepos: (root) => scanner.count(root),
     suggestedRepoRoot: ghqRoot,
     pickFolder: host.pickFolder,
@@ -224,18 +227,17 @@ export async function compose(host: Host, sys: System): Promise<Composed> {
   };
 }
 
-// startupWarnings は起動を止めない問題を warnings に足す。画面の帯に出す。
-async function startupWarnings(
-  sys: System,
-  warnings: string[],
-  pluginDir: fspath.Abs,
-  manifest: fspath.Abs,
-): Promise<void> {
+// installPlugin は同梱のプラグインを置く。置けなければ warnings に足す(起動は止めない)。
+function installPlugin(warnings: string[], pluginDir: fspath.Abs, manifest: fspath.Abs): void {
   try {
     plugin.install(pluginDir, manifest);
   } catch (e) {
     warnings.push(`同梱プラグインを設置できませんでした。エージェントの縛りが効かない可能性があります: ${errorText(e)}`);
   }
+}
+
+// checkClaude は claude の版を確かめ、問題を warnings に足してから、集めた警告をログに残す。reject しない。
+async function checkClaude(sys: System, warnings: string[]): Promise<void> {
   try {
     const { warning } = await sys.checkVersion(withTimeout(undefined, versionTimeoutMs));
     if (warning !== "") warnings.push(warning);

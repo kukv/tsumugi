@@ -73,11 +73,33 @@ describe("TestServiceRenameTask", () => {
 });
 
 describe("TestServiceWarningsReturnsACopy", () => {
-  test("ServiceWarningsReturnsACopy", () => {
+  test("ServiceWarningsReturnsACopy", async () => {
     const { s } = newEnv([], [], []);
-    const got = s.warnings();
+    const got = await s.warnings();
     got[0] = "書き換え";
-    expect(s.warnings()).toEqual(["版が違います"]);
+    expect(await s.warnings()).toEqual(["版が違います"]);
+  });
+});
+
+// Go に無いテスト: 版の確かめは窓のあとに回すので、warnings はそれが終わるまで待ってから返す
+describe("warnings は確かめが終わるのを待つ", () => {
+  test("ready が済むまで返さず、済んだあとに足された警告も返す", async () => {
+    const list: string[] = [];
+    let done: () => void = () => {};
+    const ready = new Promise<void>((r) => {
+      done = r;
+    });
+    const s = new Service({ ...newEnv([], [], []).deps, warnings: { list, ready } });
+    let got: string[] | undefined;
+    const p = s.warnings().then((w) => {
+      got = w;
+    });
+    await settle();
+    expect(got).toBeUndefined();
+    list.push("Claude Code（claude）を実行できませんでした");
+    done();
+    await p;
+    expect(got).toEqual(["Claude Code（claude）を実行できませんでした"]);
   });
 });
 
