@@ -1,6 +1,6 @@
 // タスクの表示名(Go の internal/domain/task/title.go に当たる)。
 import { ValidationError } from "../errors";
-import { trimSpace } from "./name";
+import { trimSpace } from "../strings";
 
 // 表示名の長さの上限(文字数)。
 const titleMaxLen = 100;

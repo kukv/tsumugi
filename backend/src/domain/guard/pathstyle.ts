@@ -1,7 +1,7 @@
 // パスの書き方(Go の internal/domain/guard/pathstyle.go に当たる)。
 // node:path は使わない。動いている OS に関わらず、Windows と Unix の両方の書き方を文字列の処理だけで扱う
 // (Go も path/filepath ではなく、OS に依らない path と strings で書いている)。
-import { equalFold } from "../equalfold";
+import { equalFold, toLower } from "../strings";
 
 // パスの書き方。動いている OS ではなく、worktree のパスの形で決める(Mac 上のテストで Windows の書き方を確かめるため)。
 // 保存しないので parseXxx は置かない。
@@ -116,7 +116,7 @@ export function foldCommand(s: PathStyle, command: string): string {
   while (command.includes("//")) {
     command = command.replaceAll("//", "/");
   }
-  return unicodeLower(command);
+  return toLower(command);
 }
 
 // key を、foldCommand と同じ小文字のそろえ方(Unicode 全体の strings.ToLower)にしたもの。
@@ -125,7 +125,7 @@ export function foldKey(s: PathStyle, p: string): string {
   if (!isWindows(s)) {
     return key(s, p);
   }
-  return unicodeLower(key(s, p));
+  return toLower(key(s, p));
 }
 
 // key の形のディレクトリの前置き(c:/users/me/t/)を、コマンドの中で探す書き方の一覧にする。
@@ -143,17 +143,6 @@ function hasDrive(p: string): boolean {
 
 function isLetter(b: number): boolean {
   return (0x61 <= b && b <= 0x7a) || (0x41 <= b && b <= 0x5a);
-}
-
-// Go の strings.ToLower に合わせて、1 文字ずつ小文字にする(Go の unicode.ToLower は単純な対応で 1 文字を 1 文字にする)。
-// 文字列ごとの toLowerCase は、語末の Σ を ς にするなど前後の文字を見るので使わない。
-// İ(U+0130)だけは JS が i と U+0307 の 2 文字にするので、Go と同じ i にする。
-function unicodeLower(s: string): string {
-  let out = "";
-  for (const r of s) {
-    out += r === "\u0130" ? "i" : r.toLowerCase();
-  }
-  return out;
 }
 
 // Go の path.Clean(/ で区切る書き方。OS に依らない)を 1 行ずつ移したもの。

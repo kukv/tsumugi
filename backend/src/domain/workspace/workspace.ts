@@ -2,6 +2,7 @@
 import { quote, ValidationError } from "../errors";
 import type * as fspath from "../fspath/fspath";
 import type * as repo from "../repo/repo";
+import { compare, toLower } from "../strings";
 
 // Name のコンストラクタはクラスの外から呼べないので、モジュールの中の生成だけをここで受け取る
 let create: (value: string) => Name;
@@ -41,25 +42,11 @@ export type Workspace = {
   readonly repos: readonly repo.Path[];
 };
 
-// Go の strings.Compare と同じく、コードポイントの順で比べる。
-// JS の < は UTF-16 の単位で比べるので、絵文字と U+E000 以降の文字の順が Go と逆になる。
-function compare(a: string, b: string): number {
-  const ra = [...a];
-  const rb = [...b];
-  for (let i = 0; i < ra.length && i < rb.length; i++) {
-    const d = (ra[i]?.codePointAt(0) ?? 0) - (rb[i]?.codePointAt(0) ?? 0);
-    if (d !== 0) return d;
-  }
-  return ra.length - rb.length;
-}
-
-const lower = (s: string) => Array.from(s, (r) => r.toLowerCase()).join("");
-
 // repos の重複(大文字と小文字を区別しない)を除き、文字列順に並べたワークスペースを返す。
 export function open(name: Name, dir: fspath.Abs, repos: readonly repo.Path[]): Workspace {
   // equals でまとめるので、大文字と小文字を区別せずに並べ、同じものを隣に寄せる
   const sorted = [...repos].sort(
-    (a, b) => compare(lower(a.toString()), lower(b.toString())) || compare(a.toString(), b.toString()),
+    (a, b) => compare(toLower(a.toString()), toLower(b.toString())) || compare(a.toString(), b.toString()),
   );
   const unique = sorted.filter((p, i) => {
     const prev = sorted[i - 1];

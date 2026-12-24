@@ -1,7 +1,7 @@
 // 利用者への質問(AskUserQuestion)(Go の internal/domain/timeline/question.go に当たる)。
 import { ValidationError } from "../errors";
-import { isSpace } from "../isspace";
 import type { Maybe } from "../maybe";
+import { isSpace } from "../strings";
 import { readArray, readBoolean, readObject, readString } from "./decode";
 
 // 利用者に質問する道具の名前。許可確認として届くが、許可ではなく答えを返す。

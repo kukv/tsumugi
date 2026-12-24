@@ -1,6 +1,6 @@
 // タスク名(Go の internal/domain/task/name.go に当たる)。
 import { ValidationError } from "../errors";
-import { isSpace } from "../isspace";
+import { trimSpace } from "../strings";
 
 // タスク名の長さの上限(バイト数)。dirName がファイル名の長さの上限に収まるようにする。
 const nameMaxBytes = 255;
@@ -12,16 +12,6 @@ const letterOrDigit = /[\p{L}\p{Nd}]/u;
 
 function isLetterOrDigit(r: string): boolean {
   return letterOrDigit.test(r);
-}
-
-// Go の strings.TrimSpace(unicode.IsSpace の文字を前後から落とす)。
-export function trimSpace(s: string): string {
-  const rs = [...s];
-  let start = 0;
-  let end = rs.length;
-  while (start < end && isSpace(rs[start] ?? "")) start++;
-  while (end > start && isSpace(rs[end - 1] ?? "")) end--;
-  return rs.slice(start, end).join("");
 }
 
 // UTF-8 にしたときのバイト数(Go の len(s))。

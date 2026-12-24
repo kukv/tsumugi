@@ -1,7 +1,7 @@
 // 本体の絶対パスで表すリポジトリの値オブジェクト(Go の internal/domain/repo に当たる)。
-import { equalFold } from "../equalfold";
 import { quote, ValidationError } from "../errors";
 import * as fspath from "../fspath/fspath";
+import { equalFold } from "../strings";
 
 // Go では candidate.go も同じ repo パッケージなので、repo.judge のように呼べるようにする
 export * from "./candidate";

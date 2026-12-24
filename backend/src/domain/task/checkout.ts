@@ -1,11 +1,11 @@
 // 選んだリポの置き場所(Go の internal/domain/task/checkout.go に当たる)。
 import * as agent from "../agent/agent";
 import type * as branch from "../branch/branch";
-import { equalFold } from "../equalfold";
 import { NotFoundError, ValidationError } from "../errors";
 import type * as fspath from "../fspath/fspath";
 import type { Maybe } from "../maybe";
 import * as repo from "../repo/repo";
+import { equalFold, toLower } from "../strings";
 import type { Task } from "./task";
 
 // タスクを作るときに選んだリポ。base はデフォルトブランチ。
@@ -48,15 +48,12 @@ export function currentCheckouts(t: Task): readonly Checkout[] {
   return t.agents.map((a) => ({ name: a.name, repo: a.repo, repoDir: a.repoDir, worktree: a.worktree, base: a.base }));
 }
 
-// 数えるときのキー(Go の strings.ToLower)。リポ名とエージェント名は ASCII だけなので toLowerCase と同じになる。
-const lower = (s: string) => s.toLowerCase();
-
 // existing の名前を変えずに残し、picks の置き場所を決める。返すのは picks の分だけ。
 function plan(taskDir: fspath.Abs, existing: readonly Checkout[], picks: readonly Pick[]): readonly Checkout[] {
   const count = new Map<string, number>();
   const inc = (k: string) => count.set(k, (count.get(k) ?? 0) + 1);
   for (const c of existing) {
-    inc(lower(c.name.toString()));
+    inc(toLower(c.name.toString()));
   }
   picks.forEach((p, i) => {
     if (existing.some((c) => c.repo.equals(p.repo))) {
@@ -65,12 +62,12 @@ function plan(taskDir: fspath.Abs, existing: readonly Checkout[], picks: readonl
     if (picks.slice(0, i).some((q) => q.repo.equals(p.repo))) {
       throw new ValidationError(`同じリポジトリを 2 回選んでいます: ${p.repo.toString()}`);
     }
-    inc(lower(p.repo.name()));
+    inc(toLower(p.repo.name()));
   });
   const cs: Checkout[] = [];
   for (const p of picks) {
     let raw = p.repo.name();
-    if ((count.get(lower(raw)) ?? 0) > 1 || equalFold(raw, agent.orchestratorName().toString())) {
+    if ((count.get(toLower(raw)) ?? 0) > 1 || equalFold(raw, agent.orchestratorName().toString())) {
       raw = p.repo.parent() + "-" + raw;
     }
     const name = agent.newName(raw);

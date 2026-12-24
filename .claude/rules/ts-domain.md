@@ -53,7 +53,8 @@ paths: ["backend/src/domain/**/*.ts"]
 ### 文字数
 
 - Go が rune で数えるところ(`utf8.RuneCountInString`、`[]rune`、`for _, r := range s`)は、コードポイントで数える(`[...s].length`、`for (const r of s)`)。`s.length`(UTF-16 の単位)で数えない。
-- Go の `strings.EqualFold` は、1 文字ずつ大文字と小文字をそろえて比べる(`equalfold.ts` の `equalFold`)。文字列ごと `toLowerCase` しない。
+- Go の `strings` と `unicode` に当たる補助は `strings.ts` に 1 つずつ置く(`isSpace`・`trimSpace`・`toLower`・`equalFold`・`compare`)。どれも Go と同じ結果になるように書き、İ(U+0130)・ı(U+0131)・K(U+212A)・ſ(U+017F)・U+0085・U+FEFF のように JS とずれやすい文字のテストを `strings.test.ts` に置く(期待する値は実際の Go で出したもの)。同じ補助を各パッケージに書き直さない。
+- JS の `trim` / `toLowerCase` / `sort`(比べる関数なし)/ `localeCompare` を、Go と同じ結果が要るところで使わない。`trim` は U+FEFF を落として U+0085 を残し、`toLowerCase` は İ を 2 文字にして語末の Σ を ς にし、`sort` と `<` は UTF-16 の単位で比べ、`localeCompare` は言語の設定で変わる。app と infra も Go の `strings.ToLower` などに当たるところはこれを使う(ASCII だけと決まっているところは JS のままでよい)。
 
 ### 時刻と JSON
 

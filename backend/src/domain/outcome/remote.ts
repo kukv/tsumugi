@@ -1,6 +1,6 @@
 // origin の置き場所と、PR の有無(Go の internal/domain/outcome/remote.go に当たる)。
 import { quote, ValidationError } from "../errors";
-import { isSpace } from "../isspace";
+import { trimSpace } from "../strings";
 
 let create: (host: string, owner: string, name: string, github: boolean) => Remote;
 
@@ -64,15 +64,6 @@ export function parseOriginURL(origin: string): { host: string; owner: string; n
     throw new ValidationError(`origin の URL の形が分かりません: ${quote(raw)}`);
   }
   return { host, owner: parts.slice(0, last).join("/"), name };
-}
-
-// Go の strings.TrimSpace。空白はどれも UTF-16 の 1 単位なので、単位ごとに見てよい。
-function trimSpace(s: string): string {
-  let start = 0;
-  let end = s.length;
-  while (start < end && isSpace(s.charAt(start))) start++;
-  while (end > start && isSpace(s.charAt(end - 1))) end--;
-  return s.slice(start, end);
 }
 
 // ここから下は、Go の net/url.Parse のうち host と path を決める部分を移したもの。

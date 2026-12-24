@@ -1,5 +1,4 @@
 // PreToolUse フックで、エージェントの道具の呼び出しを拒否するかを判定する(Go の internal/domain/guard に当たる)。
-import { isSpace } from "../isspace";
 import {
   canon,
   foldCommand,
@@ -12,6 +11,7 @@ import {
   spellings,
   styleOf,
 } from "./pathstyle";
+import { isSpace } from "../strings";
 
 export { canon, isAbs, isWindows, key, type PathStyle, styleOf, styleUnix, styleWindows } from "./pathstyle";
 

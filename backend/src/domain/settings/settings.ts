@@ -1,7 +1,7 @@
 // 利用者が変えられる設定の値(Go の internal/domain/settings に当たる)。
-import { equalFold } from "../equalfold";
 import { ValidationError } from "../errors";
 import * as fspath from "../fspath/fspath";
+import { equalFold } from "../strings";
 
 // リポジトリとワークスペースの置き場所。zeroLocations は「未設定」。
 export type Locations = {
