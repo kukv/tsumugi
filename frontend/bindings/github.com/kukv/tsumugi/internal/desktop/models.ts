@@ -180,13 +180,10 @@ export interface RepoOptionView {
 }
 
 /**
- * SettingsView は設定。DefaultTerminalCommand は「既定に戻す」で使う既定の値で、保存のときは見ない。
+ * SettingsView は設定。
  * RepoRoots と WorkspaceRoot は置き場所(未設定なら空)、Ready は置き場所が決まっていて、ワークスペースとタスクを作れるか。
- * SaveSettings はターミナルのコマンドだけを保存する(置き場所は SaveLocations で保存する)。
  */
 export interface SettingsView {
-    "terminalCommand": string;
-    "defaultTerminalCommand": string;
     "repoRoots": string[] | null;
     "workspaceRoot": string;
     "ready": boolean;

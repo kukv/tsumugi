@@ -56,19 +56,18 @@ func TestAgentValidation(t *testing.T) {
 
 func TestStatusPredicates(t *testing.T) {
 	cases := []struct {
-		s           agent.Status
-		running, ok bool
+		s       agent.Status
+		running bool
 	}{
-		{agent.StatusStopped, false, true},
-		{agent.StatusStarting, true, true},
-		{agent.StatusIdle, true, true},
-		{agent.StatusWorking, true, true},
-		{agent.StatusWaiting, true, true},
-		{agent.StatusTerminal, false, false},
+		{agent.StatusStopped, false},
+		{agent.StatusStarting, true},
+		{agent.StatusIdle, true},
+		{agent.StatusWorking, true},
+		{agent.StatusWaiting, true},
 	}
 	for _, c := range cases {
-		if c.s.IsRunning() != c.running || c.s.CanSend() != c.ok {
-			t.Errorf("%s: IsRunning=%v CanSend=%v", c.s, c.s.IsRunning(), c.s.CanSend())
+		if c.s.IsRunning() != c.running {
+			t.Errorf("%s: IsRunning=%v", c.s, c.s.IsRunning())
 		}
 		if p, err := agent.ParseStatus(string(c.s)); err != nil || p != c.s {
 			t.Errorf("ParseStatus(%q) = %v, %v", c.s, p, err)

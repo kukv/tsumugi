@@ -29,11 +29,9 @@ type StartOptions struct {
 
 // Adapter は CLI ごとの起動方法。実装は infra/claude に置く。
 type Adapter interface {
-	// Prepare は起動とターミナルで開く前に呼ぶ。OS ごとの指定を足した指定を返す。起動してはいけないとき(フックが働かない等)はエラー。
+	// Prepare は起動の前に呼ぶ。OS ごとの指定を足した指定を返す。起動してはいけないとき(フックが働かない等)はエラー。
 	Prepare(ctx context.Context, opts StartOptions) (StartOptions, error)
 	Start(ctx context.Context, opts StartOptions) (Process, error)
-	// TerminalArgv はターミナルで対話的に開くときの、コマンド名から始まる引数を返す。
-	TerminalArgv(opts StartOptions) []string
 }
 
 // Process は起動済みの CLI のプロセス。

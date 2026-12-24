@@ -177,8 +177,6 @@ describe("createApi", () => {
     ]);
     vi.mocked(Service.CheckClose).mockResolvedValue([{ agent: "a", worktree: "/w", uncommitted: null, unpushed: 1 }]);
     vi.mocked(Service.Settings).mockResolvedValue({
-      terminalCommand: "",
-      defaultTerminalCommand: "",
       repoRoots: null,
       workspaceRoot: "",
       ready: false,

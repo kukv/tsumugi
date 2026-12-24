@@ -49,19 +49,6 @@ func restrictionArgs(opts session.StartOptions) []string {
 	return args
 }
 
-// TerminalArgs はターミナルで対話的に開くときの引数。
-func TerminalArgs(opts session.StartOptions) []string {
-	var args []string
-	if !opts.Resume.IsZero() {
-		args = append(args, "--resume", opts.Resume.String())
-	}
-	args = append(args, "--plugin-dir", opts.PluginDir.String(), "--append-system-prompt", opts.SystemPrompt)
-	if opts.Model != "" {
-		args = append(args, "--model", opts.Model)
-	}
-	return append(args, restrictionArgs(opts)...)
-}
-
 // head はどの行にもある、種類を決める 2 つの項目。
 type head struct {
 	Type    string `json:"type"`

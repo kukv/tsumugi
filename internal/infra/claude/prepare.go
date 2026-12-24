@@ -14,7 +14,7 @@ const (
 	powerShellTool = "PowerShell"
 )
 
-// Prepare は起動とターミナルで開く前に、OS ごとの指定を足す。GuardProbe があれば(エージェントなら)、
+// Prepare は起動の前に、OS ごとの指定を足す。GuardProbe があれば(エージェントなら)、
 // claude の版がフックの "onFailure": "block" に対応しているかと、フックが worktree の外への Write を拒否するかを確かめる。
 // どちらかがだめなら、ガードが働かないまま動かさないよう domain.ErrConflict で断る。
 func (a *Adapter) Prepare(ctx context.Context, opts session.StartOptions) (session.StartOptions, error) {

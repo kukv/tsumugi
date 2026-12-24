@@ -13,7 +13,6 @@ import (
 	"github.com/kukv/tsumugi/internal/domain"
 	"github.com/kukv/tsumugi/internal/domain/agent"
 	"github.com/kukv/tsumugi/internal/domain/command"
-	"github.com/kukv/tsumugi/internal/domain/fspath"
 	"github.com/kukv/tsumugi/internal/domain/task"
 	"github.com/kukv/tsumugi/internal/domain/timeline"
 )
@@ -72,11 +71,6 @@ func (a *Adapter) Start(_ context.Context, opts session.StartOptions) (session.P
 	a.opts = append(a.opts, opts)
 	a.procs = append(a.procs, p)
 	return p, nil
-}
-
-// TerminalArgv は Resume と Cwd を並べた、見分けのつく引数を返す。
-func (a *Adapter) TerminalArgv(opts session.StartOptions) []string {
-	return []string{"claude", "--resume", opts.Resume.String(), "--cwd", opts.Cwd.String()}
 }
 
 // Starts は Start に渡された指定を順に返す。
@@ -414,33 +408,4 @@ func (s *CommandStore) Saved() []command.Command {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return slices.Clone(s.saved)
-}
-
-// Open は Terminal.Open への 1 回の呼び出し。
-type Open struct {
-	Dir  fspath.Abs
-	Env  []string
-	Argv []string
-}
-
-// Terminal は session.Terminal のフェイク。
-type Terminal struct {
-	mu    sync.Mutex
-	opens []Open
-	// Err があれば Open はそれを返す。
-	Err error
-}
-
-func (t *Terminal) Open(_ context.Context, dir fspath.Abs, env, argv []string) error {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	t.opens = append(t.opens, Open{Dir: dir, Env: env, Argv: argv})
-	return t.Err
-}
-
-// Opens は Open への呼び出しを順に返す。
-func (t *Terminal) Opens() []Open {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	return slices.Clone(t.opens)
 }

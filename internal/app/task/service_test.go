@@ -29,7 +29,6 @@ type env struct {
 	timeline *tasktest.Timeline
 	outbox   *tasktest.Outbox
 	pub      *tasktest.Publisher
-	statuses tasktest.Statuses
 	in       apptask.CreateInput
 	deps     apptask.Deps // svc を作ったときの Deps(差し替えて作り直すため)
 }
@@ -58,7 +57,6 @@ func newEnv(t *testing.T) *env {
 		timeline: &tasktest.Timeline{},
 		outbox:   &tasktest.Outbox{},
 		pub:      &tasktest.Publisher{},
-		statuses: tasktest.Statuses{},
 		in: apptask.CreateInput{
 			Workspace: wsName,
 			Name:      must(task.NewName("fix-login")),
@@ -71,7 +69,6 @@ func newEnv(t *testing.T) *env {
 		Git:        e.git,
 		Dirs:       e.dirs,
 		Stopper:    e.stopper,
-		Statuses:   e.statuses,
 		Timeline:   e.timeline,
 		Outbox:     e.outbox,
 		Publisher:  e.pub,
@@ -557,20 +554,6 @@ func TestCloseRetryAfterPartialFailure(t *testing.T) {
 	}
 }
 
-func TestCloseAgentInTerminal(t *testing.T) {
-	e := newEnv(t)
-	tk := createdTask(t, e)
-	e.statuses[tk.Agents[0].ID] = agent.StatusTerminal
-
-	err := e.svc.Close(context.Background(), tk.ID)
-	if !errors.Is(err, domain.ErrConflict) || !errors.Is(err, apptask.ErrAgentInTerminal) {
-		t.Fatalf("err = %v", err)
-	}
-	if len(e.stopper.Retired) != 0 || len(e.git.Methods()) != 0 || len(e.tasks.Items) != 1 {
-		t.Fatalf("retired=%v calls=%v tasks=%v", e.stopper.Retired, e.git.Methods(), e.tasks.Items)
-	}
-}
-
 func TestCreateTaskDirExists(t *testing.T) {
 	e := newEnv(t)
 	e.dirs.Present[must(fspath.NewAbs(fspathtest.Path("/ws/alpha/tasks/fix-login")))] = true
@@ -673,19 +656,6 @@ func TestCloseRetiresBeforeStopping(t *testing.T) {
 	}
 }
 
-func TestCloseOrchestratorInTerminal(t *testing.T) {
-	e := newEnv(t)
-	tk := orchestratedTask(t, e)
-	e.statuses[tk.Orchestrator.ID] = agent.StatusTerminal
-
-	if err := e.svc.Close(context.Background(), tk.ID); !errors.Is(err, apptask.ErrAgentInTerminal) {
-		t.Fatalf("err = %v", err)
-	}
-	if len(e.stopper.Retired) != 0 || len(e.git.Methods()) != 0 || len(e.tasks.Items) != 1 {
-		t.Fatalf("retired=%v calls=%v tasks=%v", e.stopper.Retired, e.git.Methods(), e.tasks.Items)
-	}
-}
-
 func TestCloseOrchestrated(t *testing.T) {
 	e := newEnv(t)
 	tk := orchestratedTask(t, e)
@@ -761,31 +731,6 @@ func TestCloseRetireFailureReinstatesAll(t *testing.T) {
 	}
 	// 止めたあとの確認にも進まない
 	if !slices.Equal(e.git.Methods(), []string{"Dirtiness", "Dirtiness"}) || len(e.dirs.Removed) != 0 || len(e.tasks.Items) != 1 {
-		t.Fatalf("calls=%v removed=%v tasks=%v", e.git.Methods(), e.dirs.Removed, e.tasks.Items)
-	}
-}
-
-func TestCloseTerminalOpenedWhileRetiring(t *testing.T) {
-	e := newEnv(t)
-	tk := orchestratedTask(t, e)
-	a := spawn(t, e, tk.ID, "br-cluster")
-	e.git.Calls = nil
-	members := []agent.ID{tk.Orchestrator.ID, a.ID}
-	// 最初の確かめと Retire のあいだに、利用者がエージェントをターミナルで開いた
-	e.stopper.OnStop = func(id agent.ID) {
-		if id == tk.Orchestrator.ID {
-			e.statuses[a.ID] = agent.StatusTerminal
-		}
-	}
-
-	if err := e.svc.Close(context.Background(), tk.ID); !errors.Is(err, apptask.ErrAgentInTerminal) {
-		t.Fatalf("err = %v", err)
-	}
-	// 閉じるのをやめたので全員を戻し、何も消さない
-	if !slices.Equal(e.stopper.Retired, members) || !slices.Equal(e.stopper.Reinstated, members) {
-		t.Fatalf("retired=%v reinstated=%v", e.stopper.Retired, e.stopper.Reinstated)
-	}
-	if slices.Contains(e.git.Methods(), "RemoveWorktree") || len(e.dirs.Removed) != 0 || len(e.tasks.Items) != 1 {
 		t.Fatalf("calls=%v removed=%v tasks=%v", e.git.Methods(), e.dirs.Removed, e.tasks.Items)
 	}
 }

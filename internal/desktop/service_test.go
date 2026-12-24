@@ -73,7 +73,6 @@ func newEnv(t *testing.T, ws []workspace.Workspace, ts []task.Task, candidates [
 		Git:        &tasktest.Git{Dirs: dirs, Default: must(branch.NewName("main"))},
 		Dirs:       dirs,
 		Stopper:    sessions,
-		Statuses:   sessions,
 		Timeline:   e.tl,
 		Outbox:     &tasktest.Outbox{},
 		Publisher:  &apptest.Recorder{},
@@ -82,7 +81,7 @@ func newEnv(t *testing.T, ws []workspace.Workspace, ts []task.Task, candidates [
 	})
 	e.s = NewService(Deps{
 		Workspaces: appworkspace.NewService(e.wsRepo, e.wsDirs, &workspacetest.RepoScanner{Candidates: candidates}, e.settings, &workspacetest.Tasks{}),
-		Settings:   appsettings.NewService(e.settings, &ensureDirs{}, testDefaultTerminal()),
+		Settings:   appsettings.NewService(e.settings, &ensureDirs{}),
 		Tasks:      tasks,
 		Sessions:   sessions,
 		Orchestration: orchestration.NewService(orchestration.Deps{
@@ -346,8 +345,6 @@ func TestServiceRejectsInvalidInput(t *testing.T) {
 		{"Interrupt", func() error { return s.Interrupt("x") }},
 		{"RespondPermission", func() error { return s.RespondPermission("x", "r1", true) }},
 		{"AnswerQuestion", func() error { return s.AnswerQuestion("x", "r1", nil) }},
-		{"OpenInTerminal", func() error { return s.OpenInTerminal("x") }},
-		{"ReturnFromTerminal", func() error { return s.ReturnFromTerminal("x") }},
 		{"CheckClose", func() error { _, err := s.CheckClose("x"); return err }},
 		{"CloseTask", func() error { return s.CloseTask("x") }},
 	}

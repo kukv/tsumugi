@@ -77,12 +77,11 @@ const (
 	StatusIdle     Status = "idle"
 	StatusWorking  Status = "working"
 	StatusWaiting  Status = "waiting"
-	StatusTerminal Status = "terminal"
 )
 
 func ParseStatus(raw string) (Status, error) {
 	switch s := Status(raw); s {
-	case StatusStopped, StatusStarting, StatusIdle, StatusWorking, StatusWaiting, StatusTerminal:
+	case StatusStopped, StatusStarting, StatusIdle, StatusWorking, StatusWaiting:
 		return s, nil
 	}
 	return "", fmt.Errorf("%w: エージェントの状態 %q が正しくありません", domain.ErrValidation, raw)
@@ -93,15 +92,11 @@ func (s Status) IsStarting() bool { return s == StatusStarting }
 func (s Status) IsIdle() bool     { return s == StatusIdle }
 func (s Status) IsWorking() bool  { return s == StatusWorking }
 func (s Status) IsWaiting() bool  { return s == StatusWaiting }
-func (s Status) IsTerminal() bool { return s == StatusTerminal }
 
 // IsRunning は claude のプロセスが動いている状態(starting, idle, working, waiting)かを返す。
 func (s Status) IsRunning() bool {
 	return s.IsStarting() || s.IsIdle() || s.IsWorking() || s.IsWaiting()
 }
-
-// CanSend は画面からメッセージを送れる状態(terminal 以外)かを返す。
-func (s Status) CanSend() bool { return !s.IsTerminal() }
 
 // Role はエージェントの役割。
 type Role string
@@ -137,8 +132,6 @@ type Agent struct {
 	Base     branch.Name // デフォルトブランチ
 
 	session SessionID
-	// InTerminal は、利用者がターミナルで開いたままか。アプリを起動し直しても、同じセッションを二重に動かさないために残す。
-	InTerminal bool
 }
 
 func New(id ID, name Name, r repo.Path, repoDir, worktree fspath.Abs, br, base branch.Name) Agent {
@@ -161,11 +154,5 @@ func (a Agent) Session() (SessionID, bool) {
 // WithSession はセッション ID を持つコピーを返す。元の値は変えない。
 func (a Agent) WithSession(s SessionID) Agent {
 	a.session = s
-	return a
-}
-
-// WithTerminal は、ターミナルで開いているかを in にしたコピーを返す。
-func (a Agent) WithTerminal(in bool) Agent {
-	a.InTerminal = in
 	return a
 }

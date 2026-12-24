@@ -6,7 +6,6 @@ import { failing } from "../../testing/fakeApi";
 import { sampleAgent } from "../../testing/samples";
 import { withApi } from "../../testing/StoryProviders";
 import { Composer } from "./Composer";
-import { TerminalBar } from "./TerminalBar";
 
 // 書きかけの文は外側が持つ(本番では ConversationPane)
 function Written({ agent, initial = "" }: { agent: AgentView; initial?: string }) {
@@ -79,11 +78,4 @@ export const コマンドの候補: Story = {
   play: async ({ canvasElement }) => {
     await userEvent.type(within(canvasElement).getByRole("textbox"), "/su");
   },
-};
-
-// 入力欄の代わりに、戻し方が出る
-export const ターミナルで操作中: Story = {
-  render: ({ agent }) => <TerminalBar agent={agent} />,
-  args: { agent: { ...sampleAgent, status: "terminal" } },
-  decorators: [withApi()],
 };

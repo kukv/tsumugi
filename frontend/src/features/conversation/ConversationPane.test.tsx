@@ -1,6 +1,6 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { type ComponentProps, type ReactNode, useRef, useState } from "react";
+import { type ComponentProps, useRef, useState } from "react";
 import { expect, test, vi } from "vitest";
 import { fakeApi } from "../../testing/fakeApi";
 import { renderWithApi } from "../../testing/render";
@@ -89,52 +89,10 @@ test("質問の項目は許可確認ではなく、答える欄で出す", async
   ]);
 });
 
-// 状態だけを外から変える(本番ではツリーの取り直しで変わる)。ほかの入力欄やダイアログも並べて描ける
-function WithStatus({ initial, children }: { initial: string; children?: ReactNode }) {
-  const [status, setStatus] = useState(initial);
-  return (
-    <>
-      {children}
-      <button onClick={() => setStatus("terminal")}>ターミナルへ</button>
-      <button onClick={() => setStatus("idle")}>待機中へ</button>
-      <Pane agent={{ ...sampleAgent, status }} />
-    </>
-  );
-}
-
 const composerName = "あなたとして zitadel-tf に送る";
 const composer = () => screen.getByRole("textbox", { name: composerName }) as HTMLTextAreaElement;
 // フォーカスを移すのは少し後なので、移すならここまでに移る
 const settle = () => act(() => new Promise((r) => setTimeout(r, 150)));
-
-test("ターミナルで操作中は入力欄が無く、戻し方の文と「アプリに戻す」が出る", async () => {
-  const user = userEvent.setup();
-  const returnFromTerminal = vi.fn(async () => {});
-  renderWithApi(<Pane agent={{ ...sampleAgent, status: "terminal" }} />, {
-    api: fakeApi({ returnFromTerminal }),
-  });
-
-  expect(screen.queryByRole("textbox", { name: composerName })).toBeNull();
-  expect(screen.getByText("ターミナルで操作中")).toBeTruthy();
-  expect(screen.getByText("ターミナルの claude を終了してから戻してください。")).toBeTruthy();
-
-  await user.click(screen.getByRole("button", { name: "アプリに戻す" }));
-
-  expect(returnFromTerminal).toHaveBeenCalledWith(sampleAgent.id);
-});
-
-test("書きかけの文は、ターミナルで操作中になってアプリに戻しても残り、入力欄にフォーカスが戻る", async () => {
-  const user = userEvent.setup();
-  renderWithApi(<WithStatus initial="idle" />);
-  await user.type(composer(), "書きかけ");
-
-  await user.click(screen.getByRole("button", { name: "ターミナルへ" }));
-  expect(screen.queryByRole("textbox", { name: composerName })).toBeNull();
-  await user.click(screen.getByRole("button", { name: "待機中へ" }));
-
-  expect(composer().value).toBe("書きかけ");
-  await waitFor(() => expect(document.activeElement).toBe(composer()));
-});
 
 test("会話を開くと入力欄にフォーカスが移る", async () => {
   renderWithApi(<Pane agent={sampleAgent} />);
@@ -144,16 +102,14 @@ test("会話を開くと入力欄にフォーカスが移る", async () => {
 test.each([
   ["input", <input key="other" aria-label="ほかの欄" />],
   ["textarea", <textarea key="other" aria-label="ほかの欄" />],
-])("ほかの入力欄(%s)にフォーカスがあるときは、会話を開いてもアプリに戻しても奪わない", async (_, field) => {
-  const user = userEvent.setup();
-  renderWithApi(<WithStatus initial="idle">{field}</WithStatus>);
+])("ほかの入力欄(%s)にフォーカスがあるときは、会話を開いても奪わない", async (_, field) => {
+  renderWithApi(
+    <>
+      {field}
+      <Pane agent={sampleAgent} />
+    </>,
+  );
   const other = screen.getByRole("textbox", { name: "ほかの欄" });
-  act(() => other.focus());
-  await settle();
-  expect(document.activeElement).toBe(other);
-
-  await user.click(screen.getByRole("button", { name: "ターミナルへ" }));
-  await user.click(screen.getByRole("button", { name: "待機中へ" }));
   act(() => other.focus());
   await settle();
   expect(document.activeElement).toBe(other);

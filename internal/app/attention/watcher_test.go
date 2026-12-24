@@ -271,7 +271,7 @@ func TestResolvedDuringNotify(t *testing.T) {
 }
 
 func TestStoppedAgentDropsRequests(t *testing.T) {
-	for _, status := range []agent.Status{agent.StatusStopped, agent.StatusTerminal} {
+	for _, status := range []agent.Status{agent.StatusStopped} {
 		t.Run(string(status), func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				e := newEnv(t, teamTask())

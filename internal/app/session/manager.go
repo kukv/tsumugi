@@ -24,18 +24,11 @@ const (
 	stopTimeout = 5 * time.Second
 )
 
-// ErrInTerminal はターミナルで操作中のエージェントに、アプリから送ろうとしたことを表す。
-var ErrInTerminal = fmt.Errorf("%w: ターミナルで操作中です。アプリに戻してから送ってください", domain.ErrConflict)
-
 // ErrQueued は、Deliver がメッセージを宛先の時系列に記録して溜め置きに積んだが、まだ流していないことを表す。
-// 起動か送信に失敗したときはこれで包み、宛先がターミナルで操作中のときは ErrQueuedInTerminal を返す。
-// 溜めた分は次に起動したとき(利用者が送ったとき、次の Deliver、「アプリに戻す」)に先に流れるので、送り手は送り直さない。
+// 起動か送信に失敗したときはこれで包んで返す。
+// 溜めた分は次に起動したとき(利用者が送ったとき、次の Deliver)に先に流れるので、送り手は送り直さない。
 // 記録や溜め置きの前の失敗は、これで包まない(そのときは何も届かない)。
 var ErrQueued = errors.New("受け付けて溜めてあります。次に起動したときに届きます")
-
-// ErrQueuedInTerminal は、宛先がターミナルで操作中なので、Deliver が記録して溜め置きに積んだだけで流していないことを表す。
-// ErrQueued を包む。「アプリに戻す」で流れる。
-var ErrQueuedInTerminal = fmt.Errorf("%w: 相手はターミナルで操作中です", ErrQueued)
 
 // errRetired は閉じている途中のタスクのエージェントに、送ろうとしたことを表す。
 var errRetired = fmt.Errorf("%w: 閉じているタスクです", domain.ErrConflict)
@@ -49,7 +42,6 @@ type Deps struct {
 	Timeline  TimelineRepository
 	Outbox    Outbox
 	Publisher app.Publisher
-	Terminal  Terminal
 	Commands  CommandStore
 	Spec      SpecFunc
 	Now       func() time.Time
@@ -78,7 +70,7 @@ type entry struct {
 	proc     Process            // 動いていなければ nil
 	done     chan struct{}      // proc の記録を読み終えたら閉じる
 	pending  map[string]request // 待っている許可確認の RequestID → 届いた確認
-	retired  bool               // 閉じている途中。Send・Deliver・OpenInTerminal を断り、起動しない
+	retired  bool               // 閉じている途中。Send・Deliver を断り、起動しない
 	commands []command.Command  // 自分のプロセスが最後に知らせたコマンドの一覧。止めたあとも持ち続ける
 
 	started bool             // proc がセッションを始めたか(KindSession が届いたか)
@@ -94,18 +86,6 @@ type request struct {
 
 func NewManager(d Deps) *Manager {
 	return &Manager{d: d, agents: map[agent.ID]*entry{}}
-}
-
-// Restore は前の起動でターミナルに開いたままのエージェントを、ターミナルで操作中に戻す。起動時に、ほかの操作より先に呼ぶ。
-// 画面はまだ無いので、イベントは発行しない。
-func (m *Manager) Restore(ts []task.Task) {
-	for _, t := range ts {
-		for _, a := range t.Members() {
-			if a.InTerminal {
-				m.entry(a.ID).status = agent.StatusTerminal
-			}
-		}
-	}
 }
 
 func (m *Manager) entry(id agent.ID) *entry {
@@ -130,9 +110,6 @@ func (m *Manager) Send(ctx context.Context, id agent.ID, text string) error {
 	if e.isRetired() {
 		return errRetired
 	}
-	if !e.currentStatus().CanSend() {
-		return ErrInTerminal
-	}
 	p, err := m.startAndFlush(ctx, id, e)
 	if err != nil {
 		return err
@@ -146,7 +123,7 @@ func (m *Manager) Send(ctx context.Context, id agent.ID, text string) error {
 }
 
 // Deliver は利用者以外(オーケストレーターや別のエージェント)からのメッセージを id の時系列に記録し、溜め置きに積む。
-// ターミナルで操作中なら溜めたまま ErrQueuedInTerminal を返す。そうでなければ、動いていなければ再開する形で起動し、溜まっている分を先頭から流す。
+// 動いていなければ再開する形で起動し、溜まっている分を先頭から流す。
 // 閉じている途中なら、記録も溜め置きもせずに断る。溜めたあとで起動か送信に失敗したら、ErrQueued で包んで返す。
 func (m *Manager) Deliver(ctx context.Context, id agent.ID, ev timeline.Event) error {
 	e := m.entry(id)
@@ -165,9 +142,6 @@ func (m *Manager) Deliver(ctx context.Context, id agent.ID, ev timeline.Event) e
 	}
 	if err := m.d.Outbox.Push(ctx, id, ev); err != nil {
 		return err
-	}
-	if e.currentStatus().IsTerminal() {
-		return ErrQueuedInTerminal
 	}
 	if _, err := m.startAndFlush(ctx, id, e); err != nil {
 		return fmt.Errorf("%w: %w", ErrQueued, err)
@@ -395,80 +369,6 @@ func (m *Manager) resolve(ctx context.Context, id agent.ID, e *entry, ev timelin
 	return nil
 }
 
-// OpenInTerminal はプロセスを止め、利用者のターミナルで同じセッションを開く。セッション ID がないときと、閉じている途中は ErrConflict。
-func (m *Manager) OpenInTerminal(ctx context.Context, id agent.ID) error {
-	e := m.entry(id)
-	e.op.Lock()
-	defer e.op.Unlock()
-
-	if e.isRetired() {
-		return errRetired
-	}
-	_, a, err := m.find(ctx, id)
-	if err != nil {
-		return err
-	}
-	if _, ok := a.Session(); !ok {
-		return fmt.Errorf("%w: まだセッションがないので、ターミナルで開けません", domain.ErrConflict)
-	}
-	if err := e.stop(); err != nil {
-		return err
-	}
-	if err := m.requeueLost(ctx, id, e); err != nil {
-		return err
-	}
-	// 止めるまでのあいだに pump が新しいセッション ID を保存していることがあるので、読み直す
-	t, a, err := m.find(ctx, id)
-	if err != nil {
-		return err
-	}
-	if _, ok := a.Session(); !ok {
-		return fmt.Errorf("%w: 前の会話の記録が消えていたので、新しい会話で始め直しています。返事が来てから開いてください", domain.ErrConflict)
-	}
-	// 断られたら開かず、ターミナルで操作中も残さない
-	opts, err := m.d.CLI.Prepare(ctx, m.spec(t, a))
-	if err != nil {
-		m.setStatus(id, e, agent.StatusStopped)
-		return err
-	}
-	// 開いたあとで保存に失敗すると二重に動かせてしまうので、開く前に残す
-	if err := m.updateAgent(ctx, id, func(a agent.Agent) agent.Agent { return a.WithTerminal(true) }); err != nil {
-		return err
-	}
-	m.setStatus(id, e, agent.StatusTerminal)
-	if err := m.d.Terminal.Open(ctx, opts.Cwd, opts.Env, m.d.CLI.TerminalArgv(opts)); err != nil {
-		m.setStatus(id, e, agent.StatusStopped)
-		return errors.Join(err, m.updateAgent(ctx, id, func(a agent.Agent) agent.Agent { return a.WithTerminal(false) }))
-	}
-	return nil
-}
-
-// ReturnFromTerminal はターミナルからアプリに戻し、stopped にする。
-// 溜まっているメッセージがあれば再開する形で起動して流す(閉じている途中なら起動しない)。なければ次の Send で起動する。
-// ターミナルで操作中でなければ何もしない(動いているプロセスを stopped と取り違えないため)。
-func (m *Manager) ReturnFromTerminal(ctx context.Context, id agent.ID) error {
-	e := m.entry(id)
-	e.op.Lock()
-	defer e.op.Unlock()
-	if !e.currentStatus().IsTerminal() {
-		return nil
-	}
-	if err := m.updateAgent(ctx, id, func(a agent.Agent) agent.Agent { return a.WithTerminal(false) }); err != nil {
-		return err
-	}
-	m.setStatus(id, e, agent.StatusStopped)
-	if e.isRetired() {
-		return nil
-	}
-
-	queued, err := m.d.Outbox.List(ctx, id)
-	if err != nil || len(queued) == 0 {
-		return err
-	}
-	_, err = m.startAndFlush(ctx, id, e)
-	return err
-}
-
 // Stop はプロセスを止め、記録を読み終えるまで待つ。プロセスがなければ何もしない。
 func (m *Manager) Stop(_ context.Context, id agent.ID) error {
 	e := m.entry(id)
@@ -477,7 +377,7 @@ func (m *Manager) Stop(_ context.Context, id agent.ID) error {
 	return e.stop()
 }
 
-// Retire はプロセスを止め、以後の Send・Deliver・OpenInTerminal を ErrConflict で断る(タスクを閉じる途中に、起こさないため)。
+// Retire はプロセスを止め、以後の Send・Deliver を ErrConflict で断る(タスクを閉じる途中に、起こさないため)。
 // 止めるのに失敗しても断ったままにする。閉じるのをやめるときは Reinstate で戻す。
 func (m *Manager) Retire(_ context.Context, id agent.ID) error {
 	e := m.entry(id)
@@ -629,7 +529,7 @@ func (m *Manager) updateAgent(ctx context.Context, id agent.ID, fn func(agent.Ag
 	return err
 }
 
-// exited はプロセスが終わったあとの片づけ。待っていた許可確認を無効として記録し、stopped にする(terminal のときは terminal のまま)。
+// exited はプロセスが終わったあとの片づけ。待っていた許可確認を無効として記録し、stopped にする。
 // 次の Send が新しいプロセスを起動できるよう、proc を外すのと状態を変えるのを同じ区間で行う。
 func (m *Manager) exited(ctx context.Context, id agent.ID, e *entry) {
 	e.mu.Lock()
@@ -642,9 +542,7 @@ func (m *Manager) exited(ctx context.Context, id agent.ID, e *entry) {
 		}
 	}
 	e.proc, e.done = nil, nil
-	if !e.status.IsTerminal() {
-		m.setStatusLocked(id, e, agent.StatusStopped)
-	}
+	m.setStatusLocked(id, e, agent.StatusStopped)
 	if e.lost {
 		// 溜め置きは op を持って触るので、pump の外でする(op を持ったまま pump の終わりを待つ stop と詰まらないように)
 		go m.restartLost(ctx, id, e)
@@ -676,12 +574,6 @@ func (m *Manager) recordLocked(ctx context.Context, id agent.ID, ev timeline.Eve
 	}
 	m.d.Publisher.Publish(app.AgentEventAppended{Agent: id, Event: ev})
 	return nil
-}
-
-func (m *Manager) setStatus(id agent.ID, e *entry, st agent.Status) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	m.setStatusLocked(id, e, st)
 }
 
 // setStatusLocked は状態を変え、変わったら発行する。e.mu を持って呼ぶ(発行の順を状態の順とそろえるため)。

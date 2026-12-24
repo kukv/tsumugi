@@ -31,14 +31,6 @@ type Stopper interface {
 	Reinstate(id agent.ID)
 }
 
-// StatusReader はエージェントの手元の状態を返す。実装は session.Manager。
-type StatusReader interface {
-	Status(id agent.ID) agent.Status
-}
-
-// ErrAgentInTerminal はターミナルで操作中のエージェントがいるタスクを閉じようとしたことを表す。
-var ErrAgentInTerminal = fmt.Errorf("%w: ターミナルで操作中のエージェントがあるため閉じられません", domain.ErrConflict)
-
 // TimelineDeleter はエージェントの記録を消す。
 type TimelineDeleter interface {
 	Delete(ctx context.Context, id agent.ID) error
@@ -101,7 +93,6 @@ type Deps struct {
 	Git        Git
 	Dirs       Dirs
 	Stopper    Stopper
-	Statuses   StatusReader
 	Timeline   TimelineDeleter
 	Outbox     OutboxDeleter
 	Publisher  app.Publisher
@@ -311,7 +302,7 @@ func (s *Service) CheckClose(ctx context.Context, id task.ID) ([]task.Blocker, e
 	return t.Blockers(d), nil
 }
 
-// Close はタスクを閉じる。ターミナルで操作中のメンバーがいるか、未コミット・未 push があれば、何も消さずに ErrConflict を返す。
+// Close はタスクを閉じる。未コミット・未 push があれば、何も消さずに ErrConflict を返す。
 // 途中で失敗しても、もう一度呼べば残りを片づけられる(消えた worktree とブランチは消し済みとして進む)。
 // 全員を引退させたあとでタスクを消すまでに失敗したときは、もう一度閉じるよう伝えるエラー(ErrConflict と元のエラーを包む)を返す。
 func (s *Service) Close(ctx context.Context, id task.ID) error {
@@ -320,9 +311,6 @@ func (s *Service) Close(ctx context.Context, id task.ID) error {
 	defer s.mu.Unlock()
 	t, err := s.d.Tasks.Find(ctx, id)
 	if err != nil {
-		return err
-	}
-	if err := s.requireNoTerminal(t); err != nil {
 		return err
 	}
 	if err := s.requireClosable(ctx, t); err != nil {
@@ -367,16 +355,6 @@ func (s *Service) dismantle(ctx context.Context, t task.Task) error {
 	return s.d.Tasks.Delete(ctx, t.ID)
 }
 
-// requireNoTerminal はターミナルで操作中のメンバーがいれば ErrAgentInTerminal を返す。
-func (s *Service) requireNoTerminal(t task.Task) error {
-	for _, a := range t.Members() {
-		if s.d.Statuses.Status(a.ID).IsTerminal() {
-			return ErrAgentInTerminal
-		}
-	}
-	return nil
-}
-
 // retire はメンバー全員を Retire で止め(閉じる途中に届いたメッセージでプロセスを起こさないため)、止めたあとにもう一度閉じられるか確かめる。
 // 閉じるのをやめるときは、全員を Reinstate してから返す。
 func (s *Service) retire(ctx context.Context, t task.Task) error {
@@ -386,10 +364,6 @@ func (s *Service) retire(ctx context.Context, t task.Task) error {
 		if err = s.d.Stopper.Retire(ctx, a.ID); err != nil {
 			break
 		}
-	}
-	if err == nil {
-		// 最初の確かめから Retire までのあいだに、ターミナルで開かれたかもしれない(Retire のあとは開けない)
-		err = s.requireNoTerminal(t)
 	}
 	if err == nil {
 		// 止まる直前にエージェントが書いたファイルを force で消さないよう、止めてからもう一度確かめる

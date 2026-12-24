@@ -406,20 +406,35 @@ func TestAgentWithoutBranchRoundTrip(t *testing.T) {
 	}
 }
 
-// ターミナルで開いたままのことは、アプリを起動し直しても残る。
-func TestAgentInTerminalRoundTrip(t *testing.T) {
+func TestLegacyInTerminalAgentLoadsAsStopped(t *testing.T) {
+	// 前の版が "inTerminal": true を書いたエージェントが残っていても、読めてセッション ID が残る(再開できる)
 	ctx := context.Background()
 	dir := abs(t, t.TempDir())
-	want := newTask(t)
-	want.Agents[0] = want.Agents[0].WithTerminal(true)
-	if err := open(t, dir).Tasks().Save(ctx, want); err != nil {
+	body := jsonPaths(`{"version":2,"tasks":[{"id":"019b4a10-0000-7000-8000-000000000001","workspace":"alpha","name":"fix/login","branch":"fix/login",` +
+		`"dir":"/ws/alpha/tasks/fix-login","mode":"solo",` +
+		`"agents":[{"id":"019b4a10-0000-7000-8000-000000000002","name":"app","repo":"/ghq/github.com/example/app","repoDir":"/ghq/github.com/example/app",` +
+		`"worktree":"/ws/alpha/tasks/fix-login/app","branch":"fix/login","base":"main","sessionId":"sess-a","inTerminal":true}]}]}`)
+	if err := os.WriteFile(dir.Join("state.json").String(), []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	got, err := open(t, dir).Tasks().Find(ctx, want.ID)
+	taskID, err := task.ParseID("019b4a10-0000-7000-8000-000000000001")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("got %+v\nwant %+v", got, want)
+	agentID, err := agent.ParseID("019b4a10-0000-7000-8000-000000000002")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := open(t, dir).Tasks().Find(ctx, taskID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := got.Agent(agentID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sid, ok := a.Session(); !ok || sid.String() != "sess-a" {
+		t.Fatalf("セッション ID = %q, %v", sid, ok)
 	}
 }

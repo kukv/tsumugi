@@ -581,8 +581,6 @@ export const sampleBlockers: BlockerView[] = [
 ];
 
 export const sampleSettings: SettingsView = {
-  terminalCommand: "open -a Terminal {script}",
-  defaultTerminalCommand: "open -a Terminal {script}",
   repoRoots: ["/Users/me/ghq", "/Users/me/src"],
   workspaceRoot: "/Users/me/dev/workspaces",
   ready: true,

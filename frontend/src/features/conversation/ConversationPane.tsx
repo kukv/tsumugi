@@ -11,7 +11,6 @@ import { type Drafts, useDraft } from "./drafts";
 import { Markdown } from "./Markdown";
 import { PermissionCard } from "./PermissionCard";
 import { QuestionCard } from "./QuestionCard";
-import { TerminalBar } from "./TerminalBar";
 import { useTimeline } from "./useTimeline";
 import { WorkGroup } from "./WorkGroup";
 
@@ -29,29 +28,25 @@ type FocusRequest = {
 
 type Props = {
   agent: AgentView;
-  // 書きかけの文。会話を移ったときも、ターミナルで操作中に入力欄が消えたときも残るよう、外側が持つ
+  // 書きかけの文。会話を移っても残るよう、外側が持つ
   drafts: Drafts;
   composerRef: RefObject<HTMLTextAreaElement>;
 } & FocusRequest;
 
-// 選んだエージェントとの会話。上に時系列、下に入力欄(ターミナルで操作中は戻し方)
+// 選んだエージェントとの会話。上に時系列、下に入力欄
 export function ConversationPane({ agent, drafts, composerRef, ...focus }: Props) {
   const text = useDraft(drafts, agent.id);
   return (
     <section aria-label="会話" className="flex min-h-0 flex-1 flex-col">
       <Timeline agent={agent} {...focus} />
       <div className={cx(column, "shrink-0 pb-5")}>
-        {agent.status === "terminal" ? (
-          <TerminalBar agent={agent} />
-        ) : (
-          <Composer
-            agent={agent}
-            text={text}
-            onTextChange={(next) => drafts.set(agent.id, next)}
-            onSent={(sent) => drafts.clearSent(agent.id, sent)}
-            inputRef={composerRef}
-          />
-        )}
+        <Composer
+          agent={agent}
+          text={text}
+          onTextChange={(next) => drafts.set(agent.id, next)}
+          onSent={(sent) => drafts.clearSent(agent.id, sent)}
+          inputRef={composerRef}
+        />
       </div>
     </section>
   );

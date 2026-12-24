@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, test, vi } from "vitest";
-import { ApiError, type TaskView, type WorkspaceView } from "../../api/client";
+import { ApiError, type WorkspaceView } from "../../api/client";
 import { clearNotice, useNotice } from "../../app/notice";
 import { fakeApi } from "../../testing/fakeApi";
 import { renderWithApi } from "../../testing/render";
@@ -72,17 +72,6 @@ test("止まるタスクがあれば閉じられず、閉じられるものだ�
 
   await user.click(within(sheet()).getByRole("button", { name: "そのタスクを開く（fix-zitadel-login）" }));
   expect(onOpenTask).toHaveBeenCalledWith(sampleTask);
-});
-
-test("ターミナルで操作中のエージェントがいるタスクは、妨げが無くても閉じられるに数えない", async () => {
-  const terminal: TaskView = { ...sampleTask, agents: [{ ...sampleTask.agents[0], status: "terminal" }] };
-  const { sheet } = renderSheet({ ...homeLab, tasks: [terminal, ...homeLab.tasks.slice(1)] });
-
-  expect(await within(sheet()).findByText("zitadel-tf がターミナルで操作中")).toBeTruthy();
-  expect(await within(sheet()).findByRole("button", { name: "閉じられる 2 件だけ閉じる" })).toBeTruthy();
-  expect((within(sheet()).getByRole("button", { name: "ワークスペースを閉じる" }) as HTMLButtonElement).disabled).toBe(
-    true,
-  );
 });
 
 test("チェックを外して閉じると、ディレクトリを残す", async () => {

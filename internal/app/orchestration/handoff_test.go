@@ -12,7 +12,6 @@ import (
 	"testing"
 
 	"github.com/kukv/tsumugi/internal/app/orchestration"
-	"github.com/kukv/tsumugi/internal/app/session"
 	"github.com/kukv/tsumugi/internal/domain"
 	"github.com/kukv/tsumugi/internal/domain/agent"
 	"github.com/kukv/tsumugi/internal/domain/task"
@@ -99,7 +98,7 @@ func TestHandoffNoticeByStatus(t *testing.T) {
 	}
 
 	// 停止中でなければ流す
-	for _, status := range []agent.Status{agent.StatusStarting, agent.StatusIdle, agent.StatusWorking, agent.StatusWaiting, agent.StatusTerminal} {
+	for _, status := range []agent.Status{agent.StatusStarting, agent.StatusIdle, agent.StatusWorking, agent.StatusWaiting} {
 		e := newEnv(tk)
 		e.sessions.Statuses = map[agent.ID]agent.Status{st.ID: status}
 		if err := e.svc.Handoff(context.Background(), tk, "続けて"); err != nil {
@@ -111,17 +110,6 @@ func TestHandoffNoticeByStatus(t *testing.T) {
 		if c := e.log.Calls()[0]; c.Agent != st.ID {
 			t.Fatalf("%s: 知らせ = %+v", status, c)
 		}
-	}
-
-	// ターミナルで操作中: 溜めただけ(ErrQueuedInTerminal)でも、「アプリに戻す」で流れるので成功
-	e = newEnv(tk)
-	e.sessions.Statuses = map[agent.ID]agent.Status{st.ID: agent.StatusTerminal}
-	e.sessions.DeliverErrs = map[agent.ID]error{st.ID: session.ErrQueuedInTerminal}
-	if err := e.svc.Handoff(context.Background(), tk, "続けて"); err != nil {
-		t.Fatal(err)
-	}
-	if !slices.Equal(e.log.Methods(), []string{"Deliver", "Deliver", "Send"}) {
-		t.Fatalf("ターミナル: calls = %v", e.log.Methods())
 	}
 
 	// 最初の指示が空なら送らない
@@ -260,7 +248,7 @@ func captureErrorLogs(t *testing.T) *errorLogs {
 	return h
 }
 
-// 知らせが溜まっただけ(ErrQueued / ErrQueuedInTerminal)は届いたものとみなしてログに残さず、本当の失敗だけを 1 回ログに残す。
+// 知らせが溜まっただけ(ErrQueued)は届いたものとみなしてログに残さず、本当の失敗だけを 1 回ログに残す。
 func TestHandoffNoticeLogsOnlyRealFailures(t *testing.T) {
 	tk := promotedTask()
 	st := tk.Agents[0]
@@ -274,7 +262,6 @@ func TestHandoffNoticeLogsOnlyRealFailures(t *testing.T) {
 	}{
 		{name: "Deliver が届いた", status: agent.StatusIdle, want: 0},
 		{name: "Deliver が溜まっただけ", status: agent.StatusIdle, deliver: queued(), want: 0},
-		{name: "ターミナルで操作中で溜めただけ", status: agent.StatusTerminal, deliver: session.ErrQueuedInTerminal, want: 0},
 		{name: "Deliver が失敗", status: agent.StatusIdle, deliver: boom, want: 1},
 		{name: "Enqueue が溜めた", status: agent.StatusStopped, want: 0},
 		{name: "Enqueue が失敗", status: agent.StatusStopped, enqueue: boom, want: 1},

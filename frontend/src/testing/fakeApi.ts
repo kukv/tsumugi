@@ -47,8 +47,6 @@ export function fakeApi(overrides: Partial<Api> = {}): Api {
     interrupt: async () => {},
     respondPermission: async () => {},
     answerQuestion: async () => {},
-    openInTerminal: async () => {},
-    returnFromTerminal: async () => {},
     changes: async () => sampleChanges,
     pullRequest: async (agentId) => (agentId === sampleTeamAgent.id ? samplePullRequest : sampleNoPullRequest),
     createPullRequest: async () => {},
@@ -58,7 +56,6 @@ export function fakeApi(overrides: Partial<Api> = {}): Api {
     setViewing: async () => {},
     closeWorkspace: async () => ({ dirKept: false, dir: "" }),
     settings: async () => sampleSettings,
-    saveSettings: async () => {},
     saveLocations: async () => {},
     // 置き場所の数は sampleRepos から数える。ほかのフォルダはあるがリポジトリが無い
     checkLocation: async (path) => ({

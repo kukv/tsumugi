@@ -36,7 +36,7 @@ export const 通常: Story = {};
 
 export const エージェントを選んでいる: Story = { args: { selectedAgentId: sampleTeamAgent.id } };
 
-const statuses = ["starting", "working", "waiting", "idle", "stopped", "terminal"];
+const statuses = ["starting", "working", "waiting", "idle", "stopped"];
 
 // 状態ごとの印と文言。上はソロ、下はオーケストレーターのいるタスク
 export const 状態の一覧: Story = {

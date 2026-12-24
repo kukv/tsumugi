@@ -31,8 +31,8 @@ type Spawner interface {
 }
 
 // Sessions はエージェントのプロセスに届ける。実装は *session.Manager。
-// Deliver は、記録して溜めたがまだ流していないとき(起動か送信に失敗した、宛先がターミナルで操作中)だけ、
-// session.ErrQueued を包んだエラーを返す。ターミナルで操作中のときは session.ErrQueuedInTerminal。
+// Deliver は、記録して溜めたがまだ流していないとき(起動か送信に失敗した)だけ、
+// session.ErrQueued を包んだエラーを返す。
 // Enqueue は記録して溜めるだけで、起動しない(次に起動したときに先に流れる)。
 type Sessions interface {
 	Deliver(ctx context.Context, id agent.ID, ev timeline.Event) error
@@ -133,7 +133,7 @@ func (s *Service) Branch(ctx context.Context, caller agent.ID, name branch.Name)
 }
 
 // Message は caller から to にメッセージを届ける。宛先の決まりは Task.Recipient に任せる。本文が空なら ErrValidation。
-// 記録して溜めたがまだ流していないとき(宛先を起動できなかった、ターミナルで操作中)は、session.ErrQueued を包んだエラーをそのまま返す。
+// 記録して溜めたがまだ流していないとき(宛先を起動できなかった)は、session.ErrQueued を包んだエラーをそのまま返す。
 // 受け付けた(次に起動したときに届く)ので、ws_msg はこれをツールのエラーにせず、送り直さないよう伝える。
 func (s *Service) Message(ctx context.Context, caller agent.ID, to agent.Name, text string) error {
 	if err := requireText(text, "本文が空です。送る文を書いてください"); err != nil {
@@ -193,10 +193,6 @@ func (s *Service) SendFromUser(ctx context.Context, id agent.ID, text string) er
 		return nil
 	}
 	if err := s.d.Sessions.Deliver(ctx, o.ID, s.message("", a.Name.String(), text)); err != nil {
-		// 業務上の分岐: ターミナルで操作中なので溜めただけ。アプリに戻したときに届くので、失敗ではない
-		if errors.Is(err, session.ErrQueuedInTerminal) {
-			return nil
-		}
 		slog.Error("オーケストレーターに利用者の発言を知らせられません", "agent", id.String(), "orchestrator", o.ID.String(), "err", err)
 	}
 	return nil

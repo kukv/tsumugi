@@ -330,22 +330,6 @@ func (s *Service) SetViewing(agentID string) error {
 	return nil
 }
 
-func (s *Service) OpenInTerminal(agentID string) error {
-	id, err := agent.ParseID(agentID)
-	if err != nil {
-		return err
-	}
-	return s.d.Sessions.OpenInTerminal(context.Background(), id)
-}
-
-func (s *Service) ReturnFromTerminal(agentID string) error {
-	id, err := agent.ParseID(agentID)
-	if err != nil {
-		return err
-	}
-	return s.d.Sessions.ReturnFromTerminal(context.Background(), id)
-}
-
 // Changes はエージェントのブランチの差分の量を返す。
 func (s *Service) Changes(agentID string) (ChangesView, error) {
 	id, err := agent.ParseID(agentID)
@@ -412,21 +396,10 @@ func (s *Service) Settings() (SettingsView, error) {
 		roots = append(roots, r.String())
 	}
 	return SettingsView{
-		TerminalCommand:        st.Terminal.String(),
-		DefaultTerminalCommand: s.d.Settings.DefaultTerminal().String(),
-		RepoRoots:              roots,
-		WorkspaceRoot:          st.Locations.WorkspaceRoot.String(),
-		Ready:                  st.Ready(),
+		RepoRoots:     roots,
+		WorkspaceRoot: st.Locations.WorkspaceRoot.String(),
+		Ready:         st.Ready(),
 	}, nil
-}
-
-// SaveSettings はターミナルのコマンドだけを保存する。置き場所は SaveLocations で保存する。
-func (s *Service) SaveSettings(in SettingsView) error {
-	cmd, err := settings.NewTerminalCommand(in.TerminalCommand)
-	if err != nil {
-		return err
-	}
-	return s.d.Settings.SaveTerminal(context.Background(), cmd)
 }
 
 // SaveLocations はリポジトリとワークスペースの置き場所を保存し、まだなら既存のワークスペースを取り込む。

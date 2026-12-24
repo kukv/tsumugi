@@ -54,9 +54,3 @@ export const 空: Story = {
 export const 読み込み中: Story = { decorators: [withApi({ timeline: pending })] };
 
 export const 読み込み失敗: Story = { decorators: [withApi({ timeline: failing })] };
-
-// 入力欄の代わりに、戻し方と「アプリに戻す」が出る
-export const ターミナルで操作中: Story = {
-  args: { agent: { ...sampleAgent, status: "terminal" } },
-  decorators: [withApi()],
-};

@@ -26,16 +26,6 @@ test("未コミットと未 push を理由に並べ、閉じられないとす�
   ]);
 });
 
-test("ターミナルで操作中のメンバーがいれば、妨げが無くても閉じられない", () => {
-  const terminal: TaskView = { ...sampleTask, agents: [{ ...sampleTask.agents[0], status: "terminal" }] };
-
-  expect(closeRows([terminal], { [terminal.id]: [] })[0]).toEqual({
-    task: terminal,
-    reasons: ["zitadel-tf がターミナルで操作中"],
-    closable: false,
-  });
-});
-
 test("妨げが無ければ閉じられる", () => {
   expect(closeRows([sampleTask], { [sampleTask.id]: [] })[0]).toEqual({ task: sampleTask, reasons: [], closable: true });
 });

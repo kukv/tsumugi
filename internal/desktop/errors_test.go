@@ -72,15 +72,12 @@ func TestMarshalError(t *testing.T) {
 // TestMarshalErrorMessagesAreJapanese は、domain と app の実際のエラーが日本語の文言で画面に届くことを確かめる。
 func TestMarshalErrorMessagesAreJapanese(t *testing.T) {
 	_, branchErr := branch.NewName("a..b")
-	_, terminalErr := settings.NewTerminalCommand("open -a Terminal")
 	tests := []struct {
 		name string
 		err  error
 		want string
 	}{
 		{"ブランチ名", branchErr, `入力が正しくありません: ブランチ名 "a..b" は使えません（「..」を含んでいます）`},
-		{"ターミナルのコマンド", terminalErr, `入力が正しくありません: ターミナルのコマンドには {script} を入れてください: "open -a Terminal"`},
-		{"ターミナルで操作中", apptask.ErrAgentInTerminal, "いまの状態ではできません: ターミナルで操作中のエージェントがあるため閉じられません"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -150,7 +147,7 @@ func TestMarshalErrorNeedBaseCarriesRepo(t *testing.T) {
 // Wails に渡す関数は、呼ばれるたびに今の設定の置き場所で見出しを作る
 func TestErrorMarshalerUsesCurrentRoots(t *testing.T) {
 	st := &settingsRepository{}
-	marshal := ErrorMarshaler(appsettings.NewService(st, nil, testDefaultTerminal()))
+	marshal := ErrorMarshaler(appsettings.NewService(st, nil))
 	err := &apptask.NeedBaseError{Repo: must(repo.NewPath(fspathtest.Path("/ghq/github.com/kukv/br-cluster")))}
 	repoOf := func() string {
 		var got struct {

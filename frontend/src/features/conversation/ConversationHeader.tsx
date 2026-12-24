@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Ellipsis, SquareTerminal } from "lucide-react";
+import { Ellipsis } from "lucide-react";
 import { type CSSProperties, type RefObject, useEffect, useRef } from "react";
 import { type AgentView, errorMessage, type TaskView } from "../../api/client";
 import { useApp } from "../../app/AppProviders";
@@ -21,7 +21,7 @@ type Props = {
 // 見出しの帯はつかんで窓を動かせるので、押せるものは外す
 const noDrag = { "--wails-draggable": "no-drag" } as CSSProperties;
 
-// 会話の見出し。タスク名と相手、右にターミナルで開くとメニュー。帯の高さと余白は Shell が決める。
+// 会話の見出し。タスク名と相手、右にメニュー。帯の高さと余白は Shell が決める。
 // オーケストレーターのいるタスクのエージェントは、オーケストレーターとの会話になる
 export function ConversationHeader({ task, agent, renaming, onRenameEnd, composerRef, ...actions }: Props) {
   const menuRef = useRef<HTMLButtonElement>(null);
@@ -32,7 +32,7 @@ export function ConversationHeader({ task, agent, renaming, onRenameEnd, compose
         <RenameField
           task={task}
           onEnd={onRenameEnd}
-          // ターミナルで操作中は入力欄が無い
+          // 入力欄が無ければ、メニューのボタンへ移す
           onLeaveByKey={() => (composerRef.current ?? menuRef.current)?.focus()}
         />
       ) : (
@@ -49,7 +49,6 @@ export function ConversationHeader({ task, agent, renaming, onRenameEnd, compose
         {counterpart} ⇄ {agentLabel(agent)}
       </span>
       <div className="flex-1" />
-      {agent.status !== "terminal" && <TerminalButton key={agent.id} agent={agent} />}
       <TaskMenu task={task} align="end" trigger={<BarButton ref={menuRef} icon={Ellipsis} label="タスクのメニュー" />} {...actions} />
     </div>
   );
@@ -95,18 +94,5 @@ function RenameField({ task, onEnd, onLeaveByKey }: { task: TaskView; onEnd: () 
       }}
       className="-ml-2 h-7 w-64 min-w-0 rounded-control border border-accent bg-surface-2 px-2 text-ui font-semibold text-ink outline-none"
     />
-  );
-}
-
-function TerminalButton({ agent }: { agent: AgentView }) {
-  const { api } = useApp();
-  const queryClient = useQueryClient();
-  const open = useMutation({
-    mutationFn: () => api.openInTerminal(agent.id),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["tree"] }),
-    onError: (e: unknown) => showNotice(errorMessage(e)),
-  });
-  return (
-    <BarButton icon={SquareTerminal} label="ターミナルで開く" disabled={open.isPending} onClick={() => open.mutate()} />
   );
 }

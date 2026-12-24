@@ -209,36 +209,3 @@ test("名前を変えたら、ツリーを取り直した名前が出る", async
 
   expect((await screen.findByRole("heading", { name: "ログインの修正" })).title).toBe(sampleTask.name);
 });
-
-test("「ターミナルで開く」で openInTerminal(agentId) を呼ぶ。ターミナルで操作中はボタンを出さない", async () => {
-  const user = userEvent.setup();
-  const openInTerminal = vi.fn(async () => {});
-  const header = (agent: AgentView) =>
-    renderWithApi(
-      <ConversationHeader task={sampleTask} agent={agent} renaming={false} onRenameEnd={() => {}} {...actions} />,
-      { api: fakeApi({ openInTerminal }) },
-    );
-
-  header(sampleAgent);
-  await user.click(screen.getByRole("button", { name: "ターミナルで開く" }));
-  expect(openInTerminal).toHaveBeenCalledWith(sampleAgent.id);
-  cleanup();
-  header({ ...sampleAgent, status: "terminal" });
-  expect(screen.queryByRole("button", { name: "ターミナルで開く" })).toBeNull();
-  expect(screen.getByRole("button", { name: "タスクのメニュー" })).toBeTruthy();
-});
-
-test("ターミナルで開けなかったら、通知に理由を出す", async () => {
-  const user = userEvent.setup();
-  renderWithApi(
-    <>
-      <ConversationHeader task={sampleTask} agent={sampleAgent} renaming={false} onRenameEnd={() => {}} {...actions} />
-      <NoticeHost />
-    </>,
-    { api: fakeApi({ openInTerminal: failing }) },
-  );
-
-  await user.click(screen.getByRole("button", { name: "ターミナルで開く" }));
-
-  await waitFor(() => expect(screen.getByRole("status").textContent).toContain("予期しないエラーが起きました"));
-});

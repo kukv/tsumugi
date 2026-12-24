@@ -257,12 +257,6 @@ func TestMessageDistinguishesQueued(t *testing.T) {
 		t.Fatalf("err = %v, want ErrQueued", err)
 	}
 
-	// 宛先がターミナルで操作中で溜めただけのときも、そのまま返す(ws_msg が溜めたことを伝えるため)
-	e.sessions.DeliverErr = session.ErrQueuedInTerminal
-	if err := e.svc.Message(context.Background(), tk.Agents[0].ID, agent.OrchestratorName(), "終わりました"); !errors.Is(err, session.ErrQueuedInTerminal) {
-		t.Fatalf("err = %v, want ErrQueuedInTerminal", err)
-	}
-
 	retired := fmt.Errorf("%w: 閉じているタスクです", domain.ErrConflict)
 	e.sessions.DeliverErr = retired
 	err := e.svc.Message(context.Background(), tk.Agents[0].ID, agent.OrchestratorName(), "終わりました")
@@ -351,17 +345,18 @@ func TestSendFromUserErrors(t *testing.T) {
 
 	// 送れなければ知らせない
 	e := newEnv(tk)
-	e.sessions.SendErr = session.ErrInTerminal
-	if err := e.svc.SendFromUser(context.Background(), br.ID, "ここも見て"); !errors.Is(err, session.ErrInTerminal) {
+	refused := fmt.Errorf("%w: 閉じているタスクです", domain.ErrConflict)
+	e.sessions.SendErr = refused
+	if err := e.svc.SendFromUser(context.Background(), br.ID, "ここも見て"); !errors.Is(err, refused) {
 		t.Fatalf("err = %v", err)
 	}
 	if !slices.Equal(e.log.Methods(), []string{"Send"}) {
 		t.Fatalf("calls = %v", e.log.Methods())
 	}
 
-	// Send が通ったら、知らせが溜まっただけでも(オーケストレーターがターミナルで操作中を含む)、記録の前に失敗しても成功にする
+	// Send が通ったら、知らせが溜まっただけでも、記録の前に失敗しても成功にする
 	// (エージェントには届いているので、エラーを返すと利用者が送り直して二重に届く)
-	for _, copyErr := range []error{queued(), session.ErrQueuedInTerminal, errors.New("書けません")} {
+	for _, copyErr := range []error{queued(), errors.New("書けません")} {
 		e = newEnv(tk)
 		e.sessions.DeliverErr = copyErr
 		if err := e.svc.SendFromUser(context.Background(), br.ID, "ここも見て"); err != nil {

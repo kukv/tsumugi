@@ -45,11 +45,6 @@ func (a *Adapter) Start(ctx context.Context, opts session.StartOptions) (session
 	return a.start(ctx, Args(opts), opts, nil)
 }
 
-// TerminalArgv はターミナルで開くときのコマンド名つきの引数。
-func (a *Adapter) TerminalArgv(opts session.StartOptions) []string {
-	return append([]string{a.bin()}, TerminalArgs(opts)...)
-}
-
 // start は argv(コマンド名は含まない)で起動する。raw が nil でなければ stdout の生の行をそのまま書く(録画用)。
 // プロセスの寿命は Stop で決める。ctx は起動の前にだけ見る(呼び出しの ctx が終わってもエージェントは動き続ける)。
 func (a *Adapter) start(ctx context.Context, argv []string, opts session.StartOptions, raw io.Writer) (session.Process, error) {

@@ -27,7 +27,6 @@ import (
 	"github.com/kukv/tsumugi/internal/desktop"
 	"github.com/kukv/tsumugi/internal/domain/agent"
 	"github.com/kukv/tsumugi/internal/domain/fspath"
-	"github.com/kukv/tsumugi/internal/domain/settings"
 	"github.com/kukv/tsumugi/internal/domain/task"
 	"github.com/kukv/tsumugi/internal/hook"
 	"github.com/kukv/tsumugi/internal/infra/claude"
@@ -40,7 +39,6 @@ import (
 	"github.com/kukv/tsumugi/internal/infra/plugin"
 	"github.com/kukv/tsumugi/internal/infra/reposcan"
 	"github.com/kukv/tsumugi/internal/infra/shellenv"
-	"github.com/kukv/tsumugi/internal/infra/terminal"
 	"github.com/kukv/tsumugi/internal/infra/workspacedir"
 	"github.com/kukv/tsumugi/internal/mcp"
 	"github.com/kukv/tsumugi/internal/wsapi"
@@ -63,9 +61,7 @@ var (
 	_ session.Outbox             = (*filestore.OutboxRepository)(nil)
 	_ session.AgentStore         = (*filestore.TaskRepository)(nil)
 	_ apptask.Stopper            = (*session.Manager)(nil)
-	_ apptask.StatusReader       = (*session.Manager)(nil)
 	_ session.Adapter            = (*claude.Adapter)(nil)
-	_ session.Terminal           = terminal.CommandTerminal{}
 	_ app.Publisher              = (*desktop.Publisher)(nil)
 	_ app.Publisher              = (*attention.Watcher)(nil)
 	_ attention.Tasks            = (*filestore.TaskRepository)(nil)
@@ -144,7 +140,7 @@ func run() error {
 	socket := support.Join("ws.sock")
 
 	dirs := workspacedir.Dirs{}
-	settingsService := appsettings.NewService(store.Settings(), dirs, terminal.DefaultCommand())
+	settingsService := appsettings.NewService(store.Settings(), dirs)
 	// Manager は application.New より前に作るので、Emit のたびに Wails のアプリを引く
 	// application.New より前に届いたイベントは、送り先の画面がまだ無いので捨てる(nil の App を引いて落ちないように)
 	publisher := desktop.NewPublisher(func(name string, data any) {
@@ -177,27 +173,11 @@ func run() error {
 		Outbox:    store.Outbox(),
 		Publisher: app.Publishers{publisher, watcher},
 		Commands:  store.Commands(),
-		Terminal: terminal.CommandTerminal{
-			ScriptDir: support.Join("run"),
-			Command: func(ctx context.Context) (settings.TerminalCommand, error) {
-				st, err := settingsService.Get(ctx)
-				if err != nil {
-					return settings.TerminalCommand{}, err
-				}
-				return st.Terminal, nil
-			},
-		},
 		Spec: func(t task.Task, a agent.Agent) session.StartOptions {
 			return desktop.Spec(t, a, pluginDir, socket, self)
 		},
 		Now: time.Now,
 	})
-	// 前の起動でターミナルに開いたままのエージェントに、アプリからも送ってしまわないよう、最初に戻す
-	if ts, err := store.Tasks().List(ctx); err != nil {
-		warnings = append(warnings, "ターミナルで開いたままのエージェントを確かめられません: "+err.Error())
-	} else {
-		sessions.Restore(ts)
-	}
 	workspaceService := appworkspace.NewService(store.Workspaces(), dirs, reposcan.Scanner{}, store.Settings(), store.Tasks())
 	taskService := apptask.NewService(apptask.Deps{
 		Tasks:      store.Tasks(),
@@ -205,7 +185,6 @@ func run() error {
 		Git:        git.New(),
 		Dirs:       dirs,
 		Stopper:    sessions,
-		Statuses:   sessions,
 		Timeline:   store.Timeline(),
 		Outbox:     store.Outbox(),
 		Publisher:  publisher,

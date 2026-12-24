@@ -86,10 +86,6 @@ export function Interrupt(agentID: string): $CancellablePromise<void> {
     return $Call.ByID(3951566813, agentID);
 }
 
-export function OpenInTerminal(agentID: string): $CancellablePromise<void> {
-    return $Call.ByID(2550321737, agentID);
-}
-
 /**
  * PickFolder はフォルダを選ぶダイアログを出し、選んだフォルダの絶対パスを返す。取り消したら空。
  */
@@ -131,22 +127,11 @@ export function RespondPermission(agentID: string, requestID: string, allow: boo
     return $Call.ByID(2449310540, agentID, requestID, allow);
 }
 
-export function ReturnFromTerminal(agentID: string): $CancellablePromise<void> {
-    return $Call.ByID(2827249964, agentID);
-}
-
 /**
  * SaveLocations はリポジトリとワークスペースの置き場所を保存し、まだなら既存のワークスペースを取り込む。
  */
 export function SaveLocations($in: $models.LocationsInput): $CancellablePromise<void> {
     return $Call.ByID(380885865, $in);
-}
-
-/**
- * SaveSettings はターミナルのコマンドだけを保存する。置き場所は SaveLocations で保存する。
- */
-export function SaveSettings($in: $models.SettingsView): $CancellablePromise<void> {
-    return $Call.ByID(1991050602, $in);
 }
 
 /**

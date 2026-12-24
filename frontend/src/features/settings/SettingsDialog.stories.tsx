@@ -22,12 +22,11 @@ export const 読み込み中: Story = { decorators: [withApi({ settings: pending
 
 export const 読み込み失敗: Story = { decorators: [withApi({ settings: failing })] };
 
-// 「保存」を押すと、Go の検証の文が欄の下に出る
+// 置き場所を外して「保存」を押すと、Go の検証の文が欄の下に出る
 export const 保存できない: Story = {
   decorators: [
     withApi({
-      saveSettings: () =>
-        Promise.reject(new ApiError("validation", "validation: terminal command must contain {script}")),
+      saveLocations: () => Promise.reject(new ApiError("validation", "入力が正しくありません: 置き場所を指定してください")),
     }),
   ],
 };

@@ -411,16 +411,6 @@ func (s *Stopper) Reinstate(id agent.ID) {
 	s.Reinstated = append(s.Reinstated, id)
 }
 
-// Statuses は task.StatusReader のフェイク。無い ID は stopped。
-type Statuses map[agent.ID]agent.Status
-
-func (s Statuses) Status(id agent.ID) agent.Status {
-	if st, ok := s[id]; ok {
-		return st
-	}
-	return agent.StatusStopped
-}
-
 // Timeline は task.TimelineDeleter のフェイク。
 type Timeline struct {
 	Deleted []agent.ID
