@@ -1,13 +1,16 @@
 name: Release
 
-# タグ v* の push で、Windows の exe を GitHub Releases に置き、Scoop の定義(bucket/tsumugi.json)を更新する PR を出す。
+# タグ v* の push で、TS 版の macOS の dmg と Windows の置くだけの zip を GitHub Releases に置き、
+# Scoop の定義(bucket/tsumugi.json)を更新する PR を出す。
+# 版はタグから v を外して取り、backend/package.json に書いてからビルドする。
+# 更新の仕組み用のファイル(*-update.json、*.tar.zst、*-checksum.json)とセットアップの zip は置かない。
 # main の ruleset は PR と署名付きのコミットを求めるので、main に直接は書かない。
 # 定義は GitHub の API で bucket/v<版> のブランチに書く(API で作るコミットは GitHub が署名する)。
 #
 # 前提(利用者がリポジトリの設定で用意する):
 # - Settings → Actions → General → Workflow permissions の
 #   「Allow GitHub Actions to create and approve pull requests」を有効にする。
-#   無いと bucket の job の gh pr create が失敗する。exe のリリースは build の job で済んでいるので、
+#   無いと bucket の job の gh pr create が失敗する。dmg と zip のリリースは mac と windows の job で済んでいるので、
 #   設定を変えてから bucket の job だけを流し直せばよい(ブランチ・コミット・PR がもうあれば作らずに進む)。
 # - GITHUB_TOKEN が作った PR では、ほかの workflow(CI・security)が自動では流れない。
 #   ruleset が必須のチェックを求めるなら、PR を閉じて開き直すか、手で流してからマージする。
@@ -23,8 +26,69 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: false
 
+env:
+  # mise run は mise.toml の道具をすべて入れようとする。ここで使うのは hutch だけ
+  MISE_TASK_RUN_AUTO_INSTALL: "false"
+
 jobs:
-  build:
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+        with:
+          persist-credentials: false
+
+      # リリースを作る workflow ではキャッシュを使わない(キャッシュの汚染が配るものに入らないように)
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: "26.15.1"
+          package-manager-cache: false
+
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          install_args: http:hutch
+          cache: false
+
+      - name: Set version
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          version="${TAG#v}"
+          (cd backend && npm pkg set "version=${version}")
+          echo "VERSION=${version}" >> "$GITHUB_ENV"
+
+      - name: Install
+        working-directory: frontend
+        run: npm ci
+
+      - name: Build
+        run: mise run ts:build
+
+      # .app に ad-hoc の署名をかけ直して dmg を作り直す。Electrobun の dmg のままだと、
+      # ブラウザで落としたとき macOS が「壊れている」と言って開かせない
+      - name: Prepare asset
+        run: ./.github/scripts/pack-macos.sh "$VERSION" .
+
+      # windows の job とどちらが先でもよいように、リリースが無いときだけ作る。
+      # 同時に作ろうとして負けたら、相手が作ったリリースがあれば進む。流し直しても --clobber で置き直す
+      - name: Upload to release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --generate-notes --verify-tag || gh release view "$TAG" >/dev/null
+          fi
+          gh release upload "$TAG" "tsumugi-${VERSION}-macos-arm64.dmg" --clobber
+
+  windows:
     runs-on: windows-latest
     timeout-minutes: 30
     permissions:
@@ -34,8 +98,8 @@ jobs:
       asset: ${{ steps.asset.outputs.asset }}
       hash: ${{ steps.asset.outputs.hash }}
     steps:
-      # runner の既定(core.autocrlf=true)だと CRLF で checkout され、exe に埋め込むファイルの中身が macOS と変わる。
-      # ci.yml の windows の job と同じ手当て(.gitattributes はリポ全体の checkout を変えるので足さない)
+      # runner の既定(core.autocrlf=true)だと CRLF で checkout され、配るファイルの中身が macOS と変わる。
+      # ci.yml の ts の job と同じ手当て
       - name: Keep LF on checkout
         run: git config --global core.autocrlf false
 
@@ -43,54 +107,67 @@ jobs:
         with:
           persist-credentials: false
 
-      # リリースを作る workflow ではキャッシュを使わない(キャッシュの汚染が配る exe に入らないように)
-      - name: Set up Go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
-        with:
-          go-version-file: go.mod
-          cache: false
-
+      # リリースを作る workflow ではキャッシュを使わない(キャッシュの汚染が配るものに入らないように)
       - name: Set up Node
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
           node-version: "26.15.1"
           package-manager-cache: false
 
-      # mise.toml で固定した wails3 を入れる(ci.yml と同じ書き方)。
-      # mise は go: の道具を入れる前に mise.toml の go を求めるので、go も一緒に入れる(setup-go と同じ版)。
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
-          install_args: go go:github.com/wailsapp/wails/v3/cmd/wails3
+          install_args: http:hutch
           cache: false
 
-      - name: Build
-        run: wails3 build
-
-      # bin/tsumugi.exe を添付の名前に写し、その sha256 を出す
-      - name: Prepare asset
-        id: asset
+      - name: Set version
         shell: pwsh
         env:
           TAG: ${{ github.ref_name }}
         run: |
           $version = $env:TAG -replace '^v', ''
-          $asset = "tsumugi-$version-windows-amd64.exe"
-          Copy-Item bin/tsumugi.exe $asset
-          $hash = (Get-FileHash -Algorithm SHA256 $asset).Hash.ToLowerInvariant()
-          Add-Content -Path $env:GITHUB_OUTPUT -Value "version=$version"
+          Push-Location backend
+          npm pkg set "version=$version"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Pop-Location
+          Add-Content -Path $env:GITHUB_ENV -Value "VERSION=$version"
+
+      - name: Install
+        working-directory: frontend
+        run: npm ci
+
+      - name: Build
+        run: mise run ts:build
+
+      # 置くだけの zip を作り(中身を一覧し、bin\launcher.exe が無ければ落ちる)、その sha256 を出す
+      - name: Prepare asset
+        id: asset
+        shell: pwsh
+        run: |
+          ./.github/scripts/pack-windows.ps1 -Version $env:VERSION -OutDir dist
+          $asset = "tsumugi-$($env:VERSION)-windows-x64.zip"
+          $hash = (Get-FileHash -Algorithm SHA256 "dist/$asset").Hash.ToLowerInvariant()
+          Write-Host "sha256: $hash  $asset"
+          Add-Content -Path $env:GITHUB_OUTPUT -Value "version=$($env:VERSION)"
           Add-Content -Path $env:GITHUB_OUTPUT -Value "asset=$asset"
           Add-Content -Path $env:GITHUB_OUTPUT -Value "hash=$hash"
 
-      - name: Create release
-        shell: pwsh
+      # mac の job と同じ書き方(どちらが先でもよく、流し直しても同じ結果になる)
+      - name: Upload to release
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
           ASSET: ${{ steps.asset.outputs.asset }}
-        run: gh release create $env:TAG $env:ASSET --generate-notes --verify-tag
+        run: |
+          set -euo pipefail
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --generate-notes --verify-tag || gh release view "$TAG" >/dev/null
+          fi
+          gh release upload "$TAG" "dist/${ASSET}" --clobber
 
   bucket:
-    needs: build
+    needs: windows
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -100,11 +177,11 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
       TAG: ${{ github.ref_name }}
-      VERSION: ${{ needs.build.outputs.version }}
-      ASSET: ${{ needs.build.outputs.asset }}
-      BUILD_HASH: ${{ needs.build.outputs.hash }}
+      VERSION: ${{ needs.windows.outputs.version }}
+      ASSET: ${{ needs.windows.outputs.asset }}
+      BUILD_HASH: ${{ needs.windows.outputs.hash }}
     steps:
-      # 定義の hash は、リリースに置いたものを落として測る。build の job が出した値と違えば止める
+      # 定義の hash は、リリースに置いたものを落として測る。windows の job が出した値と違えば止める
       - name: Hash the released asset
         id: hash
         run: |
@@ -113,11 +190,12 @@ jobs:
           gh release download "$TAG" --pattern "$ASSET" --dir "$dir"
           hash=$(sha256sum "${dir}/${ASSET}" | cut -d' ' -f1)
           if [ "$hash" != "$BUILD_HASH" ]; then
-            echo "::error::リリースの添付の sha256(${hash})が build の job の値(${BUILD_HASH})と違う"
+            echo "::error::リリースの添付の sha256(${hash})が windows の job の値(${BUILD_HASH})と違う"
             exit 1
           fi
           echo "hash=${hash}" >> "$GITHUB_OUTPUT"
 
+      # extract_dir は zip の一番上のフォルダ(pack-windows.ps1 が tsumugi/ にする)
       - name: Write manifest
         env:
           HASH: ${{ steps.hash.outputs.hash }}
@@ -128,10 +206,11 @@ jobs:
             description: "複数リポのタスクを、リポごとの Claude Code のエージェントで進めるアプリ",
             homepage: "https://github.com/kukv/tsumugi",
             license: "Unknown",
-            notes: "Git for Windows と Claude Code(claude)が要ります。",
-            url: "https://github.com/kukv/tsumugi/releases/download/v\($version)/tsumugi-\($version)-windows-amd64.exe#/tsumugi.exe",
+            notes: "Git for Windows と Claude Code(claude)と WebView2 が要ります。",
+            url: "https://github.com/kukv/tsumugi/releases/download/v\($version)/tsumugi-\($version)-windows-x64.zip",
             hash: $hash,
-            shortcuts: [["tsumugi.exe", "tsumugi"]]
+            extract_dir: "tsumugi",
+            shortcuts: [["bin\\launcher.exe", "tsumugi"]]
           }' > "${RUNNER_TEMP}/tsumugi.json"
           cat "${RUNNER_TEMP}/tsumugi.json"
 
@@ -164,5 +243,5 @@ jobs:
           if [ "$(gh pr list --head "$branch" --base main --state open --json number --jq length)" = "0" ]; then
             gh pr create --base main --head "$branch" \
               --title "chore: Scoop の定義を v${VERSION} にする" \
-              --body "v${VERSION} のリリースの exe に合わせて bucket/tsumugi.json を更新する。GITHUB_TOKEN が作った PR なので CI は自動では流れない。必須のチェックがあるなら、閉じて開き直すか手で流してからマージする。"
+              --body "v${VERSION} のリリースの Windows の zip に合わせて bucket/tsumugi.json を更新する。GITHUB_TOKEN が作った PR なので CI は自動では流れない。必須のチェックがあるなら、閉じて開き直すか手で流してからマージする。"
           fi

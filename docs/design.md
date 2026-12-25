@@ -37,7 +37,7 @@
 - Codex と Gemini への対応（差し込み口だけ用意する）。
 - いつどのモデルやサービスを使うかの方針（事前定義やメッセージでの指定）。別途相談する。
 - WSL の中の git、claude、リポジトリを使う構成と、Linux への対応。WSL はあとから足せるように、OS によって変わる部分（プロセスの起動と停止、状態とログの場所、ログインシェルの環境変数）は `internal/config` と `internal/infra` の内側にまとめ、`main.go`・`app`・`domain` には OS の分岐を書かない。フックと MCP サーバーは Go の実行ファイルで書く（Python などの実行環境に頼らないため）。
-- アプリの自動更新、インストーラ、コード署名（Windows は Scoop で配る。6.10 節）。
+- アプリの自動更新、インストーラ、コード署名（macOS は dmg、Windows は Scoop で配る。6.10 節）。
 
 **アンチゴール（動いても、こうなったら失敗）**
 - Claude Code のグローバル設定（`~/.claude/` 以下）に、フック、MCP サーバー、プラグインを足すこと。あるいは、それらを書き換えること。利用者は、これをしたツール（Kepler）を使うのをやめている。
@@ -336,11 +336,20 @@ claude -p --input-format stream-json --output-format stream-json --verbose \
 
 ### 6.10 ビルドと配布
 - CI は、macOS に加えて `windows-latest` でもテストを流す。
-- Windows は Scoop で配る（利用者の判断。インストーラとコード署名は無い）。このリポジトリが bucket を兼ね、定義は `bucket/tsumugi.json`。
-- タグ `v*` を push すると、`.github/workflows/release.yml` が exe をビルドして GitHub Releases に置き、定義を書き換える PR を出す。定義ができるのは、最初の PR をマージしたあと。
+- 配る形（インストーラとコード署名は無い。アプリの自動更新の仕組みは Electrobun の設定で切る）:
+  - macOS（arm64 だけ）は dmg。中身は展開した形の .app。Electrobun の .app にはバンドルの署名が無く、ブラウザで落とすと「壊れている」と出て開けないので、`.github/scripts/pack-macos.sh` で .app 全体に ad-hoc の署名（証明書を使わない）をかけ直し、dmg を作り直す。開くときは「このまま開く」が要る。
+  - Windows は Scoop で配る置くだけの zip（利用者の判断）。Electrobun が出すセットアップの zip は配らない。CI が、更新の仕組み用の `backend/artifacts/stable-win-x64-tsumugi.tar.zst` に入っている展開したアプリの木を、`.github/scripts/pack-windows.ps1` で zip にかけ直す。zip の一番上のフォルダは `tsumugi\`、起動するのは `bin\launcher.exe`(実機で未確認)。
+  - このリポジトリが Scoop の bucket を兼ね、定義は `bucket/tsumugi.json`（`extract_dir` は `tsumugi`、ショートカットは `bin\launcher.exe`）。
+  - 更新の仕組み用のファイル（`*-update.json`、`*.tar.zst`、`*-checksum.json`）はリリースに置かない。
+- ふだんの CI（`ci.yml` の `ts` の job）は、Windows の zip（`tsumugi-0.0.1-windows-x64.zip`）と macOS の dmg を Actions の成果物に上げる（保存は 7 日）。
+- タグ `v*` を push すると、`.github/workflows/release.yml` が次を流す。版はタグから `v` を外して取り、`backend/package.json` に書いてからビルドする。
+  - `mac` の job: dmg を `tsumugi-<版>-macos-arm64.dmg` として GitHub Releases に置く。
+  - `windows` の job: zip を `tsumugi-<版>-windows-x64.zip` として置き、その sha256 を出す。
+  - リリースは先に来た job が作り、もう片方は足す。流し直しても同じ結果になる。
+  - `bucket` の job: リリースから zip を落として sha256 を測り、`windows` の job の値と比べる。合えば定義を書き換える PR を出す。定義ができるのは、最初の PR をマージしたあと。
   - 前提: リポジトリの設定「Allow GitHub Actions to create and approve pull requests」を有効にする。
+  - 前提: リポジトリの immutable releases は無効にしておく(あとの job が、公開済みのリリースにファイルを足すため)。
   - `GITHUB_TOKEN` で作った PR では CI が自動で流れない。必須のチェックがあるなら、閉じて開き直すか手で流してからマージする。
-- exe のファイルの版（プロパティに出るもの）は、`build/windows/info.json` の 0.0.1 のまま（`build/` は変えないため）。
 
 ## 7. 試作で確認したこと（Claude Code 2.1.353、2026-12-20）
 
@@ -369,7 +378,7 @@ claude -p --input-format stream-json --output-format stream-json --verbose \
 
 開発は macOS なので、次は Windows の実機で確かめ、結果をこの節に足す。
 
-1. Scoop で入れて起動し、置き場所を決めて、ワークスペースとタスク（worktree）を作れる。`os.Executable()` が `apps\tsumugi\current\tsumugi.exe` を返し、`scoop update` のあとも同梱プラグインのパスが生きている。SmartScreen で止められない。
+1. Scoop で入れて起動し、置き場所を決めて、ワークスペースとタスク（worktree）を作れる。Scoop で入れ、スタートメニューの tsumugi(`apps\tsumugi\current\bin\launcher.exe`)から開ける。`scoop update` のあとも開ける。SmartScreen で止められない。
 2. エージェントを起動し、会話し、許可確認に答え、止められる。`ws_spawn`、`ws_msg`、`ws_branch` などが動く。止めたあとに claude、MCP サーバー、その子が残らない。
 3. Claude Code が、空白と日本語を含むパスの `.exe` を exec の形のフックと MCP サーバーとして起動でき、`onFailure: "block"` を受け付ける。
 4. ガードが、`C:\`、`C:/`、`/c/` のどの書き方でも、worktree の外の編集と、ほかの worktree のパスを含む Bash を拒否する。

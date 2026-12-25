@@ -165,7 +165,7 @@ export function newEnv(
       badge: new attentiontest.Badge(log),
       focused: () => true,
     }),
-    warnings: ["版が違います"],
+    warnings: { list: ["版が違います"], ready: Promise.resolve() },
     countRepos,
     suggestedRepoRoot: fspathtest.abs("/Users/me/ghq"),
     pickFolder: async () => picked,

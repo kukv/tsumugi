@@ -9,10 +9,12 @@ export const shutdownTimeoutMs = 10_000;
 // Steps は片づけ。この順で流す。
 // stopAll はエージェントを全部止める(止めているあいだも状態を発行するので、見張りと送り先はまだ外さない)。
 // closeWatcher は返事待ちの見張りを止める。disconnect はイベントの送り先を外す。
+// killAll は片づけが上限に当たったときだけ呼ぶ。残ったエージェントを子孫ごと同期で止める(このあとすぐ終えるので待てない)。
 export type Steps = {
   readonly stopAll: () => Promise<void>;
   readonly closeWatcher: () => Promise<void>;
   readonly disconnect: () => void;
+  readonly killAll: () => void;
 };
 
 // Shutdown は片づけを一度だけ、上限つきで流す。
@@ -46,6 +48,11 @@ export class Shutdown {
     clearTimeout(timer);
     if (late) {
       console.warn("片づけが上限の時間までに終わらないまま終了します", { timeoutMs: this.timeoutMs });
+      try {
+        this.steps.killAll();
+      } catch (e) {
+        console.error("残ったエージェントを止められません", { err: errorText(e) });
+      }
     }
   }
 

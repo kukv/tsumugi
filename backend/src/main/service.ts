@@ -55,7 +55,8 @@ import {
 } from "./views";
 
 // Deps はサービスが使うユースケース(Go の Deps。Socket は無い)。
-// warnings は起動時に集めた警告(画面の帯に出す)。
+// warnings は起動時に集めた警告(画面の帯に出す)。list は集めた警告、ready は版の確かめが終わると解決する(reject しない)。
+// 版の確かめは窓を出したあとまで続くので、list にはそのあいだも足される。
 // countRepos はフォルダがあるかと、その下のリポジトリの数を返す(infra/reposcan の count)。
 // suggestedRepoRoot はリポジトリの置き場所の候補として出す ghq root(分からなければ空の値)。
 // pickFolder はフォルダを選ぶダイアログを出し、選んだパスを返す(取り消したら空の配列)。
@@ -68,7 +69,7 @@ export type Deps = {
   readonly outcomes: OutcomeService;
   readonly settings: SettingsService;
   readonly attention: Watcher;
-  readonly warnings: readonly string[];
+  readonly warnings: { readonly list: readonly string[]; readonly ready: Promise<void> };
   readonly countRepos: (root: fspath.Abs) => Promise<{ exists: boolean; repos: number }>;
   readonly suggestedRepoRoot: fspath.Abs;
   readonly pickFolder: () => Promise<string[]>;
@@ -114,8 +115,10 @@ export class Service {
   }
 
   // warnings は起動時に集めた警告を返す(写しを返すので、受け取った側が変えても元は変わらない)。
-  warnings(): string[] {
-    return [...this.d.warnings];
+  // 画面は 1 回しか取りにこないので、版の確かめが終わるのを待ってから返す。
+  async warnings(): Promise<string[]> {
+    await this.d.warnings.ready;
+    return [...this.d.warnings.list];
   }
 
   // repos はリポジトリの置き場所の下で見つかったリポジトリを、選べないものも理由つきで返す。置き場所が決まる前は空。

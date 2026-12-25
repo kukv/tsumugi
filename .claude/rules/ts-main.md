@@ -44,16 +44,18 @@ paths: ["backend/src/main/**/*.ts"]
 11. タスク
 12. オーケストレーション
 13. `importOnce`(失敗は警告)
-14. 起動時の警告: `plugin.install`、`checkVersion`(上限 10 秒)。失敗は警告にし、起動は止めない
+14. 起動時の警告: `plugin.install`(待つ。コマンドの一覧の取り直しが `pluginDir` を使うため)と `checkVersion`(上限 10 秒。待たない)。失敗は警告にし、起動は止めない
 15. コマンドの一覧の取り直し(投げっぱなし、上限 30 秒)
 16. サービスと受け手
+
+`checkVersion` を待たずに `compose` が戻るので、答えない claude があっても窓は遅れない。警告の欄の要求(`Service.warnings`)が、版の確かめが終わるのを待ってから写しを返す(確かめは reject しない)。終え方(`Shutdown`)は確かめを待たない。
 
 窓は `compose` のあとで `index.ts` が作り、`attach` で窓と画面への送り先を結んでから `start`(送り出しの送り先、通知の受け手、見張り)を呼ぶ。
 
 ### 終わり方
 
 - 片づけ(`shutdown.ts` の `Shutdown`)は `stopAll` → 見張りの `close` → 送り出しの `disconnect` の順に流す。エージェントを止めているあいだも状態を発行するので、見張りと送り先は `stopAll` のあとで外す。
-- 片づけは一度だけ走らせ(2 度目の `run` は同じ Promise を返す)、全体に 10 秒の上限を付ける。片づけの 1 つが投げても残りを流し、`run` は reject しない。
+- 片づけは一度だけ走らせ(2 度目の `run` は同じ Promise を返す)、全体に 10 秒の上限を付ける。片づけの 1 つが投げても残りを流し、`run` は reject しない。上限に当たったら、警告のあとに `killAll`(`Manager.killAll`)で残った claude を子孫ごと同期で止めてから終える。
 - Electrobun の `before-quit` は同期で流れて待てない。`bindQuit` は、1 回目の `before-quit` を止めて(`response = { allow: false }`)片づけを走らせ、終わったら印を立てて `quit` で改めて終える。片づけの途中の `before-quit` も止める。印のあとの `before-quit` は止めない。
 
 ### ログ

@@ -26,6 +26,7 @@ paths: ["backend/src/app/**/*.ts"]
 - 境界の型が投げたものは、Go が包まずに返していたところでは包まずに投げ直す(`await` をそのまま通す)。
 - domain の種類でない目印のエラー(Go の `session.ErrQueued`)は、`app/<ctx>/errors.ts` に `Error` の子のクラスで置く(`app/session/errors.ts` の `QueuedError`)。Go の `fmt.Errorf("%w: %w", ErrQueued, err)` は `new QueuedError({ cause: err })`。呼ぶ側は `instanceof` で見分け、包まれていることがあるところでは `cause` をたどる関数(`isQueued(e)`。Go の `errors.Is`)で見分ける。
 - Go から変えたところ: `session.Manager` は `stopAll` のあと、`ensureStarted` で起動を `ConflictError`(「アプリを終えています」)で断る。Go は終えるときに ws のソケットを先に閉じて道具からの起動を止めたが、TS の道具はアプリの中で動くため(`deliver` は記録して溜めてから `QueuedError` になる)。
+- Go から変えたところ: `session.Manager.killAll` は、片づけ(`stopAll`)が上限の 10 秒に当たったときに、動いている claude を子孫ごと同期で止める(`Process.kill`)。TS は片づけを上限で打ち切って終えるので、POSIX の `detached` のグループと Windows の木(Job Object を使わない)がアプリのあとに残らないようにするため。
 - 束ねられていることがあるエラー(`app/internal/errors.ts` の `joinErrors` が作る `AggregateError`。Go の `errors.Join`)の種類を見分けるときは、一番上の `instanceof` に頼らず、`isQueued` と同じ考えで `cause` と `AggregateError.errors` を深さ優先でたどる(Go の `errors.Is` / `errors.As` は Join の中も見る)。段階 6 の画面へのエラーの変換は、Go の `desktop/errors.go` と同じく `NeedBaseError` と `FetchFailedError` を `ConflictError` より先に調べる(どちらも Go では `domain.ErrConflict` を `Unwrap` する)。
 
 ### 戻り値
@@ -49,6 +50,7 @@ paths: ["backend/src/app/**/*.ts"]
   - 「e.mu を持って呼ぶ」補助(`recordLocked`・`setStatusLocked`)は `mu.run` を呼ばない。名前の `Locked` は残す。
 - `Serial` を使わずに同期で書いてよいのは、そのロックのどの区間も待たない(どこでも `await` が要らない)ときだけ。`session.Manager` の `Manager.mu`(`entry` の引き当て・`StopAll` の写し取り・`isClosing`)はどれも待たないので、同期のまま書く。
 - そのロックに 1 つでも待つ区間があるなら、待たない区間も `run` を通す。同期の区間は割り込まれないが、同じロックを持って `await` している別の区間の途中に入り込める。例: `entry.mu` で、`handle` が `Timeline.append(turn_end)` を待っているあいだに、同期の `advance` が状態を working に進め、そのあと `handle` が idle で上書きする(Go では `handle` が mu を持っているので `advance` は待たされる)。`entry.mu` の区間のうち、状態を書くもの・状態を見て次にすることを決めるもの(`advance`・`isRetired`・`waiting`・`Retire` の `retired = true`・`Reinstate` など)は、待たなくても `mu.run` を通す。
+- 例外: `Manager.killAll` は `op` も `mu` も取らずに、各 `Entry` の `proc` を同期で読んで `kill()` を呼ぶ。片づけが上限に当たったときに呼ぶもので、そのときは `op` が詰まっている(`stop` が終わらない)前提なので待てない。このあとアプリはすぐ終えるので、状態は書かない。
 - 状態を読んで返すだけ(読んだ値で次にすることを決めない)のものは、同期のままでよい。最後に確定した値が見える。Go の `Manager.Status`(`currentStatus` は mu の中で `status` を読むだけ)は TS でも同期のメソッドにする。
 - `await` を挟んで持たれるロック(`run` の中で待つ区間のある `Serial`)を取るメソッドと、何かの終わりを待つメソッドは、Go で同期でも TS では `Promise` を返す。`Manager.Reinstate`(op を取る。op は起動と停止を挟んで持ち続けるので、空くのを待つ)と `Manager.StopAll`(全部の停止の終わりを待つ)は `Promise<void>` にする。そのため、これを呼ぶ境界の型も `Promise` を返す: Go の `task.Stopper.Reinstate(id)`(`internal/app/task/service.go`)は、TS の `Stopper` で `reinstate(id): Promise<void>` にする(T2 で定める)。
 - `run` の中から投げっぱなしにした仕事(`await` しないもの)は、同じ `Serial` の `run` を呼んでよい。外の `run` が終わってから動くだけで、待ち合わない。ただし、外の `run` があとでその仕事の終わりを待つなら、その仕事は外と同じ `Serial` を取らない。例: `stop` は op を持ったまま pump の終わり(`done`)を待つので、pump は op を取らず mu だけを取る(Go の「pump は mu だけを取り、op は取らない」)。`exited` が投げっぱなしにする `restartLost` は op を取るが、`stop` が待つのは pump の終わりだけなので詰まらない。

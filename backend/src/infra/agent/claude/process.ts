@@ -24,7 +24,8 @@ const stderrTail = 8 << 10;
 
 // Spawned は spawnClaudeCodeProcess が返すプロセス。stderr があれば、終了時のエラーに添える末尾を読む
 // (spawnGroup の GroupProcess は stderr を持つ。SDK の SpawnedProcess の型には無い)。
-export type Spawned = SpawnedProcess & { readonly stderr?: Readable | null };
+// killSync があれば、kill はそれで止める(spawnGroup の GroupProcess は持つ。Windows でも taskkill を待ってから戻る)。
+export type Spawned = SpawnedProcess & { readonly stderr?: Readable | null; killSync?(): void };
 
 export type Spawner = (o: SpawnOptions) => Spawned;
 
@@ -213,6 +214,20 @@ export class ClaudeProcess implements Process {
     }
     this.#proc.kill("SIGKILL");
     await this.#exited;
+  }
+
+  // kill は子孫ごとすぐに止める。終わるのを待たない。起動していない・もう終わっているときは何もしない。投げない。
+  // 片づけが上限に当たったときに呼ぶ(アプリはすぐ終えるので、止めたあとの記録は読まない)。
+  kill(): void {
+    const p = this.#proc;
+    if (p === undefined || this.#hasExited) return;
+    this.#stopped = true;
+    try {
+      if (p.killSync !== undefined) p.killSync();
+      else p.kill("SIGKILL");
+    } catch (e) {
+      console.warn("claude を止められません", { err: message(e) });
+    }
   }
 
   // spawn で起動し、SDK には stdout を差し替えたものを返す。

@@ -420,6 +420,21 @@ export class Manager {
     );
   }
 
+  // killAll は動いているプロセスを全部、子孫ごとすぐに止める。同期で、止まるのを待たない。
+  // 片づけ(stopAll)が上限の時間に当たったときに呼ぶ。そのときは op が詰まっている(stop が終わらない)前提なので、
+  // Serial の決まりの例外として op も mu も取らずに proc を読む。同期で読むだけなので、最後に確定した proc が見える。
+  // 起動の途中で proc がまだ入っていないものは止められない(起動はあとで stopAll が止める。アプリはもう終える)。
+  killAll(): void {
+    // kill は投げない決まりだが、1 つが投げても残りを止める
+    for (const [key, e] of this.agents) {
+      try {
+        e.proc?.kill();
+      } catch (err) {
+        console.error("エージェントを止められません", { agent: key, err: errorText(err) });
+      }
+    }
+  }
+
   // status は手元の状態を返す。知らない ID は stopped。読んで返すだけなので同期のまま(最後に確定した値が見える)。
   status(id: agent.ID): agent.Status {
     return this.entry(id).status;

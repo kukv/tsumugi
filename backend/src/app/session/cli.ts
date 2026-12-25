@@ -78,4 +78,7 @@ export interface Process {
   respondPermission(requestID: string, allow: boolean, input: unknown, denyMessage: string): Promise<void>;
   // stop は中断 → stdin を閉じる → timeoutMs 後に子孫ごと止める、の順で止め、終わるまで待つ。
   stop(timeoutMs: number): Promise<void>;
+  // kill は子孫ごとすぐに止める(片づけが上限に当たったときに使う)。同期で、止まるのを待たずに戻る。
+  // まだ起動していない・もう終わっているときは何もしない。投げない。
+  kill(): void;
 }

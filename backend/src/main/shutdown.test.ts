@@ -15,7 +15,7 @@ afterEach(() => {
   logged.mockRestore();
 });
 
-// steps は呼ばれた順を calls に残す片づけ。stopAll は gate が決まるまで待つ。
+// steps は呼ばれた順を calls に残す片づけ。stopAll は gate が決まるまで待つ。killAll は上限に当たったときだけ呼ばれる。
 function steps(gate: Promise<void> = Promise.resolve()) {
   const calls: string[] = [];
   return {
@@ -31,6 +31,9 @@ function steps(gate: Promise<void> = Promise.resolve()) {
       },
       disconnect: () => {
         calls.push("disconnect");
+      },
+      killAll: () => {
+        calls.push("killAll");
       },
     },
   };
@@ -62,8 +65,50 @@ describe("Shutdown", () => {
     const started = performance.now();
     await new Shutdown(s, 50).run();
     expect(performance.now() - started).toBeLessThan(2_000);
-    expect(calls).toEqual(["stopAll:start"]);
+    expect(calls).toEqual(["stopAll:start", "killAll"]);
     expect(warned).toHaveBeenCalledWith("片づけが上限の時間までに終わらないまま終了します", { timeoutMs: 50 });
+  });
+
+  // 上限に当たったあとはすぐ quit に進むので、残った claude をプロセスグループごと同期で止めてから終える(段階 7)
+  test("上限に当たったら killAll を呼んでから終える", async () => {
+    const { calls, steps: s } = steps(new Promise<void>(() => {}));
+    let warnedBeforeKill = false;
+    const sd = new Shutdown(
+      {
+        ...s,
+        killAll: () => {
+          warnedBeforeKill = warned.mock.calls.length > 0;
+          s.killAll();
+        },
+      },
+      20,
+    );
+    await sd.run();
+    expect(calls.filter((c) => c === "killAll")).toHaveLength(1);
+    expect(warnedBeforeKill).toBe(true);
+    expect(warned).toHaveBeenCalledWith("片づけが上限の時間までに終わらないまま終了します", { timeoutMs: 20 });
+  });
+
+  test("上限の前に終われば killAll を呼ばない", async () => {
+    const { calls, steps: s } = steps();
+    await new Shutdown(s, 1_000).run();
+    expect(calls).not.toContain("killAll");
+    expect(warned).not.toHaveBeenCalled();
+  });
+
+  test("killAll が投げても、run は reject しない", async () => {
+    const { steps: s } = steps(new Promise<void>(() => {}));
+    const sd = new Shutdown(
+      {
+        ...s,
+        killAll: () => {
+          throw new Error("止められない");
+        },
+      },
+      20,
+    );
+    await sd.run();
+    expect(logged).toHaveBeenCalledWith("残ったエージェントを止められません", { err: "止められない" });
   });
 
   test("上限は 10 秒", () => {
@@ -83,6 +128,9 @@ describe("Shutdown", () => {
       },
       disconnect: () => {
         calls.push("disconnect");
+      },
+      killAll: () => {
+        calls.push("killAll");
       },
     });
     await sd.run();

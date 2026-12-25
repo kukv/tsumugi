@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { SpawnOptions } from "@anthropic-ai/claude-agent-sdk";
@@ -409,6 +409,57 @@ async function startReal(role: string): Promise<{ p: Process; dir: string }> {
   procs.push(p);
   return { p, dir };
 }
+
+// Go に無いテスト(段階 7): 片づけが上限に当たったときの kill。同期で、すぐ戻り、投げない。
+describe("kill", () => {
+  // 起動前(proc が無い)は作れない: SDK は query() の中で同期で spawn を呼び、spawn が投げると start も投げる。
+  // そのため、終了後だけを確かめる(起動前の分岐は stop と同じく SDK が起動の前に断ったときのため)。
+  test("kill は終了後に投げず、何もしない", async () => {
+    const f = fakeSpawner();
+    const p = await new ClaudeAdapter(fakeBin, f.spawn).start(startOpts());
+    procs.push(p);
+    const fp = await started(f);
+    await p.stop(1000);
+    await drain(p);
+    expect(() => p.kill()).not.toThrow();
+    expect(fp.killed).toBe(false);
+  });
+
+  test("kill は動いている claude を SIGKILL で止め、error を出さない", async () => {
+    // stdin が閉じても居座る(kill されるまで終わらない)
+    const { p, f } = await startFake({ exitOnEof: false });
+    const fp = await started(f);
+    p.kill();
+    expect(fp.killed).toBe(true);
+    expect(fp.signalCode).toBe("SIGKILL");
+    expect(await drain(p)).toEqual([]);
+  });
+
+  test("kill は、起動したプロセスが killSync を持てば、kill ではなくそれで止める", async () => {
+    // spawnGroup の GroupProcess と同じく killSync を持つ偽物(Windows でも taskkill を待ってから戻る側を選ぶか)
+    const f = fakeSpawner({ exitOnEof: false });
+    let syncs = 0;
+    const spawn = (o: SpawnOptions) => {
+      const fp = f.spawn(o);
+      return Object.assign(fp, {
+        killSync: () => {
+          syncs++;
+          fp.kill("SIGKILL");
+        },
+      });
+    };
+    const p = await new ClaudeAdapter(fakeBin, spawn).start(startOpts());
+    procs.push(p);
+    const fp = await started(f);
+    const killed = spyOn(fp, "kill");
+    p.kill();
+    expect(syncs).toBe(1);
+    // kill は killSync の中からの 1 回だけ(ClaudeProcess が直に kill を呼んでいない)
+    expect(killed).toHaveBeenCalledTimes(1);
+    expect(fp.killed).toBe(true);
+    expect(await drain(p)).toEqual([]);
+  });
+});
 
 describe("TestProcessStopKillsAfterTimeout", () => {
   test("ProcessStopKillsAfterTimeout", async () => {

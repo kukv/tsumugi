@@ -1,10 +1,12 @@
 import type { ElectrobunConfig } from "electrobun";
+// 版は package.json に一つだけ置く。リリースの workflow はビルドの前にタグの版で書き換える
+import pkg from "./package.json";
 
 export default {
 	app: {
 		name: "tsumugi",
 		identifier: "dev.kukv.tsumugi",
-		version: "0.0.1",
+		version: pkg.version,
 	},
 	build: {
 		mainProcess: "bun",
@@ -16,12 +18,22 @@ export default {
 		},
 		mac: {
 			bundleCEF: false,
+			// 初回の起動で自分を展開する形にせず、そのまま動く .app を dmg に入れる
+			bundleMode: "expanded",
+			// scripts/iconset.sh で build/appicon.png から作る
+			icons: "icon.iconset",
 		},
 		linux: {
 			bundleCEF: false,
 		},
 		win: {
 			bundleCEF: false,
+			icon: "../build/windows/icon.ico",
 		},
+	},
+	release: {
+		// 自動の更新はしない(更新は dmg と Scoop で配り直す)
+		updateAuthority: "none",
+		generatePatch: false,
 	},
 } satisfies ElectrobunConfig;

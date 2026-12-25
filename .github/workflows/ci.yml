@@ -267,6 +267,35 @@ jobs:
       - name: Build
         run: mise run ts:build
 
+      # Scoop で配る置くだけの zip を作る。中身を一覧し、bin\launcher.exe が無ければ落ちる
+      - name: Pack (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./.github/scripts/pack-windows.ps1 -Version 0.0.1 -OutDir dist
+
+      - name: Upload zip (Windows)
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tsumugi-windows-x64
+          path: dist/tsumugi-0.0.1-windows-x64.zip
+          if-no-files-found: error
+          retention-days: 7
+
+      # .app に ad-hoc の署名をかけ直して dmg を作り直す(release.yml と同じ作り方)
+      - name: Pack (macOS)
+        if: runner.os == 'macOS'
+        run: ./.github/scripts/pack-macos.sh 0.0.1 dist
+
+      - name: Upload dmg (macOS)
+        if: runner.os == 'macOS'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tsumugi-macos-arm64
+          path: dist/tsumugi-0.0.1-macos-arm64.dmg
+          if-no-files-found: error
+          retention-days: 7
+
       # hutch install がロックファイルを書き換えたら、コミットした版とずれている
       - name: Lockfiles are unchanged
         run: git diff --exit-code -- backend/package-lock.json frontend/package-lock.json

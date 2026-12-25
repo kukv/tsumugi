@@ -70,10 +70,15 @@ describe("TestPrepareRefusesOldClaude", () => {
     });
   }
 
-  test("claude が無い", async () => {
-    const err = await new ClaudeAdapter(path.join(tempDir(), "claude-missing")).prepare(agentOpts()).catch((e: unknown) => e);
+  test("claude が無いときは、版が古いではなく実行できない旨を言う", async () => {
+    const bin = path.join(tempDir(), "claude-missing");
+    const err = await new ClaudeAdapter(bin).prepare(agentOpts()).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(ConflictError);
-    expect((err as Error).message).toBe(refuse("分かりません"));
+    expect((err as Error).message).toStartWith(
+      conflict(
+        `Claude Code（claude）を実行できません。インストールされていて PATH が通っているかを確かめてください: ${bin} --version: `,
+      ),
+    );
   });
 });
 

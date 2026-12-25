@@ -56,22 +56,32 @@ export async function checkVersion(
 }
 
 // requireMinVersion は bin の版が minVersion 以上かを確かめる。古いか読めなければ ConflictError を投げる。
+// 起動できない・待ちきれない・0 でない終了コードのときは、版が古いではなく実行できない旨の ConflictError を投げる。
 // signal が取り消されていれば signal.reason を投げる(版が古いとは言わない)。
 export async function requireMinVersion(bin: string, signal?: AbortSignal): Promise<void> {
   if (signal?.aborted) throw signal.reason;
-  let got = "";
+  let res;
   try {
-    const res = await run(bin, ["--version"], { signal: withTimeout(signal, versionTimeout) });
-    if (res.code === 0) got = parseVersion(res.stdout);
-  } catch {
-    // 起動できない・待ちきれなかった(claude が答えない)のは版が読めないものとして断る
+    res = await run(bin, ["--version"], { signal: withTimeout(signal, versionTimeout) });
+  } catch (e) {
+    // 呼び出し元の取り消しだけをそのまま投げる
+    if (signal?.aborted) throw signal.reason;
+    throw cannotRun(`${bin} --version: ${message(e)}`);
   }
-  // 呼び出し元の取り消しだけをそのまま投げる
   if (signal?.aborted) throw signal.reason;
+  if (res.code !== 0) throw cannotRun(`${bin} --version: ${exitStatus(res.code)}`);
+  const got = parseVersion(res.stdout);
   if (atLeast(got, minVersion)) return;
   const shown = versionParts(got).ok ? got : "分かりません";
   throw new ConflictError(
     `Claude Code の版が古いため、エージェントを起動しません(${minVersion} 以降が要ります。今は ${shown})。claude update で更新してください。`,
+  );
+}
+
+// cannotRun は claude を実行できないときの ConflictError(起動時の警告と言い回しをそろえる)。
+function cannotRun(cause: string): ConflictError {
+  return new ConflictError(
+    `Claude Code（claude）を実行できません。インストールされていて PATH が通っているかを確かめてください: ${cause}`,
   );
 }
 
