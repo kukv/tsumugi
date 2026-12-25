@@ -59,6 +59,7 @@ export async function commitSubjects(
 // push は force せずに b だけを origin の同じ名前へ送る(タグは送らない)。
 // -u で、worktree が本体と共有する .git/config に b の追跡先が書かれる。
 // 失敗は ConflictError で包み、git とフックの出力の終わりの行を理由にする。全文はログに残す。
+// 取り消しと時間切れも ConflictError で包み、cause に signal の reason を持つ。
 export async function push(worktree: fspath.Abs, b: branch.Name, signal?: AbortSignal): Promise<void> {
   const ctx = withTimeout(signal, pushTimeout);
   const ref = `refs/heads/${b.toString()}`;

@@ -166,7 +166,7 @@ export class Manager {
 
   // deliver は利用者以外(オーケストレーターや別のエージェント)からのメッセージを id の時系列に記録し、溜め置きに積む。
   // 動いていなければ再開する形で起動し、溜まっている分を先頭から流す。
-  // 閉じている途中なら、記録も溜め置きもせずに断る。溜めたあとで起動か送信に失敗したら、QueuedError で包んで投げる。
+  // 閉じている途中なら、記録も溜め置きもせずに断る。溜めたあとで起動か送信に失敗したら、QueuedError で包んで投げる(溜めた分は次に起動したときに流れるので、送った側は送り直さない)。
   deliver(id: agent.ID, ev: timeline.Event, signal?: AbortSignal): Promise<void> {
     const e = this.entry(id);
     return e.op.run(async () => {
