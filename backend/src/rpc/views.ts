@@ -3,6 +3,7 @@
 
 // AgentView はエージェントかオーケストレーター。role は "agent" か "orchestrator"。
 // repo はリポジトリの置き場所からの見出し、repoPath は本体の絶対パス(リポを選ぶ画面と突き合わせる)。
+// branch はエージェントのブランチ名で、まだ切っていなければ空。
 // オーケストレーターの repo と repoPath と branch は空、worktree はタスクのディレクトリ。
 export type AgentView = {
   id: string;
@@ -15,7 +16,8 @@ export type AgentView = {
   status: string;
 };
 
-// TaskView はタスク。name は作ったときのタスク名、title は画面に出す表示名(付けていなければ name と同じ)。
+// TaskView はタスク。name は作ったときのタスク名(ブランチ名ではない。ブランチ名は AgentView.branch)。
+// title は画面に出す表示名(付けていなければ name と同じ。domain の Task.displayName が決める)。
 // agents はオーケストレーター(いれば先頭)とエージェント。
 export type TaskView = {
   id: string;
@@ -138,6 +140,7 @@ export type PullRequestView = {
 
 // SettingsView は設定。
 // repoRoots と workspaceRoot は置き場所(未設定なら空)、ready は置き場所が決まっていて、ワークスペースとタスクを作れるか。
+// ready が false の間、画面は初回の設定画面だけを出す。
 export type SettingsView = {
   repoRoots: string[];
   workspaceRoot: string;

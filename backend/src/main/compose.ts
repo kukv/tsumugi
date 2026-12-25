@@ -1,4 +1,4 @@
-// 各層を手で組み立てる。順は ts-main の決まり(起動の順)に従う。
+// 各層を手で組み立てる。起動の順は compose のコメントに書く。
 // Electrobun に触れるもの(Host)と、利用者の環境に触れるもの(System)は引数で受け、テストでは偽物に差し替える。
 // 前の版から変えたところ:
 // - hook と mcp の入口、ws のソケット、実行ファイルの場所を道具に渡すことは無い(道具とガードはアプリの中で動く)。
@@ -101,6 +101,11 @@ export type Composed = {
 };
 
 // compose は各層を組み立てる。状態の置き場所が分からないか、保存した状態を読めなければ投げる。
+// 起動の順: ログ → ログインシェルの環境変数 → 状態の置き場所 → ghq root と filestore.open → 設定 → 送り出し(Publisher)
+// → 通知とバッジ → 見張り → Manager → ワークスペース → タスク → オーケストレーション → importOnce
+// → 同梱プラグインの設置(待つ。コマンドの一覧の取り直しが pluginDir を使うため)と版の確かめ(待たない)
+// → コマンドの一覧の取り直し(投げっぱなし) → サービスと受け手。
+// 窓は compose のあとで index.ts が作り、attach で窓と画面への送り先を結んでから start を呼ぶ。
 export async function compose(host: Host, sys: System): Promise<Composed> {
   // 起動を止めない問題は warnings に集めて画面の帯に出す(Finder から開いた .app は、起動に失敗すると画面に何も出さずに終わるため)
   const warnings: string[] = [];

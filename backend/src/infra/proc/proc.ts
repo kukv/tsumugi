@@ -32,9 +32,10 @@ export type RunResult = {
 
 // cmd を、シェルを通さずに args をそのまま渡して流す。標準出力と標準エラーは UTF-8 として読む。
 // 終了コードが 0 でなくても投げない(結果の code で見る)。起動できなかったときと、取り消されたときは投げる。
+// 起動できなかったときのエラーは exec: "<cmd>": <理由> の Error(元のエラーは cause)。
 // 取り消しのエラーは signal.reason(既定は name が "AbortError" の DOMException、AbortSignal.timeout なら "TimeoutError")。
 // 止めるのは起動した子だけで、孫は止めない。
-// Windows では PATH の上の .exe だけを探し、作業ディレクトリは探さない(lookPath)。
+// Windows では PATH の上の .exe だけを探し、作業ディレクトリは探さない(lookPath)。POSIX は spawn の探し方のまま。
 export function run(cmd: string, args: readonly string[], opts: RunOptions = {}): Promise<RunResult> {
   const { signal } = opts;
   if (signal?.aborted) return Promise.reject(signal.reason);
@@ -105,7 +106,8 @@ export function run(cmd: string, args: readonly string[], opts: RunOptions = {})
         finish(() => reject(signal?.reason));
         return;
       }
-      // 出力が閉じるのを待つ。孫が出力を持ったままなら waitDelay で切り上げる
+      // 出力が閉じるのを待つ。孫が出力を持ったままなら waitDelay で切り上げる。
+      // この待ちのあいだに取り消されたら、出力が先に閉じれば signal.reason で投げ、waitDelay が先なら結果を返す
       timer = setTimeout(() => finish(() => resolve(result())), waitDelay);
     });
     // ふつうは exit のあとに来る。取り消したときは、exit より先に来ても投げる
@@ -161,7 +163,7 @@ function lookPathPosix(cmd: string, env: Readonly<Record<string, string | undefi
 }
 
 // Windows では .exe だけを探し、.cmd と .bat は起動しない。区切りは \ / :。拡張子があれば .exe を足さない。
-// 環境変数の名前は大文字と小文字を区別しない。
+// 環境変数の名前は大文字と小文字を区別しない。signal を受ける run の中からも呼ぶが、PATH の項目は同期の statSync で調べる。
 function lookPathWindows(cmd: string, env: Readonly<Record<string, string | undefined>>): string {
   if (/[\\/:]/.test(cmd)) return cmd;
   const name = path.win32.extname(cmd) === "" ? `${cmd}.exe` : cmd;

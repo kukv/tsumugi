@@ -754,7 +754,7 @@ describe("Review Focus", () => {
   });
 });
 
-// entry.mu の区間が、待つあいだに割り込まれないことを確かめる(ts-app の「順番待ち」)。
+// entry.mu の区間が、待つあいだに割り込まれないことを確かめる(backend-architecture の「順番待ち(Serial)」)。
 describe("順番待ち", () => {
   // handle が turn_end の保存を待っているあいだに、届けたメッセージの advance が状態を進めても、
   // handle の idle で上書きしない(advance は handle の終わりを待つ)

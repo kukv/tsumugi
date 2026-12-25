@@ -133,7 +133,8 @@ export class Service {
     await this.d.workspaces.create(n);
   }
 
-  // closeWorkspace はワークスペースを閉じる。removeDir のとき、ディレクトリの中がリンクだけなら消す。
+  // closeWorkspace はワークスペースを閉じる。中にタスクが残っていれば ConflictError(閉じない)。画面は先に、タスクごとに closeTask を呼ぶ。
+  // removeDir のとき、ディレクトリの中がリンクと空の tasks/ だけなら消す。
   // ほかのファイルがあって消さなかったときは、dirKept を true にして dir にそのパスを入れる。
   async closeWorkspace(name: string, removeDir: boolean): Promise<WorkspaceClosedView> {
     const n = workspace.newName(name);
@@ -159,6 +160,7 @@ export class Service {
   // promoteTask はソロのタスクを、オーケストレーターのいるタスクに昇格する。足すリポは 0 個でもよい。
   // 昇格できたら、オーケストレーターに引き継ぎと最初の指示(空なら送らない)を届ける。
   // 引き継ぎを届けられなくても昇格は取り消せない(もう一度昇格できない)ので、投げずに、その旨を warning に入れて返す。
+  // エラーにすると、ダイアログが開いたまま残り、もう一度押すと「もうオーケストレーターがいます」になるため。
   async promoteTask(input: PromoteTaskInput): Promise<PromoteResultView> {
     const id = task.parseID(input.taskId);
     const repos = repoChoices(input.repos);
@@ -173,7 +175,9 @@ export class Service {
     return { task: taskView(t, (aid) => this.d.sessions.status(aid), await this.rootsOrNone()), warning };
   }
 
-  // renameTask はタスクの表示名を変える。空(空白だけ)なら表示名を消し、作ったときのタスク名の表示に戻す。
+  // renameTask はタスクの表示名を変える(ブランチ名と作業ディレクトリは変えない)。前後の空白は落とす。
+  // 空(空白だけ)なら表示名を消し、作ったときのタスク名の表示に戻す。制御文字と長すぎる名前は ValidationError。
+  // 保存のあと taskChanged を送る。
   async renameTask(taskId: string, title: string): Promise<void> {
     const id = task.parseID(taskId);
     const t = task.newTitle(title);
@@ -187,6 +191,7 @@ export class Service {
   }
 
   // commands はエージェントで使えるスラッシュコマンドとスキルを返す。自分の一覧が無ければ最後に取れた一覧、それも無ければ空。
+  // エラーになるのは ID の形が悪いときだけ。
   async commands(agentId: string): Promise<CommandView[]> {
     const id = agent.parseID(agentId);
     return commandViews(await this.d.sessions.commands(id));
@@ -225,13 +230,18 @@ export class Service {
     this.d.attention.setViewing(id, true);
   }
 
-  // changes はエージェントのブランチの差分の量を返す。
+  // changes / pullRequest / createPullRequest は成果欄のメソッド。
+  // どれも、オーケストレーターの ID か、まだブランチの無いエージェントの ID なら ConflictError。
+
+  // changes はエージェントのブランチの、origin/<base> からのコミット済みの差分の量と、未コミットのファイルの数を返す(fetch はしない)。
   async changes(agentId: string): Promise<ChangesView> {
     const id = agent.parseID(agentId);
     return changesView(await this.d.outcomes.changes(id));
   }
 
-  // pullRequest はエージェントのブランチの PR と、レビューと CI の状況を返す。無ければ exists が false。
+  // pullRequest はエージェントのブランチの PR と、レビューと CI の状況を返す。無ければエラーにせず exists が false。
+  // エージェントを作るより前の PR は無いものとして扱う(domain の outcome.pick が選ぶ)。
+  // GitHub のリポジトリでなければ、エラーにせず notHosted が true(exists は false)。
   async pullRequest(agentId: string): Promise<PullRequestView> {
     const id = agent.parseID(agentId);
     const { pr, presence } = await this.d.outcomes.pullRequest(id);
@@ -239,6 +249,9 @@ export class Service {
   }
 
   // createPullRequest はエージェントのブランチを push して PR を作る。
+  // 進んだコミットが無い、PR がもうある(マージ済みと閉じたものも含む)、GitHub のリポジトリでない、のどれかなら push せずに ConflictError。
+  // 確かめたあとにコミットが消えたときも ConflictError だが、ブランチは push 済みのまま残る。
+  // イベントは出さないので、画面が取り直す。
   async createPullRequest(agentId: string): Promise<void> {
     const id = agent.parseID(agentId);
     await this.d.outcomes.createPullRequest(id);
@@ -264,7 +277,9 @@ export class Service {
     };
   }
 
-  // saveLocations はリポジトリとワークスペースの置き場所を保存し、まだなら既存のワークスペースを取り込む。
+  // saveLocations はワークスペースの置き場所を作ってから、リポジトリとワークスペースの置き場所を保存し、まだなら既存のワークスペースを取り込む。
+  // 取り込みは .git のあるフォルダをワークスペースにしない(infra/workspacedir)。
+  // ワークスペースの置き場所の中にリポジトリがあるかは画面だけが確かめ、ここでは見ない。
   async saveLocations(input: LocationsInput): Promise<void> {
     const roots = input.repoRoots.map((raw) => fspath.newAbs(raw));
     // 空ならゼロ値のまま(newLocations が入力の誤りにする)

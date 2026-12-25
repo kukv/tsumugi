@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { joinErrors } from "../internal/errors";
 import { isQueued, QueuedError } from "./errors";
 
-// 束ねたエラー(AggregateError)の中も見る(ts-app の「エラー」)。
+// 束ねたエラー(AggregateError)の中も見る(error-handling の「エラーの種類」)。
 describe("isQueued", () => {
   test("束ねたエラーの中の QueuedError も見分ける", () => {
     const queued = new QueuedError({ cause: new Error("broken pipe") });
