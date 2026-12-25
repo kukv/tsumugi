@@ -39,7 +39,7 @@ describe("TestTaskReplaceAgent", () => {
     const s = agent.newSessionID("sess");
     const got = tk.replaceAgent(a.withSession(s));
     expect(agentAt(got, 0).session().ok).toBe(true); // 置き換わった
-    expect(agentAt(tk, 0).session().ok).toBe(false); // 元の Task の Agents は書き換わらない
+    expect(agentAt(tk, 0).session().ok).toBe(false); // 元の Task の agents は書き換わらない
   });
 });
 

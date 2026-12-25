@@ -589,7 +589,7 @@ export const sampleSettings: SettingsView = {
 // 置き場所がまだ決まっていない(初回の設定画面を出す)
 export const sampleUnreadySettings: SettingsView = { ...sampleSettings, repoRoots: [], workspaceRoot: "", ready: false };
 
-// main.go が起動時に集める警告と同じ形の文
+// backend/src/main/compose.ts の compose が起動時に warnings に集める警告と同じ形の文
 export const sampleWarnings: string[] = ["動作を確認した Claude Code は 2.1.353 です（いまは 2.1.400）。動きが違うかもしれません。"];
 
 // 終わっていない作業(helm template を実行中)で終わる時系列。右の欄の作業中の枚で使う

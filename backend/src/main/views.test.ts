@@ -361,7 +361,7 @@ describe("TestPullRequestView", () => {
   });
 });
 
-// GitHub のリポジトリでなければ、PR は無い扱いにして NotHosted を立てる
+// GitHub のリポジトリでなければ、PR は無い扱いにして notHosted を立てる
 describe("TestPullRequestViewNotHosted", () => {
   test("PullRequestViewNotHosted", () => {
     expect(pullRequestView({ ok: false }, outcome.presenceNotHosted)).toEqual({ ...emptyPullRequest, notHosted: true });

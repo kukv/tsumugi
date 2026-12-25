@@ -2,7 +2,7 @@
 // メソッドは画面から来た文字列を値オブジェクトにし、app を呼び、画面向けの型に詰めるだけにする。
 // エラーはそのまま投げ、code への変換は errors.ts の marshalError に任せる。
 // 前の版から変えたところ:
-// - ServiceShutdown は置かない。終了の片づけは shutdown.ts(ws のソケットは無い)。
+// - 終了の片づけはサービスに置かず、shutdown.ts に置く(ws のソケットは無い)。
 // - openUrl を足す(前の版は画面が直に URL を開いていた)。
 // - Electrobun に触れるもの(フォルダ選びのダイアログと、URL を開くこと)は Deps の関数で受ける(main/ で electrobun を import してよいのは electrobun.ts と index.ts だけ)。
 import type { Watcher } from "../app/attention/watcher";
@@ -76,7 +76,7 @@ export type Deps = {
   readonly openExternal: (url: string) => boolean;
 };
 
-// 空の agent.ID(SetViewing で「どの会話も出していない」ときに渡す。ok が false なので使われない)。
+// 空の agent.ID(setViewing で「どの会話も出していない」ときに渡す。ok が false なので使われない)。
 const noAgent = agent.parseID("00000000-0000-0000-0000-000000000000");
 
 // openUrl が開いてよい URL の種類。

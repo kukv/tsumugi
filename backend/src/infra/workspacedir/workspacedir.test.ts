@@ -228,7 +228,7 @@ describe("TestScanSkipsUnreadableWorkspace", () => {
     const locked = path.join(root, "locked");
     mkdir(locked);
     chmodSync(locked, 0o000);
-    // TempDir を消せるよう戻す
+    // 一時ディレクトリを消せるよう戻す
     cleanups.push(() => chmodSync(locked, 0o755));
 
     // 読めないワークスペースで止まらない

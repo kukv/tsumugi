@@ -154,7 +154,7 @@ describe("TestSaveLocationsImports", () => {
     const e = newEnv([], [], []);
     e.settings.saved = new settings.Settings({ locations: settings.zeroLocations });
 
-    // 空の RepoRoots
+    // 空の repoRoots
     await expect(e.s.saveLocations({ repoRoots: [], workspaceRoot: fspathtest.path("/w") })).rejects.toBeInstanceOf(
       ValidationError,
     );
@@ -162,7 +162,7 @@ describe("TestSaveLocationsImports", () => {
     await expect(
       e.s.saveLocations({ repoRoots: ["src"], workspaceRoot: fspathtest.path("/w") }),
     ).rejects.toBeInstanceOf(ValidationError);
-    // 空の WorkspaceRoot
+    // 空の workspaceRoot
     await expect(
       e.s.saveLocations({ repoRoots: [fspathtest.path("/src")], workspaceRoot: "" }),
     ).rejects.toBeInstanceOf(ValidationError);
@@ -201,7 +201,7 @@ describe("TestCheckLocation", () => {
   }
 });
 
-// エージェントの Repo は置き場所からの見出し、RepoPath は本体の絶対パス
+// エージェントの repo は置き場所からの見出し、repoPath は本体の絶対パス
 describe("TestServiceTreeUsesLabel", () => {
   test("ServiceTreeUsesLabel", async () => {
     const { tk } = soloTask();
@@ -422,7 +422,7 @@ describe("TestPromoteTaskErrors", () => {
   }
 });
 
-// 引き継ぎを届けられなくても昇格は取り消せないので、エラーにせず Warning で返す
+// 引き継ぎを届けられなくても昇格は取り消せないので、エラーにせず warning で返す
 describe("TestPromoteTaskWarning", () => {
   test("PromoteTaskWarning", async () => {
     const logged = spyOn(console, "error").mockImplementation(() => {});
@@ -462,7 +462,7 @@ describe("TestServiceSendTellsOrchestrator", () => {
   });
 });
 
-// TestServiceShutdownClosesSocketFirst は訳さない。TS 版には ws のソケットが無く(道具はアプリの中で動く)、
+// ソケットを先に閉じることは確かめない。ws のソケットが無く(道具はアプリの中で動く)、
 // 終了の片づけはサービスでなく main/shutdown.ts(T6)に置き、その順はそちらのテストで確かめる。
 
 // 見ている会話の確認は通知しない。空の ID は「見ている会話なし」なので、また通知する
@@ -511,7 +511,7 @@ describe("TestSetViewing", () => {
   });
 });
 
-// 置き場所が未設定でも、RepoRoots は null でなく [] で画面に届く
+// 置き場所が未設定でも、repoRoots は null でなく [] で画面に届く
 describe("TestServiceSettings", () => {
   test("ServiceSettings", async () => {
     const { deps } = newEnv([], [], []);

@@ -2,11 +2,11 @@
 
 // エージェントのブランチの変更の量。
 export class Changes {
-  // files、added、deleted は origin/<Base>... からのコミット済みの差分
+  // files、added、deleted は origin/<base>... からのコミット済みの差分
   readonly files: number;
   readonly added: number;
   readonly deleted: number;
-  readonly commits: number; // origin/<Base> より進んだコミットの数
+  readonly commits: number; // origin/<base> より進んだコミットの数
   readonly uncommitted: number; // 未コミットのファイルの数
 
   constructor(init: {

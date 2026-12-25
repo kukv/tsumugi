@@ -442,7 +442,7 @@ describe("TestDeleteBranchIfMergedMissingBranch", () => {
   );
 });
 
-// git_unix_test.go
+// 子が出力を持ったまま残っても、git の実行が成功として返ること(Windows 以外)
 describe("TestRunSucceedsWhenChildHoldsOutput", () => {
   test.skipIf(!hasGit || process.platform === "win32")(
     "RunSucceedsWhenChildHoldsOutput",
@@ -451,7 +451,7 @@ describe("TestRunSucceedsWhenChildHoldsOutput", () => {
       const pidFile = path.join(tempDir(), "pid");
       try {
         // git は 0 で終わるが、子(ssh の ControlPersist のようなもの)が出力を持ったまま残る。
-        // 子は長く残し、WaitDelay(2s)との差を大きくとって、負荷が高くても揺れないようにする
+        // 子は長く残し、waitDelay(2 秒)との差を大きくとって、負荷が高くても揺れないようにする
         const start = Date.now();
         const out = await run(["-c", `alias.hold=!sleep 60 & echo $! > '${pidFile}'; echo ok`, "hold"]);
         expect(trimSpace(out)).toBe("ok");

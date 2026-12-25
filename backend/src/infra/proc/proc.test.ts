@@ -131,7 +131,7 @@ describe("run", () => {
     expect(got.stdout).toBe("あ");
   });
 
-  test("コマンドが終わったのに孫が出力を持ったままなら、WaitDelay で切り上げてパイプを閉じる", async () => {
+  test("コマンドが終わったのに孫が出力を持ったままなら、waitDelay(2 秒)で切り上げてパイプを閉じる", async () => {
     const dir = tempDir();
     try {
       const closedFile = path.join(dir, "closed");

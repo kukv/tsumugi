@@ -152,7 +152,7 @@ function decideEdit(r: Request, worktree: string, style: PathStyle, resolve: (p:
     if (!isRelative(style, p)) {
       return outside;
     }
-    // path.Join は .. をたたんでしまうので、つなぐだけにする
+    // path.join は .. をたたんでしまうので、つなぐだけにする
     p = r.cwd + "/" + p;
     if (!isAbs(style, p)) {
       return outside;

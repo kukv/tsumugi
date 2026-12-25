@@ -89,7 +89,7 @@ describe("TestToolsByRole", () => {
           expect(v.description, `${t.name}.${k}`).not.toBe("");
         }
       }
-      // timeline.Build は ws_msg の入力の to と text を読むので、引数の名前は変えられない
+      // timeline.build は ws_msg の入力の to と text を読むので、引数の名前は変えられない
       expect(props["ws_msg"]).toEqual(["text", "to"]);
       expect(props["ws_ls"]).toEqual([]);
       if (props["ws_spawn"] !== undefined) {

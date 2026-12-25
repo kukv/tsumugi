@@ -129,7 +129,7 @@ describe("TestRunDeniesSiblingWorktree", () => {
     expect(await call(scope(wt, taskDir), input)).toEqual(deny("tsumugi: 同じタスクのほかの worktree には触れません。"));
   });
 
-  // 「WS_TASK_DIR が壊れていれば拒否」は訳さない: taskDir は fspath.Abs で、壊れた値を作れない(newAbs が投げる)
+  // taskDir が壊れた値のときの拒否は確かめない: taskDir は fspath.Abs で、壊れた値を作れない(newAbs が投げる)
 
   test("WS_TASK_DIR が無ければ判定しない", async () => {
     const { wt, input } = setup();
