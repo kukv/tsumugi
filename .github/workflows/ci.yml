@@ -267,53 +267,29 @@ jobs:
       - name: Build
         run: mise run ts:build
 
-      # 仮の段。Task 4 の Step 3 で消す
-      # Windows のビルドの出力の形(展開した木の場所、tar.zst の中身、tar が zstd を読めるか)を見る。
-      - name: List Windows build outputs (temporary)
+      # Scoop で配る置くだけの zip を作る。中身を一覧し、bin\launcher.exe が無ければ落ちる
+      - name: Pack (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
-        continue-on-error: true
-        run: |
-          $ErrorActionPreference = 'Continue'
-          foreach ($dir in 'backend/build', 'backend/artifacts') {
-            Write-Host "=== $dir ==="
-            Get-ChildItem -Recurse -Depth 5 -Force $dir |
-              Where-Object { $_.FullName -notmatch '[\\/]node_modules([\\/]|$)' } |
-              Select-Object FullName, Length |
-              Format-Table -AutoSize -Wrap | Out-String -Width 400 | Write-Host
-          }
+        run: ./.github/scripts/pack-windows.ps1 -Version 0.0.1 -OutDir dist
 
-          Write-Host "=== tar ==="
-          $tar = Get-Command tar -ErrorAction SilentlyContinue
-          if ($tar) {
-            Write-Host "tar: $($tar.Source)"
-            tar --version
-            $help = (tar --help 2>&1) -join "`n"
-            if ($help -match 'zstd') { Write-Host 'tar --help mentions zstd' } else { Write-Host 'tar --help does not mention zstd' }
-          } else {
-            Write-Host 'tar is not on PATH'
-          }
+      - name: Upload zip (Windows)
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tsumugi-windows-x64
+          path: dist/tsumugi-0.0.1-windows-x64.zip
+          if-no-files-found: error
+          retention-days: 7
 
-          foreach ($zst in Get-ChildItem backend/artifacts -Filter *.tar.zst -ErrorAction SilentlyContinue) {
-            Write-Host "=== tar -tf $($zst.FullName) (first 30) ==="
-            $entries = tar -tf $zst.FullName 2>&1
-            Write-Host "tar exit code: $LASTEXITCODE"
-            $entries | Select-Object -First 30 | ForEach-Object { Write-Host $_ }
-            Write-Host "entries: $(@($entries).Count)"
-          }
-
-          foreach ($zip in Get-ChildItem backend/artifacts -Filter *.zip -ErrorAction SilentlyContinue) {
-            Write-Host "=== zip entries $($zip.FullName) ==="
-            Add-Type -AssemblyName System.IO.Compression.FileSystem
-            $z = [System.IO.Compression.ZipFile]::OpenRead($zip.FullName)
-            $z.Entries | Select-Object FullName, Length | Format-Table -AutoSize | Out-String -Width 400 | Write-Host
-            $z.Dispose()
-          }
-
-          Write-Host "=== icon ==="
-          Write-Host "build/windows/icon.ico exists: $(Test-Path build/windows/icon.ico)"
-          Write-Host 'アイコンの警告は、上の Build の段のログで確かめる(ここでは流し直さない)'
-          exit 0
+      - name: Upload dmg (macOS)
+        if: runner.os == 'macOS'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tsumugi-macos-arm64
+          path: backend/artifacts/macos-arm64-tsumugi.dmg
+          if-no-files-found: error
+          retention-days: 7
 
       # hutch install がロックファイルを書き換えたら、コミットした版とずれている
       - name: Lockfiles are unchanged
