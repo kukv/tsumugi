@@ -205,7 +205,7 @@ jobs:
             version: $version,
             description: "複数リポのタスクを、リポごとの Claude Code のエージェントで進めるアプリ",
             homepage: "https://github.com/kukv/tsumugi",
-            license: "Unknown",
+            license: "MIT",
             notes: "Git for Windows と Claude Code(claude)と WebView2 が要ります。",
             url: "https://github.com/kukv/tsumugi/releases/download/v\($version)/tsumugi-\($version)-windows-x64.zip",
             hash: $hash,
