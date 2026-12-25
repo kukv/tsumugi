@@ -1,7 +1,7 @@
-// ログを、標準エラーに加えてファイル(infra/logfile)にも出す(Go の main.go の startLog に当たる)。
+// ログを、標準エラーに加えてファイル(infra/logfile)にも出す。
 // Finder や Dock から開いた .app の標準エラーはどこにも残らないため。
-// Go の slog の代わりに console を差し替える。Go の debug.SetCrashOutput の代わりに、捕まえ損ねた例外と rejection をログに残す
-// (捕まえ損ねた例外では、Go の panic と同じくアプリは終わる。終えるのは Electrobun の受け手)。
+// console を差し替え、捕まえ損ねた例外と rejection をログに残す
+// (捕まえ損ねた例外ではアプリは終わる。終えるのは Electrobun の受け手)。
 import { formatWithOptions } from "node:util";
 import { errorText } from "../app/internal/errors";
 import type * as fspath from "../domain/fspath/fspath";

@@ -26,7 +26,7 @@ afterEach(() => {
   for (const dir of temps.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
-// Go の t.TempDir()。
+// テストごとの一時ディレクトリ。
 function tempDir(): string {
   const dir = mkdtempSync(path.join(tmpdir(), "tsumugi-workspacedir-"));
   temps.push(dir);
@@ -41,7 +41,7 @@ function mkdir(p: string): void {
   mkdirSync(p, { recursive: true, mode: 0o755 });
 }
 
-// Go の os.Symlink と同じく、Windows では行き先がディレクトリならディレクトリのリンクにする(ジャンクションにはしない)。
+// Windows では行き先がディレクトリならディレクトリのリンクにする(ジャンクションにはしない)。
 function symlink(oldname: string, newname: string): void {
   let isDir = false;
   try {
@@ -52,7 +52,7 @@ function symlink(oldname: string, newname: string): void {
   symlinkSync(oldname, newname, isDir ? "dir" : "file");
 }
 
-// Windows ではリンクを作る権限の無い runner がある(Go の fspathtest.Symlink は t.Skip する)。
+// Windows ではリンクを作る権限の無い runner がある。
 // テストの中で飛ばせないので、読み込むときに作れるかを確かめる。それ以外の OS では作れなければテストが落ちる。
 const cannotSymlink: boolean = (() => {
   if (process.platform !== "win32") return false;
@@ -68,7 +68,7 @@ const cannotSymlink: boolean = (() => {
   }
 })();
 
-// 権限で読めないディレクトリを作れない(Windows や root で動いている)ときは飛ばす(Go の t.Skip)。
+// 権限で読めないディレクトリを作れない(Windows や root で動いている)ときは飛ばす。
 const cannotLock: boolean = (() => {
   const dir = mkdtempSync(path.join(tmpdir(), "tsumugi-workspacedir-probe-"));
   const locked = path.join(dir, "locked");
@@ -359,7 +359,7 @@ describe("TestEnsureDir", () => {
   });
 });
 
-// Go には無い TS だけのテスト。Windows の Bun の rm と removeIfOnlyLinks が、リンクの中へ入って行き先を消さないことを確かめる。
+// Windows の Bun の rm と removeIfOnlyLinks が、リンクの中へ入って行き先を消さないことを確かめる。
 describe("Review Focus", () => {
   // newLinkedWorkspace は、中身のあるディレクトリを指すディレクトリのリンクを置いたワークスペースを作る。
   function newLinkedWorkspace(): { dir: string; target: string; inner: string } {

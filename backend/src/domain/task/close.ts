@@ -1,4 +1,4 @@
-// ワークスペースを閉じてよいかの判定(Go の internal/domain/task/close.go に当たる)。
+// ワークスペースを閉じてよいかの判定。
 import { ConflictError } from "../errors";
 import type * as workspace from "../workspace/workspace";
 import type { Task } from "./task";

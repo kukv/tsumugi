@@ -8,7 +8,7 @@ import type { ToolResult, ToolSpec } from "../session/cli";
 import { QueuedError } from "../session/errors";
 import { type Member, membersText, type SpawnInput, type WsHandlers, wsTools } from "./tools";
 
-// 偽の WsHandlers に届いた呼び出し(Go の fakeApp の reqs に当たる)。
+// 偽の WsHandlers に届いた呼び出し。
 type Call =
   | { op: "message"; caller: agent.ID; to: agent.Name; text: string }
   | { op: "list"; caller: agent.ID }
@@ -56,7 +56,7 @@ function callTool(tools: readonly ToolSpec[], name: string, args: Record<string,
   return find(tools, name).handle(args);
 }
 
-// テストの ws_ls に載せるエージェント 1 体(Go の lsMember)。
+// テストの ws_ls に載せるエージェント 1 体。
 function lsMember(name: string, owner: string, st: agent.Status): Member {
   const dir = fspath.newAbs(fspathtest.path(`/ws/alpha/tasks/fix-login/${name}`));
   const a = agent.newAgent(
@@ -76,7 +76,7 @@ describe("TestToolsByRole", () => {
     [agent.roleAgent, ["ws_branch", "ws_ls", "ws_msg"]],
     [agent.roleOrchestrator, ["ws_ls", "ws_msg", "ws_spawn"]],
   ];
-  // Go の "" の行(WS_ROLE が無い)は訳さない: 役割は agent.Role で、どちらかに決まっている
+  // 役割は agent.Role で、どちらかに決まっている(役割の無い行は無い)
   for (const [role, want] of cases) {
     test(role, () => {
       const tools = wsTools(role, agent.newID(), fakeHandlers().h);
@@ -106,7 +106,7 @@ describe("TestToolsByRole", () => {
     });
   }
 
-  test("説明は Go の internal/mcp/server.go のまま", () => {
+  test("道具の説明と入力の説明は決めた文のまま", () => {
     const all = [
       ...wsTools(agent.roleAgent, agent.newID(), fakeHandlers().h),
       ...wsTools(agent.roleOrchestrator, agent.newID(), fakeHandlers().h),
@@ -171,7 +171,7 @@ describe("TestMsgQueuedReturnsNote", () => {
   });
 
   test("包まれた QueuedError も溜まっただけとみなす", async () => {
-    // Go の errors.Is と同じく cause をたどる
+    // cause をたどる
     const wrapped = new Error("包んだ", { cause: new QueuedError() });
     const { h } = fakeHandlers({ messageError: wrapped });
     const res = await callTool(wsTools(agent.roleOrchestrator, agent.newID(), h), "ws_msg", {
@@ -267,7 +267,7 @@ describe("TestToolErrorFromApp", () => {
   });
 });
 
-// Go の wsapi の handle が、ハンドラーを呼ぶ前に入力を検証していたところ。
+// ハンドラーを呼ぶ前に入力を検証するところ。
 describe("handle の検証", () => {
   test("ws_msg の宛先が名前として正しくなければ、ハンドラーを呼ばずにエラー", async () => {
     const { h, calls } = fakeHandlers();

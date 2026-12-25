@@ -34,7 +34,7 @@ describe("TestArgsAgent", () => {
     expect(got.cwd).toBe(fspathtest.path("/work/task/repo"));
     expect(got.systemPrompt).toEqual({ type: "preset", preset: "claude_code", append: "あなたはエージェント", snapshot: false });
     expect(got.plugins).toEqual([{ type: "local", path: fspathtest.path("/app/claude-plugin"), skipMcpDiscovery: true }]);
-    // Go の --permission-prompt-tool stdio は、canUseTool を渡すと SDK が付ける
+    // canUseTool を渡すと SDK が --permission-prompt-tool stdio を付ける
     expect(got.canUseTool).toBe(canUseTool);
     expect(got.pathToClaudeCodeExecutable).toBe("/bin/claude");
     // 許可モードは渡さない。settingSources も省き、claude -p と同じく全部の設定を読ませる

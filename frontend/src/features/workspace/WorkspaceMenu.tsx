@@ -12,7 +12,7 @@ import { workspaceColors, workspaceWaiting } from "./workspaceOrder";
 export const shortcutCount = 5;
 
 type RowsProps = {
-  // Go が返す順のまま並べる(切り替えても ⌘1〜⌘5 の行き先を変えない)
+  // バックエンドが返す順のまま並べる(切り替えても ⌘1〜⌘5 の行き先を変えない)
   workspaces: WorkspaceView[];
   current: WorkspaceView | null;
   onPick: (name: string) => void;

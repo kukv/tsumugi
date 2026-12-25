@@ -296,7 +296,7 @@ describe("ガードのフックと道具の配線", () => {
   });
 });
 
-// --- 一覧を取るためだけの起動(Go の probe_unix_test.go) ---
+// --- 一覧を取るためだけの起動 ---
 
 describe("TestProbeArgs", () => {
   test("ProbeArgs", () => {

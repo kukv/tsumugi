@@ -1,4 +1,4 @@
-// CLI に依存しないガードの入口(Go の internal/hook/hook.go に当たる)。
+// CLI に依存しないガードの入口。
 // 道具の名前と入力を guard.decide で判定する。実パスの解決と、worktree にまだブランチが無いかの判定はここで fs に触れて行う。
 // CLI ごとのフック(claude なら claude/hook.ts)は、これを呼んで拒否の形に直すだけにする。
 import { lstat, readFile, readlink, stat } from "node:fs/promises";
@@ -14,7 +14,7 @@ const allow: GuardVerdict = { deny: false };
 
 const reasonNoWorktree = "tsumugi: 担当の worktree が分かりません。";
 // 入力が読めない(tool_input が object でない、パスやコマンドが文字列でない)とき。
-// Go は JSON を struct に読めなければ何もせず通していたが、ガードは安全の柵なので拒否に倒す。
+// ガードは安全の柵なので、読めなければ通さずに拒否に倒す。
 export const reasonUnreadable = "tsumugi: 道具の入力が読めません。";
 // 判定の途中で投げたとき(fs の失敗・取り消しなど)。
 export const reasonFailed = "tsumugi: 道具の呼び出しを確かめられませんでした。";
@@ -75,7 +75,7 @@ type Fields =
   | { readonly ok: true; readonly filePath: string; readonly notebookPath: string; readonly command: string }
   | { readonly ok: false };
 
-// 入力から、判定に使う項目を取り出す。無い項目は ""(Go の struct のゼロ値と同じ)。
+// 入力から、判定に使う項目を取り出す。無い項目は ""。
 // 項目があるのに文字列でない(数・null・配列・object)ときと、入力が object でないときは読めないとする。
 // 文字列でない値を "" にそろえるだけだと、command が "" の Bash を decide が許してしまうため。
 function readFields(input: unknown): Fields {
@@ -150,7 +150,7 @@ export async function detached(worktree: fspath.Abs, signal?: AbortSignal): Prom
       await stat(path.join(gitDir, name));
       return false;
     } catch (e) {
-      // 無いこと以外の失敗(権限など)は、Go と同じく「ある」とみなす
+      // 無いこと以外の失敗(権限など)は「ある」とみなす
       if ((e as NodeJS.ErrnoException).code !== "ENOENT") return false;
     }
   }
@@ -160,7 +160,7 @@ export async function detached(worktree: fspath.Abs, signal?: AbortSignal): Prom
 // maxLinks はたどるシンボリックリンクの上限。リンクの輪で止まらなくならないようにする(OS の ELOOP と同じ程度)。
 const maxLinks = 40;
 
-// Go の filepath.VolumeName。POSIX は ""、Windows は C: や \\srv\share。
+// パスの先頭のボリューム名。POSIX は ""、Windows は C: や \\srv\share。
 function volumeName(p: string): string {
   if (process.platform !== "win32") return "";
   return path.win32.parse(p).root.replace(/[\\/]$/, "");
@@ -171,7 +171,7 @@ function volumeName(p: string): string {
 // まだ無い要素は字面のままつなぐ。まだ無いファイルへの書き込みでも、リンク越しに worktree の外へ出ないかを見られる。
 // Windows ではボリューム(C: や \\srv\share)から始め、/ で区切った書き方も受ける。
 // リンクの先を読めないときと、たどるリンクが maxLinks を超えたときは、どの worktree とも一致しない "" を返す(拒否に倒す)。
-// (Go はジャンクションを ModeIrregular で見分けていた。node はジャンクションもシンボリックリンクとして返すので分けない)
+// (node はジャンクションもシンボリックリンクとして返すので分けない)
 export async function resolveRealPath(p: string): Promise<string> {
   if (!fspath.isAbs(p)) {
     return path.normalize(p);

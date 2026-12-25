@@ -10,7 +10,6 @@ function gate(): { promise: Promise<void>; open: () => void } {
   return { promise, open };
 }
 
-// Go に無いテスト(Go の sync.Mutex に当たる補助なので、Go のテスト関数は無い)。
 describe("Serial", () => {
   test("並べた 3 つの仕事は、始めた順に 1 つずつ動く", async () => {
     const s = new Serial();

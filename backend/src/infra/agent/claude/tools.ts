@@ -1,4 +1,4 @@
-// ToolSpec を Agent SDK の in-process の MCP サーバーに結びつける(Go の同梱プラグインの .mcp.json と `tsumugi mcp` に当たる)。
+// ToolSpec を Agent SDK の in-process の MCP サーバーに結びつける。
 // CLI からは道具が mcp__<サーバー名>__<道具の名前> に見える(domain/timeline の toolWs* と wsToolsPattern)。
 import { createSdkMcpServer, type McpSdkServerConfigWithInstance, tool } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
@@ -10,7 +10,7 @@ type CallToolResult = Awaited<ReturnType<Parameters<typeof tool>[3]>>;
 // in-process の MCP サーバーの名前。Options.mcpServers のキーにも同じ名前を使う。
 export const serverName = "tsumugi";
 
-// このサーバーの道具の全部。道具を渡されたセッションの許可リストに足す(確認なしで呼べるように。Go の internal/desktop/spec.go の wsTools)。
+// このサーバーの道具の全部。道具を渡されたセッションの許可リストに足す(確認なしで呼べるように)。
 export const wsToolsPattern = `mcp__${serverName}__*`;
 
 // mcpServer は tools を持つ MCP サーバーを返す。セッションごとに作る(道具は閉包で呼び出し元のエージェントを持つため)。

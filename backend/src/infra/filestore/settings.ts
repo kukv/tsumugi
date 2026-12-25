@@ -1,4 +1,4 @@
-// 設定の保存(Go の internal/infra/filestore/settings.go に当たる)。
+// 設定の保存。
 import type * as appsettings from "../../app/settings/repository";
 import type * as appworkspace from "../../app/workspace/service";
 import * as fspath from "../../domain/fspath/fspath";

@@ -1,4 +1,4 @@
-// worktree ごとに動くエージェントの値と集約(Go の internal/domain/agent に当たる)。
+// worktree ごとに動くエージェントの値と集約。
 import * as branch from "../branch/branch";
 import { quote, ValidationError } from "../errors";
 import * as fspath from "../fspath/fspath";
@@ -7,7 +7,7 @@ import type { Maybe } from "../maybe";
 import * as repo from "../repo/repo";
 import * as timeline from "../timeline/timeline";
 
-// Go では transition.go も同じ agent パッケージなので、agent.next のように呼べるようにする
+// transition.ts の関数も agent.next のように呼べるようにする
 export * from "./transition";
 
 // ID のコンストラクタはクラスの外から呼べないので、モジュールの中の生成だけをここで受け取る
@@ -118,7 +118,7 @@ export function newSessionID(raw: string): SessionID {
   return createSessionID(raw);
 }
 
-// 「まだ無い」の値(Go の agent.SessionID{})。
+// 「まだ無い」の値。
 export const zeroSessionID: SessionID = createSessionID("");
 
 // エージェントの状態。
@@ -231,7 +231,7 @@ export class Agent {
     return this.sessionID.isZero() ? { ok: false } : { ok: true, value: this.sessionID };
   }
 
-  // changes のフィールドを差し替えたコピーを返す。元の Agent は変えない(Go の値レシーバでフィールドを書き換えて返すのに当たる)。
+  // changes のフィールドを差し替えたコピーを返す。元の Agent は変えない。
   with(changes: Partial<AgentInit>): Agent {
     return new Agent({
       id: this.id,
@@ -253,7 +253,7 @@ export class Agent {
   }
 }
 
-// Go の agent.New。
+// エージェントを作る。
 export function newAgent(
   id: ID,
   name: Name,

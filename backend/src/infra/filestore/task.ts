@@ -1,4 +1,4 @@
-// タスクの保存(Go の internal/infra/filestore/task.go に当たる)。
+// タスクの保存。
 import type * as appattention from "../../app/attention/watcher";
 import type * as apporchestration from "../../app/orchestration/service";
 import type * as appoutcome from "../../app/outcome/service";
@@ -98,7 +98,7 @@ function newAgentRow(a: agent.Agent): AgentRow {
   return row;
 }
 
-// encodeTaskRow は Go の taskRow と同じ項目の順の JSON にする(omitempty の項目は空なら書かない)。
+// encodeTaskRow は前の版から引き継いだ項目の順の JSON にする(omitempty の項目は空なら書かない)。
 export function encodeTaskRow(r: TaskRow): Record<string, unknown> {
   const out: Record<string, unknown> = { id: r.id, workspace: r.workspace, name: r.name };
   if (r.branch !== "") out["branch"] = r.branch;
@@ -137,7 +137,7 @@ export function decodeTaskRow(v: unknown): TaskRow {
     dir: decode.str(o, "dir", w),
     mode: decode.str(o, "mode", w),
     agents: decode.list(o, "agents", w, decodeAgentRow),
-    // Go の *agentRow。null と無い項目は「いない」
+    // null と無い項目は「いない」
     orchestrator: orch === undefined || orch === null ? undefined : decodeAgentRow(orch),
     checkouts: decode.list(o, "checkouts", w, decodeCheckoutRow),
   };

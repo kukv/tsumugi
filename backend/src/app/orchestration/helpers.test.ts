@@ -1,4 +1,4 @@
-// app/orchestration のテストで共有する補助(Go では service_test.go と handoff_test.go の同じパッケージに置いたもの)。テストは置かない。
+// app/orchestration のテストで共有する補助。テストは置かない。
 import * as agent from "../../domain/agent/agent";
 import * as branch from "../../domain/branch/branch";
 import * as repo from "../../domain/repo/repo";

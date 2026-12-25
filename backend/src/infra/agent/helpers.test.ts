@@ -9,13 +9,13 @@ import { run } from "../proc/proc";
 // git を使うテストの時間の上限。Windows の CI では git の起動が遅い。
 export const timeout = 30_000;
 
-// Git for Windows は node の devNull(\\.\nul)を読めないので、Go の os.DevNull と同じ NUL を使う。
+// Git for Windows は node の devNull(\\.\nul)を読めないので、NUL を使う。
 const nullFile = process.platform === "win32" ? "NUL" : devNull;
 
-// git が無ければ git を使うテストを飛ばす(Go の newDetachedWorktree の t.Skip)。
+// git が無ければ git を使うテストを飛ばす。
 export const noGit = Bun.which("git") === null;
 
-// シンボリックリンクを作れない(Windows で権限が無い)ときは飛ばす(Go の fspathtest.Symlink の t.Skip)。
+// シンボリックリンクを作れない(Windows で権限が無い)ときは飛ばす。
 export const cannotSymlink: boolean = (() => {
   const dir = mkdtempSync(path.join(tmpdir(), "tsumugi-guard-probe-"));
   try {
@@ -36,7 +36,7 @@ export function cleanup(): void {
   for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
 }
 
-// Go の t.TempDir()。real なら実パス(Go の filepath.EvalSymlinks)にして返す。
+// テストごとの一時ディレクトリ。real なら実パスにして返す。
 export function tempDir(real = true): string {
   const d = mkdtempSync(path.join(tmpdir(), "tsumugi-guard-"));
   dirs.push(d);
@@ -47,7 +47,7 @@ export function symlink(target: string, link: string, type: "dir" | "file" | "ju
   symlinkSync(target, link, type);
 }
 
-// 利用者の git の設定に左右されずに git を流す(Go の gitT)。
+// 利用者の git の設定に左右されずに git を流す。
 export async function gitT(dir: string, ...args: string[]): Promise<{ code: number; out: string }> {
   const { code, stdout, stderr } = await run("git", ["-C", dir, ...args], {
     env: {
@@ -68,7 +68,7 @@ export async function mustGit(dir: string, ...args: string[]): Promise<void> {
   if (code !== 0) throw new Error(`git ${args.join(" ")}: exit status ${code}\n${out}`);
 }
 
-// ブランチの無い worktree を本物の git で作る(Go の newDetachedWorktree)。
+// ブランチの無い worktree を本物の git で作る。
 export async function newDetachedWorktree(): Promise<fspath.Abs> {
   const root = tempDir();
   const repo = path.join(root, "repo");

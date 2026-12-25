@@ -1,4 +1,4 @@
-// セッションが使う保存先の境界の型(Go の internal/app/session/repository.go に当たる)。
+// セッションが使う保存先の境界の型。
 import type * as agent from "../../domain/agent/agent";
 import type * as command from "../../domain/command/command";
 import type * as task from "../../domain/task/task";

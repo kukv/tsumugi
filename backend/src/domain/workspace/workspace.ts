@@ -1,4 +1,4 @@
-// ワークスペースの値と集約(Go の internal/domain/workspace に当たる)。
+// ワークスペースの値と集約。
 import { quote, ValidationError } from "../errors";
 import type * as fspath from "../fspath/fspath";
 import type * as repo from "../repo/repo";

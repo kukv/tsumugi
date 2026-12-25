@@ -1,5 +1,5 @@
 // メインの窓の設定。
-// Go の地の色 RGB(6,7,15) は、Electrobun の窓の設定に地の色が無いので付けない(画面の CSS の地の色で塗る)。
+// 窓の地の色は、Electrobun の窓の設定に地の色が無いので付けない(画面の CSS の地の色で塗る)。
 export function mainWindowOptions(): {
   title: string;
   url: string;
@@ -11,9 +11,9 @@ export function mainWindowOptions(): {
     title: "tsumugi",
     url: "views://mainview/index.html",
     frame: { width: 1280, height: 800, x: 200, y: 100 },
-    // Go 版(MacTitleBarHidden)と同じく、タイトルバーは隠して信号ボタンは残す
+    // タイトルバーは隠して信号ボタンは残す
     titleBarStyle: "hiddenInset",
-    // Go は信号ボタンの左端を 20、中心を上端から 28 に置いた(KeepTrafficLights(20, 28))。
+    // 信号ボタンは左端を 20、中心を上端から 28 に置くのを目安にする(前の版の位置)。
     // Electrobun の trafficLightOffset は、OS が決めた既定の位置に足す量(nativeWrapper.mm の applyTrafficLightOffset)。
     // 実機(macOS 27)では { x: 15, y: 15 } で左端が 24、中心が上端から 30 だった(2026-12-25)。既定の位置は左端 9、上端 8。
     // そこから、左端 20・中心 28(ボタンの高さ 14)になる量を足した { x: 11, y: 13 } はまだ低く見えたので、

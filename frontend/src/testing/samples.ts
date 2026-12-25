@@ -96,7 +96,7 @@ const loginTask: TaskView = {
   ],
 };
 
-// オーケストレーターのいるタスクで、エージェントが 2 体に増えたあと。Go と同じくオーケストレーターが先頭
+// オーケストレーターのいるタスクで、エージェントが 2 体に増えたあと。バックエンドと同じくオーケストレーターが先頭
 export const sampleOrchestrator: AgentView = {
   id: "00000000-0000-4000-8000-000000000205",
   role: "orchestrator",
@@ -156,7 +156,7 @@ export const samplePullRequest: PullRequestView = {
   ci: "pending",
 };
 
-// PR が無いとき(Go はほかの項目を空にする)
+// PR が無いとき(バックエンドはほかの項目を空にする)
 export const sampleNoPullRequest: PullRequestView = {
   exists: false,
   notHosted: false,
@@ -193,7 +193,7 @@ export const sampleManyWorkspaces: WorkspaceView[] = [
   ...["dotfiles", "blog", "infra", "sandbox", "notes"].map((name) => ({ name, dir: `/Users/me/dev/workspaces/${name}`, repos: [], tasks: [] })),
 ];
 
-// リポジトリの置き場所(/Users/me/ghq と /Users/me/src)の下で見つかったもの。Go と同じく置き場所の順のあと、相対パスの順
+// リポジトリの置き場所(/Users/me/ghq と /Users/me/src)の下で見つかったもの。バックエンドと同じく置き場所の順のあと、相対パスの順
 function repoOption(root: string, rel: string, problem = ""): RepoOptionView {
   const name = rel.split("/").pop() ?? rel;
   return { path: `/Users/me/${root}/${rel}`, name, label: `${root}/${rel}`, problem };
@@ -209,7 +209,7 @@ export const sampleRepos: RepoOptionView[] = [
   repoOption("src", "メモ", "フォルダ名に使えない文字があります"),
 ];
 
-// Go と同じく古い順。プロセスが止まって無効になった許可確認とエラーのあと、再開して
+// バックエンドと同じく古い順。プロセスが止まって無効になった許可確認とエラーのあと、再開して
 // メッセージ、たたむ作業、返事待ちの許可確認が続く
 export const sampleTimeline: ItemView[] = [
   {
@@ -362,7 +362,7 @@ function item(overrides: Partial<ItemView>): ItemView {
   };
 }
 
-// オーケストレーターの会話(Go の BuildOrchestrator の形)。あなたの指示(右)とオーケストレーターの返事(左)だけが吹き出しで、
+// オーケストレーターの会話(バックエンドの timeline.buildOrchestrator の形)。あなたの指示(右)とオーケストレーターの返事(左)だけが吹き出しで、
 // エージェントを作った指示、送った文、届いた報告は作業の行にまとまる。あなたがエージェントに書いたことの写しは出ない
 export const sampleOrchestratorTimeline: ItemView[] = [
   item({
@@ -504,7 +504,7 @@ export const sampleTeamAgentTimeline: ItemView[] = [
 ];
 
 // ソロのタスクにオーケストレーターが付いたとき、既存のエージェントの会話に出る、アプリからの知らせ(from が "@tsumugi")。
-// 本文は Go の noticeText(internal/app/orchestration/handoff.go)と同じにする
+// 本文はバックエンドの noticeText(backend/src/app/orchestration/handoff.ts)と同じにする
 export const sampleNoticeTimeline: ItemView[] = [
   item({ at: "2026-12-21T10:00:00Z", role: "user", text: "redirect_uris を直して", outgoing: true }),
   item({
@@ -518,7 +518,7 @@ export const sampleNoticeTimeline: ItemView[] = [
 ];
 
 // 前の会話の記録が消えていて、新しい会話で始め直したとき。アプリから利用者への知らせ(from が "@tsumugi:user")。
-// 本文は Go の timeline.SessionRestarted と同じにする
+// 本文はバックエンドの timeline.sessionRestarted と同じにする
 export const sampleRestartedTimeline: ItemView[] = [
   item({ at: "2026-12-21T10:00:00Z", role: "user", text: "先月の続きをお願い", outgoing: true }),
   item({
@@ -625,7 +625,7 @@ export const sampleRunningTimeline: ItemView[] = [
   }),
 ];
 
-// sampleTask(ソロ)にオーケストレーターを付けたあと。Go と同じくオーケストレーターが先頭で、今のエージェントはそのまま配下に入る
+// sampleTask(ソロ)にオーケストレーターを付けたあと。バックエンドと同じくオーケストレーターが先頭で、今のエージェントはそのまま配下に入る
 export const samplePromotedTask: TaskView = {
   ...sampleTask,
   solo: false,

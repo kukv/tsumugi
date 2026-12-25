@@ -1,5 +1,4 @@
-// claude を Agent SDK で起動する Adapter(Go の internal/infra/claude の Adapter。
-// prepare.go・prepare_windows.go・gitbash_windows.go・probe.go と process.go の Start に当たる)。
+// claude を Agent SDK で起動する Adapter。
 import { realpathSync, statSync } from "node:fs";
 import path from "node:path";
 import type { Options } from "@anthropic-ai/claude-agent-sdk";
@@ -22,9 +21,9 @@ const powerShellTool = "PowerShell";
 // エージェントに使わせない道具。worktree を作ったり移ったりすると、ガードの範囲(担当の worktree)の外で動いてしまう。
 const worktreeTools = ["EnterWorktree", "ExitWorktree"];
 
-// 一覧を取るためだけに起動した claude を待つ上限(Go の main.go の probeTimeout)。
+// 一覧を取るためだけに起動した claude を待つ上限。
 const probeTimeout = 30_000;
-// 一覧を受け取ったあと、claude が自分から終わるのを待つ上限。過ぎたら止める(Go の probeStopTimeout)。
+// 一覧を受け取ったあと、claude が自分から終わるのを待つ上限。過ぎたら止める。
 const probeStopTimeout = 2000;
 
 const errNoGitBash =
@@ -48,7 +47,7 @@ export class ClaudeAdapter implements Adapter {
   }
 
   // prepare は OS ごとの指定を足す。エージェント(ガードの範囲が有る)なら worktree を動かす道具を禁じ、
-  // claude の版がフックの onFailure: "block" に対応しているかを確かめる(古いか読めなければ ConflictError)。
+  // ガードのフックに付ける onFailure: "block" に claude の版が応じるかを、最低の版(minVersion)で確かめる(古いか読めなければ ConflictError)。
   async prepare(opts: StartOptions, signal?: AbortSignal): Promise<StartOptions> {
     if (signal?.aborted) throw signal.reason;
     let o = platformOptions(opts);
@@ -78,7 +77,7 @@ export class ClaudeAdapter implements Adapter {
     );
   }
 
-  // commands は claude を一覧を取るためだけに起動し、initialize の返事のコマンドの一覧を返して止める(Go の ProbeCommands)。
+  // commands は claude を一覧を取るためだけに起動し、initialize の返事のコマンドの一覧を返して止める。
   // モデルは呼ばない。返事の前に終わったか、待つ上限を過ぎたら ok が false。呼び出し元の取り消しは signal.reason で投げる。
   async commands(opts: StartOptions, signal?: AbortSignal): Promise<Maybe<command.Command[]>> {
     if (signal?.aborted) throw signal.reason;
@@ -124,7 +123,7 @@ export class ClaudeAdapter implements Adapter {
   }
 }
 
-// probeOptions は一覧を取るためだけに起動するときの Options(Go の ProbeArgs)。
+// probeOptions は一覧を取るためだけに起動するときの Options。
 // フック(SessionStart など)と MCP サーバーを読まず、セッションも残さない。スキルとコマンドの設定は普段どおり読む。
 // claude.ai のコネクタは MCP の設定の外から読まれるので、環境変数で別に止める。
 export function probeOptions(
@@ -137,7 +136,7 @@ export function probeOptions(
     cwd: opts.cwd.toString(),
     plugins: pluginsOf(opts),
     settings: { disableAllHooks: true },
-    // Go と同じくコマンドラインで渡す(stdin で渡すには 2.1.327 以降が要る。最低の版は 2.1.295)
+    // コマンドラインで渡す(stdin で渡すには 2.1.327 以降が要る。最低の版は 2.1.295)
     settingsDelivery: "argv",
     strictMcpConfig: true,
     persistSession: false,

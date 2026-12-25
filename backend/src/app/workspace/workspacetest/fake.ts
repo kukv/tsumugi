@@ -1,4 +1,4 @@
-// app/workspace のテスト用のインメモリのフェイク(Go の internal/app/workspace/workspacetest に当たる)。
+// app/workspace のテスト用のインメモリのフェイク。
 // テストを持たない補助。テストのファイルからだけ import する。
 import { NotFoundError } from "../../../domain/errors";
 import * as fspath from "../../../domain/fspath/fspath";

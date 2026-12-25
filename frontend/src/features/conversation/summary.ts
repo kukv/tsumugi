@@ -29,14 +29,14 @@ export function inputHead(input: string): string {
   return head(inputText(input));
 }
 
-// 作業の 1 行の頭。やり取りの行(Go が peer と text を付ける)は相手と本文の頭、ほかは入力の頭。
+// 作業の 1 行の頭。やり取りの行(バックエンドが peer と text を付ける)は相手と本文の頭、ほかは入力の頭。
 // 相手の無いやり取り(引き継ぎ)は、前に空白を付けず本文の頭だけ
 export function toolHead(tool: ToolView): string {
   if (tool.text === "") return inputHead(tool.input);
   return tool.peer === "" ? head(tool.text) : `${tool.peer} ${head(tool.text)}`;
 }
 
-// たたんだ作業の要約。道具の表示の名前(Go が決める label)と行の頭を ・ でつなぐ
+// たたんだ作業の要約。道具の表示の名前(バックエンドが決める label)と行の頭を ・ でつなぐ
 export function workSummary(tools: ToolView[]): string {
   return tools.map((t) => `${t.label} ${toolHead(t)}`.trim()).join(" ・ ");
 }

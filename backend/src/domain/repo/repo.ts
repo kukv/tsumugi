@@ -1,10 +1,10 @@
-// 本体の絶対パスで表すリポジトリの値オブジェクト(Go の internal/domain/repo に当たる)。
+// 本体の絶対パスで表すリポジトリの値オブジェクト。
 import { quote, ValidationError } from "../errors";
 import * as fspath from "../fspath/fspath";
 import { equalFold } from "../strings";
 import { dirLabel } from "./candidate";
 
-// Go では candidate.go も同じ repo パッケージなので、repo.judge のように呼べるようにする。
+// candidate.ts の関数も repo.judge のように呼べるようにする。
 // dirLabel は repo の中だけで使うので、窓口から出さない
 export {
   Candidate,
@@ -63,7 +63,7 @@ export class Path {
   }
 }
 
-// 「リポジトリ無し」の値(Go の repo.Path{})。
+// 「リポジトリ無し」の値。
 export const zeroPath: Path = create(fspath.zeroAbs);
 
 // 絶対パスで、フォルダ名が [A-Za-z0-9._-]+ であることを確かめる。

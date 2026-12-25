@@ -102,7 +102,7 @@ describe("mcpServer", () => {
     expect(t?.inputSchema.required ?? []).toEqual([]);
   });
 
-  test("ws_* の入力の形は Go と同じ", async () => {
+  test("ws_* の入力の形", async () => {
     const tools = await listTools(
       mcpServer([
         ...wsTools(agent.roleAgent, agent.newID(), noHandlers),

@@ -7,7 +7,7 @@ import { Recorder } from "./recorder";
 const changed = (): Event => ({ type: "TaskChanged", task: task.newID() });
 const status = (s: agent.Status): AgentStatusChanged => ({ type: "AgentStatusChanged", agent: agent.newID(), status: s });
 
-// Go に無いテスト(Go の apptest.Recorder にはテストが無い。TS で足した waitFor を確かめる)。
+// TS で足した waitFor を確かめる。
 describe("Recorder", () => {
   test("events は受け取った順に返し、返した配列を変えても中身は変わらない", () => {
     const r = new Recorder();

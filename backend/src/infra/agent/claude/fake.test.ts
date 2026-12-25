@@ -1,5 +1,5 @@
 // 偽の claude(テストを持たない共有の補助)。Agent SDK の spawnClaudeCodeProcess に渡し、
-// stdin の stream-json の行を読んで、Go の録画(testdata/*.jsonl)を stdout に流し直す。
+// stdin の stream-json の行を読んで、録画(testdata/*.jsonl)を stdout に流し直す。
 // テストの入ったファイルを import すると bun がそのテストも流すことがあるので、補助はテストを持たない .test.ts に置く。
 import { EventEmitter } from "node:events";
 import { readFileSync } from "node:fs";
@@ -22,7 +22,7 @@ export function fixtureLines(name: string): Obj[] {
     .map((l) => JSON.parse(l) as Obj);
 }
 
-// initialize.json の返事の中身(Go の録画。request_id は Go の "tsumugi-init")。
+// initialize.json の返事の中身(録画のもの。request_id は "tsumugi-init")。
 export function initializeResponse(): Obj {
   const raw = JSON.parse(readFileSync(path.join(testdata, "initialize.json"), "utf8")) as {
     response: { response: Obj };
@@ -269,7 +269,7 @@ export class FakeProcess {
   }
 }
 
-// 録画をターンに分ける。ターンは result の行で終わる。Go が録った中断の返事(control_response)は捨てる
+// 録画をターンに分ける。ターンは result の行で終わる。録画にある中断の返事(control_response)は捨てる
 // (SDK は自分の request_id で中断を送り、偽のプロセスが返事をする)。result より後ろに残った行も捨てる。
 function turnsOf(lines: Obj[]): Obj[][] {
   const turns: Obj[][] = [];

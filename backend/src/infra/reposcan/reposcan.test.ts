@@ -7,7 +7,7 @@ import * as repo from "../../domain/repo/repo";
 import { run } from "../proc/proc";
 import { Scanner } from "./reposcan";
 
-// Git for Windows は node の devNull(\\.\nul)を読めないので、Go の os.DevNull と同じ NUL を使う。
+// Git for Windows は node の devNull(\\.\nul)を読めないので、NUL を使う。
 const nullFile = process.platform === "win32" ? "NUL" : devNull;
 
 // git を使うテストの時間の上限。Windows の CI では git の起動が遅い。
@@ -16,7 +16,7 @@ const timeout = 30_000;
 const noGit = Bun.which("git") === null;
 const it = test.skipIf(noGit);
 
-// シンボリックリンクを作れない(Windows でリンクを作る権限の無い runner など)ときは飛ばす(Go の t.Skip)。
+// シンボリックリンクを作れない(Windows でリンクを作る権限の無い runner など)ときは飛ばす。
 // テストの中で飛ばせないので、読み込むときに作れるかを確かめる。
 const cannotSymlink: boolean = (() => {
   const dir = mkdtempSync(path.join(tmpdir(), "tsumugi-reposcan-probe-"));
@@ -31,7 +31,7 @@ const cannotSymlink: boolean = (() => {
   }
 })();
 
-// 権限で読めないディレクトリを作れない(Windows や root で動いている)ときは飛ばす(Go の t.Skip)。
+// 権限で読めないディレクトリを作れない(Windows や root で動いている)ときは飛ばす。
 const cannotLock: boolean = (() => {
   const dir = mkdtempSync(path.join(tmpdir(), "tsumugi-reposcan-probe-"));
   const locked = path.join(dir, "locked");
@@ -117,7 +117,7 @@ async function rejection(p: Promise<unknown>): Promise<unknown> {
   );
 }
 
-// Go の errors.Is(err, fs.ErrPermission)。包んだ元(cause)の code を見る。
+// 権限が無いことによる失敗か。包んだ元(cause)の code を見る。
 function isPermission(e: unknown): boolean {
   const cause = e instanceof Error ? e.cause : undefined;
   const code = (cause as { code?: unknown } | undefined)?.code;
@@ -248,7 +248,7 @@ describe("TestScanUnreadableFolder", () => {
       // 置き場所そのものが読めないのはエラー
       const e = await rejection(new Scanner().scan([abs(locked)], fspath.zeroAbs));
       expect(isPermission(e)).toBe(true);
-      // Go の Count は exists を真にしてエラーを返す。TS は投げるので exists は見えず、エラーだけを確かめる
+      // count は投げるので exists は見えず、エラーだけを確かめる
       const ce = await rejection(new Scanner().count(abs(locked)));
       expect(isPermission(ce)).toBe(true);
     },

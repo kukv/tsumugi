@@ -1,4 +1,4 @@
-// infra/filestore のテストで共有する補助(Go の helper_test.go と task_test.go の補助に当たる)。テストは置かない。
+// infra/filestore のテストで共有する補助。テストは置かない。
 import { afterEach } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -21,7 +21,7 @@ export function setup(): void {
   });
 }
 
-// Go の t.TempDir()。
+// テストごとの一時ディレクトリ。
 export function tempDir(): string {
   const dir = mkdtempSync(path.join(tmpdir(), "tsumugi-filestore-"));
   temps.push(dir);

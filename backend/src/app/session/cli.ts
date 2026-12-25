@@ -1,4 +1,4 @@
-// CLI(claude)を起動するときの境界の型(Go の internal/app/session/cli.go に当たる)。
+// CLI(claude)を起動するときの境界の型。
 // 実装は infra/agent/claude に置く。app は Agent SDK の型を知らない。
 import type * as agent from "../../domain/agent/agent";
 import type * as command from "../../domain/command/command";
@@ -6,13 +6,13 @@ import type * as fspath from "../../domain/fspath/fspath";
 import type { Maybe } from "../../domain/maybe";
 import type * as timeline from "../../domain/timeline/timeline";
 
-// エージェントが触れてよい範囲(Go の hook が環境変数 WS_WORKTREE・WS_TASK_DIR から読んでいたもの)。
-// guard.decide の Scope に、文字列にして渡す。役割(Go の WS_ROLE)は持たない。
+// エージェントが触れてよい範囲。
+// guard.decide の Scope に、文字列にして渡す。役割は持たない。
 // StartOptions.guard が有るとき(エージェント)だけガードを掛けるため。
 export type GuardScope = {
   // 担当の worktree。
   readonly worktree: fspath.Abs;
-  // タスクのディレクトリ。ゼロ値なら、ほかの worktree を指すかは見ない(Go の hook で WS_TASK_DIR が無いとき)。
+  // タスクのディレクトリ。ゼロ値なら、ほかの worktree を指すかは見ない。
   readonly taskDir: fspath.Abs;
 };
 
@@ -62,7 +62,7 @@ export interface Adapter {
   // prepare は起動の前に呼ぶ。OS ごとの指定を足した指定を返す。起動してはいけないとき(claude が無い・古い等)は投げる。
   prepare(opts: StartOptions, signal?: AbortSignal): Promise<StartOptions>;
   start(opts: StartOptions, signal?: AbortSignal): Promise<Process>;
-  // commands はエージェントを起動せずに、使えるコマンド(入力欄の「/」の候補)の一覧を取る(Go の probe)。
+  // commands はエージェントを起動せずに、使えるコマンド(入力欄の「/」の候補)の一覧を取る。
   // 取れなければ ok が false。
   commands(opts: StartOptions, signal?: AbortSignal): Promise<Maybe<command.Command[]>>;
 }

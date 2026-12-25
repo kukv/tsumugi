@@ -13,17 +13,17 @@ export function statusLabel(status: string): string {
   return labels[status] ?? status;
 }
 
-// オーケストレーターの名前(Go の timeline.FromOrchestrator。ItemView.from / to にもこの名前で入る)と、その表示
+// オーケストレーターの名前(バックエンドの timeline.fromOrchestrator。ItemView.from / to にもこの名前で入る)と、その表示
 export const orchestratorName = "orchestrator";
 export const orchestratorLabel = "オーケストレーター";
 
-// アプリ自身が送り手のときの名前(Go の timeline.FromApp)。user の message でこの名前なら、人の発言でなくアプリの知らせ
+// アプリ自身が送り手のときの名前。user の message でこの名前なら、人の発言でなくアプリの知らせ
 export const appSender = "@tsumugi";
 
-// アプリが利用者に向けて残す知らせの送り手(Go の timeline.FromAppToUser)
+// アプリが利用者に向けて残す知らせの送り手
 export const appToUserSender = "@tsumugi:user";
 
-// 送り手・宛先の名前(ItemView.from / to)の表示。エージェントの名前は orchestrator にならない(Go が <owner>-<name> にする)
+// 送り手・宛先の名前(ItemView.from / to)の表示。エージェントの名前は orchestrator にならない(バックエンドが <owner>-<name> にする)
 export function displayName(name: string): string {
   return name === orchestratorName ? orchestratorLabel : name;
 }

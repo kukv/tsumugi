@@ -3,8 +3,8 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { specifiers } from "../specifiers.test";
 
-// domain は domain の中だけを import する。例外は fspath が node:path を使うことだけ
-// (Go の path/filepath に当たる)。外に依存すると domain の規則が外の都合で変わるため。
+// domain は domain の中だけを import する。例外は fspath が node:path を使うことだけ。
+// 外に依存すると domain の規則が外の都合で変わるため。
 const root = path.resolve(import.meta.dir);
 const allowedExternal: Record<string, readonly string[]> = {
   "node:path": ["fspath/fspath.ts"],

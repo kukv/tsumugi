@@ -4,7 +4,7 @@ import * as guard from "./guard";
 
 const identity = (p: string) => p;
 
-// Go の guard.Request{...} のように、書かなかったフィールドをゼロ値で埋める
+// 書かなかったフィールドをゼロ値で埋める
 function request(r: Partial<guard.Request>): guard.Request {
   return { tool: "", path: "", command: "", cwd: "", detached: false, ...r };
 }

@@ -107,7 +107,7 @@ describe("TestResolveRealPathRootRelativeLink", () => {
     const root = tempDir();
     // \ を指すリンクは、リンクのある場所ではなく、今のドライブの根を指す
     // node と bun の symlink は \ を作業ディレクトリのドライブ(CI では D:)の絶対パスに直して書くので、
-    // Go の os.Symlink と同じく \ のまま書くよう、cmd の mklink /D で作る
+    // \ のまま書くよう、cmd の mklink /D で作る
     const made = await run("cmd", ["/c", "mklink", "/D", path.join(root, "rootlink"), "\\"]);
     expect(made.code).toBe(0);
     const got = await resolveRealPath(path.join(root, "rootlink", "Windows", "x"));
@@ -116,7 +116,7 @@ describe("TestResolveRealPathRootRelativeLink", () => {
   });
 });
 
-// Windows でジャンクションを作れるかを試す(Go は mklink /J が失敗したら t.Skip)。
+// Windows でジャンクションを作れるかを試す。
 const cannotJunction: boolean = (() => {
   if (process.platform !== "win32") return true;
   const dir = mkdtempSync(path.join(tmpdir(), "tsumugi-guard-probe-"));
@@ -132,7 +132,7 @@ const cannotJunction: boolean = (() => {
 })();
 
 describe("TestResolveRealPathJunction", () => {
-  // Go は cmd の mklink /J で作る。TS は cmd.exe を使わず、node の symlink の "junction" で作る。
+  // cmd.exe を使わず、node の symlink の "junction" で作る。
   function setup(): { far: string; wt: string; junction: string } {
     const root = tempDir();
     const far = path.join(root, "far");
@@ -259,7 +259,7 @@ describe("Review Focus", () => {
   }
 
   test("file_path が文字列でなく notebook_path が中のパスでも拒否", async () => {
-    // Go は file_path が空なら notebook_path を見る。文字列でない file_path を "" にして notebook_path へ逃がさない
+    // file_path が空なら notebook_path を見る。文字列でない file_path を "" にして notebook_path へ逃がさない
     const wt = tempDir();
     const got = await checkTool(scope(wt), "Edit", { file_path: 1, notebook_path: path.join(wt, "a.ipynb") }, wt);
     expect(got).toEqual({ deny: true, reason: unreadable });

@@ -1,4 +1,4 @@
-// app/task のテストで共有する補助(Go では service_test.go などの各ファイルに散っているもの)。テストは置かない。
+// app/task のテストで共有する補助。テストは置かない。
 import { expect } from "bun:test";
 import * as agent from "../../domain/agent/agent";
 import * as branch from "../../domain/branch/branch";
@@ -192,12 +192,12 @@ export function orchestratorOf(t: task.Task): agent.Agent {
 }
 
 // yieldToOthers は、ほかの仕事が進めるよう一度だけマクロタスクに譲る(フェイクはマイクロタスクで進むので、
-// 直列でなければ割り込んだ側はこのあいだに終わる)。Go のテストの time.Sleep(100ms) に当たる。
+// 直列でなければ割り込んだ側はこのあいだに終わる)。
 export function yieldToOthers(): Promise<void> {
   return new Promise((r) => setTimeout(r, 0));
 }
 
-// within は p が ms までに決まらなければ落とす(Go のテストの select と time.After に当たる)。
+// within は p が ms までに決まらなければ落とす。
 export async function within<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {

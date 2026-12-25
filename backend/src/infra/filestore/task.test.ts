@@ -22,7 +22,7 @@ import {
 
 setup();
 
-// Go の testdata/state-solo-mvp.json は version 1(移行で読む形)。TS は移行を持たないので、
+// 前の版の version 1 の形(役割もタスクのブランチも無い)の見本。TS は移行を持たないので、
 // 同じ前段の形(役割もタスクのブランチも無い)のまま version 2 にしたものを読む。
 function soloMVP(): string {
   return jsonPaths(readFileSync(path.join(import.meta.dir, "testdata", "state-solo-mvp.json"), "utf8"));
@@ -102,7 +102,7 @@ describe("TestUpdateIsAtomic", () => {
     const o = tk.orchestratorIfAny();
     if (!o.ok) throw new Error("オーケストレーターがいない");
     const members = [o.value.id, (tk.agents[0] as agent.Agent).id];
-    // Go の goroutine 2 本に当たる。それぞれが順に update を待ち、2 本は並んで進む。
+    // 2 つの更新を並べて流す。それぞれが順に update を待ち、2 本は並んで進む。
     await Promise.all(
       members.map(async (id) => {
         for (let i = 0; i < n; i++) {
@@ -131,7 +131,7 @@ describe("TestUpdateErrorWritesNothing", () => {
     const boom = new Error("boom");
     await expect(
       s.tasks().update(tk.id, (cur) => {
-        // Go は cur のエージェントを消してから失敗する。TS の Task は書き換えられないので、消した写しを作ってから投げる
+        // Task は書き換えられないので、エージェントを消した写しを作ってから投げる
         cur.with({ agents: [] });
         throw boom;
       }),
@@ -187,7 +187,7 @@ describe("TestTaskBranchRoundTrip", () => {
 });
 
 describe("TestLegacyTaskBranch", () => {
-  // branch を持たない前の版のオーケストレーターのタスク(Go は version 1。TS は移行を持たないので version 2 で読む)
+  // branch を持たない前の版のオーケストレーターのタスク(TS は移行を持たないので version 2 で読む)
   const orchestrated = (agents: string) =>
     jsonPaths(
       `{"version":2,"tasks":[{"id":"019b4a10-0000-7000-8000-000000000001","workspace":"alpha","name":"fix/login",` +

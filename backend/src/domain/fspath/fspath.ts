@@ -1,4 +1,4 @@
-// 絶対パスの値オブジェクト(Go の internal/domain/fspath に当たる)。
+// 絶対パスの値オブジェクト。
 import path from "node:path";
 import { quote, ValidationError } from "../errors";
 import type { Maybe } from "../maybe";
@@ -38,19 +38,19 @@ export class Abs {
     return create(clean(path.join(this.value, ...elem)));
   }
 
-  // 最後の要素を返す(Go の filepath.Base)。根は区切り文字、空の値は "."。
+  // 最後の要素を返す。根は区切り文字、空の値は "."。
   base(): string {
     if (this.value === "") return ".";
     if (this.value === path.parse(this.value).root) return path.sep;
     return path.basename(this.value);
   }
 
-  // 親ディレクトリを返す(Go の filepath.Dir)。空の値の親は空の値。
+  // 親ディレクトリを返す。空の値の親は空の値。
   dir(): Abs {
     return this.value === "" ? this : create(clean(path.dirname(this.value)));
   }
 
-  // このディレクトリから target への相対パスを返す(Go の filepath.Rel)。同じなら "."。
+  // このディレクトリから target への相対パスを返す。同じなら "."。
   // ドライブや UNC のサーバーが違うなど node の relative が相対で表せないときと、どちらかが空の値のときは ok が false。
   // Go と違い、Windows で同じサーバーの別の共有(\\srv\a から \\srv\b\c)は ok で "..\b\c" になる(Go はボリューム名が
   // 違うのでエラー)。いま使うのは repo の dirLabel だけで、".." で始まる結果を除くので、結果は Go と変わらない。
@@ -71,7 +71,7 @@ export class Abs {
   }
 }
 
-// OS の区切り文字(Go の filepath.Separator)。
+// OS の区切り文字。
 export const separator: string = path.sep;
 
 const isWin32Sep = (c: string | undefined) => c === "\\" || c === "/";
@@ -94,5 +94,5 @@ export function newAbs(raw: string): Abs {
   return create(clean(raw));
 }
 
-// 「パス無し」の値(Go の fspath.Abs{})。
+// 「パス無し」の値。
 export const zeroAbs: Abs = create("");

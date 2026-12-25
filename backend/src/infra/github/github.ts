@@ -1,4 +1,4 @@
-// gh コマンドで PR と CI の状況を調べ、PR を作る infra(Go の internal/infra/github に当たる)。
+// gh コマンドで PR と CI の状況を調べ、PR を作る infra。
 import type * as appoutcome from "../../app/outcome/service";
 import type * as branch from "../../domain/branch/branch";
 import { ConflictError, quote } from "../../domain/errors";
@@ -90,7 +90,7 @@ export class GitHub implements appoutcome.GitHub {
     );
   }
 
-  // 本体は Go と同じ名前のファイル(remote.ts)にある。
+  // 本体は remote.ts にある。
   remote(repoDir: fspath.Abs, signal?: AbortSignal): Promise<outcome.Remote> {
     return remoteImpl.remote(this.run, repoDir, signal);
   }
@@ -117,7 +117,7 @@ async function ghRun(args: readonly string[], signal?: AbortSignal): Promise<str
   throw new ConflictError(`GitHub とやり取りできませんでした: ${reason}`);
 }
 
-// PrRow は gh pr list --json の 1 件(Go の prRow)。
+// PrRow は gh pr list --json の 1 件。
 type PrRow = {
   readonly number: number;
   readonly url: string;
@@ -130,7 +130,7 @@ type PrRow = {
   readonly statusCheckRollup: readonly CheckRow[];
 };
 
-// CheckRow は statusCheckRollup の 1 件。CheckRun と StatusContext の項目が混ざる(Go の checkRow)。
+// CheckRow は statusCheckRollup の 1 件。CheckRun と StatusContext の項目が混ざる。
 export type CheckRow = {
   readonly __typename?: string;
   readonly name?: string; // CheckRun
@@ -142,10 +142,10 @@ export type CheckRow = {
   readonly startedAt?: string; // 待ち行列では空のことがある
 };
 
-// Go の time.Time のゼロ値(createdAt が無いときの値)。
+// 時刻のゼロ値(createdAt が無いときの値)。
 const zeroTime = "0001-01-01T00:00:00Z";
 
-// decodeRows は gh pr list の出力を、Go の json.Unmarshal と同じく項目の型を確かめて読む。
+// decodeRows は gh pr list の出力を、項目の型を確かめて読む。
 // 無い項目と null はゼロ値にし、知らない項目は無視する。
 function decodeRows(out: string): PrRow[] {
   const raw: unknown = JSON.parse(out);
@@ -209,7 +209,7 @@ function list(o: Obj, key: string): unknown[] {
   return v;
 }
 
-// Go の time.Parse(time.RFC3339, s) で読める形(秒の小数とタイムゾーンのずれを含む)。
+// RFC 3339 の時刻の形(秒の小数とタイムゾーンのずれを含む)。
 const rfc3339 = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
 
 function parseTime(s: string): Date {
@@ -258,7 +258,7 @@ export function reviewOf(decision: string): outcome.Review {
   }
 }
 
-// check は statusCheckRollup の 1 件を domain の Check にする(Go の checkRow.check)。
+// check は statusCheckRollup の 1 件を domain の Check にする。
 export function check(c: CheckRow): outcome.Check {
   let name: string;
   let result: outcome.Result;

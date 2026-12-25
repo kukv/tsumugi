@@ -1,4 +1,4 @@
-// まだ流していないメッセージの溜め置き(Go の internal/infra/filestore/outbox.go に当たる)。
+// まだ流していないメッセージの溜め置き。
 import type * as appsession from "../../app/session/repository";
 import type * as apptask from "../../app/task/service";
 import type * as agent from "../../domain/agent/agent";

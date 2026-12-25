@@ -310,7 +310,7 @@ describe("TestRejectsEmptyText", () => {
 });
 
 // ws_ls と昇格の引き継ぎが使う一覧の文。1 体 1 行で、エージェントがいなければそう書く。
-// membersText は段階 4 で tools.ts に置いた。ここでは Go の TestMembersText をそのまま訳す。
+// membersText は段階 4 で tools.ts に置いた。
 describe("TestMembersText", () => {
   test("MembersText", () => {
     const br = newAgent("br-cluster");
@@ -336,8 +336,8 @@ describe("TestMembersText", () => {
   });
 });
 
-// Go に無いテスト: Service を wsTools に渡して ws_msg を呼ぶと、相手のエージェントに Manager を通して届く
-// (Go はソケットの先で Service を呼んでいた。TS は道具の処理が Service を直に呼ぶ)。
+// Service を wsTools に渡して ws_msg を呼ぶと、相手のエージェントに Manager を通して届く
+// (道具の処理が Service を直に呼ぶ)。
 describe("wsTools から Manager へ", () => {
   const live: Manager[] = [];
   afterEach(async () => {
@@ -419,7 +419,7 @@ describe("wsTools から Manager へ", () => {
         "受け付けました。相手を起動できなかったので溜めてあり、次に起動したときに届きます。送り直さないでください。",
       );
       expect(await env.box.list(br.id)).toEqual([message("orchestrator", "", "直して")]);
-      // 起動を試みてから溜めたことを、Go の slog.Warn と同じ文とキーで残す
+      // 起動を試みてから溜めたことを、決まった文とキーで残す
       expect(start).toHaveBeenCalledTimes(1);
       expect(warn).toHaveBeenCalledTimes(1);
       expect(warn).toHaveBeenCalledWith("ws_msg の宛先を起動できず、溜めました", {

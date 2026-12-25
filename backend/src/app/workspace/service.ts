@@ -1,4 +1,4 @@
-// ワークスペースのユースケースと、それが使う境界の型(Go の internal/app/workspace/service.go に当たる)。
+// ワークスペースのユースケースと、それが使う境界の型。
 import { ConflictError } from "../../domain/errors";
 import type * as fspath from "../../domain/fspath/fspath";
 import type * as repo from "../../domain/repo/repo";
@@ -35,10 +35,10 @@ export interface SettingsReader {
   load(signal?: AbortSignal): Promise<settings.Settings>;
 }
 
-// 置き場所が決まる前にワークスペースを作ろうとしたときの理由(Go の ErrNotReady)。
+// 置き場所が決まる前にワークスペースを作ろうとしたときの理由。
 const notReady = "先にリポジトリとワークスペースの置き場所を決めてください";
 
-// Service が使うもの(Go の NewService の引数。名前は Go の Service のフィールド)。
+// Service が使うもの。
 export type Deps = {
   readonly repo: Repository;
   readonly dirs: Dirs;
@@ -73,7 +73,7 @@ export class Service {
   }
 
   // ワークスペースの置き場所の下にディレクトリを作り、空のワークスペースとして保存する。
-  // 置き場所が決まっていなければ ConflictError(Go の ErrNotReady)を投げる。
+  // 置き場所が決まっていなければ ConflictError を投げる。
   async create(name: workspace.Name, signal?: AbortSignal): Promise<workspace.Workspace> {
     const st = await this.deps.st.load(signal);
     if (!st.ready()) throw new ConflictError(notReady);

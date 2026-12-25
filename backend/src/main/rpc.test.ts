@@ -10,7 +10,7 @@ import { newEnv, orchestratedTask, stopLive } from "./helpers.test";
 import { handlers } from "./rpc";
 import { Service } from "./service";
 
-// Go に無いテスト: Go は Wails がメソッドを画面に出していた。TS は受け手を 1 つずつ書くので、抜けと、投げないことを確かめる。
+// 受け手を 1 つずつ書くので、抜けと、投げないことを確かめる。
 
 // 予期しないエラーはログに出すので、テストの出力を汚さないように止める
 let logged: Mock<typeof console.error>;
@@ -172,7 +172,7 @@ describe("handlers", () => {
   });
 });
 
-// T4 からの申し送り: 終わり始めたら、画面の要求で claude を起動し直さない(Go はソケットを先に閉じてから StopAll した)。
+// T4 からの申し送り: 終わり始めたら、画面の要求で claude を起動し直さない。
 // Manager の closing は消えたセッションの始め直しを止めるだけで、send の起動は止めないので、受け手で断る。
 describe("終わり始めたあと", () => {
   test("終わる前の send はエージェントを起動する(下のテストの前提)", async () => {

@@ -1,4 +1,4 @@
-// 画面向けの型。Go の internal/desktop/views.go と同じ JSON の名前と形にする。
+// 画面向けの型。JSON の名前と形は前の版から引き継いだもの。
 // 一覧は空でも null にしない。frontend が import type でそのまま読むので、何も import しない。
 
 // AgentView はエージェントかオーケストレーター。Role は "agent" か "orchestrator"。

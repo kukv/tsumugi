@@ -1,4 +1,4 @@
-// 返事待ちを OS の通知と Dock のバッジで知らせる(Go の internal/desktop/notifier.go に当たる)。
+// 返事待ちを OS の通知と Dock のバッジで知らせる。
 import { errorText } from "../app/internal/errors";
 import type * as attention from "../app/attention/watcher";
 import * as agent from "../domain/agent/agent";

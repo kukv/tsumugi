@@ -14,7 +14,7 @@ type Story = StoryObj<typeof NewWorkspaceDialog>;
 
 export const 通常: Story = { decorators: [withApi()] };
 
-// 名前を入れて「作る」を押すと、Go の検証の文が欄の下に出る
+// 名前を入れて「作る」を押すと、バックエンドの検証の文が欄の下に出る
 export const 作れない: Story = {
   decorators: [
     withApi({

@@ -71,7 +71,7 @@ function RenameField({ task, onEnd, onLeaveByKey }: { task: TaskView; onEnd: () 
       aria-label="タスクの名前"
       style={noDrag}
       defaultValue={task.title}
-      // Go の上限(domain/task の titleMaxLen)と同じ
+      // バックエンドの上限(domain/task の titleMaxLen)と同じ
       maxLength={100}
       onKeyDown={(e) => {
         // 変換の確定と取り消しでは終わらない(Safari は isComposing が偽で keyCode 229)

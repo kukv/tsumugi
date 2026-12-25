@@ -1,4 +1,4 @@
-// アプリのログを書くファイルを開く(Go の internal/infra/logfile に当たる)。
+// アプリのログを書くファイルを開く。
 import { closeSync, fstatSync, mkdirSync, openSync, renameSync, statSync, writeSync } from "node:fs";
 import type * as fspath from "../../domain/fspath/fspath";
 
@@ -6,7 +6,7 @@ const name = "tsumugi.log";
 // maxSize に達したログは、次に開くときに 1 つ前の分(tsumugi.log.1)へ移す。
 export const maxSize = 5 << 20;
 
-// 開いたログのファイル(Go の *os.File のうち、ログに使う分)。書き込みは同期で、書いた分はすぐファイルに入る。
+// 開いたログのファイル。書き込みは同期で、書いた分はすぐファイルに入る。
 export class File {
   private readonly fd: number;
 
@@ -50,7 +50,7 @@ export function open(dir: fspath.Abs): File {
   } catch (e) {
     throw wrap("ログを開けません", e);
   }
-  // Windows の Bun はディレクトリも "a" で開けてしまう(Go の os.OpenFile は失敗する)ので、ここで弾く。
+  // Windows の Bun はディレクトリも "a" で開けてしまうので、ここで弾く。
   if (fstatSync(fd).isDirectory()) {
     closeSync(fd);
     throw wrap("ログを開けません", new Error(`open ${path}: is a directory`));

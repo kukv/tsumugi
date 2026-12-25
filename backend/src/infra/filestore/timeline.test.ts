@@ -11,7 +11,7 @@ describe("TestTimelineRoundTrip", () => {
   test("TimelineRoundTrip", async () => {
     const dir = abs(tempDir());
     const id = agent.newID();
-    // Go は 456 ナノ秒。Date はミリ秒までなので、秒の小数が往復することを 456 ミリ秒で確かめる。
+    // Date はミリ秒までなので、秒の小数が往復することを 456 ミリ秒で確かめる。
     const at = new Date(Date.UTC(2026, 11, 20, 1, 2, 3, 456));
     const want = [
       new timeline.Event({ kind: timeline.kindSession, at, sessionID: "s1" }),
@@ -128,8 +128,8 @@ describe("TestTimelineKeepsAppSender", () => {
   });
 });
 
-describe("Go と同じ行の形", () => {
-  // Go の json.Marshal(eventRow) と同じく、時刻は秒の小数の末尾の 0 を落とした RFC 3339 で、空の項目は書かない。
+describe("行の形", () => {
+  // 時刻は秒の小数の末尾の 0 を落とした RFC 3339 で、空の項目は書かない。
   test("時刻と省く項目", async () => {
     const dir = tempDir();
     const id = agent.newID();
@@ -145,7 +145,7 @@ describe("Go と同じ行の形", () => {
       `{"kind":"error","at":"2026-12-20T00:00:00Z"}\n{"kind":"error","at":"2026-12-20T00:00:00.45Z","text":"x"}\n`,
     );
   });
-  // Go の time.Time は秒の小数を何桁でも、時差つきでも読む(Date はミリ秒まで)。
+  // 時刻は秒の小数を何桁でも、時差つきでも読む(Date はミリ秒まで)。
   test("時刻の読み方", async () => {
     const dir = tempDir();
     const id = agent.newID();
@@ -155,7 +155,7 @@ describe("Go と同じ行の形", () => {
       `{"kind":"error","at":"2026-12-20T09:00:00.123456789+09:00"}\n{"kind":"error","at":"not a time"}\n{"kind":"error","at":5}\n`,
     );
     const got = await open(abs(dir)).timeline().list(id);
-    // 読めない時刻の行は、JSON として読めない行と同じく読み飛ばす(Go の json.Unmarshal が失敗する)
+    // 読めない時刻の行は、JSON として読めない行と同じく読み飛ばす
     expect(got.length).toBe(1);
     expect(got[0]?.at).toEqual(new Date(Date.UTC(2026, 11, 20, 0, 0, 0, 123)));
   });

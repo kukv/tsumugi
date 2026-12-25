@@ -453,7 +453,7 @@ describe("TestStopAll", () => {
   });
 });
 
-// Go に無いテスト(段階 7): 片づけが上限に当たったときは op が詰まっている前提なので、killAll は op も mu も取らずに止める。
+// 段階 7 で足したテスト: 片づけが上限に当たったときは op が詰まっている前提なので、killAll は op も mu も取らずに止める。
 describe("killAll", () => {
   test("killAll は op が詰まっていても動いているプロセスをすべて kill する", async () => {
     const e = newEnv("");
@@ -617,7 +617,7 @@ function waitStarting(e: Env): Promise<void> {
   return waitStatus(e, agent.statusStarting);
 }
 
-// Go に無いテスト(設計の Review Focus 1〜5)。
+// 設計の Review Focus 1〜5。
 describe("Review Focus", () => {
   // 1. 起動の途中で 2 通続けて送る → claude は 1 つだけ起動し、2 通とも送った順に届く
   test("起動の途中で 2 通続けて送ると、1 つだけ起動して送った順に届く", async () => {
@@ -717,7 +717,7 @@ describe("Review Focus", () => {
     expect(e.cli.starts().length).toBe(1);
   });
 
-  // 5. 止まったあとに答える・同じ確認に 2 回答える → 落ちず、Go と同じエラーが返り、「答えた」は 1 回だけ
+  // 5. 止まったあとに答える・同じ確認に 2 回答える → 落ちず、NotFound のエラーが返り、「答えた」は 1 回だけ
   test("止まったあとに許可確認に答えると NotFound になり、何も記録しない", async () => {
     const e = newEnv("");
     await send(e, "push");
@@ -754,7 +754,7 @@ describe("Review Focus", () => {
   });
 });
 
-// Go に無いテスト。entry.mu の区間が、待つあいだに割り込まれないことを確かめる(ts-app の「順番待ち」)。
+// entry.mu の区間が、待つあいだに割り込まれないことを確かめる(ts-app の「順番待ち」)。
 describe("順番待ち", () => {
   // handle が turn_end の保存を待っているあいだに、届けたメッセージの advance が状態を進めても、
   // handle の idle で上書きしない(advance は handle の終わりを待つ)
@@ -821,8 +821,7 @@ describe("順番待ち", () => {
   });
 });
 
-// Go に無いテスト: Go は終えるときに ws のソケットを先に閉じ、道具からの起動を止めていた。
-// TS の道具はアプリの中で動くので、stopAll のあとは Manager が起動を断る(ensureStarted で closing を見る)。
+// 道具はアプリの中で動くので、stopAll のあとは Manager が起動を断る(ensureStarted で closing を見る)。
 describe("stopAll のあとは起動しない", () => {
   test("send は conflict、deliver は溜めて QueuedError で、どちらも起動しない", async () => {
     const e = newEnv("");

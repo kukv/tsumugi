@@ -1,4 +1,4 @@
-// git と gh のコマンドを呼ぶ infra(Go の internal/infra/git に当たる)。
+// git と gh のコマンドを呼ぶ infra。
 import type * as appoutcome from "../../app/outcome/service";
 import type * as apptask from "../../app/task/git";
 import * as branch from "../../domain/branch/branch";
@@ -178,7 +178,7 @@ export class Git implements apptask.Git, appoutcome.Git {
     return true;
   }
 
-  // 以下、本体は Go と同じ名前のファイル(outcome.ts)にある。
+  // 以下、本体は outcome.ts にある。
 
   changes(worktree: fspath.Abs, b: branch.Name, base: branch.Name, signal?: AbortSignal): Promise<outcome.Changes> {
     return outcomeImpl.changes(worktree, b, base, signal);
@@ -210,7 +210,7 @@ async function ghDefaultBranch(dir: fspath.Abs, signal?: AbortSignal): Promise<s
   return r.stdout;
 }
 
-// git が 0 以外で終わったこと(Go の *exec.ExitError を包んだエラー)。exitCode は終了コード。
+// git が 0 以外で終わったこと。exitCode は終了コード。
 class ExitError extends Error {
   readonly exitCode: number;
 
@@ -221,7 +221,7 @@ class ExitError extends Error {
   }
 }
 
-// e が git の 0 以外の終わりなら終了コードを、それ以外(起動の失敗や取り消し)なら -1 を返す(Go の run の exitCode)。
+// e が git の 0 以外の終わりなら終了コードを、それ以外(起動の失敗や取り消し)なら -1 を返す。
 export function exitCode(e: unknown): number {
   return e instanceof ExitError ? e.exitCode : -1;
 }
@@ -232,7 +232,7 @@ export function run(args: readonly string[], signal?: AbortSignal): Promise<stri
 }
 
 // runEnv は run に、このプロセスの環境変数へ足すものを渡せるようにしたもの。
-// 投げる文は Go と同じ「git <引数>: <理由>: <標準エラー>」。取り消されたときは signal.reason をそのまま投げる。
+// 投げる文は「git <引数>: <理由>: <標準エラー>」。取り消されたときは signal.reason をそのまま投げる。
 export async function runEnv(
   env: Readonly<Record<string, string>>,
   args: readonly string[],
@@ -252,7 +252,7 @@ export async function runEnv(
 }
 
 // execGit は git を実行して、標準出力、標準エラー、終了コードをそのまま返す。
-// 子が出力を持ったまま残っても、proc の run が 2 秒で待つのをやめて成功として返す(Go の WaitDelay)。
+// 子が出力を持ったまま残っても、proc の run が 2 秒で待つのをやめて成功として返す。
 export function execGit(
   env: Readonly<Record<string, string>>,
   args: readonly string[],
@@ -292,7 +292,7 @@ function countUnpushed(dir: fspath.Abs, rev: string, signal?: AbortSignal): Prom
 export async function revListCount(dir: fspath.Abs, revs: readonly string[], signal?: AbortSignal): Promise<number> {
   const count = await run(["-C", dir.toString(), "rev-list", "--count", ...revs], signal);
   const s = trimSpace(count);
-  // Go の strconv.Atoi と同じく、符号と数字だけを受け付ける
+  // 符号と数字だけを受け付ける
   if (!/^[+-]?[0-9]+$/.test(s)) {
     throw new Error(
       `git rev-list --count: unexpected output ${quote(count)}: strconv.Atoi: parsing ${quote(s)}: invalid syntax`,

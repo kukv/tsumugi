@@ -92,7 +92,7 @@ export function Composer({ agent, text, onTextChange, onSent, inputRef }: Props)
   // 名前の後ろに空白を入れるので、候補は閉じる
   const pick = (command: CommandView) => change(`/${command.name} `);
 
-  // 待機中と停止中は、止めるものが無い。判定の正本は Go
+  // 待機中と停止中は、止めるものが無い。判定の正本はバックエンド
   const active = agent.status !== "idle" && agent.status !== "stopped";
   const hasText = text.trim() !== "";
   const submit = () => {

@@ -1,4 +1,4 @@
-// Service.promote の本体(Go の internal/app/task/promote.go に当たる)。
+// Service.promote の本体。
 // パッケージの中の関数。Service のメソッドからだけ呼ぶ。
 import * as agent from "../../domain/agent/agent";
 import { ConflictError } from "../../domain/errors";

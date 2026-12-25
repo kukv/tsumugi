@@ -1,4 +1,4 @@
-// OS ごとに変わる場所を決める(macOS と Windows。Go の internal/config に当たる)。
+// OS ごとに変わる場所を決める(macOS と Windows)。
 // ディレクトリの名前は Go 版の tsumugi ではなく、アプリの識別子の dev.kukv.tsumugi にする(Go 版と場所をぶつけない)。
 import * as fspath from "../../domain/fspath/fspath";
 
@@ -34,13 +34,13 @@ function under(dir: string | Error, what: string, ...elem: string[]): fspath.Abs
   return fspath.newAbs(dir).join(...elem);
 }
 
-// Go の os.UserHomeDir(Windows 以外は $HOME を見るだけ。node の homedir のように passwd を引かない)。
+// ホームディレクトリ。Windows 以外は $HOME を見るだけにする(node の homedir のように passwd を引かない)。
 function userHomeDir(): string | Error {
   const home = process.env["HOME"] ?? "";
   return home === "" ? new Error("$HOME is not defined") : home;
 }
 
-// Go の os.UserConfigDir の Windows の分(%AppData% を見るだけ)。
+// Windows の設定の置き場所(%AppData% を見るだけ)。
 function userConfigDir(): string | Error {
   const dir = process.env["APPDATA"] ?? "";
   return dir === "" ? new Error("%AppData% is not defined") : dir;

@@ -1,5 +1,4 @@
-// エージェントの成果(差分と PR)を調べ、PR を作るユースケースと、それが使う境界の型
-// (Go の internal/app/outcome/service.go に当たる)。
+// エージェントの成果(差分と PR)を調べ、PR を作るユースケースと、それが使う境界の型。
 import * as agent from "../../domain/agent/agent";
 import type * as branch from "../../domain/branch/branch";
 import { ConflictError } from "../../domain/errors";
@@ -8,7 +7,7 @@ import type { Maybe } from "../../domain/maybe";
 import * as outcome from "../../domain/outcome/outcome";
 import type * as task from "../../domain/task/task";
 
-// 断るときの理由(Go の errNoOutcome などに当たる。ConflictError に包んで投げる)。
+// 断るときの理由(ConflictError に包んで投げる)。
 const errNoOutcome = "オーケストレーターには成果がありません";
 const errNoBranch = "まだブランチがありません";
 const errNoCommits = "PR にするコミットがありません";
@@ -46,14 +45,14 @@ export interface GitHub {
   ): Promise<void>;
 }
 
-// Service が使うもの(Go の Deps)。
+// Service が使うもの。
 export type Deps = {
   readonly tasks: Tasks;
   readonly git: Git;
   readonly gitHub: GitHub;
 };
 
-// pullRequest の結果。Go の (outcome.PullRequest, outcome.Presence)。
+// pullRequest の結果。PR と、その有無。
 // presence が present のときだけ pr が有る(TS の PullRequest には空の値が無いので Maybe で持つ)。
 export type PullRequestLookup = {
   readonly pr: Maybe<outcome.PullRequest>;
@@ -99,7 +98,7 @@ export class Service {
     await this.d.gitHub.createPullRequest(remote, a.branch, a.base, title, "- " + subjects.join("\n- "), signal);
   }
 
-  // a の本体の origin と、a のブランチの PR を調べる(Go の pullRequest)。GitHub のリポジトリでなければ gh で PR を調べない。
+  // a の本体の origin と、a のブランチの PR を調べる。GitHub のリポジトリでなければ gh で PR を調べない。
   private async lookup(a: agent.Agent, signal?: AbortSignal): Promise<PullRequestLookup & { readonly remote: outcome.Remote }> {
     const remote = await this.d.gitHub.remote(a.repoDir, signal);
     if (!remote.isGitHub()) return { remote, pr: noPullRequest, presence: outcome.presenceNotHosted };

@@ -1,4 +1,4 @@
-// app のユースケースのテストで使う、発行先のフェイク(Go の internal/app/apptest に当たる)。
+// app のユースケースのテストで使う、発行先のフェイク。
 // テストを持たない補助。テストのファイルからだけ import する。
 import type { Event, Publisher } from "../events";
 

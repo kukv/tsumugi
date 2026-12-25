@@ -1,4 +1,4 @@
-// infra/git のテストで共有する補助(Go では git_test.go と outcome_test.go に散っているもの)。テストは置かない。
+// infra/git のテストで共有する補助。テストは置かない。
 import { afterEach } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { devNull, tmpdir } from "node:os";
@@ -8,13 +8,13 @@ import * as fspath from "../../domain/fspath/fspath";
 import { trimSpace } from "../../domain/strings";
 import { run } from "../proc/proc";
 
-// Git for Windows は node の devNull(\\.\nul)を読めないので、Go の os.DevNull と同じ NUL を使う。
+// Git for Windows は node の devNull(\\.\nul)を読めないので、NUL を使う。
 const nullFile = process.platform === "win32" ? "NUL" : devNull;
 
 // git を使うテストの時間の上限。Windows の CI では git の起動が遅い。
 export const timeout = 30_000;
 
-// git が無ければ git を使うテストを飛ばす(Go の isolate の t.Skip)。
+// git が無ければ git を使うテストを飛ばす。
 export const hasGit = Bun.which("git") !== null;
 
 const saved = new Map<string, string | undefined>();
@@ -48,7 +48,7 @@ export function isolate(): void {
   setenv("GIT_COMMITTER_EMAIL", "t@example.com");
 }
 
-// Go の t.TempDir()。macOS の /var → /private/var の symlink をたどった実体のパスにする。
+// テストごとの一時ディレクトリ。macOS の /var → /private/var の symlink をたどった実体のパスにする。
 export function tempDir(): string {
   const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "tsumugi-git-")));
   temps.push(dir);

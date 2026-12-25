@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Banner } from "../ui/Banner";
 import { useApp } from "./AppProviders";
 
-// 起動時に Go が集めた警告(Claude Code の版の違いなど)を上部の帯に出す。無ければ何も出さない
+// 起動時にバックエンドが集めた警告(Claude Code の版の違いなど)を上部の帯に出す。無ければ何も出さない
 export function WarningBanner() {
   const { api } = useApp();
   // 起動時に決まり、動いている間は変わらない

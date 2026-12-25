@@ -1,4 +1,4 @@
-// エージェントの成果(差分、PR、CI)のまとめと判定(Go の internal/domain/outcome に当たる)。
+// エージェントの成果(差分、PR、CI)のまとめと判定。
 
 // エージェントのブランチの変更の量。
 export class Changes {

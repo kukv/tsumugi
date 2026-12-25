@@ -14,14 +14,14 @@ export function removeTemps(): void {
   for (const dir of temps.splice(0)) rmSync(dir, { recursive: true, force: true });
 }
 
-// Go の t.TempDir()。macOS の /var → /private/var をたどった実体のパスにする。
+// テストごとの一時ディレクトリ。macOS の /var → /private/var をたどった実体のパスにする。
 export function tempDir(): string {
   const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "tsumugi-claude-")));
   temps.push(dir);
   return dir;
 }
 
-// Go の startOpts。作業場所は一時ディレクトリで、環境変数 TSUMUGI_FAKE=env-ok を足す。
+// 起動の指定。作業場所は一時ディレクトリで、環境変数 TSUMUGI_FAKE=env-ok を足す。
 export function startOpts(cwd: string = tempDir()): StartOptions {
   return {
     cwd: fspath.newAbs(cwd),

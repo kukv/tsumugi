@@ -1,9 +1,9 @@
-// 全パッケージで共有するドメインエラー(Go の internal/domain/errors.go に当たる)。
-// message は Go の err.Error() と同じ文字列にする。Go の fmt.Errorf("%w: 詳細", domain.ErrXxx) は
+// 全パッケージで共有するドメインエラー。
+// message は前の版と同じ文字列にする(画面とログの文を変えないため)。
 // new XxxError("詳細") で、message は "種類: 詳細" になる。
 import type { Maybe } from "./maybe";
 
-// ドメインエラーの親。種類は子のクラスで表し、instanceof で見分ける(Go の errors.Is に当たる)。
+// ドメインエラーの親。種類は子のクラスで表し、instanceof で見分ける。
 export abstract class DomainError extends Error {
   protected constructor(kind: string, detail: string | undefined, options: ErrorOptions | undefined) {
     super(detail === undefined ? kind : `${kind}: ${detail}`, options);
@@ -11,21 +11,21 @@ export abstract class DomainError extends Error {
   }
 }
 
-// 値の形式が不正なことを表す(Go の domain.ErrValidation)。
+// 値の形式が不正なことを表す。
 export class ValidationError extends DomainError {
   constructor(detail?: string, options?: ErrorOptions) {
     super("入力が正しくありません", detail, options);
   }
 }
 
-// 対象が無いことを表す(Go の domain.ErrNotFound)。
+// 対象が無いことを表す。
 export class NotFoundError extends DomainError {
   constructor(detail?: string, options?: ErrorOptions) {
     super("見つかりません", detail, options);
   }
 }
 
-// 状態と矛盾する操作を表す(Go の domain.ErrConflict)。
+// 状態と矛盾する操作を表す。
 export class ConflictError extends DomainError {
   constructor(detail?: string, options?: ErrorOptions) {
     super("いまの状態ではできません", detail, options);
@@ -33,7 +33,7 @@ export class ConflictError extends DomainError {
 }
 
 // findError は e か、その cause と AggregateError.errors を深さ優先でたどった先から、最初の cls のエラーを返す
-// (Go の errors.As。Go は errors.Join の中も見る)。AggregateError は errors を cause より先に見る。
+// (束ねたエラーの中も見る)。AggregateError は errors を cause より先に見る。
 // Error でない値はたどらない。輪になっていても止まるよう、たどったものを覚える。
 export function findError<T>(e: unknown, cls: new (...a: never[]) => T): Maybe<T> {
   const seen = new Set<unknown>();
@@ -52,7 +52,7 @@ export function findError<T>(e: unknown, cls: new (...a: never[]) => T): Maybe<T
   return walk(e);
 }
 
-// 表示できる文字(Go の strconv.IsPrint): 文字、記号、数字、句読点と ASCII の空白。
+// 表示できる文字: 文字、記号、数字、句読点と ASCII の空白。
 // U+3000 や U+00A0 のような ASCII 以外の空白や、書式の文字(U+200D など)は含まない。
 const printable = /^[\p{L}\p{M}\p{N}\p{P}\p{S} ]$/u;
 
@@ -68,7 +68,7 @@ const shortEscapes: Record<string, string> = {
 
 const hex = (n: number, width: number) => n.toString(16).padStart(width, "0");
 
-// Go の strconv.Quote(fmt の %q)と同じ規則で、引用符で囲んだ文字列を返す。
+// 前の版から引き継いだ書式で、Go の strconv.Quote(fmt の %q)と同じ規則で、引用符で囲んだ文字列を返す。
 // 表示できる文字はそのまま、それ以外は \t や \x7f、\u3000、\U000e0001 に逃がす。
 // JSON.stringify は "\x7f" を "\u007f" にするなど Go とずれるので使わない。
 export function quote(s: string): string {
@@ -84,7 +84,7 @@ export function quote(s: string): string {
     } else if (cp < 0x20 || cp === 0x7f) {
       out += "\\x" + hex(cp, 2);
     } else if (cp < 0x10000) {
-      // 対になっていないサロゲートもここに来る(Go の文字列には現れない)
+      // 対になっていないサロゲートもここに来る
       out += "\\u" + hex(cp, 4);
     } else {
       out += "\\U" + hex(cp, 8);

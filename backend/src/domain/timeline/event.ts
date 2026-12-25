@@ -1,4 +1,4 @@
-// claude CLI が出す記録(Event)(Go の internal/domain/timeline/event.go に当たる)。
+// claude CLI が出す記録(Event)。
 import { quote, ValidationError } from "../errors";
 import { askText } from "./ask";
 
@@ -84,7 +84,7 @@ export const fromAppToUser = "@tsumugi:user";
 export const sessionRestarted =
   "前の会話の記録が Claude Code から消えていたので、これまでのやり取りの要約を渡して、新しい会話で続けます。";
 
-// メッセージの話し手。message でない記録では空(Go のゼロ値)。
+// メッセージの話し手。message でない記録では空。
 export type Role = "user" | "assistant";
 
 export const roleUser: Role = "user";
@@ -106,7 +106,7 @@ export function isAssistant(r: Role | ""): boolean {
   return r === roleAssistant;
 }
 
-// 許可確認の結果。permission_resolved でない記録では空(Go のゼロ値)。
+// 許可確認の結果。permission_resolved でない記録では空。
 export type Outcome = "allow" | "deny" | "expired";
 
 export const outcomeAllow: Outcome = "allow";
@@ -133,7 +133,7 @@ export function isExpired(o: Outcome | ""): boolean {
   return o === outcomeExpired;
 }
 
-// Event の組み立てに使う値。kind のほかは、書かなければ Go のゼロ値になる。
+// Event の組み立てに使う値。kind のほかは、書かなければゼロ値になる。
 export type EventInit = {
   readonly kind: Kind;
   readonly at?: Date;
@@ -152,7 +152,7 @@ export type EventInit = {
   readonly answers?: ReadonlyMap<string, string>;
 };
 
-// Go の time.Time のゼロ値。
+// 時刻のゼロ値。
 const zeroTime = "0001-01-01T00:00:00Z";
 
 // claude CLI の出力から起こした 1 件の記録。中身は CLI の都合で決まるので生の値のまま持つ。

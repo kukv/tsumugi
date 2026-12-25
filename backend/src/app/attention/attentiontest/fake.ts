@@ -1,4 +1,4 @@
-// app/attention のテスト用のフェイク(Go の internal/app/attention/attentiontest に当たる)。
+// app/attention のテスト用のフェイク。
 // テストを持たない補助。テストのファイルからだけ import する。Tasks は tasktest の Repository を使う。
 // err と block はテストの準備で入れるだけで、呼び出しと並べて書き換えない。
 import type { Badge as AttentionBadge, Notice, Notifier as AttentionNotifier, Request } from "../watcher";

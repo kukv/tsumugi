@@ -1,6 +1,5 @@
-// タスクのユースケースと、それが使う境界の型(Go の internal/app/task/service.go に当たる)。
-// Go では同じ task パッケージの branch.go などにある Service のメソッドも、TS ではクラスが 1 つのファイルにしか書けないので、
-// Service のメソッドは 1 行で各ファイルの関数に渡し、本体は Go と同じ名前のファイル(branch.ts・promote.ts・spawn.ts)に置く。
+// タスクのユースケースと、それが使う境界の型。
+// Service のメソッドは、クラスが 1 つのファイルにしか書けないので 1 行で各ファイルの関数に渡し、本体は branch.ts・promote.ts・spawn.ts に置く。
 import * as agent from "../../domain/agent/agent";
 import * as branch from "../../domain/branch/branch";
 import { ConflictError, NotFoundError, ValidationError } from "../../domain/errors";
@@ -29,8 +28,8 @@ export interface Stopper {
   stop(id: agent.ID, signal?: AbortSignal): Promise<void>;
   // retire はプロセスを止め、以後の send と deliver を断る(閉じる途中のタスクのプロセスを起こさないため)。
   retire(id: agent.ID, signal?: AbortSignal): Promise<void>;
-  // reinstate は retire で断っていたのをやめる。Go では同期だが、Manager の reinstate は起動と停止を挟んで持たれる
-  // ロック(op)を取るので、空くのを待つ Promise を返す。Go の Reinstate と同じく失敗しない(reject しない)。
+  // reinstate は retire で断っていたのをやめる。Manager の reinstate は起動と停止を挟んで持たれる
+  // ロック(op)を取るので、空くのを待つ Promise を返す。失敗しない(reject しない)。
   // close の巻き戻しはこれを await し、reject したらそこで止まるので、実装は reject しないこと。
   reinstate(id: agent.ID): Promise<void>;
 }
@@ -52,8 +51,8 @@ export interface Dirs {
 }
 
 // NeedBaseError は repo のデフォルトブランチが分からず、利用者に選んでもらう必要があることを表す。
-// Go の Unwrap() が domain.ErrConflict を返すのに合わせ、ConflictError の子にする(instanceof ConflictError で一致する)。
-// message は Go の Error() と同じく、ConflictError の前置きを付けない。
+// ConflictError の子にする(instanceof ConflictError で一致する)。
+// message には ConflictError の前置きを付けない。
 export class NeedBaseError extends ConflictError {
   readonly repo: repo.Path;
   readonly candidates: readonly branch.Name[];
@@ -67,7 +66,7 @@ export class NeedBaseError extends ConflictError {
 }
 
 // FetchFailedError は選んだリポのうち、git fetch に失敗したリポと、その理由を表す。
-// NeedBaseError と同じく ConflictError の子で、message は Go の Error() と同じ。
+// NeedBaseError と同じく ConflictError の子で、message には前置きを付けない。
 export class FetchFailedError extends ConflictError {
   readonly repos: readonly repo.Path[];
   readonly causes: readonly unknown[]; // repos と同じ順の、git fetch の失敗
@@ -96,7 +95,7 @@ export type RepoChoice = {
   readonly base: branch.Name; // 空の値なら自動(デフォルトブランチ)
 };
 
-// Service が使うもの(Go の Deps。名前は Go の Deps のフィールド)。
+// Service が使うもの。
 export type Deps = {
   readonly tasks: Repository;
   readonly workspaces: WorkspaceFinder;
@@ -149,7 +148,7 @@ export class Service {
     try {
       return await this.createTask(ws, input.name, cs, signal);
     } catch (e) {
-      // 片づけは取り消さない(Go の context.WithoutCancel)
+      // 片づけは取り消さない
       return undoThenThrow(e, () => this.cleanup(cs, taskDir));
     }
   }
@@ -298,7 +297,7 @@ export class Service {
     await this.deps.git.removeWorktree(w.repoDir, w.dir, true, signal);
   }
 
-  // 以下、本体は Go と同じ名前のファイルにある。
+  // 以下、本体は branch.ts・promote.ts・spawn.ts にある。
 
   // branch.ts
   cutBranch(id: task.ID, caller: agent.ID, proposed: branch.Name, signal?: AbortSignal): Promise<branch.Name> {
@@ -316,7 +315,7 @@ export class Service {
   }
 }
 
-// 以下はパッケージの中(branch.ts・promote.ts・spawn.ts)から使う補助。Go では小文字のもの。
+// 以下はパッケージの中(branch.ts・promote.ts・spawn.ts)から使う補助。
 
 // pick は選んだリポを全部 fetch し、base を決める。
 export async function pick(d: Deps, repos: readonly RepoChoice[], signal?: AbortSignal): Promise<task.Pick[]> {

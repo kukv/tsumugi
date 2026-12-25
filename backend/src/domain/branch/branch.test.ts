@@ -63,7 +63,7 @@ describe("Review Focus", () => {
     expect(branch.newName("🍣-修正").toString()).toBe("🍣-修正");
   });
 
-  test("使えない理由の文が Go と同じ", () => {
+  test("使えない理由の文が決めた文のまま", () => {
     expect(() => branch.newName("a..b")).toThrow(
       '入力が正しくありません: ブランチ名 "a..b" は使えません（「..」を含んでいます）',
     );

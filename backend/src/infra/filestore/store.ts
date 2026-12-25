@@ -1,4 +1,4 @@
-// アプリの状態(state.json)を持つ Store(Go の internal/infra/filestore/store.go に当たる)。
+// アプリの状態(state.json)を持つ Store。
 // JSON の形は非公開の xxxRow に閉じ込め、読むときに検証してドメインの型へ戻す。
 import { mkdirSync, readFileSync, renameSync } from "node:fs";
 import { rename, rm, writeFile } from "node:fs/promises";
@@ -55,7 +55,7 @@ const nodeFileOps: FileOps = {
 };
 
 // Store は state.json と events/ と commands.json を持つ。読み書きは 1 本の Promise の列で直列にする
-// (Go の mutex に当たる。async のメソッドは await のところで入れ替わるので、読んでから書くまでを他の更新と取り合わない)。
+// (async のメソッドは await のところで入れ替わるので、読んでから書くまでを他の更新と取り合わない)。
 // open で作る。
 export class Store {
   readonly dir: fspath.Abs;
@@ -94,15 +94,14 @@ export class Store {
 
   // 以下はパッケージの中(各 Repository)だけで使う。
 
-  // locked は前の読み書きが終わってから fn を流す(Go の mu.Lock / Unlock)。fn が投げても列は止まらない。
+  // locked は前の読み書きが終わってから fn を流す。fn が投げても列は止まらない。
   locked<T>(fn: () => T | Promise<T>): Promise<T> {
     const result = this.tail.then(fn);
     this.tail = result.catch(() => {});
     return result;
   }
 
-  // update は状態の写しに fn を当て、保存に成功したときだけ反映する。fn が投げたら何も書かずにそのエラーを投げる
-  // (Go の update と tryUpdate)。
+  // update は状態の写しに fn を当て、保存に成功したときだけ反映する。fn が投げたら何も書かずにそのエラーを投げる。
   update(fn: (st: StateRow) => void): Promise<void> {
     return this.locked(async () => {
       const next = structuredClone(this.state);
@@ -210,7 +209,7 @@ function decodeState(v: unknown): StateRow {
   };
 }
 
-// encodeState は Go の stateRow と同じ項目の順の JSON にする。outbox は空なら書かない(omitempty)。
+// encodeState は前の版から引き継いだ項目の順の JSON にする。outbox は空なら書かない(omitempty)。
 function encodeState(st: StateRow): Record<string, unknown> {
   const out: Record<string, unknown> = {
     version: st.version,
@@ -220,14 +219,14 @@ function encodeState(st: StateRow): Record<string, unknown> {
     tasks: st.tasks.map(encodeTaskRow),
   };
   if (st.outbox.size > 0) {
-    // Go の map の JSON と同じく、キーの順に並べる
+    // キーの順に並べる
     const keys = [...st.outbox.keys()].sort(compare);
     out["outbox"] = Object.fromEntries(keys.map((k) => [k, (st.outbox.get(k) ?? []).map(encodeEventRow)]));
   }
   return out;
 }
 
-// Go の time.Now().UTC().Format("20060102T150405Z")。
+// UTC の時刻を 20261225T010203Z の形にする。
 function stamp(t: Date): string {
   return `${t.toISOString().slice(0, 19).replaceAll("-", "").replaceAll(":", "")}Z`;
 }
@@ -236,7 +235,7 @@ export function code(e: unknown): unknown {
   return (e as { code?: unknown } | undefined)?.code;
 }
 
-// Go の fmt.Errorf("前置き: %w", err)。
+// 素の Error に前置きを付け、元のエラーを cause で持つ。
 export function wrap(prefix: string, e: unknown): Error {
   return new Error(`${prefix}: ${message(e)}`, { cause: e });
 }

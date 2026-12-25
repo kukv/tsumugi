@@ -474,7 +474,7 @@ describe("TestRunSucceedsWhenChildHoldsOutput", () => {
   );
 });
 
-// Go に無いテスト。パスに空白・日本語・' があっても、引数をシェルに通さないので同じに動く。
+// パスに空白・日本語・' があっても、引数をシェルに通さないので同じに動く。
 describe("Review Focus", () => {
   it(
     "空白と日本語を含むディレクトリのリポで worktree を作ってブランチを切れる",

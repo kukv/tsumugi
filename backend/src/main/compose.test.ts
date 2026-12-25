@@ -10,7 +10,7 @@ import { type Composed, compose, type Host, probeTimeoutMs, type System, version
 import type { NotificationClick, NotificationOptions } from "./notifier";
 import type { Messages } from "./publisher";
 
-// Go に無いテスト: Go の main.go にはテストが無い。TS は Electrobun に触れるもの(Host)と、
+// Electrobun に触れるもの(Host)と、
 // 利用者の環境に触れるもの(System: ログ、ログインシェル、状態の置き場所、ghq、claude)を差し替えて組み立てる。
 // 状態の置き場所は一時ディレクトリにし、本物の claude は起動しない。
 
@@ -107,7 +107,7 @@ async function build(over: Partial<System> = {}) {
 }
 
 describe("compose", () => {
-  test("Go の main.go と同じ順に始め、同梱のプラグインを状態の置き場所に置く", async () => {
+  test("決まった順に始め、同梱のプラグインを状態の置き場所に置く", async () => {
     const h = fakeHost();
     const s = fakeSystem();
     const plugin = path.join(dir, "claude-plugin", ".claude-plugin", "plugin.json");

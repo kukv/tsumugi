@@ -1,4 +1,4 @@
-// git のブランチ名の値オブジェクト(Go の internal/domain/branch に当たる)。
+// git のブランチ名の値オブジェクト。
 import { quote, ValidationError } from "../errors";
 
 function invalidReason(s: string): string {
@@ -68,5 +68,5 @@ export function newName(raw: string): Name {
   return create(raw);
 }
 
-// 「名前無し」の値(Go の branch.Name{})。
+// 「名前無し」の値。
 export const zeroName: Name = create("");

@@ -102,7 +102,7 @@ export const 取得できないリポがある: Story = {
   play: () => fill([zitadel, cluster], { submit: true }),
 };
 
-// Go の検証の文がダイアログの中に出る
+// バックエンドの検証の文がダイアログの中に出る
 export const 作れない: Story = {
   decorators: [
     withApi({

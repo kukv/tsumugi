@@ -1,4 +1,4 @@
-// 画面に知らせるイベントと、その発行先の境界の型(Go の internal/app/events.go に当たる)。
+// 画面に知らせるイベントと、その発行先の境界の型。
 import type * as agent from "../domain/agent/agent";
 import type * as task from "../domain/task/task";
 import type * as timeline from "../domain/timeline/timeline";
@@ -23,7 +23,7 @@ export type TaskChanged = {
   readonly task: task.ID;
 };
 
-// 画面に知らせる出来事。type は Go の型の名前。
+// 画面に知らせる出来事。type はイベントの型の名前。
 // 種類を足すときは、画面へ流す側(段階 6 の main/)のイベント名と、画面の無効化も合わせて足す。
 export type Event = AgentEventAppended | AgentStatusChanged | TaskChanged;
 

@@ -1,4 +1,4 @@
-// エージェントのブランチの PR(Go の internal/domain/outcome/pullrequest.go に当たる)。
+// エージェントのブランチの PR。
 import type { Maybe } from "../maybe";
 import type { CI } from "./checks";
 

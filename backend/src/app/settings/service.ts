@@ -1,9 +1,9 @@
-// 設定のユースケース(Go の internal/app/settings/service.go に当たる)。
+// 設定のユースケース。
 import * as settings from "../../domain/settings/settings";
 import type { Dirs } from "./dirs";
 import type { Repository } from "./repository";
 
-// Service が使うもの(Go の NewService の引数。名前は Go の Service のフィールド)。
+// Service が使うもの。
 export type Deps = {
   readonly r: Repository;
   readonly d: Dirs;

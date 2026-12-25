@@ -1,4 +1,4 @@
-// 成果(差分・CI・プルリクエスト・リモート)のパッケージの窓口(Go の internal/domain/outcome に当たる)。
+// 成果(差分・CI・プルリクエスト・リモート)のパッケージの窓口。
 // 他のパッケージはここだけを import する。
 export * from "./changes";
 export * from "./checks";

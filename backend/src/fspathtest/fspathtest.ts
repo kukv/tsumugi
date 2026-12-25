@@ -1,4 +1,4 @@
-// テストの中のパスを、動いている OS に合わせる補助(Go の internal/fspathtest に当たる)。
+// テストの中のパスを、動いている OS に合わせる補助。
 // テストは `/a/b` のような Unix の書き方で書き、Windows では `C:\a\b` として扱う。
 import * as fspath from "../domain/fspath/fspath";
 

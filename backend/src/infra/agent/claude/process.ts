@@ -1,4 +1,4 @@
-// 起動した claude を Agent SDK の query() で動かす(Go の internal/infra/claude/process.go に当たる)。
+// 起動した claude を Agent SDK の query() で動かす。
 // 利用者の文は入力の流れ(AsyncIterable)で渡し続け、SDK のメッセージを時系列の記録に写して流す。
 import { PassThrough, type Readable } from "node:stream";
 import {
@@ -19,7 +19,7 @@ import * as timeline from "../../../domain/timeline/timeline";
 import { message } from "../../proc/proc";
 import { commandsOf, eventsOf, permissionExpired, permissionRequest } from "./protocol";
 
-// 終了時のエラーに添える stderr の末尾の大きさ(Go の stderrTail)。
+// 終了時のエラーに添える stderr の末尾の大きさ。
 const stderrTail = 8 << 10;
 
 // Spawned は spawnClaudeCodeProcess が返すプロセス。stderr があれば、終了時のエラーに添える末尾を読む
@@ -32,10 +32,10 @@ export type Spawner = (o: SpawnOptions) => Spawned;
 // ProcessParts は ClaudeProcess が Options に差し込む部品。
 type ProcessParts = Required<Pick<Options, "canUseTool" | "spawnClaudeCodeProcess">>;
 
-// exitText は claude が 0 でないコードで終わったときの記録の文(Go の exitText)。
+// exitText は claude が 0 でないコードで終わったときの記録の文。
 function exitText(code: number, stderr: string): string {
   let text = `claude が終了しました（コード ${code}）`;
-  // 末尾だけを残したので、先頭で文字が欠けていることがある(Go の strings.ToValidUTF8 と同じく、壊れた文字は落とす)
+  // 末尾だけを残したので、先頭で文字が欠けていることがある(壊れた文字は落とす)
   const s = trimSpace(stderr.replaceAll("\uFFFD", ""));
   if (s !== "") text += `: ${s}`;
   return text;
@@ -75,7 +75,7 @@ function withStdout(p: SpawnedProcess, stdout: Readable): SpawnedProcess {
   return w as unknown as SpawnedProcess;
 }
 
-// Channel は 1 人が読む、閉じられる非同期の列(Go の channel に当たる)。容量の上限は持たない。
+// Channel は 1 人が読む、閉じられる非同期の列。容量の上限は持たない。
 class Channel<T> implements AsyncIterable<T> {
   #buf: T[] = [];
   #closed = false;
@@ -126,7 +126,7 @@ export class ClaudeProcess implements Process {
   #hasExited = false;
   #proc: Spawned | undefined;
   #tail: Buffer = Buffer.alloc(0);
-  // stop が呼ばれたか(Go の killed。自分で止めたあとは error を出さない)。
+  // stop が呼ばれたか(自分で止めたあとは error を出さない)。
   #stopped = false;
   // claude の stdout が閉じたか。閉じたあとの取り下げ(SDK の後片づけ)は期限切れにしない。
   #outputEnded = false;
@@ -161,7 +161,7 @@ export class ClaudeProcess implements Process {
     this.#input.push({ type: "user", message: { role: "user", content: text }, parent_tool_use_id: null });
   }
 
-  // interrupt は中断を送る。返事は待たない(Go も書き込むだけだった)。届かなかったときはログに残す。
+  // interrupt は中断を送る。返事は待たない。届かなかったときはログに残す。
   async interrupt(): Promise<void> {
     if (this.#input.closed) throw new Error("claude に送れません: プロセスは終わっています");
     this.#sendInterrupt();
@@ -232,7 +232,7 @@ export class ClaudeProcess implements Process {
 
   // spawn で起動し、SDK には stdout を差し替えたものを返す。
   // 孫が stdout を持ったままだと、親の側のパイプを閉じても(spawnGroup は exit の 2 秒後に destroy する)'end' が来ず、
-  // SDK の読み手が終わらない。閉じたら差し替えた側を end して、events() を閉じられるようにする(Go の readTimeout)。
+  // SDK の読み手が終わらない。閉じたら差し替えた側を end して、events() を閉じられるようにする。
   #spawn(o: SpawnOptions, spawn: Spawner): SpawnedProcess {
     const p = spawn(o);
     this.#proc = p;
@@ -274,7 +274,7 @@ export class ClaudeProcess implements Process {
         () => {
           if (this.#pending.get(id) !== resolve) return;
           this.#pending.delete(id);
-          // 終わるときの SDK の後片づけでも abort されるので、そのときは期限切れにしない(Go も出さなかった)
+          // 終わるときの SDK の後片づけでも abort されるので、そのときは期限切れにしない
           if (!this.#stopped && !this.#outputEnded) this.#events.push(permissionExpired(id));
           resolve(null);
         },
@@ -316,7 +316,7 @@ export class ClaudeProcess implements Process {
     if (failure !== undefined && p?.killed === true) {
       return `claude とのやり取りが止まりました: ${message(failure.e)}`;
     }
-    // シグナルで止まったときは Go の ExitCode() と同じく -1
+    // シグナルで止まったときは -1
     const code = p === undefined ? null : (p.exitCode ?? (p.signalCode ? -1 : null));
     if (code !== null && code !== 0) return exitText(code, this.#tail.toString("utf8"));
     if (failure === undefined) return "";

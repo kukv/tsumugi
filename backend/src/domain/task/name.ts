@@ -1,20 +1,20 @@
-// タスク名(Go の internal/domain/task/name.go に当たる)。
+// タスク名。
 import { ValidationError } from "../errors";
 import { trimSpace } from "../strings";
 
 // タスク名の長さの上限(バイト数)。dirName がファイル名の長さの上限に収まるようにする。
 const nameMaxBytes = 255;
 
-// Go の unicode.IsControl(C0 と DEL と C1)。
+// 制御文字(C0 と DEL と C1)。
 const control = /[\x00-\x1f\x7f-\x9f]/u;
-// Go の unicode.IsLetter と unicode.IsDigit。
+// 文字と数字。
 const letterOrDigit = /[\p{L}\p{Nd}]/u;
 
 function isLetterOrDigit(r: string): boolean {
   return letterOrDigit.test(r);
 }
 
-// UTF-8 にしたときのバイト数(Go の len(s))。
+// UTF-8 にしたときのバイト数。
 function utf8Length(s: string): number {
   let n = 0;
   for (const r of s) {

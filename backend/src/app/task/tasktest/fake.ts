@@ -1,4 +1,4 @@
-// app/task のテスト用のインメモリのフェイク(Go の internal/app/task/tasktest に当たる)。
+// app/task のテスト用のインメモリのフェイク。
 // テストを持たない補助。テストのファイルからだけ import する。発行先のフェイクは apptest の Recorder を使う。
 import type * as agent from "../../../domain/agent/agent";
 import * as branch from "../../../domain/branch/branch";
@@ -143,7 +143,7 @@ function call(c: Partial<Call> & { method: string }): Call {
 
 // Git は task の Git のフェイク。呼び出しを順に記録し、メソッドごとに投げるエラーを差し替えられる。
 // ブランチはリポごとに持ち、本物の git と同じく、あるブランチは作れず、worktree で使っているブランチは消せない。
-// メソッドの名前は Go のまま(PascalCase)で記録する。
+// メソッドの名前は PascalCase で記録する。
 export class Git implements TaskGit {
   // dirs は worktree の有無を持つ。addDetachedWorktree が worktree と親のタスクのディレクトリを「ある」ことにし、
   // removeWorktree が worktree を消す。
@@ -192,7 +192,7 @@ export class Git implements TaskGit {
     return this.calls.map((c) => c.method);
   }
 
-  // addBranch は repoDir に b があることにする(Go の Branches[Ref{...}] = true)。
+  // addBranch は repoDir に b があることにする。
   addBranch(repoDir: fspath.Abs, b: branch.Name): void {
     this.branches.set(refKey({ repoDir, branch: b }), { repoDir, branch: b });
   }

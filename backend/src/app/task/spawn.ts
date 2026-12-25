@@ -1,4 +1,4 @@
-// Service.spawn の本体(Go の internal/app/task/spawn.go に当たる)。
+// Service.spawn の本体。
 // パッケージの中の関数。Service のメソッドからだけ呼ぶ。
 import * as agent from "../../domain/agent/agent";
 import type * as branch from "../../domain/branch/branch";
@@ -35,7 +35,7 @@ export async function spawn(
   return a;
 }
 
-// spawnPlan(Go の小文字の spawn)は plan の worktree とブランチを用意し、エージェントをタスクに足して保存する。
+// spawnPlan は plan の worktree とブランチを用意し、エージェントをタスクに足して保存する。
 // タスクのブランチ名 name も同じ保存で決める(失敗したら決まらないまま残る)。片づけは取り消さない。
 async function spawnPlan(
   d: Deps,

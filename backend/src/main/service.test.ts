@@ -81,7 +81,7 @@ describe("TestServiceWarningsReturnsACopy", () => {
   });
 });
 
-// Go に無いテスト: 版の確かめは窓のあとに回すので、warnings はそれが終わるまで待ってから返す
+// 版の確かめは窓のあとに回すので、warnings はそれが終わるまで待ってから返す
 describe("warnings は確かめが終わるのを待つ", () => {
   test("ready が済むまで返さず、済んだあとに足された警告も返す", async () => {
     const list: string[] = [];
@@ -227,7 +227,7 @@ describe("TestServiceCloseWorkspace", () => {
     expect(await s.tree()).toEqual([]);
   });
 
-  // Go に無いテスト: 消さなかったときは、残したディレクトリを返す
+  // 消さなかったときは、残したディレクトリを返す
   test("中にほかのファイルがあって消さなかったら、dirKept とそのパス", async () => {
     const e = newEnv([alpha()], [], []);
     e.wsDirs.onlyLinks = false;
@@ -511,7 +511,7 @@ describe("TestSetViewing", () => {
   });
 });
 
-// 置き場所が未設定でも、RepoRoots は null でなく [] で画面に届く(Go の settings_test.go)
+// 置き場所が未設定でも、RepoRoots は null でなく [] で画面に届く
 describe("TestServiceSettings", () => {
   test("ServiceSettings", async () => {
     const { deps } = newEnv([], [], []);
@@ -520,7 +520,7 @@ describe("TestServiceSettings", () => {
   });
 });
 
-// Go に無いテスト: Go は Wails のダイアログを直に呼んでいた。TS は Electrobun のダイアログを Deps で受ける
+// Electrobun のダイアログは Deps で受ける
 describe("PickFolder", () => {
   test("選んだフォルダを返す", async () => {
     const e = newEnv([], [], []);
@@ -534,7 +534,7 @@ describe("PickFolder", () => {
   });
 });
 
-// Go に無いテスト: Go は画面が Wails の Browser.OpenURL を直に呼んでいた。TS は http と https だけを通す
+// http と https だけを通す
 describe("OpenUrl", () => {
   for (const url of ["https://github.com/kukv/tsumugi/pull/1", "http://localhost:3000/"]) {
     test(`${url} は開く`, async () => {
@@ -571,7 +571,7 @@ describe("OpenUrl", () => {
   }
 });
 
-// Go に無いテスト: 起動のときに分かった ghq root を返す
+// 起動のときに分かった ghq root を返す
 describe("SuggestedRepoRoot", () => {
   test("候補を返す", () => {
     const { s } = newEnv([], [], []);

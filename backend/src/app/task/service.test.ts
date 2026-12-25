@@ -24,7 +24,7 @@ import {
 } from "./helpers.test";
 import { FetchFailedError, NeedBaseError, Service } from "./service";
 
-// Go に無いテスト(T5 の orchestration が使う入口の形を確かめる)。
+// T5 の orchestration が使う入口の形を確かめる。
 describe("Spawner", () => {
   test("task.Service は orchestration の Spawner の形を満たす", () => {
     const s: Spawner = newEnv().svc;

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import * as config from "./config";
 
-// テストの中で変えた環境変数を、元の値(無かったなら無い)に戻す(Go の t.Setenv に当たる)。
+// テストの中で変えた環境変数を、元の値(無かったなら無い)に戻す。
 const saved = new Map<string, string | undefined>();
 
 function setenv(key: string, value: string): void {
@@ -38,14 +38,13 @@ describe("TestDirsOnWindows", () => {
     expect(() => config.logDir()).toThrow("環境変数 LOCALAPPDATA が空なので、ログの置き場所が分かりません");
   });
 
-  // Go に無いテスト。%AppData% が空のときは Go の os.UserConfigDir と同じ理由で投げる
+  // %AppData% が空のときは、置き場所が分からないので投げる
   test.skipIf(process.platform !== "win32")("APPDATA が空なら投げる", () => {
     setenv("APPDATA", "");
     expect(() => config.appSupportDir()).toThrow("アプリの設定の置き場所が分かりません: %AppData% is not defined");
   });
 });
 
-// Go に無いテスト(Go は Windows 以外の置き場所をテストしていない)。
 describe("dirs (Windows 以外)", () => {
   test.skipIf(process.platform === "win32")("ホームの Library の下を返す", () => {
     setenv("HOME", "/Users/利用者 さん");

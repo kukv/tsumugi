@@ -1,4 +1,4 @@
-// 記録を画面の項目(Item)に組む規則(Go の internal/domain/timeline/item.go に当たる)。
+// 記録を画面の項目(Item)に組む規則。
 import { quote, ValidationError } from "../errors";
 import type { Maybe } from "../maybe";
 import { readObject, readString } from "./decode";
@@ -27,7 +27,7 @@ export function parseItemKind(raw: string): ItemKind {
 }
 
 // 述語の名前は、同じ timeline の Kind と Outcome の述語(isMessage、isExpired など)とぶつからないように
-// ItemKind は isItem、PermissionStatus は isPermission を前に付ける(Go ではどちらも型のメソッドなのでぶつからない)。
+// ItemKind は isItem、PermissionStatus は isPermission を前に付ける(Kind の述語と名前がぶつからないように)。
 export function isItemMessage(k: ItemKind): boolean {
   return k === itemMessage;
 }
@@ -44,7 +44,7 @@ export function isItemError(k: ItemKind): boolean {
   return k === itemError;
 }
 
-// 許可確認の項目の状態。permission と question でない項目では空(Go のゼロ値)。
+// 許可確認の項目の状態。permission と question でない項目では空。
 export type PermissionStatus = "pending" | "allow" | "deny" | "expired";
 
 export const permissionPending: PermissionStatus = "pending";
@@ -101,7 +101,7 @@ const toolLabels: ReadonlyMap<string, string> = new Map([
   [toolHandoff, "引き継ぎ"],
 ]);
 
-// Tool の組み立てに使う値。name のほかは、書かなければ Go のゼロ値になる。
+// Tool の組み立てに使う値。name のほかは、書かなければゼロ値になる。
 export type ToolInit = {
   readonly name: string;
   readonly id?: string;
@@ -142,7 +142,7 @@ export class Tool {
   }
 }
 
-// Item の組み立てに使う値。kind のほかは、書かなければ Go のゼロ値になる。
+// Item の組み立てに使う値。kind のほかは、書かなければゼロ値になる。
 export type ItemInit = {
   readonly kind: ItemKind;
   readonly at?: Date;
@@ -179,7 +179,7 @@ export class Item {
 
   constructor(init: ItemInit) {
     this.kind = init.kind;
-    // Go の time.Time のゼロ値
+    // 時刻のゼロ値
     this.at = init.at ?? new Date("0001-01-01T00:00:00Z");
     this.role = init.role ?? "";
     this.text = init.text ?? "";

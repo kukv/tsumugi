@@ -1,4 +1,4 @@
-// app のイベントを画面(webview)へのメッセージに写して送る(Go の internal/desktop/publisher.go に当たる)。
+// app のイベントを画面(webview)へのメッセージに写して送る。
 import type * as app from "../app/events";
 import { errorText } from "../app/internal/errors";
 import type { TsumugiRPC } from "../rpc/schema";
@@ -12,7 +12,7 @@ export type Send = <K extends keyof Messages>(name: K, payload: Messages[K]) => 
 // Publisher は app.Publisher の実装で、イベントを画面へのメッセージとして送る。
 //
 // publish は session.Manager がエージェントごとの順番待ちの中で呼ぶので、待たず、投げない。
-// Go は Emit が詰まるので 1024 件の列と送る goroutine を持ったが、Electrobun の send は列に積むだけで待たないので持たない。
+// Electrobun の send は列に積むだけで待たないので、こちらで列は持たない。
 // 送り先を結ぶ前のイベントと、送り先が投げたイベントは捨ててログに残す(画面は次のイベントで取り直す)。
 export class Publisher implements app.Publisher {
   private send: Send | undefined;
@@ -22,7 +22,7 @@ export class Publisher implements app.Publisher {
     this.send = send;
   }
 
-  // disconnect は送り先を外す。終わるときの片づけの最後に呼ぶ(Go の Close)。あとのイベントは捨てる。
+  // disconnect は送り先を外す。終わるときの片づけの最後に呼ぶ。あとのイベントは捨てる。
   disconnect(): void {
     this.send = undefined;
   }

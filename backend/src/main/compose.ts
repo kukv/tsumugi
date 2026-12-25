@@ -1,6 +1,6 @@
-// 各層を手で組み立てる(Go の main.go の run に当たる)。順は Go と同じにする。
+// 各層を手で組み立てる。順は ts-main の決まり(起動の順)に従う。
 // Electrobun に触れるもの(Host)と、利用者の環境に触れるもの(System)は引数で受け、テストでは偽物に差し替える。
-// Go から変えたところ:
+// 前の版から変えたところ:
 // - hook と mcp の入口、ws のソケット、os.Executable は無い(道具とガードはアプリの中で動く)。
 // - filestore.open は ghq root を受けない(前の版からの移行が無い)。ghq root は置き場所の候補にだけ使う。
 // - 窓は compose のあとで index.ts が作る。start で通知の受け手と見張りを始め、イベントの送り先を結ぶ。
@@ -100,7 +100,7 @@ export type Composed = {
   start(): void;
 };
 
-// compose は各層を組み立てる。状態の置き場所が分からないか、保存した状態を読めなければ投げる(Go の run が err を返すところ)。
+// compose は各層を組み立てる。状態の置き場所が分からないか、保存した状態を読めなければ投げる。
 export async function compose(host: Host, sys: System): Promise<Composed> {
   // 起動を止めない問題は warnings に集めて画面の帯に出す(Finder から開いた .app は、起動に失敗すると画面に何も出さずに終わるため)
   const warnings: string[] = [];
@@ -133,7 +133,7 @@ export async function compose(host: Host, sys: System): Promise<Composed> {
   });
   const badge = new DockBadge(host.dock);
   const watcher = new Watcher({ tasks: store.tasks(), notifier, badge, focused: host.focused });
-  // Manager → spec → orchestration → Manager の循環は、spec が呼ばれるたびに引くことで遅れて結ぶ(Go の window の変数と同じ)
+  // Manager → spec → orchestration → Manager の循環は、spec が呼ばれるたびに引くことで遅れて結ぶ
   let orchestration: OrchestrationService | undefined;
   const sessions = new Manager({
     cli: sys.cli,
@@ -273,7 +273,7 @@ async function refreshCommands(
   }
 }
 
-// probeOptions は一覧を取るためだけに起動するときの指定(Go の ProbeCommands の cwd と pluginDir。ほかは空)。
+// probeOptions は一覧を取るためだけに起動するときの指定(cwd と pluginDir だけ。ほかは空)。
 function probeOptions(cwd: fspath.Abs, pluginDir: fspath.Abs): StartOptions {
   return {
     cwd,

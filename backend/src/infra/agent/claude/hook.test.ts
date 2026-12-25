@@ -19,7 +19,7 @@ import { guardHooks, guardMatcher, preSkillShellCommandHook, preToolUseHook } fr
 
 afterEach(cleanup);
 
-// PreToolUse のフックの入力(Go の hook の stdin の JSON に当たる)。
+// PreToolUse のフックの入力。
 function pre(toolName: string, toolInput: unknown, cwd: string): HookInput {
   return {
     hook_event_name: "PreToolUse",
@@ -32,7 +32,7 @@ function pre(toolName: string, toolInput: unknown, cwd: string): HookInput {
   };
 }
 
-// Go の run。フックを呼んで、返した値を返す。
+// フックを呼んで、返した値を返す。
 function call(s: GuardScope, input: HookInput): Promise<HookJSONOutput> {
   return preToolUseHook(s)(input, "toolu_1", { signal: new AbortController().signal });
 }
@@ -43,7 +43,7 @@ function deny(reason: string): HookJSONOutput {
   };
 }
 
-// 拒否かを見る(Go の strings.Contains(got, `"permissionDecision":"deny"`))。
+// 拒否かを見る(permissionDecision が deny か)。
 function isDeny(out: HookJSONOutput): boolean {
   return "hookSpecificOutput" in out && out.hookSpecificOutput?.hookEventName === "PreToolUse"
     ? out.hookSpecificOutput.permissionDecision === "deny"
@@ -80,7 +80,7 @@ describe("TestRunWritesDenyJSON", () => {
   });
 
   test("壊れた入力は拒否する", async () => {
-    // Go は読めない入力を通していた。TS は拒否に倒す(Review Focus 2)
+    // 読めない入力は拒否に倒す(Review Focus 2)
     const wt = tempDir();
     expect(await call(scope(wt), pre("Bash", "{not json", wt))).toEqual(deny("tsumugi: 道具の入力が読めません。"));
   });
@@ -158,19 +158,19 @@ describe("TestRunDeniesEditWithoutBranch", () => {
 
 describe("TestRunOrchestratorUnaffected", () => {
   test("RunOrchestratorUnaffected", () => {
-    // Go はオーケストレーターでもフックが動き、WS_ROLE を見て何もしなかった。TS はフックを付けない
+    // オーケストレーターにはフックを付けない
     expect(guardHooks({ ok: false })).toEqual({});
   });
 });
 
 describe("guardHooks", () => {
-  test("範囲があれば PreToolUse に Go の hooks.json と同じ matcher で付け、失敗したら止める", () => {
+  test("範囲があれば PreToolUse に決まった matcher で付け、失敗したら止める", () => {
     const wt = tempDir();
     const got = guardHooks({ ok: true, value: scope(wt) });
     expect(Object.keys(got)).toEqual(["PreToolUse", "PreSkillShellCommand"]);
     const matchers = got.PreToolUse ?? [];
     expect(matchers).toHaveLength(1);
-    // Go の hooks.json の matcher に、任意のシェルのコマンドを流す Monitor と Agent を足したもの
+    // 編集とシェルの道具に、任意のシェルのコマンドを流す Monitor と Agent を足したもの
     // Agent は isolation: "worktree" で worktree を作らせないために見る
     expect(matchers[0]?.matcher).toBe("Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell|Monitor|Agent");
     expect(guardMatcher.split("|")).toContain("Monitor");

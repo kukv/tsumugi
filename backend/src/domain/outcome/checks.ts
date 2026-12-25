@@ -1,4 +1,4 @@
-// PR のチェック(CI)のまとめ(Go の internal/domain/outcome/checks.go に当たる)。
+// PR のチェック(CI)のまとめ。
 
 // 1 つのチェックの結果。
 export type Result = "pending" | "success" | "failure";
@@ -17,7 +17,7 @@ export function isResultFailure(r: Result): boolean {
   return r === resultFailure;
 }
 
-// Go の time.Time のゼロ値。まだ始まっていない実行の startedAt。
+// 時刻のゼロ値。まだ始まっていない実行の startedAt。
 const zeroTime = new Date("0001-01-01T00:00:00Z").getTime();
 
 // PR の 1 つのチェックの 1 回の実行。

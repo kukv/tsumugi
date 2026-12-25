@@ -1,11 +1,11 @@
-// ガード(infra/agent/guard.ts)を Claude の PreToolUse と PreSkillShellCommand のフックにする(Go の同梱プラグインの hooks/hooks.json と `tsumugi hook` に当たる)。
-// Go は別のプロセスで環境変数から範囲を読んでいた。TS はアプリの中の関数で、範囲は閉包に持つ。
+// ガード(infra/agent/guard.ts)を Claude の PreToolUse と PreSkillShellCommand のフックにする。
+// フックはアプリの中の関数で、範囲は閉包に持つ。
 import type { HookCallback, HookCallbackMatcher, HookEvent, HookJSONOutput } from "@anthropic-ai/claude-agent-sdk";
 import type { GuardScope } from "../../../app/session/cli";
 import type { Maybe } from "../../../domain/maybe";
 import { checkTool, reasonFailed, reasonUnreadable } from "../guard";
 
-// フックを掛ける道具(Go の hooks.json の matcher に、任意のシェルのコマンドを流す Monitor と、
+// フックを掛ける道具(編集とシェルの道具に、任意のシェルのコマンドを流す Monitor と、
 // isolation: "worktree" で worktree を作れる Agent を足したもの)。
 export const guardMatcher = "Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell|Monitor|Agent";
 
@@ -25,7 +25,7 @@ function deny(event: GuardEvent, reason: string): HookJSONOutput {
 }
 
 // preToolUseHook は scope の外に出る道具の呼び出しを拒否するフックを返す。
-// 許可のときは {} を返す(allow を返すと利用者の権限設定を飛ばしてしまうため。Go も何も書かなかった)。
+// 許可のときは {} を返す(allow を返すと利用者の権限設定を飛ばしてしまうため)。
 // 何が起きても投げず、確かめられなければ拒否する(fail closed)。
 export function preToolUseHook(scope: GuardScope): HookCallback {
   return guardHook("PreToolUse", scope);

@@ -1,4 +1,4 @@
-// ソロのタスクの昇格(Go の internal/domain/task/promote.go に当たる)。Task のメソッドの本体。
+// ソロのタスクの昇格。Task のメソッドの本体。
 import type * as agent from "../agent/agent";
 import { ConflictError } from "../errors";
 import type { Checkout } from "./checkout";

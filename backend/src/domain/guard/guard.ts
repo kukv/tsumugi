@@ -1,4 +1,4 @@
-// PreToolUse フックで、エージェントの道具の呼び出しを拒否するかを判定する(Go の internal/domain/guard に当たる)。
+// PreToolUse フックで、エージェントの道具の呼び出しを拒否するかを判定する。
 import {
   canon,
   foldCommand,
@@ -90,7 +90,7 @@ export function decide(r: Request, s: Scope, resolve: (p: string) => string): De
 // コマンドの中でパスの終わりとみなす文字。: , = は `docker -v <パス>:/app` や `--mount source=<パス>,target=…` の区切り。
 const pathTerminators = " \t\n'\"`;|&()<>:,=";
 
-// Go の strings.IndexAny。s の中で chars のどれかが最初に現れる位置を返す。無ければ -1。
+// s の中で chars のどれかが最初に現れる位置を返す。無ければ -1。
 function indexAny(s: string, chars: string): number {
   for (let i = 0; i < s.length; i++) {
     if (chars.includes(s.charAt(i))) {
@@ -179,10 +179,10 @@ function dirPrefix(k: string): string {
   return (k.endsWith("/") ? k.slice(0, -1) : k) + "/";
 }
 
-// コマンドを区切る記号。長いものを先に置く(Go の strings.Replacer は引数の順に比べる)。
+// コマンドを区切る記号。長いものを先に置く(前から順に比べるため)。
 const segmentSeparators: readonly string[] = ["&&", "||", "$(", ";", "|", "&", "(", ")", "`", "{", "}"];
 
-// Go の segmentSeparators.Replace に当たる。前から読み、各位置で segmentSeparators の順に最初に一致したものを改行にする。
+// 前から読み、各位置で segmentSeparators の順に最初に一致したものを改行にする。
 function replaceSeparators(command: string): string {
   let out = "";
   let i = 0;
@@ -200,7 +200,7 @@ function replaceSeparators(command: string): string {
   return out;
 }
 
-// Go の strings.Fields。空白の並びで区切り、空の語を除く。
+// 空白の並びで区切り、空の語を除く。
 function fields(s: string): string[] {
   const words: string[] = [];
   let word = "";

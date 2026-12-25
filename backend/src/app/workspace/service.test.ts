@@ -182,7 +182,7 @@ describe("TestCloseWithoutRemovingDir", () => {
 describe("TestCloseRefusesWhenTasksRemain", () => {
   test("CloseRefusesWhenTasksRemain", async () => {
     const w = dws.open(mustName("alpha"), mustAbs("/ws/alpha"), []);
-    // Go の task.Task{Workspace: w.Name}。TS の Task は ID・名前・置き場所・モードを省けないので埋める
+    // Task は ID・名前・置き場所・モードを省けないので埋める
     const tk = new task.Task({
       id: task.newID(),
       workspace: w.name,
