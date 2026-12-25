@@ -39,7 +39,7 @@ rpc(画面との契約の型)← main と frontend が読む
 
 ### 配線
 
-- 配線は `main/compose.ts` の手で書いたコンストラクタ注入だけ。DI コンテナも、モジュールの一番外の共有の状態も持たない。起動の順は `compose()` のコメントにある。
+- 配線は `main/compose.ts` の手で書いたコンストラクタ注入だけ。DI コンテナも、モジュールの一番外の共有の状態も持たない。
 - `now`・`newTaskID`・`newAgentID` は注入する。app は `Date.now()`・既定の時計・`process.platform` に頼らず、待ちの上限は引数で受ける。
 - 利用者の環境(ログ・ログインシェル・状態の置き場所・`ghq root`・claude)は `System` で受け、本物は `realSystem()`。状態の置き場所は `appSupportDir()` で、`Utils.paths.userData` は使わない。
 
@@ -50,10 +50,10 @@ rpc(画面との契約の型)← main と frontend が読む
 - サービスはクラスにし、コンストラクタは `readonly` のフィールドの `Deps` を 1 つ受ける。
 - domain の種類でない目印のエラー(`QueuedError`)は `app/<ctx>/errors.ts` に `Error` の子で置く。境界の型が投げたものは包まずに投げ直し、包んでよい例外は [error-handling](error-handling.md) の「包み直し」に従う。
 - `stopAll` のあとの `ensureStarted` は `ConflictError` で断る。終える途中に届いた道具の呼び出しで claude を起こさない。
-- app と domain の公開 API の引数と戻り値は値オブジェクトと集約で、素の `string`/`number` にしない。例外は [backend-domain](backend-domain.md) の「値オブジェクト」。
-- 区分は述語で見分け、モジュールの外(Service・main・infra も)で定数と `===` で比べない。
-- 文字列は JS の `trim`/`toLowerCase`/`sort` でなく `domain/strings.ts`(ASCII だけの所は JS でよい)、エラーの文の引用は `quote`。細部は [backend-domain](backend-domain.md)。
-- `Maybe` の形の型は 1 つだけ。一部が無いこともある複数の値は、名前つきの `type` と `Maybe<T>` で返す。
+- app と domain の公開 API の引数と戻り値(一覧の要素も)は値オブジェクトと集約で、素の `string`/`number` にしない。例外は [backend-domain](backend-domain.md) の「値オブジェクト」。
+- 区分は述語で見分け、定義したモジュールの外(Service・main・infra も)で定数と `===` で比べない。足りなければ述語を足す。
+- 空白・小文字化・比べ方・並べ替えは `domain/strings.ts` の助けを使い、JS の `trim`/`toLowerCase`/`sort`/`localeCompare` を使わない(ASCII だけの所は JS でよい)。助けを写さない。エラーの文の引用は `quote`。
+- `Maybe` の形の型は `domain/maybe.ts` の 1 つだけ。一部が無いこともある複数の値は、名前つきの `type` と `Maybe<T>` で返す。
 
 ### 非同期と `signal`
 

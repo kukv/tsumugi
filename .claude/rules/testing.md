@@ -6,6 +6,7 @@ paths:
   - "backend/src/fspathtest/**"
   - "backend/src/infra/agent/claude/testdata/**"
   - "frontend/src/testing/**"
+  - "backend/scripts/claude-*.ts"
 ---
 
 # Testing
@@ -61,7 +62,7 @@ paths:
 
 ### push の前に
 
-- `mise run test`・`typecheck`・`web-lint`・`web-test` と `cd frontend && npx tsc`(`rpc/` を変えたときの型のずれもこれで見つかる)。
+- `mise run test`・`typecheck`・`web-lint`・`web-test` と `cd frontend && npx tsc`(`rpc/` とのずれも見つかる)。
 
 ## Why
 
