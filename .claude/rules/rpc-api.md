@@ -49,6 +49,7 @@ paths:
 
 - 記録や状態の変化は `main/publisher.ts` の `Publisher`(`app.Publisher` の実装)だけが画面に送る(`TsumugiRPC` の `webview.messages`)。`AgentEventAppended` → `agentEvent` に `{ agentId, kind }`、`AgentStatusChanged` → `agentStatus` に `{ agentId, status }`、`TaskChanged`(`ws_spawn` でエージェントが増えた、`ws_branch` でブランチを切った、ソロから昇格した、表示名が変わった)→ `taskChanged` に `{ taskId }`(画面はツリーを取り直す)。
 - OS の通知が押されたら、窓を前面に出してから `attentionOpen` に `{ taskId, agentId, requestId }`(`notifier.ts` の `requestData`)を載せて送る(`compose.ts` が `Notifier` の `onOpen` で結ぶ)。画面はその確認の位置を開く。
+- 窓の大きさが変わるたびに、`main/electrobun.ts` が `windowFrame` に `{ fullscreen }`(`isFullScreen()` の値)を載せて送る。画面(`frontend/src/app/electrobunWindow.ts`)はこれを窓の状態にし、全画面の帯が隠す高さ(`covered`)は Electrobun から分からないので常に 0 にする。
 - app の出来事のメッセージには ID と種類だけを載せ、中身は載せない。画面はクエリを無効化して取り直す(時系列の組み立てを domain の `timeline.build` の 1 か所に保つため)。
 
 ## Why

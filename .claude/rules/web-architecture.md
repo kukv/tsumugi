@@ -26,7 +26,7 @@ paths:
 - 相手は同じ機械の bun なので、クエリも更新も `networkMode: "always"` にし、オフラインでも止めない(既定のままだと、理由が出ず、押した「PR を作る」がつながったときに push する)。つながったら取り直す(`refetchOnReconnect`)。
 - クエリのキーは `["tree"]`、`["timeline", agentId]`、`["changes", agentId]`、`["pull-request", agentId]`、`["settings"]`、`["warnings"]`、`["repos"]`、`["location", path]`(置き場所のフォルダを調べた結果)、`["suggested-repo-root"]`、`["close-check", taskId]`(閉じるダイアログと、ワークスペースを閉じるシートを開くたびに調べ直すので残さない)、`["commands", agentId]`(入力欄の「/」の候補。候補を開くたびに取り直す)。キーを足すときはこの一覧に足し、バックエンドの側の変更で古くなるなら `useAgentEvents.ts` の対応にも足す。
 - 更新が成功したら、影響するクエリを無効化する(`useMutation` の `onSuccess` で `queryClient.invalidateQueries`)。イベントを待たずに自分の画面はすぐ更新される。
-- バックエンドで起きた変更(エージェントの出力、状態の変化)は bun からのイベントで無効化する。`agent:event` → `["timeline", agentId]`(`kind` が `turn_end` なら `["changes", agentId]` と `["pull-request", agentId]` も)、`agent:status` → `["tree"]`、`task:changed`(エージェントが増えた、ブランチを切った、表示名が変わった)→ `["tree"]`。`attention:open`(通知が押された)はどのキーも無効にせず、`useAgentEvents` の `onOpen` でシェルの選択を切り替える。イベントとクエリキーの対応は `app/useAgentEvents.ts` に集める。作業中は行ごとにイベントが来るので、同じキーの無効化は 150ms にまとめる。
+- バックエンドで起きた変更(エージェントの出力、状態の変化)は bun からのイベントで無効化する。`agentEvent` → `["timeline", agentId]`(`kind` が `turn_end` なら `["changes", agentId]` と `["pull-request", agentId]` も)、`agentStatus` → `["tree"]`、`taskChanged`(エージェントが増えた、ブランチを切った、表示名が変わった)→ `["tree"]`。`attentionOpen`(通知が押された)はどのキーも無効にせず、`useAgentEvents` の `onOpen` でシェルの選択を切り替える。イベントとクエリキーの対応は `app/useAgentEvents.ts` に集める。作業中は行ごとにイベントが来るので、同じキーの無効化は 150ms にまとめる。
 - 差分と PR(`useOutcome.ts`)は、push やレビュー、CI のようにイベントの来ない変化があるので、右の欄を出しているあいだ 60 秒ごとにも取り直す(窓が隠れているあいだは止まる)。「PR を作る」の進み具合と失敗の理由は、欄を離れても残るよう、`["create-pull-request", agentId]` の mutation のキャッシュから読む(`useMutationState`)。
 
 ### ドメインロジックを TS に複製しない
