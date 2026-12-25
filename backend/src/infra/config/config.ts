@@ -4,6 +4,11 @@ import * as fspath from "../../domain/fspath/fspath";
 
 const dirName = "dev.kukv.tsumugi";
 
+// Windows で動いているか。
+export function isWindows(): boolean {
+  return process.platform === "win32";
+}
+
 // アプリの状態の置き場所を返す。macOS は ~/Library/Application Support/dev.kukv.tsumugi、Windows は %AppData%\dev.kukv.tsumugi。
 export function appSupportDir(): fspath.Abs {
   if (process.platform === "win32") {
