@@ -156,7 +156,7 @@ export type LocationView = {
   repos: number;
 };
 
-// RepoOptionView はリポジトリを選ぶ画面の 1 行。path は本体の絶対パス(CreateTaskInput の repo に渡す)、
+// RepoOptionView はリポジトリを選ぶ画面の 1 行。path は本体の絶対パス(CreateTaskInput の repos[].repo に渡す)、
 // name はフォルダ名、label は置き場所からの見出し。problem は選べない理由の文で、選べるなら空。
 export type RepoOptionView = {
   path: string;

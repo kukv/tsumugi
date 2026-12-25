@@ -96,30 +96,36 @@ jobs:
       - name: Test
         run: mise run test
 
-      # 守りに関わる Windows のテスト(ガードのリンクとジャンクション、ワークスペースのリンク)が
+      # 守りに関わる Windows のテスト(ガードとフックのリンクとジャンクション、ワークスペースのリンク)が
       # 飛ばされずに流れたことを確かめる。テストは作れないリンクを読み込むときに見て skipIf で飛ばすので、
       # 権限の無い runner では黙って飛ぶ。
       # hutch test は引数を bun test にそのまま渡すので、junit の reporter で 1 件ずつの結果を出させ、
       # <skipped> の付いた testcase を名前で拾う(要約の " N skip" は数しか分からず、どれが飛んだかを見分けられない)。
-      # ScanSkipsUnreadableWorkspace は、Windows では chmod で読めないディレクトリを作れないので、いつも飛ぶ。これだけは除く。
-      # どちらかのファイルで 1 件も流れなかったときも落とす(ファイルの移動や改名で当たらなくなったのを見落とさない)。
+      # workspacedir.test.ts の ScanSkipsUnreadableWorkspace は、Windows では chmod で読めないディレクトリを作れないので、いつも飛ぶ。
+      # これだけを、ファイルと名前の組で除く。hook.test.ts は、リンクのテストが cannotSymlink で、ブランチの無い worktree のテストが
+      # noGit で飛ぶだけで、Windows だからいつも飛ぶテストは無いので、除くものは無い。
+      # どれかのファイルで 1 件も流れなかったときも落とす(ファイルの移動や改名で当たらなくなったのを見落とさない)。
       # ほかのテストが落ちても流す。
       - name: Security tests ran (Windows)
         if: ${{ !cancelled() && runner.os == 'Windows' }}
         shell: pwsh
         working-directory: backend
         run: |
-          $files = @("src/infra/agent/guard.test.ts", "src/infra/workspacedir/workspacedir.test.ts")
+          $files = @("src/infra/agent/guard.test.ts", "src/infra/agent/claude/hook.test.ts", "src/infra/workspacedir/workspacedir.test.ts")
           $report = Join-Path $env:RUNNER_TEMP "security-tests.xml"
           hutch test --reporter=junit "--reporter-outfile=$report" @files
           if ($LASTEXITCODE -ne 0) { Write-Output "::error::守りに関わるテストが落ちた"; exit 1 }
           [xml]$xml = Get-Content -Raw -Encoding utf8 $report
           $cases = @($xml.SelectNodes("//testcase"))
-          $skipped = @($cases | Where-Object { $_.SelectSingleNode("skipped") -and $_.GetAttribute("name") -ne "ScanSkipsUnreadableWorkspace" })
+          # Windows で区切りが \ になっても当たるよう、ファイルは / にそろえて比べる(下の件数の数えでも同じ)
+          $skipped = @($cases | Where-Object {
+            $_.SelectSingleNode("skipped") -and -not (
+              ($_.GetAttribute("file") -replace "\\", "/") -eq "src/infra/workspacedir/workspacedir.test.ts" -and
+              $_.GetAttribute("name") -eq "ScanSkipsUnreadableWorkspace")
+          })
           foreach ($c in $skipped) { Write-Output "::error::守りに関わるテストが飛ばされた: $($c.GetAttribute("file")) $($c.GetAttribute("classname")) > $($c.GetAttribute("name"))" }
           $failed = $skipped.Count -gt 0
           foreach ($f in $files) {
-            # Windows で区切りが \ になっても当たるよう、/ にそろえて比べる
             $ran = @($cases | Where-Object { ($_.GetAttribute("file") -replace "\\", "/") -eq $f -and -not $_.SelectSingleNode("skipped") }).Count
             Write-Output "${f}: 流れた $ran 件"
             if ($ran -eq 0) { Write-Output "::error::${f} のテストが 1 件も流れなかった"; $failed = $true }
@@ -129,7 +135,9 @@ jobs:
       - name: Build
         run: mise run build
 
+      # ubuntu の画面のテストは web の job が流すので、ここでは Windows だけ
       - name: Web test
+        if: runner.os == 'Windows'
         run: mise run web-test
 
       # Scoop で配る置くだけの zip を作る。中身を一覧し、bin\launcher.exe が無ければ落ちる

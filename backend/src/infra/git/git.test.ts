@@ -443,9 +443,9 @@ describe("TestDeleteBranchIfMergedMissingBranch", () => {
 });
 
 // 子が出力を持ったまま残っても、git の実行が成功として返ること(Windows 以外)
-describe("TestRunSucceedsWhenChildHoldsOutput", () => {
+describe("子が出力を持ったまま残っても git の実行は返る", () => {
   test.skipIf(!hasGit || process.platform === "win32")(
-    "RunSucceedsWhenChildHoldsOutput",
+    "git が 0 で終われば、子が出力を閉じるのを待たずに成功として返す",
     async () => {
       isolate();
       const pidFile = path.join(tempDir(), "pid");

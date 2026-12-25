@@ -410,7 +410,7 @@ async function startReal(role: string): Promise<{ p: Process; dir: string }> {
   return { p, dir };
 }
 
-// 段階 7 で足したテスト: 片づけが上限に当たったときの kill。同期で、すぐ戻り、投げない。
+// 片づけが上限に当たったときの kill が、同期で、すぐ戻り、投げないことを確かめる。
 describe("kill", () => {
   // 起動前(proc が無い)は作れない: SDK は query() の中で同期で spawn を呼び、spawn が投げると start も投げる。
   // そのため、終了後だけを確かめる(起動前の分岐は stop と同じく SDK が起動の前に断ったときのため)。

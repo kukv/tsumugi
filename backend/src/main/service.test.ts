@@ -466,8 +466,8 @@ describe("TestServiceSendTellsOrchestrator", () => {
 // 終了の片づけはサービスでなく main/shutdown.ts(T6)に置き、その順はそちらのテストで確かめる。
 
 // 見ている会話の確認は通知しない。空の ID は「見ている会話なし」なので、また通知する
-describe("TestSetViewing", () => {
-  test("SetViewing", async () => {
+describe("setViewing は見ている会話を通知から外す", () => {
+  test("見ている会話の確認は通知せず、壊れた ID は断り、空の ID にするとまた通知する", async () => {
     const { tk, a } = soloTask();
     const log = new attentiontest.Log();
     const tasks = new tasktest.Repository();

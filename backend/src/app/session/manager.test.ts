@@ -453,7 +453,7 @@ describe("TestStopAll", () => {
   });
 });
 
-// 段階 7 で足したテスト: 片づけが上限に当たったときは op が詰まっている前提なので、killAll は op も mu も取らずに止める。
+// 片づけが上限に当たったときは op が詰まっている前提なので、killAll は op も mu も取らずに止める。それを確かめる。
 describe("killAll", () => {
   test("killAll は op が詰まっていても動いているプロセスをすべて kill する", async () => {
     const e = newEnv("");

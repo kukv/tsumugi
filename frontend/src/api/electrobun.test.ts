@@ -134,6 +134,25 @@ describe("createElectrobunApi", () => {
     expect(await api.settings().catch((e: unknown) => e)).toMatchObject({ code: "internal", message: "予期しないエラーが起きました" });
   });
 
+  it.each([{ code: 1 }, { code: "conflict" }])("code が文字でないか message の無い失敗 %o は予期しないエラーにする", async (body) => {
+    const { request } = fakeRequest({ settings: { ok: false, error: body } as never });
+
+    const error = await createElectrobunApi(request)
+      .settings()
+      .catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error).toMatchObject({
+      code: "internal",
+      message: "予期しないエラーが起きました",
+      repo: "",
+      repoPath: "",
+      candidates: [],
+      repos: [],
+      reasons: [],
+    });
+  });
+
   it("一覧が null で届いても [] にそろえる", async () => {
     const { request } = fakeRequest({
       tree: { ok: true, value: [{ name: "w", dir: "/w", repos: null, tasks: [{ id: "t1", name: "n", title: "n", agents: null }] }] },
