@@ -1,4 +1,4 @@
-// 返事を待っている許可確認を見張り、通知とバッジをいつ出していつ消すかを決める(Go の internal/app/attention/watcher.go に当たる)。
+// 返事を待っている許可確認を見張り、通知とバッジをいつ出していつ消すかを決める。
 import * as agent from "../../domain/agent/agent";
 import type { Maybe } from "../../domain/maybe";
 import type * as task from "../../domain/task/task";
@@ -6,7 +6,7 @@ import * as timeline from "../../domain/timeline/timeline";
 import type { Event, Publisher } from "../events";
 import { errorText } from "../internal/errors";
 
-// closeTimeoutMs は close が見張りの終わりを待つ上限の既定(Go の closeTimeout)。テストは Deps で短くする。
+// closeTimeoutMs は close が見張りの終わりを待つ上限の既定。テストは Deps で短くする。
 export const closeTimeoutMs = 1000;
 
 // Request は返事を待っている許可確認の指し方。
@@ -72,11 +72,11 @@ const notNotified: Maybe<Request> = { ok: false };
 // publish は session.Manager がエージェントごとの順番待ちの中で呼ぶので、一覧を変えて合図するだけで待たない。
 // 1 つの投げっぱなしの仕事(run)が、いまの一覧と知らせ済みの一覧の差から、バッジを変え、通知を消し、通知を出す。
 // Deps の呼び出しは待たされうるので、必ずその仕事から呼ぶ。
-// Go の mu の区間はどれも待たないので、Serial を使わずに同期で書く。
+// 見張りの状態を守る区間はどれも待たないので、Serial を使わずに同期で書く。
 export class Watcher implements Publisher {
   private readonly d: Deps;
 
-  // Go の容量 1 の wake。run は毎回いまの一覧の全体を見るので、溜まった合図は 1 つにまとめてよい
+  // 合図は 1 つだけ持つ。run は毎回いまの一覧の全体を見るので、溜まった合図は 1 つにまとめてよい
   private woken = false;
   private wakeUp: (() => void) | undefined; // run が合図を待っているあいだだけある
   private done: Promise<void> = Promise.resolve();
@@ -135,7 +135,7 @@ export class Watcher implements Publisher {
     this.woken = true;
   }
 
-  // 合図か取り消しを待つ(Go の select { case <-ctx.Done(): case <-w.wake: })。
+  // 合図か取り消しを待つ。
   private waitWake(signal: AbortSignal): Promise<void> {
     // step を待つあいだに取り消されていたら、abort はもう起きないので、待たずに抜ける
     if (signal.aborted) {
@@ -168,7 +168,7 @@ export class Watcher implements Publisher {
     }
     const ac = new AbortController();
     this.cancel = ac;
-    // Go の run は投げないが、Deps が思わぬところで投げても、捕まえ損ねた rejection を残さない
+    // run は投げないつもりだが、Deps が思わぬところで投げても、捕まえ損ねた rejection を残さない
     this.done = this.run(ac.signal).catch((e) => console.error("返事待ちの見張りが止まりました", { err: errorText(e) }));
   }
 

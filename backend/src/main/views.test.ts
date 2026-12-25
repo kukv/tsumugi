@@ -54,7 +54,7 @@ describe("TestItemView", () => {
     const got = itemViews(items);
     expect(got).toHaveLength(3);
     const [msg, work, perm] = got;
-    // at は toISOString(Go の RFC3339Nano と違い、ミリ秒まで書く)
+    // at は toISOString(UTC でミリ秒まで書く)
     expect(msg).toMatchObject({ kind: "message", role: "user", text: "直して", at: "2026-12-21T09:00:00.000Z" });
     expect(msg?.tools).toEqual([]);
     const wantTools: ToolView[] = [
@@ -120,7 +120,7 @@ describe("TestItemView", () => {
     );
     expect(relay).toHaveLength(1);
     expect(relay[0]?.tools).toHaveLength(1);
-    // 入力の無い行の input は "" (Go の空の json.RawMessage)
+    // 入力の無い行の input は ""
     expect(relay[0]?.tools[0]).toMatchObject({
       peer: "br-cluster",
       text: "終わりました",
@@ -361,7 +361,7 @@ describe("TestPullRequestView", () => {
   });
 });
 
-// GitHub のリポジトリでなければ、PR は無い扱いにして NotHosted を立てる
+// GitHub のリポジトリでなければ、PR は無い扱いにして notHosted を立てる
 describe("TestPullRequestViewNotHosted", () => {
   test("PullRequestViewNotHosted", () => {
     expect(pullRequestView({ ok: false }, outcome.presenceNotHosted)).toEqual({ ...emptyPullRequest, notHosted: true });
@@ -403,7 +403,6 @@ describe("TestCommandViewsEmptyIsNotNil", () => {
   });
 });
 
-// Go に無いテスト(Go の views_test.go は repoOptionViews を確かめていない)。
 describe("repoOptionViews", () => {
   test("パス・フォルダ名・見出し・選べない理由を詰める", () => {
     const roots = [fspathtest.abs("/ghq")];

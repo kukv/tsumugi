@@ -1,5 +1,5 @@
-// エージェントのプロセスを持ち、起動・停止・許可確認の待ち・状態の更新を行う(Go の internal/app/session/manager.go に当たる)。
-// 消えたセッションの始め直しと、送ったメッセージの控えは recover.ts に置く(Go の recover.go)。
+// エージェントのプロセスを持ち、起動・停止・許可確認の待ち・状態の更新を行う。
+// 消えたセッションの始め直しと、送ったメッセージの控えは recover.ts に置く。
 import * as agent from "../../domain/agent/agent";
 import * as command from "../../domain/command/command";
 import { ConflictError, NotFoundError } from "../../domain/errors";
@@ -97,7 +97,7 @@ export class Entry {
   }
 }
 
-// Internals は recover.ts が使う、Manager の中の手続き(Go では同じパッケージなので直に呼んでいたもの)。
+// Internals は recover.ts が使う、Manager の中の手続き。
 export type Internals = {
   readonly deps: Deps;
   find(id: agent.ID, signal?: AbortSignal): Promise<{ t: task.Task; a: agent.Agent }>;
@@ -112,7 +112,7 @@ export type Internals = {
 // Manager はエージェントのプロセスを持ち、起動・停止・許可確認の待ち・状態の更新を行う。
 // task の Stopper を満たす。
 //
-// Go の Manager.mu(agents・closing を守る)は、どの区間も待たないので Serial を使わずに同期で書く。
+// Manager.mu(agents・closing を守る)は、どの区間も待たないので Serial を使わずに同期で書く。
 export class Manager {
   private readonly deps: Deps;
   private readonly agents = new Map<string, Entry>(); // キーは agent.ID の toString()
@@ -229,15 +229,14 @@ export class Manager {
   ): Promise<Process> {
     const running = await e.mu.run(async () => {
       if (e.proc !== undefined) return e.proc;
-      // stopAll のあとは起動しない。Go は終えるときに ws のソケットを先に閉じて道具からの起動を止めたが、
-      // TS の道具はアプリの中で動くので、ここで断る(Go から変えたところ。stop のうしろに積まれた send も、道具の deliver も)
+      // stopAll のあとは起動しない。道具はアプリの中で動くので、ここで断る(stop のうしろに積まれた send も、道具の deliver も)
       if (this.closing) throw new ConflictError(errClosing);
       this.setStatusLocked(id, e, agent.statusStarting);
       return undefined;
     });
     if (running !== undefined) return running;
 
-    // 起動は mu を外して待つ(Go と同じ。op は持ったまま)
+    // 起動は mu を外して待つ(op は持ったまま)
     let started: { ok: true; p: Process } | { ok: false; err: unknown };
     try {
       const opts = await this.deps.cli.prepare(this.spec(t, a), signal);
@@ -256,7 +255,7 @@ export class Manager {
       e.done = done.promise;
       e.started = false;
       e.unread = [];
-      // エージェントは呼び出しより長く動くので、呼び出しの signal を引き継がない(Go の context.WithoutCancel)
+      // エージェントは呼び出しより長く動くので、呼び出しの signal を引き継がない
       void this.pump(id, e, p, done.resolve).catch((err: unknown) =>
         console.error("エージェントの記録を読めません", { agent: id.toString(), err: errorText(err) }),
       );
@@ -396,7 +395,7 @@ export class Manager {
     });
   }
 
-  // reinstate は retire で断っていたのをやめる。Go と同じく失敗しない(reject しない)。
+  // reinstate は retire で断っていたのをやめる。失敗しない(reject しない)。
   // op は起動と停止を挟んで持たれるので、空くのを待つ Promise を返す。
   reinstate(id: agent.ID): Promise<void> {
     const e = this.entry(id);

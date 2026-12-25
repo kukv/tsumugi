@@ -1,11 +1,11 @@
-// タスクの表示名(Go の internal/domain/task/title.go に当たる)。
+// タスクの表示名。
 import { ValidationError } from "../errors";
 import { trimSpace } from "../strings";
 
 // 表示名の長さの上限(文字数)。
 const titleMaxLen = 100;
 
-// Go の unicode.IsControl(C0 と DEL と C1)。
+// 制御文字(C0 と DEL と C1)。
 const control = /[\x00-\x1f\x7f-\x9f]/u;
 
 let create: (value: string) => Title;
@@ -35,7 +35,7 @@ export class Title {
   }
 }
 
-// 「付けていない」の値(Go の task.Title{})。
+// 「付けていない」の値。
 export const zeroTitle: Title = create("");
 
 // 前後の空白を落として表示名にする。空白だけなら zeroTitle。
@@ -44,7 +44,7 @@ export function newTitle(raw: string): Title {
   if (control.test(v)) {
     throw new ValidationError("タスクの名前に改行などの制御文字は使えません");
   }
-  // Go は rune で数えるので、コードポイントで数える(s.length だと絵文字が 2 になる)
+  // コードポイントで数える(s.length だと絵文字が 2 になる)
   if ([...v].length > titleMaxLen) {
     throw new ValidationError(`タスクの名前は ${titleMaxLen} 文字までです`);
   }

@@ -1,9 +1,9 @@
-// 画面から呼べるメソッドを持つサービス(Go の internal/desktop/service.go の Service に当たる)。
+// 画面から呼べるメソッドを持つサービス。
 // メソッドは画面から来た文字列を値オブジェクトにし、app を呼び、画面向けの型に詰めるだけにする。
 // エラーはそのまま投げ、code への変換は errors.ts の marshalError に任せる。
-// Go から変えたところ:
-// - ServiceShutdown は置かない。終了の片づけは shutdown.ts(ws のソケットは無い)。
-// - Go に無い openUrl を足す(Go は画面が Wails の Browser.OpenURL を直に呼んでいた)。
+// 前の版から変えたところ:
+// - 終了の片づけはサービスに置かず、shutdown.ts に置く(ws のソケットは無い)。
+// - openUrl を足す(前の版は画面が直に URL を開いていた)。
 // - Electrobun に触れるもの(フォルダ選びのダイアログと、URL を開くこと)は Deps の関数で受ける(main/ で electrobun を import してよいのは electrobun.ts と index.ts だけ)。
 import type { Watcher } from "../app/attention/watcher";
 import { errorText } from "../app/internal/errors";
@@ -54,7 +54,7 @@ import {
   treeView,
 } from "./views";
 
-// Deps はサービスが使うユースケース(Go の Deps。Socket は無い)。
+// Deps はサービスが使うユースケース。
 // warnings は起動時に集めた警告(画面の帯に出す)。list は集めた警告、ready は版の確かめが終わると解決する(reject しない)。
 // 版の確かめは窓を出したあとまで続くので、list にはそのあいだも足される。
 // countRepos はフォルダがあるかと、その下のリポジトリの数を返す(infra/reposcan の count)。
@@ -76,7 +76,7 @@ export type Deps = {
   readonly openExternal: (url: string) => boolean;
 };
 
-// Go の agent.ID{}(SetViewing で「どの会話も出していない」ときに渡す。ok が false なので使われない)。
+// 空の agent.ID(setViewing で「どの会話も出していない」ときに渡す。ok が false なので使われない)。
 const noAgent = agent.parseID("00000000-0000-0000-0000-000000000000");
 
 // openUrl が開いてよい URL の種類。
@@ -292,7 +292,7 @@ export class Service {
     return picked[0] ?? "";
   }
 
-  // openUrl は url を既定のブラウザで開く(Go に無い)。http と https のほかは、ほかのアプリやファイルを開けるので断る。
+  // openUrl は url を既定のブラウザで開く。http と https のほかは、ほかのアプリやファイルを開けるので断る。
   async openUrl(url: string): Promise<void> {
     let parsed: URL;
     try {

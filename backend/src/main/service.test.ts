@@ -81,7 +81,7 @@ describe("TestServiceWarningsReturnsACopy", () => {
   });
 });
 
-// Go に無いテスト: 版の確かめは窓のあとに回すので、warnings はそれが終わるまで待ってから返す
+// 版の確かめは窓のあとに回すので、warnings はそれが終わるまで待ってから返す
 describe("warnings は確かめが終わるのを待つ", () => {
   test("ready が済むまで返さず、済んだあとに足された警告も返す", async () => {
     const list: string[] = [];
@@ -154,7 +154,7 @@ describe("TestSaveLocationsImports", () => {
     const e = newEnv([], [], []);
     e.settings.saved = new settings.Settings({ locations: settings.zeroLocations });
 
-    // 空の RepoRoots
+    // 空の repoRoots
     await expect(e.s.saveLocations({ repoRoots: [], workspaceRoot: fspathtest.path("/w") })).rejects.toBeInstanceOf(
       ValidationError,
     );
@@ -162,7 +162,7 @@ describe("TestSaveLocationsImports", () => {
     await expect(
       e.s.saveLocations({ repoRoots: ["src"], workspaceRoot: fspathtest.path("/w") }),
     ).rejects.toBeInstanceOf(ValidationError);
-    // 空の WorkspaceRoot
+    // 空の workspaceRoot
     await expect(
       e.s.saveLocations({ repoRoots: [fspathtest.path("/src")], workspaceRoot: "" }),
     ).rejects.toBeInstanceOf(ValidationError);
@@ -201,7 +201,7 @@ describe("TestCheckLocation", () => {
   }
 });
 
-// エージェントの Repo は置き場所からの見出し、RepoPath は本体の絶対パス
+// エージェントの repo は置き場所からの見出し、repoPath は本体の絶対パス
 describe("TestServiceTreeUsesLabel", () => {
   test("ServiceTreeUsesLabel", async () => {
     const { tk } = soloTask();
@@ -227,7 +227,7 @@ describe("TestServiceCloseWorkspace", () => {
     expect(await s.tree()).toEqual([]);
   });
 
-  // Go に無いテスト: 消さなかったときは、残したディレクトリを返す
+  // 消さなかったときは、残したディレクトリを返す
   test("中にほかのファイルがあって消さなかったら、dirKept とそのパス", async () => {
     const e = newEnv([alpha()], [], []);
     e.wsDirs.onlyLinks = false;
@@ -422,7 +422,7 @@ describe("TestPromoteTaskErrors", () => {
   }
 });
 
-// 引き継ぎを届けられなくても昇格は取り消せないので、エラーにせず Warning で返す
+// 引き継ぎを届けられなくても昇格は取り消せないので、エラーにせず warning で返す
 describe("TestPromoteTaskWarning", () => {
   test("PromoteTaskWarning", async () => {
     const logged = spyOn(console, "error").mockImplementation(() => {});
@@ -462,12 +462,12 @@ describe("TestServiceSendTellsOrchestrator", () => {
   });
 });
 
-// TestServiceShutdownClosesSocketFirst は訳さない。TS 版には ws のソケットが無く(道具はアプリの中で動く)、
+// ソケットを先に閉じることは確かめない。ws のソケットが無く(道具はアプリの中で動く)、
 // 終了の片づけはサービスでなく main/shutdown.ts(T6)に置き、その順はそちらのテストで確かめる。
 
 // 見ている会話の確認は通知しない。空の ID は「見ている会話なし」なので、また通知する
-describe("TestSetViewing", () => {
-  test("SetViewing", async () => {
+describe("setViewing は見ている会話を通知から外す", () => {
+  test("見ている会話の確認は通知せず、壊れた ID は断り、空の ID にするとまた通知する", async () => {
     const { tk, a } = soloTask();
     const log = new attentiontest.Log();
     const tasks = new tasktest.Repository();
@@ -511,7 +511,7 @@ describe("TestSetViewing", () => {
   });
 });
 
-// 置き場所が未設定でも、RepoRoots は null でなく [] で画面に届く(Go の settings_test.go)
+// 置き場所が未設定でも、repoRoots は null でなく [] で画面に届く
 describe("TestServiceSettings", () => {
   test("ServiceSettings", async () => {
     const { deps } = newEnv([], [], []);
@@ -520,7 +520,7 @@ describe("TestServiceSettings", () => {
   });
 });
 
-// Go に無いテスト: Go は Wails のダイアログを直に呼んでいた。TS は Electrobun のダイアログを Deps で受ける
+// Electrobun のダイアログは Deps で受ける
 describe("PickFolder", () => {
   test("選んだフォルダを返す", async () => {
     const e = newEnv([], [], []);
@@ -534,7 +534,7 @@ describe("PickFolder", () => {
   });
 });
 
-// Go に無いテスト: Go は画面が Wails の Browser.OpenURL を直に呼んでいた。TS は http と https だけを通す
+// http と https だけを通す
 describe("OpenUrl", () => {
   for (const url of ["https://github.com/kukv/tsumugi/pull/1", "http://localhost:3000/"]) {
     test(`${url} は開く`, async () => {
@@ -571,7 +571,7 @@ describe("OpenUrl", () => {
   }
 });
 
-// Go に無いテスト: 起動のときに分かった ghq root を返す
+// 起動のときに分かった ghq root を返す
 describe("SuggestedRepoRoot", () => {
   test("候補を返す", () => {
     const { s } = newEnv([], [], []);

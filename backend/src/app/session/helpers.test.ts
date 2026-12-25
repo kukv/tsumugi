@@ -1,4 +1,4 @@
-// app/session のテストで共有する補助(Go では manager_test.go などの各ファイルに散っているもの)。テストは置かない。
+// app/session のテストで共有する補助。テストは置かない。
 import { afterEach } from "bun:test";
 import * as agent from "../../domain/agent/agent";
 import * as branch from "../../domain/branch/branch";
@@ -48,7 +48,7 @@ export function newTask(name: string, sid: string): task.Task {
   return task.createSolo(task.newID(), ws, task.newName("fix-login"), a);
 }
 
-// 作った環境は、テストのあとに全部止める(Go の t.Cleanup(e.m.StopAll))。
+// 作った環境は、テストのあとに全部止める。
 const live: Manager[] = [];
 
 afterEach(async () => {
@@ -134,7 +134,7 @@ export async function questionItem(e: Env, requestID: string): Promise<timeline.
   return it;
 }
 
-// describeEvents は発行されたイベントを "event:<kind>" / "status:<status>" の列にする(Go の describe)。
+// describeEvents は発行されたイベントを "event:<kind>" / "status:<status>" の列にする。
 export function describeEvents(evs: readonly Event[]): string[] {
   return evs.map((ev) => {
     switch (ev.type) {

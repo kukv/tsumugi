@@ -1,4 +1,4 @@
-// 最後に取れたコマンドの一覧(commands.json)の保存(Go の internal/infra/filestore/commands.go に当たる)。
+// 最後に取れたコマンドの一覧(commands.json)の保存。
 import { readFile } from "node:fs/promises";
 import type * as appsession from "../../app/session/repository";
 import * as command from "../../domain/command/command";
@@ -57,7 +57,7 @@ export class CommandsRepository implements appsession.CommandStore {
       try {
         rows = decode.array(decode.parseJSON(text), "[]commandRow", decodeCommandRow);
       } catch (e) {
-        // NotFoundError と取り違えないよう、素の Error にする(Go の %v)
+        // NotFoundError と取り違えないよう、素の Error にする
         throw new Error(`commands.json が壊れています: ${message(e)}`, { cause: e });
       }
       return rows.map(

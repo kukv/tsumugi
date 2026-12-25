@@ -18,7 +18,7 @@ const resolved: Record<string, string> = {
   expired: "プロセスが止まったため無効になりました",
 };
 
-// 答えになっているか(ボタンを押せるようにするための即時チェック。判定の正本は Go)
+// 答えになっているか(ボタンを押せるようにするための即時チェック。判定の正本はバックエンド)
 const answered = (d: Draft) => d.labels.length > 0 || d.other.trim() !== "";
 
 // エージェントからの質問(AskUserQuestion)。返事待ち(pending)のときだけ答える欄と「回答する」「答えない」を出す
@@ -63,7 +63,7 @@ function QuestionForm({ agentId, item }: { agentId: string; item: ItemView }) {
   return (
     <>
       {item.questions.map((q, i) => (
-        // 同じ文の質問は来ない(Go の timeline.ParseQuestions が許可確認に戻す)
+        // 同じ文の質問は来ない(バックエンドの timeline.parseQuestions が許可確認に戻す)
         <QuestionField key={q.text} question={q} draft={drafts[i]} disabled={locked} onChange={(d) => update(i, d)} />
       ))}
       <div className="flex gap-2">

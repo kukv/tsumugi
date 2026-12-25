@@ -1,4 +1,4 @@
-// ワークスペースのディレクトリ(<ワークスペースの置き場所>/<名前>)を扱う infra(Go の internal/infra/workspacedir に当たる)。
+// ワークスペースのディレクトリ(<ワークスペースの置き場所>/<名前>)を扱う infra。
 import type { Dirent } from "node:fs";
 import { lstat, mkdir, readdir, realpath, rm, rmdir, stat, unlink } from "node:fs/promises";
 import path from "node:path";
@@ -97,7 +97,7 @@ export class Dirs implements appsettings.Dirs, appworkspace.Dirs, apptask.Dirs {
   async removeAll(dir: fspath.Abs, signal?: AbortSignal): Promise<void> {
     signal?.throwIfAborted();
     try {
-      // Go の os.RemoveAll と同じく、無くてもエラーにせず、リンクはたどらずにリンクだけを消す
+      // 無くてもエラーにせず、リンクはたどらずにリンクだけを消す
       await rm(dir.toString(), { recursive: true, force: true });
     } catch (e) {
       throw wrap(`remove ${dir.toString()}`, e);
@@ -132,7 +132,7 @@ export class Dirs implements appsettings.Dirs, appworkspace.Dirs, apptask.Dirs {
       } catch (err) {
         throw wrap(`lstat ${p}`, err);
       }
-      // Windows ではジャンクションもリンクとして扱う(Go 1.23 以降はリンクとみなさない)。消すのはリンク自身だけで、行き先はたどらない。
+      // Windows ではジャンクションもリンクとして扱う。消すのはリンク自身だけで、行き先はたどらない。
       if (info.isSymbolicLink()) {
         toRemove.push(p);
       } else if (info.isDirectory() && e.name === "tasks") {
@@ -181,7 +181,7 @@ async function scanRepos(dir: fspath.Abs, repoRoots: readonly string[], signal?:
   const repos: repo.Path[] = [];
   for (const e of entries) {
     signal?.throwIfAborted();
-    // Windows ではジャンクションもリンクとして扱う(Go 1.23 以降はリンクとみなさない)。
+    // Windows ではジャンクションもリンクとして扱う。
     if (!e.isSymbolicLink()) continue;
     let realPath: string;
     try {
@@ -205,13 +205,13 @@ function under(root: string, p: string): boolean {
   return r.ok && r.value !== "." && r.value !== ".." && !r.value.startsWith(".." + path.sep);
 }
 
-// Go の os.ReadDir と同じく、名前の順に並べて返す。
+// 名前の順に並べて返す。
 async function readDir(dir: string): Promise<Dirent[]> {
   const entries = await readdir(dir, { withFileTypes: true });
   return entries.sort((a, b) => compare(a.name, b.name));
 }
 
-// Go の os.Remove。ファイルとリンクは unlink、空のディレクトリは rmdir で消す。
+// ファイルとリンクは unlink、空のディレクトリは rmdir で消す。
 async function remove(p: string): Promise<void> {
   try {
     await unlink(p);
@@ -221,13 +221,13 @@ async function remove(p: string): Promise<void> {
       await rmdir(p);
       return;
     } catch (e1) {
-      // Go と同じく、ディレクトリでなかったときは unlink の失敗を返す
+      // ディレクトリでなかったときは unlink の失敗を返す
       throw code(e1) === "ENOTDIR" ? e : e1;
     }
   }
 }
 
-// Go の os.Lstat が成功するか。
+// lstat が成功するか。
 async function lstatOk(p: string): Promise<boolean> {
   try {
     await lstat(p);
@@ -241,12 +241,12 @@ function code(e: unknown): unknown {
   return (e as { code?: unknown } | undefined)?.code;
 }
 
-// Go の errors.Is(err, fs.ErrNotExist)。
+// 無いことによる失敗か。
 function notExist(e: unknown): boolean {
   return code(e) === "ENOENT";
 }
 
-// Go の fmt.Errorf("前置き: %w", err)。
+// 素の Error に前置きを付け、元のエラーを cause で持つ。
 function wrap(prefix: string, e: unknown): Error {
   return new Error(`${prefix}: ${message(e)}`, { cause: e });
 }

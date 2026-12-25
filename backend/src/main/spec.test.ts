@@ -42,7 +42,7 @@ async function lsCaller(o: StartOptions, callers: string[]): Promise<string | un
   return callers.at(-1);
 }
 
-// Go は環境変数で WS_* と TSUMUGI_BIN を渡していた。TS では道具もガードもアプリの中で動くので、何も渡さない。
+// 道具もガードもアプリの中で動くので、環境変数は何も渡さない。
 const noWsEnv = (o: StartOptions): void => {
   expect(o.env).toEqual([]);
 };
@@ -56,7 +56,7 @@ describe("TestSpec", () => {
     noWsEnv(got);
     expect(got.cwd.equals(a.worktree)).toBe(true);
     expect(got.pluginDir.equals(plugin())).toBe(true);
-    // Go の GuardProbe の代わりに、担当の worktree とタスクのディレクトリをガードに渡す
+    // 担当の worktree とタスクのディレクトリをガードに渡す
     expect(got.guard.ok).toBe(true);
     if (got.guard.ok) {
       expect(got.guard.value.worktree.toString()).toBe(fspathtest.path("/ws/alpha/tasks/feature-login/tsumugi"));
@@ -112,7 +112,7 @@ describe("TestSpecOrchestrator", () => {
       "Bash(git -C br-cluster-2 log *--output*)",
       "Bash(git -C br-cluster-2 show *--output*)",
     ]);
-    // Go の先頭の mcp__plugin_tsumugi_ws__* は、アダプターが mcp__tsumugi__* を足すので入れない
+    // ws の道具の許可は、アダプターが mcp__tsumugi__* を足すので入れない
     expect(got.allowedTools).toEqual([
       "Bash(git status *)",
       "Bash(git diff *)",
@@ -216,7 +216,7 @@ describe("TestSpecPromotedTask", () => {
     for (const p of got.allowedTools) {
       expect(count(got.allowedTools, p)).toBe(1);
     }
-    // Go の WS_ROLE=orchestrator の代わりに、オーケストレーターの道具(ws_spawn)が渡ること
+    // オーケストレーターの道具(ws_spawn)が渡ること
     expect(toolNames(got)).toContain("ws_spawn");
     noWsEnv(got);
 
@@ -225,7 +225,7 @@ describe("TestSpecPromotedTask", () => {
     const callers: string[] = [];
     const ag = build(tk, first, callers);
     expect(ag.cwd.equals(a.worktree)).toBe(true);
-    // Go の WS_ROLE=agent の代わりに、エージェントの道具(ws_branch)とガードが渡ること
+    // エージェントの道具(ws_branch)とガードが渡ること
     expect(toolNames(ag)).toEqual(["ws_msg", "ws_ls", "ws_branch"]);
     expect(ag.guard.ok).toBe(true);
     if (ag.guard.ok) {

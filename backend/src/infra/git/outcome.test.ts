@@ -141,7 +141,7 @@ describe("TestCommitSubjects", () => {
     timeout,
   );
 
-  // Go の t.Run は親の続きで流れるので、親と同じところまで作ってから署名する
+  // 親のテストと同じところまで作ってから署名する
   test.skipIf(!hasGit || !hasSshKeygen)(
     "署名つき",
     async () => {

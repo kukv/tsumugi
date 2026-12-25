@@ -1,4 +1,4 @@
-// エージェントを増やす計画(Go の internal/domain/task/spawn.go に当たる)。Task のメソッドの本体。
+// エージェントを増やす計画。Task のメソッドの本体。
 import * as agent from "../agent/agent";
 import type * as branch from "../branch/branch";
 import { ConflictError } from "../errors";

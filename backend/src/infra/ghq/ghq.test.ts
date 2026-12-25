@@ -4,7 +4,7 @@ import { devNull, tmpdir } from "node:os";
 import path from "node:path";
 import { Ghq } from "./ghq";
 
-// Git for Windows は node の devNull(\\.\nul)を読めないので、Go の os.DevNull と同じ NUL を使う。
+// Git for Windows は node の devNull(\\.\nul)を読めないので、NUL を使う。
 const nullFile = process.platform === "win32" ? "NUL" : devNull;
 
 const saved = new Map<string, string | undefined>();

@@ -1,4 +1,4 @@
-// 保存のパッケージの窓口(Go の internal/infra/filestore に当たる。Go に filestore.go は無いので窓口だけのファイル)。
+// 保存のパッケージの窓口(窓口だけのファイル)。
 // アプリの状態(state.json)、エージェントごとの記録(events/*.jsonl)、最後に取れたコマンドの一覧(commands.json)をファイルに保存する。
 // 行の型(xxxRow)と読み書きの補助はパッケージの中だけで使うので出さない。
 export { CommandsRepository } from "./commands";

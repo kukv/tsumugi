@@ -1,5 +1,5 @@
-// アプリの終わり方(Go の main.go の ServiceShutdown と PostShutdown に当たる)。
-// Go は Wails が片づけを待ってから終えた。Electrobun の before-quit は同期で流れて待てないので、
+// アプリの終わり方。
+// Electrobun の before-quit は同期で流れて片づけを待てないので、
 // 1 回目は止めて片づけを走らせ、終わったら印を立てて改めて終える。
 import { errorText } from "../app/internal/errors";
 

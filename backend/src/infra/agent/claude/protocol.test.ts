@@ -9,12 +9,12 @@ import { commandsOf, eventsOf, permissionExpired, permissionRequest } from "./pr
 
 const testdata = path.join(import.meta.dir, "testdata");
 
-// Go の録画の行を JSON として読み、SDK のメッセージとして渡す(SDK は CLI の行をそのまま object にする)。
+// 録画の行を JSON として読み、SDK のメッセージとして渡す(SDK は CLI の行をそのまま object にする)。
 function parse(line: string): timeline.Event[] {
   return eventsOf(JSON.parse(line) as SDKMessage);
 }
 
-// Go の time.Time のゼロ値でないか。
+// 時刻がゼロ値でないか。
 function hasAt(ev: timeline.Event): boolean {
   return ev.at.getTime() !== new Date("0001-01-01T00:00:00Z").getTime();
 }
@@ -145,7 +145,7 @@ describe("TestParseLineLenient", () => {
       expect(parse(line)).toEqual([]);
     });
   }
-  // Go に無い分: SDK の object でも、型の違う項目は項目ごとに読み飛ばし、投げない
+  // SDK の object でも、型の違う項目は項目ごとに読み飛ばし、投げない
   for (const line of [`null`, `"x"`, `{"type":"result","subtype":5,"result":"x"}`, `{"type":"assistant"}`, `{"type":"assistant","message":"x"}`, `{"type":"user","message":{"content":[1,null,"x"]}}`]) {
     test(`${quote(line)} は記録にしない`, () => {
       expect(parse(line)).toEqual([]);
@@ -219,7 +219,7 @@ describe("TestParseInitialize", () => {
   });
 });
 
-// Go は initialize の返事でない行を読まないことを見ていた。SDK が返事を見分けるので、ここでは一覧の中の読めない項目を捨てることを見る。
+// initialize の返事は SDK が見分けるので、ここでは一覧の中の読めない項目を捨てることを見る。
 describe("TestParseInitializeIgnoresOthers", () => {
   const cases: { name: string; cmds: unknown }[] = [
     { name: "空の一覧", cmds: [] },
@@ -241,7 +241,7 @@ describe("TestParseInitializeIgnoresOthers", () => {
   });
 });
 
-describe("Go の録画", () => {
+describe("録画", () => {
   // 録画の行のどれを渡しても投げない(control の行は SDK が読むので記録にならない)
   for (const file of ["chat.jsonl", "permission.jsonl", "interrupt.jsonl", "hook-deny.jsonl"]) {
     test(file, () => {

@@ -1,4 +1,4 @@
-// main のテストで共有する補助(Go では service_test.go と settings_test.go の同じパッケージに置いたもの)。テストは置かない。
+// main のテストで共有する補助。テストは置かない。
 import { Recorder } from "../app/apptest/recorder";
 import * as attentiontest from "../app/attention/attentiontest/fake";
 import { Watcher } from "../app/attention/watcher";
@@ -25,7 +25,7 @@ import * as workspace from "../domain/workspace/workspace";
 import * as fspathtest from "../fspathtest/fspathtest";
 import { type Deps, Service } from "./service";
 
-// settingsRepository は保存済みの設定を返すだけのインメモリ実装(Go の settings_test.go の settingsRepository)。
+// settingsRepository は保存済みの設定を返すだけのインメモリ実装。
 export class InMemorySettings implements SettingsRepository {
   saved: settings.Settings;
 
@@ -42,7 +42,7 @@ export class InMemorySettings implements SettingsRepository {
   }
 }
 
-// EnsureDirs は app/settings の Dirs のフェイク。作ったつもりのフォルダを覚えるだけ(Go の ensureDirs)。
+// EnsureDirs は app/settings の Dirs のフェイク。作ったつもりのフォルダを覚えるだけ。
 export class EnsureDirs implements SettingsDirs {
   readonly made: fspath.Abs[] = [];
 
@@ -73,7 +73,7 @@ export type Env = {
   opened: string[]; // openExternal に渡された URL
 };
 
-// Go の t.Cleanup(sessions.StopAll)。afterEach で stopAll する
+// afterEach で stopAll する
 export const live: Manager[] = [];
 
 export async function stopLive(): Promise<void> {
@@ -153,7 +153,7 @@ export function newEnv(
       timeline: tl,
       now: () => new Date(),
     }),
-    // Go は Outcomes と Attention を渡さない(nil)。TS は型で要るので、使わないフェイクで組む
+    // Outcomes と Attention は使わないが、型で要るので使わないフェイクで組む
     outcomes: new OutcomeService({
       tasks,
       git: new outcometest.Git({ log: outlog }),
@@ -190,7 +190,7 @@ export function newEnv(
   };
 }
 
-// Go の spec_test.go の soloTask。
+// ソロのタスク。
 export function soloTask(): { tk: task.Task; a: agent.Agent } {
   const ws = workspace.open(workspace.newName("alpha"), fspathtest.abs("/ws/alpha"), []);
   const name = task.newName("feature/login");
@@ -206,7 +206,7 @@ export function soloTask(): { tk: task.Task; a: agent.Agent } {
   return { tk: task.createSolo(task.parseID("0193f3a0-0000-7000-8000-000000000001"), ws, name, a), a };
 }
 
-// Go の spec_test.go の orchestratedTask。br-cluster と zitadel-tf を選んだタスクと、そのオーケストレーターとエージェント br-cluster。
+// br-cluster と zitadel-tf を選んだタスクと、そのオーケストレーターとエージェント br-cluster。
 // タスクには br-cluster の 2 体目(worktree br-cluster-2)もいる。
 export function orchestratedTask(): { tk: task.Task; o: agent.Agent; a: agent.Agent } {
   const ws = workspace.open(workspace.newName("alpha"), fspathtest.abs("/ws/alpha"), []);

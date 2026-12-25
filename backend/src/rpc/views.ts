@@ -1,9 +1,9 @@
-// 画面向けの型。Go の internal/desktop/views.go と同じ JSON の名前と形にする。
+// 画面向けの型。JSON の名前と形は前の版から引き継いだもの。
 // 一覧は空でも null にしない。frontend が import type でそのまま読むので、何も import しない。
 
-// AgentView はエージェントかオーケストレーター。Role は "agent" か "orchestrator"。
-// Repo はリポジトリの置き場所からの見出し、RepoPath は本体の絶対パス(リポを選ぶ画面と突き合わせる)。
-// オーケストレーターの Repo と RepoPath と Branch は空、Worktree はタスクのディレクトリ。
+// AgentView はエージェントかオーケストレーター。role は "agent" か "orchestrator"。
+// repo はリポジトリの置き場所からの見出し、repoPath は本体の絶対パス(リポを選ぶ画面と突き合わせる)。
+// オーケストレーターの repo と repoPath と branch は空、worktree はタスクのディレクトリ。
 export type AgentView = {
   id: string;
   role: string;
@@ -15,8 +15,8 @@ export type AgentView = {
   status: string;
 };
 
-// TaskView はタスク。Name は作ったときのタスク名、Title は画面に出す表示名(付けていなければ Name と同じ)。
-// Agents はオーケストレーター(いれば先頭)とエージェント。
+// TaskView はタスク。name は作ったときのタスク名、title は画面に出す表示名(付けていなければ name と同じ)。
+// agents はオーケストレーター(いれば先頭)とエージェント。
 export type TaskView = {
   id: string;
   name: string;
@@ -26,7 +26,7 @@ export type TaskView = {
   agents: AgentView[];
 };
 
-// WorkspaceView はワークスペース。Dir は記録にあるディレクトリ(今の置き場所から組み立てない)。
+// WorkspaceView はワークスペース。dir は記録にあるディレクトリ(今の置き場所から組み立てない)。
 export type WorkspaceView = {
   name: string;
   dir: string;
@@ -34,14 +34,14 @@ export type WorkspaceView = {
   tasks: TaskView[];
 };
 
-// WorkspaceClosedView はワークスペースを閉じた結果。Dir は消さなかったときだけ、そのパス(消したら空)。
+// WorkspaceClosedView はワークスペースを閉じた結果。dir は消さなかったときだけ、そのパス(消したら空)。
 export type WorkspaceClosedView = {
   dirKept: boolean;
   dir: string;
 };
 
-// ToolView は作業の中の 1 行。Name は CLI の道具の名前、Label は画面に出す名前、Input は JSON の文字列。
-// Peer と Text は、オーケストレーターの会話のエージェントとのやり取りの行だけが持つ(相手と本文)。
+// ToolView は作業の中の 1 行。name は CLI の道具の名前、label は画面に出す名前、input は JSON の文字列。
+// peer と text は、オーケストレーターの会話のエージェントとのやり取りの行だけが持つ(相手と本文)。
 export type ToolView = {
   id: string;
   name: string;
@@ -60,7 +60,7 @@ export type OptionView = {
   description: string;
 };
 
-// QuestionView は質問の項目の 1 つの質問。Answer は答えたあとの答え(まだなら空)。
+// QuestionView は質問の項目の 1 つの質問。answer は答えたあとの答え(まだなら空)。
 export type QuestionView = {
   text: string;
   header: string;
@@ -69,9 +69,9 @@ export type QuestionView = {
   answer: string;
 };
 
-// ItemView は時系列の 1 項目。Kind ごとに使う項目は timeline.Item と同じ。At は RFC 3339、Input は JSON の文字列。
-// From は送り手(空なら利用者)、To は宛先。Outgoing はその会話の持ち主へ送った側の発言(右に出す)か。
-// Failure は ws_msg で送ろうとした文が送れなかったときの理由(送れたか、結果がまだなら空)。
+// ItemView は時系列の 1 項目。kind ごとに使う項目は timeline.Item と同じ。at は RFC 3339、input は JSON の文字列。
+// from は送り手(空なら利用者)、to は宛先。outgoing はその会話の持ち主へ送った側の発言(右に出す)か。
+// failure は ws_msg で送ろうとした文が送れなかったときの理由(送れたか、結果がまだなら空)。
 export type ItemView = {
   kind: string;
   at: string;
@@ -89,21 +89,21 @@ export type ItemView = {
   failure: string;
 };
 
-// CommandView は入力欄の「/」の候補になるスラッシュコマンドかスキル。Name は先頭の「/」を含まない。
+// CommandView は入力欄の「/」の候補になるスラッシュコマンドかスキル。name は先頭の「/」を含まない。
 export type CommandView = {
   name: string;
   description: string;
   argumentHint: string;
 };
 
-// AnswerInput は 1 つの質問への答え。Labels は選んだ選択肢、Other は「その他」に書いた文(空なら無し)。
+// AnswerInput は 1 つの質問への答え。labels は選んだ選択肢、other は「その他」に書いた文(空なら無し)。
 export type AnswerInput = {
   question: string;
   labels: string[];
   other: string;
 };
 
-// BlockerView はタスクを閉じるのを妨げる worktree。Agent は worktree の名前(エージェント名か、誰も使っていないチェックアウトの名前)。
+// BlockerView はタスクを閉じるのを妨げる worktree。agent は worktree の名前(エージェント名か、誰も使っていないチェックアウトの名前)。
 export type BlockerView = {
   agent: string;
   worktree: string;
@@ -111,8 +111,8 @@ export type BlockerView = {
   unpushed: number;
 };
 
-// ChangesView はエージェントのブランチの変更の量。Files / Added / Deleted はコミット済みの差分、Uncommitted は未コミットのファイルの数。
-// CanOpenPullRequest は、PR にできる進んだコミットがあるか(PR がもうあるかは見ない)。
+// ChangesView はエージェントのブランチの変更の量。files / added / deleted はコミット済みの差分、uncommitted は未コミットのファイルの数。
+// canOpenPullRequest は、PR にできる進んだコミットがあるか(PR がもうあるかは見ない)。
 export type ChangesView = {
   files: number;
   added: number;
@@ -121,9 +121,9 @@ export type ChangesView = {
   canOpenPullRequest: boolean;
 };
 
-// PullRequestView はエージェントのブランチの PR。Exists が false なら、ほかの項目は空。
-// NotHosted は GitHub のリポジトリではないか(真なら Exists は偽)。
-// State は "draft" / "open" / "merged" / "closed"、Review は "none" / "required" / "approved" / "changes_requested"、
+// PullRequestView はエージェントのブランチの PR。exists が false なら、ほかの項目は空。
+// notHosted は GitHub のリポジトリではないか(真なら exists は偽)。
+// state は "draft" / "open" / "merged" / "closed"、review は "none" / "required" / "approved" / "changes_requested"、
 // CI は "none" / "pending" / "success" / "failure"。
 export type PullRequestView = {
   exists: boolean;
@@ -137,7 +137,7 @@ export type PullRequestView = {
 };
 
 // SettingsView は設定。
-// RepoRoots と WorkspaceRoot は置き場所(未設定なら空)、Ready は置き場所が決まっていて、ワークスペースとタスクを作れるか。
+// repoRoots と workspaceRoot は置き場所(未設定なら空)、ready は置き場所が決まっていて、ワークスペースとタスクを作れるか。
 export type SettingsView = {
   repoRoots: string[];
   workspaceRoot: string;
@@ -150,14 +150,14 @@ export type LocationsInput = {
   workspaceRoot: string;
 };
 
-// LocationView は置き場所の候補のフォルダを調べた結果。Repos はその下のリポジトリの数(選べないものも含む)。
+// LocationView は置き場所の候補のフォルダを調べた結果。repos はその下のリポジトリの数(選べないものも含む)。
 export type LocationView = {
   exists: boolean;
   repos: number;
 };
 
-// RepoOptionView はリポジトリを選ぶ画面の 1 行。Path は本体の絶対パス(CreateTaskInput の Repo に渡す)、
-// Name はフォルダ名、Label は置き場所からの見出し。Problem は選べない理由の文で、選べるなら空。
+// RepoOptionView はリポジトリを選ぶ画面の 1 行。path は本体の絶対パス(CreateTaskInput の repos[].repo に渡す)、
+// name はフォルダ名、label は置き場所からの見出し。problem は選べない理由の文で、選べるなら空。
 export type RepoOptionView = {
   path: string;
   name: string;
@@ -165,8 +165,8 @@ export type RepoOptionView = {
   problem: string;
 };
 
-// CreateTaskInput はタスクを作るときの入力。Repos が 1 つならソロ、2 つ以上ならオーケストレーターのいるタスク。
-// FirstMessage が空なら送らない。
+// CreateTaskInput はタスクを作るときの入力。repos が 1 つならソロ、2 つ以上ならオーケストレーターのいるタスク。
+// firstMessage が空なら送らない。
 export type CreateTaskInput = {
   workspace: string;
   name: string;
@@ -174,21 +174,21 @@ export type CreateTaskInput = {
   firstMessage: string;
 };
 
-// PromoteTaskInput はソロのタスクを昇格するときの入力。Repos は足すリポで、0 個でもよい(同じリポに 2 体目を頼む形)。
-// FirstMessage は昇格したオーケストレーターへの最初の指示で、空なら送らない。
+// PromoteTaskInput はソロのタスクを昇格するときの入力。repos は足すリポで、0 個でもよい(同じリポに 2 体目を頼む形)。
+// firstMessage は昇格したオーケストレーターへの最初の指示で、空なら送らない。
 export type PromoteTaskInput = {
   taskId: string;
   repos: RepoInput[];
   firstMessage: string;
 };
 
-// PromoteResultView は昇格の結果。Warning は、昇格はできたが引き継ぎを届けられなかったときの文(届いたなら空)。
+// PromoteResultView は昇格の結果。warning は、昇格はできたが引き継ぎを届けられなかったときの文(届いたなら空)。
 export type PromoteResultView = {
   task: TaskView;
   warning: string;
 };
 
-// RepoInput はタスクを作るときに選んだリポ。Repo は本体の絶対パス、Base が空ならデフォルトブランチ。
+// RepoInput はタスクを作るときに選んだリポ。repo は本体の絶対パス、base が空ならデフォルトブランチ。
 export type RepoInput = {
   repo: string;
   base: string;

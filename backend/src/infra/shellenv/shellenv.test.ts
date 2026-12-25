@@ -39,7 +39,7 @@ async function rejection(p: Promise<unknown>): Promise<unknown> {
   );
 }
 
-// Go のテストは !windows でだけ流れる。
+// ログインシェルのテストは Windows 以外でだけ流す。
 const unix = test.skipIf(process.platform === "win32");
 
 describe("TestLoginShellEnv", () => {
@@ -48,8 +48,7 @@ describe("TestLoginShellEnv", () => {
     expect(await loginShellEnv(sh)).toEqual(["A=1", "B=x y", "C="]);
   });
 
-  // Go は loginShellTimeout を 200ms に縮める。TS では呼ぶ側の signal に 200ms の時間切れを渡す
-  // (Go でも親の ctx の時間切れは同じ「timed out」の文になる)。
+  // 呼ぶ側の signal に 200ms の時間切れを渡し、「timed out」の文になることを確かめる。
   unix("時間切れ", async () => {
     const slow = fakeShell("exec sleep 10");
     const start = Date.now();

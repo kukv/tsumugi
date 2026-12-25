@@ -1,4 +1,4 @@
-// app と domain の値を画面向けの型(rpc/views.ts)に詰め替える(Go の internal/desktop/views.go の変換に当たる)。
+// app と domain の値を画面向けの型(rpc/views.ts)に詰め替える。
 // 一覧は空でも [] にする(JSON で null にならないように)。
 import * as agent from "../domain/agent/agent";
 import type * as command from "../domain/command/command";
@@ -63,7 +63,7 @@ export function taskView(t: task.Task, status: (id: agent.ID) => agent.Status, r
   };
 }
 
-// rawJSON は JSON として読んだ値を JSON の文字列に戻す。無い(null)ときは ""(Go の空の json.RawMessage)。
+// rawJSON は JSON として読んだ値を JSON の文字列に戻す。無い(null)ときは ""。
 function rawJSON(v: unknown): string {
   return v === null || v === undefined ? "" : JSON.stringify(v);
 }
@@ -71,7 +71,7 @@ function rawJSON(v: unknown): string {
 export function itemViews(items: readonly timeline.Item[]): ItemView[] {
   return items.map((it) => ({
     kind: it.kind,
-    // Go の RFC3339Nano と違い、UTC でミリ秒まで書く。画面は Date で読むので、どちらでも同じ時刻になる
+    // UTC でミリ秒まで書く。画面は Date で読む
     at: it.at.toISOString(),
     role: it.role,
     text: it.text,
@@ -153,7 +153,7 @@ export function changesView(c: outcome.Changes): ChangesView {
   };
 }
 
-// 中身の無い PR(Go の PullRequestView{})。
+// 中身の無い PR。
 const noPullRequest: PullRequestView = {
   exists: false,
   notHosted: false,
@@ -166,7 +166,7 @@ const noPullRequest: PullRequestView = {
 };
 
 // pullRequestView は PR があるときだけ中身を詰める。GitHub のリポジトリでなければ notHosted を立てる。
-// pr は app の outcome.Service.pullRequest が返す Maybe(Go は PR が無ければゼロ値)。
+// pr は app の outcome.Service.pullRequest が返す Maybe。
 export function pullRequestView(pr: Maybe<outcome.PullRequest>, presence: outcome.Presence): PullRequestView {
   if (outcome.isNotHosted(presence)) {
     return { ...noPullRequest, notHosted: true };

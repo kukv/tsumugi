@@ -1,4 +1,4 @@
-// ghq コマンドでリポジトリの置き場所(ghq root)を調べる infra(Go の internal/infra/ghq に当たる)。
+// ghq コマンドでリポジトリの置き場所(ghq root)を調べる infra。
 import * as fspath from "../../domain/fspath/fspath";
 import { trimSpace } from "../../domain/strings";
 import * as proc from "../proc/proc";

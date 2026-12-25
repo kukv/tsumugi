@@ -19,7 +19,7 @@ function invalid(raw: string): Error {
 // {} で囲んだもの、ハイフンの無い 16 進の 32 文字。大文字の 16 進も受け付ける。版と変種は確かめない。
 // 正しくなければ Error を投げる(ドメインエラーではない。各パッケージが ValidationError に包む)。
 export function parseUUID(raw: string): string {
-  // Go は長さをバイトで数え、ASCII 以外のバイトはどの位置でも通らない。先に落として長さを UTF-16 で数えてよくする
+  // ASCII 以外の文字はどの位置でも通さない。先に落として長さを UTF-16 で数えてよくする
   if (/[^\x00-\x7f]/.test(raw)) throw invalid(raw);
   let s = raw;
   switch (s.length) {
@@ -30,7 +30,7 @@ export function parseUUID(raw: string): string {
       s = s.slice(9);
       break;
     case 36 + 2:
-      // Go と同じく、前後の 1 文字が { と } かは確かめない
+      // 前後の 1 文字が { と } かは確かめない
       s = s.slice(1, 37);
       break;
     case 32:
@@ -51,7 +51,7 @@ export function parseUUID(raw: string): string {
 
 // UUIDv7 を採番する。先頭の 48 ビットが now の UNIX ミリ秒、続く 4 ビットが版の 7、
 // 2 ビットが変種の 10、残りは乱数。
-// Go(google/uuid)は版の後の 12 ビットにミリ秒より細かい時刻と連番を入れて採番順に並ぶようにするが、
+// google/uuid は版の後の 12 ビットにミリ秒より細かい時刻と連番を入れて採番順に並ぶようにするが、
 // ここでは乱数にする。ID の並び順に頼るところが無く、now を渡したときに時刻がずれないようにするため。
 export function newUUIDv7(now: Date = new Date()): string {
   const b = new Uint8Array(16);
@@ -72,7 +72,7 @@ export function newUUIDv7(now: Date = new Date()): string {
 }
 
 // UUIDv7 に入っている採番の時刻(ミリ秒まで)を返す。uuid は parseUUID を通った正規の形であること。
-// Go の uuid.Time は版ごとに読み方を変えるが、使うのは UUIDv7 だけなので v7 の読み方だけにする。
+// 使うのは UUIDv7 だけなので v7 の読み方だけにする。
 export function uuidV7Time(uuid: string): Date {
   const hex = uuid.slice(0, 8) + uuid.slice(9, 13);
   return new Date(Number.parseInt(hex, 16));

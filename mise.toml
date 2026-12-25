@@ -1,8 +1,5 @@
 [tools]
-go = "1.27.5"
 node = "26.15.1"
-"github:gotestyourself/gotestsum" = "1.13.0"
-"go:github.com/wailsapp/wails/v3/cmd/wails3" = "3.1.0"
 
 # Electrobun のビルドの道具。install.sh は ~/.zshrc を書き換えるので、mise で入れる。
 # 上げるときは https://hutch.blackboard.sh/hutch/releases/<version>/manifest.json から OS ごとの URL と sha256 を写す(Renovate では上がらない)
@@ -20,28 +17,22 @@ windows-x64 = { url = "https://hutch.blackboard.sh/hutch/builds/647ba2d311c28b5d
 # --- ローカル開発タスク(`mise run <name>`) ---
 
 [tasks.dev]
-description = "アプリを開発モードで起動する(Go と画面の変更を拾って作り直す)"
-run = "wails3 dev"
+description = "アプリを開発モードで起動する(画面を Electrobun 向けにビルドしてから)"
+# 画面のビルドは Electrobun の devkit(backend/.hutch/devkit)を使うので、先に用意する
+run = ["cd backend && hutch install && hutch electrobun prepare", "cd frontend && npm run build", "cd backend && hutch run dev"]
 
 [tasks.build]
-description = "アプリをビルドする(出力先は bin/)"
-run = "wails3 build"
-
-[tasks.package]
-description = "配布用の .app を作る"
-run = "wails3 package"
-
-[tasks.gen]
-description = "internal/desktop から frontend/bindings を再生成する"
-run = "wails3 generate bindings -clean=true -ts -i"
+description = "アプリをビルドする(出力先は backend/build/)"
+# 画面のビルドは Electrobun の devkit(backend/.hutch/devkit)を使うので、先に用意する
+run = ["cd backend && hutch install && hutch electrobun prepare", "cd frontend && npm run build", "cd backend && hutch run build"]
 
 [tasks.test]
-description = "Go のテストを流す"
-run = "go test ./..."
+description = "バックエンドのテストを流す"
+run = "cd backend && hutch install && hutch test"
 
-[tasks.lint]
-description = "golangci-lint を流す"
-run = "golangci-lint run"
+[tasks.typecheck]
+description = "バックエンドの型を検査する"
+run = "cd backend && hutch install && hutch electrobun prepare && hutch run typecheck"
 
 [tasks.web-test]
 description = "画面のテストを流す"
@@ -54,21 +45,3 @@ run = "cd frontend && npm run lint"
 [tasks.storybook]
 description = "Storybook を起動する"
 run = "cd frontend && npm run storybook"
-
-[tasks."ts:dev"]
-description = "TS 版を開発モードで起動する(画面を Electrobun 向けにビルドしてから)"
-# 画面のビルドは Electrobun の devkit(backend/.hutch/devkit)を使うので、先に用意する
-run = ["cd backend && hutch install && hutch electrobun prepare", "cd frontend && npm run build:electrobun", "cd backend && hutch run dev"]
-
-[tasks."ts:build"]
-description = "TS 版をビルドする(出力先は backend/build/)"
-# 画面のビルドは Electrobun の devkit(backend/.hutch/devkit)を使うので、先に用意する
-run = ["cd backend && hutch install && hutch electrobun prepare", "cd frontend && npm run build:electrobun", "cd backend && hutch run build"]
-
-[tasks."ts:test"]
-description = "TS 版のバックエンドのテストを流す"
-run = "cd backend && hutch install && hutch test"
-
-[tasks."ts:typecheck"]
-description = "TS 版のバックエンドの型を検査する"
-run = "cd backend && hutch install && hutch electrobun prepare && hutch run typecheck"

@@ -1,4 +1,4 @@
-// タスクのブランチ(Go の internal/domain/task/branch.go に当たる)。Task のメソッドの本体。
+// タスクのブランチ。Task のメソッドの本体。
 import type * as agent from "../agent/agent";
 import type * as branch from "../branch/branch";
 import { ConflictError, ValidationError } from "../errors";

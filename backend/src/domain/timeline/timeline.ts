@@ -1,5 +1,5 @@
-// 時系列のパッケージの窓口(Go の internal/domain/timeline に当たる)。他のパッケージはここだけを import する。
-// askText(Go の Event.AskText の本体)・relayInput・decode.ts の読み出しはパッケージの中だけで使うので出さない。
+// 時系列のパッケージの窓口。他のパッケージはここだけを import する。
+// askText・relayInput・decode.ts の読み出しはパッケージの中だけで使うので出さない。
 export * from "./digest";
 export * from "./event";
 export {

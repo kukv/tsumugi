@@ -6,7 +6,7 @@ import { run } from "../proc/proc";
 import { GitHub } from "./github";
 import { hasGit, rejection, setenv, setup, tempDir, timeout } from "./helpers.test";
 
-// Git for Windows は node の devNull(\\.\nul)を読めないので、Go の os.DevNull と同じ NUL を使う。
+// Git for Windows は node の devNull(\\.\nul)を読めないので、NUL を使う。
 const nullFile = process.platform === "win32" ? "NUL" : devNull;
 
 setup();

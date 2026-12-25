@@ -134,6 +134,25 @@ describe("createElectrobunApi", () => {
     expect(await api.settings().catch((e: unknown) => e)).toMatchObject({ code: "internal", message: "予期しないエラーが起きました" });
   });
 
+  it.each([{ code: 1 }, { code: "conflict" }])("code が文字でないか message の無い失敗 %o は予期しないエラーにする", async (body) => {
+    const { request } = fakeRequest({ settings: { ok: false, error: body } as never });
+
+    const error = await createElectrobunApi(request)
+      .settings()
+      .catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error).toMatchObject({
+      code: "internal",
+      message: "予期しないエラーが起きました",
+      repo: "",
+      repoPath: "",
+      candidates: [],
+      repos: [],
+      reasons: [],
+    });
+  });
+
   it("一覧が null で届いても [] にそろえる", async () => {
     const { request } = fakeRequest({
       tree: { ok: true, value: [{ name: "w", dir: "/w", repos: null, tasks: [{ id: "t1", name: "n", title: "n", agents: null }] }] },
@@ -149,5 +168,46 @@ describe("createElectrobunApi", () => {
     expect(await api.timeline("a1")).toMatchObject([{ tools: [], questions: [{ options: [] }] }]);
     expect(await api.checkClose("t1")).toMatchObject([{ uncommitted: [] }]);
     expect(await api.settings()).toMatchObject({ repoRoots: [] });
+  });
+
+  it("昇格の拒否も ApiError にし、昇格したタスクの一覧が null なら [] にする", async () => {
+    const promote = { taskId: "t1", repos: [{ repo: "github.com/kukv/a", base: "" }], firstMessage: "" };
+    const rejected = createElectrobunApi(
+      fakeRequest({
+        promoteTask: {
+          ok: false,
+          error: { code: "fetch_failed", message: "取得できませんでした", repos: ["github.com/kukv/a"], reasons: ["timeout"] },
+        },
+      }).request,
+    );
+    const error = (await rejected.promoteTask(promote).catch((e: unknown) => e)) as ApiError;
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error.code).toBe("fetch_failed");
+    expect(error.repos).toEqual(["github.com/kukv/a"]);
+    expect(error.reasons).toEqual(["timeout"]);
+
+    const promoted = createElectrobunApi(
+      fakeRequest({
+        promoteTask: {
+          ok: true,
+          value: {
+            task: { id: "t1", name: "fix-login", title: "fix-login", workspace: "home-lab", solo: false, agents: null },
+            warning: "オーケストレーターは付きましたが、引き継ぎを渡せませんでした",
+          },
+        },
+      } as never).request,
+    );
+    const result = await promoted.promoteTask(promote);
+    expect(result.task.agents).toEqual([]);
+    expect(result.warning).toBe("オーケストレーターは付きましたが、引き継ぎを渡せませんでした");
+  });
+
+  it("closeWorkspace は名前とディレクトリを消すかをそのまま渡し、結果を返す", async () => {
+    const { request, calls } = fakeRequest({ closeWorkspace: { ok: true, value: { dirKept: true, dir: "/ws/alpha" } } });
+
+    const got = await createElectrobunApi(request).closeWorkspace("alpha", true);
+
+    expect(calls).toEqual([["closeWorkspace", { name: "alpha", removeDir: true }]]);
+    expect(got).toEqual({ dirKept: true, dir: "/ws/alpha" });
   });
 });

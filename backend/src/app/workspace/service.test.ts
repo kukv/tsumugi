@@ -67,7 +67,7 @@ describe("TestCreateUsesWorkspaceRoot", () => {
     const st = new workspacetest.Settings();
     const svc = new Service({ repo: r, dirs, repos: new workspacetest.RepoScanner(), st, ts: new workspacetest.Tasks() });
 
-    // 整う前は ErrNotReady
+    // 整う前は置き場所が決まっていないことの ConflictError
     const err = await svc.create(mustName("alpha")).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(ConflictError);
     expect((err as Error).message).toBe("いまの状態ではできません: 先にリポジトリとワークスペースの置き場所を決めてください");
@@ -182,7 +182,7 @@ describe("TestCloseWithoutRemovingDir", () => {
 describe("TestCloseRefusesWhenTasksRemain", () => {
   test("CloseRefusesWhenTasksRemain", async () => {
     const w = dws.open(mustName("alpha"), mustAbs("/ws/alpha"), []);
-    // Go の task.Task{Workspace: w.Name}。TS の Task は ID・名前・置き場所・モードを省けないので埋める
+    // Task は ID・名前・置き場所・モードを省けないので埋める
     const tk = new task.Task({
       id: task.newID(),
       workspace: w.name,

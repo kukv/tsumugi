@@ -19,9 +19,9 @@ describe("TestNewLocations", () => {
     const got = settings.newLocations([abs("/a"), abs("/A"), abs("/b")], abs("/w"));
     expect(got.repoRoots).toEqual([abs("/a"), abs("/b")]);
 
-    // 置き場所が無いのに Ready でない
+    // 置き場所が無いのに ready でない
     expect(new settings.Settings({ locations: settings.zeroLocations }).ready()).toBe(false);
-    // 置き場所があるのに Ready
+    // 置き場所があるのに ready
     expect(new settings.Settings({ locations: got }).ready()).toBe(true);
   });
 });

@@ -1,4 +1,4 @@
-// Service.handoff の本体と HandoffError(Go の internal/app/orchestration/handoff.go に当たる)。
+// Service.handoff の本体と HandoffError。
 // パッケージの中の関数。Service のメソッドからだけ呼ぶ。
 import * as agent from "../../domain/agent/agent";
 import { ConflictError } from "../../domain/errors";
@@ -36,7 +36,7 @@ const noticeText =
 
 // HandoffError は、昇格のあとで what を渡せなかったこと。昇格は取り消さないので、オーケストレーターの会話で続けるよう伝える。
 // message はログ向けに原因までを含み、画面に出す文は userMessage()。
-// Go の errors.Is で ErrConflict と Cause のどちらにも一致するのは、ConflictError の子で cause に元のエラーを持つことで表す。
+// ConflictError と元のエラーのどちらでも見分けられるよう、ConflictError の子にして cause に元のエラーを持つ。
 export class HandoffError extends ConflictError {
   readonly what: string;
 
@@ -68,7 +68,7 @@ function handoffUserMessage(what: string): string {
 export async function handoff(d: Deps, t: task.Task, firstMessage: string, signal?: AbortSignal): Promise<void> {
   // オーケストレーターは orchestratorIfAny を通して読む(ソロなら ok が false)
   const o = t.orchestratorIfAny();
-  // 一覧の状態は、知らせで変わる前のものを載せる。知らせも一覧の状態で分ける(Go の ms[0].Status)
+  // 一覧の状態は、知らせで変わる前のものを載せる。知らせも一覧の状態で分ける
   const ms = members(d, t);
   const m = ms[0];
   if (!o.ok || ms.length !== 1 || m === undefined) {

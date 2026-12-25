@@ -131,7 +131,7 @@ describe("run", () => {
     expect(got.stdout).toBe("あ");
   });
 
-  test("コマンドが終わったのに孫が出力を持ったままなら、WaitDelay で切り上げてパイプを閉じる(Go の WaitDelay)", async () => {
+  test("コマンドが終わったのに孫が出力を持ったままなら、waitDelay(2 秒)で切り上げてパイプを閉じる", async () => {
     const dir = tempDir();
     try {
       const closedFile = path.join(dir, "closed");
@@ -522,7 +522,7 @@ describe("Review Focus 3", () => {
     }
   }, 15000);
 
-  // Go の unixGroup.end: 子が終わったあと残った孫に SIGTERM → 1 秒 → SIGKILL。exit を知らせるのは片づけのあと
+  // 子が終わったあと残った孫に SIGTERM → 1 秒 → SIGKILL。exit を知らせるのは片づけのあと
   test.skipIf(process.platform === "win32")("子が先に終わると、SIGTERM を無視する孫も 1 秒の猶予のあと SIGKILL で止め、それから exit を知らせる", async () => {
     const dir = tempDir();
     try {

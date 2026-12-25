@@ -2,13 +2,13 @@ import { describe, expect, test } from "bun:test";
 import { ConflictError, DomainError, findError, NotFoundError, quote, ValidationError } from "./errors";
 
 describe("errors", () => {
-  test("message は Go の err.Error() と同じく「種類: 詳細」になる", () => {
+  test("message は「種類: 詳細」になる", () => {
     expect(new ValidationError("ブランチ名が空です").message).toBe("入力が正しくありません: ブランチ名が空です");
     expect(new NotFoundError("タスク").message).toBe("見つかりません: タスク");
     expect(new ConflictError("未コミットがあります").message).toBe("いまの状態ではできません: 未コミットがあります");
   });
 
-  test("詳細が無ければ種類だけ(Go の domain.ErrXxx そのもの)", () => {
+  test("詳細が無ければ種類だけ", () => {
     expect(new NotFoundError().message).toBe("見つかりません");
   });
 
@@ -52,7 +52,7 @@ describe("quote", () => {
   }
 });
 
-// Go に無いテスト(Go の errors.As は errors.Join の中も見る。ts-app の「エラー」)。
+// 束ねたエラー(AggregateError)の中も見る(ts-app の「エラー」)。
 describe("findError", () => {
   // app の NeedBaseError と同じく、ConflictError の子で値を持つエラー
   class NeedBase extends ConflictError {
@@ -69,7 +69,7 @@ describe("findError", () => {
     const got = findError(joined, NeedBase);
     expect(got).toEqual({ ok: true, value: nb });
     if (got.ok) expect(got.value.candidates).toEqual(["develop"]);
-    // 子のクラスは親のクラスでも見つかる(Go の errors.Is(err, ErrConflict))
+    // 子のクラスは親のクラスでも見つかる
     expect(findError(joined, ConflictError)).toEqual({ ok: true, value: nb });
     // 束ねたものを cause に包んでいても見つける
     expect(findError(new Error("wrapped", { cause: joined }), NeedBase)).toEqual({ ok: true, value: nb });

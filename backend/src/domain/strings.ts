@@ -1,4 +1,4 @@
-// Go の strings と unicode のうち、domain が使う文字列の補助。
+// Go の strings と unicode の振る舞いを写した、domain が使う文字列の補助(前の版と結果を変えないため)。
 // JS の trim / toLowerCase / sort / localeCompare は、空白の文字・前後の文字を見る小文字化・UTF-16 の順で
 // Go とずれるので、Go と同じ結果が要るところはここの関数を使う。
 

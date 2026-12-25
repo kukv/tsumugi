@@ -11,7 +11,6 @@ async function caught(p: Promise<unknown>): Promise<unknown> {
   throw new Error("投げなかった");
 }
 
-// Go に無いテスト(Go の errors.Join に当たる補助なので、Go のテスト関数は無い)。
 describe("joinErrors", () => {
   test("1 つならそのまま返す", () => {
     const a = new Error("a");

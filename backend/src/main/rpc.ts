@@ -1,4 +1,4 @@
-// Electrobun の bun の側の要求の受け手(Go では Wails が Service のメソッドをそのまま画面に出していた)。
+// Electrobun の bun の側の要求の受け手。
 // 受け手はどれも Service のメソッドを 1 つ呼び、結果の型(Result)で返す。
 // Electrobun は投げた例外の message しか運ばず、Error でない値が投げられると画面は時間切れまで待つので、受け手は投げない。
 import { errorText } from "../app/internal/errors";
@@ -20,7 +20,7 @@ export type Handlers = {
 
 // handlers は service のメソッドを要求の受け手にする。marshal は投げられたものを画面に返す形にする(errors.ts の errorMarshaler)。
 // closing は終わり始めたか(shutdown.ts の started)。終わり始めたら、サービスを呼ばずに conflict で断る
-// (stopAll のあとに届いた send などで claude を起動し直さないため。Go はソケットを閉じてから StopAll した)。
+// (stopAll のあとに届いた send などで claude を起動し直さないため)。
 export function handlers(
   service: Service,
   marshal: (e: unknown) => Promise<ApiErrorBody>,

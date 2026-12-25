@@ -1,4 +1,4 @@
-// ワークスペースの保存(Go の internal/infra/filestore/workspace.go に当たる)。
+// ワークスペースの保存。
 import type * as appworkspace from "../../app/workspace/repository";
 import type * as apptask from "../../app/task/service";
 import { NotFoundError } from "../../domain/errors";
@@ -35,8 +35,7 @@ function toDomain(r: WorkspaceRow): workspace.Workspace {
   return workspace.open(name, dir, repos);
 }
 
-// corrupt は検証に失敗した行のエラーを作る。NotFoundError と取り違えないよう、素の Error に元のエラーを cause で持つ
-// (Go の %v で包むのに当たる)。
+// corrupt は検証に失敗した行のエラーを作る。NotFoundError と取り違えないよう、素の Error に元のエラーを cause で持つ。
 export function corrupt(what: string, err: unknown): Error {
   return new Error(`state.json の${what}が壊れています: ${message(err)}`, { cause: err });
 }

@@ -1,8 +1,8 @@
 // 本物の claude を Agent SDK 経由で動かして、src/infra/agent/claude/testdata/*.jsonl を録り直す
-// (Go の internal/infra/claude/record_test.go に当たる。既定のテストでは流さない)。時間と利用枠を使い、ログインも要る。
+// (既定のテストでは流さない)。時間と利用枠を使い、ログインも要る。
 //   cd backend && hutch run scripts/claude-record.ts            # 全部
 //   cd backend && hutch run scripts/claude-record.ts chat       # 1 つだけ
-// 録るのは claude の stdout で、Go と同じく正規化する(一時のパスを <tmp>、ホームを <home>、session_id と uuid を 0、
+// 録るのは claude の stdout で、正規化する(一時のパスを <tmp>、ホームを <home>、session_id と uuid を 0、
 // 行の種類ごとに残す項目を絞ってキーを名前順に並べる、initialize の返事を落とす)。initialize の要求は stdin の写しから見分ける。
 // 録り直した行は SDK の流れ(hook_callback などの control_request を含む)なので、偽のプロセスのテストを合わせ直すことがある。
 import { existsSync, realpathSync, writeFileSync } from "node:fs";
@@ -112,7 +112,7 @@ function projectDirName(p: string): string {
   return [...p].map((r) => (/^[A-Za-z0-9]$/.test(r) ? r : "-")).join("");
 }
 
-// filterKeys は keep にある項目だけを残し、名前順に並べる(Go の map の JSON と同じ順)。
+// filterKeys は keep にある項目だけを残し、名前順に並べる。
 function filterKeys(line: string, keep: (k: string) => boolean): string {
   const m = JSON.parse(line) as Record<string, unknown>;
   const out: Record<string, unknown> = {};
@@ -120,7 +120,7 @@ function filterKeys(line: string, keep: (k: string) => boolean): string {
   return JSON.stringify(out);
 }
 
-// sanitize は公開リポに置けるよう、ホームと一時ディレクトリのパス、利用者の環境、ID を消す(Go の sanitize)。
+// sanitize は公開リポに置けるよう、ホームと一時ディレクトリのパス、利用者の環境、ID を消す。
 function sanitize(tee: Tee): string {
   const home = homedir();
   const tmp = tmpdir().replace(/\/+$/, "");

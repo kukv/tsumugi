@@ -1,4 +1,4 @@
-// 許可確認の通知の文(Go の internal/domain/timeline/ask.go に当たる)。
+// 許可確認の通知の文。
 import { parseQuestions } from "./question";
 
 // 許可確認を、通知に出す 1 文にする。質問なら 1 つ目の質問の文を出す。

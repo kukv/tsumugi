@@ -11,7 +11,7 @@ import * as timeline from "../src/domain/timeline/timeline";
 import type { Spawned, Spawner } from "../src/infra/agent/claude/process";
 import { run, spawnGroup } from "../src/infra/proc/proc";
 
-// cleanEnv は Claude Code の中から流したときに受け継ぐ変数を外す(Go の record_test.go の cleanEnv)。
+// cleanEnv は Claude Code の中から流したときに受け継ぐ変数を外す。
 // Finder から開いたアプリには無い変数なので、子の claude に渡さない。
 // ただし利用者がログインに使う CLAUDE_CONFIG_DIR と CLAUDE_CODE_OAUTH_TOKEN は残す(外すとログインが無くなる)。
 export function cleanEnv(): void {
@@ -45,7 +45,7 @@ export async function git(cwd: string, ...args: string[]): Promise<string> {
   return res.stdout;
 }
 
-// gitRepo は dir を 1 コミットある git のリポにする(Go の record_test.go の gitRepo)。
+// gitRepo は dir を 1 コミットある git のリポにする。
 export async function gitRepo(dir: string): Promise<void> {
   writeFileSync(path.join(dir, "README.md"), "# smoke\n");
   await git(dir, "init", "-q", "-b", "main");

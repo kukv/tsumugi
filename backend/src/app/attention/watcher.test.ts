@@ -64,7 +64,7 @@ function orchestratorOf(t: task.Task): agent.Agent {
   return t.orchestrator.value;
 }
 
-// Go の t.Cleanup(e.w.Close)。テストが終わるたびに閉じる
+// テストが終わるたびに閉じる
 const opened: Watcher[] = [];
 afterEach(async () => {
   for (const w of opened.splice(0)) {
@@ -381,7 +381,7 @@ describe("TestUnknownAgentIsNotNotified", () => {
   });
 });
 
-// Go は synctest の時計で「待った時間」を測る。TS の publish と setViewing は同期のメソッドなので待ちようがなく、
+// publish と setViewing は同期のメソッドなので「待った時間」は測れず、
 // close が上限(テストでは closeTimeoutMs)で戻ることを確かめる。
 describe("TestPublishDoesNotBlock", () => {
   test("PublishDoesNotBlock", async () => {
@@ -437,8 +437,8 @@ describe("TestCloseWithoutStart", () => {
   });
 });
 
-// Go に無いテスト。step の await のあいだに close が取り消すと、合図を待つ前に取り消し済みの signal を見ることになる。
-// Go の select は ctx.Done() ですぐ抜けるので、TS でも上限まで待たずに終わる。
+// step の await のあいだに close が取り消すと、合図を待つ前に取り消し済みの signal を見ることになる。
+// そのときも、上限まで待たずに終わる。
 describe("CloseRightAfterStart", () => {
   test("start の直後の close は、見張りの終わりを上限まで待たない", async () => {
     const e = newEnv(soloTask(), 1000);

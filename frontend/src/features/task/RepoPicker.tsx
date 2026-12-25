@@ -29,7 +29,7 @@ function useRepoLabel(): (path: string) => string {
 type Props = {
   // 探す欄の名前
   label: string;
-  // 探しても出さないリポジトリ(本体の絶対パス。Go と同じく大文字と小文字を区別せずに比べる)
+  // 探しても出さないリポジトリ(本体の絶対パス。バックエンドと同じく大文字と小文字を区別せずに比べる)
   exclude: string[];
   selection: ReturnType<typeof useRepoSelection>;
   // need_base で聞かれているとき。そのリポジトリの行に理由を出す

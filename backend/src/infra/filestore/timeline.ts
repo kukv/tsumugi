@@ -1,4 +1,4 @@
-// エージェントごとの記録(events/<agent>.jsonl)の保存(Go の internal/infra/filestore/timeline.go に当たる)。
+// エージェントごとの記録(events/<agent>.jsonl)の保存。
 import type { FileHandle } from "node:fs/promises";
 import { mkdir, open, readFile, rm } from "node:fs/promises";
 import type * as apporchestration from "../../app/orchestration/service";
@@ -22,7 +22,7 @@ export type EventRow = {
   sessionId: string;
   toolUseId: string;
   toolName: string;
-  input: unknown; // 無ければ null(Go の json.RawMessage の nil)
+  input: unknown; // 無ければ null
   output: string;
   isError: boolean;
   requestId: string;
@@ -50,7 +50,7 @@ export function newEventRow(ev: timeline.Event): EventRow {
   };
 }
 
-// encodeEventRow は Go の eventRow と同じ項目の順の JSON にする(omitempty の項目は空なら書かない)。
+// encodeEventRow は前の版から引き継いだ項目の順の JSON にする(omitempty の項目は空なら書かない)。
 export function encodeEventRow(r: EventRow): Record<string, unknown> {
   const out: Record<string, unknown> = { kind: r.kind, at: decode.formatTime(r.at) };
   const put = (key: string, v: string) => {
@@ -69,14 +69,14 @@ export function encodeEventRow(r: EventRow): Record<string, unknown> {
   put("requestId", r.requestId);
   put("outcome", r.outcome);
   if (r.answers.size > 0) {
-    // Go の map の JSON と同じく、キーの順に並べる
+    // キーの順に並べる
     const keys = [...r.answers.keys()].sort(compare);
     out["answers"] = Object.fromEntries(keys.map((k) => [k, r.answers.get(k)]));
   }
   return out;
 }
 
-// decodeEventRow は JSON の値を行に読む。型が違えば投げる(Go の json.Unmarshal の失敗)。
+// decodeEventRow は JSON の値を行に読む。型が違えば投げる。
 export function decodeEventRow(v: unknown): EventRow {
   const w = "eventRow";
   const o = decode.object(v, w);
@@ -168,7 +168,7 @@ export class TimelineRepository
           }
         }
       } catch {
-        // 末尾を読めなければ、そのまま続けて書く(Go と同じ)
+        // 末尾を読めなければ、そのまま続けて書く
       }
       try {
         await f.appendFile(`${line}\n`);

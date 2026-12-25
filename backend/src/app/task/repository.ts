@@ -1,4 +1,4 @@
-// タスクの保存先の境界の型(Go の internal/app/task/repository.go に当たる)。
+// タスクの保存先の境界の型。
 import type * as agent from "../../domain/agent/agent";
 import type * as task from "../../domain/task/task";
 

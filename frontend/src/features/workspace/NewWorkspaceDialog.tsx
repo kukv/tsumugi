@@ -13,7 +13,7 @@ type Props = {
   onCreated: (name: string) => void;
 };
 
-// ワークスペースを作る。名前の形は Go が判定し、エラーは欄の下に出す
+// ワークスペースを作る。名前の形はバックエンドが判定し、エラーは欄の下に出す
 export function NewWorkspaceDialog(props: Props) {
   // 閉じている間は描かず、開くたびに入力を空にする
   return props.open ? <NewWorkspaceForm {...props} /> : null;

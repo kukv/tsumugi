@@ -1,4 +1,4 @@
-// origin の置き場所と、PR の有無(Go の internal/domain/outcome/remote.go に当たる)。
+// origin の置き場所と、PR の有無。
 import { quote, ValidationError } from "../errors";
 import { trimSpace } from "../strings";
 

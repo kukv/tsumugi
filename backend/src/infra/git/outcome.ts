@@ -1,4 +1,4 @@
-// エージェントの成果(差分、件名、push)を git で調べる(Go の internal/infra/git/outcome.go に当たる)。
+// エージェントの成果(差分、件名、push)を git で調べる。
 // Git のメソッドの本体。git.ts の Git から 1 行で呼ぶ。
 import type * as branch from "../../domain/branch/branch";
 import { ConflictError, quote } from "../../domain/errors";
@@ -120,7 +120,7 @@ function parseShortstat(raw: string): { files: number; added: number; deleted: n
     const at = part.indexOf(" ");
     const num = at < 0 ? part : part.slice(0, at);
     const kind = at < 0 ? "" : part.slice(at + 1);
-    // Go の strconv.Atoi と同じく、符号と数字だけを受け付ける
+    // 符号と数字だけを受け付ける
     const ok = /^[+-]?[0-9]+$/.test(num);
     const n = Number.parseInt(num, 10);
     if (ok && kind.startsWith("file")) c.files = n;

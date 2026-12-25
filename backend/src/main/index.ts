@@ -1,4 +1,4 @@
-// TS 版の入口(Go の main.go の main に当たる)。組み立てを compose に任せ、窓と RPC につなぐだけにする。
+// TS 版の入口。組み立てを compose に任せ、窓と RPC につなぐだけにする。
 import { BrowserView, BrowserWindow, type ElectrobunRPCSchema } from "electrobun/main";
 import { maxRequestTime, type TsumugiRPC } from "../rpc/schema";
 import { compose, realSystem } from "./compose";

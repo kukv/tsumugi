@@ -36,7 +36,7 @@ describe("workSummary", () => {
     ).toBe("Bash rg redirect_uris ・ Edit main.tf ・ TodoWrite");
   });
 
-  it("道具の名前は Go が決めた表示の名前(label)を使う", () => {
+  it("道具の名前はバックエンドが決めた表示の名前(label)を使う", () => {
     expect(
       workSummary([
         {

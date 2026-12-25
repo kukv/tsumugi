@@ -1,4 +1,4 @@
-// Service.cutBranch の本体と、ブランチが空いているかの確かめ(Go の internal/app/task/branch.go に当たる)。
+// Service.cutBranch の本体と、ブランチが空いているかの確かめ。
 // パッケージの中の関数。Service のメソッドからだけ呼ぶ。
 import type * as agent from "../../domain/agent/agent";
 import type * as branch from "../../domain/branch/branch";

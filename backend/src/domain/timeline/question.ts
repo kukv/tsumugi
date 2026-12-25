@@ -1,4 +1,4 @@
-// 利用者への質問(AskUserQuestion)(Go の internal/domain/timeline/question.go に当たる)。
+// 利用者への質問(AskUserQuestion)。
 import { ValidationError } from "../errors";
 import type { Maybe } from "../maybe";
 import { isSpace } from "../strings";

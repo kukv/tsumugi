@@ -1,4 +1,4 @@
-// app/orchestration のテスト用のフェイク(Go の internal/app/orchestration/orchestrationtest に当たる)。
+// app/orchestration のテスト用のフェイク。
 // テストを持たない補助。テストのファイルからだけ import する。Tasks は tasktest の Repository を使う。
 // Spawner の agent と err、Sessions と Timeline の値はテストの準備で入れる。
 import * as agent from "../../../domain/agent/agent";
@@ -12,7 +12,7 @@ import type {
 } from "../service";
 
 // Call は Spawner と Sessions への 1 回の呼び出し。呼ばれた順を見るため、両方で 1 つの列に積む。
-// 使わないフィールドは持たない(Go はゼロ値)。
+// 使わないフィールドは持たない。
 export type Call = {
   readonly method: "Spawn" | "CutBranch" | "Deliver" | "Enqueue" | "Send";
   readonly task?: task.ID;

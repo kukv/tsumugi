@@ -1,4 +1,4 @@
-// ワークスペースの保存先の境界の型(Go の internal/app/workspace/repository.go に当たる)。
+// ワークスペースの保存先の境界の型。
 import type * as workspace from "../../domain/workspace/workspace";
 
 // Repository はワークスペースの保存先。実装は infra/filestore に置く。

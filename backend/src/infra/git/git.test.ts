@@ -442,16 +442,16 @@ describe("TestDeleteBranchIfMergedMissingBranch", () => {
   );
 });
 
-// git_unix_test.go
-describe("TestRunSucceedsWhenChildHoldsOutput", () => {
+// 子が出力を持ったまま残っても、git の実行が成功として返ること(Windows 以外)
+describe("子が出力を持ったまま残っても git の実行は返る", () => {
   test.skipIf(!hasGit || process.platform === "win32")(
-    "RunSucceedsWhenChildHoldsOutput",
+    "git が 0 で終われば、子が出力を閉じるのを待たずに成功として返す",
     async () => {
       isolate();
       const pidFile = path.join(tempDir(), "pid");
       try {
         // git は 0 で終わるが、子(ssh の ControlPersist のようなもの)が出力を持ったまま残る。
-        // 子は長く残し、WaitDelay(2s)との差を大きくとって、負荷が高くても揺れないようにする
+        // 子は長く残し、waitDelay(2 秒)との差を大きくとって、負荷が高くても揺れないようにする
         const start = Date.now();
         const out = await run(["-c", `alias.hold=!sleep 60 & echo $! > '${pidFile}'; echo ok`, "hold"]);
         expect(trimSpace(out)).toBe("ok");
@@ -474,7 +474,7 @@ describe("TestRunSucceedsWhenChildHoldsOutput", () => {
   );
 });
 
-// Go に無いテスト。パスに空白・日本語・' があっても、引数をシェルに通さないので同じに動く。
+// パスに空白・日本語・' があっても、引数をシェルに通さないので同じに動く。
 describe("Review Focus", () => {
   it(
     "空白と日本語を含むディレクトリのリポで worktree を作ってブランチを切れる",

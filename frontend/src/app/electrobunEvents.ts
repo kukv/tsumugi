@@ -1,7 +1,7 @@
 import type { ConnectAgentEvents } from "./agentEvents";
 import type { SubscribeMessages } from "./electrobunMessages";
 
-// Electrobun 版のエージェントのイベント。bun からのメッセージを Wails 版と同じ AgentEvent に写す
+// Electrobun 版のエージェントのイベント。bun からのメッセージを AgentEvent に写す
 export function connectElectrobunEvents(subscribe: SubscribeMessages): ConnectAgentEvents {
   return (onEvent) => {
     const offs = [

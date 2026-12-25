@@ -1,4 +1,4 @@
-// 設定の保存先の境界の型(Go の internal/app/settings/repository.go に当たる)。
+// 設定の保存先の境界の型。
 import type * as settings from "../../domain/settings/settings";
 
 // Repository は設定の保存先。実装は infra/filestore に置く。

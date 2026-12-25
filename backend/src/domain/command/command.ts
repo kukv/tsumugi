@@ -1,4 +1,4 @@
-// 入力欄の「/」の候補になる、スラッシュコマンドとスキル(Go の internal/domain/command に当たる)。
+// 入力欄の「/」の候補になる、スラッシュコマンドとスキル。
 
 // CLI の端末の画面でしか意味を持たないコマンドの名前。
 const screenOnly: ReadonlySet<string> = new Set(["doctor", "color", "focus", "reload-plugins"]);

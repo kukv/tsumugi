@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { specifiers } from "./specifiers.test";
 
-// 層の依存の向きを確かめる(Go の depguard に当たる)。
+// 層の依存の向きを確かめる。
 // - app は app と domain だけを指す(import type も含む)
 // - infra は infra・domain と、app の型(import type / export type だけ)、node: のモジュール、npm のパッケージを指す
 // - main の外から main を指さない

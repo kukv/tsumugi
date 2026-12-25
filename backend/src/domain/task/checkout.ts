@@ -1,4 +1,4 @@
-// 選んだリポの置き場所(Go の internal/domain/task/checkout.go に当たる)。
+// 選んだリポの置き場所。
 import * as agent from "../agent/agent";
 import type * as branch from "../branch/branch";
 import { NotFoundError, ValidationError } from "../errors";
@@ -96,7 +96,7 @@ export function findCheckout(t: Task, ref: string): Checkout {
   return found;
 }
 
-// ref がリポのパスとして読めれば返す(Go の repo.NewPath が err == nil のとき)。
+// ref がリポのパスとして読めれば返す。
 function pathOf(ref: string): Maybe<repo.Path> {
   try {
     return { ok: true, value: repo.newPath(ref) };

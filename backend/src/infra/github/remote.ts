@@ -1,4 +1,4 @@
-// origin を読み、GitHub のリポジトリかを決める(Go の internal/infra/github/remote.go に当たる)。
+// origin を読み、GitHub のリポジトリかを決める。
 // GitHub のメソッドの本体。github.ts の GitHub から 1 行で呼ぶ。
 import { ConflictError, ValidationError } from "../../domain/errors";
 import type * as fspath from "../../domain/fspath/fspath";

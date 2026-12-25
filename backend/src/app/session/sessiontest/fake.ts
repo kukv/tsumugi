@@ -1,4 +1,4 @@
-// app/session のテスト用のフェイク(Go の internal/app/session/sessiontest に当たる)。
+// app/session のテスト用のフェイク。
 // テストを持たない補助。テストのファイルからだけ import する。発行先のフェイクは apptest の Recorder を使う。
 // Manager は投げっぱなしの仕事(pump など)からも呼ぶので、フェイクは書き換えるたびに Watch に知らせ、
 // テストは Watch.until で「条件が成り立つまで」待つ(固定の sleep で待たない)。
@@ -16,7 +16,7 @@ import type {
   TimelineRepository,
 } from "../repository";
 
-// Watch はフェイクの書き換えを知らせ、条件が成り立つのを待つ(Go のテストの waitFor の、待ち方を変えたもの)。
+// Watch はフェイクの書き換えを知らせ、条件が成り立つのを待つ。
 export class Watch {
   private readonly listeners = new Set<() => void>();
 
@@ -100,7 +100,7 @@ export class Adapter implements SessionAdapter {
     this.err = err;
   }
 
-  // holdStart は以後の start を、返した関数が呼ばれるまで待たせる(起動の途中に割り込むテストのため。Go に無い)。
+  // holdStart は以後の start を、返した関数が呼ばれるまで待たせる(起動の途中に割り込むテストのため)。
   holdStart(): () => void {
     const { promise, resolve } = Promise.withResolvers<void>();
     this.gate = promise;
@@ -246,7 +246,7 @@ export class Process implements SessionProcess {
     this.watch.notify();
   }
 
-  // holdStop は以後の stop を、返した関数が呼ばれるまで待たせる(止めるのが詰まったときを確かめるテストのため。Go に無い)。
+  // holdStop は以後の stop を、返した関数が呼ばれるまで待たせる(止めるのが詰まったときを確かめるテストのため)。
   holdStop(): () => void {
     const { promise, resolve } = Promise.withResolvers<void>();
     this.stopGate = promise;
@@ -315,7 +315,7 @@ export class AgentStore implements SessionAgentStore {
     this.items = [...ts];
   }
 
-  // holdFind は以後の findByAgent を、返した関数が呼ばれるまで待たせる(順番待ちを確かめるテストのため。Go に無い)。
+  // holdFind は以後の findByAgent を、返した関数が呼ばれるまで待たせる(順番待ちを確かめるテストのため)。
   // 返す値は待ったあとに読む(待つあいだの書き込みが見える形)。
   holdFind(): () => void {
     const { promise, resolve } = Promise.withResolvers<void>();
@@ -390,7 +390,7 @@ export class Outbox implements SessionOutbox {
     this.watch.notify();
   }
 
-  // holdList は以後の list を、返した関数が呼ばれるまで待たせる(順番待ちを確かめるテストのため。Go に無い)。
+  // holdList は以後の list を、返した関数が呼ばれるまで待たせる(順番待ちを確かめるテストのため)。
   holdList(): () => void {
     const { promise, resolve } = Promise.withResolvers<void>();
     this.listGate = promise;
@@ -434,7 +434,7 @@ export class Timeline implements TimelineRepository {
     this.watch = watch;
   }
 
-  // holdAppend は以後の、pred に合う記録の append を、返した関数が呼ばれるまで終わらせない(順番待ちを確かめるテストのため。Go に無い)。
+  // holdAppend は以後の、pred に合う記録の append を、返した関数が呼ばれるまで終わらせない(順番待ちを確かめるテストのため)。
   // 記録は待つ前に残す(書き終えたが append がまだ返っていないところに、読み手が割り込める形)。
   holdAppend(pred: (ev: timeline.Event) => boolean): () => void {
     const { promise, resolve } = Promise.withResolvers<void>();

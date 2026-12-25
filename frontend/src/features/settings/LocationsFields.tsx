@@ -28,7 +28,7 @@ function useWorkspaceRootCheck(workspaceRoot: string) {
 }
 
 // 置き場所が決まって始められるか(「始める」「保存」を押せるか)。調べ終えた値で決める。
-// パスの形は Go でも検証するが、リポジトリの数はこの画面だけで確かめる(Go は見ない)。
+// パスの形はバックエンドでも検証するが、リポジトリの数はこの画面だけで確かめる(バックエンドは見ない)。
 // 全部の置き場所を合わせて 1 つもリポジトリが無いか、ワークスペースの置き場所の中にリポジトリがあれば始められない
 export function useLocationsReady(value: Locations): boolean {
   const roots = useRepoRootChecks(value.repoRoots);
@@ -70,7 +70,7 @@ export function LocationsFields({ value, onChange, suggestion = "", createNote, 
     if (draft.trim() !== value.workspaceRoot) onChange({ ...value, workspaceRoot: draft.trim() });
   };
   const workspace = useWorkspaceRootCheck(value.workspaceRoot);
-  // 同じフォルダを 2 回足さない(Go と同じく大文字と小文字を区別しない)
+  // 同じフォルダを 2 回足さない(バックエンドと同じく大文字と小文字を区別しない)
   const has = (path: string) => value.repoRoots.some((r) => r.toLowerCase() === path.toLowerCase());
   const addRoot = (path: string) => {
     if (path !== "" && !has(path)) onChange({ ...value, repoRoots: [...value.repoRoots, path] });

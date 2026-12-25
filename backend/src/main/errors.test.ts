@@ -144,7 +144,7 @@ describe("TestMarshalErrorNeedBaseCarriesRepo", () => {
   });
 });
 
-// Go の settings_test.go の settingsRepository。保存したものをそのまま返す。err があれば読むときに投げる
+// 保存したものをそのまま返す設定の Repository。err があれば読むときに投げる
 class FakeSettingsRepository implements appsettings.Repository {
   saved = new settings.Settings({ locations: settings.zeroLocations });
   err: unknown = undefined;
@@ -182,7 +182,7 @@ describe("TestErrorMarshalerUsesCurrentRoots", () => {
   });
 });
 
-// Go に無いテスト(Go の errors.As は errors.Join の中も見る。Electrobun の受け手は何が投げられても結果の型で返す)。
+// 束ねたエラーの中も見る。Electrobun の受け手は何が投げられても結果の型で返す。
 describe("marshalError", () => {
   test("束ねたエラーの中の NeedBaseError も need_base にする", () => {
     const nb = new NeedBaseError(repo.newPath(fspathtest.path("/ghq/r")), [branch.newName("develop")]);

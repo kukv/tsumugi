@@ -1,4 +1,4 @@
-// 外のコマンド(git・gh・ghq・ログインシェル・claude)を起動する(Go の os/exec に当たる)。infra はこれだけを通してコマンドを流す。
+// 外のコマンド(git・gh・ghq・ログインシェル・claude)を起動する。infra はこれだけを通してコマンドを流す。
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { statSync } from "node:fs";
@@ -8,23 +8,23 @@ import { quote } from "../../domain/errors";
 import * as fspath from "../../domain/fspath/fspath";
 import { toLower } from "../../domain/strings";
 
-// コマンドが終わったあと、子(ssh など)が受け継いだ出力が閉じられるのを待つ上限(Go の cmd.WaitDelay)。
-// 過ぎたら、それまでに読めた分で終わりにする。Go の git と gh の waitDelay と同じ 2 秒。
+// コマンドが終わったあと、子(ssh など)が受け継いだ出力が閉じられるのを待つ上限。
+// 過ぎたら、それまでに読めた分で終わりにする。git と gh で 2 秒。
 const waitDelay = 2000;
 
 export type RunOptions = {
-  // コマンドを流すディレクトリ(Go の cmd.Dir)。無ければこのプロセスの作業ディレクトリ。
+  // コマンドを流すディレクトリ。無ければこのプロセスの作業ディレクトリ。
   readonly cwd?: string;
-  // このプロセスの環境変数に足すもの(Go の cmd.Env = append(os.Environ(), env...))。同じ名前は上書きする。
+  // このプロセスの環境変数に足すもの。同じ名前は上書きする。
   readonly env?: Readonly<Record<string, string>>;
-  // 標準入力に渡す文字列(Go の cmd.Stdin)。無ければ空の入力。
+  // 標準入力に渡す文字列。無ければ空の入力。
   readonly stdin?: string;
-  // 取り消すと子のプロセスを止め、signal.reason で投げる(Go の exec.CommandContext)。
+  // 取り消すと子のプロセスを止め、signal.reason で投げる。
   readonly signal?: AbortSignal;
 };
 
 export type RunResult = {
-  // 終了コード。シグナルで止まったときは -1(Go の ExitCode())。
+  // 終了コード。シグナルで止まったときは -1。
   readonly code: number;
   readonly stdout: string;
   readonly stderr: string;
@@ -33,7 +33,7 @@ export type RunResult = {
 // cmd を、シェルを通さずに args をそのまま渡して流す。標準出力と標準エラーは UTF-8 として読む。
 // 終了コードが 0 でなくても投げない(結果の code で見る)。起動できなかったときと、取り消されたときは投げる。
 // 取り消しのエラーは signal.reason(既定は name が "AbortError" の DOMException、AbortSignal.timeout なら "TimeoutError")。
-// 止めるのは起動した子だけで、孫は止めない(Go の git と gh の起動と同じ)。
+// 止めるのは起動した子だけで、孫は止めない。
 // Windows では PATH の上の .exe だけを探し、作業ディレクトリは探さない(lookPath)。
 export function run(cmd: string, args: readonly string[], opts: RunOptions = {}): Promise<RunResult> {
   const { signal } = opts;
@@ -72,7 +72,7 @@ export function run(cmd: string, args: readonly string[], opts: RunOptions = {})
       settled = true;
       clearTimeout(timer);
       signal?.removeEventListener("abort", onAbort);
-      // 親の側のパイプを閉じる(Go の WaitDelay と同じ。出力を持ったままの孫は、書けば EPIPE で終わる)
+      // 親の側のパイプを閉じる(出力を持ったままの孫は、書けば EPIPE で終わる)
       child.stdout?.destroy();
       child.stderr?.destroy();
       f();
@@ -112,7 +112,7 @@ export function run(cmd: string, args: readonly string[], opts: RunOptions = {})
     child.on("close", () => finish(() => (aborted ? reject(signal?.reason) : resolve(result()))));
 
     if (child.stdin) {
-      // 子が読まずに終わったときの EPIPE は無視する(Go の exec も標準入力の EPIPE を失敗にしない)
+      // 子が読まずに終わったときの EPIPE は無視する(標準入力の EPIPE は失敗にしない)
       child.stdin.on("error", () => {});
       child.stdin.end(opts.stdin);
     }
@@ -120,7 +120,7 @@ export function run(cmd: string, args: readonly string[], opts: RunOptions = {})
 }
 
 // このプロセスの環境変数に extra を重ねる。Windows では環境変数の名前の大文字と小文字を区別しないので、
-// 同じ名前を別の書き方で持たないよう、extra と同じ名前のものを先に落とす(Go の exec の dedupEnv と同じ)。
+// 同じ名前を別の書き方で持たないよう、extra と同じ名前のものを先に落とす。
 // claude の起動(Agent SDK の Options.env)でも使う。
 export function mergeEnv(extra: Readonly<Record<string, string>>): Record<string, string> {
   const base: Record<string, string> = {};
@@ -136,15 +136,15 @@ export function mergeEnv(extra: Readonly<Record<string, string>>): Record<string
   return { ...base, ...extra };
 }
 
-// cmd の実行ファイルを PATH(env のもの)から探し、パスを返す(Go の exec.LookPath に当たる)。見つからなければ投げる。
-// 作業ディレクトリは探さない(Go の ErrDot と同じく、利用者のリポの中に置かれた gh などを起動しないため)。
+// cmd の実行ファイルを PATH(env のもの)から探し、パスを返す。見つからなければ投げる。
+// 作業ディレクトリは探さない(利用者のリポの中に置かれた gh などを起動しないため)。
 // PATH の空の項目と相対のディレクトリも見ない。cmd に区切りがあれば、探さずにそのまま使う。
-// 調べられない項目(ファイルを指す、権限が無い、名前に使えない文字があるなど)は、Go と同じく飛ばして次を見る。
+// 調べられない項目(ファイルを指す、権限が無い、名前に使えない文字があるなど)は、飛ばして次を見る。
 export function lookPath(cmd: string, env: Readonly<Record<string, string | undefined>> = process.env): string {
   return process.platform === "win32" ? lookPathWindows(cmd, env) : lookPathPosix(cmd, env);
 }
 
-// POSIX では、PATH の上の、ディレクトリでなく実行の権限(どれかの x)が付いたファイルを探す(Go の findExecutable と同じ)。
+// POSIX では、PATH の上の、ディレクトリでなく実行の権限(どれかの x)が付いたファイルを探す。
 function lookPathPosix(cmd: string, env: Readonly<Record<string, string | undefined>>): string {
   if (cmd.includes("/")) return cmd;
   for (const dir of (env["PATH"] ?? "").split(":")) {
@@ -179,7 +179,7 @@ function lookPathWindows(cmd: string, env: Readonly<Record<string, string | unde
   throw new Error(`exec: ${quote(cmd)}: executable file not found in %PATH%`);
 }
 
-// 子が終わったあと、残った子孫に SIGTERM を送ってから SIGKILL を送るまでの猶予(Go の groupGrace)。
+// 子が終わったあと、残った子孫に SIGTERM を送ってから SIGKILL を送るまでの猶予。
 const groupGrace = 1000;
 
 export type GroupOptions = {
@@ -197,7 +197,7 @@ type ErrorListener = (error: Error) => void;
 
 // spawnGroup で起動した、子孫ごと止められるプロセス。Agent SDK の SpawnedProcess を満たす形にしてある
 // (stdin・stdout・killed・exitCode・signalCode・kill・on/once/off の "exit" と "error")。
-// exit を知らせるのは、残った子孫を片づけたあと(Go の run が group.end のあとに exited を閉じるのと同じ)。
+// exit を知らせるのは、残った子孫を片づけたあと。
 // exitCode と signalCode も、exit を知らせるまでは null。
 export class GroupProcess {
   readonly stdin: Writable;
@@ -229,7 +229,7 @@ export class GroupProcess {
         this.#exitCode = code;
         this.#signalCode = sig;
         this.#events.emit("exit", code, sig);
-        // 子孫が出力を持ったままでも、waitDelay で親の側のパイプを閉じる(Go の cmd.WaitDelay)
+        // 子孫が出力を持ったままでも、waitDelay で親の側のパイプを閉じる
         const timer = setTimeout(() => {
           this.stdout.destroy();
           this.stderr.destroy();
@@ -331,7 +331,7 @@ export class GroupProcess {
     return this;
   }
 
-  // 子が終わったあと、残った子孫を SIGTERM → 猶予 → SIGKILL の順で止める(Go の unixGroup.end)。
+  // 子が終わったあと、残った子孫を SIGTERM → 猶予 → SIGKILL の順で止める。
   // 子の pid はもう回収済みだが、グループに誰か残っているあいだはグループの ID は使い回されない。
   // Windows では何もしない(子が終わると木のつながりが切れ、taskkill /T で孫を辿れないため)。
   async #end(): Promise<void> {
@@ -358,7 +358,7 @@ function signalGroup(pgid: number, sig: NodeJS.Signals | 0): boolean {
 }
 
 // claude を、子孫(MCP サーバーや道具のコマンド)ごと止められるように起動する。stdin・stdout・stderr はパイプ。
-// POSIX は detached で起動して新しいプロセスグループの長にする(Go の Setpgid)。
+// POSIX は detached で起動して新しいプロセスグループの長にする。
 // Windows は Job Object を使わず、止めるときに taskkill /T /F で木ごと止める(アプリが落ちたときは孫が残りうる)。
 // Windows では PATH(env のもの)の上の .exe だけを探す(lookPath)。見つからなければ投げる。
 // 起動の失敗(無いコマンドなど)は "error" で知らせる。
@@ -381,13 +381,13 @@ export function spawnGroup(cmd: string, args: readonly string[], opts: GroupOpti
 
 // 以下は run を呼ぶ側(git・gh・ghq・ログインシェル)で共有する補助。
 
-// Go の context.WithTimeout(ctx, ms)。
+// signal に ms の時間切れを足す。
 export function withTimeout(signal: AbortSignal | undefined, ms: number): AbortSignal {
   const t = AbortSignal.timeout(ms);
   return signal === undefined ? t : AbortSignal.any([signal, t]);
 }
 
-// Go の exec.ExitError の文。シグナルで止まったとき(code が -1)はシグナルの名前が分からないので、終了コードのまま書く。
+// 0 でない終了コードの文。シグナルで止まったとき(code が -1)はシグナルの名前が分からないので、終了コードのまま書く。
 export function exitStatus(code: number): string {
   return `exit status ${code}`;
 }
@@ -397,7 +397,7 @@ export function errorName(e: unknown): string {
   return e instanceof Error || e instanceof DOMException ? e.name : "";
 }
 
-// Go の err.Error()。Error でない値はそのまま文字列にする。
+// エラーの文。Error でない値はそのまま文字列にする。
 export function message(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }

@@ -1,4 +1,4 @@
-// エージェントの間の宛先(Go の internal/domain/task/route.go に当たる)。Task のメソッドの本体。
+// エージェントの間の宛先。Task のメソッドの本体。
 import * as agent from "../agent/agent";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Maybe } from "../maybe";
@@ -14,7 +14,7 @@ export function requireOrchestrator(t: Task, caller: agent.ID): void {
 // from が to に送るときの宛先を返す。
 // エージェントが送れる宛先は orchestrator だけ。オーケストレーターはエージェントの名前で送る。
 export function recipient(t: Task, from: agent.ID, to: agent.Name): agent.Agent {
-  // Go は IsOrchestrated() だけを見る。TS ではオーケストレーターを持っているかも合わせて見る
+  // オーケストレートされたタスクかに加えて、オーケストレーターを持っているかも見る
   const o = t.orchestratorIfAny();
   if (!o.ok) {
     throw new ConflictError("ソロのタスクには送り先がありません");

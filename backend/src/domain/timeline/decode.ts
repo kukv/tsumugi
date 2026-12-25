@@ -1,4 +1,4 @@
-// JSON として読んだ道具の入力(unknown)から値を取り出す。Go の json.Unmarshal で構造体に読むのに合わせ、
+// JSON として読んだ道具の入力(unknown)から値を取り出す。前の版から引き継いだ読み方で、
 // 無い項目と null はゼロ値、型の違う項目は失敗にする。
 import type { Maybe } from "../maybe";
 

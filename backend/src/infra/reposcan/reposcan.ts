@@ -1,4 +1,4 @@
-// 置き場所の下をたどってリポジトリを探す infra(Go の internal/infra/reposcan に当たる)。
+// 置き場所の下をたどってリポジトリを探す infra。
 import type { Stats } from "node:fs";
 import { readdir, realpath, stat } from "node:fs/promises";
 import path from "node:path";
@@ -13,7 +13,7 @@ import { exitStatus, message } from "../proc/proc";
 // ghq の <host>/<owner>/<name> が 3 階層なので、それより 1 つ深くまで見る。
 const maxDepth = 4;
 
-// git が 0 以外で終わったこと(Go の *exec.ExitError を包んだエラー)。
+// git が 0 以外で終わったこと。
 class ExitError extends Error {
   constructor(msg: string) {
     super(msg);
@@ -61,7 +61,7 @@ export class Scanner implements appworkspace.RepoScanner {
   }
 
   // count は置き場所のフォルダがあるかと、その下のリポジトリの数(選べないものも含む)を返す。
-  // Go は失敗したときも exists を返すが、TS では投げるので exists は返さない(Go の呼び出し側も使わない)。
+  // 失敗したときは投げるので exists は返さない。
   async count(root: fspath.Abs, signal?: AbortSignal): Promise<{ exists: boolean; repos: number }> {
     let repos = 0;
     const exists = await walk(root, "", signal, async () => {
@@ -71,7 +71,7 @@ export class Scanner implements appworkspace.RepoScanner {
   }
 }
 
-// Go の errors.Is(err, fs.ErrNotExist)。
+// 無いことによる失敗か。
 function notExist(e: unknown): boolean {
   return (e as { code?: unknown } | undefined)?.code === "ENOENT";
 }
@@ -80,7 +80,7 @@ function cantRead(e: unknown): Error {
   return new Error(`置き場所を読めません: ${message(e)}`, { cause: e });
 }
 
-// walk は root の下のリポジトリの実パスを、相対パスの順に visit に渡す(Go の filepath.WalkDir と同じ順と飛ばし方)。
+// walk は root の下のリポジトリの実パスを、相対パスの順に visit に渡す。
 // root のフォルダが無ければ何もせず false を返す。
 async function walk(
   root: fspath.Abs,
@@ -115,7 +115,7 @@ async function walk(
     if (depth === maxDepth) return;
     let entries: string[];
     try {
-      // Go の os.ReadDir と同じく名前の順にする。シンボリックリンクはたどらない
+      // 名前の順にする。シンボリックリンクはたどらない
       entries = (await readdir(dir, { withFileTypes: true }))
         .filter((d) => d.isDirectory())
         .map((d) => d.name)
@@ -137,7 +137,7 @@ async function walk(
   return true;
 }
 
-// Go の os.Stat が成功したときだけ結果を返す。無いときも、権限が無いなどで調べられないときも undefined。
+// stat が成功したときだけ結果を返す。無いときも、権限が無いなどで調べられないときも undefined。
 async function statOrUndefined(p: string): Promise<Stats | undefined> {
   try {
     return await stat(p);

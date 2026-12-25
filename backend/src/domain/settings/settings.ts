@@ -1,4 +1,4 @@
-// 利用者が変えられる設定の値(Go の internal/domain/settings に当たる)。
+// 利用者が変えられる設定の値。
 import { ValidationError } from "../errors";
 import * as fspath from "../fspath/fspath";
 import { equalFold } from "../strings";
@@ -9,7 +9,7 @@ export type Locations = {
   readonly workspaceRoot: fspath.Abs;
 };
 
-// 「未設定」の置き場所(Go の settings.Locations{})。
+// 「未設定」の置き場所。
 export const zeroLocations: Locations = { repoRoots: [], workspaceRoot: fspath.zeroAbs };
 
 // リポジトリの置き場所が 0 個か、ワークスペースの置き場所が無ければ ValidationError を投げる。

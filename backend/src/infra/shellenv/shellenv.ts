@@ -1,4 +1,4 @@
-// ログインシェルの環境変数を取り込む infra(Go の internal/infra/shellenv に当たる)。
+// ログインシェルの環境変数を取り込む infra。
 // Finder や Dock から開いた .app は、シェルの PATH を引き継がないため。
 // Windows のアプリは利用者の環境変数をそのまま引き継ぐので、取り込むものが無い(importEnv は何もしない)。
 import { trimSpace } from "../../domain/strings";
@@ -38,7 +38,7 @@ export async function loginShellEnv(shell: string, signal?: AbortSignal): Promis
     .filter((entry) => entry.indexOf("=") > 0);
 }
 
-// importEnv は $SHELL(空なら /bin/zsh)の環境変数を、このプロセスの環境変数に取り込む(Go の Import)。
+// importEnv は $SHELL(空なら /bin/zsh)の環境変数を、このプロセスの環境変数に取り込む。
 // 失敗したときや、結果に PATH が無いときは、ログに残して何もしない。Windows では何もしない。
 export async function importEnv(signal?: AbortSignal): Promise<void> {
   if (process.platform === "win32") return;

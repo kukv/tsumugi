@@ -1,4 +1,4 @@
-// task のテストで共有する補助(Go では同じ task_test パッケージの各ファイルに散っている)。
+// task のテストで共有する補助。
 // テストは無い。ほかのテストのファイルから import して使う。
 import * as fspathtest from "../../fspathtest/fspathtest";
 import * as agent from "../agent/agent";
@@ -24,7 +24,7 @@ export function mustAbs(raw: string): fspath.Abs {
   return fspathtest.abs(raw);
 }
 
-// Go の newAgent(t, name)。
+// 名前が name のエージェントを作る。
 export function newAgent(name: string): agent.Agent {
   const n = agent.newName(name);
   const r = repo.newPath(fspathtest.path("/ghq/" + name));
@@ -38,7 +38,7 @@ export function newWorkspace(): workspace.Workspace {
   return workspace.open(n, dir, []);
 }
 
-// a のブランチを b にしたコピー(Go の a.Branch = b)。
+// a のブランチを b にしたコピー。
 export function withAgentBranch(a: agent.Agent, b: branch.Name): agent.Agent {
   const s = a.session();
   return new agent.Agent({
@@ -54,13 +54,13 @@ export function withAgentBranch(a: agent.Agent, b: branch.Name): agent.Agent {
   });
 }
 
-// タスクのオーケストレーター(Go の tk.Orchestrator)。いなければテストを落とす。
+// タスクのオーケストレーター。いなければテストを落とす。
 export function orch(tk: task.Task): agent.Agent {
   if (!tk.orchestrator.ok) throw new Error("オーケストレーターがいません");
   return tk.orchestrator.value;
 }
 
-// Go の tk.Agents[i]。範囲の外ならテストを落とす。
+// tk の i 番目のエージェント。範囲の外ならテストを落とす。
 export function agentAt(tk: task.Task, i: number): agent.Agent {
   const a = tk.agents[i];
   if (a === undefined) throw new Error(`Agents[${i}] がありません`);

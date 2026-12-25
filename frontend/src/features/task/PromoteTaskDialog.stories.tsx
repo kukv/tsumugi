@@ -92,7 +92,7 @@ export const 追加中: Story = {
   play: () => fill({ submit: true }),
 };
 
-// Go の検証の文がダイアログの中に出る。ダイアログは閉じない
+// バックエンドの検証の文がダイアログの中に出る。ダイアログは閉じない
 export const 失敗: Story = {
   decorators: [
     withApi({

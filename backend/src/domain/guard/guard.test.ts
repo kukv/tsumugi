@@ -4,7 +4,7 @@ import * as guard from "./guard";
 
 const identity = (p: string) => p;
 
-// Go の guard.Request{...} のように、書かなかったフィールドをゼロ値で埋める
+// 書かなかったフィールドをゼロ値で埋める
 function request(r: Partial<guard.Request>): guard.Request {
   return { tool: "", path: "", command: "", cwd: "", detached: false, ...r };
 }
@@ -385,7 +385,7 @@ describe("TestDecideEditTilde", () => {
 
 describe("TestDecideBashWindowsSiblingNonASCII", () => {
   test("DecideBashWindowsSiblingNonASCII", () => {
-    // 兄弟の検出はコマンドの写しと同じく Unicode 全体で小文字にそろえる(ASCII 以外の大文字を含む TaskDir でも外さない)
+    // 兄弟の検出はコマンドの写しと同じく Unicode 全体で小文字にそろえる(ASCII 以外の大文字を含む taskDir でも外さない)
     const taskDir = "C:\\Users\\Ärger\\t";
     const wt = taskDir + "\\api";
     for (const cmd of ["cat C:\\Users\\Ärger\\t\\web\\x", "cat c:\\users\\ärger\\t\\WEB\\x"]) {

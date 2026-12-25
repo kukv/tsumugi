@@ -5,8 +5,7 @@ import path from "node:path";
 import * as fspath from "../domain/fspath/fspath";
 import { type Logging, startLog } from "./log";
 
-// Go に無いテスト: Go は slog の出力先を変え、debug.SetCrashOutput で panic をファイルに残していた。
-// TS は console をファイルと標準エラーに流し、捕まえ損ねた例外と rejection をログに残す。
+// console をファイルと標準エラーに流し、捕まえ損ねた例外と rejection をログに残すことを確かめる。
 
 let dir: string;
 let logging: Logging | undefined;

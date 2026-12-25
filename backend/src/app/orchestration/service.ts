@@ -1,7 +1,7 @@
 // オーケストレーターとエージェントのやり取り(ws_* の道具と、利用者が直接送ったことの知らせ)のユースケースと、
-// それが使う境界の型(Go の internal/app/orchestration/service.go に当たる)。
-// Go はソケット(wsapi)から Service を呼んでいた。TS では Service が WsHandlers を満たし、wsTools に渡すと道具の処理になる。
-// Go の Members は WsHandlers の list にした(呼ぶのは ws_ls だけ)。Handoff の本体は handoff.ts に置く。
+// それが使う境界の型。
+// Service が WsHandlers を満たし、wsTools に渡すと道具の処理になる。
+// 一覧は WsHandlers の list(呼ぶのは ws_ls だけ)。Handoff の本体は handoff.ts に置く。
 import type * as agent from "../../domain/agent/agent";
 import type * as branch from "../../domain/branch/branch";
 import { ValidationError } from "../../domain/errors";
@@ -110,7 +110,7 @@ export class Service implements WsHandlers {
     await this.deps.sessions.deliver(rcpt.id, userMessage(this.deps, sender.name.toString(), "", text), signal);
   }
 
-  // list は caller と同じタスクのエージェント(オーケストレーターは含めない)と、それぞれの状態を返す(Go の Members)。
+  // list は caller と同じタスクのエージェント(オーケストレーターは含めない)と、それぞれの状態を返す。
   async list(caller: agent.ID, signal?: AbortSignal): Promise<Member[]> {
     const t = await this.deps.tasks.findByAgent(caller, signal);
     return members(this.deps, t);
@@ -151,7 +151,7 @@ export function members(d: Deps, t: task.Task): Member[] {
   return t.agents.map((a) => ({ agent: a, status: d.sessions.status(a.id) }));
 }
 
-// userMessage は利用者の側(user)のメッセージの記録を、今の時刻で作る(Go の Service.message)。
+// userMessage は利用者の側(user)のメッセージの記録を、今の時刻で作る。
 // from は送り手、to は利用者が書いた宛先。
 export function userMessage(d: Deps, from: string, to: string, text: string): timeline.Event {
   return new timeline.Event({ kind: timeline.kindMessage, role: timeline.roleUser, from, to, text, at: d.now() });

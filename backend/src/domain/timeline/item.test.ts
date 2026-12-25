@@ -16,7 +16,7 @@ const resolved = (init: Omit<timeline.EventInit, "kind">) => ev({ kind: timeline
 const user = timeline.roleUser;
 const assistant = timeline.roleAssistant;
 
-// Go の items[i] に当たる。範囲の外なら落とす
+// xs[i]。範囲の外なら落とす
 function at<T>(xs: readonly T[], i: number): T {
   const x = xs[i];
   if (x === undefined) throw new Error(`index ${i} out of range`);
@@ -332,7 +332,7 @@ describe("TestToolLabel", () => {
     ["mcp__tsumugi__ws_msg", "メッセージを送る"],
     ["Bash", "Bash"],
     ["mcp__plugin_other_x__ws_spawn", "mcp__plugin_other_x__ws_spawn"],
-    // Go のプラグインの MCP サーバーの名前は、もう ws の道具ではない
+    // 前の版のプラグインの MCP サーバーの名前は、もう ws の道具ではない
     ["mcp__plugin_tsumugi_ws__ws_msg", "mcp__plugin_tsumugi_ws__ws_msg"],
   ];
   for (const [name, want] of tests) {

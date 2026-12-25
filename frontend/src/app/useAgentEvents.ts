@@ -6,7 +6,7 @@ import { useApp } from "./AppProviders";
 // 作業中は行ごとにイベントが来るので、同じキーの無効化はこの間にまとめる
 const coalesceMs = 150;
 
-// イベントごとに無効にするクエリのキー。Go 側の変更で古くなるクエリを足したらここにも足す
+// イベントごとに無効にするクエリのキー。バックエンドの変更で古くなるクエリを足したらここにも足す
 function keysFor(e: Exclude<AgentEvent, { type: "open" }>): string[][] {
   switch (e.type) {
     case "event":
@@ -20,7 +20,7 @@ function keysFor(e: Exclude<AgentEvent, { type: "open" }>): string[][] {
   }
 }
 
-// Wails のイベントを受けて、該当するクエリを無効にする(取り直す)。open は onOpen に渡す。シェルで 1 回だけ使う
+// bun からのイベントを受けて、該当するクエリを無効にする(取り直す)。open は onOpen に渡す。シェルで 1 回だけ使う
 export function useAgentEvents(onOpen: (target: OpenTarget) => void): void {
   const { events } = useApp();
   const queryClient = useQueryClient();

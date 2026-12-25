@@ -1,4 +1,4 @@
-// claude の版の確かめ(Go の internal/infra/claude/version.go に当たる)。
+// claude の版の確かめ。
 import { ConflictError } from "../../../domain/errors";
 import type { Maybe } from "../../../domain/maybe";
 import { isSpace } from "../../../domain/strings";
@@ -8,10 +8,12 @@ import { exitStatus, message, run, withTimeout } from "../../proc/proc";
 export const testedVersion = "2.1.358";
 
 // エージェントを起動できる最も古い Claude Code の版。
-// これより古いとフックの onFailure: "block" が効かず、フックが落ちたときにガードが働かないまま動く。
+// ガードのフックは onFailure: "block" で付ける(hook.ts)。これに応じない古い claude では、フックが落ちたときにガードが働かないか、
+// SDK が起動の時点で断るので、先に分かる理由で断る。2.1.295 は前の版で onFailure に対応した版として決めた最低の版で、
+// SDK のフック(コールバック)で応じる版は確かめ直していない。
 export const minVersion = "2.1.295";
 
-// requireMinVersion で claude --version が答えるのを待つ上限(Go の hookCheckTimeout と同じ 10 秒)。
+// requireMinVersion で claude --version が答えるのを待つ上限(10 秒)。
 const versionTimeout = 10_000;
 
 // parseVersion は `claude --version` の出力(例: "2.1.358 (Claude Code)")から版の部分を取り出す。無ければ空。
@@ -99,7 +101,7 @@ function atLeast(v: string, minimum: string): boolean {
 }
 
 // versionParts は "2.1.358" を [2, 1, 358] にする。数字を . でつないだ形でなければ ok が false。
-// 各部分は Go の strconv.Atoi と同じく符号を受け付け、負の数は断る。
+// 各部分は符号を受け付け、負の数は断る。
 function versionParts(v: string): Maybe<number[]> {
   if (v === "") return { ok: false };
   const out: number[] = [];

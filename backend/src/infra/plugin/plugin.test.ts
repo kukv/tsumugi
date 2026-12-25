@@ -12,7 +12,7 @@ afterEach(() => {
   for (const dir of temps.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
-// Go の setup。置き場所と manifest を一時ディレクトリの中に作る。
+// 置き場所と manifest を一時ディレクトリの中に作る。
 function setup(): { dst: fspath.Abs; manifest: fspath.Abs; dir: string } {
   const root = mkdtempSync(path.join(tmpdir(), "tsumugi-plugin-"));
   temps.push(root);
@@ -81,7 +81,7 @@ describe("TestInstallRecreatesDeleted", () => {
   });
 });
 
-// Go に無い分: 同梱をやめたファイル(Go 版の .mcp.json と hooks/hooks.json)の片づけ。
+// 同梱をやめたファイル(Go 版の .mcp.json と hooks/hooks.json)の片づけ。
 describe("同梱をやめたファイル", () => {
   test("前回書いた中身のままなら消し、manifest からも外す", () => {
     const { dst, manifest, dir } = setup();
@@ -140,7 +140,7 @@ describe("同梱をやめたファイル", () => {
 
 const bundledNames = [".claude-plugin/plugin.json", "skills/agent-rules/SKILL.md", "skills/orchestrator/SKILL.md"];
 
-// Go の TestHooksJSONIsValid のうち、スキルとプラグインの名乗りが置かれることだけ(フックと MCP の JSON は同梱しない)。
+// スキルとプラグインの名乗りが置かれること(フックと MCP の JSON は同梱しない)。
 describe("同梱のファイル", () => {
   test("plugin.json と 2 つのスキルを、files/ と同じ中身で置く", () => {
     const { dst, manifest, dir } = setup();

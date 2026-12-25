@@ -1,4 +1,4 @@
-// エージェントの状態の移り変わり(Go の internal/domain/agent/transition.go に当たる)。
+// エージェントの状態の移り変わり。
 import * as timeline from "../timeline/timeline";
 import { isRunning, type Status, statusIdle, statusWaiting, statusWorking } from "./agent";
 

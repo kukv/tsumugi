@@ -1,4 +1,4 @@
-// app/outcome のテスト用のフェイク(Go の internal/app/outcome/outcometest に当たる)。
+// app/outcome のテスト用のフェイク。
 // テストを持たない補助。テストのファイルからだけ import する。
 import * as branch from "../../../domain/branch/branch";
 import * as fspath from "../../../domain/fspath/fspath";

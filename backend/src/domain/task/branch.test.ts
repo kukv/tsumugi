@@ -15,7 +15,7 @@ import {
 } from "./helpers.test";
 import * as task from "./task";
 
-// Go の task.Task{Branch: b}。ブランチのほかは使わないので、ソロのタスクのブランチだけを差し替える。
+// ブランチのほかは使わないので、ソロのタスクのブランチだけを差し替える。
 function taskWithBranch(b: branch.Name): task.Task {
   return soloTask("github.com/kukv/structure").with({ branch: b });
 }

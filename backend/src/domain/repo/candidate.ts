@@ -1,4 +1,4 @@
-// 置き場所の下で見つかったリポジトリ(Go の internal/domain/repo/candidate.go に当たる)。
+// 置き場所の下で見つかったリポジトリ。
 import { ValidationError } from "../errors";
 import * as fspath from "../fspath/fspath";
 import { fromDir, type Path, zeroPath } from "./repo";
@@ -58,7 +58,7 @@ export function judge(dir: fspath.Abs, hasOrigin: boolean): Candidate {
 }
 
 // dir の見出し(repo.label と同じ規則)を返す。repo の中(repo.ts と Candidate.label)だけで使う。
-// Go では repo.go にあるが、窓口(repo.ts)から出さないためにここに置く。
+// 窓口(repo.ts)から出さないためにここに置く。
 export function dirLabel(dir: fspath.Abs, roots: readonly fspath.Abs[]): string {
   const sep = fspath.separator;
   for (const root of roots) {

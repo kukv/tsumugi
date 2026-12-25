@@ -88,7 +88,7 @@ export function Shell() {
   }, [openTarget, workspaces, seeTask]);
   const clearOpenTarget = useCallback(() => setOpenTarget(null), []);
 
-  // 出している会話を Go に伝える。失敗や、続けて呼んだときの順の入れ替わりは、通知が 1 つ余分に出るか
+  // 出している会話をバックエンドに伝える。失敗や、続けて呼んだときの順の入れ替わりは、通知が 1 つ余分に出るか
   // 出ないだけなので、画面には出さない
   const viewingAgentId = agent?.id ?? "";
   useEffect(() => {

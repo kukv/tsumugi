@@ -74,7 +74,7 @@ afterEach(() => {
   logged.mockRestore();
 });
 
-// Go の TestNotifierSend。Electrobun には起動・許可・消す API が無いので、start は押されたときの受け手を結んで許可のことをログに残すだけ、
+// Electrobun には起動・許可・消す API が無いので、start は押されたときの受け手を結んで許可のことをログに残すだけ、
 // withdraw は何もしない。スレッドの ID も無いので渡さない
 describe("TestNotifierSend", () => {
   test("NotifierSend", async () => {
@@ -100,7 +100,7 @@ describe("TestNotifierSend", () => {
   });
 });
 
-// Go の TestNotifierOpen。Electrobun の押された通知には Error が無いので、「Error つき」の行は訳さない。
+// Electrobun の押された通知には Error が無い。
 // 受け手は ffi の threadsafe な JSCallback から投げっぱなしで呼ばれ、ネイティブ側を待たせないので、onOpen は同期で呼ぶ
 describe("TestNotifierOpen", () => {
   // Click は行ごとに書き換えられる NotificationClick
@@ -137,7 +137,7 @@ describe("TestNotifierOpen", () => {
   }
 });
 
-// Go の TestNotifierUnavailable。Electrobun には起動の失敗が無いので、通知を出せない環境(署名の無い開発中のアプリ、許可が無い)を
+// Electrobun には起動の失敗が無いので、通知を出せない環境(署名の無い開発中のアプリ、許可が無い)を
 // showNotification が投げることで表す。notify も withdraw も投げずに解決する
 describe("TestNotifierUnavailable", () => {
   test("NotifierUnavailable", async () => {

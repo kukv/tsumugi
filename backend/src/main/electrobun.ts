@@ -86,7 +86,7 @@ export function quit(): void {
   Utils.quit();
 }
 
-// exitWithError は起動できなかったときに、終わりのコードを 1 にして終える(Go の os.Exit(1))。
+// exitWithError は起動できなかったときに、終わりのコードを 1 にして終える。
 export function exitWithError(): void {
   Utils.quit(1);
 }

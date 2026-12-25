@@ -1,5 +1,5 @@
-// 同梱の Claude Code プラグイン(スキルだけ)を置き場所にコピーする(Go の internal/infra/plugin に当たる)。
-// Go が同梱していたフックの hooks/hooks.json と MCP の .mcp.json は無くなった(フックと道具はアプリの中で動く)。
+// 同梱の Claude Code プラグイン(スキルだけ)を置き場所にコピーする。
+// 前の版(Go 版)が同梱していたフックの hooks/hooks.json と MCP の .mcp.json は無くなった(フックと道具はアプリの中で動く)。
 // 中身は Bun の text の import でビルドに入れる。名前は置き場所の中の相対パス(区切りは /)。
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
@@ -13,7 +13,7 @@ import orchestrator from "./files/skills/orchestrator/SKILL.md" with { type: "te
 const filePerm = 0o600;
 const dirPerm = 0o750;
 
-// 同梱のファイル。files/ の中身と同じ(Go の internal/infra/plugin/files/ からフックと MCP の JSON を除いたもの)。
+// 同梱のファイル。files/ の中身と同じ。
 const bundled: Readonly<Record<string, string>> = {
   // JSON として読ませず、書いてあるとおりの文字列で持つ
   ".claude-plugin/plugin.json": pluginJSON as unknown as string,
@@ -21,13 +21,13 @@ const bundled: Readonly<Record<string, string>> = {
   "skills/orchestrator/SKILL.md": orchestrator,
 };
 
-// install は同梱のプラグインを dst に置く(Go の Install)。
+// install は同梱のプラグインを dst に置く。
 // manifest は前回このアプリが書いた各ファイルの sha256 で、利用者が書き換えたファイルを上書きしないために使う。
 export function install(dst: fspath.Abs, manifest: fspath.Abs): void {
   installFiles(bundled, dst, manifest);
 }
 
-// installFiles は files を dst に置く(Go の install。テストから中身を差し替えて呼ぶ)。
+// installFiles は files を dst に置く(テストから中身を差し替えて呼ぶ)。
 // manifest に記録があって files に無いもの(同梱をやめたファイル。Go 版の .mcp.json と hooks/hooks.json)は、
 // 前回書いた中身のままなら消して記録も外す。利用者が書き換えていれば、ファイルも記録も残す。
 export function installFiles(files: Readonly<Record<string, string>>, dst: fspath.Abs, manifest: fspath.Abs): void {

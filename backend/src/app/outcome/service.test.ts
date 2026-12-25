@@ -12,7 +12,7 @@ import { Service, type Tasks } from "./service";
 
 const hour = 60 * 60 * 1000;
 
-// Tasks のフェイク(Go は tasktest.Repository を使う。ここで要るのは findByAgent だけ)。
+// Tasks のフェイク(ここで要るのは findByAgent だけ)。
 class FakeTasks implements Tasks {
   private readonly items: readonly task.Task[];
 
@@ -59,7 +59,7 @@ function newEnvOn(b: branch.Name): Env {
   );
   const tk = new task.Task({
     id: task.newID(),
-    // Go は Workspace を省く(ゼロ値)。TS の workspace.Name には空の値が無いので、置き場所に合わせて埋める
+    // workspace.Name には空の値が無いので、置き場所に合わせて埋める
     workspace: workspace.newName("alpha"),
     name: task.newName("fix-login"),
     dir: taskDir,
@@ -212,7 +212,7 @@ describe("TestPullRequestSkipsOlderThanAgent", () => {
 describe("TestPullRequestUnknownOriginNotHosted", () => {
   test("PullRequestUnknownOriginNotHosted", async () => {
     const e = newEnv();
-    // Go の outcome.Remote{}
+    // 空の Remote
     e.github.origin = outcome.newRemote("", "", "", false);
     const { presence } = await e.svc.pullRequest(e.agent.id);
     expect(outcome.isNotHosted(presence)).toBe(true);

@@ -39,7 +39,7 @@ describe("TestTaskReplaceAgent", () => {
     const s = agent.newSessionID("sess");
     const got = tk.replaceAgent(a.withSession(s));
     expect(agentAt(got, 0).session().ok).toBe(true); // 置き換わった
-    expect(agentAt(tk, 0).session().ok).toBe(false); // 元の Task の Agents は書き換わらない
+    expect(agentAt(tk, 0).session().ok).toBe(false); // 元の Task の agents は書き換わらない
   });
 });
 
@@ -142,7 +142,7 @@ describe("TestSoloHasNoOrchestrator", () => {
     const tk = task.createSolo(task.newID(), newWorkspace(), mustTaskName("x"), newAgent("tsumugi"));
     expect(tk.members()).toHaveLength(1);
     expect(tk.orchestrator.ok).toBe(false);
-    // Go はゼロの ID とゼロのエージェントで引く。TS には agent.ID の空の値が無いので、このタスクにいない ID で引く
+    // agent.ID には空の値が無いので、このタスクにいない ID で引く
     const stranger = newAgent("tsumugi");
     expect(() => tk.agent(stranger.id)).toThrow(NotFoundError);
     expect(() => tk.replaceAgent(stranger)).toThrow(NotFoundError);

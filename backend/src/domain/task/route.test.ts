@@ -60,7 +60,7 @@ describe("TestRequireOrchestrator", () => {
     expect(() => tk.requireOrchestrator(orch(tk).id)).not.toThrow();
     expect(() => tk.requireOrchestrator(br.id)).toThrow(ConflictError);
     expect(() => tk.requireOrchestrator(br.id)).toThrow("いまの状態ではできません: オーケストレーターだけが使えます");
-    // Go はソロでゼロの ID を渡す。TS には agent.ID の空の値が無いので、このタスクにいない ID を渡す
+    // agent.ID には空の値が無いので、ソロではこのタスクにいない ID を渡す
     const solo = task.createSolo(task.newID(), newWorkspace(), mustTaskName("x"), newAgent("tsumugi"));
     expect(() => solo.requireOrchestrator(agent.newID())).toThrow(ConflictError);
   });

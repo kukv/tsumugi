@@ -37,7 +37,7 @@ afterEach(async () => {
   for (const p of procs.splice(0)) await p.stop(1000);
 });
 
-// 偽のプロセスで起動する(Go の startFake)。
+// 偽のプロセスで起動する。
 async function startFake(fake: FakeOptions = {}, o: StartOptions = startOpts()) {
   const f = fakeSpawner(fake);
   const p = await new ClaudeAdapter(fakeBin, f.spawn).start(o);
@@ -55,7 +55,7 @@ async function started(f: ReturnType<typeof fakeSpawner>): Promise<FakeProcess> 
 
 const isTurnEnd = (ev: timeline.Event) => timeline.isTurnEnd(ev.kind);
 
-// --- 録画(Go の fixtures_test.go) ---
+// --- 録画 ---
 
 function checkChat(evs: timeline.Event[]): void {
   expect(count(evs, (ev) => timeline.isSession(ev.kind))).toBeGreaterThanOrEqual(1);
@@ -166,7 +166,7 @@ describe("TestFixtureHookDeny", () => {
   });
 });
 
-// --- プロセス(Go の process_unix_test.go。偽のプロセスで確かめられるもの) ---
+// --- プロセス(偽のプロセスで確かめられるもの) ---
 
 describe("TestProcessWithFakeCLI", () => {
   test("ProcessWithFakeCLI", async () => {
@@ -224,7 +224,7 @@ describe("TestProcessExitCodeBecomesError", () => {
     expect(count(evs, (ev) => timeline.isError(ev.kind))).toBe(1);
   });
 
-  test("外からシグナルで止められたら、Go と同じくコード -1 と stderr の末尾を出す", async () => {
+  test("外からシグナルで止められたら、コード -1 と stderr の末尾を出す", async () => {
     const { p, f } = await startFake();
     const fp = await started(f);
     fp.killedOutside("SIGKILL", "out of memory\n");
@@ -251,7 +251,7 @@ describe("TestProcessExitCodeBecomesError", () => {
     fp.exit(1);
     const evs = await drain(p);
     expect(count(evs, (ev) => timeline.isSessionLost(ev.kind))).toBe(1);
-    // Go と同じく、続く「終了しました」の error も 1 回だけ出す(session.Manager が session_lost のあとの error を捨てる)
+    // 続く「終了しました」の error も 1 回だけ出す(session.Manager が session_lost のあとの error を捨てる)
     expect(count(evs, (ev) => timeline.isError(ev.kind))).toBe(1);
   });
 });
@@ -309,7 +309,7 @@ describe("許可確認の取り下げ", () => {
   });
 });
 
-// --- 実プロセス(Go の process_unix_test.go と process_windows_test.go) ---
+// --- 実プロセス ---
 
 // 偽の claude のスクリプト。環境変数 TSUMUGI_FAKE_CLAUDE の役を務める(pid のファイルは作業場所に書く)。
 //   - sleep: 眠る
@@ -397,7 +397,7 @@ async function waitPid(file: string): Promise<number> {
   return pid;
 }
 
-// 偽の claude のスクリプトを spawnGroup で起動する(Go の startFakeClaude)。SDK が渡すコマンドの代わりに、
+// 偽の claude のスクリプトを spawnGroup で起動する。SDK が渡すコマンドの代わりに、
 // テストを流している bun でスクリプトを流す。作業場所・環境変数・signal は SDK が渡したものをそのまま使う。
 async function startReal(role: string): Promise<{ p: Process; dir: string }> {
   const o = startOpts();
@@ -410,7 +410,7 @@ async function startReal(role: string): Promise<{ p: Process; dir: string }> {
   return { p, dir };
 }
 
-// Go に無いテスト(段階 7): 片づけが上限に当たったときの kill。同期で、すぐ戻り、投げない。
+// 片づけが上限に当たったときの kill が、同期で、すぐ戻り、投げないことを確かめる。
 describe("kill", () => {
   // 起動前(proc が無い)は作れない: SDK は query() の中で同期で spawn を呼び、spawn が投げると start も投げる。
   // そのため、終了後だけを確かめる(起動前の分岐は stop と同じく SDK が起動の前に断ったときのため)。
@@ -497,7 +497,7 @@ describe("TestProcessStopKillsChildren", () => {
     await until(p.events()[Symbol.asyncIterator](), (ev) => timeline.isSession(ev.kind));
     const start = Date.now();
     await p.stop(5000);
-    // stdin を閉じてから claude が自分で終わり、残った子をグループごと止める(Go の 6 秒の上限と同じ)
+    // stdin を閉じてから claude が自分で終わり、残った子をグループごと止める(6 秒より前に終わる)
     expect(Date.now() - start).toBeLessThan(6000);
     expect(await waitFor(() => !alive(child), 5000)).toBe(true);
     await drain(p);
@@ -531,7 +531,7 @@ describe("TestProcessStopKillsJob", () => {
 describe("TestProcessExitEndsLeftoverChildren", () => {
   test.skipIf(!onWindows)("ProcessExitEndsLeftoverChildren", async () => {
     // claude は stdout を受け継いだ子を残して 0 で終わる。Job Object を使わないので、残った子は止めない
-    // (この計画の判断。Go は Job で止めていた)。ここでは、子が stdout を持ったままでも流れが閉じることを確かめる
+    // (この計画の判断)。ここでは、子が stdout を持ったままでも流れが閉じることを確かめる
     const { p, dir } = await startReal("exit");
     await drain(p, 10_000);
     await waitPid(path.join(dir, "child.pid"));

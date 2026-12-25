@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, type Mock, spyOn, test } from "bun:test";
 import { type BeforeQuitEvent, bindQuit, Shutdown, shutdownTimeoutMs } from "./shutdown";
 
-// Go に無いテスト: Go は Wails が ServiceShutdown と PostShutdown を順に呼び、終わるまで待った。
 // TS は Electrobun の before-quit を待てないので、片づけの順・一度だけ・上限と、止めてから改めて終える形を確かめる(Review Focus 3)。
 
 let warned: Mock<typeof console.warn>;

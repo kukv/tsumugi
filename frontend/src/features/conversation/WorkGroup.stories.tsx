@@ -77,7 +77,7 @@ export const 読めない入力: Story = {
   },
 };
 
-// tsumugi の ws の道具は、CLI の名前でなく Go が決めた利用者向けの名前(label)で出す。名前の幅は名前に合わせる
+// tsumugi の ws の道具は、CLI の名前でなくバックエンドが決めた利用者向けの名前(label)で出す。名前の幅は名前に合わせる
 export const ワークスペースの道具: Story = {
   decorators: [wrap],
   args: {

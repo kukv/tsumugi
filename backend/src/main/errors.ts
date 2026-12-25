@@ -1,4 +1,4 @@
-// サービスのメソッドが投げたエラーを画面に返す形にする(Go の internal/desktop/errors.go に当たる)。
+// サービスのメソッドが投げたエラーを画面に返す形にする。
 // エラーと code の対応はここ 1 か所に置く。
 import type * as settingsService from "../app/settings/service";
 import { FetchFailedError, NeedBaseError } from "../app/task/service";
@@ -10,7 +10,7 @@ import type { ApiErrorBody } from "../rpc/schema";
 const notFoundMessage = "見つかりません";
 const internalMessage = "予期しないエラーが起きました";
 
-// errorText はエラーの文(Go の err.Error())。Error でない値は String にし、それもできなければ型の名前にする。
+// errorText はエラーの文。Error でない値は String にし、それもできなければ型の名前にする。
 function errorText(e: unknown): string {
   try {
     return e instanceof Error ? e.message : String(e);
@@ -35,7 +35,7 @@ export function errorMarshaler(st: settingsService.Service): (e: unknown) => Pro
 }
 
 // marshalError はサービスのメソッドが投げたものを ApiErrorBody にする。roots はリポジトリの置き場所で、need_base の見出しに使う。
-// cause と AggregateError.errors をたどって種類を見る(Go の errors.As と errors.Is)。Error でない値も internal にし、投げない。
+// cause と AggregateError.errors をたどって種類を見る。Error でない値も internal にし、投げない。
 export function marshalError(e: unknown, roots: readonly fspath.Abs[]): ApiErrorBody {
   try {
     return classify(e, roots);

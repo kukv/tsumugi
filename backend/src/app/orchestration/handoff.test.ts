@@ -38,7 +38,7 @@ function soloTalk(): timeline.Event[] {
   ];
 }
 
-// 知らせの失敗はログに出るので、テストのあいだは console.error を黙らせて数える(Go の captureErrorLogs)。
+// 知らせの失敗はログに出るので、テストのあいだは console.error を黙らせて数える。
 let errLog: Mock<typeof console.error>;
 beforeEach(() => {
   errLog = spyOn(console, "error").mockImplementation(() => {});

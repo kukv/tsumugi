@@ -18,7 +18,7 @@ function tempDir(): string {
 }
 
 // 偽の claude は、テストを流している bun を shebang にしたスクリプト(sh を使わない)。
-// Windows は .exe しか起動しないので、Go と同じく飛ばす。
+// Windows は .exe しか起動しないので飛ばす。
 const onWindows = process.platform === "win32";
 
 // `--version` で out を書いて終わる偽の claude を作り、そのパスを返す。

@@ -1,6 +1,5 @@
-// タスク(1 つの作業のために集めたエージェント)の集約(Go の internal/domain/task に当たる)。
-// Go では同じ task パッケージの branch.go などにあるメソッドも、TS ではクラスが 1 つのファイルにしか書けないので、
-// Task のメソッドは 1 行で各ファイルの関数に渡し、本体は Go と同じ名前のファイルに置く。
+// タスク(1 つの作業のために集めたエージェント)の集約。
+// Task のメソッドは、クラスが 1 つのファイルにしか書けないので 1 行で各ファイルの関数に渡し、本体は branch.ts などに置く。
 import type * as agent from "../agent/agent";
 import * as branch from "../branch/branch";
 import { NotFoundError, quote, ValidationError, ConflictError } from "../errors";
@@ -18,7 +17,7 @@ import type { SpawnPlan } from "./spawn";
 import * as spawnImpl from "./spawn";
 import { type Title, zeroTitle } from "./title";
 
-// Go では同じ task パッケージなので、task.newName や task.planCheckouts のように呼べるようにする
+// task.newName や task.planCheckouts のように呼べるようにする
 export { type Checkout, type Pick, planCheckouts } from "./checkout";
 export { requireNoTasksIn } from "./close";
 export { Name, newName } from "./name";
@@ -83,7 +82,7 @@ export function isOrchestrated(m: Mode): boolean {
   return m === modeOrchestrated;
 }
 
-// Task の組み立てに使う値。省いたものは Go のゼロ値(ブランチと表示名は空の値、配列は空)。
+// Task の組み立てに使う値。省いたものは空(ブランチと表示名は空の値、配列は空)。
 export type TaskInit = {
   readonly id: ID;
   readonly workspace: workspace.Name;
@@ -110,7 +109,7 @@ export class Task {
   readonly dir: fspath.Abs;
   readonly mode: Mode;
   // オーケストレーター。ソロのタスクでは ok が false
-  // (Go はゼロ値の Agent。TS の agent.ID と agent.Name には空の値が無いので Maybe で持つ)。
+  // (agent.ID と agent.Name には空の値が無いので Maybe で持つ)。
   readonly orchestrator: Maybe<agent.Agent>;
   // エージェントだけを持つ(オーケストレーターは入れない)。
   readonly agents: readonly agent.Agent[];
@@ -130,7 +129,7 @@ export class Task {
     this.checkouts = init.checkouts ?? [];
   }
 
-  // changes のフィールドを差し替えたコピーを返す。元の Task は変えない(Go の値レシーバでフィールドを書き換えて返すのに当たる)。
+  // changes のフィールドを差し替えたコピーを返す。元の Task は変えない。
   with(changes: Partial<TaskInit>): Task {
     return new Task({
       id: this.id,
@@ -168,14 +167,14 @@ export class Task {
   }
 
   // オーケストレーターのいるタスクなら、そのオーケストレーターを返す。
-  // (Go は IsOrchestrated() のときに Orchestrator を使う。TS ではここで両方を確かめる)
-  // Go では小文字(パッケージの中だけ)。branch.ts などから使うので公開している。
+  // (オーケストレートされたタスクかと、オーケストレーターを持っているかを、ここで両方確かめる)
+  // branch.ts などから使うので公開している。
   orchestratorIfAny(): Maybe<agent.Agent> {
     return this.isOrchestrated() ? this.orchestrator : noOrchestrator;
   }
 
   // id がこのタスクのオーケストレーターかを返す。ソロのタスクには当たらない。
-  // Go では小文字(パッケージの中だけ)。branch.ts などから使うので公開している。
+  // branch.ts などから使うので公開している。
   isOrchestrator(id: agent.ID): boolean {
     const o = this.orchestratorIfAny();
     return o.ok && o.value.id.equals(id);
@@ -191,7 +190,7 @@ export class Task {
   }
 
   // agents の中の id の位置。無ければ -1。
-  // Go では小文字(パッケージの中だけ)。route.ts などから使うので公開している。
+  // route.ts などから使うので公開している。
   index(id: agent.ID): number {
     return this.agents.findIndex((a) => a.id.equals(id));
   }
@@ -239,7 +238,7 @@ export class Task {
   }
 
   // clean でない worktree を worktrees の順に返す。
-  // d は worktree のディレクトリごとの状況で、キーは fspath.Abs の toString()(Go の map[fspath.Abs]Dirtiness)。
+  // d は worktree のディレクトリごとの状況で、キーは fspath.Abs の toString()。
   blockers(d: ReadonlyMap<string, Dirtiness>): readonly Blocker[] {
     const blockers: Blocker[] = [];
     for (const w of this.worktrees()) {
@@ -261,7 +260,7 @@ export class Task {
     );
   }
 
-  // 以下、本体は Go と同じ名前のファイルにある。
+  // 以下、本体は各ファイル(branch.ts など)にある。
 
   // branch.ts
   resolveBranch(proposed: branch.Name): branch.Name {
@@ -287,11 +286,11 @@ export class Task {
   findCheckout(ref: string): Checkout {
     return checkoutImpl.findCheckout(this, ref);
   }
-  // Go では小文字(パッケージの中だけ)。promote.ts から使うので公開している。
+  // promote.ts から使うので公開している。
   currentCheckouts(): readonly Checkout[] {
     return checkoutImpl.currentCheckouts(this);
   }
-  // Go では小文字(パッケージの中だけ)。spawn.ts から使うので公開している。
+  // spawn.ts から使うので公開している。
   inUse(c: Checkout): boolean {
     return checkoutImpl.inUse(this, c);
   }
@@ -362,7 +361,7 @@ export function createOrchestrated(
   });
 }
 
-// worktree の未コミット・未 push の状況(git との間の生の値)。省いたものは Go のゼロ値。
+// worktree の未コミット・未 push の状況(git との間の生の値)。省いたものはゼロ値。
 export class Dirtiness {
   readonly uncommitted: readonly string[];
   readonly unpushed: number;
@@ -377,7 +376,7 @@ export class Dirtiness {
   }
 }
 
-// Map に無い worktree の状況(Go の map を引いて無いときのゼロ値)。
+// Map に無い worktree の状況(ゼロ値)。
 const zeroDirtiness = new Dirtiness({});
 
 // タスクを閉じる前に調べる作業場所。branch は誰も使っていないチェックアウトと、

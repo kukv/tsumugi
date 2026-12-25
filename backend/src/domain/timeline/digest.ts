@@ -1,4 +1,4 @@
-// 会話の要約(Go の internal/domain/timeline/digest.go に当たる)。長さはコードポイントで数える。
+// 会話の要約。長さはコードポイントで数える。
 import * as event from "./event";
 import { relayInput } from "./item";
 

@@ -1,18 +1,18 @@
-// エージェントに渡す道具 ws_msg・ws_ls・ws_spawn・ws_branch(Go の internal/mcp/server.go と internal/wsapi/server.go の handle に当たる)。
-// Go は別のプロセスの MCP サーバーからソケットでアプリを呼んでいた。TS はアプリの中の関数で、呼び出し元は閉包に持つ。
-// 名前・説明・入力の形は Go の server.go のまま、返す文と失敗の扱いは Go の handle のまま。
+// エージェントに渡す道具 ws_msg・ws_ls・ws_spawn・ws_branch。
+// 道具はアプリの中の関数で、呼び出し元は閉包に持つ。
+// 名前・説明・入力の形と、返す文と失敗の扱いは、前の版から引き継いだもの(tools.test.ts が文のまま確かめる)。
 import * as agent from "../../domain/agent/agent";
 import * as branch from "../../domain/branch/branch";
 import type { ToolResult, ToolSpec } from "../session/cli";
 import { isQueued } from "../session/errors";
 
-// Member は ws_ls に載せるエージェント 1 体と、その今の状態(Go の orchestration.Member)。
+// Member は ws_ls に載せるエージェント 1 体と、その今の状態。
 export type Member = {
   readonly agent: agent.Agent;
   readonly status: agent.Status;
 };
 
-// SpawnInput は ws_spawn の入力(Go の orchestration.SpawnInput)。
+// SpawnInput は ws_spawn の入力。
 export type SpawnInput = {
   readonly repo: string;
   // ゼロ値は「渡していない」。
@@ -20,7 +20,7 @@ export type SpawnInput = {
   readonly instruction: string;
 };
 
-// WsHandlers は ws_* の道具のユースケース(Go の wsapi.Handler)。段階 5 で orchestration のサービスが満たす。
+// WsHandlers は ws_* の道具のユースケース。段階 5 で orchestration のサービスが満たす。
 // caller は道具を呼んだエージェント(そのセッションを起動したエージェント)。役割は caller から app が引く。
 export interface WsHandlers {
   // message は caller から to にメッセージを届ける。記録して溜めただけなら QueuedError(か、それを cause に持つエラー)を投げる。
@@ -36,7 +36,7 @@ export interface WsHandlers {
 // queuedNote は、ws_msg が溜まっただけ(QueuedError)のときに返す文。受け付けたので送り直させない。
 const queuedNote = "受け付けました。相手を起動できなかったので溜めてあり、次に起動したときに届きます。送り直さないでください。";
 
-// membersText は ws_ls の結果と昇格の引き継ぎに載せる一覧の文(Go の orchestration.MembersText)。
+// membersText は ws_ls の結果と昇格の引き継ぎに載せる一覧の文。
 // 1 体 1 行で、エージェントがいなければそう書く。
 export function membersText(ms: readonly Member[]): string {
   if (ms.length === 0) {
@@ -54,7 +54,7 @@ function ok(text: string): ToolResult {
   return { text, isError: false };
 }
 
-// failure は理由をオーケストレーターやエージェントに見せる、道具のエラーにする(Go の wsapi の failure)。
+// failure は理由をオーケストレーターやエージェントに見せる、道具のエラーにする。
 function failure(e: unknown): ToolResult {
   return { text: e instanceof Error ? e.message : String(e), isError: true };
 }

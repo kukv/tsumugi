@@ -1,8 +1,8 @@
-// エージェントかオーケストレーターを起動するときの指定(Go の internal/desktop/spec.go に当たる)。
-// Go から変えたところ:
+// エージェントかオーケストレーターを起動するときの指定。
+// 前の版から変えたところ:
 // - 環境変数の WS_* と TSUMUGI_BIN は渡さない。道具とガードはアプリの中で動く。
 // - 許可リストに ws の道具の名前を入れない。tools を渡されたアダプターが mcp__tsumugi__* を足す。
-// - Go の GuardProbe の代わりに、エージェントには guard(担当の worktree とタスクのディレクトリ)を渡す。
+// - エージェントには guard(担当の worktree とタスクのディレクトリ)を渡す。
 import { type WsHandlers, wsTools } from "../app/orchestration/tools";
 import type { StartOptions } from "../app/session/cli";
 import * as agent from "../domain/agent/agent";

@@ -1,4 +1,4 @@
-// タスクのサービスが使う git と gh の境界(Go の internal/app/task/git.go に当たる)。
+// タスクのサービスが使う git と gh の境界。
 import type * as branch from "../../domain/branch/branch";
 import type * as fspath from "../../domain/fspath/fspath";
 import type * as task from "../../domain/task/task";

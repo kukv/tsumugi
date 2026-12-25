@@ -1,12 +1,12 @@
-// 保存した JSON を行の型(xxxRow)に読む補助。Go の json.Unmarshal で構造体に読むのに合わせる:
+// 保存した JSON を行の型(xxxRow)に読む補助。前の版から引き継いだ読み方に合わせる:
 // 無い項目と null はゼロ値、型の違う項目は失敗、知らない項目は無視、項目の名前は大文字と小文字を区別しない(後に書いたものが勝つ)。
-// (Go に当たるファイルは無い。encoding/json の振る舞いを写したもの)
+// (前の版の Go の encoding/json の振る舞いを写したもの。エラーの文もそれに合わせる)
 import { quote } from "../../domain/errors";
 import { equalFold } from "../../domain/strings";
 
 export type JsonObject = Readonly<Record<string, unknown>>;
 
-// Go の json のエラーの文に出す、JSON の値の種類。
+// json のエラーの文に出す、JSON の値の種類。
 function jsonType(v: unknown): string {
   if (Array.isArray(v)) return "array";
   if (typeof v === "boolean") return "bool";
@@ -29,7 +29,7 @@ export function object(v: unknown, where: string): JsonObject {
   return v as JsonObject;
 }
 
-// name の項目の値を返す。Go と同じく大文字と小文字を区別せずに探し、いくつもあれば後のものを使う。
+// name の項目の値を返す。大文字と小文字を区別せずに探し、いくつもあれば後のものを使う。
 export function field(o: JsonObject, name: string): unknown {
   let found: unknown;
   for (const key of Object.keys(o)) {
@@ -78,15 +78,15 @@ export function stringList(o: JsonObject, name: string, where: string): string[]
   });
 }
 
-// Go の time.Time の JSON(RFC 3339)。秒の小数は何桁でもよく、Date に入るミリ秒までを使う。
+// 時刻の JSON(RFC 3339)。秒の小数は何桁でもよく、Date に入るミリ秒までを使う。
 const rfc3339 = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?(?:Z|([+-])(\d{2}):(\d{2}))$/;
 
-// Go の time.Time のゼロ値(0001-01-01T00:00:00Z)。
+// 時刻のゼロ値(0001-01-01T00:00:00Z)。
 export function zeroTime(): Date {
   return new Date("0001-01-01T00:00:00Z");
 }
 
-// RFC 3339 の時刻を読む。Go の time.Parse と同じく、月・日・時・分・秒が範囲の外なら投げる。
+// RFC 3339 の時刻を読む。月・日・時・分・秒が範囲の外なら投げる。
 export function parseTime(s: string): Date {
   const m = rfc3339.exec(s);
   if (m === null) throw new Error(`parsing time ${quote(s)} as "2006-01-02T15:04:05Z07:00"`);
@@ -134,7 +134,7 @@ export function time(o: JsonObject, name: string, where: string): Date {
   return parseTime(v);
 }
 
-// Go の json.Marshal(time.Time) と同じ形(RFC 3339、UTC、秒の小数は末尾の 0 を落とし、0 なら書かない)にする。
+// RFC 3339、UTC、秒の小数は末尾の 0 を落とし、0 なら書かない形にする。
 export function formatTime(t: Date): string {
   const iso = t.toISOString(); // 2026-12-20T01:02:03.450Z
   const [head, frac] = iso.slice(0, -1).split(".") as [string, string | undefined];

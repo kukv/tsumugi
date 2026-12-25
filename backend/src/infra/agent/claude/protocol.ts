@@ -1,6 +1,6 @@
-// Agent SDK のメッセージと許可確認を、時系列の記録に写す(Go の internal/infra/claude/protocol.go の ParseLine と ParseInitialize に当たる)。
+// Agent SDK のメッセージと許可確認を、時系列の記録に写す。
 // 行の読み書きと initialize は SDK がするので、ここは SDK が読んだ object から記録を作る純粋な関数だけを置く。
-// SDK の型は信じきらず、項目ごとに型を確かめて読む。型が違う・無い項目は読み飛ばし、投げない(Go の ParseLine と同じ)。
+// SDK の型は信じきらず、項目ごとに型を確かめて読む。型が違う・無い項目は読み飛ばし、投げない。
 import type { SDKMessage, SlashCommand } from "@anthropic-ai/claude-agent-sdk";
 import * as command from "../../../domain/command/command";
 import * as timeline from "../../../domain/timeline/timeline";
@@ -15,7 +15,7 @@ function asObject(v: unknown): Obj | undefined {
   return typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Obj) : undefined;
 }
 
-// 文字列でなければ空(Go の json.Unmarshal が型の違う項目を飛ばしてゼロ値のままにするのと同じ)。
+// 文字列でなければ空。
 function str(v: unknown): string {
   return typeof v === "string" ? v : "";
 }
@@ -36,7 +36,7 @@ export function eventsOf(msg: SDKMessage): timeline.Event[] {
   if (m === undefined) return [];
   const type = m["type"];
   const subtype = m["subtype"] ?? "";
-  // Go の head と同じく、種類を決める 2 つの項目が文字列でなければ読まない
+  // 種類を決める 2 つの項目が文字列でなければ読まない
   if (typeof type !== "string" || typeof subtype !== "string") return [];
   const at = new Date();
   switch (type) {
@@ -113,9 +113,9 @@ function resultText(content: unknown): string {
   return out;
 }
 
-// permissionRequest は canUseTool の呼び出しを許可確認の記録にする(Go の control_request の can_use_tool の行)。
+// permissionRequest は canUseTool の呼び出しを許可確認の記録にする。
 // AskUserQuestion もこれで届く。入力は質問の形のまま(答えの組み立ては domain が行う)。
-// 引数の 3 つめは canUseTool の options をそのまま渡せる。記録に使うのは requestId だけ(Go と同じく toolUseID は記録に入れない)。
+// 引数の 3 つめは canUseTool の options をそのまま渡せる。記録に使うのは requestId だけ(toolUseID は記録に入れない)。
 export function permissionRequest(
   toolName: string,
   input: unknown,
@@ -124,8 +124,7 @@ export function permissionRequest(
   return new timeline.Event({ kind: timeline.kindPermission, at: new Date(), requestID: options.requestId, toolName, input });
 }
 
-// permissionExpired は CLI が確認を取り下げた(canUseTool の signal が abort された)ことを、無効になった確認の結果にする
-// (Go の control_cancel_request の行)。
+// permissionExpired は CLI が確認を取り下げた(canUseTool の signal が abort された)ことを、無効になった確認の結果にする。
 export function permissionExpired(requestId: string): timeline.Event {
   return new timeline.Event({
     kind: timeline.kindPermissionResolved,
@@ -135,7 +134,7 @@ export function permissionExpired(requestId: string): timeline.Event {
   });
 }
 
-// commandsOf は SDK が知らせるコマンドの一覧(supportedCommands など)を、入力欄の候補にする(Go の ParseInitialize)。
+// commandsOf は SDK が知らせるコマンドの一覧(supportedCommands など)を、入力欄の候補にする。
 // 名前が空か文字列でない項目は捨てる。説明の末尾に付く出どころ(" (user)" など)は、CLI の object に
 // descriptionEnding があれば落とす(SDK の型には無いが、SDK は CLI の返事をそのまま渡す)。
 export function commandsOf(cmds: readonly SlashCommand[]): command.Command[] {

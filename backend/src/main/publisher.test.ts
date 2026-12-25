@@ -17,7 +17,7 @@ function connected(): { p: Publisher; sent: Sent[] } {
   return { p, sent };
 }
 
-// Go の TestPublisher のうち、写し方と順番を訳す。送るのは同期で待たないので、Emit が詰まる場合と Close は訳さない
+// 写し方と順番を確かめる。送るのは同期で待たないので、送りが詰まる場合と閉じる場合は無い
 describe("TestPublisher", () => {
   test("Publisher", () => {
     const id = agent.parseID("0193f3a0-0000-7000-8000-000000000002");

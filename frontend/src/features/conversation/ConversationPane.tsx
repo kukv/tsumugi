@@ -58,7 +58,7 @@ function clock(at: string): string {
   return Number.isNaN(d.getTime()) ? "" : d.toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit" });
 }
 
-// Go が組んだ項目をそのまま上から並べる。1 文字書くたびに会話の全体(Markdown)を描き直さないよう memo にする
+// バックエンドが組んだ項目をそのまま上から並べる。1 文字書くたびに会話の全体(Markdown)を描き直さないよう memo にする
 const Timeline = memo(function Timeline({ agent, ...focus }: { agent: AgentView } & FocusRequest) {
   const timeline = useTimeline(agent.id);
   const focusTarget = useRef<HTMLDivElement>(null);
@@ -230,10 +230,10 @@ function TimelineItem({ agent, item, focusRef }: { agent: AgentView; item: ItemV
           to={to}
           initial={author.charAt(0).toUpperCase()}
           tone={tone}
-          // 左右は Go が決める(会話の持ち主へ送った側の発言が右)
+          // 左右はバックエンドが決める(会話の持ち主へ送った側の発言が右)
           side={item.outgoing ? "right" : "left"}
           time={clock(item.at)}
-          // ws_msg で送れなかった理由(Go が決める。送れたか、結果がまだなら空)
+          // ws_msg で送れなかった理由(バックエンドが決める。送れたか、結果がまだなら空)
           failure={item.failure || undefined}
         >
           {/* あなたの発言は書いたまま。エージェントとオーケストレーターの文は Markdown で書かれるので描く */}

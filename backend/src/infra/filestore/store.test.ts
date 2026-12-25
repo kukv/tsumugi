@@ -212,7 +212,7 @@ describe("Review Focus", () => {
     expect(await open(abs(dir)).commands().last()).toEqual(kept);
   });
 
-  // async のメソッドは await のところで入れ替わる。同時に保存しても、どの更新も失わない(Go の mutex に当たる)。
+  // async のメソッドは await のところで入れ替わる。同時に保存しても、どの更新も失わない。
   test("同時に保存しても、どの更新も失わない", async () => {
     const dir = abs(tempDir());
     const s = open(dir);
@@ -279,8 +279,8 @@ describe("Review Focus", () => {
     expect(warning).toStartWith("保存していた状態を読めなかったため、");
   });
 
-  // Go は空のスライスを null と書くが、TS は [] と書く。どちらも同じに読める。
-  test("書く形と、Go の null の配列を読むこと", async () => {
+  // 空の配列は [] と書く。null と書かれた配列も [] と同じに読める。
+  test("書く形と、null の配列を読むこと", async () => {
     const dir = tempDir();
     const p = path.join(dir, "state.json");
     await open(abs(dir)).workspaces().markImported();

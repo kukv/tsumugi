@@ -69,7 +69,7 @@ describe("TestLostSessionWhileShuttingDownKeepsQueue", () => {
     e.cli.last().emit(new timeline.Event({ kind: timeline.kindSessionLost, at: now }));
     await e.m.stopAll();
     await waitFor(e, "queued", async () => (await queued(e)).length === 2);
-    // Go は 20 ミリ秒待って起動が増えないのを見る。ここでは始め直しの知らせが記録されるのを待ち、
+    // 始め直しの知らせが記録されるのを待ち、
     // 残りの仕事(閉じている途中なので起動しない)を流し切ってから見る
     await e.rec.waitFor(
       (ev) => ev.type === "AgentEventAppended" && ev.event.text === timeline.sessionRestarted,

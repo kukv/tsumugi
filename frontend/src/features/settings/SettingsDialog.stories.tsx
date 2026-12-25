@@ -22,7 +22,7 @@ export const 読み込み中: Story = { decorators: [withApi({ settings: pending
 
 export const 読み込み失敗: Story = { decorators: [withApi({ settings: failing })] };
 
-// 置き場所を外して「保存」を押すと、Go の検証の文が欄の下に出る
+// 置き場所を外して「保存」を押すと、バックエンドの検証の文が欄の下に出る
 export const 保存できない: Story = {
   decorators: [
     withApi({

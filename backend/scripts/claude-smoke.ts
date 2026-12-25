@@ -146,7 +146,7 @@ async function main(): Promise<void> {
     pluginDir: fspath.newAbs(pluginDir),
     env,
     permissionMode: "",
-    // tsumugi の道具の許可(mcp__tsumugi__*)は、道具を渡すとアダプターが足す(Go の internal/desktop/spec.go と同じ結果)
+    // tsumugi の道具の許可(mcp__tsumugi__*)は、道具を渡すとアダプターが足す
     allowedTools: [],
     disallowedTools: [],
     guard: { ok: true, value: { worktree: fspath.newAbs(wt), taskDir: fspath.newAbs(taskDir) } },

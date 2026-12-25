@@ -1,6 +1,5 @@
-// パスの書き方(Go の internal/domain/guard/pathstyle.go に当たる)。
-// node:path は使わない。動いている OS に関わらず、Windows と Unix の両方の書き方を文字列の処理だけで扱う
-// (Go も path/filepath ではなく、OS に依らない path と strings で書いている)。
+// パスの書き方。
+// node:path は使わない。動いている OS に関わらず、Windows と Unix の両方の書き方を文字列の処理だけで扱う。
 import { equalFold, toLower } from "../strings";
 
 // パスの書き方。動いている OS ではなく、worktree のパスの形で決める(Mac 上のテストで Windows の書き方を確かめるため)。
