@@ -360,9 +360,9 @@ Claude Code は Claude Agent SDK で動かす（`backend/src/infra/agent/claude/
   - `windows` の job: zip を `tsumugi-<版>-windows-x64.zip` として置き、その sha256 を出す。
   - リリースは先に来た job が作り、もう片方は足す。流し直しても同じ結果になる。
   - `bucket` の job: リリースから zip を落として sha256 を測り、`windows` の job の値と比べる。合えば定義を書き換える PR を出す。定義ができるのは、最初の PR をマージしたあと。
-  - 前提: リポジトリの設定「Allow GitHub Actions to create and approve pull requests」を有効にする。
+  - ブランチ・定義・PR は Scoop 用の GitHub App のトークンで作る。App が作った PR なので、CI と security の workflow が流れる。
+  - 前提: App にこのリポジトリの Contents と Pull requests の読み書きを許して入れ、Client ID を変数 `SCOOP_APP_CLIENT_ID` に、秘密鍵を secret `SCOOP_APP_PRIVATE_KEY` に置く。
   - 前提: リポジトリの immutable releases は無効にしておく(あとの job が、公開済みのリリースにファイルを足すため)。
-  - `GITHUB_TOKEN` で作った PR では CI が自動で流れない。必須のチェックがあるなら、閉じて開き直すか手で流してからマージする。
 
 ## 7. 試作で確認したこと（Claude Code 2.1.353、2026-12-20）
 
