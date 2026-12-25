@@ -52,7 +52,7 @@ describe("quote", () => {
   }
 });
 
-// 束ねたエラー(AggregateError)の中も見る(ts-app の「エラー」)。
+// 束ねたエラー(AggregateError)の中も見る(error-handling の「エラーの種類」)。
 describe("findError", () => {
   // app の NeedBaseError と同じく、ConflictError の子で値を持つエラー
   class NeedBase extends ConflictError {

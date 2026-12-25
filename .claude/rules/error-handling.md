@@ -69,4 +69,4 @@ paths:
 
 ## 関連
 
-- [ts-domain](ts-domain.md) / [ts-app](ts-app.md) / [ts-infra](ts-infra.md) / [ts-main](ts-main.md) / [rpc-api](rpc-api.md) / [web-architecture](web-architecture.md)
+- [ts-domain](ts-domain.md) / [backend-architecture](backend-architecture.md) / [rpc-api](rpc-api.md) / [web-architecture](web-architecture.md)

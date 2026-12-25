@@ -53,5 +53,5 @@ paths:
 
 ## 関連
 
-- [error-handling](error-handling.md) / [ts-main](ts-main.md) / [web-architecture](web-architecture.md)
+- [error-handling](error-handling.md) / [backend-architecture](backend-architecture.md) / [web-architecture](web-architecture.md)
 - [docs/design.md](../../docs/design.md)

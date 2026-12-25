@@ -50,6 +50,8 @@ type Request = {
 // プロセスの記録を読む仕事(pump)とコマンドの一覧を待つ仕事(watchCommands)は mu だけを取り、op は取らない。
 // op を持ったまま停止を待っても詰まらないようにするため。
 // 取る順は op → mu(op.run の中で mu.run を待ってよく、逆は書かない)。
+// mu には待つ区間がある(記録の保存)ので、待たない区間でも、状態を書くものと状態を見て次にすることを決めるもの
+// (advance・isRetired・waiting・retire・reinstate)は mu.run を通す。同期で書くと、待っている区間の途中に入り込む。
 export class Entry {
   readonly op = new Serial();
   readonly mu = new Serial();
@@ -576,6 +578,7 @@ export class Manager {
     return { t, a: t.agent(id) };
   }
 
+  // record は e.mu を取って recordLocked を呼ぶ。op を持って呼ぶ(send・deliver・enqueue と、recover.ts の restartLost)。
   private record(id: agent.ID, e: Entry, ev: timeline.Event, signal?: AbortSignal): Promise<void> {
     return e.mu.run(() => this.recordLocked(id, ev, signal));
   }

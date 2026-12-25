@@ -69,5 +69,5 @@ paths:
 
 ## 関連
 
-- [error-handling](error-handling.md) / [testing](testing.md) / [ts-infra](ts-infra.md)
+- [error-handling](error-handling.md) / [testing](testing.md) / [backend-architecture](backend-architecture.md)
 - [docs/design.md](../../docs/design.md)
