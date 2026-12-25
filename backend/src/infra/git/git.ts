@@ -184,14 +184,6 @@ export class Git implements apptask.Git, appoutcome.Git {
   changes(worktree: fspath.Abs, b: branch.Name, base: branch.Name, signal?: AbortSignal): Promise<outcome.Changes> {
     return outcomeImpl.changes(worktree, b, base, signal);
   }
-
-  commitSubjects(worktree: fspath.Abs, b: branch.Name, base: branch.Name, signal?: AbortSignal): Promise<string[]> {
-    return outcomeImpl.commitSubjects(worktree, b, base, signal);
-  }
-
-  push(worktree: fspath.Abs, b: branch.Name, signal?: AbortSignal): Promise<void> {
-    return outcomeImpl.push(worktree, b, signal);
-  }
 }
 
 async function ghDefaultBranch(dir: fspath.Abs, signal?: AbortSignal): Promise<string> {
@@ -254,7 +246,7 @@ export async function runEnv(
 
 // execGit は git を実行して、標準出力、標準エラー、終了コードをそのまま返す。
 // 子が出力を持ったまま残っても、proc の run が 2 秒で待つのをやめて成功として返す。
-export function execGit(
+function execGit(
   env: Readonly<Record<string, string>>,
   args: readonly string[],
   signal?: AbortSignal,

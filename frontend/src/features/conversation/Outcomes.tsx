@@ -68,7 +68,7 @@ function OutcomeRow({ agent }: { agent: AgentView }) {
   const createKey = ["create-pull-request", agent.id];
   const create = useMutation({
     mutationKey: createKey,
-    mutationFn: () => api.createPullRequest(agent.id),
+    mutationFn: () => api.requestPullRequest(agent.id),
     // 欄を離れても、次に押すまで結果を残す
     gcTime: Infinity,
     // 取り直しが終わるまで押せないままにする(await させる)

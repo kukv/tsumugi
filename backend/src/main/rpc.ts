@@ -60,7 +60,7 @@ export function handlers(
     answerQuestion: wrap((p) => s.answerQuestion(p.agentId, p.requestId, p.answers)),
     changes: wrap((p) => s.changes(p.agentId)),
     pullRequest: wrap((p) => s.pullRequest(p.agentId)),
-    createPullRequest: wrap((p) => s.createPullRequest(p.agentId)),
+    requestPullRequest: wrap((p) => s.requestPullRequest(p.agentId)),
     renameTask: wrap((p) => s.renameTask(p.taskId, p.title)),
     checkClose: wrap((p) => s.checkClose(p.taskId)),
     closeTask: wrap((p) => s.closeTask(p.taskId)),

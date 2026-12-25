@@ -51,7 +51,7 @@ export function createElectrobunApi(request: Request): Api {
     answerQuestion: (agentId, requestId, answers) => call(request, "answerQuestion", { agentId, requestId, answers }),
     changes: (agentId) => call(request, "changes", { agentId }),
     pullRequest: (agentId) => call(request, "pullRequest", { agentId }),
-    createPullRequest: (agentId) => call(request, "createPullRequest", { agentId }),
+    requestPullRequest: (agentId) => call(request, "requestPullRequest", { agentId }),
     renameTask: (taskId, title) => call(request, "renameTask", { taskId, title }),
     checkClose: (taskId) => list(call(request, "checkClose", { taskId }), blocker),
     closeTask: (taskId) => call(request, "closeTask", { taskId }),

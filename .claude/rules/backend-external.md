@@ -17,9 +17,9 @@ paths:
 ### git と gh
 
 - 本体の checkout を書き換えない。読むほかにしてよいのは `fetch`・`worktree add`/`worktree remove`・`branch -D` と、worktree のフォルダがもう無いときだけの `worktree prune`。
-- エージェントの worktree では、読むほかに、`ws_branch`/`ws_spawn` の `switch -c`(保存に失敗したら戻す)と、「PR を作る」のときだけの `push --no-follow-tags -u origin <branch>`。force は使わない。
+- エージェントの worktree では、読むほかに、`ws_branch`/`ws_spawn` の `switch -c`(保存に失敗したら戻す)だけ。push はアプリがせず、エージェントに任せる。
 - 未コミットの変更は `git --no-optional-locks status` で見る。
-- GitHub に書くのは、その push と `gh pr create` だけ。ほかの `gh` は読むだけ。
+- `gh` は読むだけ。PR はエージェントが作る。
 
 ### 外のコマンド
 

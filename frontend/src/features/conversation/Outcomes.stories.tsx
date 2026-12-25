@@ -98,7 +98,7 @@ export const PR作成の失敗: Story = {
   args: { agents: [sampleAgent] },
   decorators: [
     withApi({
-      createPullRequest: async () => {
+      requestPullRequest: async () => {
         throw new ApiError(
           "conflict",
           [

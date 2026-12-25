@@ -228,7 +228,7 @@ test("『PR を作る』は 1 回だけ呼び、終わったら PR に替わる"
   const user = userEvent.setup();
   let finish = () => {};
   let created = false;
-  const createPullRequest = vi.fn<(agentId: string) => Promise<void>>(
+  const requestPullRequest = vi.fn<(agentId: string) => Promise<void>>(
     () =>
       new Promise<void>((resolve) => {
         finish = () => {
@@ -241,7 +241,7 @@ test("『PR を作る』は 1 回だけ呼び、終わったら PR に替わる"
   let answer: (pr: PullRequestView) => void = () => {};
   const pullRequest = () =>
     created ? new Promise<PullRequestView>((resolve) => (answer = resolve)) : Promise.resolve(sampleNoPullRequest);
-  renderWithApi(<Outcomes agents={[sampleAgent]} />, { api: fakeApi({ createPullRequest, pullRequest }) });
+  renderWithApi(<Outcomes agents={[sampleAgent]} />, { api: fakeApi({ requestPullRequest, pullRequest }) });
 
   const button = await screen.findByRole("button", { name: "warden-tf の PR を作る" });
   await user.click(button);
@@ -252,7 +252,7 @@ test("『PR を作る』は 1 回だけ呼び、終わったら PR に替わる"
   // PR を取り直しているあいだも押せない
   await user.click(button);
   expect(button).toHaveProperty("disabled", true);
-  expect(createPullRequest.mock.calls).toEqual([[sampleAgent.id]]);
+  expect(requestPullRequest.mock.calls).toEqual([[sampleAgent.id]]);
 
   await act(async () => answer({ ...samplePullRequest, number: 43 }));
   expect(await screen.findByRole("button", { name: /^#43/ })).toBeTruthy();
@@ -266,7 +266,7 @@ const findPushMessage = () => screen.findByText(pushMessage, { normalizer: (text
 
 test("失敗したら理由を行に出して取り直し、次に押したら消す", async () => {
   const user = userEvent.setup();
-  const createPullRequest = vi
+  const requestPullRequest = vi
     .fn<() => Promise<void>>()
     .mockRejectedValueOnce(new ApiError("conflict", pushMessage))
     .mockImplementationOnce(pending);
@@ -277,7 +277,7 @@ test("失敗したら理由を行に出して取り直し、次に押したら�
       <NoticeProbe />
       <Outcomes agents={[sampleAgent, { ...sampleAgent, id: "other", name: "other" }]} />
     </>,
-    { api: fakeApi({ createPullRequest, changes, pullRequest }) },
+    { api: fakeApi({ requestPullRequest, changes, pullRequest }) },
   );
   const button = await screen.findByRole("button", { name: "warden-tf の PR を作る" });
   changes.mockClear();
@@ -303,12 +303,12 @@ test("失敗したら理由を行に出して取り直し、次に押したら�
 test("失敗の理由は、PR が見つかったら消す", async () => {
   const user = userEvent.setup();
   let found = false;
-  const createPullRequest = async () => {
+  const requestPullRequest = async () => {
     throw new ApiError("conflict", "PR #7 がもうあります");
   };
   const pullRequest = async () => (found ? { ...samplePullRequest, number: 7 } : sampleNoPullRequest);
   const { queryClient } = renderWithApi(<Outcomes agents={[sampleAgent]} />, {
-    api: fakeApi({ createPullRequest, pullRequest }),
+    api: fakeApi({ requestPullRequest, pullRequest }),
   });
   await user.click(await screen.findByRole("button", { name: "warden-tf の PR を作る" }));
   expect(await screen.findByText("PR #7 がもうあります")).toBeTruthy();
@@ -324,7 +324,7 @@ test("失敗の理由は、PR が見つかったら消す", async () => {
 test("欄を離れているあいだに失敗しても、戻れば理由が出る", async () => {
   const user = userEvent.setup();
   let fail = () => {};
-  const createPullRequest = () =>
+  const requestPullRequest = () =>
     new Promise<void>((_, reject) => (fail = () => reject(new ApiError("conflict", pushMessage))));
   function Panel() {
     const [open, setOpen] = useState(true);
@@ -335,7 +335,7 @@ test("欄を離れているあいだに失敗しても、戻れば理由が出�
       </>
     );
   }
-  renderWithApi(<Panel />, { api: fakeApi({ createPullRequest }) });
+  renderWithApi(<Panel />, { api: fakeApi({ requestPullRequest }) });
   const toggle = screen.getByRole("button", { name: "欄の開閉" });
   await user.click(await screen.findByRole("button", { name: "warden-tf の PR を作る" }));
 

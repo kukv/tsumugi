@@ -246,7 +246,7 @@ export class Service {
     this.d.attention.setViewing(id, true);
   }
 
-  // changes / pullRequest / createPullRequest は成果欄のメソッド。
+  // changes / pullRequest / requestPullRequest は成果欄のメソッド。
   // どれも、オーケストレーターの ID か、まだブランチの無いエージェントの ID なら ConflictError。
 
   // changes はエージェントのブランチの、origin/<base> からのコミット済みの差分の量と、未コミットのファイルの数を返す(fetch はしない)。
@@ -264,13 +264,11 @@ export class Service {
     return pullRequestView(pr, presence);
   }
 
-  // createPullRequest はエージェントのブランチを push して PR を作る。
-  // 進んだコミットが無い、PR がもうある(マージ済みと閉じたものも含む)、GitHub のリポジトリでない、のどれかなら push せずに ConflictError。
-  // 確かめたあとにコミットが消えたときも ConflictError だが、ブランチは push 済みのまま残る。
-  // イベントは出さないので、画面が取り直す。
-  async createPullRequest(agentId: string): Promise<void> {
+  // requestPullRequest はエージェントに PR を作るよう頼む(送り手はアプリ)。PR はエージェントが作る。
+  // 進んだコミットが無い、PR がもうある(マージ済みと閉じたものも含む)、GitHub のリポジトリでない、のどれかなら頼まずに ConflictError。
+  async requestPullRequest(agentId: string): Promise<void> {
     const id = agent.parseID(agentId);
-    await this.d.outcomes.createPullRequest(id);
+    await this.d.outcomes.requestPullRequest(id);
   }
 
   // checkClose はタスクを閉じるのを妨げる worktree(未コミット・未 push があるもの)を返す。

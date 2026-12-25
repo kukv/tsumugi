@@ -1,4 +1,4 @@
-// gh コマンドで PR と CI の状況を調べ、PR を作る infra。
+// gh コマンドで PR と CI の状況を調べる infra。
 import type * as appoutcome from "../../app/outcome/service";
 import type * as branch from "../../domain/branch/branch";
 import { ConflictError, quote } from "../../domain/errors";
@@ -59,35 +59,6 @@ export class GitHub implements appoutcome.GitHub {
       }
     }
     return prs;
-  }
-
-  // createPullRequest は push 済みの head から base への PR を作る。
-  async createPullRequest(
-    r: outcome.Remote,
-    head: branch.Name,
-    base: branch.Name,
-    title: string,
-    body: string,
-    signal?: AbortSignal,
-  ): Promise<void> {
-    // --head があると、gh は push も fork もせず、聞いてもこない。
-    await this.run(
-      [
-        "pr",
-        "create",
-        "-R",
-        r.slug(),
-        "--head",
-        head.toString(),
-        "--base",
-        base.toString(),
-        "--title",
-        title,
-        "--body",
-        body,
-      ],
-      signal,
-    );
   }
 
   // 本体は remote.ts にある。

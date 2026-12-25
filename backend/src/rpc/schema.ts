@@ -60,7 +60,7 @@ export type TsumugiRPC = {
       answerQuestion: Request<{ agentId: string; requestId: string; answers: AnswerInput[] }, void>;
       changes: Request<{ agentId: string }, ChangesView>;
       pullRequest: Request<{ agentId: string }, PullRequestView>;
-      createPullRequest: Request<{ agentId: string }, void>;
+      requestPullRequest: Request<{ agentId: string }, void>;
       renameTask: Request<{ taskId: string; title: string }, void>;
       checkClose: Request<{ taskId: string }, BlockerView[]>;
       closeTask: Request<{ taskId: string }, void>;

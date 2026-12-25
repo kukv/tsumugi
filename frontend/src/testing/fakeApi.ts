@@ -49,7 +49,7 @@ export function fakeApi(overrides: Partial<Api> = {}): Api {
     answerQuestion: async () => {},
     changes: async () => sampleChanges,
     pullRequest: async (agentId) => (agentId === sampleTeamAgent.id ? samplePullRequest : sampleNoPullRequest),
-    createPullRequest: async () => {},
+    requestPullRequest: async () => {},
     renameTask: async () => {},
     checkClose: async () => [],
     closeTask: async () => {},

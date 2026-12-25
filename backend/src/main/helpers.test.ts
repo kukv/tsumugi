@@ -158,6 +158,8 @@ export function newEnv(
       tasks,
       git: new outcometest.Git({ log: outlog }),
       gitHub: new outcometest.GitHub({ log: outlog, origin: outcome.newRemote("github.com", "kukv", "tsumugi", true) }),
+      sessions,
+      now: () => new Date(),
     }),
     attention: new Watcher({
       tasks,

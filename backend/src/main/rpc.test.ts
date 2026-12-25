@@ -38,7 +38,7 @@ const requestKeys = {
   answerQuestion: true,
   changes: true,
   pullRequest: true,
-  createPullRequest: true,
+  requestPullRequest: true,
   renameTask: true,
   checkClose: true,
   closeTask: true,

@@ -93,8 +93,8 @@ export interface Api {
   changes(agentId: string): Promise<ChangesView>;
   // エージェントのブランチの PR。無ければ exists が false
   pullRequest(agentId: string): Promise<PullRequestView>;
-  // push して PR を作る。イベントは来ないので、終わったら changes と pullRequest を取り直す
-  createPullRequest(agentId: string): Promise<void>;
+  // エージェントに PR を作るよう頼む(PR はエージェントが作る)。イベントは来ないので、終わったら changes と pullRequest を取り直す
+  requestPullRequest(agentId: string): Promise<void>;
   // タスクの表示名を変える。空にすると作ったときのタスク名の表示に戻る
   renameTask(taskId: string, title: string): Promise<void>;
   checkClose(taskId: string): Promise<BlockerView[]>;

@@ -175,33 +175,6 @@ describe("TestPullRequestsUsesSlug", () => {
   });
 });
 
-describe("TestCreatePullRequest", () => {
-  test("CreatePullRequest", async () => {
-    const args: { value?: readonly string[] } = {};
-    await fake("https://github.com/example/app/pull/13\n", args).createPullRequest(
-      appRepo(),
-      name("fix-login"),
-      name("main"),
-      "fix: 直す",
-      "",
-    );
-    expect(args.value).toEqual([
-      "pr",
-      "create",
-      "-R",
-      "github.com/example/app",
-      "--head",
-      "fix-login",
-      "--base",
-      "main",
-      "--title",
-      "fix: 直す",
-      "--body",
-      "",
-    ]);
-  });
-});
-
 // fakeGh は PATH を、script を中身にした偽の gh だけがある場所にする。sh のスクリプトで偽のコマンドを作るため、Windows では飛ばす。
 function fakeGh(script: string): void {
   const dir = tempDir();
@@ -225,9 +198,7 @@ describe("TestRunReportsStderr", () => {
 describe("TestRunReportsTimeout", () => {
   unix("RunReportsTimeout", async () => {
     fakeGh("exec /bin/sleep 10");
-    const e = await rejection(
-      new GitHub().createPullRequest(appRepo(), name("fix-login"), name("main"), "t", "", AbortSignal.timeout(200)),
-    );
+    const e = await rejection(new GitHub().pullRequests(appRepo(), name("fix-login"), AbortSignal.timeout(200)));
     expect(e).toBeInstanceOf(ConflictError);
     expect((e as Error).message).toContain("タイムアウト");
   });

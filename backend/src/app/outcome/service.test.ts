@@ -5,10 +5,12 @@ import { ConflictError, NotFoundError } from "../../domain/errors";
 import * as outcome from "../../domain/outcome/outcome";
 import * as repo from "../../domain/repo/repo";
 import * as task from "../../domain/task/task";
+import * as timeline from "../../domain/timeline/timeline";
 import * as workspace from "../../domain/workspace/workspace";
 import * as fspathtest from "../../fspathtest/fspathtest";
 import * as outcometest from "./outcometest/fake";
-import { Service, type Tasks } from "./service";
+import { QueuedError } from "../session/errors";
+import { type Sessions, Service, type Tasks } from "./service";
 
 const hour = 60 * 60 * 1000;
 
@@ -27,11 +29,25 @@ class FakeTasks implements Tasks {
   }
 }
 
+// Sessions のフェイク。届けたものを残し、err があれば記録したあとで投げる。
+class FakeSessions implements Sessions {
+  readonly delivered: { id: agent.ID; ev: timeline.Event }[] = [];
+  err: unknown;
+
+  async deliver(id: agent.ID, ev: timeline.Event): Promise<void> {
+    this.delivered.push({ id, ev });
+    if (this.err !== undefined) throw this.err;
+  }
+}
+
+const now = new Date("2026-12-26T09:00:00Z");
+
 type Env = {
   svc: Service;
   log: outcometest.Log;
   git: outcometest.Git;
   github: outcometest.GitHub;
+  sessions: FakeSessions;
   orchestrator: agent.Agent;
   agent: agent.Agent;
 };
@@ -45,7 +61,7 @@ function newEnv(): Env {
 function newEnvOn(b: branch.Name): Env {
   const taskDir = fspathtest.abs("/ws/alpha/tasks/fix-login");
   const log = new outcometest.Log();
-  const git = new outcometest.Git({ log, diff: new outcome.Changes({ commits: 2 }), subjects: ["fix: a", "test: b"] });
+  const git = new outcometest.Git({ log, diff: new outcome.Changes({ commits: 2 }) });
   const github = new outcometest.GitHub({ log, origin: outcome.newRemote("github.com", "kukv", "aurora", true) });
   const orchestrator = agent.newOrchestrator(agent.newID(), taskDir);
   const a = agent.newAgent(
@@ -67,8 +83,9 @@ function newEnvOn(b: branch.Name): Env {
     orchestrator: { ok: true, value: orchestrator },
     agents: [a],
   });
-  const svc = new Service({ tasks: new FakeTasks([tk]), git, gitHub: github });
-  return { svc, log, git, github, orchestrator, agent: a };
+  const sessions = new FakeSessions();
+  const svc = new Service({ tasks: new FakeTasks([tk]), git, gitHub: github, sessions, now: () => now });
+  return { svc, log, git, github, sessions, orchestrator, agent: a };
 }
 
 function pullRequest(e: Env, number: number, state: outcome.State, sinceAgent: number): outcome.PullRequest {
@@ -94,97 +111,88 @@ async function caught(p: Promise<unknown>): Promise<Error> {
   throw new Error("投げなかった");
 }
 
-describe("TestCreatePushesThenCreates", () => {
-  test("CreatePushesThenCreates", async () => {
+const noticeText =
+  "PR を作ってください。本文は tsumugi:agent-rules スキルの「PR の本文」の決まりに従ってください。";
+
+describe("TestRequestDeliversNotice", () => {
+  test("RequestDeliversNotice", async () => {
     const e = newEnv();
-    await e.svc.createPullRequest(e.agent.id);
-    expect(e.log.calls).toEqual(["changes", "remote", "list", "push", "subjects", "create"]);
-    const a = e.agent;
-    const diff: outcometest.Target = { worktree: a.worktree, branch: a.branch, base: a.base };
-    const push: outcometest.Target = { worktree: a.worktree, branch: a.branch, base: branch.zeroName };
-    expect(e.git.targets).toEqual([diff, push, diff]);
-    expect(e.github.remoteDir).toEqual(a.repoDir);
-    expect(e.github.listedRemote).toBe(e.github.origin);
-    expect(e.github.listedHead).toEqual(a.branch);
-    expect(e.github.created).toEqual({ remote: e.github.origin, head: a.branch, base: a.base, title: "fix: a", body: "- fix: a\n- test: b" });
+    await e.svc.requestPullRequest(e.agent.id);
+    expect(e.sessions.delivered.length).toBe(1);
+    const [d] = e.sessions.delivered;
+    expect(d?.id).toBe(e.agent.id);
+    expect(d?.ev.kind).toBe(timeline.kindMessage);
+    expect(d?.ev.from).toBe(timeline.fromApp);
+    expect(d?.ev.role).toBe(timeline.roleUser);
+    expect(d?.ev.text).toBe(noticeText);
+    expect(d?.ev.at).toEqual(now);
+    // アプリは push も gh pr create もしない
+    expect(e.log.calls).toEqual(["changes", "remote", "list"]);
   });
 });
 
-describe("TestCreateStopsWhenPushFails", () => {
-  test("CreateStopsWhenPushFails", async () => {
+// 止まっていて起動に失敗し、溜めただけなら、次に起動したときに届くので成功にする。
+describe("TestRequestTreatsQueuedAsSuccess", () => {
+  test("RequestTreatsQueuedAsSuccess", async () => {
     const e = newEnv();
-    e.git.pushErr = new Error("rejected");
-    // pushErr をそのまま返す
-    await expect(e.svc.createPullRequest(e.agent.id)).rejects.toBe(e.git.pushErr);
-    // push に失敗したのに PR を作らない
-    expect(e.log.calls).not.toContain("create");
+    e.sessions.err = new QueuedError({ cause: new Error("起動できません") });
+    await e.svc.requestPullRequest(e.agent.id);
+    expect(e.sessions.delivered.length).toBe(1);
   });
 });
 
-// PR があるか分からないまま push しない。
-describe("TestCreateStopsWhenLookupFails", () => {
-  test("CreateStopsWhenLookupFails", async () => {
+describe("TestRequestPropagatesDeliverFailure", () => {
+  test("RequestPropagatesDeliverFailure", async () => {
+    const e = newEnv();
+    e.sessions.err = new Error("記録できません");
+    await expect(e.svc.requestPullRequest(e.agent.id)).rejects.toBe(e.sessions.err);
+  });
+});
+
+// PR があるか分からないまま頼まない。
+describe("TestRequestStopsWhenLookupFails", () => {
+  test("RequestStopsWhenLookupFails", async () => {
     const e = newEnv();
     e.github.listErr = new Error("offline");
-    await expect(e.svc.createPullRequest(e.agent.id)).rejects.toBe(e.github.listErr);
-    expect(e.log.calls).not.toContain("push");
+    await expect(e.svc.requestPullRequest(e.agent.id)).rejects.toBe(e.github.listErr);
+    expect(e.sessions.delivered).toEqual([]);
   });
 });
 
-// GitHub のリポジトリか分からないまま push しない。
-describe("TestCreateStopsWhenRemoteFails", () => {
-  test("CreateStopsWhenRemoteFails", async () => {
-    const e = newEnv();
-    e.github.remoteErr = new Error("gh がありません");
-    await expect(e.svc.createPullRequest(e.agent.id)).rejects.toBe(e.github.remoteErr);
-    expect(e.log.calls).not.toContain("push");
-  });
-});
-
-describe("TestCreatePullRequestRefusesNotHosted", () => {
-  test("CreatePullRequestRefusesNotHosted", async () => {
+describe("TestRequestRefusesNotHosted", () => {
+  test("RequestRefusesNotHosted", async () => {
     const e = newEnv();
     e.github.origin = outcome.newRemote("gitlab.com", "kukv", "aurora", false);
-    const err = await caught(e.svc.createPullRequest(e.agent.id));
+    const err = await caught(e.svc.requestPullRequest(e.agent.id));
     expect(err).toBeInstanceOf(ConflictError);
     expect(err.message).toBe("いまの状態ではできません: GitHub のリポジトリではないため、PR を作れません");
-    // GitHub ではないのに PR を調べず、push もしない
-    expect(e.log.calls).not.toContain("push");
+    // GitHub ではないのに PR を調べず、頼みもしない
     expect(e.log.calls).not.toContain("list");
+    expect(e.sessions.delivered).toEqual([]);
   });
 });
 
-describe("TestCreateRefusesExisting", () => {
+describe("TestRequestRefusesExisting", () => {
   for (const state of [outcome.stateOpen, outcome.stateMerged, outcome.stateClosed]) {
     test(state, async () => {
       const e = newEnv();
       e.github.prs = [pullRequest(e, 7, state, hour)];
-      const err = await caught(e.svc.createPullRequest(e.agent.id));
+      const err = await caught(e.svc.requestPullRequest(e.agent.id));
       expect(err).toBeInstanceOf(ConflictError);
       expect(err.message).toBe("いまの状態ではできません: PR #7 がもうあります");
-      expect(e.log.calls).not.toContain("push");
+      expect(e.sessions.delivered).toEqual([]);
     });
   }
 });
 
-describe("TestCreateRefusesWithoutCommits", () => {
-  test("CreateRefusesWithoutCommits", async () => {
+describe("TestRequestRefusesNoCommits", () => {
+  test("RequestRefusesNoCommits", async () => {
     const e = newEnv();
     e.git.diff = new outcome.Changes({ uncommitted: 3 });
-    const err = await caught(e.svc.createPullRequest(e.agent.id));
+    const err = await caught(e.svc.requestPullRequest(e.agent.id));
     expect(err).toBeInstanceOf(ConflictError);
     expect(err.message).toBe("いまの状態ではできません: PR にするコミットがありません");
-    expect(e.log.calls).not.toContain("push");
-  });
-});
-
-// 確かめたあとに、動いているエージェントがコミットを取り消すことがある。
-describe("TestCreateRefusesWhenCommitsDisappear", () => {
-  test("CreateRefusesWhenCommitsDisappear", async () => {
-    const e = newEnv();
-    e.git.subjects = [];
-    await expect(e.svc.createPullRequest(e.agent.id)).rejects.toBeInstanceOf(ConflictError);
-    expect(e.log.calls).not.toContain("create");
+    expect(e.sessions.delivered).toEqual([]);
   });
 });
 
@@ -238,7 +246,7 @@ describe("TestOrchestratorHasNoOutcome", () => {
     const errs: Record<string, Error> = {
       changes: await caught(e.svc.changes(id)),
       pullRequest: await caught(e.svc.pullRequest(id)),
-      createPullRequest: await caught(e.svc.createPullRequest(id)),
+      requestPullRequest: await caught(e.svc.requestPullRequest(id)),
     };
     for (const err of Object.values(errs)) {
       expect(err).toBeInstanceOf(ConflictError);
@@ -256,7 +264,7 @@ describe("TestWithoutBranch", () => {
     const errs: Record<string, Error> = {
       changes: await caught(e.svc.changes(id)),
       pullRequest: await caught(e.svc.pullRequest(id)),
-      createPullRequest: await caught(e.svc.createPullRequest(id)),
+      requestPullRequest: await caught(e.svc.requestPullRequest(id)),
     };
     for (const err of Object.values(errs)) {
       expect(err).toBeInstanceOf(ConflictError);
