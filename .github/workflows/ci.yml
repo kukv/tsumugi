@@ -282,12 +282,17 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+      # .app に ad-hoc の署名をかけ直して dmg を作り直す(release.yml と同じ作り方)
+      - name: Pack (macOS)
+        if: runner.os == 'macOS'
+        run: ./.github/scripts/pack-macos.sh 0.0.1 dist
+
       - name: Upload dmg (macOS)
         if: runner.os == 'macOS'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: tsumugi-macos-arm64
-          path: backend/artifacts/macos-arm64-tsumugi.dmg
+          path: dist/tsumugi-0.0.1-macos-arm64.dmg
           if-no-files-found: error
           retention-days: 7
 

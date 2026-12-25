@@ -69,8 +69,10 @@ jobs:
       - name: Build
         run: mise run ts:build
 
+      # .app に ad-hoc の署名をかけ直して dmg を作り直す。Electrobun の dmg のままだと、
+      # ブラウザで落としたとき macOS が「壊れている」と言って開かせない
       - name: Prepare asset
-        run: cp backend/artifacts/macos-arm64-tsumugi.dmg "tsumugi-${VERSION}-macos-arm64.dmg"
+        run: ./.github/scripts/pack-macos.sh "$VERSION" .
 
       # windows の job とどちらが先でもよいように、リリースが無いときだけ作る。
       # 同時に作ろうとして負けたら、相手が作ったリリースがあれば進む。流し直しても --clobber で置き直す

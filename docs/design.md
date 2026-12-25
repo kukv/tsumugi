@@ -337,7 +337,7 @@ claude -p --input-format stream-json --output-format stream-json --verbose \
 ### 6.10 ビルドと配布
 - CI は、macOS に加えて `windows-latest` でもテストを流す。
 - 配る形（インストーラとコード署名は無い。アプリの自動更新の仕組みは Electrobun の設定で切る）:
-  - macOS（arm64 だけ）は dmg。中身は展開した形の .app。
+  - macOS（arm64 だけ）は dmg。中身は展開した形の .app。Electrobun の .app にはバンドルの署名が無く、ブラウザで落とすと「壊れている」と出て開けないので、`.github/scripts/pack-macos.sh` で .app 全体に ad-hoc の署名（証明書を使わない）をかけ直し、dmg を作り直す。開くときは「このまま開く」が要る。
   - Windows は Scoop で配る置くだけの zip（利用者の判断）。Electrobun が出すセットアップの zip は配らない。CI が、更新の仕組み用の `backend/artifacts/stable-win-x64-tsumugi.tar.zst` に入っている展開したアプリの木を、`.github/scripts/pack-windows.ps1` で zip にかけ直す。zip の一番上のフォルダは `tsumugi\`、起動するのは `bin\launcher.exe`(実機で未確認)。
   - このリポジトリが Scoop の bucket を兼ね、定義は `bucket/tsumugi.json`（`extract_dir` は `tsumugi`、ショートカットは `bin\launcher.exe`）。
   - 更新の仕組み用のファイル（`*-update.json`、`*.tar.zst`、`*-checksum.json`）はリリースに置かない。
