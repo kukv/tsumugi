@@ -1,0 +1,89 @@
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { expect, test, vi } from "vitest";
+import type { AgentView, ContextUsageView, TaskView } from "../../api/client";
+import { fakeApi } from "../../testing/fakeApi";
+import { renderWithApi } from "../../testing/render";
+import { sampleOrchestrator, sampleTeamAgent, sampleTeamTask } from "../../testing/samples";
+import { SidePanel } from "./SidePanel";
+
+// ブランチの無いエージェントも並べる
+const unbranched: AgentView = { ...sampleTeamAgent, id: "00000000-0000-4000-8000-000000000299", name: "nobranch", branch: "" };
+const task: TaskView = { ...sampleTeamTask, agents: [...sampleTeamTask.agents, unbranched] };
+
+const usage = (u: Partial<ContextUsageView>): ContextUsageView => ({
+  known: true,
+  percent: 42,
+  tokens: 84_000,
+  maxTokens: 200_000,
+  high: false,
+  ...u,
+});
+
+function contextList() {
+  return within(screen.getByRole("list", { name: "コンテキスト" }));
+}
+
+test("見出し「コンテキスト」の下に、全員をツリーの順に名前、割合、棒で 1 行ずつ出す", async () => {
+  renderWithApi(<SidePanel task={task} onOpen={() => {}} />, {
+    api: fakeApi({ contextUsage: async () => usage({}) }),
+  });
+
+  expect(screen.getByRole("heading", { name: "コンテキスト" })).toBeTruthy();
+  const list = contextList();
+  await waitFor(() => expect(list.getAllByText("42%")).toHaveLength(4));
+  const rows = list.getAllByRole("button");
+  expect(rows.map((r) => r.textContent)).toEqual(["オーケストレーター42%", "aurora42%", "warden-tf42%", "nobranch42%"]);
+  expect(list.getAllByRole("meter")).toHaveLength(4);
+  expect(rows[0]?.title).toBe("84,000 / 200,000（自動圧縮の枠）");
+});
+
+test("high の行の棒は注意の色にする", async () => {
+  renderWithApi(<SidePanel task={task} onOpen={() => {}} />, {
+    api: fakeApi({
+      contextUsage: async (id) => usage(id === sampleTeamAgent.id ? { percent: 85, high: true } : {}),
+    }),
+  });
+
+  const meter = await contextList().findByRole("meter", { name: "aurora のコンテキスト" });
+  expect(meter.querySelector(".bg-waiting")).not.toBeNull();
+  const orchestrator = contextList().getByRole("meter", { name: "オーケストレーター のコンテキスト" });
+  expect(orchestrator.querySelector(".bg-waiting")).toBeNull();
+});
+
+test("一度も取れていない行は名前だけを出し、割合と棒を出さない", async () => {
+  const contextUsage = vi.fn(async (id: string) =>
+    id === sampleOrchestrator.id ? usage({}) : { known: false, percent: 0, tokens: 0, maxTokens: 0, high: false },
+  );
+  renderWithApi(<SidePanel task={task} onOpen={() => {}} />, { api: fakeApi({ contextUsage }) });
+
+  const list = contextList();
+  expect(await list.findByText("42%")).toBeTruthy();
+  expect(list.getAllByRole("meter")).toHaveLength(1);
+  expect(list.queryByText("0%")).toBeNull();
+  expect(list.getByRole("button", { name: "aurora" }).title).toBe("");
+});
+
+test("100% を超えたら割合はそのまま、棒は満タン。行を押すとその会話を開く", async () => {
+  const user = userEvent.setup();
+  const onOpen = vi.fn();
+  renderWithApi(<SidePanel task={task} onOpen={onOpen} />, {
+    api: fakeApi({ contextUsage: async (id) => usage(id === sampleTeamAgent.id ? { percent: 112, high: true } : {}) }),
+  });
+
+  const list = contextList();
+  expect(await list.findByText("112%")).toBeTruthy();
+  expect(list.getByRole("meter", { name: "aurora のコンテキスト" }).getAttribute("aria-valuenow")).toBe("100");
+  await user.click(list.getByRole("button", { name: /^aurora/ }));
+  expect(onOpen).toHaveBeenCalledWith(sampleTeamAgent);
+});
+
+test("下に見出し「成果」があり、エージェントの枚(状態、許可と拒否)は無い", async () => {
+  renderWithApi(<SidePanel task={task} onOpen={() => {}} />);
+
+  const panel = screen.getByRole("complementary", { name: "タスクの様子" });
+  expect(within(panel).getAllByRole("heading").map((h) => h.textContent)).toEqual(["コンテキスト", "成果"]);
+  expect(screen.queryByText("返事待ち")).toBeNull();
+  expect(screen.queryByRole("button", { name: /を許可$/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: /を拒否$/ })).toBeNull();
+});

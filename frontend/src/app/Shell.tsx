@@ -1,10 +1,10 @@
 import { ChevronsUpDown, Inbox, ListPlus, PanelLeft, PanelRight, SquarePen } from "lucide-react";
 import { type MouseEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type AgentView, errorMessage, type TaskView } from "../api/client";
-import { AgentsPanel } from "../features/conversation/AgentsPanel";
 import { ConversationHeader } from "../features/conversation/ConversationHeader";
 import { ConversationPane } from "../features/conversation/ConversationPane";
 import { createDrafts } from "../features/conversation/drafts";
+import { SidePanel } from "../features/conversation/SidePanel";
 import { SettingsDialog } from "../features/settings/SettingsDialog";
 import { CloseTaskDialog } from "../features/task/CloseTaskDialog";
 import { NewTaskDialog } from "../features/task/NewTaskDialog";
@@ -342,9 +342,7 @@ export function Shell() {
           <WarningBanner />
           {body}
         </main>
-        {panelShown && (
-          <AgentsPanel task={task} currentAgentId={agent?.id ?? ""} onOpen={(a) => openAgent(task, a)} />
-        )}
+        {panelShown && <SidePanel task={task} onOpen={(a) => openAgent(task, a)} />}
         {task && (
           <div className="absolute top-3.5 right-3.5 z-10 flex">
             <BarButton

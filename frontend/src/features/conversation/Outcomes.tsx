@@ -96,6 +96,7 @@ function OutcomeRow({ agent }: { agent: AgentView }) {
           </span>
           {changes.data && <DiffStat changes={changes.data} />}
         </div>
+        <span className="truncate text-2xs text-ink-sub">{agent.branch}</span>
         {changes.data && changes.data.uncommitted > 0 && (
           <span className="text-2xs text-ink-sub">{`未コミット ${changes.data.uncommitted}`}</span>
         )}

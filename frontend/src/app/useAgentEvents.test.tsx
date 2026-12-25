@@ -35,6 +35,8 @@ function Probe({ onOpen }: { onOpen: OnOpen }) {
   useQuery({ queryKey: ["pull-request", "a2"], queryFn: () => api.pullRequest("a2") });
   useQuery({ queryKey: ["tree"], queryFn: () => api.tree() });
   useQuery({ queryKey: ["plan-usage"], queryFn: () => api.planUsage() });
+  useQuery({ queryKey: ["context-usage", "a1"], queryFn: () => api.contextUsage("a1") });
+  useQuery({ queryKey: ["context-usage", "a2"], queryFn: () => api.contextUsage("a2") });
   return null;
 }
 
@@ -44,12 +46,14 @@ function setup() {
   const changes = vi.fn<(agentId: string) => Promise<ChangesView>>(async () => sampleChanges);
   const pullRequest = vi.fn<(agentId: string) => Promise<PullRequestView>>(async () => samplePullRequest);
   const planUsage = vi.fn(fakeApi().planUsage);
+  const contextUsage = vi.fn(fakeApi().contextUsage);
   const { events, emit } = fakeEvents();
   const subscribe = vi.fn(events);
   const onOpen = vi.fn<OnOpen>();
-  renderWithApi(<Probe onOpen={onOpen} />, { api: fakeApi({ timeline, tree, changes, pullRequest, planUsage }), events: subscribe });
+  renderWithApi(<Probe onOpen={onOpen} />, { api: fakeApi({ timeline, tree, changes, pullRequest, planUsage, contextUsage }), events: subscribe });
   const calls = (agentId: string) => timeline.mock.calls.filter(([id]) => id === agentId).length;
-  return { tree, emit, calls, changes, pullRequest, planUsage, subscribe, onOpen };
+  const contextCalls = (agentId: string) => contextUsage.mock.calls.filter(([id]) => id === agentId).length;
+  return { tree, emit, calls, changes, pullRequest, planUsage, contextCalls, subscribe, onOpen };
 }
 
 test("agent:event で timeline を取り直す", async () => {
@@ -154,4 +158,18 @@ test("agent:status の idle でだけ、プランの使用率を取り直す", a
 
   emit({ type: "status", agentId: "a1", status: "idle" });
   await waitFor(() => expect(planUsage).toHaveBeenCalledTimes(2));
+});
+
+test("agent:status の idle で、そのエージェントのコンテキストの使用率だけを取り直す", async () => {
+  const { tree, emit, contextCalls } = setup();
+  await waitFor(() => expect(contextCalls("a1")).toBe(1));
+  expect(contextCalls("a2")).toBe(1);
+
+  emit({ type: "status", agentId: "a1", status: "working" });
+  await waitFor(() => expect(tree).toHaveBeenCalledTimes(2));
+  expect(contextCalls("a1")).toBe(1);
+
+  emit({ type: "status", agentId: "a1", status: "idle" });
+  await waitFor(() => expect(contextCalls("a1")).toBe(2));
+  expect(contextCalls("a2")).toBe(1);
 });

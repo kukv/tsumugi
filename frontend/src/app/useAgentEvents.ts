@@ -15,8 +15,9 @@ function keysFor(e: Exclude<AgentEvent, { type: "open" }>): string[][] {
         ? [["timeline", e.agentId], ["changes", e.agentId], ["pull-request", e.agentId]]
         : [["timeline", e.agentId]];
     case "status":
-      // プランの使用率はターンで増えるので、どれかのエージェントのターンが終わったら取り直す
-      return e.status === "idle" ? [["tree"], ["plan-usage"]] : [["tree"]];
+      // プランの使用率はターンで増えるので、どれかのエージェントのターンが終わったら取り直す。
+      // コンテキストの使用率はそのエージェントのターンで増える
+      return e.status === "idle" ? [["tree"], ["plan-usage"], ["context-usage", e.agentId]] : [["tree"]];
     case "task":
       return [["tree"]];
   }

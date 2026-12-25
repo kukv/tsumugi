@@ -225,7 +225,7 @@ test("返事待ちの一覧で、いま開いている会話を選んでも、�
 
 test("右の欄は、ソロでは閉じ、オーケストレーターのいるタスクでは開いている。一度開閉すると、タスクを替えてもその選択のまま", async () => {
   const { user } = await start();
-  const panel = () => screen.queryByRole("complementary", { name: "エージェント" });
+  const panel = () => screen.queryByRole("complementary", { name: "タスクの様子" });
   expect(panel()).toBeNull();
   await user.click(await row(/^コールバックを揃える 指揮/));
   expect(panel()).toBeTruthy();

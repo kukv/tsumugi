@@ -45,6 +45,12 @@ test("差分、未コミット、PR、CI を行に出す", async () => {
   expect(br.getByText("未コミット 2")).toBeTruthy();
 });
 
+test("行の名前の下にブランチ名を出す", async () => {
+  renderWithApi(<Outcomes agents={[sampleTeamAgent]} />);
+
+  expect(within(row("aurora")).getByText("unify-callback")).toBeTruthy();
+});
+
 test("差分も未コミットも無ければ「変更なし」とだけ出す", async () => {
   renderWithApi(<Outcomes agents={[sampleAgent]} />, {
     api: fakeApi({
