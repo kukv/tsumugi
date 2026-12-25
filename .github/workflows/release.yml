@@ -7,13 +7,15 @@ name: Release
 # main の ruleset は PR と署名付きのコミットを求めるので、main に直接は書かない。
 # 定義は GitHub の API で bucket/v<版> のブランチに書く(API で作るコミットは GitHub が署名する)。
 #
+# bucket のブランチ・定義・PR は、Scoop 用の GitHub App のトークンで作る。
+# GITHUB_TOKEN が作った PR ではほかの workflow(CI・security)が流れないが、App が作った PR では流れる。
+#
 # 前提(利用者がリポジトリの設定で用意する):
-# - Settings → Actions → General → Workflow permissions の
-#   「Allow GitHub Actions to create and approve pull requests」を有効にする。
-#   無いと bucket の job の gh pr create が失敗する。dmg と zip のリリースは mac と windows の job で済んでいるので、
-#   設定を変えてから bucket の job だけを流し直せばよい(ブランチ・コミット・PR がもうあれば作らずに進む)。
-# - GITHUB_TOKEN が作った PR では、ほかの workflow(CI・security)が自動では流れない。
-#   ruleset が必須のチェックを求めるなら、PR を閉じて開き直すか、手で流してからマージする。
+# - App に、このリポジトリの Contents と Pull requests の読み書きを許し、このリポジトリに入れる。
+# - Settings → Secrets and variables → Actions に、App の Client ID を変数 SCOOP_APP_CLIENT_ID に、
+#   秘密鍵を secret SCOOP_APP_PRIVATE_KEY に置く。
+#   無いと bucket の job が失敗する。dmg と zip のリリースは mac と windows の job で済んでいるので、
+#   用意してから bucket の job だけを流し直せばよい(ブランチ・コミット・PR がもうあれば作らずに進む)。
 
 on:
   push:
@@ -170,9 +172,9 @@ jobs:
     needs: windows
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # GITHUB_TOKEN はリリースの添付を落とすのにだけ使う。書くのは App のトークン
     permissions:
-      contents: write
-      pull-requests: write
+      contents: read
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
@@ -214,8 +216,21 @@ jobs:
           }' > "${RUNNER_TEMP}/tsumugi.json"
           cat "${RUNNER_TEMP}/tsumugi.json"
 
+      # トークンはこのリポジトリの Contents と Pull requests の書き込みだけに絞る
+      - name: Create app token
+        id: app-token
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.SCOOP_APP_CLIENT_ID }}
+          private-key: ${{ secrets.SCOOP_APP_PRIVATE_KEY }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+          permission-pull-requests: write
+
       # 流し直しても同じ結果になるよう、ブランチ・コミット・PR はあれば作らない
       - name: Open pull request
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
         run: |
           set -euo pipefail
           branch="bucket/v${VERSION}"
@@ -243,5 +258,5 @@ jobs:
           if [ "$(gh pr list --head "$branch" --base main --state open --json number --jq length)" = "0" ]; then
             gh pr create --base main --head "$branch" \
               --title "chore: Scoop の定義を v${VERSION} にする" \
-              --body "v${VERSION} のリリースの Windows の zip に合わせて bucket/tsumugi.json を更新する。GITHUB_TOKEN が作った PR なので CI は自動では流れない。必須のチェックがあるなら、閉じて開き直すか手で流してからマージする。"
+              --body "v${VERSION} のリリースの Windows の zip に合わせて bucket/tsumugi.json を更新する。"
           fi
