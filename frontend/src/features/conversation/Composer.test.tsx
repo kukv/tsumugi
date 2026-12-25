@@ -89,7 +89,7 @@ test("送信に失敗したら文を残し、理由を欄の下に出す。書�
   const user = userEvent.setup();
   renderWithApi(<Written agent={idle} initial="直して" />, { api: fakeApi({ send: failing }) });
 
-  const hint = screen.getByText("⌘Enter で送信");
+  const hint = screen.getByText("Enter で送信");
 
   await user.click(screen.getByRole("button", { name: "送信" }));
 
@@ -105,7 +105,42 @@ test("送信に失敗したら文を残し、理由を欄の下に出す。書�
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
-test("変換中の ⌘Enter では送らない", async () => {
+test("Enter で送り、入力欄が空になる", async () => {
+  const user = userEvent.setup();
+  const send = vi.fn(async () => {});
+  renderWithApi(<Written agent={idle} />, { api: fakeApi({ send }) });
+
+  await user.type(textbox(), "直して{Enter}");
+
+  expect(send).toHaveBeenCalledWith(sampleAgent.id, "直して");
+  await waitFor(() => expect(textbox().value).toBe(""));
+});
+
+test("空の欄(空白だけのときも)の Enter では送らず、改行も入らない", async () => {
+  const user = userEvent.setup();
+  const send = vi.fn(async () => {});
+  renderWithApi(<Written agent={idle} />, { api: fakeApi({ send }) });
+
+  await user.type(textbox(), "{Enter} {Enter}");
+  await act(() => new Promise((r) => setTimeout(r, 50)));
+
+  expect(send).not.toHaveBeenCalled();
+  expect(textbox().value).toBe(" ");
+});
+
+test("Shift+Enter では改行し、送らない", async () => {
+  const user = userEvent.setup();
+  const send = vi.fn(async () => {});
+  renderWithApi(<Written agent={idle} />, { api: fakeApi({ send }) });
+
+  await user.type(textbox(), "直して{Shift>}{Enter}{/Shift}ください");
+  await act(() => new Promise((r) => setTimeout(r, 50)));
+
+  expect(send).not.toHaveBeenCalled();
+  expect(textbox().value).toBe("直して\nください");
+});
+
+test("変換中の Enter では送らない", async () => {
   const user = userEvent.setup();
   const send = vi.fn(async () => {});
   renderWithApi(<Written agent={sampleAgent} />, { api: fakeApi({ send }) });
@@ -113,8 +148,8 @@ test("変換中の ⌘Enter では送らない", async () => {
   await user.type(box, "なしで");
 
   // 変換の確定。isComposing が真のものと、Safari のように偽で keyCode 229 のもの
-  fireEvent.keyDown(box, { key: "Enter", metaKey: true, isComposing: true });
-  fireEvent.keyDown(box, { key: "Enter", metaKey: true, keyCode: 229 });
+  fireEvent.keyDown(box, { key: "Enter", isComposing: true });
+  fireEvent.keyDown(box, { key: "Enter", keyCode: 229 });
   // 送るのは非同期なので、呼ばれるならここまでに呼ばれる
   await act(() => new Promise((r) => setTimeout(r, 50)));
 
@@ -122,13 +157,18 @@ test("変換中の ⌘Enter では送らない", async () => {
   expect(box.value).toBe("なしで");
 });
 
-// mac は今までどおり metaKey だけを見る(ほかの修飾キーが一緒でも送る)
+// 送るのは修飾キーの無い Enter だけ。mac と Windows で同じ
 test.each([
-  ["mac", { metaKey: true }, true],
-  ["mac", { metaKey: true, ctrlKey: true }, true],
+  ["mac", {}, true],
+  ["mac", { shiftKey: true }, false],
+  ["mac", { metaKey: true }, false],
   ["mac", { ctrlKey: true }, false],
-  ["windows", { ctrlKey: true }, true],
+  ["mac", { altKey: true }, false],
+  ["windows", {}, true],
+  ["windows", { shiftKey: true }, false],
+  ["windows", { ctrlKey: true }, false],
   ["windows", { metaKey: true }, false],
+  ["windows", { altKey: true }, false],
 ] as const)("%s で %o の Enter は、送る: %s", async (platform, keys, sends) => {
   const send = vi.fn(async () => {});
   renderWithApi(<Written agent={idle} initial="直して" />, { api: fakeApi({ send }), platform });
@@ -139,10 +179,10 @@ test.each([
   expect(send).toHaveBeenCalledTimes(sends ? 1 : 0);
 });
 
-test("Windows では、送るキーを Ctrl+Enter と出す", () => {
-  renderWithApi(<Written agent={idle} />, { platform: "windows" });
-  expect(screen.getByText("Ctrl+Enter で送信")).toBeTruthy();
-  expect(screen.getByRole("button", { name: "送信" }).getAttribute("title")).toBe("送信 Ctrl+Enter");
+test.each(["mac", "windows"] as const)("%s でも、送るキーを Enter と出す", (platform) => {
+  renderWithApi(<Written agent={idle} />, { platform });
+  expect(screen.getByText("Enter で送信")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "送信" }).getAttribute("title")).toBe("送信 Enter");
 });
 
 // / で始めると出るコマンドの候補
@@ -219,16 +259,17 @@ test("Esc で消え、もう 1 文字打つとまた出る", async () => {
   expect(await suggestions()).toBeTruthy();
 });
 
-test("当たるものが無いときは候補を出さず、Enter で改行する", async () => {
+test("当たるものが無いときは候補を出さず、Enter で送る", async () => {
   const user = userEvent.setup();
-  renderWithApi(<Written agent={idle} />, { api: withCommands() });
+  const send = vi.fn(async () => {});
+  renderWithApi(<Written agent={idle} />, { api: fakeApi({ commands: async () => sampleCommands, send }) });
 
   await user.type(textbox(), "/zzz");
   await act(() => new Promise((r) => setTimeout(r, 20)));
   expect(screen.queryByRole("listbox")).toBeNull();
 
   await user.keyboard("{Enter}");
-  expect(textbox().value).toBe("/zzz\n");
+  expect(send).toHaveBeenCalledWith(sampleAgent.id, "/zzz");
 });
 
 test("文の途中の / では候補を出さない", async () => {
@@ -273,16 +314,49 @@ test("コマンドの一覧が取れないときは、候補も通知も出さ�
   expect(screen.queryByRole("status")?.textContent ?? "").toBe("");
 });
 
-test("候補が出ているときも ⌘Enter で送る", async () => {
+test("候補が出ているときの Enter は候補を選び、送らない", async () => {
+  const user = userEvent.setup();
+  const send = vi.fn(async () => {});
+  renderWithApi(<Written agent={idle} />, { api: fakeApi({ commands: async () => sampleCommands, send }) });
+
+  await user.type(textbox(), "/brain");
+  await suggestions();
+  await user.keyboard("{Enter}");
+  await act(() => new Promise((r) => setTimeout(r, 50)));
+
+  expect(textbox().value).toBe("/superpowers:brainstorming ");
+  expect(send).not.toHaveBeenCalled();
+});
+
+test("候補が出ているときの Shift+Enter は改行し、候補を選ばない", async () => {
   const user = userEvent.setup();
   const send = vi.fn(async () => {});
   renderWithApi(<Written agent={idle} />, { api: fakeApi({ commands: async () => sampleCommands, send }) });
 
   await user.type(textbox(), "/bra");
   await suggestions();
-  await user.keyboard("{Meta>}{Enter}{/Meta}");
+  await user.keyboard("{Shift>}{Enter}{/Shift}");
+  await act(() => new Promise((r) => setTimeout(r, 50)));
 
-  expect(send).toHaveBeenCalledWith(sampleAgent.id, "/bra");
+  expect(textbox().value).toBe("/bra\n");
+  expect(send).not.toHaveBeenCalled();
+});
+
+test.each([
+  ["mac", { metaKey: true }],
+  ["windows", { ctrlKey: true }],
+] as const)("候補が出ているとき、%s で %o の Enter は候補を選ばず、送らない", async (platform, keys) => {
+  const user = userEvent.setup();
+  const send = vi.fn(async () => {});
+  renderWithApi(<Written agent={idle} />, { api: fakeApi({ commands: async () => sampleCommands, send }), platform });
+
+  await user.type(textbox(), "/bra");
+  await suggestions();
+  fireEvent.keyDown(textbox(), { key: "Enter", ...keys });
+  await act(() => new Promise((r) => setTimeout(r, 50)));
+
+  expect(textbox().value).toBe("/bra");
+  expect(send).not.toHaveBeenCalled();
 });
 
 test("候補が出ていても、Shift+Tab では選ばない", async () => {
