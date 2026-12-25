@@ -18,7 +18,7 @@
 - 一覧は空でも `null` にしない。
 - 画面の文言は「リポジトリ」と書き、末尾に「…」を付けない（`.claude/rules/web-ui.md`）。
 - プランの使用率は 2 段（`5h` と `週`）で、各段に細い横棒、割合、リセットの時刻。リセットの時刻は今日なら `HH:mm`、ほかの日なら `M/D`。
-- コンテキストは右の欄の見出し「コンテキスト」の下に、オーケストレーターとエージェント全員を、名前、細い横棒、割合で並べる。触れるとトークン数と上限（例: `84,000 / 200,000`）。会話の見出しとサイドバーには出さない。
+- コンテキストは右の欄の見出し「コンテキスト」の下に、オーケストレーターとエージェント全員を、名前、細い横棒、割合で並べる。触れるとトークン数と上限（例: `84,000 / 200,000（自動圧縮の枠）`）。上限は SDK の `raw_max_tokens` で、固定の値を持たない。100% を超えたら棒は満タン、割合はそのまま（例: `112%`）。会話の見出しとサイドバーには出さない。
 - コンテキストの色を変える閾値は 80（%）。定数にする。
 - プランの使用率の更新は 5 分おき（窓が隠れているあいだは止める）と、どれかのセッションのターンが終わったとき。
 - 「PR を作ってください」の知らせの送り手は `timeline.fromApp`（`@tsumugi`）。
@@ -103,6 +103,7 @@ Produces の 3 つのクラスと定数。コンストラクタは名前付き�
 `process.test.ts` に次を足す。`FakeProcess` は、制御要求 `get_usage` と `get_context_usage` に、テストが渡した応答を返せるようにする。
 - `TestPlanUsageReadsWindows`: `rate_limits_available: true`、`five_hour: { utilization: 42, resets_at: "2026-12-26T09:00:00Z" }`、`seven_day: { utilization: 63, resets_at: null }` → `ok: true`、`fiveHour.value.percent === 42`、`weekly.value.resetsAt.ok === false`。
 - `TestPlanUsageUnavailable`: `rate_limits_available: false`、`rate_limits: null` → `ok: false`。
+- `TestContextUsageOverLimit`: `percentage: 112` → `percent === 112`（切り詰めない）。
 - `TestContextUsageReadsPercentage`: `percentage: 42`、`total_tokens: 84000`、`raw_max_tokens: 200000` → `ok: true`、`percent === 42`、`tokens === 84000`、`maxTokens === 200000`。
 - `TestUsageFailsQuietly`: 制御要求にエラーで答える → どちらも `ok: false`（投げない）。
 
@@ -253,7 +254,8 @@ git commit -m "feat: サイドバーにプランの使用率を出す"
 - 見出し「コンテキスト」の下に、`task.agents` の全員（オーケストレーターも、ブランチの無いエージェントも）が、ツリーの順に 1 行ずつ出る。各行に名前と `42%` と `Meter` がある。
 - `high: true` の行の `Meter` に注意の色のクラスが付く。
 - `known: false` の行は、名前だけを出し、割合と棒を出さない（`0%` を出さない）。
-- 行の `title` が `84,000 / 200,000`。行を押すと `onOpen` がそのエージェントで呼ばれる。
+- 行の `title` が `84,000 / 200,000（自動圧縮の枠）`。
+- `percent: 112` の行は `112%` を出し、`Meter` の `aria-valuenow` は 100。行を押すと `onOpen` がそのエージェントで呼ばれる。
 - 見出し「成果」が下にあり、エージェントのカード（状態の文、許可・拒否のボタン）は無い。
 
 `Outcomes.test.tsx`: 行の名前の下にブランチ名が出る。
