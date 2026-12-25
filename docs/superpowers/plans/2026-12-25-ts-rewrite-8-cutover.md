@@ -69,6 +69,7 @@ spec の「Go 版を消してよい条件」: macOS の実機で、Go 版と同�
 - Modify: `frontend/src/app/agentEvents.ts`(`connectWailsEvents` を消す)、`frontend/src/app/windowFrame.ts`(`connectWailsWindow` を消す)、`frontend/src/app/windowFrame.test.tsx`(その分のテストと `vi.mock` を消す)、`frontend/src/app/platform.ts`(`detectPlatform` を消す)、`frontend/src/app/AppProviders.tsx`(`AppProviders` を消し、`AppContextProvider` と `useApp` を残す)
 - Modify: `frontend/src/ui/drag.ts`(Electrobun の CSS 変数だけにする)、`frontend/src/ui/drag.test.ts`
 - Modify: `frontend/vite.config.ts`(Wails のプラグインと `server` を消し、Electrobun 向けの設定を既定にする。`outDir` は既定の `dist`)、`frontend/package.json`(`build` を今の `build:electrobun` の中身に。`build:dev`・`build:electrobun` を消す。`@wailsio/runtime` を外す)、`frontend/package-lock.json`、`frontend/tsconfig.json`(`include` は `["src"]`)、`frontend/eslint.config.js`、`frontend/src/electrobun-view.d.ts`・`frontend/tsconfig.electrobun.json`(コメントだけ)
+- Modify: `backend/src/main/window.ts`・`window.test.ts`(`url` を `views://mainview/index.html` に)、`main.electrobun.tsx` を名指すコメント(`frontend/src/api/electrobun.ts`、`app/electrobunMessages.ts`、`electrobun-view.d.ts`)
 - Modify: `backend/electrobun.config.ts`(`"../frontend/dist": "views/mainview"`)、`.gitignore`(`frontend/dist`)、`mise.toml`(`ts:dev`・`ts:build` の `npm run build:electrobun` を `npm run build` に)
 - Modify: `.github/workflows/ci.yml` の `web` の job(「Build」を `npx tsc` にする。`build-storybook` は残す)
 - Modify: `.claude/rules/web-architecture.md`、`web-ui.md`(Wails と bindings の記述を、`backend/src/rpc` を `import type` で読む形に)
