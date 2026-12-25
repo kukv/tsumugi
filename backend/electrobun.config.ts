@@ -14,7 +14,7 @@ export default {
 			entrypoint: "src/main/index.ts",
 		},
 		copy: {
-			"../frontend/dist-electrobun": "views/mainview",
+			"../frontend/dist": "views/mainview",
 		},
 		mac: {
 			bundleCEF: false,

@@ -4,7 +4,7 @@ import { mainWindowOptions } from "./window";
 test("窓は tsumugi の 1280x800 で、画面を views://mainview から読む", () => {
   const o = mainWindowOptions();
   expect(o.title).toBe("tsumugi");
-  expect(o.url).toBe("views://mainview/electrobun.html");
+  expect(o.url).toBe("views://mainview/index.html");
   expect(o.frame.width).toBe(1280);
   expect(o.frame.height).toBe(800);
 });

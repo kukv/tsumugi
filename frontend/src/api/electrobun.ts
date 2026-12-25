@@ -1,5 +1,5 @@
 // Electrobun 版の Api。bun への要求(TsumugiRPC の bun.requests)を Api のメソッドに写す。
-// electrobun/view には頼らず、main.electrobun.tsx が作った request を受け取るので、偽の request でテストできる
+// electrobun/view には頼らず、main.tsx が作った request を受け取るので、偽の request でテストできる
 import type { TsumugiRPC } from "../../../backend/src/rpc/schema";
 import { type Api, apiErrorFrom, blocker, item, task, workspace } from "./client";
 
@@ -25,7 +25,7 @@ async function call<M extends keyof Requests>(request: Request, method: M, param
   throw apiErrorFrom(result.error, result);
 }
 
-// 一覧の null を [] にそろえる(契約は [] を返すが、client.ts と同じにしておく)
+// 一覧の null を [] にそろえる(契約は [] を返すが、届いた値に null があっても崩れないように)
 async function list<T, U>(run: Promise<T[] | null>, each: (v: T) => U): Promise<U[]> {
   return ((await run) ?? []).map(each);
 }

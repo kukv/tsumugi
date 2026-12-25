@@ -186,7 +186,7 @@ jobs:
         run: npm test
 
   web:
-    # 画面は cgo を使わないので ubuntu で流す。bindings はコミット済みなので生成しない
+    # 画面は cgo を使わないので ubuntu で流す
     runs-on: ubuntu-latest
     timeout-minutes: 30
     defaults:
@@ -213,8 +213,9 @@ jobs:
       - name: Test
         run: npm test
 
-      - name: Build
-        run: npm run build
+      # npm run build は Hutch の devkit を読むので、Hutch の無い ubuntu では型の検査だけにする
+      - name: Typecheck
+        run: npx tsc
 
       - name: Build Storybook
         run: npm run build-storybook

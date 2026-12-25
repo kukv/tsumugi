@@ -1,4 +1,3 @@
-import { Events, Window } from "@wailsio/runtime";
 import { useEffect, useState } from "react";
 import { useApp } from "./AppProviders";
 
@@ -7,25 +6,6 @@ export type WindowFrame = { fullscreen: boolean; covered: number };
 
 // 変わった分を知らせ始め、やめる関数を返す
 export type ConnectWindowFrame = (onChange: (change: Partial<WindowFrame>) => void) => () => void;
-
-export const connectWailsWindow: ConnectWindowFrame = (onChange) => {
-  // 全画面の出入りでは画面の大きさが必ず変わるので、そのたびに調べる
-  const checkFullscreen = () => {
-    Window.IsFullscreen().then(
-      (fullscreen) => onChange({ fullscreen }),
-      // 調べられないときは前の値のままにする(上端の詰め方が変わらないだけ)
-      () => {},
-    );
-  };
-  checkFullscreen();
-  window.addEventListener("resize", checkFullscreen);
-  // 帯の出入りは画面からは分からないので、Go(main.go)が知らせる
-  const offCovered = Events.On("window:covered", (e) => onChange({ covered: Number(e.data) || 0 }));
-  return () => {
-    window.removeEventListener("resize", checkFullscreen);
-    offCovered();
-  };
-};
 
 // 何も購読しない(テストと Storybook 向け)
 export const noopWindow: ConnectWindowFrame = () => () => {};

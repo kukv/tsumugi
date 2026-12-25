@@ -1,14 +1,7 @@
-import { Events, Window } from "@wailsio/runtime";
 import { act, screen } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import { renderWithApi } from "../testing/render";
-import { type ConnectWindowFrame, connectWailsWindow, useWindowFrame, type WindowFrame } from "./windowFrame";
-
-vi.mock("@wailsio/runtime", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@wailsio/runtime")>()),
-  Events: { On: vi.fn() },
-  Window: { IsFullscreen: vi.fn() },
-}));
+import { type ConnectWindowFrame, useWindowFrame, type WindowFrame } from "./windowFrame";
 
 function Probe() {
   const { fullscreen, covered } = useWindowFrame();
@@ -50,31 +43,4 @@ test("帯を出したまま全画面を抜けたら、隠れる高さを 0 に�
   expect(screen.getByText("false 0")).toBeTruthy();
   act(() => emit({ fullscreen: true }));
   expect(screen.getByText("true 0")).toBeTruthy();
-});
-
-test("connectWailsWindow は、全画面かどうかを窓の大きさが変わるたびに調べ、帯の高さを伝える", async () => {
-  let covered: (e: { data: unknown }) => void = () => {};
-  const off = vi.fn();
-  vi.mocked(Events.On).mockImplementation(((name: string, h: (e: { data: unknown }) => void) => {
-    if (name === "window:covered") covered = h;
-    return off;
-  }) as unknown as typeof Events.On);
-  vi.mocked(Window.IsFullscreen).mockResolvedValue(false);
-  const onChange = vi.fn();
-
-  const disconnect = connectWailsWindow(onChange);
-  await vi.waitFor(() => expect(onChange).toHaveBeenLastCalledWith({ fullscreen: false }));
-
-  vi.mocked(Window.IsFullscreen).mockResolvedValue(true);
-  window.dispatchEvent(new Event("resize"));
-  await vi.waitFor(() => expect(onChange).toHaveBeenLastCalledWith({ fullscreen: true }));
-
-  covered({ data: 60 });
-  expect(onChange).toHaveBeenLastCalledWith({ covered: 60 });
-
-  disconnect();
-  expect(off).toHaveBeenCalledOnce();
-  vi.mocked(Window.IsFullscreen).mockClear();
-  window.dispatchEvent(new Event("resize"));
-  expect(Window.IsFullscreen).not.toHaveBeenCalled();
 });

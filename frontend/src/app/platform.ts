@@ -1,18 +1,7 @@
-import { System } from "@wailsio/runtime";
-
 // 画面を出している OS。ショートカットの修飾キーと、上端の余白が変わる
 export type Platform = "mac" | "windows";
 
-// 描く前に 1 回だけ調べる。分からなければ mac とする
-export async function detectPlatform(): Promise<Platform> {
-  try {
-    return (await System.Environment()).OS === "windows" ? "windows" : "mac";
-  } catch {
-    return "mac";
-  }
-}
-
-// Electrobun の窓には Wails の System が無いので、User-Agent で決める
+// User-Agent で決める。分からなければ mac とする
 export function platformFromUserAgent(ua: string): Platform {
   return ua.includes("Windows") ? "windows" : "mac";
 }

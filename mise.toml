@@ -58,12 +58,12 @@ run = "cd frontend && npm run storybook"
 [tasks."ts:dev"]
 description = "TS 版を開発モードで起動する(画面を Electrobun 向けにビルドしてから)"
 # 画面のビルドは Electrobun の devkit(backend/.hutch/devkit)を使うので、先に用意する
-run = ["cd backend && hutch install && hutch electrobun prepare", "cd frontend && npm run build:electrobun", "cd backend && hutch run dev"]
+run = ["cd backend && hutch install && hutch electrobun prepare", "cd frontend && npm run build", "cd backend && hutch run dev"]
 
 [tasks."ts:build"]
 description = "TS 版をビルドする(出力先は backend/build/)"
 # 画面のビルドは Electrobun の devkit(backend/.hutch/devkit)を使うので、先に用意する
-run = ["cd backend && hutch install && hutch electrobun prepare", "cd frontend && npm run build:electrobun", "cd backend && hutch run build"]
+run = ["cd backend && hutch install && hutch electrobun prepare", "cd frontend && npm run build", "cd backend && hutch run build"]
 
 [tasks."ts:test"]
 description = "TS 版のバックエンドのテストを流す"

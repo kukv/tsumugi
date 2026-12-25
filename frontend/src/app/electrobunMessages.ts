@@ -1,5 +1,5 @@
 // bun から画面へのメッセージ(TsumugiRPC の webview.messages)を、名前ごとの購読者に配る。
-// main.electrobun.tsx が messages を Electroview.defineRPC の受け手に渡し、subscribe をイベントと窓の購読に渡す
+// main.tsx が messages を Electroview.defineRPC の受け手に渡し、subscribe をイベントと窓の購読に渡す
 import type { TsumugiRPC } from "../../../backend/src/rpc/schema";
 
 export type Messages = TsumugiRPC["webview"]["messages"];
