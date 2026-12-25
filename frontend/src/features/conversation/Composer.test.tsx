@@ -163,10 +163,12 @@ test.each([
   ["mac", { shiftKey: true }, false],
   ["mac", { metaKey: true }, false],
   ["mac", { ctrlKey: true }, false],
+  ["mac", { altKey: true }, false],
   ["windows", {}, true],
   ["windows", { shiftKey: true }, false],
   ["windows", { ctrlKey: true }, false],
   ["windows", { metaKey: true }, false],
+  ["windows", { altKey: true }, false],
 ] as const)("%s で %o の Enter は、送る: %s", async (platform, keys, sends) => {
   const send = vi.fn(async () => {});
   renderWithApi(<Written agent={idle} initial="直して" />, { api: fakeApi({ send }), platform });
@@ -337,6 +339,23 @@ test("候補が出ているときの Shift+Enter は改行し、候補を選ば�
   await act(() => new Promise((r) => setTimeout(r, 50)));
 
   expect(textbox().value).toBe("/bra\n");
+  expect(send).not.toHaveBeenCalled();
+});
+
+test.each([
+  ["mac", { metaKey: true }],
+  ["windows", { ctrlKey: true }],
+] as const)("候補が出ているとき、%s で %o の Enter は候補を選ばず、送らない", async (platform, keys) => {
+  const user = userEvent.setup();
+  const send = vi.fn(async () => {});
+  renderWithApi(<Written agent={idle} />, { api: fakeApi({ commands: async () => sampleCommands, send }), platform });
+
+  await user.type(textbox(), "/bra");
+  await suggestions();
+  fireEvent.keyDown(textbox(), { key: "Enter", ...keys });
+  await act(() => new Promise((r) => setTimeout(r, 50)));
+
+  expect(textbox().value).toBe("/bra");
   expect(send).not.toHaveBeenCalled();
 });
 

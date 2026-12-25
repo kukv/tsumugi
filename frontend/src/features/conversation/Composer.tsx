@@ -129,8 +129,8 @@ export function Composer({ agent, text, onTextChange, onSent, inputRef }: Props)
           onKeyDown={(e) => {
             // 変換中のキーは送信にも候補の操作にも使わない(Safari は isComposing が偽で keyCode 229)
             if (e.nativeEvent.isComposing || e.keyCode === 229) return;
-            // 修飾キーの付いた Enter(Shift+Enter の改行など)は既定の動きに任せる
-            const plainEnter = e.key === "Enter" && !e.shiftKey && !e.metaKey && !e.ctrlKey;
+            // 送るのも候補を選ぶのも、修飾キーの無い Enter だけ。修飾キーの付いた Enter(Shift+Enter の改行など)は既定の動きに任せる
+            const plainEnter = e.key === "Enter" && !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey;
             if (!showing) {
               if (plainEnter) {
                 e.preventDefault();
