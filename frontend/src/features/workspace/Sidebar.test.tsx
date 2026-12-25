@@ -1,7 +1,8 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
 import type { TaskView } from "../../api/client";
+import { renderWithApi } from "../../testing/render";
 import { sampleOrchestrator, sampleTask, sampleTeamAgent, sampleTeamTask, sampleTree } from "../../testing/samples";
 import { Sidebar } from "./Sidebar";
 
@@ -13,7 +14,7 @@ function renderSidebar(props: Partial<React.ComponentProps<typeof Sidebar>> = {}
     onAddAgent: vi.fn(),
     onClose: vi.fn(),
   };
-  render(
+  renderWithApi(
     <Sidebar
       workspace={sampleTree[0]}
       ready

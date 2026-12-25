@@ -34,6 +34,7 @@ function Probe({ onOpen }: { onOpen: OnOpen }) {
   useQuery({ queryKey: ["pull-request", "a1"], queryFn: () => api.pullRequest("a1") });
   useQuery({ queryKey: ["pull-request", "a2"], queryFn: () => api.pullRequest("a2") });
   useQuery({ queryKey: ["tree"], queryFn: () => api.tree() });
+  useQuery({ queryKey: ["plan-usage"], queryFn: () => api.planUsage() });
   return null;
 }
 
@@ -42,12 +43,13 @@ function setup() {
   const tree = vi.fn(async () => sampleTree);
   const changes = vi.fn<(agentId: string) => Promise<ChangesView>>(async () => sampleChanges);
   const pullRequest = vi.fn<(agentId: string) => Promise<PullRequestView>>(async () => samplePullRequest);
+  const planUsage = vi.fn(fakeApi().planUsage);
   const { events, emit } = fakeEvents();
   const subscribe = vi.fn(events);
   const onOpen = vi.fn<OnOpen>();
-  renderWithApi(<Probe onOpen={onOpen} />, { api: fakeApi({ timeline, tree, changes, pullRequest }), events: subscribe });
+  renderWithApi(<Probe onOpen={onOpen} />, { api: fakeApi({ timeline, tree, changes, pullRequest, planUsage }), events: subscribe });
   const calls = (agentId: string) => timeline.mock.calls.filter(([id]) => id === agentId).length;
-  return { tree, emit, calls, changes, pullRequest, subscribe, onOpen };
+  return { tree, emit, calls, changes, pullRequest, planUsage, subscribe, onOpen };
 }
 
 test("agent:event で timeline を取り直す", async () => {
@@ -139,4 +141,17 @@ test("描き直しで onOpen が新しくなっても、購読し直さない", 
 
   expect(onOpen).toHaveBeenCalledTimes(1);
   expect(subscribe).toHaveBeenCalledTimes(1);
+});
+
+test("agent:status の idle でだけ、プランの使用率を取り直す", async () => {
+  const { tree, emit, planUsage } = setup();
+  await waitFor(() => expect(tree).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(planUsage).toHaveBeenCalledTimes(1));
+
+  emit({ type: "status", agentId: "a1", status: "working" });
+  await waitFor(() => expect(tree).toHaveBeenCalledTimes(2));
+  expect(planUsage).toHaveBeenCalledTimes(1);
+
+  emit({ type: "status", agentId: "a1", status: "idle" });
+  await waitFor(() => expect(planUsage).toHaveBeenCalledTimes(2));
 });

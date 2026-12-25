@@ -7,6 +7,7 @@ import { OrchestratorGlyph, StatusGlyph } from "../../ui/StatusGlyph";
 import { type TaskActions, TaskMenu } from "../task/TaskMenu";
 import { statusLabel } from "./agentStatus";
 import { leadOf } from "./lastSeen";
+import { PlanUsage } from "./PlanUsage";
 import { waitingCount } from "./workspaceOrder";
 
 type Props = {
@@ -24,8 +25,8 @@ type Props = {
 
 const focusRing = "outline-none focus-visible:ring-2 focus-visible:ring-accent-ink focus-visible:ring-inset";
 
-// 左のサイドバー(幅 260px)。上から、上端の段(ボタンは Shell が重ねる)、ワークスペース名、タスクの一覧、設定。
-// 窓の地に直接置き、データは受け取るだけで、取得は Shell が行う
+// 左のサイドバー(幅 260px)。上から、上端の段(ボタンは Shell が重ねる)、ワークスペース名、タスクの一覧、プランの使用率、設定。
+// 窓の地に直接置き、ツリーは受け取るだけで、取得は Shell が行う(プランの使用率は PlanUsage が自分で読む)
 export function Sidebar({ workspace, ready, switcher, onSettings, ...rest }: Props) {
   return (
     <nav aria-label="ワークスペースとタスク" className="flex w-[260px] shrink-0 flex-col">
@@ -38,6 +39,7 @@ export function Sidebar({ workspace, ready, switcher, onSettings, ...rest }: Pro
         ))}
         {ready && workspace?.tasks.length === 0 && <li className="px-2 py-1 text-ink-sub">まだありません</li>}
       </ul>
+      <PlanUsage />
       <div className="p-2">
         <button
           type="button"

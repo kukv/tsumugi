@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { sampleOrchestrator, sampleTask, sampleTeamAgent, sampleTeamTask, sampleTree } from "../../testing/samples";
+import { withApi } from "../../testing/StoryProviders";
 import { Sidebar } from "./Sidebar";
 
 const nothingSelected = { selectedTaskId: null, selectedAgentId: null };
@@ -26,6 +27,15 @@ const meta: Meta<typeof Sidebar> = {
         <Story />
       </div>
     ),
+    // プランの使用率の段(PlanUsage)が読む
+    withApi({
+      planUsage: async () => ({
+        known: true,
+        fiveHour: { known: true, percent: 42, resetsAt: new Date(Date.now() + 2 * 3_600_000).toISOString() },
+        weekly: { known: true, percent: 63, resetsAt: new Date(Date.now() + 72 * 3_600_000).toISOString() },
+        takenAt: new Date().toISOString(),
+      }),
+    }),
   ],
 };
 export default meta;
