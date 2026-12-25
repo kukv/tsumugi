@@ -4,7 +4,7 @@ paths: ["backend/src/main/**/*.ts"]
 
 # TS Main
 
-`backend/src/main` は Go の `main.go` と `internal/desktop`(画面向けのサービス、画面向けの型、エラーの変換、イベントの送り出し、通知と Dock)を TS に移したもの。層と依存の向きは [ts-infra](ts-infra.md) の「層」、名前・エラー・値オブジェクトの扱いは [ts-domain](ts-domain.md)、エラーと `code` の対応は [error-handling](error-handling.md) に従う。ここには main に固有の書き方だけを置く。
+`backend/src/main` は入口(配線、窓、画面向けのサービス、画面向けの型、エラーの変換、イベントの送り出し、通知と Dock)。層と依存の向きは [ts-infra](ts-infra.md) の「層と依存方向」、画面との契約は [rpc-api](rpc-api.md)、名前・エラー・値オブジェクトの扱いは [ts-domain](ts-domain.md)、エラーと `code` の対応は [error-handling](error-handling.md) に従う。ここには main に固有の書き方だけを置く。
 
 ## Rule
 
@@ -29,7 +29,7 @@ paths: ["backend/src/main/**/*.ts"]
 
 ### 起動の順
 
-`compose.ts` は Go の `main.go` の `run` と同じ順に組む。
+`compose.ts` は次の順に組む。
 
 1. ログ(`log.ts` の `startLog`。始められなければ警告にする)
 2. `shellenv.importEnv`
@@ -60,18 +60,18 @@ paths: ["backend/src/main/**/*.ts"]
 
 ### ログ
 
-- `log.ts` の `startLog` は `console` を標準エラーとログのファイル(`infra/logfile`)の両方へ流し、捕まえ損ねた例外と rejection をログに残す(Go の `debug.SetCrashOutput` の代わり)。受け手は `prependListener` で、Electrobun が読み込んだときに足す受け手より前に置く。捕まえ損ねた例外では Electrobun の受け手がアプリを終える(Go の panic と同じ)。rejection では終えない。Electrobun の受け手も `console` に書くので、その行もファイルに残る(rejection は 2 行になる)。
-- ログの文と、2 つめの引数のオブジェクトのキーは Go と同じにする([ts-infra](ts-infra.md) の「ログ」)。
+- `log.ts` の `startLog` は `console` を標準エラーとログのファイル(`infra/logfile`)の両方へ流し、捕まえ損ねた例外と rejection をログに残す。受け手は `prependListener` で、Electrobun が読み込んだときに足す受け手より前に置く。捕まえ損ねた例外では Electrobun の受け手がアプリを終える。rejection では終えない。Electrobun の受け手も `console` に書くので、その行もファイルに残る(rejection は 2 行になる)。
+- ログの書き方は [ts-infra](ts-infra.md) の「ログ」に従う。
 
 ### テスト
 
-- Go の `internal/desktop` のテストは、[ts-domain](ts-domain.md) の「テスト」と同じく `describe("TestXxx")` を Go のテスト関数と一対一にする。Go に無いテスト(受け手、組み立て、終わり方、ログ)は、`describe` の名前を `Test` で始めない。
-- 型で満たすことの確かめ(Go の `main.go` の `var _`)は、実装の `implements` か、すでにあるテストの型の注記に置き、`compose.ts` には重ねない(`session.Manager` は `app/session/manager.test.ts`、`task.Service` は `app/task/service.test.ts`、`Notifier`・`DockBadge`・`Publisher` は `implements`)。
+- テストの形は [ts-domain](ts-domain.md) の「テスト」と同じ。受け手、組み立て、終わり方、ログのテストは、今のファイルに合わせて `describe` の名前を `Test` で始めない。
+- 型で満たすことの確かめは、実装の `implements` か、すでにあるテストの型の注記に置き、`compose.ts` には重ねない(`session.Manager` は `app/session/manager.test.ts`、`task.Service` は `app/task/service.test.ts`、`Notifier`・`DockBadge`・`Publisher` は `implements`)。
 
 ## Why
 
 - Electrobun は実機でしか動かず、テストで読み込むと窓や ffi に触れる。触れる所を 2 つのファイルに閉じ込めれば、残りはすべて偽物でテストできる。
-- Go の Wails は要求に上限が無く、エラーの形も保ったが、Electrobun はどちらも違う。受け手で `Result` に包み、上限を外して、Go と同じ振る舞いにする。
+- Electrobun の RPC は既定で要求に上限があり、投げた例外は `message` しか運ばない。受け手で `Result` に包み、上限を外して、時間のかかる要求(push など)を待てるようにし、エラーの形(`code` など)を画面に届ける。
 - 終わる途中の要求で claude を起動し直すと、アプリが終わったあとに claude が残る。
 
 ## How to apply
@@ -81,4 +81,4 @@ paths: ["backend/src/main/**/*.ts"]
 
 ## 関連
 
-- rule: [ts-infra](ts-infra.md) / [ts-app](ts-app.md) / [ts-domain](ts-domain.md) / [error-handling](error-handling.md) / [desktop-api](desktop-api.md)
+- rule: [ts-infra](ts-infra.md) / [ts-app](ts-app.md) / [ts-domain](ts-domain.md) / [error-handling](error-handling.md) / [rpc-api](rpc-api.md)
