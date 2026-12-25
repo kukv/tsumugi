@@ -1,5 +1,5 @@
 # TS 版の Windows のビルドから、Scoop で配る置くだけの zip(tsumugi-<版>-windows-x64.zip)を作る。
-# 先に mise run ts:build を流しておく。
+# 先に mise run build を流しておく。
 #
 # backend/build/stable-win-x64/tsumugi/ はセットアップの自己展開の exe で、本物のアプリではない。
 # 展開したアプリの木は、更新の仕組み用の backend/artifacts/stable-win-x64-tsumugi.tar.zst に入っている
@@ -15,7 +15,7 @@ Set-StrictMode -Version Latest
 $root = Resolve-Path (Join-Path $PSScriptRoot '../..')
 $archive = Join-Path $root 'backend/artifacts/stable-win-x64-tsumugi.tar.zst'
 if (-not (Test-Path $archive)) {
-  throw "$archive がありません(先に mise run ts:build を流す)"
+  throw "$archive がありません(先に mise run build を流す)"
 }
 
 # PATH の先に Git の tar が来ることがあり、それは zstd を読めない。Windows に付いている bsdtar を絶対パスで呼ぶ

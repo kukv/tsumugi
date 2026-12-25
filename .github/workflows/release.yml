@@ -67,7 +67,7 @@ jobs:
         run: npm ci
 
       - name: Build
-        run: mise run ts:build
+        run: mise run build
 
       # .app に ad-hoc の署名をかけ直して dmg を作り直す。Electrobun の dmg のままだと、
       # ブラウザで落としたとき macOS が「壊れている」と言って開かせない
@@ -136,7 +136,7 @@ jobs:
         run: npm ci
 
       - name: Build
-        run: mise run ts:build
+        run: mise run build
 
       # 置くだけの zip を作り(中身を一覧し、bin\launcher.exe が無ければ落ちる)、その sha256 を出す
       - name: Prepare asset

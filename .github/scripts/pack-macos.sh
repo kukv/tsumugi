@@ -1,6 +1,6 @@
 #!/bin/bash
 # TS 版の macOS のビルドから、配る dmg(tsumugi-<版>-macos-arm64.dmg)を作る。
-# 先に mise run ts:build を流しておく。
+# 先に mise run build を流しておく。
 #
 # Electrobun 2.0.8 の展開した形の .app は、中の実行ファイルにリンカの ad-hoc の署名があるだけで、
 # バンドルとしての署名(Info.plist と Resources の封)が無い。そのままだと、ブラウザで落とした
@@ -16,7 +16,7 @@ out_dir="$2"
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 app="${root}/backend/build/stable-macos-arm64/tsumugi.app"
 if [ ! -d "$app" ]; then
-  echo "${app} がありません(先に mise run ts:build を流す)" >&2
+  echo "${app} がありません(先に mise run build を流す)" >&2
   exit 1
 fi
 

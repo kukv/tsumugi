@@ -20,7 +20,7 @@ export default {
 			bundleCEF: false,
 			// 初回の起動で自分を展開する形にせず、そのまま動く .app を dmg に入れる
 			bundleMode: "expanded",
-			// scripts/iconset.sh で build/appicon.png から作る
+			// scripts/iconset.sh で assets/appicon.png から作る
 			icons: "icon.iconset",
 		},
 		linux: {
@@ -28,7 +28,7 @@ export default {
 		},
 		win: {
 			bundleCEF: false,
-			icon: "../build/windows/icon.ico",
+			icon: "assets/icon.ico",
 		},
 	},
 	release: {
