@@ -19,3 +19,26 @@ Windows は [Scoop](https://scoop.sh/) で入れる。最初のリリース(タ�
 scoop bucket add tsumugi https://github.com/kukv/tsumugi
 scoop install tsumugi/tsumugi
 ```
+
+前の版(Go 版)の状態の置き場所(`~/Library/Application Support/tsumugi`、Windows は `%AppData%\tsumugi`)は、もう使わない。今の版は `dev.kukv.tsumugi` に保存し、前の版の記録は引き継がない。
+
+## 開発
+
+バックエンドは `backend/`(Electrobun と Bun の TypeScript、Claude Agent SDK)、画面は `frontend/`(React と Vite)。設計は [docs/design.md](docs/design.md)。
+
+道具は [mise](https://mise.jdx.dev/) で入れる。Electrobun のビルドの道具 Hutch も、`mise.toml` で入る。
+
+```sh
+mise install
+```
+
+`bunx electrobun` は使わない。初回に Hutch を入れるとき `~/.zshrc` を書き換えるため。
+
+| コマンド | 内容 |
+|---|---|
+| `mise run dev` | アプリを開発モードで起動する |
+| `mise run build` | アプリをビルドする(出力先は `backend/build/`) |
+| `mise run test` | バックエンドのテスト |
+| `mise run typecheck` | バックエンドの型の検査 |
+| `mise run web-test` | 画面のテスト |
+| `mise run web-lint` | 画面の ESLint |
