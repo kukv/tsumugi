@@ -20,6 +20,9 @@ export type QuestionView = rpc.QuestionView;
 export type ItemView = rpc.ItemView;
 export type AnswerInput = rpc.AnswerInput;
 export type BlockerView = rpc.BlockerView;
+export type WindowView = rpc.WindowView;
+export type PlanUsageView = rpc.PlanUsageView;
+export type ContextUsageView = rpc.ContextUsageView;
 // 昇格の結果。warning は、昇格はできたが引き継ぎを届けられなかったときの文(届いたなら空)
 export type PromoteResult = rpc.PromoteResultView;
 
@@ -111,6 +114,10 @@ export interface Api {
   pickFolder(): Promise<string>;
   // URL を利用者の既定のブラウザで開く(アプリの画面の中では開かない)
   openUrl(url: string): Promise<void>;
+  // プランの使用率。一度も取れていなければ known が false
+  planUsage(): Promise<PlanUsageView>;
+  // エージェントのコンテキストの使用率。一度も取れていなければ known が false
+  contextUsage(agentId: string): Promise<ContextUsageView>;
 }
 
 function isRecord(v: unknown): v is Record<string, unknown> {

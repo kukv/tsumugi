@@ -8,6 +8,7 @@ import * as outcome from "../domain/outcome/outcome";
 import * as repo from "../domain/repo/repo";
 import * as task from "../domain/task/task";
 import * as timeline from "../domain/timeline/timeline";
+import * as usage from "../domain/usage/usage";
 import * as workspace from "../domain/workspace/workspace";
 import * as fspathtest from "../fspathtest/fspathtest";
 import type { AgentView, ChangesView, CommandView, PullRequestView, QuestionView, ToolView } from "../rpc/views";
@@ -17,7 +18,9 @@ import {
   blockerViews,
   changesView,
   commandViews,
+  contextUsageView,
   itemViews,
+  planUsageView,
   pullRequestView,
   repoOptionViews,
   taskView,
@@ -423,5 +426,49 @@ describe("repoOptionViews", () => {
       },
     ]);
     expect(repoOptionViews([], roots)).toEqual([]);
+  });
+});
+
+describe("TestPlanUsageView", () => {
+  const takenAt = new Date(Date.UTC(2026, 11, 26, 9, 0, 0));
+  const noWindow = { known: false, percent: 0, resetsAt: "" };
+
+  test("値が無ければ known が false で、ほかはゼロ値", () => {
+    expect(planUsageView({ ok: false })).toEqual({ known: false, fiveHour: noWindow, weekly: noWindow, takenAt: "" });
+  });
+
+  test("取れた枠と時刻を詰める。取れない枠と戻る時刻はゼロ値", () => {
+    const plan = new usage.Plan({
+      fiveHour: {
+        ok: true,
+        value: new usage.Window({ percent: 42, resetsAt: { ok: true, value: new Date(Date.UTC(2026, 11, 26, 12, 0, 0)) } }),
+      },
+      takenAt,
+    });
+    expect(planUsageView({ ok: true, value: plan })).toEqual({
+      known: true,
+      fiveHour: { known: true, percent: 42, resetsAt: "2026-12-26T12:00:00.000Z" },
+      weekly: noWindow,
+      takenAt: "2026-12-26T09:00:00.000Z",
+    });
+    const weekly = new usage.Plan({ weekly: { ok: true, value: new usage.Window({ percent: 7 }) }, takenAt });
+    expect(planUsageView({ ok: true, value: weekly }).weekly).toEqual({ known: true, percent: 7, resetsAt: "" });
+  });
+});
+
+describe("TestContextUsageView", () => {
+  test("値が無ければ known が false で、ほかはゼロ値", () => {
+    expect(contextUsageView({ ok: false })).toEqual({ known: false, percent: 0, tokens: 0, maxTokens: 0, high: false });
+  });
+
+  test("割合・トークン数・上限と、高いかを詰める", () => {
+    const context = new usage.Context({ percent: 85, tokens: 170000, maxTokens: 200000 });
+    expect(contextUsageView({ ok: true, value: context })).toEqual({
+      known: true,
+      percent: 85,
+      tokens: 170000,
+      maxTokens: 200000,
+      high: true,
+    });
   });
 });

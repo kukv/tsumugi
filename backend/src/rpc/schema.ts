@@ -7,10 +7,12 @@ import type {
   BlockerView,
   ChangesView,
   CommandView,
+  ContextUsageView,
   CreateTaskInput,
   ItemView,
   LocationView,
   LocationsInput,
+  PlanUsageView,
   PromoteResultView,
   PromoteTaskInput,
   PullRequestView,
@@ -70,6 +72,8 @@ export type TsumugiRPC = {
       suggestedRepoRoot: Request<undefined, string>;
       pickFolder: Request<undefined, string>;
       openUrl: Request<{ url: string }, void>;
+      planUsage: Request<undefined, PlanUsageView>;
+      contextUsage: Request<{ agentId: string }, ContextUsageView>;
     };
     // 画面から bun へのメッセージは無い
     messages: Record<never, never>;

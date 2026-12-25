@@ -196,3 +196,30 @@ export type RepoInput = {
   repo: string;
   base: string;
 };
+
+// WindowView はプランの使用率の 1 つの枠。known が false なら取れていない(ほかはゼロ値と "")。
+// percent は使った割合(%)。resetsAt は枠が戻る時刻(RFC 3339)で、分からなければ ""。
+export type WindowView = {
+  known: boolean;
+  percent: number;
+  resetsAt: string;
+};
+
+// PlanUsageView はプランの使用率(5 時間と週の枠)。known が false なら一度も取れていない。
+// takenAt は取った時刻(RFC 3339。取れていなければ "")。取り直せないときは前の値がそのまま返る。
+export type PlanUsageView = {
+  known: boolean;
+  fiveHour: WindowView;
+  weekly: WindowView;
+  takenAt: string;
+};
+
+// ContextUsageView はエージェントのコンテキストの使用率。known が false なら一度も取れていない(ほかはゼロ値)。
+// percent は上限を超えると 100 を超える。maxTokens は自動圧縮の枠。high は色を変える閾値を超えたか。
+export type ContextUsageView = {
+  known: boolean;
+  percent: number;
+  tokens: number;
+  maxTokens: number;
+  high: boolean;
+};

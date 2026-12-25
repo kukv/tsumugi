@@ -28,10 +28,12 @@ import type {
   BlockerView,
   ChangesView,
   CommandView,
+  ContextUsageView,
   CreateTaskInput,
   ItemView,
   LocationsInput,
   LocationView,
+  PlanUsageView,
   PromoteResultView,
   PromoteTaskInput,
   PullRequestView,
@@ -47,7 +49,9 @@ import {
   blockerViews,
   changesView,
   commandViews,
+  contextUsageView,
   itemViews,
+  planUsageView,
   pullRequestView,
   repoOptionViews,
   taskView,
@@ -195,6 +199,18 @@ export class Service {
   async commands(agentId: string): Promise<CommandView[]> {
     const id = agent.parseID(agentId);
     return commandViews(await this.d.sessions.commands(id));
+  }
+
+  // planUsage はプランの使用率を返す。取り直せなければ最後に取れた値、一度も取れていなければ known が false。
+  async planUsage(): Promise<PlanUsageView> {
+    return planUsageView(await this.d.sessions.planUsage());
+  }
+
+  // contextUsage はエージェント(かオーケストレーター)のコンテキストの使用率を返す。
+  // 止まっていれば最後に取れた値、一度も取れていなければ known が false。
+  async contextUsage(agentId: string): Promise<ContextUsageView> {
+    const id = agent.parseID(agentId);
+    return contextUsageView(await this.d.sessions.contextUsage(id));
   }
 
   // send は利用者が書いたメッセージをエージェント(かオーケストレーター)に送る。

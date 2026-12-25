@@ -66,5 +66,7 @@ export function createElectrobunApi(request: Request): Api {
     suggestedRepoRoot: () => call(request, "suggestedRepoRoot", undefined),
     pickFolder: () => call(request, "pickFolder", undefined),
     openUrl: (url) => call(request, "openUrl", { url }),
+    planUsage: () => call(request, "planUsage", undefined),
+    contextUsage: (agentId) => call(request, "contextUsage", { agentId }),
   };
 }
