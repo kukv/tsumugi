@@ -14,7 +14,10 @@ export function mainWindowOptions(): {
     // Go 版(MacTitleBarHidden)と同じく、タイトルバーは隠して信号ボタンは残す
     titleBarStyle: "hiddenInset",
     // Go は信号ボタンの左端を 20、中心を上端から 28 に置いた(KeepTrafficLights(20, 28))。
-    // trafficLightOffset はボタンの左上の位置とみなし、ボタンの高さ(約 14)の半分を引いて上端を 21 にする(実機で確かめる)
-    trafficLightOffset: { x: 20, y: 21 },
+    // Electrobun の trafficLightOffset は、OS が決めた既定の位置に足す量(nativeWrapper.mm の applyTrafficLightOffset)。
+    // 実機(macOS 27)では { x: 15, y: 15 } で左端が 24、中心が上端から 30 だった(2026-12-25)。既定の位置は左端 9、上端 8。
+    // そこから、左端 20・中心 28(ボタンの高さ 14)になる量を足した { x: 11, y: 13 } はまだ低く見えたので、
+    // 実機で上端のボタンの列と揃うまで 2 上げた(2026-12-25、利用者が確かめた)
+    trafficLightOffset: { x: 11, y: 11 },
   };
 }
