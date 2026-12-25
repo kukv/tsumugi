@@ -231,7 +231,7 @@
    あわせて、ブラウザで落とした配布物も確かめる(手元のビルドには quarantine が付かない)。.app の署名の封は壊れていて(`codesign --verify --deep --strict` が失敗する。adhoc・linker-signed で `Sealed Resources=none`)、「壊れています」と出て「このまま開く」が出ないことがありうる。
    - CI の成果物 `tsumugi-macos-arm64` をブラウザで落とし、dmg から /Applications に入れて Finder から開く。
    - Gatekeeper の止め方と、「このまま開く」が効くかを記録する。`release.yml` で署名し直すかは、この結果を見て利用者が決める。
-   - 結果(2026-12-25): 「壊れている」と出た。`xattr` で開けた。そこで `.github/scripts/pack-macos.sh` が .app に ad-hoc の署名をかけ直して dmg を作り直すようにした(ci.yml と release.yml)。直したあとの CI の dmg で、「このまま開く」で開けるかを見る。
+   - 結果(2026-12-25): 「壊れている」と出た。`xattr` で開けた。そこで `.github/scripts/pack-macos.sh` が .app に ad-hoc の署名をかけ直して dmg を作り直すようにした(ci.yml と release.yml)。直したあとの CI の dmg は、「このまま開く」で開けた(2026-12-25、利用者が確かめた)。
 2. claude が PATH に無い環境で開く。本物のデータに触れないよう、一時的な HOME を使う。
    ```sh
    T=$(mktemp -d); touch "$T/.zshrc"
