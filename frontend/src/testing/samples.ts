@@ -86,11 +86,11 @@ const loginTask: TaskView = {
     {
       id: "00000000-0000-4000-8000-000000000203",
       role: "agent",
-      name: "relaydesk",
-      repo: "ghq/github.com/kukv/relaydesk",
-      repoPath: "/Users/me/ghq/github.com/kukv/relaydesk",
+      name: "harbor",
+      repo: "ghq/github.com/kukv/harbor",
+      repoPath: "/Users/me/ghq/github.com/kukv/harbor",
       branch: "feat/login",
-      worktree: "/Users/me/dev/workspaces/task-mgmt/tasks/feat-login/relaydesk",
+      worktree: "/Users/me/dev/workspaces/task-mgmt/tasks/feat-login/harbor",
       status: "stopped",
     },
   ],
@@ -181,7 +181,7 @@ export const sampleTree: WorkspaceView[] = [
   {
     name: "task-mgmt",
     dir: "/Users/me/dev/workspaces/task-mgmt",
-    repos: ["/Users/me/ghq/github.com/kukv/relaydesk"],
+    repos: ["/Users/me/ghq/github.com/kukv/harbor"],
     tasks: [loginTask],
   },
 ];
@@ -201,7 +201,7 @@ function repoOption(root: string, rel: string, problem = ""): RepoOptionView {
 
 export const sampleRepos: RepoOptionView[] = [
   repoOption("ghq", "github.com/kukv/br-cluster"),
-  repoOption("ghq", "github.com/kukv/relaydesk"),
+  repoOption("ghq", "github.com/kukv/harbor"),
   repoOption("ghq", "github.com/kukv/tsumugi"),
   repoOption("ghq", "github.com/kukv/zitadel-tf"),
   // 選べないもの。理由を添えて並べる

@@ -9,7 +9,7 @@ import { useTree } from "../workspace/useTree";
 import { NewTaskDialog } from "./NewTaskDialog";
 
 // 選ぶときは見出し(label)で探し、作るときは本体の絶対パス(path)を渡す
-const [cluster, relaydesk, tsumugi, zitadel] = sampleRepos;
+const [cluster, harbor, tsumugi, zitadel] = sampleRepos;
 
 type CreateTask = (input: CreateTaskInput) => Promise<TaskView>;
 
@@ -141,7 +141,7 @@ test("Enter でまだ選んでいない先頭を選び、欄を空にする。�
 
   // 「kukv」の先頭はもう選んであるので、次を選ぶ
   await user.type(search(dialog), "kukv{Enter}");
-  expect(selectedRow(dialog, relaydesk)).toBeTruthy();
+  expect(selectedRow(dialog, harbor)).toBeTruthy();
   expect(selectedRow(dialog, cluster)).toBeTruthy();
   expect(dialog.textContent).toContain("オーケストレーターが、リポジトリごとのエージェントに作業を分けます");
   expect(createTask).not.toHaveBeenCalled();

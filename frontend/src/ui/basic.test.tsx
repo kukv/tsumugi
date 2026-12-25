@@ -52,7 +52,7 @@ describe("基本部品", () => {
           }}
           options={[
             { value: "github.com/kukv/tsumugi", label: "tsumugi" },
-            { value: "github.com/kukv/relaydesk", label: "relaydesk" },
+            { value: "github.com/kukv/harbor", label: "harbor" },
           ]}
         />
       );
@@ -65,12 +65,12 @@ describe("基本部品", () => {
     await user.tab();
     await user.keyboard("{ArrowDown>}");
     await waitFor(() =>
-      expect(screen.getByRole("radio", { name: "relaydesk" }).getAttribute("aria-checked")).toBe("true"),
+      expect(screen.getByRole("radio", { name: "harbor" }).getAttribute("aria-checked")).toBe("true"),
     );
     await user.keyboard("{/ArrowDown}");
 
     expect(screen.getByRole("radio", { name: "tsumugi" }).getAttribute("aria-checked")).toBe("false");
-    expect(onValueChange).toHaveBeenLastCalledWith("github.com/kukv/relaydesk");
+    expect(onValueChange).toHaveBeenLastCalledWith("github.com/kukv/harbor");
   });
 
   it("RemovableList は外さなかった項目の次へ、後の描き直しでフォーカスを移さない", async () => {
