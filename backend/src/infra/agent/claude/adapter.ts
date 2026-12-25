@@ -27,7 +27,7 @@ const probeTimeout = 30_000;
 const probeStopTimeout = 2000;
 
 const errNoGitBash =
-  "Git Bash が見つからないため、エージェントを起動しません。Git for Windows を入れるか、環境変数 CLAUDE_CODE_GIT_BASH_PATH に bash.exe の場所を設定してください。";
+  "Git Bash が見つからないため、エージェントを起動しません。Git for Windows を入れるか、環境変数 CLAUDE_CODE_GIT_BASH_PATH に bash.exe の場所を設定して、tsumugi を起動し直してください。Scoop で入れた Git なら、場所は %USERPROFILE%\\scoop\\apps\\git\\current\\bin\\bash.exe です。";
 
 // Git for Windows の既定の入れ先の bash.exe。
 const defaultGitBash = [String.raw`C:\Program Files\Git\bin\bash.exe`, String.raw`C:\Program Files (x86)\Git\bin\bash.exe`];
@@ -172,6 +172,7 @@ function addMissing(list: readonly string[], add: readonly string[]): string[] {
 // → 既定の入れ先の 2 か所 → PATH の git のある Git の bin\bash.exe(git の場所から親へ 3 段まで上る。node_modules と .venv の下の git は使わない)。
 // lookPath はリンクを解いた実体の場所を返し、見つからなければ投げる。見つからなければ ConflictError。
 // パスは Windows の形として扱う(path.win32)。
+// Scoop の shim(PATH の git.exe の隣の git.shim に書かれた本体の場所)はたどらない。Claude Code と同じ探し方のままにする(利用者の判断)。
 export function findGitBash(
   getenv: (name: string) => string,
   lookPathFn: (name: string) => string,

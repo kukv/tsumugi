@@ -190,7 +190,7 @@ Claude Code は Claude Agent SDK で動かす（`backend/src/infra/agent/claude/
 
 - **起動前の確認**: アプリで起動するときに、次を確かめる。だめなら起動せず、理由を画面に出す。
   - エージェント（オーケストレーターは除く）: Claude Code が 2.1.295 以降であること（`version.ts` の `minVersion`。版を読めないとき、`claude --version` が 10 秒以内に答えないときも断る）。最低の版はガードのフックの `onFailure: "block"`（`hook.ts`）のため。2.1.295 は前の版が `onFailure` に対応した版として決めた値で、SDK のフック（コールバック）では確かめ直していない（移行の仕様 5.3 節の「最低の版は要らなくなる」は、フックがいまも `onFailure` を使うので取り下げた）。
-  - Windows（オーケストレーターも）: Git Bash があること。`CLAUDE_CODE_GIT_BASH_PATH`、Git for Windows の既定の入れ先、PATH の git のある場所の順に探し、見つけた場所を `CLAUDE_CODE_GIT_BASH_PATH` で claude に渡す。あわせて PowerShell の道具を止める（`CLAUDE_CODE_USE_POWERSHELL_TOOL=0` と、`disallowedTools` の `PowerShell`。利用者の判断）。
+  - Windows（オーケストレーターも）: Git Bash があること。`CLAUDE_CODE_GIT_BASH_PATH`、Git for Windows の既定の入れ先、PATH の git のある場所の順に探し、見つけた場所を `CLAUDE_CODE_GIT_BASH_PATH` で claude に渡す。Scoop で入れた Git は PATH の `git` が shim で、そこからは Git Bash が見つからない。shim はたどらず、`CLAUDE_CODE_GIT_BASH_PATH` に `%USERPROFILE%\scoop\apps\git\current\bin\bash.exe` を設定してもらう（利用者の判断）。あわせて PowerShell の道具を止める（`CLAUDE_CODE_USE_POWERSHELL_TOOL=0` と、`disallowedTools` の `PowerShell`。利用者の判断）。
   - フックはアプリの中で動くので、フックが拒否するかを起動の前に試すことはしない。
 - **プロセスの停止**: 中断を送って入力の流れを閉じ（SDK が claude の stdin を閉じる）、終わらなければ子（道具のコマンド）ごと止める。claude は SDK の `spawnClaudeCodeProcess` で起動を差し替えて起動する。macOS は新しいプロセスグループの長にしてグループにシグナルを送り、Windows は `taskkill /T /F` で木ごと止める（Windows で tsumugi が落ちたときは、孫が残りうる）。
 - 作業場所（`cwd`）は、オーケストレーターならタスクのディレクトリ、エージェントなら自分の worktree。
@@ -405,7 +405,7 @@ Claude Code は Claude Agent SDK で動かす（`backend/src/infra/agent/claude/
 5. Claude Code の Edit と Write が、`/c/Users/...` を `C:\` に直すか。`~` で始まる file_path（`~/…`、`~\…`、`~user/…`）は、Claude Code が展開するかに関わらず、ガードが分からない書き方として拒否する（Cwd とつながない）。Claude Code が `~` を展開せずにフックへ渡すとき、拒否の理由が会話の欄に出て、エージェントが絶対パスで書き直せる。
 6. Claude Code が自分の中で処理する read-only の Bash のコマンドでも、PreToolUse のフックが呼ばれる。
 7. `~/.claude/settings.json` の `disableAllHooks: true` のとき、SDK に渡したフックが呼ばれるかを確かめる。
-8. PowerShell の道具が出てこない。Git Bash を消すか名前を変えると起動を断られる。Scoop で入れた git だけのときに Git Bash が見つかる（見つからなければ、環境変数で回避できる）。
+8. PowerShell の道具が出てこない。Git Bash を消すか名前を変えると起動を断られる。実機の結果: Scoop で入れた git だけのときは Git Bash が見つからない。環境変数 `CLAUDE_CODE_GIT_BASH_PATH` で回避する（6.4 節）。
 9. npm で入れた claude（`claude.cmd`）を `pathToClaudeCodeExecutable` に渡しても、起動と停止が動き、引数が崩れない。動かなければ、ネイティブのインストーラを要件として README に書く。
 10. トーストが出る（押しても会話へは移らず、タスクバーのバッジも出ない。6.6 節）。署名していないアプリで通知の許可がどうなるか。
 11. 状態が `%AppData%\dev.kukv.tsumugi`、ログが `%LOCALAPPDATA%\dev.kukv.tsumugi\logs` に残る。TS 版には 2 つ目の tsumugi を断る仕組みが無いので、2 つ開いたときに何が起きるかを確かめる。
