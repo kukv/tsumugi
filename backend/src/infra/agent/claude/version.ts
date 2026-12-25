@@ -81,7 +81,7 @@ export async function requireMinVersion(bin: string, signal?: AbortSignal): Prom
 // cannotRun は claude を実行できないときの ConflictError(起動時の警告と言い回しをそろえる)。
 function cannotRun(cause: string): ConflictError {
   return new ConflictError(
-    `Claude Code(claude)を実行できません。インストールされていて PATH が通っているかを確かめてください: ${cause}`,
+    `Claude Code（claude）を実行できません。インストールされていて PATH が通っているかを確かめてください: ${cause}`,
   );
 }
 

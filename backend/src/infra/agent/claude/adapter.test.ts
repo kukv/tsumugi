@@ -76,7 +76,7 @@ describe("TestPrepareRefusesOldClaude", () => {
     expect(err).toBeInstanceOf(ConflictError);
     expect((err as Error).message).toStartWith(
       conflict(
-        `Claude Code(claude)を実行できません。インストールされていて PATH が通っているかを確かめてください: ${bin} --version: `,
+        `Claude Code（claude）を実行できません。インストールされていて PATH が通っているかを確かめてください: ${bin} --version: `,
       ),
     );
   });

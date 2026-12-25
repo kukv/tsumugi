@@ -40,7 +40,7 @@
 1. 片づけが上限の 10 秒に当たって終えるとき、動いている claude とその子のプロセスは残らない。macOS はプロセスグループごと止める。Windows は終える前に同期で `taskkill /T /F` を流す(T1。上限に当たる偽の片づけで、kill が呼ばれることをテストで固定する)。
 2. 版の確かめ(`claude --version`、上限 10 秒)を待たずに窓が出る。警告の欄は確かめが終わってから中身を返す。確かめが終わる前に要求が来ても、空の一覧を返して終わりにはしない(T2)。
 3. claude が PATH に無いときに、エージェントを起動すると「版が古い」ではなく「claude を実行できません」の旨が出る(T2)。
-4. タグの版が、macOS の .app の `CFBundleVersion`・`CFBundleShortVersionString` と、Windows の zip の名前と、Scoop の定義の `version` にそろう。タグの無いふだんのビルドは `0.0.1` のまま(T3、T4)。
+4. タグの版が、macOS の .app の `CFBundleVersion`・`CFBundleShortVersionString` と、Windows の zip の名前と、Scoop の定義の `version` にそろう。タグの無いふだんのビルドは `0.0.1` のまま(T3、T4)。Electrobun 2.0.8 は `CFBundleShortVersionString` を出さないので、そろえるのは `CFBundleVersion` だけ(あとから plist を書き換えると署名し直しが要る。2026-12-25 に決定)。
 5. Windows の zip を展開した木に `bin\launcher.exe` があり、Scoop の `extract_dir` と `shortcuts` がその木と合う。CI が zip を作って中身の一覧を出し、`bin\launcher.exe` が無ければ落ちる(T4)。
 
 ---
@@ -149,7 +149,7 @@
 - [ ] **Step 3: ビルドして形を確かめる**
   - Run: `mise run ts:build`
   - Expected:
-    - `Info.plist` の `CFBundleVersion` が `0.0.1` で、`CFBundleShortVersionString` もあれば `0.0.1`。
+    - `Info.plist` の `CFBundleVersion` が `0.0.1` で、`CFBundleShortVersionString` もあれば `0.0.1`(Electrobun 2.0.8 は出さない。Review Focus 4)。
     - `Contents/Resources/AppIcon.icns`(`CFBundleIconFile` が指すもの)がある。
     - .app が展開した形になっている。`Contents/MacOS/` に bun と launcher があり、`Contents/Resources/app/` がある。
     - `backend/artifacts/` に dmg がある。
@@ -227,6 +227,10 @@
    - 起動を待たずに窓が出る(版の確かめを待たない)。
    - 警告の欄が正しい。
    - ghq のリポの候補が出て、エージェントが動く。これは段階 6 から持ち越した、Finder から開いたときに git・ghq・claude が見つかるかの確かめ。
+
+   あわせて、ブラウザで落とした配布物も確かめる(手元のビルドには quarantine が付かない)。.app の署名の封は壊れていて(`codesign --verify --deep --strict` が失敗する。adhoc・linker-signed で `Sealed Resources=none`)、「壊れています」と出て「このまま開く」が出ないことがありうる。
+   - CI の成果物 `tsumugi-macos-arm64` をブラウザで落とし、dmg から /Applications に入れて Finder から開く。
+   - Gatekeeper の止め方と、「このまま開く」が効くかを記録する。`release.yml` で署名し直すかは、この結果を見て利用者が決める。
 2. claude が PATH に無い環境で開く。本物のデータに触れないよう、一時的な HOME を使う。
    ```sh
    T=$(mktemp -d); touch "$T/.zshrc"
@@ -240,7 +244,7 @@
    - エージェントを作ると、落ちずに「claude を実行できません」の旨が出る。
 3. エージェントが動いているときに片づけが詰まった場合を見る。10 秒の上限で終えたあと、`ps` で claude が残っていないか。詰まらせる手段が無ければ、ふつうに終えて残らないことだけを見る。
 4. 段階 6 の実機の確かめで残った分(全画面の出入り、読み込みの一瞬の白い地、フォルダ選び、起動に失敗したときのログと終わり方)も、ついでに見る。
-5. Windows は後で確かめる(利用者の判断)。Scoop で入れ、スタートメニューから開いて、警告の欄とエージェントを見る。
+5. Windows は後で確かめる(利用者の判断)。Scoop で入れ、スタートメニューから開いて、警告の欄とエージェントを見る。上限に当たって終えたあと、タスクマネージャーに claude.exe とその子が残っていないかも見る。
 
 ## 段階 8 以降へ残すもの
 
@@ -248,3 +252,5 @@
 - Go・Wails・`frontend/bindings/` と Go 版の mise のタスクを消し、CLAUDE.md・`.claude/rules/`・文書を TS 版に書き直す(段階 8)。
 - Windows の実機の確かめ。プロセスを Job Object で止めるか(アプリが落ちたときも claude を残さない)は、実機の結果を見て決める。
 - Intel の Mac 向けのビルド(要れば)。
+- 片づけが上限に当たったとき、`killAll` は起動の途中(`proc` が入る前)のエージェント、コマンドの一覧を調べる claude、`claude --version` の子を止めない(まれ。Job Object の判断とあわせて見直す)。
+- `ci.yml:175` のコメント(Go の release の流れ)と CLAUDE.md の `package` の行を段階 8 で直す。

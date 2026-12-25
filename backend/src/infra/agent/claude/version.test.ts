@@ -97,7 +97,7 @@ describe("requireMinVersion", () => {
     expect(err).toBeInstanceOf(ConflictError);
     const msg = (err as Error).message;
     expect(msg).toStartWith(
-      `いまの状態ではできません: Claude Code(claude)を実行できません。インストールされていて PATH が通っているかを確かめてください: ${bin} --version: `,
+      `いまの状態ではできません: Claude Code（claude）を実行できません。インストールされていて PATH が通っているかを確かめてください: ${bin} --version: `,
     );
     expect(msg).not.toContain("版が古い");
   });
@@ -110,7 +110,7 @@ describe("requireMinVersion", () => {
     expect(err).toBeInstanceOf(ConflictError);
     const msg = (err as Error).message;
     expect(msg).toStartWith(
-      `いまの状態ではできません: Claude Code(claude)を実行できません。インストールされていて PATH が通っているかを確かめてください: ${p} --version: `,
+      `いまの状態ではできません: Claude Code（claude）を実行できません。インストールされていて PATH が通っているかを確かめてください: ${p} --version: `,
     );
     expect(msg).not.toContain("版が古い");
   });
