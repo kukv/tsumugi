@@ -45,7 +45,7 @@ export function PlanUsage() {
           {/* プランの枠には色を変える閾値が無い */}
           <Meter percent={w.percent} high={false} label={`${label} の使用率`} />
           <span className="w-8 shrink-0 text-right">{Math.round(w.percent)}%</span>
-          <span className="w-[76px] shrink-0">{w.resetsAt && `${when(w.resetsAt, now)} リセット`}</span>
+          <span className="w-[84px] shrink-0 whitespace-nowrap">{w.resetsAt && `${when(w.resetsAt, now)} リセット`}</span>
         </li>
       ))}
     </ul>

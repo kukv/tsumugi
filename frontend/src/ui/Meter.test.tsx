@@ -25,3 +25,8 @@ test("high の棒は注意の色にする", () => {
   expect(screen.getByRole("meter", { name: "ふつう" }).querySelector(".bg-waiting")).toBeNull();
   expect(screen.getByRole("meter", { name: "多い" }).querySelector(".bg-waiting")).not.toBeNull();
 });
+
+test("読み上げる割合は、100 を超えてもそのまま", () => {
+  render(<Meter percent={112} high label="超え" />);
+  expect(screen.getByRole("meter").getAttribute("aria-valuetext")).toBe("112%");
+});

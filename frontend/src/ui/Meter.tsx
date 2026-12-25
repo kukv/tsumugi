@@ -11,6 +11,8 @@ export function Meter({ percent, high, label }: { percent: number; high: boolean
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuenow={filled}
+      // valuenow は範囲に収めるので、読み上げには実際の割合を渡す
+      aria-valuetext={`${Math.round(percent)}%`}
       className="block h-1 min-w-0 flex-1 overflow-hidden rounded-full bg-line"
     >
       <span className={cx("block h-full rounded-full", high ? "bg-waiting" : "bg-accent-ink")} style={{ width: `${filled}%` }} />
