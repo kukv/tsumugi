@@ -520,7 +520,7 @@ test("書きかけの文は会話ごとに残り、ほかの会話へ移って�
 test("送信の返事を待つあいだに別の会話へ移っても、空になるのは送った会話の書きかけだけ", async () => {
   let sent = () => {};
   const { user } = await start({ send: () => new Promise<void>((resolve) => (sent = resolve)) });
-  await user.keyboard("ログインの件{Meta>}{Enter}{/Meta}");
+  await user.keyboard("ログインの件{Enter}");
   await user.click(await row("add-renovate 作業中"));
   await composerFocused("aurora");
   // 送った文と同じでも、ほかの会話のものは消さない
@@ -536,11 +536,11 @@ test("送信の返事を待つあいだに別の会話へ移っても、空に�
 test("送信の返事を待つあいだに別の会話へ移って戻っても、同じ文を 2 回は送れない", async () => {
   const send = vi.fn(pending);
   const { user } = await start({ send });
-  await user.keyboard("ログインの件{Meta>}{Enter}{/Meta}");
+  await user.keyboard("ログインの件{Enter}");
   await user.click(await row("add-renovate 作業中"));
   await user.click(await row("fix-warden-login 返事待ち"));
   await composerFocused("warden-tf");
-  await user.keyboard("{Meta>}{Enter}{/Meta}");
+  await user.keyboard("{Enter}");
 
   expect(button("送信")).toHaveProperty("disabled", true);
   expect(send).toHaveBeenCalledTimes(1);

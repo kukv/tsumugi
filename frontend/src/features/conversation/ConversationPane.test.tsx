@@ -24,7 +24,7 @@ function Pane(props: Omit<ComponentProps<typeof ConversationPane>, "drafts" | "c
   return <ConversationPane {...props} drafts={drafts} composerRef={composerRef} />;
 }
 
-test("⌘Enter で送信し、入力欄が空になる", async () => {
+test("Enter で送信し、入力欄が空になる。Shift+Enter は改行", async () => {
   const user = userEvent.setup();
   const send = vi.fn(async () => {});
   renderWithApi(<Pane agent={sampleAgent} />, {
@@ -32,12 +32,12 @@ test("⌘Enter で送信し、入力欄が空になる", async () => {
   });
   const box = screen.getByRole("textbox", { name: "あなたとして warden-tf に送る" }) as HTMLTextAreaElement;
 
-  // Enter だけでは送らず、改行になる
-  await user.type(box, "末尾スラッシュは{Enter}なしで");
+  // Shift+Enter では送らず、改行になる
+  await user.type(box, "末尾スラッシュは{Shift>}{Enter}{/Shift}なしで");
   expect(send).not.toHaveBeenCalled();
   expect(box.value).toBe("末尾スラッシュは\nなしで");
 
-  await user.keyboard("{Meta>}{Enter}{/Meta}");
+  await user.keyboard("{Enter}");
 
   expect(send).toHaveBeenCalledWith(sampleAgent.id, "末尾スラッシュは\nなしで");
   await waitFor(() => expect(box.value).toBe(""));
@@ -48,7 +48,7 @@ test("送信の返事を待つあいだに書き足した文は消さない", as
   let sent = () => {};
   const send = () => new Promise<void>((resolve) => (sent = resolve));
   renderWithApi(<Pane agent={sampleAgent} />, { api: fakeApi({ send }) });
-  await user.type(composer(), "直して{Meta>}{Enter}{/Meta}。あとテストも");
+  await user.type(composer(), "直して{Enter}。あとテストも");
 
   await act(async () => sent());
 

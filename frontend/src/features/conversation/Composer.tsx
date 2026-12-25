@@ -4,7 +4,6 @@ import { type RefObject, useEffect, useId, useState } from "react";
 import { type AgentView, type CommandView, errorMessage } from "../../api/client";
 import { useApp } from "../../app/AppProviders";
 import { showNotice } from "../../app/notice";
-import { keyLabel } from "../../app/platform";
 import { cx } from "../../ui/cx";
 import { Spinner } from "../../ui/Spinner";
 import { agentLabel } from "../workspace/agentStatus";
@@ -32,10 +31,9 @@ function canTakeFocus(): boolean {
   return !document.activeElement?.matches("input, textarea, [data-request]") && document.querySelector('[role="dialog"]') === null;
 }
 
-// 会話の入力欄。Enter で改行、⌘Enter(Windows では Ctrl+Enter)で送信。作業中・返事待ちでも送れる
+// 会話の入力欄。Enter で送信、Shift+Enter で改行(macOS と Windows で同じ)。作業中・返事待ちでも送れる
 export function Composer({ agent, text, onTextChange, onSent, inputRef }: Props) {
-  const { api, platform } = useApp();
-  const sendLabel = keyLabel(platform, "Enter");
+  const { api } = useApp();
   const queryClient = useQueryClient();
   const noteId = useId();
   const listId = useId();
@@ -131,17 +129,20 @@ export function Composer({ agent, text, onTextChange, onSent, inputRef }: Props)
           onKeyDown={(e) => {
             // 変換中のキーは送信にも候補の操作にも使わない(Safari は isComposing が偽で keyCode 229)
             if (e.nativeEvent.isComposing || e.keyCode === 229) return;
-            if (e.key === "Enter" && (platform === "windows" ? e.ctrlKey : e.metaKey)) {
-              e.preventDefault();
-              submit();
+            // 修飾キーの付いた Enter(Shift+Enter の改行など)は既定の動きに任せる
+            const plainEnter = e.key === "Enter" && !e.shiftKey && !e.metaKey && !e.ctrlKey;
+            if (!showing) {
+              if (plainEnter) {
+                e.preventDefault();
+                submit();
+              }
               return;
             }
-            if (!showing) return;
             if (e.key === "ArrowDown" || e.key === "ArrowUp") {
               e.preventDefault();
               move(e.key === "ArrowDown" ? 1 : -1);
-            } else if (e.key === "Enter" || (e.key === "Tab" && !e.shiftKey)) {
-              // 候補が出ているあいだの Enter は改行しない。Shift+Tab はフォーカスを戻すのに残す
+            } else if (plainEnter || (e.key === "Tab" && !e.shiftKey)) {
+              // 候補が出ているあいだの Enter は送らずに候補を選ぶ。Shift+Tab はフォーカスを戻すのに残す
               e.preventDefault();
               pick(matches[selected]);
             } else if (e.key === "Escape") {
@@ -153,7 +154,7 @@ export function Composer({ agent, text, onTextChange, onSent, inputRef }: Props)
       </div>
       <div className="flex items-center gap-2 pl-2.5">
         <div id={noteId} className="min-w-0 flex-1 text-2xs break-words text-ink-sub">
-          {!send.isError && <p className="m-0">{sendLabel} で送信</p>}
+          {!send.isError && <p className="m-0">Enter で送信</p>}
           {/* 前からある要素に role を付け足すと読み上げないことがあるので、別の要素として差し込む */}
           {send.isError && (
             <p role="alert" className="m-0 text-danger">
@@ -178,7 +179,7 @@ export function Composer({ agent, text, onTextChange, onSent, inputRef }: Props)
           <button
             type="submit"
             aria-label="送信"
-            title={`送信 ${sendLabel}`}
+            title="送信 Enter"
             aria-busy={sending ? true : undefined}
             disabled={!hasText || sending}
             className={cx(round, "bg-accent text-on-accent hover:bg-accent/85 disabled:bg-hover disabled:text-ink-sub")}
