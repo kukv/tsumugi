@@ -11,7 +11,7 @@ test("GFM を描く: 見出し、箇条書き、表、コード、強調", () =>
       source={[
         "## 結果",
         "",
-        "- **hidden-content-scan**: 0 件",
+        "- **lint-kit**: 0 件",
         "- `terraform-plan-comment-action`: 0 件",
         "",
         "| リポ | 件数 |",
@@ -26,7 +26,7 @@ test("GFM を描く: 見出し、箇条書き、表、コード、強調", () =>
   );
   expect(screen.getByRole("heading", { level: 2, name: "結果" })).toBeTruthy();
   expect(screen.getAllByRole("listitem")).toHaveLength(2);
-  expect(screen.getByText("hidden-content-scan").tagName).toBe("STRONG");
+  expect(screen.getByText("lint-kit").tagName).toBe("STRONG");
   expect(screen.getByRole("table")).toBeTruthy();
   expect(screen.getByText("+ 追加した行").closest("pre")).toBeTruthy();
 });

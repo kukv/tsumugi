@@ -23,7 +23,7 @@ describe("TestOutboxSurvivesReopen", () => {
         at: new Date(at + 1000),
         role: timeline.roleUser,
         text: "二つ目",
-        to: "br-cluster",
+        to: "aurora",
       }),
     ];
     let s = open(dir);

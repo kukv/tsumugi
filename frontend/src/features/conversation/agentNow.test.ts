@@ -9,7 +9,7 @@ test("待っている許可は requestId と toolName と入力を返す", () =>
   expect(agentNow(sampleTimeline).permission).toEqual({
     requestId: "req_01",
     toolName: "Bash",
-    input: '{"command":"git push origin fix-zitadel-login"}',
+    input: '{"command":"git push origin fix-warden-login"}',
   });
 });
 

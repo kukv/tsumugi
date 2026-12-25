@@ -43,7 +43,7 @@ describe("workSummary", () => {
           id: "1",
           name: "mcp__plugin_tsumugi_ws__ws_spawn",
           label: "エージェントを作る",
-          input: '{"repo":"br-cluster"}',
+          input: '{"repo":"aurora"}',
           output: "",
           isError: false,
           done: true,
@@ -51,7 +51,7 @@ describe("workSummary", () => {
           text: "",
         },
       ]),
-    ).toBe("エージェントを作る br-cluster");
+    ).toBe("エージェントを作る aurora");
   });
 });
 
@@ -63,15 +63,15 @@ describe("inputPretty", () => {
 });
 
 describe("toolHead", () => {
-  const base = { id: "1", name: "x", label: "x", input: '{"to":"br-cluster"}', output: "", isError: false, done: true };
+  const base = { id: "1", name: "x", label: "x", input: '{"to":"aurora"}', output: "", isError: false, done: true };
   it("やり取りの行は、相手と本文の頭(1 行にして切る)", () => {
-    expect(toolHead({ ...base, peer: "br-cluster", text: "【報告】\n直しました" })).toBe("br-cluster 【報告】 直しました");
+    expect(toolHead({ ...base, peer: "aurora", text: "【報告】\n直しました" })).toBe("aurora 【報告】 直しました");
     expect(toolHead({ ...base, peer: "a", text: "x".repeat(100) })).toBe(`a ${"x".repeat(60)}…`);
   });
   it("相手の無いやり取り(引き継ぎ)は、前に空白を付けず本文の頭から始まる", () => {
     expect(toolHead({ ...base, peer: "", text: "このタスクは…\n続き" })).toBe("このタスクは… 続き");
   });
   it("やり取りでなければ入力の頭", () => {
-    expect(toolHead({ ...base, peer: "", text: "" })).toBe("br-cluster");
+    expect(toolHead({ ...base, peer: "", text: "" })).toBe("aurora");
   });
 });

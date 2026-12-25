@@ -13,7 +13,7 @@ export default meta;
 
 type Story = StoryObj<typeof CloseWorkspaceSheet>;
 
-// fix-zitadel-login に未コミットと未 push があり、ワークスペースは閉じられない
+// fix-warden-login に未コミットと未 push があり、ワークスペースは閉じられない
 export const 止まるタスクあり: Story = {
   decorators: [withApi({ checkClose: async (taskId) => (taskId === sampleTask.id ? sampleBlockers : []) })],
 };

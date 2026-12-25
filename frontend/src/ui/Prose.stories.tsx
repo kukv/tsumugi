@@ -15,9 +15,9 @@ export const 要素: StoryObj<typeof Prose> = {
         </p>
         <ul>
           <li>
-            <strong>br-cluster</strong>: ingress を直した
+            <strong>aurora</strong>: ingress を直した
           </li>
-          <li>zitadel-tf: redirect_uris を直した</li>
+          <li>warden-tf: redirect_uris を直した</li>
         </ul>
         <blockquote>
           <p>push はまだしていません。</p>
@@ -34,7 +34,7 @@ export const 要素: StoryObj<typeof Prose> = {
           </thead>
           <tbody>
             <tr>
-              <td>br-cluster</td>
+              <td>aurora</td>
               <td>済み</td>
             </tr>
           </tbody>

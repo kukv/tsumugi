@@ -26,10 +26,10 @@ test("タスクの表示名と会話の相手を出し、名前に触れると�
   expect(screen.getByText("あなた ⇄ オーケストレーター")).toBeTruthy();
   cleanup();
   header(sampleTeamTask, sampleTeamAgent);
-  expect(screen.getByText("オーケストレーター ⇄ br-cluster")).toBeTruthy();
+  expect(screen.getByText("オーケストレーター ⇄ aurora")).toBeTruthy();
   cleanup();
   header(sampleTask, sampleAgent);
-  expect(screen.getByText("あなた ⇄ zitadel-tf")).toBeTruthy();
+  expect(screen.getByText("あなた ⇄ warden-tf")).toBeTruthy();
 });
 
 test("名前をダブルクリックすると onRename を呼ぶ。欄を出すかは renaming で決まる", async () => {

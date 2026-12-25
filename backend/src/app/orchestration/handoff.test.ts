@@ -24,12 +24,12 @@ const noticeWant =
   "このタスクにオーケストレーターが付きました。これからの指示はオーケストレーターから届きます。" +
   "報告と質問は `ws_msg`（宛先 `orchestrator`）で送ってください。今の作業は、そのまま続けてください。";
 
-// promotedTask はソロの structure のタスクを昇格したあとの形(オーケストレーターと、元のエージェント 1 体)。
+// promotedTask はソロの stratus のタスクを昇格したあとの形(オーケストレーターと、元のエージェント 1 体)。
 function promotedTask(): task.Task {
-  return teamTask().with({ agents: [newAgent("structure")] });
+  return teamTask().with({ agents: [newAgent("stratus")] });
 }
 
-// soloTalk はソロのあいだの structure の記録。要約には利用者とエージェントの発言だけが入る。
+// soloTalk はソロのあいだの stratus の記録。要約には利用者とエージェントの発言だけが入る。
 function soloTalk(): timeline.Event[] {
   return [
     new timeline.Event({ kind: timeline.kindMessage, role: timeline.roleUser, text: "直して", at: now }),
@@ -63,16 +63,16 @@ describe("TestHandoffOrder", () => {
     expect(at(calls, 0).event).toEqual(message(timeline.fromApp, "", noticeWant));
     // ② オーケストレーターへの引き継ぎ(ws_ls の文と、ソロの会話の要約)
     const handoff =
-      "このタスクは、ソロ（利用者とエージェント structure の直接の会話）から、オーケストレーターのいるタスクになりました。" +
-      "structure はそのまま動いていて、あなたの配下に入ります。structure への指示は `ws_msg` で送ってください（`ws_spawn` で作り直さない）。\n" +
+      "このタスクは、ソロ（利用者とエージェント stratus の直接の会話）から、オーケストレーターのいるタスクになりました。" +
+      "stratus はそのまま動いていて、あなたの配下に入ります。stratus への指示は `ws_msg` で送ってください（`ws_spawn` で作り直さない）。\n" +
       "\n" +
       "## 今のエージェント（ws_ls の結果）\n" +
-      "structure: リポ " +
-      fspathtest.path("/ghq/github.com/kukv/structure") +
+      "stratus: リポ " +
+      fspathtest.path("/ghq/github.com/kukv/stratus") +
       "、ブランチ fix-login、状態 working\n" +
       "\n" +
-      "## これまでの利用者と structure の会話（メッセージの本文だけ）\n" +
-      "【利用者】\n直して\n\n【structure】\n直しました\n" +
+      "## これまでの利用者と stratus の会話（メッセージの本文だけ）\n" +
+      "【利用者】\n直して\n\n【stratus】\n直しました\n" +
       "\n" +
       "利用者の指示を待ってください。";
     expect(at(calls, 1).agent).toEqual(orchestratorOf(tk).id);
@@ -95,7 +95,7 @@ describe("TestHandoffNoticeByStatus", () => {
     expect(at(calls, 0).agent).toEqual(st.id);
     expect(at(calls, 0).event).toEqual(message(timeline.fromApp, "", noticeWant));
     expect(at(calls, 1).event?.text).toContain(
-      "structure: リポ " + fspathtest.path("/ghq/github.com/kukv/structure") + "、ブランチ fix-login、状態 stopped",
+      "stratus: リポ " + fspathtest.path("/ghq/github.com/kukv/stratus") + "、ブランチ fix-login、状態 stopped",
     );
   });
 

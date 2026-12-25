@@ -210,7 +210,7 @@ gitc-fixed:  tool_result (0.0s, is_error=False): diff --git a/README.md b/README
 
 勧める形（Task 12）:
 
-- アプリは、オーケストレーターを起動するたびに、タスクの worktree の名前ごとに次の 4 つの許可と 3 つの拒否を足す。名前は、タスクのディレクトリから見た相対の名前（`br-cluster`、`structure-2` など）。
+- アプリは、オーケストレーターを起動するたびに、タスクの worktree の名前ごとに次の 4 つの許可と 3 つの拒否を足す。名前は、タスクのディレクトリから見た相対の名前（`aurora`、`stratus-2` など）。
   - 許可: `Bash(git -C <名前> status *)` `Bash(git -C <名前> diff *)` `Bash(git -C <名前> log *)` `Bash(git -C <名前> show *)`
   - 拒否: `Bash(git -C <名前> diff *--output*)` `Bash(git -C <名前> log *--output*)` `Bash(git -C <名前> show *--output*)`
 - オーケストレーターへの指示（役割の指示かスキル）で、worktree の git は `git -C <名前> <サブコマンド>` の形で読み、`cd` しない、絶対パスを使わない、と伝える。

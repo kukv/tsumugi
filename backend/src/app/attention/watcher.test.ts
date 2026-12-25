@@ -36,11 +36,11 @@ function soloTask(): task.Task {
     name: task.newName("fix-login"),
     dir: fspathtest.abs("/ws/alpha/tasks/fix-login"),
     mode: task.modeSolo,
-    agents: [newAgent("structure")],
+    agents: [newAgent("stratus")],
   });
 }
 
-// teamTask はオーケストレーターと structure・zitadel-tf のエージェントがいるタスク。
+// teamTask はオーケストレーターと stratus・warden-tf のエージェントがいるタスク。
 function teamTask(): task.Task {
   return new task.Task({
     id: task.newID(),
@@ -49,7 +49,7 @@ function teamTask(): task.Task {
     dir: fspathtest.abs("/ws/alpha/tasks/fix-login"),
     mode: task.modeOrchestrated,
     orchestrator: { ok: true, value: agent.newOrchestrator(agent.newID(), fspathtest.abs("/ws/alpha/tasks/fix-login")) },
-    agents: [newAgent("structure"), newAgent("zitadel-tf")],
+    agents: [newAgent("stratus"), newAgent("warden-tf")],
   });
 }
 
@@ -147,8 +147,8 @@ async function wantCalls(e: Env, ...want: attentiontest.Call[]): Promise<void> {
   expect(e.log.all()).toEqual(want);
 }
 
-const structureTitle = "fix-login / structure";
-const zitadelTitle = "fix-login / zitadel-tf";
+const stratusTitle = "fix-login / stratus";
+const wardenTitle = "fix-login / warden-tf";
 const orchestratorTitle = "fix-login / オーケストレーター";
 
 describe("TestNotifiesWaitingRequest", () => {
@@ -158,7 +158,7 @@ describe("TestNotifiesWaitingRequest", () => {
     e.w.start();
     ask(e, st, "r1");
     // 通知は時間がかかることがあるので、バッジが先
-    await wantCalls(e, count(1), notify(e, st, structureTitle, "r1"));
+    await wantCalls(e, count(1), notify(e, st, stratusTitle, "r1"));
   });
 
   test("オーケストレーター", async () => {
@@ -174,7 +174,7 @@ describe("TestNotifiesWaitingRequest", () => {
     const st = at(e.task.agents, 0).id;
     e.w.start();
     ask(e, st, "r1");
-    await wantCalls(e, count(1), notify(e, st, "ログインの修正 / structure", "r1"));
+    await wantCalls(e, count(1), notify(e, st, "ログインの修正 / stratus", "r1"));
   });
 });
 
@@ -200,7 +200,7 @@ describe("TestNoNotificationForViewedConversation", () => {
       e.w.start();
       const want = [count(1)];
       if (tt.notified) {
-        want.push(notify(e, st, structureTitle, "r1"));
+        want.push(notify(e, st, stratusTitle, "r1"));
       }
       await wantCalls(e, ...want);
     });
@@ -217,11 +217,11 @@ describe("TestNoNotificationForViewedConversation", () => {
 
     e.w.setViewing(st, false);
     ask(e, st, "r2");
-    await wantCalls(e, count(1), count(2), notify(e, st, structureTitle, "r2"));
+    await wantCalls(e, count(1), count(2), notify(e, st, stratusTitle, "r2"));
 
     // 出していない通知は消さない
     resolve(e, st, "r1");
-    await wantCalls(e, count(1), count(2), notify(e, st, structureTitle, "r2"), count(1));
+    await wantCalls(e, count(1), count(2), notify(e, st, stratusTitle, "r2"), count(1));
   });
 });
 
@@ -236,9 +236,9 @@ describe("TestBadgeCountsRequests", () => {
     e.w.start();
     const want = [
       count(3),
-      notify(e, st, structureTitle, "r1"),
-      notify(e, st, structureTitle, "r2"),
-      notify(e, zi, zitadelTitle, "r3"),
+      notify(e, st, stratusTitle, "r1"),
+      notify(e, st, stratusTitle, "r2"),
+      notify(e, zi, wardenTitle, "r3"),
     ];
     await wantCalls(e, ...want);
 
@@ -283,7 +283,7 @@ describe("TestResolvedDuringNotify", () => {
     ask(e, st, "r2");
     ask(e, zi, "r3");
     e.w.start();
-    await wantCalls(e, count(3), notify(e, st, structureTitle, "r1"));
+    await wantCalls(e, count(3), notify(e, st, stratusTitle, "r1"));
 
     resolve(e, st, "r1");
     resolve(e, st, "r2");
@@ -291,10 +291,10 @@ describe("TestResolvedDuringNotify", () => {
     await wantCalls(
       e,
       count(3),
-      notify(e, st, structureTitle, "r1"),
+      notify(e, st, stratusTitle, "r1"),
       count(1),
       withdraw(e, st, "r1"),
-      notify(e, zi, zitadelTitle, "r3"),
+      notify(e, zi, wardenTitle, "r3"),
     );
   });
 });
@@ -311,9 +311,9 @@ describe("TestStoppedAgentDropsRequests", () => {
       e.w.start();
       const want = [
         count(3),
-        notify(e, st, structureTitle, "r1"),
-        notify(e, zi, zitadelTitle, "r2"),
-        notify(e, st, structureTitle, "r3"),
+        notify(e, st, stratusTitle, "r1"),
+        notify(e, zi, wardenTitle, "r2"),
+        notify(e, st, stratusTitle, "r3"),
       ];
       await wantCalls(e, ...want);
 
@@ -337,10 +337,10 @@ describe("TestNotifyFailureKeepsBadge", () => {
     try {
       e.w.start();
       ask(e, st, "r1");
-      await wantCalls(e, count(1), notify(e, st, structureTitle, "r1"));
+      await wantCalls(e, count(1), notify(e, st, stratusTitle, "r1"));
 
       ask(e, st, "r2");
-      const want = [count(1), notify(e, st, structureTitle, "r1"), count(2), notify(e, st, structureTitle, "r2")];
+      const want = [count(1), notify(e, st, stratusTitle, "r1"), count(2), notify(e, st, stratusTitle, "r2")];
       await wantCalls(e, ...want);
 
       // エラーでも通知は出ていることがあるので、片づいたら消す
@@ -367,10 +367,10 @@ describe("TestUnknownAgentIsNotNotified", () => {
       await wantCalls(e, count(1));
 
       ask(e, st, "r2");
-      await wantCalls(e, count(1), count(2), notify(e, st, structureTitle, "r2"));
+      await wantCalls(e, count(1), count(2), notify(e, st, stratusTitle, "r2"));
 
       resolve(e, gone, "r1");
-      await wantCalls(e, count(1), count(2), notify(e, st, structureTitle, "r2"), count(1));
+      await wantCalls(e, count(1), count(2), notify(e, st, stratusTitle, "r2"), count(1));
       expect(errLog).toHaveBeenCalledWith("返事待ちのエージェントのタスクが分からないので通知しません", {
         agent: gone.toString(),
         err: `見つかりません: agent ${gone.toString()}`,

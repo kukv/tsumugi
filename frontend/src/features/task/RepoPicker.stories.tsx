@@ -9,7 +9,7 @@ import { FetchFailedBanner, RepoPicker } from "./RepoPicker";
 import { useRepoSelection } from "./useRepoSelection";
 
 // 選んだ値は本体の絶対パス
-const [cluster, , , zitadel] = sampleRepos;
+const [cluster, , , warden] = sampleRepos;
 
 type Demo = {
   // 初めに選んでおくリポジトリ(本体の絶対パス)
@@ -58,7 +58,7 @@ export default meta;
 
 type Story = StoryObj<typeof Harness>;
 
-export const 通常: Story = { args: { initial: [zitadel.path] } };
+export const 通常: Story = { args: { initial: [warden.path] } };
 
 export const 空: Story = { args: {}, decorators: [withApi({ repos: async () => [] })] };
 
@@ -76,7 +76,7 @@ export const 選べないリポがある: Story = {
 };
 
 export const ブランチを聞かれた: Story = {
-  args: { initial: [zitadel.path, cluster.path], asked: { repo: cluster, candidates: ["main", "develop"] } },
+  args: { initial: [warden.path, cluster.path], asked: { repo: cluster, candidates: ["main", "develop"] } },
 };
 
 export const 取得できないリポの帯: StoryObj<typeof FetchFailedBanner> = {

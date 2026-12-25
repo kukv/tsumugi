@@ -164,7 +164,7 @@ describe("TestMsgQueuedReturnsNote", () => {
   test("MsgQueuedReturnsNote", async () => {
     const { h } = fakeHandlers({ messageError: new QueuedError({ cause: new Error("起動できません") }) });
     const res = await callTool(wsTools(agent.roleOrchestrator, agent.newID(), h), "ws_msg", {
-      to: "br-cluster",
+      to: "aurora",
       text: "進み具合は?",
     });
     expect(res).toEqual({ text: note, isError: false });
@@ -175,7 +175,7 @@ describe("TestMsgQueuedReturnsNote", () => {
     const wrapped = new Error("包んだ", { cause: new QueuedError() });
     const { h } = fakeHandlers({ messageError: wrapped });
     const res = await callTool(wsTools(agent.roleOrchestrator, agent.newID(), h), "ws_msg", {
-      to: "br-cluster",
+      to: "aurora",
       text: "進み具合は?",
     });
     expect(res).toEqual({ text: note, isError: false });
@@ -185,30 +185,30 @@ describe("TestMsgQueuedReturnsNote", () => {
 describe("TestSpawnForwardsToSocket", () => {
   test("SpawnForwardsToSocket", async () => {
     const caller = agent.newID();
-    const spawned = lsMember("br-cluster", "bright-room", agent.statusIdle).agent;
+    const spawned = lsMember("aurora", "acme", agent.statusIdle).agent;
     const { h, calls } = fakeHandlers({ spawned });
     const tools = wsTools(agent.roleOrchestrator, caller, h);
     const res = await callTool(tools, "ws_spawn", {
-      repo: "/src/br-cluster",
+      repo: "/src/aurora",
       branch: "align-url",
       instruction: "ログインを直して",
     });
     expect(res.isError).toBe(false);
-    expect(res.text).toContain("br-cluster");
+    expect(res.text).toContain("aurora");
     expect(calls).toEqual([
       {
         op: "spawn",
         caller,
-        input: { repo: "/src/br-cluster", branch: branch.newName("align-url"), instruction: "ログインを直して" },
+        input: { repo: "/src/aurora", branch: branch.newName("align-url"), instruction: "ログインを直して" },
       },
     ]);
     // branch は任意の引数。省くとゼロ値のまま渡す
-    const res2 = await callTool(tools, "ws_spawn", { repo: "structure", instruction: "直して" });
+    const res2 = await callTool(tools, "ws_spawn", { repo: "stratus", instruction: "直して" });
     expect(res2.isError).toBe(false);
     expect(calls[1]).toEqual({
       op: "spawn",
       caller,
-      input: { repo: "structure", branch: branch.zeroName, instruction: "直して" },
+      input: { repo: "stratus", branch: branch.zeroName, instruction: "直して" },
     });
   });
 });
@@ -237,7 +237,7 @@ describe("TestBranchErrorFromApp", () => {
 describe("TestLsReturnsAppText", () => {
   for (const role of [agent.roleAgent, agent.roleOrchestrator]) {
     for (const ms of [
-      [lsMember("br-cluster", "bright-room", agent.statusWorking), lsMember("zitadel-tf", "kukv", agent.statusIdle)],
+      [lsMember("aurora", "acme", agent.statusWorking), lsMember("warden-tf", "kukv", agent.statusIdle)],
       [],
     ]) {
       test(`${role} ${ms.length} 体`, async () => {
@@ -256,8 +256,8 @@ describe("TestToolErrorFromApp", () => {
     const { h } = fakeHandlers({ fail: new Error("エージェントは 5 体までです") });
     const tools = wsTools(agent.roleOrchestrator, agent.newID(), h);
     for (const [name, args] of [
-      ["ws_msg", { to: "br-cluster", text: "やって" }],
-      ["ws_spawn", { repo: "br-cluster", instruction: "やって" }],
+      ["ws_msg", { to: "aurora", text: "やって" }],
+      ["ws_spawn", { repo: "aurora", instruction: "やって" }],
       ["ws_ls", {}],
     ] as const) {
       const res = await callTool(tools, name, args);

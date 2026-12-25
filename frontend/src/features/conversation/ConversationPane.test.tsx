@@ -30,7 +30,7 @@ test("⌘Enter で送信し、入力欄が空になる", async () => {
   renderWithApi(<Pane agent={sampleAgent} />, {
     api: fakeApi({ send }),
   });
-  const box = screen.getByRole("textbox", { name: "あなたとして zitadel-tf に送る" }) as HTMLTextAreaElement;
+  const box = screen.getByRole("textbox", { name: "あなたとして warden-tf に送る" }) as HTMLTextAreaElement;
 
   // Enter だけでは送らず、改行になる
   await user.type(box, "末尾スラッシュは{Enter}なしで");
@@ -64,7 +64,7 @@ test("許可を押すと respondPermission(agentId, requestId, true)", async () 
 
   // 返事待ちの許可確認(git push)にだけボタンが出る。止まって無効になったもの(terraform plan)には出ない
   expect(await screen.findByText("プロセスが止まったため無効になりました")).toBeTruthy();
-  expect(screen.getByText("Bash git push origin fix-zitadel-login")).toBeTruthy();
+  expect(screen.getByText("Bash git push origin fix-warden-login")).toBeTruthy();
   const allow = screen.getAllByRole("button", { name: "許可" });
   expect(allow).toHaveLength(1);
 
@@ -89,7 +89,7 @@ test("質問の項目は許可確認ではなく、答える欄で出す", async
   ]);
 });
 
-const composerName = "あなたとして zitadel-tf に送る";
+const composerName = "あなたとして warden-tf に送る";
 const composer = () => screen.getByRole("textbox", { name: composerName }) as HTMLTextAreaElement;
 // フォーカスを移すのは少し後なので、移すならここまでに移る
 const settle = () => act(() => new Promise((r) => setTimeout(r, 150)));
@@ -167,9 +167,9 @@ test.each([
   }
 });
 
-test("やり取りが無いと「zitadel-tf に何を頼みますか?」と出す", async () => {
+test("やり取りが無いと「warden-tf に何を頼みますか?」と出す", async () => {
   renderWithApi(<Pane agent={sampleAgent} />, { api: fakeApi({ timeline: async () => [] }) });
-  expect(await screen.findByText("zitadel-tf に何を頼みますか?")).toBeTruthy();
+  expect(await screen.findByText("warden-tf に何を頼みますか?")).toBeTruthy();
 });
 
 test("あなたの発言には頭文字を付けない。左の発言には付ける", async () => {
@@ -177,8 +177,8 @@ test("あなたの発言には頭文字を付けない。左の発言には付�
 
   const [mine] = await screen.findAllByRole("article", { name: "あなた" });
   expect(within(mine).queryByText("あ")).toBeNull();
-  const [theirs] = screen.getAllByRole("article", { name: "zitadel-tf" });
-  expect(within(theirs).getByText("Z")).toBeTruthy();
+  const [theirs] = screen.getAllByRole("article", { name: "warden-tf" });
+  expect(within(theirs).getByText("W")).toBeTruthy();
 });
 
 // 名前(「A → B」の形を含む)で会話の 1 通を探し、置かれた側を返す
@@ -197,20 +197,20 @@ test("エージェントの会話では、オーケストレーターからの�
   expect(await sideOf("あなた", "PR は下書きで作って")).toBe("right");
 });
 
-test("エージェントの会話では、ws_msg で送った報告が左に「br-cluster → オーケストレーター」で出る", async () => {
+test("エージェントの会話では、ws_msg で送った報告が左に「aurora → オーケストレーター」で出る", async () => {
   renderWithApi(<Pane agent={sampleTeamAgent} />);
 
-  expect(await sideOf("br-cluster → オーケストレーター", "kustomize build も通っています")).toBe("left");
+  expect(await sideOf("aurora → オーケストレーター", "kustomize build も通っています")).toBe("left");
 });
 
 test("ws_msg で送れなかった文は、吹き出しの下に送れなかった理由を出す", async () => {
   renderWithApi(<Pane agent={sampleTeamAgent} />);
 
-  const [failed] = await screen.findAllByRole("article", { name: "br-cluster → zitadel-tf" });
+  const [failed] = await screen.findAllByRole("article", { name: "aurora → warden-tf" });
   expect(failed.textContent).toContain("そちらも /auth/callback に合わせてください");
   expect(within(failed).getByText("送れませんでした: 入力が正しくありません: エージェントが送れる宛先は orchestrator だけです")).toBeTruthy();
   // 送れた報告には出さない
-  const [sent] = screen.getAllByRole("article", { name: "br-cluster → オーケストレーター" });
+  const [sent] = screen.getAllByRole("article", { name: "aurora → オーケストレーター" });
   expect(within(sent).queryByText(/送れませんでした/)).toBeNull();
 });
 
@@ -229,7 +229,7 @@ test("オーケストレーターの会話は、あなたとオーケストレ�
 
   // 作業を開き、届いた報告の行を開くと全文が読める
   await user.click(screen.getByRole("button", { name: /作業 4 件/ }));
-  const report = screen.getByRole("button", { name: /^br-cluster 【やったこと】/ });
+  const report = screen.getByRole("button", { name: /^aurora 【やったこと】/ });
   await user.click(report);
   expect(report.nextElementSibling?.textContent).toBe("【やったこと】ingress を直しました。\nkustomize build も通っています。");
   // ws の道具は CLI の名前でなく、利用者向けの名前で出す
@@ -246,7 +246,7 @@ test("エージェントとオーケストレーターの発言は Markdown で�
 
   const [you] = await screen.findAllByRole("article", { name: "あなた" });
   expect(you.textContent).toContain("**ここ**を直して");
-  const [agent] = screen.getAllByRole("article", { name: "zitadel-tf" });
+  const [agent] = screen.getAllByRole("article", { name: "warden-tf" });
   expect(within(agent).getAllByRole("listitem")).toHaveLength(2);
   expect(within(agent).getByText("main.tf").tagName).toBe("STRONG");
 });
@@ -255,7 +255,7 @@ test("ソロの会話では、あなたの発言が右、エージェントの�
   renderWithApi(<Pane agent={sampleAgent} />);
 
   expect(await sideOf("あなた", "redirect_uris に末尾スラッシュ付きの URL を足して")).toBe("right");
-  expect(await sideOf("zitadel-tf", "push してよいですか?")).toBe("left");
+  expect(await sideOf("warden-tf", "push してよいですか?")).toBe("left");
 });
 
 test("アプリからの知らせは吹き出しでなく案内にする", async () => {
@@ -314,7 +314,7 @@ test("通知から開くと、その確認まで送る。同じ通知をもう�
     api: fakeApi({ timeline: async () => [...waiting, ...later] }),
   });
 
-  const command = await screen.findByText("Bash git push origin fix-zitadel-login");
+  const command = await screen.findByText("Bash git push origin fix-warden-login");
   await waitFor(() => expect(onFocused).toHaveBeenCalledTimes(1));
   const card = command.closest<HTMLElement>('[tabindex="-1"]');
   expect(document.activeElement).toBe(card);
@@ -381,7 +381,7 @@ test("キャッシュに確認があるときは、取り直しを待ってか�
   const onFocused = vi.fn();
   let items = waiting;
   renderWithApi(<Returned onFocused={onFocused} />, { api: fakeApi({ timeline: async () => items }) });
-  await screen.findByText("Bash git push origin fix-zitadel-login");
+  await screen.findByText("Bash git push origin fix-warden-login");
 
   await user.click(screen.getByRole("button", { name: "ほかの会話へ" }));
   items = [...waiting, ...later];
@@ -390,7 +390,7 @@ test("キャッシュに確認があるときは、取り直しを待ってか�
 
   await screen.findByText("push してよいですか?");
   await waitFor(() => expect(onFocused).toHaveBeenCalledTimes(1));
-  const command = screen.getByText("Bash git push origin fix-zitadel-login");
+  const command = screen.getByText("Bash git push origin fix-warden-login");
   expect(document.activeElement).toBe(command.closest('[tabindex="-1"]'));
   expect(scrollTops.slice(before)).toEqual([]);
 });
@@ -411,7 +411,7 @@ test("確認がまだ届いていなければ、届いてから送る", async ()
   items = [...later, ...waiting];
   await act(() => queryClient.invalidateQueries({ queryKey: ["timeline", sampleAgent.id] }));
 
-  const command = await screen.findByText("Bash git push origin fix-zitadel-login");
+  const command = await screen.findByText("Bash git push origin fix-warden-login");
   await waitFor(() => expect(onFocused).toHaveBeenCalledTimes(1));
   expect(document.activeElement).toBe(command.closest('[tabindex="-1"]'));
   expect(scrollTops).toEqual([]);
@@ -424,7 +424,7 @@ test("focusRequestId が無ければ、いままでどおりいちばん下を�
     api: fakeApi({ timeline: async () => items }),
   });
 
-  await screen.findByText("Bash git push origin fix-zitadel-login");
+  await screen.findByText("Bash git push origin fix-warden-login");
   await waitFor(() => expect(scrollTops[scrollTops.length - 1]).toBe(1000));
   expect(scrollIntoView).not.toHaveBeenCalled();
 

@@ -205,7 +205,7 @@ func (s *Service) Branch(ctx context.Context, caller agent.ID, name branch.Name)
 
 **文言:**
 - `rolePrompt`（ブランチなし）: 「あなたはタスク『%s』のエージェント %s です。担当は worktree `%s` だけです。ブランチはまだありません。コードを変える前に、内容に合う名前を付けて `ws_branch` を呼んでください。作業を始める前に `tsumugi:agent-rules` スキルを使ってください。」ブランチがあるときは今の文のまま。
-- `MembersText`: ブランチが無ければ `br-cluster: リポ github.com/kukv/br-cluster、ブランチなし、状態 idle`。
+- `MembersText`: ブランチが無ければ `aurora: リポ github.com/kukv/aurora、ブランチなし、状態 idle`。
 - `agent-rules` の 2 を次に替える: 「2. ブランチがまだ無ければ、コードを変える前に `ws_branch` で切る。名前は英小文字と数字とハイフンで、内容が分かる 2〜4 語（例: `align-callback-url`）。利用者の指示かリポの決まりがあれば従う。調べるだけなら切らない。切ったあとは、ブランチを切り替えない。」
 - `orchestrator` の「いつ `ws_spawn` するか」に足す: 「- このタスクで最初に `ws_spawn` するときは、`branch` でブランチ名を渡す。名前は英小文字と数字とハイフンで、タスク全体の内容が分かる 2〜4 語（例: `align-callback-url`）。利用者の指示かリポの決まりがあれば従う。全リポで同じ名前を使うので、2 回目からは省く。」同じ節の `<タスク名>-2` は `<ブランチ名>-2` に替える。
 

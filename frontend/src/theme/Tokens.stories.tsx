@@ -35,12 +35,12 @@ const colors = [
 ] as const;
 
 const texts = [
-  ["text-base font-semibold", "16 / 600", "タスク名 fix-zitadel-login"],
+  ["text-base font-semibold", "16 / 600", "タスク名 fix-warden-login"],
   ["text-sm", "14 / 400", "会話の本文。redirect_uris に末尾スラッシュ付きの URL を足して"],
   ["text-ui", "13 / 400", "本文の基準。ツリー・ボタン・入力欄"],
   ["text-xs text-ink-sub", "12 / 400", "補助の情報・欄の説明"],
   ["text-2xs font-semibold text-ink-sub", "11 / 600", "区分のラベル"],
-  ["font-mono text-xs", "mono 12", "git push origin fix-zitadel-login"],
+  ["font-mono text-xs", "mono 12", "git push origin fix-warden-login"],
 ] as const;
 
 const radii = [
@@ -66,8 +66,8 @@ export const All: StoryObj = {
         ))}
       </div>
       <div className="flex flex-wrap items-center gap-3 rounded-control border border-line bg-surface px-2.5 py-2">
-        <span className="font-medium">fix-zitadel-login</span>
-        <span className="text-ink-sub">あなた ⇄ zitadel-tf</span>
+        <span className="font-medium">fix-warden-login</span>
+        <span className="text-ink-sub">あなた ⇄ warden-tf</span>
         <span className="text-working">作業中</span>
         <span className="text-waiting">返事待ち</span>
         <span className="text-idle">停止中</span>

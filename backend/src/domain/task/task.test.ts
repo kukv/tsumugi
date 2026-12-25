@@ -70,14 +70,14 @@ describe("TestTaskBlockers", () => {
 
 describe("TestBlockersIncludeIdleCheckouts", () => {
   test("BlockersIncludeIdleCheckouts", () => {
-    let tk = orchestratedTask("github.com/kukv/br-cluster", "github.com/kukv/zitadel-tf");
-    const p = tk.planSpawn(mustCheckout(tk, "br-cluster"), mustBranch("feature/x"));
+    let tk = orchestratedTask("github.com/kukv/aurora", "github.com/kukv/warden-tf");
+    const p = tk.planSpawn(mustCheckout(tk, "aurora"), mustBranch("feature/x"));
     tk = addPlanned(tk, p);
-    const idle = mustCheckout(tk, "zitadel-tf");
+    const idle = mustCheckout(tk, "warden-tf");
 
     const ws = tk.worktrees();
     expect(ws).toHaveLength(2);
-    expect(ws[0]?.name.toString()).toBe("br-cluster");
+    expect(ws[0]?.name.toString()).toBe("aurora");
     expect(ws[0]?.branch).toEqual(mustBranch("feature/x"));
     expect(ws[1]?.name).toEqual(idle.name);
     expect(ws[1]?.dir).toEqual(idle.worktree);
@@ -110,13 +110,13 @@ describe("TestParseModeAcceptsBoth", () => {
 
 describe("TestCreateOrchestrated", () => {
   test("CreateOrchestrated", () => {
-    let tk = orchestratedTask("github.com/kukv/br-cluster");
+    let tk = orchestratedTask("github.com/kukv/aurora");
     expect(tk.isOrchestrated()).toBe(true);
     expect(tk.isSolo()).toBe(false);
     expect(tk.agents).toHaveLength(0);
     expect(tk.checkouts).toHaveLength(1);
     expect(tk.dir.toString()).toBe(fspathtest.path("/w/work/tasks/feature-x"));
-    const p = tk.planSpawn(mustCheckout(tk, "br-cluster"), mustBranch("feature/x"));
+    const p = tk.planSpawn(mustCheckout(tk, "aurora"), mustBranch("feature/x"));
     tk = addPlanned(tk, p);
     const m = tk.members();
     expect(m).toHaveLength(2);
@@ -127,7 +127,7 @@ describe("TestCreateOrchestrated", () => {
 
 describe("TestAgentFindsOrchestrator", () => {
   test("AgentFindsOrchestrator", () => {
-    const tk = orchestratedTask("github.com/kukv/br-cluster");
+    const tk = orchestratedTask("github.com/kukv/aurora");
     const o = orch(tk);
     expect(tk.agent(o.id).id).toEqual(o.id);
     const s = agent.newSessionID("sess");
@@ -152,16 +152,16 @@ describe("TestSoloHasNoOrchestrator", () => {
 describe("Review Focus", () => {
   // Blockers の Map のキーは fspath.Abs の toString()。タスクが持つのとは別に作った同じパスで引いても見つかる
   test("別に作った同じパスの Abs で組んだ Map でも、同じ blockers になる", () => {
-    let tk = orchestratedTask("github.com/kukv/br-cluster", "github.com/kukv/zitadel-tf");
-    tk = addPlanned(tk, tk.planSpawn(mustCheckout(tk, "br-cluster"), mustBranch("feature/x")));
+    let tk = orchestratedTask("github.com/kukv/aurora", "github.com/kukv/warden-tf");
+    tk = addPlanned(tk, tk.planSpawn(mustCheckout(tk, "aurora"), mustBranch("feature/x")));
     const own = new Map([
       [agentAt(tk, 0).worktree.toString(), new task.Dirtiness({ unpushed: 2 })],
-      [mustCheckout(tk, "zitadel-tf").worktree.toString(), new task.Dirtiness({ uncommitted: ["main.tf"] })],
+      [mustCheckout(tk, "warden-tf").worktree.toString(), new task.Dirtiness({ uncommitted: ["main.tf"] })],
     ]);
     const separate = new Map([
-      [fspath.newAbs(fspathtest.path("/w/work/tasks/feature-x/br-cluster")).toString(), new task.Dirtiness({ unpushed: 2 })],
+      [fspath.newAbs(fspathtest.path("/w/work/tasks/feature-x/aurora")).toString(), new task.Dirtiness({ unpushed: 2 })],
       [
-        fspath.newAbs(fspathtest.path("/w/work/tasks/feature-x/zitadel-tf/")).toString(),
+        fspath.newAbs(fspathtest.path("/w/work/tasks/feature-x/warden-tf/")).toString(),
         new task.Dirtiness({ uncommitted: ["main.tf"] }),
       ],
     ]);

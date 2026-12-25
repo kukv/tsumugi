@@ -56,8 +56,8 @@ test("止まるタスクがあれば閉じられず、閉じられるものだ�
   });
   const { onOpenTask, sheet } = renderSheet(homeLab, api);
 
-  expect(await within(sheet()).findByText("zitadel-tf: 未コミットの変更 2 ファイル")).toBeTruthy();
-  expect(within(sheet()).getByText("zitadel-tf: 未 push のコミット 2")).toBeTruthy();
+  expect(await within(sheet()).findByText("warden-tf: 未コミットの変更 2 ファイル")).toBeTruthy();
+  expect(within(sheet()).getByText("warden-tf: 未 push のコミット 2")).toBeTruthy();
   expect((within(sheet()).getByRole("button", { name: "ワークスペースを閉じる" }) as HTMLButtonElement).disabled).toBe(
     true,
   );
@@ -70,7 +70,7 @@ test("止まるタスクがあれば閉じられず、閉じられるものだ�
   expect(closeTask).not.toHaveBeenCalledWith(sampleTask.id);
   expect(closeWorkspace).not.toHaveBeenCalled();
 
-  await user.click(within(sheet()).getByRole("button", { name: "そのタスクを開く（fix-zitadel-login）" }));
+  await user.click(within(sheet()).getByRole("button", { name: "そのタスクを開く（fix-warden-login）" }));
   expect(onOpenTask).toHaveBeenCalledWith(sampleTask);
 });
 
@@ -139,7 +139,7 @@ test("閉じている途中は、Escape でも「キャンセル」でも「そ�
   await user.keyboard("{Escape}");
   expect(onOpenChange).not.toHaveBeenCalledWith(false);
   expect((within(sheet()).getByRole("button", { name: "キャンセル" }) as HTMLButtonElement).disabled).toBe(true);
-  const openTask = within(sheet()).getByRole("button", { name: "そのタスクを開く（fix-zitadel-login）" }) as HTMLButtonElement;
+  const openTask = within(sheet()).getByRole("button", { name: "そのタスクを開く（fix-warden-login）" }) as HTMLButtonElement;
   expect(openTask.disabled).toBe(true);
   await user.click(openTask);
   expect(onOpenTask).not.toHaveBeenCalled();

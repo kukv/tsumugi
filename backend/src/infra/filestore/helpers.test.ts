@@ -107,10 +107,10 @@ export function newOrchestratedTask(): task.Task {
       base: branchName("main"),
     },
     {
-      name: agentName("structure"),
-      repo: repoPath("/ghq/github.com/kukv/structure"),
-      repoDir: fspathtest.abs("/g/structure"),
-      worktree: dir.join("structure"),
+      name: agentName("stratus"),
+      repo: repoPath("/ghq/github.com/kukv/stratus"),
+      repoDir: fspathtest.abs("/g/stratus"),
+      worktree: dir.join("stratus"),
       base: branchName("develop"),
     },
   ];

@@ -7,7 +7,7 @@ import {
   abs,
   at,
   branchedTask,
-  brClusterRepoDir,
+  auroraRepoDir,
   caught,
   checkoutNames,
   type Env,
@@ -31,12 +31,12 @@ describe("TestPromote", () => {
     const e = newEnv();
     const tk = await branchedTask(e);
 
-    const got = await e.svc.promote(promoteInput(tk.id, brClusterRepoDir));
+    const got = await e.svc.promote(promoteInput(tk.id, auroraRepoDir));
     expect(got.isOrchestrated()).toBe(true);
     const o = orchestratorOf(got);
     expect(o.worktree).toEqual(tk.dir);
     expect(agent.isOrchestrator(o.role)).toBe(true);
-    expect(checkoutNames(got.checkouts)).toEqual(["tsumugi", "br-cluster"]);
+    expect(checkoutNames(got.checkouts)).toEqual(["tsumugi", "aurora"]);
     // ソロのエージェントはそのまま配下に入る
     expect(got.agents.map((a) => a.id)).toEqual([first(tk.agents).id]);
     const saved = await e.tasks.find(tk.id);
@@ -47,14 +47,14 @@ describe("TestPromote", () => {
 
     // 足すリポだけを検査し、detached の worktree を作る。ソロの worktree には SwitchCreate も Detach もしない
     expect(e.git.methods()).toEqual(["Fetch", "DefaultBranch", "BranchExists", "AddDetachedWorktree"]);
-    const repoDir = abs(brClusterRepoDir);
+    const repoDir = abs(auroraRepoDir);
     for (const c of e.git.calls.slice(0, 3)) {
       expect(c.repoDir).toEqual(repoDir);
     }
     expect(at(e.git.calls, 2).branch).toEqual(tk.branch);
     const add = at(e.git.calls, 3);
     expect(add.repoDir).toEqual(repoDir);
-    expect(add.path.toString()).toBe(path("/ws/alpha/tasks/fix-login/br-cluster"));
+    expect(add.path.toString()).toBe(path("/ws/alpha/tasks/fix-login/aurora"));
     expect(add.branch.toString()).toBe("main");
   });
 });
@@ -77,7 +77,7 @@ describe("TestPromoteTwiceConflicts", () => {
     const tk = await branchedTask(e);
     await e.svc.promote(promoteInput(tk.id));
 
-    const err = await caught(e.svc.promote(promoteInput(tk.id, brClusterRepoDir)));
+    const err = await caught(e.svc.promote(promoteInput(tk.id, auroraRepoDir)));
     expect(err).toBeInstanceOf(ConflictError);
     expect(messageOf(err)).toContain("もうオーケストレーターがいます");
     // fetch の前に断る
@@ -98,7 +98,7 @@ describe("TestPromoteTwiceConflicts", () => {
       return undefined;
     };
 
-    const err = await caught(e.svc.promote(promoteInput(tk.id, brClusterRepoDir)));
+    const err = await caught(e.svc.promote(promoteInput(tk.id, auroraRepoDir)));
     expect(err).toBeInstanceOf(ConflictError);
     // mu を取ってから引き直して断り、worktree を作らない
     expect(e.git.called("AddDetachedWorktree")).toEqual([]);
@@ -110,9 +110,9 @@ describe("TestPromoteTwiceConflicts", () => {
 });
 
 describe("TestPromoteRollbackKeepsSoloWorktree", () => {
-  const brCluster = abs("/ws/alpha/tasks/fix-login/br-cluster");
-  const structure = abs("/ws/alpha/tasks/fix-login/structure");
-  const added = [brClusterRepoDir, "/ghq/github.com/kukv/structure"];
+  const aurora = abs("/ws/alpha/tasks/fix-login/aurora");
+  const stratus = abs("/ws/alpha/tasks/fix-login/stratus");
+  const added = [auroraRepoDir, "/ghq/github.com/kukv/stratus"];
 
   // requireSoloKept は、タスクのディレクトリとソロの worktree を消していないことを確かめる。
   async function requireSoloKept(e: Env, tk: task.Task): Promise<void> {
@@ -130,9 +130,9 @@ describe("TestPromoteRollbackKeepsSoloWorktree", () => {
     const boom = new Error("worktree add failed");
     let failing = true;
     e.git.fail = (c) => {
-      if (failing && c.method === "AddDetachedWorktree" && c.path.equals(structure)) {
+      if (failing && c.method === "AddDetachedWorktree" && c.path.equals(stratus)) {
         // git が途中までディレクトリを作って失敗した
-        e.dirs.add(structure);
+        e.dirs.add(stratus);
         return boom;
       }
       return undefined;
@@ -141,11 +141,11 @@ describe("TestPromoteRollbackKeepsSoloWorktree", () => {
     expect(await caught(e.svc.promote(promoteInput(tk.id, ...added)))).toBe(boom);
     // 作れた 1 つ目は worktree ごと消し、失敗した 2 つ目は残ったディレクトリだけを消す
     const rm = e.git.called("RemoveWorktree");
-    expect(paths(rm)).toEqual([brCluster]);
+    expect(paths(rm)).toEqual([aurora]);
     expect(first(rm).force).toBe(true);
-    expect(first(rm).repoDir.toString()).toBe(path(brClusterRepoDir));
-    expect(e.dirs.removed).toEqual([brCluster, structure]);
-    expect(e.dirs.has(structure)).toBe(false);
+    expect(first(rm).repoDir.toString()).toBe(path(auroraRepoDir));
+    expect(e.dirs.removed).toEqual([aurora, stratus]);
+    expect(e.dirs.has(stratus)).toBe(false);
     await requireSoloKept(e, tk);
 
     // 残ったディレクトリに断られず、やり直せば昇格できる
@@ -160,19 +160,19 @@ describe("TestPromoteRollbackKeepsSoloWorktree", () => {
     e.tasks.updateErr = updateErr;
 
     expect(await caught(e.svc.promote(promoteInput(tk.id, ...added)))).toBe(updateErr);
-    expect(paths(e.git.called("RemoveWorktree"))).toEqual([brCluster, structure]);
-    expect(e.dirs.removed).toEqual([brCluster, structure]);
+    expect(paths(e.git.called("RemoveWorktree"))).toEqual([aurora, stratus]);
+    expect(e.dirs.removed).toEqual([aurora, stratus]);
     await requireSoloKept(e, tk);
 
     // 足した分を片づけたので、やり直せば同じ置き場所で昇格できる
     e.tasks.updateErr = undefined;
     const got = await e.svc.promote(promoteInput(tk.id, ...added));
-    expect(checkoutNames(got.checkouts)).toEqual(["tsumugi", "br-cluster", "structure"]);
+    expect(checkoutNames(got.checkouts)).toEqual(["tsumugi", "aurora", "stratus"]);
   });
 });
 
 describe("TestPromotePickErrors", () => {
-  const added = [brClusterRepoDir, "/ghq/github.com/kukv/structure"];
+  const added = [auroraRepoDir, "/ghq/github.com/kukv/stratus"];
   const cases: { name: string; setup: (e: Env) => void; check: (err: unknown) => void }[] = [
     {
       name: "fetch に失敗した",
@@ -195,19 +195,19 @@ describe("TestPromotePickErrors", () => {
     },
     {
       name: "タスクのブランチと同じ名前のブランチが足すリポにある",
-      setup: (e) => e.git.addBranch(abs("/ghq/github.com/kukv/structure"), fixLogin),
+      setup: (e) => e.git.addBranch(abs("/ghq/github.com/kukv/stratus"), fixLogin),
       check: (err) => {
         expect(err).toBeInstanceOf(ConflictError);
-        expect(messageOf(err)).toContain(path("/ghq/github.com/kukv/structure"));
+        expect(messageOf(err)).toContain(path("/ghq/github.com/kukv/stratus"));
       },
     },
     {
       name: "置き場所のディレクトリがある",
-      setup: (e) => e.dirs.add(abs("/ws/alpha/tasks/fix-login/structure")),
+      setup: (e) => e.dirs.add(abs("/ws/alpha/tasks/fix-login/stratus")),
       check: (err) => {
         expect(err).toBeInstanceOf(ConflictError);
         expect(messageOf(err)).toBe(
-          `いまの状態ではできません: 同じ名前のディレクトリがタスクの中にすでにあります: ${path("/ws/alpha/tasks/fix-login/structure")}`,
+          `いまの状態ではできません: 同じ名前のディレクトリがタスクの中にすでにあります: ${path("/ws/alpha/tasks/fix-login/stratus")}`,
         );
       },
     },
@@ -234,9 +234,9 @@ describe("TestPromoteUndecidedSkipsBranchCheck", () => {
   test("PromoteUndecidedSkipsBranchCheck", async () => {
     const e = newEnv();
     const tk = await unbranchedSolo(e);
-    e.git.addBranch(abs(brClusterRepoDir), fixLogin);
+    e.git.addBranch(abs(auroraRepoDir), fixLogin);
 
-    const got = await e.svc.promote(promoteInput(tk.id, brClusterRepoDir));
+    const got = await e.svc.promote(promoteInput(tk.id, auroraRepoDir));
     expect(got.isOrchestrated()).toBe(true);
     expect(e.git.called("BranchExists")).toEqual([]);
   });
@@ -247,7 +247,7 @@ describe("TestPromoteChecksBranchDecidedDuringFetch", () => {
     const e = newEnv();
     const tk = await unbranchedSolo(e);
     const br = branch.newName("align-url");
-    e.git.addBranch(abs(brClusterRepoDir), br);
+    e.git.addBranch(abs(auroraRepoDir), br);
 
     // 足すリポの fetch の最中に、ソロのエージェントがブランチを切る
     e.git.fail = async (c) => {
@@ -256,10 +256,10 @@ describe("TestPromoteChecksBranchDecidedDuringFetch", () => {
       return undefined;
     };
 
-    const err = await caught(e.svc.promote(promoteInput(tk.id, brClusterRepoDir)));
+    const err = await caught(e.svc.promote(promoteInput(tk.id, auroraRepoDir)));
     expect(err).toBeInstanceOf(ConflictError);
     expect(messageOf(err)).toBe(
-      `いまの状態ではできません: 同じ名前のブランチが ${path(brClusterRepoDir)} にすでにあります: align-url`,
+      `いまの状態ではできません: 同じ名前のブランチが ${path(auroraRepoDir)} にすでにあります: align-url`,
     );
     expect(e.git.called("AddDetachedWorktree")).toEqual([]);
     const saved = await e.tasks.find(tk.id);

@@ -6,7 +6,7 @@ import { RemovableList } from "./RemovableList";
 const meta: Meta<typeof RemovableList> = { title: "ui/RemovableList", component: RemovableList };
 export default meta;
 
-const repos = ["github.com/kukv/zitadel-tf", "github.com/kukv/br-cluster", "github.com/kukv/tsumugi"];
+const repos = ["github.com/kukv/warden-tf", "github.com/kukv/aurora", "github.com/kukv/tsumugi"];
 
 // × で外すと、次(無ければ前)の × にフォーカスが移る
 function Demo({ disabled, withDetail }: { disabled?: boolean; withDetail?: boolean }) {

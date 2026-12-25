@@ -44,7 +44,7 @@ export const 名前を変えている: Story = { args: { renaming: true } };
 export const 長い名前: Story = {
   args: {
     task: { ...sampleTeamTask, title: "ログインのコールバックを新しい URL に揃えて、古い URL を全部のリポジトリから消す" },
-    agent: { ...sampleTeamAgent, name: "kukv-br-cluster-with-a-long-name" },
+    agent: { ...sampleTeamAgent, name: "kukv-aurora-with-a-long-name" },
   },
   decorators: [
     (Story) => (

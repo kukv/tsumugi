@@ -98,19 +98,19 @@ describe("TestDecideOtherTools", () => {
 
 describe("TestDecideSiblingWorktree", () => {
   const taskDir = "/ws/a/tasks/x";
-  const wt = taskDir + "/br-cluster";
+  const wt = taskDir + "/aurora";
   const reason = "tsumugi: 同じタスクのほかの worktree には触れません。";
   const tests: { name: string; command: string; wantDeny: boolean }[] = [
-    { name: "ほかの worktree", command: "cat " + taskDir + "/zitadel-tf/main.tf", wantDeny: true },
+    { name: "ほかの worktree", command: "cat " + taskDir + "/warden-tf/main.tf", wantDeny: true },
     { name: "自分の worktree", command: "cat " + wt + "/a.go", wantDeny: false },
-    { name: "前方一致で取り違えない", command: "ls " + taskDir + "/br-cluster-2", wantDeny: true },
+    { name: "前方一致で取り違えない", command: "ls " + taskDir + "/aurora-2", wantDeny: true },
     { name: "自分の worktree そのもの", command: "ls " + wt + " && git status", wantDeny: false },
-    { name: "自分とほかの両方", command: "cat " + wt + "/a.go " + taskDir + "/zitadel-tf/main.tf", wantDeny: true },
-    { name: "引用符の中", command: 'cat "' + taskDir + '/zitadel-tf/main.tf"', wantDeny: true },
-    { name: "オプションの値", command: "git diff --no-index a.go --output=" + taskDir + "/zitadel-tf/x", wantDeny: true },
-    { name: "自分の worktree から .. で出る", command: "cat " + wt + "/../zitadel-tf/main.tf", wantDeny: true },
+    { name: "自分とほかの両方", command: "cat " + wt + "/a.go " + taskDir + "/warden-tf/main.tf", wantDeny: true },
+    { name: "引用符の中", command: 'cat "' + taskDir + '/warden-tf/main.tf"', wantDeny: true },
+    { name: "オプションの値", command: "git diff --no-index a.go --output=" + taskDir + "/warden-tf/x", wantDeny: true },
+    { name: "自分の worktree から .. で出る", command: "cat " + wt + "/../warden-tf/main.tf", wantDeny: true },
     { name: "タスクのディレクトリそのもの", command: "ls " + taskDir + "/", wantDeny: false },
-    { name: "タスクの外", command: "cat /ws/a/tasks/x-2/zitadel-tf/main.tf", wantDeny: false },
+    { name: "タスクの外", command: "cat /ws/a/tasks/x-2/warden-tf/main.tf", wantDeny: false },
     { name: "自分の worktree の後ろに :", command: "docker run -v " + wt + ":/app img", wantDeny: false },
     {
       name: "自分の worktree の後ろに ,",
@@ -118,7 +118,7 @@ describe("TestDecideSiblingWorktree", () => {
       wantDeny: false,
     },
     { name: "自分の worktree の後ろに =", command: "tool --map " + wt + "=/app", wantDeny: false },
-    { name: "ほかの worktree の後ろに :", command: "docker run -v " + taskDir + "/zitadel-tf:/app img", wantDeny: true },
+    { name: "ほかの worktree の後ろに :", command: "docker run -v " + taskDir + "/warden-tf:/app img", wantDeny: true },
   ];
   for (const tt of tests) {
     test(tt.name, () => {
@@ -136,10 +136,10 @@ describe("TestDecideSiblingWorktree", () => {
 
   test("taskDir に空白があっても見る", () => {
     const spaced = "/ws/My Project/tasks/x";
-    const own = spaced + "/br-cluster";
+    const own = spaced + "/aurora";
     const cases = new Map<string, boolean>([
-      ['cat "' + spaced + '/zitadel-tf/main.tf"', true],
-      ['cat "' + spaced + '/br-cluster/a.go"', false],
+      ['cat "' + spaced + '/warden-tf/main.tf"', true],
+      ['cat "' + spaced + '/aurora/a.go"', false],
     ]);
     for (const [cmd, wantDeny] of cases) {
       const d = guard.decide(
@@ -152,7 +152,7 @@ describe("TestDecideSiblingWorktree", () => {
   });
   test("taskDir がゼロ値なら判定しない", () => {
     const d = guard.decide(
-      request({ tool: "Bash", command: "cat " + taskDir + "/zitadel-tf/main.tf", cwd: wt }),
+      request({ tool: "Bash", command: "cat " + taskDir + "/warden-tf/main.tf", cwd: wt }),
       scope({ worktree: wt }),
       identity,
     );
@@ -173,7 +173,7 @@ describe("TestDecideSiblingWorktree", () => {
 
 describe("TestDecideDetached", () => {
   const taskDir = "/ws/a/tasks/x";
-  const wt = taskDir + "/br-cluster";
+  const wt = taskDir + "/aurora";
   const noBranch =
     "tsumugi: まだブランチがありません。変更の内容に合う名前を付けて ws_branch を呼び、ブランチを切ってからやり直してください。";
   const outside = "tsumugi: 担当の worktree（" + wt + "）の外のファイルは編集できません。";
@@ -235,7 +235,7 @@ describe("TestDecideDetached", () => {
     { name: "worktree", request: bash("git worktree add ../x"), wantDetached: switches, wantBranch: switches },
     {
       name: "ほかの worktree での commit",
-      request: bash("git -C " + taskDir + "/zitadel-tf commit -m x"),
+      request: bash("git -C " + taskDir + "/warden-tf commit -m x"),
       wantDetached: sibling,
       wantBranch: sibling,
     },

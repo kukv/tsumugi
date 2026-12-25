@@ -6,9 +6,9 @@ const meta: Meta<typeof RadioGroup> = { title: "ui/RadioGroup", component: Radio
 export default meta;
 
 const repos = [
-  { value: "github.com/kukv/zitadel-tf", label: "github.com/kukv/zitadel-tf" },
-  { value: "github.com/kukv/br-cluster", label: "github.com/kukv/br-cluster" },
-  { value: "github.com/kukv/structure", label: "github.com/kukv/structure" },
+  { value: "github.com/kukv/warden-tf", label: "github.com/kukv/warden-tf" },
+  { value: "github.com/kukv/aurora", label: "github.com/kukv/aurora" },
+  { value: "github.com/kukv/stratus", label: "github.com/kukv/stratus" },
 ];
 
 function Demo({ disabled }: { disabled?: boolean }) {

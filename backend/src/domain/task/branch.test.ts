@@ -17,7 +17,7 @@ import * as task from "./task";
 
 // ブランチのほかは使わないので、ソロのタスクのブランチだけを差し替える。
 function taskWithBranch(b: branch.Name): task.Task {
-  return soloTask("github.com/kukv/structure").with({ branch: b });
+  return soloTask("github.com/kukv/stratus").with({ branch: b });
 }
 
 type ErrorClass = abstract new (...args: never[]) => DomainError;
@@ -73,8 +73,8 @@ describe("TestWithBranch", () => {
 describe("TestRepoDirs", () => {
   test("RepoDirs", () => {
     // 昇格したタスクのように、エージェントとチェックアウトが同じ本体を指しても 1 回だけ返す
-    let tk = orchestratedTask("github.com/kukv/br-cluster", "github.com/kukv/zitadel-tf");
-    const p = tk.planSpawn(mustCheckout(tk, "zitadel-tf"), mustBranch("align-url"));
+    let tk = orchestratedTask("github.com/kukv/aurora", "github.com/kukv/warden-tf");
+    const p = tk.planSpawn(mustCheckout(tk, "warden-tf"), mustBranch("align-url"));
     tk = addPlanned(tk, p);
     const want = [tk.checkouts[1]?.repoDir, tk.checkouts[0]?.repoDir];
     expect(tk.repoDirs()).toEqual(want);
@@ -83,7 +83,7 @@ describe("TestRepoDirs", () => {
 
 // unbranchedSolo はエージェントにもタスクにもまだブランチが無いソロのタスクを返す。
 function unbranchedSolo(): task.Task {
-  const tk = soloTask("github.com/kukv/structure");
+  const tk = soloTask("github.com/kukv/stratus");
   return tk.with({ agents: [withAgentBranch(agentAt(tk, 0), branch.zeroName)], branch: branch.zeroName });
 }
 
@@ -94,7 +94,7 @@ describe("TestUnbranched", () => {
     expect(tk.unbranched(a.id)).toEqual(a);
   });
 
-  const solo = soloTask("github.com/kukv/structure");
+  const solo = soloTask("github.com/kukv/stratus");
   const has = solo.with({ agents: [withAgentBranch(agentAt(solo, 0), mustBranch("x"))] });
   const cases: [string, { tk: task.Task; id: agent.ID; err: ErrorClass; msg: string }][] = [
     [

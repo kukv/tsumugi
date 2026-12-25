@@ -15,70 +15,70 @@ import * as task from "./task";
 
 describe("TestPlanSpawn", () => {
   test("PlanSpawn", () => {
-    let tk = orchestratedTask("github.com/kukv/br-cluster", "github.com/kukv/zitadel-tf");
+    let tk = orchestratedTask("github.com/kukv/aurora", "github.com/kukv/warden-tf");
     // ブランチ名はタスク名と別に渡す
     tk = tk.with({ name: mustTaskName("feature/login") });
     const br = mustBranch("align-url");
-    const c = mustCheckout(tk, "br-cluster");
+    const c = mustCheckout(tk, "aurora");
     const p = tk.planSpawn(c, br);
     // 1 体目
     expect(p.newWorktree).toBe(false);
-    expect(p.name.toString()).toBe("br-cluster");
+    expect(p.name.toString()).toBe("aurora");
     expect(p.branch).toEqual(br);
     expect(p.worktree).toEqual(c.worktree);
     expect(p.checkout).toEqual(c);
 
     tk = addPlanned(tk, p);
-    const p2 = tk.planSpawn(mustCheckout(tk, fspathtest.path("/ghq/github.com/kukv/br-cluster")), br);
+    const p2 = tk.planSpawn(mustCheckout(tk, fspathtest.path("/ghq/github.com/kukv/aurora")), br);
     // 2 体目
     expect(p2.newWorktree).toBe(true);
-    expect(p2.name.toString()).toBe("br-cluster-2");
+    expect(p2.name.toString()).toBe("aurora-2");
     expect(p2.branch.toString()).toBe("align-url-2");
-    expect(p2.worktree).toEqual(tk.dir.join("br-cluster-2"));
+    expect(p2.worktree).toEqual(tk.dir.join("aurora-2"));
     expect(p2.checkout).toEqual(c);
 
     tk = addPlanned(tk, p2);
     const p3 = tk.planSpawn(c, br);
     // 3 体目
-    expect(p3.name.toString()).toBe("br-cluster-3");
+    expect(p3.name.toString()).toBe("aurora-3");
     expect(p3.branch.toString()).toBe("align-url-3");
 
     // 別のチェックアウトはまだ誰も使っていない
-    const z = mustCheckout(tk, "zitadel-tf");
+    const z = mustCheckout(tk, "warden-tf");
     const pz = tk.planSpawn(z, br);
     expect(pz.newWorktree).toBe(false);
-    expect(pz.name.toString()).toBe("zitadel-tf");
+    expect(pz.name.toString()).toBe("warden-tf");
     expect(pz.worktree).toEqual(z.worktree);
   });
 });
 
 describe("TestPlanSpawnSkipsTakenNames", () => {
   test("PlanSpawnSkipsTakenNames", () => {
-    // br-cluster-2 という名前のリポがあれば、2 体目は br-cluster-3 にする
-    let tk = orchestratedTask("github.com/kukv/br-cluster", "github.com/kukv/br-cluster-2");
-    const c = mustCheckout(tk, "br-cluster");
+    // aurora-2 という名前のリポがあれば、2 体目は aurora-3 にする
+    let tk = orchestratedTask("github.com/kukv/aurora", "github.com/kukv/aurora-2");
+    const c = mustCheckout(tk, "aurora");
     tk = addPlanned(tk, tk.planSpawn(c, mustBranch("feature/x")));
     const p2 = tk.planSpawn(c, mustBranch("feature/x"));
-    expect(p2.name.toString()).toBe("br-cluster-3");
+    expect(p2.name.toString()).toBe("aurora-3");
     expect(p2.branch.toString()).toBe("feature/x-3");
-    expect(p2.worktree).toEqual(tk.dir.join("br-cluster-3"));
+    expect(p2.worktree).toEqual(tk.dir.join("aurora-3"));
   });
 });
 
 describe("TestPlanSpawnSkipsNamesIgnoringCase", () => {
   test("PlanSpawnSkipsNamesIgnoringCase", () => {
-    // macOS のファイルシステムは大文字と小文字を区別しないので、Br-Cluster-2 があれば br-cluster-2 も使えない
-    let tk = orchestratedTask("github.com/kukv/br-cluster", "github.com/kukv/Br-Cluster-2");
-    const c = mustCheckout(tk, "br-cluster");
+    // macOS のファイルシステムは大文字と小文字を区別しないので、Aurora-2 があれば aurora-2 も使えない
+    let tk = orchestratedTask("github.com/kukv/aurora", "github.com/kukv/Aurora-2");
+    const c = mustCheckout(tk, "aurora");
     tk = addPlanned(tk, tk.planSpawn(c, mustBranch("feature/x")));
-    expect(tk.planSpawn(c, mustBranch("feature/x")).name.toString()).toBe("br-cluster-3");
+    expect(tk.planSpawn(c, mustBranch("feature/x")).name.toString()).toBe("aurora-3");
   });
 });
 
 describe("TestPlanSpawnRejects", () => {
   test("PlanSpawnRejects", () => {
-    let tk = orchestratedTask("github.com/kukv/br-cluster");
-    const c = mustCheckout(tk, "br-cluster");
+    let tk = orchestratedTask("github.com/kukv/aurora");
+    const c = mustCheckout(tk, "aurora");
     for (let i = 0; i < task.maxAgents; i++) {
       tk = addPlanned(tk, tk.planSpawn(c, mustBranch("feature/x")));
     }
@@ -96,8 +96,8 @@ describe("TestPlanSpawnRejects", () => {
 
 describe("TestAddAgent", () => {
   test("AddAgent", () => {
-    const tk = orchestratedTask("github.com/kukv/br-cluster");
-    const p = tk.planSpawn(mustCheckout(tk, "br-cluster"), mustBranch("feature/x"));
+    const tk = orchestratedTask("github.com/kukv/aurora");
+    const p = tk.planSpawn(mustCheckout(tk, "aurora"), mustBranch("feature/x"));
     const a = agent.newAgent(agent.newID(), p.name, p.checkout.repo, p.checkout.repoDir, p.worktree, p.branch, p.checkout.base);
     let got = tk.addAgent(a);
     expect(got.agents).toHaveLength(1);
@@ -106,7 +106,7 @@ describe("TestAddAgent", () => {
     const dup = agent.newAgent(agent.newID(), p.name, p.checkout.repo, p.checkout.repoDir, p.worktree, p.branch, p.checkout.base);
     // 同じ名前
     expect(() => got.addAgent(dup)).toThrow(ConflictError);
-    expect(() => got.addAgent(dup)).toThrow("いまの状態ではできません: エージェントの名前 br-cluster はもう使われています");
+    expect(() => got.addAgent(dup)).toThrow("いまの状態ではできません: エージェントの名前 aurora はもう使われています");
     // オーケストレーターと同じ名前
     expect(() => got.addAgent(newAgent("orchestrator"))).toThrow(ConflictError);
 

@@ -6,9 +6,9 @@ import { type SearchOption, SearchList } from "./SearchList";
 const option = (label: string, problem = ""): SearchOption => ({ value: `/Users/me/${label}`, label, problem });
 
 const repos = [
-  option("ghq/github.com/kukv/br-cluster"),
+  option("ghq/github.com/kukv/aurora"),
   option("ghq/github.com/kukv/tsumugi"),
-  option("ghq/github.com/kukv/zitadel-tf"),
+  option("ghq/github.com/kukv/warden-tf"),
   option("src/scratch", "origin がありません"),
 ];
 

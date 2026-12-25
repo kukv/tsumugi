@@ -46,7 +46,7 @@ function Harness(props: { onOpenChange: (open: boolean) => void; onPromoted: (ta
   );
 }
 
-// sampleTask(ソロ、リポジトリは zitadel-tf)のダイアログを開く
+// sampleTask(ソロ、リポジトリは warden-tf)のダイアログを開く
 async function openDialog(promoteTask: PromoteTask, overrides: Partial<Api> = {}) {
   const user = userEvent.setup();
   const onPromoted = vi.fn();
@@ -92,7 +92,7 @@ test("リポジトリを足さずに追加でき、オーケストレーター�
   const { user, dialog, onPromoted, onOpenChange } = await openDialog(promoteTask);
 
   expect(dialog.textContent).toContain(
-    "オーケストレーターを付けます。zitadel-tf はそのまま、オーケストレーターの配下に入ります。オーケストレーターを付けたタスクは、ソロに戻せません。",
+    "オーケストレーターを付けます。warden-tf はそのまま、オーケストレーターの配下に入ります。オーケストレーターを付けたタスクは、ソロに戻せません。",
   );
   expect(dialog.textContent).toContain("選ばなければ、今のリポジトリだけでオーケストレーターを付けます。");
   // 欄は探す欄だけ。最初の指示は聞かない
@@ -111,7 +111,7 @@ test("足すリポジトリを送る。今のリポジトリは検索に出な�
   const promoteTask = vi.fn<PromoteTask>(async () => promoted);
   const { user, dialog, onPromoted } = await openDialog(promoteTask);
 
-  await user.type(search(dialog), "zitadel");
+  await user.type(search(dialog), "warden");
   await waitFor(() => expect(within(dialog).getByRole("status").textContent).toBe("見つかりません"));
   await user.clear(search(dialog));
   await pick(user, dialog, cluster);
@@ -127,10 +127,10 @@ test("足すリポジトリを送る。今のリポジトリは検索に出な�
 
 test("今のリポジトリは、大文字と小文字だけが違うパスで見つかっても検索に出ない", async () => {
   const promoteTask = vi.fn<PromoteTask>(async () => promoted);
-  const repos = async () => sampleRepos.map((r) => (r.name === "zitadel-tf" ? { ...r, path: r.path.toUpperCase() } : r));
+  const repos = async () => sampleRepos.map((r) => (r.name === "warden-tf" ? { ...r, path: r.path.toUpperCase() } : r));
   const { user, dialog } = await openDialog(promoteTask, { repos });
 
-  await user.type(search(dialog), "zitadel");
+  await user.type(search(dialog), "warden");
   await waitFor(() => expect(within(dialog).getByRole("status").textContent).toBe("見つかりません"));
 });
 

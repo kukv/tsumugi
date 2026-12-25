@@ -14,8 +14,8 @@ describe("TestDigest", () => {
       new timeline.Event({ kind: timeline.kindMessage, role: timeline.roleUser, from: timeline.fromApp, text: "知らせ" }),
       new timeline.Event({ kind: timeline.kindError, text: "失敗" }),
     ];
-    expect(timeline.digest(events, "structure")).toBe("【利用者】\n直して\n\n【structure】\n直しました");
-    expect(timeline.digest([], "structure")).toBe("（まだ会話はありません）");
+    expect(timeline.digest(events, "stratus")).toBe("【利用者】\n直して\n\n【stratus】\n直しました");
+    expect(timeline.digest([], "stratus")).toBe("（まだ会話はありません）");
   });
 });
 

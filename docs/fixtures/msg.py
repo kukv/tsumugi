@@ -1,7 +1,7 @@
 import json, subprocess, threading, queue, time, os
 env=dict(os.environ, PATH=os.path.abspath("bin")+":"+os.environ["PATH"])
 cmd=["claude","-p","--input-format","stream-json","--output-format","stream-json","--verbose","--model","haiku","--permission-mode","default","--permission-prompt-tool","stdio","--allowedTools","Bash(ws *)",
-     "--append-system-prompt","あなたはエージェント br-cluster。オーケストレーターへの報告は必ず Bash で `ws msg orchestrator \"本文\"` を実行して行う。"]
+     "--append-system-prompt","あなたはエージェント aurora。オーケストレーターへの報告は必ず Bash で `ws msg orchestrator \"本文\"` を実行して行う。"]
 p=subprocess.Popen(cmd,cwd="work",env=env,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,bufsize=1)
 q=queue.Queue(); threading.Thread(target=lambda:[q.put(l) for l in p.stdout],daemon=True).start()
 def user(t): p.stdin.write(json.dumps({"type":"user","message":{"role":"user","content":t}},ensure_ascii=False)+"\n"); p.stdin.flush(); print(">>",t)

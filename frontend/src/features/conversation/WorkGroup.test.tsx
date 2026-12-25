@@ -22,8 +22,8 @@ test("失敗したやり取り(送れなかった、作れなかった)は、作
   render(
     <WorkGroup
       tools={[
-        tool({ id: "a", peer: "br-cluster", text: "直して", output: "br-cluster に送りました" }),
-        tool({ id: "b", peer: "zitadel-tf", text: "止めて", output: "いまの状態ではできません", isError: true }),
+        tool({ id: "a", peer: "aurora", text: "直して", output: "aurora に送りました" }),
+        tool({ id: "b", peer: "warden-tf", text: "止めて", output: "いまの状態ではできません", isError: true }),
         tool({
           id: "c",
           name: "mcp__plugin_tsumugi_ws__ws_spawn",
@@ -46,7 +46,7 @@ test("失敗したやり取り(送れなかった、作れなかった)は、作
 });
 
 test("やり取りがすべてうまくいっていれば、失敗の印は出ない", () => {
-  render(<WorkGroup tools={[tool({ peer: "br-cluster", text: "直して" })]} />);
+  render(<WorkGroup tools={[tool({ peer: "aurora", text: "直して" })]} />);
   expect(screen.queryByText(/失敗/)).toBeNull();
 });
 
@@ -54,11 +54,11 @@ test("やり取りの行は、押すと本文の全体を改行つきで出し�
   const user = userEvent.setup();
   render(
     <WorkGroup
-      tools={[tool({ id: "r", name: "tsumugi:received", label: "メッセージが届く", peer: "br-cluster", text: "【報告】\n直しました\nテストも通りました" })]}
+      tools={[tool({ id: "r", name: "tsumugi:received", label: "メッセージが届く", peer: "aurora", text: "【報告】\n直しました\nテストも通りました" })]}
     />,
   );
   await user.click(screen.getByRole("button", { name: /作業 1 件/ }));
-  const row = screen.getByRole("button", { name: /^br-cluster 【報告】 直しました/ });
+  const row = screen.getByRole("button", { name: /^aurora 【報告】 直しました/ });
   expect(row.getAttribute("aria-expanded")).toBe("false");
 
   expect(row.nextElementSibling).toBeNull();
@@ -73,10 +73,10 @@ test("やり取りの行は、押すと本文の全体を改行つきで出し�
 
 test("相手の無いやり取り(引き継ぎ)は、開いても頭の文が空にならず、本文の全体が出る", async () => {
   const user = userEvent.setup();
-  const text = "このタスクは zitadel-tf が作業していました。\n続きをお願いします";
+  const text = "このタスクは warden-tf が作業していました。\n続きをお願いします";
   render(<WorkGroup tools={[tool({ id: "h", name: "tsumugi:handoff", label: "引き継ぎ", peer: "", text })]} />);
   await user.click(screen.getByRole("button", { name: /作業 1 件/ }));
-  const row = screen.getByRole("button", { name: /^このタスクは zitadel-tf が作業していました。/ });
+  const row = screen.getByRole("button", { name: /^このタスクは warden-tf が作業していました。/ });
 
   await user.click(row);
   expect(row.getAttribute("aria-expanded")).toBe("true");

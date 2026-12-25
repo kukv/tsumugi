@@ -17,18 +17,18 @@ import type {
 export const sampleAgent: AgentView = {
   id: "00000000-0000-4000-8000-000000000201",
   role: "agent",
-  name: "zitadel-tf",
-  repo: "ghq/github.com/kukv/zitadel-tf",
-  repoPath: "/Users/me/ghq/github.com/kukv/zitadel-tf",
-  branch: "fix-zitadel-login",
-  worktree: "/Users/me/dev/workspaces/home-lab/tasks/fix-zitadel-login/zitadel-tf",
+  name: "warden-tf",
+  repo: "ghq/github.com/kukv/warden-tf",
+  repoPath: "/Users/me/ghq/github.com/kukv/warden-tf",
+  branch: "fix-warden-login",
+  worktree: "/Users/me/dev/workspaces/home-lab/tasks/fix-warden-login/warden-tf",
   status: "waiting",
 };
 
 export const sampleTask: TaskView = {
   id: "00000000-0000-4000-8000-000000000101",
-  name: "fix-zitadel-login",
-  title: "fix-zitadel-login",
+  name: "fix-warden-login",
+  title: "fix-warden-login",
   workspace: "home-lab",
   solo: true,
   agents: [sampleAgent],
@@ -66,11 +66,11 @@ const renovateTask: TaskView = {
     {
       id: "00000000-0000-4000-8000-000000000202",
       role: "agent",
-      name: "br-cluster",
-      repo: "ghq/github.com/kukv/br-cluster",
-      repoPath: "/Users/me/ghq/github.com/kukv/br-cluster",
+      name: "aurora",
+      repo: "ghq/github.com/kukv/aurora",
+      repoPath: "/Users/me/ghq/github.com/kukv/aurora",
       branch: "add-renovate",
-      worktree: "/Users/me/dev/workspaces/home-lab/tasks/add-renovate/br-cluster",
+      worktree: "/Users/me/dev/workspaces/home-lab/tasks/add-renovate/aurora",
       status: "working",
     },
   ],
@@ -111,11 +111,11 @@ export const sampleOrchestrator: AgentView = {
 export const sampleTeamAgent: AgentView = {
   id: "00000000-0000-4000-8000-000000000206",
   role: "agent",
-  name: "br-cluster",
-  repo: "ghq/github.com/kukv/br-cluster",
-  repoPath: "/Users/me/ghq/github.com/kukv/br-cluster",
+  name: "aurora",
+  repo: "ghq/github.com/kukv/aurora",
+  repoPath: "/Users/me/ghq/github.com/kukv/aurora",
   branch: "unify-callback",
-  worktree: "/Users/me/dev/workspaces/home-lab/tasks/unify-callback/br-cluster",
+  worktree: "/Users/me/dev/workspaces/home-lab/tasks/unify-callback/aurora",
   status: "waiting",
 };
 
@@ -131,11 +131,11 @@ export const sampleTeamTask: TaskView = {
     {
       id: "00000000-0000-4000-8000-000000000207",
       role: "agent",
-      name: "zitadel-tf",
-      repo: "ghq/github.com/kukv/zitadel-tf",
-      repoPath: "/Users/me/ghq/github.com/kukv/zitadel-tf",
+      name: "warden-tf",
+      repo: "ghq/github.com/kukv/warden-tf",
+      repoPath: "/Users/me/ghq/github.com/kukv/warden-tf",
       branch: "unify-callback",
-      worktree: "/Users/me/dev/workspaces/home-lab/tasks/unify-callback/zitadel-tf",
+      worktree: "/Users/me/dev/workspaces/home-lab/tasks/unify-callback/warden-tf",
       status: "idle",
     },
   ],
@@ -175,7 +175,7 @@ export const sampleTree: WorkspaceView[] = [
   {
     name: "home-lab",
     dir: "/Users/me/dev/workspaces/home-lab",
-    repos: ["/Users/me/ghq/github.com/kukv/zitadel-tf", "/Users/me/ghq/github.com/kukv/br-cluster"],
+    repos: ["/Users/me/ghq/github.com/kukv/warden-tf", "/Users/me/ghq/github.com/kukv/aurora"],
     tasks: [sampleTask, sampleTeamTask, renovateTask],
   },
   {
@@ -200,10 +200,10 @@ function repoOption(root: string, rel: string, problem = ""): RepoOptionView {
 }
 
 export const sampleRepos: RepoOptionView[] = [
-  repoOption("ghq", "github.com/kukv/br-cluster"),
+  repoOption("ghq", "github.com/kukv/aurora"),
   repoOption("ghq", "github.com/kukv/harbor"),
   repoOption("ghq", "github.com/kukv/tsumugi"),
-  repoOption("ghq", "github.com/kukv/zitadel-tf"),
+  repoOption("ghq", "github.com/kukv/warden-tf"),
   // 選べないもの。理由を添えて並べる
   repoOption("src", "scratch", "origin がありません"),
   repoOption("src", "メモ", "フォルダ名に使えない文字があります"),
@@ -334,7 +334,7 @@ export const sampleTimeline: ItemView[] = [
     failure: "",
     requestId: "req_01",
     toolName: "Bash",
-    input: '{"command":"git push origin fix-zitadel-login"}',
+    input: '{"command":"git push origin fix-warden-login"}',
     permission: "pending",
     questions: [],
     tools: [],
@@ -368,7 +368,7 @@ export const sampleOrchestratorTimeline: ItemView[] = [
   item({
     at: "2026-12-21T10:00:00Z",
     role: "user",
-    text: "br-cluster と zitadel-tf のコールバックを /auth/callback に揃えて",
+    text: "aurora と warden-tf のコールバックを /auth/callback に揃えて",
     outgoing: true,
     failure: "",
   }),
@@ -381,33 +381,33 @@ export const sampleOrchestratorTimeline: ItemView[] = [
         id: "toolu_11",
         name: "mcp__plugin_tsumugi_ws__ws_spawn",
         label: "エージェントを作る",
-        input: '{"repo":"br-cluster","instruction":"目的: コールバックを /auth/callback に揃える"}',
-        output: "br-cluster",
+        input: '{"repo":"aurora","instruction":"目的: コールバックを /auth/callback に揃える"}',
+        output: "aurora",
         isError: false,
         done: true,
-        peer: "br-cluster",
+        peer: "aurora",
         text: "目的: コールバックを /auth/callback に揃える",
       },
       {
         id: "toolu_12",
         name: "mcp__plugin_tsumugi_ws__ws_spawn",
         label: "エージェントを作る",
-        input: '{"repo":"zitadel-tf","instruction":"目的: コールバックを /auth/callback に揃える"}',
-        output: "zitadel-tf",
+        input: '{"repo":"warden-tf","instruction":"目的: コールバックを /auth/callback に揃える"}',
+        output: "warden-tf",
         isError: false,
         done: true,
-        peer: "zitadel-tf",
+        peer: "warden-tf",
         text: "目的: コールバックを /auth/callback に揃える",
       },
       {
         id: "toolu_13",
         name: "mcp__plugin_tsumugi_ws__ws_msg",
         label: "メッセージを送る",
-        input: '{"to":"br-cluster","text":"ingress のコールバックを /auth/callback で受けるように直してください。"}',
-        output: "br-cluster に送りました",
+        input: '{"to":"aurora","text":"ingress のコールバックを /auth/callback で受けるように直してください。"}',
+        output: "aurora に送りました",
         isError: false,
         done: true,
-        peer: "br-cluster",
+        peer: "aurora",
         text: "ingress のコールバックを /auth/callback で受けるように直してください。",
       },
       {
@@ -418,7 +418,7 @@ export const sampleOrchestratorTimeline: ItemView[] = [
         output: "",
         isError: false,
         done: true,
-        peer: "br-cluster",
+        peer: "aurora",
         text: "【やったこと】ingress を直しました。\nkustomize build も通っています。",
       },
     ],
@@ -427,19 +427,19 @@ export const sampleOrchestratorTimeline: ItemView[] = [
     at: "2026-12-21T10:07:30Z",
     role: "assistant",
     text: [
-      "br-cluster から報告が届きました。zitadel-tf の報告を待っています。",
+      "aurora から報告が届きました。warden-tf の報告を待っています。",
       "",
       "| リポ | 状態 | 変えたもの |",
       "|---|---|---|",
-      "| br-cluster | 済み | `ingress.yaml` のコールバック |",
-      "| zitadel-tf | 作業中 | - |",
+      "| aurora | 済み | `ingress.yaml` のコールバック |",
+      "| warden-tf | 作業中 | - |",
       "",
-      "**決めてほしいこと**: なし。詳しくは [PR #12](https://github.com/bright-room/br-cluster/pull/12) を見てください。",
+      "**決めてほしいこと**: なし。詳しくは [PR #12](https://github.com/acme/aurora/pull/12) を見てください。",
     ].join("\n"),
   }),
 ];
 
-// オーケストレーターのいるタスクのエージェント(br-cluster)の会話。オーケストレーターの指示とあなたの発言(右)、
+// オーケストレーターのいるタスクのエージェント(aurora)の会話。オーケストレーターの指示とあなたの発言(右)、
 // エージェントの作業と、ws_msg で送った報告(左)
 export const sampleTeamAgentTimeline: ItemView[] = [
   item({
@@ -488,7 +488,7 @@ export const sampleTeamAgentTimeline: ItemView[] = [
   item({
     at: "2026-12-21T10:06:10Z",
     role: "assistant",
-    to: "zitadel-tf",
+    to: "warden-tf",
     text: "そちらも /auth/callback に合わせてください。",
     failure: "入力が正しくありません: エージェントが送れる宛先は orchestrator だけです",
   }),
@@ -539,7 +539,7 @@ export const sampleHandoffTool: ToolView = {
   isError: false,
   done: true,
   peer: "",
-  text: "このタスクは zitadel-tf のエージェントが作業していました。\n\n## これまでの会話\n- redirect_uris に末尾スラッシュ付きの URL を足す依頼",
+  text: "このタスクは warden-tf のエージェントが作業していました。\n\n## これまでの会話\n- redirect_uris に末尾スラッシュ付きの URL を足す依頼",
 };
 
 // エージェントからの質問(AskUserQuestion)。返事待ち
@@ -573,8 +573,8 @@ export const sampleQuestion: ItemView = {
 
 export const sampleBlockers: BlockerView[] = [
   {
-    agent: "zitadel-tf",
-    worktree: "/Users/me/dev/workspaces/home-lab/tasks/fix-zitadel-login/zitadel-tf",
+    agent: "warden-tf",
+    worktree: "/Users/me/dev/workspaces/home-lab/tasks/fix-warden-login/warden-tf",
     uncommitted: ["main.tf", "variables.tf"],
     unpushed: 2,
   },
@@ -637,7 +637,7 @@ export const samplePromotedTask: TaskView = {
       repo: "",
       repoPath: "",
       branch: "",
-      worktree: "/Users/me/dev/workspaces/home-lab/tasks/fix-zitadel-login",
+      worktree: "/Users/me/dev/workspaces/home-lab/tasks/fix-warden-login",
       status: "working",
     },
     sampleAgent,

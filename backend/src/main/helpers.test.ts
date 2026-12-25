@@ -206,8 +206,8 @@ export function soloTask(): { tk: task.Task; a: agent.Agent } {
   return { tk: task.createSolo(task.parseID("0193f3a0-0000-7000-8000-000000000001"), ws, name, a), a };
 }
 
-// br-cluster と zitadel-tf を選んだタスクと、そのオーケストレーターとエージェント br-cluster。
-// タスクには br-cluster の 2 体目(worktree br-cluster-2)もいる。
+// aurora と warden-tf を選んだタスクと、そのオーケストレーターとエージェント aurora。
+// タスクには aurora の 2 体目(worktree aurora-2)もいる。
 export function orchestratedTask(): { tk: task.Task; o: agent.Agent; a: agent.Agent } {
   const ws = workspace.open(workspace.newName("alpha"), fspathtest.abs("/ws/alpha"), []);
   const name = task.newName("feature/sso");
@@ -219,7 +219,7 @@ export function orchestratedTask(): { tk: task.Task; o: agent.Agent; a: agent.Ag
     worktree: dir.join(n),
     base: branch.newName(base),
   });
-  const cs = [checkout("kukv", "br-cluster", "main"), checkout("bright-room", "zitadel-tf", "develop")];
+  const cs = [checkout("kukv", "aurora", "main"), checkout("acme", "warden-tf", "develop")];
   const c0 = cs[0];
   if (c0 === undefined) throw new Error("checkout がありません");
   const o = agent.newOrchestrator(agent.parseID("0193f3a0-0000-7000-8000-000000000003"), dir);
@@ -235,10 +235,10 @@ export function orchestratedTask(): { tk: task.Task; o: agent.Agent; a: agent.Ag
   );
   const a2 = agent.newAgent(
     agent.parseID("0193f3a0-0000-7000-8000-000000000005"),
-    agent.newName("br-cluster-2"),
+    agent.newName("aurora-2"),
     c0.repo,
     c0.repoDir,
-    dir.join("br-cluster-2"),
+    dir.join("aurora-2"),
     branch.newName("feature/sso-2"),
     c0.base,
   );

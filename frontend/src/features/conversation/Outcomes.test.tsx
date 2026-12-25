@@ -37,7 +37,7 @@ test("差分、未コミット、PR、CI を行に出す", async () => {
 
   const pr = await screen.findByRole("button", { name: /^#42 レビュー待ち CI 実行中/ });
   expect(pr.title).toBe(samplePullRequest.title);
-  const br = within(row("br-cluster"));
+  const br = within(row("aurora"));
   expect(await br.findByText("+120")).toBeTruthy();
   expect(br.getByText("−8")).toBeTruthy();
   expect(br.getByText("3 件")).toBeTruthy();
@@ -81,11 +81,11 @@ test("GitHub のリポジトリでなければ、そう出して「PR を作る�
     api: fakeApi({ pullRequest: async () => sampleNotHostedPullRequest }),
   });
 
-  const zt = within(row("zitadel-tf"));
+  const zt = within(row("warden-tf"));
   expect(await zt.findByText("GitHub のリポジトリではないため、PR は表示しません")).toBeTruthy();
   // 差分は出す
   expect(await zt.findByText("+120")).toBeTruthy();
-  expect(createButton("zitadel-tf")).toBeNull();
+  expect(createButton("warden-tf")).toBeNull();
 });
 
 test("PR を押すと、その URL を既定のブラウザで開く", async () => {
@@ -99,7 +99,7 @@ test("PR を押すと、その URL を既定のブラウザで開く", async () 
 });
 
 test("PR が無く、コミットがあるときだけ『PR を作る』を出す", async () => {
-  // br-cluster は進んだコミットが無い。zitadel-tf はある
+  // aurora は進んだコミットが無い。warden-tf はある
   renderWithApi(<Outcomes agents={[sampleTeamAgent, sampleAgent]} />, {
     api: fakeApi({
       changes: async (id) => ({ ...sampleChanges, canOpenPullRequest: id === sampleAgent.id }),
@@ -107,15 +107,15 @@ test("PR が無く、コミットがあるときだけ『PR を作る』を出�
     }),
   });
 
-  await waitFor(() => expect(createButton("zitadel-tf")).toBeTruthy());
-  expect(createButton("br-cluster")).toBeNull();
+  await waitFor(() => expect(createButton("warden-tf")).toBeTruthy());
+  expect(createButton("aurora")).toBeNull();
 });
 
 test("PR を調べているあいだは『PR を作る』を出さない", async () => {
   renderWithApi(<Outcomes agents={[sampleAgent]} />, { api: fakeApi({ pullRequest: pending }) });
 
   expect(await screen.findByText("+120")).toBeTruthy();
-  expect(createButton("zitadel-tf")).toBeNull();
+  expect(createButton("warden-tf")).toBeNull();
 });
 
 test("PR を調べられなくても差分は出し、『PR を作る』は出さない", async () => {
@@ -129,7 +129,7 @@ test("PR を調べられなくても差分は出し、『PR を作る』は出�
 
   expect(await screen.findByText(ghMessage)).toBeTruthy();
   expect(await screen.findByText("+120")).toBeTruthy();
-  expect(createButton("zitadel-tf")).toBeNull();
+  expect(createButton("warden-tf")).toBeNull();
 });
 
 test("取り直しに失敗したら、前の差分と PR を残して理由も出す", async () => {
@@ -174,12 +174,12 @@ test("前の値が無いまま差分を取り直すあいだ、理由を出し�
   act(() => void queryClient.invalidateQueries({ queryKey: ["changes", sampleTeamAgent.id] }));
   await waitFor(() => expect(queryClient.isFetching()).toBe(1));
   await act(() => new Promise((r) => setTimeout(r, 20)));
-  expect(within(row("br-cluster")).getByText("差分を読めません")).toBeTruthy();
+  expect(within(row("aurora")).getByText("差分を読めません")).toBeTruthy();
   // ほかのエージェントの行には出さない
-  expect(within(row("zitadel-tf")).queryByText("差分を読めません")).toBeNull();
+  expect(within(row("warden-tf")).queryByText("差分を読めません")).toBeNull();
 
   await act(async () => settle());
-  expect(await within(row("br-cluster")).findByText("+120")).toBeTruthy();
+  expect(await within(row("aurora")).findByText("+120")).toBeTruthy();
   expect(screen.queryByText("差分を読めません")).toBeNull();
 });
 
@@ -193,12 +193,12 @@ test("前の値が無いまま PR を調べ直すあいだ、理由を出した�
   act(() => void queryClient.invalidateQueries({ queryKey: ["pull-request", sampleAgent.id] }));
   await waitFor(() => expect(queryClient.isFetching()).toBe(1));
   await act(() => new Promise((r) => setTimeout(r, 20)));
-  expect(within(row("zitadel-tf")).getByText(ghMessage)).toBeTruthy();
-  expect(within(row("br-cluster")).queryByText(ghMessage)).toBeNull();
-  expect(createButton("zitadel-tf")).toBeNull();
+  expect(within(row("warden-tf")).getByText(ghMessage)).toBeTruthy();
+  expect(within(row("aurora")).queryByText(ghMessage)).toBeNull();
+  expect(createButton("warden-tf")).toBeNull();
 
   await act(async () => settle());
-  await waitFor(() => expect(createButton("zitadel-tf")).toBeTruthy());
+  await waitFor(() => expect(createButton("warden-tf")).toBeTruthy());
   expect(screen.queryByText(ghMessage)).toBeNull();
 });
 
@@ -209,13 +209,13 @@ test("PR が無いと分かったあとで調べられなくなったら、『PR
     return sampleNoPullRequest;
   };
   const { queryClient } = renderWithApi(<Outcomes agents={[sampleAgent]} />, { api: fakeApi({ pullRequest }) });
-  await waitFor(() => expect(createButton("zitadel-tf")).toBeTruthy());
+  await waitFor(() => expect(createButton("warden-tf")).toBeTruthy());
 
   broken = true;
   await act(() => queryClient.invalidateQueries());
 
   expect(await screen.findByText(ghMessage)).toBeTruthy();
-  expect(createButton("zitadel-tf")).toBeNull();
+  expect(createButton("warden-tf")).toBeNull();
 });
 
 test("『PR を作る』は 1 回だけ呼び、終わったら PR に替わる", async () => {
@@ -237,7 +237,7 @@ test("『PR を作る』は 1 回だけ呼び、終わったら PR に替わる"
     created ? new Promise<PullRequestView>((resolve) => (answer = resolve)) : Promise.resolve(sampleNoPullRequest);
   renderWithApi(<Outcomes agents={[sampleAgent]} />, { api: fakeApi({ createPullRequest, pullRequest }) });
 
-  const button = await screen.findByRole("button", { name: "zitadel-tf の PR を作る" });
+  const button = await screen.findByRole("button", { name: "warden-tf の PR を作る" });
   await user.click(button);
   await waitFor(() => expect(button).toHaveProperty("disabled", true));
   await user.click(button);
@@ -250,7 +250,7 @@ test("『PR を作る』は 1 回だけ呼び、終わったら PR に替わる"
 
   await act(async () => answer({ ...samplePullRequest, number: 43 }));
   expect(await screen.findByRole("button", { name: /^#43/ })).toBeTruthy();
-  expect(createButton("zitadel-tf")).toBeNull();
+  expect(createButton("warden-tf")).toBeNull();
 });
 
 const pushMessage = "push できませんでした: lint 1 件\nerror: failed to push some refs";
@@ -273,14 +273,14 @@ test("失敗したら理由を行に出して取り直し、次に押したら�
     </>,
     { api: fakeApi({ createPullRequest, changes, pullRequest }) },
   );
-  const button = await screen.findByRole("button", { name: "zitadel-tf の PR を作る" });
+  const button = await screen.findByRole("button", { name: "warden-tf の PR を作る" });
   changes.mockClear();
   pullRequest.mockClear();
 
   await user.click(button);
 
   const reason = await findPushMessage();
-  expect(row("zitadel-tf").contains(reason)).toBe(true);
+  expect(row("warden-tf").contains(reason)).toBe(true);
   expect(screen.getByTestId("notice").textContent).toBe("");
   expect(changes.mock.calls).toEqual([[sampleAgent.id]]);
   expect(pullRequest.mock.calls).toEqual([[sampleAgent.id]]);
@@ -304,7 +304,7 @@ test("失敗の理由は、PR が見つかったら消す", async () => {
   const { queryClient } = renderWithApi(<Outcomes agents={[sampleAgent]} />, {
     api: fakeApi({ createPullRequest, pullRequest }),
   });
-  await user.click(await screen.findByRole("button", { name: "zitadel-tf の PR を作る" }));
+  await user.click(await screen.findByRole("button", { name: "warden-tf の PR を作る" }));
   expect(await screen.findByText("PR #7 がもうあります")).toBeTruthy();
 
   found = true;
@@ -331,18 +331,18 @@ test("欄を離れているあいだに失敗しても、戻れば理由が出�
   }
   renderWithApi(<Panel />, { api: fakeApi({ createPullRequest }) });
   const toggle = screen.getByRole("button", { name: "欄の開閉" });
-  await user.click(await screen.findByRole("button", { name: "zitadel-tf の PR を作る" }));
+  await user.click(await screen.findByRole("button", { name: "warden-tf の PR を作る" }));
 
   // 戻っても、終わるまでは押せない
   await user.click(toggle);
   await user.click(toggle);
-  expect(await screen.findByRole("button", { name: "zitadel-tf の PR を作る" })).toHaveProperty("disabled", true);
+  expect(await screen.findByRole("button", { name: "warden-tf の PR を作る" })).toHaveProperty("disabled", true);
 
   await user.click(toggle);
   await act(async () => fail());
   await user.click(toggle);
   expect(await findPushMessage()).toBeTruthy();
-  await waitFor(() => expect(createButton("zitadel-tf")).toHaveProperty("disabled", false));
+  await waitFor(() => expect(createButton("warden-tf")).toHaveProperty("disabled", false));
 });
 
 test.each<[string, Partial<PullRequestView>, string]>([
