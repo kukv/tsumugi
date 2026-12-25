@@ -231,6 +231,7 @@ export class Service {
   // close はタスクを閉じる。未コミット・未 push があれば、何も消さずに ConflictError を投げる。
   // 途中で失敗しても、もう一度呼べば残りを片づけられる(消えた worktree とブランチは消し済みとして進む)。
   // 全員を引退させたあとでタスクを消すまでに失敗したときは、もう一度閉じるよう伝える ConflictError(cause に元のエラー)を投げる。
+  // 素通しすると internal になり、引退したまま誰にも送れないことと、閉じ直せば片づくことが利用者に見えないため。
   close(id: task.ID, signal?: AbortSignal): Promise<void> {
     // 途中の spawn が終わってから読み、閉じ終わるまで spawn を待たせる
     return this.mu.run(async () => {
@@ -333,6 +334,7 @@ export function repoDirs(picks: readonly task.Pick[]): fspath.Abs[] {
 }
 
 // fetchAll は全部のリポを fetch し、失敗したリポを理由ごと全部集めて FetchFailedError で投げる。
+// 素通しすると internal になり、利用者に理由が見えないため、包み直す。
 // 取り消されたときは、利用者に見せる失敗ではないので signal.reason をそのまま投げる。
 async function fetchAll(d: Deps, picks: readonly task.Pick[], signal?: AbortSignal): Promise<void> {
   const repos: repo.Path[] = [];

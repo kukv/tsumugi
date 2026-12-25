@@ -159,6 +159,7 @@ export class Service {
   // promoteTask はソロのタスクを、オーケストレーターのいるタスクに昇格する。足すリポは 0 個でもよい。
   // 昇格できたら、オーケストレーターに引き継ぎと最初の指示(空なら送らない)を届ける。
   // 引き継ぎを届けられなくても昇格は取り消せない(もう一度昇格できない)ので、投げずに、その旨を warning に入れて返す。
+  // エラーにすると、ダイアログが開いたまま残り、もう一度押すと「もうオーケストレーターがいます」になるため。
   async promoteTask(input: PromoteTaskInput): Promise<PromoteResultView> {
     const id = task.parseID(input.taskId);
     const repos = repoChoices(input.repos);
