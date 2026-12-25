@@ -30,7 +30,7 @@ export const fixLogin = branch.newName("fix-login");
 // soloWorktree は newEnv の既定(tsumugi を 1 つ選ぶ)で作ったソロのエージェントの worktree。
 export const soloWorktree = "/ws/alpha/tasks/fix-login/tsumugi";
 export const soloRepoDir = "/ghq/github.com/kukv/tsumugi";
-export const brClusterRepoDir = "/ghq/github.com/kukv/br-cluster";
+export const auroraRepoDir = "/ghq/github.com/kukv/aurora";
 
 export const abs = fspathtest.abs;
 export const path = fspathtest.path;
@@ -114,9 +114,9 @@ export async function branchedTask(e: Env): Promise<task.Task> {
   return tk;
 }
 
-// orchestratedTask は br-cluster と structure を選んで作ったタスク(エージェント 0 体)を返す。
+// orchestratedTask は aurora と stratus を選んで作ったタスク(エージェント 0 体)を返す。
 export async function orchestratedTask(e: Env): Promise<task.Task> {
-  e.in = { ...e.in, repos: choices(brClusterRepoDir, "/ghq/github.com/kukv/structure") };
+  e.in = { ...e.in, repos: choices(auroraRepoDir, "/ghq/github.com/kukv/stratus") };
   return createdTask(e);
 }
 
@@ -148,9 +148,9 @@ export async function unbranchedSolo(e: Env): Promise<task.Task> {
   return tk;
 }
 
-// promotedUndecided は、ブランチの無いソロに br-cluster を足して昇格したタスク(名前はまだ決まっていない)を返す。
+// promotedUndecided は、ブランチの無いソロに aurora を足して昇格したタスク(名前はまだ決まっていない)を返す。
 export async function promotedUndecided(e: Env): Promise<task.Task> {
-  const tk = await e.svc.promote(promoteInput((await unbranchedSolo(e)).id, brClusterRepoDir));
+  const tk = await e.svc.promote(promoteInput((await unbranchedSolo(e)).id, auroraRepoDir));
   e.git.calls = [];
   return tk;
 }

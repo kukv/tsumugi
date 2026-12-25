@@ -19,7 +19,7 @@ export const Tones: StoryObj<typeof Banner> = {
           </Button>
         }
       >
-        zitadel-tf が返事を待っています
+        warden-tf が返事を待っています
       </Banner>
     </div>
   ),

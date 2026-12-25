@@ -33,7 +33,7 @@
 - **名前**: worktree のディレクトリ名とエージェント名は、リポ名 `<name>`。選んだリポの中で名前がぶつかったとき、または `<name>` が `orchestrator` のときは、ぶつかったもの全部を `<owner>-<name>` にする（6.2 節）。同じリポの 2 体目は、名前 `<name>-2`、worktree `<タスク>/<name>-2`、ブランチ `<タスク名>-2`。
 - **保存の取り合い**: タスクを読んでから書き戻す更新は、全部 `TaskRepository.Update(ctx, id, fn)` を通す（store の mutex の中で読み、fn を当て、保存する）。前段の `saveSession` もこれに切り替える。2 体以上の pump と `ws_spawn` が同時に書いても、更新が失われないようにするため。
 - **メッセージの溜め置き**: `state.json` の `outbox`（エージェント ID → 未配達の記録の列）。宛先に届けるときは、まず宛先の時系列に記録し、outbox に積み、宛先がターミナルで操作中でなければ起動して先頭から流し、1 件流すごとに outbox から外す。起動したとき（利用者が送ったとき、`ws_msg`、「アプリに戻す」）にも溜まっている分を先に流す。
-- **CLI に流す文**: 時系列には本文と送り手（`From`）、宛先（`To`）を分けて持つ。CLI に流すときだけ `［br-cluster より］本文` や `［あなた → br-cluster］本文` の形にする（`timeline.Event.Prompt()`）。
+- **CLI に流す文**: 時系列には本文と送り手（`From`）、宛先（`To`）を分けて持つ。CLI に流すときだけ `［aurora より］本文` や `［あなた → aurora］本文` の形にする（`timeline.Event.Prompt()`）。
 - **ソケット**: `~/Library/Application Support/tsumugi/ws.sock`（パーミッション 0600。起動時に残骸を消す）。1 回の接続で JSON を 1 行送り、JSON を 1 行受け取る。呼び出し元は環境変数の `WS_AGENT_ID` で名乗り、役割はアプリが自分の記録から引く（`WS_ROLE` を信じない）。
 - **MCP サーバーの起動**: プラグインの `.mcp.json` は `{"mcpServers":{"ws":{"command":"/bin/sh","args":["-c","exec \"$TSUMUGI_BIN\" mcp"]}}}`。`.mcp.json` の中の `${...}` の展開に頼らず、シェルに環境変数を展開させる。Task 1 で動くことを確かめる。
 - **`ws_spawn` の待ち方**: worktree とブランチを作り、エージェントのプロセスを起動し、最初の指示を流した時点で、エージェント名を返す（CLI の最初の応答は待たない）。
@@ -61,7 +61,7 @@
 
 1. **ターミナルで操作中のエージェントへの `ws_msg`**: 失われずに溜まり、「アプリに戻す」で起動し直して流れる。→ Task 6 の `TestDeliverQueuesWhileInTerminal`。
 2. **溜まったまま、アプリを再起動する**: outbox は state.json に残り、次に起動したとき、新しいメッセージより先に流れる。→ Task 5 の `TestOutboxSurvivesReopen` と Task 6 の `TestSendFlushesQueuedFirst`。
-3. **同じ名前のリポを 2 つ選ぶ**（`bright-room/structure` と `kukv/structure`）: 両方とも `<owner>-<name>` の worktree とエージェント名になり、ぶつからない。→ Task 3 の `TestPlanCheckoutsNameCollision`。
+3. **同じ名前のリポを 2 つ選ぶ**（`acme/stratus` と `kukv/stratus`）: 両方とも `<owner>-<name>` の worktree とエージェント名になり、ぶつからない。→ Task 3 の `TestPlanCheckoutsNameCollision`。
 4. **6 体目の `ws_spawn`、知らないリポ、エージェントからの `ws_spawn`**: 何も作らず、理由つきのツールのエラーが返る。→ Task 3 の `TestPlanSpawn`（`FindCheckout` の `ErrNotFound` を含む）、Task 9 の `TestSpawnByAgentIsRejected`、Task 10 の `TestServerReturnsErrorLine`。
 5. **2 体の pump と `ws_spawn` が同時にタスクを書く**: セッション ID も新しいエージェントも失われない。→ Task 5 の `TestUpdateIsAtomic` と Task 6 の `TestConcurrentSessionsKeepBoth`（`-race`）。2 つの `ws_spawn` が同時に来ても、別々の worktree になり、互いを消さない → Task 7 の `TestConcurrentSpawns`。
 6. **閉じている途中に `ws_msg` が届く**: 閉じかけのタスクのプロセスを起こさない。→ Task 6 の `TestRetiredRefusesDeliver` と Task 7 の `TestCloseRetiresBeforeStopping`。
@@ -193,7 +193,7 @@ func TestSuffixed(t *testing.T) {
   - `func (t Task) Members() []agent.Agent`（オーケストレーターがいれば先頭、続けて `Agents`）
   - `Agent(id)` と `ReplaceAgent(a)` はオーケストレーターも対象にする。
   - `type SpawnPlan struct { Name agent.Name; Checkout Checkout; Worktree fspath.Abs; Branch branch.Name; NewWorktree bool }`
-  - `func (t Task) FindCheckout(ref string) (Checkout, error)`: ref はチェックアウトの名前（`br-cluster`）かリポのフルパス。どちらでもなければ `ErrNotFound`（「このタスクのリポではありません: <ref>」）。オーケストレーターは役割の指示で名前を知るので、どちらでも引けるようにする。
+  - `func (t Task) FindCheckout(ref string) (Checkout, error)`: ref はチェックアウトの名前（`aurora`）かリポのフルパス。どちらでもなければ `ErrNotFound`（「このタスクのリポではありません: <ref>」）。オーケストレーターは役割の指示で名前を知るので、どちらでも引けるようにする。
   - `func (t Task) PlanSpawn(c Checkout) (SpawnPlan, error)`: ソロ → `ErrConflict`、`len(Agents) >= MaxAgents` → `ErrConflict`（「エージェントは 5 体までです」）。そのチェックアウトをまだ誰も使っていなければ、それを使う（`NewWorktree` false、ブランチはタスク名）。使っていれば、使われていない最小の `i ≥ 2` で `<Name>-<i>` の新しい worktree とブランチ `<タスク名>-<i>`。
   - `func (t Task) AddAgent(a agent.Agent) (Task, error)`（上限と名前の重複を確かめたコピーを返す）
   - `func (t Task) RequireOrchestrator(caller agent.ID) error`（オーケストレーターでなければ `ErrConflict`）
@@ -206,12 +206,12 @@ func TestSuffixed(t *testing.T) {
 ```go
 func TestPlanCheckoutsNameCollision(t *testing.T) {
 	cs, err := task.PlanCheckouts(mustAbs(t, "/ws/a/tasks/x"), []task.Pick{
-		pick(t, "github.com/bright-room/structure"), pick(t, "github.com/kukv/structure"), pick(t, "github.com/kukv/tsumugi"),
+		pick(t, "github.com/acme/stratus"), pick(t, "github.com/kukv/stratus"), pick(t, "github.com/kukv/tsumugi"),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"bright-room-structure", "kukv-structure", "tsumugi"}
+	want := []string{"acme-stratus", "kukv-stratus", "tsumugi"}
 	for i, c := range cs {
 		if c.Name.String() != want[i] || c.Worktree.String() != "/ws/a/tasks/x/"+want[i] {
 			t.Errorf("checkout[%d] = %s %s, want %s", i, c.Name, c.Worktree, want[i])
@@ -224,19 +224,19 @@ func TestPlanCheckoutsRejects(t *testing.T) {
 }
 
 func TestPlanSpawn(t *testing.T) {
-	tk := orchestratedTask(t, "github.com/kukv/br-cluster", "github.com/kukv/zitadel-tf")
-	p, err := tk.PlanSpawn(mustCheckout(t, tk, "br-cluster"))
-	// 1 体目: NewWorktree false、名前 br-cluster、ブランチ = タスク名、worktree = チェックアウト
+	tk := orchestratedTask(t, "github.com/kukv/aurora", "github.com/kukv/warden-tf")
+	p, err := tk.PlanSpawn(mustCheckout(t, tk, "aurora"))
+	// 1 体目: NewWorktree false、名前 aurora、ブランチ = タスク名、worktree = チェックアウト
 	tk = addPlanned(t, tk, p)
-	p2, _ := tk.PlanSpawn(mustCheckout(t, tk, "github.com/kukv/br-cluster")) // フルパスでも引ける
-	// 2 体目: NewWorktree true、名前 br-cluster-2、ブランチ <タスク名>-2、worktree <タスク>/br-cluster-2
+	p2, _ := tk.PlanSpawn(mustCheckout(t, tk, "github.com/kukv/aurora")) // フルパスでも引ける
+	// 2 体目: NewWorktree true、名前 aurora-2、ブランチ <タスク名>-2、worktree <タスク>/aurora-2
 	// FindCheckout("nope") → ErrNotFound、5 体いれば → ErrConflict、ソロ → ErrConflict
 }
 
 func TestRecipient(t *testing.T) {
-	// オーケストレーター → br-cluster: br-cluster を返す
-	// br-cluster → orchestrator: オーケストレーターを返す
-	// br-cluster → zitadel-tf: ErrValidation（エージェント同士は送れない）
+	// オーケストレーター → aurora: aurora を返す
+	// aurora → orchestrator: オーケストレーターを返す
+	// aurora → warden-tf: ErrValidation（エージェント同士は送れない）
 	// オーケストレーター → nobody: ErrNotFound / 自分宛て: ErrValidation / ソロ: ErrConflict
 }
 
@@ -283,14 +283,14 @@ func TestParseModeAcceptsBoth(t *testing.T) {
 func TestPrompt(t *testing.T) {
 	tests := []struct{ ev timeline.Event; want string }{
 		{timeline.Event{Kind: timeline.KindMessage, Role: timeline.RoleUser, Text: "直して"}, "直して"},
-		{timeline.Event{Kind: timeline.KindMessage, Role: timeline.RoleUser, From: "br-cluster", Text: "終わりました"}, "［br-cluster より］終わりました"},
-		{timeline.Event{Kind: timeline.KindMessage, Role: timeline.RoleUser, To: "br-cluster", Text: "止めて"}, "［あなた → br-cluster］止めて"},
+		{timeline.Event{Kind: timeline.KindMessage, Role: timeline.RoleUser, From: "aurora", Text: "終わりました"}, "［aurora より］終わりました"},
+		{timeline.Event{Kind: timeline.KindMessage, Role: timeline.RoleUser, To: "aurora", Text: "止めて"}, "［あなた → aurora］止めて"},
 	}
 	// 各 ev.Prompt() == want
 }
 
 func TestIsOutgoing(t *testing.T) {
-	// From "" と "orchestrator" の user は true、From "br-cluster" の user と assistant は false
+	// From "" と "orchestrator" の user は true、From "aurora" の user と assistant は false
 }
 
 func TestBuildTurnsWsMsgIntoMessage(t *testing.T) {
@@ -469,7 +469,7 @@ func TestCreateSoloStillWorks(t *testing.T) {
 
 func TestSpawnReusesCheckoutThenAddsWorktree(t *testing.T) {
 	// 1 回目: AddDetachedWorktree なし、SwitchCreate(チェックアウト, タスク名)
-	// 2 回目: AddDetachedWorktree(本体, <タスク>/br-cluster-2, base)、SwitchCreate(…, <タスク名>-2)
+	// 2 回目: AddDetachedWorktree(本体, <タスク>/aurora-2, base)、SwitchCreate(…, <タスク名>-2)
 	// どちらも TaskChanged を 1 回発行
 }
 
@@ -560,12 +560,12 @@ func TestSpawnByAgentIsRejected(t *testing.T) {
 }
 
 func TestMessageRoutes(t *testing.T) {
-	// エージェント → orchestrator: Deliver(オーケストレーター, From "br-cluster")
+	// エージェント → orchestrator: Deliver(オーケストレーター, From "aurora")
 	// エージェント → 別のエージェント: ErrValidation、Deliver なし
 }
 
 func TestSendFromUserCopiesToOrchestrator(t *testing.T) {
-	// オーケストレーターのいるタスクのエージェントに利用者が送る → Send(エージェント)、Deliver(オーケストレーター, To "br-cluster")
+	// オーケストレーターのいるタスクのエージェントに利用者が送る → Send(エージェント)、Deliver(オーケストレーター, To "aurora")
 	// ソロ → Send だけ
 }
 ```
@@ -688,9 +688,9 @@ func TestSpecSoloUnchanged(t *testing.T) {
 }
 
 func TestDecideSiblingWorktree(t *testing.T) {
-	// taskDir /ws/a/tasks/x、worktree /ws/a/tasks/x/br-cluster:
-	// "cat /ws/a/tasks/x/zitadel-tf/main.tf" → 拒否、"cat /ws/a/tasks/x/br-cluster/a.go" → 許可、
-	// "ls /ws/a/tasks/x/br-cluster-2" → 拒否（前方一致で取り違えない）、taskDir がゼロ値 → 許可
+	// taskDir /ws/a/tasks/x、worktree /ws/a/tasks/x/aurora:
+	// "cat /ws/a/tasks/x/warden-tf/main.tf" → 拒否、"cat /ws/a/tasks/x/aurora/a.go" → 許可、
+	// "ls /ws/a/tasks/x/aurora-2" → 拒否（前方一致で取り違えない）、taskDir がゼロ値 → 許可
 }
 ```
 
@@ -729,7 +729,7 @@ func TestTreeViewPutsOrchestratorFirst(t *testing.T) {
 }
 
 func TestItemViewCarriesSender(t *testing.T) {
-	// From "br-cluster" の user → From、Outgoing false。From "" → Outgoing true
+	// From "aurora" の user → From、Outgoing false。From "" → Outgoing true
 }
 
 func TestMarshalErrorFetchFailed(t *testing.T) {
@@ -821,11 +821,11 @@ test("オーケストレーターのいるタスクは、先頭にオーケス�
 test("エージェントの会話では、オーケストレーターからの指示が右で名前つき", async () => {
   // from: "orchestrator" の user が右（あなたの発言と同じ側）、名前「オーケストレーター」
 });
-test("エージェントの会話では、ws_msg で送った報告が左に「br-cluster → オーケストレーター」で出る", async () => {
+test("エージェントの会話では、ws_msg で送った報告が左に「aurora → オーケストレーター」で出る", async () => {
   // assistant で to: "orchestrator" の項目
 });
 test("オーケストレーターの会話では、エージェントからの報告が左で名前つき", async () => {
-  // from: "br-cluster" の user が左、名前「br-cluster」。to つきの user は「あなた → br-cluster」で右
+  // from: "aurora" の user が左、名前「aurora」。to つきの user は「あなた → aurora」で右
 });
 test("task:changed でツリーを取り直す", async () => { /* … */ });
 ```

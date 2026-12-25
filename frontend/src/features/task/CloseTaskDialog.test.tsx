@@ -13,7 +13,7 @@ test("閉じるで未 push があれば一覧を出し、closeTask を呼ばな�
   });
   const dialog = await screen.findByRole("dialog", { name: "タスクを閉じる" });
 
-  expect(await within(dialog).findByText("zitadel-tf")).toBeTruthy();
+  expect(await within(dialog).findByText("warden-tf")).toBeTruthy();
   expect(within(dialog).getByText("main.tf")).toBeTruthy();
   expect(within(dialog).getByText("variables.tf")).toBeTruthy();
   expect(within(dialog).getByText("未 push のコミット 2 件")).toBeTruthy();

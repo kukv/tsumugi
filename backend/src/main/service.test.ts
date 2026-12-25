@@ -249,7 +249,7 @@ describe("TestServiceRejectsInvalidInput", () => {
     name: "feature/login",
     repos: [
       { repo: fspathtest.path("/ghq/github.com/kukv/tsumugi"), base: "" },
-      { repo: fspathtest.path("/ghq/github.com/kukv/structure"), base: "" },
+      { repo: fspathtest.path("/ghq/github.com/kukv/stratus"), base: "" },
     ],
     firstMessage: "",
   };
@@ -271,7 +271,7 @@ describe("TestServiceRejectsInvalidInput", () => {
     {
       name: "CreateTask の形の悪い元のブランチ",
       call: (s) =>
-        s.createTask(withRepo(valid, { repo: fspathtest.path("/ghq/github.com/kukv/structure"), base: "a..b" })),
+        s.createTask(withRepo(valid, { repo: fspathtest.path("/ghq/github.com/kukv/stratus"), base: "a..b" })),
     },
     { name: "Timeline", call: (s) => s.timeline("x") },
     { name: "Send", call: (s) => s.send("x", "直して") },
@@ -297,7 +297,7 @@ describe("TestCreateInput", () => {
       name: "ログインの callback URL を揃える",
       repos: [
         { repo: fspathtest.path("/ghq/github.com/kukv/tsumugi"), base: "" },
-        { repo: fspathtest.path("/ghq/github.com/kukv/structure"), base: "develop" },
+        { repo: fspathtest.path("/ghq/github.com/kukv/stratus"), base: "develop" },
       ],
       firstMessage: "",
     });
@@ -307,7 +307,7 @@ describe("TestCreateInput", () => {
     // 元のブランチが空なら空の値のまま(デフォルトブランチを使う)
     expect(at(got.repos, 0).repo.toString()).toBe(fspathtest.path("/ghq/github.com/kukv/tsumugi"));
     expect(at(got.repos, 0).base.isZero()).toBe(true);
-    expect(at(got.repos, 1).repo.toString()).toBe(fspathtest.path("/ghq/github.com/kukv/structure"));
+    expect(at(got.repos, 1).repo.toString()).toBe(fspathtest.path("/ghq/github.com/kukv/stratus"));
     expect(at(got.repos, 1).base.toString()).toBe("develop");
   });
 });
@@ -324,7 +324,7 @@ describe("TestServiceCreateTaskSendsFirstMessage", () => {
       name: "オーケストレーターのいるタスク",
       repos: [
         { repo: fspathtest.path("/ghq/github.com/kukv/tsumugi"), base: "" },
-        { repo: fspathtest.path("/ghq/github.com/kukv/structure"), base: "" },
+        { repo: fspathtest.path("/ghq/github.com/kukv/stratus"), base: "" },
       ],
       wantCwd: fspathtest.path("/ws/alpha/tasks/feature-login"),
     },
@@ -354,7 +354,7 @@ function promoteEnv(): { e: Env; tk: task.Task } {
 // 昇格すると、オーケストレーターが先頭に付き、元のエージェントが配下に残る。足すリポは 0 個でもよい
 describe("TestPromoteTask", () => {
   const cases: { name: string; repos: RepoInput[] }[] = [
-    { name: "リポを足す", repos: [{ repo: fspathtest.path("/ghq/github.com/kukv/br-cluster"), base: "" }] },
+    { name: "リポを足す", repos: [{ repo: fspathtest.path("/ghq/github.com/kukv/aurora"), base: "" }] },
     { name: "リポを足さない", repos: [] },
   ];
   for (const c of cases) {
@@ -432,7 +432,7 @@ describe("TestPromoteTaskWarning", () => {
       e.tl.failAppend(new Error("書けません"));
       const res = await e.s.promoteTask({
         taskId: tk.id.toString(),
-        repos: [{ repo: fspathtest.path("/ghq/github.com/kukv/br-cluster"), base: "" }],
+        repos: [{ repo: fspathtest.path("/ghq/github.com/kukv/aurora"), base: "" }],
         firstMessage: "",
       });
       expect(res.warning).toBe(

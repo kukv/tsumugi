@@ -46,14 +46,14 @@ function newEnvOn(b: branch.Name): Env {
   const taskDir = fspathtest.abs("/ws/alpha/tasks/fix-login");
   const log = new outcometest.Log();
   const git = new outcometest.Git({ log, diff: new outcome.Changes({ commits: 2 }), subjects: ["fix: a", "test: b"] });
-  const github = new outcometest.GitHub({ log, origin: outcome.newRemote("github.com", "kukv", "br-cluster", true) });
+  const github = new outcometest.GitHub({ log, origin: outcome.newRemote("github.com", "kukv", "aurora", true) });
   const orchestrator = agent.newOrchestrator(agent.newID(), taskDir);
   const a = agent.newAgent(
     agent.newID(),
-    agent.newName("br-cluster"),
-    repo.newPath(fspathtest.path("/ghq/github.com/kukv/br-cluster")),
-    fspathtest.abs("/ghq/github.com/kukv/br-cluster"),
-    taskDir.join("br-cluster"),
+    agent.newName("aurora"),
+    repo.newPath(fspathtest.path("/ghq/github.com/kukv/aurora")),
+    fspathtest.abs("/ghq/github.com/kukv/aurora"),
+    taskDir.join("aurora"),
     b,
     branch.newName("main"),
   );
@@ -144,7 +144,7 @@ describe("TestCreateStopsWhenRemoteFails", () => {
 describe("TestCreatePullRequestRefusesNotHosted", () => {
   test("CreatePullRequestRefusesNotHosted", async () => {
     const e = newEnv();
-    e.github.origin = outcome.newRemote("gitlab.com", "kukv", "br-cluster", false);
+    e.github.origin = outcome.newRemote("gitlab.com", "kukv", "aurora", false);
     const err = await caught(e.svc.createPullRequest(e.agent.id));
     expect(err).toBeInstanceOf(ConflictError);
     expect(err.message).toBe("いまの状態ではできません: GitHub のリポジトリではないため、PR を作れません");
@@ -222,7 +222,7 @@ describe("TestPullRequestUnknownOriginNotHosted", () => {
 describe("TestPullRequestNotHosted", () => {
   test("PullRequestNotHosted", async () => {
     const e = newEnv();
-    e.github.origin = outcome.newRemote("gitlab.com", "kukv", "br-cluster", false);
+    e.github.origin = outcome.newRemote("gitlab.com", "kukv", "aurora", false);
     const { pr, presence } = await e.svc.pullRequest(e.agent.id);
     expect(outcome.isNotHosted(presence)).toBe(true);
     expect(pr.ok).toBe(false);

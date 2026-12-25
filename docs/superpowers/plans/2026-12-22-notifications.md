@@ -175,8 +175,8 @@ func TestAskText(t *testing.T) {
 }
 
 func TestNotifiesWaitingRequest(t *testing.T) {
-	// ソロのタスク fix-login のエージェント structure に許可確認 r1
-	// → Notice{Title: "fix-login / structure", Body: "Bash の実行の許可を求めています"}、Request に taskId・agentId・r1、バッジ 1
+	// ソロのタスク fix-login のエージェント stratus に許可確認 r1
+	// → Notice{Title: "fix-login / stratus", Body: "Bash の実行の許可を求めています"}、Request に taskId・agentId・r1、バッジ 1
 	// オーケストレーターなら Title は "fix-login / オーケストレーター"
 }
 
@@ -285,7 +285,7 @@ test("attention:open を open のイベントにする", () => {
 });
 test("open ではクエリを取り直さず、onOpen を呼ぶ", async () => { /* tree と timeline の呼び出し回数は 1 のまま */ });
 test("会話を選ぶと、見ている会話を伝える", async () => {
-  // 初め setViewing("")、zitadel-tf を選ぶ → setViewing(<その ID>)
+  // 初め setViewing("")、warden-tf を選ぶ → setViewing(<その ID>)
 });
 test("通知から開くと、ほかの会話を見ていてもその会話に変わる", async () => {
   // open を流す → 見出しがそのエージェントの会話になる

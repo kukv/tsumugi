@@ -234,7 +234,7 @@ describe("TestIsOutgoing", () => {
       item: new timeline.Item({ kind: msg, role: user, from: timeline.fromOrchestrator }),
       want: true,
     },
-    { name: "エージェントからの報告", item: new timeline.Item({ kind: msg, role: user, from: "br-cluster" }), want: false },
+    { name: "エージェントからの報告", item: new timeline.Item({ kind: msg, role: user, from: "aurora" }), want: false },
     { name: "assistant", item: new timeline.Item({ kind: msg, role: assistant }), want: false },
     { name: "message でない", item: new timeline.Item({ kind: timeline.itemWork, role: user }), want: false },
   ];
@@ -247,9 +247,9 @@ describe("TestIsOutgoing", () => {
 
 describe("TestBuildCopiesFromAndTo", () => {
   test("BuildCopiesFromAndTo", () => {
-    const items = timeline.build([message({ role: user, from: "br-cluster", to: "x", text: "a" })], neverLive);
+    const items = timeline.build([message({ role: user, from: "aurora", to: "x", text: "a" })], neverLive);
     expect(items.length).toBe(1);
-    expect(at(items, 0)).toMatchObject({ from: "br-cluster", to: "x" });
+    expect(at(items, 0)).toMatchObject({ from: "aurora", to: "x" });
   });
 });
 
@@ -280,7 +280,7 @@ describe("TestBuildTurnsWsMsgIntoMessage", () => {
 describe("TestBuildMarksFailedWsMsg", () => {
   test("BuildMarksFailedWsMsg", () => {
     const msg = (id: string, text: string) =>
-      use({ at: t0, toolUseID: id, toolName: timeline.toolWsMsg, input: { to: "zitadel-tf", text } });
+      use({ at: t0, toolUseID: id, toolName: timeline.toolWsMsg, input: { to: "warden-tf", text } });
     const items = timeline.build(
       [
         msg("A", "一つ目"),
@@ -288,7 +288,7 @@ describe("TestBuildMarksFailedWsMsg", () => {
         msg("C", "三つ目"),
         msg("D", "四つ目"),
         result({ toolUseID: "B", output: "いまの状態ではできません: エージェントへは送れません", isError: true }),
-        result({ toolUseID: "A", output: "zitadel-tf に送りました" }),
+        result({ toolUseID: "A", output: "warden-tf に送りました" }),
         result({ toolUseID: "C", isError: true }),
       ],
       neverLive,
@@ -351,33 +351,33 @@ describe("TestBuildOrchestratorFoldsRelay", () => {
           at: t0,
           toolUseID: "S",
           toolName: timeline.toolWsSpawn,
-          input: { repo: "br-cluster", instruction: "目的: 調べる\n報告: ws_msg で" },
+          input: { repo: "aurora", instruction: "目的: 調べる\n報告: ws_msg で" },
         }),
-        result({ toolUseID: "S", output: "br-cluster" }),
+        result({ toolUseID: "S", output: "aurora" }),
         use({
           at: after(1),
           toolUseID: "W",
           toolName: timeline.toolWsMsg,
-          input: { to: "br-cluster", text: "追加です\n読むだけ" },
+          input: { to: "aurora", text: "追加です\n読むだけ" },
         }),
-        result({ toolUseID: "W", output: "br-cluster に送りました" }),
-        message({ at: after(2), role: user, from: "br-cluster", text: "【報告】\n終わりました" }),
-        message({ at: after(3), role: user, from: "zitadel-tf", text: "【報告】二つ目" }),
+        result({ toolUseID: "W", output: "aurora に送りました" }),
+        message({ at: after(2), role: user, from: "aurora", text: "【報告】\n終わりました" }),
+        message({ at: after(3), role: user, from: "warden-tf", text: "【報告】二つ目" }),
       ],
       neverLive,
     );
     expect(itemKinds(items)).toEqual([timeline.itemWork]);
     const tools = at(items, 0).tools;
     expect(tools.map((t) => ({ peer: t.peer, text: t.text, label: t.label(), done: t.done }))).toEqual([
-      { peer: "br-cluster", text: "目的: 調べる\n報告: ws_msg で", label: "エージェントを作る", done: true },
-      { peer: "br-cluster", text: "追加です\n読むだけ", label: "メッセージを送る", done: true },
-      { peer: "br-cluster", text: "【報告】\n終わりました", label: "メッセージが届く", done: true },
-      { peer: "zitadel-tf", text: "【報告】二つ目", label: "メッセージが届く", done: true },
+      { peer: "aurora", text: "目的: 調べる\n報告: ws_msg で", label: "エージェントを作る", done: true },
+      { peer: "aurora", text: "追加です\n読むだけ", label: "メッセージを送る", done: true },
+      { peer: "aurora", text: "【報告】\n終わりました", label: "メッセージが届く", done: true },
+      { peer: "warden-tf", text: "【報告】二つ目", label: "メッセージが届く", done: true },
     ]);
     const ids = tools.map((t) => t.id);
     expect(ids).not.toContain("");
     expect(new Set(ids).size).toBe(ids.length);
-    expect(at(tools, 1).output).toBe("br-cluster に送りました");
+    expect(at(tools, 1).output).toBe("aurora に送りました");
   });
 });
 
@@ -386,7 +386,7 @@ describe("TestBuildOrchestratorDropsUserNotice", () => {
   test("BuildOrchestratorDropsUserNotice", () => {
     const items = timeline.buildOrchestrator(
       [
-        message({ role: user, to: "br-cluster", text: "止めて" }),
+        message({ role: user, to: "aurora", text: "止めて" }),
         message({ role: user, text: "まとめて" }),
         message({ role: assistant, text: "はい" }),
       ],
@@ -401,7 +401,7 @@ describe("TestBuildOrchestratorKeepsFailedSend", () => {
   test("BuildOrchestratorKeepsFailedSend", () => {
     const items = timeline.buildOrchestrator(
       [
-        use({ toolUseID: "W", toolName: timeline.toolWsMsg, input: { to: "br-cluster", text: "a" } }),
+        use({ toolUseID: "W", toolName: timeline.toolWsMsg, input: { to: "aurora", text: "a" } }),
         result({ toolUseID: "W", output: "いまの状態ではできません", isError: true }),
       ],
       neverLive,
@@ -411,7 +411,7 @@ describe("TestBuildOrchestratorKeepsFailedSend", () => {
     expect(at(at(items, 0).tools, 0)).toMatchObject({
       isError: true,
       output: "いまの状態ではできません",
-      peer: "br-cluster",
+      peer: "aurora",
     });
   });
 });

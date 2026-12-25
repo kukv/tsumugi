@@ -22,7 +22,7 @@ function Written({ agent, initial = "" }: { agent: AgentView; initial?: string }
   return <Composer agent={agent} text={text} onTextChange={setText} onSent={() => setText("")} inputRef={inputRef} />;
 }
 
-const textbox = () => screen.getByRole("textbox", { name: "あなたとして zitadel-tf に送る" }) as HTMLTextAreaElement;
+const textbox = () => screen.getByRole("textbox", { name: "あなたとして warden-tf に送る" }) as HTMLTextAreaElement;
 
 test.each([
   ["idle", "", ["送信"]],

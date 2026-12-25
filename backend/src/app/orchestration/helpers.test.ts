@@ -25,7 +25,7 @@ export function newAgent(name: string): agent.Agent {
   );
 }
 
-// teamTask はオーケストレーターと br-cluster・zitadel-tf のエージェントがいるタスク。
+// teamTask はオーケストレーターと aurora・warden-tf のエージェントがいるタスク。
 export function teamTask(): task.Task {
   return new task.Task({
     id: task.newID(),
@@ -34,7 +34,7 @@ export function teamTask(): task.Task {
     dir: fspathtest.abs("/ws/alpha/tasks/fix-login"),
     mode: task.modeOrchestrated,
     orchestrator: { ok: true, value: agent.newOrchestrator(agent.newID(), fspathtest.abs("/ws/alpha/tasks/fix-login")) },
-    agents: [newAgent("br-cluster"), newAgent("zitadel-tf")],
+    agents: [newAgent("aurora"), newAgent("warden-tf")],
   });
 }
 

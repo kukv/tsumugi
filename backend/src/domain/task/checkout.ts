@@ -80,7 +80,7 @@ function plan(taskDir: fspath.Abs, existing: readonly Checkout[], picks: readonl
   return cs;
 }
 
-// チェックアウトを名前(br-cluster)かリポの本体の絶対パスで引く。どちらでもなければ NotFoundError。
+// チェックアウトを名前(aurora)かリポの本体の絶対パスで引く。どちらでもなければ NotFoundError。
 // パスは repo.Path の equals で比べる(大文字と小文字、末尾の / の違いは同じリポとみなす)。
 export function findCheckout(t: Task, ref: string): Checkout {
   let found = t.checkouts.find((c) => c.name.toString() === ref);

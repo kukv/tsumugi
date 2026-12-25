@@ -22,14 +22,14 @@ type Story = StoryObj<typeof Markdown>;
 export const 報告: Story = {
   args: {
     source: [
-      "【hidden-content-scan 報告】",
+      "【lint-kit 報告】",
       "やったこと:",
-      "- README 最初の見出し: `# hidden-content-scan`",
+      "- README 最初の見出し: `# lint-kit`",
       "- 最新コミット: c424227（HEAD と origin/main は同じ）",
       "",
       "| リポ | 総数 | マージ |",
       "|---|---|---|",
-      "| hidden-content-scan | 0 | 0 |",
+      "| lint-kit | 0 | 0 |",
       "",
       "```sh",
       "git log --since=2026-12-14 origin/main --oneline | wc -l",

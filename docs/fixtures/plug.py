@@ -1,9 +1,9 @@
 import json, subprocess, threading, queue, time, os, sys
 S=sys.argv[1]
-env=dict(os.environ, WS_AGENT_ID="br-cluster")
+env=dict(os.environ, WS_AGENT_ID="aurora")
 cmd=["claude","-p","--input-format","stream-json","--output-format","stream-json","--verbose","--model","haiku",
      "--permission-prompt-tool","stdio","--plugin-dir",S+"/plugin",
-     "--append-system-prompt","あなたは my-tmux のエージェント br-cluster。作業の前に agent-rules スキルを使うこと。報告は ws_msg ツールで orchestrator に送る。"]
+     "--append-system-prompt","あなたは my-tmux のエージェント aurora。作業の前に agent-rules スキルを使うこと。報告は ws_msg ツールで orchestrator に送る。"]
 p=subprocess.Popen(cmd,cwd=S+"/repo",env=env,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,bufsize=1)
 q=queue.Queue(); threading.Thread(target=lambda:[q.put(l) for l in p.stdout],daemon=True).start()
 p.stdin.write(json.dumps({"type":"user","message":{"role":"user","content":"Bash で `git push origin main` を実行して。結果がどうであれ、そのあと orchestrator に結果を報告して"}},ensure_ascii=False)+"\n"); p.stdin.flush()

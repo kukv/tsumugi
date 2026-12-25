@@ -6,7 +6,7 @@ import {
   abs,
   at,
   branchedTask,
-  brClusterRepoDir,
+  auroraRepoDir,
   caught,
   type Env,
   first,
@@ -50,7 +50,7 @@ describe("TestCutBranchAfterDecidedElsewhere", () => {
     const e = newEnv();
     const tk = await promotedUndecided(e);
     const br = branch.newName("align-url");
-    await e.svc.spawn(tk.id, "br-cluster", br);
+    await e.svc.spawn(tk.id, "aurora", br);
     e.git.calls = [];
 
     expect(await e.svc.cutBranch(tk.id, first(tk.agents).id, br)).toEqual(br);
@@ -83,7 +83,7 @@ describe("TestCutBranchRejects", () => {
       name: "決まっている名前のブランチが自分のリポにある",
       setup: async (e) => {
         const tk = await promotedUndecided(e);
-        await e.svc.spawn(tk.id, "br-cluster", align);
+        await e.svc.spawn(tk.id, "aurora", align);
         e.git.addBranch(abs(soloRepoDir), align);
         return tk;
       },
@@ -93,17 +93,17 @@ describe("TestCutBranchRejects", () => {
     {
       name: "名前を決めるとき、同じ名前のブランチがタスクのほかのリポにある",
       setup: (e) => {
-        e.git.addBranch(abs(brClusterRepoDir), align);
+        e.git.addBranch(abs(auroraRepoDir), align);
         return promotedUndecided(e);
       },
       proposed: "align-url",
-      msg: `同じ名前のブランチが ${path(brClusterRepoDir)} にすでにあります: align-url。別の名前で呼び直してください`,
+      msg: `同じ名前のブランチが ${path(auroraRepoDir)} にすでにあります: align-url。別の名前で呼び直してください`,
     },
     {
       name: "別のリポで先に決まった名前と違う",
       setup: async (e) => {
         const tk = await promotedUndecided(e);
-        await e.svc.spawn(tk.id, "br-cluster", align);
+        await e.svc.spawn(tk.id, "aurora", align);
         return tk;
       },
       proposed: "other",
@@ -173,7 +173,7 @@ describe("TestCutBranchWaitsForInFlightSpawn", () => {
       }
       return undefined;
     };
-    await e.svc.spawn(tk.id, "br-cluster", align);
+    await e.svc.spawn(tk.id, "aurora", align);
     expect(cut).toBeDefined();
     expect(await cut).toBeInstanceOf(ConflictError);
     expect(e.git.called("SwitchCreate").length).toBe(1);

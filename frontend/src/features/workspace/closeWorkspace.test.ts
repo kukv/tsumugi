@@ -9,18 +9,18 @@ const renovate: TaskView = {
   title: "add-renovate",
   workspace: "home-lab",
   solo: true,
-  agents: [{ ...sampleTask.agents[0], id: "agent-br", name: "br-cluster", status: "working" }],
+  agents: [{ ...sampleTask.agents[0], id: "agent-br", name: "aurora", status: "working" }],
 };
 
 test("未コミットと未 push を理由に並べ、閉じられないとする", () => {
   const rows = closeRows([renovate], {
-    [renovate.id]: [{ agent: "br-cluster", worktree: "/w", uncommitted: ["a", "b", "c"], unpushed: 2 }],
+    [renovate.id]: [{ agent: "aurora", worktree: "/w", uncommitted: ["a", "b", "c"], unpushed: 2 }],
   });
 
   expect(rows).toEqual([
     {
       task: renovate,
-      reasons: ["br-cluster: 未コミットの変更 3 ファイル", "br-cluster: 未 push のコミット 2"],
+      reasons: ["aurora: 未コミットの変更 3 ファイル", "aurora: 未 push のコミット 2"],
       closable: false,
     },
   ]);

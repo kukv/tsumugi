@@ -110,14 +110,14 @@ describe("TestMarshalErrorMessagesAreJapanese", () => {
 
 describe("TestMarshalErrorFetchFailed", () => {
   test("MarshalErrorFetchFailed", () => {
-    const a = repo.newPath(fspathtest.path("/ghq/github.com/kukv/br-cluster"));
-    const b = repo.newPath(fspathtest.path("/ghq/github.com/bright-room/zitadel-tf"));
+    const a = repo.newPath(fspathtest.path("/ghq/github.com/kukv/aurora"));
+    const b = repo.newPath(fspathtest.path("/ghq/github.com/acme/warden-tf"));
     const ff = new FetchFailedError([a, b], [new Error("timeout"), new Error("denied")]);
     const got = marshalError(new Error(`作れません: ${ff.message}`, { cause: ff }), []);
     expect(got.code).toBe("fetch_failed");
     expect(got.repos).toEqual([
-      fspathtest.path("/ghq/github.com/kukv/br-cluster"),
-      fspathtest.path("/ghq/github.com/bright-room/zitadel-tf"),
+      fspathtest.path("/ghq/github.com/kukv/aurora"),
+      fspathtest.path("/ghq/github.com/acme/warden-tf"),
     ]);
     // 理由は repos と同じ順。画面は文を読み解かずにリポごとの理由を出す
     expect(got.reasons).toEqual(["timeout", "denied"]);
@@ -136,11 +136,11 @@ describe("TestMarshalErrorFetchFailedReasonsNotNull", () => {
 // need_base の repo は置き場所からの見出し、repoPath は選んだリポと突き合わせる本体の絶対パス
 describe("TestMarshalErrorNeedBaseCarriesRepo", () => {
   test("MarshalErrorNeedBaseCarriesRepo", () => {
-    const r = repo.newPath(fspathtest.path("/ghq/github.com/kukv/br-cluster"));
+    const r = repo.newPath(fspathtest.path("/ghq/github.com/kukv/aurora"));
     const got = marshalError(new NeedBaseError(r, []), [fspathtest.abs("/ghq")]);
     expect(got.code).toBe("need_base");
-    expect(got.repo).toBe(path.join("ghq", "github.com", "kukv", "br-cluster"));
-    expect(got.repoPath).toBe(fspathtest.path("/ghq/github.com/kukv/br-cluster"));
+    expect(got.repo).toBe(path.join("ghq", "github.com", "kukv", "aurora"));
+    expect(got.repoPath).toBe(fspathtest.path("/ghq/github.com/kukv/aurora"));
   });
 });
 
@@ -167,17 +167,17 @@ describe("TestErrorMarshalerUsesCurrentRoots", () => {
   test("ErrorMarshalerUsesCurrentRoots", async () => {
     const st = new FakeSettingsRepository();
     const marshal = errorMarshaler(new settingsService.Service({ r: st, d: noDirs }));
-    const err = new NeedBaseError(repo.newPath(fspathtest.path("/ghq/github.com/kukv/br-cluster")), []);
+    const err = new NeedBaseError(repo.newPath(fspathtest.path("/ghq/github.com/kukv/aurora")), []);
     // 置き場所が無いときは絶対パス
-    expect((await marshal(err)).repo).toBe(fspathtest.path("/ghq/github.com/kukv/br-cluster"));
+    expect((await marshal(err)).repo).toBe(fspathtest.path("/ghq/github.com/kukv/aurora"));
     st.saved = new settings.Settings({
       locations: { repoRoots: [fspathtest.abs("/ghq/github.com")], workspaceRoot: fspathtest.abs("/ws") },
     });
-    expect((await marshal(err)).repo).toBe(path.join("github.com", "kukv", "br-cluster"));
+    expect((await marshal(err)).repo).toBe(path.join("github.com", "kukv", "aurora"));
 
     // 設定を読めなければ、ログに残して絶対パスにする(投げない)
     st.err = new Error("壊れています");
-    expect((await marshal(err)).repo).toBe(fspathtest.path("/ghq/github.com/kukv/br-cluster"));
+    expect((await marshal(err)).repo).toBe(fspathtest.path("/ghq/github.com/kukv/aurora"));
     expect(logged).toHaveBeenCalledWith("エラーの見出しに使う設定を読めません", { err: "壊れています" });
   });
 });

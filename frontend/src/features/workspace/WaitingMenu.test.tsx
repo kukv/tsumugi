@@ -19,8 +19,8 @@ test("全ワークスペースの返事待ちを、オーケストレーター�
   const { user, onPick, menu } = await open([sampleTree[0], { ...sampleTree[1], tasks: [team] }]);
 
   expect(menu.getAllByRole("button").map((b) => b.textContent)).toEqual([
-    "zitadel-tf home-lab / fix-zitadel-login",
-    "br-cluster home-lab / コールバックを揃える",
+    "warden-tf home-lab / fix-warden-login",
+    "aurora home-lab / コールバックを揃える",
     "オーケストレーター task-mgmt / コールバックを揃える",
   ]);
 

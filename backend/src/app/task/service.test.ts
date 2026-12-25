@@ -62,7 +62,7 @@ describe("TestCreateSoloStartsWithoutBranch", () => {
 describe("TestCreateOrchestrated", () => {
   test("CreateOrchestrated", async () => {
     const e = newEnv();
-    e.in = { ...e.in, repos: choices("/ghq/github.com/kukv/br-cluster", "/ghq/github.com/kukv/structure") };
+    e.in = { ...e.in, repos: choices("/ghq/github.com/kukv/aurora", "/ghq/github.com/kukv/stratus") };
 
     const got = await e.svc.create(e.in);
     // 全リポで fetch → base を確かめてから worktree を作る。ブランチはエージェントを増やすときに作る
@@ -84,12 +84,12 @@ describe("TestCreateOrchestrated", () => {
     expect(e.tasks.items.length).toBe(1);
     expect(first(e.tasks.items).id).toEqual(got.id);
     const adds = e.git.called("AddDetachedWorktree");
-    const wantDirs = [abs("/ws/alpha/tasks/fix-login/br-cluster"), abs("/ws/alpha/tasks/fix-login/structure")];
+    const wantDirs = [abs("/ws/alpha/tasks/fix-login/aurora"), abs("/ws/alpha/tasks/fix-login/stratus")];
     expect(paths(adds)).toEqual(wantDirs);
-    expect(at(adds, 1).repoDir.toString()).toBe(path("/ghq/github.com/kukv/structure"));
+    expect(at(adds, 1).repoDir.toString()).toBe(path("/ghq/github.com/kukv/stratus"));
     expect(at(adds, 1).branch.toString()).toBe("main");
     const c = at(got.checkouts, 1);
-    expect(c.name.toString()).toBe("structure");
+    expect(c.name.toString()).toBe("stratus");
     expect(c.worktree).toEqual(at(wantDirs, 1));
     expect(c.base.toString()).toBe("main");
   });
@@ -112,9 +112,9 @@ describe("TestCreateFetchFailureListsRepos", () => {
     const e = newEnv();
     e.in = {
       ...e.in,
-      repos: choices("/ghq/github.com/kukv/br-cluster", "/ghq/github.com/kukv/structure", "/ghq/github.com/kukv/tsumugi"),
+      repos: choices("/ghq/github.com/kukv/aurora", "/ghq/github.com/kukv/stratus", "/ghq/github.com/kukv/tsumugi"),
     };
-    const failing = [abs("/ghq/github.com/kukv/br-cluster"), abs("/ghq/github.com/kukv/tsumugi")];
+    const failing = [abs("/ghq/github.com/kukv/aurora"), abs("/ghq/github.com/kukv/tsumugi")];
     e.git.fail = (c) => {
       if (c.method === "Fetch" && failing.some((f) => f.equals(c.repoDir))) return new Error("network");
       return undefined;
@@ -129,7 +129,7 @@ describe("TestCreateFetchFailureListsRepos", () => {
     // 理由が分かるよう、リポごとに git の失敗の文を添える
     expect(ff.message).toBe(
       "次のリポジトリを取得できませんでした: " +
-        path("/ghq/github.com/kukv/br-cluster") +
+        path("/ghq/github.com/kukv/aurora") +
         "（network）, " +
         path("/ghq/github.com/kukv/tsumugi") +
         "（network）",
@@ -158,10 +158,10 @@ describe("TestCreateFetchCancelled", () => {
 describe("TestCreateNeedBaseNamesRepo", () => {
   test("CreateNeedBaseNamesRepo", async () => {
     const e = newEnv();
-    e.in = { ...e.in, repos: choices("/ghq/github.com/kukv/br-cluster", "/ghq/github.com/kukv/structure") };
+    e.in = { ...e.in, repos: choices("/ghq/github.com/kukv/aurora", "/ghq/github.com/kukv/stratus") };
     e.git.remote = [branch.newName("develop")];
     e.git.fail = (c) => {
-      if (c.method === "DefaultBranch" && c.repoDir.toString() === path("/ghq/github.com/kukv/structure")) {
+      if (c.method === "DefaultBranch" && c.repoDir.toString() === path("/ghq/github.com/kukv/stratus")) {
         return new NotFoundError("default branch");
       }
       return undefined;
@@ -173,7 +173,7 @@ describe("TestCreateNeedBaseNamesRepo", () => {
     const nb = err as NeedBaseError;
     expect(nb.repo).toEqual(at(e.in.repos, 1).repo);
     expect(nb.candidates).toEqual(e.git.remote);
-    expect(nb.message).toContain(path("/ghq/github.com/kukv/structure"));
+    expect(nb.message).toContain(path("/ghq/github.com/kukv/stratus"));
     expect(e.git.methods()).not.toContain("AddDetachedWorktree");
     expect(e.tasks.items).toEqual([]);
   });
@@ -182,10 +182,10 @@ describe("TestCreateNeedBaseNamesRepo", () => {
 describe("TestCreateCleansUpOnSecondWorktreeFailure", () => {
   test("CreateCleansUpOnSecondWorktreeFailure", async () => {
     const e = newEnv();
-    e.in = { ...e.in, repos: choices("/ghq/github.com/kukv/br-cluster", "/ghq/github.com/kukv/structure") };
+    e.in = { ...e.in, repos: choices("/ghq/github.com/kukv/aurora", "/ghq/github.com/kukv/stratus") };
     const boom = new Error("worktree add failed");
     e.git.fail = (c) => {
-      if (c.method === "AddDetachedWorktree" && c.repoDir.toString() === path("/ghq/github.com/kukv/structure")) {
+      if (c.method === "AddDetachedWorktree" && c.repoDir.toString() === path("/ghq/github.com/kukv/stratus")) {
         return boom;
       }
       return undefined;
@@ -195,8 +195,8 @@ describe("TestCreateCleansUpOnSecondWorktreeFailure", () => {
     // 作れた 1 つ目だけを、その本体から消す
     const rm = e.git.called("RemoveWorktree");
     expect(rm.length).toBe(1);
-    expect(first(rm).path.toString()).toBe(path("/ws/alpha/tasks/fix-login/br-cluster"));
-    expect(first(rm).repoDir.toString()).toBe(path("/ghq/github.com/kukv/br-cluster"));
+    expect(first(rm).path.toString()).toBe(path("/ws/alpha/tasks/fix-login/aurora"));
+    expect(first(rm).repoDir.toString()).toBe(path("/ghq/github.com/kukv/aurora"));
     expect(first(rm).force).toBe(true);
     expect(e.dirs.removed.map((d) => d.toString())).toEqual([path("/ws/alpha/tasks/fix-login")]);
     expect(e.tasks.items).toEqual([]);
@@ -206,7 +206,7 @@ describe("TestCreateCleansUpOnSecondWorktreeFailure", () => {
 describe("TestCreateOrchestratedSaveFailure", () => {
   test("CreateOrchestratedSaveFailure", async () => {
     const e = newEnv();
-    e.in = { ...e.in, repos: choices("/ghq/github.com/kukv/br-cluster", "/ghq/github.com/kukv/structure") };
+    e.in = { ...e.in, repos: choices("/ghq/github.com/kukv/aurora", "/ghq/github.com/kukv/stratus") };
     const boom = new Error("save failed");
     e.tasks.saveErr = boom;
 
@@ -231,7 +231,7 @@ describe("TestCreateNameWithSlash", () => {
 describe("TestCreateIgnoresSameNamedBranch", () => {
   const cases: [string, string[]][] = [
     ["ソロ", ["/ghq/github.com/kukv/tsumugi"]],
-    ["オーケストレーターあり", ["/ghq/github.com/kukv/tsumugi", "/ghq/github.com/kukv/structure"]],
+    ["オーケストレーターあり", ["/ghq/github.com/kukv/tsumugi", "/ghq/github.com/kukv/stratus"]],
   ];
   for (const [name, repos] of cases) {
     test(name, async () => {
@@ -498,7 +498,7 @@ describe("TestCloseRetiresBeforeStopping", () => {
   test("CloseRetiresBeforeStopping", async () => {
     const e = newEnv();
     const tk = await orchestratedTask(e);
-    const a = await spawn(e, tk.id, "br-cluster");
+    const a = await spawn(e, tk.id, "aurora");
     e.git.calls = [];
     const members = [orchestratorOf(tk).id, a.id];
     // 止まる直前にエージェントがファイルを書いた
@@ -521,12 +521,12 @@ describe("TestCloseOrchestrated", () => {
   test("CloseOrchestrated", async () => {
     const e = newEnv();
     const tk = await orchestratedTask(e);
-    const a = await spawn(e, tk.id, "br-cluster");
+    const a = await spawn(e, tk.id, "aurora");
     e.git.calls = [];
     const members = [orchestratorOf(tk).id, a.id];
 
     await e.svc.close(tk.id);
-    // 調べて消すのはエージェントの worktree と、使っていないチェックアウト(structure)
+    // 調べて消すのはエージェントの worktree と、使っていないチェックアウト(stratus)
     expect(e.git.methods()).toEqual([
       "Dirtiness",
       "Dirtiness",
@@ -537,8 +537,8 @@ describe("TestCloseOrchestrated", () => {
       "DeleteBranchIfMerged",
     ]);
     const rm = e.git.called("RemoveWorktree");
-    expect(paths(rm)).toEqual([a.worktree, abs("/ws/alpha/tasks/fix-login/structure")]);
-    expect(at(rm, 1).repoDir.toString()).toBe(path("/ghq/github.com/kukv/structure"));
+    expect(paths(rm)).toEqual([a.worktree, abs("/ws/alpha/tasks/fix-login/stratus")]);
+    expect(at(rm, 1).repoDir.toString()).toBe(path("/ghq/github.com/kukv/stratus"));
     expect(at(rm, 1).force).toBe(true);
     // ブランチを消すのはエージェントの分だけ
     const del = first(e.git.called("DeleteBranchIfMerged"));
@@ -558,12 +558,12 @@ describe("TestCloseOrchestratedIdleCheckoutRemoved", () => {
     const e = newEnv();
     const tk = await orchestratedTask(e);
     // 誰も使っていないチェックアウトのディレクトリを利用者が手で消した
-    e.dirs.drop(abs("/ws/alpha/tasks/fix-login/structure"));
+    e.dirs.drop(abs("/ws/alpha/tasks/fix-login/stratus"));
 
     await e.svc.close(tk.id);
     // detached なのでブランチのコミットを数えず、登録だけ prune で消す
     expect(e.git.methods()).toEqual(["Dirtiness", "Dirtiness", "RemoveWorktree", "PruneWorktrees"]);
-    expect(first(e.git.called("PruneWorktrees")).repoDir.toString()).toBe(path("/ghq/github.com/kukv/structure"));
+    expect(first(e.git.called("PruneWorktrees")).repoDir.toString()).toBe(path("/ghq/github.com/kukv/stratus"));
     expect(e.tasks.items).toEqual([]);
   });
 });
@@ -572,7 +572,7 @@ describe("TestCloseRetireFailureReinstatesAll", () => {
   test("CloseRetireFailureReinstatesAll", async () => {
     const e = newEnv();
     const tk = await orchestratedTask(e);
-    const a = await spawn(e, tk.id, "br-cluster");
+    const a = await spawn(e, tk.id, "aurora");
     e.git.calls = [];
     const boom = new Error("stop failed");
     e.stopper.retireErrs.set(a.id.toString(), boom);

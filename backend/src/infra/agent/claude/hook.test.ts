@@ -119,9 +119,9 @@ describe("TestRunWritesDenyJSON", () => {
 describe("TestRunDeniesSiblingWorktree", () => {
   function setup(): { taskDir: string; wt: string; input: HookInput } {
     const taskDir = tempDir();
-    const wt = path.join(taskDir, "br-cluster");
+    const wt = path.join(taskDir, "aurora");
     mkdirSync(wt);
-    return { taskDir, wt, input: pre("Bash", { command: `cat ${taskDir}/zitadel-tf/main.tf` }, wt) };
+    return { taskDir, wt, input: pre("Bash", { command: `cat ${taskDir}/warden-tf/main.tf` }, wt) };
   }
 
   test("WS_TASK_DIR があれば拒否", async () => {

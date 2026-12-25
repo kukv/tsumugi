@@ -15,14 +15,14 @@ import * as task from "./task";
 
 describe("TestPromote", () => {
   test("Promote", () => {
-    const solo = soloTask("github.com/kukv/structure");
-    const added = mustPlanAdded(solo, "github.com/kukv/br-cluster");
+    const solo = soloTask("github.com/kukv/stratus");
+    const added = mustPlanAdded(solo, "github.com/kukv/aurora");
     const o = agent.newOrchestrator(agent.newID(), solo.dir);
     const got = solo.promote(o, added);
     expect(got.isOrchestrated()).toBe(true);
     expect(orch(got).id).toEqual(o.id);
     expect(got.agents).toHaveLength(1);
-    expect(checkoutNames(got.checkouts)).toEqual(["structure", "br-cluster"]);
+    expect(checkoutNames(got.checkouts)).toEqual(["stratus", "aurora"]);
     // ソロのエージェントのチェックアウト
     const c = got.checkouts[0];
     const a = agentAt(solo, 0);
@@ -41,7 +41,7 @@ describe("TestPromote", () => {
 
 describe("TestRequireSolo", () => {
   test("RequireSolo", () => {
-    const solo = soloTask("github.com/kukv/structure");
+    const solo = soloTask("github.com/kukv/stratus");
     expect(() => solo.requireSolo()).not.toThrow();
     expect(() => promoted(solo).requireSolo()).toThrow(ConflictError);
   });
@@ -49,10 +49,10 @@ describe("TestRequireSolo", () => {
 
 describe("TestPromotedTaskPlansSecondAgent", () => {
   test("PromotedTaskPlansSecondAgent", () => {
-    const got = promoted(soloTask("github.com/kukv/structure"));
-    const p = got.planSpawn(mustCheckout(got, "structure"), mustBranch("feature/x"));
+    const got = promoted(soloTask("github.com/kukv/stratus"));
+    const p = got.planSpawn(mustCheckout(got, "stratus"), mustBranch("feature/x"));
     expect(p.newWorktree).toBe(true);
-    expect(p.name.toString()).toBe("structure-2");
+    expect(p.name.toString()).toBe("stratus-2");
     expect(p.branch.toString()).toBe("feature/x-2");
   });
 });
@@ -60,7 +60,7 @@ describe("TestPromotedTaskPlansSecondAgent", () => {
 describe("TestPromoteKeepsTitle", () => {
   test("PromoteKeepsTitle", () => {
     const title = task.newTitle("ログインの修正");
-    const solo = soloTask("github.com/kukv/structure").rename(title);
+    const solo = soloTask("github.com/kukv/stratus").rename(title);
     expect(promoted(solo).displayName()).toBe("ログインの修正");
   });
 });

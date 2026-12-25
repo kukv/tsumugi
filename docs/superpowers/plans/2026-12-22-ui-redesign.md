@@ -160,7 +160,7 @@ overflow = all.length > limit
 ```
 
 - [ ] **Step 1: 失敗するテストを書く**
-  - `waitingCount`: `sampleTeamTask` の br-cluster(waiting)とオーケストレーターを waiting にしたもの → 2。
+  - `waitingCount`: `sampleTeamTask` の aurora(waiting)とオーケストレーターを waiting にしたもの → 2。
   - `orderWorkspaces`: `recent = ["task-mgmt", "gone"]` → `task-mgmt` が先、`home-lab` が後。`gone` は無視する。
   - `visibleWorkspaces`: 7 個で返事待ちなし → 最近の 5 個、`overflow: true`。7 個で、最近の順で 7 番目が返事待ち → それが入り、5 番目が外れる。並びは `ordered` の順。4 個 → 全部、`overflow: false`。
   - `useRecentWorkspaces`: `localStorage` に `"{"` が入っている → `recent` は `[]`。`touch("a")`、`touch("b")`、`touch("a")` → `["a", "b"]`。`forget("a")` → `["b"]`。
@@ -189,7 +189,7 @@ overflow = all.length > limit
 - ワークスペースのタスクが 0 件なら「タスクはまだありません」。ワークスペースが 0 件なら空の表示(「ワークスペースを作る」ボタン)。
 
 - [ ] **Step 1: 失敗するテストを書く**(`Sidebar.test.tsx`)
-  - `unify-callback` を選んでいると、その塊のボタンは `["unify-callback 返事待ち 1", "br-cluster 返事待ち", "zitadel-tf 待機中"]` で、「オーケストレーター」の行が無い。
+  - `unify-callback` を選んでいると、その塊のボタンは `["unify-callback 返事待ち 1", "aurora 返事待ち", "warden-tf 待機中"]` で、「オーケストレーター」の行が無い。
   - 選んでいない `unify-callback` のエージェントの行は出ない。
   - オーケストレーターを waiting にしたサンプルでは、タスクの行が `返事待ち 2`。
   - ソロのタスクを押すと `onSelect(sampleTask, sampleTask.agents[0])`。
@@ -222,7 +222,7 @@ overflow = all.length > limit
 
 - [ ] **Step 1: 失敗するテストに書き直す**(`Shell.test.tsx`)
   - 起動するとサイドバーに `home-lab` が出て、そのタスクが並ぶ。`task-mgmt` のアイコンを押すと `feat/login` が並ぶ。
-  - `zitadel-tf` のソロのタスクを押すと、見出しが `あなた ⇄ zitadel-tf` になり、会話が出る(今のテストを移す)。
+  - `warden-tf` のソロのタスクを押すと、見出しが `あなた ⇄ warden-tf` になり、会話が出る(今のテストを移す)。
   - 「サイドバーを隠す」を押すとサイドバーが消え、もう一度押すと戻る。
   - ⌘O で切り替えの一覧(dialog「ワークスペースを切り替え」)が開く。⌘2 で 2 番目のワークスペースを選ぶ。
   - `tree` が 2 回目に `home-lab` を含まない値を返すようにしたうえで `home-lab` を選び、取り直させると `task-mgmt` が選ばれる。`tree` が `[]` を返すと「ワークスペースがありません」。
@@ -260,10 +260,10 @@ overflow = all.length > limit
 
 - [ ] **Step 1: 失敗するテストを書く**(`agentNow.test.ts`)— 待っている許可 → `permission` に `requestId` と `toolName`。答え済み(`allow`)の許可だけ → null。最後が終わっていない作業 → `running` が `label`。最後がメッセージ → `running` が null。待っている質問 → `question` が最初の質問の文。
 - [ ] **Step 2: 失敗するテストを書く**(`NowPanel.test.tsx`)
-  - `sampleTeamTask` で、オーケストレーターの会話を見ているとき、枚は `br-cluster`(返事待ち、先頭)と `zitadel-tf` だけで、「指揮」の枚が無い。
-  - br-cluster の枚の「許可」で `respondPermission(sampleTeamAgent.id, <その requestId>, true)` が呼ばれる。
+  - `sampleTeamTask` で、オーケストレーターの会話を見ているとき、枚は `aurora`(返事待ち、先頭)と `warden-tf` だけで、「指揮」の枚が無い。
+  - aurora の枚の「許可」で `respondPermission(sampleTeamAgent.id, <その requestId>, true)` が呼ばれる。
   - `respondPermission` が `new ApiError("not_found", "見つかりません")` で失敗すると、通知に「見つかりません」が出る。
-  - br-cluster の会話を見ていて、オーケストレーターが waiting なら、先頭に「指揮」の枚がある。
+  - aurora の会話を見ていて、オーケストレーターが waiting なら、先頭に「指揮」の枚がある。
   - 「成果」と「PR」の下に「まだありません」。
 - [ ] **Step 3: 失敗を確かめる** — `npx vitest run src/features/conversation/agentNow.test.ts src/features/conversation/NowPanel.test.tsx` が FAIL。
 - [ ] **Step 4: 実装し、Shell に差し込み、Story を置く**(通常、許可待ちあり、作業中、時系列の読み込み失敗)。
@@ -297,7 +297,7 @@ overflow = all.length > limit
 - 途中の失敗は、シートの下に `errorMessage(e)` を出し、調べ直す。押し直せる。
 - 止まる行には「そのタスクを開く」ボタン(`onOpenTask(task)`、シートは閉じる)。
 
-- [ ] **Step 1: 失敗するテストを書く**(`closeWorkspace.test.ts`)— 未コミット 3 → `br-cluster: 未コミットの変更 3 ファイル` で `closable: false`。terminal のメンバー → `zitadel-tf がターミナルで操作中`。blocker 無し → `closable: true`。`undefined` → `調べています…`。
+- [ ] **Step 1: 失敗するテストを書く**(`closeWorkspace.test.ts`)— 未コミット 3 → `aurora: 未コミットの変更 3 ファイル` で `closable: false`。terminal のメンバー → `warden-tf がターミナルで操作中`。blocker 無し → `closable: true`。`undefined` → `調べています…`。
 - [ ] **Step 2: 失敗するテストを書く**(`CloseWorkspaceSheet.test.tsx`)
   - タスク 0 件のワークスペース: 「ワークスペースを閉じる」が押せ、押すと `closeWorkspace("empty-ws", true)` と `onClosed("empty-ws")`。
   - `checkClose` が 1 つのタスクにだけ `sampleBlockers` を返す: 「ワークスペースを閉じる」は押せず、「閉じられる 2 件だけ閉じる」で、その 2 件に `closeTask` が呼ばれ、止まるタスクには呼ばれない。

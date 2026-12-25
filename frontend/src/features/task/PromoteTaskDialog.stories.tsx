@@ -27,7 +27,7 @@ async function fill({ repos = [cluster], submit = false }: { repos?: RepoOptionV
   if (submit) await userEvent.click(dialog.getByRole("button", { name: "追加する" }));
 }
 
-// 今のリポジトリ(zitadel-tf)は検索に出ない。何も選ばずに追加すると、今のリポジトリだけでオーケストレーターを付ける
+// 今のリポジトリ(warden-tf)は検索に出ない。何も選ばずに追加すると、今のリポジトリだけでオーケストレーターを付ける
 export const 初め: Story = { decorators: [withApi()] };
 
 // 置き場所の下にリポジトリが無い

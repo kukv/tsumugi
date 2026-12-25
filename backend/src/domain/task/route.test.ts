@@ -15,10 +15,10 @@ import {
 } from "./helpers.test";
 import * as task from "./task";
 
-// teamTask は br-cluster と zitadel-tf のエージェントがいるタスクを返す。
+// teamTask は aurora と warden-tf のエージェントがいるタスクを返す。
 function teamTask(): { tk: task.Task; br: agent.Agent; zt: agent.Agent } {
-  let tk = orchestratedTask("github.com/kukv/br-cluster", "github.com/kukv/zitadel-tf");
-  for (const ref of ["br-cluster", "zitadel-tf"]) {
+  let tk = orchestratedTask("github.com/kukv/aurora", "github.com/kukv/warden-tf");
+  for (const ref of ["aurora", "warden-tf"]) {
     tk = addPlanned(tk, tk.planSpawn(mustCheckout(tk, ref), mustBranch("feature/x")));
   }
   return { tk, br: agentAt(tk, 0), zt: agentAt(tk, 1) };
@@ -29,11 +29,11 @@ describe("TestRecipient", () => {
     const { tk, br } = teamTask();
     const o = orch(tk);
 
-    expect(tk.recipient(o.id, mustName("br-cluster")).id).toEqual(br.id); // オーケストレーター → br-cluster
-    expect(tk.recipient(br.id, mustName("orchestrator")).id).toEqual(o.id); // br-cluster → orchestrator
+    expect(tk.recipient(o.id, mustName("aurora")).id).toEqual(br.id); // オーケストレーター → aurora
+    expect(tk.recipient(br.id, mustName("orchestrator")).id).toEqual(o.id); // aurora → orchestrator
     // エージェント同士
-    expect(() => tk.recipient(br.id, mustName("zitadel-tf"))).toThrow(ValidationError);
-    expect(() => tk.recipient(br.id, mustName("zitadel-tf"))).toThrow(
+    expect(() => tk.recipient(br.id, mustName("warden-tf"))).toThrow(ValidationError);
+    expect(() => tk.recipient(br.id, mustName("warden-tf"))).toThrow(
       "入力が正しくありません: エージェントが送れる宛先は orchestrator だけです",
     );
     // 知らない名前

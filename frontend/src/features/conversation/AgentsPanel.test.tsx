@@ -41,7 +41,7 @@ test("オーケストレーターの会話を見ているとき、枚はエー�
   renderWithApi(<AgentsPanel task={sampleTeamTask} currentAgentId={sampleOrchestrator.id} onOpen={() => {}} />);
 
   await screen.findByText(/^Bash gh pr create/);
-  expect(cards().map((b) => b.textContent?.trim())).toEqual(["br-cluster 返事待ち unify-callback", "zitadel-tf 待機中 unify-callback"]);
+  expect(cards().map((b) => b.textContent?.trim())).toEqual(["aurora 返事待ち unify-callback", "warden-tf 待機中 unify-callback"]);
   expect(screen.queryByRole("button", { name: /^指揮/ })).toBeNull();
 });
 
@@ -57,7 +57,7 @@ test.each([
     api: fakeApi({ respondPermission }),
   });
 
-  const button = await screen.findByRole("button", { name: `br-cluster を${name}` });
+  const button = await screen.findByRole("button", { name: `aurora を${name}` });
   expect(button).toHaveProperty("disabled", false);
   await user.click(button);
   await waitFor(() => expect(button).toHaveProperty("disabled", true));
@@ -80,7 +80,7 @@ test("respondPermission が失敗したら、通知にその理由を出す", as
     { api: fakeApi({ respondPermission }) },
   );
 
-  await user.click(await screen.findByRole("button", { name: "br-cluster を拒否" }));
+  await user.click(await screen.findByRole("button", { name: "aurora を拒否" }));
 
   await waitFor(() => expect(screen.getByTestId("notice").textContent).toBe("見つかりません"));
 });
@@ -96,7 +96,7 @@ test("枚を押すと、そのエージェントを開く", async () => {
   const onOpen = vi.fn();
   renderWithApi(<AgentsPanel task={sampleTeamTask} currentAgentId={sampleOrchestrator.id} onOpen={onOpen} />);
 
-  await user.click(await screen.findByRole("button", { name: /^br-cluster 返事待ち/ }));
+  await user.click(await screen.findByRole("button", { name: /^aurora 返事待ち/ }));
 
   expect(onOpen).toHaveBeenCalledWith(sampleTeamAgent);
 });
@@ -110,12 +110,12 @@ test("作業中の枚に、いま動いている作業を出す", async () => {
     api: fakeApi({ timeline: async () => sampleRunningTimeline }),
   });
 
-  const card = (await screen.findByRole("button", { name: /^br-cluster 作業中/ })).closest("div") as HTMLElement;
+  const card = (await screen.findByRole("button", { name: /^aurora 作業中/ })).closest("div") as HTMLElement;
   expect(await within(card).findByText("helm template を実行中")).toBeTruthy();
 });
 
 test("作業中でない枚には、終わっていない作業が時系列に残っていても「を実行中」を出さない", async () => {
-  // どちらの時系列も、終わっていない helm template で終わる。br-cluster は停止中、zitadel-tf は作業中
+  // どちらの時系列も、終わっていない helm template で終わる。aurora は停止中、warden-tf は作業中
   const task: TaskView = {
     ...sampleTeamTask,
     agents: sampleTeamTask.agents.map((a) =>
@@ -126,28 +126,28 @@ test("作業中でない枚には、終わっていない作業が時系列に�
     api: fakeApi({ timeline: async () => sampleRunningTimeline }),
   });
 
-  const working = (await screen.findByRole("button", { name: /^zitadel-tf 作業中/ })).closest("div") as HTMLElement;
+  const working = (await screen.findByRole("button", { name: /^warden-tf 作業中/ })).closest("div") as HTMLElement;
   expect(await within(working).findByText("helm template を実行中")).toBeTruthy();
-  const stopped = screen.getByRole("button", { name: /^br-cluster 停止中/ }).closest("div") as HTMLElement;
+  const stopped = screen.getByRole("button", { name: /^aurora 停止中/ }).closest("div") as HTMLElement;
   expect(within(stopped).queryByText(/を実行中$/)).toBeNull();
 });
 
 test("エージェントがいれば『成果』を出し、並びは返事待ちでも変わらない", () => {
-  // ツリーの順は br-cluster、zitadel-tf。zitadel-tf だけを返事待ちにする
+  // ツリーの順は aurora、warden-tf。warden-tf だけを返事待ちにする
   const task: TaskView = {
     ...sampleTeamTask,
     agents: sampleTeamTask.agents.map((a) =>
-      a.role === "agent" ? { ...a, status: a.name === "zitadel-tf" ? "waiting" : "idle" } : a,
+      a.role === "agent" ? { ...a, status: a.name === "warden-tf" ? "waiting" : "idle" } : a,
     ),
   };
   renderWithApi(<AgentsPanel task={task} currentAgentId={sampleOrchestrator.id} onOpen={() => {}} />);
 
-  expect(cards().map((b) => b.textContent?.trim().split(" ")[0])).toEqual(["zitadel-tf", "br-cluster"]);
+  expect(cards().map((b) => b.textContent?.trim().split(" ")[0])).toEqual(["warden-tf", "aurora"]);
   const outcomes = screen.getByRole("heading", { name: "成果" }).parentElement as HTMLElement;
   const rows = within(outcomes).getAllByRole("listitem");
   expect(rows).toHaveLength(2);
-  expect(within(rows[0]).getByText("br-cluster")).toBeTruthy();
-  expect(within(rows[1]).getByText("zitadel-tf")).toBeTruthy();
+  expect(within(rows[0]).getByText("aurora")).toBeTruthy();
+  expect(within(rows[1]).getByText("warden-tf")).toBeTruthy();
 });
 
 test("エージェントがいなければ『成果』の見出しも出さない", () => {
@@ -170,7 +170,7 @@ test.each([
 test("エージェントの枚にブランチ名を出す", () => {
   renderWithApi(<AgentsPanel task={sampleTeamTask} currentAgentId={sampleOrchestrator.id} onOpen={() => {}} />);
 
-  expect(within(screen.getByRole("button", { name: /^br-cluster 返事待ち/ })).getByText("unify-callback")).toBeTruthy();
+  expect(within(screen.getByRole("button", { name: /^aurora 返事待ち/ })).getByText("unify-callback")).toBeTruthy();
 });
 
 test("開いている会話の枚には、許可・拒否のボタンと質問の頭を出さない", async () => {
@@ -180,10 +180,10 @@ test("開いている会話の枚には、許可・拒否のボタンと質問�
   });
 
   // ほかの枚には出る。出たあとなら、開いている会話の時系列も読み終えている
-  expect(await screen.findByRole("button", { name: "zitadel-tf を許可" })).toBeTruthy();
-  expect(screen.getByRole("button", { name: "zitadel-tf を拒否" })).toBeTruthy();
-  expect(screen.queryByRole("button", { name: "br-cluster を許可" })).toBeNull();
-  expect(screen.queryByRole("button", { name: "br-cluster を拒否" })).toBeNull();
+  expect(await screen.findByRole("button", { name: "warden-tf を許可" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "warden-tf を拒否" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "aurora を許可" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "aurora を拒否" })).toBeNull();
   expect(screen.getAllByText("push したあと PR を作りますか？")).toHaveLength(1);
 });
 
@@ -217,10 +217,10 @@ test("先に会話で答えた許可を押すと通知を出し、取り直し�
     { api: fakeApi({ respondPermission, timeline }) },
   );
 
-  await user.click(await screen.findByRole("button", { name: "br-cluster を許可" }));
+  await user.click(await screen.findByRole("button", { name: "aurora を許可" }));
 
   await waitFor(() => expect(screen.getByTestId("notice").textContent).toBe("見つかりません"));
-  await waitFor(() => expect(screen.queryByRole("button", { name: "br-cluster を許可" })).toBeNull());
+  await waitFor(() => expect(screen.queryByRole("button", { name: "aurora を許可" })).toBeNull());
 });
 
 test("許可が成功したら、時系列とツリーを取り直す", async () => {
@@ -234,11 +234,11 @@ test("許可が成功したら、時系列とツリーを取り直す", async ()
     </>,
     { api: fakeApi({ timeline, tree }) },
   );
-  await screen.findByRole("button", { name: "br-cluster を許可" });
+  await screen.findByRole("button", { name: "aurora を許可" });
   await waitFor(() => expect(tree).toHaveBeenCalled());
   const before = { timeline: timeline.mock.calls.length, tree: tree.mock.calls.length };
 
-  await user.click(await screen.findByRole("button", { name: "br-cluster を許可" }));
+  await user.click(await screen.findByRole("button", { name: "aurora を許可" }));
 
   await waitFor(() => expect(timeline.mock.calls.length).toBeGreaterThan(before.timeline));
   await waitFor(() => expect(tree.mock.calls.length).toBeGreaterThan(before.tree));

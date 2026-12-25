@@ -45,7 +45,7 @@ describe("TestItemView", () => {
         at,
         toolUseID: "tu3",
         toolName: timeline.toolWsSpawn,
-        input: { repo: "br-cluster" },
+        input: { repo: "aurora" },
       }),
       new timeline.Event({ kind: timeline.kindPermission, at, requestID: "r1", toolName: "Bash", input: { command: "ls" } }),
     ];
@@ -84,7 +84,7 @@ describe("TestItemView", () => {
         id: "tu3",
         name: timeline.toolWsSpawn,
         label: "エージェントを作る",
-        input: `{"repo":"br-cluster"}`,
+        input: `{"repo":"aurora"}`,
         output: "",
         isError: false,
         done: false,
@@ -111,7 +111,7 @@ describe("TestItemView", () => {
             kind: timeline.kindMessage,
             at,
             role: timeline.roleUser,
-            from: "br-cluster",
+            from: "aurora",
             text: "終わりました",
           }),
         ],
@@ -122,7 +122,7 @@ describe("TestItemView", () => {
     expect(relay[0]?.tools).toHaveLength(1);
     // 入力の無い行の input は ""
     expect(relay[0]?.tools[0]).toMatchObject({
-      peer: "br-cluster",
+      peer: "aurora",
       text: "終わりました",
       label: "メッセージが届く",
       done: true,
@@ -261,10 +261,10 @@ describe("TestTreeViewPutsOrchestratorFirst", () => {
     expect(got.agents[1]).toMatchObject({
       id: a.id.toString(),
       role: "agent",
-      repo: path.join("ghq", "github.com", "kukv", "br-cluster"),
-      repoPath: fspathtest.path("/ghq/github.com/kukv/br-cluster"),
+      repo: path.join("ghq", "github.com", "kukv", "aurora"),
+      repoPath: fspathtest.path("/ghq/github.com/kukv/aurora"),
     });
-    expect(got.agents[2]).toMatchObject({ name: "br-cluster-2", role: "agent" });
+    expect(got.agents[2]).toMatchObject({ name: "aurora-2", role: "agent" });
 
     const { tk: solo, a: sa } = soloTask();
     const sv = taskView(solo, stopped, roots);
@@ -282,18 +282,18 @@ describe("TestItemViewCarriesSender", () => {
           kind: timeline.kindMessage,
           at,
           role: timeline.roleUser,
-          from: "br-cluster",
+          from: "aurora",
           text: "終わりました",
         }),
-        new timeline.Event({ kind: timeline.kindMessage, at, role: timeline.roleUser, to: "br-cluster", text: "直して" }),
+        new timeline.Event({ kind: timeline.kindMessage, at, role: timeline.roleUser, to: "aurora", text: "直して" }),
       ],
       () => false,
     );
 
     const got = itemViews(items);
     expect(got).toHaveLength(2);
-    expect(got[0]).toMatchObject({ from: "br-cluster", to: "", outgoing: false });
-    expect(got[1]).toMatchObject({ from: "", to: "br-cluster", outgoing: true });
+    expect(got[0]).toMatchObject({ from: "aurora", to: "", outgoing: false });
+    expect(got[1]).toMatchObject({ from: "", to: "aurora", outgoing: true });
   });
 });
 
@@ -305,7 +305,7 @@ describe("TestItemViewCarriesFailure", () => {
           kind: timeline.kindToolUse,
           toolUseID: "W",
           toolName: timeline.toolWsMsg,
-          input: { to: "zitadel-tf", text: "直して" },
+          input: { to: "warden-tf", text: "直して" },
         }),
         new timeline.Event({ kind: timeline.kindToolResult, toolUseID: "W", output: "送れません", isError: true }),
       ],

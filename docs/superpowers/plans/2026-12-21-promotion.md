@@ -67,8 +67,8 @@
 ## Review Focus
 
 1. **ソロの worktree に未コミットの変更があるまま昇格し、足すリポの worktree の作成か保存に失敗する**: ソロの worktree とタスクのディレクトリは残り、作りかけの worktree だけが消え、タスクはソロのまま。→ Task 4 の `TestPromoteRollbackKeepsSoloWorktree`。
-2. **今のリポと同じ名前のリポを足す**（ソロが `kukv/structure`、足すのが `bright-room/structure`）: 今のエージェントは `structure` のまま、足す側だけが `bright-room-structure` になる。→ Task 2 の `TestPlanAddedKeepsExistingName`。
-3. **昇格したタスクで、元のリポに `ws_spawn` する**: チェックアウトが無いエラーではなく、`structure-2` の計画になる。→ Task 2 の `TestPromotedTaskPlansSecondAgent`。
+2. **今のリポと同じ名前のリポを足す**（ソロが `kukv/stratus`、足すのが `acme/stratus`）: 今のエージェントは `stratus` のまま、足す側だけが `acme-stratus` になる。→ Task 2 の `TestPlanAddedKeepsExistingName`。
+3. **昇格したタスクで、元のリポに `ws_spawn` する**: チェックアウトが無いエラーではなく、`stratus-2` の計画になる。→ Task 2 の `TestPromotedTaskPlansSecondAgent`。
 4. **昇格を 2 回押す**（2 つ目の呼び出しが 1 つ目の fetch の最中に来る場合を含む）: 2 回目は worktree を作らずに `ErrConflict`。→ Task 4 の `TestPromoteTwiceConflicts`。
 5. **昇格のあとで引き継ぎを届けられない**: ダイアログは閉じてオーケストレーターの会話が開き、昇格したことと、オーケストレーターの会話で続けることが分かる通知が出る。→ Task 5 の `TestHandoffFailureAfterPromotion`、Task 6 の `TestPromoteTaskWarning`、Task 10 の「引き継ぎを渡せなかったら通知を出す」テスト。
 
@@ -111,33 +111,33 @@
 
 ```go
 func TestPromote(t *testing.T) {
-	solo := soloTask(t, "github.com/kukv/structure") // 名前 structure、worktree <タスク>/structure
-	added := mustPlanAdded(t, solo, "github.com/kukv/br-cluster")
+	solo := soloTask(t, "github.com/kukv/stratus") // 名前 stratus、worktree <タスク>/stratus
+	added := mustPlanAdded(t, solo, "github.com/kukv/aurora")
 	o := agent.NewOrchestrator(agent.NewID(), solo.Dir)
 	got, err := solo.Promote(o, added)
 	// err == nil、got.IsOrchestrated()、got.Orchestrator.ID == o.ID、len(got.Agents) == 1
-	// got.Checkouts の名前 = [structure, br-cluster]、Checkouts[0].Worktree == solo.Agents[0].Worktree、Base も同じ
+	// got.Checkouts の名前 = [stratus, aurora]、Checkouts[0].Worktree == solo.Agents[0].Worktree、Base も同じ
 	// solo.IsSolo() のまま（元を変えない）
 	_, err = got.Promote(o, nil) // → errors.Is(err, domain.ErrConflict)
 }
 
 func TestPromotedTaskPlansSecondAgent(t *testing.T) {
-	got := promoted(t, soloTask(t, "github.com/kukv/structure"))
-	p, err := got.PlanSpawn(mustCheckout(t, got, "structure"))
-	// err == nil、p.NewWorktree == true、p.Name == "structure-2"、p.Branch == <タスク名>-2
+	got := promoted(t, soloTask(t, "github.com/kukv/stratus"))
+	p, err := got.PlanSpawn(mustCheckout(t, got, "stratus"))
+	// err == nil、p.NewWorktree == true、p.Name == "stratus-2"、p.Branch == <タスク名>-2
 }
 
 func TestPlanAddedKeepsExistingName(t *testing.T) {
-	solo := soloTask(t, "github.com/kukv/structure")
-	cs, err := solo.PlanAdded([]task.Pick{pick(t, "github.com/bright-room/structure"), pick(t, "github.com/kukv/tsumugi")})
-	// err == nil、名前 = [bright-room-structure, tsumugi]、worktree = <タスク>/bright-room-structure と <タスク>/tsumugi
+	solo := soloTask(t, "github.com/kukv/stratus")
+	cs, err := solo.PlanAdded([]task.Pick{pick(t, "github.com/acme/stratus"), pick(t, "github.com/kukv/tsumugi")})
+	// err == nil、名前 = [acme-stratus, tsumugi]、worktree = <タスク>/acme-stratus と <タスク>/tsumugi
 }
 
 func TestPlanAddedRejects(t *testing.T) {
-	solo := soloTask(t, "github.com/kukv/structure")
-	// 今あるリポ github.com/kukv/structure → ErrValidation
+	solo := soloTask(t, "github.com/kukv/stratus")
+	// 今あるリポ github.com/kukv/stratus → ErrValidation
 	// 同じリポを 2 回 → ErrValidation
-	// 名前が Structure（大文字）のリポ github.com/x/Structure → x-Structure（大文字と小文字を区別せずにぶつかる）
+	// 名前が Stratus（大文字）のリポ github.com/x/Stratus → x-Stratus（大文字と小文字を区別せずにぶつかる）
 	// 名前が orchestrator のリポ → <owner>-orchestrator
 }
 ```
@@ -196,8 +196,8 @@ func TestDigest(t *testing.T) {
 		msg(timeline.RoleUser, "", "直して"), toolUse("Bash"), msg(timeline.RoleAssistant, "", "直しました"),
 		{Kind: timeline.KindMessage, Role: timeline.RoleUser, To: "x", Text: "写し"}, // 宛先つきは入れない
 	}
-	// Digest(events, "structure") == "【利用者】\n直して\n\n【structure】\n直しました"
-	// Digest(nil, "structure") == "（まだ会話はありません）"
+	// Digest(events, "stratus") == "【利用者】\n直して\n\n【stratus】\n直しました"
+	// Digest(nil, "stratus") == "（まだ会話はありません）"
 }
 
 func TestDigestCapsLength(t *testing.T) {
@@ -232,9 +232,9 @@ func TestDigestCapsLength(t *testing.T) {
 
 ```go
 func TestPromote(t *testing.T) {
-	// ソロのタスク + 足すリポ github.com/kukv/br-cluster
-	// 返り値は orchestrated、Checkouts の名前 = [<ソロのリポ>, br-cluster]、保存されている、TaskChanged を 1 回発行
-	// git の呼び出し = Fetch(br-cluster) → DefaultBranch → BranchExists → AddDetachedWorktree(<タスク>/br-cluster)
+	// ソロのタスク + 足すリポ github.com/kukv/aurora
+	// 返り値は orchestrated、Checkouts の名前 = [<ソロのリポ>, aurora]、保存されている、TaskChanged を 1 回発行
+	// git の呼び出し = Fetch(aurora) → DefaultBranch → BranchExists → AddDetachedWorktree(<タスク>/aurora)
 	// ソロの worktree には SwitchCreate も Detach もしない
 }
 
@@ -293,9 +293,9 @@ func TestPromotePickErrors(t *testing.T) {
 
 ```go
 func TestHandoffOrder(t *testing.T) {
-	// 作業中のエージェント structure、最初の指示 "続けて"
-	// Sessions の呼び出し = Deliver(structure, From=FromApp, 知らせの文) → Deliver(orchestrator, From=FromApp, 引き継ぎ) → Send(orchestrator, "続けて")
-	// 引き継ぎの本文に「structure: リポ github.com/kukv/structure、ブランチ <タスク名>、状態 working」と、Digest の「【利用者】」が入る
+	// 作業中のエージェント stratus、最初の指示 "続けて"
+	// Sessions の呼び出し = Deliver(stratus, From=FromApp, 知らせの文) → Deliver(orchestrator, From=FromApp, 引き継ぎ) → Send(orchestrator, "続けて")
+	// 引き継ぎの本文に「stratus: リポ github.com/kukv/stratus、ブランチ <タスク名>、状態 working」と、Digest の「【利用者】」が入る
 }
 
 func TestHandoffNoticeByStatus(t *testing.T) {

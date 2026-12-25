@@ -9,12 +9,12 @@ export const Tones: StoryObj<typeof Message> = {
   render: () => (
     <div className="flex w-[780px] flex-col gap-4 bg-surface p-6">
       <Message author="あなた" initial="あ" tone="user" side="right" time="10:43">
-        redirect_uris に新しいコールバックを追加して。br-cluster 側は /auth/callback に統一する
+        redirect_uris に新しいコールバックを追加して。aurora 側は /auth/callback に統一する
       </Message>
-      <Message author="zitadel-tf" initial="Z" tone="agent" side="left" time="10:47">
+      <Message author="warden-tf" initial="W" tone="agent" side="left" time="10:47">
         redirect_uri は末尾スラッシュあり・なしのどちらに揃えますか？
       </Message>
-      <Message author="zitadel-tf" initial="Z" tone="agent" side="left" time="10:52">
+      <Message author="warden-tf" initial="W" tone="agent" side="left" time="10:52">
         {"main.tf を直しました。\n- redirect_uris に https://auth.example.com/auth/callback を追加\n- terraform plan は 1 to change"}
       </Message>
     </div>
@@ -29,19 +29,19 @@ export const 送り手と宛先: StoryObj<typeof Message> = {
       <Message author="オーケストレーター" initial="オ" tone="orchestrator" side="right" time="10:01">
         ingress のコールバックを /auth/callback で受けるように直してください。
       </Message>
-      <Message author="br-cluster" to="オーケストレーター" initial="B" tone="agent" side="left" time="10:06">
+      <Message author="aurora" to="オーケストレーター" initial="A" tone="agent" side="left" time="10:06">
         直しました。kustomize build も通っています。
       </Message>
       <Message author="オーケストレーター" initial="オ" tone="orchestrator" side="left" time="10:00">
         リポごとにエージェントを作って進めます。
       </Message>
-      <Message author="オーケストレーター" to="br-cluster" initial="オ" tone="orchestrator" side="left" time="10:01">
+      <Message author="オーケストレーター" to="aurora" initial="オ" tone="orchestrator" side="left" time="10:01">
         ingress のコールバックを /auth/callback で受けるように直してください。
       </Message>
-      <Message author="br-cluster" initial="B" tone="agent" side="left" time="10:06">
+      <Message author="aurora" initial="A" tone="agent" side="left" time="10:06">
         直しました。kustomize build も通っています。
       </Message>
-      <Message author="あなた" to="br-cluster" initial="あ" tone="user" side="right" time="10:07">
+      <Message author="あなた" to="aurora" initial="あ" tone="user" side="right" time="10:07">
         PR は下書きで作って
       </Message>
     </div>
@@ -52,13 +52,13 @@ export const 送り手と宛先: StoryObj<typeof Message> = {
 export const 送れなかった: StoryObj<typeof Message> = {
   render: () => (
     <div className="flex w-[780px] flex-col gap-4 bg-surface p-6">
-      <Message author="br-cluster" to="オーケストレーター" initial="B" tone="agent" side="left" time="10:06">
+      <Message author="aurora" to="オーケストレーター" initial="A" tone="agent" side="left" time="10:06">
         直しました。kustomize build も通っています。
       </Message>
       <Message
-        author="br-cluster"
-        to="zitadel-tf"
-        initial="B"
+        author="aurora"
+        to="warden-tf"
+        initial="A"
         tone="agent"
         side="left"
         time="10:06"
@@ -68,7 +68,7 @@ export const 送れなかった: StoryObj<typeof Message> = {
       </Message>
       <Message
         author="オーケストレーター"
-        to="structure"
+        to="stratus"
         initial="オ"
         tone="orchestrator"
         side="left"

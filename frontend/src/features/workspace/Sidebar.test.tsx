@@ -47,8 +47,8 @@ test("選んでいるオーケストレーター付きのタスクだけ、エ�
   renderSidebar({ selectedTaskId: sampleTeamTask.id, selectedAgentId: sampleOrchestrator.id });
   expect(rowsOf("コールバックを揃える")).toEqual([
     "コールバックを揃える 指揮 作業中 返事待ち 1",
-    "br-cluster 返事待ち",
-    "zitadel-tf 待機中",
+    "aurora 返事待ち",
+    "warden-tf 待機中",
   ]);
   expect(screen.queryByText("オーケストレーター")).toBeNull();
 });
@@ -83,9 +83,9 @@ test.each([
 test("ソロのタスクは状態だけを添えた 1 行で、押すと唯一のエージェントを選ぶ", async () => {
   const user = userEvent.setup();
   const { onSelect } = renderSidebar();
-  expect(rowsOf("fix-zitadel-login")).toEqual(["fix-zitadel-login 返事待ち"]);
+  expect(rowsOf("fix-warden-login")).toEqual(["fix-warden-login 返事待ち"]);
   expect(rowsOf("add-renovate")).toEqual(["add-renovate 作業中"]);
-  await user.click(screen.getByRole("button", { name: "fix-zitadel-login 返事待ち" }));
+  await user.click(screen.getByRole("button", { name: "fix-warden-login 返事待ち" }));
   expect(onSelect).toHaveBeenCalledWith(sampleTask, sampleTask.agents[0]);
 });
 
@@ -94,14 +94,14 @@ test("オーケストレーター付きのタスクを押すとオーケスト�
   const { onSelect } = renderSidebar({ selectedTaskId: sampleTeamTask.id, selectedAgentId: sampleOrchestrator.id });
   await user.click(screen.getByRole("button", { name: /^コールバックを揃える 指揮/ }));
   expect(onSelect).toHaveBeenLastCalledWith(sampleTeamTask, sampleOrchestrator);
-  await user.click(screen.getByRole("button", { name: "br-cluster 返事待ち" }));
+  await user.click(screen.getByRole("button", { name: "aurora 返事待ち" }));
   expect(onSelect).toHaveBeenLastCalledWith(sampleTeamTask, sampleTeamAgent);
 });
 
 test("見ている会話の行だけに aria-current が付く", () => {
   renderSidebar({ selectedTaskId: sampleTeamTask.id, selectedAgentId: sampleTeamAgent.id });
   const current = screen.getAllByRole("button").filter((b) => b.getAttribute("aria-current") === "true");
-  expect(current).toEqual([screen.getByRole("button", { name: "br-cluster 返事待ち" })]);
+  expect(current).toEqual([screen.getByRole("button", { name: "aurora 返事待ち" })]);
 });
 
 test("行の「…」はタスクを選ばずにメニューを開き、項目はそのタスクで呼ばれる", async () => {

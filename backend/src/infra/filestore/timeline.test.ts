@@ -97,7 +97,7 @@ describe("TestEventFromToRoundTrip", () => {
         text: "進めて",
         from: timeline.fromOrchestrator,
       }),
-      new timeline.Event({ kind: timeline.kindMessage, at, role: timeline.roleUser, text: "見て", to: "br-cluster" }),
+      new timeline.Event({ kind: timeline.kindMessage, at, role: timeline.roleUser, text: "見て", to: "aurora" }),
     ];
     const s = open(dir);
     for (const ev of want) {

@@ -56,7 +56,7 @@ const noticeID = `${noticeAgentID}/r1`;
 function notice(): attention.Notice {
   return {
     request: { task: task.parseID(noticeTaskID), agent: agent.parseID(noticeAgentID), requestID: "r1" },
-    title: "fix-login / structure",
+    title: "fix-login / stratus",
     body: "Bash の実行の許可を求めています",
   };
 }
@@ -88,7 +88,7 @@ describe("TestNotifierSend", () => {
     expect(c.shown).toEqual([
       {
         id: noticeID,
-        title: "fix-login / structure",
+        title: "fix-login / stratus",
         body: "Bash の実行の許可を求めています",
         data: { taskId: noticeTaskID, agentId: noticeAgentID, requestId: "r1" },
       },

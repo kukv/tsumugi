@@ -28,12 +28,12 @@ describe("TestSpawnDeliversFirstInstruction", () => {
   test("SpawnDeliversFirstInstruction", async () => {
     const tk = teamTask();
     const e = newEnv(tk);
-    const created = newAgent("structure");
+    const created = newAgent("stratus");
     e.spawner.agent = created;
 
     const br = branch.newName("align-url");
     const got = await e.svc.spawn(orchestratorOf(tk).id, {
-      repo: fspathtest.path("/ghq/github.com/kukv/structure"),
+      repo: fspathtest.path("/ghq/github.com/kukv/stratus"),
       branch: br,
       instruction: "README を直して",
     });
@@ -42,7 +42,7 @@ describe("TestSpawnDeliversFirstInstruction", () => {
     const calls = e.log.calls();
     const sp = at(calls, 0);
     expect(sp.task).toEqual(tk.id);
-    expect(sp.ref).toBe(fspathtest.path("/ghq/github.com/kukv/structure"));
+    expect(sp.ref).toBe(fspathtest.path("/ghq/github.com/kukv/stratus"));
     expect(sp.branch).toEqual(br);
     const d = at(calls, 1);
     expect(d.agent).toEqual(created.id);
@@ -82,7 +82,7 @@ describe("TestSpawnByAgentIsRejected", () => {
     const e = newEnv(tk);
 
     const err = await caught(
-      e.svc.spawn(at(tk.agents, 0).id, { repo: "br-cluster", branch: branch.zeroName, instruction: "増やして" }),
+      e.svc.spawn(at(tk.agents, 0).id, { repo: "aurora", branch: branch.zeroName, instruction: "増やして" }),
     );
     expect(err).toBeInstanceOf(ConflictError);
     expect((err as Error).message).toBe("いまの状態ではできません: オーケストレーターだけが使えます");
@@ -98,7 +98,7 @@ describe("TestSpawnPassesSpawnerError", () => {
     e.spawner.err = err;
 
     await expect(
-      e.svc.spawn(orchestratorOf(tk).id, { repo: "br-cluster", branch: branch.zeroName, instruction: "増やして" }),
+      e.svc.spawn(orchestratorOf(tk).id, { repo: "aurora", branch: branch.zeroName, instruction: "増やして" }),
     ).rejects.toBe(err);
     expect(e.log.methods()).toEqual(["Spawn"]);
   });
@@ -109,32 +109,32 @@ describe("TestSpawnReportsCreatedAgentWhenDeliverFails", () => {
   test("溜めてある: 次に起動したときに届く", async () => {
     const tk = teamTask();
     const e = newEnv(tk);
-    e.spawner.agent = newAgent("structure");
+    e.spawner.agent = newAgent("stratus");
     const q = queued();
     e.sessions.deliverErr = q;
     const err = await caught(
-      e.svc.spawn(orchestratorOf(tk).id, { repo: "structure", branch: branch.zeroName, instruction: "直して" }),
+      e.svc.spawn(orchestratorOf(tk).id, { repo: "stratus", branch: branch.zeroName, instruction: "直して" }),
     );
     expect(isQueued(err)).toBe(true);
     expect((err as Error).cause).toBe(q);
     expect((err as Error).message).toBe(
-      "エージェント structure を作りましたが、起動できませんでした。最初の指示は溜めてあり、次に起動したときに届きます。ws_spawn をやり直さないでください: 受け付けて溜めてあります。次に起動したときに届きます: 起動できません",
+      "エージェント stratus を作りましたが、起動できませんでした。最初の指示は溜めてあり、次に起動したときに届きます。ws_spawn をやり直さないでください: 受け付けて溜めてあります。次に起動したときに届きます: 起動できません",
     );
   });
 
   test("記録の前に失敗した: 溜まっていないので ws_msg で送り直してもらう", async () => {
     const tk = teamTask();
     const e = newEnv(tk);
-    e.spawner.agent = newAgent("structure");
+    e.spawner.agent = newAgent("stratus");
     const boom = new Error("書けません");
     e.sessions.deliverErr = boom;
     const err = await caught(
-      e.svc.spawn(orchestratorOf(tk).id, { repo: "structure", branch: branch.zeroName, instruction: "直して" }),
+      e.svc.spawn(orchestratorOf(tk).id, { repo: "stratus", branch: branch.zeroName, instruction: "直して" }),
     );
     expect(isQueued(err)).toBe(false);
     expect((err as Error).cause).toBe(boom);
     expect((err as Error).message).toBe(
-      "エージェント structure を作りましたが、最初の指示を届けられませんでした。ws_spawn はやり直さず、ws_msg で指示を送ってください: 書けません",
+      "エージェント stratus を作りましたが、最初の指示を届けられませんでした。ws_spawn はやり直さず、ws_msg で指示を送ってください: 書けません",
     );
   });
 });
@@ -150,7 +150,7 @@ describe("TestMessageRoutes", () => {
     expect(calls.length).toBe(1);
     expect(at(calls, 0).method).toBe("Deliver");
     expect(at(calls, 0).agent).toEqual(orchestratorOf(tk).id);
-    expect(at(calls, 0).event).toEqual(message("br-cluster", "", "終わりました"));
+    expect(at(calls, 0).event).toEqual(message("aurora", "", "終わりました"));
   });
 
   test("orchestrator → エージェント", async () => {
@@ -232,7 +232,7 @@ describe("TestSendFromUserCopiesToOrchestrator", () => {
     expect(at(calls, 0).agent).toEqual(br.id);
     expect(at(calls, 0).text).toBe("ここも見て");
     expect(at(calls, 1).agent).toEqual(orchestratorOf(tk).id);
-    expect(at(calls, 1).event).toEqual(message("", "br-cluster", "ここも見て"));
+    expect(at(calls, 1).event).toEqual(message("", "aurora", "ここも見て"));
   });
 
   test("オーケストレーター本人に送る: 知らせない", async () => {
@@ -293,9 +293,9 @@ describe("TestRejectsEmptyText", () => {
   for (const text of ["", " \n\t　"]) {
     test(JSON.stringify(text), async () => {
       const e = newEnv(tk);
-      e.spawner.agent = newAgent("structure");
+      e.spawner.agent = newAgent("stratus");
       const spawnErr = await caught(
-        e.svc.spawn(orchestratorOf(tk).id, { repo: "structure", branch: branch.zeroName, instruction: text }),
+        e.svc.spawn(orchestratorOf(tk).id, { repo: "stratus", branch: branch.zeroName, instruction: text }),
       );
       expect(spawnErr).toBeInstanceOf(ValidationError);
       expect((spawnErr as Error).message).toBe(
@@ -313,8 +313,8 @@ describe("TestRejectsEmptyText", () => {
 // membersText は段階 4 で tools.ts に置いた。
 describe("TestMembersText", () => {
   test("MembersText", () => {
-    const br = newAgent("br-cluster");
-    const zt = newAgent("zitadel-tf");
+    const br = newAgent("aurora");
+    const zt = newAgent("warden-tf");
     const app = newAgent("app").with({ branch: branch.zeroName });
     const got = membersText([
       { agent: br, status: agent.statusWorking },
@@ -322,11 +322,11 @@ describe("TestMembersText", () => {
       { agent: app, status: agent.statusIdle },
     ]);
     const want =
-      "br-cluster: リポ " +
-      fspathtest.path("/ghq/github.com/kukv/br-cluster") +
+      "aurora: リポ " +
+      fspathtest.path("/ghq/github.com/kukv/aurora") +
       "、ブランチ fix-login、状態 working\n" +
-      "zitadel-tf: リポ " +
-      fspathtest.path("/ghq/github.com/kukv/zitadel-tf") +
+      "warden-tf: リポ " +
+      fspathtest.path("/ghq/github.com/kukv/warden-tf") +
       "、ブランチ fix-login、状態 idle\n" +
       "app: リポ " +
       fspathtest.path("/ghq/github.com/kukv/app") +
@@ -396,8 +396,8 @@ describe("wsTools から Manager へ", () => {
     const br = at(env.tk.agents, 0);
     const tools = wsTools(agent.roleOrchestrator, o.id, env.svc);
 
-    const res = await wsMsg(tools).handle({ to: "br-cluster", text: "直して" });
-    expect(res).toEqual({ text: "br-cluster に送りました", isError: false });
+    const res = await wsMsg(tools).handle({ to: "aurora", text: "直して" });
+    expect(res).toEqual({ text: "aurora に送りました", isError: false });
     expect(env.cli.starts().length).toBe(1);
     expect(env.cli.last().sent()).toEqual(["［orchestrator より］直して"]);
     expect(await env.tl.list(br.id)).toEqual([message("orchestrator", "", "直して")]);
@@ -413,7 +413,7 @@ describe("wsTools から Manager へ", () => {
     const warn = spyOn(console, "warn").mockImplementation(() => {});
     try {
       const tools = wsTools(agent.roleOrchestrator, o.id, env.svc);
-      const res = await wsMsg(tools).handle({ to: "br-cluster", text: "直して" });
+      const res = await wsMsg(tools).handle({ to: "aurora", text: "直して" });
       expect(res.isError).toBe(false);
       expect(res.text).toBe(
         "受け付けました。相手を起動できなかったので溜めてあり、次に起動したときに届きます。送り直さないでください。",
@@ -424,7 +424,7 @@ describe("wsTools から Manager へ", () => {
       expect(warn).toHaveBeenCalledTimes(1);
       expect(warn).toHaveBeenCalledWith("ws_msg の宛先を起動できず、溜めました", {
         caller: o.id.toString(),
-        to: "br-cluster",
+        to: "aurora",
         err: "受け付けて溜めてあります。次に起動したときに届きます: 起動できません",
       });
     } finally {

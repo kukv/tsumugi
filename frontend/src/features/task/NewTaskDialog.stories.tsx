@@ -15,7 +15,7 @@ export default meta;
 
 type Story = StoryObj<typeof NewTaskDialog>;
 
-const [cluster, , , zitadel] = sampleRepos;
+const [cluster, , , warden] = sampleRepos;
 
 // タスク名を入れ、リポジトリを探して選ぶ。submit なら「作る」も押す(ダイアログは body に出るので screen から探す)
 async function fill(repos: RepoOptionView[], { submit = false } = {}) {
@@ -59,13 +59,13 @@ export const 読み込み失敗: Story = {
 // リポジトリ 1 つはソロのタスク
 export const リポが1つ: Story = {
   decorators: [withApi()],
-  play: () => fill([zitadel]),
+  play: () => fill([warden]),
 };
 
 // リポジトリ 2 つ以上はオーケストレーターが起動する。案内の文が変わる
 export const リポが2つ: Story = {
   decorators: [withApi()],
-  play: () => fill([zitadel, cluster]),
+  play: () => fill([warden, cluster]),
 };
 
 // デフォルトブランチが分からなかったリポの行にだけ、元にするブランチを選ぶ欄が出る
@@ -82,7 +82,7 @@ export const デフォルトブランチが分からない: Story = {
         ),
     }),
   ],
-  play: () => fill([zitadel, cluster], { submit: true }),
+  play: () => fill([warden, cluster], { submit: true }),
 };
 
 // 取得できなかったリポを並べ、「外して作る」で残りのリポだけで作り直せる
@@ -99,7 +99,7 @@ export const 取得できないリポがある: Story = {
         ),
     }),
   ],
-  play: () => fill([zitadel, cluster], { submit: true }),
+  play: () => fill([warden, cluster], { submit: true }),
 };
 
 // バックエンドの検証の文がダイアログの中に出る
@@ -109,5 +109,5 @@ export const 作れない: Story = {
       createTask: () => Promise.reject(new ApiError("conflict", "同じ名前のタスクのディレクトリがすでにあります")),
     }),
   ],
-  play: () => fill([zitadel], { submit: true }),
+  play: () => fill([warden], { submit: true }),
 };
