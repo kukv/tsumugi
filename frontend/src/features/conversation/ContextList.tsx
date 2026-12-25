@@ -14,7 +14,8 @@ function ContextRow({ agent, onOpen }: { agent: AgentView; onOpen: (agent: Agent
     <li>
       <button
         type="button"
-        title={usage && `${tokens.format(usage.tokens)} / ${tokens.format(usage.maxTokens)}（自動圧縮の枠）`}
+        // 取れていなければ、切れた名前を確かめられるよう名前だけを出す
+        title={usage ? `${tokens.format(usage.tokens)} / ${tokens.format(usage.maxTokens)}（自動圧縮の枠）` : name}
         onClick={() => onOpen(agent)}
         className="flex w-full items-center gap-2 rounded-control px-1.5 py-1 text-left text-xs hover:bg-hover focus-visible:outline-2 focus-visible:outline-accent-ink"
       >

@@ -39,7 +39,7 @@ type OpenDialog = "task" | "workspace" | "settings" | null;
 
 const focusRing = "outline-none focus-visible:ring-2 focus-visible:ring-accent-ink";
 
-// 画面全体の枠。左にサイドバー、中央に会話のカード、右にエージェントの欄。
+// 画面全体の枠。左にサイドバー、中央に会話のカード、右にコンテキストの使用率と成果の欄。
 // 見ているワークスペース・タスク・エージェントは「最後に見ていたもの」をツリーから毎回引いて決める(状態の変化を取りこぼさない)
 export function Shell() {
   const { api, platform } = useApp();
@@ -347,7 +347,7 @@ export function Shell() {
           <div className="absolute top-3.5 right-3.5 z-10 flex">
             <BarButton
               icon={PanelRight}
-              label="エージェントの欄"
+              label="右の欄"
               pressed={panelShown}
               onClick={() => setPanelChoice(!panelShown)}
             />

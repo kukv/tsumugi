@@ -232,11 +232,11 @@ test("右の欄は、ソロでは閉じ、オーケストレーターのいる�
   await user.click(await row("add-renovate 作業中"));
   expect(panel()).toBeNull();
 
-  await user.click(button("エージェントの欄"));
+  await user.click(button("右の欄"));
   expect(panel()).toBeTruthy();
   await user.click(await row("fix-warden-login 返事待ち"));
   expect(panel()).toBeTruthy();
-  await user.click(button("エージェントの欄"));
+  await user.click(button("右の欄"));
   await user.click(await row(/^コールバックを揃える 指揮/));
   expect(panel()).toBeNull();
 });
@@ -361,11 +361,11 @@ test.each(["{Enter}", "{Escape}"])("名前の変更を %s で終えると、会�
 
 test("名前の変更を外を押して終えたときは、押した先からフォーカスを奪わない", async () => {
   const { user } = await startRename();
-  await user.click(button("エージェントの欄"));
+  await user.click(button("右の欄"));
 
   expect(await heading("fix-warden-login")).toBeTruthy();
   await act(() => new Promise((resolve) => setTimeout(resolve, 120)));
-  expect(document.activeElement).toBe(button("エージェントの欄"));
+  expect(document.activeElement).toBe(button("右の欄"));
 });
 
 test("行のメニューから「タスクを閉じる」を開いて Escape で閉じると、フォーカスが行の「…」に戻る", async () => {
@@ -562,7 +562,7 @@ test("ツリーの取り直しに失敗しても、会話と書きかけの文�
 test("タスクの無いワークスペースでは、作り方を案内し、右の欄のボタンは出さない", async () => {
   renderWithApi(<Shell />, { api: fakeApi({ tree: async () => [{ name: "blog", dir: "/Users/me/dev/workspaces/blog", repos: [], tasks: [] }] }) });
   expect(await screen.findByText("blog で何を進めますか?")).toBeTruthy();
-  expect(screen.queryByRole("button", { name: "エージェントの欄" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "右の欄" })).toBeNull();
 });
 
 test("ダイアログやタスクのメニューを開いているあいだ、ショートカットは効かない", async () => {

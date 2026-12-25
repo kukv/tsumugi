@@ -4,7 +4,7 @@ import { expect, test, vi } from "vitest";
 import type { AgentView, ContextUsageView, TaskView } from "../../api/client";
 import { fakeApi } from "../../testing/fakeApi";
 import { renderWithApi } from "../../testing/render";
-import { sampleOrchestrator, sampleTeamAgent, sampleTeamTask } from "../../testing/samples";
+import { sampleOrchestratedTask, sampleOrchestrator, sampleTeamAgent, sampleTeamTask } from "../../testing/samples";
 import { SidePanel } from "./SidePanel";
 
 // ブランチの無いエージェントも並べる
@@ -61,7 +61,7 @@ test("一度も取れていない行は名前だけを出し、割合と棒を�
   expect(await list.findByText("42%")).toBeTruthy();
   expect(list.getAllByRole("meter")).toHaveLength(1);
   expect(list.queryByText("0%")).toBeNull();
-  expect(list.getByRole("button", { name: "aurora" }).title).toBe("");
+  expect(list.getByRole("button", { name: "aurora" }).title).toBe("aurora");
 });
 
 test("100% を超えたら割合はそのまま、棒は満タン。行を押すとその会話を開く", async () => {
@@ -86,4 +86,11 @@ test("下に見出し「成果」があり、エージェントの枚(状態、�
   expect(screen.queryByText("返事待ち")).toBeNull();
   expect(screen.queryByRole("button", { name: /を許可$/ })).toBeNull();
   expect(screen.queryByRole("button", { name: /を拒否$/ })).toBeNull();
+});
+
+test("オーケストレーターだけのタスクでは、見出し「成果」を出さない", () => {
+  renderWithApi(<SidePanel task={sampleOrchestratedTask} onOpen={() => {}} />);
+
+  expect(screen.getByRole("heading", { name: "コンテキスト" })).toBeTruthy();
+  expect(screen.queryByRole("heading", { name: "成果" })).toBeNull();
 });
