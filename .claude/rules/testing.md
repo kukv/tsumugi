@@ -36,13 +36,14 @@ paths:
 
 ### macOS と Windows
 
-- テストは両方の OS で流す。絶対パスは `fspathtest` を通す。ガードのテストは書き方そのものを確かめるので文字列のまま。
+- テストは両方の OS で流す。絶対パスは `fspathtest` を通す。ガードのテストは書き方を確かめるので文字列のまま。
 - 流せない環境では `test.skipIf(...)` で飛ばし、できるかどうかはファイルを読み込むときに試す。テストの中で `return` して抜けない。試しに作ったものは、作るのに失敗しても投げずに消す。
-- 子プロセスを使うテストは `process.execPath` に `-e` で JS を渡す。`sh` と `cmd.exe` を使わない。
+- 両方の OS で流す子プロセスのテストは、`process.execPath` に `-e` で JS を渡す(`sh`・`cmd.exe` を使わない)。
 
 ### app
 
-- 境界の型の偽物は `app/<ctx>/<ctx>test/fake.ts` に置く。`.test.ts` にしない。実際のファイルに触れない。
+- 境界の型のメモリの中の偽物は `app/<ctx>/<ctx>test/fake.ts` に置き、`.test.ts` にしない。app のテストは実際のファイルに触れない。
+- 確かめるのは手順・エラーの素通し・イベントの順。業務の決まりは domain のテストが持つ。
 - 偽物が返したものを投げるなら `rejects.toBe(X)`、domain の種類なら `rejects.toBeInstanceOf(...)` で確かめる。
 - 投げっぱなしの仕事は `Recorder.waitFor` で終わりのイベントを待つ。決まった時間で寝ない。
 - 「呼び出しが増えない」を `settle` で流し切るのは、偽物がマイクロタスクだけで決まるときに限る。タイマーや I/O を使う偽物では `waitFor` で待つ。
@@ -55,7 +56,7 @@ paths:
 
 ### 画面
 
-- Vitest と Testing Library。偽の `Api` と `ConnectAgentEvents` を `AppContextProvider` で渡す。
+- Vitest と Testing Library。隣に `*.test.ts(x)` を置く。偽の `Api` と `ConnectAgentEvents` を `AppContextProvider` で渡す。
 - 利用者の操作と表示で確かめ、state や hook の呼び出しを確かめない。純粋な補助関数は関数ごとに確かめる。
 
 ### push の前に
