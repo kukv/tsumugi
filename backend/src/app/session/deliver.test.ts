@@ -141,7 +141,7 @@ describe("TestRetiredRefusesDeliver", () => {
 describe("TestConcurrentSessionsKeepBoth", () => {
   test("ConcurrentSessionsKeepBoth", async () => {
     const base = newTask("tsumugi", "");
-    const other = newTask("relaydesk", "").agents[0]!;
+    const other = newTask("harbor", "").agents[0]!;
     const tk = base.with({ agents: [...base.agents, other] });
     const e = newEnvWith(tk);
 

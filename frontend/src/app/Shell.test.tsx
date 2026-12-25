@@ -606,7 +606,7 @@ test.each([
 
   await noDialog();
   expect(await switcher("task-mgmt")).toBeTruthy();
-  await composerFocused("relaydesk");
+  await composerFocused("harbor");
 });
 
 test("ワークスペースのメニューは、見ているワークスペースの番号と ⌘O でも閉じ、フォーカスはメニューを出すボタンに戻る", async () => {

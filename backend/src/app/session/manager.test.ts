@@ -431,7 +431,7 @@ describe("TestPublishOrder", () => {
 describe("TestStopAll", () => {
   test("StopAll", async () => {
     const e = newEnv("");
-    const other = newTask("relaydesk", "");
+    const other = newTask("harbor", "");
     await e.store.save(other);
     const otherID = other.agents[0]!.id;
     await send(e, "a");
@@ -457,7 +457,7 @@ describe("TestStopAll", () => {
 describe("killAll", () => {
   test("killAll は op が詰まっていても動いているプロセスをすべて kill する", async () => {
     const e = newEnv("");
-    const other = newTask("relaydesk", "");
+    const other = newTask("harbor", "");
     await e.store.save(other);
     const otherID = other.agents[0]!.id;
     await send(e, "a");
@@ -482,7 +482,7 @@ describe("killAll", () => {
     const logged = spyOn(console, "error").mockImplementation(() => {});
     try {
       const e = newEnv("");
-      const other = newTask("relaydesk", "");
+      const other = newTask("harbor", "");
       await e.store.save(other);
       const otherID = other.agents[0]!.id;
       await send(e, "a");
