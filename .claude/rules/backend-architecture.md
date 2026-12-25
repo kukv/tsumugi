@@ -10,7 +10,7 @@ paths:
 ### 層と依存の向き
 
 ```
-main(入口。配線・窓・RPC の受け手・画面向けの型とエラーの変換・画面へのメッセージ)
+main(入口。配線・窓・RPC の受け手・画面向けの変換)
   ▼
 app(ユースケース。Service と session.Manager、境界の interface、Event と Publisher)
   ▲
@@ -26,7 +26,7 @@ rpc(画面との契約の型)← main と frontend が読む
 - `main/` を読むのは `main/` だけ。`rpc/` は外を何も読まない。画面が backend から読むのは `rpc/` の型だけ。
 - `electrobun` を読むのは `main/electrobun.ts` と `main/index.ts` だけ。この 2 つは結ぶだけにして判断を置かず、ほかは interface で受けてテストする。
 - Agent SDK と `zod` を読むのは `infra/agent/claude/` だけ(型だけでも)。app は `app/session/cli.ts` の境界の型を使う。
-- `node:child_process` を読むのは `infra/proc/proc.ts` だけ。`Bun.spawn`・`Bun.spawnSync`・`Bun.$` は使わない。
+- `node:child_process` を読むのは `infra/proc/proc.ts` だけ。`Bun.spawn`・`Bun.spawnSync`・`Bun.$` は使わず、infra で `"bun"` を import しない。
 - `process.platform` で分けるのは infra の中だけ。
 - import の決まりは `backend/src/layers.test.ts` が確かめる。確かめを変えたら、同じファイルの見本のテストがまだ全部を捕まえることを見る。
 
@@ -50,6 +50,9 @@ rpc(画面との契約の型)← main と frontend が読む
 - サービスはクラスにし、コンストラクタは `readonly` のフィールドの `Deps` を 1 つ受ける。
 - domain の種類でない目印のエラー(`QueuedError`)は `app/<ctx>/errors.ts` に `Error` の子で置く。境界の型が投げたものは包まずに投げ直し、包んでよい例外は [error-handling](error-handling.md) の「包み直し」に従う。
 - `stopAll` のあとの `ensureStarted` は `ConflictError` で断る。終える途中に届いた道具の呼び出しで claude を起こさない。
+- app と domain の公開 API の引数と戻り値は値オブジェクトと集約で、素の `string`/`number` にしない。
+- 区分は述語で見分け、モジュールの外(Service・main・infra も)で定数と `===` で比べない。
+- 文字列は JS の `trim`/`toLowerCase`/`sort` でなく `domain/strings.ts`、エラーの文の引用は `quote`。細部は [ts-domain](ts-domain.md)。
 - `Maybe` の形の型は 1 つだけ。一部が無いこともある複数の値は、名前つきの `type` と `Maybe<T>` で返す。
 
 ### 非同期と `signal`
@@ -67,7 +70,7 @@ rpc(画面との契約の型)← main と frontend が読む
 ### 順番待ち(`Serial`)
 
 - 読んでから書くまでを取り合うところは `app/internal/serial.ts` の `Serial` で守る。
-- 同じ `Serial` の `run` の中で、同じ `run` を `await` しない。例外も時間切れも出ず、黙って止まる。
+- 同じ `Serial` の `run` の中で、同じ `run` を `await` しない。例外も時間切れも出ず、黙って止まる。投げっぱなしにした仕事は同じ `run` を呼んでよい。
 - 違う `Serial` は、コメントに書いた順でだけ入れ子にする(`session.Manager` は op → mu)。逆の順にしない。
 - ロックを持ったまま呼ぶ関数は、持っているロックの `run` を呼ばない(名前の `Locked` はそのため)。ほかのロックは決めた順で自分で取る。どのメソッドが何を持つかは `manager.ts` のコメントにある。
 - Serial なしで同期に書いてよいのは、そのロックのどの区間にも `await` が無いときだけ。1 つでもあれば、待たない区間も、状態を書くか状態を見て次を決めるなら `run` を通す。例: `entry.mu` で `handle` が保存を待つあいだに同期の `advance` が状態を working に進めると、そのあと `handle` が idle で上書きする。
@@ -96,11 +99,11 @@ rpc(画面との契約の型)← main と frontend が読む
 
 ## Why
 
-- 置き場所を層で決めると、どこを読めば何が分かるかが一定になる。逆向きの依存を許すと、テストで差し替えられなくなる。
-- Electrobun は実機でしか動かない。触れる所を 2 つのファイルに閉じれば、残りはすべて偽物でテストできる。
+- 層で置き場所を決めると読む所が一定になる。逆向きの依存はテストの差し替えを壊す。
+- Electrobun は実機でしか動かないので、触れる所を 2 つに閉じ、残りを偽物でテストする。
 - 書き手は 1 プロセスなので、書き込みを並べて rename で置き換えれば、トランザクションが無くても途中の状態は残らない。
-- 保存の前に発行すると、画面が取り直したときに、まだ無い記録を探す。
-- JS は `await` のたびに別の仕事が割り込む。ロックの中で待つか外で待つかを取り違えると、取り合いか、黙って止まる待ち合いになる。
+- 保存の前に発行すると、画面はまだ無い記録を取りに行く。
+- JS は `await` のたびに割り込まれる。ロックの中と外の待ちを取り違えると、取り合いか、黙って止まる待ち合いになる。
 - Electrobun の RPC は投げた例外の `message` しか運ばず、`Error` でない値では画面が時間切れまで待つ。
 - 終わる途中で claude を起こすと、アプリが終わったあとに claude が残る。
 
