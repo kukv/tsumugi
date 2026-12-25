@@ -2,6 +2,7 @@
 paths:
   - "backend/src/rpc/**"
   - "backend/src/main/{service,views,errors,publisher}.ts"
+  - "frontend/src/api/**"
 ---
 
 # RPC API

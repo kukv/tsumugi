@@ -59,7 +59,7 @@
 
 ## 4. 制約
 
-- macOS と Windows。利用者の環境には gh（ログイン済み）、git、claude がある（macOS の開発環境は claude 2.1.353 と mise）。ghq には依存しない（利用者の判断。置き場所は設定で決める。6.2 節）。
+- macOS と Windows。利用者の環境には gh（ログイン済み）、git、claude がある（macOS の開発環境は claude 2.1.358 と mise）。ghq には依存しない（利用者の判断。置き場所は設定で決める。6.2 節）。
 - エージェントの起動には Claude Code 2.1.295 以降が要る（6.4 節の起動前の確認）。
 - Windows では Git for Windows も要る。Claude Code は Bash の道具を Git Bash で動かすので、ガードに届くパスには `C:\...`、`C:/...`、`/c/...` のどの書き方もある。
 - Claude Code の設定ファイル（`~/.claude/` 以下）には一切書き込まない。アプリが足すものは、すべて起動時の指定（SDK のオプション）で、そのセッションにだけ渡す。
@@ -189,7 +189,7 @@ Claude Code は Claude Agent SDK で動かす（`backend/src/infra/agent/claude/
 - 子プロセスの環境変数は、アプリの環境変数に足して `env` で渡す（SDK は環境変数の全部を置き換えるため）。
 
 - **起動前の確認**: アプリで起動するときに、次を確かめる。だめなら起動せず、理由を画面に出す。
-  - エージェント（オーケストレーターは除く）: Claude Code が 2.1.295 以降であること（`version.ts` の `minVersion`。版を読めないとき、`claude --version` が 10 秒以内に答えないときも断る）。
+  - エージェント（オーケストレーターは除く）: Claude Code が 2.1.295 以降であること（`version.ts` の `minVersion`。版を読めないとき、`claude --version` が 10 秒以内に答えないときも断る）。最低の版はガードのフックの `onFailure: "block"`（`hook.ts`）のため。2.1.295 は前の版が `onFailure` に対応した版として決めた値で、SDK のフック（コールバック）では確かめ直していない（移行の仕様 5.3 節の「最低の版は要らなくなる」は、フックがいまも `onFailure` を使うので取り下げた）。
   - Windows（オーケストレーターも）: Git Bash があること。`CLAUDE_CODE_GIT_BASH_PATH`、Git for Windows の既定の入れ先、PATH の git のある場所の順に探し、見つけた場所を `CLAUDE_CODE_GIT_BASH_PATH` で claude に渡す。あわせて PowerShell の道具を止める（`CLAUDE_CODE_USE_POWERSHELL_TOOL=0` と、`disallowedTools` の `PowerShell`。利用者の判断）。
   - フックはアプリの中で動くので、フックが拒否するかを起動の前に試すことはしない。
 - **プロセスの停止**: 中断を送って入力の流れを閉じ（SDK が claude の stdin を閉じる）、終わらなければ子（道具のコマンド）ごと止める。claude は SDK の `spawnClaudeCodeProcess` で起動を差し替えて起動する。macOS は新しいプロセスグループの長にしてグループにシグナルを送り、Windows は `taskkill /T /F` で木ごと止める（Windows で tsumugi が落ちたときは、孫が残りうる）。
@@ -197,7 +197,7 @@ Claude Code は Claude Agent SDK で動かす（`backend/src/infra/agent/claude/
 - 道具とフックはアプリの中で動き、呼び出し元のエージェントと担当の worktree は閉包で持つ。子プロセスに、タスクやエージェントを伝える環境変数は渡さない。
 - エージェントには `permissionMode` を渡さない。利用者の普段の設定に従い、そこで確認が必要になったものだけがアプリに届く。エージェントには、worktree を作ったり移ったりする道具（`EnterWorktree`、`ExitWorktree`）を `disallowedTools` で使わせない（ガードの範囲の外で動いてしまうため）。
 - 道具を渡したセッションには、`ws_*` の道具の全部（`mcp__tsumugi__*`）を `allowedTools` に足し、確認なしで呼べるようにする。
-- **オーケストレーターだけは縛りを強くする**（利用者の判断）。次の指定で起動し、読むだけのコマンドと `ws_*` 以外のシェルは、毎回利用者に許可を求める。あわせて「worktree を編集しない」と指示でも縛る。値は `backend/src/main/spec.ts` で組む。
+- **オーケストレーターだけは縛りを強くする**（利用者の判断）。次の指定で起動し、読むだけのコマンドと `ws_*` 以外のシェルは、毎回利用者に許可を求める。あわせて「worktree を編集しない」と指示でも縛る。値は `backend/src/main/spec.ts` で組む。ただし `allowedTools` の `mcp__tsumugi__*` は spec.ts では入れず、道具を渡されたアダプター（`backend/src/infra/agent/claude/adapter.ts`）が足す。
   ```
   permissionMode: "default"
   disallowedTools: Edit Write NotebookEdit
