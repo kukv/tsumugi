@@ -171,10 +171,14 @@ jobs:
   bucket:
     needs: windows
     runs-on: ubuntu-latest
-    timeout-minutes: 10
-    # GITHUB_TOKEN はリリースの添付を落とすのにだけ使う。書くのは App のトークン
+    # PR の CI(いちばん遅い ts (windows-latest) で 4 分ほど)を待ってマージするので長めにとる
+    timeout-minutes: 30
+    # GITHUB_TOKEN はリリースの添付を落とすのと、PR の CI を待つのにだけ使う。書くのは App のトークン
     permissions:
       contents: read
+      checks: read
+      pull-requests: read
+      statuses: read
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
@@ -260,3 +264,36 @@ jobs:
               --title "chore: Scoop の定義を v${VERSION} にする" \
               --body "v${VERSION} のリリースの Windows の zip に合わせて bucket/tsumugi.json を更新する。"
           fi
+
+      # 必須のチェックが通るのを待ってから、App のトークンでマージする。
+      # App が飛ばせるのは既定のブランチのルールセットの承認だけで、必須のチェックのルールセットは飛ばせない
+      # (kukv/structure の repository_tsumugi.tf)。GitHub の自動マージは bypass を効かせないので使わない。
+      - name: Merge pull request
+        env:
+          APP_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          set -euo pipefail
+          branch="bucket/v${VERSION}"
+          number=$(gh pr list --head "$branch" --base main --state open --json number --jq '.[0].number // empty')
+          if [ -z "$number" ]; then
+            echo "開いている PR が無いので、マージは済んでいる"
+            exit 0
+          fi
+
+          # 30 秒おきに見る(20 分まで)。gh pr checks は、すべて通れば 0、待ちがあれば 8 を返す。
+          # PR を作った直後や、workflow の片方がまだ始まっていないときは、必須のチェックがそろっていない。
+          # そのときはマージを GitHub が断るので、待ってからやり直す
+          for _ in $(seq 1 40); do
+            rc=0
+            gh pr checks "$number" --required >/dev/null 2>&1 || rc=$?
+            if [ "$rc" -eq 0 ] && GH_TOKEN="$APP_TOKEN" gh pr merge "$number" --merge; then
+              exit 0
+            fi
+            if gh pr checks "$number" --required --json name,bucket --jq '.[] | select(.bucket == "fail" or .bucket == "cancel") | .name' 2>/dev/null | grep .; then
+              echo "::error::必須のチェックが通らなかったので、マージしない"
+              exit 1
+            fi
+            sleep 30
+          done
+          echo "::error::20 分待っても必須のチェックが通らなかったので、マージしない"
+          exit 1

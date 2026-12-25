@@ -361,6 +361,7 @@ Claude Code は Claude Agent SDK で動かす（`backend/src/infra/agent/claude/
   - リリースは先に来た job が作り、もう片方は足す。流し直しても同じ結果になる。
   - `bucket` の job: リリースから zip を落として sha256 を測り、`windows` の job の値と比べる。合えば定義を書き換える PR を出す。定義ができるのは、最初の PR をマージしたあと。
   - ブランチ・定義・PR は Scoop 用の GitHub App のトークンで作る。App が作った PR なので、CI と security の workflow が流れる。
+  - PR の必須のチェックが通ったら、App がマージする。App が飛ばせるのは承認だけで、必須のチェックは飛ばせない(`kukv/structure` の `repository_tsumugi.tf`)。チェックが落ちたら、マージせずに job を失敗させる。
   - 前提: App にこのリポジトリの Contents と Pull requests の読み書きを許して入れ、Client ID を変数 `SCOOP_APP_CLIENT_ID` に、秘密鍵を secret `SCOOP_APP_PRIVATE_KEY` に置く。
   - 前提: リポジトリの immutable releases は無効にしておく(あとの job が、公開済みのリリースにファイルを足すため)。
 
