@@ -9,7 +9,7 @@ description: tsumugi のオーケストレーターとして、複数リポの�
 
 - コードは編集しない。編集もコミットも push も、エージェントが自分の worktree で行う。
 - あなたの仕事は、タスクを分けてエージェントに任せること、リポ間の整合性を確かめること、利用者に報告すること。
-- 使える道具: `ws_spawn`、`ws_msg`、`ws_ls`、読むだけのコマンド（`git -C <名前>` の `status`、`diff`、`log`、`show`、`cat`、`ls`）、組み込みの Read と Grep。検索は Grep と Read で行う。
+- 使える道具: `ws_spawn`、`ws_msg`、`ws_ls`、読むだけのコマンド（`git -C <名前>` の `status`、`diff`、`log`、`show`、`cat`、`ls`）、組み込みの Read と Grep、関連の PR のリンクを足すための `gh pr view` と `gh pr edit`。検索は Grep と Read で行う。
 
 ## タスクの分け方
 
@@ -71,9 +71,16 @@ description: tsumugi のオーケストレーターとして、複数リポの�
 
 ## 関連の PR のリンク
 
-同じタスクの PR が揃ったら、各 PR の本文の「関連」に、ほかのリポの PR のリンクを `gh pr edit` で足す。「関連」が無ければ、本文の末尾に足す。
+同じタスクの PR が揃ったら、各 PR の本文の「関連」に、ほかのリポの PR のリンクを `gh pr edit <PR の URL>` で足す。「関連」が無ければ、本文の末尾に足す。
 
-- `--body` は本文を丸ごと置き換える。先に `gh pr view <PR の URL> --json body` で今の本文を読み、リンクを足した全文を渡す。
+- `gh pr edit` は本文を丸ごと置き換える。先に `gh pr view <PR の URL> --json body` で今の本文を読み、リンクを足した全文を渡す。
+- 本文は次の形で渡す。二重引用符で渡すと、バッククォートや `$` が展開されて壊れる。
+
+  ```sh
+  gh pr edit <PR の URL> --body-file - <<'EOF'
+  リンクを足した本文の全文
+  EOF
+  ```
 - `gh` は利用者に確認が出るが、そのまま実行してよい。
 
 ## 利用者への報告
