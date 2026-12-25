@@ -4,7 +4,7 @@ paths: ["backend/src/infra/**/*.ts", "backend/src/app/**/*.ts"]
 
 # TS Infra
 
-バックエンドの層と依存の向き、Repository と外部境界の置き場所、外に触れるときの約束、配線(DI)と、`backend/src/infra` の書き方。エラーの包み方は [error-handling](error-handling.md)、名前・文字列・値オブジェクトの扱いは [ts-domain](ts-domain.md) に従う。
+バックエンドの層と依存の向き、Repository と外部境界の置き場所、配線(DI)と、`backend/src/infra` の書き方。外に触れるとき(プロセス・git と gh・fs・OS・ガード)は [backend-external](backend-external.md)、エラーの包み方は [error-handling](error-handling.md)、名前・文字列・値オブジェクトの扱いは [ts-domain](ts-domain.md) に従う。
 
 ## Rule
 
@@ -36,7 +36,7 @@ rpc(画面との契約の型)← main と frontend が参照する
 ### 配置と OS の分け方
 
 - infra のコードは `backend/src/infra/<pkg>/<file>.ts`。テストは隣の `<file>.test.ts`。窓口のファイルと import の書き方は [ts-domain](ts-domain.md) の「配置」と同じ。
-- OS(macOS と Windows)によって変わる部分(パス、プロセスの起動と停止、ログインシェル)は infra の内側にまとめ、1 つのファイルの中で `process.platform === "win32"` で分ける。外に見える関数と型は OS で変えない。`process.platform` で分けるのは infra の中だけ(main・app・domain では分けない)。ガードのパスの書き方は、OS ではなく worktree のパスの形で `domain/guard` が選ぶ。
+- `process.platform` で分けるのは infra の中だけ(main・app・domain では分けない)。
 - OS を絞るテストは `test.skipIf(process.platform !== "win32")` / `test.skipIf(process.platform === "win32")` で絞る。CI は macOS と Windows の両方で流れる。
 
 ### Repository と外部境界
@@ -68,14 +68,6 @@ rpc(画面との契約の型)← main と frontend が参照する
 - ディレクトリの操作(存在確認・削除)は app で直接行わず(app は `node:` を使えない)、`Dirs` を通す。
 - 不在は `NotFoundError` で投げる([error-handling](error-handling.md))。
 
-### 外に触れるときの約束
-
-- `~/.claude/` 以下には書き込まない。同梱プラグインは Agent SDK の `plugins` オプションで、アプリが起動したセッションにだけ渡す(`infra/agent/claude/options.ts`)。エージェントには許可モードを渡さない(`StartOptions.permissionMode` は空。オーケストレーターだけ `default`)。
-- アプリの状態は `infra/config` の `appSupportDir()`(macOS は `~/Library/Application Support/dev.kukv.tsumugi/`、Windows は `%AppData%\dev.kukv.tsumugi\`)に置く。リポの中にアプリ用のファイルを書かない。
-- リポジトリの本体の checkout は編集しない。読み取り(origin の URL、デフォルトブランチ、ブランチの一覧など)のほかに使うのは `git -C <本体> fetch`、`worktree add` / `worktree remove`、`branch -D` と、タスクを閉じるときに worktree のディレクトリがすでに無い場合だけの `worktree prune`(`.git/worktrees` の登録だけを消し、本体のファイルとブランチには触れない。同じリポの、ほかの消えた worktree の登録も一緒に消える)。
-- エージェントの worktree からは、差分と件名の読み取りのほかに、`ws_branch` が呼ばれたときの `switch -c <ブランチ>`(未コミットの変更は残る。保存に失敗したら、コミットとファイルを動かさずに取り消す)と、`ws_spawn` でエージェントに渡すときの `switch -c <ブランチ>`(使い回したチェックアウトで保存に失敗したら、`switch --detach origin/<base>` で元の形に戻す)と、「PR を作る」が押されたときだけ `push --no-follow-tags -u origin <ブランチ>` を流す(ブランチだけを送り、force しない)。worktree は本体と `.git/config` を共有するので、本体の `.git/config` にブランチの追跡先が書かれる。未コミットの変更は `git --no-optional-locks status` で調べる(くり返し調べるので、ロックを取るとエージェントの `git add` や `git commit` が失敗する)。
-- GitHub に書き込むのは、「PR を作る」が押されたときの push と `gh pr create` だけ。ほかの gh の呼び出し(`gh repo view` / `gh pr list` / `gh auth status`)は読み取るだけ。
-
 ### 配線(DI)
 
 - 配線は `main/compose.ts` の `compose` の手書きのコンストラクタ注入だけで行う(`new Service({ ... })` / `new Manager({ ... })` に Repository・infra の実装・Publisher を渡す)。DI コンテナやモジュールのトップレベルの共有の状態は使わない。
@@ -84,35 +76,11 @@ rpc(画面との契約の型)← main と frontend が参照する
 ### 非同期と `signal`
 
 - I/O を伴うメソッドは `Promise` を返し、最後の引数に `signal?: AbortSignal` を取る。受けた `signal` は、流すコマンドの `run` まで渡す。
-- 時間の上限は `infra/proc/proc.ts` の `withTimeout(signal, ms)`(`AbortSignal.any([signal, AbortSignal.timeout(ms)])`)で付ける。取り消しと時間切れを分けるところは、合わせた signal の `reason` を `proc` の `errorName` に渡し、`"TimeoutError"` かで見る。
-- `run` を呼ぶ側で共有する補助(`withTimeout`・`exit status N` の文を組む `exitStatus`・エラーの文を取り出す `message`・`errorName`)は `proc` に置く。各パッケージで同じものを書かない。
 - 呼ぶ側(app)との取り決め:
   - 取り消し(時間切れでないもの)は、包まずに `signal.reason` で投げる。
   - 例外: `git` の push は取り消しも時間切れも `ConflictError` に包み、`cause` に `reason` を持つ。`gh` の時間切れは「タイムアウト」を理由にした `ConflictError`。ログインシェル(shellenv)の時間切れは `timed out after Ns` の素の `Error`。
   - 内側で付けた上限の時間切れ(`git.fetch` の 60 秒など)は、包まずに `name` が `"TimeoutError"` の `reason` のまま出る。app は取り消しをエラーの `name` ではなく、自分が渡した外の `signal?.aborted` で見分ける。
-- `signal` を取るメソッドで fs に触れるところは `node:fs/promises` を使い、同期の `xxxSync` で木を歩かない(イベントループを止めないため。reposcan と workspacedir。Windows の `run` が PATH の項目を `statSync` で調べるのは除く)。filestore は `signal` を使わない(引数は `_signal`)。読み書きは `node:fs/promises` で、同期の fs を使うのは `signal` を取らない `open`(起動時に一度だけ `state.json` を読む)だけ。
 - 取り消しを伝えたくない呼び出しは、`signal` を渡さない。
-- 起動時に一度だけ呼ぶ `signal` を取らない関数(`config.appSupportDir`、`logfile.open` など)は同期のままにする(`node:fs` の `xxxSync` を使う)。
-
-### 外のコマンドは `run` だけ
-
-- `git`・`gh`・`ghq`・ログインシェルは `infra/proc/proc.ts` の `run(cmd, args, { cwd, env, stdin, signal })` だけで流す。`node:child_process` と `Bun.spawn` をほかで直に使わない。シェルを通さない(`run` は `spawn(cmd, args, { shell: false })`)。
-- `env` はこのプロセスの環境変数に重ねる(Windows では名前の大文字と小文字を区別せずに上書きする)。
-- `run` は終了コードが 0 でなくても投げずに `{ code, stdout, stderr }` を返す(シグナルで止まったときの `code` は -1)。`exit status N` を文に入れるところは、呼ぶ側が `code` から組む。起動できなかったときは `exec: "<cmd>": <理由>` の `Error`(元のエラーは `cause`)を投げる。
-- 取り消されると子を `SIGKILL` で止め(Windows は TerminateProcess)、子が終わってから `signal.reason` を投げる。止めるのは起動した子だけ(プロセスグループを止めるのは claude の起動)。
-- claude は `proc.ts` の `spawnGroup(cmd, args, { cwd, env, signal })` で起動する(`run` と `node:child_process` は使わない)。返す `GroupProcess` は Agent SDK の `SpawnedProcess` を満たす形で、`infra/agent/claude/process.ts` が stdout を差し替えて(`withStdout`)から `spawnClaudeCodeProcess` で返す。`env` は `run` と違い環境変数の全部(SDK の `SpawnOptions.env` をそのまま渡す)。
-  - POSIX は `detached` で起動して新しいプロセスグループの長にし、`kill(sig)` はグループ全体へ送る。claude が終わったあとは、残った子孫に SIGTERM → 1 秒 → SIGKILL を送り、それから `exit` を知らせる。
-  - Windows は Job Object を使わず、`kill` で `run("taskkill", ["/T", "/F", "/PID", pid])` を流して木ごと止める(`bun:ffi` を infra に入れないため。アプリが落ちたときと、claude が先に終わったときは孫が残りうる)。起動できるのは PATH の上の `claude.exe` だけ(`.cmd` は起動しない)。
-  - `killSync()` は `kill` と同じく子孫ごと止めるが、Windows でも `spawnSync` で taskkill を流し終えてから戻る(片づけが上限に当たったあとはすぐ終えるので、非同期の taskkill は流れ切らない)。POSIX はグループに SIGKILL を送る。
-  - `exit` のあと、子孫が出力を持ったままなら `waitDelay`(2 秒)で親の側のパイプを閉じる。取り消し(`signal`)はグループへの SIGTERM。
-- ガード(`infra/agent/claude/hook.ts` の PreToolUse フック)の matcher は `Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell|Monitor|Agent`。スキルの `!` のシェル(`PreSkillShellCommand`)にも、matcher を付けずに同じ `checkTool` を掛ける(道具の名前は `tool_name`、コマンドは `tool_input.command`。`tool_name` が `Bash` か `PowerShell` でなければ拒否する)。フックは確かめられなければ拒否する(fail closed。`onFailure: "block"`)。エージェントには `EnterWorktree` と `ExitWorktree` を `disallowedTools` で禁じ、`Agent` の `isolation: "worktree"` はガードが拒否する。
-- SDK は `allowedTools` / `disallowedTools` を `,` でつないで CLI に渡すので、道具の名前と型(`mcp__tsumugi__*` など)に `,` を入れない。
-- PATH を歩く `lookPath(cmd, env?)` は `proc.ts` から全 OS で公開する(claude の場所を探すのに使う)。POSIX は PATH の上の、ディレクトリでなく実行の権限が付いたファイルを探し、作業ディレクトリ・空の項目・相対の項目は見ない。見つからなければ `exec: "<cmd>": executable file not found in $PATH`。Windows は下の決まりのまま。
-- 子が終わっても孫(ssh など)が出力を持ったままのときは、2 秒で待つのをやめ、親の側のパイプを閉じて、それまでに読めた分を結果にする(成功として扱う。孫はそのあと書けば EPIPE で終わる)。決着したあと(取り消しのときも)はパイプを閉じ、出力を溜めない。
-- 子が終わったあと、この 2 秒を待っているあいだに取り消されたときは、出力が閉じるのと 2 秒が過ぎるのと、どちらが先かで決まる。出力が先に閉じれば `signal.reason` で投げ、2 秒が先なら結果を返す(resolve しうる)。
-- Windows で起動できるのは PATH の上の `.exe` だけ。`.cmd` / `.bat` は起動しない(claude も `claude.exe` だけで、`claude.cmd` には対応しない)。作業ディレクトリは探さない(利用者のリポの中の `gh.exe` などを起動しないため)。`run` が自分で PATH(`env` で渡したものがあればそれ)を歩いて絶対パスにしてから起動し、PATH の相対のディレクトリは見ない。`cmd` に区切り(`\` `/` `:`)があれば探さずにそのまま使う。調べられない項目(ファイルを指す、権限が無いなど、`stat` が投げるもの)は飛ばして次を見る。見つからなければ `exec: "<cmd>": executable file not found in %PATH%` を投げる。macOS の `run` は `spawn` の探し方のまま。
-- 標準出力と標準エラーは UTF-8 として読む。
-- テストで外のコマンドを差し替えるところ(`gh`)は、実行の関数をコンストラクタで受ける。git は一時ディレクトリに本物のリポを作って確かめる。
 
 ### エラーの包み方
 
@@ -142,13 +110,12 @@ rpc(画面との契約の型)← main と frontend が参照する
 - 一時ディレクトリは `mkdtempSync(path.join(tmpdir(), "tsumugi-<pkg>-"))` で作り、`afterEach` か `finally` で消す。環境変数を変えるテストは、最初に変える前の値を覚えて `afterEach` で戻す(無かったものは `delete` する)。
 - 環境や OS によってテストを飛ばすときは、ファイルを読み込むときに試して(シンボリックリンクを作れるか、読めないディレクトリを作れるかなど)、`test.skipIf(...)` で飛ばす。テストの中で `return` して抜けない(通ったように見えるため)。試しに作ったものは、作るのに失敗したときも投げずに消す。
 - 外のコマンドを使うテストで、Mac でも Windows でも流したいものは、`process.execPath`(テストを流している bun)に `-e` で JS を渡す。`sh` と `cmd.exe` を使わない。
+- テストで外のコマンドを差し替えるところ(`gh`)は、実行の関数をコンストラクタで受ける。git は一時ディレクトリに本物のリポを作って確かめる。
 
 ## Why
 
 - 関心の分離: ビジネスロジックは domain、手順は app、I/O は infra、画面との境界の都合は main に置くと、どこを読めば何が分かるかが一定になる。
 - 逆向きの依存を許すと、テストで差し替えられなくなり、層の独立性が崩れる。interface を使う側(app)に置くのはそのため。app が infra や node に依存すると、テストで差し替えられなくなる。infra が app の値に依存すると、層の向きが崩れる。
-- コマンドの起動を `run` 1 か所に集めると、シェルを通さないこと、取り消しが子に伝わること、Windows の環境変数と `.exe` の探し方が、すべての呼び出しで同じになる。パスに空白・日本語・`'` があっても壊れない。
-- 取り消しで子を止めずに Promise だけを終わらせると、git や gh が裏で動き続け、リポのロックを持ったまま残る。
 - 書き手が 1 プロセスだけなので、読み書きを直列にし rename で置き換えれば、トランザクションの仕組みを持たなくても途中の状態は残らない。
 
 ## How to apply

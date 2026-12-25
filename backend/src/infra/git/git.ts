@@ -143,6 +143,7 @@ export class Git implements apptask.Git, appoutcome.Git {
   }
 
   // pruneWorktrees はディレクトリが無くなった worktree の登録を消す。.git/worktrees の登録だけを変え、本体のファイルとブランチには触れない。
+  // 同じリポの、ほかの消えた worktree の登録も一緒に消える。
   async pruneWorktrees(repoDir: fspath.Abs, signal?: AbortSignal): Promise<void> {
     await run(["-C", repoDir.toString(), "worktree", "prune"], signal);
   }

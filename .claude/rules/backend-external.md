@@ -1,0 +1,73 @@
+---
+paths:
+  - "backend/src/infra/**/*.ts"
+  - "backend/scripts/**"
+---
+
+# 外に触れるとき
+
+## Rule
+
+### 書いてよい場所
+
+- `~/.claude/` の下に書かない。同梱のプラグインは、アプリが起こしたセッションにだけ Agent SDK の `plugins` で渡す。
+- エージェントには許可のモードを渡さない(オーケストレーターだけ `default`)。
+- アプリの状態は `infra/config` の `appSupportDir()` の下だけに置く。リポジトリの中にアプリのファイルを書かない。
+
+### git と gh
+
+- 本体の checkout を書き換えない。読むほかにしてよいのは `fetch`・`worktree add`/`worktree remove`・`branch -D` と、worktree のフォルダがもう無いときだけの `worktree prune`。
+- エージェントの worktree では、読むほかに、`ws_branch`/`ws_spawn` の `switch -c`(保存に失敗したら戻す)と、「PR を作る」のときだけの `push --no-follow-tags -u origin <branch>`。force は使わない。
+- 未コミットの変更は `git --no-optional-locks status` で見る。
+- GitHub に書くのは、その push と `gh pr create` だけ。ほかの `gh` は読むだけ。
+
+### 外のコマンド
+
+- 外のコマンドは `infra/proc/proc.ts` の `run` だけで流し、シェルを通さない(`shell: false`)。
+- `env` はこのプロセスの環境変数に重ねる(Windows は名前の大文字と小文字を区別しない)。
+- `run` は 0 以外の終了で投げず、`code` を返す。
+- 上限は `withTimeout(signal, ms)` で付ける。`run` を呼ぶ側の共通の助けは `proc` に置き、パッケージごとに写さない。
+- 取り消されたら子を止め(`SIGKILL`、Windows は TerminateProcess)、子が終わってから `signal.reason` を投げる。
+- claude は `spawnGroup` で起こし、子孫ごと止める(POSIX はプロセスグループ、Windows は `taskkill /T /F`)。Job Object と `bun:ffi` は使わない。`killSync` は Windows でも taskkill が終わるまで待つ。
+- 孫が出力のパイプを持ったままなら、上限つきで待つのをやめ、読めた分を結果にする。
+- 実行ファイルを探すとき(`lookPath`)、作業ディレクトリと、PATH の空や相対の項目を見ない。Windows は `.exe` だけを起こし、`.cmd`/`.bat` は起こさない(claude も `claude.exe` だけ)。`cmd` が区切りを含めば、探さずにそのまま使う。
+- 標準出力と標準エラーは UTF-8 で読む。
+
+### ガード
+
+- PreToolUse のフックの matcher は `Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell|Monitor|Agent`。
+- スキルの `!` のシェル(`PreSkillShellCommand`)にも同じ `checkTool` を掛け、`tool_name` が `Bash`・`PowerShell` でなければ拒否する。
+- フックは確かめられなければ拒否する(fail closed。`onFailure: "block"`)。
+- エージェントには `EnterWorktree`/`ExitWorktree` を `disallowedTools` で禁じる。`Agent` の `isolation: "worktree"` は拒否する。
+- 道具の名前と種類に `,` を入れない(SDK が `,` でつないで CLI に渡す)。
+- パスはリンクをたどった本当のパスで判断する(Windows の junction もリンクとみなす)。リンクの先を読めないときと、たどるリンクが多すぎるときは拒否する。
+- パスの書き方は、OS ではなく worktree のパスの形で `domain/guard` が選ぶ。
+
+### リンク・OS・fs
+
+- フォルダを消すとき、リンク(junction も)はリンクそのものを消し、行き先をたどらない。
+- OS で変わるところは infra の中で、同じファイルの `process.platform === "win32"` で分ける。外に出す関数と型は OS で変えない。
+- `signal` を受けるメソッドの fs は `node:fs/promises` を使い、同期の `xxxSync` で木を歩かない。起動のときに一度だけ呼ぶ関数は同期でよい。
+- 壊れた保存データのエラーは [error-handling](error-handling.md) に従う。
+
+## Why
+
+- 利用者の `~/.claude/` や本体の checkout を書き換えると、アプリの外の作業を壊す。
+- 起動を `run` に集めれば、シェルを通さないこと、取り消しが子に届くこと、Windows の探し方が、どの呼び出しでもそろう。パスに空白・日本語・`'` があっても壊れない。
+- 取り消しで子を止めずに Promise だけを終えると、git や gh が裏で動き続け、リポのロックを持ったまま残る。
+- 作業ディレクトリを探すと、利用者のリポに置かれた `gh.exe` などを起こしてしまう。
+- `status` がロックを取ると、くり返し見るあいだにエージェントの `git add` や `git commit` が失敗する。
+- ガードは安全の境目なので、一覧の漏れも、フックの失敗で道具が動くことも穴になる。リンクをたどらずに判断すると、リンク越しに worktree の外へ書ける。
+- `signal` を受けるメソッドで同期の fs を使うと、イベントループが止まる。
+
+## How to apply
+
+- [ ] 新しいコマンドは `run` で流し、`signal` を渡し、上限を `withTimeout` で付けたか
+- [ ] git の新しい操作が、本体と worktree で許した操作の中にあるか。GitHub に書く操作を足していないか
+- [ ] 道具を通す・止める決まりを変えたとき、matcher と `PreSkillShellCommand` の両方を見たか
+- [ ] OS で分けるところを infra の外に出していないか
+
+## 関連
+
+- [error-handling](error-handling.md) / [testing](testing.md) / [ts-infra](ts-infra.md)
+- [docs/design.md](../../docs/design.md)
