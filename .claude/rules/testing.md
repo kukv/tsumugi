@@ -31,7 +31,7 @@ tsumugi のテスト方針。**意味のあるテストだけを書く**。テ�
 
 ### バックエンド(`backend/`)
 
-- `bun:test` で書き、`mise run test`(`hutch test`)で流す。テストはファイルの隣に `*.test.ts` で置く。層ごとの書き方は [ts-domain](ts-domain.md) の「テスト」と、この下の「層ごとのテスト(仮)」に置く。
+- `bun:test` で書き、`mise run test`(`hutch test`)で流す。テストはファイルの隣に `*.test.ts` で置く。層ごとの書き方は、この下の「層ごとのテスト(仮)」に置く。
 - エラーは `instanceof` と `message` で確かめる(`rejects.toBeInstanceOf(ConflictError)`)。
 - ファイルを書くテストは一時ディレクトリ(`mkdtempSync(path.join(tmpdir(), "tsumugi-<pkg>-"))`)の下だけを使う。`~/.claude/`、アプリの状態の置き場所(`~/Library/Application Support/dev.kukv.tsumugi/`、`%AppData%\dev.kukv.tsumugi\`)、dotfiles、利用者のワークスペースの置き場所、利用者のリポジトリの本体の checkout に触れない。
 - domain: 外部依存なしの単体テスト。
@@ -73,15 +73,21 @@ tsumugi のテスト方針。**意味のあるテストだけを書く**。テ�
 ## 関連
 
 - 実装計画: [docs/superpowers/plans/2026-12-20-solo-mvp.md](../../docs/superpowers/plans/2026-12-20-solo-mvp.md)
-- rule: [ts-domain](ts-domain.md) / [backend-architecture](backend-architecture.md) / [error-handling](error-handling.md) / [web-architecture](web-architecture.md) / [web-ui](web-ui.md)
+- rule: [backend-domain](backend-domain.md) / [backend-architecture](backend-architecture.md) / [error-handling](error-handling.md) / [web-architecture](web-architecture.md) / [web-ui](web-ui.md)
 
 ## 層ごとのテスト(仮)
 
 消した層の決まりの「テスト」の節を、そのまま置いておく。
 
+### domain
+
+- テストは今のファイルの形に合わせる: `describe("TestXxx", ...)` の中に、場合ごとの `test(...)` を並べる(表の行に名前が無ければ入力の値を `quote` したものを `test` の名前にする)。
+- エラーを投げるテストは、少なくとも 1 つは `message` まで比べる。
+- パッケージの中のテストで共有する補助は、`<pkg>/helpers.test.ts` に置く(`task/helpers.test.ts`)。テストは置かない。`.test.ts` にするのは、本体とみなされて境界テストにかからないようにするため(`fspathtest` のように domain の外を import する)。
+
 ### infra
 
-- テストの形は [ts-domain](ts-domain.md) の「テスト」と同じ。
+- テストの形は、上の「domain」と同じ。
 - 一時ディレクトリは `mkdtempSync(path.join(tmpdir(), "tsumugi-<pkg>-"))` で作り、`afterEach` か `finally` で消す。環境変数を変えるテストは、最初に変える前の値を覚えて `afterEach` で戻す(無かったものは `delete` する)。
 - 環境や OS によってテストを飛ばすときは、ファイルを読み込むときに試して(シンボリックリンクを作れるか、読めないディレクトリを作れるかなど)、`test.skipIf(...)` で飛ばす。テストの中で `return` して抜けない(通ったように見えるため)。試しに作ったものは、作るのに失敗したときも投げずに消す。
 - 外のコマンドを使うテストで、Mac でも Windows でも流したいものは、`process.execPath`(テストを流している bun)に `-e` で JS を渡す。`sh` と `cmd.exe` を使わない。
@@ -89,7 +95,7 @@ tsumugi のテスト方針。**意味のあるテストだけを書く**。テ�
 
 ### app
 
-- テストの形は [ts-domain](ts-domain.md) の「テスト」と同じ。投げたものが境界の型のフェイクが返したものなら `rejects.toBe(X)`、domain の種類なら `rejects.toBeInstanceOf(ConflictError)` で確かめる。
+- テストの形は、上の「domain」と同じ。投げたものが境界の型のフェイクが返したものなら `rejects.toBe(X)`、domain の種類なら `rejects.toBeInstanceOf(ConflictError)` で確かめる。
 - 投げっぱなしの仕事が終わるのを待つときは、`Recorder.waitFor(pred, timeoutMs)` で、終わりを表すイベントが届くまで待つ。`waitFor` はもう届いたイベントからも探し、上限までに来なければ、届いたイベントの種類を添えて投げる。固定の `sleep` で待たない。
 - 「呼び出しが増えない」ことを確かめるために `setImmediate` を 1 回待って流し切る(`apptest/settle.ts` の `settle`)のは、フェイクがマイクロタスクだけで決まるときに限る。タイマーや I/O を使うフェイクでは流し切れないので、`waitFor` で待つ。
 - 順番の決まりを確かめるテストは、仕事の中で `await` を挟み、`await` せずに並べて呼ぶ(実際に割り込みうる形で確かめる)。
@@ -97,7 +103,7 @@ tsumugi のテスト方針。**意味のあるテストだけを書く**。テ�
 
 ### main
 
-- テストの形は [ts-domain](ts-domain.md) の「テスト」と同じ。受け手、組み立て、終わり方、ログのテストは、今のファイルに合わせて `describe` の名前を `Test` で始めない。
+- テストの形は、上の「domain」と同じ。受け手、組み立て、終わり方、ログのテストは、今のファイルに合わせて `describe` の名前を `Test` で始めない。
 - 型で満たすことの確かめは、実装の `implements` か、すでにあるテストの型の注記に置き、`compose.ts` には重ねない(`session.Manager` は `app/session/manager.test.ts`、`task.Service` は `app/task/service.test.ts`、`Notifier`・`DockBadge`・`Publisher` は `implements`)。
 
 ### 層の検査の補助

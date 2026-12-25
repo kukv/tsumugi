@@ -50,9 +50,9 @@ rpc(画面との契約の型)← main と frontend が読む
 - サービスはクラスにし、コンストラクタは `readonly` のフィールドの `Deps` を 1 つ受ける。
 - domain の種類でない目印のエラー(`QueuedError`)は `app/<ctx>/errors.ts` に `Error` の子で置く。境界の型が投げたものは包まずに投げ直し、包んでよい例外は [error-handling](error-handling.md) の「包み直し」に従う。
 - `stopAll` のあとの `ensureStarted` は `ConflictError` で断る。終える途中に届いた道具の呼び出しで claude を起こさない。
-- app と domain の公開 API の引数と戻り値は値オブジェクトと集約で、素の `string`/`number` にしない。
+- app と domain の公開 API の引数と戻り値は値オブジェクトと集約で、素の `string`/`number` にしない。例外は [backend-domain](backend-domain.md) の「値オブジェクト」。
 - 区分は述語で見分け、モジュールの外(Service・main・infra も)で定数と `===` で比べない。
-- 文字列は JS の `trim`/`toLowerCase`/`sort` でなく `domain/strings.ts`、エラーの文の引用は `quote`。細部は [ts-domain](ts-domain.md)。
+- 文字列は JS の `trim`/`toLowerCase`/`sort` でなく `domain/strings.ts`(ASCII だけの所は JS でよい)、エラーの文の引用は `quote`。細部は [backend-domain](backend-domain.md)。
 - `Maybe` の形の型は 1 つだけ。一部が無いこともある複数の値は、名前つきの `type` と `Maybe<T>` で返す。
 
 ### 非同期と `signal`
@@ -117,5 +117,5 @@ rpc(画面との契約の型)← main と frontend が読む
 
 ## 関連
 
-- [error-handling](error-handling.md) / [backend-external](backend-external.md) / [ts-domain](ts-domain.md) / [rpc-api](rpc-api.md) / [testing](testing.md) / [web-architecture](web-architecture.md)
+- [error-handling](error-handling.md) / [backend-external](backend-external.md) / [backend-domain](backend-domain.md) / [rpc-api](rpc-api.md) / [testing](testing.md) / [web-architecture](web-architecture.md)
 - [docs/design.md](../../docs/design.md)
