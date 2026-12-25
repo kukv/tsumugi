@@ -226,6 +226,7 @@ export class Process implements SessionProcess {
   // setPlanUsage は以後の planUsage が返す値を決める(既定は ok が false)。
   setPlanUsage(v: Maybe<usage.Plan>): void {
     this.plan = v;
+    this.watch.notify();
   }
 
   async planUsage(): Promise<Maybe<usage.Plan>> {
@@ -235,6 +236,7 @@ export class Process implements SessionProcess {
   // setContextUsage は以後の contextUsage が返す値を決める(既定は ok が false)。
   setContextUsage(v: Maybe<usage.Context>): void {
     this.context = v;
+    this.watch.notify();
   }
 
   async contextUsage(): Promise<Maybe<usage.Context>> {

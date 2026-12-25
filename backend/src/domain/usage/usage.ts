@@ -29,6 +29,11 @@ export class Plan {
     this.weekly = init.weekly ?? { ok: false };
     this.takenAt = init.takenAt;
   }
+
+  // o より後に取った値かを返す。
+  isNewerThan(o: Plan): boolean {
+    return this.takenAt.getTime() > o.takenAt.getTime();
+  }
 }
 
 // Context はセッションのコンテキストの使用率。上限は自動圧縮の枠。

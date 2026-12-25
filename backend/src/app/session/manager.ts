@@ -305,7 +305,8 @@ export class Manager {
     return command.usable(command.prefer(own, last));
   }
 
-  // planUsage はプランの使用率を返す。動いているプロセスに登録順に 1 つずつ問い合わせ、最初に取れた値を覚えて返す。
+  // planUsage はプランの使用率を返す。動いているプロセスに登録順に 1 つずつ問い合わせ、最初に取れた値を返す。
+  // 覚えるのは、覚えている値より新しく取った値だけ(並べて呼んだとき、遅れて返った古い値で上書きしない)。
   // どれも取れなければ(動いているものが無い・全部が断った)、最後に取れた値を返す。一度も取れていなければ ok が false。
   // 問い合わせは mu の外で待つ(ターンの途中の記録の保存と取り合わないように)。
   async planUsage(signal?: AbortSignal): Promise<Maybe<usage.Plan>> {
@@ -315,7 +316,7 @@ export class Manager {
       if (p === undefined) continue;
       const got = await p.planUsage();
       if (!got.ok) continue;
-      this.lastPlan = got;
+      if (!this.lastPlan.ok || got.value.isNewerThan(this.lastPlan.value)) this.lastPlan = got;
       return got;
     }
     return this.lastPlan;

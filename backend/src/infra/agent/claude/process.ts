@@ -20,6 +20,24 @@ import type * as usage from "../../../domain/usage/usage";
 import { message } from "../../proc/proc";
 import { commandsOf, contextOf, eventsOf, permissionExpired, permissionRequest, planOf } from "./protocol";
 
+// 使用率の問い合わせに CLI が答えるのを待つ上限。答えなければ取れなかったことにする
+// (Manager は動いているプロセスに順に問い合わせるので、1 つが答えないと全体が止まる)。
+const usageTimeoutMs = 5000;
+
+// withTimeout は p が ms 以内に決まらなければ fallback を返す。p が投げたときも fallback を返す。
+async function withTimeout<T>(p: Promise<T>, ms: number, fallback: T): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([p, new Promise<T>((r) => {
+      timer = setTimeout(() => r(fallback), ms);
+    })]);
+  } catch {
+    return fallback;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 // 終了時のエラーに添える stderr の末尾の大きさ。
 const stderrTail = 8 << 10;
 
@@ -158,23 +176,20 @@ export class ClaudeProcess implements Process {
   }
 
   // planUsage は SDK の試験的な API で問い合わせる。形が変わりうるので、投げたときも ok を false にして返す。
-  // 手元の記録を読む分(behaviors)は使わないので飛ばす。
-  async planUsage(): Promise<Maybe<usage.Plan>> {
+  // usageTimeoutMs のうちに答えが無いときも ok が false。手元の記録を読む分(behaviors)は使わないので飛ばす。
+  planUsage(): Promise<Maybe<usage.Plan>> {
     const takenAt = new Date();
-    try {
-      return planOf(await this.#query.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({ skipBehaviors: true }), takenAt);
-    } catch {
-      return { ok: false };
-    }
+    const asked = this.#query
+      .usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({ skipBehaviors: true })
+      .then((res) => planOf(res, takenAt));
+    return withTimeout<Maybe<usage.Plan>>(asked, usageTimeoutMs, { ok: false });
   }
 
-  // contextUsage は内訳を数える API の呼び出しを省いた summary で問い合わせる。投げたときは ok を false にして返す。
-  async contextUsage(): Promise<Maybe<usage.Context>> {
-    try {
-      return contextOf(await this.#query.getContextUsage({ detail: "summary" }));
-    } catch {
-      return { ok: false };
-    }
+  // contextUsage は内訳を数える API の呼び出しを省いた summary で問い合わせる。
+  // 投げたときと、usageTimeoutMs のうちに答えが無いときは ok を false にして返す。
+  contextUsage(): Promise<Maybe<usage.Context>> {
+    const asked = this.#query.getContextUsage({ detail: "summary" }).then(contextOf);
+    return withTimeout<Maybe<usage.Context>>(asked, usageTimeoutMs, { ok: false });
   }
 
   async sendUser(text: string): Promise<void> {

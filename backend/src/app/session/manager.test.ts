@@ -915,3 +915,18 @@ describe("TestContextUsageUnknown", () => {
     expect(await e.m.contextUsage(e.id)).toEqual({ ok: false });
   });
 });
+
+describe("TestPlanUsageKeepsNewer", () => {
+  test("PlanUsageKeepsNewer", async () => {
+    const e = newEnv("");
+    await send(e, "hello");
+    const newer = new usage.Plan({ fiveHour: { ok: true, value: new usage.Window({ percent: 50 }) }, takenAt: new Date(now.getTime() + 1000) });
+    e.cli.last().setPlanUsage({ ok: true, value: newer });
+    await e.m.planUsage();
+    // 遅れて返った、前に取った値では上書きしない
+    e.cli.last().setPlanUsage({ ok: true, value: plan });
+    expect(await e.m.planUsage()).toEqual({ ok: true, value: plan });
+    await e.m.stop(e.id);
+    expect(await e.m.planUsage()).toEqual({ ok: true, value: newer });
+  });
+});

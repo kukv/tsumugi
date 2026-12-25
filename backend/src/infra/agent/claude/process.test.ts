@@ -650,3 +650,27 @@ describe("TestUsageFailsQuietly", () => {
     expect(await p.contextUsage()).toEqual({ ok: false });
   });
 });
+
+describe("TestContextUsageMissingTokens", () => {
+  test("ContextUsageMissingTokens", async () => {
+    // 割合はあってもトークン数か上限が読めなければ、0 を入れずに取れなかったことにする
+    const noTokens = { ...contextResponse(42, 84000, 200000), totalTokens: null };
+    const noMax = { ...contextResponse(42, 84000, 200000), rawMaxTokens: "200000" };
+    for (const response of [noTokens, noMax]) {
+      const { p, f } = await startFake({ controls: { get_context_usage: { response } } });
+      await started(f);
+      expect(await p.contextUsage()).toEqual({ ok: false });
+    }
+  });
+});
+
+describe("TestUsageTimesOut", () => {
+  test("UsageTimesOut", async () => {
+    // CLI が答えなければ、上限の時間のあとに取れなかったことにする(投げない)
+    const { p, f } = await startFake({ controls: { get_usage: { silent: true }, get_context_usage: { silent: true } } });
+    await started(f);
+    const [plan, ctx] = await Promise.all([p.planUsage(), p.contextUsage()]);
+    expect(plan).toEqual({ ok: false });
+    expect(ctx).toEqual({ ok: false });
+  }, 15_000);
+});

@@ -169,8 +169,9 @@ function windowOf(v: unknown): Maybe<usage.Window> {
   const o = asObject(v);
   const percent = num(o?.["utilization"]);
   if (o === undefined || percent === undefined) return { ok: false };
-  const at = new Date(str(o["resets_at"]));
-  const resetsAt: Maybe<Date> = str(o["resets_at"]) === "" || Number.isNaN(at.getTime()) ? { ok: false } : { ok: true, value: at };
+  const raw = str(o["resets_at"]);
+  const at = new Date(raw);
+  const resetsAt: Maybe<Date> = raw === "" || Number.isNaN(at.getTime()) ? { ok: false } : { ok: true, value: at };
   return { ok: true, value: new usage.Window({ percent, resetsAt }) };
 }
 
@@ -186,14 +187,13 @@ export function planOf(res: SDKControlGetUsageResponse, takenAt: Date): Maybe<us
   return { ok: true, value: new usage.Plan({ fiveHour, weekly, takenAt }) };
 }
 
-// contextOf は get_context_usage の返事からコンテキストの使用率を読む。割合が無ければ ok が false。
+// contextOf は get_context_usage の返事からコンテキストの使用率を読む。割合・トークン数・上限のどれかが無ければ ok が false。
 // 割合は 100 を超えることがある(切り詰めない)。上限は自動圧縮の枠(rawMaxTokens)。
 export function contextOf(res: SDKControlGetContextUsageResponse): Maybe<usage.Context> {
   const r = asObject(res);
   const percent = num(r?.["percentage"]);
-  if (r === undefined || percent === undefined) return { ok: false };
-  return {
-    ok: true,
-    value: new usage.Context({ percent, tokens: num(r["totalTokens"]) ?? 0, maxTokens: num(r["rawMaxTokens"]) ?? 0 }),
-  };
+  const tokens = num(r?.["totalTokens"]);
+  const maxTokens = num(r?.["rawMaxTokens"]);
+  if (percent === undefined || tokens === undefined || maxTokens === undefined) return { ok: false };
+  return { ok: true, value: new usage.Context({ percent, tokens, maxTokens }) };
 }
