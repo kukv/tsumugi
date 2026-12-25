@@ -140,7 +140,7 @@ describe("TestFindGitBash", () => {
         expect(err).toBeInstanceOf(ConflictError);
         expect((err as Error).message).toBe(
           conflict(
-            "Git Bash が見つからないため、エージェントを起動しません。Git for Windows を入れるか、環境変数 CLAUDE_CODE_GIT_BASH_PATH に bash.exe の場所を設定してください。",
+            "Git Bash が見つからないため、エージェントを起動しません。Git for Windows を入れるか、環境変数 CLAUDE_CODE_GIT_BASH_PATH に bash.exe の場所を設定して、tsumugi を起動し直してください。Scoop で入れた Git なら、場所は %USERPROFILE%\\scoop\\apps\\git\\current\\bin\\bash.exe です。",
           ),
         );
         return;

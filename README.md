@@ -8,6 +8,7 @@ macOS と Windows で動くデスクトップアプリ。
 - [Claude Code](https://code.claude.com/)(`claude`。2.1.295 以降)
 - git と、ログイン済みの GitHub CLI(`gh`)
 - Windows では [Git for Windows](https://gitforwindows.org/)(Git Bash を使う)と [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/)
+- Windows で Git を Scoop で入れたときは、環境変数 `CLAUDE_CODE_GIT_BASH_PATH` に `%USERPROFILE%\scoop\apps\git\current\bin\bash.exe` を設定する
 
 ## 入れ方
 
