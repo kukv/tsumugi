@@ -1,5 +1,6 @@
 // TS 版の入口。組み立てを compose に任せ、窓と RPC につなぐだけにする。
 import { BrowserView, BrowserWindow, type ElectrobunRPCSchema } from "electrobun/main";
+import * as config from "../infra/config/config";
 import { maxRequestTime, type TsumugiRPC } from "../rpc/schema";
 import { compose, realSystem } from "./compose";
 import { electrobunHost, exitWithError, quit, quitEvents } from "./electrobun";
@@ -15,7 +16,7 @@ try {
   const app = await compose(host, realSystem());
   // 受け手の型が BrowserView.defineRPC<TsumugiRPC> に合うことも、ここで型で確かめる
   const rpc = BrowserView.defineRPC<TsumugiRPC>({ maxRequestTime, handlers: { requests: app.handlers } });
-  const win = new BrowserWindow({ ...mainWindowOptions(), rpc });
+  const win = new BrowserWindow({ ...mainWindowOptions(config.isWindows()), rpc });
   // rpc.send は名前ごとの条件型で、総称の Send からは絞れない。名前と中身の組は Send の型で確かめてあるので、広げて渡す
   const send = rpc.send as (name: string, payload: unknown) => void;
   host.attach(win, (name, payload) => send(name, payload));
