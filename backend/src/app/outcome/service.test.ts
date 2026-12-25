@@ -159,6 +159,16 @@ describe("TestRequestStopsWhenLookupFails", () => {
   });
 });
 
+// GitHub のリポジトリか分からないまま頼まない。
+describe("TestRequestStopsWhenRemoteFails", () => {
+  test("RequestStopsWhenRemoteFails", async () => {
+    const e = newEnv();
+    e.github.remoteErr = new Error("gh がありません");
+    await expect(e.svc.requestPullRequest(e.agent.id)).rejects.toBe(e.github.remoteErr);
+    expect(e.sessions.delivered).toEqual([]);
+  });
+});
+
 describe("TestRequestRefusesNotHosted", () => {
   test("RequestRefusesNotHosted", async () => {
     const e = newEnv();
