@@ -537,3 +537,116 @@ describe("TestProcessExitEndsLeftoverChildren", () => {
     await waitPid(path.join(dir, "child.pid"));
   }, 15_000);
 });
+
+// --- 使用率 ---
+
+// get_usage の返事。rate_limits のほかは使わないので、型を満たす最小の値にする。
+function usageResponse(rest: Record<string, unknown>): Record<string, unknown> {
+  return {
+    session: {
+      total_cost_usd: 0,
+      total_api_duration_ms: 0,
+      total_duration_ms: 0,
+      total_lines_added: 0,
+      total_lines_removed: 0,
+      model_usage: {},
+    },
+    subscription_type: null,
+    behaviors: null,
+    ...rest,
+  };
+}
+
+// get_context_usage の返事。使う項目のほかは空にする。
+function contextResponse(percentage: number, totalTokens: number, rawMaxTokens: number): Record<string, unknown> {
+  return {
+    categories: [],
+    totalTokens,
+    maxTokens: rawMaxTokens,
+    rawMaxTokens,
+    percentage,
+    gridRows: [],
+    model: "claude-opus-5-5",
+    memoryFiles: [],
+    mcpTools: [],
+    agents: [],
+    isAutoCompactEnabled: true,
+    apiUsage: null,
+  };
+}
+
+describe("TestPlanUsageReadsWindows", () => {
+  test("PlanUsageReadsWindows", async () => {
+    const response = usageResponse({
+      rate_limits_available: true,
+      rate_limits: {
+        five_hour: { utilization: 42, resets_at: "2026-12-26T09:00:00Z" },
+        seven_day: { utilization: 63, resets_at: null },
+      },
+    });
+    const { p, f } = await startFake({ controls: { get_usage: { response } } });
+    const fp = await started(f);
+    const before = Date.now();
+    const got = await p.planUsage();
+    expect(got.ok).toBe(true);
+    if (!got.ok) return;
+    const plan = got.value;
+    expect(plan.takenAt.getTime()).toBeGreaterThanOrEqual(before);
+    expect(plan.fiveHour.ok && plan.fiveHour.value.percent).toBe(42);
+    expect(plan.fiveHour.ok && plan.fiveHour.value.resetsAt).toEqual({ ok: true, value: new Date("2026-12-26T09:00:00Z") });
+    expect(plan.weekly.ok && plan.weekly.value.percent).toBe(63);
+    expect(plan.weekly.ok && plan.weekly.value.resetsAt.ok).toBe(false);
+    // 手元の記録を読む分は飛ばしてもらう
+    const req = await fp.waitLine((l) => l["type"] === "control_request" && (l["request"] as { subtype?: unknown })["subtype"] === "get_usage");
+    expect((req["request"] as { skip_behaviors?: unknown })["skip_behaviors"]).toBe(true);
+  });
+});
+
+describe("TestPlanUsageUnavailable", () => {
+  test("PlanUsageUnavailable", async () => {
+    const response = usageResponse({ rate_limits_available: false, rate_limits: null });
+    const { p, f } = await startFake({ controls: { get_usage: { response } } });
+    await started(f);
+    expect(await p.planUsage()).toEqual({ ok: false });
+  });
+});
+
+describe("TestContextUsageReadsPercentage", () => {
+  test("ContextUsageReadsPercentage", async () => {
+    const response = contextResponse(42, 84000, 200000);
+    const { p, f } = await startFake({ controls: { get_context_usage: { response } } });
+    const fp = await started(f);
+    const got = await p.contextUsage();
+    expect(got.ok).toBe(true);
+    if (!got.ok) return;
+    expect(got.value.percent).toBe(42);
+    expect(got.value.tokens).toBe(84000);
+    expect(got.value.maxTokens).toBe(200000);
+    // 内訳を数える API の呼び出しを省いてもらう
+    const req = await fp.waitLine(
+      (l) => l["type"] === "control_request" && (l["request"] as { subtype?: unknown })["subtype"] === "get_context_usage",
+    );
+    expect((req["request"] as { detail?: unknown })["detail"]).toBe("summary");
+  });
+});
+
+describe("TestContextUsageOverLimit", () => {
+  test("ContextUsageOverLimit", async () => {
+    const response = contextResponse(112, 224000, 200000);
+    const { p, f } = await startFake({ controls: { get_context_usage: { response } } });
+    await started(f);
+    const got = await p.contextUsage();
+    expect(got.ok && got.value.percent).toBe(112);
+  });
+});
+
+describe("TestUsageFailsQuietly", () => {
+  test("UsageFailsQuietly", async () => {
+    const { p, f } = await startFake({
+      controls: { get_usage: { error: "使えません" }, get_context_usage: { error: "使えません" } },
+    });
+    await started(f);
+    expect(await p.planUsage()).toEqual({ ok: false });
+    expect(await p.contextUsage()).toEqual({ ok: false });
+  });
+});

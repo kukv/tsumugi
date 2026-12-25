@@ -45,6 +45,9 @@ export type FakeOptions = {
   readonly eofExitCode?: number;
   // kill を受けたときに、シグナルで終わらず、受けて自分でこのコードで終わる(SIGTERM を受けて 143 で終わる CLI)。
   readonly exitCodeOnKill?: number;
+  // SDK からの制御要求(get_usage など)の subtype ごとの返事。response なら成功、error なら失敗で答える。
+  // 無い subtype には成功だけを返す。
+  readonly controls?: Readonly<Record<string, { readonly response: Obj } | { readonly error: string }>>;
 };
 
 // FakeProcess は SDK の SpawnedProcess を満たす偽のプロセス。
@@ -215,6 +218,12 @@ export class FakeProcess {
           }
           return;
         }
+        const answer = this.#opts.controls?.[String(req["subtype"])];
+        if (answer !== undefined) {
+          if ("error" in answer) this.#respondError(id, answer.error);
+          else this.#respond(id, answer.response);
+          return;
+        }
         // interrupt などは成功だけを返す
         this.#respond(id, {});
         return;
@@ -239,6 +248,10 @@ export class FakeProcess {
 
   #respond(requestId: string, response: Obj): void {
     this.write({ type: "control_response", response: { subtype: "success", request_id: requestId, response } });
+  }
+
+  #respondError(requestId: string, error: string): void {
+    this.write({ type: "control_response", response: { subtype: "error", request_id: requestId, error } });
   }
 
   // 録画の 1 ターンを流す。can_use_tool の要求を流したら、SDK の返事が来るまで先へ進まない。

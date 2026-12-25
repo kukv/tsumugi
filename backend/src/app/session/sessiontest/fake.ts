@@ -8,6 +8,7 @@ import { NotFoundError } from "../../../domain/errors";
 import type { Maybe } from "../../../domain/maybe";
 import type * as task from "../../../domain/task/task";
 import type * as timeline from "../../../domain/timeline/timeline";
+import type * as usage from "../../../domain/usage/usage";
 import type { Adapter as SessionAdapter, Process as SessionProcess, StartOptions } from "../cli";
 import type {
   AgentStore as SessionAgentStore,
@@ -168,6 +169,8 @@ export class Process implements SessionProcess {
   private stopGate: Promise<void> | undefined;
   private killCount = 0;
   private killErr: unknown;
+  private plan: Maybe<usage.Plan> = { ok: false };
+  private context: Maybe<usage.Context> = { ok: false };
 
   constructor(watch: Watch) {
     this.watch = watch;
@@ -218,6 +221,24 @@ export class Process implements SessionProcess {
     this.closed = true;
     this.commandList.resolve({ ok: false });
     this.wake?.();
+  }
+
+  // setPlanUsage は以後の planUsage が返す値を決める(既定は ok が false)。
+  setPlanUsage(v: Maybe<usage.Plan>): void {
+    this.plan = v;
+  }
+
+  async planUsage(): Promise<Maybe<usage.Plan>> {
+    return this.plan;
+  }
+
+  // setContextUsage は以後の contextUsage が返す値を決める(既定は ok が false)。
+  setContextUsage(v: Maybe<usage.Context>): void {
+    this.context = v;
+  }
+
+  async contextUsage(): Promise<Maybe<usage.Context>> {
+    return this.context;
   }
 
   // failSend は以後の sendUser を after 回だけ通し、そのあとは err を投げるようにする(何も送らない)。

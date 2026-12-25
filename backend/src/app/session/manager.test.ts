@@ -3,6 +3,7 @@ import * as agent from "../../domain/agent/agent";
 import { ConflictError, NotFoundError, ValidationError } from "../../domain/errors";
 import * as task from "../../domain/task/task";
 import * as timeline from "../../domain/timeline/timeline";
+import * as usage from "../../domain/usage/usage";
 import * as workspace from "../../domain/workspace/workspace";
 import * as fspathtest from "../../fspathtest/fspathtest";
 import { settle } from "../apptest/settle";
@@ -845,5 +846,72 @@ describe("stopAll のあとは起動しない", () => {
     expect(await late).toBeInstanceOf(ConflictError);
     expect(e.cli.starts()).toHaveLength(1);
     expect(e.cli.last().stops()).toBe(1);
+  });
+});
+
+// --- 使用率 ---
+
+const plan = new usage.Plan({
+  fiveHour: { ok: true, value: new usage.Window({ percent: 42 }) },
+  weekly: { ok: false },
+  takenAt: now,
+});
+
+describe("TestPlanUsageAsksRunningProcess", () => {
+  test("PlanUsageAsksRunningProcess", async () => {
+    const e = newEnv("");
+    await send(e, "hello");
+    e.cli.last().setPlanUsage({ ok: true, value: plan });
+    expect(await e.m.planUsage()).toEqual({ ok: true, value: plan });
+  });
+});
+
+describe("TestPlanUsageKeepsLastValue", () => {
+  test("PlanUsageKeepsLastValue", async () => {
+    const e = newEnv("");
+    await send(e, "hello");
+    e.cli.last().setPlanUsage({ ok: true, value: plan });
+    await e.m.planUsage();
+    await e.m.stop(e.id);
+    // 取った時刻も前の値のまま
+    const got = await e.m.planUsage();
+    expect(got).toEqual({ ok: true, value: plan });
+    expect(got.ok && got.value.takenAt).toEqual(now);
+  });
+
+  test("動いているプロセスが取れなくなっても前の値を返す", async () => {
+    const e = newEnv("");
+    await send(e, "hello");
+    e.cli.last().setPlanUsage({ ok: true, value: plan });
+    await e.m.planUsage();
+    e.cli.last().setPlanUsage({ ok: false });
+    expect(await e.m.planUsage()).toEqual({ ok: true, value: plan });
+  });
+});
+
+describe("TestPlanUsageNoneEver", () => {
+  test("PlanUsageNoneEver", async () => {
+    const e = newEnv("");
+    expect(await e.m.planUsage()).toEqual({ ok: false });
+  });
+});
+
+describe("TestContextUsageKeepsLastAfterStop", () => {
+  test("ContextUsageKeepsLastAfterStop", async () => {
+    const e = newEnv("");
+    await send(e, "hello");
+    const ctx = new usage.Context({ percent: 42, tokens: 84000, maxTokens: 200000 });
+    e.cli.last().setContextUsage({ ok: true, value: ctx });
+    expect(await e.m.contextUsage(e.id)).toEqual({ ok: true, value: ctx });
+    await e.m.stop(e.id);
+    const got = await e.m.contextUsage(e.id);
+    expect(got.ok && got.value.percent).toBe(42);
+  });
+});
+
+describe("TestContextUsageUnknown", () => {
+  test("ContextUsageUnknown", async () => {
+    const e = newEnv("");
+    expect(await e.m.contextUsage(e.id)).toEqual({ ok: false });
   });
 });

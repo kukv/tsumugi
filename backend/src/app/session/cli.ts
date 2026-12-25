@@ -5,6 +5,7 @@ import type * as command from "../../domain/command/command";
 import type * as fspath from "../../domain/fspath/fspath";
 import type { Maybe } from "../../domain/maybe";
 import type * as timeline from "../../domain/timeline/timeline";
+import type * as usage from "../../domain/usage/usage";
 
 // エージェントが触れてよい範囲。
 // guard.decide の Scope に、文字列にして渡す。役割は持たない。
@@ -73,6 +74,11 @@ export interface Process {
   events(): AsyncIterable<timeline.Event>;
   // commands は使えるコマンドの一覧が取れたら返す。取れないままプロセスが終わったら ok が false。
   commands(): Promise<Maybe<command.Command[]>>;
+  // planUsage はプランの使用率(5 時間と週の枠)を問い合わせる。上限が使えない契約(API キーなど)か、
+  // 取れなかった(CLI が断った・プロセスが終わった)ときは ok が false。投げない。
+  planUsage(): Promise<Maybe<usage.Plan>>;
+  // contextUsage はこのセッションのコンテキストの使用率を問い合わせる。取れなかったときは ok が false。投げない。
+  contextUsage(): Promise<Maybe<usage.Context>>;
   sendUser(text: string): Promise<void>;
   interrupt(): Promise<void>;
   respondPermission(requestID: string, allow: boolean, input: unknown, denyMessage: string): Promise<void>;

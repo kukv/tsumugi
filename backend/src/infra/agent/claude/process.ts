@@ -16,8 +16,9 @@ import type * as command from "../../../domain/command/command";
 import type { Maybe } from "../../../domain/maybe";
 import { trimSpace } from "../../../domain/strings";
 import * as timeline from "../../../domain/timeline/timeline";
+import type * as usage from "../../../domain/usage/usage";
 import { message } from "../../proc/proc";
-import { commandsOf, eventsOf, permissionExpired, permissionRequest } from "./protocol";
+import { commandsOf, contextOf, eventsOf, permissionExpired, permissionRequest, planOf } from "./protocol";
 
 // 終了時のエラーに添える stderr の末尾の大きさ。
 const stderrTail = 8 << 10;
@@ -154,6 +155,26 @@ export class ClaudeProcess implements Process {
 
   commands(): Promise<Maybe<command.Command[]>> {
     return this.#commands;
+  }
+
+  // planUsage は SDK の試験的な API で問い合わせる。形が変わりうるので、投げたときも ok を false にして返す。
+  // 手元の記録を読む分(behaviors)は使わないので飛ばす。
+  async planUsage(): Promise<Maybe<usage.Plan>> {
+    const takenAt = new Date();
+    try {
+      return planOf(await this.#query.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({ skipBehaviors: true }), takenAt);
+    } catch {
+      return { ok: false };
+    }
+  }
+
+  // contextUsage は内訳を数える API の呼び出しを省いた summary で問い合わせる。投げたときは ok を false にして返す。
+  async contextUsage(): Promise<Maybe<usage.Context>> {
+    try {
+      return contextOf(await this.#query.getContextUsage({ detail: "summary" }));
+    } catch {
+      return { ok: false };
+    }
   }
 
   async sendUser(text: string): Promise<void> {

@@ -3,9 +3,11 @@
 import * as agent from "../../domain/agent/agent";
 import * as command from "../../domain/command/command";
 import { ConflictError, NotFoundError } from "../../domain/errors";
+import type { Maybe } from "../../domain/maybe";
 import { compare } from "../../domain/strings";
 import type * as task from "../../domain/task/task";
 import * as timeline from "../../domain/timeline/timeline";
+import type * as usage from "../../domain/usage/usage";
 import type { Publisher } from "../events";
 import { errorText } from "../internal/errors";
 import { Serial } from "../internal/serial";
@@ -46,7 +48,7 @@ type Request = {
 // Entry はエージェント 1 体の手元の状態。パッケージの中(manager.ts と recover.ts)だけで使う。
 //
 // op は同じエージェントへの操作(send など)を直列にする。プロセスの起動と停止を挟んでも持ち続ける。
-// mu は status・proc・done・pending・retired・commands と、記録の保存と発行を短く守る。
+// mu は status・proc・done・pending・retired・commands・context と、記録の保存と発行を短く守る。
 // プロセスの記録を読む仕事(pump)とコマンドの一覧を待つ仕事(watchCommands)は mu だけを取り、op は取らない。
 // op を持ったまま停止を待っても詰まらないようにするため。
 // 取る順は op → mu(op.run の中で mu.run を待ってよく、逆は書かない)。
@@ -62,6 +64,7 @@ export class Entry {
   readonly pending = new Map<string, Request>(); // 待っている許可確認の requestID → 届いた確認
   retired = false; // 閉じている途中。send・deliver を断り、起動しない
   commands: readonly command.Command[] = []; // 自分のプロセスが最後に知らせたコマンドの一覧。止めたあとも持ち続ける
+  context: Maybe<usage.Context> = { ok: false }; // 最後に取れたコンテキストの使用率。止めたあとも持ち続ける
 
   started = false; // proc がセッションを始めたか(session が届いたか)
   unread: timeline.Event[] = []; // セッションが始まる前に proc に送ったメッセージ。始まれば空にする
@@ -114,11 +117,12 @@ export type Internals = {
 // Manager はエージェントのプロセスを持ち、起動・停止・許可確認の待ち・状態の更新を行う。
 // task の Stopper を満たす。
 //
-// Manager.mu(agents・closing を守る)は、どの区間も待たないので Serial を使わずに同期で書く。
+// Manager.mu(agents・closing・lastPlan を守る)は、どの区間も待たないので Serial を使わずに同期で書く。
 export class Manager {
   private readonly deps: Deps;
   private readonly agents = new Map<string, Entry>(); // キーは agent.ID の toString()
   private closing = false; // stopAll のあと。消えたセッションの始め直しで、エージェントを起こさない
+  private lastPlan: Maybe<usage.Plan> = { ok: false }; // 最後に取れたプランの使用率。取れなくなっても持ち続ける
   private readonly internals: Internals;
 
   constructor(deps: Deps) {
@@ -299,6 +303,35 @@ export class Manager {
       console.warn("最後のコマンドの一覧を読めません", { agent: id.toString(), err: errorText(err) });
     }
     return command.usable(command.prefer(own, last));
+  }
+
+  // planUsage はプランの使用率を返す。動いているプロセスに登録順に 1 つずつ問い合わせ、最初に取れた値を覚えて返す。
+  // どれも取れなければ(動いているものが無い・全部が断った)、最後に取れた値を返す。一度も取れていなければ ok が false。
+  // 問い合わせは mu の外で待つ(ターンの途中の記録の保存と取り合わないように)。
+  async planUsage(signal?: AbortSignal): Promise<Maybe<usage.Plan>> {
+    for (const e of [...this.agents.values()]) {
+      signal?.throwIfAborted();
+      const p = await e.mu.run(async () => e.proc);
+      if (p === undefined) continue;
+      const got = await p.planUsage();
+      if (!got.ok) continue;
+      this.lastPlan = got;
+      return got;
+    }
+    return this.lastPlan;
+  }
+
+  // contextUsage は id のコンテキストの使用率を返す。動いていれば問い合わせ、取れたら覚えて返す。
+  // 動いていないか取れなければ、最後に取れた値を返す。一度も取れていなければ ok が false。
+  // 問い合わせは mu の外で待つ。
+  async contextUsage(id: agent.ID): Promise<Maybe<usage.Context>> {
+    const e = this.entry(id);
+    const p = await e.mu.run(async () => e.proc);
+    const got: Maybe<usage.Context> = p === undefined ? { ok: false } : await p.contextUsage();
+    return e.mu.run(async () => {
+      if (got.ok) e.context = got;
+      return e.context;
+    });
   }
 
   // spec は起動の指定を組み、セッション ID があれば resume に入れる。
