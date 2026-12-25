@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import type { SpawnOptions } from "@anthropic-ai/claude-agent-sdk";
+import { type Query, query, type SDKUserMessage, type SpawnOptions } from "@anthropic-ai/claude-agent-sdk";
 import type { Process, StartOptions } from "../../../app/session/cli";
 import * as command from "../../../domain/command/command";
 import { toLower } from "../../../domain/strings";
@@ -9,6 +9,7 @@ import * as timeline from "../../../domain/timeline/timeline";
 import { spawnGroup } from "../../proc/proc";
 import { cleanup as cleanupGuard, scope, tempDir as guardTempDir } from "../helpers.test";
 import { ClaudeAdapter } from "./adapter";
+import { ClaudeProcess } from "./process";
 import { type FakeOptions, type FakeProcess, fakeSpawner } from "./fake.test";
 import { count, drain, removeTemps, sleep, startOpts, until, waitFor } from "./testutil.test";
 
@@ -664,13 +665,49 @@ describe("TestContextUsageMissingTokens", () => {
   });
 });
 
+// 偽のプロセスで、使用率の問い合わせの上限を短くした ClaudeProcess を直に起動する。
+async function startDirect(fake: FakeOptions, usageTimeoutMs: number) {
+  const f = fakeSpawner(fake);
+  const p = new ClaudeProcess((parts) => ({ ...parts, pathToClaudeCodeExecutable: fakeBin }), f.spawn, { usageTimeoutMs });
+  procs.push(p);
+  await started(f);
+  return p;
+}
+
 describe("TestUsageTimesOut", () => {
   test("UsageTimesOut", async () => {
     // CLI が答えなければ、上限の時間のあとに取れなかったことにする(投げない)
-    const { p, f } = await startFake({ controls: { get_usage: { silent: true }, get_context_usage: { silent: true } } });
-    await started(f);
+    const p = await startDirect({ controls: { get_usage: { silent: true }, get_context_usage: { silent: true } } }, 50);
     const [plan, ctx] = await Promise.all([p.planUsage(), p.contextUsage()]);
     expect(plan).toEqual({ ok: false });
     expect(ctx).toEqual({ ok: false });
-  }, 15_000);
+  });
+});
+
+describe("TestUsageSyncThrow", () => {
+  test("UsageSyncThrow", async () => {
+    // 試験的な API の名前が変わって消えた(呼ぶと同期で TypeError)ときも、投げずに取れなかったことにする。
+    // SDK の Query のクラスは出されていないので、使い捨ての query からプロトタイプを取って差し替える
+    const throwaway = query({
+      prompt: (async function* (): AsyncGenerator<SDKUserMessage> {})(),
+      options: { pathToClaudeCodeExecutable: fakeBin, spawnClaudeCodeProcess: fakeSpawner().spawn },
+    });
+    throwaway.close();
+    const proto = Object.getPrototypeOf(throwaway) as Query;
+    const gone = () => {
+      throw new TypeError("is not a function");
+    };
+    const spies = [
+      spyOn(proto, "usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET").mockImplementation(gone),
+      spyOn(proto, "getContextUsage").mockImplementation(gone),
+    ];
+    try {
+      const p = await startDirect({}, 5000);
+      expect(await p.planUsage()).toEqual({ ok: false });
+      expect(await p.contextUsage()).toEqual({ ok: false });
+      for (const s of spies) expect(s).toHaveBeenCalled();
+    } finally {
+      for (const s of spies) s.mockRestore();
+    }
+  });
 });

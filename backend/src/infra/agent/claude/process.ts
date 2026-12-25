@@ -20,17 +20,26 @@ import type * as usage from "../../../domain/usage/usage";
 import { message } from "../../proc/proc";
 import { commandsOf, contextOf, eventsOf, permissionExpired, permissionRequest, planOf } from "./protocol";
 
-// 使用率の問い合わせに CLI が答えるのを待つ上限。答えなければ取れなかったことにする
+// 使用率の問い合わせに CLI が答えるのを待つ上限の既定。答えなければ取れなかったことにする
 // (Manager は動いているプロセスに順に問い合わせるので、1 つが答えないと全体が止まる)。
-const usageTimeoutMs = 5000;
+const defaultUsageTimeoutMs = 5000;
 
-// withTimeout は p が ms 以内に決まらなければ fallback を返す。p が投げたときも fallback を返す。
-async function withTimeout<T>(p: Promise<T>, ms: number, fallback: T): Promise<T> {
+// ProcessConfig は ClaudeProcess の省略できる指定。
+export type ProcessConfig = {
+  // 使用率の問い合わせを待つ上限(ミリ秒)。既定は defaultUsageTimeoutMs。
+  readonly usageTimeoutMs?: number;
+};
+
+// withTimeout は ask を呼び、ms 以内に決まらなければ fallback を返す。ask が投げたとき(同期でも)も fallback を返す。
+async function withTimeout<T>(ask: () => Promise<T>, ms: number, fallback: T): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    return await Promise.race([p, new Promise<T>((r) => {
-      timer = setTimeout(() => r(fallback), ms);
-    })]);
+    return await Promise.race([
+      ask(),
+      new Promise<T>((r) => {
+        timer = setTimeout(() => r(fallback), ms);
+      }),
+    ]);
   } catch {
     return fallback;
   } finally {
@@ -150,7 +159,10 @@ export class ClaudeProcess implements Process {
   // claude の stdout が閉じたか。閉じたあとの取り下げ(SDK の後片づけ)は期限切れにしない。
   #outputEnded = false;
 
-  constructor(build: (parts: ProcessParts) => Options, spawn: Spawner) {
+  readonly #usageTimeoutMs: number;
+
+  constructor(build: (parts: ProcessParts) => Options, spawn: Spawner, config: ProcessConfig = {}) {
+    this.#usageTimeoutMs = config.usageTimeoutMs ?? defaultUsageTimeoutMs;
     this.#exited = new Promise((r) => {
       this.#markExited = () => {
         this.#hasExited = true;
@@ -175,21 +187,26 @@ export class ClaudeProcess implements Process {
     return this.#commands;
   }
 
-  // planUsage は SDK の試験的な API で問い合わせる。形が変わりうるので、投げたときも ok を false にして返す。
-  // usageTimeoutMs のうちに答えが無いときも ok が false。手元の記録を読む分(behaviors)は使わないので飛ばす。
+  // planUsage は SDK の試験的な API で問い合わせる。形が変わりうる(名前が変わる・消える)ので、投げたときも ok を false にして返す。
+  // 上限の時間のうちに答えが無いときも ok が false。手元の記録を読む分(behaviors)は使わないので飛ばす。
   planUsage(): Promise<Maybe<usage.Plan>> {
     const takenAt = new Date();
-    const asked = this.#query
-      .usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({ skipBehaviors: true })
-      .then((res) => planOf(res, takenAt));
-    return withTimeout<Maybe<usage.Plan>>(asked, usageTimeoutMs, { ok: false });
+    return withTimeout<Maybe<usage.Plan>>(
+      async () =>
+        planOf(await this.#query.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({ skipBehaviors: true }), takenAt),
+      this.#usageTimeoutMs,
+      { ok: false },
+    );
   }
 
   // contextUsage は内訳を数える API の呼び出しを省いた summary で問い合わせる。
-  // 投げたときと、usageTimeoutMs のうちに答えが無いときは ok を false にして返す。
+  // 投げたときと、上限の時間のうちに答えが無いときは ok を false にして返す。
   contextUsage(): Promise<Maybe<usage.Context>> {
-    const asked = this.#query.getContextUsage({ detail: "summary" }).then(contextOf);
-    return withTimeout<Maybe<usage.Context>>(asked, usageTimeoutMs, { ok: false });
+    return withTimeout<Maybe<usage.Context>>(
+      async () => contextOf(await this.#query.getContextUsage({ detail: "summary" })),
+      this.#usageTimeoutMs,
+      { ok: false },
+    );
   }
 
   async sendUser(text: string): Promise<void> {
