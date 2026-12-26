@@ -228,6 +228,8 @@ describe("TestLeadBashSeniorRead", () => {
     "find aurora-2 -name '*.ts'",
     "cd aurora-2 && git status",
     "git -C aurora-2 log --grep=export",
+    "git -C aurora-2 log",
+    "git -C aurora-2 log --format=x",
     "find . -name '*.ts'",
     "git -C aurora-2 grep -c foo",
     "rg foo aurora-2",
@@ -309,6 +311,11 @@ describe("TestLeadBashSeniorWrite", () => {
     "source nimbus/env.sh; git -C aurora-2 diff",
     ". nimbus/env.sh; git -C aurora-2 diff",
     "readonly GIT_EXTERNAL_DIFF=nimbus/x.sh; git -C aurora-2 diff",
+    "for v in 1; do HOME=/ws/a/tasks/x/nimbus; done; git -C aurora-2 log",
+    "if true; then HOME=/ws/a/tasks/x/nimbus; fi; git -C aurora-2 log",
+    "while HOME=nimbus; do break; done; git -C aurora-2 log",
+    "! HOME=nimbus; git -C aurora-2 log",
+    "time HOME=nimbus; git -C aurora-2 log",
   ];
   for (const command of tests) {
     test(command, () => {

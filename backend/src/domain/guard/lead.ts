@@ -185,16 +185,14 @@ const envCommands: ReadonlySet<string> = new Set([
 ]);
 
 // コマンドが環境変数を置くか動かすかを返す。parts は区切った部分ごとの語の列。
-// 引用符と \ を外した語のどれかが envCommands にあるか、. のあとにファイルの語がある部分か、
-// set のあとに -a を含むフラグか allexport がある部分か、NAME=value だけの部分があれば置くとみなす。
+// 引用符と \ を外した語のどれかが envCommands にあるか NAME=value の形か、. のあとにファイルの語がある部分か、
+// set のあとに -a を含むフラグか allexport がある部分があれば置くとみなす。
+// NAME=value は、キーワード(do、then、!、time など)のあとに置いても代入になるので、どこにあっても数える。
 // . は、あとに - で始まらない語(か --)が続くときだけ数える(ls . や find . -name x の . は読み込みでない)。
 function setsEnvironment(parts: readonly (readonly string[])[]): boolean {
   for (const words of parts) {
-    if (words.length > 0 && words.every(isAssignment)) {
-      return true;
-    }
     const bare = words.map((w) => unquote(w).replaceAll("\\", ""));
-    if (bare.some((w) => envCommands.has(w))) {
+    if (bare.some((w) => envCommands.has(w) || isAssignment(w))) {
       return true;
     }
     for (const [k, w] of bare.entries()) {
