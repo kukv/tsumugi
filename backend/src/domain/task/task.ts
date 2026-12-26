@@ -363,6 +363,9 @@ export class Task {
   }
 
   // spawn.ts
+  requireSpawnable(proposed: branch.Name): branch.Name {
+    return spawnImpl.requireSpawnable(this, proposed);
+  }
   planSpawn(c: Checkout, b: branch.Name, touched: boolean): SpawnPlan {
     return spawnImpl.planSpawn(this, c, b, touched);
   }

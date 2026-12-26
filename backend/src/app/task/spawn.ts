@@ -1,10 +1,13 @@
-// Service.spawn の本体。
+// Service.spawn と Service.requireSpawnable の本体。
 // パッケージの中の関数。Service のメソッドからだけ呼ぶ。
 import * as agent from "../../domain/agent/agent";
 import type * as branch from "../../domain/branch/branch";
 import { ConflictError } from "../../domain/errors";
+import type * as fspath from "../../domain/fspath/fspath";
+import * as repo from "../../domain/repo/repo";
 import type * as task from "../../domain/task/task";
 import { runAll, undoThenThrow } from "../internal/errors";
+import { existingCheckout } from "./add";
 import { hintRename, requireBranchFree } from "./branch";
 import type { Deps } from "./service";
 
@@ -27,15 +30,47 @@ export async function spawn(
 ): Promise<agent.Agent> {
   const t = await d.tasks.find(id, signal);
   const c = t.findCheckout(ref);
-  const name = t.resolveBranch(proposed);
-  // 名前を決めるときだけ確かめる。決まったあとは、自分たちが作ったブランチがある
-  if (t.branch.isZero()) {
-    await requireBranchFree(d, name, t.repoDirs(), hintRename, signal);
-  }
+  const name = t.requireSpawnable(proposed);
+  await requireDecidable(d, t, name, t.repoDirs(), signal);
   const plan = t.planSpawn(c, name, await touched(d, t, c, signal));
   const a = await spawnPlan(d, id, name, plan, agent.initialApproval(review), signal);
   d.publisher.publish({ type: "TaskChanged", task: id });
   return a;
+}
+
+// requireSpawnable は、ws_spawn が ref(チェックアウトの名前か、リポの名前か本体の絶対パス)のリポを足す前に、
+// spawn と同じ決まりで、git の書き換えの前に分かる理由で断る(task.Task.requireSpawnable と requireDecidable)。
+// タスクにまだ無いリポは、本体のディレクトリでもブランチの空きを確かめる。何も書き換えない。
+export async function requireSpawnable(
+  d: Deps,
+  id: task.ID,
+  ref: string,
+  proposed: branch.Name,
+  signal?: AbortSignal,
+): Promise<void> {
+  const t = await d.tasks.find(id, signal);
+  const name = t.requireSpawnable(proposed);
+  if (!t.branch.isZero()) return;
+  const dirs = [...t.repoDirs()];
+  if (!existingCheckout(t, ref).ok) {
+    const dir = repo.resolve(ref, await d.repos.repos(signal)).dir();
+    if (!dirs.some((x) => x.equals(dir))) dirs.push(dir);
+  }
+  await requireDecidable(d, t, name, dirs, signal);
+}
+
+// requireDecidable は、t のブランチ名をまだ決めていないとき、決める名前 name のブランチが repoDirs のどの本体にも無いことを確かめる。
+// 決まったあとは確かめない(自分たちが作ったブランチがある)。
+async function requireDecidable(
+  d: Deps,
+  t: task.Task,
+  name: branch.Name,
+  repoDirs: readonly fspath.Abs[],
+  signal?: AbortSignal,
+): Promise<void> {
+  if (t.branch.isZero()) {
+    await requireBranchFree(d, name, repoDirs, hintRename, signal);
+  }
 }
 
 // touched はリードがチェックアウト c を触ったか(ブランチを切ったか、未コミット・未 push がある)を返す。

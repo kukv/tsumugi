@@ -2,12 +2,14 @@ import { describe, expect, test } from "bun:test";
 import * as agent from "../../domain/agent/agent";
 import * as branch from "../../domain/branch/branch";
 import { ConflictError, ValidationError } from "../../domain/errors";
+import * as repo from "../../domain/repo/repo";
 import * as task from "../../domain/task/task";
 import * as workspace from "../../domain/workspace/workspace";
 import type { Event } from "../events";
 import {
   abs,
   at,
+  auroraRepoDir,
   caught,
   choices,
   createdTask,
@@ -399,5 +401,89 @@ describe("TestSpawnApprovalFollowsLeadSession", () => {
     const tk = await orchestratedTask(e);
     const a = await e.svc.spawn(tk.id, "aurora", fixLogin, true);
     expect(a.approval).toBe(agent.approvalPending);
+  });
+});
+
+// requireSpawnable は ws_spawn がリポを足す前に呼ぶ。spawn の中と同じ決まりで、先に分かる理由で断る。
+describe("TestRequireSpawnable", () => {
+  const br = branch.newName("align-url");
+  const nimbusDir = "/r/a/nimbus";
+
+  // spawnableEnv は aurora と stratus のタスク(エージェント 0 体)と、候補に nimbus がある Env を返す。
+  async function spawnableEnv(): Promise<{ e: Env; tk: task.Task }> {
+    const e = newEnv();
+    const tk = await orchestratedTask(e);
+    e.git.branches.clear();
+    e.repos.items = [repo.judge(abs(nimbusDir), true)];
+    return { e, tk };
+  }
+
+  test("通るときは、ブランチを確かめるだけで何も作らない", async () => {
+    const { e, tk } = await spawnableEnv();
+    await e.svc.requireSpawnable(tk.id, "nimbus", br);
+    expect(e.git.methods()).toEqual(["BranchExists", "BranchExists", "BranchExists"]);
+    expect(e.git.calls.map((c) => c.repoDir)).toEqual([
+      abs(auroraRepoDir),
+      abs("/ghq/github.com/kukv/stratus"),
+      abs(nimbusDir),
+    ]);
+    expect(await e.tasks.find(tk.id)).toEqual(tk);
+    expect(e.pub.events()).toEqual([]);
+  });
+
+  test("ブランチ名が決まっていれば git に触れない", async () => {
+    const { e, tk } = await spawnableEnv();
+    await e.tasks.save(tk.withBranch(br));
+    await e.svc.requireSpawnable(tk.id, "nimbus", branch.zeroName);
+    expect(e.git.calls).toEqual([]);
+  });
+
+  test("ブランチ名が決まっておらず、渡していなければ ValidationError", async () => {
+    const { e, tk } = await spawnableEnv();
+    const err = await caught(e.svc.requireSpawnable(tk.id, "nimbus", branch.zeroName));
+    expect(err).toBeInstanceOf(ValidationError);
+    expect(messageOf(err)).toBe("入力が正しくありません: ブランチ名を決めて渡してください");
+    expect(e.git.calls).toEqual([]);
+  });
+
+  test("決まった名前と違えば ConflictError", async () => {
+    const { e, tk } = await spawnableEnv();
+    await e.tasks.save(tk.withBranch(br));
+    const err = await caught(e.svc.requireSpawnable(tk.id, "nimbus", branch.newName("other")));
+    expect(messageOf(err)).toBe("いまの状態ではできません: このタスクのブランチ名は align-url に決まっています");
+    expect(e.git.calls).toEqual([]);
+  });
+
+  test("タスクのリポに同じ名前のブランチがあれば ConflictError", async () => {
+    const { e, tk } = await spawnableEnv();
+    e.git.addBranch(abs("/ghq/github.com/kukv/stratus"), br);
+    const err = await caught(e.svc.requireSpawnable(tk.id, "nimbus", br));
+    expect(err).toBeInstanceOf(ConflictError);
+    expect(messageOf(err)).toBe(
+      "いまの状態ではできません: 同じ名前のブランチが " +
+        path("/ghq/github.com/kukv/stratus") +
+        " にすでにあります: align-url。別の名前で呼び直してください",
+    );
+  });
+
+  test("これから足すリポに同じ名前のブランチがあれば ConflictError", async () => {
+    const { e, tk } = await spawnableEnv();
+    e.git.addBranch(abs(nimbusDir), br);
+    const err = await caught(e.svc.requireSpawnable(tk.id, "nimbus", br));
+    expect(err).toBeInstanceOf(ConflictError);
+    expect(messageOf(err)).toBe(
+      "いまの状態ではできません: 同じ名前のブランチが " +
+        path(nimbusDir) +
+        " にすでにあります: align-url。別の名前で呼び直してください",
+    );
+  });
+
+  test("エージェントが上限までいれば ConflictError", async () => {
+    const { e, tk } = await spawnableEnv();
+    for (let i = 0; i < task.maxAgents; i++) await spawn(e, tk.id, "aurora");
+    e.git.calls = [];
+    const err = await caught(e.svc.requireSpawnable(tk.id, "nimbus", fixLogin));
+    expect(messageOf(err)).toBe("いまの状態ではできません: エージェントは 5 体までです");
+    expect(e.git.calls).toEqual([]);
   });
 });

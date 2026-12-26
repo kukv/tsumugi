@@ -44,14 +44,14 @@ describe("TestSpawnDeliversFirstInstruction", () => {
       true,
     );
     expect(got.id).toEqual(created.id);
-    expect(e.log.methods()).toEqual(["Add", "Spawn", "Deliver"]);
+    expect(e.log.methods()).toEqual(["RequireSpawnable", "Add", "Spawn", "Deliver"]);
     const calls = e.log.calls();
-    const sp = at(calls, 1);
+    const sp = at(calls, 2);
     expect(sp.task).toEqual(tk.id);
     expect(sp.ref).toBe("stratus");
     expect(sp.branch).toEqual(br);
     expect(sp.review).toBe(true);
-    const d = at(calls, 2);
+    const d = at(calls, 3);
     expect(d.agent).toEqual(created.id);
     expect(d.event).toEqual(message("lead", "", "README を直して"));
   });
@@ -132,7 +132,7 @@ describe("TestSpawnPassesSpawnerError", () => {
     await expect(
       e.svc.spawn(orchestratorOf(tk).id, { repo: "aurora", branch: branch.zeroName, instruction: "増やして" }, true),
     ).rejects.toBe(err);
-    expect(e.log.methods()).toEqual(["Add", "Spawn"]);
+    expect(e.log.methods()).toEqual(["RequireSpawnable", "Add", "Spawn"]);
   });
 });
 
@@ -157,12 +157,12 @@ describe("TestSpawnAddsRepoFirst", () => {
         true,
       );
       const calls = e.log.calls();
-      expect(e.log.methods()).toEqual(["Add", "Spawn", "Deliver"]);
-      const ad = at(calls, 0);
+      expect(e.log.methods()).toEqual(["RequireSpawnable", "Add", "Spawn", "Deliver"]);
+      const ad = at(calls, 1);
       expect(ad.task).toEqual(tk.id);
       expect(ad.ref).toBe(fspathtest.path("/r/a/nimbus"));
       expect(ad.branch).toEqual(branch.zeroName);
-      expect(at(calls, 1).ref).toBe("nimbus");
+      expect(at(calls, 2).ref).toBe("nimbus");
     });
   }
 });
@@ -178,7 +178,68 @@ describe("TestSpawnAddFails", () => {
     await expect(
       e.svc.spawn(orchestratorOf(tk).id, { repo: "nimbus", branch: branch.zeroName, instruction: "直して" }, true),
     ).rejects.toBe(err);
-    expect(e.log.methods()).toEqual(["Add"]);
+    expect(e.log.methods()).toEqual(["RequireSpawnable", "Add"]);
+  });
+});
+
+// ws_spawn は、先に分かる理由(ブランチ名・ブランチの空き・上限)で断るとき、リポを足さない。
+describe("TestSpawnChecksBeforeAdd", () => {
+  test("確かめるときは、リポの指定とブランチ名をそのまま渡す", async () => {
+    const tk = teamTask();
+    const e = newEnv(tk);
+    e.spawner.agent = newAgent("nimbus");
+    e.spawner.added = addedOf(newAgent("nimbus"));
+    const br = branch.newName("align-url");
+    await e.svc.spawn(orchestratorOf(tk).id, { repo: "nimbus", branch: br, instruction: "直して" }, true);
+    expect(at(e.log.calls(), 0)).toEqual({ method: "RequireSpawnable", task: tk.id, ref: "nimbus", branch: br });
+  });
+
+  for (const err of [
+    new ValidationError("ブランチ名を決めて渡してください"),
+    new ConflictError("このタスクのブランチ名は align-url に決まっています"),
+    new ConflictError("同じ名前のブランチが /r/a/nimbus にすでにあります: align-url。別の名前で呼び直してください"),
+    new ConflictError("エージェントは 5 体までです"),
+  ]) {
+    test(err.message, async () => {
+      const tk = teamTask();
+      const e = newEnv(tk);
+      e.spawner.agent = newAgent("nimbus");
+      e.spawner.added = addedOf(newAgent("nimbus"));
+      e.spawner.checkErr = err;
+      await expect(
+        e.svc.spawn(orchestratorOf(tk).id, { repo: "nimbus", branch: branch.zeroName, instruction: "直して" }, true),
+      ).rejects.toBe(err);
+      expect(e.log.methods()).toEqual(["RequireSpawnable"]);
+    });
+  }
+});
+
+// 後でしか分からない理由で作れなかったときは、足したリポを残し、この呼び出しで足したときだけそう伝える。
+describe("TestSpawnReportsAddedRepoWhenSpawnFails", () => {
+  test("足したリポは残し、エラー文に足したままだと書く", async () => {
+    const tk = teamTask();
+    const e = newEnv(tk);
+    e.spawner.added = addedOf(newAgent("nimbus"), true);
+    const boom = new Error("git switch -c に失敗しました");
+    e.spawner.err = boom;
+    const err = await caught(
+      e.svc.spawn(orchestratorOf(tk).id, { repo: "nimbus", branch: branch.zeroName, instruction: "直して" }, true),
+    );
+    expect((err as Error).cause).toBe(boom);
+    expect((err as Error).message).toBe("git switch -c に失敗しました\nリポ nimbus はタスクに足したままです。");
+    expect(e.log.methods()).toEqual(["RequireSpawnable", "Add", "Spawn"]);
+  });
+
+  test("もうあったリポなら、エラーをそのまま返す", async () => {
+    const tk = teamTask();
+    const e = newEnv(tk);
+    e.spawner.added = addedOf(newAgent("nimbus"), false);
+    const boom = new Error("git switch -c に失敗しました");
+    e.spawner.err = boom;
+    const err = await caught(
+      e.svc.spawn(orchestratorOf(tk).id, { repo: "nimbus", branch: branch.zeroName, instruction: "直して" }, true),
+    );
+    expect(err).toBe(boom);
   });
 });
 

@@ -372,6 +372,9 @@ export class Service {
   }
 
   // spawn.ts
+  requireSpawnable(id: task.ID, ref: string, proposed: branch.Name, signal?: AbortSignal): Promise<void> {
+    return spawnImpl.requireSpawnable(this.deps, id, ref, proposed, signal);
+  }
   spawn(id: task.ID, ref: string, proposed: branch.Name, review: boolean, signal?: AbortSignal): Promise<agent.Agent> {
     return this.mu.run(() => spawnImpl.spawn(this.deps, id, ref, proposed, review, signal));
   }

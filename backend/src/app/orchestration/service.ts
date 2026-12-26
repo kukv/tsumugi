@@ -32,6 +32,8 @@ export interface Spawner {
   // add の ref はリポの名前か本体の絶対パス。base はデフォルトブランチで、渡していなければ空の値。
   // もうタスクにあれば何もせず、今のチェックアウトを added: false で返す。
   add(id: task.ID, ref: string, base: branch.Name, signal?: AbortSignal): Promise<Added>;
+  // requireSpawnable は ref(add と同じ)のリポに spawn できるかを、リポを足す前に分かる理由で確かめる。何も書き換えない。
+  requireSpawnable(id: task.ID, ref: string, proposed: branch.Name, signal?: AbortSignal): Promise<void>;
   // spawn の ref はチェックアウトの名前かリポのフルパス。proposed はブランチ名で、渡していなければ空の値。
   // review が真なら作るシニアを承認待ちに、偽なら承認済みにする。
   spawn(id: task.ID, ref: string, proposed: branch.Name, review: boolean, signal?: AbortSignal): Promise<agent.Agent>;
@@ -82,6 +84,8 @@ export class Service implements WsHandlers {
 
   // spawn はオーケストレーター caller の依頼で input.repo のリポにエージェントを増やし、最初の指示 input.instruction を届ける。
   // リポがタスクにまだ無ければ、先に足す(もうあれば add は何もしない)。足せなければ作らない。
+  // 足す前に分かる理由(ブランチ名・ブランチの空き・上限)は、足す前に Spawner.requireSpawnable で断る。
+  // 後でしか分からない理由で作れなかったときは、足したリポを残し、この呼び出しで足したときだけ、そう書き足したエラーを投げる。
   // Spawner.spawn が返ってから deliver する(Manager のロックの中で呼ぶと close と止め合う)。
   //
   // エージェントを作ったあとで指示を届けられなかったときは、作ったことと、ws_spawn をやり直さないことを書いたエラーを投げる
@@ -91,8 +95,9 @@ export class Service implements WsHandlers {
     requireText(input.instruction, emptyInstruction);
     const t = await this.deps.tasks.findByAgent(caller, signal);
     t.requireOrchestrator(caller);
+    await this.deps.spawner.requireSpawnable(t.id, input.repo, input.branch, signal);
     const added = await this.deps.spawner.add(t.id, input.repo, branch.zeroName, signal);
-    const a = await this.deps.spawner.spawn(t.id, added.checkout.name.toString(), input.branch, review, signal);
+    const a = await spawnKeeping(this.deps, t.id, added, input.branch, review, signal);
     try {
       await this.deps.sessions.deliver(
         a.id,
@@ -224,6 +229,25 @@ export class Service implements WsHandlers {
   // 本体は handoff.ts。
   queueHandoff(t: task.Task, signal?: AbortSignal): Promise<void> {
     return handoffImpl.queueHandoff(this.deps, t, signal);
+  }
+}
+
+// spawnKeeping は added のチェックアウトにエージェントを作る。作れず、added がこの呼び出しで足したものなら、
+// 足したままだと書き足したエラー(cause に元のエラー)を投げる。もうあったリポなら元のエラーをそのまま投げる。
+async function spawnKeeping(
+  d: Deps,
+  id: task.ID,
+  added: Added,
+  proposed: branch.Name,
+  review: boolean,
+  signal?: AbortSignal,
+): Promise<agent.Agent> {
+  const name = added.checkout.name.toString();
+  try {
+    return await d.spawner.spawn(id, name, proposed, review, signal);
+  } catch (e) {
+    if (!added.added) throw e;
+    throw new Error(`${errorText(e)}\nリポ ${name} はタスクに足したままです。`, { cause: e });
   }
 }
 
