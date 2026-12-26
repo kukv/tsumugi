@@ -72,6 +72,7 @@ function newEnvOn(b: branch.Name): Env {
     taskDir.join("aurora"),
     b,
     branch.newName("main"),
+    agent.approvalApproved,
   );
   const tk = new task.Task({
     id: task.newID(),

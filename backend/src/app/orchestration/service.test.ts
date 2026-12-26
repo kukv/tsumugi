@@ -34,11 +34,15 @@ describe("TestSpawnDeliversFirstInstruction", () => {
     e.spawner.added = addedOf(created);
 
     const br = branch.newName("align-url");
-    const got = await e.svc.spawn(orchestratorOf(tk).id, {
-      repo: fspathtest.path("/ghq/github.com/kukv/stratus"),
-      branch: br,
-      instruction: "README を直して",
-    });
+    const got = await e.svc.spawn(
+      orchestratorOf(tk).id,
+      {
+        repo: fspathtest.path("/ghq/github.com/kukv/stratus"),
+        branch: br,
+        instruction: "README を直して",
+      },
+      true,
+    );
     expect(got.id).toEqual(created.id);
     expect(e.log.methods()).toEqual(["Add", "Spawn", "Deliver"]);
     const calls = e.log.calls();
@@ -46,6 +50,7 @@ describe("TestSpawnDeliversFirstInstruction", () => {
     expect(sp.task).toEqual(tk.id);
     expect(sp.ref).toBe("stratus");
     expect(sp.branch).toEqual(br);
+    expect(sp.review).toBe(true);
     const d = at(calls, 2);
     expect(d.agent).toEqual(created.id);
     expect(d.event).toEqual(message("lead", "", "README を直して"));
@@ -108,7 +113,7 @@ describe("TestSpawnByAgentIsRejected", () => {
     const e = newEnv(tk);
 
     const err = await caught(
-      e.svc.spawn(at(tk.agents, 0).id, { repo: "aurora", branch: branch.zeroName, instruction: "増やして" }),
+      e.svc.spawn(at(tk.agents, 0).id, { repo: "aurora", branch: branch.zeroName, instruction: "増やして" }, true),
     );
     expect(err).toBeInstanceOf(ConflictError);
     expect((err as Error).message).toBe("いまの状態ではできません: オーケストレーターだけが使えます");
@@ -125,7 +130,7 @@ describe("TestSpawnPassesSpawnerError", () => {
     e.spawner.err = err;
 
     await expect(
-      e.svc.spawn(orchestratorOf(tk).id, { repo: "aurora", branch: branch.zeroName, instruction: "増やして" }),
+      e.svc.spawn(orchestratorOf(tk).id, { repo: "aurora", branch: branch.zeroName, instruction: "増やして" }, true),
     ).rejects.toBe(err);
     expect(e.log.methods()).toEqual(["Add", "Spawn"]);
   });
@@ -142,11 +147,15 @@ describe("TestSpawnAddsRepoFirst", () => {
       e.spawner.agent = created;
       e.spawner.added = addedOf(created, added);
 
-      await e.svc.spawn(orchestratorOf(tk).id, {
-        repo: fspathtest.path("/r/a/nimbus"),
-        branch: branch.newName("align-url"),
-        instruction: "直して",
-      });
+      await e.svc.spawn(
+        orchestratorOf(tk).id,
+        {
+          repo: fspathtest.path("/r/a/nimbus"),
+          branch: branch.newName("align-url"),
+          instruction: "直して",
+        },
+        true,
+      );
       const calls = e.log.calls();
       expect(e.log.methods()).toEqual(["Add", "Spawn", "Deliver"]);
       const ad = at(calls, 0);
@@ -167,7 +176,7 @@ describe("TestSpawnAddFails", () => {
     e.spawner.addErr = err;
 
     await expect(
-      e.svc.spawn(orchestratorOf(tk).id, { repo: "nimbus", branch: branch.zeroName, instruction: "直して" }),
+      e.svc.spawn(orchestratorOf(tk).id, { repo: "nimbus", branch: branch.zeroName, instruction: "直して" }, true),
     ).rejects.toBe(err);
     expect(e.log.methods()).toEqual(["Add"]);
   });
@@ -204,7 +213,7 @@ describe("TestSpawnReportsCreatedAgentWhenDeliverFails", () => {
     const q = queued();
     e.sessions.deliverErr = q;
     const err = await caught(
-      e.svc.spawn(orchestratorOf(tk).id, { repo: "stratus", branch: branch.zeroName, instruction: "直して" }),
+      e.svc.spawn(orchestratorOf(tk).id, { repo: "stratus", branch: branch.zeroName, instruction: "直して" }, true),
     );
     expect(isQueued(err)).toBe(true);
     expect((err as Error).cause).toBe(q);
@@ -221,7 +230,7 @@ describe("TestSpawnReportsCreatedAgentWhenDeliverFails", () => {
     const boom = new Error("書けません");
     e.sessions.deliverErr = boom;
     const err = await caught(
-      e.svc.spawn(orchestratorOf(tk).id, { repo: "stratus", branch: branch.zeroName, instruction: "直して" }),
+      e.svc.spawn(orchestratorOf(tk).id, { repo: "stratus", branch: branch.zeroName, instruction: "直して" }, true),
     );
     expect(isQueued(err)).toBe(false);
     expect((err as Error).cause).toBe(boom);
@@ -387,7 +396,7 @@ describe("TestRejectsEmptyText", () => {
       const e = newEnv(tk);
       e.spawner.agent = newAgent("stratus");
       const spawnErr = await caught(
-        e.svc.spawn(orchestratorOf(tk).id, { repo: "stratus", branch: branch.zeroName, instruction: text }),
+        e.svc.spawn(orchestratorOf(tk).id, { repo: "stratus", branch: branch.zeroName, instruction: text }, true),
       );
       expect(spawnErr).toBeInstanceOf(ValidationError);
       expect((spawnErr as Error).message).toBe(
@@ -451,7 +460,7 @@ describe("wsTools から Manager へ", () => {
       publisher: new Recorder(),
       commands: new sessiontest.CommandStore(watch),
       contexts: new sessiontest.ContextStore(),
-      spec: (_t, a) => ({
+      spec: async (_t, a) => ({
         cwd: a.worktree,
         systemPrompt: "role",
         model: "",
@@ -500,7 +509,7 @@ describe("wsTools から Manager へ", () => {
     const env = newManagerEnv();
     const o = orchestratorOf(env.tk);
     const br = at(env.tk.agents, 0);
-    const tools = wsTools(agent.roleOrchestrator, o.id, env.svc);
+    const tools = wsTools(agent.roleOrchestrator, o.id, env.svc, false);
 
     const res = await wsMsg(tools).handle({ to: "aurora", text: "直して" });
     expect(res).toEqual({ text: "aurora に送りました", isError: false });
@@ -518,7 +527,7 @@ describe("wsTools から Manager へ", () => {
     const start = spyOn(env.cli, "start");
     const warn = spyOn(console, "warn").mockImplementation(() => {});
     try {
-      const tools = wsTools(agent.roleOrchestrator, o.id, env.svc);
+      const tools = wsTools(agent.roleOrchestrator, o.id, env.svc, false);
       const res = await wsMsg(tools).handle({ to: "aurora", text: "直して" });
       expect(res.isError).toBe(false);
       expect(res.text).toBe(
@@ -536,6 +545,94 @@ describe("wsTools から Manager へ", () => {
     } finally {
       warn.mockRestore();
       start.mockRestore();
+    }
+  });
+});
+
+describe("TestSubmitSpec", () => {
+  const head = "［aurora より spec の承認の依頼］\nws_approve で通すか、ws_msg で理由を送って差し戻してください。\n";
+
+  test("シニアの spec を、頭を付けてシニアの名前でリードに届ける", async () => {
+    const tk = teamTask();
+    const e = newEnv(tk);
+    await e.svc.submitSpec(at(tk.agents, 0).id, "ログインを直す");
+    const calls = e.log.calls();
+    expect(calls.map((c) => c.method)).toEqual(["Deliver"]);
+    expect(at(calls, 0).agent).toEqual(orchestratorOf(tk).id);
+    expect(at(calls, 0).event).toEqual(message("aurora", "", head + "ログインを直す"));
+  });
+
+  test("溜まっただけなら QueuedError をそのまま投げる", async () => {
+    const tk = teamTask();
+    const e = newEnv(tk);
+    const q = queued();
+    e.sessions.deliverErr = q;
+    await expect(e.svc.submitSpec(at(tk.agents, 0).id, "x")).rejects.toBe(q);
+  });
+
+  test("本文が空白だけなら ValidationError で、何も届けない", async () => {
+    const tk = teamTask();
+    const e = newEnv(tk);
+    await expect(e.svc.submitSpec(at(tk.agents, 0).id, " \n ")).rejects.toBeInstanceOf(ValidationError);
+    expect(e.log.calls()).toEqual([]);
+  });
+
+  test("リードが呼ぶと ConflictError で、何も届けない", async () => {
+    const tk = teamTask();
+    const e = newEnv(tk);
+    await expect(e.svc.submitSpec(orchestratorOf(tk).id, "x")).rejects.toBeInstanceOf(ConflictError);
+    expect(e.log.calls()).toEqual([]);
+  });
+});
+
+describe("TestApproveTool", () => {
+  const notice = "リードが spec を承認しました。実装に入ってください。";
+
+  test("通したらシニアに承認の知らせを届けて true", async () => {
+    const tk = teamTask();
+    const e = newEnv(tk);
+    const br = at(tk.agents, 0);
+    expect(await e.svc.approve(orchestratorOf(tk).id, br.name)).toBe(true);
+    const calls = e.log.calls();
+    expect(calls.map((c) => c.method)).toEqual(["Approve", "Deliver"]);
+    expect(at(calls, 0).task).toEqual(tk.id);
+    expect(at(calls, 0).worktree).toEqual(br.name);
+    expect(at(calls, 1).agent).toEqual(br.id);
+    expect(at(calls, 1).event).toEqual(message("lead", "", notice));
+  });
+
+  test("もう承認済みなら知らせを届けず false", async () => {
+    const tk = teamTask();
+    const e = newEnv(tk);
+    e.spawner.approved = false;
+    expect(await e.svc.approve(orchestratorOf(tk).id, at(tk.agents, 0).name)).toBe(false);
+    expect(e.log.methods()).toEqual(["Approve"]);
+  });
+
+  test("リードでない caller は ConflictError で、承認しない", async () => {
+    const tk = teamTask();
+    const e = newEnv(tk);
+    await expect(e.svc.approve(at(tk.agents, 0).id, at(tk.agents, 1).name)).rejects.toBeInstanceOf(ConflictError);
+    expect(e.log.calls()).toEqual([]);
+  });
+});
+
+describe("TestApproveDeliverFails", () => {
+  test("承認したあと知らせが溜まっただけなら、ログに残して true", async () => {
+    const tk = teamTask();
+    const e = newEnv(tk);
+    e.sessions.deliverErr = queued();
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      expect(await e.svc.approve(orchestratorOf(tk).id, at(tk.agents, 0).name)).toBe(true);
+      expect(warn).toHaveBeenCalledTimes(1);
+      // 道具も成功にする(承認はもう効いている)
+      const res = await wsTools(agent.roleOrchestrator, orchestratorOf(tk).id, e.svc, true)
+        .find((t) => t.name === "ws_approve")
+        ?.handle({ name: "aurora" });
+      expect(res).toEqual({ text: "aurora の spec を承認しました", isError: false });
+    } finally {
+      warn.mockRestore();
     }
   });
 });

@@ -76,7 +76,7 @@ describe("resolveSeen", () => {
   });
 
   it("タスクかワークスペースが無ければ null", () => {
-    const empty = { name: "empty", dir: "/Users/me/dev/workspaces/empty", repos: [], tasks: [] };
+    const empty = { name: "empty", dir: "/Users/me/dev/workspaces/empty", repos: [], specReview: true, tasks: [] };
     expect(resolveSeen([empty], nothing)).toEqual({ workspace: empty, task: null, agent: null });
     expect(resolveSeen([], nothing)).toEqual({ workspace: null, task: null, agent: null });
   });

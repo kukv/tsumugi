@@ -1,0 +1,47 @@
+// ワークスペースの方針(リードとシニアの指示の後ろに足す文面)。
+import * as agent from "../agent/agent";
+import type { Maybe } from "../maybe";
+import { trimSpace } from "../strings";
+
+// 方針ファイルの名前。ワークスペースのディレクトリの直下に置く。
+export const fileName = "tsumugi.md";
+
+// 方針ファイルが無いときに使い、「方針を開く」で書く雛形(厳しめ)。
+export const strictTemplate = `# ワークスペースの方針
+
+このファイルの「## リード」と「## シニア」の節が、それぞれの役割の指示の後ろに足されます。
+書き換えた内容は、次にエージェントを起動するか再開したときから効きます。
+
+## リード
+
+- 要件に少しでも関わる点があれば、シニアの spec を通す前に利用者に上げてください。
+- 扱うリポが 1 つで、ほかに関わるリポが無ければ、自分で最後まで進めてかまいません。
+- それ以外で、直しながら何度も試す作業や、複数のファイルにまたがる変更はシニアに任せてください。
+
+## シニア
+
+- 約束(API の形、名前、設定の値)を変えたくなったときは、実装の前にリードに上げてください。
+- 範囲が広がりそうなときは、実装の前にリードに上げてください。
+- 案を決めきれないときは、実装の前にリードに上げてください。
+`;
+
+// 役割の節の本文を返す。file が無ければ雛形の、あればファイルの節を使う(ファイルがあれば雛形は使わない)。
+// 節は「## リード」か「## シニア」だけの行から、次の「## 」で始まる行の前まで。見出しの行は含めず、前後の空白を落とす。
+// 節が無ければ ""。改行は \r\n でも \n とみなす。
+export function section(file: Maybe<string>, role: agent.Role): string {
+  const text = file.ok ? file.value : strictTemplate;
+  const heading = agent.isOrchestrator(role) ? "## リード" : "## シニア";
+  const lines = text.split(/\r?\n/);
+  const start = lines.findIndex((l) => trimSpace(l) === heading);
+  if (start < 0) {
+    return "";
+  }
+  const body: string[] = [];
+  for (const l of lines.slice(start + 1)) {
+    if (l.startsWith("## ")) {
+      break;
+    }
+    body.push(l);
+  }
+  return trimSpace(body.join("\n"));
+}

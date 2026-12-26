@@ -52,6 +52,8 @@ export function fakeApi(overrides: Partial<Api> = {}): Api {
     closeTask: async () => {},
     setViewing: async () => {},
     closeWorkspace: async () => ({ dirKept: false, dir: "" }),
+    openPolicy: async () => {},
+    setSpecReview: async () => {},
     settings: async () => sampleSettings,
     saveLocations: async () => {},
     // 置き場所の数は sampleRepos から数える。ほかのフォルダはあるがリポジトリが無い

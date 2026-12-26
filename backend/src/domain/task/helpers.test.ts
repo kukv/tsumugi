@@ -29,7 +29,16 @@ export function newAgent(name: string): agent.Agent {
   const n = agent.newName(name);
   const r = repo.newPath(fspathtest.path("/ghq/" + name));
   const dir = fspathtest.abs("/ghq/" + name);
-  return agent.newAgent(agent.newID(), n, r, dir, dir.join("wt"), mustBranch("feature/login"), mustBranch("main"));
+  return agent.newAgent(
+    agent.newID(),
+    n,
+    r,
+    dir,
+    dir.join("wt"),
+    mustBranch("feature/login"),
+    mustBranch("main"),
+    agent.approvalApproved,
+  );
 }
 
 export function newWorkspace(): workspace.Workspace {
@@ -98,6 +107,7 @@ export function soloTask(repoPath: string): task.Task {
     dir.join(n.toString()),
     mustBranch("feature/x"),
     p.base,
+    agent.approvalApproved,
   );
   return legacySolo(task.newID(), ws, name, a);
 }
@@ -142,6 +152,7 @@ export function addPlanned(tk: task.Task, p: task.SpawnPlan): task.Task {
     p.worktree,
     p.branch,
     p.checkout.base,
+    agent.approvalApproved,
   );
   return tk.addAgent(a);
 }

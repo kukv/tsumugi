@@ -5,6 +5,7 @@ import * as fspath from "../../../domain/fspath/fspath";
 import type * as repo from "../../../domain/repo/repo";
 import * as settings from "../../../domain/settings/settings";
 import type * as task from "../../../domain/task/task";
+import * as policy from "../../../domain/workspace/policy";
 import type * as workspace from "../../../domain/workspace/workspace";
 import type { Repository as WorkspaceRepository } from "../repository";
 import type {
@@ -73,6 +74,9 @@ export class Dirs implements WorkspaceDirs {
   removeCalls = 0;
   readonly removedDirs: fspath.Abs[] = [];
 
+  // policies は方針ファイルのパスと中身(ensurePolicy が書いたものと、テストが先に置いたもの)。
+  readonly policies = new Map<string, string>();
+
   constructor(init: { found?: workspace.Workspace[]; createErr?: unknown; onlyLinks?: boolean } = {}) {
     this.found = init.found ?? [];
     this.createErr = init.createErr;
@@ -99,6 +103,13 @@ export class Dirs implements WorkspaceDirs {
     if (this.removeErr !== undefined) throw this.removeErr;
     if (this.onlyLinks) this.removedDirs.push(dir);
     return this.onlyLinks;
+  }
+
+  // ensurePolicy は dir の下の方針ファイルが無ければ template を入れ、そのパスを返す。
+  async ensurePolicy(dir: fspath.Abs, template: string): Promise<fspath.Abs> {
+    const p = dir.join(policy.fileName);
+    if (!this.policies.has(p.toString())) this.policies.set(p.toString(), template);
+    return p;
   }
 }
 

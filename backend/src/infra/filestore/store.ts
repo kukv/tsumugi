@@ -13,7 +13,7 @@ import { OutboxRepository } from "./outbox";
 import { decodeSettingsRow, encodeSettingsRow, type SettingsRow, SettingsRepository } from "./settings";
 import { decodeTaskRow, encodeTaskRow, type TaskRow, TaskRepository } from "./task";
 import { decodeEventRow, encodeEventRow, type EventRow, TimelineRepository } from "./timeline";
-import { decodeWorkspaceRow, type WorkspaceRow, WorkspaceRepository } from "./workspace";
+import { decodeWorkspaceRow, encodeWorkspaceRow, type WorkspaceRow, WorkspaceRepository } from "./workspace";
 
 export const dirPerm = 0o750;
 export const filePerm = 0o600;
@@ -219,7 +219,7 @@ function encodeState(st: StateRow): Record<string, unknown> {
     version: st.version,
     imported: st.imported,
     settings: encodeSettingsRow(st.settings),
-    workspaces: st.workspaces,
+    workspaces: st.workspaces.map(encodeWorkspaceRow),
     tasks: st.tasks.map(encodeTaskRow),
   };
   if (st.outbox.size > 0) {

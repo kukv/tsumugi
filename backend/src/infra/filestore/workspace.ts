@@ -13,18 +13,33 @@ export type WorkspaceRow = {
   name: string;
   dir: string;
   repos: string[];
+  specReview: boolean; // false のときだけ書く。無い行(前の版)は true
 };
 
 function newWorkspaceRow(w: workspace.Workspace): WorkspaceRow {
-  return { name: w.name.toString(), dir: w.dir.toString(), repos: w.repos.map((r) => r.toString()) };
+  return {
+    name: w.name.toString(),
+    dir: w.dir.toString(),
+    repos: w.repos.map((r) => r.toString()),
+    specReview: w.specReview,
+  };
+}
+
+export function encodeWorkspaceRow(r: WorkspaceRow): Record<string, unknown> {
+  const out: Record<string, unknown> = { name: r.name, dir: r.dir, repos: r.repos };
+  if (!r.specReview) out["specReview"] = false;
+  return out;
 }
 
 export function decodeWorkspaceRow(v: unknown): WorkspaceRow {
   const o = decode.object(v, "workspaceRow");
+  // 無い項目と null は「要る」(前の版の行は持たない)
+  const sr = decode.field(o, "specReview");
   return {
     name: decode.str(o, "name", "workspaceRow"),
     dir: decode.str(o, "dir", "workspaceRow"),
     repos: decode.stringList(o, "repos", "workspaceRow"),
+    specReview: sr === undefined || sr === null ? true : decode.bool(o, "specReview", "workspaceRow"),
   };
 }
 
@@ -32,7 +47,7 @@ function toDomain(r: WorkspaceRow): workspace.Workspace {
   const name = workspace.newName(r.name);
   const dir = fspath.newAbs(r.dir);
   const repos = r.repos.map((raw) => repo.newPath(raw));
-  return workspace.open(name, dir, repos);
+  return workspace.open(name, dir, repos, r.specReview);
 }
 
 // corrupt は検証に失敗した行のエラーを作る。NotFoundError と取り違えないよう、素の Error に元のエラーを cause で持つ。

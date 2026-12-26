@@ -109,6 +109,7 @@ describe("TestAddAgent", () => {
       p.worktree,
       p.branch,
       p.checkout.base,
+      agent.approvalApproved,
     );
     let got = tk.addAgent(a);
     expect(got.agents).toHaveLength(1);
@@ -122,6 +123,7 @@ describe("TestAddAgent", () => {
       p.worktree,
       p.branch,
       p.checkout.base,
+      agent.approvalApproved,
     );
     // 同じ名前
     expect(() => got.addAgent(dup)).toThrow(ConflictError);

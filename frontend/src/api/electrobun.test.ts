@@ -207,4 +207,20 @@ describe("createElectrobunApi", () => {
     expect(calls).toEqual([["closeWorkspace", { name: "alpha", removeDir: true }]]);
     expect(got).toEqual({ dirKept: true, dir: "/ws/alpha" });
   });
+
+  it("openPolicy と setSpecReview は名前と切り替えの値をそのまま渡す", async () => {
+    const { request, calls } = fakeRequest({
+      openPolicy: { ok: true, value: undefined },
+      setSpecReview: { ok: true, value: undefined },
+    });
+    const api = createElectrobunApi(request);
+
+    await api.openPolicy("alpha");
+    await api.setSpecReview("alpha", false);
+
+    expect(calls).toEqual([
+      ["openPolicy", { name: "alpha" }],
+      ["setSpecReview", { name: "alpha", on: false }],
+    ]);
+  });
 });

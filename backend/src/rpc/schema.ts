@@ -63,6 +63,8 @@ export type TsumugiRPC = {
       closeTask: Request<{ taskId: string }, void>;
       setViewing: Request<{ agentId: string }, void>;
       closeWorkspace: Request<{ name: string; removeDir: boolean }, WorkspaceClosedView>;
+      openPolicy: Request<{ name: string }, void>;
+      setSpecReview: Request<{ name: string; on: boolean }, void>;
       settings: Request<undefined, SettingsView>;
       saveLocations: Request<{ input: LocationsInput }, void>;
       checkLocation: Request<{ path: string }, LocationView>;

@@ -4,6 +4,9 @@ import type * as fspath from "../fspath/fspath";
 import type * as repo from "../repo/repo";
 import { compare, toLower } from "../strings";
 
+// workspace.policy.section のように呼べるようにする
+export * as policy from "./policy";
+
 // Name のコンストラクタはクラスの外から呼べないので、モジュールの中の生成だけをここで受け取る
 let create: (value: string) => Name;
 
@@ -36,14 +39,17 @@ export function newName(raw: string): Name {
 }
 
 // タスクを置くディレクトリと、そこで扱うリポジトリの集まり。
+// specReview は、シニアに実装の前の spec の承認を求めるか。
 export type Workspace = {
   readonly name: Name;
   readonly dir: fspath.Abs;
   readonly repos: readonly repo.Path[];
+  readonly specReview: boolean;
 };
 
 // repos の重複(大文字と小文字を区別しない)を除き、文字列順に並べたワークスペースを返す。
-export function open(name: Name, dir: fspath.Abs, repos: readonly repo.Path[]): Workspace {
+// spec の承認は、省けば求める。
+export function open(name: Name, dir: fspath.Abs, repos: readonly repo.Path[], specReview = true): Workspace {
   // equals でまとめるので、大文字と小文字を区別せずに並べ、同じものを隣に寄せる
   const sorted = [...repos].sort(
     (a, b) => compare(toLower(a.toString()), toLower(b.toString())) || compare(a.toString(), b.toString()),
@@ -52,5 +58,10 @@ export function open(name: Name, dir: fspath.Abs, repos: readonly repo.Path[]): 
     const prev = sorted[i - 1];
     return prev === undefined || !p.equals(prev);
   });
-  return { name, dir, repos: unique };
+  return { name, dir, repos: unique, specReview };
+}
+
+// spec の承認を求めるかを on にしたコピーを返す。
+export function withSpecReview(w: Workspace, on: boolean): Workspace {
+  return { ...w, specReview: on };
 }

@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import * as agent from "../../domain/agent/agent";
 import * as branch from "../../domain/branch/branch";
 import { ConflictError, NotFoundError } from "../../domain/errors";
@@ -716,5 +716,57 @@ describe("TestCloseRetireFailureReinstatesAll", () => {
     expect(e.git.methods()).toEqual(["Dirtiness", "Dirtiness"]);
     expect(e.dirs.removed).toEqual([]);
     expect(e.tasks.items.length).toBe(1);
+  });
+});
+
+// pendingSenior は、ワークスペースが承認を求めるタスクに aurora を作った(承認待ちの)ときのタスクとシニアと、
+// そこまでに出たイベントの数を返す。
+async function pendingSenior(e: Env): Promise<{ tk: task.Task; a: agent.Agent; published: number }> {
+  const tk = await orchestratedTask(e);
+  const a = await spawn(e, tk.id, "aurora");
+  return { tk, a, published: e.pub.events().length };
+}
+
+describe("TestApprovePersists", () => {
+  test("通すと保存して TaskChanged を 1 回出し、true を返す", async () => {
+    const e = newEnv();
+    const { tk, a, published } = await pendingSenior(e);
+    expect(await e.svc.approve(tk.id, a.name)).toBe(true);
+    const saved = await e.tasks.find(tk.id);
+    expect(saved.agents.map((x) => x.approval)).toEqual([agent.approvalApproved]);
+    expect(e.pub.events().slice(published)).toEqual([{ type: "TaskChanged", task: tk.id }]);
+  });
+
+  test("もう承認済みなら保存も発行もせず false", async () => {
+    const e = newEnv();
+    const { tk, a } = await pendingSenior(e);
+    await e.svc.approve(tk.id, a.name);
+    const published = e.pub.events().length;
+    const update = spyOn(e.tasks, "update");
+    expect(await e.svc.approve(tk.id, a.name)).toBe(false);
+    expect(update).not.toHaveBeenCalled();
+    expect(e.pub.events().length).toBe(published);
+  });
+});
+
+describe("TestApproveLead", () => {
+  test("リードの名前は ConflictError で、保存しない", async () => {
+    const e = newEnv();
+    const { tk, published } = await pendingSenior(e);
+    const update = spyOn(e.tasks, "update");
+    await expect(e.svc.approve(tk.id, agent.leadName())).rejects.toBeInstanceOf(ConflictError);
+    expect(update).not.toHaveBeenCalled();
+    expect(e.pub.events().length).toBe(published);
+  });
+});
+
+describe("TestApproveUnknown", () => {
+  test("居ない名前は NotFoundError で、保存しない", async () => {
+    const e = newEnv();
+    const { tk, published } = await pendingSenior(e);
+    const update = spyOn(e.tasks, "update");
+    await expect(e.svc.approve(tk.id, agent.newName("stratus"))).rejects.toBeInstanceOf(NotFoundError);
+    expect(update).not.toHaveBeenCalled();
+    expect(e.pub.events().length).toBe(published);
   });
 });

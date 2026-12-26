@@ -70,6 +70,15 @@ describe("TestRequireOrchestrator", () => {
   });
 });
 
+describe("TestRequireSenior", () => {
+  test("シニアは通し、リードは ConflictError", () => {
+    const { tk, br } = teamTask();
+    expect(() => tk.requireSenior(br.id)).not.toThrow();
+    expect(() => tk.requireSenior(orch(tk).id)).toThrow(ConflictError);
+    expect(() => tk.requireSenior(orch(tk).id)).toThrow("いまの状態ではできません: シニアだけが使えます");
+  });
+});
+
 describe("TestUserCopyTo", () => {
   test("UserCopyTo", () => {
     const { tk, br } = teamTask();

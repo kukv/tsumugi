@@ -14,9 +14,11 @@ export interface Dirs {
   scan(root: fspath.Abs, repoRoots: readonly fspath.Abs[], signal?: AbortSignal): Promise<workspace.Workspace[]>;
   // create は root の下に name のディレクトリを作る。すでにあれば ConflictError を投げる。
   create(root: fspath.Abs, name: workspace.Name, signal?: AbortSignal): Promise<fspath.Abs>;
-  // removeIfOnlyLinks は dir の中がシンボリックリンクと空の tasks/ だけなら dir を消して true を返す。
+  // removeIfOnlyLinks は dir の中がシンボリックリンクと空の tasks/ と方針ファイルだけなら dir を消して true を返す。
   // ほかのファイルがあれば何も消さず false を返す。dir が無ければ true。リンクの行き先は消さない。
   removeIfOnlyLinks(dir: fspath.Abs, signal?: AbortSignal): Promise<boolean>;
+  // ensurePolicy は dir の直下の方針ファイルが無ければ template を書き、そのパスを返す。あれば書かない。
+  ensurePolicy(dir: fspath.Abs, template: string, signal?: AbortSignal): Promise<fspath.Abs>;
 }
 
 // TaskLister はタスクの一覧。ワークスペースを閉じてよいかの判定に使う。
@@ -94,6 +96,18 @@ export class Service {
   // name のワークスペースを返す。なければ NotFoundError を投げる。
   find(name: workspace.Name, signal?: AbortSignal): Promise<workspace.Workspace> {
     return this.deps.repo.find(name, signal);
+  }
+
+  // name のワークスペースの、シニアに spec の承認を求めるかを切り替えて保存する。なければ NotFoundError を投げる。
+  async setSpecReview(name: workspace.Name, on: boolean, signal?: AbortSignal): Promise<void> {
+    const w = await this.deps.repo.find(name, signal);
+    await this.deps.repo.save(workspace.withSpecReview(w, on), signal);
+  }
+
+  // name のワークスペースの方針ファイルのパスを返す。ファイルが無ければ雛形(厳しめ)を書く。なければ NotFoundError を投げる。
+  async preparePolicy(name: workspace.Name, signal?: AbortSignal): Promise<fspath.Abs> {
+    const w = await this.deps.repo.find(name, signal);
+    return this.deps.dirs.ensurePolicy(w.dir, workspace.policy.strictTemplate, signal);
   }
 
   // ワークスペースを閉じる。タスクが残っていれば ConflictError を投げる。

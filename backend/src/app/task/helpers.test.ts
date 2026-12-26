@@ -127,9 +127,9 @@ export async function orchestratedTask(e: Env): Promise<task.Task> {
   return createdTask(e);
 }
 
-// spawn は最初の 1 体で決めるブランチ名 fix-login でエージェントを増やす。2 体目からも同じ名前を渡せる。
+// spawn は最初の 1 体で決めるブランチ名 fix-login で、承認を求めるリードとしてエージェントを増やす。2 体目からも同じ名前を渡せる。
 export function spawn(e: Env, id: task.ID, ref: string): Promise<agent.Agent> {
-  return e.svc.spawn(id, ref, fixLogin);
+  return e.svc.spawn(id, ref, fixLogin, true);
 }
 
 export async function taskBranch(e: Env, id: task.ID): Promise<branch.Name> {
@@ -148,6 +148,7 @@ export async function legacySolo(e: Env): Promise<task.Task> {
     abs(soloWorktree),
     branch.zeroName,
     main,
+    agent.approvalApproved,
   );
   const ws = workspace.open(e.in.workspace, abs("/ws/alpha"), []);
   const tk = new task.Task({

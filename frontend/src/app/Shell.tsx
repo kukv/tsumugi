@@ -1,3 +1,4 @@
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ChevronsUpDown, Inbox, ListPlus, PanelLeft, PanelRight, SquarePen } from "lucide-react";
 import { type MouseEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type AgentView, errorMessage, type TaskView } from "../api/client";
@@ -29,6 +30,7 @@ import { Spinner } from "../ui/Spinner";
 import { WorkspaceBadge } from "../ui/WorkspaceBadge";
 import type { OpenTarget } from "./agentEvents";
 import { useApp } from "./AppProviders";
+import { showNotice } from "./notice";
 import { isModShortcut, keyLabel } from "./platform";
 import { useAgentEvents } from "./useAgentEvents";
 import { WarningBanner } from "./WarningBanner";
@@ -67,6 +69,16 @@ export function Shell() {
   // 会話の入力欄
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const [drafts] = useState(createDrafts);
+  const queryClient = useQueryClient();
+  const openPolicy = useMutation({
+    mutationFn: (name: string) => api.openPolicy(name),
+    onError: (e: unknown) => showNotice(errorMessage(e)),
+  });
+  const setSpecReview = useMutation({
+    mutationFn: ({ name, on }: { name: string; on: boolean }) => api.setSpecReview(name, on),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["tree"] }),
+    onError: (e: unknown) => showNotice(errorMessage(e)),
+  });
 
   const workspaces = useMemo(() => tree.data ?? [], [tree.data]);
   const { workspace, task, agent } = useMemo(() => resolveSeen(workspaces, seen), [workspaces, seen]);
@@ -182,6 +194,8 @@ export function Shell() {
         onPick={selectWorkspace}
         onNew={() => setDialog("workspace")}
         onClose={setClosingWorkspaceName}
+        onOpenPolicy={(name) => openPolicy.mutate(name)}
+        onToggleSpecReview={(name, on) => setSpecReview.mutate({ name, on })}
         trigger={
           sidebarShown ? (
             <button

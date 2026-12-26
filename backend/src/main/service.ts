@@ -4,7 +4,7 @@
 // 前の版から変えたところ:
 // - 終了の片づけはサービスに置かず、shutdown.ts に置く(ws のソケットは無い)。
 // - openUrl を足す(前の版は画面が直に URL を開いていた)。
-// - Electrobun に触れるもの(フォルダ選びのダイアログと、URL を開くこと)は Deps の関数で受ける(main/ で electrobun を import してよいのは electrobun.ts と index.ts だけ)。
+// - Electrobun に触れるもの(フォルダ選びのダイアログと、URL やファイルを開くこと)は Deps の関数で受ける(main/ で electrobun を import してよいのは electrobun.ts と index.ts だけ)。
 import type { Watcher } from "../app/attention/watcher";
 import { errorText } from "../app/internal/errors";
 import type { Service as OrchestrationService } from "../app/orchestration/service";
@@ -15,7 +15,7 @@ import type { CreateInput, RepoChoice, Service as TaskService } from "../app/tas
 import type { Service as WorkspaceService } from "../app/workspace/service";
 import * as agent from "../domain/agent/agent";
 import * as branch from "../domain/branch/branch";
-import { quote, ValidationError } from "../domain/errors";
+import { ConflictError, quote, ValidationError } from "../domain/errors";
 import * as fspath from "../domain/fspath/fspath";
 import * as repo from "../domain/repo/repo";
 import * as settings from "../domain/settings/settings";
@@ -61,6 +61,7 @@ import {
 // suggestedRepoRoot はリポジトリの置き場所の候補として出す ghq root(分からなければ空の値)。
 // pickFolder はフォルダを選ぶダイアログを出し、選んだパスを返す(取り消したら空の配列)。
 // openExternal は URL を既定のブラウザで開き、開けたかを返す。
+// openPath はファイルを既定のアプリで開き、開けたかを返す。
 export type Deps = {
   readonly workspaces: WorkspaceService;
   readonly tasks: TaskService;
@@ -74,6 +75,7 @@ export type Deps = {
   readonly suggestedRepoRoot: fspath.Abs;
   readonly pickFolder: () => Promise<string[]>;
   readonly openExternal: (url: string) => boolean;
+  readonly openPath: (path: string) => boolean;
 };
 
 // 空の agent.ID(setViewing で「どの会話も出していない」ときに渡す。ok が false なので使われない)。
@@ -134,13 +136,28 @@ export class Service {
   }
 
   // closeWorkspace はワークスペースを閉じる。中にタスクが残っていれば ConflictError(閉じない)。画面は先に、タスクごとに closeTask を呼ぶ。
-  // removeDir のとき、ディレクトリの中がリンクと空の tasks/ だけなら消す。
+  // removeDir のとき、ディレクトリの中がリンクと空の tasks/ と方針ファイルだけなら消す。
   // ほかのファイルがあって消さなかったときは、dirKept を true にして dir にそのパスを入れる。
   async closeWorkspace(name: string, removeDir: boolean): Promise<WorkspaceClosedView> {
     const n = workspace.newName(name);
     const w = await this.d.workspaces.find(n);
     const dirKept = await this.d.workspaces.close(n, removeDir);
     return { dirKept, dir: dirKept ? w.dir.toString() : "" };
+  }
+
+  // openPolicy はワークスペースの方針ファイルを既定のアプリで開く。ファイルが無ければ雛形を書いてから開く。
+  // 開けなければ ConflictError。
+  async openPolicy(name: string): Promise<void> {
+    const n = workspace.newName(name);
+    const p = await this.d.workspaces.preparePolicy(n);
+    if (!this.d.openPath(p.toString())) throw new ConflictError("方針ファイルを開けません");
+  }
+
+  // setSpecReview はワークスペースの、シニアに spec の承認を求めるかを切り替える。
+  // 動いているシニアには次の再開まで効かない。画面への知らせは送らないので、画面は呼んだあとにツリーを取り直す。
+  async setSpecReview(name: string, on: boolean): Promise<void> {
+    const n = workspace.newName(name);
+    await this.d.workspaces.setSpecReview(n, on);
   }
 
   // createTask はタスクを作る。リポの数(0 個を含む)に関わらず、リードのいるタスクになる。

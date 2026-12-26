@@ -12,6 +12,8 @@ export type AgentGuard = {
   readonly worktree: fspath.Abs;
   // タスクのディレクトリ。ゼロ値なら、ほかの worktree を指すかは見ない。
   readonly taskDir: fspath.Abs;
+  // 今、シニアの spec が承認済みかを返す。道具が呼ばれるたびに引く。投げたらガードは拒否する。
+  readonly approved: (signal?: AbortSignal) => Promise<boolean>;
 };
 
 // リードが触れてよい範囲。リードの worktree とシニアの worktree はシニアを作るたびに変わるので、

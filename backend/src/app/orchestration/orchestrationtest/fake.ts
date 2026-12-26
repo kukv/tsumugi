@@ -15,7 +15,7 @@ import type {
 // Call は Spawner と Sessions への 1 回の呼び出し。呼ばれた順を見るため、両方で 1 つの列に積む。
 // 使わないフィールドは持たない。
 export type Call = {
-  readonly method: "Add" | "Spawn" | "CutBranch" | "CutLeadBranch" | "Deliver" | "Enqueue" | "Send";
+  readonly method: "Add" | "Spawn" | "CutBranch" | "CutLeadBranch" | "Approve" | "Deliver" | "Enqueue" | "Send";
   readonly task?: task.ID;
   readonly ref?: string;
   readonly branch?: branch.Name;
@@ -23,6 +23,7 @@ export type Call = {
   readonly worktree?: agent.Name;
   readonly event?: timeline.Event;
   readonly text?: string;
+  readonly review?: boolean;
 };
 
 // Log は Spawner と Sessions が共有する呼び出しの記録。
@@ -46,12 +47,14 @@ export class Log {
 
 // Spawner は orchestration の Spawner のフェイク。spawn は agent、cutBranch と cutLeadBranch は渡された名前を返すか、err を投げる。
 // add は added を返すか、addErr を投げる(base は Call の branch に積む)。
+// approve は approved を返すか、err を投げる(名前は Call の worktree に積む)。
 export class Spawner implements OrchestrationSpawner {
   private readonly log: Log;
   agent: agent.Agent | undefined;
   err: unknown;
   added: Added | undefined;
   addErr: unknown;
+  approved = true;
 
   constructor(log: Log) {
     this.log = log;
@@ -64,8 +67,8 @@ export class Spawner implements OrchestrationSpawner {
     return this.added;
   }
 
-  async spawn(id: task.ID, ref: string, proposed: branch.Name): Promise<agent.Agent> {
-    this.log.add({ method: "Spawn", task: id, ref, branch: proposed });
+  async spawn(id: task.ID, ref: string, proposed: branch.Name, review: boolean): Promise<agent.Agent> {
+    this.log.add({ method: "Spawn", task: id, ref, branch: proposed, review });
     if (this.err !== undefined) throw this.err;
     if (this.agent === undefined) throw new Error("Spawner.agent を入れていません");
     return this.agent;
@@ -75,6 +78,12 @@ export class Spawner implements OrchestrationSpawner {
     this.log.add({ method: "CutBranch", task: id, agent: caller, branch: proposed });
     if (this.err !== undefined) throw this.err;
     return proposed;
+  }
+
+  async approve(id: task.ID, name: agent.Name): Promise<boolean> {
+    this.log.add({ method: "Approve", task: id, worktree: name });
+    if (this.err !== undefined) throw this.err;
+    return this.approved;
   }
 
   async cutLeadBranch(id: task.ID, worktree: agent.Name, proposed: branch.Name): Promise<branch.Name> {

@@ -37,6 +37,7 @@ export function newAgent(name: string): agent.Agent {
     fspathtest.abs("/ws/alpha/tasks/fix-login/" + name),
     branch.newName("fix-login"),
     branch.newName("main"),
+    agent.approvalApproved,
   );
 }
 

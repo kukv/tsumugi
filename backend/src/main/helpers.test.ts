@@ -71,6 +71,7 @@ export type Env = {
   sessions: Manager;
   picked: string[]; // pickFolder が返すもの
   opened: string[]; // openExternal に渡された URL
+  openedPaths: string[]; // openPath に渡されたパス
 };
 
 // afterEach で stopAll する
@@ -102,7 +103,7 @@ export function newEnv(
     publisher: new Recorder(),
     commands: new sessiontest.CommandStore(watch),
     contexts: new sessiontest.ContextStore(),
-    spec: (_t, a) => ({
+    spec: async (_t, a) => ({
       cwd: a.worktree,
       systemPrompt: "",
       model: "",
@@ -151,6 +152,7 @@ export function newEnv(
   const outlog = new outcometest.Log();
   const picked: string[] = [];
   const opened: string[] = [];
+  const openedPaths: string[] = [];
   const deps: Deps = {
     workspaces: new WorkspaceService({
       repo: wsRepo,
@@ -191,6 +193,10 @@ export function newEnv(
       opened.push(url);
       return true;
     },
+    openPath: (p) => {
+      openedPaths.push(p);
+      return true;
+    },
   };
   return {
     s: new Service(deps),
@@ -205,6 +211,7 @@ export function newEnv(
     sessions,
     picked,
     opened,
+    openedPaths,
   };
 }
 
@@ -220,6 +227,7 @@ export function soloTask(): { tk: task.Task; a: agent.Agent } {
     fspathtest.abs("/ws/alpha/tasks/feature-login/tsumugi"),
     branch.newName("feature/login"),
     branch.newName("main"),
+    agent.approvalApproved,
   );
   const tk = new task.Task({
     id: task.parseID("0193f3a0-0000-7000-8000-000000000001"),
@@ -260,6 +268,7 @@ export function orchestratedTask(): { tk: task.Task; o: agent.Agent; a: agent.Ag
     c0.worktree,
     branch.newName("feature/sso"),
     c0.base,
+    agent.approvalApproved,
   );
   const a2 = agent.newAgent(
     agent.parseID("0193f3a0-0000-7000-8000-000000000005"),
@@ -269,6 +278,7 @@ export function orchestratedTask(): { tk: task.Task; o: agent.Agent; a: agent.Ag
     dir.join("aurora-2"),
     branch.newName("feature/sso-2"),
     c0.base,
+    agent.approvalApproved,
   );
   return { tk: created.with({ agents: [a, a2] }), o, a };
 }

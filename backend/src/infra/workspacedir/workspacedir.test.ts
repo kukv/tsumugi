@@ -5,6 +5,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  readFileSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -356,6 +357,99 @@ describe("TestEnsureDir", () => {
     writeFileSync(file.toString(), "", { mode: 0o600 });
     const e = await rejection(d.ensureDir(file));
     expect(e).toBeInstanceOf(ConflictError);
+  });
+});
+
+describe("TestReadPolicy", () => {
+  test("ReadPolicy", async () => {
+    const base = abs(tempDir());
+    const d = new Dirs();
+
+    // 無ければ無いと返す
+    expect(await d.readPolicy(base)).toEqual({ ok: false });
+
+    // あれば中身を UTF-8 で返す
+    writeFileSync(path.join(base.toString(), "tsumugi.md"), "## シニア\n日本語\n", { mode: 0o600 });
+    expect(await d.readPolicy(base)).toEqual({ ok: true, value: "## シニア\n日本語\n" });
+  });
+
+  test("フォルダなら投げる", async () => {
+    const base = abs(tempDir());
+    mkdir(path.join(base.toString(), "tsumugi.md"));
+    const e = await rejection(new Dirs().readPolicy(base));
+    expect(e).toBeInstanceOf(Error);
+    expect((e as Error).message).toStartWith(`read ${path.join(base.toString(), "tsumugi.md")}: `);
+  });
+
+  test("取り消されていたら reason を投げる", async () => {
+    const ac = new AbortController();
+    const reason = new Error("取り消し");
+    ac.abort(reason);
+    expect(await rejection(new Dirs().readPolicy(abs(tempDir()), ac.signal))).toBe(reason);
+  });
+});
+
+describe("TestRemoveIfOnlyLinksWithPolicy", () => {
+  withLinks("リンクと空の tasks/ と tsumugi.md だけなら消して true", async () => {
+    const base = tempDir();
+    const target = path.join(base, "repo");
+    mkdir(target);
+    const dir = path.join(base, "alpha");
+    linkWorkspace(dir, target, "a");
+    mkdir(path.join(dir, "tasks"));
+    writeFileSync(path.join(dir, "tsumugi.md"), "## シニア\n", { mode: 0o600 });
+
+    expect(await new Dirs().removeIfOnlyLinks(abs(dir))).toBe(true);
+    expect(lstatOk(dir)).toBe(false);
+    expect(statSync(target).isDirectory()).toBe(true);
+  });
+
+  withLinks("ほかのファイルがあれば何も消さず、tsumugi.md も残して false", async () => {
+    const base = tempDir();
+    const target = path.join(base, "repo");
+    mkdir(target);
+    const dir = path.join(base, "alpha");
+    linkWorkspace(dir, target, "a");
+    writeFileSync(path.join(dir, "notes.md"), "x", { mode: 0o600 });
+    writeFileSync(path.join(dir, "tsumugi.md"), "## シニア\n", { mode: 0o600 });
+
+    expect(await new Dirs().removeIfOnlyLinks(abs(dir))).toBe(false);
+    expect(lstatOk(path.join(dir, "a"))).toBe(true);
+    expect(lstatOk(path.join(dir, "tsumugi.md"))).toBe(true);
+  });
+
+  test("tsumugi.md がフォルダなら消さずに false", async () => {
+    const dir = path.join(tempDir(), "alpha");
+    mkdir(path.join(dir, "tsumugi.md"));
+
+    expect(await new Dirs().removeIfOnlyLinks(abs(dir))).toBe(false);
+    expect(lstatOk(path.join(dir, "tsumugi.md"))).toBe(true);
+  });
+});
+
+describe("TestEnsurePolicy", () => {
+  test("無ければ template を書いてパスを返す", async () => {
+    const base = abs(tempDir());
+    const want = path.join(base.toString(), "tsumugi.md");
+    const p = await new Dirs().ensurePolicy(base, "# 雛形\n");
+    expect(p.toString()).toBe(want);
+    expect(readFileSync(want, "utf8")).toBe("# 雛形\n");
+  });
+
+  test("あれば中身を変えずにパスを返す", async () => {
+    const base = abs(tempDir());
+    const want = path.join(base.toString(), "tsumugi.md");
+    writeFileSync(want, "# 自分の方針\n", { mode: 0o600 });
+    const p = await new Dirs().ensurePolicy(base, "# 雛形\n");
+    expect(p.toString()).toBe(want);
+    expect(readFileSync(want, "utf8")).toBe("# 自分の方針\n");
+  });
+
+  test("取り消されていたら reason を投げる", async () => {
+    const ac = new AbortController();
+    const reason = new Error("取り消し");
+    ac.abort(reason);
+    expect(await rejection(new Dirs().ensurePolicy(abs(tempDir()), "x", ac.signal))).toBe(reason);
   });
 });
 

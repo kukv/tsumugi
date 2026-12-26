@@ -11,6 +11,13 @@ export function requireOrchestrator(t: Task, caller: agent.ID): void {
   }
 }
 
+// requireSenior は caller がリードでない(シニアである)ことを確かめる。リードなら ConflictError。
+export function requireSenior(t: Task, caller: agent.ID): void {
+  if (t.isOrchestrator(caller)) {
+    throw new ConflictError("シニアだけが使えます");
+  }
+}
+
 // from が to に送るときの宛先を返す。
 // エージェントが送れる宛先は lead だけ(前の名前 orchestrator も受け付ける)。リードはエージェントの名前で送る。
 export function recipient(t: Task, from: agent.ID, to: agent.Name): agent.Agent {

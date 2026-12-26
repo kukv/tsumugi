@@ -43,6 +43,8 @@ const requestKeys = {
   closeTask: true,
   setViewing: true,
   closeWorkspace: true,
+  openPolicy: true,
+  setSpecReview: true,
   settings: true,
   saveLocations: true,
   checkLocation: true,
@@ -210,7 +212,7 @@ describe("終わり始めたあと", () => {
     const { tk, a } = orchestratedTask();
     const e = newEnv([], [tk], []);
     await e.sessions.stopAll();
-    const ws = wsTools(a.role, a.id, e.deps.orchestration).find((t) => t.name === "ws_msg");
+    const ws = wsTools(a.role, a.id, e.deps.orchestration, false).find((t) => t.name === "ws_msg");
     if (ws === undefined) throw new Error("ws_msg がありません");
     // 溜めただけ(QueuedError)なので、道具は受け付けたと答える。次に起動したときに届く
     expect(await ws.handle({ to: "orchestrator", text: "終わりました" })).toEqual({

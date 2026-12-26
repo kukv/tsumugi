@@ -4,6 +4,7 @@ import * as agent from "../../domain/agent/agent";
 import * as branch from "../../domain/branch/branch";
 import * as command from "../../domain/command/command";
 import * as fspath from "../../domain/fspath/fspath";
+import type { Maybe } from "../../domain/maybe";
 import * as repo from "../../domain/repo/repo";
 import * as task from "../../domain/task/task";
 import * as timeline from "../../domain/timeline/timeline";
@@ -45,6 +46,8 @@ export type Env = {
   watch: sessiontest.Watch;
   id: agent.ID;
   a: agent.Agent;
+  // failSpec は以後の起動の指定の組み立てが err を投げるようにする。
+  failSpec: (err: unknown) => void;
 };
 
 // newTask はリードとエージェント 1 体のタスクを作る。sid が空でなければセッション ID を持たせる。
@@ -58,6 +61,7 @@ export function newTask(name: string, sid: string): task.Task {
     fspathtest.abs("/ws/alpha/tasks/fix-login/" + name),
     branch.newName("fix-login"),
     branch.newName("main"),
+    agent.approvalApproved,
   );
   if (sid !== "") {
     a = a.withSession(agent.newSessionID(sid));
@@ -85,6 +89,7 @@ export function newEnvWith(tk: task.Task, ctxs: sessiontest.ContextStore = new s
   const watch = new sessiontest.Watch();
   const first = tk.agents[0];
   if (first === undefined) throw new Error("エージェントのいないタスクです");
+  let specErr: Maybe<unknown> = { ok: false };
   const e = {
     cli: new sessiontest.Adapter(watch),
     store: new sessiontest.AgentStore(watch, tk),
@@ -96,6 +101,9 @@ export function newEnvWith(tk: task.Task, ctxs: sessiontest.ContextStore = new s
     watch,
     id: first.id,
     a: first,
+    failSpec: (err: unknown) => {
+      specErr = { ok: true, value: err };
+    },
   };
   const m = new Manager({
     cli: e.cli,
@@ -106,19 +114,22 @@ export function newEnvWith(tk: task.Task, ctxs: sessiontest.ContextStore = new s
     publisher: new Publishers([e.rec, { publish: () => watch.notify() }]),
     commands: e.cmds,
     contexts: e.ctxs,
-    spec: (_t, a) => ({
-      cwd: a.worktree,
-      systemPrompt: "role",
-      model: "",
-      resume: agent.zeroSessionID,
-      pluginDir: fspath.zeroAbs,
-      env: specEnv,
-      permissionMode: "",
-      allowedTools: [],
-      disallowedTools: [],
-      guard: { ok: false },
-      tools: [],
-    }),
+    spec: async (_t, a) => {
+      if (specErr.ok) throw specErr.value;
+      return {
+        cwd: a.worktree,
+        systemPrompt: "role",
+        model: "",
+        resume: agent.zeroSessionID,
+        pluginDir: fspath.zeroAbs,
+        env: specEnv,
+        permissionMode: "",
+        allowedTools: [],
+        disallowedTools: [],
+        guard: { ok: false },
+        tools: [],
+      };
+    },
     now: () => now,
     probe: probeSpec,
   });

@@ -65,6 +65,8 @@ export function handlers(
     closeTask: wrap((p) => s.closeTask(p.taskId)),
     setViewing: wrap((p) => s.setViewing(p.agentId)),
     closeWorkspace: wrap((p) => s.closeWorkspace(p.name, p.removeDir)),
+    openPolicy: wrap((p) => s.openPolicy(p.name)),
+    setSpecReview: wrap((p) => s.setSpecReview(p.name, p.on)),
     settings: wrap(() => s.settings()),
     saveLocations: wrap((p) => s.saveLocations(p.input)),
     checkLocation: wrap((p) => s.checkLocation(p.path)),

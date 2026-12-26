@@ -58,20 +58,24 @@ export async function checkTool(
   }
 }
 
-type BaseRequest = Omit<guard.Request, "detached">;
+type BaseRequest = Omit<guard.Request, "detached" | "unapproved">;
 
 async function decideAgentAsync(
   req: BaseRequest,
   scope: guard.AgentGuard,
   signal?: AbortSignal,
 ): Promise<guard.Decision> {
-  const r: guard.Request = { ...req, detached: await detached(scope.worktree, signal) };
+  const r: guard.Request = {
+    ...req,
+    detached: await detached(scope.worktree, signal),
+    unapproved: !(await scope.approved(signal)),
+  };
   const s: guard.Scope = { worktree: scope.worktree.toString(), taskDir: scope.taskDir.toString() };
   return decideAsync((resolve) => guard.decide(r, s, resolve), signal);
 }
 
 // decideLeadAsync はリードの今の範囲を引き、リードの worktree ごとにまだブランチが無いかを見て判定する。
-// r.detached は decideLead が見ないので false にする。
+// r.detached と r.unapproved は decideLead が見ないので false にする。
 async function decideLeadAsync(
   req: BaseRequest,
   scope: guard.LeadGuard,
@@ -83,7 +87,7 @@ async function decideLeadAsync(
     own.push({ dir: dir.toString(), detached: await detached(dir, signal) });
   }
   const s: guard.LeadScope = { taskDir: scope.taskDir.toString(), own, seniors: w.seniors.map((d) => d.toString()) };
-  const r: guard.Request = { ...req, detached: false };
+  const r: guard.Request = { ...req, detached: false, unapproved: false };
   return decideAsync((resolve) => guard.decideLead(r, s, resolve), signal);
 }
 

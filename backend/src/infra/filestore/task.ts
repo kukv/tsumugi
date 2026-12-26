@@ -40,6 +40,7 @@ type AgentRow = {
   branch: string;
   base: string;
   sessionId: string; // 空なら書かない
+  specPending: boolean; // 承認待ちのときだけ書く。無い行(前の版)は承認済み
 };
 
 type CheckoutRow = {
@@ -86,6 +87,7 @@ function newAgentRow(a: agent.Agent): AgentRow {
     branch: "",
     base: "",
     sessionId: "",
+    specPending: !agent.isApproved(a.approval),
   };
   if (!agent.isOrchestrator(a.role)) {
     row.repo = a.repo.toString();
@@ -123,6 +125,7 @@ function encodeAgentRow(r: AgentRow): Record<string, unknown> {
   out["branch"] = r.branch;
   out["base"] = r.base;
   if (r.sessionId !== "") out["sessionId"] = r.sessionId;
+  if (r.specPending) out["specPending"] = true;
   return out;
 }
 
@@ -170,6 +173,7 @@ function decodeAgentRow(v: unknown): AgentRow {
     branch: decode.str(o, "branch", w),
     base: decode.str(o, "base", w),
     sessionId: decode.str(o, "sessionId", w),
+    specPending: decode.bool(o, "specPending", w),
   };
 }
 
@@ -237,7 +241,8 @@ function agentToDomain(r: AgentRow): agent.Agent {
     // 空は「まだブランチが無い」
     const br = r.branch === "" ? branch.zeroName : branch.newName(r.branch);
     const base = branch.newName(r.base);
-    a = agent.newAgent(id, name, rp, repoDir, worktree, br, base);
+    const approval = r.specPending ? agent.approvalPending : agent.approvalApproved;
+    a = agent.newAgent(id, name, rp, repoDir, worktree, br, base, approval);
   }
   if (r.sessionId !== "") {
     a = a.withSession(agent.newSessionID(r.sessionId));

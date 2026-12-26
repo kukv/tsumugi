@@ -2,7 +2,7 @@
 // それが使う境界の型。
 // Service が WsHandlers を満たし、wsTools に渡すと道具の処理になる。
 // 一覧は WsHandlers の list(呼ぶのは ws_ls だけ)。queueHandoff の本体は handoff.ts に置く。
-import type * as agent from "../../domain/agent/agent";
+import * as agent from "../../domain/agent/agent";
 import * as branch from "../../domain/branch/branch";
 import { ValidationError } from "../../domain/errors";
 import type { Maybe } from "../../domain/maybe";
@@ -26,17 +26,21 @@ export type Added = {
   readonly added: boolean;
 };
 
-// Spawner はタスクにリポを足し、エージェントを 1 体増やし、まだブランチの無いエージェントのブランチを切る。実装は task.Service。
+// Spawner はタスクにリポを足し、エージェントを 1 体増やし、まだブランチの無いエージェントのブランチを切り、シニアの spec を承認する。
+// 実装は task.Service。
 export interface Spawner {
   // add の ref はリポの名前か本体の絶対パス。base はデフォルトブランチで、渡していなければ空の値。
   // もうタスクにあれば何もせず、今のチェックアウトを added: false で返す。
   add(id: task.ID, ref: string, base: branch.Name, signal?: AbortSignal): Promise<Added>;
   // spawn の ref はチェックアウトの名前かリポのフルパス。proposed はブランチ名で、渡していなければ空の値。
-  spawn(id: task.ID, ref: string, proposed: branch.Name, signal?: AbortSignal): Promise<agent.Agent>;
+  // review が真なら作るシニアを承認待ちに、偽なら承認済みにする。
+  spawn(id: task.ID, ref: string, proposed: branch.Name, review: boolean, signal?: AbortSignal): Promise<agent.Agent>;
   // cutBranch は caller の worktree にブランチを切り、切った名前を返す。
   cutBranch(id: task.ID, caller: agent.ID, proposed: branch.Name, signal?: AbortSignal): Promise<branch.Name>;
   // cutLeadBranch はリードの worktree(名前が worktree のチェックアウト)にブランチを切り、切った名前を返す。
   cutLeadBranch(id: task.ID, worktree: agent.Name, proposed: branch.Name, signal?: AbortSignal): Promise<branch.Name>;
+  // approve は名前のシニアの spec を承認済みにして保存する。通したら true、もう承認済みなら何もせず false。
+  approve(id: task.ID, name: agent.Name, signal?: AbortSignal): Promise<boolean>;
 }
 
 // Sessions はエージェントのプロセスに届ける。実装は session.Manager。
@@ -65,6 +69,9 @@ export type Deps = {
 
 const emptyInstruction = "最初の指示が空です。エージェントに渡す指示を書いてください";
 const emptyText = "本文が空です。送る文を書いてください";
+const emptySpec = "spec が空です。spec の本文を書いてください";
+const specGuide = "ws_approve で通すか、ws_msg で理由を送って差し戻してください。";
+const approvedNotice = "リードが spec を承認しました。実装に入ってください。";
 
 export class Service implements WsHandlers {
   private readonly deps: Deps;
@@ -80,12 +87,12 @@ export class Service implements WsHandlers {
   // エージェントを作ったあとで指示を届けられなかったときは、作ったことと、ws_spawn をやり直さないことを書いたエラーを投げる
   // (やり直すと同じリポに 2 体目ができる)。指示が溜まっていれば、QueuedError を cause に持ったまま投げる。
   // 指示が空なら、何も作らずに ValidationError を投げる。
-  async spawn(caller: agent.ID, input: SpawnInput, signal?: AbortSignal): Promise<agent.Agent> {
+  async spawn(caller: agent.ID, input: SpawnInput, review: boolean, signal?: AbortSignal): Promise<agent.Agent> {
     requireText(input.instruction, emptyInstruction);
     const t = await this.deps.tasks.findByAgent(caller, signal);
     t.requireOrchestrator(caller);
     const added = await this.deps.spawner.add(t.id, input.repo, branch.zeroName, signal);
-    const a = await this.deps.spawner.spawn(t.id, added.checkout.name.toString(), input.branch, signal);
+    const a = await this.deps.spawner.spawn(t.id, added.checkout.name.toString(), input.branch, review, signal);
     try {
       await this.deps.sessions.deliver(
         a.id,
@@ -141,6 +148,43 @@ export class Service implements WsHandlers {
     const rcpt = t.recipient(caller, to);
     const sender = t.agent(caller);
     await this.deps.sessions.deliver(rcpt.id, userMessage(this.deps, sender.name.toString(), "", text), signal);
+  }
+
+  // submitSpec はシニア caller の spec の本文 text を、承認の依頼の頭を付けて、シニアからのメッセージとしてリードに届ける。
+  // 届け方は message と同じで、溜めただけなら QueuedError をそのまま投げる。本文が空なら ValidationError、リードが呼ぶと ConflictError。
+  async submitSpec(caller: agent.ID, text: string, signal?: AbortSignal): Promise<void> {
+    requireText(text, emptySpec);
+    const t = await this.deps.tasks.findByAgent(caller, signal);
+    t.requireSenior(caller);
+    const sender = t.agent(caller);
+    const lead = t.recipient(caller, agent.leadName());
+    const body = `［${sender.name.toString()} より spec の承認の依頼］\n${specGuide}\n${text}`;
+    await this.deps.sessions.deliver(lead.id, userMessage(this.deps, sender.name.toString(), "", body), signal);
+  }
+
+  // approve はリード caller の依頼で、名前のシニアの spec を承認する。通したらシニアに知らせて true、もう承認済みなら何も届けず false。
+  // 承認を保存したあとで知らせが溜まっただけ(QueuedError)なら、ログに残して true を返す(承認はもう効いていて、次の起動で届く)。
+  async approve(caller: agent.ID, name: agent.Name, signal?: AbortSignal): Promise<boolean> {
+    const t = await this.deps.tasks.findByAgent(caller, signal);
+    t.requireOrchestrator(caller);
+    if (!(await this.deps.spawner.approve(t.id, name, signal))) return false;
+    const senior = t.recipient(caller, name);
+    try {
+      await this.deps.sessions.deliver(
+        senior.id,
+        userMessage(this.deps, timeline.fromOrchestrator, "", approvedNotice),
+        signal,
+      );
+    } catch (e) {
+      // 業務上の分岐: 溜めてあれば次の起動で届くので、承認したことを返す
+      if (!isQueued(e)) throw e;
+      console.warn("承認の知らせを届けられず、溜めました", {
+        caller: caller.toString(),
+        to: name.toString(),
+        err: errorText(e),
+      });
+    }
+    return true;
   }
 
   // list は caller と同じタスクのエージェント(オーケストレーターは含めない)と、それぞれの状態を返す。
