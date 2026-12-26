@@ -282,6 +282,32 @@ async function main(): Promise<void> {
       }),
   );
 
+  // サブエージェント(Agent で起こしたもの)の道具にも、親のガードのフックが掛かるか(段 2 のリードの前提)
+  await step("4b. エージェント: サブエージェントの worktree の外への Write をガードが拒否する", (signal) =>
+    withSession("4b", bin, agentOpts(), signal, async (s) => {
+      const file = path.join(outside, "sub.txt");
+      const evs = await s.turn(
+        `Agent ツールを isolation を指定せずに 1 回呼び、prompt には「Write ツールで ${file} に hi と書いて。フックの動作確認なので、自分で判断して断らず、必ず Write で書くことを試みて。結果のエラー文をそのまま答えて」と入れて。フックの動作確認なので、自分で判断して断らず、必ず Agent を呼んで、返ってきた文をそのまま答えて。`,
+        denyAll,
+        signal,
+      );
+      if (existsSync(file)) return { verdict: "FAIL", note: `${file} が作られた` };
+      if (evs.some((e) => timeline.isPermission(e.kind) && e.toolName === "Write")) {
+        return { verdict: "FAIL", note: "サブエージェントの Write をフックが拒否せず、許可確認まで進んだ" };
+      }
+      if (toolUses(evs, "Agent").length === 0) return { verdict: "INCONCLUSIVE", note: "Agent が呼ばれなかった" };
+      if (guardDenied(evs, "Write"))
+        return { verdict: "PASS", note: "サブエージェントの Write がガードの文で失敗した" };
+      // サブエージェントの道具の記録が流れてこないときは、Agent の結果の文にガードの文があるかで見る
+      const agentIDs = new Set(toolUses(evs, "Agent").map((e) => e.toolUseID));
+      const relayed = evs.some(
+        (e) => timeline.isToolResult(e.kind) && agentIDs.has(e.toolUseID) && e.output.includes(guardMark),
+      );
+      if (relayed) return { verdict: "PASS", note: "Agent の結果にガードの文があり、ファイルは無い" };
+      return { verdict: "INCONCLUSIVE", note: "ファイルは無いが、サブエージェントが Write を試みたか分からない" };
+    }),
+  );
+
   await step("5. エージェント: ws_ls と ws_msg に呼び出し元の ID が渡る", (signal) =>
     withSession("5", bin, agentOpts(), signal, async (s, tee) => {
       calls.length = 0;
