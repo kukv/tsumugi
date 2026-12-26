@@ -190,15 +190,30 @@ export class Dirs implements appsettings.Dirs, appworkspace.Dirs, apptask.Dirs {
   }
 
   // ensurePolicy は dir の直下の方針ファイルが無ければ template を書き、そのパスを返す。
-  // もうあれば(フォルダでも)書かずにパスを返す。あるかを確かめてから書くあいだに置かれても上書きしないよう、wx で開く。
+  // もうあれば書かずにパスを返す。あるかを確かめてから書くあいだに置かれても上書きしないよう、wx で開く。
+  // 利用者が手を打てるよう、dir が無いときと、方針ファイルがふつうのファイルでない(リンクはたどって見る。
+  // フォルダ・行き先の無いリンク・読めないものも含む)ときは ConflictError で包む。
+  // Windows の wx は行き先の無いリンクをたどって行き先を作るので、先に lstat で何かあるかを見て、あれば書かない。
   async ensurePolicy(dir: fspath.Abs, template: string, signal?: AbortSignal): Promise<fspath.Abs> {
     signal?.throwIfAborted();
     const p = dir.join(policy.fileName);
-    try {
-      await writeFile(p.toString(), template, { encoding: "utf8", flag: "wx", mode: 0o600 });
-    } catch (e) {
-      if (code(e) !== "EEXIST") throw wrap(`write ${p.toString()}`, e);
+    if (!(await lstatOk(p.toString()))) {
+      try {
+        await writeFile(p.toString(), template, { encoding: "utf8", flag: "wx", mode: 0o600 });
+        return p;
+      } catch (e) {
+        if (code(e) === "ENOENT") throw new ConflictError(policyNoDir, { cause: e });
+        if (code(e) !== "EEXIST") throw wrap(`write ${p.toString()}`, e);
+      }
     }
+    signal?.throwIfAborted();
+    let file = false;
+    try {
+      file = (await stat(p.toString())).isFile();
+    } catch (e) {
+      throw new ConflictError(policyNotFile, { cause: e });
+    }
+    if (!file) throw new ConflictError(policyNotFile);
     return p;
   }
 
@@ -212,6 +227,10 @@ export class Dirs implements appsettings.Dirs, appworkspace.Dirs, apptask.Dirs {
     }
   }
 }
+
+// ensurePolicy が方針ファイルを用意できないときの理由。
+const policyNoDir = "方針ファイルを書けません: ワークスペースのフォルダがありません";
+const policyNotFile = `方針ファイルを開けません: ${policy.fileName} がファイルではありません`;
 
 async function scanRepos(dir: fspath.Abs, repoRoots: readonly string[], signal?: AbortSignal): Promise<repo.Path[]> {
   let entries: Dirent[];

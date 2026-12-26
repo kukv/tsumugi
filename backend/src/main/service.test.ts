@@ -5,6 +5,7 @@ import * as attentiontest from "../app/attention/attentiontest/fake";
 import { Watcher } from "../app/attention/watcher";
 import { Service as SettingsService } from "../app/settings/service";
 import * as tasktest from "../app/task/tasktest/fake";
+import * as agent from "../domain/agent/agent";
 import { ConflictError, NotFoundError, ValidationError } from "../domain/errors";
 import * as repo from "../domain/repo/repo";
 import * as settings from "../domain/settings/settings";
@@ -243,6 +244,17 @@ describe("setSpecReview", () => {
     const { s } = newEnv([alpha()], [], []);
     await s.setSpecReview("alpha", false);
     expect(at(await s.tree(), 0).specReview).toBe(false);
+  });
+
+  test("要らないにすると承認待ちのシニアを承認済みにして保存し、要るにしても戻さない", async () => {
+    const { tk } = orchestratedTask();
+    const pending = tk.with({ agents: tk.agents.map((a) => a.with({ approval: agent.approvalPending })) });
+    const { s, tasks } = newEnv([alphaOf(tk)], [pending], []);
+    await s.setSpecReview("alpha", false);
+    const approved = (await tasks.find(tk.id)).agents.map((a) => a.approval);
+    expect(approved).toEqual(tk.agents.map(() => agent.approvalApproved));
+    await s.setSpecReview("alpha", true);
+    expect((await tasks.find(tk.id)).agents.map((a) => a.approval)).toEqual(approved);
   });
 
   test("居ない名前は NotFoundError、正しくない名前は入力の誤り", async () => {

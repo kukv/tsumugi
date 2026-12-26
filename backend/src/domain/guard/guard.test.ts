@@ -485,6 +485,17 @@ describe("TestDecideUnapprovedCommit", () => {
     const r = { ...bash("git commit -m x"), detached: true };
     expect(guard.decide(r, scope({ worktree: wt, taskDir }), identity)).toEqual({ deny: true, reason: unapproved });
   });
+  test("承認待ちでも、ブランチの切り替えはブランチの理由のまま", () => {
+    expect(guard.decide(bash("git switch -c x"), scope({ worktree: wt, taskDir }), identity)).toEqual({
+      deny: true,
+      reason: "tsumugi: ブランチの切り替えと git worktree は使えません。今のブランチのまま作業してください。",
+    });
+  });
+  test("承認待ちでも、ほかの worktree を指すコマンドは兄弟の理由のまま", () => {
+    expect(
+      guard.decide(bash("cat " + taskDir + "/warden-tf/main.tf"), scope({ worktree: wt, taskDir }), identity),
+    ).toEqual({ deny: true, reason: "tsumugi: 同じタスクのほかの worktree には触れません。" });
+  });
 });
 
 describe("TestDecideApproved", () => {

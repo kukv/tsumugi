@@ -181,11 +181,18 @@ describe("TestCancelStaysPendingWhenSaveFails", () => {
     p.emit(permissionEvent("r1"));
     await waitStatus(e, agent.statusWaiting);
 
-    e.tl.failAppend(new Error("disk full"));
-    p.emit(cancelEvent("r1"));
-    await waitFor(e, "append rejected", () => e.tl.rejected() === 1);
-    expect(timeline.isPermissionPending((await permissionItem(e, "r1")).permission)).toBe(true);
-    expect((await resolvedEvents(e, "r1")).published.length).toBe(0);
+    // 保存できなかったことはログに残す(出力には出さない)
+    const logged = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      e.tl.failAppend(new Error("disk full"));
+      p.emit(cancelEvent("r1"));
+      await waitFor(e, "append rejected", () => e.tl.rejected() === 1);
+      expect(timeline.isPermissionPending((await permissionItem(e, "r1")).permission)).toBe(true);
+      expect((await resolvedEvents(e, "r1")).published.length).toBe(0);
+      expect(logged).toHaveBeenCalledWith("エージェントの記録を保存できません", expect.anything());
+    } finally {
+      logged.mockRestore();
+    }
 
     e.tl.failAppend(undefined);
     p.close();
@@ -428,13 +435,19 @@ describe("TestPublishOrder", () => {
     want.push("event:message", "event:tool_use", "event:turn_end", "status:idle");
     expect(describeEvents(e.rec.events())).toEqual(want);
 
-    // 保存に失敗したら発行しない
+    // 保存に失敗したら発行しない。保存できなかったことはログに残す(出力には出さない)
     const boom = new Error("disk full");
-    e.tl.failAppend(boom);
-    await expect(e.m.send(e.id, "lost")).rejects.toBe(boom);
-    expect(p.sent()).toEqual(["hello"]);
-    p.emit(new timeline.Event({ kind: timeline.kindToolUse, at: now, toolUseID: "t2", toolName: "Read" }));
-    await waitFor(e, "failed append of tool_use", () => e.tl.rejected() === 2);
+    const logged = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      e.tl.failAppend(boom);
+      await expect(e.m.send(e.id, "lost")).rejects.toBe(boom);
+      expect(p.sent()).toEqual(["hello"]);
+      p.emit(new timeline.Event({ kind: timeline.kindToolUse, at: now, toolUseID: "t2", toolName: "Read" }));
+      await waitFor(e, "failed append of tool_use", () => e.tl.rejected() === 2);
+      expect(logged).toHaveBeenCalledWith("エージェントの記録を保存できません", expect.anything());
+    } finally {
+      logged.mockRestore();
+    }
     e.tl.failAppend(undefined);
     p.emit(new timeline.Event({ kind: timeline.kindMessage, at: now, role: timeline.roleAssistant, text: "after" }));
     await waitStatus(e, agent.statusWorking);
@@ -608,7 +621,17 @@ describe("TestCommandsEmptyWhenStoreBroken", () => {
   test("CommandsEmptyWhenStoreBroken", async () => {
     const e = newEnv("");
     e.cmds.failLast(new Error("broken"));
-    expect(await e.m.commands(e.id)).toEqual([]);
+    // 読めなかったことはログに残す(出力には出さない)
+    const logged = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      expect(await e.m.commands(e.id)).toEqual([]);
+      expect(logged).toHaveBeenCalledWith("最後のコマンドの一覧を読めません", {
+        agent: e.id.toString(),
+        err: "broken",
+      });
+    } finally {
+      logged.mockRestore();
+    }
   });
 });
 

@@ -1,5 +1,5 @@
 // ログインシェルの代わりに、一時ディレクトリに置いた偽のシェルを使う。利用者の $SHELL と dotfiles は起動しない。
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -79,9 +79,15 @@ describe("TestImport", () => {
     expect(process.env["PWD"]).toBe("/keep");
     expect(process.env["SHLVL"]).toBe("1");
 
-    // PATH が空か無い結果は取り込まない。
+    // PATH が空か無い結果は取り込まない。取り込まないことはログに残す(出力には出さない)
     setenv("SHELL", fakeShell(String.raw`printf '__TSUMUGI_ENV__PATH=\0TSUMUGI_TEST_A=2\0'`));
-    await importEnv();
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      await importEnv();
+      expect(warn).toHaveBeenCalledWith("ログインシェルの環境変数に PATH が無いので取り込みません", expect.anything());
+    } finally {
+      warn.mockRestore();
+    }
     expect(process.env["PATH"]).toBe("/opt/x:/usr/bin");
     expect(process.env["TSUMUGI_TEST_A"]).toBe("1");
   });

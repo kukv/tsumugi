@@ -46,8 +46,13 @@ export function str(o: JsonObject, name: string, where: string): string {
 }
 
 export function bool(o: JsonObject, name: string, where: string): boolean {
+  return boolOr(o, name, false, where);
+}
+
+// 無い項目と null を dflt で読む真偽値。
+export function boolOr(o: JsonObject, name: string, dflt: boolean, where: string): boolean {
   const v = field(o, name);
-  if (v === undefined || v === null) return false;
+  if (v === undefined || v === null) return dflt;
   if (typeof v !== "boolean") throw mismatch(v, `${where}.${name}`, "bool");
   return v;
 }

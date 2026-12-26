@@ -461,6 +461,37 @@ describe("TestAgentApproval", () => {
     ).toEqual({ deny: false });
   });
 
+  test("承認待ちなら Bash と Monitor の git commit を拒否し、承認済みなら通す", async () => {
+    const wt = tempDir();
+    const commit = { command: "git commit -m x", description: "コミット" };
+    for (const tool of ["Bash", "Monitor"]) {
+      expect({
+        tool,
+        d: await checkTool(
+          withApproved(wt, async () => false),
+          tool,
+          commit,
+          wt,
+        ),
+      }).toEqual({
+        tool,
+        d: { deny: true, reason: unapproved },
+      });
+      expect({
+        tool,
+        d: await checkTool(
+          withApproved(wt, async () => true),
+          tool,
+          commit,
+          wt,
+        ),
+      }).toEqual({
+        tool,
+        d: { deny: false },
+      });
+    }
+  });
+
   test("承認の状態を引くところで投げたら拒否", async () => {
     const wt = tempDir();
     const s = withApproved(wt, async () => {

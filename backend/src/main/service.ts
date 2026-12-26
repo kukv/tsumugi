@@ -154,10 +154,12 @@ export class Service {
   }
 
   // setSpecReview はワークスペースの、シニアに spec の承認を求めるかを切り替える。
-  // 動いているシニアには次の再開まで効かない。画面への知らせは送らないので、画面は呼んだあとにツリーを取り直す。
+  // 要らないにしたら、そのワークスペースの承認待ちのシニアを承認済みにする(あとで要るに戻しても、作業の途中で止めないため)。
+  // 動いているシニアには次の再開まで効かない。ワークスペースの切り替えは画面へ知らせないので、画面は呼んだあとにツリーを取り直す。
   async setSpecReview(name: string, on: boolean): Promise<void> {
     const n = workspace.newName(name);
-    await this.d.workspaces.setSpecReview(n, on);
+    const w = await this.d.workspaces.setSpecReview(n, on);
+    await this.d.tasks.approvePendingIn(w);
   }
 
   // createTask はタスクを作る。リポの数(0 個を含む)に関わらず、リードのいるタスクになる。

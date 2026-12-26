@@ -214,11 +214,17 @@ describe("終わり始めたあと", () => {
     await e.sessions.stopAll();
     const ws = wsTools(a.role, a.id, e.deps.orchestration, false).find((t) => t.name === "ws_msg");
     if (ws === undefined) throw new Error("ws_msg がありません");
-    // 溜めただけ(QueuedError)なので、道具は受け付けたと答える。次に起動したときに届く
-    expect(await ws.handle({ to: "orchestrator", text: "終わりました" })).toEqual({
-      text: "受け付けました。相手を起動できなかったので溜めてあり、次に起動したときに届きます。送り直さないでください。",
-      isError: false,
-    });
+    // 溜めただけ(QueuedError)なので、道具は受け付けたと答える。次に起動したときに届く。溜めたことはログに残す(出力には出さない)
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      expect(await ws.handle({ to: "orchestrator", text: "終わりました" })).toEqual({
+        text: "受け付けました。相手を起動できなかったので溜めてあり、次に起動したときに届きます。送り直さないでください。",
+        isError: false,
+      });
+      expect(warn).toHaveBeenCalledWith("ws_msg の宛先を起動できず、溜めました", expect.anything());
+    } finally {
+      warn.mockRestore();
+    }
     expect(e.cli.starts()).toEqual([]);
   });
 

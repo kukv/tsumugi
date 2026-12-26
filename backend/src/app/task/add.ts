@@ -64,7 +64,7 @@ export async function add(
 }
 
 // existingCheckout は ref のチェックアウトがもうあれば返す。NotFoundError だけを「無い」とみなす。
-function existingCheckout(t: task.Task, ref: string): Maybe<task.Checkout> {
+export function existingCheckout(t: task.Task, ref: string): Maybe<task.Checkout> {
   try {
     return { ok: true, value: t.findCheckout(ref) };
   } catch (e) {

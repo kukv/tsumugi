@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import * as fspathtest from "../../fspathtest/fspathtest";
 import * as agent from "../agent/agent";
-import { ConflictError } from "../errors";
+import * as branch from "../branch/branch";
+import { ConflictError, ValidationError } from "../errors";
 import {
   addPlanned,
   mustBranch,
@@ -93,6 +94,36 @@ describe("TestPlanSpawnRejects", () => {
     expect(() => solo.planSpawn(c, mustBranch("feature/x"), false)).toThrow(ConflictError);
     expect(() => solo.planSpawn(c, mustBranch("feature/x"), false)).toThrow(
       "いまの状態ではできません: ソロのタスクにはエージェントを増やせません",
+    );
+  });
+});
+
+// requireSpawnable は、リポを足す前に分かる理由(ブランチ名の決まりと上限)で断り、使うブランチ名を返す。
+describe("TestRequireSpawnable", () => {
+  test("決まっていなければ渡した名前、決まっていれば決まった名前を返す", () => {
+    const tk = orchestratedTask("github.com/kukv/aurora");
+    expect(tk.requireSpawnable(mustBranch("align-url"))).toEqual(mustBranch("align-url"));
+    const decided = tk.with({ branch: mustBranch("align-url") });
+    expect(decided.requireSpawnable(branch.zeroName)).toEqual(mustBranch("align-url"));
+  });
+
+  test("ブランチ名が決まっておらず、渡していなければ ValidationError", () => {
+    const tk = orchestratedTask("github.com/kukv/aurora");
+    expect(() => tk.requireSpawnable(branch.zeroName)).toThrow(ValidationError);
+  });
+
+  test("決まった名前と違えば ConflictError", () => {
+    const tk = orchestratedTask("github.com/kukv/aurora").with({ branch: mustBranch("align-url") });
+    expect(() => tk.requireSpawnable(mustBranch("other"))).toThrow(
+      "いまの状態ではできません: このタスクのブランチ名は align-url に決まっています",
+    );
+  });
+
+  test("エージェントが上限までいれば ConflictError", () => {
+    let tk = orchestratedTask("github.com/kukv/aurora");
+    for (let i = 0; i < task.maxAgents; i++) tk = tk.addAgent(newAgent(`a${i}`));
+    expect(() => tk.requireSpawnable(mustBranch("align-url"))).toThrow(
+      "いまの状態ではできません: エージェントは 5 体までです",
     );
   });
 });

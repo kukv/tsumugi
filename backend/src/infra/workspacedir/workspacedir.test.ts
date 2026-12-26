@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import {
   chmodSync,
   lstatSync,
@@ -232,10 +232,16 @@ describe("TestScanSkipsUnreadableWorkspace", () => {
     // 一時ディレクトリを消せるよう戻す
     cleanups.push(() => chmodSync(locked, 0o755));
 
-    // 読めないワークスペースで止まらない
-    const got = await new Dirs().scan(abs(root), [abs(tempDir())]);
+    // 読めないワークスペースで止まらない。飛ばしたことはログに残す(出力には出さない)
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const got = await new Dirs().scan(abs(root), [abs(tempDir())]);
 
-    expect(got.map((w) => w.name.toString())).toEqual(["ok"]);
+      expect(got.map((w) => w.name.toString())).toEqual(["ok"]);
+      expect(warn).toHaveBeenCalledWith("ワークスペースのディレクトリを読めないので飛ばします", expect.anything());
+    } finally {
+      warn.mockRestore();
+    }
   });
 });
 
@@ -450,6 +456,41 @@ describe("TestEnsurePolicy", () => {
     const reason = new Error("取り消し");
     ac.abort(reason);
     expect(await rejection(new Dirs().ensurePolicy(abs(tempDir()), "x", ac.signal))).toBe(reason);
+  });
+
+  test("ワークスペースのフォルダが無ければ ConflictError", async () => {
+    const got = await rejection(new Dirs().ensurePolicy(abs(path.join(tempDir(), "gone")), "x"));
+    expect(got).toBeInstanceOf(ConflictError);
+    expect((got as Error).message).toBe(
+      "いまの状態ではできません: 方針ファイルを書けません: ワークスペースのフォルダがありません",
+    );
+  });
+
+  test("tsumugi.md がフォルダなら ConflictError", async () => {
+    const base = tempDir();
+    mkdir(path.join(base, "tsumugi.md"));
+    const got = await rejection(new Dirs().ensurePolicy(abs(base), "x"));
+    expect(got).toBeInstanceOf(ConflictError);
+    expect((got as Error).message).toBe(
+      "いまの状態ではできません: 方針ファイルを開けません: tsumugi.md がファイルではありません",
+    );
+  });
+
+  withLinks("tsumugi.md が行き先の無いリンクなら ConflictError で、行き先を作らない", async () => {
+    const base = tempDir();
+    symlink(path.join(base, "missing.md"), path.join(base, "tsumugi.md"));
+    expect(await rejection(new Dirs().ensurePolicy(abs(base), "x"))).toBeInstanceOf(ConflictError);
+    expect(lstatOk(path.join(base, "missing.md"))).toBe(false);
+  });
+
+  withLinks("tsumugi.md がファイルを指すリンクなら、書かずにパスを返す", async () => {
+    const base = tempDir();
+    const target = path.join(base, "mine.md");
+    writeFileSync(target, "# 自分の方針\n", { mode: 0o600 });
+    symlink(target, path.join(base, "tsumugi.md"));
+    const p = await new Dirs().ensurePolicy(abs(base), "x");
+    expect(p.toString()).toBe(path.join(base, "tsumugi.md"));
+    expect(readFileSync(target, "utf8")).toBe("# 自分の方針\n");
   });
 });
 

@@ -188,7 +188,7 @@ export function isOrchestrator(r: Role): boolean {
   return r === roleOrchestrator;
 }
 
-// シニアの spec の承認の状態。リードはいつも approved。
+// シニアの spec の承認の状態。リードは approved で作る。
 export type Approval = "pending" | "approved";
 
 export const approvalPending: Approval = "pending";

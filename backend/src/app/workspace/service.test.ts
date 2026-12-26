@@ -243,7 +243,8 @@ describe("TestSetSpecReview", () => {
   test("切り替えると保存され、list の値が変わる", async () => {
     const { svc, w } = closeFixture(true);
     expect(w.specReview).toBe(true);
-    await svc.setSpecReview(w.name, false);
+    const got = await svc.setSpecReview(w.name, false);
+    expect(got).toEqual(dws.withSpecReview(w, false));
     expect((await svc.list())[0]?.specReview).toBe(false);
     await svc.setSpecReview(w.name, true);
     expect((await svc.list())[0]?.specReview).toBe(true);

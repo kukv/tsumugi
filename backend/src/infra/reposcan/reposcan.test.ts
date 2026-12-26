@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import {
   chmodSync,
   mkdirSync,
@@ -338,9 +338,16 @@ describe("TestScanSkipsRepoGitCannotRead", () => {
       writeFileSync(path.join(broken, ".git", "config"), "[broken", { mode: 0o644 });
       await initRepo(path.join(root, "c"));
 
-      const got = await scan(fspath.zeroAbs, root);
+      // 飛ばしたことはログに残す(出力には出さない)
+      const warn = spyOn(console, "warn").mockImplementation(() => {});
+      try {
+        const got = await scan(fspath.zeroAbs, root);
 
-      expect(dirs(got)).toEqual([path.join(root, "a"), path.join(root, "c")]);
+        expect(dirs(got)).toEqual([path.join(root, "a"), path.join(root, "c")]);
+        expect(warn).toHaveBeenCalledWith("リポジトリを読めないため飛ばします", expect.anything());
+      } finally {
+        warn.mockRestore();
+      }
     },
     timeout,
   );

@@ -10,7 +10,7 @@ export const fileName = "tsumugi.md";
 export const strictTemplate = `# ワークスペースの方針
 
 このファイルの「## リード」と「## シニア」の節が、それぞれの役割の指示の後ろに足されます。
-書き換えた内容は、次にエージェントを起動するか再開したときから効きます。
+書き換えた内容は、動いているエージェントには効きません。アプリを起動し直したあと、エージェントが次に動き出したときから効きます。
 
 ## リード
 
@@ -26,7 +26,8 @@ export const strictTemplate = `# ワークスペースの方針
 `;
 
 // 役割の節の本文を返す。file が無ければ雛形の、あればファイルの節を使う(ファイルがあれば雛形は使わない)。
-// 節は「## リード」か「## シニア」だけの行から、次の「## 」で始まる行の前まで。見出しの行は含めず、前後の空白を落とす。
+// 節は「## リード」か「## シニア」だけの行から、次の「## 」で始まる行の前まで。見出しも節の終わりも、行の前後の空白を落として見る。
+// 見出しの行は含めず、節の前後の空白を落とす。
 // 節が無ければ ""。改行は \r\n でも \n とみなす。
 export function section(file: Maybe<string>, role: agent.Role): string {
   const text = file.ok ? file.value : strictTemplate;
@@ -38,7 +39,7 @@ export function section(file: Maybe<string>, role: agent.Role): string {
   }
   const body: string[] = [];
   for (const l of lines.slice(start + 1)) {
-    if (l.startsWith("## ")) {
+    if (trimSpace(l).startsWith("## ")) {
       break;
     }
     body.push(l);

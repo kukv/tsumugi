@@ -53,9 +53,14 @@ describe("TestWorkspaceSpecReviewRoundTrip", () => {
     expect((await open(dir).workspaces().find(w.name)).specReview).toBe(true);
   });
 
+  test("specReview: null は要るで読む", () => {
+    expect(decodeWorkspaceRow({ name: "w", specReview: null }).specReview).toBe(true);
+  });
+
   test("specReview が真偽値でなければ壊れたデータ", () => {
     expect(() => decodeWorkspaceRow({ name: "w", specReview: "no" })).toThrow(
       "json: cannot unmarshal string into Go value workspaceRow.specReview of type bool",
     );
+    expect(() => decodeWorkspaceRow({ name: "w", specReview: "no" })).not.toThrow(NotFoundError);
   });
 });

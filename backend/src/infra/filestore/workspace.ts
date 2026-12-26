@@ -33,13 +33,12 @@ export function encodeWorkspaceRow(r: WorkspaceRow): Record<string, unknown> {
 
 export function decodeWorkspaceRow(v: unknown): WorkspaceRow {
   const o = decode.object(v, "workspaceRow");
-  // 無い項目と null は「要る」(前の版の行は持たない)
-  const sr = decode.field(o, "specReview");
   return {
     name: decode.str(o, "name", "workspaceRow"),
     dir: decode.str(o, "dir", "workspaceRow"),
     repos: decode.stringList(o, "repos", "workspaceRow"),
-    specReview: sr === undefined || sr === null ? true : decode.bool(o, "specReview", "workspaceRow"),
+    // 無い項目と null は「要る」(前の版の行は持たない)
+    specReview: decode.boolOr(o, "specReview", true, "workspaceRow"),
   };
 }
 
