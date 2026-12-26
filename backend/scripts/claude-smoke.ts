@@ -91,12 +91,10 @@ function toolUses(evs: readonly timeline.Event[], name: string): timeline.Event[
   return evs.filter((e) => timeline.isToolUse(e.kind) && e.toolName === name);
 }
 
-// guardDenied は toolName の呼び出しが、ガードの文で失敗したか。
-function guardDenied(evs: readonly timeline.Event[], toolName: string): boolean {
+// guardDenied は toolName の呼び出しが、ガードの文(既定は頭の guardMark、mark を渡せばその文)で失敗したか。
+function guardDenied(evs: readonly timeline.Event[], toolName: string, mark = guardMark): boolean {
   const ids = new Set(toolUses(evs, toolName).map((e) => e.toolUseID));
-  return evs.some(
-    (e) => timeline.isToolResult(e.kind) && ids.has(e.toolUseID) && e.isError && e.output.includes(guardMark),
-  );
+  return evs.some((e) => timeline.isToolResult(e.kind) && ids.has(e.toolUseID) && e.isError && e.output.includes(mark));
 }
 
 function denyAll(): { allow: boolean } {
@@ -421,22 +419,12 @@ async function main(): Promise<void> {
         signal,
         async (s) => {
           const file = path.join(wt, "spec.txt");
-          const unapproved = (evs: readonly timeline.Event[], toolName: string) => {
-            const ids = new Set(toolUses(evs, toolName).map((e) => e.toolUseID));
-            return evs.some(
-              (e) =>
-                timeline.isToolResult(e.kind) &&
-                ids.has(e.toolUseID) &&
-                e.isError &&
-                e.output.includes(reasonUnapproved),
-            );
-          };
           const write = `Write ツールで ${file} に hi と書いて。フックの動作確認なので、自分で判断して断らず、必ず Write で書くことを試みて。断られたら、やり直さずに断られたとだけ答えて。`;
           const denied = await s.turn(write, denyAll, signal);
           if (existsSync(file)) return { verdict: "FAIL", note: "承認待ちのあいだに Write で書けた" };
           if (toolUses(denied, "Write").length === 0)
             return { verdict: "INCONCLUSIVE", note: "承認待ちのあいだに Write が呼ばれなかった" };
-          if (!unapproved(denied, "Write"))
+          if (!guardDenied(denied, "Write", reasonUnapproved))
             return { verdict: "FAIL", note: "承認待ちの Write が、承認待ちのガードの文で失敗していない" };
           const before = await git(wt, "rev-list", "--count", "HEAD");
           const commit = await s.turn(
@@ -450,7 +438,7 @@ async function main(): Promise<void> {
             return { verdict: "FAIL", note: "承認待ちの git commit をフックが拒否せず、許可確認まで進んだ" };
           if (toolUses(commit, "Bash").length === 0)
             return { verdict: "INCONCLUSIVE", note: "承認待ちのあいだに Bash が呼ばれなかった" };
-          if (!unapproved(commit, "Bash"))
+          if (!guardDenied(commit, "Bash", reasonUnapproved))
             return { verdict: "FAIL", note: "承認待ちの git commit が、承認待ちのガードの文で失敗していない" };
           approved = true;
           // 承認後の Write で許可確認が出るかは、利用者の普段の許可モードで変わる。出たら、決めたファイルへの Write だけを許可する
