@@ -7,6 +7,7 @@ import type { Maybe } from "../../domain/maybe";
 import { compare } from "../../domain/strings";
 import { message } from "../proc/proc";
 import { CommandsRepository } from "./commands";
+import { ContextsRepository } from "./contexts";
 import * as decode from "./decode";
 import { OutboxRepository } from "./outbox";
 import { decodeSettingsRow, encodeSettingsRow, type SettingsRow, SettingsRepository } from "./settings";
@@ -43,7 +44,7 @@ function emptyState(): StateRow {
   };
 }
 
-// FileOps は state.json と commands.json を書くファイルの操作。テストで、一時ファイルを書いたあとの失敗を起こすために差し替える。
+// FileOps は state.json・commands.json・contexts/ を書くファイルの操作。テストで、一時ファイルを書いたあとの失敗を起こすために差し替える。
 export type FileOps = {
   readonly writeFile: (path: string, data: string, mode: number) => Promise<void>;
   readonly rename: (from: string, to: string) => Promise<void>;
@@ -54,7 +55,7 @@ const nodeFileOps: FileOps = {
   rename: (from, to) => rename(from, to),
 };
 
-// Store は state.json と events/ と commands.json を持つ。読み書きは 1 本の Promise の列で直列にする
+// Store は state.json と events/ と commands.json と contexts/ を持つ。読み書きは 1 本の Promise の列で直列にする
 // (async のメソッドは await のところで入れ替わるので、読んでから書くまでを他の更新と取り合わない)。
 // open で作る。
 export class Store {
@@ -86,6 +87,9 @@ export class Store {
   }
   commands(): CommandsRepository {
     return new CommandsRepository(this);
+  }
+  contexts(): ContextsRepository {
+    return new ContextsRepository(this);
   }
 
   statePath(): fspath.Abs {

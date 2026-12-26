@@ -1,8 +1,10 @@
 // セッションが使う保存先の境界の型。
 import type * as agent from "../../domain/agent/agent";
 import type * as command from "../../domain/command/command";
+import type { Maybe } from "../../domain/maybe";
 import type * as task from "../../domain/task/task";
 import type * as timeline from "../../domain/timeline/timeline";
+import type * as usage from "../../domain/usage/usage";
 
 // AgentStore はエージェントを持つタスクの読み書き。実装は infra/filestore(task.Repository と同じもの)。
 export interface AgentStore {
@@ -39,4 +41,11 @@ export interface CommandStore {
   // last は最後に保存した一覧を返す。まだ保存していなければ空。
   last(signal?: AbortSignal): Promise<command.Command[]>;
   saveLast(cmds: readonly command.Command[], signal?: AbortSignal): Promise<void>;
+}
+
+// ContextStore はエージェントごとの、最後に取れたコンテキストの使用率の保存先。実装は infra/filestore に置く。
+export interface ContextStore {
+  // last は id の最後に保存した値を返す。まだ保存していなければ ok が false。
+  last(id: agent.ID, signal?: AbortSignal): Promise<Maybe<usage.Context>>;
+  save(id: agent.ID, c: usage.Context, signal?: AbortSignal): Promise<void>;
 }

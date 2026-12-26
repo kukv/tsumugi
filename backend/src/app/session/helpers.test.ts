@@ -41,6 +41,7 @@ export type Env = {
   box: sessiontest.Outbox;
   rec: Recorder;
   cmds: sessiontest.CommandStore;
+  ctxs: sessiontest.ContextStore;
   watch: sessiontest.Watch;
   id: agent.ID;
   a: agent.Agent;
@@ -77,7 +78,8 @@ export function newEnv(sid: string): Env {
 }
 
 // newEnvWith は tk を持つ環境を作る。id と a は tk の最初のエージェント。
-export function newEnvWith(tk: task.Task): Env {
+// ctxs を渡すと、その保存先を使う(起動し直した Manager を作るため)。
+export function newEnvWith(tk: task.Task, ctxs: sessiontest.ContextStore = new sessiontest.ContextStore()): Env {
   const watch = new sessiontest.Watch();
   const first = tk.agents[0];
   if (first === undefined) throw new Error("エージェントのいないタスクです");
@@ -88,6 +90,7 @@ export function newEnvWith(tk: task.Task): Env {
     box: new sessiontest.Outbox(watch),
     rec: new Recorder(),
     cmds: new sessiontest.CommandStore(watch),
+    ctxs,
     watch,
     id: first.id,
     a: first,
@@ -100,6 +103,7 @@ export function newEnvWith(tk: task.Task): Env {
     // 状態の変化でも待ちを見直せるよう、発行を Watch にも知らせる
     publisher: new Publishers([e.rec, { publish: () => watch.notify() }]),
     commands: e.cmds,
+    contexts: e.ctxs,
     spec: (_t, a) => ({
       cwd: a.worktree,
       systemPrompt: "role",

@@ -14,7 +14,7 @@ import { Serial } from "../internal/serial";
 import type { Adapter, Process, StartOptions } from "./cli";
 import { QueuedError } from "./errors";
 import * as recover from "./recover";
-import type { AgentStore, CommandStore, Outbox, TimelineRepository } from "./repository";
+import type { AgentStore, CommandStore, ContextStore, Outbox, TimelineRepository } from "./repository";
 
 // stopTimeoutMs はプロセスを止めるときに、自分から終わるのを待つ上限。過ぎたら kill する。
 const stopTimeoutMs = 5000;
@@ -35,6 +35,7 @@ export type Deps = {
   readonly outbox: Outbox;
   readonly publisher: Publisher;
   readonly commands: CommandStore;
+  readonly contexts: ContextStore;
   readonly spec: SpecFunc;
   readonly now: () => Date;
   // 動いているプロセスが無いときに、使用率を取るためだけに claude を起動する指定。
@@ -50,7 +51,7 @@ type Request = {
 // Entry はエージェント 1 体の手元の状態。パッケージの中(manager.ts と recover.ts)だけで使う。
 //
 // op は同じエージェントへの操作(send など)を直列にする。プロセスの起動と停止を挟んでも持ち続ける。
-// mu は status・proc・done・pending・retired・commands・context と、記録の保存と発行を短く守る。
+// mu は status・proc・done・pending・retired・commands・context と、記録とコンテキストの使用率の保存と発行を短く守る。
 // プロセスの記録を読む仕事(pump)とコマンドの一覧を待つ仕事(watchCommands)は mu だけを取り、op は取らない。
 // op を持ったまま停止を待っても詰まらないようにするため。
 // 取る順は op → mu(op.run の中で mu.run を待ってよく、逆は書かない)。
@@ -66,7 +67,7 @@ export class Entry {
   readonly pending = new Map<string, Request>(); // 待っている許可確認の requestID → 届いた確認
   retired = false; // 閉じている途中。send・deliver を断り、起動しない
   commands: readonly command.Command[] = []; // 自分のプロセスが最後に知らせたコマンドの一覧。止めたあとも持ち続ける
-  context: Maybe<usage.Context> = { ok: false }; // 最後に取れたコンテキストの使用率。止めたあとも持ち続ける
+  context: Maybe<usage.Context> = { ok: false }; // 最後に取れたコンテキストの使用率。止めたあとも持ち続ける(保存もする)
 
   started = false; // proc がセッションを始めたか(session が届いたか)
   unread: timeline.Event[] = []; // セッションが始まる前に proc に送ったメッセージ。始まれば空にする
@@ -359,17 +360,43 @@ export class Manager {
     return this.probing;
   }
 
-  // contextUsage は id のコンテキストの使用率を返す。動いていれば問い合わせ、取れたら覚えて返す。
-  // 動いていないか取れなければ、最後に取れた値を返す。一度も取れていなければ ok が false。
-  // 問い合わせは mu の外で待つ。
-  async contextUsage(id: agent.ID): Promise<Maybe<usage.Context>> {
+  // contextUsage は id のコンテキストの使用率を返す。動いていれば問い合わせ、取れたら覚えて保存し、返す。
+  // 動いていないか取れなければ、最後に取れた値を返す。手元に無ければ(起動し直した直後)、保存した値を読んで覚える。
+  // 一度も取れていなければ ok が false。保存に失敗しても取れた値を返し、保存した値を読めなければ ok が false にする
+  // (どちらもログに残す。使用率のために画面を止めない)。
+  // 問い合わせは mu の外で待つ。覚えるのと保存は mu の中で並べる(保存の順が覚えた順とずれないように)。
+  async contextUsage(id: agent.ID, signal?: AbortSignal): Promise<Maybe<usage.Context>> {
     const e = this.entry(id);
     const p = await e.mu.run(async () => e.proc);
     const got: Maybe<usage.Context> = p === undefined ? { ok: false } : await p.contextUsage();
     return e.mu.run(async () => {
-      if (got.ok) e.context = got;
+      if (got.ok) {
+        e.context = got;
+        await this.saveContextLocked(id, got.value);
+      } else if (!e.context.ok) {
+        e.context = await this.lastContextLocked(id, signal);
+      }
       return e.context;
     });
+  }
+
+  // saveContextLocked は取れた値を保存する。失敗はログに残すだけにする。mu を持って呼ぶ。
+  private async saveContextLocked(id: agent.ID, c: usage.Context): Promise<void> {
+    try {
+      await this.deps.contexts.save(id, c);
+    } catch (err) {
+      console.error("コンテキストの使用率を保存できません", { agent: id.toString(), err: errorText(err) });
+    }
+  }
+
+  // lastContextLocked は保存した値を読む。読めなければログに残して ok が false。mu を持って呼ぶ。
+  private async lastContextLocked(id: agent.ID, signal?: AbortSignal): Promise<Maybe<usage.Context>> {
+    try {
+      return await this.deps.contexts.last(id, signal);
+    } catch (err) {
+      console.warn("保存したコンテキストの使用率を読めません", { agent: id.toString(), err: errorText(err) });
+      return { ok: false };
+    }
   }
 
   // spec は起動の指定を組み、セッション ID があれば resume に入れる。

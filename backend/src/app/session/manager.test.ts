@@ -1011,6 +1011,56 @@ describe("TestContextUsageKeepsLastAfterStop", () => {
   });
 });
 
+describe("TestContextUsagePersists", () => {
+  const ctx = new usage.Context({ percent: 42, tokens: 84000, maxTokens: 200000 });
+
+  test("取れたら保存し、起動し直した Manager が保存した値を返す", async () => {
+    const tk = newTask("tsumugi", "");
+    const e = newEnvWith(tk);
+    await send(e, "hello");
+    e.cli.last().setContextUsage({ ok: true, value: ctx });
+    await e.m.contextUsage(e.id);
+    expect(e.ctxs.stored(e.id)).toEqual({ ok: true, value: ctx });
+
+    const restarted = newEnvWith(tk, e.ctxs);
+    expect(await restarted.m.contextUsage(restarted.id)).toEqual({ ok: true, value: ctx });
+    // 問い合わせのために claude を起こさない
+    expect(restarted.cli.starts()).toHaveLength(0);
+  });
+
+  test("保存に失敗しても、取れた値を返してログに残す", async () => {
+    const logged = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const e = newEnv("");
+      await send(e, "hello");
+      e.cli.last().setContextUsage({ ok: true, value: ctx });
+      e.ctxs.failSave(new Error("書けない"));
+      expect(await e.m.contextUsage(e.id)).toEqual({ ok: true, value: ctx });
+      expect(logged).toHaveBeenCalledWith("コンテキストの使用率を保存できません", {
+        agent: e.id.toString(),
+        err: "書けない",
+      });
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
+  test("保存した値を読めなければ ok が false でログに残す", async () => {
+    const logged = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const e = newEnv("");
+      e.ctxs.failLast(new Error("壊れている"));
+      expect(await e.m.contextUsage(e.id)).toEqual({ ok: false });
+      expect(logged).toHaveBeenCalledWith("保存したコンテキストの使用率を読めません", {
+        agent: e.id.toString(),
+        err: "壊れている",
+      });
+    } finally {
+      logged.mockRestore();
+    }
+  });
+});
+
 describe("TestContextUsageUnknown", () => {
   test("ContextUsageUnknown", async () => {
     const e = newEnv("");

@@ -9,6 +9,7 @@ import type * as workspace from "../../../domain/workspace/workspace";
 import type { Git as TaskGit } from "../git";
 import type { Repository as TaskRepository } from "../repository";
 import type {
+  ContextDeleter,
   Dirs as TaskDirs,
   OutboxDeleter,
   Stopper as TaskStopper,
@@ -341,6 +342,15 @@ export class Timeline implements TimelineDeleter {
 
 // Outbox は OutboxDeleter のフェイク。
 export class Outbox implements OutboxDeleter {
+  readonly deleted: agent.ID[] = [];
+
+  async delete(id: agent.ID): Promise<void> {
+    this.deleted.push(id);
+  }
+}
+
+// Contexts は ContextDeleter のフェイク。
+export class Contexts implements ContextDeleter {
   readonly deleted: agent.ID[] = [];
 
   async delete(id: agent.ID): Promise<void> {

@@ -101,6 +101,7 @@ export function newEnv(
     outbox: new sessiontest.Outbox(watch),
     publisher: new Recorder(),
     commands: new sessiontest.CommandStore(watch),
+    contexts: new sessiontest.ContextStore(),
     spec: (_t, a) => ({
       cwd: a.worktree,
       systemPrompt: "",
@@ -140,6 +141,7 @@ export function newEnv(
     stopper: sessions,
     timeline: tl,
     outbox: new tasktest.Outbox(),
+    contexts: new tasktest.Contexts(),
     publisher: new Recorder(),
     newTaskID: task.newID,
     newAgentID: agent.newID,

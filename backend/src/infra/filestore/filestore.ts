@@ -1,7 +1,9 @@
 // 保存のパッケージの窓口(窓口だけのファイル)。
-// アプリの状態(state.json)、エージェントごとの記録(events/*.jsonl)、最後に取れたコマンドの一覧(commands.json)をファイルに保存する。
+// アプリの状態(state.json)、エージェントごとの記録(events/*.jsonl)、最後に取れたコマンドの一覧(commands.json)、
+// エージェントごとの最後に取れたコンテキストの使用率(contexts/*.json)をファイルに保存する。
 // 行の型(xxxRow)と読み書きの補助はパッケージの中だけで使うので出さない。
 export { CommandsRepository } from "./commands";
+export { ContextsRepository } from "./contexts";
 export { OutboxRepository } from "./outbox";
 export { SettingsRepository } from "./settings";
 export { type FileOps, open, Store } from "./store";

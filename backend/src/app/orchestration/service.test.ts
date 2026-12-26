@@ -358,6 +358,7 @@ describe("wsTools から Manager へ", () => {
       outbox: box,
       publisher: new Recorder(),
       commands: new sessiontest.CommandStore(watch),
+      contexts: new sessiontest.ContextStore(),
       spec: (_t, a) => ({
         cwd: a.worktree,
         systemPrompt: "role",

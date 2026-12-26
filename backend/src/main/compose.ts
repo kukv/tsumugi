@@ -147,6 +147,7 @@ export async function compose(host: Host, sys: System): Promise<Composed> {
     outbox: store.outbox(),
     publisher: new Publishers([publisher, watcher]),
     commands: store.commands(),
+    contexts: store.contexts(),
     spec: (t, a) =>
       spec(t, a, {
         pluginDir,
@@ -175,6 +176,7 @@ export async function compose(host: Host, sys: System): Promise<Composed> {
     stopper: sessions,
     timeline: store.timeline(),
     outbox: store.outbox(),
+    contexts: store.contexts(),
     publisher,
     newTaskID: task.newID,
     newAgentID: agent.newID,

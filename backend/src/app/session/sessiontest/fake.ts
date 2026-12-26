@@ -13,6 +13,7 @@ import type { Adapter as SessionAdapter, Process as SessionProcess, StartOptions
 import type {
   AgentStore as SessionAgentStore,
   CommandStore as SessionCommandStore,
+  ContextStore as SessionContextStore,
   Outbox as SessionOutbox,
   TimelineRepository,
 } from "../repository";
@@ -578,5 +579,39 @@ export class CommandStore implements SessionCommandStore {
   // saved は最後に saveLast された一覧を返す。failLast の影響は受けない。
   saved(): command.Command[] {
     return [...this.savedList];
+  }
+}
+
+// ContextStore は session の ContextStore のインメモリ実装。
+export class ContextStore implements SessionContextStore {
+  private readonly saved = new Map<string, usage.Context>();
+  private lastErr: unknown;
+  private saveErr: unknown;
+
+  // failLast は以後の last が err を投げるようにする。undefined で元に戻す。
+  failLast(err: unknown): void {
+    this.lastErr = err;
+  }
+
+  // failSave は以後の save が err を投げるようにする。undefined で元に戻す。
+  failSave(err: unknown): void {
+    this.saveErr = err;
+  }
+
+  async last(id: agent.ID): Promise<Maybe<usage.Context>> {
+    if (this.lastErr !== undefined) throw this.lastErr;
+    const c = this.saved.get(id.toString());
+    return c === undefined ? { ok: false } : { ok: true, value: c };
+  }
+
+  async save(id: agent.ID, c: usage.Context): Promise<void> {
+    if (this.saveErr !== undefined) throw this.saveErr;
+    this.saved.set(id.toString(), c);
+  }
+
+  // stored は id に保存された値を返す。failLast の影響は受けない。
+  stored(id: agent.ID): Maybe<usage.Context> {
+    const c = this.saved.get(id.toString());
+    return c === undefined ? { ok: false } : { ok: true, value: c };
   }
 }
