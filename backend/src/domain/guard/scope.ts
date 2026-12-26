@@ -14,9 +14,6 @@ export type AgentGuard = {
   readonly taskDir: fspath.Abs;
   // 今、シニアの spec が承認済みかを返す。道具が呼ばれるたびに引く。投げたらガードは拒否する。
   readonly approved: (signal?: AbortSignal) => Promise<boolean>;
-  // 今のタスクのほかの worktree(リードのものも、ほかのシニアのものも)を返す。シニアを作るたびに変わるので、
-  // 道具が呼ばれるたびに引く(覚えておかない)。投げたらガードは拒否する。
-  readonly others: (signal?: AbortSignal) => Promise<readonly fspath.Abs[]>;
 };
 
 // リードが触れてよい範囲。リードの worktree とシニアの worktree はシニアを作るたびに変わるので、

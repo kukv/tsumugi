@@ -194,13 +194,7 @@ async function record(sc: Scenario, bin: string, pluginDir: string): Promise<voi
     disallowedTools: [],
     guard: {
       ok: true,
-      value: {
-        kind: "agent",
-        worktree: fspath.newAbs(work),
-        taskDir: fspath.zeroAbs,
-        approved: async () => true,
-        others: async () => [],
-      },
+      value: { kind: "agent", worktree: fspath.newAbs(work), taskDir: fspath.zeroAbs, approved: async () => true },
     },
     tools: [],
   };

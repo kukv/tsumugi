@@ -1,7 +1,7 @@
 // エージェントの判定(guard.ts)とリードの判定(lead.ts)が共に使う部品。
 import { isSpace } from "../strings";
 import type { Decision, Request } from "./guard";
-import { canon, caseKey, isAbs, isGit, isRelative, type PathStyle } from "./pathstyle";
+import { canon, isAbs, isGit, isRelative, key, type PathStyle } from "./pathstyle";
 
 export const allow: Decision = { deny: false, reason: "" };
 
@@ -15,7 +15,7 @@ const reasonTilde = "tsumugi: ~ で始まるパスは使えません。絶対パ
 // コマンドの中でパスの終わりとみなす文字。: , = は `docker -v <パス>:/app` や `--mount source=<パス>,target=…` の区切り。
 export const pathTerminators = " \t\n'\"`;|&()<>:,=";
 
-// 編集の対象を、シンボリックリンクを解いた実パスの caseKey にして返す。
+// 編集の対象を、シンボリックリンクを解いた実パスの key にして返す。
 // 拒否するとき(パスが無い、~ で始まる、分からない書き方、たどりきれない)は、拒否の Decision を返す。
 // 分からない書き方とたどりきれないときは outside で拒否する。
 export function editTarget(
@@ -47,7 +47,7 @@ export function editTarget(
   if (realPath === "") {
     return outside;
   }
-  return caseKey(style, realPath);
+  return key(style, realPath);
 }
 
 // key の形のディレクトリの下を表す前置き(末尾が / のもの)を返す。
