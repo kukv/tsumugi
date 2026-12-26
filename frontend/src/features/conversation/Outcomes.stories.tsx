@@ -5,6 +5,7 @@ import { failing, pending } from "../../testing/fakeApi";
 import {
   sampleAgent,
   sampleChanges,
+  sampleNoPullRequest,
   sampleNotHostedPullRequest,
   samplePullRequest,
   sampleTeamAgent,
@@ -93,8 +94,19 @@ export const 読み込み失敗: Story = {
   ],
 };
 
-// 「PR を作る」を押すと、理由がボタンの下に出る。改行は残し、長い行は折り返す
-export const PR作成の失敗: Story = {
+// 「PR を作る」を押すと、ボタンは「依頼済み」になって押せない
+export const PR依頼済み: Story = {
+  args: { agents: [sampleAgent] },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(await canvas.findByRole("button", { name: `${sampleAgent.name} の PR を作る` }));
+    await canvas.findByRole("button", { name: `${sampleAgent.name} の PR は依頼済み` });
+  },
+  decorators: [withApi({ pullRequest: async () => sampleNoPullRequest })],
+};
+
+// 依頼に失敗すると、理由がボタンの下に出る。改行は残し、長い行は折り返す
+export const PR依頼の失敗: Story = {
   args: { agents: [sampleAgent] },
   decorators: [
     withApi({
@@ -102,10 +114,8 @@ export const PR作成の失敗: Story = {
         throw new ApiError(
           "conflict",
           [
-            "いまの状態ではできません: push できませんでした: frontend/src/features/conversation/a-very-long-file-name-without-breaks.tsx",
-            "  12:7  error  'unused' is assigned a value but never used",
-            "✖ 1 problem (1 error, 0 warnings)",
-            "error: failed to push some refs to 'https://github.com/example/app.git'",
+            "いまの状態ではできません: エージェントを起動できませんでした:",
+            "spawn /Users/example/.local/share/a-very-long-directory-name-without-breaks/bin/claude ENOENT",
           ].join("\n"),
         );
       },

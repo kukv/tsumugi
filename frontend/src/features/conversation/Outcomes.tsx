@@ -5,7 +5,7 @@ import { useApp } from "../../app/AppProviders";
 import { Button } from "../../ui/Button";
 import { cx } from "../../ui/cx";
 import { agentLabel } from "../workspace/agentStatus";
-import { useChanges, usePullRequest, useSettledError } from "./useOutcome";
+import { requestPullRequestKey, useChanges, usePullRequest, useSettledError } from "./useOutcome";
 
 // PR の状態の文言。開いている PR はレビューの状態で言い分ける
 const stateLabels: Record<string, string> = { draft: "下書き", merged: "マージ済み", closed: "閉じた" };
@@ -65,24 +65,24 @@ function OutcomeRow({ agent }: { agent: AgentView }) {
   const pullRequest = usePullRequest(agent.id);
   const changesError = useSettledError(changes);
   const pullRequestError = useSettledError(pullRequest);
-  const createKey = ["create-pull-request", agent.id];
-  const create = useMutation({
-    mutationKey: createKey,
+  const requestKey = requestPullRequestKey(agent.id);
+  const request = useMutation({
+    mutationKey: requestKey,
     mutationFn: () => api.requestPullRequest(agent.id),
-    // 欄を離れても、次に押すまで結果を残す
+    // 欄を離れても結果を残す。届いた依頼は、エージェントのターンが終わったら消える(useAgentEvents)
     gcTime: Infinity,
-    // 取り直しが終わるまで押せないままにする(await させる)
-    onSettled: () =>
-      Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["changes", agent.id] }),
-        queryClient.invalidateQueries({ queryKey: ["pull-request", agent.id] }),
-      ]),
+    // 取り直しは待たない。待つあいだは送っている途中の扱いになり、ターンの終わりを取りこぼす
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: ["changes", agent.id] });
+      void queryClient.invalidateQueries({ queryKey: ["pull-request", agent.id] });
+    },
   });
-  // push のあいだに欄を離れて戻っても、進み具合と失敗の理由が分かるよう、最後に押した分をキャッシュから読む
-  const [lastCreate] = useMutationState({
-    filters: { mutationKey: createKey },
-    select: ({ state }) => ({ pending: state.status === "pending", error: state.error }),
+  // 欄を離れて戻っても、依頼済みと失敗の理由が分かるよう、最後に押した分をキャッシュから読む
+  const [lastRequest] = useMutationState({
+    filters: { mutationKey: requestKey },
+    select: ({ state }) => ({ status: state.status, error: state.error }),
   }).slice(-1);
+  const requested = lastRequest?.status === "success";
   const name = agentLabel(agent);
   // 「PR が無い」という前の値が残っていても、いま調べられていなければ作らせない。GitHub のリポジトリでなければ作れない
   const canCreate =
@@ -111,17 +111,18 @@ function OutcomeRow({ agent }: { agent: AgentView }) {
           <Button
             variant="secondary"
             size="sm"
-            aria-label={`${name} の PR を作る`}
-            loading={lastCreate?.pending}
-            onClick={() => create.mutate()}
+            aria-label={requested ? `${name} の PR は依頼済み` : `${name} の PR を作る`}
+            loading={lastRequest?.status === "pending"}
+            disabled={requested}
+            onClick={() => request.mutate()}
           >
-            PR を作る
+            {requested ? "依頼済み" : "PR を作る"}
           </Button>
         </div>
       )}
-      {lastCreate?.error && !pullRequest.data?.exists && (
+      {lastRequest?.error && !pullRequest.data?.exists && (
         <p role="alert" className="m-0 px-2 pb-1.5 text-2xs wrap-anywhere whitespace-pre-wrap text-danger">
-          {errorMessage(lastCreate.error)}
+          {errorMessage(lastRequest.error)}
         </p>
       )}
       {pullRequestError && (
