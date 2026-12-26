@@ -15,8 +15,8 @@
     // electrobun/view は Hutch の devkit にしか無いので、読むのは画面の入口だけにする
     "no-restricted-imports": [
       "error",
-      { "paths": [{ "name": "electrobun/view", "message": "main.tsx だけが import する" }] }
-    ]
+      { "paths": [{ "name": "electrobun/view", "message": "main.tsx だけが import する" }] },
+    ],
   },
-  "overrides": [{ "files": ["src/main.tsx"], "rules": { "no-restricted-imports": "off" } }]
+  "overrides": [{ "files": ["src/main.tsx"], "rules": { "no-restricted-imports": "off" } }],
 }

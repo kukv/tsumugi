@@ -20,10 +20,10 @@
     // 名前などから制御文字を弾く正規表現を使う
     "no-control-regex": "off",
     // 文字列をコードポイントごとに分けるのに [...s] を使う
-    "typescript/no-misused-spread": "off"
+    "typescript/no-misused-spread": "off",
   },
   "overrides": [
     // bun:test の型は expect(…).rejects の結果を Promise にしないので、要る await まで違反になる
-    { "files": ["**/*.test.ts"], "rules": { "typescript/await-thenable": "off" } }
-  ]
+    { "files": ["**/*.test.ts"], "rules": { "typescript/await-thenable": "off" } },
+  ],
 }
