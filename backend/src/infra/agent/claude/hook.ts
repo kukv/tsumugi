@@ -1,7 +1,7 @@
 // ガード(infra/agent/guard.ts)を Claude の PreToolUse と PreSkillShellCommand のフックにする。
 // フックはアプリの中の関数で、範囲は閉包に持つ。
 import type { HookCallback, HookCallbackMatcher, HookEvent, HookJSONOutput } from "@anthropic-ai/claude-agent-sdk";
-import type { GuardScope } from "../../../app/session/cli";
+import type { GuardScope } from "../../../domain/guard/guard";
 import type { Maybe } from "../../../domain/maybe";
 import { checkTool, reasonFailed, reasonUnreadable } from "../guard";
 

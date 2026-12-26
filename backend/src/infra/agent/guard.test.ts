@@ -2,8 +2,8 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { GuardScope } from "../../app/session/cli";
 import * as fspath from "../../domain/fspath/fspath";
+import type { GuardScope } from "../../domain/guard/guard";
 import { run } from "../proc/proc";
 import { checkTool, detached, resolveRealPath } from "./guard";
 import {

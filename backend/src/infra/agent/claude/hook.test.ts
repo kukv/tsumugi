@@ -2,8 +2,8 @@ import type { HookInput, HookJSONOutput } from "@anthropic-ai/claude-agent-sdk";
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
-import type { GuardScope } from "../../../app/session/cli";
 import * as fspath from "../../../domain/fspath/fspath";
+import type { GuardScope } from "../../../domain/guard/guard";
 import {
   cannotSymlink,
   cleanup,

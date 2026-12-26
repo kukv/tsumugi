@@ -3,7 +3,6 @@
 // CLI ごとのフック(claude なら claude/hook.ts)は、これを呼んで拒否の形に直すだけにする。
 import { lstat, readFile, readlink, stat } from "node:fs/promises";
 import path from "node:path";
-import type { AgentGuard, GuardScope, LeadGuard } from "../../app/session/cli";
 import * as fspath from "../../domain/fspath/fspath";
 import * as guard from "../../domain/guard/guard";
 
@@ -24,7 +23,7 @@ export const reasonFailed = "tsumugi: 道具の呼び出しを確かめられま
 // リードの範囲は、呼ばれるたびに scope.current で引く。
 // 何が起きても投げず、確かめられなければ拒否を返す(fail closed)。
 export async function checkTool(
-  scope: GuardScope,
+  scope: guard.GuardScope,
   toolName: string,
   input: unknown,
   cwd: string,
@@ -32,8 +31,7 @@ export async function checkTool(
 ): Promise<GuardVerdict> {
   try {
     signal?.throwIfAborted();
-    // infra は app の値(isLeadGuard)を読めないので、型の区分(kind)で分ける
-    if (scope.kind === "agent" && scope.worktree.isZero()) {
+    if (!guard.isLeadGuard(scope) && scope.worktree.isZero()) {
       return { deny: true, reason: reasonNoWorktree };
     }
     if (toolName === "Agent") {
@@ -51,8 +49,9 @@ export async function checkTool(
       command,
       cwd,
     };
-    const d =
-      scope.kind === "lead" ? await decideLeadAsync(req, scope, signal) : await decideAgentAsync(req, scope, signal);
+    const d = guard.isLeadGuard(scope)
+      ? await decideLeadAsync(req, scope, signal)
+      : await decideAgentAsync(req, scope, signal);
     return d.deny ? { deny: true, reason: d.reason } : allow;
   } catch {
     return { deny: true, reason: reasonFailed };
@@ -61,7 +60,11 @@ export async function checkTool(
 
 type BaseRequest = Omit<guard.Request, "detached">;
 
-async function decideAgentAsync(req: BaseRequest, scope: AgentGuard, signal?: AbortSignal): Promise<guard.Decision> {
+async function decideAgentAsync(
+  req: BaseRequest,
+  scope: guard.AgentGuard,
+  signal?: AbortSignal,
+): Promise<guard.Decision> {
   const r: guard.Request = { ...req, detached: await detached(scope.worktree, signal) };
   const s: guard.Scope = { worktree: scope.worktree.toString(), taskDir: scope.taskDir.toString() };
   return decideAsync((resolve) => guard.decide(r, s, resolve), signal);
@@ -69,7 +72,11 @@ async function decideAgentAsync(req: BaseRequest, scope: AgentGuard, signal?: Ab
 
 // decideLeadAsync はリードの今の範囲を引き、リードの worktree ごとにまだブランチが無いかを見て判定する。
 // r.detached は decideLead が見ないので false にする。
-async function decideLeadAsync(req: BaseRequest, scope: LeadGuard, signal?: AbortSignal): Promise<guard.Decision> {
+async function decideLeadAsync(
+  req: BaseRequest,
+  scope: guard.LeadGuard,
+  signal?: AbortSignal,
+): Promise<guard.Decision> {
   const w = await scope.current(signal);
   const own: { dir: string; detached: boolean }[] = [];
   for (const dir of w.own) {

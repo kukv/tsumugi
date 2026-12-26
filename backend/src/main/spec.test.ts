@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import type { WsHandlers } from "../app/orchestration/tools";
-import { type AgentGuard, isLeadGuard, type LeadGuard, type StartOptions } from "../app/session/cli";
+import type { StartOptions } from "../app/session/cli";
 import * as agent from "../domain/agent/agent";
 import * as branch from "../domain/branch/branch";
+import { type AgentGuard, isLeadGuard, type LeadGuard } from "../domain/guard/guard";
 import * as repo from "../domain/repo/repo";
 import * as task from "../domain/task/task";
 import * as fspathtest from "../fspathtest/fspathtest";

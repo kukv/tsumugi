@@ -2,8 +2,8 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { devNull, tmpdir } from "node:os";
 import path from "node:path";
-import type { AgentGuard, LeadGuard, LeadWorktrees } from "../../app/session/cli";
 import * as fspath from "../../domain/fspath/fspath";
+import type { AgentGuard, LeadGuard, LeadWorktrees } from "../../domain/guard/guard";
 import { run } from "../proc/proc";
 
 // git を使うテストの時間の上限。Windows の CI では git の起動が遅い。

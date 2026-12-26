@@ -5,9 +5,10 @@
 // - エージェントには guard(担当の worktree とタスクのディレクトリ)を渡す。
 // - リードには許可のモードと許可・拒否の一覧を渡さず、guard(リードの worktree とシニアの worktree を、道具が呼ばれるたびに引く)で縛る。
 import { type WsHandlers, wsTools } from "../app/orchestration/tools";
-import type { LeadGuard, StartOptions } from "../app/session/cli";
+import type { StartOptions } from "../app/session/cli";
 import * as agent from "../domain/agent/agent";
 import type * as fspath from "../domain/fspath/fspath";
+import type { LeadGuard } from "../domain/guard/guard";
 import type * as task from "../domain/task/task";
 
 // SpecDeps は spec が使うもの。

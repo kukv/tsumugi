@@ -3,42 +3,10 @@
 import type * as agent from "../../domain/agent/agent";
 import type * as command from "../../domain/command/command";
 import type * as fspath from "../../domain/fspath/fspath";
+import type { GuardScope } from "../../domain/guard/guard";
 import type { Maybe } from "../../domain/maybe";
 import type * as timeline from "../../domain/timeline/timeline";
 import type * as usage from "../../domain/usage/usage";
-
-// ガードの範囲。エージェント(シニア)とリードで分ける。区分は isLeadGuard で見分ける。
-export type GuardScope = AgentGuard | LeadGuard;
-
-// エージェントが触れてよい範囲。guard.decide の Scope に、文字列にして渡す。
-export type AgentGuard = {
-  readonly kind: "agent";
-  // 担当の worktree。
-  readonly worktree: fspath.Abs;
-  // タスクのディレクトリ。ゼロ値なら、ほかの worktree を指すかは見ない。
-  readonly taskDir: fspath.Abs;
-};
-
-// リードが触れてよい範囲。リードの worktree とシニアの worktree はシニアを作るたびに変わるので、
-// 道具が呼ばれるたびに current で今のタスクから引く(覚えておかない)。
-export type LeadGuard = {
-  readonly kind: "lead";
-  // タスクのディレクトリ。
-  readonly taskDir: fspath.Abs;
-  // 今のリードの worktree とシニアの worktree を返す。投げたらガードは拒否する。
-  readonly current: (signal?: AbortSignal) => Promise<LeadWorktrees>;
-};
-
-// リードから見た今の worktree。own はリードの worktree(どのシニアにも渡していないチェックアウト)、seniors はシニアの worktree。
-export type LeadWorktrees = {
-  readonly own: readonly fspath.Abs[];
-  readonly seniors: readonly fspath.Abs[];
-};
-
-// isLeadGuard は範囲がリードのものかを返す。
-export function isLeadGuard(g: GuardScope): g is LeadGuard {
-  return g.kind === "lead";
-}
 
 // 道具を呼んだ結果。isError なら、CLI には失敗として返す。
 export type ToolResult = {

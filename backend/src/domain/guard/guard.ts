@@ -15,6 +15,7 @@ import { canon, foldCommand, foldKey, key, type PathStyle, spellings, styleOf } 
 
 export { decideLead, type LeadScope } from "./lead";
 export { reasonBranch } from "./parts";
+export { type AgentGuard, type GuardScope, isLeadGuard, type LeadGuard, type LeadWorktrees } from "./scope";
 export { canon, isAbs, isWindows, key, type PathStyle, styleOf, styleUnix, styleWindows } from "./pathstyle";
 
 // CLI から届いた道具の呼び出しの生の値。
