@@ -93,7 +93,7 @@ async function twoTurns(p: Process, onEvent: (ev: timeline.Event) => Promise<voi
     await p.sendUser(text);
     for (;;) {
       const got = await until(it, () => true);
-      const ev = got[0] as timeline.Event;
+      const ev = got[0];
       evs.push(ev);
       await onEvent(ev);
       if (isTurnEnd(ev)) break;

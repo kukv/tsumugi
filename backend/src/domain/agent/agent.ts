@@ -137,7 +137,7 @@ export function parseStatus(raw: string): Status {
     case statusIdle:
     case statusWorking:
     case statusWaiting:
-      return raw as Status;
+      return raw;
   }
   throw new ValidationError(`エージェントの状態 ${quote(raw)} が正しくありません`);
 }
@@ -176,7 +176,7 @@ export function parseRole(raw: string): Role {
       return roleAgent;
     case roleAgent:
     case roleOrchestrator:
-      return raw as Role;
+      return raw;
   }
   throw new ValidationError(`エージェントの役割 ${quote(raw)} が正しくありません`);
 }

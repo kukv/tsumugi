@@ -113,7 +113,7 @@ export function teeSpawner(tee: Tee): Spawner {
           };
         }
         const v: unknown = Reflect.get(t, k, t);
-        return typeof v === "function" ? v.bind(t) : v;
+        return typeof v === "function" ? (v.bind(t) as unknown) : v;
       },
     });
     // stdout と stdin だけを写しに替え、ほか(kill・exit・stderr)は元のプロセスに任せる
@@ -122,9 +122,9 @@ export function teeSpawner(tee: Tee): Spawner {
         if (k === "stdout") return out;
         if (k === "stdin") return stdin;
         const v: unknown = Reflect.get(t, k, t);
-        return typeof v === "function" ? v.bind(t) : v;
+        return typeof v === "function" ? (v.bind(t) as unknown) : v;
       },
-    }) as unknown as Spawned;
+    });
   };
 }
 

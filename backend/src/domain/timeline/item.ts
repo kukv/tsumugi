@@ -21,7 +21,7 @@ export function parseItemKind(raw: string): ItemKind {
     case itemPermission:
     case itemQuestion:
     case itemError:
-      return raw as ItemKind;
+      return raw;
   }
   throw new ValidationError(`時系列の項目の種類 ${quote(raw)} が正しくありません`);
 }
@@ -58,7 +58,7 @@ export function parsePermissionStatus(raw: string): PermissionStatus {
     case permissionAllowed:
     case permissionDenied:
     case permissionExpired:
-      return raw as PermissionStatus;
+      return raw;
   }
   throw new ValidationError(`許可確認の状態 ${quote(raw)} が正しくありません`);
 }

@@ -85,7 +85,7 @@ describe("sdkOptions", () => {
 
   test("差し込む部品はそのまま入れる", () => {
     const abortController = new AbortController();
-    const stderr = (_: string) => {};
+    const stderr = () => {};
     const spawnClaudeCodeProcess = (() => {
       throw new Error("起動しない");
     }) as unknown as SdkParts["spawnClaudeCodeProcess"];

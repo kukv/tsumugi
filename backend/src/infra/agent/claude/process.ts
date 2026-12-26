@@ -105,7 +105,7 @@ function withStdout(p: SpawnedProcess, stdout: Readable): SpawnedProcess {
       return w;
     },
   };
-  return w as unknown as SpawnedProcess;
+  return w;
 }
 
 // Channel は 1 人が読む、閉じられる非同期の列。容量の上限は持たない。

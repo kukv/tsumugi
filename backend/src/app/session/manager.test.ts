@@ -49,14 +49,14 @@ describe("TestSendStartsWithResume", () => {
     expect(e.cli.last().sent()).toEqual(["hello"]);
     const evs = await events(e);
     expect(evs.length).toBe(1);
-    expect(timeline.isMessage(evs[0]!.kind)).toBe(true);
-    expect(timeline.isUser(evs[0]!.role)).toBe(true);
-    expect(evs[0]!.text).toBe("hello");
-    expect(evs[0]!.at.getTime()).toBe(now.getTime());
+    expect(timeline.isMessage(evs[0].kind)).toBe(true);
+    expect(timeline.isUser(evs[0].role)).toBe(true);
+    expect(evs[0].text).toBe("hello");
+    expect(evs[0].at.getTime()).toBe(now.getTime());
     const published = e.rec.events();
     expect(published.length).toBeGreaterThanOrEqual(2);
     // 起動できてから会話に残す
-    const ev = published[1]!;
+    const ev = published[1];
     expect(ev.type).toBe("AgentEventAppended");
     if (ev.type !== "AgentEventAppended") return;
     expect(ev.agent.equals(e.id)).toBe(true);
@@ -72,7 +72,7 @@ describe("TestSendFirstTimeNoResume", () => {
 
     const starts = e.cli.starts();
     expect(starts.length).toBe(1);
-    expect(starts[0]!.resume.isZero()).toBe(true);
+    expect(starts[0].resume.isZero()).toBe(true);
     e.cli.last().emit(new timeline.Event({ kind: timeline.kindSession, at: now, sessionID: "s2" }));
     await waitFor(e, "session saved", async () => {
       const tk = await e.store.findByAgent(e.id);
@@ -105,9 +105,9 @@ describe("TestPermissionFlow", () => {
     await e.m.respondPermission(e.id, "r1", true);
     let resp = p.responses();
     expect(resp.length).toBe(1);
-    expect(resp[0]!.requestID).toBe("r1");
-    expect(resp[0]!.allow).toBe(true);
-    expect(resp[0]!.input).toEqual({ command: "git push" });
+    expect(resp[0].requestID).toBe("r1");
+    expect(resp[0].allow).toBe(true);
+    expect(resp[0].input).toEqual({ command: "git push" });
     expect(agent.isWorking(e.m.status(e.id))).toBe(true);
     const evs = await events(e);
     const last = evs.at(-1)!;
@@ -122,8 +122,8 @@ describe("TestPermissionFlow", () => {
     await e.m.respondPermission(e.id, "r2", false);
     resp = p.responses();
     expect(resp.length).toBe(2);
-    expect(resp[1]!.allow).toBe(false);
-    expect(resp[1]!.denyMessage).toBe("利用者が拒否しました");
+    expect(resp[1].allow).toBe(false);
+    expect(resp[1].denyMessage).toBe("利用者が拒否しました");
     expect(timeline.isPermissionDenied((await permissionItem(e, "r2")).permission)).toBe(true);
   });
 });
@@ -143,7 +143,7 @@ describe("TestCancelledPermissionExpires", () => {
     expect(timeline.isPermissionExpired((await permissionItem(e, "r1")).permission)).toBe(true);
     const { saved, published } = await resolvedEvents(e, "r1");
     expect(saved.length).toBe(1);
-    expect(timeline.isExpired(saved[0]!.outcome)).toBe(true);
+    expect(timeline.isExpired(saved[0].outcome)).toBe(true);
     expect(published.length).toBe(1);
     const err = e.m.respondPermission(e.id, "r1", true);
     await expect(err).rejects.toBeInstanceOf(NotFoundError);
@@ -167,7 +167,7 @@ describe("TestCancelAfterAnswerIsIgnored", () => {
 
     const { saved, published } = await resolvedEvents(e, "r1");
     expect(saved.length).toBe(1);
-    expect(timeline.isAllow(saved[0]!.outcome)).toBe(true);
+    expect(timeline.isAllow(saved[0].outcome)).toBe(true);
     expect(published.length).toBe(1);
   });
 });
@@ -192,7 +192,7 @@ describe("TestCancelStaysPendingWhenSaveFails", () => {
     await waitStatus(e, agent.statusStopped);
     const { saved, published } = await resolvedEvents(e, "r1");
     expect(saved.length).toBe(1);
-    expect(timeline.isExpired(saved[0]!.outcome)).toBe(true);
+    expect(timeline.isExpired(saved[0].outcome)).toBe(true);
     expect(published.length).toBe(1);
   });
 });
@@ -260,9 +260,9 @@ describe("TestAnswerQuestion", () => {
     await e.m.answerQuestion(e.id, "q1", answers);
     const resp = p.responses();
     expect(resp.length).toBe(1);
-    expect(resp[0]!.requestID).toBe("q1");
-    expect(resp[0]!.allow).toBe(true);
-    expect(resp[0]!.input).toEqual({ answers: { "好きな色は？": "青" }, ...askInput });
+    expect(resp[0].requestID).toBe("q1");
+    expect(resp[0].allow).toBe(true);
+    expect(resp[0].input).toEqual({ answers: { "好きな色は？": "青" }, ...askInput });
     expect(agent.isWorking(e.m.status(e.id))).toBe(true);
     const evs = await events(e);
     const last = evs.at(-1)!;
@@ -330,8 +330,8 @@ describe("TestDeclineQuestion", () => {
     await e.m.respondPermission(e.id, "q1", false);
     const resp = p.responses();
     expect(resp.length).toBe(1);
-    expect(resp[0]!.allow).toBe(false);
-    expect(resp[0]!.denyMessage).toBe("User declined");
+    expect(resp[0].allow).toBe(false);
+    expect(resp[0].denyMessage).toBe("User declined");
     expect(timeline.isPermissionDenied((await questionItem(e, "q1")).permission)).toBe(true);
   });
 });
@@ -359,7 +359,7 @@ describe("TestProcessDiesWhileWaiting", () => {
     await send(e, "again");
     const starts = e.cli.starts();
     expect(starts.length).toBe(2);
-    expect(starts[1]!.resume.toString()).toBe("s1");
+    expect(starts[1].resume.toString()).toBe("s1");
     expect(e.cli.last().sent()).toEqual(["again"]);
   });
 });
@@ -396,7 +396,7 @@ describe("TestStartUsesPreparedOptions", () => {
 
     const starts = e.cli.starts();
     expect(starts.length).toBe(1);
-    expect(starts[0]!.env).toEqual([...specEnv, "PREPARED=1"]);
+    expect(starts[0].env).toEqual([...specEnv, "PREPARED=1"]);
   });
 });
 
@@ -435,7 +435,7 @@ describe("TestStopAll", () => {
     const e = newEnv("");
     const other = newTask("harbor", "");
     await e.store.save(other);
-    const otherID = other.agents[0]!.id;
+    const otherID = other.agents[0].id;
     await send(e, "a");
     const p1 = e.cli.last();
     await e.m.send(otherID, "b");
@@ -461,7 +461,7 @@ describe("killAll", () => {
     const e = newEnv("");
     const other = newTask("harbor", "");
     await e.store.save(other);
-    const otherID = other.agents[0]!.id;
+    const otherID = other.agents[0].id;
     await send(e, "a");
     const p1 = e.cli.last();
     await e.m.send(otherID, "b");
@@ -486,7 +486,7 @@ describe("killAll", () => {
       const e = newEnv("");
       const other = newTask("harbor", "");
       await e.store.save(other);
-      const otherID = other.agents[0]!.id;
+      const otherID = other.agents[0].id;
       await send(e, "a");
       const p1 = e.cli.last();
       await e.m.send(otherID, "b");
@@ -527,7 +527,7 @@ describe("TestTimelineOfOrchestrator", () => {
     const o = agent.newOrchestrator(agent.newID(), task.dirFor(ws, name));
     const tk = task
       .createOrchestrated(task.newID(), ws, name, o, [])
-      .with({ agents: [newTask("tsumugi", "").agents[0]!] });
+      .with({ agents: [newTask("tsumugi", "").agents[0]] });
     const e = newEnvWith(tk);
     for (const ev of [
       new timeline.Event({ kind: timeline.kindMessage, role: timeline.roleUser, to: "tsumugi", text: "止めて" }),
@@ -538,7 +538,7 @@ describe("TestTimelineOfOrchestrator", () => {
     const items = await e.m.timeline(o.id);
     // 写しは出ず、利用者の発言だけが残るはず
     expect(items.length).toBe(1);
-    expect(items[0]!.text).toBe("まとめて");
+    expect(items[0].text).toBe("まとめて");
   });
 });
 
@@ -661,7 +661,7 @@ describe("Review Focus", () => {
     await send(e, "again");
     const starts = e.cli.starts();
     expect(starts.length).toBe(2);
-    expect(starts[1]!.resume.toString()).toBe("s1");
+    expect(starts[1].resume.toString()).toBe("s1");
     expect(e.cli.last().sent()).toEqual(["［tsumugi アプリより］知らせ", "again"]);
     expect(await queued(e)).toEqual([]);
   });
@@ -678,7 +678,7 @@ describe("Review Focus", () => {
     await settle();
 
     expect(e.cli.starts().length).toBe(2);
-    expect(e.cli.starts()[1]!.resume.isZero()).toBe(true);
+    expect(e.cli.starts()[1].resume.isZero()).toBe(true);
     const sid = (await e.store.findByAgent(e.id)).agent(e.id).session();
     expect(sid.ok).toBe(false);
     const kinds = (await events(e)).map((ev) => ev.kind);
@@ -746,9 +746,9 @@ describe("Review Focus", () => {
       e.m.respondPermission(e.id, "r1", true),
       e.m.respondPermission(e.id, "r1", false),
     ]);
-    expect(results[0]!.status).toBe("fulfilled");
-    expect(results[1]!.status).toBe("rejected");
-    if (results[1]!.status === "rejected") expect(results[1]!.reason).toBeInstanceOf(NotFoundError);
+    expect(results[0].status).toBe("fulfilled");
+    expect(results[1].status).toBe("rejected");
+    if (results[1].status === "rejected") expect(results[1].reason).toBeInstanceOf(NotFoundError);
     expect(p.responses().length).toBe(1);
     const { saved, published } = await resolvedEvents(e, "r1");
     expect(saved.map((ev) => ev.outcome)).toEqual([timeline.outcomeAllow]);

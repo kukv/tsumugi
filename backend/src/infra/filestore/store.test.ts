@@ -23,7 +23,7 @@ describe("TestTaskRoundTrip", () => {
     expect(got.agents[0]?.session().ok).toBe(true);
     const byAgent = await open(dir)
       .tasks()
-      .findByAgent((want.agents[0] as agent.Agent).id);
+      .findByAgent((want.agents[0]).id);
     expect(byAgent.id).toEqual(want.id);
   });
 });
@@ -129,7 +129,7 @@ describe("TestOpenBrokenStateMovesItAside", () => {
       const { store: s, warning } = filestore.open(abs(dir));
       const broken = readdirSync(dir).filter((n) => n.startsWith("state.json.broken-"));
       expect(broken.length).toBe(1);
-      const aside = path.join(dir, broken[0] as string);
+      const aside = path.join(dir, broken[0]);
       expect(warning).toBe(`保存していた状態を読めなかったため、${aside} に退避して空の状態で起動しました`);
       expect(existsSync(p)).toBe(false);
       expect(await s.tasks().list()).toEqual([]);

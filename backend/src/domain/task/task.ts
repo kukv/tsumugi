@@ -70,7 +70,7 @@ export function parseMode(raw: string): Mode {
   switch (raw) {
     case modeSolo:
     case modeOrchestrated:
-      return raw as Mode;
+      return raw;
   }
   throw new ValidationError(`タスクの進め方 ${quote(raw)} が正しくありません`);
 }

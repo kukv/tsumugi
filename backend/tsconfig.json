@@ -1,6 +1,9 @@
 {
 	"extends": "./.hutch/devkit/tsconfig.json",
 	"compilerOptions": {
+		// 型を使う lint は TypeScript 7 で読む。廃止された baseUrl を devkit から継がず、自動では読まれない bun の型を書いておく
+		"baseUrl": null,
+		"types": ["bun"],
 		"lib": ["ESNext", "DOM"],
 		"target": "ESNext",
 		"module": "ESNext",

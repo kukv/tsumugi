@@ -123,7 +123,7 @@ describe("TestTimelineKeepsAppSender", () => {
     ];
     await open(dir)
       .timeline()
-      .append(id, want[0] as timeline.Event);
+      .append(id, want[0]);
     expect(await open(dir).timeline().list(id)).toEqual(want);
   });
 });
