@@ -310,6 +310,10 @@ describe("TestAgentApprovalRoundTrip", () => {
     expect(got.agents[0]?.approval).toBe(agent.approvalApproved);
   });
 
+  test("specPending: null は承認済みで読む", () => {
+    expect(decodeTaskRow({ id: "x", agents: [{ id: "y", specPending: null }] }).agents[0]?.specPending).toBe(false);
+  });
+
   test("specPending が真偽値でなければ壊れたデータ", () => {
     const row = { id: "x", agents: [{ id: "y", specPending: "yes" }] };
     expect(() => decodeTaskRow(row)).toThrow(Error);

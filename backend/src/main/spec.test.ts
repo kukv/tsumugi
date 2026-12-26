@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import type { WsHandlers } from "../app/orchestration/tools";
 import type { StartOptions } from "../app/session/cli";
 import * as agent from "../domain/agent/agent";
@@ -42,25 +42,41 @@ type Find = (id: task.ID, signal?: AbortSignal) => Promise<task.Task>;
 // policies.read。省けば中身の空の方針ファイルを返す(何も足さない)。
 type ReadPolicy = (dir: fspath.Abs, signal?: AbortSignal) => Promise<Maybe<string>>;
 
-// build の省ける指定。review は、タスクのワークスペースが spec の承認を求めるか(省けば求めない)。
-type Opts = { callers?: string[]; find?: Find; review?: boolean; read?: ReadPolicy };
+// workspaces.find。省けばタスクのワークスペースを返す。
+type FindWorkspace = (name: workspace.Name, signal?: AbortSignal) => Promise<workspace.Workspace>;
+
+// build の省ける指定。review は、タスクのワークスペースが spec の承認を求めるか(省けば求めない)。signal は spec に渡す。
+type Opts = {
+  callers?: string[];
+  find?: Find;
+  review?: boolean;
+  read?: ReadPolicy;
+  findWorkspace?: FindWorkspace;
+  signal?: AbortSignal;
+};
 
 const wsDir = () => fspathtest.abs("/ws/alpha");
 
 function build(tk: task.Task, a: agent.Agent, o: Opts = {}): Promise<StartOptions> {
   const tasks = o.find ?? (async () => tk);
-  return spec(tk, a, {
-    pluginDir: plugin(),
-    handlers: () => handlers(o.callers ?? []),
-    tasks: { find: tasks },
-    workspaces: {
-      find: async (name) => {
-        if (!name.equals(tk.workspace)) throw new Error("知らないワークスペースです");
-        return workspace.open(name, wsDir(), [], o.review ?? false);
-      },
+  const findWorkspace: FindWorkspace =
+    o.findWorkspace ??
+    (async (name) => {
+      if (!name.equals(tk.workspace)) throw new Error("知らないワークスペースです");
+      return workspace.open(name, wsDir(), [], o.review ?? false);
+    });
+  return spec(
+    tk,
+    a,
+    {
+      pluginDir: plugin(),
+      handlers: () => handlers(o.callers ?? []),
+      tasks: { find: tasks },
+      workspaces: { find: findWorkspace },
+      policies: { read: o.read ?? (async () => ({ ok: true, value: "" })) },
     },
-    policies: { read: o.read ?? (async () => ({ ok: true, value: "" })) },
-  });
+    o.signal,
+  );
 }
 
 // エージェントのガードの範囲を返す。無いかリードのものなら投げる。
@@ -333,12 +349,18 @@ describe("TestSpecPolicyTemplate", () => {
 describe("TestSpecPolicyUnreadable", () => {
   test("SpecPolicyUnreadable", async () => {
     const { tk, a } = orchestratedTask();
-    const got = await build(tk, a, {
-      read: async () => {
-        throw new Error("EACCES");
-      },
-    });
-    expect(got.systemPrompt).toEndWith("\n\n## ワークスペースの方針\n" + policy.section({ ok: false }, a.role));
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const got = await build(tk, a, {
+        read: async () => {
+          throw new Error("EACCES");
+        },
+      });
+      expect(got.systemPrompt).toEndWith("\n\n## ワークスペースの方針\n" + policy.section({ ok: false }, a.role));
+      expect(warn).toHaveBeenCalledWith("方針ファイルを読めません", { dir: wsDir().toString(), err: "EACCES" });
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   test("取り消しは投げる", async () => {
@@ -346,23 +368,27 @@ describe("TestSpecPolicyUnreadable", () => {
     const ac = new AbortController();
     const reason = new Error("取り消し");
     ac.abort(reason);
-    const got = spec(
-      tk,
-      a,
-      {
-        pluginDir: plugin(),
-        handlers: () => handlers([]),
-        tasks: { find: async () => tk },
-        workspaces: { find: async (name) => workspace.open(name, wsDir(), [], false) },
-        policies: {
-          read: async (_dir, signal) => {
-            throw signal?.reason;
-          },
-        },
+    const got = build(tk, a, {
+      signal: ac.signal,
+      read: async (_dir, signal) => {
+        throw signal?.reason;
       },
-      ac.signal,
-    );
+    });
     await expect(got).rejects.toBe(reason);
+  });
+});
+
+// ワークスペースを引けなければ、起動の指定を作らずに投げる。
+describe("TestSpecWorkspaceNotFound", () => {
+  test("SpecWorkspaceNotFound", async () => {
+    const { tk, a } = orchestratedTask();
+    const missing = new NotFoundError("ワークスペースが見つかりません");
+    const got = build(tk, a, {
+      findWorkspace: async () => {
+        throw missing;
+      },
+    });
+    await expect(got).rejects.toBe(missing);
   });
 });
 

@@ -57,5 +57,6 @@ describe("TestWorkspaceSpecReviewRoundTrip", () => {
     expect(() => decodeWorkspaceRow({ name: "w", specReview: "no" })).toThrow(
       "json: cannot unmarshal string into Go value workspaceRow.specReview of type bool",
     );
+    expect(() => decodeWorkspaceRow({ name: "w", specReview: "no" })).not.toThrow(NotFoundError);
   });
 });
