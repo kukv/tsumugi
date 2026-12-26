@@ -197,7 +197,7 @@ describe("TestRunLeadGuarded", () => {
       tool_name: "Bash",
       tool_input: { command: "git -C nimbus commit -m x" },
       tool_use_id: "skill_1",
-      command_name: "tsumugi:orchestrator",
+      command_name: "tsumugi:lead",
       invoked_by: "claude",
       cwd: taskDir,
       session_id: "s",

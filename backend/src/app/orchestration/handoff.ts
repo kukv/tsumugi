@@ -11,8 +11,8 @@ const notMigrated = "ソロから移したばかりのタスク（リードと�
 // handoffText はソロから移したタスクのリードへの引き継ぎ。name はエージェント名、ms は membersText、digest は timeline.digest。
 function handoffText(name: string, ms: string, digest: string): string {
   return (
-    `このタスクは、ソロ（利用者とエージェント ${name} の直接の会話）から、オーケストレーターのいるタスクになりました。` +
-    `${name} はそのまま動いていて、あなたの配下に入ります。${name} への指示は \`ws_msg\` で送ってください（\`ws_spawn\` で作り直さない）。\n` +
+    `このタスクは、ソロ（利用者とエージェント ${name} の直接の会話）から、リードのいるタスクになりました。` +
+    `${name} は今の worktree のまま、あなたのシニアとして続けます。${name} への指示は \`ws_msg\` で送ってください（\`ws_spawn\` で作り直さない）。\n` +
     "\n" +
     "## 今のエージェント（ws_ls の結果）\n" +
     `${ms}\n` +
@@ -27,7 +27,7 @@ function handoffText(name: string, ms: string, digest: string): string {
 // noticeText はソロから移したときに元のエージェントへ届ける知らせ。
 // resume では新しい役割の指示が効かないので、ws_msg で報告することをこれで伝える。
 const noticeText =
-  "このタスクにオーケストレーターが付きました。これからの指示はオーケストレーターから届きます。" +
+  "このタスクにリードが付きました。これからの指示はリードから届きます。" +
   "報告と質問は `ws_msg`（宛先 `lead`）で送ってください。今の作業は、そのまま続けてください。";
 
 // queueHandoff はソロから移したタスク t(エージェントは元のソロの 1 体)で、① 元のエージェントへの知らせと、

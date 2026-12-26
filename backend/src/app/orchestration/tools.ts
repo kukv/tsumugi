@@ -34,11 +34,11 @@ export type AddInput = {
 export interface WsHandlers {
   // message は caller から to にメッセージを届ける。記録して溜めただけなら QueuedError(か、それを cause に持つエラー)を投げる。
   message(caller: agent.ID, to: agent.Name, text: string, signal?: AbortSignal): Promise<void>;
-  // list は caller のタスクのエージェント(オーケストレーターは含めない)と、それぞれの今の状態を返す。
+  // list は caller のタスクのエージェント(リードは含めない)と、それぞれの今の状態を返す。
   list(caller: agent.ID, signal?: AbortSignal): Promise<Member[]>;
-  // spawn はオーケストレーター caller の依頼でエージェントを増やし、作ったエージェントを返す。
+  // spawn はリード caller の依頼でエージェントを増やし、作ったエージェントを返す。
   spawn(caller: agent.ID, input: SpawnInput, signal?: AbortSignal): Promise<agent.Agent>;
-  // add はオーケストレーター caller の依頼でタスクにリポを足し、足した(か、もうあった)チェックアウトを返す。
+  // add はリード caller の依頼でタスクにリポを足し、足した(か、もうあった)チェックアウトを返す。
   add(caller: agent.ID, input: AddInput, signal?: AbortSignal): Promise<Added>;
   // branch はブランチを切り、切ったブランチの名前を返す。
   // エージェントは worktree を渡さず({ ok: false })、自分の worktree に切る。リードは必ず切る worktree の名前を渡す。
@@ -64,20 +64,19 @@ export function membersText(ms: readonly Member[]): string {
 }
 
 // addedText は ws_add の結果の文。
-// 起動したときに無かった worktree は、セッションの許可の外なので、読むと確認が出ることを添える。
 export function addedText(a: Added): string {
   const c = a.checkout;
   const name = c.name.toString();
   const about = `（${c.repo.toString()}、デフォルトブランチ ${c.base.toString()}）`;
   const head = a.added ? `${name} を足しました${about}。` : `${name} はもうこのタスクにあります${about}。`;
-  return `${head}worktree は ${c.worktree.toString()} にあります。このセッションを起動したあとに足した worktree は、git -C で読むと確認が出ます。`;
+  return `${head}worktree は ${c.worktree.toString()} にあります。`;
 }
 
 function ok(text: string): ToolResult {
   return { text, isError: false };
 }
 
-// failure は理由をオーケストレーターやエージェントに見せる、道具のエラーにする。
+// failure は理由をリードやエージェントに見せる、道具のエラーにする。
 function failure(e: unknown): ToolResult {
   return { text: e instanceof Error ? e.message : String(e), isError: true };
 }
@@ -95,8 +94,8 @@ function guarded(
   };
 }
 
-// wsTools は役割 role のセッションに渡す道具を返す。ws_spawn と ws_add はオーケストレーターだけに出す。
-// ws_branch は両方に出すが、オーケストレーター(リード)のものは切る worktree の名前も受ける。
+// wsTools は役割 role のセッションに渡す道具を返す。ws_spawn と ws_add はリードだけに出す。
+// ws_branch は両方に出すが、リードのものは切る worktree の名前も受ける。
 // 道具の処理には、閉包に持った caller(このセッションを起動したエージェント)を渡す。CLI から届く値で呼び出し元を決めない。
 export function wsTools(role: agent.Role, caller: agent.ID, h: WsHandlers): ToolSpec[] {
   const tools: ToolSpec[] = [
@@ -130,7 +129,7 @@ export function wsTools(role: agent.Role, caller: agent.ID, h: WsHandlers): Tool
     },
     {
       name: "ws_ls",
-      description: "同じタスクのエージェント(オーケストレーターは含めない)の名前、リポ、ブランチ、状態を一覧する。",
+      description: "同じタスクのエージェント(リードは含めない)の名前、リポ、ブランチ、状態を一覧する。",
       input: {},
       handle: guarded(async (_args, signal) => ok(membersText(await h.list(caller, signal)))),
     },

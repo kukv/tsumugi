@@ -141,7 +141,7 @@ describe("TestToolsByRole", () => {
       text: { description: "送る本文", optional: false },
     });
     expect(find(all, "ws_ls").description).toBe(
-      "同じタスクのエージェント(オーケストレーターは含めない)の名前、リポ、ブランチ、状態を一覧する。",
+      "同じタスクのエージェント(リードは含めない)の名前、リポ、ブランチ、状態を一覧する。",
     );
     expect(find(all, "ws_spawn").description).toBe(
       "リポにエージェントを 1 体作り、最初の指示を渡す。worktree とブランチを作ってエージェントを起動し、最初の指示を渡すまで待ってから、新しいエージェントの名前を返す(エージェントの返事は待たない)。呼ぶたびに新しいエージェントを作る(同じリポでも 2 体目になる)ので、作ったエージェントへの続きの指示は ws_msg で送り、ws_spawn で作り直さない。",
@@ -305,17 +305,16 @@ describe("TestAddForwards", () => {
 
 describe("TestAddText", () => {
   const worktree = fspathtest.path("/ws/alpha/tasks/fix-login/nimbus");
-  const note = "このセッションを起動したあとに足した worktree は、git -C で読むと確認が出ます。";
 
   test("足した", () => {
     expect(addedText(nimbusAdded(true))).toBe(
-      `nimbus を足しました（${fspathtest.path("/r/a/nimbus")}、デフォルトブランチ main）。worktree は ${worktree} にあります。${note}`,
+      `nimbus を足しました（${fspathtest.path("/r/a/nimbus")}、デフォルトブランチ main）。worktree は ${worktree} にあります。`,
     );
   });
 
   test("もうあった", () => {
     expect(addedText(nimbusAdded(false))).toBe(
-      `nimbus はもうこのタスクにあります（${fspathtest.path("/r/a/nimbus")}、デフォルトブランチ main）。worktree は ${worktree} にあります。${note}`,
+      `nimbus はもうこのタスクにあります（${fspathtest.path("/r/a/nimbus")}、デフォルトブランチ main）。worktree は ${worktree} にあります。`,
     );
   });
 });

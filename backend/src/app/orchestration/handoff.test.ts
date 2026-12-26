@@ -7,7 +7,7 @@ import { at, caught, message, newAgent, newEnv, now, orchestratorOf, soloTask, t
 
 // noticeWant は、ソロから移したときに元のエージェントへ溜める知らせの本文。
 const noticeWant =
-  "このタスクにオーケストレーターが付きました。これからの指示はオーケストレーターから届きます。" +
+  "このタスクにリードが付きました。これからの指示はリードから届きます。" +
   "報告と質問は `ws_msg`（宛先 `lead`）で送ってください。今の作業は、そのまま続けてください。";
 
 // migratedTask はソロの stratus のタスクを移したあとの形(リードと、元のエージェント 1 体)。
@@ -40,8 +40,8 @@ describe("TestMigrateSoloQueuesHandoff", () => {
     expect(at(calls, 0).event).toEqual(message(timeline.fromApp, "", noticeWant));
     // ② リードへの引き継ぎ(ws_ls の文と、ソロの会話の要約)
     const handoff =
-      "このタスクは、ソロ（利用者とエージェント stratus の直接の会話）から、オーケストレーターのいるタスクになりました。" +
-      "stratus はそのまま動いていて、あなたの配下に入ります。stratus への指示は `ws_msg` で送ってください（`ws_spawn` で作り直さない）。\n" +
+      "このタスクは、ソロ（利用者とエージェント stratus の直接の会話）から、リードのいるタスクになりました。" +
+      "stratus は今の worktree のまま、あなたのシニアとして続けます。stratus への指示は `ws_msg` で送ってください（`ws_spawn` で作り直さない）。\n" +
       "\n" +
       "## 今のエージェント（ws_ls の結果）\n" +
       "stratus: リポ " +
