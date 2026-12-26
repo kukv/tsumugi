@@ -36,6 +36,12 @@ describe("TestPolicySection", () => {
     expect(policy.section(file, agent.roleOrchestrator)).toBe("B\n### リード\nC");
   });
 
+  test("字下げした見出しも、節の見出しと節の終わりにする", () => {
+    const file = { ok: true, value: "  ## リード\nB\n ## シニア\nA\n" } as const;
+    expect(policy.section(file, agent.roleOrchestrator)).toBe("B");
+    expect(policy.section(file, agent.roleAgent)).toBe("A");
+  });
+
   test("改行が \\r\\n でも同じ", () => {
     const file = { ok: true, value: "# x\r\n## シニア\r\nA\r\n\r\n## リード\r\nB\r\n" } as const;
     expect(policy.section(file, agent.roleOrchestrator)).toBe("B");
