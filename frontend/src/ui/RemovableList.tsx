@@ -44,11 +44,7 @@ export function RemovableList({ label, items, onRemove, disabled }: Props) {
         {label}
       </span>
       {/* list-none にすると WebKit が list の役割を落とすので、role を書く */}
-      <ul
-        role="list"
-        aria-labelledby={labelId}
-        className="m-0 flex list-none flex-col gap-1.5 p-0"
-      >
+      <ul role="list" aria-labelledby={labelId} className="m-0 flex list-none flex-col gap-1.5 p-0">
         {items.map((item, i) => {
           const nameId = `${id}-${i}`;
           return (

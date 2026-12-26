@@ -42,7 +42,11 @@ const rows = () =>
 test("ツリーの順に返事待ちの件数と ⌘ の番号を付けて並べ、その下に作ると閉じるを置く", () => {
   open(sampleTree);
   expect(rows()).toEqual(["home-lab 返事待ち 2 ⌘1", "task-mgmt ⌘2", "新しいワークスペース", "home-lab を閉じる"]);
-  expect(within(menu()).getByRole("button", { name: /^home-lab 返事待ち/ }).getAttribute("aria-current")).toBe("true");
+  expect(
+    within(menu())
+      .getByRole("button", { name: /^home-lab 返事待ち/ })
+      .getAttribute("aria-current"),
+  ).toBe("true");
 });
 
 test("⌘ の番号は先頭の 5 個にだけ付く", () => {

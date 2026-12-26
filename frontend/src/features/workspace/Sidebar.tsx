@@ -73,14 +73,22 @@ function TaskRows({ task, selectedTaskId, selectedAgentId, onSelect, ...actions 
   return (
     <li className="flex flex-col gap-px">
       <Row
-        glyph={orchestrator ? <OrchestratorGlyph status={orchestrator.status} /> : lead && <StatusGlyph status={lead.status} />}
+        glyph={
+          orchestrator ? (
+            <OrchestratorGlyph status={orchestrator.status} />
+          ) : (
+            lead && <StatusGlyph status={lead.status} />
+          )
+        }
         label={task.title}
         // 名前を変えたタスクでも、作ったときのタスク名を確かめられるようにする
         tooltip={task.name}
         note={
           <>
             {/* 印の形と色で示していることを、読み上げにも入れる */}
-            {orchestrator && <span className="sr-only">指揮 {waiting > 0 && `${statusLabel(orchestrator.status)} `}</span>}
+            {orchestrator && (
+              <span className="sr-only">指揮 {waiting > 0 && `${statusLabel(orchestrator.status)} `}</span>
+            )}
             {waiting > 0 ? <WaitingNote>返事待ち {waiting}</WaitingNote> : lead && <StatusNote status={lead.status} />}
           </>
         }

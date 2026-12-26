@@ -43,3 +43,4 @@ mise install
 | `mise run typecheck` | バックエンドの型の検査 |
 | `mise run web-test` | 画面のテスト |
 | `mise run web-lint` | 画面の Oxlint |
+| `mise run web-format` | 画面の整形(Oxfmt) |

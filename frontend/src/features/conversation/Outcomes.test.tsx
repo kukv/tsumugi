@@ -381,9 +381,7 @@ test("欄を離れているあいだに失敗しても、戻れば理由が出�
 });
 
 // 「PR を作る」を押して、依頼が届くまで進める
-async function requestPullRequestOnce(
-  api: Parameters<typeof fakeApi>[0] = {},
-) {
+async function requestPullRequestOnce(api: Parameters<typeof fakeApi>[0] = {}) {
   const user = userEvent.setup();
   const requestPullRequest = vi.fn(async () => {});
   const { events, status } = fakeEvents();

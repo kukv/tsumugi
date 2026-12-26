@@ -32,4 +32,6 @@ type Story = StoryObj<typeof WorkspaceMenu>;
 export const 通常: Story = { args: { workspaces: sampleTree, current: sampleTree[0] } };
 
 // 6 個以上なので絞り込む欄が出る
-export const ワークスペースが7つ: Story = { args: { workspaces: sampleManyWorkspaces, current: sampleManyWorkspaces[2] } };
+export const ワークスペースが7つ: Story = {
+  args: { workspaces: sampleManyWorkspaces, current: sampleManyWorkspaces[2] },
+};

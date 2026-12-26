@@ -66,7 +66,12 @@ function RelayText({ tool }: { tool: ToolView }) {
         <span className="min-w-0 truncate">{open && tool.peer !== "" ? tool.peer : toolHead(tool)}</span>
         {!tool.done && <span className="ml-auto shrink-0 text-working">実行中</span>}
       </button>
-      {open && <Markdown source={tool.text} className="my-1 border-l-2 border-line pl-2.5 font-sans text-ui leading-relaxed text-ink" />}
+      {open && (
+        <Markdown
+          source={tool.text}
+          className="my-1 border-l-2 border-line pl-2.5 font-sans text-ui leading-relaxed text-ink"
+        />
+      )}
     </>
   );
 }

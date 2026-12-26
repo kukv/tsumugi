@@ -47,7 +47,12 @@ export function ConversationHeader({ task, agent, renaming, onRenameEnd, compose
         {counterpart} ⇄ {agentLabel(agent)}
       </span>
       <div className="flex-1" />
-      <TaskMenu task={task} align="end" trigger={<BarButton ref={menuRef} icon={Ellipsis} label="タスクのメニュー" />} {...actions} />
+      <TaskMenu
+        task={task}
+        align="end"
+        trigger={<BarButton ref={menuRef} icon={Ellipsis} label="タスクのメニュー" />}
+        {...actions}
+      />
     </div>
   );
 }

@@ -29,9 +29,39 @@ describe("workSummary", () => {
   it("道具の名前と入力の頭を ・ でつなぐ", () => {
     expect(
       workSummary([
-        { id: "1", name: "Bash", label: "Bash", input: '{"command":"rg redirect_uris"}', output: "", isError: false, done: true, peer: "", text: "" },
-        { id: "2", name: "Edit", label: "Edit", input: '{"file_path":"main.tf"}', output: "", isError: false, done: true, peer: "", text: "" },
-        { id: "3", name: "TodoWrite", label: "TodoWrite", input: "{}", output: "", isError: false, done: false, peer: "", text: "" },
+        {
+          id: "1",
+          name: "Bash",
+          label: "Bash",
+          input: '{"command":"rg redirect_uris"}',
+          output: "",
+          isError: false,
+          done: true,
+          peer: "",
+          text: "",
+        },
+        {
+          id: "2",
+          name: "Edit",
+          label: "Edit",
+          input: '{"file_path":"main.tf"}',
+          output: "",
+          isError: false,
+          done: true,
+          peer: "",
+          text: "",
+        },
+        {
+          id: "3",
+          name: "TodoWrite",
+          label: "TodoWrite",
+          input: "{}",
+          output: "",
+          isError: false,
+          done: false,
+          peer: "",
+          text: "",
+        },
       ]),
     ).toBe("Bash rg redirect_uris ・ Edit main.tf ・ TodoWrite");
   });

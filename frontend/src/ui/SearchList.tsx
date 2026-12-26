@@ -157,10 +157,7 @@ export function SearchList({
             {error}
           </p>
         )}
-        <p
-          role="status"
-          className={visible ? "m-0 border-t border-line px-3 py-2 text-xs text-ink-sub" : "sr-only"}
-        >
+        <p role="status" className={visible ? "m-0 border-t border-line px-3 py-2 text-xs text-ink-sub" : "sr-only"}>
           {status}
         </p>
       </div>

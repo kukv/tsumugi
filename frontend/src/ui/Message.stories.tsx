@@ -15,7 +15,9 @@ export const Tones: StoryObj<typeof Message> = {
         redirect_uri は末尾スラッシュあり・なしのどちらに揃えますか？
       </Message>
       <Message author="warden-tf" initial="W" tone="agent" side="left" time="10:52">
-        {"main.tf を直しました。\n- redirect_uris に https://auth.example.com/auth/callback を追加\n- terraform plan は 1 to change"}
+        {
+          "main.tf を直しました。\n- redirect_uris に https://auth.example.com/auth/callback を追加\n- terraform plan は 1 to change"
+        }
       </Message>
     </div>
   ),

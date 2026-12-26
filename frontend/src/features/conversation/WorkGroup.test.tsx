@@ -54,7 +54,15 @@ test("やり取りの行は、押すと本文の全体を改行つきで出し�
   const user = userEvent.setup();
   render(
     <WorkGroup
-      tools={[tool({ id: "r", name: "tsumugi:received", label: "メッセージが届く", peer: "aurora", text: "【報告】\n直しました\nテストも通りました" })]}
+      tools={[
+        tool({
+          id: "r",
+          name: "tsumugi:received",
+          label: "メッセージが届く",
+          peer: "aurora",
+          text: "【報告】\n直しました\nテストも通りました",
+        }),
+      ]}
     />,
   );
   await user.click(screen.getByRole("button", { name: /作業 1 件/ }));

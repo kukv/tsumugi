@@ -44,9 +44,11 @@ export default meta;
 
 type Story = StoryObj<typeof Harness>;
 
-const search = (text: string): Story["play"] => async ({ canvasElement }) => {
-  await userEvent.type(within(canvasElement).getByRole("textbox", { name: "リポジトリ" }), text);
-};
+const search =
+  (text: string): Story["play"] =>
+  async ({ canvasElement }) => {
+    await userEvent.type(within(canvasElement).getByRole("textbox", { name: "リポジトリ" }), text);
+  };
 
 export const 通常: Story = {};
 
@@ -65,6 +67,9 @@ export const 見つからない: Story = { args: { options: [] }, play: search("
 
 export const 読み込み中: Story = { args: { options: [], loading: true }, play: search("kukv") };
 
-export const 読み込み失敗: Story = { args: { options: [], error: "予期しないエラーが起きました" }, play: search("kukv") };
+export const 読み込み失敗: Story = {
+  args: { options: [], error: "予期しないエラーが起きました" },
+  play: search("kukv"),
+};
 
 export const 選び直せない: Story = { args: { disabled: true } };

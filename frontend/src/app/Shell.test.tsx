@@ -349,15 +349,18 @@ async function startRename(overrides: Partial<Api> = {}) {
   return result;
 }
 
-test.each(["{Enter}", "{Escape}"])("名前の変更を %s で終えると、会話の入力欄にフォーカスが移り、改行は入らない", async (key) => {
-  const { user } = await startRename();
-  await user.keyboard(`ログインの修正${key}`);
+test.each(["{Enter}", "{Escape}"])(
+  "名前の変更を %s で終えると、会話の入力欄にフォーカスが移り、改行は入らない",
+  async (key) => {
+    const { user } = await startRename();
+    await user.keyboard(`ログインの修正${key}`);
 
-  expect(await heading("fix-warden-login")).toBeTruthy();
-  const composer = screen.getByRole("textbox", { name: "あなたとして warden-tf に送る" }) as HTMLTextAreaElement;
-  expect(document.activeElement).toBe(composer);
-  expect(composer.value).toBe("");
-});
+    expect(await heading("fix-warden-login")).toBeTruthy();
+    const composer = screen.getByRole("textbox", { name: "あなたとして warden-tf に送る" }) as HTMLTextAreaElement;
+    expect(document.activeElement).toBe(composer);
+    expect(composer.value).toBe("");
+  },
+);
 
 test("名前の変更を外を押して終えたときは、押した先からフォーカスを奪わない", async () => {
   const { user } = await startRename();
@@ -408,7 +411,10 @@ test("「エージェントを追加」から昇格すると、オーケスト�
   const { user } = await start({
     tree: async () =>
       promoted
-        ? sampleTree.map((w) => ({ ...w, tasks: w.tasks.map((t) => (t.id === sampleTask.id ? samplePromotedTask : t)) }))
+        ? sampleTree.map((w) => ({
+            ...w,
+            tasks: w.tasks.map((t) => (t.id === sampleTask.id ? samplePromotedTask : t)),
+          }))
         : sampleTree,
     promoteTask: async () => {
       promoted = true;
@@ -478,7 +484,8 @@ function creating(initial: WorkspaceView[]): Partial<Api> {
   let tree = initial;
   return {
     tree: async () => tree,
-    createWorkspace: async (name) => void (tree = [...tree, { name, dir: `/Users/me/dev/workspaces/${name}`, repos: [], tasks: [] }]),
+    createWorkspace: async (name) =>
+      void (tree = [...tree, { name, dir: `/Users/me/dev/workspaces/${name}`, repos: [], tasks: [] }]),
   };
 }
 
@@ -560,7 +567,9 @@ test("ツリーの取り直しに失敗しても、会話と書きかけの文�
 });
 
 test("タスクの無いワークスペースでは、作り方を案内し、右の欄のボタンは出さない", async () => {
-  renderWithApi(<Shell />, { api: fakeApi({ tree: async () => [{ name: "blog", dir: "/Users/me/dev/workspaces/blog", repos: [], tasks: [] }] }) });
+  renderWithApi(<Shell />, {
+    api: fakeApi({ tree: async () => [{ name: "blog", dir: "/Users/me/dev/workspaces/blog", repos: [], tasks: [] }] }),
+  });
   expect(await screen.findByText("blog で何を進めますか?")).toBeTruthy();
   expect(screen.queryByRole("button", { name: "右の欄" })).toBeNull();
 });
@@ -647,20 +656,23 @@ test.each([
   ["新しいタスク", "home-lab に新しいタスク", sampleTree],
   ["新しいタスク", "新しいワークスペース", []],
   ["ワークスペースを作る", "新しいワークスペース", []],
-])("押してもフォーカスが当たらない環境でも、「%s」から開いた「%s」を閉じると、フォーカスが元のボタンに戻る", async (name, dialogName, tree) => {
-  const user = userEvent.setup();
-  renderWithApi(<Shell />, { api: fakeApi({ tree: async () => tree }) });
-  await (tree.length > 0 ? composerFocused("warden-tf") : screen.findByText("ワークスペースを作りましょう"));
-  act(() => (document.activeElement as HTMLElement).blur());
-  expect(document.activeElement).toBe(document.body);
+])(
+  "押してもフォーカスが当たらない環境でも、「%s」から開いた「%s」を閉じると、フォーカスが元のボタンに戻る",
+  async (name, dialogName, tree) => {
+    const user = userEvent.setup();
+    renderWithApi(<Shell />, { api: fakeApi({ tree: async () => tree }) });
+    await (tree.length > 0 ? composerFocused("warden-tf") : screen.findByText("ワークスペースを作りましょう"));
+    act(() => (document.activeElement as HTMLElement).blur());
+    expect(document.activeElement).toBe(document.body);
 
-  fireEvent.click(button(name));
-  await screen.findByRole("dialog", { name: dialogName });
-  await user.keyboard("{Escape}");
+    fireEvent.click(button(name));
+    await screen.findByRole("dialog", { name: dialogName });
+    await user.keyboard("{Escape}");
 
-  await noDialog();
-  await waitFor(() => expect(document.activeElement).toBe(button(name)));
-});
+    await noDialog();
+    await waitFor(() => expect(document.activeElement).toBe(button(name)));
+  },
+);
 
 test("開いているメニューが行ごと消えても、ショートカットはまた効く", async () => {
   const { user, queryClient } = await start();
@@ -829,7 +841,11 @@ test("タスクを閉じる確認の間に通知から別の会話を開いた�
 test("ワークスペースを閉じる確認の間に通知から別の会話を開いたら、閉じ終えてもその会話を出したままにする", async () => {
   // 閉じたあとの先頭(blog)と、通知の会話のワークスペース(task-mgmt)を別にする
   const blogTask = { ...soloOther, id: "00000000-0000-4000-8000-000000000198", workspace: "blog", title: "blog-task" };
-  let tree: WorkspaceView[] = [sampleTree[0], { name: "blog", dir: "/Users/me/dev/workspaces/blog", repos: [], tasks: [blogTask] }, sampleTree[1]];
+  let tree: WorkspaceView[] = [
+    sampleTree[0],
+    { name: "blog", dir: "/Users/me/dev/workspaces/blog", repos: [], tasks: [blogTask] },
+    sampleTree[1],
+  ];
   const { user, open } = await startWithEvents({
     tree: async () => tree,
     closeWorkspace: async (name) => {

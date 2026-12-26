@@ -8,7 +8,9 @@ export function connectElectrobunEvents(subscribe: SubscribeMessages): ConnectAg
       subscribe("agentEvent", ({ agentId, kind }) => onEvent({ type: "event", agentId, kind })),
       subscribe("agentStatus", ({ agentId, status }) => onEvent({ type: "status", agentId, status })),
       subscribe("taskChanged", ({ taskId }) => onEvent({ type: "task", taskId })),
-      subscribe("attentionOpen", ({ taskId, agentId, requestId }) => onEvent({ type: "open", taskId, agentId, requestId })),
+      subscribe("attentionOpen", ({ taskId, agentId, requestId }) =>
+        onEvent({ type: "open", taskId, agentId, requestId }),
+      ),
     ];
     return () => {
       for (const off of offs) off();

@@ -44,6 +44,10 @@ run = "cd frontend && bun run test"
 description = "画面の Oxlint を流す"
 run = "cd frontend && bun run lint"
 
+[tasks.web-format]
+description = "画面のコードを Oxfmt で整形する"
+run = "cd frontend && bun run format"
+
 [tasks.storybook]
 description = "Storybook を起動する"
 run = "cd frontend && bun run storybook"

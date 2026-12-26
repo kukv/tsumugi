@@ -27,7 +27,11 @@ test("未コミットと未 push を理由に並べ、閉じられないとす�
 });
 
 test("妨げが無ければ閉じられる", () => {
-  expect(closeRows([sampleTask], { [sampleTask.id]: [] })[0]).toEqual({ task: sampleTask, reasons: [], closable: true });
+  expect(closeRows([sampleTask], { [sampleTask.id]: [] })[0]).toEqual({
+    task: sampleTask,
+    reasons: [],
+    closable: true,
+  });
 });
 
 test("まだ調べ終えていないタスクは閉じられない", () => {

@@ -81,7 +81,9 @@ function Rows({ workspaces, current, onPick }: RowsProps) {
               <WorkspaceBadge name={workspace.name} colorIndex={colors[index]} />
               <span className="min-w-0 flex-1 truncate">{workspace.name}</span>{" "}
               {waiting > 0 && <span className="text-2xs font-medium text-waiting">返事待ち {waiting}</span>}{" "}
-              {index < shortcutCount && <kbd className="font-sans text-2xs text-ink-sub">{keyLabel(platform, String(index + 1))}</kbd>}
+              {index < shortcutCount && (
+                <kbd className="font-sans text-2xs text-ink-sub">{keyLabel(platform, String(index + 1))}</kbd>
+              )}
             </span>
           </PopoverItem>
         );

@@ -72,7 +72,17 @@ export const 読めない入力: Story = {
   decorators: [wrap],
   args: {
     tools: [
-      { id: "toolu_05", name: "Mystery", label: "Mystery", input: "not json", output: "", isError: false, done: true, peer: "", text: "" },
+      {
+        id: "toolu_05",
+        name: "Mystery",
+        label: "Mystery",
+        input: "not json",
+        output: "",
+        isError: false,
+        done: true,
+        peer: "",
+        text: "",
+      },
     ],
   },
 };

@@ -55,7 +55,11 @@ export class ApiError extends Error {
   // lib が ES2020 なので Error の cause が型に無い。自分で持つ
   readonly cause?: unknown;
 
-  constructor(code: string, message: string, { repo = "", repoPath = "", candidates = [], repos = [], reasons = [], cause }: ApiErrorDetails = {}) {
+  constructor(
+    code: string,
+    message: string,
+    { repo = "", repoPath = "", candidates = [], repos = [], reasons = [], cause }: ApiErrorDetails = {},
+  ) {
     super(message);
     this.name = "ApiError";
     this.code = code;

@@ -1,7 +1,13 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { createRef } from "react";
 import { failing, pending } from "../../testing/fakeApi";
-import { sampleAgent, sampleNoticeTimeline, sampleOrchestrator, sampleRestartedTimeline, sampleTeamAgent } from "../../testing/samples";
+import {
+  sampleAgent,
+  sampleNoticeTimeline,
+  sampleOrchestrator,
+  sampleRestartedTimeline,
+  sampleTeamAgent,
+} from "../../testing/samples";
 import { withApi } from "../../testing/StoryProviders";
 import { ConversationPane } from "./ConversationPane";
 import { createDrafts } from "./drafts";

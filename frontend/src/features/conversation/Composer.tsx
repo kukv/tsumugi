@@ -28,7 +28,10 @@ const focusDelay = 80;
 
 // ほかの入力欄を使っているときと、通知から開いた確認にフォーカスがあるとき、ダイアログを開いているあいだは、フォーカスを奪わない
 function canTakeFocus(): boolean {
-  return !document.activeElement?.matches("input, textarea, [data-request]") && document.querySelector('[role="dialog"]') === null;
+  return (
+    !document.activeElement?.matches("input, textarea, [data-request]") &&
+    document.querySelector('[role="dialog"]') === null
+  );
 }
 
 // 会話の入力欄。Enter で送信、Shift+Enter で改行(macOS と Windows で同じ)。作業中・返事待ちでも送れる
@@ -79,8 +82,7 @@ export function Composer({ agent, text, onTextChange, onSent, inputRef }: Props)
   // 選択中の位置。絞り込みが変わったら先頭に戻す
   const [cursor, setCursor] = useState({ query, index: 0 });
   const selected = cursor.query === query ? Math.min(cursor.index, matches.length - 1) : 0;
-  const move = (by: number) =>
-    setCursor({ query, index: Math.max(0, Math.min(matches.length - 1, selected + by)) });
+  const move = (by: number) => setCursor({ query, index: Math.max(0, Math.min(matches.length - 1, selected + by)) });
 
   const change = (next: string) => {
     onTextChange(next);

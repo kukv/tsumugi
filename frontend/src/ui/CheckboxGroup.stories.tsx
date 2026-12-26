@@ -13,7 +13,9 @@ const checks = [
 
 function Demo({ disabled }: { disabled?: boolean }) {
   const [value, setValue] = useState(["test"]);
-  return <CheckboxGroup label="確認すること" options={checks} value={value} onValueChange={setValue} disabled={disabled} />;
+  return (
+    <CheckboxGroup label="確認すること" options={checks} value={value} onValueChange={setValue} disabled={disabled} />
+  );
 }
 
 export const States: StoryObj<typeof CheckboxGroup> = {

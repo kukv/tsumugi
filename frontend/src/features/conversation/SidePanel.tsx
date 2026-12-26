@@ -8,7 +8,10 @@ export function SidePanel({ task, onOpen }: { task: TaskView; onOpen: (agent: Ag
   // 成果にオーケストレーターは入れない(ブランチを持たない)
   const members = task.agents.filter((a) => a.role !== "orchestrator");
   return (
-    <aside aria-label="タスクの様子" className="flex w-[290px] shrink-0 flex-col overflow-hidden rounded-pane bg-surface shadow-pane">
+    <aside
+      aria-label="タスクの様子"
+      className="flex w-[290px] shrink-0 flex-col overflow-hidden rounded-pane bg-surface shadow-pane"
+    >
       {/* 右上に欄を開閉するボタンが重なるので、見出しの帯は窓を動かす場所にする */}
       <div style={drag} className="flex h-11 shrink-0 items-center px-4">
         <h2 className="m-0 text-ui font-semibold text-ink">コンテキスト</h2>

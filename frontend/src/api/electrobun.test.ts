@@ -118,7 +118,14 @@ describe("createElectrobunApi", () => {
       .promoteTask({ taskId: "t1", repos: [], firstMessage: "" })
       .catch((e: unknown) => e);
 
-    expect(error).toMatchObject({ code: "fetch_failed", repo: "", repoPath: "", candidates: [], repos: ["/r/a"], reasons: ["timeout"] });
+    expect(error).toMatchObject({
+      code: "fetch_failed",
+      repo: "",
+      repoPath: "",
+      candidates: [],
+      repos: ["/r/a"],
+      reasons: ["timeout"],
+    });
   });
 
   it("要求そのものが失敗したら、中の文を出さずに予期しないエラーにする", async () => {
@@ -131,31 +138,40 @@ describe("createElectrobunApi", () => {
     expect(error).toMatchObject({ code: "internal", message: "予期しないエラーが起きました", cause });
 
     // 形の壊れた失敗の中身も予期しないエラーにする
-    expect(await api.settings().catch((e: unknown) => e)).toMatchObject({ code: "internal", message: "予期しないエラーが起きました" });
-  });
-
-  it.each([{ code: 1 }, { code: "conflict" }])("code が文字でないか message の無い失敗 %o は予期しないエラーにする", async (body) => {
-    const { request } = fakeRequest({ settings: { ok: false, error: body } as never });
-
-    const error = await createElectrobunApi(request)
-      .settings()
-      .catch((e: unknown) => e);
-
-    expect(error).toBeInstanceOf(ApiError);
-    expect(error).toMatchObject({
+    expect(await api.settings().catch((e: unknown) => e)).toMatchObject({
       code: "internal",
       message: "予期しないエラーが起きました",
-      repo: "",
-      repoPath: "",
-      candidates: [],
-      repos: [],
-      reasons: [],
     });
   });
 
+  it.each([{ code: 1 }, { code: "conflict" }])(
+    "code が文字でないか message の無い失敗 %o は予期しないエラーにする",
+    async (body) => {
+      const { request } = fakeRequest({ settings: { ok: false, error: body } as never });
+
+      const error = await createElectrobunApi(request)
+        .settings()
+        .catch((e: unknown) => e);
+
+      expect(error).toBeInstanceOf(ApiError);
+      expect(error).toMatchObject({
+        code: "internal",
+        message: "予期しないエラーが起きました",
+        repo: "",
+        repoPath: "",
+        candidates: [],
+        repos: [],
+        reasons: [],
+      });
+    },
+  );
+
   it("一覧が null で届いても [] にそろえる", async () => {
     const { request } = fakeRequest({
-      tree: { ok: true, value: [{ name: "w", dir: "/w", repos: null, tasks: [{ id: "t1", name: "n", title: "n", agents: null }] }] },
+      tree: {
+        ok: true,
+        value: [{ name: "w", dir: "/w", repos: null, tasks: [{ id: "t1", name: "n", title: "n", agents: null }] }],
+      },
       warnings: { ok: true, value: null },
       timeline: { ok: true, value: [{ kind: "tool", tools: null, questions: [{ question: "q", options: null }] }] },
       checkClose: { ok: true, value: [{ agent: "a", worktree: "/w", uncommitted: null, unpushed: 0 }] },
@@ -176,7 +192,12 @@ describe("createElectrobunApi", () => {
       fakeRequest({
         promoteTask: {
           ok: false,
-          error: { code: "fetch_failed", message: "取得できませんでした", repos: ["github.com/kukv/a"], reasons: ["timeout"] },
+          error: {
+            code: "fetch_failed",
+            message: "取得できませんでした",
+            repos: ["github.com/kukv/a"],
+            reasons: ["timeout"],
+          },
         },
       }).request,
     );
@@ -203,7 +224,9 @@ describe("createElectrobunApi", () => {
   });
 
   it("closeWorkspace は名前とディレクトリを消すかをそのまま渡し、結果を返す", async () => {
-    const { request, calls } = fakeRequest({ closeWorkspace: { ok: true, value: { dirKept: true, dir: "/ws/alpha" } } });
+    const { request, calls } = fakeRequest({
+      closeWorkspace: { ok: true, value: { dirKept: true, dir: "/ws/alpha" } },
+    });
 
     const got = await createElectrobunApi(request).closeWorkspace("alpha", true);
 

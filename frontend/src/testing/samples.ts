@@ -142,7 +142,13 @@ export const sampleTeamTask: TaskView = {
 };
 
 // エージェントのブランチの差分。PR にできるコミットがある
-export const sampleChanges: ChangesView = { files: 3, added: 120, deleted: 8, uncommitted: 0, canOpenPullRequest: true };
+export const sampleChanges: ChangesView = {
+  files: 3,
+  added: 120,
+  deleted: 8,
+  uncommitted: 0,
+  canOpenPullRequest: true,
+};
 
 // レビューと CI を待っている PR
 export const samplePullRequest: PullRequestView = {
@@ -190,7 +196,12 @@ export const sampleTree: WorkspaceView[] = [
 // home-lab と task-mgmt 以外はタスクが無い
 export const sampleManyWorkspaces: WorkspaceView[] = [
   ...sampleTree,
-  ...["dotfiles", "blog", "infra", "sandbox", "notes"].map((name) => ({ name, dir: `/Users/me/dev/workspaces/${name}`, repos: [], tasks: [] })),
+  ...["dotfiles", "blog", "infra", "sandbox", "notes"].map((name) => ({
+    name,
+    dir: `/Users/me/dev/workspaces/${name}`,
+    repos: [],
+    tasks: [],
+  })),
 ];
 
 // リポジトリの置き場所(/Users/me/ghq と /Users/me/src)の下で見つかったもの。バックエンドと同じく置き場所の順のあと、相対パスの順
@@ -280,7 +291,7 @@ export const sampleTimeline: ItemView[] = [
         name: "Bash",
         label: "Bash",
         input: '{"command":"rg redirect_uris"}',
-        output: "main.tf:12:  redirect_uris = [\"https://auth.example.com/callback\"]",
+        output: 'main.tf:12:  redirect_uris = ["https://auth.example.com/callback"]',
         isError: false,
         done: true,
         peer: "",
@@ -587,10 +598,17 @@ export const sampleSettings: SettingsView = {
 };
 
 // 置き場所がまだ決まっていない(初回の設定画面を出す)
-export const sampleUnreadySettings: SettingsView = { ...sampleSettings, repoRoots: [], workspaceRoot: "", ready: false };
+export const sampleUnreadySettings: SettingsView = {
+  ...sampleSettings,
+  repoRoots: [],
+  workspaceRoot: "",
+  ready: false,
+};
 
 // backend/src/main/compose.ts の compose が起動時に warnings に集める警告と同じ形の文
-export const sampleWarnings: string[] = ["動作を確認した Claude Code は 2.1.353 です（いまは 2.1.400）。動きが違うかもしれません。"];
+export const sampleWarnings: string[] = [
+  "動作を確認した Claude Code は 2.1.353 です（いまは 2.1.400）。動きが違うかもしれません。",
+];
 
 // sampleTask(ソロ)にオーケストレーターを付けたあと。バックエンドと同じくオーケストレーターが先頭で、今のエージェントはそのまま配下に入る
 export const samplePromotedTask: TaskView = {

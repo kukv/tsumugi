@@ -95,7 +95,9 @@ function CloseTaskContent({ task, onOpenChange }: Props & { task: TaskView }) {
 function Blockers({ blockers }: { blockers: BlockerView[] }) {
   return (
     <>
-      <p className="m-0">未コミットの変更か、push していないコミットがあるため閉じられません。片付けてから閉じてください。</p>
+      <p className="m-0">
+        未コミットの変更か、push していないコミットがあるため閉じられません。片付けてから閉じてください。
+      </p>
       <ul className="m-0 flex list-none flex-col gap-3 p-0">
         {blockers.map((b) => (
           <li key={b.worktree}>

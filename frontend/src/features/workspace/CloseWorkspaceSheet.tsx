@@ -28,7 +28,12 @@ export function CloseWorkspaceSheet({ workspace, ...rest }: Props) {
   return workspace ? <CloseWorkspaceContent key={workspace.name} workspace={workspace} {...rest} /> : null;
 }
 
-function CloseWorkspaceContent({ workspace, onOpenChange, onOpenTask, onClosed }: Props & { workspace: WorkspaceView }) {
+function CloseWorkspaceContent({
+  workspace,
+  onOpenChange,
+  onOpenTask,
+  onClosed,
+}: Props & { workspace: WorkspaceView }) {
   const { api } = useApp();
   const queryClient = useQueryClient();
   const [removeDir, setRemoveDir] = useState(true);
@@ -81,7 +86,8 @@ function CloseWorkspaceContent({ workspace, onOpenChange, onOpenTask, onClosed }
     <Sheet open onOpenChange={onSheetOpenChange} title={`${workspace.name} を閉じますか?`}>
       <div className="flex flex-col gap-3">
         <p className="m-0 text-ink-sub">
-          閉じると、すべてのエージェントを止め、worktree とタスクの記録を消します。消すのはコミットのないブランチとマージ済みのローカルブランチだけで、push
+          閉じると、すべてのエージェントを止め、worktree
+          とタスクの記録を消します。消すのはコミットのないブランチとマージ済みのローカルブランチだけで、push
           済みのブランチと PR には触りません。
         </p>
         {rows.length > 0 && (

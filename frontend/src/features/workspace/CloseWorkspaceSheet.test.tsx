@@ -25,7 +25,12 @@ function renderSheet(workspace: WorkspaceView, api = fakeApi()) {
   const onOpenChange = vi.fn();
   renderWithApi(
     <>
-      <CloseWorkspaceSheet workspace={workspace} onOpenChange={onOpenChange} onOpenTask={onOpenTask} onClosed={onClosed} />
+      <CloseWorkspaceSheet
+        workspace={workspace}
+        onOpenChange={onOpenChange}
+        onOpenTask={onOpenTask}
+        onClosed={onClosed}
+      />
       <NoticeProbe />
     </>,
     { api },
@@ -139,7 +144,9 @@ test("閉じている途中は、Escape でも「キャンセル」でも「そ�
   await user.keyboard("{Escape}");
   expect(onOpenChange).not.toHaveBeenCalledWith(false);
   expect((within(sheet()).getByRole("button", { name: "キャンセル" }) as HTMLButtonElement).disabled).toBe(true);
-  const openTask = within(sheet()).getByRole("button", { name: "そのタスクを開く（fix-warden-login）" }) as HTMLButtonElement;
+  const openTask = within(sheet()).getByRole("button", {
+    name: "そのタスクを開く（fix-warden-login）",
+  }) as HTMLButtonElement;
   expect(openTask.disabled).toBe(true);
   await user.click(openTask);
   expect(onOpenTask).not.toHaveBeenCalled();

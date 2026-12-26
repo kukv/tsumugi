@@ -13,8 +13,7 @@ type Props = ButtonHTMLAttributes<HTMLButtonElement> & {
 
 const variants = {
   primary: "bg-accent font-semibold text-on-accent hover:bg-accent/85 disabled:bg-line disabled:text-ink-sub",
-  secondary:
-    "border border-line bg-surface-2 text-ink hover:bg-line disabled:bg-surface disabled:text-ink-sub",
+  secondary: "border border-line bg-surface-2 text-ink hover:bg-line disabled:bg-surface disabled:text-ink-sub",
   ghost: "text-ink hover:bg-ink/8 disabled:bg-transparent disabled:text-ink-sub",
   // 危険は淡い字(danger)を暗い地(danger-soft)に載せる
   danger:

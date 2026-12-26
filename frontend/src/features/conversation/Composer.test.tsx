@@ -97,7 +97,9 @@ test("送信に失敗したら文を残し、理由を欄の下に出す。書�
   expect(reason.textContent).toBe("予期しないエラーが起きました");
   // 前からある要素に role を後から付けると、読み上げられないことがある。別の要素として出す
   expect(reason).not.toBe(hint);
-  expect(document.getElementById(textbox().getAttribute("aria-describedby") ?? "")?.textContent).toBe(reason.textContent);
+  expect(document.getElementById(textbox().getAttribute("aria-describedby") ?? "")?.textContent).toBe(
+    reason.textContent,
+  );
   expect(textbox().value).toBe("直して");
   expect(textbox().getAttribute("aria-invalid")).toBe("true");
 
