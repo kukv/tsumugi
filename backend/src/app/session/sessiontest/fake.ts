@@ -72,6 +72,8 @@ export class Adapter implements SessionAdapter {
   private prepareErr: unknown;
   private prepareEnv: readonly string[] = [];
   private gate: Promise<void> | undefined;
+  private plan: Maybe<usage.Plan> = { ok: false };
+  private readonly planOpts: StartOptions[] = [];
 
   constructor(watch: Watch) {
     this.watch = watch;
@@ -126,6 +128,23 @@ export class Adapter implements SessionAdapter {
   // commands は使わない(Manager は呼ばない)。取れなかったことにする。
   async commands(): Promise<Maybe<command.Command[]>> {
     return { ok: false };
+  }
+
+  // setPlanUsage は以後の planUsage(一時的な claude での問い合わせ)が返す値を決める(既定は ok が false)。
+  setPlanUsage(v: Maybe<usage.Plan>): void {
+    this.plan = v;
+  }
+
+  // planUsage は呼ばれた指定を記録し、setPlanUsage の値を返す。
+  async planUsage(opts: StartOptions): Promise<Maybe<usage.Plan>> {
+    this.planOpts.push(opts);
+    this.watch.notify();
+    return this.plan;
+  }
+
+  // planProbes は planUsage に渡された指定を順に返す。
+  planProbes(): StartOptions[] {
+    return [...this.planOpts];
   }
 
   // starts は start に渡された指定を順に返す。

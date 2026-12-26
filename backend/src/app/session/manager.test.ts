@@ -24,6 +24,7 @@ import {
   now,
   permissionEvent,
   permissionItem,
+  probeSpec,
   questionEvent,
   questionItem,
   queued,
@@ -893,6 +894,67 @@ describe("TestPlanUsageNoneEver", () => {
   test("PlanUsageNoneEver", async () => {
     const e = newEnv("");
     expect(await e.m.planUsage()).toEqual({ ok: false });
+  });
+});
+
+// 動いているプロセスが無いときは、使用率を取るためだけに claude を一時的に起動して問い合わせる。
+describe("TestPlanUsageProbesWithoutRunningProcess", () => {
+  test("動いているプロセスが無ければ、一時的な問い合わせで取れた値を返して覚える", async () => {
+    const e = newEnv("");
+    e.cli.setPlanUsage({ ok: true, value: plan });
+    expect(await e.m.planUsage()).toEqual({ ok: true, value: plan });
+    expect(e.cli.planProbes()).toEqual([probeSpec]);
+    // 覚えているので、取れなくなっても前の値を返す
+    e.cli.setPlanUsage({ ok: false });
+    expect(await e.m.planUsage()).toEqual({ ok: true, value: plan });
+  });
+
+  test("動いているプロセスから取れたら、一時的な問い合わせはしない", async () => {
+    const e = newEnv("");
+    await send(e, "hello");
+    e.cli.last().setPlanUsage({ ok: true, value: plan });
+    await e.m.planUsage();
+    expect(e.cli.planProbes()).toEqual([]);
+  });
+
+  test("動いているプロセスが断ったら、一時的な問い合わせで取る", async () => {
+    const e = newEnv("");
+    await send(e, "hello");
+    e.cli.setPlanUsage({ ok: true, value: plan });
+    expect(await e.m.planUsage()).toEqual({ ok: true, value: plan });
+    expect(e.cli.planProbes()).toHaveLength(1);
+  });
+
+  test("並べて呼んでも、一時的な問い合わせは 1 回で、結果を分け合う", async () => {
+    const e = newEnv("");
+    e.cli.setPlanUsage({ ok: true, value: plan });
+    const got = await Promise.all([e.m.planUsage(), e.m.planUsage()]);
+    expect(got).toEqual([
+      { ok: true, value: plan },
+      { ok: true, value: plan },
+    ]);
+    expect(e.cli.planProbes()).toHaveLength(1);
+    // 終わったあとの呼び出しは、また問い合わせる
+    await e.m.planUsage();
+    expect(e.cli.planProbes()).toHaveLength(2);
+  });
+
+  test("stopAll のあとは、一時的な問い合わせをしない", async () => {
+    const e = newEnv("");
+    e.cli.setPlanUsage({ ok: true, value: plan });
+    await e.m.stopAll();
+    expect(await e.m.planUsage()).toEqual({ ok: false });
+    expect(e.cli.planProbes()).toEqual([]);
+  });
+
+  test("一時的な問い合わせで取れなければ、覚えている値を返す", async () => {
+    const e = newEnv("");
+    await send(e, "hello");
+    e.cli.last().setPlanUsage({ ok: true, value: plan });
+    await e.m.planUsage();
+    await e.m.stop(e.id);
+    expect(await e.m.planUsage()).toEqual({ ok: true, value: plan });
+    expect(e.cli.planProbes()).toHaveLength(1);
   });
 });
 

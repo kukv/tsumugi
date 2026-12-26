@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { chmodSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { SpawnOptions } from "@anthropic-ai/claude-agent-sdk";
@@ -370,5 +370,47 @@ describe("TestProbeCommandsStopsAtDeadline", () => {
     expect(Date.now() - start).toBeLessThan(5000);
     // 居座った CLI は止める
     expect(f.last().killed).toBe(true);
+  });
+});
+
+describe("TestProbePlanUsage", () => {
+  test("使用率を取るためだけに起動した claude で取り、取ったら止める", async () => {
+    const response = {
+      session: {
+        total_cost_usd: 0,
+        total_api_duration_ms: 0,
+        total_duration_ms: 0,
+        total_lines_added: 0,
+        total_lines_removed: 0,
+        model_usage: {},
+      },
+      subscription_type: null,
+      behaviors: null,
+      rate_limits_available: true,
+      rate_limits: { five_hour: { utilization: 42, resets_at: null }, seven_day: { utilization: 63, resets_at: null } },
+    };
+    const f = fakeSpawner({ controls: { get_usage: { response } } });
+    const got = await new ClaudeAdapter(fakeBin, f.spawn).planUsage(startOpts());
+    expect(got.ok).toBe(true);
+    expect(got.ok && got.value.fiveHour.ok && got.value.fiveHour.value.percent).toBe(42);
+    expect(got.ok && got.value.weekly.ok && got.value.weekly.value.percent).toBe(63);
+    // 一覧を取るときと同じく、フックも MCP サーバーも読まず、セッションも残さない
+    const so: SpawnOptions = f.last().spawnOptions;
+    expect(so.args).toContain("--no-session-persistence");
+    expect(so.args).toContain("--strict-mcp-config");
+    // 会話は始めない(user の行を送らない)
+    expect(f.last().received.some((l) => l["type"] === "user")).toBe(false);
+    expect(await waitFor(() => f.last().exitCode !== null, 5000)).toBe(true);
+  });
+
+  test("claude を起動できなければ、投げずに ok が false", async () => {
+    const f = fakeSpawner();
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      expect(await new ClaudeAdapter("tsumugi-no-such-claude", f.spawn).planUsage(startOpts())).toEqual({ ok: false });
+      expect(warn).toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
   });
 });

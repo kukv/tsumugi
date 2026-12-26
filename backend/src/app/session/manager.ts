@@ -37,6 +37,8 @@ export type Deps = {
   readonly commands: CommandStore;
   readonly spec: SpecFunc;
   readonly now: () => Date;
+  // 動いているプロセスが無いときに、使用率を取るためだけに claude を起動する指定。
+  readonly probe: StartOptions;
 };
 
 // Request は待っている許可確認の、返事に要る中身。
@@ -117,12 +119,13 @@ export type Internals = {
 // Manager はエージェントのプロセスを持ち、起動・停止・許可確認の待ち・状態の更新を行う。
 // task の Stopper を満たす。
 //
-// Manager.mu(agents・closing・lastPlan を守る)は、どの区間も待たないので Serial を使わずに同期で書く。
+// Manager.mu(agents・closing・lastPlan・probing を守る)は、どの区間も待たないので Serial を使わずに同期で書く。
 export class Manager {
   private readonly deps: Deps;
   private readonly agents = new Map<string, Entry>(); // キーは agent.ID の toString()
   private closing = false; // stopAll のあと。消えたセッションの始め直しで、エージェントを起こさない
   private lastPlan: Maybe<usage.Plan> = { ok: false }; // 最後に取れたプランの使用率。取れなくなっても持ち続ける
+  private probing: Promise<Maybe<usage.Plan>> | undefined; // 走っている一時的な claude での問い合わせ。終われば消す
   private readonly internals: Internals;
 
   constructor(deps: Deps) {
@@ -306,8 +309,9 @@ export class Manager {
   }
 
   // planUsage はプランの使用率を返す。動いているプロセスに登録順に 1 つずつ問い合わせ、最初に取れた値を返す。
+  // どれからも取れなければ(動いているものが無い・全部が断った)、使用率を取るためだけに claude を一時的に起動して問い合わせる。
   // 覚えるのは、覚えている値より新しく取った値だけ(並べて呼んだとき、遅れて返った古い値で上書きしない)。
-  // どれも取れなければ(動いているものが無い・全部が断った)、最後に取れた値を返す。一度も取れていなければ ok が false。
+  // それでも取れなければ、最後に取れた値を返す。一度も取れていなければ ok が false。
   // 問い合わせは mu の外で待つ(ターンの途中の記録の保存と取り合わないように)。
   async planUsage(signal?: AbortSignal): Promise<Maybe<usage.Plan>> {
     for (const e of [...this.agents.values()]) {
@@ -315,11 +319,32 @@ export class Manager {
       const p = await e.mu.run(async () => e.proc);
       if (p === undefined) continue;
       const got = await p.planUsage();
-      if (!got.ok) continue;
-      if (!this.lastPlan.ok || got.value.isNewerThan(this.lastPlan.value)) this.lastPlan = got;
-      return got;
+      if (got.ok) return this.rememberPlan(got.value);
     }
+    signal?.throwIfAborted();
+    const got = await this.probePlan();
+    if (got.ok) return this.rememberPlan(got.value);
     return this.lastPlan;
+  }
+
+  // rememberPlan は取れた値が覚えている値より新しいときだけ覚え、取れた値を返す。
+  private rememberPlan(plan: usage.Plan): Maybe<usage.Plan> {
+    const got: Maybe<usage.Plan> = { ok: true, value: plan };
+    if (!this.lastPlan.ok || plan.isNewerThan(this.lastPlan.value)) this.lastPlan = got;
+    return got;
+  }
+
+  // probePlan は一時的な claude で使用率を問い合わせる。走っている問い合わせがあれば、その結果を分け合う(claude は 1 つだけ)。
+  // 問い合わせは呼び出し元の間で分け合うので、ひとりの取り消しを伝えない(signal を渡さない)。
+  // 終える途中(stopAll のあと)は claude を起こさず、ok が false。
+  private probePlan(): Promise<Maybe<usage.Plan>> {
+    if (this.closing) return Promise.resolve({ ok: false });
+    if (this.probing === undefined) {
+      this.probing = this.deps.cli.planUsage(this.deps.probe).finally(() => {
+        this.probing = undefined;
+      });
+    }
+    return this.probing;
   }
 
   // contextUsage は id のコンテキストの使用率を返す。動いていれば問い合わせ、取れたら覚えて返す。

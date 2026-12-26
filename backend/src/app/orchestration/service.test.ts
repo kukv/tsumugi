@@ -372,6 +372,19 @@ describe("wsTools から Manager へ", () => {
         tools: [],
       }),
       now: () => now,
+      probe: {
+        cwd: fspath.zeroAbs,
+        systemPrompt: "",
+        model: "",
+        resume: agent.zeroSessionID,
+        pluginDir: fspath.zeroAbs,
+        env: [],
+        permissionMode: "",
+        allowedTools: [],
+        disallowedTools: [],
+        guard: { ok: false },
+        tools: [],
+      },
     });
     live.push(m);
     const svc = new Service({

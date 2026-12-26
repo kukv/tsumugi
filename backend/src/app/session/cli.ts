@@ -66,6 +66,9 @@ export interface Adapter {
   // commands はエージェントを起動せずに、使えるコマンド(入力欄の「/」の候補)の一覧を取る。
   // 取れなければ ok が false。
   commands(opts: StartOptions, signal?: AbortSignal): Promise<Maybe<command.Command[]>>;
+  // planUsage はエージェントを起動せずに(会話を始めずに)、プランの使用率を取る。
+  // 起動できないときも取れないときも投げずに ok が false。呼び出し元の取り消しだけは signal.reason で投げる。
+  planUsage(opts: StartOptions, signal?: AbortSignal): Promise<Maybe<usage.Plan>>;
 }
 
 // Process は起動済みの CLI のプロセス。

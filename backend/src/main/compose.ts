@@ -156,6 +156,8 @@ export async function compose(host: Host, sys: System): Promise<Composed> {
         },
       }),
     now: () => new Date(),
+    // 使用率を取るためだけの claude も、一覧を取るときと同じ指定で起動する
+    probe: probeOptions(support, pluginDir),
   });
   const scanner = new Scanner();
   const workspaceService = new WorkspaceService({
@@ -284,7 +286,7 @@ async function refreshCommands(
   }
 }
 
-// probeOptions は一覧を取るためだけに起動するときの指定(cwd と pluginDir だけ。ほかは空)。
+// probeOptions は一覧と使用率を取るためだけに起動するときの指定(cwd と pluginDir だけ。ほかは空)。
 function probeOptions(cwd: fspath.Abs, pluginDir: fspath.Abs): StartOptions {
   return {
     cwd,

@@ -11,11 +11,27 @@ import * as workspace from "../../domain/workspace/workspace";
 import * as fspathtest from "../../fspathtest/fspathtest";
 import { Recorder } from "../apptest/recorder";
 import { type Event, Publishers } from "../events";
+import type { StartOptions } from "./cli";
 import { Manager } from "./manager";
 import * as sessiontest from "./sessiontest/fake";
 
 export const now = new Date("2026-12-21T09:00:00Z");
 export const specEnv = ["TSUMUGI_BIN=/app/tsumugi"];
+
+// probeSpec は使用率を取るためだけに claude を起動するときの指定。
+export const probeSpec: StartOptions = {
+  cwd: fspathtest.abs("/app/support"),
+  systemPrompt: "",
+  model: "",
+  resume: agent.zeroSessionID,
+  pluginDir: fspath.zeroAbs,
+  env: [],
+  permissionMode: "",
+  allowedTools: [],
+  disallowedTools: [],
+  guard: { ok: false },
+  tools: [],
+};
 
 export type Env = {
   m: Manager;
@@ -98,6 +114,7 @@ export function newEnvWith(tk: task.Task): Env {
       tools: [],
     }),
     now: () => now,
+    probe: probeSpec,
   });
   live.push(m);
   return { ...e, m };

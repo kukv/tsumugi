@@ -115,6 +115,19 @@ export function newEnv(
       tools: [],
     }),
     now: () => new Date(),
+    probe: {
+      cwd: fspath.zeroAbs,
+      systemPrompt: "",
+      model: "",
+      resume: agent.zeroSessionID,
+      pluginDir: fspath.zeroAbs,
+      env: [],
+      permissionMode: "",
+      allowedTools: [],
+      disallowedTools: [],
+      guard: { ok: false },
+      tools: [],
+    },
   });
   live.push(sessions);
   const dirs = new tasktest.Dirs();
