@@ -1,0 +1,22 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  // 公式の初期設定(oxlint --init)に react を足したものを土台にし、rules には違いだけを書く
+  "plugins": ["typescript", "unicorn", "oxc", "react"],
+  "categories": { "correctness": "error" },
+  "env": { "builtin": true, "browser": true },
+  "options": { "reportUnusedDisableDirectives": "warn" },
+  "rules": {
+    "no-var": "error",
+    "prefer-const": "error",
+    "typescript/ban-ts-comment": "error",
+    "typescript/no-explicit-any": "error",
+    // correctness に入っていないので、書かないと条件の中の hook を見つけられない
+    "react/rules-of-hooks": "error",
+    // electrobun/view は Hutch の devkit にしか無いので、読むのは画面の入口だけにする
+    "no-restricted-imports": [
+      "error",
+      { "paths": [{ "name": "electrobun/view", "message": "main.tsx だけが import する" }] },
+    ],
+  },
+  "overrides": [{ "files": ["src/main.tsx"], "rules": { "no-restricted-imports": "off" } }],
+}

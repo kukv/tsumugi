@@ -162,8 +162,6 @@ export function open(dir: fspath.Abs, io: FileOps = nodeFileOps): { store: Store
     try {
       renameSync(path, aside);
     } catch (re) {
-      // cause には、退避の失敗ではなく、元の読み込みの失敗を残す
-      // oxlint-disable-next-line preserve-caught-error
       throw new Error(`${message(e)}(退避もできません: ${message(re)})`, { cause: e });
     }
     return {

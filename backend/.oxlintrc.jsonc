@@ -1,0 +1,29 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  // 公式の初期設定(oxlint --init)を土台にし、rules には違いだけを書く
+  "plugins": ["typescript", "unicorn", "oxc"],
+  "categories": { "correctness": "error" },
+  "env": { "builtin": true },
+  "options": { "typeAware": true, "reportUnusedDisableDirectives": "warn" },
+  "rules": {
+    "no-var": "error",
+    "prefer-const": "error",
+    "typescript/ban-ts-comment": "error",
+    "typescript/no-explicit-any": "error",
+    "typescript/no-misused-promises": "error",
+    "typescript/no-unnecessary-type-assertion": "error",
+    "typescript/no-unsafe-argument": "error",
+    "typescript/no-unsafe-assignment": "error",
+    "typescript/no-unsafe-call": "error",
+    "typescript/no-unsafe-member-access": "error",
+    "typescript/no-unsafe-return": "error",
+    // 名前などから制御文字を弾く正規表現を使う
+    "no-control-regex": "off",
+    // 文字列をコードポイントごとに分けるのに [...s] を使う
+    "typescript/no-misused-spread": "off",
+  },
+  "overrides": [
+    // bun:test の型は expect(…).rejects の結果を Promise にしないので、要る await まで違反になる
+    { "files": ["**/*.test.ts"], "rules": { "typescript/await-thenable": "off" } },
+  ],
+}
