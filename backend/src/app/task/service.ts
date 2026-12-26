@@ -225,7 +225,7 @@ export class Service {
 
   // dirtiness は worktree ごとの未コミット・未 push を返す(キーは worktree の toString())。
   // worktree のディレクトリが無ければ、ブランチのコミットだけで数える。
-  // 誰も使っていないチェックアウトと、まだブランチの無いエージェントの worktree は detached で、数えるブランチが無いので、
+  // ブランチの無い worktree(Worktree.branch が空)は detached で、数えるブランチが無いので、
   // ディレクトリが無ければ clean とする。
   private async dirtiness(t: task.Task, signal?: AbortSignal): Promise<Map<string, task.Dirtiness>> {
     const d = new Map<string, task.Dirtiness>();
@@ -279,9 +279,9 @@ export class Service {
       await this.removeWorktree(w, signal);
     }
     await this.deps.dirs.removeAll(t.dir, signal);
-    for (const a of t.agents) {
-      if (a.branch.isZero()) continue;
-      await this.deps.git.deleteBranchIfMerged(a.repoDir, a.branch, a.base, signal);
+    for (const { repoDir, branch: b, base } of [...t.agents, ...t.checkouts]) {
+      if (b.isZero()) continue;
+      await this.deps.git.deleteBranchIfMerged(repoDir, b, base, signal);
     }
     await this.deps.tasks.delete(t.id, signal);
   }

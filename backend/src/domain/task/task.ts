@@ -231,10 +231,15 @@ export class Task {
     }));
     for (const c of this.checkouts) {
       if (!this.inUse(c)) {
-        ws.push({ name: c.name, dir: c.worktree, repoDir: c.repoDir, branch: branch.zeroName });
+        ws.push({ name: c.name, dir: c.worktree, repoDir: c.repoDir, branch: c.branch });
       }
     }
     return ws;
+  }
+
+  // エージェントの worktree を agents の順に返す。
+  seniorWorktrees(): readonly fspath.Abs[] {
+    return this.agents.map((a) => a.worktree);
   }
 
   // clean でない worktree を worktrees の順に返す。
@@ -275,6 +280,9 @@ export class Task {
   giveBranch(id: agent.ID, b: branch.Name): Task {
     return branchImpl.giveBranch(this, id, b);
   }
+  giveCheckoutBranch(name: agent.Name, b: branch.Name): Task {
+    return branchImpl.giveCheckoutBranch(this, name, b);
+  }
   repoDirs(): readonly fspath.Abs[] {
     return branchImpl.repoDirs(this);
   }
@@ -285,6 +293,9 @@ export class Task {
   }
   addCheckouts(cs: readonly Checkout[]): Task {
     return checkoutImpl.addCheckouts(this, cs);
+  }
+  leadCheckouts(): readonly Checkout[] {
+    return checkoutImpl.leadCheckouts(this);
   }
   findCheckout(ref: string): Checkout {
     return checkoutImpl.findCheckout(this, ref);
@@ -382,8 +393,8 @@ export class Dirtiness {
 // Map に無い worktree の状況(ゼロ値)。
 const zeroDirtiness = new Dirtiness({});
 
-// タスクを閉じる前に調べる作業場所。branch は誰も使っていないチェックアウトと、
-// まだブランチの無いエージェントでは空の値(detached)。
+// タスクを閉じる前に調べる作業場所。branch はまだブランチの無いエージェントと、
+// リードがブランチを切っていない、誰も使っていないチェックアウトでは空の値(detached)。
 export type Worktree = {
   readonly name: agent.Name;
   readonly dir: fspath.Abs;

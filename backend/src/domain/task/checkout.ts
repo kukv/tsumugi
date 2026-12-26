@@ -1,6 +1,6 @@
 // 選んだリポの置き場所。
 import * as agent from "../agent/agent";
-import type * as branch from "../branch/branch";
+import * as branch from "../branch/branch";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type * as fspath from "../fspath/fspath";
 import type { Maybe } from "../maybe";
@@ -22,6 +22,8 @@ export type Checkout = {
   readonly repoDir: fspath.Abs; // 本体(repo.dir() と同じ)
   readonly worktree: fspath.Abs;
   readonly base: branch.Name; // デフォルトブランチ
+  // リードが切ったブランチ。ゼロ値なら detached。シニアが切ったブランチは agent.Agent が持つ。
+  readonly branch: branch.Name;
 };
 
 // 選んだリポごとの置き場所 <taskDir>/<名前> を、選んだ順に決める。
@@ -54,7 +56,14 @@ export function currentCheckouts(t: Task): readonly Checkout[] {
   if (!t.isSolo()) {
     return [...t.checkouts];
   }
-  return t.agents.map((a) => ({ name: a.name, repo: a.repo, repoDir: a.repoDir, worktree: a.worktree, base: a.base }));
+  return t.agents.map((a) => ({
+    name: a.name,
+    repo: a.repo,
+    repoDir: a.repoDir,
+    worktree: a.worktree,
+    base: a.base,
+    branch: branch.zeroName,
+  }));
 }
 
 // existing の名前を変えずに残し、picks の置き場所を決める。返すのは picks の分だけ。
@@ -84,7 +93,14 @@ function plan(taskDir: fspath.Abs, existing: readonly Checkout[], picks: readonl
     if (existing.some(taken) || cs.some(taken)) {
       throw new ValidationError(`リポジトリの置き場所の名前 ${name.toString()} がぶつかります`);
     }
-    cs.push({ name, repo: p.repo, repoDir: p.repoDir, worktree: taskDir.join(raw), base: p.base });
+    cs.push({
+      name,
+      repo: p.repo,
+      repoDir: p.repoDir,
+      worktree: taskDir.join(raw),
+      base: p.base,
+      branch: branch.zeroName,
+    });
   }
   return cs;
 }
@@ -124,4 +140,9 @@ export function sameDir(a: agent.Name, b: agent.Name): boolean {
 // c の worktree をどれかのエージェントが使っているかを返す。
 export function inUse(t: Task, c: Checkout): boolean {
   return t.agents.some((a) => a.worktree.equals(c.worktree));
+}
+
+// どのエージェントも使っていないチェックアウトを、checkouts の順に返す。
+export function leadCheckouts(t: Task): readonly Checkout[] {
+  return t.checkouts.filter((c) => !inUse(t, c));
 }

@@ -217,6 +217,7 @@ describe("TestSpecPromotedTask", () => {
       repoDir: fspathtest.abs("/ghq/github.com/kukv/aurora"),
       worktree: solo.dir.join("aurora"),
       base: branch.newName("main"),
+      branch: branch.zeroName,
     };
     const o = agent.newOrchestrator(agent.parseID("0193f3a0-0000-7000-8000-000000000003"), solo.dir);
     const tk = solo.promote(o, [added]);

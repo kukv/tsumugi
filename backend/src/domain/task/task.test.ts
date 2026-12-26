@@ -13,6 +13,7 @@ import {
   newWorkspace,
   orch,
   orchestratedTask,
+  mustName,
 } from "./helpers.test";
 import * as task from "./task";
 
@@ -93,6 +94,14 @@ describe("TestBlockersIncludeIdleCheckouts", () => {
     expect(blockers[0]?.name).toEqual(idle.name);
     expect(blockers[0]?.worktree).toEqual(idle.worktree);
     expect(() => tk.requireClosable(dirty)).toThrow(ConflictError);
+  });
+});
+
+describe("TestWorktreesCheckoutBranch", () => {
+  test("WorktreesCheckoutBranch", () => {
+    const br = mustBranch("fix-login");
+    const tk = orchestratedTask("github.com/kukv/aurora").giveCheckoutBranch(mustName("aurora"), br);
+    expect(tk.worktrees()[0]?.branch).toEqual(br);
   });
 });
 

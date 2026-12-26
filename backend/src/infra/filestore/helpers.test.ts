@@ -105,6 +105,7 @@ export function newOrchestratedTask(): task.Task {
       repoDir: fspathtest.abs("/g/tsumugi"),
       worktree: dir.join("tsumugi"),
       base: branchName("main"),
+      branch: branch.zeroName,
     },
     {
       name: agentName("stratus"),
@@ -112,6 +113,7 @@ export function newOrchestratedTask(): task.Task {
       repoDir: fspathtest.abs("/g/stratus"),
       worktree: dir.join("stratus"),
       base: branchName("develop"),
+      branch: branch.zeroName,
     },
   ];
   const o = agent.newOrchestrator(agent.newID(), dir).withSession(sessionID("sess-o"));

@@ -256,6 +256,7 @@ function nimbusAdded(added: boolean): Added {
       repoDir: fspathtest.abs("/r/a/nimbus"),
       worktree: fspathtest.abs("/ws/alpha/tasks/fix-login/nimbus"),
       base: branch.newName("main"),
+      branch: branch.zeroName,
     },
     added,
   };

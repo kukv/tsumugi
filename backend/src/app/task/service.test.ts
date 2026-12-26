@@ -11,6 +11,7 @@ import {
   caught,
   choices,
   createdTask,
+  type Env,
   first,
   messageOf,
   newEnv,
@@ -583,6 +584,44 @@ describe("TestCloseOrchestratedIdleCheckoutRemoved", () => {
     // detached なのでブランチのコミットを数えず、登録だけ prune で消す
     expect(e.git.methods()).toEqual(["Dirtiness", "Dirtiness", "RemoveWorktree", "PruneWorktrees"]);
     expect(first(e.git.called("PruneWorktrees")).repoDir.toString()).toBe(path("/ghq/github.com/kukv/stratus"));
+    expect(e.tasks.items).toEqual([]);
+  });
+});
+
+// stratus(誰も使っていないチェックアウト)でリードがブランチ fix-login を切ったあとのタスクを返す。
+async function leadBranchedTask(e: Env): Promise<task.Task> {
+  let tk = await orchestratedTask(e);
+  const c = tk.findCheckout("stratus");
+  const fixLogin = branch.newName("fix-login");
+  await e.git.switchCreate(c.worktree, fixLogin);
+  tk = tk.giveCheckoutBranch(c.name, fixLogin);
+  await e.tasks.save(tk);
+  e.git.calls = [];
+  return tk;
+}
+
+describe("TestCloseLeadBranchUnpushed", () => {
+  test("CloseLeadBranchUnpushed", async () => {
+    const e = newEnv();
+    const tk = await leadBranchedTask(e);
+    const c = tk.findCheckout("stratus");
+    e.dirs.drop(c.worktree);
+    e.git.branchDirt.set("fix-login", new task.Dirtiness({ unpushed: 2 }));
+
+    const blockers = await e.svc.checkClose(tk.id);
+    expect(blockers.map((b) => [b.name, b.dirtiness.unpushed])).toEqual([[c.name, 2]]);
+  });
+});
+
+describe("TestCloseLeadBranchDeletes", () => {
+  test("CloseLeadBranchDeletes", async () => {
+    const e = newEnv();
+    const tk = await leadBranchedTask(e);
+    const c = tk.findCheckout("stratus");
+
+    await e.svc.close(tk.id);
+    const del = e.git.called("DeleteBranchIfMerged");
+    expect(del.map((d) => [d.repoDir, d.branch])).toEqual([[c.repoDir, c.branch]]);
     expect(e.tasks.items).toEqual([]);
   });
 });

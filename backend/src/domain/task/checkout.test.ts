@@ -1,7 +1,18 @@
 import { describe, expect, test } from "bun:test";
 import * as fspathtest from "../../fspathtest/fspathtest";
 import { ConflictError, NotFoundError, quote, ValidationError } from "../errors";
-import { checkoutNames, mustAbs, mustPlanAdded, orchestratedTask, pick, soloTask } from "./helpers.test";
+import {
+  addPlanned,
+  checkoutNames,
+  mustAbs,
+  mustBranch,
+  mustCheckout,
+  mustName,
+  mustPlanAdded,
+  orchestratedTask,
+  pick,
+  soloTask,
+} from "./helpers.test";
 import * as task from "./task";
 
 describe("TestPlanCheckoutsNameCollision", () => {
@@ -172,4 +183,64 @@ describe("TestAddCheckouts", () => {
     expect(add).toThrow(ConflictError);
     expect(add).toThrow("いまの状態ではできません: ソロのタスクにはリポを足せません");
   });
+});
+
+// aurora をエージェントが使い、nimbus はどのエージェントも使っていないタスク。
+function auroraInUse(): task.Task {
+  const tk = orchestratedTask("github.com/kukv/aurora", "github.com/kukv/nimbus");
+  return addPlanned(tk, tk.planSpawn(mustCheckout(tk, "aurora"), mustBranch("feature/x")));
+}
+
+describe("TestLeadCheckouts", () => {
+  test("LeadCheckouts", () => {
+    const tk = auroraInUse();
+    expect(checkoutNames(tk.leadCheckouts())).toEqual(["nimbus"]);
+    expect(tk.seniorWorktrees()).toEqual([mustCheckout(tk, "aurora").worktree]);
+  });
+});
+
+describe("TestGiveCheckoutBranch", () => {
+  const br = mustBranch("fix-login");
+
+  test("そのチェックアウトの branch だけが変わる", () => {
+    const tk = auroraInUse();
+    const got = tk.giveCheckoutBranch(mustName("nimbus"), br);
+    expect(got.checkouts).toEqual([mustCheckout(tk, "aurora"), { ...mustCheckout(tk, "nimbus"), branch: br }]);
+    expect(got.agents).toEqual(tk.agents);
+    expect(got.branch).toEqual(tk.branch);
+    expect(mustCheckout(tk, "nimbus").branch.isZero()).toBe(true);
+  });
+
+  const tk = auroraInUse();
+  const cases: [
+    string,
+    { tk: task.Task; name: string; err: typeof ConflictError | typeof NotFoundError; msg: string },
+  ][] = [
+    [
+      "シニアが使っている",
+      {
+        tk,
+        name: "aurora",
+        err: ConflictError,
+        msg: "いまの状態ではできません: aurora はシニアが使っているので、ブランチを持たせられません",
+      },
+    ],
+    ["無い名前", { tk, name: "nope", err: NotFoundError, msg: "見つかりません: このタスクのリポではありません: nope" }],
+    [
+      "2 回目",
+      {
+        tk: tk.giveCheckoutBranch(mustName("nimbus"), br),
+        name: "nimbus",
+        err: ConflictError,
+        msg: "いまの状態ではできません: もうブランチ fix-login にいます。このまま作業してください",
+      },
+    ],
+  ];
+  for (const [name, tc] of cases) {
+    test(name, () => {
+      const give = () => tc.tk.giveCheckoutBranch(mustName(tc.name), mustBranch("other"));
+      expect(give).toThrow(tc.err);
+      expect(give).toThrow(tc.msg);
+    });
+  }
 });

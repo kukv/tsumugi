@@ -236,6 +236,7 @@ export function orchestratedTask(): { tk: task.Task; o: agent.Agent; a: agent.Ag
     repoDir: fspathtest.abs(`/ghq/github.com/${owner}/${n}`),
     worktree: dir.join(n),
     base: branch.newName(base),
+    branch: branch.zeroName,
   });
   const cs = [checkout("kukv", "aurora", "main"), checkout("acme", "warden-tf", "develop")];
   const c0 = cs[0];

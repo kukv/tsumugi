@@ -48,6 +48,7 @@ type CheckoutRow = {
   repoDir: string;
   worktree: string;
   base: string;
+  branch: string; // 空なら書かない
 };
 
 function newTaskRow(t: task.Task): TaskRow {
@@ -68,6 +69,7 @@ function newTaskRow(t: task.Task): TaskRow {
       repoDir: c.repoDir.toString(),
       worktree: c.worktree.toString(),
       base: c.base.toString(),
+      branch: c.branch.toString(),
     })),
   };
 }
@@ -107,7 +109,7 @@ export function encodeTaskRow(r: TaskRow): Record<string, unknown> {
   out["mode"] = r.mode;
   out["agents"] = r.agents.map(encodeAgentRow);
   if (r.orchestrator !== undefined) out["orchestrator"] = encodeAgentRow(r.orchestrator);
-  if (r.checkouts.length > 0) out["checkouts"] = r.checkouts;
+  if (r.checkouts.length > 0) out["checkouts"] = r.checkouts.map(encodeCheckoutRow);
   return out;
 }
 
@@ -121,6 +123,18 @@ function encodeAgentRow(r: AgentRow): Record<string, unknown> {
   out["branch"] = r.branch;
   out["base"] = r.base;
   if (r.sessionId !== "") out["sessionId"] = r.sessionId;
+  return out;
+}
+
+function encodeCheckoutRow(r: CheckoutRow): Record<string, unknown> {
+  const out: Record<string, unknown> = {
+    name: r.name,
+    repo: r.repo,
+    repoDir: r.repoDir,
+    worktree: r.worktree,
+    base: r.base,
+  };
+  if (r.branch !== "") out["branch"] = r.branch;
   return out;
 }
 
@@ -168,6 +182,7 @@ function decodeCheckoutRow(v: unknown): CheckoutRow {
     repoDir: decode.str(o, "repoDir", w),
     worktree: decode.str(o, "worktree", w),
     base: decode.str(o, "base", w),
+    branch: decode.str(o, "branch", w),
   };
 }
 
@@ -237,6 +252,8 @@ function checkoutToDomain(r: CheckoutRow): task.Checkout {
     repoDir: fspath.newAbs(r.repoDir),
     worktree: fspath.newAbs(r.worktree),
     base: branch.newName(r.base),
+    // 空は「リードがまだブランチを切っていない」
+    branch: r.branch === "" ? branch.zeroName : branch.newName(r.branch),
   };
 }
 

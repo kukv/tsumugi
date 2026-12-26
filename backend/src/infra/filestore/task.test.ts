@@ -8,6 +8,7 @@ import * as task from "../../domain/task/task";
 import * as fspathtest from "../../fspathtest/fspathtest";
 import {
   abs,
+  agentName,
   branchName,
   jsonPaths,
   newOrchestratedTask,
@@ -183,6 +184,28 @@ describe("TestTaskBranchRoundTrip", () => {
       const got = await repo.find(want.id);
       expect(got.branch).toEqual(want.branch);
     }
+  });
+});
+
+describe("TestCheckoutBranchRoundTrip", () => {
+  test("ブランチがあれば書いて読み戻す", async () => {
+    const dir = abs(tempDir());
+    const tk = newOrchestratedTask();
+    const want = tk.giveCheckoutBranch(agentName("stratus"), branchName("fix-login"));
+    await open(dir).tasks().save(want);
+    expect((await open(dir).tasks().find(want.id)).checkouts).toEqual(want.checkouts);
+  });
+
+  test("ブランチが無ければ書かず、branch の無い行はゼロ値で読む", async () => {
+    const dir = abs(tempDir());
+    const want = newOrchestratedTask();
+    await open(dir).tasks().save(want);
+    const state = JSON.parse(readFileSync(path.join(dir.toString(), "state.json"), "utf8")) as {
+      tasks: { checkouts: object[] }[];
+    };
+    expect(state.tasks[0]?.checkouts.map((c) => "branch" in c)).toEqual([false, false]);
+    const got = await open(dir).tasks().find(want.id);
+    expect(got.checkouts.map((c) => c.branch.isZero())).toEqual([true, true]);
   });
 });
 
