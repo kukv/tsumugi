@@ -15,7 +15,7 @@ import { ConversationHeader } from "./ConversationHeader";
 afterEach(() => act(clearNotice));
 
 // 会話の入力欄は無いことにする(フォーカスの行き先は Shell のテストで確かめる)
-const actions = { composerRef: { current: null }, onRename: () => {}, onAddAgent: () => {}, onClose: () => {} };
+const actions = { composerRef: { current: null }, onRename: () => {}, onClose: () => {} };
 
 test("タスクの表示名と会話の相手を出し、名前に触れると作ったときのタスク名が分かる", () => {
   const header = (task: TaskView, agent: AgentView) =>
@@ -29,9 +29,6 @@ test("タスクの表示名と会話の相手を出し、名前に触れると�
   cleanup();
   header(sampleTeamTask, sampleTeamAgent);
   expect(screen.getByText("オーケストレーター ⇄ aurora")).toBeTruthy();
-  cleanup();
-  header(sampleTask, sampleAgent);
-  expect(screen.getByText("あなた ⇄ warden-tf")).toBeTruthy();
 });
 
 test("名前をダブルクリックすると onRename を呼ぶ。欄を出すかは renaming で決まる", async () => {

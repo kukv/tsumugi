@@ -46,10 +46,6 @@ export function createElectrobunApi(request: Request): Api {
     repos: () => list(call(request, "repos", undefined), same),
     createWorkspace: (name) => call(request, "createWorkspace", { name }),
     createTask: async (input) => task(await call(request, "createTask", { input })),
-    promoteTask: async (input) => {
-      const result = await call(request, "promoteTask", { input });
-      return { ...result, task: task(result.task) };
-    },
     timeline: (agentId) => list(call(request, "timeline", { agentId }), item),
     commands: (agentId) => list(call(request, "commands", { agentId }), same),
     send: (agentId, text) => call(request, "send", { agentId, text }),

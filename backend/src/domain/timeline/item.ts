@@ -206,7 +206,9 @@ export class Item {
   // その会話の持ち主が送った側(右に出す側)の発言かを返す。利用者かオーケストレーターの user の message が当たる。
   isOutgoing(): boolean {
     return (
-      isItemMessage(this.kind) && event.isUser(this.role) && (this.from === "" || this.from === event.fromOrchestrator)
+      isItemMessage(this.kind) &&
+      event.isUser(this.role) &&
+      (this.from === "" || this.from === event.fromOrchestrator || this.from === event.fromLegacyOrchestrator)
     );
   }
 }

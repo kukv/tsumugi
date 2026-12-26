@@ -30,7 +30,6 @@ export const sampleTask: TaskView = {
   name: "fix-warden-login",
   title: "fix-warden-login",
   workspace: "home-lab",
-  solo: true,
   agents: [sampleAgent],
 };
 
@@ -40,7 +39,6 @@ export const sampleOrchestratedTask: TaskView = {
   name: "unify-login",
   title: "unify-login",
   workspace: "home-lab",
-  solo: false,
   agents: [
     {
       id: "00000000-0000-4000-8000-000000000204",
@@ -61,7 +59,6 @@ const renovateTask: TaskView = {
   name: "add-renovate",
   title: "add-renovate",
   workspace: "home-lab",
-  solo: true,
   agents: [
     {
       id: "00000000-0000-4000-8000-000000000202",
@@ -81,7 +78,6 @@ const loginTask: TaskView = {
   name: "feat/login",
   title: "feat/login",
   workspace: "task-mgmt",
-  solo: true,
   agents: [
     {
       id: "00000000-0000-4000-8000-000000000203",
@@ -124,7 +120,6 @@ export const sampleTeamTask: TaskView = {
   name: "unify-callback",
   title: "コールバックを揃える",
   workspace: "home-lab",
-  solo: false,
   agents: [
     sampleOrchestrator,
     sampleTeamAgent,
@@ -609,25 +604,6 @@ export const sampleUnreadySettings: SettingsView = {
 export const sampleWarnings: string[] = [
   "動作を確認した Claude Code は 2.1.353 です（いまは 2.1.400）。動きが違うかもしれません。",
 ];
-
-// sampleTask(ソロ)にオーケストレーターを付けたあと。バックエンドと同じくオーケストレーターが先頭で、今のエージェントはそのまま配下に入る
-export const samplePromotedTask: TaskView = {
-  ...sampleTask,
-  solo: false,
-  agents: [
-    {
-      id: "00000000-0000-4000-8000-000000000208",
-      role: "orchestrator",
-      name: "orchestrator",
-      repo: "",
-      repoPath: "",
-      branch: "",
-      worktree: "/Users/me/dev/workspaces/home-lab/tasks/fix-warden-login",
-      status: "working",
-    },
-    sampleAgent,
-  ],
-};
 
 export const sampleCommands: CommandView[] = [
   { name: "compact", description: "会話を要約して、文脈を空ける", argumentHint: "[要約の指示]" },

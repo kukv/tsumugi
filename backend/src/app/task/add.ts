@@ -5,13 +5,13 @@ import { ConflictError, NotFoundError } from "../../domain/errors";
 import type { Maybe } from "../../domain/maybe";
 import * as repo from "../../domain/repo/repo";
 import type * as task from "../../domain/task/task";
-import { undoThenThrow } from "../internal/errors";
+import { runAll, undoThenThrow } from "../internal/errors";
 import type { Serial } from "../internal/serial";
 import { requireBranchFree } from "./branch";
-import { addAdded, removeAdded, requireVacant } from "./promote";
 import { type Added, type Deps, NeedBaseError, pick } from "./service";
 
 const pickBase = "。base に選んだものを渡して呼び直してください";
+const dirTaken = "同じ名前のディレクトリがタスクの中にすでにあります: ";
 
 // add は ref(チェックアウトの名前か、リポの名前か本体の絶対パス)のリポを、オーケストレーターのいるタスクに足して保存し、
 // TaskChanged を発行する。もうあるリポなら何もせず、今のチェックアウトを added: false で返す。
@@ -90,4 +90,36 @@ async function pickOrAsk(d: Deps, r: repo.Path, base: branch.Name, signal?: Abor
       cause: e,
     });
   }
+}
+
+// requireVacant は足すリポの置き場所のディレクトリが、どれもまだ無いことを確かめる。
+// 片付けで消すのは、ここで無いと確かめたディレクトリだけにする。
+export async function requireVacant(d: Deps, cs: readonly task.Checkout[], signal?: AbortSignal): Promise<void> {
+  for (const c of cs) {
+    if (await d.dirs.exists(c.worktree, signal)) {
+      throw new ConflictError(dirTaken + c.worktree.toString());
+    }
+  }
+}
+
+// addAdded は足すリポごとに detached の worktree を作る。途中で失敗したら、作った分を消す。
+// 失敗したリポのディレクトリも消す(git が途中まで作って残すと、やり直すたびに「すでにある」で断られる。
+// requireVacant で無いと確かめたディレクトリなので、消しても利用者のものは失わない)。片づけは取り消さない。
+export async function addAdded(d: Deps, cs: readonly task.Checkout[], signal?: AbortSignal): Promise<void> {
+  for (const [i, c] of cs.entries()) {
+    try {
+      await d.git.addDetachedWorktree(c.repoDir, c.worktree, c.base, signal);
+    } catch (e) {
+      return undoThenThrow(e, () => runAll([() => removeAdded(d, cs.slice(0, i)), () => d.dirs.removeAll(c.worktree)]));
+    }
+  }
+}
+
+// removeAdded は add で作った worktree を本体から消し、それぞれのディレクトリを消す。
+// タスクのディレクトリは消さない(ほかのエージェントの worktree と、その未コミットの変更が中にある)。
+// そのため create の cleanup と addWorktrees はここから呼ばない。
+export function removeAdded(d: Deps, cs: readonly task.Checkout[]): Promise<void> {
+  return runAll(
+    cs.flatMap((c) => [() => d.git.removeWorktree(c.repoDir, c.worktree, true), () => d.dirs.removeAll(c.worktree)]),
+  );
 }

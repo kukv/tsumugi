@@ -1,8 +1,9 @@
 // タスクのブランチ。Task のメソッドの本体。
 import type * as agent from "../agent/agent";
 import type * as branch from "../branch/branch";
-import { ConflictError, ValidationError } from "../errors";
+import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type * as fspath from "../fspath/fspath";
+import { sameDir } from "./checkout";
 import type { Task } from "./task";
 
 // proposed(渡していなければ空の値)から、このタスクで使うブランチ名を返す。
@@ -47,6 +48,23 @@ export function unbranched(t: Task, id: agent.ID): agent.Agent {
 export function giveBranch(t: Task, id: agent.ID, b: branch.Name): Task {
   const given = unbranched(t, id).with({ branch: b });
   return withBranch(t, b).replaceAgent(given);
+}
+
+// 名前が name のチェックアウトに b を持たせたコピーを返す。元の Task は変えない。
+// そのチェックアウトが無ければ NotFoundError。シニアが使っているか、もうブランチがあれば ConflictError。
+export function giveCheckoutBranch(t: Task, name: agent.Name, b: branch.Name): Task {
+  const i = t.checkouts.findIndex((c) => sameDir(c.name, name));
+  const c = t.checkouts[i];
+  if (c === undefined) {
+    throw new NotFoundError(`このタスクのリポではありません: ${name.toString()}`);
+  }
+  if (t.inUse(c)) {
+    throw new ConflictError(`${c.name.toString()} はシニアが使っているので、ブランチを持たせられません`);
+  }
+  if (!c.branch.isZero()) {
+    throw new ConflictError(`もうブランチ ${c.branch.toString()} にいます。このまま作業してください`);
+  }
+  return t.with({ checkouts: t.checkouts.with(i, { ...c, branch: b }) });
 }
 
 // エージェントとチェックアウトの本体を、重ねずに出てきた順で返す。

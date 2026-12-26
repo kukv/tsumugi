@@ -8,7 +8,6 @@ import { SidePanel } from "../features/conversation/SidePanel";
 import { SettingsDialog } from "../features/settings/SettingsDialog";
 import { CloseTaskDialog } from "../features/task/CloseTaskDialog";
 import { NewTaskDialog } from "../features/task/NewTaskDialog";
-import { PromoteTaskDialog } from "../features/task/PromoteTaskDialog";
 import type { TaskActions } from "../features/task/TaskMenu";
 import { CloseWorkspaceSheet } from "../features/workspace/CloseWorkspaceSheet";
 import { leadOf, resolveSeen } from "../features/workspace/lastSeen";
@@ -55,11 +54,10 @@ export function Shell() {
     // 別のタスクへ移ると名前を変える欄が消えるので、変えている途中の印も外す(⌘1〜⌘5 と同じ)
     setRenamingTaskId((id) => (id === target.taskId ? id : null));
   });
-  const [promotingTaskId, setPromotingTaskId] = useState<string | null>(null);
   const [closingTaskId, setClosingTaskId] = useState<string | null>(null);
   const [closingWorkspaceName, setClosingWorkspaceName] = useState<string | null>(null);
   const [sidebarShown, setSidebarShown] = useState(true);
-  // null はまだ選んでいない。ソロなら閉じ、オーケストレーターがいれば開いておく
+  // null はまだ選んでいない。既定では開いておく
   const [panelChoice, setPanelChoice] = useState<boolean | null>(null);
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [openMenus, setOpenMenus] = useState(0);
@@ -74,10 +72,9 @@ export function Shell() {
   const { workspace, task, agent } = useMemo(() => resolveSeen(workspaces, seen), [workspaces, seen]);
   const workspaceName = workspace?.name ?? null;
   const tasks = workspaces.flatMap((w) => w.tasks);
-  const promotingTask = tasks.find((t) => t.id === promotingTaskId) ?? null;
   const closingTask = tasks.find((t) => t.id === closingTaskId) ?? null;
   const closingWorkspace = workspaces.find((w) => w.name === closingWorkspaceName) ?? null;
-  const panelShown = task !== null && (panelChoice ?? !task.solo);
+  const panelShown = task !== null && (panelChoice ?? true);
 
   // 通知の会話に切り替える。ツリーにまだ無ければ(起動した直後や、増えたばかりのエージェント)、取り直して出るまで待つ。
   // 開いているダイアログは入力中かもしれないので閉じない
@@ -124,7 +121,7 @@ export function Shell() {
   // ⌘⇧S でサイドバーの開閉、⌘O でワークスペースのメニュー、⌘1〜⌘5 でツリーの順のワークスペースへ。入力欄にいても効く。
   // ダイアログやメニューを開いているあいだは、その上に別のものを重ねないよう何もしない。
   // ワークスペースのメニューだけは、行に出している ⌘1〜⌘5 と、閉じる ⌘O を受ける
-  const dialogOpen = dialog !== null || promotingTask !== null || closingTask !== null || closingWorkspace !== null;
+  const dialogOpen = dialog !== null || closingTask !== null || closingWorkspace !== null;
   const busy = dialogOpen || (openMenus > 0 && !switcherOpen);
   useEffect(() => {
     if (busy) return;
@@ -167,7 +164,6 @@ export function Shell() {
       if (t.id !== task?.id) openTask(t);
       setRenamingTaskId(t.id);
     },
-    onAddAgent: (t) => setPromotingTaskId(t.id),
     onClose: (t) => setClosingTaskId(t.id),
   };
 
@@ -382,13 +378,6 @@ export function Shell() {
             const next = workspaces.find((w) => w.name !== name);
             if (next) leaveWorkspace(name, next.name);
           }}
-        />
-        <PromoteTaskDialog
-          task={promotingTask}
-          onOpenChange={(open) => {
-            if (!open) setPromotingTaskId(null);
-          }}
-          onPromoted={openTask}
         />
         <CloseTaskDialog
           task={closingTask}

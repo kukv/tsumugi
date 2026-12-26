@@ -3,19 +3,10 @@
 import type * as agent from "../../domain/agent/agent";
 import type * as command from "../../domain/command/command";
 import type * as fspath from "../../domain/fspath/fspath";
+import type { GuardScope } from "../../domain/guard/guard";
 import type { Maybe } from "../../domain/maybe";
 import type * as timeline from "../../domain/timeline/timeline";
 import type * as usage from "../../domain/usage/usage";
-
-// エージェントが触れてよい範囲。
-// guard.decide の Scope に、文字列にして渡す。役割は持たない。
-// StartOptions.guard が有るとき(エージェント)だけガードを掛けるため。
-export type GuardScope = {
-  // 担当の worktree。
-  readonly worktree: fspath.Abs;
-  // タスクのディレクトリ。ゼロ値なら、ほかの worktree を指すかは見ない。
-  readonly taskDir: fspath.Abs;
-};
 
 // 道具を呼んだ結果。isError なら、CLI には失敗として返す。
 export type ToolResult = {
@@ -52,7 +43,7 @@ export type StartOptions = {
   readonly allowedTools: readonly string[];
   // 空なら付けない。
   readonly disallowedTools: readonly string[];
-  // ガードの範囲。エージェントのときだけ有る(オーケストレーターには掛けない)。
+  // ガードの範囲。エージェントにもリードにも有る。
   readonly guard: Maybe<GuardScope>;
   // CLI に渡す道具。呼び出し元(このセッションを起動したエージェント)は、各道具が閉包に持つ(app/orchestration の wsTools)。
   readonly tools: readonly ToolSpec[];

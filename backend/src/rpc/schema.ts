@@ -13,8 +13,6 @@ import type {
   LocationView,
   LocationsInput,
   PlanUsageView,
-  PromoteResultView,
-  PromoteTaskInput,
   PullRequestView,
   RepoOptionView,
   SettingsView,
@@ -51,7 +49,6 @@ export type TsumugiRPC = {
       repos: Request<undefined, RepoOptionView[]>;
       createWorkspace: Request<{ name: string }, void>;
       createTask: Request<{ input: CreateTaskInput }, TaskView>;
-      promoteTask: Request<{ input: PromoteTaskInput }, PromoteResultView>;
       timeline: Request<{ agentId: string }, ItemView[]>;
       commands: Request<{ agentId: string }, CommandView[]>;
       send: Request<{ agentId: string; text: string }, void>;
@@ -82,7 +79,7 @@ export type TsumugiRPC = {
     // bun から画面への要求は無い
     requests: Record<never, never>;
     // agentEvent・agentStatus・taskChanged は Publisher(main/publisher.ts)が app の出来事として送る。ID と種類だけを載せ、画面はクエリを無効化して取り直す。
-    // taskChanged はエージェントが増えた・ブランチを切った・昇格・表示名の変更で、画面はツリーを取り直す。
+    // taskChanged はエージェントが増えた・ブランチを切った・ソロから移した・表示名の変更で、画面はツリーを取り直す。
     // attentionOpen は OS の通知が押されたとき(main/compose.ts。窓を前に出してから送る)で、画面はその確認の位置を開く。
     // windowFrame は窓の大きさが変わるたびに送る全画面かどうか(main/electrobun.ts)。
     messages: {

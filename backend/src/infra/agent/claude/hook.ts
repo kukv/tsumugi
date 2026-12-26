@@ -1,7 +1,7 @@
 // ガード(infra/agent/guard.ts)を Claude の PreToolUse と PreSkillShellCommand のフックにする。
 // フックはアプリの中の関数で、範囲は閉包に持つ。
 import type { HookCallback, HookCallbackMatcher, HookEvent, HookJSONOutput } from "@anthropic-ai/claude-agent-sdk";
-import type { GuardScope } from "../../../app/session/cli";
+import type { GuardScope } from "../../../domain/guard/guard";
 import type { Maybe } from "../../../domain/maybe";
 import { checkTool, reasonFailed, reasonUnreadable } from "../guard";
 
@@ -63,7 +63,7 @@ function guardHook(event: GuardEvent, scope: GuardScope): HookCallback {
   };
 }
 
-// guardHooks は Options.hooks に入れるフック。範囲が無い(オーケストレーター)なら付けない。
+// guardHooks は Options.hooks に入れるフック。範囲があれば(エージェントにもリードにも)付け、無ければ付けない。
 // onFailure は "block" にする(既定の "continue" だと、フックが投げたり変な値を返したりしたときに道具が動く)。
 export function guardHooks(guard: Maybe<GuardScope>): Partial<Record<HookEvent, HookCallbackMatcher[]>> {
   if (!guard.ok) {

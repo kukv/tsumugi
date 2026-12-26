@@ -8,7 +8,6 @@ const renovate: TaskView = {
   name: "add-renovate",
   title: "add-renovate",
   workspace: "home-lab",
-  solo: true,
   agents: [{ ...sampleTask.agents[0], id: "agent-br", name: "aurora", status: "working" }],
 };
 

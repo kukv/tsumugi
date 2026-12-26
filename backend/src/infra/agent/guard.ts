@@ -1,9 +1,8 @@
 // CLI に依存しないガードの入口。
-// 道具の名前と入力を guard.decide で判定する。実パスの解決と、worktree にまだブランチが無いかの判定はここで fs に触れて行う。
+// 道具の名前と入力を guard.decide(リードは guard.decideLead)で判定する。実パスの解決と、worktree にまだブランチが無いかの判定はここで fs に触れて行う。
 // CLI ごとのフック(claude なら claude/hook.ts)は、これを呼んで拒否の形に直すだけにする。
 import { lstat, readFile, readlink, stat } from "node:fs/promises";
 import path from "node:path";
-import type { GuardScope } from "../../app/session/cli";
 import * as fspath from "../../domain/fspath/fspath";
 import * as guard from "../../domain/guard/guard";
 
@@ -19,11 +18,12 @@ export const reasonUnreadable = "tsumugi: 道具の入力が読めません。";
 // 判定の途中で投げたとき(fs の失敗・取り消しなど)。
 export const reasonFailed = "tsumugi: 道具の呼び出しを確かめられませんでした。";
 
-// checkTool は、エージェントの道具の呼び出しを scope の外に出ないかで判定する。
+// checkTool は、エージェントかリードの道具の呼び出しを scope の外に出ないかで判定する。
 // input は CLI から届いた道具の入力(形は確かめていない)。cwd は CLI が道具を動かすディレクトリ(相対パスをつなぐのに使う)。
+// リードの範囲は、呼ばれるたびに scope.current で引く。
 // 何が起きても投げず、確かめられなければ拒否を返す(fail closed)。
 export async function checkTool(
-  scope: GuardScope,
+  scope: guard.GuardScope,
   toolName: string,
   input: unknown,
   cwd: string,
@@ -31,7 +31,7 @@ export async function checkTool(
 ): Promise<GuardVerdict> {
   try {
     signal?.throwIfAborted();
-    if (scope.worktree.isZero()) {
+    if (!guard.isLeadGuard(scope) && scope.worktree.isZero()) {
       return { deny: true, reason: reasonNoWorktree };
     }
     if (toolName === "Agent") {
@@ -42,20 +42,49 @@ export async function checkTool(
       return { deny: true, reason: reasonUnreadable };
     }
     const { filePath, notebookPath, command } = fields;
-    const r: guard.Request = {
+    const req: BaseRequest = {
       // Monitor は任意のシェルのコマンドを流すので、Bash と同じに判定する
       tool: toolName === "Monitor" ? "Bash" : toolName,
       path: filePath !== "" ? filePath : notebookPath,
       command,
       cwd,
-      detached: await detached(scope.worktree, signal),
     };
-    const s: guard.Scope = { worktree: scope.worktree.toString(), taskDir: scope.taskDir.toString() };
-    const d = await decideAsync(r, s, signal);
+    const d = guard.isLeadGuard(scope)
+      ? await decideLeadAsync(req, scope, signal)
+      : await decideAgentAsync(req, scope, signal);
     return d.deny ? { deny: true, reason: d.reason } : allow;
   } catch {
     return { deny: true, reason: reasonFailed };
   }
+}
+
+type BaseRequest = Omit<guard.Request, "detached">;
+
+async function decideAgentAsync(
+  req: BaseRequest,
+  scope: guard.AgentGuard,
+  signal?: AbortSignal,
+): Promise<guard.Decision> {
+  const r: guard.Request = { ...req, detached: await detached(scope.worktree, signal) };
+  const s: guard.Scope = { worktree: scope.worktree.toString(), taskDir: scope.taskDir.toString() };
+  return decideAsync((resolve) => guard.decide(r, s, resolve), signal);
+}
+
+// decideLeadAsync はリードの今の範囲を引き、リードの worktree ごとにまだブランチが無いかを見て判定する。
+// r.detached は decideLead が見ないので false にする。
+async function decideLeadAsync(
+  req: BaseRequest,
+  scope: guard.LeadGuard,
+  signal?: AbortSignal,
+): Promise<guard.Decision> {
+  const w = await scope.current(signal);
+  const own: { dir: string; detached: boolean }[] = [];
+  for (const dir of w.own) {
+    own.push({ dir: dir.toString(), detached: await detached(dir, signal) });
+  }
+  const s: guard.LeadScope = { taskDir: scope.taskDir.toString(), own, seniors: w.seniors.map((d) => d.toString()) };
+  const r: guard.Request = { ...req, detached: false };
+  return decideAsync((resolve) => guard.decideLead(r, s, resolve), signal);
 }
 
 // checkAgent は Agent の呼び出しを判定する。isolation: "worktree" は CLI が自分で git worktree とブランチを作るので、
@@ -97,12 +126,15 @@ function readFields(input: unknown): Fields {
   return { ok: true, ...out };
 }
 
-// guard.decide の resolve は同期の関数なので、fs を同期で歩かないよう 2 回に分けて呼ぶ。
+// 判定(guard.decide と guard.decideLead)の resolve は同期の関数なので、fs を同期で歩かないよう 2 回に分けて呼ぶ。
 // 1 回目は resolve に渡されたパスを集めるだけにし、それらを非同期で解いてから、2 回目で解いた結果を引く。
-// decide は純粋なので、2 回目も同じパスを求める。万一 1 回目に無かったパスを求められたら ""(拒否)を返す。
-async function decideAsync(r: guard.Request, s: guard.Scope, signal?: AbortSignal): Promise<guard.Decision> {
+// 判定は純粋なので、2 回目も同じパスを求める。万一 1 回目に無かったパスを求められたら ""(拒否)を返す。
+async function decideAsync(
+  decide: (resolve: (p: string) => string) => guard.Decision,
+  signal?: AbortSignal,
+): Promise<guard.Decision> {
   const wanted = new Set<string>();
-  guard.decide(r, s, (p) => {
+  decide((p) => {
     wanted.add(p);
     return p;
   });
@@ -111,7 +143,7 @@ async function decideAsync(r: guard.Request, s: guard.Scope, signal?: AbortSigna
     signal?.throwIfAborted();
     resolved.set(p, await resolveRealPath(p));
   }
-  return guard.decide(r, s, (p) => resolved.get(p) ?? "");
+  return decide((p) => resolved.get(p) ?? "");
 }
 
 // detached は worktree にまだブランチが無いかを、git のファイルだけを見て返す。

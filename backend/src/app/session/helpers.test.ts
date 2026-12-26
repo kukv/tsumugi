@@ -47,7 +47,7 @@ export type Env = {
   a: agent.Agent;
 };
 
-// newTask はエージェント 1 体のタスクを作る。sid が空でなければセッション ID を持たせる。
+// newTask はリードとエージェント 1 体のタスクを作る。sid が空でなければセッション ID を持たせる。
 export function newTask(name: string, sid: string): task.Task {
   const ws = workspace.open(workspace.newName("alpha"), fspathtest.abs("/ws/alpha"), []);
   let a = agent.newAgent(
@@ -62,7 +62,9 @@ export function newTask(name: string, sid: string): task.Task {
   if (sid !== "") {
     a = a.withSession(agent.newSessionID(sid));
   }
-  return task.createSolo(task.newID(), ws, task.newName("fix-login"), a);
+  const tn = task.newName("fix-login");
+  const lead = agent.newOrchestrator(agent.newID(), task.dirFor(ws, tn));
+  return task.createOrchestrated(task.newID(), ws, tn, lead, []).with({ agents: [a] });
 }
 
 // 作った環境は、テストのあとに全部止める。

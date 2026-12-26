@@ -231,7 +231,12 @@ describe("TestIsOutgoing", () => {
     { name: "利用者", item: new timeline.Item({ kind: msg, role: user }), want: true },
     {
       name: "オーケストレーター",
-      item: new timeline.Item({ kind: msg, role: user, from: timeline.fromOrchestrator }),
+      item: new timeline.Item({ kind: msg, role: user, from: "lead" }),
+      want: true,
+    },
+    {
+      name: "古い記録の orchestrator",
+      item: new timeline.Item({ kind: msg, role: user, from: "orchestrator" }),
       want: true,
     },
     { name: "エージェントからの報告", item: new timeline.Item({ kind: msg, role: user, from: "aurora" }), want: false },

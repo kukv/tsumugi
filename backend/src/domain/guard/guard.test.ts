@@ -55,6 +55,8 @@ describe("TestDecideBash", () => {
     { command: "echo `git switch z`", wantDeny: true },
     { command: "{ git switch z; }", wantDeny: true },
     { command: "FOO=1 git switch a", wantDeny: true },
+    { command: "A+=1 git worktree add ../zz", wantDeny: true },
+    { command: "A+=1 git switch -c y", wantDeny: true },
     { command: "/usr/bin/git switch a", wantDeny: true },
     { command: "env git switch a", wantDeny: true },
     { command: "sudo git switch a", wantDeny: true },
@@ -343,7 +345,12 @@ describe("TestDecideBashWindowsGitExe", () => {
   const reason = "tsumugi: ブランチの切り替えと git worktree は使えません。今のブランチのまま作業してください。";
   const wt = "C:\\w";
   test("DecideBashWindowsGitExe", () => {
-    for (const command of ["git.exe switch x", "C:/Git/cmd/git.exe checkout main", "GIT.EXE worktree add y"]) {
+    for (const command of [
+      "git.exe switch x",
+      "C:/Git/cmd/git.exe checkout main",
+      "GIT.EXE worktree add y",
+      "A+=1 git.exe worktree add ../zz",
+    ]) {
       const d = guard.decide(request({ tool: "Bash", command, cwd: wt }), scope({ worktree: wt }), identity);
       expect({ command, d }).toEqual({ command, d: { deny: true, reason } });
     }

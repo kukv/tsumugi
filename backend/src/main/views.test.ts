@@ -163,7 +163,7 @@ describe("TestTreeView", () => {
     expect(got[0]?.tasks).toHaveLength(1);
     expect(got[0]?.repos).toEqual([fspathtest.path("/ghq/github.com/kukv/tsumugi")]);
     const tv = got[0]?.tasks[0];
-    expect(tv).toMatchObject({ id: tk.id.toString(), name: "feature/login", workspace: "alpha", solo: true });
+    expect(tv).toMatchObject({ id: tk.id.toString(), name: "feature/login", workspace: "alpha" });
     expect(tv?.agents).toHaveLength(1);
     const want: AgentView = {
       id: a.id.toString(),
@@ -265,12 +265,11 @@ describe("TestTreeViewPutsOrchestratorFirst", () => {
     const { tk, o, a } = orchestratedTask();
     const roots: fspath.Abs[] = [fspathtest.abs("/ghq")];
     const got = taskView(tk, stopped, roots);
-    expect(got.solo).toBe(false);
     expect(got.agents).toHaveLength(3);
     const wantOrchestrator: AgentView = {
       id: o.id.toString(),
       role: "orchestrator",
-      name: "orchestrator",
+      name: "lead",
       repo: "",
       repoPath: "",
       branch: "",
@@ -285,11 +284,6 @@ describe("TestTreeViewPutsOrchestratorFirst", () => {
       repoPath: fspathtest.path("/ghq/github.com/kukv/aurora"),
     });
     expect(got.agents[2]).toMatchObject({ name: "aurora-2", role: "agent" });
-
-    const { tk: solo, a: sa } = soloTask();
-    const sv = taskView(solo, stopped, roots);
-    expect(sv.agents).toHaveLength(1);
-    expect(sv.agents[0]).toMatchObject({ id: sa.id.toString(), role: "agent" });
   });
 });
 

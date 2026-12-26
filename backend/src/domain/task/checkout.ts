@@ -1,6 +1,6 @@
 // 選んだリポの置き場所。
 import * as agent from "../agent/agent";
-import type * as branch from "../branch/branch";
+import * as branch from "../branch/branch";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type * as fspath from "../fspath/fspath";
 import type { Maybe } from "../maybe";
@@ -22,10 +22,12 @@ export type Checkout = {
   readonly repoDir: fspath.Abs; // 本体(repo.dir() と同じ)
   readonly worktree: fspath.Abs;
   readonly base: branch.Name; // デフォルトブランチ
+  // リードが切ったブランチ。ゼロ値なら detached。シニアが切ったブランチは agent.Agent が持つ。
+  readonly branch: branch.Name;
 };
 
 // 選んだリポごとの置き場所 <taskDir>/<名前> を、選んだ順に決める。
-// 名前はリポ名。選んだリポの中で名前がぶつかるか、名前が orchestrator のときは、ぶつかったもの全部を <親フォルダ名>-<name> にする。
+// 名前はリポ名。選んだリポの中で名前がぶつかるか、名前が lead か orchestrator のときは、ぶつかったもの全部を <親フォルダ名>-<name> にする。
 // macOS のファイルシステムは大文字と小文字を区別しないので、ぶつかるかは大文字と小文字を区別せずに見る。
 // 同じリポを 2 回選ぶ(大文字と小文字を区別しない)か、<親フォルダ名>-<name> にしてもぶつかるときは ValidationError。
 export function planCheckouts(taskDir: fspath.Abs, picks: readonly Pick[]): readonly Checkout[] {
@@ -34,7 +36,7 @@ export function planCheckouts(taskDir: fspath.Abs, picks: readonly Pick[]): read
 
 // t に足すリポの置き場所 <t.dir>/<名前> を、選んだ順に決める。
 // 今あるチェックアウト(ソロならソロのエージェントのもの)は名前もディレクトリも変えない(エージェントが動いている)。
-// 足すリポは <name> にし、今あるチェックアウト、ほかの足すリポ、orchestrator とぶつかるものだけを <親フォルダ名>-<name> にする。
+// 足すリポは <name> にし、今あるチェックアウト、ほかの足すリポ、lead、orchestrator とぶつかるものだけを <親フォルダ名>-<name> にする。
 // 今あるリポと同じリポを選ぶか、<親フォルダ名>-<name> にしてもぶつかるときは ValidationError。
 export function planAdded(t: Task, picks: readonly Pick[]): readonly Checkout[] {
   return plan(t.dir, currentCheckouts(t), picks);
@@ -54,7 +56,14 @@ export function currentCheckouts(t: Task): readonly Checkout[] {
   if (!t.isSolo()) {
     return [...t.checkouts];
   }
-  return t.agents.map((a) => ({ name: a.name, repo: a.repo, repoDir: a.repoDir, worktree: a.worktree, base: a.base }));
+  return t.agents.map((a) => ({
+    name: a.name,
+    repo: a.repo,
+    repoDir: a.repoDir,
+    worktree: a.worktree,
+    base: a.base,
+    branch: branch.zeroName,
+  }));
 }
 
 // existing の名前を変えずに残し、picks の置き場所を決める。返すのは picks の分だけ。
@@ -76,7 +85,9 @@ function plan(taskDir: fspath.Abs, existing: readonly Checkout[], picks: readonl
   const cs: Checkout[] = [];
   for (const p of picks) {
     let raw = p.repo.name();
-    if ((count.get(toLower(raw)) ?? 0) > 1 || equalFold(raw, agent.orchestratorName().toString())) {
+    // リードの宛先の名前は、エージェントの名前にしない
+    const reserved = [agent.leadName(), agent.legacyOrchestratorName()].some((n) => equalFold(raw, n.toString()));
+    if ((count.get(toLower(raw)) ?? 0) > 1 || reserved) {
       raw = p.repo.parent() + "-" + raw;
     }
     const name = agent.newName(raw);
@@ -84,7 +95,14 @@ function plan(taskDir: fspath.Abs, existing: readonly Checkout[], picks: readonl
     if (existing.some(taken) || cs.some(taken)) {
       throw new ValidationError(`リポジトリの置き場所の名前 ${name.toString()} がぶつかります`);
     }
-    cs.push({ name, repo: p.repo, repoDir: p.repoDir, worktree: taskDir.join(raw), base: p.base });
+    cs.push({
+      name,
+      repo: p.repo,
+      repoDir: p.repoDir,
+      worktree: taskDir.join(raw),
+      base: p.base,
+      branch: branch.zeroName,
+    });
   }
   return cs;
 }
@@ -124,4 +142,9 @@ export function sameDir(a: agent.Name, b: agent.Name): boolean {
 // c の worktree をどれかのエージェントが使っているかを返す。
 export function inUse(t: Task, c: Checkout): boolean {
   return t.agents.some((a) => a.worktree.equals(c.worktree));
+}
+
+// どのエージェントも使っていないチェックアウトを、checkouts の順に返す。
+export function leadCheckouts(t: Task): readonly Checkout[] {
+  return t.checkouts.filter((c) => !inUse(t, c));
 }

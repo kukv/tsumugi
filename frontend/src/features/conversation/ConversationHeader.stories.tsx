@@ -13,7 +13,6 @@ const meta: Meta<typeof ConversationHeader> = {
     onRenameEnd: () => {},
     composerRef: { current: null },
     onRename: () => {},
-    onAddAgent: () => {},
     onClose: () => {},
   },
   decorators: [

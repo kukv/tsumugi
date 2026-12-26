@@ -75,7 +75,7 @@ export function newWorkspace(): workspace.Workspace {
   return workspace.open(wsName("main"), fspathtest.abs("/w/main"), [repoPath("/ghq/github.com/kukv/tsumugi")]);
 }
 
-// newTask はセッション ID を持つエージェント 1 体のタスクを返す。
+// newTask はセッション ID を持つエージェント 1 体のソロのタスクを返す。
 export function newTask(): task.Task {
   const a = agent
     .newAgent(
@@ -88,7 +88,18 @@ export function newTask(): task.Task {
       branchName("main"),
     )
     .withSession(sessionID("sess-1"));
-  return task.createSolo(task.newID(), newWorkspace(), taskName("x を直す"), a);
+  // ソロのタスク(移す前の保存データにある形)。保存と読み込みはこの形も通す
+  const ws = newWorkspace();
+  const name = taskName("x を直す");
+  return new task.Task({
+    id: task.newID(),
+    workspace: ws.name,
+    name,
+    branch: a.branch,
+    dir: task.dirFor(ws, name),
+    mode: task.modeSolo,
+    agents: [a],
+  });
 }
 
 // newOrchestratedTask はセッション ID つきのオーケストレーター、チェックアウト 2 つ、
@@ -105,6 +116,7 @@ export function newOrchestratedTask(): task.Task {
       repoDir: fspathtest.abs("/g/tsumugi"),
       worktree: dir.join("tsumugi"),
       base: branchName("main"),
+      branch: branch.zeroName,
     },
     {
       name: agentName("stratus"),
@@ -112,6 +124,7 @@ export function newOrchestratedTask(): task.Task {
       repoDir: fspathtest.abs("/g/stratus"),
       worktree: dir.join("stratus"),
       base: branchName("develop"),
+      branch: branch.zeroName,
     },
   ];
   const o = agent.newOrchestrator(agent.newID(), dir).withSession(sessionID("sess-o"));

@@ -19,7 +19,7 @@ import { requireMinVersion } from "./version";
 const gitBashEnv = "CLAUDE_CODE_GIT_BASH_PATH";
 // Windows の claude の PowerShell の道具の名前。
 const powerShellTool = "PowerShell";
-// エージェントに使わせない道具。worktree を作ったり移ったりすると、ガードの範囲(担当の worktree)の外で動いてしまう。
+// エージェントとリードに使わせない道具。worktree を作ったり移ったりすると、ガードの範囲の外で動いてしまう。
 const worktreeTools = ["EnterWorktree", "ExitWorktree"];
 
 // 一覧と使用率を取るためだけに起動した claude の返事を待つ上限。
@@ -50,7 +50,7 @@ export class ClaudeAdapter implements Adapter {
     this.#spawn = spawn;
   }
 
-  // prepare は OS ごとの指定を足す。エージェント(ガードの範囲が有る)なら worktree を動かす道具を禁じ、
+  // prepare は OS ごとの指定を足す。ガードの範囲が有る(エージェントかリード)なら worktree を動かす道具を禁じ、
   // ガードのフックに付ける onFailure: "block" に claude の版が応じるかを、最低の版(minVersion)で確かめる(古いか読めなければ ConflictError)。
   async prepare(opts: StartOptions, signal?: AbortSignal): Promise<StartOptions> {
     if (signal?.aborted) throw signal.reason;
@@ -61,7 +61,7 @@ export class ClaudeAdapter implements Adapter {
     return o;
   }
 
-  // start は prepare を通らずに呼ばれても、エージェントには worktree を動かす道具を禁じる。
+  // start は prepare を通らずに呼ばれても、ガードの範囲が有れば worktree を動かす道具を禁じる。
   // 道具を渡されたら、その道具の全部(mcp__tsumugi__*)を許可リストに足す。
   async start(opts: StartOptions, signal?: AbortSignal): Promise<Process> {
     if (signal?.aborted) throw signal.reason;
@@ -73,7 +73,7 @@ export class ClaudeAdapter implements Adapter {
         sdkOptions(o, {
           ...parts,
           pathToClaudeCodeExecutable: exe,
-          // ガードはエージェントに必ず付ける(範囲が無いオーケストレーターには付けない)
+          // ガードは範囲が有れば(エージェントにもリードにも)必ず付ける
           hooks: guardHooks(o.guard),
           ...(o.tools.length > 0 ? { mcpServers: { [serverName]: mcpServer(o.tools) } } : {}),
         }),

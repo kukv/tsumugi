@@ -62,13 +62,13 @@ export const リポを選ばない: Story = {
   play: () => fill([]),
 };
 
-// リポジトリ 1 つはソロのタスク
+// リポジトリ 1 つでもオーケストレーターが付き、作業を分ける
 export const リポが1つ: Story = {
   decorators: [withApi()],
   play: () => fill([warden]),
 };
 
-// リポジトリ 2 つ以上はオーケストレーターが起動する。案内の文が変わる
+// リポジトリ 2 つ以上でも、案内の文は 1 つのときと同じ
 export const リポが2つ: Story = {
   decorators: [withApi()],
   play: () => fill([warden, cluster]),

@@ -12,7 +12,7 @@ export function requireOrchestrator(t: Task, caller: agent.ID): void {
 }
 
 // from が to に送るときの宛先を返す。
-// エージェントが送れる宛先は orchestrator だけ。オーケストレーターはエージェントの名前で送る。
+// エージェントが送れる宛先は lead だけ(前の名前 orchestrator も受け付ける)。リードはエージェントの名前で送る。
 export function recipient(t: Task, from: agent.ID, to: agent.Name): agent.Agent {
   // オーケストレートされたタスクかに加えて、オーケストレーターを持っているかも見る
   const o = t.orchestratorIfAny();
@@ -20,10 +20,10 @@ export function recipient(t: Task, from: agent.ID, to: agent.Name): agent.Agent 
     throw new ConflictError("ソロのタスクには送り先がありません");
   }
   const sender = t.agent(from);
-  const toOrchestrator = to.equals(agent.orchestratorName());
+  const toOrchestrator = agent.isLeadName(to);
   if (!t.isOrchestrator(sender.id)) {
     if (!toOrchestrator) {
-      throw new ValidationError("エージェントが送れる宛先は orchestrator だけです");
+      throw new ValidationError("エージェントが送れる宛先は lead だけです");
     }
     return o.value;
   }

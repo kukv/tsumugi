@@ -2,14 +2,15 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { GuardScope } from "../../app/session/cli";
 import * as fspath from "../../domain/fspath/fspath";
+import type { GuardScope } from "../../domain/guard/guard";
 import { run } from "../proc/proc";
 import { checkTool, detached, resolveRealPath } from "./guard";
 import {
   cannotSymlink,
   cleanup,
   gitT,
+  leadScope,
   mustGit,
   newDetachedWorktree,
   noGit,
@@ -316,6 +317,7 @@ describe("Review Focus", () => {
       get worktree(): fspath.Abs {
         throw new Error("boom");
       },
+      kind: "agent",
       taskDir: fspath.zeroAbs,
     } as GuardScope;
     expect(await checkTool(broken, "Write", { file_path: path.join(wt, "a.txt") }, wt)).toEqual({
@@ -377,4 +379,53 @@ describe("Agent の isolation", () => {
       expect(await checkTool(scope(wt), "Agent", bad, wt)).toEqual({ deny: true, reason: unreadable });
     });
   }
+});
+
+// リードの範囲は、道具が呼ばれるたびに今のタスクから引く。
+describe("TestLeadScopeFollowsSpawn", () => {
+  const outside = "tsumugi: リードの worktree の外のファイルは編集できません。";
+  const failed = "tsumugi: 道具の呼び出しを確かめられませんでした。";
+
+  test("シニアに渡した worktree は、渡したあとの呼び出しから編集できない", async () => {
+    const taskDir = tempDir();
+    const nimbus = path.join(taskDir, "nimbus");
+    mkdirSync(nimbus);
+    const s = leadScope(taskDir, { own: [nimbus], seniors: [] }, { own: [], seniors: [nimbus] });
+    const edit = { file_path: path.join(nimbus, "a.txt"), old_string: "a", new_string: "b" };
+    expect(await checkTool(s, "Edit", edit, taskDir)).toEqual({ deny: false });
+    expect(await checkTool(s, "Edit", edit, taskDir)).toEqual({ deny: true, reason: outside });
+  });
+
+  test("範囲を引くところで投げたら拒否", async () => {
+    const taskDir = tempDir();
+    const s: GuardScope = {
+      kind: "lead",
+      taskDir: fspath.newAbs(taskDir),
+      current: async () => {
+        throw new Error("boom");
+      },
+    };
+    expect(await checkTool(s, "Write", { file_path: path.join(taskDir, "a.txt") }, taskDir)).toEqual({
+      deny: true,
+      reason: failed,
+    });
+  });
+
+  test.skipIf(noGit)(
+    "ブランチの無いリードの worktree は編集できない",
+    async () => {
+      const wt = await newDetachedWorktree();
+      const taskDir = path.dirname(wt.toString());
+      const s = leadScope(taskDir, { own: [wt.toString()], seniors: [] });
+      const write = { file_path: path.join(wt.toString(), "a.txt") };
+      expect(await checkTool(s, "Write", write, taskDir)).toEqual({
+        deny: true,
+        reason:
+          "tsumugi: worktree（wt）にまだブランチがありません。変更の内容に合う名前と worktree の名前（wt）を ws_branch に渡してブランチを切り、やり直してください。",
+      });
+      await mustGit(wt.toString(), "switch", "-c", "x");
+      expect(await checkTool(s, "Write", write, taskDir)).toEqual({ deny: false });
+    },
+    timeout,
+  );
 });

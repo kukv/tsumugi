@@ -9,7 +9,7 @@ import {
   mustCheckout,
   orch,
   orchestratedTask,
-  promoted,
+  migrated,
   soloTask,
   withAgentBranch,
 } from "./helpers.test";
@@ -83,7 +83,7 @@ describe("TestRepoDirs", () => {
   test("RepoDirs", () => {
     // 昇格したタスクのように、エージェントとチェックアウトが同じ本体を指しても 1 回だけ返す
     let tk = orchestratedTask("github.com/kukv/aurora", "github.com/kukv/warden-tf");
-    const p = tk.planSpawn(mustCheckout(tk, "warden-tf"), mustBranch("align-url"));
+    const p = tk.planSpawn(mustCheckout(tk, "warden-tf"), mustBranch("align-url"), false);
     tk = addPlanned(tk, p);
     const want = [tk.checkouts[1]?.repoDir, tk.checkouts[0]?.repoDir];
     expect(tk.repoDirs()).toEqual(want);
@@ -97,7 +97,7 @@ function unbranchedSolo(): task.Task {
 }
 
 describe("TestUnbranched", () => {
-  const tk = promoted(unbranchedSolo());
+  const tk = migrated(unbranchedSolo());
   test("ブランチの無いエージェント", () => {
     const a = agentAt(tk, 0);
     expect(tk.unbranched(a.id)).toEqual(a);

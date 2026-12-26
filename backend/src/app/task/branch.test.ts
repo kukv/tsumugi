@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import * as agent from "../../domain/agent/agent";
 import * as branch from "../../domain/branch/branch";
 import { ConflictError } from "../../domain/errors";
 import type * as task from "../../domain/task/task";
@@ -10,21 +11,23 @@ import {
   caught,
   type Env,
   first,
+  fixLogin,
   messageOf,
   newEnv,
+  orchestratedTask,
   path,
-  promotedUndecided,
+  seniorUndecided,
   soloRepoDir,
   soloWorktree,
   taskBranch,
-  unbranchedSolo,
+  unbranchedSenior,
   yieldToOthers,
 } from "./helpers.test";
 
 describe("TestCutBranch", () => {
   test("CutBranch", async () => {
     const e = newEnv();
-    const tk = await unbranchedSolo(e);
+    const tk = await unbranchedSenior(e);
     const id = first(tk.agents).id;
     const br = branch.newName("align-url");
 
@@ -48,7 +51,7 @@ describe("TestCutBranch", () => {
 describe("TestCutBranchAfterDecidedElsewhere", () => {
   test("CutBranchAfterDecidedElsewhere", async () => {
     const e = newEnv();
-    const tk = await promotedUndecided(e);
+    const tk = await seniorUndecided(e);
     const br = branch.newName("align-url");
     await e.svc.spawn(tk.id, "aurora", br);
     e.git.calls = [];
@@ -74,7 +77,7 @@ describe("TestCutBranchRejects", () => {
       name: "同じ名前のブランチが自分のリポにある",
       setup: (e) => {
         e.git.addBranch(abs(soloRepoDir), align);
-        return unbranchedSolo(e);
+        return unbranchedSenior(e);
       },
       proposed: "align-url",
       msg: `同じ名前のブランチが ${path(soloRepoDir)} にすでにあります: align-url。別の名前で呼び直してください`,
@@ -82,7 +85,7 @@ describe("TestCutBranchRejects", () => {
     {
       name: "決まっている名前のブランチが自分のリポにある",
       setup: async (e) => {
-        const tk = await promotedUndecided(e);
+        const tk = await seniorUndecided(e);
         await e.svc.spawn(tk.id, "aurora", align);
         e.git.addBranch(abs(soloRepoDir), align);
         return tk;
@@ -94,7 +97,7 @@ describe("TestCutBranchRejects", () => {
       name: "名前を決めるとき、同じ名前のブランチがタスクのほかのリポにある",
       setup: (e) => {
         e.git.addBranch(abs(auroraRepoDir), align);
-        return promotedUndecided(e);
+        return seniorUndecided(e);
       },
       proposed: "align-url",
       msg: `同じ名前のブランチが ${path(auroraRepoDir)} にすでにあります: align-url。別の名前で呼び直してください`,
@@ -102,7 +105,7 @@ describe("TestCutBranchRejects", () => {
     {
       name: "別のリポで先に決まった名前と違う",
       setup: async (e) => {
-        const tk = await promotedUndecided(e);
+        const tk = await seniorUndecided(e);
         await e.svc.spawn(tk.id, "aurora", align);
         return tk;
       },
@@ -133,7 +136,7 @@ describe("TestCutBranchRejects", () => {
 describe("TestCutBranchRollsBackOnSaveFailure", () => {
   test("CutBranchRollsBackOnSaveFailure", async () => {
     const e = newEnv();
-    const tk = await unbranchedSolo(e);
+    const tk = await unbranchedSenior(e);
     const id = first(tk.agents).id;
     const br = branch.newName("align-url");
     const updateErr = new Error("update failed");
@@ -157,7 +160,7 @@ describe("TestCutBranchRollsBackOnSaveFailure", () => {
 describe("TestCutBranchWaitsForInFlightSpawn", () => {
   test("CutBranchWaitsForInFlightSpawn", async () => {
     const e = newEnv();
-    const tk = await promotedUndecided(e);
+    const tk = await seniorUndecided(e);
     const align = branch.newName("align-url");
 
     let cut: Promise<unknown> | undefined;
@@ -177,5 +180,91 @@ describe("TestCutBranchWaitsForInFlightSpawn", () => {
     expect(cut).toBeDefined();
     expect(await cut).toBeInstanceOf(ConflictError);
     expect(e.git.called("SwitchCreate").length).toBe(1);
+  });
+});
+
+// leadTask は aurora をシニアが使い、stratus はどのシニアにも渡していない(リードの worktree の)タスクを返す。
+// branch を渡せばタスクのブランチ名をそれに決める。
+async function leadTask(e: Env, b: branch.Name = branch.zeroName): Promise<task.Task> {
+  const tk = await orchestratedTask(e);
+  if (!b.isZero()) {
+    await e.svc.spawn(tk.id, "aurora", b);
+  }
+  e.git.calls = [];
+  return e.tasks.find(tk.id);
+}
+
+describe("TestCutLeadBranch", () => {
+  const stratus = agent.newName("stratus");
+
+  test("名前が決まっていなければ、全リポで空いているかを確かめて決める", async () => {
+    const e = newEnv();
+    const tk = await leadTask(e);
+    const wt = tk.findCheckout("stratus").worktree;
+    const events = e.pub.events().length;
+
+    expect(await e.svc.cutLeadBranch(tk.id, stratus, fixLogin)).toEqual(fixLogin);
+    expect(e.git.methods()).toEqual(["BranchExists", "BranchExists", "SwitchCreate"]);
+    expect(e.git.called("BranchExists").map((c) => c.repoDir)).toEqual([...tk.repoDirs()]);
+    const sw = first(e.git.called("SwitchCreate"));
+    expect(sw.path).toEqual(wt);
+    expect(sw.branch).toEqual(fixLogin);
+    const saved = await e.tasks.find(tk.id);
+    expect(saved.branch).toEqual(fixLogin);
+    expect(saved.findCheckout("stratus").branch).toEqual(fixLogin);
+    expect(e.pub.events().slice(events)).toEqual([{ type: "TaskChanged", task: tk.id }]);
+  });
+
+  test("名前が決まっていれば、自分のリポだけを確かめる", async () => {
+    const e = newEnv();
+    const align = branch.newName("align-url");
+    const tk = await leadTask(e, align);
+
+    expect(await e.svc.cutLeadBranch(tk.id, stratus, align)).toEqual(align);
+    const be = e.git.called("BranchExists");
+    expect(be.length).toBe(1);
+    expect(first(be).repoDir).toEqual(tk.findCheckout("stratus").repoDir);
+    const saved = await e.tasks.find(tk.id);
+    expect(saved.branch).toEqual(align);
+    expect(saved.findCheckout("stratus").branch).toEqual(align);
+  });
+
+  test("保存に失敗したら、切ったブランチを消して detached に戻す", async () => {
+    const e = newEnv();
+    const tk = await leadTask(e);
+    const updateErr = new Error("update failed");
+    e.tasks.updateErr = updateErr;
+    const events = e.pub.events().length;
+
+    expect(await caught(e.svc.cutLeadBranch(tk.id, stratus, fixLogin))).toBe(updateErr);
+    // 未コミットの変更を残すため、origin/<base> に戻す Detach は使わない
+    expect(e.git.methods()).toEqual(["BranchExists", "BranchExists", "SwitchCreate", "UndoSwitchCreate"]);
+    const undo = at(e.git.calls, 3);
+    expect(undo.path).toEqual(tk.findCheckout("stratus").worktree);
+    expect(undo.branch).toEqual(fixLogin);
+    const saved = await e.tasks.find(tk.id);
+    expect(saved.branch.isZero()).toBe(true);
+    expect(saved.findCheckout("stratus").branch.isZero()).toBe(true);
+    expect(e.pub.events().length).toBe(events);
+
+    // 同じ名前で切り直せる
+    e.tasks.updateErr = undefined;
+    expect(await e.svc.cutLeadBranch(tk.id, stratus, fixLogin)).toEqual(fixLogin);
+  });
+});
+
+describe("TestCutLeadBranchSenior", () => {
+  test("シニアの worktree には切れない", async () => {
+    const e = newEnv();
+    const tk = await leadTask(e, fixLogin);
+    const events = e.pub.events().length;
+
+    const err = await caught(e.svc.cutLeadBranch(tk.id, agent.newName("aurora"), fixLogin));
+    expect(err).toBeInstanceOf(ConflictError);
+    expect(messageOf(err)).toBe(
+      "いまの状態ではできません: aurora はシニアが使っているので、ブランチを持たせられません",
+    );
+    expect(e.git.calls).toEqual([]);
+    expect(e.pub.events().length).toBe(events);
   });
 });

@@ -6,7 +6,17 @@ import type { Adapter } from "../app/session/cli";
 import * as sessiontest from "../app/session/sessiontest/fake";
 import * as fspath from "../domain/fspath/fspath";
 import * as task from "../domain/task/task";
-import { type Composed, compose, type Host, probeTimeoutMs, type System, versionTimeoutMs } from "./compose";
+import * as filestore from "../infra/filestore/filestore";
+import {
+  type Composed,
+  compose,
+  type Host,
+  migrateSolo,
+  probeTimeoutMs,
+  type System,
+  versionTimeoutMs,
+} from "./compose";
+import { soloTask } from "./helpers.test";
 import type { NotificationClick, NotificationOptions } from "./notifier";
 import type { Messages } from "./publisher";
 
@@ -282,5 +292,92 @@ describe("compose", () => {
       },
     });
     await expect(compose(h.host, s.sys)).rejects.toThrow("ホームディレクトリが分かりません");
+  });
+
+  test("起動のときに、今あるソロのタスクをリード付きに移し、引き継ぎを溜める(起動はしない)", async () => {
+    const { tk, a } = soloTask();
+    await filestore.open(fspath.newAbs(dir)).store.tasks().save(tk);
+    const { c, cli } = await build();
+    // 保存したものを読み直す
+    const got = await filestore.open(fspath.newAbs(dir)).store.tasks().find(tk.id);
+    expect(got.isOrchestrated()).toBe(true);
+    // 元のエージェントはシニアとして残る
+    expect(got.agents).toEqual(tk.agents);
+    const lead = got.members()[0]?.id.toString() ?? "";
+    const leadLine = await c.handlers.timeline({ agentId: lead });
+    if (!leadLine.ok) throw new Error("timeline が失敗した");
+    expect(JSON.stringify(leadLine.value)).toContain("ソロ（利用者とエージェント tsumugi の直接の会話）から");
+    const notice = await c.handlers.timeline({ agentId: a.id.toString() });
+    if (!notice.ok) throw new Error("timeline が失敗した");
+    expect(JSON.stringify(notice.value)).toContain("（宛先 `lead`）");
+    // 溜めるだけで claude は起動しない
+    expect(cli.starts()).toEqual([]);
+  });
+});
+
+describe("migrateSolo", () => {
+  test("移したタスクごとに引き継ぎを溜める", async () => {
+    const t1 = soloTask().tk;
+    const t2 = soloTask().tk;
+    const queued: task.Task[] = [];
+    const warnings: string[] = [];
+    await migrateSolo(
+      warnings,
+      { migrateSolo: async () => ({ migrated: [t1, t2], failed: [] }) },
+      { queueHandoff: async (t) => void queued.push(t) },
+    );
+    expect(queued).toEqual([t1, t2]);
+    expect(warnings).toEqual([]);
+  });
+
+  test("移せなかったタスクは、そのタスクを名指しして警告に入れ、移せたタスクの引き継ぎは溜める", async () => {
+    const t1 = soloTask().tk;
+    const t2 = task.parseID("0193f3a0-0000-7000-8000-000000000009");
+    const queued: task.Task[] = [];
+    const warnings: string[] = [];
+    await migrateSolo(
+      warnings,
+      { migrateSolo: async () => ({ migrated: [t1], failed: [{ id: t2, error: new Error("書けません") }] }) },
+      { queueHandoff: async (t) => void queued.push(t) },
+    );
+    expect(queued).toEqual([t1]);
+    expect(warnings).toEqual([
+      "タスク 0193f3a0-0000-7000-8000-000000000009 をリード付きに移せませんでした。次の起動でもう一度試します: 書けません",
+    ]);
+  });
+
+  test("タスクを読めなければ警告に入れ、起動は止めない", async () => {
+    const warnings: string[] = [];
+    await migrateSolo(
+      warnings,
+      {
+        migrateSolo: async () => {
+          throw new Error("読めません");
+        },
+      },
+      { queueHandoff: async () => {} },
+    );
+    expect(warnings).toEqual(["ソロのタスクをリード付きに移せませんでした。次の起動でもう一度試します: 読めません"]);
+  });
+
+  test("引き継ぎを溜められなければ警告に入れ、残りのタスクも続ける", async () => {
+    const t1 = soloTask().tk;
+    const t2 = soloTask().tk;
+    const queued: task.Task[] = [];
+    const warnings: string[] = [];
+    await migrateSolo(
+      warnings,
+      { migrateSolo: async () => ({ migrated: [t1, t2], failed: [] }) },
+      {
+        queueHandoff: async (t) => {
+          if (t === t1) throw new Error("書けません");
+          queued.push(t);
+        },
+      },
+    );
+    expect(queued).toEqual([t2]);
+    expect(warnings).toEqual([
+      `タスク『${t1.displayName()}』をリード付きに移しましたが、引き継ぎを溜められませんでした。リードの会話で、続きを指示してください: 書けません`,
+    ]);
   });
 });

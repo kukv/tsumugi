@@ -16,7 +16,14 @@ export const now = new Date("2026-12-21T09:00:00Z");
 // addedOf は a のチェックアウトをタスクに足した(added が false なら、もうあった)ときの Spawner.add の結果。
 export function addedOf(a: agent.Agent, added = true): Added {
   return {
-    checkout: { name: a.name, repo: a.repo, repoDir: a.repo.dir(), worktree: a.worktree, base: a.base },
+    checkout: {
+      name: a.name,
+      repo: a.repo,
+      repoDir: a.repo.dir(),
+      worktree: a.worktree,
+      base: a.base,
+      branch: branch.zeroName,
+    },
     added,
   };
 }

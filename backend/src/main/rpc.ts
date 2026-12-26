@@ -51,7 +51,6 @@ export function handlers(
     repos: wrap(() => s.repos()),
     createWorkspace: wrap((p) => s.createWorkspace(p.name)),
     createTask: wrap((p) => s.createTask(p.input)),
-    promoteTask: wrap((p) => s.promoteTask(p.input)),
     timeline: wrap((p) => s.timeline(p.agentId)),
     commands: wrap((p) => s.commands(p.agentId)),
     send: wrap((p) => s.send(p.agentId, p.text)),

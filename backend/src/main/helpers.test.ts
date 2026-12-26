@@ -208,7 +208,7 @@ export function newEnv(
   };
 }
 
-// ソロのタスク。
+// ソロのタスク(移す前の保存データにだけある形)。
 export function soloTask(): { tk: task.Task; a: agent.Agent } {
   const ws = workspace.open(workspace.newName("alpha"), fspathtest.abs("/ws/alpha"), []);
   const name = task.newName("feature/login");
@@ -221,7 +221,16 @@ export function soloTask(): { tk: task.Task; a: agent.Agent } {
     branch.newName("feature/login"),
     branch.newName("main"),
   );
-  return { tk: task.createSolo(task.parseID("0193f3a0-0000-7000-8000-000000000001"), ws, name, a), a };
+  const tk = new task.Task({
+    id: task.parseID("0193f3a0-0000-7000-8000-000000000001"),
+    workspace: ws.name,
+    name,
+    branch: a.branch,
+    dir: task.dirFor(ws, name),
+    mode: task.modeSolo,
+    agents: [a],
+  });
+  return { tk, a };
 }
 
 // aurora と warden-tf を選んだタスクと、そのオーケストレーターとエージェント aurora。
@@ -236,6 +245,7 @@ export function orchestratedTask(): { tk: task.Task; o: agent.Agent; a: agent.Ag
     repoDir: fspathtest.abs(`/ghq/github.com/${owner}/${n}`),
     worktree: dir.join(n),
     base: branch.newName(base),
+    branch: branch.zeroName,
   });
   const cs = [checkout("kukv", "aurora", "main"), checkout("acme", "warden-tf", "develop")];
   const c0 = cs[0];

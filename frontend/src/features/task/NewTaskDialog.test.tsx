@@ -128,17 +128,16 @@ test("リポジトリを選ばなくても、タスク名だけで作れる", as
   });
 });
 
-test("選んだリポジトリの数で、下の添え書きが変わる", async () => {
+test("リポジトリを選んだかで下の添え書きが変わり、選んだ数では変わらない", async () => {
   const { user, dialog } = await openDialog(vi.fn<CreateTask>());
   const none = "選ばずに作ると、オーケストレーターが要るリポジトリを足しながら進めます";
-  const one = "2 つ以上選ぶと、オーケストレーターがまとめ役になります";
-  const many = "オーケストレーターが、リポジトリごとのエージェントに作業を分けます";
+  const some = "オーケストレーターが、リポジトリごとのエージェントに作業を分けます";
 
   expect(within(dialog).getByText(none)).toBeTruthy();
   await pick(user, dialog, warden);
-  expect(within(dialog).getByText(one)).toBeTruthy();
+  expect(within(dialog).getByText(some)).toBeTruthy();
   await pick(user, dialog, cluster);
-  expect(within(dialog).getByText(many)).toBeTruthy();
+  expect(within(dialog).getByText(some)).toBeTruthy();
 });
 
 test("日本語と空白を含むタスク名を、そのまま渡す", async () => {

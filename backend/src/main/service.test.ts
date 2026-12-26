@@ -1,11 +1,11 @@
-import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import path from "node:path";
 import { settle } from "../app/apptest/settle";
 import * as attentiontest from "../app/attention/attentiontest/fake";
 import { Watcher } from "../app/attention/watcher";
 import { Service as SettingsService } from "../app/settings/service";
 import * as tasktest from "../app/task/tasktest/fake";
-import { ConflictError, ValidationError } from "../domain/errors";
+import { ValidationError } from "../domain/errors";
 import * as repo from "../domain/repo/repo";
 import * as settings from "../domain/settings/settings";
 import * as task from "../domain/task/task";
@@ -13,7 +13,7 @@ import * as timeline from "../domain/timeline/timeline";
 import * as workspace from "../domain/workspace/workspace";
 import * as fspathtest from "../fspathtest/fspathtest";
 import type { CreateTaskInput, RepoInput, RepoOptionView } from "../rpc/views";
-import { EnsureDirs, type Env, InMemorySettings, newEnv, orchestratedTask, soloTask, stopLive } from "./helpers.test";
+import { EnsureDirs, InMemorySettings, newEnv, orchestratedTask, soloTask, stopLive } from "./helpers.test";
 import { createInput, Service } from "./service";
 
 afterEach(stopLive);
@@ -304,16 +304,16 @@ describe("TestCreateInput", () => {
   });
 });
 
-// 最初の指示は、ソロならエージェントに、オーケストレーターのいるタスクならオーケストレーターに送る
+// 最初の指示は、リポの数に関わらずリードに送る
 describe("TestServiceCreateTaskSendsFirstMessage", () => {
   const tests = [
     {
-      name: "ソロ",
+      name: "リポ 1 つ",
       repos: [{ repo: fspathtest.path("/ghq/github.com/kukv/tsumugi"), base: "" }],
-      wantCwd: fspathtest.path("/ws/alpha/tasks/feature-login/tsumugi"),
+      wantCwd: fspathtest.path("/ws/alpha/tasks/feature-login"),
     },
     {
-      name: "オーケストレーターのいるタスク",
+      name: "リポ 2 つ",
       repos: [
         { repo: fspathtest.path("/ghq/github.com/kukv/tsumugi"), base: "" },
         { repo: fspathtest.path("/ghq/github.com/kukv/stratus"), base: "" },
@@ -336,109 +336,6 @@ describe("TestServiceCreateTaskSendsFirstMessage", () => {
       expect(tv.agents.map((a) => a.worktree)).toEqual([tt.wantCwd]);
     });
   }
-});
-
-function promoteEnv(): { e: Env; tk: task.Task } {
-  const { tk } = soloTask();
-  return { e: newEnv([alpha()], [tk], []), tk };
-}
-
-// 昇格すると、オーケストレーターが先頭に付き、元のエージェントが配下に残る。足すリポは 0 個でもよい
-describe("TestPromoteTask", () => {
-  const cases: { name: string; repos: RepoInput[] }[] = [
-    { name: "リポを足す", repos: [{ repo: fspathtest.path("/ghq/github.com/kukv/aurora"), base: "" }] },
-    { name: "リポを足さない", repos: [] },
-  ];
-  for (const c of cases) {
-    test(c.name, async () => {
-      const { e, tk } = promoteEnv();
-      const res = await e.s.promoteTask({ taskId: tk.id.toString(), repos: c.repos, firstMessage: " 続けて\n" });
-      expect(res.warning).toBe("");
-      const agents = res.task.agents;
-      expect(res.task.solo).toBe(false);
-      expect(agents.length).toBe(2);
-      expect(at(agents, 0).role).toBe("orchestrator");
-      expect(at(agents, 1).id).toBe(at(tk.agents, 0).id.toString());
-      expect(e.cli.starts().map((st) => st.cwd.toString())).toEqual([fspathtest.path("/ws/alpha/tasks/feature-login")]);
-      // 引き継ぎのあとに、前後の空白を落とした最初の指示
-      const sent = e.cli.last().sent();
-      expect(sent.length).toBe(2);
-      expect(sent[1]).toBe("続けて");
-    });
-  }
-});
-
-describe("TestPromoteTaskErrors", () => {
-  const tests: {
-    name: string;
-    run: () => { e: Env; call: () => Promise<unknown> };
-    want: typeof ValidationError | typeof ConflictError;
-  }[] = [
-    {
-      name: "壊れたタスク ID",
-      run: () => {
-        const { e } = promoteEnv();
-        return { e, call: () => e.s.promoteTask({ taskId: "x", repos: [], firstMessage: "" }) };
-      },
-      want: ValidationError,
-    },
-    {
-      name: "壊れたリポのパス",
-      run: () => {
-        const { e, tk } = promoteEnv();
-        return {
-          e,
-          call: () => e.s.promoteTask({ taskId: tk.id.toString(), repos: [{ repo: "x", base: "" }], firstMessage: "" }),
-        };
-      },
-      want: ValidationError,
-    },
-    {
-      name: "ソロでない",
-      run: () => {
-        const { tk: orch } = orchestratedTask();
-        const e = newEnv([], [orch], []);
-        return { e, call: () => e.s.promoteTask({ taskId: orch.id.toString(), repos: [], firstMessage: "" }) };
-      },
-      want: ConflictError,
-    },
-  ];
-  for (const tt of tests) {
-    test(tt.name, async () => {
-      const { e, call } = tt.run();
-      await expect(call()).rejects.toBeInstanceOf(tt.want);
-      // 失敗したのにエージェントが起動していない
-      expect(e.cli.starts()).toEqual([]);
-    });
-  }
-});
-
-// 引き継ぎを届けられなくても昇格は取り消せないので、エラーにせず warning で返す
-describe("TestPromoteTaskWarning", () => {
-  test("PromoteTaskWarning", async () => {
-    const logged = spyOn(console, "error").mockImplementation(() => {});
-    const warned = spyOn(console, "warn").mockImplementation(() => {});
-    try {
-      const { e, tk } = promoteEnv();
-      e.tl.failAppend(new Error("書けません"));
-      const res = await e.s.promoteTask({
-        taskId: tk.id.toString(),
-        repos: [{ repo: fspathtest.path("/ghq/github.com/kukv/aurora"), base: "" }],
-        firstMessage: "",
-      });
-      expect(res.warning).toBe(
-        "オーケストレーターは付きましたが、引き継ぎを渡せませんでした。オーケストレーターの会話で、続きを指示してください",
-      );
-      expect(res.task.solo).toBe(false);
-      expect(res.task.agents.length).toBe(2);
-      expect(at(res.task.agents, 0).role).toBe("orchestrator");
-      // 原因はログだけに残す
-      expect(logged.mock.calls.some((c) => c[0] === "昇格したタスクに引き継げませんでした")).toBe(true);
-    } finally {
-      logged.mockRestore();
-      warned.mockRestore();
-    }
-  });
 });
 
 // 利用者がオーケストレーターのいるタスクのエージェントに送ると、オーケストレーターにも知らせる(orchestration.Service.sendFromUser)

@@ -1,10 +1,11 @@
 // オーケストレーターとエージェントのやり取り(ws_* の道具と、利用者が直接送ったことの知らせ)のユースケースと、
 // それが使う境界の型。
 // Service が WsHandlers を満たし、wsTools に渡すと道具の処理になる。
-// 一覧は WsHandlers の list(呼ぶのは ws_ls だけ)。Handoff の本体は handoff.ts に置く。
+// 一覧は WsHandlers の list(呼ぶのは ws_ls だけ)。queueHandoff の本体は handoff.ts に置く。
 import type * as agent from "../../domain/agent/agent";
 import * as branch from "../../domain/branch/branch";
 import { ValidationError } from "../../domain/errors";
+import type { Maybe } from "../../domain/maybe";
 import { trimSpace } from "../../domain/strings";
 import type * as task from "../../domain/task/task";
 import * as timeline from "../../domain/timeline/timeline";
@@ -34,6 +35,8 @@ export interface Spawner {
   spawn(id: task.ID, ref: string, proposed: branch.Name, signal?: AbortSignal): Promise<agent.Agent>;
   // cutBranch は caller の worktree にブランチを切り、切った名前を返す。
   cutBranch(id: task.ID, caller: agent.ID, proposed: branch.Name, signal?: AbortSignal): Promise<branch.Name>;
+  // cutLeadBranch はリードの worktree(名前が worktree のチェックアウト)にブランチを切り、切った名前を返す。
+  cutLeadBranch(id: task.ID, worktree: agent.Name, proposed: branch.Name, signal?: AbortSignal): Promise<branch.Name>;
 }
 
 // Sessions はエージェントのプロセスに届ける。実装は session.Manager。
@@ -46,7 +49,7 @@ export interface Sessions {
   status(id: agent.ID): agent.Status;
 }
 
-// Timeline はエージェントの記録を読む(昇格の引き継ぎの要約に使う)。実装は infra/filestore(session.TimelineRepository と同じもの)。
+// Timeline はエージェントの記録を読む(ソロから移したときの引き継ぎの要約に使う)。実装は infra/filestore(session.TimelineRepository と同じもの)。
 export interface Timeline {
   // list は記録を古い順に返す。ファイルがなければ空。
   list(id: agent.ID, signal?: AbortSignal): Promise<timeline.Event[]>;
@@ -112,9 +115,20 @@ export class Service implements WsHandlers {
     return this.deps.spawner.add(t.id, input.repo, input.base, signal);
   }
 
-  // branch はエージェント caller の依頼で、担当の worktree にブランチ name を切り、切った名前を返す。
-  async branch(caller: agent.ID, name: branch.Name, signal?: AbortSignal): Promise<branch.Name> {
+  // branch は caller の依頼でブランチ name を切り、切った名前を返す。
+  // worktree を渡したらリードの依頼で、その worktree に切る(リードでなければ ConflictError)。
+  // 渡さなければエージェントの依頼で、担当の worktree に切る。
+  async branch(
+    caller: agent.ID,
+    name: branch.Name,
+    worktree: Maybe<agent.Name>,
+    signal?: AbortSignal,
+  ): Promise<branch.Name> {
     const t = await this.deps.tasks.findByAgent(caller, signal);
+    if (worktree.ok) {
+      t.requireOrchestrator(caller);
+      return this.deps.spawner.cutLeadBranch(t.id, worktree.value, name, signal);
+    }
     return this.deps.spawner.cutBranch(t.id, caller, name, signal);
   }
 
@@ -158,10 +172,10 @@ export class Service implements WsHandlers {
     }
   }
 
-  // handoff は昇格したタスク t で、今のエージェントへの知らせ、オーケストレーターへの引き継ぎ、最初の指示を届ける。
+  // queueHandoff はソロから移したタスク t で、元のエージェントへの知らせと、リードへの引き継ぎを溜める(起動しない)。
   // 本体は handoff.ts。
-  handoff(t: task.Task, firstMessage: string, signal?: AbortSignal): Promise<void> {
-    return handoffImpl.handoff(this.deps, t, firstMessage, signal);
+  queueHandoff(t: task.Task, signal?: AbortSignal): Promise<void> {
+    return handoffImpl.queueHandoff(this.deps, t, signal);
   }
 }
 

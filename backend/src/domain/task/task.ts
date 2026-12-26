@@ -10,8 +10,8 @@ import type * as workspace from "../workspace/workspace";
 import * as branchImpl from "./branch";
 import type { Checkout, Pick } from "./checkout";
 import * as checkoutImpl from "./checkout";
+import * as migrateImpl from "./migrate";
 import type { Name } from "./name";
-import * as promoteImpl from "./promote";
 import * as routeImpl from "./route";
 import type { SpawnPlan } from "./spawn";
 import * as spawnImpl from "./spawn";
@@ -60,7 +60,7 @@ export function parseID(raw: string): ID {
   }
 }
 
-// タスクの進め方。
+// タスクの進め方。solo は移す前の保存データにだけある(起動のときに migrateSolo でリード付きに移す)。
 export type Mode = "solo" | "orchestrated";
 
 export const modeSolo: Mode = "solo";
@@ -231,10 +231,15 @@ export class Task {
     }));
     for (const c of this.checkouts) {
       if (!this.inUse(c)) {
-        ws.push({ name: c.name, dir: c.worktree, repoDir: c.repoDir, branch: branch.zeroName });
+        ws.push({ name: c.name, dir: c.worktree, repoDir: c.repoDir, branch: c.branch });
       }
     }
     return ws;
+  }
+
+  // エージェントの worktree を agents の順に返す。
+  seniorWorktrees(): readonly fspath.Abs[] {
+    return this.agents.map((a) => a.worktree);
   }
 
   // clean でない worktree を worktrees の順に返す。
@@ -275,6 +280,9 @@ export class Task {
   giveBranch(id: agent.ID, b: branch.Name): Task {
     return branchImpl.giveBranch(this, id, b);
   }
+  giveCheckoutBranch(name: agent.Name, b: branch.Name): Task {
+    return branchImpl.giveCheckoutBranch(this, name, b);
+  }
   repoDirs(): readonly fspath.Abs[] {
     return branchImpl.repoDirs(this);
   }
@@ -286,10 +294,13 @@ export class Task {
   addCheckouts(cs: readonly Checkout[]): Task {
     return checkoutImpl.addCheckouts(this, cs);
   }
+  leadCheckouts(): readonly Checkout[] {
+    return checkoutImpl.leadCheckouts(this);
+  }
   findCheckout(ref: string): Checkout {
     return checkoutImpl.findCheckout(this, ref);
   }
-  // promote.ts から使うので公開している。
+  // migrate.ts から使うので公開している。
   currentCheckouts(): readonly Checkout[] {
     return checkoutImpl.currentCheckouts(this);
   }
@@ -298,12 +309,9 @@ export class Task {
     return checkoutImpl.inUse(this, c);
   }
 
-  // promote.ts
-  requireSolo(): void {
-    promoteImpl.requireSolo(this);
-  }
-  promote(o: agent.Agent, added: readonly Checkout[]): Task {
-    return promoteImpl.promote(this, o, added);
+  // migrate.ts
+  migrateSolo(lead: agent.Agent): Task {
+    return migrateImpl.migrateSolo(this, lead);
   }
 
   // route.ts
@@ -318,8 +326,8 @@ export class Task {
   }
 
   // spawn.ts
-  planSpawn(c: Checkout, b: branch.Name): SpawnPlan {
-    return spawnImpl.planSpawn(this, c, b);
+  planSpawn(c: Checkout, b: branch.Name, touched: boolean): SpawnPlan {
+    return spawnImpl.planSpawn(this, c, b, touched);
   }
   addAgent(a: agent.Agent): Task {
     return spawnImpl.addAgent(this, a);
@@ -329,19 +337,6 @@ export class Task {
 // タスクのディレクトリ <ws.dir>/tasks/<name.dirName()> を返す。
 export function dirFor(ws: workspace.Workspace, name: Name): fspath.Abs {
   return ws.dir.join("tasks", name.dirName());
-}
-
-// エージェント 1 体のタスクを作る。
-export function createSolo(id: ID, ws: workspace.Workspace, name: Name, a: agent.Agent): Task {
-  return new Task({
-    id,
-    workspace: ws.name,
-    name,
-    branch: a.branch,
-    dir: dirFor(ws, name),
-    mode: modeSolo,
-    agents: [a],
-  });
 }
 
 // オーケストレーターと選んだリポの置き場所を持つタスクを作る。エージェントはまだいない。
@@ -382,8 +377,8 @@ export class Dirtiness {
 // Map に無い worktree の状況(ゼロ値)。
 const zeroDirtiness = new Dirtiness({});
 
-// タスクを閉じる前に調べる作業場所。branch は誰も使っていないチェックアウトと、
-// まだブランチの無いエージェントでは空の値(detached)。
+// タスクを閉じる前に調べる作業場所。branch はまだブランチの無いエージェントと、
+// リードがブランチを切っていない、誰も使っていないチェックアウトでは空の値(detached)。
 export type Worktree = {
   readonly name: agent.Name;
   readonly dir: fspath.Abs;

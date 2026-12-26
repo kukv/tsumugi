@@ -24,7 +24,6 @@ export type TaskView = {
   name: string;
   title: string;
   workspace: string;
-  solo: boolean;
   agents: AgentView[];
 };
 
@@ -168,27 +167,13 @@ export type RepoOptionView = {
   problem: string;
 };
 
-// CreateTaskInput はタスクを作るときの入力。repos が 1 つならソロ、それ以外(0 個を含む)はオーケストレーターのいるタスク。
+// CreateTaskInput はタスクを作るときの入力。repos の数(0 個を含む)に関わらず、リードのいるタスクになる。
 // firstMessage が空なら送らない。
 export type CreateTaskInput = {
   workspace: string;
   name: string;
   repos: RepoInput[];
   firstMessage: string;
-};
-
-// PromoteTaskInput はソロのタスクを昇格するときの入力。repos は足すリポで、0 個でもよい(同じリポに 2 体目を頼む形)。
-// firstMessage は昇格したオーケストレーターへの最初の指示で、空なら送らない。
-export type PromoteTaskInput = {
-  taskId: string;
-  repos: RepoInput[];
-  firstMessage: string;
-};
-
-// PromoteResultView は昇格の結果。warning は、昇格はできたが引き継ぎを届けられなかったときの文(届いたなら空)。
-export type PromoteResultView = {
-  task: TaskView;
-  warning: string;
 };
 
 // RepoInput はタスクを作るときに選んだリポ。repo は本体の絶対パス、base が空ならデフォルトブランチ。

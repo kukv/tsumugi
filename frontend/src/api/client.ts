@@ -6,7 +6,6 @@ export type ToolView = rpc.ToolView;
 export type CommandView = rpc.CommandView;
 export type OptionView = rpc.OptionView;
 export type CreateTaskInput = rpc.CreateTaskInput;
-export type PromoteTaskInput = rpc.PromoteTaskInput;
 export type SettingsView = rpc.SettingsView;
 export type WorkspaceClosedView = rpc.WorkspaceClosedView;
 export type ChangesView = rpc.ChangesView;
@@ -23,8 +22,6 @@ export type BlockerView = rpc.BlockerView;
 export type WindowView = rpc.WindowView;
 export type PlanUsageView = rpc.PlanUsageView;
 export type ContextUsageView = rpc.ContextUsageView;
-// 昇格の結果。warning は、昇格はできたが引き継ぎを届けられなかったときの文(届いたなら空)
-export type PromoteResult = rpc.PromoteResultView;
 
 const internalMessage = "予期しないエラーが起きました";
 
@@ -84,8 +81,6 @@ export interface Api {
   repos(): Promise<RepoOptionView[]>;
   createWorkspace(name: string): Promise<void>;
   createTask(input: CreateTaskInput): Promise<TaskView>;
-  // ソロのタスクにオーケストレーターを付ける。エラーは createTask と同じ(need_base・fetch_failed など)
-  promoteTask(input: PromoteTaskInput): Promise<PromoteResult>;
   timeline(agentId: string): Promise<ItemView[]>;
   // エージェントで使えるスラッシュコマンドとスキル
   commands(agentId: string): Promise<CommandView[]>;

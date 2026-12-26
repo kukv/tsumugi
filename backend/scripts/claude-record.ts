@@ -192,7 +192,7 @@ async function record(sc: Scenario, bin: string, pluginDir: string): Promise<voi
     permissionMode: sc.permissionMode,
     allowedTools: [],
     disallowedTools: [],
-    guard: { ok: true, value: { worktree: fspath.newAbs(work), taskDir: fspath.zeroAbs } },
+    guard: { ok: true, value: { kind: "agent", worktree: fspath.newAbs(work), taskDir: fspath.zeroAbs } },
     tools: [],
   };
   const tee = new Tee();

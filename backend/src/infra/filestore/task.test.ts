@@ -8,6 +8,7 @@ import * as task from "../../domain/task/task";
 import * as fspathtest from "../../fspathtest/fspathtest";
 import {
   abs,
+  agentName,
   branchName,
   jsonPaths,
   newOrchestratedTask,
@@ -43,15 +44,15 @@ describe("TestLoadSoloMVPState", () => {
   });
 });
 
-describe("TestPromoteSoloMVPStateRoundTrip", () => {
-  test("PromoteSoloMVPStateRoundTrip", async () => {
+describe("TestMigrateSoloMVPStateRoundTrip", () => {
+  test("MigrateSoloMVPStateRoundTrip", async () => {
     const dir = abs(tempDir());
     writeFileSync(path.join(dir.toString(), "state.json"), soloMVP(), { mode: 0o600 });
     const list = await open(dir).tasks().list();
     expect(list.length).toBe(1);
     const solo = list[0];
     const o = agent.newOrchestrator(agent.newID(), solo.dir).withSession(sessionID("sess-o"));
-    const want = solo.promote(o, []);
+    const want = solo.migrateSolo(o);
     await open(dir).tasks().save(want);
 
     const got = await open(dir).tasks().find(solo.id);
@@ -89,6 +90,7 @@ describe("TestFindByAgentFindsOrchestrator", () => {
     if (!o.ok) throw new Error("オーケストレーターがいない");
     const got = await s.tasks().findByAgent(o.value.id);
     expect(got.id).toEqual(want.id);
+    expect(got.agent(o.value.id).name.toString()).toBe("lead");
   });
 });
 
@@ -186,6 +188,28 @@ describe("TestTaskBranchRoundTrip", () => {
   });
 });
 
+describe("TestCheckoutBranchRoundTrip", () => {
+  test("ブランチがあれば書いて読み戻す", async () => {
+    const dir = abs(tempDir());
+    const tk = newOrchestratedTask();
+    const want = tk.giveCheckoutBranch(agentName("stratus"), branchName("fix-login"));
+    await open(dir).tasks().save(want);
+    expect((await open(dir).tasks().find(want.id)).checkouts).toEqual(want.checkouts);
+  });
+
+  test("ブランチが無ければ書かず、branch の無い行はゼロ値で読む", async () => {
+    const dir = abs(tempDir());
+    const want = newOrchestratedTask();
+    await open(dir).tasks().save(want);
+    const state = JSON.parse(readFileSync(path.join(dir.toString(), "state.json"), "utf8")) as {
+      tasks: { checkouts: object[] }[];
+    };
+    expect(state.tasks[0]?.checkouts.map((c) => "branch" in c)).toEqual([false, false]);
+    const got = await open(dir).tasks().find(want.id);
+    expect(got.checkouts.map((c) => c.branch.isZero())).toEqual([true, true]);
+  });
+});
+
 describe("TestLegacyTaskBranch", () => {
   // branch を持たない前の版のオーケストレーターのタスク(TS は移行を持たないので version 2 で読む)
   const orchestrated = (agents: string) =>
@@ -198,18 +222,21 @@ describe("TestLegacyTaskBranch", () => {
   const worker =
     `{"id":"019b4a10-0000-7000-8000-000000000002","name":"app","repo":"/ghq/github.com/example/app","repoDir":"/ghq/github.com/example/app",` +
     `"worktree":"/ws/alpha/tasks/fix-login/app","branch":"fix/login-2","base":"main"}`;
-  const tests: [string, () => string, string][] = [
-    ["ソロ", soloMVP, "fix/login"],
-    ["エージェントがいればタスク名", () => orchestrated(worker), "fix/login"],
-    ["エージェントがいなければ決まっていない", () => orchestrated(""), ""],
+  // 4 列目は読み直したリードの名前。保存は前の名前 orchestrator でも lead で読む(ソロにはリードがいない)
+  const tests: [string, () => string, string, string][] = [
+    ["ソロ", soloMVP, "fix/login", ""],
+    ["エージェントがいればタスク名", () => orchestrated(worker), "fix/login", "lead"],
+    ["エージェントがいなければ決まっていない", () => orchestrated(""), "", "lead"],
   ];
-  for (const [name, state, want] of tests) {
+  for (const [name, state, want, lead] of tests) {
     test(name, async () => {
       const dir = tempDir();
       writeFileSync(path.join(dir, "state.json"), state(), { mode: 0o600 });
       const tasks = await open(abs(dir)).tasks().list();
       expect(tasks.length).toBe(1);
       expect(tasks[0]?.branch.toString()).toBe(want);
+      const o = tasks[0]?.orchestratorIfAny();
+      expect(o?.ok ? o.value.name.toString() : "").toBe(lead);
     });
   }
 });

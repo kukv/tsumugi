@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { quote, ValidationError } from "../errors";
-import { mustTaskName, newAgent, newWorkspace } from "./helpers.test";
+import { mustTaskName, newAgent, newWorkspace, legacySolo } from "./helpers.test";
 import * as task from "./task";
 
 describe("TestNewTitle", () => {
@@ -30,7 +30,7 @@ describe("TestNewTitle", () => {
 
 describe("TestTaskDisplayName", () => {
   test("TaskDisplayName", () => {
-    const tk = task.createSolo(task.newID(), newWorkspace(), mustTaskName("fix-login"), newAgent("tsumugi"));
+    const tk = legacySolo(task.newID(), newWorkspace(), mustTaskName("fix-login"), newAgent("tsumugi"));
     expect(tk.displayName()).toBe("fix-login"); // 付けていないとき
     const renamed = tk.rename(task.newTitle("ログインの修正"));
     expect(renamed.displayName()).toBe("ログインの修正"); // 付けたあと

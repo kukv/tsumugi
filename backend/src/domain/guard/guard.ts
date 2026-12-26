@@ -1,18 +1,21 @@
-import { isSpace } from "../strings";
 // PreToolUse フックで、エージェントの道具の呼び出しを拒否するかを判定する。
 import {
-  canon,
-  foldCommand,
-  foldKey,
-  isAbs,
-  isGit,
-  isRelative,
-  key,
-  type PathStyle,
-  spellings,
-  styleOf,
-} from "./pathstyle";
+  allow,
+  bashRunsGit,
+  commits,
+  dirPrefix,
+  editTarget,
+  pathTerminators,
+  reasonBranch,
+  reasonPowerShell,
+  switchesBranch,
+  usesWorktree,
+} from "./parts";
+import { canon, foldCommand, foldKey, key, type PathStyle, spellings, styleOf } from "./pathstyle";
 
+export { decideLead, type LeadScope } from "./lead";
+export { reasonBranch } from "./parts";
+export { type AgentGuard, type GuardScope, isLeadGuard, type LeadGuard, type LeadWorktrees } from "./scope";
 export { canon, isAbs, isWindows, key, type PathStyle, styleOf, styleUnix, styleWindows } from "./pathstyle";
 
 // CLI から届いた道具の呼び出しの生の値。
@@ -40,17 +43,9 @@ export type Decision = {
   readonly reason: string;
 };
 
-const allow: Decision = { deny: false, reason: "" };
-
-// infra のガードが Agent の isolation: "worktree" を拒否するときにも使う。
-export const reasonBranch =
-  "tsumugi: ブランチの切り替えと git worktree は使えません。今のブランチのまま作業してください。";
 const reasonNoBranch =
   "tsumugi: まだブランチがありません。変更の内容に合う名前を付けて ws_branch を呼び、ブランチを切ってからやり直してください。";
-const reasonEmptyPath = "tsumugi: 編集するファイルのパスが分かりません。";
 const reasonSibling = "tsumugi: 同じタスクのほかの worktree には触れません。";
-const reasonPowerShell = "tsumugi: PowerShell の道具は使えません。Bash を使ってください。";
-const reasonTilde = "tsumugi: ~ で始まるパスは使えません。絶対パスか、worktree からの相対パスで指定してください。";
 
 // worktree の外のファイル編集と、ブランチの切り替えと、同じタスクのほかの worktree を指すコマンドを拒否する。
 // ブランチがまだ無いあいだ(r.detached)は、worktree の中の編集とコミットも拒否し、ws_branch を使うよう伝える。
@@ -87,9 +82,6 @@ export function decide(r: Request, s: Scope, resolve: (p: string) => string): De
   }
   return allow;
 }
-
-// コマンドの中でパスの終わりとみなす文字。: , = は `docker -v <パス>:/app` や `--mount source=<パス>,target=…` の区切り。
-const pathTerminators = " \t\n'\"`;|&()<>:,=";
 
 // s の中で chars のどれかが最初に現れる位置を返す。無ければ -1。
 function indexAny(s: string, chars: string): number {
@@ -136,35 +128,18 @@ function bashTouchesSibling(command: string, s: Scope, style: PathStyle): boolea
 }
 
 function decideEdit(r: Request, worktree: string, style: PathStyle, resolve: (p: string) => string): Decision {
-  if (r.path === "") {
-    return { deny: true, reason: reasonEmptyPath };
-  }
   const outside: Decision = {
     deny: true,
     reason: "tsumugi: 担当の worktree（" + worktree + "）の外のファイルは編集できません。",
   };
-  let p = r.path;
-  // ~ は誰が展開するか分からないので、相対として cwd とつながない
-  if (p.startsWith("~")) {
-    return { deny: true, reason: reasonTilde };
+  const resolved = editTarget(r, style, resolve, outside);
+  if (typeof resolved !== "string") {
+    return resolved;
   }
-  if (!isAbs(style, p)) {
-    // 分からない書き方(Windows の /tmp/x、\Users\...、C:x)は黙って通さない
-    if (!isRelative(style, p)) {
-      return outside;
-    }
-    // path.join は .. をたたんでしまうので、つなぐだけにする
-    p = r.cwd + "/" + p;
-    if (!isAbs(style, p)) {
-      return outside;
-    }
-  }
-  const realPath = resolve(canon(style, p));
   const realRoot = resolve(canon(style, worktree));
-  if (realPath === "" || realRoot === "") {
+  if (realRoot === "") {
     return outside;
   }
-  const resolved = key(style, realPath);
   const root = key(style, realRoot);
   if (resolved === root || resolved.startsWith(dirPrefix(root))) {
     if (r.detached) {
@@ -173,162 +148,4 @@ function decideEdit(r: Request, worktree: string, style: PathStyle, resolve: (p:
     return allow;
   }
   return outside;
-}
-
-// key の形のディレクトリの下を表す前置き(末尾が / のもの)を返す。
-function dirPrefix(k: string): string {
-  return (k.endsWith("/") ? k.slice(0, -1) : k) + "/";
-}
-
-// コマンドを区切る記号。長いものを先に置く(前から順に比べるため)。
-const segmentSeparators: readonly string[] = ["&&", "||", "$(", ";", "|", "&", "(", ")", "`", "{", "}"];
-
-// 前から読み、各位置で segmentSeparators の順に最初に一致したものを改行にする。
-function replaceSeparators(command: string): string {
-  let out = "";
-  let i = 0;
-  outer: while (i < command.length) {
-    for (const sep of segmentSeparators) {
-      if (command.startsWith(sep, i)) {
-        out += "\n";
-        i += sep.length;
-        continue outer;
-      }
-    }
-    out += command.charAt(i);
-    i++;
-  }
-  return out;
-}
-
-// 空白の並びで区切り、空の語を除く。
-function fields(s: string): string[] {
-  const words: string[] = [];
-  let word = "";
-  for (const r of s) {
-    if (isSpace(r)) {
-      if (word !== "") {
-        words.push(word);
-      }
-      word = "";
-    } else {
-      word += r;
-    }
-  }
-  if (word !== "") {
-    words.push(word);
-  }
-  return words;
-}
-
-// 後ろのコマンドをそのまま動かす前置きのコマンド。
-const wrappers: ReadonlySet<string> = new Set(["env", "command", "exec", "nohup", "time", "sudo"]);
-
-// 次の語を値に取る git の大域オプション。
-const gitValueOptions: ReadonlySet<string> = new Set([
-  "-C",
-  "-c",
-  "--git-dir",
-  "--work-tree",
-  "--namespace",
-  "--exec-path",
-]);
-
-// コマンドを ; && || | & ( ) $( ` { } 改行で区切った各部分に、match に当てはまる git の呼び出しがあるかを見る。
-// シェルの完全な構文解析はせず、引用符の中までは見ない(ベストエフォート)。
-function bashRunsGit(
-  command: string,
-  style: PathStyle,
-  match: (sub: string, args: readonly string[]) => boolean,
-): boolean {
-  for (const seg of replaceSeparators(command).split("\n")) {
-    const [sub, args] = gitCommand(fields(seg), style);
-    if (match(sub, args)) {
-      return true;
-    }
-  }
-  return false;
-}
-
-// 1 つのコマンドの語の列から、git の副コマンドとその引数を取り出す。git の呼び出しでなければ sub は空。
-function gitCommand(words: readonly string[], style: PathStyle): [sub: string, args: readonly string[]] {
-  let i = 0;
-  // 先頭の NAME=value と、前置きのコマンド(とそのオプション)を飛ばす
-  for (; i < words.length; i++) {
-    const w = words[i] ?? "";
-    if (!(isAssignment(w) || wrappers.has(w) || w.startsWith("-"))) {
-      break;
-    }
-  }
-  if (i >= words.length || !isGit(style, words[i] ?? "")) {
-    return ["", []];
-  }
-  i++;
-  while (i < words.length && (words[i] ?? "").startsWith("-")) {
-    if (gitValueOptions.has(words[i] ?? "")) {
-      i++;
-    }
-    i++;
-  }
-  if (i >= words.length) {
-    return ["", []];
-  }
-  return [words[i] ?? "", words.slice(i + 1)];
-}
-
-function usesWorktree(sub: string, _args: readonly string[]): boolean {
-  return sub === "worktree";
-}
-
-// git の副コマンドがブランチを切り替えるかを見る。
-function switchesBranch(sub: string, args: readonly string[]): boolean {
-  switch (sub) {
-    case "switch":
-      return true;
-    case "checkout": {
-      // ファイルを戻す形(-- のあとにパスがある)だけを許す
-      const sep = args.indexOf("--");
-      return sep < 0 || sep === args.length - 1;
-    }
-  }
-  return false;
-}
-
-// git の副コマンドがコミットを作るかを見る。
-function commits(sub: string, args: readonly string[]): boolean {
-  switch (sub) {
-    case "commit":
-      return true;
-    case "merge":
-    case "cherry-pick":
-    case "revert":
-    case "am":
-      // 途中でやめる形はコミットを作らない。止めると、衝突したあとに抜け出せなくなる
-      return args.length === 0 || (args[0] !== "--abort" && args[0] !== "--quit");
-  }
-  return false;
-}
-
-// NAME=value の形の語か(環境変数の前置き)を返す。
-function isAssignment(w: string): boolean {
-  const at = w.indexOf("=");
-  if (at < 0) {
-    return false;
-  }
-  const name = w.slice(0, at);
-  if (name === "") {
-    return false;
-  }
-  let i = 0;
-  for (const ch of name) {
-    const r = ch.codePointAt(0) ?? 0;
-    const upper = 0x41 <= r && r <= 0x5a;
-    const lower = 0x61 <= r && r <= 0x7a;
-    const digit = 0x30 <= r && r <= 0x39;
-    if (r !== 0x5f && !upper && !lower && (i === 0 || !digit)) {
-      return false;
-    }
-    i++;
-  }
-  return true;
 }

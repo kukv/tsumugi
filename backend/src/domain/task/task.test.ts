@@ -13,25 +13,15 @@ import {
   newWorkspace,
   orch,
   orchestratedTask,
+  mustName,
+  legacySolo,
 } from "./helpers.test";
 import * as task from "./task";
-
-describe("TestTaskCreateSolo", () => {
-  test("TaskCreateSolo", () => {
-    const ws = newWorkspace();
-    const a = newAgent("tsumugi");
-    const tk = task.createSolo(task.newID(), ws, mustTaskName("feature/login"), a);
-    expect(tk.isSolo()).toBe(true);
-    expect(tk.dir.toString()).toBe(fspathtest.path("/w/work/tasks/feature-login"));
-    expect(tk.agents).toHaveLength(1);
-    expect(tk.workspace.equals(ws.name)).toBe(true);
-  });
-});
 
 describe("TestTaskReplaceAgent", () => {
   test("TaskReplaceAgent", () => {
     const a = newAgent("tsumugi");
-    const tk = task.createSolo(task.newID(), newWorkspace(), mustTaskName("x"), a);
+    const tk = legacySolo(task.newID(), newWorkspace(), mustTaskName("x"), a);
 
     const other = newAgent("other");
     expect(() => tk.replaceAgent(other)).toThrow(NotFoundError); // 知らない ID
@@ -47,7 +37,7 @@ describe("TestTaskBlockers", () => {
   test("TaskBlockers", () => {
     const a = newAgent("a");
     const b = newAgent("b");
-    let tk = task.createSolo(task.newID(), newWorkspace(), mustTaskName("x"), a);
+    let tk = legacySolo(task.newID(), newWorkspace(), mustTaskName("x"), a);
     tk = tk.with({ agents: [...tk.agents, b] });
 
     const dirty = new Map([[b.worktree.toString(), new task.Dirtiness({ uncommitted: ["main.go"] })]]);
@@ -71,7 +61,7 @@ describe("TestTaskBlockers", () => {
 describe("TestBlockersIncludeIdleCheckouts", () => {
   test("BlockersIncludeIdleCheckouts", () => {
     let tk = orchestratedTask("github.com/kukv/aurora", "github.com/kukv/warden-tf");
-    const p = tk.planSpawn(mustCheckout(tk, "aurora"), mustBranch("feature/x"));
+    const p = tk.planSpawn(mustCheckout(tk, "aurora"), mustBranch("feature/x"), false);
     tk = addPlanned(tk, p);
     const idle = mustCheckout(tk, "warden-tf");
 
@@ -96,6 +86,14 @@ describe("TestBlockersIncludeIdleCheckouts", () => {
   });
 });
 
+describe("TestWorktreesCheckoutBranch", () => {
+  test("WorktreesCheckoutBranch", () => {
+    const br = mustBranch("fix-login");
+    const tk = orchestratedTask("github.com/kukv/aurora").giveCheckoutBranch(mustName("aurora"), br);
+    expect(tk.worktrees()[0]?.branch).toEqual(br);
+  });
+});
+
 describe("TestParseModeAcceptsBoth", () => {
   for (const raw of ["solo", "orchestrated"]) {
     test(quote(raw), () => {
@@ -116,7 +114,7 @@ describe("TestCreateOrchestrated", () => {
     expect(tk.agents).toHaveLength(0);
     expect(tk.checkouts).toHaveLength(1);
     expect(tk.dir.toString()).toBe(fspathtest.path("/w/work/tasks/feature-x"));
-    const p = tk.planSpawn(mustCheckout(tk, "aurora"), mustBranch("feature/x"));
+    const p = tk.planSpawn(mustCheckout(tk, "aurora"), mustBranch("feature/x"), false);
     tk = addPlanned(tk, p);
     const m = tk.members();
     expect(m).toHaveLength(2);
@@ -139,7 +137,7 @@ describe("TestAgentFindsOrchestrator", () => {
 
 describe("TestSoloHasNoOrchestrator", () => {
   test("SoloHasNoOrchestrator", () => {
-    const tk = task.createSolo(task.newID(), newWorkspace(), mustTaskName("x"), newAgent("tsumugi"));
+    const tk = legacySolo(task.newID(), newWorkspace(), mustTaskName("x"), newAgent("tsumugi"));
     expect(tk.members()).toHaveLength(1);
     expect(tk.orchestrator.ok).toBe(false);
     // agent.ID には空の値が無いので、このタスクにいない ID で引く
@@ -153,7 +151,7 @@ describe("Review Focus", () => {
   // Blockers の Map のキーは fspath.Abs の toString()。タスクが持つのとは別に作った同じパスで引いても見つかる
   test("別に作った同じパスの Abs で組んだ Map でも、同じ blockers になる", () => {
     let tk = orchestratedTask("github.com/kukv/aurora", "github.com/kukv/warden-tf");
-    tk = addPlanned(tk, tk.planSpawn(mustCheckout(tk, "aurora"), mustBranch("feature/x")));
+    tk = addPlanned(tk, tk.planSpawn(mustCheckout(tk, "aurora"), mustBranch("feature/x"), false));
     const own = new Map([
       [agentAt(tk, 0).worktree.toString(), new task.Dirtiness({ unpushed: 2 })],
       [mustCheckout(tk, "warden-tf").worktree.toString(), new task.Dirtiness({ uncommitted: ["main.tf"] })],

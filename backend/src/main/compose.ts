@@ -14,7 +14,7 @@ import type { Adapter, StartOptions } from "../app/session/cli";
 import { Manager } from "../app/session/manager";
 import type { CommandStore } from "../app/session/repository";
 import { Service as SettingsService } from "../app/settings/service";
-import { Service as TaskService } from "../app/task/service";
+import { type Migration, Service as TaskService } from "../app/task/service";
 import { Service as WorkspaceService } from "../app/workspace/service";
 import * as agent from "../domain/agent/agent";
 import * as fspath from "../domain/fspath/fspath";
@@ -102,7 +102,7 @@ export type Composed = {
 
 // compose は各層を組み立てる。状態の置き場所が分からないか、保存した状態を読めなければ投げる。
 // 起動の順: ログ → ログインシェルの環境変数 → 状態の置き場所 → ghq root と filestore.open → 設定 → 送り出し(Publisher)
-// → 通知とバッジ → 見張り → Manager → ワークスペース → タスク → オーケストレーション → importOnce
+// → 通知とバッジ → 見張り → Manager → ワークスペース → タスク → オーケストレーション → importOnce → ソロのタスクを移す
 // → 同梱プラグインの設置(待つ。コマンドの一覧の取り直しが pluginDir を使うため)と版の確かめ(待たない)
 // → コマンドの一覧の取り直し(投げっぱなし) → サービスと受け手。
 // 窓は compose のあとで index.ts が作り、attach で窓と画面への送り先を結んでから start を呼ぶ。
@@ -156,6 +156,7 @@ export async function compose(host: Host, sys: System): Promise<Composed> {
           if (orchestration === undefined) throw new Error("オーケストレーションをまだ組み立てていません");
           return orchestration;
         },
+        tasks: store.tasks(),
       }),
     now: () => new Date(),
     // 使用率を取るためだけの claude も、一覧を取るときと同じ指定で起動する
@@ -197,6 +198,7 @@ export async function compose(host: Host, sys: System): Promise<Composed> {
   } catch (e) {
     warnings.push(`既存のワークスペースを取り込めませんでした。次の起動でもう一度試します: ${errorText(e)}`);
   }
+  await migrateSolo(warnings, taskService, orchestration);
   installPlugin(warnings, pluginDir, support.join("claude-plugin.manifest.json"));
   // 答えない claude を待って窓が遅れないよう、版の確かめは待たない(reject しない。終え方も待たない)
   const checked = checkClaude(sys, warnings);
@@ -242,6 +244,37 @@ export async function compose(host: Host, sys: System): Promise<Composed> {
       watcher.start();
     },
   };
+}
+
+// migrateSolo は今あるソロのタスクをリード付きに移し、移したタスクごとに引き継ぎを溜める(起動はしない)。
+// 失敗しても起動は止めず、warnings に足す。移せなかったタスクはソロのまま残るので、次の起動でもう一度試す。
+// 引き継ぎを溜められなかったタスクは移したままなので、リードの会話で続けるよう伝え、残りのタスクは続ける。
+export async function migrateSolo(
+  warnings: string[],
+  tasks: { migrateSolo(): Promise<Migration> },
+  orchestration: { queueHandoff(t: task.Task): Promise<void> },
+): Promise<void> {
+  let m: Migration;
+  try {
+    m = await tasks.migrateSolo();
+  } catch (e) {
+    warnings.push(`ソロのタスクをリード付きに移せませんでした。次の起動でもう一度試します: ${errorText(e)}`);
+    return;
+  }
+  for (const f of m.failed) {
+    warnings.push(
+      `タスク ${f.id.toString()} をリード付きに移せませんでした。次の起動でもう一度試します: ${errorText(f.error)}`,
+    );
+  }
+  for (const t of m.migrated) {
+    try {
+      await orchestration.queueHandoff(t);
+    } catch (e) {
+      warnings.push(
+        `タスク『${t.displayName()}』をリード付きに移しましたが、引き継ぎを溜められませんでした。リードの会話で、続きを指示してください: ${errorText(e)}`,
+      );
+    }
+  }
 }
 
 // installPlugin は同梱のプラグインを置く。置けなければ warnings に足す(起動は止めない)。

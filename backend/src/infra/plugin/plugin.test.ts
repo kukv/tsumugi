@@ -136,9 +136,20 @@ describe("同梱をやめたファイル", () => {
     expect(existsSync(path.join(dir, "hooks", "hooks.json"))).toBe(false);
     expect(Object.keys(readManifest(manifest)).sort()).toEqual(bundledNames);
   });
+
+  test("前の版が置いた、manifest どおりの skills/orchestrator/SKILL.md を消す", () => {
+    const { dst, manifest, dir } = setup();
+    const old = "---\nname: orchestrator\n---\n";
+    mkdirSync(path.join(dir, "skills", "orchestrator"), { recursive: true });
+    writeFileSync(path.join(dir, "skills", "orchestrator", "SKILL.md"), old);
+    writeFileSync(manifest.toString(), JSON.stringify({ "skills/orchestrator/SKILL.md": sum(old) }));
+    install(dst, manifest);
+    expect(existsSync(path.join(dir, "skills", "orchestrator", "SKILL.md"))).toBe(false);
+    expect(Object.keys(readManifest(manifest)).sort()).toEqual(bundledNames);
+  });
 });
 
-const bundledNames = [".claude-plugin/plugin.json", "skills/agent-rules/SKILL.md", "skills/orchestrator/SKILL.md"];
+const bundledNames = [".claude-plugin/plugin.json", "skills/agent-rules/SKILL.md", "skills/lead/SKILL.md"];
 
 // スキルとプラグインの名乗りが置かれること(フックと MCP の JSON は同梱しない)。
 describe("同梱のファイル", () => {

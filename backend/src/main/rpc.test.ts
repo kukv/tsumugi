@@ -29,7 +29,6 @@ const requestKeys = {
   repos: true,
   createWorkspace: true,
   createTask: true,
-  promoteTask: true,
   timeline: true,
   commands: true,
   send: true,

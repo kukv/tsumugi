@@ -69,9 +69,11 @@ export function isSessionLost(k: Kind): boolean {
   return k === kindSessionLost;
 }
 
-// オーケストレーターの名前(記録の送り手として使う)。
-// agent は timeline を import するので、文字列の定数をここに置き、agent の orchestratorName が使う。
-export const fromOrchestrator = "orchestrator";
+// リードの名前(記録の送り手として使う)。
+// agent は timeline を import するので、文字列の定数をここに置き、agent の leadName と legacyOrchestratorName が使う。
+export const fromOrchestrator = "lead";
+// リードの前の名前。古い記録の送り手と、この名前への宛先もリードとして扱う。
+export const fromLegacyOrchestrator = "orchestrator";
 
 // アプリ自身が送った文の送り手(昇格の引き継ぎなど)。
 // `@` はエージェント名に使えない文字なので、同じ名前のエージェントとぶつからない。
