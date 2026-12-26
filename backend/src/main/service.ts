@@ -147,7 +147,7 @@ export class Service {
     return { dirKept, dir: dirKept ? w.dir.toString() : "" };
   }
 
-  // createTask はタスクを作る。リポが 1 つならソロ、2 つ以上ならオーケストレーターのいるタスクになる。
+  // createTask はタスクを作る。リポが 1 つならソロ、それ以外(0 個を含む)はオーケストレーターのいるタスクになる。
   // 作れたら、firstMessage が空でなければ、ソロならエージェントに、そうでなければオーケストレーターに送る。
   async createTask(input: CreateTaskInput): Promise<TaskView> {
     const ci = createInput(input);

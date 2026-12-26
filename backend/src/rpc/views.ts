@@ -168,7 +168,7 @@ export type RepoOptionView = {
   problem: string;
 };
 
-// CreateTaskInput はタスクを作るときの入力。repos が 1 つならソロ、2 つ以上ならオーケストレーターのいるタスク。
+// CreateTaskInput はタスクを作るときの入力。repos が 1 つならソロ、それ以外(0 個を含む)はオーケストレーターのいるタスク。
 // firstMessage が空なら送らない。
 export type CreateTaskInput = {
   workspace: string;

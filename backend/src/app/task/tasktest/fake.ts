@@ -105,6 +105,10 @@ export class Dirs implements TaskDirs {
     return this.has(dir);
   }
 
+  async mkdirAll(dir: fspath.Abs): Promise<void> {
+    this.add(dir);
+  }
+
   // removeAll は dir とその下のディレクトリを消す。無くても投げない。
   async removeAll(dir: fspath.Abs): Promise<void> {
     this.removed.push(dir);

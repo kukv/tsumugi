@@ -2,7 +2,7 @@
 // Service のメソッドは、クラスが 1 つのファイルにしか書けないので 1 行で各ファイルの関数に渡し、本体は branch.ts・promote.ts・spawn.ts に置く。
 import * as agent from "../../domain/agent/agent";
 import * as branch from "../../domain/branch/branch";
-import { ConflictError, NotFoundError, ValidationError } from "../../domain/errors";
+import { ConflictError, NotFoundError } from "../../domain/errors";
 import type * as fspath from "../../domain/fspath/fspath";
 import type * as repo from "../../domain/repo/repo";
 import * as task from "../../domain/task/task";
@@ -53,6 +53,8 @@ export interface ContextDeleter {
 export interface Dirs {
   exists(dir: fspath.Abs, signal?: AbortSignal): Promise<boolean>;
   removeAll(dir: fspath.Abs, signal?: AbortSignal): Promise<void>;
+  // mkdirAll は dir を親ごと作る。すでにあっても投げない。
+  mkdirAll(dir: fspath.Abs, signal?: AbortSignal): Promise<void>;
 }
 
 // NeedBaseError は repo のデフォルトブランチが分からず、利用者に選んでもらう必要があることを表す。
@@ -115,7 +117,6 @@ export type Deps = {
   readonly newAgentID: () => agent.ID;
 };
 
-const noRepos = "リポジトリを 1 つ以上選んでください";
 const taskDirTaken = "同じ名前のタスクのディレクトリがすでにあります: ";
 const closeStopped = "途中で止まりました。もう一度閉じてください: ";
 
@@ -139,10 +140,9 @@ export class Service {
     this.deps.publisher.publish({ type: "TaskChanged", task: id });
   }
 
-  // create はタスクを作る。リポが 1 つならソロ、2 つ以上ならオーケストレーターのいるタスクにする。
+  // create はタスクを作る。リポが 1 つならソロ、それ以外(0 個を含む)はオーケストレーターのいるタスクにする。
   // worktree を作り始めたあとに失敗したら、作ったものを片づけてから投げる。
   async create(input: CreateInput, signal?: AbortSignal): Promise<task.Task> {
-    if (input.repos.length === 0) throw new ValidationError(noRepos);
     const ws = await this.deps.workspaces.find(input.workspace, signal);
     const picks = await pick(this.deps, input.repos, signal);
     const taskDir = task.dirFor(ws, input.name);
@@ -152,6 +152,8 @@ export class Service {
     const cs = task.planCheckouts(taskDir, picks);
     await this.addWorktrees(cs, taskDir, signal);
     try {
+      // worktree が無いとタスクのディレクトリができないが、オーケストレーターの作業場所なので要る
+      if (cs.length === 0) await this.deps.dirs.mkdirAll(taskDir, signal);
       return await this.createTask(ws, input.name, cs, signal);
     } catch (e) {
       // 片づけは取り消さない
@@ -172,7 +174,7 @@ export class Service {
   }
 
   // createTask はタスクを組んで保存する。リポが 1 つならソロで、ブランチの無いエージェントを 1 体置く(ブランチは cutBranch で切る)。
-  // 2 つ以上ならオーケストレーターだけを置き、エージェントはオーケストレーターの依頼(spawn)で増やす。
+  // それ以外(0 個を含む)はオーケストレーターだけを置き、エージェントはオーケストレーターの依頼(spawn)で増やす。
   private async createTask(
     ws: workspace.Workspace,
     name: task.Name,

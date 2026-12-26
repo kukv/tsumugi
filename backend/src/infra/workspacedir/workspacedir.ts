@@ -107,6 +107,15 @@ export class Dirs implements appsettings.Dirs, appworkspace.Dirs, apptask.Dirs {
     }
   }
 
+  async mkdirAll(dir: fspath.Abs, signal?: AbortSignal): Promise<void> {
+    signal?.throwIfAborted();
+    try {
+      await mkdir(dir.toString(), { recursive: true, mode: 0o750 });
+    } catch (e) {
+      throw wrap(`mkdir ${dir.toString()}`, e);
+    }
+  }
+
   // removeIfOnlyLinks は dir の中が、シンボリックリンクと空の tasks/ だけのときに dir を消して true を返す。
   // ふつうのファイルや中身のある tasks/ などがあれば、何も消さずに false を返す。dir が無ければ true。
   // リンクはリンクだけを消し、行き先はたどらない。dir そのものがリンクなら、中を見ずに false を返す。
