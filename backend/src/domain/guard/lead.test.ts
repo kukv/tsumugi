@@ -316,6 +316,8 @@ describe("TestLeadBashSeniorWrite", () => {
     "while HOME=nimbus; do break; done; git -C aurora-2 log",
     "! HOME=nimbus; git -C aurora-2 log",
     "time HOME=nimbus; git -C aurora-2 log",
+    "HOME+=/../../ws/a/tasks/x/nimbus; git -C aurora-2 log",
+    "export HOME+=nimbus; git -C aurora-2 log",
   ];
   for (const command of tests) {
     test(command, () => {

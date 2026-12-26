@@ -185,14 +185,14 @@ const envCommands: ReadonlySet<string> = new Set([
 ]);
 
 // コマンドが環境変数を置くか動かすかを返す。parts は区切った部分ごとの語の列。
-// 引用符と \ を外した語のどれかが envCommands にあるか NAME=value の形か、. のあとにファイルの語がある部分か、
+// 引用符と \ を外した語のどれかが envCommands にあるか NAME=value(追記の NAME+=value も)の形か、. のあとにファイルの語がある部分か、
 // set のあとに -a を含むフラグか allexport がある部分があれば置くとみなす。
 // NAME=value は、キーワード(do、then、!、time など)のあとに置いても代入になるので、どこにあっても数える。
 // . は、あとに - で始まらない語(か --)が続くときだけ数える(ls . や find . -name x の . は読み込みでない)。
 function setsEnvironment(parts: readonly (readonly string[])[]): boolean {
   for (const words of parts) {
     const bare = words.map((w) => unquote(w).replaceAll("\\", ""));
-    if (bare.some((w) => envCommands.has(w) || isAssignment(w))) {
+    if (bare.some((w) => envCommands.has(w) || assigns(w))) {
       return true;
     }
     for (const [k, w] of bare.entries()) {
@@ -212,6 +212,11 @@ function setsEnvironment(parts: readonly (readonly string[])[]): boolean {
     }
   }
   return false;
+}
+
+// NAME=value か、追記の NAME+=value の形の語かを返す。
+function assigns(w: string): boolean {
+  return isAssignment(w.replace("+=", "="));
 }
 
 // 書き込みとみなさない向け直し。/dev/null へのもの(2>/dev/null、>/dev/null、&>/dev/null)と fd の複製(2>&1、>&2)。
@@ -352,7 +357,7 @@ function pointsAtSenior(
   const start = commandStart(words);
   for (const [k, w] of words.entries()) {
     const wordBase = bases[k] ?? dir;
-    const isValue = allValues || (k < start && isAssignment(w));
+    const isValue = allValues || (k < start && assigns(w));
     const candidates = isValue ? [wordBase, ...valueBases] : [wordBase];
     for (const raw of tokens(w, style)) {
       let t = foldCommand(style, raw);
