@@ -86,9 +86,8 @@ async function pickOrAsk(d: Deps, r: repo.Path, base: branch.Name, signal?: Abor
       );
     }
     const names = e.candidates.map((b) => b.toString()).join(", ");
-    throw new ConflictError(
-      `${e.repo.toString()} のデフォルトブランチが分かりません。候補: ${names}${pickBase}`,
-      { cause: e },
-    );
+    throw new ConflictError(`${e.repo.toString()} のデフォルトブランチが分かりません。候補: ${names}${pickBase}`, {
+      cause: e,
+    });
   }
 }
