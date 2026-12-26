@@ -232,6 +232,16 @@ export class Task {
     return !agent.isApproved(this.senior(name).approval);
   }
 
+  // 承認待ちのシニアを全部承認済みにしたコピーを返す。リードは変えない。
+  approveAll(): Task {
+    return this.with({ agents: this.agents.map((a) => a.with({ approval: agent.approvalApproved })) });
+  }
+
+  // spec が承認待ちのシニアがいるかを返す。
+  awaitingAny(): boolean {
+    return this.agents.some((a) => !agent.isApproved(a.approval));
+  }
+
   // 名前のシニアを返す。リードの名前(前の名前を含む)は ConflictError、居なければ NotFoundError。
   private senior(name: agent.Name): agent.Agent {
     if (agent.isLeadName(name)) {
@@ -364,6 +374,13 @@ export class Task {
 // タスクのディレクトリ <ws.dir>/tasks/<name.dirName()> を返す。
 export function dirFor(ws: workspace.Workspace, name: Name): fspath.Abs {
   return ws.dir.join("tasks", name.dirName());
+}
+
+// ws が spec の承認を求めないなら、ts のうち ws に属し、承認待ちのシニアがいるタスクを返す(approveAll で承認済みにするもの)。
+// 求めるなら空。
+export function approvableIn(ws: workspace.Workspace, ts: readonly Task[]): Task[] {
+  if (ws.specReview) return [];
+  return ts.filter((t) => t.workspace.equals(ws.name) && t.awaitingAny());
 }
 
 // オーケストレーターと選んだリポの置き場所を持つタスクを作る。エージェントはまだいない。

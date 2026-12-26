@@ -3,6 +3,7 @@ import * as agent from "../../domain/agent/agent";
 import * as branch from "../../domain/branch/branch";
 import { ConflictError, NotFoundError } from "../../domain/errors";
 import * as task from "../../domain/task/task";
+import * as workspace from "../../domain/workspace/workspace";
 import type { Spawner } from "../orchestration/service";
 import {
   abs,
@@ -766,6 +767,31 @@ describe("TestApproveUnknown", () => {
     const { tk, published } = await pendingSenior(e);
     const update = spyOn(e.tasks, "update");
     await expect(e.svc.approve(tk.id, agent.newName("stratus"))).rejects.toBeInstanceOf(NotFoundError);
+    expect(update).not.toHaveBeenCalled();
+    expect(e.pub.events().length).toBe(published);
+  });
+});
+
+describe("TestApprovePendingIn", () => {
+  test("承認を求めないワークスペースの承認待ちのシニアを承認済みにして保存し、タスクごとに TaskChanged を出す", async () => {
+    const e = newEnv();
+    const { tk, published } = await pendingSenior(e);
+    const other = (await e.tasks.find(tk.id)).with({ id: task.newID(), workspace: workspace.newName("other") });
+    await e.tasks.save(other);
+    const ws = await e.deps.workspaces.find(tk.workspace);
+    await e.svc.approvePendingIn(workspace.withSpecReview(ws, false));
+    const saved = await e.tasks.find(tk.id);
+    expect(saved.agents.map((x) => x.approval)).toEqual([agent.approvalApproved]);
+    expect(saved.orchestrator).toEqual(tk.orchestrator);
+    expect((await e.tasks.find(other.id)).agents.map((x) => x.approval)).toEqual([agent.approvalPending]);
+    expect(e.pub.events().slice(published)).toEqual([{ type: "TaskChanged", task: tk.id }]);
+  });
+
+  test("承認を求めるワークスペースなら保存も発行もしない", async () => {
+    const e = newEnv();
+    const { tk, published } = await pendingSenior(e);
+    const update = spyOn(e.tasks, "update");
+    await e.svc.approvePendingIn(await e.deps.workspaces.find(tk.workspace));
     expect(update).not.toHaveBeenCalled();
     expect(e.pub.events().length).toBe(published);
   });

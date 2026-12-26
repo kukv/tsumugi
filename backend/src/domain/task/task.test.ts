@@ -3,6 +3,7 @@ import * as fspathtest from "../../fspathtest/fspathtest";
 import * as agent from "../agent/agent";
 import { ConflictError, NotFoundError, quote, ValidationError } from "../errors";
 import * as fspath from "../fspath/fspath";
+import * as workspace from "../workspace/workspace";
 import {
   addPlanned,
   agentAt,
@@ -229,5 +230,33 @@ describe("TestApprove", () => {
     const tk = pendingTask();
     expect(() => tk.approve(mustName("stratus"))).toThrow(NotFoundError);
     expect(() => tk.approve(mustName("stratus"))).toThrow("見つかりません: エージェント stratus はいません");
+  });
+
+  test("approveAll は承認待ちのシニアを全部承認済みにし、リードは変えない", () => {
+    const tk = pendingTask();
+    const got = tk.approveAll();
+    expect(got.agents.map((a) => a.approval)).toEqual([agent.approvalApproved, agent.approvalApproved]);
+    expect(got.orchestrator).toEqual(tk.orchestrator);
+    expect(tk.agents.map((a) => a.approval)).toEqual([agent.approvalPending, agent.approvalPending]);
+  });
+
+  test("awaitingAny は承認待ちのシニアがいれば真", () => {
+    const tk = pendingTask();
+    expect(tk.awaitingAny()).toBe(true);
+    expect(tk.approve(mustName("aurora")).awaitingAny()).toBe(true);
+    expect(tk.approveAll().awaitingAny()).toBe(false);
+    expect(orchestratedTask("aurora").awaitingAny()).toBe(false);
+  });
+
+  test("approvableIn は、承認を求めないワークスペースの、承認待ちのシニアがいるタスクを返す", () => {
+    const pending = pendingTask();
+    const done = pending.approveAll();
+    const other = pending.with({ id: task.newID(), workspace: workspace.newName("other") });
+    const ws = workspace.withSpecReview(newWorkspace(), false);
+    expect(task.approvableIn(ws, [pending, done, other]).map((t) => t.id)).toEqual([pending.id]);
+  });
+
+  test("approvableIn は、承認を求めるワークスペースなら空", () => {
+    expect(task.approvableIn(newWorkspace(), [pendingTask()])).toEqual([]);
   });
 });

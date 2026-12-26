@@ -140,7 +140,7 @@ const closeStopped = "途中で止まりました。もう一度閉じてくだ�
 // Service はタスクのユースケース。
 export class Service {
   private readonly deps: Deps;
-  // mu は spawn と cutBranch と cutLeadBranch と close と add と migrateSolo と approve を直列にする(閉じている途中に、retire していないエージェントや worktree が増えないように)。
+  // mu は spawn と cutBranch と cutLeadBranch と close と add と migrateSolo と approve と approvePendingIn を直列にする(閉じている途中に、retire していないエージェントや worktree が増えないように)。
   private readonly mu = new Serial();
 
   constructor(deps: Deps) {
@@ -160,6 +160,17 @@ export class Service {
       await this.deps.tasks.update(id, (cur) => cur.approve(name), signal);
       this.deps.publisher.publish({ type: "TaskChanged", task: id });
       return true;
+    });
+  }
+
+  // approvePendingIn は、ws が spec の承認を求めないなら、ws のタスクの承認待ちのシニアを全部承認済みにして保存し、
+  // タスクごとに TaskChanged を発行する。どのタスクを変えるかは task.approvableIn が決める(求めるなら何もしない)。
+  approvePendingIn(ws: workspace.Workspace, signal?: AbortSignal): Promise<void> {
+    return this.mu.run(async () => {
+      for (const t of task.approvableIn(ws, await this.deps.tasks.list(signal))) {
+        await this.deps.tasks.update(t.id, (cur) => cur.approveAll(), signal);
+        this.deps.publisher.publish({ type: "TaskChanged", task: t.id });
+      }
     });
   }
 
