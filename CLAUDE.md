@@ -22,7 +22,7 @@
 | `test` | バックエンドのテスト(`backend/` で `hutch test`) |
 | `typecheck` | バックエンドの型検査 |
 | `web-test` | 画面のテスト(`frontend/` で `bun run test`) |
-| `web-lint` | 画面の ESLint(`frontend/` で `bun run lint`) |
+| `web-lint` | 画面の Oxlint(`frontend/` で `bun run lint`) |
 | `storybook` | Storybook を起動する |
 
 ## rules の書き方

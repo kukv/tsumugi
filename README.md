@@ -42,4 +42,4 @@ mise install
 | `mise run test` | バックエンドのテスト |
 | `mise run typecheck` | バックエンドの型の検査 |
 | `mise run web-test` | 画面のテスト |
-| `mise run web-lint` | 画面の ESLint |
+| `mise run web-lint` | 画面の Oxlint |

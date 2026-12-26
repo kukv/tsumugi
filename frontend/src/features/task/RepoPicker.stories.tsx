@@ -26,7 +26,7 @@ function Harness({ initial = [], asked, exclude = [] }: Demo) {
   useEffect(() => {
     selection.select(initial);
     if (asked) selection.askBase(asked.repo.path, asked.candidates);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react/exhaustive-deps
   }, []);
   const needBase = asked
     ? new ApiError("need_base", `${asked.repo.label} のデフォルトブランチを選んでください`, {

@@ -41,7 +41,7 @@ description = "画面のテストを流す"
 run = "cd frontend && bun run test"
 
 [tasks.web-lint]
-description = "画面の ESLint を流す"
+description = "画面の Oxlint を流す"
 run = "cd frontend && bun run lint"
 
 [tasks.storybook]
