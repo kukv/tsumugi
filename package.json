@@ -1,0 +1,5 @@
+{
+  "name": "tsumugi-workspace",
+  "private": true,
+  "workspaces": ["backend", "frontend"]
+}
