@@ -1,5 +1,5 @@
 // タスクのユースケースと、それが使う境界の型。
-// Service のメソッドは、クラスが 1 つのファイルにしか書けないので 1 行で各ファイルの関数に渡し、本体は branch.ts・promote.ts・spawn.ts に置く。
+// Service のメソッドは、クラスが 1 つのファイルにしか書けないので 1 行で各ファイルの関数に渡し、本体は add.ts・branch.ts・promote.ts・spawn.ts に置く。
 import * as agent from "../../domain/agent/agent";
 import * as branch from "../../domain/branch/branch";
 import { ConflictError, NotFoundError } from "../../domain/errors";
@@ -10,6 +10,7 @@ import type * as workspace from "../../domain/workspace/workspace";
 import type { Publisher } from "../events";
 import { runAll, undoThenThrow } from "../internal/errors";
 import { Serial } from "../internal/serial";
+import * as addImpl from "./add";
 import * as branchImpl from "./branch";
 import type { Git } from "./git";
 import * as promoteImpl from "./promote";
@@ -48,6 +49,17 @@ export interface OutboxDeleter {
 export interface ContextDeleter {
   delete(id: agent.ID, signal?: AbortSignal): Promise<void>;
 }
+
+// RepoFinder はリポジトリの置き場所の下で見つかったリポジトリを返す。実装は workspace.Service。
+export interface RepoFinder {
+  repos(signal?: AbortSignal): Promise<repo.Candidate[]>;
+}
+
+// Added は add の結果。added はこの呼び出しで足したか(もうあったなら false で、checkout は今のもの)。
+export type Added = {
+  readonly checkout: task.Checkout;
+  readonly added: boolean;
+};
 
 // Dirs はディレクトリの操作。app で fs を直接呼ばず、ここを通す。実装は infra/workspacedir に置く。
 export interface Dirs {
@@ -112,6 +124,7 @@ export type Deps = {
   readonly timeline: TimelineDeleter;
   readonly outbox: OutboxDeleter;
   readonly contexts: ContextDeleter;
+  readonly repos: RepoFinder;
   readonly publisher: Publisher;
   readonly newTaskID: () => task.ID;
   readonly newAgentID: () => agent.ID;
@@ -123,7 +136,7 @@ const closeStopped = "途中で止まりました。もう一度閉じてくだ�
 // Service はタスクのユースケース。
 export class Service {
   private readonly deps: Deps;
-  // mu は spawn と cutBranch と close と promote を直列にする(閉じている途中に、retire していないエージェントや worktree が増えないように)。
+  // mu は spawn と cutBranch と close と promote と add を直列にする(閉じている途中に、retire していないエージェントや worktree が増えないように)。
   private readonly mu = new Serial();
 
   constructor(deps: Deps) {
@@ -307,7 +320,7 @@ export class Service {
     await this.deps.git.removeWorktree(w.repoDir, w.dir, true, signal);
   }
 
-  // 以下、本体は branch.ts・promote.ts・spawn.ts にある。
+  // 以下、本体は add.ts・branch.ts・promote.ts・spawn.ts にある。
 
   // branch.ts
   cutBranch(id: task.ID, caller: agent.ID, proposed: branch.Name, signal?: AbortSignal): Promise<branch.Name> {
@@ -319,13 +332,18 @@ export class Service {
     return promoteImpl.promote(this.deps, this.mu, input, signal);
   }
 
+  // add.ts(mu は fetch のあとで本体が取る)
+  add(id: task.ID, ref: string, base: branch.Name, signal?: AbortSignal): Promise<Added> {
+    return addImpl.add(this.deps, this.mu, id, ref, base, signal);
+  }
+
   // spawn.ts
   spawn(id: task.ID, ref: string, proposed: branch.Name, signal?: AbortSignal): Promise<agent.Agent> {
     return this.mu.run(() => spawnImpl.spawn(this.deps, id, ref, proposed, signal));
   }
 }
 
-// 以下はパッケージの中(branch.ts・promote.ts・spawn.ts)から使う補助。
+// 以下はパッケージの中(add.ts・branch.ts・promote.ts・spawn.ts)から使う補助。
 
 // pick は選んだリポを全部 fetch し、base を決める。
 export async function pick(d: Deps, repos: readonly RepoChoice[], signal?: AbortSignal): Promise<task.Pick[]> {

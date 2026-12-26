@@ -4,6 +4,7 @@ import type * as agent from "../../../domain/agent/agent";
 import * as branch from "../../../domain/branch/branch";
 import { NotFoundError } from "../../../domain/errors";
 import * as fspath from "../../../domain/fspath/fspath";
+import type * as repo from "../../../domain/repo/repo";
 import * as task from "../../../domain/task/task";
 import type * as workspace from "../../../domain/workspace/workspace";
 import type { Git as TaskGit } from "../git";
@@ -12,6 +13,7 @@ import type {
   ContextDeleter,
   Dirs as TaskDirs,
   OutboxDeleter,
+  RepoFinder,
   Stopper as TaskStopper,
   TimelineDeleter,
   WorkspaceFinder,
@@ -79,6 +81,17 @@ export class Workspaces implements WorkspaceFinder {
     const w = this.items.find((it) => it.name.equals(name));
     if (w === undefined) throw new NotFoundError(`workspace ${name.toString()}`);
     return w;
+  }
+}
+
+// Repos は RepoFinder のインメモリ実装。呼ばれた回数を数える。
+export class Repos implements RepoFinder {
+  items: repo.Candidate[] = [];
+  calls = 0;
+
+  async repos(): Promise<repo.Candidate[]> {
+    this.calls++;
+    return [...this.items];
   }
 }
 

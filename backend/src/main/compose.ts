@@ -178,6 +178,7 @@ export async function compose(host: Host, sys: System): Promise<Composed> {
     timeline: store.timeline(),
     outbox: store.outbox(),
     contexts: store.contexts(),
+    repos: workspaceService,
     publisher,
     newTaskID: task.newID,
     newAgentID: agent.newID,
