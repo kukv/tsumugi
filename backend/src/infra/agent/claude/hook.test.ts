@@ -121,19 +121,19 @@ describe("TestRunDeniesSiblingWorktree", () => {
     const taskDir = tempDir();
     const wt = path.join(taskDir, "aurora");
     mkdirSync(wt);
-    return { taskDir, wt, input: pre("Bash", { command: `rm ${taskDir}/warden-tf/main.tf` }, wt) };
+    return { taskDir, wt, input: pre("Bash", { command: `cat ${taskDir}/warden-tf/main.tf` }, wt) };
   }
 
-  test("ほかの worktree に書けば拒否し、読むだけなら通す", async () => {
+  test("WS_TASK_DIR があれば拒否", async () => {
     const { taskDir, wt, input } = setup();
-    const s = scope(wt, taskDir, [path.join(taskDir, "warden-tf")]);
-    expect(await call(s, input)).toEqual(deny("tsumugi: 同じタスクのほかの worktree は読むだけにしてください。"));
-    expect(await call(s, pre("Bash", { command: `cat ${taskDir}/warden-tf/main.tf` }, wt))).toEqual({});
+    expect(await call(scope(wt, taskDir), input)).toEqual(
+      deny("tsumugi: 同じタスクのほかの worktree には触れません。"),
+    );
   });
 
   // taskDir が壊れた値のときの拒否は確かめない: taskDir は fspath.Abs で、壊れた値を作れない(newAbs が投げる)
 
-  test("ほかの worktree が無ければ判定しない", async () => {
+  test("WS_TASK_DIR が無ければ判定しない", async () => {
     const { wt, input } = setup();
     expect(await call(scope(wt), input)).toEqual({});
   });
