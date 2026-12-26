@@ -550,7 +550,7 @@ describe("wsTools から Manager へ", () => {
 });
 
 describe("TestSubmitSpec", () => {
-  const head = "［aurora より spec の承認の依頼］\nws_approve で通すか、ws_msg で理由を送って差し戻してください。\n";
+  const head = "［spec の承認の依頼］\nws_approve で通すか、ws_msg で理由を送って差し戻してください。\n";
 
   test("シニアの spec を、頭を付けてシニアの名前でリードに届ける", async () => {
     const tk = teamTask();

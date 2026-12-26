@@ -158,7 +158,7 @@ export class Service implements WsHandlers {
     t.requireSenior(caller);
     const sender = t.agent(caller);
     const lead = t.recipient(caller, agent.leadName());
-    const body = `［${sender.name.toString()} より spec の承認の依頼］\n${specGuide}\n${text}`;
+    const body = `［spec の承認の依頼］\n${specGuide}\n${text}`;
     await this.deps.sessions.deliver(lead.id, userMessage(this.deps, sender.name.toString(), "", body), signal);
   }
 
