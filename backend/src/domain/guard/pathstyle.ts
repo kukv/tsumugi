@@ -93,10 +93,11 @@ export function isRelative(s: PathStyle, p: string): boolean {
   return !c.startsWith("/") && !hasDrive(c);
 }
 
-// コマンドの語が git を指すかを返す。Windows では最後の要素(/ と \ で区切る)から .exe を除き、大文字と小文字を区別しない。
+// コマンドの語が git を指すかを返す。大文字と小文字は区別しない(Mac も区別しないので、GIT でも git が動く)。
+// Windows では最後の要素(/ と \ で区切る)から .exe も除く。
 export function isGit(s: PathStyle, word: string): boolean {
   if (!isWindows(s)) {
-    return baseSlash(word) === "git";
+    return equalFold(baseSlash(word), "git");
   }
   let base = word.slice(Math.max(word.lastIndexOf("/"), word.lastIndexOf("\\")) + 1);
   if (base.length > 4 && equalFold(base.slice(base.length - 4), ".exe")) {

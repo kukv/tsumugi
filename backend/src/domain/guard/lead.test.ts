@@ -497,3 +497,21 @@ describe("TestLeadEditIgnoresCase", () => {
     }
   });
 });
+
+// Mac も大文字と小文字を区別しないので、大文字で書いた git も git とみなす。
+describe("TestLeadBashUpperCaseGit", () => {
+  for (const command of ["GIT switch main", "Git checkout main", "Git worktree add x", "/usr/bin/GIT switch -c x"]) {
+    test(command, () => {
+      const d = guard.decideLead(request({ tool: "Bash", command, cwd: taskDir }), scope(false), identity);
+      expect(d).toEqual({ deny: true, reason: switches });
+    });
+  }
+  test("ブランチの無いリードの worktree での GIT commit", () => {
+    const d = guard.decideLead(
+      request({ tool: "Bash", command: "GIT -C nimbus commit -m x", cwd: taskDir }),
+      scope(true),
+      identity,
+    );
+    expect(d).toEqual({ deny: true, reason: noBranch("nimbus") });
+  });
+});

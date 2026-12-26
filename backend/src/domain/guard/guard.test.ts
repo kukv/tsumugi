@@ -606,3 +606,25 @@ describe("TestDecideEditIgnoresCase", () => {
     }
   });
 });
+
+// Mac も大文字と小文字を区別しないので、大文字で書いた git も git とみなす。
+describe("TestDecideUpperCaseGit", () => {
+  const wt = "/ws/a/tasks/x/aurora";
+  const switches = "tsumugi: ブランチの切り替えと git worktree は使えません。今のブランチのまま作業してください。";
+  const noBranch =
+    "tsumugi: まだブランチがありません。変更の内容に合う名前を付けて ws_branch を呼び、ブランチを切ってからやり直してください。";
+  for (const command of ["GIT switch main", "Git checkout main", "Git worktree add ../x", "/usr/bin/GIT switch -c x"]) {
+    test(command, () => {
+      const d = guard.decide(request({ tool: "Bash", command, cwd: wt }), scope({ worktree: wt }), identity);
+      expect(d).toEqual({ deny: true, reason: switches });
+    });
+  }
+  test("ブランチの無いあいだの GIT commit", () => {
+    const d = guard.decide(
+      request({ tool: "Bash", command: "GIT commit -m x", cwd: wt, detached: true }),
+      scope({ worktree: wt }),
+      identity,
+    );
+    expect(d).toEqual({ deny: true, reason: noBranch });
+  });
+});
