@@ -286,6 +286,13 @@ describe("TestLeadBashSeniorWrite", () => {
     "GIT_EXTERNAL_DIFF=nimbus/x.sh git -C aurora-2 diff",
     "GIT_WORK_TREE=../aurora-2 git -C nimbus checkout -- .",
     "env PAGER=x cat aurora-2/x",
+    "git -C aurora-2 log2>/dev/null",
+    "git -C aurora-2 status0>&1",
+    "export GIT_EXTERNAL_DIFF=nimbus/x.sh; git -C aurora-2 diff",
+    "export GIT_WORK_TREE=../aurora-2; git -C nimbus checkout -- .",
+    "declare -x GIT_EXTERNAL_DIFF=nimbus/x.sh; git -C aurora-2 diff",
+    "set -a; GIT_EXTERNAL_DIFF=nimbus/x.sh; git -C aurora-2 diff",
+    "GIT_EXTERNAL_DIFF=nimbus/x.sh; export GIT_EXTERNAL_DIFF; git -C aurora-2 diff",
   ];
   for (const command of tests) {
     test(command, () => {
@@ -329,6 +336,7 @@ describe("TestLeadBashOwn", () => {
     "rm aurora-20/x",
     "go test ./...",
     "FOO=1 npm test --prefix nimbus",
+    "export FOO=1; npm test --prefix nimbus",
     "git -C nimbus log 2>&1",
     "git -C nimbus --work-tree . status",
   ];

@@ -139,29 +139,60 @@ function decideLeadBash(r: Request, s: LeadScope, style: PathStyle): Decision {
     dir = taskKey;
   }
   // 語の並びは元のコマンドで見る(foldCommand は Windows で -C を -c にしてしまう)。パスは片ごとにそろえる
+  const parts: { seg: string; words: string[]; dir: string; at: string }[] = [];
   for (const seg of replaceSeparators(stripHarmlessRedirects(r.command)).split("\n")) {
     const words = fields(seg);
-    const at = gitDir(words, style, dir);
-    const folded = foldCommand(style, seg);
-    if (pointsAtSenior(folded, words, style, dir, seniors) && (seg.includes(">") || !readsOnly(words, style))) {
+    parts.push({ seg, words, dir, at: gitDir(words, style, dir) });
+    dir = cdTarget(words, style, dir, taskKey);
+  }
+  // 環境変数を置く部分があれば、その値は後ろのどの部分の git の -C の先からも解かれうる
+  const ats = parts.map((p) => p.at);
+  const setsEnv = parts.some((p) => setsEnvironment(p.words));
+  const points = parts.map((p) =>
+    pointsAtSenior(foldCommand(style, p.seg), p.words, style, p.dir, seniors, setsEnvironment(p.words) ? ats : [p.at]),
+  );
+  // 環境変数を置いたうえでシニアを指すコマンドは、全体を拒否する(置いた値が後ろの git を動かしうる)
+  if (setsEnv && points.some((p) => p)) {
+    return { deny: true, reason: reasonSeniorReadOnly };
+  }
+  for (const [k, p] of parts.entries()) {
+    if (points[k] === true && (p.seg.includes(">") || !readsOnly(p.words, style))) {
       return { deny: true, reason: reasonSeniorReadOnly };
     }
-    const [sub, args] = gitCommand(words, style);
+    const [sub, args] = gitCommand(p.words, style);
     if (commits(sub, args)) {
       for (const o of own) {
-        if (o.detached && within(at, o.key)) {
+        if (o.detached && within(p.at, o.key)) {
           return { deny: true, reason: reasonLeadNoBranch(o.name) };
         }
       }
     }
-    dir = cdTarget(words, style, dir, taskKey);
   }
   return allow;
 }
 
+// 部分が環境変数を置くか(export、declare -x、typeset -x、local -x、set -a、set -o allexport、NAME=value だけ)を返す。
+function setsEnvironment(words: readonly string[]): boolean {
+  const cmd = words[0] ?? "";
+  const flags = words.slice(1).filter((w) => w.startsWith("-") && !w.startsWith("--"));
+  switch (cmd) {
+    case "export":
+      return true;
+    case "declare":
+    case "typeset":
+    case "local":
+      return flags.some((w) => w.includes("x"));
+    case "set":
+      return flags.some((w) => w.includes("a")) || words.includes("allexport");
+  }
+  return words.length > 0 && words.every(isAssignment);
+}
+
 // 書き込みとみなさない向け直し。/dev/null へのもの(2>/dev/null、>/dev/null、&>/dev/null)と fd の複製(2>&1、>&2)。
 // & は区切りの記号なので、区切る前に除く。
-const harmlessRedirects = /(?:\d*|&)>>?[ \t]*\/dev\/null(?=$|[\s;|&()<>])|\d*>&(?:\d+|-)(?=$|[\s;|&()<>])/g;
+// fd の数字は、数字だけで 1 語のときに限る(log2>/dev/null は語 log2 と >/dev/null に分かれる)。
+const harmlessRedirects =
+  /(?:(?<![^\s;|&()<>])\d+|&)?>>?[ \t]*\/dev\/null(?=$|[\s;|&()<>])|(?:(?<![^\s;|&()<>])\d+)?>&(?:\d+|-)(?=$|[\s;|&()<>])/g;
 
 function stripHarmlessRedirects(command: string): string {
   return command.replaceAll(harmlessRedirects, " ");
@@ -267,13 +298,14 @@ function tokens(word: string, style: PathStyle): string[] {
 // - <名前> か <名前>/ で始まる語(cwd に関わらない)
 // - 語がシニアの worktree の中か、シニアの worktree を含むディレクトリ(* などの glob は手前のディレクトリで見る)
 // 語は wordBases の基準から解く。先頭の NAME=value の値(GIT_WORK_TREE など)は、git が -C のあとに解くので、
-// 基準のディレクトリと -C の先の両方から解く。
+// 基準のディレクトリと valueBases(-C の先)の両方から解く。環境変数を置く部分では、すべての語をそうする。
 function pointsAtSenior(
   folded: string,
   words: readonly string[],
   style: PathStyle,
   dir: string,
   seniors: readonly Worktree[],
+  valueBases: readonly string[],
 ): boolean {
   const bases = wordBases(words, style, dir);
   const at = bases[bases.length - 1] ?? dir;
@@ -293,7 +325,8 @@ function pointsAtSenior(
   const start = commandStart(words);
   for (const [k, w] of words.entries()) {
     const wordBase = bases[k] ?? dir;
-    const candidates = k < start && isAssignment(w) ? [wordBase, at] : [wordBase];
+    const isValue = setsEnvironment(words) || (k < start && isAssignment(w));
+    const candidates = isValue ? [wordBase, ...valueBases] : [wordBase];
     for (const raw of tokens(w, style)) {
       let t = foldCommand(style, raw);
       if (t.startsWith("./")) {
