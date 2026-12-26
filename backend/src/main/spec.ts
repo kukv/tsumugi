@@ -49,7 +49,8 @@ export function spec(t: task.Task, a: agent.Agent, d: SpecDeps): StartOptions {
     permissionMode: "",
     allowedTools: [],
     disallowedTools: [],
-    guard: { ok: true, value: { kind: "agent", worktree: a.worktree, taskDir: t.dir } },
+    // 承認の状態はまだ引かず、常に承認済みとする
+    guard: { ok: true, value: { kind: "agent", worktree: a.worktree, taskDir: t.dir, approved: async () => true } },
     tools,
   };
 }

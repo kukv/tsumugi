@@ -27,6 +27,8 @@ export type Request = {
   readonly cwd: string;
   // worktree にまだブランチが無いか。
   readonly detached: boolean;
+  // シニアの spec がまだ承認されていないか。decideLead は見ない。
+  readonly unapproved: boolean;
 };
 
 // エージェントが触れてよい範囲。hook が fspath.Abs で検証してから文字列で渡す
@@ -46,9 +48,12 @@ export type Decision = {
 const reasonNoBranch =
   "tsumugi: まだブランチがありません。変更の内容に合う名前を付けて ws_branch を呼び、ブランチを切ってからやり直してください。";
 const reasonSibling = "tsumugi: 同じタスクのほかの worktree には触れません。";
+export const reasonUnapproved =
+  "tsumugi: まだ spec が承認されていません。実装に入る前に spec を ws_spec でリードに送り、承認を待ってください。読む・調べる・ws_branch でブランチを切ることはできます。";
 
 // worktree の外のファイル編集と、ブランチの切り替えと、同じタスクのほかの worktree を指すコマンドを拒否する。
 // ブランチがまだ無いあいだ(r.detached)は、worktree の中の編集とコミットも拒否し、ws_branch を使うよう伝える。
+// spec がまだ承認されていないあいだ(r.unapproved)も、worktree の中の編集とコミットを拒否する。両方なら先に spec を送らせる。
 // PowerShell の道具は、ガードがそのコマンドを見ないので、書き方に関わらず拒否する。
 // パスの書き方は styleOf(s.worktree) で決める。
 // resolve はシンボリックリンクを解いた実パスを返す(ファイルシステムに触れる処理を呼び出し側に任せ、判定を純粋に保つ)。
@@ -75,6 +80,9 @@ export function decide(r: Request, s: Scope, resolve: (p: string) => string): De
       }
       if (s.taskDir !== "" && bashTouchesSibling(r.command, s, style)) {
         return { deny: true, reason: reasonSibling };
+      }
+      if (r.unapproved && bashRunsGit(r.command, style, commits)) {
+        return { deny: true, reason: reasonUnapproved };
       }
       if (r.detached && bashRunsGit(r.command, style, commits)) {
         return { deny: true, reason: reasonNoBranch };
@@ -142,6 +150,9 @@ function decideEdit(r: Request, worktree: string, style: PathStyle, resolve: (p:
   }
   const root = key(style, realRoot);
   if (resolved === root || resolved.startsWith(dirPrefix(root))) {
+    if (r.unapproved) {
+      return { deny: true, reason: reasonUnapproved };
+    }
     if (r.detached) {
       return { deny: true, reason: reasonNoBranch };
     }

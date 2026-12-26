@@ -6,7 +6,7 @@ const identity = (p: string) => p;
 
 // 書かなかったフィールドをゼロ値で埋める
 function request(r: Partial<guard.Request>): guard.Request {
-  return { tool: "", path: "", command: "", cwd: "", detached: false, ...r };
+  return { tool: "", path: "", command: "", cwd: "", detached: false, unapproved: false, ...r };
 }
 
 function scope(s: Partial<guard.Scope>): guard.Scope {
@@ -433,5 +433,71 @@ describe("TestDecideBashWindowsSiblingNonASCII", () => {
       identity,
     );
     expect(d.deny).toBe(false);
+  });
+});
+
+const unapproved =
+  "tsumugi: まだ spec が承認されていません。実装に入る前に spec を ws_spec でリードに送り、承認を待ってください。読む・調べる・ws_branch でブランチを切ることはできます。";
+
+describe("TestDecideUnapprovedEdit", () => {
+  const wt = "/ws/a/tasks/x/aurora";
+  const outside = "tsumugi: 担当の worktree（" + wt + "）の外のファイルは編集できません。";
+  for (const tool of editTools) {
+    test(tool + " は worktree の中なら承認待ちで拒否", () => {
+      for (const detached of [false, true]) {
+        const r = request({ tool, path: wt + "/a.go", cwd: wt, unapproved: true, detached });
+        // ブランチがまだ無くても、先に spec を送らせる
+        expect({ detached, d: guard.decide(r, scope({ worktree: wt }), identity) }).toEqual({
+          detached,
+          d: { deny: true, reason: unapproved },
+        });
+      }
+    });
+
+    test(tool + " は worktree の外なら今どおり外の理由で拒否", () => {
+      const r = request({ tool, path: "/etc/hosts", cwd: wt, unapproved: true });
+      expect(guard.decide(r, scope({ worktree: wt }), identity)).toEqual({ deny: true, reason: outside });
+    });
+  }
+});
+
+describe("TestDecideUnapprovedCommit", () => {
+  const taskDir = "/ws/a/tasks/x";
+  const wt = taskDir + "/aurora";
+  const bash = (command: string) => request({ tool: "Bash", command, cwd: wt, unapproved: true });
+  for (const command of ["git commit -m x", "git -C . commit -am x", "env A=1 git commit"]) {
+    test(command + " は承認待ちで拒否", () => {
+      expect(guard.decide(bash(command), scope({ worktree: wt, taskDir }), identity)).toEqual({
+        deny: true,
+        reason: unapproved,
+      });
+    });
+  }
+  for (const command of ["git status", "git diff", "git log", "cat x.ts"]) {
+    test(command + " は承認待ちでも通す", () => {
+      expect(guard.decide(bash(command), scope({ worktree: wt, taskDir }), identity)).toEqual({
+        deny: false,
+        reason: "",
+      });
+    });
+  }
+  test("承認待ちでブランチも無いコミットは承認待ちの理由", () => {
+    const r = { ...bash("git commit -m x"), detached: true };
+    expect(guard.decide(r, scope({ worktree: wt, taskDir }), identity)).toEqual({ deny: true, reason: unapproved });
+  });
+});
+
+describe("TestDecideApproved", () => {
+  const wt = "/ws/a/tasks/x/aurora";
+  test("承認済みなら worktree の中の編集とコミットを通す", () => {
+    for (const tool of editTools) {
+      expect(guard.decide(request({ tool, path: wt + "/a.go", cwd: wt }), scope({ worktree: wt }), identity)).toEqual({
+        deny: false,
+        reason: "",
+      });
+    }
+    expect(
+      guard.decide(request({ tool: "Bash", command: "git commit -m x", cwd: wt }), scope({ worktree: wt }), identity),
+    ).toEqual({ deny: false, reason: "" });
   });
 });

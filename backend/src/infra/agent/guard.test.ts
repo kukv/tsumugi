@@ -429,3 +429,69 @@ describe("TestLeadScopeFollowsSpawn", () => {
     timeout,
   );
 });
+
+// シニアの spec の承認の状態は、道具が呼ばれるたびに approved で引く。
+describe("TestAgentApproval", () => {
+  const unapproved =
+    "tsumugi: まだ spec が承認されていません。実装に入る前に spec を ws_spec でリードに送り、承認を待ってください。読む・調べる・ws_branch でブランチを切ることはできます。";
+  const failed = "tsumugi: 道具の呼び出しを確かめられませんでした。";
+  const withApproved = (wt: string, approved: () => Promise<boolean>): GuardScope => ({ ...scope(wt), approved });
+
+  test("承認待ちなら worktree の中への Write を拒否し、承認済みなら通す", async () => {
+    const wt = tempDir();
+    const write = { file_path: path.join(wt, "a.txt") };
+    expect(
+      await checkTool(
+        withApproved(wt, async () => false),
+        "Write",
+        write,
+        wt,
+      ),
+    ).toEqual({
+      deny: true,
+      reason: unapproved,
+    });
+    expect(
+      await checkTool(
+        withApproved(wt, async () => true),
+        "Write",
+        write,
+        wt,
+      ),
+    ).toEqual({ deny: false });
+  });
+
+  test("承認の状態を引くところで投げたら拒否", async () => {
+    const wt = tempDir();
+    const s = withApproved(wt, async () => {
+      throw new Error("boom");
+    });
+    expect(await checkTool(s, "Write", { file_path: path.join(wt, "a.txt") }, wt)).toEqual({
+      deny: true,
+      reason: failed,
+    });
+  });
+
+  test("承認の状態は呼ばれるたびに引く", async () => {
+    const wt = tempDir();
+    let calls = 0;
+    const s = withApproved(wt, async () => {
+      calls++;
+      return calls >= 2;
+    });
+    const write = { file_path: path.join(wt, "a.txt") };
+    expect(await checkTool(s, "Write", write, wt)).toEqual({ deny: true, reason: unapproved });
+    expect(await checkTool(s, "Write", write, wt)).toEqual({ deny: false });
+    expect(calls).toBe(2);
+  });
+
+  test("承認待ちでも Agent の呼び出しは今どおり判定する", async () => {
+    const wt = tempDir();
+    const s = withApproved(wt, async () => false);
+    expect(await checkTool(s, "Agent", { description: "d", prompt: "p" }, wt)).toEqual({ deny: false });
+    expect(await checkTool(s, "Agent", { description: "d", prompt: "p", isolation: "worktree" }, wt)).toEqual({
+      deny: true,
+      reason: "tsumugi: ブランチの切り替えと git worktree は使えません。今のブランチのまま作業してください。",
+    });
+  });
+});

@@ -158,7 +158,16 @@ async function main(): Promise<void> {
     // tsumugi の道具の許可(mcp__tsumugi__*)は、道具を渡すとアダプターが足す
     allowedTools: [],
     disallowedTools: [],
-    guard: { ok: true, value: { kind: "agent", worktree: fspath.newAbs(wt), taskDir: fspath.newAbs(taskDir) } },
+    // 煙の試験は spec の承認を待たない
+    guard: {
+      ok: true,
+      value: {
+        kind: "agent",
+        worktree: fspath.newAbs(wt),
+        taskDir: fspath.newAbs(taskDir),
+        approved: async () => true,
+      },
+    },
     tools: wsTools(agent.roleAgent, agentID, handlers),
   });
   // リードの指定は main/spec.ts に合わせる(許可のモードと一覧は空、ガードはリードの範囲)。

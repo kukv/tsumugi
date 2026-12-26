@@ -81,12 +81,13 @@ export async function newDetachedWorktree(): Promise<fspath.Abs> {
   return wt;
 }
 
-// worktree と taskDir の範囲を作る。空はゼロ値。
+// worktree と taskDir の範囲を作る。空はゼロ値。spec は承認済みとする。
 export function scope(worktree: string, taskDir = ""): AgentGuard {
   return {
     kind: "agent",
     worktree: worktree === "" ? fspath.zeroAbs : fspath.newAbs(worktree),
     taskDir: taskDir === "" ? fspath.zeroAbs : fspath.newAbs(taskDir),
+    approved: async () => true,
   };
 }
 

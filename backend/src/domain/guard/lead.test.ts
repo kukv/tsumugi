@@ -5,7 +5,7 @@ const identity = (p: string) => p;
 
 // 書かなかったフィールドをゼロ値で埋める
 function request(r: Partial<guard.Request>): guard.Request {
-  return { tool: "", path: "", command: "", cwd: "", detached: false, ...r };
+  return { tool: "", path: "", command: "", cwd: "", detached: false, unapproved: false, ...r };
 }
 
 const editTools = ["Edit", "Write", "MultiEdit", "NotebookEdit"];
