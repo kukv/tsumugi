@@ -21,8 +21,8 @@
 | `build` | アプリをビルドする(出力先は `backend/build/`)。配る dmg と zip は、タグの push で `.github/workflows/release.yml` が作る |
 | `test` | バックエンドのテスト(`backend/` で `hutch test`) |
 | `typecheck` | バックエンドの型検査 |
-| `web-test` | 画面のテスト(`frontend/` で `npm test`) |
-| `web-lint` | 画面の ESLint(`frontend/` で `npm run lint`) |
+| `web-test` | 画面のテスト(`frontend/` で `bun run test`) |
+| `web-lint` | 画面の ESLint(`frontend/` で `bun run lint`) |
 | `storybook` | Storybook を起動する |
 
 ## rules の書き方

@@ -1,5 +1,7 @@
 [tools]
 node = "26.15.1"
+# 依存の管理(ルートの workspaces と bun.lock)。Hutch が同梱する Bun と同じ版にする
+bun = "1.4.4"
 
 # Electrobun のビルドの道具。install.sh は ~/.zshrc を書き換えるので、mise で入れる。
 # 上げるときは https://hutch.blackboard.sh/hutch/releases/<version>/manifest.json から OS ごとの URL と sha256 を写す(Renovate では上がらない)
@@ -19,12 +21,12 @@ windows-x64 = { url = "https://hutch.blackboard.sh/hutch/builds/647ba2d311c28b5d
 [tasks.dev]
 description = "アプリを開発モードで起動する(画面を Electrobun 向けにビルドしてから)"
 # 画面のビルドは Electrobun の devkit(backend/.hutch/devkit)を使うので、先に用意する
-run = ["cd backend && hutch install && hutch electrobun prepare", "cd frontend && npm run build", "cd backend && hutch run dev"]
+run = ["cd backend && hutch install && hutch electrobun prepare", "cd frontend && bun run build", "cd backend && hutch run dev"]
 
 [tasks.build]
 description = "アプリをビルドする(出力先は backend/build/)"
 # 画面のビルドは Electrobun の devkit(backend/.hutch/devkit)を使うので、先に用意する
-run = ["cd backend && hutch install && hutch electrobun prepare", "cd frontend && npm run build", "cd backend && hutch run build"]
+run = ["cd backend && hutch install && hutch electrobun prepare", "cd frontend && bun run build", "cd backend && hutch run build"]
 
 [tasks.test]
 description = "バックエンドのテストを流す"
@@ -36,12 +38,12 @@ run = "cd backend && hutch install && hutch electrobun prepare && hutch run type
 
 [tasks.web-test]
 description = "画面のテストを流す"
-run = "cd frontend && npm test"
+run = "cd frontend && bun run test"
 
 [tasks.web-lint]
 description = "画面の ESLint を流す"
-run = "cd frontend && npm run lint"
+run = "cd frontend && bun run lint"
 
 [tasks.storybook]
 description = "Storybook を起動する"
-run = "cd frontend && npm run storybook"
+run = "cd frontend && bun run storybook"

@@ -32,24 +32,27 @@ jobs:
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
           node-version: "26.15.1"
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
+          package-manager-cache: false
+
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          install_args: bun
 
       - name: Install
-        run: npm ci
+        run: bun install --frozen-lockfile
 
       - name: Lint
-        run: npm run lint
+        run: bun run lint
 
       - name: Test
-        run: npm test
+        run: bun run test
 
-      # npm run build は Hutch の devkit を読むので、Hutch の無い ubuntu では型の検査だけにする
+      # bun run build は Hutch の devkit を読むので、Hutch の無い ubuntu では型の検査だけにする
       - name: Typecheck
-        run: npx tsc
+        run: bunx tsc
 
       - name: Build Storybook
-        run: npm run build-storybook
+        run: bun run build-storybook
 
   ts:
     # TS 版(backend/)の型検査とテストとビルド。配る OS の両方で流す。
@@ -61,7 +64,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     env:
-      # mise run は mise.toml の道具をすべて入れようとする。ここで使うのは hutch だけ
+      # mise run は mise.toml の道具をすべて入れようとする。ここで使うのは bun と hutch だけ
       MISE_TASK_RUN_AUTO_INSTALL: "false"
     steps:
       # CRLF で checkout させない
@@ -77,18 +80,14 @@ jobs:
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
           node-version: "26.15.1"
-          cache: npm
-          cache-dependency-path: |
-            frontend/package-lock.json
-            backend/package-lock.json
+          package-manager-cache: false
 
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
-          install_args: http:hutch
+          install_args: bun http:hutch
 
       - name: Install
-        working-directory: frontend
-        run: npm ci
+        run: bun install --frozen-lockfile
 
       - name: Type check
         run: mise run typecheck
@@ -170,5 +169,5 @@ jobs:
           retention-days: 7
 
       # hutch install がロックファイルを書き換えたら、コミットした版とずれている
-      - name: Lockfiles are unchanged
-        run: git diff --exit-code -- backend/package-lock.json frontend/package-lock.json
+      - name: Lockfile is unchanged
+        run: git diff --exit-code -- bun.lock

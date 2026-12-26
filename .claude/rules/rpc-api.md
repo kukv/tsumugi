@@ -45,7 +45,7 @@ paths:
 
 ## How to apply
 
-- [ ] 契約を変えるとき、`rpc/views.ts` → `main/views.ts` の変換 → 画面、の順に直し、`mise run typecheck` と `cd frontend && npx tsc` を流したか
+- [ ] 契約を変えるとき、`rpc/views.ts` → `main/views.ts` の変換 → 画面、の順に直し、`mise run typecheck` と `cd frontend && bunx tsc` を流したか
 - [ ] 画面の側に契約の型を写していないか
 - [ ] Service のメソッドで、状態の文言や許可確認の状態を決めていないか
 - [ ] domain の型(`task.Task` など)をそのまま返していないか。一覧を `undefined` で返していないか

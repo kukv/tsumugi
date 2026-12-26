@@ -29,7 +29,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  # mise run は mise.toml の道具をすべて入れようとする。ここで使うのは hutch だけ
+  # mise run は mise.toml の道具をすべて入れようとする。ここで使うのは bun と hutch だけ
   MISE_TASK_RUN_AUTO_INSTALL: "false"
 
 jobs:
@@ -52,7 +52,7 @@ jobs:
 
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
-          install_args: http:hutch
+          install_args: bun http:hutch
           cache: false
 
       - name: Set version
@@ -61,12 +61,11 @@ jobs:
         run: |
           set -euo pipefail
           version="${TAG#v}"
-          (cd backend && npm pkg set "version=${version}")
+          (cd backend && bun pm pkg set "version=${version}")
           echo "VERSION=${version}" >> "$GITHUB_ENV"
 
       - name: Install
-        working-directory: frontend
-        run: npm ci
+        run: bun install --frozen-lockfile
 
       - name: Build
         run: mise run build
@@ -118,7 +117,7 @@ jobs:
 
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
-          install_args: http:hutch
+          install_args: bun http:hutch
           cache: false
 
       - name: Set version
@@ -128,14 +127,13 @@ jobs:
         run: |
           $version = $env:TAG -replace '^v', ''
           Push-Location backend
-          npm pkg set "version=$version"
+          bun pm pkg set "version=$version"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Pop-Location
           Add-Content -Path $env:GITHUB_ENV -Value "VERSION=$version"
 
       - name: Install
-        working-directory: frontend
-        run: npm ci
+        run: bun install --frozen-lockfile
 
       - name: Build
         run: mise run build
