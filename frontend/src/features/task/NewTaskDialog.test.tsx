@@ -46,7 +46,9 @@ const search = (dialog: HTMLElement) => within(dialog).getByRole("textbox", { na
 
 // 選んだリポジトリの一覧の、そのリポの行
 function selectedRow(dialog: HTMLElement, repo: RepoOptionView) {
-  return within(within(dialog).getByRole("list", { name: "選んだリポジトリ" })).getByRole("group", { name: repo.label });
+  return within(within(dialog).getByRole("list", { name: "選んだリポジトリ" })).getByRole("group", {
+    name: repo.label,
+  });
 }
 
 function needBase(repo: RepoOptionView, candidates: string[] = []) {
@@ -197,7 +199,11 @@ test("取得できなかったリポを外して作り直す", async () => {
   await user.click(within(dialog).getByRole("button", { name: "作る" }));
 
   const alert = await within(dialog).findByRole("alert");
-  expect(within(alert).getAllByRole("listitem").map((li) => li.textContent)).toEqual([`${cluster.label}（exit status 128）`]);
+  expect(
+    within(alert)
+      .getAllByRole("listitem")
+      .map((li) => li.textContent),
+  ).toEqual([`${cluster.label}（exit status 128）`]);
   await user.click(within(alert).getByRole("button", { name: "外して作る" }));
 
   // 押したボタンは消えるので、作り直しを待つ間は探す欄にフォーカスを置く(「作る」は作っている間は押せず、フォーカスを持てない)
@@ -214,14 +220,12 @@ test("取得できなかったリポを外して作り直す", async () => {
 });
 
 test("全部のリポを取得できなかったときは、外して作るを出さない", async () => {
-  const createTask = vi
-    .fn<CreateTask>()
-    .mockRejectedValue(
-      new ApiError("fetch_failed", "次のリポジトリを取得できませんでした", {
-        repos: [warden.path, cluster.path],
-        reasons: ["exit status 128", "fatal: a, b"],
-      }),
-    );
+  const createTask = vi.fn<CreateTask>().mockRejectedValue(
+    new ApiError("fetch_failed", "次のリポジトリを取得できませんでした", {
+      repos: [warden.path, cluster.path],
+      reasons: ["exit status 128", "fatal: a, b"],
+    }),
+  );
   const { user, dialog } = await openDialog(createTask);
 
   await pick(user, dialog, warden);
@@ -231,10 +235,11 @@ test("全部のリポを取得できなかったときは、外して作るを�
   const alert = await within(dialog).findByRole("alert");
   expect(alert.textContent).toContain("取得できなかったリポジトリがあります");
   // リポごとに 1 行。理由は reasons から(文を読み解かない)
-  expect(within(alert).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
-    `${warden.label}（exit status 128）`,
-    `${cluster.label}（fatal: a, b）`,
-  ]);
+  expect(
+    within(alert)
+      .getAllByRole("listitem")
+      .map((li) => li.textContent),
+  ).toEqual([`${warden.label}（exit status 128）`, `${cluster.label}（fatal: a, b）`]);
   expect(within(alert).queryByRole("button")).toBeNull();
 });
 
@@ -329,11 +334,12 @@ test("作っている間はリポジトリを選び直せない", async () => {
 });
 
 test("取得できなかったあとにタスク名を消したら、外して作るを押せない", async () => {
-  const createTask = vi
-    .fn<CreateTask>()
-    .mockRejectedValueOnce(
-      new ApiError("fetch_failed", "次のリポジトリを取得できませんでした", { repos: [cluster.path], reasons: ["timeout"] }),
-    );
+  const createTask = vi.fn<CreateTask>().mockRejectedValueOnce(
+    new ApiError("fetch_failed", "次のリポジトリを取得できませんでした", {
+      repos: [cluster.path],
+      reasons: ["timeout"],
+    }),
+  );
   const { user, dialog } = await openDialog(createTask);
 
   await pick(user, dialog, warden);

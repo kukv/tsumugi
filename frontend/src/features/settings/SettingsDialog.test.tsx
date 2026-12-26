@@ -28,7 +28,10 @@ test("置き場所を外して保存できる", async () => {
   await user.click(within(dialog).getByRole("button", { name: "保存" }));
 
   await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
-  expect(saveLocations).toHaveBeenCalledWith({ repoRoots: ["/Users/me/ghq"], workspaceRoot: "/Users/me/dev/workspaces" });
+  expect(saveLocations).toHaveBeenCalledWith({
+    repoRoots: ["/Users/me/ghq"],
+    workspaceRoot: "/Users/me/dev/workspaces",
+  });
 });
 
 test("置き場所を全部外すと保存できない", async () => {
@@ -74,7 +77,8 @@ test("置き場所の保存のあとの取り込みに失敗しても、設定�
 test("設定のダイアログでは、ワークスペースの置き場所が無ければ保存するときに作ると出す", async () => {
   renderWithApi(<SettingsDialog open onOpenChange={() => {}} />, {
     api: fakeApi({
-      checkLocation: async (path) => (path === "/Users/me/dev/workspaces" ? { exists: false, repos: 0 } : { exists: true, repos: 2 }),
+      checkLocation: async (path) =>
+        path === "/Users/me/dev/workspaces" ? { exists: false, repos: 0 } : { exists: true, repos: 2 },
     }),
   });
 

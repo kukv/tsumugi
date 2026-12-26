@@ -34,9 +34,7 @@ function SettingsContent({ onOpenChange }: { onOpenChange: (open: boolean) => vo
       api.saveLocations({ repoRoots: next.repoRoots, workspaceRoot: next.workspaceRoot.trim() }),
     // 置き場所が変わると、リポジトリの一覧と、取り込んだワークスペースが変わる。取り込みに失敗しても保存は済んでいるので、成否によらず取り直す
     onSettled: () =>
-      Promise.all(
-        [["settings"], ["tree"], ["repos"]].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
-      ),
+      Promise.all([["settings"], ["tree"], ["repos"]].map((queryKey) => queryClient.invalidateQueries({ queryKey }))),
   });
   const pending = saveLocations.isPending;
   const submit = async () => {

@@ -7,13 +7,20 @@ type Requests = TsumugiRPC["bun"]["requests"];
 type Success<M extends keyof Requests> = Extract<Requests[M]["response"], { ok: true }>;
 
 // bun へ 1 つ要求を送り、結果を待つ。params は引数を名前でまとめたもので、引数が無ければ undefined
-export type Request = <M extends keyof Requests>(method: M, params: Requests[M]["params"]) => Promise<Requests[M]["response"]>;
+export type Request = <M extends keyof Requests>(
+  method: M,
+  params: Requests[M]["params"],
+) => Promise<Requests[M]["response"]>;
 
 // 要求の上限。Electrobun の既定は 1 秒で、ブランチの取得や push、フォルダ選びが切れるので外す。
 // bun の側(backend/src/rpc/schema.ts)と同じ値だが、画面は backend の値を読まないので、ここにも持つ
 export const maxRequestTime = Infinity;
 
-async function call<M extends keyof Requests>(request: Request, method: M, params: Requests[M]["params"]): Promise<Success<M>["value"]> {
+async function call<M extends keyof Requests>(
+  request: Request,
+  method: M,
+  params: Requests[M]["params"],
+): Promise<Success<M>["value"]> {
   let result: Requests[M]["response"];
   try {
     result = await request(method, params);

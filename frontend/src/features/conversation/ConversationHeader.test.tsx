@@ -19,7 +19,9 @@ const actions = { composerRef: { current: null }, onRename: () => {}, onAddAgent
 
 test("タスクの表示名と会話の相手を出し、名前に触れると作ったときのタスク名が分かる", () => {
   const header = (task: TaskView, agent: AgentView) =>
-    renderWithApi(<ConversationHeader task={task} agent={agent} renaming={false} onRenameEnd={() => {}} {...actions} />);
+    renderWithApi(
+      <ConversationHeader task={task} agent={agent} renaming={false} onRenameEnd={() => {}} {...actions} />,
+    );
 
   header(sampleTeamTask, sampleOrchestrator);
   expect(screen.getByRole("heading", { name: "コールバックを揃える" }).title).toBe("unify-callback");
@@ -64,7 +66,13 @@ function rename(overrides: Partial<Api> = {}) {
     };
     return (
       <>
-        <ConversationHeader task={sampleTeamTask} agent={sampleOrchestrator} renaming={renaming} onRenameEnd={end} {...actions} />
+        <ConversationHeader
+          task={sampleTeamTask}
+          agent={sampleOrchestrator}
+          renaming={renaming}
+          onRenameEnd={end}
+          {...actions}
+        />
         <button>外</button>
         <NoticeHost />
       </>
@@ -187,7 +195,9 @@ test("失敗したら元の名前に戻り、通知に理由を出す", async ()
 test("名前を変えたら、ツリーを取り直した名前が出る", async () => {
   const user = userEvent.setup();
   let title = sampleTask.title;
-  const tree = async () => [{ name: "home-lab", dir: "/Users/me/dev/workspaces/home-lab", repos: [], tasks: [{ ...sampleTask, title }] }];
+  const tree = async () => [
+    { name: "home-lab", dir: "/Users/me/dev/workspaces/home-lab", repos: [], tasks: [{ ...sampleTask, title }] },
+  ];
   const renameTask = async (_: string, next: string) => void (title = next);
   function FromTree() {
     const [renaming, setRenaming] = useState(true);

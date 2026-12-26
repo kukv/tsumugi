@@ -43,7 +43,10 @@ export const 回答した: Story = {
     item: {
       ...item,
       permission: "allow",
-      questions: [{ ...item.questions[0], answer: "push だけ" }, { ...multi, answer: "変更の要約, 確かめ方" }],
+      questions: [
+        { ...item.questions[0], answer: "push だけ" },
+        { ...multi, answer: "変更の要約, 確かめ方" },
+      ],
     },
   },
   decorators: [withApi()],

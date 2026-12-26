@@ -62,7 +62,7 @@ paths:
 
 ### push の前に
 
-- `mise run test`・`typecheck`・`web-lint`・`web-test` と `cd frontend && bunx tsc`(`rpc/` とのずれも見つかる)。
+- `mise run test`・`typecheck`・`web-lint`・`web-test` と `cd frontend && bun run format:check`・`bunx tsc`(`rpc/` とのずれも見つかる)。
 
 ## Why
 

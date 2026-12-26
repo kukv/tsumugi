@@ -48,10 +48,7 @@ function NewTaskContent({ onOpenChange, onCreated, workspace: initialWorkspace }
   const locked = create.isPending;
 
   const canCreate = (repos: string[]) =>
-    name.trim() !== "" &&
-    repos.length > 0 &&
-    selection.basesReady(repos) &&
-    !create.isPending;
+    name.trim() !== "" && repos.length > 0 && selection.basesReady(repos) && !create.isPending;
   const submit = (repos: string[]) => {
     if (!canCreate(repos)) return;
     create.mutate(

@@ -7,7 +7,8 @@ import { renderWithApi } from "../../testing/render";
 import { PlanUsage } from "./PlanUsage";
 
 // 時刻は手元の時刻で組む(どのタイムゾーンでも同じ表示になる)
-const at = (month: number, day: number, hour: number, minute = 0) => new Date(2026, month - 1, day, hour, minute).toISOString();
+const at = (month: number, day: number, hour: number, minute = 0) =>
+  new Date(2026, month - 1, day, hour, minute).toISOString();
 
 const usage: PlanUsageView = {
   known: true,

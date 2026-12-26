@@ -110,7 +110,8 @@ function PromoteContent({ task, onOpenChange, onPromoted }: Props & { task: Task
         }}
       >
         <p className="m-0">
-          オーケストレーターを付けます。{agent?.name} はそのまま、オーケストレーターの配下に入ります。オーケストレーターを付けたタスクは、ソロに戻せません。
+          オーケストレーターを付けます。{agent?.name}{" "}
+          はそのまま、オーケストレーターの配下に入ります。オーケストレーターを付けたタスクは、ソロに戻せません。
         </p>
         <div className="flex flex-col gap-1.5">
           <RepoPicker

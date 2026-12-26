@@ -135,6 +135,11 @@ test("ワークスペースが無いか、まだ読めていないときは、�
 
 test("プランの使用率を出す", async () => {
   const window = { known: true, percent: 42, resetsAt: "" };
-  renderSidebar({}, fakeApi({ planUsage: async () => ({ known: true, fiveHour: window, weekly: window, takenAt: new Date().toISOString() }) }));
+  renderSidebar(
+    {},
+    fakeApi({
+      planUsage: async () => ({ known: true, fiveHour: window, weekly: window, takenAt: new Date().toISOString() }),
+    }),
+  );
   expect(await screen.findByRole("list", { name: "プランの使用率" })).toBeTruthy();
 });

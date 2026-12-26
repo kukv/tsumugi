@@ -4,7 +4,6 @@ import { type ComponentProps, useRef, useState } from "react";
 import { expect, test, vi } from "vitest";
 import { fakeApi } from "../../testing/fakeApi";
 import { renderWithApi } from "../../testing/render";
-import { stubScroll } from "../../testing/stubScroll";
 import {
   sampleAgent,
   sampleOrchestrator,
@@ -14,6 +13,7 @@ import {
   sampleNoticeTimeline,
   sampleRestartedTimeline,
 } from "../../testing/samples";
+import { stubScroll } from "../../testing/stubScroll";
 import { ConversationPane } from "./ConversationPane";
 import { createDrafts } from "./drafts";
 
@@ -208,7 +208,11 @@ test("ws_msg で送れなかった文は、吹き出しの下に送れなかっ�
 
   const [failed] = await screen.findAllByRole("article", { name: "aurora → warden-tf" });
   expect(failed.textContent).toContain("そちらも /auth/callback に合わせてください");
-  expect(within(failed).getByText("送れませんでした: 入力が正しくありません: エージェントが送れる宛先は orchestrator だけです")).toBeTruthy();
+  expect(
+    within(failed).getByText(
+      "送れませんでした: 入力が正しくありません: エージェントが送れる宛先は orchestrator だけです",
+    ),
+  ).toBeTruthy();
   // 送れた報告には出さない
   const [sent] = screen.getAllByRole("article", { name: "aurora → オーケストレーター" });
   expect(within(sent).queryByText(/送れませんでした/)).toBeNull();
@@ -231,7 +235,9 @@ test("オーケストレーターの会話は、あなたとオーケストレ�
   await user.click(screen.getByRole("button", { name: /作業 4 件/ }));
   const report = screen.getByRole("button", { name: /^aurora 【やったこと】/ });
   await user.click(report);
-  expect(report.nextElementSibling?.textContent).toBe("【やったこと】ingress を直しました。\nkustomize build も通っています。");
+  expect(report.nextElementSibling?.textContent).toBe(
+    "【やったこと】ingress を直しました。\nkustomize build も通っています。",
+  );
   // ws の道具は CLI の名前でなく、利用者向けの名前で出す
   expect(screen.queryByText(/mcp__/)).toBeNull();
 });

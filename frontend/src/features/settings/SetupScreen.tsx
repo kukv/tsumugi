@@ -19,9 +19,7 @@ export function SetupScreen({ initial }: { initial: SettingsView }) {
     mutationFn: () => api.saveLocations({ repoRoots: value.repoRoots, workspaceRoot: value.workspaceRoot.trim() }),
     // 取り込みに失敗しても保存はされている。理由を出し、もう一度押せば取り込み直す
     onSuccess: () =>
-      Promise.all(
-        [["settings"], ["tree"], ["repos"]].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
-      ),
+      Promise.all([["settings"], ["tree"], ["repos"]].map((queryKey) => queryClient.invalidateQueries({ queryKey }))),
   });
   const change = (next: Locations) => {
     setValue(next);

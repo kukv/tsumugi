@@ -23,8 +23,10 @@ type Story = StoryObj<typeof SidePanel>;
 
 // オーケストレーターは 42%、aurora は枠を超えて 112%、warden-tf はまだ取れていない
 const contextUsage = async (agentId: string): Promise<ContextUsageView> => {
-  if (agentId === sampleOrchestrator.id) return { known: true, percent: 42, tokens: 84_000, maxTokens: 200_000, high: false };
-  if (agentId === sampleTeamAgent.id) return { known: true, percent: 112, tokens: 224_000, maxTokens: 200_000, high: true };
+  if (agentId === sampleOrchestrator.id)
+    return { known: true, percent: 42, tokens: 84_000, maxTokens: 200_000, high: false };
+  if (agentId === sampleTeamAgent.id)
+    return { known: true, percent: 112, tokens: 224_000, maxTokens: 200_000, high: true };
   return { known: false, percent: 0, tokens: 0, maxTokens: 0, high: false };
 };
 

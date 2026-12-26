@@ -17,7 +17,10 @@ afterEach(() => {
 });
 
 test("オフラインでも調べて失敗の理由を出し、つながったらすぐ取り直す", async () => {
-  const queryFn = vi.fn<() => Promise<string>>().mockRejectedValueOnce(new Error("つながりません")).mockResolvedValue("PR");
+  const queryFn = vi
+    .fn<() => Promise<string>>()
+    .mockRejectedValueOnce(new Error("つながりません"))
+    .mockResolvedValue("PR");
   const observer = new QueryObserver(client, { queryKey: ["pull-request"], queryFn });
   const unsubscribe = observer.subscribe(() => {});
 

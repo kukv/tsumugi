@@ -62,7 +62,10 @@ export function SlashSuggestions({ id, commands, selected, onPick }: Props) {
               /{command.name}
             </span>
             {/* surface-3 に重ねた行の上では ink-sub が 4.5:1 を割るので、選んでいる行と触れている行は ink にする */}
-            <span id={`${rowId}-description`} className={cx("flex min-w-0 gap-2", active ? "text-ink" : "text-ink-sub group-hover:text-ink")}>
+            <span
+              id={`${rowId}-description`}
+              className={cx("flex min-w-0 gap-2", active ? "text-ink" : "text-ink-sub group-hover:text-ink")}
+            >
               {command.argumentHint !== "" && <span className="shrink-0">{command.argumentHint}</span>}
               <span className="min-w-0 truncate">{firstLine(command.description)}</span>
             </span>

@@ -38,7 +38,11 @@ describe("workspaceWaiting", () => {
 describe("waitingMembers", () => {
   it("全ワークスペースの返事待ちを、オーケストレーターも含めてツリーの順に並べる", () => {
     const orchestrator = { ...sampleOrchestrator, status: "waiting" };
-    const team: TaskView = { ...sampleTeamTask, workspace: "task-mgmt", agents: [orchestrator, ...sampleTeamTask.agents.slice(1)] };
+    const team: TaskView = {
+      ...sampleTeamTask,
+      workspace: "task-mgmt",
+      agents: [orchestrator, ...sampleTeamTask.agents.slice(1)],
+    };
     const tree = [sampleTree[0], { ...sampleTree[1], tasks: [team] }];
     expect(waitingMembers(tree)).toEqual([
       { task: sampleTask, agent: sampleTask.agents[0] },

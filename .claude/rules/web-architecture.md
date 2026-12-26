@@ -14,7 +14,7 @@ paths:
 - `api/`: バックエンドのクライアント(`Api`・`ApiError`・画面向けの型)。
 - `ui/`・`theme/`: 部品とトークン([web-ui](web-ui.md))。`testing/`: テストと Story の偽物。
 - 契約の型は `backend/src/rpc/` から `import type` でだけ読み、`api/client.ts` が出し直す。画面と hook は `api/client` から読む。`Api` は届いた `null` を `[]` にそろえ、画面は `null` を扱わない。
-- `electrobun/view` を読むのは `main.tsx` だけ(ESLint が確かめる)。
+- `electrobun/view` を読むのは `main.tsx` だけ(Oxlint が確かめる)。
 - 画面の好み(最後に見ていたもの、lastSeen)は `localStorage` に置く。バックエンドにも TanStack Query にも置かない。ルーターは使わない。
 
 ### バックエンドの状態は TanStack Query

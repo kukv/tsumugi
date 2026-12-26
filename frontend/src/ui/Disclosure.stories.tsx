@@ -12,7 +12,9 @@ export const Default: StoryObj<typeof Disclosure> = {
         summary={
           <>
             <span className="shrink-0">作業 3 件</span>
-            <span className="min-w-0 truncate text-idle">Bash rg redirect_uris ・ Edit main.tf ・ Bash terraform plan</span>
+            <span className="min-w-0 truncate text-idle">
+              Bash rg redirect_uris ・ Edit main.tf ・ Bash terraform plan
+            </span>
           </>
         }
       >
@@ -31,7 +33,9 @@ export const Quiet: StoryObj<typeof Disclosure> = {
         summary={
           <>
             <span className="shrink-0">作業 3 件</span>
-            <span className="min-w-0 truncate text-idle">Bash rg redirect_uris ・ Edit main.tf ・ Bash terraform plan</span>
+            <span className="min-w-0 truncate text-idle">
+              Bash rg redirect_uris ・ Edit main.tf ・ Bash terraform plan
+            </span>
           </>
         }
       >

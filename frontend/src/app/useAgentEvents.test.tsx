@@ -50,7 +50,10 @@ function setup() {
   const { events, emit } = fakeEvents();
   const subscribe = vi.fn(events);
   const onOpen = vi.fn<OnOpen>();
-  renderWithApi(<Probe onOpen={onOpen} />, { api: fakeApi({ timeline, tree, changes, pullRequest, planUsage, contextUsage }), events: subscribe });
+  renderWithApi(<Probe onOpen={onOpen} />, {
+    api: fakeApi({ timeline, tree, changes, pullRequest, planUsage, contextUsage }),
+    events: subscribe,
+  });
   const calls = (agentId: string) => timeline.mock.calls.filter(([id]) => id === agentId).length;
   const contextCalls = (agentId: string) => contextUsage.mock.calls.filter(([id]) => id === agentId).length;
   return { tree, emit, calls, changes, pullRequest, planUsage, contextCalls, subscribe, onOpen };

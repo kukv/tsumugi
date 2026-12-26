@@ -5,7 +5,10 @@ import type { TsumugiRPC } from "../../../backend/src/rpc/schema";
 export type Messages = TsumugiRPC["webview"]["messages"];
 
 // name のメッセージを受け始め、やめる関数を返す
-export type SubscribeMessages = <K extends keyof Messages>(name: K, listener: (payload: Messages[K]) => void) => () => void;
+export type SubscribeMessages = <K extends keyof Messages>(
+  name: K,
+  listener: (payload: Messages[K]) => void,
+) => () => void;
 
 export function createMessageHub(): {
   messages: { [K in keyof Messages]: (payload: Messages[K]) => void };

@@ -49,7 +49,9 @@ const components: Components = {
   a: ({ href, children }) => <WebLink href={href}>{children}</WebLink>,
   img: ({ src, alt }) => <ImageLink src={typeof src === "string" ? src : undefined} alt={alt} />,
   // チェックリストの印は読み取りだけ。名前が無いと読み上げで何の印か分からないので付ける
-  input: ({ checked, type }) => <input type={type} checked={checked} disabled aria-label={checked ? "済み" : "未完了"} />,
+  input: ({ checked, type }) => (
+    <input type={type} checked={checked} disabled aria-label={checked ? "済み" : "未完了"} />
+  ),
 };
 
 export function Markdown({ source, className }: { source: string; className?: string }) {

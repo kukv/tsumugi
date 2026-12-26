@@ -26,8 +26,7 @@ const timelines: Record<string, ItemView[]> = {
 export const pending = (): Promise<never> => new Promise<never>(() => {});
 
 /** 予期しないエラーで失敗する。読み込み失敗の Story 用。 */
-export const failing = (): Promise<never> =>
-  Promise.reject(new ApiError("internal", "予期しないエラーが起きました"));
+export const failing = (): Promise<never> => Promise.reject(new ApiError("internal", "予期しないエラーが起きました"));
 
 /**
  * 偽の Api。既定はサンプルデータを返し、更新は何もせずに成功する。

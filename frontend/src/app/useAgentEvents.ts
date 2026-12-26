@@ -13,7 +13,11 @@ function keysFor(e: Exclude<AgentEvent, { type: "open" }>): string[][] {
     case "event":
       // 差分と PR はターンの中で変わるので、行ごとではなくターンの終わりに取り直す
       return e.kind === "turn_end"
-        ? [["timeline", e.agentId], ["changes", e.agentId], ["pull-request", e.agentId]]
+        ? [
+            ["timeline", e.agentId],
+            ["changes", e.agentId],
+            ["pull-request", e.agentId],
+          ]
         : [["timeline", e.agentId]];
     case "status":
       // プランの使用率はターンで増えるので、どれかのエージェントのターンが終わったら取り直す。

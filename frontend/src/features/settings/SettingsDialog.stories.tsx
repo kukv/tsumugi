@@ -26,7 +26,8 @@ export const 読み込み失敗: Story = { decorators: [withApi({ settings: fail
 export const 保存できない: Story = {
   decorators: [
     withApi({
-      saveLocations: () => Promise.reject(new ApiError("validation", "入力が正しくありません: 置き場所を指定してください")),
+      saveLocations: () =>
+        Promise.reject(new ApiError("validation", "入力が正しくありません: 置き場所を指定してください")),
     }),
   ],
 };

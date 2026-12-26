@@ -6,8 +6,7 @@ import type * as client from "./client";
 // 交差型や Omit を 1 つのオブジェクトの型に開く(開かないと、同じ形でも別の型と判定される)
 type Flat<T> = T extends object ? { [K in keyof T]: Flat<T[K]> } : T;
 // 両向きに等しいか。省略の印や余分な項目の違いも拾う
-type Equal<A, B> =
-  (<G>() => G extends Flat<A> ? 1 : 2) extends <G>() => G extends Flat<B> ? 1 : 2 ? true : false;
+type Equal<A, B> = (<G>() => G extends Flat<A> ? 1 : 2) extends <G>() => G extends Flat<B> ? 1 : 2 ? true : false;
 type Assert<T extends true> = T;
 
 type Requests = TsumugiRPC["bun"]["requests"];

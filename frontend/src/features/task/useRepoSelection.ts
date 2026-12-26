@@ -17,8 +17,7 @@ export function useRepoSelection(onChange: () => void) {
   // 選んでいなければ後ろに足し、選んでいれば外す
   const toggle = (repo: string) =>
     select(selected.includes(repo) ? selected.filter((r) => r !== repo) : [...selected, repo]);
-  const chooseBase = (repo: string, base: string) =>
-    setBases((prev) => ({ ...prev, [repo]: { ...prev[repo], base } }));
+  const chooseBase = (repo: string, base: string) => setBases((prev) => ({ ...prev, [repo]: { ...prev[repo], base } }));
   // need_base で聞かれたリポの候補を入れる。すでに選んだブランチは残す
   const askBase = (repo: string, candidates: string[]) =>
     setBases((prev) => ({ ...prev, [repo]: { candidates, base: prev[repo]?.base ?? "" } }));

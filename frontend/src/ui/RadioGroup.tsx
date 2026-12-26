@@ -39,18 +39,18 @@ export function RadioGroup({ label, options, value, onValueChange, disabled }: P
                 id={itemId}
                 value={option.value}
                 aria-describedby={option.description ? descriptionId : undefined}
-                className="peer inline-flex size-4 shrink-0 items-center justify-center rounded-full border border-ink-sub bg-surface-2 data-[state=checked]:border-accent disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                className="peer inline-flex size-4 shrink-0 items-center justify-center rounded-full border border-ink-sub bg-surface-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:border-accent"
               >
                 <RadixRadioGroup.Indicator className="size-2 rounded-full bg-accent" />
               </RadixRadioGroup.Item>
               <label
                 htmlFor={itemId}
-                className="min-w-0 cursor-pointer break-all text-ui text-ink peer-disabled:cursor-not-allowed peer-disabled:text-ink-sub"
+                className="min-w-0 cursor-pointer text-ui break-all text-ink peer-disabled:cursor-not-allowed peer-disabled:text-ink-sub"
               >
                 {option.label}
               </label>
               {option.description && (
-                <span id={descriptionId} className="col-start-2 break-all text-xs text-ink-sub">
+                <span id={descriptionId} className="col-start-2 text-xs break-all text-ink-sub">
                   {option.description}
                 </span>
               )}

@@ -190,7 +190,10 @@ export function Shell() {
           sidebarShown ? (
             <button
               {...props}
-              className={cx("flex h-10 w-full items-center gap-2.5 rounded-control px-2 text-left hover:bg-hover", focusRing)}
+              className={cx(
+                "flex h-10 w-full items-center gap-2.5 rounded-control px-2 text-left hover:bg-hover",
+                focusRing,
+              )}
             >
               {badge}
               <span className="sr-only">ワークスペース</span>{" "}
@@ -286,7 +289,10 @@ export function Shell() {
           />
         </div>
         {/* 開いているときはサイドバーの右端、閉じているときは開閉のボタンの隣 */}
-        <div style={{ ...drag, left: sidebarShown ? 192 : lead + 32 }} className="absolute top-3.5 z-10 flex items-center gap-1">
+        <div
+          style={{ ...drag, left: sidebarShown ? 192 : lead + 32 }}
+          className="absolute top-3.5 z-10 flex items-center gap-1"
+        >
           <WaitingMenu
             workspaces={workspaces}
             trigger={<BarButton icon={Inbox} label="返事待ち" badge={waitingMembers(workspaces).length} />}

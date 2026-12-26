@@ -149,7 +149,7 @@ function Answers({ item }: { item: ItemView }) {
       {item.questions.map((q) => (
         <div key={q.text} className="flex flex-col gap-0.5">
           <dt className="text-xs text-ink-sub">{q.text}</dt>
-          <dd className="m-0 break-all text-ui text-ink">{q.answer}</dd>
+          <dd className="m-0 text-ui break-all text-ink">{q.answer}</dd>
         </div>
       ))}
     </dl>

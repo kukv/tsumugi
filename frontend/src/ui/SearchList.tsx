@@ -132,7 +132,7 @@ export function SearchList({
                     pick(option);
                   }}
                   className={cx(
-                    "flex min-h-8 w-full items-center gap-2 rounded-control px-2 py-1 text-left disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-ink",
+                    "flex min-h-8 w-full items-center gap-2 rounded-control px-2 py-1 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-ink disabled:cursor-not-allowed disabled:opacity-50",
                     option.problem ? "cursor-not-allowed" : "hover:bg-hover",
                   )}
                 >
@@ -157,10 +157,7 @@ export function SearchList({
             {error}
           </p>
         )}
-        <p
-          role="status"
-          className={visible ? "m-0 border-t border-line px-3 py-2 text-xs text-ink-sub" : "sr-only"}
-        >
+        <p role="status" className={visible ? "m-0 border-t border-line px-3 py-2 text-xs text-ink-sub" : "sr-only"}>
           {status}
         </p>
       </div>

@@ -42,7 +42,9 @@ export const 通常: Story = {
   decorators: [
     withApi({
       changes: async (id) =>
-        id === "long" ? { ...sampleChanges, files: 128, added: 12045, deleted: 9876 } : { ...sampleChanges, uncommitted: 2 },
+        id === "long"
+          ? { ...sampleChanges, files: 128, added: 12045, deleted: 9876 }
+          : { ...sampleChanges, uncommitted: 2 },
     }),
   ],
 };
@@ -57,17 +59,15 @@ export const 変更なし: Story = {
 // 3 体のうち、ブランチを切った 1 体だけを出す
 export const ブランチなし: Story = {
   args: {
-    agents: [
-      sampleTeamAgent,
-      { ...sampleAgent, branch: "" },
-      { ...sampleAgent, id: "app", name: "app", branch: "" },
-    ],
+    agents: [sampleTeamAgent, { ...sampleAgent, branch: "" }, { ...sampleAgent, id: "app", name: "app", branch: "" }],
   },
 };
 
 export const CI失敗: Story = {
   args: { agents: [sampleTeamAgent] },
-  decorators: [withApi({ pullRequest: async () => ({ ...samplePullRequest, review: "changes_requested", ci: "failure" }) })],
+  decorators: [
+    withApi({ pullRequest: async () => ({ ...samplePullRequest, review: "changes_requested", ci: "failure" }) }),
+  ],
 };
 
 // 終わった PR に CI は出さない

@@ -1,8 +1,8 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, test, vi } from "vitest";
-import App from "../../App";
 import { type Api, ApiError, type LocationsInput, type SettingsView } from "../../api/client";
+import App from "../../App";
 import { fakeApi } from "../../testing/fakeApi";
 import { renderWithApi } from "../../testing/render";
 import { sampleSettings, sampleTree, sampleUnreadySettings } from "../../testing/samples";
@@ -119,7 +119,9 @@ test("ワークスペースの置き場所の中にリポジトリがあれば�
   expect(await within(rootRow(setup, ghq)).findByText("4 個")).toBeTruthy();
   await user.click(setup.getByRole("button", { name: "ワークスペースの置き場所を選ぶ" }));
 
-  expect(await setup.findByText("この中にリポジトリがあります。ワークスペースは別のフォルダにしてください")).toBeTruthy();
+  expect(
+    await setup.findByText("この中にリポジトリがあります。ワークスペースは別のフォルダにしてください"),
+  ).toBeTruthy();
   expect(startButton(setup)).toHaveProperty("disabled", true);
 });
 

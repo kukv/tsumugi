@@ -43,7 +43,10 @@ export const 名前を変えている: Story = { args: { renaming: true } };
 // 名前と相手を、それぞれ途中で切る
 export const 長い名前: Story = {
   args: {
-    task: { ...sampleTeamTask, title: "ログインのコールバックを新しい URL に揃えて、古い URL を全部のリポジトリから消す" },
+    task: {
+      ...sampleTeamTask,
+      title: "ログインのコールバックを新しい URL に揃えて、古い URL を全部のリポジトリから消す",
+    },
     agent: { ...sampleTeamAgent, name: "kukv-aurora-with-a-long-name" },
   },
   decorators: [

@@ -12,7 +12,13 @@ async function open(task: TaskView) {
   render(<TaskMenu task={task} trigger={<button>開く</button>} {...actions} />);
   await user.click(screen.getByRole("button", { name: "開く" }));
   const menu = screen.getByRole("dialog", { name: task.title });
-  return { user, actions, names: within(menu).getAllByRole("button").map((b) => b.textContent) };
+  return {
+    user,
+    actions,
+    names: within(menu)
+      .getAllByRole("button")
+      .map((b) => b.textContent),
+  };
 }
 
 test("ソロのタスクでは「名前を変える」「エージェントを追加」「タスクを閉じる」の順に並ぶ", async () => {

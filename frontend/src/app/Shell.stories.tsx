@@ -50,7 +50,9 @@ export const 起動時の警告あり: Story = { decorators: [withApi({ warnings
 export const 空: Story = { decorators: [withApi({ tree: async () => [] })] };
 
 export const タスク0件: Story = {
-  decorators: [withApi({ tree: async () => [{ name: "blog", dir: "/Users/me/dev/workspaces/blog", repos: [], tasks: [] }] })],
+  decorators: [
+    withApi({ tree: async () => [{ name: "blog", dir: "/Users/me/dev/workspaces/blog", repos: [], tasks: [] }] }),
+  ],
 };
 
 export const 読み込み中: Story = { decorators: [withApi({ tree: pending })] };

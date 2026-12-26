@@ -15,7 +15,10 @@ export function Meter({ percent, high, label }: { percent: number; high: boolean
       aria-valuetext={`${Math.round(percent)}%`}
       className="block h-1 min-w-0 flex-1 overflow-hidden rounded-full bg-line"
     >
-      <span className={cx("block h-full rounded-full", high ? "bg-waiting" : "bg-accent-ink")} style={{ width: `${filled}%` }} />
+      <span
+        className={cx("block h-full rounded-full", high ? "bg-waiting" : "bg-accent-ink")}
+        style={{ width: `${filled}%` }}
+      />
     </span>
   );
 }

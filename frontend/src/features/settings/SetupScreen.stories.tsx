@@ -32,12 +32,18 @@ export const 空: Story = { decorators: [withApi()] };
 // 置き場所を選んだあと。リポジトリが 0 個の置き場所と、まだ無いワークスペースの置き場所
 export const 選んだあと: Story = {
   args: {
-    initial: { ...sampleUnreadySettings, repoRoots: ["/Users/me/ghq", "/Users/me/Documents"], workspaceRoot: "/Users/me/work" },
+    initial: {
+      ...sampleUnreadySettings,
+      repoRoots: ["/Users/me/ghq", "/Users/me/Documents"],
+      workspaceRoot: "/Users/me/work",
+    },
   },
   decorators: [
     withApi({
       checkLocation: async (path) =>
-        path === "/Users/me/work" ? { exists: false, repos: 0 } : { exists: true, repos: path === "/Users/me/ghq" ? 30 : 0 },
+        path === "/Users/me/work"
+          ? { exists: false, repos: 0 }
+          : { exists: true, repos: path === "/Users/me/ghq" ? 30 : 0 },
     }),
   ],
 };

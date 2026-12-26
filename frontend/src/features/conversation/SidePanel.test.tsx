@@ -8,7 +8,12 @@ import { sampleOrchestratedTask, sampleOrchestrator, sampleTeamAgent, sampleTeam
 import { SidePanel } from "./SidePanel";
 
 // ブランチの無いエージェントも並べる
-const unbranched: AgentView = { ...sampleTeamAgent, id: "00000000-0000-4000-8000-000000000299", name: "nobranch", branch: "" };
+const unbranched: AgentView = {
+  ...sampleTeamAgent,
+  id: "00000000-0000-4000-8000-000000000299",
+  name: "nobranch",
+  branch: "",
+};
 const task: TaskView = { ...sampleTeamTask, agents: [...sampleTeamTask.agents, unbranched] };
 
 const usage = (u: Partial<ContextUsageView>): ContextUsageView => ({
@@ -82,7 +87,11 @@ test("下に見出し「成果」があり、エージェントの枚(状態、�
   renderWithApi(<SidePanel task={task} onOpen={() => {}} />);
 
   const panel = screen.getByRole("complementary", { name: "タスクの様子" });
-  expect(within(panel).getAllByRole("heading").map((h) => h.textContent)).toEqual(["コンテキスト", "成果"]);
+  expect(
+    within(panel)
+      .getAllByRole("heading")
+      .map((h) => h.textContent),
+  ).toEqual(["コンテキスト", "成果"]);
   expect(screen.queryByText("返事待ち")).toBeNull();
   expect(screen.queryByRole("button", { name: /を許可$/ })).toBeNull();
   expect(screen.queryByRole("button", { name: /を拒否$/ })).toBeNull();
