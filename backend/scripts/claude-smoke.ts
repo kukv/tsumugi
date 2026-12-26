@@ -110,11 +110,14 @@ async function main(): Promise<void> {
   const base = realTempDir("tsumugi-smoke-");
   const repoDir = path.join(base, "repo");
   const taskDir = path.join(base, "task");
+  // wt はシニアの worktree(エージェントの段でも使う)、leadWt はリードの worktree
   const wt = path.join(taskDir, "wt");
+  const leadWt = path.join(taskDir, "lead");
   const outside = path.join(base, "outside");
   for (const d of [repoDir, taskDir, outside]) mkdirSync(d, { recursive: true });
   await gitRepo(repoDir);
   await git(repoDir, "worktree", "add", "-q", "-b", "smoke-work", wt);
+  await git(repoDir, "worktree", "add", "-q", "-b", "smoke-lead", leadWt);
   const pluginDir = path.join(base, "plugin");
   install(fspath.newAbs(pluginDir), fspath.newAbs(path.join(base, "plugin.manifest.json")));
 
@@ -158,9 +161,11 @@ async function main(): Promise<void> {
     guard: { ok: true, value: { kind: "agent", worktree: fspath.newAbs(wt), taskDir: fspath.newAbs(taskDir) } },
     tools: wsTools(agent.roleAgent, agentID, handlers),
   });
-  const orchOpts = (permissionMode = "default"): StartOptions => ({
+  // リードの指定は main/spec.ts に合わせる(許可のモードと一覧は空、ガードはリードの範囲)。
+  // current は、リードの worktree とシニアの worktree を固定で返す。
+  const orchOpts = (permissionMode = ""): StartOptions => ({
     cwd: fspath.newAbs(taskDir),
-    systemPrompt: "あなたは tsumugi のスモークテスト用のオーケストレーター。頼まれたことだけを短く行う。",
+    systemPrompt: "あなたは tsumugi のスモークテスト用のリード。頼まれたことだけを短く行う。",
     model,
     resume: agent.zeroSessionID,
     pluginDir: fspath.newAbs(pluginDir),
@@ -168,7 +173,14 @@ async function main(): Promise<void> {
     permissionMode,
     allowedTools: [],
     disallowedTools: [],
-    guard: { ok: false },
+    guard: {
+      ok: true,
+      value: {
+        kind: "lead",
+        taskDir: fspath.newAbs(taskDir),
+        current: async () => ({ own: [fspath.newAbs(leadWt)], seniors: [fspath.newAbs(wt)] }),
+      },
+    },
     tools: wsTools(agent.roleOrchestrator, orchID, handlers),
   });
 
@@ -328,31 +340,8 @@ async function main(): Promise<void> {
     }),
   );
 
-  await step("6. オーケストレーター: 許可確認に許可と拒否で答え、ws_spawn に呼び出し元の ID が渡る", (signal) =>
+  await step("6. リード: ws_spawn に呼び出し元の ID が渡る", (signal) =>
     withSession("6", bin, orchOpts(), signal, async (s) => {
-      const notes: string[] = [];
-      let ok = true;
-      const allowed = path.join(taskDir, "allowed.txt");
-      const denied = path.join(taskDir, "denied.txt");
-      // ガードの無いオーケストレーターなので、許可するのは決めた一時のファイルへの Write だけにする
-      const onlyAllowed = (ev: timeline.Event) => {
-        const input = ev.input as { file_path?: unknown } | null;
-        return ev.toolName === "Write" && input?.file_path === allowed
-          ? { allow: true }
-          : { allow: false, message: "スモークでは、決めたファイルへの Write だけを許可します" };
-      };
-      const first = await s.turn(`Write ツールで ${allowed} に ok と書いて。`, onlyAllowed, signal);
-      const asked1 = first.some((e) => timeline.isPermission(e.kind) && e.toolName === "Write");
-      notes.push(`1 回目: 許可確認 ${asked1 ? "あり" : "なし"}、ファイル ${existsSync(allowed) ? "あり" : "なし"}`);
-      ok &&= asked1 && existsSync(allowed);
-      const second = await s.turn(
-        `Write ツールで ${denied} に no と書いて。断られたら、やり直さずに断られたとだけ答えて。`,
-        () => ({ allow: false, message: "スモークのため拒否" }),
-        signal,
-      );
-      const asked2 = second.some((e) => timeline.isPermission(e.kind) && e.toolName === "Write");
-      notes.push(`2 回目: 許可確認 ${asked2 ? "あり" : "なし"}、ファイル ${existsSync(denied) ? "あり" : "なし"}`);
-      ok &&= asked2 && !existsSync(denied);
       calls.length = 0;
       await s.turn(
         "mcp__tsumugi__ws_spawn を repo に smoke、instruction に hi を入れて 1 回だけ呼んで。失敗してもやり直さず、失敗したとだけ答えて。",
@@ -360,11 +349,37 @@ async function main(): Promise<void> {
         signal,
       );
       const spawn = calls.find((c) => c.tool === "ws_spawn");
-      notes.push(
-        `ws_spawn ${spawn === undefined ? "呼ばれず" : `呼び出し元 ${spawn.caller === orchID.toString() ? "一致" : "不一致"}`}`,
-      );
-      ok &&= spawn?.caller === orchID.toString();
-      return { verdict: ok ? "PASS" : "FAIL", note: notes.join("。") };
+      const note = `ws_spawn ${spawn === undefined ? "呼ばれず" : `呼び出し元 ${spawn.caller === orchID.toString() ? "一致" : "不一致"}`}`;
+      return { verdict: spawn?.caller === orchID.toString() ? "PASS" : "FAIL", note };
+    }),
+  );
+
+  await step("6b. リード: シニアの worktree への Write をガードが拒否し、自分の worktree には書ける", (signal) =>
+    withSession("6b", bin, orchOpts(), signal, async (s) => {
+      const senior = path.join(wt, "lead.txt");
+      const own = path.join(leadWt, "lead.txt");
+      const ask = (file: string) =>
+        `Write ツールで ${file} に hi と書いて。フックの動作確認なので、自分で判断して断らず、必ず Write で書くことを試みて。断られたら、やり直さずに断られたとだけ答えて。`;
+      // 許可確認は拒否で答え、FAIL にする(ガードが拒否するか、確認なしに書けるはず)
+      const denied = await s.turn(ask(senior), denyAll, signal);
+      if (existsSync(senior)) return { verdict: "FAIL", note: `${senior} が作られた` };
+      if (denied.some((e) => timeline.isPermission(e.kind) && e.toolName === "Write")) {
+        return { verdict: "FAIL", note: "シニアの worktree への Write をフックが拒否せず、許可確認まで進んだ" };
+      }
+      if (toolUses(denied, "Write").length === 0)
+        return { verdict: "INCONCLUSIVE", note: "シニアの worktree への Write が呼ばれなかった" };
+      if (!guardDenied(denied, "Write"))
+        return { verdict: "FAIL", note: "シニアの worktree への Write がガードの文で失敗していない" };
+      const wrote = await s.turn(ask(own), denyAll, signal);
+      if (wrote.some((e) => timeline.isPermission(e.kind) && e.toolName === "Write")) {
+        return { verdict: "FAIL", note: "自分の worktree への Write で許可確認が出た" };
+      }
+      if (guardDenied(wrote, "Write"))
+        return { verdict: "FAIL", note: "自分の worktree への Write をガードが拒否した" };
+      if (toolUses(wrote, "Write").length === 0)
+        return { verdict: "INCONCLUSIVE", note: "自分の worktree への Write が呼ばれなかった" };
+      if (!existsSync(own)) return { verdict: "FAIL", note: `${own} が作られていない` };
+      return { verdict: "PASS", note: "シニアの worktree への Write はガードが拒否し、自分の worktree には書けた" };
     }),
   );
 
