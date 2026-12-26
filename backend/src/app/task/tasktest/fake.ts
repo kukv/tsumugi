@@ -110,7 +110,7 @@ export class Dirs implements TaskDirs {
     this.removed.push(dir);
     if (this.err !== undefined) throw this.err;
     const prefix = dir.toString() + fspath.separator;
-    for (const p of [...this.present]) {
+    for (const p of this.present) {
       if (p === dir.toString() || p.startsWith(prefix)) {
         this.present.delete(p);
       }
@@ -282,7 +282,7 @@ export class Git implements TaskGit {
   // pruneWorktrees はディレクトリが無くなった worktree の登録を消す。
   async pruneWorktrees(repoDir: fspath.Abs): Promise<void> {
     await this.record(call({ method: "PruneWorktrees", repoDir }));
-    for (const [p, h] of [...this.heads]) {
+    for (const [p, h] of this.heads) {
       if (h.repoDir.equals(repoDir) && !this.dirs.present.has(p)) {
         this.heads.delete(p);
       }

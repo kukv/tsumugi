@@ -318,6 +318,7 @@ export class Manager {
   // 問い合わせは mu の外で待つ(ターンの途中の記録の保存と取り合わないように)。
   async planUsage(signal?: AbortSignal): Promise<Maybe<usage.Plan>> {
     let asked = false;
+    // oxlint-disable-next-line unicorn/no-useless-spread -- 待つ間に agents が変わっても、始めたときの一覧で回す
     for (const e of [...this.agents.values()]) {
       signal?.throwIfAborted();
       const p = await e.mu.run(async () => e.proc);

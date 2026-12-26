@@ -24,6 +24,7 @@ export class Watch {
 
   // notify はフェイクが書き換わったことを知らせる。
   notify(): void {
+    // oxlint-disable-next-line unicorn/no-useless-spread -- 呼ぶ間に受け手が増減しても、始めたときの一覧で回す
     for (const l of [...this.listeners]) {
       l();
     }
