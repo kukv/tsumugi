@@ -283,6 +283,9 @@ export class Task {
   planAdded(picks: readonly Pick[]): readonly Checkout[] {
     return checkoutImpl.planAdded(this, picks);
   }
+  addCheckouts(cs: readonly Checkout[]): Task {
+    return checkoutImpl.addCheckouts(this, cs);
+  }
   findCheckout(ref: string): Checkout {
     return checkoutImpl.findCheckout(this, ref);
   }

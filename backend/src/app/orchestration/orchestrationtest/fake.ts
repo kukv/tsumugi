@@ -1,11 +1,12 @@
 // app/orchestration のテスト用のフェイク。
 // テストを持たない補助。テストのファイルからだけ import する。Tasks は tasktest の Repository を使う。
-// Spawner の agent と err、Sessions と Timeline の値はテストの準備で入れる。
+// Spawner の agent・added・err・addErr、Sessions と Timeline の値はテストの準備で入れる。
 import * as agent from "../../../domain/agent/agent";
 import type * as branch from "../../../domain/branch/branch";
 import type * as task from "../../../domain/task/task";
 import type * as timeline from "../../../domain/timeline/timeline";
 import type {
+  Added,
   Sessions as OrchestrationSessions,
   Spawner as OrchestrationSpawner,
   Timeline as OrchestrationTimeline,
@@ -14,7 +15,7 @@ import type {
 // Call は Spawner と Sessions への 1 回の呼び出し。呼ばれた順を見るため、両方で 1 つの列に積む。
 // 使わないフィールドは持たない。
 export type Call = {
-  readonly method: "Spawn" | "CutBranch" | "Deliver" | "Enqueue" | "Send";
+  readonly method: "Add" | "Spawn" | "CutBranch" | "Deliver" | "Enqueue" | "Send";
   readonly task?: task.ID;
   readonly ref?: string;
   readonly branch?: branch.Name;
@@ -43,13 +44,23 @@ export class Log {
 }
 
 // Spawner は orchestration の Spawner のフェイク。spawn は agent、cutBranch は渡された名前を返すか、err を投げる。
+// add は added を返すか、addErr を投げる(base は Call の branch に積む)。
 export class Spawner implements OrchestrationSpawner {
   private readonly log: Log;
   agent: agent.Agent | undefined;
   err: unknown;
+  added: Added | undefined;
+  addErr: unknown;
 
   constructor(log: Log) {
     this.log = log;
+  }
+
+  async add(id: task.ID, ref: string, base: branch.Name): Promise<Added> {
+    this.log.add({ method: "Add", task: id, ref, branch: base });
+    if (this.addErr !== undefined) throw this.addErr;
+    if (this.added === undefined) throw new Error("Spawner.added を入れていません");
+    return this.added;
   }
 
   async spawn(id: task.ID, ref: string, proposed: branch.Name): Promise<agent.Agent> {

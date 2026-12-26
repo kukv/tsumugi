@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import path from "node:path";
 import * as fspathtest from "../../fspathtest/fspathtest";
-import { quote, ValidationError } from "../errors";
+import { NotFoundError, quote, ValidationError } from "../errors";
 import * as repo from "./repo";
 
 const mustAbs = fspathtest.abs;
@@ -83,5 +83,51 @@ describe("TestCandidateLabel", () => {
     const roots = [mustAbs("/home/me/src")];
     const c = repo.judge(mustAbs("/home/me/src/bad name"), true);
     expect(c.label(roots)).toBe("src" + path.sep + "bad name");
+  });
+});
+
+const candidate = (raw: string, hasOrigin = true) => repo.judge(mustAbs(raw), hasOrigin);
+
+describe("TestResolveAbsPath", () => {
+  test("ResolveAbsPath", () => {
+    const got = repo.resolve(fspathtest.path("/elsewhere/api"), [candidate("/r/a/aurora")]);
+    expect(got.toString()).toBe(fspathtest.path("/elsewhere/api"));
+  });
+});
+
+describe("TestResolveName", () => {
+  test("ResolveName", () => {
+    const cs = [candidate("/r/a/aurora"), candidate("/r/b/nimbus")];
+    expect(repo.resolve("aurora", cs).toString()).toBe(fspathtest.path("/r/a/aurora"));
+    expect(repo.resolve("Aurora", cs).toString()).toBe(fspathtest.path("/r/a/aurora"));
+  });
+});
+
+describe("TestResolveAmbiguous", () => {
+  test("ResolveAmbiguous", () => {
+    const resolve = () => repo.resolve("aurora", [candidate("/r/a/aurora"), candidate("/r/b/aurora")]);
+    expect(resolve).toThrow(ValidationError);
+    expect(resolve).toThrow(
+      `入力が正しくありません: 同じ名前のリポジトリが複数あります。フルパスで指定してください: ${fspathtest.path("/r/a/aurora")}, ${fspathtest.path("/r/b/aurora")}`,
+    );
+  });
+});
+
+describe("TestResolveNotFound", () => {
+  test("ResolveNotFound", () => {
+    const resolve = () => repo.resolve("nimbus", [candidate("/r/a/aurora")]);
+    expect(resolve).toThrow(NotFoundError);
+    expect(resolve).toThrow("見つかりません: 置き場所の下にリポジトリがありません: nimbus");
+  });
+});
+
+describe("TestResolveProblem", () => {
+  test("ResolveProblem", () => {
+    const resolve = () => repo.resolve("aurora", [candidate("/r/a/aurora", false)]);
+    expect(resolve).toThrow(ValidationError);
+    expect(resolve).toThrow(`入力が正しくありません: origin がありません: ${fspathtest.path("/r/a/aurora")}`);
+
+    // 名前が不正な候補はパスを持たないので、フォルダ名では当たらない
+    expect(() => repo.resolve("my app", [candidate("/r/a/my app")])).toThrow(NotFoundError);
   });
 });

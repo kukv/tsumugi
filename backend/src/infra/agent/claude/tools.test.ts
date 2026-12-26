@@ -67,6 +67,9 @@ const noHandlers: WsHandlers = {
     throw new Error("呼ばない");
   },
   branch: async (_caller, name) => name,
+  add: async () => {
+    throw new Error("呼ばない");
+  },
 };
 
 describe("mcpServer", () => {

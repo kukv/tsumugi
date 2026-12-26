@@ -6,18 +6,27 @@ import * as repo from "../../domain/repo/repo";
 import * as fspathtest from "../../fspathtest/fspathtest";
 import type { ToolResult, ToolSpec } from "../session/cli";
 import { QueuedError } from "../session/errors";
-import { type Member, membersText, type SpawnInput, type WsHandlers, wsTools } from "./tools";
+import type { Added } from "./service";
+import { type AddInput, addedText, type Member, membersText, type SpawnInput, type WsHandlers, wsTools } from "./tools";
 
 // 偽の WsHandlers に届いた呼び出し。
 type Call =
   | { op: "message"; caller: agent.ID; to: agent.Name; text: string }
   | { op: "list"; caller: agent.ID }
   | { op: "spawn"; caller: agent.ID; input: SpawnInput }
-  | { op: "branch"; caller: agent.ID; name: branch.Name };
+  | { op: "branch"; caller: agent.ID; name: branch.Name }
+  | { op: "add"; caller: agent.ID; input: AddInput };
 
 // fakeHandlers は届いた呼び出しを記録し、決めた結果を返す。fail を渡すと全部その値で投げる。
 function fakeHandlers(
-  res: { spawned?: agent.Agent; cut?: branch.Name; members?: Member[]; messageError?: unknown; fail?: unknown } = {},
+  res: {
+    spawned?: agent.Agent;
+    added?: Added;
+    cut?: branch.Name;
+    members?: Member[];
+    messageError?: unknown;
+    fail?: unknown;
+  } = {},
 ): { h: WsHandlers; calls: Call[] } {
   const calls: Call[] = [];
   const h: WsHandlers = {
@@ -41,6 +50,12 @@ function fakeHandlers(
       calls.push({ op: "branch", caller, name });
       if (res.fail !== undefined) throw res.fail;
       return res.cut ?? name;
+    },
+    async add(caller, input) {
+      calls.push({ op: "add", caller, input });
+      if (res.fail !== undefined) throw res.fail;
+      if (res.added === undefined) throw new Error("added が無い");
+      return res.added;
     },
   };
   return { h, calls };
@@ -74,7 +89,7 @@ function lsMember(name: string, owner: string, st: agent.Status): Member {
 describe("TestToolsByRole", () => {
   const cases: [agent.Role, string[]][] = [
     [agent.roleAgent, ["ws_branch", "ws_ls", "ws_msg"]],
-    [agent.roleOrchestrator, ["ws_ls", "ws_msg", "ws_spawn"]],
+    [agent.roleOrchestrator, ["ws_add", "ws_ls", "ws_msg", "ws_spawn"]],
   ];
   // 役割は agent.Role で、どちらかに決まっている(役割の無い行は無い)
   for (const [role, want] of cases) {
@@ -97,6 +112,11 @@ describe("TestToolsByRole", () => {
         const spawn = find(tools, "ws_spawn").input;
         const optional = [spawn["repo"]?.optional, spawn["branch"]?.optional, spawn["instruction"]?.optional];
         expect(optional).toEqual([false, true, false]);
+      }
+      if (props["ws_add"] !== undefined) {
+        expect(props["ws_add"]).toEqual(["base", "repo"]);
+        const add = find(tools, "ws_add").input;
+        expect([add["repo"]?.optional, add["base"]?.optional]).toEqual([false, true]);
       }
       if (props["ws_branch"] !== undefined) {
         expect(props["ws_branch"]).toEqual(["name"]);
@@ -122,16 +142,26 @@ describe("TestToolsByRole", () => {
       "同じタスクのエージェント(オーケストレーターは含めない)の名前、リポ、ブランチ、状態を一覧する。",
     );
     expect(find(all, "ws_spawn").description).toBe(
-      "タスクのリポにエージェントを 1 体作り、最初の指示を渡す。worktree とブランチを作ってエージェントを起動し、最初の指示を渡すまで待ってから、新しいエージェントの名前を返す(エージェントの返事は待たない)。呼ぶたびに新しいエージェントを作る(同じリポでも 2 体目になる)ので、作ったエージェントへの続きの指示は ws_msg で送り、ws_spawn で作り直さない。",
+      "リポにエージェントを 1 体作り、最初の指示を渡す。worktree とブランチを作ってエージェントを起動し、最初の指示を渡すまで待ってから、新しいエージェントの名前を返す(エージェントの返事は待たない)。呼ぶたびに新しいエージェントを作る(同じリポでも 2 体目になる)ので、作ったエージェントへの続きの指示は ws_msg で送り、ws_spawn で作り直さない。",
     );
     expect(find(all, "ws_spawn").input).toEqual({
-      repo: { description: "作業するリポ。タスクで選んだリポの名前か、本体の絶対パス", optional: false },
+      repo: {
+        description: "作業するリポ。タスクにまだ無ければ先に足す(ws_add と同じ)。リポの名前か本体の絶対パス",
+        optional: false,
+      },
       branch: {
         description:
           "ブランチ名。このタスクで最初に ws_spawn するときは必ず渡す。英小文字と数字とハイフンで、内容が分かる 2〜4 語（例: align-callback-url）。利用者の指示かリポの決まりがあれば従う。タスクの全リポで同じ名前を使うので、2 回目からは省ける",
         optional: true,
       },
       instruction: { description: "エージェントに渡す最初の指示", optional: false },
+    });
+    expect(find(all, "ws_add").description).toBe(
+      "タスクにリポを足す。fetch して、ブランチなしの worktree `<タスクのディレクトリ>/<名前>` を作り、名前を返す。もうタスクにあれば何もせず今の名前を返す。調べるためにリポを読むときも、本体の checkout ではなく、足した worktree を読む",
+    );
+    expect(find(all, "ws_add").input).toEqual({
+      repo: { description: "リポジトリの置き場所の下で見つかったリポの名前か、本体の絶対パス", optional: false },
+      base: { description: "デフォルトブランチが分からないと言われたときだけ渡す", optional: true },
     });
     expect(find(all, "ws_branch").description).toBe(
       "担当の worktree にブランチを切り、そこへ移る。コードを変える前に 1 回だけ呼ぶ。調べるだけなら呼ばない。未コミットの変更は残る。ブランチがもうあれば使えない",
@@ -214,6 +244,58 @@ describe("TestSpawnForwardsToSocket", () => {
       caller,
       input: { repo: "stratus", branch: branch.zeroName, instruction: "直して" },
     });
+  });
+});
+
+// nimbusAdded は nimbus をタスクに足した(added が false なら、もうあった)結果。
+function nimbusAdded(added: boolean): Added {
+  return {
+    checkout: {
+      name: agent.newName("nimbus"),
+      repo: repo.newPath(fspathtest.path("/r/a/nimbus")),
+      repoDir: fspathtest.abs("/r/a/nimbus"),
+      worktree: fspathtest.abs("/ws/alpha/tasks/fix-login/nimbus"),
+      base: branch.newName("main"),
+    },
+    added,
+  };
+}
+
+describe("TestAddForwards", () => {
+  test("base を省くとゼロ値、渡せばその名前で h.add に渡し、addedText を返す", async () => {
+    const caller = agent.newID();
+    const { h, calls } = fakeHandlers({ added: nimbusAdded(true) });
+    const tools = wsTools(agent.roleOrchestrator, caller, h);
+    const res = await callTool(tools, "ws_add", { repo: "nimbus" });
+    expect(res).toEqual({ text: addedText(nimbusAdded(true)), isError: false });
+    await callTool(tools, "ws_add", { repo: "nimbus", base: "develop" });
+    expect(calls).toEqual([
+      { op: "add", caller, input: { repo: "nimbus", base: branch.zeroName } },
+      { op: "add", caller, input: { repo: "nimbus", base: branch.newName("develop") } },
+    ]);
+  });
+
+  test("アプリが断ったら、その理由を道具のエラーにする", async () => {
+    const { h } = fakeHandlers({ fail: new Error("デフォルトブランチが分かりません") });
+    const res = await callTool(wsTools(agent.roleOrchestrator, agent.newID(), h), "ws_add", { repo: "nimbus" });
+    expect(res).toEqual({ text: "デフォルトブランチが分かりません", isError: true });
+  });
+});
+
+describe("TestAddText", () => {
+  const worktree = fspathtest.path("/ws/alpha/tasks/fix-login/nimbus");
+  const note = "このセッションを起動したあとに足した worktree は、git -C で読むと確認が出ます。";
+
+  test("足した", () => {
+    expect(addedText(nimbusAdded(true))).toBe(
+      `nimbus を足しました（${fspathtest.path("/r/a/nimbus")}、デフォルトブランチ main）。worktree は ${worktree} にあります。${note}`,
+    );
+  });
+
+  test("もうあった", () => {
+    expect(addedText(nimbusAdded(false))).toBe(
+      `nimbus はもうこのタスクにあります（${fspathtest.path("/r/a/nimbus")}、デフォルトブランチ main）。worktree は ${worktree} にあります。${note}`,
+    );
   });
 });
 

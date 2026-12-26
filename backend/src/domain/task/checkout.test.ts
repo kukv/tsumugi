@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import * as fspathtest from "../../fspathtest/fspathtest";
-import { NotFoundError, quote, ValidationError } from "../errors";
+import { ConflictError, NotFoundError, quote, ValidationError } from "../errors";
 import { checkoutNames, mustAbs, mustPlanAdded, orchestratedTask, pick, soloTask } from "./helpers.test";
 import * as task from "./task";
 
@@ -89,9 +89,11 @@ describe("TestPlanCheckoutsIgnoresCase", () => {
 
 describe("TestFindCheckout", () => {
   const tk = orchestratedTask("github.com/kukv/aurora", "github.com/kukv/warden-tf");
-  // パスは大文字と小文字、末尾の / が違っても同じリポとして引く
+  // 名前とパスは大文字と小文字が違っても、パスは末尾の / が違っても同じリポとして引く
   for (const ref of [
     "warden-tf",
+    "WARDEN-TF",
+    "Warden-Tf",
     fspathtest.path("/ghq/github.com/kukv/warden-tf"),
     fspathtest.path("/GHQ/github.com/kukv/Warden-tf"),
     fspathtest.path("/ghq/github.com/kukv/warden-tf/"),
@@ -149,5 +151,25 @@ describe("TestPlanAddedIgnoresCaseAndOrchestrator", () => {
     const solo = soloTask("github.com/kukv/stratus");
     const cs = mustPlanAdded(solo, "github.com/x/Stratus", "github.com/y/orchestrator");
     expect(checkoutNames(cs)).toEqual(["x-Stratus", "y-orchestrator"]);
+  });
+});
+
+describe("TestAddCheckouts", () => {
+  test("末尾に足し、元の Task は変えない", () => {
+    const tk = orchestratedTask("github.com/kukv/aurora");
+    const [c] = mustPlanAdded(tk, "github.com/kukv/stratus");
+    if (c === undefined) throw new Error("空");
+
+    const got = tk.addCheckouts([c]);
+    expect(checkoutNames(got.checkouts)).toEqual(["aurora", "stratus"]);
+    expect(got.checkouts[1]).toEqual(c);
+    expect(checkoutNames(tk.checkouts)).toEqual(["aurora"]);
+  });
+
+  test("ソロには足せない", () => {
+    const tk = soloTask("github.com/kukv/aurora");
+    const add = () => tk.addCheckouts(mustPlanAdded(tk, "github.com/kukv/stratus"));
+    expect(add).toThrow(ConflictError);
+    expect(add).toThrow("いまの状態ではできません: ソロのタスクにはリポを足せません");
   });
 });

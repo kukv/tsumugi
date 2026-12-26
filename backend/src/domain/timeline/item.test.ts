@@ -332,6 +332,7 @@ describe("TestToolLabel", () => {
   const tests: [string, string][] = [
     // 道具の名前は in-process の MCP サーバー tsumugi のもの(定数でなく字面で確かめる)
     ["mcp__tsumugi__ws_spawn", "エージェントを作る"],
+    ["mcp__tsumugi__ws_add", "リポを足す"],
     ["mcp__tsumugi__ws_ls", "エージェントの一覧"],
     ["mcp__tsumugi__ws_branch", "ブランチを切る"],
     ["mcp__tsumugi__ws_msg", "メッセージを送る"],

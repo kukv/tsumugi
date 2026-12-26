@@ -17,7 +17,7 @@ type Props = {
   onCreated: (task: TaskView) => void;
 };
 
-// 選んでいるワークスペースにタスクを作る。聞くのはタスク名とリポジトリ(1 つならソロ、2 つ以上ならオーケストレーターのいるタスク)
+// 選んでいるワークスペースにタスクを作る。聞くのはタスク名とリポジトリ(任意。1 つならソロ、0 個か 2 つ以上ならオーケストレーターのいるタスク)
 export function NewTaskDialog(props: Props) {
   // 閉じている間は描かず、開くたびに入力を空にする
   return props.open ? <NewTaskContent {...props} /> : null;
@@ -43,12 +43,10 @@ function NewTaskContent({ onOpenChange, onCreated, workspace: initialWorkspace }
   const error = create.error instanceof ApiError ? create.error : null;
   const needBase = error?.code === "need_base" ? error : null;
   const fetchFailed = error?.code === "fetch_failed" ? error : null;
-  const orchestrated = selected.length >= 2;
   // 作っている間は選び直させない(選び直すと create.reset() で作っている最中の結果を見失う)
   const locked = create.isPending;
 
-  const canCreate = (repos: string[]) =>
-    name.trim() !== "" && repos.length > 0 && selection.basesReady(repos) && !create.isPending;
+  const canCreate = (repos: string[]) => name.trim() !== "" && selection.basesReady(repos) && !create.isPending;
   const submit = (repos: string[]) => {
     if (!canCreate(repos)) return;
     create.mutate(
@@ -130,16 +128,18 @@ function NewTaskContent({ onOpenChange, onCreated, workspace: initialWorkspace }
             searchRef={searchRef}
           />
           <p className="m-0 text-xs text-ink-sub">
-            {orchestrated
-              ? "オーケストレーターが、リポジトリごとのエージェントに作業を分けます"
-              : "2 つ以上選ぶと、オーケストレーターがまとめ役になります"}
+            {selected.length === 0
+              ? "選ばずに作ると、オーケストレーターが要るリポジトリを足しながら進めます"
+              : selected.length === 1
+                ? "2 つ以上選ぶと、オーケストレーターがまとめ役になります"
+                : "オーケストレーターが、リポジトリごとのエージェントに作業を分けます"}
           </p>
         </div>
         {fetchFailed && (
           <FetchFailedBanner
             error={fetchFailed}
             retryLabel="外して作る"
-            canRetry={canCreate(fetched)}
+            canRetry={fetched.length > 0 && canCreate(fetched)}
             onRetry={fetched.length > 0 ? createWithoutFailed : undefined}
           />
         )}

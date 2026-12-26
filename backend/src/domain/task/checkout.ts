@@ -1,7 +1,7 @@
 // 選んだリポの置き場所。
 import * as agent from "../agent/agent";
 import type * as branch from "../branch/branch";
-import { NotFoundError, ValidationError } from "../errors";
+import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type * as fspath from "../fspath/fspath";
 import type { Maybe } from "../maybe";
 import * as repo from "../repo/repo";
@@ -38,6 +38,15 @@ export function planCheckouts(taskDir: fspath.Abs, picks: readonly Pick[]): read
 // 今あるリポと同じリポを選ぶか、<親フォルダ名>-<name> にしてもぶつかるときは ValidationError。
 export function planAdded(t: Task, picks: readonly Pick[]): readonly Checkout[] {
   return plan(t.dir, currentCheckouts(t), picks);
+}
+
+// t の末尾に cs を足した Task を返す。ソロのタスクなら ConflictError。
+// cs は planAdded の結果を渡す前提で、名前は検査しない。
+export function addCheckouts(t: Task, cs: readonly Checkout[]): Task {
+  if (t.isSolo()) {
+    throw new ConflictError("ソロのタスクにはリポを足せません");
+  }
+  return t.with({ checkouts: [...t.checkouts, ...cs] });
 }
 
 // 今あるチェックアウトを返す。ソロはソロのエージェントの worktree から作る。
@@ -81,9 +90,10 @@ function plan(taskDir: fspath.Abs, existing: readonly Checkout[], picks: readonl
 }
 
 // チェックアウトを名前(aurora)かリポの本体の絶対パスで引く。どちらでもなければ NotFoundError。
+// 名前は大文字と小文字を区別せずに比べる(planAdded が区別せずに重ならないようにしている)。
 // パスは repo.Path の equals で比べる(大文字と小文字、末尾の / の違いは同じリポとみなす)。
 export function findCheckout(t: Task, ref: string): Checkout {
-  let found = t.checkouts.find((c) => c.name.toString() === ref);
+  let found = t.checkouts.find((c) => equalFold(c.name.toString(), ref));
   if (found === undefined) {
     const p = pathOf(ref);
     if (p.ok) {

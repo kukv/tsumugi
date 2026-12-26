@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import * as agent from "../../domain/agent/agent";
 import * as branch from "../../domain/branch/branch";
-import { ConflictError, NotFoundError, ValidationError } from "../../domain/errors";
+import { ConflictError, NotFoundError } from "../../domain/errors";
 import * as task from "../../domain/task/task";
 import type { Spawner } from "../orchestration/service";
 import {
@@ -99,10 +99,27 @@ describe("TestCreateNoRepos", () => {
   test("CreateNoRepos", async () => {
     const e = newEnv();
     e.in = { ...e.in, repos: [] };
-    const err = await caught(e.svc.create(e.in));
-    expect(err).toBeInstanceOf(ValidationError);
-    expect(messageOf(err)).toBe("入力が正しくありません: リポジトリを 1 つ以上選んでください");
+    const got = await e.svc.create(e.in);
+    expect(got.isOrchestrated()).toBe(true);
+    expect(got.checkouts).toEqual([]);
+    expect(got.agents).toEqual([]);
+    expect(orchestratorOf(got).worktree).toEqual(abs("/ws/alpha/tasks/fix-login"));
     expect(e.git.methods()).toEqual([]);
+    // オーケストレーターの作業場所なので、worktree が無くてもディレクトリは作る
+    expect(e.dirs.has(got.dir)).toBe(true);
+    expect(e.tasks.items).toEqual([got]);
+  });
+});
+
+describe("TestCloseNoRepos", () => {
+  test("CloseNoRepos", async () => {
+    const e = newEnv();
+    e.in = { ...e.in, repos: [] };
+    const tk = await createdTask(e);
+
+    await e.svc.close(tk.id);
+    expect(e.git.methods()).toEqual([]);
+    expect(e.dirs.removed).toEqual([tk.dir]);
     expect(e.tasks.items).toEqual([]);
   });
 });

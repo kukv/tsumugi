@@ -51,7 +51,7 @@ export async function promote(d: Deps, mu: Serial, input: PromoteInput, signal?:
 
 // requireVacant は足すリポの置き場所のディレクトリが、どれもまだ無いことを確かめる。
 // 片付けで消すのは、ここで無いと確かめたディレクトリだけにする。
-async function requireVacant(d: Deps, cs: readonly task.Checkout[], signal?: AbortSignal): Promise<void> {
+export async function requireVacant(d: Deps, cs: readonly task.Checkout[], signal?: AbortSignal): Promise<void> {
   for (const c of cs) {
     if (await d.dirs.exists(c.worktree, signal)) {
       throw new ConflictError(dirTaken + c.worktree.toString());
@@ -62,7 +62,7 @@ async function requireVacant(d: Deps, cs: readonly task.Checkout[], signal?: Abo
 // addAdded は足すリポごとに detached の worktree を作る。途中で失敗したら、作った分を消す。
 // 失敗したリポのディレクトリも消す(git が途中まで作って残すと、やり直すたびに「すでにある」で断られる。
 // requireVacant で無いと確かめたディレクトリなので、消しても利用者のものは失わない)。片づけは取り消さない。
-async function addAdded(d: Deps, cs: readonly task.Checkout[], signal?: AbortSignal): Promise<void> {
+export async function addAdded(d: Deps, cs: readonly task.Checkout[], signal?: AbortSignal): Promise<void> {
   for (const [i, c] of cs.entries()) {
     try {
       await d.git.addDetachedWorktree(c.repoDir, c.worktree, c.base, signal);
@@ -72,10 +72,10 @@ async function addAdded(d: Deps, cs: readonly task.Checkout[], signal?: AbortSig
   }
 }
 
-// removeAdded は昇格で作った worktree を本体から消し、それぞれのディレクトリを消す。
+// removeAdded は昇格(と add)で作った worktree を本体から消し、それぞれのディレクトリを消す。
 // タスクのディレクトリは消さない(ソロのエージェントの worktree と、その未コミットの変更が中にある)。
 // そのため create の cleanup と addWorktrees はここから呼ばない。
-function removeAdded(d: Deps, cs: readonly task.Checkout[]): Promise<void> {
+export function removeAdded(d: Deps, cs: readonly task.Checkout[]): Promise<void> {
   return runAll(
     cs.flatMap((c) => [() => d.git.removeWorktree(c.repoDir, c.worktree, true), () => d.dirs.removeAll(c.worktree)]),
   );

@@ -1,10 +1,11 @@
-// エージェントに渡す道具 ws_msg・ws_ls・ws_spawn・ws_branch。
+// エージェントに渡す道具 ws_msg・ws_ls・ws_spawn・ws_add・ws_branch。
 // 道具はアプリの中の関数で、呼び出し元は閉包に持つ。
 // 名前・説明・入力の形と、返す文と失敗の扱いは、前の版から引き継いだもの(tools.test.ts が文のまま確かめる)。
 import * as agent from "../../domain/agent/agent";
 import * as branch from "../../domain/branch/branch";
 import type { ToolResult, ToolSpec } from "../session/cli";
 import { isQueued } from "../session/errors";
+import type { Added } from "./service";
 
 // Member は ws_ls に載せるエージェント 1 体と、その今の状態。
 export type Member = {
@@ -20,6 +21,13 @@ export type SpawnInput = {
   readonly instruction: string;
 };
 
+// AddInput は ws_add の入力。
+export type AddInput = {
+  readonly repo: string;
+  // ゼロ値は「渡していない」。
+  readonly base: branch.Name;
+};
+
 // WsHandlers は ws_* の道具のユースケース。段階 5 で orchestration のサービスが満たす。
 // caller は道具を呼んだエージェント(そのセッションを起動したエージェント)。役割は caller から app が引く。
 export interface WsHandlers {
@@ -29,6 +37,8 @@ export interface WsHandlers {
   list(caller: agent.ID, signal?: AbortSignal): Promise<Member[]>;
   // spawn はオーケストレーター caller の依頼でエージェントを増やし、作ったエージェントを返す。
   spawn(caller: agent.ID, input: SpawnInput, signal?: AbortSignal): Promise<agent.Agent>;
+  // add はオーケストレーター caller の依頼でタスクにリポを足し、足した(か、もうあった)チェックアウトを返す。
+  add(caller: agent.ID, input: AddInput, signal?: AbortSignal): Promise<Added>;
   // branch は caller の worktree にブランチを切り、切ったブランチの名前を返す。
   branch(caller: agent.ID, name: branch.Name, signal?: AbortSignal): Promise<branch.Name>;
 }
@@ -49,6 +59,16 @@ export function membersText(ms: readonly Member[]): string {
       return `${m.agent.name.toString()}: リポ ${m.agent.repo.toString()}、${br}、状態 ${m.status}`;
     })
     .join("\n");
+}
+
+// addedText は ws_add の結果の文。
+// 起動したときに無かった worktree は、セッションの許可の外なので、読むと確認が出ることを添える。
+export function addedText(a: Added): string {
+  const c = a.checkout;
+  const name = c.name.toString();
+  const about = `（${c.repo.toString()}、デフォルトブランチ ${c.base.toString()}）`;
+  const head = a.added ? `${name} を足しました${about}。` : `${name} はもうこのタスクにあります${about}。`;
+  return `${head}worktree は ${c.worktree.toString()} にあります。このセッションを起動したあとに足した worktree は、git -C で読むと確認が出ます。`;
 }
 
 function ok(text: string): ToolResult {
@@ -73,7 +93,7 @@ function guarded(
   };
 }
 
-// wsTools は役割 role のセッションに渡す道具を返す。ws_spawn はオーケストレーター、ws_branch はエージェントだけに出す。
+// wsTools は役割 role のセッションに渡す道具を返す。ws_spawn と ws_add はオーケストレーター、ws_branch はエージェントだけに出す。
 // 道具の処理には、閉包に持った caller(このセッションを起動したエージェント)を渡す。CLI から届く値で呼び出し元を決めない。
 export function wsTools(role: agent.Role, caller: agent.ID, h: WsHandlers): ToolSpec[] {
   const tools: ToolSpec[] = [
@@ -116,9 +136,12 @@ export function wsTools(role: agent.Role, caller: agent.ID, h: WsHandlers): Tool
     tools.push({
       name: "ws_spawn",
       description:
-        "タスクのリポにエージェントを 1 体作り、最初の指示を渡す。worktree とブランチを作ってエージェントを起動し、最初の指示を渡すまで待ってから、新しいエージェントの名前を返す(エージェントの返事は待たない)。呼ぶたびに新しいエージェントを作る(同じリポでも 2 体目になる)ので、作ったエージェントへの続きの指示は ws_msg で送り、ws_spawn で作り直さない。",
+        "リポにエージェントを 1 体作り、最初の指示を渡す。worktree とブランチを作ってエージェントを起動し、最初の指示を渡すまで待ってから、新しいエージェントの名前を返す(エージェントの返事は待たない)。呼ぶたびに新しいエージェントを作る(同じリポでも 2 体目になる)ので、作ったエージェントへの続きの指示は ws_msg で送り、ws_spawn で作り直さない。",
       input: {
-        repo: { description: "作業するリポ。タスクで選んだリポの名前か、本体の絶対パス", optional: false },
+        repo: {
+          description: "作業するリポ。タスクにまだ無ければ先に足す(ws_add と同じ)。リポの名前か本体の絶対パス",
+          optional: false,
+        },
         branch: {
           description:
             "ブランチ名。このタスクで最初に ws_spawn するときは必ず渡す。英小文字と数字とハイフンで、内容が分かる 2〜4 語（例: align-callback-url）。利用者の指示かリポの決まりがあれば従う。タスクの全リポで同じ名前を使うので、2 回目からは省ける",
@@ -133,6 +156,21 @@ export function wsTools(role: agent.Role, caller: agent.ID, h: WsHandlers): Tool
         const input: SpawnInput = { repo: args["repo"] ?? "", branch: br, instruction: args["instruction"] ?? "" };
         const a = await h.spawn(caller, input, signal);
         return ok(a.name.toString());
+      }),
+    });
+    tools.push({
+      name: "ws_add",
+      description:
+        "タスクにリポを足す。fetch して、ブランチなしの worktree `<タスクのディレクトリ>/<名前>` を作り、名前を返す。もうタスクにあれば何もせず今の名前を返す。調べるためにリポを読むときも、本体の checkout ではなく、足した worktree を読む",
+      input: {
+        repo: { description: "リポジトリの置き場所の下で見つかったリポの名前か、本体の絶対パス", optional: false },
+        base: { description: "デフォルトブランチが分からないと言われたときだけ渡す", optional: true },
+      },
+      handle: guarded(async (args, signal) => {
+        // 空は「渡していない」
+        const raw = args["base"] ?? "";
+        const base = raw === "" ? branch.zeroName : branch.newName(raw);
+        return ok(addedText(await h.add(caller, { repo: args["repo"] ?? "", base }, signal)));
       }),
     });
   }

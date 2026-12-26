@@ -9,9 +9,17 @@ import * as fspathtest from "../../fspathtest/fspathtest";
 import { QueuedError } from "../session/errors";
 import * as tasktest from "../task/tasktest/fake";
 import * as orchestrationtest from "./orchestrationtest/fake";
-import { Service } from "./service";
+import { type Added, Service } from "./service";
 
 export const now = new Date("2026-12-21T09:00:00Z");
+
+// addedOf は a のチェックアウトをタスクに足した(added が false なら、もうあった)ときの Spawner.add の結果。
+export function addedOf(a: agent.Agent, added = true): Added {
+  return {
+    checkout: { name: a.name, repo: a.repo, repoDir: a.repo.dir(), worktree: a.worktree, base: a.base },
+    added,
+  };
+}
 
 export function newAgent(name: string): agent.Agent {
   return agent.newAgent(

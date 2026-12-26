@@ -8,7 +8,19 @@ import { Recorder } from "../apptest/recorder";
 import { isQueued } from "../session/errors";
 import { Manager } from "../session/manager";
 import * as sessiontest from "../session/sessiontest/fake";
-import { at, caught, message, newAgent, newEnv, now, orchestratorOf, queued, soloTask, teamTask } from "./helpers.test";
+import {
+  addedOf,
+  at,
+  caught,
+  message,
+  newAgent,
+  newEnv,
+  now,
+  orchestratorOf,
+  queued,
+  soloTask,
+  teamTask,
+} from "./helpers.test";
 import * as orchestrationtest from "./orchestrationtest/fake";
 import { Service } from "./service";
 import { type Member, membersText, wsTools } from "./tools";
@@ -19,6 +31,7 @@ describe("TestSpawnDeliversFirstInstruction", () => {
     const e = newEnv(tk);
     const created = newAgent("stratus");
     e.spawner.agent = created;
+    e.spawner.added = addedOf(created);
 
     const br = branch.newName("align-url");
     const got = await e.svc.spawn(orchestratorOf(tk).id, {
@@ -27,13 +40,13 @@ describe("TestSpawnDeliversFirstInstruction", () => {
       instruction: "README を直して",
     });
     expect(got.id).toEqual(created.id);
-    expect(e.log.methods()).toEqual(["Spawn", "Deliver"]);
+    expect(e.log.methods()).toEqual(["Add", "Spawn", "Deliver"]);
     const calls = e.log.calls();
-    const sp = at(calls, 0);
+    const sp = at(calls, 1);
     expect(sp.task).toEqual(tk.id);
-    expect(sp.ref).toBe(fspathtest.path("/ghq/github.com/kukv/stratus"));
+    expect(sp.ref).toBe("stratus");
     expect(sp.branch).toEqual(br);
-    const d = at(calls, 1);
+    const d = at(calls, 2);
     expect(d.agent).toEqual(created.id);
     expect(d.event).toEqual(message("orchestrator", "", "README を直して"));
   });
@@ -84,12 +97,76 @@ describe("TestSpawnPassesSpawnerError", () => {
     const tk = teamTask();
     const e = newEnv(tk);
     const err = new ConflictError("エージェントは 5 体までです");
+    e.spawner.added = addedOf(newAgent("aurora"), false);
     e.spawner.err = err;
 
     await expect(
       e.svc.spawn(orchestratorOf(tk).id, { repo: "aurora", branch: branch.zeroName, instruction: "増やして" }),
     ).rejects.toBe(err);
-    expect(e.log.methods()).toEqual(["Spawn"]);
+    expect(e.log.methods()).toEqual(["Add", "Spawn"]);
+  });
+});
+
+// ws_spawn は、タスクに無いリポなら先に足してから作る(もうあれば add は何もしない)。
+// 作るときは、足した(か、もうあった)チェックアウトの名前を渡す。
+describe("TestSpawnAddsRepoFirst", () => {
+  for (const added of [true, false]) {
+    test(added ? "足した" : "もうあった", async () => {
+      const tk = teamTask();
+      const e = newEnv(tk);
+      const created = newAgent("nimbus");
+      e.spawner.agent = created;
+      e.spawner.added = addedOf(created, added);
+
+      await e.svc.spawn(orchestratorOf(tk).id, {
+        repo: fspathtest.path("/r/a/nimbus"),
+        branch: branch.newName("align-url"),
+        instruction: "直して",
+      });
+      const calls = e.log.calls();
+      expect(e.log.methods()).toEqual(["Add", "Spawn", "Deliver"]);
+      const ad = at(calls, 0);
+      expect(ad.task).toEqual(tk.id);
+      expect(ad.ref).toBe(fspathtest.path("/r/a/nimbus"));
+      expect(ad.branch).toEqual(branch.zeroName);
+      expect(at(calls, 1).ref).toBe("nimbus");
+    });
+  }
+});
+
+describe("TestSpawnAddFails", () => {
+  test("足せなければ作らず、指示も届けない", async () => {
+    const tk = teamTask();
+    const e = newEnv(tk);
+    e.spawner.agent = newAgent("nimbus");
+    const err = new ConflictError("デフォルトブランチが分かりません");
+    e.spawner.addErr = err;
+
+    await expect(
+      e.svc.spawn(orchestratorOf(tk).id, { repo: "nimbus", branch: branch.zeroName, instruction: "直して" }),
+    ).rejects.toBe(err);
+    expect(e.log.methods()).toEqual(["Add"]);
+  });
+});
+
+describe("TestAddRequiresOrchestrator", () => {
+  test("エージェントが呼ぶと断り、足さない", async () => {
+    const tk = teamTask();
+    const e = newEnv(tk);
+    const err = await caught(e.svc.add(at(tk.agents, 0).id, { repo: "nimbus", base: branch.zeroName }));
+    expect(err).toBeInstanceOf(ConflictError);
+    expect((err as Error).message).toBe("いまの状態ではできません: オーケストレーターだけが使えます");
+    expect(e.log.calls()).toEqual([]);
+  });
+
+  test("オーケストレーターが呼ぶと、タスクに repo と base を渡して足す", async () => {
+    const tk = teamTask();
+    const e = newEnv(tk);
+    const want = addedOf(newAgent("nimbus"));
+    e.spawner.added = want;
+    const got = await e.svc.add(orchestratorOf(tk).id, { repo: "nimbus", base: branch.newName("develop") });
+    expect(got).toBe(want);
+    expect(e.log.calls()).toEqual([{ method: "Add", task: tk.id, ref: "nimbus", branch: branch.newName("develop") }]);
   });
 });
 
@@ -99,6 +176,7 @@ describe("TestSpawnReportsCreatedAgentWhenDeliverFails", () => {
     const tk = teamTask();
     const e = newEnv(tk);
     e.spawner.agent = newAgent("stratus");
+    e.spawner.added = addedOf(newAgent("stratus"));
     const q = queued();
     e.sessions.deliverErr = q;
     const err = await caught(
@@ -115,6 +193,7 @@ describe("TestSpawnReportsCreatedAgentWhenDeliverFails", () => {
     const tk = teamTask();
     const e = newEnv(tk);
     e.spawner.agent = newAgent("stratus");
+    e.spawner.added = addedOf(newAgent("stratus"));
     const boom = new Error("書けません");
     e.sessions.deliverErr = boom;
     const err = await caught(

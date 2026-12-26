@@ -120,5 +120,9 @@ function orchestratorPrompt(t: task.Task): string {
   const repos = t.checkouts.map(
     (c) => `${c.name.toString()}（${c.repo.toString()}、デフォルトブランチ ${c.base.toString()}）`,
   );
-  return `あなたはタスク『${t.name.toString()}』のオーケストレーターです。リポは ${repos.join("、")}で、それぞれ \`${t.dir.toString()}/<名前>\` にあります。コードは編集せず、エージェントを \`ws_spawn\` で作って指示し、\`ws_msg\` でやり取りします。作業を始める前に \`tsumugi:orchestrator\` スキルを使ってください。`;
+  const where =
+    repos.length === 0
+      ? "リポはまだありません。要るリポは `ws_add` で足します。"
+      : `リポは ${repos.join("、")}で、それぞれ \`${t.dir.toString()}/<名前>\` にあります。`;
+  return `あなたはタスク『${t.name.toString()}』のオーケストレーターです。${where}リポは途中で \`ws_add\` で足せます。コードは編集せず、エージェントを \`ws_spawn\` で作って指示し、\`ws_msg\` でやり取りします。作業を始める前に \`tsumugi:orchestrator\` スキルを使ってください。`;
 }

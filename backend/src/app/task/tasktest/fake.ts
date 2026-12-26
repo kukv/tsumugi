@@ -4,6 +4,7 @@ import type * as agent from "../../../domain/agent/agent";
 import * as branch from "../../../domain/branch/branch";
 import { NotFoundError } from "../../../domain/errors";
 import * as fspath from "../../../domain/fspath/fspath";
+import type * as repo from "../../../domain/repo/repo";
 import * as task from "../../../domain/task/task";
 import type * as workspace from "../../../domain/workspace/workspace";
 import type { Git as TaskGit } from "../git";
@@ -12,6 +13,7 @@ import type {
   ContextDeleter,
   Dirs as TaskDirs,
   OutboxDeleter,
+  RepoFinder,
   Stopper as TaskStopper,
   TimelineDeleter,
   WorkspaceFinder,
@@ -82,6 +84,17 @@ export class Workspaces implements WorkspaceFinder {
   }
 }
 
+// Repos は RepoFinder のインメモリ実装。呼ばれた回数を数える。
+export class Repos implements RepoFinder {
+  items: repo.Candidate[] = [];
+  calls = 0;
+
+  async repos(): Promise<repo.Candidate[]> {
+    this.calls++;
+    return [...this.items];
+  }
+}
+
 // Dirs は task の Dirs のインメモリ実装。ディレクトリを集合で持つ(キーは fspath.Abs の toString())。
 export class Dirs implements TaskDirs {
   readonly present = new Set<string>();
@@ -103,6 +116,10 @@ export class Dirs implements TaskDirs {
 
   async exists(dir: fspath.Abs): Promise<boolean> {
     return this.has(dir);
+  }
+
+  async mkdirAll(dir: fspath.Abs): Promise<void> {
+    this.add(dir);
   }
 
   // removeAll は dir とその下のディレクトリを消す。無くても投げない。

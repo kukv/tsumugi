@@ -142,6 +142,7 @@ export function newEnv(
     timeline: tl,
     outbox: new tasktest.Outbox(),
     contexts: new tasktest.Contexts(),
+    repos: new tasktest.Repos(),
     publisher: new Recorder(),
     newTaskID: task.newID,
     newAgentID: agent.newID,

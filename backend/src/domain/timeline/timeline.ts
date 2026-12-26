@@ -33,6 +33,7 @@ export {
   type ToolInit,
   toolHandoff,
   toolReceived,
+  toolWsAdd,
   toolWsBranch,
   toolWsLs,
   toolWsMsg,
