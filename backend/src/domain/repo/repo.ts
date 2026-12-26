@@ -14,6 +14,7 @@ export {
   problemBadName,
   problemNoOrigin,
   problemNone,
+  resolve,
   selectable,
 } from "./candidate";
 

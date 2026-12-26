@@ -1,6 +1,7 @@
 // 置き場所の下で見つかったリポジトリ。
-import { ValidationError } from "../errors";
+import { NotFoundError, ValidationError } from "../errors";
 import * as fspath from "../fspath/fspath";
+import { equalFold } from "../strings";
 import { fromDir, type Path, zeroPath } from "./repo";
 
 // 見つかったリポジトリを選べない理由。problemNone は「選べる」。
@@ -55,6 +56,34 @@ export function judge(dir: fspath.Abs, hasOrigin: boolean): Candidate {
     return new Candidate({ dir, path: zeroPath, problem: problemBadName });
   }
   return new Candidate({ dir, path, problem: hasOrigin ? problemNone : problemNoOrigin });
+}
+
+// ref(本体の絶対パスかフォルダ名)の指すリポジトリを返す。
+// 絶対パスは候補を見ない(画面で選ぶのと同じく、置き場所の外でもよい)。
+// フォルダ名は大文字と小文字を区別せず、候補がちょうど 1 つで、選べるものだけを返す。
+export function resolve(ref: string, cs: readonly Candidate[]): Path {
+  let abs: fspath.Abs | undefined;
+  try {
+    abs = fspath.newAbs(ref);
+  } catch (e) {
+    if (!(e instanceof ValidationError)) throw e;
+  }
+  if (abs !== undefined) return fromDir(abs);
+
+  // problemBadName の候補は path が空で、名前を持たない
+  const hits = cs.filter((c) => !c.path.isZero() && equalFold(c.path.name(), ref));
+  const [hit, ...rest] = hits;
+  if (hit === undefined) {
+    throw new NotFoundError(`置き場所の下にリポジトリがありません: ${ref}`);
+  }
+  if (rest.length > 0) {
+    const paths = hits.map((c) => c.path.toString()).join(", ");
+    throw new ValidationError(`同じ名前のリポジトリが複数あります。フルパスで指定してください: ${paths}`);
+  }
+  if (!selectable(hit.problem)) {
+    throw new ValidationError(`${message(hit.problem)}: ${hit.path.toString()}`);
+  }
+  return hit.path;
 }
 
 // dir の見出し(repo.label と同じ規則)を返す。repo の中(repo.ts と Candidate.label)だけで使う。
