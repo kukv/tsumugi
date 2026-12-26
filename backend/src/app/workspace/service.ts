@@ -18,6 +18,7 @@ export interface Dirs {
   // ほかのファイルがあれば何も消さず false を返す。dir が無ければ true。リンクの行き先は消さない。
   removeIfOnlyLinks(dir: fspath.Abs, signal?: AbortSignal): Promise<boolean>;
   // ensurePolicy は dir の直下の方針ファイルが無ければ template を書き、そのパスを返す。あれば書かない。
+  // dir が無いときと、方針ファイルがふつうのファイルでないときは ConflictError を投げる。
   ensurePolicy(dir: fspath.Abs, template: string, signal?: AbortSignal): Promise<fspath.Abs>;
 }
 

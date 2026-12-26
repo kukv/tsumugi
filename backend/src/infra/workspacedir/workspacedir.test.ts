@@ -451,6 +451,41 @@ describe("TestEnsurePolicy", () => {
     ac.abort(reason);
     expect(await rejection(new Dirs().ensurePolicy(abs(tempDir()), "x", ac.signal))).toBe(reason);
   });
+
+  test("ワークスペースのフォルダが無ければ ConflictError", async () => {
+    const got = await rejection(new Dirs().ensurePolicy(abs(path.join(tempDir(), "gone")), "x"));
+    expect(got).toBeInstanceOf(ConflictError);
+    expect((got as Error).message).toBe(
+      "いまの状態ではできません: 方針ファイルを書けません: ワークスペースのフォルダがありません",
+    );
+  });
+
+  test("tsumugi.md がフォルダなら ConflictError", async () => {
+    const base = tempDir();
+    mkdir(path.join(base, "tsumugi.md"));
+    const got = await rejection(new Dirs().ensurePolicy(abs(base), "x"));
+    expect(got).toBeInstanceOf(ConflictError);
+    expect((got as Error).message).toBe(
+      "いまの状態ではできません: 方針ファイルを開けません: tsumugi.md がファイルではありません",
+    );
+  });
+
+  withLinks("tsumugi.md が行き先の無いリンクなら ConflictError で、行き先を作らない", async () => {
+    const base = tempDir();
+    symlink(path.join(base, "missing.md"), path.join(base, "tsumugi.md"));
+    expect(await rejection(new Dirs().ensurePolicy(abs(base), "x"))).toBeInstanceOf(ConflictError);
+    expect(lstatOk(path.join(base, "missing.md"))).toBe(false);
+  });
+
+  withLinks("tsumugi.md がファイルを指すリンクなら、書かずにパスを返す", async () => {
+    const base = tempDir();
+    const target = path.join(base, "mine.md");
+    writeFileSync(target, "# 自分の方針\n", { mode: 0o600 });
+    symlink(target, path.join(base, "tsumugi.md"));
+    const p = await new Dirs().ensurePolicy(abs(base), "x");
+    expect(p.toString()).toBe(path.join(base, "tsumugi.md"));
+    expect(readFileSync(target, "utf8")).toBe("# 自分の方針\n");
+  });
 });
 
 // Windows の Bun の rm と removeIfOnlyLinks が、リンクの中へ入って行き先を消さないことを確かめる。
