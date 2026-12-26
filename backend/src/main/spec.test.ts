@@ -90,6 +90,8 @@ describe("TestSpec", () => {
       `worktree \`${fspathtest.path("/ws/alpha/tasks/feature-login/tsumugi")}\``,
       "ブランチ `feature/login`",
       "`tsumugi:agent-rules`",
+      // ソロのまま残ったタスクでも、リードがいる前提で案内する(次の起動でリード付きに移る)
+      "宛先 `lead`",
     ]) {
       expect(got.systemPrompt).toContain(want);
     }
@@ -119,11 +121,12 @@ describe("TestSpecOrchestrator", () => {
     expect(leadGuard(got).taskDir.equals(tk.dir)).toBe(true);
     noWsEnv(got);
     const want =
-      "あなたはタスク『feature/sso』のオーケストレーターです。" +
+      "あなたはタスク『feature/sso』のリードです。" +
       `リポは aurora（${fspathtest.path("/ghq/github.com/kukv/aurora")}、デフォルトブランチ main）、warden-tf（${fspathtest.path("/ghq/github.com/acme/warden-tf")}、デフォルトブランチ develop）で、それぞれ \`${fspathtest.path("/ws/alpha/tasks/feature-sso")}/<名前>\` にあります。` +
       "リポは途中で `ws_add` で足せます。" +
-      "コードは編集せず、エージェントを `ws_spawn` で作って指示し、`ws_msg` でやり取りします。" +
-      "作業を始める前に `tsumugi:orchestrator` スキルを使ってください。";
+      "直してよいのは、どのシニアにも渡していない worktree だけです。直す前に `ws_branch` でブランチを切ってください。" +
+      "シニアは `ws_spawn` で作って指示し、`ws_msg` でやり取りします。" +
+      "作業を始める前に `tsumugi:lead` スキルを使ってください。";
     expect(got.systemPrompt).toBe(want);
     expect(toolNames(got)).toEqual(["ws_msg", "ws_ls", "ws_spawn", "ws_add", "ws_branch"]);
     expect(await lsCaller(got, callers)).toBe(o.id.toString());
@@ -157,7 +160,7 @@ describe("TestSpecAgentInOrchestratedTask", () => {
     expect(g.taskDir.toString()).toBe(fspathtest.path("/ws/alpha/tasks/feature-sso"));
     const want =
       `あなたはタスク『feature/sso』のエージェント aurora です。担当は worktree \`${fspathtest.path("/ws/alpha/tasks/feature-sso/aurora")}\` とブランチ \`feature/sso\` だけです。作業を始める前に \`tsumugi:agent-rules\` スキルを使ってください。` +
-      "指示はオーケストレーターから届きます。報告と質問は `ws_msg`（宛先 `orchestrator`）で送ってください。";
+      "指示はリードから届きます。報告と質問は `ws_msg`（宛先 `lead`）で送ってください。";
     expect(got.systemPrompt).toBe(want);
   });
 });
@@ -170,7 +173,7 @@ describe("TestSpecWithoutBranch", () => {
     const tk = solo.tk.with({ agents: [a] }).migrateSolo(agent.newOrchestrator(agent.newID(), solo.tk.dir));
     const want =
       `あなたはタスク『feature/login』のエージェント tsumugi です。担当は worktree \`${fspathtest.path("/ws/alpha/tasks/feature-login/tsumugi")}\` だけです。ブランチはまだありません。コードを変える前に、内容に合う名前を付けて \`ws_branch\` を呼んでください。作業を始める前に \`tsumugi:agent-rules\` スキルを使ってください。` +
-      "指示はオーケストレーターから届きます。報告と質問は `ws_msg`（宛先 `orchestrator`）で送ってください。";
+      "指示はリードから届きます。報告と質問は `ws_msg`（宛先 `lead`）で送ってください。";
     expect(build(tk, a).systemPrompt).toBe(want);
   });
 });

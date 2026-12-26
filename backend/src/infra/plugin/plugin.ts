@@ -8,7 +8,7 @@ import type * as fspath from "../../domain/fspath/fspath";
 import { message } from "../proc/proc";
 import pluginJSON from "./files/.claude-plugin/plugin.json" with { type: "text" };
 import agentRules from "./files/skills/agent-rules/SKILL.md" with { type: "text" };
-import orchestrator from "./files/skills/orchestrator/SKILL.md" with { type: "text" };
+import lead from "./files/skills/lead/SKILL.md" with { type: "text" };
 
 const filePerm = 0o600;
 const dirPerm = 0o750;
@@ -18,7 +18,7 @@ const bundled: Readonly<Record<string, string>> = {
   // JSON として読ませず、書いてあるとおりの文字列で持つ
   ".claude-plugin/plugin.json": pluginJSON as unknown as string,
   "skills/agent-rules/SKILL.md": agentRules,
-  "skills/orchestrator/SKILL.md": orchestrator,
+  "skills/lead/SKILL.md": lead,
 };
 
 // install は同梱のプラグインを dst に置く。

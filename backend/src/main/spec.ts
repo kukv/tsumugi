@@ -1,4 +1,4 @@
-// エージェントかオーケストレーターを起動するときの指定。
+// シニアかリードを起動するときの指定。
 // 前の版から変えたところ:
 // - 環境変数の WS_* と TSUMUGI_BIN は渡さない。道具とガードはアプリの中で動く。
 // - 許可リストに ws の道具の名前を入れない。tools を渡されたアダプターが mcp__tsumugi__* を足す。
@@ -21,13 +21,13 @@ export type SpecDeps = {
   readonly tasks: { find(id: task.ID, signal?: AbortSignal): Promise<task.Task> };
 };
 
-// spec はエージェントかオーケストレーターを起動するときの指定を組む。resume は session の Manager が入れる。
+// spec はシニアかリードを起動するときの指定を組む。resume は session の Manager が入れる。
 export function spec(t: task.Task, a: agent.Agent, d: SpecDeps): StartOptions {
   const tools = wsTools(a.role, a.id, d.handlers());
   if (agent.isOrchestrator(a.role)) {
     return {
       cwd: t.dir,
-      systemPrompt: orchestratorPrompt(t),
+      systemPrompt: leadPrompt(t),
       model: "",
       resume: agent.zeroSessionID,
       pluginDir: d.pluginDir,
@@ -66,19 +66,19 @@ function leadGuard(t: task.Task, d: SpecDeps): LeadGuard {
   };
 }
 
-// rolePrompt はエージェントの役割の指示(初版)。
+// rolePrompt はシニアの役割の指示。タスクには必ずリードがいる前提で、報告の宛先を lead にする。
 function rolePrompt(t: task.Task, a: agent.Agent): string {
   let p = `あなたはタスク『${t.name.toString()}』のエージェント ${a.name.toString()} です。担当は worktree \`${a.worktree.toString()}\` とブランチ \`${a.branch.toString()}\` だけです。`;
   if (a.branch.isZero()) {
     p = `あなたはタスク『${t.name.toString()}』のエージェント ${a.name.toString()} です。担当は worktree \`${a.worktree.toString()}\` だけです。ブランチはまだありません。コードを変える前に、内容に合う名前を付けて \`ws_branch\` を呼んでください。`;
   }
   p += "作業を始める前に `tsumugi:agent-rules` スキルを使ってください。";
-  p += "指示はオーケストレーターから届きます。報告と質問は `ws_msg`（宛先 `orchestrator`）で送ってください。";
+  p += "指示はリードから届きます。報告と質問は `ws_msg`（宛先 `lead`）で送ってください。";
   return p;
 }
 
-// orchestratorPrompt はオーケストレーターの役割の指示(初版)。リポは「名前（フルパス、デフォルトブランチ <base>）」で並べる。
-function orchestratorPrompt(t: task.Task): string {
+// leadPrompt はリードの役割の指示。リポは「名前（フルパス、デフォルトブランチ <base>）」で並べる。
+function leadPrompt(t: task.Task): string {
   const repos = t.checkouts.map(
     (c) => `${c.name.toString()}（${c.repo.toString()}、デフォルトブランチ ${c.base.toString()}）`,
   );
@@ -86,5 +86,5 @@ function orchestratorPrompt(t: task.Task): string {
     repos.length === 0
       ? "リポはまだありません。要るリポは `ws_add` で足します。"
       : `リポは ${repos.join("、")}で、それぞれ \`${t.dir.toString()}/<名前>\` にあります。`;
-  return `あなたはタスク『${t.name.toString()}』のオーケストレーターです。${where}リポは途中で \`ws_add\` で足せます。コードは編集せず、エージェントを \`ws_spawn\` で作って指示し、\`ws_msg\` でやり取りします。作業を始める前に \`tsumugi:orchestrator\` スキルを使ってください。`;
+  return `あなたはタスク『${t.name.toString()}』のリードです。${where}リポは途中で \`ws_add\` で足せます。直してよいのは、どのシニアにも渡していない worktree だけです。直す前に \`ws_branch\` でブランチを切ってください。シニアは \`ws_spawn\` で作って指示し、\`ws_msg\` でやり取りします。作業を始める前に \`tsumugi:lead\` スキルを使ってください。`;
 }
