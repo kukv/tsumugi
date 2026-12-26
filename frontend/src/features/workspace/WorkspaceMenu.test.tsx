@@ -10,7 +10,13 @@ import { WorkspaceMenu } from "./WorkspaceMenu";
 
 // メニューを開いて描く
 function open(workspaces: WorkspaceView[], current: WorkspaceView | null = workspaces[0], platform?: Platform) {
-  const handlers = { onPick: vi.fn(), onNew: vi.fn(), onClose: vi.fn() };
+  const handlers = {
+    onPick: vi.fn(),
+    onNew: vi.fn(),
+    onClose: vi.fn(),
+    onOpenPolicy: vi.fn(),
+    onToggleSpecReview: vi.fn(),
+  };
   function Harness() {
     const [shown, setShown] = useState(true);
     return (
@@ -39,9 +45,16 @@ const rows = () =>
       return copy.textContent?.replace(/\s+/g, " ").trim();
     });
 
-test("ツリーの順に返事待ちの件数と ⌘ の番号を付けて並べ、その下に作ると閉じるを置く", () => {
+test("ツリーの順に返事待ちの件数と ⌘ の番号を付けて並べ、その下に作る・方針・spec の承認・閉じるを置く", () => {
   open(sampleTree);
-  expect(rows()).toEqual(["home-lab 返事待ち 2 ⌘1", "task-mgmt ⌘2", "新しいワークスペース", "home-lab を閉じる"]);
+  expect(rows()).toEqual([
+    "home-lab 返事待ち 2 ⌘1",
+    "task-mgmt ⌘2",
+    "新しいワークスペース",
+    "方針を開く",
+    "spec の承認を求めない",
+    "home-lab を閉じる",
+  ]);
   expect(
     within(menu())
       .getByRole("button", { name: /^home-lab 返事待ち/ })
@@ -85,10 +98,16 @@ test("6 個以上なら絞り込む欄にフォーカスが入り、打つと名
   expect(document.activeElement).toBe(field);
 
   await user.keyboard("BLOG");
-  expect(rows()).toEqual(["blog ⌘4", "新しいワークスペース", "home-lab を閉じる"]);
+  expect(rows()).toEqual([
+    "blog ⌘4",
+    "新しいワークスペース",
+    "方針を開く",
+    "spec の承認を求めない",
+    "home-lab を閉じる",
+  ]);
 
   await user.keyboard("x");
-  expect(rows()).toEqual(["新しいワークスペース", "home-lab を閉じる"]);
+  expect(rows()).toEqual(["新しいワークスペース", "方針を開く", "spec の承認を求めない", "home-lab を閉じる"]);
   expect(within(menu()).getByText("見つかりません")).toBeTruthy();
 });
 
@@ -100,7 +119,7 @@ test("閉じて開き直すと、絞り込みの文字は空に戻る", async ()
 
   await user.click(screen.getByRole("button", { name: "切り替える" }));
   expect(screen.getByRole("textbox", { name: "絞り込む" })).toHaveProperty("value", "");
-  expect(rows()).toHaveLength(8);
+  expect(rows()).toHaveLength(10);
 });
 
 test("行を押すと選び、メニューを閉じる", async () => {
@@ -119,4 +138,26 @@ test("「新しいワークスペース」と「<名前> を閉じる」", async
   await user.click(screen.getByRole("button", { name: "新しいワークスペース" }));
   await waitFor(() => expect(onNew).toHaveBeenCalledTimes(1));
   expect(onPick).not.toHaveBeenCalled();
+});
+
+test.each([
+  [true, "spec の承認を求めない", false],
+  [false, "spec の承認を求める", true],
+])("spec の承認が %s なら「%s」を出し、押すと逆に切り替える", async (specReview, label, next) => {
+  const ws = { ...sampleTree[0], name: "ws", specReview };
+  const { user, onToggleSpecReview } = open([ws], ws);
+  await user.click(screen.getByRole("button", { name: label }));
+  await waitFor(() => expect(onToggleSpecReview).toHaveBeenCalledWith("ws", next));
+});
+
+test("「方針を開く」を押すと、選んでいるワークスペースの方針を開く", async () => {
+  const ws = { ...sampleTree[0], name: "ws" };
+  const { user, onOpenPolicy } = open([ws], ws);
+  await user.click(screen.getByRole("button", { name: "方針を開く" }));
+  await waitFor(() => expect(onOpenPolicy).toHaveBeenCalledWith("ws"));
+});
+
+test("選んでいるワークスペースが無ければ、方針と spec の承認の項目は出ない", () => {
+  open(sampleTree, null);
+  expect(rows()).toEqual(["home-lab 返事待ち 2 ⌘1", "task-mgmt ⌘2", "新しいワークスペース"]);
 });

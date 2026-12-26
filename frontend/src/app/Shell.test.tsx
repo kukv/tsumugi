@@ -16,6 +16,7 @@ import {
 } from "../testing/samples";
 import { stubScroll } from "../testing/stubScroll";
 import type { AgentEvent, ConnectAgentEvents } from "./agentEvents";
+import { clearNotice, useNotice } from "./notice";
 import { Shell } from "./Shell";
 import type { WindowFrame } from "./windowFrame";
 
@@ -458,7 +459,10 @@ function creating(initial: WorkspaceView[]): Partial<Api> {
   return {
     tree: async () => tree,
     createWorkspace: async (name) =>
-      void (tree = [...tree, { name, dir: `/Users/me/dev/workspaces/${name}`, repos: [], tasks: [] }]),
+      void (tree = [
+        ...tree,
+        { name, dir: `/Users/me/dev/workspaces/${name}`, repos: [], specReview: true, tasks: [] },
+      ]),
   };
 }
 
@@ -541,7 +545,11 @@ test("ツリーの取り直しに失敗しても、会話と書きかけの文�
 
 test("タスクの無いワークスペースでは、作り方を案内し、右の欄のボタンは出さない", async () => {
   renderWithApi(<Shell />, {
-    api: fakeApi({ tree: async () => [{ name: "blog", dir: "/Users/me/dev/workspaces/blog", repos: [], tasks: [] }] }),
+    api: fakeApi({
+      tree: async () => [
+        { name: "blog", dir: "/Users/me/dev/workspaces/blog", repos: [], specReview: true, tasks: [] },
+      ],
+    }),
   });
   expect(await screen.findByText("blog で何を進めますか?")).toBeTruthy();
   expect(screen.queryByRole("button", { name: "右の欄" })).toBeNull();
@@ -816,7 +824,7 @@ test("ワークスペースを閉じる確認の間に通知から別の会話�
   const blogTask = { ...soloOther, id: "00000000-0000-4000-8000-000000000198", workspace: "blog", title: "blog-task" };
   let tree: WorkspaceView[] = [
     sampleTree[0],
-    { name: "blog", dir: "/Users/me/dev/workspaces/blog", repos: [], tasks: [blogTask] },
+    { name: "blog", dir: "/Users/me/dev/workspaces/blog", repos: [], specReview: true, tasks: [blogTask] },
     sampleTree[1],
   ];
   const { user, open } = await startWithEvents({
@@ -906,4 +914,47 @@ test.each<[string, (user: User) => Promise<void>]>([
 
   expect(outside).toEqual([]);
   expect(screen.getByRole("dialog", { name: title })).toBe(dialog);
+});
+
+function NoticeProbe() {
+  return <p data-testid="notice">{useNotice()?.message}</p>;
+}
+
+test("spec の承認を切り替えると、ツリーを取り直してメニューの項目が変わる", async () => {
+  let tree: WorkspaceView[] = sampleTree;
+  const setSpecReview = vi.fn(async (name: string, on: boolean) => {
+    tree = tree.map((w) => (w.name === name ? { ...w, specReview: on } : w));
+  });
+  const { user } = await start({ tree: async () => tree, setSpecReview });
+  await pick(user, "ワークスペース home-lab", "spec の承認を求めない");
+  await waitFor(() => expect(setSpecReview).toHaveBeenCalledWith("home-lab", false));
+
+  await noDialog();
+  await user.click(button("ワークスペース home-lab"));
+  expect(await screen.findByRole("button", { name: "spec の承認を求める" })).toBeTruthy();
+});
+
+test.each<[string, string, Partial<Api>]>([
+  ["spec の承認を求めない", "setSpecReview", { setSpecReview: failing }],
+  ["方針を開く", "openPolicy", { openPolicy: failing }],
+])("「%s」が失敗したら、知らせに出す(%s)", async (item, _, overrides) => {
+  onTestFinished(() => act(clearNotice));
+  const user = userEvent.setup();
+  renderWithApi(
+    <>
+      <Shell />
+      <NoticeProbe />
+    </>,
+    { api: fakeApi(overrides) },
+  );
+  await composerFocused("warden-tf");
+  await pick(user, "ワークスペース home-lab", item);
+  await waitFor(() => expect(screen.getByTestId("notice").textContent).toBe("予期しないエラーが起きました"));
+});
+
+test("「方針を開く」で、選んでいるワークスペースの方針を開く", async () => {
+  const openPolicy = vi.fn(async () => {});
+  const { user } = await start({ openPolicy });
+  await pick(user, "ワークスペース home-lab", "方針を開く");
+  await waitFor(() => expect(openPolicy).toHaveBeenCalledWith("home-lab"));
 });

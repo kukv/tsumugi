@@ -193,7 +193,13 @@ test("名前を変えたら、ツリーを取り直した名前が出る", async
   const user = userEvent.setup();
   let title = sampleTask.title;
   const tree = async () => [
-    { name: "home-lab", dir: "/Users/me/dev/workspaces/home-lab", repos: [], tasks: [{ ...sampleTask, title }] },
+    {
+      name: "home-lab",
+      dir: "/Users/me/dev/workspaces/home-lab",
+      repos: [],
+      specReview: true,
+      tasks: [{ ...sampleTask, title }],
+    },
   ];
   const renameTask = async (_: string, next: string) => void (title = next);
   function FromTree() {

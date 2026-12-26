@@ -60,6 +60,8 @@ export function createElectrobunApi(request: Request): Api {
     closeTask: (taskId) => call(request, "closeTask", { taskId }),
     setViewing: (agentId) => call(request, "setViewing", { agentId }),
     closeWorkspace: (name, removeDir) => call(request, "closeWorkspace", { name, removeDir }),
+    openPolicy: (name) => call(request, "openPolicy", { name }),
+    setSpecReview: (name, on) => call(request, "setSpecReview", { name, on }),
     settings: async () => {
       const s = await call(request, "settings", undefined);
       return { ...s, repoRoots: s.repoRoots ?? [] };

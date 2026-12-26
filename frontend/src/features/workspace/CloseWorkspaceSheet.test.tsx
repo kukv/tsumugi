@@ -15,7 +15,13 @@ function NoticeProbe() {
   return <p data-testid="notice">{useNotice()?.message}</p>;
 }
 
-const emptyWs: WorkspaceView = { name: "empty-ws", dir: "/Users/me/dev/workspaces/empty-ws", repos: [], tasks: [] };
+const emptyWs: WorkspaceView = {
+  name: "empty-ws",
+  dir: "/Users/me/dev/workspaces/empty-ws",
+  repos: [],
+  specReview: true,
+  tasks: [],
+};
 // home-lab にはタスクが 3 つある
 const homeLab = sampleTree[0];
 

@@ -14,6 +14,8 @@ const meta: Meta<typeof WorkspaceMenu> = {
     onPick: () => {},
     onNew: () => {},
     onClose: () => {},
+    onOpenPolicy: () => {},
+    onToggleSpecReview: () => {},
   },
   // 開いた状態から始める
   render: function Opened(args) {
@@ -34,4 +36,9 @@ export const 通常: Story = { args: { workspaces: sampleTree, current: sampleTr
 // 6 個以上なので絞り込む欄が出る
 export const ワークスペースが7つ: Story = {
   args: { workspaces: sampleManyWorkspaces, current: sampleManyWorkspaces[2] },
+};
+
+// spec の承認を求めないワークスペースでは、「spec の承認を求める」を出す
+export const specの承認を求めない: Story = {
+  args: { workspaces: sampleTree, current: { ...sampleTree[0], specReview: false } },
 };

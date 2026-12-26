@@ -51,7 +51,11 @@ export const 空: Story = { decorators: [withApi({ tree: async () => [] })] };
 
 export const タスク0件: Story = {
   decorators: [
-    withApi({ tree: async () => [{ name: "blog", dir: "/Users/me/dev/workspaces/blog", repos: [], tasks: [] }] }),
+    withApi({
+      tree: async () => [
+        { name: "blog", dir: "/Users/me/dev/workspaces/blog", repos: [], specReview: true, tasks: [] },
+      ],
+    }),
   ],
 };
 

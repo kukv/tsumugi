@@ -102,6 +102,10 @@ export interface Api {
   setViewing(agentId: string): Promise<void>;
   // removeDir のとき、中がリンクだけのディレクトリを消す。ほかのファイルがあれば残し、dirKept と dir で知らせる
   closeWorkspace(name: string, removeDir: boolean): Promise<WorkspaceClosedView>;
+  // ワークスペースの方針のファイルを、利用者の既定のアプリで開く(無ければ雛形を書いてから開く)
+  openPolicy(name: string): Promise<void>;
+  // ワークスペースのシニアに、実装の前の spec の承認を求めるかを切り替える
+  setSpecReview(name: string, on: boolean): Promise<void>;
   settings(): Promise<SettingsView>;
   // 置き場所を保存し、まだなら既存のワークスペースを取り込む(取り込みに失敗しても、もう一度呼べる)
   saveLocations(input: LocationsInput): Promise<void>;

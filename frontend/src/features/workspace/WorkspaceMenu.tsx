@@ -1,4 +1,4 @@
-import { Archive, Plus } from "lucide-react";
+import { Archive, FileText, Plus, ShieldCheck } from "lucide-react";
 import { type ReactElement, useState } from "react";
 import type { WorkspaceView } from "../../api/client";
 import { useApp } from "../../app/AppProviders";
@@ -24,10 +24,23 @@ type Props = RowsProps & {
   trigger: ReactElement;
   onNew: () => void;
   onClose: (name: string) => void;
+  onOpenPolicy: (name: string) => void;
+  onToggleSpecReview: (name: string, on: boolean) => void;
 };
 
-// ワークスペースの切り替え(⌘O)。作成と、選んでいるワークスペースを閉じる操作も入れる
-export function WorkspaceMenu({ workspaces, current, open, onOpenChange, trigger, onPick, onNew, onClose }: Props) {
+// ワークスペースの切り替え(⌘O)。作成と、選んでいるワークスペースの方針・spec の承認の切り替え・閉じる操作も入れる
+export function WorkspaceMenu({
+  workspaces,
+  current,
+  open,
+  onOpenChange,
+  trigger,
+  onPick,
+  onNew,
+  onClose,
+  onOpenPolicy,
+  onToggleSpecReview,
+}: Props) {
   return (
     <Popover label="ワークスペース" width={280} trigger={trigger} open={open} onOpenChange={onOpenChange}>
       <Rows workspaces={workspaces} current={current} onPick={onPick} />
@@ -36,9 +49,17 @@ export function WorkspaceMenu({ workspaces, current, open, onOpenChange, trigger
         新しいワークスペース
       </PopoverItem>
       {current && (
-        <PopoverItem icon={Archive} onSelect={() => onClose(current.name)}>
-          {current.name} を閉じる
-        </PopoverItem>
+        <>
+          <PopoverItem icon={FileText} onSelect={() => onOpenPolicy(current.name)}>
+            方針を開く
+          </PopoverItem>
+          <PopoverItem icon={ShieldCheck} onSelect={() => onToggleSpecReview(current.name, !current.specReview)}>
+            {current.specReview ? "spec の承認を求めない" : "spec の承認を求める"}
+          </PopoverItem>
+          <PopoverItem icon={Archive} onSelect={() => onClose(current.name)}>
+            {current.name} を閉じる
+          </PopoverItem>
+        </>
       )}
     </Popover>
   );
