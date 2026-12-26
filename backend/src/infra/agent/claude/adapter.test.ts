@@ -1,5 +1,5 @@
 import type { SpawnOptions } from "@anthropic-ai/claude-agent-sdk";
-import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, type Mock, spyOn, test } from "bun:test";
 import { chmodSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { Process, StartOptions, ToolSpec } from "../../../app/session/cli";
@@ -16,8 +16,24 @@ import { drain, removeTemps, startOpts, tempDir, waitFor } from "./testutil.test
 const onWindows = process.platform === "win32";
 const fakeBin = path.join(path.parse(process.cwd()).root, "tsumugi-fake", "claude");
 
+// SDK は、道具を渡したときにアダプターが足す allowedTools の mcp__tsumugi__* が canUseTool より先に通すことを、
+// 起動のたびに process.emitWarning で知らせる。決めた振る舞いで、ここでは確かめないので、その警告だけを出力に出さない。
+const shadowedCode = "CLAUDE_SDK_CAN_USE_TOOL_SHADOWED";
+const emitWarning = process.emitWarning.bind(process);
+let quietShadowed: Mock<typeof process.emitWarning> | undefined;
+beforeEach(() => {
+  quietShadowed = spyOn(process, "emitWarning").mockImplementation(((
+    warning: string | Error,
+    options?: { code?: string },
+  ) => {
+    if (typeof options === "object" && options?.code === shadowedCode) return;
+    emitWarning(warning, options as never);
+  }) as typeof process.emitWarning);
+});
+
 const procs: Process[] = [];
 afterEach(async () => {
+  quietShadowed?.mockRestore();
   for (const p of procs.splice(0)) await p.stop(1000);
   removeTemps();
   cleanupGuard();
@@ -398,7 +414,14 @@ describe("TestProbeCommandsFailsWithoutResponse", () => {
       setTimeout(() => p.exit(0), 20);
       return p;
     };
-    expect(await new ClaudeAdapter(fakeBin, spawn).commands(startOpts())).toEqual({ ok: false });
+    // 取れなかったことはログに残す(出力には出さない)
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      expect(await new ClaudeAdapter(fakeBin, spawn).commands(startOpts())).toEqual({ ok: false });
+      expect(warn).toHaveBeenCalledWith("使えるコマンドの一覧を取れませんでした", expect.anything());
+    } finally {
+      warn.mockRestore();
+    }
   });
 });
 
@@ -459,12 +482,23 @@ describe("TestProbePlanUsage", () => {
         (l) => l["type"] === "control_request" && (l["request"] as { subtype?: unknown })["subtype"] === "get_usage",
       );
     const start = Date.now();
-    ctrl.abort(new Error("取り消し"));
-    expect(await asking).toBe(ctrl.signal.reason);
-    // 問い合わせの上限(5 秒)を待たずに戻り、戻ったときには止まっている
-    // 取り消しですぐ kill するので、止めるのを待つ上限(2 秒)より早く戻る
-    expect(Date.now() - start).toBeLessThan(1000);
-    expect(f.last().killed).toBe(true);
+    // 止められた問い合わせが失敗したことは、戻ったあとでログに残る(出力には出さない)
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      ctrl.abort(new Error("取り消し"));
+      expect(await asking).toBe(ctrl.signal.reason);
+      // 問い合わせの上限(5 秒)を待たずに戻り、戻ったときには止まっている
+      // 取り消しですぐ kill するので、止めるのを待つ上限(2 秒)より早く戻る
+      expect(Date.now() - start).toBeLessThan(1000);
+      expect(f.last().killed).toBe(true);
+      expect(await waitFor(() => warn.mock.calls.length > 0, 5000)).toBe(true);
+      expect(warn).toHaveBeenCalledWith(
+        "claude への問い合わせに失敗しました",
+        expect.objectContaining({ what: "使用率" }),
+      );
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   test("initialize の返事が無いまま終われば、投げずに ok が false", async () => {

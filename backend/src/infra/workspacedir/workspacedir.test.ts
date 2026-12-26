@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import {
   chmodSync,
   lstatSync,
@@ -232,10 +232,16 @@ describe("TestScanSkipsUnreadableWorkspace", () => {
     // 一時ディレクトリを消せるよう戻す
     cleanups.push(() => chmodSync(locked, 0o755));
 
-    // 読めないワークスペースで止まらない
-    const got = await new Dirs().scan(abs(root), [abs(tempDir())]);
+    // 読めないワークスペースで止まらない。飛ばしたことはログに残す(出力には出さない)
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const got = await new Dirs().scan(abs(root), [abs(tempDir())]);
 
-    expect(got.map((w) => w.name.toString())).toEqual(["ok"]);
+      expect(got.map((w) => w.name.toString())).toEqual(["ok"]);
+      expect(warn).toHaveBeenCalledWith("ワークスペースのディレクトリを読めないので飛ばします", expect.anything());
+    } finally {
+      warn.mockRestore();
+    }
   });
 });
 

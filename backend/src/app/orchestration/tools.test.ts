@@ -328,24 +328,37 @@ describe("TestMsgQueuedReturnsNote", () => {
   const note =
     "受け付けました。相手を起動できなかったので溜めてあり、次に起動したときに届きます。送り直さないでください。";
 
+  // 溜めたことはログに残す(出力には出さない)
   test("MsgQueuedReturnsNote", async () => {
     const { h } = fakeHandlers({ messageError: new QueuedError({ cause: new Error("起動できません") }) });
-    const res = await callTool(wsTools(agent.roleOrchestrator, agent.newID(), h, false), "ws_msg", {
-      to: "aurora",
-      text: "進み具合は?",
-    });
-    expect(res).toEqual({ text: note, isError: false });
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const res = await callTool(wsTools(agent.roleOrchestrator, agent.newID(), h, false), "ws_msg", {
+        to: "aurora",
+        text: "進み具合は?",
+      });
+      expect(res).toEqual({ text: note, isError: false });
+      expect(warn).toHaveBeenCalledWith("ws_msg の宛先を起動できず、溜めました", expect.anything());
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   test("包まれた QueuedError も溜まっただけとみなす", async () => {
     // cause をたどる
     const wrapped = new Error("包んだ", { cause: new QueuedError() });
     const { h } = fakeHandlers({ messageError: wrapped });
-    const res = await callTool(wsTools(agent.roleOrchestrator, agent.newID(), h, false), "ws_msg", {
-      to: "aurora",
-      text: "進み具合は?",
-    });
-    expect(res).toEqual({ text: note, isError: false });
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const res = await callTool(wsTools(agent.roleOrchestrator, agent.newID(), h, false), "ws_msg", {
+        to: "aurora",
+        text: "進み具合は?",
+      });
+      expect(res).toEqual({ text: note, isError: false });
+      expect(warn).toHaveBeenCalledWith("ws_msg の宛先を起動できず、溜めました", expect.anything());
+    } finally {
+      warn.mockRestore();
+    }
   });
 });
 
