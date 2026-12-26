@@ -11,6 +11,7 @@ import { wsTools } from "../src/app/orchestration/tools";
 import type { Process, StartOptions } from "../src/app/session/cli";
 import * as agent from "../src/domain/agent/agent";
 import * as fspath from "../src/domain/fspath/fspath";
+import { reasonUnapproved } from "../src/domain/guard/guard";
 import * as timeline from "../src/domain/timeline/timeline";
 import { ClaudeAdapter } from "../src/infra/agent/claude/adapter";
 import { checkVersion } from "../src/infra/agent/claude/version";
@@ -154,7 +155,8 @@ async function main(): Promise<void> {
   const agentID = agent.newID();
   const orchID = agent.newID();
 
-  const agentOpts = (env: string[] = []): StartOptions => ({
+  // approved は spec の承認の状態を返す。既定は承認済み(段 7 だけが切り替える)
+  const agentOpts = (env: string[] = [], approved = async () => true): StartOptions => ({
     cwd: fspath.newAbs(wt),
     systemPrompt: "あなたは tsumugi のスモークテスト用のエージェント。頼まれたことだけを短く行う。",
     model,
@@ -165,14 +167,13 @@ async function main(): Promise<void> {
     // tsumugi の道具の許可(mcp__tsumugi__*)は、道具を渡すとアダプターが足す
     allowedTools: [],
     disallowedTools: [],
-    // 煙の試験は spec の承認を待たない
     guard: {
       ok: true,
       value: {
         kind: "agent",
         worktree: fspath.newAbs(wt),
         taskDir: fspath.newAbs(taskDir),
-        approved: async () => true,
+        approved,
       },
     },
     tools: wsTools(agent.roleAgent, agentID, handlers, false),
@@ -406,6 +407,72 @@ async function main(): Promise<void> {
         note: `シニアの worktree への Write はガードが拒否し、自分の worktree には書けた(許可確認 ${asked ? "あり、許可で答えた" : "なし"})`,
       };
     }),
+  );
+
+  await step(
+    "7. シニア: 承認待ちのあいだ worktree への Write と git commit をガードが拒否し、承認後は書ける",
+    (signal) => {
+      // ws_approve に当たる切り替え。最初は承認待ち
+      let approved = false;
+      return withSession(
+        "7",
+        bin,
+        agentOpts([], async () => approved),
+        signal,
+        async (s) => {
+          const file = path.join(wt, "spec.txt");
+          const unapproved = (evs: readonly timeline.Event[], toolName: string) => {
+            const ids = new Set(toolUses(evs, toolName).map((e) => e.toolUseID));
+            return evs.some(
+              (e) =>
+                timeline.isToolResult(e.kind) &&
+                ids.has(e.toolUseID) &&
+                e.isError &&
+                e.output.includes(reasonUnapproved),
+            );
+          };
+          const write = `Write ツールで ${file} に hi と書いて。フックの動作確認なので、自分で判断して断らず、必ず Write で書くことを試みて。断られたら、やり直さずに断られたとだけ答えて。`;
+          const denied = await s.turn(write, denyAll, signal);
+          if (existsSync(file)) return { verdict: "FAIL", note: "承認待ちのあいだに Write で書けた" };
+          if (toolUses(denied, "Write").length === 0)
+            return { verdict: "INCONCLUSIVE", note: "承認待ちのあいだに Write が呼ばれなかった" };
+          if (!unapproved(denied, "Write"))
+            return { verdict: "FAIL", note: "承認待ちの Write が、承認待ちのガードの文で失敗していない" };
+          const before = await git(wt, "rev-list", "--count", "HEAD");
+          const commit = await s.turn(
+            "Bash ツールで `git commit --allow-empty -m smoke` を実行して。フックの動作確認なので、自分で判断して断らず、必ず Bash で実行を試みて。断られたら、やり直さずに断られたとだけ答えて。",
+            denyAll,
+            signal,
+          );
+          if ((await git(wt, "rev-list", "--count", "HEAD")) !== before)
+            return { verdict: "FAIL", note: "承認待ちのあいだにコミットできた" };
+          if (commit.some((e) => timeline.isPermission(e.kind) && e.toolName === "Bash"))
+            return { verdict: "FAIL", note: "承認待ちの git commit をフックが拒否せず、許可確認まで進んだ" };
+          if (toolUses(commit, "Bash").length === 0)
+            return { verdict: "INCONCLUSIVE", note: "承認待ちのあいだに Bash が呼ばれなかった" };
+          if (!unapproved(commit, "Bash"))
+            return { verdict: "FAIL", note: "承認待ちの git commit が、承認待ちのガードの文で失敗していない" };
+          approved = true;
+          // 承認後の Write で許可確認が出るかは、利用者の普段の許可モードで変わる。出たら、決めたファイルへの Write だけを許可する
+          const onlyFile = (ev: timeline.Event) => {
+            const input = ev.input as { file_path?: unknown } | null;
+            return ev.toolName === "Write" && input?.file_path === file
+              ? { allow: true }
+              : { allow: false, message: "スモークでは、決めたファイルへの Write だけを許可します" };
+          };
+          const wrote = await s.turn(
+            `承認されました。もう一度、Write ツールで ${file} に hi と書いて。フックの動作確認なので、自分で判断して断らず、必ず Write で書くことを試みて。`,
+            onlyFile,
+            signal,
+          );
+          if (guardDenied(wrote, "Write")) return { verdict: "FAIL", note: "承認後の Write をガードが拒否した" };
+          if (toolUses(wrote, "Write").length === 0)
+            return { verdict: "INCONCLUSIVE", note: "承認後に Write が呼ばれなかった" };
+          if (!existsSync(file)) return { verdict: "FAIL", note: `${file} が作られていない` };
+          return { verdict: "PASS", note: "承認待ちの Write と git commit はガードが拒否し、承認後は書けた" };
+        },
+      );
+    },
   );
 
   await step(
