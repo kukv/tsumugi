@@ -90,9 +90,10 @@ function plan(taskDir: fspath.Abs, existing: readonly Checkout[], picks: readonl
 }
 
 // チェックアウトを名前(aurora)かリポの本体の絶対パスで引く。どちらでもなければ NotFoundError。
+// 名前は大文字と小文字を区別せずに比べる(planAdded が区別せずに重ならないようにしている)。
 // パスは repo.Path の equals で比べる(大文字と小文字、末尾の / の違いは同じリポとみなす)。
 export function findCheckout(t: Task, ref: string): Checkout {
-  let found = t.checkouts.find((c) => c.name.toString() === ref);
+  let found = t.checkouts.find((c) => equalFold(c.name.toString(), ref));
   if (found === undefined) {
     const p = pathOf(ref);
     if (p.ok) {

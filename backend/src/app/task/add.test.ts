@@ -60,6 +60,8 @@ describe("TestAddByName", () => {
 describe("TestAddExisting", () => {
   const cases = [
     { name: "ExistingByName", ref: "aurora" },
+    // 名前は大文字と小文字を区別しない
+    { name: "ExistingByNameCase", ref: "AURORA" },
     { name: "ExistingByPath", ref: path("/R/A/AURORA/") },
   ];
   for (const tc of cases) {
@@ -73,6 +75,24 @@ describe("TestAddExisting", () => {
       await requireUntouched(e, tk);
     });
   }
+});
+
+describe("TestAddExistingUnderOtherName", () => {
+  test("名前で指したリポが別名で入っている", async () => {
+    const e = newEnv();
+    e.in = { ...e.in, repos: choices("/r/a/aurora", "/r/b/aurora") };
+    const tk = await createdTask(e);
+    e.repos.items = [repo.judge(abs("/r/a/aurora"), true)];
+
+    // 名前 aurora のチェックアウトは無いので、候補から引いて fetch したあと、パスで今あるものと分かる
+    const got = await e.svc.add(tk.id, "aurora", branch.zeroName);
+    expect(got.added).toBe(false);
+    expect(got.checkout.name.toString()).toBe("a-aurora");
+    expect(got.checkout).toEqual(at(tk.checkouts, 0));
+    expect(e.git.called("AddDetachedWorktree")).toEqual([]);
+    expect((await e.tasks.find(tk.id)).checkouts.length).toBe(2);
+    expect(e.pub.events()).toEqual([]);
+  });
 });
 
 describe("TestAddNameClash", () => {

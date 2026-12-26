@@ -89,9 +89,11 @@ describe("TestPlanCheckoutsIgnoresCase", () => {
 
 describe("TestFindCheckout", () => {
   const tk = orchestratedTask("github.com/kukv/aurora", "github.com/kukv/warden-tf");
-  // パスは大文字と小文字、末尾の / が違っても同じリポとして引く
+  // 名前とパスは大文字と小文字が違っても、パスは末尾の / が違っても同じリポとして引く
   for (const ref of [
     "warden-tf",
+    "WARDEN-TF",
+    "Warden-Tf",
     fspathtest.path("/ghq/github.com/kukv/warden-tf"),
     fspathtest.path("/GHQ/github.com/kukv/Warden-tf"),
     fspathtest.path("/ghq/github.com/kukv/warden-tf/"),
