@@ -138,11 +138,24 @@ describe("TestSpecOrchestrator", () => {
     const want =
       "あなたはタスク『feature/sso』のオーケストレーターです。" +
       `リポは aurora（${fspathtest.path("/ghq/github.com/kukv/aurora")}、デフォルトブランチ main）、warden-tf（${fspathtest.path("/ghq/github.com/acme/warden-tf")}、デフォルトブランチ develop）で、それぞれ \`${fspathtest.path("/ws/alpha/tasks/feature-sso")}/<名前>\` にあります。` +
+      "リポは途中で `ws_add` で足せます。" +
       "コードは編集せず、エージェントを `ws_spawn` で作って指示し、`ws_msg` でやり取りします。" +
       "作業を始める前に `tsumugi:orchestrator` スキルを使ってください。";
     expect(got.systemPrompt).toBe(want);
     expect(toolNames(got)).toEqual(["ws_msg", "ws_ls", "ws_spawn", "ws_add"]);
     expect(await lsCaller(got, callers)).toBe(o.id.toString());
+  });
+});
+
+// リポを選ばずに作ったタスクでは、空の一覧を並べず、ws_add を案内する。
+describe("TestOrchestratorPromptNoRepos", () => {
+  test("OrchestratorPromptNoRepos", () => {
+    const { tk, o } = orchestratedTask();
+    const got = build(tk.with({ checkouts: [], agents: [] }), o).systemPrompt;
+
+    expect(got).toContain("リポはまだありません。要るリポは `ws_add` で足します。");
+    expect(got).toContain("リポは途中で `ws_add` で足せます。");
+    expect(got).not.toContain("リポは で");
   });
 });
 
