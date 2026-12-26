@@ -84,6 +84,8 @@ export const toolWsMsg = "mcp__tsumugi__ws_msg";
 export const toolWsLs = "mcp__tsumugi__ws_ls";
 // オーケストレーターがエージェントを作る道具。
 export const toolWsSpawn = "mcp__tsumugi__ws_spawn";
+// オーケストレーターがタスクにリポを足す道具。
+export const toolWsAdd = "mcp__tsumugi__ws_add";
 // エージェントが担当の worktree にブランチを切る道具。
 export const toolWsBranch = "mcp__tsumugi__ws_branch";
 // 道具ではなく、オーケストレーターに届いたエージェントの文の行。
@@ -96,6 +98,7 @@ const toolLabels: ReadonlyMap<string, string> = new Map([
   [toolWsMsg, "メッセージを送る"],
   [toolWsLs, "エージェントの一覧"],
   [toolWsSpawn, "エージェントを作る"],
+  [toolWsAdd, "リポを足す"],
   [toolWsBranch, "ブランチを切る"],
   [toolReceived, "メッセージが届く"],
   [toolHandoff, "引き継ぎ"],
