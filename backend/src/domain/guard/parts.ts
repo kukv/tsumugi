@@ -190,7 +190,7 @@ export function commits(sub: string, args: readonly string[]): boolean {
 }
 
 // NAME=value の形の語か(環境変数の前置き)を返す。
-function isAssignment(w: string): boolean {
+export function isAssignment(w: string): boolean {
   const at = w.indexOf("=");
   if (at < 0) {
     return false;

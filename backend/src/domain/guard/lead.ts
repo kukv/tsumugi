@@ -10,6 +10,7 @@ import {
   fields,
   gitCommand,
   gitValueOptions,
+  isAssignment,
   pathTerminators,
   reasonBranch,
   reasonPowerShell,
@@ -138,11 +139,11 @@ function decideLeadBash(r: Request, s: LeadScope, style: PathStyle): Decision {
     dir = taskKey;
   }
   // 語の並びは元のコマンドで見る(foldCommand は Windows で -C を -c にしてしまう)。パスは片ごとにそろえる
-  for (const seg of replaceSeparators(r.command).split("\n")) {
+  for (const seg of replaceSeparators(stripHarmlessRedirects(r.command)).split("\n")) {
     const words = fields(seg);
     const at = gitDir(words, style, dir);
     const folded = foldCommand(style, seg);
-    if (pointsAtSenior(folded, words, style, dir, at, seniors) && (seg.includes(">") || !readsOnly(words, style))) {
+    if (pointsAtSenior(folded, words, style, dir, seniors) && (seg.includes(">") || !readsOnly(words, style))) {
       return { deny: true, reason: reasonSeniorReadOnly };
     }
     const [sub, args] = gitCommand(words, style);
@@ -156,6 +157,14 @@ function decideLeadBash(r: Request, s: LeadScope, style: PathStyle): Decision {
     dir = cdTarget(words, style, dir, taskKey);
   }
   return allow;
+}
+
+// 書き込みとみなさない向け直し。/dev/null へのもの(2>/dev/null、>/dev/null、&>/dev/null)と fd の複製(2>&1、>&2)。
+// & は区切りの記号なので、区切る前に除く。
+const harmlessRedirects = /(?:\d*|&)>>?[ \t]*\/dev\/null(?=$|[\s;|&()<>])|\d*>&(?:\d+|-)(?=$|[\s;|&()<>])/g;
+
+function stripHarmlessRedirects(command: string): string {
+  return command.replaceAll(harmlessRedirects, " ");
 }
 
 // 語を base からのパスとして key の形(foldKey)にする。~ で始まるものと分からない書き方は "" を返す。
@@ -194,21 +203,41 @@ function cdTarget(words: readonly string[], style: PathStyle, dir: string, taskK
 
 // git の部分なら、-C を順にたどった先のディレクトリを返す。git でなければ dir のまま。
 function gitDir(words: readonly string[], style: PathStyle, dir: string): string {
+  const bases = wordBases(words, style, dir);
+  return bases.length > 0 ? (bases[bases.length - 1] ?? dir) : dir;
+}
+
+// 語ごとに、相対パスを解く基準のディレクトリを返す(最後に 1 つ、すべてを読んだあとの基準を足す)。
+// git の部分では、git のあとの語(大域オプションの値も副コマンドの引数も)を、そこまでに -C でたどった先から解く。
+// それ以外の語は dir から解く。
+function wordBases(words: readonly string[], style: PathStyle, dir: string): string[] {
+  const bases: string[] = [];
   let i = commandStart(words);
+  for (let k = 0; k <= i && k < words.length; k++) {
+    bases.push(dir);
+  }
   if (!isGit(style, words[i] ?? "")) {
-    return dir;
+    for (let k = bases.length; k <= words.length; k++) {
+      bases.push(dir);
+    }
+    return bases;
   }
   let at = dir;
   for (i++; i < words.length && (words[i] ?? "").startsWith("-"); i++) {
     const w = words[i] ?? "";
-    if (gitValueOptions.has(w)) {
+    bases.push(at);
+    if (gitValueOptions.has(w) && i + 1 < words.length) {
       i++;
+      bases.push(at);
       if (w === "-C") {
         at = resolveWord(style, unquote(words[i] ?? ""), at);
       }
     }
   }
-  return at;
+  for (; i <= words.length; i++) {
+    bases.push(at);
+  }
+  return bases;
 }
 
 // 語を、パスとみなせる片に分ける。: は Windows のドライブ文字(C:)のときは区切らない。
@@ -237,15 +266,17 @@ function tokens(word: string, style: PathStyle): string[] {
 // - シニアの worktree の絶対パスが、foldCommand した部分 folded に字面で現れる(空白を含むパスのため)
 // - <名前> か <名前>/ で始まる語(cwd に関わらない)
 // - 語がシニアの worktree の中か、シニアの worktree を含むディレクトリ(* などの glob は手前のディレクトリで見る)
-// git の副コマンドのあとの語は -C の先から、それ以外の語は基準のディレクトリから解く。
+// 語は wordBases の基準から解く。先頭の NAME=value の値(GIT_WORK_TREE など)は、git が -C のあとに解くので、
+// 基準のディレクトリと -C の先の両方から解く。
 function pointsAtSenior(
   folded: string,
   words: readonly string[],
   style: PathStyle,
   dir: string,
-  at: string,
   seniors: readonly Worktree[],
 ): boolean {
+  const bases = wordBases(words, style, dir);
+  const at = bases[bases.length - 1] ?? dir;
   for (const sr of seniors) {
     if (within(dir, sr.key) || within(at, sr.key)) {
       return true;
@@ -259,9 +290,10 @@ function pointsAtSenior(
       }
     }
   }
-  const [sub] = gitCommand(words, style);
-  let afterSub = false;
-  for (const w of words.slice(commandStart(words))) {
+  const start = commandStart(words);
+  for (const [k, w] of words.entries()) {
+    const wordBase = bases[k] ?? dir;
+    const candidates = k < start && isAssignment(w) ? [wordBase, at] : [wordBase];
     for (const raw of tokens(w, style)) {
       let t = foldCommand(style, raw);
       if (t.startsWith("./")) {
@@ -277,15 +309,14 @@ function pointsAtSenior(
         const slash = t.lastIndexOf("/", glob);
         t = slash < 0 ? "." : t.slice(0, slash + 1);
       }
-      const p = resolveWord(style, t, afterSub ? at : dir);
-      for (const sr of seniors) {
-        if (within(p, sr.key) || within(sr.key, p)) {
-          return true;
+      for (const base of candidates) {
+        const p = resolveWord(style, t, base);
+        for (const sr of seniors) {
+          if (within(p, sr.key) || within(sr.key, p)) {
+            return true;
+          }
         }
       }
-    }
-    if (sub !== "" && w === sub) {
-      afterSub = true;
     }
   }
   return false;
@@ -344,8 +375,12 @@ const findWrites: ReadonlySet<string> = new Set([
 ]);
 
 // 部分の先頭のコマンドが読むだけかを返す。
+// 先頭に NAME=value があれば読むだけとみなさない(GIT_EXTERNAL_DIFF や GIT_CONFIG_* でコマンドを動かせる)。
 function readsOnly(words: readonly string[], style: PathStyle): boolean {
   const i = commandStart(words);
+  if (words.slice(0, i).some(isAssignment)) {
+    return false;
+  }
   if (i >= words.length) {
     return true;
   }

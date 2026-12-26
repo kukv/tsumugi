@@ -233,6 +233,12 @@ describe("TestLeadBashSeniorRead", () => {
     "ls .",
     "ls " + aurora2 + "/",
     "cat 'aurora-2/a b.ts'",
+    "cat aurora-2/x 2>/dev/null",
+    "cat aurora-2/x 2> /dev/null",
+    "ls aurora-2 >/dev/null",
+    "cat aurora-2/x &>/dev/null",
+    "git -C aurora-2 log 2>&1",
+    "git -C aurora-2 log >&2",
   ];
   for (const command of tests) {
     test(command, () => {
@@ -270,6 +276,16 @@ describe("TestLeadBashSeniorWrite", () => {
     'rm "' + aurora2 + '/x"',
     "FOO=1 sed -i s/a/b/ aurora-2/x",
     "cp a --target-directory=aurora-2",
+    "cat aurora-2/x 2>aurora-2/err",
+    "cat aurora-2/x > /tmp/y",
+    "cat aurora-2/x >/dev/nullx",
+    "git -C nimbus --work-tree ../aurora-2 checkout -- .",
+    "git -C nimbus --work-tree=../aurora-2 checkout -- .",
+    "git -C nimbus --git-dir ../aurora-2/.git commit -m x",
+    "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.fsmonitor GIT_CONFIG_VALUE_0=nimbus/x.sh git -C aurora-2 status",
+    "GIT_EXTERNAL_DIFF=nimbus/x.sh git -C aurora-2 diff",
+    "GIT_WORK_TREE=../aurora-2 git -C nimbus checkout -- .",
+    "env PAGER=x cat aurora-2/x",
   ];
   for (const command of tests) {
     test(command, () => {
@@ -312,6 +328,9 @@ describe("TestLeadBashOwn", () => {
     "rm aurora/x",
     "rm aurora-20/x",
     "go test ./...",
+    "FOO=1 npm test --prefix nimbus",
+    "git -C nimbus log 2>&1",
+    "git -C nimbus --work-tree . status",
   ];
   for (const command of tests) {
     test(command, () => {
@@ -339,6 +358,8 @@ describe("TestLeadBashWindows", () => {
     { command: "git.exe -C aurora-2 push", want: readOnly },
     { command: "rm aurora-2\\x", want: readOnly },
     { command: "git -C nimbus status", want: "" },
+    { command: "git -C nimbus --work-tree=..\\aurora-2 checkout -- .", want: readOnly },
+    { command: "git -C nimbus --work-tree ..\\aurora-2 checkout -- .", want: readOnly },
     { command: "rm C:\\Users\\me\\t\\nimbus\\x", want: "" },
     { command: "git -C nimbus commit -m x", want: "" },
   ];
