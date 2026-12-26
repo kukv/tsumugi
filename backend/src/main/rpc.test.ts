@@ -38,7 +38,7 @@ const requestKeys = {
   answerQuestion: true,
   changes: true,
   pullRequest: true,
-  createPullRequest: true,
+  requestPullRequest: true,
   renameTask: true,
   checkClose: true,
   closeTask: true,
@@ -50,6 +50,8 @@ const requestKeys = {
   suggestedRepoRoot: true,
   pickFolder: true,
   openUrl: true,
+  planUsage: true,
+  contextUsage: true,
 } as const satisfies Record<keyof TsumugiRPC["bun"]["requests"], true>;
 
 function env(ws: readonly workspace.Workspace[] = []) {

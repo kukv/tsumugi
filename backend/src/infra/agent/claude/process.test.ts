@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import type { SpawnOptions } from "@anthropic-ai/claude-agent-sdk";
+import { type Query, query, type SDKUserMessage, type SpawnOptions } from "@anthropic-ai/claude-agent-sdk";
 import type { Process, StartOptions } from "../../../app/session/cli";
 import * as command from "../../../domain/command/command";
 import { toLower } from "../../../domain/strings";
@@ -9,6 +9,7 @@ import * as timeline from "../../../domain/timeline/timeline";
 import { spawnGroup } from "../../proc/proc";
 import { cleanup as cleanupGuard, scope, tempDir as guardTempDir } from "../helpers.test";
 import { ClaudeAdapter } from "./adapter";
+import { ClaudeProcess } from "./process";
 import { type FakeOptions, type FakeProcess, fakeSpawner } from "./fake.test";
 import { count, drain, removeTemps, sleep, startOpts, until, waitFor } from "./testutil.test";
 
@@ -536,4 +537,192 @@ describe("TestProcessExitEndsLeftoverChildren", () => {
     await drain(p, 10_000);
     await waitPid(path.join(dir, "child.pid"));
   }, 15_000);
+});
+
+// --- 使用率 ---
+
+// get_usage の返事。rate_limits のほかは使わないので、型を満たす最小の値にする。
+function usageResponse(rest: Record<string, unknown>): Record<string, unknown> {
+  return {
+    session: {
+      total_cost_usd: 0,
+      total_api_duration_ms: 0,
+      total_duration_ms: 0,
+      total_lines_added: 0,
+      total_lines_removed: 0,
+      model_usage: {},
+    },
+    subscription_type: null,
+    behaviors: null,
+    ...rest,
+  };
+}
+
+// get_context_usage の返事。使う項目のほかは空にする。
+function contextResponse(percentage: number, totalTokens: number, rawMaxTokens: number): Record<string, unknown> {
+  return {
+    categories: [],
+    totalTokens,
+    maxTokens: rawMaxTokens,
+    rawMaxTokens,
+    percentage,
+    gridRows: [],
+    model: "claude-opus-5-5",
+    memoryFiles: [],
+    mcpTools: [],
+    agents: [],
+    isAutoCompactEnabled: true,
+    apiUsage: null,
+  };
+}
+
+describe("TestPlanUsageReadsWindows", () => {
+  test("PlanUsageReadsWindows", async () => {
+    const response = usageResponse({
+      rate_limits_available: true,
+      rate_limits: {
+        five_hour: { utilization: 42, resets_at: "2026-12-26T09:00:00Z" },
+        seven_day: { utilization: 63, resets_at: null },
+      },
+    });
+    const { p, f } = await startFake({ controls: { get_usage: { response } } });
+    const fp = await started(f);
+    const before = Date.now();
+    const got = await p.planUsage();
+    expect(got.ok).toBe(true);
+    if (!got.ok) return;
+    const plan = got.value;
+    expect(plan.takenAt.getTime()).toBeGreaterThanOrEqual(before);
+    expect(plan.fiveHour.ok && plan.fiveHour.value.percent).toBe(42);
+    expect(plan.fiveHour.ok && plan.fiveHour.value.resetsAt).toEqual({ ok: true, value: new Date("2026-12-26T09:00:00Z") });
+    expect(plan.weekly.ok && plan.weekly.value.percent).toBe(63);
+    expect(plan.weekly.ok && plan.weekly.value.resetsAt.ok).toBe(false);
+    // 手元の記録を読む分は飛ばしてもらう
+    const req = await fp.waitLine((l) => l["type"] === "control_request" && (l["request"] as { subtype?: unknown })["subtype"] === "get_usage");
+    expect((req["request"] as { skip_behaviors?: unknown })["skip_behaviors"]).toBe(true);
+  });
+});
+
+describe("TestPlanUsageUnavailable", () => {
+  test("PlanUsageUnavailable", async () => {
+    const response = usageResponse({ rate_limits_available: false, rate_limits: null });
+    const { p, f } = await startFake({ controls: { get_usage: { response } } });
+    await started(f);
+    expect(await p.planUsage()).toEqual({ ok: false });
+  });
+});
+
+describe("TestContextUsageReadsPercentage", () => {
+  test("ContextUsageReadsPercentage", async () => {
+    const response = contextResponse(42, 84000, 200000);
+    const { p, f } = await startFake({ controls: { get_context_usage: { response } } });
+    const fp = await started(f);
+    const got = await p.contextUsage();
+    expect(got.ok).toBe(true);
+    if (!got.ok) return;
+    expect(got.value.percent).toBe(42);
+    expect(got.value.tokens).toBe(84000);
+    expect(got.value.maxTokens).toBe(200000);
+    // 内訳を数える API の呼び出しを省いてもらう
+    const req = await fp.waitLine(
+      (l) => l["type"] === "control_request" && (l["request"] as { subtype?: unknown })["subtype"] === "get_context_usage",
+    );
+    expect((req["request"] as { detail?: unknown })["detail"]).toBe("summary");
+  });
+});
+
+describe("TestContextUsageOverLimit", () => {
+  test("ContextUsageOverLimit", async () => {
+    const response = contextResponse(112, 224000, 200000);
+    const { p, f } = await startFake({ controls: { get_context_usage: { response } } });
+    await started(f);
+    const got = await p.contextUsage();
+    expect(got.ok && got.value.percent).toBe(112);
+  });
+});
+
+describe("TestUsageFailsQuietly", () => {
+  test("UsageFailsQuietly", async () => {
+    const { p, f } = await startFake({
+      controls: { get_usage: { error: "使えません" }, get_context_usage: { error: "使えません" } },
+    });
+    await started(f);
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      expect(await p.planUsage()).toEqual({ ok: false });
+      expect(await p.contextUsage()).toEqual({ ok: false });
+      expect(warn).toHaveBeenCalledTimes(2);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+});
+
+describe("TestContextUsageMissingTokens", () => {
+  test("ContextUsageMissingTokens", async () => {
+    // 割合はあってもトークン数か上限が読めなければ、0 を入れずに取れなかったことにする
+    const noTokens = { ...contextResponse(42, 84000, 200000), totalTokens: null };
+    const noMax = { ...contextResponse(42, 84000, 200000), rawMaxTokens: "200000" };
+    for (const response of [noTokens, noMax]) {
+      const { p, f } = await startFake({ controls: { get_context_usage: { response } } });
+      await started(f);
+      expect(await p.contextUsage()).toEqual({ ok: false });
+    }
+  });
+});
+
+// 偽のプロセスで、使用率の問い合わせの上限を短くした ClaudeProcess を直に起動する。
+async function startDirect(fake: FakeOptions, usageTimeoutMs: number) {
+  const f = fakeSpawner(fake);
+  const p = new ClaudeProcess((parts) => ({ ...parts, pathToClaudeCodeExecutable: fakeBin }), f.spawn, { usageTimeoutMs });
+  procs.push(p);
+  await started(f);
+  return p;
+}
+
+describe("TestUsageTimesOut", () => {
+  test("UsageTimesOut", async () => {
+    // CLI が答えなければ、上限の時間のあとに取れなかったことにする(投げない)
+    const p = await startDirect({ controls: { get_usage: { silent: true }, get_context_usage: { silent: true } } }, 50);
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const [plan, ctx] = await Promise.all([p.planUsage(), p.contextUsage()]);
+      expect(plan).toEqual({ ok: false });
+      expect(ctx).toEqual({ ok: false });
+      expect(warn).toHaveBeenCalledTimes(2);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+});
+
+describe("TestUsageSyncThrow", () => {
+  test("UsageSyncThrow", async () => {
+    // 試験的な API の名前が変わって消えた(呼ぶと同期で TypeError)ときも、投げずに取れなかったことにする。
+    // SDK の Query のクラスは出されていないので、使い捨ての query からプロトタイプを取って差し替える
+    const throwaway = query({
+      prompt: (async function* (): AsyncGenerator<SDKUserMessage> {})(),
+      options: { pathToClaudeCodeExecutable: fakeBin, spawnClaudeCodeProcess: fakeSpawner().spawn },
+    });
+    throwaway.close();
+    const proto = Object.getPrototypeOf(throwaway) as Query;
+    const gone = () => {
+      throw new TypeError("is not a function");
+    };
+    const spies = [
+      spyOn(proto, "usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET").mockImplementation(gone),
+      spyOn(proto, "getContextUsage").mockImplementation(gone),
+    ];
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const p = await startDirect({}, 5000);
+      expect(await p.planUsage()).toEqual({ ok: false });
+      expect(await p.contextUsage()).toEqual({ ok: false });
+      for (const s of spies) expect(s).toHaveBeenCalled();
+      expect(warn).toHaveBeenCalledTimes(2);
+    } finally {
+      warn.mockRestore();
+      for (const s of spies) s.mockRestore();
+    }
+  });
 });

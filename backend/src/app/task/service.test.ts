@@ -301,6 +301,7 @@ describe("TestCloseClean", () => {
     expect(e.stopper.reinstated).toEqual([]);
     expect(e.timeline.deleted).toEqual([id]);
     expect(e.outbox.deleted).toEqual([id]);
+    expect(e.contexts.deleted).toEqual([id]);
     expect(e.dirs.removed).toEqual([tk.dir]);
     expect(e.tasks.items).toEqual([]);
   });
@@ -548,6 +549,7 @@ describe("TestCloseOrchestrated", () => {
     expect(e.stopper.reinstated).toEqual([]);
     expect(e.timeline.deleted).toEqual(members);
     expect(e.outbox.deleted).toEqual(members);
+    expect(e.contexts.deleted).toEqual(members);
     expect(e.dirs.removed).toEqual([tk.dir]);
     expect(e.tasks.items).toEqual([]);
   });

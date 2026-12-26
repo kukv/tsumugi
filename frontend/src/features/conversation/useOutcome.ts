@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, type QueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useApp } from "../../app/AppProviders";
 
@@ -23,4 +23,17 @@ export function useSettledError({ isPending, error }: { isPending: boolean; erro
   const [settled, setSettled] = useState(error);
   if (!isPending && error !== settled) setSettled(error);
   return settled;
+}
+
+// 「PR を作る」の依頼(mutation)のキー。行は「依頼済み」をこの mutation の結果から読む
+export const requestPullRequestKey = (agentId: string) => ["request-pull-request", agentId];
+
+// エージェントのターンが終わったら、届いた依頼を忘れて「依頼済み」を外す。
+// 送っている途中の依頼と、最後が失敗のもの(理由を出したまま)は残す
+export function releasePullRequestRequest(queryClient: QueryClient, agentId: string): void {
+  const cache = queryClient.getMutationCache();
+  const requests = cache.findAll({ mutationKey: requestPullRequestKey(agentId) });
+  if (requests[requests.length - 1]?.state.status !== "success") return;
+  // 前の失敗が残ると、最後の分として読まれるので、まとめて消す
+  requests.forEach((request) => cache.remove(request));
 }

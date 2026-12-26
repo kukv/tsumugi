@@ -358,6 +358,7 @@ describe("wsTools から Manager へ", () => {
       outbox: box,
       publisher: new Recorder(),
       commands: new sessiontest.CommandStore(watch),
+      contexts: new sessiontest.ContextStore(),
       spec: (_t, a) => ({
         cwd: a.worktree,
         systemPrompt: "role",
@@ -372,6 +373,19 @@ describe("wsTools から Manager へ", () => {
         tools: [],
       }),
       now: () => now,
+      probe: {
+        cwd: fspath.zeroAbs,
+        systemPrompt: "",
+        model: "",
+        resume: agent.zeroSessionID,
+        pluginDir: fspath.zeroAbs,
+        env: [],
+        permissionMode: "",
+        allowedTools: [],
+        disallowedTools: [],
+        guard: { ok: false },
+        tools: [],
+      },
     });
     live.push(m);
     const svc = new Service({

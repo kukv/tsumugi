@@ -9,17 +9,21 @@ import * as repo from "../domain/repo/repo";
 import { trimSpace } from "../domain/strings";
 import type * as task from "../domain/task/task";
 import type * as timeline from "../domain/timeline/timeline";
+import type * as usage from "../domain/usage/usage";
 import type * as workspace from "../domain/workspace/workspace";
 import type {
   AnswerInput,
   BlockerView,
   ChangesView,
   CommandView,
+  ContextUsageView,
   ItemView,
+  PlanUsageView,
   PullRequestView,
   QuestionView,
   RepoOptionView,
   TaskView,
+  WindowView,
   WorkspaceView,
 } from "../rpc/views";
 
@@ -185,4 +189,27 @@ export function pullRequestView(pr: Maybe<outcome.PullRequest>, presence: outcom
     review: p.review,
     ci: p.ci,
   };
+}
+
+// planUsageView はプランの使用率を画面向けにする。値が無ければ known が false。
+export function planUsageView(p: Maybe<usage.Plan>): PlanUsageView {
+  if (!p.ok) {
+    const none: Maybe<usage.Window> = { ok: false };
+    return { known: false, fiveHour: windowView(none), weekly: windowView(none), takenAt: "" };
+  }
+  const { fiveHour, weekly, takenAt } = p.value;
+  return { known: true, fiveHour: windowView(fiveHour), weekly: windowView(weekly), takenAt: takenAt.toISOString() };
+}
+
+function windowView(w: Maybe<usage.Window>): WindowView {
+  if (!w.ok) return { known: false, percent: 0, resetsAt: "" };
+  const { percent, resetsAt } = w.value;
+  return { known: true, percent, resetsAt: resetsAt.ok ? resetsAt.value.toISOString() : "" };
+}
+
+// contextUsageView はコンテキストの使用率を画面向けにする。値が無ければ known が false。
+export function contextUsageView(c: Maybe<usage.Context>): ContextUsageView {
+  if (!c.ok) return { known: false, percent: 0, tokens: 0, maxTokens: 0, high: false };
+  const u = c.value;
+  return { known: true, percent: u.percent, tokens: u.tokens, maxTokens: u.maxTokens, high: u.isHigh() };
 }

@@ -3,7 +3,9 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { expect, test, vi } from "vitest";
 import { ApiError, type PullRequestView } from "../../api/client";
+import type { AgentEvent, ConnectAgentEvents } from "../../app/agentEvents";
 import { useNotice } from "../../app/notice";
+import { useAgentEvents } from "../../app/useAgentEvents";
 import { failing, fakeApi, pending } from "../../testing/fakeApi";
 import { renderWithApi } from "../../testing/render";
 import {
@@ -20,6 +22,42 @@ import { Outcomes } from "./Outcomes";
 function NoticeProbe() {
   return <p data-testid="notice">{useNotice()?.message}</p>;
 }
+
+// シェルと同じく、bun からのイベントを受ける
+function Events() {
+  useAgentEvents(() => {});
+  return null;
+}
+
+// 偽の ConnectAgentEvents。status でエージェントの状態が変わった知らせを流す
+function fakeEvents() {
+  const listeners = new Set<(e: AgentEvent) => void>();
+  const events: ConnectAgentEvents = (onEvent) => {
+    listeners.add(onEvent);
+    return () => listeners.delete(onEvent);
+  };
+  // mutation のキャッシュの知らせは次のタイマーで届くので、そこまで待つ
+  const status = (agentId: string, value: string) =>
+    act(async () => {
+      listeners.forEach((l) => l({ type: "status", agentId, status: value }));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+  return { events, status };
+}
+
+// 開け閉めできる欄。閉じているあいだもイベントは受ける
+function Panel() {
+  const [open, setOpen] = useState(true);
+  return (
+    <>
+      <Events />
+      <button onClick={() => setOpen(!open)}>欄の開閉</button>
+      {open && <Outcomes agents={[sampleAgent]} />}
+    </>
+  );
+}
+
+const requestedButton = (name: string) => screen.queryByRole("button", { name: `${name} の PR は依頼済み` });
 
 // 名前の行
 function row(name: string): HTMLElement {
@@ -43,6 +81,12 @@ test("差分、未コミット、PR、CI を行に出す", async () => {
   expect(br.getByText("3 件")).toBeTruthy();
   expect(br.getByText("3 ファイル、120 行追加、8 行削除")).toBeTruthy();
   expect(br.getByText("未コミット 2")).toBeTruthy();
+});
+
+test("行の名前の下にブランチ名を出す", async () => {
+  renderWithApi(<Outcomes agents={[sampleTeamAgent]} />);
+
+  expect(within(row("aurora")).getByText("unify-callback")).toBeTruthy();
 });
 
 test("差分も未コミットも無ければ「変更なし」とだけ出す", async () => {
@@ -222,7 +266,7 @@ test("『PR を作る』は 1 回だけ呼び、終わったら PR に替わる"
   const user = userEvent.setup();
   let finish = () => {};
   let created = false;
-  const createPullRequest = vi.fn<(agentId: string) => Promise<void>>(
+  const requestPullRequest = vi.fn<(agentId: string) => Promise<void>>(
     () =>
       new Promise<void>((resolve) => {
         finish = () => {
@@ -235,7 +279,7 @@ test("『PR を作る』は 1 回だけ呼び、終わったら PR に替わる"
   let answer: (pr: PullRequestView) => void = () => {};
   const pullRequest = () =>
     created ? new Promise<PullRequestView>((resolve) => (answer = resolve)) : Promise.resolve(sampleNoPullRequest);
-  renderWithApi(<Outcomes agents={[sampleAgent]} />, { api: fakeApi({ createPullRequest, pullRequest }) });
+  renderWithApi(<Outcomes agents={[sampleAgent]} />, { api: fakeApi({ requestPullRequest, pullRequest }) });
 
   const button = await screen.findByRole("button", { name: "warden-tf の PR を作る" });
   await user.click(button);
@@ -243,26 +287,26 @@ test("『PR を作る』は 1 回だけ呼び、終わったら PR に替わる"
   await user.click(button);
   await act(async () => finish());
 
-  // PR を取り直しているあいだも押せない
+  // 依頼が通ったあとは依頼済みなので押せない
   await user.click(button);
   expect(button).toHaveProperty("disabled", true);
-  expect(createPullRequest.mock.calls).toEqual([[sampleAgent.id]]);
+  expect(requestPullRequest.mock.calls).toEqual([[sampleAgent.id]]);
 
   await act(async () => answer({ ...samplePullRequest, number: 43 }));
   expect(await screen.findByRole("button", { name: /^#43/ })).toBeTruthy();
   expect(createButton("warden-tf")).toBeNull();
 });
 
-const pushMessage = "push できませんでした: lint 1 件\nerror: failed to push some refs";
+const requestMessage = "エージェントを起動できませんでした: claude が見つかりません\nPATH を確かめてください";
 
 // 改行を残したまま照らし合わせる(既定では空白 1 つにまとめられる)
-const findPushMessage = () => screen.findByText(pushMessage, { normalizer: (text) => text });
+const findRequestMessage = () => screen.findByText(requestMessage, { normalizer: (text) => text });
 
 test("失敗したら理由を行に出して取り直し、次に押したら消す", async () => {
   const user = userEvent.setup();
-  const createPullRequest = vi
+  const requestPullRequest = vi
     .fn<() => Promise<void>>()
-    .mockRejectedValueOnce(new ApiError("conflict", pushMessage))
+    .mockRejectedValueOnce(new ApiError("conflict", requestMessage))
     .mockImplementationOnce(pending);
   const changes = vi.fn(async () => sampleChanges);
   const pullRequest = vi.fn(async () => sampleNoPullRequest);
@@ -271,7 +315,7 @@ test("失敗したら理由を行に出して取り直し、次に押したら�
       <NoticeProbe />
       <Outcomes agents={[sampleAgent, { ...sampleAgent, id: "other", name: "other" }]} />
     </>,
-    { api: fakeApi({ createPullRequest, changes, pullRequest }) },
+    { api: fakeApi({ requestPullRequest, changes, pullRequest }) },
   );
   const button = await screen.findByRole("button", { name: "warden-tf の PR を作る" });
   changes.mockClear();
@@ -279,7 +323,7 @@ test("失敗したら理由を行に出して取り直し、次に押したら�
 
   await user.click(button);
 
-  const reason = await findPushMessage();
+  const reason = await findRequestMessage();
   expect(row("warden-tf").contains(reason)).toBe(true);
   expect(screen.getByTestId("notice").textContent).toBe("");
   expect(changes.mock.calls).toEqual([[sampleAgent.id]]);
@@ -287,22 +331,22 @@ test("失敗したら理由を行に出して取り直し、次に押したら�
 
   // 取り直しでは消えない
   await act(() => queryClient.invalidateQueries());
-  expect(await findPushMessage()).toBeTruthy();
+  expect(await findRequestMessage()).toBeTruthy();
 
   await user.click(button);
-  await waitFor(() => expect(screen.queryByText(/push できませんでした/)).toBeNull());
+  await waitFor(() => expect(screen.queryByText(/起動できませんでした/)).toBeNull());
   expect(button).toHaveProperty("disabled", true);
 });
 
 test("失敗の理由は、PR が見つかったら消す", async () => {
   const user = userEvent.setup();
   let found = false;
-  const createPullRequest = async () => {
+  const requestPullRequest = async () => {
     throw new ApiError("conflict", "PR #7 がもうあります");
   };
   const pullRequest = async () => (found ? { ...samplePullRequest, number: 7 } : sampleNoPullRequest);
   const { queryClient } = renderWithApi(<Outcomes agents={[sampleAgent]} />, {
-    api: fakeApi({ createPullRequest, pullRequest }),
+    api: fakeApi({ requestPullRequest, pullRequest }),
   });
   await user.click(await screen.findByRole("button", { name: "warden-tf の PR を作る" }));
   expect(await screen.findByText("PR #7 がもうあります")).toBeTruthy();
@@ -314,22 +358,13 @@ test("失敗の理由は、PR が見つかったら消す", async () => {
   expect(screen.queryByText("PR #7 がもうあります")).toBeNull();
 });
 
-// push には時間がかかるので、待つあいだに別のタスクへ移ることがある
+// 依頼を送るあいだに別のタスクへ移ることがある
 test("欄を離れているあいだに失敗しても、戻れば理由が出る", async () => {
   const user = userEvent.setup();
   let fail = () => {};
-  const createPullRequest = () =>
-    new Promise<void>((_, reject) => (fail = () => reject(new ApiError("conflict", pushMessage))));
-  function Panel() {
-    const [open, setOpen] = useState(true);
-    return (
-      <>
-        <button onClick={() => setOpen(!open)}>欄の開閉</button>
-        {open && <Outcomes agents={[sampleAgent]} />}
-      </>
-    );
-  }
-  renderWithApi(<Panel />, { api: fakeApi({ createPullRequest }) });
+  const requestPullRequest = () =>
+    new Promise<void>((_, reject) => (fail = () => reject(new ApiError("conflict", requestMessage))));
+  renderWithApi(<Panel />, { api: fakeApi({ requestPullRequest }) });
   const toggle = screen.getByRole("button", { name: "欄の開閉" });
   await user.click(await screen.findByRole("button", { name: "warden-tf の PR を作る" }));
 
@@ -341,8 +376,127 @@ test("欄を離れているあいだに失敗しても、戻れば理由が出�
   await user.click(toggle);
   await act(async () => fail());
   await user.click(toggle);
-  expect(await findPushMessage()).toBeTruthy();
+  expect(await findRequestMessage()).toBeTruthy();
   await waitFor(() => expect(createButton("warden-tf")).toHaveProperty("disabled", false));
+});
+
+// 「PR を作る」を押して、依頼が届くまで進める
+async function requestPullRequestOnce(
+  api: Parameters<typeof fakeApi>[0] = {},
+) {
+  const user = userEvent.setup();
+  const requestPullRequest = vi.fn(async () => {});
+  const { events, status } = fakeEvents();
+  const rendered = renderWithApi(
+    <>
+      <Events />
+      <Outcomes agents={[sampleAgent]} />
+    </>,
+    { api: fakeApi({ requestPullRequest, pullRequest: async () => sampleNoPullRequest, ...api }), events },
+  );
+  await user.click(await screen.findByRole("button", { name: "warden-tf の PR を作る" }));
+  await waitFor(() => expect(requestedButton("warden-tf")).toBeTruthy());
+  return { ...rendered, user, requestPullRequest, status };
+}
+
+// 依頼のときに待機中でも、状態が変わるまでは依頼済みのまま
+test("依頼したら「依頼済み」にして、もう押せない", async () => {
+  const { user, requestPullRequest } = await requestPullRequestOnce();
+  const button = requestedButton("warden-tf") as HTMLElement;
+
+  expect(button.textContent).toBe("依頼済み");
+  expect(button).toHaveProperty("disabled", true);
+  await user.click(button);
+  expect(requestPullRequest.mock.calls).toEqual([[sampleAgent.id]]);
+});
+
+test.each(["idle", "stopped"])("依頼のあと PR が無いまま %s になったら、また押せる", async (end) => {
+  const { user, requestPullRequest, status } = await requestPullRequestOnce();
+
+  await status(sampleAgent.id, "working");
+  await status(sampleAgent.id, "waiting");
+  expect(requestedButton("warden-tf")).toBeTruthy();
+
+  await status(sampleAgent.id, end);
+  expect(createButton("warden-tf")).toHaveProperty("disabled", false);
+  await user.click(createButton("warden-tf") as HTMLElement);
+  expect(requestPullRequest).toHaveBeenCalledTimes(2);
+});
+
+test("依頼のあとの取り直しが終わる前にターンが終わっても、また押せる", async () => {
+  // 1 回目は答え、依頼のあとの取り直しは答えない
+  const pullRequest = vi
+    .fn<() => Promise<PullRequestView>>()
+    .mockResolvedValueOnce(sampleNoPullRequest)
+    .mockImplementation(pending);
+  const { status } = await requestPullRequestOnce({ pullRequest });
+
+  await status(sampleAgent.id, "idle");
+
+  expect(createButton("warden-tf")).toHaveProperty("disabled", false);
+});
+
+test("ほかのエージェントのターンが終わっても、依頼済みのまま", async () => {
+  const { status } = await requestPullRequestOnce();
+
+  await status("other", "idle");
+
+  expect(requestedButton("warden-tf")).toBeTruthy();
+});
+
+test("依頼のあと PR が出たら、PR の行を出してボタンを消す", async () => {
+  let found = false;
+  const { queryClient } = await requestPullRequestOnce({
+    pullRequest: async () => (found ? samplePullRequest : sampleNoPullRequest),
+  });
+
+  found = true;
+  await act(() => queryClient.invalidateQueries());
+
+  expect(await screen.findByRole("button", { name: /^#42/ })).toBeTruthy();
+  expect(requestedButton("warden-tf")).toBeNull();
+  expect(createButton("warden-tf")).toBeNull();
+});
+
+test("欄を離れて戻っても「依頼済み」で、離れているあいだに終わっていれば、また押せる", async () => {
+  const user = userEvent.setup();
+  const { events, status } = fakeEvents();
+  renderWithApi(<Panel />, { api: fakeApi({ pullRequest: async () => sampleNoPullRequest }), events });
+  const toggle = screen.getByRole("button", { name: "欄の開閉" });
+  await user.click(await screen.findByRole("button", { name: "warden-tf の PR を作る" }));
+  await waitFor(() => expect(requestedButton("warden-tf")).toBeTruthy());
+
+  await user.click(toggle);
+  await user.click(toggle);
+  await waitFor(() => expect(requestedButton("warden-tf")).toHaveProperty("disabled", true));
+
+  await user.click(toggle);
+  await status(sampleAgent.id, "idle");
+  await user.click(toggle);
+  await waitFor(() => expect(createButton("warden-tf")).toHaveProperty("disabled", false));
+});
+
+test("依頼済みを外しても、その前の失敗の理由は戻らない", async () => {
+  const requestPullRequest = vi
+    .fn<() => Promise<void>>()
+    .mockRejectedValueOnce(new ApiError("conflict", requestMessage))
+    .mockResolvedValue();
+  const user = userEvent.setup();
+  const { events, status } = fakeEvents();
+  renderWithApi(<Panel />, {
+    api: fakeApi({ requestPullRequest, pullRequest: async () => sampleNoPullRequest }),
+    events,
+  });
+  await user.click(await screen.findByRole("button", { name: "warden-tf の PR を作る" }));
+  await findRequestMessage();
+  await waitFor(() => expect(createButton("warden-tf")).toHaveProperty("disabled", false));
+  await user.click(createButton("warden-tf") as HTMLElement);
+  await waitFor(() => expect(requestedButton("warden-tf")).toBeTruthy());
+
+  await status(sampleAgent.id, "idle");
+
+  expect(createButton("warden-tf")).toBeTruthy();
+  expect(screen.queryByRole("alert")).toBeNull();
 });
 
 test.each<[string, Partial<PullRequestView>, string]>([

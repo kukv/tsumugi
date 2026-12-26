@@ -147,6 +147,7 @@ export async function compose(host: Host, sys: System): Promise<Composed> {
     outbox: store.outbox(),
     publisher: new Publishers([publisher, watcher]),
     commands: store.commands(),
+    contexts: store.contexts(),
     spec: (t, a) =>
       spec(t, a, {
         pluginDir,
@@ -156,6 +157,8 @@ export async function compose(host: Host, sys: System): Promise<Composed> {
         },
       }),
     now: () => new Date(),
+    // 使用率を取るためだけの claude も、一覧を取るときと同じ指定で起動する
+    probe: probeOptions(support, pluginDir),
   });
   const scanner = new Scanner();
   const workspaceService = new WorkspaceService({
@@ -173,6 +176,7 @@ export async function compose(host: Host, sys: System): Promise<Composed> {
     stopper: sessions,
     timeline: store.timeline(),
     outbox: store.outbox(),
+    contexts: store.contexts(),
     publisher,
     newTaskID: task.newID,
     newAgentID: agent.newID,
@@ -202,7 +206,13 @@ export async function compose(host: Host, sys: System): Promise<Composed> {
     tasks: taskService,
     sessions,
     orchestration,
-    outcomes: new OutcomeService({ tasks: store.tasks(), git: new Git(), gitHub: new GitHub() }),
+    outcomes: new OutcomeService({
+      tasks: store.tasks(),
+      git: new Git(),
+      gitHub: new GitHub(),
+      sessions,
+      now: () => new Date(),
+    }),
     settings: settingsService,
     attention: watcher,
     warnings: { list: warnings, ready: checked },
@@ -278,7 +288,7 @@ async function refreshCommands(
   }
 }
 
-// probeOptions は一覧を取るためだけに起動するときの指定(cwd と pluginDir だけ。ほかは空)。
+// probeOptions は一覧と使用率を取るためだけに起動するときの指定(cwd と pluginDir だけ。ほかは空)。
 function probeOptions(cwd: fspath.Abs, pluginDir: fspath.Abs): StartOptions {
   return {
     cwd,

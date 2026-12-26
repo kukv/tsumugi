@@ -44,6 +44,11 @@ export interface OutboxDeleter {
   delete(id: agent.ID, signal?: AbortSignal): Promise<void>;
 }
 
+// ContextDeleter はエージェントの最後に取れたコンテキストの使用率を消す。
+export interface ContextDeleter {
+  delete(id: agent.ID, signal?: AbortSignal): Promise<void>;
+}
+
 // Dirs はディレクトリの操作。app で fs を直接呼ばず、ここを通す。実装は infra/workspacedir に置く。
 export interface Dirs {
   exists(dir: fspath.Abs, signal?: AbortSignal): Promise<boolean>;
@@ -104,6 +109,7 @@ export type Deps = {
   readonly stopper: Stopper;
   readonly timeline: TimelineDeleter;
   readonly outbox: OutboxDeleter;
+  readonly contexts: ContextDeleter;
   readonly publisher: Publisher;
   readonly newTaskID: () => task.ID;
   readonly newAgentID: () => agent.ID;
@@ -247,6 +253,7 @@ export class Service {
       for (const a of t.members()) {
         await this.deps.timeline.delete(a.id, signal);
         await this.deps.outbox.delete(a.id, signal);
+        await this.deps.contexts.delete(a.id, signal);
       }
     });
   }

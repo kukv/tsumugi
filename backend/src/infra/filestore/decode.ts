@@ -59,6 +59,13 @@ export function int(o: JsonObject, name: string, where: string): number {
   return v;
 }
 
+export function float(o: JsonObject, name: string, where: string): number {
+  const v = field(o, name);
+  if (v === undefined || v === null) return 0;
+  if (typeof v !== "number") throw mismatch(v, `${where}.${name}`, "float64");
+  return v;
+}
+
 // 配列として読み、要素を each で読む。無い項目と null は空。
 export function list<T>(o: JsonObject, name: string, where: string, each: (v: unknown) => T): T[] {
   return array(field(o, name), `${where}.${name}`, each);

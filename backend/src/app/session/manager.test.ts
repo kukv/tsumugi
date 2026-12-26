@@ -3,6 +3,7 @@ import * as agent from "../../domain/agent/agent";
 import { ConflictError, NotFoundError, ValidationError } from "../../domain/errors";
 import * as task from "../../domain/task/task";
 import * as timeline from "../../domain/timeline/timeline";
+import * as usage from "../../domain/usage/usage";
 import * as workspace from "../../domain/workspace/workspace";
 import * as fspathtest from "../../fspathtest/fspathtest";
 import { settle } from "../apptest/settle";
@@ -23,6 +24,7 @@ import {
   now,
   permissionEvent,
   permissionItem,
+  probeSpec,
   questionEvent,
   questionItem,
   queued,
@@ -845,5 +847,263 @@ describe("stopAll のあとは起動しない", () => {
     expect(await late).toBeInstanceOf(ConflictError);
     expect(e.cli.starts()).toHaveLength(1);
     expect(e.cli.last().stops()).toBe(1);
+  });
+});
+
+// --- 使用率 ---
+
+const plan = new usage.Plan({
+  fiveHour: { ok: true, value: new usage.Window({ percent: 42 }) },
+  weekly: { ok: false },
+  takenAt: now,
+});
+
+describe("TestPlanUsageAsksRunningProcess", () => {
+  test("PlanUsageAsksRunningProcess", async () => {
+    const e = newEnv("");
+    await send(e, "hello");
+    e.cli.last().setPlanUsage({ ok: true, value: plan });
+    expect(await e.m.planUsage()).toEqual({ ok: true, value: plan });
+  });
+});
+
+describe("TestPlanUsageKeepsLastValue", () => {
+  test("PlanUsageKeepsLastValue", async () => {
+    const e = newEnv("");
+    await send(e, "hello");
+    e.cli.last().setPlanUsage({ ok: true, value: plan });
+    await e.m.planUsage();
+    await e.m.stop(e.id);
+    // 取った時刻も前の値のまま
+    const got = await e.m.planUsage();
+    expect(got).toEqual({ ok: true, value: plan });
+    expect(got.ok && got.value.takenAt).toEqual(now);
+  });
+
+  test("動いているプロセスが取れなくなっても前の値を返す", async () => {
+    const e = newEnv("");
+    await send(e, "hello");
+    e.cli.last().setPlanUsage({ ok: true, value: plan });
+    await e.m.planUsage();
+    e.cli.last().setPlanUsage({ ok: false });
+    expect(await e.m.planUsage()).toEqual({ ok: true, value: plan });
+  });
+});
+
+describe("TestPlanUsageNoneEver", () => {
+  test("PlanUsageNoneEver", async () => {
+    const e = newEnv("");
+    expect(await e.m.planUsage()).toEqual({ ok: false });
+  });
+});
+
+// 動いているプロセスが無いときは、使用率を取るためだけに claude を一時的に起動して問い合わせる。
+const newerPlan = () =>
+  new usage.Plan({ fiveHour: { ok: true, value: new usage.Window({ percent: 50 }) }, takenAt: new Date(now.getTime() + 1000) });
+describe("TestPlanUsageProbesWithoutRunningProcess", () => {
+  test("動いているプロセスが無ければ、一時的な問い合わせで取れた値を返して覚える", async () => {
+    const e = newEnv("");
+    e.cli.setPlanUsage({ ok: true, value: plan });
+    expect(await e.m.planUsage()).toEqual({ ok: true, value: plan });
+    expect(e.cli.planProbes()).toEqual([probeSpec]);
+    // 覚えているので、取れなくなっても前の値を返す
+    e.cli.setPlanUsage({ ok: false });
+    expect(await e.m.planUsage()).toEqual({ ok: true, value: plan });
+  });
+
+  test("動いているプロセスから取れたら、一時的な問い合わせはしない", async () => {
+    const e = newEnv("");
+    await send(e, "hello");
+    e.cli.last().setPlanUsage({ ok: true, value: plan });
+    await e.m.planUsage();
+    expect(e.cli.planProbes()).toEqual([]);
+  });
+
+  test("動いているプロセスが断ったら、一時的な問い合わせはせず、覚えている値を返す", async () => {
+    const e = newEnv("");
+    await send(e, "hello");
+    e.cli.last().setPlanUsage({ ok: true, value: plan });
+    await e.m.planUsage();
+    // 断るようになった(API キーの契約など)。一時的な claude で聞いても同じなので起こさない
+    e.cli.last().setPlanUsage({ ok: false });
+    e.cli.setPlanUsage({ ok: true, value: newerPlan() });
+    expect(await e.m.planUsage()).toEqual({ ok: true, value: plan });
+    expect(e.cli.planProbes()).toEqual([]);
+  });
+
+
+  test("並べて呼んでも、一時的な問い合わせは 1 回で、結果を分け合う", async () => {
+    const e = newEnv("");
+    e.cli.setPlanUsage({ ok: true, value: plan });
+    const got = await Promise.all([e.m.planUsage(), e.m.planUsage()]);
+    expect(got).toEqual([
+      { ok: true, value: plan },
+      { ok: true, value: plan },
+    ]);
+    expect(e.cli.planProbes()).toHaveLength(1);
+    // 終わったあとの呼び出しは、また問い合わせる
+    await e.m.planUsage();
+    expect(e.cli.planProbes()).toHaveLength(2);
+  });
+
+  test("stopAll のあとは、一時的な問い合わせをしない", async () => {
+    const e = newEnv("");
+    e.cli.setPlanUsage({ ok: true, value: plan });
+    await e.m.stopAll();
+    expect(await e.m.planUsage()).toEqual({ ok: false });
+    expect(e.cli.planProbes()).toEqual([]);
+  });
+
+  test("一時的な問い合わせの途中に stopAll が来たら取り消し、止め終わるまで待つ", async () => {
+    const e = newEnv("");
+    e.cli.setPlanUsage({ ok: true, value: plan });
+    const release = e.cli.holdPlanUsage();
+    const asking = e.m.planUsage();
+    await waitFor(e, "一時的な問い合わせ", () => e.cli.planProbes().length === 1);
+    let stopped = false;
+    const stopping = e.m.stopAll().then(() => {
+      stopped = true;
+    });
+    const sig = e.cli.planProbeSignals()[0];
+    expect(sig?.aborted).toBe(true);
+    // 問い合わせ(claude の停止)が終わるまで、stopAll は終わらない
+    await settle();
+    expect(stopped).toBe(false);
+    release();
+    await stopping;
+    expect(stopped).toBe(true);
+    // 取り消した問い合わせは投げずに、覚えている値(まだ無い)を返す
+    expect(await asking).toEqual({ ok: false });
+  });
+
+  test("一時的な問い合わせの途中に killAll が来たら取り消す", async () => {
+    const e = newEnv("");
+    const release = e.cli.holdPlanUsage();
+    const asking = e.m.planUsage();
+    await waitFor(e, "一時的な問い合わせ", () => e.cli.planProbes().length === 1);
+    e.m.killAll();
+    expect(e.cli.planProbeSignals()[0]?.aborted).toBe(true);
+    release();
+    expect(await asking).toEqual({ ok: false });
+  });
+
+  test("一時的な問い合わせで取れなければ、覚えている値を返す", async () => {
+    const e = newEnv("");
+    await send(e, "hello");
+    e.cli.last().setPlanUsage({ ok: true, value: plan });
+    await e.m.planUsage();
+    await e.m.stop(e.id);
+    expect(await e.m.planUsage()).toEqual({ ok: true, value: plan });
+    expect(e.cli.planProbes()).toHaveLength(1);
+  });
+});
+
+describe("TestContextUsageKeepsLastAfterStop", () => {
+  test("ContextUsageKeepsLastAfterStop", async () => {
+    const e = newEnv("");
+    await send(e, "hello");
+    const ctx = new usage.Context({ percent: 42, tokens: 84000, maxTokens: 200000 });
+    e.cli.last().setContextUsage({ ok: true, value: ctx });
+    expect(await e.m.contextUsage(e.id)).toEqual({ ok: true, value: ctx });
+    await e.m.stop(e.id);
+    const got = await e.m.contextUsage(e.id);
+    expect(got.ok && got.value.percent).toBe(42);
+  });
+});
+
+describe("TestContextUsagePersists", () => {
+  const ctx = new usage.Context({ percent: 42, tokens: 84000, maxTokens: 200000 });
+
+  test("取れたら保存し、起動し直した Manager が保存した値を返す", async () => {
+    const tk = newTask("tsumugi", "");
+    const e = newEnvWith(tk);
+    await send(e, "hello");
+    e.cli.last().setContextUsage({ ok: true, value: ctx });
+    await e.m.contextUsage(e.id);
+    expect(e.ctxs.stored(e.id)).toEqual({ ok: true, value: ctx });
+
+    const restarted = newEnvWith(tk, e.ctxs);
+    expect(await restarted.m.contextUsage(restarted.id)).toEqual({ ok: true, value: ctx });
+    // 問い合わせのために claude を起こさない
+    expect(restarted.cli.starts()).toHaveLength(0);
+  });
+
+  test("保存に失敗しても、取れた値を返してログに残す", async () => {
+    const logged = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const e = newEnv("");
+      await send(e, "hello");
+      e.cli.last().setContextUsage({ ok: true, value: ctx });
+      e.ctxs.failSave(new Error("書けない"));
+      expect(await e.m.contextUsage(e.id)).toEqual({ ok: true, value: ctx });
+      expect(logged).toHaveBeenCalledWith("コンテキストの使用率を保存できません", {
+        agent: e.id.toString(),
+        err: "書けない",
+      });
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
+  test("問い合わせの途中で引退したら、取れた値を保存しない", async () => {
+    const e = newEnv("");
+    await send(e, "hello");
+    const p = e.cli.last();
+    p.setContextUsage({ ok: true, value: ctx });
+    const release = p.holdContextUsage();
+    const asking = e.m.contextUsage(e.id);
+    await waitFor(e, "問い合わせ", () => p.contextAsks() === 1);
+    const retiring = e.m.retire(e.id);
+    await waitFor(e, "停止", () => p.stops() === 1);
+    release();
+    await Promise.all([asking, retiring]);
+    expect(e.ctxs.stored(e.id)).toEqual({ ok: false });
+  });
+
+  test("手元に値があって問い合わせで取れないときは、保存した値を読まない", async () => {
+    const e = newEnv("");
+    await send(e, "hello");
+    e.cli.last().setContextUsage({ ok: true, value: ctx });
+    await e.m.contextUsage(e.id);
+    e.cli.last().setContextUsage({ ok: false });
+    expect(await e.m.contextUsage(e.id)).toEqual({ ok: true, value: ctx });
+    expect(e.ctxs.lastCalls()).toBe(0);
+  });
+
+  test("保存した値を読めなければ ok が false でログに残す", async () => {
+    const logged = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const e = newEnv("");
+      e.ctxs.failLast(new Error("壊れている"));
+      expect(await e.m.contextUsage(e.id)).toEqual({ ok: false });
+      expect(logged).toHaveBeenCalledWith("保存したコンテキストの使用率を読めません", {
+        agent: e.id.toString(),
+        err: "壊れている",
+      });
+    } finally {
+      logged.mockRestore();
+    }
+  });
+});
+
+describe("TestContextUsageUnknown", () => {
+  test("ContextUsageUnknown", async () => {
+    const e = newEnv("");
+    expect(await e.m.contextUsage(e.id)).toEqual({ ok: false });
+  });
+});
+
+describe("TestPlanUsageKeepsNewer", () => {
+  test("PlanUsageKeepsNewer", async () => {
+    const e = newEnv("");
+    await send(e, "hello");
+    const newer = new usage.Plan({ fiveHour: { ok: true, value: new usage.Window({ percent: 50 }) }, takenAt: new Date(now.getTime() + 1000) });
+    e.cli.last().setPlanUsage({ ok: true, value: newer });
+    await e.m.planUsage();
+    // 遅れて返った、前に取った値では上書きしない
+    e.cli.last().setPlanUsage({ ok: true, value: plan });
+    expect(await e.m.planUsage()).toEqual({ ok: true, value: plan });
+    await e.m.stop(e.id);
+    expect(await e.m.planUsage()).toEqual({ ok: true, value: newer });
   });
 });

@@ -1,5 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
+import { releasePullRequestRequest } from "../features/conversation/useOutcome";
 import type { AgentEvent, OpenTarget } from "./agentEvents";
 import { useApp } from "./AppProviders";
 
@@ -15,6 +16,9 @@ function keysFor(e: Exclude<AgentEvent, { type: "open" }>): string[][] {
         ? [["timeline", e.agentId], ["changes", e.agentId], ["pull-request", e.agentId]]
         : [["timeline", e.agentId]];
     case "status":
+      // プランの使用率はターンで増えるので、どれかのエージェントのターンが終わったら取り直す。
+      // コンテキストの使用率はそのエージェントのターンで増える
+      return e.status === "idle" ? [["tree"], ["plan-usage"], ["context-usage", e.agentId]] : [["tree"]];
     case "task":
       return [["tree"]];
   }
@@ -37,6 +41,10 @@ export function useAgentEvents(onOpen: (target: OpenTarget) => void): void {
       if (e.type === "open") {
         onOpenRef.current({ taskId: e.taskId, agentId: e.agentId, requestId: e.requestId });
         return;
+      }
+      // idle か stopped で、PR の依頼済みを外す。行が出ていないあいだも見落とせないので、ここで受ける
+      if (e.type === "status" && (e.status === "idle" || e.status === "stopped")) {
+        releasePullRequestRequest(queryClient, e.agentId);
       }
       for (const queryKey of keysFor(e)) {
         const id = JSON.stringify(queryKey);

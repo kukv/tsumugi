@@ -3,16 +3,18 @@
 import * as agent from "../../domain/agent/agent";
 import * as command from "../../domain/command/command";
 import { ConflictError, NotFoundError } from "../../domain/errors";
+import type { Maybe } from "../../domain/maybe";
 import { compare } from "../../domain/strings";
 import type * as task from "../../domain/task/task";
 import * as timeline from "../../domain/timeline/timeline";
+import type * as usage from "../../domain/usage/usage";
 import type { Publisher } from "../events";
 import { errorText } from "../internal/errors";
 import { Serial } from "../internal/serial";
 import type { Adapter, Process, StartOptions } from "./cli";
 import { QueuedError } from "./errors";
 import * as recover from "./recover";
-import type { AgentStore, CommandStore, Outbox, TimelineRepository } from "./repository";
+import type { AgentStore, CommandStore, ContextStore, Outbox, TimelineRepository } from "./repository";
 
 // stopTimeoutMs はプロセスを止めるときに、自分から終わるのを待つ上限。過ぎたら kill する。
 const stopTimeoutMs = 5000;
@@ -33,8 +35,11 @@ export type Deps = {
   readonly outbox: Outbox;
   readonly publisher: Publisher;
   readonly commands: CommandStore;
+  readonly contexts: ContextStore;
   readonly spec: SpecFunc;
   readonly now: () => Date;
+  // 動いているプロセスが無いときに、使用率を取るためだけに claude を起動する指定。
+  readonly probe: StartOptions;
 };
 
 // Request は待っている許可確認の、返事に要る中身。
@@ -46,7 +51,7 @@ type Request = {
 // Entry はエージェント 1 体の手元の状態。パッケージの中(manager.ts と recover.ts)だけで使う。
 //
 // op は同じエージェントへの操作(send など)を直列にする。プロセスの起動と停止を挟んでも持ち続ける。
-// mu は status・proc・done・pending・retired・commands と、記録の保存と発行を短く守る。
+// mu は status・proc・done・pending・retired・commands・context と、記録とコンテキストの使用率の保存と発行を短く守る。
 // プロセスの記録を読む仕事(pump)とコマンドの一覧を待つ仕事(watchCommands)は mu だけを取り、op は取らない。
 // op を持ったまま停止を待っても詰まらないようにするため。
 // 取る順は op → mu(op.run の中で mu.run を待ってよく、逆は書かない)。
@@ -62,6 +67,7 @@ export class Entry {
   readonly pending = new Map<string, Request>(); // 待っている許可確認の requestID → 届いた確認
   retired = false; // 閉じている途中。send・deliver を断り、起動しない
   commands: readonly command.Command[] = []; // 自分のプロセスが最後に知らせたコマンドの一覧。止めたあとも持ち続ける
+  context: Maybe<usage.Context> = { ok: false }; // 最後に取れたコンテキストの使用率。止めたあとも持ち続ける(保存もする)
 
   started = false; // proc がセッションを始めたか(session が届いたか)
   unread: timeline.Event[] = []; // セッションが始まる前に proc に送ったメッセージ。始まれば空にする
@@ -114,11 +120,14 @@ export type Internals = {
 // Manager はエージェントのプロセスを持ち、起動・停止・許可確認の待ち・状態の更新を行う。
 // task の Stopper を満たす。
 //
-// Manager.mu(agents・closing を守る)は、どの区間も待たないので Serial を使わずに同期で書く。
+// Manager.mu(agents・closing・lastPlan・probing を守る)は、どの区間も待たないので Serial を使わずに同期で書く。
 export class Manager {
   private readonly deps: Deps;
   private readonly agents = new Map<string, Entry>(); // キーは agent.ID の toString()
   private closing = false; // stopAll のあと。消えたセッションの始め直しで、エージェントを起こさない
+  private lastPlan: Maybe<usage.Plan> = { ok: false }; // 最後に取れたプランの使用率。取れなくなっても持ち続ける
+  private probing: Promise<Maybe<usage.Plan>> | undefined; // 走っている一時的な claude での問い合わせ。終われば消す
+  private readonly probeAbort = new AbortController(); // stopAll と killAll で、走っている一時的な claude を取り消す
   private readonly internals: Internals;
 
   constructor(deps: Deps) {
@@ -301,6 +310,97 @@ export class Manager {
     return command.usable(command.prefer(own, last));
   }
 
+  // planUsage はプランの使用率を返す。動いているプロセスに登録順に 1 つずつ問い合わせ、最初に取れた値を返す。
+  // 動いているものが 1 つも無ければ、使用率を取るためだけに claude を一時的に起動して問い合わせる。
+  // 動いているものが全部断ったときは起こさない(API キーの契約などで、一時的な claude に聞いても同じ答えになる)。
+  // 覚えるのは、覚えている値より新しく取った値だけ(並べて呼んだとき、遅れて返った古い値で上書きしない)。
+  // 取れなければ、最後に取れた値を返す。一度も取れていなければ ok が false。
+  // 問い合わせは mu の外で待つ(ターンの途中の記録の保存と取り合わないように)。
+  async planUsage(signal?: AbortSignal): Promise<Maybe<usage.Plan>> {
+    let asked = false;
+    for (const e of [...this.agents.values()]) {
+      signal?.throwIfAborted();
+      const p = await e.mu.run(async () => e.proc);
+      if (p === undefined) continue;
+      asked = true;
+      const got = await p.planUsage();
+      if (got.ok) return this.rememberPlan(got.value);
+    }
+    if (asked) return this.lastPlan;
+    signal?.throwIfAborted();
+    const got = await this.probePlan();
+    if (got.ok) return this.rememberPlan(got.value);
+    return this.lastPlan;
+  }
+
+  // rememberPlan は取れた値が覚えている値より新しいときだけ覚え、取れた値を返す。
+  private rememberPlan(plan: usage.Plan): Maybe<usage.Plan> {
+    const got: Maybe<usage.Plan> = { ok: true, value: plan };
+    if (!this.lastPlan.ok || plan.isNewerThan(this.lastPlan.value)) this.lastPlan = got;
+    return got;
+  }
+
+  // probePlan は一時的な claude で使用率を問い合わせる。走っている問い合わせがあれば、その結果を分け合う(claude は 1 つだけ)。
+  // 問い合わせは呼び出し元の間で分け合うので、ひとりの取り消しを伝えない。渡すのは stopAll と killAll で取り消す probeAbort だけ。
+  // 終える途中(stopAll のあと)は claude を起こさず、ok が false。取り消した問い合わせも投げずに ok が false。
+  private probePlan(): Promise<Maybe<usage.Plan>> {
+    if (this.closing) return Promise.resolve({ ok: false });
+    if (this.probing === undefined) {
+      const signal = this.probeAbort.signal;
+      this.probing = this.deps.cli
+        .planUsage(this.deps.probe, signal)
+        .catch((err: unknown): Maybe<usage.Plan> => {
+          if (signal.aborted) return { ok: false };
+          throw err;
+        })
+        .finally(() => {
+          this.probing = undefined;
+        });
+    }
+    return this.probing;
+  }
+
+  // contextUsage は id のコンテキストの使用率を返す。動いていれば問い合わせ、取れたら覚えて保存し、返す。
+  // 動いていないか取れなければ、最後に取れた値を返す。手元に無ければ(起動し直した直後)、保存した値を読んで覚える。
+  // 一度も取れていなければ ok が false。閉じている途中(retire のあと)に取れた値は覚えも保存もしない。
+  // 保存に失敗しても取れた値を返し、保存した値を読めなければ ok が false にする
+  // (どちらもログに残す。使用率のために画面を止めない)。
+  // 問い合わせは mu の外で待つ。覚えるのと保存は mu の中で並べる(保存の順が覚えた順とずれないように)。
+  async contextUsage(id: agent.ID, signal?: AbortSignal): Promise<Maybe<usage.Context>> {
+    const e = this.entry(id);
+    const p = await e.mu.run(async () => e.proc);
+    const got: Maybe<usage.Context> = p === undefined ? { ok: false } : await p.contextUsage();
+    return e.mu.run(async () => {
+      // 閉じている途中なら、消したあとにファイルを作り直さないよう、覚えも保存もしない
+      if (got.ok && !e.retired) {
+        e.context = got;
+        await this.saveContextLocked(id, got.value);
+      } else if (!e.context.ok) {
+        e.context = await this.lastContextLocked(id, signal);
+      }
+      return e.context;
+    });
+  }
+
+  // saveContextLocked は取れた値を保存する。失敗はログに残すだけにする。mu を持って呼ぶ。
+  private async saveContextLocked(id: agent.ID, c: usage.Context): Promise<void> {
+    try {
+      await this.deps.contexts.save(id, c);
+    } catch (err) {
+      console.error("コンテキストの使用率を保存できません", { agent: id.toString(), err: errorText(err) });
+    }
+  }
+
+  // lastContextLocked は保存した値を読む。読めなければログに残して ok が false。mu を持って呼ぶ。
+  private async lastContextLocked(id: agent.ID, signal?: AbortSignal): Promise<Maybe<usage.Context>> {
+    try {
+      return await this.deps.contexts.last(id, signal);
+    } catch (err) {
+      console.warn("保存したコンテキストの使用率を読めません", { agent: id.toString(), err: errorText(err) });
+      return { ok: false };
+    }
+  }
+
   // spec は起動の指定を組み、セッション ID があれば resume に入れる。
   private spec(t: task.Task, a: agent.Agent): StartOptions {
     const opts = this.deps.spec(t, a);
@@ -411,14 +511,18 @@ export class Manager {
   // stopAll は全部のプロセスを並行して止め、全部終わるまで待つ。止められなかったものはログに残すだけで、reject しない。
   async stopAll(): Promise<void> {
     this.closing = true;
+    // 走っている一時的な claude も取り消し、止め終わるまで待つ(アプリが終わったあとに残さない)
+    this.probeAbort.abort();
+    const probing = this.probing;
     const agents = [...this.agents.entries()];
-    await Promise.all(
-      agents.map(([key, e]) =>
+    await Promise.all([
+      ...agents.map(([key, e]) =>
         e.op
           .run(() => e.stop())
           .catch((err: unknown) => console.error("エージェントを止められません", { agent: key, err: errorText(err) })),
       ),
-    );
+      probing?.catch((err: unknown) => console.error("使用率を取るための claude を止められません", { err: errorText(err) })),
+    ]);
   }
 
   // killAll は動いているプロセスを全部、子孫ごとすぐに止める。同期で、止まるのを待たない。
@@ -426,6 +530,10 @@ export class Manager {
   // Serial の決まりの例外として op も mu も取らずに proc を読む。同期で読むだけなので、最後に確定した proc が見える。
   // 起動の途中で proc がまだ入っていないものは止められない(起動はあとで stopAll が止める。アプリはもう終える)。
   killAll(): void {
+    // closing は立てない。killAll は stopAll の片づけが上限に当たったときにだけ呼ぶので、closing はもう立っている
+    // (一時的な claude も新しくは起こさない)。ここで立てると、止めたあとに起動し直す使い方を断ってしまう。
+    // 走っている一時的な claude は、取り消すと adapter が同期で子孫ごと止める(止まるのは待たない)
+    this.probeAbort.abort();
     // kill は投げない決まりだが、1 つが投げても残りを止める
     for (const [key, e] of this.agents) {
       try {

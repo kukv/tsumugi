@@ -1,10 +1,10 @@
 import { ChevronsUpDown, Inbox, ListPlus, PanelLeft, PanelRight, SquarePen } from "lucide-react";
 import { type MouseEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type AgentView, errorMessage, type TaskView } from "../api/client";
-import { AgentsPanel } from "../features/conversation/AgentsPanel";
 import { ConversationHeader } from "../features/conversation/ConversationHeader";
 import { ConversationPane } from "../features/conversation/ConversationPane";
 import { createDrafts } from "../features/conversation/drafts";
+import { SidePanel } from "../features/conversation/SidePanel";
 import { SettingsDialog } from "../features/settings/SettingsDialog";
 import { CloseTaskDialog } from "../features/task/CloseTaskDialog";
 import { NewTaskDialog } from "../features/task/NewTaskDialog";
@@ -39,7 +39,7 @@ type OpenDialog = "task" | "workspace" | "settings" | null;
 
 const focusRing = "outline-none focus-visible:ring-2 focus-visible:ring-accent-ink";
 
-// 画面全体の枠。左にサイドバー、中央に会話のカード、右にエージェントの欄。
+// 画面全体の枠。左にサイドバー、中央に会話のカード、右にコンテキストの使用率と成果の欄。
 // 見ているワークスペース・タスク・エージェントは「最後に見ていたもの」をツリーから毎回引いて決める(状態の変化を取りこぼさない)
 export function Shell() {
   const { api, platform } = useApp();
@@ -342,14 +342,12 @@ export function Shell() {
           <WarningBanner />
           {body}
         </main>
-        {panelShown && (
-          <AgentsPanel task={task} currentAgentId={agent?.id ?? ""} onOpen={(a) => openAgent(task, a)} />
-        )}
+        {panelShown && <SidePanel task={task} onOpen={(a) => openAgent(task, a)} />}
         {task && (
           <div className="absolute top-3.5 right-3.5 z-10 flex">
             <BarButton
               icon={PanelRight}
-              label="エージェントの欄"
+              label="右の欄"
               pressed={panelShown}
               onClick={() => setPanelChoice(!panelShown)}
             />

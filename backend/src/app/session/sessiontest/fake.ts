@@ -8,10 +8,12 @@ import { NotFoundError } from "../../../domain/errors";
 import type { Maybe } from "../../../domain/maybe";
 import type * as task from "../../../domain/task/task";
 import type * as timeline from "../../../domain/timeline/timeline";
+import type * as usage from "../../../domain/usage/usage";
 import type { Adapter as SessionAdapter, Process as SessionProcess, StartOptions } from "../cli";
 import type {
   AgentStore as SessionAgentStore,
   CommandStore as SessionCommandStore,
+  ContextStore as SessionContextStore,
   Outbox as SessionOutbox,
   TimelineRepository,
 } from "../repository";
@@ -71,6 +73,10 @@ export class Adapter implements SessionAdapter {
   private prepareErr: unknown;
   private prepareEnv: readonly string[] = [];
   private gate: Promise<void> | undefined;
+  private plan: Maybe<usage.Plan> = { ok: false };
+  private readonly planOpts: StartOptions[] = [];
+  private readonly planSignals: (AbortSignal | undefined)[] = [];
+  private planGate: Promise<void> | undefined;
 
   constructor(watch: Watch) {
     this.watch = watch;
@@ -127,6 +133,42 @@ export class Adapter implements SessionAdapter {
     return { ok: false };
   }
 
+  // setPlanUsage は以後の planUsage(一時的な claude での問い合わせ)が返す値を決める(既定は ok が false)。
+  setPlanUsage(v: Maybe<usage.Plan>): void {
+    this.plan = v;
+  }
+
+  // holdPlanUsage は以後の planUsage を、返した関数が呼ばれるまで待たせる(問い合わせの途中に割り込むテストのため)。
+  // 待っているあいだに取り消されても、返した関数が呼ばれるまで終わらない(本物が claude を止め終わるのを待つのに当たる)。
+  holdPlanUsage(): () => void {
+    const { promise, resolve } = Promise.withResolvers<void>();
+    this.planGate = promise;
+    return () => {
+      this.planGate = undefined;
+      resolve();
+    };
+  }
+
+  // planUsage は呼ばれた指定と signal を記録し、setPlanUsage の値を返す。取り消されていたら signal.reason を投げる。
+  async planUsage(opts: StartOptions, signal?: AbortSignal): Promise<Maybe<usage.Plan>> {
+    this.planOpts.push(opts);
+    this.planSignals.push(signal);
+    this.watch.notify();
+    if (this.planGate !== undefined) await this.planGate;
+    if (signal?.aborted) throw signal.reason;
+    return this.plan;
+  }
+
+  // planProbeSignals は planUsage に渡された signal を順に返す。
+  planProbeSignals(): (AbortSignal | undefined)[] {
+    return [...this.planSignals];
+  }
+
+  // planProbes は planUsage に渡された指定を順に返す。
+  planProbes(): StartOptions[] {
+    return [...this.planOpts];
+  }
+
   // starts は start に渡された指定を順に返す。
   starts(): StartOptions[] {
     return [...this.opts];
@@ -168,6 +210,10 @@ export class Process implements SessionProcess {
   private stopGate: Promise<void> | undefined;
   private killCount = 0;
   private killErr: unknown;
+  private plan: Maybe<usage.Plan> = { ok: false };
+  private context: Maybe<usage.Context> = { ok: false };
+  private contextGate: Promise<void> | undefined;
+  private contextAskCount = 0;
 
   constructor(watch: Watch) {
     this.watch = watch;
@@ -218,6 +264,44 @@ export class Process implements SessionProcess {
     this.closed = true;
     this.commandList.resolve({ ok: false });
     this.wake?.();
+  }
+
+  // setPlanUsage は以後の planUsage が返す値を決める(既定は ok が false)。
+  setPlanUsage(v: Maybe<usage.Plan>): void {
+    this.plan = v;
+    this.watch.notify();
+  }
+
+  async planUsage(): Promise<Maybe<usage.Plan>> {
+    return this.plan;
+  }
+
+  // setContextUsage は以後の contextUsage が返す値を決める(既定は ok が false)。
+  setContextUsage(v: Maybe<usage.Context>): void {
+    this.context = v;
+    this.watch.notify();
+  }
+
+  // holdContextUsage は以後の contextUsage を、返した関数が呼ばれるまで待たせる(問い合わせの途中に割り込むテストのため)。
+  holdContextUsage(): () => void {
+    const { promise, resolve } = Promise.withResolvers<void>();
+    this.contextGate = promise;
+    return () => {
+      this.contextGate = undefined;
+      resolve();
+    };
+  }
+
+  // contextAsks は contextUsage が呼ばれた回数を返す。
+  contextAsks(): number {
+    return this.contextAskCount;
+  }
+
+  async contextUsage(): Promise<Maybe<usage.Context>> {
+    this.contextAskCount++;
+    this.watch.notify();
+    if (this.contextGate !== undefined) await this.contextGate;
+    return this.context;
   }
 
   // failSend は以後の sendUser を after 回だけ通し、そのあとは err を投げるようにする(何も送らない)。
@@ -515,5 +599,46 @@ export class CommandStore implements SessionCommandStore {
   // saved は最後に saveLast された一覧を返す。failLast の影響は受けない。
   saved(): command.Command[] {
     return [...this.savedList];
+  }
+}
+
+// ContextStore は session の ContextStore のインメモリ実装。
+export class ContextStore implements SessionContextStore {
+  private readonly saved = new Map<string, usage.Context>();
+  private lastErr: unknown;
+  private saveErr: unknown;
+  private lastCount = 0;
+
+  // failLast は以後の last が err を投げるようにする。undefined で元に戻す。
+  failLast(err: unknown): void {
+    this.lastErr = err;
+  }
+
+  // failSave は以後の save が err を投げるようにする。undefined で元に戻す。
+  failSave(err: unknown): void {
+    this.saveErr = err;
+  }
+
+  async last(id: agent.ID): Promise<Maybe<usage.Context>> {
+    this.lastCount++;
+    if (this.lastErr !== undefined) throw this.lastErr;
+    const c = this.saved.get(id.toString());
+    return c === undefined ? { ok: false } : { ok: true, value: c };
+  }
+
+  async save(id: agent.ID, c: usage.Context): Promise<void> {
+    if (this.saveErr !== undefined) throw this.saveErr;
+    this.saved.set(id.toString(), c);
+  }
+
+  // lastCalls は last が呼ばれた回数を返す。
+  lastCalls(): number {
+    return this.lastCount;
+  }
+
+  // stored は id に保存された値を返す。failLast の影響は受けない。
+  stored(id: agent.ID): Maybe<usage.Context> {
+    const c = this.saved.get(id.toString());
+    return c === undefined ? { ok: false } : { ok: true, value: c };
   }
 }

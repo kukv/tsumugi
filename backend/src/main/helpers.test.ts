@@ -101,6 +101,7 @@ export function newEnv(
     outbox: new sessiontest.Outbox(watch),
     publisher: new Recorder(),
     commands: new sessiontest.CommandStore(watch),
+    contexts: new sessiontest.ContextStore(),
     spec: (_t, a) => ({
       cwd: a.worktree,
       systemPrompt: "",
@@ -115,6 +116,19 @@ export function newEnv(
       tools: [],
     }),
     now: () => new Date(),
+    probe: {
+      cwd: fspath.zeroAbs,
+      systemPrompt: "",
+      model: "",
+      resume: agent.zeroSessionID,
+      pluginDir: fspath.zeroAbs,
+      env: [],
+      permissionMode: "",
+      allowedTools: [],
+      disallowedTools: [],
+      guard: { ok: false },
+      tools: [],
+    },
   });
   live.push(sessions);
   const dirs = new tasktest.Dirs();
@@ -127,6 +141,7 @@ export function newEnv(
     stopper: sessions,
     timeline: tl,
     outbox: new tasktest.Outbox(),
+    contexts: new tasktest.Contexts(),
     publisher: new Recorder(),
     newTaskID: task.newID,
     newAgentID: agent.newID,
@@ -158,6 +173,8 @@ export function newEnv(
       tasks,
       git: new outcometest.Git({ log: outlog }),
       gitHub: new outcometest.GitHub({ log: outlog, origin: outcome.newRemote("github.com", "kukv", "tsumugi", true) }),
+      sessions,
+      now: () => new Date(),
     }),
     attention: new Watcher({
       tasks,

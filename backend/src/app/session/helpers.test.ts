@@ -11,11 +11,27 @@ import * as workspace from "../../domain/workspace/workspace";
 import * as fspathtest from "../../fspathtest/fspathtest";
 import { Recorder } from "../apptest/recorder";
 import { type Event, Publishers } from "../events";
+import type { StartOptions } from "./cli";
 import { Manager } from "./manager";
 import * as sessiontest from "./sessiontest/fake";
 
 export const now = new Date("2026-12-21T09:00:00Z");
 export const specEnv = ["TSUMUGI_BIN=/app/tsumugi"];
+
+// probeSpec は使用率を取るためだけに claude を起動するときの指定。
+export const probeSpec: StartOptions = {
+  cwd: fspathtest.abs("/app/support"),
+  systemPrompt: "",
+  model: "",
+  resume: agent.zeroSessionID,
+  pluginDir: fspath.zeroAbs,
+  env: [],
+  permissionMode: "",
+  allowedTools: [],
+  disallowedTools: [],
+  guard: { ok: false },
+  tools: [],
+};
 
 export type Env = {
   m: Manager;
@@ -25,6 +41,7 @@ export type Env = {
   box: sessiontest.Outbox;
   rec: Recorder;
   cmds: sessiontest.CommandStore;
+  ctxs: sessiontest.ContextStore;
   watch: sessiontest.Watch;
   id: agent.ID;
   a: agent.Agent;
@@ -61,7 +78,8 @@ export function newEnv(sid: string): Env {
 }
 
 // newEnvWith は tk を持つ環境を作る。id と a は tk の最初のエージェント。
-export function newEnvWith(tk: task.Task): Env {
+// ctxs を渡すと、その保存先を使う(起動し直した Manager を作るため)。
+export function newEnvWith(tk: task.Task, ctxs: sessiontest.ContextStore = new sessiontest.ContextStore()): Env {
   const watch = new sessiontest.Watch();
   const first = tk.agents[0];
   if (first === undefined) throw new Error("エージェントのいないタスクです");
@@ -72,6 +90,7 @@ export function newEnvWith(tk: task.Task): Env {
     box: new sessiontest.Outbox(watch),
     rec: new Recorder(),
     cmds: new sessiontest.CommandStore(watch),
+    ctxs,
     watch,
     id: first.id,
     a: first,
@@ -84,6 +103,7 @@ export function newEnvWith(tk: task.Task): Env {
     // 状態の変化でも待ちを見直せるよう、発行を Watch にも知らせる
     publisher: new Publishers([e.rec, { publish: () => watch.notify() }]),
     commands: e.cmds,
+    contexts: e.ctxs,
     spec: (_t, a) => ({
       cwd: a.worktree,
       systemPrompt: "role",
@@ -98,6 +118,7 @@ export function newEnvWith(tk: task.Task): Env {
       tools: [],
     }),
     now: () => now,
+    probe: probeSpec,
   });
   live.push(m);
   return { ...e, m };

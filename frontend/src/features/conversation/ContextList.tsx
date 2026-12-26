@@ -1,0 +1,43 @@
+import type { AgentView } from "../../api/client";
+import { Meter } from "../../ui/Meter";
+import { agentLabel } from "../workspace/agentStatus";
+import { useContextUsage } from "./useContextUsage";
+
+const tokens = new Intl.NumberFormat("ja-JP");
+
+function ContextRow({ agent, onOpen }: { agent: AgentView; onOpen: (agent: AgentView) => void }) {
+  const { data } = useContextUsage(agent.id);
+  const name = agentLabel(agent);
+  // 一度も取れていなければ名前だけを出す(0% と見せない)
+  const usage = data?.known ? data : undefined;
+  return (
+    <li>
+      <button
+        type="button"
+        // 取れていなければ、切れた名前を確かめられるよう名前だけを出す
+        title={usage ? `${tokens.format(usage.tokens)} / ${tokens.format(usage.maxTokens)}（自動圧縮の枠）` : name}
+        onClick={() => onOpen(agent)}
+        className="flex w-full items-center gap-2 rounded-control px-1.5 py-1 text-left text-xs hover:bg-hover focus-visible:outline-2 focus-visible:outline-accent-ink"
+      >
+        <span className="w-28 min-w-0 shrink-0 truncate">{name}</span>
+        {usage && (
+          <>
+            <Meter percent={usage.percent} high={usage.high} label={`${name} のコンテキスト`} />
+            <span className="shrink-0 text-right whitespace-nowrap text-ink-sub tabular-nums">{`${Math.round(usage.percent)}%`}</span>
+          </>
+        )}
+      </button>
+    </li>
+  );
+}
+
+// オーケストレーターとエージェント全員のコンテキストの使用率。並びはツリーの順のまま
+export function ContextList({ agents, onOpen }: { agents: AgentView[]; onOpen: (agent: AgentView) => void }) {
+  return (
+    <ul aria-label="コンテキスト" className="m-0 flex list-none flex-col p-0">
+      {agents.map((agent) => (
+        <ContextRow key={agent.id} agent={agent} onOpen={onOpen} />
+      ))}
+    </ul>
+  );
+}

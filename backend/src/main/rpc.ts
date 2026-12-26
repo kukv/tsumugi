@@ -60,7 +60,7 @@ export function handlers(
     answerQuestion: wrap((p) => s.answerQuestion(p.agentId, p.requestId, p.answers)),
     changes: wrap((p) => s.changes(p.agentId)),
     pullRequest: wrap((p) => s.pullRequest(p.agentId)),
-    createPullRequest: wrap((p) => s.createPullRequest(p.agentId)),
+    requestPullRequest: wrap((p) => s.requestPullRequest(p.agentId)),
     renameTask: wrap((p) => s.renameTask(p.taskId, p.title)),
     checkClose: wrap((p) => s.checkClose(p.taskId)),
     closeTask: wrap((p) => s.closeTask(p.taskId)),
@@ -72,5 +72,7 @@ export function handlers(
     suggestedRepoRoot: wrap(() => s.suggestedRepoRoot()),
     pickFolder: wrap(() => s.pickFolder()),
     openUrl: wrap((p) => s.openUrl(p.url)),
+    planUsage: wrap(() => s.planUsage()),
+    contextUsage: wrap((p) => s.contextUsage(p.agentId)),
   };
 }

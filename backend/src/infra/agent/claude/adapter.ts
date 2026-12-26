@@ -6,6 +6,7 @@ import type { Adapter, Process, StartOptions } from "../../../app/session/cli";
 import type * as command from "../../../domain/command/command";
 import { ConflictError } from "../../../domain/errors";
 import type { Maybe } from "../../../domain/maybe";
+import type * as usage from "../../../domain/usage/usage";
 import { equalFold } from "../../../domain/strings";
 import { lookPath, mergeEnv, message, spawnGroup, withTimeout } from "../../proc/proc";
 import { guardHooks } from "./hook";
@@ -21,9 +22,9 @@ const powerShellTool = "PowerShell";
 // エージェントに使わせない道具。worktree を作ったり移ったりすると、ガードの範囲(担当の worktree)の外で動いてしまう。
 const worktreeTools = ["EnterWorktree", "ExitWorktree"];
 
-// 一覧を取るためだけに起動した claude を待つ上限。
+// 一覧と使用率を取るためだけに起動した claude の返事を待つ上限。
 const probeTimeout = 30_000;
-// 一覧を受け取ったあと、claude が自分から終わるのを待つ上限。過ぎたら止める。
+// 一覧や使用率を受け取ったあと、claude が自分から終わるのを待つ上限。過ぎたら止める。
 const probeStopTimeout = 2000;
 
 const errNoGitBash =
@@ -81,6 +82,50 @@ export class ClaudeAdapter implements Adapter {
   // モデルは呼ばない。返事の前に終わったか、待つ上限を過ぎたら ok が false。呼び出し元の取り消しは signal.reason で投げる。
   async commands(opts: StartOptions, signal?: AbortSignal): Promise<Maybe<command.Command[]>> {
     if (signal?.aborted) throw signal.reason;
+    return this.#probe(opts, undefined, async (p) => {
+      const deadline = withTimeout(signal, probeTimeout);
+      const got = await untilAborted(p.commands(), deadline);
+      if (signal?.aborted) throw signal.reason;
+      if (!got.ok) {
+        const why = deadline.aborted ? "claude からコマンドの一覧が届きません" : "claude がコマンドの一覧を返さずに終わりました";
+        console.warn("使えるコマンドの一覧を取れませんでした", { err: why });
+      }
+      return got;
+    });
+  }
+
+  // planUsage は claude を使用率を取るためだけに起動し、プランの使用率を問い合わせて止める。会話は始めない(モデルを呼ばない)。
+  // 起動に掛かる時間を問い合わせの上限に含めないよう、initialize の返事を待ってから問い合わせる。
+  // 起動できない(claude が無いなど)・返事が無い・取れないときは投げずに ok が false(理由はログに残す。上限が使えない契約は残さない)。
+  // 呼び出し元の取り消しだけは、claude を止め終わってから signal.reason で投げる。
+  async planUsage(opts: StartOptions, signal?: AbortSignal): Promise<Maybe<usage.Plan>> {
+    if (signal?.aborted) throw signal.reason;
+    try {
+      return await this.#probe(opts, signal, async (p): Promise<Maybe<usage.Plan>> => {
+        const deadline = withTimeout(signal, probeTimeout);
+        const ready = await untilAborted(p.commands(), deadline);
+        if (signal?.aborted) throw signal.reason;
+        if (!ready.ok) {
+          const why = deadline.aborted ? "claude から返事が届きません" : "claude が返事をせずに終わりました";
+          console.warn("使用率を取れませんでした", { err: why });
+          return { ok: false };
+        }
+        // 問い合わせの上限(5 秒)を待たずに取り消せるよう、呼び出し元の取り消しでも待つのをやめる
+        const got = signal === undefined ? await p.planUsage() : await untilAborted(p.planUsage(), signal);
+        if (signal?.aborted) throw signal.reason;
+        return got;
+      });
+    } catch (e) {
+      if (signal?.aborted) throw signal.reason;
+      console.warn("使用率を取れませんでした", { err: message(e) });
+      return { ok: false };
+    }
+  }
+
+  // probe は claude を問い合わせのためだけに起動し、ask を流してから止める(止め終わるまで待つ)。
+  // フックと MCP サーバーを読まず、セッションも残さない(probeOptions)。起動できなければ投げる。
+  // signal を渡したら、取り消されたときにすぐ子孫ごと同期で止める(アプリが止まるのを待たずに終えても残さない)。
+  async #probe<T>(opts: StartOptions, signal: AbortSignal | undefined, ask: (p: ClaudeProcess) => Promise<T>): Promise<T> {
     // エージェントと同じく OS ごとの指定を足す(Windows では Git Bash の場所)
     const o = platformOptions(opts);
     const exe = this.#executable();
@@ -91,23 +136,12 @@ export class ClaudeAdapter implements Adapter {
         // 捨てる
       }
     })();
-    const deadline = withTimeout(signal, probeTimeout);
+    const kill = () => p.kill();
+    signal?.addEventListener("abort", kill, { once: true });
     try {
-      const got = await new Promise<Maybe<command.Command[]>>((resolve) => {
-        const onAbort = () => resolve({ ok: false });
-        deadline.addEventListener("abort", onAbort, { once: true });
-        void p.commands().then((c) => {
-          deadline.removeEventListener("abort", onAbort);
-          resolve(c);
-        });
-      });
-      if (signal?.aborted) throw signal.reason;
-      if (!got.ok) {
-        const why = deadline.aborted ? "claude からコマンドの一覧が届きません" : "claude がコマンドの一覧を返さずに終わりました";
-        console.warn("使えるコマンドの一覧を取れませんでした", { err: why });
-      }
-      return got;
+      return await ask(p);
     } finally {
+      signal?.removeEventListener("abort", kill);
       await p.stop(probeStopTimeout);
     }
   }
@@ -123,7 +157,21 @@ export class ClaudeAdapter implements Adapter {
   }
 }
 
-// probeOptions は一覧を取るためだけに起動するときの Options。
+// untilAborted は got を待つ。先に deadline が切れたら ok を false にして返す。
+function untilAborted<T>(got: Promise<Maybe<T>>, deadline: AbortSignal): Promise<Maybe<T>> {
+  // もう切れていれば abort は届かないので、すぐ返す
+  if (deadline.aborted) return Promise.resolve({ ok: false });
+  return new Promise<Maybe<T>>((resolve) => {
+    const onAbort = () => resolve({ ok: false });
+    deadline.addEventListener("abort", onAbort, { once: true });
+    void got.then((c) => {
+      deadline.removeEventListener("abort", onAbort);
+      resolve(c);
+    });
+  });
+}
+
+// probeOptions は一覧と使用率を取るためだけに起動するときの Options。
 // フック(SessionStart など)と MCP サーバーを読まず、セッションも残さない。スキルとコマンドの設定は普段どおり読む。
 // claude.ai のコネクタは MCP の設定の外から読まれるので、環境変数で別に止める。
 export function probeOptions(

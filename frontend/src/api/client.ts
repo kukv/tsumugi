@@ -20,6 +20,9 @@ export type QuestionView = rpc.QuestionView;
 export type ItemView = rpc.ItemView;
 export type AnswerInput = rpc.AnswerInput;
 export type BlockerView = rpc.BlockerView;
+export type WindowView = rpc.WindowView;
+export type PlanUsageView = rpc.PlanUsageView;
+export type ContextUsageView = rpc.ContextUsageView;
 // 昇格の結果。warning は、昇格はできたが引き継ぎを届けられなかったときの文(届いたなら空)
 export type PromoteResult = rpc.PromoteResultView;
 
@@ -90,8 +93,8 @@ export interface Api {
   changes(agentId: string): Promise<ChangesView>;
   // エージェントのブランチの PR。無ければ exists が false
   pullRequest(agentId: string): Promise<PullRequestView>;
-  // push して PR を作る。イベントは来ないので、終わったら changes と pullRequest を取り直す
-  createPullRequest(agentId: string): Promise<void>;
+  // エージェントに PR を作るよう頼む(PR はエージェントが作る)。イベントは来ないので、終わったら changes と pullRequest を取り直す
+  requestPullRequest(agentId: string): Promise<void>;
   // タスクの表示名を変える。空にすると作ったときのタスク名の表示に戻る
   renameTask(taskId: string, title: string): Promise<void>;
   checkClose(taskId: string): Promise<BlockerView[]>;
@@ -111,6 +114,10 @@ export interface Api {
   pickFolder(): Promise<string>;
   // URL を利用者の既定のブラウザで開く(アプリの画面の中では開かない)
   openUrl(url: string): Promise<void>;
+  // プランの使用率。一度も取れていなければ known が false
+  planUsage(): Promise<PlanUsageView>;
+  // エージェントのコンテキストの使用率。一度も取れていなければ known が false
+  contextUsage(agentId: string): Promise<ContextUsageView>;
 }
 
 function isRecord(v: unknown): v is Record<string, unknown> {

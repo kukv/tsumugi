@@ -1,9 +1,16 @@
 // Agent SDK のメッセージと許可確認を、時系列の記録に写す。
 // 行の読み書きと initialize は SDK がするので、ここは SDK が読んだ object から記録を作る純粋な関数だけを置く。
 // SDK の型は信じきらず、項目ごとに型を確かめて読む。型が違う・無い項目は読み飛ばし、投げない。
-import type { SDKMessage, SlashCommand } from "@anthropic-ai/claude-agent-sdk";
+import type {
+  SDKControlGetContextUsageResponse,
+  SDKControlGetUsageResponse,
+  SDKMessage,
+  SlashCommand,
+} from "@anthropic-ai/claude-agent-sdk";
 import * as command from "../../../domain/command/command";
+import type { Maybe } from "../../../domain/maybe";
 import * as timeline from "../../../domain/timeline/timeline";
+import * as usage from "../../../domain/usage/usage";
 
 // --resume で渡したセッションの記録が無いこと(Claude Code は古い記録を消す)。
 const resumeNotFound = "resume_target_not_found";
@@ -150,4 +157,43 @@ export function commandsOf(cmds: readonly SlashCommand[]): command.Command[] {
     out.push(new command.Command({ name, description, argumentHint: str(o["argumentHint"]) }));
   }
   return out;
+}
+
+// 有限の数でなければ undefined。
+function num(v: unknown): number | undefined {
+  return typeof v === "number" && Number.isFinite(v) ? v : undefined;
+}
+
+// windowOf は使用率の枠 1 つを読む。割合が無ければ ok が false。戻る時刻が読めなければ、時刻だけを無しにする。
+function windowOf(v: unknown): Maybe<usage.Window> {
+  const o = asObject(v);
+  const percent = num(o?.["utilization"]);
+  if (o === undefined || percent === undefined) return { ok: false };
+  const raw = str(o["resets_at"]);
+  const at = new Date(raw);
+  const resetsAt: Maybe<Date> = raw === "" || Number.isNaN(at.getTime()) ? { ok: false } : { ok: true, value: at };
+  return { ok: true, value: new usage.Window({ percent, resetsAt }) };
+}
+
+// planOf は get_usage の返事からプランの使用率を読む。プランの上限が使えない(API キーなど)か、
+// 5 時間と週の枠が両方とも無ければ ok が false。takenAt は問い合わせた時刻。
+export function planOf(res: SDKControlGetUsageResponse, takenAt: Date): Maybe<usage.Plan> {
+  const r = asObject(res);
+  if (r === undefined || r["rate_limits_available"] !== true) return { ok: false };
+  const limits = asObject(r["rate_limits"]);
+  const fiveHour = windowOf(limits?.["five_hour"]);
+  const weekly = windowOf(limits?.["seven_day"]);
+  if (!fiveHour.ok && !weekly.ok) return { ok: false };
+  return { ok: true, value: new usage.Plan({ fiveHour, weekly, takenAt }) };
+}
+
+// contextOf は get_context_usage の返事からコンテキストの使用率を読む。割合・トークン数・上限のどれかが無ければ ok が false。
+// 割合は 100 を超えることがある(切り詰めない)。上限は自動圧縮の枠(rawMaxTokens)。
+export function contextOf(res: SDKControlGetContextUsageResponse): Maybe<usage.Context> {
+  const r = asObject(res);
+  const percent = num(r?.["percentage"]);
+  const tokens = num(r?.["totalTokens"]);
+  const maxTokens = num(r?.["rawMaxTokens"]);
+  if (percent === undefined || tokens === undefined || maxTokens === undefined) return { ok: false };
+  return { ok: true, value: new usage.Context({ percent, tokens, maxTokens }) };
 }

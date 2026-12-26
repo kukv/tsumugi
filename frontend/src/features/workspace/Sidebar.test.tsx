@@ -1,11 +1,13 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
-import type { TaskView } from "../../api/client";
+import type { Api, TaskView } from "../../api/client";
+import { fakeApi } from "../../testing/fakeApi";
+import { renderWithApi } from "../../testing/render";
 import { sampleOrchestrator, sampleTask, sampleTeamAgent, sampleTeamTask, sampleTree } from "../../testing/samples";
 import { Sidebar } from "./Sidebar";
 
-function renderSidebar(props: Partial<React.ComponentProps<typeof Sidebar>> = {}) {
+function renderSidebar(props: Partial<React.ComponentProps<typeof Sidebar>> = {}, api?: Api) {
   const handlers = {
     onSelect: vi.fn(),
     onSettings: vi.fn(),
@@ -13,7 +15,7 @@ function renderSidebar(props: Partial<React.ComponentProps<typeof Sidebar>> = {}
     onAddAgent: vi.fn(),
     onClose: vi.fn(),
   };
-  render(
+  renderWithApi(
     <Sidebar
       workspace={sampleTree[0]}
       ready
@@ -23,6 +25,7 @@ function renderSidebar(props: Partial<React.ComponentProps<typeof Sidebar>> = {}
       {...handlers}
       {...props}
     />,
+    { api },
   );
   return handlers;
 }
@@ -128,4 +131,10 @@ test("ワークスペースが無いか、まだ読めていないときは、�
   expect(screen.queryByRole("button", { name: "切り替える" })).toBeNull();
   await user.click(screen.getByRole("button", { name: "設定" }));
   expect(onSettings).toHaveBeenCalled();
+});
+
+test("プランの使用率を出す", async () => {
+  const window = { known: true, percent: 42, resetsAt: "" };
+  renderSidebar({}, fakeApi({ planUsage: async () => ({ known: true, fiveHour: window, weekly: window, takenAt: new Date().toISOString() }) }));
+  expect(await screen.findByRole("list", { name: "プランの使用率" })).toBeTruthy();
 });

@@ -28,10 +28,12 @@ import type {
   BlockerView,
   ChangesView,
   CommandView,
+  ContextUsageView,
   CreateTaskInput,
   ItemView,
   LocationsInput,
   LocationView,
+  PlanUsageView,
   PromoteResultView,
   PromoteTaskInput,
   PullRequestView,
@@ -47,7 +49,9 @@ import {
   blockerViews,
   changesView,
   commandViews,
+  contextUsageView,
   itemViews,
+  planUsageView,
   pullRequestView,
   repoOptionViews,
   taskView,
@@ -197,6 +201,18 @@ export class Service {
     return commandViews(await this.d.sessions.commands(id));
   }
 
+  // planUsage はプランの使用率を返す。取り直せなければ最後に取れた値、一度も取れていなければ known が false。
+  async planUsage(): Promise<PlanUsageView> {
+    return planUsageView(await this.d.sessions.planUsage());
+  }
+
+  // contextUsage はエージェント(かオーケストレーター)のコンテキストの使用率を返す。
+  // 止まっていれば最後に取れた値、一度も取れていなければ known が false。
+  async contextUsage(agentId: string): Promise<ContextUsageView> {
+    const id = agent.parseID(agentId);
+    return contextUsageView(await this.d.sessions.contextUsage(id));
+  }
+
   // send は利用者が書いたメッセージをエージェント(かオーケストレーター)に送る。
   // オーケストレーターのいるタスクのエージェントに送ったときは、オーケストレーターにも知らせる。
   async send(agentId: string, text: string): Promise<void> {
@@ -230,7 +246,7 @@ export class Service {
     this.d.attention.setViewing(id, true);
   }
 
-  // changes / pullRequest / createPullRequest は成果欄のメソッド。
+  // changes / pullRequest / requestPullRequest は成果欄のメソッド。
   // どれも、オーケストレーターの ID か、まだブランチの無いエージェントの ID なら ConflictError。
 
   // changes はエージェントのブランチの、origin/<base> からのコミット済みの差分の量と、未コミットのファイルの数を返す(fetch はしない)。
@@ -248,13 +264,11 @@ export class Service {
     return pullRequestView(pr, presence);
   }
 
-  // createPullRequest はエージェントのブランチを push して PR を作る。
-  // 進んだコミットが無い、PR がもうある(マージ済みと閉じたものも含む)、GitHub のリポジトリでない、のどれかなら push せずに ConflictError。
-  // 確かめたあとにコミットが消えたときも ConflictError だが、ブランチは push 済みのまま残る。
-  // イベントは出さないので、画面が取り直す。
-  async createPullRequest(agentId: string): Promise<void> {
+  // requestPullRequest はエージェントに PR を作るよう頼む(送り手はアプリ)。PR はエージェントが作る。
+  // 進んだコミットが無い、PR がもうある(マージ済みと閉じたものも含む)、GitHub のリポジトリでない、のどれかなら頼まずに ConflictError。
+  async requestPullRequest(agentId: string): Promise<void> {
     const id = agent.parseID(agentId);
-    await this.d.outcomes.createPullRequest(id);
+    await this.d.outcomes.requestPullRequest(id);
   }
 
   // checkClose はタスクを閉じるのを妨げる worktree(未コミット・未 push があるもの)を返す。

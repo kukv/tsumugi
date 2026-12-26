@@ -23,7 +23,7 @@ paths:
 |---|---|
 | `ValidationError` | 値オブジェクトの検証や、画面・`ws_*` から来た値の形が正しくない |
 | `NotFoundError` | 対象(タスク、エージェント、ワークスペース、許可確認、デフォルトブランチ)が無い |
-| `ConflictError` | 今の状態と矛盾する操作。push と gh の失敗もこれで包む |
+| `ConflictError` | 今の状態と矛盾する操作。gh の失敗もこれで包む |
 
 - 種類は `instanceof` で見分ける。包まれうるところでは `findError(e, cls)` で `cause` と `AggregateError.errors` をたどる。
 - 画面に理由のほかの情報を渡したいときは、ドメインエラーの子のクラスを app に置く。決まった文のエラーは理由の定数にし、投げるたびに作る。
@@ -32,7 +32,7 @@ paths:
 ### 包み直し
 
 - infra は外のエラーをドメインエラーに包み直す。
-- push と gh の失敗は `ConflictError` で包み、git と gh の理由を残す。流したコマンドと worktree のパスは載せず、全文はログに出す。
+- gh の失敗は `ConflictError` で包み、git と gh の理由を残す。流したコマンドと worktree のパスは載せず、全文はログに出す。
 - ドメインエラーにしないエラーに前置きを付けるときは、素の `Error` で `message` を `前置き: ${message}` にし、`{ cause }` を持たせる。
 - Service はエラーを包まずに投げ直す。catch して別のエラーに詰め替えない。
 - 例外は 2 つだけ。(1)業務の分かれ道で `instanceof` を見るとき。(2)素通しすると `internal` になり、利用者が手を打てる理由が隠れるとき。

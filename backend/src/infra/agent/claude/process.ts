@@ -16,8 +16,41 @@ import type * as command from "../../../domain/command/command";
 import type { Maybe } from "../../../domain/maybe";
 import { trimSpace } from "../../../domain/strings";
 import * as timeline from "../../../domain/timeline/timeline";
+import type * as usage from "../../../domain/usage/usage";
 import { message } from "../../proc/proc";
-import { commandsOf, eventsOf, permissionExpired, permissionRequest } from "./protocol";
+import { commandsOf, contextOf, eventsOf, permissionExpired, permissionRequest, planOf } from "./protocol";
+
+// 使用率の問い合わせに CLI が答えるのを待つ上限の既定。答えなければ取れなかったことにする
+// (Manager は動いているプロセスに順に問い合わせるので、1 つが答えないと全体が止まる)。
+const defaultUsageTimeoutMs = 5000;
+
+// ProcessConfig は ClaudeProcess の省略できる指定。
+export type ProcessConfig = {
+  // 使用率の問い合わせを待つ上限(ミリ秒)。既定は defaultUsageTimeoutMs。
+  readonly usageTimeoutMs?: number;
+};
+
+// withTimeout は ask を呼び、ms 以内に決まらなければ fallback を返す。ask が投げたとき(同期でも)も fallback を返す。
+// どちらも、SDK の API の形が変わったことを追えるように、what を添えてログに残す。
+async function withTimeout<T>(what: string, ask: () => Promise<T>, ms: number, fallback: T): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      ask(),
+      new Promise<T>((r) => {
+        timer = setTimeout(() => {
+          console.warn("claude への問い合わせが時間切れです", { what, ms });
+          r(fallback);
+        }, ms);
+      }),
+    ]);
+  } catch (e) {
+    console.warn("claude への問い合わせに失敗しました", { what, err: message(e) });
+    return fallback;
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 // 終了時のエラーに添える stderr の末尾の大きさ。
 const stderrTail = 8 << 10;
@@ -131,7 +164,10 @@ export class ClaudeProcess implements Process {
   // claude の stdout が閉じたか。閉じたあとの取り下げ(SDK の後片づけ)は期限切れにしない。
   #outputEnded = false;
 
-  constructor(build: (parts: ProcessParts) => Options, spawn: Spawner) {
+  readonly #usageTimeoutMs: number;
+
+  constructor(build: (parts: ProcessParts) => Options, spawn: Spawner, config: ProcessConfig = {}) {
+    this.#usageTimeoutMs = config.usageTimeoutMs ?? defaultUsageTimeoutMs;
     this.#exited = new Promise((r) => {
       this.#markExited = () => {
         this.#hasExited = true;
@@ -154,6 +190,30 @@ export class ClaudeProcess implements Process {
 
   commands(): Promise<Maybe<command.Command[]>> {
     return this.#commands;
+  }
+
+  // planUsage は SDK の試験的な API で問い合わせる。形が変わりうる(名前が変わる・消える)ので、投げたときも ok を false にして返す。
+  // 上限の時間のうちに答えが無いときも ok が false。手元の記録を読む分(behaviors)は使わないので飛ばす。
+  planUsage(): Promise<Maybe<usage.Plan>> {
+    const takenAt = new Date();
+    return withTimeout<Maybe<usage.Plan>>(
+      "使用率",
+      async () =>
+        planOf(await this.#query.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({ skipBehaviors: true }), takenAt),
+      this.#usageTimeoutMs,
+      { ok: false },
+    );
+  }
+
+  // contextUsage は内訳を数える API の呼び出しを省いた summary で問い合わせる。
+  // 投げたときと、上限の時間のうちに答えが無いときは ok を false にして返す。
+  contextUsage(): Promise<Maybe<usage.Context>> {
+    return withTimeout<Maybe<usage.Context>>(
+      "コンテキストの使用量",
+      async () => contextOf(await this.#query.getContextUsage({ detail: "summary" })),
+      this.#usageTimeoutMs,
+      { ok: false },
+    );
   }
 
   async sendUser(text: string): Promise<void> {

@@ -51,7 +51,7 @@ export function createElectrobunApi(request: Request): Api {
     answerQuestion: (agentId, requestId, answers) => call(request, "answerQuestion", { agentId, requestId, answers }),
     changes: (agentId) => call(request, "changes", { agentId }),
     pullRequest: (agentId) => call(request, "pullRequest", { agentId }),
-    createPullRequest: (agentId) => call(request, "createPullRequest", { agentId }),
+    requestPullRequest: (agentId) => call(request, "requestPullRequest", { agentId }),
     renameTask: (taskId, title) => call(request, "renameTask", { taskId, title }),
     checkClose: (taskId) => list(call(request, "checkClose", { taskId }), blocker),
     closeTask: (taskId) => call(request, "closeTask", { taskId }),
@@ -66,5 +66,7 @@ export function createElectrobunApi(request: Request): Api {
     suggestedRepoRoot: () => call(request, "suggestedRepoRoot", undefined),
     pickFolder: () => call(request, "pickFolder", undefined),
     openUrl: (url) => call(request, "openUrl", { url }),
+    planUsage: () => call(request, "planUsage", undefined),
+    contextUsage: (agentId) => call(request, "contextUsage", { agentId }),
   };
 }

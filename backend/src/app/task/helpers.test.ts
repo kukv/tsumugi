@@ -19,6 +19,7 @@ export type Env = {
   stopper: tasktest.Stopper;
   timeline: tasktest.Timeline;
   outbox: tasktest.Outbox;
+  contexts: tasktest.Contexts;
   pub: Recorder;
   in: CreateInput;
   deps: Deps; // svc を作ったときの Deps(差し替えて作り直すため)
@@ -44,6 +45,7 @@ export function newEnv(): Env {
   const stopper = new tasktest.Stopper();
   const timeline = new tasktest.Timeline();
   const outbox = new tasktest.Outbox();
+  const contexts = new tasktest.Contexts();
   const pub = new Recorder();
   const deps: Deps = {
     tasks,
@@ -53,6 +55,7 @@ export function newEnv(): Env {
     stopper,
     timeline,
     outbox,
+    contexts,
     publisher: pub,
     newTaskID: task.newID,
     newAgentID: agent.newID,
@@ -65,6 +68,7 @@ export function newEnv(): Env {
     stopper,
     timeline,
     outbox,
+    contexts,
     pub,
     in: { workspace: wsName, name: task.newName("fix-login"), repos: choices(soloRepoDir) },
     deps,

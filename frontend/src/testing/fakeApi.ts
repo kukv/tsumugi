@@ -49,7 +49,7 @@ export function fakeApi(overrides: Partial<Api> = {}): Api {
     answerQuestion: async () => {},
     changes: async () => sampleChanges,
     pullRequest: async (agentId) => (agentId === sampleTeamAgent.id ? samplePullRequest : sampleNoPullRequest),
-    createPullRequest: async () => {},
+    requestPullRequest: async () => {},
     renameTask: async () => {},
     checkClose: async () => [],
     closeTask: async () => {},
@@ -65,6 +65,12 @@ export function fakeApi(overrides: Partial<Api> = {}): Api {
     suggestedRepoRoot: async () => "",
     pickFolder: async () => "",
     openUrl: async () => {},
+    // 使用率は既定では取れていない
+    planUsage: async () => {
+      const none = { known: false, percent: 0, resetsAt: "" };
+      return { known: false, fiveHour: none, weekly: none, takenAt: "" };
+    },
+    contextUsage: async () => ({ known: false, percent: 0, tokens: 0, maxTokens: 0, high: false }),
   };
   return { ...base, ...overrides };
 }
