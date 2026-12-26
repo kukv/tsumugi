@@ -216,24 +216,27 @@ describe("TestLegacyTaskBranch", () => {
     jsonPaths(
       `{"version":2,"tasks":[{"id":"019b4a10-0000-7000-8000-000000000001","workspace":"alpha","name":"fix/login",` +
         `"dir":"/ws/alpha/tasks/fix-login","mode":"orchestrated",` +
-        `"orchestrator":{"id":"019b4a10-0000-7000-8000-000000000003","role":"orchestrator","name":"lead","worktree":"/ws/alpha/tasks/fix-login"},` +
+        `"orchestrator":{"id":"019b4a10-0000-7000-8000-000000000003","role":"orchestrator","name":"orchestrator","worktree":"/ws/alpha/tasks/fix-login"},` +
         `"agents":[${agents}]}]}`,
     );
   const worker =
     `{"id":"019b4a10-0000-7000-8000-000000000002","name":"app","repo":"/ghq/github.com/example/app","repoDir":"/ghq/github.com/example/app",` +
     `"worktree":"/ws/alpha/tasks/fix-login/app","branch":"fix/login-2","base":"main"}`;
-  const tests: [string, () => string, string][] = [
-    ["ソロ", soloMVP, "fix/login"],
-    ["エージェントがいればタスク名", () => orchestrated(worker), "fix/login"],
-    ["エージェントがいなければ決まっていない", () => orchestrated(""), ""],
+  // 4 列目は読み直したリードの名前。保存は前の名前 orchestrator でも lead で読む(ソロにはリードがいない)
+  const tests: [string, () => string, string, string][] = [
+    ["ソロ", soloMVP, "fix/login", ""],
+    ["エージェントがいればタスク名", () => orchestrated(worker), "fix/login", "lead"],
+    ["エージェントがいなければ決まっていない", () => orchestrated(""), "", "lead"],
   ];
-  for (const [name, state, want] of tests) {
+  for (const [name, state, want, lead] of tests) {
     test(name, async () => {
       const dir = tempDir();
       writeFileSync(path.join(dir, "state.json"), state(), { mode: 0o600 });
       const tasks = await open(abs(dir)).tasks().list();
       expect(tasks.length).toBe(1);
       expect(tasks[0]?.branch.toString()).toBe(want);
+      const o = tasks[0]?.orchestratorIfAny();
+      expect(o?.ok ? o.value.name.toString() : "").toBe(lead);
     });
   }
 });
