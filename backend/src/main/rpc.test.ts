@@ -43,6 +43,8 @@ const requestKeys = {
   closeTask: true,
   setViewing: true,
   closeWorkspace: true,
+  openPolicy: true,
+  setSpecReview: true,
   settings: true,
   saveLocations: true,
   checkLocation: true,

@@ -71,6 +71,7 @@ export type Env = {
   sessions: Manager;
   picked: string[]; // pickFolder が返すもの
   opened: string[]; // openExternal に渡された URL
+  openedPaths: string[]; // openPath に渡されたパス
 };
 
 // afterEach で stopAll する
@@ -151,6 +152,7 @@ export function newEnv(
   const outlog = new outcometest.Log();
   const picked: string[] = [];
   const opened: string[] = [];
+  const openedPaths: string[] = [];
   const deps: Deps = {
     workspaces: new WorkspaceService({
       repo: wsRepo,
@@ -191,6 +193,10 @@ export function newEnv(
       opened.push(url);
       return true;
     },
+    openPath: (p) => {
+      openedPaths.push(p);
+      return true;
+    },
   };
   return {
     s: new Service(deps),
@@ -205,6 +211,7 @@ export function newEnv(
     sessions,
     picked,
     opened,
+    openedPaths,
   };
 }
 

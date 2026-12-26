@@ -5,7 +5,7 @@ import * as attentiontest from "../app/attention/attentiontest/fake";
 import { Watcher } from "../app/attention/watcher";
 import { Service as SettingsService } from "../app/settings/service";
 import * as tasktest from "../app/task/tasktest/fake";
-import { ValidationError } from "../domain/errors";
+import { ConflictError, NotFoundError, ValidationError } from "../domain/errors";
 import * as repo from "../domain/repo/repo";
 import * as settings from "../domain/settings/settings";
 import * as task from "../domain/task/task";
@@ -224,6 +224,55 @@ describe("TestServiceCloseWorkspace", () => {
     const e = newEnv([alpha()], [], []);
     e.wsDirs.onlyLinks = false;
     expect(await e.s.closeWorkspace("alpha", true)).toEqual({ dirKept: true, dir: fspathtest.path("/ws/alpha") });
+  });
+});
+
+describe("tree の各ワークスペースに specReview が入る", () => {
+  test("要るものと要らないもの", async () => {
+    const beta = workspace.open(workspace.newName("beta"), fspathtest.abs("/ws/beta"), [], false);
+    const { s } = newEnv([alpha(), beta], [], []);
+    expect((await s.tree()).map((w) => [w.name, w.specReview])).toEqual([
+      ["alpha", true],
+      ["beta", false],
+    ]);
+  });
+});
+
+describe("setSpecReview", () => {
+  test("切り替えると tree の値が変わる", async () => {
+    const { s } = newEnv([alpha()], [], []);
+    await s.setSpecReview("alpha", false);
+    expect(at(await s.tree(), 0).specReview).toBe(false);
+  });
+
+  test("居ない名前は NotFoundError、正しくない名前は入力の誤り", async () => {
+    const { s } = newEnv([], [], []);
+    await expect(s.setSpecReview("nope", false)).rejects.toBeInstanceOf(NotFoundError);
+    await expect(s.setSpecReview("", false)).rejects.toBeInstanceOf(ValidationError);
+  });
+});
+
+describe("openPolicy", () => {
+  test("用意した方針ファイルのパスを openPath に渡す", async () => {
+    const e = newEnv([alpha()], [], []);
+    await e.s.openPolicy("alpha");
+    const want = fspathtest.abs("/ws/alpha").join(workspace.policy.fileName);
+    expect(e.openedPaths).toEqual([want.toString()]);
+    expect(e.wsDirs.policies.get(want.toString())).toBe(workspace.policy.strictTemplate);
+  });
+
+  test("開けなければ ConflictError", async () => {
+    const { deps } = newEnv([alpha()], [], []);
+    const s = new Service({ ...deps, openPath: () => false });
+    const err = await s.openPolicy("alpha").catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ConflictError);
+    expect((err as Error).message).toBe("いまの状態ではできません: 方針ファイルを開けません");
+  });
+
+  test("居ない名前は NotFoundError で、開かない", async () => {
+    const e = newEnv([], [], []);
+    await expect(e.s.openPolicy("nope")).rejects.toBeInstanceOf(NotFoundError);
+    expect(e.openedPaths).toEqual([]);
   });
 });
 

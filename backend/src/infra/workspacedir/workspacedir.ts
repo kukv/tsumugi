@@ -1,6 +1,6 @@
 // ワークスペースのディレクトリ(<ワークスペースの置き場所>/<名前>)を扱う infra。
 import type { Dirent } from "node:fs";
-import { lstat, mkdir, readdir, readFile, realpath, rm, rmdir, stat, unlink } from "node:fs/promises";
+import { lstat, mkdir, readdir, readFile, realpath, rm, rmdir, stat, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type * as appsettings from "../../app/settings/dirs";
 import type * as apptask from "../../app/task/service";
@@ -118,7 +118,7 @@ export class Dirs implements appsettings.Dirs, appworkspace.Dirs, apptask.Dirs {
     }
   }
 
-  // removeIfOnlyLinks は dir の中が、シンボリックリンクと空の tasks/ だけのときに dir を消して true を返す。
+  // removeIfOnlyLinks は dir の中が、シンボリックリンクと空の tasks/ と方針ファイル(ふつうのファイルのとき)だけのときに dir を消して true を返す。
   // ふつうのファイルや中身のある tasks/ などがあれば、何も消さずに false を返す。dir が無ければ true。
   // リンクはリンクだけを消し、行き先はたどらない。dir そのものがリンクなら、中を見ずに false を返す。
   async removeIfOnlyLinks(dir: fspath.Abs, signal?: AbortSignal): Promise<boolean> {
@@ -158,6 +158,8 @@ export class Dirs implements appsettings.Dirs, appworkspace.Dirs, apptask.Dirs {
         }
         if (inner.length > 0) return false;
         toRemove.push(p);
+      } else if (info.isFile() && e.name === policy.fileName) {
+        toRemove.push(p);
       } else {
         return false;
       }
@@ -185,6 +187,19 @@ export class Dirs implements appsettings.Dirs, appworkspace.Dirs, apptask.Dirs {
       if (notExist(e)) return { ok: false };
       throw wrap(`read ${p}`, e);
     }
+  }
+
+  // ensurePolicy は dir の直下の方針ファイルが無ければ template を書き、そのパスを返す。
+  // もうあれば(フォルダでも)書かずにパスを返す。あるかを確かめてから書くあいだに置かれても上書きしないよう、wx で開く。
+  async ensurePolicy(dir: fspath.Abs, template: string, signal?: AbortSignal): Promise<fspath.Abs> {
+    signal?.throwIfAborted();
+    const p = dir.join(policy.fileName);
+    try {
+      await writeFile(p.toString(), template, { encoding: "utf8", flag: "wx", mode: 0o600 });
+    } catch (e) {
+      if (code(e) !== "EEXIST") throw wrap(`write ${p.toString()}`, e);
+    }
+    return p;
   }
 
   // ensureDir は dir を無ければ作る。作れないときは、理由を画面に出せるよう ConflictError で包む。

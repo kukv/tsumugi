@@ -28,10 +28,12 @@ export type TaskView = {
 };
 
 // WorkspaceView はワークスペース。dir は記録にあるディレクトリ(今の置き場所から組み立てない)。
+// specReview は、シニアに実装の前の spec の承認を求めるか。
 export type WorkspaceView = {
   name: string;
   dir: string;
   repos: string[];
+  specReview: boolean;
   tasks: TaskView[];
 };
 
