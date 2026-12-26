@@ -33,7 +33,8 @@ export interface Spawner {
   // もうタスクにあれば何もせず、今のチェックアウトを added: false で返す。
   add(id: task.ID, ref: string, base: branch.Name, signal?: AbortSignal): Promise<Added>;
   // spawn の ref はチェックアウトの名前かリポのフルパス。proposed はブランチ名で、渡していなければ空の値。
-  spawn(id: task.ID, ref: string, proposed: branch.Name, signal?: AbortSignal): Promise<agent.Agent>;
+  // review が真なら作るシニアを承認待ちに、偽なら承認済みにする。
+  spawn(id: task.ID, ref: string, proposed: branch.Name, review: boolean, signal?: AbortSignal): Promise<agent.Agent>;
   // cutBranch は caller の worktree にブランチを切り、切った名前を返す。
   cutBranch(id: task.ID, caller: agent.ID, proposed: branch.Name, signal?: AbortSignal): Promise<branch.Name>;
   // cutLeadBranch はリードの worktree(名前が worktree のチェックアウト)にブランチを切り、切った名前を返す。
@@ -86,12 +87,12 @@ export class Service implements WsHandlers {
   // エージェントを作ったあとで指示を届けられなかったときは、作ったことと、ws_spawn をやり直さないことを書いたエラーを投げる
   // (やり直すと同じリポに 2 体目ができる)。指示が溜まっていれば、QueuedError を cause に持ったまま投げる。
   // 指示が空なら、何も作らずに ValidationError を投げる。
-  async spawn(caller: agent.ID, input: SpawnInput, signal?: AbortSignal): Promise<agent.Agent> {
+  async spawn(caller: agent.ID, input: SpawnInput, review: boolean, signal?: AbortSignal): Promise<agent.Agent> {
     requireText(input.instruction, emptyInstruction);
     const t = await this.deps.tasks.findByAgent(caller, signal);
     t.requireOrchestrator(caller);
     const added = await this.deps.spawner.add(t.id, input.repo, branch.zeroName, signal);
-    const a = await this.deps.spawner.spawn(t.id, added.checkout.name.toString(), input.branch, signal);
+    const a = await this.deps.spawner.spawn(t.id, added.checkout.name.toString(), input.branch, review, signal);
     try {
       await this.deps.sessions.deliver(
         a.id,

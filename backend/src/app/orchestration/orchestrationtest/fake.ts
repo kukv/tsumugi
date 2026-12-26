@@ -23,6 +23,7 @@ export type Call = {
   readonly worktree?: agent.Name;
   readonly event?: timeline.Event;
   readonly text?: string;
+  readonly review?: boolean;
 };
 
 // Log は Spawner と Sessions が共有する呼び出しの記録。
@@ -66,8 +67,8 @@ export class Spawner implements OrchestrationSpawner {
     return this.added;
   }
 
-  async spawn(id: task.ID, ref: string, proposed: branch.Name): Promise<agent.Agent> {
-    this.log.add({ method: "Spawn", task: id, ref, branch: proposed });
+  async spawn(id: task.ID, ref: string, proposed: branch.Name, review: boolean): Promise<agent.Agent> {
+    this.log.add({ method: "Spawn", task: id, ref, branch: proposed, review });
     if (this.err !== undefined) throw this.err;
     if (this.agent === undefined) throw new Error("Spawner.agent を入れていません");
     return this.agent;

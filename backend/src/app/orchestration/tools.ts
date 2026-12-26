@@ -37,7 +37,8 @@ export interface WsHandlers {
   // list は caller のタスクのエージェント(リードは含めない)と、それぞれの今の状態を返す。
   list(caller: agent.ID, signal?: AbortSignal): Promise<Member[]>;
   // spawn はリード caller の依頼でエージェントを増やし、作ったエージェントを返す。
-  spawn(caller: agent.ID, input: SpawnInput, signal?: AbortSignal): Promise<agent.Agent>;
+  // review は caller のセッションが spec の承認を求める(ws_approve を持つ)か。真なら作るシニアを承認待ちにする。
+  spawn(caller: agent.ID, input: SpawnInput, review: boolean, signal?: AbortSignal): Promise<agent.Agent>;
   // add はリード caller の依頼でタスクにリポを足し、足した(か、もうあった)チェックアウトを返す。
   add(caller: agent.ID, input: AddInput, signal?: AbortSignal): Promise<Added>;
   // branch はブランチを切り、切ったブランチの名前を返す。
@@ -102,6 +103,7 @@ function guarded(
 // ws_branch は両方に出すが、リードのものは切る worktree の名前も受ける。
 // review(ワークスペースが spec の承認を求める)なら、シニアに ws_spec、リードに ws_approve を足す。
 // 道具の処理には、閉包に持った caller(このセッションを起動したエージェント)を渡す。CLI から届く値で呼び出し元を決めない。
+// ws_spawn は review も渡し、作るシニアの承認の状態を、このセッションが ws_approve を持つかにそろえる。
 export function wsTools(role: agent.Role, caller: agent.ID, h: WsHandlers, review: boolean): ToolSpec[] {
   const tools: ToolSpec[] = [
     {
@@ -161,7 +163,7 @@ export function wsTools(role: agent.Role, caller: agent.ID, h: WsHandlers, revie
         const raw = args["branch"] ?? "";
         const br = raw === "" ? branch.zeroName : branch.newName(raw);
         const input: SpawnInput = { repo: args["repo"] ?? "", branch: br, instruction: args["instruction"] ?? "" };
-        const a = await h.spawn(caller, input, signal);
+        const a = await h.spawn(caller, input, review, signal);
         return ok(a.name.toString());
       }),
     });

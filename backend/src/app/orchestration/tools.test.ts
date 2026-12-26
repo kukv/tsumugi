@@ -14,7 +14,7 @@ import { type AddInput, addedText, type Member, membersText, type SpawnInput, ty
 type Call =
   | { op: "message"; caller: agent.ID; to: agent.Name; text: string }
   | { op: "list"; caller: agent.ID }
-  | { op: "spawn"; caller: agent.ID; input: SpawnInput }
+  | { op: "spawn"; caller: agent.ID; input: SpawnInput; review: boolean }
   | { op: "branch"; caller: agent.ID; name: branch.Name; worktree: Maybe<agent.Name> }
   | { op: "add"; caller: agent.ID; input: AddInput }
   | { op: "submitSpec"; caller: agent.ID; text: string }
@@ -45,8 +45,8 @@ function fakeHandlers(
       if (res.fail !== undefined) throw res.fail;
       return res.members ?? [];
     },
-    async spawn(caller, input) {
-      calls.push({ op: "spawn", caller, input });
+    async spawn(caller, input, review) {
+      calls.push({ op: "spawn", caller, input, review });
       if (res.fail !== undefined) throw res.fail;
       if (res.spawned === undefined) throw new Error("spawned が無い");
       return res.spawned;
@@ -355,6 +355,7 @@ describe("TestSpawnForwardsToSocket", () => {
         op: "spawn",
         caller,
         input: { repo: "/src/aurora", branch: branch.newName("align-url"), instruction: "ログインを直して" },
+        review: false,
       },
     ]);
     // branch は任意の引数。省くとゼロ値のまま渡す
@@ -364,7 +365,22 @@ describe("TestSpawnForwardsToSocket", () => {
       op: "spawn",
       caller,
       input: { repo: "stratus", branch: branch.zeroName, instruction: "直して" },
+      review: false,
     });
+  });
+
+  test("承認を求めるリードの ws_spawn は、review を真で h.spawn に渡す", async () => {
+    const caller = agent.newID();
+    const spawned = lsMember("aurora", "acme", agent.statusIdle).agent;
+    const { h, calls } = fakeHandlers({ spawned });
+    const res = await callTool(wsTools(agent.roleOrchestrator, caller, h, true), "ws_spawn", {
+      repo: "aurora",
+      instruction: "直して",
+    });
+    expect(res.isError).toBe(false);
+    expect(calls).toEqual([
+      { op: "spawn", caller, input: { repo: "aurora", branch: branch.zeroName, instruction: "直して" }, review: true },
+    ]);
   });
 });
 

@@ -13,7 +13,8 @@ const branchTaken = "同じ名前のブランチがすでにあります: ";
 // spawn は ref(チェックアウトの名前かリポのフルパス)のリポにエージェントを 1 体増やして保存し、TaskChanged を発行する。
 // プロセスは起動しない。
 // proposed はブランチ名(渡していなければ空の値)。まだ決まっていないタスクは、ここで決めて保存する(task.Task.resolveBranch)。
-// 作るシニアの承認の状態は、作る時点のワークスペースの設定(specReview)で決める。
+// review は依頼したリードのセッションが spec の承認を求めるか(起動のときのワークスペースの設定)。真なら承認待ち、偽なら承認済みで作る。
+// 作る時点のワークスペースの設定は見ない(リードが ws_approve を持たないまま、承認待ちのシニアができないように)。
 // 保存の前に失敗したら、そこまでに作ったもの(worktree とブランチ)を片づけてから投げる。
 // 同時に呼ばれると同じチェックアウトや同じ -2 を選び合い、負けた側の後始末が勝った側の worktree を消すので、Service が mu の中で呼ぶ。
 export async function spawn(
@@ -21,10 +22,10 @@ export async function spawn(
   id: task.ID,
   ref: string,
   proposed: branch.Name,
+  review: boolean,
   signal?: AbortSignal,
 ): Promise<agent.Agent> {
   const t = await d.tasks.find(id, signal);
-  const ws = await d.workspaces.find(t.workspace, signal);
   const c = t.findCheckout(ref);
   const name = t.resolveBranch(proposed);
   // 名前を決めるときだけ確かめる。決まったあとは、自分たちが作ったブランチがある
@@ -32,7 +33,7 @@ export async function spawn(
     await requireBranchFree(d, name, t.repoDirs(), hintRename, signal);
   }
   const plan = t.planSpawn(c, name, await touched(d, t, c, signal));
-  const a = await spawnPlan(d, id, name, plan, agent.initialApproval(ws.specReview), signal);
+  const a = await spawnPlan(d, id, name, plan, agent.initialApproval(review), signal);
   d.publisher.publish({ type: "TaskChanged", task: id });
   return a;
 }
