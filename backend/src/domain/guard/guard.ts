@@ -5,13 +5,12 @@ import {
   commits,
   dirPrefix,
   editTarget,
-  pathTerminators,
   reasonBranch,
   reasonPowerShell,
   switchesBranch,
   usesWorktree,
 } from "./parts";
-import { canon, caseKey, foldCommand, foldKey, type PathStyle, spellings, styleOf } from "./pathstyle";
+import { canon, caseKey, type PathStyle, styleOf } from "./pathstyle";
 import { firstWrite, splitParts } from "./readonly";
 
 export { decideLead, type LeadScope } from "./lead";
@@ -34,7 +33,7 @@ export type Request = {
 
 // エージェントが触れてよい範囲。hook が fspath.Abs で検証してから文字列で渡す
 // (fspath.Abs は動いている OS で絶対パスかを決めるので、Mac 上で Windows の書き方を確かめられないため)。
-// taskDir はタスクのディレクトリ。空なら、タスクのディレクトリの下の絶対パスで、ほかの worktree を指すかは見ない。
+// taskDir はタスクのディレクトリ(cwd が分からないときの相対パスの基準)。
 // others はタスクのほかの worktree(リードのものも、ほかのシニアのものも)。指すコマンドは読むだけに限る。
 export type Scope = {
   readonly worktree: string;
@@ -50,14 +49,12 @@ export type Decision = {
 
 const reasonNoBranch =
   "tsumugi: まだブランチがありません。変更の内容に合う名前を付けて ws_branch を呼び、ブランチを切ってからやり直してください。";
-const reasonSibling = "tsumugi: 同じタスクのほかの worktree には触れません。";
 export const reasonOthersReadOnly = "tsumugi: 同じタスクのほかの worktree は読むだけにしてください。";
 export const reasonUnapproved =
   "tsumugi: まだ spec が承認されていません。実装に入る前に spec を ws_spec でリードに送り、承認を待ってください。読む・調べる・ws_branch でブランチを切ることはできます。";
 
 // worktree の外のファイル編集と、ブランチの切り替えと、同じタスクのほかの worktree を指すコマンドを拒否する。
-// タスクのディレクトリの下の絶対パスでほかの worktree を指すコマンドは、読むだけでも拒否する。
-// 相対パス・cd・git -C などでほかの worktree(s.others)を指すコマンドは、リードと同じ決まりで、読むだけのものに限る(readonly.ts)。
+// ほかの worktree(s.others)を指すコマンドは、絶対パスでも相対パス・cd・git -C でも、リードと同じ決まりで、読むだけのものに限る(readonly.ts)。
 // ブランチがまだ無いあいだ(r.detached)は、worktree の中の編集とコミットも拒否し、ws_branch を使うよう伝える。
 // spec がまだ承認されていないあいだ(r.unapproved)も、worktree の中の編集とコミットを拒否する。両方なら先に spec を送らせる。
 // PowerShell の道具は、ガードがそのコマンドを見ないので、書き方に関わらず拒否する。
@@ -84,9 +81,6 @@ export function decide(r: Request, s: Scope, resolve: (p: string) => string): De
         }
         return { deny: true, reason: reasonBranch };
       }
-      if (s.taskDir !== "" && bashTouchesSibling(r.command, s, style)) {
-        return { deny: true, reason: reasonSibling };
-      }
       if (firstWrite(splitParts(r.command, r.cwd, s.taskDir, style), style, s.others) >= 0) {
         return { deny: true, reason: reasonOthersReadOnly };
       }
@@ -98,50 +92,6 @@ export function decide(r: Request, s: Scope, resolve: (p: string) => string): De
       }
   }
   return allow;
-}
-
-// s の中で chars のどれかが最初に現れる位置を返す。無ければ -1。
-function indexAny(s: string, chars: string): number {
-  for (let i = 0; i < s.length; i++) {
-    if (chars.includes(s.charAt(i))) {
-      return i;
-    }
-  }
-  return -1;
-}
-
-// コマンドの中の taskDir/ で始まるパスのどれかが、自分の worktree の外を指すかを見る。
-// パスは字面で比べ(シンボリックリンクは解かない)、相対パスは見ない(ベストエフォート)。
-// Windows の書き方では、コマンドの写しの区切りと大文字と小文字をそろえ、C:/... と Git Bash の /c/... の両方の書き方で探す。
-function bashTouchesSibling(command: string, s: Scope, style: PathStyle): boolean {
-  command = foldCommand(style, command);
-  const taskKey = dirPrefix(foldKey(style, s.taskDir));
-  const wtKey = foldKey(style, s.worktree);
-  for (const prefix of spellings(style, taskKey)) {
-    for (let rest = command; ;) {
-      const i = rest.indexOf(prefix);
-      if (i < 0) {
-        break;
-      }
-      rest = rest.slice(i);
-      // taskDir 自体に空白などが含まれることがあるので、終わりは taskDir/ の後ろから探す
-      let end = rest.length;
-      const j = indexAny(rest.slice(prefix.length), pathTerminators);
-      if (j >= 0) {
-        end = prefix.length + j;
-      }
-      const p = foldKey(style, rest.slice(0, end));
-      rest = rest.slice(prefix.length);
-      // タスクのディレクトリそのものと、.. で外へ出たものは見ない
-      if (!p.startsWith(taskKey)) {
-        continue;
-      }
-      if (p !== wtKey && !p.startsWith(dirPrefix(wtKey))) {
-        return true;
-      }
-    }
-  }
-  return false;
 }
 
 function decideEdit(r: Request, worktree: string, style: PathStyle, resolve: (p: string) => string): Decision {

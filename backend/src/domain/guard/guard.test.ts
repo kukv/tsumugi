@@ -104,25 +104,35 @@ describe("TestDecideOtherTools", () => {
   });
 });
 
+// 絶対パスでほかの worktree を指すときも、相対パスと同じく読むだけなら通し、書くものは拒否する。
 describe("TestDecideSiblingWorktree", () => {
   const taskDir = "/ws/a/tasks/x";
   const wt = taskDir + "/aurora";
-  const reason = "tsumugi: 同じタスクのほかの worktree には触れません。";
+  const others = [taskDir + "/warden-tf", taskDir + "/aurora-2"];
+  const reason = "tsumugi: 同じタスクのほかの worktree は読むだけにしてください。";
   const tests: { name: string; command: string; wantDeny: boolean }[] = [
-    { name: "ほかの worktree", command: "cat " + taskDir + "/warden-tf/main.tf", wantDeny: true },
-    { name: "自分の worktree", command: "cat " + wt + "/a.go", wantDeny: false },
-    { name: "前方一致で取り違えない", command: "ls " + taskDir + "/aurora-2", wantDeny: true },
+    { name: "ほかの worktree を読む", command: "cat " + taskDir + "/warden-tf/main.tf", wantDeny: false },
+    { name: "ほかの worktree に書く", command: "rm " + taskDir + "/warden-tf/main.tf", wantDeny: true },
+    { name: "ほかの worktree に > で書く", command: "echo x > " + taskDir + "/warden-tf/main.tf", wantDeny: true },
+    { name: "自分の worktree を読む", command: "cat " + wt + "/a.go", wantDeny: false },
+    { name: "自分の worktree に書く", command: "rm " + wt + "/a.go", wantDeny: false },
+    { name: "前方一致で取り違えない(読む)", command: "ls " + taskDir + "/aurora-2", wantDeny: false },
+    { name: "前方一致で取り違えない(書く)", command: "rm " + taskDir + "/aurora-2/x", wantDeny: true },
+    { name: "worktree でない名前", command: "rm " + taskDir + "/aurora-20/x", wantDeny: false },
     { name: "自分の worktree そのもの", command: "ls " + wt + " && git status", wantDeny: false },
-    { name: "自分とほかの両方", command: "cat " + wt + "/a.go " + taskDir + "/warden-tf/main.tf", wantDeny: true },
-    { name: "引用符の中", command: 'cat "' + taskDir + '/warden-tf/main.tf"', wantDeny: true },
+    { name: "自分からほかへ写す", command: "cp " + wt + "/a.go " + taskDir + "/warden-tf/main.tf", wantDeny: true },
+    { name: "引用符の中を読む", command: 'cat "' + taskDir + '/warden-tf/main.tf"', wantDeny: false },
+    { name: "引用符の中に書く", command: 'rm "' + taskDir + '/warden-tf/main.tf"', wantDeny: true },
     {
       name: "オプションの値",
       command: "git diff --no-index a.go --output=" + taskDir + "/warden-tf/x",
       wantDeny: true,
     },
-    { name: "自分の worktree から .. で出る", command: "cat " + wt + "/../warden-tf/main.tf", wantDeny: true },
-    { name: "タスクのディレクトリそのもの", command: "ls " + taskDir + "/", wantDeny: false },
-    { name: "タスクの外", command: "cat /ws/a/tasks/x-2/warden-tf/main.tf", wantDeny: false },
+    { name: "自分の worktree から .. で出て読む", command: "cat " + wt + "/../warden-tf/main.tf", wantDeny: false },
+    { name: "自分の worktree から .. で出て書く", command: "rm " + wt + "/../warden-tf/main.tf", wantDeny: true },
+    { name: "タスクのディレクトリそのものを読む", command: "ls " + taskDir + "/", wantDeny: false },
+    { name: "タスクのディレクトリそのものを消す", command: "rm -rf " + taskDir + "/", wantDeny: true },
+    { name: "タスクの外", command: "rm /ws/a/tasks/x-2/warden-tf/main.tf", wantDeny: false },
     { name: "自分の worktree の後ろに :", command: "docker run -v " + wt + ":/app img", wantDeny: false },
     {
       name: "自分の worktree の後ろに ,",
@@ -131,18 +141,16 @@ describe("TestDecideSiblingWorktree", () => {
     },
     { name: "自分の worktree の後ろに =", command: "tool --map " + wt + "=/app", wantDeny: false },
     { name: "ほかの worktree の後ろに :", command: "docker run -v " + taskDir + "/warden-tf:/app img", wantDeny: true },
+    { name: "大文字で書いたほかの worktree", command: "rm " + taskDir + "/Warden-TF/main.tf", wantDeny: true },
   ];
   for (const tt of tests) {
     test(tt.name, () => {
       const d = guard.decide(
         request({ tool: "Bash", command: tt.command, cwd: wt }),
-        scope({ worktree: wt, taskDir }),
+        scope({ worktree: wt, taskDir, others }),
         identity,
       );
-      expect(d.deny).toBe(tt.wantDeny);
-      if (tt.wantDeny) {
-        expect(d.reason).toBe(reason);
-      }
+      expect(d).toEqual({ deny: tt.wantDeny, reason: tt.wantDeny ? reason : "" });
     });
   }
 
@@ -150,22 +158,23 @@ describe("TestDecideSiblingWorktree", () => {
     const spaced = "/ws/My Project/tasks/x";
     const own = spaced + "/aurora";
     const cases = new Map<string, boolean>([
-      ['cat "' + spaced + '/warden-tf/main.tf"', true],
-      ['cat "' + spaced + '/aurora/a.go"', false],
+      ['cat "' + spaced + '/warden-tf/main.tf"', false],
+      ['rm "' + spaced + '/warden-tf/main.tf"', true],
+      ['rm "' + spaced + '/aurora/a.go"', false],
     ]);
     for (const [cmd, wantDeny] of cases) {
       const d = guard.decide(
         request({ tool: "Bash", command: cmd, cwd: own }),
-        scope({ worktree: own, taskDir: spaced }),
+        scope({ worktree: own, taskDir: spaced, others: [spaced + "/warden-tf"] }),
         identity,
       );
-      expect(d).toEqual({ deny: wantDeny, reason: wantDeny ? reason : "" });
+      expect({ cmd, d }).toEqual({ cmd, d: { deny: wantDeny, reason: wantDeny ? reason : "" } });
     }
   });
-  test("taskDir がゼロ値なら判定しない", () => {
+  test("ほかの worktree が無ければ判定しない", () => {
     const d = guard.decide(
-      request({ tool: "Bash", command: "cat " + taskDir + "/warden-tf/main.tf", cwd: wt }),
-      scope({ worktree: wt }),
+      request({ tool: "Bash", command: "rm " + taskDir + "/warden-tf/main.tf", cwd: wt }),
+      scope({ worktree: wt, taskDir }),
       identity,
     );
     expect(d.deny).toBe(false);
@@ -173,7 +182,7 @@ describe("TestDecideSiblingWorktree", () => {
   test("ブランチの切り替えは前と同じ理由で拒否", () => {
     const d = guard.decide(
       request({ tool: "Bash", command: "git switch main", cwd: wt }),
-      scope({ worktree: wt, taskDir }),
+      scope({ worktree: wt, taskDir, others }),
       identity,
     );
     expect(d).toEqual({
@@ -191,7 +200,7 @@ describe("TestDecideDetached", () => {
   const outside = "tsumugi: 担当の worktree（" + wt + "）の外のファイルは編集できません。";
   const noPath = "tsumugi: 編集するファイルのパスが分かりません。";
   const switches = "tsumugi: ブランチの切り替えと git worktree は使えません。今のブランチのまま作業してください。";
-  const sibling = "tsumugi: 同じタスクのほかの worktree には触れません。";
+  const sibling = "tsumugi: 同じタスクのほかの worktree は読むだけにしてください。";
   const edit = (tool: string, path: string) => request({ tool, path, cwd: wt });
   const bash = (command: string) => request({ tool: "Bash", command, cwd: wt });
   // 理由が空なら止めない
@@ -277,7 +286,7 @@ describe("TestDecideDetached", () => {
       ]);
       for (const [detached, want] of cases) {
         const r = { ...tt.request, detached };
-        const d = guard.decide(r, scope({ worktree: wt, taskDir }), identity);
+        const d = guard.decide(r, scope({ worktree: wt, taskDir, others: [taskDir + "/warden-tf"] }), identity);
         expect({ detached, d }).toEqual({ detached, d: { deny: want !== "", reason: want } });
       }
     });
@@ -317,20 +326,22 @@ describe("TestDecideEditWindows", () => {
 describe("TestDecideBashWindowsSibling", () => {
   const taskDir = "C:\\Users\\me\\t";
   const wt = "C:\\Users\\me\\t\\api";
-  const reason = "tsumugi: 同じタスクのほかの worktree には触れません。";
+  const reason = "tsumugi: 同じタスクのほかの worktree は読むだけにしてください。";
   const tests: { command: string; wantDeny: boolean }[] = [
-    { command: "cat /c/Users/me/t/web/a", wantDeny: true },
-    { command: "cat C:/Users/me/t/web/a", wantDeny: true },
-    { command: 'cat "C:\\Users\\me\\t\\web\\a"', wantDeny: true },
-    { command: 'cat "C:\\\\Users\\\\me\\\\t\\\\WEB\\\\a"', wantDeny: true },
-    { command: "cat /c/Users/me/t/api/a", wantDeny: false },
+    { command: "rm /c/Users/me/t/web/a", wantDeny: true },
+    { command: "rm C:/Users/me/t/web/a", wantDeny: true },
+    { command: 'rm "C:\\Users\\me\\t\\web\\a"', wantDeny: true },
+    { command: 'rm "C:\\\\Users\\\\me\\\\t\\\\WEB\\\\a"', wantDeny: true },
+    { command: "cat /c/Users/me/t/web/a", wantDeny: false },
+    { command: 'cat "C:\\Users\\me\\t\\web\\a"', wantDeny: false },
+    { command: "rm /c/Users/me/t/api/a", wantDeny: false },
     { command: "ls C:\\Users\\me\\t", wantDeny: false },
   ];
   for (const tt of tests) {
     test(tt.command, () => {
       const d = guard.decide(
         request({ tool: "Bash", command: tt.command, cwd: wt }),
-        scope({ worktree: wt, taskDir }),
+        scope({ worktree: wt, taskDir, others: [taskDir + "\\web"] }),
         identity,
       );
       expect(d.deny).toBe(tt.wantDeny);
@@ -419,17 +430,18 @@ describe("TestDecideBashWindowsSiblingNonASCII", () => {
     // 兄弟の検出はコマンドの写しと同じく Unicode 全体で小文字にそろえる(ASCII 以外の大文字を含む taskDir でも外さない)
     const taskDir = "C:\\Users\\Ärger\\t";
     const wt = taskDir + "\\api";
-    for (const cmd of ["cat C:\\Users\\Ärger\\t\\web\\x", "cat c:\\users\\ärger\\t\\WEB\\x"]) {
+    const others = [taskDir + "\\web"];
+    for (const cmd of ["rm C:\\Users\\Ärger\\t\\web\\x", "rm c:\\users\\ärger\\t\\WEB\\x"]) {
       const d = guard.decide(
         request({ tool: "Bash", command: cmd, cwd: wt }),
-        scope({ worktree: wt, taskDir }),
+        scope({ worktree: wt, taskDir, others }),
         identity,
       );
       expect({ cmd, deny: d.deny }).toEqual({ cmd, deny: true });
     }
     const d = guard.decide(
-      request({ tool: "Bash", command: "cat C:\\Users\\Ärger\\t\\api\\x", cwd: wt }),
-      scope({ worktree: wt, taskDir }),
+      request({ tool: "Bash", command: "rm C:\\Users\\Ärger\\t\\api\\x", cwd: wt }),
+      scope({ worktree: wt, taskDir, others }),
       identity,
     );
     expect(d.deny).toBe(false);
@@ -491,10 +503,16 @@ describe("TestDecideUnapprovedCommit", () => {
       reason: "tsumugi: ブランチの切り替えと git worktree は使えません。今のブランチのまま作業してください。",
     });
   });
-  test("承認待ちでも、ほかの worktree を指すコマンドは兄弟の理由のまま", () => {
-    expect(
-      guard.decide(bash("cat " + taskDir + "/warden-tf/main.tf"), scope({ worktree: wt, taskDir }), identity),
-    ).toEqual({ deny: true, reason: "tsumugi: 同じタスクのほかの worktree には触れません。" });
+  test("承認待ちでも、ほかの worktree への commit はほかの worktree の理由のまま。読むだけなら通す", () => {
+    const s = scope({ worktree: wt, taskDir, others: [taskDir + "/warden-tf"] });
+    expect(guard.decide(bash("git -C " + taskDir + "/warden-tf commit -m x"), s, identity)).toEqual({
+      deny: true,
+      reason: "tsumugi: 同じタスクのほかの worktree は読むだけにしてください。",
+    });
+    expect(guard.decide(bash("cat " + taskDir + "/warden-tf/main.tf"), s, identity)).toEqual({
+      deny: false,
+      reason: "",
+    });
   });
 });
 
