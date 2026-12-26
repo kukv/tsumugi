@@ -1,7 +1,7 @@
+import type { SpawnOptions } from "@anthropic-ai/claude-agent-sdk";
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { chmodSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import type { SpawnOptions } from "@anthropic-ai/claude-agent-sdk";
 import type { Process, StartOptions, ToolSpec } from "../../../app/session/cli";
 import * as agent from "../../../domain/agent/agent";
 import * as command from "../../../domain/command/command";
@@ -112,13 +112,25 @@ describe("TestFindGitBash", () => {
   const fromPath = String.raw`D:\apps\git\bin\bash.exe`;
   const rows: [name: string, env: string, git: string, exists: string[], want: string][] = [
     ["環境変数", custom, String.raw`D:\apps\git\cmd\git.exe`, [custom, programFiles, fromPath], custom],
-    ["環境変数が git-bash.exe なら使わない", String.raw`D:\tools\git\git-bash.exe`, "", [String.raw`D:\tools\git\git-bash.exe`, programFiles], programFiles],
+    [
+      "環境変数が git-bash.exe なら使わない",
+      String.raw`D:\tools\git\git-bash.exe`,
+      "",
+      [String.raw`D:\tools\git\git-bash.exe`, programFiles],
+      programFiles,
+    ],
     ["環境変数のファイルが無ければ使わない", custom, "", [programFiles], programFiles],
     ["既定の場所", "", String.raw`D:\apps\git\cmd\git.exe`, [programFiles, programX86, fromPath], programFiles],
     ["既定の 2 つ目", "", String.raw`D:\apps\git\cmd\git.exe`, [programX86, fromPath], programX86],
     ["PATH の git", "", String.raw`D:\apps\git\cmd\git.exe`, [fromPath], fromPath],
     ["PATH の git が mingw64 の下", "", String.raw`D:\apps\git\mingw64\bin\git.exe`, [fromPath], fromPath],
-    ["node_modules の下の git は使わない", "", String.raw`D:\w\node_modules\git\cmd\git.exe`, [String.raw`D:\w\node_modules\git\bin\bash.exe`], ""],
+    [
+      "node_modules の下の git は使わない",
+      "",
+      String.raw`D:\w\node_modules\git\cmd\git.exe`,
+      [String.raw`D:\w\node_modules\git\bin\bash.exe`],
+      "",
+    ],
     ["どこにも無い", "", String.raw`D:\apps\git\cmd\git.exe`, [], ""],
     ["git も無い", "", "", [], ""],
   ];
@@ -159,7 +171,9 @@ async function startFake(fake: FakeOptions, o: StartOptions) {
   await waitFor(() => f.procs.length > 0, 5000);
   const init = await f
     .last()
-    .waitLine((l) => l["type"] === "control_request" && (l["request"] as { subtype?: unknown })["subtype"] === "initialize");
+    .waitLine(
+      (l) => l["type"] === "control_request" && (l["request"] as { subtype?: unknown })["subtype"] === "initialize",
+    );
   return { p, f, init: init["request"] as Record<string, unknown> };
 }
 
@@ -205,34 +219,42 @@ describe("ガードのフックと道具の配線", () => {
     expect(JSON.stringify(init)).not.toContain("disableAllHooks");
   });
 
-  test("SDK が initialize で断ると、その理由を error に 1 回だけ出して流れを閉じる", async () => {
-    // ガードを onFailure: block で付けたのに、CLI が応じない(古い claude など)。
-    // stdin が閉じても居座らせ、SDK の kill(SIGTERM)で終わらせる(シグナルで終わる場合)
-    const wt = guardTempDir();
-    const { p, f } = await startFake(
-      { initialize: { hook_on_failure_supported: false }, exitOnEof: false },
-      { ...startOpts(wt), guard: { ok: true, value: scope(wt) } },
-    );
-    const evs = await drain(p);
-    const errs = evs.filter((ev) => timeline.isError(ev.kind));
-    expect(errs.length).toBe(1);
-    expect(errs[0]?.text).toContain("does not honor onFailure");
-    // Windows の SDK は SIGTERM を送らず、5 秒待ってから SIGKILL で止める
-    expect(f.last().signalCode).toBe(onWindows ? "SIGKILL" : "SIGTERM");
-  }, refusedTimeout);
+  test(
+    "SDK が initialize で断ると、その理由を error に 1 回だけ出して流れを閉じる",
+    async () => {
+      // ガードを onFailure: block で付けたのに、CLI が応じない(古い claude など)。
+      // stdin が閉じても居座らせ、SDK の kill(SIGTERM)で終わらせる(シグナルで終わる場合)
+      const wt = guardTempDir();
+      const { p, f } = await startFake(
+        { initialize: { hook_on_failure_supported: false }, exitOnEof: false },
+        { ...startOpts(wt), guard: { ok: true, value: scope(wt) } },
+      );
+      const evs = await drain(p);
+      const errs = evs.filter((ev) => timeline.isError(ev.kind));
+      expect(errs.length).toBe(1);
+      expect(errs[0]?.text).toContain("does not honor onFailure");
+      // Windows の SDK は SIGTERM を送らず、5 秒待ってから SIGKILL で止める
+      expect(f.last().signalCode).toBe(onWindows ? "SIGKILL" : "SIGTERM");
+    },
+    refusedTimeout,
+  );
 
-  test("SDK が断ったあと、SIGTERM を受けた claude が 143 で終わっても、理由を error に出す", async () => {
-    const wt = guardTempDir();
-    const { p, f } = await startFake(
-      { initialize: { hook_on_failure_supported: false }, exitOnEof: false, exitCodeOnKill: 143 },
-      { ...startOpts(wt), guard: { ok: true, value: scope(wt) } },
-    );
-    const evs = await drain(p);
-    const errs = evs.filter((ev) => timeline.isError(ev.kind));
-    expect(errs.length).toBe(1);
-    expect(errs[0]?.text).toContain("does not honor onFailure");
-    expect(f.last().exitCode).toBe(143);
-  }, refusedTimeout);
+  test(
+    "SDK が断ったあと、SIGTERM を受けた claude が 143 で終わっても、理由を error に出す",
+    async () => {
+      const wt = guardTempDir();
+      const { p, f } = await startFake(
+        { initialize: { hook_on_failure_supported: false }, exitOnEof: false, exitCodeOnKill: 143 },
+        { ...startOpts(wt), guard: { ok: true, value: scope(wt) } },
+      );
+      const evs = await drain(p);
+      const errs = evs.filter((ev) => timeline.isError(ev.kind));
+      expect(errs.length).toBe(1);
+      expect(errs[0]?.text).toContain("does not honor onFailure");
+      expect(f.last().exitCode).toBe(143);
+    },
+    refusedTimeout,
+  );
 
   test("prepare を通らずに start しても、エージェントには EnterWorktree と ExitWorktree を禁じる", async () => {
     const wt = guardTempDir();
@@ -259,7 +281,10 @@ describe("ガードのフックと道具の配線", () => {
 
   test("道具を渡すと --allowedTools に mcp__tsumugi__* を足し、渡さなければ足さない", async () => {
     const allowed = (args: string[]) =>
-      args.find((a) => a.startsWith("--allowedTools="))?.slice("--allowedTools=".length).split(",");
+      args
+        .find((a) => a.startsWith("--allowedTools="))
+        ?.slice("--allowedTools=".length)
+        .split(",");
     const o: StartOptions = { ...startOpts(), allowedTools: ["Bash(git status *)"], tools: [echoTool] };
     const withTools = await startFake({}, o);
     expect(allowed(withTools.f.last().spawnOptions.args)).toEqual(["Bash(git status *)", "mcp__tsumugi__*"]);
@@ -409,7 +434,11 @@ describe("TestProbePlanUsage", () => {
     const ctrl = new AbortController();
     const asking = new ClaudeAdapter(fakeBin, f.spawn).planUsage(startOpts(), ctrl.signal).catch((e: unknown) => e);
     await waitFor(() => f.procs.length > 0, 5000);
-    await f.last().waitLine((l) => l["type"] === "control_request" && (l["request"] as { subtype?: unknown })["subtype"] === "get_usage");
+    await f
+      .last()
+      .waitLine(
+        (l) => l["type"] === "control_request" && (l["request"] as { subtype?: unknown })["subtype"] === "get_usage",
+      );
     const start = Date.now();
     ctrl.abort(new Error("取り消し"));
     expect(await asking).toBe(ctrl.signal.reason);

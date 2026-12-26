@@ -53,7 +53,9 @@ export async function checkVersion(
     };
   }
   const warning =
-    got === testedVersion ? "" : `動作を確認した Claude Code は ${testedVersion} です（いまは ${got}）。動きが違うかもしれません。`;
+    got === testedVersion
+      ? ""
+      : `動作を確認した Claude Code は ${testedVersion} です（いまは ${got}）。動きが違うかもしれません。`;
   return { version: { ok: true, value: got }, warning };
 }
 

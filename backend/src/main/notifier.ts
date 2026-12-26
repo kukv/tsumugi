@@ -1,6 +1,6 @@
+import type * as attention from "../app/attention/watcher";
 // 返事待ちを OS の通知と Dock のバッジで知らせる。
 import { errorText } from "../app/internal/errors";
-import type * as attention from "../app/attention/watcher";
 import * as agent from "../domain/agent/agent";
 import * as task from "../domain/task/task";
 import type { TsumugiRPC } from "../rpc/schema";

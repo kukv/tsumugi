@@ -34,7 +34,8 @@ export interface WsHandlers {
 }
 
 // queuedNote は、ws_msg が溜まっただけ(QueuedError)のときに返す文。受け付けたので送り直させない。
-const queuedNote = "受け付けました。相手を起動できなかったので溜めてあり、次に起動したときに届きます。送り直さないでください。";
+const queuedNote =
+  "受け付けました。相手を起動できなかったので溜めてあり、次に起動したときに届きます。送り直さないでください。";
 
 // membersText は ws_ls の結果と昇格の引き継ぎに載せる一覧の文。
 // 1 体 1 行で、エージェントがいなければそう書く。

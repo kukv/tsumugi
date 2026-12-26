@@ -65,7 +65,9 @@ describe("TestAgentValidation", () => {
     expect(() => agent.newName("")).toThrow("入力が正しくありません: エージェントの名前が空です");
     expect(() => agent.newName("a b")).toThrow('入力が正しくありません: エージェントの名前 "a b" は使えません');
     expect(() => agent.parseStatus("bogus")).toThrow(ValidationError);
-    expect(() => agent.parseStatus("bogus")).toThrow('入力が正しくありません: エージェントの状態 "bogus" が正しくありません');
+    expect(() => agent.parseStatus("bogus")).toThrow(
+      '入力が正しくありません: エージェントの状態 "bogus" が正しくありません',
+    );
     expect(() => agent.parseID("x")).toThrow(ValidationError);
     expect(() => agent.parseID("x")).toThrow('入力が正しくありません: エージェントの ID "x" が正しくありません');
   });
@@ -100,7 +102,9 @@ describe("TestParseRole", () => {
   }
   test(quote("boss"), () => {
     expect(() => agent.parseRole("boss")).toThrow(ValidationError);
-    expect(() => agent.parseRole("boss")).toThrow('入力が正しくありません: エージェントの役割 "boss" が正しくありません');
+    expect(() => agent.parseRole("boss")).toThrow(
+      '入力が正しくありません: エージェントの役割 "boss" が正しくありません',
+    );
   });
 });
 

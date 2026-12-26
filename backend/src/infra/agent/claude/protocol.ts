@@ -48,14 +48,16 @@ export function eventsOf(msg: SDKMessage): timeline.Event[] {
   const at = new Date();
   switch (type) {
     case "system":
-      if (subtype === "init") return [new timeline.Event({ kind: timeline.kindSession, at, sessionID: str(m["session_id"]) })];
+      if (subtype === "init")
+        return [new timeline.Event({ kind: timeline.kindSession, at, sessionID: str(m["session_id"]) })];
       return [];
     case "assistant":
       return assistantEvents(m["message"], at);
     case "user":
       return toolResultEvents(m["message"], at);
     case "result": {
-      if (str(m["startup_failure_reason"]) === resumeNotFound) return [new timeline.Event({ kind: timeline.kindSessionLost, at })];
+      if (str(m["startup_failure_reason"]) === resumeNotFound)
+        return [new timeline.Event({ kind: timeline.kindSessionLost, at })];
       const isError = bool(m["is_error"]);
       let text = str(m["result"]);
       if (text === "" && isError) text = arr(m["errors"]).map(str).join("\n");
@@ -80,11 +82,19 @@ function assistantEvents(message: unknown, at: Date): timeline.Event[] {
   for (const b of contentBlocks(message)) {
     switch (b["type"]) {
       case "text":
-        evs.push(new timeline.Event({ kind: timeline.kindMessage, at, role: timeline.roleAssistant, text: str(b["text"]) }));
+        evs.push(
+          new timeline.Event({ kind: timeline.kindMessage, at, role: timeline.roleAssistant, text: str(b["text"]) }),
+        );
         break;
       case "tool_use":
         evs.push(
-          new timeline.Event({ kind: timeline.kindToolUse, at, toolUseID: str(b["id"]), toolName: str(b["name"]), input: b["input"] }),
+          new timeline.Event({
+            kind: timeline.kindToolUse,
+            at,
+            toolUseID: str(b["id"]),
+            toolName: str(b["name"]),
+            input: b["input"],
+          }),
         );
         break;
     }
@@ -128,7 +138,13 @@ export function permissionRequest(
   input: unknown,
   options: { readonly requestId: string; readonly toolUseID: string },
 ): timeline.Event {
-  return new timeline.Event({ kind: timeline.kindPermission, at: new Date(), requestID: options.requestId, toolName, input });
+  return new timeline.Event({
+    kind: timeline.kindPermission,
+    at: new Date(),
+    requestID: options.requestId,
+    toolName,
+    input,
+  });
 }
 
 // permissionExpired は CLI が確認を取り下げた(canUseTool の signal が abort された)ことを、無効になった確認の結果にする。

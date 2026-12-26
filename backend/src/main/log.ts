@@ -42,7 +42,9 @@ export function startLog(dir: fspath.Abs, stderr: Writer = stderrWriter): Loggin
   const saved = methods.map((m) => [m, console[m]] as const);
   for (const m of methods) {
     console[m] = (...args: unknown[]) => {
-      write(`${new Date().toISOString()} ${levels[m]} ${formatWithOptions({ colors: false, breakLength: Infinity }, ...args)}\n`);
+      write(
+        `${new Date().toISOString()} ${levels[m]} ${formatWithOptions({ colors: false, breakLength: Infinity }, ...args)}\n`,
+      );
     };
   }
   // Electrobun は読み込んだときに自分の受け手を足している(proc/native.ts)。捕まえ損ねた例外ではそれがログを書いてアプリを終え、

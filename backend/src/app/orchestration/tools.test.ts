@@ -150,7 +150,10 @@ describe("TestMsgForwardsToSocket", () => {
   test("MsgForwardsToSocket", async () => {
     const caller = agent.newID();
     const { h, calls } = fakeHandlers();
-    const res = await callTool(wsTools(agent.roleAgent, caller, h), "ws_msg", { to: "orchestrator", text: "終わりました" });
+    const res = await callTool(wsTools(agent.roleAgent, caller, h), "ws_msg", {
+      to: "orchestrator",
+      text: "終わりました",
+    });
     expect(res).toEqual({ text: "orchestrator に送りました", isError: false });
     expect(calls).toEqual([{ op: "message", caller, to: agent.newName("orchestrator"), text: "終わりました" }]);
   });
@@ -159,7 +162,8 @@ describe("TestMsgForwardsToSocket", () => {
 // TestMsgQueuedReturnsNote は、受け付けたが溜まっただけのとき、エラーにせず補足の文を返すことを確かめる。
 // エラーにすると、送り手が送り直して二重に届く。
 describe("TestMsgQueuedReturnsNote", () => {
-  const note = "受け付けました。相手を起動できなかったので溜めてあり、次に起動したときに届きます。送り直さないでください。";
+  const note =
+    "受け付けました。相手を起動できなかったので溜めてあり、次に起動したときに届きます。送り直さないでください。";
 
   test("MsgQueuedReturnsNote", async () => {
     const { h } = fakeHandlers({ messageError: new QueuedError({ cause: new Error("起動できません") }) });

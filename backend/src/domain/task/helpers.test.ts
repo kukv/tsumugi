@@ -90,7 +90,15 @@ export function soloTask(repoPath: string): task.Task {
   const dir = task.dirFor(ws, name);
   const p = pick(repoPath);
   const n = mustName(p.repo.name());
-  const a = agent.newAgent(agent.newID(), n, p.repo, p.repoDir, dir.join(n.toString()), mustBranch("feature/x"), p.base);
+  const a = agent.newAgent(
+    agent.newID(),
+    n,
+    p.repo,
+    p.repoDir,
+    dir.join(n.toString()),
+    mustBranch("feature/x"),
+    p.base,
+  );
   return task.createSolo(task.newID(), ws, name, a);
 }
 
@@ -113,6 +121,14 @@ export function mustCheckout(tk: task.Task, ref: string): task.Checkout {
 
 // addPlanned は計画どおりのエージェントを足したタスクを返す。
 export function addPlanned(tk: task.Task, p: task.SpawnPlan): task.Task {
-  const a = agent.newAgent(agent.newID(), p.name, p.checkout.repo, p.checkout.repoDir, p.worktree, p.branch, p.checkout.base);
+  const a = agent.newAgent(
+    agent.newID(),
+    p.name,
+    p.checkout.repo,
+    p.checkout.repoDir,
+    p.worktree,
+    p.branch,
+    p.checkout.base,
+  );
   return tk.addAgent(a);
 }

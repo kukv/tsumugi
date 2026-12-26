@@ -1,5 +1,14 @@
 import { describe, expect, test } from "bun:test";
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { type GroupProcess, lookPath, run, spawnGroup } from "./proc";
@@ -51,7 +60,10 @@ async function waitFor(cond: () => boolean, ms: number): Promise<boolean> {
 
 describe("run", () => {
   test("終了コードと標準出力・標準エラーが取れる", async () => {
-    const got = await run(node, script('process.stdout.write("出力"); process.stderr.write("エラー"); process.exit(3)'));
+    const got = await run(
+      node,
+      script('process.stdout.write("出力"); process.stderr.write("エラー"); process.exit(3)'),
+    );
     expect(got).toEqual({ code: 3, stdout: "出力", stderr: "エラー" });
   });
 
@@ -85,7 +97,7 @@ describe("run", () => {
       const got = await run(
         node,
         script(
-          'const e = process.env; process.stdout.write(JSON.stringify([e.TSUMUGI_PROC_TEST_KEEP, e.TSUMUGI_PROC_TEST_OVER, e.TSUMUGI_PROC_TEST_NEW]))',
+          "const e = process.env; process.stdout.write(JSON.stringify([e.TSUMUGI_PROC_TEST_KEEP, e.TSUMUGI_PROC_TEST_OVER, e.TSUMUGI_PROC_TEST_NEW]))",
         ),
         { env: { TSUMUGI_PROC_TEST_OVER: "後", TSUMUGI_PROC_TEST_NEW: "新しい 値" } },
       );
@@ -96,15 +108,20 @@ describe("run", () => {
     }
   });
 
-  test.skipIf(process.platform !== "win32")("Windows では env の名前の大文字と小文字を区別せずに上書きする", async () => {
-    const got = await run(node, script("process.stdout.write(process.env.PATH)"), { env: { path: "上書き" } });
-    expect(got.stdout).toBe("上書き");
-  });
+  test.skipIf(process.platform !== "win32")(
+    "Windows では env の名前の大文字と小文字を区別せずに上書きする",
+    async () => {
+      const got = await run(node, script("process.stdout.write(process.env.PATH)"), { env: { path: "上書き" } });
+      expect(got.stdout).toBe("上書き");
+    },
+  );
 
   test("stdin を渡せる", async () => {
     const got = await run(
       node,
-      script('let s = ""; process.stdin.setEncoding("utf8"); process.stdin.on("data", (d) => (s += d)); process.stdin.on("end", () => process.stdout.write(s.toUpperCase()))'),
+      script(
+        'let s = ""; process.stdin.setEncoding("utf8"); process.stdin.on("data", (d) => (s += d)); process.stdin.on("end", () => process.stdout.write(s.toUpperCase()))',
+      ),
       { stdin: "abc 日本語\n" },
     );
     expect(got.stdout).toBe("ABC 日本語\n");
@@ -118,7 +135,9 @@ describe("run", () => {
   test("stdin を渡さなければ空の入力になる(待ち続けない)", async () => {
     const got = await run(
       node,
-      script('let n = 0; process.stdin.on("data", (d) => (n += d.length)); process.stdin.on("end", () => process.stdout.write(String(n)))'),
+      script(
+        'let n = 0; process.stdin.on("data", (d) => (n += d.length)); process.stdin.on("end", () => process.stdout.write(String(n)))',
+      ),
     );
     expect(got.stdout).toBe("0");
   });
@@ -126,7 +145,9 @@ describe("run", () => {
   test("UTF-8 の文字が出力の区切りをまたいでも崩れない", async () => {
     const got = await run(
       node,
-      script('const b = Buffer.from("あ"); process.stdout.write(b.subarray(0, 1)); setTimeout(() => process.stdout.write(b.subarray(1)), 50)'),
+      script(
+        'const b = Buffer.from("あ"); process.stdout.write(b.subarray(0, 1)); setTimeout(() => process.stdout.write(b.subarray(1)), 50)',
+      ),
     );
     expect(got.stdout).toBe("あ");
   });
@@ -246,7 +267,9 @@ describe("Review Focus", () => {
       const ac = new AbortController();
       const p = run(
         node,
-        script(`require("node:fs").writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)); setTimeout(() => {}, 60000)`),
+        script(
+          `require("node:fs").writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)); setTimeout(() => {}, 60000)`,
+        ),
         { signal: ac.signal },
       );
       const started = await waitFor(() => {
@@ -287,7 +310,10 @@ describe("Review Focus", () => {
 async function pids(file: string, want: number): Promise<number[]> {
   const read = () => {
     try {
-      return readFileSync(file, "utf8").split("\n").filter((l) => l !== "").map(Number);
+      return readFileSync(file, "utf8")
+        .split("\n")
+        .filter((l) => l !== "")
+        .map(Number);
     } catch {
       return [];
     }
@@ -330,7 +356,9 @@ describe("spawnGroup", () => {
   test("stdin に書いたものを子が読み、stdout と stderr に書いたものが読める", async () => {
     const p = spawnGroup(
       node,
-      script('process.stdin.setEncoding("utf8"); process.stdin.on("data", (d) => { process.stdout.write(d.toUpperCase()); process.stderr.write("err"); process.exit(4); })'),
+      script(
+        'process.stdin.setEncoding("utf8"); process.stdin.on("data", (d) => { process.stdout.write(d.toUpperCase()); process.stderr.write("err"); process.exit(4); })',
+      ),
       { env: process.env },
     );
     const out: Buffer[] = [];
@@ -354,8 +382,13 @@ describe("spawnGroup", () => {
     try {
       const p = spawnGroup(
         node,
-        script("process.stdout.write(JSON.stringify([process.cwd(), process.env.TSUMUGI_PROC_TEST_NEW, process.env.TSUMUGI_PROC_TEST_PARENT ?? null]))"),
-        { cwd: dir, env: { PATH: process.env["PATH"], TSUMUGI_PROC_TEST_NEW: "新しい 値", TSUMUGI_PROC_TEST_UNSET: undefined } },
+        script(
+          "process.stdout.write(JSON.stringify([process.cwd(), process.env.TSUMUGI_PROC_TEST_NEW, process.env.TSUMUGI_PROC_TEST_PARENT ?? null]))",
+        ),
+        {
+          cwd: dir,
+          env: { PATH: process.env["PATH"], TSUMUGI_PROC_TEST_NEW: "新しい 値", TSUMUGI_PROC_TEST_UNSET: undefined },
+        },
       );
       const out: Buffer[] = [];
       p.stdout.on("data", (b: Buffer) => out.push(b));
@@ -408,9 +441,13 @@ describe("lookPath", () => {
         // 作業ディレクトリ(空の項目・"."・相対の項目)は見ない
         process.chdir(bin);
         for (const p of ["", ".", "bin", `:${noExec}`]) {
-          expect(() => lookPath("tsumugi-probe", { PATH: p })).toThrow('exec: "tsumugi-probe": executable file not found in $PATH');
+          expect(() => lookPath("tsumugi-probe", { PATH: p })).toThrow(
+            'exec: "tsumugi-probe": executable file not found in $PATH',
+          );
         }
-        expect(() => lookPath("tsumugi-probe", {})).toThrow('exec: "tsumugi-probe": executable file not found in $PATH');
+        expect(() => lookPath("tsumugi-probe", {})).toThrow(
+          'exec: "tsumugi-probe": executable file not found in $PATH',
+        );
         // 区切りがあれば探さずにそのまま
         expect(lookPath("./tsumugi-probe", { PATH: "" })).toBe("./tsumugi-probe");
       } finally {
@@ -420,16 +457,21 @@ describe("lookPath", () => {
     },
   );
 
-  test.skipIf(process.platform !== "win32")("Windows では PATH の上の .exe を拡張子なしで見つけ、作業ディレクトリは見ない", () => {
-    const dir = tempDir();
-    try {
-      copyFileSync(node, path.join(dir, "tsumugi-probe.exe"));
-      expect(lookPath("tsumugi-probe", { PATH: dir })).toBe(path.join(dir, "tsumugi-probe.exe"));
-      expect(() => lookPath("tsumugi-probe", { PATH: "" })).toThrow('exec: "tsumugi-probe": executable file not found in %PATH%');
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
+  test.skipIf(process.platform !== "win32")(
+    "Windows では PATH の上の .exe を拡張子なしで見つけ、作業ディレクトリは見ない",
+    () => {
+      const dir = tempDir();
+      try {
+        copyFileSync(node, path.join(dir, "tsumugi-probe.exe"));
+        expect(lookPath("tsumugi-probe", { PATH: dir })).toBe(path.join(dir, "tsumugi-probe.exe"));
+        expect(() => lookPath("tsumugi-probe", { PATH: "" })).toThrow(
+          'exec: "tsumugi-probe": executable file not found in %PATH%',
+        );
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
 });
 
 describe("Review Focus 3", () => {
@@ -449,7 +491,8 @@ describe("Review Focus 3", () => {
       try {
         expect(await waitFor(() => !alive(child ?? 0) && !alive(grandchild ?? 0), 5000)).toBe(true);
       } finally {
-        for (const pid of [child, grandchild]) if (pid !== undefined && pid > 0 && alive(pid)) process.kill(pid, "SIGKILL");
+        for (const pid of [child, grandchild])
+          if (pid !== undefined && pid > 0 && alive(pid)) process.kill(pid, "SIGKILL");
       }
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -469,7 +512,8 @@ describe("Review Focus 3", () => {
       try {
         expect(await waitFor(() => !alive(child ?? 0) && !alive(grandchild ?? 0), 5000)).toBe(true);
       } finally {
-        for (const pid of [child, grandchild]) if (pid !== undefined && pid > 0 && alive(pid)) process.kill(pid, "SIGKILL");
+        for (const pid of [child, grandchild])
+          if (pid !== undefined && pid > 0 && alive(pid)) process.kill(pid, "SIGKILL");
       }
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -477,76 +521,93 @@ describe("Review Focus 3", () => {
   }, 15000);
 
   // 子だけに送ると、子が終わったあとの片づけ(下のテスト)で孫も止まってしまい見分けられないので、子が SIGTERM を無視する形で見る
-  test.skipIf(process.platform === "win32")("POSIX では kill のシグナルがグループ全体に届く(子が無視しても孫に届く)", async () => {
-    const dir = tempDir();
-    try {
-      const pidFile = path.join(dir, "pids");
-      const p = spawnGroup(node, parentScript(pidFile, { parentIgnoreTerm: true }), { env: process.env });
-      const [child, grandchild] = await pids(pidFile, 2);
+  test.skipIf(process.platform === "win32")(
+    "POSIX では kill のシグナルがグループ全体に届く(子が無視しても孫に届く)",
+    async () => {
+      const dir = tempDir();
       try {
-        expect(p.kill("SIGTERM")).toBe(true);
-        expect(await waitFor(() => !alive(grandchild ?? 0), 5000)).toBe(true);
-        expect(alive(child ?? 0)).toBe(true);
-        const done = exited(p);
-        expect(p.kill("SIGKILL")).toBe(true);
-        expect((await done).signal).toBe("SIGKILL");
-        expect(p.signalCode).toBe("SIGKILL");
+        const pidFile = path.join(dir, "pids");
+        const p = spawnGroup(node, parentScript(pidFile, { parentIgnoreTerm: true }), { env: process.env });
+        const [child, grandchild] = await pids(pidFile, 2);
+        try {
+          expect(p.kill("SIGTERM")).toBe(true);
+          expect(await waitFor(() => !alive(grandchild ?? 0), 5000)).toBe(true);
+          expect(alive(child ?? 0)).toBe(true);
+          const done = exited(p);
+          expect(p.kill("SIGKILL")).toBe(true);
+          expect((await done).signal).toBe("SIGKILL");
+          expect(p.signalCode).toBe("SIGKILL");
+        } finally {
+          for (const pid of [child, grandchild])
+            if (pid !== undefined && pid > 0 && alive(pid)) process.kill(pid, "SIGKILL");
+        }
       } finally {
-        for (const pid of [child, grandchild]) if (pid !== undefined && pid > 0 && alive(pid)) process.kill(pid, "SIGKILL");
+        rmSync(dir, { recursive: true, force: true });
       }
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  }, 15000);
+    },
+    15000,
+  );
 
   // 段階 7: 片づけが上限に当たったら、すぐ終えるので同期で止める。子も孫も SIGTERM を無視しても残らない
-  test.skipIf(process.platform === "win32")("killSync はグループごと止める", async () => {
-    const dir = tempDir();
-    try {
-      const pidFile = path.join(dir, "pids");
-      const p = spawnGroup(node, parentScript(pidFile, { ignoreTerm: true, parentIgnoreTerm: true }), { env: process.env });
-      const [child, grandchild] = await pids(pidFile, 2);
+  test.skipIf(process.platform === "win32")(
+    "killSync はグループごと止める",
+    async () => {
+      const dir = tempDir();
       try {
-        const done = exited(p);
-        p.killSync();
-        expect(p.killed).toBe(true);
-        expect((await done).signal).toBe("SIGKILL");
-        expect(await waitFor(() => !alive(child ?? 0) && !alive(grandchild ?? 0), 5000)).toBe(true);
-        // 終わったあとに呼んでも投げない
-        expect(() => p.killSync()).not.toThrow();
+        const pidFile = path.join(dir, "pids");
+        const p = spawnGroup(node, parentScript(pidFile, { ignoreTerm: true, parentIgnoreTerm: true }), {
+          env: process.env,
+        });
+        const [child, grandchild] = await pids(pidFile, 2);
+        try {
+          const done = exited(p);
+          p.killSync();
+          expect(p.killed).toBe(true);
+          expect((await done).signal).toBe("SIGKILL");
+          expect(await waitFor(() => !alive(child ?? 0) && !alive(grandchild ?? 0), 5000)).toBe(true);
+          // 終わったあとに呼んでも投げない
+          expect(() => p.killSync()).not.toThrow();
+        } finally {
+          for (const pid of [child, grandchild])
+            if (pid !== undefined && pid > 0 && alive(pid)) process.kill(pid, "SIGKILL");
+        }
       } finally {
-        for (const pid of [child, grandchild]) if (pid !== undefined && pid > 0 && alive(pid)) process.kill(pid, "SIGKILL");
+        rmSync(dir, { recursive: true, force: true });
       }
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  }, 15000);
+    },
+    15000,
+  );
 
   // 子が終わったあと残った孫に SIGTERM → 1 秒 → SIGKILL。exit を知らせるのは片づけのあと
-  test.skipIf(process.platform === "win32")("子が先に終わると、SIGTERM を無視する孫も 1 秒の猶予のあと SIGKILL で止め、それから exit を知らせる", async () => {
-    const dir = tempDir();
-    try {
-      const pidFile = path.join(dir, "pids");
-      const exitAtFile = path.join(dir, "exit-at");
-      const p = spawnGroup(node, parentScript(pidFile, { ignoreTerm: true, exitAfter: 1000, exitAtFile }), {
-        env: process.env,
-      });
-      const done = exited(p);
-      const [child, grandchild] = await pids(pidFile, 2);
+  test.skipIf(process.platform === "win32")(
+    "子が先に終わると、SIGTERM を無視する孫も 1 秒の猶予のあと SIGKILL で止め、それから exit を知らせる",
+    async () => {
+      const dir = tempDir();
       try {
-        expect(await done).toEqual({ code: 0, signal: null });
-        const notifiedAt = Date.now();
-        // 子が自分で終わった時刻から測る(遅い CI で、孫の pid を読むまでの遅れに左右されないように)
-        const childExitAt = Number(readFileSync(exitAtFile, "utf8"));
-        // 孫は SIGTERM を無視するので、exit を知らせるのは猶予(1 秒)が過ぎて SIGKILL を送ったあと
-        expect(notifiedAt - childExitAt).toBeGreaterThanOrEqual(900);
-        // SIGKILL は送ったあと少しして届く(回収されるまで kill(pid, 0) は通る)ので、すぐに消えることを見る
-        expect(await waitFor(() => !alive(grandchild ?? 0) && !alive(child ?? 0), 1000)).toBe(true);
+        const pidFile = path.join(dir, "pids");
+        const exitAtFile = path.join(dir, "exit-at");
+        const p = spawnGroup(node, parentScript(pidFile, { ignoreTerm: true, exitAfter: 1000, exitAtFile }), {
+          env: process.env,
+        });
+        const done = exited(p);
+        const [child, grandchild] = await pids(pidFile, 2);
+        try {
+          expect(await done).toEqual({ code: 0, signal: null });
+          const notifiedAt = Date.now();
+          // 子が自分で終わった時刻から測る(遅い CI で、孫の pid を読むまでの遅れに左右されないように)
+          const childExitAt = Number(readFileSync(exitAtFile, "utf8"));
+          // 孫は SIGTERM を無視するので、exit を知らせるのは猶予(1 秒)が過ぎて SIGKILL を送ったあと
+          expect(notifiedAt - childExitAt).toBeGreaterThanOrEqual(900);
+          // SIGKILL は送ったあと少しして届く(回収されるまで kill(pid, 0) は通る)ので、すぐに消えることを見る
+          expect(await waitFor(() => !alive(grandchild ?? 0) && !alive(child ?? 0), 1000)).toBe(true);
+        } finally {
+          for (const pid of [child, grandchild])
+            if (pid !== undefined && pid > 0 && alive(pid)) process.kill(pid, "SIGKILL");
+        }
       } finally {
-        for (const pid of [child, grandchild]) if (pid !== undefined && pid > 0 && alive(pid)) process.kill(pid, "SIGKILL");
+        rmSync(dir, { recursive: true, force: true });
       }
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  }, 15000);
+    },
+    15000,
+  );
 });

@@ -1,14 +1,15 @@
 // @hutch cli=0.31.0 cottontail=0.7.3
 export default {
-	packageManager: "bun",
-	scripts: {
-		install: ["hutch", "install"],
-		dev: ["hutch", "electrobun", "dev"],
-		build: ["hutch", "electrobun", "build", "--env=stable"],
-		typecheck: ["hutch", "pm", "run", "tsc", "--noEmit", "-p", "."],
-		lint: ["hutch", "pm", "run", "oxlint"],
-	},
-	electrobun: {
-		version: "2.0.8",
-	},
+  packageManager: "bun",
+  scripts: {
+    install: ["hutch", "install"],
+    dev: ["hutch", "electrobun", "dev"],
+    build: ["hutch", "electrobun", "build", "--env=stable"],
+    typecheck: ["hutch", "pm", "run", "tsc", "--noEmit", "-p", "."],
+    lint: ["hutch", "pm", "run", "oxlint"],
+    format: ["hutch", "pm", "run", "oxfmt"],
+  },
+  electrobun: {
+    version: "2.0.8",
+  },
 };

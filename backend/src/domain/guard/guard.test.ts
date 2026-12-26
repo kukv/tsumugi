@@ -69,10 +69,16 @@ describe("TestDecideBash", () => {
   ];
   for (const tt of tests) {
     test(tt.command, () => {
-      const d = guard.decide(request({ tool: "Bash", command: tt.command, cwd: "/w" }), scope({ worktree: "/w" }), identity);
+      const d = guard.decide(
+        request({ tool: "Bash", command: tt.command, cwd: "/w" }),
+        scope({ worktree: "/w" }),
+        identity,
+      );
       expect(d.deny).toBe(tt.wantDeny);
       if (tt.wantDeny) {
-        expect(d.reason).toBe("tsumugi: ブランチの切り替えと git worktree は使えません。今のブランチのまま作業してください。");
+        expect(d.reason).toBe(
+          "tsumugi: ブランチの切り替えと git worktree は使えません。今のブランチのまま作業してください。",
+        );
       }
     });
   }
@@ -107,7 +113,11 @@ describe("TestDecideSiblingWorktree", () => {
     { name: "自分の worktree そのもの", command: "ls " + wt + " && git status", wantDeny: false },
     { name: "自分とほかの両方", command: "cat " + wt + "/a.go " + taskDir + "/warden-tf/main.tf", wantDeny: true },
     { name: "引用符の中", command: 'cat "' + taskDir + '/warden-tf/main.tf"', wantDeny: true },
-    { name: "オプションの値", command: "git diff --no-index a.go --output=" + taskDir + "/warden-tf/x", wantDeny: true },
+    {
+      name: "オプションの値",
+      command: "git diff --no-index a.go --output=" + taskDir + "/warden-tf/x",
+      wantDeny: true,
+    },
     { name: "自分の worktree から .. で出る", command: "cat " + wt + "/../warden-tf/main.tf", wantDeny: true },
     { name: "タスクのディレクトリそのもの", command: "ls " + taskDir + "/", wantDeny: false },
     { name: "タスクの外", command: "cat /ws/a/tasks/x-2/warden-tf/main.tf", wantDeny: false },
@@ -198,7 +208,12 @@ describe("TestDecideDetached", () => {
     { name: "中の Read", request: edit("Read", wt + "/a.go"), wantDetached: "", wantBranch: "" },
 
     { name: "commit", request: bash("git commit -m x"), wantDetached: noBranch, wantBranch: "" },
-    { name: "add のあとの commit", request: bash("git add . && git commit -m x"), wantDetached: noBranch, wantBranch: "" },
+    {
+      name: "add のあとの commit",
+      request: bash("git add . && git commit -m x"),
+      wantDetached: noBranch,
+      wantBranch: "",
+    },
     { name: "merge", request: bash("git -C . merge y"), wantDetached: noBranch, wantBranch: "" },
     { name: "cherry-pick", request: bash("git cherry-pick a"), wantDetached: noBranch, wantBranch: "" },
     { name: "revert", request: bash("git revert a"), wantDetached: noBranch, wantBranch: "" },
@@ -221,7 +236,12 @@ describe("TestDecideDetached", () => {
     { name: "revert --continue", request: bash("git revert --continue"), wantDetached: noBranch, wantBranch: "" },
     { name: "am --continue", request: bash("git am --continue"), wantDetached: noBranch, wantBranch: "" },
     { name: "--abort が値の merge", request: bash("git merge -m --abort y"), wantDetached: noBranch, wantBranch: "" },
-    { name: "--abort に似た引数の merge", request: bash("git merge --abort-x"), wantDetached: noBranch, wantBranch: "" },
+    {
+      name: "--abort に似た引数の merge",
+      request: bash("git merge --abort-x"),
+      wantDetached: noBranch,
+      wantBranch: "",
+    },
     { name: "commit --abort", request: bash("git commit --abort"), wantDetached: noBranch, wantBranch: "" },
     {
       name: "merge --abort のあとの commit",
@@ -357,7 +377,11 @@ describe("TestDecideEditUnresolvable", () => {
     // resolve がたどりきれないとき("" を返すとき)は、worktree の中の字面でも拒否する
     const wt = "/w/task/repo";
     const unresolvable = (p: string) => (p === wt + "/loop/x" ? "" : p);
-    let d = guard.decide(request({ tool: "Edit", path: wt + "/loop/x", cwd: wt }), scope({ worktree: wt }), unresolvable);
+    let d = guard.decide(
+      request({ tool: "Edit", path: wt + "/loop/x", cwd: wt }),
+      scope({ worktree: wt }),
+      unresolvable,
+    );
     expect(d.deny).toBe(true);
     // worktree 自身がたどりきれないときも、"" どうしで一致させない
     d = guard.decide(request({ tool: "Edit", path: wt + "/x", cwd: wt }), scope({ worktree: wt }), () => "");
@@ -389,7 +413,11 @@ describe("TestDecideBashWindowsSiblingNonASCII", () => {
     const taskDir = "C:\\Users\\Ärger\\t";
     const wt = taskDir + "\\api";
     for (const cmd of ["cat C:\\Users\\Ärger\\t\\web\\x", "cat c:\\users\\ärger\\t\\WEB\\x"]) {
-      const d = guard.decide(request({ tool: "Bash", command: cmd, cwd: wt }), scope({ worktree: wt, taskDir }), identity);
+      const d = guard.decide(
+        request({ tool: "Bash", command: cmd, cwd: wt }),
+        scope({ worktree: wt, taskDir }),
+        identity,
+      );
       expect({ cmd, deny: d.deny }).toEqual({ cmd, deny: true });
     }
     const d = guard.decide(

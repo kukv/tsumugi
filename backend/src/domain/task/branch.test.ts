@@ -26,13 +26,22 @@ describe("TestResolveBranch", () => {
   const fix = mustBranch("align-url");
   const other = mustBranch("other");
   const z = branch.zeroName;
-  const tests: [string, { decided: branch.Name; proposed: branch.Name; want: branch.Name; err?: ErrorClass; msg?: string }][] = [
+  const tests: [
+    string,
+    { decided: branch.Name; proposed: branch.Name; want: branch.Name; err?: ErrorClass; msg?: string },
+  ][] = [
     ["最初の名前に決まる", { decided: z, proposed: fix, want: fix }],
     ["決まっていれば省ける", { decided: fix, proposed: z, want: fix }],
     ["同じ名前はそのまま", { decided: fix, proposed: fix, want: fix }],
     [
       "決まっておらず、渡していない",
-      { decided: z, proposed: z, want: z, err: ValidationError, msg: "入力が正しくありません: ブランチ名を決めて渡してください" },
+      {
+        decided: z,
+        proposed: z,
+        want: z,
+        err: ValidationError,
+        msg: "入力が正しくありません: ブランチ名を決めて渡してください",
+      },
     ],
     [
       "決まった名前と違う",
@@ -99,7 +108,12 @@ describe("TestUnbranched", () => {
   const cases: [string, { tk: task.Task; id: agent.ID; err: ErrorClass; msg: string }][] = [
     [
       "オーケストレーター",
-      { tk, id: orch(tk).id, err: ConflictError, msg: "いまの状態ではできません: オーケストレーターはブランチを切れません" },
+      {
+        tk,
+        id: orch(tk).id,
+        err: ConflictError,
+        msg: "いまの状態ではできません: オーケストレーターはブランチを切れません",
+      },
     ],
     [
       "もうブランチがある",

@@ -169,7 +169,9 @@ export class Watcher implements Publisher {
     const ac = new AbortController();
     this.cancel = ac;
     // run は投げないつもりだが、Deps が思わぬところで投げても、捕まえ損ねた rejection を残さない
-    this.done = this.run(ac.signal).catch((e) => console.error("返事待ちの見張りが止まりました", { err: errorText(e) }));
+    this.done = this.run(ac.signal).catch((e) =>
+      console.error("返事待ちの見張りが止まりました", { err: errorText(e) }),
+    );
   }
 
   // close は見張りを止め、上限(Deps の closeTimeoutMs)まで終わるのを待つ。start の前でも、何度呼んでもよい。
@@ -226,7 +228,10 @@ export class Watcher implements Publisher {
         try {
           await this.d.notifier.withdraw(gone.notified.value);
         } catch (e) {
-          console.error("返事待ちの通知を消せません", { agent: gone.notified.value.agent.toString(), err: errorText(e) });
+          console.error("返事待ちの通知を消せません", {
+            agent: gone.notified.value.agent.toString(),
+            err: errorText(e),
+          });
         }
       }
       return true;

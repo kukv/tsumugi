@@ -1,3 +1,4 @@
+import type { SpawnOptions } from "@anthropic-ai/claude-agent-sdk";
 // 偽の claude(テストを持たない共有の補助)。Agent SDK の spawnClaudeCodeProcess に渡し、
 // stdin の stream-json の行を読んで、録画(testdata/*.jsonl)を stdout に流し直す。
 // テストの入ったファイルを import すると bun がそのテストも流すことがあるので、補助はテストを持たない .test.ts に置く。
@@ -5,7 +6,6 @@ import { EventEmitter } from "node:events";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { PassThrough } from "node:stream";
-import type { SpawnOptions } from "@anthropic-ai/claude-agent-sdk";
 
 type Obj = Record<string, unknown>;
 
@@ -78,7 +78,8 @@ export class FakeProcess {
   constructor(o: SpawnOptions, opts: FakeOptions) {
     this.spawnOptions = o;
     this.#opts = opts;
-    this.#turns = opts.turns?.map((t) => [...t]) ?? (opts.fixture === undefined ? [] : turnsOf(fixtureLines(opts.fixture)));
+    this.#turns =
+      opts.turns?.map((t) => [...t]) ?? (opts.fixture === undefined ? [] : turnsOf(fixtureLines(opts.fixture)));
     let buf = "";
     this.stdin.setEncoding("utf8");
     this.stdin.on("data", (chunk: string) => {

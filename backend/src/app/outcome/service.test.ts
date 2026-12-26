@@ -8,8 +8,8 @@ import * as task from "../../domain/task/task";
 import * as timeline from "../../domain/timeline/timeline";
 import * as workspace from "../../domain/workspace/workspace";
 import * as fspathtest from "../../fspathtest/fspathtest";
-import * as outcometest from "./outcometest/fake";
 import { QueuedError } from "../session/errors";
+import * as outcometest from "./outcometest/fake";
 import { type Sessions, Service, type Tasks } from "./service";
 
 const hour = 60 * 60 * 1000;
@@ -111,8 +111,7 @@ async function caught(p: Promise<unknown>): Promise<Error> {
   throw new Error("投げなかった");
 }
 
-const noticeText =
-  "PR を作ってください。本文は tsumugi:agent-rules スキルの「PR の本文」の決まりに従ってください。";
+const noticeText = "PR を作ってください。本文は tsumugi:agent-rules スキルの「PR の本文」の決まりに従ってください。";
 
 describe("TestRequestDeliversNotice", () => {
   test("RequestDeliversNotice", async () => {

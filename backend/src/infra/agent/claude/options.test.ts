@@ -1,5 +1,5 @@
-import { describe, expect, test } from "bun:test";
 import type { CanUseTool } from "@anthropic-ai/claude-agent-sdk";
+import { describe, expect, test } from "bun:test";
 import type { StartOptions } from "../../../app/session/cli";
 import * as agent from "../../../domain/agent/agent";
 import { toLower } from "../../../domain/strings";
@@ -32,8 +32,15 @@ describe("TestArgsAgent", () => {
   test("ArgsAgent", () => {
     const got = sdkOptions(opts(), parts());
     expect(got.cwd).toBe(fspathtest.path("/work/task/repo"));
-    expect(got.systemPrompt).toEqual({ type: "preset", preset: "claude_code", append: "あなたはエージェント", snapshot: false });
-    expect(got.plugins).toEqual([{ type: "local", path: fspathtest.path("/app/claude-plugin"), skipMcpDiscovery: true }]);
+    expect(got.systemPrompt).toEqual({
+      type: "preset",
+      preset: "claude_code",
+      append: "あなたはエージェント",
+      snapshot: false,
+    });
+    expect(got.plugins).toEqual([
+      { type: "local", path: fspathtest.path("/app/claude-plugin"), skipMcpDiscovery: true },
+    ]);
     // canUseTool を渡すと SDK が --permission-prompt-tool stdio を付ける
     expect(got.canUseTool).toBe(canUseTool);
     expect(got.pathToClaudeCodeExecutable).toBe("/bin/claude");

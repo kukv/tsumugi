@@ -77,7 +77,9 @@ describe("TestResolveRealPath", () => {
 
   test("/var と /private/var の揺れを吸収する", async () => {
     const dir = tempDir(false);
-    expect(await resolveRealPath(path.join(dir, "x"))).toBe(await resolveRealPath(path.join(await resolveRealPath(dir), "x")));
+    expect(await resolveRealPath(path.join(dir, "x"))).toBe(
+      await resolveRealPath(path.join(await resolveRealPath(dir), "x")),
+    );
   });
 });
 

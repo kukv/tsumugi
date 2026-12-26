@@ -24,7 +24,12 @@ describe("TestWorkspaceOpenSortsAndDedups", () => {
     const name = workspace.newName("work");
     const dir = fspath.newAbs(fspathtest.path("/w/work"));
     const mk = (s: string) => repo.newPath(fspathtest.path(s));
-    const input = [mk("/ghq/github.com/b/y"), mk("/ghq/github.com/a/x"), mk("/ghq/github.com/b/y"), mk("/ghq/github.com/b/Y")];
+    const input = [
+      mk("/ghq/github.com/b/y"),
+      mk("/ghq/github.com/a/x"),
+      mk("/ghq/github.com/b/y"),
+      mk("/ghq/github.com/b/Y"),
+    ];
     const ws = workspace.open(name, dir, input);
     expect(ws.repos).toEqual([mk("/ghq/github.com/a/x"), mk("/ghq/github.com/b/Y")]);
     expect(input[0]).toEqual(mk("/ghq/github.com/b/y"));

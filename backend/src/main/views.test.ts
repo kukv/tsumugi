@@ -42,7 +42,13 @@ describe("TestItemView", () => {
         input: { file_path: "a.go" },
       }),
       new timeline.Event({ kind: timeline.kindToolResult, at, toolUseID: "tu1", output: "package a" }),
-      new timeline.Event({ kind: timeline.kindToolUse, at, toolUseID: "tu2", toolName: "Grep", input: { pattern: "x" } }),
+      new timeline.Event({
+        kind: timeline.kindToolUse,
+        at,
+        toolUseID: "tu2",
+        toolName: "Grep",
+        input: { pattern: "x" },
+      }),
       new timeline.Event({
         kind: timeline.kindToolUse,
         at,
@@ -50,7 +56,13 @@ describe("TestItemView", () => {
         toolName: timeline.toolWsSpawn,
         input: { repo: "aurora" },
       }),
-      new timeline.Event({ kind: timeline.kindPermission, at, requestID: "r1", toolName: "Bash", input: { command: "ls" } }),
+      new timeline.Event({
+        kind: timeline.kindPermission,
+        at,
+        requestID: "r1",
+        toolName: "Bash",
+        input: { command: "ls" },
+      }),
     ];
     const items = timeline.build(events, () => true);
 
@@ -198,7 +210,12 @@ describe("TestQuestionItemView", () => {
             ["果物は？", "りんご"],
           ]),
         }),
-        new timeline.Event({ kind: timeline.kindPermission, requestID: "r1", toolName: "Bash", input: { command: "ls" } }),
+        new timeline.Event({
+          kind: timeline.kindPermission,
+          requestID: "r1",
+          toolName: "Bash",
+          input: { command: "ls" },
+        }),
       ],
       () => false,
     );
@@ -441,7 +458,10 @@ describe("TestPlanUsageView", () => {
     const plan = new usage.Plan({
       fiveHour: {
         ok: true,
-        value: new usage.Window({ percent: 42, resetsAt: { ok: true, value: new Date(Date.UTC(2026, 11, 26, 12, 0, 0)) } }),
+        value: new usage.Window({
+          percent: 42,
+          resetsAt: { ok: true, value: new Date(Date.UTC(2026, 11, 26, 12, 0, 0)) },
+        }),
       },
       takenAt,
     });

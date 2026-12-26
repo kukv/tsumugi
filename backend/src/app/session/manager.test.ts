@@ -496,7 +496,10 @@ describe("killAll", () => {
       expect(() => e.m.killAll()).not.toThrow();
       expect(p1.kills()).toBe(1);
       expect(p2.kills()).toBe(1);
-      expect(logged).toHaveBeenCalledWith("エージェントを止められません", { agent: e.id.toString(), err: "止められない" });
+      expect(logged).toHaveBeenCalledWith("エージェントを止められません", {
+        agent: e.id.toString(),
+        err: "止められない",
+      });
     } finally {
       logged.mockRestore();
     }
@@ -558,11 +561,7 @@ describe("TestCommandsFromOwnProcess", () => {
     e.cli.last().emitCommands(commands("compact", "doctor"));
 
     await waitCommands(e, commands("compact"));
-    await waitFor(
-      e,
-      "saved",
-      () => JSON.stringify(e.cmds.saved()) === JSON.stringify(commands("compact", "doctor")),
-    );
+    await waitFor(e, "saved", () => JSON.stringify(e.cmds.saved()) === JSON.stringify(commands("compact", "doctor")));
   });
 });
 
@@ -651,7 +650,16 @@ describe("Review Focus", () => {
     // 動いているあいだに届けたが、送るのに失敗した知らせ(溜め置きに残る)
     p.failSend(0, new Error("broken pipe"));
     const err = await e.m
-      .deliver(e.id, new timeline.Event({ kind: timeline.kindMessage, at: now, role: timeline.roleUser, from: timeline.fromApp, text: "知らせ" }))
+      .deliver(
+        e.id,
+        new timeline.Event({
+          kind: timeline.kindMessage,
+          at: now,
+          role: timeline.roleUser,
+          from: timeline.fromApp,
+          text: "知らせ",
+        }),
+      )
       .catch((x: unknown) => x);
     expect(err).toBeInstanceOf(QueuedError);
     p.close();
@@ -899,7 +907,10 @@ describe("TestPlanUsageNoneEver", () => {
 
 // 動いているプロセスが無いときは、使用率を取るためだけに claude を一時的に起動して問い合わせる。
 const newerPlan = () =>
-  new usage.Plan({ fiveHour: { ok: true, value: new usage.Window({ percent: 50 }) }, takenAt: new Date(now.getTime() + 1000) });
+  new usage.Plan({
+    fiveHour: { ok: true, value: new usage.Window({ percent: 50 }) },
+    takenAt: new Date(now.getTime() + 1000),
+  });
 describe("TestPlanUsageProbesWithoutRunningProcess", () => {
   test("動いているプロセスが無ければ、一時的な問い合わせで取れた値を返して覚える", async () => {
     const e = newEnv("");
@@ -930,7 +941,6 @@ describe("TestPlanUsageProbesWithoutRunningProcess", () => {
     expect(await e.m.planUsage()).toEqual({ ok: true, value: plan });
     expect(e.cli.planProbes()).toEqual([]);
   });
-
 
   test("並べて呼んでも、一時的な問い合わせは 1 回で、結果を分け合う", async () => {
     const e = newEnv("");
@@ -1097,7 +1107,10 @@ describe("TestPlanUsageKeepsNewer", () => {
   test("PlanUsageKeepsNewer", async () => {
     const e = newEnv("");
     await send(e, "hello");
-    const newer = new usage.Plan({ fiveHour: { ok: true, value: new usage.Window({ percent: 50 }) }, takenAt: new Date(now.getTime() + 1000) });
+    const newer = new usage.Plan({
+      fiveHour: { ok: true, value: new usage.Window({ percent: 50 }) },
+      takenAt: new Date(now.getTime() + 1000),
+    });
     e.cli.last().setPlanUsage({ ok: true, value: newer });
     await e.m.planUsage();
     // 遅れて返った、前に取った値では上書きしない

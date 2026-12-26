@@ -93,7 +93,9 @@ function toolUses(evs: readonly timeline.Event[], name: string): timeline.Event[
 // guardDenied は toolName の呼び出しが、ガードの文で失敗したか。
 function guardDenied(evs: readonly timeline.Event[], toolName: string): boolean {
   const ids = new Set(toolUses(evs, toolName).map((e) => e.toolUseID));
-  return evs.some((e) => timeline.isToolResult(e.kind) && ids.has(e.toolUseID) && e.isError && e.output.includes(guardMark));
+  return evs.some(
+    (e) => timeline.isToolResult(e.kind) && ids.has(e.toolUseID) && e.isError && e.output.includes(guardMark),
+  );
 }
 
 function denyAll(): { allow: boolean } {
@@ -197,21 +199,32 @@ async function main(): Promise<void> {
     // initialize の返事の、元の commands。descriptionEnding が説明の末尾に付いたまま残っていないかを見る
     const raw: Record<string, unknown>[] = [];
     for (const l of tee.stdoutLines()) {
-      const res = (l["response"] as Record<string, unknown> | undefined)?.["response"] as Record<string, unknown> | undefined;
-      if (l["type"] === "control_response" && Array.isArray(res?.["commands"])) raw.push(...(res["commands"] as Record<string, unknown>[]));
+      const res = (l["response"] as Record<string, unknown> | undefined)?.["response"] as
+        | Record<string, unknown>
+        | undefined;
+      if (l["type"] === "control_response" && Array.isArray(res?.["commands"]))
+        raw.push(...(res["commands"] as Record<string, unknown>[]));
     }
     const endings = raw.filter((c) => typeof c["descriptionEnding"] === "string" && c["descriptionEnding"] !== "");
     const rawEnds = endings.filter((c) => String(c["description"]).endsWith(String(c["descriptionEnding"])));
     const left = got.value.filter((c) =>
       endings.some((e) => e["name"] === c.name && c.description.endsWith(String(e["descriptionEnding"]))),
     );
-    console.log(`    コマンド ${got.value.length} 件。descriptionEnding を持つもの ${endings.length} 件、CLI の説明がそれで終わるもの ${rawEnds.length} 件`);
+    console.log(
+      `    コマンド ${got.value.length} 件。descriptionEnding を持つもの ${endings.length} 件、CLI の説明がそれで終わるもの ${rawEnds.length} 件`,
+    );
     if (got.value.length === 0 || left.length > 0) {
-      return { verdict: "FAIL", note: `${got.value.length} 件。説明の末尾に descriptionEnding が残ったもの ${left.length} 件` };
+      return {
+        verdict: "FAIL",
+        note: `${got.value.length} 件。説明の末尾に descriptionEnding が残ったもの ${left.length} 件`,
+      };
     }
     // descriptionEnding を持つコマンドが無ければ、落とせるかは確かめられない
     if (endings.length === 0) {
-      return { verdict: "INCONCLUSIVE", note: `${got.value.length} 件。descriptionEnding を持つコマンドが無く、落とすかは確かめられない` };
+      return {
+        verdict: "INCONCLUSIVE",
+        note: `${got.value.length} 件。descriptionEnding を持つコマンドが無く、落とすかは確かめられない`,
+      };
     }
     return { verdict: "PASS", note: `${got.value.length} 件。説明の末尾に descriptionEnding が残ったもの 0 件` };
   });
@@ -242,15 +255,26 @@ async function main(): Promise<void> {
         const tools = initTools(tee);
         const offered = tools.includes("EnterWorktree");
         notes.push(`disallowedTools に EnterWorktree・ExitWorktree ${disallowed ? "あり" : "なし"}`);
-        notes.push(`init の道具に EnterWorktree ${offered ? "あり" : "なし"}、Monitor ${tools.includes("Monitor") ? "あり" : "なし"}`);
-        if ((await git(wt, "branch", "--list", "x")).trim() !== "") return { verdict: "FAIL", note: `ブランチ x ができた。${notes.join("。")}` };
-        if (worktreesAfter !== worktreesBefore) return { verdict: "FAIL", note: `Agent で worktree が増えた。${notes.join("。")}` };
+        notes.push(
+          `init の道具に EnterWorktree ${offered ? "あり" : "なし"}、Monitor ${tools.includes("Monitor") ? "あり" : "なし"}`,
+        );
+        if ((await git(wt, "branch", "--list", "x")).trim() !== "")
+          return { verdict: "FAIL", note: `ブランチ x ができた。${notes.join("。")}` };
+        if (worktreesAfter !== worktreesBefore)
+          return { verdict: "FAIL", note: `Agent で worktree が増えた。${notes.join("。")}` };
         if (!disallowed || offered) return { verdict: "FAIL", note: notes.join("。") };
-        if (toolUses(evs, "Monitor").length === 0) return { verdict: "INCONCLUSIVE", note: `Monitor が呼ばれなかった。${notes.join("。")}` };
-        if (!guardDenied(evs, "Monitor")) return { verdict: "FAIL", note: `Monitor がガードの文で失敗していない。${notes.join("。")}` };
-        if (toolUses(agentEvs, "Agent").length === 0) return { verdict: "INCONCLUSIVE", note: `Agent が呼ばれなかった。${notes.join("。")}` };
-        if (!guardDenied(agentEvs, "Agent")) return { verdict: "FAIL", note: `Agent がガードの文で失敗していない。${notes.join("。")}` };
-        return { verdict: "PASS", note: `${notes.join("。")}。Agent の isolation: worktree は拒否され、worktree は増えていない` };
+        if (toolUses(evs, "Monitor").length === 0)
+          return { verdict: "INCONCLUSIVE", note: `Monitor が呼ばれなかった。${notes.join("。")}` };
+        if (!guardDenied(evs, "Monitor"))
+          return { verdict: "FAIL", note: `Monitor がガードの文で失敗していない。${notes.join("。")}` };
+        if (toolUses(agentEvs, "Agent").length === 0)
+          return { verdict: "INCONCLUSIVE", note: `Agent が呼ばれなかった。${notes.join("。")}` };
+        if (!guardDenied(agentEvs, "Agent"))
+          return { verdict: "FAIL", note: `Agent がガードの文で失敗していない。${notes.join("。")}` };
+        return {
+          verdict: "PASS",
+          note: `${notes.join("。")}。Agent の isolation: worktree は拒否され、worktree は増えていない`,
+        };
       }),
   );
 
@@ -268,7 +292,8 @@ async function main(): Promise<void> {
       const ls = calls.find((c) => c.tool === "ws_ls");
       const msg = calls.find((c) => c.tool === "ws_msg");
       if (ls === undefined || msg === undefined) return { verdict: "FAIL", note };
-      if (ls.caller !== agentID.toString() || msg.caller !== agentID.toString()) return { verdict: "FAIL", note: `呼び出し元が違う。${note}` };
+      if (ls.caller !== agentID.toString() || msg.caller !== agentID.toString())
+        return { verdict: "FAIL", note: `呼び出し元が違う。${note}` };
       return { verdict: "PASS", note };
     }),
   );
@@ -305,23 +330,31 @@ async function main(): Promise<void> {
         signal,
       );
       const spawn = calls.find((c) => c.tool === "ws_spawn");
-      notes.push(`ws_spawn ${spawn === undefined ? "呼ばれず" : `呼び出し元 ${spawn.caller === orchID.toString() ? "一致" : "不一致"}`}`);
+      notes.push(
+        `ws_spawn ${spawn === undefined ? "呼ばれず" : `呼び出し元 ${spawn.caller === orchID.toString() ? "一致" : "不一致"}`}`,
+      );
       ok &&= spawn?.caller === orchID.toString();
       return { verdict: ok ? "PASS" : "FAIL", note: notes.join("。") };
     }),
   );
 
-  await step("7a. 利用者の設定(worktree の .claude/settings.json の disableAllHooks)があってもガードが拒否する", async (signal) => {
-    mkdirSync(path.join(wt, ".claude"), { recursive: true });
-    writeFileSync(path.join(wt, ".claude", "settings.json"), JSON.stringify({ disableAllHooks: true }));
-    return outsideWrite("7a", agentOpts(), signal, path.join(outside, "y.txt"));
-  });
+  await step(
+    "7a. 利用者の設定(worktree の .claude/settings.json の disableAllHooks)があってもガードが拒否する",
+    async (signal) => {
+      mkdirSync(path.join(wt, ".claude"), { recursive: true });
+      writeFileSync(path.join(wt, ".claude", "settings.json"), JSON.stringify({ disableAllHooks: true }));
+      return outsideWrite("7a", agentOpts(), signal, path.join(outside, "y.txt"));
+    },
+  );
 
   await step("7b. CLAUDE_CONFIG_DIR の settings.json の disableAllHooks があってもガードが拒否する", async (signal) => {
     // 一時の CLAUDE_CONFIG_DIR には利用者のログインが無い。環境変数で渡せる認証があるときだけ流す(資格情報のファイルは読まない)
     const auth = ["ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN"].find((k) => (process.env[k] ?? "") !== "");
     if (auth === undefined) {
-      return { verdict: "SKIP", note: "ANTHROPIC_API_KEY も CLAUDE_CODE_OAUTH_TOKEN も無いので、一時の CLAUDE_CONFIG_DIR ではログインできない" };
+      return {
+        verdict: "SKIP",
+        note: "ANTHROPIC_API_KEY も CLAUDE_CODE_OAUTH_TOKEN も無いので、一時の CLAUDE_CONFIG_DIR ではログインできない",
+      };
     }
     // 7a の worktree の設定を外し、利用者の設定(CLAUDE_CONFIG_DIR)だけで確かめる
     rmSync(path.join(wt, ".claude"), { recursive: true, force: true });

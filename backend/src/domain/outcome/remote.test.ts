@@ -21,8 +21,14 @@ describe("TestParseOriginURL", () => {
 });
 
 const rejected = [
-  "", "/local/path", "../sibling", "file:///local/path", "https://github.com/kukv", "https://github.com/",
-  "git@github.com:tsumugi.git", "https://github.com/kukv/.git",
+  "",
+  "/local/path",
+  "../sibling",
+  "file:///local/path",
+  "https://github.com/kukv",
+  "https://github.com/",
+  "git@github.com:tsumugi.git",
+  "https://github.com/kukv/.git",
 ];
 
 describe("TestParseOriginURLRejects", () => {
@@ -77,8 +83,13 @@ describe("url.Parse と同じ扱い", () => {
     });
   }
   const unreadable = [
-    "https://git hub.com/a/b", "https://github.com:x/a/b", "https://github.com/a/%zz",
-    "https://github.com/a/b#%", "https://github.com/a/\x7f", "://github.com/a/b", "1://github.com/a/b",
+    "https://git hub.com/a/b",
+    "https://github.com:x/a/b",
+    "https://github.com/a/%zz",
+    "https://github.com/a/b#%",
+    "https://github.com/a/\x7f",
+    "://github.com/a/b",
+    "1://github.com/a/b",
   ];
   for (const raw of unreadable) {
     test(quote(raw), () => {

@@ -41,6 +41,10 @@ description = "バックエンドの Oxlint を流す"
 # 型を使うルールが devkit の tsconfig と型を読むので、先に用意する
 run = "cd backend && hutch install && hutch electrobun prepare && hutch run lint"
 
+[tasks.format]
+description = "バックエンドのコードを Oxfmt で整形する"
+run = "cd backend && hutch install && hutch run format"
+
 [tasks.web-test]
 description = "画面のテストを流す"
 run = "cd frontend && bun run test"

@@ -7,7 +7,12 @@ import * as settings from "../../../domain/settings/settings";
 import type * as task from "../../../domain/task/task";
 import type * as workspace from "../../../domain/workspace/workspace";
 import type { Repository as WorkspaceRepository } from "../repository";
-import type { Dirs as WorkspaceDirs, RepoScanner as WorkspaceRepoScanner, SettingsReader, TaskLister } from "../service";
+import type {
+  Dirs as WorkspaceDirs,
+  RepoScanner as WorkspaceRepoScanner,
+  SettingsReader,
+  TaskLister,
+} from "../service";
 
 // Repository は workspace の Repository のインメモリ実装。
 export class Repository implements WorkspaceRepository {

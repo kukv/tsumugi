@@ -6,7 +6,23 @@ import { quote, ValidationError } from "../errors";
 import * as branch from "./branch";
 
 const allowed = ["fix-login", "feature/login", "a.b", "日本語"];
-const rejected = ["", "-x", "a..b", "a b", "a/", "/a", "a//b", "a.lock", ".a", "a/.b", "@", "a@{b", "a~b", "a.", "a\tb"];
+const rejected = [
+  "",
+  "-x",
+  "a..b",
+  "a b",
+  "a/",
+  "/a",
+  "a//b",
+  "a.lock",
+  ".a",
+  "a/.b",
+  "@",
+  "a@{b",
+  "a~b",
+  "a.",
+  "a\tb",
+];
 
 describe("TestBranchNewName", () => {
   for (const raw of allowed) {

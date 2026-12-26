@@ -22,6 +22,7 @@
 | `test` | バックエンドのテスト(`backend/` で `hutch test`) |
 | `typecheck` | バックエンドの型検査 |
 | `lint` | バックエンドの Oxlint(型を使うルールを含む) |
+| `format` | バックエンドの整形。Oxfmt で書き換える。CI は `oxfmt --check` で確かめる |
 | `web-test` | 画面のテスト(`frontend/` で `bun run test`) |
 | `web-lint` | 画面の Oxlint(`frontend/` で `bun run lint`) |
 | `web-format` | 画面の整形。Oxfmt で書き換える(`frontend/` で `bun run format`)。CI は `format:check` で確かめる |

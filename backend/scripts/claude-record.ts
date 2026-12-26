@@ -96,7 +96,16 @@ const scenarios: Scenario[] = [
 // 行の種類ごとに残す項目。利用者の環境(MCP サーバー、プラグイン、スキル、コマンド、自前のフックの出力)と
 // アカウントの情報(利用量、認証の期限)は消す。
 const initKeys = new Set(["type", "subtype", "session_id", "cwd", "claude_code_version", "permissionMode"]);
-const systemKeys = new Set(["type", "subtype", "session_id", "uuid", "hook_event", "hook_name", "exit_code", "outcome"]);
+const systemKeys = new Set([
+  "type",
+  "subtype",
+  "session_id",
+  "uuid",
+  "hook_event",
+  "hook_name",
+  "exit_code",
+  "outcome",
+]);
 const rateLimitKeys = new Set(["type", "session_id", "uuid"]);
 
 const idPattern = /"(session_id|uuid)":"[^"]*"/g;
@@ -130,7 +139,11 @@ function sanitize(tee: Tee): string {
   const initIDs = new Set(
     tee
       .stdinLines()
-      .filter((l) => l["type"] === "control_request" && (l["request"] as Record<string, unknown> | undefined)?.["subtype"] === "initialize")
+      .filter(
+        (l) =>
+          l["type"] === "control_request" &&
+          (l["request"] as Record<string, unknown> | undefined)?.["subtype"] === "initialize",
+      )
       .map((l) => String(l["request_id"])),
   );
   const lines: string[] = [];

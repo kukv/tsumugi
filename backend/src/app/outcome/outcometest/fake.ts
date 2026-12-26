@@ -67,5 +67,4 @@ export class GitHub implements OutcomeGitHub {
     if (this.listErr !== undefined) throw this.listErr;
     return this.prs;
   }
-
 }

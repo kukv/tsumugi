@@ -1,23 +1,23 @@
 {
-	"extends": "./.hutch/devkit/tsconfig.json",
-	"compilerOptions": {
-		// 型を使う lint は TypeScript 7 で読む。廃止された baseUrl を devkit から継がず、自動では読まれない bun の型を書いておく
-		"baseUrl": null,
-		"types": ["bun"],
-		"lib": ["ESNext", "DOM"],
-		"target": "ESNext",
-		"module": "ESNext",
-		"moduleDetection": "force",
-		"moduleResolution": "bundler",
-		"allowImportingTsExtensions": true,
-		"verbatimModuleSyntax": true,
-		"noEmit": true,
-		"strict": true,
-		"skipLibCheck": true,
-		"noFallthroughCasesInSwitch": true,
-		"noUnusedLocals": true,
-		"noUnusedParameters": true,
-		"noPropertyAccessFromIndexSignature": true
-	},
-	"include": ["src/**/*", "scripts/**/*", "electrobun.config.ts"]
+  "extends": "./.hutch/devkit/tsconfig.json",
+  "compilerOptions": {
+    // 型を使う lint は TypeScript 7 で読む。廃止された baseUrl を devkit から継がず、自動では読まれない bun の型を書いておく
+    "baseUrl": null,
+    "types": ["bun"],
+    "lib": ["ESNext", "DOM"],
+    "target": "ESNext",
+    "module": "ESNext",
+    "moduleDetection": "force",
+    "moduleResolution": "bundler",
+    "allowImportingTsExtensions": true,
+    "verbatimModuleSyntax": true,
+    "noEmit": true,
+    "strict": true,
+    "skipLibCheck": true,
+    "noFallthroughCasesInSwitch": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noPropertyAccessFromIndexSignature": true
+  },
+  "include": ["src/**/*", "scripts/**/*", "electrobun.config.ts"]
 }

@@ -54,7 +54,10 @@ export class Dirs implements appsettings.Dirs, appworkspace.Dirs, apptask.Dirs {
         repos = await scanRepos(dir, reals, signal);
       } catch (err) {
         if (signal?.aborted) throw signal.reason;
-        console.warn("ワークスペースのディレクトリを読めないので飛ばします", { dir: dir.toString(), err: message(err) });
+        console.warn("ワークスペースのディレクトリを読めないので飛ばします", {
+          dir: dir.toString(),
+          err: message(err),
+        });
         continue;
       }
       workspaces.push(workspace.open(name, dir, repos));

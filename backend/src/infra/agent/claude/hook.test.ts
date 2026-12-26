@@ -1,7 +1,7 @@
+import type { HookInput, HookJSONOutput } from "@anthropic-ai/claude-agent-sdk";
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
-import type { HookInput, HookJSONOutput } from "@anthropic-ai/claude-agent-sdk";
 import type { GuardScope } from "../../../app/session/cli";
 import * as fspath from "../../../domain/fspath/fspath";
 import {
@@ -126,7 +126,9 @@ describe("TestRunDeniesSiblingWorktree", () => {
 
   test("WS_TASK_DIR があれば拒否", async () => {
     const { taskDir, wt, input } = setup();
-    expect(await call(scope(wt, taskDir), input)).toEqual(deny("tsumugi: 同じタスクのほかの worktree には触れません。"));
+    expect(await call(scope(wt, taskDir), input)).toEqual(
+      deny("tsumugi: 同じタスクのほかの worktree には触れません。"),
+    );
   });
 
   // taskDir が壊れた値のときの拒否は確かめない: taskDir は fspath.Abs で、壊れた値を作れない(newAbs が投げる)
@@ -242,7 +244,12 @@ describe("Review Focus", () => {
 
   test("PreToolUse でない出来事も拒否", async () => {
     const wt = tempDir();
-    const input = { hook_event_name: "PostToolUse", cwd: wt, session_id: "s", transcript_path: "" } as unknown as HookInput;
+    const input = {
+      hook_event_name: "PostToolUse",
+      cwd: wt,
+      session_id: "s",
+      transcript_path: "",
+    } as unknown as HookInput;
     expect(isDeny(await call(scope(wt), input))).toBe(true);
   });
 
@@ -346,7 +353,11 @@ describe("PreSkillShellCommand", () => {
     const wt = tempDir();
     const hook = guardHooks({ ok: true, value: scope(wt) }).PreSkillShellCommand?.[0]?.hooks[0];
     if (hook === undefined) throw new Error("フックが無い");
-    expect(await hook(skill("Bash", { command: "git switch main" }, wt), undefined, { signal: new AbortController().signal })).toEqual(
+    expect(
+      await hook(skill("Bash", { command: "git switch main" }, wt), undefined, {
+        signal: new AbortController().signal,
+      }),
+    ).toEqual(
       denySkill("tsumugi: ブランチの切り替えと git worktree は使えません。今のブランチのまま作業してください。"),
     );
   });

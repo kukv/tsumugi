@@ -1,3 +1,4 @@
+import type { SpawnOptions } from "@anthropic-ai/claude-agent-sdk";
 // claude-smoke.ts と claude-record.ts で共有する補助。本物の claude を起動するので、テストからは使わない。
 // このスクリプトが書き込むのは一時ディレクトリ(と claude-record.ts の testdata/)だけで、利用者の dotfiles には書かない。
 // ただし claude そのものは、普段どおり ~/.claude.json と ~/.claude/ に書きうる。
@@ -5,7 +6,6 @@ import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { devNull, tmpdir } from "node:os";
 import path from "node:path";
 import { PassThrough } from "node:stream";
-import type { SpawnOptions } from "@anthropic-ai/claude-agent-sdk";
 import type { Process } from "../src/app/session/cli";
 import * as timeline from "../src/domain/timeline/timeline";
 import type { Spawned, Spawner } from "../src/infra/agent/claude/process";

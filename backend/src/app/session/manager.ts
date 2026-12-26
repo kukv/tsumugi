@@ -521,7 +521,9 @@ export class Manager {
           .run(() => e.stop())
           .catch((err: unknown) => console.error("エージェントを止められません", { agent: key, err: errorText(err) })),
       ),
-      probing?.catch((err: unknown) => console.error("使用率を取るための claude を止められません", { err: errorText(err) })),
+      probing?.catch((err: unknown) =>
+        console.error("使用率を取るための claude を止められません", { err: errorText(err) }),
+      ),
     ]);
   }
 
@@ -604,7 +606,11 @@ export class Manager {
       try {
         await this.deps.timeline.append(id, ev);
       } catch (err) {
-        console.error("エージェントの記録を保存できません", { agent: id.toString(), kind: ev.kind, err: errorText(err) });
+        console.error("エージェントの記録を保存できません", {
+          agent: id.toString(),
+          kind: ev.kind,
+          err: errorText(err),
+        });
         return false;
       }
       // 発行より先に待ちを出し入れする。発行を受けて画面が timeline を取り直したとき、記録と待ちが食い違わないように。

@@ -60,9 +60,9 @@ describe("TestTaskBlockers", () => {
       "いまの状態ではできません: 未コミットか未 push の変更がある worktree が 1 個あります（最初: b）",
     );
     // 未 push
-    expect(() =>
-      tk.requireClosable(new Map([[b.worktree.toString(), new task.Dirtiness({ unpushed: 1 })]])),
-    ).toThrow(ConflictError);
+    expect(() => tk.requireClosable(new Map([[b.worktree.toString(), new task.Dirtiness({ unpushed: 1 })]]))).toThrow(
+      ConflictError,
+    );
     // 全部 clean
     expect(() => tk.requireClosable(new Map())).not.toThrow();
   });
@@ -159,7 +159,10 @@ describe("Review Focus", () => {
       [mustCheckout(tk, "warden-tf").worktree.toString(), new task.Dirtiness({ uncommitted: ["main.tf"] })],
     ]);
     const separate = new Map([
-      [fspath.newAbs(fspathtest.path("/w/work/tasks/feature-x/aurora")).toString(), new task.Dirtiness({ unpushed: 2 })],
+      [
+        fspath.newAbs(fspathtest.path("/w/work/tasks/feature-x/aurora")).toString(),
+        new task.Dirtiness({ unpushed: 2 }),
+      ],
       [
         fspath.newAbs(fspathtest.path("/w/work/tasks/feature-x/warden-tf/")).toString(),
         new task.Dirtiness({ uncommitted: ["main.tf"] }),

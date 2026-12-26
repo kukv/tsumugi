@@ -150,7 +150,7 @@ describe("compose", () => {
         throw new Error("ログのディレクトリを作れません: 権限がありません");
       },
       checkVersion: async () => {
-        throw new Error("claude --version: exec: \"claude\": executable file not found in $PATH");
+        throw new Error('claude --version: exec: "claude": executable file not found in $PATH');
       },
     });
     expect(await c.handlers.warnings(undefined)).toEqual({
@@ -163,7 +163,9 @@ describe("compose", () => {
   });
 
   test("版が違うときの警告も warnings に出る", async () => {
-    const { c } = await build({ checkVersion: async () => ({ warning: "動作を確認した Claude Code は 2.1.358 です" }) });
+    const { c } = await build({
+      checkVersion: async () => ({ warning: "動作を確認した Claude Code は 2.1.358 です" }),
+    });
     expect(await c.handlers.warnings(undefined)).toEqual({
       ok: true,
       value: ["動作を確認した Claude Code は 2.1.358 です"],

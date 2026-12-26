@@ -33,7 +33,10 @@ export function teamTask(): task.Task {
     name: task.newName("fix-login"),
     dir: fspathtest.abs("/ws/alpha/tasks/fix-login"),
     mode: task.modeOrchestrated,
-    orchestrator: { ok: true, value: agent.newOrchestrator(agent.newID(), fspathtest.abs("/ws/alpha/tasks/fix-login")) },
+    orchestrator: {
+      ok: true,
+      value: agent.newOrchestrator(agent.newID(), fspathtest.abs("/ws/alpha/tasks/fix-login")),
+    },
     agents: [newAgent("aurora"), newAgent("warden-tf")],
   });
 }
