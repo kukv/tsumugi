@@ -145,11 +145,12 @@ function decideLeadBash(r: Request, s: LeadScope, style: PathStyle): Decision {
     parts.push({ seg, words, dir, at: gitDir(words, style, dir) });
     dir = cdTarget(words, style, dir, taskKey);
   }
-  // 環境変数を置く部分があれば、その値は後ろのどの部分の git の -C の先からも解かれうる
+  // 環境変数を置くコマンドなら、置いた値は後ろのどの部分の git の -C の先からも解かれうるので、
+  // すべての部分のすべての語を値とみなし、基準のディレクトリとどの -C の先からも解く
   const ats = parts.map((p) => p.at);
-  const setsEnv = parts.some((p) => setsEnvironment(p.words));
+  const setsEnv = setsEnvironment(parts.map((p) => p.words));
   const points = parts.map((p) =>
-    pointsAtSenior(foldCommand(style, p.seg), p.words, style, p.dir, seniors, setsEnvironment(p.words) ? ats : [p.at]),
+    pointsAtSenior(foldCommand(style, p.seg), p.words, style, p.dir, seniors, setsEnv ? ats : [p.at], setsEnv),
   );
   // 環境変数を置いたうえでシニアを指すコマンドは、全体を拒否する(置いた値が後ろの git を動かしうる)
   if (setsEnv && points.some((p) => p)) {
@@ -171,21 +172,48 @@ function decideLeadBash(r: Request, s: LeadScope, style: PathStyle): Decision {
   return allow;
 }
 
-// 部分が環境変数を置くか(export、declare -x、typeset -x、local -x、set -a、set -o allexport、NAME=value だけ)を返す。
-function setsEnvironment(words: readonly string[]): boolean {
-  const cmd = words[0] ?? "";
-  const flags = words.slice(1).filter((w) => w.startsWith("-") && !w.startsWith("--"));
-  switch (cmd) {
-    case "export":
+// 環境変数を置くか動かす語。前置きの語やキーワード(command、!、do、eval など)を挟んでも見逃さないよう、
+// 部分の先頭ではなく、コマンド全体の語のどれかで見る(誤って拒否する側に倒れる)。
+const envCommands: ReadonlySet<string> = new Set([
+  "export",
+  "declare",
+  "typeset",
+  "local",
+  "readonly",
+  "eval",
+  "source",
+]);
+
+// コマンドが環境変数を置くか動かすかを返す。parts は区切った部分ごとの語の列。
+// 引用符と \ を外した語のどれかが envCommands にあるか、. のあとにファイルの語がある部分か、
+// set のあとに -a を含むフラグか allexport がある部分か、NAME=value だけの部分があれば置くとみなす。
+// . は、あとに - で始まらない語(か --)が続くときだけ数える(ls . や find . -name x の . は読み込みでない)。
+function setsEnvironment(parts: readonly (readonly string[])[]): boolean {
+  for (const words of parts) {
+    if (words.length > 0 && words.every(isAssignment)) {
       return true;
-    case "declare":
-    case "typeset":
-    case "local":
-      return flags.some((w) => w.includes("x"));
-    case "set":
-      return flags.some((w) => w.includes("a")) || words.includes("allexport");
+    }
+    const bare = words.map((w) => unquote(w).replaceAll("\\", ""));
+    if (bare.some((w) => envCommands.has(w))) {
+      return true;
+    }
+    for (const [k, w] of bare.entries()) {
+      const next = bare[k + 1] ?? "";
+      if (w === "." && next !== "" && (!next.startsWith("-") || next === "--")) {
+        return true;
+      }
+    }
+    const set = bare.indexOf("set");
+    if (
+      set >= 0 &&
+      bare
+        .slice(set + 1)
+        .some((w) => (w.startsWith("-") && !w.startsWith("--") && w.includes("a")) || w === "allexport")
+    ) {
+      return true;
+    }
   }
-  return words.length > 0 && words.every(isAssignment);
+  return false;
 }
 
 // 書き込みとみなさない向け直し。/dev/null へのもの(2>/dev/null、>/dev/null、&>/dev/null)と fd の複製(2>&1、>&2)。
@@ -298,7 +326,7 @@ function tokens(word: string, style: PathStyle): string[] {
 // - <名前> か <名前>/ で始まる語(cwd に関わらない)
 // - 語がシニアの worktree の中か、シニアの worktree を含むディレクトリ(* などの glob は手前のディレクトリで見る)
 // 語は wordBases の基準から解く。先頭の NAME=value の値(GIT_WORK_TREE など)は、git が -C のあとに解くので、
-// 基準のディレクトリと valueBases(-C の先)の両方から解く。環境変数を置く部分では、すべての語をそうする。
+// 基準のディレクトリと valueBases(-C の先)の両方から解く。allValues(環境変数を置くコマンド)なら、すべての語をそうする。
 function pointsAtSenior(
   folded: string,
   words: readonly string[],
@@ -306,6 +334,7 @@ function pointsAtSenior(
   dir: string,
   seniors: readonly Worktree[],
   valueBases: readonly string[],
+  allValues: boolean,
 ): boolean {
   const bases = wordBases(words, style, dir);
   const at = bases[bases.length - 1] ?? dir;
@@ -325,7 +354,7 @@ function pointsAtSenior(
   const start = commandStart(words);
   for (const [k, w] of words.entries()) {
     const wordBase = bases[k] ?? dir;
-    const isValue = setsEnvironment(words) || (k < start && isAssignment(w));
+    const isValue = allValues || (k < start && isAssignment(w));
     const candidates = isValue ? [wordBase, ...valueBases] : [wordBase];
     for (const raw of tokens(w, style)) {
       let t = foldCommand(style, raw);

@@ -227,6 +227,8 @@ describe("TestLeadBashSeniorRead", () => {
     "head -n 5 ./aurora-2/x.ts",
     "find aurora-2 -name '*.ts'",
     "cd aurora-2 && git status",
+    "git -C aurora-2 log --grep=export",
+    "find . -name '*.ts'",
     "git -C aurora-2 grep -c foo",
     "rg foo aurora-2",
     "ls",
@@ -293,6 +295,20 @@ describe("TestLeadBashSeniorWrite", () => {
     "declare -x GIT_EXTERNAL_DIFF=nimbus/x.sh; git -C aurora-2 diff",
     "set -a; GIT_EXTERNAL_DIFF=nimbus/x.sh; git -C aurora-2 diff",
     "GIT_EXTERNAL_DIFF=nimbus/x.sh; export GIT_EXTERNAL_DIFF; git -C aurora-2 diff",
+    "command export GIT_EXTERNAL_DIFF=nimbus/x.sh; git -C aurora-2 diff",
+    "command -p export GIT_EXTERNAL_DIFF=nimbus/x.sh; git -C aurora-2 diff",
+    "time export GIT_EXTERNAL_DIFF=nimbus/x.sh; git -C aurora-2 diff",
+    "builtin export GIT_EXTERNAL_DIFF=nimbus/x.sh; git -C aurora-2 diff",
+    "! export GIT_EXTERNAL_DIFF=nimbus/x.sh; git -C aurora-2 diff",
+    "true || ! export GIT_EXTERNAL_DIFF=nimbus/x.sh; git -C aurora-2 diff",
+    "for v in 1; do export GIT_EXTERNAL_DIFF=nimbus/x.sh; done; git -C aurora-2 diff",
+    "while export GIT_EXTERNAL_DIFF=nimbus/x.sh; do break; done; git -C aurora-2 diff",
+    "eval export GIT_EXTERNAL_DIFF=nimbus/x.sh; git -C aurora-2 diff",
+    "\\export GIT_EXTERNAL_DIFF=nimbus/x.sh; git -C aurora-2 diff",
+    "'export' GIT_EXTERNAL_DIFF=nimbus/x.sh; git -C aurora-2 diff",
+    "source nimbus/env.sh; git -C aurora-2 diff",
+    ". nimbus/env.sh; git -C aurora-2 diff",
+    "readonly GIT_EXTERNAL_DIFF=nimbus/x.sh; git -C aurora-2 diff",
   ];
   for (const command of tests) {
     test(command, () => {
@@ -352,6 +368,17 @@ describe("TestLeadBashOwn", () => {
     expect(d).toEqual({ deny: false, reason: "" });
     d = guard.decideLead(request({ tool: "Bash", command: "rm ../aurora-2/x", cwd: nimbus }), scope(false), identity);
     expect(d).toEqual({ deny: true, reason: readOnly });
+    // . でファイルを読み込むと環境変数を置ける。後ろの読むだけの git もシニアを指すので拒否する
+    for (const command of [". ./env.sh; git -C ../aurora-2 diff", "true; . -- env.sh; git -C ../aurora-2 diff"]) {
+      d = guard.decideLead(request({ tool: "Bash", command, cwd: nimbus }), scope(false), identity);
+      expect({ command, d }).toEqual({ command, d: { deny: true, reason: readOnly } });
+    }
+    d = guard.decideLead(
+      request({ tool: "Bash", command: "ls .; git -C ../aurora-2 diff", cwd: nimbus }),
+      scope(false),
+      identity,
+    );
+    expect(d).toEqual({ deny: false, reason: "" });
   });
 });
 
