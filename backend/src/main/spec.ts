@@ -3,32 +3,12 @@
 // - 環境変数の WS_* と TSUMUGI_BIN は渡さない。道具とガードはアプリの中で動く。
 // - 許可リストに ws の道具の名前を入れない。tools を渡されたアダプターが mcp__tsumugi__* を足す。
 // - エージェントには guard(担当の worktree とタスクのディレクトリ)を渡す。
+// - リードには許可のモードと許可・拒否の一覧を渡さず、guard(リードの worktree とシニアの worktree を、道具が呼ばれるたびに引く)で縛る。
 import { type WsHandlers, wsTools } from "../app/orchestration/tools";
-import type { StartOptions } from "../app/session/cli";
+import type { LeadGuard, StartOptions } from "../app/session/cli";
 import * as agent from "../domain/agent/agent";
 import type * as fspath from "../domain/fspath/fspath";
 import type * as task from "../domain/task/task";
-
-// オーケストレーターの縛り(試作 docs/fixtures/orchestrator-spike の 6 と 7 で確かめた形)。
-// サブコマンドの後ろに空白を置く(`git diff*` は `git difftool -x` にも当たる)。git の --output はファイルを書けるので拒否する。
-// worktree の git は `git -C <名前>` で読むので、名前ごとにパターンを足す。`git -C * diff*` のように途中に * を置くと、
-// * がサブコマンドまで飲み込み `git -C a commit -m diff` に当たるので使わない。
-const orchestratorDisallowed = [
-  "Edit",
-  "Write",
-  "NotebookEdit",
-  "Bash(git diff *--output*)",
-  "Bash(git log *--output*)",
-  "Bash(git show *--output*)",
-];
-const orchestratorAllowed = [
-  "Bash(git status *)",
-  "Bash(git diff *)",
-  "Bash(git log *)",
-  "Bash(git show *)",
-  "Bash(cat *)",
-  "Bash(ls *)",
-];
 
 // SpecDeps は spec が使うもの。
 export type SpecDeps = {
@@ -36,41 +16,14 @@ export type SpecDeps = {
   readonly pluginDir: fspath.Abs;
   // ws の道具のユースケース。Manager → spec → orchestration → Manager の循環を起動のときに遅れて結ぶため、関数で受け、spec を呼ぶたびに引く。
   readonly handlers: () => WsHandlers;
+  // 今のタスクの引き方。リードのガードが、道具が呼ばれるたびに引く。見つからなければ NotFoundError を投げる。
+  readonly tasks: { find(id: task.ID, signal?: AbortSignal): Promise<task.Task> };
 };
-
-// orchestratorTools はオーケストレーターの許可と拒否の一覧を返す。
-// 起動した時点の worktree の名前(タスクのディレクトリから見た相対の名前)ごとに、git -C の許可と拒否を足す。
-function orchestratorTools(t: task.Task): { allowed: string[]; disallowed: string[] } {
-  const allowed = [...orchestratorAllowed];
-  const disallowed = [...orchestratorDisallowed];
-  for (const n of worktreeNames(t)) {
-    for (const sub of ["status", "diff", "log", "show"]) {
-      allowed.push(`Bash(git -C ${n} ${sub} *)`);
-    }
-    for (const sub of ["diff", "log", "show"]) {
-      disallowed.push(`Bash(git -C ${n} ${sub} *--output*)`);
-    }
-  }
-  return { allowed, disallowed };
-}
-
-// worktreeNames はチェックアウトの名前の順に、続けてエージェントの名前を、重ねずに返す。
-// worktree のディレクトリ名はエージェントの名前と同じ。許可のパターンに検証済みの名前だけが入るよう、パスからは取らない。
-function worktreeNames(t: task.Task): string[] {
-  const names: string[] = [];
-  const add = (n: string): void => {
-    if (!names.includes(n)) names.push(n);
-  };
-  for (const c of t.checkouts) add(c.name.toString());
-  for (const a of t.agents) add(a.name.toString());
-  return names;
-}
 
 // spec はエージェントかオーケストレーターを起動するときの指定を組む。resume は session の Manager が入れる。
 export function spec(t: task.Task, a: agent.Agent, d: SpecDeps): StartOptions {
   const tools = wsTools(a.role, a.id, d.handlers());
   if (agent.isOrchestrator(a.role)) {
-    const { allowed, disallowed } = orchestratorTools(t);
     return {
       cwd: t.dir,
       systemPrompt: orchestratorPrompt(t),
@@ -78,11 +31,10 @@ export function spec(t: task.Task, a: agent.Agent, d: SpecDeps): StartOptions {
       resume: agent.zeroSessionID,
       pluginDir: d.pluginDir,
       env: [],
-      permissionMode: "default",
-      allowedTools: allowed,
-      disallowedTools: disallowed,
-      // ガードはエージェントにしか掛けない
-      guard: { ok: false },
+      permissionMode: "",
+      allowedTools: [],
+      disallowedTools: [],
+      guard: { ok: true, value: leadGuard(t, d) },
       tools,
     };
   }
@@ -96,8 +48,20 @@ export function spec(t: task.Task, a: agent.Agent, d: SpecDeps): StartOptions {
     permissionMode: "",
     allowedTools: [],
     disallowedTools: [],
-    guard: { ok: true, value: { worktree: a.worktree, taskDir: t.dir } },
+    guard: { ok: true, value: { kind: "agent", worktree: a.worktree, taskDir: t.dir } },
     tools,
+  };
+}
+
+// leadGuard はリードのガードの範囲を組む。シニアを作るたびに変わるので、起動した時点のタスクを覚えず、呼ばれるたびに引き直す。
+function leadGuard(t: task.Task, d: SpecDeps): LeadGuard {
+  return {
+    kind: "lead",
+    taskDir: t.dir,
+    current: async (signal) => {
+      const now = await d.tasks.find(t.id, signal);
+      return { own: now.leadCheckouts().map((c) => c.worktree), seniors: now.seniorWorktrees() };
+    },
   };
 }
 

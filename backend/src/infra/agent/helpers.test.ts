@@ -2,7 +2,7 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { devNull, tmpdir } from "node:os";
 import path from "node:path";
-import type { GuardScope } from "../../app/session/cli";
+import type { AgentGuard, LeadGuard, LeadWorktrees } from "../../app/session/cli";
 import * as fspath from "../../domain/fspath/fspath";
 import { run } from "../proc/proc";
 
@@ -82,9 +82,25 @@ export async function newDetachedWorktree(): Promise<fspath.Abs> {
 }
 
 // worktree と taskDir の範囲を作る。空はゼロ値。
-export function scope(worktree: string, taskDir = ""): GuardScope {
+export function scope(worktree: string, taskDir = ""): AgentGuard {
   return {
+    kind: "agent",
     worktree: worktree === "" ? fspath.zeroAbs : fspath.newAbs(worktree),
     taskDir: taskDir === "" ? fspath.zeroAbs : fspath.newAbs(taskDir),
+  };
+}
+
+// リードの範囲を作る。current は呼ばれるたびに worktrees の次を返す(尽きたら最後のものを返す)。
+export function leadScope(taskDir: string, ...worktrees: { own: string[]; seniors: string[] }[]): LeadGuard {
+  let i = 0;
+  return {
+    kind: "lead",
+    taskDir: fspath.newAbs(taskDir),
+    current: async (): Promise<LeadWorktrees> => {
+      const w = worktrees[Math.min(i, worktrees.length - 1)];
+      i++;
+      if (w === undefined) throw new Error("worktree がありません");
+      return { own: w.own.map((d) => fspath.newAbs(d)), seniors: w.seniors.map((d) => fspath.newAbs(d)) };
+    },
   };
 }

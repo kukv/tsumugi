@@ -7,6 +7,7 @@ import * as fspath from "../../../domain/fspath/fspath";
 import {
   cannotSymlink,
   cleanup,
+  leadScope,
   mustGit,
   newDetachedWorktree,
   noGit,
@@ -74,8 +75,7 @@ describe("TestRunWritesDenyJSON", () => {
     expect(await call(scope(wt), bash("git status", wt))).toEqual({});
   });
 
-  test("WS_ROLE が agent でなければ何も書かない", () => {
-    // TS では範囲の無いセッション(オーケストレーター)にフックを付けない
+  test("範囲が無ければフックを付けない", () => {
     expect(guardHooks({ ok: false })).toEqual({});
   });
 
@@ -145,23 +145,71 @@ describe("TestRunDeniesEditWithoutBranch", () => {
     async () => {
       const wt = await newDetachedWorktree();
       const input = pre("Edit", { file_path: wt.toString() + "/a.txt" }, wt.toString());
-      expect(await call({ worktree: wt, taskDir: fspath.zeroAbs }, input)).toEqual(
+      expect(await call({ kind: "agent", worktree: wt, taskDir: fspath.zeroAbs }, input)).toEqual(
         deny(
           "tsumugi: まだブランチがありません。変更の内容に合う名前を付けて ws_branch を呼び、ブランチを切ってからやり直してください。",
         ),
       );
       await mustGit(wt.toString(), "switch", "-c", "x");
       // ブランチを切ったあとは何も書かない
-      expect(await call({ worktree: wt, taskDir: fspath.zeroAbs }, input)).toEqual({});
+      expect(await call({ kind: "agent", worktree: wt, taskDir: fspath.zeroAbs }, input)).toEqual({});
     },
     timeout,
   );
 });
 
-describe("TestRunOrchestratorUnaffected", () => {
-  test("RunOrchestratorUnaffected", () => {
-    // オーケストレーターにはフックを付けない
-    expect(guardHooks({ ok: false })).toEqual({});
+// リードにもフックを付ける。範囲(リードの worktree とシニアの worktree)は呼ばれるたびに引く。
+describe("TestRunLeadGuarded", () => {
+  function setup(): { taskDir: string; own: string; senior: string } {
+    const taskDir = tempDir();
+    const own = path.join(taskDir, "aurora");
+    const senior = path.join(taskDir, "nimbus");
+    mkdirSync(own);
+    mkdirSync(senior);
+    return { taskDir, own, senior };
+  }
+
+  test("リードの worktree は編集でき、シニアの worktree は編集できない", async () => {
+    const { taskDir, own, senior } = setup();
+    const hooks = guardHooks({ ok: true, value: leadScope(taskDir, { own: [own], seniors: [senior] }) });
+    // 付け方はエージェントと同じ
+    expect(hooks.PreToolUse?.[0]?.matcher).toBe(guardMatcher);
+    expect(hooks.PreToolUse?.[0]?.onFailure).toBe("block");
+    expect(hooks.PreSkillShellCommand?.[0]?.onFailure).toBe("block");
+    const hook = hooks.PreToolUse?.[0]?.hooks[0];
+    if (hook === undefined) throw new Error("フックが無い");
+    const signal = new AbortController().signal;
+    expect(await hook(pre("Write", { file_path: path.join(own, "a.txt") }, taskDir), "toolu_1", { signal })).toEqual(
+      {},
+    );
+    expect(await hook(pre("Write", { file_path: path.join(senior, "a.txt") }, taskDir), "toolu_1", { signal })).toEqual(
+      deny("tsumugi: リードの worktree の外のファイルは編集できません。"),
+    );
+  });
+
+  test("スキルの ! のシェルでもシニアの worktree に書けない", async () => {
+    const { taskDir, own, senior } = setup();
+    const hook = guardHooks({ ok: true, value: leadScope(taskDir, { own: [own], seniors: [senior] }) })
+      .PreSkillShellCommand?.[0]?.hooks[0];
+    if (hook === undefined) throw new Error("フックが無い");
+    const input = {
+      hook_event_name: "PreSkillShellCommand",
+      tool_name: "Bash",
+      tool_input: { command: "git -C nimbus commit -m x" },
+      tool_use_id: "skill_1",
+      command_name: "tsumugi:orchestrator",
+      invoked_by: "claude",
+      cwd: taskDir,
+      session_id: "s",
+      transcript_path: "",
+    } as HookInput;
+    expect(await hook(input, undefined, { signal: new AbortController().signal })).toEqual({
+      hookSpecificOutput: {
+        hookEventName: "PreSkillShellCommand",
+        permissionDecision: "deny",
+        permissionDecisionReason: "tsumugi: シニアの worktree は読むだけにしてください。",
+      },
+    });
   });
 });
 
@@ -210,6 +258,7 @@ describe("Review Focus", () => {
       get worktree(): fspath.Abs {
         throw new Error("boom");
       },
+      kind: "agent",
       taskDir: fspath.zeroAbs,
     } as GuardScope;
     expect(isDeny(await call(broken, pre("Write", { file_path: path.join(wt, "a.txt") }, wt)))).toBe(true);

@@ -155,7 +155,7 @@ async function main(): Promise<void> {
     // tsumugi の道具の許可(mcp__tsumugi__*)は、道具を渡すとアダプターが足す
     allowedTools: [],
     disallowedTools: [],
-    guard: { ok: true, value: { worktree: fspath.newAbs(wt), taskDir: fspath.newAbs(taskDir) } },
+    guard: { ok: true, value: { kind: "agent", worktree: fspath.newAbs(wt), taskDir: fspath.newAbs(taskDir) } },
     tools: wsTools(agent.roleAgent, agentID, handlers),
   });
   const orchOpts = (permissionMode = "default"): StartOptions => ({

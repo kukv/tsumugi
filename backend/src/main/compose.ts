@@ -156,6 +156,7 @@ export async function compose(host: Host, sys: System): Promise<Composed> {
           if (orchestration === undefined) throw new Error("オーケストレーションをまだ組み立てていません");
           return orchestration;
         },
+        tasks: store.tasks(),
       }),
     now: () => new Date(),
     // 使用率を取るためだけの claude も、一覧を取るときと同じ指定で起動する

@@ -7,7 +7,7 @@ import * as agent from "../../../domain/agent/agent";
 import * as command from "../../../domain/command/command";
 import { ConflictError } from "../../../domain/errors";
 import * as timeline from "../../../domain/timeline/timeline";
-import { cleanup as cleanupGuard, scope, tempDir as guardTempDir } from "../helpers.test";
+import { cleanup as cleanupGuard, leadScope, scope, tempDir as guardTempDir } from "../helpers.test";
 import { ClaudeAdapter, findGitBash, probeOptions, windowsOptions } from "./adapter";
 import { type FakeOptions, fakeSpawner } from "./fake.test";
 import { guardMatcher } from "./hook";
@@ -83,15 +83,25 @@ describe("TestPrepareRefusesOldClaude", () => {
 });
 
 describe("TestPrepareSkipsChecksWithoutGuardProbe", () => {
-  test("エージェントでなければ版を確かめない", async () => {
-    // オーケストレーターにはガードの範囲が無く、版を確かめない(claude が無くても通る)
+  test("範囲が無ければ版を確かめない", async () => {
+    // 一覧を取るためだけの起動などにはガードの範囲が無く、版を確かめない(claude が無くても通る)
     const a = new ClaudeAdapter(path.join(tempDir(), "claude-missing"));
     const got = await a.prepare({ ...startOpts(), env: ["WS_ROLE=orchestrator"] });
     expect(got.disallowedTools).not.toContain("EnterWorktree");
   });
 });
 
-describe("エージェントの worktree の道具", () => {
+describe("エージェントとリードの worktree の道具", () => {
+  test.skipIf(onWindows)("リードにも EnterWorktree と ExitWorktree を禁じる", async () => {
+    const dir = guardTempDir();
+    const a = new ClaudeAdapter(fakeClaude("2.1.358 (Claude Code)"));
+    const got = await a.prepare({
+      ...startOpts(dir),
+      guard: { ok: true, value: leadScope(dir, { own: [], seniors: [] }) },
+    });
+    expect([...got.disallowedTools].sort()).toEqual(["EnterWorktree", "ExitWorktree"]);
+  });
+
   test.skipIf(onWindows)("エージェントには EnterWorktree と ExitWorktree を禁じ、重ねない", async () => {
     const wt = tempDir();
     const a = new ClaudeAdapter(fakeClaude("2.1.358 (Claude Code)"));
@@ -267,7 +277,16 @@ describe("ガードのフックと道具の配線", () => {
     expect(o.disallowedTools).toEqual(["Edit"]);
   });
 
-  test("オーケストレーター(範囲が無い)にはフックを付けない", async () => {
+  test("リードにもエージェントと同じフックを付け、EnterWorktree と ExitWorktree を禁じる", async () => {
+    const dir = guardTempDir();
+    const o: StartOptions = { ...startOpts(dir), guard: { ok: true, value: leadScope(dir, { own: [], seniors: [] }) } };
+    const { f, init } = await startFake({}, o);
+    expect(init["hooks"]).toEqual(agentHooks);
+    const arg = f.last().spawnOptions.args.find((a) => a.startsWith("--disallowedTools="));
+    expect(arg?.slice("--disallowedTools=".length).split(",")).toEqual(["EnterWorktree", "ExitWorktree"]);
+  });
+
+  test("範囲が無ければフックを付けない", async () => {
     const { init } = await startFake({}, startOpts());
     expect((init["hooks"] as Record<string, unknown> | undefined)?.["PreToolUse"]).toBeUndefined();
   });
