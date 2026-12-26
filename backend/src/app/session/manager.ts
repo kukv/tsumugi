@@ -126,6 +126,7 @@ export class Manager {
   private closing = false; // stopAll のあと。消えたセッションの始め直しで、エージェントを起こさない
   private lastPlan: Maybe<usage.Plan> = { ok: false }; // 最後に取れたプランの使用率。取れなくなっても持ち続ける
   private probing: Promise<Maybe<usage.Plan>> | undefined; // 走っている一時的な claude での問い合わせ。終われば消す
+  private readonly probeAbort = new AbortController(); // stopAll と killAll で、走っている一時的な claude を取り消す
   private readonly internals: Internals;
 
   constructor(deps: Deps) {
@@ -335,14 +336,21 @@ export class Manager {
   }
 
   // probePlan は一時的な claude で使用率を問い合わせる。走っている問い合わせがあれば、その結果を分け合う(claude は 1 つだけ)。
-  // 問い合わせは呼び出し元の間で分け合うので、ひとりの取り消しを伝えない(signal を渡さない)。
-  // 終える途中(stopAll のあと)は claude を起こさず、ok が false。
+  // 問い合わせは呼び出し元の間で分け合うので、ひとりの取り消しを伝えない。渡すのは stopAll と killAll で取り消す probeAbort だけ。
+  // 終える途中(stopAll のあと)は claude を起こさず、ok が false。取り消した問い合わせも投げずに ok が false。
   private probePlan(): Promise<Maybe<usage.Plan>> {
     if (this.closing) return Promise.resolve({ ok: false });
     if (this.probing === undefined) {
-      this.probing = this.deps.cli.planUsage(this.deps.probe).finally(() => {
-        this.probing = undefined;
-      });
+      const signal = this.probeAbort.signal;
+      this.probing = this.deps.cli
+        .planUsage(this.deps.probe, signal)
+        .catch((err: unknown): Maybe<usage.Plan> => {
+          if (signal.aborted) return { ok: false };
+          throw err;
+        })
+        .finally(() => {
+          this.probing = undefined;
+        });
     }
     return this.probing;
   }
@@ -470,14 +478,18 @@ export class Manager {
   // stopAll は全部のプロセスを並行して止め、全部終わるまで待つ。止められなかったものはログに残すだけで、reject しない。
   async stopAll(): Promise<void> {
     this.closing = true;
+    // 走っている一時的な claude も取り消し、止め終わるまで待つ(アプリが終わったあとに残さない)
+    this.probeAbort.abort();
+    const probing = this.probing;
     const agents = [...this.agents.entries()];
-    await Promise.all(
-      agents.map(([key, e]) =>
+    await Promise.all([
+      ...agents.map(([key, e]) =>
         e.op
           .run(() => e.stop())
           .catch((err: unknown) => console.error("エージェントを止められません", { agent: key, err: errorText(err) })),
       ),
-    );
+      probing?.catch((err: unknown) => console.error("使用率を取るための claude を止められません", { err: errorText(err) })),
+    ]);
   }
 
   // killAll は動いているプロセスを全部、子孫ごとすぐに止める。同期で、止まるのを待たない。
@@ -485,6 +497,8 @@ export class Manager {
   // Serial の決まりの例外として op も mu も取らずに proc を読む。同期で読むだけなので、最後に確定した proc が見える。
   // 起動の途中で proc がまだ入っていないものは止められない(起動はあとで stopAll が止める。アプリはもう終える)。
   killAll(): void {
+    // 走っている一時的な claude は取り消すだけで、止まるのを待たない
+    this.probeAbort.abort();
     // kill は投げない決まりだが、1 つが投げても残りを止める
     for (const [key, e] of this.agents) {
       try {

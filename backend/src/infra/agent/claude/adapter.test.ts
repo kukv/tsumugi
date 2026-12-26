@@ -403,6 +403,21 @@ describe("TestProbePlanUsage", () => {
     expect(await waitFor(() => f.last().exitCode !== null, 5000)).toBe(true);
   });
 
+  test("問い合わせの途中に取り消されたら、claude を止めてから signal.reason で投げる", async () => {
+    // 使用率の問い合わせに答えずに居座る CLI
+    const f = fakeSpawner({ controls: { get_usage: { silent: true } }, exitOnEof: false });
+    const ctrl = new AbortController();
+    const asking = new ClaudeAdapter(fakeBin, f.spawn).planUsage(startOpts(), ctrl.signal).catch((e: unknown) => e);
+    await waitFor(() => f.procs.length > 0, 5000);
+    await f.last().waitLine((l) => l["type"] === "control_request" && (l["request"] as { subtype?: unknown })["subtype"] === "get_usage");
+    const start = Date.now();
+    ctrl.abort(new Error("取り消し"));
+    expect(await asking).toBe(ctrl.signal.reason);
+    // 問い合わせの上限(5 秒)を待たずに戻り、戻ったときには止まっている
+    expect(Date.now() - start).toBeLessThan(4000);
+    expect(f.last().killed).toBe(true);
+  });
+
   test("claude を起動できなければ、投げずに ok が false", async () => {
     const f = fakeSpawner();
     const warn = spyOn(console, "warn").mockImplementation(() => {});

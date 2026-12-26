@@ -97,7 +97,7 @@ export class ClaudeAdapter implements Adapter {
   // planUsage は claude を使用率を取るためだけに起動し、プランの使用率を問い合わせて止める。会話は始めない(モデルを呼ばない)。
   // 起動に掛かる時間を問い合わせの上限に含めないよう、initialize の返事を待ってから問い合わせる。
   // 起動できない(claude が無いなど)・返事が無い・取れないときは投げずに ok が false(理由はログに残す。上限が使えない契約は残さない)。
-  // 呼び出し元の取り消しだけは signal.reason で投げる。
+  // 呼び出し元の取り消しだけは、claude を止め終わってから signal.reason で投げる。
   async planUsage(opts: StartOptions, signal?: AbortSignal): Promise<Maybe<usage.Plan>> {
     if (signal?.aborted) throw signal.reason;
     try {
@@ -110,7 +110,10 @@ export class ClaudeAdapter implements Adapter {
           console.warn("使用率を取れませんでした", { err: why });
           return { ok: false };
         }
-        return p.planUsage();
+        // 問い合わせの上限(5 秒)を待たずに取り消せるよう、呼び出し元の取り消しでも待つのをやめる
+        const got = signal === undefined ? await p.planUsage() : await untilAborted(p.planUsage(), signal);
+        if (signal?.aborted) throw signal.reason;
+        return got;
       });
     } catch (e) {
       if (signal?.aborted) throw signal.reason;

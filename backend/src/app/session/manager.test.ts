@@ -947,6 +947,39 @@ describe("TestPlanUsageProbesWithoutRunningProcess", () => {
     expect(e.cli.planProbes()).toEqual([]);
   });
 
+  test("一時的な問い合わせの途中に stopAll が来たら取り消し、止め終わるまで待つ", async () => {
+    const e = newEnv("");
+    e.cli.setPlanUsage({ ok: true, value: plan });
+    const release = e.cli.holdPlanUsage();
+    const asking = e.m.planUsage();
+    await waitFor(e, "一時的な問い合わせ", () => e.cli.planProbes().length === 1);
+    let stopped = false;
+    const stopping = e.m.stopAll().then(() => {
+      stopped = true;
+    });
+    const sig = e.cli.planProbeSignals()[0];
+    expect(sig?.aborted).toBe(true);
+    // 問い合わせ(claude の停止)が終わるまで、stopAll は終わらない
+    await settle();
+    expect(stopped).toBe(false);
+    release();
+    await stopping;
+    expect(stopped).toBe(true);
+    // 取り消した問い合わせは投げずに、覚えている値(まだ無い)を返す
+    expect(await asking).toEqual({ ok: false });
+  });
+
+  test("一時的な問い合わせの途中に killAll が来たら取り消す", async () => {
+    const e = newEnv("");
+    const release = e.cli.holdPlanUsage();
+    const asking = e.m.planUsage();
+    await waitFor(e, "一時的な問い合わせ", () => e.cli.planProbes().length === 1);
+    e.m.killAll();
+    expect(e.cli.planProbeSignals()[0]?.aborted).toBe(true);
+    release();
+    expect(await asking).toEqual({ ok: false });
+  });
+
   test("一時的な問い合わせで取れなければ、覚えている値を返す", async () => {
     const e = newEnv("");
     await send(e, "hello");

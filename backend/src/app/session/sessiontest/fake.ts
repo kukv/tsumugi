@@ -74,6 +74,8 @@ export class Adapter implements SessionAdapter {
   private gate: Promise<void> | undefined;
   private plan: Maybe<usage.Plan> = { ok: false };
   private readonly planOpts: StartOptions[] = [];
+  private readonly planSignals: (AbortSignal | undefined)[] = [];
+  private planGate: Promise<void> | undefined;
 
   constructor(watch: Watch) {
     this.watch = watch;
@@ -135,11 +137,30 @@ export class Adapter implements SessionAdapter {
     this.plan = v;
   }
 
-  // planUsage は呼ばれた指定を記録し、setPlanUsage の値を返す。
-  async planUsage(opts: StartOptions): Promise<Maybe<usage.Plan>> {
+  // holdPlanUsage は以後の planUsage を、返した関数が呼ばれるまで待たせる(問い合わせの途中に割り込むテストのため)。
+  // 待っているあいだに取り消されても、返した関数が呼ばれるまで終わらない(本物が claude を止め終わるのを待つのに当たる)。
+  holdPlanUsage(): () => void {
+    const { promise, resolve } = Promise.withResolvers<void>();
+    this.planGate = promise;
+    return () => {
+      this.planGate = undefined;
+      resolve();
+    };
+  }
+
+  // planUsage は呼ばれた指定と signal を記録し、setPlanUsage の値を返す。取り消されていたら signal.reason を投げる。
+  async planUsage(opts: StartOptions, signal?: AbortSignal): Promise<Maybe<usage.Plan>> {
     this.planOpts.push(opts);
+    this.planSignals.push(signal);
     this.watch.notify();
+    if (this.planGate !== undefined) await this.planGate;
+    if (signal?.aborted) throw signal.reason;
     return this.plan;
+  }
+
+  // planProbeSignals は planUsage に渡された signal を順に返す。
+  planProbeSignals(): (AbortSignal | undefined)[] {
+    return [...this.planSignals];
   }
 
   // planProbes は planUsage に渡された指定を順に返す。
