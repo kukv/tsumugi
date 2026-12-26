@@ -310,18 +310,22 @@ export class Manager {
   }
 
   // planUsage はプランの使用率を返す。動いているプロセスに登録順に 1 つずつ問い合わせ、最初に取れた値を返す。
-  // どれからも取れなければ(動いているものが無い・全部が断った)、使用率を取るためだけに claude を一時的に起動して問い合わせる。
+  // 動いているものが 1 つも無ければ、使用率を取るためだけに claude を一時的に起動して問い合わせる。
+  // 動いているものが全部断ったときは起こさない(API キーの契約などで、一時的な claude に聞いても同じ答えになる)。
   // 覚えるのは、覚えている値より新しく取った値だけ(並べて呼んだとき、遅れて返った古い値で上書きしない)。
-  // それでも取れなければ、最後に取れた値を返す。一度も取れていなければ ok が false。
+  // 取れなければ、最後に取れた値を返す。一度も取れていなければ ok が false。
   // 問い合わせは mu の外で待つ(ターンの途中の記録の保存と取り合わないように)。
   async planUsage(signal?: AbortSignal): Promise<Maybe<usage.Plan>> {
+    let asked = false;
     for (const e of [...this.agents.values()]) {
       signal?.throwIfAborted();
       const p = await e.mu.run(async () => e.proc);
       if (p === undefined) continue;
+      asked = true;
       const got = await p.planUsage();
       if (got.ok) return this.rememberPlan(got.value);
     }
+    if (asked) return this.lastPlan;
     signal?.throwIfAborted();
     const got = await this.probePlan();
     if (got.ok) return this.rememberPlan(got.value);
@@ -497,7 +501,9 @@ export class Manager {
   // Serial の決まりの例外として op も mu も取らずに proc を読む。同期で読むだけなので、最後に確定した proc が見える。
   // 起動の途中で proc がまだ入っていないものは止められない(起動はあとで stopAll が止める。アプリはもう終える)。
   killAll(): void {
-    // 走っている一時的な claude は取り消すだけで、止まるのを待たない
+    // closing は立てない。killAll は stopAll の片づけが上限に当たったときにだけ呼ぶので、closing はもう立っている
+    // (一時的な claude も新しくは起こさない)。ここで立てると、止めたあとに起動し直す使い方を断ってしまう。
+    // 走っている一時的な claude は、取り消すと adapter が同期で子孫ごと止める(止まるのは待たない)
     this.probeAbort.abort();
     // kill は投げない決まりだが、1 つが投げても残りを止める
     for (const [key, e] of this.agents) {

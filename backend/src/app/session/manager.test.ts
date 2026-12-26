@@ -898,6 +898,8 @@ describe("TestPlanUsageNoneEver", () => {
 });
 
 // 動いているプロセスが無いときは、使用率を取るためだけに claude を一時的に起動して問い合わせる。
+const newerPlan = () =>
+  new usage.Plan({ fiveHour: { ok: true, value: new usage.Window({ percent: 50 }) }, takenAt: new Date(now.getTime() + 1000) });
 describe("TestPlanUsageProbesWithoutRunningProcess", () => {
   test("動いているプロセスが無ければ、一時的な問い合わせで取れた値を返して覚える", async () => {
     const e = newEnv("");
@@ -917,13 +919,18 @@ describe("TestPlanUsageProbesWithoutRunningProcess", () => {
     expect(e.cli.planProbes()).toEqual([]);
   });
 
-  test("動いているプロセスが断ったら、一時的な問い合わせで取る", async () => {
+  test("動いているプロセスが断ったら、一時的な問い合わせはせず、覚えている値を返す", async () => {
     const e = newEnv("");
     await send(e, "hello");
-    e.cli.setPlanUsage({ ok: true, value: plan });
+    e.cli.last().setPlanUsage({ ok: true, value: plan });
+    await e.m.planUsage();
+    // 断るようになった(API キーの契約など)。一時的な claude で聞いても同じなので起こさない
+    e.cli.last().setPlanUsage({ ok: false });
+    e.cli.setPlanUsage({ ok: true, value: newerPlan() });
     expect(await e.m.planUsage()).toEqual({ ok: true, value: plan });
-    expect(e.cli.planProbes()).toHaveLength(1);
+    expect(e.cli.planProbes()).toEqual([]);
   });
+
 
   test("並べて呼んでも、一時的な問い合わせは 1 回で、結果を分け合う", async () => {
     const e = newEnv("");

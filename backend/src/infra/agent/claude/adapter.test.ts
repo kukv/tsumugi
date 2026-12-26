@@ -414,8 +414,25 @@ describe("TestProbePlanUsage", () => {
     ctrl.abort(new Error("取り消し"));
     expect(await asking).toBe(ctrl.signal.reason);
     // 問い合わせの上限(5 秒)を待たずに戻り、戻ったときには止まっている
-    expect(Date.now() - start).toBeLessThan(4000);
+    // 取り消しですぐ kill するので、止めるのを待つ上限(2 秒)より早く戻る
+    expect(Date.now() - start).toBeLessThan(1000);
     expect(f.last().killed).toBe(true);
+  });
+
+  test("initialize の返事が無いまま終われば、投げずに ok が false", async () => {
+    const f = fakeSpawner({ answerInitialize: false });
+    const spawn = (o: SpawnOptions) => {
+      const p = f.spawn(o);
+      setTimeout(() => p.exit(0), 20);
+      return p;
+    };
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      expect(await new ClaudeAdapter(fakeBin, spawn).planUsage(startOpts())).toEqual({ ok: false });
+      expect(warn).toHaveBeenCalledWith("使用率を取れませんでした", { err: "claude が返事をせずに終わりました" });
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   test("claude を起動できなければ、投げずに ok が false", async () => {

@@ -82,7 +82,7 @@ export class ClaudeAdapter implements Adapter {
   // モデルは呼ばない。返事の前に終わったか、待つ上限を過ぎたら ok が false。呼び出し元の取り消しは signal.reason で投げる。
   async commands(opts: StartOptions, signal?: AbortSignal): Promise<Maybe<command.Command[]>> {
     if (signal?.aborted) throw signal.reason;
-    return this.#probe(opts, async (p) => {
+    return this.#probe(opts, undefined, async (p) => {
       const deadline = withTimeout(signal, probeTimeout);
       const got = await untilAborted(p.commands(), deadline);
       if (signal?.aborted) throw signal.reason;
@@ -101,7 +101,7 @@ export class ClaudeAdapter implements Adapter {
   async planUsage(opts: StartOptions, signal?: AbortSignal): Promise<Maybe<usage.Plan>> {
     if (signal?.aborted) throw signal.reason;
     try {
-      return await this.#probe(opts, async (p): Promise<Maybe<usage.Plan>> => {
+      return await this.#probe(opts, signal, async (p): Promise<Maybe<usage.Plan>> => {
         const deadline = withTimeout(signal, probeTimeout);
         const ready = await untilAborted(p.commands(), deadline);
         if (signal?.aborted) throw signal.reason;
@@ -124,7 +124,8 @@ export class ClaudeAdapter implements Adapter {
 
   // probe は claude を問い合わせのためだけに起動し、ask を流してから止める(止め終わるまで待つ)。
   // フックと MCP サーバーを読まず、セッションも残さない(probeOptions)。起動できなければ投げる。
-  async #probe<T>(opts: StartOptions, ask: (p: ClaudeProcess) => Promise<T>): Promise<T> {
+  // signal を渡したら、取り消されたときにすぐ子孫ごと同期で止める(アプリが止まるのを待たずに終えても残さない)。
+  async #probe<T>(opts: StartOptions, signal: AbortSignal | undefined, ask: (p: ClaudeProcess) => Promise<T>): Promise<T> {
     // エージェントと同じく OS ごとの指定を足す(Windows では Git Bash の場所)
     const o = platformOptions(opts);
     const exe = this.#executable();
@@ -135,9 +136,12 @@ export class ClaudeAdapter implements Adapter {
         // 捨てる
       }
     })();
+    const kill = () => p.kill();
+    signal?.addEventListener("abort", kill, { once: true });
     try {
       return await ask(p);
     } finally {
+      signal?.removeEventListener("abort", kill);
       await p.stop(probeStopTimeout);
     }
   }
@@ -155,6 +159,8 @@ export class ClaudeAdapter implements Adapter {
 
 // untilAborted は got を待つ。先に deadline が切れたら ok を false にして返す。
 function untilAborted<T>(got: Promise<Maybe<T>>, deadline: AbortSignal): Promise<Maybe<T>> {
+  // もう切れていれば abort は届かないので、すぐ返す
+  if (deadline.aborted) return Promise.resolve({ ok: false });
   return new Promise<Maybe<T>>((resolve) => {
     const onAbort = () => resolve({ ok: false });
     deadline.addEventListener("abort", onAbort, { once: true });
