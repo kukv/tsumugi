@@ -101,7 +101,6 @@ test("題名は「<ワークスペース> に新しいタスク」で、欄は�
 
   expect(within(dialog).getAllByRole("textbox")).toHaveLength(2);
   expect(within(dialog).queryByRole("radiogroup")).toBeNull();
-  expect(dialog.textContent).toContain("2 つ以上選ぶと、オーケストレーターがまとめ役になります");
   await pick(user, dialog, warden);
   await user.click(within(dialog).getByRole("button", { name: "作る" }));
 
@@ -112,6 +111,34 @@ test("題名は「<ワークスペース> に新しいタスク」で、欄は�
     repos: [{ repo: warden.path, base: "" }],
     firstMessage: "",
   });
+});
+
+test("リポジトリを選ばなくても、タスク名だけで作れる", async () => {
+  const createTask = vi.fn<CreateTask>(async () => sampleTask);
+  const { user, dialog, onCreated } = await openDialog(createTask);
+
+  await user.click(within(dialog).getByRole("button", { name: "作る" }));
+
+  await waitFor(() => expect(onCreated).toHaveBeenCalledWith(sampleTask));
+  expect(createTask).toHaveBeenCalledWith({
+    workspace: "home-lab",
+    name: "fix-warden-login",
+    repos: [],
+    firstMessage: "",
+  });
+});
+
+test("選んだリポジトリの数で、下の添え書きが変わる", async () => {
+  const { user, dialog } = await openDialog(vi.fn<CreateTask>());
+  const none = "選ばずに作ると、オーケストレーターが要るリポジトリを足しながら進めます";
+  const one = "2 つ以上選ぶと、オーケストレーターがまとめ役になります";
+  const many = "オーケストレーターが、リポジトリごとのエージェントに作業を分けます";
+
+  expect(within(dialog).getByText(none)).toBeTruthy();
+  await pick(user, dialog, warden);
+  expect(within(dialog).getByText(one)).toBeTruthy();
+  await pick(user, dialog, cluster);
+  expect(within(dialog).getByText(many)).toBeTruthy();
 });
 
 test("日本語と空白を含むタスク名を、そのまま渡す", async () => {

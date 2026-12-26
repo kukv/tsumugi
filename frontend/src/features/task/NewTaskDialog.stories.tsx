@@ -56,6 +56,12 @@ export const 読み込み失敗: Story = {
   },
 };
 
+// リポジトリを選ばなくても作れる。オーケストレーターがあとから足す
+export const リポを選ばない: Story = {
+  decorators: [withApi()],
+  play: () => fill([]),
+};
+
 // リポジトリ 1 つはソロのタスク
 export const リポが1つ: Story = {
   decorators: [withApi()],
