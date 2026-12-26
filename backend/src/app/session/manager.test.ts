@@ -388,6 +388,19 @@ describe("TestSendDoesNotStartWhenPrepareFails", () => {
   });
 });
 
+describe("TestSendDoesNotStartWhenSpecFails", () => {
+  test("SendDoesNotStartWhenSpecFails", async () => {
+    const e = newEnv("");
+    const boom = new Error("ワークスペースを引けません");
+    e.failSpec(boom);
+
+    await expect(e.m.send(e.id, "hello")).rejects.toBe(boom);
+    expect(e.cli.starts().length).toBe(0);
+    expect(agent.isStopped(e.m.status(e.id))).toBe(true);
+    expect(describeEvents(e.rec.events())).toContain("status:stopped");
+  });
+});
+
 describe("TestStartUsesPreparedOptions", () => {
   test("StartUsesPreparedOptions", async () => {
     const e = newEnv("");

@@ -149,15 +149,22 @@ export async function compose(host: Host, sys: System): Promise<Composed> {
     publisher: new Publishers([publisher, watcher]),
     commands: store.commands(),
     contexts: store.contexts(),
-    spec: (t, a) =>
-      spec(t, a, {
-        pluginDir,
-        handlers: () => {
-          if (orchestration === undefined) throw new Error("オーケストレーションをまだ組み立てていません");
-          return orchestration;
+    spec: (t, a, signal) =>
+      spec(
+        t,
+        a,
+        {
+          pluginDir,
+          handlers: () => {
+            if (orchestration === undefined) throw new Error("オーケストレーションをまだ組み立てていません");
+            return orchestration;
+          },
+          tasks: store.tasks(),
+          workspaces: store.workspaces(),
+          policies: { read: (dir, s) => dirs.readPolicy(dir, s) },
         },
-        tasks: store.tasks(),
-      }),
+        signal,
+      ),
     now: () => new Date(),
     // 使用率を取るためだけの claude も、一覧を取るときと同じ指定で起動する
     probe: probeOptions(support, pluginDir),

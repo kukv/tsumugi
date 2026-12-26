@@ -26,7 +26,8 @@ const errRetired = "閉じているタスクです";
 const errClosing = "アプリを終えています";
 
 // SpecFunc はエージェントを起動するときの指定を組む。resume は Manager が入れる。
-export type SpecFunc = (t: task.Task, a: agent.Agent) => StartOptions;
+// 投げたら起動せず、prepare の失敗と同じく stopped に戻して投げ直す。
+export type SpecFunc = (t: task.Task, a: agent.Agent, signal?: AbortSignal) => Promise<StartOptions>;
 
 export type Deps = {
   readonly cli: Adapter;
@@ -250,7 +251,7 @@ export class Manager {
     // 起動は mu を外して待つ(op は持ったまま)
     let started: { ok: true; p: Process } | { ok: false; err: unknown };
     try {
-      const opts = await this.deps.cli.prepare(this.spec(t, a), signal);
+      const opts = await this.deps.cli.prepare(await this.spec(t, a, signal), signal);
       started = { ok: true, p: await this.deps.cli.start(opts, signal) };
     } catch (err) {
       started = { ok: false, err };
@@ -403,8 +404,8 @@ export class Manager {
   }
 
   // spec は起動の指定を組み、セッション ID があれば resume に入れる。
-  private spec(t: task.Task, a: agent.Agent): StartOptions {
-    const opts = this.deps.spec(t, a);
+  private async spec(t: task.Task, a: agent.Agent, signal?: AbortSignal): Promise<StartOptions> {
+    const opts = await this.deps.spec(t, a, signal);
     const s = a.session();
     return { ...opts, resume: s.ok ? s.value : agent.zeroSessionID };
   }

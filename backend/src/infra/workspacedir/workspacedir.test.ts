@@ -359,6 +359,35 @@ describe("TestEnsureDir", () => {
   });
 });
 
+describe("TestReadPolicy", () => {
+  test("ReadPolicy", async () => {
+    const base = abs(tempDir());
+    const d = new Dirs();
+
+    // 無ければ無いと返す
+    expect(await d.readPolicy(base)).toEqual({ ok: false });
+
+    // あれば中身を UTF-8 で返す
+    writeFileSync(path.join(base.toString(), "tsumugi.md"), "## シニア\n日本語\n", { mode: 0o600 });
+    expect(await d.readPolicy(base)).toEqual({ ok: true, value: "## シニア\n日本語\n" });
+  });
+
+  test("フォルダなら投げる", async () => {
+    const base = abs(tempDir());
+    mkdir(path.join(base.toString(), "tsumugi.md"));
+    const e = await rejection(new Dirs().readPolicy(base));
+    expect(e).toBeInstanceOf(Error);
+    expect((e as Error).message).toStartWith(`read ${path.join(base.toString(), "tsumugi.md")}: `);
+  });
+
+  test("取り消されていたら reason を投げる", async () => {
+    const ac = new AbortController();
+    const reason = new Error("取り消し");
+    ac.abort(reason);
+    expect(await rejection(new Dirs().readPolicy(abs(tempDir()), ac.signal))).toBe(reason);
+  });
+});
+
 // Windows の Bun の rm と removeIfOnlyLinks が、リンクの中へ入って行き先を消さないことを確かめる。
 describe("Review Focus", () => {
   // newLinkedWorkspace は、中身のあるディレクトリを指すディレクトリのリンクを置いたワークスペースを作る。

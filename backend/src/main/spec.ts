@@ -4,12 +4,17 @@
 // - 許可リストに ws の道具の名前を入れない。tools を渡されたアダプターが mcp__tsumugi__* を足す。
 // - エージェントには guard(担当の worktree とタスクのディレクトリ)を渡す。
 // - リードには許可のモードと許可・拒否の一覧を渡さず、guard(リードの worktree とシニアの worktree を、道具が呼ばれるたびに引く)で縛る。
+// - 起動のたびに、ワークスペースの承認の設定と方針ファイルを読み、指示と道具とガードに反映する。
+import { errorText } from "../app/internal/errors";
 import { type WsHandlers, wsTools } from "../app/orchestration/tools";
 import type { StartOptions } from "../app/session/cli";
 import * as agent from "../domain/agent/agent";
 import type * as fspath from "../domain/fspath/fspath";
-import type { LeadGuard } from "../domain/guard/guard";
+import type { AgentGuard, LeadGuard } from "../domain/guard/guard";
+import type { Maybe } from "../domain/maybe";
 import type * as task from "../domain/task/task";
+import * as policy from "../domain/workspace/policy";
+import type * as workspace from "../domain/workspace/workspace";
 
 // SpecDeps は spec が使うもの。
 export type SpecDeps = {
@@ -17,18 +22,24 @@ export type SpecDeps = {
   readonly pluginDir: fspath.Abs;
   // ws の道具のユースケース。Manager → spec → orchestration → Manager の循環を起動のときに遅れて結ぶため、関数で受け、spec を呼ぶたびに引く。
   readonly handlers: () => WsHandlers;
-  // 今のタスクの引き方。リードのガードが、道具が呼ばれるたびに引く。見つからなければ NotFoundError を投げる。
+  // 今のタスクの引き方。ガードが、道具が呼ばれるたびに引く。見つからなければ NotFoundError を投げる。
   readonly tasks: { find(id: task.ID, signal?: AbortSignal): Promise<task.Task> };
+  // タスクのワークスペースの引き方。承認の設定と方針のディレクトリを、起動のたびに読む。
+  readonly workspaces: { find(name: workspace.Name, signal?: AbortSignal): Promise<workspace.Workspace> };
+  // 方針ファイルの読み方。無ければ { ok: false }。
+  readonly policies: { read(dir: fspath.Abs, signal?: AbortSignal): Promise<Maybe<string>> };
 };
 
 // spec はシニアかリードを起動するときの指定を組む。resume は session の Manager が入れる。
-export function spec(t: task.Task, a: agent.Agent, d: SpecDeps): StartOptions {
-  // 承認が要るかはまだ引かず、ws_spec と ws_approve は渡さない
-  const tools = wsTools(a.role, a.id, d.handlers(), false);
+// 承認の設定と方針は起動のたびに読むので、動いているセッションには次の再開まで効かない。
+export async function spec(t: task.Task, a: agent.Agent, d: SpecDeps, signal?: AbortSignal): Promise<StartOptions> {
+  const w = await d.workspaces.find(t.workspace, signal);
+  const tail = withPolicy(await readPolicy(w.dir, a.role, d, signal));
+  const tools = wsTools(a.role, a.id, d.handlers(), w.specReview);
   if (agent.isOrchestrator(a.role)) {
     return {
       cwd: t.dir,
-      systemPrompt: leadPrompt(t),
+      systemPrompt: leadPrompt(t) + tail,
       model: "",
       resume: agent.zeroSessionID,
       pluginDir: d.pluginDir,
@@ -42,7 +53,7 @@ export function spec(t: task.Task, a: agent.Agent, d: SpecDeps): StartOptions {
   }
   return {
     cwd: a.worktree,
-    systemPrompt: rolePrompt(t, a),
+    systemPrompt: rolePrompt(t, a, w.specReview) + tail,
     model: "",
     resume: agent.zeroSessionID,
     pluginDir: d.pluginDir,
@@ -50,10 +61,36 @@ export function spec(t: task.Task, a: agent.Agent, d: SpecDeps): StartOptions {
     permissionMode: "",
     allowedTools: [],
     disallowedTools: [],
-    // 承認の状態はまだ引かず、常に承認済みとする
-    guard: { ok: true, value: { kind: "agent", worktree: a.worktree, taskDir: t.dir, approved: async () => true } },
+    guard: { ok: true, value: agentGuard(t, a, d, w.specReview) },
     tools,
   };
+}
+
+// readPolicy は役割の方針の本文を返す。読めなければ(取り消しは除く)ログに残し、雛形の節にする(方針のために起動を止めない)。
+async function readPolicy(dir: fspath.Abs, role: agent.Role, d: SpecDeps, signal?: AbortSignal): Promise<string> {
+  let file: Maybe<string>;
+  try {
+    file = await d.policies.read(dir, signal);
+  } catch (err) {
+    if (signal?.aborted) throw signal.reason;
+    console.warn("方針ファイルを読めません", { dir: dir.toString(), err: errorText(err) });
+    file = { ok: false };
+  }
+  return policy.section(file, role);
+}
+
+// withPolicy は役割の指示の後ろに足す方針の節。本文が空なら何も足さない。
+function withPolicy(body: string): string {
+  return body === "" ? "" : `\n\n## ワークスペースの方針\n${body}`;
+}
+
+// agentGuard はシニアのガードの範囲を組む。承認を求めるワークスペースでは、道具が呼ばれるたびにタスクを引き直して
+// 自分の承認の状態を見る(ガードは道具のたびに引くので、fs や git には触れない)。タスクから消えていれば NotFoundError を投げ、ガードが拒否する。
+function agentGuard(t: task.Task, a: agent.Agent, d: SpecDeps, review: boolean): AgentGuard {
+  const approved = review
+    ? async (signal?: AbortSignal) => agent.isApproved((await d.tasks.find(t.id, signal)).agent(a.id).approval)
+    : async () => true;
+  return { kind: "agent", worktree: a.worktree, taskDir: t.dir, approved };
 }
 
 // leadGuard はリードのガードの範囲を組む。シニアを作るたびに変わるので、起動した時点のタスクを覚えず、呼ばれるたびに引き直す。
@@ -69,13 +106,17 @@ function leadGuard(t: task.Task, d: SpecDeps): LeadGuard {
 }
 
 // rolePrompt はシニアの役割の指示。タスクには必ずリードがいる前提で、報告の宛先を lead にする。
-function rolePrompt(t: task.Task, a: agent.Agent): string {
+// 承認を求めるワークスペース(review)で承認待ちなら、実装の前に spec を送るよう足す。
+function rolePrompt(t: task.Task, a: agent.Agent, review: boolean): string {
   let p = `あなたはタスク『${t.name.toString()}』のエージェント ${a.name.toString()} です。担当は worktree \`${a.worktree.toString()}\` とブランチ \`${a.branch.toString()}\` だけです。`;
   if (a.branch.isZero()) {
     p = `あなたはタスク『${t.name.toString()}』のエージェント ${a.name.toString()} です。担当は worktree \`${a.worktree.toString()}\` だけです。ブランチはまだありません。コードを変える前に、内容に合う名前を付けて \`ws_branch\` を呼んでください。`;
   }
   p += "作業を始める前に `tsumugi:agent-rules` スキルを使ってください。";
   p += "指示はリードから届きます。報告と質問は `ws_msg`（宛先 `lead`）で送ってください。";
+  if (review && !agent.isApproved(a.approval)) {
+    p += "実装に入る前に spec を `ws_spec` でリードに送り、承認を待ってください。";
+  }
   return p;
 }
 
