@@ -1,0 +1,401 @@
+// PreToolUse フックで、リードの道具の呼び出しを拒否するかを判定する。
+import type { Decision, Request } from "./guard";
+import {
+  allow,
+  bashRunsGit,
+  commandStart,
+  commits,
+  dirPrefix,
+  editTarget,
+  fields,
+  gitCommand,
+  gitValueOptions,
+  pathTerminators,
+  reasonBranch,
+  reasonPowerShell,
+  replaceSeparators,
+  switchesBranch,
+  usesWorktree,
+} from "./parts";
+import {
+  canon,
+  foldCommand,
+  foldKey,
+  isAbs,
+  isGit,
+  isRelative,
+  isWindows,
+  key,
+  type PathStyle,
+  spellings,
+  styleOf,
+} from "./pathstyle";
+
+// リードが触れてよい範囲。パスはどれも絶対パスの文字列。
+// own はリードの worktree(どのシニアにも渡していないチェックアウト)で、detached はその worktree にまだブランチが無いか。
+// seniors はシニアの worktree。
+export type LeadScope = {
+  readonly taskDir: string;
+  readonly own: readonly { readonly dir: string; readonly detached: boolean }[];
+  readonly seniors: readonly string[];
+};
+
+const reasonLeadOutside = "tsumugi: リードの worktree の外のファイルは編集できません。";
+const reasonSeniorReadOnly = "tsumugi: シニアの worktree は読むだけにしてください。";
+
+function reasonLeadNoBranch(name: string): string {
+  return (
+    "tsumugi: worktree（" +
+    name +
+    "）にまだブランチがありません。変更の内容に合う名前と worktree の名前（" +
+    name +
+    "）を ws_branch に渡してブランチを切り、やり直してください。"
+  );
+}
+
+// リードの worktree の外のファイル編集と、ブランチの切り替えと、シニアの worktree に書くコマンドを拒否する。
+// ブランチがまだ無いリードの worktree では、編集とコミットも拒否し、ws_branch に worktree の名前を渡すよう伝える。
+// r.detached は見ない(worktree ごとの detached を s.own が持つ)。
+// パスの書き方は styleOf(s.taskDir) で決める。resolve の約束は decide と同じ。
+export function decideLead(r: Request, s: LeadScope, resolve: (p: string) => string): Decision {
+  const style = styleOf(s.taskDir);
+  switch (r.tool) {
+    case "Edit":
+    case "Write":
+    case "MultiEdit":
+    case "NotebookEdit":
+      return decideLeadEdit(r, s, style, resolve);
+    case "PowerShell":
+      return { deny: true, reason: reasonPowerShell };
+    case "Bash":
+      return decideLeadBash(r, s, style);
+  }
+  return allow;
+}
+
+function decideLeadEdit(r: Request, s: LeadScope, style: PathStyle, resolve: (p: string) => string): Decision {
+  const outside: Decision = { deny: true, reason: reasonLeadOutside };
+  const resolved = editTarget(r, style, resolve, outside);
+  if (typeof resolved !== "string") {
+    return resolved;
+  }
+  for (const o of s.own) {
+    const realRoot = resolve(canon(style, o.dir));
+    if (realRoot === "") {
+      continue;
+    }
+    if (within(resolved, key(style, realRoot))) {
+      if (o.detached) {
+        return { deny: true, reason: reasonLeadNoBranch(lastElement(style, o.dir)) };
+      }
+      return allow;
+    }
+  }
+  return outside;
+}
+
+// a が b そのものか、b の下かを返す(どちらも key の形)。
+function within(a: string, b: string): boolean {
+  return a !== "" && b !== "" && (a === b || a.startsWith(dirPrefix(b)));
+}
+
+// パスの最後の要素を返す。Windows では \ も区切りとみなす。
+function lastElement(style: PathStyle, p: string): string {
+  const seps = isWindows(style) ? "/\\" : "/";
+  let end = p.length;
+  while (end > 0 && seps.includes(p.charAt(end - 1))) {
+    end--;
+  }
+  let start = end;
+  while (start > 0 && !seps.includes(p.charAt(start - 1))) {
+    start--;
+  }
+  return p.slice(start, end);
+}
+
+type Worktree = { readonly key: string; readonly name: string };
+type OwnWorktree = Worktree & { readonly detached: boolean };
+
+// Bash のコマンドを、シェルの完全な構文解析をせずに文字列で見る(最善努力)。迷ったら拒否する側に倒す。
+// 区切った各部分のうち、シニアの worktree を指す部分は、読むだけのコマンドでなければ拒否する。
+// 指さない部分は、git worktree とブランチの切り替えと、ブランチの無いリードの worktree でのコミットだけを止める。
+// cd は後ろの部分の基準のディレクトリを変える(サブシェルの中の cd も後ろへ持ち越す。拒否する側に倒れる)。
+function decideLeadBash(r: Request, s: LeadScope, style: PathStyle): Decision {
+  if (bashRunsGit(r.command, style, usesWorktree) || bashRunsGit(r.command, style, switchesBranch)) {
+    return { deny: true, reason: reasonBranch };
+  }
+  const fold = (p: string) => foldKey(style, p);
+  const name = (p: string) => lastElement(style, fold(p));
+  const seniors: Worktree[] = s.seniors.map((d) => ({ key: fold(d), name: name(d) }));
+  const own: OwnWorktree[] = s.own.map((o) => ({
+    key: fold(o.dir),
+    name: lastElement(style, o.dir),
+    detached: o.detached,
+  }));
+  const taskKey = fold(s.taskDir);
+  let dir = resolveWord(style, r.cwd, taskKey);
+  if (dir === "") {
+    dir = taskKey;
+  }
+  // 語の並びは元のコマンドで見る(foldCommand は Windows で -C を -c にしてしまう)。パスは片ごとにそろえる
+  for (const seg of replaceSeparators(r.command).split("\n")) {
+    const words = fields(seg);
+    const at = gitDir(words, style, dir);
+    const folded = foldCommand(style, seg);
+    if (pointsAtSenior(folded, words, style, dir, at, seniors) && (seg.includes(">") || !readsOnly(words, style))) {
+      return { deny: true, reason: reasonSeniorReadOnly };
+    }
+    const [sub, args] = gitCommand(words, style);
+    if (commits(sub, args)) {
+      for (const o of own) {
+        if (o.detached && within(at, o.key)) {
+          return { deny: true, reason: reasonLeadNoBranch(o.name) };
+        }
+      }
+    }
+    dir = cdTarget(words, style, dir, taskKey);
+  }
+  return allow;
+}
+
+// 語を base からのパスとして key の形(foldKey)にする。~ で始まるものと分からない書き方は "" を返す。
+function resolveWord(style: PathStyle, w: string, base: string): string {
+  if (w === "" || w.startsWith("~")) {
+    return "";
+  }
+  if (isAbs(style, w)) {
+    return foldKey(style, w);
+  }
+  if (!isRelative(style, w)) {
+    return "";
+  }
+  return foldKey(style, base + "/" + w);
+}
+
+// 引用符を除く。
+function unquote(w: string): string {
+  return w.replaceAll("'", "").replaceAll('"', "");
+}
+
+// cd(pushd)の部分なら、移った先を返す。行き先が分からなければ taskKey にする。cd でなければ dir のまま。
+function cdTarget(words: readonly string[], style: PathStyle, dir: string, taskKey: string): string {
+  const i = commandStart(words);
+  const cmd = words[i] ?? "";
+  if (cmd !== "cd" && cmd !== "pushd") {
+    return dir;
+  }
+  const rest = words.slice(i + 1);
+  while (rest.length > 0 && (rest[0] ?? "").startsWith("-") && rest[0] !== "-") {
+    rest.shift();
+  }
+  const to = resolveWord(style, unquote(rest.join(" ")), dir);
+  return to === "" ? taskKey : to;
+}
+
+// git の部分なら、-C を順にたどった先のディレクトリを返す。git でなければ dir のまま。
+function gitDir(words: readonly string[], style: PathStyle, dir: string): string {
+  let i = commandStart(words);
+  if (!isGit(style, words[i] ?? "")) {
+    return dir;
+  }
+  let at = dir;
+  for (i++; i < words.length && (words[i] ?? "").startsWith("-"); i++) {
+    const w = words[i] ?? "";
+    if (gitValueOptions.has(w)) {
+      i++;
+      if (w === "-C") {
+        at = resolveWord(style, unquote(words[i] ?? ""), at);
+      }
+    }
+  }
+  return at;
+}
+
+// 語を、パスとみなせる片に分ける。: は Windows のドライブ文字(C:)のときは区切らない。
+function tokens(word: string, style: PathStyle): string[] {
+  const out: string[] = [];
+  let cur = "";
+  for (const ch of word) {
+    const drive = ch === ":" && isWindows(style) && cur.length === 1;
+    if (pathTerminators.includes(ch) && !drive) {
+      if (cur !== "") {
+        out.push(cur);
+      }
+      cur = "";
+    } else {
+      cur += ch;
+    }
+  }
+  if (cur !== "") {
+    out.push(cur);
+  }
+  return out;
+}
+
+// 部分がシニアの worktree を指すかを返す。指すのは次のどれか。
+// - 基準のディレクトリ(cd のあと)か git の -C の先がシニアの worktree の中
+// - シニアの worktree の絶対パスが、foldCommand した部分 folded に字面で現れる(空白を含むパスのため)
+// - <名前> か <名前>/ で始まる語(cwd に関わらない)
+// - 語がシニアの worktree の中か、シニアの worktree を含むディレクトリ(* などの glob は手前のディレクトリで見る)
+// git の副コマンドのあとの語は -C の先から、それ以外の語は基準のディレクトリから解く。
+function pointsAtSenior(
+  folded: string,
+  words: readonly string[],
+  style: PathStyle,
+  dir: string,
+  at: string,
+  seniors: readonly Worktree[],
+): boolean {
+  for (const sr of seniors) {
+    if (within(dir, sr.key) || within(at, sr.key)) {
+      return true;
+    }
+    for (const prefix of spellings(style, sr.key)) {
+      for (let i = folded.indexOf(prefix); i >= 0; i = folded.indexOf(prefix, i + 1)) {
+        const next = folded.charAt(i + prefix.length);
+        if (next === "" || next === "/" || pathTerminators.includes(next)) {
+          return true;
+        }
+      }
+    }
+  }
+  const [sub] = gitCommand(words, style);
+  let afterSub = false;
+  for (const w of words.slice(commandStart(words))) {
+    for (const raw of tokens(w, style)) {
+      let t = foldCommand(style, raw);
+      if (t.startsWith("./")) {
+        t = t.slice(2);
+      }
+      for (const sr of seniors) {
+        if (t === sr.name || t.startsWith(sr.name + "/")) {
+          return true;
+        }
+      }
+      const glob = indexGlob(t);
+      if (glob >= 0) {
+        const slash = t.lastIndexOf("/", glob);
+        t = slash < 0 ? "." : t.slice(0, slash + 1);
+      }
+      const p = resolveWord(style, t, afterSub ? at : dir);
+      for (const sr of seniors) {
+        if (within(p, sr.key) || within(sr.key, p)) {
+          return true;
+        }
+      }
+    }
+    if (sub !== "" && w === sub) {
+      afterSub = true;
+    }
+  }
+  return false;
+}
+
+function indexGlob(t: string): number {
+  for (let i = 0; i < t.length; i++) {
+    if ("*?[".includes(t.charAt(i))) {
+      return i;
+    }
+  }
+  return -1;
+}
+
+// 読むだけのコマンド。
+const readCommands: ReadonlySet<string> = new Set([
+  "cat",
+  "head",
+  "tail",
+  "less",
+  "ls",
+  "wc",
+  "grep",
+  "rg",
+  "diff",
+  "stat",
+  "file",
+  "find",
+  "cd",
+  "pushd",
+]);
+
+// 読むだけの git の副コマンド。
+const gitReadCommands: ReadonlySet<string> = new Set([
+  "status",
+  "diff",
+  "log",
+  "show",
+  "blame",
+  "ls-files",
+  "rev-parse",
+  "grep",
+]);
+
+// find のうち、ファイルを消すか書くか、コマンドを動かすもの。
+const findWrites: ReadonlySet<string> = new Set([
+  "-delete",
+  "-exec",
+  "-execdir",
+  "-ok",
+  "-okdir",
+  "-fprint",
+  "-fprint0",
+  "-fprintf",
+  "-fls",
+]);
+
+// 部分の先頭のコマンドが読むだけかを返す。
+function readsOnly(words: readonly string[], style: PathStyle): boolean {
+  const i = commandStart(words);
+  if (i >= words.length) {
+    return true;
+  }
+  const w = words[i] ?? "";
+  if (isGit(style, w)) {
+    return gitReadsOnly(words.slice(i + 1));
+  }
+  const args = words.slice(i + 1);
+  const name = commandName(style, w);
+  switch (name) {
+    case "find":
+      return !args.some((a) => findWrites.has(a));
+    case "rg":
+      // --pre はファイルごとにコマンドを動かす
+      return !args.some((a) => a.startsWith("--pre"));
+  }
+  return readCommands.has(name);
+}
+
+// git の大域オプションのあとの語の列で、読むだけの呼び出しかを返す。
+function gitReadsOnly(words: readonly string[]): boolean {
+  let i = 0;
+  for (; i < words.length && (words[i] ?? "").startsWith("-"); i++) {
+    const w = words[i] ?? "";
+    // 設定でコマンドを動かせる(core.fsmonitor など)
+    if (w === "-c" || w.startsWith("--config-env")) {
+      return false;
+    }
+    if (gitValueOptions.has(w)) {
+      i++;
+    }
+  }
+  const sub = words[i] ?? "";
+  const args = words.slice(i + 1);
+  if (!gitReadCommands.has(sub)) {
+    return false;
+  }
+  // diff・log・show の --output はファイルに書く
+  if (args.some((a) => a.startsWith("--output"))) {
+    return false;
+  }
+  // grep の -O はコマンドを動かす
+  return !(sub === "grep" && args.some((a) => a.startsWith("-O") || a.startsWith("--open-files-in-pager")));
+}
+
+// コマンドの語の最後の要素。Windows では小文字にそろえ、.exe を除く。
+function commandName(style: PathStyle, w: string): string {
+  const base = lastElement(style, foldCommand(style, w));
+  if (isWindows(style) && base.endsWith(".exe")) {
+    return base.slice(0, -4);
+  }
+  return base;
+}
