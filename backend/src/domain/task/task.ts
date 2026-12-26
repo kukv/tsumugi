@@ -223,6 +223,17 @@ export class Task {
   // 名前のシニアの spec を承認済みにしたコピーを返す。承認済みならそのまま返す。
   // リードの名前(前の名前を含む)は ConflictError、居なければ NotFoundError。
   approve(name: agent.Name): Task {
+    const a = this.senior(name);
+    return this.replaceAgent(a.with({ approval: agent.approvalApproved }));
+  }
+
+  // 名前のシニアの spec がまだ承認待ちかを返す。名前の扱いは approve と同じ。
+  awaitingApproval(name: agent.Name): boolean {
+    return !agent.isApproved(this.senior(name).approval);
+  }
+
+  // 名前のシニアを返す。リードの名前(前の名前を含む)は ConflictError、居なければ NotFoundError。
+  private senior(name: agent.Name): agent.Agent {
     if (agent.isLeadName(name)) {
       throw new ConflictError("リードの spec は承認しません");
     }
@@ -230,7 +241,7 @@ export class Task {
     if (a === undefined) {
       throw new NotFoundError(`エージェント ${name.toString()} はいません`);
     }
-    return this.replaceAgent(a.with({ approval: agent.approvalApproved }));
+    return a;
   }
 
   // エージェントの worktree を agents の順に、続けてどのエージェントも使っていないチェックアウトを返す。
@@ -330,6 +341,9 @@ export class Task {
   // route.ts
   requireOrchestrator(caller: agent.ID): void {
     routeImpl.requireOrchestrator(this, caller);
+  }
+  requireSenior(caller: agent.ID): void {
+    routeImpl.requireSenior(this, caller);
   }
   recipient(from: agent.ID, to: agent.Name): agent.Agent {
     return routeImpl.recipient(this, from, to);

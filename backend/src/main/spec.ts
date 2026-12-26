@@ -23,7 +23,8 @@ export type SpecDeps = {
 
 // spec はシニアかリードを起動するときの指定を組む。resume は session の Manager が入れる。
 export function spec(t: task.Task, a: agent.Agent, d: SpecDeps): StartOptions {
-  const tools = wsTools(a.role, a.id, d.handlers());
+  // 承認が要るかはまだ引かず、ws_spec と ws_approve は渡さない
+  const tools = wsTools(a.role, a.id, d.handlers(), false);
   if (agent.isOrchestrator(a.role)) {
     return {
       cwd: t.dir,

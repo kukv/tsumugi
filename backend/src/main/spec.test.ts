@@ -24,6 +24,8 @@ function handlers(callers: string[]): WsHandlers {
     spawn: unused,
     add: unused,
     branch: unused,
+    submitSpec: unused,
+    approve: unused,
   };
 }
 

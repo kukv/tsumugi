@@ -70,13 +70,15 @@ const noHandlers: WsHandlers = {
   add: async () => {
     throw new Error("呼ばない");
   },
+  submitSpec: async () => {},
+  approve: async () => true,
 };
 
 describe("mcpServer", () => {
   test("サーバーの名前は tsumugi で、道具の名前は timeline の toolWs* と並ぶ", async () => {
     const server = mcpServer([
-      ...wsTools(agent.roleAgent, agent.newID(), noHandlers),
-      ...wsTools(agent.roleOrchestrator, agent.newID(), noHandlers).filter((t) => t.name === "ws_spawn"),
+      ...wsTools(agent.roleAgent, agent.newID(), noHandlers, false),
+      ...wsTools(agent.roleOrchestrator, agent.newID(), noHandlers, false).filter((t) => t.name === "ws_spawn"),
     ]);
     expect(server.type).toBe("sdk");
     expect(server.name).toBe("tsumugi");
@@ -108,8 +110,8 @@ describe("mcpServer", () => {
   test("ws_* の入力の形", async () => {
     const tools = await listTools(
       mcpServer([
-        ...wsTools(agent.roleAgent, agent.newID(), noHandlers),
-        ...wsTools(agent.roleOrchestrator, agent.newID(), noHandlers).filter((t) => t.name === "ws_spawn"),
+        ...wsTools(agent.roleAgent, agent.newID(), noHandlers, false),
+        ...wsTools(agent.roleOrchestrator, agent.newID(), noHandlers, false).filter((t) => t.name === "ws_spawn"),
       ]),
     );
     const byName = new Map(tools.map((t) => [t.name, t.inputSchema]));
@@ -179,8 +181,8 @@ describe("mcpServer", () => {
         return name;
       },
     };
-    const s1 = await connect(mcpServer(wsTools(agent.roleAgent, c1, h)));
-    const s2 = await connect(mcpServer(wsTools(agent.roleAgent, c2, h)));
+    const s1 = await connect(mcpServer(wsTools(agent.roleAgent, c1, h, false)));
+    const s2 = await connect(mcpServer(wsTools(agent.roleAgent, c2, h, false)));
     await s2("tools/call", { name: "ws_branch", arguments: { name: "x" } });
     const res = await s1("tools/call", { name: "ws_branch", arguments: { name: "y" } });
     expect(res.result).toEqual({

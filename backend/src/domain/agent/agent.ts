@@ -198,6 +198,11 @@ export function isApproved(a: Approval): boolean {
   return a === approvalApproved;
 }
 
+// initialApproval はシニアを作るときの承認の状態。ワークスペースが承認を求める(review)なら承認待ちで作る。
+export function initialApproval(review: boolean): Approval {
+  return review ? approvalPending : approvalApproved;
+}
+
 // Agent の組み立てに使う値。approval を省けば承認済み。
 
 export type AgentInit = {

@@ -3,6 +3,7 @@ import * as agent from "../../domain/agent/agent";
 import * as branch from "../../domain/branch/branch";
 import { ConflictError, ValidationError } from "../../domain/errors";
 import * as task from "../../domain/task/task";
+import * as workspace from "../../domain/workspace/workspace";
 import type { Event } from "../events";
 import {
   abs,
@@ -11,6 +12,7 @@ import {
   choices,
   createdTask,
   type Env,
+  first,
   fixLogin,
   messageOf,
   newEnv,
@@ -21,6 +23,8 @@ import {
   taskBranch,
   yieldToOthers,
 } from "./helpers.test";
+import { Service } from "./service";
+import * as tasktest from "./tasktest/fake";
 
 describe("TestSpawnFindsCheckoutByAbsolutePath", () => {
   test("SpawnFindsCheckoutByAbsolutePath", async () => {
@@ -369,4 +373,24 @@ describe("TestSpawnSkipsTouchedCheckout", () => {
       expect(a.name.toString()).toBe(tc.reused ? "aurora" : "aurora-2");
     });
   }
+});
+
+describe("TestSpawnApprovalFollowsWorkspace", () => {
+  test("ワークスペースが承認を求めるなら、作ったシニアは承認待ち", async () => {
+    const e = newEnv();
+    const tk = await orchestratedTask(e);
+    const a = await spawn(e, tk.id, "aurora");
+    expect(a.approval).toBe(agent.approvalPending);
+    expect(first((await e.tasks.find(tk.id)).agents).approval).toBe(agent.approvalPending);
+  });
+
+  test("求めないなら、作ったシニアは承認済み", async () => {
+    const e = newEnv();
+    const ws = workspace.open(e.in.workspace, abs("/ws/alpha"), [], false);
+    e.svc = new Service({ ...e.deps, workspaces: new tasktest.Workspaces([ws]) });
+    const tk = await orchestratedTask(e);
+    const a = await spawn(e, tk.id, "aurora");
+    expect(a.approval).toBe(agent.approvalApproved);
+    expect(first((await e.tasks.find(tk.id)).agents).approval).toBe(agent.approvalApproved);
+  });
 });

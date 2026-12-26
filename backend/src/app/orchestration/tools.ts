@@ -1,4 +1,4 @@
-// エージェントに渡す道具 ws_msg・ws_ls・ws_spawn・ws_add・ws_branch。
+// エージェントに渡す道具 ws_msg・ws_ls・ws_spawn・ws_add・ws_branch・ws_spec・ws_approve。
 // 道具はアプリの中の関数で、呼び出し元は閉包に持つ。
 // 名前・説明・入力の形と、返す文と失敗の扱いは、前の版から引き継いだもの(tools.test.ts が文のまま確かめる)。
 import * as agent from "../../domain/agent/agent";
@@ -43,9 +43,13 @@ export interface WsHandlers {
   // branch はブランチを切り、切ったブランチの名前を返す。
   // エージェントは worktree を渡さず({ ok: false })、自分の worktree に切る。リードは必ず切る worktree の名前を渡す。
   branch(caller: agent.ID, name: branch.Name, worktree: Maybe<agent.Name>, signal?: AbortSignal): Promise<branch.Name>;
+  // submitSpec はシニア caller の spec をリードに届ける。溜めただけなら QueuedError(か、それを cause に持つエラー)を投げる。
+  submitSpec(caller: agent.ID, text: string, signal?: AbortSignal): Promise<void>;
+  // approve はリード caller の依頼で名前のシニアの spec を承認する。通したら true、もう承認済みなら false。
+  approve(caller: agent.ID, name: agent.Name, signal?: AbortSignal): Promise<boolean>;
 }
 
-// queuedNote は、ws_msg が溜まっただけ(QueuedError)のときに返す文。受け付けたので送り直させない。
+// queuedNote は、ws_msg と ws_spec が溜まっただけ(QueuedError)のときに返す文。受け付けたので送り直させない。
 const queuedNote =
   "受け付けました。相手を起動できなかったので溜めてあり、次に起動したときに届きます。送り直さないでください。";
 
@@ -96,8 +100,9 @@ function guarded(
 
 // wsTools は役割 role のセッションに渡す道具を返す。ws_spawn と ws_add はリードだけに出す。
 // ws_branch は両方に出すが、リードのものは切る worktree の名前も受ける。
+// review(ワークスペースが spec の承認を求める)なら、シニアに ws_spec、リードに ws_approve を足す。
 // 道具の処理には、閉包に持った caller(このセッションを起動したエージェント)を渡す。CLI から届く値で呼び出し元を決めない。
-export function wsTools(role: agent.Role, caller: agent.ID, h: WsHandlers): ToolSpec[] {
+export function wsTools(role: agent.Role, caller: agent.ID, h: WsHandlers, review: boolean): ToolSpec[] {
   const tools: ToolSpec[] = [
     {
       name: "ws_msg",
@@ -198,6 +203,20 @@ export function wsTools(role: agent.Role, caller: agent.ID, h: WsHandlers): Tool
       }),
     });
   }
+  if (review && agent.isOrchestrator(role)) {
+    tools.push({
+      name: "ws_approve",
+      description: "シニアの spec を承認し、実装に入らせる。要件に関わる点があれば、通す前に利用者に確かめる",
+      input: {
+        name: { description: "承認するシニアの名前", optional: false },
+      },
+      handle: guarded(async (args, signal) => {
+        const raw = args["name"] ?? "";
+        const approved = await h.approve(caller, agent.newName(raw), signal);
+        return ok(approved ? `${raw} の spec を承認しました` : `${raw} の spec はもう承認済みです`);
+      }),
+    });
+  }
   if (agent.isAgent(role)) {
     tools.push({
       name: "ws_branch",
@@ -213,6 +232,35 @@ export function wsTools(role: agent.Role, caller: agent.ID, h: WsHandlers): Tool
       handle: guarded(async (args, signal) => {
         const cut = await h.branch(caller, branch.newName(args["name"] ?? ""), { ok: false }, signal);
         return ok(`ブランチ ${cut.toString()} を切りました。このブランチで作業してください`);
+      }),
+    });
+  }
+  if (review && agent.isAgent(role)) {
+    tools.push({
+      name: "ws_spec",
+      description:
+        "実装に入る前に spec をリードに送り、承認を求める。承認されるまで編集とコミットはできない。範囲が広がったら送り直す",
+      input: {
+        text: {
+          description: "spec の本文。目的、変えるもの、変えないもの、ほかのリポとの約束、確かめ方、迷っている点を書く",
+          optional: false,
+        },
+      },
+      handle: guarded(async (args, signal) => {
+        try {
+          await h.submitSpec(caller, args["text"] ?? "", signal);
+        } catch (e) {
+          // 業務上の分岐: リードへの記録と溜め置きには入ったので、受け付けたと答える
+          if (isQueued(e)) {
+            console.warn("ws_spec の宛先を起動できず、溜めました", {
+              caller: caller.toString(),
+              err: e instanceof Error ? e.message : String(e),
+            });
+            return ok(queuedNote);
+          }
+          throw e;
+        }
+        return ok("spec をリードに送りました。承認を待ってください");
       }),
     });
   }

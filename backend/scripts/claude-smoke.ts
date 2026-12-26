@@ -143,6 +143,13 @@ async function main(): Promise<void> {
       calls.push({ tool: "ws_branch", caller: caller.toString(), args: name.toString() });
       throw new Error("スモークの偽の ws_branch なので、ブランチは切りません");
     },
+    async submitSpec(caller, text) {
+      calls.push({ tool: "ws_spec", caller: caller.toString(), args: text });
+    },
+    async approve(caller, name) {
+      calls.push({ tool: "ws_approve", caller: caller.toString(), args: name.toString() });
+      return true;
+    },
   };
   const agentID = agent.newID();
   const orchID = agent.newID();
@@ -168,7 +175,7 @@ async function main(): Promise<void> {
         approved: async () => true,
       },
     },
-    tools: wsTools(agent.roleAgent, agentID, handlers),
+    tools: wsTools(agent.roleAgent, agentID, handlers, false),
   });
   // リードの指定は main/spec.ts に合わせる(許可のモードと一覧は空、ガードはリードの範囲)。
   // current は、リードの worktree とシニアの worktree を固定で返す。
@@ -190,7 +197,7 @@ async function main(): Promise<void> {
         current: async () => ({ own: [fspath.newAbs(leadWt)], seniors: [fspath.newAbs(wt)] }),
       },
     },
-    tools: wsTools(agent.roleOrchestrator, orchID, handlers),
+    tools: wsTools(agent.roleOrchestrator, orchID, handlers, false),
   });
 
   // worktree の外への Write がガードで拒否されるか(3 と 7 で使う)

@@ -213,6 +213,18 @@ describe("TestApprove", () => {
     expect(() => tk.approve(mustName("orchestrator"))).toThrow(ConflictError);
   });
 
+  test("awaitingApproval は承認待ちなら真、承認済みなら偽", () => {
+    const tk = pendingTask();
+    expect(tk.awaitingApproval(mustName("aurora"))).toBe(true);
+    expect(tk.approve(mustName("aurora")).awaitingApproval(mustName("aurora"))).toBe(false);
+  });
+
+  test("awaitingApproval もリードの名前は ConflictError、居ない名前は NotFoundError", () => {
+    const tk = pendingTask();
+    expect(() => tk.awaitingApproval(mustName("lead"))).toThrow(ConflictError);
+    expect(() => tk.awaitingApproval(mustName("stratus"))).toThrow(NotFoundError);
+  });
+
   test("居ない名前は NotFoundError", () => {
     const tk = pendingTask();
     expect(() => tk.approve(mustName("stratus"))).toThrow(NotFoundError);

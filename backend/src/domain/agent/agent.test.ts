@@ -159,3 +159,10 @@ describe("TestNewAgentApproval", () => {
     expect(agent.isApproved(o.approval)).toBe(true);
   });
 });
+
+describe("TestInitialApproval", () => {
+  test("承認を求めるワークスペースでは承認待ち、求めなければ承認済みで作る", () => {
+    expect(agent.initialApproval(true)).toBe(agent.approvalPending);
+    expect(agent.initialApproval(false)).toBe(agent.approvalApproved);
+  });
+});

@@ -140,7 +140,7 @@ const closeStopped = "途中で止まりました。もう一度閉じてくだ�
 // Service はタスクのユースケース。
 export class Service {
   private readonly deps: Deps;
-  // mu は spawn と cutBranch と cutLeadBranch と close と add と migrateSolo を直列にする(閉じている途中に、retire していないエージェントや worktree が増えないように)。
+  // mu は spawn と cutBranch と cutLeadBranch と close と add と migrateSolo と approve を直列にする(閉じている途中に、retire していないエージェントや worktree が増えないように)。
   private readonly mu = new Serial();
 
   constructor(deps: Deps) {
@@ -149,6 +149,18 @@ export class Service {
 
   list(signal?: AbortSignal): Promise<task.Task[]> {
     return this.deps.tasks.list(signal);
+  }
+
+  // approve は名前のシニアの spec を承認済みにして保存し、TaskChanged を発行して true を返す。
+  // もう承認済みなら、保存も発行もせずに false を返す。リードの名前は ConflictError、居なければ NotFoundError(task.Task.approve)。
+  approve(id: task.ID, name: agent.Name, signal?: AbortSignal): Promise<boolean> {
+    return this.mu.run(async () => {
+      const t = await this.deps.tasks.find(id, signal);
+      if (!t.awaitingApproval(name)) return false;
+      await this.deps.tasks.update(id, (cur) => cur.approve(name), signal);
+      this.deps.publisher.publish({ type: "TaskChanged", task: id });
+      return true;
+    });
   }
 
   // rename はタスクの表示名を title にして保存し、TaskChanged を発行する。空の値の title は表示名を消す。
