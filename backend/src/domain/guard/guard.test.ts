@@ -118,7 +118,6 @@ describe("TestDecideSiblingWorktree", () => {
     { name: "自分の worktree に書く", command: "rm " + wt + "/a.go", wantDeny: false },
     { name: "前方一致で取り違えない(読む)", command: "ls " + taskDir + "/aurora-2", wantDeny: false },
     { name: "前方一致で取り違えない(書く)", command: "rm " + taskDir + "/aurora-2/x", wantDeny: true },
-    { name: "worktree でない名前", command: "rm " + taskDir + "/aurora-20/x", wantDeny: false },
     { name: "自分の worktree そのもの", command: "ls " + wt + " && git status", wantDeny: false },
     { name: "自分からほかへ写す", command: "cp " + wt + "/a.go " + taskDir + "/warden-tf/main.tf", wantDeny: true },
     { name: "引用符の中を読む", command: 'cat "' + taskDir + '/warden-tf/main.tf"', wantDeny: false },
@@ -171,13 +170,16 @@ describe("TestDecideSiblingWorktree", () => {
       expect({ cmd, d }).toEqual({ cmd, d: { deny: wantDeny, reason: wantDeny ? reason : "" } });
     }
   });
-  test("ほかの worktree が無ければ判定しない", () => {
+  test("ほかの worktree に無い場所は、タスクのディレクトリの理由で断る", () => {
     const d = guard.decide(
       request({ tool: "Bash", command: "rm " + taskDir + "/warden-tf/main.tf", cwd: wt }),
       scope({ worktree: wt, taskDir }),
       identity,
     );
-    expect(d.deny).toBe(false);
+    expect(d).toEqual({
+      deny: true,
+      reason: "tsumugi: タスクのディレクトリは読むだけにしてください。書けるのは担当の worktree の中だけです。",
+    });
   });
   test("ブランチの切り替えは前と同じ理由で拒否", () => {
     const d = guard.decide(
@@ -583,13 +585,16 @@ describe("TestDecideOtherWorktrees", () => {
     });
   }
 
-  test("ほかの worktree が無ければ見ない", () => {
+  test("ほかの worktree に無い場所は、タスクのディレクトリの理由で断る", () => {
     const d = guard.decide(
       request({ tool: "Bash", command: "rm ../nimbus/f", cwd: wt }),
       scope({ worktree: wt, taskDir }),
       identity,
     );
-    expect(d).toEqual({ deny: false, reason: "" });
+    expect(d).toEqual({
+      deny: true,
+      reason: "tsumugi: タスクのディレクトリは読むだけにしてください。書けるのは担当の worktree の中だけです。",
+    });
   });
 });
 
@@ -626,5 +631,66 @@ describe("TestDecideUpperCaseGit", () => {
       identity,
     );
     expect(d).toEqual({ deny: true, reason: noBranch });
+  });
+});
+
+// タスクのディレクトリの下で、自分の worktree でもほかのどの worktree でもない場所は、読むだけに限る。
+describe("TestDecideTaskDir", () => {
+  const taskDir = "/ws/tasks/t";
+  const wt = taskDir + "/aurora";
+  const others = [taskDir + "/nimbus"];
+  const reason = "tsumugi: タスクのディレクトリは読むだけにしてください。書けるのは担当の worktree の中だけです。";
+  const s = scope({ worktree: wt, taskDir, others });
+  const deny = [
+    "echo x > " + taskDir + "/f",
+    "rm " + taskDir + "/f",
+    "echo x > ../f",
+    "cd .. && rm f",
+    "rm " + taskDir + "/aurora-20/x",
+    'rm "' + taskDir + '/f"',
+    "rm ../F",
+    'rm "../"f',
+  ];
+  for (const command of deny) {
+    test(command, () => {
+      expect(guard.decide(request({ tool: "Bash", command, cwd: wt }), s, identity)).toEqual({ deny: true, reason });
+    });
+  }
+
+  const allowed = ["ls ..", "cat ../f", "cat " + taskDir + "/f", "rm x", "rm " + wt + "/x", "cd .. && ls", "ls /"];
+  for (const command of allowed) {
+    test("通す: " + command, () => {
+      expect(guard.decide(request({ tool: "Bash", command, cwd: wt }), s, identity)).toEqual({
+        deny: false,
+        reason: "",
+      });
+    });
+  }
+
+  test("ほかの worktree に書くときは、ほかの worktree の理由のまま", () => {
+    expect(guard.decide(request({ tool: "Bash", command: "rm ../nimbus/f", cwd: wt }), s, identity)).toEqual({
+      deny: true,
+      reason: "tsumugi: 同じタスクのほかの worktree は読むだけにしてください。",
+    });
+  });
+
+  test("taskDir に空白があっても見る", () => {
+    const spaced = "/ws/My Project/tasks/t";
+    const own = spaced + "/aurora";
+    const sp = scope({ worktree: own, taskDir: spaced, others: [] });
+    expect(guard.decide(request({ tool: "Bash", command: 'rm "' + spaced + '/f"', cwd: own }), sp, identity)).toEqual({
+      deny: true,
+      reason,
+    });
+    expect(guard.decide(request({ tool: "Bash", command: 'cat "' + spaced + '/f"', cwd: own }), sp, identity)).toEqual({
+      deny: false,
+      reason: "",
+    });
+  });
+
+  test("taskDir がゼロ値なら見ない", () => {
+    expect(
+      guard.decide(request({ tool: "Bash", command: "echo x > ../f", cwd: wt }), scope({ worktree: wt }), identity),
+    ).toEqual({ deny: false, reason: "" });
   });
 });

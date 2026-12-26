@@ -11,7 +11,7 @@ import {
   usesWorktree,
 } from "./parts";
 import { canon, caseKey, type PathStyle, styleOf } from "./pathstyle";
-import { firstWrite, splitParts } from "./readonly";
+import { firstWrite, firstWriteUnder, splitParts } from "./readonly";
 
 export { decideLead, type LeadScope } from "./lead";
 export { reasonBranch } from "./parts";
@@ -49,12 +49,15 @@ export type Decision = {
 
 const reasonNoBranch =
   "tsumugi: まだブランチがありません。変更の内容に合う名前を付けて ws_branch を呼び、ブランチを切ってからやり直してください。";
+const reasonTaskDirReadOnly =
+  "tsumugi: タスクのディレクトリは読むだけにしてください。書けるのは担当の worktree の中だけです。";
 export const reasonOthersReadOnly = "tsumugi: 同じタスクのほかの worktree は読むだけにしてください。";
 export const reasonUnapproved =
   "tsumugi: まだ spec が承認されていません。実装に入る前に spec を ws_spec でリードに送り、承認を待ってください。読む・調べる・ws_branch でブランチを切ることはできます。";
 
 // worktree の外のファイル編集と、ブランチの切り替えと、同じタスクのほかの worktree を指すコマンドを拒否する。
 // ほかの worktree(s.others)を指すコマンドは、絶対パスでも相対パス・cd・git -C でも、リードと同じ決まりで、読むだけのものに限る(readonly.ts)。
+// タスクのディレクトリの下で、自分の worktree でもほかの worktree でもない場所を指すコマンドも、読むだけのものに限る。
 // ブランチがまだ無いあいだ(r.detached)は、worktree の中の編集とコミットも拒否し、ws_branch を使うよう伝える。
 // spec がまだ承認されていないあいだ(r.unapproved)も、worktree の中の編集とコミットを拒否する。両方なら先に spec を送らせる。
 // PowerShell の道具は、ガードがそのコマンドを見ないので、書き方に関わらず拒否する。
@@ -81,8 +84,12 @@ export function decide(r: Request, s: Scope, resolve: (p: string) => string): De
         }
         return { deny: true, reason: reasonBranch };
       }
-      if (firstWrite(splitParts(r.command, r.cwd, s.taskDir, style), style, s.others) >= 0) {
+      const parts = splitParts(r.command, r.cwd, s.taskDir, style);
+      if (firstWrite(parts, style, s.others) >= 0) {
         return { deny: true, reason: reasonOthersReadOnly };
+      }
+      if (s.taskDir !== "" && firstWriteUnder(parts, style, s.taskDir, [s.worktree, ...s.others]) >= 0) {
+        return { deny: true, reason: reasonTaskDirReadOnly };
       }
       if (r.unapproved && bashRunsGit(r.command, style, commits)) {
         return { deny: true, reason: reasonUnapproved };
