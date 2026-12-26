@@ -329,8 +329,8 @@ export class Task {
   }
 
   // spawn.ts
-  planSpawn(c: Checkout, b: branch.Name): SpawnPlan {
-    return spawnImpl.planSpawn(this, c, b);
+  planSpawn(c: Checkout, b: branch.Name, touched: boolean): SpawnPlan {
+    return spawnImpl.planSpawn(this, c, b, touched);
   }
   addAgent(a: agent.Agent): Task {
     return spawnImpl.addAgent(this, a);

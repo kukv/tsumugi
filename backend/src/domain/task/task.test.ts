@@ -72,7 +72,7 @@ describe("TestTaskBlockers", () => {
 describe("TestBlockersIncludeIdleCheckouts", () => {
   test("BlockersIncludeIdleCheckouts", () => {
     let tk = orchestratedTask("github.com/kukv/aurora", "github.com/kukv/warden-tf");
-    const p = tk.planSpawn(mustCheckout(tk, "aurora"), mustBranch("feature/x"));
+    const p = tk.planSpawn(mustCheckout(tk, "aurora"), mustBranch("feature/x"), false);
     tk = addPlanned(tk, p);
     const idle = mustCheckout(tk, "warden-tf");
 
@@ -125,7 +125,7 @@ describe("TestCreateOrchestrated", () => {
     expect(tk.agents).toHaveLength(0);
     expect(tk.checkouts).toHaveLength(1);
     expect(tk.dir.toString()).toBe(fspathtest.path("/w/work/tasks/feature-x"));
-    const p = tk.planSpawn(mustCheckout(tk, "aurora"), mustBranch("feature/x"));
+    const p = tk.planSpawn(mustCheckout(tk, "aurora"), mustBranch("feature/x"), false);
     tk = addPlanned(tk, p);
     const m = tk.members();
     expect(m).toHaveLength(2);
@@ -162,7 +162,7 @@ describe("Review Focus", () => {
   // Blockers の Map のキーは fspath.Abs の toString()。タスクが持つのとは別に作った同じパスで引いても見つかる
   test("別に作った同じパスの Abs で組んだ Map でも、同じ blockers になる", () => {
     let tk = orchestratedTask("github.com/kukv/aurora", "github.com/kukv/warden-tf");
-    tk = addPlanned(tk, tk.planSpawn(mustCheckout(tk, "aurora"), mustBranch("feature/x")));
+    tk = addPlanned(tk, tk.planSpawn(mustCheckout(tk, "aurora"), mustBranch("feature/x"), false));
     const own = new Map([
       [agentAt(tk, 0).worktree.toString(), new task.Dirtiness({ unpushed: 2 })],
       [mustCheckout(tk, "warden-tf").worktree.toString(), new task.Dirtiness({ uncommitted: ["main.tf"] })],

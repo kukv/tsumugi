@@ -136,7 +136,7 @@ const closeStopped = "途中で止まりました。もう一度閉じてくだ�
 // Service はタスクのユースケース。
 export class Service {
   private readonly deps: Deps;
-  // mu は spawn と cutBranch と close と promote と add を直列にする(閉じている途中に、retire していないエージェントや worktree が増えないように)。
+  // mu は spawn と cutBranch と cutLeadBranch と close と promote と add を直列にする(閉じている途中に、retire していないエージェントや worktree が増えないように)。
   private readonly mu = new Serial();
 
   constructor(deps: Deps) {
@@ -325,6 +325,9 @@ export class Service {
   // branch.ts
   cutBranch(id: task.ID, caller: agent.ID, proposed: branch.Name, signal?: AbortSignal): Promise<branch.Name> {
     return this.mu.run(() => branchImpl.cutBranch(this.deps, id, caller, proposed, signal));
+  }
+  cutLeadBranch(id: task.ID, worktree: agent.Name, proposed: branch.Name, signal?: AbortSignal): Promise<branch.Name> {
+    return this.mu.run(() => branchImpl.cutLeadBranch(this.deps, id, worktree, proposed, signal));
   }
 
   // promote.ts(mu は fetch のあとで本体が取る)

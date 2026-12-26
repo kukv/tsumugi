@@ -142,7 +142,7 @@ describe("TestSpecOrchestrator", () => {
       "コードは編集せず、エージェントを `ws_spawn` で作って指示し、`ws_msg` でやり取りします。" +
       "作業を始める前に `tsumugi:orchestrator` スキルを使ってください。";
     expect(got.systemPrompt).toBe(want);
-    expect(toolNames(got)).toEqual(["ws_msg", "ws_ls", "ws_spawn", "ws_add"]);
+    expect(toolNames(got)).toEqual(["ws_msg", "ws_ls", "ws_spawn", "ws_add", "ws_branch"]);
     expect(await lsCaller(got, callers)).toBe(o.id.toString());
   });
 });

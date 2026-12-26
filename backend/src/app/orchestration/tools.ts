@@ -3,6 +3,7 @@
 // 名前・説明・入力の形と、返す文と失敗の扱いは、前の版から引き継いだもの(tools.test.ts が文のまま確かめる)。
 import * as agent from "../../domain/agent/agent";
 import * as branch from "../../domain/branch/branch";
+import type { Maybe } from "../../domain/maybe";
 import type { ToolResult, ToolSpec } from "../session/cli";
 import { isQueued } from "../session/errors";
 import type { Added } from "./service";
@@ -39,8 +40,9 @@ export interface WsHandlers {
   spawn(caller: agent.ID, input: SpawnInput, signal?: AbortSignal): Promise<agent.Agent>;
   // add はオーケストレーター caller の依頼でタスクにリポを足し、足した(か、もうあった)チェックアウトを返す。
   add(caller: agent.ID, input: AddInput, signal?: AbortSignal): Promise<Added>;
-  // branch は caller の worktree にブランチを切り、切ったブランチの名前を返す。
-  branch(caller: agent.ID, name: branch.Name, signal?: AbortSignal): Promise<branch.Name>;
+  // branch はブランチを切り、切ったブランチの名前を返す。
+  // エージェントは worktree を渡さず({ ok: false })、自分の worktree に切る。リードは必ず切る worktree の名前を渡す。
+  branch(caller: agent.ID, name: branch.Name, worktree: Maybe<agent.Name>, signal?: AbortSignal): Promise<branch.Name>;
 }
 
 // queuedNote は、ws_msg が溜まっただけ(QueuedError)のときに返す文。受け付けたので送り直させない。
@@ -93,7 +95,8 @@ function guarded(
   };
 }
 
-// wsTools は役割 role のセッションに渡す道具を返す。ws_spawn と ws_add はオーケストレーター、ws_branch はエージェントだけに出す。
+// wsTools は役割 role のセッションに渡す道具を返す。ws_spawn と ws_add はオーケストレーターだけに出す。
+// ws_branch は両方に出すが、オーケストレーター(リード)のものは切る worktree の名前も受ける。
 // 道具の処理には、閉包に持った caller(このセッションを起動したエージェント)を渡す。CLI から届く値で呼び出し元を決めない。
 export function wsTools(role: agent.Role, caller: agent.ID, h: WsHandlers): ToolSpec[] {
   const tools: ToolSpec[] = [
@@ -173,6 +176,28 @@ export function wsTools(role: agent.Role, caller: agent.ID, h: WsHandlers): Tool
         return ok(addedText(await h.add(caller, { repo: args["repo"] ?? "", base }, signal)));
       }),
     });
+    tools.push({
+      name: "ws_branch",
+      description:
+        "リードの worktree(どのシニアにも渡していないチェックアウト)にブランチを切り、そこへ移る。その worktree でコードを変える前に 1 回だけ呼ぶ。調べるだけなら呼ばない。未コミットの変更は残る。ブランチがもうあれば使えない。ブランチを切った worktree はシニアに渡さない",
+      input: {
+        name: {
+          description:
+            "ブランチ名。英小文字と数字とハイフンで、内容が分かる 2〜4 語（例: align-callback-url）。利用者の指示かリポの決まりがあれば従う。タスクのブランチ名が決まっていれば、その名前を渡す",
+          optional: false,
+        },
+        worktree: {
+          description: "ブランチを切る worktree の名前(タスクのディレクトリの下のフォルダ名)",
+          optional: false,
+        },
+      },
+      handle: guarded(async (args, signal) => {
+        const name = branch.newName(args["name"] ?? "");
+        const worktree = agent.newName(args["worktree"] ?? "");
+        const cut = await h.branch(caller, name, { ok: true, value: worktree }, signal);
+        return ok(`ブランチ ${cut.toString()} を切りました。このブランチで作業してください`);
+      }),
+    });
   }
   if (agent.isAgent(role)) {
     tools.push({
@@ -187,7 +212,7 @@ export function wsTools(role: agent.Role, caller: agent.ID, h: WsHandlers): Tool
         },
       },
       handle: guarded(async (args, signal) => {
-        const cut = await h.branch(caller, branch.newName(args["name"] ?? ""), signal);
+        const cut = await h.branch(caller, branch.newName(args["name"] ?? ""), { ok: false }, signal);
         return ok(`ブランチ ${cut.toString()} を切りました。このブランチで作業してください`);
       }),
     });

@@ -29,10 +29,22 @@ export async function spawn(
   if (t.branch.isZero()) {
     await requireBranchFree(d, name, t.repoDirs(), hintRename, signal);
   }
-  const plan = t.planSpawn(c, name);
+  const plan = t.planSpawn(c, name, await touched(d, t, c, signal));
   const a = await spawnPlan(d, id, name, plan, signal);
   d.publisher.publish({ type: "TaskChanged", task: id });
   return a;
+}
+
+// touched はリードがチェックアウト c を触ったか(ブランチを切ったか、未コミット・未 push がある)を返す。
+// シニアが使っているチェックアウトは planSpawn が渡さないので調べない(worktree が消えていても増やせるように)。
+async function touched(d: Deps, t: task.Task, c: task.Checkout, signal?: AbortSignal): Promise<boolean> {
+  if (t.inUse(c)) {
+    return false;
+  }
+  if (!c.branch.isZero()) {
+    return true;
+  }
+  return !(await d.git.dirtiness(c.worktree, signal)).isClean();
 }
 
 // spawnPlan は plan の worktree とブランチを用意し、エージェントをタスクに足して保存する。

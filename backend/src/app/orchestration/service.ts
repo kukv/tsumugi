@@ -5,6 +5,7 @@
 import type * as agent from "../../domain/agent/agent";
 import * as branch from "../../domain/branch/branch";
 import { ValidationError } from "../../domain/errors";
+import type { Maybe } from "../../domain/maybe";
 import { trimSpace } from "../../domain/strings";
 import type * as task from "../../domain/task/task";
 import * as timeline from "../../domain/timeline/timeline";
@@ -34,6 +35,8 @@ export interface Spawner {
   spawn(id: task.ID, ref: string, proposed: branch.Name, signal?: AbortSignal): Promise<agent.Agent>;
   // cutBranch は caller の worktree にブランチを切り、切った名前を返す。
   cutBranch(id: task.ID, caller: agent.ID, proposed: branch.Name, signal?: AbortSignal): Promise<branch.Name>;
+  // cutLeadBranch はリードの worktree(名前が worktree のチェックアウト)にブランチを切り、切った名前を返す。
+  cutLeadBranch(id: task.ID, worktree: agent.Name, proposed: branch.Name, signal?: AbortSignal): Promise<branch.Name>;
 }
 
 // Sessions はエージェントのプロセスに届ける。実装は session.Manager。
@@ -112,9 +115,20 @@ export class Service implements WsHandlers {
     return this.deps.spawner.add(t.id, input.repo, input.base, signal);
   }
 
-  // branch はエージェント caller の依頼で、担当の worktree にブランチ name を切り、切った名前を返す。
-  async branch(caller: agent.ID, name: branch.Name, signal?: AbortSignal): Promise<branch.Name> {
+  // branch は caller の依頼でブランチ name を切り、切った名前を返す。
+  // worktree を渡したらリードの依頼で、その worktree に切る(リードでなければ ConflictError)。
+  // 渡さなければエージェントの依頼で、担当の worktree に切る。
+  async branch(
+    caller: agent.ID,
+    name: branch.Name,
+    worktree: Maybe<agent.Name>,
+    signal?: AbortSignal,
+  ): Promise<branch.Name> {
     const t = await this.deps.tasks.findByAgent(caller, signal);
+    if (worktree.ok) {
+      t.requireOrchestrator(caller);
+      return this.deps.spawner.cutLeadBranch(t.id, worktree.value, name, signal);
+    }
     return this.deps.spawner.cutBranch(t.id, caller, name, signal);
   }
 

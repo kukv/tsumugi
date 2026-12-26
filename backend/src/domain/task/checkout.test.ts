@@ -188,7 +188,7 @@ describe("TestAddCheckouts", () => {
 // aurora をエージェントが使い、nimbus はどのエージェントも使っていないタスク。
 function auroraInUse(): task.Task {
   const tk = orchestratedTask("github.com/kukv/aurora", "github.com/kukv/nimbus");
-  return addPlanned(tk, tk.planSpawn(mustCheckout(tk, "aurora"), mustBranch("feature/x")));
+  return addPlanned(tk, tk.planSpawn(mustCheckout(tk, "aurora"), mustBranch("feature/x"), false));
 }
 
 describe("TestLeadCheckouts", () => {

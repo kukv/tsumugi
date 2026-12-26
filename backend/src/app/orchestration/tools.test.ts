@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import * as agent from "../../domain/agent/agent";
 import * as branch from "../../domain/branch/branch";
 import * as fspath from "../../domain/fspath/fspath";
+import type { Maybe } from "../../domain/maybe";
 import * as repo from "../../domain/repo/repo";
 import * as fspathtest from "../../fspathtest/fspathtest";
 import type { ToolResult, ToolSpec } from "../session/cli";
@@ -14,7 +15,7 @@ type Call =
   | { op: "message"; caller: agent.ID; to: agent.Name; text: string }
   | { op: "list"; caller: agent.ID }
   | { op: "spawn"; caller: agent.ID; input: SpawnInput }
-  | { op: "branch"; caller: agent.ID; name: branch.Name }
+  | { op: "branch"; caller: agent.ID; name: branch.Name; worktree: Maybe<agent.Name> }
   | { op: "add"; caller: agent.ID; input: AddInput };
 
 // fakeHandlers は届いた呼び出しを記録し、決めた結果を返す。fail を渡すと全部その値で投げる。
@@ -46,8 +47,8 @@ function fakeHandlers(
       if (res.spawned === undefined) throw new Error("spawned が無い");
       return res.spawned;
     },
-    async branch(caller, name) {
-      calls.push({ op: "branch", caller, name });
+    async branch(caller, name, worktree) {
+      calls.push({ op: "branch", caller, name, worktree });
       if (res.fail !== undefined) throw res.fail;
       return res.cut ?? name;
     },
@@ -87,12 +88,13 @@ function lsMember(name: string, owner: string, st: agent.Status): Member {
 }
 
 describe("TestToolsByRole", () => {
-  const cases: [agent.Role, string[]][] = [
-    [agent.roleAgent, ["ws_branch", "ws_ls", "ws_msg"]],
-    [agent.roleOrchestrator, ["ws_add", "ws_ls", "ws_msg", "ws_spawn"]],
+  // 役割、道具の名前、ws_branch の引数
+  const cases: [agent.Role, string[], string[]][] = [
+    [agent.roleAgent, ["ws_branch", "ws_ls", "ws_msg"], ["name"]],
+    [agent.roleOrchestrator, ["ws_add", "ws_branch", "ws_ls", "ws_msg", "ws_spawn"], ["name", "worktree"]],
   ];
   // 役割は agent.Role で、どちらかに決まっている(役割の無い行は無い)
-  for (const [role, want] of cases) {
+  for (const [role, want, branchArgs] of cases) {
     test(role, () => {
       const tools = wsTools(role, agent.newID(), fakeHandlers().h);
       expect(tools.map((t) => t.name).sort()).toEqual(want);
@@ -118,10 +120,10 @@ describe("TestToolsByRole", () => {
         const add = find(tools, "ws_add").input;
         expect([add["repo"]?.optional, add["base"]?.optional]).toEqual([false, true]);
       }
-      if (props["ws_branch"] !== undefined) {
-        expect(props["ws_branch"]).toEqual(["name"]);
-        // ws_branch の必須の引数は name
-        expect(find(tools, "ws_branch").input["name"]?.optional).toBe(false);
+      expect(props["ws_branch"]).toEqual(branchArgs);
+      // ws_branch の引数はどれも必須
+      for (const k of branchArgs) {
+        expect(find(tools, "ws_branch").input[k]?.optional, k).toBe(false);
       }
     });
   }
@@ -170,6 +172,24 @@ describe("TestToolsByRole", () => {
       name: {
         description:
           "ブランチ名。英小文字と数字とハイフンで、内容が分かる 2〜4 語（例: align-callback-url）。利用者の指示かリポの決まりがあれば従う",
+        optional: false,
+      },
+    });
+  });
+
+  test("リードの ws_branch の説明と入力の説明は決めた文のまま", () => {
+    const lead = find(wsTools(agent.roleOrchestrator, agent.newID(), fakeHandlers().h), "ws_branch");
+    expect(lead.description).toBe(
+      "リードの worktree(どのシニアにも渡していないチェックアウト)にブランチを切り、そこへ移る。その worktree でコードを変える前に 1 回だけ呼ぶ。調べるだけなら呼ばない。未コミットの変更は残る。ブランチがもうあれば使えない。ブランチを切った worktree はシニアに渡さない",
+    );
+    expect(lead.input).toEqual({
+      name: {
+        description:
+          "ブランチ名。英小文字と数字とハイフンで、内容が分かる 2〜4 語（例: align-callback-url）。利用者の指示かリポの決まりがあれば従う。タスクのブランチ名が決まっていれば、その名前を渡す",
+        optional: false,
+      },
+      worktree: {
+        description: "ブランチを切る worktree の名前(タスクのディレクトリの下のフォルダ名)",
         optional: false,
       },
     });
@@ -306,7 +326,25 @@ describe("TestBranchForwardsToSocket", () => {
     const { h, calls } = fakeHandlers({ cut: branch.newName("align-url") });
     const res = await callTool(wsTools(agent.roleAgent, caller, h), "ws_branch", { name: "align-url" });
     expect(res).toEqual({ text: "ブランチ align-url を切りました。このブランチで作業してください", isError: false });
-    expect(calls).toEqual([{ op: "branch", caller, name: branch.newName("align-url") }]);
+    expect(calls).toEqual([{ op: "branch", caller, name: branch.newName("align-url"), worktree: { ok: false } }]);
+  });
+
+  test("リードは worktree を渡す", async () => {
+    const caller = agent.newID();
+    const { h, calls } = fakeHandlers();
+    const res = await callTool(wsTools(agent.roleOrchestrator, caller, h), "ws_branch", {
+      name: "align-url",
+      worktree: "nimbus",
+    });
+    expect(res).toEqual({ text: "ブランチ align-url を切りました。このブランチで作業してください", isError: false });
+    expect(calls).toEqual([
+      {
+        op: "branch",
+        caller,
+        name: branch.newName("align-url"),
+        worktree: { ok: true, value: agent.newName("nimbus") },
+      },
+    ]);
   });
 });
 
@@ -367,6 +405,14 @@ describe("handle の検証", () => {
   test("ws_branch の名前が正しくなければ、ハンドラーを呼ばずにエラー", async () => {
     const { h, calls } = fakeHandlers();
     const res = await callTool(wsTools(agent.roleAgent, agent.newID(), h), "ws_branch", { name: "a b" });
+    expect(res.isError).toBe(true);
+    expect(res.text).toStartWith("入力が正しくありません: ");
+    expect(calls).toEqual([]);
+  });
+
+  test("リードの ws_branch に worktree が無ければ、ハンドラーを呼ばずにエラー", async () => {
+    const { h, calls } = fakeHandlers();
+    const res = await callTool(wsTools(agent.roleOrchestrator, agent.newID(), h), "ws_branch", { name: "x" });
     expect(res.isError).toBe(true);
     expect(res.text).toStartWith("入力が正しくありません: ");
     expect(calls).toEqual([]);

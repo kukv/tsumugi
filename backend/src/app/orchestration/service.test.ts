@@ -58,7 +58,7 @@ describe("TestBranchCutsForCaller", () => {
     const e = newEnv(tk);
     const br = branch.newName("align-url");
 
-    const got = await e.svc.branch(at(tk.agents, 1).id, br);
+    const got = await e.svc.branch(at(tk.agents, 1).id, br, { ok: false });
     expect(got).toEqual(br);
     const calls = e.log.calls();
     expect(calls.length).toBe(1);
@@ -70,10 +70,34 @@ describe("TestBranchCutsForCaller", () => {
   });
 });
 
+describe("TestBranchCutsLeadWorktree", () => {
+  test("リードは worktree を渡して cutLeadBranch を呼ぶ", async () => {
+    const tk = teamTask();
+    const e = newEnv(tk);
+    const br = branch.newName("align-url");
+    const nimbus = agent.newName("nimbus");
+
+    expect(await e.svc.branch(orchestratorOf(tk).id, br, { ok: true, value: nimbus })).toEqual(br);
+    expect(e.log.calls()).toEqual([{ method: "CutLeadBranch", task: tk.id, worktree: nimbus, branch: br }]);
+  });
+
+  test("エージェントが worktree を渡すと、何も呼ばずに ConflictError", async () => {
+    const tk = teamTask();
+    const e = newEnv(tk);
+    const err = await caught(
+      e.svc.branch(at(tk.agents, 0).id, branch.newName("align-url"), { ok: true, value: agent.newName("nimbus") }),
+    );
+    expect(err).toBeInstanceOf(ConflictError);
+    expect(e.log.calls()).toEqual([]);
+  });
+});
+
 describe("TestBranchByUnknownAgent", () => {
   test("BranchByUnknownAgent", async () => {
     const e = newEnv(teamTask());
-    await expect(e.svc.branch(agent.newID(), branch.newName("align-url"))).rejects.toBeInstanceOf(NotFoundError);
+    await expect(e.svc.branch(agent.newID(), branch.newName("align-url"), { ok: false })).rejects.toBeInstanceOf(
+      NotFoundError,
+    );
     expect(e.log.calls()).toEqual([]);
   });
 });

@@ -50,7 +50,7 @@ describe("TestRequireSolo", () => {
 describe("TestPromotedTaskPlansSecondAgent", () => {
   test("PromotedTaskPlansSecondAgent", () => {
     const got = promoted(soloTask("github.com/kukv/stratus"));
-    const p = got.planSpawn(mustCheckout(got, "stratus"), mustBranch("feature/x"));
+    const p = got.planSpawn(mustCheckout(got, "stratus"), mustBranch("feature/x"), false);
     expect(p.newWorktree).toBe(true);
     expect(p.name.toString()).toBe("stratus-2");
     expect(p.branch.toString()).toBe("feature/x-2");
