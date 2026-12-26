@@ -103,9 +103,9 @@ export function wsTools(role: agent.Role, caller: agent.ID, h: WsHandlers): Tool
     {
       name: "ws_msg",
       description:
-        "同じタスクの相手にメッセージを送る。宛先は orchestrator かエージェント名。アプリが受け付けた時点で返り、相手が読むのは待たない。返事は相手からのメッセージとして後で届く。",
+        "同じタスクの相手にメッセージを送る。宛先は lead かエージェント名。アプリが受け付けた時点で返り、相手が読むのは待たない。返事は相手からのメッセージとして後で届く。",
       input: {
-        to: { description: "宛先。orchestrator か、同じタスクのエージェント名", optional: false },
+        to: { description: "宛先。lead か、同じタスクのエージェント名", optional: false },
         text: { description: "送る本文", optional: false },
       },
       handle: guarded(async (args, signal) => {

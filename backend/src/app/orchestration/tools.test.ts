@@ -134,10 +134,10 @@ describe("TestToolsByRole", () => {
       ...wsTools(agent.roleOrchestrator, agent.newID(), fakeHandlers().h),
     ];
     expect(find(all, "ws_msg").description).toBe(
-      "同じタスクの相手にメッセージを送る。宛先は orchestrator かエージェント名。アプリが受け付けた時点で返り、相手が読むのは待たない。返事は相手からのメッセージとして後で届く。",
+      "同じタスクの相手にメッセージを送る。宛先は lead かエージェント名。アプリが受け付けた時点で返り、相手が読むのは待たない。返事は相手からのメッセージとして後で届く。",
     );
     expect(find(all, "ws_msg").input).toEqual({
-      to: { description: "宛先。orchestrator か、同じタスクのエージェント名", optional: false },
+      to: { description: "宛先。lead か、同じタスクのエージェント名", optional: false },
       text: { description: "送る本文", optional: false },
     });
     expect(find(all, "ws_ls").description).toBe(

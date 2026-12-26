@@ -44,8 +44,11 @@ describe("TestPlanCheckoutsRejects", () => {
       `入力が正しくありません: 同じリポジトリを 2 回選んでいます: ${fspathtest.path("/ghq/github.com/kukv/a")}`,
     );
 
-    const cs = task.planCheckouts(dir, [pick("github.com/kukv/orchestrator"), pick("github.com/kukv/tsumugi")]);
-    expect(checkoutNames(cs)).toEqual(["kukv-orchestrator", "tsumugi"]);
+    // リードの宛先の名前(古い orchestrator を含む)のリポは、<親フォルダ名>-<name> にする
+    for (const n of ["lead", "orchestrator"]) {
+      const cs = task.planCheckouts(dir, [pick(`github.com/kukv/${n}`), pick("github.com/kukv/tsumugi")]);
+      expect(checkoutNames(cs)).toEqual([`kukv-${n}`, "tsumugi"]);
+    }
 
     // <親フォルダ名>-<name> にしてもぶつかるもの(ホストだけ違う)は、同じ名前を作らずに断る
     const hosts = () => task.planCheckouts(dir, [pick("github.com/kukv/x"), pick("gitlab.com/kukv/x")]);
@@ -160,8 +163,8 @@ describe("TestPlanAddedRejects", () => {
 describe("TestPlanAddedIgnoresCaseAndOrchestrator", () => {
   test("PlanAddedIgnoresCaseAndOrchestrator", () => {
     const solo = soloTask("github.com/kukv/stratus");
-    const cs = mustPlanAdded(solo, "github.com/x/Stratus", "github.com/y/orchestrator");
-    expect(checkoutNames(cs)).toEqual(["x-Stratus", "y-orchestrator"]);
+    const cs = mustPlanAdded(solo, "github.com/x/Stratus", "github.com/y/Lead");
+    expect(checkoutNames(cs)).toEqual(["x-Stratus", "y-Lead"]);
   });
 });
 

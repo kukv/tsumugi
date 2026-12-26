@@ -4,7 +4,6 @@ import * as branch from "../branch/branch";
 import { quote, ValidationError } from "../errors";
 import * as fspath from "../fspath/fspath";
 import * as repo from "../repo/repo";
-import * as timeline from "../timeline/timeline";
 import * as agent from "./agent";
 
 describe("TestAgentSession", () => {
@@ -108,13 +107,21 @@ describe("TestParseRole", () => {
   });
 });
 
+describe("TestIsLeadName", () => {
+  test("lead と古い orchestrator だけがリードの名前", () => {
+    expect(agent.isLeadName(agent.newName("lead"))).toBe(true);
+    expect(agent.isLeadName(agent.newName("orchestrator"))).toBe(true);
+    expect(agent.isLeadName(agent.newName("aurora"))).toBe(false);
+  });
+});
+
 describe("TestNewOrchestrator", () => {
   test("NewOrchestrator", () => {
     const o = agent.newOrchestrator(agent.newID(), fspathtest.abs("/ws/a/tasks/x"));
     expect(agent.isOrchestrator(o.role)).toBe(true);
-    expect(o.name.equals(agent.orchestratorName())).toBe(true);
+    expect(o.name.equals(agent.leadName())).toBe(true);
     expect(o.worktree.toString()).toBe(fspathtest.path("/ws/a/tasks/x"));
-    expect(agent.orchestratorName().toString()).toBe(timeline.fromOrchestrator);
+    expect(agent.leadName().toString()).toBe("lead");
   });
 });
 

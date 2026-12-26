@@ -270,7 +270,7 @@ describe("TestTreeViewPutsOrchestratorFirst", () => {
     const wantOrchestrator: AgentView = {
       id: o.id.toString(),
       role: "orchestrator",
-      name: "orchestrator",
+      name: "lead",
       repo: "",
       repoPath: "",
       branch: "",

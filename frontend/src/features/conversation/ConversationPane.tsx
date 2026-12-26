@@ -5,7 +5,7 @@ import { cx } from "../../ui/cx";
 import { ErrorState } from "../../ui/ErrorState";
 import { Message } from "../../ui/Message";
 import { Spinner } from "../../ui/Spinner";
-import { agentLabel, appSender, appToUserSender, displayName, orchestratorName } from "../workspace/agentStatus";
+import { agentLabel, appSender, appToUserSender, displayName, isLeadName } from "../workspace/agentStatus";
 import { Composer } from "./Composer";
 import { type Drafts, useDraft } from "./drafts";
 import { Markdown } from "./Markdown";
@@ -176,7 +176,7 @@ function sender(agent: AgentView, item: ItemView): Sender {
     return { author: agentLabel(agent), to, tone: agent.role === "orchestrator" ? "orchestrator" : "agent" };
   }
   if (item.from === "") return { author: "あなた", tone: "user" };
-  return { author: displayName(item.from), tone: item.from === orchestratorName ? "orchestrator" : "agent" };
+  return { author: displayName(item.from), tone: isLeadName(item.from) ? "orchestrator" : "agent" };
 }
 
 // 左の発言の吹き出しに左端をそろえる(頭文字の 26px と間の 12px)

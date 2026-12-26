@@ -266,9 +266,19 @@ export function newAgent(
   return new Agent({ id, role: roleAgent, name, repo: r, repoDir, worktree, branch: br, base });
 }
 
-// オーケストレーターの名前。timeline.fromOrchestrator と同じ文字列。
-export function orchestratorName(): Name {
+// リードの名前。timeline.fromOrchestrator と同じ文字列。
+export function leadName(): Name {
   return createName(timeline.fromOrchestrator);
+}
+
+// リードの前の名前。
+export function legacyOrchestratorName(): Name {
+  return createName(timeline.fromLegacyOrchestrator);
+}
+
+// n がリードを指す名前(今の名前か前の名前)かを返す。
+export function isLeadName(n: Name): boolean {
+  return n.equals(leadName()) || n.equals(legacyOrchestratorName());
 }
 
 // タスクのディレクトリで動くオーケストレーターを作る。リポとブランチは持たない。
@@ -276,7 +286,7 @@ export function newOrchestrator(id: ID, taskDir: fspath.Abs): Agent {
   return new Agent({
     id,
     role: roleOrchestrator,
-    name: orchestratorName(),
+    name: leadName(),
     repo: repo.zeroPath,
     repoDir: fspath.zeroAbs,
     worktree: taskDir,

@@ -48,7 +48,7 @@ describe("TestSpawnDeliversFirstInstruction", () => {
     expect(sp.branch).toEqual(br);
     const d = at(calls, 2);
     expect(d.agent).toEqual(created.id);
-    expect(d.event).toEqual(message("orchestrator", "", "README を直して"));
+    expect(d.event).toEqual(message("lead", "", "README を直して"));
   });
 });
 
@@ -237,7 +237,7 @@ describe("TestMessageRoutes", () => {
 
   test("エージェント → orchestrator", async () => {
     const e = newEnv(tk);
-    await e.svc.message(br.id, agent.orchestratorName(), "終わりました");
+    await e.svc.message(br.id, agent.leadName(), "終わりました");
     const calls = e.log.calls();
     expect(calls.length).toBe(1);
     expect(at(calls, 0).method).toBe("Deliver");
@@ -251,7 +251,7 @@ describe("TestMessageRoutes", () => {
     const calls = e.log.calls();
     expect(calls.length).toBe(1);
     expect(at(calls, 0).agent).toEqual(br.id);
-    expect(at(calls, 0).event).toEqual(message("orchestrator", "", "直して"));
+    expect(at(calls, 0).event).toEqual(message("lead", "", "直して"));
   });
 
   test("エージェント → 別のエージェント", async () => {
@@ -262,7 +262,7 @@ describe("TestMessageRoutes", () => {
 
   test("どのタスクにもいない送り手", async () => {
     const e = newEnv(tk);
-    await expect(e.svc.message(agent.newID(), agent.orchestratorName(), "やあ")).rejects.toBeInstanceOf(NotFoundError);
+    await expect(e.svc.message(agent.newID(), agent.leadName(), "やあ")).rejects.toBeInstanceOf(NotFoundError);
   });
 });
 
@@ -273,11 +273,11 @@ describe("TestMessageDistinguishesQueued", () => {
     const e = newEnv(tk);
     const q = queued();
     e.sessions.deliverErr = q;
-    await expect(e.svc.message(at(tk.agents, 0).id, agent.orchestratorName(), "終わりました")).rejects.toBe(q);
+    await expect(e.svc.message(at(tk.agents, 0).id, agent.leadName(), "終わりました")).rejects.toBe(q);
 
     const retired = new ConflictError("閉じているタスクです");
     e.sessions.deliverErr = retired;
-    const err = await caught(e.svc.message(at(tk.agents, 0).id, agent.orchestratorName(), "終わりました"));
+    const err = await caught(e.svc.message(at(tk.agents, 0).id, agent.leadName(), "終わりました"));
     expect(err).toBe(retired);
     expect(isQueued(err)).toBe(false);
   });
@@ -393,7 +393,7 @@ describe("TestRejectsEmptyText", () => {
       expect((spawnErr as Error).message).toBe(
         "入力が正しくありません: 最初の指示が空です。エージェントに渡す指示を書いてください",
       );
-      const msgErr = await caught(e.svc.message(at(tk.agents, 0).id, agent.orchestratorName(), text));
+      const msgErr = await caught(e.svc.message(at(tk.agents, 0).id, agent.leadName(), text));
       expect(msgErr).toBeInstanceOf(ValidationError);
       expect((msgErr as Error).message).toBe("入力が正しくありません: 本文が空です。送る文を書いてください");
       expect(e.log.calls()).toEqual([]);
@@ -505,8 +505,8 @@ describe("wsTools から Manager へ", () => {
     const res = await wsMsg(tools).handle({ to: "aurora", text: "直して" });
     expect(res).toEqual({ text: "aurora に送りました", isError: false });
     expect(env.cli.starts().length).toBe(1);
-    expect(env.cli.last().sent()).toEqual(["［orchestrator より］直して"]);
-    expect(await env.tl.list(br.id)).toEqual([message("orchestrator", "", "直して")]);
+    expect(env.cli.last().sent()).toEqual(["［lead より］直して"]);
+    expect(await env.tl.list(br.id)).toEqual([message("lead", "", "直して")]);
     expect(await env.box.list(br.id)).toEqual([]);
   });
 
@@ -524,7 +524,7 @@ describe("wsTools から Manager へ", () => {
       expect(res.text).toBe(
         "受け付けました。相手を起動できなかったので溜めてあり、次に起動したときに届きます。送り直さないでください。",
       );
-      expect(await env.box.list(br.id)).toEqual([message("orchestrator", "", "直して")]);
+      expect(await env.box.list(br.id)).toEqual([message("lead", "", "直して")]);
       // 起動を試みてから溜めたことを、決まった文とキーで残す
       expect(start).toHaveBeenCalledTimes(1);
       expect(warn).toHaveBeenCalledTimes(1);

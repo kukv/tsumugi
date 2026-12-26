@@ -90,6 +90,7 @@ describe("TestFindByAgentFindsOrchestrator", () => {
     if (!o.ok) throw new Error("オーケストレーターがいない");
     const got = await s.tasks().findByAgent(o.value.id);
     expect(got.id).toEqual(want.id);
+    expect(got.agent(o.value.id).name.toString()).toBe("lead");
   });
 });
 
@@ -215,7 +216,7 @@ describe("TestLegacyTaskBranch", () => {
     jsonPaths(
       `{"version":2,"tasks":[{"id":"019b4a10-0000-7000-8000-000000000001","workspace":"alpha","name":"fix/login",` +
         `"dir":"/ws/alpha/tasks/fix-login","mode":"orchestrated",` +
-        `"orchestrator":{"id":"019b4a10-0000-7000-8000-000000000003","role":"orchestrator","name":"orchestrator","worktree":"/ws/alpha/tasks/fix-login"},` +
+        `"orchestrator":{"id":"019b4a10-0000-7000-8000-000000000003","role":"orchestrator","name":"lead","worktree":"/ws/alpha/tasks/fix-login"},` +
         `"agents":[${agents}]}]}`,
     );
   const worker =

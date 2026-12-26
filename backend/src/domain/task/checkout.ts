@@ -85,7 +85,9 @@ function plan(taskDir: fspath.Abs, existing: readonly Checkout[], picks: readonl
   const cs: Checkout[] = [];
   for (const p of picks) {
     let raw = p.repo.name();
-    if ((count.get(toLower(raw)) ?? 0) > 1 || equalFold(raw, agent.orchestratorName().toString())) {
+    // リードの宛先の名前は、エージェントの名前にしない
+    const reserved = [agent.leadName(), agent.legacyOrchestratorName()].some((n) => equalFold(raw, n.toString()));
+    if ((count.get(toLower(raw)) ?? 0) > 1 || reserved) {
       raw = p.repo.parent() + "-" + raw;
     }
     const name = agent.newName(raw);
