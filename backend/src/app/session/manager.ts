@@ -362,7 +362,8 @@ export class Manager {
 
   // contextUsage は id のコンテキストの使用率を返す。動いていれば問い合わせ、取れたら覚えて保存し、返す。
   // 動いていないか取れなければ、最後に取れた値を返す。手元に無ければ(起動し直した直後)、保存した値を読んで覚える。
-  // 一度も取れていなければ ok が false。保存に失敗しても取れた値を返し、保存した値を読めなければ ok が false にする
+  // 一度も取れていなければ ok が false。閉じている途中(retire のあと)に取れた値は覚えも保存もしない。
+  // 保存に失敗しても取れた値を返し、保存した値を読めなければ ok が false にする
   // (どちらもログに残す。使用率のために画面を止めない)。
   // 問い合わせは mu の外で待つ。覚えるのと保存は mu の中で並べる(保存の順が覚えた順とずれないように)。
   async contextUsage(id: agent.ID, signal?: AbortSignal): Promise<Maybe<usage.Context>> {
@@ -370,7 +371,8 @@ export class Manager {
     const p = await e.mu.run(async () => e.proc);
     const got: Maybe<usage.Context> = p === undefined ? { ok: false } : await p.contextUsage();
     return e.mu.run(async () => {
-      if (got.ok) {
+      // 閉じている途中なら、消したあとにファイルを作り直さないよう、覚えも保存もしない
+      if (got.ok && !e.retired) {
         e.context = got;
         await this.saveContextLocked(id, got.value);
       } else if (!e.context.ok) {

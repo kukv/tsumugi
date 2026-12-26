@@ -212,6 +212,8 @@ export class Process implements SessionProcess {
   private killErr: unknown;
   private plan: Maybe<usage.Plan> = { ok: false };
   private context: Maybe<usage.Context> = { ok: false };
+  private contextGate: Promise<void> | undefined;
+  private contextAskCount = 0;
 
   constructor(watch: Watch) {
     this.watch = watch;
@@ -280,7 +282,25 @@ export class Process implements SessionProcess {
     this.watch.notify();
   }
 
+  // holdContextUsage は以後の contextUsage を、返した関数が呼ばれるまで待たせる(問い合わせの途中に割り込むテストのため)。
+  holdContextUsage(): () => void {
+    const { promise, resolve } = Promise.withResolvers<void>();
+    this.contextGate = promise;
+    return () => {
+      this.contextGate = undefined;
+      resolve();
+    };
+  }
+
+  // contextAsks は contextUsage が呼ばれた回数を返す。
+  contextAsks(): number {
+    return this.contextAskCount;
+  }
+
   async contextUsage(): Promise<Maybe<usage.Context>> {
+    this.contextAskCount++;
+    this.watch.notify();
+    if (this.contextGate !== undefined) await this.contextGate;
     return this.context;
   }
 
@@ -587,6 +607,7 @@ export class ContextStore implements SessionContextStore {
   private readonly saved = new Map<string, usage.Context>();
   private lastErr: unknown;
   private saveErr: unknown;
+  private lastCount = 0;
 
   // failLast は以後の last が err を投げるようにする。undefined で元に戻す。
   failLast(err: unknown): void {
@@ -599,6 +620,7 @@ export class ContextStore implements SessionContextStore {
   }
 
   async last(id: agent.ID): Promise<Maybe<usage.Context>> {
+    this.lastCount++;
     if (this.lastErr !== undefined) throw this.lastErr;
     const c = this.saved.get(id.toString());
     return c === undefined ? { ok: false } : { ok: true, value: c };
@@ -607,6 +629,11 @@ export class ContextStore implements SessionContextStore {
   async save(id: agent.ID, c: usage.Context): Promise<void> {
     if (this.saveErr !== undefined) throw this.saveErr;
     this.saved.set(id.toString(), c);
+  }
+
+  // lastCalls は last が呼ばれた回数を返す。
+  lastCalls(): number {
+    return this.lastCount;
   }
 
   // stored は id に保存された値を返す。failLast の影響は受けない。

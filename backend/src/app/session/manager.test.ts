@@ -1045,6 +1045,31 @@ describe("TestContextUsagePersists", () => {
     }
   });
 
+  test("問い合わせの途中で引退したら、取れた値を保存しない", async () => {
+    const e = newEnv("");
+    await send(e, "hello");
+    const p = e.cli.last();
+    p.setContextUsage({ ok: true, value: ctx });
+    const release = p.holdContextUsage();
+    const asking = e.m.contextUsage(e.id);
+    await waitFor(e, "問い合わせ", () => p.contextAsks() === 1);
+    const retiring = e.m.retire(e.id);
+    await waitFor(e, "停止", () => p.stops() === 1);
+    release();
+    await Promise.all([asking, retiring]);
+    expect(e.ctxs.stored(e.id)).toEqual({ ok: false });
+  });
+
+  test("手元に値があって問い合わせで取れないときは、保存した値を読まない", async () => {
+    const e = newEnv("");
+    await send(e, "hello");
+    e.cli.last().setContextUsage({ ok: true, value: ctx });
+    await e.m.contextUsage(e.id);
+    e.cli.last().setContextUsage({ ok: false });
+    expect(await e.m.contextUsage(e.id)).toEqual({ ok: true, value: ctx });
+    expect(e.ctxs.lastCalls()).toBe(0);
+  });
+
   test("保存した値を読めなければ ok が false でログに残す", async () => {
     const logged = spyOn(console, "warn").mockImplementation(() => {});
     try {

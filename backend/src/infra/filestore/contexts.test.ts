@@ -67,4 +67,10 @@ describe("TestContextsBrokenFile", () => {
       `コンテキストの使用率 ${id.toString()} が壊れています: json: cannot unmarshal string into Go value contextRow.percent of type float64`,
     );
   });
+  test("トークン数が整数でない", async () => {
+    const { id, err } = await broken(`{"percent":42,"tokens":1.5,"maxTokens":2}`);
+    expect((err as Error).message).toBe(
+      `コンテキストの使用率 ${id.toString()} が壊れています: json: cannot unmarshal number into Go value contextRow.tokens of type int`,
+    );
+  });
 });

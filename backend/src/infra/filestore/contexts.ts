@@ -21,8 +21,8 @@ function decodeContextRow(v: unknown): ContextRow {
   const o = decode.object(v, w);
   return {
     percent: decode.float(o, "percent", w),
-    tokens: decode.float(o, "tokens", w),
-    maxTokens: decode.float(o, "maxTokens", w),
+    tokens: decode.int(o, "tokens", w),
+    maxTokens: decode.int(o, "maxTokens", w),
   };
 }
 
