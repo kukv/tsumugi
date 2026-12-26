@@ -51,47 +51,15 @@ export function firstWrite(parts: readonly Part[], style: PathStyle, targets: re
     return -1;
   }
   const ws: Worktree[] = targets.map((d) => ({ key: foldKey(style, d), name: lastElement(style, foldKey(style, d)) }));
-  return firstWriting(parts, style, (folded, words, dir, valueBases, allValues) =>
-    pointsAt(folded, words, style, dir, ws, valueBases, allValues),
-  );
-}
-
-// firstWriteUnder は、部分のうち root(タスクのディレクトリ)の下で、excludes(自分とほかの worktree)のどれの下でもない場所を指し、
-// 読むだけでない最初のものの位置を返す。無ければ -1。環境変数の扱いと読むだけかの決まりは firstWrite と同じ。
-// root を含むディレクトリ(.. で出た先など)を指す語も、root の下を指すとみなす。
-export function firstWriteUnder(
-  parts: readonly Part[],
-  style: PathStyle,
-  root: string,
-  excludes: readonly string[],
-): number {
-  const rootKey = foldKey(style, root);
-  const ex = excludes.map((d) => foldKey(style, d));
-  return firstWriting(parts, style, (folded, words, dir, valueBases, allValues) =>
-    pointsUnder(folded, words, style, dir, rootKey, ex, valueBases, allValues),
-  );
-}
-
-type Points = (
-  folded: string,
-  words: readonly string[],
-  dir: string,
-  valueBases: readonly string[],
-  allValues: boolean,
-) => boolean;
-
-// firstWriting は、points が真の部分のうち、読むだけでない(> で書くものも含む)最初のものの位置を返す。無ければ -1。
-// 環境変数を置くコマンドなら、置いた値は後ろのどの部分の git の -C の先からも解かれうるので、
-// すべての部分のすべての語を値とみなし、基準のディレクトリとどの -C の先からも解く。
-// そのうえで指す部分があれば、全体を拒否するよう 0 を返す(置いた値が後ろの git を動かしうる)。
-function firstWriting(parts: readonly Part[], style: PathStyle, points: Points): number {
   const ats = parts.map((p) => p.at);
   const setsEnv = setsEnvironment(parts.map((p) => p.words));
-  const hits = parts.map((p) => points(foldCommand(style, p.seg), p.words, p.dir, setsEnv ? ats : [p.at], setsEnv));
-  if (setsEnv && hits.some((h) => h)) {
+  const points = parts.map((p) =>
+    pointsAt(foldCommand(style, p.seg), p.words, style, p.dir, ws, setsEnv ? ats : [p.at], setsEnv),
+  );
+  if (setsEnv && points.some((p) => p)) {
     return 0;
   }
-  return parts.findIndex((p, k) => hits[k] === true && (p.seg.includes(">") || !readsOnly(p.words, style)));
+  return parts.findIndex((p, k) => points[k] === true && (p.seg.includes(">") || !readsOnly(p.words, style)));
 }
 
 // a が b そのものか、b の下かを返す(どちらも key の形)。
@@ -324,62 +292,6 @@ function pointsAt(
           if (within(p, sr.key) || within(sr.key, p)) {
             return true;
           }
-        }
-      }
-    }
-  }
-  return false;
-}
-
-// 部分が root の下で excludes のどれの下でもない場所を指すかを返す。指すのは次のどれか。
-// - 基準のディレクトリ(cd のあと)か git の -C の先がそういう場所
-// - root の絶対パスのあとに続くパスが、foldCommand した部分 folded に字面で現れ、そういう場所を指す(空白を含むパスのため)
-// - 語がそういう場所か、root を含むディレクトリ(* などの glob は手前のディレクトリで見る)
-// 語の解き方は pointsAt と同じ。
-function pointsUnder(
-  folded: string,
-  words: readonly string[],
-  style: PathStyle,
-  dir: string,
-  root: string,
-  excludes: readonly string[],
-  valueBases: readonly string[],
-  allValues: boolean,
-): boolean {
-  const inside = (p: string) => within(p, root) && !excludes.some((e) => within(p, e));
-  const bases = wordBases(words, style, dir);
-  const at = bases[bases.length - 1] ?? dir;
-  if (inside(dir) || inside(at)) {
-    return true;
-  }
-  for (const prefix of spellings(style, dirPrefix(root))) {
-    for (let i = folded.indexOf(prefix); i >= 0; i = folded.indexOf(prefix, i + 1)) {
-      // root 自体に空白などが含まれることがあるので、終わりは root/ の後ろから探す
-      let end = i + prefix.length;
-      while (end < folded.length && !pathTerminators.includes(folded.charAt(end))) {
-        end++;
-      }
-      if (inside(foldKey(style, folded.slice(i, end)))) {
-        return true;
-      }
-    }
-  }
-  const start = commandStart(words);
-  for (const [k, w] of words.entries()) {
-    const wordBase = bases[k] ?? dir;
-    const isValue = allValues || (k < start && isAssignment(w));
-    const candidates = isValue ? [wordBase, ...valueBases] : [wordBase];
-    for (const raw of tokens(bare(style, w), style)) {
-      let t = foldCommand(style, raw);
-      const glob = indexGlob(t);
-      if (glob >= 0) {
-        const slash = t.lastIndexOf("/", glob);
-        t = slash < 0 ? "." : t.slice(0, slash + 1);
-      }
-      for (const base of candidates) {
-        const p = resolveWord(style, t, base);
-        if (inside(p) || within(root, p)) {
-          return true;
         }
       }
     }
