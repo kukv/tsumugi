@@ -4,7 +4,6 @@ import { type ComponentProps, useRef, useState } from "react";
 import { expect, test, vi } from "vitest";
 import { fakeApi } from "../../testing/fakeApi";
 import { renderWithApi } from "../../testing/render";
-import { stubScroll } from "../../testing/stubScroll";
 import {
   sampleAgent,
   sampleOrchestrator,
@@ -14,6 +13,7 @@ import {
   sampleNoticeTimeline,
   sampleRestartedTimeline,
 } from "../../testing/samples";
+import { stubScroll } from "../../testing/stubScroll";
 import { ConversationPane } from "./ConversationPane";
 import { createDrafts } from "./drafts";
 

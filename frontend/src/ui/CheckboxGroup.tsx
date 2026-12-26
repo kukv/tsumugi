@@ -37,16 +37,16 @@ export function CheckboxGroup({ label, options, value, onValueChange, disabled }
                 onChange={(e) => toggle(option.value, e.target.checked)}
                 disabled={disabled}
                 aria-describedby={option.description ? descriptionId : undefined}
-                className="peer size-4 shrink-0 accent-accent disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                className="peer size-4 shrink-0 accent-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50"
               />
               <label
                 htmlFor={itemId}
-                className="min-w-0 cursor-pointer break-all text-ui text-ink peer-disabled:cursor-not-allowed peer-disabled:text-ink-sub"
+                className="min-w-0 cursor-pointer text-ui break-all text-ink peer-disabled:cursor-not-allowed peer-disabled:text-ink-sub"
               >
                 {option.label}
               </label>
               {option.description && (
-                <span id={descriptionId} className="col-start-2 break-all text-xs text-ink-sub">
+                <span id={descriptionId} className="col-start-2 text-xs break-all text-ink-sub">
                   {option.description}
                 </span>
               )}

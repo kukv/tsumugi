@@ -1,4 +1,13 @@
 {
   "$schema": "./node_modules/oxfmt/configuration_schema.json",
-  "printWidth": 120
+  "printWidth": 120,
+  // 外部、親、同じ階層の順に、空行を入れずに並べる。型の import も同じ並びに混ぜる
+  "sortImports": {
+    "newlinesBetween": false,
+    "groups": [["builtin", "external"], "parent", ["sibling", "index"], "unknown"]
+  },
+  "sortTailwindcss": {
+    "stylesheet": "./src/theme/index.css",
+    "functions": ["cx"]
+  }
 }

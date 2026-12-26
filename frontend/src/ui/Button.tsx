@@ -42,7 +42,7 @@ export function Button({
       disabled={disabled || loading}
       aria-busy={loading ? "true" : undefined}
       className={cx(
-        "inline-flex shrink-0 items-center justify-center gap-2 rounded-control whitespace-nowrap disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
+        "inline-flex shrink-0 items-center justify-center gap-2 rounded-control whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed",
         variants[variant],
         sizes[size],
         className,

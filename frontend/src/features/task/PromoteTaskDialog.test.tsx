@@ -10,8 +10,8 @@ import {
   type RepoOptionView,
   type TaskView,
 } from "../../api/client";
-import { NoticeHost } from "../../app/NoticeHost";
 import { clearNotice } from "../../app/notice";
+import { NoticeHost } from "../../app/NoticeHost";
 import { fakeApi } from "../../testing/fakeApi";
 import { renderWithApi } from "../../testing/render";
 import { samplePromotedTask, sampleRepos, sampleTask, sampleTree } from "../../testing/samples";

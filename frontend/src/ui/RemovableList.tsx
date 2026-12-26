@@ -52,7 +52,7 @@ export function RemovableList({ label, items, onRemove, disabled }: Props) {
               {/* detail の中の欄が項目ごとに同じ名前で並んでも、どの項目のものか分かるよう、項目の名前でまとめる */}
               <div role="group" aria-labelledby={nameId} className="flex flex-col gap-2 py-1 pr-1 pl-2.5">
                 <div className="flex items-center gap-2">
-                  <span id={nameId} className={item.content ? "sr-only" : "min-w-0 flex-1 break-all text-ui text-ink"}>
+                  <span id={nameId} className={item.content ? "sr-only" : "min-w-0 flex-1 text-ui break-all text-ink"}>
                     {item.label}
                   </span>
                   {item.content}
