@@ -8,6 +8,7 @@ import * as fspathtest from "../../fspathtest/fspathtest";
 import type { ToolResult, ToolSpec } from "../session/cli";
 import { QueuedError } from "../session/errors";
 import type { Added } from "./service";
+import type { Approved } from "./tools";
 import { type AddInput, addedText, type Member, membersText, type SpawnInput, type WsHandlers, wsTools } from "./tools";
 
 // 偽の WsHandlers に届いた呼び出し。
@@ -29,7 +30,7 @@ function fakeHandlers(
     members?: Member[];
     messageError?: unknown;
     specError?: unknown;
-    approved?: boolean;
+    approved?: Approved;
     fail?: unknown;
   } = {},
 ): { h: WsHandlers; calls: Call[] } {
@@ -70,7 +71,7 @@ function fakeHandlers(
     async approve(caller, name) {
       calls.push({ op: "approve", caller, name });
       if (res.fail !== undefined) throw res.fail;
-      return res.approved ?? true;
+      return res.approved ?? { approved: true, notified: true };
     },
   };
   return { h, calls };
@@ -282,18 +283,29 @@ describe("TestSpecTool", () => {
 describe("TestApproveToolText", () => {
   test("通したら承認したと返す", async () => {
     const caller = agent.newID();
-    const { h, calls } = fakeHandlers({ approved: true });
+    const { h, calls } = fakeHandlers({ approved: { approved: true, notified: true } });
     const res = await callTool(wsTools(agent.roleOrchestrator, caller, h, true), "ws_approve", { name: "aurora" });
     expect(res).toEqual({ text: "aurora の spec を承認しました", isError: false });
     expect(calls).toEqual([{ op: "approve", caller, name: agent.newName("aurora") }]);
   });
 
   test("もう承認済みならそう返す", async () => {
-    const { h } = fakeHandlers({ approved: false });
+    const { h } = fakeHandlers({ approved: { approved: false, notified: false } });
     const res = await callTool(wsTools(agent.roleOrchestrator, agent.newID(), h, true), "ws_approve", {
       name: "aurora",
     });
     expect(res).toEqual({ text: "aurora の spec はもう承認済みです", isError: false });
+  });
+
+  test("承認したが知らせを届けられなければ、ws_msg で伝えるよう返す", async () => {
+    const { h } = fakeHandlers({ approved: { approved: true, notified: false } });
+    const res = await callTool(wsTools(agent.roleOrchestrator, agent.newID(), h, true), "ws_approve", {
+      name: "aurora",
+    });
+    expect(res).toEqual({
+      text: "aurora の spec を承認しましたが、知らせを届けられませんでした。ws_msg で承認したことを伝えてください",
+      isError: false,
+    });
   });
 });
 

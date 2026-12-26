@@ -588,11 +588,11 @@ describe("TestSubmitSpec", () => {
 describe("TestApproveTool", () => {
   const notice = "リードが spec を承認しました。実装に入ってください。";
 
-  test("通したらシニアに承認の知らせを届けて true", async () => {
+  test("通したらシニアに承認の知らせを届け、承認して届けたと返す", async () => {
     const tk = teamTask();
     const e = newEnv(tk);
     const br = at(tk.agents, 0);
-    expect(await e.svc.approve(orchestratorOf(tk).id, br.name)).toBe(true);
+    expect(await e.svc.approve(orchestratorOf(tk).id, br.name)).toEqual({ approved: true, notified: true });
     const calls = e.log.calls();
     expect(calls.map((c) => c.method)).toEqual(["Approve", "Deliver"]);
     expect(at(calls, 0).task).toEqual(tk.id);
@@ -601,11 +601,14 @@ describe("TestApproveTool", () => {
     expect(at(calls, 1).event).toEqual(message("lead", "", notice));
   });
 
-  test("もう承認済みなら知らせを届けず false", async () => {
+  test("もう承認済みなら知らせを届けず、承認していないと返す", async () => {
     const tk = teamTask();
     const e = newEnv(tk);
     e.spawner.approved = false;
-    expect(await e.svc.approve(orchestratorOf(tk).id, at(tk.agents, 0).name)).toBe(false);
+    expect(await e.svc.approve(orchestratorOf(tk).id, at(tk.agents, 0).name)).toEqual({
+      approved: false,
+      notified: false,
+    });
     expect(e.log.methods()).toEqual(["Approve"]);
   });
 
@@ -618,21 +621,61 @@ describe("TestApproveTool", () => {
 });
 
 describe("TestApproveDeliverFails", () => {
-  test("承認したあと知らせが溜まっただけなら、ログに残して true", async () => {
-    const tk = teamTask();
-    const e = newEnv(tk);
-    e.sessions.deliverErr = queued();
+  const approveTool = (e: ReturnType<typeof newEnv>, tk: ReturnType<typeof teamTask>) =>
+    wsTools(agent.roleOrchestrator, orchestratorOf(tk).id, e.svc, true)
+      .find((t) => t.name === "ws_approve")
+      ?.handle({ name: "aurora" });
+
+  test("承認したあと知らせが溜まっただけなら、ログに残して承認したと返す", async () => {
     const warn = spyOn(console, "warn").mockImplementation(() => {});
     try {
-      expect(await e.svc.approve(orchestratorOf(tk).id, at(tk.agents, 0).name)).toBe(true);
+      const tk = teamTask();
+      const e = newEnv(tk);
+      e.sessions.deliverErr = queued();
+      expect(await e.svc.approve(orchestratorOf(tk).id, at(tk.agents, 0).name)).toEqual({
+        approved: true,
+        notified: true,
+      });
       expect(warn).toHaveBeenCalledTimes(1);
-      // 道具も成功にする(承認はもう効いている)
-      const res = await wsTools(agent.roleOrchestrator, orchestratorOf(tk).id, e.svc, true)
-        .find((t) => t.name === "ws_approve")
-        ?.handle({ name: "aurora" });
-      expect(res).toEqual({ text: "aurora の spec を承認しました", isError: false });
+      // 道具も成功にする(承認はもう効いている)。承認を重ねないよう env を分ける
+      const e2 = newEnv(tk);
+      e2.sessions.deliverErr = queued();
+      expect(await approveTool(e2, tk)).toEqual({ text: "aurora の spec を承認しました", isError: false });
+      expect(warn).toHaveBeenCalledTimes(2);
     } finally {
       warn.mockRestore();
     }
+  });
+
+  test("溜められずに失敗しても、ログに残して成功にし、ws_msg で伝えるよう返す", async () => {
+    const error = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const tk = teamTask();
+      const e = newEnv(tk);
+      e.sessions.deliverErr = new Error("boom");
+      expect(await e.svc.approve(orchestratorOf(tk).id, at(tk.agents, 0).name)).toEqual({
+        approved: true,
+        notified: false,
+      });
+      expect(error).toHaveBeenCalledTimes(1);
+      const e2 = newEnv(tk);
+      e2.sessions.deliverErr = new Error("boom");
+      expect(await approveTool(e2, tk)).toEqual({
+        text: "aurora の spec を承認しましたが、知らせを届けられませんでした。ws_msg で承認したことを伝えてください",
+        isError: false,
+      });
+      expect(error).toHaveBeenCalledTimes(2);
+    } finally {
+      error.mockRestore();
+    }
+  });
+
+  test("取り消されたら signal.reason をそのまま投げる", async () => {
+    const tk = teamTask();
+    const e = newEnv(tk);
+    const c = new AbortController();
+    c.abort();
+    e.sessions.deliverErr = c.signal.reason;
+    await expect(e.svc.approve(orchestratorOf(tk).id, at(tk.agents, 0).name, c.signal)).rejects.toBe(c.signal.reason);
   });
 });

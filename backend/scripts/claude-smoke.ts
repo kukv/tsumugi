@@ -147,7 +147,7 @@ async function main(): Promise<void> {
     },
     async approve(caller, name) {
       calls.push({ tool: "ws_approve", caller: caller.toString(), args: name.toString() });
-      return true;
+      return { approved: true, notified: true };
     },
   };
   const agentID = agent.newID();

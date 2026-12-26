@@ -46,9 +46,16 @@ export interface WsHandlers {
   branch(caller: agent.ID, name: branch.Name, worktree: Maybe<agent.Name>, signal?: AbortSignal): Promise<branch.Name>;
   // submitSpec はシニア caller の spec をリードに届ける。溜めただけなら QueuedError(か、それを cause に持つエラー)を投げる。
   submitSpec(caller: agent.ID, text: string, signal?: AbortSignal): Promise<void>;
-  // approve はリード caller の依頼で名前のシニアの spec を承認する。通したら true、もう承認済みなら false。
-  approve(caller: agent.ID, name: agent.Name, signal?: AbortSignal): Promise<boolean>;
+  // approve はリード caller の依頼で名前のシニアの spec を承認し、承認したかと知らせを届けたかを返す。
+  approve(caller: agent.ID, name: agent.Name, signal?: AbortSignal): Promise<Approved>;
 }
+
+// Approved は approve の結果。approved はこの呼び出しで承認したか(もう承認済みなら偽)。
+// notified はシニアに承認の知らせを届けた(か、次の起動で届くよう溜めた)か。approved が偽なら偽。
+export type Approved = {
+  readonly approved: boolean;
+  readonly notified: boolean;
+};
 
 // queuedNote は、ws_msg と ws_spec が溜まっただけ(QueuedError)のときに返す文。受け付けたので送り直させない。
 const queuedNote =
@@ -214,8 +221,14 @@ export function wsTools(role: agent.Role, caller: agent.ID, h: WsHandlers, revie
       },
       handle: guarded(async (args, signal) => {
         const raw = args["name"] ?? "";
-        const approved = await h.approve(caller, agent.newName(raw), signal);
-        return ok(approved ? `${raw} の spec を承認しました` : `${raw} の spec はもう承認済みです`);
+        const r = await h.approve(caller, agent.newName(raw), signal);
+        if (!r.approved) return ok(`${raw} の spec はもう承認済みです`);
+        if (!r.notified) {
+          return ok(
+            `${raw} の spec を承認しましたが、知らせを届けられませんでした。ws_msg で承認したことを伝えてください`,
+          );
+        }
+        return ok(`${raw} の spec を承認しました`);
       }),
     });
   }
