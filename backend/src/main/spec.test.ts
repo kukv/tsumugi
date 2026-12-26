@@ -306,6 +306,44 @@ describe("TestSpecLeadCurrent", () => {
   });
 });
 
+// シニアのほかの worktree も、呼ばれるたびにタスクを引き直して決める。
+describe("TestSpecAgentOthers", () => {
+  test("リードの worktree とほかのシニアの worktree を返し、自分のものは入れない", async () => {
+    const { tk, a } = orchestratedTask();
+    const found: { id: string; signal: AbortSignal | undefined }[] = [];
+    let now = tk;
+    const got = await build(tk, a, {
+      find: async (id, signal) => {
+        found.push({ id: id.toString(), signal });
+        return now;
+      },
+    });
+    const g = agentGuard(got);
+    const dir = (n: string) => fspathtest.path(`/ws/alpha/tasks/feature-sso/${n}`);
+
+    const ac = new AbortController();
+    expect(strs(await g.others(ac.signal))).toEqual([dir("warden-tf"), dir("aurora-2")]);
+    expect(found).toEqual([{ id: tk.id.toString(), signal: ac.signal }]);
+
+    // ほかのシニアがいなくなれば、そのチェックアウトはリードの worktree になる
+    now = tk.with({ agents: tk.agents.filter((x) => x.id.equals(a.id)) });
+    expect(strs(await g.others())).toEqual([dir("warden-tf")]);
+  });
+
+  test("タスクを引けなければ投げる", async () => {
+    const { tk, a } = orchestratedTask();
+    const boom = new Error("boom");
+    const g = agentGuard(
+      await build(tk, a, {
+        find: async () => {
+          throw boom;
+        },
+      }),
+    );
+    await expect(g.others()).rejects.toBe(boom);
+  });
+});
+
 // 方針ファイルの役割の節を、役割の指示の後ろに足す。
 describe("TestSpecPolicyFile", () => {
   test("SpecPolicyFile", async () => {

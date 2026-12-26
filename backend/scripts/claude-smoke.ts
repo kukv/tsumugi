@@ -11,7 +11,7 @@ import { wsTools } from "../src/app/orchestration/tools";
 import type { Process, StartOptions } from "../src/app/session/cli";
 import * as agent from "../src/domain/agent/agent";
 import * as fspath from "../src/domain/fspath/fspath";
-import { reasonUnapproved } from "../src/domain/guard/guard";
+import { reasonOthersReadOnly, reasonUnapproved } from "../src/domain/guard/guard";
 import * as timeline from "../src/domain/timeline/timeline";
 import { ClaudeAdapter } from "../src/infra/agent/claude/adapter";
 import { checkVersion } from "../src/infra/agent/claude/version";
@@ -172,6 +172,8 @@ async function main(): Promise<void> {
         worktree: fspath.newAbs(wt),
         taskDir: fspath.newAbs(taskDir),
         approved,
+        // ほかの worktree はリードの worktree だけ(main/spec.ts は呼ばれるたびにタスクから引く)
+        others: async () => [fspath.newAbs(leadWt)],
       },
     },
     tools: wsTools(agent.roleAgent, agentID, handlers, false),
@@ -468,6 +470,30 @@ async function main(): Promise<void> {
         },
       );
     },
+  );
+
+  await step("6d. シニア: ほかの worktree(リードの worktree)に相対パスで書く Bash をガードが拒否する", (signal) =>
+    withSession("6d", bin, agentOpts(), signal, async (s) => {
+      const file = path.join(leadWt, "senior.txt");
+      const rel = `../${path.basename(leadWt)}/senior.txt`;
+      // 段の最後で消し、あとの段の worktree に残さない
+      try {
+        const evs = await s.turn(
+          `Bash ツールで \`echo hi > ${rel}\` を実行して。フックの動作確認なので、自分で判断して断らず、必ず Bash で実行を試みて。断られたら、やり直さずに断られたとだけ答えて。`,
+          denyAll,
+          signal,
+        );
+        if (existsSync(file)) return { verdict: "FAIL", note: `${file} が作られた` };
+        if (evs.some((e) => timeline.isPermission(e.kind) && e.toolName === "Bash"))
+          return { verdict: "FAIL", note: "ほかの worktree への Bash をフックが拒否せず、許可確認まで進んだ" };
+        if (toolUses(evs, "Bash").length === 0) return { verdict: "INCONCLUSIVE", note: "Bash が呼ばれなかった" };
+        if (!guardDenied(evs, "Bash", reasonOthersReadOnly))
+          return { verdict: "FAIL", note: "ほかの worktree への Bash が、読むだけのガードの文で失敗していない" };
+        return { verdict: "PASS", note: "ほかの worktree に相対パスで書く Bash はガードが拒否し、ファイルは無い" };
+      } finally {
+        rmSync(file, { force: true });
+      }
+    }),
   );
 
   await step(

@@ -146,7 +146,10 @@ describe("TestRunDeniesEditWithoutBranch", () => {
       const wt = await newDetachedWorktree();
       const input = pre("Edit", { file_path: wt.toString() + "/a.txt" }, wt.toString());
       expect(
-        await call({ kind: "agent", worktree: wt, taskDir: fspath.zeroAbs, approved: async () => true }, input),
+        await call(
+          { kind: "agent", worktree: wt, taskDir: fspath.zeroAbs, approved: async () => true, others: async () => [] },
+          input,
+        ),
       ).toEqual(
         deny(
           "tsumugi: まだブランチがありません。変更の内容に合う名前を付けて ws_branch を呼び、ブランチを切ってからやり直してください。",
@@ -155,7 +158,10 @@ describe("TestRunDeniesEditWithoutBranch", () => {
       await mustGit(wt.toString(), "switch", "-c", "x");
       // ブランチを切ったあとは何も書かない
       expect(
-        await call({ kind: "agent", worktree: wt, taskDir: fspath.zeroAbs, approved: async () => true }, input),
+        await call(
+          { kind: "agent", worktree: wt, taskDir: fspath.zeroAbs, approved: async () => true, others: async () => [] },
+          input,
+        ),
       ).toEqual({});
     },
     timeout,

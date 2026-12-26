@@ -106,10 +106,10 @@ export function isGit(s: PathStyle, word: string): boolean {
 }
 
 // Bash のコマンドの写しを、foldKey の形のパスを探せる形にする。
-// Windows: \ を / に、連続する / をたたみ、小文字にする。Unix: そのまま。
+// Windows: \ を / に、連続する / をたたみ、小文字にする。Unix: 小文字にするだけ(Mac も大文字と小文字を区別しない)。
 export function foldCommand(s: PathStyle, command: string): string {
   if (!isWindows(s)) {
-    return command;
+    return toLower(command);
   }
   command = command.replaceAll("\\", "/");
   while (command.includes("//")) {
@@ -119,12 +119,16 @@ export function foldCommand(s: PathStyle, command: string): string {
 }
 
 // key を、foldCommand と同じ小文字のそろえ方(Unicode 全体の strings.ToLower)にしたもの。
-// Bash のコマンドの写しの中でパスを探すときに、両側のそろえ方を合わせるために使う。Unix: key のまま。
+// Bash のコマンドの写しの中でパスを探すときに、両側のそろえ方を合わせるために使う。Unix でも小文字にする。
 export function foldKey(s: PathStyle, p: string): string {
-  if (!isWindows(s)) {
-    return key(s, p);
-  }
   return toLower(key(s, p));
+}
+
+// caseKey は編集の対象と worktree を比べるための形。key を、Unix でも Windows と同じく ASCII の A-Z だけ小文字にする
+// (Mac も大文字と小文字を区別しない。ASCII でない文字をそろえないぶんは、違うパスとみなして拒否する側に倒れる)。
+export function caseKey(s: PathStyle, p: string): string {
+  const k = key(s, p);
+  return isWindows(s) ? k : asciiLower(k);
 }
 
 // key の形のディレクトリの前置き(c:/users/me/t/)を、コマンドの中で探す書き方の一覧にする。

@@ -433,3 +433,67 @@ describe("TestLeadBashWindows", () => {
     }
   });
 });
+
+// 引用符の連結、大文字と小文字、less のログの書き出しで、シニアの worktree に書くのを見逃さない。
+describe("TestLeadBashSeniorWriteSpelling", () => {
+  const tests = [
+    'rm "auro"ra-2/x',
+    "rm 'aur'\"ora-2\"/x",
+    "rm au\\rora-2/x",
+    'cd "auro"ra-2 && rm x',
+    'git -C "auro"ra-2 commit -m x',
+    "rm Aurora-2/x",
+    "rm AURORA-2/x",
+    "rm " + taskDir + "/Aurora-2/x",
+    "cd Aurora-2 && rm x",
+    "less -o aurora-2/log aurora-2/x",
+    "less -oaurora-2/log aurora-2/x",
+    "less -O aurora-2/log aurora-2/x",
+    "less -No aurora-2/log aurora-2/x",
+    "less --log-file=aurora-2/log aurora-2/x",
+    "less --log-file aurora-2/log aurora-2/x",
+    "less --LOG-FILE=aurora-2/log aurora-2/x",
+    "less --log=aurora-2/log aurora-2/x",
+    "less +saurora-2/log aurora-2/x",
+    "file -C -m aurora-2/magic",
+    "file --compile -m aurora-2/magic",
+  ];
+  for (const command of tests) {
+    test(command, () => {
+      const d = guard.decideLead(request({ tool: "Bash", command, cwd: taskDir }), scope(false), identity);
+      expect(d).toEqual({ deny: true, reason: readOnly });
+    });
+  }
+
+  for (const command of [
+    'cat "auro"ra-2/x',
+    "less aurora-2/x",
+    "less -N aurora-2/x",
+    "cat Aurora-2/x",
+    "rm aurora/x",
+  ]) {
+    test("通す: " + command, () => {
+      const d = guard.decideLead(request({ tool: "Bash", command, cwd: taskDir }), scope(false), identity);
+      expect(d).toEqual({ deny: false, reason: "" });
+    });
+  }
+});
+
+describe("TestLeadEditIgnoresCase", () => {
+  test("Mac でも大文字と小文字を区別せずに、リードの worktree の中かを見る", () => {
+    for (const tool of editTools) {
+      const d = guard.decideLead(
+        request({ tool, path: taskDir + "/NIMBUS/a.ts", cwd: taskDir }),
+        scope(false),
+        identity,
+      );
+      expect({ tool, d }).toEqual({ tool, d: { deny: false, reason: "" } });
+      const s = guard.decideLead(
+        request({ tool, path: taskDir + "/Aurora-2/a.ts", cwd: taskDir }),
+        scope(false),
+        identity,
+      );
+      expect({ tool, s }).toEqual({ tool, s: { deny: true, reason: outside } });
+    }
+  });
+});

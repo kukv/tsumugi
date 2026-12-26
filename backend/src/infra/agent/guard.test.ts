@@ -526,3 +526,36 @@ describe("TestAgentApproval", () => {
     });
   });
 });
+
+// シニアのほかの worktree は、道具が呼ばれるたびに others で引き、指すコマンドは読むだけに限る。
+describe("TestAgentOthers", () => {
+  const readOnly = "tsumugi: 同じタスクのほかの worktree は読むだけにしてください。";
+  const failed = "tsumugi: 道具の呼び出しを確かめられませんでした。";
+
+  test("ほかの worktree に書く Bash と Monitor を拒否し、読むだけなら通す", async () => {
+    const task = tempDir();
+    const wt = path.join(task, "aurora");
+    const s = scope(wt, task, [path.join(task, "nimbus")]);
+    for (const tool of ["Bash", "Monitor"]) {
+      expect({ tool, d: await checkTool(s, tool, { command: "rm ../nimbus/f" }, wt) }).toEqual({
+        tool,
+        d: { deny: true, reason: readOnly },
+      });
+      expect({ tool, d: await checkTool(s, tool, { command: "cat ../nimbus/f" }, wt) }).toEqual({
+        tool,
+        d: { deny: false },
+      });
+    }
+  });
+
+  test("ほかの worktree を引くところで投げたら拒否", async () => {
+    const wt = tempDir();
+    const s: GuardScope = {
+      ...scope(wt),
+      others: async () => {
+        throw new Error("boom");
+      },
+    };
+    expect(await checkTool(s, "Bash", { command: "ls" }, wt)).toEqual({ deny: true, reason: failed });
+  });
+});

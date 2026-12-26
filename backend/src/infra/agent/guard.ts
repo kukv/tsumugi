@@ -70,7 +70,8 @@ async function decideAgentAsync(
     detached: await detached(scope.worktree, signal),
     unapproved: !(await scope.approved(signal)),
   };
-  const s: guard.Scope = { worktree: scope.worktree.toString(), taskDir: scope.taskDir.toString() };
+  const others = (await scope.others(signal)).map((d) => d.toString());
+  const s: guard.Scope = { worktree: scope.worktree.toString(), taskDir: scope.taskDir.toString(), others };
   return decideAsync((resolve) => guard.decide(r, s, resolve), signal);
 }
 

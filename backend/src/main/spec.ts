@@ -86,11 +86,17 @@ function withPolicy(body: string): string {
 
 // agentGuard はシニアのガードの範囲を組む。承認を求めるワークスペースでは、道具が呼ばれるたびにタスクを引き直して
 // 自分の承認の状態を見る(ガードは道具のたびに引くので、fs や git には触れない)。タスクから消えていれば NotFoundError を投げ、ガードが拒否する。
+// ほかの worktree(リードの worktree とほかのシニアの worktree)も、シニアを作るたびに変わるので、呼ばれるたびに引き直す。
 function agentGuard(t: task.Task, a: agent.Agent, d: SpecDeps, review: boolean): AgentGuard {
   const approved = review
     ? async (signal?: AbortSignal) => agent.isApproved((await d.tasks.find(t.id, signal)).agent(a.id).approval)
     : async () => true;
-  return { kind: "agent", worktree: a.worktree, taskDir: t.dir, approved };
+  const others = async (signal?: AbortSignal) => {
+    const now = await d.tasks.find(t.id, signal);
+    const all = [...now.leadCheckouts().map((c) => c.worktree), ...now.seniorWorktrees()];
+    return all.filter((w) => !w.equals(a.worktree));
+  };
+  return { kind: "agent", worktree: a.worktree, taskDir: t.dir, approved, others };
 }
 
 // leadGuard はリードのガードの範囲を組む。シニアを作るたびに変わるので、起動した時点のタスクを覚えず、呼ばれるたびに引き直す。

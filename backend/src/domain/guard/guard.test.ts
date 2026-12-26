@@ -10,7 +10,7 @@ function request(r: Partial<guard.Request>): guard.Request {
 }
 
 function scope(s: Partial<guard.Scope>): guard.Scope {
-  return { worktree: "", taskDir: "", ...s };
+  return { worktree: "", taskDir: "", others: [], ...s };
 }
 
 const editTools = ["Edit", "Write", "MultiEdit", "NotebookEdit"];
@@ -510,5 +510,81 @@ describe("TestDecideApproved", () => {
     expect(
       guard.decide(request({ tool: "Bash", command: "git commit -m x", cwd: wt }), scope({ worktree: wt }), identity),
     ).toEqual({ deny: false, reason: "" });
+  });
+});
+
+// シニアにもリードと同じ判定を掛ける: タスクのほかの worktree(リードのものも、ほかのシニアのものも)は読むだけ。
+describe("TestDecideOtherWorktrees", () => {
+  const taskDir = "/ws/a/tasks/x";
+  const wt = taskDir + "/aurora";
+  const others = [taskDir + "/nimbus", taskDir + "/stratus"];
+  const reason = "tsumugi: 同じタスクのほかの worktree は読むだけにしてください。";
+  const deny = [
+    "rm ../nimbus/f",
+    "echo x > ../nimbus/f",
+    "cd .. && rm nimbus/f",
+    "git -C ../nimbus commit -m x",
+    "rm ../stratus/f",
+    'rm "../nim"bus/f',
+    "rm '../nim'\"bus\"/f",
+    "rm ../nim\\bus/f",
+    "rm ../Nimbus/f",
+    "cd ../NIMBUS && rm f",
+    "less -o ../nimbus/log ../nimbus/f",
+    "less --log-file=../nimbus/log f",
+    "GIT_WORK_TREE=../nimbus git checkout -- .",
+  ];
+  for (const command of deny) {
+    test(command, () => {
+      const d = guard.decide(
+        request({ tool: "Bash", command, cwd: wt }),
+        scope({ worktree: wt, taskDir, others }),
+        identity,
+      );
+      expect(d).toEqual({ deny: true, reason });
+    });
+  }
+
+  const allowed = [
+    "cat ../nimbus/f",
+    "git -C ../nimbus diff",
+    "ls ..",
+    'cat "../nim"bus/f',
+    "rm x",
+    "cd .. && ls",
+    "cat ../Nimbus/f | grep x",
+  ];
+  for (const command of allowed) {
+    test("通す: " + command, () => {
+      const d = guard.decide(
+        request({ tool: "Bash", command, cwd: wt }),
+        scope({ worktree: wt, taskDir, others }),
+        identity,
+      );
+      expect(d).toEqual({ deny: false, reason: "" });
+    });
+  }
+
+  test("ほかの worktree が無ければ見ない", () => {
+    const d = guard.decide(
+      request({ tool: "Bash", command: "rm ../nimbus/f", cwd: wt }),
+      scope({ worktree: wt, taskDir }),
+      identity,
+    );
+    expect(d).toEqual({ deny: false, reason: "" });
+  });
+});
+
+describe("TestDecideEditIgnoresCase", () => {
+  test("Mac でも大文字と小文字を区別せずに、担当の worktree の中かを見る", () => {
+    const wt = "/ws/a/tasks/x/aurora";
+    for (const tool of editTools) {
+      const d = guard.decide(
+        request({ tool, path: "/ws/a/tasks/x/AURORA/a.ts", cwd: wt }),
+        scope({ worktree: wt }),
+        identity,
+      );
+      expect({ tool, d }).toEqual({ tool, d: { deny: false, reason: "" } });
+    }
   });
 });
