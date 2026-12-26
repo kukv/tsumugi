@@ -42,7 +42,7 @@ export function useAgentEvents(onOpen: (target: OpenTarget) => void): void {
         onOpenRef.current({ taskId: e.taskId, agentId: e.agentId, requestId: e.requestId });
         return;
       }
-      // 依頼のあとに状態が変わったことは、行が出ていないあいだも見落とせないので、ここで受ける
+      // idle か stopped で、PR の依頼済みを外す。行が出ていないあいだも見落とせないので、ここで受ける
       if (e.type === "status" && (e.status === "idle" || e.status === "stopped")) {
         releasePullRequestRequest(queryClient, e.agentId);
       }

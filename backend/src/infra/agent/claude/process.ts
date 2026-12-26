@@ -31,16 +31,21 @@ export type ProcessConfig = {
 };
 
 // withTimeout は ask を呼び、ms 以内に決まらなければ fallback を返す。ask が投げたとき(同期でも)も fallback を返す。
-async function withTimeout<T>(ask: () => Promise<T>, ms: number, fallback: T): Promise<T> {
+// どちらも、SDK の API の形が変わったことを追えるように、what を添えてログに残す。
+async function withTimeout<T>(what: string, ask: () => Promise<T>, ms: number, fallback: T): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([
       ask(),
       new Promise<T>((r) => {
-        timer = setTimeout(() => r(fallback), ms);
+        timer = setTimeout(() => {
+          console.warn("claude への問い合わせが時間切れです", { what, ms });
+          r(fallback);
+        }, ms);
       }),
     ]);
-  } catch {
+  } catch (e) {
+    console.warn("claude への問い合わせに失敗しました", { what, err: message(e) });
     return fallback;
   } finally {
     clearTimeout(timer);
@@ -192,6 +197,7 @@ export class ClaudeProcess implements Process {
   planUsage(): Promise<Maybe<usage.Plan>> {
     const takenAt = new Date();
     return withTimeout<Maybe<usage.Plan>>(
+      "使用率",
       async () =>
         planOf(await this.#query.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({ skipBehaviors: true }), takenAt),
       this.#usageTimeoutMs,
@@ -203,6 +209,7 @@ export class ClaudeProcess implements Process {
   // 投げたときと、上限の時間のうちに答えが無いときは ok を false にして返す。
   contextUsage(): Promise<Maybe<usage.Context>> {
     return withTimeout<Maybe<usage.Context>>(
+      "コンテキストの使用量",
       async () => contextOf(await this.#query.getContextUsage({ detail: "summary" })),
       this.#usageTimeoutMs,
       { ok: false },

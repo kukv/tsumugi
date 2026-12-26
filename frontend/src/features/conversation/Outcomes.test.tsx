@@ -287,7 +287,7 @@ test("『PR を作る』は 1 回だけ呼び、終わったら PR に替わる"
   await user.click(button);
   await act(async () => finish());
 
-  // PR を取り直しているあいだも押せない
+  // 依頼が通ったあとは依頼済みなので押せない
   await user.click(button);
   expect(button).toHaveProperty("disabled", true);
   expect(requestPullRequest.mock.calls).toEqual([[sampleAgent.id]]);

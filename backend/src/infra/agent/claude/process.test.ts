@@ -647,8 +647,14 @@ describe("TestUsageFailsQuietly", () => {
       controls: { get_usage: { error: "使えません" }, get_context_usage: { error: "使えません" } },
     });
     await started(f);
-    expect(await p.planUsage()).toEqual({ ok: false });
-    expect(await p.contextUsage()).toEqual({ ok: false });
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      expect(await p.planUsage()).toEqual({ ok: false });
+      expect(await p.contextUsage()).toEqual({ ok: false });
+      expect(warn).toHaveBeenCalledTimes(2);
+    } finally {
+      warn.mockRestore();
+    }
   });
 });
 
@@ -678,9 +684,15 @@ describe("TestUsageTimesOut", () => {
   test("UsageTimesOut", async () => {
     // CLI が答えなければ、上限の時間のあとに取れなかったことにする(投げない)
     const p = await startDirect({ controls: { get_usage: { silent: true }, get_context_usage: { silent: true } } }, 50);
-    const [plan, ctx] = await Promise.all([p.planUsage(), p.contextUsage()]);
-    expect(plan).toEqual({ ok: false });
-    expect(ctx).toEqual({ ok: false });
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const [plan, ctx] = await Promise.all([p.planUsage(), p.contextUsage()]);
+      expect(plan).toEqual({ ok: false });
+      expect(ctx).toEqual({ ok: false });
+      expect(warn).toHaveBeenCalledTimes(2);
+    } finally {
+      warn.mockRestore();
+    }
   });
 });
 
@@ -701,12 +713,15 @@ describe("TestUsageSyncThrow", () => {
       spyOn(proto, "usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET").mockImplementation(gone),
       spyOn(proto, "getContextUsage").mockImplementation(gone),
     ];
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
     try {
       const p = await startDirect({}, 5000);
       expect(await p.planUsage()).toEqual({ ok: false });
       expect(await p.contextUsage()).toEqual({ ok: false });
       for (const s of spies) expect(s).toHaveBeenCalled();
+      expect(warn).toHaveBeenCalledTimes(2);
     } finally {
+      warn.mockRestore();
       for (const s of spies) s.mockRestore();
     }
   });

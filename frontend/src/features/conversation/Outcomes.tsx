@@ -132,7 +132,7 @@ function OutcomeRow({ agent }: { agent: AgentView }) {
   );
 }
 
-// エージェントごとの成果(差分、PR、CI)。枚と違い、押すボタンが動かないように並びは変えない。
+// エージェントごとの成果(差分、PR、CI)。並べ替えると押そうとしたボタンが動くので、並びは変えない。
 // ブランチを切るまでは、差分も PR も無いので行を出さない
 export function Outcomes({ agents }: { agents: AgentView[] }) {
   const branched = agents.filter((agent) => agent.branch);

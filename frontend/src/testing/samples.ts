@@ -592,39 +592,6 @@ export const sampleUnreadySettings: SettingsView = { ...sampleSettings, repoRoot
 // backend/src/main/compose.ts の compose が起動時に warnings に集める警告と同じ形の文
 export const sampleWarnings: string[] = ["動作を確認した Claude Code は 2.1.353 です（いまは 2.1.400）。動きが違うかもしれません。"];
 
-// 終わっていない作業(helm template を実行中)で終わる時系列。右の欄の作業中の枚で使う
-export const sampleRunningTimeline: ItemView[] = [
-  item({ at: "2026-12-21T11:00:00Z", role: "user", text: "chart を確かめて", outgoing: true }),
-  item({
-    kind: "work",
-    at: "2026-12-21T11:00:05Z",
-    tools: [
-      {
-        id: "toolu_31",
-        name: "Read",
-        label: "Read",
-        input: '{"file_path":"Chart.yaml"}',
-        output: "",
-        isError: false,
-        done: true,
-        peer: "",
-        text: "",
-      },
-      {
-        id: "toolu_32",
-        name: "Bash",
-        label: "helm template",
-        input: '{"command":"helm template ."}',
-        output: "",
-        isError: false,
-        done: false,
-        peer: "",
-        text: "",
-      },
-    ],
-  }),
-];
-
 // sampleTask(ソロ)にオーケストレーターを付けたあと。バックエンドと同じくオーケストレーターが先頭で、今のエージェントはそのまま配下に入る
 export const samplePromotedTask: TaskView = {
   ...sampleTask,
