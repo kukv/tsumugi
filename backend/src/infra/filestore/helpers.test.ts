@@ -115,7 +115,7 @@ export function newOrchestratedTask(): task.Task {
     },
   ];
   const o = agent.newOrchestrator(agent.newID(), dir).withSession(sessionID("sess-o"));
-  const first = cs[0] as task.Checkout;
+  const first = cs[0];
   const a = agent.newAgent(agent.newID(), first.name, first.repo, first.repoDir, first.worktree, br, first.base);
   const tk = task.createOrchestrated(task.newID(), ws, name, o, cs).withBranch(br);
   return tk.with({ agents: [...tk.agents, a] });

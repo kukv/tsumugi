@@ -34,7 +34,7 @@ describe("TestLoadSoloMVPState", () => {
     writeFileSync(path.join(dir, "state.json"), soloMVP(), { mode: 0o600 });
     const list = await open(abs(dir)).tasks().list();
     expect(list.length).toBe(1);
-    const got = list[0] as task.Task;
+    const got = list[0];
     expect(got.isSolo()).toBe(true);
     expect(got.agents.length).toBe(1);
     expect(got.agents[0]?.role).toBe(agent.roleAgent);
@@ -49,7 +49,7 @@ describe("TestPromoteSoloMVPStateRoundTrip", () => {
     writeFileSync(path.join(dir.toString(), "state.json"), soloMVP(), { mode: 0o600 });
     const list = await open(dir).tasks().list();
     expect(list.length).toBe(1);
-    const solo = list[0] as task.Task;
+    const solo = list[0];
     const o = agent.newOrchestrator(agent.newID(), solo.dir).withSession(sessionID("sess-o"));
     const want = solo.promote(o, []);
     await open(dir).tasks().save(want);
@@ -59,7 +59,7 @@ describe("TestPromoteSoloMVPStateRoundTrip", () => {
     expect(got.isOrchestrator(o.id)).toBe(true);
     expect(got.checkouts).toEqual(want.checkouts);
     expect(got.checkouts.length).toBe(1);
-    expect(got.checkouts[0]?.worktree).toEqual((solo.agents[0] as agent.Agent).worktree);
+    expect(got.checkouts[0]?.worktree).toEqual((solo.agents[0]).worktree);
     const byOrch = await open(dir).tasks().findByAgent(o.id);
     expect(byOrch.id).toEqual(solo.id);
   });
@@ -101,7 +101,7 @@ describe("TestUpdateIsAtomic", () => {
     const n = 50;
     const o = tk.orchestratorIfAny();
     if (!o.ok) throw new Error("オーケストレーターがいない");
-    const members = [o.value.id, (tk.agents[0] as agent.Agent).id];
+    const members = [o.value.id, (tk.agents[0]).id];
     // 2 つの更新を並べて流す。それぞれが順に update を待ち、2 本は並んで進む。
     await Promise.all(
       members.map(async (id) => {
@@ -230,7 +230,7 @@ describe("TestAgentWithoutBranchRoundTrip", () => {
     const dir = abs(tempDir());
     const base = newTask();
     const want = base.with({
-      agents: [(base.agents[0] as agent.Agent).with({ branch: branch.zeroName })],
+      agents: [(base.agents[0]).with({ branch: branch.zeroName })],
       branch: branch.zeroName,
     });
     await open(dir).tasks().save(want);

@@ -29,13 +29,13 @@ describe("TestDeliverStartsStoppedAgent", () => {
 
     const starts = e.cli.starts();
     expect(starts.length).toBe(1);
-    expect(starts[0]!.resume.toString()).toBe("s1");
+    expect(starts[0].resume.toString()).toBe("s1");
     expect(e.cli.last().sent()).toEqual(["［orchestrator より］本文"]);
     const evs = await events(e);
     expect(evs.length).toBe(1);
-    expect(evs[0]!.from).toBe("orchestrator");
-    expect(evs[0]!.text).toBe("本文");
-    expect(timeline.isUser(evs[0]!.role)).toBe(true);
+    expect(evs[0].from).toBe("orchestrator");
+    expect(evs[0].text).toBe("本文");
+    expect(timeline.isUser(evs[0].role)).toBe(true);
     expect(await queued(e)).toEqual([]);
     expect(agent.isWorking(e.m.status(e.id))).toBe(true);
   });
@@ -141,7 +141,7 @@ describe("TestRetiredRefusesDeliver", () => {
 describe("TestConcurrentSessionsKeepBoth", () => {
   test("ConcurrentSessionsKeepBoth", async () => {
     const base = newTask("tsumugi", "");
-    const other = newTask("harbor", "").agents[0]!;
+    const other = newTask("harbor", "").agents[0];
     const tk = base.with({ agents: [...base.agents, other] });
     const e = newEnvWith(tk);
 
@@ -154,7 +154,7 @@ describe("TestConcurrentSessionsKeepBoth", () => {
     }
 
     procs.forEach((p, i) => {
-      p.emit(new timeline.Event({ kind: timeline.kindSession, at: now, sessionID: sids[i]! }));
+      p.emit(new timeline.Event({ kind: timeline.kindSession, at: now, sessionID: sids[i] }));
     });
 
     await waitFor(e, "both sessions saved", async () => {
@@ -194,8 +194,8 @@ describe("TestEnqueueDoesNotStart", () => {
     expect(agent.isStopped(e.m.status(e.id))).toBe(true);
     const evs = await events(e);
     expect(evs.length).toBe(1);
-    expect(evs[0]!.from).toBe(timeline.fromApp);
-    expect(evs[0]!.text).toBe("知らせ");
+    expect(evs[0].from).toBe(timeline.fromApp);
+    expect(evs[0].text).toBe("知らせ");
     expect((await queued(e)).map((ev) => ev.text)).toEqual(["知らせ"]);
     // 保存した記録は画面に知らせる(状態は変えないので、状態の発行は無い)
     expect(describeEvents(e.rec.events())).toEqual(["event:message"]);

@@ -36,7 +36,7 @@ export function parseKind(raw: string): Kind {
     case kindPermissionResolved:
     case kindTurnEnd:
     case kindError:
-      return raw as Kind;
+      return raw;
   }
   throw new ValidationError(`記録の種類 ${quote(raw)} が正しくありません`);
 }
@@ -94,7 +94,7 @@ export function parseRole(raw: string): Role {
   switch (raw) {
     case roleUser:
     case roleAssistant:
-      return raw as Role;
+      return raw;
   }
   throw new ValidationError(`記録の話し手 ${quote(raw)} が正しくありません`);
 }
@@ -118,7 +118,7 @@ export function parseOutcome(raw: string): Outcome {
     case outcomeAllow:
     case outcomeDeny:
     case outcomeExpired:
-      return raw as Outcome;
+      return raw;
   }
   throw new ValidationError(`許可確認の結果 ${quote(raw)} が正しくありません`);
 }

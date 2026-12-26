@@ -183,7 +183,7 @@ describe("TestBlockerView", () => {
 
 describe("TestQuestionItemView", () => {
   test("QuestionItemView", () => {
-    const input = JSON.parse(
+    const input: unknown = JSON.parse(
       `{"questions":[{"question":"色は？","header":"色","multiSelect":false,"options":[{"label":"赤","description":"暖色"}]},{"question":"果物は？","header":"果物","multiSelect":true,"options":[]}]}`,
     );
     const items = timeline.build(

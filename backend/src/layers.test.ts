@@ -115,8 +115,8 @@ test("frontend が backend から読むのは rpc の型だけ", () => {
 });
 
 test("本体を読み落としていない", () => {
-  expect(sources(root)).toEqual(expect.arrayContaining(["main/index.ts", "rpc/schema.ts", "infra/proc/proc.ts", "domain/errors.ts"]));
-  expect(sources(frontendRoot)).toEqual(expect.arrayContaining(["api/contract.ts", "main.tsx"]));
+  expect(sources(root)).toEqual(expect.arrayContaining(["main/index.ts", "rpc/schema.ts", "infra/proc/proc.ts", "domain/errors.ts"]) as string[]);
+  expect(sources(frontendRoot)).toEqual(expect.arrayContaining(["api/contract.ts", "main.tsx"]) as string[]);
 });
 
 // 上は違反が無いことしか見ないので、判定が壊れて何も拾わなくなっても通ってしまう。見本で確かめる。

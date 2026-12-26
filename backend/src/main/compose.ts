@@ -139,6 +139,7 @@ export async function compose(host: Host, sys: System): Promise<Composed> {
   const badge = new DockBadge(host.dock);
   const watcher = new Watcher({ tasks: store.tasks(), notifier, badge, focused: host.focused });
   // Manager → spec → orchestration → Manager の循環は、spec が呼ばれるたびに引くことで遅れて結ぶ
+  // oxlint-disable-next-line prefer-const -- 宣言と代入を分けるので const にできない
   let orchestration: OrchestrationService | undefined;
   const sessions = new Manager({
     cli: sys.cli,

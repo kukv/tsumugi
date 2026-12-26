@@ -25,9 +25,9 @@ describe("TestParseLineInit", () => {
     const evs = parse(raw);
     expect(evs.length).toBe(1);
     const [ev] = evs;
-    expect(timeline.isSession(ev!.kind)).toBe(true);
-    expect(ev!.sessionID).toBe("00000000-0000-0000-0000-000000000000");
-    expect(hasAt(ev!)).toBe(true);
+    expect(timeline.isSession(ev.kind)).toBe(true);
+    expect(ev.sessionID).toBe("00000000-0000-0000-0000-000000000000");
+    expect(hasAt(ev)).toBe(true);
   });
 });
 
@@ -37,13 +37,13 @@ describe("TestParseLineAssistant", () => {
       `{"type":"assistant","message":{"content":[{"type":"text","text":"やります"},{"type":"tool_use","id":"toolu_1","name":"Bash","input":{"command":"ls"}}]}}`,
     );
     expect(evs.length).toBe(2);
-    expect(timeline.isMessage(evs[0]!.kind)).toBe(true);
-    expect(timeline.isAssistant(evs[0]!.role)).toBe(true);
-    expect(evs[0]!.text).toBe("やります");
-    expect(timeline.isToolUse(evs[1]!.kind)).toBe(true);
-    expect(evs[1]!.toolUseID).toBe("toolu_1");
-    expect(evs[1]!.toolName).toBe("Bash");
-    expect(evs[1]!.input).toEqual({ command: "ls" });
+    expect(timeline.isMessage(evs[0].kind)).toBe(true);
+    expect(timeline.isAssistant(evs[0].role)).toBe(true);
+    expect(evs[0].text).toBe("やります");
+    expect(timeline.isToolUse(evs[1].kind)).toBe(true);
+    expect(evs[1].toolUseID).toBe("toolu_1");
+    expect(evs[1].toolName).toBe("Bash");
+    expect(evs[1].input).toEqual({ command: "ls" });
   });
 });
 
@@ -67,10 +67,10 @@ describe("TestParseLineToolResult", () => {
     test(c.name, () => {
       const evs = parse(c.line);
       expect(evs.length).toBe(1);
-      expect(timeline.isToolResult(evs[0]!.kind)).toBe(true);
-      expect(evs[0]!.toolUseID).toBe("t1");
-      expect(evs[0]!.output).toBe(c.out);
-      expect(evs[0]!.isError).toBe(c.isErr);
+      expect(timeline.isToolResult(evs[0].kind)).toBe(true);
+      expect(evs[0].toolUseID).toBe("t1");
+      expect(evs[0].output).toBe(c.out);
+      expect(evs[0].isError).toBe(c.isErr);
     });
   }
   // 利用者の発言(content が文字列)は記録にしない
@@ -116,7 +116,7 @@ describe("TestParseLineAskUserQuestion", () => {
     expect(qs.ok).toBe(true);
     if (!qs.ok) throw new Error("質問として読めるはず");
     expect(qs.value.length).toBe(1);
-    expect(qs.value[0]!.options.length).toBe(2);
+    expect(qs.value[0].options.length).toBe(2);
   });
 });
 
@@ -124,10 +124,10 @@ describe("TestParseLineResult", () => {
   test("ParseLineResult", () => {
     const evs = parse(`{"type":"result","subtype":"success","is_error":true,"result":"失敗","session_id":"s9"}`);
     expect(evs.length).toBe(1);
-    expect(timeline.isTurnEnd(evs[0]!.kind)).toBe(true);
-    expect(evs[0]!.sessionID).toBe("s9");
-    expect(evs[0]!.isError).toBe(true);
-    expect(evs[0]!.text).toBe("失敗");
+    expect(timeline.isTurnEnd(evs[0].kind)).toBe(true);
+    expect(evs[0].sessionID).toBe("s9");
+    expect(evs[0].isError).toBe(true);
+    expect(evs[0].text).toBe("失敗");
   });
 });
 
@@ -156,19 +156,19 @@ describe("TestParseLineLenient", () => {
       `{"type":"assistant","message":{"content":[{"type":"text","text":5},{"type":"tool_use","id":1,"name":"Bash"}]}}`,
     );
     expect(evs.length).toBe(2);
-    expect(evs[0]!.text).toBe("");
-    expect(evs[1]!.toolUseID).toBe("");
-    expect(evs[1]!.toolName).toBe("Bash");
-    expect(evs[1]!.input).toBeNull();
+    expect(evs[0].text).toBe("");
+    expect(evs[1].toolUseID).toBe("");
+    expect(evs[1].toolName).toBe("Bash");
+    expect(evs[1].input).toBeNull();
     const res = parse(`{"type":"result","is_error":"yes","result":7,"session_id":["s"],"errors":["a",1,"b"]}`);
     expect(res.length).toBe(1);
-    expect(res[0]!.isError).toBe(false);
-    expect(res[0]!.text).toBe("");
-    expect(res[0]!.sessionID).toBe("");
+    expect(res[0].isError).toBe(false);
+    expect(res[0].text).toBe("");
+    expect(res[0].sessionID).toBe("");
     const tr = parse(`{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":[{"type":"text","text":3},"x",{"type":"text","text":"b"}],"is_error":1}]}}`);
     expect(tr.length).toBe(1);
-    expect(tr[0]!.output).toBe("b");
-    expect(tr[0]!.isError).toBe(false);
+    expect(tr[0].output).toBe("b");
+    expect(tr[0].isError).toBe(false);
   });
 });
 
@@ -179,7 +179,7 @@ describe("TestParseLineSessionLost", () => {
       `{"type":"result","subtype":"error_during_execution","is_error":true,"session_id":"s9","errors":["No conversation found with session ID: s9"],"startup_failure_reason":"resume_target_not_found"}`,
     );
     expect(evs.length).toBe(1);
-    expect(timeline.isSessionLost(evs[0]!.kind)).toBe(true);
+    expect(timeline.isSessionLost(evs[0].kind)).toBe(true);
   });
 });
 
@@ -188,9 +188,9 @@ describe("TestParseLineResultErrors", () => {
   test("ParseLineResultErrors", () => {
     const evs = parse(`{"type":"result","subtype":"error_during_execution","is_error":true,"errors":["a","b"]}`);
     expect(evs.length).toBe(1);
-    expect(timeline.isTurnEnd(evs[0]!.kind)).toBe(true);
-    expect(evs[0]!.isError).toBe(true);
-    expect(evs[0]!.text).toBe("a\nb");
+    expect(timeline.isTurnEnd(evs[0].kind)).toBe(true);
+    expect(evs[0].isError).toBe(true);
+    expect(evs[0].text).toBe("a\nb");
   });
 });
 

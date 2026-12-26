@@ -74,7 +74,7 @@ describe("TestOutboxKeepsAppSender", () => {
     ];
     await open(dir)
       .outbox()
-      .push(id, want[0] as timeline.Event);
+      .push(id, want[0]);
     expect(await open(dir).outbox().list(id)).toEqual(want);
   });
 });

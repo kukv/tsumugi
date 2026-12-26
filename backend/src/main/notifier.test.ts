@@ -106,7 +106,8 @@ describe("TestNotifierOpen", () => {
   // Click は行ごとに書き換えられる NotificationClick
   type Click = { -readonly [K in keyof NotificationClick]: NotificationClick[K] };
   // userInfo は送ったデータが macOS を通って返る形(JSON を読み直したもの)
-  const userInfo = (): Record<string, unknown> => JSON.parse(JSON.stringify(requestData(notice().request)));
+  const userInfo = (): Record<string, unknown> =>
+    JSON.parse(JSON.stringify(requestData(notice().request))) as Record<string, unknown>;
   const withValue =
     (key: string, value: unknown) =>
     (c: Click): void => {
@@ -180,6 +181,7 @@ describe("Notifier", () => {
     const c = new FakeNotifications();
     const n = new Notifier({
       notifications: c,
+      // oxlint-disable-next-line typescript/no-misused-promises -- async を渡されたときの振る舞いを確かめる
       onOpen: async () => {
         throw new Error("窓がありません");
       },
