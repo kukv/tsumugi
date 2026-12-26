@@ -27,7 +27,7 @@ export type Checkout = {
 };
 
 // 選んだリポごとの置き場所 <taskDir>/<名前> を、選んだ順に決める。
-// 名前はリポ名。選んだリポの中で名前がぶつかるか、名前が orchestrator のときは、ぶつかったもの全部を <親フォルダ名>-<name> にする。
+// 名前はリポ名。選んだリポの中で名前がぶつかるか、名前が lead か orchestrator のときは、ぶつかったもの全部を <親フォルダ名>-<name> にする。
 // macOS のファイルシステムは大文字と小文字を区別しないので、ぶつかるかは大文字と小文字を区別せずに見る。
 // 同じリポを 2 回選ぶ(大文字と小文字を区別しない)か、<親フォルダ名>-<name> にしてもぶつかるときは ValidationError。
 export function planCheckouts(taskDir: fspath.Abs, picks: readonly Pick[]): readonly Checkout[] {
@@ -36,7 +36,7 @@ export function planCheckouts(taskDir: fspath.Abs, picks: readonly Pick[]): read
 
 // t に足すリポの置き場所 <t.dir>/<名前> を、選んだ順に決める。
 // 今あるチェックアウト(ソロならソロのエージェントのもの)は名前もディレクトリも変えない(エージェントが動いている)。
-// 足すリポは <name> にし、今あるチェックアウト、ほかの足すリポ、orchestrator とぶつかるものだけを <親フォルダ名>-<name> にする。
+// 足すリポは <name> にし、今あるチェックアウト、ほかの足すリポ、lead、orchestrator とぶつかるものだけを <親フォルダ名>-<name> にする。
 // 今あるリポと同じリポを選ぶか、<親フォルダ名>-<name> にしてもぶつかるときは ValidationError。
 export function planAdded(t: Task, picks: readonly Pick[]): readonly Checkout[] {
   return plan(t.dir, currentCheckouts(t), picks);

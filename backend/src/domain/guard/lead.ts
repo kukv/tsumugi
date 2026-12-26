@@ -192,7 +192,7 @@ const envCommands: ReadonlySet<string> = new Set([
 function setsEnvironment(parts: readonly (readonly string[])[]): boolean {
   for (const words of parts) {
     const bare = words.map((w) => unquote(w).replaceAll("\\", ""));
-    if (bare.some((w) => envCommands.has(w) || assigns(w))) {
+    if (bare.some((w) => envCommands.has(w) || isAssignment(w))) {
       return true;
     }
     for (const [k, w] of bare.entries()) {
@@ -212,11 +212,6 @@ function setsEnvironment(parts: readonly (readonly string[])[]): boolean {
     }
   }
   return false;
-}
-
-// NAME=value か、追記の NAME+=value の形の語かを返す。
-function assigns(w: string): boolean {
-  return isAssignment(w.replace("+=", "="));
 }
 
 // 書き込みとみなさない向け直し。/dev/null へのもの(2>/dev/null、>/dev/null、&>/dev/null)と fd の複製(2>&1、>&2)。
@@ -357,7 +352,7 @@ function pointsAtSenior(
   const start = commandStart(words);
   for (const [k, w] of words.entries()) {
     const wordBase = bases[k] ?? dir;
-    const isValue = allValues || (k < start && assigns(w));
+    const isValue = allValues || (k < start && isAssignment(w));
     const candidates = isValue ? [wordBase, ...valueBases] : [wordBase];
     for (const raw of tokens(w, style)) {
       let t = foldCommand(style, raw);

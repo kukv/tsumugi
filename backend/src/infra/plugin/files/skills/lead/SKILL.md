@@ -15,7 +15,8 @@ description: tsumugi のリードとして、複数リポのタスクを分け�
 - Bash は普段どおり使える（`gh`、`git clone` など）。ただし、次は断られる。
   - シニアの worktree を指すもので、読むだけのコマンド（`cat`、`ls`、`grep`、`git status`、`git diff`、`git log`、`git show` など）以外のもの。環境変数の代入や `export` を含むものも断られる。
   - `git worktree` と、ブランチの切り替え。
-  - ブランチの無い worktree での編集とコミット。先に `ws_branch` で切る。
+  - ブランチの無い worktree での、Edit・Write での編集とコミット。先に `ws_branch` で切る。
+- `ws_spawn` でシニアに渡したリポは、リードの worktree でなくなるので直せない（ソロから移したタスクでは、リードは自分の worktree を持たずに始まる）。断られたら、そこで直し続けず、シニアに任せる。
 
 ## 自分でやる範囲
 

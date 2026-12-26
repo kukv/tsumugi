@@ -158,6 +158,8 @@ describe("TestLeadBashCommon", () => {
     "git -C nimbus checkout main",
     "git -C aurora-2 switch -c y",
     "cd nimbus && git checkout -b y",
+    "A+=1 git -C nimbus switch -c x",
+    "A+=1 git worktree add ../zz",
   ];
   for (const command of tests) {
     test(command, () => {
@@ -187,6 +189,7 @@ describe("TestLeadBashCommitDetached", () => {
     "git -C " + nimbus + " commit -m x",
     "cd nimbus && git commit -m x",
     "git -C nimbus add . && git -C nimbus merge y",
+    "A+=1 git -C nimbus commit -m x",
   ];
   for (const command of tests) {
     test(command, () => {
@@ -406,6 +409,8 @@ describe("TestLeadBashWindows", () => {
     { command: "git -C nimbus --work-tree ..\\aurora-2 checkout -- .", want: readOnly },
     { command: "rm C:\\Users\\me\\t\\nimbus\\x", want: "" },
     { command: "git -C nimbus commit -m x", want: "" },
+    { command: "A+=1 git -C nimbus switch -c x", want: switches },
+    { command: "A+=1 git worktree add ../zz", want: switches },
   ];
   for (const tt of tests) {
     test(tt.command, () => {
@@ -419,11 +424,12 @@ describe("TestLeadBashWindows", () => {
   }
 
   test("ブランチの無い worktree での commit", () => {
-    const d = guard.decideLead(
-      request({ tool: "Bash", command: "git -C C:\\Users\\me\\t\\NIMBUS commit -m x", cwd: winTask }),
-      winScope(true),
-      identity,
-    );
-    expect(d).toEqual({ deny: true, reason: noBranch("nimbus") });
+    for (const command of [
+      "git -C C:\\Users\\me\\t\\NIMBUS commit -m x",
+      "A+=1 git -C C:\\Users\\me\\t\\NIMBUS commit -m x",
+    ]) {
+      const d = guard.decideLead(request({ tool: "Bash", command, cwd: winTask }), winScope(true), identity);
+      expect({ command, d }).toEqual({ command, d: { deny: true, reason: noBranch("nimbus") } });
+    }
   });
 });

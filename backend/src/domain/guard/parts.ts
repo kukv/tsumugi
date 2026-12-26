@@ -189,13 +189,16 @@ export function commits(sub: string, args: readonly string[]): boolean {
   return false;
 }
 
-// NAME=value の形の語か(環境変数の前置き)を返す。
+// NAME=value か、追記の NAME+=value の形の語か(環境変数の前置き)を返す。
 export function isAssignment(w: string): boolean {
   const at = w.indexOf("=");
   if (at < 0) {
     return false;
   }
-  const name = w.slice(0, at);
+  let name = w.slice(0, at);
+  if (name.endsWith("+")) {
+    name = name.slice(0, -1);
+  }
   if (name === "") {
     return false;
   }
