@@ -58,6 +58,7 @@ export function newTask(name: string, sid: string): task.Task {
     fspathtest.abs("/ws/alpha/tasks/fix-login/" + name),
     branch.newName("fix-login"),
     branch.newName("main"),
+    agent.approvalApproved,
   );
   if (sid !== "") {
     a = a.withSession(agent.newSessionID(sid));

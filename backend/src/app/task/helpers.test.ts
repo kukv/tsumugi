@@ -148,6 +148,7 @@ export async function legacySolo(e: Env): Promise<task.Task> {
     abs(soloWorktree),
     branch.zeroName,
     main,
+    agent.approvalApproved,
   );
   const ws = workspace.open(e.in.workspace, abs("/ws/alpha"), []);
   const tk = new task.Task({

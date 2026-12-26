@@ -13,7 +13,7 @@ describe("TestAgentSession", () => {
     const dir = fspath.newAbs(fspathtest.path("/r"));
     const br = branch.newName("fix");
     const base = branch.newName("main");
-    const a = agent.newAgent(agent.newID(), name, r, dir, dir.join("wt"), br, base);
+    const a = agent.newAgent(agent.newID(), name, r, dir, dir.join("wt"), br, base, agent.approvalApproved);
     expect(a.session().ok).toBe(false); // newAgent 直後はセッションが無い
     const s = agent.newSessionID("abc");
     const b = a.withSession(s);
@@ -34,6 +34,7 @@ describe("Agent.with", () => {
         dir.join("wt"),
         branch.zeroName,
         branch.newName("main"),
+        agent.approvalApproved,
       )
       .withSession(agent.newSessionID("abc"));
     const b = a.with({ branch: branch.newName("fix") });
@@ -131,5 +132,30 @@ describe("TestIDIssuedAt", () => {
     const got = agent.newID().issuedAt().getTime();
     expect(got).toBeGreaterThanOrEqual(before);
     expect(got).toBeLessThanOrEqual(Date.now());
+  });
+});
+
+describe("TestNewAgentApproval", () => {
+  test("渡した承認の状態を持ち、with で写しても保つ", () => {
+    const dir = fspath.newAbs(fspathtest.path("/r"));
+    const a = agent.newAgent(
+      agent.newID(),
+      agent.newName("aurora"),
+      repo.newPath(fspathtest.path("/r")),
+      dir,
+      dir.join("wt"),
+      branch.zeroName,
+      branch.newName("main"),
+      agent.approvalPending,
+    );
+    expect(a.approval).toBe(agent.approvalPending);
+    expect(agent.isApproved(a.approval)).toBe(false);
+    expect(a.with({ branch: branch.newName("fix") }).approval).toBe(agent.approvalPending);
+    expect(a.withSession(agent.newSessionID("abc")).approval).toBe(agent.approvalPending);
+  });
+
+  test("リードは承認済みで作る", () => {
+    const o = agent.newOrchestrator(agent.newID(), fspath.newAbs(fspathtest.path("/w/t")));
+    expect(agent.isApproved(o.approval)).toBe(true);
   });
 });

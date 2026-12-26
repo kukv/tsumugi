@@ -65,7 +65,16 @@ async function spawnPlan(
   } catch (e) {
     return undoThenThrow(e, () => rollback(d, plan, false));
   }
-  const a = agent.newAgent(d.newAgentID(), plan.name, c.repo, c.repoDir, plan.worktree, plan.branch, c.base);
+  const a = agent.newAgent(
+    d.newAgentID(),
+    plan.name,
+    c.repo,
+    c.repoDir,
+    plan.worktree,
+    plan.branch,
+    c.base,
+    agent.approvalApproved,
+  );
   try {
     await d.tasks.update(id, (cur) => cur.withBranch(name).addAgent(a), signal);
   } catch (e) {

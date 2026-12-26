@@ -83,6 +83,7 @@ function lsMember(name: string, owner: string, st: agent.Status): Member {
     dir,
     branch.newName("fix-login"),
     branch.newName("main"),
+    agent.approvalApproved,
   );
   return { agent: a, status: st };
 }

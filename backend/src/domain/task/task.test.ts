@@ -171,3 +171,51 @@ describe("Review Focus", () => {
     expect(tk.blockers(separate)).toEqual(want);
   });
 });
+
+describe("TestApprove", () => {
+  // 承認待ちのシニア aurora と nimbus がいるタスク
+  const pendingTask = (): task.Task => {
+    let tk = orchestratedTask("aurora", "nimbus");
+    for (const n of ["aurora", "nimbus"]) {
+      const p = tk.planSpawn(mustCheckout(tk, n), mustBranch(`feat/${n}`), false);
+      const a = agent.newAgent(
+        agent.newID(),
+        p.name,
+        p.checkout.repo,
+        p.checkout.repoDir,
+        p.worktree,
+        p.branch,
+        p.checkout.base,
+        agent.approvalPending,
+      );
+      tk = tk.addAgent(a);
+    }
+    return tk;
+  };
+
+  test("名前のシニアだけを承認済みにし、元のタスクは変えない", () => {
+    const tk = pendingTask();
+    const got = tk.approve(mustName("aurora"));
+    expect(got.agents.map((a) => a.approval)).toEqual([agent.approvalApproved, agent.approvalPending]);
+    expect(got.agents.map((a) => a.id)).toEqual(tk.agents.map((a) => a.id));
+    expect(tk.agents.map((a) => a.approval)).toEqual([agent.approvalPending, agent.approvalPending]);
+  });
+
+  test("承認済みにもう一度呼んでも同じ値で投げない", () => {
+    const once = pendingTask().approve(mustName("aurora"));
+    expect(once.approve(mustName("aurora"))).toEqual(once);
+  });
+
+  test("リードの名前は ConflictError", () => {
+    const tk = pendingTask();
+    expect(() => tk.approve(mustName("lead"))).toThrow(ConflictError);
+    expect(() => tk.approve(mustName("lead"))).toThrow("いまの状態ではできません: リードの spec は承認しません");
+    expect(() => tk.approve(mustName("orchestrator"))).toThrow(ConflictError);
+  });
+
+  test("居ない名前は NotFoundError", () => {
+    const tk = pendingTask();
+    expect(() => tk.approve(mustName("stratus"))).toThrow(NotFoundError);
+    expect(() => tk.approve(mustName("stratus"))).toThrow("見つかりません: エージェント stratus はいません");
+  });
+});

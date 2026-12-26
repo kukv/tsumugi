@@ -86,6 +86,7 @@ export function newTask(): task.Task {
       fspathtest.abs("/w/main/tasks/x-を直す/tsumugi"),
       branchName("fix/x"),
       branchName("main"),
+      agent.approvalApproved,
     )
     .withSession(sessionID("sess-1"));
   // ソロのタスク(移す前の保存データにある形)。保存と読み込みはこの形も通す
@@ -129,7 +130,16 @@ export function newOrchestratedTask(): task.Task {
   ];
   const o = agent.newOrchestrator(agent.newID(), dir).withSession(sessionID("sess-o"));
   const first = cs[0];
-  const a = agent.newAgent(agent.newID(), first.name, first.repo, first.repoDir, first.worktree, br, first.base);
+  const a = agent.newAgent(
+    agent.newID(),
+    first.name,
+    first.repo,
+    first.repoDir,
+    first.worktree,
+    br,
+    first.base,
+    agent.approvalApproved,
+  );
   const tk = task.createOrchestrated(task.newID(), ws, name, o, cs).withBranch(br);
   return tk.with({ agents: [...tk.agents, a] });
 }

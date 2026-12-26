@@ -39,3 +39,17 @@ describe("TestWorkspaceOpenSortsAndDedups", () => {
     expect(mixed.repos).toEqual([mk("/g/B"), mk("/g/C")]);
   });
 });
+
+describe("TestWorkspaceSpecReview", () => {
+  test("open の既定は承認が要る。withSpecReview は specReview だけを変える", () => {
+    const name = workspace.newName("work");
+    const dir = fspath.newAbs(fspathtest.path("/w/work"));
+    const repos = [repo.newPath(fspathtest.path("/ghq/github.com/a/x"))];
+    const ws = workspace.open(name, dir, repos);
+    expect(ws.specReview).toBe(true);
+    const off = workspace.withSpecReview(ws, false);
+    expect(off).toEqual({ ...ws, specReview: false });
+    expect(ws.specReview).toBe(true); // 元の値は変えない
+    expect(workspace.open(name, dir, repos, false).specReview).toBe(false);
+  });
+});

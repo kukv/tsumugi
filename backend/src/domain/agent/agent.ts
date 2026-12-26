@@ -188,7 +188,18 @@ export function isOrchestrator(r: Role): boolean {
   return r === roleOrchestrator;
 }
 
-// Agent の組み立てに使う値。
+// シニアの spec の承認の状態。リードはいつも approved。
+export type Approval = "pending" | "approved";
+
+export const approvalPending: Approval = "pending";
+export const approvalApproved: Approval = "approved";
+
+export function isApproved(a: Approval): boolean {
+  return a === approvalApproved;
+}
+
+// Agent の組み立てに使う値。approval を省けば承認済み。
+
 export type AgentInit = {
   readonly id: ID;
   readonly role: Role;
@@ -199,6 +210,7 @@ export type AgentInit = {
   readonly branch: branch.Name;
   readonly base: branch.Name;
   readonly session?: SessionID;
+  readonly approval?: Approval;
 };
 
 // 1 つの worktree で動くエージェント。
@@ -211,6 +223,7 @@ export class Agent {
   readonly worktree: fspath.Abs;
   readonly branch: branch.Name;
   readonly base: branch.Name; // デフォルトブランチ
+  readonly approval: Approval;
 
   private readonly sessionID: SessionID;
 
@@ -224,6 +237,7 @@ export class Agent {
     this.branch = init.branch;
     this.base = init.base;
     this.sessionID = init.session ?? zeroSessionID;
+    this.approval = init.approval ?? approvalApproved;
   }
 
   // セッション ID があれば返す。
@@ -243,6 +257,7 @@ export class Agent {
       branch: this.branch,
       base: this.base,
       session: this.sessionID,
+      approval: this.approval,
       ...changes,
     });
   }
@@ -262,8 +277,9 @@ export function newAgent(
   worktree: fspath.Abs,
   br: branch.Name,
   base: branch.Name,
+  approval: Approval,
 ): Agent {
-  return new Agent({ id, role: roleAgent, name, repo: r, repoDir, worktree, branch: br, base });
+  return new Agent({ id, role: roleAgent, name, repo: r, repoDir, worktree, branch: br, base, approval });
 }
 
 // リードの名前。timeline.fromOrchestrator と同じ文字列。

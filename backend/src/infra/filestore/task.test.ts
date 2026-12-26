@@ -20,6 +20,7 @@ import {
   taskName,
   tempDir,
 } from "./helpers.test";
+import { decodeTaskRow } from "./task";
 
 setup();
 
@@ -282,5 +283,39 @@ describe("TestLegacyInTerminalAgentLoadsAsStopped", () => {
     const got = await open(dir).tasks().find(taskID);
     const sid = got.agent(agentID).session();
     expect(sid.ok && sid.value.toString()).toBe("sess-a");
+  });
+});
+
+describe("TestAgentApprovalRoundTrip", () => {
+  type Row = { tasks: { agents: Record<string, unknown>[] }[] };
+  const stateOf = (dir: string): Row => JSON.parse(readFileSync(path.join(dir, "state.json"), "utf8")) as Row;
+
+  test("承認待ちのシニアは specPending: true を書き、読み戻すと承認待ち", async () => {
+    const dir = abs(tempDir());
+    const base = newOrchestratedTask();
+    const want = base.with({ agents: [base.agents[0].with({ approval: agent.approvalPending })] });
+    await open(dir).tasks().save(want);
+    expect(stateOf(dir.toString()).tasks[0]?.agents[0]?.["specPending"]).toBe(true);
+    const got = await open(dir).tasks().find(want.id);
+    expect(got).toEqual(want);
+    expect(got.agents[0]?.approval).toBe(agent.approvalPending);
+  });
+
+  test("承認済みは specPending を書かず、項目の無い古い行は承認済みで読む", async () => {
+    const dir = abs(tempDir());
+    const want = newOrchestratedTask();
+    await open(dir).tasks().save(want);
+    expect("specPending" in (stateOf(dir.toString()).tasks[0]?.agents[0] ?? {})).toBe(false);
+    const got = await open(dir).tasks().find(want.id);
+    expect(got.agents[0]?.approval).toBe(agent.approvalApproved);
+  });
+
+  test("specPending が真偽値でなければ壊れたデータ", () => {
+    const row = { id: "x", agents: [{ id: "y", specPending: "yes" }] };
+    expect(() => decodeTaskRow(row)).toThrow(Error);
+    expect(() => decodeTaskRow(row)).toThrow(
+      "json: cannot unmarshal string into Go value agentRow.specPending of type bool",
+    );
+    expect(() => decodeTaskRow(row)).not.toThrow(NotFoundError);
   });
 });

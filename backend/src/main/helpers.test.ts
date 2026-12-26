@@ -220,6 +220,7 @@ export function soloTask(): { tk: task.Task; a: agent.Agent } {
     fspathtest.abs("/ws/alpha/tasks/feature-login/tsumugi"),
     branch.newName("feature/login"),
     branch.newName("main"),
+    agent.approvalApproved,
   );
   const tk = new task.Task({
     id: task.parseID("0193f3a0-0000-7000-8000-000000000001"),
@@ -260,6 +261,7 @@ export function orchestratedTask(): { tk: task.Task; o: agent.Agent; a: agent.Ag
     c0.worktree,
     branch.newName("feature/sso"),
     c0.base,
+    agent.approvalApproved,
   );
   const a2 = agent.newAgent(
     agent.parseID("0193f3a0-0000-7000-8000-000000000005"),
@@ -269,6 +271,7 @@ export function orchestratedTask(): { tk: task.Task; o: agent.Agent; a: agent.Ag
     dir.join("aurora-2"),
     branch.newName("feature/sso-2"),
     c0.base,
+    agent.approvalApproved,
   );
   return { tk: created.with({ agents: [a, a2] }), o, a };
 }
