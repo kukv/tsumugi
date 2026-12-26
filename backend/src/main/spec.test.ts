@@ -21,6 +21,7 @@ function handlers(callers: string[]): WsHandlers {
       return [];
     },
     spawn: unused,
+    add: unused,
     branch: unused,
   };
 }
@@ -140,7 +141,7 @@ describe("TestSpecOrchestrator", () => {
       "コードは編集せず、エージェントを `ws_spawn` で作って指示し、`ws_msg` でやり取りします。" +
       "作業を始める前に `tsumugi:orchestrator` スキルを使ってください。";
     expect(got.systemPrompt).toBe(want);
-    expect(toolNames(got)).toEqual(["ws_msg", "ws_ls", "ws_spawn"]);
+    expect(toolNames(got)).toEqual(["ws_msg", "ws_ls", "ws_spawn", "ws_add"]);
     expect(await lsCaller(got, callers)).toBe(o.id.toString());
   });
 });

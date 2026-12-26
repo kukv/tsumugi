@@ -132,6 +132,10 @@ async function main(): Promise<void> {
       calls.push({ tool: "ws_spawn", caller: caller.toString(), args: `${input.repo} ${input.instruction}` });
       throw new Error("スモークの偽の ws_spawn なので、エージェントは作りません");
     },
+    async add(caller, input) {
+      calls.push({ tool: "ws_add", caller: caller.toString(), args: `${input.repo} ${input.base.toString()}` });
+      throw new Error("スモークの偽の ws_add なので、リポは足しません");
+    },
     async branch(caller, name) {
       calls.push({ tool: "ws_branch", caller: caller.toString(), args: name.toString() });
       throw new Error("スモークの偽の ws_branch なので、ブランチは切りません");

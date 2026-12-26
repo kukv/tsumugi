@@ -3,7 +3,7 @@
 // Service が WsHandlers を満たし、wsTools に渡すと道具の処理になる。
 // 一覧は WsHandlers の list(呼ぶのは ws_ls だけ)。Handoff の本体は handoff.ts に置く。
 import type * as agent from "../../domain/agent/agent";
-import type * as branch from "../../domain/branch/branch";
+import * as branch from "../../domain/branch/branch";
 import { ValidationError } from "../../domain/errors";
 import { trimSpace } from "../../domain/strings";
 import type * as task from "../../domain/task/task";
@@ -11,15 +11,25 @@ import * as timeline from "../../domain/timeline/timeline";
 import { errorText } from "../internal/errors";
 import { isQueued } from "../session/errors";
 import * as handoffImpl from "./handoff";
-import type { Member, SpawnInput, WsHandlers } from "./tools";
+import type { AddInput, Member, SpawnInput, WsHandlers } from "./tools";
 
 // Tasks はエージェント(オーケストレーターを含む)からタスクを引く。
 export interface Tasks {
   findByAgent(id: agent.ID, signal?: AbortSignal): Promise<task.Task>;
 }
 
-// Spawner はタスクにエージェントを 1 体増やし、まだブランチの無いエージェントのブランチを切る。実装は task.Service。
+// Added は Spawner.add の結果(task.Service.add と同じ形)。added はこの呼び出しで足したか
+// (もうあったなら false で、checkout は今のもの)。
+export type Added = {
+  readonly checkout: task.Checkout;
+  readonly added: boolean;
+};
+
+// Spawner はタスクにリポを足し、エージェントを 1 体増やし、まだブランチの無いエージェントのブランチを切る。実装は task.Service。
 export interface Spawner {
+  // add の ref はリポの名前か本体の絶対パス。base はデフォルトブランチで、渡していなければ空の値。
+  // もうタスクにあれば何もせず、今のチェックアウトを added: false で返す。
+  add(id: task.ID, ref: string, base: branch.Name, signal?: AbortSignal): Promise<Added>;
   // spawn の ref はチェックアウトの名前かリポのフルパス。proposed はブランチ名で、渡していなければ空の値。
   spawn(id: task.ID, ref: string, proposed: branch.Name, signal?: AbortSignal): Promise<agent.Agent>;
   // cutBranch は caller の worktree にブランチを切り、切った名前を返す。
@@ -61,6 +71,7 @@ export class Service implements WsHandlers {
   }
 
   // spawn はオーケストレーター caller の依頼で input.repo のリポにエージェントを増やし、最初の指示 input.instruction を届ける。
+  // リポがタスクにまだ無ければ、先に足す(もうあれば add は何もしない)。足せなければ作らない。
   // Spawner.spawn が返ってから deliver する(Manager のロックの中で呼ぶと close と止め合う)。
   //
   // エージェントを作ったあとで指示を届けられなかったときは、作ったことと、ws_spawn をやり直さないことを書いたエラーを投げる
@@ -70,7 +81,8 @@ export class Service implements WsHandlers {
     requireText(input.instruction, emptyInstruction);
     const t = await this.deps.tasks.findByAgent(caller, signal);
     t.requireOrchestrator(caller);
-    const a = await this.deps.spawner.spawn(t.id, input.repo, input.branch, signal);
+    const added = await this.deps.spawner.add(t.id, input.repo, branch.zeroName, signal);
+    const a = await this.deps.spawner.spawn(t.id, added.checkout.name.toString(), input.branch, signal);
     try {
       await this.deps.sessions.deliver(
         a.id,
@@ -91,6 +103,13 @@ export class Service implements WsHandlers {
       );
     }
     return a;
+  }
+
+  // add はオーケストレーター caller の依頼で、タスクに input.repo のリポを足す。
+  async add(caller: agent.ID, input: AddInput, signal?: AbortSignal): Promise<Added> {
+    const t = await this.deps.tasks.findByAgent(caller, signal);
+    t.requireOrchestrator(caller);
+    return this.deps.spawner.add(t.id, input.repo, input.base, signal);
   }
 
   // branch はエージェント caller の依頼で、担当の worktree にブランチ name を切り、切った名前を返す。
