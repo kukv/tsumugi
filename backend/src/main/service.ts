@@ -7,7 +7,6 @@
 // - Electrobun に触れるもの(フォルダ選びのダイアログと、URL を開くこと)は Deps の関数で受ける(main/ で electrobun を import してよいのは electrobun.ts と index.ts だけ)。
 import type { Watcher } from "../app/attention/watcher";
 import { errorText } from "../app/internal/errors";
-import { HandoffError } from "../app/orchestration/handoff";
 import type { Service as OrchestrationService } from "../app/orchestration/service";
 import type { Service as OutcomeService } from "../app/outcome/service";
 import type { Manager } from "../app/session/manager";
@@ -16,11 +15,10 @@ import type { CreateInput, RepoChoice, Service as TaskService } from "../app/tas
 import type { Service as WorkspaceService } from "../app/workspace/service";
 import * as agent from "../domain/agent/agent";
 import * as branch from "../domain/branch/branch";
-import { findError, quote, ValidationError } from "../domain/errors";
+import { quote, ValidationError } from "../domain/errors";
 import * as fspath from "../domain/fspath/fspath";
 import * as repo from "../domain/repo/repo";
 import * as settings from "../domain/settings/settings";
-import { trimSpace } from "../domain/strings";
 import * as task from "../domain/task/task";
 import * as workspace from "../domain/workspace/workspace";
 import type {
@@ -34,8 +32,6 @@ import type {
   LocationsInput,
   LocationView,
   PlanUsageView,
-  PromoteResultView,
-  PromoteTaskInput,
   PullRequestView,
   RepoInput,
   RepoOptionView,
@@ -108,7 +104,7 @@ export class Service {
   }
 
   // rootsOrNone は repoRoots と同じだが、読めなければログに残して空を返す(見出しは絶対パスになる)。
-  // 作る・昇格するのは済んだあとなので、見出しのためだけに失敗にしない(やり直すと二重に作るため)。
+  // 作るのは済んだあとなので、見出しのためだけに失敗にしない(やり直すと二重に作るため)。
   private async rootsOrNone(): Promise<readonly fspath.Abs[]> {
     try {
       return await this.repoRoots();
@@ -147,36 +143,18 @@ export class Service {
     return { dirKept, dir: dirKept ? w.dir.toString() : "" };
   }
 
-  // createTask はタスクを作る。リポが 1 つならソロ、それ以外(0 個を含む)はオーケストレーターのいるタスクになる。
-  // 作れたら、firstMessage が空でなければ、ソロならエージェントに、そうでなければオーケストレーターに送る。
+  // createTask はタスクを作る。リポの数(0 個を含む)に関わらず、リードのいるタスクになる。
+  // 作れたら、firstMessage が空でなければリードに送る。
   async createTask(input: CreateTaskInput): Promise<TaskView> {
     const ci = createInput(input);
     const t = await this.d.tasks.create(ci);
     if (input.firstMessage !== "") {
-      // members の先頭は、ソロならエージェント、そうでなければオーケストレーター
-      const first = t.members()[0];
-      if (first === undefined) throw new Error("作ったタスクにエージェントがいません");
-      await this.d.sessions.send(first.id, input.firstMessage);
+      // 作ったばかりのタスクの members はリードだけ
+      const lead = t.members()[0];
+      if (lead === undefined) throw new Error("作ったタスクにリードがいません");
+      await this.d.sessions.send(lead.id, input.firstMessage);
     }
     return taskView(t, (id) => this.d.sessions.status(id), await this.rootsOrNone());
-  }
-
-  // promoteTask はソロのタスクを、オーケストレーターのいるタスクに昇格する。足すリポは 0 個でもよい。
-  // 昇格できたら、オーケストレーターに引き継ぎと最初の指示(空なら送らない)を届ける。
-  // 引き継ぎを届けられなくても昇格は取り消せない(もう一度昇格できない)ので、投げずに、その旨を warning に入れて返す。
-  // エラーにすると、ダイアログが開いたまま残り、もう一度押すと「もうオーケストレーターがいます」になるため。
-  async promoteTask(input: PromoteTaskInput): Promise<PromoteResultView> {
-    const id = task.parseID(input.taskId);
-    const repos = repoChoices(input.repos);
-    const t = await this.d.tasks.promote({ task: id, repos });
-    let warning = "";
-    try {
-      await this.d.orchestration.handoff(t, trimSpace(input.firstMessage));
-    } catch (e) {
-      console.error("昇格したタスクに引き継げませんでした", { task: t.id.toString(), err: errorText(e) });
-      warning = handoffWarning(e);
-    }
-    return { task: taskView(t, (aid) => this.d.sessions.status(aid), await this.rootsOrNone()), warning };
   }
 
   // renameTask はタスクの表示名を変える(ブランチ名と作業ディレクトリは変えない)。前後の空白は落とす。
@@ -353,11 +331,4 @@ function repoChoices(input: readonly RepoInput[]): RepoChoice[] {
     repo: repo.newPath(ri.repo),
     base: ri.base === "" ? branch.zeroName : branch.newName(ri.base),
   }));
-}
-
-// handoffWarning は引き継ぎの失敗を、利用者に見せる文にする(原因はログだけに残す)。
-function handoffWarning(e: unknown): string {
-  const he = findError(e, HandoffError);
-  if (he.ok) return he.value.userMessage();
-  return new HandoffError("引き継ぎ", undefined).userMessage();
 }

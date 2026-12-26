@@ -67,16 +67,13 @@ function leadGuard(t: task.Task, d: SpecDeps): LeadGuard {
 }
 
 // rolePrompt はエージェントの役割の指示(初版)。
-// オーケストレーターのいるタスクでだけ、報告の送り方を足す(ソロには ws_msg を案内しない)。
 function rolePrompt(t: task.Task, a: agent.Agent): string {
   let p = `あなたはタスク『${t.name.toString()}』のエージェント ${a.name.toString()} です。担当は worktree \`${a.worktree.toString()}\` とブランチ \`${a.branch.toString()}\` だけです。`;
   if (a.branch.isZero()) {
     p = `あなたはタスク『${t.name.toString()}』のエージェント ${a.name.toString()} です。担当は worktree \`${a.worktree.toString()}\` だけです。ブランチはまだありません。コードを変える前に、内容に合う名前を付けて \`ws_branch\` を呼んでください。`;
   }
   p += "作業を始める前に `tsumugi:agent-rules` スキルを使ってください。";
-  if (t.isOrchestrated()) {
-    p += "指示はオーケストレーターから届きます。報告と質問は `ws_msg`（宛先 `orchestrator`）で送ってください。";
-  }
+  p += "指示はオーケストレーターから届きます。報告と質問は `ws_msg`（宛先 `orchestrator`）で送ってください。";
   return p;
 }
 

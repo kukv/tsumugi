@@ -1,0 +1,52 @@
+import { describe, expect, test } from "bun:test";
+import * as agent from "../agent/agent";
+import { ConflictError } from "../errors";
+import { agentAt, checkoutNames, migrated, mustBranch, mustCheckout, orch, soloTask } from "./helpers.test";
+import * as task from "./task";
+
+describe("TestMigrateSolo", () => {
+  test("MigrateSolo", () => {
+    const solo = soloTask("github.com/kukv/stratus");
+    const lead = agent.newOrchestrator(agent.newID(), solo.dir);
+    const got = solo.migrateSolo(lead);
+    expect(got.isOrchestrated()).toBe(true);
+    expect(orch(got).id).toEqual(lead.id);
+    // 元のエージェントはシニアとして残る
+    expect(got.agents).toEqual(solo.agents);
+    // チェックアウトは元のエージェントの worktree だけ
+    expect(checkoutNames(got.checkouts)).toEqual(["stratus"]);
+    const c = got.checkouts[0];
+    const a = agentAt(solo, 0);
+    expect(c?.worktree).toEqual(a.worktree);
+    expect(c?.base).toEqual(a.base);
+    expect(c?.repo).toEqual(a.repo);
+    expect(c?.repoDir).toEqual(a.repoDir);
+    // リードの worktree は無い(元のエージェントが使っている)
+    expect(got.leadCheckouts()).toEqual([]);
+    expect(got.seniorWorktrees()).toEqual([a.worktree]);
+    // 元のタスクは変わらない
+    expect(solo.isSolo()).toBe(true);
+    expect(solo.checkouts).toHaveLength(0);
+    // 2 回目
+    expect(() => got.migrateSolo(lead)).toThrow(ConflictError);
+    expect(() => got.migrateSolo(lead)).toThrow("いまの状態ではできません: このタスクにはもうリードがいます");
+  });
+});
+
+describe("TestMigratedTaskPlansSecondAgent", () => {
+  test("MigratedTaskPlansSecondAgent", () => {
+    const got = migrated(soloTask("github.com/kukv/stratus"));
+    const p = got.planSpawn(mustCheckout(got, "stratus"), mustBranch("feature/x"), false);
+    expect(p.newWorktree).toBe(true);
+    expect(p.name.toString()).toBe("stratus-2");
+    expect(p.branch.toString()).toBe("feature/x-2");
+  });
+});
+
+describe("TestMigrateKeepsTitle", () => {
+  test("MigrateKeepsTitle", () => {
+    const title = task.newTitle("ログインの修正");
+    const solo = soloTask("github.com/kukv/stratus").rename(title);
+    expect(migrated(solo).displayName()).toBe("ログインの修正");
+  });
+});

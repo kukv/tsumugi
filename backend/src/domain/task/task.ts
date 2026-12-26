@@ -10,8 +10,8 @@ import type * as workspace from "../workspace/workspace";
 import * as branchImpl from "./branch";
 import type { Checkout, Pick } from "./checkout";
 import * as checkoutImpl from "./checkout";
+import * as migrateImpl from "./migrate";
 import type { Name } from "./name";
-import * as promoteImpl from "./promote";
 import * as routeImpl from "./route";
 import type { SpawnPlan } from "./spawn";
 import * as spawnImpl from "./spawn";
@@ -60,7 +60,7 @@ export function parseID(raw: string): ID {
   }
 }
 
-// タスクの進め方。
+// タスクの進め方。solo は移す前の保存データにだけある(起動のときに migrateSolo でリード付きに移す)。
 export type Mode = "solo" | "orchestrated";
 
 export const modeSolo: Mode = "solo";
@@ -300,7 +300,7 @@ export class Task {
   findCheckout(ref: string): Checkout {
     return checkoutImpl.findCheckout(this, ref);
   }
-  // promote.ts から使うので公開している。
+  // migrate.ts から使うので公開している。
   currentCheckouts(): readonly Checkout[] {
     return checkoutImpl.currentCheckouts(this);
   }
@@ -309,12 +309,9 @@ export class Task {
     return checkoutImpl.inUse(this, c);
   }
 
-  // promote.ts
-  requireSolo(): void {
-    promoteImpl.requireSolo(this);
-  }
-  promote(o: agent.Agent, added: readonly Checkout[]): Task {
-    return promoteImpl.promote(this, o, added);
+  // migrate.ts
+  migrateSolo(lead: agent.Agent): Task {
+    return migrateImpl.migrateSolo(this, lead);
   }
 
   // route.ts
@@ -340,19 +337,6 @@ export class Task {
 // タスクのディレクトリ <ws.dir>/tasks/<name.dirName()> を返す。
 export function dirFor(ws: workspace.Workspace, name: Name): fspath.Abs {
   return ws.dir.join("tasks", name.dirName());
-}
-
-// エージェント 1 体のタスクを作る。
-export function createSolo(id: ID, ws: workspace.Workspace, name: Name, a: agent.Agent): Task {
-  return new Task({
-    id,
-    workspace: ws.name,
-    name,
-    branch: a.branch,
-    dir: dirFor(ws, name),
-    mode: modeSolo,
-    agents: [a],
-  });
 }
 
 // オーケストレーターと選んだリポの置き場所を持つタスクを作る。エージェントはまだいない。

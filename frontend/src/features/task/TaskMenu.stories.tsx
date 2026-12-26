@@ -11,7 +11,6 @@ const meta: Meta<typeof TaskMenu> = {
   args: {
     trigger: <BarButton icon={Ellipsis} label="タスクのメニュー" />,
     onRename: () => {},
-    onAddAgent: () => {},
     onClose: () => {},
   },
   decorators: [
@@ -29,7 +28,7 @@ export default meta;
 
 type Story = StoryObj<typeof TaskMenu>;
 
-export const ソロのタスク: Story = { args: { task: sampleTask } };
+export const 通常: Story = { args: { task: sampleTask } };
 
 // エージェントを足すのはオーケストレーターの仕事なので、「エージェントを追加」は無い
 export const オーケストレーターのいるタスク: Story = { args: { task: sampleTeamTask } };

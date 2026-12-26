@@ -10,6 +10,7 @@ import {
   newAgent,
   newWorkspace,
   orchestratedTask,
+  legacySolo,
 } from "./helpers.test";
 import * as task from "./task";
 
@@ -88,7 +89,7 @@ describe("TestPlanSpawnRejects", () => {
       "いまの状態ではできません: エージェントは 5 体までです",
     );
 
-    const solo = task.createSolo(task.newID(), newWorkspace(), mustTaskName("x"), newAgent("tsumugi"));
+    const solo = legacySolo(task.newID(), newWorkspace(), mustTaskName("x"), newAgent("tsumugi"));
     expect(() => solo.planSpawn(c, mustBranch("feature/x"), false)).toThrow(ConflictError);
     expect(() => solo.planSpawn(c, mustBranch("feature/x"), false)).toThrow(
       "いまの状態ではできません: ソロのタスクにはエージェントを増やせません",

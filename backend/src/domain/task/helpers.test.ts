@@ -99,7 +99,20 @@ export function soloTask(repoPath: string): task.Task {
     mustBranch("feature/x"),
     p.base,
   );
-  return task.createSolo(task.newID(), ws, name, a);
+  return legacySolo(task.newID(), ws, name, a);
+}
+
+// legacySolo は移す前の保存データにあるソロのタスク(エージェント a が 1 体)を作る。
+export function legacySolo(id: task.ID, ws: workspace.Workspace, name: task.Name, a: agent.Agent): task.Task {
+  return new task.Task({
+    id,
+    workspace: ws.name,
+    name,
+    branch: a.branch,
+    dir: task.dirFor(ws, name),
+    mode: task.modeSolo,
+    agents: [a],
+  });
 }
 
 export function mustPlanAdded(tk: task.Task, ...repos: string[]): readonly task.Checkout[] {
@@ -110,9 +123,9 @@ export function checkoutNames(cs: readonly task.Checkout[]): string[] {
   return cs.map((c) => c.name.toString());
 }
 
-// promoted はソロのタスクを、足すリポなしで昇格したタスクを返す。
-export function promoted(solo: task.Task): task.Task {
-  return solo.promote(agent.newOrchestrator(agent.newID(), solo.dir), []);
+// migrated はソロのタスクをリード付きに移したタスクを返す。
+export function migrated(solo: task.Task): task.Task {
+  return solo.migrateSolo(agent.newOrchestrator(agent.newID(), solo.dir));
 }
 
 export function mustCheckout(tk: task.Task, ref: string): task.Checkout {

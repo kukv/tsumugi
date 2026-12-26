@@ -401,7 +401,7 @@ describe("TestRejectsEmptyText", () => {
   }
 });
 
-// ws_ls と昇格の引き継ぎが使う一覧の文。1 体 1 行で、エージェントがいなければそう書く。
+// ws_ls とソロから移したときの引き継ぎが使う一覧の文。1 体 1 行で、エージェントがいなければそう書く。
 // membersText は段階 4 で tools.ts に置いた。
 describe("TestMembersText", () => {
   test("MembersText", () => {

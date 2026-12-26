@@ -49,7 +49,7 @@ export interface WsHandlers {
 const queuedNote =
   "受け付けました。相手を起動できなかったので溜めてあり、次に起動したときに届きます。送り直さないでください。";
 
-// membersText は ws_ls の結果と昇格の引き継ぎに載せる一覧の文。
+// membersText は ws_ls の結果と、ソロから移したときの引き継ぎに載せる一覧の文。
 // 1 体 1 行で、エージェントがいなければそう書く。
 export function membersText(ms: readonly Member[]): string {
   if (ms.length === 0) {

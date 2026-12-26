@@ -1,5 +1,4 @@
 // app/task のテストで共有する補助。テストは置かない。
-import { expect } from "bun:test";
 import * as agent from "../../domain/agent/agent";
 import * as branch from "../../domain/branch/branch";
 import type * as fspath from "../../domain/fspath/fspath";
@@ -8,7 +7,7 @@ import * as task from "../../domain/task/task";
 import * as workspace from "../../domain/workspace/workspace";
 import * as fspathtest from "../../fspathtest/fspathtest";
 import { Recorder } from "../apptest/recorder";
-import { type CreateInput, type Deps, type PromoteInput, type RepoChoice, Service } from "./service";
+import { type CreateInput, type Deps, type RepoChoice, Service } from "./service";
 import * as tasktest from "./tasktest/fake";
 
 export type Env = {
@@ -29,7 +28,7 @@ export type Env = {
 // fixLogin はテストで切るブランチ名。タスク名 fix-login とは別に決める。
 export const fixLogin = branch.newName("fix-login");
 
-// soloWorktree は newEnv の既定(tsumugi を 1 つ選ぶ)で作ったソロのエージェントの worktree。
+// soloWorktree は newEnv の既定(tsumugi を 1 つ選ぶ)のタスクの、tsumugi の worktree。
 export const soloWorktree = "/ws/alpha/tasks/fix-login/tsumugi";
 export const soloRepoDir = "/ghq/github.com/kukv/tsumugi";
 export const auroraRepoDir = "/ghq/github.com/kukv/aurora";
@@ -111,9 +110,9 @@ export async function createdTask(e: Env): Promise<task.Task> {
   return got;
 }
 
-// branchedTask は create 済みのソロのタスクで、エージェントがブランチ fix-login を切ったあとのものを返す。
+// branchedTask は unbranchedSenior のエージェントがブランチ fix-login を切ったあとのタスクを返す。
 export async function branchedTask(e: Env): Promise<task.Task> {
-  let tk = await createdTask(e);
+  let tk = await unbranchedSenior(e);
   const a = first(tk.agents);
   await e.git.switchCreate(a.worktree, fixLogin);
   tk = tk.giveBranch(a.id, fixLogin);
@@ -137,8 +136,8 @@ export async function taskBranch(e: Env, id: task.ID): Promise<branch.Name> {
   return (await e.tasks.find(id)).branch;
 }
 
-// unbranchedSolo は、まだブランチの無いソロのタスク(worktree は detached)を保存して返す。
-export async function unbranchedSolo(e: Env): Promise<task.Task> {
+// legacySolo は、移す前の保存データにある、まだブランチの無いソロのタスク(worktree は detached)を保存して返す。
+export async function legacySolo(e: Env): Promise<task.Task> {
   const main = branch.newName("main");
   await e.git.addDetachedWorktree(abs(soloRepoDir), abs(soloWorktree), main);
   const a = agent.newAgent(
@@ -150,33 +149,39 @@ export async function unbranchedSolo(e: Env): Promise<task.Task> {
     branch.zeroName,
     main,
   );
-  const tk = task.createSolo(task.newID(), workspace.open(e.in.workspace, abs("/ws/alpha"), []), e.in.name, a);
+  const ws = workspace.open(e.in.workspace, abs("/ws/alpha"), []);
+  const tk = new task.Task({
+    id: task.newID(),
+    workspace: ws.name,
+    name: e.in.name,
+    branch: a.branch,
+    dir: task.dirFor(ws, e.in.name),
+    mode: task.modeSolo,
+    agents: [a],
+  });
   await e.tasks.save(tk);
   e.git.calls = [];
   return tk;
 }
 
-// promotedUndecided は、ブランチの無いソロに aurora を足して昇格したタスク(名前はまだ決まっていない)を返す。
-export async function promotedUndecided(e: Env): Promise<task.Task> {
-  const tk = await e.svc.promote(promoteInput((await unbranchedSolo(e)).id, auroraRepoDir));
-  e.git.calls = [];
+// unbranchedSenior は、リードと、まだブランチの無いエージェント tsumugi が 1 体いるタスク(ソロから移した形)を保存して返す。
+export async function unbranchedSenior(e: Env): Promise<task.Task> {
+  const solo = await legacySolo(e);
+  const tk = solo.migrateSolo(agent.newOrchestrator(agent.newID(), solo.dir));
+  await e.tasks.save(tk);
   return tk;
 }
 
-export function promoteInput(id: task.ID, ...repos: string[]): PromoteInput {
-  return { task: id, repos: choices(...repos) };
+// seniorUndecided は、unbranchedSenior に aurora を足したタスク(名前はまだ決まっていない)を返す。
+export async function seniorUndecided(e: Env): Promise<task.Task> {
+  const tk = await unbranchedSenior(e);
+  await e.svc.add(tk.id, path(auroraRepoDir), branch.zeroName);
+  e.git.calls = [];
+  return e.tasks.find(tk.id);
 }
 
 export function checkoutNames(cs: readonly task.Checkout[]): string[] {
   return cs.map((c) => c.name.toString());
-}
-
-// requireStillSolo はタスクがソロのまま保存され、イベントが出ていないことを確かめる。
-export async function requireStillSolo(e: Env, id: task.ID): Promise<void> {
-  const saved = await e.tasks.find(id);
-  expect(saved.isSolo()).toBe(true);
-  expect(saved.checkouts.length).toBe(0);
-  expect(e.pub.events()).toEqual([]);
 }
 
 // first は先頭の要素を返す。無ければ落とす。

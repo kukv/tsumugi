@@ -18,7 +18,6 @@ const meta: Meta<typeof Sidebar> = {
     onSelect: () => {},
     onSettings: () => {},
     onRename: () => {},
-    onAddAgent: () => {},
     onClose: () => {},
   },
   decorators: [

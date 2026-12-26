@@ -9,7 +9,6 @@ import {
   sampleBlockers,
   sampleManyWorkspaces,
   sampleOrchestrator,
-  samplePromotedTask,
   sampleTask,
   sampleTeamAgent,
   sampleTeamTask,
@@ -73,7 +72,7 @@ test("起動すると、先頭のワークスペースの先頭のタスクの�
   await start();
   expect(await heading("fix-warden-login")).toBeTruthy();
   expect(await switcher("home-lab")).toBeTruthy();
-  expect(screen.getByText("あなた ⇄ warden-tf")).toBeTruthy();
+  expect(screen.getByText("オーケストレーター ⇄ warden-tf")).toBeTruthy();
   expect(await screen.findByText("push してよいですか?")).toBeTruthy();
 });
 
@@ -223,22 +222,20 @@ test("返事待ちの一覧で、いま開いている会話を選んでも、�
   await composerFocused("warden-tf");
 });
 
-test("右の欄は、ソロでは閉じ、オーケストレーターのいるタスクでは開いている。一度開閉すると、タスクを替えてもその選択のまま", async () => {
+test("右の欄は既定で開いている。一度開閉すると、タスクを替えてもその選択のまま", async () => {
   const { user } = await start();
   const panel = () => screen.queryByRole("complementary", { name: "タスクの様子" });
-  expect(panel()).toBeNull();
-  await user.click(await row(/^コールバックを揃える 指揮/));
   expect(panel()).toBeTruthy();
   await user.click(await row("add-renovate 作業中"));
-  expect(panel()).toBeNull();
+  expect(panel()).toBeTruthy();
 
   await user.click(button("右の欄"));
-  expect(panel()).toBeTruthy();
-  await user.click(await row("fix-warden-login 返事待ち"));
-  expect(panel()).toBeTruthy();
-  await user.click(button("右の欄"));
+  expect(panel()).toBeNull();
   await user.click(await row(/^コールバックを揃える 指揮/));
   expect(panel()).toBeNull();
+  await user.click(button("右の欄"));
+  await user.click(await row("fix-warden-login 返事待ち"));
+  expect(panel()).toBeTruthy();
 });
 
 test("見ていたタスクを閉じると、残りの先頭が開き、その入力欄にフォーカスが入る", async () => {
@@ -405,36 +402,12 @@ test("設定を開いて Escape で閉じると、フォーカスが「設定」
   await waitFor(() => expect(document.activeElement).toBe(button("設定")));
 });
 
-test("「エージェントを追加」から昇格すると、オーケストレーターの会話を開き、入力欄にフォーカスを置く", async () => {
-  // 昇格したあとは、ツリーを取り直すとオーケストレーターのいるタスクになる
-  let promoted = false;
-  const { user } = await start({
-    tree: async () =>
-      promoted
-        ? sampleTree.map((w) => ({
-            ...w,
-            tasks: w.tasks.map((t) => (t.id === sampleTask.id ? samplePromotedTask : t)),
-          }))
-        : sampleTree,
-    promoteTask: async () => {
-      promoted = true;
-      return { task: samplePromotedTask, warning: "" };
-    },
-  });
-  // 今のエージェントを選んでいたことを覚えていても、昇格したらオーケストレーターへ移る
+test("タスクのメニューに「エージェントを追加」は無い", async () => {
+  const { user } = await start();
   await user.click(await row("fix-warden-login 返事待ち"));
   await user.click(button("fix-warden-login のメニュー"));
-  await user.click(button("エージェントを追加"));
-  const dialog = await screen.findByRole("dialog", { name: "エージェントを追加" });
-  await within(dialog).findByRole("textbox", { name: "足すリポジトリ（任意）" });
-  await user.click(within(dialog).getByRole("button", { name: "追加する" }));
-
-  expect(await screen.findByText("あなた ⇄ オーケストレーター")).toBeTruthy();
-  await noDialog();
-  const composer = await composerFocused("オーケストレーター");
-  // ダイアログが閉じたあとの、フォーカスを戻す処理(次のタスク)が終わっても奪われない
-  await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
-  expect(document.activeElement).toBe(composer);
+  expect(screen.getByRole("button", { name: "タスクを閉じる" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "エージェントを追加" })).toBeNull();
 });
 
 test("鉛筆で選んでいるワークスペースにタスクを作ると、その会話が開き、次に起動したときもそこを開く", async () => {
@@ -913,7 +886,6 @@ test.each<[string, (user: User) => Promise<void>]>([
   ["新しいワークスペース", (user) => pick(user, "ワークスペース home-lab", "新しいワークスペース")],
   ["設定", (user) => user.click(button("設定"))],
   ["タスクを閉じる", (user) => pick(user, "タスクのメニュー", "タスクを閉じる")],
-  ["エージェントを追加", (user) => pick(user, "タスクのメニュー", "エージェントを追加")],
   ["home-lab を閉じますか?", (user) => pick(user, "ワークスペース home-lab", "home-lab を閉じる")],
   ["ワークスペース", (user) => user.click(button("ワークスペース home-lab"))],
 ])("「%s」を開いている間は、通知から開いてもフォーカスを外へ出さず、閉じない", async (title, openDialog) => {

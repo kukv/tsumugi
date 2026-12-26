@@ -1,7 +1,7 @@
 // オーケストレーターとエージェントのやり取り(ws_* の道具と、利用者が直接送ったことの知らせ)のユースケースと、
 // それが使う境界の型。
 // Service が WsHandlers を満たし、wsTools に渡すと道具の処理になる。
-// 一覧は WsHandlers の list(呼ぶのは ws_ls だけ)。Handoff の本体は handoff.ts に置く。
+// 一覧は WsHandlers の list(呼ぶのは ws_ls だけ)。queueHandoff の本体は handoff.ts に置く。
 import type * as agent from "../../domain/agent/agent";
 import * as branch from "../../domain/branch/branch";
 import { ValidationError } from "../../domain/errors";
@@ -49,7 +49,7 @@ export interface Sessions {
   status(id: agent.ID): agent.Status;
 }
 
-// Timeline はエージェントの記録を読む(昇格の引き継ぎの要約に使う)。実装は infra/filestore(session.TimelineRepository と同じもの)。
+// Timeline はエージェントの記録を読む(ソロから移したときの引き継ぎの要約に使う)。実装は infra/filestore(session.TimelineRepository と同じもの)。
 export interface Timeline {
   // list は記録を古い順に返す。ファイルがなければ空。
   list(id: agent.ID, signal?: AbortSignal): Promise<timeline.Event[]>;
@@ -172,10 +172,10 @@ export class Service implements WsHandlers {
     }
   }
 
-  // handoff は昇格したタスク t で、今のエージェントへの知らせ、オーケストレーターへの引き継ぎ、最初の指示を届ける。
+  // queueHandoff はソロから移したタスク t で、元のエージェントへの知らせと、リードへの引き継ぎを溜める(起動しない)。
   // 本体は handoff.ts。
-  handoff(t: task.Task, firstMessage: string, signal?: AbortSignal): Promise<void> {
-    return handoffImpl.handoff(this.deps, t, firstMessage, signal);
+  queueHandoff(t: task.Task, signal?: AbortSignal): Promise<void> {
+    return handoffImpl.queueHandoff(this.deps, t, signal);
   }
 }
 

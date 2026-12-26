@@ -12,6 +12,7 @@ import {
   newWorkspace,
   orch,
   orchestratedTask,
+  legacySolo,
 } from "./helpers.test";
 import * as task from "./task";
 
@@ -49,7 +50,7 @@ describe("TestRecipient", () => {
     expect(() => tk.recipient(agent.newID(), mustName("orchestrator"))).toThrow(NotFoundError);
 
     const a = newAgent("tsumugi");
-    const solo = task.createSolo(task.newID(), newWorkspace(), mustTaskName("x"), a);
+    const solo = legacySolo(task.newID(), newWorkspace(), mustTaskName("x"), a);
     expect(() => solo.recipient(a.id, mustName("orchestrator"))).toThrow(ConflictError);
     expect(() => solo.recipient(a.id, mustName("orchestrator"))).toThrow(
       "いまの状態ではできません: ソロのタスクには送り先がありません",
@@ -64,7 +65,7 @@ describe("TestRequireOrchestrator", () => {
     expect(() => tk.requireOrchestrator(br.id)).toThrow(ConflictError);
     expect(() => tk.requireOrchestrator(br.id)).toThrow("いまの状態ではできません: オーケストレーターだけが使えます");
     // agent.ID には空の値が無いので、ソロではこのタスクにいない ID を渡す
-    const solo = task.createSolo(task.newID(), newWorkspace(), mustTaskName("x"), newAgent("tsumugi"));
+    const solo = legacySolo(task.newID(), newWorkspace(), mustTaskName("x"), newAgent("tsumugi"));
     expect(() => solo.requireOrchestrator(agent.newID())).toThrow(ConflictError);
   });
 });
@@ -76,7 +77,7 @@ describe("TestUserCopyTo", () => {
     expect(got.ok && got.value.id.equals(orch(tk).id)).toBe(true); // エージェント
     expect(tk.userCopyTo(orch(tk).id).ok).toBe(false); // オーケストレーター自身
     const a = newAgent("tsumugi");
-    const solo = task.createSolo(task.newID(), newWorkspace(), mustTaskName("x"), a);
+    const solo = legacySolo(task.newID(), newWorkspace(), mustTaskName("x"), a);
     expect(solo.userCopyTo(a.id).ok).toBe(false); // ソロ
   });
 });

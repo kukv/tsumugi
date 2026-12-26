@@ -62,7 +62,6 @@ export function taskView(t: task.Task, status: (id: agent.ID) => agent.Status, r
     name: t.name.toString(),
     title: t.displayName(),
     workspace: t.workspace.toString(),
-    solo: t.isSolo(),
     agents,
   };
 }

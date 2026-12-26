@@ -20,10 +20,10 @@ type Props = {
 } & TaskActions;
 
 // 会話の見出し。タスク名と相手、右にメニュー。帯の高さと余白は Shell が決める。
-// オーケストレーターのいるタスクのエージェントは、オーケストレーターとの会話になる
+// エージェントは、オーケストレーターとの会話になる
 export function ConversationHeader({ task, agent, renaming, onRenameEnd, composerRef, ...actions }: Props) {
   const menuRef = useRef<HTMLButtonElement>(null);
-  const counterpart = task.solo || agent.role === "orchestrator" ? "あなた" : orchestratorLabel;
+  const counterpart = agent.role === "orchestrator" ? "あなた" : orchestratorLabel;
   return (
     <div className="flex min-w-0 flex-1 items-center gap-1">
       {renaming ? (

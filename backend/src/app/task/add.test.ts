@@ -9,6 +9,7 @@ import {
   caught,
   choices,
   createdTask,
+  legacySolo,
   type Env,
   fixLogin,
   messageOf,
@@ -171,7 +172,7 @@ describe("TestAddSaveFails", () => {
 describe("TestAddSolo", () => {
   test("ソロのタスク", async () => {
     const e = newEnv();
-    const tk = await createdTask(e);
+    const tk = await legacySolo(e);
     e.repos.items = [repo.judge(abs(nimbus), true)];
 
     const err = await caught(e.svc.add(tk.id, "nimbus", branch.zeroName));

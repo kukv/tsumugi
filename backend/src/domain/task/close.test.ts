@@ -1,12 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { ConflictError } from "../errors";
 import * as workspace from "../workspace/workspace";
-import { mustTaskName, newAgent, newWorkspace } from "./helpers.test";
+import { mustTaskName, newAgent, newWorkspace, legacySolo } from "./helpers.test";
 import * as task from "./task";
 
 function taskIn(wsName: string, name: string): task.Task {
   const ws = workspace.newName(wsName);
-  const tk = task.createSolo(task.newID(), newWorkspace(), mustTaskName(name), newAgent("tsumugi"));
+  const tk = legacySolo(task.newID(), newWorkspace(), mustTaskName(name), newAgent("tsumugi"));
   return tk.with({ workspace: ws });
 }
 

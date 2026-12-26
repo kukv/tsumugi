@@ -9,7 +9,7 @@ import {
   mustCheckout,
   orch,
   orchestratedTask,
-  promoted,
+  migrated,
   soloTask,
   withAgentBranch,
 } from "./helpers.test";
@@ -97,7 +97,7 @@ function unbranchedSolo(): task.Task {
 }
 
 describe("TestUnbranched", () => {
-  const tk = promoted(unbranchedSolo());
+  const tk = migrated(unbranchedSolo());
   test("ブランチの無いエージェント", () => {
     const a = agentAt(tk, 0);
     expect(tk.unbranched(a.id)).toEqual(a);

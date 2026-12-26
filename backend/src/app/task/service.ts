@@ -1,5 +1,5 @@
 // タスクのユースケースと、それが使う境界の型。
-// Service のメソッドは、クラスが 1 つのファイルにしか書けないので 1 行で各ファイルの関数に渡し、本体は add.ts・branch.ts・promote.ts・spawn.ts に置く。
+// Service のメソッドは、クラスが 1 つのファイルにしか書けないので 1 行で各ファイルの関数に渡し、本体は add.ts・branch.ts・spawn.ts に置く。
 import * as agent from "../../domain/agent/agent";
 import * as branch from "../../domain/branch/branch";
 import { ConflictError, NotFoundError } from "../../domain/errors";
@@ -13,11 +13,8 @@ import { Serial } from "../internal/serial";
 import * as addImpl from "./add";
 import * as branchImpl from "./branch";
 import type { Git } from "./git";
-import * as promoteImpl from "./promote";
 import type { Repository } from "./repository";
 import * as spawnImpl from "./spawn";
-
-export type { PromoteInput } from "./promote";
 
 // WorkspaceFinder はワークスペースを名前で引く。
 export interface WorkspaceFinder {
@@ -108,7 +105,7 @@ export type CreateInput = {
   readonly repos: readonly RepoChoice[];
 };
 
-// RepoChoice はタスクを作るときと昇格するときに選んだリポ。
+// RepoChoice はタスクを作るときに選んだリポ。
 export type RepoChoice = {
   readonly repo: repo.Path;
   readonly base: branch.Name; // 空の値なら自動(デフォルトブランチ)
@@ -136,7 +133,7 @@ const closeStopped = "途中で止まりました。もう一度閉じてくだ�
 // Service はタスクのユースケース。
 export class Service {
   private readonly deps: Deps;
-  // mu は spawn と cutBranch と cutLeadBranch と close と promote と add を直列にする(閉じている途中に、retire していないエージェントや worktree が増えないように)。
+  // mu は spawn と cutBranch と cutLeadBranch と close と add と migrateSolo を直列にする(閉じている途中に、retire していないエージェントや worktree が増えないように)。
   private readonly mu = new Serial();
 
   constructor(deps: Deps) {
@@ -153,7 +150,7 @@ export class Service {
     this.deps.publisher.publish({ type: "TaskChanged", task: id });
   }
 
-  // create はタスクを作る。リポが 1 つならソロ、それ以外(0 個を含む)はオーケストレーターのいるタスクにする。
+  // create はタスクを作る。リポの数(0 個を含む)に関わらず、リードのいるタスクにする。
   // worktree を作り始めたあとに失敗したら、作ったものを片づけてから投げる。
   async create(input: CreateInput, signal?: AbortSignal): Promise<task.Task> {
     const ws = await this.deps.workspaces.find(input.workspace, signal);
@@ -186,33 +183,33 @@ export class Service {
     }
   }
 
-  // createTask はタスクを組んで保存する。リポが 1 つならソロで、ブランチの無いエージェントを 1 体置く(ブランチは cutBranch で切る)。
-  // それ以外(0 個を含む)はオーケストレーターだけを置き、エージェントはオーケストレーターの依頼(spawn)で増やす。
+  // createTask はタスクを組んで保存する。リードだけを置き、エージェントはリードの依頼(spawn)で増やす。
   private async createTask(
     ws: workspace.Workspace,
     name: task.Name,
     cs: readonly task.Checkout[],
     signal?: AbortSignal,
   ): Promise<task.Task> {
-    let t: task.Task;
-    const only = cs[0];
-    if (cs.length === 1 && only !== undefined) {
-      const a = agent.newAgent(
-        this.deps.newAgentID(),
-        only.name,
-        only.repo,
-        only.repoDir,
-        only.worktree,
-        branch.zeroName,
-        only.base,
-      );
-      t = task.createSolo(this.deps.newTaskID(), ws, name, a);
-    } else {
-      const o = agent.newOrchestrator(this.deps.newAgentID(), task.dirFor(ws, name));
-      t = task.createOrchestrated(this.deps.newTaskID(), ws, name, o, cs);
-    }
+    const o = agent.newOrchestrator(this.deps.newAgentID(), task.dirFor(ws, name));
+    const t = task.createOrchestrated(this.deps.newTaskID(), ws, name, o, cs);
     await this.deps.tasks.save(t, signal);
     return t;
+  }
+
+  // migrateSolo は、移す前の保存データにあるソロのタスクをそれぞれ、新しいリードを付け、
+  // チェックアウトを元のエージェントの worktree だけにして保存し、TaskChanged を発行する。移したタスクを返す(無ければ [])。
+  // worktree にもプロセスにも触れない(引き継ぎは orchestration.Service の queueHandoff が溜める)。
+  migrateSolo(signal?: AbortSignal): Promise<task.Task[]> {
+    return this.mu.run(async () => {
+      const got: task.Task[] = [];
+      for (const t of await this.deps.tasks.list(signal)) {
+        if (!t.isSolo()) continue;
+        const lead = agent.newOrchestrator(this.deps.newAgentID(), t.dir);
+        got.push(await this.deps.tasks.update(t.id, (cur) => cur.migrateSolo(lead), signal));
+        this.deps.publisher.publish({ type: "TaskChanged", task: t.id });
+      }
+      return got;
+    });
   }
 
   // cleanup は作った worktree をそれぞれの本体から消し、タスクのディレクトリを消す。途中で失敗しても残りを消す。
@@ -320,7 +317,7 @@ export class Service {
     await this.deps.git.removeWorktree(w.repoDir, w.dir, true, signal);
   }
 
-  // 以下、本体は add.ts・branch.ts・promote.ts・spawn.ts にある。
+  // 以下、本体は add.ts・branch.ts・spawn.ts にある。
 
   // branch.ts
   cutBranch(id: task.ID, caller: agent.ID, proposed: branch.Name, signal?: AbortSignal): Promise<branch.Name> {
@@ -328,11 +325,6 @@ export class Service {
   }
   cutLeadBranch(id: task.ID, worktree: agent.Name, proposed: branch.Name, signal?: AbortSignal): Promise<branch.Name> {
     return this.mu.run(() => branchImpl.cutLeadBranch(this.deps, id, worktree, proposed, signal));
-  }
-
-  // promote.ts(mu は fetch のあとで本体が取る)
-  promote(input: promoteImpl.PromoteInput, signal?: AbortSignal): Promise<task.Task> {
-    return promoteImpl.promote(this.deps, this.mu, input, signal);
   }
 
   // add.ts(mu は fetch のあとで本体が取る)
@@ -346,7 +338,7 @@ export class Service {
   }
 }
 
-// 以下はパッケージの中(add.ts・branch.ts・promote.ts・spawn.ts)から使う補助。
+// 以下はパッケージの中(add.ts・branch.ts・spawn.ts)から使う補助。
 
 // pick は選んだリポを全部 fetch し、base を決める。
 export async function pick(d: Deps, repos: readonly RepoChoice[], signal?: AbortSignal): Promise<task.Pick[]> {
@@ -356,11 +348,6 @@ export async function pick(d: Deps, repos: readonly RepoChoice[], signal?: Abort
     picks[i] = { ...p, base: await resolveBase(d, p.repo, p.repoDir, p.base, signal) };
   }
   return picks;
-}
-
-// repoDirs は picks の本体を順に返す。
-export function repoDirs(picks: readonly task.Pick[]): fspath.Abs[] {
-  return picks.map((p) => p.repoDir);
 }
 
 // fetchAll は全部のリポを fetch し、失敗したリポを理由ごと全部集めて FetchFailedError で投げる。

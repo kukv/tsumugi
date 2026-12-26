@@ -61,17 +61,16 @@ describe("createElectrobunApi", () => {
       name: "fix-login",
       title: "fix-login",
       workspace: "home-lab",
-      solo: true,
       agents: [],
     };
     const { request } = fakeRequest({
-      promoteTask: { ok: true, value: { task, warning: "" } },
+      createTask: { ok: true, value: task },
       checkLocation: { ok: true, value: { exists: true, repos: 2 } },
       createWorkspace: { ok: true, value: undefined },
     });
     const api = createElectrobunApi(request);
 
-    expect(await api.promoteTask({ taskId: "t1", repos: [], firstMessage: "" })).toEqual({ task, warning: "" });
+    expect(await api.createTask(input)).toEqual(task);
     expect(await api.checkLocation("/Users/me/ghq")).toEqual({ exists: true, repos: 2 });
     expect(await api.createWorkspace("home-lab")).toBeUndefined();
   });
@@ -108,14 +107,14 @@ describe("createElectrobunApi", () => {
 
   it("fetch_failed のリポと理由を ApiError に持たせる", async () => {
     const { request } = fakeRequest({
-      promoteTask: {
+      createTask: {
         ok: false,
         error: { code: "fetch_failed", message: "取得できません", repos: ["/r/a"], reasons: ["timeout"] },
       },
     });
 
     const error = await createElectrobunApi(request)
-      .promoteTask({ taskId: "t1", repos: [], firstMessage: "" })
+      .createTask(input)
       .catch((e: unknown) => e);
 
     expect(error).toMatchObject({
@@ -186,41 +185,16 @@ describe("createElectrobunApi", () => {
     expect(await api.settings()).toMatchObject({ repoRoots: [] });
   });
 
-  it("昇格の拒否も ApiError にし、昇格したタスクの一覧が null なら [] にする", async () => {
-    const promote = { taskId: "t1", repos: [{ repo: "github.com/kukv/a", base: "" }], firstMessage: "" };
-    const rejected = createElectrobunApi(
+  it("作ったタスクの一覧が null なら [] にする", async () => {
+    const created = createElectrobunApi(
       fakeRequest({
-        promoteTask: {
-          ok: false,
-          error: {
-            code: "fetch_failed",
-            message: "取得できませんでした",
-            repos: ["github.com/kukv/a"],
-            reasons: ["timeout"],
-          },
-        },
-      }).request,
-    );
-    const error = (await rejected.promoteTask(promote).catch((e: unknown) => e)) as ApiError;
-    expect(error).toBeInstanceOf(ApiError);
-    expect(error.code).toBe("fetch_failed");
-    expect(error.repos).toEqual(["github.com/kukv/a"]);
-    expect(error.reasons).toEqual(["timeout"]);
-
-    const promoted = createElectrobunApi(
-      fakeRequest({
-        promoteTask: {
+        createTask: {
           ok: true,
-          value: {
-            task: { id: "t1", name: "fix-login", title: "fix-login", workspace: "home-lab", solo: false, agents: null },
-            warning: "オーケストレーターは付きましたが、引き継ぎを渡せませんでした",
-          },
+          value: { id: "t1", name: "fix-login", title: "fix-login", workspace: "home-lab", agents: null },
         },
       } as never).request,
     );
-    const result = await promoted.promoteTask(promote);
-    expect(result.task.agents).toEqual([]);
-    expect(result.warning).toBe("オーケストレーターは付きましたが、引き継ぎを渡せませんでした");
+    expect((await created.createTask(input)).agents).toEqual([]);
   });
 
   it("closeWorkspace は名前とディレクトリを消すかをそのまま渡し、結果を返す", async () => {

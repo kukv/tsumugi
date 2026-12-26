@@ -62,7 +62,7 @@ export const リポを選ばない: Story = {
   play: () => fill([]),
 };
 
-// リポジトリ 1 つはソロのタスク
+// リポジトリ 1 つでもオーケストレーターのいるタスク
 export const リポが1つ: Story = {
   decorators: [withApi()],
   play: () => fill([warden]),

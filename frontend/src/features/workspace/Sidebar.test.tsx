@@ -12,7 +12,6 @@ function renderSidebar(props: Partial<React.ComponentProps<typeof Sidebar>> = {}
     onSelect: vi.fn(),
     onSettings: vi.fn(),
     onRename: vi.fn(),
-    onAddAgent: vi.fn(),
     onClose: vi.fn(),
   };
   renderWithApi(

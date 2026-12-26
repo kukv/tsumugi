@@ -162,35 +162,23 @@ describe("TestSpecAgentInOrchestratedTask", () => {
   });
 });
 
-describe("TestSpecSoloUnchanged", () => {
-  test("SpecSoloUnchanged", () => {
-    const { tk, a } = soloTask();
-    const want = `あなたはタスク『feature/login』のエージェント tsumugi です。担当は worktree \`${fspathtest.path("/ws/alpha/tasks/feature-login/tsumugi")}\` とブランチ \`feature/login\` だけです。作業を始める前に \`tsumugi:agent-rules\` スキルを使ってください。`;
-    // ソロには ws_msg を案内しない
-    expect(build(tk, a).systemPrompt).toBe(want);
-  });
-});
-
 // ブランチを切る前のエージェントには、ブランチ名の代わりに ws_branch を案内する。
-describe("TestSpecSoloWithoutBranch", () => {
-  test("SpecSoloWithoutBranch", () => {
+describe("TestSpecWithoutBranch", () => {
+  test("SpecWithoutBranch", () => {
     const solo = soloTask();
     const a = solo.a.with({ branch: branch.zeroName });
-    const tk = solo.tk.with({ agents: [a] });
-    let want = `あなたはタスク『feature/login』のエージェント tsumugi です。担当は worktree \`${fspathtest.path("/ws/alpha/tasks/feature-login/tsumugi")}\` だけです。ブランチはまだありません。コードを変える前に、内容に合う名前を付けて \`ws_branch\` を呼んでください。作業を始める前に \`tsumugi:agent-rules\` スキルを使ってください。`;
+    const tk = solo.tk.with({ agents: [a] }).migrateSolo(agent.newOrchestrator(agent.newID(), solo.tk.dir));
+    const want =
+      `あなたはタスク『feature/login』のエージェント tsumugi です。担当は worktree \`${fspathtest.path("/ws/alpha/tasks/feature-login/tsumugi")}\` だけです。ブランチはまだありません。コードを変える前に、内容に合う名前を付けて \`ws_branch\` を呼んでください。作業を始める前に \`tsumugi:agent-rules\` スキルを使ってください。` +
+      "指示はオーケストレーターから届きます。報告と質問は `ws_msg`（宛先 `orchestrator`）で送ってください。";
     expect(build(tk, a).systemPrompt).toBe(want);
-
-    // 切る前に昇格したら、報告の送り方も足す
-    const promoted = tk.promote(agent.newOrchestrator(agent.newID(), tk.dir), []);
-    want += "指示はオーケストレーターから届きます。報告と質問は `ws_msg`（宛先 `orchestrator`）で送ってください。";
-    expect(build(promoted, a).systemPrompt).toBe(want);
   });
 });
 
-// 昇格したタスクの spec: リードの範囲に、ソロだったエージェントの worktree と足したリポが入り、
-// ソロだったエージェントは、オーケストレーターのいるタスクのエージェントとして起動し直せる。
-describe("TestSpecPromotedTask", () => {
-  test("SpecPromotedTask", async () => {
+// ソロから移したタスクの spec: リードの範囲に、ソロだったエージェントの worktree と足したリポが入り、
+// ソロだったエージェントは、リードのいるタスクのエージェントとして起動し直せる。
+describe("TestSpecMigratedTask", () => {
+  test("SpecMigratedTask", async () => {
     const { tk: solo, a } = soloTask();
     const added: task.Checkout = {
       name: agent.newName("aurora"),
@@ -201,7 +189,7 @@ describe("TestSpecPromotedTask", () => {
       branch: branch.zeroName,
     };
     const o = agent.newOrchestrator(agent.parseID("0193f3a0-0000-7000-8000-000000000003"), solo.dir);
-    const tk = solo.promote(o, [added]);
+    const tk = solo.migrateSolo(o).addCheckouts([added]);
 
     if (!tk.orchestrator.ok) throw new Error("オーケストレーターがいません");
     const got = build(tk, tk.orchestrator.value);
@@ -227,7 +215,7 @@ describe("TestSpecPromotedTask", () => {
     expect(await lsCaller(ag, callers)).toBe(a.id.toString());
     noWsEnv(ag);
     expect(ag.allowedTools).toEqual([]);
-    // 昇格したタスクのエージェントには ws_msg を案内する
+    // 移したタスクのエージェントには ws_msg を案内する
     expect(ag.systemPrompt).toContain("ws_msg");
   });
 });

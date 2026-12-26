@@ -44,15 +44,15 @@ describe("TestLoadSoloMVPState", () => {
   });
 });
 
-describe("TestPromoteSoloMVPStateRoundTrip", () => {
-  test("PromoteSoloMVPStateRoundTrip", async () => {
+describe("TestMigrateSoloMVPStateRoundTrip", () => {
+  test("MigrateSoloMVPStateRoundTrip", async () => {
     const dir = abs(tempDir());
     writeFileSync(path.join(dir.toString(), "state.json"), soloMVP(), { mode: 0o600 });
     const list = await open(dir).tasks().list();
     expect(list.length).toBe(1);
     const solo = list[0];
     const o = agent.newOrchestrator(agent.newID(), solo.dir).withSession(sessionID("sess-o"));
-    const want = solo.promote(o, []);
+    const want = solo.migrateSolo(o);
     await open(dir).tasks().save(want);
 
     const got = await open(dir).tasks().find(solo.id);

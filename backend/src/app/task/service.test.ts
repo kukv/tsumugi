@@ -22,6 +22,8 @@ import {
   soloRepoDir,
   soloWorktree,
   spawn,
+  legacySolo,
+  unbranchedSenior,
 } from "./helpers.test";
 import { FetchFailedError, NeedBaseError, Service } from "./service";
 
@@ -33,30 +35,62 @@ describe("Spawner", () => {
   });
 });
 
-describe("TestCreateSoloStartsWithoutBranch", () => {
-  test("CreateSoloStartsWithoutBranch", async () => {
+describe("TestCreateOneRepo", () => {
+  test("CreateOneRepo", async () => {
     const e = newEnv();
     e.in = { ...e.in, name: task.newName("ログインを直す") };
     const got = await e.svc.create(e.in);
     // ブランチは変更するときに切るので、作るときは調べも切りもしない
     expect(e.git.methods()).toEqual(["Fetch", "DefaultBranch", "AddDetachedWorktree"]);
-    expect(got.isSolo()).toBe(true);
-    expect(e.tasks.items.length).toBe(1);
-    expect(first(e.tasks.items).id).toEqual(got.id);
+    // リポが 1 つでもリードを置き、シニアはまだいない
+    expect(got.isOrchestrated()).toBe(true);
+    expect(e.tasks.items).toEqual([got]);
     expect(got.name).toEqual(e.in.name);
-    expect(got.branch.isZero()).toBe(true);
     expect(got.dir).toEqual(abs("/ws/alpha/tasks/ログインを直す"));
-    // ソロは前段と同じ形(チェックアウトもオーケストレーターも持たない)
-    expect(got.agents.length).toBe(1);
-    expect(got.checkouts.length).toBe(0);
-    expect(got.members().length).toBe(1);
-    const a = first(got.agents);
-    expect(a.name.toString()).toBe("tsumugi");
-    expect(agent.isAgent(a.role)).toBe(true);
-    expect(a.branch.isZero()).toBe(true);
-    expect(a.base.toString()).toBe("main");
-    expect(a.repoDir.toString()).toBe(path("/ghq/github.com/kukv/tsumugi"));
-    expect(a.worktree).toEqual(got.dir.join("tsumugi"));
+    expect(got.agents).toEqual([]);
+    expect(orchestratorOf(got).worktree).toEqual(got.dir);
+    expect(got.checkouts.length).toBe(1);
+    const c = first(got.checkouts);
+    expect(c.name.toString()).toBe("tsumugi");
+    expect(c.base.toString()).toBe("main");
+    expect(c.repoDir.toString()).toBe(path("/ghq/github.com/kukv/tsumugi"));
+    expect(c.worktree).toEqual(got.dir.join("tsumugi"));
+  });
+});
+
+describe("TestMigrateSolo", () => {
+  test("ソロのタスクだけをリード付きに移す", async () => {
+    const e = newEnv();
+    const solo = await legacySolo(e);
+    e.in = { ...e.in, name: task.newName("ほか") };
+    const led = await createdTask(e);
+
+    const got = await e.svc.migrateSolo();
+    expect(got.length).toBe(1);
+    const m = first(got);
+    expect(m.id).toEqual(solo.id);
+    expect(m.isOrchestrated()).toBe(true);
+    expect(agent.isOrchestrator(orchestratorOf(m).role)).toBe(true);
+    expect(orchestratorOf(m).worktree).toEqual(solo.dir);
+    // 元のエージェントはシニアとして残り、チェックアウトはその worktree だけ
+    expect(m.agents).toEqual(solo.agents);
+    expect(m.checkouts.map((c) => c.worktree)).toEqual([abs(soloWorktree)]);
+    // 保存して発行する。リード付きのタスクは変えない
+    expect(await e.tasks.find(solo.id)).toEqual(m);
+    expect(await e.tasks.find(led.id)).toEqual(led);
+    expect(e.pub.events()).toEqual([{ type: "TaskChanged", task: solo.id }]);
+    // worktree には触れない
+    expect(e.git.methods()).toEqual([]);
+
+    // 2 回目は移すものが無い
+    expect(await e.svc.migrateSolo()).toEqual([]);
+  });
+
+  test("ソロが無ければ []", async () => {
+    const e = newEnv();
+    await createdTask(e);
+    expect(await e.svc.migrateSolo()).toEqual([]);
+    expect(e.pub.events()).toEqual([]);
   });
 });
 
@@ -241,15 +275,15 @@ describe("TestCreateNameWithSlash", () => {
     const got = await e.svc.create(e.in);
     expect(got.dir.toString()).toBe(path("/ws/alpha/tasks/feature-login"));
     expect(got.name.toString()).toBe("feature/login");
-    expect(first(got.agents).worktree.toString()).toBe(path("/ws/alpha/tasks/feature-login/tsumugi"));
+    expect(first(got.checkouts).worktree.toString()).toBe(path("/ws/alpha/tasks/feature-login/tsumugi"));
   });
 });
 
 // タスク名はブランチ名と別なので、同じ名前のブランチがあっても作れる。
 describe("TestCreateIgnoresSameNamedBranch", () => {
   const cases: [string, string[]][] = [
-    ["ソロ", ["/ghq/github.com/kukv/tsumugi"]],
-    ["オーケストレーターあり", ["/ghq/github.com/kukv/tsumugi", "/ghq/github.com/kukv/stratus"]],
+    ["リポ 1 つ", ["/ghq/github.com/kukv/tsumugi"]],
+    ["リポ 2 つ", ["/ghq/github.com/kukv/tsumugi", "/ghq/github.com/kukv/stratus"]],
   ];
   for (const [name, repos] of cases) {
     test(name, async () => {
@@ -281,7 +315,7 @@ describe("TestCreateNeedBase", () => {
 
     e.in = { ...e.in, repos: [{ repo: first(e.in.repos).repo, base: first(e.git.remote) }] };
     await e.svc.create(e.in);
-    expect(first(first(e.tasks.items).agents).base).toEqual(first(e.in.repos).base);
+    expect(first(first(e.tasks.items).checkouts).base).toEqual(first(e.in.repos).base);
   });
 });
 
@@ -312,14 +346,14 @@ describe("TestCloseClean", () => {
     expect(e.git.methods()).toEqual(["Dirtiness", "Dirtiness", "RemoveWorktree", "DeleteBranchIfMerged"]);
     // 閉じられると確かめたあとなので、サブモジュールがあっても消せるよう force で消す
     expect(at(e.git.calls, 2).force).toBe(true);
-    const id = first(tk.agents).id;
+    const ids = tk.members().map((m) => m.id);
     // 閉じる途中に届いたメッセージでプロセスを起こさないよう、Stop でなく Retire で止める
-    expect(e.stopper.retired).toEqual([id]);
+    expect(e.stopper.retired).toEqual(ids);
     expect(e.stopper.stopped).toEqual([]);
     expect(e.stopper.reinstated).toEqual([]);
-    expect(e.timeline.deleted).toEqual([id]);
-    expect(e.outbox.deleted).toEqual([id]);
-    expect(e.contexts.deleted).toEqual([id]);
+    expect(e.timeline.deleted).toEqual(ids);
+    expect(e.outbox.deleted).toEqual(ids);
+    expect(e.contexts.deleted).toEqual(ids);
     expect(e.dirs.removed).toEqual([tk.dir]);
     expect(e.tasks.items).toEqual([]);
   });
@@ -328,7 +362,7 @@ describe("TestCloseClean", () => {
 describe("TestCloseWithoutBranch", () => {
   test("CloseWithoutBranch", async () => {
     const e = newEnv();
-    const tk = await createdTask(e);
+    const tk = await unbranchedSenior(e);
     const wt = first(tk.agents).worktree.toString();
 
     // ブランチが無くても、未コミットか未 push があれば何も消さずに止める
@@ -364,8 +398,8 @@ describe("TestCreateFetchesRepoDir", () => {
     const f = e.git.called("Fetch");
     expect(f.length).toBe(1);
     expect(first(f).repoDir).toEqual(abs("/src/api"));
-    expect(got.agents.length).toBe(1);
-    expect(first(got.agents).repoDir).toEqual(abs("/src/api"));
+    expect(got.checkouts.length).toBe(1);
+    expect(first(got.checkouts).repoDir).toEqual(abs("/src/api"));
   });
 });
 
@@ -381,14 +415,14 @@ describe("TestCloseAfterWorktreeRemoved", () => {
     await e.svc.close(tk.id);
     expect(e.git.methods()).toEqual(["BranchDirtiness", "BranchDirtiness", "PruneWorktrees", "DeleteBranchIfMerged"]);
     expect(e.tasks.items).toEqual([]);
-    expect(e.timeline.deleted.length).toBe(1);
+    expect(e.timeline.deleted).toEqual(tk.members().map((m) => m.id));
   });
 });
 
 describe("TestCloseWithoutBranchAfterWorktreeRemoved", () => {
   test("CloseWithoutBranchAfterWorktreeRemoved", async () => {
     const e = newEnv();
-    const tk = await createdTask(e);
+    const tk = await unbranchedSenior(e);
     // ブランチを切る前に、利用者が worktree のディレクトリを手で消した
     e.dirs.drop(first(tk.agents).worktree);
 
@@ -509,7 +543,7 @@ describe("TestCloseDirtiedWhileStopping", () => {
     expect(e.dirs.removed).toEqual([]);
     expect(e.tasks.items.length).toBe(1);
     // 閉じるのをやめたので、また送れるよう戻す
-    expect(e.stopper.reinstated).toEqual([first(tk.agents).id]);
+    expect(e.stopper.reinstated).toEqual(tk.members().map((m) => m.id));
   });
 });
 

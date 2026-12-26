@@ -30,7 +30,7 @@ export async function requireBranchFree(
 
 // cutBranch はまだブランチの無いエージェント caller の worktree にブランチを切り、保存して TaskChanged を発行し、切った名前を返す。
 // タスクのブランチ名がまだ決まっていなければ proposed に決める(task.Task.resolveBranch)。未コミットの変更はそのまま残る。
-// spawn や promote と名前を決め合わず、close の途中で切らないよう、Service が mu の中で呼ぶ。
+// spawn と名前を決め合わず、close の途中で切らないよう、Service が mu の中で呼ぶ。
 export async function cutBranch(
   d: Deps,
   id: task.ID,

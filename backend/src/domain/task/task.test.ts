@@ -14,25 +14,14 @@ import {
   orch,
   orchestratedTask,
   mustName,
+  legacySolo,
 } from "./helpers.test";
 import * as task from "./task";
-
-describe("TestTaskCreateSolo", () => {
-  test("TaskCreateSolo", () => {
-    const ws = newWorkspace();
-    const a = newAgent("tsumugi");
-    const tk = task.createSolo(task.newID(), ws, mustTaskName("feature/login"), a);
-    expect(tk.isSolo()).toBe(true);
-    expect(tk.dir.toString()).toBe(fspathtest.path("/w/work/tasks/feature-login"));
-    expect(tk.agents).toHaveLength(1);
-    expect(tk.workspace.equals(ws.name)).toBe(true);
-  });
-});
 
 describe("TestTaskReplaceAgent", () => {
   test("TaskReplaceAgent", () => {
     const a = newAgent("tsumugi");
-    const tk = task.createSolo(task.newID(), newWorkspace(), mustTaskName("x"), a);
+    const tk = legacySolo(task.newID(), newWorkspace(), mustTaskName("x"), a);
 
     const other = newAgent("other");
     expect(() => tk.replaceAgent(other)).toThrow(NotFoundError); // 知らない ID
@@ -48,7 +37,7 @@ describe("TestTaskBlockers", () => {
   test("TaskBlockers", () => {
     const a = newAgent("a");
     const b = newAgent("b");
-    let tk = task.createSolo(task.newID(), newWorkspace(), mustTaskName("x"), a);
+    let tk = legacySolo(task.newID(), newWorkspace(), mustTaskName("x"), a);
     tk = tk.with({ agents: [...tk.agents, b] });
 
     const dirty = new Map([[b.worktree.toString(), new task.Dirtiness({ uncommitted: ["main.go"] })]]);
@@ -148,7 +137,7 @@ describe("TestAgentFindsOrchestrator", () => {
 
 describe("TestSoloHasNoOrchestrator", () => {
   test("SoloHasNoOrchestrator", () => {
-    const tk = task.createSolo(task.newID(), newWorkspace(), mustTaskName("x"), newAgent("tsumugi"));
+    const tk = legacySolo(task.newID(), newWorkspace(), mustTaskName("x"), newAgent("tsumugi"));
     expect(tk.members()).toHaveLength(1);
     expect(tk.orchestrator.ok).toBe(false);
     // agent.ID には空の値が無いので、このタスクにいない ID で引く

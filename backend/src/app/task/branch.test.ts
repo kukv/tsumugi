@@ -16,18 +16,18 @@ import {
   newEnv,
   orchestratedTask,
   path,
-  promotedUndecided,
+  seniorUndecided,
   soloRepoDir,
   soloWorktree,
   taskBranch,
-  unbranchedSolo,
+  unbranchedSenior,
   yieldToOthers,
 } from "./helpers.test";
 
 describe("TestCutBranch", () => {
   test("CutBranch", async () => {
     const e = newEnv();
-    const tk = await unbranchedSolo(e);
+    const tk = await unbranchedSenior(e);
     const id = first(tk.agents).id;
     const br = branch.newName("align-url");
 
@@ -51,7 +51,7 @@ describe("TestCutBranch", () => {
 describe("TestCutBranchAfterDecidedElsewhere", () => {
   test("CutBranchAfterDecidedElsewhere", async () => {
     const e = newEnv();
-    const tk = await promotedUndecided(e);
+    const tk = await seniorUndecided(e);
     const br = branch.newName("align-url");
     await e.svc.spawn(tk.id, "aurora", br);
     e.git.calls = [];
@@ -77,7 +77,7 @@ describe("TestCutBranchRejects", () => {
       name: "同じ名前のブランチが自分のリポにある",
       setup: (e) => {
         e.git.addBranch(abs(soloRepoDir), align);
-        return unbranchedSolo(e);
+        return unbranchedSenior(e);
       },
       proposed: "align-url",
       msg: `同じ名前のブランチが ${path(soloRepoDir)} にすでにあります: align-url。別の名前で呼び直してください`,
@@ -85,7 +85,7 @@ describe("TestCutBranchRejects", () => {
     {
       name: "決まっている名前のブランチが自分のリポにある",
       setup: async (e) => {
-        const tk = await promotedUndecided(e);
+        const tk = await seniorUndecided(e);
         await e.svc.spawn(tk.id, "aurora", align);
         e.git.addBranch(abs(soloRepoDir), align);
         return tk;
@@ -97,7 +97,7 @@ describe("TestCutBranchRejects", () => {
       name: "名前を決めるとき、同じ名前のブランチがタスクのほかのリポにある",
       setup: (e) => {
         e.git.addBranch(abs(auroraRepoDir), align);
-        return promotedUndecided(e);
+        return seniorUndecided(e);
       },
       proposed: "align-url",
       msg: `同じ名前のブランチが ${path(auroraRepoDir)} にすでにあります: align-url。別の名前で呼び直してください`,
@@ -105,7 +105,7 @@ describe("TestCutBranchRejects", () => {
     {
       name: "別のリポで先に決まった名前と違う",
       setup: async (e) => {
-        const tk = await promotedUndecided(e);
+        const tk = await seniorUndecided(e);
         await e.svc.spawn(tk.id, "aurora", align);
         return tk;
       },
@@ -136,7 +136,7 @@ describe("TestCutBranchRejects", () => {
 describe("TestCutBranchRollsBackOnSaveFailure", () => {
   test("CutBranchRollsBackOnSaveFailure", async () => {
     const e = newEnv();
-    const tk = await unbranchedSolo(e);
+    const tk = await unbranchedSenior(e);
     const id = first(tk.agents).id;
     const br = branch.newName("align-url");
     const updateErr = new Error("update failed");
@@ -160,7 +160,7 @@ describe("TestCutBranchRollsBackOnSaveFailure", () => {
 describe("TestCutBranchWaitsForInFlightSpawn", () => {
   test("CutBranchWaitsForInFlightSpawn", async () => {
     const e = newEnv();
-    const tk = await promotedUndecided(e);
+    const tk = await seniorUndecided(e);
     const align = branch.newName("align-url");
 
     let cut: Promise<unknown> | undefined;

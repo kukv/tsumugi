@@ -17,7 +17,7 @@ type Props = {
   onCreated: (task: TaskView) => void;
 };
 
-// 選んでいるワークスペースにタスクを作る。聞くのはタスク名とリポジトリ(任意。1 つならソロ、0 個か 2 つ以上ならオーケストレーターのいるタスク)
+// 選んでいるワークスペースにタスクを作る。聞くのはタスク名とリポジトリ(任意。いくつ選んでもオーケストレーターのいるタスク)
 export function NewTaskDialog(props: Props) {
   // 閉じている間は描かず、開くたびに入力を空にする
   return props.open ? <NewTaskContent {...props} /> : null;
