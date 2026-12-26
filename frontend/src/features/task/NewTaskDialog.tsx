@@ -130,9 +130,7 @@ function NewTaskContent({ onOpenChange, onCreated, workspace: initialWorkspace }
           <p className="m-0 text-xs text-ink-sub">
             {selected.length === 0
               ? "選ばずに作ると、オーケストレーターが要るリポジトリを足しながら進めます"
-              : selected.length === 1
-                ? "2 つ以上選ぶと、オーケストレーターがまとめ役になります"
-                : "オーケストレーターが、リポジトリごとのエージェントに作業を分けます"}
+              : "オーケストレーターが、リポジトリごとのエージェントに作業を分けます"}
           </p>
         </div>
         {fetchFailed && (

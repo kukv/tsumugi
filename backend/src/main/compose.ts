@@ -14,7 +14,7 @@ import type { Adapter, StartOptions } from "../app/session/cli";
 import { Manager } from "../app/session/manager";
 import type { CommandStore } from "../app/session/repository";
 import { Service as SettingsService } from "../app/settings/service";
-import { Service as TaskService } from "../app/task/service";
+import { type Migration, Service as TaskService } from "../app/task/service";
 import { Service as WorkspaceService } from "../app/workspace/service";
 import * as agent from "../domain/agent/agent";
 import * as fspath from "../domain/fspath/fspath";
@@ -247,21 +247,26 @@ export async function compose(host: Host, sys: System): Promise<Composed> {
 }
 
 // migrateSolo は今あるソロのタスクをリード付きに移し、移したタスクごとに引き継ぎを溜める(起動はしない)。
-// 失敗しても起動は止めず、warnings に足す。移せなければ次の起動でもう一度試す。
+// 失敗しても起動は止めず、warnings に足す。移せなかったタスクはソロのまま残るので、次の起動でもう一度試す。
 // 引き継ぎを溜められなかったタスクは移したままなので、リードの会話で続けるよう伝え、残りのタスクは続ける。
 export async function migrateSolo(
   warnings: string[],
-  tasks: { migrateSolo(): Promise<task.Task[]> },
+  tasks: { migrateSolo(): Promise<Migration> },
   orchestration: { queueHandoff(t: task.Task): Promise<void> },
 ): Promise<void> {
-  let ts: task.Task[];
+  let m: Migration;
   try {
-    ts = await tasks.migrateSolo();
+    m = await tasks.migrateSolo();
   } catch (e) {
     warnings.push(`ソロのタスクをリード付きに移せませんでした。次の起動でもう一度試します: ${errorText(e)}`);
     return;
   }
-  for (const t of ts) {
+  for (const f of m.failed) {
+    warnings.push(
+      `タスク ${f.id.toString()} をリード付きに移せませんでした。次の起動でもう一度試します: ${errorText(f.error)}`,
+    );
+  }
+  for (const t of m.migrated) {
     try {
       await orchestration.queueHandoff(t);
     } catch (e) {

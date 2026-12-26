@@ -58,6 +58,13 @@ export type Added = {
   readonly added: boolean;
 };
 
+// Migration は migrateSolo の結果。migrated は移して保存したタスク、failed は保存に失敗したタスクの ID とそのエラー
+// (ソロのまま残るので、次の起動でもう一度試せる)。
+export type Migration = {
+  readonly migrated: readonly task.Task[];
+  readonly failed: readonly { readonly id: task.ID; readonly error: unknown }[];
+};
+
 // Dirs はディレクトリの操作。app で fs を直接呼ばず、ここを通す。実装は infra/workspacedir に置く。
 export interface Dirs {
   exists(dir: fspath.Abs, signal?: AbortSignal): Promise<boolean>;
@@ -197,18 +204,27 @@ export class Service {
   }
 
   // migrateSolo は、移す前の保存データにあるソロのタスクをそれぞれ、新しいリードを付け、
-  // チェックアウトを元のエージェントの worktree だけにして保存し、TaskChanged を発行する。移したタスクを返す(無ければ [])。
+  // チェックアウトを元のエージェントの worktree だけにして保存し、TaskChanged を発行する。
   // worktree にもプロセスにも触れない(引き継ぎは orchestration.Service の queueHandoff が溜める)。
-  migrateSolo(signal?: AbortSignal): Promise<task.Task[]> {
+  // 1 つのタスクの保存に失敗しても、そのエラーを failed に入れて残りを続ける(途中で投げると、それより前に移したタスクの
+  // 引き継ぎを呼び出し元が溜められず、次の起動ではソロとして見つからないため)。一覧を読めないときと、取り消されたときは投げる。
+  migrateSolo(signal?: AbortSignal): Promise<Migration> {
     return this.mu.run(async () => {
-      const got: task.Task[] = [];
+      const migrated: task.Task[] = [];
+      const failed: { id: task.ID; error: unknown }[] = [];
       for (const t of await this.deps.tasks.list(signal)) {
         if (!t.isSolo()) continue;
         const lead = agent.newOrchestrator(this.deps.newAgentID(), t.dir);
-        got.push(await this.deps.tasks.update(t.id, (cur) => cur.migrateSolo(lead), signal));
+        try {
+          migrated.push(await this.deps.tasks.update(t.id, (cur) => cur.migrateSolo(lead), signal));
+        } catch (error) {
+          if (signal?.aborted) throw signal.reason;
+          failed.push({ id: t.id, error });
+          continue;
+        }
         this.deps.publisher.publish({ type: "TaskChanged", task: t.id });
       }
-      return got;
+      return { migrated, failed };
     });
   }
 

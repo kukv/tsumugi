@@ -323,25 +323,41 @@ describe("migrateSolo", () => {
     const warnings: string[] = [];
     await migrateSolo(
       warnings,
-      { migrateSolo: async () => [t1, t2] },
+      { migrateSolo: async () => ({ migrated: [t1, t2], failed: [] }) },
       { queueHandoff: async (t) => void queued.push(t) },
     );
     expect(queued).toEqual([t1, t2]);
     expect(warnings).toEqual([]);
   });
 
-  test("移せなければ警告に入れ、起動は止めない", async () => {
+  test("移せなかったタスクは、そのタスクを名指しして警告に入れ、移せたタスクの引き継ぎは溜める", async () => {
+    const t1 = soloTask().tk;
+    const t2 = task.parseID("0193f3a0-0000-7000-8000-000000000009");
+    const queued: task.Task[] = [];
+    const warnings: string[] = [];
+    await migrateSolo(
+      warnings,
+      { migrateSolo: async () => ({ migrated: [t1], failed: [{ id: t2, error: new Error("書けません") }] }) },
+      { queueHandoff: async (t) => void queued.push(t) },
+    );
+    expect(queued).toEqual([t1]);
+    expect(warnings).toEqual([
+      "タスク 0193f3a0-0000-7000-8000-000000000009 をリード付きに移せませんでした。次の起動でもう一度試します: 書けません",
+    ]);
+  });
+
+  test("タスクを読めなければ警告に入れ、起動は止めない", async () => {
     const warnings: string[] = [];
     await migrateSolo(
       warnings,
       {
         migrateSolo: async () => {
-          throw new Error("書けません");
+          throw new Error("読めません");
         },
       },
       { queueHandoff: async () => {} },
     );
-    expect(warnings).toEqual(["ソロのタスクをリード付きに移せませんでした。次の起動でもう一度試します: 書けません"]);
+    expect(warnings).toEqual(["ソロのタスクをリード付きに移せませんでした。次の起動でもう一度試します: 読めません"]);
   });
 
   test("引き継ぎを溜められなければ警告に入れ、残りのタスクも続ける", async () => {
@@ -351,7 +367,7 @@ describe("migrateSolo", () => {
     const warnings: string[] = [];
     await migrateSolo(
       warnings,
-      { migrateSolo: async () => [t1, t2] },
+      { migrateSolo: async () => ({ migrated: [t1, t2], failed: [] }) },
       {
         queueHandoff: async (t) => {
           if (t === t1) throw new Error("書けません");

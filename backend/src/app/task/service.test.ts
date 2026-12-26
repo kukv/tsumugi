@@ -66,8 +66,9 @@ describe("TestMigrateSolo", () => {
     const led = await createdTask(e);
 
     const got = await e.svc.migrateSolo();
-    expect(got.length).toBe(1);
-    const m = first(got);
+    expect(got.failed).toEqual([]);
+    expect(got.migrated.length).toBe(1);
+    const m = first(got.migrated);
     expect(m.id).toEqual(solo.id);
     expect(m.isOrchestrated()).toBe(true);
     expect(agent.isOrchestrator(orchestratorOf(m).role)).toBe(true);
@@ -83,14 +84,51 @@ describe("TestMigrateSolo", () => {
     expect(e.git.methods()).toEqual([]);
 
     // 2 回目は移すものが無い
-    expect(await e.svc.migrateSolo()).toEqual([]);
+    expect(await e.svc.migrateSolo()).toEqual({ migrated: [], failed: [] });
   });
 
-  test("ソロが無ければ []", async () => {
+  test("ソロが無ければ空", async () => {
     const e = newEnv();
     await createdTask(e);
-    expect(await e.svc.migrateSolo()).toEqual([]);
+    expect(await e.svc.migrateSolo()).toEqual({ migrated: [], failed: [] });
     expect(e.pub.events()).toEqual([]);
+  });
+
+  test("保存に失敗したタスクは failed に入れ、ほかのタスクは続けて移す", async () => {
+    const e = newEnv();
+    const s1 = await legacySolo(e);
+    const s2 = s1.with({ id: task.newID(), name: task.newName("ほか") });
+    const s3 = s1.with({ id: task.newID(), name: task.newName("みっつめ") });
+    await e.tasks.save(s2);
+    await e.tasks.save(s3);
+    const boom = new Error("書けません");
+    const update = e.tasks.update.bind(e.tasks);
+    e.tasks.update = async (id, fn) => {
+      if (id.equals(s2.id)) throw boom;
+      return update(id, fn);
+    };
+
+    const got = await e.svc.migrateSolo();
+    expect(got.migrated.map((t) => t.id)).toEqual([s1.id, s3.id]);
+    expect(got.failed).toEqual([{ id: s2.id, error: boom }]);
+    // 失敗したタスクはソロのまま(次の起動でもう一度試す)で、発行しない
+    expect((await e.tasks.find(s2.id)).isSolo()).toBe(true);
+    expect(e.pub.events()).toEqual([
+      { type: "TaskChanged", task: s1.id },
+      { type: "TaskChanged", task: s3.id },
+    ]);
+  });
+
+  test("取り消されたら、そのまま投げる", async () => {
+    const e = newEnv();
+    await legacySolo(e);
+    const ac = new AbortController();
+    const reason = new Error("取り消し");
+    e.tasks.update = async () => {
+      ac.abort(reason);
+      throw new Error("止まった");
+    };
+    await expect(e.svc.migrateSolo(ac.signal)).rejects.toBe(reason);
   });
 });
 
