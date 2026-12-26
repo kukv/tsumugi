@@ -18,6 +18,7 @@ const pickBase = "。base に選んだものを渡して呼び直してくださ
 // base はデフォルトブランチの代わりに使うブランチ(空の値なら自動)。
 // ソロのタスクは fetch の前に ConflictError で断る。
 // デフォルトブランチが分からないときの NeedBaseError は、候補と次にすることを書いた ConflictError(cause に元のエラー)に包む。
+// 候補が無い(リモートにブランチが無い、空のリポ)ときは、選べるものが無いので、最初のコミットを push するよう書く。
 // 呼ぶのは道具だけで、道具は app/task を import せず、素通しすると候補が道具の結果に出ないため。
 // worktree を作り始めたあとに失敗したら、この呼び出しで作った worktree とディレクトリを消してから投げる。
 export async function add(
@@ -78,6 +79,12 @@ async function pickOrAsk(d: Deps, r: repo.Path, base: branch.Name, signal?: Abor
     return await pick(d, [{ repo: r, base }], signal);
   } catch (e) {
     if (!(e instanceof NeedBaseError)) throw e;
+    if (e.candidates.length === 0) {
+      throw new ConflictError(
+        `${e.repo.toString()} のリモートにブランチがありません。空のリポジトリなら、最初のコミットを push してから足してください`,
+        { cause: e },
+      );
+    }
     const names = e.candidates.map((b) => b.toString()).join(", ");
     throw new ConflictError(
       `${e.repo.toString()} のデフォルトブランチが分かりません。候補: ${names}${pickBase}`,

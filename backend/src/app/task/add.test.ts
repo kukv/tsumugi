@@ -208,6 +208,19 @@ describe("TestAddNeedBase", () => {
     expect(e.git.called("AddDetachedWorktree")).toEqual([]);
   });
 
+  test("リモートにブランチが無い", async () => {
+    const { e, tk } = await addEnv();
+    e.git.defaultName = branch.zeroName;
+    e.git.remote = [];
+
+    const err = await caught(e.svc.add(tk.id, "nimbus", branch.zeroName));
+    expect(err).toBeInstanceOf(ConflictError);
+    expect(messageOf(err)).toBe(
+      `いまの状態ではできません: ${path(nimbus)} のリモートにブランチがありません。空のリポジトリなら、最初のコミットを push してから足してください`,
+    );
+    expect(e.git.called("AddDetachedWorktree")).toEqual([]);
+  });
+
   test("base を渡せば足せる", async () => {
     const { e, tk } = await addEnv();
     e.git.defaultName = branch.zeroName;
