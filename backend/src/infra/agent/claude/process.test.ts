@@ -1,7 +1,7 @@
+import { type Query, query, type SDKUserMessage, type SpawnOptions } from "@anthropic-ai/claude-agent-sdk";
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { type Query, query, type SDKUserMessage, type SpawnOptions } from "@anthropic-ai/claude-agent-sdk";
 import type { Process, StartOptions } from "../../../app/session/cli";
 import * as command from "../../../domain/command/command";
 import { toLower } from "../../../domain/strings";
@@ -9,8 +9,8 @@ import * as timeline from "../../../domain/timeline/timeline";
 import { spawnGroup } from "../../proc/proc";
 import { cleanup as cleanupGuard, scope, tempDir as guardTempDir } from "../helpers.test";
 import { ClaudeAdapter } from "./adapter";
-import { ClaudeProcess } from "./process";
 import { type FakeOptions, type FakeProcess, fakeSpawner } from "./fake.test";
+import { ClaudeProcess } from "./process";
 import { count, drain, removeTemps, sleep, startOpts, until, waitFor } from "./testutil.test";
 
 const onWindows = process.platform === "win32";
@@ -50,7 +50,9 @@ async function startFake(fake: FakeOptions = {}, o: StartOptions = startOpts()) 
 async function started(f: ReturnType<typeof fakeSpawner>): Promise<FakeProcess> {
   await waitFor(() => f.procs.length > 0, 5000);
   const fp = f.last();
-  await fp.waitLine((l) => l["type"] === "control_request" && (l["request"] as { subtype?: unknown })["subtype"] === "initialize");
+  await fp.waitLine(
+    (l) => l["type"] === "control_request" && (l["request"] as { subtype?: unknown })["subtype"] === "initialize",
+  );
   return fp;
 }
 
@@ -148,7 +150,9 @@ describe("TestFixtureInterrupt", () => {
     checkInterrupt(evs);
     await f
       .last()
-      .waitLine((l) => l["type"] === "control_request" && (l["request"] as { subtype?: unknown })["subtype"] === "interrupt");
+      .waitLine(
+        (l) => l["type"] === "control_request" && (l["request"] as { subtype?: unknown })["subtype"] === "interrupt",
+      );
   });
 });
 
@@ -157,7 +161,10 @@ describe("TestFixtureHookDeny", () => {
     // 録画には外のフックの結果しか無いので、拒否はアプリの中のフックを合成した hook_callback で呼んで確かめる
     const wt = guardTempDir();
     const outside = guardTempDir();
-    const { p, f } = await startFake({ fixture: "hook-deny" }, { ...startOpts(wt), guard: { ok: true, value: scope(wt) } });
+    const { p, f } = await startFake(
+      { fixture: "hook-deny" },
+      { ...startOpts(wt), guard: { ok: true, value: scope(wt) } },
+    );
     const fp = await started(f);
     const res = await fp.hookCallback("Write", { file_path: path.join(outside, "x.txt") }, wt);
     const out = (res["response"] as { response: { hookSpecificOutput?: Record<string, unknown> } }).response;
@@ -201,9 +208,13 @@ describe("TestProcessWithFakeCLI", () => {
     }
     expect(rest).toEqual([]);
     // stdin に届いたのは initialize・利用者の文・止めるときの中断
-    const sent = f.last().received.map((l) =>
-      l["type"] === "control_request" ? `control_request/${(l["request"] as { subtype: string }).subtype}` : String(l["type"]),
-    );
+    const sent = f
+      .last()
+      .received.map((l) =>
+        l["type"] === "control_request"
+          ? `control_request/${(l["request"] as { subtype: string }).subtype}`
+          : String(l["type"]),
+      );
     expect(sent).toEqual(["control_request/initialize", "user", "control_request/interrupt"]);
     expect((f.last().received[1] as { message: unknown }).message).toEqual({ role: "user", content: "こんにちは" });
     // 終わったプロセスを止めてもエラーにしない
@@ -243,7 +254,14 @@ describe("TestProcessExitCodeBecomesError", () => {
   });
 
   test("再開するセッションが無いと session_lost が 1 回だけ出て、流れが閉じる", async () => {
-    const lost = { type: "result", subtype: "error_during_execution", is_error: true, errors: ["no conversation"], startup_failure_reason: "resume_target_not_found", session_id: "s1" };
+    const lost = {
+      type: "result",
+      subtype: "error_during_execution",
+      is_error: true,
+      errors: ["no conversation"],
+      startup_failure_reason: "resume_target_not_found",
+      session_id: "s1",
+    };
     const { p, f } = await startFake({ turns: [[lost]] });
     const fp = await started(f);
     await p.sendUser("続き");
@@ -275,7 +293,11 @@ describe("TestProcessSendsInitializeAndYieldsCommands", () => {
     });
     // initialize は 1 回だけ送り、一覧も同じものを返す
     expect(
-      f.last().received.filter((l) => l["type"] === "control_request" && (l["request"] as { subtype: string }).subtype === "initialize").length,
+      f
+        .last()
+        .received.filter(
+          (l) => l["type"] === "control_request" && (l["request"] as { subtype: string }).subtype === "initialize",
+        ).length,
     ).toBe(1);
     expect(await p.commands()).toEqual(got);
   });
@@ -295,7 +317,10 @@ describe("許可確認の取り下げ", () => {
   test("返事の前に CLI が取り下げると期限切れになり、あとの返事は何も送らない", async () => {
     const { p, f } = await startFake();
     const fp = await started(f);
-    void fp.request({ subtype: "can_use_tool", tool_name: "Bash", input: { command: "ls" }, tool_use_id: "toolu_1" }, "req-1");
+    void fp.request(
+      { subtype: "can_use_tool", tool_name: "Bash", input: { command: "ls" }, tool_use_id: "toolu_1" },
+      "req-1",
+    );
     const it = p.events()[Symbol.asyncIterator]();
     const asked = await until(it, (ev) => timeline.isPermission(ev.kind));
     expect(asked.at(-1)?.requestID).toBe("req-1");
@@ -405,7 +430,8 @@ async function startReal(role: string): Promise<{ p: Process; dir: string }> {
   const dir = o.cwd.toString();
   const script = path.join(dir, "fake-claude.js");
   writeFileSync(script, fakeScript);
-  const spawn = (so: SpawnOptions) => spawnGroup(process.execPath, [script], { cwd: so.cwd, env: so.env, signal: so.signal });
+  const spawn = (so: SpawnOptions) =>
+    spawnGroup(process.execPath, [script], { cwd: so.cwd, env: so.env, signal: so.signal });
   const p = await new ClaudeAdapter(fakeBin, spawn).start({ ...o, env: [...o.env, `TSUMUGI_FAKE_CLAUDE=${role}`] });
   procs.push(p);
   return { p, dir };
@@ -491,52 +517,68 @@ describe("TestProcessStopWhenStdinIsFull", () => {
 });
 
 describe("TestProcessStopKillsChildren", () => {
-  test.skipIf(onWindows)("ProcessStopKillsChildren", async () => {
-    // stdout を受け継いだ子を残したまま、stdin の EOF で自分だけ終わる
-    const { p, dir } = await startReal("eofchild");
-    const child = await waitPid(path.join(dir, "child.pid"));
-    await until(p.events()[Symbol.asyncIterator](), (ev) => timeline.isSession(ev.kind));
-    const start = Date.now();
-    await p.stop(5000);
-    // stdin を閉じてから claude が自分で終わり、残った子をグループごと止める(6 秒より前に終わる)
-    expect(Date.now() - start).toBeLessThan(6000);
-    expect(await waitFor(() => !alive(child), 5000)).toBe(true);
-    await drain(p);
-  }, 15_000);
+  test.skipIf(onWindows)(
+    "ProcessStopKillsChildren",
+    async () => {
+      // stdout を受け継いだ子を残したまま、stdin の EOF で自分だけ終わる
+      const { p, dir } = await startReal("eofchild");
+      const child = await waitPid(path.join(dir, "child.pid"));
+      await until(p.events()[Symbol.asyncIterator](), (ev) => timeline.isSession(ev.kind));
+      const start = Date.now();
+      await p.stop(5000);
+      // stdin を閉じてから claude が自分で終わり、残った子をグループごと止める(6 秒より前に終わる)
+      expect(Date.now() - start).toBeLessThan(6000);
+      expect(await waitFor(() => !alive(child), 5000)).toBe(true);
+      await drain(p);
+    },
+    15_000,
+  );
 });
 
 describe("TestProcessEventsCloseWhenGrandchildHoldsStdout", () => {
-  test.skipIf(onWindows)("ProcessEventsCloseWhenGrandchildHoldsStdout", async () => {
-    // 子を別のプロセスグループに逃がす。グループごと止めても stdout が閉じない
-    const { p, dir } = await startReal("escape");
-    const child = await waitPid(path.join(dir, "child.pid"));
-    await drain(p, 8000);
-    // 前提: 別のグループの孫は生きている
-    expect(alive(child)).toBe(true);
-  }, 15_000);
+  test.skipIf(onWindows)(
+    "ProcessEventsCloseWhenGrandchildHoldsStdout",
+    async () => {
+      // 子を別のプロセスグループに逃がす。グループごと止めても stdout が閉じない
+      const { p, dir } = await startReal("escape");
+      const child = await waitPid(path.join(dir, "child.pid"));
+      await drain(p, 8000);
+      // 前提: 別のグループの孫は生きている
+      expect(alive(child)).toBe(true);
+    },
+    15_000,
+  );
 });
 
 describe("TestProcessStopKillsJob", () => {
-  test.skipIf(!onWindows)("ProcessStopKillsJob", async () => {
-    // claude → 子 → 孫。どれも stdout を持ったまま眠り、claude は stdin を読まない。Windows は taskkill /T /F で木ごと止める
-    const { p, dir } = await startReal("tree");
-    const child = await waitPid(path.join(dir, "child.pid"));
-    const grandchild = await waitPid(path.join(dir, "grandchild.pid"));
-    await p.stop(200);
-    expect(await waitFor(() => !alive(child), 5000)).toBe(true);
-    expect(await waitFor(() => !alive(grandchild), 5000)).toBe(true);
-    await drain(p, 5000);
-  }, 15_000);
+  test.skipIf(!onWindows)(
+    "ProcessStopKillsJob",
+    async () => {
+      // claude → 子 → 孫。どれも stdout を持ったまま眠り、claude は stdin を読まない。Windows は taskkill /T /F で木ごと止める
+      const { p, dir } = await startReal("tree");
+      const child = await waitPid(path.join(dir, "child.pid"));
+      const grandchild = await waitPid(path.join(dir, "grandchild.pid"));
+      await p.stop(200);
+      expect(await waitFor(() => !alive(child), 5000)).toBe(true);
+      expect(await waitFor(() => !alive(grandchild), 5000)).toBe(true);
+      await drain(p, 5000);
+    },
+    15_000,
+  );
 });
 
 describe("TestProcessExitEndsLeftoverChildren", () => {
-  test.skipIf(!onWindows)("ProcessExitEndsLeftoverChildren", async () => {
-    // claude は stdout を受け継いだ子を残して 0 で終わる。Job Object を使わないので、残った子は止めない
-    // (この計画の判断)。ここでは、子が stdout を持ったままでも流れが閉じることを確かめる
-    const { p, dir } = await startReal("exit");
-    await drain(p, 10_000);
-    await waitPid(path.join(dir, "child.pid"));
-  }, 15_000);
+  test.skipIf(!onWindows)(
+    "ProcessExitEndsLeftoverChildren",
+    async () => {
+      // claude は stdout を受け継いだ子を残して 0 で終わる。Job Object を使わないので、残った子は止めない
+      // (この計画の判断)。ここでは、子が stdout を持ったままでも流れが閉じることを確かめる
+      const { p, dir } = await startReal("exit");
+      await drain(p, 10_000);
+      await waitPid(path.join(dir, "child.pid"));
+    },
+    15_000,
+  );
 });
 
 // --- 使用率 ---
@@ -594,11 +636,16 @@ describe("TestPlanUsageReadsWindows", () => {
     const plan = got.value;
     expect(plan.takenAt.getTime()).toBeGreaterThanOrEqual(before);
     expect(plan.fiveHour.ok && plan.fiveHour.value.percent).toBe(42);
-    expect(plan.fiveHour.ok && plan.fiveHour.value.resetsAt).toEqual({ ok: true, value: new Date("2026-12-26T09:00:00Z") });
+    expect(plan.fiveHour.ok && plan.fiveHour.value.resetsAt).toEqual({
+      ok: true,
+      value: new Date("2026-12-26T09:00:00Z"),
+    });
     expect(plan.weekly.ok && plan.weekly.value.percent).toBe(63);
     expect(plan.weekly.ok && plan.weekly.value.resetsAt.ok).toBe(false);
     // 手元の記録を読む分は飛ばしてもらう
-    const req = await fp.waitLine((l) => l["type"] === "control_request" && (l["request"] as { subtype?: unknown })["subtype"] === "get_usage");
+    const req = await fp.waitLine(
+      (l) => l["type"] === "control_request" && (l["request"] as { subtype?: unknown })["subtype"] === "get_usage",
+    );
     expect((req["request"] as { skip_behaviors?: unknown })["skip_behaviors"]).toBe(true);
   });
 });
@@ -625,7 +672,8 @@ describe("TestContextUsageReadsPercentage", () => {
     expect(got.value.maxTokens).toBe(200000);
     // 内訳を数える API の呼び出しを省いてもらう
     const req = await fp.waitLine(
-      (l) => l["type"] === "control_request" && (l["request"] as { subtype?: unknown })["subtype"] === "get_context_usage",
+      (l) =>
+        l["type"] === "control_request" && (l["request"] as { subtype?: unknown })["subtype"] === "get_context_usage",
     );
     expect((req["request"] as { detail?: unknown })["detail"]).toBe("summary");
   });
@@ -674,7 +722,9 @@ describe("TestContextUsageMissingTokens", () => {
 // 偽のプロセスで、使用率の問い合わせの上限を短くした ClaudeProcess を直に起動する。
 async function startDirect(fake: FakeOptions, usageTimeoutMs: number) {
   const f = fakeSpawner(fake);
-  const p = new ClaudeProcess((parts) => ({ ...parts, pathToClaudeCodeExecutable: fakeBin }), f.spawn, { usageTimeoutMs });
+  const p = new ClaudeProcess((parts) => ({ ...parts, pathToClaudeCodeExecutable: fakeBin }), f.spawn, {
+    usageTimeoutMs,
+  });
   procs.push(p);
   await started(f);
   return p;

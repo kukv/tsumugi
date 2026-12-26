@@ -16,9 +16,21 @@ describe("TestTimelineRoundTrip", () => {
     const want = [
       new timeline.Event({ kind: timeline.kindSession, at, sessionID: "s1" }),
       new timeline.Event({ kind: timeline.kindMessage, at, role: timeline.roleUser, text: "やって" }),
-      new timeline.Event({ kind: timeline.kindToolUse, at, toolUseID: "tu1", toolName: "Bash", input: { command: "ls" } }),
+      new timeline.Event({
+        kind: timeline.kindToolUse,
+        at,
+        toolUseID: "tu1",
+        toolName: "Bash",
+        input: { command: "ls" },
+      }),
       new timeline.Event({ kind: timeline.kindToolResult, at, toolUseID: "tu1", output: "ok", isError: true }),
-      new timeline.Event({ kind: timeline.kindPermission, at, requestID: "r1", toolName: "Bash", input: { command: "rm" } }),
+      new timeline.Event({
+        kind: timeline.kindPermission,
+        at,
+        requestID: "r1",
+        toolName: "Bash",
+        input: { command: "rm" },
+      }),
       new timeline.Event({ kind: timeline.kindPermissionResolved, at, requestID: "r1", outcome: timeline.outcomeDeny }),
       new timeline.Event({
         kind: timeline.kindPermission,
@@ -121,9 +133,7 @@ describe("TestTimelineKeepsAppSender", () => {
         text: "引き継ぎ",
       }),
     ];
-    await open(dir)
-      .timeline()
-      .append(id, want[0]);
+    await open(dir).timeline().append(id, want[0]);
     expect(await open(dir).timeline().list(id)).toEqual(want);
   });
 });
@@ -134,7 +144,9 @@ describe("行の形", () => {
     const dir = tempDir();
     const id = agent.newID();
     const s = open(abs(dir));
-    await s.timeline().append(id, new timeline.Event({ kind: timeline.kindError, at: new Date(Date.UTC(2026, 11, 20)) }));
+    await s
+      .timeline()
+      .append(id, new timeline.Event({ kind: timeline.kindError, at: new Date(Date.UTC(2026, 11, 20)) }));
     await s
       .timeline()
       .append(

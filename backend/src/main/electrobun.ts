@@ -46,7 +46,8 @@ export function electrobunHost(): ElectrobunHost {
       send(name, payload);
     },
     // ファイルは選ばせず、フォルダを 1 つだけ選ばせる。取り消したときの [] は service.ts が "" にする
-    pickFolder: () => Utils.openFileDialog({ canChooseFiles: false, canChooseDirectory: true, allowsMultipleSelection: false }),
+    pickFolder: () =>
+      Utils.openFileDialog({ canChooseFiles: false, canChooseDirectory: true, allowsMultipleSelection: false }),
     openExternal: (url) => Utils.openExternal(url),
     attach: (w, s) => {
       win = w;

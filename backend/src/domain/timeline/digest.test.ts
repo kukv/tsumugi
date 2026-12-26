@@ -2,7 +2,8 @@ import { describe, expect, test } from "bun:test";
 import * as timeline from "./timeline";
 
 const userMsg = (text: string) => new timeline.Event({ kind: timeline.kindMessage, role: timeline.roleUser, text });
-const agentMsg = (text: string) => new timeline.Event({ kind: timeline.kindMessage, role: timeline.roleAssistant, text });
+const agentMsg = (text: string) =>
+  new timeline.Event({ kind: timeline.kindMessage, role: timeline.roleAssistant, text });
 
 describe("TestDigest", () => {
   test("Digest", () => {
@@ -11,7 +12,12 @@ describe("TestDigest", () => {
       new timeline.Event({ kind: timeline.kindToolUse, toolName: "Bash" }),
       agentMsg("直しました"),
       new timeline.Event({ kind: timeline.kindMessage, role: timeline.roleUser, to: "x", text: "写し" }),
-      new timeline.Event({ kind: timeline.kindMessage, role: timeline.roleUser, from: timeline.fromApp, text: "知らせ" }),
+      new timeline.Event({
+        kind: timeline.kindMessage,
+        role: timeline.roleUser,
+        from: timeline.fromApp,
+        text: "知らせ",
+      }),
       new timeline.Event({ kind: timeline.kindError, text: "失敗" }),
     ];
     expect(timeline.digest(events, "stratus")).toBe("【利用者】\n直して\n\n【stratus】\n直しました");

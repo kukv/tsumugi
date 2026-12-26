@@ -1,5 +1,5 @@
-import { describe, expect, test } from "bun:test";
 import type { McpSdkServerConfigWithInstance } from "@anthropic-ai/claude-agent-sdk";
+import { describe, expect, test } from "bun:test";
 import { type WsHandlers, wsTools } from "../../../app/orchestration/tools";
 import type { ToolSpec } from "../../../app/session/cli";
 import * as agent from "../../../domain/agent/agent";

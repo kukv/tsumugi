@@ -7,9 +7,7 @@ import * as fspath from "./fspath";
 describe("TestFspathNewAbs", () => {
   test("NewAbs", () => {
     expect(() => fspath.newAbs("relative")).toThrow(ValidationError);
-    expect(() => fspath.newAbs("relative")).toThrow(
-      '入力が正しくありません: 絶対パスを指定してください: "relative"',
-    );
+    expect(() => fspath.newAbs("relative")).toThrow('入力が正しくありません: 絶対パスを指定してください: "relative"');
     const a = fspath.newAbs(fspathtest.path("/a/../b"));
     expect(a.toString()).toBe(fspathtest.path("/b"));
     expect(a.join("c", "d").toString()).toBe(fspathtest.path("/b/c/d"));

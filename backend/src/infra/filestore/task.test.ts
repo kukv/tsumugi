@@ -59,7 +59,7 @@ describe("TestPromoteSoloMVPStateRoundTrip", () => {
     expect(got.isOrchestrator(o.id)).toBe(true);
     expect(got.checkouts).toEqual(want.checkouts);
     expect(got.checkouts.length).toBe(1);
-    expect(got.checkouts[0]?.worktree).toEqual((solo.agents[0]).worktree);
+    expect(got.checkouts[0]?.worktree).toEqual(solo.agents[0].worktree);
     const byOrch = await open(dir).tasks().findByAgent(o.id);
     expect(byOrch.id).toEqual(solo.id);
   });
@@ -101,7 +101,7 @@ describe("TestUpdateIsAtomic", () => {
     const n = 50;
     const o = tk.orchestratorIfAny();
     if (!o.ok) throw new Error("オーケストレーターがいない");
-    const members = [o.value.id, (tk.agents[0]).id];
+    const members = [o.value.id, tk.agents[0].id];
     // 2 つの更新を並べて流す。それぞれが順に update を待ち、2 本は並んで進む。
     await Promise.all(
       members.map(async (id) => {
@@ -230,7 +230,7 @@ describe("TestAgentWithoutBranchRoundTrip", () => {
     const dir = abs(tempDir());
     const base = newTask();
     const want = base.with({
-      agents: [(base.agents[0]).with({ branch: branch.zeroName })],
+      agents: [base.agents[0].with({ branch: branch.zeroName })],
       branch: branch.zeroName,
     });
     await open(dir).tasks().save(want);

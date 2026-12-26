@@ -1,3 +1,4 @@
+import { isSpace } from "../strings";
 // PreToolUse フックで、エージェントの道具の呼び出しを拒否するかを判定する。
 import {
   canon,
@@ -11,7 +12,6 @@ import {
   spellings,
   styleOf,
 } from "./pathstyle";
-import { isSpace } from "../strings";
 
 export { canon, isAbs, isWindows, key, type PathStyle, styleOf, styleUnix, styleWindows } from "./pathstyle";
 
@@ -43,7 +43,8 @@ export type Decision = {
 const allow: Decision = { deny: false, reason: "" };
 
 // infra のガードが Agent の isolation: "worktree" を拒否するときにも使う。
-export const reasonBranch = "tsumugi: ブランチの切り替えと git worktree は使えません。今のブランチのまま作業してください。";
+export const reasonBranch =
+  "tsumugi: ブランチの切り替えと git worktree は使えません。今のブランチのまま作業してください。";
 const reasonNoBranch =
   "tsumugi: まだブランチがありません。変更の内容に合う名前を付けて ws_branch を呼び、ブランチを切ってからやり直してください。";
 const reasonEmptyPath = "tsumugi: 編集するファイルのパスが分かりません。";
@@ -108,7 +109,7 @@ function bashTouchesSibling(command: string, s: Scope, style: PathStyle): boolea
   const taskKey = dirPrefix(foldKey(style, s.taskDir));
   const wtKey = foldKey(style, s.worktree);
   for (const prefix of spellings(style, taskKey)) {
-    for (let rest = command; ; ) {
+    for (let rest = command; ;) {
       const i = rest.indexOf(prefix);
       if (i < 0) {
         break;

@@ -99,7 +99,11 @@ describe("TestMarshalErrorMessagesAreJapanese", () => {
     throw new Error("a..b が通りました");
   })();
   const tests: { name: string; err: unknown; want: string }[] = [
-    { name: "ブランチ名", err: branchErr, want: `入力が正しくありません: ブランチ名 "a..b" は使えません（「..」を含んでいます）` },
+    {
+      name: "ブランチ名",
+      err: branchErr,
+      want: `入力が正しくありません: ブランチ名 "a..b" は使えません（「..」を含んでいます）`,
+    },
   ];
   for (const tt of tests) {
     test(tt.name, () => {

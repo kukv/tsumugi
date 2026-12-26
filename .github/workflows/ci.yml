@@ -98,6 +98,10 @@ jobs:
       - name: Lint
         run: mise run lint
 
+      - name: Format
+        working-directory: backend
+        run: bunx oxfmt --check
+
       - name: Test
         run: mise run test
 

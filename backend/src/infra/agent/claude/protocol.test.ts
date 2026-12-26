@@ -1,7 +1,7 @@
+import type { SDKMessage, SlashCommand } from "@anthropic-ai/claude-agent-sdk";
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import type { SDKMessage, SlashCommand } from "@anthropic-ai/claude-agent-sdk";
 import * as command from "../../../domain/command/command";
 import { quote } from "../../../domain/errors";
 import * as timeline from "../../../domain/timeline/timeline";
@@ -21,7 +21,10 @@ function hasAt(ev: timeline.Event): boolean {
 
 describe("TestParseLineInit", () => {
   test("ParseLineInit", () => {
-    const raw = readFileSync(path.join(import.meta.dir, "../../../../../docs/fixtures/claude-2.1.353-init.json"), "utf8");
+    const raw = readFileSync(
+      path.join(import.meta.dir, "../../../../../docs/fixtures/claude-2.1.353-init.json"),
+      "utf8",
+    );
     const evs = parse(raw);
     expect(evs.length).toBe(1);
     const [ev] = evs;
@@ -49,7 +52,12 @@ describe("TestParseLineAssistant", () => {
 
 describe("TestParseLineToolResult", () => {
   const cases = [
-    { name: "string", line: `{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"ok"}]}}`, out: "ok", isErr: false },
+    {
+      name: "string",
+      line: `{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"ok"}]}}`,
+      out: "ok",
+      isErr: false,
+    },
     {
       name: "array",
       line: `{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":[{"type":"text","text":"a"},{"type":"image"},{"type":"text","text":"b"}]}]}}`,
@@ -140,13 +148,26 @@ describe("TestParseLineUnknownIsIgnored", () => {
 });
 
 describe("TestParseLineLenient", () => {
-  for (const line of [`{"type":"new_thing","request":"x"}`, `{"type":"new_thing","result":{}}`, `[]`, `42`, `{"type":1}`]) {
+  for (const line of [
+    `{"type":"new_thing","request":"x"}`,
+    `{"type":"new_thing","result":{}}`,
+    `[]`,
+    `42`,
+    `{"type":1}`,
+  ]) {
     test(quote(line), () => {
       expect(parse(line)).toEqual([]);
     });
   }
   // SDK の object でも、型の違う項目は項目ごとに読み飛ばし、投げない
-  for (const line of [`null`, `"x"`, `{"type":"result","subtype":5,"result":"x"}`, `{"type":"assistant"}`, `{"type":"assistant","message":"x"}`, `{"type":"user","message":{"content":[1,null,"x"]}}`]) {
+  for (const line of [
+    `null`,
+    `"x"`,
+    `{"type":"result","subtype":5,"result":"x"}`,
+    `{"type":"assistant"}`,
+    `{"type":"assistant","message":"x"}`,
+    `{"type":"user","message":{"content":[1,null,"x"]}}`,
+  ]) {
     test(`${quote(line)} は記録にしない`, () => {
       expect(parse(line)).toEqual([]);
     });
@@ -165,7 +186,9 @@ describe("TestParseLineLenient", () => {
     expect(res[0].isError).toBe(false);
     expect(res[0].text).toBe("");
     expect(res[0].sessionID).toBe("");
-    const tr = parse(`{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":[{"type":"text","text":3},"x",{"type":"text","text":"b"}],"is_error":1}]}}`);
+    const tr = parse(
+      `{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":[{"type":"text","text":3},"x",{"type":"text","text":"b"}],"is_error":1}]}}`,
+    );
     expect(tr.length).toBe(1);
     expect(tr[0].output).toBe("b");
     expect(tr[0].isError).toBe(false);
@@ -245,13 +268,16 @@ describe("録画", () => {
   // 録画の行のどれを渡しても投げない(control の行は SDK が読むので記録にならない)
   for (const file of ["chat.jsonl", "permission.jsonl", "interrupt.jsonl", "hook-deny.jsonl"]) {
     test(file, () => {
-      const lines = readFileSync(path.join(testdata, file), "utf8").split("\n").filter((l) => l !== "");
+      const lines = readFileSync(path.join(testdata, file), "utf8")
+        .split("\n")
+        .filter((l) => l !== "");
       const kinds = lines.flatMap((l) => parse(l).map((e) => e.kind));
       expect(kinds).toContain(timeline.kindSession);
       expect(kinds).toContain(timeline.kindTurnEnd);
       for (const l of lines) {
         const type = (JSON.parse(l) as { type: unknown }).type;
-        if (type === "control_request" || type === "control_response" || type === "control_cancel_request") expect(parse(l)).toEqual([]);
+        if (type === "control_request" || type === "control_response" || type === "control_cancel_request")
+          expect(parse(l)).toEqual([]);
       }
     });
   }

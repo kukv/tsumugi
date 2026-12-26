@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, type Mock, spyOn, test } from "bun:test";
 import path from "node:path";
+import { wsTools } from "../app/orchestration/tools";
 import * as branch from "../domain/branch/branch";
 import * as workspace from "../domain/workspace/workspace";
 import * as fspathtest from "../fspathtest/fspathtest";
 import { maxRequestTime, type TsumugiRPC } from "../rpc/schema";
-import { wsTools } from "../app/orchestration/tools";
 import { errorMarshaler } from "./errors";
 import { newEnv, orchestratedTask, stopLive } from "./helpers.test";
 import { handlers } from "./rpc";
@@ -224,7 +224,10 @@ describe("終わり始めたあと", () => {
   test("どの要求も同じく断る", async () => {
     const e = newEnv([], [], []);
     const h = handlers(e.s, errorMarshaler(e.deps.settings), () => true);
-    expect(await h.tree(undefined)).toEqual({ ok: false, error: { code: "conflict", message: "アプリを終えています" } });
+    expect(await h.tree(undefined)).toEqual({
+      ok: false,
+      error: { code: "conflict", message: "アプリを終えています" },
+    });
     expect(await h.pickFolder(undefined)).toEqual({
       ok: false,
       error: { code: "conflict", message: "アプリを終えています" },

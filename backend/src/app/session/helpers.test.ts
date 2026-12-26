@@ -197,9 +197,7 @@ export async function resolvedEvents(
   e: Env,
   requestID: string,
 ): Promise<{ saved: timeline.Event[]; published: timeline.Event[] }> {
-  const saved = (await events(e)).filter(
-    (ev) => timeline.isPermissionResolved(ev.kind) && ev.requestID === requestID,
-  );
+  const saved = (await events(e)).filter((ev) => timeline.isPermissionResolved(ev.kind) && ev.requestID === requestID);
   const published: timeline.Event[] = [];
   for (const ev of e.rec.events()) {
     if (

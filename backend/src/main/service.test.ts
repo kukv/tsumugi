@@ -13,15 +13,7 @@ import * as timeline from "../domain/timeline/timeline";
 import * as workspace from "../domain/workspace/workspace";
 import * as fspathtest from "../fspathtest/fspathtest";
 import type { CreateTaskInput, RepoInput, RepoOptionView } from "../rpc/views";
-import {
-  EnsureDirs,
-  type Env,
-  InMemorySettings,
-  newEnv,
-  orchestratedTask,
-  soloTask,
-  stopLive,
-} from "./helpers.test";
+import { EnsureDirs, type Env, InMemorySettings, newEnv, orchestratedTask, soloTask, stopLive } from "./helpers.test";
 import { createInput, Service } from "./service";
 
 afterEach(stopLive);
@@ -163,9 +155,9 @@ describe("TestSaveLocationsImports", () => {
       e.s.saveLocations({ repoRoots: ["src"], workspaceRoot: fspathtest.path("/w") }),
     ).rejects.toBeInstanceOf(ValidationError);
     // 空の workspaceRoot
-    await expect(
-      e.s.saveLocations({ repoRoots: [fspathtest.path("/src")], workspaceRoot: "" }),
-    ).rejects.toBeInstanceOf(ValidationError);
+    await expect(e.s.saveLocations({ repoRoots: [fspathtest.path("/src")], workspaceRoot: "" })).rejects.toBeInstanceOf(
+      ValidationError,
+    );
     expect(e.wsDirs.scanCalls).toBe(0);
 
     await e.s.saveLocations({
@@ -396,8 +388,7 @@ describe("TestPromoteTaskErrors", () => {
         const { e, tk } = promoteEnv();
         return {
           e,
-          call: () =>
-            e.s.promoteTask({ taskId: tk.id.toString(), repos: [{ repo: "x", base: "" }], firstMessage: "" }),
+          call: () => e.s.promoteTask({ taskId: tk.id.toString(), repos: [{ repo: "x", base: "" }], firstMessage: "" }),
         };
       },
       want: ValidationError,
@@ -501,9 +492,7 @@ describe("setViewing は見ている会話を通知から外す", () => {
       await s.setViewing("");
       await ask("r3", 4);
 
-      const notified = log
-        .all()
-        .flatMap((c) => (c.method === "Notify" ? [c.notice.request.requestID] : []));
+      const notified = log.all().flatMap((c) => (c.method === "Notify" ? [c.notice.request.requestID] : []));
       expect(notified).toEqual(["r3"]);
     } finally {
       await w.close();
@@ -515,7 +504,10 @@ describe("setViewing は見ている会話を通知から外す", () => {
 describe("TestServiceSettings", () => {
   test("ServiceSettings", async () => {
     const { deps } = newEnv([], [], []);
-    const s = new Service({ ...deps, settings: new SettingsService({ r: new InMemorySettings(), d: new EnsureDirs() }) });
+    const s = new Service({
+      ...deps,
+      settings: new SettingsService({ r: new InMemorySettings(), d: new EnsureDirs() }),
+    });
     expect(await s.settings()).toEqual({ repoRoots: [], workspaceRoot: "", ready: false });
   });
 });

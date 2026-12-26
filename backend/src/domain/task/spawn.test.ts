@@ -84,7 +84,9 @@ describe("TestPlanSpawnRejects", () => {
     }
     // 6 体目
     expect(() => tk.planSpawn(c, mustBranch("feature/x"))).toThrow(ConflictError);
-    expect(() => tk.planSpawn(c, mustBranch("feature/x"))).toThrow("いまの状態ではできません: エージェントは 5 体までです");
+    expect(() => tk.planSpawn(c, mustBranch("feature/x"))).toThrow(
+      "いまの状態ではできません: エージェントは 5 体までです",
+    );
 
     const solo = task.createSolo(task.newID(), newWorkspace(), mustTaskName("x"), newAgent("tsumugi"));
     expect(() => solo.planSpawn(c, mustBranch("feature/x"))).toThrow(ConflictError);
@@ -98,12 +100,28 @@ describe("TestAddAgent", () => {
   test("AddAgent", () => {
     const tk = orchestratedTask("github.com/kukv/aurora");
     const p = tk.planSpawn(mustCheckout(tk, "aurora"), mustBranch("feature/x"));
-    const a = agent.newAgent(agent.newID(), p.name, p.checkout.repo, p.checkout.repoDir, p.worktree, p.branch, p.checkout.base);
+    const a = agent.newAgent(
+      agent.newID(),
+      p.name,
+      p.checkout.repo,
+      p.checkout.repoDir,
+      p.worktree,
+      p.branch,
+      p.checkout.base,
+    );
     let got = tk.addAgent(a);
     expect(got.agents).toHaveLength(1);
     expect(tk.agents).toHaveLength(0);
 
-    const dup = agent.newAgent(agent.newID(), p.name, p.checkout.repo, p.checkout.repoDir, p.worktree, p.branch, p.checkout.base);
+    const dup = agent.newAgent(
+      agent.newID(),
+      p.name,
+      p.checkout.repo,
+      p.checkout.repoDir,
+      p.worktree,
+      p.branch,
+      p.checkout.base,
+    );
     // 同じ名前
     expect(() => got.addAgent(dup)).toThrow(ConflictError);
     expect(() => got.addAgent(dup)).toThrow("いまの状態ではできません: エージェントの名前 aurora はもう使われています");

@@ -1,6 +1,3 @@
-// 起動した claude を Agent SDK の query() で動かす。
-// 利用者の文は入力の流れ(AsyncIterable)で渡し続け、SDK のメッセージを時系列の記録に写して流す。
-import { PassThrough, type Readable } from "node:stream";
 import {
   type CanUseTool,
   type Options,
@@ -11,6 +8,9 @@ import {
   type SpawnedProcess,
   type SpawnOptions,
 } from "@anthropic-ai/claude-agent-sdk";
+// 起動した claude を Agent SDK の query() で動かす。
+// 利用者の文は入力の流れ(AsyncIterable)で渡し続け、SDK のメッセージを時系列の記録に写して流す。
+import { PassThrough, type Readable } from "node:stream";
 import type { Process } from "../../../app/session/cli";
 import type * as command from "../../../domain/command/command";
 import type { Maybe } from "../../../domain/maybe";
@@ -199,7 +199,10 @@ export class ClaudeProcess implements Process {
     return withTimeout<Maybe<usage.Plan>>(
       "使用率",
       async () =>
-        planOf(await this.#query.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({ skipBehaviors: true }), takenAt),
+        planOf(
+          await this.#query.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({ skipBehaviors: true }),
+          takenAt,
+        ),
       this.#usageTimeoutMs,
       { ok: false },
     );
@@ -243,7 +246,10 @@ export class ClaudeProcess implements Process {
       resolve({ behavior: "deny", message: denyMessage });
       return;
     }
-    const updated = typeof input === "object" && input !== null && !Array.isArray(input) ? (input as Record<string, unknown>) : undefined;
+    const updated =
+      typeof input === "object" && input !== null && !Array.isArray(input)
+        ? (input as Record<string, unknown>)
+        : undefined;
     resolve(updated === undefined ? { behavior: "allow" } : { behavior: "allow", updatedInput: updated });
   }
 

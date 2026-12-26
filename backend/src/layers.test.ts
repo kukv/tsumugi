@@ -115,7 +115,9 @@ test("frontend が backend から読むのは rpc の型だけ", () => {
 });
 
 test("本体を読み落としていない", () => {
-  expect(sources(root)).toEqual(expect.arrayContaining(["main/index.ts", "rpc/schema.ts", "infra/proc/proc.ts", "domain/errors.ts"]) as string[]);
+  expect(sources(root)).toEqual(
+    expect.arrayContaining(["main/index.ts", "rpc/schema.ts", "infra/proc/proc.ts", "domain/errors.ts"]) as string[],
+  );
   expect(sources(frontendRoot)).toEqual(expect.arrayContaining(["api/contract.ts", "main.tsx"]) as string[]);
 });
 
@@ -198,12 +200,20 @@ describe("層の検査の見本", () => {
     expect(violations("app/session/cli.ts", 'import type { Options } from "@anthropic-ai/claude-agent-sdk";')).toEqual([
       'app/session/cli.ts:1: import type { Options } from "@anthropic-ai/claude-agent-sdk";',
     ]);
-    expect(violations("domain/guard/guard.ts", 'import { z } from "zod";')).toEqual(['domain/guard/guard.ts:1: import { z } from "zod";']);
+    expect(violations("domain/guard/guard.ts", 'import { z } from "zod";')).toEqual([
+      'domain/guard/guard.ts:1: import { z } from "zod";',
+    ]);
   });
 
   test("electrobun は main/electrobun.ts と main/index.ts のほかで拾う", () => {
     const src = ['import { BrowserWindow } from "electrobun/main";', 'import Electrobun from "electrobun";'].join("\n");
-    for (const rel of ["infra/git/git.ts", "app/task/service.ts", "domain/task/task.ts", "main/window.ts", "rpc/schema.ts"]) {
+    for (const rel of [
+      "infra/git/git.ts",
+      "app/task/service.ts",
+      "domain/task/task.ts",
+      "main/window.ts",
+      "rpc/schema.ts",
+    ]) {
       expect(violations(rel, src)).toEqual([
         `${rel}:1: import { BrowserWindow } from "electrobun/main";`,
         `${rel}:2: import Electrobun from "electrobun";`,
@@ -274,7 +284,11 @@ describe("層の検査の見本", () => {
     expect(
       violations(
         "main/index.ts",
-        ['import { w } from "./window";', 'import { BrowserWindow } from "electrobun/main";', 'import * as git from "../infra/git/git";'].join("\n"),
+        [
+          'import { w } from "./window";',
+          'import { BrowserWindow } from "electrobun/main";',
+          'import * as git from "../infra/git/git";',
+        ].join("\n"),
       ),
     ).toEqual([]);
   });

@@ -1,6 +1,6 @@
+import type * as apptask from "../../app/task/service";
 // ワークスペースの保存。
 import type * as appworkspace from "../../app/workspace/repository";
-import type * as apptask from "../../app/task/service";
 import { NotFoundError } from "../../domain/errors";
 import * as fspath from "../../domain/fspath/fspath";
 import * as repo from "../../domain/repo/repo";

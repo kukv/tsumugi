@@ -250,12 +250,7 @@ function toDomainOrCorrupt(row: TaskRow): task.Task {
 
 // TaskRepository は app/task の Repository の実装。
 export class TaskRepository
-  implements
-    apptask.Repository,
-    appsession.AgentStore,
-    apporchestration.Tasks,
-    appoutcome.Tasks,
-    appattention.Tasks
+  implements apptask.Repository, appsession.AgentStore, apporchestration.Tasks, appoutcome.Tasks, appattention.Tasks
 {
   private readonly store: Store;
 

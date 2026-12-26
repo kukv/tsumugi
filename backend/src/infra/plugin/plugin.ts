@@ -106,7 +106,12 @@ function readManifest(manifest: fspath.Abs): Record<string, string> {
   } catch (e) {
     throw new Error(`manifest が壊れています: ${message(e)}`, { cause: e });
   }
-  if (typeof v !== "object" || v === null || Array.isArray(v) || !Object.values(v).every((s) => typeof s === "string")) {
+  if (
+    typeof v !== "object" ||
+    v === null ||
+    Array.isArray(v) ||
+    !Object.values(v).every((s) => typeof s === "string")
+  ) {
     throw new Error("manifest が壊れています: 名前と sha256 の組ではありません");
   }
   return { ...(v as Record<string, string>) };

@@ -71,10 +71,7 @@ describe("TestLostSessionWhileShuttingDownKeepsQueue", () => {
     await waitFor(e, "queued", async () => (await queued(e)).length === 2);
     // 始め直しの知らせが記録されるのを待ち、
     // 残りの仕事(閉じている途中なので起動しない)を流し切ってから見る
-    await e.rec.waitFor(
-      (ev) => ev.type === "AgentEventAppended" && ev.event.text === timeline.sessionRestarted,
-      5000,
-    );
+    await e.rec.waitFor((ev) => ev.type === "AgentEventAppended" && ev.event.text === timeline.sessionRestarted, 5000);
     await settle();
     expect(e.cli.starts().length).toBe(1);
     // 消えたセッションの ID が残っていない

@@ -227,17 +227,18 @@ export class GroupProcess {
     });
     child.on("exit", (code, sig) => {
       signal?.removeEventListener("abort", onAbort);
-      void this.#end().then(() => {
-        this.#exitCode = code;
-        this.#signalCode = sig;
-        this.#events.emit("exit", code, sig);
-        // 子孫が出力を持ったままでも、waitDelay で親の側のパイプを閉じる
-        const timer = setTimeout(() => {
-          this.stdout.destroy();
-          this.stderr.destroy();
-        }, waitDelay);
-        timer.unref();
-      })
+      void this.#end()
+        .then(() => {
+          this.#exitCode = code;
+          this.#signalCode = sig;
+          this.#events.emit("exit", code, sig);
+          // 子孫が出力を持ったままでも、waitDelay で親の側のパイプを閉じる
+          const timer = setTimeout(() => {
+            this.stdout.destroy();
+            this.stderr.destroy();
+          }, waitDelay);
+          timer.unref();
+        })
         // exit の listener が投げても、拒否を拾われないまま残さない
         .catch((e: unknown) => console.error("子のプロセスの終わりを知らせられませんでした", { err: message(e) }));
     });
@@ -300,7 +301,11 @@ export class GroupProcess {
         console.warn("taskkill を起動できません", { pid, err: message(e) });
         return;
       }
-      const r = spawnSync(file, ["/T", "/F", "/PID", String(pid)], { windowsHide: true, encoding: "utf8", timeout: 5000 });
+      const r = spawnSync(file, ["/T", "/F", "/PID", String(pid)], {
+        windowsHide: true,
+        encoding: "utf8",
+        timeout: 5000,
+      });
       if (r.error !== undefined) {
         console.warn("taskkill を起動できません", { pid, err: message(r.error) });
         return;

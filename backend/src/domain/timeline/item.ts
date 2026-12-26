@@ -269,7 +269,10 @@ function assemble(
     } else if (relayed && ev.from === event.fromApp) {
       appendTool(ev.at, new Tool({ id: `handoff:${i}`, name: toolHandoff, done: true, text: ev.text }));
     } else if (relayed && ev.from !== "" && ev.from !== event.fromAppToUser) {
-      appendTool(ev.at, new Tool({ id: `received:${i}`, name: toolReceived, done: true, peer: ev.from, text: ev.text }));
+      appendTool(
+        ev.at,
+        new Tool({ id: `received:${i}`, name: toolReceived, done: true, peer: ev.from, text: ev.text }),
+      );
     } else if (event.isToolUse(ev.kind)) {
       const msg = wsMsgInput(ev);
       if (msg.ok) {

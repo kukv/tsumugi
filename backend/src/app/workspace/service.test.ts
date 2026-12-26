@@ -23,7 +23,13 @@ describe("TestImportOnce", () => {
     const r = new workspacetest.Repository();
     const dirs = new workspacetest.Dirs({ found: [found] });
     const st = ready();
-    const svc = new Service({ repo: r, dirs, repos: new workspacetest.RepoScanner(), st, ts: new workspacetest.Tasks() });
+    const svc = new Service({
+      repo: r,
+      dirs,
+      repos: new workspacetest.RepoScanner(),
+      st,
+      ts: new workspacetest.Tasks(),
+    });
 
     await svc.importOnce();
     expect(r.items.length).toBe(1);
@@ -43,7 +49,13 @@ describe("TestImportOnceWaitsForSettings", () => {
     const r = new workspacetest.Repository();
     const dirs = new workspacetest.Dirs({ found: [found] });
     const st = new workspacetest.Settings();
-    const svc = new Service({ repo: r, dirs, repos: new workspacetest.RepoScanner(), st, ts: new workspacetest.Tasks() });
+    const svc = new Service({
+      repo: r,
+      dirs,
+      repos: new workspacetest.RepoScanner(),
+      st,
+      ts: new workspacetest.Tasks(),
+    });
 
     await svc.importOnce();
     // 整う前
@@ -65,12 +77,20 @@ describe("TestCreateUsesWorkspaceRoot", () => {
     const r = new workspacetest.Repository();
     const dirs = new workspacetest.Dirs();
     const st = new workspacetest.Settings();
-    const svc = new Service({ repo: r, dirs, repos: new workspacetest.RepoScanner(), st, ts: new workspacetest.Tasks() });
+    const svc = new Service({
+      repo: r,
+      dirs,
+      repos: new workspacetest.RepoScanner(),
+      st,
+      ts: new workspacetest.Tasks(),
+    });
 
     // 整う前は置き場所が決まっていないことの ConflictError
     const err = await svc.create(mustName("alpha")).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(ConflictError);
-    expect((err as Error).message).toBe("いまの状態ではできません: 先にリポジトリとワークスペースの置き場所を決めてください");
+    expect((err as Error).message).toBe(
+      "いまの状態ではできません: 先にリポジトリとワークスペースの置き場所を決めてください",
+    );
     expect(dirs.createCalls).toEqual([]);
     expect(r.items).toEqual([]);
 
@@ -129,7 +149,13 @@ describe("TestCreateWorkspaceConflict", () => {
     const conflict = new ConflictError("exists");
     const r = new workspacetest.Repository();
     const dirs = new workspacetest.Dirs({ createErr: conflict });
-    const svc = new Service({ repo: r, dirs, repos: new workspacetest.RepoScanner(), st: ready(), ts: new workspacetest.Tasks() });
+    const svc = new Service({
+      repo: r,
+      dirs,
+      repos: new workspacetest.RepoScanner(),
+      st: ready(),
+      ts: new workspacetest.Tasks(),
+    });
 
     // Dirs のエラーをそのまま返す
     await expect(svc.create(mustName("alpha"))).rejects.toBe(conflict);

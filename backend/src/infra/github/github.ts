@@ -169,7 +169,8 @@ function field<T extends string | boolean>(o: Obj, key: string, type: "string" |
 function integer(o: Obj, key: string): number {
   const v = o[key];
   if (v === undefined || v === null) return 0;
-  if (typeof v !== "number" || !Number.isSafeInteger(v)) throw new Error(`cannot unmarshal into field ${key} of type int`);
+  if (typeof v !== "number" || !Number.isSafeInteger(v))
+    throw new Error(`cannot unmarshal into field ${key} of type int`);
   return v;
 }
 

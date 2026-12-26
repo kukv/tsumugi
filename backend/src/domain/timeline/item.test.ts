@@ -293,7 +293,12 @@ describe("TestBuildMarksFailedWsMsg", () => {
       ],
       neverLive,
     );
-    expect(itemKinds(items)).toEqual([timeline.itemMessage, timeline.itemMessage, timeline.itemMessage, timeline.itemMessage]);
+    expect(itemKinds(items)).toEqual([
+      timeline.itemMessage,
+      timeline.itemMessage,
+      timeline.itemMessage,
+      timeline.itemMessage,
+    ]);
     const want = ["", "いまの状態ではできません: エージェントへは送れません", "理由は分かりません", ""];
     expect(items.map((i) => i.failure)).toEqual(want);
     expect(items.map((i) => i.failed())).toEqual(want.map((w) => w !== ""));

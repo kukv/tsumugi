@@ -67,9 +67,7 @@ async function addAdded(d: Deps, cs: readonly task.Checkout[], signal?: AbortSig
     try {
       await d.git.addDetachedWorktree(c.repoDir, c.worktree, c.base, signal);
     } catch (e) {
-      return undoThenThrow(e, () =>
-        runAll([() => removeAdded(d, cs.slice(0, i)), () => d.dirs.removeAll(c.worktree)]),
-      );
+      return undoThenThrow(e, () => runAll([() => removeAdded(d, cs.slice(0, i)), () => d.dirs.removeAll(c.worktree)]));
     }
   }
 }
@@ -79,9 +77,6 @@ async function addAdded(d: Deps, cs: readonly task.Checkout[], signal?: AbortSig
 // そのため create の cleanup と addWorktrees はここから呼ばない。
 function removeAdded(d: Deps, cs: readonly task.Checkout[]): Promise<void> {
   return runAll(
-    cs.flatMap((c) => [
-      () => d.git.removeWorktree(c.repoDir, c.worktree, true),
-      () => d.dirs.removeAll(c.worktree),
-    ]),
+    cs.flatMap((c) => [() => d.git.removeWorktree(c.repoDir, c.worktree, true), () => d.dirs.removeAll(c.worktree)]),
   );
 }

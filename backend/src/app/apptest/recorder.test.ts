@@ -5,7 +5,11 @@ import type { AgentStatusChanged, Event } from "../events";
 import { Recorder } from "./recorder";
 
 const changed = (): Event => ({ type: "TaskChanged", task: task.newID() });
-const status = (s: agent.Status): AgentStatusChanged => ({ type: "AgentStatusChanged", agent: agent.newID(), status: s });
+const status = (s: agent.Status): AgentStatusChanged => ({
+  type: "AgentStatusChanged",
+  agent: agent.newID(),
+  status: s,
+});
 
 // Recorder の events が受け取った順と中身を保つことと、waitFor が届いた・これから届くイベントを待ち、上限で投げることを確かめる。
 describe("Recorder", () => {

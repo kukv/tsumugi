@@ -1,3 +1,4 @@
+import { Watcher } from "../app/attention/watcher";
 // 各層を手で組み立てる。起動の順は compose のコメントに書く。
 // Electrobun に触れるもの(Host)と、利用者の環境に触れるもの(System)は引数で受け、テストでは偽物に差し替える。
 // 前の版から変えたところ:
@@ -7,7 +8,6 @@
 // - 版の確かめ(claude --version)は待たずに窓を出す。警告の欄の要求が、確かめが終わるのを待つ。
 import { Publishers } from "../app/events";
 import { errorText } from "../app/internal/errors";
-import { Watcher } from "../app/attention/watcher";
 import { Service as OrchestrationService } from "../app/orchestration/service";
 import { Service as OutcomeService } from "../app/outcome/service";
 import type { Adapter, StartOptions } from "../app/session/cli";
@@ -248,7 +248,9 @@ function installPlugin(warnings: string[], pluginDir: fspath.Abs, manifest: fspa
   try {
     plugin.install(pluginDir, manifest);
   } catch (e) {
-    warnings.push(`同梱プラグインを設置できませんでした。エージェントの縛りが効かない可能性があります: ${errorText(e)}`);
+    warnings.push(
+      `同梱プラグインを設置できませんでした。エージェントの縛りが効かない可能性があります: ${errorText(e)}`,
+    );
   }
 }
 

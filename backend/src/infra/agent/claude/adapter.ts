@@ -1,13 +1,13 @@
+import type { Options } from "@anthropic-ai/claude-agent-sdk";
 // claude を Agent SDK で起動する Adapter。
 import { realpathSync, statSync } from "node:fs";
 import path from "node:path";
-import type { Options } from "@anthropic-ai/claude-agent-sdk";
 import type { Adapter, Process, StartOptions } from "../../../app/session/cli";
 import type * as command from "../../../domain/command/command";
 import { ConflictError } from "../../../domain/errors";
 import type { Maybe } from "../../../domain/maybe";
-import type * as usage from "../../../domain/usage/usage";
 import { equalFold } from "../../../domain/strings";
+import type * as usage from "../../../domain/usage/usage";
 import { lookPath, mergeEnv, message, spawnGroup, withTimeout } from "../../proc/proc";
 import { guardHooks } from "./hook";
 import { envOf, pluginsOf, sdkOptions } from "./options";
@@ -31,7 +31,10 @@ const errNoGitBash =
   "Git Bash が見つからないため、エージェントを起動しません。Git for Windows を入れるか、環境変数 CLAUDE_CODE_GIT_BASH_PATH に bash.exe の場所を設定して、tsumugi を起動し直してください。Scoop で入れた Git なら、場所は %USERPROFILE%\\scoop\\apps\\git\\current\\bin\\bash.exe です。";
 
 // Git for Windows の既定の入れ先の bash.exe。
-const defaultGitBash = [String.raw`C:\Program Files\Git\bin\bash.exe`, String.raw`C:\Program Files (x86)\Git\bin\bash.exe`];
+const defaultGitBash = [
+  String.raw`C:\Program Files\Git\bin\bash.exe`,
+  String.raw`C:\Program Files (x86)\Git\bin\bash.exe`,
+];
 
 // 既定の起動。claude を子孫ごと止められるように起動する(env は SDK が渡す環境変数の全部)。
 const defaultSpawn: Spawner = (o) => spawnGroup(o.command, o.args, { cwd: o.cwd, env: o.env, signal: o.signal });
@@ -87,7 +90,9 @@ export class ClaudeAdapter implements Adapter {
       const got = await untilAborted(p.commands(), deadline);
       if (signal?.aborted) throw signal.reason;
       if (!got.ok) {
-        const why = deadline.aborted ? "claude からコマンドの一覧が届きません" : "claude がコマンドの一覧を返さずに終わりました";
+        const why = deadline.aborted
+          ? "claude からコマンドの一覧が届きません"
+          : "claude がコマンドの一覧を返さずに終わりました";
         console.warn("使えるコマンドの一覧を取れませんでした", { err: why });
       }
       return got;
@@ -125,7 +130,11 @@ export class ClaudeAdapter implements Adapter {
   // probe は claude を問い合わせのためだけに起動し、ask を流してから止める(止め終わるまで待つ)。
   // フックと MCP サーバーを読まず、セッションも残さない(probeOptions)。起動できなければ投げる。
   // signal を渡したら、取り消されたときにすぐ子孫ごと同期で止める(アプリが止まるのを待たずに終えても残さない)。
-  async #probe<T>(opts: StartOptions, signal: AbortSignal | undefined, ask: (p: ClaudeProcess) => Promise<T>): Promise<T> {
+  async #probe<T>(
+    opts: StartOptions,
+    signal: AbortSignal | undefined,
+    ask: (p: ClaudeProcess) => Promise<T>,
+  ): Promise<T> {
     // エージェントと同じく OS ごとの指定を足す(Windows では Git Bash の場所)
     const o = platformOptions(opts);
     const exe = this.#executable();

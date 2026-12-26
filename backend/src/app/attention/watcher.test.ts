@@ -48,7 +48,10 @@ function teamTask(): task.Task {
     name: task.newName("fix-login"),
     dir: fspathtest.abs("/ws/alpha/tasks/fix-login"),
     mode: task.modeOrchestrated,
-    orchestrator: { ok: true, value: agent.newOrchestrator(agent.newID(), fspathtest.abs("/ws/alpha/tasks/fix-login")) },
+    orchestrator: {
+      ok: true,
+      value: agent.newOrchestrator(agent.newID(), fspathtest.abs("/ws/alpha/tasks/fix-login")),
+    },
     agents: [newAgent("stratus"), newAgent("warden-tf")],
   });
 }
@@ -347,7 +350,10 @@ describe("TestNotifyFailureKeepsBadge", () => {
       resolve(e, st, "r1");
       want.push(count(1), withdraw(e, st, "r1"));
       await wantCalls(e, ...want);
-      expect(errLog).toHaveBeenCalledWith("返事待ちを通知できません", { agent: st.toString(), err: "通知を出せません" });
+      expect(errLog).toHaveBeenCalledWith("返事待ちを通知できません", {
+        agent: st.toString(),
+        err: "通知を出せません",
+      });
     } finally {
       errLog.mockRestore();
     }

@@ -72,9 +72,7 @@ describe("TestOutboxKeepsAppSender", () => {
         text: "知らせ",
       }),
     ];
-    await open(dir)
-      .outbox()
-      .push(id, want[0]);
+    await open(dir).outbox().push(id, want[0]);
     expect(await open(dir).outbox().list(id)).toEqual(want);
   });
 });

@@ -21,9 +21,7 @@ describe("TestTaskRoundTrip", () => {
     const got = await open(dir).tasks().find(want.id);
     expect(got).toEqual(want);
     expect(got.agents[0]?.session().ok).toBe(true);
-    const byAgent = await open(dir)
-      .tasks()
-      .findByAgent((want.agents[0]).id);
+    const byAgent = await open(dir).tasks().findByAgent(want.agents[0].id);
     expect(byAgent.id).toEqual(want.id);
   });
 });
@@ -243,10 +241,7 @@ describe("Review Focus", () => {
     const dir = abs(tempDir());
     const s = open(dir);
     const kept = newTask();
-    const [failed, saved] = await Promise.allSettled([
-      s.workspaces().delete(wsName("none")),
-      s.tasks().save(kept),
-    ]);
+    const [failed, saved] = await Promise.allSettled([s.workspaces().delete(wsName("none")), s.tasks().save(kept)]);
     expect(failed.status).toBe("rejected");
     expect(saved.status).toBe("fulfilled");
     expect(await open(dir).tasks().list()).toEqual([kept]);
