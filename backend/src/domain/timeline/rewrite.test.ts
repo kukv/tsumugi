@@ -16,6 +16,7 @@ const T = (id: string, response = id) =>
 const R = (id: string) => ev({ kind: timeline.kindToolResult, toolUseID: id, messageID: id });
 const S = (id: string) => ev({ kind: timeline.kindSession, sessionID: id });
 const E = ev({ kind: timeline.kindTurnEnd });
+const C = ev({ kind: timeline.kindCompacted });
 const W = (id: string, resumeAt: string) => ev({ kind: timeline.kindRewrite, messageID: id, resumeAt });
 const restarted = from(timeline.fromAppToUser, timeline.sessionRestarted);
 
@@ -81,12 +82,79 @@ describe("TestRewritable", () => {
       want: {},
     },
     { name: "ほかの相手の発言と写し", evs: [from("lead", "x"), copy("web", "y")], session: "", want: {} },
+    {
+      name: "圧縮より前の発言と、圧縮のあとの応答より前の発言は書き直せない",
+      evs: [
+        U("U1"),
+        S("S1"),
+        A("A1"),
+        E,
+        U("U2"),
+        A("A2"),
+        E,
+        U("/compact"),
+        C,
+        S("S1"),
+        E,
+        U("U3"),
+        A("A3"),
+        E,
+        U("U4"),
+      ],
+      session: "S1",
+      want: { U4: "A3" },
+    },
+    {
+      name: "圧縮の直後で、まだ応答が無い",
+      evs: [U("U1"), S("S1"), A("A1"), E, U("/compact"), C, S("S1"), E, U("U2")],
+      session: "S1",
+      want: {},
+    },
+    {
+      name: "作業の途中の自動の圧縮",
+      evs: [U("U1"), S("S1"), T("T1"), U("U2"), R("R1"), C, U("U3"), T("T2"), U("U4"), R("R2"), A("A1"), E, U("U5")],
+      session: "S1",
+      want: { U4: "T2", U5: "A1" },
+    },
+    {
+      name: "圧縮が 2 回",
+      evs: [U("U1"), S("S1"), A("A1"), E, C, U("U2"), A("A2"), E, U("U3"), A("A3"), E, C, U("U4"), A("A4"), E, U("U5")],
+      session: "S1",
+      want: { U5: "A4" },
+    },
+    {
+      name: "圧縮のあとに始め直した",
+      evs: [U("U1"), S("S1"), A("A1"), E, C, U("U2"), restarted, S("S2"), A("A2"), E, U("U3")],
+      session: "S2",
+      want: { U3: "A2" },
+    },
+    {
+      name: "圧縮が書き直しで消えた範囲にある",
+      evs: [U("U1"), S("S1"), A("A1"), E, U("U2"), T("T1"), C, A("A2"), E, W("U2", "A1"), U("U3"), S("S1"), A("A3"), E],
+      session: "S1",
+      want: { U1: "", U3: "A1" },
+    },
+    {
+      name: "書き直したあとに圧縮された",
+      evs: [U("U1"), S("S1"), A("A1"), E, U("U2"), A("A2"), E, W("U2", "A1"), U("U3"), S("S1"), C, A("A3"), E, U("U4")],
+      session: "S1",
+      want: { U4: "A3" },
+    },
   ];
   for (const tt of tests) {
     test(tt.name, () => {
       expect(pointsOf(tt.evs, tt.session)).toEqual(tt.want);
     });
   }
+});
+
+describe("TestBeforeCompaction", () => {
+  test("圧縮のせいで書き直せない発言だけ", () => {
+    const evs = [U("U1"), S("S1"), A("A1"), E, C, U("U2"), A("A2"), E, U("U3")];
+    const all = ["U1", "U2", "U3", "無い"];
+    expect(all.filter((id) => timeline.beforeCompaction(evs, id))).toEqual(["U1", "U2"]);
+    expect(all.filter((id) => timeline.beforeCompaction(evs.slice(0, 4), id))).toEqual([]);
+  });
 });
 
 describe("TestResumption", () => {
@@ -102,6 +170,16 @@ describe("TestResumption", () => {
   test("エラーの記録は、済んだことにしない", () => {
     const failed = ev({ kind: timeline.kindError, text: "失敗" });
     expect(mustResume([...rewritten, U("U3"), failed]).resend).toEqual(["U3"]);
+  });
+  test("書き直しのあとに圧縮されたら、戻らずに続きから送る", () => {
+    const r = timeline.resumption([...rewritten, U("U3"), C]);
+    expect(r.ok && { ...r.value, resend: names(r.value.resend) }).toEqual({
+      rewound: false,
+      resumeAt: "",
+      dropped: [],
+      resend: ["U3"],
+    });
+    expect(timeline.resumption([...rewritten, U("U3"), C, A("A3")]).ok).toBe(false);
   });
   test("サブエージェントの記録は、済んだことにしない", () => {
     expect(timeline.resumption([...rewritten, U("U3"), T("")]).ok).toBe(true);
@@ -331,6 +409,31 @@ describe("TestNoticeReply", () => {
     expect(pointsOf(evs, "S1")).toEqual(pointsOf(without, "S1"));
     expect(timeline.recap(evs, "web")).toBe(timeline.recap(without, "web"));
     expect(timeline.recap(evs, "web")).toContain("了解");
+  });
+});
+
+// 圧縮されたことは、作業の途中でも、その場所に 1 行で出す
+describe("TestCompactedInViews", () => {
+  const kinds = (evs: readonly timeline.Event[]): (string | string[])[][] =>
+    [timeline.build, timeline.buildLead].map((build) =>
+      build(evs, () => false).map((it) =>
+        it.kind === timeline.itemWork ? it.tools.map((t) => t.id + t.done) : it.kind,
+      ),
+    );
+  test("作業の途中なら、作業を前後に分ける", () => {
+    const want = ["message", ["T1true"], "compacted", ["T2false"]];
+    expect(kinds([U("U1"), S("S1"), T("T1"), R("T1"), C, T("T2")])).toEqual([want, want]);
+  });
+  test("前の作業の結果があとから届いても、前の作業に付く", () => {
+    const want = ["message", ["T1true"], "compacted"];
+    expect(kinds([U("U1"), S("S1"), T("T1"), C, R("T1")])).toEqual([want, want]);
+  });
+  test("書き直しで消えた範囲のものは出さない", () => {
+    const want = ["message", "message", "message"];
+    expect(kinds([U("U1"), S("S1"), A("A1"), E, U("U2"), T("T1"), C, W("U2", "A1"), U("U3")])).toEqual([want, want]);
+  });
+  test("要約には入れない", () => {
+    expect(timeline.recap([U("U1"), C, A("A1")], "a")).toBe(timeline.recap([U("U1"), A("A1")], "a"));
   });
 });
 

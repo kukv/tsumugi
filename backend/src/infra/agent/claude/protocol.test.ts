@@ -245,6 +245,20 @@ describe("TestParseLineResponseID", () => {
   });
 });
 
+// 圧縮は、/compact でも自動でも compact_boundary で届く。失敗したときは届かない。サブエージェントの圧縮は、会話の圧縮ではない。
+describe("TestParseLineCompacted", () => {
+  const kinds = (l: string) => parse(l).map((ev) => ev.kind);
+  test("ParseLineCompacted", () => {
+    for (const trigger of ["manual", "auto"]) {
+      const meta = `"compact_metadata":{"trigger":"${trigger}","pre_tokens":100},"uuid":"u1","session_id":"s1"`;
+      expect(kinds(`{"type":"system","subtype":"compact_boundary",${meta}}`)).toEqual([timeline.kindCompacted]);
+      expect(kinds(`{"type":"system","subtype":"compact_boundary","parent_tool_use_id":"t0",${meta}}`)).toEqual([]);
+    }
+    expect(kinds(`{"type":"system","subtype":"status","status":"compacting"}`)).toEqual([]);
+    expect(kinds(`{"type":"system","subtype":"status","status":null,"compact_result":"failed"}`)).toEqual([]);
+  });
+});
+
 // result の無いエラーは、errors を理由にする(空のエラーを画面に出さない)。
 describe("TestParseLineResultErrors", () => {
   test("ParseLineResultErrors", () => {

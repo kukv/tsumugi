@@ -14,6 +14,7 @@ import type { Entry, Internals } from "./manager";
 
 const errRetired = "終了したタスクです";
 const errNotRewritable = "この発言は編集できません";
+const errCompacted = "会話が圧縮されたので、この発言は編集できません";
 const errEmpty = "本文が空です。送る文を書いてください";
 const errSend = "メッセージを送信できませんでした。次に送信したときに届けます。";
 
@@ -104,7 +105,8 @@ async function target(
   const evs = await m.deps.timeline.list(id, signal);
   const s = a.session();
   const resumeAt = timeline.rewritable(evs, s.ok ? s.value.toString() : "").get(messageID);
-  if (resumeAt === undefined) throw new ConflictError(errNotRewritable);
+  if (resumeAt === undefined)
+    throw new ConflictError(timeline.beforeCompaction(evs, messageID) ? errCompacted : errNotRewritable);
   // 消える記録の先頭が、書き直す発言
   const files = timeline.vanishing(evs, messageID)[0]?.attachments ?? [];
   return { t, a, evs, resumeAt, files };

@@ -94,6 +94,7 @@ export type QuestionView = {
 // from は送り手(空なら利用者)、to は宛先。outgoing はその会話の持ち主へ送った側の発言(右に出す)か。
 // attachments は利用者がこの文に付けたファイル。
 // failure は ws_msg で送ろうとした文が送れなかったときの理由(送れたか、結果がまだなら空)。
+// kind が "compacted" の項目は、会話が圧縮された所の目印(at だけを使う)。
 // messageId は発言の ID(無ければ空)。rewritable は利用者が書き直せる発言か(rewrite に messageId を渡す)。
 export type ItemView = {
   kind: string;

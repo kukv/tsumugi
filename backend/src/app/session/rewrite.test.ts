@@ -172,6 +172,21 @@ describe("TestRewrite", () => {
     expect(e.cli.last().stops()).toBe(0);
   });
 
+  test("編集を開いているあいだに圧縮されたら、作業を止めずに理由を出して断る", async () => {
+    const e = newEnv("");
+    await turn(e, "一", "A1");
+    await turn(e, "二", "A2");
+    expect((await e.m.timeline(e.id)).map((it) => it.rewritable)).toEqual([true, false, true, false]);
+    await send(e, "三");
+    await emit(e, session("s1"), use("T1"), new timeline.Event({ kind: timeline.kindCompacted, at: now }));
+    const before = await events(e);
+    const want = new ConflictError("会話が圧縮されたので、この発言は編集できません").message;
+    for (const id of ["m1", "m2", "m3"]) await expect(rewrite(e, id, "直し")).rejects.toThrow(want);
+    expect(e.cli.last().stops()).toBe(0);
+    expect(await events(e)).toEqual(before);
+    expect((await e.m.timeline(e.id)).some((it) => it.rewritable)).toBe(false);
+  });
+
   test("閉じている途中なら断る", async () => {
     const e = newEnv("");
     await turn(e, "一", "A1");

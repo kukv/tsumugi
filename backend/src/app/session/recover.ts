@@ -11,7 +11,7 @@ import type { Process } from "./cli";
 import type { Entry, Internals } from "./manager";
 import { noticeOf } from "./rewrite";
 
-// recapText は新しいセッションの最初に渡す文。recap は timeline.recap。
+// recapText は新しいセッションの最初に渡す文。recap は timeline.recap。これだけに答えた文は、会話に出さない(rewrite.ts の send)。
 function recapText(recap: string): string {
   return (
     "前の会話の記録が消えていたので、新しい会話で始め直しました。" +

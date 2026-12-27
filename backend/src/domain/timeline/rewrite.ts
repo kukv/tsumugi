@@ -24,23 +24,41 @@ export function current(events: readonly event.Event[]): readonly event.Event[] 
 // rewritable は書き直せる発言の ID → 戻り先("" は新しいセッション)を返す。
 // events は保存したままの並び、session は今のセッション ID(無ければ "")。
 // 戻り先は、発言より前にある今のセッションの最後の記録。無ければ、エージェントがまだ何もしていないときだけ新しいセッションで始める。
+// 圧縮より前の記録には戻れないので、最後の圧縮のあとの最初の応答より前の発言は、書き直せない(beforeCompaction)。
 export function rewritable(events: readonly event.Event[], session: string): ReadonlyMap<string, string> {
   const out = new Map<string, string>();
   let running = "";
   let point = "";
   let acted = false;
-  for (const ev of current(events)) {
+  const kept = current(events);
+  const from = barrier(kept);
+  for (const [i, ev] of kept.entries()) {
     if (event.isSession(ev.kind)) running = ev.sessionID;
     if (isAct(ev)) acted = true;
     if (isPoint(ev) && session !== "" && running === session) point = ev.messageID;
-    if (isOwn(ev) && ev.messageID !== "" && (point !== "" || !acted)) out.set(ev.messageID, point);
+    if (i >= from && isOwn(ev) && ev.messageID !== "" && (point !== "" || !acted)) out.set(ev.messageID, point);
   }
   return out;
+}
+
+// beforeCompaction は、発言 messageID が、会話の圧縮のせいで書き直せないかを返す。
+export function beforeCompaction(events: readonly event.Event[], messageID: string): boolean {
+  const kept = current(events);
+  return kept.slice(0, barrier(kept)).some((ev) => isOwn(ev) && ev.messageID === messageID);
+}
+
+// barrier は、kept の最後の圧縮のあとで、最初に戻り先にできる記録の位置。まだ無ければ末尾、圧縮が無ければ 0。
+function barrier(kept: readonly event.Event[]): number {
+  const at = kept.findLastIndex((ev) => event.isCompacted(ev.kind));
+  if (at < 0) return 0;
+  const next = kept.findIndex((ev, i) => i > at && isPoint(ev));
+  return next < 0 ? kept.length : next;
 }
 
 // resumption は、最後の書き直しがまだ済んでいないときだけ ok。
 // そのあとに、エージェントの応答か道具の記録の ID が残るまでは、戻り先から始め直す。
 // セッションの始まりとエラーでは足りない(claude の側に、切った先が書かれたとは限らない)。
+// 圧縮の記録があれば、切った先が書かれていて、戻り先には戻れないので、続きから送る。
 // ID が残っても、それが取り消しの知らせなど先に送った文への返事だけなら、書き直した発言まではまだ読まれていないので、送り直す。
 // 始め直しの知らせがあれば済んでいる(要約と一緒に届け直してある)。
 export function resumption(events: readonly event.Event[]): Maybe<Resumption> {
@@ -48,7 +66,7 @@ export function resumption(events: readonly event.Event[]): Maybe<Resumption> {
   const last = events[at];
   if (last === undefined || events.slice(at + 1).some(isNotice)) return { ok: false };
   const unread = unreadIndexes(events);
-  if (events.slice(at + 1).some(isPoint)) {
+  if (events.slice(at + 1).some((ev) => isPoint(ev) || event.isCompacted(ev.kind))) {
     // そのあとにふつうに送った発言は入れない
     const fresh = events.findIndex((ev, i) => i > at && isOwn(ev));
     const resend = events.filter((_, i) => i <= fresh && unread.has(i));

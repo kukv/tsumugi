@@ -54,6 +54,9 @@ export function eventsOf(msg: SDKMessage): timeline.Event[] {
     case "system":
       if (subtype === "init")
         return [new timeline.Event({ kind: timeline.kindSession, at, sessionID: str(m["session_id"]) })];
+      // /compact でも自動でも、圧縮できたときだけ届く。SDK の型には無いが、サブエージェントのものなら数えない
+      if (subtype === "compact_boundary" && str(m["parent_tool_use_id"]) === "")
+        return [new timeline.Event({ kind: timeline.kindCompacted, at })];
       return [];
     case "assistant":
       return assistantEvents(m["message"], at, pointID(m));

@@ -642,6 +642,48 @@ export const sampleRewritableTimeline: ItemView[] = [
   item({ at: "2026-12-27T10:03:00Z", role: "user", text: "テストも流して", outgoing: true }),
 ];
 
+const grepTool = (id: string, input: string, done: boolean): ToolView => ({
+  id,
+  name: "Grep",
+  label: "Grep",
+  input,
+  output: done ? "3 files" : "",
+  isError: false,
+  done,
+  peer: "",
+  text: "",
+});
+
+// 作業の途中で自動の圧縮が起きた会話。目印が作業を前後に分ける
+export const sampleCompactedTimeline: ItemView[] = [
+  item({
+    at: "2026-12-28T10:00:00Z",
+    role: "user",
+    text: "コールバックの URL を全部調べて",
+    outgoing: true,
+    messageId: "m1",
+  }),
+  item({
+    kind: "work",
+    at: "2026-12-28T10:00:10Z",
+    tools: [grepTool("t1", '{"pattern":"callback"}', true), grepTool("t2", '{"pattern":"redirect_uris"}', true)],
+  }),
+  item({ kind: "compacted", at: "2026-12-28T10:05:00Z" }),
+  item({
+    kind: "work",
+    at: "2026-12-28T10:05:20Z",
+    tools: [grepTool("t3", '{"pattern":"/auth/callback"}', false)],
+  }),
+  item({
+    at: "2026-12-28T10:06:00Z",
+    role: "user",
+    text: "見つけた分から直して",
+    outgoing: true,
+    messageId: "m2",
+    rewritable: true,
+  }),
+];
+
 // 昇格したリードの会話の最初。アプリが渡した引き継ぎは作業の行になる(peer は空、text は引き継ぎの本文)
 export const sampleHandoffTool: ToolView = {
   id: "handoff:1",
