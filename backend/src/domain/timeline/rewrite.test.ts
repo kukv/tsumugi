@@ -1,0 +1,202 @@
+import { describe, expect, test } from "bun:test";
+import * as timeline from "./timeline";
+
+const ev = (init: timeline.EventInit) => new timeline.Event(init);
+// 利用者の発言。名前を ID と本文にする
+const U = (id: string) => ev({ kind: timeline.kindMessage, role: timeline.roleUser, text: id, messageID: id });
+const old = (text: string) => ev({ kind: timeline.kindMessage, role: timeline.roleUser, text });
+const from = (name: string, text: string) =>
+  ev({ kind: timeline.kindMessage, role: timeline.roleUser, from: name, text });
+const copy = (to: string, text: string) => ev({ kind: timeline.kindMessage, role: timeline.roleUser, to, text });
+const A = (id: string) => ev({ kind: timeline.kindMessage, role: timeline.roleAssistant, text: id, messageID: id });
+const T = (id: string) => ev({ kind: timeline.kindToolUse, toolName: "Bash", toolUseID: id, messageID: id });
+const R = (id: string) => ev({ kind: timeline.kindToolResult, toolUseID: id, messageID: id });
+const S = (id: string) => ev({ kind: timeline.kindSession, sessionID: id });
+const E = ev({ kind: timeline.kindTurnEnd });
+const W = (id: string, resumeAt: string) => ev({ kind: timeline.kindRewrite, messageID: id, resumeAt });
+const restarted = from(timeline.fromAppToUser, timeline.sessionRestarted);
+
+// 記録を読める名前にする
+const name = (e: timeline.Event) => (e.kind === timeline.kindMessage ? e.text : e.messageID || e.sessionID || e.kind);
+const names = (evs: readonly timeline.Event[]) => evs.map(name);
+const pointsOf = (evs: readonly timeline.Event[], session: string) =>
+  Object.fromEntries(timeline.rewritable(evs, session));
+
+function mustResume(evs: readonly timeline.Event[]) {
+  const r = timeline.resumption(evs);
+  if (!r.ok) throw new Error("resumption が ok ではありません");
+  return { resumeAt: r.value.resumeAt, dropped: names(r.value.dropped), resend: names(r.value.resend) };
+}
+
+describe("TestCurrent", () => {
+  const base = [U("U1"), S("S1"), A("A1"), E];
+  test("書き直した発言から書き直しの記録までを除く", () => {
+    expect(timeline.current([...base, U("U2"), A("A2"), E, W("U2", "A1")])).toEqual(base);
+    expect(names(timeline.current([...base, U("U2"), W("U2", "A1"), U("U3")]))).toEqual([...names(base), "U3"]);
+  });
+  test("書き直しを 2 回", () => {
+    const evs = [...base, U("U2"), A("A2"), E, W("U2", "A1"), U("U3"), A("A3"), W("U1", ""), U("U4")];
+    expect(names(timeline.current(evs))).toEqual(["U4"]);
+  });
+  test("書き直しが無ければそのまま", () => {
+    expect(timeline.current(base)).toEqual(base);
+  });
+});
+
+describe("TestRewritable", () => {
+  const tests: { name: string; evs: timeline.Event[]; session: string; want: Record<string, string> }[] = [
+    {
+      name: "直前の記録に戻る",
+      evs: [U("U1"), S("S1"), A("A1"), E, U("U2"), A("A2"), E],
+      session: "S1",
+      want: { U1: "", U2: "A1" },
+    },
+    {
+      name: "書き直したあとの発言も書き直せる",
+      evs: [U("U1"), S("S1"), A("A1"), E, U("U2"), A("A2"), E, W("U2", "A1"), U("U3"), S("S1"), A("A3")],
+      session: "S1",
+      want: { U1: "", U3: "A1" },
+    },
+    { name: "応答がまだ無い", evs: [U("U1"), U("U2")], session: "", want: { U1: "", U2: "" } },
+    {
+      name: "道具の結果に戻る",
+      evs: [U("U1"), S("S1"), T("T1"), R("R1"), U("U2")],
+      session: "S1",
+      want: { U1: "", U2: "R1" },
+    },
+    {
+      name: "始め直す前の記録には戻れない",
+      evs: [U("U1"), S("S1"), A("A1"), E, restarted, U("U2"), S("S2"), A("A2"), E, U("U3")],
+      session: "S2",
+      want: { U1: "", U3: "A2" },
+    },
+    { name: "ID の無い発言", evs: [old("U0")], session: "", want: {} },
+    {
+      name: "戻り先の ID が無い",
+      evs: [old("U0"), S("S1"), A(""), E, U("U1")],
+      session: "S1",
+      want: {},
+    },
+    { name: "ほかの相手の発言と写し", evs: [from("lead", "x"), copy("web", "y")], session: "", want: {} },
+  ];
+  for (const tt of tests) {
+    test(tt.name, () => {
+      expect(pointsOf(tt.evs, tt.session)).toEqual(tt.want);
+    });
+  }
+});
+
+describe("TestResumption", () => {
+  const rewritten = [U("U1"), S("S1"), A("A1"), E, U("U2"), A("A2"), E, W("U2", "A1")];
+  test("応答の ID が残るまで続ける", () => {
+    expect(mustResume(rewritten)).toEqual({ resumeAt: "A1", dropped: ["U2", "A2", "turn_end"], resend: [] });
+    expect(mustResume([...rewritten, U("U3")]).resend).toEqual(["U3"]);
+    expect(mustResume([...rewritten, U("U3"), S("S1")]).resend).toEqual(["U3"]);
+    expect(timeline.resumption([...rewritten, U("U3"), S("S1"), A("A3")]).ok).toBe(false);
+    expect(timeline.resumption([...rewritten, U("U3"), restarted]).ok).toBe(false);
+    expect(timeline.resumption([U("U1"), A("A1")]).ok).toBe(false);
+  });
+  test("エラーの記録は、済んだことにしない", () => {
+    const failed = ev({ kind: timeline.kindError, text: "失敗" });
+    expect(mustResume([...rewritten, U("U3"), failed]).resend).toEqual(["U3"]);
+  });
+  test("サブエージェントの記録は、済んだことにしない", () => {
+    expect(timeline.resumption([...rewritten, U("U3"), T("")]).ok).toBe(true);
+  });
+
+  const resends: { name: string; evs: timeline.Event[]; want: string[] }[] = [
+    { name: "続けて送った 2 通", evs: [U("U1"), S("S1"), A("A1"), E, U("U2"), U("U3"), W("U3", "A1")], want: ["U2"] },
+    {
+      name: "作業中に送った",
+      evs: [U("U1"), S("S1"), T("T1"), U("U2"), R("R1"), U("U3"), W("U3", "R1")],
+      want: ["U2"],
+    },
+    {
+      name: "道具の区切りのあとに応答がある",
+      evs: [U("U1"), S("S1"), T("T1"), U("U2"), R("R1"), A("A1"), E, U("U3"), W("U3", "A1")],
+      want: [],
+    },
+    { name: "新しいセッション", evs: [U("U1"), U("U2"), W("U2", "")], want: ["U1"] },
+    {
+      name: "前の発言がまだ読まれていないかもしれない",
+      evs: [U("U1"), S("S1"), T("T1"), U("U2"), A("A1"), E, U("U3"), A("A2"), U("U4"), W("U4", "A2")],
+      want: ["U3"],
+    },
+    {
+      name: "サブエージェントの道具の結果は区切りにしない",
+      evs: [U("U1"), S("S1"), T("T1"), U("U2"), R(""), T("T2"), U("U3"), W("U3", "T2")],
+      want: ["U2"],
+    },
+    {
+      name: "始め直しの直後は要約を先に読む",
+      evs: [U("U1"), S("S1"), A("A1"), E, U("U2"), restarted, S("S2"), A("A2"), U("U3"), W("U3", "A2")],
+      want: ["U2"],
+    },
+    {
+      name: "知らせを先に読んだ応答は、書き直した発言への返事と言い切れない",
+      evs: [U("U1"), S("S1"), A("A1"), E, U("U2"), T("T2"), W("U2", "A1"), U("U3"), A("A3"), U("U4"), W("U4", "A3")],
+      want: ["U3"],
+    },
+    {
+      name: "知らせも送り直しも無ければ、書き直した発言への返事",
+      evs: [...rewritten, U("U3"), A("A3"), E, U("U4"), W("U4", "A3")],
+      want: [],
+    },
+    {
+      name: "送り直した発言も、読まれるまで送り直す",
+      evs: [U("U1"), S("S1"), A("A1"), E, U("U2"), U("U3"), W("U3", "A1"), U("U4"), A("A4"), U("U5"), W("U5", "A4")],
+      want: ["U2", "U4"],
+    },
+    {
+      name: "ほかの相手の発言と写しも送り直す",
+      evs: [U("U1"), S("S1"), T("T1"), from("web", "報告"), copy("web", "写し"), U("U2"), W("U2", "T1")],
+      want: ["報告", "写し"],
+    },
+    { name: "利用者への知らせは送り直さない", evs: [U("U1"), restarted, U("U2"), W("U2", "")], want: ["U1"] },
+  ];
+  for (const tt of resends) {
+    test(`送り直す: ${tt.name}`, () => {
+      expect(mustResume(tt.evs).resend).toEqual(tt.want);
+    });
+  }
+
+  test("戻り先より後で消えた分は、前の書き直しで消えた分も入る", () => {
+    const evs = [U("U1"), S("S1"), A("A1"), E, U("U2"), T("T2"), W("U2", "A1"), U("U3"), W("U3", "A1")];
+    expect(mustResume(evs)).toEqual({ resumeAt: "A1", dropped: ["U2", "T2", "U3"], resend: [] });
+  });
+  test("戻り先より前で消えた分は入らない", () => {
+    const evs = [...rewritten, U("U3"), A("A3"), E, U("U4"), A("A4"), W("U4", "A3")];
+    expect(mustResume(evs).dropped).toEqual(["U4", "A4"]);
+  });
+});
+
+describe("TestReceived", () => {
+  test("ほかの相手から届いた文と、利用者の発言の写しだけ", () => {
+    const evs = [
+      U("U1"),
+      from("web", "終わりました"),
+      copy("web", "急いで"),
+      from(timeline.fromApp, "x"),
+      restarted,
+      A("A1"),
+    ];
+    expect(timeline.received(evs)).toBe("【web】\n終わりました\n\n【利用者 → web】\n急いで");
+    expect(timeline.received([U("U1")])).toBe("");
+  });
+});
+
+describe("TestRewriteInViews", () => {
+  const evs = [U("U1"), S("S1"), A("A1"), E, U("U2"), A("A2"), W("U2", "A1"), U("U3")];
+  test("画面の項目と要約から、消えた分を除く", () => {
+    for (const build of [timeline.build, timeline.buildLead]) {
+      const items = build(evs, () => false, new Set(["U3"]));
+      expect(items.map((i) => [i.text, i.messageID, i.rewritable])).toEqual([
+        ["U1", "U1", false],
+        ["A1", "A1", false],
+        ["U3", "U3", true],
+      ]);
+    }
+    expect(timeline.digest(evs, "a")).toBe("【利用者】\nU1\n\n【a】\nA1\n\n【利用者】\nU3");
+    expect(timeline.recap(evs, "a")).toBe("【利用者】\nU1\n\n【a】\nA1\n\n【利用者】\nU3");
+  });
+});

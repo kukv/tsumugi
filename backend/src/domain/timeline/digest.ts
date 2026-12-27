@@ -1,6 +1,7 @@
 // 会話の要約。長さはコードポイントで数える。
 import * as event from "./event";
 import { relayInput } from "./item";
+import { current, isReceived } from "./rewrite";
 
 // 要約に入れる 1 件の長さの上限。
 const digestItemLimit = 2000;
@@ -13,12 +14,12 @@ const digestSep = "\n\n";
 
 // 昇格の引き継ぎに使う、ソロのエージェントとの会話の要約。
 // 利用者の発言(from も to も空の user の message)とエージェントの発言(assistant の message)の本文だけを古い順に並べる。
-// 作業、許可確認、エラーなどは入れない。
+// 作業、許可確認、エラーなどと、書き直しで消えたやり取りは入れない。
 // 1 件は digestItemLimit までにし、超えた分は「…（以下略）」にする。
 // 全体は digestLimit までにし、新しい発言から残して、省いた件数を先頭に書く。
 export function digest(events: readonly event.Event[], agentName: string): string {
   const blocks: string[] = [];
-  for (const ev of events) {
+  for (const ev of current(events)) {
     if (!event.isMessage(ev.kind)) continue;
     if (event.isUser(ev.role) && ev.from === "" && ev.to === "") {
       blocks.push(digestBlock("利用者", ev.text));
@@ -30,11 +31,11 @@ export function digest(events: readonly event.Event[], agentName: string): strin
 }
 
 // セッションの記録が消えた name に渡す、それまでの自分のやり取りの要約。長さの上限は digest と同じ。
-// digest と違い、リードやエージェント、アプリから届いた文と、ws_msg や ws_spawn で送った文も入れる
+// 書き直しで消えたやり取りは入れない。digest と違い、リードやエージェント、アプリから届いた文と、ws_msg や ws_spawn で送った文も入れる
 // (利用者と直接話すのはタスクの一部だけなので、無いと何を頼まれ、何を頼んだかが分からなくなる)。
 export function recap(events: readonly event.Event[], name: string): string {
   const blocks: string[] = [];
-  for (const ev of events) {
+  for (const ev of current(events)) {
     if (event.isToolUse(ev.kind)) {
       const { peer, text } = relayInput(ev);
       if (text !== "") blocks.push(digestBlock(name + " → " + peer, text));
@@ -53,6 +54,15 @@ export function recap(events: readonly event.Event[], name: string): string {
     }
   }
   return joinDigest(blocks);
+}
+
+// 書き直しで消えた記録のうち、ほかの相手から届いた文と、利用者がほかの相手に書いた発言の写しの要約。長さの上限は digest と同じ。
+// 1 件も無ければ ""。
+export function received(events: readonly event.Event[]): string {
+  const blocks = events
+    .filter(isReceived)
+    .map((ev) => digestBlock(ev.from === "" ? "利用者 → " + ev.to : ev.from, ev.text));
+  return blocks.length === 0 ? "" : joinDigest(blocks);
 }
 
 function digestBlock(head: string, text: string): string {

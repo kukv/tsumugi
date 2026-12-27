@@ -12,6 +12,7 @@ export type Kind =
   | "permission_resolved"
   | "turn_end"
   | "error"
+  | "rewrite"
   | "session_lost";
 
 export const kindSession: Kind = "session";
@@ -22,6 +23,8 @@ export const kindPermission: Kind = "permission_request";
 export const kindPermissionResolved: Kind = "permission_resolved";
 export const kindTurnEnd: Kind = "turn_end";
 export const kindError: Kind = "error";
+// 利用者が発言を書き直したこと。その発言からこの記録までのやり取りは取り消された(rewrite.ts)。
+export const kindRewrite: Kind = "rewrite";
 // 再開しようとしたセッションの記録が CLI に残っていなかったこと。session.Manager への合図で、保存しない
 // (parseKind は受け付けない)。
 export const kindSessionLost: Kind = "session_lost";
@@ -36,6 +39,7 @@ export function parseKind(raw: string): Kind {
     case kindPermissionResolved:
     case kindTurnEnd:
     case kindError:
+    case kindRewrite:
       return raw;
   }
   throw new ValidationError(`記録の種類 ${quote(raw)} が正しくありません`);
@@ -64,6 +68,9 @@ export function isTurnEnd(k: Kind): boolean {
 }
 export function isError(k: Kind): boolean {
   return k === kindError;
+}
+export function isRewrite(k: Kind): boolean {
+  return k === kindRewrite;
 }
 export function isSessionLost(k: Kind): boolean {
   return k === kindSessionLost;
@@ -152,6 +159,8 @@ export type EventInit = {
   readonly requestID?: string;
   readonly outcome?: Outcome | "";
   readonly answers?: ReadonlyMap<string, string>;
+  readonly messageID?: string;
+  readonly resumeAt?: string;
 };
 
 // 時刻のゼロ値。
@@ -174,6 +183,10 @@ export class Event {
   readonly requestID: string; // permission_request、permission_resolved
   readonly outcome: Outcome | ""; // permission_resolved
   readonly answers: ReadonlyMap<string, string>; // permission_resolved で質問に答えたとき。質問の文 → 答え
+  // 利用者の発言ではアプリが付けた ID、エージェントの応答・tool_use・tool_result では SDK の uuid、rewrite では書き直した発言の ID。
+  // 無ければ空(サブエージェントのものと、ID を残す前の記録)
+  readonly messageID: string;
+  readonly resumeAt: string; // rewrite の戻り先(エージェントの記録の messageID)。空なら新しいセッション
 
   constructor(init: EventInit) {
     this.kind = init.kind;
@@ -191,6 +204,8 @@ export class Event {
     this.requestID = init.requestID ?? "";
     this.outcome = init.outcome ?? "";
     this.answers = init.answers ?? new Map();
+    this.messageID = init.messageID ?? "";
+    this.resumeAt = init.resumeAt ?? "";
   }
 
   // この記録と o が同じメッセージの記録か。溜め置きと時系列に入れた、同じ文を見分ける。

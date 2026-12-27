@@ -28,6 +28,8 @@ export type EventRow = {
   requestId: string;
   outcome: string;
   answers: Map<string, string>;
+  messageId: string;
+  resumeAt: string;
 };
 
 export function newEventRow(ev: timeline.Event): EventRow {
@@ -47,6 +49,8 @@ export function newEventRow(ev: timeline.Event): EventRow {
     requestId: ev.requestID,
     outcome: ev.outcome,
     answers: new Map(ev.answers),
+    messageId: ev.messageID,
+    resumeAt: ev.resumeAt,
   };
 }
 
@@ -73,6 +77,8 @@ export function encodeEventRow(r: EventRow): Record<string, unknown> {
     const keys = [...r.answers.keys()].sort(compare);
     out["answers"] = Object.fromEntries(keys.map((k) => [k, r.answers.get(k)]));
   }
+  put("messageId", r.messageId);
+  put("resumeAt", r.resumeAt);
   return out;
 }
 
@@ -104,6 +110,8 @@ export function decodeEventRow(v: unknown): EventRow {
     requestId: decode.str(o, "requestId", w),
     outcome: decode.str(o, "outcome", w),
     answers,
+    messageId: decode.str(o, "messageId", w),
+    resumeAt: decode.str(o, "resumeAt", w),
   };
 }
 
@@ -126,6 +134,8 @@ export function eventToDomain(r: EventRow): timeline.Event {
     requestID: r.requestId,
     outcome: r.outcome === "" ? "" : timeline.parseOutcome(r.outcome),
     answers: new Map(r.answers),
+    messageID: r.messageId,
+    resumeAt: r.resumeAt,
   });
 }
 

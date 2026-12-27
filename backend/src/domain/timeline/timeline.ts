@@ -40,3 +40,4 @@ export {
   toolWsSpawn,
 } from "./item";
 export * from "./question";
+export { current, needsNotice, type Resumption, resumption, rewritable, isOwn, isReceived } from "./rewrite";

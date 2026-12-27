@@ -48,6 +48,8 @@ describe("TestTimelineRoundTrip", () => {
       }),
       new timeline.Event({ kind: timeline.kindTurnEnd, at, text: "done", sessionID: "s1", isError: true }),
       new timeline.Event({ kind: timeline.kindError, at, text: "boom" }),
+      new timeline.Event({ kind: timeline.kindMessage, at, role: timeline.roleUser, text: "直して", messageID: "u1" }),
+      new timeline.Event({ kind: timeline.kindRewrite, at, messageID: "u1", resumeAt: "a1" }),
     ];
     const s = open(dir);
     for (const ev of want) {
@@ -80,6 +82,9 @@ describe("TestTimelineIgnoresTruncatedLastLine", () => {
     const got = await open(abs(dir)).timeline().list(id);
     expect(got.length).toBe(1);
     expect(got[0]?.text).toBe("first");
+    // ID を残す前の行
+    expect(got[0]?.messageID).toBe("");
+    expect(got[0]?.resumeAt).toBe("");
   });
 });
 
