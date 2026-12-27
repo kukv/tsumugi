@@ -76,10 +76,11 @@ export class Service {
   }
 
   // ワークスペースの置き場所の下にディレクトリを作り、空のワークスペースとして保存する。
-  // 置き場所が決まっていなければ ConflictError を投げる。
+  // 置き場所が決まっていないときと、名前がほかのワークスペースとぶつかるときは ConflictError を投げる。
   async create(name: workspace.Name, signal?: AbortSignal): Promise<workspace.Workspace> {
     const st = await this.deps.st.load(signal);
     if (!st.ready()) throw new ConflictError(notReady);
+    workspace.requireCreatable(name, await this.deps.repo.list(signal));
     const dir = await this.deps.dirs.create(st.locations.workspaceRoot, name, signal);
     const w = workspace.open(name, dir, []);
     await this.deps.repo.save(w, signal);
@@ -101,18 +102,20 @@ export class Service {
 
   // name のワークスペースの、エージェントに spec の承認を求めるかを切り替えて保存し、保存したワークスペースを返す。
   // なければ NotFoundError を投げる。
-  async setSpecReview(name: workspace.Name, on: boolean, signal?: AbortSignal): Promise<workspace.Workspace> {
-    const w = workspace.withSpecReview(await this.deps.repo.find(name, signal), on);
-    await this.deps.repo.save(w, signal);
-    return w;
+  setSpecReview(name: workspace.Name, on: boolean, signal?: AbortSignal): Promise<workspace.Workspace> {
+    return this.deps.repo.update(name, (cur) => workspace.withSpecReview(cur, on), signal);
   }
 
   // name のワークスペースの、サンドボックスを使うかを切り替えて保存し、保存したワークスペースを返す。
   // なければ NotFoundError を投げる。
-  async setSandbox(name: workspace.Name, on: boolean, signal?: AbortSignal): Promise<workspace.Workspace> {
-    const w = workspace.withSandbox(await this.deps.repo.find(name, signal), on);
-    await this.deps.repo.save(w, signal);
-    return w;
+  setSandbox(name: workspace.Name, on: boolean, signal?: AbortSignal): Promise<workspace.Workspace> {
+    return this.deps.repo.update(name, (cur) => workspace.withSandbox(cur, on), signal);
+  }
+
+  // name のワークスペースの表示名を title にして保存する。ディレクトリは変えない。
+  // なければ NotFoundError、ほかのワークスペースと同じ名前なら ConflictError を投げる。
+  async rename(name: workspace.Name, title: workspace.Title, signal?: AbortSignal): Promise<void> {
+    await this.deps.repo.update(name, (cur, all) => workspace.rename(cur, title, all), signal);
   }
 
   // name のワークスペースの方針ファイルのパスを返す。ファイルが無ければ雛形(厳しめ)を書く。なければ NotFoundError を投げる。

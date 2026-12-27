@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { NotFoundError } from "../../domain/errors";
+import { ConflictError, NotFoundError } from "../../domain/errors";
 import * as workspace from "../../domain/workspace/workspace";
 import * as fspathtest from "../../fspathtest/fspathtest";
 import { abs, open, setup, tempDir, wsName } from "./helpers.test";
@@ -94,5 +94,64 @@ describe("TestWorkspaceSandboxRoundTrip", () => {
       "json: cannot unmarshal string into Go value workspaceRow.sandbox of type bool",
     );
     expect(() => decodeWorkspaceRow({ name: "w", sandbox: "no" })).not.toThrow(NotFoundError);
+  });
+});
+
+describe("TestWorkspaceTitleRoundTrip", () => {
+  const read = (dir: string): string => readFileSync(path.join(dir, "state.json"), "utf8");
+  type Row = { workspaces: Record<string, unknown>[] };
+
+  test("付ければ書いて読み戻せ、付けていなければ書かず、項目の無い古い行も読める", async () => {
+    const dir = abs(tempDir());
+    const plain = workspace.open(wsName("plain"), fspathtest.abs("/w/plain"), []);
+    const titled = workspace.rename(
+      workspace.open(wsName("titled"), fspathtest.abs("/w/titled"), []),
+      workspace.newTitle("自宅"),
+      [],
+    );
+    const s = open(dir);
+    await s.workspaces().save(plain);
+    await s.workspaces().save(titled);
+    const rows = (JSON.parse(read(dir.toString())) as Row).workspaces;
+    expect("title" in (rows[0] ?? {})).toBe(false);
+    expect(rows[1]?.["title"]).toBe("自宅");
+    expect(await open(dir).workspaces().list()).toEqual([plain, titled]);
+  });
+});
+
+describe("TestWorkspaceUpdate", () => {
+  const w = workspace.open(wsName("w"), fspathtest.abs("/w/w"), []);
+  const title = workspace.newTitle("自宅");
+
+  test("同時に別のものを変えても、どちらも残る", async () => {
+    const dir = abs(tempDir());
+    const r = open(dir).workspaces();
+    await r.save(w);
+    const [, got] = await Promise.all([
+      r.update(w.name, (cur) => workspace.withSandbox(cur, false)),
+      r.update(w.name, (cur, all) => workspace.rename(cur, title, all)),
+    ]);
+    const want = { ...w, sandbox: false, title };
+    expect(got).toEqual(want);
+    expect(await open(dir).workspaces().list()).toEqual([want]);
+  });
+
+  test("fn が投げたら state.json は変わらない", async () => {
+    const dir = abs(tempDir());
+    const r = open(dir).workspaces();
+    await r.save(w);
+    await r.save(workspace.open(wsName("other"), fspathtest.abs("/w/other"), []));
+    const before = readFileSync(path.join(dir.toString(), "state.json"), "utf8");
+    const other = workspace.newTitle("other");
+    await expect(r.update(w.name, (cur, all) => workspace.rename(cur, other, all))).rejects.toBeInstanceOf(
+      ConflictError,
+    );
+    expect(readFileSync(path.join(dir.toString(), "state.json"), "utf8")).toBe(before);
+    expect(await r.find(w.name)).toEqual(w);
+  });
+
+  test("居ない名前は NotFoundError", async () => {
+    const r = open(abs(tempDir())).workspaces();
+    await expect(r.update(w.name, (cur) => cur)).rejects.toThrow("見つかりません: workspace w");
   });
 });

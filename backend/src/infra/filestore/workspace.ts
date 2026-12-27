@@ -15,6 +15,7 @@ export type WorkspaceRow = {
   repos: string[];
   specReview: boolean; // false のときだけ書く。無い行(前の版)は true
   sandbox: boolean; // false のときだけ書く。無い行(前の版)は true
+  title: string; // 空なら書かない
 };
 
 function newWorkspaceRow(w: workspace.Workspace): WorkspaceRow {
@@ -24,6 +25,7 @@ function newWorkspaceRow(w: workspace.Workspace): WorkspaceRow {
     repos: w.repos.map((r) => r.toString()),
     specReview: w.specReview,
     sandbox: w.sandbox,
+    title: w.title.toString(),
   };
 }
 
@@ -31,6 +33,7 @@ export function encodeWorkspaceRow(r: WorkspaceRow): Record<string, unknown> {
   const out: Record<string, unknown> = { name: r.name, dir: r.dir, repos: r.repos };
   if (!r.specReview) out["specReview"] = false;
   if (!r.sandbox) out["sandbox"] = false;
+  if (r.title !== "") out["title"] = r.title;
   return out;
 }
 
@@ -44,6 +47,7 @@ export function decodeWorkspaceRow(v: unknown): WorkspaceRow {
     specReview: decode.boolOr(o, "specReview", true, "workspaceRow"),
     // 無い項目と null は「使う」
     sandbox: decode.boolOr(o, "sandbox", true, "workspaceRow"),
+    title: decode.str(o, "title", "workspaceRow"),
   };
 }
 
@@ -51,7 +55,16 @@ function toDomain(r: WorkspaceRow): workspace.Workspace {
   const name = workspace.newName(r.name);
   const dir = fspath.newAbs(r.dir);
   const repos = r.repos.map((raw) => repo.newPath(raw));
-  return workspace.open(name, dir, repos, r.specReview, r.sandbox);
+  const title = r.title === "" ? workspace.zeroTitle : workspace.newTitle(r.title);
+  return workspace.open(name, dir, repos, r.specReview, r.sandbox, title);
+}
+
+function toDomainOrCorrupt(row: WorkspaceRow): workspace.Workspace {
+  try {
+    return toDomain(row);
+  } catch (e) {
+    throw corrupt(`ワークスペース ${row.name}`, e);
+  }
 }
 
 // corrupt は検証に失敗した行のエラーを作る。NotFoundError と取り違えないよう、素の Error に元のエラーを cause で持つ。
@@ -68,15 +81,7 @@ export class WorkspaceRepository implements appworkspace.Repository, apptask.Wor
   }
 
   list(_signal?: AbortSignal): Promise<workspace.Workspace[]> {
-    return this.store.view((st) =>
-      st.workspaces.map((row) => {
-        try {
-          return toDomain(row);
-        } catch (e) {
-          throw corrupt(`ワークスペース ${row.name}`, e);
-        }
-      }),
-    );
+    return this.store.view((st) => st.workspaces.map(toDomainOrCorrupt));
   }
 
   find(name: workspace.Name, _signal?: AbortSignal): Promise<workspace.Workspace> {
@@ -85,11 +90,7 @@ export class WorkspaceRepository implements appworkspace.Repository, apptask.Wor
       if (row === undefined) {
         throw new NotFoundError(`workspace ${name.toString()}`);
       }
-      try {
-        return toDomain(row);
-      } catch (e) {
-        throw corrupt(`ワークスペース ${row.name}`, e);
-      }
+      return toDomainOrCorrupt(row);
     });
   }
 
@@ -103,6 +104,27 @@ export class WorkspaceRepository implements appworkspace.Repository, apptask.Wor
       }
       st.workspaces.push(row);
     });
+  }
+
+  // update は読んでから書くまで store の列を持ち続ける。fn は列の中で呼ばれるため、fn から Store を呼ばない。
+  async update(
+    name: workspace.Name,
+    fn: (cur: workspace.Workspace, all: readonly workspace.Workspace[]) => workspace.Workspace,
+    _signal?: AbortSignal,
+  ): Promise<workspace.Workspace> {
+    let updated: workspace.Workspace | undefined;
+    await this.store.update((st) => {
+      const all = st.workspaces.map(toDomainOrCorrupt);
+      const i = all.findIndex((w) => w.name.equals(name));
+      const cur = all[i];
+      if (cur === undefined) {
+        throw new NotFoundError(`workspace ${name.toString()}`);
+      }
+      const next = fn(cur, all);
+      st.workspaces[i] = newWorkspaceRow(next);
+      updated = next;
+    });
+    return updated as workspace.Workspace;
   }
 
   delete(name: workspace.Name, _signal?: AbortSignal): Promise<void> {

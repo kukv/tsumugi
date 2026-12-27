@@ -163,6 +163,16 @@ describe("TestCreateWorkspaceConflict", () => {
   });
 });
 
+describe("TestCreateRefusesTakenName", () => {
+  test("名前を変えたワークスペースの元の名前では、ディレクトリを作らずに断る", async () => {
+    const { svc, r, dirs, w } = closeFixture(true);
+    await svc.rename(w.name, dws.newTitle("自宅"));
+    await expect(svc.create(w.name)).rejects.toBeInstanceOf(ConflictError);
+    expect(dirs.createCalls).toEqual([]);
+    expect(r.items).toEqual([{ ...w, title: dws.newTitle("自宅") }]);
+  });
+});
+
 // closeFixture は ws を 1 つだけ持つ Service とフェイクを返す。
 function closeFixture(onlyLinks: boolean, ...tasks: task.Task[]) {
   const w = dws.open(mustName("alpha"), mustAbs("/ws/alpha"), []);

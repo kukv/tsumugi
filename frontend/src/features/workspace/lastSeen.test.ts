@@ -78,6 +78,7 @@ describe("resolveSeen", () => {
   it("タスクかワークスペースが無ければ null", () => {
     const empty = {
       name: "empty",
+      title: "empty",
       dir: "/Users/me/dev/workspaces/empty",
       repos: [],
       specReview: true,

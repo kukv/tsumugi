@@ -9,7 +9,7 @@ import { NewTaskDialog } from "./NewTaskDialog";
 const meta: Meta<typeof NewTaskDialog> = {
   title: "features/NewTaskDialog",
   component: NewTaskDialog,
-  args: { open: true, workspace: "home-lab", onOpenChange: () => {}, onCreated: () => {} },
+  args: { open: true, workspace: "home-lab", workspaceTitle: "home-lab", onOpenChange: () => {}, onCreated: () => {} },
 };
 export default meta;
 

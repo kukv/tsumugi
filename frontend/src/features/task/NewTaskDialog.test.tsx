@@ -27,7 +27,13 @@ async function openDialog(createTask: CreateTask, overrides: Partial<Api> = {}) 
   renderWithApi(
     <>
       <TreeReader />
-      <NewTaskDialog open onOpenChange={() => {}} workspace="home-lab" onCreated={onCreated} />
+      <NewTaskDialog
+        open
+        onOpenChange={() => {}}
+        workspace="home-lab"
+        workspaceTitle="home-lab"
+        onCreated={onCreated}
+      />
     </>,
     { api: fakeApi({ createTask, tree, ...overrides }) },
   );

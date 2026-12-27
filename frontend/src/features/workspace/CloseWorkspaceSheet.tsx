@@ -91,7 +91,7 @@ function CloseWorkspaceContent({
   };
 
   return (
-    <Sheet open onOpenChange={onSheetOpenChange} title={`${workspace.name} を削除しますか?`}>
+    <Sheet open onOpenChange={onSheetOpenChange} title={`${workspace.title} を削除しますか?`}>
       <div className="flex flex-col gap-3">
         <p className="m-0 text-ink-sub">
           削除すると、すべてのエージェントを停止し、worktree
