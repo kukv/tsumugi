@@ -355,6 +355,86 @@ describe("TestResumption", () => {
   });
 });
 
+// claude が応答に付ける「読んだ発言の ID」(replyTo)は、並びだけの判定に足す証拠
+describe("TestReadByReply", () => {
+  const re = (e: timeline.Event, ...replyTo: string[]) => new timeline.Event({ ...e, replyTo });
+  // 道具を並列に呼んでいる間に U2 を送り、前からの応答の続き(T2)のあとで止まった
+  const parallel = [U("U1"), S("S1"), T("T1", "a"), U("U2"), R("R1"), T("T2", "a")];
+  // 応答の ID が無い古い会話で、作業の途中に U2 を送った
+  const legacy = [U("U1"), S("S1"), T("T1", ""), U("U2"), R("R1"), A("A1", ""), E];
+  const answered = (id: string, first: timeline.Event) => [U(id), S("S1"), re(first, id), E];
+  const lead = ev({ kind: timeline.kindMessage, role: timeline.roleUser, from: "lead", text: "L3", messageID: "L3" });
+  const tests: { name: string; evs: timeline.Event[]; want: string[] }[] = [
+    {
+      name: "続きのあとで中断した",
+      evs: [...parallel, E, ...answered("U3", A("A3")), U("U4"), W("U4", "A3")],
+      want: [],
+    },
+    { name: "続きのあとで落ちた", evs: [...parallel, ...answered("U3", A("A3")), U("U4"), W("U4", "A3")], want: [] },
+    { name: "古い会話", evs: [...legacy, ...answered("U3", A("A3")), U("U4"), W("U4", "A3")], want: [] },
+    {
+      name: "道具の呼び出しから始まるターン",
+      evs: [...parallel, E, ...answered("U3", T("T3")), U("U4"), W("U4", "T3")],
+      want: [],
+    },
+    {
+      name: "ターンが続いても、遅れが持ち越されない",
+      evs: [...legacy, ...answered("U3", A("A3")), ...answered("U4", A("A4")), U("U5"), W("U5", "A4")],
+      want: [],
+    },
+    {
+      name: "ほかの相手の発言",
+      evs: [...parallel, E, lead, S("S1"), re(A("A3"), "L3"), E, U("U4"), W("U4", "A3")],
+      want: [],
+    },
+    {
+      name: "ID に無い発言は、今までどおり送り直す",
+      evs: [...parallel, E, U("U3"), S("S1"), re(A("A3"), "U2"), E, U("U4"), W("U4", "A3")],
+      want: ["U3"],
+    },
+    {
+      name: "ID の無い発言は、ID の無い一覧とも合わせない",
+      evs: [...parallel, E, old("U3"), S("S1"), re(A("A3"), ""), E, U("U4"), W("U4", "A3")],
+      want: ["U3"],
+    },
+    {
+      name: "戻り先より後の応答が読んだ発言は、読まれていないに戻す",
+      evs: [...parallel, E, U("U3"), U("U4"), S("S1"), re(A("A3"), "U3", "U4"), E, W("U4", "T2")],
+      want: ["U2", "U3"],
+    },
+    {
+      name: "読まれていないに戻したあと、送り直して読まれた",
+      evs: [
+        ...parallel,
+        E,
+        U("U3"),
+        U("U4"),
+        S("S1"),
+        re(A("A3"), "U3", "U4"),
+        E,
+        W("U4", "T2"),
+        U("U5"),
+        S("S1"),
+        re(A("A5"), "U2", "U3", "U5"),
+        E,
+        U("U6"),
+        W("U6", "A5"),
+      ],
+      want: [],
+    },
+    {
+      name: "サブエージェントの応答は証拠にしない",
+      evs: [...parallel, E, U("U3"), S("S1"), re(T(""), "U3"), A("A3"), E, U("U4"), W("U4", "A3")],
+      want: ["U3"],
+    },
+  ];
+  for (const tt of tests) {
+    test(tt.name, () => {
+      expect(mustResume(tt.evs).resend).toEqual(tt.want);
+    });
+  }
+});
+
 describe("TestReceived", () => {
   test("ほかの相手から届いた文と、利用者の発言の写しだけ", () => {
     const evs = [
@@ -385,7 +465,7 @@ describe("TestNoticeReply", () => {
       name: "知らせのターンの道具、許可確認、エラー",
       evs: [
         reply("見ます", "n1"),
-        T("T2"),
+        new timeline.Event({ ...T("T2"), replyTo: ["n1"] }),
         ev({ kind: timeline.kindPermission, requestID: "r1", toolName: "Bash", input: {} }),
         R("T2"),
         reply("見ました"),

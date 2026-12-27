@@ -207,6 +207,25 @@ describe("TestSendUserMessageID", () => {
   });
 });
 
+describe("TestReplyToRecordID", () => {
+  test("新しい ID で送り直した発言への応答にも、記録での発言の ID を残す", async () => {
+    const { p, f } = await startFake({ turns: [[]] });
+    await p.sendUser("a", [], "", "U1");
+    const sent = await f.last().waitLine((l) => l["type"] === "user");
+    expect(sent["uuid"]).not.toBe("U1");
+    f.last().write({
+      type: "assistant",
+      uuid: "A1",
+      message: { content: [{ type: "text", text: "はい" }] },
+      parent_tool_use_id: null,
+      user_message_uuids: [sent["uuid"]],
+    });
+    const evs = await until(p.events()[Symbol.asyncIterator](), (ev) => timeline.isMessage(ev.kind));
+    expect(evs.at(-1)?.replyTo).toEqual(["U1"]);
+    await p.stop(5000);
+  });
+});
+
 describe("TestProcessWithFakeCLI", () => {
   test("ProcessWithFakeCLI", async () => {
     const turn = [

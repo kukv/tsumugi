@@ -223,6 +223,7 @@ export class Process implements SessionProcess {
   private sendOK = 0; // sendErr があるとき、まだ通す回数
   private readonly sentTexts: string[] = [];
   private readonly sentIDs: string[] = [];
+  private readonly sentRecordIDList: string[] = [];
   private readonly sentImageList: attachment.Attachment[][] = [];
   private interruptCount = 0;
   private readonly responseList: Response[] = [];
@@ -397,13 +398,19 @@ export class Process implements SessionProcess {
     this.sendErr = err;
   }
 
-  async sendUser(text: string, images: readonly attachment.Attachment[], messageID: string): Promise<void> {
+  async sendUser(
+    text: string,
+    images: readonly attachment.Attachment[],
+    messageID: string,
+    recordID = "",
+  ): Promise<void> {
     if (this.sendErr !== undefined) {
       if (this.sendOK === 0) throw this.sendErr;
       this.sendOK--;
     }
     this.sentTexts.push(text);
     this.sentIDs.push(messageID);
+    this.sentRecordIDList.push(recordID);
     this.sentImageList.push([...images]);
     this.watch.notify();
   }
@@ -452,6 +459,11 @@ export class Process implements SessionProcess {
   // sentMessageIDs は sendUser に渡された発言の ID を順に返す。
   sentMessageIDs(): string[] {
     return [...this.sentIDs];
+  }
+
+  // sentRecordIDs は sendUser に渡された、記録での発言の ID を順に返す。
+  sentRecordIDs(): string[] {
+    return [...this.sentRecordIDList];
   }
 
   // sent は sendUser に渡された本文を順に返す。

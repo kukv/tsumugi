@@ -201,7 +201,7 @@ export class Event {
   readonly requestID: string; // permission_request、permission_resolved
   readonly outcome: Outcome | ""; // permission_resolved
   readonly answers: ReadonlyMap<string, string>; // permission_resolved で質問に答えたとき。質問の文 → 答え
-  // 利用者の発言ではアプリが付けた ID、エージェントの応答・tool_use・tool_result では SDK の uuid、rewrite では書き直した発言の ID、
+  // 利用者の発言と、ほかの相手から届いた文ではアプリが付けた ID、エージェントの応答・tool_use・tool_result では SDK の uuid、rewrite では書き直した発言の ID、
   // notice_sent と、アプリからの会話に出ない知らせでは、知らせの ID。
   // 無ければ空(サブエージェントのものと、ID を残す前の記録)
   readonly messageID: string;
@@ -209,7 +209,8 @@ export class Event {
   // 無ければ空(サブエージェントのものと、ID を残す前の記録)
   readonly responseID: string;
   readonly resumeAt: string; // rewrite の戻り先(エージェントの記録の messageID)。空なら新しいセッション
-  // エージェントの応答で、そのターンがそこまでに読んだと分かっている発言の ID の全部。分からなければ空
+  // エージェントの応答と tool_use で、そのターンがそこまでに読んだと分かっている発言の ID の全部。分からなければ空。
+  // 記録にある発言なら、その messageID(送り直しで claude に別の ID を渡していても)
   readonly replyTo: readonly string[];
   readonly attachments: readonly attachment.Attachment[]; // message の user。利用者が付けたもの
 

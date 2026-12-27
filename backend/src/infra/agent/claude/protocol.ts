@@ -78,8 +78,14 @@ export function eventsOf(msg: SDKMessage): timeline.Event[] {
 // ReplyTracker は eventsOf に、応答がどの発言まで読んだものかを足す。1 つのプロセスのメッセージを順に渡す。
 // claude は、ターンの最初の応答(記録にならない thinking のこともある)に、そのターンが読んだ発言の uuid を付ける。
 // 同じターンでも道具の結果のあとは、溜まっていた発言を読み足していることがあり、それは応答からは分からないので、付けない。
+// recordIDs は claude に渡した ID → 記録での発言の ID。送り直した発言は 2 つが違うので、記録の ID に直す。無ければそのまま残す。
 export class ReplyTracker {
   private readTo: readonly string[] = [];
+  private readonly recordIDs: ReadonlyMap<string, string>;
+
+  constructor(recordIDs: ReadonlyMap<string, string> = new Map()) {
+    this.recordIDs = recordIDs;
+  }
 
   eventsOf(msg: SDKMessage): timeline.Event[] {
     const evs = eventsOf(msg);
@@ -96,7 +102,8 @@ export class ReplyTracker {
     else if (one !== "") this.readTo = [one];
     // API のエラーは応答の形で届くが、答えではない
     if (str(m["error"]) !== "" || this.readTo.length === 0) return evs;
-    return evs.map((ev) => (timeline.isMessage(ev.kind) ? new timeline.Event({ ...ev, replyTo: this.readTo }) : ev));
+    const replyTo = this.readTo.map((id) => this.recordIDs.get(id) ?? id);
+    return evs.map((ev) => new timeline.Event({ ...ev, replyTo }));
   }
 }
 

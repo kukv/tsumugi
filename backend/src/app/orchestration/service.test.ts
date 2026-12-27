@@ -5,6 +5,7 @@ import * as branch from "../../domain/branch/branch";
 import { ConflictError, NotFoundError, ValidationError } from "../../domain/errors";
 import * as fspath from "../../domain/fspath/fspath";
 import * as model from "../../domain/model/model";
+import * as timeline from "../../domain/timeline/timeline";
 import * as fspathtest from "../../fspathtest/fspathtest";
 import { Recorder } from "../apptest/recorder";
 import * as attachmenttest from "../attachment/attachmenttest/fake";
@@ -656,7 +657,7 @@ describe("wsTools から Manager へ", () => {
         tools: [],
       }),
       now: () => now,
-      newMessageID: () => crypto.randomUUID(),
+      newMessageID: () => "m1",
       probe: {
         cwd: fspath.zeroAbs,
         systemPrompt: "",
@@ -702,7 +703,9 @@ describe("wsTools から Manager へ", () => {
     expect(res).toEqual({ text: "aurora に送りました", isError: false });
     expect(env.cli.starts().length).toBe(1);
     expect(env.cli.last().sent()).toEqual(["［lead より］直して"]);
-    expect(await env.tl.list(br.id)).toEqual([message("lead", "", "直して")]);
+    expect(await env.tl.list(br.id)).toEqual([
+      new timeline.Event({ ...message("lead", "", "直して"), messageID: "m1" }),
+    ]);
     expect(await env.box.list(br.id)).toEqual([]);
   });
 
@@ -720,7 +723,9 @@ describe("wsTools から Manager へ", () => {
       expect(res.text).toBe(
         "受け付けました。相手を起動できなかったので溜めてあり、次に起動したときに届きます。送り直さないでください。",
       );
-      expect(await env.box.list(br.id)).toEqual([message("lead", "", "直して")]);
+      expect(await env.box.list(br.id)).toEqual([
+        new timeline.Event({ ...message("lead", "", "直して"), messageID: "m1" }),
+      ]);
       // 起動を試みてから溜めたことを、決まった文とキーで残す
       expect(start).toHaveBeenCalledTimes(1);
       expect(warn).toHaveBeenCalledTimes(1);

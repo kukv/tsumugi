@@ -267,6 +267,8 @@ describe("TestRewriteResends", () => {
     expect(e.cli.last().sent()).toEqual(["二", "三の直し"]);
     // 同じ ID の発言は claude が読み飛ばすことがあるので、送り直しには付けない
     expect(e.cli.last().sentMessageIDs()).toEqual(["", "m4"]);
+    // どの発言の送り直しかは分かるようにする
+    expect(e.cli.last().sentRecordIDs()).toEqual(["m2", "m4"]);
     expect(await texts(e)).toEqual(["一", "A1", "二", "三の直し"]);
   });
 
@@ -352,6 +354,26 @@ describe("TestRewriteResends", () => {
       expect(fresh).toBe("二の直し");
       expect(await texts(e)).toEqual(["一", "A1", "二の直し", timeline.sessionRestarted]);
     }
+  });
+});
+
+describe("TestReceivedMessageID", () => {
+  test("ほかの相手から届いた文と写しに ID を付けて記録し、アプリからの文には付けない", async () => {
+    const e = newEnv("");
+    const copy = new timeline.Event({
+      kind: timeline.kindMessage,
+      at: now,
+      role: timeline.roleUser,
+      to: "web",
+      text: "写し",
+    });
+    for (const ev of [fromEvent("lead", "指示"), copy, fromEvent(timeline.fromApp, "知らせ")]) await deliver(e, ev);
+    expect((await events(e)).map((ev) => [ev.text, ev.messageID])).toEqual([
+      ["指示", "m1"],
+      ["写し", "m2"],
+      ["知らせ", ""],
+    ]);
+    expect(e.cli.last().sentRecordIDs()).toEqual(["m1", "m2", ""]);
   });
 });
 

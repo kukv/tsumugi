@@ -292,7 +292,7 @@ function assemble(
     const relayed = lead && event.isMessage(ev.kind) && event.isUser(ev.role);
     if (event.isNoticeSent(ev.kind)) {
       notices.add(ev.messageID);
-    } else if (ev.replyTo.length > 0 && ev.replyTo.every((id) => notices.has(id))) {
+    } else if (event.isMessage(ev.kind) && ev.replyTo.length > 0 && ev.replyTo.every((id) => notices.has(id))) {
       // 書き直しの知らせか、始め直しの要約だけに答えた文。知らせは画面に出ないので、何への返事か分からない
     } else if (event.isToolUse(ev.kind) && lead) {
       const { peer, text } = relayInput(ev);
