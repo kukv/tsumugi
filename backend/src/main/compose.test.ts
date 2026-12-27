@@ -158,7 +158,7 @@ describe("compose", () => {
   test("起動時の警告が warnings に出る", async () => {
     const { c } = await build({
       startLog: () => {
-        throw new Error("ログのディレクトリを作成できません: 権限がありません");
+        throw new Error("ログのディレクトリを作れません: 権限がありません");
       },
       checkVersion: async () => {
         throw new Error('claude --version: exec: "claude": executable file not found in $PATH');
@@ -167,7 +167,7 @@ describe("compose", () => {
     expect(await c.handlers.warnings(undefined)).toEqual({
       ok: true,
       value: [
-        "ログをファイルに残せません: ログのディレクトリを作成できません: 権限がありません",
+        "ログをファイルに残せません: ログのディレクトリを作れません: 権限がありません",
         'Claude Code（claude）を実行できません。インストールと PATH を確認してください: claude --version: exec: "claude": executable file not found in $PATH',
       ],
     });

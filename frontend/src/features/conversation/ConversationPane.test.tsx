@@ -213,7 +213,7 @@ test("ws_msg で送れなかった文は、吹き出しの下に送れなかっ�
   ).toBeTruthy();
   // 送れた報告には出さない
   const [sent] = screen.getAllByRole("article", { name: "aurora → リード" });
-  expect(within(sent).queryByText(/送れませんでした/)).toBeNull();
+  expect(within(sent).queryByText(/送信できませんでした/)).toBeNull();
 });
 
 test("リードの会話は、あなたとリードの発言だけが吹き出しで、エージェントとのやり取りは作業の行", async () => {

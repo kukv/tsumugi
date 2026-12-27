@@ -99,7 +99,7 @@ describe("requireMinVersion", () => {
     expect(msg).toStartWith(
       `いまの状態ではできません: Claude Code（claude）を実行できません。インストールと PATH を確認してください: ${bin} --version: `,
     );
-    expect(msg).not.toContain("版が古い");
+    expect(msg).not.toContain("バージョンが古い");
   });
 
   test.skipIf(onWindows)("0 でない終了コードのときも、実行できない旨を言う", async () => {
@@ -112,7 +112,7 @@ describe("requireMinVersion", () => {
     expect(msg).toStartWith(
       `いまの状態ではできません: Claude Code（claude）を実行できません。インストールと PATH を確認してください: ${p} --version: `,
     );
-    expect(msg).not.toContain("版が古い");
+    expect(msg).not.toContain("バージョンが古い");
   });
 
   for (const v of ["2.1.327 (Claude Code)", "2.1.358 (Claude Code)", "2.10.0 (Claude Code)", "3.0.0"]) {
