@@ -1,6 +1,7 @@
 import type { Options } from "@anthropic-ai/claude-agent-sdk";
 // claude を Agent SDK で起動する Adapter。
 import { realpathSync, statSync } from "node:fs";
+import { homedir } from "node:os";
 import path from "node:path";
 import type { Adapter, Process, StartOptions } from "../../../app/session/cli";
 import type * as command from "../../../domain/command/command";
@@ -8,10 +9,11 @@ import { ConflictError } from "../../../domain/errors";
 import type { Maybe } from "../../../domain/maybe";
 import { equalFold } from "../../../domain/strings";
 import type * as usage from "../../../domain/usage/usage";
-import { lookPath, mergeEnv, message, spawnGroup, withTimeout } from "../../proc/proc";
+import { exitStatus, lookPath, mergeEnv, message, run, spawnGroup, withTimeout } from "../../proc/proc";
 import { guardHooks } from "./hook";
 import { envOf, pluginsOf, sdkOptions } from "./options";
 import { ClaudeProcess, type Spawner } from "./process";
+import { identityAgents, type SandboxEnv } from "./sandbox";
 import { mcpServer, serverName, wsToolsPattern } from "./tools";
 import { requireMinVersion } from "./version";
 
@@ -21,6 +23,9 @@ const gitBashEnv = "CLAUDE_CODE_GIT_BASH_PATH";
 const powerShellTool = "PowerShell";
 // エージェントとリードに使わせない道具。worktree を作ったり移ったりすると、ガードの範囲の外で動いてしまう。
 const worktreeTools = ["EnterWorktree", "ExitWorktree"];
+
+// ssh -G で SSH のエージェントのソケットを調べるときの上限。
+const sshTimeout = 5000;
 
 // 一覧と使用率を取るためだけに起動した claude の返事を待つ上限。
 const probeTimeout = 30_000;
@@ -40,14 +45,18 @@ const defaultGitBash = [
 const defaultSpawn: Spawner = (o) => spawnGroup(o.command, o.args, { cwd: o.cwd, env: o.env, signal: o.signal });
 
 // ClaudeAdapter は claude を Agent SDK で動かす。bin は claude の実行ファイル(名前なら PATH から探す)。
-// spawn はテストで偽のプロセスに差し替える。
+// spawn はテストで偽のプロセスに差し替える。ssh はサンドボックスで許すソケットを調べる ssh の実行ファイル。
 export class ClaudeAdapter implements Adapter {
   readonly #bin: string;
   readonly #spawn: Spawner;
+  readonly #ssh: string;
+  // SSH のエージェントのソケット。サンドボックスを掛ける最初の start で 1 度だけ調べて覚える。
+  #sockets: Promise<string[]> | undefined;
 
-  constructor(bin = "claude", spawn: Spawner = defaultSpawn) {
+  constructor(bin = "claude", spawn: Spawner = defaultSpawn, ssh = "ssh") {
     this.#bin = bin;
     this.#spawn = spawn;
+    this.#ssh = ssh;
   }
 
   // prepare は OS ごとの指定を足す。ガードの範囲が有る(エージェントかリード)なら worktree を動かす道具を禁じ、
@@ -63,16 +72,25 @@ export class ClaudeAdapter implements Adapter {
 
   // start は prepare を通らずに呼ばれても、ガードの範囲が有れば worktree を動かす道具を禁じる。
   // 道具を渡されたら、その道具の全部(mcp__tsumugi__*)を許可リストに足す。
+  // サンドボックスの範囲が有れば、許す SSH のソケットを(最初の 1 度だけ調べて)渡す。キャッシュの置き場は claude に渡す環境変数で決める。
   async start(opts: StartOptions, signal?: AbortSignal): Promise<Process> {
     if (signal?.aborted) throw signal.reason;
     const exe = this.#executable();
     let o = opts.guard.ok ? { ...opts, disallowedTools: addMissing(opts.disallowedTools, worktreeTools) } : opts;
     if (o.tools.length > 0) o = { ...o, allowedTools: addMissing(o.allowedTools, [wsToolsPattern]) };
+    let sockets: string[] = [];
+    if (o.sandbox.ok) {
+      this.#sockets ??= agentSockets(this.#ssh);
+      sockets = await this.#sockets;
+      if (signal?.aborted) throw signal.reason;
+    }
+    const sandboxEnv: SandboxEnv = { home: homedir(), env: mergeEnv(envOf(o.env)), sockets };
     return new ClaudeProcess(
       (parts) =>
         sdkOptions(o, {
           ...parts,
           pathToClaudeCodeExecutable: exe,
+          sandboxEnv,
           // ガードは範囲が有れば(エージェントにもリードにも)必ず付ける
           hooks: guardHooks(o.guard),
           ...(o.tools.length > 0 ? { mcpServers: { [serverName]: mcpServer(o.tools) } } : {}),
@@ -166,6 +184,24 @@ export class ClaudeAdapter implements Adapter {
   }
 }
 
+// agentSockets はサンドボックスで許す SSH のエージェントのソケット。環境変数 SSH_AUTH_SOCK のものと、
+// `ssh -G github.com` の identityagent(~/.ssh/config の IdentityAgent で指したもの)を、重ねずに並べる。
+// ssh が無い・0 でない終了コード・上限(5 秒)を過ぎたときは、投げずに SSH_AUTH_SOCK のものだけにする(理由はログに残す)。
+async function agentSockets(ssh: string): Promise<string[]> {
+  const auth = process.env["SSH_AUTH_SOCK"] ?? "";
+  const out = auth === "" ? [] : [auth];
+  try {
+    const res = await run(ssh, ["-G", "github.com"], { signal: withTimeout(undefined, sshTimeout) });
+    if (res.code !== 0) throw new Error(`${ssh} -G github.com: ${exitStatus(res.code)}`);
+    for (const p of identityAgents(res.stdout, homedir())) if (!out.includes(p)) out.push(p);
+  } catch (e) {
+    console.warn("SSH のエージェントのソケットを調べられませんでした。SSH_AUTH_SOCK のものだけを許します", {
+      err: message(e),
+    });
+  }
+  return out;
+}
+
 // untilAborted は got を待つ。先に deadline が切れたら ok を false にして返す。
 function untilAborted<T>(got: Promise<Maybe<T>>, deadline: AbortSignal): Promise<Maybe<T>> {
   // もう切れていれば abort は届かないので、すぐ返す
@@ -193,7 +229,7 @@ export function probeOptions(
     cwd: opts.cwd.toString(),
     plugins: pluginsOf(opts),
     settings: { disableAllHooks: true },
-    // コマンドラインで渡す(stdin で渡すには 2.1.327 以降が要る。最低の版は 2.1.295)
+    // コマンドラインで渡す(一覧を取るときは版を確かめないので、stdin で渡すのに要る 2.1.327 より古い claude でも動くように)
     settingsDelivery: "argv",
     strictMcpConfig: true,
     persistSession: false,
@@ -210,9 +246,11 @@ function platformOptions(opts: StartOptions): StartOptions {
 }
 
 // windowsOptions は Windows の claude に、見つけた Git Bash を使わせ、PowerShell の道具を止める指定を足す。元の指定は変えない。
+// サンドボックスは渡さない(Claude Code のサンドボックスは Windows では使えない)。
 export function windowsOptions(opts: StartOptions, bash: string): StartOptions {
   return {
     ...opts,
+    sandbox: { ok: false },
     env: [...opts.env, `${gitBashEnv}=${bash}`, "CLAUDE_CODE_USE_POWERSHELL_TOOL=0"],
     disallowedTools: addMissing(opts.disallowedTools, [powerShellTool]),
   };

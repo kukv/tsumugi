@@ -8,10 +8,10 @@ import { exitStatus, message, run, withTimeout } from "../../proc/proc";
 export const testedVersion = "2.1.358";
 
 // エージェントを起動できる最も古い Claude Code の版。
-// ガードのフックは onFailure: "block" で付ける(hook.ts)。これに応じない古い claude では、フックが落ちたときにガードが働かないか、
-// SDK が起動の時点で断るので、先に分かる理由で断る。2.1.295 は前の版で onFailure に対応した版として決めた最低の版で、
-// SDK のフック(コールバック)で応じる版は確かめ直していない。
-export const minVersion = "2.1.295";
+// 設定(サンドボックスを含む)を stdin の initialize で渡す(settingsDelivery: "initialize")のに 2.1.327 以降が要る。
+// 古い claude は知らない引数として起動の時点で終わるので、先に分かる理由で断る。
+// ガードのフックの onFailure: "block"(hook.ts)は、前の版で 2.1.295 以降に応じると決めたので、この版でも足りる。
+export const minVersion = "2.1.327";
 
 // requireMinVersion で claude --version が答えるのを待つ上限(10 秒)。
 const versionTimeout = 10_000;

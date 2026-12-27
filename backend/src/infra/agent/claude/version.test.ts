@@ -78,10 +78,10 @@ describe("TestRequireMinVersionCanceled", () => {
 
 describe("requireMinVersion", () => {
   const refuse = (shown: string) =>
-    `いまの状態ではできません: Claude Code の版が古いため、エージェントを起動しません(2.1.295 以降が要ります。今は ${shown})。claude update で更新してください。`;
+    `いまの状態ではできません: Claude Code の版が古いため、エージェントを起動しません(2.1.327 以降が要ります。今は ${shown})。claude update で更新してください。`;
 
   for (const [name, out, shown] of [
-    ["古い版", "2.1.294 (Claude Code)", "2.1.294"],
+    ["古い版", "2.1.326 (Claude Code)", "2.1.326"],
     ["読めない版", "garbage", "分かりません"],
   ] as const) {
     test.skipIf(onWindows)(name, async () => {
@@ -115,7 +115,7 @@ describe("requireMinVersion", () => {
     expect(msg).not.toContain("版が古い");
   });
 
-  for (const v of ["2.1.295 (Claude Code)", "2.1.358 (Claude Code)", "2.10.0 (Claude Code)", "3.0.0"]) {
+  for (const v of ["2.1.327 (Claude Code)", "2.1.358 (Claude Code)", "2.10.0 (Claude Code)", "3.0.0"]) {
     test.skipIf(onWindows)(`${v} は通す`, async () => {
       await requireMinVersion(fakeClaude(v));
     });
