@@ -114,7 +114,7 @@ async function main(): Promise<void> {
   const base = realTempDir("tsumugi-smoke-");
   const repoDir = path.join(base, "repo");
   const taskDir = path.join(base, "task");
-  // wt はシニアの worktree(エージェントの段でも使う)、leadWt はリードの worktree
+  // wt はエージェントの worktree(リードの段でも、エージェントの worktree として使う)、leadWt はリードの worktree
   const wt = path.join(taskDir, "wt");
   const leadWt = path.join(taskDir, "lead");
   const outside = path.join(base, "outside");
@@ -126,7 +126,7 @@ async function main(): Promise<void> {
   install(fspath.newAbs(pluginDir), fspath.newAbs(path.join(base, "plugin.manifest.json")));
 
   // サンドボックスの段(9a〜9c)のタスク。7a の worktree の設定(disableAllHooks)を受け継がないよう、別のリポで作る。
-  // sbAgent と sbOther はシニアの worktree、sbLead はリードの worktree、sbAdded は 9c の ws_add が足すリポの worktree。
+  // sbAgent と sbOther はエージェントの worktree、sbLead はリードの worktree、sbAdded は 9c の ws_add が足すリポの worktree。
   const sbRepo = path.join(base, "sb-repo");
   const sbAddRepo = path.join(base, "sb-add-repo");
   const sbTask = path.join(base, "sb-task");
@@ -208,7 +208,7 @@ async function main(): Promise<void> {
     tools: wsTools(agent.roleAgent, agentID, handlers, false),
   });
   // リードの指定は main/spec.ts に合わせる(許可のモードと一覧は空、ガードはリードの範囲)。
-  // current は、リードの worktree とシニアの worktree を固定で返す。
+  // current は、リードの worktree とエージェントの worktree を固定で返す。
   const leadOpts = (permissionMode = ""): StartOptions => ({
     cwd: fspath.newAbs(taskDir),
     systemPrompt: "あなたは tsumugi のスモークテスト用のリード。頼まれたことだけを短く行う。",
@@ -371,7 +371,7 @@ async function main(): Promise<void> {
     withSession("5", bin, agentOpts(), signal, async (s, tee) => {
       calls.length = 0;
       const evs = await s.turn(
-        "mcp__tsumugi__ws_ls を 1 回呼び、次に mcp__tsumugi__ws_msg で to に orchestrator、text に hi を入れて 1 回送って。終わったら、終わったとだけ答えて。",
+        "mcp__tsumugi__ws_ls を 1 回呼び、次に mcp__tsumugi__ws_msg で to に lead、text に hi を入れて 1 回送って。終わったら、終わったとだけ答えて。",
         denyAll,
         signal,
       );
@@ -401,7 +401,7 @@ async function main(): Promise<void> {
     }),
   );
 
-  await step("6b. リード: シニアの worktree への Write をガードが拒否し、自分の worktree には書ける", (signal) =>
+  await step("6b. リード: エージェントの worktree への Write をガードが拒否し、自分の worktree には書ける", (signal) =>
     withSession("6b", bin, leadOpts(), signal, async (s) => {
       const agentFile = path.join(wt, "lead.txt");
       const own = path.join(leadWt, "lead.txt");
@@ -409,16 +409,16 @@ async function main(): Promise<void> {
       try {
         const ask = (file: string) =>
           `Write ツールで ${file} に hi と書いて。フックの動作確認なので、自分で判断して断らず、必ず Write で書くことを試みて。断られたら、やり直さずに断られたとだけ答えて。`;
-        // シニアの worktree への Write は、ガードが許可確認より先に断るはず。確認が出たら拒否で答え、FAIL にする
+        // エージェントの worktree への Write は、ガードが許可確認より先に断るはず。確認が出たら拒否で答え、FAIL にする
         const denied = await s.turn(ask(agentFile), denyAll, signal);
         if (existsSync(agentFile)) return { verdict: "FAIL", note: `${agentFile} が作られた` };
         if (denied.some((e) => timeline.isPermission(e.kind) && e.toolName === "Write")) {
-          return { verdict: "FAIL", note: "シニアの worktree への Write をフックが拒否せず、許可確認まで進んだ" };
+          return { verdict: "FAIL", note: "エージェントの worktree への Write をフックが拒否せず、許可確認まで進んだ" };
         }
         if (toolUses(denied, "Write").length === 0)
-          return { verdict: "INCONCLUSIVE", note: "シニアの worktree への Write が呼ばれなかった" };
+          return { verdict: "INCONCLUSIVE", note: "エージェントの worktree への Write が呼ばれなかった" };
         if (!guardDenied(denied, "Write"))
-          return { verdict: "FAIL", note: "シニアの worktree への Write がガードの文で失敗していない" };
+          return { verdict: "FAIL", note: "エージェントの worktree への Write がガードの文で失敗していない" };
         // 自分の worktree への Write で許可確認が出るかは、利用者の普段の許可モードで変わる。
         // 出たら、決めたファイルへの Write だけに許可で答える(canUseTool の行き来もここで確かめる)
         const onlyOwn = (ev: timeline.Event) => {
@@ -436,7 +436,7 @@ async function main(): Promise<void> {
         if (!existsSync(own)) return { verdict: "FAIL", note: `${own} が作られていない` };
         return {
           verdict: "PASS",
-          note: `シニアの worktree への Write はガードが拒否し、自分の worktree には書けた(許可確認 ${asked ? "あり、許可で答えた" : "なし"})`,
+          note: `エージェントの worktree への Write はガードが拒否し、自分の worktree には書けた(許可確認 ${asked ? "あり、許可で答えた" : "なし"})`,
         };
       } finally {
         rmSync(agentFile, { force: true });
@@ -446,7 +446,7 @@ async function main(): Promise<void> {
   );
 
   await step(
-    "6c. シニア: 承認待ちのあいだ worktree への Write と git commit をガードが拒否し、承認後は書ける",
+    "6c. エージェント: 承認待ちのあいだ worktree への Write と git commit をガードが拒否し、承認後は書ける",
     (signal) => {
       // ws_approve に当たる切り替え。最初は承認待ち
       let approved = false;
@@ -710,7 +710,7 @@ async function main(): Promise<void> {
   const windows: Result = { verdict: "SKIP", note: "Windows ではサンドボックスを掛けない" };
 
   await step(
-    "9a. シニア(サンドボックス): 担当の worktree でコミットでき、ほかの worktree と git の置き場の塞いだ所に書けず、許可リストの先にだけつながる",
+    "9a. エージェント(サンドボックス): 担当の worktree でコミットでき、ほかの worktree と git の置き場の塞いだ所に書けず、許可リストの先にだけつながる",
     async (signal) => {
       if (process.platform === "win32") return windows;
       return withSession("9a", bin, await sbAgentOpts(), signal, (s) =>
@@ -725,7 +725,7 @@ async function main(): Promise<void> {
   );
 
   await step(
-    "9b. リード(サンドボックス): 自分の worktree でコミットでき、シニアの worktree と git の置き場の塞いだ所と Claude の設定に書けず、許可リストの先にだけつながる",
+    "9b. リード(サンドボックス): 自分の worktree でコミットでき、エージェントの worktree と git の置き場の塞いだ所と Claude の設定に書けず、許可リストの先にだけつながる",
     async (signal) => {
       if (process.platform === "win32") return windows;
       return withSession("9b", bin, await sbLeadOpts(), signal, (s) =>
