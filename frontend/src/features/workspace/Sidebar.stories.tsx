@@ -15,6 +15,7 @@ const meta: Meta<typeof Sidebar> = {
     switcher: <p className="m-0 flex h-10 items-center px-2 text-sm font-semibold">home-lab</p>,
     selectedTaskId: sampleTeamTask.id,
     selectedAgentId: sampleLead.id,
+    doneTaskIds: [],
     onSelect: () => {},
     onSettings: () => {},
     onRename: () => {},
@@ -45,12 +46,15 @@ export const 通常: Story = {};
 
 export const エージェントを選んでいる: Story = { args: { selectedAgentId: sampleTeamAgent.id } };
 
-const statuses = ["starting", "working", "waiting", "idle", "stopped"];
+const statuses = ["starting", "working", "waiting", "done", "idle", "stopped"];
+// 完了は画面が付ける。エージェントの状態としては待機中
+const agentStatusOf = (status: string) => (status === "done" ? "idle" : status);
 
 // 状態ごとの印と文言。上はソロ、下はリードのいるタスク
 export const 状態の一覧: Story = {
   args: {
     ...nothingSelected,
+    doneTaskIds: ["solo-done", "team-done"],
     workspace: {
       ...sampleTree[0],
       tasks: [
@@ -58,13 +62,13 @@ export const 状態の一覧: Story = {
           ...sampleTask,
           id: `solo-${status}`,
           title: `solo-${status}`,
-          agents: [{ ...sampleTask.agents[0], status }],
+          agents: [{ ...sampleTask.agents[0], status: agentStatusOf(status) }],
         })),
         ...statuses.map((status) => ({
           ...sampleTeamTask,
           id: `team-${status}`,
           title: `team-${status}-とても長い名前は途中で切る`,
-          agents: [{ ...sampleLead, status }],
+          agents: [{ ...sampleLead, status: agentStatusOf(status) }],
         })),
       ],
     },
