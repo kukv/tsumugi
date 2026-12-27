@@ -191,6 +191,7 @@ export const sampleTree: WorkspaceView[] = [
     specReview: true,
     sandbox: true,
     tasks: [sampleTask, sampleTeamTask, renovateTask],
+    archivedTasks: [],
   },
   {
     name: "task-mgmt",
@@ -199,6 +200,7 @@ export const sampleTree: WorkspaceView[] = [
     specReview: true,
     sandbox: true,
     tasks: [loginTask],
+    archivedTasks: [],
   },
 ];
 
@@ -213,6 +215,7 @@ export const sampleManyWorkspaces: WorkspaceView[] = [
     specReview: true,
     sandbox: true,
     tasks: [],
+    archivedTasks: [],
   })),
 ];
 

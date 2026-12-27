@@ -113,6 +113,11 @@ export interface Api {
   renameTask(taskId: string, title: string): Promise<void>;
   checkClose(taskId: string): Promise<BlockerView[]>;
   closeTask(taskId: string): Promise<void>;
+  // 未コミット・未 push の変更とローカルブランチごとタスクを消す
+  discardTask(taskId: string): Promise<void>;
+  // エージェントを止め、何も消さずに archivedTasks へ移す
+  archiveTask(taskId: string): Promise<void>;
+  restoreTask(taskId: string): Promise<void>;
   // 画面に出している会話を伝える(無ければ "")。見ている会話の返事待ちは通知されない
   setViewing(agentId: string): Promise<void>;
   // removeDir のとき、中がリンクだけのディレクトリを消す。ほかのファイルがあれば残し、dirKept と dir で知らせる
@@ -169,7 +174,12 @@ export function task(t: rpc.TaskView): TaskView {
 }
 
 export function workspace(w: rpc.WorkspaceView): WorkspaceView {
-  return { ...w, repos: w.repos ?? [], tasks: (w.tasks ?? []).map(task) };
+  return {
+    ...w,
+    repos: w.repos ?? [],
+    tasks: (w.tasks ?? []).map(task),
+    archivedTasks: (w.archivedTasks ?? []).map(task),
+  };
 }
 
 function question(q: rpc.QuestionView): QuestionView {

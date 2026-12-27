@@ -13,7 +13,7 @@ type Props = {
   onOpenChange: (open: boolean) => void;
 };
 
-// タスクを閉じる。未コミット・未 push があれば一覧を出して止め、無ければ確かめてから閉じる
+// タスクを消す。未コミット・未 push があれば失うものの一覧を出し、破棄を選んだときだけ消す。無ければ確かめてから消す
 export function CloseTaskDialog({ task, onOpenChange }: Props) {
   return task ? <CloseTaskContent key={task.id} task={task} onOpenChange={onOpenChange} /> : null;
 }
@@ -29,13 +29,15 @@ function CloseTaskContent({ task, onOpenChange }: Props & { task: TaskView }) {
     staleTime: 0,
   });
   const close = useMutation({
-    mutationFn: () => api.closeTask(task.id),
+    mutationFn: (discard: boolean) => (discard ? api.discardTask(task.id) : api.closeTask(task.id)),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ["tree"] });
       onOpenChange(false);
     },
+    // 確認のあとに変更が増えて断られたときは、その一覧を出す
+    onError: () => check.refetch(),
   });
-  const closable = check.isSuccess && check.data.length === 0;
+  const dirty = check.isSuccess && check.data.length > 0;
 
   let body;
   if (check.isPending) {
@@ -52,12 +54,12 @@ function CloseTaskContent({ task, onOpenChange }: Props & { task: TaskView }) {
         retrying={check.isFetching}
       />
     );
-  } else if (check.data.length > 0) {
+  } else if (dirty) {
     body = <Blockers blockers={check.data} />;
   } else {
     body = (
       <p className="m-0">
-        {task.title} を終了します。エージェントを停止し、worktree とタスクのディレクトリを削除します。push
+        {task.title} を削除します。エージェントを停止し、worktree とタスクのディレクトリを削除します。push
         済みのブランチと PR は残ります。
       </p>
     );
@@ -66,15 +68,15 @@ function CloseTaskContent({ task, onOpenChange }: Props & { task: TaskView }) {
     <Dialog
       open
       onOpenChange={onOpenChange}
-      title="タスクを終了"
+      title="タスクを削除"
       footer={
         <>
           <Button variant="ghost" onClick={() => onOpenChange(false)}>
             キャンセル
           </Button>
-          {closable && (
-            <Button variant="danger" loading={close.isPending} onClick={() => close.mutate()}>
-              タスクを終了
+          {check.isSuccess && (
+            <Button variant="danger" loading={close.isPending} onClick={() => close.mutate(dirty)}>
+              {dirty ? "破棄して削除" : "タスクを削除"}
             </Button>
           )}
         </>
@@ -95,7 +97,10 @@ function CloseTaskContent({ task, onOpenChange }: Props & { task: TaskView }) {
 function Blockers({ blockers }: { blockers: BlockerView[] }) {
   return (
     <>
-      <p className="m-0">未コミットの変更か未 push のコミットがあるため、終了できません。</p>
+      <p className="m-0">
+        次の未コミットの変更と未 push のコミットを、ローカルブランチごと破棄します。元に戻せません。push
+        済みのブランチと PR は残ります。
+      </p>
       <ul className="m-0 flex list-none flex-col gap-3 p-0">
         {blockers.map((b) => (
           <li key={b.worktree}>

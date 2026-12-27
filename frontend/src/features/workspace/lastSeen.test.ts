@@ -83,6 +83,7 @@ describe("resolveSeen", () => {
       specReview: true,
       sandbox: true,
       tasks: [],
+      archivedTasks: [],
     };
     expect(resolveSeen([empty], nothing)).toEqual({ workspace: empty, task: null, agent: null });
     expect(resolveSeen([], nothing)).toEqual({ workspace: null, task: null, agent: null });
