@@ -58,12 +58,17 @@ export function WorkspaceMenu({
           <PopoverItem icon={FileText} onSelect={() => onOpenPolicy(current.name)}>
             方針を開く
           </PopoverItem>
-          <PopoverItem icon={ShieldCheck} onSelect={() => onToggleSpecReview(current.name, !current.specReview)}>
+          <PopoverItem
+            icon={ShieldCheck}
+            pressed={current.specReview}
+            onSelect={() => onToggleSpecReview(current.name, !current.specReview)}
+          >
             {current.specReview ? "spec の承認: オン" : "spec の承認: オフ"}
           </PopoverItem>
           <PopoverItem
             icon={noSandbox ? ShieldOff : Shield}
             disabled={noSandbox}
+            pressed={noSandbox ? undefined : current.sandbox}
             onSelect={() => onToggleSandbox(current.name, !current.sandbox)}
           >
             {noSandbox ? "サンドボックスなし" : current.sandbox ? "サンドボックス: オン" : "サンドボックス: オフ"}

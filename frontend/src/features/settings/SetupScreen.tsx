@@ -38,7 +38,7 @@ export function SetupScreen({ initial }: { initial: SettingsView }) {
             はじめに
           </h1>
           <p className="m-0 text-ink-sub">
-            リポジトリの置き場所と、タスクを作るワークスペースの置き場所を決めます。あとから設定で変更できます。
+            リポジトリの置き場所と、タスクを作成するワークスペースの置き場所を決めます。あとから設定で変更できます。
           </p>
         </div>
         <form

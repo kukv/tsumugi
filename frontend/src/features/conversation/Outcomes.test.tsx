@@ -297,7 +297,7 @@ test("『PR を作る』は 1 回だけ呼び、終わったら PR に替わる"
   expect(createButton("warden-tf")).toBeNull();
 });
 
-const requestMessage = "エージェントを起動できませんでした: claude が見つかりません\nPATH を確かめてください";
+const requestMessage = "エージェントを起動できませんでした: claude が見つかりません\nPATH を確認してください";
 
 // 改行を残したまま照らし合わせる(既定では空白 1 つにまとめられる)
 const findRequestMessage = () => screen.findByText(requestMessage, { normalizer: (text) => text });

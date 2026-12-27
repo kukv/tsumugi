@@ -102,7 +102,7 @@ test("途中で失敗すると理由を出し、押し直せる", async () => {
   const user = userEvent.setup();
   const closeTask = vi
     .fn<(taskId: string) => Promise<void>>()
-    .mockRejectedValueOnce(new ApiError("conflict", "途中で止まりました。もう一度閉じてください"))
+    .mockRejectedValueOnce(new ApiError("conflict", "途中で停止しました。もう一度終了してください"))
     .mockResolvedValue(undefined);
   const closeWorkspace = vi.fn(async () => ({ dirKept: false, dir: "" }));
   const { onClosed, sheet } = renderSheet({ ...homeLab, tasks: [sampleTask] }, fakeApi({ closeTask, closeWorkspace }));
@@ -111,7 +111,7 @@ test("途中で失敗すると理由を出し、押し直せる", async () => {
   await waitFor(() => expect((closeButton as HTMLButtonElement).disabled).toBe(false));
   await user.click(closeButton);
 
-  expect(await within(sheet()).findByText("途中で止まりました。もう一度閉じてください")).toBeTruthy();
+  expect(await within(sheet()).findByText("途中で停止しました。もう一度終了してください")).toBeTruthy();
   expect(closeWorkspace).not.toHaveBeenCalled();
   expect(onClosed).not.toHaveBeenCalled();
 

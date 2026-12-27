@@ -75,7 +75,7 @@ export const 送れなかった: StoryObj<typeof Message> = {
         tone="lead"
         side="left"
         time="10:08"
-        failure="いまの状態ではできません: 閉じているタスクです"
+        failure="いまの状態ではできません: 終了したタスクです"
       >
         README の手順を直してください。
       </Message>

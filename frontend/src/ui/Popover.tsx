@@ -91,17 +91,20 @@ type ItemProps = {
   onSelect: () => void;
   icon?: LucideIcon;
   current?: boolean;
+  // 切り替えの項目なら、今オンか。読み上げに aria-pressed で伝える(省くと切り替えでない)
+  pressed?: boolean;
   disabled?: boolean;
   children: ReactNode;
 };
 
-export function PopoverItem({ onSelect, icon: Icon, current = false, disabled = false, children }: ItemProps) {
+export function PopoverItem({ onSelect, icon: Icon, current = false, pressed, disabled = false, children }: ItemProps) {
   const select = useContext(SelectContext);
   return (
     <button
       type="button"
       disabled={disabled}
       aria-current={current ? "true" : undefined}
+      aria-pressed={pressed}
       onClick={() => select(onSelect)}
       className={cx(
         "flex min-h-8 w-full shrink-0 items-center gap-2.5 rounded-control px-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-accent-ink",

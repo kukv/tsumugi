@@ -392,7 +392,7 @@ export const sampleLeadTimeline: ItemView[] = [
       {
         id: "toolu_11",
         name: "mcp__plugin_tsumugi_ws__ws_spawn",
-        label: "エージェントを作る",
+        label: "エージェントを作成",
         input: '{"repo":"aurora","instruction":"目的: コールバックを /auth/callback に揃える"}',
         output: "aurora",
         isError: false,
@@ -403,7 +403,7 @@ export const sampleLeadTimeline: ItemView[] = [
       {
         id: "toolu_12",
         name: "mcp__plugin_tsumugi_ws__ws_spawn",
-        label: "エージェントを作る",
+        label: "エージェントを作成",
         input: '{"repo":"warden-tf","instruction":"目的: コールバックを /auth/callback に揃える"}',
         output: "warden-tf",
         isError: false,
@@ -414,7 +414,7 @@ export const sampleLeadTimeline: ItemView[] = [
       {
         id: "toolu_13",
         name: "mcp__plugin_tsumugi_ws__ws_msg",
-        label: "メッセージを送る",
+        label: "メッセージを送信",
         input: '{"to":"aurora","text":"ingress のコールバックを /auth/callback で受けるように直してください。"}',
         output: "aurora に送りました",
         isError: false,
@@ -425,7 +425,7 @@ export const sampleLeadTimeline: ItemView[] = [
       {
         id: "received:7",
         name: "tsumugi:received",
-        label: "メッセージが届く",
+        label: "メッセージを受信",
         input: "",
         output: "",
         isError: false,
