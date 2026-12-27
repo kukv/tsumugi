@@ -85,6 +85,8 @@ export interface Process {
   commands(): Promise<Maybe<command.Command[]>>;
   // models は使えるモデルの一覧が取れたら返す。取れないままプロセスが終わったら ok が false。
   models(): Promise<Maybe<model.Model[]>>;
+  // applied は実際に使われるモデルとエフォートを問い合わせる。取れなかったときは ok が false。投げない。
+  applied(): Promise<Maybe<model.Applied>>;
   // planUsage はプランの使用率(5 時間と週の枠)を問い合わせる。上限が使えない契約(API キーなど)か、
   // 取れなかった(CLI が断った・プロセスが終わった)ときは ok が false。投げない。
   planUsage(): Promise<Maybe<usage.Plan>>;

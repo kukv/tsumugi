@@ -17,13 +17,21 @@ const effortLabels: Record<string, string> = {
   max: "最大",
 };
 
+// 「既定」に、実際に使われるものを添える。分からなければ「既定」だけ
+const defaultWith = (actual: string) => (actual === "" ? defaultLabel : `${defaultLabel}（${actual}）`);
+
 const effortLabel = (effort: string) => effortLabels[effort] ?? effort;
 
 // タスクのモデルとエフォートを選ぶ 2 つのボタン。どの会話で変えても、タスクの全員に効く
-export function ModelPicker({ task }: { task: TaskView }) {
+export function ModelPicker({ task, agentId }: { task: TaskView; agentId: string }) {
   const { api } = useApp();
   const queryClient = useQueryClient();
   const models = useQuery({ queryKey: ["models"], queryFn: () => api.models() });
+  // 選択で中身が変わるので、選択もキーに入れる
+  const applied = useQuery({
+    queryKey: ["applied-model", agentId, task.model, task.effort],
+    queryFn: () => api.appliedModel(agentId),
+  });
   const choose = useMutation({
     mutationFn: (choice: { model: string; effort: string }) => api.setModel(task.id, choice),
     // 取り直すまで待つ。待たずに続けて選ぶと、古いもう片方の値で上書きする
@@ -37,7 +45,12 @@ export function ModelPicker({ task }: { task: TaskView }) {
 
   const list = models.data ?? [];
   const current = list.find((m) => m.id === task.model);
-  const modelLabel = current?.name ?? (task.model === "" ? defaultLabel : task.model);
+  // 実際の値を添えるのは、いま「既定」を選んでいるほうだけ
+  const actualModel = task.model === "" ? (applied.data?.model ?? "") : "";
+  const actualEffort = task.effort === "" ? (applied.data?.effort ?? "") : "";
+  const defaultModel = defaultWith(actualModel);
+  const defaultEffort = defaultWith(actualEffort === "" ? "" : effortLabel(actualEffort));
+  const modelLabel = task.model === "" ? defaultModel : (current?.name ?? task.model);
   // 一覧から消えたモデルは対応が分からないので、「既定」と同じく全部の段階を出す
   const efforts = (current ?? list.find((m) => m.id === ""))?.efforts ?? [];
   return (
@@ -47,7 +60,7 @@ export function ModelPicker({ task }: { task: TaskView }) {
         align="end"
         width={220}
         onOpenChange={refresh}
-        trigger={<Trigger kind="モデル" value={modelLabel} plain={task.model !== ""} />}
+        trigger={<Trigger kind="モデル" value={modelLabel} plain={task.model !== "" || actualModel !== ""} />}
       >
         {list.map((m) => (
           <PopoverItem
@@ -56,7 +69,7 @@ export function ModelPicker({ task }: { task: TaskView }) {
             disabled={choose.isPending}
             onSelect={() => choose.mutate({ model: m.id, effort: task.effort })}
           >
-            {m.name}
+            {m.id === "" ? defaultModel : m.name}
           </PopoverItem>
         ))}
       </Popover>
@@ -65,7 +78,13 @@ export function ModelPicker({ task }: { task: TaskView }) {
           label="エフォート"
           align="end"
           width={160}
-          trigger={<Trigger kind="エフォート" value={effortLabel(task.effort)} plain={task.effort !== ""} />}
+          trigger={
+            <Trigger
+              kind="エフォート"
+              value={task.effort === "" ? defaultEffort : effortLabel(task.effort)}
+              plain={task.effort !== "" || actualEffort !== ""}
+            />
+          }
         >
           {["", ...efforts].map((effort) => (
             <PopoverItem
@@ -74,7 +93,7 @@ export function ModelPicker({ task }: { task: TaskView }) {
               disabled={choose.isPending}
               onSelect={() => choose.mutate({ model: task.model, effort })}
             >
-              {effortLabel(effort)}
+              {effort === "" ? defaultEffort : effortLabel(effort)}
             </PopoverItem>
           ))}
         </Popover>

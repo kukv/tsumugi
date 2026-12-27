@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import * as agent from "../agent/agent";
 import { ValidationError } from "../errors";
 import * as model from "./model";
 
@@ -51,4 +52,37 @@ test("resets は、選んでいたものが既定に戻るときだけ真", () =
   expect(choice("", "").resets(choice("opus", "high"))).toBe(false);
   expect(choice("opus", "").resets(choice("", ""))).toBe(true);
   expect(choice("opus", "high").resets(choice("haiku", ""))).toBe(true);
+});
+
+describe("実際に使われたものの記録", () => {
+  const [a, b, c] = [agent.newID(), agent.newID(), agent.newID()];
+  const rec = (id: agent.ID, ch: model.Choice, name: string): model.AppliedRecord => ({
+    agent: id,
+    choice: ch,
+    applied: { name, effort: "medium" },
+  });
+  const base = model.defaultChoice;
+
+  test("自分の記録を優先し、無ければ同じ選択の一番新しいものを使う", () => {
+    const got = [rec(a, base, "A"), rec(b, base, "B"), rec(c, choice("opus", ""), "C")].reduce(
+      model.remember,
+      [] as readonly model.AppliedRecord[],
+    );
+    const name = (id: agent.ID, ch: model.Choice) => {
+      const r = model.appliedOf(got, id, ch);
+      return r.ok ? r.value.name : "";
+    };
+    expect(name(a, base)).toBe("A");
+    expect(name(c, base)).toBe("B");
+    expect(name(a, choice("opus", "high"))).toBe("");
+  });
+
+  test("同じエージェントの前の記録は置き換え、200 件を超えたら古いものから捨てる", () => {
+    let got: readonly model.AppliedRecord[] = [rec(a, base, "古い")];
+    got = model.remember(got, rec(a, base, "新しい"));
+    expect(got.map((r) => r.applied.name)).toEqual(["新しい"]);
+    for (let i = 0; i < 200; i++) got = model.remember(got, rec(agent.newID(), base, "ほか"));
+    expect(got.length).toBe(200);
+    expect(got.some((r) => r.agent.equals(a))).toBe(false);
+  });
 });

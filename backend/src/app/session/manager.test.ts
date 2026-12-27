@@ -758,7 +758,7 @@ describe("Review Focus", () => {
     expect(agent.isStopped(e.m.status(e.id))).toBe(true);
     const err = e.m.send(e.id, "もう一度", []);
     await expect(err).rejects.toBeInstanceOf(ConflictError);
-    await expect(err).rejects.toThrow("いまの状態ではできません: 終了したタスクです");
+    await expect(err).rejects.toThrow("いまの状態ではできません: 削除中かアーカイブ済みのタスクです");
     expect(e.cli.starts().length).toBe(1);
   });
 
@@ -1247,5 +1247,19 @@ describe("TestPlanUsageKeepsNewer", () => {
     expect(await e.m.planUsage()).toEqual({ ok: true, value: plan });
     await e.m.stop(e.id);
     expect(await e.m.planUsage()).toEqual({ ok: true, value: newer });
+  });
+});
+
+// 引退の印はアプリを開き直すと消えるので、保存したアーカイブの印だけで断ることを確かめる
+describe("アーカイブしたタスク", () => {
+  test("送信も知らせも断り、起動も記録もしない", async () => {
+    const e = newEnvWith(newTask("tsumugi", "s1").archive());
+    const ev = fromEvent("lead", "続けて");
+    for (const p of [e.m.send(e.id, "hello", []), e.m.deliver(e.id, ev), e.m.enqueue(e.id, ev)]) {
+      await expect(p).rejects.toThrow("いまの状態ではできません: アーカイブ済みのタスクです");
+    }
+    expect(e.cli.starts()).toEqual([]);
+    expect(await events(e)).toEqual([]);
+    expect(await queued(e)).toEqual([]);
   });
 });

@@ -7,7 +7,7 @@ import type * as attachment from "../../../domain/attachment/attachment";
 import type * as command from "../../../domain/command/command";
 import { NotFoundError } from "../../../domain/errors";
 import type { Maybe } from "../../../domain/maybe";
-import type * as model from "../../../domain/model/model";
+import * as model from "../../../domain/model/model";
 import type * as sandbox from "../../../domain/sandbox/sandbox";
 import type * as task from "../../../domain/task/task";
 import type * as timeline from "../../../domain/timeline/timeline";
@@ -15,6 +15,7 @@ import type * as usage from "../../../domain/usage/usage";
 import type { Adapter as SessionAdapter, Catalog, Process as SessionProcess, StartOptions } from "../cli";
 import type {
   AgentStore as SessionAgentStore,
+  AppliedStore as SessionAppliedStore,
   CommandStore as SessionCommandStore,
   ContextStore as SessionContextStore,
   ModelStore as SessionModelStore,
@@ -231,6 +232,7 @@ export class Process implements SessionProcess {
   private killErr: unknown;
   private plan: Maybe<usage.Plan> = { ok: false };
   private context: Maybe<usage.Context> = { ok: false };
+  private appliedValue: Maybe<model.Applied> = { ok: false };
   private contextGate: Promise<void> | undefined;
   private contextAskCount = 0;
   private readonly sandboxList: sandbox.Scope[] = [];
@@ -322,6 +324,15 @@ export class Process implements SessionProcess {
 
   async planUsage(): Promise<Maybe<usage.Plan>> {
     return this.plan;
+  }
+
+  // setApplied は以後の applied が返す値を決める(既定は ok が false)。
+  setApplied(v: model.Applied): void {
+    this.appliedValue = { ok: true, value: v };
+  }
+
+  async applied(): Promise<Maybe<model.Applied>> {
+    return this.appliedValue;
   }
 
   // setContextUsage は以後の contextUsage が返す値を決める(既定は ok が false)。
@@ -715,6 +726,27 @@ export class ModelStore implements SessionModelStore {
   async saveLast(models: readonly model.Model[]): Promise<void> {
     this.list = [...models];
     this.watch.notify();
+  }
+}
+
+// AppliedStore は session の AppliedStore のインメモリ実装。
+export class AppliedStore implements SessionAppliedStore {
+  private records: readonly model.AppliedRecord[] = [];
+  private err: unknown;
+
+  // fail は以後の list と save が err を投げるようにする。
+  fail(err: unknown): void {
+    this.err = err;
+  }
+
+  async list(): Promise<readonly model.AppliedRecord[]> {
+    if (this.err !== undefined) throw this.err;
+    return this.records;
+  }
+
+  async save(r: model.AppliedRecord): Promise<void> {
+    if (this.err !== undefined) throw this.err;
+    this.records = model.remember(this.records, r);
   }
 }
 

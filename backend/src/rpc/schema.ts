@@ -4,6 +4,7 @@
 
 import type {
   AnswerInput,
+  AppliedModelView,
   AttachmentDataView,
   AttachmentView,
   BlockerView,
@@ -57,6 +58,7 @@ export type TsumugiRPC = {
       commands: Request<{ agentId: string }, CommandView[]>;
       rewrite: Request<{ agentId: string; messageId: string; text: string }, void>;
       models: Request<undefined, ModelView[]>;
+      appliedModel: Request<{ agentId: string }, AppliedModelView>;
       setModel: Request<{ taskId: string; choice: ModelChoiceInput }, void>;
       addAttachment: Request<{ agentId: string; name: string; data: string }, AttachmentView>;
       removeAttachment: Request<{ agentId: string; attachmentId: string }, void>;
@@ -71,6 +73,9 @@ export type TsumugiRPC = {
       renameTask: Request<{ taskId: string; title: string }, void>;
       checkClose: Request<{ taskId: string }, BlockerView[]>;
       closeTask: Request<{ taskId: string }, void>;
+      discardTask: Request<{ taskId: string }, void>;
+      archiveTask: Request<{ taskId: string }, void>;
+      restoreTask: Request<{ taskId: string }, void>;
       setViewing: Request<{ agentId: string }, void>;
       closeWorkspace: Request<{ name: string; removeDir: boolean }, WorkspaceClosedView>;
       openPolicy: Request<{ name: string }, void>;

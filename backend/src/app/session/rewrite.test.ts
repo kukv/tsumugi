@@ -94,6 +94,19 @@ describe("TestRewrite", () => {
     expect(e.cli.last().sent()).toEqual(["三"]);
   });
 
+  // 引退の印はアプリを開き直すと消えるので、保存したアーカイブの印だけで断ることを確かめる
+  test("アーカイブしたタスクでは断り、記録も起動もしない", async () => {
+    const e = newEnv("");
+    await turn(e, "一", "A1");
+    const next = newEnvWith((await e.store.findByAgent(e.id)).archive());
+    await next.tl.appendAll(e.id, await events(e));
+    await expect(next.m.rewrite(e.id, { messageID: "m1", text: "直し", review: false })).rejects.toThrow(
+      "いまの状態ではできません: アーカイブ済みのタスクです",
+    );
+    expect(next.cli.starts()).toEqual([]);
+    expect(await next.tl.list(e.id)).toEqual(await events(e));
+  });
+
   test("最初の発言なら、新しいセッションで始める", async () => {
     const e = newEnv("");
     await turn(e, "一", "A1");

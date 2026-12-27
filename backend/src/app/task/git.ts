@@ -26,4 +26,6 @@ export interface Git {
   pruneWorktrees(repoDir: fspath.Abs, signal?: AbortSignal): Promise<void>;
   // deleteBranchIfMerged は b が base に取り込み済みのときだけ消し、消したかを返す。worktree を先に消しておく。
   deleteBranchIfMerged(repoDir: fspath.Abs, b: branch.Name, base: branch.Name, signal?: AbortSignal): Promise<boolean>;
+  // deleteBranch は取り込み済みかを見ずに b を消す。b が無ければ何もしない。worktree を先に消しておく。
+  deleteBranch(repoDir: fspath.Abs, b: branch.Name, signal?: AbortSignal): Promise<void>;
 }

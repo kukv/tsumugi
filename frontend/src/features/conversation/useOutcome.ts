@@ -3,18 +3,28 @@ import { useState } from "react";
 import { useApp } from "../../app/AppProviders";
 
 // push やレビュー、CI はイベントでは分からないので、出しているあいだは間をおいて取り直す
-const refetchInterval = 60_000;
+const changesInterval = 60_000;
+// PR は GitHub に聞くので、手元の git で済む差分より間をあける
+const pullRequestInterval = 180_000;
 
 // エージェントのブランチの差分の量。ターンが終わったときにも取り直す
 export function useChanges(agentId: string) {
   const { api } = useApp();
-  return useQuery({ queryKey: ["changes", agentId], queryFn: () => api.changes(agentId), refetchInterval });
+  return useQuery({
+    queryKey: ["changes", agentId],
+    queryFn: () => api.changes(agentId),
+    refetchInterval: changesInterval,
+  });
 }
 
 // エージェントのブランチの PR と、レビューと CI のまとめ。ターンが終わったときにも取り直す
 export function usePullRequest(agentId: string) {
   const { api } = useApp();
-  return useQuery({ queryKey: ["pull-request", agentId], queryFn: () => api.pullRequest(agentId), refetchInterval });
+  return useQuery({
+    queryKey: ["pull-request", agentId],
+    queryFn: () => api.pullRequest(agentId),
+    refetchInterval: pullRequestInterval,
+  });
 }
 
 // 画面に出すエラー。値が一度も取れていないクエリは、取り直しを始めるとエラーが消えて読み込み中に戻るので、

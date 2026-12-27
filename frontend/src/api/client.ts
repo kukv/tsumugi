@@ -25,6 +25,7 @@ export type AnswerInput = rpc.AnswerInput;
 export type BlockerView = rpc.BlockerView;
 export type WindowView = rpc.WindowView;
 export type PlanUsageView = rpc.PlanUsageView;
+export type AppliedModelView = rpc.AppliedModelView;
 export type ContextUsageView = rpc.ContextUsageView;
 
 const internalMessage = "予期しないエラーが起きました";
@@ -91,6 +92,8 @@ export interface Api {
   rewrite(agentId: string, messageId: string, text: string): Promise<void>;
   // 選べるモデル。先頭は「既定」(id が "")
   models(): Promise<ModelView[]>;
+  // エージェントがいまの選択で実際に使うモデルとエフォート。分からなければ ""
+  appliedModel(agentId: string): Promise<AppliedModelView>;
   // タスクのモデルとエフォートを変える("" は既定)。それぞれの会話が次にメッセージを受け取ったときから効く
   setModel(taskId: string, choice: ModelChoiceInput): Promise<void>;
   // 送る前の添付のコピーを置く。data は base64
@@ -114,6 +117,11 @@ export interface Api {
   renameTask(taskId: string, title: string): Promise<void>;
   checkClose(taskId: string): Promise<BlockerView[]>;
   closeTask(taskId: string): Promise<void>;
+  // 未コミット・未 push の変更とローカルブランチごとタスクを消す
+  discardTask(taskId: string): Promise<void>;
+  // エージェントを止め、何も消さずに archivedTasks へ移す
+  archiveTask(taskId: string): Promise<void>;
+  restoreTask(taskId: string): Promise<void>;
   // 画面に出している会話を伝える(無ければ "")。見ている会話の返事待ちは通知されない
   setViewing(agentId: string): Promise<void>;
   // removeDir のとき、中がリンクだけのディレクトリを消す。ほかのファイルがあれば残し、dirKept と dir で知らせる
@@ -170,7 +178,12 @@ export function task(t: rpc.TaskView): TaskView {
 }
 
 export function workspace(w: rpc.WorkspaceView): WorkspaceView {
-  return { ...w, repos: w.repos ?? [], tasks: (w.tasks ?? []).map(task) };
+  return {
+    ...w,
+    repos: w.repos ?? [],
+    tasks: (w.tasks ?? []).map(task),
+    archivedTasks: (w.archivedTasks ?? []).map(task),
+  };
 }
 
 function question(q: rpc.QuestionView): QuestionView {

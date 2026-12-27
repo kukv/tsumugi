@@ -1,5 +1,7 @@
 // タスクで使うモデルとエフォート。
+import type * as agent from "../agent/agent";
 import { quote, ValidationError } from "../errors";
+import type { Maybe } from "../maybe";
 
 let createID: (value: string) => ID;
 
@@ -116,4 +118,34 @@ export function fit(c: Choice, list: readonly Model[]): Choice {
   const m = options(list).find((x) => x.id.equals(c.model));
   if (m === undefined || isEffortDefault(c.effort) || m.efforts.includes(c.effort)) return c;
   return new Choice({ model: c.model, effort: effortDefault });
+}
+
+// 実際に使われるモデルとエフォート。「既定」の中身を見せるために使う。
+// name は表示名。effort はエフォートに対応しないモデルでは空。
+export type Applied = {
+  readonly name: string;
+  readonly effort: Effort;
+};
+
+// あるエージェントが、choice を選んで動いたときの Applied。
+export type AppliedRecord = {
+  readonly agent: agent.ID;
+  readonly choice: Choice;
+  readonly applied: Applied;
+};
+
+// 覚えておく件数。
+const maxRecords = 200;
+
+// r を先頭(新しい順)に足す。同じエージェントの前のものは除き、古いものから捨てる。
+export function remember(list: readonly AppliedRecord[], r: AppliedRecord): readonly AppliedRecord[] {
+  return [r, ...list.filter((x) => !x.agent.equals(r.agent))].slice(0, maxRecords);
+}
+
+// id が choice で動くときの値を、同じ choice で動いた記録(新しい順)から選ぶ。
+// id の記録を優先し、無ければほかのエージェントの一番新しいものを使う(リポの設定が違えば、実際とずれうる)。
+export function appliedOf(list: readonly AppliedRecord[], id: agent.ID, choice: Choice): Maybe<Applied> {
+  const same = list.filter((r) => r.choice.equals(choice));
+  const found = same.find((r) => r.agent.equals(id)) ?? same[0];
+  return found === undefined ? { ok: false } : { ok: true, value: found.applied };
 }

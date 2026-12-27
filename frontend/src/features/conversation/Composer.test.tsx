@@ -572,6 +572,27 @@ test("モデルとエフォートを、もう片方を保ったまま変える",
   await waitFor(() => expect(setModel).toHaveBeenLastCalledWith(sampleTask.id, { model: "opus", effort: "max" }));
 });
 
+test("「既定」には、実際に使われるモデルとエフォートを添える", async () => {
+  const user = userEvent.setup();
+  const appliedModel = vi.fn(async () => ({ model: "Opus 5.6", effort: "medium" }));
+  renderWithApi(<Written agent={idle} task={{ ...sampleTask, model: "", effort: "" }} />, {
+    api: fakeApi({ appliedModel }),
+  });
+  await picker("エフォート: 既定（中）");
+  await user.click(await picker("モデル: 既定（Opus 5.6）"));
+  const models = await screen.findByRole("dialog", { name: "モデル" });
+  expect(within(models).getByRole("button", { current: true }).textContent).toBe("既定（Opus 5.6）");
+  expect(appliedModel).toHaveBeenCalledWith(idle.id);
+});
+
+test("選んだほうには、実際の値を添えない", async () => {
+  renderWithApi(<Written agent={idle} task={{ ...sampleTask, model: "opus", effort: "" }} />, {
+    api: fakeApi({ appliedModel: async () => ({ model: "Opus 5.6", effort: "high" }) }),
+  });
+  await picker("エフォート: 既定（高）");
+  await picker("モデル: Opus");
+});
+
 test("エフォートに対応しないモデルでは、エフォートを出さない", async () => {
   renderWithApi(<Written agent={idle} task={{ ...sampleTask, model: "haiku" }} />);
   await picker("モデル: Haiku");

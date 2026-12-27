@@ -26,6 +26,7 @@ import * as task from "../domain/task/task";
 import * as workspace from "../domain/workspace/workspace";
 import type {
   AnswerInput,
+  AppliedModelView,
   AttachmentDataView,
   AttachmentView,
   BlockerView,
@@ -231,6 +232,12 @@ export class Service {
     return modelViews(await this.d.sessions.models());
   }
 
+  // appliedModel は、エージェント(かリード)がいまの選択で実際に使うモデルとエフォートを返す。分からなければ空。
+  async appliedModel(agentId: string): Promise<AppliedModelView> {
+    const got = await this.d.sessions.appliedModel(agent.parseID(agentId));
+    return got.ok ? { model: got.value.name, effort: got.value.effort } : { model: "", effort: "" };
+  }
+
   // setModel はタスクのモデルとエフォートを変える(空は既定)。モデルが対応しないエフォートは既定に戻る。
   // リードとエージェントには、それぞれが次にメッセージを受け取ったときから効く。保存のあと taskChanged を送る。
   async setModel(taskId: string, choice: ModelChoiceInput): Promise<void> {
@@ -333,6 +340,24 @@ export class Service {
   async closeTask(taskId: string): Promise<void> {
     const id = task.parseID(taskId);
     await this.d.tasks.close(id);
+  }
+
+  // discardTask は未コミット・未 push の変更とローカルブランチごとタスクを閉じる。
+  async discardTask(taskId: string): Promise<void> {
+    const id = task.parseID(taskId);
+    await this.d.tasks.discard(id);
+  }
+
+  // archiveTask はエージェントを止め、何も消さずにタスクを一覧から外す。
+  async archiveTask(taskId: string): Promise<void> {
+    const id = task.parseID(taskId);
+    await this.d.tasks.archive(id);
+  }
+
+  // restoreTask はアーカイブしたタスクを一覧に戻す。
+  async restoreTask(taskId: string): Promise<void> {
+    const id = task.parseID(taskId);
+    await this.d.tasks.restore(id);
   }
 
   async settings(): Promise<SettingsView> {

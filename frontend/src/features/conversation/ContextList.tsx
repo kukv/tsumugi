@@ -30,7 +30,10 @@ function ContextRow({ agent, onOpen }: { agent: AgentView; onOpen: (agent: Agent
           )}
         </span>
         {count && (
-          <span className="text-2xs text-ink-sub tabular-nums group-hover:text-ink">{`${cliName} ・ ${count}`}</span>
+          <span className="flex w-full justify-between gap-2 text-2xs text-ink-sub tabular-nums group-hover:text-ink">
+            <span>{cliName}</span>
+            <span>{count}</span>
+          </span>
         )}
       </button>
     </li>

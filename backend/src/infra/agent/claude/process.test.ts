@@ -912,6 +912,47 @@ describe("applyChoice", () => {
   });
 });
 
+describe("applied", () => {
+  const models = [
+    { value: "default", resolvedModel: "claude-opus-5-6", displayName: "Default (recommended)", description: "" },
+    { value: "opus", resolvedModel: "claude-opus-5-6", displayName: "Opus 5.6", description: "" },
+  ];
+  const ask = async (applied: unknown) => {
+    const { p, f } = await startFake({
+      initialize: { models },
+      controls: { get_settings: { response: { effective: {}, sources: [], applied } } },
+    });
+    await started(f);
+    return p.applied();
+  };
+
+  test("モデルの ID を一覧の表示名にし、エフォートと一緒に返す", async () => {
+    const want = { ok: true, value: { name: "Opus 5.6", effort: "medium" } };
+    expect(await ask({ model: "claude-opus-5-6", effort: "medium" })).toEqual(want as never);
+    expect(await ask({ model: "claude-opus-5-6[1m]", effort: "medium" })).toEqual(want as never);
+  });
+
+  test("一覧に無いモデルは ID のまま、エフォートが無ければ空にする", async () => {
+    expect(await ask({ model: "my-model", effort: null })).toEqual({
+      ok: true,
+      value: { name: "my-model", effort: "" },
+    });
+  });
+
+  test("読めない返事と、断られたときは、投げずに ok を false にする", async () => {
+    expect(await ask(undefined)).toEqual({ ok: false });
+    const { p, f } = await startFake({ controls: { get_settings: { error: "使えません" } } });
+    await started(f);
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      expect(await p.applied()).toEqual({ ok: false });
+      expect(warn).toHaveBeenCalledTimes(1);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+});
+
 function subtypeOf(l: Record<string, unknown>): unknown {
   return (l["request"] as { subtype?: unknown })["subtype"];
 }

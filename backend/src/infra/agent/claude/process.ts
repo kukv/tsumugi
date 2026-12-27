@@ -1,6 +1,7 @@
 import {
   type CanUseTool,
   type EffortLevel,
+  type ModelInfo,
   type Options,
   type PermissionResult,
   type Query,
@@ -26,6 +27,7 @@ import * as timeline from "../../../domain/timeline/timeline";
 import type * as usage from "../../../domain/usage/usage";
 import { message } from "../../proc/proc";
 import {
+  appliedOf,
   commandsOf,
   contextOf,
   modelsOf,
@@ -189,6 +191,7 @@ export class ClaudeProcess implements Process {
   readonly #query: Query;
   readonly #commands: Promise<Maybe<command.Command[]>>;
   readonly #models: Promise<Maybe<model.Model[]>>;
+  readonly #modelInfos: Promise<readonly ModelInfo[]>;
   readonly #exited: Promise<void>;
   #markExited: () => void = () => {};
   #hasExited = false;
@@ -220,7 +223,9 @@ export class ClaudeProcess implements Process {
       (cmds): Maybe<command.Command[]> => ({ ok: true, value: commandsOf(cmds) }),
       (): Maybe<command.Command[]> => ({ ok: false }),
     );
-    this.#models = this.#query.supportedModels().then(
+    const infos = this.#query.supportedModels();
+    this.#modelInfos = infos.catch(() => []);
+    this.#models = infos.then(
       (models): Maybe<model.Model[]> => ({ ok: true, value: modelsOf(models) }),
       (): Maybe<model.Model[]> => ({ ok: false }),
     );
@@ -237,6 +242,20 @@ export class ClaudeProcess implements Process {
 
   models(): Promise<Maybe<model.Model[]>> {
     return this.#models;
+  }
+
+  // applied は get_settings で問い合わせる。SDK の Query にあるが型定義に無いので、変わりうる(名前が変わる・消える)。
+  // 投げたときと、上限の時間のうちに答えが無いときは ok を false にして返す。
+  // 上限は initialize の返事(モデルの一覧)が届いてから数える(起動に時間がかかっても、時間切れにしない)。
+  async applied(): Promise<Maybe<model.Applied>> {
+    const infos = await this.#modelInfos;
+    const q = this.#query as unknown as { getSettings(): Promise<unknown> };
+    return withTimeout<Maybe<model.Applied>>(
+      "実際のモデルとエフォート",
+      async () => appliedOf(await q.getSettings(), infos),
+      this.#usageTimeoutMs,
+      { ok: false },
+    );
   }
 
   // planUsage は SDK の試験的な API で問い合わせる。形が変わりうる(名前が変わる・消える)ので、投げたときも ok を false にして返す。

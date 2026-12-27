@@ -8,7 +8,7 @@ import { TaskMenu } from "./TaskMenu";
 // メニューを開き、並んだ項目の名前と、押したときに呼ばれるものを返す
 async function open(task: TaskView) {
   const user = userEvent.setup();
-  const actions = { onRename: vi.fn(), onClose: vi.fn() };
+  const actions = { onRename: vi.fn(), onArchive: vi.fn(), onClose: vi.fn() };
   render(<TaskMenu task={task} trigger={<button>開く</button>} {...actions} />);
   await user.click(screen.getByRole("button", { name: "開く" }));
   const menu = screen.getByRole("dialog", { name: task.title });
@@ -22,14 +22,15 @@ async function open(task: TaskView) {
 }
 
 // エージェントを足すのはリードの仕事なので、「エージェントを追加」は無い
-test("「名前を変える」「タスクを閉じる」の順に並ぶ", async () => {
+test("「名前を変更」「アーカイブ」「タスクを削除」の順に並ぶ", async () => {
   const { names } = await open(sampleTask);
-  expect(names).toEqual(["名前を変更", "タスクを終了"]);
+  expect(names).toEqual(["名前を変更", "アーカイブ", "タスクを削除"]);
 });
 
 test.each([
   ["名前を変更", "onRename"],
-  ["タスクを終了", "onClose"],
+  ["アーカイブ", "onArchive"],
+  ["タスクを削除", "onClose"],
 ] as const)("「%s」を押すと、そのタスクで %s だけを呼ぶ", async (name, called) => {
   const { user, actions } = await open(sampleTask);
 

@@ -171,7 +171,15 @@ describe("createElectrobunApi", () => {
     const { request } = fakeRequest({
       tree: {
         ok: true,
-        value: [{ name: "w", dir: "/w", repos: null, tasks: [{ id: "t1", name: "n", title: "n", agents: null }] }],
+        value: [
+          {
+            name: "w",
+            dir: "/w",
+            repos: null,
+            tasks: [{ id: "t1", name: "n", title: "n", agents: null }],
+            archivedTasks: null,
+          },
+        ],
       },
       warnings: { ok: true, value: null },
       timeline: { ok: true, value: [{ kind: "tool", tools: null, questions: [{ question: "q", options: null }] }] },
@@ -180,7 +188,7 @@ describe("createElectrobunApi", () => {
     } as never);
     const api = createElectrobunApi(request);
 
-    expect(await api.tree()).toMatchObject([{ repos: [], tasks: [{ agents: [] }] }]);
+    expect(await api.tree()).toMatchObject([{ repos: [], tasks: [{ agents: [] }], archivedTasks: [] }]);
     expect(await api.warnings()).toEqual([]);
     expect(await api.timeline("a1")).toMatchObject([{ tools: [], questions: [{ options: [] }] }]);
     expect(await api.checkClose("t1")).toMatchObject([{ uncommitted: [] }]);

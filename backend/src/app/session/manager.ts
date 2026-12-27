@@ -18,6 +18,7 @@ import { QueuedError } from "./errors";
 import * as recover from "./recover";
 import type {
   AgentStore,
+  AppliedStore,
   AttachmentStore,
   CommandStore,
   ContextStore,
@@ -32,8 +33,8 @@ export type { RewriteInput, Rewritten } from "./rewrite";
 // stopTimeoutMs はプロセスを止めるときに、自分から終わるのを待つ上限。過ぎたら kill する。
 const stopTimeoutMs = 5000;
 
-// errRetired は閉じている途中のタスクのエージェントに、送ろうとしたことを表す。
-const errRetired = "終了したタスクです";
+// errRetired は閉じている途中かアーカイブしたタスクのエージェントに、送ろうとしたことを表す。
+const errRetired = "削除中かアーカイブ済みのタスクです";
 
 // errClosing は stopAll のあと(アプリを終える途中)に、起動しようとしたことを表す。
 const errClosing = "アプリを終了しています";
@@ -51,6 +52,7 @@ export type Deps = {
   readonly commands: CommandStore;
   readonly models: ModelStore;
   readonly attachments: AttachmentStore;
+  readonly applied: AppliedStore;
   readonly contexts: ContextStore;
   readonly spec: SpecFunc;
   readonly now: () => Date;
@@ -203,6 +205,7 @@ export class Manager {
     const e = this.entry(id);
     return e.op.run(async () => {
       if (await e.isRetired()) throw new ConflictError(errRetired);
+      (await this.find(id, signal)).t.requireActive();
       const p = await this.startAndFlush(id, e, signal);
       const ev = new timeline.Event({
         kind: timeline.kindMessage,
@@ -230,8 +233,8 @@ export class Manager {
     const e = this.entry(id);
     return e.op.run(async () => {
       if (await e.isRetired()) throw new ConflictError(errRetired);
-      // タスクにいないエージェントの記録を作らないよう、宛先を確かめる
-      await this.find(id, signal);
+      // タスクにいないエージェントと、アーカイブしたタスクの記録を作らないよう、宛先を確かめる
+      (await this.find(id, signal)).t.requireActive();
       await this.record(id, e, ev, signal);
       await this.deps.outbox.push(id, ev, signal);
       try {
@@ -250,8 +253,8 @@ export class Manager {
     const e = this.entry(id);
     return e.op.run(async () => {
       if (await e.isRetired()) throw new ConflictError(errRetired);
-      // タスクにいないエージェントの記録を作らないよう、宛先を確かめる
-      await this.find(id, signal);
+      // タスクにいないエージェントと、アーカイブしたタスクの記録を作らないよう、宛先を確かめる
+      (await this.find(id, signal)).t.requireActive();
       await this.record(id, e, ev, signal);
       await this.deps.outbox.push(id, ev, signal);
     });
@@ -292,7 +295,7 @@ export class Manager {
     planned: Maybe<timeline.Resumption>,
     signal?: AbortSignal,
   ): Promise<Started> {
-    await this.switchChoice(e, t.choice);
+    await this.switchChoice(id, e, t.choice);
     const running = await e.mu.run(async () => {
       if (e.proc !== undefined) return e.proc;
       // stopAll のあとは起動しない。道具はアプリの中で動くので、ここで断る(stop のうしろに積まれた send も、道具の deliver も)
@@ -334,6 +337,7 @@ export class Manager {
       void this.watchModels(p).catch((err: unknown) =>
         console.error("モデルの一覧を保存できません", { agent: id.toString(), err: errorText(err) }),
       );
+      void this.watchApplied(id, e, p);
       return { p, resumption };
     });
   }
@@ -341,7 +345,7 @@ export class Manager {
   // switchChoice は手の空いているプロセスに、タスクで選んだモデルとエフォートを効かせる。op を持って呼ぶ。
   // 返事の途中(作業中と返事待ち)では変えず、手が空いてから渡すメッセージで効かせる。
   // 既定に戻すときは、動いているプロセスに戻す手段が無いので止める(呼び出し元が、続きから起動し直す)。
-  private async switchChoice(e: Entry, want: model.Choice): Promise<void> {
+  private async switchChoice(id: agent.ID, e: Entry, want: model.Choice): Promise<void> {
     const p = await e.mu.run(async () => (agent.isIdle(e.status) ? e.proc : undefined));
     if (p === undefined || e.choice.equals(want)) return;
     if (e.choice.resets(want)) {
@@ -350,6 +354,42 @@ export class Manager {
     }
     await p.applyChoice(want);
     e.choice = want;
+    void this.watchApplied(id, e, p);
+  }
+
+  // watchApplied は p が実際に使うモデルとエフォートを問い合わせ、効かせた選択と一緒に保存する。
+  // 取れないときと、待つあいだに選択かプロセスが替わったときは保存しない。保存の失敗はログに残すだけで、投げない。
+  // op は取らない(送信を待たせないため)。choice と proc は読んで比べるだけなので同期で読む。
+  private async watchApplied(id: agent.ID, e: Entry, p: Process): Promise<void> {
+    const choice = e.choice;
+    const got = await p.applied();
+    if (!got.ok || e.proc !== p || !e.choice.equals(choice)) return;
+    try {
+      await this.deps.applied.save({ agent: id, choice, applied: got.value });
+    } catch (err) {
+      console.error("実際のモデルとエフォートを保存できません", { agent: id.toString(), err: errorText(err) });
+    }
+  }
+
+  // appliedModel は、id がいまのタスクの選択で実際に使うモデルとエフォートを返す。動いていれば取り直してから、
+  // 記録の中から選ぶ(model.appliedOf)。記録が無いか読めないとき、タスクを閉じて id が消えたときは ok が false。
+  async appliedModel(id: agent.ID, signal?: AbortSignal): Promise<Maybe<model.Applied>> {
+    let t: task.Task;
+    try {
+      ({ t } = await this.find(id, signal));
+    } catch (err) {
+      if (err instanceof NotFoundError) return { ok: false };
+      throw err;
+    }
+    const e = this.entry(id);
+    const p = await e.mu.run(async () => e.proc);
+    if (p !== undefined) await this.watchApplied(id, e, p);
+    try {
+      return model.appliedOf(await this.deps.applied.list(signal), id, t.choice);
+    } catch (err) {
+      console.warn("実際のモデルとエフォートの記録を読めません", { agent: id.toString(), err: errorText(err) });
+      return { ok: false };
+    }
   }
 
   // watchModels はプロセスが知らせるモデルの一覧を、最後の一覧として保存する。取れないままプロセスが終わったら何もしない。

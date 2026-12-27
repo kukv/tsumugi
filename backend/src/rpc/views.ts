@@ -33,6 +33,7 @@ export type TaskView = {
 // WorkspaceView はワークスペース。dir は記録にあるディレクトリ(今の置き場所から組み立てない)。
 // specReview は、エージェントに実装の前の spec の承認を求めるか。
 // sandbox は、エージェントをサンドボックスの中で動かすか。
+// tasks はアーカイブしていないタスク、archivedTasks はアーカイブしたタスク。
 export type WorkspaceView = {
   name: string;
   dir: string;
@@ -40,6 +41,7 @@ export type WorkspaceView = {
   specReview: boolean;
   sandbox: boolean;
   tasks: TaskView[];
+  archivedTasks: TaskView[];
 };
 
 // WorkspaceClosedView はワークスペースを閉じた結果。dir は消さなかったときだけ、そのパス(消したら空)。
@@ -108,6 +110,13 @@ export type ModelView = {
   id: string;
   name: string;
   efforts: string[];
+};
+
+// AppliedModelView は、いまの選択で実際に使われるモデルの表示名とエフォート(「既定」の中身を見せるため)。
+// 分からなければ model が空。effort は、モデルが対応しないときも空。
+export type AppliedModelView = {
+  model: string;
+  effort: string;
 };
 
 // ModelChoiceInput はタスクのモデルとエフォートの選択。空は既定。

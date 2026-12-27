@@ -38,13 +38,16 @@ export function treeView(
   status: (id: agent.ID) => agent.Status,
   roots: readonly fspath.Abs[],
 ): WorkspaceView[] {
+  const views = (w: workspace.Workspace, archived: boolean) =>
+    ts.filter((t) => t.workspace.equals(w.name) && t.archived === archived).map((t) => taskView(t, status, roots));
   return ws.map((w) => ({
     name: w.name.toString(),
     dir: w.dir.toString(),
     repos: w.repos.map((r) => r.toString()),
     specReview: w.specReview,
     sandbox: w.sandbox,
-    tasks: ts.filter((t) => t.workspace.equals(w.name)).map((t) => taskView(t, status, roots)),
+    tasks: views(w, false),
+    archivedTasks: views(w, true),
   }));
 }
 

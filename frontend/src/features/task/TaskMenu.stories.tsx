@@ -11,6 +11,7 @@ const meta: Meta<typeof TaskMenu> = {
   args: {
     trigger: <BarButton icon={Ellipsis} label="タスクのメニュー" />,
     onRename: () => {},
+    onArchive: () => {},
     onClose: () => {},
   },
   decorators: [

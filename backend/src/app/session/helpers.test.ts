@@ -51,6 +51,7 @@ export type Env = {
   mods: sessiontest.ModelStore;
   files: attachmenttest.Store;
   ctxs: sessiontest.ContextStore;
+  applied: sessiontest.AppliedStore;
   watch: sessiontest.Watch;
   id: agent.ID;
   a: agent.Agent;
@@ -115,6 +116,7 @@ export function newEnvWith(tk: task.Task, ctxs: sessiontest.ContextStore = new s
     mods: new sessiontest.ModelStore(watch),
     files: new attachmenttest.Store(fspathtest.abs("/app/attachments")),
     ctxs,
+    applied: new sessiontest.AppliedStore(),
     watch,
     id: first.id,
     a: first,
@@ -138,6 +140,7 @@ export function newEnvWith(tk: task.Task, ctxs: sessiontest.ContextStore = new s
     commands: e.cmds,
     models: e.mods,
     attachments: e.files,
+    applied: e.applied,
     contexts: e.ctxs,
     spec: async (t, a) => {
       if (specErr.ok) throw specErr.value;

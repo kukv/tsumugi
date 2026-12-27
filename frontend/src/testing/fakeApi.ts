@@ -43,6 +43,7 @@ export function fakeApi(overrides: Partial<Api> = {}): Api {
     timeline: async (agentId) => timelines[agentId] ?? sampleTimeline,
     commands: async () => sampleCommands,
     models: async () => sampleModels,
+    appliedModel: async () => ({ model: "", effort: "" }),
     setModel: async () => {},
     addAttachment: async (_agentId, name, data) => ({
       id: `file-${name}`,
@@ -63,6 +64,9 @@ export function fakeApi(overrides: Partial<Api> = {}): Api {
     renameTask: async () => {},
     checkClose: async () => [],
     closeTask: async () => {},
+    discardTask: async () => {},
+    archiveTask: async () => {},
+    restoreTask: async () => {},
     setViewing: async () => {},
     closeWorkspace: async () => ({ dirKept: false, dir: "" }),
     openPolicy: async () => {},

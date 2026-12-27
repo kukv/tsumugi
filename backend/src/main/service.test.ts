@@ -359,6 +359,9 @@ describe("TestServiceRejectsInvalidInput", () => {
     { name: "AnswerQuestion", call: (s) => s.answerQuestion("x", "r1", []) },
     { name: "CheckClose", call: (s) => s.checkClose("x") },
     { name: "CloseTask", call: (s) => s.closeTask("x") },
+    { name: "DiscardTask", call: (s) => s.discardTask("x") },
+    { name: "ArchiveTask", call: (s) => s.archiveTask("x") },
+    { name: "RestoreTask", call: (s) => s.restoreTask("x") },
   ];
   for (const tt of tests) {
     test(tt.name, async () => {
@@ -598,5 +601,22 @@ describe("添付", () => {
     await s.removeAttachment(id, f.id);
     await expect(s.send(id, "見て", [f.id])).rejects.toBeInstanceOf(NotFoundError);
     expect(await s.timeline(id)).toEqual([]);
+  });
+});
+
+describe("アーカイブ", () => {
+  test("アーカイブすると tree の archivedTasks に移り、戻すと tasks に戻る", async () => {
+    const { tk } = soloTask();
+    const { s } = newEnv([alphaOf(tk)], [tk], []);
+    const id = tk.id.toString();
+    const ids = async () => {
+      const w = at(await s.tree(), 0);
+      return { tasks: w.tasks.map((t) => t.id), archived: w.archivedTasks.map((t) => t.id) };
+    };
+
+    await s.archiveTask(id);
+    expect(await ids()).toEqual({ tasks: [], archived: [id] });
+    await s.restoreTask(id);
+    expect(await ids()).toEqual({ tasks: [id], archived: [] });
   });
 });

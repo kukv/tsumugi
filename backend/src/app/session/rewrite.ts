@@ -100,6 +100,7 @@ async function target(
 }> {
   await m.requeueLost(id, e, signal);
   const { t, a } = await m.find(id, signal);
+  t.requireActive();
   const evs = await m.deps.timeline.list(id, signal);
   const s = a.session();
   const resumeAt = timeline.rewritable(evs, s.ok ? s.value.toString() : "").get(messageID);

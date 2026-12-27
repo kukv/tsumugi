@@ -637,6 +637,7 @@ describe("wsTools から Manager へ", () => {
       commands: new sessiontest.CommandStore(watch),
       models: new sessiontest.ModelStore(watch),
       attachments: new attachmenttest.Store(fspathtest.abs("/app/attachments")),
+      applied: new sessiontest.AppliedStore(),
       contexts: new sessiontest.ContextStore(),
       spec: async (_t, a) => ({
         cwd: a.worktree,

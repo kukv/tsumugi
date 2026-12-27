@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { userEvent, within } from "storybook/test";
 import { sampleLead, sampleTask, sampleTeamAgent, sampleTeamTask, sampleTree } from "../../testing/samples";
 import { withApi } from "../../testing/StoryProviders";
 import { Sidebar } from "./Sidebar";
@@ -19,7 +20,9 @@ const meta: Meta<typeof Sidebar> = {
     onSelect: () => {},
     onSettings: () => {},
     onRename: () => {},
+    onArchive: () => {},
     onClose: () => {},
+    onRestore: () => {},
   },
   decorators: [
     (Story) => (
@@ -75,6 +78,13 @@ export const 状態の一覧: Story = {
   },
 };
 
+export const アーカイブ済みあり: Story = {
+  args: { workspace: { ...sampleTree[0], archivedTasks: [{ ...sampleTask, id: "archived", title: "add-metrics" }] } },
+  play: async ({ canvasElement }) => {
+    await userEvent.click(within(canvasElement).getByRole("button", { name: "アーカイブ済み 1" }));
+  },
+};
+
 export const タスク0件: Story = {
   args: {
     ...nothingSelected,
@@ -85,6 +95,7 @@ export const タスク0件: Story = {
       specReview: true,
       sandbox: true,
       tasks: [],
+      archivedTasks: [],
     },
   },
 };

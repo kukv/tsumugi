@@ -506,7 +506,7 @@ describe("TestCloseRetryAfterPartialFailure", () => {
     expect(err).toBeInstanceOf(ConflictError);
     expect((err as Error).cause).toBe(boom);
     expect(messageOf(err)).toBe(
-      "いまの状態ではできません: 途中で停止しました。もう一度終了してください: remove failed",
+      "いまの状態ではできません: 途中で停止しました。もう一度削除してください: remove failed",
     );
     // worktree だけ消えてタスクは残る
     expect(e.dirs.has(first(tk.agents).worktree)).toBe(false);
@@ -798,5 +798,102 @@ describe("TestApprovePendingIn", () => {
     await e.svc.approvePendingIn(await e.deps.workspaces.find(tk.workspace));
     expect(update).not.toHaveBeenCalled();
     expect(e.pub.events().length).toBe(published);
+  });
+});
+
+describe("TestArchive", () => {
+  test("変更が残っていても、何も消さずに全員を止めてアーカイブにする", async () => {
+    const e = newEnv();
+    const tk = await branchedTask(e);
+    e.git.dirt.set(first(tk.agents).worktree.toString(), new task.Dirtiness({ uncommitted: [" M a.go"], unpushed: 2 }));
+    e.git.calls = [];
+
+    await e.svc.archive(tk.id);
+    expect((await e.tasks.find(tk.id)).archived).toBe(true);
+    expect(e.stopper.retired).toEqual(tk.members().map((m) => m.id));
+    expect(e.stopper.reinstated).toEqual([]);
+    expect(e.git.calls).toEqual([]);
+    expect(e.dirs.removed).toEqual([]);
+    expect(e.timeline.deleted).toEqual([]);
+    expect(e.pub.events().at(-1)).toEqual({ type: "TaskChanged", task: tk.id });
+  });
+
+  test("停止か保存に失敗したら、アーカイブにせず全員を戻す", async () => {
+    const boom = new Error("boom");
+    const cases: ((e: Env, tk: task.Task) => void)[] = [
+      (e, tk) => e.stopper.retireErrs.set(first(tk.agents).id.toString(), boom),
+      (e) => {
+        e.tasks.updateErr = boom;
+      },
+    ];
+    for (const breakIt of cases) {
+      const e = newEnv();
+      const tk = await branchedTask(e);
+      breakIt(e, tk);
+      expect(await caught(e.svc.archive(tk.id))).toBe(boom);
+      expect((await e.tasks.find(tk.id)).archived).toBe(false);
+      expect(e.stopper.reinstated).toEqual(tk.members().map((m) => m.id));
+    }
+  });
+
+  test("戻すと、また送れるようにして保存する", async () => {
+    const e = newEnv();
+    const tk = await branchedTask(e);
+    await e.svc.archive(tk.id);
+
+    await e.svc.restore(tk.id);
+    expect(await e.tasks.find(tk.id)).toEqual(tk);
+    expect(e.stopper.reinstated).toEqual(tk.members().map((m) => m.id));
+    expect(e.pub.events().at(-1)).toEqual({ type: "TaskChanged", task: tk.id });
+  });
+
+  test("アーカイブしたまま閉じられる", async () => {
+    const e = newEnv();
+    const tk = await branchedTask(e);
+    await e.svc.archive(tk.id);
+    await e.svc.close(tk.id);
+    expect(e.tasks.items).toEqual([]);
+  });
+});
+
+describe("TestDiscard", () => {
+  test("変更が残っていても、ローカルブランチごと消す", async () => {
+    const e = newEnv();
+    const tk = await branchedTask(e);
+    const a = first(tk.agents);
+    e.git.dirt.set(a.worktree.toString(), new task.Dirtiness({ uncommitted: [" M a.go"], unpushed: 2 }));
+
+    await e.svc.discard(tk.id);
+    // 変更の有無は調べない
+    expect(e.git.methods()).toEqual(["RemoveWorktree", "DeleteBranch"]);
+    expect(at(e.git.calls, 0).force).toBe(true);
+    expect(e.git.hasBranch(a.repoDir, a.branch)).toBe(false);
+    const ids = tk.members().map((m) => m.id);
+    expect(e.stopper.retired).toEqual(ids);
+    expect(e.timeline.deleted).toEqual(ids);
+    expect(e.attachments.deleted).toEqual(ids);
+    expect(e.dirs.removed).toEqual([tk.dir]);
+    expect(e.tasks.items).toEqual([]);
+  });
+
+  test("元のブランチと同じ名前のブランチは消さない", async () => {
+    const e = newEnv();
+    const tk = await branchedTask(e);
+    await e.tasks.save(tk.with({ agents: tk.agents.map((a) => a.with({ base: a.branch })) }));
+
+    await e.svc.discard(tk.id);
+    expect(e.git.methods()).toEqual(["RemoveWorktree"]);
+  });
+
+  test("止められなければ、何も消さずに全員を戻す", async () => {
+    const e = newEnv();
+    const tk = await branchedTask(e);
+    const boom = new Error("stop failed");
+    e.stopper.retireErrs.set(first(tk.agents).id.toString(), boom);
+
+    expect(await caught(e.svc.discard(tk.id))).toBe(boom);
+    expect(e.git.calls).toEqual([]);
+    expect(e.stopper.reinstated).toEqual(tk.members().map((m) => m.id));
+    expect(e.tasks.items.length).toBe(1);
   });
 });

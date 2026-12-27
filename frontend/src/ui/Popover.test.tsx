@@ -108,7 +108,7 @@ test("項目からダイアログを開き、Esc で閉じると、フォーカ�
     return (
       <>
         <Popover label="メニュー" width={240} trigger={<button>開く</button>}>
-          <PopoverItem onSelect={() => setOpen(true)}>タスクを終了</PopoverItem>
+          <PopoverItem onSelect={() => setOpen(true)}>タスクを削除</PopoverItem>
         </Popover>
         <Dialog open={open} onOpenChange={setOpen} title="確かめる">
           <p>中身</p>
@@ -119,7 +119,7 @@ test("項目からダイアログを開き、Esc で閉じると、フォーカ�
   render(<Harness />);
   const trigger = screen.getByRole("button", { name: "開く" });
   await user.click(trigger);
-  await user.click(screen.getByRole("button", { name: "タスクを終了" }));
+  await user.click(screen.getByRole("button", { name: "タスクを削除" }));
   const dialog = await screen.findByRole("dialog", { name: "確かめる" });
   await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
 
