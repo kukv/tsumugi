@@ -1,9 +1,12 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { nextVersion, release } from "./release";
+
+// Windows の CI では git の起動が遅い
+setDefaultTimeout(30_000);
 
 const noon = new Date("2026-12-27T12:00:00+09:00");
 
@@ -114,5 +117,15 @@ describe("release", () => {
     git(dir, "remote", "set-url", "--push", "origin", origin);
     expect(release(dir, noon, () => true)).toBe(true);
     expect(git(origin, "tag", "--list")).toBe(tag);
+  });
+
+  test("止めた流しのタグが手元に残っていても、origin/main の先頭に打ち直す", () => {
+    git(dir, "tag", "-a", tag, "-m", tag);
+    commit(other, "second");
+    git(other, "push", "-q", "origin", "main");
+
+    expect(release(dir, noon, () => true)).toBe(true);
+
+    expect(git(origin, "rev-parse", `${tag}^{commit}`)).toBe(git(origin, "rev-parse", "main"));
   });
 });

@@ -40,7 +40,8 @@ export function release(dir: string, now: Date, confirm: (message: string) => bo
   }
 
   // 署名は利用者の tag.gpgsign に任せる(リポジトリの ruleset が署名を求める)
-  git("tag", "-a", tag, "-m", tag, commit);
+  // origin に無いことは確かめたので、止めた流しが手元に残したタグは上書きしてよい
+  git("tag", "-f", "-a", tag, "-m", tag, commit);
   try {
     git("push", "origin", `refs/tags/${tag}`);
   } catch (e) {

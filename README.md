@@ -46,3 +46,4 @@ mise install
 | `mise run web-test` | 画面のテスト |
 | `mise run web-lint` | 画面の Oxlint |
 | `mise run web-format` | 画面の整形(Oxfmt) |
+| `mise run release` | 次の版(`yyyy.MM.dd.NNN`)のタグを打って push する(リリースが始まる) |
