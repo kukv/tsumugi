@@ -182,6 +182,12 @@ export class Git implements apptask.Git, appoutcome.Git {
     return true;
   }
 
+  // deleteBranch は取り込み済みかを見ずに b を消す。b がすでに無ければ何もしない。
+  async deleteBranch(repoDir: fspath.Abs, b: branch.Name, signal?: AbortSignal): Promise<void> {
+    if (!(await localBranchExists(repoDir, b, signal))) return;
+    await run(["-C", repoDir.toString(), "branch", "-D", b.toString()], signal);
+  }
+
   // gitDirs は worktree の git の置き場と、本体と共通の置き場を絶対パスで返す。
   // 失敗は、起動できない理由を画面に出せるよう ConflictError で包む。理由は git の標準エラーだけにし、
   // 流したコマンドと worktree のパスは載せない(全文はログに出す)。取り消しは signal.reason をそのまま投げる。

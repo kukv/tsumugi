@@ -148,12 +148,12 @@ export type Deps = {
 };
 
 const taskDirTaken = "同じ名前のタスクのディレクトリがすでにあります: ";
-const closeStopped = "途中で停止しました。もう一度終了してください: ";
+const closeStopped = "途中で停止しました。もう一度削除してください: ";
 
 // Service はタスクのユースケース。
 export class Service {
   private readonly deps: Deps;
-  // mu は spawn と cutBranch と cutLeadBranch と close と add と migrateSolo と approve と approvePendingIn を直列にする(閉じている途中に、retire していないエージェントや worktree が増えないように)。
+  // mu は spawn と cutBranch と cutLeadBranch と close と discard と archive と restore と add と migrateSolo と approve と approvePendingIn を直列にする(閉じている途中に、retire していないエージェントや worktree が増えないように)。
   private readonly mu = new Serial();
 
   constructor(deps: Deps) {
@@ -306,6 +306,36 @@ export class Service {
     return t.blockers(d);
   }
 
+  // archive はエージェントを全員止め、タスクをアーカイブして保存し、TaskChanged を発行する。
+  // worktree もブランチも記録も消さないので、未コミット・未 push があってもよい。
+  // 止めたままにして、以後の送信を断る(アプリを開き直したあとは、保存した印で session.Manager が断る)。
+  // 途中で失敗したら、全員を reinstate してから投げる。
+  archive(id: task.ID, signal?: AbortSignal): Promise<void> {
+    return this.mu.run(async () => {
+      const t = await this.deps.tasks.find(id, signal);
+      await this.retire(
+        t,
+        async () => {
+          await this.deps.tasks.update(id, (cur) => cur.archive(), signal);
+        },
+        signal,
+      );
+      this.deps.publisher.publish({ type: "TaskChanged", task: id });
+    });
+  }
+
+  // restore はタスクをアーカイブから戻して保存し、また送れるようにして TaskChanged を発行する。
+  // エージェントは起こさない(次に送ったときに、続きから起動する)。
+  restore(id: task.ID, signal?: AbortSignal): Promise<void> {
+    return this.mu.run(async () => {
+      const t = await this.deps.tasks.update(id, (cur) => cur.restore(), signal);
+      for (const a of t.members()) {
+        await this.deps.stopper.reinstate(a.id);
+      }
+      this.deps.publisher.publish({ type: "TaskChanged", task: id });
+    });
+  }
+
   // close はタスクを閉じる。未コミット・未 push があれば、何も消さずに ConflictError を投げる。
   // 途中で失敗しても、もう一度呼べば残りを片づけられる(消えた worktree とブランチは消し済みとして進む)。
   // 全員を引退させたあとでタスクを消すまでに失敗したときは、もう一度閉じるよう伝える ConflictError(cause に元のエラー)を投げる。
@@ -315,45 +345,64 @@ export class Service {
     return this.mu.run(async () => {
       const t = await this.deps.tasks.find(id, signal);
       await this.requireClosable(t, signal);
-      await this.retire(t, signal);
-      try {
-        await this.dismantle(t, signal);
-      } catch (e) {
-        // 全員を引退させたまま止まり、もう一度閉じるまで誰にも送れないので、それを伝える
-        throw new ConflictError(closeStopped + (e instanceof Error ? e.message : String(e)), { cause: e });
-      }
-      for (const a of t.members()) {
-        await this.deps.timeline.delete(a.id, signal);
-        await this.deps.outbox.delete(a.id, signal);
-        await this.deps.contexts.delete(a.id, signal);
-        await this.deps.attachments.delete(a.id, signal);
-      }
+      // 止まる直前にエージェントが書いたファイルを force で消さないよう、止めてからもう一度確かめる
+      await this.retire(t, () => this.requireClosable(t, signal), signal);
+      await this.remove(t, false, signal);
     });
   }
 
-  // dismantle は worktree とタスクのディレクトリ、取り込み済みのブランチを消し、タスクを消す。
-  private async dismantle(t: task.Task, signal?: AbortSignal): Promise<void> {
+  // discard は未コミット・未 push の変更ごとタスクを閉じ、取り込んでいないローカルブランチも消す。
+  // 変更の有無は調べない。origin のブランチには触れない。途中で失敗したときの扱いは close と同じ。
+  discard(id: task.ID, signal?: AbortSignal): Promise<void> {
+    return this.mu.run(async () => {
+      const t = await this.deps.tasks.find(id, signal);
+      await this.retire(t, async () => {}, signal);
+      await this.remove(t, true, signal);
+    });
+  }
+
+  // remove は止め終えたタスクを消し、メンバーの記録を消す。discard なら取り込んでいないブランチも消す。
+  private async remove(t: task.Task, discard: boolean, signal?: AbortSignal): Promise<void> {
+    try {
+      await this.dismantle(t, discard, signal);
+    } catch (e) {
+      // 全員を引退させたまま止まり、もう一度閉じるまで誰にも送れないので、それを伝える
+      throw new ConflictError(closeStopped + (e instanceof Error ? e.message : String(e)), { cause: e });
+    }
+    for (const a of t.members()) {
+      await this.deps.timeline.delete(a.id, signal);
+      await this.deps.outbox.delete(a.id, signal);
+      await this.deps.contexts.delete(a.id, signal);
+      await this.deps.attachments.delete(a.id, signal);
+    }
+  }
+
+  // dismantle は worktree とタスクのディレクトリ、ローカルブランチ(discard でなければ取り込み済みだけ)を消し、タスクを消す。
+  private async dismantle(t: task.Task, discard: boolean, signal?: AbortSignal): Promise<void> {
     for (const w of t.worktrees()) {
       await this.removeWorktree(w, signal);
     }
     await this.deps.dirs.removeAll(t.dir, signal);
     for (const { repoDir, branch: b, base } of [...t.agents, ...t.checkouts]) {
       if (b.isZero()) continue;
-      await this.deps.git.deleteBranchIfMerged(repoDir, b, base, signal);
+      if (!discard) {
+        await this.deps.git.deleteBranchIfMerged(repoDir, b, base, signal);
+      } else if (!b.equals(base)) {
+        await this.deps.git.deleteBranch(repoDir, b, signal);
+      }
     }
     await this.deps.tasks.delete(t.id, signal);
   }
 
-  // retire はメンバー全員を retire で止め(閉じる途中に届いたメッセージでプロセスを起こさないため)、止めたあとにもう一度閉じられるか確かめる。
-  // 閉じるのをやめるときは、全員を reinstate してから投げる。
-  private async retire(t: task.Task, signal?: AbortSignal): Promise<void> {
+  // retire はメンバー全員を retire で止め(閉じる途中に届いたメッセージでプロセスを起こさないため)、止めたあとに then を呼ぶ。
+  // 停止か then が失敗したら、全員を reinstate してから投げる。
+  private async retire(t: task.Task, then: () => Promise<void>, signal?: AbortSignal): Promise<void> {
     const members = t.members();
     try {
       for (const a of members) {
         await this.deps.stopper.retire(a.id, signal);
       }
-      // 止まる直前にエージェントが書いたファイルを force で消さないよう、止めてからもう一度確かめる
-      await this.requireClosable(t, signal);
+      await then();
     } catch (e) {
       for (const a of members) {
         await this.deps.stopper.reinstate(a.id);
@@ -368,7 +417,7 @@ export class Service {
     t.requireClosable(d);
   }
 
-  // removeWorktree は worktree を消す。止めたあとの requireClosable を通ったあとなので、サブモジュールがあっても消せるよう force で消す。
+  // removeWorktree は worktree を消す。止めたあとの requireClosable を通ったか、変更を捨てると決めたあとなので、サブモジュールがあっても消せるよう force で消す。
   // ディレクトリがすでに無ければ、残った登録を prune で消す(登録が残るとブランチを消せないため)。
   private async removeWorktree(w: task.Worktree, signal?: AbortSignal): Promise<void> {
     if (!(await this.deps.dirs.exists(w.dir, signal))) {

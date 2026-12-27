@@ -182,3 +182,13 @@ describe("TestSpawnSkipsTouchedCheckout", () => {
     expect(p.checkout).toEqual(c);
   });
 });
+
+describe("アーカイブしたタスク", () => {
+  test("エージェントを増やせず、戻すと増やせる", () => {
+    const tk = leadTask("github.com/kukv/aurora");
+    const br = mustBranch("align-url");
+    expect(() => tk.archive().requireSpawnable(br)).toThrow(new ConflictError("アーカイブ済みのタスクです").message);
+    expect(tk.archive().restore()).toEqual(tk);
+    expect(tk.archive().restore().requireSpawnable(br)).toEqual(br);
+  });
+});

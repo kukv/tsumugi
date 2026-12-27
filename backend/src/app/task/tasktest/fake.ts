@@ -310,6 +310,16 @@ export class Git implements TaskGit {
   // deleteBranchIfMerged はいつも取り込み済みとして消す。無ければ false、worktree で使っていれば本物と同じく投げる。
   async deleteBranchIfMerged(repoDir: fspath.Abs, b: branch.Name): Promise<boolean> {
     await this.record(call({ method: "DeleteBranchIfMerged", repoDir, branch: b }));
+    return this.dropBranch(repoDir, b);
+  }
+
+  async deleteBranch(repoDir: fspath.Abs, b: branch.Name): Promise<void> {
+    await this.record(call({ method: "DeleteBranch", repoDir, branch: b }));
+    this.dropBranch(repoDir, b);
+  }
+
+  // dropBranch は b を消し、消したかを返す。無ければ false、worktree で使っていれば本物の git と同じく投げる。
+  private dropBranch(repoDir: fspath.Abs, b: branch.Name): boolean {
     const key = refKey({ repoDir, branch: b });
     if (!this.branches.has(key)) return false;
     for (const [p, h] of this.heads) {

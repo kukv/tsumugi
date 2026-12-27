@@ -43,9 +43,10 @@ export function planSpawn(t: Task, c: Checkout, b: branch.Name, touched: boolean
 }
 
 // 作る前に分かる理由で断り、使うブランチ名を返す(git に触れずに決められるものだけ)。
-// ブランチ名は resolveBranch の決まりで決め、エージェントが maxAgents 体いれば ConflictError。
+// ブランチ名は resolveBranch の決まりで決め、アーカイブしたタスクか、エージェントが maxAgents 体いれば ConflictError。
 // ws_spawn がリポを足す前と、spawn の中で同じものを呼ぶ。
 export function requireSpawnable(t: Task, proposed: branch.Name): branch.Name {
+  t.requireActive();
   const name = t.resolveBranch(proposed);
   requireRoom(t);
   return name;

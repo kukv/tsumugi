@@ -328,6 +328,24 @@ export class Service {
     await this.d.tasks.close(id);
   }
 
+  // discardTask は未コミット・未 push の変更とローカルブランチごとタスクを閉じる。
+  async discardTask(taskId: string): Promise<void> {
+    const id = task.parseID(taskId);
+    await this.d.tasks.discard(id);
+  }
+
+  // archiveTask はエージェントを止め、何も消さずにタスクを一覧から外す。
+  async archiveTask(taskId: string): Promise<void> {
+    const id = task.parseID(taskId);
+    await this.d.tasks.archive(id);
+  }
+
+  // restoreTask はアーカイブしたタスクを一覧に戻す。
+  async restoreTask(taskId: string): Promise<void> {
+    const id = task.parseID(taskId);
+    await this.d.tasks.restore(id);
+  }
+
   async settings(): Promise<SettingsView> {
     const st = await this.d.settings.get();
     return {

@@ -547,3 +547,21 @@ describe("TestGitDirs", () => {
     timeout,
   );
 });
+
+describe("deleteBranch", () => {
+  it(
+    "取り込んでいないブランチも消し、もう無ければ何もしない",
+    async () => {
+      const { clone } = await newOriginAndClone();
+      const g = new Git();
+      await gitT(clone.toString(), "switch", "-c", "unmerged");
+      await commitFile(clone.toString(), "extra");
+      await gitT(clone.toString(), "switch", "main");
+
+      await g.deleteBranch(clone, name("unmerged"));
+      expect(await g.branchExists(clone, name("unmerged"))).toBe(false);
+      await g.deleteBranch(clone, name("unmerged"));
+    },
+    timeout,
+  );
+});

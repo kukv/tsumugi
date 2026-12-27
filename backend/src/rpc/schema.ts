@@ -70,6 +70,9 @@ export type TsumugiRPC = {
       renameTask: Request<{ taskId: string; title: string }, void>;
       checkClose: Request<{ taskId: string }, BlockerView[]>;
       closeTask: Request<{ taskId: string }, void>;
+      discardTask: Request<{ taskId: string }, void>;
+      archiveTask: Request<{ taskId: string }, void>;
+      restoreTask: Request<{ taskId: string }, void>;
       setViewing: Request<{ agentId: string }, void>;
       closeWorkspace: Request<{ name: string; removeDir: boolean }, WorkspaceClosedView>;
       openPolicy: Request<{ name: string }, void>;
