@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { sampleOrchestrator, sampleTask, sampleTeamAgent, sampleTeamTask, sampleTree } from "../../testing/samples";
+import { sampleLead, sampleTask, sampleTeamAgent, sampleTeamTask, sampleTree } from "../../testing/samples";
 import { withApi } from "../../testing/StoryProviders";
 import { Sidebar } from "./Sidebar";
 
@@ -14,7 +14,7 @@ const meta: Meta<typeof Sidebar> = {
     // 本物は Shell が渡す(app/Shell と features/WorkspaceMenu の Story で見る)
     switcher: <p className="m-0 flex h-10 items-center px-2 text-sm font-semibold">home-lab</p>,
     selectedTaskId: sampleTeamTask.id,
-    selectedAgentId: sampleOrchestrator.id,
+    selectedAgentId: sampleLead.id,
     onSelect: () => {},
     onSettings: () => {},
     onRename: () => {},
@@ -47,7 +47,7 @@ export const エージェントを選んでいる: Story = { args: { selectedAge
 
 const statuses = ["starting", "working", "waiting", "idle", "stopped"];
 
-// 状態ごとの印と文言。上はソロ、下はオーケストレーターのいるタスク
+// 状態ごとの印と文言。上はソロ、下はリードのいるタスク
 export const 状態の一覧: Story = {
   args: {
     ...nothingSelected,
@@ -64,7 +64,7 @@ export const 状態の一覧: Story = {
           ...sampleTeamTask,
           id: `team-${status}`,
           title: `team-${status}-とても長い名前は途中で切る`,
-          agents: [{ ...sampleOrchestrator, status }],
+          agents: [{ ...sampleLead, status }],
         })),
       ],
     },

@@ -17,7 +17,7 @@ type Props = {
   onCreated: (task: TaskView) => void;
 };
 
-// 選んでいるワークスペースにタスクを作る。聞くのはタスク名とリポジトリ(任意。いくつ選んでもオーケストレーターのいるタスク)
+// 選んでいるワークスペースにタスクを作る。聞くのはタスク名とリポジトリ(任意。いくつ選んでもリードのいるタスク)
 export function NewTaskDialog(props: Props) {
   // 閉じている間は描かず、開くたびに入力を空にする
   return props.open ? <NewTaskContent {...props} /> : null;
@@ -129,8 +129,8 @@ function NewTaskContent({ onOpenChange, onCreated, workspace: initialWorkspace }
           />
           <p className="m-0 text-xs text-ink-sub">
             {selected.length === 0
-              ? "選ばずに作ると、オーケストレーターが要るリポジトリを足しながら進めます"
-              : "オーケストレーターが、リポジトリごとのエージェントに作業を分けます"}
+              ? "選ばずに作ると、リードが要るリポジトリを足しながら進めます"
+              : "リードが、リポジトリごとのエージェントに作業を分けます"}
           </p>
         </div>
         {fetchFailed && (

@@ -13,13 +13,13 @@ export function statusLabel(status: string): string {
   return labels[status] ?? status;
 }
 
-// リードの名前(バックエンドの timeline.fromOrchestrator と fromLegacyOrchestrator。ItemView.from / to にもこの名前で入る。
+// リードの名前(バックエンドの timeline.fromLead と fromLegacyLead。ItemView.from / to にもこの名前で入る。
 // orchestrator は古い記録に残る前の名前)と、その表示
 const leadNames = ["lead", "orchestrator"];
 export function isLeadName(name: string): boolean {
   return leadNames.includes(name);
 }
-export const orchestratorLabel = "オーケストレーター";
+export const leadLabel = "リード";
 
 // アプリ自身が送り手のときの名前。user の message でこの名前なら、人の発言でなくアプリの知らせ
 export const appSender = "@tsumugi";
@@ -29,10 +29,10 @@ export const appToUserSender = "@tsumugi:user";
 
 // 送り手・宛先の名前(ItemView.from / to)の表示。エージェントの名前は lead と orchestrator にならない(バックエンドが <owner>-<name> にする)
 export function displayName(name: string): string {
-  return isLeadName(name) ? orchestratorLabel : name;
+  return isLeadName(name) ? leadLabel : name;
 }
 
-// エージェント(オーケストレーターを含む)の表示の名前
+// エージェント(リードを含む)の表示の名前
 export function agentLabel(agent: AgentView): string {
-  return agent.role === "orchestrator" ? orchestratorLabel : agent.name;
+  return agent.role === "lead" ? leadLabel : agent.name;
 }

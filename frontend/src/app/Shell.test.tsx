@@ -8,7 +8,7 @@ import {
   sampleAgent,
   sampleBlockers,
   sampleManyWorkspaces,
-  sampleOrchestrator,
+  sampleLead,
   sampleTask,
   sampleTeamAgent,
   sampleTeamTask,
@@ -73,7 +73,7 @@ test("起動すると、先頭のワークスペースの先頭のタスクの�
   await start();
   expect(await heading("fix-warden-login")).toBeTruthy();
   expect(await switcher("home-lab")).toBeTruthy();
-  expect(screen.getByText("オーケストレーター ⇄ warden-tf")).toBeTruthy();
+  expect(screen.getByText("リード ⇄ warden-tf")).toBeTruthy();
   expect(await screen.findByText("push してよいですか?")).toBeTruthy();
 });
 
@@ -92,7 +92,7 @@ test("ワークスペースを替えて戻ると、最後に見ていたエー�
   const { user } = await start();
   await user.click(await row(/^コールバックを揃える 指揮/));
   await user.click(await row("aurora 返事待ち"));
-  expect(await screen.findByText("オーケストレーター ⇄ aurora")).toBeTruthy();
+  expect(await screen.findByText("リード ⇄ aurora")).toBeTruthy();
 
   await user.click(await switcher("home-lab"));
   await user.click(button(/^task-mgmt/));
@@ -101,7 +101,7 @@ test("ワークスペースを替えて戻ると、最後に見ていたエー�
   await user.click(button(/^home-lab/));
 
   expect(await heading("コールバックを揃える")).toBeTruthy();
-  expect(screen.getByText("オーケストレーター ⇄ aurora")).toBeTruthy();
+  expect(screen.getByText("リード ⇄ aurora")).toBeTruthy();
 });
 
 test("⌘2 で 2 番目のワークスペースへ移り、そのあとも ⌘1 は 1 番目のまま", async () => {
@@ -210,7 +210,7 @@ test("返事待ちの一覧から、別のワークスペースの会話へ移�
   await user.click(button("aurora home-lab / コールバックを揃える"));
 
   expect(await heading("コールバックを揃える")).toBeTruthy();
-  expect(screen.getByText("オーケストレーター ⇄ aurora")).toBeTruthy();
+  expect(screen.getByText("リード ⇄ aurora")).toBeTruthy();
   expect(await switcher("home-lab")).toBeTruthy();
 });
 
@@ -246,7 +246,7 @@ test("見ていたタスクを閉じると、残りの先頭が開き、その�
   await confirmClose(user, "タスクを閉じる", "タスクを閉じる");
 
   expect(await heading("コールバックを揃える")).toBeTruthy();
-  await composerFocused("オーケストレーター");
+  await composerFocused("リード");
 });
 
 test("見ていないタスクを行のメニューから閉じると、見ている会話はそのままで、フォーカスは本体に移る", async () => {
@@ -292,7 +292,7 @@ test("ワークスペースを閉じるシートで止まるタスクを開く�
   await user.click(await within(sheet).findByRole("button", { name: "そのタスクを開く（コールバックを揃える）" }));
 
   await noDialog();
-  expect(await screen.findByText("あなた ⇄ オーケストレーター")).toBeTruthy();
+  expect(await screen.findByText("あなた ⇄ リード")).toBeTruthy();
 });
 
 test("サイドバーの行のメニューの「名前を変える」で、そのタスクが開き、見出しが欄になってフォーカスが入る", async () => {
@@ -302,7 +302,7 @@ test("サイドバーの行のメニューの「名前を変える」で、そ�
 
   const field = await screen.findByRole("textbox", { name: "タスクの名前" });
   expect(field).toHaveProperty("value", "コールバックを揃える");
-  expect(screen.getByText("あなた ⇄ オーケストレーター")).toBeTruthy();
+  expect(screen.getByText("あなた ⇄ リード")).toBeTruthy();
   // 会話の入力欄がフォーカスを取る時間が過ぎても奪われない
   await act(() => new Promise((resolve) => setTimeout(resolve, 120)));
   expect(document.activeElement).toBe(field);
@@ -417,7 +417,7 @@ test("鉛筆で選んでいるワークスペースにタスクを作ると、�
     id: "00000000-0000-4000-8000-000000000199",
     name: "new-task",
     title: "new-task",
-    agents: [sampleOrchestrator, sampleTeamAgent],
+    agents: [sampleLead, sampleTeamAgent],
   };
   let tree = sampleTree;
   const api: Partial<Api> = {
@@ -754,7 +754,7 @@ test("見ていたタスクを閉じると、代わりに出た会話を見て�
   await user.click(button("タスクを閉じる"));
   await confirmClose(user, "タスクを閉じる", "タスクを閉じる");
 
-  await waitFor(() => expect(setViewing).toHaveBeenLastCalledWith(sampleOrchestrator.id));
+  await waitFor(() => expect(setViewing).toHaveBeenLastCalledWith(sampleLead.id));
 });
 
 test("見ている会話を伝えられなくても、何も出さずに会話を開く", async () => {
@@ -787,7 +787,7 @@ test("増えたばかりでツリーに無いエージェントの通知は、�
   tree = sampleTree;
   await act(() => queryClient.invalidateQueries({ queryKey: ["tree"] }));
 
-  expect(await screen.findByText("オーケストレーター ⇄ aurora")).toBeTruthy();
+  expect(await screen.findByText("リード ⇄ aurora")).toBeTruthy();
 });
 
 test("確認が出ないまま自分で会話を選び直したら、通知の指定は捨てる", async () => {

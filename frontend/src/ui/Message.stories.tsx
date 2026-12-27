@@ -23,21 +23,21 @@ export const Tones: StoryObj<typeof Message> = {
   ),
 };
 
-// 送り手の種類 × 置く側 × 宛先の有無。エージェントの会話ではオーケストレーターが右、
-// オーケストレーターの会話ではオーケストレーター自身とエージェントの報告が左
+// 送り手の種類 × 置く側 × 宛先の有無。エージェントの会話ではリードが右、
+// リードの会話ではリード自身とエージェントの報告が左
 export const 送り手と宛先: StoryObj<typeof Message> = {
   render: () => (
     <div className="flex w-[780px] flex-col gap-4 bg-surface p-6">
-      <Message author="オーケストレーター" initial="オ" tone="orchestrator" side="right" time="10:01">
+      <Message author="リード" initial="リ" tone="lead" side="right" time="10:01">
         ingress のコールバックを /auth/callback で受けるように直してください。
       </Message>
-      <Message author="aurora" to="オーケストレーター" initial="A" tone="agent" side="left" time="10:06">
+      <Message author="aurora" to="リード" initial="A" tone="agent" side="left" time="10:06">
         直しました。kustomize build も通っています。
       </Message>
-      <Message author="オーケストレーター" initial="オ" tone="orchestrator" side="left" time="10:00">
+      <Message author="リード" initial="リ" tone="lead" side="left" time="10:00">
         リポごとにエージェントを作って進めます。
       </Message>
-      <Message author="オーケストレーター" to="aurora" initial="オ" tone="orchestrator" side="left" time="10:01">
+      <Message author="リード" to="aurora" initial="リ" tone="lead" side="left" time="10:01">
         ingress のコールバックを /auth/callback で受けるように直してください。
       </Message>
       <Message author="aurora" initial="A" tone="agent" side="left" time="10:06">
@@ -54,7 +54,7 @@ export const 送り手と宛先: StoryObj<typeof Message> = {
 export const 送れなかった: StoryObj<typeof Message> = {
   render: () => (
     <div className="flex w-[780px] flex-col gap-4 bg-surface p-6">
-      <Message author="aurora" to="オーケストレーター" initial="A" tone="agent" side="left" time="10:06">
+      <Message author="aurora" to="リード" initial="A" tone="agent" side="left" time="10:06">
         直しました。kustomize build も通っています。
       </Message>
       <Message
@@ -64,15 +64,15 @@ export const 送れなかった: StoryObj<typeof Message> = {
         tone="agent"
         side="left"
         time="10:06"
-        failure="入力が正しくありません: エージェントが送れる宛先は orchestrator だけです"
+        failure="入力が正しくありません: エージェントが送れる宛先は lead だけです"
       >
         そちらも /auth/callback に合わせてください。
       </Message>
       <Message
-        author="オーケストレーター"
+        author="リード"
         to="stratus"
-        initial="オ"
-        tone="orchestrator"
+        initial="リ"
+        tone="lead"
         side="left"
         time="10:08"
         failure="いまの状態ではできません: 閉じているタスクです"

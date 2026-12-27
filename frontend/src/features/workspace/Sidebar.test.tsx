@@ -4,7 +4,7 @@ import { expect, test, vi } from "vitest";
 import type { Api, TaskView } from "../../api/client";
 import { fakeApi } from "../../testing/fakeApi";
 import { renderWithApi } from "../../testing/render";
-import { sampleOrchestrator, sampleTask, sampleTeamAgent, sampleTeamTask, sampleTree } from "../../testing/samples";
+import { sampleLead, sampleTask, sampleTeamAgent, sampleTeamTask, sampleTree } from "../../testing/samples";
 import { Sidebar } from "./Sidebar";
 
 function renderSidebar(props: Partial<React.ComponentProps<typeof Sidebar>> = {}, api?: Api) {
@@ -45,29 +45,29 @@ function rowsOf(title: string): string[] {
     });
 }
 
-test("選んでいるオーケストレーター付きのタスクだけ、エージェントの行を並べ、オーケストレーターの行は作らない", () => {
-  renderSidebar({ selectedTaskId: sampleTeamTask.id, selectedAgentId: sampleOrchestrator.id });
+test("選んでいるリード付きのタスクだけ、エージェントの行を並べ、リードの行は作らない", () => {
+  renderSidebar({ selectedTaskId: sampleTeamTask.id, selectedAgentId: sampleLead.id });
   expect(rowsOf("コールバックを揃える")).toEqual([
     "コールバックを揃える 指揮 作業中 返事待ち 1",
     "aurora 返事待ち",
     "warden-tf 待機中",
   ]);
-  expect(screen.queryByText("オーケストレーター")).toBeNull();
+  expect(screen.queryByText("リード")).toBeNull();
 });
 
-test("選んでいないオーケストレーター付きのタスクには、エージェントの行を出さない", () => {
+test("選んでいないリード付きのタスクには、エージェントの行を出さない", () => {
   renderSidebar();
   expect(rowsOf("コールバックを揃える")).toEqual(["コールバックを揃える 指揮 作業中 返事待ち 1"]);
 });
 
-test("オーケストレーターの返事待ちも、タスクの行の件数に数える", () => {
-  const agents = [{ ...sampleOrchestrator, status: "waiting" }, ...sampleTeamTask.agents.slice(1)];
+test("リードの返事待ちも、タスクの行の件数に数える", () => {
+  const agents = [{ ...sampleLead, status: "waiting" }, ...sampleTeamTask.agents.slice(1)];
   renderSidebar({ workspace: withTasks({ ...sampleTeamTask, agents }) });
   expect(rowsOf("コールバックを揃える")).toEqual(["コールバックを揃える 指揮 返事待ち 返事待ち 2"]);
 });
 
-test("返事待ちが無ければ、オーケストレーターの状態を出す", () => {
-  renderSidebar({ workspace: withTasks({ ...sampleTeamTask, agents: [{ ...sampleOrchestrator, status: "idle" }] }) });
+test("返事待ちが無ければ、リードの状態を出す", () => {
+  renderSidebar({ workspace: withTasks({ ...sampleTeamTask, agents: [{ ...sampleLead, status: "idle" }] }) });
   expect(rowsOf("コールバックを揃える")).toEqual(["コールバックを揃える 指揮 待機中"]);
 });
 
@@ -76,7 +76,7 @@ test.each([
   ["waiting", "text-waiting"],
   ["idle", "text-idle"],
 ])("指揮の印の色は、エージェントでなく指揮の状態に従う(%s)", (status, color) => {
-  const agents = [{ ...sampleOrchestrator, status }, ...sampleTeamTask.agents.slice(1)];
+  const agents = [{ ...sampleLead, status }, ...sampleTeamTask.agents.slice(1)];
   renderSidebar({ workspace: withTasks({ ...sampleTeamTask, agents }) });
   const glyph = screen.getByRole("button", { name: /^コールバックを揃える 指揮/ }).querySelector("svg");
   expect(glyph?.classList.contains(color)).toBe(true);
@@ -91,11 +91,11 @@ test("ソロのタスクは状態だけを添えた 1 行で、押すと唯一�
   expect(onSelect).toHaveBeenCalledWith(sampleTask, sampleTask.agents[0]);
 });
 
-test("オーケストレーター付きのタスクを押すとオーケストレーターを、エージェントの行を押すとそのエージェントを選ぶ", async () => {
+test("リード付きのタスクを押すとリードを、エージェントの行を押すとそのエージェントを選ぶ", async () => {
   const user = userEvent.setup();
-  const { onSelect } = renderSidebar({ selectedTaskId: sampleTeamTask.id, selectedAgentId: sampleOrchestrator.id });
+  const { onSelect } = renderSidebar({ selectedTaskId: sampleTeamTask.id, selectedAgentId: sampleLead.id });
   await user.click(screen.getByRole("button", { name: /^コールバックを揃える 指揮/ }));
-  expect(onSelect).toHaveBeenLastCalledWith(sampleTeamTask, sampleOrchestrator);
+  expect(onSelect).toHaveBeenLastCalledWith(sampleTeamTask, sampleLead);
   await user.click(screen.getByRole("button", { name: "aurora 返事待ち" }));
   expect(onSelect).toHaveBeenLastCalledWith(sampleTeamTask, sampleTeamAgent);
 });

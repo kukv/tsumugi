@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import type { AgentView, TaskView, WorkspaceView } from "../../api/client";
 import { cx } from "../../ui/cx";
 import { drag } from "../../ui/drag";
-import { OrchestratorGlyph, StatusGlyph } from "../../ui/StatusGlyph";
+import { LeadGlyph, StatusGlyph } from "../../ui/StatusGlyph";
 import { type TaskActions, TaskMenu } from "../task/TaskMenu";
 import { statusLabel } from "./agentStatus";
 import { leadOf } from "./lastSeen";
@@ -18,7 +18,7 @@ type Props = {
   switcher: ReactNode;
   selectedTaskId: string | null;
   selectedAgentId: string | null;
-  // タスクを押したときは、オーケストレーターがいればオーケストレーター、ソロなら唯一のエージェントを選ぶ
+  // タスクを押したときは、リードがいればリード、ソロなら唯一のエージェントを選ぶ
   onSelect: (task: TaskView, agent: AgentView | null) => void;
   onSettings: () => void;
 } & TaskActions;
@@ -64,36 +64,32 @@ export function Sidebar({ workspace, ready, switcher, onSettings, ...rest }: Pro
 type TaskRowsProps = Omit<Props, "workspace" | "ready" | "switcher" | "onSettings"> & { task: TaskView };
 
 function TaskRows({ task, selectedTaskId, selectedAgentId, onSelect, ...actions }: TaskRowsProps) {
-  const lead = leadOf(task);
-  const orchestrator = lead?.role === "orchestrator" ? lead : null;
+  const first = leadOf(task);
+  const lead = first?.role === "lead" ? first : null;
   const selected = task.id === selectedTaskId;
-  // エージェントの行を並べるのは、オーケストレーターのいるタスクを選んでいるときだけ。オーケストレーターの行は作らない
-  const members = orchestrator && selected ? task.agents.filter((a) => a !== orchestrator) : [];
-  const waiting = orchestrator ? waitingCount(task) : 0;
+  // エージェントの行を並べるのは、リードのいるタスクを選んでいるときだけ。リードの行は作らない
+  const members = lead && selected ? task.agents.filter((a) => a !== lead) : [];
+  const waiting = lead ? waitingCount(task) : 0;
   return (
     <li className="flex flex-col gap-px">
       <Row
-        glyph={
-          orchestrator ? (
-            <OrchestratorGlyph status={orchestrator.status} />
-          ) : (
-            lead && <StatusGlyph status={lead.status} />
-          )
-        }
+        glyph={lead ? <LeadGlyph status={lead.status} /> : first && <StatusGlyph status={first.status} />}
         label={task.title}
         // 名前を変えたタスクでも、作ったときのタスク名を確かめられるようにする
         tooltip={task.name}
         note={
           <>
             {/* 印の形と色で示していることを、読み上げにも入れる */}
-            {orchestrator && (
-              <span className="sr-only">指揮 {waiting > 0 && `${statusLabel(orchestrator.status)} `}</span>
+            {lead && <span className="sr-only">指揮 {waiting > 0 && `${statusLabel(lead.status)} `}</span>}
+            {waiting > 0 ? (
+              <WaitingNote>返事待ち {waiting}</WaitingNote>
+            ) : (
+              first && <StatusNote status={first.status} />
             )}
-            {waiting > 0 ? <WaitingNote>返事待ち {waiting}</WaitingNote> : lead && <StatusNote status={lead.status} />}
           </>
         }
         selected={selected && !members.some((a) => a.id === selectedAgentId)}
-        onClick={() => onSelect(task, lead)}
+        onClick={() => onSelect(task, first)}
         menu={
           <TaskMenu
             task={task}

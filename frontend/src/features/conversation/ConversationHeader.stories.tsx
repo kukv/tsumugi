@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { sampleAgent, sampleOrchestrator, sampleTask, sampleTeamAgent, sampleTeamTask } from "../../testing/samples";
+import { sampleAgent, sampleLead, sampleTask, sampleTeamAgent, sampleTeamTask } from "../../testing/samples";
 import { withApi } from "../../testing/StoryProviders";
 import { ConversationHeader } from "./ConversationHeader";
 
@@ -31,9 +31,9 @@ type Story = StoryObj<typeof ConversationHeader>;
 
 export const 通常: Story = {};
 
-export const オーケストレーターの会話: Story = { args: { task: sampleTeamTask, agent: sampleOrchestrator } };
+export const リードの会話: Story = { args: { task: sampleTeamTask, agent: sampleLead } };
 
-export const オーケストレーターのいるタスクのエージェント: Story = {
+export const リードのいるタスクのエージェント: Story = {
   args: { task: sampleTeamTask, agent: sampleTeamAgent },
 };
 

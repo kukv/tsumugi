@@ -6,7 +6,7 @@ import { fakeApi } from "../../testing/fakeApi";
 import { renderWithApi } from "../../testing/render";
 import {
   sampleAgent,
-  sampleOrchestrator,
+  sampleLead,
   sampleQuestion,
   sampleTeamAgent,
   sampleTimeline,
@@ -189,18 +189,18 @@ async function sideOf(name: string, text: string): Promise<string | undefined> {
   return message.dataset.side;
 }
 
-test("エージェントの会話では、オーケストレーターからの指示が右で名前つき", async () => {
+test("エージェントの会話では、リードからの指示が右で名前つき", async () => {
   renderWithApi(<Pane agent={sampleTeamAgent} />);
 
-  // from: "orchestrator" の user は、あなたの発言と同じ右
-  expect(await sideOf("オーケストレーター", "ingress のコールバック")).toBe("right");
+  // from: "lead" の user は、あなたの発言と同じ右
+  expect(await sideOf("リード", "ingress のコールバック")).toBe("right");
   expect(await sideOf("あなた", "PR は下書きで作って")).toBe("right");
 });
 
-test("エージェントの会話では、ws_msg で送った報告が左に「aurora → オーケストレーター」で出る", async () => {
+test("エージェントの会話では、ws_msg で送った報告が左に「aurora → リード」で出る", async () => {
   renderWithApi(<Pane agent={sampleTeamAgent} />);
 
-  expect(await sideOf("aurora → オーケストレーター", "kustomize build も通っています")).toBe("left");
+  expect(await sideOf("aurora → リード", "kustomize build も通っています")).toBe("left");
 });
 
 test("ws_msg で送れなかった文は、吹き出しの下に送れなかった理由を出す", async () => {
@@ -209,27 +209,25 @@ test("ws_msg で送れなかった文は、吹き出しの下に送れなかっ�
   const [failed] = await screen.findAllByRole("article", { name: "aurora → warden-tf" });
   expect(failed.textContent).toContain("そちらも /auth/callback に合わせてください");
   expect(
-    within(failed).getByText(
-      "送れませんでした: 入力が正しくありません: エージェントが送れる宛先は orchestrator だけです",
-    ),
+    within(failed).getByText("送れませんでした: 入力が正しくありません: エージェントが送れる宛先は lead だけです"),
   ).toBeTruthy();
   // 送れた報告には出さない
-  const [sent] = screen.getAllByRole("article", { name: "aurora → オーケストレーター" });
+  const [sent] = screen.getAllByRole("article", { name: "aurora → リード" });
   expect(within(sent).queryByText(/送れませんでした/)).toBeNull();
 });
 
-test("オーケストレーターの会話は、あなたとオーケストレーターの発言だけが吹き出しで、エージェントとのやり取りは作業の行", async () => {
+test("リードの会話は、あなたとリードの発言だけが吹き出しで、エージェントとのやり取りは作業の行", async () => {
   const user = userEvent.setup();
-  renderWithApi(<Pane agent={sampleOrchestrator} />);
+  renderWithApi(<Pane agent={sampleLead} />);
 
   expect(await sideOf("あなた", "/auth/callback に揃えて")).toBe("right");
-  expect(await sideOf("オーケストレーター", "リポごとにエージェントを作って")).toBe("left");
+  expect(await sideOf("リード", "リポごとにエージェントを作って")).toBe("left");
   expect(screen.getAllByRole("article").map((a) => a.getAttribute("aria-label"))).toEqual([
     "あなた",
-    "オーケストレーター",
-    "オーケストレーター",
+    "リード",
+    "リード",
   ]);
-  expect(screen.getByRole("textbox", { name: "あなたとして オーケストレーター に送る" })).toBeTruthy();
+  expect(screen.getByRole("textbox", { name: "あなたとして リード に送る" })).toBeTruthy();
 
   // 作業を開き、届いた報告の行を開くと全文が読める
   await user.click(screen.getByRole("button", { name: /作業 4 件/ }));
@@ -242,7 +240,7 @@ test("オーケストレーターの会話は、あなたとオーケストレ�
   expect(screen.queryByText(/mcp__/)).toBeNull();
 });
 
-test("エージェントとオーケストレーターの発言は Markdown で描き、あなたの発言は書いたまま出す", async () => {
+test("エージェントとリードの発言は Markdown で描き、あなたの発言は書いたまま出す", async () => {
   const [mine, theirs] = sampleTimeline.filter((it) => it.kind === "message");
   const timeline = async () => [
     { ...mine, text: "**ここ**を直して" },
@@ -267,7 +265,7 @@ test("ソロの会話では、あなたの発言が右、エージェントの�
 test("アプリからの知らせは吹き出しでなく案内にする", async () => {
   renderWithApi(<Pane agent={sampleAgent} />, { api: fakeApi({ timeline: async () => sampleNoticeTimeline }) });
 
-  const notice = await screen.findByText(/オーケストレーターが付きました/);
+  const notice = await screen.findByText(/リードが付きました/);
   // エージェントに宛てた文だと分かる見出しが付き、本文の `ws_msg` はコードとして描かれる(バッククォートは見えない)
   expect(screen.getByText("アプリからエージェントへの知らせ")).toBeTruthy();
   expect(screen.getByText("ws_msg").tagName).toBe("CODE");

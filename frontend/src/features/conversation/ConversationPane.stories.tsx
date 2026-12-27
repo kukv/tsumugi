@@ -4,7 +4,7 @@ import { failing, pending } from "../../testing/fakeApi";
 import {
   sampleAgent,
   sampleNoticeTimeline,
-  sampleOrchestrator,
+  sampleLead,
   sampleRestartedTimeline,
   sampleTeamAgent,
 } from "../../testing/samples";
@@ -31,19 +31,19 @@ type Story = StoryObj<typeof ConversationPane>;
 // 無効になった許可確認とエラーのあと、メッセージ、たたんだ作業、返事待ちの許可確認
 export const 通常: Story = { decorators: [withApi()] };
 
-// あなたの指示は右、オーケストレーターの返事は左。エージェントとのやり取りは作業の行にまとまる
-export const オーケストレーターの会話: Story = {
-  args: { agent: sampleOrchestrator },
+// あなたの指示は右、リードの返事は左。エージェントとのやり取りは作業の行にまとまる
+export const リードの会話: Story = {
+  args: { agent: sampleLead },
   decorators: [withApi()],
 };
 
-// オーケストレーターの指示とあなたの発言は右、エージェントの作業と報告は左
-export const オーケストレーターのいるタスクのエージェント: Story = {
+// リードの指示とあなたの発言は右、エージェントの作業と報告は左
+export const リードのいるタスクのエージェント: Story = {
   args: { agent: sampleTeamAgent },
   decorators: [withApi()],
 };
 
-// アプリからの知らせ(オーケストレーターが付いた)は、吹き出しでなく案内で出る
+// アプリからの知らせ(リードが付いた)は、吹き出しでなく案内で出る
 export const アプリからの知らせ: Story = {
   decorators: [withApi({ timeline: async () => sampleNoticeTimeline })],
 };

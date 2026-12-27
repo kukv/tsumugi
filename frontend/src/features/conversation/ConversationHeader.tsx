@@ -7,7 +7,7 @@ import { showNotice } from "../../app/notice";
 import { BarButton } from "../../ui/BarButton";
 import { noDrag } from "../../ui/drag";
 import { type TaskActions, TaskMenu } from "../task/TaskMenu";
-import { agentLabel, orchestratorLabel } from "../workspace/agentStatus";
+import { agentLabel, leadLabel } from "../workspace/agentStatus";
 
 type Props = {
   task: TaskView;
@@ -20,10 +20,10 @@ type Props = {
 } & TaskActions;
 
 // 会話の見出し。タスク名と相手、右にメニュー。帯の高さと余白は Shell が決める。
-// エージェントは、オーケストレーターとの会話になる
+// エージェントは、リードとの会話になる
 export function ConversationHeader({ task, agent, renaming, onRenameEnd, composerRef, ...actions }: Props) {
   const menuRef = useRef<HTMLButtonElement>(null);
-  const counterpart = agent.role === "orchestrator" ? "あなた" : orchestratorLabel;
+  const counterpart = agent.role === "lead" ? "あなた" : leadLabel;
   return (
     <div className="flex min-w-0 flex-1 items-center gap-1">
       {renaming ? (

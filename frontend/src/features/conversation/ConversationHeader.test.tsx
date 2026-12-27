@@ -7,7 +7,7 @@ import { clearNotice } from "../../app/notice";
 import { NoticeHost } from "../../app/NoticeHost";
 import { failing, fakeApi } from "../../testing/fakeApi";
 import { renderWithApi } from "../../testing/render";
-import { sampleAgent, sampleOrchestrator, sampleTask, sampleTeamAgent, sampleTeamTask } from "../../testing/samples";
+import { sampleAgent, sampleLead, sampleTask, sampleTeamAgent, sampleTeamTask } from "../../testing/samples";
 import { useTree } from "../workspace/useTree";
 import { ConversationHeader } from "./ConversationHeader";
 
@@ -23,12 +23,12 @@ test("タスクの表示名と会話の相手を出し、名前に触れると�
       <ConversationHeader task={task} agent={agent} renaming={false} onRenameEnd={() => {}} {...actions} />,
     );
 
-  header(sampleTeamTask, sampleOrchestrator);
+  header(sampleTeamTask, sampleLead);
   expect(screen.getByRole("heading", { name: "コールバックを揃える" }).title).toBe("unify-callback");
-  expect(screen.getByText("あなた ⇄ オーケストレーター")).toBeTruthy();
+  expect(screen.getByText("あなた ⇄ リード")).toBeTruthy();
   cleanup();
   header(sampleTeamTask, sampleTeamAgent);
-  expect(screen.getByText("オーケストレーター ⇄ aurora")).toBeTruthy();
+  expect(screen.getByText("リード ⇄ aurora")).toBeTruthy();
 });
 
 test("名前をダブルクリックすると onRename を呼ぶ。欄を出すかは renaming で決まる", async () => {
@@ -65,7 +65,7 @@ function rename(overrides: Partial<Api> = {}) {
       <>
         <ConversationHeader
           task={sampleTeamTask}
-          agent={sampleOrchestrator}
+          agent={sampleLead}
           renaming={renaming}
           onRenameEnd={end}
           {...actions}

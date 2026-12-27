@@ -166,17 +166,17 @@ function Centered({ children }: { children: ReactNode }) {
   return <div className="flex min-h-0 flex-1 items-center justify-center p-6 text-ink-sub">{children}</div>;
 }
 
-type Sender = { author: string; to?: string; tone: "user" | "orchestrator" | "agent" };
+type Sender = { author: string; to?: string; tone: "user" | "lead" | "agent" };
 
 // メッセージの送り手と宛先の表示。user は from(空ならあなた)、assistant はこの会話の持ち主。
 // 宛先は、エージェントが ws_msg で送った文(assistant)にだけ付ける
 function sender(agent: AgentView, item: ItemView): Sender {
   if (item.role !== "user") {
     const to = item.to === "" ? undefined : displayName(item.to);
-    return { author: agentLabel(agent), to, tone: agent.role === "orchestrator" ? "orchestrator" : "agent" };
+    return { author: agentLabel(agent), to, tone: agent.role === "lead" ? "lead" : "agent" };
   }
   if (item.from === "") return { author: "あなた", tone: "user" };
-  return { author: displayName(item.from), tone: isLeadName(item.from) ? "orchestrator" : "agent" };
+  return { author: displayName(item.from), tone: isLeadName(item.from) ? "lead" : "agent" };
 }
 
 // 左の発言の吹き出しに左端をそろえる(頭文字の 26px と間の 12px)
@@ -236,7 +236,7 @@ function TimelineItem({ agent, item, focusRef }: { agent: AgentView; item: ItemV
           // ws_msg で送れなかった理由(バックエンドが決める。送れたか、結果がまだなら空)
           failure={item.failure || undefined}
         >
-          {/* あなたの発言は書いたまま。エージェントとオーケストレーターの文は Markdown で書かれるので描く */}
+          {/* あなたの発言は書いたまま。エージェントとリードの文は Markdown で書かれるので描く */}
           {item.role === "user" && item.from === "" ? item.text : <Markdown source={item.text} />}
         </Message>
       );

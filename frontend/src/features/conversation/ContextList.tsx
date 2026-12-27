@@ -31,7 +31,7 @@ function ContextRow({ agent, onOpen }: { agent: AgentView; onOpen: (agent: Agent
   );
 }
 
-// オーケストレーターとエージェント全員のコンテキストの使用率。並びはツリーの順のまま
+// リードとエージェント全員のコンテキストの使用率。並びはツリーの順のまま
 export function ContextList({ agents, onOpen }: { agents: AgentView[]; onOpen: (agent: AgentView) => void }) {
   return (
     <ul aria-label="コンテキスト" className="m-0 flex list-none flex-col p-0">

@@ -56,13 +56,13 @@ export const 読み込み失敗: Story = {
   },
 };
 
-// リポジトリを選ばなくても作れる。オーケストレーターがあとから足す
+// リポジトリを選ばなくても作れる。リードがあとから足す
 export const リポを選ばない: Story = {
   decorators: [withApi()],
   play: () => fill([]),
 };
 
-// リポジトリ 1 つでもオーケストレーターが付き、作業を分ける
+// リポジトリ 1 つでもリードが付き、作業を分ける
 export const リポが1つ: Story = {
   decorators: [withApi()],
   play: () => fill([warden]),

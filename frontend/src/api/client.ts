@@ -104,7 +104,7 @@ export interface Api {
   closeWorkspace(name: string, removeDir: boolean): Promise<WorkspaceClosedView>;
   // ワークスペースの方針のファイルを、利用者の既定のアプリで開く(無ければ雛形を書いてから開く)
   openPolicy(name: string): Promise<void>;
-  // ワークスペースのシニアに、実装の前の spec の承認を求めるかを切り替える
+  // ワークスペースのエージェントに、実装の前の spec の承認を求めるかを切り替える
   setSpecReview(name: string, on: boolean): Promise<void>;
   setSandbox(name: string, on: boolean): Promise<void>;
   settings(): Promise<SettingsView>;

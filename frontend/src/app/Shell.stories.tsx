@@ -27,11 +27,11 @@ type Story = StoryObj<typeof Shell>;
 
 const press = async (name: string | RegExp) => userEvent.click(await screen.findByRole("button", { name }));
 
-// 先頭のタスクの会話が開く。「コールバックを揃える」はオーケストレーターのいるタスクで、右の欄も開く。
+// 先頭のタスクの会話が開く。「コールバックを揃える」はリードのいるタスクで、右の欄も開く。
 // ⌘O でワークスペースのメニュー、⌘1〜⌘5 でワークスペース、⌘⇧S でサイドバーの開閉
 export const 通常: Story = { decorators: [withApi()] };
 
-export const オーケストレーターのいるタスク: Story = {
+export const リードのいるタスク: Story = {
   decorators: [withApi()],
   play: () => press(/^コールバックを揃える 指揮/),
 };
