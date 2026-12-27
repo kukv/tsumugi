@@ -842,6 +842,25 @@ describe("TestApplySandbox", () => {
     });
   });
 
+  test("上限の時間のうちに答えが無ければ投げる", async () => {
+    const f = fakeSpawner({ controls: { apply_flag_settings: { silent: true } } });
+    const env: SandboxEnv = { home: tempDir(), env: {}, sockets: [] };
+    const p = new ClaudeProcess((parts) => ({ ...parts, pathToClaudeCodeExecutable: fakeBin }), f.spawn, {
+      sandboxSettings: (s) => sandboxSettings(s, env),
+      applyTimeoutMs: 50,
+    });
+    procs.push(p);
+    await started(f);
+    const err = await p.applySandbox(sb(tempDir())).then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+    expect(err).toBeInstanceOf(Error);
+    expect((err as Error).message).toBe(
+      "claude がサンドボックスの範囲を受け付けません: 50 ミリ秒のうちに答えがありません",
+    );
+  });
+
   test("claude が断ったら投げる", async () => {
     const { p } = await startSandboxed(tempDir(), { controls: { apply_flag_settings: { error: "使えません" } } });
     await expect(p.applySandbox(sb(tempDir()))).rejects.toThrow("使えません");

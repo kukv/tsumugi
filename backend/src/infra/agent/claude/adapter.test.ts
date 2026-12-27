@@ -658,4 +658,26 @@ process.exit(${code});
       "SSH のエージェントのソケットを調べられませんでした。SSH_AUTH_SOCK のものだけを許します",
     );
   });
+
+  // 送り直しは、起動のときにサンドボックスを掛けたプロセスにだけ効かせる(Windows と、off で起動したリード)
+  for (const [name, o] of [
+    ["Windows の指定を通した", windowsOptions(sandboxed(), String.raw`C:\Program Files\Git\bin\bash.exe`)],
+    ["範囲なしで起動した", startOpts()],
+  ] as const) {
+    test(`${name}プロセスには、送り直しを送らない`, async () => {
+      const { f } = await startWith(path.join(tempDir(), "ssh-missing"), o);
+      const p = procs.at(-1);
+      if (p === undefined) throw new Error("起動していません");
+      await p.applySandbox({ allowWrite: [fspath.newAbs(tempDir())], denyWrite: [] });
+      // 送っていれば、答えを待って返るので、もう届いている
+      const sent = f
+        .last()
+        .received.filter(
+          (l) =>
+            l["type"] === "control_request" &&
+            (l["request"] as { subtype?: unknown })["subtype"] === "apply_flag_settings",
+        );
+      expect(sent).toEqual([]);
+    });
+  }
 });

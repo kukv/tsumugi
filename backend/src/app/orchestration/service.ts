@@ -124,8 +124,9 @@ export class Service implements WsHandlers {
       return a;
     } finally {
       // 足したリポと作ったエージェントの worktree を、動いているリードの範囲に入れる。
-      // 作れなくても届けられなくても、足したリポと作った worktree は残るので組み直す
-      await this.deps.sessions.refreshSandbox(caller, signal);
+      // 作れなくても届けられなくても、足したリポと作った worktree は残るので組み直す。
+      // 取り消されても残りうるので、signal は渡さない
+      await this.deps.sessions.refreshSandbox(caller);
     }
   }
 
@@ -134,8 +135,8 @@ export class Service implements WsHandlers {
     const t = await this.deps.tasks.findByAgent(caller, signal);
     t.requireOrchestrator(caller);
     const added = await this.deps.spawner.add(t.id, input.repo, input.base, signal);
-    // 足したリポを、動いているリードの範囲に入れる
-    await this.deps.sessions.refreshSandbox(caller, signal);
+    // 足したリポを、動いているリードの範囲に入れる。取り消されても足したリポは残りうるので、signal は渡さない
+    await this.deps.sessions.refreshSandbox(caller);
     return added;
   }
 

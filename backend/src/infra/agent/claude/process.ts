@@ -26,12 +26,19 @@ import type { FlagSandbox } from "./sandbox";
 // (Manager は動いているプロセスに順に問い合わせるので、1 つが答えないと全体が止まる)。
 const defaultUsageTimeoutMs = 5000;
 
+// サンドボックスの範囲を送り直して、claude が受け付けたと答えるのを待つ上限の既定。
+// 答えなければ投げる(待ち続けると、送り直しを呼んだリードの道具の呼び出しが返らない)。
+const defaultApplyTimeoutMs = 5000;
+
 // ProcessConfig は ClaudeProcess の省略できる指定。
 export type ProcessConfig = {
   // 使用率の問い合わせを待つ上限(ミリ秒)。既定は defaultUsageTimeoutMs。
   readonly usageTimeoutMs?: number;
-  // サンドボックスの範囲から、送る指定を組む。起動のときと同じ環境で組む(アダプターが渡す)。無ければ applySandbox は投げる。
+  // サンドボックスの範囲から、送る指定を組む。起動のときにサンドボックスを掛けたときだけ、同じ環境で組むものをアダプターが渡す。
+  // 無ければ applySandbox は何もしない。
   readonly sandboxSettings?: (scope: sandbox.Scope) => FlagSandbox;
+  // サンドボックスの範囲を送り直して答えを待つ上限(ミリ秒)。既定は defaultApplyTimeoutMs。
+  readonly applyTimeoutMs?: number;
 };
 
 // withTimeout は ask を呼び、ms 以内に決まらなければ fallback を返す。ask が投げたとき(同期でも)も fallback を返す。
@@ -170,10 +177,12 @@ export class ClaudeProcess implements Process {
 
   readonly #usageTimeoutMs: number;
   readonly #sandboxSettings: ProcessConfig["sandboxSettings"];
+  readonly #applyTimeoutMs: number;
 
   constructor(build: (parts: ProcessParts) => Options, spawn: Spawner, config: ProcessConfig = {}) {
     this.#usageTimeoutMs = config.usageTimeoutMs ?? defaultUsageTimeoutMs;
     this.#sandboxSettings = config.sandboxSettings;
+    this.#applyTimeoutMs = config.applyTimeoutMs ?? defaultApplyTimeoutMs;
     this.#exited = new Promise((r) => {
       this.#markExited = () => {
         this.#hasExited = true;
@@ -226,11 +235,28 @@ export class ClaudeProcess implements Process {
   }
 
   // applySandbox は scope で組んだサンドボックスの指定を、flag の設定として送る。次の Bash から効く。
-  // claude が受け付けたと答えるまで待つ。終わっているか、断られたら投げる。
+  // サンドボックスを掛けずに起動した(組むものが無い)ときは何もしない(Windows と、off で起動したもの)。
+  // claude が受け付けたと答えるまで、上限の時間だけ待つ。終わっているか、断られたか、答えが無ければ投げる。
   async applySandbox(scope: sandbox.Scope): Promise<void> {
+    const build = this.#sandboxSettings;
+    if (build === undefined) return;
     if (this.#input.closed) throw new Error("claude に送れません: プロセスは終わっています");
-    if (this.#sandboxSettings === undefined) throw new Error("サンドボックスの指定を組めません");
-    await this.#query.applyFlagSettings({ sandbox: this.#sandboxSettings(scope) });
+    const ms = this.#applyTimeoutMs;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([
+        this.#query.applyFlagSettings({ sandbox: build(scope) }),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(
+            () =>
+              reject(new Error(`claude がサンドボックスの範囲を受け付けません: ${ms} ミリ秒のうちに答えがありません`)),
+            ms,
+          );
+        }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   async sendUser(text: string): Promise<void> {

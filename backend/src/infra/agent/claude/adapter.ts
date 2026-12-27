@@ -96,8 +96,8 @@ export class ClaudeAdapter implements Adapter {
           ...(o.tools.length > 0 ? { mcpServers: { [serverName]: mcpServer(o.tools) } } : {}),
         }),
       this.#spawn,
-      // 動いているあいだに送り直す範囲も、起動のときと同じ環境で組む
-      { sandboxSettings: (scope) => sandboxSettings(scope, sandboxEnv) },
+      // 動いているあいだに送り直す範囲も、起動のときと同じ環境で組む。掛けずに起動したもの(Windows と off)には送らない
+      o.sandbox.ok ? { sandboxSettings: (scope) => sandboxSettings(scope, sandboxEnv) } : {},
     );
   }
 

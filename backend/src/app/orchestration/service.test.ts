@@ -271,6 +271,33 @@ describe("TestAddRequiresOrchestrator", () => {
   });
 });
 
+// 取り消されても足したリポと worktree は残りうるので、範囲の送り直しには signal を渡さない。
+describe("TestRefreshSandboxIgnoresSignal", () => {
+  test("spawn", async () => {
+    const tk = teamTask();
+    const e = newEnv(tk);
+    e.spawner.agent = newAgent("nimbus");
+    e.spawner.added = addedOf(newAgent("nimbus"));
+    const signal = new AbortController().signal;
+    await e.svc.spawn(
+      orchestratorOf(tk).id,
+      { repo: "nimbus", branch: branch.zeroName, instruction: "直して" },
+      true,
+      signal,
+    );
+    expect(e.log.calls().at(-1)).toEqual({ method: "RefreshSandbox", agent: orchestratorOf(tk).id });
+  });
+
+  test("add", async () => {
+    const tk = teamTask();
+    const e = newEnv(tk);
+    e.spawner.added = addedOf(newAgent("nimbus"));
+    const signal = new AbortController().signal;
+    await e.svc.add(orchestratorOf(tk).id, { repo: "nimbus", base: branch.zeroName }, signal);
+    expect(e.log.calls().at(-1)).toEqual({ method: "RefreshSandbox", agent: orchestratorOf(tk).id });
+  });
+});
+
 // エージェントを作ったあとで最初の指示を届けられなかったときは、作ったことと、やり直さないことを伝える。
 describe("TestSpawnReportsCreatedAgentWhenDeliverFails", () => {
   test("溜めてある: 次に起動したときに届く", async () => {
