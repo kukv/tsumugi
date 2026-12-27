@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { LeadGlyph, StatusGlyph } from "./StatusGlyph";
+import { StatusGlyph } from "./StatusGlyph";
 
 const meta: Meta<typeof StatusGlyph> = { title: "ui/StatusGlyph", component: StatusGlyph };
 export default meta;
@@ -10,30 +10,17 @@ const statuses = [
   ["starting", "作業中"],
   ["working", "作業中"],
   ["waiting", "対応待ち"],
+  ["done", "完了"],
   ["stopped", "停止中"],
 ] as const;
 
-export const エージェント: StoryObj<typeof StatusGlyph> = {
+export const 一覧: StoryObj<typeof StatusGlyph> = {
   render: () => (
     <ul className="m-0 flex list-none flex-col gap-2 p-6">
       {statuses.map(([status, label]) => (
         <li key={status} className="flex items-center gap-2">
           <StatusGlyph status={status} />
           <span>{label}</span>
-          <code className="text-xs text-ink-sub">{status}</code>
-        </li>
-      ))}
-    </ul>
-  ),
-};
-
-export const リード: StoryObj<typeof StatusGlyph> = {
-  render: () => (
-    <ul className="m-0 flex list-none flex-col gap-2 p-6">
-      {statuses.map(([status, label]) => (
-        <li key={status} className="flex items-center gap-2">
-          <LeadGlyph status={status} />
-          <span>リード {label}</span>
           <code className="text-xs text-ink-sub">{status}</code>
         </li>
       ))}

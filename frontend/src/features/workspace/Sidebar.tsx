@@ -3,11 +3,12 @@ import type { ReactNode } from "react";
 import type { AgentView, TaskView, WorkspaceView } from "../../api/client";
 import { cx } from "../../ui/cx";
 import { drag } from "../../ui/drag";
-import { LeadGlyph, StatusGlyph } from "../../ui/StatusGlyph";
+import { StatusGlyph } from "../../ui/StatusGlyph";
 import { type TaskActions, TaskMenu } from "../task/TaskMenu";
 import { statusLabel } from "./agentStatus";
 import { leadOf } from "./lastSeen";
 import { PlanUsage } from "./PlanUsage";
+import { taskActivity } from "./taskStatus";
 import { waitingCount } from "./workspaceOrder";
 
 type Props = {
@@ -18,6 +19,8 @@ type Props = {
   switcher: ReactNode;
   selectedTaskId: string | null;
   selectedAgentId: string | null;
+  // 完了(作業が終わり、まだ見ていない)のタスク
+  doneTaskIds: string[];
   // タスクを押したときは、リードがいればリード、ソロなら唯一のエージェントを選ぶ
   onSelect: (task: TaskView, agent: AgentView | null) => void;
   onSettings: () => void;
@@ -63,31 +66,23 @@ export function Sidebar({ workspace, ready, switcher, onSettings, ...rest }: Pro
 
 type TaskRowsProps = Omit<Props, "workspace" | "ready" | "switcher" | "onSettings"> & { task: TaskView };
 
-function TaskRows({ task, selectedTaskId, selectedAgentId, onSelect, ...actions }: TaskRowsProps) {
+function TaskRows({ task, selectedTaskId, selectedAgentId, doneTaskIds, onSelect, ...actions }: TaskRowsProps) {
   const counterpart = leadOf(task);
   const lead = counterpart?.role === "lead" ? counterpart : null;
   const selected = task.id === selectedTaskId;
   // エージェントの行を並べるのは、リードのいるタスクを選んでいるときだけ。リードの行は作らない
   const members = lead && selected ? task.agents.filter((a) => a !== lead) : [];
-  const waiting = lead ? waitingCount(task) : 0;
+  const activity = taskActivity(task);
+  // 動き出した直後は、まだ完了の記録が残っていることがある
+  const status = activity === "idle" && doneTaskIds.includes(task.id) ? "done" : activity;
   return (
     <li className="flex flex-col gap-px">
       <Row
-        glyph={lead ? <LeadGlyph status={lead.status} /> : counterpart && <StatusGlyph status={counterpart.status} />}
+        glyph={<StatusGlyph status={status} />}
         label={task.title}
         // 名前を変えたタスクでも、作ったときのタスク名を確かめられるようにする
         tooltip={task.name}
-        note={
-          <>
-            {/* 印の形と色で示していることを、読み上げにも入れる */}
-            {lead && <span className="sr-only">リード {waiting > 0 && `${statusLabel(lead.status)} `}</span>}
-            {waiting > 0 ? (
-              <WaitingNote>対応待ち {waiting}</WaitingNote>
-            ) : (
-              counterpart && <StatusNote status={counterpart.status} />
-            )}
-          </>
-        }
+        note={<StatusNote status={status} count={lead ? waitingCount(task) : undefined} />}
         selected={selected && !members.some((a) => a.id === selectedAgentId)}
         onClick={() => onSelect(task, counterpart)}
         menu={
@@ -183,11 +178,12 @@ function Row({
   );
 }
 
-const WaitingNote = ({ children }: { children: ReactNode }) => (
-  <span className="font-medium text-waiting">{children}</span>
-);
-
-function StatusNote({ status }: { status: string }) {
-  if (status === "waiting") return <WaitingNote>{statusLabel(status)}</WaitingNote>;
-  return <span className="text-ink-sub">{statusLabel(status)}</span>;
+// 見る必要がある状態だけ文言を出す。ほかは印で示し、読み上げにだけ入れる。count は対応待ちの件数
+function StatusNote({ status, count }: { status: string; count?: number }) {
+  const label = statusLabel(status);
+  if (status === "waiting") {
+    return <span className="font-medium text-waiting">{count === undefined ? label : `${label} ${count}`}</span>;
+  }
+  if (status === "done") return <span className="font-medium text-done">{label}</span>;
+  return <span className="sr-only">{label}</span>;
 }

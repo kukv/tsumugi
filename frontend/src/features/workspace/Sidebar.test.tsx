@@ -21,6 +21,7 @@ function renderSidebar(props: Partial<React.ComponentProps<typeof Sidebar>> = {}
       switcher={<button>切り替える</button>}
       selectedTaskId={null}
       selectedAgentId={null}
+      doneTaskIds={[]}
       {...handlers}
       {...props}
     />,
@@ -48,7 +49,7 @@ function rowsOf(title: string): string[] {
 test("選んでいるリード付きのタスクだけ、エージェントの行を並べ、リードの行は作らない", () => {
   renderSidebar({ selectedTaskId: sampleTeamTask.id, selectedAgentId: sampleLead.id });
   expect(rowsOf("コールバックを揃える")).toEqual([
-    "コールバックを揃える リード 作業中 対応待ち 1",
+    "コールバックを揃える 対応待ち 1",
     "aurora 対応待ち",
     "warden-tf 待機中",
   ]);
@@ -57,29 +58,40 @@ test("選んでいるリード付きのタスクだけ、エージェントの�
 
 test("選んでいないリード付きのタスクには、エージェントの行を出さない", () => {
   renderSidebar();
-  expect(rowsOf("コールバックを揃える")).toEqual(["コールバックを揃える リード 作業中 対応待ち 1"]);
+  expect(rowsOf("コールバックを揃える")).toEqual(["コールバックを揃える 対応待ち 1"]);
 });
 
 test("リードの返事待ちも、タスクの行の件数に数える", () => {
   const agents = [{ ...sampleLead, status: "waiting" }, ...sampleTeamTask.agents.slice(1)];
   renderSidebar({ workspace: withTasks({ ...sampleTeamTask, agents }) });
-  expect(rowsOf("コールバックを揃える")).toEqual(["コールバックを揃える リード 対応待ち 対応待ち 2"]);
+  expect(rowsOf("コールバックを揃える")).toEqual(["コールバックを揃える 対応待ち 2"]);
 });
 
-test("返事待ちが無ければ、リードの状態を出す", () => {
-  renderSidebar({ workspace: withTasks({ ...sampleTeamTask, agents: [{ ...sampleLead, status: "idle" }] }) });
-  expect(rowsOf("コールバックを揃える")).toEqual(["コールバックを揃える リード 待機中"]);
-});
+// 右端に見える文言(読み上げだけのものを除く)
+const visibleNote = (title: string) => {
+  const row = screen.getByRole("button", { name: new RegExp(`^${title} (?!のメニュー)`) });
+  return row.querySelector(":scope > span:last-child > :not(.sr-only)")?.textContent ?? "";
+};
+const glyphOf = (title: string) =>
+  screen
+    .getByRole("button", { name: new RegExp(`^${title} (?!のメニュー)`) })
+    .querySelector("[data-status]")
+    ?.getAttribute("data-status");
 
 test.each([
-  ["working", "text-working"],
-  ["waiting", "text-waiting"],
-  ["idle", "text-idle"],
-])("リードの印の色は、エージェントでなくリードの状態に従う(%s)", (status, color) => {
-  const agents = [{ ...sampleLead, status }, ...sampleTeamTask.agents.slice(1)];
-  renderSidebar({ workspace: withTasks({ ...sampleTeamTask, agents }) });
-  const glyph = screen.getByRole("button", { name: /^コールバックを揃える リード/ }).querySelector("svg");
-  expect(glyph?.classList.contains(color)).toBe(true);
+  ["リードが待っていても、エージェントが動いていれば作業中", ["idle", "working"], false, "working", "作業中", ""],
+  ["動きなし", ["idle", "stopped"], false, "idle", "待機中", ""],
+  ["完了は、見るまで文言でも出す", ["idle", "stopped"], true, "done", "完了", "完了"],
+  ["また動き出したら、記録が残っていても作業中", ["working", "idle"], true, "working", "作業中", ""],
+])("タスクの行: %s", (_, statuses, done, glyph, spoken, visible) => {
+  const agents = statuses.map((status, i) => ({ ...sampleTeamTask.agents[i], status }));
+  renderSidebar({
+    workspace: withTasks({ ...sampleTeamTask, agents }),
+    doneTaskIds: done ? [sampleTeamTask.id] : [],
+  });
+  expect(rowsOf("コールバックを揃える")).toEqual([`コールバックを揃える ${spoken}`]);
+  expect(glyphOf("コールバックを揃える")).toBe(glyph);
+  expect(visibleNote("コールバックを揃える")).toBe(visible);
 });
 
 test("ソロのタスクは状態だけを添えた 1 行で、押すと唯一のエージェントを選ぶ", async () => {
@@ -94,7 +106,7 @@ test("ソロのタスクは状態だけを添えた 1 行で、押すと唯一�
 test("リード付きのタスクを押すとリードを、エージェントの行を押すとそのエージェントを選ぶ", async () => {
   const user = userEvent.setup();
   const { onSelect } = renderSidebar({ selectedTaskId: sampleTeamTask.id, selectedAgentId: sampleLead.id });
-  await user.click(screen.getByRole("button", { name: /^コールバックを揃える リード/ }));
+  await user.click(screen.getByRole("button", { name: /^コールバックを揃える 対応待ち/ }));
   expect(onSelect).toHaveBeenLastCalledWith(sampleTeamTask, sampleLead);
   await user.click(screen.getByRole("button", { name: "aurora 対応待ち" }));
   expect(onSelect).toHaveBeenLastCalledWith(sampleTeamTask, sampleTeamAgent);

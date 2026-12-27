@@ -1,39 +1,30 @@
-import { Circle, CircleMinus, LoaderCircle, type LucideIcon, Network } from "lucide-react";
-import { cx } from "./cx";
+import { Check, Circle, LoaderCircle } from "lucide-react";
 
-// エージェントの状態(AgentView.status)の印。色だけでなく形でも分ける。文言は隣に置く側が出すので、印は読み上げない
-const icons: Record<string, { icon: LucideIcon; className: string; strokeWidth: number }> = {
-  starting: { icon: LoaderCircle, className: "text-working motion-safe:animate-spin", strokeWidth: 2.4 },
-  working: { icon: LoaderCircle, className: "text-working motion-safe:animate-spin", strokeWidth: 2.4 },
-  stopped: { icon: CircleMinus, className: "text-idle", strokeWidth: 2 },
-};
-// 待機中と、知らない値
-const idle = { icon: Circle, className: "text-idle", strokeWidth: 2 };
-
-export function StatusGlyph({ status }: { status: string }) {
-  const { icon: Icon, className, strokeWidth } = icons[status] ?? idle;
-  return (
-    <span aria-hidden="true" data-status={status} className="flex size-4 shrink-0 items-center justify-center">
-      {status === "waiting" ? (
-        <span className="size-2 rounded-full bg-waiting ring-3 ring-waiting/25" />
-      ) : (
-        <Icon className={cx("size-[13px] shrink-0", className)} strokeWidth={strokeWidth} />
-      )}
-    </span>
-  );
+function mark(status: string) {
+  switch (status) {
+    case "starting":
+    case "working":
+      return <LoaderCircle className="size-[15px] text-working motion-safe:animate-spin" strokeWidth={2.6} />;
+    case "waiting":
+      return <span className="size-2 rounded-full bg-waiting ring-3 ring-waiting/25" />;
+    case "done":
+      return (
+        <span className="flex size-3.5 items-center justify-center rounded-full bg-done text-ground">
+          <Check className="size-2.5" strokeWidth={4} />
+        </span>
+      );
+    default:
+      // 待機中と停止中(どちらも動きなし)と、知らない値
+      return <Circle className="size-[13px] text-idle" strokeWidth={2} />;
+  }
 }
 
-const leadColors: Record<string, string> = {
-  starting: "text-working",
-  working: "text-working",
-  waiting: "text-waiting",
-};
-
-// リードのいるタスクの印。形で指揮だと分け、色は指揮の状態
-export function LeadGlyph({ status }: { status: string }) {
+// エージェント(AgentView.status)とタスク(完了は done)の状態の印。色だけでなく形でも分ける。
+// 文言は隣に置く側が出すので、印は読み上げない
+export function StatusGlyph({ status }: { status: string }) {
   return (
     <span aria-hidden="true" data-status={status} className="flex size-4 shrink-0 items-center justify-center">
-      <Network className={cx("size-4", leadColors[status] ?? "text-idle")} strokeWidth={2} />
+      {mark(status)}
     </span>
   );
 }
