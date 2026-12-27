@@ -51,6 +51,14 @@ export interface ModelStore {
   saveLast(models: readonly model.Model[], signal?: AbortSignal): Promise<void>;
 }
 
+// AppliedStore は、実際に使われたモデルとエフォートの記録の保存先。実装は infra/filestore に置く。
+export interface AppliedStore {
+  // list は記録を新しい順に返す。まだ保存していなければ空。
+  list(signal?: AbortSignal): Promise<readonly model.AppliedRecord[]>;
+  // save は r を記録に足す(model.remember)。
+  save(r: model.AppliedRecord, signal?: AbortSignal): Promise<void>;
+}
+
 // ContextStore はエージェントごとの、最後に取れたコンテキストの使用率の保存先。実装は infra/filestore に置く。
 export interface ContextStore {
   // last は id の最後に保存した値を返す。まだ保存していなければ ok が false。

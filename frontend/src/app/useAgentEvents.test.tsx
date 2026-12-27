@@ -35,6 +35,7 @@ function Probe({ onOpen }: { onOpen: OnOpen }) {
   useQuery({ queryKey: ["pull-request", "a2"], queryFn: () => api.pullRequest("a2") });
   useQuery({ queryKey: ["tree"], queryFn: () => api.tree() });
   useQuery({ queryKey: ["plan-usage"], queryFn: () => api.planUsage() });
+  useQuery({ queryKey: ["applied-model", "a1", "", ""], queryFn: () => api.appliedModel("a1") });
   useQuery({ queryKey: ["context-usage", "a1"], queryFn: () => api.contextUsage("a1") });
   useQuery({ queryKey: ["context-usage", "a2"], queryFn: () => api.contextUsage("a2") });
   return null;
@@ -47,16 +48,17 @@ function setup() {
   const pullRequest = vi.fn<(agentId: string) => Promise<PullRequestView>>(async () => samplePullRequest);
   const planUsage = vi.fn(fakeApi().planUsage);
   const contextUsage = vi.fn(fakeApi().contextUsage);
+  const appliedModel = vi.fn(fakeApi().appliedModel);
   const { events, emit } = fakeEvents();
   const subscribe = vi.fn(events);
   const onOpen = vi.fn<OnOpen>();
   renderWithApi(<Probe onOpen={onOpen} />, {
-    api: fakeApi({ timeline, tree, changes, pullRequest, planUsage, contextUsage }),
+    api: fakeApi({ timeline, tree, changes, pullRequest, planUsage, contextUsage, appliedModel }),
     events: subscribe,
   });
   const calls = (agentId: string) => timeline.mock.calls.filter(([id]) => id === agentId).length;
   const contextCalls = (agentId: string) => contextUsage.mock.calls.filter(([id]) => id === agentId).length;
-  return { tree, emit, calls, changes, pullRequest, planUsage, contextCalls, subscribe, onOpen };
+  return { tree, emit, calls, changes, pullRequest, planUsage, contextCalls, appliedModel, subscribe, onOpen };
 }
 
 test("agent:event で timeline を取り直す", async () => {
@@ -110,6 +112,16 @@ test("agent:status で tree を取り直す", async () => {
 
   await waitFor(() => expect(tree).toHaveBeenCalledTimes(2));
   expect(calls("a1")).toBe(1);
+});
+
+test("agent:status で、そのエージェントの実際のモデルを取り直す", async () => {
+  const { emit, appliedModel } = setup();
+  await waitFor(() => expect(appliedModel).toHaveBeenCalledTimes(1));
+  emit({ type: "status", agentId: "a2", status: "working" });
+  emit({ type: "status", agentId: "a1", status: "working" });
+  await waitFor(() => expect(appliedModel).toHaveBeenCalledTimes(2));
+  await act(() => new Promise((r) => setTimeout(r, 300)));
+  expect(appliedModel).toHaveBeenCalledTimes(2);
 });
 
 test("task:changed で tree を取り直す", async () => {

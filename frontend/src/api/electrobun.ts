@@ -49,6 +49,7 @@ export function createElectrobunApi(request: Request): Api {
     timeline: (agentId) => list(call(request, "timeline", { agentId }), item),
     commands: (agentId) => list(call(request, "commands", { agentId }), same),
     models: () => list(call(request, "models", undefined), model),
+    appliedModel: (agentId) => call(request, "appliedModel", { agentId }),
     setModel: (taskId, choice) => call(request, "setModel", { taskId, choice }),
     addAttachment: (agentId, name, data) => call(request, "addAttachment", { agentId, name, data }),
     removeAttachment: (agentId, attachmentId) => call(request, "removeAttachment", { agentId, attachmentId }),

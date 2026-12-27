@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import * as agent from "../../domain/agent/agent";
 import * as attachment from "../../domain/attachment/attachment";
 import * as model from "../../domain/model/model";
@@ -77,6 +77,44 @@ describe("モデルとエフォートの切り替え", () => {
     await choose(e, model.defaultChoice);
     await send(e, "2 通目");
     expect(e.cli.last().sent()).toEqual(["1 通目", "2 通目"]);
+  });
+});
+
+describe("実際に使われるモデルとエフォート", () => {
+  const opus: model.Applied = { name: "Opus 5.6", effort: "medium" };
+  const haiku: model.Applied = { name: "Haiku 5.5", effort: "low" };
+
+  test("動いていれば聞いて覚え、止めたあとも最後の値を返す", async () => {
+    const e = await idleEnv();
+    expect(await e.m.appliedModel(e.id)).toEqual({ ok: false });
+    e.cli.last().setApplied(opus);
+    expect(await e.m.appliedModel(e.id)).toEqual({ ok: true, value: opus });
+    await e.m.stop(e.id);
+    expect(await e.m.appliedModel(e.id)).toEqual({ ok: true, value: opus });
+  });
+
+  test("選び直すと、その選択で動くまでは前の選択の値を返さない", async () => {
+    const e = await idleEnv();
+    e.cli.last().setApplied(opus);
+    await e.m.appliedModel(e.id);
+    await choose(e, choice("haiku", ""));
+    expect(await e.m.appliedModel(e.id)).toEqual({ ok: false });
+    e.cli.last().setApplied(haiku);
+    await send(e, "2 通目");
+    expect(await e.m.appliedModel(e.id)).toEqual({ ok: true, value: haiku });
+  });
+
+  test("記録を読み書きできなくても、投げずに分からないことにする", async () => {
+    const e = await idleEnv();
+    e.cli.last().setApplied(opus);
+    e.applied.fail(new Error("壊れています"));
+    const logs = [spyOn(console, "warn"), spyOn(console, "error")].map((s) => s.mockImplementation(() => {}));
+    try {
+      expect(await e.m.appliedModel(e.id)).toEqual({ ok: false });
+      for (const l of logs) expect(l).toHaveBeenCalledTimes(1);
+    } finally {
+      for (const l of logs) l.mockRestore();
+    }
   });
 });
 

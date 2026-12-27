@@ -32,6 +32,7 @@ const requestKeys = {
   timeline: true,
   commands: true,
   models: true,
+  appliedModel: true,
   setModel: true,
   addAttachment: true,
   removeAttachment: true,
