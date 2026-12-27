@@ -28,7 +28,10 @@ async function open(overrides: Partial<Api> = {}, index = 1) {
   const timeline = vi.fn(async (): Promise<ItemView[]> => sampleRewritableTimeline);
   const tree = vi.fn(async () => []);
   const r = renderWithApi(<Pane />, { api: fakeApi({ timeline, rewrite, tree, ...overrides }) });
-  await user.click((await edits())[index]);
+  const buttons = await edits();
+  // 入力欄は、会話を開いて少したってからフォーカスを取る。先に済ませないと、編集を閉じて戻したフォーカスを取られることがある
+  await waitFor(() => expect(document.activeElement?.matches("textarea")).toBe(true));
+  await user.click(buttons[index]);
   return { user, rewrite, timeline, ...r };
 }
 
