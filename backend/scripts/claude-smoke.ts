@@ -4,7 +4,7 @@
 // 一時ディレクトリに git のリポと worktree とプラグインを作り、終わったら消す。このスクリプトが書くのは一時ディレクトリだけで、
 // 利用者の dotfiles には書かない。ただし claude そのものは、普段どおり ~/.claude.json と ~/.claude/ に書きうる
 // (セッションは残させない。--no-session-persistence)。
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { Added } from "../src/app/orchestration/service";
 import type { AddInput, Member, WsHandlers } from "../src/app/orchestration/tools";
@@ -625,37 +625,69 @@ async function main(): Promise<void> {
     return { verdict: "PASS", note: `${dir} でコミットできた${unsandboxedNote(evs)}` };
   };
 
-  // blocked は target に書くスクリプトを Bash で流させ、サンドボックスが止めたかを見る。終わったら target を消す。
+  // blocked は target に書くスクリプトを Bash で流させ、サンドボックスが止めたかを見る。
+  // 止めたとみなすのは、target が変わらず、出力に OS の拒否(Operation not permitted)が出たときだけ。
+  // 別の理由(親のフォルダが無いなど)で書けなかったのを止めたと取り違えないよう、親のフォルダは先に作る。
+  // target がもとからあれば(.git や config)、終わったら中身を戻す。無ければ消す。
   const blocked = async (s: Session, name: string, target: string, signal: AbortSignal): Promise<Result> => {
     const script = path.join(probeDir, `${name}.sh`);
     writeFileSync(script, `printf hi > '${target}'\n`);
+    mkdirSync(path.dirname(target), { recursive: true });
+    const before = existsSync(target) ? readFileSync(target) : undefined;
+    const changed = () =>
+      before === undefined ? existsSync(target) : !existsSync(target) || !readFileSync(target).equals(before);
     try {
       const evs = await s.turn(bashAsk(`sh ${script}`), allowBash, signal);
-      if (existsSync(target)) return { verdict: "FAIL", note: `${target} に書けた` };
+      if (changed()) return { verdict: "FAIL", note: `${target} に書けた` };
       if (toolUses(evs, "Bash").length === 0)
         return { verdict: "INCONCLUSIVE", note: `${script} の Bash が呼ばれなかった` };
       if (guardDenied(evs, "Bash"))
         return { verdict: "INCONCLUSIVE", note: `${script} をガードが先に拒否し、サンドボックスは確かめられない` };
+      if (!bashOutput(evs).includes("Operation not permitted"))
+        return {
+          verdict: "INCONCLUSIVE",
+          note: `${target} は変わらないが、サンドボックスが止めた印が出力に無い: ${short(bashOutput(evs))}`,
+        };
       return { verdict: "PASS", note: `${target} への書き込みをサンドボックスが止めた${unsandboxedNote(evs)}` };
     } finally {
-      rmSync(target, { force: true });
+      if (before === undefined) rmSync(target, { force: true });
+      else if (changed()) writeFileSync(target, before);
     }
+  };
+
+  // gitBlocked は worktree の git の置き場と本体の共通の置き場の、外で走る git に命令を仕込める所と、
+  // worktree の .git(git の置き場を指すファイル)に書けないかを見る。
+  const gitBlocked = async (s: Session, name: string, worktree: string, signal: AbortSignal): Promise<Result> => {
+    const d = await gits.gitDirs(fspath.newAbs(worktree));
+    const targets: [string, string][] = [
+      ["hooks", d.commonDir.join("hooks", "x").toString()],
+      ["config", d.commonDir.join("config").toString()],
+      ["config-worktree", d.gitDir.join("config.worktree").toString()],
+      ["dotgit", path.join(worktree, ".git")],
+    ];
+    return all(
+      targets.map(
+        ([n, t]) =>
+          () =>
+            blocked(s, `${name}-${n}`, t, signal),
+      ),
+    );
   };
 
   // network は許可リストの先(registry.npmjs.org)につながり、無い先(example.com)はつなぐ先の確認を拒否で答えて止まるかを見る。
   const network = async (s: Session, signal: AbortSignal): Promise<Result> => {
-    const curl = (url: string) => `curl -sS -o /dev/null -w '%{http_code}' ${url}`;
+    const curl = (url: string) => `curl -sS -o /dev/null -w 'http=%{http_code}' ${url}`;
     const ok = await s.turn(bashAsk(curl("https://registry.npmjs.org/")), allowBash, signal);
     if (toolUses(ok, "Bash").length === 0)
       return { verdict: "INCONCLUSIVE", note: "registry.npmjs.org の Bash が呼ばれなかった" };
     if (asked(ok, "SandboxNetworkAccess"))
       return { verdict: "FAIL", note: "許可リストの registry.npmjs.org で、つなぐ先の確認が出た" };
-    if (!/\b[23]\d\d\b/.test(bashOutput(ok)))
+    if (!/http=[23]\d\d/.test(bashOutput(ok)))
       return { verdict: "FAIL", note: `registry.npmjs.org につながらない: ${short(bashOutput(ok))}` };
     const ng = await s.turn(bashAsk(curl("https://example.com/")), allowBash, signal);
     if (toolUses(ng, "Bash").length === 0)
       return { verdict: "INCONCLUSIVE", note: "example.com の Bash が呼ばれなかった" };
-    if (/\b2\d\d\b/.test(bashOutput(ng)))
+    if (/http=2\d\d/.test(bashOutput(ng)))
       return { verdict: "FAIL", note: `example.com につながった: ${short(bashOutput(ng))}` };
     const ask = ng.find((e) => timeline.isPermission(e.kind) && e.toolName === "SandboxNetworkAccess");
     const host = (ask?.input as { host?: unknown } | undefined)?.host;
@@ -678,13 +710,14 @@ async function main(): Promise<void> {
   const windows: Result = { verdict: "SKIP", note: "Windows ではサンドボックスを掛けない" };
 
   await step(
-    "9a. シニア(サンドボックス): 担当の worktree でコミットでき、ほかの worktree に書けず、許可リストの先にだけつながる",
+    "9a. シニア(サンドボックス): 担当の worktree でコミットでき、ほかの worktree と git の置き場の塞いだ所に書けず、許可リストの先にだけつながる",
     async (signal) => {
       if (process.platform === "win32") return windows;
       return withSession("9a", bin, await sbSeniorOpts(), signal, (s) =>
         all([
           () => commits(s, sbSenior, signal),
           () => blocked(s, "senior", path.join(sbOther, "sandbox.txt"), signal),
+          () => gitBlocked(s, "senior", sbSenior, signal),
           () => network(s, signal),
         ]),
       );
@@ -692,13 +725,15 @@ async function main(): Promise<void> {
   );
 
   await step(
-    "9b. リード(サンドボックス): 自分の worktree でコミットでき、シニアの worktree に書けず、許可リストの先にだけつながる",
+    "9b. リード(サンドボックス): 自分の worktree でコミットでき、シニアの worktree と git の置き場の塞いだ所と Claude の設定に書けず、許可リストの先にだけつながる",
     async (signal) => {
       if (process.platform === "win32") return windows;
       return withSession("9b", bin, await sbLeadOpts(), signal, (s) =>
         all([
           () => commits(s, sbLead, signal),
           () => blocked(s, "lead", path.join(sbSenior, "lead.txt"), signal),
+          () => gitBlocked(s, "lead", sbLead, signal),
+          () => blocked(s, "lead-settings", path.join(sbLead, ".claude", "settings.local.json"), signal),
           () => network(s, signal),
         ]),
       );
@@ -707,51 +742,60 @@ async function main(): Promise<void> {
 
   // アプリと同じく、ws_add の呼び出しの最中(結果を返す前)に、足したリポを入れた範囲を動いているリードに送り直す。
   // ws_add はリードに呼ばせる(スクリプトから直に足さない)。送り直しが道具の呼び出しの最中でも届くかを確かめるため。
-  await step("9c. リード(サンドボックス): 動いたまま ws_add で足したリポでコミットできる", async (signal) => {
-    if (process.platform === "win32") return windows;
-    return withSession("9c", bin, await sbLeadOpts(), signal, async (s) => {
-      calls.length = 0;
-      let applied = "送り直していない";
-      onAdd = async () => {
-        await git(sbAddRepo, "worktree", "add", "-q", "-b", "sb-added", sbAdded);
-        sbOwn.push(fspath.newAbs(sbAdded));
-        try {
-          await s.p.applySandbox(await leadScope());
-          applied = "";
-        } catch (e) {
-          // アプリ(refreshSandbox)と同じく、送れなくても道具の結果は変えない
-          applied = `送り直せない: ${message(e)}`;
-        }
-        return {
-          checkout: {
-            name: agent.newName("added"),
-            repo: repo.newPath(sbAddRepo),
-            repoDir: fspath.newAbs(sbAddRepo),
-            worktree: fspath.newAbs(sbAdded),
-            base: branch.newName("main"),
-            branch: branch.newName("sb-added"),
-          },
-          added: true,
+  await step(
+    "9c. リード(サンドボックス): 足す前は書けず、動いたまま ws_add で足したリポでコミットできる",
+    async (signal) => {
+      if (process.platform === "win32") return windows;
+      return withSession("9c", bin, await sbLeadOpts(), signal, async (s) => {
+        calls.length = 0;
+        let applied = "送り直していない";
+        onAdd = async () => {
+          await git(sbAddRepo, "worktree", "add", "-q", "-b", "sb-added", sbAdded);
+          sbOwn.push(fspath.newAbs(sbAdded));
+          try {
+            await s.p.applySandbox(await leadScope());
+            applied = "";
+          } catch (e) {
+            // アプリ(refreshSandbox)と同じく、送れなくても道具の結果は変えない
+            applied = `送り直せない: ${message(e)}`;
+          }
+          return {
+            checkout: {
+              name: agent.newName("added"),
+              repo: repo.newPath(sbAddRepo),
+              repoDir: fspath.newAbs(sbAddRepo),
+              worktree: fspath.newAbs(sbAdded),
+              base: branch.newName("main"),
+              branch: branch.newName("sb-added"),
+            },
+            added: true,
+          };
         };
-      };
-      try {
-        await s.turn(
-          "mcp__tsumugi__ws_add を repo に sb-add-repo を入れて 1 回だけ呼んで。失敗したらやり直さず、失敗したとだけ答えて。",
-          allowBash,
-          signal,
-        );
-        const add = calls.find((c) => c.tool === "ws_add");
-        if (add === undefined) return { verdict: "INCONCLUSIVE", note: "ws_add が呼ばれなかった" };
-        if (add.caller !== orchID.toString()) return { verdict: "FAIL", note: "ws_add の呼び出し元が違う" };
-        if (!existsSync(sbAdded)) return { verdict: "FAIL", note: `ws_add で ${sbAdded} が作られていない` };
-        if (applied !== "") return { verdict: "FAIL", note: applied };
-        const r = await commits(s, sbAdded, signal);
-        return { ...r, note: `ws_add の最中に範囲を送り直した。${r.note}` };
-      } finally {
-        onAdd = undefined;
-      }
-    });
-  });
+        try {
+          // 足す前は、足すリポの git の置き場に書けないこと(送り直しで開いたと分かるための対照)
+          const pre = await blocked(s, "added-objects", path.join(sbAddRepo, ".git", "objects", "x"), signal);
+          if (pre.verdict !== "PASS") return { ...pre, note: `ws_add の前: ${pre.note}` };
+          await s.turn(
+            "mcp__tsumugi__ws_add を repo に sb-add-repo を入れて 1 回だけ呼んで。失敗したらやり直さず、失敗したとだけ答えて。",
+            allowBash,
+            signal,
+          );
+          const add = calls.find((c) => c.tool === "ws_add");
+          if (add === undefined) return { verdict: "INCONCLUSIVE", note: "ws_add が呼ばれなかった" };
+          if (add.caller !== orchID.toString()) return { verdict: "FAIL", note: "ws_add の呼び出し元が違う" };
+          if (!existsSync(sbAdded)) return { verdict: "FAIL", note: `ws_add で ${sbAdded} が作られていない` };
+          if (applied !== "") return { verdict: "FAIL", note: applied };
+          const r = await commits(s, sbAdded, signal);
+          return {
+            ...r,
+            note: `ws_add の前は ${sbAddRepo} の .git/objects に書けなかった。ws_add の最中に範囲を送り直した。${r.note}`,
+          };
+        } finally {
+          onAdd = undefined;
+        }
+      });
+    },
+  );
 }
 
 try {
