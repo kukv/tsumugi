@@ -2,6 +2,8 @@
 // 一覧は空でも null にしない。frontend が import type でそのまま読むので、何も import しない。
 
 // AgentView はエージェントかリード。role は "agent" か "lead"。
+// name は宛先と worktree のディレクトリの名前。
+// title は画面に出す表示名(付けていなければ name と同じ。domain の Agent.displayName が決める)。
 // repo はリポジトリの置き場所からの見出し、repoPath は本体の絶対パス(リポを選ぶ画面と突き合わせる)。
 // branch はエージェントのブランチ名で、まだ切っていなければ空。
 // リードの repo と repoPath と branch は空、worktree はタスクのディレクトリ。
@@ -9,6 +11,7 @@ export type AgentView = {
   id: string;
   role: string;
   name: string;
+  title: string;
   repo: string;
   repoPath: string;
   branch: string;

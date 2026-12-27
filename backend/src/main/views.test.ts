@@ -170,6 +170,7 @@ describe("TestTreeView", () => {
       id: a.id.toString(),
       role: "agent",
       name: "tsumugi",
+      title: "tsumugi",
       repo: fspathtest.path("/ghq/github.com/kukv/tsumugi"),
       repoPath: fspathtest.path("/ghq/github.com/kukv/tsumugi"),
       branch: "feature/login",
@@ -264,6 +265,12 @@ describe("TestAnswerMap", () => {
   });
 });
 
+test("表示名を付けたエージェントは、title に表示名、name に名前を出す", () => {
+  const { tk, a } = leadTask();
+  const titled = tk.replaceAgent(a.with({ title: agent.newTitle("ログインの修正") }));
+  expect(taskView(titled, stopped, []).agents[1]).toMatchObject({ name: a.name.toString(), title: "ログインの修正" });
+});
+
 describe("TestTreeViewPutsLeadFirst", () => {
   test("TreeViewPutsLeadFirst", () => {
     const { tk, o, a } = leadTask();
@@ -275,6 +282,7 @@ describe("TestTreeViewPutsLeadFirst", () => {
       id: o.id.toString(),
       role: "lead",
       name: "lead",
+      title: "lead",
       repo: "",
       repoPath: "",
       branch: "",

@@ -6,9 +6,11 @@ import { newUUIDv7, parseUUID, uuidV7Time } from "../id";
 import type { Maybe } from "../maybe";
 import * as repo from "../repo/repo";
 import * as timeline from "../timeline/timeline";
+import { type Title, zeroTitle } from "./title";
 
 // transition.ts の関数も agent.next のように呼べるようにする
 export * from "./transition";
+export * from "./title";
 
 // ID のコンストラクタはクラスの外から呼べないので、モジュールの中の生成だけをここで受け取る
 let createID: (value: string) => ID;
@@ -206,11 +208,12 @@ export function initialApproval(review: boolean): Approval {
   return review ? approvalPending : approvalApproved;
 }
 
-// Agent の組み立てに使う値。approval を省けば承認済み。
+// Agent の組み立てに使う値。approval を省けば承認済み、title を省けば「付けていない」。
 export type AgentInit = {
   readonly id: ID;
   readonly role: Role;
   readonly name: Name;
+  readonly title?: Title;
   readonly repo: repo.Path;
   readonly repoDir: fspath.Abs;
   readonly worktree: fspath.Abs;
@@ -224,7 +227,10 @@ export type AgentInit = {
 export class Agent {
   readonly id: ID;
   readonly role: Role;
+  // 宛先と worktree のディレクトリの名前。
   readonly name: Name;
+  // 画面に出す名前。付けていなければ空の値で、表示には displayName を使う。
+  readonly title: Title;
   readonly repo: repo.Path;
   readonly repoDir: fspath.Abs; // リポジトリの本体
   readonly worktree: fspath.Abs;
@@ -238,6 +244,7 @@ export class Agent {
     this.id = init.id;
     this.role = init.role;
     this.name = init.name;
+    this.title = init.title ?? zeroTitle;
     this.repo = init.repo;
     this.repoDir = init.repoDir;
     this.worktree = init.worktree;
@@ -252,12 +259,18 @@ export class Agent {
     return this.sessionID.isZero() ? { ok: false } : { ok: true, value: this.sessionID };
   }
 
+  // 画面に出す名前を返す。表示名を付けていなければ名前。
+  displayName(): string {
+    return this.title.isZero() ? this.name.toString() : this.title.toString();
+  }
+
   // changes のフィールドを差し替えたコピーを返す。元の Agent は変えない。
   with(changes: Partial<AgentInit>): Agent {
     return new Agent({
       id: this.id,
       role: this.role,
       name: this.name,
+      title: this.title,
       repo: this.repo,
       repoDir: this.repoDir,
       worktree: this.worktree,

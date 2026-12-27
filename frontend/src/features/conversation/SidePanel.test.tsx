@@ -12,6 +12,7 @@ const unbranched: AgentView = {
   ...sampleTeamAgent,
   id: "00000000-0000-4000-8000-000000000299",
   name: "nobranch",
+  title: "nobranch",
   branch: "",
 };
 const task: TaskView = { ...sampleTeamTask, agents: [...sampleTeamTask.agents, unbranched] };
@@ -42,7 +43,7 @@ test("見出し「コンテキスト」の下に、全員をツリーの順に�
     ["リード", "aurora", "warden-tf", "nobranch"].map((name) => `${name}42%Claude84,000 / 200,000`),
   );
   expect(list.getAllByRole("meter")).toHaveLength(4);
-  expect(rows[0]?.title).toBe("84,000 / 200,000（自動圧縮の枠）");
+  expect(rows[0]?.title).toBe("リード\n84,000 / 200,000（自動圧縮の枠）");
 });
 
 test("high の行の棒は注意の色にする", async () => {

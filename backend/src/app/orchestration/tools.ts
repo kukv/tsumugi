@@ -17,6 +17,8 @@ export type Member = {
 // SpawnInput は ws_spawn の入力。
 export type SpawnInput = {
   readonly repo: string;
+  // 画面に出す表示名。
+  readonly title: agent.Title;
   // ゼロ値は「渡していない」。
   readonly branch: branch.Name;
   readonly instruction: string;
@@ -70,7 +72,8 @@ export function membersText(ms: readonly Member[]): string {
   return ms
     .map((m) => {
       const br = m.agent.branch.isZero() ? "ブランチなし" : `ブランチ ${m.agent.branch.toString()}`;
-      return `${m.agent.name.toString()}: リポ ${m.agent.repo.toString()}、${br}、状態 ${m.status}`;
+      const title = m.agent.title.isZero() ? "" : `表示名「${m.agent.title.toString()}」、`;
+      return `${m.agent.name.toString()}: ${title}リポ ${m.agent.repo.toString()}、${br}、状態 ${m.status}`;
     })
     .join("\n");
 }
@@ -143,7 +146,7 @@ export function wsTools(role: agent.Role, caller: agent.ID, h: WsHandlers, revie
     },
     {
       name: "ws_ls",
-      description: "同じタスクのエージェント(リードは含めない)の名前、リポ、ブランチ、状態を一覧する。",
+      description: "同じタスクのエージェント(リードは含めない)の名前、表示名、リポ、ブランチ、状態を一覧する。",
       input: {},
       handle: guarded(async (_args, signal) => ok(membersText(await h.list(caller, signal)))),
     },
@@ -158,6 +161,11 @@ export function wsTools(role: agent.Role, caller: agent.ID, h: WsHandlers, revie
           description: "作業するリポ。タスクにまだ無ければ先に足す(ws_add と同じ)。リポの名前か本体の絶対パス",
           optional: false,
         },
+        title: {
+          description:
+            "画面に出すエージェントの表示名。利用者が一覧で見分けられるよう、このエージェントの作業の内容を日本語で短く書く(20 文字くらいまで。例: 通知の文言を修正)。リポの名前や番号だけにしない。ws_msg の宛先には使えない",
+          optional: false,
+        },
         branch: {
           description:
             "ブランチ名。このタスクで最初に ws_spawn するときは必ず渡す。英小文字と数字とハイフンで、内容が分かる 2〜4 語（例: align-callback-url）。利用者の指示かリポの決まりがあれば従う。タスクの全リポで同じ名前を使うので、2 回目からは省ける",
@@ -169,7 +177,12 @@ export function wsTools(role: agent.Role, caller: agent.ID, h: WsHandlers, revie
         // 空は「渡していない」
         const raw = args["branch"] ?? "";
         const br = raw === "" ? branch.zeroName : branch.newName(raw);
-        const input: SpawnInput = { repo: args["repo"] ?? "", branch: br, instruction: args["instruction"] ?? "" };
+        const input: SpawnInput = {
+          repo: args["repo"] ?? "",
+          title: agent.newTitle(args["title"] ?? ""),
+          branch: br,
+          instruction: args["instruction"] ?? "",
+        };
         const a = await h.spawn(caller, input, review, signal);
         return ok(a.name.toString());
       }),

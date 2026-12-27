@@ -392,6 +392,12 @@ describe("TestBuildLeadFoldsRelay", () => {
   });
 });
 
+test("ws_spawn の行の相手は、表示名があれば表示名", () => {
+  const input = { repo: "aurora", title: "ログインの修正", instruction: "直して" };
+  const items = timeline.buildLead([use({ toolUseID: "S", toolName: timeline.toolWsSpawn, input })], neverLive);
+  expect(at(at(items, 0).tools, 0).peer).toBe("ログインの修正");
+});
+
 // 利用者がエージェントに直接書いた文の写しは、リードの会話に出さない(CLI には知らせる)。
 describe("TestBuildLeadDropsUserNotice", () => {
   test("BuildLeadDropsUserNotice", () => {

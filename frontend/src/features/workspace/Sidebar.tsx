@@ -169,7 +169,11 @@ function TaskRows({ task, selectedTaskId, selectedAgentId, doneTaskIds, onSelect
               <Row
                 indent
                 glyph={<StatusGlyph status={agent.status} />}
-                label={agent.name}
+                label={agent.title}
+                // 表示名の無いエージェントは、label がもう worktree の名前
+                sub={agent.title === agent.name ? undefined : agent.name}
+                // 切れた名前を確かめられるようにする
+                tooltip={agent.title === agent.name ? undefined : `${agent.title}（${agent.name}）`}
                 note={<StatusNote status={agent.status} />}
                 selected={agent.id === selectedAgentId}
                 onClick={() => onSelect(task, agent)}
@@ -185,6 +189,7 @@ function TaskRows({ task, selectedTaskId, selectedAgentId, doneTaskIds, onSelect
 function Row({
   glyph,
   label,
+  sub,
   tooltip,
   note,
   selected,
@@ -194,6 +199,8 @@ function Row({
 }: {
   glyph: ReactNode;
   label: string;
+  // label の右に薄く添える名前(worktree の名前)
+  sub?: string;
   tooltip?: string;
   note: ReactNode;
   selected: boolean;
@@ -222,6 +229,11 @@ function Row({
         {glyph}
         {/* 読み上げの名前が「名前 文言」になるよう間を空ける(flex なので見た目は変わらない) */}
         <span className="min-w-0 flex-1 truncate">{label}</span>{" "}
+        {sub && (
+          <>
+            <span className="max-w-24 shrink-0 truncate text-2xs text-ink-sub">{sub}</span>{" "}
+          </>
+        )}
         <span
           className={cx(
             "shrink-0 text-2xs",

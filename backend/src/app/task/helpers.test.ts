@@ -30,6 +30,9 @@ export type Env = {
 // fixLogin はテストで切るブランチ名。タスク名 fix-login とは別に決める。
 export const fixLogin = branch.newName("fix-login");
 
+// title はテストで作るエージェントの表示名。
+export const title = agent.newTitle("ログインの修正");
+
 // soloWorktree は newEnv の既定(tsumugi を 1 つ選ぶ)のタスクの、tsumugi の worktree。
 export const soloWorktree = "/ws/alpha/tasks/fix-login/tsumugi";
 export const soloRepoDir = "/ghq/github.com/kukv/tsumugi";
@@ -138,7 +141,7 @@ export async function leadTask(e: Env): Promise<task.Task> {
 
 // spawn は最初の 1 体で決めるブランチ名 fix-login で、承認を求めるリードとしてエージェントを増やす。2 体目からも同じ名前を渡せる。
 export function spawn(e: Env, id: task.ID, ref: string): Promise<agent.Agent> {
-  return e.svc.spawn(id, ref, fixLogin, true);
+  return e.svc.spawn(id, ref, fixLogin, title, true);
 }
 
 export async function taskBranch(e: Env, id: task.ID): Promise<branch.Name> {

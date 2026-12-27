@@ -299,7 +299,10 @@ function assemble(
       // 書き直しの知らせか、始め直しの要約だけに答えた文。知らせは画面に出ないので、何への返事か分からない
     } else if (event.isToolUse(ev.kind) && lead) {
       const { peer, text } = relayInput(ev);
-      appendTool(ev.at, new Tool({ id: ev.toolUseID, name: ev.toolName, input: ev.input, peer, text }));
+      appendTool(
+        ev.at,
+        new Tool({ id: ev.toolUseID, name: ev.toolName, input: ev.input, peer: spawnTitle(ev) || peer, text }),
+      );
     } else if (relayed && ev.from === "" && ev.to !== "") {
       // 利用者がエージェントに書いた文の写し。CLI に知らせるためだけのもの
     } else if (relayed && ev.from === event.fromApp) {
@@ -376,6 +379,15 @@ export function relayInput(ev: event.Event): { readonly peer: string; readonly t
   return ev.toolName === toolWsSpawn
     ? { peer: repo.value, text: instruction.value }
     : { peer: to.value, text: text.value };
+}
+
+// ws_spawn の tool_use から、作るエージェントの表示名を読む。ほかの道具か、無ければ(前の版の記録)空。
+function spawnTitle(ev: event.Event): string {
+  if (ev.toolName !== toolWsSpawn) return "";
+  const input = readObject(ev.input);
+  if (!input.ok) return "";
+  const title = readString(input.value["title"]);
+  return title.ok ? title.value : "";
 }
 
 // ws_msg の tool_use から宛先と本文を読む。別の道具、壊れた入力、to か text が空のときは ok が false。

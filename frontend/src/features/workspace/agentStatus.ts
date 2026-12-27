@@ -31,12 +31,14 @@ export const appSender = "@tsumugi";
 // アプリが利用者に向けて残す知らせの送り手
 export const appToUserSender = "@tsumugi:user";
 
-// 送り手・宛先の名前(ItemView.from / to)の表示。エージェントの名前は lead と orchestrator にならない(バックエンドが <owner>-<name> にする)
-export function displayName(name: string): string {
-  return isLeadName(name) ? leadLabel : name;
+// 送り手・宛先の名前(ItemView.from / to と ToolView.peer)の表示。agents(同じタスクのエージェント)にいれば表示名、いなければ名前のまま。
+// エージェントの名前は lead と orchestrator にならない(バックエンドが <owner>-<name> にする)
+export function displayName(name: string, agents: AgentView[]): string {
+  if (isLeadName(name)) return leadLabel;
+  return agents.find((a) => a.name === name)?.title ?? name;
 }
 
 // エージェント(リードを含む)の表示の名前
 export function agentLabel(agent: AgentView): string {
-  return agent.role === "lead" ? leadLabel : agent.name;
+  return agent.role === "lead" ? leadLabel : agent.title;
 }
