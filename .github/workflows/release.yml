@@ -88,7 +88,7 @@ jobs:
       - name: Build
         run: mise run build
 
-      # .app に ad-hoc の署名をかけ直して dmg を作り直す。Electrobun の dmg のままだと、
+      # .app に ad-hoc の署名をかけ直して dmg を作る。Electrobun の .app のままだと、
       # ブラウザで落としたとき macOS が「壊れている」と言って開かせない
       - name: Prepare asset
         run: ./.github/scripts/pack-macos.sh "$VERSION" .

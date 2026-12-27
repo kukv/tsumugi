@@ -164,7 +164,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-      # .app に ad-hoc の署名をかけ直して dmg を作り直す(release.yml と同じ作り方)
+      # .app に ad-hoc の署名をかけ直して dmg を作る(release.yml と同じ作り方)
       - name: Pack (macOS)
         if: runner.os == 'macOS'
         run: ./.github/scripts/pack-macos.sh 0.0.1 dist
