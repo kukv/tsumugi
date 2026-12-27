@@ -102,6 +102,11 @@ export const モデルとエフォートを選んだとき: Story = {
   decorators: [withApi()],
 };
 
+// 「既定」には、実際に使われるものを添える
+export const 既定の中身が分かるとき: Story = {
+  decorators: [withApi({ appliedModel: async () => ({ model: "Opus 5.6", effort: "medium" }) })],
+};
+
 // 対応する段階が無いモデルでは、エフォートを出さない
 export const エフォートの無いモデル: Story = {
   args: { task: { ...sampleTask, model: "haiku" } },

@@ -25,6 +25,7 @@ export type AnswerInput = rpc.AnswerInput;
 export type BlockerView = rpc.BlockerView;
 export type WindowView = rpc.WindowView;
 export type PlanUsageView = rpc.PlanUsageView;
+export type AppliedModelView = rpc.AppliedModelView;
 export type ContextUsageView = rpc.ContextUsageView;
 
 const internalMessage = "予期しないエラーが起きました";
@@ -90,6 +91,8 @@ export interface Api {
   commands(agentId: string): Promise<CommandView[]>;
   // 選べるモデル。先頭は「既定」(id が "")
   models(): Promise<ModelView[]>;
+  // エージェントがいまの選択で実際に使うモデルとエフォート。分からなければ ""
+  appliedModel(agentId: string): Promise<AppliedModelView>;
   // タスクのモデルとエフォートを変える("" は既定)。それぞれの会話が次にメッセージを受け取ったときから効く
   setModel(taskId: string, choice: ModelChoiceInput): Promise<void>;
   // 送る前の添付のコピーを置く。data は base64

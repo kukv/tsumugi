@@ -26,6 +26,7 @@ import * as task from "../domain/task/task";
 import * as workspace from "../domain/workspace/workspace";
 import type {
   AnswerInput,
+  AppliedModelView,
   AttachmentDataView,
   AttachmentView,
   BlockerView,
@@ -229,6 +230,12 @@ export class Service {
   // models は選べるモデルを返す。先頭は「既定」(id が空)。一度も一覧を取れていなければ「既定」だけ。
   async models(): Promise<ModelView[]> {
     return modelViews(await this.d.sessions.models());
+  }
+
+  // appliedModel は、エージェント(かリード)がいまの選択で実際に使うモデルとエフォートを返す。分からなければ空。
+  async appliedModel(agentId: string): Promise<AppliedModelView> {
+    const got = await this.d.sessions.appliedModel(agent.parseID(agentId));
+    return got.ok ? { model: got.value.name, effort: got.value.effort } : { model: "", effort: "" };
   }
 
   // setModel はタスクのモデルとエフォートを変える(空は既定)。モデルが対応しないエフォートは既定に戻る。

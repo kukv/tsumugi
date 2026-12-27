@@ -4,6 +4,7 @@
 
 import type {
   AnswerInput,
+  AppliedModelView,
   AttachmentDataView,
   AttachmentView,
   BlockerView,
@@ -56,6 +57,7 @@ export type TsumugiRPC = {
       timeline: Request<{ agentId: string }, ItemView[]>;
       commands: Request<{ agentId: string }, CommandView[]>;
       models: Request<undefined, ModelView[]>;
+      appliedModel: Request<{ agentId: string }, AppliedModelView>;
       setModel: Request<{ taskId: string; choice: ModelChoiceInput }, void>;
       addAttachment: Request<{ agentId: string; name: string; data: string }, AttachmentView>;
       removeAttachment: Request<{ agentId: string; attachmentId: string }, void>;

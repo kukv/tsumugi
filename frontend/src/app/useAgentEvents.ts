@@ -22,7 +22,12 @@ function keysFor(e: Exclude<AgentEvent, { type: "open" }>): string[][] {
     case "status":
       // プランの使用率はターンで増えるので、どれかのエージェントのターンが終わったら取り直す。
       // コンテキストの使用率はそのエージェントのターンで増える
-      return e.status === "idle" ? [["tree"], ["plan-usage"], ["context-usage", e.agentId]] : [["tree"]];
+      // 実際のモデルは、起動したときと、選び直して次の文を渡したときに変わる
+      return [
+        ["tree"],
+        ["applied-model", e.agentId],
+        ...(e.status === "idle" ? [["plan-usage"], ["context-usage", e.agentId]] : []),
+      ];
     case "task":
       return [["tree"]];
   }

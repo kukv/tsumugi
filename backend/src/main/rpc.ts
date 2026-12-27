@@ -54,6 +54,7 @@ export function handlers(
     timeline: wrap((p) => s.timeline(p.agentId)),
     commands: wrap((p) => s.commands(p.agentId)),
     models: wrap(() => s.models()),
+    appliedModel: wrap((p) => s.appliedModel(p.agentId)),
     setModel: wrap((p) => s.setModel(p.taskId, p.choice)),
     addAttachment: wrap((p) => s.addAttachment(p.agentId, p.name, p.data)),
     removeAttachment: wrap((p) => s.removeAttachment(p.agentId, p.attachmentId)),
