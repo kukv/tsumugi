@@ -31,18 +31,11 @@ const writable = (gitDir: string, commonDir: string) => [
 ];
 
 describe("TestSandboxForLead", () => {
-  test("自分の git の置き場の要る所だけを開け、シニアの worktree と git の置き場を塞ぐ", () => {
-    const scope = sandbox.forLead(
-      [dirs("/r/a/.git/worktrees/lead", "/r/a/.git")],
-      [{ worktree: fspathtest.abs("/w/b"), dirs: dirs("/r/b/.git/worktrees/b", "/r/b/.git") }],
-    );
+  test("自分の git の置き場の要る所だけを開け、シニアの worktree を塞ぐ", () => {
+    const scope = sandbox.forLead([dirs("/r/a/.git/worktrees/lead", "/r/a/.git")], [fspathtest.abs("/w/b")]);
     expect(scope).toEqual({
       allowWrite: writable("/r/a/.git/worktrees/lead", "/r/a/.git"),
-      denyWrite: [
-        fspathtest.abs("/w/b"),
-        fspathtest.abs("/r/b/.git/worktrees/b"),
-        ...pointers("/r/a/.git/worktrees/lead"),
-      ],
+      denyWrite: [fspathtest.abs("/w/b"), ...pointers("/r/a/.git/worktrees/lead")],
     });
   });
 
@@ -59,18 +52,11 @@ describe("TestSandboxForLead", () => {
 
   test("同じものを何度渡しても重ならない", () => {
     const own = dirs("/r/a/.git/worktrees/lead", "/r/a/.git");
-    const senior = {
-      worktree: fspathtest.abs("/w/a"),
-      dirs: dirs("/r/a/.git/worktrees/a", "/r/a/.git"),
-    };
+    const senior = fspathtest.abs("/w/a");
     const scope = sandbox.forLead([own, own], [senior, senior]);
     expect(scope).toEqual({
       allowWrite: writable("/r/a/.git/worktrees/lead", "/r/a/.git"),
-      denyWrite: [
-        fspathtest.abs("/w/a"),
-        fspathtest.abs("/r/a/.git/worktrees/a"),
-        ...pointers("/r/a/.git/worktrees/lead"),
-      ],
+      denyWrite: [fspathtest.abs("/w/a"), ...pointers("/r/a/.git/worktrees/lead")],
     });
   });
 

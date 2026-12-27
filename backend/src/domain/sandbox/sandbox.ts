@@ -43,16 +43,12 @@ function writable(dirs: GitDirs): fspath.Abs[] {
 // リードは cwd が worktree でないので、コミットのために own の git の置き場を開ける。
 // 共通の置き場の根は開けないので、hooks・config・modules・ほかの worktree の置き場は書けない。
 // refs は開けるので、git update-ref で本体のブランチを動かせる穴は残ると割り切る。
-// シニアの worktree とその git の置き場は塞ぐ。自分の git の置き場は、指し先と設定だけ塞ぐ。
-export function forLead(
-  own: readonly GitDirs[],
-  seniors: readonly { readonly worktree: fspath.Abs; readonly dirs: GitDirs }[],
-): Scope {
+// シニアの worktree は塞ぐ。シニアの git の置き場(共通の置き場の worktrees の下)は、根を開けず cwd の外でもあるので
+// もともと書けない。塞ぐのに引かずに済むので、シニアの worktree が消えていてもリードを起動できる。
+// 自分の git の置き場は、指し先と設定だけ塞ぐ。
+export function forLead(own: readonly GitDirs[], seniors: readonly fspath.Abs[]): Scope {
   return {
     allowWrite: unique(own.flatMap(writable)),
-    denyWrite: unique([
-      ...seniors.flatMap((s) => [s.worktree, s.dirs.gitDir]),
-      ...own.flatMap((d) => pointers(d.gitDir)),
-    ]),
+    denyWrite: unique([...seniors, ...own.flatMap((d) => pointers(d.gitDir))]),
   };
 }

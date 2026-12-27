@@ -471,14 +471,22 @@ describe("TestSpecSandbox", () => {
     expect(asked).toEqual([a.worktree.toString()]);
   });
 
-  test("リードは自分の worktree とシニアの worktree の git の置き場から組む", async () => {
+  test("リードは自分の worktree の git の置き場とシニアの worktree のパスから組む", async () => {
     const { tk, o } = orchestratedTask();
-    const got = await build(tk, o);
-    const own = tk.leadCheckouts().map((c) => fakeGitDirs(c.worktree));
-    const seniors = tk.seniorWorktrees().map((wt) => ({ worktree: wt, dirs: fakeGitDirs(wt) }));
+    const asked: string[] = [];
+    const got = await build(tk, o, {
+      gitDirs: async (wt) => {
+        asked.push(wt.toString());
+        return fakeGitDirs(wt);
+      },
+    });
+    const own = tk.leadCheckouts().map((c) => c.worktree);
+    const seniors = tk.seniorWorktrees();
     // 確かめる前提: リードの worktree もシニアの worktree もある
     expect([own.length > 0, seniors.length > 0]).toEqual([true, true]);
-    expect(got.sandbox).toEqual({ ok: true, value: sandbox.forLead(own, seniors) });
+    expect(got.sandbox).toEqual({ ok: true, value: sandbox.forLead(own.map(fakeGitDirs), seniors) });
+    // シニアの worktree の git の置き場は引かない(消えていてもリードを起動できる)
+    expect(asked).toEqual(strs(own));
   });
 
   test("使わないワークスペースでは範囲を入れず、git の置き場も引かない", async () => {
@@ -494,7 +502,8 @@ describe("TestSpecSandbox", () => {
     }
   });
 
-  test("git の置き場を引けなければ、縛らずに起動せず投げる", async () => {
+  // リードが引くのは自分の worktree の置き場だけなので、リードではそれが投げた場合になる
+  test("シニアの worktree かリードの worktree の git の置き場を引けなければ、縛らずに起動せず投げる", async () => {
     const { tk, o, a } = orchestratedTask();
     const boom = new Error("boom");
     for (const ag of [o, a]) {

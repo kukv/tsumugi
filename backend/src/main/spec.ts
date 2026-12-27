@@ -113,12 +113,10 @@ function leadGuard(t: task.Task, d: SpecDeps): LeadGuard {
 }
 
 // leadScope はリードのサンドボックスの範囲を組む。ガードと違い、起動した時点のタスクの worktree で決める。
+// git の置き場を引くのはリードの worktree だけ(シニアの worktree はパスだけで塞ぐ)。
 async function leadScope(t: task.Task, d: SpecDeps, signal?: AbortSignal): Promise<sandbox.Scope> {
   const own = await Promise.all(t.leadCheckouts().map((c) => d.gitDirs.of(c.worktree, signal)));
-  const seniors = await Promise.all(
-    t.seniorWorktrees().map(async (worktree) => ({ worktree, dirs: await d.gitDirs.of(worktree, signal) })),
-  );
-  return sandbox.forLead(own, seniors);
+  return sandbox.forLead(own, t.seniorWorktrees());
 }
 
 // rolePrompt はシニアの役割の指示。タスクには必ずリードがいる前提で、報告の宛先を lead にする。
