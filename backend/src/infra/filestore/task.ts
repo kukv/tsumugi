@@ -24,8 +24,8 @@ export type TaskRow = {
   dir: string;
   mode: string;
   agents: AgentRow[];
-  // orchestrator と checkouts はオーケストレーターのいるタスクだけが持つ(ソロは前段の形のまま)。
-  orchestrator: AgentRow | undefined;
+  // lead と checkouts はリードのいるタスクだけが持つ(ソロは前段の形のまま)。
+  lead: AgentRow | undefined;
   checkouts: CheckoutRow[]; // 空なら書かない
 };
 
@@ -63,7 +63,7 @@ function newTaskRow(t: task.Task): TaskRow {
     dir: t.dir.toString(),
     mode: t.mode,
     agents: t.agents.map(newAgentRow),
-    orchestrator: o.ok ? newAgentRow(o.value) : undefined,
+    lead: o.ok ? newAgentRow(o.value) : undefined,
     checkouts: t.checkouts.map((c) => ({
       name: c.name.toString(),
       repo: c.repo.toString(),
@@ -110,7 +110,7 @@ export function encodeTaskRow(r: TaskRow): Record<string, unknown> {
   out["dir"] = r.dir;
   out["mode"] = r.mode;
   out["agents"] = r.agents.map(encodeAgentRow);
-  if (r.orchestrator !== undefined) out["orchestrator"] = encodeAgentRow(r.orchestrator);
+  if (r.lead !== undefined) out["lead"] = encodeAgentRow(r.lead);
   if (r.checkouts.length > 0) out["checkouts"] = r.checkouts.map(encodeCheckoutRow);
   return out;
 }
@@ -144,7 +144,8 @@ function encodeCheckoutRow(r: CheckoutRow): Record<string, unknown> {
 export function decodeTaskRow(v: unknown): TaskRow {
   const w = "taskRow";
   const o = decode.object(v, w);
-  const orch = decode.field(o, "orchestrator");
+  // 前の版はリードを "orchestrator" のキーで書いた
+  const lead = decode.field(o, "lead") ?? decode.field(o, "orchestrator");
   return {
     id: decode.str(o, "id", w),
     workspace: decode.str(o, "workspace", w),
@@ -155,7 +156,7 @@ export function decodeTaskRow(v: unknown): TaskRow {
     mode: decode.str(o, "mode", w),
     agents: decode.list(o, "agents", w, decodeAgentRow),
     // null と無い項目は「いない」
-    orchestrator: orch === undefined || orch === null ? undefined : decodeAgentRow(orch),
+    lead: lead === undefined || lead === null ? undefined : decodeAgentRow(lead),
     checkouts: decode.list(o, "checkouts", w, decodeCheckoutRow),
   };
 }
@@ -199,7 +200,7 @@ function taskToDomain(r: TaskRow): task.Task {
   const dir = fspath.newAbs(r.dir);
   const mode = task.parseMode(r.mode);
   const agents = r.agents.map(agentToDomain);
-  const lead = r.orchestrator === undefined ? undefined : agentToDomain(r.orchestrator);
+  const lead = r.lead === undefined ? undefined : agentToDomain(r.lead);
   const checkouts = r.checkouts.map(checkoutToDomain);
   return new task.Task({
     id,
@@ -294,7 +295,7 @@ export class TaskRepository
   findByAgent(id: agent.ID, _signal?: AbortSignal): Promise<task.Task> {
     return this.findRow(
       (row) => {
-        if (row.orchestrator !== undefined && row.orchestrator.id === id.toString()) {
+        if (row.lead !== undefined && row.lead.id === id.toString()) {
           return true;
         }
         return row.agents.some((a) => a.id === id.toString());

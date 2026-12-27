@@ -20,7 +20,7 @@ import {
   taskName,
   tempDir,
 } from "./helpers.test";
-import { decodeTaskRow } from "./task";
+import { decodeTaskRow, encodeTaskRow } from "./task";
 
 setup();
 
@@ -240,6 +240,47 @@ describe("TestLegacyTaskBranch", () => {
       expect(o?.ok ? o.value.name.toString() : "").toBe(lead);
     });
   }
+});
+
+describe("TestLegacyLeadNames", () => {
+  const leadID = "019b4a10-0000-7000-8000-000000000003";
+  const legacy = () =>
+    JSON.parse(
+      jsonPaths(
+        `{"id":"019b4a10-0000-7000-8000-000000000001","workspace":"alpha","name":"fix/login",` +
+          `"dir":"/ws/alpha/tasks/fix-login","mode":"orchestrated",` +
+          `"orchestrator":{"id":"${leadID}","role":"orchestrator","name":"orchestrator","worktree":"/ws/alpha/tasks/fix-login"},` +
+          `"agents":[]}`,
+      ),
+    ) as unknown;
+
+  test("前の版の state(orchestrator のキー、役割、orchestrated)を読むとリード付きのタスクになる", async () => {
+    const dir = tempDir();
+    writeFileSync(path.join(dir, "state.json"), JSON.stringify({ version: 2, tasks: [legacy()] }), { mode: 0o600 });
+    const t = (await open(abs(dir)).tasks().list())[0];
+    expect(t?.hasLead()).toBe(true);
+    const o = t?.leadIfAny();
+    expect(o?.ok && o.value.id.toString()).toBe(leadID);
+  });
+
+  test("読んだタスクを保存し直すと新しい名前だけで書く", async () => {
+    const dir = tempDir();
+    writeFileSync(path.join(dir, "state.json"), JSON.stringify({ version: 2, tasks: [legacy()] }), { mode: 0o600 });
+    const repo = open(abs(dir)).tasks();
+    await repo.save((await repo.list())[0]);
+    const b = readFileSync(path.join(dir, "state.json"), "utf8");
+    expect(b).not.toContain(`"orchestrator"`);
+    expect(b).not.toContain(`"orchestrated"`);
+    const row = (JSON.parse(b) as { tasks: Record<string, unknown>[] }).tasks[0];
+    expect(row?.["lead"]).toMatchObject({ id: leadID, role: "lead" });
+    expect(row?.["mode"]).toBe("lead");
+  });
+
+  test("lead が null なら orchestrator を読み、書くときは lead のキーにする", () => {
+    const row = decodeTaskRow({ id: "x", lead: null, orchestrator: { id: "y" } });
+    expect(row.lead?.id).toBe("y");
+    expect(Object.keys(encodeTaskRow(row))).not.toContain("orchestrator");
+  });
 });
 
 // 前の版は "/" だけを "-" にしたディレクトリを作っていた。名前から組み直さず、保存した場所を使う。
