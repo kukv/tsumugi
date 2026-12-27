@@ -386,7 +386,7 @@ describe("TestLeadScopeFollowsSpawn", () => {
   const outside = "tsumugi: リードの worktree の外のファイルは編集できません。";
   const failed = "tsumugi: 道具の呼び出しを確かめられませんでした。";
 
-  test("シニアに渡した worktree は、渡したあとの呼び出しから編集できない", async () => {
+  test("エージェントに渡した worktree は、渡したあとの呼び出しから編集できない", async () => {
     const taskDir = tempDir();
     const nimbus = path.join(taskDir, "nimbus");
     mkdirSync(nimbus);
@@ -430,7 +430,7 @@ describe("TestLeadScopeFollowsSpawn", () => {
   );
 });
 
-// シニアの spec の承認の状態は、道具が呼ばれるたびに approved で引く。
+// エージェントの spec の承認の状態は、道具が呼ばれるたびに approved で引く。
 describe("TestAgentApproval", () => {
   const unapproved =
     "tsumugi: まだ spec が承認されていません。実装に入る前に spec を ws_spec でリードに送り、承認を待ってください。読む・調べる・ws_branch でブランチを切ることはできます。";

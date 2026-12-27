@@ -17,7 +17,7 @@ const branchTaken = "同じ名前のブランチがすでにあります: ";
 // プロセスは起動しない。
 // proposed はブランチ名(渡していなければ空の値)。まだ決まっていないタスクは、ここで決めて保存する(task.Task.resolveBranch)。
 // review は依頼したリードのセッションが spec の承認を求めるか(起動のときのワークスペースの設定)。真なら承認待ち、偽なら承認済みで作る。
-// 作る時点のワークスペースの設定は見ない(リードが ws_approve を持たないまま、承認待ちのシニアができないように)。
+// 作る時点のワークスペースの設定は見ない(リードが ws_approve を持たないまま、承認待ちのエージェントができないように)。
 // 保存の前に失敗したら、そこまでに作ったもの(worktree とブランチ)を片づけてから投げる。
 // 同時に呼ばれると同じチェックアウトや同じ -2 を選び合い、負けた側の後始末が勝った側の worktree を消すので、Service が mu の中で呼ぶ。
 export async function spawn(
@@ -74,7 +74,7 @@ async function requireDecidable(
 }
 
 // touched はリードがチェックアウト c を触ったか(ブランチを切ったか、未コミット・未 push がある)を返す。
-// シニアが使っているチェックアウトは planSpawn が渡さないので調べない(worktree が消えていても増やせるように)。
+// エージェントが使っているチェックアウトは planSpawn が渡さないので調べない(worktree が消えていても増やせるように)。
 async function touched(d: Deps, t: task.Task, c: task.Checkout, signal?: AbortSignal): Promise<boolean> {
   if (t.inUse(c)) {
     return false;

@@ -111,10 +111,10 @@ export class Task {
   readonly title: Title;
   readonly dir: fspath.Abs;
   readonly mode: Mode;
-  // オーケストレーター。ソロのタスクでは ok が false
+  // リード。ソロのタスクでは ok が false
   // (agent.ID と agent.Name には空の値が無いので Maybe で持つ)。
   readonly lead: Maybe<agent.Agent>;
-  // エージェントだけを持つ(オーケストレーターは入れない)。
+  // エージェントだけを持つ(リードは入れない)。
   readonly agents: readonly agent.Agent[];
   // 選んだリポごとの置き場所。ソロのタスクは持たない。
   readonly checkouts: readonly Checkout[];
@@ -169,21 +169,21 @@ export class Task {
     return hasLead(this.mode);
   }
 
-  // オーケストレーターのいるタスクなら、そのオーケストレーターを返す。
-  // (オーケストレートされたタスクかと、オーケストレーターを持っているかを、ここで両方確かめる)
+  // リードのいるタスクなら、そのリードを返す。
+  // (オーケストレートされたタスクかと、リードを持っているかを、ここで両方確かめる)
   // branch.ts などから使うので公開している。
   leadIfAny(): Maybe<agent.Agent> {
     return this.hasLead() ? this.lead : noLead;
   }
 
-  // id がこのタスクのオーケストレーターかを返す。ソロのタスクには当たらない。
+  // id がこのタスクのリードかを返す。ソロのタスクには当たらない。
   // branch.ts などから使うので公開している。
   isLead(id: agent.ID): boolean {
     const o = this.leadIfAny();
     return o.ok && o.value.id.equals(id);
   }
 
-  // オーケストレーター(いれば先頭)とエージェントを返す。
+  // リード(いれば先頭)とエージェントを返す。
   members(): readonly agent.Agent[] {
     const o = this.leadIfAny();
     if (!o.ok) {
@@ -198,7 +198,7 @@ export class Task {
     return this.agents.findIndex((a) => a.id.equals(id));
   }
 
-  // ID のエージェント(オーケストレーターを含む)を返す。なければ NotFoundError。
+  // ID のエージェント(リードを含む)を返す。なければ NotFoundError。
   agent(id: agent.ID): agent.Agent {
     const o = this.leadIfAny();
     if (o.ok && o.value.id.equals(id)) {
@@ -211,7 +211,7 @@ export class Task {
     return a;
   }
 
-  // 同じ ID のエージェント(オーケストレーターを含む)を置き換えたコピーを返す。元の Task は変えない。
+  // 同じ ID のエージェント(リードを含む)を置き換えたコピーを返す。元の Task は変えない。
   replaceAgent(a: agent.Agent): Task {
     if (this.isLead(a.id)) {
       return this.with({ lead: { ok: true, value: a } });
@@ -223,29 +223,29 @@ export class Task {
     return this.with({ agents: this.agents.with(i, a) });
   }
 
-  // 名前のシニアの spec を承認済みにしたコピーを返す。承認済みならそのまま返す。
+  // 名前のエージェントの spec を承認済みにしたコピーを返す。承認済みならそのまま返す。
   // リードの名前(前の名前を含む)は ConflictError、居なければ NotFoundError。
   approve(name: agent.Name): Task {
     const a = this.agentNamed(name);
     return this.replaceAgent(a.with({ approval: agent.approvalApproved }));
   }
 
-  // 名前のシニアの spec がまだ承認待ちかを返す。名前の扱いは approve と同じ。
+  // 名前のエージェントの spec がまだ承認待ちかを返す。名前の扱いは approve と同じ。
   awaitingApproval(name: agent.Name): boolean {
     return !agent.isApproved(this.agentNamed(name).approval);
   }
 
-  // 承認待ちのシニアを全部承認済みにしたコピーを返す。リードは変えない。
+  // 承認待ちのエージェントを全部承認済みにしたコピーを返す。リードは変えない。
   approveAll(): Task {
     return this.with({ agents: this.agents.map((a) => a.with({ approval: agent.approvalApproved })) });
   }
 
-  // spec が承認待ちのシニアがいるかを返す。
+  // spec が承認待ちのエージェントがいるかを返す。
   awaitingAny(): boolean {
     return this.agents.some((a) => !agent.isApproved(a.approval));
   }
 
-  // 名前のシニアを返す。リードの名前(前の名前を含む)は ConflictError、居なければ NotFoundError。
+  // 名前のエージェントを返す。リードの名前(前の名前を含む)は ConflictError、居なければ NotFoundError。
   private agentNamed(name: agent.Name): agent.Agent {
     if (agent.isLeadName(name)) {
       throw new ConflictError("リードの spec は承認しません");
@@ -258,7 +258,7 @@ export class Task {
   }
 
   // エージェントの worktree を agents の順に、続けてどのエージェントも使っていないチェックアウトを返す。
-  // オーケストレーターの作業場所(タスクのディレクトリ)は含めない。
+  // リードの作業場所(タスクのディレクトリ)は含めない。
   worktrees(): readonly Worktree[] {
     const ws: Worktree[] = this.agents.map((a) => ({
       name: a.name,
@@ -382,14 +382,14 @@ export function dirFor(ws: workspace.Workspace, name: Name): fspath.Abs {
   return ws.dir.join("tasks", name.dirName());
 }
 
-// ws が spec の承認を求めないなら、ts のうち ws に属し、承認待ちのシニアがいるタスクを返す(approveAll で承認済みにするもの)。
+// ws が spec の承認を求めないなら、ts のうち ws に属し、承認待ちのエージェントがいるタスクを返す(approveAll で承認済みにするもの)。
 // 求めるなら空。
 export function approvableIn(ws: workspace.Workspace, ts: readonly Task[]): Task[] {
   if (ws.specReview) return [];
   return ts.filter((t) => t.workspace.equals(ws.name) && t.awaitingAny());
 }
 
-// オーケストレーターと選んだリポの置き場所を持つタスクを作る。エージェントはまだいない。
+// リードと選んだリポの置き場所を持つタスクを作る。エージェントはまだいない。
 export function createWithLead(
   id: ID,
   ws: workspace.Workspace,

@@ -43,7 +43,7 @@ describe("TestCreateOneRepo", () => {
     const got = await e.svc.create(e.in);
     // ブランチは変更するときに切るので、作るときは調べも切りもしない
     expect(e.git.methods()).toEqual(["Fetch", "DefaultBranch", "AddDetachedWorktree"]);
-    // リポが 1 つでもリードを置き、シニアはまだいない
+    // リポが 1 つでもリードを置き、エージェントはまだいない
     expect(got.hasLead()).toBe(true);
     expect(e.tasks.items).toEqual([got]);
     expect(got.name).toEqual(e.in.name);
@@ -74,7 +74,7 @@ describe("TestMigrateSolo", () => {
     expect(m.hasLead()).toBe(true);
     expect(agent.isLead(leadOf(m).role)).toBe(true);
     expect(leadOf(m).worktree).toEqual(solo.dir);
-    // 元のエージェントはシニアとして残り、チェックアウトはその worktree だけ
+    // 元のエージェントはエージェントとして残り、チェックアウトはその worktree だけ
     expect(m.agents).toEqual(solo.agents);
     expect(m.checkouts.map((c) => c.worktree)).toEqual([abs(soloWorktree)]);
     // 保存して発行する。リード付きのタスクは変えない
@@ -179,7 +179,7 @@ describe("TestCreateNoRepos", () => {
     expect(got.agents).toEqual([]);
     expect(leadOf(got).worktree).toEqual(abs("/ws/alpha/tasks/fix-login"));
     expect(e.git.methods()).toEqual([]);
-    // オーケストレーターの作業場所なので、worktree が無くてもディレクトリは作る
+    // リードの作業場所なので、worktree が無くてもディレクトリは作る
     expect(e.dirs.has(got.dir)).toBe(true);
     expect(e.tasks.items).toEqual([got]);
   });
@@ -599,7 +599,7 @@ describe("TestCloseRetiresBeforeStopping", () => {
     };
 
     expect(await caught(e.svc.close(tk.id))).toBeInstanceOf(ConflictError);
-    // オーケストレーターも含めて全員を Retire し、閉じるのをやめたので全員を戻す
+    // リードも含めて全員を Retire し、閉じるのをやめたので全員を戻す
     expect(e.stopper.retired).toEqual(members);
     expect(e.stopper.reinstated).toEqual(members);
     expect(e.stopper.stopped).toEqual([]);
@@ -710,7 +710,7 @@ describe("TestCloseRetireFailureReinstatesAll", () => {
     const members = [leadOf(tk).id, a.id];
 
     expect(await caught(e.svc.close(tk.id))).toBe(boom);
-    // 止められなかったので閉じるのをやめ、先に Retire したオーケストレーターも含めて全員を戻す
+    // 止められなかったので閉じるのをやめ、先に Retire したリードも含めて全員を戻す
     expect(e.stopper.retired).toEqual(members);
     expect(e.stopper.reinstated).toEqual(members);
     // 止めたあとの確認にも進まない
@@ -720,7 +720,7 @@ describe("TestCloseRetireFailureReinstatesAll", () => {
   });
 });
 
-// pendingAgent は、ワークスペースが承認を求めるタスクに aurora を作った(承認待ちの)ときのタスクとシニアと、
+// pendingAgent は、ワークスペースが承認を求めるタスクに aurora を作った(承認待ちの)ときのタスクとエージェントと、
 // そこまでに出たイベントの数を返す。
 async function pendingAgent(e: Env): Promise<{ tk: task.Task; a: agent.Agent; published: number }> {
   const tk = await leadTask(e);
@@ -773,7 +773,7 @@ describe("TestApproveUnknown", () => {
 });
 
 describe("TestApprovePendingIn", () => {
-  test("承認を求めないワークスペースの承認待ちのシニアを承認済みにして保存し、タスクごとに TaskChanged を出す", async () => {
+  test("承認を求めないワークスペースの承認待ちのエージェントを承認済みにして保存し、タスクごとに TaskChanged を出す", async () => {
     const e = newEnv();
     const { tk, published } = await pendingAgent(e);
     const other = (await e.tasks.find(tk.id)).with({ id: task.newID(), workspace: workspace.newName("other") });

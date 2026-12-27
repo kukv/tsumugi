@@ -118,7 +118,7 @@ describe("TestSpawnByAgentIsRejected", () => {
       e.svc.spawn(at(tk.agents, 0).id, { repo: "aurora", branch: branch.zeroName, instruction: "増やして" }, true),
     );
     expect(err).toBeInstanceOf(ConflictError);
-    expect((err as Error).message).toBe("いまの状態ではできません: オーケストレーターだけが使えます");
+    expect((err as Error).message).toBe("いまの状態ではできません: リードだけが使えます");
     expect(e.log.calls()).toEqual([]);
   });
 });
@@ -252,11 +252,11 @@ describe("TestAddRequiresLead", () => {
     const e = newEnv(tk);
     const err = await caught(e.svc.add(at(tk.agents, 0).id, { repo: "nimbus", base: branch.zeroName }));
     expect(err).toBeInstanceOf(ConflictError);
-    expect((err as Error).message).toBe("いまの状態ではできません: オーケストレーターだけが使えます");
+    expect((err as Error).message).toBe("いまの状態ではできません: リードだけが使えます");
     expect(e.log.calls()).toEqual([]);
   });
 
-  test("オーケストレーターが呼ぶと、タスクに repo と base を渡して足す", async () => {
+  test("リードが呼ぶと、タスクに repo と base を渡して足す", async () => {
     const tk = teamTask();
     const e = newEnv(tk);
     const want = addedOf(newAgent("nimbus"));
@@ -336,7 +336,7 @@ describe("TestMessageRoutes", () => {
   const tk = teamTask();
   const br = at(tk.agents, 0);
 
-  test("エージェント → orchestrator", async () => {
+  test("エージェント → リード", async () => {
     const e = newEnv(tk);
     await e.svc.message(br.id, agent.leadName(), "終わりました");
     const calls = e.log.calls();
@@ -346,7 +346,7 @@ describe("TestMessageRoutes", () => {
     expect(at(calls, 0).event).toEqual(message("aurora", "", "終わりました"));
   });
 
-  test("orchestrator → エージェント", async () => {
+  test("リード → エージェント", async () => {
     const e = newEnv(tk);
     await e.svc.message(leadOf(tk).id, br.name, "直して");
     const calls = e.log.calls();
@@ -385,7 +385,7 @@ describe("TestMessageDistinguishesQueued", () => {
 });
 
 describe("TestMembersListsAgentsWithStatus", () => {
-  test("誰が呼んでも、オーケストレーターを除いた同じタスクのエージェント", async () => {
+  test("誰が呼んでも、リードを除いた同じタスクのエージェント", async () => {
     const tk = teamTask();
     const e = newEnv(tk);
     e.sessions.statuses.set(at(tk.agents, 0).id.toString(), agent.statusWorking);
@@ -417,7 +417,7 @@ describe("TestSendFromUserCopiesToLead", () => {
   const tk = teamTask();
   const br = at(tk.agents, 0);
 
-  test("オーケストレーターのいるタスクのエージェント: 送ってから、オーケストレーターに知らせる", async () => {
+  test("リードのいるタスクのエージェント: 送ってから、リードに知らせる", async () => {
     const e = newEnv(tk);
     await e.svc.sendFromUser(br.id, "ここも見て");
     expect(e.log.methods()).toEqual(["Send", "Deliver"]);
@@ -428,7 +428,7 @@ describe("TestSendFromUserCopiesToLead", () => {
     expect(at(calls, 1).event).toEqual(message("", "aurora", "ここも見て"));
   });
 
-  test("オーケストレーター本人に送る: 知らせない", async () => {
+  test("リード本人に送る: 知らせない", async () => {
     const e = newEnv(tk);
     await e.svc.sendFromUser(leadOf(tk).id, "進めて");
     expect(e.log.methods()).toEqual(["Send"]);
@@ -466,7 +466,7 @@ describe("TestSendFromUserErrors", () => {
       }
       expect(errLog).toHaveBeenCalledTimes(2);
       expect(errLog.mock.calls[1]).toEqual([
-        "オーケストレーターに利用者の発言を知らせられません",
+        "リードに利用者の発言を知らせられません",
         { agent: br.id.toString(), lead: leadOf(tk).id.toString(), err: "書けません" },
       ]);
     } finally {
@@ -599,7 +599,7 @@ describe("wsTools から Manager へ", () => {
     return t;
   }
 
-  test("オーケストレーターの ws_msg が、止まっているエージェントを起こして届く", async () => {
+  test("リードの ws_msg が、止まっているエージェントを起こして届く", async () => {
     const env = newManagerEnv();
     const o = leadOf(env.tk);
     const br = at(env.tk.agents, 0);
@@ -646,7 +646,7 @@ describe("wsTools から Manager へ", () => {
 describe("TestSubmitSpec", () => {
   const head = "［spec の承認の依頼］\nws_approve で通すか、ws_msg で理由を送って差し戻してください。\n";
 
-  test("シニアの spec を、頭を付けてシニアの名前でリードに届ける", async () => {
+  test("エージェントの spec を、頭を付けてエージェントの名前でリードに届ける", async () => {
     const tk = teamTask();
     const e = newEnv(tk);
     await e.svc.submitSpec(at(tk.agents, 0).id, "ログインを直す");
@@ -682,7 +682,7 @@ describe("TestSubmitSpec", () => {
 describe("TestApproveTool", () => {
   const notice = "リードが spec を承認しました。実装に入ってください。";
 
-  test("通したらシニアに承認の知らせを届け、承認して届けたと返す", async () => {
+  test("通したらエージェントに承認の知らせを届け、承認して届けたと返す", async () => {
     const tk = teamTask();
     const e = newEnv(tk);
     const br = at(tk.agents, 0);

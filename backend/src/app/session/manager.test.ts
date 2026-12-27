@@ -549,7 +549,7 @@ describe("killAll", () => {
   });
 });
 
-// オーケストレーターの会話は buildLead で組む: 利用者がエージェントに書いた文の写しは出ない。
+// リードの会話は buildLead で組む: 利用者がエージェントに書いた文の写しは出ない。
 describe("TestTimelineOfLead", () => {
   test("TimelineOfLead", async () => {
     const ws = workspace.open(workspace.newName("alpha"), fspathtest.abs("/ws/alpha"), []);

@@ -196,7 +196,7 @@ describe("TestToolsByRole", () => {
   test("リードの ws_branch の説明と入力の説明は決めた文のまま", () => {
     const lead = find(wsTools(agent.roleLead, agent.newID(), fakeHandlers().h, false), "ws_branch");
     expect(lead.description).toBe(
-      "リードの worktree(どのシニアにも渡していないチェックアウト)にブランチを切り、そこへ移る。その worktree でコードを変える前に 1 回だけ呼ぶ。調べるだけなら呼ばない。未コミットの変更は残る。ブランチがもうあれば使えない。ブランチを切った worktree はシニアに渡さない",
+      "リードの worktree(どのエージェントにも渡していないチェックアウト)にブランチを切り、そこへ移る。その worktree でコードを変える前に 1 回だけ呼ぶ。調べるだけなら呼ばない。未コミットの変更は残る。ブランチがもうあれば使えない。ブランチを切った worktree はエージェントに渡さない",
     );
     expect(lead.input).toEqual({
       name: {
@@ -213,7 +213,7 @@ describe("TestToolsByRole", () => {
 });
 
 describe("TestToolsByRoleWithReview", () => {
-  test("承認を求めるなら、シニアに ws_spec、リードに ws_approve が加わる", () => {
+  test("承認を求めるなら、エージェントに ws_spec、リードに ws_approve が加わる", () => {
     const member = wsTools(agent.roleAgent, agent.newID(), fakeHandlers().h, true);
     expect(member.map((t) => t.name).sort()).toEqual(["ws_branch", "ws_ls", "ws_msg", "ws_spec"]);
     const lead = wsTools(agent.roleLead, agent.newID(), fakeHandlers().h, true);
@@ -242,10 +242,10 @@ describe("TestToolsByRoleWithReview", () => {
       },
     });
     expect(find(all, "ws_approve").description).toBe(
-      "シニアの spec を承認し、実装に入らせる。要件に関わる点があれば、通す前に利用者に確かめる",
+      "エージェントの spec を承認し、実装に入らせる。要件に関わる点があれば、通す前に利用者に確かめる",
     );
     expect(find(all, "ws_approve").input).toEqual({
-      name: { description: "承認するシニアの名前", optional: false },
+      name: { description: "承認するエージェントの名前", optional: false },
     });
   });
 });
@@ -499,7 +499,7 @@ describe("TestBranchErrorFromApp", () => {
   });
 });
 
-// ws_ls は、エージェントからでもオーケストレーターからでも、一覧の文(membersText)を返す。
+// ws_ls は、エージェントからでもリードからでも、一覧の文(membersText)を返す。
 describe("TestLsReturnsAppText", () => {
   for (const role of [agent.roleAgent, agent.roleLead]) {
     for (const ms of [

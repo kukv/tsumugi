@@ -191,7 +191,7 @@ export function isLead(r: Role): boolean {
   return r === roleLead;
 }
 
-// シニアの spec の承認の状態。リードは approved で作る。
+// エージェントの spec の承認の状態。リードは approved で作る。
 export type Approval = "pending" | "approved";
 
 export const approvalPending: Approval = "pending";
@@ -201,7 +201,7 @@ export function isApproved(a: Approval): boolean {
   return a === approvalApproved;
 }
 
-// initialApproval はシニアを作るときの承認の状態。作るリードのセッションが承認を求める(review)なら承認待ちで作る。
+// initialApproval はエージェントを作るときの承認の状態。作るリードのセッションが承認を求める(review)なら承認待ちで作る。
 export function initialApproval(review: boolean): Approval {
   return review ? approvalPending : approvalApproved;
 }
@@ -304,7 +304,7 @@ export function isLeadName(n: Name): boolean {
   return n.equals(leadName()) || n.equals(legacyLeadName());
 }
 
-// タスクのディレクトリで動くオーケストレーターを作る。リポとブランチは持たない。
+// タスクのディレクトリで動くリードを作る。リポとブランチは持たない。
 export function newLead(id: ID, taskDir: fspath.Abs): Agent {
   return new Agent({
     id,

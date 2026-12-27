@@ -39,7 +39,7 @@ export function newName(raw: string): Name {
 }
 
 // タスクを置くディレクトリと、そこで扱うリポジトリの集まり。
-// specReview は、シニアに実装の前の spec の承認を求めるか。
+// specReview は、エージェントに実装の前の spec の承認を求めるか。
 // sandbox は、エージェントをサンドボックスの中で動かすか。
 export type Workspace = {
   readonly name: Name;

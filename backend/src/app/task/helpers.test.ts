@@ -199,9 +199,9 @@ export function at<T>(xs: readonly T[], i: number): T {
   return x;
 }
 
-// leadOf はタスクのオーケストレーターを返す。いなければ落とす。
+// leadOf はタスクのリードを返す。いなければ落とす。
 export function leadOf(t: task.Task): agent.Agent {
-  if (!t.lead.ok) throw new Error("オーケストレーターがいない");
+  if (!t.lead.ok) throw new Error("リードがいない");
   return t.lead.value;
 }
 

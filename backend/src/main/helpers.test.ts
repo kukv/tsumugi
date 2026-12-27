@@ -243,7 +243,7 @@ export function soloTask(): { tk: task.Task; a: agent.Agent } {
   return { tk, a };
 }
 
-// aurora と warden-tf を選んだタスクと、そのオーケストレーターとエージェント aurora。
+// aurora と warden-tf を選んだタスクと、そのリードとエージェント aurora。
 // タスクには aurora の 2 体目(worktree aurora-2)もいる。
 export function leadTask(): { tk: task.Task; o: agent.Agent; a: agent.Agent } {
   const ws = workspace.open(workspace.newName("alpha"), fspathtest.abs("/ws/alpha"), []);

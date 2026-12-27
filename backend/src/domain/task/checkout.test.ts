@@ -220,12 +220,12 @@ describe("TestGiveCheckoutBranch", () => {
     { tk: task.Task; name: string; err: typeof ConflictError | typeof NotFoundError; msg: string },
   ][] = [
     [
-      "シニアが使っている",
+      "エージェントが使っている",
       {
         tk,
         name: "aurora",
         err: ConflictError,
-        msg: "いまの状態ではできません: aurora はシニアが使っているので、ブランチを持たせられません",
+        msg: "いまの状態ではできません: aurora はエージェントが使っているので、ブランチを持たせられません",
       },
     ],
     ["無い名前", { tk, name: "nope", err: NotFoundError, msg: "見つかりません: このタスクのリポではありません: nope" }],

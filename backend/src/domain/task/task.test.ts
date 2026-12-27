@@ -77,7 +77,7 @@ describe("TestBlockersIncludeIdleCheckouts", () => {
 
     const dirty = new Map([
       [idle.worktree.toString(), new task.Dirtiness({ uncommitted: ["main.tf"] })],
-      [tk.dir.toString(), new task.Dirtiness({ uncommitted: ["notes.md"] })], // オーケストレーターの場所は数えない
+      [tk.dir.toString(), new task.Dirtiness({ uncommitted: ["notes.md"] })], // リードの場所は数えない
     ]);
     const blockers = tk.blockers(dirty);
     expect(blockers).toHaveLength(1);
@@ -131,8 +131,8 @@ describe("TestAgentFindsLead", () => {
     expect(tk.agent(o.id).id).toEqual(o.id);
     const s = agent.newSessionID("sess");
     const got = tk.replaceAgent(o.withSession(s));
-    expect(leadOf(got).session().ok).toBe(true); // オーケストレーターが置き換わった
-    expect(leadOf(tk).session().ok).toBe(false); // 元の Task のオーケストレーターは書き換わらない
+    expect(leadOf(got).session().ok).toBe(true); // リードが置き換わった
+    expect(leadOf(tk).session().ok).toBe(false); // 元の Task のリードは書き換わらない
   });
 });
 
@@ -174,7 +174,7 @@ describe("Review Focus", () => {
 });
 
 describe("TestApprove", () => {
-  // 承認待ちのシニア aurora と nimbus がいるタスク
+  // 承認待ちのエージェント aurora と nimbus がいるタスク
   const pendingTask = (): task.Task => {
     let tk = leadTask("aurora", "nimbus");
     for (const n of ["aurora", "nimbus"]) {
@@ -194,7 +194,7 @@ describe("TestApprove", () => {
     return tk;
   };
 
-  test("名前のシニアだけを承認済みにし、元のタスクは変えない", () => {
+  test("名前のエージェントだけを承認済みにし、元のタスクは変えない", () => {
     const tk = pendingTask();
     const got = tk.approve(mustName("aurora"));
     expect(got.agents.map((a) => a.approval)).toEqual([agent.approvalApproved, agent.approvalPending]);
@@ -232,7 +232,7 @@ describe("TestApprove", () => {
     expect(() => tk.approve(mustName("stratus"))).toThrow("見つかりません: エージェント stratus はいません");
   });
 
-  test("approveAll は承認待ちのシニアを全部承認済みにし、リードは変えない", () => {
+  test("approveAll は承認待ちのエージェントを全部承認済みにし、リードは変えない", () => {
     const tk = pendingTask();
     const got = tk.approveAll();
     expect(got.agents.map((a) => a.approval)).toEqual([agent.approvalApproved, agent.approvalApproved]);
@@ -240,7 +240,7 @@ describe("TestApprove", () => {
     expect(tk.agents.map((a) => a.approval)).toEqual([agent.approvalPending, agent.approvalPending]);
   });
 
-  test("awaitingAny は承認待ちのシニアがいれば真", () => {
+  test("awaitingAny は承認待ちのエージェントがいれば真", () => {
     const tk = pendingTask();
     expect(tk.awaitingAny()).toBe(true);
     expect(tk.approve(mustName("aurora")).awaitingAny()).toBe(true);
@@ -248,7 +248,7 @@ describe("TestApprove", () => {
     expect(leadTask("aurora").awaitingAny()).toBe(false);
   });
 
-  test("approvableIn は、承認を求めないワークスペースの、承認待ちのシニアがいるタスクを返す", () => {
+  test("approvableIn は、承認を求めないワークスペースの、承認待ちのエージェントがいるタスクを返す", () => {
     const pending = pendingTask();
     const done = pending.approveAll();
     const other = pending.with({ id: task.newID(), workspace: workspace.newName("other") });

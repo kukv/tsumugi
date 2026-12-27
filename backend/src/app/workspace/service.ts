@@ -99,7 +99,7 @@ export class Service {
     return this.deps.repo.find(name, signal);
   }
 
-  // name のワークスペースの、シニアに spec の承認を求めるかを切り替えて保存し、保存したワークスペースを返す。
+  // name のワークスペースの、エージェントに spec の承認を求めるかを切り替えて保存し、保存したワークスペースを返す。
   // なければ NotFoundError を投げる。
   async setSpecReview(name: workspace.Name, on: boolean, signal?: AbortSignal): Promise<workspace.Workspace> {
     const w = workspace.withSpecReview(await this.deps.repo.find(name, signal), on);

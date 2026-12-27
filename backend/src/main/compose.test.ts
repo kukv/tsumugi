@@ -302,7 +302,7 @@ describe("compose", () => {
     // 保存したものを読み直す
     const got = await filestore.open(fspath.newAbs(dir)).store.tasks().find(tk.id);
     expect(got.hasLead()).toBe(true);
-    // 元のエージェントはシニアとして残る
+    // 元のエージェントはエージェントとして残る
     expect(got.agents).toEqual(tk.agents);
     const lead = got.members()[0]?.id.toString() ?? "";
     const leadLine = await c.handlers.timeline({ agentId: lead });

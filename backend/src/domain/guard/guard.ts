@@ -27,7 +27,7 @@ export type Request = {
   readonly cwd: string;
   // worktree にまだブランチが無いか。
   readonly detached: boolean;
-  // シニアの spec がまだ承認されていないか。decideLead は見ない。
+  // エージェントの spec がまだ承認されていないか。decideLead は見ない。
   readonly unapproved: boolean;
 };
 

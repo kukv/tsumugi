@@ -41,7 +41,7 @@ describe("TestMigrateSoloQueuesHandoff", () => {
     // ② リードへの引き継ぎ(ws_ls の文と、ソロの会話の要約)
     const handoff =
       "このタスクは、ソロ（利用者とエージェント stratus の直接の会話）から、リードのいるタスクになりました。" +
-      "stratus は今の worktree のまま、あなたのシニアとして続けます。stratus への指示は `ws_msg` で送ってください（`ws_spawn` で作り直さない）。\n" +
+      "stratus は今の worktree のまま、あなたのエージェントとして続けます。stratus への指示は `ws_msg` で送ってください（`ws_spawn` で作り直さない）。\n" +
       "\n" +
       "## 今のエージェント（ws_ls の結果）\n" +
       "stratus: リポ " +

@@ -375,8 +375,8 @@ describe("TestReadPolicy", () => {
     expect(await d.readPolicy(base)).toEqual({ ok: false });
 
     // あれば中身を UTF-8 で返す
-    writeFileSync(path.join(base.toString(), "tsumugi.md"), "## シニア\n日本語\n", { mode: 0o600 });
-    expect(await d.readPolicy(base)).toEqual({ ok: true, value: "## シニア\n日本語\n" });
+    writeFileSync(path.join(base.toString(), "tsumugi.md"), "## エージェント\n日本語\n", { mode: 0o600 });
+    expect(await d.readPolicy(base)).toEqual({ ok: true, value: "## エージェント\n日本語\n" });
   });
 
   test("フォルダなら投げる", async () => {
@@ -403,7 +403,7 @@ describe("TestRemoveIfOnlyLinksWithPolicy", () => {
     const dir = path.join(base, "alpha");
     linkWorkspace(dir, target, "a");
     mkdir(path.join(dir, "tasks"));
-    writeFileSync(path.join(dir, "tsumugi.md"), "## シニア\n", { mode: 0o600 });
+    writeFileSync(path.join(dir, "tsumugi.md"), "## エージェント\n", { mode: 0o600 });
 
     expect(await new Dirs().removeIfOnlyLinks(abs(dir))).toBe(true);
     expect(lstatOk(dir)).toBe(false);
@@ -417,7 +417,7 @@ describe("TestRemoveIfOnlyLinksWithPolicy", () => {
     const dir = path.join(base, "alpha");
     linkWorkspace(dir, target, "a");
     writeFileSync(path.join(dir, "notes.md"), "x", { mode: 0o600 });
-    writeFileSync(path.join(dir, "tsumugi.md"), "## シニア\n", { mode: 0o600 });
+    writeFileSync(path.join(dir, "tsumugi.md"), "## エージェント\n", { mode: 0o600 });
 
     expect(await new Dirs().removeIfOnlyLinks(abs(dir))).toBe(false);
     expect(lstatOk(path.join(dir, "a"))).toBe(true);

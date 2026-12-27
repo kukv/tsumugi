@@ -103,7 +103,7 @@ export function newTask(): task.Task {
   });
 }
 
-// newLeadTask はセッション ID つきのオーケストレーター、チェックアウト 2 つ、
+// newLeadTask はセッション ID つきのリード、チェックアウト 2 つ、
 // 1 つ目のチェックアウトで動くエージェント 1 体のタスクを返す。
 export function newLeadTask(): task.Task {
   const ws = newWorkspace();

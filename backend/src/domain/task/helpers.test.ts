@@ -63,9 +63,9 @@ export function withAgentBranch(a: agent.Agent, b: branch.Name): agent.Agent {
   });
 }
 
-// タスクのオーケストレーター。いなければテストを落とす。
+// タスクのリード。いなければテストを落とす。
 export function leadOf(tk: task.Task): agent.Agent {
-  if (!tk.lead.ok) throw new Error("オーケストレーターがいません");
+  if (!tk.lead.ok) throw new Error("リードがいません");
   return tk.lead.value;
 }
 
@@ -83,7 +83,7 @@ export function pick(path: string): task.Pick {
   return { repo: r, repoDir: r.dir(), base: mustBranch("main") };
 }
 
-// leadTask は repos を選んだオーケストレーターのいるタスク(名前 feature/x)を作る。
+// leadTask は repos を選んだリードのいるタスク(名前 feature/x)を作る。
 export function leadTask(...repos: string[]): task.Task {
   const ws = newWorkspace();
   const name = mustTaskName("feature/x");

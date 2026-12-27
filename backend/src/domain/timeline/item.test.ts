@@ -230,7 +230,7 @@ describe("TestIsOutgoing", () => {
   const tests: { name: string; item: timeline.Item; want: boolean }[] = [
     { name: "利用者", item: new timeline.Item({ kind: msg, role: user }), want: true },
     {
-      name: "オーケストレーター",
+      name: "リード",
       item: new timeline.Item({ kind: msg, role: user, from: "lead" }),
       want: true,
     },
@@ -353,7 +353,7 @@ describe("TestToolLabel", () => {
   }
 });
 
-// オーケストレーターの会話では、エージェントを作った指示、送った文、届いた文を、吹き出しにせず作業の行にする。
+// リードの会話では、エージェントを作った指示、送った文、届いた文を、吹き出しにせず作業の行にする。
 describe("TestBuildLeadFoldsRelay", () => {
   test("BuildLeadFoldsRelay", () => {
     const items = timeline.buildLead(
@@ -392,7 +392,7 @@ describe("TestBuildLeadFoldsRelay", () => {
   });
 });
 
-// 利用者がエージェントに直接書いた文の写しは、オーケストレーターの会話に出さない(CLI には知らせる)。
+// 利用者がエージェントに直接書いた文の写しは、リードの会話に出さない(CLI には知らせる)。
 describe("TestBuildLeadDropsUserNotice", () => {
   test("BuildLeadDropsUserNotice", () => {
     const items = timeline.buildLead(
@@ -457,7 +457,7 @@ describe("TestBuildLeadRealOrder", () => {
   });
 });
 
-// オーケストレーターの会話では、アプリからの知らせ(引き継ぎ)を吹き出しにせず、作業の「引き継ぎ」の行にする。
+// リードの会話では、アプリからの知らせ(引き継ぎ)を吹き出しにせず、作業の「引き継ぎ」の行にする。
 describe("TestBuildLeadFoldsHandoff", () => {
   test("BuildLeadFoldsHandoff", () => {
     const items = timeline.buildLead(
@@ -486,7 +486,7 @@ describe("TestBuildLeadFoldsHandoff", () => {
 describe("TestBuildKeepsAppNotice", () => {
   test("BuildKeepsAppNotice", () => {
     const items = timeline.build(
-      [message({ role: user, from: timeline.fromApp, text: "オーケストレーターが付きました" })],
+      [message({ role: user, from: timeline.fromApp, text: "リードが付きました" })],
       neverLive,
     );
     expect(itemKinds(items)).toEqual([timeline.itemMessage]);
@@ -495,7 +495,7 @@ describe("TestBuildKeepsAppNotice", () => {
   });
 });
 
-// 利用者に向けた知らせは、オーケストレーターの会話でも作業にたたまない(たたむと気づけない)。
+// 利用者に向けた知らせは、リードの会話でも作業にたたまない(たたむと気づけない)。
 describe("TestBuildLeadShowsNoticeToUser", () => {
   test("BuildLeadShowsNoticeToUser", () => {
     const items = timeline.buildLead(

@@ -118,7 +118,7 @@ describe("TestItemView", () => {
     });
     expect(perm?.tools).toEqual([]);
 
-    // オーケストレーターの会話では、やり取りの行が相手と本文を持つ
+    // リードの会話では、やり取りの行が相手と本文を持つ
     const relay = itemViews(
       timeline.buildLead(
         [

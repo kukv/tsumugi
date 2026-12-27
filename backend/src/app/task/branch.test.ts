@@ -183,7 +183,7 @@ describe("TestCutBranchWaitsForInFlightSpawn", () => {
   });
 });
 
-// leadTaskFor は aurora をシニアが使い、stratus はどのシニアにも渡していない(リードの worktree の)タスクを返す。
+// leadTaskFor は aurora をエージェントが使い、stratus はどのエージェントにも渡していない(リードの worktree の)タスクを返す。
 // branch を渡せばタスクのブランチ名をそれに決める。
 async function leadTaskFor(e: Env, b: branch.Name = branch.zeroName): Promise<task.Task> {
   const tk = await leadTask(e);
@@ -254,7 +254,7 @@ describe("TestCutLeadBranch", () => {
 });
 
 describe("TestCutLeadBranchAgent", () => {
-  test("シニアの worktree には切れない", async () => {
+  test("エージェントの worktree には切れない", async () => {
     const e = newEnv();
     const tk = await leadTaskFor(e, fixLogin);
     const events = e.pub.events().length;
@@ -262,7 +262,7 @@ describe("TestCutLeadBranchAgent", () => {
     const err = await caught(e.svc.cutLeadBranch(tk.id, agent.newName("aurora"), fixLogin));
     expect(err).toBeInstanceOf(ConflictError);
     expect(messageOf(err)).toBe(
-      "いまの状態ではできません: aurora はシニアが使っているので、ブランチを持たせられません",
+      "いまの状態ではできません: aurora はエージェントが使っているので、ブランチを持たせられません",
     );
     expect(e.git.calls).toEqual([]);
     expect(e.pub.events().length).toBe(events);

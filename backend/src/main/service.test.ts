@@ -246,7 +246,7 @@ describe("setSpecReview", () => {
     expect(at(await s.tree(), 0).specReview).toBe(false);
   });
 
-  test("要らないにすると承認待ちのシニアを承認済みにして保存し、要るにしても戻さない", async () => {
+  test("要らないにすると承認待ちのエージェントを承認済みにして保存し、要るにしても戻さない", async () => {
     const { tk } = leadTask();
     const pending = tk.with({ agents: tk.agents.map((a) => a.with({ approval: agent.approvalPending })) });
     const { s, tasks } = newEnv([alphaOf(tk)], [pending], []);
@@ -424,14 +424,14 @@ describe("TestServiceCreateTaskSendsFirstMessage", () => {
   }
 });
 
-// 利用者がオーケストレーターのいるタスクのエージェントに送ると、オーケストレーターにも知らせる(orchestration.Service.sendFromUser)
+// 利用者がリードのいるタスクのエージェントに送ると、リードにも知らせる(orchestration.Service.sendFromUser)
 describe("TestServiceSendTellsLead", () => {
   test("ServiceSendTellsLead", async () => {
     const { tk, o, a } = leadTask();
     const e = newEnv([], [tk], []);
 
     await e.s.send(a.id.toString(), "直して");
-    // エージェント、続けてオーケストレーター
+    // エージェント、続けてリード
     expect(e.cli.starts().map((st) => st.cwd.toString())).toEqual([a.worktree.toString(), o.worktree.toString()]);
   });
 });

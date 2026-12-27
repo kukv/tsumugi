@@ -162,7 +162,7 @@ describe("TestRunDeniesEditWithoutBranch", () => {
   );
 });
 
-// リードにもフックを付ける。範囲(リードの worktree とシニアの worktree)は呼ばれるたびに引く。
+// リードにもフックを付ける。範囲(リードの worktree とエージェントの worktree)は呼ばれるたびに引く。
 describe("TestRunLeadGuarded", () => {
   function setup(): { taskDir: string; own: string; member: string } {
     const taskDir = tempDir();
@@ -173,7 +173,7 @@ describe("TestRunLeadGuarded", () => {
     return { taskDir, own, member };
   }
 
-  test("リードの worktree は編集でき、シニアの worktree は編集できない", async () => {
+  test("リードの worktree は編集でき、エージェントの worktree は編集できない", async () => {
     const { taskDir, own, member } = setup();
     const hooks = guardHooks({ ok: true, value: leadScope(taskDir, { own: [own], agents: [member] }) });
     // 付け方はエージェントと同じ
@@ -191,7 +191,7 @@ describe("TestRunLeadGuarded", () => {
     );
   });
 
-  test("スキルの ! のシェルでもシニアの worktree に書けない", async () => {
+  test("スキルの ! のシェルでもエージェントの worktree に書けない", async () => {
     const { taskDir, own, member } = setup();
     const hook = guardHooks({ ok: true, value: leadScope(taskDir, { own: [own], agents: [member] }) })
       .PreSkillShellCommand?.[0]?.hooks[0];
@@ -211,7 +211,7 @@ describe("TestRunLeadGuarded", () => {
       hookSpecificOutput: {
         hookEventName: "PreSkillShellCommand",
         permissionDecision: "deny",
-        permissionDecisionReason: "tsumugi: シニアの worktree は読むだけにしてください。",
+        permissionDecisionReason: "tsumugi: エージェントの worktree は読むだけにしてください。",
       },
     });
   });

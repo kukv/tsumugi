@@ -41,7 +41,7 @@ function project(worktree: fspath.Abs): fspath.Abs[] {
   ];
 }
 
-// シニアは cwd が担当の worktree なので、開ける所は足さない。
+// エージェントは cwd が担当の worktree なので、開ける所は足さない。
 export function forAgent(worktree: fspath.Abs, own: GitDirs): Scope {
   return {
     allowWrite: [],
@@ -59,8 +59,8 @@ function writable(dirs: GitDirs): fspath.Abs[] {
 // リードは cwd が worktree でないので、コミットのために own の git の置き場を開ける。
 // 共通の置き場の根は開けないので、hooks・config・modules・ほかの worktree の置き場は書けない。
 // refs は開けるので、git update-ref で本体のブランチを動かせる穴は残ると割り切る。
-// シニアの worktree は塞ぐ。シニアの git の置き場(共通の置き場の worktrees の下)は、根を開けず cwd の外でもあるので
-// もともと書けない。塞ぐのに引かずに済むので、シニアの worktree が消えていてもリードを起動できる。
+// エージェントの worktree は塞ぐ。エージェントの git の置き場(共通の置き場の worktrees の下)は、根を開けず cwd の外でもあるので
+// もともと書けない。塞ぐのに引かずに済むので、エージェントの worktree が消えていてもリードを起動できる。
 // 自分の git の置き場は、指し先と設定だけ塞ぐ。自分の worktree は .git と Claude の設定を塞ぐ。
 export function forLead(
   own: readonly { readonly worktree: fspath.Abs; readonly dirs: GitDirs }[],

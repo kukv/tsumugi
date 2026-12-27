@@ -30,7 +30,7 @@ export function digest(events: readonly event.Event[], agentName: string): strin
 }
 
 // セッションの記録が消えた name に渡す、それまでの自分のやり取りの要約。長さの上限は digest と同じ。
-// digest と違い、オーケストレーターやエージェント、アプリから届いた文と、ws_msg や ws_spawn で送った文も入れる
+// digest と違い、リードやエージェント、アプリから届いた文と、ws_msg や ws_spawn で送った文も入れる
 // (利用者と直接話すのはタスクの一部だけなので、無いと何を頼まれ、何を頼んだかが分からなくなる)。
 export function recap(events: readonly event.Event[], name: string): string {
   const blocks: string[] = [];

@@ -37,21 +37,21 @@ export interface WsHandlers {
   // list は caller のタスクのエージェント(リードは含めない)と、それぞれの今の状態を返す。
   list(caller: agent.ID, signal?: AbortSignal): Promise<Member[]>;
   // spawn はリード caller の依頼でエージェントを増やし、作ったエージェントを返す。
-  // review は caller のセッションが spec の承認を求める(ws_approve を持つ)か。真なら作るシニアを承認待ちにする。
+  // review は caller のセッションが spec の承認を求める(ws_approve を持つ)か。真なら作るエージェントを承認待ちにする。
   spawn(caller: agent.ID, input: SpawnInput, review: boolean, signal?: AbortSignal): Promise<agent.Agent>;
   // add はリード caller の依頼でタスクにリポを足し、足した(か、もうあった)チェックアウトを返す。
   add(caller: agent.ID, input: AddInput, signal?: AbortSignal): Promise<Added>;
   // branch はブランチを切り、切ったブランチの名前を返す。
   // エージェントは worktree を渡さず({ ok: false })、自分の worktree に切る。リードは必ず切る worktree の名前を渡す。
   branch(caller: agent.ID, name: branch.Name, worktree: Maybe<agent.Name>, signal?: AbortSignal): Promise<branch.Name>;
-  // submitSpec はシニア caller の spec をリードに届ける。溜めただけなら QueuedError(か、それを cause に持つエラー)を投げる。
+  // submitSpec はエージェント caller の spec をリードに届ける。溜めただけなら QueuedError(か、それを cause に持つエラー)を投げる。
   submitSpec(caller: agent.ID, text: string, signal?: AbortSignal): Promise<void>;
-  // approve はリード caller の依頼で名前のシニアの spec を承認し、承認したかと知らせを届けたかを返す。
+  // approve はリード caller の依頼で名前のエージェントの spec を承認し、承認したかと知らせを届けたかを返す。
   approve(caller: agent.ID, name: agent.Name, signal?: AbortSignal): Promise<Approved>;
 }
 
 // Approved は approve の結果。approved はこの呼び出しで承認したか(もう承認済みなら偽)。
-// notified はシニアに承認の知らせを届けた(か、次の起動で届くよう溜めた)か。approved が偽なら偽。
+// notified はエージェントに承認の知らせを届けた(か、次の起動で届くよう溜めた)か。approved が偽なら偽。
 export type Approved = {
   readonly approved: boolean;
   readonly notified: boolean;
@@ -108,9 +108,9 @@ function guarded(
 
 // wsTools は役割 role のセッションに渡す道具を返す。ws_spawn と ws_add はリードだけに出す。
 // ws_branch は両方に出すが、リードのものは切る worktree の名前も受ける。
-// review(ワークスペースが spec の承認を求める)なら、シニアに ws_spec、リードに ws_approve を足す。
+// review(ワークスペースが spec の承認を求める)なら、エージェントに ws_spec、リードに ws_approve を足す。
 // 道具の処理には、閉包に持った caller(このセッションを起動したエージェント)を渡す。CLI から届く値で呼び出し元を決めない。
-// ws_spawn は review も渡し、作るシニアの承認の状態を、このセッションが ws_approve を持つかにそろえる。
+// ws_spawn は review も渡し、作るエージェントの承認の状態を、このセッションが ws_approve を持つかにそろえる。
 export function wsTools(role: agent.Role, caller: agent.ID, h: WsHandlers, review: boolean): ToolSpec[] {
   const tools: ToolSpec[] = [
     {
@@ -192,7 +192,7 @@ export function wsTools(role: agent.Role, caller: agent.ID, h: WsHandlers, revie
     tools.push({
       name: "ws_branch",
       description:
-        "リードの worktree(どのシニアにも渡していないチェックアウト)にブランチを切り、そこへ移る。その worktree でコードを変える前に 1 回だけ呼ぶ。調べるだけなら呼ばない。未コミットの変更は残る。ブランチがもうあれば使えない。ブランチを切った worktree はシニアに渡さない",
+        "リードの worktree(どのエージェントにも渡していないチェックアウト)にブランチを切り、そこへ移る。その worktree でコードを変える前に 1 回だけ呼ぶ。調べるだけなら呼ばない。未コミットの変更は残る。ブランチがもうあれば使えない。ブランチを切った worktree はエージェントに渡さない",
       input: {
         name: {
           description:
@@ -215,9 +215,9 @@ export function wsTools(role: agent.Role, caller: agent.ID, h: WsHandlers, revie
   if (review && agent.isLead(role)) {
     tools.push({
       name: "ws_approve",
-      description: "シニアの spec を承認し、実装に入らせる。要件に関わる点があれば、通す前に利用者に確かめる",
+      description: "エージェントの spec を承認し、実装に入らせる。要件に関わる点があれば、通す前に利用者に確かめる",
       input: {
-        name: { description: "承認するシニアの名前", optional: false },
+        name: { description: "承認するエージェントの名前", optional: false },
       },
       handle: guarded(async (args, signal) => {
         const raw = args["name"] ?? "";

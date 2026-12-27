@@ -33,8 +33,8 @@ import {
 } from "./pathstyle";
 
 // リードが触れてよい範囲。パスはどれも絶対パスの文字列。
-// own はリードの worktree(どのシニアにも渡していないチェックアウト)で、detached はその worktree にまだブランチが無いか。
-// agents はシニアの worktree。
+// own はリードの worktree(どのエージェントにも渡していないチェックアウト)で、detached はその worktree にまだブランチが無いか。
+// agents はエージェントの worktree。
 export type LeadScope = {
   readonly taskDir: string;
   readonly own: readonly { readonly dir: string; readonly detached: boolean }[];
@@ -42,7 +42,7 @@ export type LeadScope = {
 };
 
 const reasonLeadOutside = "tsumugi: リードの worktree の外のファイルは編集できません。";
-const reasonAgentReadOnly = "tsumugi: シニアの worktree は読むだけにしてください。";
+const reasonAgentReadOnly = "tsumugi: エージェントの worktree は読むだけにしてください。";
 
 function reasonLeadNoBranch(name: string): string {
   return (
@@ -54,7 +54,7 @@ function reasonLeadNoBranch(name: string): string {
   );
 }
 
-// リードの worktree の外のファイル編集と、ブランチの切り替えと、シニアの worktree に書くコマンドを拒否する。
+// リードの worktree の外のファイル編集と、ブランチの切り替えと、エージェントの worktree に書くコマンドを拒否する。
 // ブランチがまだ無いリードの worktree では、編集とコミットも拒否し、ws_branch に worktree の名前を渡すよう伝える。
 // r.detached は見ない(worktree ごとの detached を s.own が持つ)。
 // パスの書き方は styleOf(s.taskDir) で決める。resolve の約束は decide と同じ。
@@ -118,7 +118,7 @@ type Worktree = { readonly key: string; readonly name: string };
 type OwnWorktree = Worktree & { readonly detached: boolean };
 
 // Bash のコマンドを、シェルの完全な構文解析をせずに文字列で見る(最善努力)。迷ったら拒否する側に倒す。
-// 区切った各部分のうち、シニアの worktree を指す部分は、読むだけのコマンドでなければ拒否する。
+// 区切った各部分のうち、エージェントの worktree を指す部分は、読むだけのコマンドでなければ拒否する。
 // 指さない部分は、git worktree とブランチの切り替えと、ブランチの無いリードの worktree でのコミットだけを止める。
 // cd は後ろの部分の基準のディレクトリを変える(サブシェルの中の cd も後ろへ持ち越す。拒否する側に倒れる)。
 function decideLeadBash(r: Request, s: LeadScope, style: PathStyle): Decision {
@@ -152,7 +152,7 @@ function decideLeadBash(r: Request, s: LeadScope, style: PathStyle): Decision {
   const points = parts.map((p) =>
     pointsAtAgent(foldCommand(style, p.seg), p.words, style, p.dir, agents, setsEnv ? ats : [p.at], setsEnv),
   );
-  // 環境変数を置いたうえでシニアを指すコマンドは、全体を拒否する(置いた値が後ろの git を動かしうる)
+  // 環境変数を置いたうえでエージェントを指すコマンドは、全体を拒否する(置いた値が後ろの git を動かしうる)
   if (setsEnv && points.some((p) => p)) {
     return { deny: true, reason: reasonAgentReadOnly };
   }
@@ -318,11 +318,11 @@ function tokens(word: string, style: PathStyle): string[] {
   return out;
 }
 
-// 部分がシニアの worktree を指すかを返す。指すのは次のどれか。
-// - 基準のディレクトリ(cd のあと)か git の -C の先がシニアの worktree の中
-// - シニアの worktree の絶対パスが、foldCommand した部分 folded に字面で現れる(空白を含むパスのため)
+// 部分がエージェントの worktree を指すかを返す。指すのは次のどれか。
+// - 基準のディレクトリ(cd のあと)か git の -C の先がエージェントの worktree の中
+// - エージェントの worktree の絶対パスが、foldCommand した部分 folded に字面で現れる(空白を含むパスのため)
 // - <名前> か <名前>/ で始まる語(cwd に関わらない)
-// - 語がシニアの worktree の中か、シニアの worktree を含むディレクトリ(* などの glob は手前のディレクトリで見る)
+// - 語がエージェントの worktree の中か、エージェントの worktree を含むディレクトリ(* などの glob は手前のディレクトリで見る)
 // 語は wordBases の基準から解く。先頭の NAME=value の値(GIT_WORK_TREE など)は、git が -C のあとに解くので、
 // 基準のディレクトリと valueBases(-C の先)の両方から解く。allValues(環境変数を置くコマンド)なら、すべての語をそうする。
 function pointsAtAgent(
@@ -336,11 +336,11 @@ function pointsAtAgent(
 ): boolean {
   const bases = wordBases(words, style, dir);
   const at = bases[bases.length - 1] ?? dir;
-  for (const sr of agents) {
-    if (within(dir, sr.key) || within(at, sr.key)) {
+  for (const wt of agents) {
+    if (within(dir, wt.key) || within(at, wt.key)) {
       return true;
     }
-    for (const prefix of spellings(style, sr.key)) {
+    for (const prefix of spellings(style, wt.key)) {
       for (let i = folded.indexOf(prefix); i >= 0; i = folded.indexOf(prefix, i + 1)) {
         const next = folded.charAt(i + prefix.length);
         if (next === "" || next === "/" || pathTerminators.includes(next)) {
@@ -359,8 +359,8 @@ function pointsAtAgent(
       if (t.startsWith("./")) {
         t = t.slice(2);
       }
-      for (const sr of agents) {
-        if (t === sr.name || t.startsWith(sr.name + "/")) {
+      for (const wt of agents) {
+        if (t === wt.name || t.startsWith(wt.name + "/")) {
           return true;
         }
       }
@@ -371,8 +371,8 @@ function pointsAtAgent(
       }
       for (const base of candidates) {
         const p = resolveWord(style, t, base);
-        for (const sr of agents) {
-          if (within(p, sr.key) || within(sr.key, p)) {
+        for (const wt of agents) {
+          if (within(p, wt.key) || within(wt.key, p)) {
             return true;
           }
         }

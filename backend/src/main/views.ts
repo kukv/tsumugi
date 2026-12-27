@@ -46,7 +46,7 @@ export function treeView(
 
 export function taskView(t: task.Task, status: (id: agent.ID) => agent.Status, roots: readonly fspath.Abs[]): TaskView {
   const agents = t.members().map((a) => {
-    // オーケストレーターのリポは空の値なので、見出しもパスも空にする
+    // リードのリポは空の値なので、見出しもパスも空にする
     const isAgent = agent.isAgent(a.role);
     return {
       id: a.id.toString(),

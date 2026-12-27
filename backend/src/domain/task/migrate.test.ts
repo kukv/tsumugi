@@ -11,7 +11,7 @@ describe("TestMigrateSolo", () => {
     const got = solo.migrateSolo(lead);
     expect(got.hasLead()).toBe(true);
     expect(leadOf(got).id).toEqual(lead.id);
-    // 元のエージェントはシニアとして残る
+    // 元のエージェントはエージェントとして残る
     expect(got.agents).toEqual(solo.agents);
     // チェックアウトは元のエージェントの worktree だけ
     expect(checkoutNames(got.checkouts)).toEqual(["stratus"]);

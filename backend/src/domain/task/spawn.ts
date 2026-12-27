@@ -6,7 +6,7 @@ import type * as fspath from "../fspath/fspath";
 import { type Checkout, sameDir } from "./checkout";
 import type { Task } from "./task";
 
-// 1 タスクのエージェントの上限。オーケストレーターは数えない。
+// 1 タスクのエージェントの上限。リードは数えない。
 export const maxAgents = 5;
 
 // エージェントを 1 体増やす計画。newWorktree が true なら、worktree と branch を新しく作る。

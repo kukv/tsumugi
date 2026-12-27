@@ -378,7 +378,7 @@ describe("TestSpawnSkipsTouchedCheckout", () => {
 });
 
 describe("TestSpawnApprovalFollowsLeadSession", () => {
-  test("リードのセッションが承認を求めるなら、作ったシニアは承認待ち", async () => {
+  test("リードのセッションが承認を求めるなら、作ったエージェントは承認待ち", async () => {
     const e = newEnv();
     const tk = await leadTask(e);
     const a = await e.svc.spawn(tk.id, "aurora", fixLogin, true);
@@ -386,7 +386,7 @@ describe("TestSpawnApprovalFollowsLeadSession", () => {
     expect(first((await e.tasks.find(tk.id)).agents).approval).toBe(agent.approvalPending);
   });
 
-  test("求めないなら、ワークスペースが求めていても作ったシニアは承認済み", async () => {
+  test("求めないなら、ワークスペースが求めていても作ったエージェントは承認済み", async () => {
     const e = newEnv();
     const tk = await leadTask(e);
     const a = await e.svc.spawn(tk.id, "aurora", fixLogin, false);
@@ -394,7 +394,7 @@ describe("TestSpawnApprovalFollowsLeadSession", () => {
     expect(first((await e.tasks.find(tk.id)).agents).approval).toBe(agent.approvalApproved);
   });
 
-  test("求めるなら、ワークスペースが求めていなくても作ったシニアは承認待ち", async () => {
+  test("求めるなら、ワークスペースが求めていなくても作ったエージェントは承認待ち", async () => {
     const e = newEnv();
     const ws = workspace.open(e.in.workspace, abs("/ws/alpha"), [], false);
     e.svc = new Service({ ...e.deps, workspaces: new tasktest.Workspaces([ws]) });

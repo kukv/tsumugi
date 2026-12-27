@@ -22,7 +22,7 @@ export type Checkout = {
   readonly repoDir: fspath.Abs; // 本体(repo.dir() と同じ)
   readonly worktree: fspath.Abs;
   readonly base: branch.Name; // デフォルトブランチ
-  // リードが切ったブランチ。ゼロ値なら detached。シニアが切ったブランチは agent.Agent が持つ。
+  // リードが切ったブランチ。ゼロ値なら detached。エージェントが切ったブランチは agent.Agent が持つ。
   readonly branch: branch.Name;
 };
 

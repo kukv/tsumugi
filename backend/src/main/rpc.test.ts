@@ -209,7 +209,7 @@ describe("終わり始めたあと", () => {
   });
 
   // 受け手を通らないアプリの中の道具(ws_msg)も、終わり始めたら claude を起動しない(Manager が断る)
-  test("ws_msg はオーケストレーターを起動しない", async () => {
+  test("ws_msg はリードを起動しない", async () => {
     const { tk, a } = leadTask();
     const e = newEnv([], [tk], []);
     await e.sessions.stopAll();

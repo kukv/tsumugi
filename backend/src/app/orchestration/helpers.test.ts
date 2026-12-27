@@ -41,7 +41,7 @@ export function newAgent(name: string): agent.Agent {
   );
 }
 
-// teamTask はオーケストレーターと aurora・warden-tf のエージェントがいるタスク。
+// teamTask はリードと aurora・warden-tf のエージェントがいるタスク。
 export function teamTask(): task.Task {
   return new task.Task({
     id: task.newID(),
@@ -68,10 +68,10 @@ export function soloTask(): task.Task {
   });
 }
 
-// leadOf は t のオーケストレーター。いなければ投げる(テストの前提が崩れている)。
+// leadOf は t のリード。いなければ投げる(テストの前提が崩れている)。
 export function leadOf(t: task.Task): agent.Agent {
   const o = t.leadIfAny();
-  if (!o.ok) throw new Error("オーケストレーターのいないタスクです");
+  if (!o.ok) throw new Error("リードのいないタスクです");
   return o.value;
 }
 

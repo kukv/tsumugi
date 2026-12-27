@@ -4,7 +4,7 @@ import { ConflictError } from "../errors";
 import type { Task } from "./task";
 
 // ソロのタスクに lead をリードとして付けたコピーを返す。元の Task は変えない。
-// checkouts は、元のエージェントの worktree から作ったものだけ。agents は元のまま(元のエージェントはシニアになる)。
+// checkouts は、元のエージェントの worktree から作ったものだけ。agents は元のまま(元のエージェントはエージェントとして残る)。
 // ソロでなければ ConflictError。
 export function migrateSolo(t: Task, lead: agent.Agent): Task {
   if (!t.isSolo()) {

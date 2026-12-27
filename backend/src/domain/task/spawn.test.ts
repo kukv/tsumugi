@@ -159,7 +159,7 @@ describe("TestAddAgent", () => {
     // 同じ名前
     expect(() => got.addAgent(dup)).toThrow(ConflictError);
     expect(() => got.addAgent(dup)).toThrow("いまの状態ではできません: エージェントの名前 aurora はもう使われています");
-    // オーケストレーターと同じ名前
+    // リードと同じ名前
     expect(() => got.addAgent(newAgent("lead"))).toThrow(ConflictError);
 
     for (const n of ["b", "c", "d", "e"]) {

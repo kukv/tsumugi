@@ -107,12 +107,12 @@ describe("TestUnbranched", () => {
   const has = solo.with({ agents: [withAgentBranch(agentAt(solo, 0), mustBranch("x"))] });
   const cases: [string, { tk: task.Task; id: agent.ID; err: ErrorClass; msg: string }][] = [
     [
-      "オーケストレーター",
+      "リード",
       {
         tk,
         id: leadOf(tk).id,
         err: ConflictError,
-        msg: "いまの状態ではできません: オーケストレーターはブランチを切れません",
+        msg: "いまの状態ではできません: リードはブランチを切れません",
       },
     ],
     [

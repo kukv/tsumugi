@@ -151,7 +151,7 @@ export class Service {
     return this.deps.tasks.list(signal);
   }
 
-  // approve は名前のシニアの spec を承認済みにして保存し、TaskChanged を発行して true を返す。
+  // approve は名前のエージェントの spec を承認済みにして保存し、TaskChanged を発行して true を返す。
   // もう承認済みなら、保存も発行もせずに false を返す。リードの名前は ConflictError、居なければ NotFoundError(task.Task.approve)。
   approve(id: task.ID, name: agent.Name, signal?: AbortSignal): Promise<boolean> {
     return this.mu.run(async () => {
@@ -163,7 +163,7 @@ export class Service {
     });
   }
 
-  // approvePendingIn は、ws が spec の承認を求めないなら、ws のタスクの承認待ちのシニアを全部承認済みにして保存し、
+  // approvePendingIn は、ws が spec の承認を求めないなら、ws のタスクの承認待ちのエージェントを全部承認済みにして保存し、
   // タスクごとに TaskChanged を発行する。どのタスクを変えるかは task.approvableIn が決める(求めるなら何もしない)。
   approvePendingIn(ws: workspace.Workspace, signal?: AbortSignal): Promise<void> {
     return this.mu.run(async () => {
@@ -192,7 +192,7 @@ export class Service {
     const cs = task.planCheckouts(taskDir, picks);
     await this.addWorktrees(cs, taskDir, signal);
     try {
-      // worktree が無いとタスクのディレクトリができないが、オーケストレーターの作業場所なので要る
+      // worktree が無いとタスクのディレクトリができないが、リードの作業場所なので要る
       if (cs.length === 0) await this.deps.dirs.mkdirAll(taskDir, signal);
       return await this.createTask(ws, input.name, cs, signal);
     } catch (e) {

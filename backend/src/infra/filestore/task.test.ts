@@ -88,7 +88,7 @@ describe("TestFindByAgentFindsLead", () => {
     const want = newLeadTask();
     await s.tasks().save(want);
     const o = want.leadIfAny();
-    if (!o.ok) throw new Error("オーケストレーターがいない");
+    if (!o.ok) throw new Error("リードがいない");
     const got = await s.tasks().findByAgent(o.value.id);
     expect(got.id).toEqual(want.id);
     expect(got.agent(o.value.id).name.toString()).toBe("lead");
@@ -103,7 +103,7 @@ describe("TestUpdateIsAtomic", () => {
     await s.tasks().save(tk);
     const n = 50;
     const o = tk.leadIfAny();
-    if (!o.ok) throw new Error("オーケストレーターがいない");
+    if (!o.ok) throw new Error("リードがいない");
     const members = [o.value.id, tk.agents[0].id];
     // 2 つの更新を並べて流す。それぞれが順に update を待ち、2 本は並んで進む。
     await Promise.all(
@@ -212,7 +212,7 @@ describe("TestCheckoutBranchRoundTrip", () => {
 });
 
 describe("TestLegacyTaskBranch", () => {
-  // branch を持たない前の版のオーケストレーターのタスク(TS は移行を持たないので version 2 で読む)
+  // branch を持たない前の版のリードのタスク(TS は移行を持たないので version 2 で読む)
   const orchestrated = (agents: string) =>
     jsonPaths(
       `{"version":2,"tasks":[{"id":"019b4a10-0000-7000-8000-000000000001","workspace":"alpha","name":"fix/login",` +
@@ -331,7 +331,7 @@ describe("TestAgentApprovalRoundTrip", () => {
   type Row = { tasks: { agents: Record<string, unknown>[] }[] };
   const stateOf = (dir: string): Row => JSON.parse(readFileSync(path.join(dir, "state.json"), "utf8")) as Row;
 
-  test("承認待ちのシニアは specPending: true を書き、読み戻すと承認待ち", async () => {
+  test("承認待ちのエージェントは specPending: true を書き、読み戻すと承認待ち", async () => {
     const dir = abs(tempDir());
     const base = newLeadTask();
     const want = base.with({ agents: [base.agents[0].with({ approval: agent.approvalPending })] });

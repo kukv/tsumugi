@@ -10,7 +10,7 @@ function request(r: Partial<guard.Request>): guard.Request {
 
 const editTools = ["Edit", "Write", "MultiEdit", "NotebookEdit"];
 const outside = "tsumugi: リードの worktree の外のファイルは編集できません。";
-const readOnly = "tsumugi: シニアの worktree は読むだけにしてください。";
+const readOnly = "tsumugi: エージェントの worktree は読むだけにしてください。";
 const switches = "tsumugi: ブランチの切り替えと git worktree は使えません。今のブランチのまま作業してください。";
 const noBranch = (name: string) =>
   "tsumugi: worktree（" +
@@ -19,7 +19,7 @@ const noBranch = (name: string) =>
   name +
   "）を ws_branch に渡してブランチを切り、やり直してください。";
 
-// Mac の書き方。リードの worktree は nimbus、シニアの worktree は aurora-2
+// Mac の書き方。リードの worktree は nimbus、エージェントの worktree は aurora-2
 const taskDir = "/ws/a/tasks/x";
 const nimbus = taskDir + "/nimbus";
 const aurora2 = taskDir + "/aurora-2";
@@ -40,11 +40,11 @@ describe("TestLeadEdit", () => {
     { name: "リードの worktree の中", path: nimbus + "/a.ts", want: "" },
     { name: "相対パスは cwd 基準", path: "nimbus/a.ts", want: "" },
     { name: "リードの worktree そのもの", path: nimbus, want: "" },
-    { name: "シニアの worktree", path: aurora2 + "/x.ts", want: outside },
-    { name: "相対のシニアの worktree", path: "aurora-2/x.ts", want: outside },
+    { name: "エージェントの worktree", path: aurora2 + "/x.ts", want: outside },
+    { name: "相対のエージェントの worktree", path: "aurora-2/x.ts", want: outside },
     { name: "タスクのディレクトリの直下", path: taskDir + "/notes.md", want: outside },
     { name: "タスクの外", path: "/etc/hosts", want: outside },
-    { name: ".. でシニアへ出る", path: nimbus + "/../aurora-2/x.ts", want: outside },
+    { name: ".. でエージェントへ出る", path: nimbus + "/../aurora-2/x.ts", want: outside },
     { name: "前方一致の罠", path: nimbus + "-2/x.ts", want: outside },
     { name: "パスが無い", path: "", want: "tsumugi: 編集するファイルのパスが分かりません。" },
     {
@@ -127,9 +127,9 @@ describe("TestLeadEditWindows", () => {
     { name: "大文字と小文字と / が違う", path: "c:/users/me/T/NIMBUS/a.ts", want: "" },
     { name: "Git Bash の書き方", path: "/c/Users/me/t/nimbus/a.ts", want: "" },
     { name: "相対パスは cwd 基準", path: "nimbus\\a.ts", want: "" },
-    { name: "シニアの worktree", path: winAurora2 + "\\x.ts", want: outside },
+    { name: "エージェントの worktree", path: winAurora2 + "\\x.ts", want: outside },
     { name: "タスクのディレクトリの直下", path: winTask + "\\notes.md", want: outside },
-    { name: ".. でシニアへ出る", path: winNimbus + "\\..\\aurora-2\\x", want: outside },
+    { name: ".. でエージェントへ出る", path: winNimbus + "\\..\\aurora-2\\x", want: outside },
     { name: "ドライブの無い / で始まる", path: "/tmp/x", want: outside },
   ];
   for (const tt of tests) {
@@ -380,7 +380,7 @@ describe("TestLeadBashOwn", () => {
     expect(d).toEqual({ deny: false, reason: "" });
     d = guard.decideLead(request({ tool: "Bash", command: "rm ../aurora-2/x", cwd: nimbus }), scope(false), identity);
     expect(d).toEqual({ deny: true, reason: readOnly });
-    // . でファイルを読み込むと環境変数を置ける。後ろの読むだけの git もシニアを指すので拒否する
+    // . でファイルを読み込むと環境変数を置ける。後ろの読むだけの git もエージェントを指すので拒否する
     for (const command of [". ./env.sh; git -C ../aurora-2 diff", "true; . -- env.sh; git -C ../aurora-2 diff"]) {
       d = guard.decideLead(request({ tool: "Bash", command, cwd: nimbus }), scope(false), identity);
       expect({ command, d }).toEqual({ command, d: { deny: true, reason: readOnly } });

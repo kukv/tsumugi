@@ -75,7 +75,7 @@ function newTaskRow(t: task.Task): TaskRow {
   };
 }
 
-// newAgentRow はオーケストレーターならリポとブランチを書かない(空の値の repo.Path を書かないため)。
+// newAgentRow はリードならリポとブランチを書かない(空の値の repo.Path を書かないため)。
 function newAgentRow(a: agent.Agent): AgentRow {
   const row: AgentRow = {
     id: a.id.toString(),

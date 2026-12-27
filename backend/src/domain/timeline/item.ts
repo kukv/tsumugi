@@ -78,19 +78,19 @@ export function isPermissionExpired(s: PermissionStatus | ""): boolean {
 
 // tsumugi の ws の道具の名前(アプリの中で動く MCP サーバー tsumugi が出す)。
 
-// エージェントとオーケストレーターがメッセージを送る道具。
+// エージェントとリードがメッセージを送る道具。
 export const toolWsMsg = "mcp__tsumugi__ws_msg";
 // 同じタスクのエージェントの一覧を見る道具。
 export const toolWsLs = "mcp__tsumugi__ws_ls";
-// オーケストレーターがエージェントを作る道具。
+// リードがエージェントを作る道具。
 export const toolWsSpawn = "mcp__tsumugi__ws_spawn";
-// オーケストレーターがタスクにリポを足す道具。
+// リードがタスクにリポを足す道具。
 export const toolWsAdd = "mcp__tsumugi__ws_add";
 // エージェントが担当の worktree にブランチを切る道具。
 export const toolWsBranch = "mcp__tsumugi__ws_branch";
-// 道具ではなく、オーケストレーターに届いたエージェントの文の行。
+// 道具ではなく、リードに届いたエージェントの文の行。
 export const toolReceived = "tsumugi:received";
-// 道具ではなく、昇格のときにアプリがオーケストレーターに渡した引き継ぎの行。
+// 道具ではなく、昇格のときにアプリがリードに渡した引き継ぎの行。
 export const toolHandoff = "tsumugi:handoff";
 
 // ws の道具の、画面に出す名前。ws_msg が作業に残るのは入力が読めなかったときだけ。
@@ -117,7 +117,7 @@ export type ToolInit = {
 };
 
 // work の中の 1 行。ふつうは 1 回の道具の呼び出し。
-// オーケストレーターの会話では、エージェントとのやり取り(作った指示、送った文、届いた文)も行にし、peer と text を持つ。
+// リードの会話では、エージェントとのやり取り(作った指示、送った文、届いた文)も行にし、peer と text を持つ。
 export class Tool {
   readonly id: string;
   readonly name: string;
@@ -203,7 +203,7 @@ export class Item {
     return this.failure !== "";
   }
 
-  // その会話の持ち主が送った側(右に出す側)の発言かを返す。利用者かオーケストレーターの user の message が当たる。
+  // その会話の持ち主が送った側(右に出す側)の発言かを返す。利用者かリードの user の message が当たる。
   isOutgoing(): boolean {
     return (
       isItemMessage(this.kind) &&
@@ -226,7 +226,7 @@ export function build(events: readonly event.Event[], live: (requestID: string) 
   return assemble(events, live, false);
 }
 
-// オーケストレーターの会話を組む。利用者とオーケストレーターの会話だけを吹き出しにする。
+// リードの会話を組む。利用者とリードの会話だけを吹き出しにする。
 //
 // build との違い: ws_spawn と ws_msg の tool_use は作業の行のまま、相手と本文を付ける。
 // エージェントから届いた文は作業の行にし、前後の作業とまとめる。

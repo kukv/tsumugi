@@ -153,9 +153,9 @@ export class Service {
     if (!this.d.openPath(p.toString())) throw new ConflictError("方針ファイルを開けません");
   }
 
-  // setSpecReview はワークスペースの、シニアに spec の承認を求めるかを切り替える。
-  // 要らないにしたら、そのワークスペースの承認待ちのシニアを承認済みにする(あとで要るに戻しても、作業の途中で止めないため)。
-  // 動いているシニアには次の再開まで効かない。ワークスペースの切り替えは画面へ知らせないので、画面は呼んだあとにツリーを取り直す。
+  // setSpecReview はワークスペースの、エージェントに spec の承認を求めるかを切り替える。
+  // 要らないにしたら、そのワークスペースの承認待ちのエージェントを承認済みにする(あとで要るに戻しても、作業の途中で止めないため)。
+  // 動いているエージェントには次の再開まで効かない。ワークスペースの切り替えは画面へ知らせないので、画面は呼んだあとにツリーを取り直す。
   async setSpecReview(name: string, on: boolean): Promise<void> {
     const n = workspace.newName(name);
     const w = await this.d.workspaces.setSpecReview(n, on);
@@ -163,7 +163,7 @@ export class Service {
   }
 
   // setSandbox はワークスペースの、サンドボックスを使うかを切り替える。
-  // 動いているエージェント(シニアとリード)には、それぞれの次の起動か再開まで効かない。ワークスペースの切り替えは画面へ知らせないので、画面は呼んだあとにツリーを取り直す。
+  // 動いているリードとエージェントには、それぞれの次の起動か再開まで効かない。ワークスペースの切り替えは画面へ知らせないので、画面は呼んだあとにツリーを取り直す。
   async setSandbox(name: string, on: boolean): Promise<void> {
     await this.d.workspaces.setSandbox(workspace.newName(name), on);
   }
@@ -209,15 +209,15 @@ export class Service {
     return planUsageView(await this.d.sessions.planUsage());
   }
 
-  // contextUsage はエージェント(かオーケストレーター)のコンテキストの使用率を返す。
+  // contextUsage はエージェント(かリード)のコンテキストの使用率を返す。
   // 止まっていれば最後に取れた値、一度も取れていなければ known が false。
   async contextUsage(agentId: string): Promise<ContextUsageView> {
     const id = agent.parseID(agentId);
     return contextUsageView(await this.d.sessions.contextUsage(id));
   }
 
-  // send は利用者が書いたメッセージをエージェント(かオーケストレーター)に送る。
-  // オーケストレーターのいるタスクのエージェントに送ったときは、オーケストレーターにも知らせる。
+  // send は利用者が書いたメッセージをエージェント(かリード)に送る。
+  // リードのいるタスクのエージェントに送ったときは、リードにも知らせる。
   async send(agentId: string, text: string): Promise<void> {
     const id = agent.parseID(agentId);
     await this.d.orchestration.sendFromUser(id, text);
@@ -250,7 +250,7 @@ export class Service {
   }
 
   // changes / pullRequest / requestPullRequest は成果欄のメソッド。
-  // どれも、オーケストレーターの ID か、まだブランチの無いエージェントの ID なら ConflictError。
+  // どれも、リードの ID か、まだブランチの無いエージェントの ID なら ConflictError。
 
   // changes はエージェントのブランチの、origin/<base> からのコミット済みの差分の量と、未コミットのファイルの数を返す(fetch はしない)。
   async changes(agentId: string): Promise<ChangesView> {

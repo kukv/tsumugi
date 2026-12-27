@@ -52,7 +52,7 @@ type Env = {
   agent: agent.Agent;
 };
 
-// newEnv はオーケストレーターとエージェントが 1 体ずつのタスクで、PR がまだ無く、進んだコミットが 2 つある状態を作る。
+// newEnv はリードとエージェントが 1 体ずつのタスクで、PR がまだ無く、進んだコミットが 2 つある状態を作る。
 function newEnv(): Env {
   return newEnvOn(branch.newName("fix-login"));
 }
@@ -260,7 +260,7 @@ describe("TestLeadHasNoOutcome", () => {
     };
     for (const err of Object.values(errs)) {
       expect(err).toBeInstanceOf(ConflictError);
-      expect(err.message).toBe("いまの状態ではできません: オーケストレーターには成果がありません");
+      expect(err.message).toBe("いまの状態ではできません: リードには成果がありません");
     }
     expect(e.log.calls).toEqual([]);
   });

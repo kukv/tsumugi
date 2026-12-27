@@ -12,7 +12,7 @@ const notMigrated = "ソロから移したばかりのタスク（リードと�
 function handoffText(name: string, ms: string, digest: string): string {
   return (
     `このタスクは、ソロ（利用者とエージェント ${name} の直接の会話）から、リードのいるタスクになりました。` +
-    `${name} は今の worktree のまま、あなたのシニアとして続けます。${name} への指示は \`ws_msg\` で送ってください（\`ws_spawn\` で作り直さない）。\n` +
+    `${name} は今の worktree のまま、あなたのエージェントとして続けます。${name} への指示は \`ws_msg\` で送ってください（\`ws_spawn\` で作り直さない）。\n` +
     "\n" +
     "## 今のエージェント（ws_ls の結果）\n" +
     `${ms}\n` +

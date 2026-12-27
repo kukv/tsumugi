@@ -42,7 +42,7 @@ const lead = (worktree: string, repo: string) => ({
 });
 
 describe("TestSandboxForLead", () => {
-  test("自分の git の置き場の要る所だけを開け、シニアの worktree と自分の worktree の .git と Claude の設定を塞ぐ", () => {
+  test("自分の git の置き場の要る所だけを開け、エージェントの worktree と自分の worktree の .git と Claude の設定を塞ぐ", () => {
     const scope = sandbox.forLead([lead("/t/a", "/r/a")], [fspathtest.abs("/w/b")]);
     expect(scope).toEqual({
       allowWrite: writable("/r/a/.git/worktrees/lead", "/r/a/.git"),

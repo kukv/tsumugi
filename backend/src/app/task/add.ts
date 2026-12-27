@@ -13,7 +13,7 @@ import { type Added, type Deps, NeedBaseError, pick } from "./service";
 const pickBase = "。base に選んだものを渡して呼び直してください";
 const dirTaken = "同じ名前のディレクトリがタスクの中にすでにあります: ";
 
-// add は ref(チェックアウトの名前か、リポの名前か本体の絶対パス)のリポを、オーケストレーターのいるタスクに足して保存し、
+// add は ref(チェックアウトの名前か、リポの名前か本体の絶対パス)のリポを、リードのいるタスクに足して保存し、
 // TaskChanged を発行する。もうあるリポなら何もせず、今のチェックアウトを added: false で返す。
 // base はデフォルトブランチの代わりに使うブランチ(空の値なら自動)。
 // ソロのタスクは fetch の前に ConflictError で断る。
