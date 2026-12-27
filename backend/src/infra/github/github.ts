@@ -9,8 +9,10 @@ import * as proc from "../proc/proc";
 import { errorName, exitStatus, message, withTimeout } from "../proc/proc";
 import * as remoteImpl from "./remote";
 
-// timeout は gh を待つ上限。
-const timeout = 30_000;
+// timeout は gh の 1 回を待つ上限。ふだんは 1 秒ほどで終わる。
+const timeout = 10_000;
+// attempts は時間切れのときに gh を流す回数(最初の 1 回を含む)。
+const attempts = 2;
 // gh が終わったあと、子が受け継いだ出力が閉じられるのを待つ上限(2 秒)は proc の run が持つ。
 
 // gh を実行して標準出力を返す関数(テストで差し替える)。
@@ -20,7 +22,7 @@ export type Run = (args: readonly string[], signal?: AbortSignal) => Promise<str
 export class GitHub implements appoutcome.GitHub {
   private readonly run: Run;
 
-  constructor(run: Run = ghRun) {
+  constructor(run: Run = ghRun(timeout)) {
     this.run = run;
   }
 
@@ -67,25 +69,34 @@ export class GitHub implements appoutcome.GitHub {
   }
 }
 
-// ghRun は gh を実行して標準出力を返す。失敗は、gh の理由を残して ConflictError で包む。
-// 時間切れは理由を「タイムアウト」にする。取り消し(時間切れでないもの)は包まずに signal.reason で投げる。
-async function ghRun(args: readonly string[], signal?: AbortSignal): Promise<string> {
-  const ctx = withTimeout(signal, timeout);
-  let reason: string;
-  try {
-    const r = await proc.run("gh", args, { env: { GH_PROMPT_DISABLED: "1" }, signal: ctx });
-    if (r.code === 0) return r.stdout;
-    reason = trimSpace(r.stderr);
-    if (reason === "") reason = exitStatus(r.code);
-  } catch (e) {
-    if (!ctx.aborted) {
-      // 起動できなかった。標準エラーは無いので、起動の失敗の文を理由にする
-      throw new ConflictError(`GitHub と通信できませんでした: ${message(e)}`, { cause: e });
+// ghRun は gh を実行して標準出力を返す関数を作る。失敗は、gh の理由を残して ConflictError で包む。
+// gh は応答を受け取れないまま止まることがあるので、limit ミリ秒で打ち切って 1 回だけやり直す(gh は読むだけなので、流し直してよい)。
+// やり直しても時間切れなら、理由を「タイムアウト」にする。呼び出し元の signal の時間切れも同じ理由にし、やり直さない。
+// 取り消し(時間切れでないもの)は包まずに signal.reason で投げる。
+export function ghRun(limit: number): Run {
+  return async (args, signal) => {
+    for (let attempt = 1; attempt <= attempts; attempt++) {
+      const ctx = withTimeout(signal, limit);
+      try {
+        const r = await proc.run("gh", args, { env: { GH_PROMPT_DISABLED: "1" }, signal: ctx });
+        if (r.code === 0) return r.stdout;
+        const reason = trimSpace(r.stderr);
+        throw failed(reason === "" ? exitStatus(r.code) : reason);
+      } catch (e) {
+        if (e instanceof ConflictError) throw e;
+        // 起動できなかった。標準エラーは無いので、起動の失敗の文を理由にする
+        if (!ctx.aborted) throw failed(message(e), e);
+        if (errorName(ctx.reason) !== "TimeoutError") throw e;
+        if (signal?.aborted) break;
+        console.warn("gh が時間内に終わりません", { command: args.slice(0, 2).join(" "), limit, attempt });
+      }
     }
-    if (errorName(ctx.reason) !== "TimeoutError") throw e;
-    reason = "タイムアウトしました";
-  }
-  throw new ConflictError(`GitHub と通信できませんでした: ${reason}`);
+    throw failed("タイムアウトしました");
+  };
+}
+
+function failed(reason: string, cause?: unknown): ConflictError {
+  return new ConflictError(`GitHub と通信できませんでした: ${reason}`, { cause });
 }
 
 // PrRow は gh pr list --json の 1 件。

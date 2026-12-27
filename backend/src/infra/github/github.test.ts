@@ -4,7 +4,7 @@ import path from "node:path";
 import * as branch from "../../domain/branch/branch";
 import { ConflictError, NotFoundError } from "../../domain/errors";
 import * as outcome from "../../domain/outcome/outcome";
-import { type CheckRow, check, GitHub, reviewOf, stateOf } from "./github";
+import { type CheckRow, check, ghRun, GitHub, reviewOf, stateOf } from "./github";
 import { rejection, setenv, setup, tempDir } from "./helpers.test";
 
 setup();
@@ -201,6 +201,38 @@ describe("TestRunReportsTimeout", () => {
     const e = await rejection(new GitHub().pullRequests(appRepo(), name("fix-login"), AbortSignal.timeout(200)));
     expect(e).toBeInstanceOf(ConflictError);
     expect((e as Error).message).toContain("タイムアウト");
+  });
+});
+
+describe("TestRunRetriesTimeout", () => {
+  // 流すたびに ran に 1 行足す偽の gh。1 回目は止まり、2 回目からは then を流す。
+  const stuckOnce = (then: string) => {
+    const ran = path.join(tempDir(), "ran");
+    fakeGh(`if [ -e "${ran}" ]; then echo x >> "${ran}"; ${then}; else echo x > "${ran}"; exec /bin/sleep 10; fi`);
+    return () => readFileSync(ran, "utf8").trim().split("\n").length;
+  };
+
+  unix("止まった gh を打ち切り、やり直しの結果を返す", async () => {
+    const runs = stuckOnce("echo '[]'");
+    const got = await new GitHub(ghRun(500)).pullRequests(appRepo(), name("fix-login"));
+    expect(got).toEqual([]);
+    expect(runs()).toBe(2);
+  });
+
+  unix("やり直しても止まれば、2 回でやめて時間切れにする", async () => {
+    const runs = stuckOnce("exec /bin/sleep 10");
+    const e = await rejection(new GitHub(ghRun(500)).pullRequests(appRepo(), name("fix-login")));
+    expect(e).toBeInstanceOf(ConflictError);
+    expect((e as Error).message).toBe("いまの状態ではできません: GitHub と通信できませんでした: タイムアウトしました");
+    expect(runs()).toBe(2);
+  });
+
+  unix("時間切れでない失敗は、やり直さない", async () => {
+    const ran = path.join(tempDir(), "ran");
+    fakeGh(`echo x >> "${ran}"; echo "HTTP 502" >&2; exit 1`);
+    const e = await rejection(new GitHub(ghRun(5000)).pullRequests(appRepo(), name("fix-login")));
+    expect((e as Error).message).toContain("HTTP 502");
+    expect(readFileSync(ran, "utf8")).toBe("x\n");
   });
 });
 
