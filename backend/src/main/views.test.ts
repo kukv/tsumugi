@@ -311,6 +311,16 @@ describe("TestItemViewCarriesSender", () => {
   });
 });
 
+describe("TestItemViewCarriesRewritable", () => {
+  test("ItemViewCarriesRewritable", () => {
+    const say = (id: string) =>
+      new timeline.Event({ kind: timeline.kindMessage, role: timeline.roleUser, text: "直して", messageID: id });
+    const got = itemViews(timeline.build([say("m1"), say("")], () => false, new Set(["m1"])));
+    expect(got[0]).toMatchObject({ messageId: "m1", rewritable: true });
+    expect(got[1]).toMatchObject({ messageId: "", rewritable: false });
+  });
+});
+
 describe("TestItemViewCarriesFailure", () => {
   test("ItemViewCarriesFailure", () => {
     const items = timeline.build(

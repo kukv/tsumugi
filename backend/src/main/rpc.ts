@@ -54,6 +54,7 @@ export function handlers(
     timeline: wrap((p) => s.timeline(p.agentId)),
     commands: wrap((p) => s.commands(p.agentId)),
     send: wrap((p) => s.send(p.agentId, p.text)),
+    rewrite: wrap((p) => s.rewrite(p.agentId, p.messageId, p.text)),
     interrupt: wrap((p) => s.interrupt(p.agentId)),
     respondPermission: wrap((p) => s.respondPermission(p.agentId, p.requestId, p.allow)),
     answerQuestion: wrap((p) => s.answerQuestion(p.agentId, p.requestId, p.answers)),

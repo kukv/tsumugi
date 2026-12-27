@@ -52,6 +52,7 @@ export type TsumugiRPC = {
       timeline: Request<{ agentId: string }, ItemView[]>;
       commands: Request<{ agentId: string }, CommandView[]>;
       send: Request<{ agentId: string; text: string }, void>;
+      rewrite: Request<{ agentId: string; messageId: string; text: string }, void>;
       interrupt: Request<{ agentId: string }, void>;
       respondPermission: Request<{ agentId: string; requestId: string; allow: boolean }, void>;
       answerQuestion: Request<{ agentId: string; requestId: string; answers: AnswerInput[] }, void>;

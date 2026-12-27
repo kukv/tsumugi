@@ -201,6 +201,7 @@ export async function compose(host: Host, sys: System): Promise<Composed> {
     spawner: taskService,
     sessions,
     timeline: store.timeline(),
+    reviews: { required: async (t, signal) => (await store.workspaces().find(t.workspace, signal)).specReview },
     now: () => new Date(),
   });
 

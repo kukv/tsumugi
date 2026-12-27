@@ -174,6 +174,7 @@ export function newEnv(
       spawner: taskService,
       sessions,
       timeline: tl,
+      reviews: { required: async () => true },
       now: () => new Date(),
     }),
     // Outcomes と Attention は使わないが、型で要るので使わないフェイクで組む

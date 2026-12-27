@@ -77,6 +77,7 @@ export type QuestionView = {
 // ItemView は時系列の 1 項目。kind ごとに使う項目は timeline.Item と同じ。at は RFC 3339、input は JSON の文字列。
 // from は送り手(空なら利用者)、to は宛先。outgoing はその会話の持ち主へ送った側の発言(右に出す)か。
 // failure は ws_msg で送ろうとした文が送れなかったときの理由(送れたか、結果がまだなら空)。
+// messageId は発言の ID(無ければ空)。rewritable は利用者が書き直せる発言か(rewrite に messageId を渡す)。
 export type ItemView = {
   kind: string;
   at: string;
@@ -92,6 +93,8 @@ export type ItemView = {
   tools: ToolView[];
   questions: QuestionView[];
   failure: string;
+  messageId: string;
+  rewritable: boolean;
 };
 
 // CommandView は入力欄の「/」の候補になるスラッシュコマンドかスキル。name は先頭の「/」を含まない。

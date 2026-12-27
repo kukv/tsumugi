@@ -32,6 +32,7 @@ const requestKeys = {
   timeline: true,
   commands: true,
   send: true,
+  rewrite: true,
   interrupt: true,
   respondPermission: true,
   answerQuestion: true,

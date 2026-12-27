@@ -480,6 +480,68 @@ describe("TestSendFromUserErrors", () => {
   });
 });
 
+// 利用者がエージェントの会話で発言を書き直したら、送信と同じくリードに写しを届ける
+describe("TestRewriteFromUser", () => {
+  const tk = teamTask();
+  const br = at(tk.agents, 0);
+
+  test("エージェントの会話: 書き直してから、リードに知らせる", async () => {
+    const e = newEnv(tk);
+    await e.svc.rewriteFromUser(br.id, "m1", "こう直して");
+    expect(e.log.calls()).toEqual([
+      { method: "Rewrite", agent: br.id, messageID: "m1", text: "こう直して", review: true },
+      {
+        method: "Deliver",
+        agent: leadOf(tk).id,
+        event: message("", "aurora", "（前の発言を書き直しました）\nこう直して"),
+      },
+    ]);
+  });
+
+  test("承認の依頼を取り下げたら、写しにも書く", async () => {
+    const e = newEnv(tk);
+    e.sessions.withdrawn = true;
+    await e.svc.rewriteFromUser(br.id, "m1", "こう直して");
+    expect(at(e.log.calls(), 1).event?.text).toBe(
+      "（前の発言を書き直しました）\nこの前に届いた spec の承認の依頼は取り下げです。\nこう直して",
+    );
+  });
+
+  test("リードの会話: 知らせない", async () => {
+    const e = newEnv(tk);
+    await e.svc.rewriteFromUser(leadOf(tk).id, "m1", "進めて");
+    expect(e.log.methods()).toEqual(["Rewrite"]);
+  });
+
+  test("書き直せなければ知らせず、そのまま投げる", async () => {
+    const e = newEnv(tk);
+    const refused = new ConflictError("この発言は編集できません");
+    e.sessions.rewriteErr = refused;
+    await expect(e.svc.rewriteFromUser(br.id, "m1", "直して")).rejects.toBe(refused);
+    expect(e.log.methods()).toEqual(["Rewrite"]);
+  });
+
+  test("写しが届かなくても成功にする", async () => {
+    const errLog = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const e = newEnv(tk);
+      e.sessions.deliverErr = new Error("書けません");
+      await e.svc.rewriteFromUser(br.id, "m1", "直して");
+      expect(errLog).toHaveBeenCalledTimes(1);
+    } finally {
+      errLog.mockRestore();
+    }
+  });
+
+  test("空白だけの文は、何も止めずに断る", async () => {
+    const e = newEnv(tk);
+    const err = await caught(e.svc.rewriteFromUser(br.id, "m1", " \n　"));
+    expect(err).toBeInstanceOf(ValidationError);
+    expect((err as Error).message).toBe("入力が正しくありません: 本文が空です。送る文を書いてください");
+    expect(e.log.calls()).toEqual([]);
+  });
+});
+
 // 本文の無いメッセージや指示は「［X より］」だけが届くので断る。ws_spawn ではエージェントも作らない。
 describe("TestRejectsEmptyText", () => {
   const tk = teamTask();
@@ -591,6 +653,7 @@ describe("wsTools から Manager へ", () => {
       spawner: new orchestrationtest.Spawner(new orchestrationtest.Log()),
       sessions: m,
       timeline: tl,
+      reviews: { required: async () => true },
       now: () => now,
     });
     return { tk, cli, tl, box, m, svc };

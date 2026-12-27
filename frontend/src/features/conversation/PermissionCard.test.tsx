@@ -16,6 +16,8 @@ const item: ItemView = {
   to: "",
   outgoing: false,
   failure: "",
+  messageId: "",
+  rewritable: false,
   requestId: "req_01",
   toolName: "Bash",
   input: '{"command":"git push origin fix-warden-login"}',

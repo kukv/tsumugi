@@ -41,6 +41,7 @@ export function fakeApi(overrides: Partial<Api> = {}): Api {
     timeline: async (agentId) => timelines[agentId] ?? sampleTimeline,
     commands: async () => sampleCommands,
     send: async () => {},
+    rewrite: async () => {},
     interrupt: async () => {},
     respondPermission: async () => {},
     answerQuestion: async () => {},

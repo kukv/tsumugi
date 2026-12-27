@@ -85,6 +85,7 @@ export interface Api {
   // エージェントで使えるスラッシュコマンドとスキル
   commands(agentId: string): Promise<CommandView[]>;
   send(agentId: string, text: string): Promise<void>;
+  rewrite(agentId: string, messageId: string, text: string): Promise<void>;
   interrupt(agentId: string): Promise<void>;
   respondPermission(agentId: string, requestId: string, allow: boolean): Promise<void>;
   answerQuestion(agentId: string, requestId: string, answers: AnswerInput[]): Promise<void>;

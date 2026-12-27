@@ -11,6 +11,7 @@ import type * as task from "../../domain/task/task";
 import * as timeline from "../../domain/timeline/timeline";
 import { errorText } from "../internal/errors";
 import { isQueued } from "../session/errors";
+import type { RewriteInput, Rewritten } from "../session/rewrite";
 import * as handoffImpl from "./handoff";
 import type { AddInput, Approved, Member, SpawnInput, WsHandlers } from "./tools";
 
@@ -52,6 +53,8 @@ export interface Sessions {
   deliver(id: agent.ID, ev: timeline.Event, signal?: AbortSignal): Promise<void>;
   enqueue(id: agent.ID, ev: timeline.Event, signal?: AbortSignal): Promise<void>;
   send(id: agent.ID, text: string, signal?: AbortSignal): Promise<void>;
+  // rewrite は利用者の発言を書き直してやり直す。書き直せなければ ConflictError。
+  rewrite(id: agent.ID, input: RewriteInput, signal?: AbortSignal): Promise<Rewritten>;
   status(id: agent.ID): agent.Status;
   // refreshSandbox は動いている id のプロセスに、いまのタスクで組み直したサンドボックスの範囲を送る。投げない。
   refreshSandbox(id: agent.ID, signal?: AbortSignal): Promise<void>;
@@ -63,11 +66,17 @@ export interface Timeline {
   list(id: agent.ID, signal?: AbortSignal): Promise<timeline.Event[]>;
 }
 
+// Reviews は、タスクのワークスペースがエージェントに spec の承認を求めるかを引く。
+export interface Reviews {
+  required(t: task.Task, signal?: AbortSignal): Promise<boolean>;
+}
+
 export type Deps = {
   readonly tasks: Tasks;
   readonly spawner: Spawner;
   readonly sessions: Sessions;
   readonly timeline: Timeline;
+  readonly reviews: Reviews;
   readonly now: () => Date;
 };
 
@@ -75,6 +84,8 @@ const emptyInstruction = "最初の指示が空です。エージェントに渡
 const emptyText = "本文が空です。送る文を書いてください";
 const emptySpec = "spec が空です。spec の本文を書いてください";
 const specGuide = "ws_approve で通すか、ws_msg で理由を送って差し戻してください。";
+const rewrittenHead = "（前の発言を書き直しました）";
+const withdrawnNotice = "この前に届いた spec の承認の依頼は取り下げです。";
 const approvedNotice = "リードが spec を承認しました。実装に入ってください。";
 
 export class Service implements WsHandlers {
@@ -223,7 +234,23 @@ export class Service implements WsHandlers {
     const t = await this.deps.tasks.findByAgent(id, signal);
     const a = t.agent(id);
     await this.deps.sessions.send(id, text, signal);
-    const o = t.userCopyTo(id);
+    await this.copyToLead(t, a, text, signal);
+  }
+
+  // rewriteFromUser は利用者が画面で書き直した発言 messageID を text に替えてやり直し、sendFromUser と同じくリードにも知らせる。
+  // 消えた範囲の spec の承認の依頼を取り下げたら、古い spec を承認しないよう、それも書く。本文が空なら ValidationError。
+  async rewriteFromUser(id: agent.ID, messageID: string, text: string, signal?: AbortSignal): Promise<void> {
+    requireText(text, emptyText);
+    const t = await this.deps.tasks.findByAgent(id, signal);
+    const review = await this.deps.reviews.required(t, signal);
+    const { withdrawn } = await this.deps.sessions.rewrite(id, { messageID, text, review }, signal);
+    const lines = withdrawn ? [rewrittenHead, withdrawnNotice, text] : [rewrittenHead, text];
+    await this.copyToLead(t, t.agent(id), lines.join("\n"), signal);
+  }
+
+  // copyToLead は利用者が a に書いた文の写しをリードに届ける。a がリードか、リードがいなければ何もしない。届かなくてもログに残すだけにする。
+  private async copyToLead(t: task.Task, a: agent.Agent, text: string, signal?: AbortSignal): Promise<void> {
+    const o = t.userCopyTo(a.id);
     if (!o.ok) {
       return;
     }
@@ -231,7 +258,7 @@ export class Service implements WsHandlers {
       await this.deps.sessions.deliver(o.value.id, userMessage(this.deps, "", a.name.toString(), text), signal);
     } catch (e) {
       console.error("リードに利用者の発言を知らせられません", {
-        agent: id.toString(),
+        agent: a.id.toString(),
         lead: o.value.id.toString(),
         err: errorText(e),
       });

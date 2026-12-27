@@ -5,6 +5,7 @@ import * as agent from "../../../domain/agent/agent";
 import type * as branch from "../../../domain/branch/branch";
 import type * as task from "../../../domain/task/task";
 import type * as timeline from "../../../domain/timeline/timeline";
+import type { RewriteInput, Rewritten } from "../../session/rewrite";
 import type {
   Added,
   Sessions as OrchestrationSessions,
@@ -25,6 +26,7 @@ export type Call = {
     | "Deliver"
     | "Enqueue"
     | "Send"
+    | "Rewrite"
     | "RefreshSandbox";
   readonly task?: task.ID;
   readonly ref?: string;
@@ -33,6 +35,7 @@ export type Call = {
   readonly worktree?: agent.Name;
   readonly event?: timeline.Event;
   readonly text?: string;
+  readonly messageID?: string;
   readonly review?: boolean;
   // 渡された signal(渡されなければ積まない)。
   readonly signal?: AbortSignal;
@@ -111,7 +114,7 @@ export class Spawner implements OrchestrationSpawner {
   }
 }
 
-// Sessions は orchestration の Sessions のフェイク。deliverErr / enqueueErr / sendErr を投げ、statuses の状態を返す(なければ stopped)。
+// Sessions は orchestration の Sessions のフェイク。deliverErr / enqueueErr / sendErr / rewriteErr を投げ、statuses の状態を返す(なければ stopped)。
 // deliverErrs に宛先(agent.ID の toString())があれば、deliver はその宛先には deliverErr の代わりにそれを使う
 // (undefined も入れられ、そのときは投げない)。
 export class Sessions implements OrchestrationSessions {
@@ -120,6 +123,8 @@ export class Sessions implements OrchestrationSessions {
   deliverErrs = new Map<string, unknown>();
   enqueueErr: unknown;
   sendErr: unknown;
+  rewriteErr: unknown;
+  withdrawn = false;
   statuses = new Map<string, agent.Status>();
 
   constructor(log: Log) {
@@ -140,6 +145,13 @@ export class Sessions implements OrchestrationSessions {
   async send(id: agent.ID, text: string): Promise<void> {
     this.log.add({ method: "Send", agent: id, text });
     if (this.sendErr !== undefined) throw this.sendErr;
+  }
+
+  // rewrite は withdrawn を返すか、rewriteErr を投げる。
+  async rewrite(id: agent.ID, input: RewriteInput): Promise<Rewritten> {
+    this.log.add({ method: "Rewrite", agent: id, ...input });
+    if (this.rewriteErr !== undefined) throw this.rewriteErr;
+    return { withdrawn: this.withdrawn };
   }
 
   status(id: agent.ID): agent.Status {

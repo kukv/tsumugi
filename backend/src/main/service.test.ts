@@ -353,6 +353,7 @@ describe("TestServiceRejectsInvalidInput", () => {
     },
     { name: "Timeline", call: (s) => s.timeline("x") },
     { name: "Send", call: (s) => s.send("x", "直して") },
+    { name: "Rewrite", call: (s) => s.rewrite("x", "m1", "直して") },
     { name: "Interrupt", call: (s) => s.interrupt("x") },
     { name: "RespondPermission", call: (s) => s.respondPermission("x", "r1", true) },
     { name: "AnswerQuestion", call: (s) => s.answerQuestion("x", "r1", []) },

@@ -49,6 +49,7 @@ export function createElectrobunApi(request: Request): Api {
     timeline: (agentId) => list(call(request, "timeline", { agentId }), item),
     commands: (agentId) => list(call(request, "commands", { agentId }), same),
     send: (agentId, text) => call(request, "send", { agentId, text }),
+    rewrite: (agentId, messageId, text) => call(request, "rewrite", { agentId, messageId, text }),
     interrupt: (agentId) => call(request, "interrupt", { agentId }),
     respondPermission: (agentId, requestId, allow) => call(request, "respondPermission", { agentId, requestId, allow }),
     answerQuestion: (agentId, requestId, answers) => call(request, "answerQuestion", { agentId, requestId, answers }),
