@@ -202,6 +202,7 @@ Claude Code は Claude Agent SDK で動かす（`backend/src/infra/agent/claude/
   - 通信は決まった許可リスト（GitHub と、道具の取得先）の先だけに許す。許可リストに無い先は、許可モードが確認を出せるときは画面の許可確認（`SandboxNetworkAccess`）で聞く。Unix のソケットは SSH のエージェントのものだけを許す。
   - サンドボックスを抜ける指定（`dangerouslyDisableSandbox`）は使わせない。サンドボックスを起動できないときと、範囲を組めないときは、縛りなしで動かさず、起動の失敗として画面に出す。
   - タスクの worktree が変わったら（エージェントやリポを足したときなど）、動いているリードに今の範囲を送り直す。送れなければログに残し、次の起動か再開で掛け直す（それまでは、エージェントの worktree に書く Bash をガードが止める）。
+  - リードには `CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR=1` を渡し、Bash のたびに作業場所をタスクのディレクトリに戻させる。作業場所が worktree の中にあるときに範囲を送り直すと、Claude Code が本体の `.git/worktrees` を書けなくし、リードの git が次の送り直しまで断られ続けるため（2.1.358 で確かめた）。このとき Claude Code は本体の `.git` の根も開けるので、`HEAD`・`index`・`hooks`・`config` はリードでも名指しで塞ぐ。
   - 使用率とコマンドの一覧を取るためだけの起動には掛けない。Windows では Claude Code が対応していないので渡さず、画面に「サンドボックスなし」と出す。
   - 経緯と実機で確かめたことは `docs/superpowers/specs/2026-12-27-sandbox-design.md`。
 - 役割の指示は短い文にする（「あなたはこのタスクのエージェント X。作業の前に `tsumugi:agent-rules` スキルを使う」、リードなら「作業の前に `tsumugi:lead` スキルを使う」など）。後ろに、ワークスペースの方針の自分の役割の節を足す（6.5 節）。詳しい進め方は、同梱プラグインのスキルに書く。リポにファイルは書かない。

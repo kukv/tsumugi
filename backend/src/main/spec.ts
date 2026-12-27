@@ -18,6 +18,11 @@ import type * as task from "../domain/task/task";
 import * as policy from "../domain/workspace/policy";
 import type * as workspace from "../domain/workspace/workspace";
 
+// keepCwd は、Bash のたびに作業場所を起動したディレクトリに戻させる Claude Code の環境変数。
+// リードの作業場所が worktree の中にあるときにサンドボックスの範囲を送り直すと、Claude Code が本体の .git/worktrees を
+// 書けなくし、リードの git が次の送り直しまで断られ続ける(2.1.358 で確かめた)。作業場所を worktree の中に残さないことで避ける。
+const keepCwd = "CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR=1";
+
 // SpecDeps は spec が使うもの。
 export type SpecDeps = {
   // 同梱のプラグインのディレクトリ(状態の置き場所の claude-plugin)。
@@ -48,7 +53,7 @@ export async function spec(t: task.Task, a: agent.Agent, d: SpecDeps, signal?: A
       model: "",
       resume: agent.zeroSessionID,
       pluginDir: d.pluginDir,
-      env: [],
+      env: w.sandbox ? [keepCwd] : [],
       permissionMode: "",
       allowedTools: [],
       disallowedTools: [],
