@@ -38,7 +38,9 @@ test("見出し「コンテキスト」の下に、全員をツリーの順に�
   const list = contextList();
   await waitFor(() => expect(list.getAllByText("42%")).toHaveLength(4));
   const rows = list.getAllByRole("button");
-  expect(rows.map((r) => r.textContent)).toEqual(["リード42%", "aurora42%", "warden-tf42%", "nobranch42%"]);
+  expect(rows.map((r) => r.textContent)).toEqual(
+    ["リード", "aurora", "warden-tf", "nobranch"].map((name) => `${name}42%Claude ・ 84,000 / 200,000`),
+  );
   expect(list.getAllByRole("meter")).toHaveLength(4);
   expect(rows[0]?.title).toBe("84,000 / 200,000（自動圧縮の枠）");
 });
