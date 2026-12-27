@@ -526,8 +526,9 @@ describe("TestGitDirs", () => {
       const wt = fspath.newAbs(path.join(tempDir(), "wt"));
       await g.addDetachedWorktree(clone, wt, name("main"));
       const got = await g.gitDirs(wt);
-      const real = (p: fspath.Abs) => realpathSync(p.toString());
-      const common = realpathSync(path.join(clone.toString(), ".git"));
+      // native は Windows の短い名前(RUNNER~1 など)も長い名前に直すので、git が返す長い名前と比べられる
+      const real = (p: fspath.Abs) => realpathSync.native(p.toString());
+      const common = realpathSync.native(path.join(clone.toString(), ".git"));
       expect([real(got.gitDir), real(got.commonDir)]).toEqual([path.join(common, "worktrees", "wt"), common]);
     },
     timeout,
