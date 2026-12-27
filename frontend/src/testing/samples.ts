@@ -286,6 +286,8 @@ export const sampleTimeline: ItemView[] = [
     to: "",
     outgoing: false,
     failure: "",
+    messageId: "",
+    rewritable: false,
     attachments: [],
     requestId: "req_00",
     toolName: "Bash",
@@ -303,6 +305,8 @@ export const sampleTimeline: ItemView[] = [
     to: "",
     outgoing: false,
     failure: "",
+    messageId: "",
+    rewritable: false,
     attachments: [],
     requestId: "",
     toolName: "",
@@ -320,6 +324,8 @@ export const sampleTimeline: ItemView[] = [
     to: "",
     outgoing: true,
     failure: "",
+    messageId: "",
+    rewritable: false,
     attachments: [],
     requestId: "",
     toolName: "",
@@ -337,6 +343,8 @@ export const sampleTimeline: ItemView[] = [
     to: "",
     outgoing: false,
     failure: "",
+    messageId: "",
+    rewritable: false,
     attachments: [],
     requestId: "",
     toolName: "",
@@ -385,6 +393,8 @@ export const sampleTimeline: ItemView[] = [
     to: "",
     outgoing: false,
     failure: "",
+    messageId: "",
+    rewritable: false,
     attachments: [],
     requestId: "",
     toolName: "",
@@ -402,6 +412,8 @@ export const sampleTimeline: ItemView[] = [
     to: "",
     outgoing: false,
     failure: "",
+    messageId: "",
+    rewritable: false,
     attachments: [],
     requestId: "req_01",
     toolName: "Bash",
@@ -423,6 +435,8 @@ function item(overrides: Partial<ItemView>): ItemView {
     to: "",
     outgoing: false,
     failure: "",
+    messageId: "",
+    rewritable: false,
     attachments: [],
     requestId: "",
     toolName: "",
@@ -565,6 +579,8 @@ export const sampleTeamAgentTimeline: ItemView[] = [
     to: "warden-tf",
     text: "そちらも /auth/callback に合わせてください。",
     failure: "入力が正しくありません: エージェントが送れる宛先は lead だけです",
+    messageId: "",
+    rewritable: false,
     attachments: [],
   }),
   item({ at: "2026-12-21T10:07:00Z", role: "user", text: "PR は下書きで作って", outgoing: true }),
@@ -604,6 +620,70 @@ export const sampleRestartedTimeline: ItemView[] = [
   }),
 ];
 
+// 書き直せる発言が 2 つと、書き直せない発言(ID を残す前のもの)が 1 つの会話
+export const sampleRewritableTimeline: ItemView[] = [
+  item({
+    at: "2026-12-27T10:00:00Z",
+    role: "user",
+    text: "redirect_uris に末尾スラッシュ付きの URL を足して",
+    outgoing: true,
+    messageId: "m1",
+    rewritable: true,
+  }),
+  item({ at: "2026-12-27T10:01:00Z", role: "assistant", text: "足しました。", messageId: "a1" }),
+  item({
+    at: "2026-12-27T10:02:00Z",
+    role: "user",
+    text: "main.tf のコメントも直して",
+    outgoing: true,
+    messageId: "m2",
+    rewritable: true,
+  }),
+  item({ at: "2026-12-27T10:03:00Z", role: "user", text: "テストも流して", outgoing: true }),
+];
+
+const grepTool = (id: string, input: string, done: boolean): ToolView => ({
+  id,
+  name: "Grep",
+  label: "Grep",
+  input,
+  output: done ? "3 files" : "",
+  isError: false,
+  done,
+  peer: "",
+  text: "",
+});
+
+// 作業の途中で自動の圧縮が起きた会話。目印が作業を前後に分ける
+export const sampleCompactedTimeline: ItemView[] = [
+  item({
+    at: "2026-12-28T10:00:00Z",
+    role: "user",
+    text: "コールバックの URL を全部調べて",
+    outgoing: true,
+    messageId: "m1",
+  }),
+  item({
+    kind: "work",
+    at: "2026-12-28T10:00:10Z",
+    tools: [grepTool("t1", '{"pattern":"callback"}', true), grepTool("t2", '{"pattern":"redirect_uris"}', true)],
+  }),
+  item({ kind: "compacted", at: "2026-12-28T10:05:00Z" }),
+  item({
+    kind: "work",
+    at: "2026-12-28T10:05:20Z",
+    tools: [grepTool("t3", '{"pattern":"/auth/callback"}', false)],
+  }),
+  item({
+    at: "2026-12-28T10:06:00Z",
+    role: "user",
+    text: "見つけた分から直して",
+    outgoing: true,
+    messageId: "m2",
+    rewritable: true,
+  }),
+];
+
 // 昇格したリードの会話の最初。アプリが渡した引き継ぎは作業の行になる(peer は空、text は引き継ぎの本文)
 export const sampleHandoffTool: ToolView = {
   id: "handoff:1",
@@ -627,6 +707,8 @@ export const sampleQuestion: ItemView = {
   to: "",
   outgoing: false,
   failure: "",
+  messageId: "",
+  rewritable: false,
   attachments: [],
   requestId: "req_02",
   toolName: "AskUserQuestion",

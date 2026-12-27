@@ -9,8 +9,9 @@ import * as timeline from "../../domain/timeline/timeline";
 import { errorText } from "../internal/errors";
 import type { Process } from "./cli";
 import type { Entry, Internals } from "./manager";
+import { noticeOf } from "./rewrite";
 
-// recapText は新しいセッションの最初に渡す文。recap は timeline.recap。
+// recapText は新しいセッションの最初に渡す文。recap は timeline.recap。これだけに答えた文は、会話に出さない(rewrite.ts の send)。
 function recapText(recap: string): string {
   return (
     "前の会話の記録が消えていたので、新しい会話で始め直しました。" +
@@ -25,8 +26,9 @@ function recapText(recap: string): string {
   );
 }
 
-// submit は ev を p に送る。セッションが始まるまでは、読まれずに終わったときに送り直せるよう控えておく。
-export async function submit(e: Entry, p: Process, ev: timeline.Event): Promise<void> {
+// submit は ev を p に送る。messageID は claude に渡す発言の ID で、初めて送るときだけ渡す(送り直しでは空)。
+// セッションが始まるまでは、読まれずに終わったときに送り直せるよう控えておく。
+export async function submit(e: Entry, p: Process, ev: timeline.Event, messageID = ""): Promise<void> {
   // 送った直後に終わっても漏れないよう、送る前に控える
   const held = await e.mu.run(async () => {
     const held = !e.started;
@@ -34,7 +36,7 @@ export async function submit(e: Entry, p: Process, ev: timeline.Event): Promise<
     return held;
   });
   try {
-    await p.sendUser(ev.prompt(), attachment.inlined(ev.attachments));
+    await p.sendUser(ev.prompt(), attachment.inlined(ev.attachments), messageID);
   } catch (err) {
     if (held) {
       // 送れなかった分は、呼び出し側が溜めたままにするか、利用者が送り直す
@@ -80,11 +82,23 @@ export function restartLost(m: Internals, id: agent.ID, e: Entry): Promise<void>
 export async function requeueLost(m: Internals, id: agent.ID, e: Entry, signal?: AbortSignal): Promise<void> {
   const { lost, unread } = await e.mu.run(async () => ({ lost: e.lost, unread: [...e.unread] }));
   if (!lost) return;
-  const { a } = await m.find(id, signal);
+  const { t, a } = await m.find(id, signal);
   const evs = await m.deps.timeline.list(id, signal);
   const queued = await m.deps.outbox.list(id, signal);
+  // 書き直しが済んでいなければ、控えが空でも(セッションの始まりのあとに消えたと分かったときなど)、送り直す分を記録から決める
+  const r = timeline.resumption(evs);
+  const isQueued = (ev: timeline.Event) => queued.some((q) => ev.sameMessage(q));
+  const waiting =
+    r.ok && r.value.rewound
+      ? [
+          ...noticeOf(m, t, a, r.value.dropped, queued),
+          ...timeline
+            .current(evs)
+            .filter((ev) => !isQueued(ev) && [...r.value.resend, ...unread].some((u) => ev.sameMessage(u))),
+        ]
+      : unread;
   // これから届ける分は、要約に入れない
-  const pending = [...unread, ...queued];
+  const pending = [...waiting, ...queued];
   const told = evs.filter((ev) => !pending.some((p) => ev.sameMessage(p)));
   await m.updateAgent(id, (cur) => cur.withSession(agent.zeroSessionID), signal);
   const recap = new timeline.Event({
@@ -92,9 +106,10 @@ export async function requeueLost(m: Internals, id: agent.ID, e: Entry, signal?:
     at: m.deps.now(),
     role: timeline.roleUser,
     from: timeline.fromApp,
+    messageID: m.deps.newMessageID(),
     text: recapText(timeline.recap(told, a.name.toString())),
   });
-  await m.deps.outbox.prepend(id, [recap, ...unread], signal);
+  await m.deps.outbox.prepend(id, [recap, ...waiting], signal);
   await e.mu.run(async () => {
     e.lost = false;
     e.unread = [];

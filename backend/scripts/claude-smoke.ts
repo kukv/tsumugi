@@ -190,6 +190,7 @@ async function main(): Promise<void> {
     systemPrompt: "あなたは tsumugi のスモークテスト用のエージェント。頼まれたことだけを短く行う。",
     choice,
     resume: agent.zeroSessionID,
+    resumeAt: "",
     pluginDir: fspath.newAbs(pluginDir),
     env,
     permissionMode: "",
@@ -216,6 +217,7 @@ async function main(): Promise<void> {
     systemPrompt: "あなたは tsumugi のスモークテスト用のリード。頼まれたことだけを短く行う。",
     choice,
     resume: agent.zeroSessionID,
+    resumeAt: "",
     pluginDir: fspath.newAbs(pluginDir),
     env: [],
     permissionMode,
@@ -543,7 +545,7 @@ async function main(): Promise<void> {
   await step("8. claude が起動を断ったときの終了コード(任意)", (signal) =>
     // 知らない許可モードを渡すと、claude はモデルを呼ぶ前に断る
     withSession("8", bin, leadOpts("smoke-invalid-mode"), signal, async (s, tee) => {
-      await s.p.sendUser("hi", []).catch(() => {});
+      await s.p.sendUser("hi", [], "").catch(() => {});
       // 段の上限(signal)で打ち切る
       const evs = await s.drain(signal);
       const errs = evs.filter((e) => timeline.isError(e.kind)).map((e) => e.text);

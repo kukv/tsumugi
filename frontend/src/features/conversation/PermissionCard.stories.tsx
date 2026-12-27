@@ -13,6 +13,8 @@ const item: ItemView = {
   to: "",
   outgoing: false,
   failure: "",
+  messageId: "",
+  rewritable: false,
   attachments: [],
   requestId: "req_01",
   toolName: "Bash",

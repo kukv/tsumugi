@@ -273,6 +273,13 @@ export class Service {
     await this.d.orchestration.sendFromUser(id, text, files);
   }
 
+  // rewrite は利用者が書いた発言 messageId を text に書き直し、その発言の直前までの記憶でやり直す。動いていれば止める。
+  // 書き直せない発言(ItemView の rewritable が偽)なら ConflictError。リードへの知らせは send と同じ。
+  async rewrite(agentId: string, messageId: string, text: string): Promise<void> {
+    const id = agent.parseID(agentId);
+    await this.d.orchestration.rewriteFromUser(id, messageId, text);
+  }
+
   async interrupt(agentId: string): Promise<void> {
     const id = agent.parseID(agentId);
     await this.d.sessions.interrupt(id);

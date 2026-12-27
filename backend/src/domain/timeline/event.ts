@@ -13,6 +13,9 @@ export type Kind =
   | "permission_resolved"
   | "turn_end"
   | "error"
+  | "rewrite"
+  | "notice_sent"
+  | "compacted"
   | "session_lost";
 
 export const kindSession: Kind = "session";
@@ -23,6 +26,12 @@ export const kindPermission: Kind = "permission_request";
 export const kindPermissionResolved: Kind = "permission_resolved";
 export const kindTurnEnd: Kind = "turn_end";
 export const kindError: Kind = "error";
+// 利用者が発言を書き直したこと。その発言からこの記録までのやり取りは取り消された(rewrite.ts)。
+export const kindRewrite: Kind = "rewrite";
+// 会話に出ない知らせ(書き直しの知らせと、始め直しの要約)をエージェントに送ったこと。messageID は知らせの ID。知らせだけに答えた文を画面から外すために残す。
+export const kindNoticeSent: Kind = "notice_sent";
+// claude が会話を圧縮したこと(/compact と自動の両方)。これより前の記録には戻れない(rewrite.ts)。
+export const kindCompacted: Kind = "compacted";
 // 再開しようとしたセッションの記録が CLI に残っていなかったこと。session.Manager への合図で、保存しない
 // (parseKind は受け付けない)。
 export const kindSessionLost: Kind = "session_lost";
@@ -37,6 +46,9 @@ export function parseKind(raw: string): Kind {
     case kindPermissionResolved:
     case kindTurnEnd:
     case kindError:
+    case kindRewrite:
+    case kindNoticeSent:
+    case kindCompacted:
       return raw;
   }
   throw new ValidationError(`記録の種類 ${quote(raw)} が正しくありません`);
@@ -65,6 +77,15 @@ export function isTurnEnd(k: Kind): boolean {
 }
 export function isError(k: Kind): boolean {
   return k === kindError;
+}
+export function isRewrite(k: Kind): boolean {
+  return k === kindRewrite;
+}
+export function isNoticeSent(k: Kind): boolean {
+  return k === kindNoticeSent;
+}
+export function isCompacted(k: Kind): boolean {
+  return k === kindCompacted;
 }
 export function isSessionLost(k: Kind): boolean {
   return k === kindSessionLost;
@@ -153,6 +174,10 @@ export type EventInit = {
   readonly requestID?: string;
   readonly outcome?: Outcome | "";
   readonly answers?: ReadonlyMap<string, string>;
+  readonly messageID?: string;
+  readonly responseID?: string;
+  readonly resumeAt?: string;
+  readonly replyTo?: readonly string[];
   readonly attachments?: readonly attachment.Attachment[];
 };
 
@@ -176,6 +201,16 @@ export class Event {
   readonly requestID: string; // permission_request、permission_resolved
   readonly outcome: Outcome | ""; // permission_resolved
   readonly answers: ReadonlyMap<string, string>; // permission_resolved で質問に答えたとき。質問の文 → 答え
+  // 利用者の発言ではアプリが付けた ID、エージェントの応答・tool_use・tool_result では SDK の uuid、rewrite では書き直した発言の ID、
+  // notice_sent と、アプリからの会話に出ない知らせでは、知らせの ID。
+  // 無ければ空(サブエージェントのものと、ID を残す前の記録)
+  readonly messageID: string;
+  // エージェントの応答と tool_use で、どの応答の一部か(API の応答の ID)。1 つの応答は、文や道具ごとに分かれて届く。
+  // 無ければ空(サブエージェントのものと、ID を残す前の記録)
+  readonly responseID: string;
+  readonly resumeAt: string; // rewrite の戻り先(エージェントの記録の messageID)。空なら新しいセッション
+  // エージェントの応答で、そのターンがそこまでに読んだと分かっている発言の ID の全部。分からなければ空
+  readonly replyTo: readonly string[];
   readonly attachments: readonly attachment.Attachment[]; // message の user。利用者が付けたもの
 
   constructor(init: EventInit) {
@@ -194,6 +229,10 @@ export class Event {
     this.requestID = init.requestID ?? "";
     this.outcome = init.outcome ?? "";
     this.answers = init.answers ?? new Map();
+    this.messageID = init.messageID ?? "";
+    this.responseID = init.responseID ?? "";
+    this.resumeAt = init.resumeAt ?? "";
+    this.replyTo = init.replyTo ?? [];
     this.attachments = init.attachments ?? [];
   }
 
@@ -206,7 +245,8 @@ export class Event {
       this.role === o.role &&
       this.from === o.from &&
       this.to === o.to &&
-      this.text === o.text
+      this.text === o.text &&
+      this.messageID === o.messageID
     );
   }
 

@@ -12,6 +12,7 @@ import {
 } from "@anthropic-ai/claude-agent-sdk";
 // 起動した claude を Agent SDK の query() で動かす。
 // 利用者の文は入力の流れ(AsyncIterable)で渡し続け、SDK のメッセージを時系列の記録に写して流す。
+import { randomUUID, type UUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { PassThrough, type Readable } from "node:stream";
 import type { Process } from "../../../app/session/cli";
@@ -29,11 +30,11 @@ import {
   appliedOf,
   commandsOf,
   contextOf,
-  eventsOf,
   modelsOf,
   permissionExpired,
   permissionRequest,
   planOf,
+  ReplyTracker,
 } from "./protocol";
 import type { FlagSandbox } from "./sandbox";
 
@@ -332,7 +333,8 @@ export class ClaudeProcess implements Process {
 
   // sendUser は画像を文の前に並べて送る。画像が無ければ文だけの形で送る。
   // 読めない画像(消されたなど)は除く。文に置き場所を書いてあるので、エージェントには無いことが分かる。
-  async sendUser(text: string, images: readonly attachment.Attachment[]): Promise<void> {
+  // ID が空でも新しい ID を付ける。付けないと、ほかの発言とまとめて 1 つのターンで読まれたときに、そのことが応答から分からない。
+  async sendUser(text: string, images: readonly attachment.Attachment[], messageID: string): Promise<void> {
     const blocks: ImageBlock[] = [];
     for (const f of images) {
       try {
@@ -343,7 +345,8 @@ export class ClaudeProcess implements Process {
     }
     if (this.#input.closed) throw new Error("claude に送れません: プロセスは終わっています");
     const content = blocks.length === 0 ? text : [...blocks, { type: "text" as const, text }];
-    this.#input.push({ type: "user", message: { role: "user", content }, parent_tool_use_id: null });
+    const m: SDKUserMessage = { type: "user", message: { role: "user", content }, parent_tool_use_id: null };
+    this.#input.push({ ...m, uuid: messageID === "" ? randomUUID() : (messageID as UUID) });
   }
 
   // interrupt は中断を送る。返事は待たない。届かなかったときはログに残す。
@@ -474,9 +477,10 @@ export class ClaudeProcess implements Process {
   // pump は SDK のメッセージを記録にして流し、終わったら 0 でない終了コード(自分で止めたときを除く)を error にして閉じる。
   async #pump(): Promise<void> {
     let failure: { readonly e: unknown } | undefined;
+    const replies = new ReplyTracker();
     try {
       for await (const m of this.#query) {
-        for (const ev of eventsOf(m)) this.#events.push(ev);
+        for (const ev of replies.eventsOf(m)) this.#events.push(ev);
       }
     } catch (e) {
       failure = { e };

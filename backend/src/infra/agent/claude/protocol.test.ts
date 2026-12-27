@@ -6,7 +6,7 @@ import * as command from "../../../domain/command/command";
 import { quote } from "../../../domain/errors";
 import * as model from "../../../domain/model/model";
 import * as timeline from "../../../domain/timeline/timeline";
-import { commandsOf, eventsOf, permissionExpired, permissionRequest, modelsOf } from "./protocol";
+import { commandsOf, eventsOf, ReplyTracker, permissionExpired, permissionRequest, modelsOf } from "./protocol";
 
 const testdata = path.join(import.meta.dir, "testdata");
 
@@ -207,6 +207,58 @@ describe("TestParseLineSessionLost", () => {
   });
 });
 
+// 戻り先の記録が無いときも、消えたセッションと同じに扱う。
+describe("TestParseLineResumePointLost", () => {
+  test("ParseLineResumePointLost", () => {
+    const evs = parse(
+      `{"type":"result","subtype":"error_during_execution","is_error":true,"session_id":"s9","errors":["No message found with message.uuid of: a1"]}`,
+    );
+    expect(evs.map((ev) => ev.kind)).toEqual([timeline.kindSessionLost]);
+  });
+});
+
+// 戻り先に使う uuid。サブエージェントのものは会話の本筋に無いので、残さない。
+describe("TestParseLineMessageID", () => {
+  const lines = (extra: string) => [
+    `{"type":"assistant",${extra}"message":{"content":[{"type":"text","text":"a"},{"type":"tool_use","id":"t1","name":"Bash","input":{}}]}}`,
+    `{"type":"user",${extra}"message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"ok"}]}}`,
+  ];
+  const ids = (extra: string) => lines(extra).flatMap((l) => parse(l).map((ev) => ev.messageID));
+  test("ParseLineMessageID", () => {
+    expect(ids(`"uuid":"u1","parent_tool_use_id":null,`)).toEqual(["u1", "u1", "u1"]);
+    expect(ids(`"uuid":"u1","parent_tool_use_id":"t0",`)).toEqual(["", "", ""]);
+    expect(ids("")).toEqual(["", "", ""]);
+  });
+});
+
+// 1 つの応答は文や道具ごとに分かれて届くので、同じ応答かを message.id で見分ける。道具の結果と、サブエージェントのものには残さない。
+describe("TestParseLineResponseID", () => {
+  const ids = (parent: string) =>
+    [
+      `{"type":"assistant","uuid":"u1","parent_tool_use_id":${parent},"message":{"id":"msg_1","content":[{"type":"text","text":"a"}]}}`,
+      `{"type":"assistant","uuid":"u2","parent_tool_use_id":${parent},"message":{"id":"msg_1","content":[{"type":"tool_use","id":"t1","name":"Bash","input":{}}]}}`,
+      `{"type":"user","uuid":"u3","parent_tool_use_id":${parent},"message":{"id":"msg_1","content":[{"type":"tool_result","tool_use_id":"t1","content":"ok"}]}}`,
+    ].flatMap((l) => parse(l).map((ev) => ev.responseID));
+  test("ParseLineResponseID", () => {
+    expect(ids("null")).toEqual(["msg_1", "msg_1", ""]);
+    expect(ids(`"t0"`)).toEqual(["", "", ""]);
+  });
+});
+
+// 圧縮は、/compact でも自動でも compact_boundary で届く。失敗したときは届かない。サブエージェントの圧縮は、会話の圧縮ではない。
+describe("TestParseLineCompacted", () => {
+  const kinds = (l: string) => parse(l).map((ev) => ev.kind);
+  test("ParseLineCompacted", () => {
+    for (const trigger of ["manual", "auto"]) {
+      const meta = `"compact_metadata":{"trigger":"${trigger}","pre_tokens":100},"uuid":"u1","session_id":"s1"`;
+      expect(kinds(`{"type":"system","subtype":"compact_boundary",${meta}}`)).toEqual([timeline.kindCompacted]);
+      expect(kinds(`{"type":"system","subtype":"compact_boundary","parent_tool_use_id":"t0",${meta}}`)).toEqual([]);
+    }
+    expect(kinds(`{"type":"system","subtype":"status","status":"compacting"}`)).toEqual([]);
+    expect(kinds(`{"type":"system","subtype":"status","status":null,"compact_result":"failed"}`)).toEqual([]);
+  });
+});
+
 // result の無いエラーは、errors を理由にする(空のエラーを画面に出さない)。
 describe("TestParseLineResultErrors", () => {
   test("ParseLineResultErrors", () => {
@@ -302,4 +354,48 @@ describe("modelsOf", () => {
       new model.Model({ id: model.newID("haiku"), name: "haiku", efforts: [] }),
     ]);
   });
+});
+
+// 応答に、そのターンが読んだと claude が示した発言の ID を付ける
+describe("TestReplyTracker", () => {
+  const text = (over: Record<string, unknown> = {}) => ({
+    type: "assistant",
+    message: { content: [{ type: "text", text: "はい" }] },
+    parent_tool_use_id: null,
+    ...over,
+  });
+  const thinking = { type: "assistant", message: { content: [{ type: "thinking", thinking: "" }] } };
+  const user = { type: "user", message: { content: [] }, parent_tool_use_id: null };
+  const init = { type: "system", subtype: "init", session_id: "s1" };
+  const result = { type: "result", subtype: "success", result: "", session_id: "s1" };
+  const stamp = { user_message_uuid: "b", user_message_uuids: ["a", "b"] };
+  const tests: { name: string; msgs: unknown[]; want: string[][] }[] = [
+    {
+      name: "印のある応答と、続く応答",
+      msgs: [init, text(stamp), text()],
+      want: [
+        ["a", "b"],
+        ["a", "b"],
+      ],
+    },
+    { name: "印が、記録にならない thinking だけに付く", msgs: [{ ...thinking, ...stamp }, text()], want: [["a", "b"]] },
+    { name: "一覧の無い版", msgs: [text({ user_message_uuid: "a" })], want: [["a"]] },
+    { name: "印が無い", msgs: [init, text()], want: [[]] },
+    {
+      name: "道具の結果のあとは、ほかの発言も読んだかもしれない",
+      msgs: [text(stamp), user, text()],
+      want: [["a", "b"], []],
+    },
+    { name: "次のターンに持ち越さない", msgs: [text(stamp), result, text()], want: [["a", "b"], []] },
+    { name: "サブエージェントの応答", msgs: [text(stamp), text({ parent_tool_use_id: "t" })], want: [["a", "b"], []] },
+    { name: "API のエラー", msgs: [text({ ...stamp, error: "rate_limit" })], want: [[]] },
+    { name: "壊れた印", msgs: [text({ user_message_uuids: ["a", 1] })], want: [[]] },
+  ];
+  for (const tt of tests) {
+    test(tt.name, () => {
+      const r = new ReplyTracker();
+      const evs = tt.msgs.flatMap((m) => r.eventsOf(m as SDKMessage));
+      expect(evs.filter((ev) => timeline.isMessage(ev.kind)).map((ev) => ev.replyTo)).toEqual(tt.want);
+    });
+  }
 });

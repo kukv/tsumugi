@@ -43,7 +43,12 @@ describe("TestLostSessionRestartsWithRecap", () => {
     expect(sent.slice(1)).toEqual(["［orchestrator より］指示A", "依頼B"]);
     await waitFor(e, "queue flushed", async () => (await queued(e)).length === 0);
     // 会話に残るのは知らせ 1 件だけ。エラーも、メッセージの 2 つ目も出さない
-    expect((await events(e)).map((ev) => ev.text)).toEqual(["昔の依頼", "指示A", "依頼B", timeline.sessionRestarted]);
+    expect((await e.m.timeline(e.id)).map((it) => it.text)).toEqual([
+      "昔の依頼",
+      "指示A",
+      "依頼B",
+      timeline.sessionRestarted,
+    ]);
   });
 });
 

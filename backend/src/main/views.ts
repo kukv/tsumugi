@@ -115,6 +115,8 @@ export function itemViews(items: readonly timeline.Item[]): ItemView[] {
     })),
     questions: questionViews(it.questions, it.answers),
     failure: it.failure,
+    messageId: it.messageID,
+    rewritable: it.rewritable,
     attachments: it.attachments.map(attachmentView),
   }));
 }

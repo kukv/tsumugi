@@ -13,6 +13,7 @@ import * as timeline from "../../domain/timeline/timeline";
 import * as workspace from "../../domain/workspace/workspace";
 import * as fspathtest from "../../fspathtest/fspathtest";
 import { Recorder } from "../apptest/recorder";
+import * as attachmenttest from "../attachment/attachmenttest/fake";
 import { type Event, Publishers } from "../events";
 import type { StartOptions } from "./cli";
 import { Manager } from "./manager";
@@ -27,6 +28,7 @@ export const probeSpec: StartOptions = {
   systemPrompt: "",
   choice: model.defaultChoice,
   resume: agent.zeroSessionID,
+  resumeAt: "",
   pluginDir: fspath.zeroAbs,
   env: [],
   permissionMode: "",
@@ -47,6 +49,7 @@ export type Env = {
   rec: Recorder;
   cmds: sessiontest.CommandStore;
   mods: sessiontest.ModelStore;
+  files: attachmenttest.Store;
   ctxs: sessiontest.ContextStore;
   applied: sessiontest.AppliedStore;
   watch: sessiontest.Watch;
@@ -54,6 +57,8 @@ export type Env = {
   a: agent.Agent;
   // failSpec は以後の起動の指定の組み立てが err を投げるようにする。
   failSpec: (err: unknown) => void;
+  // tick は時計を 1 秒進める(既定では now で止まっている)。
+  tick: () => void;
   // setSandbox は以後の起動の指定に入れるサンドボックスの範囲を決める(既定は ok が false)。
   setSandbox: (s: Maybe<sandbox.Scope>) => void;
 };
@@ -97,8 +102,10 @@ export function newEnvWith(tk: task.Task, ctxs: sessiontest.ContextStore = new s
   const watch = new sessiontest.Watch();
   const first = tk.agents[0];
   if (first === undefined) throw new Error("エージェントのいないタスクです");
+  let clock = now;
   let specErr: Maybe<unknown> = { ok: false };
   let sb: Maybe<sandbox.Scope> = { ok: false };
+  let messages = 0; // 発言の ID は m1 から順に付ける
   const e = {
     cli: new sessiontest.Adapter(watch),
     store: new sessiontest.AgentStore(watch, tk),
@@ -107,11 +114,15 @@ export function newEnvWith(tk: task.Task, ctxs: sessiontest.ContextStore = new s
     rec: new Recorder(),
     cmds: new sessiontest.CommandStore(watch),
     mods: new sessiontest.ModelStore(watch),
+    files: new attachmenttest.Store(fspathtest.abs("/app/attachments")),
     ctxs,
     applied: new sessiontest.AppliedStore(),
     watch,
     id: first.id,
     a: first,
+    tick: () => {
+      clock = new Date(clock.getTime() + 1000);
+    },
     failSpec: (err: unknown) => {
       specErr = { ok: true, value: err };
     },
@@ -128,6 +139,7 @@ export function newEnvWith(tk: task.Task, ctxs: sessiontest.ContextStore = new s
     publisher: new Publishers([e.rec, { publish: () => watch.notify() }]),
     commands: e.cmds,
     models: e.mods,
+    attachments: e.files,
     applied: e.applied,
     contexts: e.ctxs,
     spec: async (t, a) => {
@@ -137,6 +149,7 @@ export function newEnvWith(tk: task.Task, ctxs: sessiontest.ContextStore = new s
         systemPrompt: "role",
         choice: t.choice,
         resume: agent.zeroSessionID,
+        resumeAt: "",
         pluginDir: fspath.zeroAbs,
         env: specEnv,
         permissionMode: "",
@@ -148,7 +161,8 @@ export function newEnvWith(tk: task.Task, ctxs: sessiontest.ContextStore = new s
         tools: [],
       };
     },
-    now: () => now,
+    now: () => clock,
+    newMessageID: () => `m${++messages}`,
     probe: probeSpec,
   });
   live.push(m);

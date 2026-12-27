@@ -48,6 +48,7 @@ export function createElectrobunApi(request: Request): Api {
     createTask: async (input) => task(await call(request, "createTask", { input })),
     timeline: (agentId) => list(call(request, "timeline", { agentId }), item),
     commands: (agentId) => list(call(request, "commands", { agentId }), same),
+    rewrite: (agentId, messageId, text) => call(request, "rewrite", { agentId, messageId, text }),
     models: () => list(call(request, "models", undefined), model),
     appliedModel: (agentId) => call(request, "appliedModel", { agentId }),
     setModel: (taskId, choice) => call(request, "setModel", { taskId, choice }),

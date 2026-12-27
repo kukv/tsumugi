@@ -90,6 +90,7 @@ export interface Api {
   timeline(agentId: string): Promise<ItemView[]>;
   // エージェントで使えるスラッシュコマンドとスキル
   commands(agentId: string): Promise<CommandView[]>;
+  rewrite(agentId: string, messageId: string, text: string): Promise<void>;
   // 選べるモデル。先頭は「既定」(id が "")
   models(): Promise<ModelView[]>;
   // エージェントがいまの選択で実際に使うモデルとエフォート。分からなければ ""

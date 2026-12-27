@@ -53,6 +53,7 @@ export function handlers(
     createTask: wrap((p) => s.createTask(p.input)),
     timeline: wrap((p) => s.timeline(p.agentId)),
     commands: wrap((p) => s.commands(p.agentId)),
+    rewrite: wrap((p) => s.rewrite(p.agentId, p.messageId, p.text)),
     models: wrap(() => s.models()),
     appliedModel: wrap((p) => s.appliedModel(p.agentId)),
     setModel: wrap((p) => s.setModel(p.taskId, p.choice)),

@@ -100,6 +100,7 @@ export function newEnv(
   const cli = new sessiontest.Adapter(watch);
   const tl = new sessiontest.Timeline(watch);
   const models = new sessiontest.ModelStore(watch);
+  const files = new attachmenttest.Store(fspathtest.abs("/att"));
   const sessions = new Manager({
     cli,
     agents: tasks,
@@ -108,6 +109,7 @@ export function newEnv(
     publisher: new Recorder(),
     commands: new sessiontest.CommandStore(watch),
     models,
+    attachments: files,
     applied: new sessiontest.AppliedStore(),
     contexts: new sessiontest.ContextStore(),
     spec: async (_t, a) => ({
@@ -115,6 +117,7 @@ export function newEnv(
       systemPrompt: "",
       choice: model.defaultChoice,
       resume: agent.zeroSessionID,
+      resumeAt: "",
       pluginDir: fspath.zeroAbs,
       env: [],
       permissionMode: "",
@@ -126,11 +129,13 @@ export function newEnv(
       tools: [],
     }),
     now: () => new Date(),
+    newMessageID: () => crypto.randomUUID(),
     probe: {
       cwd: fspath.zeroAbs,
       systemPrompt: "",
       choice: model.defaultChoice,
       resume: agent.zeroSessionID,
+      resumeAt: "",
       pluginDir: fspath.zeroAbs,
       env: [],
       permissionMode: "",
@@ -182,6 +187,7 @@ export function newEnv(
       spawner: taskService,
       sessions,
       timeline: tl,
+      reviews: { required: async () => true },
       now: () => new Date(),
     }),
     // Outcomes と Attention は使わないが、型で要るので使わないフェイクで組む
@@ -199,7 +205,7 @@ export function newEnv(
       focused: () => true,
     }),
     attachments: new AttachmentService({
-      store: new attachmenttest.Store(fspathtest.abs("/att")),
+      store: files,
       tasks,
       newID: attachment.newID,
     }),

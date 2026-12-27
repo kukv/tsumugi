@@ -7,6 +7,7 @@ import * as fspath from "../../domain/fspath/fspath";
 import * as model from "../../domain/model/model";
 import * as fspathtest from "../../fspathtest/fspathtest";
 import { Recorder } from "../apptest/recorder";
+import * as attachmenttest from "../attachment/attachmenttest/fake";
 import { isQueued } from "../session/errors";
 import { Manager } from "../session/manager";
 import * as sessiontest from "../session/sessiontest/fake";
@@ -432,14 +433,7 @@ describe("TestSendFromUserCopiesToLead", () => {
 
   test("添付はエージェントに渡し、リードには名前だけを知らせる", async () => {
     const e = newEnv(tk);
-    const file = new attachment.Attachment({
-      id: attachment.newID(),
-      name: attachment.newName("画面.png"),
-      path: fspathtest.abs("/att/画面.png"),
-      size: 1,
-      media: "image/png",
-      inline: true,
-    });
+    const file = fileOf("画面.png");
     await e.svc.sendFromUser(br.id, "", [file]);
     const calls = e.log.calls();
     expect(at(calls, 0).attachments).toEqual([file]);
@@ -495,6 +489,78 @@ describe("TestSendFromUserErrors", () => {
   test("知らないエージェント", async () => {
     const e = newEnv(tk);
     await expect(e.svc.sendFromUser(agent.newID(), "やあ", [])).rejects.toBeInstanceOf(NotFoundError);
+  });
+});
+
+function fileOf(name: string): attachment.Attachment {
+  return new attachment.Attachment({
+    id: attachment.newID(),
+    name: attachment.newName(name),
+    path: fspathtest.abs("/att/画面.png"),
+    size: 1,
+    media: "image/png",
+    inline: true,
+  });
+}
+
+// 利用者がエージェントの会話で発言を書き直したら、送信と同じくリードに写しを届ける
+describe("TestRewriteFromUser", () => {
+  const tk = teamTask();
+  const br = at(tk.agents, 0);
+
+  test("エージェントの会話: 書き直してから、リードに知らせる", async () => {
+    const e = newEnv(tk);
+    await e.svc.rewriteFromUser(br.id, "m1", "こう直して");
+    expect(e.log.calls()).toEqual([
+      { method: "Rewrite", agent: br.id, messageID: "m1", text: "こう直して", review: true },
+      {
+        method: "Deliver",
+        agent: leadOf(tk).id,
+        event: message("", "aurora", "（前の発言を書き直しました）\nこう直して"),
+      },
+    ]);
+  });
+
+  test("承認の依頼を取り下げたら、写しにも書く", async () => {
+    const e = newEnv(tk);
+    e.sessions.withdrawn = true;
+    await e.svc.rewriteFromUser(br.id, "m1", "こう直して");
+    expect(at(e.log.calls(), 1).event?.text).toBe(
+      "（前の発言を書き直しました）\nこの前に届いた spec の承認の依頼は取り下げです。\nこう直して",
+    );
+  });
+
+  test("リードの会話: 知らせない", async () => {
+    const e = newEnv(tk);
+    await e.svc.rewriteFromUser(leadOf(tk).id, "m1", "進めて");
+    expect(e.log.methods()).toEqual(["Rewrite"]);
+  });
+
+  test("書き直せなければ知らせず、そのまま投げる", async () => {
+    const e = newEnv(tk);
+    const refused = new ConflictError("この発言は編集できません");
+    e.sessions.rewriteErr = refused;
+    await expect(e.svc.rewriteFromUser(br.id, "m1", "直して")).rejects.toBe(refused);
+    expect(e.log.methods()).toEqual(["Rewrite"]);
+  });
+
+  test("写しが届かなくても成功にする", async () => {
+    const errLog = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const e = newEnv(tk);
+      e.sessions.deliverErr = new Error("書けません");
+      await e.svc.rewriteFromUser(br.id, "m1", "直して");
+      expect(errLog).toHaveBeenCalledTimes(1);
+    } finally {
+      errLog.mockRestore();
+    }
+  });
+
+  test("引き継いだ添付は、写しに名前だけ書く", async () => {
+    const e = newEnv(tk);
+    e.sessions.kept = [fileOf("画面.png")];
+    await e.svc.rewriteFromUser(br.id, "m1", "こう直して");
+    expect(at(e.log.calls(), 1).event?.text).toBe("（前の発言を書き直しました）\nこう直して\n\n添付ファイル: 画面.png");
   });
 });
 
@@ -570,6 +636,7 @@ describe("wsTools から Manager へ", () => {
       publisher: new Recorder(),
       commands: new sessiontest.CommandStore(watch),
       models: new sessiontest.ModelStore(watch),
+      attachments: new attachmenttest.Store(fspathtest.abs("/app/attachments")),
       applied: new sessiontest.AppliedStore(),
       contexts: new sessiontest.ContextStore(),
       spec: async (_t, a) => ({
@@ -577,6 +644,7 @@ describe("wsTools から Manager へ", () => {
         systemPrompt: "role",
         choice: model.defaultChoice,
         resume: agent.zeroSessionID,
+        resumeAt: "",
         pluginDir: fspath.zeroAbs,
         env: [],
         permissionMode: "",
@@ -588,11 +656,13 @@ describe("wsTools から Manager へ", () => {
         tools: [],
       }),
       now: () => now,
+      newMessageID: () => crypto.randomUUID(),
       probe: {
         cwd: fspath.zeroAbs,
         systemPrompt: "",
         choice: model.defaultChoice,
         resume: agent.zeroSessionID,
+        resumeAt: "",
         pluginDir: fspath.zeroAbs,
         env: [],
         permissionMode: "",
@@ -610,6 +680,7 @@ describe("wsTools から Manager へ", () => {
       spawner: new orchestrationtest.Spawner(new orchestrationtest.Log()),
       sessions: m,
       timeline: tl,
+      reviews: { required: async () => true },
       now: () => now,
     });
     return { tk, cli, tl, box, m, svc };

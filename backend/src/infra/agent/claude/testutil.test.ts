@@ -29,6 +29,7 @@ export function startOpts(cwd: string = tempDir()): StartOptions {
     systemPrompt: "あなたはエージェント",
     choice: model.defaultChoice,
     resume: agent.zeroSessionID,
+    resumeAt: "",
     pluginDir: fspath.newAbs(cwd),
     env: ["TSUMUGI_FAKE=env-ok"],
     permissionMode: "",

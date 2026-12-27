@@ -54,6 +54,7 @@ export function fakeApi(overrides: Partial<Api> = {}): Api {
     removeAttachment: async () => {},
     attachmentData: async () => ({ media: "image/png", data: samplePixel }),
     send: async () => {},
+    rewrite: async () => {},
     interrupt: async () => {},
     respondPermission: async () => {},
     answerQuestion: async () => {},

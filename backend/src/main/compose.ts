@@ -157,6 +157,7 @@ export async function compose(host: Host, sys: System): Promise<Composed> {
     publisher: new Publishers([publisher, watcher]),
     commands: store.commands(),
     models: store.models(),
+    attachments,
     applied: store.applied(),
     contexts: store.contexts(),
     spec: (t, a, signal) =>
@@ -178,6 +179,7 @@ export async function compose(host: Host, sys: System): Promise<Composed> {
         signal,
       ),
     now: () => new Date(),
+    newMessageID: () => crypto.randomUUID(),
     // 使用率を取るためだけの claude も、一覧を取るときと同じ指定で起動する
     probe: probeOptions(support, pluginDir),
   });
@@ -210,6 +212,7 @@ export async function compose(host: Host, sys: System): Promise<Composed> {
     spawner: taskService,
     sessions,
     timeline: store.timeline(),
+    reviews: { required: async (t, signal) => (await store.workspaces().find(t.workspace, signal)).specReview },
     now: () => new Date(),
   });
 
@@ -353,6 +356,7 @@ function probeOptions(cwd: fspath.Abs, pluginDir: fspath.Abs): StartOptions {
     systemPrompt: "",
     choice: model.defaultChoice,
     resume: agent.zeroSessionID,
+    resumeAt: "",
     pluginDir,
     env: [],
     permissionMode: "",

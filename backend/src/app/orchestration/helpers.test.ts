@@ -105,6 +105,7 @@ export function newEnv(...tasks: task.Task[]): Env {
     spawner: e.spawner,
     sessions: e.sessions,
     timeline: e.timeline,
+    reviews: { required: async () => true },
     now: () => now,
   });
   return { ...e, svc };

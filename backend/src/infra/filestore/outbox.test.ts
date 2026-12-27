@@ -92,5 +92,9 @@ describe("TestOutboxPrepend", () => {
     await s.outbox().push(id, ev("三"));
     await s.outbox().prepend(id, [ev("一"), ev("二")]);
     expect(await open(dir).outbox().list(id)).toEqual([ev("一"), ev("二"), ev("三")]);
+    await s.outbox().replace(id, [ev("二")]);
+    expect(await open(dir).outbox().list(id)).toEqual([ev("二")]);
+    await s.outbox().replace(id, []);
+    expect(await open(dir).outbox().list(id)).toEqual([]);
   });
 });

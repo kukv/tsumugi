@@ -14,6 +14,7 @@ import {
   sampleTimeline,
   sampleNoticeTimeline,
   sampleRestartedTimeline,
+  sampleCompactedTimeline,
 } from "../../testing/samples";
 import { stubScroll } from "../../testing/stubScroll";
 import { ConversationPane } from "./ConversationPane";
@@ -286,6 +287,17 @@ test("会話を始め直した知らせは、エージェント宛ての見出�
   expect(notice.closest("article")).toBeNull();
   expect(screen.queryByText("アプリからエージェントへの通知")).toBeNull();
   expect(screen.queryByText(/@tsumugi/)).toBeNull();
+});
+
+test("圧縮された所に目印を出し、前後の作業を分ける。編集できるのは後の発言だけ", async () => {
+  renderWithApi(<Pane agent={sampleAgent} />, { api: fakeApi({ timeline: async () => sampleCompactedTimeline }) });
+
+  const mark = await screen.findByText("会話が圧縮されました。次の応答より前の発言は編集できません。");
+  const before = screen.getByText("作業 2 件");
+  const after = screen.getByText("作業 1 件");
+  expect(before.compareDocumentPosition(mark) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(mark.compareDocumentPosition(after) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(screen.getAllByRole("button", { name: "編集" })).toHaveLength(1);
 });
 
 // sampleTimeline の返事待ちの確認(req_01)と、その後ろに続くメッセージ

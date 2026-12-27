@@ -36,6 +36,8 @@ export type StartOptions = {
   readonly choice: model.Choice;
   // isZero なら付けない。
   readonly resume: agent.SessionID;
+  // 再開するとき、この ID の記録までを覚えた状態で始める(時系列の messageID)。空なら最後まで。resume が無ければ使わない。
+  readonly resumeAt: string;
   // スキルだけを入れたプラグインのディレクトリ。
   readonly pluginDir: fspath.Abs;
   // "K=V"。このプロセスの環境変数に足す分。
@@ -97,7 +99,8 @@ export interface Process {
   // 断られたか、上限の時間のうちに答えが無ければ ConflictError。
   applyChoice(choice: model.Choice): Promise<void>;
   // sendUser は文と、そのまま見せる画像を送る。読めない画像はログに残して除く。
-  sendUser(text: string, images: readonly attachment.Attachment[]): Promise<void>;
+  // messageID は発言に付ける ID(UUID)。claude は同じ ID の発言を読み飛ばすことがあるので、送り直すときは空にする(毎回新しい ID が付く)。
+  sendUser(text: string, images: readonly attachment.Attachment[], messageID: string): Promise<void>;
   interrupt(): Promise<void>;
   respondPermission(requestID: string, allow: boolean, input: unknown, denyMessage: string): Promise<void>;
   // stop は中断 → stdin を閉じる → timeoutMs 後に子孫ごと止める、の順で止め、終わるまで待つ。

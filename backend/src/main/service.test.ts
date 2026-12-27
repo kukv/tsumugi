@@ -352,6 +352,7 @@ describe("TestServiceRejectsInvalidInput", () => {
         s.createTask(withRepo(valid, { repo: fspathtest.path("/ghq/github.com/kukv/stratus"), base: "a..b" })),
     },
     { name: "Timeline", call: (s) => s.timeline("x") },
+    { name: "Rewrite", call: (s) => s.rewrite("x", "m1", "直して") },
     { name: "Send", call: (s) => s.send("x", "直して", []) },
     { name: "Interrupt", call: (s) => s.interrupt("x") },
     { name: "RespondPermission", call: (s) => s.respondPermission("x", "r1", true) },

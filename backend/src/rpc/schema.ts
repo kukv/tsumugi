@@ -56,6 +56,7 @@ export type TsumugiRPC = {
       createTask: Request<{ input: CreateTaskInput }, TaskView>;
       timeline: Request<{ agentId: string }, ItemView[]>;
       commands: Request<{ agentId: string }, CommandView[]>;
+      rewrite: Request<{ agentId: string; messageId: string; text: string }, void>;
       models: Request<undefined, ModelView[]>;
       appliedModel: Request<{ agentId: string }, AppliedModelView>;
       setModel: Request<{ taskId: string; choice: ModelChoiceInput }, void>;

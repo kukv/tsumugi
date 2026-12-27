@@ -273,6 +273,11 @@ export class Agent {
   withSession(s: SessionID): Agent {
     return this.with({ session: s });
   }
+
+  // spec の承認の状態を持つコピーを返す。元の値は変えない。
+  withApproval(a: Approval): Agent {
+    return this.with({ approval: a });
+  }
 }
 
 // エージェントを作る。

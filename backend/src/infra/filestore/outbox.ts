@@ -56,6 +56,15 @@ export class OutboxRepository implements appsession.Outbox, apptask.OutboxDelete
     });
   }
 
+  // replace は id の溜め置きを evs に置き換える。
+  replace(id: agent.ID, evs: readonly timeline.Event[], _signal?: AbortSignal): Promise<void> {
+    const rows = evs.map(newEventRow);
+    return this.store.update((st) => {
+      if (rows.length === 0) st.outbox.delete(id.toString());
+      else st.outbox.set(id.toString(), rows);
+    });
+  }
+
   // delete は id の溜め置きを全部消す。無くても投げない。
   delete(id: agent.ID, _signal?: AbortSignal): Promise<void> {
     return this.store.update((st) => {

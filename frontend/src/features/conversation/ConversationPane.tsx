@@ -1,8 +1,20 @@
-import { memo, type ReactNode, type Ref, type RefObject, useEffect, useRef } from "react";
+import { Pencil } from "lucide-react";
+import {
+  type Dispatch,
+  memo,
+  type ReactNode,
+  type Ref,
+  type RefObject,
+  type SetStateAction,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { type AgentView, errorMessage, type ItemView, type TaskView } from "../../api/client";
 import { Banner } from "../../ui/Banner";
 import { cx } from "../../ui/cx";
 import { ErrorState } from "../../ui/ErrorState";
+import { IconButton } from "../../ui/IconButton";
 import { Message } from "../../ui/Message";
 import { Spinner } from "../../ui/Spinner";
 import { agentLabel, appSender, appToUserSender, displayName, isLeadName } from "../workspace/agentStatus";
@@ -10,6 +22,7 @@ import { AttachmentList } from "./AttachmentList";
 import { Composer } from "./Composer";
 import type { Drafts } from "./drafts";
 import { Markdown } from "./Markdown";
+import { MessageEditor } from "./MessageEditor";
 import { PermissionCard } from "./PermissionCard";
 import { QuestionCard } from "./QuestionCard";
 import { useTimeline } from "./useTimeline";
@@ -58,6 +71,10 @@ function clock(at: string): string {
 const Timeline = memo(function Timeline({ agent, ...focus }: { agent: AgentView } & FocusRequest) {
   const timeline = useTimeline(agent.id);
   const focusTarget = useRef<HTMLDivElement>(null);
+  // 編集している発言の ID。開ける欄は 1 つ。会話を移ると、この部品ごと作り直されて閉じる
+  const [editing, setEditing] = useState("");
+  // キャンセルしたあと、「編集」にフォーカスを戻す発言の ID
+  const refocusRef = useRef("");
   const { focusRequestId } = focus;
   if (timeline.isPending) {
     return (
@@ -66,7 +83,10 @@ const Timeline = memo(function Timeline({ agent, ...focus }: { agent: AgentView 
       </Centered>
     );
   }
-  if (timeline.isError) {
+  // 編集の欄を開いているあいだは、取り直しに失敗しても時系列を出し続ける(欄を外すと、書きかけの文が消える)
+  const isEditing = (item: ItemView) => item.role === "user" && item.messageId !== "" && item.messageId === editing;
+  const editorOpen = timeline.data?.some(isEditing) ?? false;
+  if (timeline.isError && !editorOpen) {
     return (
       <Centered>
         <ErrorState
@@ -77,7 +97,7 @@ const Timeline = memo(function Timeline({ agent, ...focus }: { agent: AgentView 
       </Centered>
     );
   }
-  if (timeline.data.length === 0) {
+  if (!timeline.data || timeline.data.length === 0) {
     return (
       <Centered>
         <div className="flex flex-col items-center gap-1.5 text-center">
@@ -88,14 +108,23 @@ const Timeline = memo(function Timeline({ agent, ...focus }: { agent: AgentView 
     );
   }
   return (
-    <Scroller items={timeline.data} fetching={timeline.isFetching} focusTarget={focusTarget} {...focus}>
+    <Scroller
+      items={timeline.data}
+      fetching={timeline.isFetching}
+      editorOpen={editorOpen}
+      focusTarget={focusTarget}
+      {...focus}
+    >
       {timeline.data.map((item, i) => (
-        // 項目は ID を持たず、古い順に後ろへ足されるだけなので位置で区別する(開いた作業が取り直しで閉じない)
+        // どの項目にもある ID は無く、書き直しのほかは後ろへ足されるだけなので、位置で区別する(開いた作業が取り直しで閉じない)
         <TimelineItem
           key={i}
           agent={agent}
           item={item}
           focusRef={focusRequestId && item.requestId === focusRequestId ? focusTarget : undefined}
+          editing={isEditing(item)}
+          refocusRef={refocusRef}
+          onEditingChange={setEditing}
         />
       ))}
     </Scroller>
@@ -106,6 +135,8 @@ type ScrollerProps = {
   items: ItemView[];
   // 時系列を取り直している途中か
   fetching: boolean;
+  // 発言の編集の欄を開いているか。開いているあいだは、項目が増えても動かさない(欄が画面の外へ出る)
+  editorOpen: boolean;
   // focusRequestId の確認の枠。時系列に無ければ空
   focusTarget: RefObject<HTMLDivElement>;
   children: ReactNode;
@@ -113,7 +144,16 @@ type ScrollerProps = {
 
 // 時系列をスクロールする欄。項目が増えたらいちばん下を見せる。
 // 入力欄が伸びて欄が縮んだときは、いちばん下を見ていたときだけ下端に付いて行く
-function Scroller({ items, fetching, focusTarget, focusRequestId, onFocused, dialogOpen, children }: ScrollerProps) {
+function Scroller({
+  items,
+  fetching,
+  editorOpen,
+  focusTarget,
+  focusRequestId,
+  onFocused,
+  dialogOpen,
+  children,
+}: ScrollerProps) {
   const scroller = useRef<HTMLDivElement>(null);
   const count = items.length;
   const scrolledCount = useRef(0);
@@ -123,8 +163,8 @@ function Scroller({ items, fetching, focusTarget, focusRequestId, onFocused, dia
     if (scrolledCount.current === count) return;
     scrolledCount.current = count;
     const el = scroller.current;
-    if (el && !focusRequestId) el.scrollTop = el.scrollHeight;
-  }, [count, focusRequestId]);
+    if (el && !focusRequestId && !editorOpen) el.scrollTop = el.scrollHeight;
+  }, [count, focusRequestId, editorOpen]);
 
   // 通知の確認が時系列に出たら、そこまで送る。まだ無ければ、取り直して出るまで待つ。
   // 取り直しの途中(キャッシュを出しているあいだ)は送らない。先に指定を捨てると、取り直しで増えた分を見ていちばん下へ飛ぶ
@@ -197,7 +237,18 @@ function Request({ focusRef, children }: { focusRef?: Ref<HTMLDivElement>; child
   );
 }
 
-function TimelineItem({ agent, item, focusRef }: { agent: AgentView; item: ItemView; focusRef?: Ref<HTMLDivElement> }) {
+type TimelineItemProps = {
+  agent: AgentView;
+  item: ItemView;
+  focusRef?: Ref<HTMLDivElement>;
+  // この発言を編集しているか
+  editing: boolean;
+  refocusRef: { current: string };
+  // 編集を始める発言の ID。空なら閉じる
+  onEditingChange: Dispatch<SetStateAction<string>>;
+};
+
+function TimelineItem({ agent, item, focusRef, editing, refocusRef, onEditingChange }: TimelineItemProps) {
   switch (item.kind) {
     case "message": {
       // アプリからの知らせは人の発言でないので、吹き出しにせず案内で出す
@@ -219,6 +270,22 @@ function TimelineItem({ agent, item, focusRef }: { agent: AgentView; item: ItemV
           </Inset>
         );
       }
+      if (editing) {
+        return (
+          <MessageEditor
+            agentId={agent.id}
+            messageId={item.messageId}
+            text={item.text}
+            attachments={item.attachments}
+            // 送信中に別の発言の編集を開いていたら、そちらは閉じない
+            onSent={() => onEditingChange((cur) => (cur === item.messageId ? "" : cur))}
+            onCancel={() => {
+              refocusRef.current = item.messageId;
+              onEditingChange("");
+            }}
+          />
+        );
+      }
       const { author, to, tone } = sender(agent, item);
       return (
         <Message
@@ -231,6 +298,21 @@ function TimelineItem({ agent, item, focusRef }: { agent: AgentView; item: ItemV
           time={clock(item.at)}
           // ws_msg で送れなかった理由(バックエンドが決める。送れたか、結果がまだなら空)
           failure={item.failure || undefined}
+          action={
+            item.rewritable && (
+              <IconButton
+                label="編集"
+                title="編集"
+                icon={<Pencil aria-hidden="true" className="size-3.5" />}
+                ref={(el) => {
+                  if (!el || refocusRef.current !== item.messageId) return;
+                  refocusRef.current = "";
+                  el.focus();
+                }}
+                onClick={() => onEditingChange(item.messageId)}
+              />
+            )
+          }
         >
           {/* あなたの発言は書いたまま。エージェントとリードの文は Markdown で書かれるので描く */}
           {item.role === "user" && item.from === "" ? item.text : <Markdown source={item.text} />}
@@ -268,6 +350,13 @@ function TimelineItem({ agent, item, focusRef }: { agent: AgentView; item: ItemV
         <Inset>
           <Banner tone="danger">{item.text}</Banner>
         </Inset>
+      );
+    case "compacted":
+      // 圧縮のあとも、次の応答までは戻る先が無いので編集できない
+      return (
+        <p className="m-0 flex items-center gap-3 text-xs text-ink-sub before:h-px before:min-w-4 before:flex-1 before:bg-line after:h-px after:min-w-4 after:flex-1 after:bg-line">
+          会話が圧縮されました。次の応答より前の発言は編集できません。
+        </p>
       );
     default:
       return null;

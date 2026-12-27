@@ -40,6 +40,10 @@ export type EventRow = {
   requestId: string;
   outcome: string;
   answers: Map<string, string>;
+  messageId: string;
+  responseId: string;
+  resumeAt: string;
+  replyTo: string[];
   attachments: AttachmentRow[];
 };
 
@@ -60,6 +64,10 @@ export function newEventRow(ev: timeline.Event): EventRow {
     requestId: ev.requestID,
     outcome: ev.outcome,
     answers: new Map(ev.answers),
+    messageId: ev.messageID,
+    responseId: ev.responseID,
+    resumeAt: ev.resumeAt,
+    replyTo: [...ev.replyTo],
     attachments: ev.attachments.map((f) => ({
       id: f.id.toString(),
       name: f.name.toString(),
@@ -94,6 +102,10 @@ export function encodeEventRow(r: EventRow): Record<string, unknown> {
     const keys = [...r.answers.keys()].sort(compare);
     out["answers"] = Object.fromEntries(keys.map((k) => [k, r.answers.get(k)]));
   }
+  put("messageId", r.messageId);
+  put("responseId", r.responseId);
+  put("resumeAt", r.resumeAt);
+  if (r.replyTo.length > 0) out["replyTo"] = r.replyTo;
   if (r.attachments.length > 0) out["attachments"] = r.attachments;
   return out;
 }
@@ -139,6 +151,10 @@ export function decodeEventRow(v: unknown): EventRow {
     requestId: decode.str(o, "requestId", w),
     outcome: decode.str(o, "outcome", w),
     answers,
+    messageId: decode.str(o, "messageId", w),
+    responseId: decode.str(o, "responseId", w),
+    resumeAt: decode.str(o, "resumeAt", w),
+    replyTo: decode.stringList(o, "replyTo", w),
     attachments: decode.list(o, "attachments", w, decodeAttachmentRow),
   };
 }
@@ -162,6 +178,10 @@ export function eventToDomain(r: EventRow): timeline.Event {
     requestID: r.requestId,
     outcome: r.outcome === "" ? "" : timeline.parseOutcome(r.outcome),
     answers: new Map(r.answers),
+    messageID: r.messageId,
+    responseID: r.responseId,
+    resumeAt: r.resumeAt,
+    replyTo: r.replyTo,
     attachments: r.attachments.map(
       (f) =>
         new attachment.Attachment({
@@ -190,8 +210,13 @@ export class TimelineRepository
     return this.store.dir.join("events", `${id.toString()}.jsonl`).toString();
   }
 
-  append(id: agent.ID, ev: timeline.Event, _signal?: AbortSignal): Promise<void> {
-    let line = JSON.stringify(encodeEventRow(newEventRow(ev)));
+  append(id: agent.ID, ev: timeline.Event, signal?: AbortSignal): Promise<void> {
+    return this.appendAll(id, [ev], signal);
+  }
+
+  appendAll(id: agent.ID, evs: readonly timeline.Event[], _signal?: AbortSignal): Promise<void> {
+    if (evs.length === 0) return Promise.resolve();
+    let lines = evs.map((ev) => JSON.stringify(encodeEventRow(newEventRow(ev)))).join("\n");
     return this.store.locked(async () => {
       try {
         await mkdir(this.store.dir.join("events").toString(), { recursive: true, mode: dirPerm });
@@ -211,14 +236,14 @@ export class TimelineRepository
           const last = new Uint8Array(1);
           const { bytesRead } = await f.read(last, 0, 1, size - 1);
           if (bytesRead === 1 && last[0] !== 0x0a) {
-            line = `\n${line}`;
+            lines = `\n${lines}`;
           }
         }
       } catch {
         // 末尾を読めなければ、そのまま続けて書く
       }
       try {
-        await f.appendFile(`${line}\n`);
+        await f.appendFile(`${lines}\n`);
       } catch (e) {
         await f.close().catch(() => {});
         throw wrap("記録を書けません", e);

@@ -38,5 +38,7 @@ export {
   toolWsLs,
   toolWsMsg,
   toolWsSpawn,
+  toolWsSpec,
 } from "./item";
 export * from "./question";
+export * from "./rewrite";

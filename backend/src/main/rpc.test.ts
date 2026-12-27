@@ -38,6 +38,7 @@ const requestKeys = {
   removeAttachment: true,
   attachmentData: true,
   send: true,
+  rewrite: true,
   interrupt: true,
   respondPermission: true,
   answerQuestion: true,

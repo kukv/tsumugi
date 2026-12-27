@@ -5,15 +5,18 @@ import type { Maybe } from "../maybe";
 import { readObject, readString } from "./decode";
 import * as event from "./event";
 import { parseQuestions, type Question } from "./question";
+import { current } from "./rewrite";
 
 // 画面の項目の種類。
-export type ItemKind = "message" | "work" | "permission" | "question" | "error";
+export type ItemKind = "message" | "work" | "permission" | "question" | "error" | "compacted";
 
 export const itemMessage: ItemKind = "message";
 export const itemWork: ItemKind = "work";
 export const itemPermission: ItemKind = "permission";
 export const itemQuestion: ItemKind = "question";
 export const itemError: ItemKind = "error";
+// 会話が圧縮された所の目印。文は画面が決める。
+export const itemCompacted: ItemKind = "compacted";
 
 export function parseItemKind(raw: string): ItemKind {
   switch (raw) {
@@ -22,6 +25,7 @@ export function parseItemKind(raw: string): ItemKind {
     case itemPermission:
     case itemQuestion:
     case itemError:
+    case itemCompacted:
       return raw;
   }
   throw new ValidationError(`時系列の項目の種類 ${quote(raw)} が正しくありません`);
@@ -89,6 +93,8 @@ export const toolWsSpawn = "mcp__tsumugi__ws_spawn";
 export const toolWsAdd = "mcp__tsumugi__ws_add";
 // エージェントが担当の worktree にブランチを切る道具。
 export const toolWsBranch = "mcp__tsumugi__ws_branch";
+// エージェントが spec をリードに送り、承認を求める道具。
+export const toolWsSpec = "mcp__tsumugi__ws_spec";
 // 道具ではなく、リードに届いたエージェントの文の行。
 export const toolReceived = "tsumugi:received";
 // 道具ではなく、アプリがリードに届けた知らせ(昇格の引き継ぎ、PR の依頼など)の行。名前は最初に作った引き継ぎのまま。
@@ -162,6 +168,8 @@ export type ItemInit = {
   readonly questions?: readonly Question[];
   readonly answers?: ReadonlyMap<string, string>;
   readonly failure?: string;
+  readonly messageID?: string;
+  readonly rewritable?: boolean;
   readonly attachments?: readonly attachment.Attachment[];
 };
 
@@ -181,6 +189,8 @@ export class Item {
   readonly questions: readonly Question[]; // question
   readonly answers: ReadonlyMap<string, string>; // question で答えたあと。質問の文 → 答え
   readonly failure: string; // ws_msg 由来の assistant の message が送れなかったときの理由。送れたか、結果がまだなら空
+  readonly messageID: string; // message。発言の ID(無ければ空)
+  readonly rewritable: boolean; // 利用者が書き直せる発言か
   readonly attachments: readonly attachment.Attachment[]; // message の user。利用者が付けたもの
 
   constructor(init: ItemInit) {
@@ -199,6 +209,8 @@ export class Item {
     this.questions = init.questions ?? [];
     this.answers = init.answers ?? new Map();
     this.failure = init.failure ?? "";
+    this.messageID = init.messageID ?? "";
+    this.rewritable = init.rewritable ?? false;
     this.attachments = init.attachments ?? [];
   }
 
@@ -226,8 +238,13 @@ export class Item {
 // permission_request のうち AskUserQuestion として読めるものは question にし、答えたあとは答えも付ける。
 // 許可確認の状態は、あとに同じ requestID の permission_resolved があればその結果、
 // なければ live(requestID) が true なら pending、それ以外は expired。
-export function build(events: readonly event.Event[], live: (requestID: string) => boolean): readonly Item[] {
-  return assemble(events, live, false);
+// 書き直しで消えたやり取りは出さない。rewritable は書き直せる発言の ID(rewrite.ts の rewritable のキー)。
+export function build(
+  events: readonly event.Event[],
+  live: (requestID: string) => boolean,
+  rewritable: ReadonlySet<string> = new Set(),
+): readonly Item[] {
+  return assemble(current(events), live, rewritable, false);
 }
 
 // リードの会話を組む。利用者とリードの会話だけを吹き出しにする。
@@ -236,8 +253,12 @@ export function build(events: readonly event.Event[], live: (requestID: string) 
 // エージェントから届いた文は作業の行にし、前後の作業とまとめる。
 // 利用者がエージェントに直接書いた文の写し(宛先つきの user の message)は出さない。
 // 知らせ(fromApp)は「アプリからの知らせ」の作業の行にする。利用者に向けた知らせ(fromAppToUser)は、build と同じく message のまま出す。
-export function buildLead(events: readonly event.Event[], live: (requestID: string) => boolean): readonly Item[] {
-  return assemble(events, live, true);
+export function buildLead(
+  events: readonly event.Event[],
+  live: (requestID: string) => boolean,
+  rewritable: ReadonlySet<string> = new Set(),
+): readonly Item[] {
+  return assemble(current(events), live, rewritable, true);
 }
 
 // 組んでいる途中の項目。結果と失敗の理由は後の記録で決まるので、書き換えられる形で持つ。
@@ -246,10 +267,12 @@ type Draft = Omit<ItemInit, "tools" | "failure"> & { tools: Tool[]; failure: str
 function assemble(
   events: readonly event.Event[],
   live: (requestID: string) => boolean,
+  rewritable: ReadonlySet<string>,
   lead: boolean,
 ): readonly Item[] {
   const items: Draft[] = [];
   let work: Draft[] = []; // いま伸ばせる work。無ければ空、あれば 1 つ
+  const notices = new Set<string>(); // 送った書き直しの知らせの ID
   const sent = new Map<string, Draft>(); // ws_msg の toolUseID → その message
 
   const push = (init: ItemInit): Draft => {
@@ -267,7 +290,11 @@ function assemble(
 
   events.forEach((ev, i) => {
     const relayed = lead && event.isMessage(ev.kind) && event.isUser(ev.role);
-    if (event.isToolUse(ev.kind) && lead) {
+    if (event.isNoticeSent(ev.kind)) {
+      notices.add(ev.messageID);
+    } else if (ev.replyTo.length > 0 && ev.replyTo.every((id) => notices.has(id))) {
+      // 書き直しの知らせか、始め直しの要約だけに答えた文。知らせは画面に出ないので、何への返事か分からない
+    } else if (event.isToolUse(ev.kind) && lead) {
       const { peer, text } = relayInput(ev);
       appendTool(ev.at, new Tool({ id: ev.toolUseID, name: ev.toolName, input: ev.input, peer, text }));
     } else if (relayed && ev.from === "" && ev.to !== "") {
@@ -303,6 +330,8 @@ function assemble(
         text: ev.text,
         from: ev.from,
         to: ev.to,
+        messageID: ev.messageID,
+        rewritable: rewritable.has(ev.messageID),
         attachments: ev.attachments,
       });
     } else if (event.isPermission(ev.kind)) {
@@ -319,6 +348,8 @@ function assemble(
       push(
         qs.ok ? { ...request, kind: itemQuestion, questions: qs.value, answers } : { ...request, kind: itemPermission },
       );
+    } else if (event.isCompacted(ev.kind)) {
+      push({ kind: itemCompacted, at: ev.at });
     } else if (event.isError(ev.kind) || (event.isTurnEnd(ev.kind) && ev.isError)) {
       push({ kind: itemError, at: ev.at, text: ev.text });
     }

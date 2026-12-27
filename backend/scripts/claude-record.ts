@@ -188,6 +188,7 @@ async function record(sc: Scenario, bin: string, pluginDir: string): Promise<voi
     systemPrompt: "あなたは tsumugi の録画用のエージェント。頼まれたことだけを短く行う。",
     choice: new model.Choice({ model: model.newID("haiku"), effort: "" }),
     resume: agent.zeroSessionID,
+    resumeAt: "",
     pluginDir: fspath.newAbs(pluginDir),
     env: [],
     permissionMode: sc.permissionMode,
