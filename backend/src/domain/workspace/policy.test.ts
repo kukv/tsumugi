@@ -58,3 +58,34 @@ describe("TestPolicySection", () => {
     expect(policy.section(file, agent.roleAgent)).toBe("A");
   });
 });
+
+describe("TestPolicyRewrite", () => {
+  const file = (value: string) => ({ ok: true, value }) as const;
+
+  test("変更されていなければ、節の外の文も含めて text をそのまま書く", () => {
+    const text = "まえがき\n## リード\nB2\n## メモ\nC\n";
+    expect(
+      policy.rewrite(file("まえがき\n## リード\nB\n## メモ\nC\n"), "まえがき\n## リード\nB\n## メモ\nC\n", text),
+    ).toEqual(file(text));
+  });
+
+  test("ほかで変更されていれば書かない", () => {
+    expect(policy.rewrite(file("B"), "A", "C")).toEqual({ ok: false });
+  });
+
+  test("ほかの変更が text と同じなら、変更とみなさない", () => {
+    expect(policy.rewrite(file("C"), "A", "C")).toEqual(file("C"));
+  });
+
+  test("ファイルが無ければ雛形と比べる", () => {
+    expect(policy.rewrite({ ok: false }, policy.strictTemplate, "A")).toEqual(file("A"));
+    expect(policy.rewrite({ ok: false }, "消された方針", "A")).toEqual({ ok: false });
+  });
+
+  test("\\r\\n のファイルは \\n で編集し、\\r\\n で書く", () => {
+    const f = file("A\r\nB\r\n");
+    const { text } = policy.draft(f);
+    expect(text).toBe("A\nB\n");
+    expect(policy.rewrite(f, text, "A\nC\n")).toEqual(file("A\r\nC\r\n"));
+  });
+});

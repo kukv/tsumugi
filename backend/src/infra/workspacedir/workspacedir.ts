@@ -217,6 +217,50 @@ export class Dirs implements appsettings.Dirs, appworkspace.Dirs, apptask.Dirs {
     return p;
   }
 
+  // loadPolicy は編集する方針ファイルを読む。無ければ { ok: false }。
+  // UTF-8 でないものを読み替えて保存すると中身が壊れるので、ConflictError で断る。BOM は残す。
+  async loadPolicy(dir: fspath.Abs, signal?: AbortSignal): Promise<Maybe<string>> {
+    signal?.throwIfAborted();
+    const p = dir.join(policy.fileName).toString();
+    if (!(await lstatOk(p))) {
+      if (!(await lstatOk(dir.toString()))) throw new ConflictError(policyNoDir);
+      return { ok: false };
+    }
+    let file = false;
+    try {
+      file = (await stat(p)).isFile();
+    } catch (e) {
+      throw new ConflictError(policyNotFile, { cause: e });
+    }
+    if (!file) throw new ConflictError(policyNotFile);
+    let data: Uint8Array;
+    try {
+      data = await readFile(p, { signal });
+    } catch (e) {
+      if (signal?.aborted) throw signal.reason;
+      throw wrap(`read ${p}`, e);
+    }
+    try {
+      return { ok: true, value: new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(data) };
+    } catch (e) {
+      throw new ConflictError(policyNotUtf8, { cause: e });
+    }
+  }
+
+  // savePolicy は方針ファイルを text にする。無ければ作る。
+  // リンクとファイルの権限を保つよう、置き換えずに上書きする。書きかけで止めないよう、signal は書く前にだけ見る。
+  async savePolicy(dir: fspath.Abs, text: string, signal?: AbortSignal): Promise<void> {
+    signal?.throwIfAborted();
+    const p = dir.join(policy.fileName).toString();
+    try {
+      await writeFile(p, text, { encoding: "utf8", mode: 0o600 });
+    } catch (e) {
+      if (notExist(e)) throw new ConflictError(policyNoDir, { cause: e });
+      if (code(e) === "EACCES" || code(e) === "EPERM") throw new ConflictError(policyNoPermission, { cause: e });
+      throw wrap(`write ${p}`, e);
+    }
+  }
+
   // ensureDir は dir を無ければ作る。作れないときは、理由を画面に出せるよう ConflictError で包む。
   async ensureDir(dir: fspath.Abs, signal?: AbortSignal): Promise<void> {
     signal?.throwIfAborted();
@@ -228,9 +272,11 @@ export class Dirs implements appsettings.Dirs, appworkspace.Dirs, apptask.Dirs {
   }
 }
 
-// ensurePolicy が方針ファイルを用意できないときの理由。
+// 方針ファイルを用意・編集できないときの理由。
 const policyNoDir = "方針ファイルを書けません: ワークスペースのフォルダがありません";
 const policyNotFile = `方針ファイルを開けません: ${policy.fileName} がファイルではありません`;
+const policyNotUtf8 = `方針ファイルを開けません: ${policy.fileName} の文字コードが UTF-8 ではありません`;
+const policyNoPermission = "方針ファイルを書けません: 書き込みの権限がありません";
 
 async function scanRepos(dir: fspath.Abs, repoRoots: readonly string[], signal?: AbortSignal): Promise<repo.Path[]> {
   let entries: Dirent[];

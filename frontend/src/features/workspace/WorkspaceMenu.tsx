@@ -1,4 +1,4 @@
-import { Archive, FileText, Pencil, Plus, Shield, ShieldCheck, ShieldOff } from "lucide-react";
+import { Archive, FilePen, FileText, Pencil, Plus, Shield, ShieldCheck, ShieldOff } from "lucide-react";
 import { type ReactElement, useState } from "react";
 import type { WorkspaceView } from "../../api/client";
 import { useApp } from "../../app/AppProviders";
@@ -24,6 +24,7 @@ type Props = RowsProps & {
   trigger: ReactElement;
   onNew: () => void;
   onClose: (name: string) => void;
+  onEditPolicy: (name: string) => void;
   onOpenPolicy: (name: string) => void;
   onToggleSpecReview: (name: string, on: boolean) => void;
   onToggleSandbox: (name: string, on: boolean) => void;
@@ -40,6 +41,7 @@ export function WorkspaceMenu({
   onPick,
   onNew,
   onClose,
+  onEditPolicy,
   onOpenPolicy,
   onToggleSpecReview,
   onToggleSandbox,
@@ -59,6 +61,9 @@ export function WorkspaceMenu({
         <>
           <PopoverItem icon={Pencil} onSelect={() => onRename(current.name)}>
             名前を変更
+          </PopoverItem>
+          <PopoverItem icon={FilePen} onSelect={() => onEditPolicy(current.name)}>
+            方針を編集
           </PopoverItem>
           <PopoverItem icon={FileText} onSelect={() => onOpenPolicy(current.name)}>
             方針を開く

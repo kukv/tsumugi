@@ -76,6 +76,8 @@ export function handlers(
     setViewing: wrap((p) => s.setViewing(p.agentId)),
     closeWorkspace: wrap((p) => s.closeWorkspace(p.name, p.removeDir)),
     openPolicy: wrap((p) => s.openPolicy(p.name)),
+    policy: wrap((p) => s.policy(p.name)),
+    savePolicy: wrap((p) => s.savePolicy(p.name, p.text, p.base)),
     setSpecReview: wrap((p) => s.setSpecReview(p.name, p.on)),
     setSandbox: wrap((p) => s.setSandbox(p.name, p.on)),
     renameWorkspace: wrap((p) => s.renameWorkspace(p.name, p.title)),

@@ -253,4 +253,13 @@ describe("createElectrobunApi", () => {
       ["setSpecReview", { name: "alpha", on: false }],
     ]);
   });
+
+  it("savePolicy は text と base を取り違えずに渡す", async () => {
+    const saved = { saved: true, current: { text: "後", exists: true } };
+    const { request, calls } = fakeRequest({ savePolicy: { ok: true, value: saved } });
+
+    expect(await createElectrobunApi(request).savePolicy("alpha", "後", "前")).toEqual(saved);
+
+    expect(calls).toEqual([["savePolicy", { name: "alpha", text: "後", base: "前" }]]);
+  });
 });

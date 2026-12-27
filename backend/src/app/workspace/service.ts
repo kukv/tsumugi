@@ -1,6 +1,7 @@
 // ワークスペースのユースケースと、それが使う境界の型。
 import { ConflictError } from "../../domain/errors";
 import type * as fspath from "../../domain/fspath/fspath";
+import type { Maybe } from "../../domain/maybe";
 import type * as repo from "../../domain/repo/repo";
 import type * as settings from "../../domain/settings/settings";
 import * as task from "../../domain/task/task";
@@ -20,6 +21,11 @@ export interface Dirs {
   // ensurePolicy は dir の直下の方針ファイルが無ければ template を書き、そのパスを返す。あれば書かない。
   // dir が無いときと、方針ファイルがふつうのファイルでないときは ConflictError を投げる。
   ensurePolicy(dir: fspath.Abs, template: string, signal?: AbortSignal): Promise<fspath.Abs>;
+  // loadPolicy は編集する方針ファイルを読む。無ければ { ok: false }。
+  // dir が無いときと、方針ファイルがふつうのファイルでないか UTF-8 でないときは ConflictError を投げる。
+  loadPolicy(dir: fspath.Abs, signal?: AbortSignal): Promise<Maybe<string>>;
+  // savePolicy は方針ファイルを text にする。無ければ作る。dir が無いときと、書く権限が無いときは ConflictError を投げる。
+  savePolicy(dir: fspath.Abs, text: string, signal?: AbortSignal): Promise<void>;
 }
 
 // TaskLister はタスクの一覧。ワークスペースを閉じてよいかの判定に使う。
@@ -122,6 +128,29 @@ export class Service {
   async preparePolicy(name: workspace.Name, signal?: AbortSignal): Promise<fspath.Abs> {
     const w = await this.deps.repo.find(name, signal);
     return this.deps.dirs.ensurePolicy(w.dir, workspace.policy.strictTemplate, signal);
+  }
+
+  // name のワークスペースの、編集する方針を返す。ファイルが無ければ雛形を返し、書かない。なければ NotFoundError を投げる。
+  async policy(name: workspace.Name, signal?: AbortSignal): Promise<workspace.policy.Draft> {
+    const w = await this.deps.repo.find(name, signal);
+    return workspace.policy.draft(await this.deps.dirs.loadPolicy(w.dir, signal));
+  }
+
+  // name のワークスペースの、base から編集した方針 text を保存する。なければ NotFoundError を投げる。
+  // 編集のあいだにほかで変更されていれば、書かずに saved を false にして今の方針を返す。
+  // 比べてから書くまでのごく短いあいだの変更は防げない。
+  async savePolicy(
+    name: workspace.Name,
+    text: string,
+    base: string,
+    signal?: AbortSignal,
+  ): Promise<{ saved: boolean; current: workspace.policy.Draft }> {
+    const w = await this.deps.repo.find(name, signal);
+    const file = await this.deps.dirs.loadPolicy(w.dir, signal);
+    const next = workspace.policy.rewrite(file, base, text);
+    if (!next.ok) return { saved: false, current: workspace.policy.draft(file) };
+    await this.deps.dirs.savePolicy(w.dir, next.value, signal);
+    return { saved: true, current: workspace.policy.draft(next) };
   }
 
   // ワークスペースを閉じる。タスクが残っていれば ConflictError を投げる。
