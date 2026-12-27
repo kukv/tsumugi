@@ -1,14 +1,27 @@
-import { memo, type ReactNode, type Ref, type RefObject, useEffect, useRef } from "react";
+import { Pencil } from "lucide-react";
+import {
+  type Dispatch,
+  memo,
+  type ReactNode,
+  type Ref,
+  type RefObject,
+  type SetStateAction,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { type AgentView, errorMessage, type ItemView } from "../../api/client";
 import { Banner } from "../../ui/Banner";
 import { cx } from "../../ui/cx";
 import { ErrorState } from "../../ui/ErrorState";
+import { IconButton } from "../../ui/IconButton";
 import { Message } from "../../ui/Message";
 import { Spinner } from "../../ui/Spinner";
 import { agentLabel, appSender, appToUserSender, displayName, isLeadName } from "../workspace/agentStatus";
 import { Composer } from "./Composer";
 import { type Drafts, useDraft } from "./drafts";
 import { Markdown } from "./Markdown";
+import { MessageEditor } from "./MessageEditor";
 import { PermissionCard } from "./PermissionCard";
 import { QuestionCard } from "./QuestionCard";
 import { useTimeline } from "./useTimeline";
@@ -62,6 +75,10 @@ function clock(at: string): string {
 const Timeline = memo(function Timeline({ agent, ...focus }: { agent: AgentView } & FocusRequest) {
   const timeline = useTimeline(agent.id);
   const focusTarget = useRef<HTMLDivElement>(null);
+  // 編集している発言の ID。開ける欄は 1 つ。会話を移ると、この部品ごと作り直されて閉じる
+  const [editing, setEditing] = useState("");
+  // キャンセルしたあと、「編集」にフォーカスを戻す発言の ID
+  const refocusRef = useRef("");
   const { focusRequestId } = focus;
   if (timeline.isPending) {
     return (
@@ -100,6 +117,9 @@ const Timeline = memo(function Timeline({ agent, ...focus }: { agent: AgentView 
           agent={agent}
           item={item}
           focusRef={focusRequestId && item.requestId === focusRequestId ? focusTarget : undefined}
+          editing={item.role === "user" && item.messageId !== "" && item.messageId === editing}
+          refocusRef={refocusRef}
+          onEditingChange={setEditing}
         />
       ))}
     </Scroller>
@@ -201,7 +221,18 @@ function Request({ focusRef, children }: { focusRef?: Ref<HTMLDivElement>; child
   );
 }
 
-function TimelineItem({ agent, item, focusRef }: { agent: AgentView; item: ItemView; focusRef?: Ref<HTMLDivElement> }) {
+type TimelineItemProps = {
+  agent: AgentView;
+  item: ItemView;
+  focusRef?: Ref<HTMLDivElement>;
+  // この発言を編集しているか
+  editing: boolean;
+  refocusRef: { current: string };
+  // 編集を始める発言の ID。空なら閉じる
+  onEditingChange: Dispatch<SetStateAction<string>>;
+};
+
+function TimelineItem({ agent, item, focusRef, editing, refocusRef, onEditingChange }: TimelineItemProps) {
   switch (item.kind) {
     case "message": {
       // アプリからの知らせは人の発言でないので、吹き出しにせず案内で出す
@@ -223,6 +254,21 @@ function TimelineItem({ agent, item, focusRef }: { agent: AgentView; item: ItemV
           </Inset>
         );
       }
+      if (editing) {
+        return (
+          <MessageEditor
+            agentId={agent.id}
+            messageId={item.messageId}
+            text={item.text}
+            // 送信中に別の発言の編集を開いていたら、そちらは閉じない
+            onSent={() => onEditingChange((cur) => (cur === item.messageId ? "" : cur))}
+            onCancel={() => {
+              refocusRef.current = item.messageId;
+              onEditingChange("");
+            }}
+          />
+        );
+      }
       const { author, to, tone } = sender(agent, item);
       return (
         <Message
@@ -235,6 +281,21 @@ function TimelineItem({ agent, item, focusRef }: { agent: AgentView; item: ItemV
           time={clock(item.at)}
           // ws_msg で送れなかった理由(バックエンドが決める。送れたか、結果がまだなら空)
           failure={item.failure || undefined}
+          action={
+            item.rewritable && (
+              <IconButton
+                label="編集"
+                title="編集"
+                icon={<Pencil aria-hidden="true" className="size-3.5" />}
+                ref={(el) => {
+                  if (!el || refocusRef.current !== item.messageId) return;
+                  refocusRef.current = "";
+                  el.focus();
+                }}
+                onClick={() => onEditingChange(item.messageId)}
+              />
+            )
+          }
         >
           {/* あなたの発言は書いたまま。エージェントとリードの文は Markdown で書かれるので描く */}
           {item.role === "user" && item.from === "" ? item.text : <Markdown source={item.text} />}

@@ -557,6 +557,28 @@ export const sampleRestartedTimeline: ItemView[] = [
   }),
 ];
 
+// 書き直せる発言が 2 つと、書き直せない発言(ID を残す前のもの)が 1 つの会話
+export const sampleRewritableTimeline: ItemView[] = [
+  item({
+    at: "2026-12-27T10:00:00Z",
+    role: "user",
+    text: "redirect_uris に末尾スラッシュ付きの URL を足して",
+    outgoing: true,
+    messageId: "m1",
+    rewritable: true,
+  }),
+  item({ at: "2026-12-27T10:01:00Z", role: "assistant", text: "足しました。", messageId: "a1" }),
+  item({
+    at: "2026-12-27T10:02:00Z",
+    role: "user",
+    text: "main.tf のコメントも直して",
+    outgoing: true,
+    messageId: "m2",
+    rewritable: true,
+  }),
+  item({ at: "2026-12-27T10:03:00Z", role: "user", text: "テストも流して", outgoing: true }),
+];
+
 // 昇格したリードの会話の最初。アプリが渡した引き継ぎは作業の行になる(peer は空、text は引き継ぎの本文)
 export const sampleHandoffTool: ToolView = {
   id: "handoff:1",

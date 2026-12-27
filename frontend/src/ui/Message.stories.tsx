@@ -1,4 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { Pencil } from "lucide-react";
+import { IconButton } from "./IconButton";
 import { Message } from "./Message";
 
 const meta: Meta<typeof Message> = { title: "ui/Message", component: Message };
@@ -45,6 +47,24 @@ export const 送り手と宛先: StoryObj<typeof Message> = {
       </Message>
       <Message author="あなた" to="aurora" initial="あ" tone="user" side="right" time="10:07">
         PR は下書きで作って
+      </Message>
+    </div>
+  ),
+};
+
+// 操作は、発言に触れるか、操作にフォーカスを置くと見える
+export const 操作つき: StoryObj<typeof Message> = {
+  render: () => (
+    <div className="w-[780px] bg-surface p-6">
+      <Message
+        author="あなた"
+        initial="あ"
+        tone="user"
+        side="right"
+        time="10:43"
+        action={<IconButton label="編集" icon={<Pencil aria-hidden="true" className="size-3.5" />} />}
+      >
+        redirect_uris に新しいコールバックを追加して
       </Message>
     </div>
   ),

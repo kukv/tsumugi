@@ -1,11 +1,13 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { createRef } from "react";
+import { userEvent, within } from "storybook/test";
 import { failing, pending } from "../../testing/fakeApi";
 import {
   sampleAgent,
   sampleNoticeTimeline,
   sampleLead,
   sampleRestartedTimeline,
+  sampleRewritableTimeline,
   sampleTeamAgent,
 } from "../../testing/samples";
 import { withApi } from "../../testing/StoryProviders";
@@ -50,6 +52,21 @@ export const アプリからの知らせ: Story = {
 
 export const 会話を始め直した: Story = {
   decorators: [withApi({ timeline: async () => sampleRestartedTimeline })],
+};
+
+// 書き直せる発言には、触れるかフォーカスを置くと、吹き出しの左に「編集」が出る
+export const 発言の編集ボタン: Story = {
+  decorators: [withApi({ timeline: async () => sampleRewritableTimeline })],
+  play: async ({ canvasElement }) => {
+    (await within(canvasElement).findAllByRole("button", { name: "編集" }))[0].focus();
+  },
+};
+
+export const 発言の編集中: Story = {
+  decorators: [withApi({ timeline: async () => sampleRewritableTimeline })],
+  play: async ({ canvasElement }) => {
+    await userEvent.click((await within(canvasElement).findAllByRole("button", { name: "編集" }))[1]);
+  },
 };
 
 export const 空: Story = {
