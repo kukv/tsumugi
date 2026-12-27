@@ -10,10 +10,16 @@ const dirs = (gitDir: string, commonDir: string): sandbox.GitDirs => ({
 const guarded = (commonDir: string) =>
   ["HEAD", "index", "hooks", "config"].map((n) => fspathtest.abs(`${commonDir}/${n}`));
 
+const pointers = (gitDir: string) =>
+  ["commondir", "gitdir", "config.worktree"].map((n) => fspathtest.abs(`${gitDir}/${n}`));
+
 describe("TestSandboxForSenior", () => {
-  test("本体の共通の置き場の HEAD・index・hooks・config だけを塞ぐ", () => {
+  test("本体の共通の置き場の 4 つと、git の置き場の指し先と設定を塞ぐ", () => {
     const scope = sandbox.forSenior(dirs("/r/a/.git/worktrees/t", "/r/a/.git"));
-    expect(scope).toEqual({ allowWrite: [], denyWrite: guarded("/r/a/.git") });
+    expect(scope).toEqual({
+      allowWrite: [],
+      denyWrite: [...guarded("/r/a/.git"), ...pointers("/r/a/.git/worktrees/t")],
+    });
   });
 });
 
@@ -32,7 +38,11 @@ describe("TestSandboxForLead", () => {
     );
     expect(scope).toEqual({
       allowWrite: writable("/r/a/.git/worktrees/lead", "/r/a/.git"),
-      denyWrite: [fspathtest.abs("/w/b"), fspathtest.abs("/r/b/.git/worktrees/b")],
+      denyWrite: [
+        fspathtest.abs("/w/b"),
+        fspathtest.abs("/r/b/.git/worktrees/b"),
+        ...pointers("/r/a/.git/worktrees/lead"),
+      ],
     });
   });
 
@@ -56,7 +66,11 @@ describe("TestSandboxForLead", () => {
     const scope = sandbox.forLead([own, own], [senior, senior]);
     expect(scope).toEqual({
       allowWrite: writable("/r/a/.git/worktrees/lead", "/r/a/.git"),
-      denyWrite: [fspathtest.abs("/w/a"), fspathtest.abs("/r/a/.git/worktrees/a")],
+      denyWrite: [
+        fspathtest.abs("/w/a"),
+        fspathtest.abs("/r/a/.git/worktrees/a"),
+        ...pointers("/r/a/.git/worktrees/lead"),
+      ],
     });
   });
 

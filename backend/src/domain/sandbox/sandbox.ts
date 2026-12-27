@@ -22,9 +22,15 @@ function guarded(commonDir: fspath.Abs): fspath.Abs[] {
   return ["HEAD", "index", "hooks", "config"].map((name) => commonDir.join(name));
 }
 
+// worktree の git の置き場で塞ぐ所。書き換えると、サンドボックスの外で走る git に
+// 別の共通の置き場(hooks)や設定を読ませられる。git は普段ここを書かない。
+function pointers(gitDir: fspath.Abs): fspath.Abs[] {
+  return ["commondir", "gitdir", "config.worktree"].map((name) => gitDir.join(name));
+}
+
 // シニアは cwd が担当の worktree なので、開ける所は足さない。
 export function forSenior(own: GitDirs): Scope {
-  return { allowWrite: [], denyWrite: guarded(own.commonDir) };
+  return { allowWrite: [], denyWrite: [...guarded(own.commonDir), ...pointers(own.gitDir)] };
 }
 
 // コミットと fetch で書く、共通の置き場の下の場所。
@@ -37,13 +43,16 @@ function writable(dirs: GitDirs): fspath.Abs[] {
 // リードは cwd が worktree でないので、コミットのために own の git の置き場を開ける。
 // 共通の置き場の根は開けないので、hooks・config・modules・ほかの worktree の置き場は書けない。
 // refs は開けるので、git update-ref で本体のブランチを動かせる穴は残ると割り切る。
-// シニアの worktree とその git の置き場は塞ぐ。
+// シニアの worktree とその git の置き場は塞ぐ。自分の git の置き場は、指し先と設定だけ塞ぐ。
 export function forLead(
   own: readonly GitDirs[],
   seniors: readonly { readonly worktree: fspath.Abs; readonly dirs: GitDirs }[],
 ): Scope {
   return {
     allowWrite: unique(own.flatMap(writable)),
-    denyWrite: unique(seniors.flatMap((s) => [s.worktree, s.dirs.gitDir])),
+    denyWrite: unique([
+      ...seniors.flatMap((s) => [s.worktree, s.dirs.gitDir]),
+      ...own.flatMap((d) => pointers(d.gitDir)),
+    ]),
   };
 }
