@@ -1,5 +1,4 @@
 import { expect, test } from "vitest";
-import pkg from "../../../backend/package.json";
 import { versionLabel } from "./version";
 
 test("リリースの版は、タグの表記で出す", () => {
@@ -8,5 +7,5 @@ test("リリースの版は、タグの表記で出す", () => {
 });
 
 test("リポに置いた版は dev と出す", () => {
-  expect(versionLabel(pkg.version)).toBe("dev");
+  expect(versionLabel(__APP_VERSION__)).toBe("dev");
 });
