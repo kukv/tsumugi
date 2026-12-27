@@ -25,7 +25,7 @@ function ContextRow({ agent, onOpen }: { agent: AgentView; onOpen: (agent: Agent
           {usage && (
             <>
               <Meter percent={usage.percent} high={usage.high} label={`${name} のコンテキスト`} />
-              <span className="shrink-0 text-right whitespace-nowrap text-ink-sub tabular-nums">{`${Math.round(usage.percent)}%`}</span>
+              <span className="shrink-0 text-right whitespace-nowrap text-ink-sub tabular-nums group-hover:text-ink">{`${Math.round(usage.percent)}%`}</span>
             </>
           )}
         </span>

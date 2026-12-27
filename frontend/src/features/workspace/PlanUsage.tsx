@@ -39,7 +39,7 @@ export function PlanUsage() {
       <ul
         aria-label="プランの使用率"
         title={stale ? `${when(data.takenAt, now)} に取得` : undefined}
-        className="m-0 flex list-none flex-col gap-0.5 p-0"
+        className="m-0 flex list-none flex-col gap-1.5 p-0"
       >
         {known.map(([label, w]) => (
           <li key={label}>

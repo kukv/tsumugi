@@ -32,7 +32,7 @@ function renderUsage(planUsage: () => Promise<PlanUsageView>) {
 
 const rows = () => screen.getAllByRole("listitem").map((li) => li.textContent);
 
-test("5 時間と週の 2 段に、横棒と割合とリセットの時刻を出す", async () => {
+test("5 時間と週の枠に、見出しと横棒と割合とリセットの時刻を出す", async () => {
   renderUsage(async () => usage);
   await screen.findByRole("list", { name: "プランの使用率" });
   expect(screen.getByRole("heading", { name: "Claude" })).toBeTruthy();
@@ -42,7 +42,7 @@ test("5 時間と週の 2 段に、横棒と割合とリセットの時刻を出
   expect(screen.getByRole("list").getAttribute("title")).toBeNull();
 });
 
-test("取れていない枠の段は出さない", async () => {
+test("取れていない枠は出さない", async () => {
   renderUsage(async () => ({ ...usage, weekly: { known: false, percent: 0, resetsAt: "" } }));
   await screen.findByRole("list");
   expect(rows()).toEqual(["5h42%18:00 リセット"]);
