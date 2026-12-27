@@ -16,6 +16,7 @@ export type Kind =
   | "rewrite"
   | "notice_sent"
   | "compacted"
+  | "cleared"
   | "session_lost";
 
 export const kindSession: Kind = "session";
@@ -32,6 +33,8 @@ export const kindRewrite: Kind = "rewrite";
 export const kindNoticeSent: Kind = "notice_sent";
 // claude が会話を圧縮したこと(/compact と自動の両方)。これより前の記録には戻れない(rewrite.ts)。
 export const kindCompacted: Kind = "compacted";
+// 会話がクリアされたこと(/clear)。これより前のやり取りを、エージェントは覚えていない。
+export const kindCleared: Kind = "cleared";
 // 再開しようとしたセッションの記録が CLI に残っていなかったこと。session.Manager への合図で、保存しない
 // (parseKind は受け付けない)。
 export const kindSessionLost: Kind = "session_lost";
@@ -49,6 +52,7 @@ export function parseKind(raw: string): Kind {
     case kindRewrite:
     case kindNoticeSent:
     case kindCompacted:
+    case kindCleared:
       return raw;
   }
   throw new ValidationError(`記録の種類 ${quote(raw)} が正しくありません`);
@@ -86,6 +90,9 @@ export function isNoticeSent(k: Kind): boolean {
 }
 export function isCompacted(k: Kind): boolean {
   return k === kindCompacted;
+}
+export function isCleared(k: Kind): boolean {
+  return k === kindCleared;
 }
 export function isSessionLost(k: Kind): boolean {
   return k === kindSessionLost;

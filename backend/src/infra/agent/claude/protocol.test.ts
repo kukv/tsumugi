@@ -259,6 +259,19 @@ describe("TestParseLineCompacted", () => {
   });
 });
 
+// クリアは、/clear でも別名の /reset と /new でも conversation_reset で届く。きっかけが書かれていなくても、会話は捨てられている。
+describe("TestParseLineCleared", () => {
+  test("ParseLineCleared", () => {
+    const ids = `"new_conversation_id":"c2","uuid":"c2","session_id":"s1"`;
+    for (const l of [
+      `{"type":"conversation_reset","trigger":"clear","user_message_uuid":"u1",${ids}}`,
+      `{"type":"conversation_reset",${ids}}`,
+    ]) {
+      expect(parse(l).map((ev) => ev.kind)).toEqual([timeline.kindCleared]);
+    }
+  });
+});
+
 // result の無いエラーは、errors を理由にする(空のエラーを画面に出さない)。
 describe("TestParseLineResultErrors", () => {
   test("ParseLineResultErrors", () => {

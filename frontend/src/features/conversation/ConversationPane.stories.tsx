@@ -7,6 +7,7 @@ import {
   sampleNoticeTimeline,
   sampleLead,
   sampleAttachmentItem,
+  sampleClearedTimeline,
   sampleCompactedTimeline,
   sampleRestartedTimeline,
   sampleRewritableTimeline,
@@ -60,6 +61,11 @@ export const 会話を始め直した: Story = {
 // 作業の途中で圧縮されると、作業が目印の前後に分かれる
 export const 会話の圧縮: Story = {
   decorators: [withApi({ timeline: async () => sampleCompactedTimeline })],
+};
+
+// /clear のあとも、前のやり取りは残る
+export const 会話のクリア: Story = {
+  decorators: [withApi({ timeline: async () => sampleClearedTimeline })],
 };
 
 // 書き直せる発言には、触れるかフォーカスを置くと、吹き出しの左に「編集」が出る

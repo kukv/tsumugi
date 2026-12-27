@@ -684,6 +684,15 @@ export const sampleCompactedTimeline: ItemView[] = [
   }),
 ];
 
+// /clear を送った会話。前のやり取りは残り、目印のあとから新しい会話になる
+export const sampleClearedTimeline: ItemView[] = [
+  item({ at: "2026-12-28T10:00:00Z", role: "user", text: "コールバックの URL を直して", outgoing: true }),
+  item({ at: "2026-12-28T10:01:00Z", role: "assistant", text: "直しました。" }),
+  item({ at: "2026-12-28T10:02:00Z", role: "user", text: "/clear", outgoing: true }),
+  item({ kind: "cleared", at: "2026-12-28T10:02:01Z" }),
+  item({ at: "2026-12-28T10:03:00Z", role: "user", text: "次は README を直して", outgoing: true }),
+];
+
 // 昇格したリードの会話の最初。アプリが渡した引き継ぎは作業の行になる(peer は空、text は引き継ぎの本文)
 export const sampleHandoffTool: ToolView = {
   id: "handoff:1",
