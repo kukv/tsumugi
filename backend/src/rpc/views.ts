@@ -33,6 +33,7 @@ export type TaskView = {
 // WorkspaceView はワークスペース。dir は記録にあるディレクトリ(今の置き場所から組み立てない)。
 // specReview は、エージェントに実装の前の spec の承認を求めるか。
 // sandbox は、エージェントをサンドボックスの中で動かすか。
+// tasks はアーカイブしていないタスク、archivedTasks はアーカイブしたタスク。
 export type WorkspaceView = {
   name: string;
   dir: string;
@@ -40,6 +41,7 @@ export type WorkspaceView = {
   specReview: boolean;
   sandbox: boolean;
   tasks: TaskView[];
+  archivedTasks: TaskView[];
 };
 
 // WorkspaceClosedView はワークスペースを閉じた結果。dir は消さなかったときだけ、そのパス(消したら空)。

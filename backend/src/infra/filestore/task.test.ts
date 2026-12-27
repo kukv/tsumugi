@@ -378,3 +378,18 @@ test("モデルとエフォートの選択を保存する。無い行(前の版)
   await open(abs(dir)).tasks().save(tk.choose(choice));
   expect((await open(abs(dir)).tasks().find(tk.id)).choice).toEqual(choice);
 });
+
+describe("アーカイブの保存", () => {
+  test("アーカイブしたときだけ書き、読み直しても残る", async () => {
+    const dir = tempDir();
+    const repo = open(abs(dir)).tasks();
+    const tk = newLeadTask();
+    await repo.save(tk);
+    expect(readFileSync(path.join(dir, "state.json"), "utf8")).not.toContain(`"archived"`);
+    // archived の無い行(今までのファイル)はアーカイブしていない
+    expect((await open(abs(dir)).tasks().find(tk.id)).archived).toBe(false);
+
+    await repo.save(tk.archive());
+    expect(await open(abs(dir)).tasks().find(tk.id)).toEqual(tk.archive());
+  });
+});

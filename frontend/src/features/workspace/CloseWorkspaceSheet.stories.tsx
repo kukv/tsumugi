@@ -30,6 +30,7 @@ export const タスク0件: Story = {
       specReview: true,
       sandbox: true,
       tasks: [],
+      archivedTasks: [],
     },
   },
   decorators: [withApi()],

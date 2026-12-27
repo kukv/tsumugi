@@ -13,6 +13,8 @@ function renderSidebar(props: Partial<React.ComponentProps<typeof Sidebar>> = {}
     onSettings: vi.fn(),
     onRename: vi.fn(),
     onClose: vi.fn(),
+    onArchive: vi.fn(),
+    onRestore: vi.fn(),
   };
   renderWithApi(
     <Sidebar
@@ -123,7 +125,7 @@ test("行の「…」はタスクを選ばずにメニューを開き、項目�
   const { onSelect, onClose } = renderSidebar();
   await user.click(screen.getByRole("button", { name: "コールバックを揃える のメニュー" }));
   const menu = screen.getByRole("dialog", { name: "コールバックを揃える" });
-  await user.click(within(menu).getByRole("button", { name: "タスクを終了" }));
+  await user.click(within(menu).getByRole("button", { name: "タスクを削除" }));
 
   await waitFor(() => expect(onClose).toHaveBeenCalledWith(sampleTeamTask));
   expect(onSelect).not.toHaveBeenCalled();
@@ -153,4 +155,24 @@ test("プランの使用率を出す", async () => {
     }),
   );
   expect(await screen.findByRole("list", { name: "プランの使用率" })).toBeTruthy();
+});
+
+test("アーカイブ済みのタスクは件数だけ出してたたみ、開くと戻すか削除できる", async () => {
+  const user = userEvent.setup();
+  const { onRestore, onClose } = renderSidebar({
+    workspace: { ...sampleTree[0], tasks: [], archivedTasks: [sampleTask] },
+  });
+  expect(screen.queryByText("fix-warden-login")).toBeNull();
+
+  await user.click(screen.getByRole("button", { name: "アーカイブ済み 1" }));
+  expect(screen.getByText("fix-warden-login")).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "fix-warden-login を戻す" }));
+  expect(onRestore).toHaveBeenCalledWith(sampleTask);
+  await user.click(screen.getByRole("button", { name: "fix-warden-login を削除" }));
+  expect(onClose).toHaveBeenCalledWith(sampleTask);
+});
+
+test("アーカイブ済みのタスクが無ければ、その段を出さない", () => {
+  renderSidebar();
+  expect(screen.queryByRole("button", { name: /アーカイブ済み/ })).toBeNull();
 });

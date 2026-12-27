@@ -30,6 +30,7 @@ export type TaskRow = {
   checkouts: CheckoutRow[]; // 空なら書かない
   model: string; // 既定(空)なら書かない
   effort: string; // 既定(空)なら書かない
+  archived: boolean; // アーカイブしたときだけ書く
 };
 
 // AgentRow の role は前段の state.json には無い。読むときは必ず agent.parseRole を通す(空はエージェント)。
@@ -77,6 +78,7 @@ function newTaskRow(t: task.Task): TaskRow {
     })),
     model: t.choice.model.toString(),
     effort: t.choice.effort,
+    archived: t.archived,
   };
 }
 
@@ -119,6 +121,7 @@ export function encodeTaskRow(r: TaskRow): Record<string, unknown> {
   if (r.checkouts.length > 0) out["checkouts"] = r.checkouts.map(encodeCheckoutRow);
   if (r.model !== "") out["model"] = r.model;
   if (r.effort !== "") out["effort"] = r.effort;
+  if (r.archived) out["archived"] = true;
   return out;
 }
 
@@ -167,6 +170,7 @@ export function decodeTaskRow(v: unknown): TaskRow {
     checkouts: decode.list(o, "checkouts", w, decodeCheckoutRow),
     model: decode.str(o, "model", w),
     effort: decode.str(o, "effort", w),
+    archived: decode.bool(o, "archived", w),
   };
 }
 
@@ -224,6 +228,7 @@ function taskToDomain(r: TaskRow): task.Task {
     lead: lead === undefined ? { ok: false } : { ok: true, value: lead },
     checkouts,
     choice,
+    archived: r.archived,
   });
 }
 

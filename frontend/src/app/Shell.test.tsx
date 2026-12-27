@@ -243,8 +243,8 @@ test("右のパネルは既定で開いている。一度開閉すると、タ�
 test("見ていたタスクを閉じると、残りの先頭が開き、その入力欄にフォーカスが入る", async () => {
   const { user } = await start(closing());
   await user.click(button("タスクのメニュー"));
-  await user.click(button("タスクを終了"));
-  await confirmClose(user, "タスクを終了", "タスクを終了");
+  await user.click(button("タスクを削除"));
+  await confirmClose(user, "タスクを削除", "タスクを削除");
 
   expect(await heading("コールバックを揃える")).toBeTruthy();
   await composerFocused("リード");
@@ -253,8 +253,8 @@ test("見ていたタスクを閉じると、残りの先頭が開き、その�
 test("見ていないタスクを行のメニューから閉じると、見ている会話はそのままで、フォーカスは本体に移る", async () => {
   const { user } = await start(closing());
   await user.click(button("add-renovate のメニュー"));
-  await user.click(button("タスクを終了"));
-  await confirmClose(user, "タスクを終了", "タスクを終了");
+  await user.click(button("タスクを削除"));
+  await confirmClose(user, "タスクを削除", "タスクを削除");
 
   // 開いた元の「…」は行ごと消えている
   expect(screen.queryByRole("button", { name: "add-renovate のメニュー" })).toBeNull();
@@ -373,8 +373,8 @@ test("名前の変更を外を押して終えたときは、押した先から�
 test("行のメニューから「タスクを閉じる」を開いて Escape で閉じると、フォーカスが行の「…」に戻る", async () => {
   const { user } = await start();
   await user.click(button("コールバックを揃える のメニュー"));
-  await user.click(button("タスクを終了"));
-  expect(await screen.findByRole("dialog", { name: "タスクを終了" })).toBeTruthy();
+  await user.click(button("タスクを削除"));
+  expect(await screen.findByRole("dialog", { name: "タスクを削除" })).toBeTruthy();
   await user.keyboard("{Escape}");
 
   await noDialog();
@@ -385,8 +385,8 @@ test("行のメニューから「タスクを閉じる」を開いて Escape で
 test("見出しのメニューから「タスクを閉じる」を開いて Escape で閉じると、フォーカスがメニューのボタンに戻る", async () => {
   const { user } = await start();
   await user.click(button("タスクのメニュー"));
-  await user.click(button("タスクを終了"));
-  expect(await screen.findByRole("dialog", { name: "タスクを終了" })).toBeTruthy();
+  await user.click(button("タスクを削除"));
+  expect(await screen.findByRole("dialog", { name: "タスクを削除" })).toBeTruthy();
   await user.keyboard("{Escape}");
 
   await noDialog();
@@ -408,7 +408,7 @@ test("タスクのメニューに「エージェントを追加」は無い", as
   const { user } = await start();
   await user.click(await row("fix-warden-login 対応待ち"));
   await user.click(button("fix-warden-login のメニュー"));
-  expect(screen.getByRole("button", { name: "タスクを終了" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "タスクを削除" })).toBeTruthy();
   expect(screen.queryByRole("button", { name: "エージェントを追加" })).toBeNull();
 });
 
@@ -462,7 +462,15 @@ function creating(initial: WorkspaceView[]): Partial<Api> {
     createWorkspace: async (name) =>
       void (tree = [
         ...tree,
-        { name, dir: `/Users/me/dev/workspaces/${name}`, repos: [], specReview: true, sandbox: true, tasks: [] },
+        {
+          name,
+          dir: `/Users/me/dev/workspaces/${name}`,
+          repos: [],
+          specReview: true,
+          sandbox: true,
+          tasks: [],
+          archivedTasks: [],
+        },
       ]),
   };
 }
@@ -548,7 +556,15 @@ test("タスクの無いワークスペースでは、作り方を案内し、�
   renderWithApi(<Shell />, {
     api: fakeApi({
       tree: async () => [
-        { name: "blog", dir: "/Users/me/dev/workspaces/blog", repos: [], specReview: true, sandbox: true, tasks: [] },
+        {
+          name: "blog",
+          dir: "/Users/me/dev/workspaces/blog",
+          repos: [],
+          specReview: true,
+          sandbox: true,
+          tasks: [],
+          archivedTasks: [],
+        },
       ],
     }),
   });
@@ -752,8 +768,8 @@ test("見ていたタスクを閉じると、代わりに出た会話を見て�
   const setViewing = vi.fn<Api["setViewing"]>(async () => {});
   const { user } = await start({ ...closing(), setViewing });
   await user.click(button("タスクのメニュー"));
-  await user.click(button("タスクを終了"));
-  await confirmClose(user, "タスクを終了", "タスクを終了");
+  await user.click(button("タスクを削除"));
+  await confirmClose(user, "タスクを削除", "タスクを削除");
 
   await waitFor(() => expect(setViewing).toHaveBeenLastCalledWith(sampleLead.id));
 });
@@ -812,10 +828,10 @@ test("確認が出ないまま自分で会話を選び直したら、通知の�
 test("タスクを閉じる確認の間に通知から別の会話を開いたら、閉じ終えてもその会話を出したままにする", async () => {
   const { user, open } = await startWithEvents(closing());
   await user.click(button("タスクのメニュー"));
-  await user.click(button("タスクを終了"));
-  await screen.findByRole("dialog", { name: "タスクを終了" });
+  await user.click(button("タスクを削除"));
+  await screen.findByRole("dialog", { name: "タスクを削除" });
   open(soloOther, soloOther.agents[0]);
-  await confirmClose(user, "タスクを終了", "タスクを終了");
+  await confirmClose(user, "タスクを削除", "タスクを削除");
 
   expect(await heading("feat/login")).toBeTruthy();
 });
@@ -832,6 +848,7 @@ test("ワークスペースを閉じる確認の間に通知から別の会話�
       specReview: true,
       sandbox: true,
       tasks: [blogTask],
+      archivedTasks: [],
     },
     sampleTree[1],
   ];
@@ -901,7 +918,7 @@ test.each<[string, (user: User) => Promise<void>]>([
   ["home-lab に新しいタスク", (user) => user.click(button("新しいタスク"))],
   ["新しいワークスペース", (user) => pick(user, "ワークスペース home-lab", "新しいワークスペース")],
   ["設定", (user) => user.click(button("設定"))],
-  ["タスクを終了", (user) => pick(user, "タスクのメニュー", "タスクを終了")],
+  ["タスクを削除", (user) => pick(user, "タスクのメニュー", "タスクを削除")],
   ["home-lab を削除しますか?", (user) => pick(user, "ワークスペース home-lab", "home-lab を削除")],
   ["ワークスペース", (user) => user.click(button("ワークスペース home-lab"))],
 ])("「%s」を開いている間は、通知から開いてもフォーカスを外へ出さず、閉じない", async (title, openDialog) => {
@@ -1030,4 +1047,75 @@ test("エージェントの会話を見ているあいだに終わったタス�
   await act(() => queryClient.invalidateQueries({ queryKey: ["tree"] }));
   await user.click(await row("コールバックを揃える 完了"));
   expect(await row("コールバックを揃える 待機中")).toBeTruthy();
+});
+
+// アーカイブと戻すを、ツリーに映す Api
+function archiving(from: WorkspaceView[] = sampleTree): Partial<Api> {
+  let tree = from;
+  const move = (id: string, archived: boolean) => {
+    tree = tree.map((w) => {
+      const all = [...w.tasks, ...w.archivedTasks];
+      const isArchived = (t: TaskView) => (t.id === id ? archived : w.archivedTasks.includes(t));
+      return { ...w, tasks: all.filter((t) => !isArchived(t)), archivedTasks: all.filter(isArchived) };
+    });
+  };
+  return {
+    tree: async () => tree,
+    archiveTask: vi.fn(async (id: string) => move(id, true)),
+    restoreTask: vi.fn(async (id: string) => move(id, false)),
+  };
+}
+
+test("手の空いたタスクは確かめずにアーカイブし、サイドバーから戻せる", async () => {
+  const idle = { ...sampleTask, agents: sampleTask.agents.map((a) => ({ ...a, status: "idle" })) };
+  const { user } = await start(archiving([{ ...sampleTree[0], tasks: [idle, sampleTeamTask] }]));
+  await pick(user, "タスクのメニュー", "アーカイブ");
+
+  expect(await heading("コールバックを揃える")).toBeTruthy();
+  await user.click(await screen.findByRole("button", { name: "アーカイブ済み 1" }));
+  await user.click(button("fix-warden-login を戻す"));
+  expect(await row(/^fix-warden-login 待機中/)).toBeTruthy();
+});
+
+test("動いているタスクは、止まることを確かめてからアーカイブする", async () => {
+  const api = archiving();
+  const { user } = await start(api);
+  await pick(user, "タスクのメニュー", "アーカイブ");
+
+  const dialog = await screen.findByRole("dialog", { name: "タスクをアーカイブ" });
+  expect(api.archiveTask).not.toHaveBeenCalled();
+  await user.click(within(dialog).getByRole("button", { name: "アーカイブ" }));
+
+  await waitFor(() => expect(api.archiveTask).toHaveBeenCalledWith(sampleTask.id));
+  expect(await heading("コールバックを揃える")).toBeTruthy();
+});
+
+test("アーカイブ済みのタスクを削除できる", async () => {
+  const discardTask = vi.fn(async () => {});
+  const { user } = await start({
+    tree: async () => [{ ...sampleTree[0], archivedTasks: [soloOther] }],
+    checkClose: async () => sampleBlockers,
+    discardTask,
+  });
+  await user.click(button("アーカイブ済み 1"));
+  await user.click(button(`${soloOther.title} を削除`));
+  const dialog = await screen.findByRole("dialog", { name: "タスクを削除" });
+  await user.click(await within(dialog).findByRole("button", { name: "破棄して削除" }));
+  expect(discardTask).toHaveBeenCalledWith(soloOther.id);
+});
+
+test("アーカイブに失敗したら、通知で知らせる", async () => {
+  clearNotice();
+  const user = userEvent.setup();
+  const idle = { ...sampleTask, agents: sampleTask.agents.map((a) => ({ ...a, status: "idle" })) };
+  renderWithApi(
+    <>
+      <Shell />
+      <NoticeProbe />
+    </>,
+    { api: fakeApi({ tree: async () => [{ ...sampleTree[0], tasks: [idle] }], archiveTask: failing }) },
+  );
+  await composerFocused("warden-tf");
+  await pick(user, "タスクのメニュー", "アーカイブ");
+  await waitFor(() => expect(screen.getByTestId("notice").textContent).toBe("予期しないエラーが起きました"));
 });

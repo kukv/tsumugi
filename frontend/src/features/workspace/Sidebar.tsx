@@ -1,8 +1,10 @@
-import { Ellipsis, Settings } from "lucide-react";
+import { ArchiveRestore, Ellipsis, Settings, Trash2 } from "lucide-react";
 import type { ReactNode } from "react";
 import type { AgentView, TaskView, WorkspaceView } from "../../api/client";
 import { cx } from "../../ui/cx";
+import { Disclosure } from "../../ui/Disclosure";
 import { drag } from "../../ui/drag";
+import { IconButton } from "../../ui/IconButton";
 import { StatusGlyph } from "../../ui/StatusGlyph";
 import { type TaskActions, TaskMenu } from "../task/TaskMenu";
 import { statusLabel } from "./agentStatus";
@@ -24,13 +26,15 @@ type Props = {
   // タスクを押したときは、リードがいればリード、ソロなら唯一のエージェントを選ぶ
   onSelect: (task: TaskView, agent: AgentView | null) => void;
   onSettings: () => void;
+  // アーカイブ済みのタスクを一覧に戻す
+  onRestore: (task: TaskView) => void;
 } & TaskActions;
 
 const focusRing = "outline-none focus-visible:ring-2 focus-visible:ring-accent-ink focus-visible:ring-inset";
 
-// 左のサイドバー(幅 260px)。上から、上端の段(ボタンは Shell が重ねる)、ワークスペース名、タスクの一覧、プランの使用率、設定。
+// 左のサイドバー(幅 260px)。上から、上端の段(ボタンは Shell が重ねる)、ワークスペース名、タスクの一覧、アーカイブ済み、プランの使用率、設定。
 // 窓の地に直接置き、ツリーは受け取るだけで、取得は Shell が行う(プランの使用率は PlanUsage が自分で読む)
-export function Sidebar({ workspace, ready, switcher, onSettings, ...rest }: Props) {
+export function Sidebar({ workspace, ready, switcher, onSettings, onRestore, ...rest }: Props) {
   return (
     <nav aria-label="ワークスペースとタスク" className="flex w-[260px] shrink-0 flex-col">
       <div aria-hidden="true" className="h-[52px] shrink-0" style={drag} />
@@ -42,6 +46,14 @@ export function Sidebar({ workspace, ready, switcher, onSettings, ...rest }: Pro
         ))}
         {ready && workspace?.tasks.length === 0 && <li className="px-2 py-1 text-ink-sub">まだありません</li>}
       </ul>
+      {workspace && workspace.archivedTasks.length > 0 && (
+        <ArchivedTasks
+          key={workspace.name}
+          tasks={workspace.archivedTasks}
+          onRestore={onRestore}
+          onDelete={rest.onClose}
+        />
+      )}
       <PlanUsage />
       <div className="p-2">
         <button
@@ -64,7 +76,50 @@ export function Sidebar({ workspace, ready, switcher, onSettings, ...rest }: Pro
   );
 }
 
-type TaskRowsProps = Omit<Props, "workspace" | "ready" | "switcher" | "onSettings"> & { task: TaskView };
+// アーカイブ済みのタスク。会話は開けず、戻すか削除だけできる
+function ArchivedTasks({
+  tasks,
+  onRestore,
+  onDelete,
+}: {
+  tasks: TaskView[];
+  onRestore: (task: TaskView) => void;
+  onDelete: (task: TaskView) => void;
+}) {
+  return (
+    <div className="shrink-0 px-2 py-1">
+      <Disclosure quiet summary={<span>アーカイブ済み {tasks.length}</span>}>
+        <ul className="m-0 flex max-h-40 list-none flex-col overflow-y-auto p-0">
+          {tasks.map((task) => (
+            <li key={task.id} className="flex h-8 shrink-0 items-center">
+              <span title={task.name} className="min-w-0 flex-1 truncate text-ink-sub">
+                {task.title}
+              </span>
+              <IconButton
+                label={`${task.title} を戻す`}
+                title="戻す"
+                icon={<ArchiveRestore aria-hidden="true" className="size-4" strokeWidth={1.8} />}
+                onClick={() => onRestore(task)}
+              />
+              <IconButton
+                label={`${task.title} を削除`}
+                title="削除"
+                icon={<Trash2 aria-hidden="true" className="size-4" strokeWidth={1.8} />}
+                onClick={(e) => {
+                  // ダイアログを閉じたときに戻れるよう、自分でフォーカスを当てる(「設定」と同じ)
+                  e.currentTarget.focus();
+                  onDelete(task);
+                }}
+              />
+            </li>
+          ))}
+        </ul>
+      </Disclosure>
+    </div>
+  );
+}
+
+type TaskRowsProps = Omit<Props, "workspace" | "ready" | "switcher" | "onSettings" | "onRestore"> & { task: TaskView };
 
 function TaskRows({ task, selectedTaskId, selectedAgentId, doneTaskIds, onSelect, ...actions }: TaskRowsProps) {
   const counterpart = leadOf(task);

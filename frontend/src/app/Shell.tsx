@@ -7,6 +7,7 @@ import { ConversationPane } from "../features/conversation/ConversationPane";
 import { createDrafts } from "../features/conversation/drafts";
 import { SidePanel } from "../features/conversation/SidePanel";
 import { SettingsDialog } from "../features/settings/SettingsDialog";
+import { ArchiveTaskDialog } from "../features/task/ArchiveTaskDialog";
 import { CloseTaskDialog } from "../features/task/CloseTaskDialog";
 import { NewTaskDialog } from "../features/task/NewTaskDialog";
 import type { TaskActions } from "../features/task/TaskMenu";
@@ -14,6 +15,7 @@ import { CloseWorkspaceSheet } from "../features/workspace/CloseWorkspaceSheet";
 import { leadOf, resolveSeen } from "../features/workspace/lastSeen";
 import { NewWorkspaceDialog } from "../features/workspace/NewWorkspaceDialog";
 import { Sidebar } from "../features/workspace/Sidebar";
+import { taskActivity } from "../features/workspace/taskStatus";
 import { useDoneTasks } from "../features/workspace/useDoneTasks";
 import { useLastSeen } from "../features/workspace/useLastSeen";
 import { useTree } from "../features/workspace/useTree";
@@ -61,6 +63,7 @@ export function Shell() {
     setRenamingTaskId((id) => (id === target.taskId ? id : null));
   });
   const [closingTaskId, setClosingTaskId] = useState<string | null>(null);
+  const [archivingTaskId, setArchivingTaskId] = useState<string | null>(null);
   const [closingWorkspaceName, setClosingWorkspaceName] = useState<string | null>(null);
   const [sidebarShown, setSidebarShown] = useState(true);
   // null はまだ選んでいない。既定では開いておく
@@ -90,6 +93,17 @@ export function Shell() {
     onError: (e: unknown) => showNotice(errorMessage(e)),
   });
 
+  const archiveTask = useMutation({
+    mutationFn: (taskId: string) => api.archiveTask(taskId),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["tree"] }),
+    onError: (e: unknown) => showNotice(errorMessage(e)),
+  });
+  const restoreTask = useMutation({
+    mutationFn: (taskId: string) => api.restoreTask(taskId),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["tree"] }),
+    onError: (e: unknown) => showNotice(errorMessage(e)),
+  });
+
   const workspaces = useMemo(() => tree.data ?? [], [tree.data]);
   const { workspace, task, agent } = useMemo(() => resolveSeen(workspaces, seen), [workspaces, seen]);
   const windowFocused = useWindowFocused();
@@ -98,7 +112,9 @@ export function Shell() {
   const doneTaskIds = useDoneTasks(tree.data, viewingTaskId);
   const workspaceName = workspace?.name ?? null;
   const tasks = workspaces.flatMap((w) => w.tasks);
-  const closingTask = tasks.find((t) => t.id === closingTaskId) ?? null;
+  const archivedTasks = workspaces.flatMap((w) => w.archivedTasks);
+  const closingTask = [...tasks, ...archivedTasks].find((t) => t.id === closingTaskId) ?? null;
+  const archivingTask = tasks.find((t) => t.id === archivingTaskId) ?? null;
   const closingWorkspace = workspaces.find((w) => w.name === closingWorkspaceName) ?? null;
   const panelShown = task !== null && (panelChoice ?? true);
 
@@ -147,7 +163,7 @@ export function Shell() {
   // ⌘⇧S でサイドバーの開閉、⌘O でワークスペースのメニュー、⌘1〜⌘5 でツリーの順のワークスペースへ。入力欄にいても効く。
   // ダイアログやメニューを開いているあいだは、その上に別のものを重ねないよう何もしない。
   // ワークスペースのメニューだけは、行に出している ⌘1〜⌘5 と、閉じる ⌘O を受ける
-  const dialogOpen = dialog !== null || closingTask !== null || closingWorkspace !== null;
+  const dialogOpen = dialog !== null || closingTask !== null || archivingTask !== null || closingWorkspace !== null;
   const busy = dialogOpen || (openMenus > 0 && !switcherOpen);
   useEffect(() => {
     if (busy) return;
@@ -189,6 +205,11 @@ export function Shell() {
       // 名前を変える欄は会話の見出しに出るので、先にそのタスクを開く
       if (t.id !== task?.id) openTask(t);
       setRenamingTaskId(t.id);
+    },
+    onArchive: (t) => {
+      // 動いているエージェントがいるときだけ、止まることを確かめる
+      if (taskActivity(t) === "idle") archiveTask.mutate(t.id);
+      else setArchivingTaskId(t.id);
     },
     onClose: (t) => setClosingTaskId(t.id),
   };
@@ -348,6 +369,7 @@ export function Shell() {
             doneTaskIds={doneTaskIds}
             onSelect={openAgent}
             onSettings={() => setDialog("settings")}
+            onRestore={(t) => restoreTask.mutate(t.id)}
             {...taskActions}
           />
         )}
@@ -408,6 +430,16 @@ export function Shell() {
             // 残りの先頭を見ていることにする。後で同じ名前で作ったものへ、勝手に移らない
             const next = workspaces.find((w) => w.name !== name);
             if (next) leaveWorkspace(name, next.name);
+          }}
+        />
+        <ArchiveTaskDialog
+          task={archivingTask}
+          onOpenChange={(open) => {
+            if (!open) setArchivingTaskId(null);
+          }}
+          onArchive={(t) => {
+            setArchivingTaskId(null);
+            archiveTask.mutate(t.id);
           }}
         />
         <CloseTaskDialog

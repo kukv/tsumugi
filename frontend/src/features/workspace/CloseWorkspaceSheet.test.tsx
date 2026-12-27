@@ -22,6 +22,7 @@ const emptyWs: WorkspaceView = {
   specReview: true,
   sandbox: true,
   tasks: [],
+  archivedTasks: [],
 };
 // home-lab にはタスクが 3 つある
 const homeLab = sampleTree[0];
@@ -74,7 +75,7 @@ test("止まるタスクがあれば閉じられず、閉じられるものだ�
     true,
   );
 
-  await user.click(await within(sheet()).findByRole("button", { name: "終了できる 2 件だけ終了" }));
+  await user.click(await within(sheet()).findByRole("button", { name: "削除できる 2 件だけ削除" }));
 
   await waitFor(() => expect(closeTask).toHaveBeenCalledTimes(2));
   expect(closeTask).toHaveBeenCalledWith(homeLab.tasks[1].id);
@@ -102,7 +103,7 @@ test("途中で失敗すると理由を出し、押し直せる", async () => {
   const user = userEvent.setup();
   const closeTask = vi
     .fn<(taskId: string) => Promise<void>>()
-    .mockRejectedValueOnce(new ApiError("conflict", "途中で停止しました。もう一度終了してください"))
+    .mockRejectedValueOnce(new ApiError("conflict", "途中で停止しました。もう一度削除してください"))
     .mockResolvedValue(undefined);
   const closeWorkspace = vi.fn(async () => ({ dirKept: false, dir: "" }));
   const { onClosed, sheet } = renderSheet({ ...homeLab, tasks: [sampleTask] }, fakeApi({ closeTask, closeWorkspace }));
@@ -111,7 +112,7 @@ test("途中で失敗すると理由を出し、押し直せる", async () => {
   await waitFor(() => expect((closeButton as HTMLButtonElement).disabled).toBe(false));
   await user.click(closeButton);
 
-  expect(await within(sheet()).findByText("途中で停止しました。もう一度終了してください")).toBeTruthy();
+  expect(await within(sheet()).findByText("途中で停止しました。もう一度削除してください")).toBeTruthy();
   expect(closeWorkspace).not.toHaveBeenCalled();
   expect(onClosed).not.toHaveBeenCalled();
 
@@ -145,7 +146,7 @@ test("閉じている途中は、Escape でも「キャンセル」でも「そ�
   });
   const { onOpenChange, onOpenTask, sheet } = renderSheet(homeLab, api);
 
-  await user.click(await within(sheet()).findByRole("button", { name: "終了できる 2 件だけ終了" }));
+  await user.click(await within(sheet()).findByRole("button", { name: "削除できる 2 件だけ削除" }));
   await waitFor(() => expect(closeTask).toHaveBeenCalled());
 
   await user.keyboard("{Escape}");
@@ -165,4 +166,38 @@ test("タスクは表示名で出す", async () => {
 
   expect(await within(sheet()).findByRole("button", { name: "そのタスクを開く（コールバックを揃える）" })).toBeTruthy();
   expect(within(sheet()).getByText("コールバックを揃える")).toBeTruthy();
+});
+
+test("破棄にチェックを入れると、変更の残るタスクは破棄し、アーカイブ済みも含めて全部消してから閉じる", async () => {
+  const user = userEvent.setup();
+  const closeTask = vi.fn(async () => {});
+  const discardTask = vi.fn(async () => {});
+  const closeWorkspace = vi.fn(async () => ({ dirKept: false, dir: "" }));
+  const api = fakeApi({
+    checkClose: async (taskId) => (taskId === sampleTask.id ? sampleBlockers : []),
+    closeTask,
+    discardTask,
+    closeWorkspace,
+  });
+  const { onClosed, sheet } = renderSheet({ ...homeLab, tasks: [sampleTeamTask], archivedTasks: [sampleTask] }, api);
+
+  const discard = await within(sheet()).findByRole("checkbox", { name: "未コミット・未 push の変更も破棄" });
+  const remove = within(sheet()).getByRole("button", { name: "ワークスペースを削除" });
+  expect(remove).toHaveProperty("disabled", true);
+  // アーカイブ済みは会話を開けない
+  expect(within(sheet()).queryByRole("button", { name: /そのタスクを開く/ })).toBeNull();
+
+  await user.click(discard);
+  await waitFor(() => expect(remove).toHaveProperty("disabled", false));
+  await user.click(remove);
+
+  await waitFor(() => expect(onClosed).toHaveBeenCalledWith("home-lab"));
+  expect(discardTask.mock.calls).toEqual([[sampleTask.id]]);
+  expect(closeTask.mock.calls).toEqual([[sampleTeamTask.id]]);
+});
+
+test("変更の残るタスクが無ければ、破棄のチェックを出さない", async () => {
+  const { sheet } = renderSheet(homeLab);
+  expect((await within(sheet()).findAllByText("削除できます")).length).toBe(3);
+  expect(within(sheet()).queryByRole("checkbox", { name: /破棄/ })).toBeNull();
 });

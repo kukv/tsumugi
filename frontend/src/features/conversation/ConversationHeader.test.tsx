@@ -15,7 +15,7 @@ import { ConversationHeader } from "./ConversationHeader";
 afterEach(() => act(clearNotice));
 
 // 会話の入力欄は無いことにする(フォーカスの行き先は Shell のテストで確かめる)
-const actions = { composerRef: { current: null }, onRename: () => {}, onClose: () => {} };
+const actions = { composerRef: { current: null }, onRename: () => {}, onArchive: () => {}, onClose: () => {} };
 
 test("タスクの表示名と会話の相手を出し、名前に触れると作ったときのタスク名が分かる", () => {
   const header = (task: TaskView, agent: AgentView) =>
@@ -200,6 +200,7 @@ test("名前を変えたら、ツリーを取り直した名前が出る", async
       specReview: true,
       sandbox: true,
       tasks: [{ ...sampleTask, title }],
+      archivedTasks: [],
     },
   ];
   const renameTask = async (_: string, next: string) => void (title = next);

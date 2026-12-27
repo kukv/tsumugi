@@ -37,7 +37,7 @@ export const 操作: StoryObj<typeof Popover> = {
       </PopoverItem>
       <PopoverSeparator />
       <PopoverItem icon={Archive} onSelect={() => {}}>
-        タスクを終了
+        タスクを削除
       </PopoverItem>
     </Demo>
   ),

@@ -99,6 +99,7 @@ export type TaskInit = {
   readonly agents?: readonly agent.Agent[];
   readonly checkouts?: readonly Checkout[];
   readonly choice?: model.Choice;
+  readonly archived?: boolean;
 };
 
 const noLead: Maybe<agent.Agent> = { ok: false };
@@ -122,6 +123,8 @@ export class Task {
   readonly checkouts: readonly Checkout[];
   // 選んだモデルとエフォート。リードとエージェントの全員に効く。
   readonly choice: model.Choice;
+  // アーカイブしたか。worktree も記録も残したまま、一覧から外してエージェントを動かさない。
+  readonly archived: boolean;
 
   constructor(init: TaskInit) {
     this.id = init.id;
@@ -135,6 +138,7 @@ export class Task {
     this.agents = init.agents ?? [];
     this.checkouts = init.checkouts ?? [];
     this.choice = init.choice ?? model.defaultChoice;
+    this.archived = init.archived ?? false;
   }
 
   // changes のフィールドを差し替えたコピーを返す。元の Task は変えない。
@@ -151,6 +155,7 @@ export class Task {
       agents: this.agents,
       checkouts: this.checkouts,
       choice: this.choice,
+      archived: this.archived,
       ...changes,
     });
   }
@@ -163,6 +168,21 @@ export class Task {
   // モデルとエフォートを choice にしたコピーを返す。
   choose(choice: model.Choice): Task {
     return this.with({ choice });
+  }
+
+  // アーカイブしたコピーを返す。
+  archive(): Task {
+    return this.with({ archived: true });
+  }
+
+  // アーカイブから戻したコピーを返す。
+  restore(): Task {
+    return this.with({ archived: false });
+  }
+
+  // アーカイブしていれば ConflictError を投げる。エージェントを動かすか増やす前に呼ぶ。
+  requireActive(): void {
+    if (this.archived) throw new ConflictError("アーカイブ済みのタスクです");
   }
 
   // 画面に出す名前を返す。表示名を付けていなければタスク名。

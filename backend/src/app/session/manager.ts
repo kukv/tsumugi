@@ -29,8 +29,8 @@ import type {
 // stopTimeoutMs はプロセスを止めるときに、自分から終わるのを待つ上限。過ぎたら kill する。
 const stopTimeoutMs = 5000;
 
-// errRetired は閉じている途中のタスクのエージェントに、送ろうとしたことを表す。
-const errRetired = "終了したタスクです";
+// errRetired は閉じている途中かアーカイブしたタスクのエージェントに、送ろうとしたことを表す。
+const errRetired = "削除中かアーカイブ済みのタスクです";
 
 // errClosing は stopAll のあと(アプリを終える途中)に、起動しようとしたことを表す。
 const errClosing = "アプリを終了しています";
@@ -177,6 +177,7 @@ export class Manager {
     const e = this.entry(id);
     return e.op.run(async () => {
       if (await e.isRetired()) throw new ConflictError(errRetired);
+      (await this.find(id, signal)).t.requireActive();
       const p = await this.startAndFlush(id, e, signal);
       const ev = new timeline.Event({
         kind: timeline.kindMessage,
@@ -198,8 +199,8 @@ export class Manager {
     const e = this.entry(id);
     return e.op.run(async () => {
       if (await e.isRetired()) throw new ConflictError(errRetired);
-      // タスクにいないエージェントの記録を作らないよう、宛先を確かめる
-      await this.find(id, signal);
+      // タスクにいないエージェントと、アーカイブしたタスクの記録を作らないよう、宛先を確かめる
+      (await this.find(id, signal)).t.requireActive();
       await this.record(id, e, ev, signal);
       await this.deps.outbox.push(id, ev, signal);
       try {
@@ -217,8 +218,8 @@ export class Manager {
     const e = this.entry(id);
     return e.op.run(async () => {
       if (await e.isRetired()) throw new ConflictError(errRetired);
-      // タスクにいないエージェントの記録を作らないよう、宛先を確かめる
-      await this.find(id, signal);
+      // タスクにいないエージェントと、アーカイブしたタスクの記録を作らないよう、宛先を確かめる
+      (await this.find(id, signal)).t.requireActive();
       await this.record(id, e, ev, signal);
       await this.deps.outbox.push(id, ev, signal);
     });
