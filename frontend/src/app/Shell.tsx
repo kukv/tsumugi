@@ -14,6 +14,7 @@ import { CloseWorkspaceSheet } from "../features/workspace/CloseWorkspaceSheet";
 import { leadOf, resolveSeen } from "../features/workspace/lastSeen";
 import { NewWorkspaceDialog } from "../features/workspace/NewWorkspaceDialog";
 import { Sidebar } from "../features/workspace/Sidebar";
+import { useDoneTasks } from "../features/workspace/useDoneTasks";
 import { useLastSeen } from "../features/workspace/useLastSeen";
 import { useTree } from "../features/workspace/useTree";
 import { WaitingMenu } from "../features/workspace/WaitingMenu";
@@ -33,6 +34,7 @@ import { useApp } from "./AppProviders";
 import { showNotice } from "./notice";
 import { isModShortcut, keyLabel } from "./platform";
 import { useAgentEvents } from "./useAgentEvents";
+import { useWindowFocused } from "./useWindowFocused";
 import { WarningBanner } from "./WarningBanner";
 import { useWindowFrame } from "./windowFrame";
 
@@ -88,6 +90,10 @@ export function Shell() {
 
   const workspaces = useMemo(() => tree.data ?? [], [tree.data]);
   const { workspace, task, agent } = useMemo(() => resolveSeen(workspaces, seen), [workspaces, seen]);
+  const windowFocused = useWindowFocused();
+  // 完了を消すのは、窓が前面で、タスクを押すと開く会話(リード)を出しているとき
+  const viewingTaskId = windowFocused && task && agent && agent.id === leadOf(task)?.id ? task.id : null;
+  const doneTaskIds = useDoneTasks(tree.data, viewingTaskId);
   const workspaceName = workspace?.name ?? null;
   const tasks = workspaces.flatMap((w) => w.tasks);
   const closingTask = tasks.find((t) => t.id === closingTaskId) ?? null;
@@ -336,6 +342,7 @@ export function Shell() {
             switcher={switcher}
             selectedTaskId={task?.id ?? null}
             selectedAgentId={agent?.id ?? null}
+            doneTaskIds={doneTaskIds}
             onSelect={openAgent}
             onSettings={() => setDialog("settings")}
             {...taskActions}

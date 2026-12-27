@@ -1,12 +1,13 @@
 import type { AgentView } from "../../api/client";
 
-// エージェントの状態(AgentView.status)の表示の文言。知らない値はそのまま出す
+// エージェントの状態(AgentView.status)と、タスクの状態(完了は done)の表示の文言。知らない値はそのまま出す
 const labels: Record<string, string> = {
   idle: "待機中",
   starting: "作業中",
   working: "作業中",
   waiting: "対応待ち",
   stopped: "停止中",
+  done: "完了",
 };
 
 export function statusLabel(status: string): string {

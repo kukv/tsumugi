@@ -24,6 +24,7 @@ const colors = [
   ["ws-5", "WS 5", "bg-ws-5"],
   ["working", "作業中", "bg-working"],
   ["waiting", "対応待ち", "bg-waiting"],
+  ["done", "完了", "bg-done"],
   ["idle", "待機と停止", "bg-idle"],
   ["waiting-soft", "許可確認の地", "bg-waiting-soft"],
   ["agent", "会話の相手", "bg-agent"],
@@ -70,6 +71,7 @@ export const All: StoryObj = {
         <span className="text-ink-sub">あなた ⇄ warden-tf</span>
         <span className="text-working">作業中</span>
         <span className="text-waiting">対応待ち</span>
+        <span className="text-done">完了</span>
         <span className="text-idle">停止中</span>
         <span className="rounded-chip bg-danger-soft px-1.5 text-danger">エラーの文</span>
         <span className="ml-auto rounded-control bg-accent px-2.5 py-1 text-xs font-semibold text-on-accent">送信</span>
