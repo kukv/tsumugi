@@ -20,6 +20,8 @@ export default {
       bundleCEF: false,
       // 初回の起動で自分を展開する形にせず、そのまま動く .app を dmg に入れる
       bundleMode: "expanded",
+      // 配る dmg は .github/scripts/pack-macos.sh が .app から作るので、ここでは作らない
+      createDmg: false,
       // scripts/iconset.sh で assets/appicon.png から作る
       icons: "icon.iconset",
     },
