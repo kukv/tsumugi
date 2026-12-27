@@ -97,7 +97,7 @@ export interface Process {
   // 断られたか、上限の時間のうちに答えが無ければ ConflictError。
   applyChoice(choice: model.Choice): Promise<void>;
   // sendUser は文と、そのまま見せる画像を送る。読めない画像はログに残して除く。
-  // messageID は発言に付ける ID(UUID)。空なら付けない。claude は同じ ID の発言を読み飛ばすことがあるので、送り直すときは付けない。
+  // messageID は発言に付ける ID(UUID)。claude は同じ ID の発言を読み飛ばすことがあるので、送り直すときは空にする(毎回新しい ID が付く)。
   sendUser(text: string, images: readonly attachment.Attachment[], messageID: string): Promise<void>;
   interrupt(): Promise<void>;
   respondPermission(requestID: string, allow: boolean, input: unknown, denyMessage: string): Promise<void>;

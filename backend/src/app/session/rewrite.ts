@@ -188,10 +188,7 @@ export async function resume(
     await m.deps.outbox.replace(id, queue, signal);
     const { t, a } = await m.find(id, signal);
 
-    const post = async (ev: timeline.Event) => {
-      await m.advance(id, e);
-      await e.submit(p, ev, ev.messageID === freshID ? freshID : "");
-    };
+    const post = (ev: timeline.Event) => send(m, id, e, p, ev, freshID);
     for (const notice of noticeOf(m, t, a, r.dropped, queue)) await post(notice);
     // 溜め置きの先頭から last までを送る。last を省けば全部
     const flush = async (last?: timeline.Event) => {
@@ -212,7 +209,31 @@ export async function resume(
   }
 }
 
-// noticeOf は、取り消したことをエージェントに伝える知らせを返す。伝えることが無ければ空。会話には記録しない。
+// send は、知らせ、送り直す発言、溜め置きの文を 1 件送る。freshID は初めて送る発言の ID(無ければ "")。op を持って呼ぶ。
+// 書き直しの知らせなら、それだけに答えた文を画面から外せるよう、送る前に ID を記録する。
+// 記録できなくても送る(答えた文が画面に出るだけ)。
+export async function send(
+  m: Internals,
+  id: agent.ID,
+  e: Entry,
+  p: Process,
+  ev: timeline.Event,
+  freshID = "",
+): Promise<void> {
+  const notice = timeline.isRewriteNotice(ev);
+  if (notice) {
+    const sent = new timeline.Event({ kind: timeline.kindNoticeSent, at: m.deps.now(), messageID: ev.messageID });
+    try {
+      await m.record(id, e, sent);
+    } catch (err) {
+      console.error("書き直しの知らせを送ることを保存できません", { agent: id.toString(), err: errorText(err) });
+    }
+  }
+  await m.advance(id, e);
+  await e.submit(p, ev, notice || ev.messageID === freshID ? ev.messageID : "");
+}
+
+// noticeOf は、取り消したことをエージェントに伝える知らせを返す。伝えることが無ければ空。文は会話に記録しない。
 // queued(溜め置き)にある文はあとで届くので、知らせに入れない。
 export function noticeOf(
   m: Internals,
@@ -246,6 +267,7 @@ export function noticeOf(
       at: m.deps.now(),
       role: timeline.roleUser,
       from: timeline.fromApp,
+      messageID: m.deps.newMessageID(),
       text: parts.join("\n\n"),
     }),
   ];

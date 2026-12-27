@@ -258,7 +258,7 @@ export class Manager {
   }
 
   // startAndFlush は動いていなければ起動し、溜まっている分を先頭から流して 1 件ごとに溜め置きから外す。op を持って呼ぶ
-  // (op.run は呼ばず、中で advance と submit を通して mu を取る)。
+  // (op.run は呼ばず、中で rewrite.ts の send を通して mu を取る)。
   // 起動したときに書き直しがまだ済んでいなければ、溜め置きより先に、取り消しの知らせと残っている発言を送る(rewrite.ts)。
   // 送れなかったら、残りを溜めたまま投げる。セッションの記録が消えていたと分かっていれば、先に始め直す用意をする。
   private async startAndFlush(id: agent.ID, e: Entry, signal?: AbortSignal): Promise<Process> {
@@ -268,8 +268,7 @@ export class Manager {
     if (resumption.ok) await rewriteImpl.resume(this.internals, id, e, p, resumption.value, "", signal);
     const queued = await this.deps.outbox.list(id, signal);
     for (const ev of queued) {
-      await this.advance(id, e);
-      await e.submit(p, ev);
+      await rewriteImpl.send(this.internals, id, e, p, ev);
       await this.deps.outbox.drop(id, 1, signal);
     }
     return p;

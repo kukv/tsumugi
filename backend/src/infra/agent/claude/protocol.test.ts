@@ -6,7 +6,7 @@ import * as command from "../../../domain/command/command";
 import { quote } from "../../../domain/errors";
 import * as model from "../../../domain/model/model";
 import * as timeline from "../../../domain/timeline/timeline";
-import { commandsOf, eventsOf, permissionExpired, permissionRequest, modelsOf } from "./protocol";
+import { commandsOf, eventsOf, ReplyTracker, permissionExpired, permissionRequest, modelsOf } from "./protocol";
 
 const testdata = path.join(import.meta.dir, "testdata");
 
@@ -326,4 +326,48 @@ describe("modelsOf", () => {
       new model.Model({ id: model.newID("haiku"), name: "haiku", efforts: [] }),
     ]);
   });
+});
+
+// 応答に、そのターンが読んだと claude が示した発言の ID を付ける
+describe("TestReplyTracker", () => {
+  const text = (over: Record<string, unknown> = {}) => ({
+    type: "assistant",
+    message: { content: [{ type: "text", text: "はい" }] },
+    parent_tool_use_id: null,
+    ...over,
+  });
+  const thinking = { type: "assistant", message: { content: [{ type: "thinking", thinking: "" }] } };
+  const user = { type: "user", message: { content: [] }, parent_tool_use_id: null };
+  const init = { type: "system", subtype: "init", session_id: "s1" };
+  const result = { type: "result", subtype: "success", result: "", session_id: "s1" };
+  const stamp = { user_message_uuid: "b", user_message_uuids: ["a", "b"] };
+  const tests: { name: string; msgs: unknown[]; want: string[][] }[] = [
+    {
+      name: "印のある応答と、続く応答",
+      msgs: [init, text(stamp), text()],
+      want: [
+        ["a", "b"],
+        ["a", "b"],
+      ],
+    },
+    { name: "印が、記録にならない thinking だけに付く", msgs: [{ ...thinking, ...stamp }, text()], want: [["a", "b"]] },
+    { name: "一覧の無い版", msgs: [text({ user_message_uuid: "a" })], want: [["a"]] },
+    { name: "印が無い", msgs: [init, text()], want: [[]] },
+    {
+      name: "道具の結果のあとは、ほかの発言も読んだかもしれない",
+      msgs: [text(stamp), user, text()],
+      want: [["a", "b"], []],
+    },
+    { name: "次のターンに持ち越さない", msgs: [text(stamp), result, text()], want: [["a", "b"], []] },
+    { name: "サブエージェントの応答", msgs: [text(stamp), text({ parent_tool_use_id: "t" })], want: [["a", "b"], []] },
+    { name: "API のエラー", msgs: [text({ ...stamp, error: "rate_limit" })], want: [[]] },
+    { name: "壊れた印", msgs: [text({ user_message_uuids: ["a", 1] })], want: [[]] },
+  ];
+  for (const tt of tests) {
+    test(tt.name, () => {
+      const r = new ReplyTracker();
+      const evs = tt.msgs.flatMap((m) => r.eventsOf(m as SDKMessage));
+      expect(evs.filter((ev) => timeline.isMessage(ev.kind)).map((ev) => ev.replyTo)).toEqual(tt.want);
+    });
+  }
 });

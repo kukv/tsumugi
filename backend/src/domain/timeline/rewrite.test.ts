@@ -233,6 +233,48 @@ describe("TestReceived", () => {
   });
 });
 
+// 書き直しの知らせは画面に出ないので、それだけに答えた文も出さない
+describe("TestNoticeReply", () => {
+  const N = (id: string) => ev({ kind: timeline.kindNoticeSent, messageID: id });
+  const reply = (text: string, ...replyTo: string[]) =>
+    ev({ kind: timeline.kindMessage, role: timeline.roleAssistant, text, messageID: text, replyTo });
+  const base = [U("U1"), S("S1"), A("A1"), E, U("U2"), T("T1"), W("U2", "A1"), U("U3"), N("n1")];
+  const tests: { name: string; evs: timeline.Event[]; want: string[] }[] = [
+    { name: "知らせだけに答えた文", evs: [reply("了解", "n1"), E, S("S1"), reply("答え", "U3"), E], want: ["答え"] },
+    { name: "まだターンの途中", evs: [reply("了解", "n1")], want: [] },
+    { name: "知らせと発言の両方に答えた文", evs: [reply("答え", "n1", "U3"), E], want: ["答え"] },
+    { name: "どれに答えたか分からない文", evs: [reply("答え"), E], want: ["答え"] },
+    {
+      name: "知らせのターンの道具、許可確認、エラー",
+      evs: [
+        reply("見ます", "n1"),
+        T("T2"),
+        ev({ kind: timeline.kindPermission, requestID: "r1", toolName: "Bash", input: {} }),
+        R("T2"),
+        reply("見ました"),
+        ev({ kind: timeline.kindTurnEnd, isError: true, text: "失敗" }),
+      ],
+      want: ["work", "permission", "見ました", "失敗"],
+    },
+  ];
+  for (const tt of tests) {
+    test(tt.name, () => {
+      for (const build of [timeline.build, timeline.buildLead]) {
+        const items = build([...base, ...tt.evs], () => false);
+        expect(items.slice(3).map((it) => it.text || it.kind)).toEqual(tt.want);
+      }
+    });
+  }
+  test("判定と要約は、知らせの記録があっても変わらない", () => {
+    const evs = [...base, reply("了解", "n1"), E, S("S1"), reply("答え", "U3"), E, U("U4"), W("U4", "答え")];
+    const without = evs.filter((it) => it.kind !== timeline.kindNoticeSent);
+    expect(mustResume(evs)).toEqual(mustResume(without));
+    expect(pointsOf(evs, "S1")).toEqual(pointsOf(without, "S1"));
+    expect(timeline.recap(evs, "web")).toBe(timeline.recap(without, "web"));
+    expect(timeline.recap(evs, "web")).toContain("了解");
+  });
+});
+
 describe("TestRewriteInViews", () => {
   const evs = [U("U1"), S("S1"), A("A1"), E, U("U2"), A("A2"), W("U2", "A1"), U("U3")];
   test("画面の項目と要約から、消えた分を除く", () => {

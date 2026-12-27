@@ -53,6 +53,14 @@ describe("TestTimelineRoundTrip", () => {
       new timeline.Event({ kind: timeline.kindError, at, text: "boom" }),
       new timeline.Event({ kind: timeline.kindMessage, at, role: timeline.roleUser, text: "直して", messageID: "u1" }),
       new timeline.Event({ kind: timeline.kindRewrite, at, messageID: "u1", resumeAt: "a1" }),
+      new timeline.Event({ kind: timeline.kindNoticeSent, at, messageID: "n1" }),
+      new timeline.Event({
+        kind: timeline.kindMessage,
+        at,
+        role: timeline.roleAssistant,
+        text: "はい",
+        replyTo: ["n1"],
+      }),
     ];
     const s = open(dir);
     for (const ev of want) {

@@ -71,6 +71,11 @@ export function needsNotice(dropped: readonly event.Event[]): boolean {
   return dropped.some((ev) => event.isToolUse(ev.kind) || isReceived(ev));
 }
 
+// isRewriteNotice は、エージェントに送る文が書き直しの知らせかを返す。アプリからの文のうち、ID があるのは書き直しの知らせだけ。
+export function isRewriteNotice(ev: event.Event): boolean {
+  return event.isMessage(ev.kind) && ev.from === event.fromApp && ev.messageID !== "";
+}
+
 // submitsSpec は、記録の中でエージェントが spec の承認を求めたかを返す。
 export function submitsSpec(events: readonly event.Event[]): boolean {
   return events.some((ev) => event.isToolUse(ev.kind) && ev.toolName === toolWsSpec);

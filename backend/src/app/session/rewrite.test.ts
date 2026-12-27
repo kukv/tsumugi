@@ -367,6 +367,37 @@ describe("TestRewriteNotice", () => {
     expect(await texts(e)).toEqual(["一", "A1", "二の直し"]);
   });
 
+  test("知らせだけに答えた文は会話に出さず、記録には残す。始め直しても同じ", async () => {
+    const e = newEnv("");
+    await turn(e, "一", "A1");
+    await turn(e, "二", "A2", use("T1"));
+    await rewrite(e, "m2", "二の直し");
+    const reply = async (text: string, ...replyTo: string[]) =>
+      emit(e, session("s1"), new timeline.Event({ ...answer(text), replyTo }), turnEnd());
+    const [notice = "", fresh = ""] = e.cli.last().sentMessageIDs();
+    expect(notice).not.toBe("");
+    await reply("了解", notice);
+    expect(await texts(e)).toEqual(["一", "A1", "二の直し"]);
+    await reply("答え", fresh);
+    expect(await texts(e)).toEqual(["一", "A1", "二の直し", "答え"]);
+    expect((await events(e)).map((ev) => ev.text)).toContain("了解");
+    expect(await texts(await restarted(e))).toEqual(["一", "A1", "二の直し", "答え"]);
+  });
+
+  test("戻り先が使えずに始め直したときも、知らせだけに答えた文は出さない", async () => {
+    const e = newEnv("");
+    await turn(e, "一", "A1");
+    await turn(e, "二", "A2", use("T1"));
+    await rewrite(e, "m2", "二の直し");
+    lose(e);
+    await waitStarts(e, 3);
+    await waitFor(e, "resent", () => e.cli.last().sent().length === 3);
+    const notice = e.cli.last().sentMessageIDs()[1] ?? "";
+    expect(notice).not.toBe("");
+    await emit(e, session("s2"), new timeline.Event({ ...answer("了解"), replyTo: [notice] }));
+    expect(await texts(e)).not.toContain("了解");
+  });
+
   test("続けて書き直しても、前の書き直しで消えた分を知らせる", async () => {
     const e = newEnv("");
     await turn(e, "一", "A1");

@@ -72,6 +72,31 @@ export function eventsOf(msg: SDKMessage): timeline.Event[] {
   return [];
 }
 
+// ReplyTracker は eventsOf に、応答がどの発言まで読んだものかを足す。1 つのプロセスのメッセージを順に渡す。
+// claude は、ターンの最初の応答(記録にならない thinking のこともある)に、そのターンが読んだ発言の uuid を付ける。
+// 同じターンでも道具の結果のあとは、溜まっていた発言を読み足していることがあり、それは応答からは分からないので、付けない。
+export class ReplyTracker {
+  private readTo: readonly string[] = [];
+
+  eventsOf(msg: SDKMessage): timeline.Event[] {
+    const evs = eventsOf(msg);
+    const m = asObject(msg);
+    // サブエージェントのメッセージは、本筋のターンと関わらない
+    if (m === undefined || str(m["parent_tool_use_id"]) !== "") return evs;
+    if (m["type"] !== "assistant") {
+      if (m["type"] === "user" || m["type"] === "result" || m["subtype"] === "init") this.readTo = [];
+      return evs;
+    }
+    const all = arr(m["user_message_uuids"]);
+    const one = str(m["user_message_uuid"]);
+    if (all.length > 0) this.readTo = all.every((id) => str(id) !== "") ? all.map(str) : [];
+    else if (one !== "") this.readTo = [one];
+    // API のエラーは応答の形で届くが、答えではない
+    if (str(m["error"]) !== "" || this.readTo.length === 0) return evs;
+    return evs.map((ev) => (timeline.isMessage(ev.kind) ? new timeline.Event({ ...ev, replyTo: this.readTo }) : ev));
+  }
+}
+
 // pointID は記録に残す uuid(再開の戻り先になる)。サブエージェントのメッセージは会話の本筋に無く、戻り先にできないので空。
 function pointID(m: Obj): string {
   return str(m["parent_tool_use_id"]) === "" ? str(m["uuid"]) : "";

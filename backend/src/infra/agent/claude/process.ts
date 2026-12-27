@@ -11,7 +11,7 @@ import {
 } from "@anthropic-ai/claude-agent-sdk";
 // 起動した claude を Agent SDK の query() で動かす。
 // 利用者の文は入力の流れ(AsyncIterable)で渡し続け、SDK のメッセージを時系列の記録に写して流す。
-import type { UUID } from "node:crypto";
+import { randomUUID, type UUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { PassThrough, type Readable } from "node:stream";
 import type { Process } from "../../../app/session/cli";
@@ -25,7 +25,15 @@ import { trimSpace } from "../../../domain/strings";
 import * as timeline from "../../../domain/timeline/timeline";
 import type * as usage from "../../../domain/usage/usage";
 import { message } from "../../proc/proc";
-import { commandsOf, contextOf, eventsOf, modelsOf, permissionExpired, permissionRequest, planOf } from "./protocol";
+import {
+  commandsOf,
+  contextOf,
+  modelsOf,
+  permissionExpired,
+  permissionRequest,
+  planOf,
+  ReplyTracker,
+} from "./protocol";
 import type { FlagSandbox } from "./sandbox";
 
 // 使用率の問い合わせに CLI が答えるのを待つ上限の既定。答えなければ取れなかったことにする
@@ -306,6 +314,7 @@ export class ClaudeProcess implements Process {
 
   // sendUser は画像を文の前に並べて送る。画像が無ければ文だけの形で送る。
   // 読めない画像(消されたなど)は除く。文に置き場所を書いてあるので、エージェントには無いことが分かる。
+  // ID が空でも新しい ID を付ける。付けないと、ほかの発言とまとめて 1 つのターンで読まれたときに、そのことが応答から分からない。
   async sendUser(text: string, images: readonly attachment.Attachment[], messageID: string): Promise<void> {
     const blocks: ImageBlock[] = [];
     for (const f of images) {
@@ -318,7 +327,7 @@ export class ClaudeProcess implements Process {
     if (this.#input.closed) throw new Error("claude に送れません: プロセスは終わっています");
     const content = blocks.length === 0 ? text : [...blocks, { type: "text" as const, text }];
     const m: SDKUserMessage = { type: "user", message: { role: "user", content }, parent_tool_use_id: null };
-    this.#input.push(messageID === "" ? m : { ...m, uuid: messageID as UUID });
+    this.#input.push({ ...m, uuid: messageID === "" ? randomUUID() : (messageID as UUID) });
   }
 
   // interrupt は中断を送る。返事は待たない。届かなかったときはログに残す。
@@ -449,9 +458,10 @@ export class ClaudeProcess implements Process {
   // pump は SDK のメッセージを記録にして流し、終わったら 0 でない終了コード(自分で止めたときを除く)を error にして閉じる。
   async #pump(): Promise<void> {
     let failure: { readonly e: unknown } | undefined;
+    const replies = new ReplyTracker();
     try {
       for await (const m of this.#query) {
-        for (const ev of eventsOf(m)) this.#events.push(ev);
+        for (const ev of replies.eventsOf(m)) this.#events.push(ev);
       }
     } catch (e) {
       failure = { e };

@@ -189,16 +189,20 @@ describe("TestFixtureHookDeny", () => {
 // --- プロセス(偽のプロセスで確かめられるもの) ---
 
 describe("TestSendUserMessageID", () => {
-  test("ID があるときだけ uuid を付ける", async () => {
+  test("渡した ID を uuid に付け、無ければ毎回新しい ID を付ける", async () => {
     const end = [{ type: "result", subtype: "success", result: "", session_id: "s1" }];
-    const { p, f } = await startFake({ turns: [end, end] });
+    const { p, f } = await startFake({ turns: [end, end, end] });
     const id = "11111111-1111-4111-8111-111111111111";
     await p.sendUser("a", [], id);
     await p.sendUser("b", [], "");
+    await p.sendUser("c", [], "");
     const first = await f.last().waitLine((l) => l["type"] === "user" && JSON.stringify(l).includes('"a"'));
     const second = await f.last().waitLine((l) => l["type"] === "user" && JSON.stringify(l).includes('"b"'));
     expect(first["uuid"]).toBe(id);
-    expect(Object.hasOwn(second, "uuid")).toBe(false);
+    const third = await f.last().waitLine((l) => l["type"] === "user" && JSON.stringify(l).includes('"c"'));
+    expect(second["uuid"]).toMatch(/^[0-9a-f-]{36}$/);
+    expect(third["uuid"]).toMatch(/^[0-9a-f-]{36}$/);
+    expect(new Set([id, second["uuid"], third["uuid"]]).size).toBe(3);
     await p.stop(5000);
   });
 });

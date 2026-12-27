@@ -269,6 +269,7 @@ function assemble(
 ): readonly Item[] {
   const items: Draft[] = [];
   let work: Draft[] = []; // いま伸ばせる work。無ければ空、あれば 1 つ
+  const notices = new Set<string>(); // 送った書き直しの知らせの ID
   const sent = new Map<string, Draft>(); // ws_msg の toolUseID → その message
 
   const push = (init: ItemInit): Draft => {
@@ -286,7 +287,11 @@ function assemble(
 
   events.forEach((ev, i) => {
     const relayed = lead && event.isMessage(ev.kind) && event.isUser(ev.role);
-    if (event.isToolUse(ev.kind) && lead) {
+    if (event.isNoticeSent(ev.kind)) {
+      notices.add(ev.messageID);
+    } else if (ev.replyTo.length > 0 && ev.replyTo.every((id) => notices.has(id))) {
+      // 書き直しの知らせだけに答えた文。知らせは画面に出ないので、何への返事か分からない
+    } else if (event.isToolUse(ev.kind) && lead) {
       const { peer, text } = relayInput(ev);
       appendTool(ev.at, new Tool({ id: ev.toolUseID, name: ev.toolName, input: ev.input, peer, text }));
     } else if (relayed && ev.from === "" && ev.to !== "") {

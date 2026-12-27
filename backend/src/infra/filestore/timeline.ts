@@ -42,6 +42,7 @@ export type EventRow = {
   answers: Map<string, string>;
   messageId: string;
   resumeAt: string;
+  replyTo: string[];
   attachments: AttachmentRow[];
 };
 
@@ -64,6 +65,7 @@ export function newEventRow(ev: timeline.Event): EventRow {
     answers: new Map(ev.answers),
     messageId: ev.messageID,
     resumeAt: ev.resumeAt,
+    replyTo: [...ev.replyTo],
     attachments: ev.attachments.map((f) => ({
       id: f.id.toString(),
       name: f.name.toString(),
@@ -100,6 +102,7 @@ export function encodeEventRow(r: EventRow): Record<string, unknown> {
   }
   put("messageId", r.messageId);
   put("resumeAt", r.resumeAt);
+  if (r.replyTo.length > 0) out["replyTo"] = r.replyTo;
   if (r.attachments.length > 0) out["attachments"] = r.attachments;
   return out;
 }
@@ -147,6 +150,7 @@ export function decodeEventRow(v: unknown): EventRow {
     answers,
     messageId: decode.str(o, "messageId", w),
     resumeAt: decode.str(o, "resumeAt", w),
+    replyTo: decode.stringList(o, "replyTo", w),
     attachments: decode.list(o, "attachments", w, decodeAttachmentRow),
   };
 }
@@ -172,6 +176,7 @@ export function eventToDomain(r: EventRow): timeline.Event {
     answers: new Map(r.answers),
     messageID: r.messageId,
     resumeAt: r.resumeAt,
+    replyTo: r.replyTo,
     attachments: r.attachments.map(
       (f) =>
         new attachment.Attachment({
