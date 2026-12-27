@@ -164,19 +164,22 @@ export function isRunning(s: Status): boolean {
 }
 
 // エージェントの役割。
-export type Role = "agent" | "orchestrator";
+export type Role = "agent" | "lead";
 
 export const roleAgent: Role = "agent";
-export const roleOrchestrator: Role = "orchestrator";
+export const roleLead: Role = "lead";
 
 // 保存された役割を検証して戻す。空は roleAgent（役割を持たない前段の state.json のため）。
+// 前の名前 orchestrator は roleLead にする(前の版の保存データのため)。
 export function parseRole(raw: string): Role {
   switch (raw) {
     case "":
       return roleAgent;
     case roleAgent:
-    case roleOrchestrator:
+    case roleLead:
       return raw;
+    case "orchestrator":
+      return roleLead;
   }
   throw new ValidationError(`エージェントの役割 ${quote(raw)} が正しくありません`);
 }
@@ -184,8 +187,8 @@ export function parseRole(raw: string): Role {
 export function isAgent(r: Role): boolean {
   return r === roleAgent;
 }
-export function isOrchestrator(r: Role): boolean {
-  return r === roleOrchestrator;
+export function isLead(r: Role): boolean {
+  return r === roleLead;
 }
 
 // シニアの spec の承認の状態。リードは approved で作る。
@@ -286,26 +289,26 @@ export function newAgent(
   return new Agent({ id, role: roleAgent, name, repo: r, repoDir, worktree, branch: br, base, approval });
 }
 
-// リードの名前。timeline.fromOrchestrator と同じ文字列。
+// リードの名前。timeline.fromLead と同じ文字列。
 export function leadName(): Name {
-  return createName(timeline.fromOrchestrator);
+  return createName(timeline.fromLead);
 }
 
 // リードの前の名前。
-export function legacyOrchestratorName(): Name {
-  return createName(timeline.fromLegacyOrchestrator);
+export function legacyLeadName(): Name {
+  return createName(timeline.fromLegacyLead);
 }
 
 // n がリードを指す名前(今の名前か前の名前)かを返す。
 export function isLeadName(n: Name): boolean {
-  return n.equals(leadName()) || n.equals(legacyOrchestratorName());
+  return n.equals(leadName()) || n.equals(legacyLeadName());
 }
 
 // タスクのディレクトリで動くオーケストレーターを作る。リポとブランチは持たない。
-export function newOrchestrator(id: ID, taskDir: fspath.Abs): Agent {
+export function newLead(id: ID, taskDir: fspath.Abs): Agent {
   return new Agent({
     id,
-    role: roleOrchestrator,
+    role: roleLead,
     name: leadName(),
     repo: repo.zeroPath,
     repoDir: fspath.zeroAbs,

@@ -12,8 +12,8 @@ import {
   mustTaskName,
   newAgent,
   newWorkspace,
-  orch,
-  orchestratedTask,
+  leadOf,
+  leadTask,
   mustName,
   legacySolo,
 } from "./helpers.test";
@@ -61,7 +61,7 @@ describe("TestTaskBlockers", () => {
 
 describe("TestBlockersIncludeIdleCheckouts", () => {
   test("BlockersIncludeIdleCheckouts", () => {
-    let tk = orchestratedTask("github.com/kukv/aurora", "github.com/kukv/warden-tf");
+    let tk = leadTask("github.com/kukv/aurora", "github.com/kukv/warden-tf");
     const p = tk.planSpawn(mustCheckout(tk, "aurora"), mustBranch("feature/x"), false);
     tk = addPlanned(tk, p);
     const idle = mustCheckout(tk, "warden-tf");
@@ -90,27 +90,27 @@ describe("TestBlockersIncludeIdleCheckouts", () => {
 describe("TestWorktreesCheckoutBranch", () => {
   test("WorktreesCheckoutBranch", () => {
     const br = mustBranch("fix-login");
-    const tk = orchestratedTask("github.com/kukv/aurora").giveCheckoutBranch(mustName("aurora"), br);
+    const tk = leadTask("github.com/kukv/aurora").giveCheckoutBranch(mustName("aurora"), br);
     expect(tk.worktrees()[0]?.branch).toEqual(br);
   });
 });
 
 describe("TestParseModeAcceptsBoth", () => {
-  for (const raw of ["solo", "orchestrated"]) {
-    test(quote(raw), () => {
-      expect(task.parseMode(raw)).toBe(raw as task.Mode);
-    });
-  }
+  test("parseMode は solo と lead を受け付け、前の名前 orchestrated を lead にする", () => {
+    expect(task.parseMode("solo")).toBe(task.modeSolo);
+    expect(task.parseMode("lead")).toBe(task.modeLead);
+    expect(task.parseMode("orchestrated")).toBe(task.modeLead);
+  });
   test(quote("team"), () => {
     expect(() => task.parseMode("team")).toThrow(ValidationError);
     expect(() => task.parseMode("team")).toThrow('入力が正しくありません: タスクの進め方 "team" が正しくありません');
   });
 });
 
-describe("TestCreateOrchestrated", () => {
-  test("CreateOrchestrated", () => {
-    let tk = orchestratedTask("github.com/kukv/aurora");
-    expect(tk.isOrchestrated()).toBe(true);
+describe("TestCreateWithLead", () => {
+  test("CreateWithLead", () => {
+    let tk = leadTask("github.com/kukv/aurora");
+    expect(tk.hasLead()).toBe(true);
     expect(tk.isSolo()).toBe(false);
     expect(tk.agents).toHaveLength(0);
     expect(tk.checkouts).toHaveLength(1);
@@ -119,28 +119,28 @@ describe("TestCreateOrchestrated", () => {
     tk = addPlanned(tk, p);
     const m = tk.members();
     expect(m).toHaveLength(2);
-    expect(m[0]?.id).toEqual(orch(tk).id);
+    expect(m[0]?.id).toEqual(leadOf(tk).id);
     expect(m[1]?.id).toEqual(agentAt(tk, 0).id);
   });
 });
 
-describe("TestAgentFindsOrchestrator", () => {
-  test("AgentFindsOrchestrator", () => {
-    const tk = orchestratedTask("github.com/kukv/aurora");
-    const o = orch(tk);
+describe("TestAgentFindsLead", () => {
+  test("AgentFindsLead", () => {
+    const tk = leadTask("github.com/kukv/aurora");
+    const o = leadOf(tk);
     expect(tk.agent(o.id).id).toEqual(o.id);
     const s = agent.newSessionID("sess");
     const got = tk.replaceAgent(o.withSession(s));
-    expect(orch(got).session().ok).toBe(true); // オーケストレーターが置き換わった
-    expect(orch(tk).session().ok).toBe(false); // 元の Task のオーケストレーターは書き換わらない
+    expect(leadOf(got).session().ok).toBe(true); // オーケストレーターが置き換わった
+    expect(leadOf(tk).session().ok).toBe(false); // 元の Task のオーケストレーターは書き換わらない
   });
 });
 
-describe("TestSoloHasNoOrchestrator", () => {
-  test("SoloHasNoOrchestrator", () => {
+describe("TestSoloHasNoLead", () => {
+  test("SoloHasNoLead", () => {
     const tk = legacySolo(task.newID(), newWorkspace(), mustTaskName("x"), newAgent("tsumugi"));
     expect(tk.members()).toHaveLength(1);
-    expect(tk.orchestrator.ok).toBe(false);
+    expect(tk.lead.ok).toBe(false);
     // agent.ID には空の値が無いので、このタスクにいない ID で引く
     const stranger = newAgent("tsumugi");
     expect(() => tk.agent(stranger.id)).toThrow(NotFoundError);
@@ -151,7 +151,7 @@ describe("TestSoloHasNoOrchestrator", () => {
 describe("Review Focus", () => {
   // Blockers の Map のキーは fspath.Abs の toString()。タスクが持つのとは別に作った同じパスで引いても見つかる
   test("別に作った同じパスの Abs で組んだ Map でも、同じ blockers になる", () => {
-    let tk = orchestratedTask("github.com/kukv/aurora", "github.com/kukv/warden-tf");
+    let tk = leadTask("github.com/kukv/aurora", "github.com/kukv/warden-tf");
     tk = addPlanned(tk, tk.planSpawn(mustCheckout(tk, "aurora"), mustBranch("feature/x"), false));
     const own = new Map([
       [agentAt(tk, 0).worktree.toString(), new task.Dirtiness({ unpushed: 2 })],
@@ -176,7 +176,7 @@ describe("Review Focus", () => {
 describe("TestApprove", () => {
   // 承認待ちのシニア aurora と nimbus がいるタスク
   const pendingTask = (): task.Task => {
-    let tk = orchestratedTask("aurora", "nimbus");
+    let tk = leadTask("aurora", "nimbus");
     for (const n of ["aurora", "nimbus"]) {
       const p = tk.planSpawn(mustCheckout(tk, n), mustBranch(`feat/${n}`), false);
       const a = agent.newAgent(
@@ -236,7 +236,7 @@ describe("TestApprove", () => {
     const tk = pendingTask();
     const got = tk.approveAll();
     expect(got.agents.map((a) => a.approval)).toEqual([agent.approvalApproved, agent.approvalApproved]);
-    expect(got.orchestrator).toEqual(tk.orchestrator);
+    expect(got.lead).toEqual(tk.lead);
     expect(tk.agents.map((a) => a.approval)).toEqual([agent.approvalPending, agent.approvalPending]);
   });
 
@@ -245,7 +245,7 @@ describe("TestApprove", () => {
     expect(tk.awaitingAny()).toBe(true);
     expect(tk.approve(mustName("aurora")).awaitingAny()).toBe(true);
     expect(tk.approveAll().awaitingAny()).toBe(false);
-    expect(orchestratedTask("aurora").awaitingAny()).toBe(false);
+    expect(leadTask("aurora").awaitingAny()).toBe(false);
   });
 
   test("approvableIn は、承認を求めないワークスペースの、承認待ちのシニアがいるタスクを返す", () => {

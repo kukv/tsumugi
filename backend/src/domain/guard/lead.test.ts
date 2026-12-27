@@ -24,7 +24,7 @@ const taskDir = "/ws/a/tasks/x";
 const nimbus = taskDir + "/nimbus";
 const aurora2 = taskDir + "/aurora-2";
 function scope(detached: boolean): guard.LeadScope {
-  return { taskDir, own: [{ dir: nimbus, detached }], seniors: [aurora2] };
+  return { taskDir, own: [{ dir: nimbus, detached }], agents: [aurora2] };
 }
 
 // Windows の書き方
@@ -32,7 +32,7 @@ const winTask = "C:\\Users\\me\\t";
 const winNimbus = winTask + "\\nimbus";
 const winAurora2 = winTask + "\\aurora-2";
 function winScope(detached: boolean): guard.LeadScope {
-  return { taskDir: winTask, own: [{ dir: winNimbus, detached }], seniors: [winAurora2] };
+  return { taskDir: winTask, own: [{ dir: winNimbus, detached }], agents: [winAurora2] };
 }
 
 describe("TestLeadEdit", () => {
@@ -76,7 +76,7 @@ describe("TestLeadEdit", () => {
         { dir: nimbus, detached: true },
         { dir: taskDir + "/warden", detached: false },
       ],
-      seniors: [aurora2],
+      agents: [aurora2],
     };
     // Request.detached は見ない
     let d = guard.decideLead(
@@ -105,7 +105,7 @@ describe("TestLeadEdit", () => {
     // リードの worktree が無ければ、どこも編集できない
     d = guard.decideLead(
       request({ tool: "Edit", path: nimbus + "/a.ts", cwd: taskDir }),
-      { taskDir, own: [], seniors: [aurora2] },
+      { taskDir, own: [], agents: [aurora2] },
       identity,
     );
     expect(d).toEqual({ deny: true, reason: outside });
@@ -219,7 +219,7 @@ describe("TestLeadBashCommitDetached", () => {
   });
 });
 
-describe("TestLeadBashSeniorRead", () => {
+describe("TestLeadBashAgentRead", () => {
   const tests = [
     "cat aurora-2/x.ts",
     "ls aurora-2",
@@ -255,7 +255,7 @@ describe("TestLeadBashSeniorRead", () => {
   }
 });
 
-describe("TestLeadBashSeniorWrite", () => {
+describe("TestLeadBashAgentWrite", () => {
   const tests = [
     "sed -i s/a/b/ aurora-2/x.ts",
     "echo x > aurora-2/y",
@@ -334,7 +334,7 @@ describe("TestLeadBashSeniorWrite", () => {
     const s: guard.LeadScope = {
       taskDir: spaced,
       own: [{ dir: spaced + "/nimbus", detached: false }],
-      seniors: [spaced + "/aurora-2"],
+      agents: [spaced + "/aurora-2"],
     };
     let d = guard.decideLead(
       request({ tool: "Bash", command: 'rm "' + spaced + '/aurora-2/x"', cwd: spaced }),

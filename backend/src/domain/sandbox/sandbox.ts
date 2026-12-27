@@ -42,7 +42,7 @@ function project(worktree: fspath.Abs): fspath.Abs[] {
 }
 
 // シニアは cwd が担当の worktree なので、開ける所は足さない。
-export function forSenior(worktree: fspath.Abs, own: GitDirs): Scope {
+export function forAgent(worktree: fspath.Abs, own: GitDirs): Scope {
   return {
     allowWrite: [],
     denyWrite: [...guarded(own.commonDir), ...pointers(own.gitDir), ...project(worktree)],
@@ -64,10 +64,10 @@ function writable(dirs: GitDirs): fspath.Abs[] {
 // 自分の git の置き場は、指し先と設定だけ塞ぐ。自分の worktree は .git と Claude の設定を塞ぐ。
 export function forLead(
   own: readonly { readonly worktree: fspath.Abs; readonly dirs: GitDirs }[],
-  seniors: readonly fspath.Abs[],
+  agents: readonly fspath.Abs[],
 ): Scope {
   return {
     allowWrite: unique(own.flatMap((o) => writable(o.dirs))),
-    denyWrite: unique([...seniors, ...own.flatMap((o) => [...pointers(o.dirs.gitDir), ...project(o.worktree)])]),
+    denyWrite: unique([...agents, ...own.flatMap((o) => [...pointers(o.dirs.gitDir), ...project(o.worktree)])]),
   };
 }

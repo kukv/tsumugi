@@ -33,7 +33,7 @@ export function withBranch(t: Task, b: branch.Name): Task {
 // id がブランチを切れるエージェントなら返す。
 // オーケストレーターと、もうブランチのあるエージェントは ConflictError。知らない ID は NotFoundError。
 export function unbranched(t: Task, id: agent.ID): agent.Agent {
-  if (t.isOrchestrator(id)) {
+  if (t.isLead(id)) {
     throw new ConflictError("オーケストレーターはブランチを切れません");
   }
   const a = t.agent(id);

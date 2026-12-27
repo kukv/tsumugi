@@ -78,7 +78,7 @@ describe("mcpServer", () => {
   test("サーバーの名前は tsumugi で、道具の名前は timeline の toolWs* と並ぶ", async () => {
     const server = mcpServer([
       ...wsTools(agent.roleAgent, agent.newID(), noHandlers, false),
-      ...wsTools(agent.roleOrchestrator, agent.newID(), noHandlers, false).filter((t) => t.name === "ws_spawn"),
+      ...wsTools(agent.roleLead, agent.newID(), noHandlers, false).filter((t) => t.name === "ws_spawn"),
     ]);
     expect(server.type).toBe("sdk");
     expect(server.name).toBe("tsumugi");
@@ -111,7 +111,7 @@ describe("mcpServer", () => {
     const tools = await listTools(
       mcpServer([
         ...wsTools(agent.roleAgent, agent.newID(), noHandlers, false),
-        ...wsTools(agent.roleOrchestrator, agent.newID(), noHandlers, false).filter((t) => t.name === "ws_spawn"),
+        ...wsTools(agent.roleLead, agent.newID(), noHandlers, false).filter((t) => t.name === "ws_spawn"),
       ]),
     );
     const byName = new Map(tools.map((t) => [t.name, t.inputSchema]));

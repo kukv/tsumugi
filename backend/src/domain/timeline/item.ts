@@ -208,7 +208,7 @@ export class Item {
     return (
       isItemMessage(this.kind) &&
       event.isUser(this.role) &&
-      (this.from === "" || this.from === event.fromOrchestrator || this.from === event.fromLegacyOrchestrator)
+      (this.from === "" || this.from === event.fromLead || this.from === event.fromLegacyLead)
     );
   }
 }
@@ -232,10 +232,7 @@ export function build(events: readonly event.Event[], live: (requestID: string) 
 // エージェントから届いた文は作業の行にし、前後の作業とまとめる。
 // 利用者がエージェントに直接書いた文の写し(宛先つきの user の message)は出さない。
 // アプリからの知らせ(fromApp)は「引き継ぎ」の作業の行にする。利用者に向けた知らせ(fromAppToUser)は、build と同じく message のまま出す。
-export function buildOrchestrator(
-  events: readonly event.Event[],
-  live: (requestID: string) => boolean,
-): readonly Item[] {
+export function buildLead(events: readonly event.Event[], live: (requestID: string) => boolean): readonly Item[] {
   return assemble(events, live, true);
 }
 
@@ -245,7 +242,7 @@ type Draft = Omit<ItemInit, "tools" | "failure"> & { tools: Tool[]; failure: str
 function assemble(
   events: readonly event.Event[],
   live: (requestID: string) => boolean,
-  orchestrator: boolean,
+  lead: boolean,
 ): readonly Item[] {
   const items: Draft[] = [];
   let work: Draft[] = []; // いま伸ばせる work。無ければ空、あれば 1 つ
@@ -265,8 +262,8 @@ function assemble(
   };
 
   events.forEach((ev, i) => {
-    const relayed = orchestrator && event.isMessage(ev.kind) && event.isUser(ev.role);
-    if (event.isToolUse(ev.kind) && orchestrator) {
+    const relayed = lead && event.isMessage(ev.kind) && event.isUser(ev.role);
+    if (event.isToolUse(ev.kind) && lead) {
       const { peer, text } = relayInput(ev);
       appendTool(ev.at, new Tool({ id: ev.toolUseID, name: ev.toolName, input: ev.input, peer, text }));
     } else if (relayed && ev.from === "" && ev.to !== "") {

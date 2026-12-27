@@ -97,7 +97,7 @@ export class Service implements WsHandlers {
   async spawn(caller: agent.ID, input: SpawnInput, review: boolean, signal?: AbortSignal): Promise<agent.Agent> {
     requireText(input.instruction, emptyInstruction);
     const t = await this.deps.tasks.findByAgent(caller, signal);
-    t.requireOrchestrator(caller);
+    t.requireLead(caller);
     await this.deps.spawner.requireSpawnable(t.id, input.repo, input.branch, signal);
     const added = await this.deps.spawner.add(t.id, input.repo, branch.zeroName, signal);
     try {
@@ -105,7 +105,7 @@ export class Service implements WsHandlers {
       try {
         await this.deps.sessions.deliver(
           a.id,
-          userMessage(this.deps, timeline.fromOrchestrator, "", input.instruction),
+          userMessage(this.deps, timeline.fromLead, "", input.instruction),
           signal,
         );
       } catch (e) {
@@ -133,7 +133,7 @@ export class Service implements WsHandlers {
   // add はオーケストレーター caller の依頼で、タスクに input.repo のリポを足す。
   async add(caller: agent.ID, input: AddInput, signal?: AbortSignal): Promise<Added> {
     const t = await this.deps.tasks.findByAgent(caller, signal);
-    t.requireOrchestrator(caller);
+    t.requireLead(caller);
     const added = await this.deps.spawner.add(t.id, input.repo, input.base, signal);
     // 足したリポを、動いているリードの範囲に入れる。取り消されても足したリポは残りうるので、signal は渡さない
     await this.deps.sessions.refreshSandbox(caller);
@@ -151,7 +151,7 @@ export class Service implements WsHandlers {
   ): Promise<branch.Name> {
     const t = await this.deps.tasks.findByAgent(caller, signal);
     if (worktree.ok) {
-      t.requireOrchestrator(caller);
+      t.requireLead(caller);
       return this.deps.spawner.cutLeadBranch(t.id, worktree.value, name, signal);
     }
     return this.deps.spawner.cutBranch(t.id, caller, name, signal);
@@ -173,7 +173,7 @@ export class Service implements WsHandlers {
   async submitSpec(caller: agent.ID, text: string, signal?: AbortSignal): Promise<void> {
     requireText(text, emptySpec);
     const t = await this.deps.tasks.findByAgent(caller, signal);
-    t.requireSenior(caller);
+    t.requireAgent(caller);
     const sender = t.agent(caller);
     const lead = t.recipient(caller, agent.leadName());
     const body = `［spec の承認の依頼］\n${specGuide}\n${text}`;
@@ -186,13 +186,13 @@ export class Service implements WsHandlers {
   // シニアは知らないままになるので、リードに ws_msg で伝えさせる)。取り消されたら signal.reason を投げる。
   async approve(caller: agent.ID, name: agent.Name, signal?: AbortSignal): Promise<Approved> {
     const t = await this.deps.tasks.findByAgent(caller, signal);
-    t.requireOrchestrator(caller);
+    t.requireLead(caller);
     if (!(await this.deps.spawner.approve(t.id, name, signal))) return { approved: false, notified: false };
-    const senior = t.recipient(caller, name);
+    const member = t.recipient(caller, name);
     try {
       await this.deps.sessions.deliver(
-        senior.id,
-        userMessage(this.deps, timeline.fromOrchestrator, "", approvedNotice),
+        member.id,
+        userMessage(this.deps, timeline.fromLead, "", approvedNotice),
         signal,
       );
     } catch (e) {
@@ -232,7 +232,7 @@ export class Service implements WsHandlers {
     } catch (e) {
       console.error("オーケストレーターに利用者の発言を知らせられません", {
         agent: id.toString(),
-        orchestrator: o.value.id.toString(),
+        lead: o.value.id.toString(),
         err: errorText(e),
       });
     }

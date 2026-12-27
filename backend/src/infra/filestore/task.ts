@@ -53,7 +53,7 @@ type CheckoutRow = {
 };
 
 function newTaskRow(t: task.Task): TaskRow {
-  const o = t.orchestratorIfAny();
+  const o = t.leadIfAny();
   return {
     id: t.id.toString(),
     workspace: t.workspace.toString(),
@@ -89,7 +89,7 @@ function newAgentRow(a: agent.Agent): AgentRow {
     sessionId: "",
     specPending: !agent.isApproved(a.approval),
   };
-  if (!agent.isOrchestrator(a.role)) {
+  if (!agent.isLead(a.role)) {
     row.repo = a.repo.toString();
     row.repoDir = a.repoDir.toString();
     row.branch = a.branch.toString();
@@ -199,7 +199,7 @@ function taskToDomain(r: TaskRow): task.Task {
   const dir = fspath.newAbs(r.dir);
   const mode = task.parseMode(r.mode);
   const agents = r.agents.map(agentToDomain);
-  const orchestrator = r.orchestrator === undefined ? undefined : agentToDomain(r.orchestrator);
+  const lead = r.orchestrator === undefined ? undefined : agentToDomain(r.orchestrator);
   const checkouts = r.checkouts.map(checkoutToDomain);
   return new task.Task({
     id,
@@ -210,7 +210,7 @@ function taskToDomain(r: TaskRow): task.Task {
     dir,
     mode,
     agents,
-    orchestrator: orchestrator === undefined ? { ok: false } : { ok: true, value: orchestrator },
+    lead: lead === undefined ? { ok: false } : { ok: true, value: lead },
     checkouts,
   });
 }
@@ -232,8 +232,8 @@ function agentToDomain(r: AgentRow): agent.Agent {
   const role = agent.parseRole(r.role);
   const worktree = fspath.newAbs(r.worktree);
   let a: agent.Agent;
-  if (agent.isOrchestrator(role)) {
-    a = agent.newOrchestrator(id, worktree);
+  if (agent.isLead(role)) {
+    a = agent.newLead(id, worktree);
   } else {
     const name = agent.newName(r.name);
     const rp = repo.newPath(r.repo);

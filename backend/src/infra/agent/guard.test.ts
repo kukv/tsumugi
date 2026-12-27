@@ -390,7 +390,7 @@ describe("TestLeadScopeFollowsSpawn", () => {
     const taskDir = tempDir();
     const nimbus = path.join(taskDir, "nimbus");
     mkdirSync(nimbus);
-    const s = leadScope(taskDir, { own: [nimbus], seniors: [] }, { own: [], seniors: [nimbus] });
+    const s = leadScope(taskDir, { own: [nimbus], agents: [] }, { own: [], agents: [nimbus] });
     const edit = { file_path: path.join(nimbus, "a.txt"), old_string: "a", new_string: "b" };
     expect(await checkTool(s, "Edit", edit, taskDir)).toEqual({ deny: false });
     expect(await checkTool(s, "Edit", edit, taskDir)).toEqual({ deny: true, reason: outside });
@@ -416,7 +416,7 @@ describe("TestLeadScopeFollowsSpawn", () => {
     async () => {
       const wt = await newDetachedWorktree();
       const taskDir = path.dirname(wt.toString());
-      const s = leadScope(taskDir, { own: [wt.toString()], seniors: [] });
+      const s = leadScope(taskDir, { own: [wt.toString()], agents: [] });
       const write = { file_path: path.join(wt.toString(), "a.txt") };
       expect(await checkTool(s, "Write", write, taskDir)).toEqual({
         deny: true,

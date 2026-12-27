@@ -1,16 +1,16 @@
 import { describe, expect, test } from "bun:test";
 import * as agent from "../agent/agent";
 import { ConflictError } from "../errors";
-import { agentAt, checkoutNames, migrated, mustBranch, mustCheckout, orch, soloTask } from "./helpers.test";
+import { agentAt, checkoutNames, migrated, mustBranch, mustCheckout, leadOf, soloTask } from "./helpers.test";
 import * as task from "./task";
 
 describe("TestMigrateSolo", () => {
   test("MigrateSolo", () => {
     const solo = soloTask("github.com/kukv/stratus");
-    const lead = agent.newOrchestrator(agent.newID(), solo.dir);
+    const lead = agent.newLead(agent.newID(), solo.dir);
     const got = solo.migrateSolo(lead);
-    expect(got.isOrchestrated()).toBe(true);
-    expect(orch(got).id).toEqual(lead.id);
+    expect(got.hasLead()).toBe(true);
+    expect(leadOf(got).id).toEqual(lead.id);
     // 元のエージェントはシニアとして残る
     expect(got.agents).toEqual(solo.agents);
     // チェックアウトは元のエージェントの worktree だけ
@@ -23,7 +23,7 @@ describe("TestMigrateSolo", () => {
     expect(c?.repoDir).toEqual(a.repoDir);
     // リードの worktree は無い(元のエージェントが使っている)
     expect(got.leadCheckouts()).toEqual([]);
-    expect(got.seniorWorktrees()).toEqual([a.worktree]);
+    expect(got.agentWorktrees()).toEqual([a.worktree]);
     // 元のタスクは変わらない
     expect(solo.isSolo()).toBe(true);
     expect(solo.checkouts).toHaveLength(0);

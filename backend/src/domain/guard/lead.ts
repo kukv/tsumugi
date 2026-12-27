@@ -34,15 +34,15 @@ import {
 
 // リードが触れてよい範囲。パスはどれも絶対パスの文字列。
 // own はリードの worktree(どのシニアにも渡していないチェックアウト)で、detached はその worktree にまだブランチが無いか。
-// seniors はシニアの worktree。
+// agents はシニアの worktree。
 export type LeadScope = {
   readonly taskDir: string;
   readonly own: readonly { readonly dir: string; readonly detached: boolean }[];
-  readonly seniors: readonly string[];
+  readonly agents: readonly string[];
 };
 
 const reasonLeadOutside = "tsumugi: リードの worktree の外のファイルは編集できません。";
-const reasonSeniorReadOnly = "tsumugi: シニアの worktree は読むだけにしてください。";
+const reasonAgentReadOnly = "tsumugi: シニアの worktree は読むだけにしてください。";
 
 function reasonLeadNoBranch(name: string): string {
   return (
@@ -127,7 +127,7 @@ function decideLeadBash(r: Request, s: LeadScope, style: PathStyle): Decision {
   }
   const fold = (p: string) => foldKey(style, p);
   const name = (p: string) => lastElement(style, fold(p));
-  const seniors: Worktree[] = s.seniors.map((d) => ({ key: fold(d), name: name(d) }));
+  const agents: Worktree[] = s.agents.map((d) => ({ key: fold(d), name: name(d) }));
   const own: OwnWorktree[] = s.own.map((o) => ({
     key: fold(o.dir),
     name: lastElement(style, o.dir),
@@ -150,15 +150,15 @@ function decideLeadBash(r: Request, s: LeadScope, style: PathStyle): Decision {
   const ats = parts.map((p) => p.at);
   const setsEnv = setsEnvironment(parts.map((p) => p.words));
   const points = parts.map((p) =>
-    pointsAtSenior(foldCommand(style, p.seg), p.words, style, p.dir, seniors, setsEnv ? ats : [p.at], setsEnv),
+    pointsAtAgent(foldCommand(style, p.seg), p.words, style, p.dir, agents, setsEnv ? ats : [p.at], setsEnv),
   );
   // 環境変数を置いたうえでシニアを指すコマンドは、全体を拒否する(置いた値が後ろの git を動かしうる)
   if (setsEnv && points.some((p) => p)) {
-    return { deny: true, reason: reasonSeniorReadOnly };
+    return { deny: true, reason: reasonAgentReadOnly };
   }
   for (const [k, p] of parts.entries()) {
     if (points[k] === true && (p.seg.includes(">") || !readsOnly(p.words, style))) {
-      return { deny: true, reason: reasonSeniorReadOnly };
+      return { deny: true, reason: reasonAgentReadOnly };
     }
     const [sub, args] = gitCommand(p.words, style);
     if (commits(sub, args)) {
@@ -325,18 +325,18 @@ function tokens(word: string, style: PathStyle): string[] {
 // - 語がシニアの worktree の中か、シニアの worktree を含むディレクトリ(* などの glob は手前のディレクトリで見る)
 // 語は wordBases の基準から解く。先頭の NAME=value の値(GIT_WORK_TREE など)は、git が -C のあとに解くので、
 // 基準のディレクトリと valueBases(-C の先)の両方から解く。allValues(環境変数を置くコマンド)なら、すべての語をそうする。
-function pointsAtSenior(
+function pointsAtAgent(
   folded: string,
   words: readonly string[],
   style: PathStyle,
   dir: string,
-  seniors: readonly Worktree[],
+  agents: readonly Worktree[],
   valueBases: readonly string[],
   allValues: boolean,
 ): boolean {
   const bases = wordBases(words, style, dir);
   const at = bases[bases.length - 1] ?? dir;
-  for (const sr of seniors) {
+  for (const sr of agents) {
     if (within(dir, sr.key) || within(at, sr.key)) {
       return true;
     }
@@ -359,7 +359,7 @@ function pointsAtSenior(
       if (t.startsWith("./")) {
         t = t.slice(2);
       }
-      for (const sr of seniors) {
+      for (const sr of agents) {
         if (t === sr.name || t.startsWith(sr.name + "/")) {
           return true;
         }
@@ -371,7 +371,7 @@ function pointsAtSenior(
       }
       for (const base of candidates) {
         const p = resolveWord(style, t, base);
-        for (const sr of seniors) {
+        for (const sr of agents) {
           if (within(p, sr.key) || within(sr.key, p)) {
             return true;
           }

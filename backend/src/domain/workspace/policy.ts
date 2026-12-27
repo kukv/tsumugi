@@ -31,7 +31,7 @@ export const strictTemplate = `# ワークスペースの方針
 // 節が無ければ ""。改行は \r\n でも \n とみなす。
 export function section(file: Maybe<string>, role: agent.Role): string {
   const text = file.ok ? file.value : strictTemplate;
-  const heading = agent.isOrchestrator(role) ? "## リード" : "## シニア";
+  const heading = agent.isLead(role) ? "## リード" : "## シニア";
   const lines = text.split(/\r?\n/);
   const start = lines.findIndex((l) => trimSpace(l) === heading);
   if (start < 0) {

@@ -10,15 +10,15 @@ import {
   mustTaskName,
   newAgent,
   newWorkspace,
-  orch,
-  orchestratedTask,
+  leadOf,
+  leadTask,
   legacySolo,
 } from "./helpers.test";
 import * as task from "./task";
 
 // teamTask は aurora と warden-tf のエージェントがいるタスクを返す。
 function teamTask(): { tk: task.Task; br: agent.Agent; zt: agent.Agent } {
-  let tk = orchestratedTask("github.com/kukv/aurora", "github.com/kukv/warden-tf");
+  let tk = leadTask("github.com/kukv/aurora", "github.com/kukv/warden-tf");
   for (const ref of ["aurora", "warden-tf"]) {
     tk = addPlanned(tk, tk.planSpawn(mustCheckout(tk, ref), mustBranch("feature/x"), false));
   }
@@ -28,7 +28,7 @@ function teamTask(): { tk: task.Task; br: agent.Agent; zt: agent.Agent } {
 describe("TestRecipient", () => {
   test("Recipient", () => {
     const { tk, br } = teamTask();
-    const o = orch(tk);
+    const o = leadOf(tk);
 
     expect(tk.recipient(o.id, mustName("aurora")).id).toEqual(br.id); // オーケストレーター → aurora
     expect(tk.recipient(br.id, mustName("lead")).id).toEqual(o.id); // aurora → lead
@@ -58,24 +58,24 @@ describe("TestRecipient", () => {
   });
 });
 
-describe("TestRequireOrchestrator", () => {
-  test("RequireOrchestrator", () => {
+describe("TestRequireLead", () => {
+  test("RequireLead", () => {
     const { tk, br } = teamTask();
-    expect(() => tk.requireOrchestrator(orch(tk).id)).not.toThrow();
-    expect(() => tk.requireOrchestrator(br.id)).toThrow(ConflictError);
-    expect(() => tk.requireOrchestrator(br.id)).toThrow("いまの状態ではできません: オーケストレーターだけが使えます");
+    expect(() => tk.requireLead(leadOf(tk).id)).not.toThrow();
+    expect(() => tk.requireLead(br.id)).toThrow(ConflictError);
+    expect(() => tk.requireLead(br.id)).toThrow("いまの状態ではできません: オーケストレーターだけが使えます");
     // agent.ID には空の値が無いので、ソロではこのタスクにいない ID を渡す
     const solo = legacySolo(task.newID(), newWorkspace(), mustTaskName("x"), newAgent("tsumugi"));
-    expect(() => solo.requireOrchestrator(agent.newID())).toThrow(ConflictError);
+    expect(() => solo.requireLead(agent.newID())).toThrow(ConflictError);
   });
 });
 
-describe("TestRequireSenior", () => {
+describe("TestRequireAgent", () => {
   test("シニアは通し、リードは ConflictError", () => {
     const { tk, br } = teamTask();
-    expect(() => tk.requireSenior(br.id)).not.toThrow();
-    expect(() => tk.requireSenior(orch(tk).id)).toThrow(ConflictError);
-    expect(() => tk.requireSenior(orch(tk).id)).toThrow("いまの状態ではできません: シニアだけが使えます");
+    expect(() => tk.requireAgent(br.id)).not.toThrow();
+    expect(() => tk.requireAgent(leadOf(tk).id)).toThrow(ConflictError);
+    expect(() => tk.requireAgent(leadOf(tk).id)).toThrow("いまの状態ではできません: シニアだけが使えます");
   });
 });
 
@@ -83,8 +83,8 @@ describe("TestUserCopyTo", () => {
   test("UserCopyTo", () => {
     const { tk, br } = teamTask();
     const got = tk.userCopyTo(br.id);
-    expect(got.ok && got.value.id.equals(orch(tk).id)).toBe(true); // エージェント
-    expect(tk.userCopyTo(orch(tk).id).ok).toBe(false); // オーケストレーター自身
+    expect(got.ok && got.value.id.equals(leadOf(tk).id)).toBe(true); // エージェント
+    expect(tk.userCopyTo(leadOf(tk).id).ok).toBe(false); // オーケストレーター自身
     const a = newAgent("tsumugi");
     const solo = legacySolo(task.newID(), newWorkspace(), mustTaskName("x"), a);
     expect(solo.userCopyTo(a.id).ok).toBe(false); // ソロ

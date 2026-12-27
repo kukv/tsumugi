@@ -26,10 +26,10 @@ export type LeadGuard = {
   readonly current: (signal?: AbortSignal) => Promise<LeadWorktrees>;
 };
 
-// リードから見た今の worktree。own はリードの worktree(どのシニアにも渡していないチェックアウト)、seniors はシニアの worktree。
+// リードから見た今の worktree。own はリードの worktree(どのシニアにも渡していないチェックアウト)、agents はシニアの worktree。
 export type LeadWorktrees = {
   readonly own: readonly fspath.Abs[];
-  readonly seniors: readonly fspath.Abs[];
+  readonly agents: readonly fspath.Abs[];
 };
 
 // isLeadGuard は範囲がリードのものかを返す。

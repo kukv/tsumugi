@@ -220,8 +220,8 @@ export class Service {
     cs: readonly task.Checkout[],
     signal?: AbortSignal,
   ): Promise<task.Task> {
-    const o = agent.newOrchestrator(this.deps.newAgentID(), task.dirFor(ws, name));
-    const t = task.createOrchestrated(this.deps.newTaskID(), ws, name, o, cs);
+    const o = agent.newLead(this.deps.newAgentID(), task.dirFor(ws, name));
+    const t = task.createWithLead(this.deps.newTaskID(), ws, name, o, cs);
     await this.deps.tasks.save(t, signal);
     return t;
   }
@@ -237,7 +237,7 @@ export class Service {
       const failed: { id: task.ID; error: unknown }[] = [];
       for (const t of await this.deps.tasks.list(signal)) {
         if (!t.isSolo()) continue;
-        const lead = agent.newOrchestrator(this.deps.newAgentID(), t.dir);
+        const lead = agent.newLead(this.deps.newAgentID(), t.dir);
         try {
           migrated.push(await this.deps.tasks.update(t.id, (cur) => cur.migrateSolo(lead), signal));
         } catch (error) {

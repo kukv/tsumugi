@@ -301,7 +301,7 @@ describe("compose", () => {
     const { c, cli } = await build();
     // 保存したものを読み直す
     const got = await filestore.open(fspath.newAbs(dir)).store.tasks().find(tk.id);
-    expect(got.isOrchestrated()).toBe(true);
+    expect(got.hasLead()).toBe(true);
     // 元のエージェントはシニアとして残る
     expect(got.agents).toEqual(tk.agents);
     const lead = got.members()[0]?.id.toString() ?? "";

@@ -13,7 +13,7 @@ import * as task from "../domain/task/task";
 import * as policy from "../domain/workspace/policy";
 import * as workspace from "../domain/workspace/workspace";
 import * as fspathtest from "../fspathtest/fspathtest";
-import { orchestratedTask, soloTask } from "./helpers.test";
+import { leadTask, soloTask } from "./helpers.test";
 import { spec } from "./spec";
 
 // handlers は ws_ls を呼んだエージェントの ID を callers に残す偽のユースケース。ほかの道具は使わない。
@@ -160,9 +160,9 @@ describe("TestSpec", () => {
   });
 });
 
-describe("TestSpecOrchestrator", () => {
-  test("SpecOrchestrator", async () => {
-    const { tk, o } = orchestratedTask();
+describe("TestSpecLead", () => {
+  test("SpecLead", async () => {
+    const { tk, o } = leadTask();
     const callers: string[] = [];
     const got = await build(tk, o, { callers });
 
@@ -187,9 +187,9 @@ describe("TestSpecOrchestrator", () => {
 });
 
 // リポを選ばずに作ったタスクでは、空の一覧を並べず、ws_add を案内する。
-describe("TestOrchestratorPromptNoRepos", () => {
-  test("OrchestratorPromptNoRepos", async () => {
-    const { tk, o } = orchestratedTask();
+describe("TestLeadPromptNoRepos", () => {
+  test("LeadPromptNoRepos", async () => {
+    const { tk, o } = leadTask();
     const got = (await build(tk.with({ checkouts: [], agents: [] }), o)).systemPrompt;
 
     expect(got).toContain("リポはまだありません。要るリポは `ws_add` で足します。");
@@ -198,9 +198,9 @@ describe("TestOrchestratorPromptNoRepos", () => {
   });
 });
 
-describe("TestSpecAgentInOrchestratedTask", () => {
-  test("SpecAgentInOrchestratedTask", async () => {
-    const { tk, a } = orchestratedTask();
+describe("TestSpecAgentInLeadTask", () => {
+  test("SpecAgentInLeadTask", async () => {
+    const { tk, a } = leadTask();
     const got = await build(tk, a);
 
     expect(got.cwd.equals(a.worktree)).toBe(true);
@@ -223,7 +223,7 @@ describe("TestSpecWithoutBranch", () => {
   test("SpecWithoutBranch", async () => {
     const solo = soloTask();
     const a = solo.a.with({ branch: branch.zeroName });
-    const tk = solo.tk.with({ agents: [a] }).migrateSolo(agent.newOrchestrator(agent.newID(), solo.tk.dir));
+    const tk = solo.tk.with({ agents: [a] }).migrateSolo(agent.newLead(agent.newID(), solo.tk.dir));
     const want =
       `あなたはタスク『feature/login』のエージェント tsumugi です。担当は worktree \`${fspathtest.path("/ws/alpha/tasks/feature-login/tsumugi")}\` だけです。ブランチはまだありません。コードを変える前に、内容に合う名前を付けて \`ws_branch\` を呼んでください。作業を始める前に \`tsumugi:agent-rules\` スキルを使ってください。` +
       "指示はリードから届きます。報告と質問は `ws_msg`（宛先 `lead`）で送ってください。";
@@ -244,15 +244,15 @@ describe("TestSpecMigratedTask", () => {
       base: branch.newName("main"),
       branch: branch.zeroName,
     };
-    const o = agent.newOrchestrator(agent.parseID("0193f3a0-0000-7000-8000-000000000003"), solo.dir);
+    const o = agent.newLead(agent.parseID("0193f3a0-0000-7000-8000-000000000003"), solo.dir);
     const tk = solo.migrateSolo(o).addCheckouts([added]);
 
-    if (!tk.orchestrator.ok) throw new Error("オーケストレーターがいません");
-    const got = await build(tk, tk.orchestrator.value);
+    if (!tk.lead.ok) throw new Error("オーケストレーターがいません");
+    const got = await build(tk, tk.lead.value);
     // 足したリポはリードの worktree、ソロだったエージェントの worktree はシニアの worktree になる
     const w = await leadGuard(got).current();
     expect(strs(w.own)).toEqual([fspathtest.path("/ws/alpha/tasks/feature-login/aurora")]);
-    expect(strs(w.seniors)).toEqual([fspathtest.path("/ws/alpha/tasks/feature-login/tsumugi")]);
+    expect(strs(w.agents)).toEqual([fspathtest.path("/ws/alpha/tasks/feature-login/tsumugi")]);
     // オーケストレーターの道具(ws_spawn)が渡ること
     expect(toolNames(got)).toContain("ws_spawn");
     noWsEnv(got);
@@ -279,7 +279,7 @@ describe("TestSpecMigratedTask", () => {
 // リードの範囲は、呼ばれるたびにタスクを引き直して決める。
 describe("TestSpecLeadCurrent", () => {
   test("SpecLeadCurrent", async () => {
-    const { tk, o } = orchestratedTask();
+    const { tk, o } = leadTask();
     const found: { id: string; signal: AbortSignal | undefined }[] = [];
     let now = tk;
     const got = await build(tk, o, {
@@ -295,19 +295,19 @@ describe("TestSpecLeadCurrent", () => {
     const ac = new AbortController();
     const first = await g.current(ac.signal);
     expect(strs(first.own)).toEqual([dir("warden-tf")]);
-    expect(strs(first.seniors)).toEqual([dir("aurora"), dir("aurora-2")]);
+    expect(strs(first.agents)).toEqual([dir("aurora"), dir("aurora-2")]);
     expect(found).toEqual([{ id: tk.id.toString(), signal: ac.signal }]);
 
     // シニアがいなくなれば、チェックアウトは全部リードの worktree になる
     now = tk.with({ agents: [] });
     const second = await g.current();
     expect(strs(second.own)).toEqual([dir("aurora"), dir("warden-tf")]);
-    expect(strs(second.seniors)).toEqual([]);
+    expect(strs(second.agents)).toEqual([]);
     expect(found).toHaveLength(2);
   });
 
   test("タスクを引けなければ投げる", async () => {
-    const { tk, o } = orchestratedTask();
+    const { tk, o } = leadTask();
     const boom = new Error("boom");
     const g = leadGuard(
       await build(tk, o, {
@@ -323,7 +323,7 @@ describe("TestSpecLeadCurrent", () => {
 // 方針ファイルの役割の節を、役割の指示の後ろに足す。
 describe("TestSpecPolicyFile", () => {
   test("SpecPolicyFile", async () => {
-    const { tk, o, a } = orchestratedTask();
+    const { tk, o, a } = leadTask();
     const dirs: string[] = [];
     const read: ReadPolicy = async (dir) => {
       dirs.push(dir.toString());
@@ -334,14 +334,14 @@ describe("TestSpecPolicyFile", () => {
     expect(lead.systemPrompt).toEndWith(
       "作業を始める前に `tsumugi:lead` スキルを使ってください。\n\n## ワークスペースの方針\nL",
     );
-    const senior = await build(tk, a, { read });
-    expect(senior.systemPrompt).toEndWith("（宛先 `lead`）で送ってください。\n\n## ワークスペースの方針\nS");
+    const member = await build(tk, a, { read });
+    expect(member.systemPrompt).toEndWith("（宛先 `lead`）で送ってください。\n\n## ワークスペースの方針\nS");
     // 方針はタスクのワークスペースのディレクトリから読む
     expect(dirs).toEqual([wsDir().toString(), wsDir().toString()]);
   });
 
   test("節が無ければ何も足さない", async () => {
-    const { tk, a } = orchestratedTask();
+    const { tk, a } = leadTask();
     const got = await build(tk, a, { read: async () => ({ ok: true, value: "## リード\nL\n" }) });
     expect(got.systemPrompt).not.toContain("ワークスペースの方針");
   });
@@ -350,7 +350,7 @@ describe("TestSpecPolicyFile", () => {
 // 方針ファイルが無ければ、雛形の節を足す。
 describe("TestSpecPolicyTemplate", () => {
   test("SpecPolicyTemplate", async () => {
-    const { tk, o, a } = orchestratedTask();
+    const { tk, o, a } = leadTask();
     const read: ReadPolicy = async () => ({ ok: false });
     for (const ag of [o, a]) {
       const got = await build(tk, ag, { read });
@@ -362,7 +362,7 @@ describe("TestSpecPolicyTemplate", () => {
 // 方針ファイルを読めなくても起動の指定は作り、雛形の節を足す。取り消しは投げる。
 describe("TestSpecPolicyUnreadable", () => {
   test("SpecPolicyUnreadable", async () => {
-    const { tk, a } = orchestratedTask();
+    const { tk, a } = leadTask();
     const warn = spyOn(console, "warn").mockImplementation(() => {});
     try {
       const got = await build(tk, a, {
@@ -378,7 +378,7 @@ describe("TestSpecPolicyUnreadable", () => {
   });
 
   test("取り消しは投げる", async () => {
-    const { tk, a } = orchestratedTask();
+    const { tk, a } = leadTask();
     const ac = new AbortController();
     const reason = new Error("取り消し");
     ac.abort(reason);
@@ -395,7 +395,7 @@ describe("TestSpecPolicyUnreadable", () => {
 // ワークスペースを引けなければ、起動の指定を作らずに投げる。
 describe("TestSpecWorkspaceNotFound", () => {
   test("SpecWorkspaceNotFound", async () => {
-    const { tk, a } = orchestratedTask();
+    const { tk, a } = leadTask();
     const missing = new NotFoundError("ワークスペースが見つかりません");
     const got = build(tk, a, {
       findWorkspace: async () => {
@@ -409,7 +409,7 @@ describe("TestSpecWorkspaceNotFound", () => {
 // 承認を求めないワークスペースでは、ws_spec を渡さず、ガードも止めず、指示にも書かない。
 describe("TestSpecReviewOff", () => {
   test("SpecReviewOff", async () => {
-    const { tk, a } = orchestratedTask();
+    const { tk, a } = leadTask();
     const pending = a.with({ approval: agent.approvalPending });
     const got = await build(tk.with({ agents: [pending] }), pending, { review: false });
 
@@ -422,7 +422,7 @@ describe("TestSpecReviewOff", () => {
 // 承認を求めるワークスペースでは、ガードが呼ばれるたびにタスクを引き直して承認の状態を見る。
 describe("TestSpecReviewLive", () => {
   test("SpecReviewLive", async () => {
-    const { tk, a } = orchestratedTask();
+    const { tk, a } = leadTask();
     const pending = a.with({ approval: agent.approvalPending });
     let now = tk.with({ agents: [pending] });
     const got = await build(now, pending, { review: true, find: async () => now });
@@ -437,20 +437,20 @@ describe("TestSpecReviewLive", () => {
   });
 
   test("承認済みのシニアには ws_spec の文を足さない", async () => {
-    const { tk, a } = orchestratedTask();
+    const { tk, a } = leadTask();
     const got = await build(tk, a, { review: true });
     expect(got.systemPrompt).not.toContain("承認を待ってください");
     expect(await agentGuard(got).approved()).toBe(true);
   });
 
   test("シニアがタスクから消えていたら、承認されていないとして投げる", async () => {
-    const { tk, a } = orchestratedTask();
+    const { tk, a } = leadTask();
     const got = await build(tk, a, { review: true, find: async () => tk.with({ agents: [] }) });
     await expect(agentGuard(got).approved()).rejects.toBeInstanceOf(NotFoundError);
   });
 
   test("リードには承認の文を足さない", async () => {
-    const { tk, o } = orchestratedTask();
+    const { tk, o } = leadTask();
     const got = await build(tk, o, { review: true });
     expect(got.systemPrompt).not.toContain("承認を待ってください");
   });
@@ -459,7 +459,7 @@ describe("TestSpecReviewLive", () => {
 // サンドボックスを使うワークスペースでは、役割ごとの書き込みの範囲を、各 worktree の git の置き場から組む。
 describe("TestSpecSandbox", () => {
   test("シニアは担当の worktree の git の置き場から組む", async () => {
-    const { tk, a } = orchestratedTask();
+    const { tk, a } = leadTask();
     const asked: string[] = [];
     const got = await build(tk, a, {
       gitDirs: async (wt) => {
@@ -467,12 +467,12 @@ describe("TestSpecSandbox", () => {
         return fakeGitDirs(wt);
       },
     });
-    expect(got.sandbox).toEqual({ ok: true, value: sandbox.forSenior(a.worktree, fakeGitDirs(a.worktree)) });
+    expect(got.sandbox).toEqual({ ok: true, value: sandbox.forAgent(a.worktree, fakeGitDirs(a.worktree)) });
     expect(asked).toEqual([a.worktree.toString()]);
   });
 
   test("リードは自分の worktree の git の置き場とシニアの worktree のパスから組む", async () => {
-    const { tk, o } = orchestratedTask();
+    const { tk, o } = leadTask();
     const asked: string[] = [];
     const got = await build(tk, o, {
       gitDirs: async (wt) => {
@@ -481,14 +481,14 @@ describe("TestSpecSandbox", () => {
       },
     });
     const own = tk.leadCheckouts().map((c) => c.worktree);
-    const seniors = tk.seniorWorktrees();
+    const agents = tk.agentWorktrees();
     // 確かめる前提: リードの worktree もシニアの worktree もある
-    expect([own.length > 0, seniors.length > 0]).toEqual([true, true]);
+    expect([own.length > 0, agents.length > 0]).toEqual([true, true]);
     expect(got.sandbox).toEqual({
       ok: true,
       value: sandbox.forLead(
         own.map((wt) => ({ worktree: wt, dirs: fakeGitDirs(wt) })),
-        seniors,
+        agents,
       ),
     });
     // シニアの worktree の git の置き場は引かない(消えていてもリードを起動できる)
@@ -496,7 +496,7 @@ describe("TestSpecSandbox", () => {
   });
 
   test("使わないワークスペースでは範囲を入れず、git の置き場も引かない", async () => {
-    const { tk, o, a } = orchestratedTask();
+    const { tk, o, a } = leadTask();
     for (const ag of [o, a]) {
       const got = await build(tk, ag, {
         sandbox: false,
@@ -510,7 +510,7 @@ describe("TestSpecSandbox", () => {
 
   // リードが引くのは自分の worktree の置き場だけなので、リードではそれが投げた場合になる
   test("シニアの worktree かリードの worktree の git の置き場を引けなければ、縛らずに起動せず投げる", async () => {
-    const { tk, o, a } = orchestratedTask();
+    const { tk, o, a } = leadTask();
     const boom = new Error("boom");
     for (const ag of [o, a]) {
       const got = build(tk, ag, {

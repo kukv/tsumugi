@@ -86,7 +86,7 @@ async function decideLeadAsync(
   for (const dir of w.own) {
     own.push({ dir: dir.toString(), detached: await detached(dir, signal) });
   }
-  const s: guard.LeadScope = { taskDir: scope.taskDir.toString(), own, seniors: w.seniors.map((d) => d.toString()) };
+  const s: guard.LeadScope = { taskDir: scope.taskDir.toString(), own, agents: w.agents.map((d) => d.toString()) };
   const r: guard.Request = { ...req, detached: false, unapproved: false };
   return decideAsync((resolve) => guard.decideLead(r, s, resolve), signal);
 }

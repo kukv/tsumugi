@@ -120,7 +120,7 @@ export class Service {
   private async find(id: agent.ID, signal?: AbortSignal): Promise<agent.Agent> {
     const t = await this.d.tasks.findByAgent(id, signal);
     const a = t.agent(id);
-    if (agent.isOrchestrator(a.role)) throw new ConflictError(errNoOutcome);
+    if (agent.isLead(a.role)) throw new ConflictError(errNoOutcome);
     if (a.branch.isZero()) throw new ConflictError(errNoBranch);
     return a;
   }

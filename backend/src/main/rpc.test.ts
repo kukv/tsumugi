@@ -6,7 +6,7 @@ import * as workspace from "../domain/workspace/workspace";
 import * as fspathtest from "../fspathtest/fspathtest";
 import { maxRequestTime, type TsumugiRPC } from "../rpc/schema";
 import { errorMarshaler } from "./errors";
-import { newEnv, orchestratedTask, stopLive } from "./helpers.test";
+import { newEnv, leadTask, stopLive } from "./helpers.test";
 import { handlers } from "./rpc";
 import { Service } from "./service";
 
@@ -180,7 +180,7 @@ describe("handlers", () => {
 // Manager の closing は消えたセッションの始め直しを止めるだけで、send の起動は止めないので、受け手で断る。
 describe("終わり始めたあと", () => {
   test("終わる前の send はエージェントを起動する(下のテストの前提)", async () => {
-    const { tk, a } = orchestratedTask();
+    const { tk, a } = leadTask();
     const e = newEnv([], [tk], []);
     const h = handlers(e.s, errorMarshaler(e.deps.settings), () => false);
     expect(await h.send({ agentId: a.id.toString(), text: "直して" })).toEqual({ ok: true, value: undefined });
@@ -188,7 +188,7 @@ describe("終わり始めたあと", () => {
   });
 
   test("send はサービスを呼ばずに conflict で断り、エージェントを起動しない", async () => {
-    const { tk, a } = orchestratedTask();
+    const { tk, a } = leadTask();
     const e = newEnv([], [tk], []);
     let closing = false;
     const h = handlers(e.s, errorMarshaler(e.deps.settings), () => closing);
@@ -210,7 +210,7 @@ describe("終わり始めたあと", () => {
 
   // 受け手を通らないアプリの中の道具(ws_msg)も、終わり始めたら claude を起動しない(Manager が断る)
   test("ws_msg はオーケストレーターを起動しない", async () => {
-    const { tk, a } = orchestratedTask();
+    const { tk, a } = leadTask();
     const e = newEnv([], [tk], []);
     await e.sessions.stopAll();
     const ws = wsTools(a.role, a.id, e.deps.orchestration, false).find((t) => t.name === "ws_msg");

@@ -3,7 +3,7 @@ import { ConflictError } from "../../domain/errors";
 import type * as task from "../../domain/task/task";
 import * as timeline from "../../domain/timeline/timeline";
 import * as fspathtest from "../../fspathtest/fspathtest";
-import { at, caught, message, newAgent, newEnv, now, orchestratorOf, soloTask, teamTask } from "./helpers.test";
+import { at, caught, message, newAgent, newEnv, now, leadOf, soloTask, teamTask } from "./helpers.test";
 
 // noticeWant は、ソロから移したときに元のエージェントへ溜める知らせの本文。
 const noticeWant =
@@ -52,7 +52,7 @@ describe("TestMigrateSoloQueuesHandoff", () => {
       "【利用者】\n直して\n\n【stratus】\n直しました\n" +
       "\n" +
       "利用者の指示を待ってください。";
-    expect(at(calls, 1).agent).toEqual(orchestratorOf(tk).id);
+    expect(at(calls, 1).agent).toEqual(leadOf(tk).id);
     expect(at(calls, 1).event).toEqual(message(timeline.fromApp, "", handoff));
   });
 

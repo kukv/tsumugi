@@ -549,15 +549,13 @@ describe("killAll", () => {
   });
 });
 
-// オーケストレーターの会話は buildOrchestrator で組む: 利用者がエージェントに書いた文の写しは出ない。
-describe("TestTimelineOfOrchestrator", () => {
-  test("TimelineOfOrchestrator", async () => {
+// オーケストレーターの会話は buildLead で組む: 利用者がエージェントに書いた文の写しは出ない。
+describe("TestTimelineOfLead", () => {
+  test("TimelineOfLead", async () => {
     const ws = workspace.open(workspace.newName("alpha"), fspathtest.abs("/ws/alpha"), []);
     const name = task.newName("fix-login");
-    const o = agent.newOrchestrator(agent.newID(), task.dirFor(ws, name));
-    const tk = task
-      .createOrchestrated(task.newID(), ws, name, o, [])
-      .with({ agents: [newTask("tsumugi", "").agents[0]] });
+    const o = agent.newLead(agent.newID(), task.dirFor(ws, name));
+    const tk = task.createWithLead(task.newID(), ws, name, o, []).with({ agents: [newTask("tsumugi", "").agents[0]] });
     const e = newEnvWith(tk);
     for (const ev of [
       new timeline.Event({ kind: timeline.kindMessage, role: timeline.roleUser, to: "tsumugi", text: "止めて" }),

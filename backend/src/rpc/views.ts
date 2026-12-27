@@ -1,7 +1,7 @@
 // 画面向けの型。JSON の名前と形は前の版から引き継いだもの。
 // 一覧は空でも null にしない。frontend が import type でそのまま読むので、何も import しない。
 
-// AgentView はエージェントかオーケストレーター。role は "agent" か "orchestrator"。
+// AgentView はエージェントかオーケストレーター。role は "agent" か "lead"。
 // repo はリポジトリの置き場所からの見出し、repoPath は本体の絶対パス(リポを選ぶ画面と突き合わせる)。
 // branch はエージェントのブランチ名で、まだ切っていなければ空。
 // オーケストレーターの repo と repoPath と branch は空、worktree はタスクのディレクトリ。

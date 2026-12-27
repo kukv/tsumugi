@@ -123,7 +123,7 @@ describe("エージェントとリードの worktree の道具", () => {
     const a = new ClaudeAdapter(fakeClaude("2.1.358 (Claude Code)"));
     const got = await a.prepare({
       ...startOpts(dir),
-      guard: { ok: true, value: leadScope(dir, { own: [], seniors: [] }) },
+      guard: { ok: true, value: leadScope(dir, { own: [], agents: [] }) },
     });
     expect([...got.disallowedTools].sort()).toEqual(["EnterWorktree", "ExitWorktree"]);
   });
@@ -305,7 +305,7 @@ describe("ガードのフックと道具の配線", () => {
 
   test("リードにもエージェントと同じフックを付け、EnterWorktree と ExitWorktree を禁じる", async () => {
     const dir = guardTempDir();
-    const o: StartOptions = { ...startOpts(dir), guard: { ok: true, value: leadScope(dir, { own: [], seniors: [] }) } };
+    const o: StartOptions = { ...startOpts(dir), guard: { ok: true, value: leadScope(dir, { own: [], agents: [] }) } };
     const { f, init } = await startFake({}, o);
     expect(init["hooks"]).toEqual(agentHooks);
     const arg = f.last().spawnOptions.args.find((a) => a.startsWith("--disallowedTools="));

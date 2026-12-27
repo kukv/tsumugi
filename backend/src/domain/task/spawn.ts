@@ -24,7 +24,7 @@ export type SpawnPlan = {
 // 渡さないときは、空いている最小の i ≥ 2 で、名前 <c.name>-<i>、worktree <タスク>/<c.name>-<i>、ブランチ <b>-<i> を新しく作る。
 // ソロのタスクと、エージェントが maxAgents 体いるときは ConflictError。
 export function planSpawn(t: Task, c: Checkout, b: branch.Name, touched: boolean): SpawnPlan {
-  if (!t.isOrchestrated()) {
+  if (!t.hasLead()) {
     throw new ConflictError("ソロのタスクにはエージェントを増やせません");
   }
   requireRoom(t);

@@ -71,8 +71,8 @@ export function newTask(name: string, sid: string): task.Task {
     a = a.withSession(agent.newSessionID(sid));
   }
   const tn = task.newName("fix-login");
-  const lead = agent.newOrchestrator(agent.newID(), task.dirFor(ws, tn));
-  return task.createOrchestrated(task.newID(), ws, tn, lead, []).with({ agents: [a] });
+  const lead = agent.newLead(agent.newID(), task.dirFor(ws, tn));
+  return task.createWithLead(task.newID(), ws, tn, lead, []).with({ agents: [a] });
 }
 
 // 作った環境は、テストのあとに全部止める。

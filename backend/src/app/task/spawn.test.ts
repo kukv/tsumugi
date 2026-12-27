@@ -18,8 +18,8 @@ import {
   fixLogin,
   messageOf,
   newEnv,
-  orchestratedTask,
-  orchestratorOf,
+  leadTask,
+  leadOf,
   path,
   spawn,
   taskBranch,
@@ -43,7 +43,7 @@ describe("TestSpawnFindsCheckoutByAbsolutePath", () => {
 describe("TestSpawnReusesCheckoutThenAddsWorktree", () => {
   test("SpawnReusesCheckoutThenAddsWorktree", async () => {
     const e = newEnv();
-    const tk = await orchestratedTask(e);
+    const tk = await leadTask(e);
     const changed: Event = { type: "TaskChanged", task: tk.id };
 
     // 1 回目: 誰も使っていないチェックアウトを使い、渡した名前のブランチを作る
@@ -90,7 +90,7 @@ describe("TestSpawnReusesCheckoutThenAddsWorktree", () => {
 describe("TestSpawnBranchExists", () => {
   test("SpawnBranchExists", async () => {
     const e = newEnv();
-    const tk = await orchestratedTask(e);
+    const tk = await leadTask(e);
     await spawn(e, tk.id, "aurora");
     e.git.calls = [];
     e.git.addBranch(abs("/ghq/github.com/kukv/aurora"), branch.newName("fix-login-2"));
@@ -107,7 +107,7 @@ describe("TestSpawnBranchExists", () => {
 describe("TestSpawnRollsBackReusedCheckoutOnSaveFailure", () => {
   test("SpawnRollsBackReusedCheckoutOnSaveFailure", async () => {
     const e = newEnv();
-    const tk = await orchestratedTask(e);
+    const tk = await leadTask(e);
     const repoDir = abs("/ghq/github.com/kukv/aurora");
     const checkout = abs("/ws/alpha/tasks/fix-login/aurora");
     const updateErr = new Error("update failed");
@@ -144,7 +144,7 @@ describe("TestSpawnRollsBackReusedCheckoutOnSaveFailure", () => {
 describe("TestSpawnCleansUpNewWorktreeOnSaveFailure", () => {
   test("SpawnCleansUpNewWorktreeOnSaveFailure", async () => {
     const e = newEnv();
-    const tk = await orchestratedTask(e);
+    const tk = await leadTask(e);
     await spawn(e, tk.id, "aurora");
     e.git.calls = [];
     const repoDir = abs("/ghq/github.com/kukv/aurora");
@@ -184,7 +184,7 @@ describe("TestSpawnCleansUpNewWorktreeOnSaveFailure", () => {
 describe("TestSpawnCleansUpNewWorktreeOnSwitchFailure", () => {
   test("SpawnCleansUpNewWorktreeOnSwitchFailure", async () => {
     const e = newEnv();
-    const tk = await orchestratedTask(e);
+    const tk = await leadTask(e);
     await spawn(e, tk.id, "aurora");
     e.git.calls = [];
     const boom = new Error("switch failed");
@@ -201,7 +201,7 @@ describe("TestSpawnCleansUpNewWorktreeOnSwitchFailure", () => {
 describe("TestSpawnReusedCheckoutSwitchFailureTouchesNothing", () => {
   test("SpawnReusedCheckoutSwitchFailureTouchesNothing", async () => {
     const e = newEnv();
-    const tk = await orchestratedTask(e);
+    const tk = await leadTask(e);
     const boom = new Error("switch failed");
     e.git.errs.set("SwitchCreate", boom);
 
@@ -215,7 +215,7 @@ describe("TestSpawnReusedCheckoutSwitchFailureTouchesNothing", () => {
 describe("TestCloseWaitsForInFlightSpawn", () => {
   test("CloseWaitsForInFlightSpawn", async () => {
     const e = newEnv();
-    const tk = await orchestratedTask(e);
+    const tk = await leadTask(e);
 
     // spawn が worktree にブランチを作っている途中で close を呼ぶ。直列でなければ、増えたエージェントを Retire しないまま閉じる
     let switches = 0;
@@ -235,7 +235,7 @@ describe("TestCloseWaitsForInFlightSpawn", () => {
     const a = await e.svc.spawn(tk.id, "aurora", fixLogin, true);
     expect(closed).toBeDefined();
     expect(await closed).toBeUndefined();
-    const o = orchestratorOf(tk);
+    const o = leadOf(tk);
     expect(e.stopper.retired).toEqual([o.id, a.id]);
     expect(e.timeline.deleted).toEqual([o.id, a.id]);
     expect(e.tasks.items).toEqual([]);
@@ -245,7 +245,7 @@ describe("TestCloseWaitsForInFlightSpawn", () => {
 describe("TestConcurrentSpawns", () => {
   test("ConcurrentSpawns", async () => {
     const e = newEnv();
-    const tk = await orchestratedTask(e);
+    const tk = await leadTask(e);
 
     // 1 つ目が worktree にブランチを作っている途中で 2 つ目を呼ぶ。直列でなければ、2 つ目は同じチェックアウトを選ぶ
     let switches = 0;
@@ -275,7 +275,7 @@ describe("TestConcurrentSpawns", () => {
 describe("TestSpawnDecidesBranch", () => {
   test("SpawnDecidesBranch", async () => {
     const e = newEnv();
-    const tk = await orchestratedTask(e);
+    const tk = await leadTask(e);
     const br = branch.newName("align-url");
 
     const a1 = await e.svc.spawn(tk.id, "aurora", br, true);
@@ -290,7 +290,7 @@ describe("TestSpawnDecidesBranch", () => {
 describe("TestSpawnWithoutBranchTouchesNothing", () => {
   test("SpawnWithoutBranchTouchesNothing", async () => {
     const e = newEnv();
-    const tk = await orchestratedTask(e);
+    const tk = await leadTask(e);
     const switches = e.git.called("SwitchCreate").length;
     const adds = e.git.called("AddDetachedWorktree").length;
 
@@ -307,7 +307,7 @@ describe("TestSpawnWithoutBranchTouchesNothing", () => {
 describe("TestSpawnChecksEveryRepoWhenDeciding", () => {
   test("SpawnChecksEveryRepoWhenDeciding", async () => {
     const e = newEnv();
-    const tk = await orchestratedTask(e);
+    const tk = await leadTask(e);
     const br = branch.newName("align-url");
     e.git.branches.clear();
     e.git.addBranch(abs("/ghq/github.com/kukv/stratus"), br);
@@ -327,7 +327,7 @@ describe("TestSpawnChecksEveryRepoWhenDeciding", () => {
 describe("TestSpawnFailureLeavesBranchUndecided", () => {
   test("SpawnFailureLeavesBranchUndecided", async () => {
     const e = newEnv();
-    const tk = await orchestratedTask(e);
+    const tk = await leadTask(e);
     const updateErr = new Error("update failed");
     e.tasks.updateErr = updateErr;
     expect(await caught(e.svc.spawn(tk.id, "aurora", branch.newName("align-url"), true))).toBe(updateErr);
@@ -365,7 +365,7 @@ describe("TestSpawnSkipsTouchedCheckout", () => {
   for (const tc of cases) {
     test(tc.name, async () => {
       const e = newEnv();
-      const tk = await orchestratedTask(e);
+      const tk = await leadTask(e);
       await tc.touch(e, tk);
       e.git.calls = [];
 
@@ -380,7 +380,7 @@ describe("TestSpawnSkipsTouchedCheckout", () => {
 describe("TestSpawnApprovalFollowsLeadSession", () => {
   test("リードのセッションが承認を求めるなら、作ったシニアは承認待ち", async () => {
     const e = newEnv();
-    const tk = await orchestratedTask(e);
+    const tk = await leadTask(e);
     const a = await e.svc.spawn(tk.id, "aurora", fixLogin, true);
     expect(a.approval).toBe(agent.approvalPending);
     expect(first((await e.tasks.find(tk.id)).agents).approval).toBe(agent.approvalPending);
@@ -388,7 +388,7 @@ describe("TestSpawnApprovalFollowsLeadSession", () => {
 
   test("求めないなら、ワークスペースが求めていても作ったシニアは承認済み", async () => {
     const e = newEnv();
-    const tk = await orchestratedTask(e);
+    const tk = await leadTask(e);
     const a = await e.svc.spawn(tk.id, "aurora", fixLogin, false);
     expect(a.approval).toBe(agent.approvalApproved);
     expect(first((await e.tasks.find(tk.id)).agents).approval).toBe(agent.approvalApproved);
@@ -398,7 +398,7 @@ describe("TestSpawnApprovalFollowsLeadSession", () => {
     const e = newEnv();
     const ws = workspace.open(e.in.workspace, abs("/ws/alpha"), [], false);
     e.svc = new Service({ ...e.deps, workspaces: new tasktest.Workspaces([ws]) });
-    const tk = await orchestratedTask(e);
+    const tk = await leadTask(e);
     const a = await e.svc.spawn(tk.id, "aurora", fixLogin, true);
     expect(a.approval).toBe(agent.approvalPending);
   });
@@ -412,7 +412,7 @@ describe("TestRequireSpawnable", () => {
   // spawnableEnv は aurora と stratus のタスク(エージェント 0 体)と、候補に nimbus がある Env を返す。
   async function spawnableEnv(): Promise<{ e: Env; tk: task.Task }> {
     const e = newEnv();
-    const tk = await orchestratedTask(e);
+    const tk = await leadTask(e);
     e.git.branches.clear();
     e.repos.items = [repo.judge(abs(nimbusDir), true)];
     return { e, tk };

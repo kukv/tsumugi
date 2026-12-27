@@ -103,9 +103,9 @@ export function newTask(): task.Task {
   });
 }
 
-// newOrchestratedTask はセッション ID つきのオーケストレーター、チェックアウト 2 つ、
+// newLeadTask はセッション ID つきのオーケストレーター、チェックアウト 2 つ、
 // 1 つ目のチェックアウトで動くエージェント 1 体のタスクを返す。
-export function newOrchestratedTask(): task.Task {
+export function newLeadTask(): task.Task {
   const ws = newWorkspace();
   const name = taskName("x を足す");
   const br = branchName("feat/x");
@@ -128,7 +128,7 @@ export function newOrchestratedTask(): task.Task {
       branch: branch.zeroName,
     },
   ];
-  const o = agent.newOrchestrator(agent.newID(), dir).withSession(sessionID("sess-o"));
+  const o = agent.newLead(agent.newID(), dir).withSession(sessionID("sess-o"));
   const first = cs[0];
   const a = agent.newAgent(
     agent.newID(),
@@ -140,7 +140,7 @@ export function newOrchestratedTask(): task.Task {
     first.base,
     agent.approvalApproved,
   );
-  const tk = task.createOrchestrated(task.newID(), ws, name, o, cs).withBranch(br);
+  const tk = task.createWithLead(task.newID(), ws, name, o, cs).withBranch(br);
   return tk.with({ agents: [...tk.agents, a] });
 }
 

@@ -148,7 +148,7 @@ export function wsTools(role: agent.Role, caller: agent.ID, h: WsHandlers, revie
       handle: guarded(async (_args, signal) => ok(membersText(await h.list(caller, signal)))),
     },
   ];
-  if (agent.isOrchestrator(role)) {
+  if (agent.isLead(role)) {
     tools.push({
       name: "ws_spawn",
       description:
@@ -212,7 +212,7 @@ export function wsTools(role: agent.Role, caller: agent.ID, h: WsHandlers, revie
       }),
     });
   }
-  if (review && agent.isOrchestrator(role)) {
+  if (review && agent.isLead(role)) {
     tools.push({
       name: "ws_approve",
       description: "シニアの spec を承認し、実装に入らせる。要件に関わる点があれば、通す前に利用者に確かめる",

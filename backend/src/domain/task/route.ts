@@ -5,15 +5,15 @@ import type { Maybe } from "../maybe";
 import type { Task } from "./task";
 
 // caller がこのタスクのオーケストレーターでなければ ConflictError を投げる。
-export function requireOrchestrator(t: Task, caller: agent.ID): void {
-  if (!t.isOrchestrator(caller)) {
+export function requireLead(t: Task, caller: agent.ID): void {
+  if (!t.isLead(caller)) {
     throw new ConflictError("オーケストレーターだけが使えます");
   }
 }
 
-// requireSenior は caller がリードでない(シニアである)ことを確かめる。リードなら ConflictError。
-export function requireSenior(t: Task, caller: agent.ID): void {
-  if (t.isOrchestrator(caller)) {
+// requireAgent は caller がリードでない(シニアである)ことを確かめる。リードなら ConflictError。
+export function requireAgent(t: Task, caller: agent.ID): void {
+  if (t.isLead(caller)) {
     throw new ConflictError("シニアだけが使えます");
   }
 }
@@ -22,19 +22,19 @@ export function requireSenior(t: Task, caller: agent.ID): void {
 // エージェントが送れる宛先は lead だけ(前の名前 orchestrator も受け付ける)。リードはエージェントの名前で送る。
 export function recipient(t: Task, from: agent.ID, to: agent.Name): agent.Agent {
   // オーケストレートされたタスクかに加えて、オーケストレーターを持っているかも見る
-  const o = t.orchestratorIfAny();
+  const o = t.leadIfAny();
   if (!o.ok) {
     throw new ConflictError("ソロのタスクには送り先がありません");
   }
   const sender = t.agent(from);
-  const toOrchestrator = agent.isLeadName(to);
-  if (!t.isOrchestrator(sender.id)) {
-    if (!toOrchestrator) {
+  const toLead = agent.isLeadName(to);
+  if (!t.isLead(sender.id)) {
+    if (!toLead) {
       throw new ValidationError("エージェントが送れる宛先は lead だけです");
     }
     return o.value;
   }
-  if (toOrchestrator) {
+  if (toLead) {
     throw new ValidationError("自分には送れません");
   }
   const a = t.agents.find((x) => x.name.equals(to));
@@ -47,7 +47,7 @@ export function recipient(t: Task, from: agent.ID, to: agent.Name): agent.Agent 
 // 利用者が id のエージェントに送ったことを知らせる先を返す。
 // オーケストレーターのいるタスクのエージェントなら、オーケストレーター。それ以外は ok が false。
 export function userCopyTo(t: Task, id: agent.ID): Maybe<agent.Agent> {
-  const o = t.orchestratorIfAny();
+  const o = t.leadIfAny();
   if (!o.ok || t.index(id) < 0) {
     return { ok: false };
   }

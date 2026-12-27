@@ -577,7 +577,7 @@ export class Manager {
   }
 
   // timeline は記録を画面の項目に組む。いま待っている許可確認は pending、それ以外の未解決は expired になる。
-  // オーケストレーターの会話は、エージェントとのやり取りを作業の行にして組む(timeline.buildOrchestrator)。
+  // オーケストレーターの会話は、エージェントとのやり取りを作業の行にして組む(timeline.buildLead)。
   // タスクを閉じて消えたエージェントは、記録も消えているので空を返す(閉じた直後の取り直しでエラーを出さない)。
   async timeline(id: agent.ID, signal?: AbortSignal): Promise<readonly timeline.Item[]> {
     let a: agent.Agent;
@@ -587,7 +587,7 @@ export class Manager {
       if (err instanceof NotFoundError) return [];
       throw err;
     }
-    const build = agent.isOrchestrator(a.role) ? timeline.buildOrchestrator : timeline.build;
+    const build = agent.isLead(a.role) ? timeline.buildLead : timeline.build;
     const e = this.entry(id);
     // 記録と待ちの一覧を同じ時点で見る(mu の中で保存と待ちの出し入れをしているので)
     return e.mu.run(async () => {

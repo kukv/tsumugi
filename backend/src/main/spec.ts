@@ -41,7 +41,7 @@ export async function spec(t: task.Task, a: agent.Agent, d: SpecDeps, signal?: A
   const w = await d.workspaces.find(t.workspace, signal);
   const tail = withPolicy(await readPolicy(w.dir, a.role, d, signal));
   const tools = wsTools(a.role, a.id, d.handlers(), w.specReview);
-  if (agent.isOrchestrator(a.role)) {
+  if (agent.isLead(a.role)) {
     return {
       cwd: t.dir,
       systemPrompt: leadPrompt(t) + tail,
@@ -69,7 +69,7 @@ export async function spec(t: task.Task, a: agent.Agent, d: SpecDeps, signal?: A
     disallowedTools: [],
     guard: { ok: true, value: agentGuard(t, a, d, w.specReview) },
     sandbox: w.sandbox
-      ? { ok: true, value: sandbox.forSenior(a.worktree, await d.gitDirs.of(a.worktree, signal)) }
+      ? { ok: true, value: sandbox.forAgent(a.worktree, await d.gitDirs.of(a.worktree, signal)) }
       : { ok: false },
     tools,
   };
@@ -109,7 +109,7 @@ function leadGuard(t: task.Task, d: SpecDeps): LeadGuard {
     taskDir: t.dir,
     current: async (signal) => {
       const now = await d.tasks.find(t.id, signal);
-      return { own: now.leadCheckouts().map((c) => c.worktree), seniors: now.seniorWorktrees() };
+      return { own: now.leadCheckouts().map((c) => c.worktree), agents: now.agentWorktrees() };
     },
   };
 }
@@ -120,7 +120,7 @@ async function leadScope(t: task.Task, d: SpecDeps, signal?: AbortSignal): Promi
   const own = await Promise.all(
     t.leadCheckouts().map(async (c) => ({ worktree: c.worktree, dirs: await d.gitDirs.of(c.worktree, signal) })),
   );
-  return sandbox.forLead(own, t.seniorWorktrees());
+  return sandbox.forLead(own, t.agentWorktrees());
 }
 
 // rolePrompt はシニアの役割の指示。タスクには必ずリードがいる前提で、報告の宛先を lead にする。

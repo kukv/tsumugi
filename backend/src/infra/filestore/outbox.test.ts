@@ -16,7 +16,7 @@ describe("TestOutboxSurvivesReopen", () => {
         at: new Date(at),
         role: timeline.roleUser,
         text: "一つ目",
-        from: timeline.fromOrchestrator,
+        from: timeline.fromLead,
       }),
       new timeline.Event({
         kind: timeline.kindMessage,
