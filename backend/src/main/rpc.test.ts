@@ -45,6 +45,7 @@ const requestKeys = {
   closeWorkspace: true,
   openPolicy: true,
   setSpecReview: true,
+  setSandbox: true,
   settings: true,
   saveLocations: true,
   checkLocation: true,

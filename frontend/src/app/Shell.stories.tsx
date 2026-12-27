@@ -53,7 +53,7 @@ export const タスク0件: Story = {
   decorators: [
     withApi({
       tree: async () => [
-        { name: "blog", dir: "/Users/me/dev/workspaces/blog", repos: [], specReview: true, tasks: [] },
+        { name: "blog", dir: "/Users/me/dev/workspaces/blog", repos: [], specReview: true, sandbox: true, tasks: [] },
       ],
     }),
   ],

@@ -461,7 +461,7 @@ function creating(initial: WorkspaceView[]): Partial<Api> {
     createWorkspace: async (name) =>
       void (tree = [
         ...tree,
-        { name, dir: `/Users/me/dev/workspaces/${name}`, repos: [], specReview: true, tasks: [] },
+        { name, dir: `/Users/me/dev/workspaces/${name}`, repos: [], specReview: true, sandbox: true, tasks: [] },
       ]),
   };
 }
@@ -547,7 +547,7 @@ test("タスクの無いワークスペースでは、作り方を案内し、�
   renderWithApi(<Shell />, {
     api: fakeApi({
       tree: async () => [
-        { name: "blog", dir: "/Users/me/dev/workspaces/blog", repos: [], specReview: true, tasks: [] },
+        { name: "blog", dir: "/Users/me/dev/workspaces/blog", repos: [], specReview: true, sandbox: true, tasks: [] },
       ],
     }),
   });
@@ -824,7 +824,14 @@ test("ワークスペースを閉じる確認の間に通知から別の会話�
   const blogTask = { ...soloOther, id: "00000000-0000-4000-8000-000000000198", workspace: "blog", title: "blog-task" };
   let tree: WorkspaceView[] = [
     sampleTree[0],
-    { name: "blog", dir: "/Users/me/dev/workspaces/blog", repos: [], specReview: true, tasks: [blogTask] },
+    {
+      name: "blog",
+      dir: "/Users/me/dev/workspaces/blog",
+      repos: [],
+      specReview: true,
+      sandbox: true,
+      tasks: [blogTask],
+    },
     sampleTree[1],
   ];
   const { user, open } = await startWithEvents({

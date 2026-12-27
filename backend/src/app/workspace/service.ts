@@ -107,6 +107,14 @@ export class Service {
     return w;
   }
 
+  // name のワークスペースの、サンドボックスを使うかを切り替えて保存し、保存したワークスペースを返す。
+  // なければ NotFoundError を投げる。
+  async setSandbox(name: workspace.Name, on: boolean, signal?: AbortSignal): Promise<workspace.Workspace> {
+    const w = workspace.withSandbox(await this.deps.repo.find(name, signal), on);
+    await this.deps.repo.save(w, signal);
+    return w;
+  }
+
   // name のワークスペースの方針ファイルのパスを返す。ファイルが無ければ雛形(厳しめ)を書く。なければ NotFoundError を投げる。
   async preparePolicy(name: workspace.Name, signal?: AbortSignal): Promise<fspath.Abs> {
     const w = await this.deps.repo.find(name, signal);
