@@ -14,6 +14,7 @@ import type { TaskActions } from "../features/task/TaskMenu";
 import { CloseWorkspaceSheet } from "../features/workspace/CloseWorkspaceSheet";
 import { leadOf, resolveSeen } from "../features/workspace/lastSeen";
 import { NewWorkspaceDialog } from "../features/workspace/NewWorkspaceDialog";
+import { PolicyDialog } from "../features/workspace/PolicyDialog";
 import { RenameWorkspaceDialog } from "../features/workspace/RenameWorkspaceDialog";
 import { Sidebar } from "../features/workspace/Sidebar";
 import { taskActivity } from "../features/workspace/taskStatus";
@@ -67,6 +68,7 @@ export function Shell() {
   const [archivingTaskId, setArchivingTaskId] = useState<string | null>(null);
   const [closingWorkspaceName, setClosingWorkspaceName] = useState<string | null>(null);
   const [renamingWorkspaceName, setRenamingWorkspaceName] = useState<string | null>(null);
+  const [policyWorkspaceName, setPolicyWorkspaceName] = useState<string | null>(null);
   const [sidebarShown, setSidebarShown] = useState(true);
   // null はまだ選んでいない。既定では開いておく
   const [panelChoice, setPanelChoice] = useState<boolean | null>(null);
@@ -119,6 +121,7 @@ export function Shell() {
   const archivingTask = tasks.find((t) => t.id === archivingTaskId) ?? null;
   const closingWorkspace = workspaces.find((w) => w.name === closingWorkspaceName) ?? null;
   const renamingWorkspace = workspaces.find((w) => w.name === renamingWorkspaceName) ?? null;
+  const policyWorkspace = workspaces.find((w) => w.name === policyWorkspaceName) ?? null;
   const panelShown = task !== null && (panelChoice ?? true);
 
   // 通知の会話に切り替える。ツリーにまだ無ければ(起動した直後や、増えたばかりのエージェント)、取り直して出るまで待つ。
@@ -171,7 +174,8 @@ export function Shell() {
     closingTask !== null ||
     archivingTask !== null ||
     closingWorkspace !== null ||
-    renamingWorkspace !== null;
+    renamingWorkspace !== null ||
+    policyWorkspace !== null;
   const busy = dialogOpen || (openMenus > 0 && !switcherOpen);
   useEffect(() => {
     if (busy) return;
@@ -237,6 +241,7 @@ export function Shell() {
         onPick={selectWorkspace}
         onNew={() => setDialog("workspace")}
         onClose={setClosingWorkspaceName}
+        onEditPolicy={setPolicyWorkspaceName}
         onOpenPolicy={(name) => openPolicy.mutate(name)}
         onToggleSpecReview={(name, on) => setSpecReview.mutate({ name, on })}
         onToggleSandbox={(name, on) => setSandbox.mutate({ name, on })}
@@ -435,6 +440,7 @@ export function Shell() {
           }}
         />
         <SettingsDialog open={dialog === "settings"} onOpenChange={closeDialog} />
+        <PolicyDialog workspace={policyWorkspace} onClose={() => setPolicyWorkspaceName(null)} />
         <CloseWorkspaceSheet
           workspace={closingWorkspace}
           onOpenChange={(open) => {

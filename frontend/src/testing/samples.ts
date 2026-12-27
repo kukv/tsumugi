@@ -6,6 +6,7 @@ import type {
   ItemView,
   ModelView,
   OutcomeView,
+  PolicyView,
   PullRequestView,
   RepoOptionView,
   SettingsView,
@@ -811,4 +812,18 @@ export const sampleAttachmentItem: ItemView = {
     { id: "file-1", name: "画面.png", size: 120, image: true },
     { id: "file-2", name: "server.log", size: 2048, image: false },
   ],
+};
+
+export const samplePolicy: PolicyView = {
+  text: `# ワークスペースの方針
+
+## リード
+
+- 要件に関わる点は、利用者に上げてください。
+
+## エージェント
+
+- 範囲が広がりそうなときは、実装の前にリードに上げてください。
+`,
+  exists: true,
 };

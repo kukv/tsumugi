@@ -1002,6 +1002,19 @@ test("「方針を開く」で、選んでいるワークスペースの方針�
   await waitFor(() => expect(openPolicy).toHaveBeenCalledWith("home-lab"));
 });
 
+test("「方針を編集」で、選んでいるワークスペースの方針をアプリの中で編集し、閉じるとフォーカスを戻す", async () => {
+  const policy = vi.fn(async () => ({ text: "今の方針", exists: true }));
+  const { user } = await start({ policy });
+  await pick(user, "ワークスペース home-lab", "方針を編集");
+  const field = await screen.findByRole("textbox", { name: "tsumugi.md" });
+  await waitFor(() => expect(document.activeElement).toBe(field));
+  expect(policy).toHaveBeenCalledWith("home-lab");
+
+  await user.click(button("キャンセル"));
+  await noDialog();
+  expect(document.activeElement).toBe(button("ワークスペース home-lab"));
+});
+
 // sampleTeamTask のメンバー全員を同じ状態にしたツリー。先頭のタスク(fix-warden-login)はそのまま
 const teamTree = (status: string): WorkspaceView[] => [
   {

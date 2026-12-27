@@ -14,6 +14,7 @@ function open(workspaces: WorkspaceView[], current: WorkspaceView | null = works
     onPick: vi.fn(),
     onNew: vi.fn(),
     onClose: vi.fn(),
+    onEditPolicy: vi.fn(),
     onOpenPolicy: vi.fn(),
     onToggleSpecReview: vi.fn(),
     onToggleSandbox: vi.fn(),
@@ -54,6 +55,7 @@ test("ツリーの順に返事待ちの件数と ⌘ の番号を付けて並べ
     "task-mgmt ⌘2",
     "新しいワークスペース",
     "名前を変更",
+    "方針を編集",
     "方針を開く",
     "spec の承認: オン",
     "サンドボックス: オン",
@@ -106,6 +108,7 @@ test("6 個以上なら絞り込む欄にフォーカスが入り、打つと名
     "blog ⌘4",
     "新しいワークスペース",
     "名前を変更",
+    "方針を編集",
     "方針を開く",
     "spec の承認: オン",
     "サンドボックス: オン",
@@ -116,6 +119,7 @@ test("6 個以上なら絞り込む欄にフォーカスが入り、打つと名
   expect(rows()).toEqual([
     "新しいワークスペース",
     "名前を変更",
+    "方針を編集",
     "方針を開く",
     "spec の承認: オン",
     "サンドボックス: オン",
@@ -132,7 +136,7 @@ test("閉じて開き直すと、絞り込みの文字は空に戻る", async ()
 
   await user.click(screen.getByRole("button", { name: "切り替える" }));
   expect(screen.getByRole("textbox", { name: "絞り込み" })).toHaveProperty("value", "");
-  expect(rows()).toHaveLength(12);
+  expect(rows()).toHaveLength(13);
 });
 
 test("行を押すと選び、メニューを閉じる", async () => {
