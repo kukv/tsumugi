@@ -457,7 +457,7 @@ describe("TestBuildLeadRealOrder", () => {
   });
 });
 
-// リードの会話では、アプリからの知らせ(引き継ぎ)を吹き出しにせず、作業の「引き継ぎ」の行にする。
+// リードの会話では、アプリからの知らせ(引き継ぎなど)を吹き出しにせず、作業の「アプリからの知らせ」の行にする。
 describe("TestBuildLeadFoldsHandoff", () => {
   test("BuildLeadFoldsHandoff", () => {
     const items = timeline.buildLead(
@@ -477,7 +477,7 @@ describe("TestBuildLeadFoldsHandoff", () => {
       done: true,
       id: "handoff:0",
     });
-    expect(tool.label()).toBe("引き継ぎ");
+    expect(tool.label()).toBe("アプリからの知らせ");
     expect(at(items, 1)).toMatchObject({ from: "", text: "お願いします" });
   });
 });

@@ -13,6 +13,7 @@ export type CreateTaskInput = rpc.CreateTaskInput;
 export type SettingsView = rpc.SettingsView;
 export type WorkspaceClosedView = rpc.WorkspaceClosedView;
 export type ChangesView = rpc.ChangesView;
+export type OutcomeView = rpc.OutcomeView;
 export type PullRequestView = rpc.PullRequestView;
 export type RepoOptionView = rpc.RepoOptionView;
 export type LocationView = rpc.LocationView;
@@ -107,12 +108,13 @@ export interface Api {
   interrupt(agentId: string): Promise<void>;
   respondPermission(agentId: string, requestId: string, allow: boolean): Promise<void>;
   answerQuestion(agentId: string, requestId: string, answers: AnswerInput[]): Promise<void>;
-  // エージェントのブランチの、コミット済みの差分の量と未コミットのファイルの数
-  changes(agentId: string): Promise<ChangesView>;
-  // エージェントのブランチの PR。無ければ exists が false
-  pullRequest(agentId: string): Promise<PullRequestView>;
-  // エージェントに PR を作るよう頼む(PR はエージェントが作る)。イベントは来ないので、終わったら changes と pullRequest を取り直す
-  requestPullRequest(agentId: string): Promise<void>;
+  // 次の 3 つは、TaskView の outcomes の 1 行(agentId と worktree の組)を渡す
+  // ブランチの、コミット済みの差分の量と未コミットのファイルの数
+  changes(agentId: string, worktree: string): Promise<ChangesView>;
+  // ブランチの PR。無ければ exists が false
+  pullRequest(agentId: string, worktree: string): Promise<PullRequestView>;
+  // エージェントかリードに PR を作るよう頼む(PR は頼まれた側が作る)。イベントは来ないので、終わったら changes と pullRequest を取り直す
+  requestPullRequest(agentId: string, worktree: string): Promise<void>;
   // タスクの表示名を変える。空にすると作ったときのタスク名の表示に戻る
   renameTask(taskId: string, title: string): Promise<void>;
   checkClose(taskId: string): Promise<BlockerView[]>;
@@ -174,7 +176,7 @@ function strings(v: unknown): string[] {
 
 // 中の一覧の null を [] にそろえる(契約は [] を返すが、届いた値に null があっても崩れないように)。electrobun.ts が使う
 export function task(t: rpc.TaskView): TaskView {
-  return { ...t, agents: t.agents ?? [] };
+  return { ...t, agents: t.agents ?? [], outcomes: t.outcomes ?? [] };
 }
 
 export function workspace(w: rpc.WorkspaceView): WorkspaceView {

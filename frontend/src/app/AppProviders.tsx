@@ -9,25 +9,29 @@ export type AppContext = {
   events: ConnectAgentEvents;
   windowFrame: ConnectWindowFrame;
   platform: Platform;
+  // 画面に出す版(version.ts の versionLabel)
+  version: string;
 };
 
 const Context = createContext<AppContext | null>(null);
 
-// events と windowFrame と platform は省略可。省略時は何も購読せず、mac とする(テストや Storybook 向け)
+// events と windowFrame と platform と version は省略可。省略時は何も購読せず、mac の dev とする(テストや Storybook 向け)
 export function AppContextProvider({
   api,
   events = noopEvents,
   windowFrame = noopWindow,
   platform = "mac",
+  version = "dev",
   children,
 }: {
   api: Api;
   events?: ConnectAgentEvents;
   windowFrame?: ConnectWindowFrame;
   platform?: Platform;
+  version?: string;
   children: ReactNode;
 }) {
-  return <Context.Provider value={{ api, events, windowFrame, platform }}>{children}</Context.Provider>;
+  return <Context.Provider value={{ api, events, windowFrame, platform, version }}>{children}</Context.Provider>;
 }
 
 export function useApp(): AppContext {

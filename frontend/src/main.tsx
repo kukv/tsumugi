@@ -12,6 +12,7 @@ import { createMessageHub } from "./app/electrobunMessages";
 import { connectElectrobunWindow } from "./app/electrobunWindow";
 import { platformFromUserAgent } from "./app/platform";
 import { createQueryClient } from "./app/queryClient";
+import { versionLabel } from "./app/version";
 import "./theme/index.css";
 
 // bun からのメッセージは hub が受け、イベントと窓の購読に配る
@@ -31,6 +32,7 @@ ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
         events={connectElectrobunEvents(hub.subscribe)}
         windowFrame={connectElectrobunWindow(hub.subscribe)}
         platform={platformFromUserAgent(navigator.userAgent)}
+        version={versionLabel(__APP_VERSION__)}
       >
         <App />
       </AppContextProvider>

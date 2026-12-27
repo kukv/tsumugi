@@ -67,9 +67,9 @@ export type TsumugiRPC = {
       interrupt: Request<{ agentId: string }, void>;
       respondPermission: Request<{ agentId: string; requestId: string; allow: boolean }, void>;
       answerQuestion: Request<{ agentId: string; requestId: string; answers: AnswerInput[] }, void>;
-      changes: Request<{ agentId: string }, ChangesView>;
-      pullRequest: Request<{ agentId: string }, PullRequestView>;
-      requestPullRequest: Request<{ agentId: string }, void>;
+      changes: Request<{ agentId: string; worktree: string }, ChangesView>;
+      pullRequest: Request<{ agentId: string; worktree: string }, PullRequestView>;
+      requestPullRequest: Request<{ agentId: string; worktree: string }, void>;
       renameTask: Request<{ taskId: string; title: string }, void>;
       checkClose: Request<{ taskId: string }, BlockerView[]>;
       closeTask: Request<{ taskId: string }, void>;

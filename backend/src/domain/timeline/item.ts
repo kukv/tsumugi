@@ -94,7 +94,7 @@ export const toolWsBranch = "mcp__tsumugi__ws_branch";
 export const toolWsSpec = "mcp__tsumugi__ws_spec";
 // 道具ではなく、リードに届いたエージェントの文の行。
 export const toolReceived = "tsumugi:received";
-// 道具ではなく、昇格のときにアプリがリードに渡した引き継ぎの行。
+// 道具ではなく、アプリがリードに届けた知らせ(昇格の引き継ぎ、PR の依頼など)の行。名前は最初に作った引き継ぎのまま。
 export const toolHandoff = "tsumugi:handoff";
 
 // ws の道具の、画面に出す名前。ws_msg が作業に残るのは入力が読めなかったときだけ。
@@ -105,7 +105,7 @@ const toolLabels: ReadonlyMap<string, string> = new Map([
   [toolWsAdd, "リポジトリを追加"],
   [toolWsBranch, "ブランチを作成"],
   [toolReceived, "メッセージを受信"],
-  [toolHandoff, "引き継ぎ"],
+  [toolHandoff, "アプリからの知らせ"],
 ]);
 
 // Tool の組み立てに使う値。name のほかは、書かなければゼロ値になる。
@@ -249,7 +249,7 @@ export function build(
 // build との違い: ws_spawn と ws_msg の tool_use は作業の行のまま、相手と本文を付ける。
 // エージェントから届いた文は作業の行にし、前後の作業とまとめる。
 // 利用者がエージェントに直接書いた文の写し(宛先つきの user の message)は出さない。
-// アプリからの知らせ(fromApp)は「引き継ぎ」の作業の行にする。利用者に向けた知らせ(fromAppToUser)は、build と同じく message のまま出す。
+// 知らせ(fromApp)は「アプリからの知らせ」の作業の行にする。利用者に向けた知らせ(fromAppToUser)は、build と同じく message のまま出す。
 export function buildLead(
   events: readonly event.Event[],
   live: (requestID: string) => boolean,

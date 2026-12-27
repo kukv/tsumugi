@@ -74,6 +74,12 @@ export function taskView(t: task.Task, status: (id: agent.ID) => agent.Status, r
     model: t.choice.model.toString(),
     effort: t.choice.effort,
     agents,
+    outcomes: t.branchedWorktrees().map((w) => ({
+      agentId: w.owner.id.toString(),
+      worktree: w.name.toString(),
+      branch: w.branch.toString(),
+      lead: agent.isLead(w.owner.role),
+    })),
   };
 }
 

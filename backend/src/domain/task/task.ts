@@ -13,6 +13,8 @@ import type { Checkout, Pick } from "./checkout";
 import * as checkoutImpl from "./checkout";
 import * as migrateImpl from "./migrate";
 import type { Name } from "./name";
+import type { OwnedWorktree } from "./outcome";
+import * as outcomeImpl from "./outcome";
 import * as routeImpl from "./route";
 import type { SpawnPlan } from "./spawn";
 import * as spawnImpl from "./spawn";
@@ -22,6 +24,7 @@ import { type Title, zeroTitle } from "./title";
 export { type Checkout, type Pick, planCheckouts } from "./checkout";
 export { requireNoTasksIn } from "./close";
 export { Name, newName } from "./name";
+export type { OwnedWorktree } from "./outcome";
 export { maxAgents, type SpawnPlan } from "./spawn";
 export { newTitle, Title, zeroTitle } from "./title";
 
@@ -380,6 +383,14 @@ export class Task {
   // migrate.ts
   migrateSolo(lead: agent.Agent): Task {
     return migrateImpl.migrateSolo(this, lead);
+  }
+
+  // outcome.ts
+  branchedWorktrees(): readonly OwnedWorktree[] {
+    return outcomeImpl.branchedWorktrees(this);
+  }
+  branchedWorktree(id: agent.ID, name: agent.Name): OwnedWorktree {
+    return outcomeImpl.branchedWorktree(this, id, name);
   }
 
   // route.ts

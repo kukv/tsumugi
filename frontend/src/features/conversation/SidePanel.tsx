@@ -5,8 +5,6 @@ import { Outcomes } from "./Outcomes";
 
 // 会話の右の欄。上にコンテキストの使用率、下に成果
 export function SidePanel({ task, onOpen }: { task: TaskView; onOpen: (agent: AgentView) => void }) {
-  // 成果にリードは入れない(ブランチを持たない)
-  const members = task.agents.filter((a) => a.role !== "lead");
   return (
     <aside
       aria-label="タスクの様子"
@@ -18,7 +16,7 @@ export function SidePanel({ task, onOpen }: { task: TaskView; onOpen: (agent: Ag
       </div>
       <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-2.5 pt-0.5 pb-3">
         <ContextList agents={task.agents} onOpen={onOpen} />
-        <Outcomes agents={members} />
+        <Outcomes rows={task.outcomes} />
       </div>
     </aside>
   );

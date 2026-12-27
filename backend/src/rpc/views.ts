@@ -20,6 +20,7 @@ export type AgentView = {
 // title は画面に出す表示名(付けていなければ name と同じ。domain の Task.displayName が決める)。
 // model と effort は選んだモデルの ID とエフォート(既定なら空)。
 // agents はリード(いれば先頭)とエージェント。
+// outcomes は成果の欄に出す行を、出す順に並べたもの(ブランチを切った worktree だけ)。
 export type TaskView = {
   id: string;
   name: string;
@@ -28,6 +29,16 @@ export type TaskView = {
   model: string;
   effort: string;
   agents: AgentView[];
+  outcomes: OutcomeView[];
+};
+
+// OutcomeView は成果の欄の 1 行。agentId と worktree(名前)の組で、差分と PR を引く。
+// worktree はエージェントの行ではエージェント名。lead はリードの worktree か(1 体のリードが何行も持てる)。
+export type OutcomeView = {
+  agentId: string;
+  worktree: string;
+  branch: string;
+  lead: boolean;
 };
 
 // WorkspaceView はワークスペース。dir は記録にあるディレクトリ(今の置き場所から組み立てない)。
@@ -161,7 +172,7 @@ export type BlockerView = {
   unpushed: number;
 };
 
-// ChangesView はエージェントのブランチの変更の量。files / added / deleted はコミット済みの差分、uncommitted は未コミットのファイルの数。
+// ChangesView はエージェントかリードのブランチの変更の量。files / added / deleted はコミット済みの差分、uncommitted は未コミットのファイルの数。
 // canOpenPullRequest は、PR にできる進んだコミットがあるか(PR がもうあるかは見ない)。
 export type ChangesView = {
   files: number;
@@ -171,7 +182,7 @@ export type ChangesView = {
   canOpenPullRequest: boolean;
 };
 
-// PullRequestView はエージェントのブランチの PR。exists が false なら、ほかの項目は空。
+// PullRequestView はエージェントかリードのブランチの PR。exists が false なら、ほかの項目は空。
 // notHosted は GitHub のリポジトリではないか(真なら exists は偽)。
 // state は "draft" / "open" / "merged" / "closed"、review は "none" / "required" / "approved" / "changes_requested"、
 // CI は "none" / "pending" / "success" / "failure"。
