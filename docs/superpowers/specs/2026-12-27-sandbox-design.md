@@ -31,6 +31,7 @@
 ### 失敗とみなすこと
 - 普段の作業(コミット、push、PR を作る、依存を入れる)が、サンドボックスのせいで黙って落ち、利用者が理由を知れない。
 - サンドボックスを掛けたつもりで、実は掛かっていない(起動の失敗を見逃して、縛りなしで動く)。
+- 注: GPG の署名(gpg-agent のソケットを許していない)と、許した場所の外に状態を書く道具(`~/.local/state/mise` など)は落ちる。これは黙って落ちるのではなく、エージェントがリードに上げることで利用者に伝える。
 
 ## 3. 実機で確かめたこと(Mac、SDK 0.3.358、claude 2.1.358)
 
@@ -70,15 +71,17 @@
 - `settingsDelivery: "initialize"` を渡す(claude 2.1.327 以上が要る。今の最低の版を確かめ、足りなければ上げる)。
 
 ### 5.2 ファイルの書き込み
-- シニア: cwd(担当の worktree)のままで足りる。足すのは下の「共通」だけ。
+- シニア: cwd は担当の worktree のまま。書ける所は cwd と下の「共通」のキャッシュで足り、`allowWrite` には何も足さない。塞ぐ所は次のとおり指定する。
   - `denyWrite`: 本体の `.git` の `HEAD`・`index`・`hooks`・`config` と、自分の worktree の git の置き場の `commondir`・`gitdir`・`config.worktree`(この 3 つを書き換えると、サンドボックスの外で走る git に別の共通の置き場の hooks や設定を読ませられる。git は普段書かない)。
+  - `denyWrite`: 担当の worktree の `.git`・`.claude/settings.json`・`.claude/settings.local.json`・`.mcp.json`。`.git`(git の置き場を指すファイル)を書き換えると、アプリが走らせる `git status` に別の置き場の hooks や設定を読ませられる。Claude の設定と `.mcp.json` を書き換えると、あとでそこで始まるセッションのフックや MCP サーバーとして、サンドボックスの外でコードが走る。シニアでは Claude Code が既定で塞いでいたが、既定に頼らず指定する。
 - リード: cwd はタスクのディレクトリのまま。そのうえで次を指定する。
   - `allowWrite`: タスクのリポごとの、リードの worktree の git の置き場(本体の `.git/worktrees/<名前>`)と、本体の `.git` の `objects`・`refs`・`logs`・`packed-refs`・`packed-refs.lock`・`packed-refs.new`(後ろの 2 つは git が `packed-refs` を書き換えるときに作る)。本体の `.git` の根は開けない。
-  - `denyWrite`: シニアの worktree。シニアの git の置き場(本体の `.git/worktrees/<名前>`)は、共通の置き場の根を開けず cwd の外でもあるので、もともと書けない。入れずに済むので git の置き場を引かず、シニアの worktree が消えていてもリードを起動できる。リードの worktree の git の置き場の `commondir`・`gitdir`・`config.worktree`(理由はシニアと同じ)。本体の `.git` の根を開けないので、`hooks`・`config`・`modules`・ほかの worktree の置き場はもともと書けない(hooks と config は、サンドボックスの外で走る git に命令を仕込めるため開けない)。`refs` は開けたままにし、`git update-ref` で本体のブランチを動かせる穴は残ると割り切る(利用者の判断)。
+  - `denyWrite`: シニアの worktree。シニアの git の置き場(本体の `.git/worktrees/<名前>`)は、共通の置き場の根を開けず cwd の外でもあるので、もともと書けない。入れずに済むので git の置き場を引かず、シニアの worktree が消えていてもリードを起動できる。リードの worktree の git の置き場の `commondir`・`gitdir`・`config.worktree`と、リードの worktree ごとの `.git`・`.claude/settings.json`・`.claude/settings.local.json`・`.mcp.json`(理由はシニアと同じ。リードでは worktree が cwd の下にあり、実機で `.git` と `.claude/settings.local.json` を書けたので、指定が要る)。本体の `.git` の根を開けないので、`hooks`・`config`・`modules`・ほかの worktree の置き場はもともと書けない(hooks と config は、サンドボックスの外で走る git に命令を仕込めるため開けない)。`refs` は開けたままにし、`git update-ref` で本体のブランチを動かせる穴は残ると割り切る(利用者の判断)。
   - `config` を塞ぐので、リードは `git push -u` で上流を記録できない。リードの指示に、push は `-u` を付けずに `git push origin HEAD` で行うよう書く(利用者の判断)。
   - シニアを足したとき、リポを足したときなど、タスクの worktree が変わるたびに、動いているリードのセッションに `applyFlagSettings` で今の範囲を送る。
   - 送れなかったとき(セッションが応えないなど)は、ログに残す。次の起動か再開では、そのときの範囲で掛け直す。それまでのあいだ、シニアの worktree に書く Bash は、今の文字列のガード(`reasonSeniorReadOnly`)が止める(**私の判断**。リードを止めると利用者とのやり取りが切れるため)。
 - 共通: よく使う道具のキャッシュを `allowWrite` に足す。npm(`~/.npm`)、bun(`~/.bun/install/cache`)、pnpm(ストアの場所)、yarn(キャッシュの場所)、mise(キャッシュだけ。道具を入れる場所 `~/.local/share/mise` は開けない。入れた道具がサンドボックスの外でも使われるため。`mise install` は落ちてよい)(利用者の判断。実際の場所はビルダーが既定値と環境変数から求め、実機で確かめる)。
+- 開けたキャッシュに書けることの危うさは残す(利用者の判断)。`~/.npm/_npx` の中身は npx がそのまま走らせ、bun はキャッシュの中身を確かめ直さずに使うので、キャッシュに仕込んだものがサンドボックスの外で走りうる。
 - ほかの道具(cargo、go、pip など)は足さない。利用者が自分の Claude の設定のサンドボックスの指定で足すよう、案内に書く(利用者の判断)。拒否されたことは道具の結果に出るのでエージェントには分かる。画面に印は出さない。
 
 ### 5.2.1 利用者の設定との合流

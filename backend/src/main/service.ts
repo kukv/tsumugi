@@ -163,7 +163,7 @@ export class Service {
   }
 
   // setSandbox はワークスペースの、サンドボックスを使うかを切り替える。
-  // ワークスペースの切り替えは画面へ知らせないので、画面は呼んだあとにツリーを取り直す。
+  // 動いているエージェント(シニアとリード)には、それぞれの次の起動か再開まで効かない。ワークスペースの切り替えは画面へ知らせないので、画面は呼んだあとにツリーを取り直す。
   async setSandbox(name: string, on: boolean): Promise<void> {
     await this.d.workspaces.setSandbox(workspace.newName(name), on);
   }
