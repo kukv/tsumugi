@@ -1,4 +1,5 @@
 // claude CLI が出す記録(Event)。
+import * as attachment from "../attachment/attachment";
 import { quote, ValidationError } from "../errors";
 import { askText } from "./ask";
 
@@ -152,6 +153,7 @@ export type EventInit = {
   readonly requestID?: string;
   readonly outcome?: Outcome | "";
   readonly answers?: ReadonlyMap<string, string>;
+  readonly attachments?: readonly attachment.Attachment[];
 };
 
 // 時刻のゼロ値。
@@ -174,6 +176,7 @@ export class Event {
   readonly requestID: string; // permission_request、permission_resolved
   readonly outcome: Outcome | ""; // permission_resolved
   readonly answers: ReadonlyMap<string, string>; // permission_resolved で質問に答えたとき。質問の文 → 答え
+  readonly attachments: readonly attachment.Attachment[]; // message の user。利用者が付けたもの
 
   constructor(init: EventInit) {
     this.kind = init.kind;
@@ -191,6 +194,7 @@ export class Event {
     this.requestID = init.requestID ?? "";
     this.outcome = init.outcome ?? "";
     this.answers = init.answers ?? new Map();
+    this.attachments = init.attachments ?? [];
   }
 
   // この記録と o が同じメッセージの記録か。溜め置きと時系列に入れた、同じ文を見分ける。
@@ -206,13 +210,18 @@ export class Event {
     );
   }
 
-  // CLI に流す文。アプリからなら「［tsumugi アプリより］」、送り手がいれば「［<from> より］」、
+  // 本文に、添付の名前とコピーのパスの一覧を足した文。添付が無ければ本文のまま。
+  body(): string {
+    return attachment.withPaths(this.text, this.attachments);
+  }
+
+  // CLI に流す文。本文は body()。アプリからなら「［tsumugi アプリより］」、送り手がいれば「［<from> より］」、
   // 宛先があれば「［利用者 → <to>］」を本文の前に付ける。
   prompt(): string {
-    if (this.from === fromApp) return "［tsumugi アプリより］" + this.text;
-    if (this.from !== "") return "［" + this.from + " より］" + this.text;
-    if (this.to !== "") return "［利用者 → " + this.to + "］" + this.text;
-    return this.text;
+    if (this.from === fromApp) return "［tsumugi アプリより］" + this.body();
+    if (this.from !== "") return "［" + this.from + " より］" + this.body();
+    if (this.to !== "") return "［利用者 → " + this.to + "］" + this.body();
+    return this.body();
   }
 
   // 許可確認の記録を、通知に出す 1 文にする。

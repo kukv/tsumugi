@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import * as agent from "../../domain/agent/agent";
+import * as attachment from "../../domain/attachment/attachment";
 import * as model from "../../domain/model/model";
 import * as timeline from "../../domain/timeline/timeline";
+import * as fspathtest from "../../fspathtest/fspathtest";
 import { type Env, events, newEnv, send, turnEnd, waitFor, waitStatus } from "./helpers.test";
 
 const choice = (id: string, effort: model.Effort) => new model.Choice({ model: model.parseID(id), effort });
@@ -85,4 +87,23 @@ test("プロセスが知らせた一覧を保存し、既定を先頭に置い�
   e.cli.last().emitModels([opus]);
   await waitFor(e, "models saved", async () => (await e.mods.last()).length === 1);
   expect((await e.m.models()).map((m) => m.name)).toEqual(["既定", "Opus"]);
+});
+
+test("添付は記録に残し、そのまま渡せる画像だけを文と一緒に送る", async () => {
+  const e = newEnv("s1");
+  const file = (name: string, inline: boolean) =>
+    new attachment.Attachment({
+      id: attachment.newID(),
+      name: attachment.newName(name),
+      path: fspathtest.abs(`/att/${name}`),
+      size: 1,
+      media: "image/png",
+      inline,
+    });
+  const [small, big] = [file("small.png", true), file("big.png", false)];
+  await e.m.send(e.id, "", [small, big]);
+  const ev = (await events(e)).find((x) => timeline.isMessage(x.kind));
+  expect(ev?.attachments).toEqual([small, big]);
+  expect(e.cli.last().sent()).toEqual([ev?.prompt() ?? ""]);
+  expect(e.cli.last().sentImages()).toEqual([[small]]);
 });

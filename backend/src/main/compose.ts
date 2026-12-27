@@ -1,3 +1,4 @@
+import { Service as AttachmentService } from "../app/attachment/service";
 import { Watcher } from "../app/attention/watcher";
 // 各層を手で組み立てる。起動の順は compose のコメントに書く。
 // Electrobun に触れるもの(Host)と、利用者の環境に触れるもの(System)は引数で受け、テストでは偽物に差し替える。
@@ -17,11 +18,13 @@ import { Service as SettingsService } from "../app/settings/service";
 import { type Migration, Service as TaskService } from "../app/task/service";
 import { Service as WorkspaceService } from "../app/workspace/service";
 import * as agent from "../domain/agent/agent";
+import * as attachment from "../domain/attachment/attachment";
 import * as fspath from "../domain/fspath/fspath";
 import * as model from "../domain/model/model";
 import * as task from "../domain/task/task";
 import { ClaudeAdapter } from "../infra/agent/claude/adapter";
 import { checkVersion } from "../infra/agent/claude/version";
+import { Attachments } from "../infra/attachments/attachments";
 import * as config from "../infra/config/config";
 import * as filestore from "../infra/filestore/filestore";
 import { Ghq } from "../infra/ghq/ghq";
@@ -128,6 +131,7 @@ export async function compose(host: Host, sys: System): Promise<Composed> {
   if (warning !== "") warnings.push(warning);
   const pluginDir = support.join("claude-plugin");
 
+  const attachments = new Attachments(support.join("attachments"));
   const dirs = new Dirs();
   const git = new Git();
   const settingsService = new SettingsService({ r: store.settings(), d: dirs });
@@ -167,6 +171,7 @@ export async function compose(host: Host, sys: System): Promise<Composed> {
           tasks: store.tasks(),
           workspaces: store.workspaces(),
           policies: { read: (dir, s) => dirs.readPolicy(dir, s) },
+          attachments,
           gitDirs: { of: (wt, s) => git.gitDirs(wt, s) },
         },
         signal,
@@ -192,6 +197,7 @@ export async function compose(host: Host, sys: System): Promise<Composed> {
     timeline: store.timeline(),
     outbox: store.outbox(),
     contexts: store.contexts(),
+    attachments,
     models: store.models(),
     repos: workspaceService,
     publisher,
@@ -232,6 +238,7 @@ export async function compose(host: Host, sys: System): Promise<Composed> {
       now: () => new Date(),
     }),
     settings: settingsService,
+    attachments: new AttachmentService({ store: attachments, tasks: store.tasks(), newID: attachment.newID }),
     attention: watcher,
     warnings: { list: warnings, ready: checked },
     countRepos: (root) => scanner.count(root),
@@ -350,6 +357,7 @@ function probeOptions(cwd: fspath.Abs, pluginDir: fspath.Abs): StartOptions {
     permissionMode: "",
     allowedTools: [],
     disallowedTools: [],
+    readable: [],
     guard: { ok: false },
     sandbox: { ok: false },
     tools: [],

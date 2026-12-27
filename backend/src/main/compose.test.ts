@@ -246,7 +246,9 @@ describe("compose", () => {
     try {
       await c.shutdown.run();
       expect(stopAll).toHaveBeenCalledTimes(1);
-      expect(await c.handlers.send({ agentId: "0193f3a0-0000-7000-8000-000000000002", text: "直して" })).toEqual({
+      expect(
+        await c.handlers.send({ agentId: "0193f3a0-0000-7000-8000-000000000002", text: "直して", attachments: [] }),
+      ).toEqual({
         ok: false,
         error: { code: "conflict", message: "アプリを終了しています" },
       });

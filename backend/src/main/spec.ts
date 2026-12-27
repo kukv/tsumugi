@@ -30,6 +30,8 @@ export type SpecDeps = {
   readonly workspaces: { find(name: workspace.Name, signal?: AbortSignal): Promise<workspace.Workspace> };
   // 方針ファイルの読み方。無ければ { ok: false }。
   readonly policies: { read(dir: fspath.Abs, signal?: AbortSignal): Promise<Maybe<string>> };
+  // エージェントの会話に添付したファイルの置き場所。確認なしで読ませる。
+  readonly attachments: { dir(id: agent.ID): fspath.Abs };
   // worktree の git の置き場の引き方。サンドボックスの範囲を組むときだけ呼ぶ。
   readonly gitDirs: { of(worktree: fspath.Abs, signal?: AbortSignal): Promise<sandbox.GitDirs> };
 };
@@ -52,6 +54,7 @@ export async function spec(t: task.Task, a: agent.Agent, d: SpecDeps, signal?: A
       permissionMode: "",
       allowedTools: [],
       disallowedTools: [],
+      readable: [d.attachments.dir(a.id)],
       guard: { ok: true, value: leadGuard(t, d) },
       sandbox: w.sandbox ? { ok: true, value: await leadScope(t, d, signal) } : { ok: false },
       tools,
@@ -67,6 +70,7 @@ export async function spec(t: task.Task, a: agent.Agent, d: SpecDeps, signal?: A
     permissionMode: "",
     allowedTools: [],
     disallowedTools: [],
+    readable: [d.attachments.dir(a.id)],
     guard: { ok: true, value: agentGuard(t, a, d, w.specReview) },
     sandbox: w.sandbox
       ? { ok: true, value: sandbox.forAgent(a.worktree, await d.gitDirs.of(a.worktree, signal)) }

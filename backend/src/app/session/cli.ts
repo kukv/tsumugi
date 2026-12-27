@@ -1,6 +1,7 @@
 // CLI(claude)を起動するときの境界の型。
 // 実装は infra/agent/claude に置く。app は Agent SDK の型を知らない。
 import type * as agent from "../../domain/agent/agent";
+import type * as attachment from "../../domain/attachment/attachment";
 import type * as command from "../../domain/command/command";
 import type * as fspath from "../../domain/fspath/fspath";
 import type { GuardScope } from "../../domain/guard/guard";
@@ -45,6 +46,8 @@ export type StartOptions = {
   readonly allowedTools: readonly string[];
   // 空なら付けない。
   readonly disallowedTools: readonly string[];
+  // 中のファイルを、確認なしで読ませるディレクトリ(まだ無くてもよい)。
+  readonly readable: readonly fspath.Abs[];
   // ガードの範囲。エージェントにもリードにも有る。
   readonly guard: Maybe<GuardScope>;
   // サンドボックスでの Bash の書き込みの範囲。ok が false なら縛らない。
@@ -91,7 +94,8 @@ export interface Process {
   // applyChoice は動いているプロセスのモデルとエフォートを替える。次の返事から効く。既定のものは変えない(戻す手段が無い)。
   // 断られたか、上限の時間のうちに答えが無ければ ConflictError。
   applyChoice(choice: model.Choice): Promise<void>;
-  sendUser(text: string): Promise<void>;
+  // sendUser は文と、そのまま見せる画像を送る。読めない画像はログに残して除く。
+  sendUser(text: string, images: readonly attachment.Attachment[]): Promise<void>;
   interrupt(): Promise<void>;
   respondPermission(requestID: string, allow: boolean, input: unknown, denyMessage: string): Promise<void>;
   // stop は中断 → stdin を閉じる → timeoutMs 後に子孫ごと止める、の順で止め、終わるまで待つ。

@@ -147,7 +147,7 @@ export class Session {
     signal: AbortSignal,
     onEvent?: (ev: timeline.Event) => void,
   ): Promise<timeline.Event[]> {
-    await this.p.sendUser(text);
+    await this.p.sendUser(text, []);
     const got: timeline.Event[] = [];
     for (;;) {
       const r = await abortable(this.#it.next(), signal);

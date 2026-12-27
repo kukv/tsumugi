@@ -196,6 +196,7 @@ async function main(): Promise<void> {
     // tsumugi の道具の許可(mcp__tsumugi__*)は、道具を渡すとアダプターが足す
     allowedTools: [],
     disallowedTools: [],
+    readable: [],
     guard: {
       ok: true,
       value: {
@@ -220,6 +221,7 @@ async function main(): Promise<void> {
     permissionMode,
     allowedTools: [],
     disallowedTools: [],
+    readable: [],
     guard: {
       ok: true,
       value: {
@@ -541,7 +543,7 @@ async function main(): Promise<void> {
   await step("8. claude が起動を断ったときの終了コード(任意)", (signal) =>
     // 知らない許可モードを渡すと、claude はモデルを呼ぶ前に断る
     withSession("8", bin, leadOpts("smoke-invalid-mode"), signal, async (s, tee) => {
-      await s.p.sendUser("hi").catch(() => {});
+      await s.p.sendUser("hi", []).catch(() => {});
       // 段の上限(signal)で打ち切る
       const evs = await s.drain(signal);
       const errs = evs.filter((e) => timeline.isError(e.kind)).map((e) => e.text);

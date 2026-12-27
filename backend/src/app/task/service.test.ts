@@ -393,6 +393,7 @@ describe("TestCloseClean", () => {
     expect(e.timeline.deleted).toEqual(ids);
     expect(e.outbox.deleted).toEqual(ids);
     expect(e.contexts.deleted).toEqual(ids);
+    expect(e.attachments.deleted).toEqual(ids);
     expect(e.dirs.removed).toEqual([tk.dir]);
     expect(e.tasks.items).toEqual([]);
   });
@@ -643,6 +644,7 @@ describe("TestCloseWithLead", () => {
     expect(e.timeline.deleted).toEqual(members);
     expect(e.outbox.deleted).toEqual(members);
     expect(e.contexts.deleted).toEqual(members);
+    expect(e.attachments.deleted).toEqual(members);
     expect(e.dirs.removed).toEqual([tk.dir]);
     expect(e.tasks.items).toEqual([]);
   });

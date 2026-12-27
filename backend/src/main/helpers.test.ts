@@ -1,5 +1,7 @@
 // main のテストで共有する補助。テストは置かない。
 import { Recorder } from "../app/apptest/recorder";
+import * as attachmenttest from "../app/attachment/attachmenttest/fake";
+import { Service as AttachmentService } from "../app/attachment/service";
 import * as attentiontest from "../app/attention/attentiontest/fake";
 import { Watcher } from "../app/attention/watcher";
 import { Service as OrchestrationService } from "../app/orchestration/service";
@@ -15,6 +17,7 @@ import * as tasktest from "../app/task/tasktest/fake";
 import { Service as WorkspaceService } from "../app/workspace/service";
 import * as workspacetest from "../app/workspace/workspacetest/fake";
 import * as agent from "../domain/agent/agent";
+import * as attachment from "../domain/attachment/attachment";
 import * as branch from "../domain/branch/branch";
 import * as fspath from "../domain/fspath/fspath";
 import * as model from "../domain/model/model";
@@ -116,6 +119,7 @@ export function newEnv(
       permissionMode: "",
       allowedTools: [],
       disallowedTools: [],
+      readable: [],
       guard: { ok: false },
       sandbox: { ok: false },
       tools: [],
@@ -131,6 +135,7 @@ export function newEnv(
       permissionMode: "",
       allowedTools: [],
       disallowedTools: [],
+      readable: [],
       guard: { ok: false },
       sandbox: { ok: false },
       tools: [],
@@ -148,6 +153,7 @@ export function newEnv(
     timeline: tl,
     outbox: new tasktest.Outbox(),
     contexts: new tasktest.Contexts(),
+    attachments: new tasktest.Attachments(),
     models,
     repos: new tasktest.Repos(),
     publisher: new Recorder(),
@@ -190,6 +196,11 @@ export function newEnv(
       notifier: new attentiontest.Notifier(log),
       badge: new attentiontest.Badge(log),
       focused: () => true,
+    }),
+    attachments: new AttachmentService({
+      store: new attachmenttest.Store(fspathtest.abs("/att")),
+      tasks,
+      newID: attachment.newID,
     }),
     warnings: { list: ["版が違います"], ready: Promise.resolve() },
     countRepos,

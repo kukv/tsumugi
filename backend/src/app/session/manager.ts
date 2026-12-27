@@ -1,6 +1,7 @@
 // エージェントのプロセスを持ち、起動・停止・許可確認の待ち・状態の更新を行う。
 // 消えたセッションの始め直しと、送ったメッセージの控えは recover.ts に置く。
 import * as agent from "../../domain/agent/agent";
+import type * as attachment from "../../domain/attachment/attachment";
 import * as command from "../../domain/command/command";
 import { ConflictError, NotFoundError } from "../../domain/errors";
 import type { Maybe } from "../../domain/maybe";
@@ -163,7 +164,7 @@ export class Manager {
   // send は利用者のメッセージを保存して送る。プロセスがなければ、セッション ID があれば再開する形で起動する。
   // 起動できなければ保存しない(画面の入力欄に文が残るので、送り直すと会話に 2 つ並ぶ)。
   // 溜まっているメッセージがあれば、先に流してから送る。
-  send(id: agent.ID, text: string, signal?: AbortSignal): Promise<void> {
+  send(id: agent.ID, text: string, attachments: readonly attachment.Attachment[], signal?: AbortSignal): Promise<void> {
     const e = this.entry(id);
     return e.op.run(async () => {
       if (await e.isRetired()) throw new ConflictError(errRetired);
@@ -173,6 +174,7 @@ export class Manager {
         at: this.deps.now(),
         role: timeline.roleUser,
         text,
+        attachments,
       });
       await this.record(id, e, ev, signal);
       await this.advance(id, e);

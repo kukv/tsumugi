@@ -49,7 +49,7 @@ export function recap(events: readonly event.Event[], name: string): string {
     } else if (ev.to !== "") {
       blocks.push(digestBlock("利用者 → " + ev.to, ev.text));
     } else {
-      blocks.push(digestBlock("利用者", ev.text));
+      blocks.push(digestBlock("利用者", ev.body()));
     }
   }
   return joinDigest(blocks);

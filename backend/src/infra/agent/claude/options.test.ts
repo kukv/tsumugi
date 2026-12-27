@@ -5,7 +5,7 @@ import * as agent from "../../../domain/agent/agent";
 import * as model from "../../../domain/model/model";
 import { toLower } from "../../../domain/strings";
 import * as fspathtest from "../../../fspathtest/fspathtest";
-import { type SdkParts, sdkOptions } from "./options";
+import { type SdkParts, readRule, sdkOptions } from "./options";
 import { sandboxSettings } from "./sandbox";
 
 function opts(): StartOptions {
@@ -19,6 +19,7 @@ function opts(): StartOptions {
     permissionMode: "",
     allowedTools: [],
     disallowedTools: [],
+    readable: [],
     guard: { ok: false },
     sandbox: { ok: false },
     tools: [],
@@ -149,5 +150,20 @@ describe("sdkOptions のサンドボックス", () => {
     const got = sdkOptions({ ...opts(), sandbox: { ok: true, value: scope } }, parts());
     expect(got.sandbox).toEqual(sandboxSettings(scope, sandboxEnv));
     expect(got.settingsDelivery).toBe("initialize");
+  });
+});
+
+describe("readRule", () => {
+  test("絶対パスの読み取りの決まりにする。Windows のドライブは /c の形にする", () => {
+    expect(readRule("/Users/me/Library/Application Support/x")).toBe(
+      "Read(//Users/me/Library/Application Support/x/**)",
+    );
+    expect(readRule("C:\\Users\\me\\x")).toBe("Read(//c/Users/me/x/**)");
+  });
+
+  test("読ませるディレクトリを、渡された許可に足す", () => {
+    const dir = fspathtest.abs("/att/1");
+    const got = sdkOptions({ ...opts(), allowedTools: ["mcp__tsumugi__*"], readable: [dir] }, parts());
+    expect(got.allowedTools).toEqual(["mcp__tsumugi__*", readRule(dir.toString())]);
   });
 });

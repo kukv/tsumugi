@@ -11,8 +11,10 @@ import {
 } from "@anthropic-ai/claude-agent-sdk";
 // 起動した claude を Agent SDK の query() で動かす。
 // 利用者の文は入力の流れ(AsyncIterable)で渡し続け、SDK のメッセージを時系列の記録に写して流す。
+import { readFile } from "node:fs/promises";
 import { PassThrough, type Readable } from "node:stream";
 import type { Process } from "../../../app/session/cli";
+import type * as attachment from "../../../domain/attachment/attachment";
 import type * as command from "../../../domain/command/command";
 import { ConflictError } from "../../../domain/errors";
 import type { Maybe } from "../../../domain/maybe";
@@ -120,6 +122,15 @@ function withStdout(p: SpawnedProcess, stdout: Readable): SpawnedProcess {
     },
   };
   return w;
+}
+
+type ContentBlock = Exclude<SDKUserMessage["message"]["content"], string>[number];
+type ImageBlock = Extract<ContentBlock, { type: "image" }>;
+
+function imageBlock(f: attachment.Attachment, data: Buffer): ImageBlock {
+  // inline の添付は画像だけなので、種類は "" にならない
+  const media_type = f.media as Exclude<attachment.Media, "">;
+  return { type: "image", source: { type: "base64", media_type, data: data.toString("base64") } };
 }
 
 // Channel は 1 人が読む、閉じられる非同期の列。容量の上限は持たない。
@@ -292,9 +303,20 @@ export class ClaudeProcess implements Process {
     }
   }
 
-  async sendUser(text: string): Promise<void> {
+  // sendUser は画像を文の前に並べて送る。画像が無ければ文だけの形で送る。
+  // 読めない画像(消されたなど)は除く。文に置き場所を書いてあるので、エージェントには無いことが分かる。
+  async sendUser(text: string, images: readonly attachment.Attachment[]): Promise<void> {
+    const blocks: ImageBlock[] = [];
+    for (const f of images) {
+      try {
+        blocks.push(imageBlock(f, await readFile(f.path.toString())));
+      } catch (e) {
+        console.warn("添付の画像を読めないので、文だけを送ります", { path: f.path.toString(), err: message(e) });
+      }
+    }
     if (this.#input.closed) throw new Error("claude に送れません: プロセスは終わっています");
-    this.#input.push({ type: "user", message: { role: "user", content: text }, parent_tool_use_id: null });
+    const content = blocks.length === 0 ? text : [...blocks, { type: "text" as const, text }];
+    this.#input.push({ type: "user", message: { role: "user", content }, parent_tool_use_id: null });
   }
 
   // interrupt は中断を送る。返事は待たない。届かなかったときはログに残す。

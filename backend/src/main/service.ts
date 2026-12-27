@@ -5,6 +5,7 @@
 // - 終了の片づけはサービスに置かず、shutdown.ts に置く(ws のソケットは無い)。
 // - openUrl を足す(前の版は画面が直に URL を開いていた)。
 // - Electrobun に触れるもの(フォルダ選びのダイアログと、URL やファイルを開くこと)は Deps の関数で受ける(main/ で electrobun を import してよいのは electrobun.ts と index.ts だけ)。
+import type { Service as AttachmentService } from "../app/attachment/service";
 import type { Watcher } from "../app/attention/watcher";
 import { errorText } from "../app/internal/errors";
 import type { Service as OrchestrationService } from "../app/orchestration/service";
@@ -14,15 +15,19 @@ import type { Service as SettingsService } from "../app/settings/service";
 import type { CreateInput, RepoChoice, Service as TaskService } from "../app/task/service";
 import type { Service as WorkspaceService } from "../app/workspace/service";
 import * as agent from "../domain/agent/agent";
+import * as attachment from "../domain/attachment/attachment";
 import * as branch from "../domain/branch/branch";
 import { ConflictError, quote, ValidationError } from "../domain/errors";
 import * as fspath from "../domain/fspath/fspath";
+import * as model from "../domain/model/model";
 import * as repo from "../domain/repo/repo";
 import * as settings from "../domain/settings/settings";
 import * as task from "../domain/task/task";
 import * as workspace from "../domain/workspace/workspace";
 import type {
   AnswerInput,
+  AttachmentDataView,
+  AttachmentView,
   BlockerView,
   ChangesView,
   CommandView,
@@ -31,6 +36,8 @@ import type {
   ItemView,
   LocationsInput,
   LocationView,
+  ModelChoiceInput,
+  ModelView,
   PlanUsageView,
   PullRequestView,
   RepoInput,
@@ -42,11 +49,13 @@ import type {
 } from "../rpc/views";
 import {
   answerMap,
+  attachmentView,
   blockerViews,
   changesView,
   commandViews,
   contextUsageView,
   itemViews,
+  modelViews,
   planUsageView,
   pullRequestView,
   repoOptionViews,
@@ -69,6 +78,7 @@ export type Deps = {
   readonly orchestration: OrchestrationService;
   readonly outcomes: OutcomeService;
   readonly settings: SettingsService;
+  readonly attachments: AttachmentService;
   readonly attention: Watcher;
   readonly warnings: { readonly list: readonly string[]; readonly ready: Promise<void> };
   readonly countRepos: (root: fspath.Abs) => Promise<{ exists: boolean; repos: number }>;
@@ -177,7 +187,7 @@ export class Service {
       // 作ったばかりのタスクの members はリードだけ
       const lead = t.members()[0];
       if (lead === undefined) throw new Error("作ったタスクにリードがいません");
-      await this.d.sessions.send(lead.id, input.firstMessage);
+      await this.d.sessions.send(lead.id, input.firstMessage, []);
     }
     return taskView(t, (id) => this.d.sessions.status(id), await this.rootsOrNone());
   }
@@ -216,11 +226,44 @@ export class Service {
     return contextUsageView(await this.d.sessions.contextUsage(id));
   }
 
+  // models は選べるモデルを返す。先頭は「既定」(id が空)。一度も一覧を取れていなければ「既定」だけ。
+  async models(): Promise<ModelView[]> {
+    return modelViews(await this.d.sessions.models());
+  }
+
+  // setModel はタスクのモデルとエフォートを変える(空は既定)。モデルが対応しないエフォートは既定に戻る。
+  // リードとエージェントには、それぞれが次にメッセージを受け取ったときから効く。保存のあと taskChanged を送る。
+  async setModel(taskId: string, choice: ModelChoiceInput): Promise<void> {
+    const id = task.parseID(taskId);
+    const c = new model.Choice({ model: model.parseID(choice.model), effort: model.parseEffort(choice.effort) });
+    await this.d.tasks.chooseModel(id, c);
+  }
+
+  // addAttachment は送る前の添付のコピーを置く。data は base64。名前は使える形に整えるので、返した名前が元と違うことがある。
+  async addAttachment(agentId: string, name: string, data: string): Promise<AttachmentView> {
+    const id = agent.parseID(agentId);
+    const f = await this.d.attachments.add(id, attachment.newName(name), Buffer.from(data, "base64"));
+    return attachmentView(f);
+  }
+
+  // removeAttachment は送る前に外した添付のコピーを消す。もう無くてもエラーにしない。
+  async removeAttachment(agentId: string, attachmentId: string): Promise<void> {
+    await this.d.attachments.remove(agent.parseID(agentId), attachment.parseID(attachmentId));
+  }
+
+  // attachmentData は添付の中身を返す。コピーが無くなっていれば NotFoundError。
+  async attachmentData(agentId: string, attachmentId: string): Promise<AttachmentDataView> {
+    const { file, data } = await this.d.attachments.read(agent.parseID(agentId), attachment.parseID(attachmentId));
+    return { media: file.media, data: Buffer.from(data).toString("base64") };
+  }
+
   // send は利用者が書いたメッセージをエージェント(かリード)に送る。
   // リードのいるタスクのエージェントに送ったときは、リードにも知らせる。
-  async send(agentId: string, text: string): Promise<void> {
+  // attachments は addAttachment で置いた添付の ID。
+  async send(agentId: string, text: string, attachments: readonly string[]): Promise<void> {
     const id = agent.parseID(agentId);
-    await this.d.orchestration.sendFromUser(id, text);
+    const files = await this.d.attachments.pick(id, attachments.map(attachment.parseID));
+    await this.d.orchestration.sendFromUser(id, text, files);
   }
 
   async interrupt(agentId: string): Promise<void> {

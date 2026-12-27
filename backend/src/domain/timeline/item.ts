@@ -1,4 +1,5 @@
 // 記録を画面の項目(Item)に組む規則。
+import type * as attachment from "../attachment/attachment";
 import { quote, ValidationError } from "../errors";
 import type { Maybe } from "../maybe";
 import { readObject, readString } from "./decode";
@@ -161,6 +162,7 @@ export type ItemInit = {
   readonly questions?: readonly Question[];
   readonly answers?: ReadonlyMap<string, string>;
   readonly failure?: string;
+  readonly attachments?: readonly attachment.Attachment[];
 };
 
 // 画面に並べる 1 項目。kind ごとに使うフィールドが決まる。
@@ -179,6 +181,7 @@ export class Item {
   readonly questions: readonly Question[]; // question
   readonly answers: ReadonlyMap<string, string>; // question で答えたあと。質問の文 → 答え
   readonly failure: string; // ws_msg 由来の assistant の message が送れなかったときの理由。送れたか、結果がまだなら空
+  readonly attachments: readonly attachment.Attachment[]; // message の user。利用者が付けたもの
 
   constructor(init: ItemInit) {
     this.kind = init.kind;
@@ -196,6 +199,7 @@ export class Item {
     this.questions = init.questions ?? [];
     this.answers = init.answers ?? new Map();
     this.failure = init.failure ?? "";
+    this.attachments = init.attachments ?? [];
   }
 
   // ws_msg で送ろうとした文が送れなかった(アプリが断った、届けられなかった)かを返す。
@@ -292,7 +296,15 @@ function assemble(
         msg.failure = failureReason(ev.output);
       }
     } else if (event.isMessage(ev.kind)) {
-      push({ kind: itemMessage, at: ev.at, role: ev.role, text: ev.text, from: ev.from, to: ev.to });
+      push({
+        kind: itemMessage,
+        at: ev.at,
+        role: ev.role,
+        text: ev.text,
+        from: ev.from,
+        to: ev.to,
+        attachments: ev.attachments,
+      });
     } else if (event.isPermission(ev.kind)) {
       const { status, answers } = resolution(ev.requestID, events.slice(i + 1), live);
       const request = {

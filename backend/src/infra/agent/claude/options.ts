@@ -39,9 +39,16 @@ export function sdkOptions(opts: StartOptions, parts: SdkParts): Options {
   if (!model.isEffortDefault(choice.effort)) o.effort = choice.effort as EffortLevel;
   // 値は確かめずに渡す(知らない値は claude が断る)
   if (opts.permissionMode !== "") o.permissionMode = opts.permissionMode as PermissionMode;
-  if (opts.allowedTools.length > 0) o.allowedTools = [...opts.allowedTools];
+  const allowed = [...opts.allowedTools, ...opts.readable.map((d) => readRule(d.toString()))];
+  if (allowed.length > 0) o.allowedTools = allowed;
   if (opts.disallowedTools.length > 0) o.disallowedTools = [...opts.disallowedTools];
   return o;
+}
+
+// readRule は dir の下のファイルを確認なしで読ませる許可の決まり。絶対パスは // で始め、Windows の C:\a は //c/a と書く。
+export function readRule(dir: string): string {
+  const posix = dir.replace(/^([A-Za-z]):/, (_, drive: string) => `/${drive.toLowerCase()}`).replaceAll("\\", "/");
+  return `Read(/${posix}/**)`;
 }
 
 // pluginsOf は同梱のプラグインを読ませる指定。

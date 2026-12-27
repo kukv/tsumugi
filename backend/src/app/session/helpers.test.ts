@@ -32,6 +32,7 @@ export const probeSpec: StartOptions = {
   permissionMode: "",
   allowedTools: [],
   disallowedTools: [],
+  readable: [],
   guard: { ok: false },
   sandbox: { ok: false },
   tools: [],
@@ -138,6 +139,7 @@ export function newEnvWith(tk: task.Task, ctxs: sessiontest.ContextStore = new s
         permissionMode: "",
         allowedTools: [],
         disallowedTools: [],
+        readable: [],
         guard: { ok: false },
         sandbox: sb,
         tools: [],
@@ -160,7 +162,7 @@ export function waitStatus(e: Env, want: agent.Status, id: agent.ID = e.id): Pro
 }
 
 export function send(e: Env, text: string): Promise<void> {
-  return e.m.send(e.id, text);
+  return e.m.send(e.id, text, []);
 }
 
 export function events(e: Env): Promise<timeline.Event[]> {

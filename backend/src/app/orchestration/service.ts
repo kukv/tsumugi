@@ -3,6 +3,7 @@
 // Service が WsHandlers を満たし、wsTools に渡すと道具の処理になる。
 // 一覧は WsHandlers の list(呼ぶのは ws_ls だけ)。queueHandoff の本体は handoff.ts に置く。
 import * as agent from "../../domain/agent/agent";
+import * as attachment from "../../domain/attachment/attachment";
 import * as branch from "../../domain/branch/branch";
 import { ValidationError } from "../../domain/errors";
 import type { Maybe } from "../../domain/maybe";
@@ -51,7 +52,7 @@ export interface Spawner {
 export interface Sessions {
   deliver(id: agent.ID, ev: timeline.Event, signal?: AbortSignal): Promise<void>;
   enqueue(id: agent.ID, ev: timeline.Event, signal?: AbortSignal): Promise<void>;
-  send(id: agent.ID, text: string, signal?: AbortSignal): Promise<void>;
+  send(id: agent.ID, text: string, attachments: readonly attachment.Attachment[], signal?: AbortSignal): Promise<void>;
   status(id: agent.ID): agent.Status;
   // refreshSandbox は動いている id のプロセスに、いまのタスクで組み直したサンドボックスの範囲を送る。投げない。
   refreshSandbox(id: agent.ID, signal?: AbortSignal): Promise<void>;
@@ -216,19 +217,28 @@ export class Service implements WsHandlers {
   }
 
   // sendFromUser は利用者が画面から id に書いたメッセージを送り、リードのいるタスクのエージェントなら、
-  // 書いたことをリードにも知らせる。
+  // 書いたことをリードにも知らせる(添付は名前だけ。中身はそのエージェントのもの)。
   // send が通ったあとは、知らせが溜まっただけ(QueuedError)でも記録の前に失敗しても、ログに残して成功にする。
   // 知らせは通知にすぎず、エージェントには届いているので、エラーを返すと利用者が送り直し、エージェントに二重に届くため。
-  async sendFromUser(id: agent.ID, text: string, signal?: AbortSignal): Promise<void> {
+  async sendFromUser(
+    id: agent.ID,
+    text: string,
+    attachments: readonly attachment.Attachment[],
+    signal?: AbortSignal,
+  ): Promise<void> {
     const t = await this.deps.tasks.findByAgent(id, signal);
     const a = t.agent(id);
-    await this.deps.sessions.send(id, text, signal);
+    await this.deps.sessions.send(id, text, attachments, signal);
     const o = t.userCopyTo(id);
     if (!o.ok) {
       return;
     }
     try {
-      await this.deps.sessions.deliver(o.value.id, userMessage(this.deps, "", a.name.toString(), text), signal);
+      await this.deps.sessions.deliver(
+        o.value.id,
+        userMessage(this.deps, "", a.name.toString(), attachment.withNames(text, attachments)),
+        signal,
+      );
     } catch (e) {
       console.error("リードに利用者の発言を知らせられません", {
         agent: id.toString(),

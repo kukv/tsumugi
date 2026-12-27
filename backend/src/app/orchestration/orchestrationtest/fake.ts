@@ -2,6 +2,7 @@
 // テストを持たない補助。テストのファイルからだけ import する。Tasks は tasktest の Repository を使う。
 // Spawner の agent・added・err・addErr・checkErr、Sessions と Timeline の値はテストの準備で入れる。
 import * as agent from "../../../domain/agent/agent";
+import type * as attachment from "../../../domain/attachment/attachment";
 import type * as branch from "../../../domain/branch/branch";
 import type * as task from "../../../domain/task/task";
 import type * as timeline from "../../../domain/timeline/timeline";
@@ -33,6 +34,7 @@ export type Call = {
   readonly worktree?: agent.Name;
   readonly event?: timeline.Event;
   readonly text?: string;
+  readonly attachments?: readonly attachment.Attachment[];
   readonly review?: boolean;
   // 渡された signal(渡されなければ積まない)。
   readonly signal?: AbortSignal;
@@ -137,8 +139,8 @@ export class Sessions implements OrchestrationSessions {
     if (this.enqueueErr !== undefined) throw this.enqueueErr;
   }
 
-  async send(id: agent.ID, text: string): Promise<void> {
-    this.log.add({ method: "Send", agent: id, text });
+  async send(id: agent.ID, text: string, attachments: readonly attachment.Attachment[]): Promise<void> {
+    this.log.add({ method: "Send", agent: id, text, attachments });
     if (this.sendErr !== undefined) throw this.sendErr;
   }
 

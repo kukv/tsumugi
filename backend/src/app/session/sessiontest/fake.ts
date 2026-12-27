@@ -3,6 +3,7 @@
 // Manager は投げっぱなしの仕事(pump など)からも呼ぶので、フェイクは書き換えるたびに Watch に知らせ、
 // テストは Watch.until で「条件が成り立つまで」待つ(固定の sleep で待たない)。
 import type * as agent from "../../../domain/agent/agent";
+import type * as attachment from "../../../domain/attachment/attachment";
 import type * as command from "../../../domain/command/command";
 import { NotFoundError } from "../../../domain/errors";
 import type { Maybe } from "../../../domain/maybe";
@@ -212,6 +213,7 @@ export class Process implements SessionProcess {
   private sendErr: unknown;
   private sendOK = 0; // sendErr があるとき、まだ通す回数
   private readonly sentTexts: string[] = [];
+  private readonly sentImageList: attachment.Attachment[][] = [];
   private interruptCount = 0;
   private readonly responseList: Response[] = [];
   private stopCount = 0;
@@ -375,12 +377,13 @@ export class Process implements SessionProcess {
     this.sendErr = err;
   }
 
-  async sendUser(text: string): Promise<void> {
+  async sendUser(text: string, images: readonly attachment.Attachment[]): Promise<void> {
     if (this.sendErr !== undefined) {
       if (this.sendOK === 0) throw this.sendErr;
       this.sendOK--;
     }
     this.sentTexts.push(text);
+    this.sentImageList.push([...images]);
     this.watch.notify();
   }
 
@@ -428,6 +431,11 @@ export class Process implements SessionProcess {
   // sent は sendUser に渡された本文を順に返す。
   sent(): string[] {
     return [...this.sentTexts];
+  }
+
+  // sentImages は sendUser に渡された画像を順に返す。
+  sentImages(): attachment.Attachment[][] {
+    return [...this.sentImageList];
   }
 
   // interrupts は interrupt が呼ばれた回数を返す。

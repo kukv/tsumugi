@@ -48,6 +48,11 @@ export interface ContextDeleter {
   delete(id: agent.ID, signal?: AbortSignal): Promise<void>;
 }
 
+// AttachmentDeleter はエージェントの会話に添付したファイルのコピーを消す。
+export interface AttachmentDeleter {
+  delete(id: agent.ID, signal?: AbortSignal): Promise<void>;
+}
+
 // ModelLister は最後に取れたモデルの一覧を返す(取れていなければ空)。
 export interface ModelLister {
   last(signal?: AbortSignal): Promise<readonly model.Model[]>;
@@ -134,6 +139,7 @@ export type Deps = {
   readonly timeline: TimelineDeleter;
   readonly outbox: OutboxDeleter;
   readonly contexts: ContextDeleter;
+  readonly attachments: AttachmentDeleter;
   readonly models: ModelLister;
   readonly repos: RepoFinder;
   readonly publisher: Publisher;
@@ -320,6 +326,7 @@ export class Service {
         await this.deps.timeline.delete(a.id, signal);
         await this.deps.outbox.delete(a.id, signal);
         await this.deps.contexts.delete(a.id, signal);
+        await this.deps.attachments.delete(a.id, signal);
       }
     });
   }
