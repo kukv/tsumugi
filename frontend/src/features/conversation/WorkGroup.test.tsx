@@ -7,7 +7,7 @@ import { WorkGroup } from "./WorkGroup";
 const tool = (overrides: Partial<ToolView>): ToolView => ({
   id: "t",
   name: "mcp__plugin_tsumugi_ws__ws_msg",
-  label: "メッセージを送る",
+  label: "メッセージを送信",
   input: "",
   output: "",
   isError: false,
@@ -27,7 +27,7 @@ test("失敗したやり取り(送れなかった、作れなかった)は、作
         tool({
           id: "c",
           name: "mcp__plugin_tsumugi_ws__ws_spawn",
-          label: "エージェントを作る",
+          label: "エージェントを作成",
           peer: "br-cloudflare",
           text: "調べて",
           output: "エージェントは 5 体までです",
@@ -58,7 +58,7 @@ test("やり取りの行は、押すと本文の全体を改行つきで出し�
         tool({
           id: "r",
           name: "tsumugi:received",
-          label: "メッセージが届く",
+          label: "メッセージを受信",
           peer: "aurora",
           text: "【報告】\n直しました\nテストも通りました",
         }),

@@ -106,7 +106,7 @@ export const ワークスペースの道具: Story = {
       {
         id: "toolu_07",
         name: "mcp__plugin_tsumugi_ws__ws_spawn",
-        label: "エージェントを作る",
+        label: "エージェントを作成",
         input: '{"repo":"warden-tf","instruction":"目的: コールバックを /auth/callback に揃える"}',
         output: "warden-tf",
         isError: false,
@@ -148,7 +148,7 @@ export const エージェントとのやり取り: Story = {
       {
         id: "toolu_21",
         name: "mcp__plugin_tsumugi_ws__ws_spawn",
-        label: "エージェントを作る",
+        label: "エージェントを作成",
         input: '{"repo":"lint-kit"}',
         output: "",
         isError: false,
@@ -159,7 +159,7 @@ export const エージェントとのやり取り: Story = {
       {
         id: "toolu_22",
         name: "mcp__plugin_tsumugi_ws__ws_msg",
-        label: "メッセージを送る",
+        label: "メッセージを送信",
         input: '{"to":"terraform-plan-comment-action"}',
         output: "terraform-plan-comment-action に送りました",
         isError: false,
@@ -170,7 +170,7 @@ export const エージェントとのやり取り: Story = {
       {
         id: "received:9",
         name: "tsumugi:received",
-        label: "メッセージが届く",
+        label: "メッセージを受信",
         input: "",
         output: "",
         isError: false,
@@ -181,7 +181,7 @@ export const エージェントとのやり取り: Story = {
       {
         id: "toolu_23",
         name: "mcp__plugin_tsumugi_ws__ws_msg",
-        label: "メッセージを送る",
+        label: "メッセージを送信",
         input: '{"to":"warden-tf"}',
         output: "いまの状態ではできません: タスクを閉じている途中です",
         isError: true,

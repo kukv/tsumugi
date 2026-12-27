@@ -155,6 +155,8 @@ test.each([
 ])("spec の承認が %s なら「%s」を出し、押すと逆に切り替える", async (specReview, label, next) => {
   const ws = { ...sampleTree[0], name: "ws", specReview };
   const { user, onToggleSpecReview } = open([ws], ws);
+  // 読み上げでも今の状態が分かるよう、押されている(オン)かを aria-pressed で伝える
+  expect(screen.getByRole("button", { name: label }).getAttribute("aria-pressed")).toBe(String(specReview));
   await user.click(screen.getByRole("button", { name: label }));
   await waitFor(() => expect(onToggleSpecReview).toHaveBeenCalledWith("ws", next));
 });
@@ -165,6 +167,8 @@ test.each([
 ])("サンドボックスが %s なら「%s」を出し、押すと逆に切り替える", async (sandbox, label, next) => {
   const ws = { ...sampleTree[0], name: "ws", sandbox };
   const { user, onToggleSandbox } = open([ws], ws);
+  // 読み上げでも今の状態が分かるよう、押されている(オン)かを aria-pressed で伝える
+  expect(screen.getByRole("button", { name: label }).getAttribute("aria-pressed")).toBe(String(sandbox));
   await user.click(screen.getByRole("button", { name: label }));
   await waitFor(() => expect(onToggleSandbox).toHaveBeenCalledWith("ws", next));
 });

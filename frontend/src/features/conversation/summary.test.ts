@@ -72,7 +72,7 @@ describe("workSummary", () => {
         {
           id: "1",
           name: "mcp__plugin_tsumugi_ws__ws_spawn",
-          label: "エージェントを作る",
+          label: "エージェントを作成",
           input: '{"repo":"aurora"}',
           output: "",
           isError: false,
@@ -81,7 +81,7 @@ describe("workSummary", () => {
           text: "",
         },
       ]),
-    ).toBe("エージェントを作る aurora");
+    ).toBe("エージェントを作成 aurora");
   });
 });
 
