@@ -18,6 +18,8 @@ import type {
   ModelChoiceInput,
   ModelView,
   PlanUsageView,
+  PolicySavedView,
+  PolicyView,
   PullRequestView,
   RepoOptionView,
   SettingsView,
@@ -79,6 +81,8 @@ export type TsumugiRPC = {
       setViewing: Request<{ agentId: string }, void>;
       closeWorkspace: Request<{ name: string; removeDir: boolean }, WorkspaceClosedView>;
       openPolicy: Request<{ name: string }, void>;
+      policy: Request<{ name: string }, PolicyView>;
+      savePolicy: Request<{ name: string; text: string; base: string }, PolicySavedView>;
       setSpecReview: Request<{ name: string; on: boolean }, void>;
       setSandbox: Request<{ name: string; on: boolean }, void>;
       renameWorkspace: Request<{ name: string; title: string }, void>;

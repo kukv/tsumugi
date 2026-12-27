@@ -40,6 +40,8 @@ import type {
   ModelChoiceInput,
   ModelView,
   PlanUsageView,
+  PolicySavedView,
+  PolicyView,
   PullRequestView,
   RepoInput,
   RepoOptionView,
@@ -162,6 +164,20 @@ export class Service {
     const n = workspace.newName(name);
     const p = await this.d.workspaces.preparePolicy(n);
     if (!this.d.openPath(p.toString())) throw new ConflictError("方針ファイルを開けません");
+  }
+
+  // policy は編集するワークスペースの方針を返す。ファイルが無ければ雛形を返し、ファイルは作らない。
+  async policy(name: string): Promise<PolicyView> {
+    const { text, exists } = await this.d.workspaces.policy(workspace.newName(name));
+    return { text, exists };
+  }
+
+  // savePolicy はワークスペースの方針を text にする。base は編集を始めたときの方針の text。
+  // 今の方針が base と違えば(ほかで変更されていれば)書かずに、saved を false にして今の方針を返す。
+  // 動いているリードとエージェントには、それぞれの次の起動か再開まで効かない。
+  async savePolicy(name: string, text: string, base: string): Promise<PolicySavedView> {
+    const { saved, current } = await this.d.workspaces.savePolicy(workspace.newName(name), text, base);
+    return { saved, current: { text: current.text, exists: current.exists } };
   }
 
   // setSpecReview はワークスペースの、エージェントに spec の承認を求めるかを切り替える。

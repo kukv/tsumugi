@@ -54,6 +54,8 @@ const requestKeys = {
   setViewing: true,
   closeWorkspace: true,
   openPolicy: true,
+  policy: true,
+  savePolicy: true,
   setSpecReview: true,
   setSandbox: true,
   renameWorkspace: true,
