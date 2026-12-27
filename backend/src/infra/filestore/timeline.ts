@@ -41,6 +41,7 @@ export type EventRow = {
   outcome: string;
   answers: Map<string, string>;
   messageId: string;
+  responseId: string;
   resumeAt: string;
   replyTo: string[];
   attachments: AttachmentRow[];
@@ -64,6 +65,7 @@ export function newEventRow(ev: timeline.Event): EventRow {
     outcome: ev.outcome,
     answers: new Map(ev.answers),
     messageId: ev.messageID,
+    responseId: ev.responseID,
     resumeAt: ev.resumeAt,
     replyTo: [...ev.replyTo],
     attachments: ev.attachments.map((f) => ({
@@ -101,6 +103,7 @@ export function encodeEventRow(r: EventRow): Record<string, unknown> {
     out["answers"] = Object.fromEntries(keys.map((k) => [k, r.answers.get(k)]));
   }
   put("messageId", r.messageId);
+  put("responseId", r.responseId);
   put("resumeAt", r.resumeAt);
   if (r.replyTo.length > 0) out["replyTo"] = r.replyTo;
   if (r.attachments.length > 0) out["attachments"] = r.attachments;
@@ -149,6 +152,7 @@ export function decodeEventRow(v: unknown): EventRow {
     outcome: decode.str(o, "outcome", w),
     answers,
     messageId: decode.str(o, "messageId", w),
+    responseId: decode.str(o, "responseId", w),
     resumeAt: decode.str(o, "resumeAt", w),
     replyTo: decode.stringList(o, "replyTo", w),
     attachments: decode.list(o, "attachments", w, decodeAttachmentRow),
@@ -175,6 +179,7 @@ export function eventToDomain(r: EventRow): timeline.Event {
     outcome: r.outcome === "" ? "" : timeline.parseOutcome(r.outcome),
     answers: new Map(r.answers),
     messageID: r.messageId,
+    responseID: r.responseId,
     resumeAt: r.resumeAt,
     replyTo: r.replyTo,
     attachments: r.attachments.map(

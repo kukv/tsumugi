@@ -175,6 +175,8 @@ function droppedAt(events: readonly event.Event[], at: number): readonly event.E
 // unreadIndexes は、残っている発言のうち、読まれたと言い切れないものの位置を返す。迷ったら読まれていないとする。
 //
 // 作業中に送った発言は道具の区切りで読まれるので、発言 → 区切り(道具の結果かターンの終わり)→ エージェントがしたこと、の順に並んだら読まれている。
+// ただし、道具を並列に呼ぶと、発言より前に始まった応答の続きが、先に終わった道具の結果のあとに来る。続きは発言を読んでいないので、
+// 道具の結果のあとは、そこで初めて現れた応答だけを数える。どの応答か分からない記録(ID が無い)は数えず、ターンの終わりを待つ。
 // 前の発言が全部読まれていて、ターンも動いていないときに送った発言は、区切りが無くても次にエージェントがしたことで読まれている。
 // 書き直しのあとは戻り先までの記憶に戻るので、戻り先より後で読まれた発言は、読まれていないに戻す。
 // ターンは溜まっている発言の先頭から始まるので、始まり(セッションの始まり)のときに待っている発言が 1 つだけなら、それを読んでいる。
@@ -183,14 +185,16 @@ function droppedAt(events: readonly event.Event[], at: number): readonly event.E
 function unreadIndexes(events: readonly event.Event[]): ReadonlySet<number> {
   const kept: number[] = [];
   const readAt = new Map<number, number>(); // 読まれた発言の位置 → 読まれたと分かった記録の位置
-  let waiting = new Map<number, boolean>(); // まだ読まれていない発言の位置 → 区切りを過ぎたか
+  // まだ読まれていない発言の位置 → この位置より後に始まった応答なら読んでいる。区切りを過ぎていなければ Infinity、次の応答が必ず読むなら -1
+  let waiting = new Map<number, number>();
+  const begunAt = new Map<string, number>(); // 応答の ID → 最初の記録の位置
   let busy = false;
   let hidden = false; // 記録に残らない知らせや要約を、先に読んでいるかもしれないか
   let own = -1; // 動いているターンが、その発言から始まったと言い切れる発言の位置。無ければ -1
   const ended = new Set<number>(); // 自分のターンが終わった発言の位置
   const queue = () => [...waiting.keys()].filter((k) => !ended.has(k));
   const begin = (k: number) => {
-    waiting.set(k, true);
+    waiting.set(k, -1);
     own = k;
   };
 
@@ -203,7 +207,7 @@ function unreadIndexes(events: readonly event.Event[]): ReadonlySet<number> {
         return m !== undefined && isSent(m) && (readAt.get(k) ?? Infinity) > point;
       });
       for (const k of unread) readAt.delete(k);
-      waiting = new Map(unread.map((k) => [k, false]));
+      waiting = new Map(unread.map((k) => [k, Infinity]));
       hidden = needsNotice(droppedAt(events, i));
       busy = hidden;
       own = -1;
@@ -212,20 +216,21 @@ function unreadIndexes(events: readonly event.Event[]): ReadonlySet<number> {
     }
     kept.push(i);
     if (isNotice(ev)) {
-      waiting = new Map([...waiting.keys()].map((k) => [k, false]));
+      waiting = new Map([...waiting.keys()].map((k) => [k, Infinity]));
       hidden = true;
       busy = true;
       own = -1;
       ended.clear();
     } else if (isSent(ev)) {
       if (!busy && queue().length === 0) begin(i);
-      else waiting.set(i, false);
+      else waiting.set(i, Infinity);
       busy = true;
     } else if (event.isSession(ev.kind)) {
       const [head, ...rest] = queue();
       if (!hidden && head !== undefined && rest.length === 0) begin(head);
     } else if (event.isTurnEnd(ev.kind) || (event.isToolResult(ev.kind) && isPoint(ev))) {
-      for (const k of waiting.keys()) waiting.set(k, true);
+      const since = event.isTurnEnd(ev.kind) ? -1 : i;
+      for (const [k, v] of waiting) waiting.set(k, Math.min(v, since));
       if (!event.isTurnEnd(ev.kind)) return;
       if (own >= 0) ended.add(own);
       own = -1;
@@ -234,8 +239,11 @@ function unreadIndexes(events: readonly event.Event[]): ReadonlySet<number> {
     } else if (isAct(ev)) {
       busy = true;
       if (!isPoint(ev)) return;
-      for (const [k, passed] of waiting) {
-        if (!passed) continue;
+      if (ev.responseID !== "" && !begunAt.has(ev.responseID)) begunAt.set(ev.responseID, i);
+      // ID が無ければいつ始まったか分からないので、いちばん前とみなす
+      const begun = begunAt.get(ev.responseID) ?? 0;
+      for (const [k, since] of waiting) {
+        if (begun <= since) continue;
         readAt.set(k, i);
         waiting.delete(k);
       }

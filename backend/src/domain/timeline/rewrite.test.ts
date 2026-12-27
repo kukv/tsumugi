@@ -8,8 +8,11 @@ const old = (text: string) => ev({ kind: timeline.kindMessage, role: timeline.ro
 const from = (name: string, text: string) =>
   ev({ kind: timeline.kindMessage, role: timeline.roleUser, from: name, text });
 const copy = (to: string, text: string) => ev({ kind: timeline.kindMessage, role: timeline.roleUser, to, text });
-const A = (id: string) => ev({ kind: timeline.kindMessage, role: timeline.roleAssistant, text: id, messageID: id });
-const T = (id: string) => ev({ kind: timeline.kindToolUse, toolName: "Bash", toolUseID: id, messageID: id });
+// エージェントの応答と道具の呼び出し。response を書かなければ、1 つずつ別の応答にする
+const A = (id: string, response = id) =>
+  ev({ kind: timeline.kindMessage, role: timeline.roleAssistant, text: id, messageID: id, responseID: response });
+const T = (id: string, response = id) =>
+  ev({ kind: timeline.kindToolUse, toolName: "Bash", toolUseID: id, messageID: id, responseID: response });
 const R = (id: string) => ev({ kind: timeline.kindToolResult, toolUseID: id, messageID: id });
 const S = (id: string) => ev({ kind: timeline.kindSession, sessionID: id });
 const E = ev({ kind: timeline.kindTurnEnd });
@@ -179,6 +182,62 @@ describe("TestResumption", () => {
       expect(mustResume(tt.evs).resend).toEqual(tt.want);
     });
   }
+
+  // 道具を並列に呼ぶと、応答の続きが、先に終わった道具の結果のあとに来る。続きは、途中で送った発言を読んでいない
+  describe("道具を並列に呼んでいる間に送った発言は、新しい応答まで読まれたとみなさない", () => {
+    const orders: { name: string; evs: timeline.Event[]; unread: string[]; read: string[] }[] = [
+      {
+        name: "呼び出しの途中",
+        evs: [T("T1", "a"), U("U2"), R("R1"), T("T2", "a"), T("T3", "a"), R("R3"), R("R2"), A("A1", "b"), E],
+        unread: ["R1", "T2", "T3", "R3", "R2"],
+        read: ["A1"],
+      },
+      {
+        name: "全部が動作中",
+        evs: [T("T1", "a"), T("T2", "a"), T("T3", "a"), U("U2"), R("R1"), R("R2"), R("R3"), A("A1", "b"), E],
+        unread: ["R1", "R2", "R3"],
+        read: ["A1"],
+      },
+      {
+        name: "1 つ終わった直後",
+        evs: [T("T1", "a"), T("T2", "a"), T("T3", "a"), R("R1"), U("U2"), R("R2"), R("R3"), A("A1", "b"), E],
+        unread: ["R2", "R3"],
+        read: ["A1"],
+      },
+      {
+        name: "応答の最初の記録より前に送った",
+        evs: [T("T0", "z"), R("R0"), U("U2"), T("T1", "a"), R("R1"), T("T2", "a"), R("R2"), T("T3", "b")],
+        unread: ["T1", "R1", "T2", "R2"],
+        read: ["T3"],
+      },
+      {
+        name: "応答の ID が無い",
+        evs: [T("T1", ""), U("U2"), R("R1"), T("T2", ""), R("R2"), A("A1", ""), E, S("S1"), A("A2", "")],
+        unread: ["R1", "T2", "R2", "A1"],
+        read: ["A2"],
+      },
+    ];
+    for (const tt of orders) {
+      test(tt.name, () => {
+        const evs = [U("U1"), S("S1"), ...tt.evs];
+        // その記録の直後に次の発言を送って書き直したときと、あとから戻ったときの両方
+        const resendAt = (point: string) => {
+          const at = evs.findIndex((e) => e.messageID === point);
+          const now = mustResume([...evs.slice(0, at + 1), U("U3"), W("U3", point)]).resend;
+          const later = mustResume([...evs.slice(0, at + 1), U("U3"), ...evs.slice(at + 1), W("U3", point)]).resend;
+          expect(later).toEqual(now);
+          return now;
+        };
+        for (const point of tt.unread) expect([point, resendAt(point)]).toEqual([point, ["U2"]]);
+        for (const point of tt.read) expect([point, resendAt(point)]).toEqual([point, []]);
+      });
+    }
+    test("答え終わったあとの発言まで、送り直し続けない", () => {
+      const first = orders[0]?.evs ?? [];
+      const evs = [U("U1"), S("S1"), ...first, U("U3"), S("S1"), A("A3"), E, U("U4"), W("U4", "A3")];
+      expect(mustResume(evs).resend).toEqual([]);
+    });
+  });
 
   test("知らせへの返事だけが残ったら、戻らずに、読まれていない新しい発言を送り直す", () => {
     const evs = [

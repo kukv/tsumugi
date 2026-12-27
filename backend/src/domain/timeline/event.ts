@@ -168,6 +168,7 @@ export type EventInit = {
   readonly outcome?: Outcome | "";
   readonly answers?: ReadonlyMap<string, string>;
   readonly messageID?: string;
+  readonly responseID?: string;
   readonly resumeAt?: string;
   readonly replyTo?: readonly string[];
   readonly attachments?: readonly attachment.Attachment[];
@@ -197,6 +198,9 @@ export class Event {
   // notice_sent と、アプリからの書き直しの知らせでは、知らせの ID。
   // 無ければ空(サブエージェントのものと、ID を残す前の記録)
   readonly messageID: string;
+  // エージェントの応答と tool_use で、どの応答の一部か(API の応答の ID)。1 つの応答は、文や道具ごとに分かれて届く。
+  // 無ければ空(サブエージェントのものと、ID を残す前の記録)
+  readonly responseID: string;
   readonly resumeAt: string; // rewrite の戻り先(エージェントの記録の messageID)。空なら新しいセッション
   // エージェントの応答で、そのターンがそこまでに読んだと分かっている発言の ID の全部。分からなければ空
   readonly replyTo: readonly string[];
@@ -219,6 +223,7 @@ export class Event {
     this.outcome = init.outcome ?? "";
     this.answers = init.answers ?? new Map();
     this.messageID = init.messageID ?? "";
+    this.responseID = init.responseID ?? "";
     this.resumeAt = init.resumeAt ?? "";
     this.replyTo = init.replyTo ?? [];
     this.attachments = init.attachments ?? [];

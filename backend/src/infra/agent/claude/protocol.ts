@@ -113,6 +113,8 @@ function contentBlocks(message: unknown): Obj[] {
 }
 
 function assistantEvents(message: unknown, at: Date, messageID: string): timeline.Event[] {
+  // サブエージェントのもの(messageID が空)は、本筋の応答ではないので残さない
+  const responseID = messageID === "" ? "" : str(asObject(message)?.["id"]);
   const evs: timeline.Event[] = [];
   for (const b of contentBlocks(message)) {
     switch (b["type"]) {
@@ -124,6 +126,7 @@ function assistantEvents(message: unknown, at: Date, messageID: string): timelin
             role: timeline.roleAssistant,
             text: str(b["text"]),
             messageID,
+            responseID,
           }),
         );
         break;
@@ -136,6 +139,7 @@ function assistantEvents(message: unknown, at: Date, messageID: string): timelin
             toolName: str(b["name"]),
             input: b["input"],
             messageID,
+            responseID,
           }),
         );
         break;

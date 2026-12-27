@@ -231,6 +231,20 @@ describe("TestParseLineMessageID", () => {
   });
 });
 
+// 1 つの応答は文や道具ごとに分かれて届くので、同じ応答かを message.id で見分ける。道具の結果と、サブエージェントのものには残さない。
+describe("TestParseLineResponseID", () => {
+  const ids = (parent: string) =>
+    [
+      `{"type":"assistant","uuid":"u1","parent_tool_use_id":${parent},"message":{"id":"msg_1","content":[{"type":"text","text":"a"}]}}`,
+      `{"type":"assistant","uuid":"u2","parent_tool_use_id":${parent},"message":{"id":"msg_1","content":[{"type":"tool_use","id":"t1","name":"Bash","input":{}}]}}`,
+      `{"type":"user","uuid":"u3","parent_tool_use_id":${parent},"message":{"id":"msg_1","content":[{"type":"tool_result","tool_use_id":"t1","content":"ok"}]}}`,
+    ].flatMap((l) => parse(l).map((ev) => ev.responseID));
+  test("ParseLineResponseID", () => {
+    expect(ids("null")).toEqual(["msg_1", "msg_1", ""]);
+    expect(ids(`"t0"`)).toEqual(["", "", ""]);
+  });
+});
+
 // result の無いエラーは、errors を理由にする(空のエラーを画面に出さない)。
 describe("TestParseLineResultErrors", () => {
   test("ParseLineResultErrors", () => {

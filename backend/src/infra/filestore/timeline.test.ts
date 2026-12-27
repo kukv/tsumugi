@@ -59,6 +59,8 @@ describe("TestTimelineRoundTrip", () => {
         at,
         role: timeline.roleAssistant,
         text: "はい",
+        messageID: "a1",
+        responseID: "msg_1",
         replyTo: ["n1"],
       }),
     ];
