@@ -370,7 +370,9 @@ Claude Code は Claude Agent SDK で動かす（`backend/src/infra/agent/claude/
   - このリポジトリが Scoop の bucket を兼ね、定義は `bucket/tsumugi.json`（`extract_dir` は `tsumugi`、ショートカットは `bin\launcher.exe`）。
   - 更新の仕組み用のファイル（`*-update.json`、`*.tar.zst`、`*-checksum.json`）はリリースに置かない。
 - ふだんの CI（`ci.yml` の `ts` の job）は、Windows の zip（`tsumugi-0.0.1-windows-x64.zip`）と macOS の dmg を Actions の成果物に上げる（保存は 7 日）。
+- 版は `yyyy.MM.dd.NNN`（日本時間の日付と、日ごとに `001` から始める 3 桁の連番。利用者の判断）。タグは `mise run release` が `origin` のタグから次の番号を決め、`origin/main` の先頭に打つ。`backend/package.json` に置く版は連番が `000` で、リリースには使わない。
 - タグ `v*` を push すると、`.github/workflows/release.yml` が次を流す。版はタグから `v` を外して取り、`backend/package.json` に書いてからビルドする。
+  - `check` の job: タグが版の形に合わなければ、ビルドの前に落とす。
   - `mac` の job: dmg を `tsumugi-<版>-macos-arm64.dmg` として GitHub Releases に置く。
   - `windows` の job: zip を `tsumugi-<版>-windows-x64.zip` として置き、その sha256 を出す。
   - リリースは先に来た job が作り、もう片方は足す。流し直しても同じ結果になる。

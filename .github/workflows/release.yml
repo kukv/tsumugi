@@ -3,6 +3,7 @@ name: Release
 # タグ v* の push で、TS 版の macOS の dmg と Windows の置くだけの zip を GitHub Releases に置き、
 # Scoop の定義(bucket/tsumugi.json)を更新する PR を出す。
 # 版はタグから v を外して取り、backend/package.json に書いてからビルドする。
+# 版は yyyy.MM.dd.NNN(日本時間の日付と、日ごとに 001 から始める 3 桁の連番)。タグは mise run release で打つ。
 # 更新の仕組み用のファイル(*-update.json、*.tar.zst、*-checksum.json)とセットアップの zip は置かない。
 # main の ruleset は PR と署名付きのコミットを求めるので、main に直接は書かない。
 # 定義は GitHub の API で bucket/v<版> のブランチに書く(API で作るコミットは GitHub が署名する)。
@@ -33,7 +34,24 @@ env:
   MISE_TASK_RUN_AUTO_INSTALL: "false"
 
 jobs:
+  # 版の形(yyyy.MM.dd.NNN)に合わないタグは、ビルドの前に落とす
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check tag
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          pattern='^v[0-9]{4}\.(0[1-9]|1[0-2])\.(0[1-9]|[12][0-9]|3[01])\.[0-9]{3}$'
+          if ! [[ "$TAG" =~ $pattern ]] || [[ "$TAG" == *.000 ]]; then
+            echo "::error::タグ ${TAG} が版の形(v2026.12.27.001)に合わない。mise run release で打つ"
+            exit 1
+          fi
+
   mac:
+    needs: check
     runs-on: macos-latest
     timeout-minutes: 30
     permissions:
@@ -90,6 +108,7 @@ jobs:
           gh release upload "$TAG" "tsumugi-${VERSION}-macos-arm64.dmg" --clobber
 
   windows:
+    needs: check
     runs-on: windows-latest
     timeout-minutes: 30
     permissions:

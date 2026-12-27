@@ -57,6 +57,12 @@ run = "cd frontend && bun run lint"
 description = "画面のコードを Oxfmt で整形する"
 run = "cd frontend && bun run format"
 
+[tasks.release]
+description = "次の版(yyyy.MM.dd.NNN)のタグを origin/main に打って push する(リリースが始まる)"
+# 確認を聞くので、端末をそのまま渡す
+raw = true
+run = "cd backend && bun scripts/release.ts"
+
 [tasks.storybook]
 description = "Storybook を起動する"
 run = "cd frontend && bun run storybook"
