@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import path from "node:path";
 import * as agent from "../domain/agent/agent";
+import * as branch from "../domain/branch/branch";
 import * as command from "../domain/command/command";
 import { quote } from "../domain/errors";
 import type * as fspath from "../domain/fspath/fspath";
@@ -176,6 +177,9 @@ describe("TestTreeView", () => {
       status: "waiting",
     };
     expect(tv?.agents[0]).toEqual(want);
+    expect(tv?.outcomes).toEqual([
+      { agentId: a.id.toString(), worktree: "tsumugi", branch: "feature/login", lead: false },
+    ]);
     // 空の一覧も JSON で null にならないよう [] にする
     expect(got[1]?.repos).toEqual([]);
     expect(got[1]?.tasks).toEqual([]);
@@ -264,7 +268,8 @@ describe("TestTreeViewPutsLeadFirst", () => {
   test("TreeViewPutsLeadFirst", () => {
     const { tk, o, a } = leadTask();
     const roots: fspath.Abs[] = [fspathtest.abs("/ghq")];
-    const got = taskView(tk, stopped, roots);
+    const branched = tk.giveCheckoutBranch(agent.newName("warden-tf"), branch.newName("feature/sso"));
+    const got = taskView(branched, stopped, roots);
     expect(got.agents).toHaveLength(3);
     const wantLead: AgentView = {
       id: o.id.toString(),
@@ -284,6 +289,11 @@ describe("TestTreeViewPutsLeadFirst", () => {
       repoPath: fspathtest.path("/ghq/github.com/kukv/aurora"),
     });
     expect(got.agents[2]).toMatchObject({ name: "aurora-2", role: "agent" });
+    expect(got.outcomes).toMatchObject([
+      { agentId: o.id.toString(), worktree: "warden-tf", branch: "feature/sso", lead: true },
+      { agentId: a.id.toString(), worktree: "aurora", branch: "feature/sso", lead: false },
+      { worktree: "aurora-2", branch: "feature/sso-2", lead: false },
+    ]);
   });
 });
 

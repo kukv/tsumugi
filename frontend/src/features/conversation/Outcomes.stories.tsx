@@ -3,12 +3,13 @@ import { userEvent, within } from "storybook/test";
 import { ApiError } from "../../api/client";
 import { failing, pending } from "../../testing/fakeApi";
 import {
-  sampleAgent,
   sampleChanges,
+  sampleLeadOutcome,
   sampleNoPullRequest,
   sampleNotHostedPullRequest,
   samplePullRequest,
-  sampleTeamAgent,
+  sampleOutcome,
+  sampleTeamOutcome,
 } from "../../testing/samples";
 import { withApi } from "../../testing/StoryProviders";
 import { Outcomes } from "./Outcomes";
@@ -16,7 +17,7 @@ import { Outcomes } from "./Outcomes";
 const meta: Meta<typeof Outcomes> = {
   title: "features/Outcomes",
   component: Outcomes,
-  args: { agents: [sampleTeamAgent, sampleAgent] },
+  args: { rows: [sampleTeamOutcome, sampleOutcome] },
   decorators: [
     // 右の欄の中と同じ幅と余白
     (Story) => (
@@ -30,13 +31,15 @@ export default meta;
 
 type Story = StoryObj<typeof Outcomes>;
 
-// PR のある行と、これから PR を作れる行。長い名前は切り、数字は押し出さない
+// PR のある行と、これから PR を作れる行。長い名前は切り、数字とリードの印は押し出さない
 export const 通常: Story = {
   args: {
-    agents: [
-      sampleTeamAgent,
-      sampleAgent,
-      { ...sampleAgent, id: "long", name: "example-organization-authentication-gateway" },
+    rows: [
+      sampleLeadOutcome,
+      { ...sampleLeadOutcome, agentId: "long", worktree: "example-organization-authentication-gateway" },
+      sampleTeamOutcome,
+      sampleOutcome,
+      { ...sampleOutcome, agentId: "long", worktree: "example-organization-authentication-gateway" },
     ],
   },
   decorators: [
@@ -50,21 +53,14 @@ export const 通常: Story = {
 };
 
 export const 変更なし: Story = {
-  args: { agents: [sampleAgent] },
+  args: { rows: [sampleOutcome] },
   decorators: [
     withApi({ changes: async () => ({ files: 0, added: 0, deleted: 0, uncommitted: 0, canOpenPullRequest: false }) }),
   ],
 };
 
-// 3 体のうち、ブランチを切った 1 体だけを出す
-export const ブランチなし: Story = {
-  args: {
-    agents: [sampleTeamAgent, { ...sampleAgent, branch: "" }, { ...sampleAgent, id: "app", name: "app", branch: "" }],
-  },
-};
-
 export const CI失敗: Story = {
-  args: { agents: [sampleTeamAgent] },
+  args: { rows: [sampleTeamOutcome] },
   decorators: [
     withApi({ pullRequest: async () => ({ ...samplePullRequest, review: "changes_requested", ci: "failure" }) }),
   ],
@@ -72,7 +68,7 @@ export const CI失敗: Story = {
 
 // 終わった PR に CI は出さない
 export const マージ済み: Story = {
-  args: { agents: [sampleTeamAgent] },
+  args: { rows: [sampleTeamOutcome] },
   decorators: [withApi({ pullRequest: async () => ({ ...samplePullRequest, state: "merged", ci: "success" }) })],
 };
 
@@ -96,18 +92,18 @@ export const 読み込み失敗: Story = {
 
 // 「PR を作る」を押すと、ボタンは「依頼済み」になって押せない
 export const PR依頼済み: Story = {
-  args: { agents: [sampleAgent] },
+  args: { rows: [sampleOutcome] },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await userEvent.click(await canvas.findByRole("button", { name: `${sampleAgent.name} の PR を作成` }));
-    await canvas.findByRole("button", { name: `${sampleAgent.name} の PR は依頼済み` });
+    await userEvent.click(await canvas.findByRole("button", { name: `${sampleOutcome.worktree} の PR を作成` }));
+    await canvas.findByRole("button", { name: `${sampleOutcome.worktree} の PR は依頼済み` });
   },
   decorators: [withApi({ pullRequest: async () => sampleNoPullRequest })],
 };
 
 // 依頼に失敗すると、理由がボタンの下に出る。改行は残し、長い行は折り返す
 export const PR依頼の失敗: Story = {
-  args: { agents: [sampleAgent] },
+  args: { rows: [sampleOutcome] },
   decorators: [
     withApi({
       requestPullRequest: async () => {
@@ -123,13 +119,13 @@ export const PR依頼の失敗: Story = {
   ],
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await userEvent.click(await canvas.findByRole("button", { name: `${sampleAgent.name} の PR を作成` }));
+    await userEvent.click(await canvas.findByRole("button", { name: `${sampleOutcome.worktree} の PR を作成` }));
     await canvas.findByRole("alert");
   },
 };
 
 // GitHub のリポジトリではない(GitLab など)。差分は出すが、PR は出さず「PR を作る」も出さない
 export const GitHubではない: Story = {
-  args: { agents: [sampleAgent] },
+  args: { rows: [sampleOutcome] },
   decorators: [withApi({ pullRequest: async () => sampleNotHostedPullRequest })],
 };

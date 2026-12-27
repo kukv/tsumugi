@@ -13,8 +13,11 @@ import {
   sampleChanges,
   sampleNoPullRequest,
   sampleNotHostedPullRequest,
+  sampleLeadOutcome,
+  sampleOutcome,
   samplePullRequest,
   sampleTeamAgent,
+  sampleTeamOutcome,
 } from "../../testing/samples";
 import { Outcomes } from "./Outcomes";
 
@@ -52,7 +55,7 @@ function Panel() {
     <>
       <Events />
       <button onClick={() => setOpen(!open)}>欄の開閉</button>
-      {open && <Outcomes agents={[sampleAgent]} />}
+      {open && <Outcomes rows={[sampleOutcome]} />}
     </>
   );
 }
@@ -69,7 +72,7 @@ const createButton = (name: string) => screen.queryByRole("button", { name: `${n
 const ghMessage = "GitHub を読めません。ターミナルで gh auth login を実行してください";
 
 test("差分、未コミット、PR、CI を行に出す", async () => {
-  renderWithApi(<Outcomes agents={[sampleTeamAgent]} />, {
+  renderWithApi(<Outcomes rows={[sampleTeamOutcome]} />, {
     api: fakeApi({ changes: async () => ({ ...sampleChanges, uncommitted: 2 }) }),
   });
 
@@ -84,13 +87,13 @@ test("差分、未コミット、PR、CI を行に出す", async () => {
 });
 
 test("行の名前の下にブランチ名を出す", async () => {
-  renderWithApi(<Outcomes agents={[sampleTeamAgent]} />);
+  renderWithApi(<Outcomes rows={[sampleTeamOutcome]} />);
 
   expect(within(row("aurora")).getByText("unify-callback")).toBeTruthy();
 });
 
 test("差分も未コミットも無ければ「変更なし」とだけ出す", async () => {
-  renderWithApi(<Outcomes agents={[sampleAgent]} />, {
+  renderWithApi(<Outcomes rows={[sampleOutcome]} />, {
     api: fakeApi({
       changes: async () => ({ files: 0, added: 0, deleted: 0, uncommitted: 0, canOpenPullRequest: false }),
     }),
@@ -100,28 +103,14 @@ test("差分も未コミットも無ければ「変更なし」とだけ出す",
   expect(screen.queryByText(/未コミット/)).toBeNull();
 });
 
-test("ブランチの無いエージェントの行は出さず、差分も PR も取りに行かない", async () => {
-  const changes = vi.fn(async () => sampleChanges);
-  const pullRequest = vi.fn(async () => samplePullRequest);
-  renderWithApi(<Outcomes agents={[{ ...sampleAgent, branch: "" }, sampleTeamAgent]} />, {
-    api: fakeApi({ changes, pullRequest }),
-  });
-
-  await screen.findByRole("button", { name: /^#42/ });
-  await screen.findByText("+120");
-  expect(screen.queryByText(sampleAgent.name)).toBeNull();
-  expect(changes.mock.calls).toEqual([[sampleTeamAgent.id]]);
-  expect(pullRequest.mock.calls).toEqual([[sampleTeamAgent.id]]);
-});
-
-test("どのエージェントにもブランチが無ければ、見出しも出さない", () => {
-  renderWithApi(<Outcomes agents={[{ ...sampleAgent, branch: "" }]} />);
+test("行が無ければ、見出しも出さない", () => {
+  renderWithApi(<Outcomes rows={[]} />);
 
   expect(screen.queryByRole("heading", { name: "成果" })).toBeNull();
 });
 
 test("GitHub のリポジトリでなければ、そう出して「PR を作る」を出さない", async () => {
-  renderWithApi(<Outcomes agents={[sampleAgent]} />, {
+  renderWithApi(<Outcomes rows={[sampleOutcome]} />, {
     api: fakeApi({ pullRequest: async () => sampleNotHostedPullRequest }),
   });
 
@@ -135,7 +124,7 @@ test("GitHub のリポジトリでなければ、そう出して「PR を作る�
 test("PR を押すと、その URL を既定のブラウザで開く", async () => {
   const user = userEvent.setup();
   const openUrl = vi.fn(async () => {});
-  renderWithApi(<Outcomes agents={[sampleTeamAgent]} />, { api: fakeApi({ openUrl }) });
+  renderWithApi(<Outcomes rows={[sampleTeamOutcome]} />, { api: fakeApi({ openUrl }) });
 
   await user.click(await screen.findByRole("button", { name: /^#42/ }));
 
@@ -144,7 +133,7 @@ test("PR を押すと、その URL を既定のブラウザで開く", async () 
 
 test("PR が無く、コミットがあるときだけ『PR を作る』を出す", async () => {
   // aurora は進んだコミットが無い。warden-tf はある
-  renderWithApi(<Outcomes agents={[sampleTeamAgent, sampleAgent]} />, {
+  renderWithApi(<Outcomes rows={[sampleTeamOutcome, sampleOutcome]} />, {
     api: fakeApi({
       changes: async (id) => ({ ...sampleChanges, canOpenPullRequest: id === sampleAgent.id }),
       pullRequest: async () => sampleNoPullRequest,
@@ -156,14 +145,14 @@ test("PR が無く、コミットがあるときだけ『PR を作る』を出�
 });
 
 test("PR を調べているあいだは『PR を作る』を出さない", async () => {
-  renderWithApi(<Outcomes agents={[sampleAgent]} />, { api: fakeApi({ pullRequest: pending }) });
+  renderWithApi(<Outcomes rows={[sampleOutcome]} />, { api: fakeApi({ pullRequest: pending }) });
 
   expect(await screen.findByText("+120")).toBeTruthy();
   expect(createButton("warden-tf")).toBeNull();
 });
 
 test("PR を調べられなくても差分は出し、『PR を作る』は出さない", async () => {
-  renderWithApi(<Outcomes agents={[sampleAgent]} />, {
+  renderWithApi(<Outcomes rows={[sampleOutcome]} />, {
     api: fakeApi({
       pullRequest: async () => {
         throw new ApiError("conflict", ghMessage);
@@ -185,7 +174,7 @@ test("取り直しに失敗したら、前の差分と PR を残して理由も�
       return samplePullRequest;
     },
   });
-  const { queryClient } = renderWithApi(<Outcomes agents={[sampleTeamAgent]} />, { api });
+  const { queryClient } = renderWithApi(<Outcomes rows={[sampleTeamOutcome]} />, { api });
   await screen.findByRole("button", { name: /^#42/ });
   await screen.findByText("+120");
 
@@ -210,7 +199,7 @@ function failThenWait<T>(message: string, value: T) {
 
 test("前の値が無いまま差分を取り直すあいだ、理由を出したままにし、読めたら消す", async () => {
   const { fetch, settle } = failThenWait("git を読めません", sampleChanges);
-  const { queryClient } = renderWithApi(<Outcomes agents={[sampleTeamAgent, sampleAgent]} />, {
+  const { queryClient } = renderWithApi(<Outcomes rows={[sampleTeamOutcome, sampleOutcome]} />, {
     api: fakeApi({ changes: (id) => (id === sampleTeamAgent.id ? fetch() : Promise.resolve(sampleChanges)) }),
   });
   await screen.findByText("差分を読めません");
@@ -229,7 +218,7 @@ test("前の値が無いまま差分を取り直すあいだ、理由を出し�
 
 test("前の値が無いまま PR を調べ直すあいだ、理由を出したままにし、調べられたら消す", async () => {
   const { fetch, settle } = failThenWait(ghMessage, sampleNoPullRequest);
-  const { queryClient } = renderWithApi(<Outcomes agents={[sampleTeamAgent, sampleAgent]} />, {
+  const { queryClient } = renderWithApi(<Outcomes rows={[sampleTeamOutcome, sampleOutcome]} />, {
     api: fakeApi({ pullRequest: (id) => (id === sampleAgent.id ? fetch() : Promise.resolve(samplePullRequest)) }),
   });
   await screen.findByText(ghMessage);
@@ -252,7 +241,7 @@ test("PR が無いと分かったあとで調べられなくなったら、『PR
     if (broken) throw new ApiError("conflict", ghMessage);
     return sampleNoPullRequest;
   };
-  const { queryClient } = renderWithApi(<Outcomes agents={[sampleAgent]} />, { api: fakeApi({ pullRequest }) });
+  const { queryClient } = renderWithApi(<Outcomes rows={[sampleOutcome]} />, { api: fakeApi({ pullRequest }) });
   await waitFor(() => expect(createButton("warden-tf")).toBeTruthy());
 
   broken = true;
@@ -266,7 +255,7 @@ test("『PR を作る』は 1 回だけ呼び、終わったら PR に替わる"
   const user = userEvent.setup();
   let finish = () => {};
   let created = false;
-  const requestPullRequest = vi.fn<(agentId: string) => Promise<void>>(
+  const requestPullRequest = vi.fn<(agentId: string, worktree: string) => Promise<void>>(
     () =>
       new Promise<void>((resolve) => {
         finish = () => {
@@ -279,7 +268,7 @@ test("『PR を作る』は 1 回だけ呼び、終わったら PR に替わる"
   let answer: (pr: PullRequestView) => void = () => {};
   const pullRequest = () =>
     created ? new Promise<PullRequestView>((resolve) => (answer = resolve)) : Promise.resolve(sampleNoPullRequest);
-  renderWithApi(<Outcomes agents={[sampleAgent]} />, { api: fakeApi({ requestPullRequest, pullRequest }) });
+  renderWithApi(<Outcomes rows={[sampleOutcome]} />, { api: fakeApi({ requestPullRequest, pullRequest }) });
 
   const button = await screen.findByRole("button", { name: "warden-tf の PR を作成" });
   await user.click(button);
@@ -290,7 +279,7 @@ test("『PR を作る』は 1 回だけ呼び、終わったら PR に替わる"
   // 依頼が通ったあとは依頼済みなので押せない
   await user.click(button);
   expect(button).toHaveProperty("disabled", true);
-  expect(requestPullRequest.mock.calls).toEqual([[sampleAgent.id]]);
+  expect(requestPullRequest.mock.calls).toEqual([[sampleAgent.id, "warden-tf"]]);
 
   await act(async () => answer({ ...samplePullRequest, number: 43 }));
   expect(await screen.findByRole("button", { name: /^#43/ })).toBeTruthy();
@@ -313,7 +302,7 @@ test("失敗したら理由を行に出して取り直し、次に押したら�
   const { queryClient } = renderWithApi(
     <>
       <NoticeProbe />
-      <Outcomes agents={[sampleAgent, { ...sampleAgent, id: "other", name: "other" }]} />
+      <Outcomes rows={[sampleOutcome, { ...sampleOutcome, agentId: "other", worktree: "other" }]} />
     </>,
     { api: fakeApi({ requestPullRequest, changes, pullRequest }) },
   );
@@ -326,8 +315,8 @@ test("失敗したら理由を行に出して取り直し、次に押したら�
   const reason = await findRequestMessage();
   expect(row("warden-tf").contains(reason)).toBe(true);
   expect(screen.getByTestId("notice").textContent).toBe("");
-  expect(changes.mock.calls).toEqual([[sampleAgent.id]]);
-  expect(pullRequest.mock.calls).toEqual([[sampleAgent.id]]);
+  expect(changes.mock.calls).toEqual([[sampleAgent.id, "warden-tf"]]);
+  expect(pullRequest.mock.calls).toEqual([[sampleAgent.id, "warden-tf"]]);
 
   // 取り直しでは消えない
   await act(() => queryClient.invalidateQueries());
@@ -345,7 +334,7 @@ test("失敗の理由は、PR が見つかったら消す", async () => {
     throw new ApiError("conflict", "PR #7 がもうあります");
   };
   const pullRequest = async () => (found ? { ...samplePullRequest, number: 7 } : sampleNoPullRequest);
-  const { queryClient } = renderWithApi(<Outcomes agents={[sampleAgent]} />, {
+  const { queryClient } = renderWithApi(<Outcomes rows={[sampleOutcome]} />, {
     api: fakeApi({ requestPullRequest, pullRequest }),
   });
   await user.click(await screen.findByRole("button", { name: "warden-tf の PR を作成" }));
@@ -388,7 +377,7 @@ async function requestPullRequestOnce(api: Parameters<typeof fakeApi>[0] = {}) {
   const rendered = renderWithApi(
     <>
       <Events />
-      <Outcomes agents={[sampleAgent]} />
+      <Outcomes rows={[sampleOutcome]} />
     </>,
     { api: fakeApi({ requestPullRequest, pullRequest: async () => sampleNoPullRequest, ...api }), events },
   );
@@ -405,7 +394,7 @@ test("依頼したら「依頼済み」にして、もう押せない", async ()
   expect(button.textContent).toBe("依頼済み");
   expect(button).toHaveProperty("disabled", true);
   await user.click(button);
-  expect(requestPullRequest.mock.calls).toEqual([[sampleAgent.id]]);
+  expect(requestPullRequest.mock.calls).toEqual([[sampleAgent.id, "warden-tf"]]);
 });
 
 test.each(["idle", "stopped"])("依頼のあと PR が無いまま %s になったら、また押せる", async (end) => {
@@ -419,6 +408,55 @@ test.each(["idle", "stopped"])("依頼のあと PR が無いまま %s になっ�
   expect(createButton("warden-tf")).toHaveProperty("disabled", false);
   await user.click(createButton("warden-tf") as HTMLElement);
   expect(requestPullRequest).toHaveBeenCalledTimes(2);
+});
+
+// リードが 2 つの worktree にブランチを切っている
+const leadRows = [sampleLeadOutcome, { ...sampleLeadOutcome, worktree: "aurora" }];
+
+test("リードの行は worktree ごとに出し、名前にリードの印を付け、worktree で引き分ける", async () => {
+  renderWithApi(<Outcomes rows={leadRows} />, {
+    api: fakeApi({
+      changes: async (_, worktree) => ({ ...sampleChanges, added: worktree === "tsumugi" ? 11 : 22 }),
+      pullRequest: async (_, worktree) => ({ ...samplePullRequest, number: worktree === "tsumugi" ? 65 : 66 }),
+    }),
+  });
+
+  const [first, second] = screen.getAllByRole("listitem");
+  expect(within(first).getByTitle("tsumugi（リード）").textContent).toBe("tsumugi（リード）");
+  expect(await within(first).findByText("+11")).toBeTruthy();
+  expect(await within(first).findByRole("button", { name: /^#65/ })).toBeTruthy();
+  expect(within(second).getByTitle("aurora（リード）")).toBeTruthy();
+  expect(await within(second).findByText("+22")).toBeTruthy();
+  expect(await within(second).findByRole("button", { name: /^#66/ })).toBeTruthy();
+});
+
+test("リードへの依頼は、押した行だけを依頼済みにし、リードのターンが終わったら外す。ほかの行の失敗の理由は残す", async () => {
+  const user = userEvent.setup();
+  const requestPullRequest = vi.fn(async (_: string, worktree: string) => {
+    if (worktree === "aurora") throw new ApiError("conflict", "頼めませんでした");
+  });
+  const { events, status } = fakeEvents();
+  renderWithApi(
+    <>
+      <Events />
+      <Outcomes rows={leadRows} />
+    </>,
+    { api: fakeApi({ requestPullRequest, pullRequest: async () => sampleNoPullRequest }), events },
+  );
+  await user.click(await screen.findByRole("button", { name: "tsumugi（リード） の PR を作成" }));
+  await waitFor(() => expect(requestedButton("tsumugi（リード）")).toBeTruthy());
+  expect(createButton("aurora（リード）")).toHaveProperty("disabled", false);
+
+  await user.click(createButton("aurora（リード）") as HTMLElement);
+  expect(await screen.findByText("頼めませんでした")).toBeTruthy();
+  expect(requestPullRequest.mock.calls).toEqual([
+    [sampleLeadOutcome.agentId, "tsumugi"],
+    [sampleLeadOutcome.agentId, "aurora"],
+  ]);
+
+  await status(sampleLeadOutcome.agentId, "idle");
+  expect(createButton("tsumugi（リード）")).toHaveProperty("disabled", false);
+  expect(screen.getByText("頼めませんでした")).toBeTruthy();
 });
 
 test("依頼のあとの取り直しが終わる前にターンが終わっても、また押せる", async () => {
@@ -503,7 +541,7 @@ test.each<[string, Partial<PullRequestView>, string]>([
   ["承認済みでチェックが無い", { review: "approved", ci: "none" }, "#42 承認済み"],
   ["レビューが要らない", { review: "none", ci: "none" }, "#42 オープン"],
 ])("PR の状態を 1 つの文言にまとめる(%s)", async (_, overrides, name) => {
-  renderWithApi(<Outcomes agents={[sampleTeamAgent]} />, {
+  renderWithApi(<Outcomes rows={[sampleTeamOutcome]} />, {
     api: fakeApi({ pullRequest: async () => ({ ...samplePullRequest, ...overrides }) }),
   });
 
@@ -514,7 +552,7 @@ test.each([
   ["merged", "マージ済み"],
   ["closed", "クローズ"],
 ])("%s では CI を出さない", async (state, label) => {
-  renderWithApi(<Outcomes agents={[sampleTeamAgent]} />, {
+  renderWithApi(<Outcomes rows={[sampleTeamOutcome]} />, {
     api: fakeApi({ pullRequest: async () => ({ ...samplePullRequest, state, ci: "failure" }) }),
   });
 

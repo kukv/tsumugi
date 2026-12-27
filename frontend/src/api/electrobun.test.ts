@@ -31,12 +31,13 @@ describe("createElectrobunApi", () => {
   });
 
   it("引数を名前でまとめて渡し、成功の値を返す", async () => {
-    const task = { id: "t1", name: "fix-login", title: "fix-login", agents: [] };
+    const task = { id: "t1", name: "fix-login", title: "fix-login", agents: [], outcomes: [] };
     const { request, calls } = fakeRequest({
       createTask: { ok: true, value: task },
       tree: { ok: true, value: [] },
       checkLocation: { ok: true, value: { exists: true, repos: 2 } },
       send: { ok: true },
+      requestPullRequest: { ok: true },
       openUrl: { ok: true },
     } as never);
     const api = createElectrobunApi(request);
@@ -45,12 +46,14 @@ describe("createElectrobunApi", () => {
     expect(await api.tree()).toEqual([]);
     expect(await api.checkLocation("/Users/me/ghq")).toEqual({ exists: true, repos: 2 });
     expect(await api.send("a1", "こんにちは", ["f1"])).toBeUndefined();
+    await api.requestPullRequest("a1", "aurora");
     await api.openUrl("https://example.com");
     expect(calls).toEqual([
       ["createTask", { input }],
       ["tree", undefined],
       ["checkLocation", { path: "/Users/me/ghq" }],
       ["send", { agentId: "a1", text: "こんにちは", attachments: ["f1"] }],
+      ["requestPullRequest", { agentId: "a1", worktree: "aurora" }],
       ["openUrl", { url: "https://example.com" }],
     ]);
   });
@@ -64,6 +67,7 @@ describe("createElectrobunApi", () => {
       model: "",
       effort: "",
       agents: [],
+      outcomes: [],
     };
     const { request } = fakeRequest({
       createTask: { ok: true, value: task },
@@ -176,7 +180,7 @@ describe("createElectrobunApi", () => {
             name: "w",
             dir: "/w",
             repos: null,
-            tasks: [{ id: "t1", name: "n", title: "n", agents: null }],
+            tasks: [{ id: "t1", name: "n", title: "n", agents: null, outcomes: null }],
             archivedTasks: null,
           },
         ],
@@ -188,7 +192,7 @@ describe("createElectrobunApi", () => {
     } as never);
     const api = createElectrobunApi(request);
 
-    expect(await api.tree()).toMatchObject([{ repos: [], tasks: [{ agents: [] }], archivedTasks: [] }]);
+    expect(await api.tree()).toMatchObject([{ repos: [], tasks: [{ agents: [], outcomes: [] }], archivedTasks: [] }]);
     expect(await api.warnings()).toEqual([]);
     expect(await api.timeline("a1")).toMatchObject([{ tools: [], questions: [{ options: [] }] }]);
     expect(await api.checkClose("t1")).toMatchObject([{ uncommitted: [] }]);

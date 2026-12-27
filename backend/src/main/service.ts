@@ -300,28 +300,29 @@ export class Service {
   }
 
   // changes / pullRequest / requestPullRequest は成果欄のメソッド。
-  // どれも、リードの ID か、まだブランチの無いエージェントの ID なら ConflictError。
+  // agentId のエージェントかリードが作業する、名前が worktree のものを調べる(TaskView の outcomes の組)。
+  // その worktree が無ければ NotFoundError、まだブランチが無ければ ConflictError。
 
-  // changes はエージェントのブランチの、origin/<base> からのコミット済みの差分の量と、未コミットのファイルの数を返す(fetch はしない)。
-  async changes(agentId: string): Promise<ChangesView> {
+  // changes はブランチの、origin/<base> からのコミット済みの差分の量と、未コミットのファイルの数を返す(fetch はしない)。
+  async changes(agentId: string, worktree: string): Promise<ChangesView> {
     const id = agent.parseID(agentId);
-    return changesView(await this.d.outcomes.changes(id));
+    return changesView(await this.d.outcomes.changes(id, agent.newName(worktree)));
   }
 
-  // pullRequest はエージェントのブランチの PR と、レビューと CI の状況を返す。無ければエラーにせず exists が false。
-  // エージェントを作るより前の PR は無いものとして扱う(domain の outcome.pick が選ぶ)。
+  // pullRequest はブランチの PR と、レビューと CI の状況を返す。無ければエラーにせず exists が false。
+  // エージェントを作るかリードが付くより前の PR は無いものとして扱う(domain の outcome.pick が選ぶ)。
   // GitHub のリポジトリでなければ、エラーにせず notHosted が true(exists は false)。
-  async pullRequest(agentId: string): Promise<PullRequestView> {
+  async pullRequest(agentId: string, worktree: string): Promise<PullRequestView> {
     const id = agent.parseID(agentId);
-    const { pr, presence } = await this.d.outcomes.pullRequest(id);
+    const { pr, presence } = await this.d.outcomes.pullRequest(id, agent.newName(worktree));
     return pullRequestView(pr, presence);
   }
 
-  // requestPullRequest はエージェントに PR を作るよう頼む(送り手はアプリ)。PR はエージェントが作る。
+  // requestPullRequest はそのエージェントかリードに PR を作るよう頼む(送り手はアプリ)。PR は頼まれた側が作る。
   // 進んだコミットが無い、PR がもうある(マージ済みと閉じたものも含む)、GitHub のリポジトリでない、のどれかなら頼まずに ConflictError。
-  async requestPullRequest(agentId: string): Promise<void> {
+  async requestPullRequest(agentId: string, worktree: string): Promise<void> {
     const id = agent.parseID(agentId);
-    await this.d.outcomes.requestPullRequest(id);
+    await this.d.outcomes.requestPullRequest(id, agent.newName(worktree));
   }
 
   // checkClose はタスクを閉じるのを妨げる worktree(未コミット・未 push があるもの)を返す。

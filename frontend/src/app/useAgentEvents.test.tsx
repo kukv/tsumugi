@@ -29,10 +29,10 @@ function Probe({ onOpen }: { onOpen: OnOpen }) {
   useAgentEvents((target) => onOpen(target));
   useQuery({ queryKey: ["timeline", "a1"], queryFn: () => api.timeline("a1") });
   useQuery({ queryKey: ["timeline", "a2"], queryFn: () => api.timeline("a2") });
-  useQuery({ queryKey: ["changes", "a1"], queryFn: () => api.changes("a1") });
-  useQuery({ queryKey: ["changes", "a2"], queryFn: () => api.changes("a2") });
-  useQuery({ queryKey: ["pull-request", "a1"], queryFn: () => api.pullRequest("a1") });
-  useQuery({ queryKey: ["pull-request", "a2"], queryFn: () => api.pullRequest("a2") });
+  useQuery({ queryKey: ["changes", "a1", "w"], queryFn: () => api.changes("a1", "w") });
+  useQuery({ queryKey: ["changes", "a2", "w"], queryFn: () => api.changes("a2", "w") });
+  useQuery({ queryKey: ["pull-request", "a1", "w"], queryFn: () => api.pullRequest("a1", "w") });
+  useQuery({ queryKey: ["pull-request", "a2", "w"], queryFn: () => api.pullRequest("a2", "w") });
   useQuery({ queryKey: ["tree"], queryFn: () => api.tree() });
   useQuery({ queryKey: ["plan-usage"], queryFn: () => api.planUsage() });
   useQuery({ queryKey: ["applied-model", "a1", "", ""], queryFn: () => api.appliedModel("a1") });
@@ -99,8 +99,8 @@ test("turn_end で差分と PR も取り直し、ほかの種類では取り直�
   await act(() => new Promise((r) => setTimeout(r, 300)));
   expect(calls("a1")).toBe(3);
   // 取り直すのは、ターンが終わったエージェントの分だけ
-  expect(changes.mock.calls.slice(2)).toEqual([["a1"]]);
-  expect(pullRequest.mock.calls.slice(2)).toEqual([["a1"]]);
+  expect(changes.mock.calls.slice(2)).toEqual([["a1", "w"]]);
+  expect(pullRequest.mock.calls.slice(2)).toEqual([["a1", "w"]]);
 });
 
 test("agent:status で tree を取り直す", async () => {
