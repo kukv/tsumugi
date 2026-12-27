@@ -13,7 +13,7 @@ import { exitStatus, lookPath, mergeEnv, message, run, spawnGroup, withTimeout }
 import { guardHooks } from "./hook";
 import { envOf, pluginsOf, sdkOptions } from "./options";
 import { ClaudeProcess, type Spawner } from "./process";
-import { identityAgents, type SandboxEnv } from "./sandbox";
+import { identityAgents, type SandboxEnv, sandboxSettings } from "./sandbox";
 import { mcpServer, serverName, wsToolsPattern } from "./tools";
 import { requireMinVersion } from "./version";
 
@@ -96,6 +96,8 @@ export class ClaudeAdapter implements Adapter {
           ...(o.tools.length > 0 ? { mcpServers: { [serverName]: mcpServer(o.tools) } } : {}),
         }),
       this.#spawn,
+      // 動いているあいだに送り直す範囲も、起動のときと同じ環境で組む
+      { sandboxSettings: (scope) => sandboxSettings(scope, sandboxEnv) },
     );
   }
 

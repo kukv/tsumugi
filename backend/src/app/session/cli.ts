@@ -76,6 +76,8 @@ export interface Process {
   planUsage(): Promise<Maybe<usage.Plan>>;
   // contextUsage はこのセッションのコンテキストの使用率を問い合わせる。取れなかったときは ok が false。投げない。
   contextUsage(): Promise<Maybe<usage.Context>>;
+  // applySandbox は動いているプロセスのサンドボックスの範囲を scope に替える。次の Bash から効く。届かなければ投げる。
+  applySandbox(scope: sandbox.Scope): Promise<void>;
   sendUser(text: string): Promise<void>;
   interrupt(): Promise<void>;
   respondPermission(requestID: string, allow: boolean, input: unknown, denyMessage: string): Promise<void>;

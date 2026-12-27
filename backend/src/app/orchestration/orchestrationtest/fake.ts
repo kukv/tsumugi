@@ -24,7 +24,8 @@ export type Call = {
     | "Approve"
     | "Deliver"
     | "Enqueue"
-    | "Send";
+    | "Send"
+    | "RefreshSandbox";
   readonly task?: task.ID;
   readonly ref?: string;
   readonly branch?: branch.Name;
@@ -141,6 +142,10 @@ export class Sessions implements OrchestrationSessions {
 
   status(id: agent.ID): agent.Status {
     return this.statuses.get(id.toString()) ?? agent.statusStopped;
+  }
+
+  async refreshSandbox(id: agent.ID): Promise<void> {
+    this.log.add({ method: "RefreshSandbox", agent: id });
   }
 }
 

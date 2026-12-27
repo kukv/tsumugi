@@ -1,9 +1,17 @@
-import { type Query, query, type SDKUserMessage, type SpawnOptions } from "@anthropic-ai/claude-agent-sdk";
+import {
+  type Query,
+  query,
+  type SandboxSettings,
+  type SDKUserMessage,
+  type SpawnOptions,
+} from "@anthropic-ai/claude-agent-sdk";
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { Process, StartOptions } from "../../../app/session/cli";
 import * as command from "../../../domain/command/command";
+import * as fspath from "../../../domain/fspath/fspath";
+import type * as sandbox from "../../../domain/sandbox/sandbox";
 import { toLower } from "../../../domain/strings";
 import * as timeline from "../../../domain/timeline/timeline";
 import { spawnGroup } from "../../proc/proc";
@@ -11,7 +19,8 @@ import { cleanup as cleanupGuard, scope, tempDir as guardTempDir } from "../help
 import { ClaudeAdapter } from "./adapter";
 import { type FakeOptions, type FakeProcess, fakeSpawner } from "./fake.test";
 import { ClaudeProcess } from "./process";
-import { count, drain, removeTemps, sleep, startOpts, until, waitFor } from "./testutil.test";
+import { type SandboxEnv, sandboxSettings } from "./sandbox";
+import { count, drain, removeTemps, sleep, startOpts, tempDir, until, waitFor } from "./testutil.test";
 
 const onWindows = process.platform === "win32";
 
@@ -774,5 +783,67 @@ describe("TestUsageSyncThrow", () => {
       warn.mockRestore();
       for (const s of spies) s.mockRestore();
     }
+  });
+});
+
+describe("TestApplySandbox", () => {
+  const sb = (p: string): sandbox.Scope => ({ allowWrite: [fspath.newAbs(p)], denyWrite: [] });
+
+  // flag の設定を送る要求(apply_flag_settings)が運ぶ sandbox を待つ。
+  async function applied(fp: FakeProcess): Promise<unknown> {
+    const req = await fp.waitLine(
+      (l) =>
+        l["type"] === "control_request" && (l["request"] as { subtype?: unknown })["subtype"] === "apply_flag_settings",
+    );
+    return ((req["request"] as { settings?: { sandbox?: unknown } })["settings"] ?? {}).sandbox;
+  }
+
+  // 範囲を付けてアダプターから起動する。本物の ssh を流さないよう、無い ssh を渡す(SSH_AUTH_SOCK だけになったと warn が出る)。
+  // 設定を stdin で渡すので、claude が受け取ったと答えるまで SDK はほかの要求を送らない。
+  async function startSandboxed(first: string, fake: FakeOptions = {}) {
+    const f = fakeSpawner({ ...fake, initialize: { settings_applied: true } });
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const a = new ClaudeAdapter(fakeBin, f.spawn, path.join(tempDir(), "ssh-missing"));
+      const p = await a.start({ ...startOpts(), sandbox: { ok: true, value: sb(first) } });
+      procs.push(p);
+      return { p, fp: await started(f) };
+    } finally {
+      warn.mockRestore();
+    }
+  }
+
+  test("組み立てに渡した範囲の指定を、flag の設定の sandbox として送る", async () => {
+    const f = fakeSpawner({});
+    const env: SandboxEnv = { home: tempDir(), env: {}, sockets: [] };
+    const p = new ClaudeProcess((parts) => ({ ...parts, pathToClaudeCodeExecutable: fakeBin }), f.spawn, {
+      sandboxSettings: (s) => sandboxSettings(s, env),
+    });
+    procs.push(p);
+    const fp = await started(f);
+    const wt = tempDir();
+    await p.applySandbox(sb(wt));
+    expect(await applied(fp)).toEqual(sandboxSettings(sb(wt), env));
+  });
+
+  test("アダプターは起動のときと同じ環境で組む", async () => {
+    const next = tempDir();
+    const { p, fp } = await startSandboxed(tempDir());
+    const init = await fp.waitLine(
+      (l) => l["type"] === "control_request" && (l["request"] as { subtype?: unknown })["subtype"] === "initialize",
+    );
+    const atStart = (init["request"] as { settings: { sandbox: SandboxSettings } }).settings.sandbox;
+    await p.applySandbox(sb(next));
+    // 範囲はキャッシュのあとに続くので、最後の 1 つだけが替わる
+    const allow = atStart.filesystem?.allowWrite ?? [];
+    expect(await applied(fp)).toEqual({
+      ...atStart,
+      filesystem: { ...atStart.filesystem, allowWrite: [...allow.slice(0, -1), next] },
+    });
+  });
+
+  test("claude が断ったら投げる", async () => {
+    const { p } = await startSandboxed(tempDir(), { controls: { apply_flag_settings: { error: "使えません" } } });
+    await expect(p.applySandbox(sb(tempDir()))).rejects.toThrow("使えません");
   });
 });

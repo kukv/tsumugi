@@ -1,6 +1,7 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import * as agent from "../../domain/agent/agent";
 import { ConflictError, NotFoundError, ValidationError } from "../../domain/errors";
+import type * as sandbox from "../../domain/sandbox/sandbox";
 import * as task from "../../domain/task/task";
 import * as timeline from "../../domain/timeline/timeline";
 import * as usage from "../../domain/usage/usage";
@@ -1129,6 +1130,100 @@ describe("TestContextUsagePersists", () => {
     } finally {
       logged.mockRestore();
     }
+  });
+});
+
+describe("TestRefreshSandbox", () => {
+  const scope = (p: string): sandbox.Scope => ({ allowWrite: [fspathtest.abs(p)], denyWrite: [] });
+
+  test("動いていれば、いまのタスクで組み直した範囲を送る", async () => {
+    const e = newEnv("");
+    e.setSandbox({ ok: true, value: scope("/ws/a") });
+    await send(e, "hello");
+    e.setSandbox({ ok: true, value: scope("/ws/b") });
+    await e.m.refreshSandbox(e.id);
+    expect(e.cli.last().sandboxes()).toEqual([scope("/ws/b")]);
+  });
+
+  test("動いていなければ起動しない", async () => {
+    const e = newEnv("");
+    e.setSandbox({ ok: true, value: scope("/ws/a") });
+    await e.m.refreshSandbox(e.id);
+    expect(e.cli.starts()).toHaveLength(0);
+  });
+
+  test("範囲が無ければ送らない", async () => {
+    const e = newEnv("");
+    await send(e, "hello");
+    await e.m.refreshSandbox(e.id);
+    expect(e.cli.last().sandboxes()).toEqual([]);
+  });
+
+  test("閉じている途中なら送らない", async () => {
+    const e = newEnv("");
+    e.setSandbox({ ok: true, value: scope("/ws/a") });
+    await send(e, "hello");
+    const p = e.cli.last();
+    const release = p.holdStop();
+    const retiring = e.m.retire(e.id);
+    await waitFor(e, "停止", () => p.stops() === 1);
+    await e.m.refreshSandbox(e.id);
+    release();
+    await retiring;
+    expect(p.sandboxes()).toEqual([]);
+  });
+
+  test("指定を組めなければログに残し、投げない", async () => {
+    const logged = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const e = newEnv("");
+      e.setSandbox({ ok: true, value: scope("/ws/a") });
+      await send(e, "hello");
+      e.failSpec(new Error("読めない"));
+      await e.m.refreshSandbox(e.id);
+      expect(e.cli.last().sandboxes()).toEqual([]);
+      expect(logged).toHaveBeenCalledWith("サンドボックスの範囲を送り直せません", {
+        agent: e.id.toString(),
+        err: "読めない",
+      });
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
+  test("送れなければログに残し、投げない", async () => {
+    const logged = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const e = newEnv("");
+      e.setSandbox({ ok: true, value: scope("/ws/a") });
+      await send(e, "hello");
+      e.cli.last().failApplySandbox(new Error("届かない"));
+      await e.m.refreshSandbox(e.id);
+      expect(logged).toHaveBeenCalledWith("サンドボックスの範囲を送り直せません", {
+        agent: e.id.toString(),
+        err: "届かない",
+      });
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
+  test("並べて呼んでも、あとから組んだ範囲をあとに送る", async () => {
+    const e = newEnv("");
+    e.setSandbox({ ok: true, value: scope("/ws/a") });
+    await send(e, "hello");
+    const p = e.cli.last();
+    const release = p.holdApplySandbox();
+    const first = e.m.refreshSandbox(e.id);
+    await waitFor(e, "1 回目を送る", () => p.sandboxes().length === 1);
+    e.setSandbox({ ok: true, value: scope("/ws/b") });
+    const second = e.m.refreshSandbox(e.id);
+    await settle();
+    // 1 回目が届くまで、2 回目は組みも送りもしない
+    expect(p.sandboxes()).toEqual([scope("/ws/a")]);
+    release();
+    await Promise.all([first, second]);
+    expect(p.sandboxes()).toEqual([scope("/ws/a"), scope("/ws/b")]);
   });
 });
 

@@ -14,11 +14,13 @@ import { PassThrough, type Readable } from "node:stream";
 import type { Process } from "../../../app/session/cli";
 import type * as command from "../../../domain/command/command";
 import type { Maybe } from "../../../domain/maybe";
+import type * as sandbox from "../../../domain/sandbox/sandbox";
 import { trimSpace } from "../../../domain/strings";
 import * as timeline from "../../../domain/timeline/timeline";
 import type * as usage from "../../../domain/usage/usage";
 import { message } from "../../proc/proc";
 import { commandsOf, contextOf, eventsOf, permissionExpired, permissionRequest, planOf } from "./protocol";
+import type { FlagSandbox } from "./sandbox";
 
 // 使用率の問い合わせに CLI が答えるのを待つ上限の既定。答えなければ取れなかったことにする
 // (Manager は動いているプロセスに順に問い合わせるので、1 つが答えないと全体が止まる)。
@@ -28,6 +30,8 @@ const defaultUsageTimeoutMs = 5000;
 export type ProcessConfig = {
   // 使用率の問い合わせを待つ上限(ミリ秒)。既定は defaultUsageTimeoutMs。
   readonly usageTimeoutMs?: number;
+  // サンドボックスの範囲から、送る指定を組む。起動のときと同じ環境で組む(アダプターが渡す)。無ければ applySandbox は投げる。
+  readonly sandboxSettings?: (scope: sandbox.Scope) => FlagSandbox;
 };
 
 // withTimeout は ask を呼び、ms 以内に決まらなければ fallback を返す。ask が投げたとき(同期でも)も fallback を返す。
@@ -165,9 +169,11 @@ export class ClaudeProcess implements Process {
   #outputEnded = false;
 
   readonly #usageTimeoutMs: number;
+  readonly #sandboxSettings: ProcessConfig["sandboxSettings"];
 
   constructor(build: (parts: ProcessParts) => Options, spawn: Spawner, config: ProcessConfig = {}) {
     this.#usageTimeoutMs = config.usageTimeoutMs ?? defaultUsageTimeoutMs;
+    this.#sandboxSettings = config.sandboxSettings;
     this.#exited = new Promise((r) => {
       this.#markExited = () => {
         this.#hasExited = true;
@@ -217,6 +223,14 @@ export class ClaudeProcess implements Process {
       this.#usageTimeoutMs,
       { ok: false },
     );
+  }
+
+  // applySandbox は scope で組んだサンドボックスの指定を、flag の設定として送る。次の Bash から効く。
+  // claude が受け付けたと答えるまで待つ。終わっているか、断られたら投げる。
+  async applySandbox(scope: sandbox.Scope): Promise<void> {
+    if (this.#input.closed) throw new Error("claude に送れません: プロセスは終わっています");
+    if (this.#sandboxSettings === undefined) throw new Error("サンドボックスの指定を組めません");
+    await this.#query.applyFlagSettings({ sandbox: this.#sandboxSettings(scope) });
   }
 
   async sendUser(text: string): Promise<void> {

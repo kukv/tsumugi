@@ -1,4 +1,4 @@
-import type { SandboxSettings } from "@anthropic-ai/claude-agent-sdk";
+import type { Query, SandboxSettings } from "@anthropic-ai/claude-agent-sdk";
 // Claude Code のサンドボックスの指定(SDK の sandbox)。役割ごとの範囲に、どの役割にも共通の部分を足す。
 import path from "node:path";
 import type * as sandbox from "../../../domain/sandbox/sandbox";
@@ -23,10 +23,14 @@ export type SandboxEnv = {
   readonly sockets: readonly string[];
 };
 
+// FlagSandbox は動いている claude に送り直すときの sandbox(applyFlagSettings の引数)。
+// 起動のときの SandboxSettings とは network.allow の domain の形だけが違う(ここでは allow を使わない)。
+export type FlagSandbox = NonNullable<Parameters<Query["applyFlagSettings"]>[0]["sandbox"]>;
+
 // sandboxSettings は scope にどの役割にも共通の部分(固定の値、通信を許す先、キャッシュ、ソケット)を足した指定。
 // 書けるのはキャッシュと scope.allowWrite。ソケットは SSH のエージェントのものだけを許す(allowAllUnixSockets は使わない)。
 // enableWeakerNetworkIsolation は gh が証明書を確かめるのに要る。
-export function sandboxSettings(scope: sandbox.Scope, e: SandboxEnv): SandboxSettings {
+export function sandboxSettings(scope: sandbox.Scope, e: SandboxEnv): SandboxSettings & FlagSandbox {
   return {
     enabled: true,
     failIfUnavailable: true,
