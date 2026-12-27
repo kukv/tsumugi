@@ -16,6 +16,7 @@ const branchTaken = "同じ名前のブランチがすでにあります: ";
 // spawn は ref(チェックアウトの名前かリポのフルパス)のリポにエージェントを 1 体増やして保存し、TaskChanged を発行する。
 // プロセスは起動しない。
 // proposed はブランチ名(渡していなければ空の値)。まだ決まっていないタスクは、ここで決めて保存する(task.Task.resolveBranch)。
+// title は画面に出す表示名。
 // review は依頼したリードのセッションが spec の承認を求めるか(起動のときのワークスペースの設定)。真なら承認待ち、偽なら承認済みで作る。
 // 作る時点のワークスペースの設定は見ない(リードが ws_approve を持たないまま、承認待ちのエージェントができないように)。
 // 保存の前に失敗したら、そこまでに作ったもの(worktree とブランチ)を片づけてから投げる。
@@ -25,6 +26,7 @@ export async function spawn(
   id: task.ID,
   ref: string,
   proposed: branch.Name,
+  title: agent.Title,
   review: boolean,
   signal?: AbortSignal,
 ): Promise<agent.Agent> {
@@ -33,7 +35,7 @@ export async function spawn(
   const name = t.requireSpawnable(proposed);
   await requireDecidable(d, t, name, t.repoDirs(), signal);
   const plan = t.planSpawn(c, name, await touched(d, t, c, signal));
-  const a = await spawnPlan(d, id, name, plan, agent.initialApproval(review), signal);
+  const a = await spawnPlan(d, id, name, plan, title, agent.initialApproval(review), signal);
   d.publisher.publish({ type: "TaskChanged", task: id });
   return a;
 }
@@ -85,13 +87,14 @@ async function touched(d: Deps, t: task.Task, c: task.Checkout, signal?: AbortSi
   return !(await d.git.dirtiness(c.worktree, signal)).isClean();
 }
 
-// spawnPlan は plan の worktree とブランチを用意し、承認の状態 approval のエージェントをタスクに足して保存する。
+// spawnPlan は plan の worktree とブランチを用意し、表示名 title と承認の状態 approval のエージェントをタスクに足して保存する。
 // タスクのブランチ名 name も同じ保存で決める(失敗したら決まらないまま残る)。片づけは取り消さない。
 async function spawnPlan(
   d: Deps,
   id: task.ID,
   name: branch.Name,
   plan: task.SpawnPlan,
+  title: agent.Title,
   approval: agent.Approval,
   signal?: AbortSignal,
 ): Promise<agent.Agent> {
@@ -104,7 +107,9 @@ async function spawnPlan(
   } catch (e) {
     return undoThenThrow(e, () => rollback(d, plan, false));
   }
-  const a = agent.newAgent(d.newAgentID(), plan.name, c.repo, c.repoDir, plan.worktree, plan.branch, c.base, approval);
+  const a = agent
+    .newAgent(d.newAgentID(), plan.name, c.repo, c.repoDir, plan.worktree, plan.branch, c.base, approval)
+    .with({ title });
   try {
     await d.tasks.update(id, (cur) => cur.withBranch(name).addAgent(a), signal);
   } catch (e) {

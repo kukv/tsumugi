@@ -78,6 +78,26 @@ export const 状態の一覧: Story = {
   },
 };
 
+// 表示名の右に worktree の名前をいつも出す。長い表示名は途中で切る。表示名の無いエージェントは名前だけ
+export const エージェントの表示名: Story = {
+  args: {
+    workspace: {
+      ...sampleTree[0],
+      tasks: [
+        {
+          ...sampleTeamTask,
+          agents: [
+            sampleLead,
+            { ...sampleTeamAgent, id: "titled", name: "tsumugi", title: "通知の文言を修正", status: "working" },
+            { ...sampleTeamAgent, id: "long", name: "tsumugi-2", title: "サイドバーの幅を保存して次の起動で戻す" },
+            { ...sampleTeamAgent, id: "untitled" },
+          ],
+        },
+      ],
+    },
+  },
+};
+
 export const アーカイブ済みあり: Story = {
   args: { workspace: { ...sampleTree[0], archivedTasks: [{ ...sampleTask, id: "archived", title: "add-metrics" }] } },
   play: async ({ canvasElement }) => {

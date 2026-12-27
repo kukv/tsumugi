@@ -126,10 +126,10 @@ describe("TestToolsByRole", () => {
       expect(props["ws_msg"]).toEqual(["text", "to"]);
       expect(props["ws_ls"]).toEqual([]);
       if (props["ws_spawn"] !== undefined) {
-        expect(props["ws_spawn"]).toEqual(["branch", "instruction", "repo"]);
+        expect(props["ws_spawn"]).toEqual(["branch", "instruction", "repo", "title"]);
         const spawn = find(tools, "ws_spawn").input;
-        const optional = [spawn["repo"]?.optional, spawn["branch"]?.optional, spawn["instruction"]?.optional];
-        expect(optional).toEqual([false, true, false]);
+        const optional = ["repo", "title", "branch", "instruction"].map((k) => spawn[k]?.optional);
+        expect(optional).toEqual([false, false, true, false]);
       }
       if (props["ws_add"] !== undefined) {
         expect(props["ws_add"]).toEqual(["base", "repo"]);
@@ -157,7 +157,7 @@ describe("TestToolsByRole", () => {
       text: { description: "送る本文", optional: false },
     });
     expect(find(all, "ws_ls").description).toBe(
-      "同じタスクのエージェント(リードは含めない)の名前、リポ、ブランチ、状態を一覧する。",
+      "同じタスクのエージェント(リードは含めない)の名前、表示名、リポ、ブランチ、状態を一覧する。",
     );
     expect(find(all, "ws_spawn").description).toBe(
       "リポにエージェントを 1 体作り、最初の指示を渡す。worktree とブランチを作ってエージェントを起動し、最初の指示を渡すまで待ってから、新しいエージェントの名前を返す(エージェントの返事は待たない)。呼ぶたびに新しいエージェントを作る(同じリポでも 2 体目になる)ので、作ったエージェントへの続きの指示は ws_msg で送り、ws_spawn で作り直さない。",
@@ -165,6 +165,11 @@ describe("TestToolsByRole", () => {
     expect(find(all, "ws_spawn").input).toEqual({
       repo: {
         description: "作業するリポ。タスクにまだ無ければ先に足す(ws_add と同じ)。リポの名前か本体の絶対パス",
+        optional: false,
+      },
+      title: {
+        description:
+          "画面に出すエージェントの表示名。利用者が一覧で見分けられるよう、このエージェントの作業の内容を日本語で短く書く(20 文字くらいまで。例: 通知の文言を修正)。リポの名前や番号だけにしない。ws_msg の宛先には使えない",
         optional: false,
       },
       branch: {
@@ -370,6 +375,7 @@ describe("TestSpawnForwardsToSocket", () => {
     const tools = wsTools(agent.roleLead, caller, h, false);
     const res = await callTool(tools, "ws_spawn", {
       repo: "/src/aurora",
+      title: "ログインの修正",
       branch: "align-url",
       instruction: "ログインを直して",
     });
@@ -379,17 +385,22 @@ describe("TestSpawnForwardsToSocket", () => {
       {
         op: "spawn",
         caller,
-        input: { repo: "/src/aurora", branch: branch.newName("align-url"), instruction: "ログインを直して" },
+        input: {
+          repo: "/src/aurora",
+          title: agent.newTitle("ログインの修正"),
+          branch: branch.newName("align-url"),
+          instruction: "ログインを直して",
+        },
         review: false,
       },
     ]);
     // branch は任意の引数。省くとゼロ値のまま渡す
-    const res2 = await callTool(tools, "ws_spawn", { repo: "stratus", instruction: "直して" });
+    const res2 = await callTool(tools, "ws_spawn", { repo: "stratus", title: "修正", instruction: "直して" });
     expect(res2.isError).toBe(false);
     expect(calls[1]).toEqual({
       op: "spawn",
       caller,
-      input: { repo: "stratus", branch: branch.zeroName, instruction: "直して" },
+      input: { repo: "stratus", title: agent.newTitle("修正"), branch: branch.zeroName, instruction: "直して" },
       review: false,
     });
   });
@@ -400,11 +411,17 @@ describe("TestSpawnForwardsToSocket", () => {
     const { h, calls } = fakeHandlers({ spawned });
     const res = await callTool(wsTools(agent.roleLead, caller, h, true), "ws_spawn", {
       repo: "aurora",
+      title: "修正",
       instruction: "直して",
     });
     expect(res.isError).toBe(false);
     expect(calls).toEqual([
-      { op: "spawn", caller, input: { repo: "aurora", branch: branch.zeroName, instruction: "直して" }, review: true },
+      {
+        op: "spawn",
+        caller,
+        input: { repo: "aurora", title: agent.newTitle("修正"), branch: branch.zeroName, instruction: "直して" },
+        review: true,
+      },
     ]);
   });
 });
@@ -523,7 +540,7 @@ describe("TestToolErrorFromApp", () => {
     const tools = wsTools(agent.roleLead, agent.newID(), h, false);
     for (const [name, args] of [
       ["ws_msg", { to: "aurora", text: "やって" }],
-      ["ws_spawn", { repo: "aurora", instruction: "やって" }],
+      ["ws_spawn", { repo: "aurora", title: "修正", instruction: "やって" }],
       ["ws_ls", {}],
     ] as const) {
       const res = await callTool(tools, name, args);
@@ -563,12 +580,31 @@ describe("handle の検証", () => {
     const { h, calls } = fakeHandlers();
     const res = await callTool(wsTools(agent.roleLead, agent.newID(), h, false), "ws_spawn", {
       repo: "r",
+      title: "修正",
       branch: "a b",
       instruction: "x",
     });
     expect(res.isError).toBe(true);
     expect(calls).toEqual([]);
   });
+});
+
+test("ws_spawn の表示名が空なら、ハンドラーを呼ばずにエラー", async () => {
+  const { h, calls } = fakeHandlers();
+  const res = await callTool(wsTools(agent.roleLead, agent.newID(), h, false), "ws_spawn", {
+    repo: "r",
+    title: " ",
+    instruction: "x",
+  });
+  expect(res).toEqual({ text: "入力が正しくありません: エージェントの表示名が空です", isError: true });
+  expect(calls).toEqual([]);
+});
+
+test("ws_ls は、表示名があれば載せる", () => {
+  const m = lsMember("aurora", "acme", agent.statusIdle);
+  const titled = { ...m, agent: m.agent.with({ title: agent.newTitle("ログインの修正") }) };
+  expect(membersText([titled])).toStartWith("aurora: 表示名「ログインの修正」、リポ ");
+  expect(membersText([m])).toStartWith("aurora: リポ ");
 });
 
 // Review Focus 5: ws_* の処理には、そのセッションを起動したエージェントの ID が必ず渡る(閉包)。

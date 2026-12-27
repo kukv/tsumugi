@@ -58,6 +58,16 @@ test("選んでいるリード付きのタスクだけ、エージェントの�
   expect(screen.queryByText("リード")).toBeNull();
 });
 
+test("表示名のあるエージェントの行は、表示名と worktree の名前を並べる", () => {
+  const agents = sampleTeamTask.agents.map((a) => (a.name === "aurora" ? { ...a, title: "ログインの修正" } : a));
+  renderSidebar({ workspace: withTasks({ ...sampleTeamTask, agents }), selectedTaskId: sampleTeamTask.id });
+  expect(rowsOf("コールバックを揃える")).toEqual([
+    "コールバックを揃える 対応待ち 1",
+    "ログインの修正 aurora 対応待ち",
+    "warden-tf 待機中",
+  ]);
+});
+
 test("選んでいないリード付きのタスクには、エージェントの行を出さない", () => {
   renderSidebar();
   expect(rowsOf("コールバックを揃える")).toEqual(["コールバックを揃える 対応待ち 1"]);

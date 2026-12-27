@@ -366,6 +366,16 @@ describe("TestAgentApprovalRoundTrip", () => {
   });
 });
 
+test("エージェントの表示名を保存する。無い行(前の版)は付けていない", async () => {
+  const dir = tempDir();
+  const base = newLeadTask();
+  await open(abs(dir)).tasks().save(base);
+  expect((await open(abs(dir)).tasks().find(base.id)).agents[0]?.title).toEqual(agent.zeroTitle);
+  const want = base.with({ agents: [base.agents[0].with({ title: agent.newTitle("ログインの修正") })] });
+  await open(abs(dir)).tasks().save(want);
+  expect(await open(abs(dir)).tasks().find(want.id)).toEqual(want);
+});
+
 test("モデルとエフォートの選択を保存する。無い行(前の版)は既定になる", async () => {
   const dir = tempDir();
   const tk = newTask();

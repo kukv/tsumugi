@@ -399,7 +399,7 @@ async function main(): Promise<void> {
     withSession("6", bin, leadOpts(), signal, async (s) => {
       calls.length = 0;
       await s.turn(
-        "mcp__tsumugi__ws_spawn を repo に smoke、instruction に hi を入れて 1 回だけ呼んで。失敗してもやり直さず、失敗したとだけ答えて。",
+        "mcp__tsumugi__ws_spawn を repo に smoke、title に スモーク、instruction に hi を入れて 1 回だけ呼んで。失敗してもやり直さず、失敗したとだけ答えて。",
         denyAll,
         signal,
       );

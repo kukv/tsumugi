@@ -53,7 +53,7 @@ type Props = {
 export function ConversationPane({ agent, task, drafts, composerRef, ...focus }: Props) {
   return (
     <section aria-label="会話" className="flex min-h-0 flex-1 flex-col">
-      <Timeline agent={agent} {...focus} />
+      <Timeline agent={agent} agents={task.agents} {...focus} />
       <div className={cx(column, "shrink-0 pb-5")}>
         <Composer agent={agent} task={task} drafts={drafts} inputRef={composerRef} />
       </div>
@@ -68,7 +68,11 @@ function clock(at: string): string {
 }
 
 // バックエンドが組んだ項目をそのまま上から並べる。1 文字書くたびに会話の全体(Markdown)を描き直さないよう memo にする
-const Timeline = memo(function Timeline({ agent, ...focus }: { agent: AgentView } & FocusRequest) {
+const Timeline = memo(function Timeline({
+  agent,
+  agents,
+  ...focus
+}: { agent: AgentView; agents: AgentView[] } & FocusRequest) {
   const timeline = useTimeline(agent.id);
   const focusTarget = useRef<HTMLDivElement>(null);
   // 編集している発言の ID。開ける欄は 1 つ。会話を移ると、この部品ごと作り直されて閉じる
@@ -120,6 +124,7 @@ const Timeline = memo(function Timeline({ agent, ...focus }: { agent: AgentView 
         <TimelineItem
           key={i}
           agent={agent}
+          agents={agents}
           item={item}
           focusRef={focusRequestId && item.requestId === focusRequestId ? focusTarget : undefined}
           editing={isEditing(item)}
@@ -206,13 +211,13 @@ type Sender = { author: string; to?: string; tone: "user" | "lead" | "agent" };
 
 // メッセージの送り手と宛先の表示。user は from(空ならあなた)、assistant はこの会話の持ち主。
 // 宛先は、エージェントが ws_msg で送った文(assistant)にだけ付ける
-function sender(agent: AgentView, item: ItemView): Sender {
+function sender(agent: AgentView, agents: AgentView[], item: ItemView): Sender {
   if (item.role !== "user") {
-    const to = item.to === "" ? undefined : displayName(item.to);
+    const to = item.to === "" ? undefined : displayName(item.to, agents);
     return { author: agentLabel(agent), to, tone: agent.role === "lead" ? "lead" : "agent" };
   }
   if (item.from === "") return { author: "あなた", tone: "user" };
-  return { author: displayName(item.from), tone: isLeadName(item.from) ? "lead" : "agent" };
+  return { author: displayName(item.from, agents), tone: isLeadName(item.from) ? "lead" : "agent" };
 }
 
 // 左の発言の吹き出しに左端をそろえる(頭文字の 26px と間の 12px)
@@ -239,6 +244,8 @@ function Request({ focusRef, children }: { focusRef?: Ref<HTMLDivElement>; child
 
 type TimelineItemProps = {
   agent: AgentView;
+  // 同じタスクのエージェント。送り手と宛先を表示名にするために使う
+  agents: AgentView[];
   item: ItemView;
   focusRef?: Ref<HTMLDivElement>;
   // この発言を編集しているか
@@ -248,7 +255,7 @@ type TimelineItemProps = {
   onEditingChange: Dispatch<SetStateAction<string>>;
 };
 
-function TimelineItem({ agent, item, focusRef, editing, refocusRef, onEditingChange }: TimelineItemProps) {
+function TimelineItem({ agent, agents, item, focusRef, editing, refocusRef, onEditingChange }: TimelineItemProps) {
   switch (item.kind) {
     case "message": {
       // アプリからの知らせは人の発言でないので、吹き出しにせず案内で出す
@@ -286,7 +293,7 @@ function TimelineItem({ agent, item, focusRef, editing, refocusRef, onEditingCha
           />
         );
       }
-      const { author, to, tone } = sender(agent, item);
+      const { author, to, tone } = sender(agent, agents, item);
       return (
         <Message
           author={author}
@@ -330,7 +337,7 @@ function TimelineItem({ agent, item, focusRef, editing, refocusRef, onEditingCha
     case "work":
       return (
         <Inset>
-          <WorkGroup tools={item.tools} />
+          <WorkGroup tools={item.tools.map((t) => (t.peer === "" ? t : { ...t, peer: displayName(t.peer, agents) }))} />
         </Inset>
       );
     case "permission":

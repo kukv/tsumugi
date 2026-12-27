@@ -37,8 +37,16 @@ export interface Spawner {
   // requireSpawnable は ref(add と同じ)のリポに spawn できるかを、リポを足す前に分かる理由で確かめる。何も書き換えない。
   requireSpawnable(id: task.ID, ref: string, proposed: branch.Name, signal?: AbortSignal): Promise<void>;
   // spawn の ref はチェックアウトの名前かリポのフルパス。proposed はブランチ名で、渡していなければ空の値。
+  // title は画面に出す表示名。
   // review が真なら作るエージェントを承認待ちに、偽なら承認済みにする。
-  spawn(id: task.ID, ref: string, proposed: branch.Name, review: boolean, signal?: AbortSignal): Promise<agent.Agent>;
+  spawn(
+    id: task.ID,
+    ref: string,
+    proposed: branch.Name,
+    title: agent.Title,
+    review: boolean,
+    signal?: AbortSignal,
+  ): Promise<agent.Agent>;
   // cutBranch は caller の worktree にブランチを切り、切った名前を返す。
   cutBranch(id: task.ID, caller: agent.ID, proposed: branch.Name, signal?: AbortSignal): Promise<branch.Name>;
   // cutLeadBranch はリードの worktree(名前が worktree のチェックアウト)にブランチを切り、切った名前を返す。
@@ -113,7 +121,7 @@ export class Service implements WsHandlers {
     await this.deps.spawner.requireSpawnable(t.id, input.repo, input.branch, signal);
     const added = await this.deps.spawner.add(t.id, input.repo, branch.zeroName, signal);
     try {
-      const a = await spawnKeeping(this.deps, t.id, added, input.branch, review, signal);
+      const a = await spawnKeeping(this.deps, t.id, added, input, review, signal);
       try {
         await this.deps.sessions.deliver(
           a.id,
@@ -284,13 +292,13 @@ async function spawnKeeping(
   d: Deps,
   id: task.ID,
   added: Added,
-  proposed: branch.Name,
+  input: SpawnInput,
   review: boolean,
   signal?: AbortSignal,
 ): Promise<agent.Agent> {
   const name = added.checkout.name.toString();
   try {
-    return await d.spawner.spawn(id, name, proposed, review, signal);
+    return await d.spawner.spawn(id, name, input.branch, input.title, review, signal);
   } catch (e) {
     if (!added.added) throw e;
     throw new Error(`${errorText(e)}\nリポジトリ ${name} はタスクに追加したままです。`, { cause: e });

@@ -118,7 +118,7 @@ describe("mcpServer", () => {
     expect(Object.keys(byName.get("ws_msg")?.properties ?? {}).sort()).toEqual(["text", "to"]);
     expect(byName.get("ws_msg")?.required?.sort()).toEqual(["text", "to"]);
     expect(Object.keys(byName.get("ws_ls")?.properties ?? {})).toEqual([]);
-    expect(byName.get("ws_spawn")?.required?.sort()).toEqual(["instruction", "repo"]);
+    expect(byName.get("ws_spawn")?.required?.sort()).toEqual(["instruction", "repo", "title"]);
     expect(byName.get("ws_branch")?.required).toEqual(["name"]);
   });
 

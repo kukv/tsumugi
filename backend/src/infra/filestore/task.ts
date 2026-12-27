@@ -38,6 +38,7 @@ type AgentRow = {
   id: string;
   role: string; // 空なら書かない
   name: string;
+  title: string; // 空なら書かない。無い行(前の版)は付けていない
   repo: string;
   repoDir: string;
   worktree: string;
@@ -88,6 +89,7 @@ function newAgentRow(a: agent.Agent): AgentRow {
     id: a.id.toString(),
     role: a.role,
     name: a.name.toString(),
+    title: a.title.toString(),
     repo: "",
     repoDir: "",
     worktree: a.worktree.toString(),
@@ -129,6 +131,7 @@ function encodeAgentRow(r: AgentRow): Record<string, unknown> {
   const out: Record<string, unknown> = { id: r.id };
   if (r.role !== "") out["role"] = r.role;
   out["name"] = r.name;
+  if (r.title !== "") out["title"] = r.title;
   out["repo"] = r.repo;
   out["repoDir"] = r.repoDir;
   out["worktree"] = r.worktree;
@@ -181,6 +184,7 @@ function decodeAgentRow(v: unknown): AgentRow {
     id: decode.str(o, "id", w),
     role: decode.str(o, "role", w),
     name: decode.str(o, "name", w),
+    title: decode.str(o, "title", w),
     repo: decode.str(o, "repo", w),
     repoDir: decode.str(o, "repoDir", w),
     worktree: decode.str(o, "worktree", w),
@@ -259,7 +263,8 @@ function agentToDomain(r: AgentRow): agent.Agent {
     const br = r.branch === "" ? branch.zeroName : branch.newName(r.branch);
     const base = branch.newName(r.base);
     const approval = r.specPending ? agent.approvalPending : agent.approvalApproved;
-    a = agent.newAgent(id, name, rp, repoDir, worktree, br, base, approval);
+    const title = r.title === "" ? agent.zeroTitle : agent.newTitle(r.title);
+    a = agent.newAgent(id, name, rp, repoDir, worktree, br, base, approval).with({ title });
   }
   if (r.sessionId !== "") {
     a = a.withSession(agent.newSessionID(r.sessionId));

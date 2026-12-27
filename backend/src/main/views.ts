@@ -60,6 +60,7 @@ export function taskView(t: task.Task, status: (id: agent.ID) => agent.Status, r
       id: a.id.toString(),
       role: a.role,
       name: a.name.toString(),
+      title: a.displayName(),
       repo: isAgent ? repo.label(a.repo, roots) : "",
       repoPath: isAgent ? a.repo.toString() : "",
       branch: a.branch.toString(),

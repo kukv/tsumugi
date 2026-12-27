@@ -38,6 +38,7 @@ export type Call = {
   readonly text?: string;
   readonly messageID?: string;
   readonly attachments?: readonly attachment.Attachment[];
+  readonly title?: agent.Title;
   readonly review?: boolean;
   // 渡された signal(渡されなければ積まない)。
   readonly signal?: AbortSignal;
@@ -90,8 +91,14 @@ export class Spawner implements OrchestrationSpawner {
     return this.added;
   }
 
-  async spawn(id: task.ID, ref: string, proposed: branch.Name, review: boolean): Promise<agent.Agent> {
-    this.log.add({ method: "Spawn", task: id, ref, branch: proposed, review });
+  async spawn(
+    id: task.ID,
+    ref: string,
+    proposed: branch.Name,
+    title: agent.Title,
+    review: boolean,
+  ): Promise<agent.Agent> {
+    this.log.add({ method: "Spawn", task: id, ref, branch: proposed, title, review });
     if (this.err !== undefined) throw this.err;
     if (this.agent === undefined) throw new Error("Spawner.agent を入れていません");
     return this.agent;
