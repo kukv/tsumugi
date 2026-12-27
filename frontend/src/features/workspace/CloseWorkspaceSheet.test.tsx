@@ -42,7 +42,7 @@ function renderSheet(workspace: WorkspaceView, api = fakeApi()) {
     </>,
     { api },
   );
-  const sheet = () => screen.getByRole("dialog", { name: `${workspace.name} を閉じますか?` });
+  const sheet = () => screen.getByRole("dialog", { name: `${workspace.name} を削除しますか?` });
   return { onClosed, onOpenTask, onOpenChange, sheet };
 }
 
@@ -51,7 +51,7 @@ test("タスクが無ければ閉じられ、ディレクトリも消す", async
   const closeWorkspace = vi.fn(async () => ({ dirKept: false, dir: "" }));
   const { onClosed, sheet } = renderSheet(emptyWs, fakeApi({ closeWorkspace }));
 
-  await user.click(within(sheet()).getByRole("button", { name: "ワークスペースを閉じる" }));
+  await user.click(within(sheet()).getByRole("button", { name: "ワークスペースを削除" }));
 
   await waitFor(() => expect(onClosed).toHaveBeenCalledWith("empty-ws"));
   expect(closeWorkspace).toHaveBeenCalledWith("empty-ws", true);
@@ -70,11 +70,11 @@ test("止まるタスクがあれば閉じられず、閉じられるものだ�
 
   expect(await within(sheet()).findByText("warden-tf: 未コミットの変更 2 ファイル")).toBeTruthy();
   expect(within(sheet()).getByText("warden-tf: 未 push のコミット 2")).toBeTruthy();
-  expect((within(sheet()).getByRole("button", { name: "ワークスペースを閉じる" }) as HTMLButtonElement).disabled).toBe(
+  expect((within(sheet()).getByRole("button", { name: "ワークスペースを削除" }) as HTMLButtonElement).disabled).toBe(
     true,
   );
 
-  await user.click(await within(sheet()).findByRole("button", { name: "閉じられる 2 件だけ閉じる" }));
+  await user.click(await within(sheet()).findByRole("button", { name: "終了できる 2 件だけ終了" }));
 
   await waitFor(() => expect(closeTask).toHaveBeenCalledTimes(2));
   expect(closeTask).toHaveBeenCalledWith(homeLab.tasks[1].id);
@@ -91,8 +91,8 @@ test("チェックを外して閉じると、ディレクトリを残す", async
   const closeWorkspace = vi.fn(async () => ({ dirKept: false, dir: "" }));
   const { onClosed, sheet } = renderSheet(emptyWs, fakeApi({ closeWorkspace }));
 
-  await user.click(within(sheet()).getByRole("checkbox", { name: "/Users/me/dev/workspaces/empty-ws も消す" }));
-  await user.click(within(sheet()).getByRole("button", { name: "ワークスペースを閉じる" }));
+  await user.click(within(sheet()).getByRole("checkbox", { name: "/Users/me/dev/workspaces/empty-ws も削除" }));
+  await user.click(within(sheet()).getByRole("button", { name: "ワークスペースを削除" }));
 
   await waitFor(() => expect(onClosed).toHaveBeenCalled());
   expect(closeWorkspace).toHaveBeenCalledWith("empty-ws", false);
@@ -107,7 +107,7 @@ test("途中で失敗すると理由を出し、押し直せる", async () => {
   const closeWorkspace = vi.fn(async () => ({ dirKept: false, dir: "" }));
   const { onClosed, sheet } = renderSheet({ ...homeLab, tasks: [sampleTask] }, fakeApi({ closeTask, closeWorkspace }));
 
-  const closeButton = await within(sheet()).findByRole("button", { name: "ワークスペースを閉じる" });
+  const closeButton = await within(sheet()).findByRole("button", { name: "ワークスペースを削除" });
   await waitFor(() => expect((closeButton as HTMLButtonElement).disabled).toBe(false));
   await user.click(closeButton);
 
@@ -115,7 +115,7 @@ test("途中で失敗すると理由を出し、押し直せる", async () => {
   expect(closeWorkspace).not.toHaveBeenCalled();
   expect(onClosed).not.toHaveBeenCalled();
 
-  const again = within(sheet()).getByRole("button", { name: "ワークスペースを閉じる" }) as HTMLButtonElement;
+  const again = within(sheet()).getByRole("button", { name: "ワークスペースを削除" }) as HTMLButtonElement;
   await waitFor(() => expect(again.disabled).toBe(false));
   await user.click(again);
 
@@ -128,7 +128,7 @@ test("ディレクトリにほかのファイルがあって残したときは�
   const closeWorkspace = vi.fn(async () => ({ dirKept: true, dir: "/Users/me/dev/workspaces/home-lab" }));
   const { sheet } = renderSheet({ ...emptyWs, name: "home-lab" }, fakeApi({ closeWorkspace }));
 
-  await user.click(within(sheet()).getByRole("button", { name: "ワークスペースを閉じる" }));
+  await user.click(within(sheet()).getByRole("button", { name: "ワークスペースを削除" }));
 
   expect(
     await screen.findByText("/Users/me/dev/workspaces/home-lab にほかのファイルがあるため、ディレクトリは残しました"),
@@ -145,7 +145,7 @@ test("閉じている途中は、Escape でも「キャンセル」でも「そ�
   });
   const { onOpenChange, onOpenTask, sheet } = renderSheet(homeLab, api);
 
-  await user.click(await within(sheet()).findByRole("button", { name: "閉じられる 2 件だけ閉じる" }));
+  await user.click(await within(sheet()).findByRole("button", { name: "終了できる 2 件だけ終了" }));
   await waitFor(() => expect(closeTask).toHaveBeenCalled());
 
   await user.keyboard("{Escape}");

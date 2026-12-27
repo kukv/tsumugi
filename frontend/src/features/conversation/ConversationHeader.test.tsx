@@ -79,7 +79,7 @@ function rename(overrides: Partial<Api> = {}) {
   return { ...result, user: userEvent.setup(), renameTask, onRenameEnd };
 }
 
-const field = () => screen.getByRole("textbox", { name: "タスクの名前" }) as HTMLInputElement;
+const field = () => screen.getByRole("textbox", { name: "タスク名" }) as HTMLInputElement;
 // API を呼ぶのは非同期なので、呼ばれるならここまでに呼ばれる
 const settle = () => act(() => new Promise((r) => setTimeout(r, 50)));
 
@@ -217,7 +217,7 @@ test("名前を変えたら、ツリーを取り直した名前が出る", async
     ) : null;
   }
   renderWithApi(<FromTree />, { api: fakeApi({ tree, renameTask }) });
-  await screen.findByRole("textbox", { name: "タスクの名前" });
+  await screen.findByRole("textbox", { name: "タスク名" });
 
   await user.keyboard("ログインの修正{Enter}");
 

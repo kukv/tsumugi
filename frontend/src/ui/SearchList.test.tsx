@@ -8,14 +8,14 @@ const repos = (count: number): SearchOption[] =>
     value: `/Users/me/ghq/github.com/kukv/repo-${i + 1}`,
     label: `ghq/github.com/kukv/repo-${i + 1}`,
   }));
-const more = "ほかにもあります。続けて打つと絞り込めます";
+const more = "ほかにもあります。続けて入力すると絞り込めます";
 
 async function search(options: SearchOption[], text: string, error?: string) {
   const user = userEvent.setup();
   render(
     <SearchList
       label="リポジトリ"
-      placeholder="名前で探す"
+      placeholder="名前で検索"
       options={options}
       selected={[]}
       onToggle={() => {}}

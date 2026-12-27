@@ -46,7 +46,7 @@ const search = (dialog: HTMLElement) => within(dialog).getByRole("textbox", { na
 
 // 選んだリポジトリの一覧の、そのリポの行
 function selectedRow(dialog: HTMLElement, repo: RepoOptionView) {
-  return within(within(dialog).getByRole("list", { name: "選んだリポジトリ" })).getByRole("group", {
+  return within(within(dialog).getByRole("list", { name: "選択したリポジトリ" })).getByRole("group", {
     name: repo.label,
   });
 }
@@ -67,7 +67,7 @@ test("need_base のエラーでデフォルトブランチを選び直して作�
   const { user, dialog, tree, onCreated } = await openDialog(createTask);
 
   await pick(user, dialog, warden);
-  await user.click(within(dialog).getByRole("button", { name: "作る" }));
+  await user.click(within(dialog).getByRole("button", { name: "作成" }));
 
   expect(createTask).toHaveBeenLastCalledWith({
     workspace: "home-lab",
@@ -76,15 +76,15 @@ test("need_base のエラーでデフォルトブランチを選び直して作�
     firstMessage: "",
   });
   const row = selectedRow(dialog, warden);
-  const bases = await within(row).findByRole("radiogroup", { name: "元にするブランチ" });
+  const bases = await within(row).findByRole("radiogroup", { name: "ベースブランチ" });
   // 失敗しても、作られたかもしれないのでツリーを取り直す
   await waitFor(() => expect(tree).toHaveBeenCalledTimes(2));
   expect(within(row).getByRole("alert").textContent).toBe(`${warden.label} のデフォルトブランチを選んでください`);
   // 選ぶまでは作れない
-  expect(within(dialog).getByRole("button", { name: "作る" })).toHaveProperty("disabled", true);
+  expect(within(dialog).getByRole("button", { name: "作成" })).toHaveProperty("disabled", true);
 
   await user.click(within(bases).getByRole("radio", { name: "develop" }));
-  await user.click(within(dialog).getByRole("button", { name: "作る" }));
+  await user.click(within(dialog).getByRole("button", { name: "作成" }));
 
   await waitFor(() => expect(onCreated).toHaveBeenCalledWith(sampleTask));
   expect(createTask).toHaveBeenLastCalledWith({
@@ -102,7 +102,7 @@ test("題名は「<ワークスペース> に新しいタスク」で、欄は�
   expect(within(dialog).getAllByRole("textbox")).toHaveLength(2);
   expect(within(dialog).queryByRole("radiogroup")).toBeNull();
   await pick(user, dialog, warden);
-  await user.click(within(dialog).getByRole("button", { name: "作る" }));
+  await user.click(within(dialog).getByRole("button", { name: "作成" }));
 
   await waitFor(() => expect(onCreated).toHaveBeenCalledWith(sampleTask));
   expect(createTask).toHaveBeenCalledWith({
@@ -117,7 +117,7 @@ test("リポジトリを選ばなくても、タスク名だけで作れる", as
   const createTask = vi.fn<CreateTask>(async () => sampleTask);
   const { user, dialog, onCreated } = await openDialog(createTask);
 
-  await user.click(within(dialog).getByRole("button", { name: "作る" }));
+  await user.click(within(dialog).getByRole("button", { name: "作成" }));
 
   await waitFor(() => expect(onCreated).toHaveBeenCalledWith(sampleTask));
   expect(createTask).toHaveBeenCalledWith({
@@ -130,7 +130,7 @@ test("リポジトリを選ばなくても、タスク名だけで作れる", as
 
 test("リポジトリを選んだかで下の添え書きが変わり、選んだ数では変わらない", async () => {
   const { user, dialog } = await openDialog(vi.fn<CreateTask>());
-  const none = "選ばずに作ると、リードが要るリポジトリを足しながら進めます";
+  const none = "選択せずに作成すると、リードが必要なリポジトリを追加しながら進めます";
   const some = "リードが、リポジトリごとのエージェントに作業を分けます";
 
   expect(within(dialog).getByText(none)).toBeTruthy();
@@ -146,11 +146,11 @@ test("日本語と空白を含むタスク名を、そのまま渡す", async ()
 
   const name = within(dialog).getByRole("textbox", { name: "タスク名" });
   expect(name.getAttribute("placeholder")).toBe("ログインの callback URL を揃える");
-  expect(dialog.textContent).toContain("ブランチ名は、コードを変えるときに AI が付けます");
+  expect(dialog.textContent).toContain("ブランチ名は、コードを変更するときに AI が付けます");
   await user.clear(name);
   await user.type(name, "Warden の login 画面を直す");
   await pick(user, dialog, warden);
-  await user.click(within(dialog).getByRole("button", { name: "作る" }));
+  await user.click(within(dialog).getByRole("button", { name: "作成" }));
 
   await waitFor(() => expect(onCreated).toHaveBeenCalledWith(sampleTask));
   expect(createTask).toHaveBeenCalledWith(expect.objectContaining({ name: "Warden の login 画面を直す" }));
@@ -185,7 +185,7 @@ test("探す欄の Enter は、変換中や結果が無いときも含めてフ�
   await within(dialog).findByRole("button", { name: cluster.label });
   expect(fireEvent.keyDown(search(dialog), { key: "Enter", isComposing: true })).toBe(false);
   expect(fireEvent.keyDown(search(dialog), { key: "Enter", keyCode: 229 })).toBe(false);
-  expect(within(dialog).queryByRole("list", { name: "選んだリポジトリ" })).toBeNull();
+  expect(within(dialog).queryByRole("list", { name: "選択したリポジトリ" })).toBeNull();
   expect(fireEvent.keyDown(within(dialog).getByRole("textbox", { name: "タスク名" }), { key: "Enter" })).toBe(true);
 });
 
@@ -222,7 +222,7 @@ test("取得できなかったリポを外して作り直す", async () => {
 
   await pick(user, dialog, warden);
   await pick(user, dialog, cluster);
-  await user.click(within(dialog).getByRole("button", { name: "作る" }));
+  await user.click(within(dialog).getByRole("button", { name: "作成" }));
 
   const alert = await within(dialog).findByRole("alert");
   expect(
@@ -230,7 +230,7 @@ test("取得できなかったリポを外して作り直す", async () => {
       .getAllByRole("listitem")
       .map((li) => li.textContent),
   ).toEqual([`${cluster.label}（exit status 128）`]);
-  await user.click(within(alert).getByRole("button", { name: "外して作る" }));
+  await user.click(within(alert).getByRole("button", { name: "外して作成" }));
 
   // 押したボタンは消えるので、作り直しを待つ間は探す欄にフォーカスを置く(「作る」は作っている間は押せず、フォーカスを持てない)
   expect(document.activeElement).toBe(search(dialog));
@@ -256,7 +256,7 @@ test("全部のリポを取得できなかったときは、外して作るを�
 
   await pick(user, dialog, warden);
   await pick(user, dialog, cluster);
-  await user.click(within(dialog).getByRole("button", { name: "作る" }));
+  await user.click(within(dialog).getByRole("button", { name: "作成" }));
 
   const alert = await within(dialog).findByRole("alert");
   expect(alert.textContent).toContain("取得できなかったリポジトリがあります");
@@ -280,13 +280,13 @@ test("デフォルトブランチが分からないリポだけにブランチ�
 
   await pick(user, dialog, warden);
   await pick(user, dialog, cluster);
-  await user.click(within(dialog).getByRole("button", { name: "作る" }));
+  await user.click(within(dialog).getByRole("button", { name: "作成" }));
 
   const clusterRow = selectedRow(dialog, cluster);
-  const bases = await within(clusterRow).findByRole("radiogroup", { name: "元にするブランチ" });
+  const bases = await within(clusterRow).findByRole("radiogroup", { name: "ベースブランチ" });
   expect(within(selectedRow(dialog, warden)).queryByRole("radiogroup")).toBeNull();
   await user.click(within(bases).getByRole("radio", { name: "develop" }));
-  await user.click(within(dialog).getByRole("button", { name: "作る" }));
+  await user.click(within(dialog).getByRole("button", { name: "作成" }));
 
   expect(createTask).toHaveBeenLastCalledWith(
     expect.objectContaining({
@@ -297,10 +297,10 @@ test("デフォルトブランチが分からないリポだけにブランチ�
     }),
   );
   // 前に選んだブランチは残し、次に聞かれたリポには書く欄を出す
-  const wardenBase = await within(selectedRow(dialog, warden)).findByRole("textbox", { name: "元にするブランチ" });
+  const wardenBase = await within(selectedRow(dialog, warden)).findByRole("textbox", { name: "ベースブランチ" });
   expect(within(clusterRow).getByRole("radio", { name: "develop" }).getAttribute("aria-checked")).toBe("true");
   await user.type(wardenBase, "trunk");
-  await user.click(within(dialog).getByRole("button", { name: "作る" }));
+  await user.click(within(dialog).getByRole("button", { name: "作成" }));
 
   await waitFor(() => expect(onCreated).toHaveBeenCalledWith(sampleLeadTask));
   expect(createTask).toHaveBeenLastCalledWith(
@@ -321,7 +321,7 @@ test("選んだものは検索結果で印が付き、もう一度押すと外�
   const result = within(dialog).getByRole("button", { name: warden.label });
   expect(result.getAttribute("aria-pressed")).toBe("true");
   await user.click(result);
-  expect(within(dialog).queryByRole("list", { name: "選んだリポジトリ" })).toBeNull();
+  expect(within(dialog).queryByRole("list", { name: "選択したリポジトリ" })).toBeNull();
   expect(document.activeElement).toBe(search(dialog));
 });
 
@@ -331,15 +331,15 @@ test("リポを選び直すと、前の失敗と外したリポのブランチ�
 
   await pick(user, dialog, warden);
   await pick(user, dialog, cluster);
-  await user.click(within(dialog).getByRole("button", { name: "作る" }));
-  await within(selectedRow(dialog, cluster)).findByRole("radiogroup", { name: "元にするブランチ" });
+  await user.click(within(dialog).getByRole("button", { name: "作成" }));
+  await within(selectedRow(dialog, cluster)).findByRole("radiogroup", { name: "ベースブランチ" });
 
   await pick(user, dialog, cluster);
   expect(within(dialog).queryByRole("alert")).toBeNull();
   await pick(user, dialog, cluster);
   // 外して足し直したリポは、ブランチを聞かれる前に戻る
   expect(within(selectedRow(dialog, cluster)).queryByRole("radiogroup")).toBeNull();
-  expect(within(dialog).getByRole("button", { name: "作る" })).toHaveProperty("disabled", false);
+  expect(within(dialog).getByRole("button", { name: "作成" })).toHaveProperty("disabled", false);
 });
 
 test("作っている間はリポジトリを選び直せない", async () => {
@@ -348,9 +348,9 @@ test("作っている間はリポジトリを選び直せない", async () => {
 
   await pick(user, dialog, warden);
   await user.type(search(dialog), "aurora");
-  await user.click(within(dialog).getByRole("button", { name: "作る" }));
+  await user.click(within(dialog).getByRole("button", { name: "作成" }));
 
-  await waitFor(() => expect(within(dialog).getByRole("button", { name: "作る" })).toHaveProperty("disabled", true));
+  await waitFor(() => expect(within(dialog).getByRole("button", { name: "作成" })).toHaveProperty("disabled", true));
   expect(within(dialog).getByRole("button", { name: cluster.label })).toHaveProperty("disabled", true);
   expect(within(dialog).getByRole("button", { name: `${warden.label} を外す` })).toHaveProperty("disabled", true);
   // フォーカスを持てるように、欄は disabled でなく readOnly にする
@@ -370,11 +370,11 @@ test("取得できなかったあとにタスク名を消したら、外して�
 
   await pick(user, dialog, warden);
   await pick(user, dialog, cluster);
-  await user.click(within(dialog).getByRole("button", { name: "作る" }));
+  await user.click(within(dialog).getByRole("button", { name: "作成" }));
   const alert = await within(dialog).findByRole("alert");
   await user.clear(within(dialog).getByRole("textbox", { name: "タスク名" }));
 
-  expect(within(alert).getByRole("button", { name: "外して作る" })).toHaveProperty("disabled", true);
+  expect(within(alert).getByRole("button", { name: "外して作成" })).toHaveProperty("disabled", true);
 });
 
 test("リポを外すと、次(無ければ前)の外すボタンに、最後の 1 つなら探す欄にフォーカスを移す", async () => {
@@ -403,5 +403,5 @@ test("選べないリポジトリは理由つきで並べるが、押しても E
   await user.click(result);
   await user.keyboard("{Enter}");
 
-  expect(within(dialog).queryByRole("list", { name: "選んだリポジトリ" })).toBeNull();
+  expect(within(dialog).queryByRole("list", { name: "選択したリポジトリ" })).toBeNull();
 });

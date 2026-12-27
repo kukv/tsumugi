@@ -99,7 +99,7 @@ export const PR依頼済み: Story = {
   args: { agents: [sampleAgent] },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await userEvent.click(await canvas.findByRole("button", { name: `${sampleAgent.name} の PR を作る` }));
+    await userEvent.click(await canvas.findByRole("button", { name: `${sampleAgent.name} の PR を作成` }));
     await canvas.findByRole("button", { name: `${sampleAgent.name} の PR は依頼済み` });
   },
   decorators: [withApi({ pullRequest: async () => sampleNoPullRequest })],
@@ -123,7 +123,7 @@ export const PR依頼の失敗: Story = {
   ],
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await userEvent.click(await canvas.findByRole("button", { name: `${sampleAgent.name} の PR を作る` }));
+    await userEvent.click(await canvas.findByRole("button", { name: `${sampleAgent.name} の PR を作成` }));
     await canvas.findByRole("alert");
   },
 };

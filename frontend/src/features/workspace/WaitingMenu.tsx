@@ -15,9 +15,9 @@ type Props = {
 export function WaitingMenu({ workspaces, trigger, onPick }: Props) {
   const waiting = waitingMembers(workspaces);
   return (
-    <Popover label="返事待ち" width={320} trigger={trigger}>
-      <p className="m-0 px-2 pt-1 pb-1.5 text-2xs font-semibold text-ink-sub">返事待ち</p>
-      {waiting.length === 0 && <p className="m-0 px-2 pt-1 pb-3 text-ink-sub">いまは誰も待っていません。</p>}
+    <Popover label="対応待ち" width={320} trigger={trigger}>
+      <p className="m-0 px-2 pt-1 pb-1.5 text-2xs font-semibold text-ink-sub">対応待ち</p>
+      {waiting.length === 0 && <p className="m-0 px-2 pt-1 pb-3 text-ink-sub">対応待ちはありません</p>}
       {waiting.map(({ task, agent }) => (
         <PopoverItem key={agent.id} onSelect={() => onPick(task, agent)}>
           <span className="flex items-center gap-2.5 py-2">

@@ -34,9 +34,9 @@ export default meta;
 
 type Story = StoryObj<typeof QuestionCard>;
 
-export const 返事待ち_1つ選ぶ: Story = { decorators: [withApi()] };
+export const 対応待ち_1つ選ぶ: Story = { decorators: [withApi()] };
 
-export const 返事待ち_複数選ぶ: Story = { args: { item: { ...item, questions: [multi] } }, decorators: [withApi()] };
+export const 対応待ち_複数選ぶ: Story = { args: { item: { ...item, questions: [multi] } }, decorators: [withApi()] };
 
 export const 回答した: Story = {
   args: {

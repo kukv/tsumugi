@@ -27,7 +27,7 @@ function Harness({ options = repos, initial = [], loading = false, error, disabl
     <div className="w-[420px]">
       <SearchList
         label="リポジトリ"
-        placeholder="名前で探す"
+        placeholder="名前で検索"
         options={options}
         selected={selected}
         onToggle={(v) => setSelected((prev) => (prev.includes(v) ? prev.filter((r) => r !== v) : [...prev, v]))}

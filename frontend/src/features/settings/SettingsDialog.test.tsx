@@ -82,7 +82,7 @@ test("設定のダイアログでは、ワークスペースの置き場所が�
     }),
   });
 
-  expect(await screen.findByText("フォルダがありません。保存するときに作ります")).toBeTruthy();
+  expect(await screen.findByText("フォルダがありません。保存時に作成します")).toBeTruthy();
 });
 
 test("何も変えずに保存すると、何も保存せずに閉じる", async () => {

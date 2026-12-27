@@ -21,7 +21,7 @@ function Demo({ disabled, withDetail }: { disabled?: boolean; withDetail?: boole
         detail:
           withDetail && i === 1 ? (
             <RadioGroup
-              label="元にするブランチ"
+              label="ベースブランチ"
               options={["main", "develop"].map((b) => ({ value: b, label: b }))}
               value={base}
               onValueChange={setBase}

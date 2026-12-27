@@ -73,7 +73,7 @@ function RenameField({ task, onEnd, onLeaveByKey }: { task: TaskView; onEnd: () 
     <input
       ref={field}
       autoFocus
-      aria-label="タスクの名前"
+      aria-label="タスク名"
       style={noDrag}
       defaultValue={task.title}
       // バックエンドの上限(domain/task の titleMaxLen)と同じ

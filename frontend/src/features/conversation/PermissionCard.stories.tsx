@@ -37,7 +37,7 @@ export default meta;
 
 type Story = StoryObj<typeof PermissionCard>;
 
-export const 返事待ち: Story = { decorators: [withApi()] };
+export const 対応待ち: Story = { decorators: [withApi()] };
 
 // サンドボックスが許可リストに無い先へつなぐ前の確認
 export const つなぐ先の確認: Story = {

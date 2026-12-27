@@ -10,7 +10,7 @@ async function open(workspaces: WorkspaceView[]) {
   const onPick = vi.fn();
   render(<WaitingMenu workspaces={workspaces} trigger={<button>開く</button>} onPick={onPick} />);
   await user.click(screen.getByRole("button", { name: "開く" }));
-  return { user, onPick, menu: within(screen.getByRole("dialog", { name: "返事待ち" })) };
+  return { user, onPick, menu: within(screen.getByRole("dialog", { name: "対応待ち" })) };
 }
 
 test("全ワークスペースの返事待ちを、リードも含めて名前と場所で並べ、押すとその会話を選ぶ", async () => {
@@ -31,6 +31,6 @@ test("全ワークスペースの返事待ちを、リードも含めて名前�
 test("誰も待っていなければ、そう出す", async () => {
   const idle: TaskView = { ...sampleTask, agents: [{ ...sampleTask.agents[0], status: "idle" }] };
   const { menu } = await open([{ ...sampleTree[0], tasks: [idle] }]);
-  expect(menu.getByText("いまは誰も待っていません。")).toBeTruthy();
+  expect(menu.getByText("対応待ちはありません")).toBeTruthy();
   expect(menu.queryByRole("button")).toBeNull();
 });

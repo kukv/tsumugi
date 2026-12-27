@@ -38,7 +38,7 @@ export function SetupScreen({ initial }: { initial: SettingsView }) {
             はじめに
           </h1>
           <p className="m-0 text-ink-sub">
-            リポジトリの置き場所と、タスクを作るワークスペースの置き場所を決めます。あとから設定で変えられます。
+            リポジトリの置き場所と、タスクを作るワークスペースの置き場所を決めます。あとから設定で変更できます。
           </p>
         </div>
         <form
@@ -52,7 +52,7 @@ export function SetupScreen({ initial }: { initial: SettingsView }) {
             value={value}
             onChange={change}
             suggestion={suggestion.data ?? ""}
-            createNote="始めるときに作ります"
+            createNote="開始時に作成します"
             disabled={start.isPending}
           />
           {start.isError && (
@@ -62,7 +62,7 @@ export function SetupScreen({ initial }: { initial: SettingsView }) {
           )}
           <div className="flex justify-end">
             <Button variant="primary" type="submit" disabled={!ready} loading={start.isPending}>
-              始める
+              開始
             </Button>
           </div>
         </form>

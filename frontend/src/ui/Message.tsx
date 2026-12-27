@@ -61,7 +61,7 @@ export function Message({ author, to, initial, tone, side, time, failure, childr
         {failure && (
           <p className="m-0 flex items-start gap-1.5 text-xs text-danger">
             <CircleAlert aria-hidden="true" className="mt-px size-3.5 shrink-0" strokeWidth={1.8} />
-            <span className="break-words">送れませんでした: {failure}</span>
+            <span className="break-words">送信できませんでした: {failure}</span>
           </p>
         )}
       </div>

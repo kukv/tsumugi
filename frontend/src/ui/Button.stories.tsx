@@ -5,7 +5,7 @@ const variants = [
   ["primary", "送信"],
   ["secondary", "差分を見る"],
   ["ghost", "キャンセル"],
-  ["danger", "タスクを閉じる"],
+  ["danger", "タスクを終了"],
 ] as const;
 
 const meta: Meta<typeof Button> = { title: "ui/Button", component: Button };

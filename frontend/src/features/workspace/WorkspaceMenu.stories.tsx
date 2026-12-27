@@ -41,12 +41,12 @@ export const ワークスペースが7つ: Story = {
   args: { workspaces: sampleManyWorkspaces, current: sampleManyWorkspaces[2] },
 };
 
-// spec の承認を求めないワークスペースでは、「spec の承認を求める」を出す
+// spec の承認を求めないワークスペースでは、「spec の承認: オフ」を出す
 export const specの承認を求めない: Story = {
   args: { workspaces: sampleTree, current: { ...sampleTree[0], specReview: false } },
 };
 
-// サンドボックスを使わないワークスペースでは、「サンドボックスを使う」を出す
+// サンドボックスを使わないワークスペースでは、「サンドボックス: オフ」を出す
 export const サンドボックスを使わない: Story = {
   args: { workspaces: sampleTree, current: { ...sampleTree[0], sandbox: false } },
 };

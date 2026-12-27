@@ -9,7 +9,7 @@ const statuses = [
   ["idle", "待機中"],
   ["starting", "作業中"],
   ["working", "作業中"],
-  ["waiting", "返事待ち"],
+  ["waiting", "対応待ち"],
   ["stopped", "停止中"],
 ] as const;
 
@@ -33,7 +33,7 @@ export const リード: StoryObj<typeof StatusGlyph> = {
       {statuses.map(([status, label]) => (
         <li key={status} className="flex items-center gap-2">
           <LeadGlyph status={status} />
-          <span>指揮 {label}</span>
+          <span>リード {label}</span>
           <code className="text-xs text-ink-sub">{status}</code>
         </li>
       ))}

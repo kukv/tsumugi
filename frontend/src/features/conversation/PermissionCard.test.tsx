@@ -53,7 +53,7 @@ test("返事を送れたら、取り直すまで許可も拒否も押せない",
 test("無効になった許可確認には許可も拒否も出さない", () => {
   renderWithApi(<PermissionCard agentId={sampleAgent.id} item={{ ...item, permission: "expired" }} />);
 
-  expect(screen.getByText("プロセスが止まったため無効になりました")).toBeTruthy();
+  expect(screen.getByText("プロセスが停止したため無効になりました")).toBeTruthy();
   expect(screen.queryByRole("button", { name: "許可" })).toBeNull();
   expect(screen.queryByRole("button", { name: "拒否" })).toBeNull();
 });
@@ -66,7 +66,7 @@ test("サンドボックスのつなぐ先の確認は、道具の名前でな�
     />,
   );
 
-  expect(screen.getByText("つなぐ許可を求めています")).toBeTruthy();
+  expect(screen.getByText("接続の許可を求めています")).toBeTruthy();
   expect(screen.getByText("ネットワーク example.com")).toBeTruthy();
   expect(screen.queryByText(/SandboxNetworkAccess/)).toBeNull();
 });

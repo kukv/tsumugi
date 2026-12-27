@@ -80,9 +80,9 @@ function TaskRows({ task, selectedTaskId, selectedAgentId, onSelect, ...actions 
         note={
           <>
             {/* 印の形と色で示していることを、読み上げにも入れる */}
-            {lead && <span className="sr-only">指揮 {waiting > 0 && `${statusLabel(lead.status)} `}</span>}
+            {lead && <span className="sr-only">リード {waiting > 0 && `${statusLabel(lead.status)} `}</span>}
             {waiting > 0 ? (
-              <WaitingNote>返事待ち {waiting}</WaitingNote>
+              <WaitingNote>対応待ち {waiting}</WaitingNote>
             ) : (
               counterpart && <StatusNote status={counterpart.status} />
             )}

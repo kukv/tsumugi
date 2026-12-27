@@ -49,17 +49,17 @@ const rows = () =>
 test("ツリーの順に返事待ちの件数と ⌘ の番号を付けて並べ、その下に作る・方針・spec の承認・サンドボックス・閉じるを置く", () => {
   open(sampleTree);
   expect(rows()).toEqual([
-    "home-lab 返事待ち 2 ⌘1",
+    "home-lab 対応待ち 2 ⌘1",
     "task-mgmt ⌘2",
     "新しいワークスペース",
     "方針を開く",
-    "spec の承認を求めない",
-    "サンドボックスを使わない",
-    "home-lab を閉じる",
+    "spec の承認: オン",
+    "サンドボックス: オン",
+    "home-lab を削除",
   ]);
   expect(
     within(menu())
-      .getByRole("button", { name: /^home-lab 返事待ち/ })
+      .getByRole("button", { name: /^home-lab 対応待ち/ })
       .getAttribute("aria-current"),
   ).toBe("true");
 });
@@ -67,7 +67,7 @@ test("ツリーの順に返事待ちの件数と ⌘ の番号を付けて並べ
 test("⌘ の番号は先頭の 5 個にだけ付く", () => {
   open(sampleManyWorkspaces);
   expect(rows().slice(0, 7)).toEqual([
-    "home-lab 返事待ち 2 ⌘1",
+    "home-lab 対応待ち 2 ⌘1",
     "task-mgmt ⌘2",
     "dotfiles ⌘3",
     "blog ⌘4",
@@ -80,7 +80,7 @@ test("⌘ の番号は先頭の 5 個にだけ付く", () => {
 test("Windows では番号を Ctrl+ で出す", () => {
   open(sampleManyWorkspaces, sampleManyWorkspaces[0], "windows");
   expect(rows().slice(0, 6)).toEqual([
-    "home-lab 返事待ち 2 Ctrl+1",
+    "home-lab 対応待ち 2 Ctrl+1",
     "task-mgmt Ctrl+2",
     "dotfiles Ctrl+3",
     "blog Ctrl+4",
@@ -96,7 +96,7 @@ test("5 個までは絞り込む欄が無い", () => {
 
 test("6 個以上なら絞り込む欄にフォーカスが入り、打つと名前の合う行だけが元の番号のまま残る", async () => {
   const { user } = open(sampleManyWorkspaces.slice(0, 6));
-  const field = screen.getByRole("textbox", { name: "絞り込む" });
+  const field = screen.getByRole("textbox", { name: "絞り込み" });
   expect(document.activeElement).toBe(field);
 
   await user.keyboard("BLOG");
@@ -104,18 +104,18 @@ test("6 個以上なら絞り込む欄にフォーカスが入り、打つと名
     "blog ⌘4",
     "新しいワークスペース",
     "方針を開く",
-    "spec の承認を求めない",
-    "サンドボックスを使わない",
-    "home-lab を閉じる",
+    "spec の承認: オン",
+    "サンドボックス: オン",
+    "home-lab を削除",
   ]);
 
   await user.keyboard("x");
   expect(rows()).toEqual([
     "新しいワークスペース",
     "方針を開く",
-    "spec の承認を求めない",
-    "サンドボックスを使わない",
-    "home-lab を閉じる",
+    "spec の承認: オン",
+    "サンドボックス: オン",
+    "home-lab を削除",
   ]);
   expect(within(menu()).getByText("見つかりません")).toBeTruthy();
 });
@@ -127,7 +127,7 @@ test("閉じて開き直すと、絞り込みの文字は空に戻る", async ()
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 
   await user.click(screen.getByRole("button", { name: "切り替える" }));
-  expect(screen.getByRole("textbox", { name: "絞り込む" })).toHaveProperty("value", "");
+  expect(screen.getByRole("textbox", { name: "絞り込み" })).toHaveProperty("value", "");
   expect(rows()).toHaveLength(11);
 });
 
@@ -140,7 +140,7 @@ test("行を押すと選び、メニューを閉じる", async () => {
 
 test("「新しいワークスペース」と「<名前> を閉じる」", async () => {
   const { user, onNew, onClose, onPick } = open(sampleTree, sampleTree[1]);
-  await user.click(screen.getByRole("button", { name: "task-mgmt を閉じる" }));
+  await user.click(screen.getByRole("button", { name: "task-mgmt を削除" }));
   await waitFor(() => expect(onClose).toHaveBeenCalledWith("task-mgmt"));
 
   await user.click(screen.getByRole("button", { name: "切り替える" }));
@@ -150,8 +150,8 @@ test("「新しいワークスペース」と「<名前> を閉じる」", async
 });
 
 test.each([
-  [true, "spec の承認を求めない", false],
-  [false, "spec の承認を求める", true],
+  [true, "spec の承認: オン", false],
+  [false, "spec の承認: オフ", true],
 ])("spec の承認が %s なら「%s」を出し、押すと逆に切り替える", async (specReview, label, next) => {
   const ws = { ...sampleTree[0], name: "ws", specReview };
   const { user, onToggleSpecReview } = open([ws], ws);
@@ -160,8 +160,8 @@ test.each([
 });
 
 test.each([
-  [true, "サンドボックスを使わない", false],
-  [false, "サンドボックスを使う", true],
+  [true, "サンドボックス: オン", false],
+  [false, "サンドボックス: オフ", true],
 ])("サンドボックスが %s なら「%s」を出し、押すと逆に切り替える", async (sandbox, label, next) => {
   const ws = { ...sampleTree[0], name: "ws", sandbox };
   const { user, onToggleSandbox } = open([ws], ws);
@@ -188,5 +188,5 @@ test("「方針を開く」を押すと、選んでいるワークスペース�
 
 test("選んでいるワークスペースが無ければ、方針・spec の承認・サンドボックスの項目は出ない", () => {
   open(sampleTree, null);
-  expect(rows()).toEqual(["home-lab 返事待ち 2 ⌘1", "task-mgmt ⌘2", "新しいワークスペース"]);
+  expect(rows()).toEqual(["home-lab 対応待ち 2 ⌘1", "task-mgmt ⌘2", "新しいワークスペース"]);
 });

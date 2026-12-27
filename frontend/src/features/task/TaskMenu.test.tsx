@@ -24,12 +24,12 @@ async function open(task: TaskView) {
 // エージェントを足すのはリードの仕事なので、「エージェントを追加」は無い
 test("「名前を変える」「タスクを閉じる」の順に並ぶ", async () => {
   const { names } = await open(sampleTask);
-  expect(names).toEqual(["名前を変える", "タスクを閉じる"]);
+  expect(names).toEqual(["名前を変更", "タスクを終了"]);
 });
 
 test.each([
-  ["名前を変える", "onRename"],
-  ["タスクを閉じる", "onClose"],
+  ["名前を変更", "onRename"],
+  ["タスクを終了", "onClose"],
 ] as const)("「%s」を押すと、そのタスクで %s だけを呼ぶ", async (name, called) => {
   const { user, actions } = await open(sampleTask);
 

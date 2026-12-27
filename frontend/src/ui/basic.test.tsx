@@ -90,24 +90,24 @@ describe("基本部品", () => {
   });
 
   it("BarButton は件数を名前に付け、触れるとショートカットを出す", () => {
-    const { rerender } = render(<BarButton icon={Inbox} label="返事待ち" hint="⌘⇧I" badge={0} />);
-    const button = screen.getByRole("button", { name: "返事待ち" });
-    expect(button.getAttribute("title")).toBe("返事待ち ⌘⇧I");
+    const { rerender } = render(<BarButton icon={Inbox} label="対応待ち" hint="⌘⇧I" badge={0} />);
+    const button = screen.getByRole("button", { name: "対応待ち" });
+    expect(button.getAttribute("title")).toBe("対応待ち ⌘⇧I");
     expect(button.textContent).toBe("");
 
-    rerender(<BarButton icon={Inbox} label="返事待ち" hint="⌘⇧I" badge={2} />);
-    expect(screen.getByRole("button", { name: "返事待ち 2 件" }).textContent).toBe("2");
+    rerender(<BarButton icon={Inbox} label="対応待ち" hint="⌘⇧I" badge={2} />);
+    expect(screen.getByRole("button", { name: "対応待ち 2 件" }).textContent).toBe("2");
   });
 
   it("Sheet は title の名前の dialog を出し、Escape で onOpenChange(false)", async () => {
     const user = userEvent.setup();
     const onOpenChange = vi.fn();
     render(
-      <Sheet open onOpenChange={onOpenChange} title="ワークスペースを閉じる">
+      <Sheet open onOpenChange={onOpenChange} title="ワークスペースを削除">
         <p>中身</p>
       </Sheet>,
     );
-    expect(screen.getByRole("dialog", { name: "ワークスペースを閉じる" })).toBeTruthy();
+    expect(screen.getByRole("dialog", { name: "ワークスペースを削除" })).toBeTruthy();
 
     await user.keyboard("{Escape}");
 

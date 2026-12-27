@@ -88,7 +88,7 @@ export const 取得できないリポの帯: StoryObj<typeof FetchFailedBanner> 
           reasons: ["ssh: Could not resolve hostname github.com"],
         })
       }
-      retryLabel="外して作る"
+      retryLabel="外して作成"
       canRetry
       onRetry={() => {}}
     />

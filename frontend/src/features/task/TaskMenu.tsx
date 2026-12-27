@@ -19,11 +19,11 @@ export function TaskMenu({ task, trigger, align, onRename, onClose }: Props) {
   return (
     <Popover label={task.title} trigger={trigger} align={align} width={240}>
       <PopoverItem icon={PenLine} onSelect={() => onRename(task)}>
-        名前を変える
+        名前を変更
       </PopoverItem>
       <PopoverSeparator />
       <PopoverItem icon={Archive} onSelect={() => onClose(task)}>
-        タスクを閉じる
+        タスクを終了
       </PopoverItem>
     </Popover>
   );

@@ -78,7 +78,7 @@ function SettingsContent({ onOpenChange }: { onOpenChange: (open: boolean) => vo
         <LocationsFields
           value={locations}
           onChange={changeLocations}
-          createNote="保存するときに作ります"
+          createNote="保存時に作成します"
           disabled={pending}
         />
         {saveLocations.isError && (

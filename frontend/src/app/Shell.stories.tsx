@@ -33,12 +33,12 @@ export const 通常: Story = { decorators: [withApi()] };
 
 export const リードのいるタスク: Story = {
   decorators: [withApi()],
-  play: () => press(/^コールバックを揃える 指揮/),
+  play: () => press(/^コールバックを揃える リード/),
 };
 
 export const サイドバーを閉じている: Story = { decorators: [withApi()], play: () => press("サイドバー") };
 
-export const 返事待ちの一覧: Story = { decorators: [withApi()], play: () => press("返事待ち 2 件") };
+export const 対応待ちの一覧: Story = { decorators: [withApi()], play: () => press("対応待ち 2 件") };
 
 export const ワークスペースが7つ: Story = {
   decorators: [withApi({ tree: async () => sampleManyWorkspaces })],

@@ -63,7 +63,9 @@ export function SearchList({
   const more = matched.length > limit;
   const pick = (option: SearchOption) => {
     if (option.problem) return;
-    setPicked(selected.includes(option.value) ? `${option.label} を外しました` : `${option.label} を選びました`);
+    setPicked(
+      selected.includes(option.value) ? `${option.label} の選択を解除しました` : `${option.label} を選択しました`,
+    );
     setQuery("");
     onToggle(option.value);
   };
@@ -71,7 +73,7 @@ export function SearchList({
   if (q !== "") {
     if (loading) status = "読み込み中";
     else if (error) status = "";
-    else if (more) status = "ほかにもあります。続けて打つと絞り込めます";
+    else if (more) status = "ほかにもあります。続けて入力すると絞り込めます";
     else status = found.length === 0 ? "見つかりません" : `${found.length} 件`;
   }
   // 見つからないときと切れているときは画面にも出す。ほかは見れば分かるので読み上げだけ

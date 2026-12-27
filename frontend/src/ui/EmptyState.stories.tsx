@@ -11,7 +11,7 @@ export const WithAction: StoryObj<typeof EmptyState> = {
     <div className="w-96 p-6">
       <EmptyState
         icon={<ListPlus aria-hidden="true" className="size-6" strokeWidth={1.6} />}
-        title="ワークスペースを作りましょう"
+        title="ワークスペースを作成しましょう"
         description="ワークスペースの中に、リポジトリをまたぐタスクを並べます。"
         action={<Button variant="primary">ワークスペースを作る</Button>}
       />

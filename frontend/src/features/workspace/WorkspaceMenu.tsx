@@ -59,17 +59,17 @@ export function WorkspaceMenu({
             方針を開く
           </PopoverItem>
           <PopoverItem icon={ShieldCheck} onSelect={() => onToggleSpecReview(current.name, !current.specReview)}>
-            {current.specReview ? "spec の承認を求めない" : "spec の承認を求める"}
+            {current.specReview ? "spec の承認: オン" : "spec の承認: オフ"}
           </PopoverItem>
           <PopoverItem
             icon={noSandbox ? ShieldOff : Shield}
             disabled={noSandbox}
             onSelect={() => onToggleSandbox(current.name, !current.sandbox)}
           >
-            {noSandbox ? "サンドボックスなし" : current.sandbox ? "サンドボックスを使わない" : "サンドボックスを使う"}
+            {noSandbox ? "サンドボックスなし" : current.sandbox ? "サンドボックス: オン" : "サンドボックス: オフ"}
           </PopoverItem>
           <PopoverItem icon={Archive} onSelect={() => onClose(current.name)}>
-            {current.name} を閉じる
+            {current.name} を削除
           </PopoverItem>
         </>
       )}
@@ -92,7 +92,7 @@ function Rows({ workspaces, current, onPick }: RowsProps) {
       {workspaces.length > shortcutCount && (
         <div className="shrink-0 px-2 pt-1 pb-2">
           <TextField
-            label="絞り込む"
+            label="絞り込み"
             data-autofocus
             autoComplete="off"
             spellCheck={false}
@@ -113,7 +113,7 @@ function Rows({ workspaces, current, onPick }: RowsProps) {
             <span className="flex h-10 items-center gap-2.5">
               <WorkspaceBadge name={workspace.name} colorIndex={colors[index]} />
               <span className="min-w-0 flex-1 truncate">{workspace.name}</span>{" "}
-              {waiting > 0 && <span className="text-2xs font-medium text-waiting">返事待ち {waiting}</span>}{" "}
+              {waiting > 0 && <span className="text-2xs font-medium text-waiting">対応待ち {waiting}</span>}{" "}
               {index < shortcutCount && (
                 <kbd className="font-sans text-2xs text-ink-sub">{keyLabel(platform, String(index + 1))}</kbd>
               )}

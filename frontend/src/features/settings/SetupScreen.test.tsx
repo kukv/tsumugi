@@ -41,7 +41,7 @@ async function start(api: Api) {
   return { user, setup: within(screenEl) };
 }
 
-const startButton = (setup: ReturnType<typeof within>) => setup.getByRole("button", { name: "始める" });
+const startButton = (setup: ReturnType<typeof within>) => setup.getByRole("button", { name: "開始" });
 const rootRow = (setup: ReturnType<typeof within>, path: string) =>
   within(setup.getByRole("list", { name: "リポジトリの置き場所" })).getByRole("group", { name: path });
 
@@ -58,11 +58,11 @@ test("置き場所を足すとリポジトリの数を出し、0 個なら「リ
   const { user, setup } = await start(api);
 
   await user.type(setup.getByRole("textbox", { name: "ワークスペースの置き場所" }), workspaces);
-  await user.click(setup.getByRole("button", { name: "置き場所を足す" }));
+  await user.click(setup.getByRole("button", { name: "置き場所を追加" }));
   expect(await within(rootRow(setup, "/Users/me/empty")).findByText("リポジトリがありません")).toBeTruthy();
   expect(startButton(setup)).toHaveProperty("disabled", true);
 
-  await user.click(setup.getByRole("button", { name: "置き場所を足す" }));
+  await user.click(setup.getByRole("button", { name: "置き場所を追加" }));
   expect(await within(rootRow(setup, ghq)).findByText("4 個")).toBeTruthy();
   await waitFor(() => expect(startButton(setup)).toHaveProperty("disabled", false));
 });
@@ -71,7 +71,7 @@ test("フォルダを選ばずに閉じたら何も足さない", async () => {
   const { api } = setupApi([""]);
   const { user, setup } = await start(api);
 
-  await user.click(setup.getByRole("button", { name: "置き場所を足す" }));
+  await user.click(setup.getByRole("button", { name: "置き場所を追加" }));
 
   expect(setup.queryByRole("list", { name: "リポジトリの置き場所" })).toBeNull();
 });
@@ -80,10 +80,10 @@ test("ワークスペースの置き場所が無ければ、始めるときに�
   const { api } = setupApi([workspaces]);
   const { user, setup } = await start(api);
 
-  await user.click(setup.getByRole("button", { name: "ワークスペースの置き場所を選ぶ" }));
+  await user.click(setup.getByRole("button", { name: "ワークスペースの置き場所を選択" }));
 
   expect((setup.getByRole("textbox", { name: "ワークスペースの置き場所" }) as HTMLInputElement).value).toBe(workspaces);
-  expect(await setup.findByText("フォルダがありません。始めるときに作ります")).toBeTruthy();
+  expect(await setup.findByText("フォルダがありません。開始時に作成します")).toBeTruthy();
 });
 
 test("ワークスペースの置き場所は打つたびには調べず、欄を離れたときに調べる。打っている間は前の結果を出さない", async () => {
@@ -92,7 +92,7 @@ test("ワークスペースの置き場所は打つたびには調べず、欄�
   );
   const { api } = setupApi([ghq], { checkLocation });
   const { user, setup } = await start(api);
-  await user.click(setup.getByRole("button", { name: "置き場所を足す" }));
+  await user.click(setup.getByRole("button", { name: "置き場所を追加" }));
   const field = setup.getByRole("textbox", { name: "ワークスペースの置き場所" });
 
   await user.type(field, workspaces);
@@ -100,12 +100,12 @@ test("ワークスペースの置き場所は打つたびには調べず、欄�
   // まだ調べていないので始められない
   expect(startButton(setup)).toHaveProperty("disabled", true);
   await user.tab();
-  expect(await setup.findByText("フォルダがありません。始めるときに作ります")).toBeTruthy();
+  expect(await setup.findByText("フォルダがありません。開始時に作成します")).toBeTruthy();
   expect(checkLocation.mock.calls.map(([p]) => p)).toEqual([ghq, workspaces]);
 
   // 打ち直している間は、前の結果を出さない。Enter で決めると調べる(フォームは送らない)
   await user.type(field, "2");
-  expect(setup.queryByText("フォルダがありません。始めるときに作ります")).toBeNull();
+  expect(setup.queryByText("フォルダがありません。開始時に作成します")).toBeNull();
   await user.keyboard("{Enter}");
   await waitFor(() => expect(checkLocation.mock.calls.map(([p]) => p)).toEqual([ghq, workspaces, `${workspaces}2`]));
 });
@@ -115,9 +115,9 @@ test("ワークスペースの置き場所の中にリポジトリがあれば�
   const { api } = setupApi([ghq, ghq]);
   const { user, setup } = await start(api);
 
-  await user.click(setup.getByRole("button", { name: "置き場所を足す" }));
+  await user.click(setup.getByRole("button", { name: "置き場所を追加" }));
   expect(await within(rootRow(setup, ghq)).findByText("4 個")).toBeTruthy();
-  await user.click(setup.getByRole("button", { name: "ワークスペースの置き場所を選ぶ" }));
+  await user.click(setup.getByRole("button", { name: "ワークスペースの置き場所を選択" }));
 
   expect(
     await setup.findByText("この中にリポジトリがあります。ワークスペースは別のフォルダにしてください"),
@@ -140,7 +140,7 @@ test("始めると置き場所を保存し、設定とツリーを取り直し�
   const { api, saveLocations, tree } = setupApi([ghq]);
   const { user, setup } = await start(api);
 
-  await user.click(setup.getByRole("button", { name: "置き場所を足す" }));
+  await user.click(setup.getByRole("button", { name: "置き場所を追加" }));
   await user.type(setup.getByRole("textbox", { name: "ワークスペースの置き場所" }), workspaces);
   await user.tab();
   await waitFor(() => expect(startButton(setup)).toHaveProperty("disabled", false));
@@ -158,7 +158,7 @@ test("保存のあとの取り込みに失敗したら理由を出し、もう�
   saveLocations.mockRejectedValueOnce(new ApiError("conflict", "ワークスペースを取り込めませんでした"));
   const { user, setup } = await start(api);
 
-  await user.click(setup.getByRole("button", { name: "置き場所を足す" }));
+  await user.click(setup.getByRole("button", { name: "置き場所を追加" }));
   await user.type(setup.getByRole("textbox", { name: "ワークスペースの置き場所" }), workspaces);
   await user.tab();
   await waitFor(() => expect(startButton(setup)).toHaveProperty("disabled", false));
@@ -174,7 +174,7 @@ test("置き場所を外せる", async () => {
   const { api } = setupApi([ghq]);
   const { user, setup } = await start(api);
 
-  await user.click(setup.getByRole("button", { name: "置き場所を足す" }));
+  await user.click(setup.getByRole("button", { name: "置き場所を追加" }));
   await user.click(setup.getByRole("button", { name: `${ghq} を外す` }));
 
   expect(setup.queryByRole("list", { name: "リポジトリの置き場所" })).toBeNull();
