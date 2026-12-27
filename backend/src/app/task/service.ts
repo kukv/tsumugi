@@ -135,7 +135,7 @@ export type Deps = {
 };
 
 const taskDirTaken = "同じ名前のタスクのディレクトリがすでにあります: ";
-const closeStopped = "途中で止まりました。もう一度閉じてください: ";
+const closeStopped = "途中で停止しました。もう一度終了してください: ";
 
 // Service はタスクのユースケース。
 export class Service {

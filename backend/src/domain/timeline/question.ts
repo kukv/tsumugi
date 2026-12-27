@@ -73,13 +73,13 @@ function readQuestion(value: unknown): Maybe<Question> {
 export function answeredInput(toolName: string, input: unknown, answers: ReadonlyMap<string, string>): unknown {
   const qs = parseQuestions(toolName, input);
   if (!qs.ok) {
-    throw new ValidationError("質問ではない確認には答えられません");
+    throw new ValidationError("質問ではない確認には回答できません");
   }
   const asked = new Set<string>();
   for (const q of qs.value) {
     asked.add(q.text);
     if ([...(answers.get(q.text) ?? "")].every(isSpace)) {
-      throw new ValidationError(`「${q.text}」に答えてください`);
+      throw new ValidationError(`「${q.text}」に回答してください`);
     }
   }
   for (const text of answers.keys()) {

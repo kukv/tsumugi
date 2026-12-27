@@ -758,7 +758,7 @@ describe("Review Focus", () => {
     expect(agent.isStopped(e.m.status(e.id))).toBe(true);
     const err = e.m.send(e.id, "もう一度");
     await expect(err).rejects.toBeInstanceOf(ConflictError);
-    await expect(err).rejects.toThrow("いまの状態ではできません: 閉じているタスクです");
+    await expect(err).rejects.toThrow("いまの状態ではできません: 終了したタスクです");
     expect(e.cli.starts().length).toBe(1);
   });
 
@@ -871,7 +871,7 @@ describe("stopAll のあとは起動しない", () => {
   test("send は conflict、deliver は溜めて QueuedError で、どちらも起動しない", async () => {
     const e = newEnv("");
     await e.m.stopAll();
-    await expect(send(e, "a")).rejects.toThrow(new ConflictError("アプリを終えています"));
+    await expect(send(e, "a")).rejects.toThrow(new ConflictError("アプリを終了しています"));
     const err = await e.m.deliver(e.id, fromEvent("orchestrator", "指示")).catch((x: unknown) => x);
     expect(err).toBeInstanceOf(QueuedError);
     expect((err as QueuedError).cause).toBeInstanceOf(ConflictError);

@@ -98,7 +98,7 @@ describe("TestItemView", () => {
       {
         id: "tu3",
         name: timeline.toolWsSpawn,
-        label: "エージェントを作る",
+        label: "エージェントを作成",
         input: `{"repo":"aurora"}`,
         output: "",
         isError: false,
@@ -139,7 +139,7 @@ describe("TestItemView", () => {
     expect(relay[0]?.tools[0]).toMatchObject({
       peer: "aurora",
       text: "終わりました",
-      label: "メッセージが届く",
+      label: "メッセージを受信",
       done: true,
       input: "",
     });

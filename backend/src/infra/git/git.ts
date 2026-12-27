@@ -193,13 +193,13 @@ export class Git implements apptask.Git, appoutcome.Git {
     } catch (e) {
       if (signal?.aborted) throw signal.reason;
       console.error("git の置き場を引けません", { args, err: message(e) });
-      throw new ConflictError(`git の置き場を引けません: ${message(e)}`, { cause: e });
+      throw new ConflictError(`git ディレクトリを取得できません: ${message(e)}`, { cause: e });
     }
     const [gitDir, commonDir] = r.stdout.split("\n").map(trimSpace);
     if (r.code !== 0 || gitDir === undefined || commonDir === undefined) {
       console.error("git の置き場を引けません", { args, code: r.code, stdout: r.stdout, stderr: r.stderr });
       const reason = r.code !== 0 ? trimSpace(r.stderr) : "git rev-parse の出力が足りません";
-      throw new ConflictError(`git の置き場を引けません: ${reason}`);
+      throw new ConflictError(`git ディレクトリを取得できません: ${reason}`);
     }
     return { gitDir: fspath.newAbs(gitDir), commonDir: fspath.newAbs(commonDir) };
   }

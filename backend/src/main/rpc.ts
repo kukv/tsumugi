@@ -9,7 +9,7 @@ import type { Service } from "./service";
 const internalError: ApiErrorBody = { code: "internal", message: "予期しないエラーが起きました" };
 
 // closingError は終わり始めたあとの要求に返す形。
-const closingError: ApiErrorBody = { code: "conflict", message: "アプリを終えています" };
+const closingError: ApiErrorBody = { code: "conflict", message: "アプリを終了しています" };
 
 type Requests = TsumugiRPC["bun"]["requests"];
 

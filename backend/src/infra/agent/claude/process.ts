@@ -420,13 +420,13 @@ export class ClaudeProcess implements Process {
     // 子がシグナルで終わったか、受けて自分で終わったか(143 など)には関わらない。外から止められた(OOM など)ときは false。
     // 自分の stop で止めたときは、上で先に返している
     if (failure !== undefined && p?.killed === true) {
-      return `claude とのやり取りが止まりました: ${message(failure.e)}`;
+      return `claude との通信が停止しました: ${message(failure.e)}`;
     }
     // シグナルで止まったときは -1
     const code = p === undefined ? null : (p.exitCode ?? (p.signalCode ? -1 : null));
     if (code !== null && code !== 0) return exitText(code, this.#tail.toString("utf8"));
     if (failure === undefined) return "";
     if (p === undefined) return `claude を起動できません: ${message(failure.e)}`;
-    return `claude とのやり取りが止まりました: ${message(failure.e)}`;
+    return `claude との通信が停止しました: ${message(failure.e)}`;
   }
 }

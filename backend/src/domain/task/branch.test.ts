@@ -112,7 +112,7 @@ describe("TestUnbranched", () => {
         tk,
         id: leadOf(tk).id,
         err: ConflictError,
-        msg: "いまの状態ではできません: リードはブランチを切れません",
+        msg: "いまの状態ではできません: リードはブランチを作成できません",
       },
     ],
     [

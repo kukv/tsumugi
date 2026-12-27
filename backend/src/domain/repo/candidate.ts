@@ -78,7 +78,7 @@ export function resolve(ref: string, cs: readonly Candidate[]): Path {
   }
   if (rest.length > 0) {
     const paths = hits.map((c) => c.path.toString()).join(", ");
-    throw new ValidationError(`同じ名前のリポジトリが複数あります。フルパスで指定してください: ${paths}`);
+    throw new ValidationError(`同じ名前のリポジトリが複数あります。絶対パスで指定してください: ${paths}`);
   }
   if (!selectable(hit.problem)) {
     throw new ValidationError(`${message(hit.problem)}: ${hit.path.toString()}`);

@@ -81,7 +81,7 @@ async function pickOrAsk(d: Deps, r: repo.Path, base: branch.Name, signal?: Abor
     if (!(e instanceof NeedBaseError)) throw e;
     if (e.candidates.length === 0) {
       throw new ConflictError(
-        `${e.repo.toString()} のリモートにブランチがありません。空のリポジトリなら、最初のコミットを push してから足してください`,
+        `${e.repo.toString()} のリモートにブランチがありません。空のリポジトリなら、最初のコミットを push してから追加してください`,
         { cause: e },
       );
     }

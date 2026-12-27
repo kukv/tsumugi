@@ -64,7 +64,7 @@ export function restartLost(m: Internals, id: agent.ID, e: Entry): Promise<void>
     const ev = new timeline.Event({
       kind: timeline.kindError,
       at: m.deps.now(),
-      text: "新しい会話を始められませんでした。次に送ったときに、続きから届けます。",
+      text: "新しい会話を開始できませんでした。次に送信したときに、続きから届けます。",
     });
     try {
       await m.record(id, e, ev);

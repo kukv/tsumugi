@@ -229,7 +229,7 @@ describe("TestSpawnReportsAddedRepoWhenSpawnFails", () => {
       e.svc.spawn(leadOf(tk).id, { repo: "nimbus", branch: branch.zeroName, instruction: "直して" }, true),
     );
     expect((err as Error).cause).toBe(boom);
-    expect((err as Error).message).toBe("git switch -c に失敗しました\nリポ nimbus はタスクに足したままです。");
+    expect((err as Error).message).toBe("git switch -c に失敗しました\nリポジトリ nimbus はタスクに追加したままです。");
     expect(e.log.methods()).toEqual(["RequireSpawnable", "Add", "Spawn", "RefreshSandbox"]);
   });
 
@@ -376,7 +376,7 @@ describe("TestMessageDistinguishesQueued", () => {
     e.sessions.deliverErr = q;
     await expect(e.svc.message(at(tk.agents, 0).id, agent.leadName(), "終わりました")).rejects.toBe(q);
 
-    const retired = new ConflictError("閉じているタスクです");
+    const retired = new ConflictError("終了したタスクです");
     e.sessions.deliverErr = retired;
     const err = await caught(e.svc.message(at(tk.agents, 0).id, agent.leadName(), "終わりました"));
     expect(err).toBe(retired);
@@ -448,7 +448,7 @@ describe("TestSendFromUserErrors", () => {
 
   test("送れなければ知らせない", async () => {
     const e = newEnv(tk);
-    const refused = new ConflictError("閉じているタスクです");
+    const refused = new ConflictError("終了したタスクです");
     e.sessions.sendErr = refused;
     await expect(e.svc.sendFromUser(br.id, "ここも見て")).rejects.toBe(refused);
     expect(e.log.methods()).toEqual(["Send"]);

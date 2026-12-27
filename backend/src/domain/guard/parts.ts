@@ -9,7 +9,7 @@ export const allow: Decision = { deny: false, reason: "" };
 export const reasonBranch =
   "tsumugi: ブランチの切り替えと git worktree は使えません。今のブランチのまま作業してください。";
 const reasonEmptyPath = "tsumugi: 編集するファイルのパスが分かりません。";
-export const reasonPowerShell = "tsumugi: PowerShell の道具は使えません。Bash を使ってください。";
+export const reasonPowerShell = "tsumugi: PowerShell のツールは使えません。Bash を使ってください。";
 const reasonTilde = "tsumugi: ~ で始まるパスは使えません。絶対パスか、worktree からの相対パスで指定してください。";
 
 // コマンドの中でパスの終わりとみなす文字。: , = は `docker -v <パス>:/app` や `--mount source=<パス>,target=…` の区切り。

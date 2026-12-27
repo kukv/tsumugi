@@ -108,7 +108,7 @@ describe("TestResolveAmbiguous", () => {
     const resolve = () => repo.resolve("aurora", [candidate("/r/a/aurora"), candidate("/r/b/aurora")]);
     expect(resolve).toThrow(ValidationError);
     expect(resolve).toThrow(
-      `入力が正しくありません: 同じ名前のリポジトリが複数あります。フルパスで指定してください: ${fspathtest.path("/r/a/aurora")}, ${fspathtest.path("/r/b/aurora")}`,
+      `入力が正しくありません: 同じ名前のリポジトリが複数あります。絶対パスで指定してください: ${fspathtest.path("/r/a/aurora")}, ${fspathtest.path("/r/b/aurora")}`,
     );
   });
 });

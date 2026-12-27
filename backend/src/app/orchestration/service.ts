@@ -260,7 +260,7 @@ async function spawnKeeping(
     return await d.spawner.spawn(id, name, proposed, review, signal);
   } catch (e) {
     if (!added.added) throw e;
-    throw new Error(`${errorText(e)}\nリポ ${name} はタスクに足したままです。`, { cause: e });
+    throw new Error(`${errorText(e)}\nリポジトリ ${name} はタスクに追加したままです。`, { cause: e });
   }
 }
 

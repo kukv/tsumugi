@@ -34,7 +34,7 @@ export function withBranch(t: Task, b: branch.Name): Task {
 // リードと、もうブランチのあるエージェントは ConflictError。知らない ID は NotFoundError。
 export function unbranched(t: Task, id: agent.ID): agent.Agent {
   if (t.isLead(id)) {
-    throw new ConflictError("リードはブランチを切れません");
+    throw new ConflictError("リードはブランチを作成できません");
   }
   const a = t.agent(id);
   if (!a.branch.isZero()) {
@@ -56,7 +56,7 @@ export function giveCheckoutBranch(t: Task, name: agent.Name, b: branch.Name): T
   const i = t.checkouts.findIndex((c) => sameDir(c.name, name));
   const c = t.checkouts[i];
   if (c === undefined) {
-    throw new NotFoundError(`このタスクのリポではありません: ${name.toString()}`);
+    throw new NotFoundError(`このタスクのリポジトリではありません: ${name.toString()}`);
   }
   if (t.inUse(c)) {
     throw new ConflictError(`${c.name.toString()} はエージェントが使っているので、ブランチを持たせられません`);

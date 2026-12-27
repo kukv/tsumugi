@@ -9,5 +9,9 @@ export function askText(toolName: string, input: unknown): string {
   if (first !== undefined) {
     return "質問があります: " + first.text;
   }
+  // サンドボックスの外につなぐ許可は、道具の名前でなく、接続の許可として出す(画面のカードと同じ)。
+  if (toolName === "SandboxNetworkAccess") {
+    return "ネットワーク接続の許可を求めています";
+  }
   return toolName + " の実行の許可を求めています";
 }

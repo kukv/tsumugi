@@ -126,7 +126,7 @@ function writeAtomic(target: string, body: Buffer): void {
   try {
     mkdirSync(path.dirname(target), { recursive: true, mode: dirPerm });
   } catch (e) {
-    throw new Error(`ディレクトリを作れません: ${message(e)}`, { cause: e });
+    throw new Error(`ディレクトリを作成できません: ${message(e)}`, { cause: e });
   }
   const tmp = `${target}.tmp`;
   try {

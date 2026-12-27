@@ -78,11 +78,11 @@ describe("TestRequireMinVersionCanceled", () => {
 
 describe("requireMinVersion", () => {
   const refuse = (shown: string) =>
-    `いまの状態ではできません: Claude Code の版が古いため、エージェントを起動しません(2.1.327 以降が要ります。今は ${shown})。claude update で更新してください。`;
+    `いまの状態ではできません: Claude Code のバージョンが古いため、エージェントを起動できません(2.1.327 以降が必要です。現在は ${shown})。claude update で更新してください。`;
 
   for (const [name, out, shown] of [
     ["古い版", "2.1.326 (Claude Code)", "2.1.326"],
-    ["読めない版", "garbage", "分かりません"],
+    ["読めない版", "garbage", "不明"],
   ] as const) {
     test.skipIf(onWindows)(name, async () => {
       const err = await requireMinVersion(fakeClaude(out)).catch((e: unknown) => e);
@@ -97,7 +97,7 @@ describe("requireMinVersion", () => {
     expect(err).toBeInstanceOf(ConflictError);
     const msg = (err as Error).message;
     expect(msg).toStartWith(
-      `いまの状態ではできません: Claude Code（claude）を実行できません。インストールされていて PATH が通っているかを確かめてください: ${bin} --version: `,
+      `いまの状態ではできません: Claude Code（claude）を実行できません。インストールと PATH を確認してください: ${bin} --version: `,
     );
     expect(msg).not.toContain("版が古い");
   });
@@ -110,7 +110,7 @@ describe("requireMinVersion", () => {
     expect(err).toBeInstanceOf(ConflictError);
     const msg = (err as Error).message;
     expect(msg).toStartWith(
-      `いまの状態ではできません: Claude Code（claude）を実行できません。インストールされていて PATH が通っているかを確かめてください: ${p} --version: `,
+      `いまの状態ではできません: Claude Code（claude）を実行できません。インストールと PATH を確認してください: ${p} --version: `,
     );
     expect(msg).not.toContain("版が古い");
   });

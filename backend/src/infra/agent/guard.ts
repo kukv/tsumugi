@@ -14,9 +14,9 @@ const allow: GuardVerdict = { deny: false };
 const reasonNoWorktree = "tsumugi: 担当の worktree が分かりません。";
 // 入力が読めない(tool_input が object でない、パスやコマンドが文字列でない)とき。
 // ガードは安全の柵なので、読めなければ通さずに拒否に倒す。
-export const reasonUnreadable = "tsumugi: 道具の入力が読めません。";
+export const reasonUnreadable = "tsumugi: ツールの入力が読めません。";
 // 判定の途中で投げたとき(fs の失敗・取り消しなど)。
-export const reasonFailed = "tsumugi: 道具の呼び出しを確かめられませんでした。";
+export const reasonFailed = "tsumugi: ツールの呼び出しを確認できませんでした。";
 
 // checkTool は、エージェントかリードの道具の呼び出しを scope の外に出ないかで判定する。
 // input は CLI から届いた道具の入力(形は確かめていない)。cwd は CLI が道具を動かすディレクトリ(相対パスをつなぐのに使う)。
