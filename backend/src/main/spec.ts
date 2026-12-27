@@ -5,6 +5,7 @@
 // - エージェントには guard(担当の worktree とタスクのディレクトリ)を渡す。
 // - リードには許可のモードと許可・拒否の一覧を渡さず、guard(リードの worktree とシニアの worktree を、道具が呼ばれるたびに引く)で縛る。
 // - 起動のたびに、ワークスペースの承認の設定と方針ファイルを読み、指示と道具とガードに反映する。
+// - サンドボックスを使うワークスペースでは、起動のたびに各 worktree の git の置き場を引き、書き込みの範囲を組む。
 import { errorText } from "../app/internal/errors";
 import { type WsHandlers, wsTools } from "../app/orchestration/tools";
 import type { StartOptions } from "../app/session/cli";
@@ -12,6 +13,7 @@ import * as agent from "../domain/agent/agent";
 import type * as fspath from "../domain/fspath/fspath";
 import type { AgentGuard, LeadGuard } from "../domain/guard/guard";
 import type { Maybe } from "../domain/maybe";
+import * as sandbox from "../domain/sandbox/sandbox";
 import type * as task from "../domain/task/task";
 import * as policy from "../domain/workspace/policy";
 import type * as workspace from "../domain/workspace/workspace";
@@ -28,10 +30,13 @@ export type SpecDeps = {
   readonly workspaces: { find(name: workspace.Name, signal?: AbortSignal): Promise<workspace.Workspace> };
   // 方針ファイルの読み方。無ければ { ok: false }。
   readonly policies: { read(dir: fspath.Abs, signal?: AbortSignal): Promise<Maybe<string>> };
+  // worktree の git の置き場の引き方。サンドボックスの範囲を組むときだけ呼ぶ。
+  readonly gitDirs: { of(worktree: fspath.Abs, signal?: AbortSignal): Promise<sandbox.GitDirs> };
 };
 
 // spec はシニアかリードを起動するときの指定を組む。resume は session の Manager が入れる。
-// 承認の設定と方針は起動のたびに読むので、動いているセッションには次の再開まで効かない。
+// 承認の設定と方針とサンドボックスの範囲は起動のたびに読むので、動いているセッションには次の再開まで効かない。
+// git の置き場を引けなければ投げる(縛らずに起動しない)。
 export async function spec(t: task.Task, a: agent.Agent, d: SpecDeps, signal?: AbortSignal): Promise<StartOptions> {
   const w = await d.workspaces.find(t.workspace, signal);
   const tail = withPolicy(await readPolicy(w.dir, a.role, d, signal));
@@ -48,6 +53,7 @@ export async function spec(t: task.Task, a: agent.Agent, d: SpecDeps, signal?: A
       allowedTools: [],
       disallowedTools: [],
       guard: { ok: true, value: leadGuard(t, d) },
+      sandbox: w.sandbox ? { ok: true, value: await leadScope(t, d, signal) } : { ok: false },
       tools,
     };
   }
@@ -62,6 +68,7 @@ export async function spec(t: task.Task, a: agent.Agent, d: SpecDeps, signal?: A
     allowedTools: [],
     disallowedTools: [],
     guard: { ok: true, value: agentGuard(t, a, d, w.specReview) },
+    sandbox: w.sandbox ? { ok: true, value: sandbox.forSenior(await d.gitDirs.of(a.worktree, signal)) } : { ok: false },
     tools,
   };
 }
@@ -103,6 +110,15 @@ function leadGuard(t: task.Task, d: SpecDeps): LeadGuard {
       return { own: now.leadCheckouts().map((c) => c.worktree), seniors: now.seniorWorktrees() };
     },
   };
+}
+
+// leadScope はリードのサンドボックスの範囲を組む。ガードと違い、起動した時点のタスクの worktree で決める。
+async function leadScope(t: task.Task, d: SpecDeps, signal?: AbortSignal): Promise<sandbox.Scope> {
+  const own = await Promise.all(t.leadCheckouts().map((c) => d.gitDirs.of(c.worktree, signal)));
+  const seniors = await Promise.all(
+    t.seniorWorktrees().map(async (worktree) => ({ worktree, dirs: await d.gitDirs.of(worktree, signal) })),
+  );
+  return sandbox.forLead(own, seniors);
 }
 
 // rolePrompt はシニアの役割の指示。タスクには必ずリードがいる前提で、報告の宛先を lead にする。

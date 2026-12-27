@@ -532,6 +532,7 @@ describe("wsTools から Manager へ", () => {
         allowedTools: [],
         disallowedTools: [],
         guard: { ok: false },
+        sandbox: { ok: false },
         tools: [],
       }),
       now: () => now,
@@ -546,6 +547,7 @@ describe("wsTools から Manager へ", () => {
         allowedTools: [],
         disallowedTools: [],
         guard: { ok: false },
+        sandbox: { ok: false },
         tools: [],
       },
     });

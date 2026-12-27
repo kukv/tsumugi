@@ -5,6 +5,7 @@ import type * as command from "../../domain/command/command";
 import type * as fspath from "../../domain/fspath/fspath";
 import type { GuardScope } from "../../domain/guard/guard";
 import type { Maybe } from "../../domain/maybe";
+import type * as sandbox from "../../domain/sandbox/sandbox";
 import type * as timeline from "../../domain/timeline/timeline";
 import type * as usage from "../../domain/usage/usage";
 
@@ -45,6 +46,8 @@ export type StartOptions = {
   readonly disallowedTools: readonly string[];
   // ガードの範囲。エージェントにもリードにも有る。
   readonly guard: Maybe<GuardScope>;
+  // サンドボックスでの Bash の書き込みの範囲。ok が false なら縛らない。
+  readonly sandbox: Maybe<sandbox.Scope>;
   // CLI に渡す道具。呼び出し元(このセッションを起動したエージェント)は、各道具が閉包に持つ(app/orchestration の wsTools)。
   readonly tools: readonly ToolSpec[];
 };

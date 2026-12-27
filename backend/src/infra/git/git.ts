@@ -2,9 +2,10 @@
 import type * as appoutcome from "../../app/outcome/service";
 import type * as apptask from "../../app/task/git";
 import * as branch from "../../domain/branch/branch";
-import { NotFoundError, quote } from "../../domain/errors";
-import type * as fspath from "../../domain/fspath/fspath";
+import { ConflictError, NotFoundError, quote } from "../../domain/errors";
+import * as fspath from "../../domain/fspath/fspath";
 import type * as outcome from "../../domain/outcome/outcome";
+import type * as sandbox from "../../domain/sandbox/sandbox";
 import { trimSpace } from "../../domain/strings";
 import * as task from "../../domain/task/task";
 import * as proc from "../proc/proc";
@@ -14,6 +15,8 @@ import * as outcomeImpl from "./outcome";
 export const remote = "origin";
 // fetchTimeout は git fetch を待つ上限。ネットワークが詰まってもタスクの作成が終わるようにする。
 const fetchTimeout = 60_000;
+// gitDirsTimeout は git の置き場を引く git rev-parse を待つ上限。起動が止まったままにならないようにする。
+const gitDirsTimeout = 10_000;
 // git が終わったあと、子(ssh など)が受け継いだ出力が閉じられるのを待つ上限(2 秒)は proc の run が持つ。
 
 // gh にデフォルトブランチを聞く関数(テストで差し替える)。
@@ -177,6 +180,28 @@ export class Git implements apptask.Git, appoutcome.Git {
     }
     await run(["-C", repoDir.toString(), "branch", "-D", b.toString()], signal);
     return true;
+  }
+
+  // gitDirs は worktree の git の置き場と、本体と共通の置き場を絶対パスで返す。
+  // 失敗は、起動できない理由を画面に出せるよう ConflictError で包む。理由は git の標準エラーだけにし、
+  // 流したコマンドと worktree のパスは載せない(全文はログに出す)。取り消しは signal.reason をそのまま投げる。
+  async gitDirs(worktree: fspath.Abs, signal?: AbortSignal): Promise<sandbox.GitDirs> {
+    const args = ["-C", worktree.toString(), "rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir"];
+    let r: proc.RunResult;
+    try {
+      r = await execGit({}, args, withTimeout(signal, gitDirsTimeout));
+    } catch (e) {
+      if (signal?.aborted) throw signal.reason;
+      console.error("git の置き場を引けません", { args, err: message(e) });
+      throw new ConflictError(`git の置き場を引けません: ${message(e)}`, { cause: e });
+    }
+    const [gitDir, commonDir] = r.stdout.split("\n").map(trimSpace);
+    if (r.code !== 0 || gitDir === undefined || commonDir === undefined) {
+      console.error("git の置き場を引けません", { args, code: r.code, stdout: r.stdout, stderr: r.stderr });
+      const reason = r.code !== 0 ? trimSpace(r.stderr) : "git rev-parse の出力が足りません";
+      throw new ConflictError(`git の置き場を引けません: ${reason}`);
+    }
+    return { gitDir: fspath.newAbs(gitDir), commonDir: fspath.newAbs(commonDir) };
   }
 
   // 以下、本体は outcome.ts にある。

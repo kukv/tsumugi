@@ -114,6 +114,7 @@ export function newEnv(
       allowedTools: [],
       disallowedTools: [],
       guard: { ok: false },
+      sandbox: { ok: false },
       tools: [],
     }),
     now: () => new Date(),
@@ -128,6 +129,7 @@ export function newEnv(
       allowedTools: [],
       disallowedTools: [],
       guard: { ok: false },
+      sandbox: { ok: false },
       tools: [],
     },
   });

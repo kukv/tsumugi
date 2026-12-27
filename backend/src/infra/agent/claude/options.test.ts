@@ -18,6 +18,7 @@ function opts(): StartOptions {
     allowedTools: [],
     disallowedTools: [],
     guard: { ok: false },
+    sandbox: { ok: false },
     tools: [],
   };
 }

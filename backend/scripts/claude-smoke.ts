@@ -174,6 +174,7 @@ async function main(): Promise<void> {
         approved,
       },
     },
+    sandbox: { ok: false },
     tools: wsTools(agent.roleAgent, agentID, handlers, false),
   });
   // リードの指定は main/spec.ts に合わせる(許可のモードと一覧は空、ガードはリードの範囲)。
@@ -196,6 +197,7 @@ async function main(): Promise<void> {
         current: async () => ({ own: [fspath.newAbs(leadWt)], seniors: [fspath.newAbs(wt)] }),
       },
     },
+    sandbox: { ok: false },
     tools: wsTools(agent.roleOrchestrator, orchID, handlers, false),
   });
 

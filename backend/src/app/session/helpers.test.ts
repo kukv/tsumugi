@@ -31,6 +31,7 @@ export const probeSpec: StartOptions = {
   allowedTools: [],
   disallowedTools: [],
   guard: { ok: false },
+  sandbox: { ok: false },
   tools: [],
 };
 
@@ -127,6 +128,7 @@ export function newEnvWith(tk: task.Task, ctxs: sessiontest.ContextStore = new s
         allowedTools: [],
         disallowedTools: [],
         guard: { ok: false },
+        sandbox: { ok: false },
         tools: [],
       };
     },
