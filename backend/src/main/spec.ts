@@ -68,7 +68,9 @@ export async function spec(t: task.Task, a: agent.Agent, d: SpecDeps, signal?: A
     allowedTools: [],
     disallowedTools: [],
     guard: { ok: true, value: agentGuard(t, a, d, w.specReview) },
-    sandbox: w.sandbox ? { ok: true, value: sandbox.forSenior(await d.gitDirs.of(a.worktree, signal)) } : { ok: false },
+    sandbox: w.sandbox
+      ? { ok: true, value: sandbox.forSenior(a.worktree, await d.gitDirs.of(a.worktree, signal)) }
+      : { ok: false },
     tools,
   };
 }
@@ -115,7 +117,9 @@ function leadGuard(t: task.Task, d: SpecDeps): LeadGuard {
 // leadScope はリードのサンドボックスの範囲を組む。ガードと違い、起動した時点のタスクの worktree で決める。
 // git の置き場を引くのはリードの worktree だけ(シニアの worktree はパスだけで塞ぐ)。
 async function leadScope(t: task.Task, d: SpecDeps, signal?: AbortSignal): Promise<sandbox.Scope> {
-  const own = await Promise.all(t.leadCheckouts().map((c) => d.gitDirs.of(c.worktree, signal)));
+  const own = await Promise.all(
+    t.leadCheckouts().map(async (c) => ({ worktree: c.worktree, dirs: await d.gitDirs.of(c.worktree, signal) })),
+  );
   return sandbox.forLead(own, t.seniorWorktrees());
 }
 

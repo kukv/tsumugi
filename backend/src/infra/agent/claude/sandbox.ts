@@ -56,8 +56,9 @@ function caches(e: SandboxEnv): string[] {
     const v = e.env[name] ?? "";
     return v === "" ? def : v;
   };
+  // npm は小文字と大文字のどちらも読み、両方あれば小文字を使う。
   return [
-    or("npm_config_cache", home(".npm")),
+    or("npm_config_cache", or("NPM_CONFIG_CACHE", home(".npm"))),
     or("BUN_INSTALL_CACHE_DIR", home(".bun", "install", "cache")),
     home("Library", "pnpm", "store"),
     home("Library", "Caches", "pnpm"),

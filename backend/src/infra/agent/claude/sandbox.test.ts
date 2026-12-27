@@ -66,6 +66,18 @@ describe("sandboxSettings", () => {
     expect(got.filesystem?.denyWrite).toEqual([]);
   });
 
+  test("npm のキャッシュは大文字の NPM_CONFIG_CACHE も読み、両方あれば小文字を使う", () => {
+    const empty = { allowWrite: [], denyWrite: [] };
+    const upper = sandboxSettings(empty, { home, env: { NPM_CONFIG_CACHE: "/c/up" }, sockets: [] });
+    expect(upper.filesystem?.allowWrite?.[0]).toBe("/c/up");
+    const both = sandboxSettings(empty, {
+      home,
+      env: { NPM_CONFIG_CACHE: "/c/up", npm_config_cache: "/c/low" },
+      sockets: [],
+    });
+    expect(both.filesystem?.allowWrite?.[0]).toBe("/c/low");
+  });
+
   test("mise の道具を入れる場所は開けない", () => {
     const got = sandboxSettings(scope, { home, env: {}, sockets: [] });
     expect(got.filesystem?.allowWrite).not.toContain(at(".local", "share", "mise"));

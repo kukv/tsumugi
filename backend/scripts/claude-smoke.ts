@@ -556,7 +556,10 @@ async function main(): Promise<void> {
   // リードの worktree。9c の ws_add が足す
   const sbOwn = [fspath.newAbs(sbLead)];
   const leadScope = async (): Promise<sandbox.Scope> =>
-    sandbox.forLead(await Promise.all(sbOwn.map((d) => gits.gitDirs(d))), sbSeniors);
+    sandbox.forLead(
+      await Promise.all(sbOwn.map(async (d) => ({ worktree: d, dirs: await gits.gitDirs(d) }))),
+      sbSeniors,
+    );
   const sbSeniorOpts = async (): Promise<StartOptions> => ({
     ...agentOpts(),
     cwd: fspath.newAbs(sbSenior),
@@ -569,7 +572,10 @@ async function main(): Promise<void> {
         approved: async () => true,
       },
     },
-    sandbox: { ok: true, value: sandbox.forSenior(await gits.gitDirs(fspath.newAbs(sbSenior))) },
+    sandbox: {
+      ok: true,
+      value: sandbox.forSenior(fspath.newAbs(sbSenior), await gits.gitDirs(fspath.newAbs(sbSenior))),
+    },
   });
   const sbLeadOpts = async (): Promise<StartOptions> => ({
     ...orchOpts(),

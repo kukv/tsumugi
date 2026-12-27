@@ -28,9 +28,25 @@ function pointers(gitDir: fspath.Abs): fspath.Abs[] {
   return ["commondir", "gitdir", "config.worktree"].map((name) => gitDir.join(name));
 }
 
+// worktree の中で塞ぐ所。.git(git の置き場を指すファイル)を書き換えると、アプリが走らせる git status に
+// 別の置き場(hooks や設定)を読ませられる。Claude の設定と .mcp.json を書き換えると、あとでそこで始まる
+// セッションのフックや MCP サーバーとして、サンドボックスの外でコードが走る。
+// Claude Code が既定で塞ぐ所もあるが(役割で違う)、既定に頼らず塞ぐ。
+function project(worktree: fspath.Abs): fspath.Abs[] {
+  return [
+    worktree.join(".git"),
+    worktree.join(".claude", "settings.json"),
+    worktree.join(".claude", "settings.local.json"),
+    worktree.join(".mcp.json"),
+  ];
+}
+
 // シニアは cwd が担当の worktree なので、開ける所は足さない。
-export function forSenior(own: GitDirs): Scope {
-  return { allowWrite: [], denyWrite: [...guarded(own.commonDir), ...pointers(own.gitDir)] };
+export function forSenior(worktree: fspath.Abs, own: GitDirs): Scope {
+  return {
+    allowWrite: [],
+    denyWrite: [...guarded(own.commonDir), ...pointers(own.gitDir), ...project(worktree)],
+  };
 }
 
 // コミットと fetch で書く、共通の置き場の下の場所。
@@ -45,10 +61,13 @@ function writable(dirs: GitDirs): fspath.Abs[] {
 // refs は開けるので、git update-ref で本体のブランチを動かせる穴は残ると割り切る。
 // シニアの worktree は塞ぐ。シニアの git の置き場(共通の置き場の worktrees の下)は、根を開けず cwd の外でもあるので
 // もともと書けない。塞ぐのに引かずに済むので、シニアの worktree が消えていてもリードを起動できる。
-// 自分の git の置き場は、指し先と設定だけ塞ぐ。
-export function forLead(own: readonly GitDirs[], seniors: readonly fspath.Abs[]): Scope {
+// 自分の git の置き場は、指し先と設定だけ塞ぐ。自分の worktree は .git と Claude の設定を塞ぐ。
+export function forLead(
+  own: readonly { readonly worktree: fspath.Abs; readonly dirs: GitDirs }[],
+  seniors: readonly fspath.Abs[],
+): Scope {
   return {
-    allowWrite: unique(own.flatMap(writable)),
-    denyWrite: unique([...seniors, ...own.flatMap((d) => pointers(d.gitDir))]),
+    allowWrite: unique(own.flatMap((o) => writable(o.dirs))),
+    denyWrite: unique([...seniors, ...own.flatMap((o) => [...pointers(o.dirs.gitDir), ...project(o.worktree)])]),
   };
 }

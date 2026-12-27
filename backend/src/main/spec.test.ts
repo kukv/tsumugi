@@ -467,7 +467,7 @@ describe("TestSpecSandbox", () => {
         return fakeGitDirs(wt);
       },
     });
-    expect(got.sandbox).toEqual({ ok: true, value: sandbox.forSenior(fakeGitDirs(a.worktree)) });
+    expect(got.sandbox).toEqual({ ok: true, value: sandbox.forSenior(a.worktree, fakeGitDirs(a.worktree)) });
     expect(asked).toEqual([a.worktree.toString()]);
   });
 
@@ -484,7 +484,13 @@ describe("TestSpecSandbox", () => {
     const seniors = tk.seniorWorktrees();
     // 確かめる前提: リードの worktree もシニアの worktree もある
     expect([own.length > 0, seniors.length > 0]).toEqual([true, true]);
-    expect(got.sandbox).toEqual({ ok: true, value: sandbox.forLead(own.map(fakeGitDirs), seniors) });
+    expect(got.sandbox).toEqual({
+      ok: true,
+      value: sandbox.forLead(
+        own.map((wt) => ({ worktree: wt, dirs: fakeGitDirs(wt) })),
+        seniors,
+      ),
+    });
     // シニアの worktree の git の置き場は引かない(消えていてもリードを起動できる)
     expect(asked).toEqual(strs(own));
   });
