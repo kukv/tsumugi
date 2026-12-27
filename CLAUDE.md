@@ -26,6 +26,7 @@
 | `web-test` | 画面のテスト(`frontend/` で `bun run test`) |
 | `web-lint` | 画面の Oxlint(`frontend/` で `bun run lint`) |
 | `web-format` | 画面の整形。Oxfmt で書き換える(`frontend/` で `bun run format`)。CI は `format:check` で確かめる |
+| `release` | 次の版(`yyyy.MM.dd.NNN`)のタグを `origin/main` に打って push する。確認のあと、リリースが始まる |
 | `storybook` | Storybook を起動する |
 
 ## rules の書き方
