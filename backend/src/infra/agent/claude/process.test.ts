@@ -220,8 +220,10 @@ describe("TestReplyToRecordID", () => {
       parent_tool_use_id: null,
       user_message_uuids: [sent["uuid"]],
     });
-    const evs = await until(p.events()[Symbol.asyncIterator](), (ev) => timeline.isMessage(ev.kind));
-    expect(evs.at(-1)?.replyTo).toEqual(["U1"]);
+    // ターンを終わらせないと、stop が上限まで待つ
+    f.last().write({ type: "result", subtype: "success", result: "", session_id: "s1" });
+    const evs = await until(p.events()[Symbol.asyncIterator](), isTurnEnd);
+    expect(evs.find((ev) => timeline.isMessage(ev.kind))?.replyTo).toEqual(["U1"]);
     await p.stop(5000);
   });
 });
