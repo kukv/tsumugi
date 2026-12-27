@@ -100,7 +100,8 @@ export interface Process {
   applyChoice(choice: model.Choice): Promise<void>;
   // sendUser は文と、そのまま見せる画像を送る。読めない画像はログに残して除く。
   // messageID は発言に付ける ID(UUID)。claude は同じ ID の発言を読み飛ばすことがあるので、送り直すときは空にする(毎回新しい ID が付く)。
-  sendUser(text: string, images: readonly attachment.Attachment[], messageID: string): Promise<void>;
+  // recordID は記録での発言の ID(無ければ空)。届く記録の replyTo には、claude に渡した ID でなくこちらが入る。
+  sendUser(text: string, images: readonly attachment.Attachment[], messageID: string, recordID?: string): Promise<void>;
   interrupt(): Promise<void>;
   respondPermission(requestID: string, allow: boolean, input: unknown, denyMessage: string): Promise<void>;
   // stop は中断 → stdin を閉じる → timeoutMs 後に子孫ごと止める、の順で止め、終わるまで待つ。

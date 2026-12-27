@@ -364,6 +364,7 @@ describe("TestReplyTracker", () => {
     parent_tool_use_id: null,
     ...over,
   });
+  const tool = { type: "assistant", message: { content: [{ type: "tool_use", id: "t1", name: "Bash", input: {} }] } };
   const thinking = { type: "assistant", message: { content: [{ type: "thinking", thinking: "" }] } };
   const user = { type: "user", message: { content: [] }, parent_tool_use_id: null };
   const init = { type: "system", subtype: "init", session_id: "s1" };
@@ -379,6 +380,15 @@ describe("TestReplyTracker", () => {
       ],
     },
     { name: "印が、記録にならない thinking だけに付く", msgs: [{ ...thinking, ...stamp }, text()], want: [["a", "b"]] },
+    { name: "道具の呼び出しから始まるターン", msgs: [init, { ...tool, ...stamp }, user, tool], want: [["a", "b"], []] },
+    {
+      name: "thinking のあとの道具の呼び出し",
+      msgs: [{ ...thinking, ...stamp }, tool, tool],
+      want: [
+        ["a", "b"],
+        ["a", "b"],
+      ],
+    },
     { name: "一覧の無い版", msgs: [text({ user_message_uuid: "a" })], want: [["a"]] },
     { name: "印が無い", msgs: [init, text()], want: [[]] },
     {
@@ -395,7 +405,12 @@ describe("TestReplyTracker", () => {
     test(tt.name, () => {
       const r = new ReplyTracker();
       const evs = tt.msgs.flatMap((m) => r.eventsOf(m as SDKMessage));
-      expect(evs.filter((ev) => timeline.isMessage(ev.kind)).map((ev) => ev.replyTo)).toEqual(tt.want);
+      const acts = evs.filter((ev) => timeline.isMessage(ev.kind) || timeline.isToolUse(ev.kind));
+      expect(acts.map((ev) => ev.replyTo)).toEqual(tt.want);
     });
   }
+  test("claude に渡した ID を、記録での発言の ID に直す", () => {
+    const r = new ReplyTracker(new Map([["b", "U2"]]));
+    expect(r.eventsOf(text(stamp) as unknown as SDKMessage).map((ev) => ev.replyTo)).toEqual([["a", "U2"]]);
+  });
 });

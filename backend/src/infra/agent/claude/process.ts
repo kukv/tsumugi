@@ -186,6 +186,7 @@ class Channel<T> implements AsyncIterable<T> {
 export class ClaudeProcess implements Process {
   readonly #events = new Channel<timeline.Event>();
   readonly #input = new Channel<SDKUserMessage>();
+  readonly #recordIDs = new Map<string, string>(); // claude に渡した ID → 記録での発言の ID
   // 返事を待っている許可確認(request_id → SDK への返事)。
   readonly #pending = new Map<string, (r: PermissionResult | null) => void>();
   readonly #query: Query;
@@ -334,7 +335,12 @@ export class ClaudeProcess implements Process {
   // sendUser は画像を文の前に並べて送る。画像が無ければ文だけの形で送る。
   // 読めない画像(消されたなど)は除く。文に置き場所を書いてあるので、エージェントには無いことが分かる。
   // ID が空でも新しい ID を付ける。付けないと、ほかの発言とまとめて 1 つのターンで読まれたときに、そのことが応答から分からない。
-  async sendUser(text: string, images: readonly attachment.Attachment[], messageID: string): Promise<void> {
+  async sendUser(
+    text: string,
+    images: readonly attachment.Attachment[],
+    messageID: string,
+    recordID = "",
+  ): Promise<void> {
     const blocks: ImageBlock[] = [];
     for (const f of images) {
       try {
@@ -346,7 +352,9 @@ export class ClaudeProcess implements Process {
     if (this.#input.closed) throw new Error("claude に送れません: プロセスは終わっています");
     const content = blocks.length === 0 ? text : [...blocks, { type: "text" as const, text }];
     const m: SDKUserMessage = { type: "user", message: { role: "user", content }, parent_tool_use_id: null };
-    this.#input.push({ ...m, uuid: messageID === "" ? randomUUID() : (messageID as UUID) });
+    const uuid = messageID === "" ? randomUUID() : (messageID as UUID);
+    if (recordID !== "") this.#recordIDs.set(uuid, recordID);
+    this.#input.push({ ...m, uuid });
   }
 
   // interrupt は中断を送る。返事は待たない。届かなかったときはログに残す。
@@ -477,7 +485,7 @@ export class ClaudeProcess implements Process {
   // pump は SDK のメッセージを記録にして流し、終わったら 0 でない終了コード(自分で止めたときを除く)を error にして閉じる。
   async #pump(): Promise<void> {
     let failure: { readonly e: unknown } | undefined;
-    const replies = new ReplyTracker();
+    const replies = new ReplyTracker(this.#recordIDs);
     try {
       for await (const m of this.#query) {
         for (const ev of replies.eventsOf(m)) this.#events.push(ev);

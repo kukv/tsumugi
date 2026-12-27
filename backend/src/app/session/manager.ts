@@ -227,16 +227,18 @@ export class Manager {
   }
 
   // deliver は利用者以外(リードや別のエージェント)からのメッセージを id の時系列に記録し、溜め置きに積む。
+  // 読まれたかを応答から見分けられるよう、記録に ID を付ける。アプリからの文には付けない(ID があると、会話に出ない知らせになる)。
   // 動いていなければ再開する形で起動し、溜まっている分を先頭から流す。
   // 閉じている途中なら、記録も溜め置きもせずに断る。溜めたあとで起動か送信に失敗したら、QueuedError で包んで投げる(溜めた分は次に起動したときに流れるので、送った側は送り直さない)。
   deliver(id: agent.ID, ev: timeline.Event, signal?: AbortSignal): Promise<void> {
     const e = this.entry(id);
+    const sent = timeline.isReceived(ev) ? new timeline.Event({ ...ev, messageID: this.deps.newMessageID() }) : ev;
     return e.op.run(async () => {
       if (await e.isRetired()) throw new ConflictError(errRetired);
       // タスクにいないエージェントと、アーカイブしたタスクの記録を作らないよう、宛先を確かめる
       (await this.find(id, signal)).t.requireActive();
-      await this.record(id, e, ev, signal);
-      await this.deps.outbox.push(id, ev, signal);
+      await this.record(id, e, sent, signal);
+      await this.deps.outbox.push(id, sent, signal);
       try {
         await this.startAndFlush(id, e, signal);
       } catch (err) {

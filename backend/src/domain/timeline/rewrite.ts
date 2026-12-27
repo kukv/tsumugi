@@ -201,9 +201,14 @@ function droppedAt(events: readonly event.Event[], at: number): readonly event.E
 // ターンは溜まっている発言の先頭から始まるので、始まり(セッションの始まり)のときに待っている発言が 1 つだけなら、それを読んでいる。
 // 自分のターンが応答なしで終わった発言(/compact や、応答の前の中断)は、読まれたとはみなさないが、次の発言の判定は妨げない。
 // 書き直しと始め直しのあとは、記録に残らない知らせや要約を先に読むことがあるので、そのターンが終わるまでは、発言のターンとみなさない。
+//
+// 並びだけでは言い切れなくても、応答か道具の呼び出しの replyTo に ID があれば読まれている(claude が、読んだと示した)。
+// 途中で読み足した発言の ID は付かないので、ID が無いことは、読まれていない証拠にしない。
+// 並びの判定はそのまま続け、名指しされた発言だけを最後に除く。ほかの発言の判定は変えない。
 function unreadIndexes(events: readonly event.Event[]): ReadonlySet<number> {
   const kept: number[] = [];
   const readAt = new Map<number, number>(); // 読まれた発言の位置 → 読まれたと分かった記録の位置
+  const namedAt = new Map<number, number>(); // 発言の位置 → それを読んだと示した、最初の記録の位置
   // まだ読まれていない発言の位置 → この位置より後に始まった応答なら読んでいる。区切りを過ぎていなければ Infinity、次の応答が必ず読むなら -1
   let waiting = new Map<number, number>();
   const begunAt = new Map<string, number>(); // 応答の ID → 最初の記録の位置
@@ -226,6 +231,7 @@ function unreadIndexes(events: readonly event.Event[]): ReadonlySet<number> {
         return m !== undefined && isSent(m) && (readAt.get(k) ?? Infinity) > point;
       });
       for (const k of unread) readAt.delete(k);
+      for (const [k, at] of namedAt) if (at > point) namedAt.delete(k);
       waiting = new Map(unread.map((k) => [k, Infinity]));
       hidden = needsNotice(droppedAt(events, i));
       busy = hidden;
@@ -258,6 +264,10 @@ function unreadIndexes(events: readonly event.Event[]): ReadonlySet<number> {
     } else if (isAct(ev)) {
       busy = true;
       if (!isPoint(ev)) return;
+      for (const k of waiting.keys()) {
+        const id = events[k]?.messageID ?? "";
+        if (id !== "" && ev.replyTo.includes(id) && !namedAt.has(k)) namedAt.set(k, i);
+      }
       if (ev.responseID !== "" && !begunAt.has(ev.responseID)) begunAt.set(ev.responseID, i);
       // ID が無ければいつ始まったか分からないので、いちばん前とみなす
       const begun = begunAt.get(ev.responseID) ?? 0;
@@ -268,7 +278,7 @@ function unreadIndexes(events: readonly event.Event[]): ReadonlySet<number> {
       }
     }
   });
-  return new Set(waiting.keys());
+  return new Set([...waiting.keys()].filter((k) => !namedAt.has(k)));
 }
 
 // エージェントに送った発言か(送り手は問わない)。

@@ -36,7 +36,7 @@ export async function submit(e: Entry, p: Process, ev: timeline.Event, messageID
     return held;
   });
   try {
-    await p.sendUser(ev.prompt(), attachment.inlined(ev.attachments), messageID);
+    await p.sendUser(ev.prompt(), attachment.inlined(ev.attachments), messageID, ev.messageID);
   } catch (err) {
     if (held) {
       // 送れなかった分は、呼び出し側が溜めたままにするか、利用者が送り直す

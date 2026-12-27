@@ -64,6 +64,15 @@ describe("TestTimelineRoundTrip", () => {
         responseID: "msg_1",
         replyTo: ["n1"],
       }),
+      new timeline.Event({
+        kind: timeline.kindToolUse,
+        at,
+        toolUseID: "t2",
+        toolName: "Bash",
+        input: {},
+        messageID: "a2",
+        replyTo: ["u1"],
+      }),
     ];
     const s = open(dir);
     for (const ev of want) {
