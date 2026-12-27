@@ -74,7 +74,7 @@ describe("TestMigrateSolo", () => {
     expect(m.hasLead()).toBe(true);
     expect(agent.isLead(leadOf(m).role)).toBe(true);
     expect(leadOf(m).worktree).toEqual(solo.dir);
-    // 元のエージェントはエージェントとして残り、チェックアウトはその worktree だけ
+    // 元のエージェントはリードにならず、そのまま agents に残る。チェックアウトはその worktree だけ
     expect(m.agents).toEqual(solo.agents);
     expect(m.checkouts.map((c) => c.worktree)).toEqual([abs(soloWorktree)]);
     // 保存して発行する。リード付きのタスクは変えない

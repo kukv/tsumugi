@@ -64,8 +64,8 @@ export function Sidebar({ workspace, ready, switcher, onSettings, ...rest }: Pro
 type TaskRowsProps = Omit<Props, "workspace" | "ready" | "switcher" | "onSettings"> & { task: TaskView };
 
 function TaskRows({ task, selectedTaskId, selectedAgentId, onSelect, ...actions }: TaskRowsProps) {
-  const first = leadOf(task);
-  const lead = first?.role === "lead" ? first : null;
+  const counterpart = leadOf(task);
+  const lead = counterpart?.role === "lead" ? counterpart : null;
   const selected = task.id === selectedTaskId;
   // エージェントの行を並べるのは、リードのいるタスクを選んでいるときだけ。リードの行は作らない
   const members = lead && selected ? task.agents.filter((a) => a !== lead) : [];
@@ -73,7 +73,7 @@ function TaskRows({ task, selectedTaskId, selectedAgentId, onSelect, ...actions 
   return (
     <li className="flex flex-col gap-px">
       <Row
-        glyph={lead ? <LeadGlyph status={lead.status} /> : first && <StatusGlyph status={first.status} />}
+        glyph={lead ? <LeadGlyph status={lead.status} /> : counterpart && <StatusGlyph status={counterpart.status} />}
         label={task.title}
         // 名前を変えたタスクでも、作ったときのタスク名を確かめられるようにする
         tooltip={task.name}
@@ -84,12 +84,12 @@ function TaskRows({ task, selectedTaskId, selectedAgentId, onSelect, ...actions 
             {waiting > 0 ? (
               <WaitingNote>返事待ち {waiting}</WaitingNote>
             ) : (
-              first && <StatusNote status={first.status} />
+              counterpart && <StatusNote status={counterpart.status} />
             )}
           </>
         }
         selected={selected && !members.some((a) => a.id === selectedAgentId)}
-        onClick={() => onSelect(task, first)}
+        onClick={() => onSelect(task, counterpart)}
         menu={
           <TaskMenu
             task={task}
