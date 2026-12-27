@@ -199,7 +199,7 @@ describe("終わり始めたあと", () => {
     try {
       expect(await h.send({ agentId: a.id.toString(), text: "直して" })).toEqual({
         ok: false,
-        error: { code: "conflict", message: "アプリを終えています" },
+        error: { code: "conflict", message: "アプリを終了しています" },
       });
       expect(send).not.toHaveBeenCalled();
       expect(e.cli.starts()).toEqual([]);
@@ -234,11 +234,11 @@ describe("終わり始めたあと", () => {
     const h = handlers(e.s, errorMarshaler(e.deps.settings), () => true);
     expect(await h.tree(undefined)).toEqual({
       ok: false,
-      error: { code: "conflict", message: "アプリを終えています" },
+      error: { code: "conflict", message: "アプリを終了しています" },
     });
     expect(await h.pickFolder(undefined)).toEqual({
       ok: false,
-      error: { code: "conflict", message: "アプリを終えています" },
+      error: { code: "conflict", message: "アプリを終了しています" },
     });
   });
 });

@@ -304,7 +304,7 @@ describe("TestBuildMarksFailedWsMsg", () => {
       timeline.itemMessage,
       timeline.itemMessage,
     ]);
-    const want = ["", "いまの状態ではできません: エージェントへは送れません", "理由は分かりません", ""];
+    const want = ["", "いまの状態ではできません: エージェントへは送れません", "理由は不明です", ""];
     expect(items.map((i) => i.failure)).toEqual(want);
     expect(items.map((i) => i.failed())).toEqual(want.map((w) => w !== ""));
   });
@@ -336,11 +336,11 @@ describe("TestBuildKeepsUnreadableWsMsgAsWork", () => {
 describe("TestToolLabel", () => {
   const tests: [string, string][] = [
     // 道具の名前は in-process の MCP サーバー tsumugi のもの(定数でなく字面で確かめる)
-    ["mcp__tsumugi__ws_spawn", "エージェントを作る"],
-    ["mcp__tsumugi__ws_add", "リポを足す"],
+    ["mcp__tsumugi__ws_spawn", "エージェントを作成"],
+    ["mcp__tsumugi__ws_add", "リポジトリを追加"],
     ["mcp__tsumugi__ws_ls", "エージェントの一覧"],
-    ["mcp__tsumugi__ws_branch", "ブランチを切る"],
-    ["mcp__tsumugi__ws_msg", "メッセージを送る"],
+    ["mcp__tsumugi__ws_branch", "ブランチを作成"],
+    ["mcp__tsumugi__ws_msg", "メッセージを送信"],
     ["Bash", "Bash"],
     ["mcp__plugin_other_x__ws_spawn", "mcp__plugin_other_x__ws_spawn"],
     // 前の版のプラグインの MCP サーバーの名前は、もう ws の道具ではない
@@ -380,10 +380,10 @@ describe("TestBuildLeadFoldsRelay", () => {
     expect(itemKinds(items)).toEqual([timeline.itemWork]);
     const tools = at(items, 0).tools;
     expect(tools.map((t) => ({ peer: t.peer, text: t.text, label: t.label(), done: t.done }))).toEqual([
-      { peer: "aurora", text: "目的: 調べる\n報告: ws_msg で", label: "エージェントを作る", done: true },
-      { peer: "aurora", text: "追加です\n読むだけ", label: "メッセージを送る", done: true },
-      { peer: "aurora", text: "【報告】\n終わりました", label: "メッセージが届く", done: true },
-      { peer: "warden-tf", text: "【報告】二つ目", label: "メッセージが届く", done: true },
+      { peer: "aurora", text: "目的: 調べる\n報告: ws_msg で", label: "エージェントを作成", done: true },
+      { peer: "aurora", text: "追加です\n読むだけ", label: "メッセージを送信", done: true },
+      { peer: "aurora", text: "【報告】\n終わりました", label: "メッセージを受信", done: true },
+      { peer: "warden-tf", text: "【報告】二つ目", label: "メッセージを受信", done: true },
     ]);
     const ids = tools.map((t) => t.id);
     expect(ids).not.toContain("");

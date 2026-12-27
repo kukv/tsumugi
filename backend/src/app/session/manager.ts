@@ -20,10 +20,10 @@ import type { AgentStore, CommandStore, ContextStore, Outbox, TimelineRepository
 const stopTimeoutMs = 5000;
 
 // errRetired は閉じている途中のタスクのエージェントに、送ろうとしたことを表す。
-const errRetired = "閉じているタスクです";
+const errRetired = "終了したタスクです";
 
 // errClosing は stopAll のあと(アプリを終える途中)に、起動しようとしたことを表す。
-const errClosing = "アプリを終えています";
+const errClosing = "アプリを終了しています";
 
 // SpecFunc はエージェントを起動するときの指定を組む。resume は Manager が入れる。
 // 投げたら起動せず、prepare の失敗と同じく stopped に戻して投げ直す。

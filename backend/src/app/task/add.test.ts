@@ -177,7 +177,7 @@ describe("TestAddSolo", () => {
 
     const err = await caught(e.svc.add(tk.id, "nimbus", branch.zeroName));
     expect(err).toBeInstanceOf(ConflictError);
-    expect(messageOf(err)).toBe("いまの状態ではできません: ソロのタスクにはリポを足せません");
+    expect(messageOf(err)).toBe("いまの状態ではできません: ソロのタスクにはリポジトリを追加できません");
     expect(e.repos.calls).toBe(0);
     await requireUntouched(e, tk);
   });
@@ -217,7 +217,7 @@ describe("TestAddNeedBase", () => {
     const err = await caught(e.svc.add(tk.id, "nimbus", branch.zeroName));
     expect(err).toBeInstanceOf(ConflictError);
     expect(messageOf(err)).toBe(
-      `いまの状態ではできません: ${path(nimbus)} のリモートにブランチがありません。空のリポジトリなら、最初のコミットを push してから足してください`,
+      `いまの状態ではできません: ${path(nimbus)} のリモートにブランチがありません。空のリポジトリなら、最初のコミットを push してから追加してください`,
     );
     expect(e.git.called("AddDetachedWorktree")).toEqual([]);
   });

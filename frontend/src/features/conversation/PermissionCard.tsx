@@ -10,7 +10,7 @@ import { inputPretty, inputText } from "./summary";
 const resolved: Record<string, string> = {
   allow: "許可しました",
   deny: "拒否しました",
-  expired: "プロセスが止まったため無効になりました",
+  expired: "プロセスが停止したため無効になりました",
 };
 
 // サンドボックスが許可リストに無い先へつなぐ前の確認の道具の名前。入力は { host }
@@ -38,7 +38,7 @@ export function PermissionCard({ agentId, item }: { agentId: string; item: ItemV
         <p className="m-0 text-xs text-waiting">
           {pending
             ? network
-              ? "つなぐ許可を求めています"
+              ? "接続の許可を求めています"
               : "実行の許可を求めています"
             : (resolved[item.permission] ?? item.permission)}
         </p>

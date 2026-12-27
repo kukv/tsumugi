@@ -8,7 +8,7 @@ import { WaitingMenu } from "./WaitingMenu";
 const meta: Meta<typeof WaitingMenu> = {
   title: "features/WaitingMenu",
   component: WaitingMenu,
-  args: { trigger: <BarButton icon={Inbox} label="返事待ち" />, onPick: () => {} },
+  args: { trigger: <BarButton icon={Inbox} label="対応待ち" />, onPick: () => {} },
   decorators: [
     (Story) => (
       <div className="flex p-6">
@@ -17,7 +17,7 @@ const meta: Meta<typeof WaitingMenu> = {
     ),
   ],
   play: async ({ canvasElement }) => {
-    await userEvent.click(within(canvasElement).getByRole("button", { name: "返事待ち" }));
+    await userEvent.click(within(canvasElement).getByRole("button", { name: "対応待ち" }));
   },
 };
 export default meta;

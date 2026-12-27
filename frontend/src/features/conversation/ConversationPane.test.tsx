@@ -30,7 +30,7 @@ test("Enter で送信し、入力欄が空になる。Shift+Enter は改行", as
   renderWithApi(<Pane agent={sampleAgent} />, {
     api: fakeApi({ send }),
   });
-  const box = screen.getByRole("textbox", { name: "あなたとして warden-tf に送る" }) as HTMLTextAreaElement;
+  const box = screen.getByRole("textbox", { name: "あなたとして warden-tf に送信" }) as HTMLTextAreaElement;
 
   // Shift+Enter では送らず、改行になる
   await user.type(box, "末尾スラッシュは{Shift>}{Enter}{/Shift}なしで");
@@ -63,7 +63,7 @@ test("許可を押すと respondPermission(agentId, requestId, true)", async () 
   });
 
   // 返事待ちの許可確認(git push)にだけボタンが出る。止まって無効になったもの(terraform plan)には出ない
-  expect(await screen.findByText("プロセスが止まったため無効になりました")).toBeTruthy();
+  expect(await screen.findByText("プロセスが停止したため無効になりました")).toBeTruthy();
   expect(screen.getByText("Bash git push origin fix-warden-login")).toBeTruthy();
   const allow = screen.getAllByRole("button", { name: "許可" });
   expect(allow).toHaveLength(1);
@@ -82,14 +82,14 @@ test("質問の項目は許可確認ではなく、答える欄で出す", async
 
   await user.click(await screen.findByRole("radio", { name: "push だけ" }));
   expect(screen.queryByRole("button", { name: "許可" })).toBeNull();
-  await user.click(screen.getByRole("button", { name: "回答する" }));
+  await user.click(screen.getByRole("button", { name: "回答" }));
 
   expect(answerQuestion).toHaveBeenCalledWith(sampleAgent.id, "req_02", [
     { question: "push したあと PR を作りますか？", labels: ["push だけ"], other: "" },
   ]);
 });
 
-const composerName = "あなたとして warden-tf に送る";
+const composerName = "あなたとして warden-tf に送信";
 const composer = () => screen.getByRole("textbox", { name: composerName }) as HTMLTextAreaElement;
 // フォーカスを移すのは少し後なので、移すならここまでに移る
 const settle = () => act(() => new Promise((r) => setTimeout(r, 150)));
@@ -209,11 +209,11 @@ test("ws_msg で送れなかった文は、吹き出しの下に送れなかっ�
   const [failed] = await screen.findAllByRole("article", { name: "aurora → warden-tf" });
   expect(failed.textContent).toContain("そちらも /auth/callback に合わせてください");
   expect(
-    within(failed).getByText("送れませんでした: 入力が正しくありません: エージェントが送れる宛先は lead だけです"),
+    within(failed).getByText("送信できませんでした: 入力が正しくありません: エージェントが送れる宛先は lead だけです"),
   ).toBeTruthy();
   // 送れた報告には出さない
   const [sent] = screen.getAllByRole("article", { name: "aurora → リード" });
-  expect(within(sent).queryByText(/送れませんでした/)).toBeNull();
+  expect(within(sent).queryByText(/送信できませんでした/)).toBeNull();
 });
 
 test("リードの会話は、あなたとリードの発言だけが吹き出しで、エージェントとのやり取りは作業の行", async () => {
@@ -227,7 +227,7 @@ test("リードの会話は、あなたとリードの発言だけが吹き出�
     "リード",
     "リード",
   ]);
-  expect(screen.getByRole("textbox", { name: "あなたとして リード に送る" })).toBeTruthy();
+  expect(screen.getByRole("textbox", { name: "あなたとして リード に送信" })).toBeTruthy();
 
   // 作業を開き、届いた報告の行を開くと全文が読める
   await user.click(screen.getByRole("button", { name: /作業 4 件/ }));
@@ -267,7 +267,7 @@ test("アプリからの知らせは吹き出しでなく案内にする", async
 
   const notice = await screen.findByText(/リードが付きました/);
   // エージェントに宛てた文だと分かる見出しが付き、本文の `ws_msg` はコードとして描かれる(バッククォートは見えない)
-  expect(screen.getByText("アプリからエージェントへの知らせ")).toBeTruthy();
+  expect(screen.getByText("アプリからエージェントへの通知")).toBeTruthy();
   expect(screen.getByText("ws_msg").tagName).toBe("CODE");
   expect(notice.textContent).not.toContain("`");
   // 知らせは吹き出し(article)でなく、名前(あなた、@tsumugi)も付かない。吹き出しは 1 つ目のあなたの指示だけ
@@ -282,7 +282,7 @@ test("会話を始め直した知らせは、エージェント宛ての見出�
 
   const notice = await screen.findByText(/新しい会話で続けます/);
   expect(notice.closest("article")).toBeNull();
-  expect(screen.queryByText("アプリからエージェントへの知らせ")).toBeNull();
+  expect(screen.queryByText("アプリからエージェントへの通知")).toBeNull();
   expect(screen.queryByText(/@tsumugi/)).toBeNull();
 });
 

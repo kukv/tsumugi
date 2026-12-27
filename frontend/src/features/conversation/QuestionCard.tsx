@@ -14,8 +14,8 @@ type Draft = { labels: string[]; other: string };
 // 返事を済ませた質問の文言。pending は答える欄を出す
 const resolved: Record<string, string> = {
   allow: "回答しました",
-  deny: "答えませんでした",
-  expired: "プロセスが止まったため無効になりました",
+  deny: "スキップしました",
+  expired: "プロセスが停止したため無効になりました",
 };
 
 // 答えになっているか(ボタンを押せるようにするための即時チェック。判定の正本はバックエンド)
@@ -28,7 +28,7 @@ export function QuestionCard({ agentId, item }: { agentId: string; item: ItemVie
     <Card tone="warning">
       <div className="flex flex-col gap-3">
         <p className="m-0 text-xs text-waiting">
-          {pending ? "質問に答えてください" : (resolved[item.permission] ?? item.permission)}
+          {pending ? "質問に回答してください" : (resolved[item.permission] ?? item.permission)}
         </p>
         {pending ? <QuestionForm agentId={agentId} item={item} /> : <Answers item={item} />}
       </div>
@@ -73,10 +73,10 @@ function QuestionForm({ agentId, item }: { agentId: string; item: ItemView }) {
           disabled={locked || !drafts.every(answered)}
           onClick={() => answer.mutate()}
         >
-          回答する
+          回答
         </Button>
         <Button variant="secondary" loading={decline.isPending} disabled={locked} onClick={() => decline.mutate()}>
-          答えない
+          スキップ
         </Button>
       </div>
       {error && (

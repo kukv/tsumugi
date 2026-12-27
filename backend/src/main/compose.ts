@@ -294,9 +294,7 @@ function installPlugin(warnings: string[], pluginDir: fspath.Abs, manifest: fspa
   try {
     plugin.install(pluginDir, manifest);
   } catch (e) {
-    warnings.push(
-      `同梱プラグインを設置できませんでした。エージェントの縛りが効かない可能性があります: ${errorText(e)}`,
-    );
+    warnings.push(`同梱プラグインをインストールできませんでした。ガードが効かない可能性があります: ${errorText(e)}`);
   }
 }
 
@@ -306,9 +304,7 @@ async function checkClaude(sys: System, warnings: string[]): Promise<void> {
     const { warning } = await sys.checkVersion(withTimeout(undefined, versionTimeoutMs));
     if (warning !== "") warnings.push(warning);
   } catch (e) {
-    warnings.push(
-      `Claude Code（claude）を実行できませんでした。インストールされていて PATH が通っているかを確かめてください: ${errorText(e)}`,
-    );
+    warnings.push(`Claude Code（claude）を実行できません。インストールと PATH を確認してください: ${errorText(e)}`);
   }
   for (const w of warnings) console.warn(w);
 }

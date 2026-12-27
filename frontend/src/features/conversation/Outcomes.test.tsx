@@ -64,7 +64,7 @@ function row(name: string): HTMLElement {
   return screen.getByText(name).closest("li") as HTMLElement;
 }
 
-const createButton = (name: string) => screen.queryByRole("button", { name: `${name} の PR を作る` });
+const createButton = (name: string) => screen.queryByRole("button", { name: `${name} の PR を作成` });
 
 const ghMessage = "GitHub を読めません。ターミナルで gh auth login を実行してください";
 
@@ -281,7 +281,7 @@ test("『PR を作る』は 1 回だけ呼び、終わったら PR に替わる"
     created ? new Promise<PullRequestView>((resolve) => (answer = resolve)) : Promise.resolve(sampleNoPullRequest);
   renderWithApi(<Outcomes agents={[sampleAgent]} />, { api: fakeApi({ requestPullRequest, pullRequest }) });
 
-  const button = await screen.findByRole("button", { name: "warden-tf の PR を作る" });
+  const button = await screen.findByRole("button", { name: "warden-tf の PR を作成" });
   await user.click(button);
   await waitFor(() => expect(button).toHaveProperty("disabled", true));
   await user.click(button);
@@ -317,7 +317,7 @@ test("失敗したら理由を行に出して取り直し、次に押したら�
     </>,
     { api: fakeApi({ requestPullRequest, changes, pullRequest }) },
   );
-  const button = await screen.findByRole("button", { name: "warden-tf の PR を作る" });
+  const button = await screen.findByRole("button", { name: "warden-tf の PR を作成" });
   changes.mockClear();
   pullRequest.mockClear();
 
@@ -348,7 +348,7 @@ test("失敗の理由は、PR が見つかったら消す", async () => {
   const { queryClient } = renderWithApi(<Outcomes agents={[sampleAgent]} />, {
     api: fakeApi({ requestPullRequest, pullRequest }),
   });
-  await user.click(await screen.findByRole("button", { name: "warden-tf の PR を作る" }));
+  await user.click(await screen.findByRole("button", { name: "warden-tf の PR を作成" }));
   expect(await screen.findByText("PR #7 がもうあります")).toBeTruthy();
 
   found = true;
@@ -366,12 +366,12 @@ test("欄を離れているあいだに失敗しても、戻れば理由が出�
     new Promise<void>((_, reject) => (fail = () => reject(new ApiError("conflict", requestMessage))));
   renderWithApi(<Panel />, { api: fakeApi({ requestPullRequest }) });
   const toggle = screen.getByRole("button", { name: "欄の開閉" });
-  await user.click(await screen.findByRole("button", { name: "warden-tf の PR を作る" }));
+  await user.click(await screen.findByRole("button", { name: "warden-tf の PR を作成" }));
 
   // 戻っても、終わるまでは押せない
   await user.click(toggle);
   await user.click(toggle);
-  expect(await screen.findByRole("button", { name: "warden-tf の PR を作る" })).toHaveProperty("disabled", true);
+  expect(await screen.findByRole("button", { name: "warden-tf の PR を作成" })).toHaveProperty("disabled", true);
 
   await user.click(toggle);
   await act(async () => fail());
@@ -392,7 +392,7 @@ async function requestPullRequestOnce(api: Parameters<typeof fakeApi>[0] = {}) {
     </>,
     { api: fakeApi({ requestPullRequest, pullRequest: async () => sampleNoPullRequest, ...api }), events },
   );
-  await user.click(await screen.findByRole("button", { name: "warden-tf の PR を作る" }));
+  await user.click(await screen.findByRole("button", { name: "warden-tf の PR を作成" }));
   await waitFor(() => expect(requestedButton("warden-tf")).toBeTruthy());
   return { ...rendered, user, requestPullRequest, status };
 }
@@ -461,7 +461,7 @@ test("欄を離れて戻っても「依頼済み」で、離れているあい�
   const { events, status } = fakeEvents();
   renderWithApi(<Panel />, { api: fakeApi({ pullRequest: async () => sampleNoPullRequest }), events });
   const toggle = screen.getByRole("button", { name: "欄の開閉" });
-  await user.click(await screen.findByRole("button", { name: "warden-tf の PR を作る" }));
+  await user.click(await screen.findByRole("button", { name: "warden-tf の PR を作成" }));
   await waitFor(() => expect(requestedButton("warden-tf")).toBeTruthy());
 
   await user.click(toggle);
@@ -485,7 +485,7 @@ test("依頼済みを外しても、その前の失敗の理由は戻らない",
     api: fakeApi({ requestPullRequest, pullRequest: async () => sampleNoPullRequest }),
     events,
   });
-  await user.click(await screen.findByRole("button", { name: "warden-tf の PR を作る" }));
+  await user.click(await screen.findByRole("button", { name: "warden-tf の PR を作成" }));
   await findRequestMessage();
   await waitFor(() => expect(createButton("warden-tf")).toHaveProperty("disabled", false));
   await user.click(createButton("warden-tf") as HTMLElement);
@@ -512,7 +512,7 @@ test.each<[string, Partial<PullRequestView>, string]>([
 
 test.each([
   ["merged", "マージ済み"],
-  ["closed", "閉じた"],
+  ["closed", "クローズ"],
 ])("%s では CI を出さない", async (state, label) => {
   renderWithApi(<Outcomes agents={[sampleTeamAgent]} />, {
     api: fakeApi({ pullRequest: async () => ({ ...samplePullRequest, state, ci: "failure" }) }),

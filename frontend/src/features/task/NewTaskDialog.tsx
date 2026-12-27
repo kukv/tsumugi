@@ -95,7 +95,7 @@ function NewTaskContent({ onOpenChange, onCreated, workspace: initialWorkspace }
             disabled={!canCreate(selected)}
             loading={create.isPending}
           >
-            作る
+            作成
           </Button>
         </>
       }
@@ -114,7 +114,7 @@ function NewTaskContent({ onOpenChange, onCreated, workspace: initialWorkspace }
           autoComplete="off"
           spellCheck={false}
           placeholder="ログインの callback URL を揃える"
-          hint="ブランチ名は、コードを変えるときに AI が付けます"
+          hint="ブランチ名は、コードを変更するときに AI が付けます"
           value={name}
           onChange={(e) => setName(e.target.value)}
         />
@@ -129,14 +129,14 @@ function NewTaskContent({ onOpenChange, onCreated, workspace: initialWorkspace }
           />
           <p className="m-0 text-xs text-ink-sub">
             {selected.length === 0
-              ? "選ばずに作ると、リードが要るリポジトリを足しながら進めます"
+              ? "選択せずに作成すると、リードが必要なリポジトリを追加しながら進めます"
               : "リードが、リポジトリごとのエージェントに作業を分けます"}
           </p>
         </div>
         {fetchFailed && (
           <FetchFailedBanner
             error={fetchFailed}
-            retryLabel="外して作る"
+            retryLabel="外して作成"
             canRetry={fetched.length > 0 && canCreate(fetched)}
             onRetry={fetched.length > 0 ? createWithoutFailed : undefined}
           />

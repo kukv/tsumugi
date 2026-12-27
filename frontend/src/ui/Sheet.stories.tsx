@@ -13,7 +13,7 @@ function Demo() {
       <Button variant="secondary" onClick={() => setOpen(true)}>
         開く
       </Button>
-      <Sheet open={open} onOpenChange={setOpen} title="ワークスペースを閉じる">
+      <Sheet open={open} onOpenChange={setOpen} title="ワークスペースを削除">
         <p className="m-0">閉じても、タスクと会話の履歴は残ります。</p>
       </Sheet>
     </div>

@@ -89,10 +89,10 @@ describe("warnings は確かめが終わるのを待つ", () => {
     });
     await settle();
     expect(got).toBeUndefined();
-    list.push("Claude Code（claude）を実行できませんでした");
+    list.push("Claude Code（claude）を実行できません");
     done();
     await p;
-    expect(got).toEqual(["Claude Code（claude）を実行できませんでした"]);
+    expect(got).toEqual(["Claude Code（claude）を実行できません"]);
   });
 });
 

@@ -118,7 +118,7 @@ describe("TestFindCheckout", () => {
   }
   test(quote("nope"), () => {
     expect(() => tk.findCheckout("nope")).toThrow(NotFoundError);
-    expect(() => tk.findCheckout("nope")).toThrow("見つかりません: このタスクのリポではありません: nope");
+    expect(() => tk.findCheckout("nope")).toThrow("見つかりません: このタスクのリポジトリではありません: nope");
   });
 });
 
@@ -184,7 +184,7 @@ describe("TestAddCheckouts", () => {
     const tk = soloTask("github.com/kukv/aurora");
     const add = () => tk.addCheckouts(mustPlanAdded(tk, "github.com/kukv/stratus"));
     expect(add).toThrow(ConflictError);
-    expect(add).toThrow("いまの状態ではできません: ソロのタスクにはリポを足せません");
+    expect(add).toThrow("いまの状態ではできません: ソロのタスクにはリポジトリを追加できません");
   });
 });
 
@@ -228,7 +228,10 @@ describe("TestGiveCheckoutBranch", () => {
         msg: "いまの状態ではできません: aurora はエージェントが使っているので、ブランチを持たせられません",
       },
     ],
-    ["無い名前", { tk, name: "nope", err: NotFoundError, msg: "見つかりません: このタスクのリポではありません: nope" }],
+    [
+      "無い名前",
+      { tk, name: "nope", err: NotFoundError, msg: "見つかりません: このタスクのリポジトリではありません: nope" },
+    ],
     [
       "2 回目",
       {

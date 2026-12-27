@@ -171,7 +171,7 @@ describe("TestLeadBashCommon", () => {
   }
 
   test("PowerShell は拒否", () => {
-    const reason = "tsumugi: PowerShell の道具は使えません。Bash を使ってください。";
+    const reason = "tsumugi: PowerShell のツールは使えません。Bash を使ってください。";
     for (const s of [scope(false), winScope(false)]) {
       const d = guard.decideLead(
         request({ tool: "PowerShell", command: "Get-ChildItem", cwd: s.taskDir }),

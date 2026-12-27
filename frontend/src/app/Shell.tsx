@@ -261,11 +261,11 @@ export function Shell() {
         {!workspace ? (
           <EmptyState
             icon={icon}
-            title="ワークスペースを作りましょう"
+            title="ワークスペースを作成しましょう"
             description="ワークスペースの中に、リポジトリをまたぐタスクを並べます。"
             action={
               <Button variant="primary" onClick={(e) => openDialogFrom(e, "workspace")}>
-                ワークスペースを作る
+                ワークスペースを作成
               </Button>
             }
           />
@@ -275,7 +275,7 @@ export function Shell() {
           <EmptyState
             icon={icon}
             title={`${workspace.name} で何を進めますか?`}
-            description="タスクを作ると、リポジトリごとにエージェントが動きます。左上の鉛筆のボタンから作れます。"
+            description="タスクを作成すると、リポジトリごとにエージェントが動きます。左上の鉛筆のボタンから作成できます。"
           />
         )}
       </Center>
@@ -312,7 +312,7 @@ export function Shell() {
         >
           <WaitingMenu
             workspaces={workspaces}
-            trigger={<BarButton icon={Inbox} label="返事待ち" badge={waitingMembers(workspaces).length} />}
+            trigger={<BarButton icon={Inbox} label="対応待ち" badge={waitingMembers(workspaces).length} />}
             onPick={(t, a) => {
               openAgent(t, a);
               // いま開いている会話は開き直さないので、入力欄が自分でフォーカスを取らない
@@ -370,7 +370,7 @@ export function Shell() {
           <div className="absolute top-3.5 right-3.5 z-10 flex">
             <BarButton
               icon={PanelRight}
-              label="右の欄"
+              label="右のパネル"
               pressed={panelShown}
               onClick={() => setPanelChoice(!panelShown)}
             />

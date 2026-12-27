@@ -119,12 +119,12 @@ export function Composer({ agent, text, onTextChange, onSent, inputRef }: Props)
         <textarea
           ref={inputRef}
           rows={1}
-          aria-label={`あなたとして ${agentLabel(agent)} に送る`}
+          aria-label={`あなたとして ${agentLabel(agent)} に送信`}
           aria-invalid={send.isError ? true : undefined}
           aria-describedby={noteId}
           aria-controls={showing ? listId : undefined}
           aria-activedescendant={showing ? suggestionId(listId, selected) : undefined}
-          placeholder={`${agentLabel(agent)} に指示を書く`}
+          placeholder={`${agentLabel(agent)} への指示を入力`}
           value={text}
           className="min-w-0 resize-none bg-transparent px-2.5 py-1.5 text-sm leading-relaxed text-ink outline-none [grid-area:1/1] placeholder:text-ink-sub"
           onChange={(e) => change(e.target.value)}
@@ -167,8 +167,8 @@ export function Composer({ agent, text, onTextChange, onSent, inputRef }: Props)
         {active && (
           <button
             type="button"
-            aria-label="止める"
-            title="止める"
+            aria-label="停止"
+            title="停止"
             aria-busy={stop.isPending ? true : undefined}
             disabled={stop.isPending}
             onClick={() => stop.mutate()}

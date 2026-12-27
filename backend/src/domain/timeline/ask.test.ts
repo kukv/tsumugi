@@ -6,6 +6,12 @@ const twoQuestions = `{"questions":[{"question":"色は？","header":"色","mult
 describe("TestAskText", () => {
   const tests: { name: string; tool: string; input: string; want: string }[] = [
     { name: "許可確認", tool: "Bash", input: `{"command":"git push"}`, want: "Bash の実行の許可を求めています" },
+    {
+      name: "ネットワークの許可確認は、ネットワーク接続の許可の文にする",
+      tool: "SandboxNetworkAccess",
+      input: `{"host":"example.com"}`,
+      want: "ネットワーク接続の許可を求めています",
+    },
     { name: "質問は 1 つ目の文を出す", tool: "AskUserQuestion", input: twoQuestions, want: "質問があります: 色は？" },
     {
       name: "読めない質問",

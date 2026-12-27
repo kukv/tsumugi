@@ -168,7 +168,7 @@ describe("compose", () => {
       ok: true,
       value: [
         "ログをファイルに残せません: ログのディレクトリを作れません: 権限がありません",
-        'Claude Code（claude）を実行できませんでした。インストールされていて PATH が通っているかを確かめてください: claude --version: exec: "claude": executable file not found in $PATH',
+        'Claude Code（claude）を実行できません。インストールと PATH を確認してください: claude --version: exec: "claude": executable file not found in $PATH',
       ],
     });
   });
@@ -208,7 +208,7 @@ describe("compose", () => {
     expect(await got).toEqual({
       ok: true,
       value: [
-        "Claude Code（claude）を実行できませんでした。インストールされていて PATH が通っているかを確かめてください: claude --version: exit status 1",
+        "Claude Code（claude）を実行できません。インストールと PATH を確認してください: claude --version: exit status 1",
       ],
     });
   });
@@ -248,7 +248,7 @@ describe("compose", () => {
       expect(stopAll).toHaveBeenCalledTimes(1);
       expect(await c.handlers.send({ agentId: "0193f3a0-0000-7000-8000-000000000002", text: "直して" })).toEqual({
         ok: false,
-        error: { code: "conflict", message: "アプリを終えています" },
+        error: { code: "conflict", message: "アプリを終了しています" },
       });
       expect(cli.starts()).toEqual([]);
     } finally {

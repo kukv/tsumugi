@@ -65,7 +65,7 @@ describe("TestRunWritesDenyJSON", () => {
   test("PowerShell の道具は拒否", async () => {
     const wt = tempDir();
     expect(await call(scope(wt), pre("PowerShell", { command: "Get-ChildItem" }, wt))).toEqual(
-      deny("tsumugi: PowerShell の道具は使えません。Bash を使ってください。"),
+      deny("tsumugi: PowerShell のツールは使えません。Bash を使ってください。"),
     );
   });
 
@@ -82,7 +82,7 @@ describe("TestRunWritesDenyJSON", () => {
   test("壊れた入力は拒否する", async () => {
     // 読めない入力は拒否に倒す(Review Focus 2)
     const wt = tempDir();
-    expect(await call(scope(wt), pre("Bash", "{not json", wt))).toEqual(deny("tsumugi: 道具の入力が読めません。"));
+    expect(await call(scope(wt), pre("Bash", "{not json", wt))).toEqual(deny("tsumugi: ツールの入力が読めません。"));
   });
 
   test("WS_WORKTREE が空なら拒否", async () => {
@@ -361,7 +361,7 @@ describe("PreSkillShellCommand", () => {
   test("PowerShell は道具と同じく拒否", async () => {
     const wt = tempDir();
     expect(await callSkill(scope(wt), skill("PowerShell", { command: "Get-ChildItem" }, wt))).toEqual(
-      denySkill("tsumugi: PowerShell の道具は使えません。Bash を使ってください。"),
+      denySkill("tsumugi: PowerShell のツールは使えません。Bash を使ってください。"),
     );
   });
 
@@ -381,7 +381,9 @@ describe("PreSkillShellCommand", () => {
       pre("Bash", { command: "git status" }, wt),
     ];
     for (const b of bad) {
-      expect(await hook(b as HookInput, undefined, { signal })).toEqual(denySkill("tsumugi: 道具の入力が読めません。"));
+      expect(await hook(b as HookInput, undefined, { signal })).toEqual(
+        denySkill("tsumugi: ツールの入力が読めません。"),
+      );
     }
   });
 
@@ -391,7 +393,7 @@ describe("PreSkillShellCommand", () => {
     for (const name of ["Agent", "Zsh", "bash", "Edit", "Monitor", ""]) {
       for (const cmd of ["git switch main", "git status"]) {
         expect(await callSkill(scope(wt), skill(name, { command: cmd }, wt))).toEqual(
-          denySkill("tsumugi: 道具の入力が読めません。"),
+          denySkill("tsumugi: ツールの入力が読めません。"),
         );
       }
     }

@@ -46,7 +46,7 @@ export function planAdded(t: Task, picks: readonly Pick[]): readonly Checkout[] 
 // cs は planAdded の結果を渡す前提で、名前は検査しない。
 export function addCheckouts(t: Task, cs: readonly Checkout[]): Task {
   if (t.isSolo()) {
-    throw new ConflictError("ソロのタスクにはリポを足せません");
+    throw new ConflictError("ソロのタスクにはリポジトリを追加できません");
   }
   return t.with({ checkouts: [...t.checkouts, ...cs] });
 }
@@ -119,7 +119,7 @@ export function findCheckout(t: Task, ref: string): Checkout {
     }
   }
   if (found === undefined) {
-    throw new NotFoundError(`このタスクのリポではありません: ${ref}`);
+    throw new NotFoundError(`このタスクのリポジトリではありません: ${ref}`);
   }
   return found;
 }

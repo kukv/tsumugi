@@ -92,7 +92,7 @@ test("下に見出し「成果」があり、エージェントの枚(状態、�
       .getAllByRole("heading")
       .map((h) => h.textContent),
   ).toEqual(["コンテキスト", "成果"]);
-  expect(screen.queryByText("返事待ち")).toBeNull();
+  expect(screen.queryByText("対応待ち")).toBeNull();
   expect(screen.queryByRole("button", { name: /を許可$/ })).toBeNull();
   expect(screen.queryByRole("button", { name: /を拒否$/ })).toBeNull();
 });

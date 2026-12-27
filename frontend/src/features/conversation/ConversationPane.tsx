@@ -86,7 +86,7 @@ const Timeline = memo(function Timeline({ agent, ...focus }: { agent: AgentView 
       <Centered>
         <div className="flex flex-col items-center gap-1.5 text-center">
           <p className="m-0 text-lg font-semibold text-ink">{agentLabel(agent)} に何を頼みますか?</p>
-          <p className="m-0 text-ui">下の入力欄から指示を送ると始まります。</p>
+          <p className="m-0 text-ui">下の入力欄から指示を送信すると始まります。</p>
         </div>
       </Centered>
     );
@@ -210,7 +210,7 @@ function TimelineItem({ agent, item, focusRef }: { agent: AgentView; item: ItemV
           <Inset>
             <Banner tone="info">
               {/* 本文はエージェントに宛てた文(ws_msg など)なので、利用者が誰宛てか分かるよう先に書く */}
-              <p className="mb-1 font-semibold">アプリからエージェントへの知らせ</p>
+              <p className="mb-1 font-semibold">アプリからエージェントへの通知</p>
               <Markdown source={item.text} />
             </Banner>
           </Inset>

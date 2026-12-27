@@ -26,14 +26,14 @@ describe("TestAnsweredInputRejects", () => {
       tool: "AskUserQuestion",
       input: twoQuestions,
       answers: { "色は？": "赤" },
-      message: "入力が正しくありません: 「果物は？」に答えてください",
+      message: "入力が正しくありません: 「果物は？」に回答してください",
     },
     {
       name: "答えが空白だけ",
       tool: "AskUserQuestion",
       input: twoQuestions,
       answers: { "色は？": "赤", "果物は？": "  " },
-      message: "入力が正しくありません: 「果物は？」に答えてください",
+      message: "入力が正しくありません: 「果物は？」に回答してください",
     },
     {
       name: "知らない質問への答え",
@@ -47,14 +47,14 @@ describe("TestAnsweredInputRejects", () => {
       tool: "Bash",
       input: twoQuestions,
       answers: { "色は？": "赤", "果物は？": "りんご" },
-      message: "入力が正しくありません: 質問ではない確認には答えられません",
+      message: "入力が正しくありません: 質問ではない確認には回答できません",
     },
     {
       name: "質問として読めない入力",
       tool: "AskUserQuestion",
       input: `{"questions":[]}`,
       answers: {},
-      message: "入力が正しくありません: 質問ではない確認には答えられません",
+      message: "入力が正しくありません: 質問ではない確認には回答できません",
     },
   ];
   for (const tt of tests) {

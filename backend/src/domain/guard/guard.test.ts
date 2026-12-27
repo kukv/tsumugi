@@ -367,7 +367,7 @@ describe("TestDecideBashWindowsGitExe", () => {
 
 describe("TestDecidePowerShell", () => {
   test("DecidePowerShell", () => {
-    const reason = "tsumugi: PowerShell の道具は使えません。Bash を使ってください。";
+    const reason = "tsumugi: PowerShell のツールは使えません。Bash を使ってください。";
     for (const wt of ["/w", "C:\\w"]) {
       const d = guard.decide(
         request({ tool: "PowerShell", command: "Get-ChildItem", cwd: wt }),

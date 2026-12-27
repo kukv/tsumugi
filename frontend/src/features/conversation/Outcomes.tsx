@@ -8,7 +8,7 @@ import { agentLabel } from "../workspace/agentStatus";
 import { requestPullRequestKey, useChanges, usePullRequest, useSettledError } from "./useOutcome";
 
 // PR の状態の文言。開いている PR はレビューの状態で言い分ける
-const stateLabels: Record<string, string> = { draft: "下書き", merged: "マージ済み", closed: "閉じた" };
+const stateLabels: Record<string, string> = { draft: "下書き", merged: "マージ済み", closed: "クローズ" };
 const reviewLabels: Record<string, string> = {
   none: "オープン",
   required: "レビュー待ち",
@@ -114,12 +114,12 @@ function OutcomeRow({ agent }: { agent: AgentView }) {
           <Button
             variant="secondary"
             size="sm"
-            aria-label={requested ? `${name} の PR は依頼済み` : `${name} の PR を作る`}
+            aria-label={requested ? `${name} の PR は依頼済み` : `${name} の PR を作成`}
             loading={lastRequest?.status === "pending"}
             disabled={requested}
             onClick={() => request.mutate()}
           >
-            {requested ? "依頼済み" : "PR を作る"}
+            {requested ? "依頼済み" : "PR を作成"}
           </Button>
         </div>
       )}

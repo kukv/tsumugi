@@ -504,7 +504,9 @@ describe("TestCloseRetryAfterPartialFailure", () => {
     // 引退させたまま途中で止まったので、もう一度閉じるよう利用者に伝える(画面に理由が出るよう ConflictError で包む)
     expect(err).toBeInstanceOf(ConflictError);
     expect((err as Error).cause).toBe(boom);
-    expect(messageOf(err)).toBe("いまの状態ではできません: 途中で止まりました。もう一度閉じてください: remove failed");
+    expect(messageOf(err)).toBe(
+      "いまの状態ではできません: 途中で停止しました。もう一度終了してください: remove failed",
+    );
     // worktree だけ消えてタスクは残る
     expect(e.dirs.has(first(tk.agents).worktree)).toBe(false);
     expect(e.tasks.items.length).toBe(1);

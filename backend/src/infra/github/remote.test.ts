@@ -39,7 +39,7 @@ function ghAnswers(err: Error | undefined, args: { value?: readonly string[] }):
 
 // ghFailed は本物の run が gh の失敗を包むのと同じ形のエラー。
 function ghFailed(reason: string): Error {
-  return new ConflictError(`GitHub とやり取りできませんでした: ${reason}`);
+  return new ConflictError(`GitHub と通信できませんでした: ${reason}`);
 }
 
 // github.com は、gh にログインしていなくても「GitHub ではない」にしない。

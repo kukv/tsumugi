@@ -83,12 +83,12 @@ function CloseWorkspaceContent({
   };
 
   return (
-    <Sheet open onOpenChange={onSheetOpenChange} title={`${workspace.name} を閉じますか?`}>
+    <Sheet open onOpenChange={onSheetOpenChange} title={`${workspace.name} を削除しますか?`}>
       <div className="flex flex-col gap-3">
         <p className="m-0 text-ink-sub">
-          閉じると、すべてのエージェントを止め、worktree
-          とタスクの記録を消します。消すのはコミットのないブランチとマージ済みのローカルブランチだけで、push
-          済みのブランチと PR には触りません。
+          削除すると、すべてのエージェントを停止し、worktree
+          とタスクの記録を削除します。削除するのはコミットのないブランチとマージ済みのローカルブランチだけで、push
+          済みのブランチと PR には触れません。
         </p>
         {rows.length > 0 && (
           <ul className="m-0 flex list-none flex-col gap-2 p-0">
@@ -102,7 +102,7 @@ function CloseWorkspaceContent({
                       <div className="flex min-w-0 flex-1 flex-col gap-1">
                         <span className="font-semibold break-all">{row.task.title}</span>
                         {row.closable ? (
-                          <span className="text-xs text-ink-sub">閉じられます</span>
+                          <span className="text-xs text-ink-sub">終了できます</span>
                         ) : (
                           <ul className="m-0 flex list-none flex-col p-0 text-xs">
                             {row.reasons.map((reason) => (
@@ -112,7 +112,7 @@ function CloseWorkspaceContent({
                         )}
                         {working.map((a) => (
                           <span key={a.id} className="text-xs text-ink-sub">
-                            {agentLabel(a)} が作業中です。閉じると止めます
+                            {agentLabel(a)} が作業中です。終了すると停止します
                           </span>
                         ))}
                       </div>
@@ -149,8 +149,8 @@ function CloseWorkspaceContent({
           options={[
             {
               value: removeDirValue,
-              label: `${workspace.dir} も消す`,
-              description: "中身がリポジトリへのリンクと空の tasks/ だけのときに消します",
+              label: `${workspace.dir} も削除`,
+              description: "中身がリポジトリへのリンクと空の tasks/ だけのときに削除します",
             },
           ]}
           value={removeDir ? [removeDirValue] : []}
@@ -175,7 +175,7 @@ function CloseWorkspaceContent({
               closeSome.mutate(closable.map((r) => r.task));
             }}
           >
-            閉じられる {closable.length} 件だけ閉じる
+            終了できる {closable.length} 件だけ終了
           </Button>
           <Button
             variant="danger"
@@ -186,7 +186,7 @@ function CloseWorkspaceContent({
               closeAll.mutate(rows.map((r) => r.task));
             }}
           >
-            ワークスペースを閉じる
+            ワークスペースを削除
           </Button>
         </div>
       </div>

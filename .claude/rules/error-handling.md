@@ -18,6 +18,7 @@ paths:
 
 - `domain/errors.ts` の `ValidationError`/`NotFoundError`/`ConflictError` だけを使う。承認なしに種類を足さない。
 - `message` は `種類の文: 詳細`。元のエラーは `{ cause }` で持つ。
+- 画面に出る詳細の文は、[web-ui](web-ui.md) の文言の決まり(短い です・ます、現場の言葉)に従う。
 
 | エラー | 使う場面 |
 |---|---|
@@ -70,4 +71,4 @@ paths:
 
 ## 関連
 
-- [backend-domain](backend-domain.md) / [backend-architecture](backend-architecture.md) / [rpc-api](rpc-api.md) / [web-architecture](web-architecture.md)
+- [backend-domain](backend-domain.md) / [backend-architecture](backend-architecture.md) / [rpc-api](rpc-api.md) / [web-architecture](web-architecture.md) / [web-ui](web-ui.md)

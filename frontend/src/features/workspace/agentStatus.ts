@@ -5,7 +5,7 @@ const labels: Record<string, string> = {
   idle: "待機中",
   starting: "作業中",
   working: "作業中",
-  waiting: "返事待ち",
+  waiting: "対応待ち",
   stopped: "停止中",
 };
 

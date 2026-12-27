@@ -76,17 +76,15 @@ export async function requireMinVersion(bin: string, signal?: AbortSignal): Prom
   if (res.code !== 0) throw cannotRun(`${bin} --version: ${exitStatus(res.code)}`);
   const got = parseVersion(res.stdout);
   if (atLeast(got, minVersion)) return;
-  const shown = versionParts(got).ok ? got : "分かりません";
+  const shown = versionParts(got).ok ? got : "不明";
   throw new ConflictError(
-    `Claude Code の版が古いため、エージェントを起動しません(${minVersion} 以降が要ります。今は ${shown})。claude update で更新してください。`,
+    `Claude Code のバージョンが古いため、エージェントを起動できません(${minVersion} 以降が必要です。現在は ${shown})。claude update で更新してください。`,
   );
 }
 
 // cannotRun は claude を実行できないときの ConflictError(起動時の警告と言い回しをそろえる)。
 function cannotRun(cause: string): ConflictError {
-  return new ConflictError(
-    `Claude Code（claude）を実行できません。インストールされていて PATH が通っているかを確かめてください: ${cause}`,
-  );
+  return new ConflictError(`Claude Code（claude）を実行できません。インストールと PATH を確認してください: ${cause}`);
 }
 
 // atLeast は v が minimum 以上の版か。どちらかが数字を . でつないだ形でなければ偽。

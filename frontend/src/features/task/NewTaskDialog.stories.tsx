@@ -25,7 +25,7 @@ async function fill(repos: RepoOptionView[], { submit = false } = {}) {
     await userEvent.type(dialog.getByRole("textbox", { name: "リポジトリ" }), repo.name);
     await userEvent.click(await dialog.findByRole("button", { name: repo.label }));
   }
-  if (submit) await userEvent.click(dialog.getByRole("button", { name: "作る" }));
+  if (submit) await userEvent.click(dialog.getByRole("button", { name: "作成" }));
 }
 
 export const 通常: Story = { decorators: [withApi()] };

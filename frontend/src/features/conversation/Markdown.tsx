@@ -50,7 +50,7 @@ const components: Components = {
   img: ({ src, alt }) => <ImageLink src={typeof src === "string" ? src : undefined} alt={alt} />,
   // チェックリストの印は読み取りだけ。名前が無いと読み上げで何の印か分からないので付ける
   input: ({ checked, type }) => (
-    <input type={type} checked={checked} disabled aria-label={checked ? "済み" : "未完了"} />
+    <input type={type} checked={checked} disabled aria-label={checked ? "完了" : "未完了"} />
   ),
 };
 

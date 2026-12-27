@@ -22,18 +22,18 @@ function Written({ agent, initial = "" }: { agent: AgentView; initial?: string }
   return <Composer agent={agent} text={text} onTextChange={setText} onSent={() => setText("")} inputRef={inputRef} />;
 }
 
-const textbox = () => screen.getByRole("textbox", { name: "あなたとして warden-tf に送る" }) as HTMLTextAreaElement;
+const textbox = () => screen.getByRole("textbox", { name: "あなたとして warden-tf に送信" }) as HTMLTextAreaElement;
 
 test.each([
   ["idle", "", ["送信"]],
   ["stopped", "", ["送信"]],
   ["idle", "直して", ["送信"]],
-  ["starting", "", ["止める"]],
-  ["working", "", ["止める"]],
-  ["waiting", "", ["止める"]],
-  ["starting", "直して", ["止める", "送信"]],
-  ["working", "直して", ["止める", "送信"]],
-  ["waiting", "直して", ["止める", "送信"]],
+  ["starting", "", ["停止"]],
+  ["working", "", ["停止"]],
+  ["waiting", "", ["停止"]],
+  ["starting", "直して", ["停止", "送信"]],
+  ["working", "直して", ["停止", "送信"]],
+  ["waiting", "直して", ["停止", "送信"]],
 ])("%s で「%s」と書いてあるとき、ボタンは %j", (status, text, names) => {
   renderWithApi(<Written agent={{ ...sampleAgent, status }} initial={text} />);
   expect(screen.getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(names);
@@ -63,7 +63,7 @@ test("止めるを押すと interrupt(agentId) を呼び、書きかけの文は
     api: fakeApi({ interrupt, send }),
   });
 
-  await user.click(screen.getByRole("button", { name: "止める" }));
+  await user.click(screen.getByRole("button", { name: "停止" }));
 
   expect(interrupt).toHaveBeenCalledWith(sampleAgent.id);
   expect(send).not.toHaveBeenCalled();
@@ -80,7 +80,7 @@ test("止めるのに失敗したら、通知に理由を出す", async () => {
     { api: fakeApi({ interrupt: failing }) },
   );
 
-  await user.click(screen.getByRole("button", { name: "止める" }));
+  await user.click(screen.getByRole("button", { name: "停止" }));
 
   await waitFor(() => expect(screen.getByRole("status").textContent).toContain("予期しないエラーが起きました"));
 });

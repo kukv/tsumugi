@@ -95,12 +95,12 @@ export const toolHandoff = "tsumugi:handoff";
 
 // ws の道具の、画面に出す名前。ws_msg が作業に残るのは入力が読めなかったときだけ。
 const toolLabels: ReadonlyMap<string, string> = new Map([
-  [toolWsMsg, "メッセージを送る"],
+  [toolWsMsg, "メッセージを送信"],
   [toolWsLs, "エージェントの一覧"],
-  [toolWsSpawn, "エージェントを作る"],
-  [toolWsAdd, "リポを足す"],
-  [toolWsBranch, "ブランチを切る"],
-  [toolReceived, "メッセージが届く"],
+  [toolWsSpawn, "エージェントを作成"],
+  [toolWsAdd, "リポジトリを追加"],
+  [toolWsBranch, "ブランチを作成"],
+  [toolReceived, "メッセージを受信"],
   [toolHandoff, "引き継ぎ"],
 ]);
 
@@ -343,7 +343,7 @@ function wsMsgInput(ev: event.Event): Maybe<{ readonly to: string; readonly text
 
 // 送れなかった ws_msg の理由。道具の出力が空でも、送れなかったことは分かるようにする。
 function failureReason(output: string): string {
-  return output === "" ? "理由は分かりません" : output;
+  return output === "" ? "理由は不明です" : output;
 }
 
 // 許可確認の状態を、後続の記録と live から決める。質問に答えていれば、その答えも返す。

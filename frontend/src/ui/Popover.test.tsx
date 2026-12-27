@@ -108,7 +108,7 @@ test("項目からダイアログを開き、Esc で閉じると、フォーカ�
     return (
       <>
         <Popover label="メニュー" width={240} trigger={<button>開く</button>}>
-          <PopoverItem onSelect={() => setOpen(true)}>タスクを閉じる</PopoverItem>
+          <PopoverItem onSelect={() => setOpen(true)}>タスクを終了</PopoverItem>
         </Popover>
         <Dialog open={open} onOpenChange={setOpen} title="確かめる">
           <p>中身</p>
@@ -119,7 +119,7 @@ test("項目からダイアログを開き、Esc で閉じると、フォーカ�
   render(<Harness />);
   const trigger = screen.getByRole("button", { name: "開く" });
   await user.click(trigger);
-  await user.click(screen.getByRole("button", { name: "タスクを閉じる" }));
+  await user.click(screen.getByRole("button", { name: "タスクを終了" }));
   const dialog = await screen.findByRole("dialog", { name: "確かめる" });
   await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
 
@@ -166,11 +166,11 @@ test("開くと data-autofocus の欄に、無ければ小窓自体にフォー�
   rerender(
     <Popover label="メニュー" width={240} trigger={<button>開く</button>}>
       <PopoverItem onSelect={() => {}}>項目</PopoverItem>
-      <input aria-label="絞り込む" data-autofocus />
+      <input aria-label="絞り込み" data-autofocus />
     </Popover>,
   );
   await user.click(screen.getByRole("button", { name: "開く" }));
-  expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "絞り込む" }));
+  expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "絞り込み" }));
 });
 
 test("disabled の項目は押しても閉じず、onSelect は呼ばれない", async () => {

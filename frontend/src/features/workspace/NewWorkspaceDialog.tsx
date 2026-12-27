@@ -44,7 +44,7 @@ function NewWorkspaceForm({ onOpenChange, onCreated }: Props) {
             キャンセル
           </Button>
           <Button variant="primary" type="submit" form={formId} disabled={!ready} loading={create.isPending}>
-            作る
+            作成
           </Button>
         </>
       }

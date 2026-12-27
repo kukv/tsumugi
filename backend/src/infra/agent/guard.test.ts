@@ -230,8 +230,8 @@ describe("TestDetached", () => {
 
 // Review Focus 2: 入力が文字列でない・判定が投げた → 拒否(fail closed)。
 describe("Review Focus", () => {
-  const unreadable = "tsumugi: 道具の入力が読めません。";
-  const failed = "tsumugi: 道具の呼び出しを確かめられませんでした。";
+  const unreadable = "tsumugi: ツールの入力が読めません。";
+  const failed = "tsumugi: ツールの呼び出しを確認できませんでした。";
 
   for (const bad of [42, null, ["/etc/passwd"], { p: "/etc/passwd" }, true]) {
     test(`Write の file_path が ${JSON.stringify(bad)} なら拒否`, async () => {
@@ -340,7 +340,7 @@ describe("Review Focus", () => {
 // Agent の isolation: "worktree" は CLI が自分で git worktree とブランチを作るので、EnterWorktree を禁じても抜けられてしまう。
 describe("Agent の isolation", () => {
   const branch = "tsumugi: ブランチの切り替えと git worktree は使えません。今のブランチのまま作業してください。";
-  const unreadable = "tsumugi: 道具の入力が読めません。";
+  const unreadable = "tsumugi: ツールの入力が読めません。";
 
   test("isolation が worktree なら拒否", async () => {
     const wt = tempDir();
@@ -384,7 +384,7 @@ describe("Agent の isolation", () => {
 // リードの範囲は、道具が呼ばれるたびに今のタスクから引く。
 describe("TestLeadScopeFollowsSpawn", () => {
   const outside = "tsumugi: リードの worktree の外のファイルは編集できません。";
-  const failed = "tsumugi: 道具の呼び出しを確かめられませんでした。";
+  const failed = "tsumugi: ツールの呼び出しを確認できませんでした。";
 
   test("エージェントに渡した worktree は、渡したあとの呼び出しから編集できない", async () => {
     const taskDir = tempDir();
@@ -434,7 +434,7 @@ describe("TestLeadScopeFollowsSpawn", () => {
 describe("TestAgentApproval", () => {
   const unapproved =
     "tsumugi: まだ spec が承認されていません。実装に入る前に spec を ws_spec でリードに送り、承認を待ってください。読む・調べる・ws_branch でブランチを切ることはできます。";
-  const failed = "tsumugi: 道具の呼び出しを確かめられませんでした。";
+  const failed = "tsumugi: ツールの呼び出しを確認できませんでした。";
   const withApproved = (wt: string, approved: () => Promise<boolean>): GuardScope => ({ ...scope(wt), approved });
 
   test("承認待ちなら worktree の中への Write を拒否し、承認済みなら通す", async () => {

@@ -41,7 +41,7 @@ function CloseTaskContent({ task, onOpenChange }: Props & { task: TaskView }) {
   if (check.isPending) {
     body = (
       <div className="flex justify-center p-6 text-ink-sub">
-        <Spinner label="確かめています" />
+        <Spinner label="確認中" />
       </div>
     );
   } else if (check.isError) {
@@ -57,8 +57,8 @@ function CloseTaskContent({ task, onOpenChange }: Props & { task: TaskView }) {
   } else {
     body = (
       <p className="m-0">
-        {task.title} を閉じます。エージェントを止め、worktree とタスクのディレクトリを消します。push 済みのブランチと PR
-        はそのまま残ります。
+        {task.title} を終了します。エージェントを停止し、worktree とタスクのディレクトリを削除します。push
+        済みのブランチと PR は残ります。
       </p>
     );
   }
@@ -66,7 +66,7 @@ function CloseTaskContent({ task, onOpenChange }: Props & { task: TaskView }) {
     <Dialog
       open
       onOpenChange={onOpenChange}
-      title="タスクを閉じる"
+      title="タスクを終了"
       footer={
         <>
           <Button variant="ghost" onClick={() => onOpenChange(false)}>
@@ -74,7 +74,7 @@ function CloseTaskContent({ task, onOpenChange }: Props & { task: TaskView }) {
           </Button>
           {closable && (
             <Button variant="danger" loading={close.isPending} onClick={() => close.mutate()}>
-              タスクを閉じる
+              タスクを終了
             </Button>
           )}
         </>
@@ -95,9 +95,7 @@ function CloseTaskContent({ task, onOpenChange }: Props & { task: TaskView }) {
 function Blockers({ blockers }: { blockers: BlockerView[] }) {
   return (
     <>
-      <p className="m-0">
-        未コミットの変更か、push していないコミットがあるため閉じられません。片付けてから閉じてください。
-      </p>
+      <p className="m-0">未コミットの変更か未 push のコミットがあるため、終了できません。</p>
       <ul className="m-0 flex list-none flex-col gap-3 p-0">
         {blockers.map((b) => (
           <li key={b.worktree}>

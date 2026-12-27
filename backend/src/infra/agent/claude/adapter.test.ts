@@ -78,7 +78,7 @@ describe("TestWindowsOptions", () => {
 describe("TestPrepareRefusesOldClaude", () => {
   const refuse = (shown: string) =>
     conflict(
-      `Claude Code の版が古いため、エージェントを起動しません(2.1.327 以降が要ります。今は ${shown})。claude update で更新してください。`,
+      `Claude Code のバージョンが古いため、エージェントを起動できません(2.1.327 以降が必要です。現在は ${shown})。claude update で更新してください。`,
     );
   const agentOpts = (): StartOptions => {
     const wt = tempDir();
@@ -87,7 +87,7 @@ describe("TestPrepareRefusesOldClaude", () => {
 
   for (const [name, out, shown] of [
     ["古い版", "2.1.326 (Claude Code)", "2.1.326"],
-    ["読めない版", "garbage", "分かりません"],
+    ["読めない版", "garbage", "不明"],
   ] as const) {
     test.skipIf(onWindows)(name, async () => {
       const err = await new ClaudeAdapter(fakeClaude(out)).prepare(agentOpts()).catch((e: unknown) => e);
@@ -101,9 +101,7 @@ describe("TestPrepareRefusesOldClaude", () => {
     const err = await new ClaudeAdapter(bin).prepare(agentOpts()).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(ConflictError);
     expect((err as Error).message).toStartWith(
-      conflict(
-        `Claude Code（claude）を実行できません。インストールされていて PATH が通っているかを確かめてください: ${bin} --version: `,
-      ),
+      conflict(`Claude Code（claude）を実行できません。インストールと PATH を確認してください: ${bin} --version: `),
     );
   });
 });
@@ -188,7 +186,7 @@ describe("TestFindGitBash", () => {
         expect(err).toBeInstanceOf(ConflictError);
         expect((err as Error).message).toBe(
           conflict(
-            "Git Bash が見つからないため、エージェントを起動しません。Git for Windows を入れるか、環境変数 CLAUDE_CODE_GIT_BASH_PATH に bash.exe の場所を設定して、tsumugi を起動し直してください。Scoop で入れた Git なら、場所は %USERPROFILE%\\scoop\\apps\\git\\current\\bin\\bash.exe です。",
+            "Git Bash が見つからないため、エージェントを起動できません。Git for Windows をインストールするか、環境変数 CLAUDE_CODE_GIT_BASH_PATH に bash.exe のパスを設定して、tsumugi を再起動してください。Scoop で入れた Git なら、パスは %USERPROFILE%\\scoop\\apps\\git\\current\\bin\\bash.exe です。",
           ),
         );
         return;

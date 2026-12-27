@@ -80,12 +80,12 @@ async function ghRun(args: readonly string[], signal?: AbortSignal): Promise<str
   } catch (e) {
     if (!ctx.aborted) {
       // 起動できなかった。標準エラーは無いので、起動の失敗の文を理由にする
-      throw new ConflictError(`GitHub とやり取りできませんでした: ${message(e)}`, { cause: e });
+      throw new ConflictError(`GitHub と通信できませんでした: ${message(e)}`, { cause: e });
     }
     if (errorName(ctx.reason) !== "TimeoutError") throw e;
-    reason = "時間内に返事がありませんでした（タイムアウト）";
+    reason = "タイムアウトしました";
   }
-  throw new ConflictError(`GitHub とやり取りできませんでした: ${reason}`);
+  throw new ConflictError(`GitHub と通信できませんでした: ${reason}`);
 }
 
 // PrRow は gh pr list --json の 1 件。

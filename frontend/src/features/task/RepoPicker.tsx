@@ -54,7 +54,7 @@ export function RepoPicker({ label, exclude, selection, needBase, disabled, sear
   return (
     <SearchList
       label={label}
-      placeholder={selected.length === 0 ? "名前で探す" : "ほかのリポジトリも足す"}
+      placeholder={selected.length === 0 ? "名前で検索" : "ほかのリポジトリを追加"}
       options={(repos.data ?? [])
         .filter((r) => !excluded.has(r.path.toLowerCase()))
         .map((r) => ({ value: r.path, label: r.label, problem: r.problem }))}
@@ -67,7 +67,7 @@ export function RepoPicker({ label, exclude, selection, needBase, disabled, sear
     >
       {selected.length > 0 && (
         <RemovableList
-          label="選んだリポジトリ"
+          label="選択したリポジトリ"
           items={selected.map((repo) => ({
             value: repo,
             label: labelOf(repo),
@@ -148,7 +148,7 @@ function BaseChoiceField({
       )}
       {choice.candidates.length > 0 ? (
         <RadioGroup
-          label="元にするブランチ"
+          label="ベースブランチ"
           options={choice.candidates.map((c) => ({ value: c, label: c }))}
           value={choice.base}
           onValueChange={onChange}
@@ -156,7 +156,7 @@ function BaseChoiceField({
         />
       ) : (
         <TextField
-          label="元にするブランチ"
+          label="ベースブランチ"
           autoComplete="off"
           spellCheck={false}
           value={choice.base}

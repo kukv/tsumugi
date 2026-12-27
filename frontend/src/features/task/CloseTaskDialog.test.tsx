@@ -11,13 +11,13 @@ test("閉じるで未 push があれば一覧を出し、closeTask を呼ばな�
   renderWithApi(<CloseTaskDialog task={sampleTask} onOpenChange={() => {}} />, {
     api: fakeApi({ checkClose: async () => sampleBlockers, closeTask }),
   });
-  const dialog = await screen.findByRole("dialog", { name: "タスクを閉じる" });
+  const dialog = await screen.findByRole("dialog", { name: "タスクを終了" });
 
   expect(await within(dialog).findByText("warden-tf")).toBeTruthy();
   expect(within(dialog).getByText("main.tf")).toBeTruthy();
   expect(within(dialog).getByText("variables.tf")).toBeTruthy();
   expect(within(dialog).getByText("未 push のコミット 2 件")).toBeTruthy();
-  expect(within(dialog).queryByRole("button", { name: "タスクを閉じる" })).toBeNull();
+  expect(within(dialog).queryByRole("button", { name: "タスクを終了" })).toBeNull();
   expect(closeTask).not.toHaveBeenCalled();
 });
 
@@ -28,9 +28,9 @@ test("妨げが無ければ確かめてから closeTask を呼び、ダイアロ
   renderWithApi(<CloseTaskDialog task={sampleTask} onOpenChange={onOpenChange} />, {
     api: fakeApi({ closeTask }),
   });
-  const dialog = await screen.findByRole("dialog", { name: "タスクを閉じる" });
+  const dialog = await screen.findByRole("dialog", { name: "タスクを終了" });
 
-  await user.click(await within(dialog).findByRole("button", { name: "タスクを閉じる" }));
+  await user.click(await within(dialog).findByRole("button", { name: "タスクを終了" }));
 
   expect(closeTask).toHaveBeenCalledWith(sampleTask.id);
   expect(onOpenChange).toHaveBeenCalledWith(false);
@@ -39,5 +39,5 @@ test("妨げが無ければ確かめてから closeTask を呼び、ダイアロ
 test("確かめる文には表示名を出す", async () => {
   renderWithApi(<CloseTaskDialog task={sampleTeamTask} onOpenChange={() => {}} />);
 
-  expect(await screen.findByText(/コールバックを揃える を閉じます/)).toBeTruthy();
+  expect(await screen.findByText(/コールバックを揃える を終了します/)).toBeTruthy();
 });

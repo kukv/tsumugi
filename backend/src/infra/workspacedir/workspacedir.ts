@@ -223,7 +223,7 @@ export class Dirs implements appsettings.Dirs, appworkspace.Dirs, apptask.Dirs {
     try {
       await mkdir(dir.toString(), { recursive: true, mode: 0o750 });
     } catch (e) {
-      throw new ConflictError(`ディレクトリを作れません: ${message(e)}`, { cause: e });
+      throw new ConflictError(`ディレクトリを作成できません: ${message(e)}`, { cause: e });
     }
   }
 }

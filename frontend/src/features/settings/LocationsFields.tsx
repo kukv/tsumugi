@@ -76,7 +76,7 @@ export function LocationsFields({ value, onChange, suggestion = "", createNote, 
     if (path !== "" && !has(path)) onChange({ ...value, repoRoots: [...value.repoRoots, path] });
   };
   const removeRoot = (path: string) => {
-    // 一覧が消えるので、外すボタンが消える前に「置き場所を足す」へ移す。ほかの行が残るときは一覧が次の行へ移す
+    // 一覧が消えるので、外すボタンが消える前に「置き場所を追加」へ移す。ほかの行が残るときは一覧が次の行へ移す
     if (value.repoRoots.length === 1) document.getElementById(addId)?.focus();
     onChange({ ...value, repoRoots: value.repoRoots.filter((r) => r !== path) });
   };
@@ -135,7 +135,7 @@ export function LocationsFields({ value, onChange, suggestion = "", createNote, 
             aria-describedby={`${id}-repos`}
             onClick={() => pick.mutate("repo")}
           >
-            置き場所を足す
+            置き場所を追加
           </Button>
           {suggestion !== "" && !has(suggestion) && (
             <Button variant="ghost" size="sm" disabled={disabled} onClick={() => addRoot(suggestion)}>
@@ -172,12 +172,12 @@ export function LocationsFields({ value, onChange, suggestion = "", createNote, 
         <div className={workspaceNote.error || workspaceNote.hint ? "mb-5" : undefined}>
           <Button
             variant="secondary"
-            aria-label="ワークスペースの置き場所を選ぶ"
+            aria-label="ワークスペースの置き場所を選択"
             disabled={disabled}
             onClick={() => pick.mutate("workspace")}
           >
             <FolderOpen aria-hidden="true" className="size-4" strokeWidth={1.8} />
-            選ぶ
+            選択
           </Button>
         </div>
       </div>
