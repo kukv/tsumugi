@@ -2,8 +2,11 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import * as agent from "../../domain/agent/agent";
+import * as attachment from "../../domain/attachment/attachment";
 import * as timeline from "../../domain/timeline/timeline";
+import * as fspathtest from "../../fspathtest/fspathtest";
 import { abs, open, setup, tempDir } from "./helpers.test";
+import { decodeEventRow, encodeEventRow, eventToDomain, newEventRow } from "./timeline";
 
 setup();
 
@@ -180,4 +183,20 @@ describe("行の形", () => {
       `記録 ${id.toString()} が壊れています: 入力が正しくありません: 記録の種類 "nope" が正しくありません`,
     );
   });
+});
+
+test("添付は中身を入れずに残し、読み直しても同じになる。無い行には項目を書かない", () => {
+  const file = new attachment.Attachment({
+    id: attachment.newID(),
+    name: attachment.newName("画面.png"),
+    path: fspathtest.abs("/att/画面.png"),
+    size: 3,
+    media: "image/png",
+    inline: true,
+  });
+  const msg = { kind: timeline.kindMessage, role: timeline.roleUser, at: new Date("2026-12-27T00:00:00Z") } as const;
+  const row = (ev: timeline.Event) => encodeEventRow(newEventRow(ev));
+  const ev = new timeline.Event({ ...msg, attachments: [file] });
+  expect(eventToDomain(decodeEventRow(JSON.parse(JSON.stringify(row(ev)))))).toEqual(ev);
+  expect(row(new timeline.Event({ ...msg, text: "x" }))).not.toHaveProperty("attachments");
 });

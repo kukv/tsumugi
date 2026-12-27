@@ -1,7 +1,7 @@
 // Electrobun 版の Api。bun への要求(TsumugiRPC の bun.requests)を Api のメソッドに写す。
 // electrobun/view には頼らず、main.tsx が作った request を受け取るので、偽の request でテストできる
 import type { TsumugiRPC } from "../../../backend/src/rpc/schema";
-import { type Api, apiErrorFrom, blocker, item, task, workspace } from "./client";
+import { type Api, apiErrorFrom, blocker, item, model, task, workspace } from "./client";
 
 type Requests = TsumugiRPC["bun"]["requests"];
 type Success<M extends keyof Requests> = Extract<Requests[M]["response"], { ok: true }>;
@@ -48,7 +48,12 @@ export function createElectrobunApi(request: Request): Api {
     createTask: async (input) => task(await call(request, "createTask", { input })),
     timeline: (agentId) => list(call(request, "timeline", { agentId }), item),
     commands: (agentId) => list(call(request, "commands", { agentId }), same),
-    send: (agentId, text) => call(request, "send", { agentId, text }),
+    models: () => list(call(request, "models", undefined), model),
+    setModel: (taskId, choice) => call(request, "setModel", { taskId, choice }),
+    addAttachment: (agentId, name, data) => call(request, "addAttachment", { agentId, name, data }),
+    removeAttachment: (agentId, attachmentId) => call(request, "removeAttachment", { agentId, attachmentId }),
+    attachmentData: (agentId, attachmentId) => call(request, "attachmentData", { agentId, attachmentId }),
+    send: (agentId, text, attachments) => call(request, "send", { agentId, text, attachments }),
     interrupt: (agentId) => call(request, "interrupt", { agentId }),
     respondPermission: (agentId, requestId, allow) => call(request, "respondPermission", { agentId, requestId, allow }),
     answerQuestion: (agentId, requestId, answers) => call(request, "answerQuestion", { agentId, requestId, answers }),

@@ -352,7 +352,7 @@ describe("TestServiceRejectsInvalidInput", () => {
         s.createTask(withRepo(valid, { repo: fspathtest.path("/ghq/github.com/kukv/stratus"), base: "a..b" })),
     },
     { name: "Timeline", call: (s) => s.timeline("x") },
-    { name: "Send", call: (s) => s.send("x", "直して") },
+    { name: "Send", call: (s) => s.send("x", "直して", []) },
     { name: "Interrupt", call: (s) => s.interrupt("x") },
     { name: "RespondPermission", call: (s) => s.respondPermission("x", "r1", true) },
     { name: "AnswerQuestion", call: (s) => s.answerQuestion("x", "r1", []) },
@@ -430,7 +430,7 @@ describe("TestServiceSendTellsLead", () => {
     const { tk, o, a } = leadTask();
     const e = newEnv([], [tk], []);
 
-    await e.s.send(a.id.toString(), "直して");
+    await e.s.send(a.id.toString(), "直して", []);
     // エージェント、続けてリード
     expect(e.cli.starts().map((st) => st.cwd.toString())).toEqual([a.worktree.toString(), o.worktree.toString()]);
   });
@@ -551,5 +551,51 @@ describe("SuggestedRepoRoot", () => {
   test("候補を返す", () => {
     const { s } = newEnv([], [], []);
     expect(s.suggestedRepoRoot()).toBe(fspathtest.path("/Users/me/ghq"));
+  });
+});
+
+describe("モデルとエフォート", () => {
+  test("選んだものが木に出る。空は既定で、知らない段階は断る", async () => {
+    const { tk } = soloTask();
+    const { s } = newEnv([alphaOf(tk)], [tk], []);
+    const id = tk.id.toString();
+    const chosen = async () => {
+      const t = at(at(await s.tree(), 0).tasks, 0);
+      return { model: t.model, effort: t.effort };
+    };
+    expect(await chosen()).toEqual({ model: "", effort: "" });
+    await s.setModel(id, { model: "opus", effort: "high" });
+    expect(await chosen()).toEqual({ model: "opus", effort: "high" });
+    await expect(s.setModel(id, { model: "opus", effort: "超" })).rejects.toBeInstanceOf(ValidationError);
+    await s.setModel(id, { model: "", effort: "" });
+    expect(await chosen()).toEqual({ model: "", effort: "" });
+  });
+
+  test("一覧を取れていなくても、既定は選べる", async () => {
+    const { s } = newEnv([], [], []);
+    expect(await s.models()).toEqual([{ id: "", name: "既定", efforts: ["low", "medium", "high", "xhigh", "max"] }]);
+  });
+});
+
+describe("添付", () => {
+  test("付けたものを送ると、会話に出て中身を取り出せる", async () => {
+    const { tk, a } = leadTask();
+    const { s } = newEnv([alphaOf(tk)], [tk], []);
+    const id = a.id.toString();
+    const f = await s.addAttachment(id, "/tmp/画面.png", "aGVsbG8=");
+    expect(f).toEqual({ id: f.id, name: "画面.png", size: 5, image: true });
+    await s.send(id, "", [f.id]);
+    expect(at(await s.timeline(id), 0).attachments).toEqual([f]);
+    expect(await s.attachmentData(id, f.id)).toEqual({ media: "image/png", data: "aGVsbG8=" });
+  });
+
+  test("外した添付では送れず、会話にも残らない", async () => {
+    const { tk, a } = leadTask();
+    const { s } = newEnv([alphaOf(tk)], [tk], []);
+    const id = a.id.toString();
+    const f = await s.addAttachment(id, "a.txt", "");
+    await s.removeAttachment(id, f.id);
+    await expect(s.send(id, "見て", [f.id])).rejects.toBeInstanceOf(NotFoundError);
+    expect(await s.timeline(id)).toEqual([]);
   });
 });

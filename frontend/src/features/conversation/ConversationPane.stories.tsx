@@ -5,7 +5,9 @@ import {
   sampleAgent,
   sampleNoticeTimeline,
   sampleLead,
+  sampleAttachmentItem,
   sampleRestartedTimeline,
+  sampleTask,
   sampleTeamAgent,
 } from "../../testing/samples";
 import { withApi } from "../../testing/StoryProviders";
@@ -15,7 +17,7 @@ import { createDrafts } from "./drafts";
 const meta: Meta<typeof ConversationPane> = {
   title: "features/ConversationPane",
   component: ConversationPane,
-  args: { agent: sampleAgent, drafts: createDrafts(), composerRef: createRef<HTMLTextAreaElement>() },
+  args: { agent: sampleAgent, task: sampleTask, drafts: createDrafts(), composerRef: createRef<HTMLTextAreaElement>() },
   decorators: [
     (Story) => (
       <div className="flex h-svh flex-col bg-surface">
@@ -50,6 +52,11 @@ export const アプリからの知らせ: Story = {
 
 export const 会話を始め直した: Story = {
   decorators: [withApi({ timeline: async () => sampleRestartedTimeline })],
+};
+
+// 画像は縮小表示、ほかは名前
+export const 添付のある発言: Story = {
+  decorators: [withApi({ timeline: async () => [sampleAttachmentItem] })],
 };
 
 export const 空: Story = {

@@ -1,5 +1,6 @@
 import {
   type CanUseTool,
+  type EffortLevel,
   type Options,
   type PermissionResult,
   type Query,
@@ -10,16 +11,20 @@ import {
 } from "@anthropic-ai/claude-agent-sdk";
 // 起動した claude を Agent SDK の query() で動かす。
 // 利用者の文は入力の流れ(AsyncIterable)で渡し続け、SDK のメッセージを時系列の記録に写して流す。
+import { readFile } from "node:fs/promises";
 import { PassThrough, type Readable } from "node:stream";
 import type { Process } from "../../../app/session/cli";
+import type * as attachment from "../../../domain/attachment/attachment";
 import type * as command from "../../../domain/command/command";
+import { ConflictError } from "../../../domain/errors";
 import type { Maybe } from "../../../domain/maybe";
+import * as model from "../../../domain/model/model";
 import type * as sandbox from "../../../domain/sandbox/sandbox";
 import { trimSpace } from "../../../domain/strings";
 import * as timeline from "../../../domain/timeline/timeline";
 import type * as usage from "../../../domain/usage/usage";
 import { message } from "../../proc/proc";
-import { commandsOf, contextOf, eventsOf, permissionExpired, permissionRequest, planOf } from "./protocol";
+import { commandsOf, contextOf, eventsOf, modelsOf, permissionExpired, permissionRequest, planOf } from "./protocol";
 import type { FlagSandbox } from "./sandbox";
 
 // 使用率の問い合わせに CLI が答えるのを待つ上限の既定。答えなければ取れなかったことにする
@@ -119,6 +124,15 @@ function withStdout(p: SpawnedProcess, stdout: Readable): SpawnedProcess {
   return w;
 }
 
+type ContentBlock = Exclude<SDKUserMessage["message"]["content"], string>[number];
+type ImageBlock = Extract<ContentBlock, { type: "image" }>;
+
+function imageBlock(f: attachment.Attachment, data: Buffer): ImageBlock {
+  // inline の添付は画像だけなので、種類は "" にならない
+  const media_type = f.media as Exclude<attachment.Media, "">;
+  return { type: "image", source: { type: "base64", media_type, data: data.toString("base64") } };
+}
+
 // Channel は 1 人が読む、閉じられる非同期の列。容量の上限は持たない。
 class Channel<T> implements AsyncIterable<T> {
   #buf: T[] = [];
@@ -165,6 +179,7 @@ export class ClaudeProcess implements Process {
   readonly #pending = new Map<string, (r: PermissionResult | null) => void>();
   readonly #query: Query;
   readonly #commands: Promise<Maybe<command.Command[]>>;
+  readonly #models: Promise<Maybe<model.Model[]>>;
   readonly #exited: Promise<void>;
   #markExited: () => void = () => {};
   #hasExited = false;
@@ -196,6 +211,10 @@ export class ClaudeProcess implements Process {
       (cmds): Maybe<command.Command[]> => ({ ok: true, value: commandsOf(cmds) }),
       (): Maybe<command.Command[]> => ({ ok: false }),
     );
+    this.#models = this.#query.supportedModels().then(
+      (models): Maybe<model.Model[]> => ({ ok: true, value: modelsOf(models) }),
+      (): Maybe<model.Model[]> => ({ ok: false }),
+    );
     void this.#pump();
   }
 
@@ -205,6 +224,10 @@ export class ClaudeProcess implements Process {
 
   commands(): Promise<Maybe<command.Command[]>> {
     return this.#commands;
+  }
+
+  models(): Promise<Maybe<model.Model[]>> {
+    return this.#models;
   }
 
   // planUsage は SDK の試験的な API で問い合わせる。形が変わりうる(名前が変わる・消える)ので、投げたときも ok を false にして返す。
@@ -240,16 +263,37 @@ export class ClaudeProcess implements Process {
   async applySandbox(scope: sandbox.Scope): Promise<void> {
     const build = this.#sandboxSettings;
     if (build === undefined) return;
+    await this.#applySettings({ sandbox: build(scope) }, "サンドボックスの範囲");
+  }
+
+  // applyChoice は選んだモデルとエフォートを flag の設定として送る。既定のものは送らない
+  // (null で消すと、利用者の普段の設定ではなく Claude Code の初期値になる)。
+  // 断られた理由は利用者が選び直す手がかりなので、internal に隠れないよう ConflictError に包む。
+  async applyChoice(choice: model.Choice): Promise<void> {
+    try {
+      await this.#applySettings(
+        {
+          ...(choice.model.isZero() ? {} : { model: choice.model.toString() }),
+          ...(model.isEffortDefault(choice.effort) ? {} : { effortLevel: choice.effort as EffortLevel }),
+        },
+        "モデルとエフォート",
+      );
+    } catch (cause) {
+      throw new ConflictError(`モデルを切り替えられません: ${message(cause)}`, { cause });
+    }
+  }
+
+  // applySettings は flag の設定を送り、claude が受け付けたと答えるまで、上限の時間だけ待つ。
+  async #applySettings(settings: Parameters<Query["applyFlagSettings"]>[0], what: string): Promise<void> {
     if (this.#input.closed) throw new Error("claude に送れません: プロセスは終わっています");
     const ms = this.#applyTimeoutMs;
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       await Promise.race([
-        this.#query.applyFlagSettings({ sandbox: build(scope) }),
+        this.#query.applyFlagSettings(settings),
         new Promise<never>((_, reject) => {
           timer = setTimeout(
-            () =>
-              reject(new Error(`claude がサンドボックスの範囲を受け付けません: ${ms} ミリ秒のうちに答えがありません`)),
+            () => reject(new Error(`claude が${what}を受け付けません: ${ms} ミリ秒のうちに答えがありません`)),
             ms,
           );
         }),
@@ -259,9 +303,20 @@ export class ClaudeProcess implements Process {
     }
   }
 
-  async sendUser(text: string): Promise<void> {
+  // sendUser は画像を文の前に並べて送る。画像が無ければ文だけの形で送る。
+  // 読めない画像(消されたなど)は除く。文に置き場所を書いてあるので、エージェントには無いことが分かる。
+  async sendUser(text: string, images: readonly attachment.Attachment[]): Promise<void> {
+    const blocks: ImageBlock[] = [];
+    for (const f of images) {
+      try {
+        blocks.push(imageBlock(f, await readFile(f.path.toString())));
+      } catch (e) {
+        console.warn("添付の画像を読めないので、文だけを送ります", { path: f.path.toString(), err: message(e) });
+      }
+    }
     if (this.#input.closed) throw new Error("claude に送れません: プロセスは終わっています");
-    this.#input.push({ type: "user", message: { role: "user", content: text }, parent_tool_use_id: null });
+    const content = blocks.length === 0 ? text : [...blocks, { type: "text" as const, text }];
+    this.#input.push({ type: "user", message: { role: "user", content }, parent_tool_use_id: null });
   }
 
   // interrupt は中断を送る。返事は待たない。届かなかったときはログに残す。

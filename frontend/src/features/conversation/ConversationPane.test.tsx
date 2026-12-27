@@ -2,12 +2,14 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { type ComponentProps, useRef, useState } from "react";
 import { expect, test, vi } from "vitest";
-import { fakeApi } from "../../testing/fakeApi";
+import { failing, fakeApi } from "../../testing/fakeApi";
 import { renderWithApi } from "../../testing/render";
 import {
   sampleAgent,
   sampleLead,
+  sampleAttachmentItem,
   sampleQuestion,
+  sampleTask,
   sampleTeamAgent,
   sampleTimeline,
   sampleNoticeTimeline,
@@ -18,10 +20,10 @@ import { ConversationPane } from "./ConversationPane";
 import { createDrafts } from "./drafts";
 
 // 書きかけの文と入力欄の ref は外側が持つ(本番では Shell)
-function Pane(props: Omit<ComponentProps<typeof ConversationPane>, "drafts" | "composerRef">) {
+function Pane(props: Omit<ComponentProps<typeof ConversationPane>, "task" | "drafts" | "composerRef">) {
   const [drafts] = useState(createDrafts);
   const composerRef = useRef<HTMLTextAreaElement>(null);
-  return <ConversationPane {...props} drafts={drafts} composerRef={composerRef} />;
+  return <ConversationPane {...props} task={sampleTask} drafts={drafts} composerRef={composerRef} />;
 }
 
 test("Enter で送信し、入力欄が空になる。Shift+Enter は改行", async () => {
@@ -39,7 +41,7 @@ test("Enter で送信し、入力欄が空になる。Shift+Enter は改行", as
 
   await user.keyboard("{Enter}");
 
-  expect(send).toHaveBeenCalledWith(sampleAgent.id, "末尾スラッシュは\nなしで");
+  expect(send).toHaveBeenCalledWith(sampleAgent.id, "末尾スラッシュは\nなしで", []);
   await waitFor(() => expect(box.value).toBe(""));
 });
 
@@ -436,4 +438,23 @@ test("focusRequestId が無ければ、いままでどおりいちばん下を�
   items = [...waiting, ...later];
   await act(() => queryClient.invalidateQueries({ queryKey: ["timeline", sampleAgent.id] }));
   await waitFor(() => expect(scrollTops).toHaveLength(before + 1));
+});
+
+test("添付した画像は縮小表示、ほかのファイルは名前で出す。中身が無くなった画像も名前は残る", async () => {
+  const item = { ...sampleAttachmentItem, text: "" };
+  const { container, unmount } = renderWithApi(<Pane agent={sampleAgent} />, {
+    api: fakeApi({ timeline: async () => [item] }),
+  });
+  const list = await screen.findByRole("list", { name: "添付ファイル" });
+  expect(within(list).getByText("server.log")).toBeTruthy();
+  await waitFor(() => expect(container.querySelectorAll('img[src^="data:image/png;base64,"]')).toHaveLength(1));
+  // 会話に出したものは外せない
+  expect(within(list).queryByRole("button")).toBeNull();
+  unmount();
+
+  const gone = renderWithApi(<Pane agent={sampleAgent} />, {
+    api: fakeApi({ timeline: async () => [item], attachmentData: failing }),
+  });
+  expect(await screen.findByText("画面.png")).toBeTruthy();
+  expect(gone.container.querySelector("img")).toBeNull();
 });

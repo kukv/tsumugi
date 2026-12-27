@@ -1,9 +1,11 @@
 // app と domain の値を画面向けの型(rpc/views.ts)に詰め替える。
 // 一覧は空でも [] にする(JSON で null にならないように)。
 import * as agent from "../domain/agent/agent";
+import type * as attachment from "../domain/attachment/attachment";
 import type * as command from "../domain/command/command";
 import type * as fspath from "../domain/fspath/fspath";
 import type { Maybe } from "../domain/maybe";
+import type * as model from "../domain/model/model";
 import * as outcome from "../domain/outcome/outcome";
 import * as repo from "../domain/repo/repo";
 import { trimSpace } from "../domain/strings";
@@ -13,11 +15,13 @@ import type * as usage from "../domain/usage/usage";
 import type * as workspace from "../domain/workspace/workspace";
 import type {
   AnswerInput,
+  AttachmentView,
   BlockerView,
   ChangesView,
   CommandView,
   ContextUsageView,
   ItemView,
+  ModelView,
   PlanUsageView,
   PullRequestView,
   QuestionView,
@@ -64,6 +68,8 @@ export function taskView(t: task.Task, status: (id: agent.ID) => agent.Status, r
     name: t.name.toString(),
     title: t.displayName(),
     workspace: t.workspace.toString(),
+    model: t.choice.model.toString(),
+    effort: t.choice.effort,
     agents,
   };
 }
@@ -100,7 +106,16 @@ export function itemViews(items: readonly timeline.Item[]): ItemView[] {
     })),
     questions: questionViews(it.questions, it.answers),
     failure: it.failure,
+    attachments: it.attachments.map(attachmentView),
   }));
+}
+
+export function attachmentView(f: attachment.Attachment): AttachmentView {
+  return { id: f.id.toString(), name: f.name.toString(), size: f.size, image: f.isImage() };
+}
+
+export function modelViews(ms: readonly model.Model[]): ModelView[] {
+  return ms.map((m) => ({ id: m.id.toString(), name: m.name, efforts: [...m.efforts] }));
 }
 
 export function commandViews(cmds: readonly command.Command[]): CommandView[] {

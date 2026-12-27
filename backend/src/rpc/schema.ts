@@ -4,6 +4,8 @@
 
 import type {
   AnswerInput,
+  AttachmentDataView,
+  AttachmentView,
   BlockerView,
   ChangesView,
   CommandView,
@@ -12,6 +14,8 @@ import type {
   ItemView,
   LocationView,
   LocationsInput,
+  ModelChoiceInput,
+  ModelView,
   PlanUsageView,
   PullRequestView,
   RepoOptionView,
@@ -51,7 +55,12 @@ export type TsumugiRPC = {
       createTask: Request<{ input: CreateTaskInput }, TaskView>;
       timeline: Request<{ agentId: string }, ItemView[]>;
       commands: Request<{ agentId: string }, CommandView[]>;
-      send: Request<{ agentId: string; text: string }, void>;
+      models: Request<undefined, ModelView[]>;
+      setModel: Request<{ taskId: string; choice: ModelChoiceInput }, void>;
+      addAttachment: Request<{ agentId: string; name: string; data: string }, AttachmentView>;
+      removeAttachment: Request<{ agentId: string; attachmentId: string }, void>;
+      attachmentData: Request<{ agentId: string; attachmentId: string }, AttachmentDataView>;
+      send: Request<{ agentId: string; text: string; attachments: string[] }, void>;
       interrupt: Request<{ agentId: string }, void>;
       respondPermission: Request<{ agentId: string; requestId: string; allow: boolean }, void>;
       answerQuestion: Request<{ agentId: string; requestId: string; answers: AnswerInput[] }, void>;

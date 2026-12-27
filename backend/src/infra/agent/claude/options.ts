@@ -1,6 +1,7 @@
 // StartOptions から Agent SDK の Options を組み立てる。
-import type { Options, PermissionMode } from "@anthropic-ai/claude-agent-sdk";
+import type { EffortLevel, Options, PermissionMode } from "@anthropic-ai/claude-agent-sdk";
 import type { StartOptions } from "../../../app/session/cli";
+import * as model from "../../../domain/model/model";
 import { mergeEnv } from "../../proc/proc";
 import { type SandboxEnv, sandboxSettings } from "./sandbox";
 
@@ -33,12 +34,21 @@ export function sdkOptions(opts: StartOptions, parts: SdkParts): Options {
   };
   if (opts.sandbox.ok) o.sandbox = sandboxSettings(opts.sandbox.value, sandboxEnv);
   if (!opts.resume.isZero()) o.resume = opts.resume.toString();
-  if (opts.model !== "") o.model = opts.model;
+  const { choice } = opts;
+  if (!choice.model.isZero()) o.model = choice.model.toString();
+  if (!model.isEffortDefault(choice.effort)) o.effort = choice.effort as EffortLevel;
   // 値は確かめずに渡す(知らない値は claude が断る)
   if (opts.permissionMode !== "") o.permissionMode = opts.permissionMode as PermissionMode;
-  if (opts.allowedTools.length > 0) o.allowedTools = [...opts.allowedTools];
+  const allowed = [...opts.allowedTools, ...opts.readable.map((d) => readRule(d.toString()))];
+  if (allowed.length > 0) o.allowedTools = allowed;
   if (opts.disallowedTools.length > 0) o.disallowedTools = [...opts.disallowedTools];
   return o;
+}
+
+// readRule は dir の下のファイルを確認なしで読ませる許可の決まり。絶対パスは // で始め、Windows の C:\a は //c/a と書く。
+export function readRule(dir: string): string {
+  const posix = dir.replace(/^([A-Za-z]):/, (_, drive: string) => `/${drive.toLowerCase()}`).replaceAll("\\", "/");
+  return `Read(/${posix}/**)`;
 }
 
 // pluginsOf は同梱のプラグインを読ませる指定。

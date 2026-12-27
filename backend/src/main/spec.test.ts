@@ -87,6 +87,7 @@ function build(tk: task.Task, a: agent.Agent, o: Opts = {}): Promise<StartOption
       tasks: { find: tasks },
       workspaces: { find: findWorkspace },
       policies: { read: o.read ?? (async () => ({ ok: true, value: "" })) },
+      attachments: { dir: (id) => fspathtest.abs("/support/attachments").join(id.toString()) },
       gitDirs: { of: o.gitDirs ?? (async (wt) => fakeGitDirs(wt)) },
     },
     o.signal,
@@ -148,9 +149,11 @@ describe("TestSpec", () => {
     ]) {
       expect(got.systemPrompt).toContain(want);
     }
-    // resume と model は Manager が入れる
+    // resume は Manager が入れる。モデルとエフォートはタスクの選択
     expect(got.resume.isZero()).toBe(true);
-    expect(got.model).toBe("");
+    expect(got.choice).toEqual(tk.choice);
+    // 自分の会話の添付だけを、確認なしで読める
+    expect(strs(got.readable)).toEqual([fspathtest.path(`/support/attachments/${a.id.toString()}`)]);
     // ws の道具の許可はアダプターが足すので、ここでは空
     expect(got.permissionMode).toBe("");
     expect(got.allowedTools).toEqual([]);

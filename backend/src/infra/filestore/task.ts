@@ -8,6 +8,7 @@ import * as agent from "../../domain/agent/agent";
 import * as branch from "../../domain/branch/branch";
 import { NotFoundError } from "../../domain/errors";
 import * as fspath from "../../domain/fspath/fspath";
+import * as model from "../../domain/model/model";
 import * as repo from "../../domain/repo/repo";
 import * as task from "../../domain/task/task";
 import * as workspace from "../../domain/workspace/workspace";
@@ -27,6 +28,8 @@ export type TaskRow = {
   // lead と checkouts はリードのいるタスクだけが持つ(ソロは前段の形のまま)。
   lead: AgentRow | undefined;
   checkouts: CheckoutRow[]; // 空なら書かない
+  model: string; // 既定(空)なら書かない
+  effort: string; // 既定(空)なら書かない
 };
 
 // AgentRow の role は前段の state.json には無い。読むときは必ず agent.parseRole を通す(空はエージェント)。
@@ -72,6 +75,8 @@ function newTaskRow(t: task.Task): TaskRow {
       base: c.base.toString(),
       branch: c.branch.toString(),
     })),
+    model: t.choice.model.toString(),
+    effort: t.choice.effort,
   };
 }
 
@@ -112,6 +117,8 @@ export function encodeTaskRow(r: TaskRow): Record<string, unknown> {
   out["agents"] = r.agents.map(encodeAgentRow);
   if (r.lead !== undefined) out["lead"] = encodeAgentRow(r.lead);
   if (r.checkouts.length > 0) out["checkouts"] = r.checkouts.map(encodeCheckoutRow);
+  if (r.model !== "") out["model"] = r.model;
+  if (r.effort !== "") out["effort"] = r.effort;
   return out;
 }
 
@@ -158,6 +165,8 @@ export function decodeTaskRow(v: unknown): TaskRow {
     // null と無い項目は「いない」
     lead: lead === undefined || lead === null ? undefined : decodeAgentRow(lead),
     checkouts: decode.list(o, "checkouts", w, decodeCheckoutRow),
+    model: decode.str(o, "model", w),
+    effort: decode.str(o, "effort", w),
   };
 }
 
@@ -202,6 +211,7 @@ function taskToDomain(r: TaskRow): task.Task {
   const agents = r.agents.map(agentToDomain);
   const lead = r.lead === undefined ? undefined : agentToDomain(r.lead);
   const checkouts = r.checkouts.map(checkoutToDomain);
+  const choice = new model.Choice({ model: model.parseID(r.model), effort: model.parseEffort(r.effort) });
   return new task.Task({
     id,
     workspace: ws,
@@ -213,6 +223,7 @@ function taskToDomain(r: TaskRow): task.Task {
     agents,
     lead: lead === undefined ? { ok: false } : { ok: true, value: lead },
     checkouts,
+    choice,
   });
 }
 

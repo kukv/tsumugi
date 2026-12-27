@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import * as agent from "../../domain/agent/agent";
+import * as attachment from "../../domain/attachment/attachment";
 import * as branch from "../../domain/branch/branch";
 import { ConflictError, NotFoundError, ValidationError } from "../../domain/errors";
 import * as fspath from "../../domain/fspath/fspath";
+import * as model from "../../domain/model/model";
 import * as fspathtest from "../../fspathtest/fspathtest";
 import { Recorder } from "../apptest/recorder";
 import { isQueued } from "../session/errors";
@@ -419,7 +421,7 @@ describe("TestSendFromUserCopiesToLead", () => {
 
   test("リードのいるタスクのエージェント: 送ってから、リードに知らせる", async () => {
     const e = newEnv(tk);
-    await e.svc.sendFromUser(br.id, "ここも見て");
+    await e.svc.sendFromUser(br.id, "ここも見て", []);
     expect(e.log.methods()).toEqual(["Send", "Deliver"]);
     const calls = e.log.calls();
     expect(at(calls, 0).agent).toEqual(br.id);
@@ -428,16 +430,32 @@ describe("TestSendFromUserCopiesToLead", () => {
     expect(at(calls, 1).event).toEqual(message("", "aurora", "ここも見て"));
   });
 
+  test("添付はエージェントに渡し、リードには名前だけを知らせる", async () => {
+    const e = newEnv(tk);
+    const file = new attachment.Attachment({
+      id: attachment.newID(),
+      name: attachment.newName("画面.png"),
+      path: fspathtest.abs("/att/画面.png"),
+      size: 1,
+      media: "image/png",
+      inline: true,
+    });
+    await e.svc.sendFromUser(br.id, "", [file]);
+    const calls = e.log.calls();
+    expect(at(calls, 0).attachments).toEqual([file]);
+    expect(at(calls, 1).event).toEqual(message("", "aurora", "添付ファイル: 画面.png"));
+  });
+
   test("リード本人に送る: 知らせない", async () => {
     const e = newEnv(tk);
-    await e.svc.sendFromUser(leadOf(tk).id, "進めて");
+    await e.svc.sendFromUser(leadOf(tk).id, "進めて", []);
     expect(e.log.methods()).toEqual(["Send"]);
   });
 
   test("ソロ: Send だけ", async () => {
     const solo = soloTask();
     const e = newEnv(solo);
-    await e.svc.sendFromUser(at(solo.agents, 0).id, "直して");
+    await e.svc.sendFromUser(at(solo.agents, 0).id, "直して", []);
     expect(e.log.methods()).toEqual(["Send"]);
   });
 });
@@ -450,7 +468,7 @@ describe("TestSendFromUserErrors", () => {
     const e = newEnv(tk);
     const refused = new ConflictError("終了したタスクです");
     e.sessions.sendErr = refused;
-    await expect(e.svc.sendFromUser(br.id, "ここも見て")).rejects.toBe(refused);
+    await expect(e.svc.sendFromUser(br.id, "ここも見て", [])).rejects.toBe(refused);
     expect(e.log.methods()).toEqual(["Send"]);
   });
 
@@ -461,7 +479,7 @@ describe("TestSendFromUserErrors", () => {
       for (const copyErr of [queued(), new Error("書けません")]) {
         const e = newEnv(tk);
         e.sessions.deliverErr = copyErr;
-        await e.svc.sendFromUser(br.id, "ここも見て");
+        await e.svc.sendFromUser(br.id, "ここも見て", []);
         expect(e.log.methods()).toEqual(["Send", "Deliver"]);
       }
       expect(errLog).toHaveBeenCalledTimes(2);
@@ -476,7 +494,7 @@ describe("TestSendFromUserErrors", () => {
 
   test("知らないエージェント", async () => {
     const e = newEnv(tk);
-    await expect(e.svc.sendFromUser(agent.newID(), "やあ")).rejects.toBeInstanceOf(NotFoundError);
+    await expect(e.svc.sendFromUser(agent.newID(), "やあ", [])).rejects.toBeInstanceOf(NotFoundError);
   });
 });
 
@@ -551,17 +569,19 @@ describe("wsTools から Manager へ", () => {
       outbox: box,
       publisher: new Recorder(),
       commands: new sessiontest.CommandStore(watch),
+      models: new sessiontest.ModelStore(watch),
       contexts: new sessiontest.ContextStore(),
       spec: async (_t, a) => ({
         cwd: a.worktree,
         systemPrompt: "role",
-        model: "",
+        choice: model.defaultChoice,
         resume: agent.zeroSessionID,
         pluginDir: fspath.zeroAbs,
         env: [],
         permissionMode: "",
         allowedTools: [],
         disallowedTools: [],
+        readable: [],
         guard: { ok: false },
         sandbox: { ok: false },
         tools: [],
@@ -570,13 +590,14 @@ describe("wsTools から Manager へ", () => {
       probe: {
         cwd: fspath.zeroAbs,
         systemPrompt: "",
-        model: "",
+        choice: model.defaultChoice,
         resume: agent.zeroSessionID,
         pluginDir: fspath.zeroAbs,
         env: [],
         permissionMode: "",
         allowedTools: [],
         disallowedTools: [],
+        readable: [],
         guard: { ok: false },
         sandbox: { ok: false },
         tools: [],

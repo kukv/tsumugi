@@ -88,7 +88,7 @@ describe("TestFlushStopsAtFailure", () => {
     const boom = new Error("broken pipe");
     p.failSend(1, boom);
 
-    await expect(e.m.send(e.id, "next")).rejects.toBe(boom);
+    await expect(e.m.send(e.id, "next", [])).rejects.toBe(boom);
     expect(p.sent()).toEqual(["hello", "［orchestrator より］一つ目"]);
     // 送れた 1 件だけ外し、送れなかった分から後ろは溜めたまま
     expect((await queued(e)).map((ev) => ev.text)).toEqual(["二つ目", "三つ目"]);
@@ -125,7 +125,7 @@ describe("TestRetiredRefusesDeliver", () => {
     const err = await e.m.deliver(e.id, fromEvent("orchestrator", "閉じる途中")).catch((x: unknown) => x);
     expect(err).toBeInstanceOf(ConflictError);
     expect(isQueued(err)).toBe(false);
-    await expect(e.m.send(e.id, "閉じる途中")).rejects.toBeInstanceOf(ConflictError);
+    await expect(e.m.send(e.id, "閉じる途中", [])).rejects.toBeInstanceOf(ConflictError);
     expect(e.cli.starts().length).toBe(1);
     // 断ったものは記録も溜め置きもしない
     expect((await events(e)).length).toBe(1);
@@ -149,7 +149,7 @@ describe("TestConcurrentSessionsKeepBoth", () => {
     const sids = ["s-a", "s-b"];
     const procs: sessiontest.Process[] = [];
     for (const id of ids) {
-      await e.m.send(id, "hello");
+      await e.m.send(id, "hello", []);
       procs.push(e.cli.last());
     }
 

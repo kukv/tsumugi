@@ -2,6 +2,7 @@
 import type * as agent from "../../domain/agent/agent";
 import type * as command from "../../domain/command/command";
 import type { Maybe } from "../../domain/maybe";
+import type * as model from "../../domain/model/model";
 import type * as task from "../../domain/task/task";
 import type * as timeline from "../../domain/timeline/timeline";
 import type * as usage from "../../domain/usage/usage";
@@ -41,6 +42,13 @@ export interface CommandStore {
   // last は最後に保存した一覧を返す。まだ保存していなければ空。
   last(signal?: AbortSignal): Promise<command.Command[]>;
   saveLast(cmds: readonly command.Command[], signal?: AbortSignal): Promise<void>;
+}
+
+// ModelStore は最後に取れたモデルの一覧の保存先。実装は infra/filestore に置く。
+export interface ModelStore {
+  // last は最後に保存した一覧を返す。まだ保存していなければ空。
+  last(signal?: AbortSignal): Promise<model.Model[]>;
+  saveLast(models: readonly model.Model[], signal?: AbortSignal): Promise<void>;
 }
 
 // ContextStore はエージェントごとの、最後に取れたコンテキストの使用率の保存先。実装は infra/filestore に置く。

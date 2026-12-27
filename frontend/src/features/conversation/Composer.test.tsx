@@ -2,24 +2,29 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event";
 import { useRef, useState } from "react";
 import { afterEach, expect, test, vi } from "vitest";
-import type { AgentView } from "../../api/client";
+import type { AgentView, AttachmentView, TaskView } from "../../api/client";
 import { clearNotice } from "../../app/notice";
 import { NoticeHost } from "../../app/NoticeHost";
 import { failing, fakeApi } from "../../testing/fakeApi";
 import { renderWithApi } from "../../testing/render";
-import { sampleAgent, sampleCommands } from "../../testing/samples";
+import { sampleAgent, sampleCommands, sampleTask } from "../../testing/samples";
 import { Composer } from "./Composer";
+import { createDrafts } from "./drafts";
 
 // 通知はアプリ全体で 1 つのストアなので、テストごとに消す
 afterEach(() => act(clearNotice));
 
 const idle = { ...sampleAgent, status: "idle" };
 
-// 書きかけの文は外側が持つ(本番では ConversationPane)
-function Written({ agent, initial = "" }: { agent: AgentView; initial?: string }) {
-  const [text, setText] = useState(initial);
+// 書きかけの文と添付は外側が持つ(本番では Shell)
+function Written({ agent, initial = "", task = sampleTask }: { agent: AgentView; initial?: string; task?: TaskView }) {
+  const [drafts] = useState(() => {
+    const d = createDrafts();
+    d.set(agent.id, initial);
+    return d;
+  });
   const inputRef = useRef<HTMLTextAreaElement>(null);
-  return <Composer agent={agent} text={text} onTextChange={setText} onSent={() => setText("")} inputRef={inputRef} />;
+  return <Composer agent={agent} task={task} drafts={drafts} inputRef={inputRef} />;
 }
 
 const textbox = () => screen.getByRole("textbox", { name: "あなたとして warden-tf に送信" }) as HTMLTextAreaElement;
@@ -36,7 +41,8 @@ test.each([
   ["waiting", "直して", ["停止", "送信"]],
 ])("%s で「%s」と書いてあるとき、ボタンは %j", (status, text, names) => {
   renderWithApi(<Written agent={{ ...sampleAgent, status }} initial={text} />);
-  expect(screen.getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(names);
+  const labels = screen.getAllByRole("button").map((b) => b.getAttribute("aria-label"));
+  expect(labels.filter((l) => l === "停止" || l === "送信")).toEqual(names);
 });
 
 test("待機中で空のとき(空白だけのときも)、送信は押せない。書くと押せて、送ると欄が空になる", async () => {
@@ -51,7 +57,7 @@ test("待機中で空のとき(空白だけのときも)、送信は押せない
   await user.type(textbox(), "直して");
   await user.click(button);
 
-  expect(send).toHaveBeenCalledWith(sampleAgent.id, " 直して");
+  expect(send).toHaveBeenCalledWith(sampleAgent.id, " 直して", []);
   await waitFor(() => expect(textbox().value).toBe(""));
 });
 
@@ -114,7 +120,7 @@ test("Enter で送り、入力欄が空になる", async () => {
 
   await user.type(textbox(), "直して{Enter}");
 
-  expect(send).toHaveBeenCalledWith(sampleAgent.id, "直して");
+  expect(send).toHaveBeenCalledWith(sampleAgent.id, "直して", []);
   await waitFor(() => expect(textbox().value).toBe(""));
 });
 
@@ -271,7 +277,7 @@ test("当たるものが無いときは候補を出さず、Enter で送る", as
   expect(screen.queryByRole("listbox")).toBeNull();
 
   await user.keyboard("{Enter}");
-  expect(send).toHaveBeenCalledWith(sampleAgent.id, "/zzz");
+  expect(send).toHaveBeenCalledWith(sampleAgent.id, "/zzz", []);
 });
 
 test("文の途中の / では候補を出さない", async () => {
@@ -394,4 +400,195 @@ test("同じ名前のコマンドが 2 つあっても別々の候補になり�
   expect(textbox().value).toBe("/deploy ");
   expect(error.mock.calls.filter((args) => String(args[0]).includes("same key"))).toEqual([]);
   error.mockRestore();
+});
+
+const png = (name = "画面.png") => new File(["abc"], name, { type: "image/png" });
+const removeButton = (name: string) => screen.findByRole("button", { name: `${name} を外す` });
+const sendButton = () => screen.getByRole("button", { name: "送信" }) as HTMLButtonElement;
+const notice = () => screen.getByRole("status").textContent;
+const data = (files: File[], texts: Record<string, string> = {}) => ({
+  files,
+  types: ["Files", ...Object.keys(texts)],
+  getData: (type: string) => texts[type] ?? "",
+});
+
+test("選んだファイルを付け、文が空でも送れる。送ると添付も消える", async () => {
+  const user = userEvent.setup();
+  const send = vi.fn(async () => {});
+  const addAttachment = vi.fn(fakeApi().addAttachment);
+  renderWithApi(<Written agent={idle} />, { api: fakeApi({ send, addAttachment }) });
+  expect(sendButton().disabled).toBe(true);
+
+  await user.upload(screen.getByTestId("file-picker"), [png(), new File(["x"], "server.log")]);
+  await waitFor(() => expect(sendButton().disabled).toBe(false));
+  expect(addAttachment).toHaveBeenNthCalledWith(1, sampleAgent.id, "画面.png", "YWJj");
+  await user.click(sendButton());
+
+  expect(send).toHaveBeenCalledWith(sampleAgent.id, "", ["file-画面.png", "file-server.log"]);
+  await waitFor(() => expect(screen.queryByRole("list", { name: "添付ファイル" })).toBeNull());
+});
+
+test("外すと、コピーも消して、残りだけを送る", async () => {
+  const user = userEvent.setup();
+  const send = vi.fn(async () => {});
+  const removeAttachment = vi.fn(async () => {});
+  renderWithApi(<Written agent={idle} initial="見て" />, { api: fakeApi({ send, removeAttachment }) });
+  await user.upload(screen.getByTestId("file-picker"), [png("a.png"), png("b.png")]);
+  await waitFor(() => expect(sendButton().disabled).toBe(false));
+
+  await user.click(await removeButton("a.png"));
+  expect(removeAttachment).toHaveBeenCalledWith(sampleAgent.id, "file-a.png");
+  await user.click(sendButton());
+
+  expect(send).toHaveBeenCalledWith(sampleAgent.id, "見て", ["file-b.png"]);
+});
+
+test("コピーを置き終わるまで送れない。そのあいだに外したら、置き終わってから消す", async () => {
+  const user = userEvent.setup();
+  let placed = () => {};
+  const addAttachment = () =>
+    new Promise<AttachmentView>((resolve) => {
+      placed = () => resolve({ id: "f1", name: "画面.png", size: 3, image: true });
+    });
+  const removeAttachment = vi.fn(async () => {});
+  const send = vi.fn(async () => {});
+  renderWithApi(<Written agent={idle} initial="見て" />, { api: fakeApi({ addAttachment, removeAttachment, send }) });
+  await user.upload(screen.getByTestId("file-picker"), png());
+
+  const remove = await removeButton("画面.png");
+  expect(sendButton().disabled).toBe(true);
+  await user.type(textbox(), "{Enter}");
+  expect(send).not.toHaveBeenCalled();
+
+  await user.click(remove);
+  expect(removeAttachment).not.toHaveBeenCalled();
+  await act(async () => placed());
+  expect(removeAttachment).toHaveBeenCalledWith(sampleAgent.id, "f1");
+  expect(screen.queryByRole("list", { name: "添付ファイル" })).toBeNull();
+});
+
+test("送信に失敗したら、添付も残る", async () => {
+  const user = userEvent.setup();
+  renderWithApi(<Written agent={idle} />, { api: fakeApi({ send: failing }) });
+  await user.upload(screen.getByTestId("file-picker"), png());
+  await waitFor(() => expect(sendButton().disabled).toBe(false));
+  await user.click(sendButton());
+
+  await screen.findByRole("alert");
+  expect(await removeButton("画面.png")).toBeTruthy();
+});
+
+test("貼り付けた画像とファイルは添付にし、書式つきの文字と一緒の画像は文字として貼る", async () => {
+  renderWithApi(<Written agent={idle} />);
+
+  // 既定の動き(文字の貼り付け)を止めなければ true が返る
+  expect(fireEvent.paste(textbox(), { clipboardData: data([]) })).toBe(true);
+  const office = data([png("表.png")], { "text/plain": "表", "text/html": "<table></table>" });
+  expect(fireEvent.paste(textbox(), { clipboardData: office })).toBe(true);
+  expect(screen.queryByRole("list", { name: "添付ファイル" })).toBeNull();
+
+  expect(fireEvent.paste(textbox(), { clipboardData: data([png("a.png")]) })).toBe(false);
+  // Finder でコピーしたファイルには、名前の文字が付く
+  const finder = data([png("b.png")], { "text/plain": "b.png" });
+  expect(fireEvent.paste(textbox(), { clipboardData: finder })).toBe(false);
+  await removeButton("a.png");
+  await removeButton("b.png");
+});
+
+test("ドロップしたファイルを付け、フォルダは断る", async () => {
+  renderWithApi(
+    <>
+      <Written agent={idle} />
+      <NoticeHost />
+    </>,
+  );
+  const entry = (isDirectory: boolean, file: File) => ({
+    kind: "file",
+    webkitGetAsEntry: () => ({ isDirectory }),
+    getAsFile: () => file,
+  });
+  const items = [entry(true, new File([], "src")), entry(false, png())];
+  fireEvent.drop(textbox(), { dataTransfer: { ...data([]), items } });
+
+  await removeButton("画面.png");
+  expect(screen.queryByText("src")).toBeNull();
+  expect(notice()).toContain("フォルダは添付できません");
+});
+
+test("大きすぎるファイルと 11 個目からは付けず、理由を出す", async () => {
+  renderWithApi(
+    <>
+      <Written agent={idle} />
+      <NoticeHost />
+    </>,
+  );
+  const big = png("big.png");
+  Object.defineProperty(big, "size", { value: 20 * 1024 * 1024 + 1 });
+  fireEvent.drop(textbox(), { dataTransfer: data([big]) });
+  await waitFor(() => expect(notice()).toContain("big.png は大きすぎます。添付できるのは 1 つ 20MB までです"));
+
+  fireEvent.drop(textbox(), { dataTransfer: data(Array.from({ length: 11 }, (_, i) => png(`${i}.png`))) });
+  await waitFor(() => expect(notice()).toContain("添付できるのは 10 個までです"));
+  expect(screen.getAllByRole("button", { name: /を外す$/ })).toHaveLength(10);
+});
+
+test("コピーを置けなければ、添付を外して理由を出す", async () => {
+  renderWithApi(
+    <>
+      <Written agent={idle} />
+      <NoticeHost />
+    </>,
+    { api: fakeApi({ addAttachment: failing }) },
+  );
+  fireEvent.drop(textbox(), { dataTransfer: data([png()]) });
+  await waitFor(() => expect(notice()).toContain("予期しないエラーが起きました"));
+  expect(screen.queryByRole("list", { name: "添付ファイル" })).toBeNull();
+});
+
+const picker = (name: string) => screen.findByRole("button", { name });
+
+test("モデルとエフォートを、もう片方を保ったまま変える", async () => {
+  const user = userEvent.setup();
+  const setModel = vi.fn(async () => {});
+  renderWithApi(<Written agent={idle} task={{ ...sampleTask, model: "opus", effort: "high" }} />, {
+    api: fakeApi({ setModel }),
+  });
+
+  await user.click(await picker("モデル: Opus"));
+  const models = await screen.findByRole("dialog", { name: "モデル" });
+  expect(within(models).getByRole("button", { current: true }).textContent).toBe("Opus");
+  await user.click(within(models).getByRole("button", { name: "既定" }));
+  await waitFor(() => expect(setModel).toHaveBeenLastCalledWith(sampleTask.id, { model: "", effort: "high" }));
+
+  await user.click(await picker("エフォート: 高"));
+  const efforts = await screen.findByRole("dialog", { name: "エフォート" });
+  // Opus が対応する段階だけを出す
+  expect(
+    within(efforts)
+      .getAllByRole("button")
+      .map((b) => b.textContent),
+  ).toEqual(["既定", "低", "中", "高", "最大"]);
+  await user.click(within(efforts).getByRole("button", { name: "最大" }));
+  await waitFor(() => expect(setModel).toHaveBeenLastCalledWith(sampleTask.id, { model: "opus", effort: "max" }));
+});
+
+test("エフォートに対応しないモデルでは、エフォートを出さない", async () => {
+  renderWithApi(<Written agent={idle} task={{ ...sampleTask, model: "haiku" }} />);
+  await picker("モデル: Haiku");
+  expect(screen.queryByRole("button", { name: /^エフォート/ })).toBeNull();
+});
+
+test("一覧に無いモデルは ID で出す。変えられなければ理由を出す", async () => {
+  const user = userEvent.setup();
+  renderWithApi(
+    <>
+      <Written agent={idle} task={{ ...sampleTask, model: "old-model" }} />
+      <NoticeHost />
+    </>,
+    { api: fakeApi({ setModel: failing }) },
+  );
+  await picker("エフォート: 既定");
+  await user.click(await picker("モデル: old-model"));
+  await user.click(await screen.findByRole("button", { name: "Opus" }));
+  await waitFor(() => expect(notice()).toContain("予期しないエラーが起きました"));
 });

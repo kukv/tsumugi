@@ -2,22 +2,24 @@ import type { CanUseTool } from "@anthropic-ai/claude-agent-sdk";
 import { describe, expect, test } from "bun:test";
 import type { StartOptions } from "../../../app/session/cli";
 import * as agent from "../../../domain/agent/agent";
+import * as model from "../../../domain/model/model";
 import { toLower } from "../../../domain/strings";
 import * as fspathtest from "../../../fspathtest/fspathtest";
-import { type SdkParts, sdkOptions } from "./options";
+import { type SdkParts, readRule, sdkOptions } from "./options";
 import { sandboxSettings } from "./sandbox";
 
 function opts(): StartOptions {
   return {
     cwd: fspathtest.abs("/work/task/repo"),
     systemPrompt: "あなたはエージェント",
-    model: "",
+    choice: model.defaultChoice,
     resume: agent.zeroSessionID,
     pluginDir: fspathtest.abs("/app/claude-plugin"),
     env: [],
     permissionMode: "",
     allowedTools: [],
     disallowedTools: [],
+    readable: [],
     guard: { ok: false },
     sandbox: { ok: false },
     tools: [],
@@ -49,7 +51,15 @@ describe("TestArgsAgent", () => {
     expect(got.canUseTool).toBe(canUseTool);
     expect(got.pathToClaudeCodeExecutable).toBe("/bin/claude");
     // 許可モードは渡さない。settingSources も省き、claude -p と同じく全部の設定を読ませる
-    for (const key of ["permissionMode", "resume", "model", "allowedTools", "disallowedTools", "settingSources"]) {
+    for (const key of [
+      "permissionMode",
+      "resume",
+      "model",
+      "effort",
+      "allowedTools",
+      "disallowedTools",
+      "settingSources",
+    ]) {
       expect(Object.hasOwn(got, key)).toBe(false);
     }
   });
@@ -57,9 +67,17 @@ describe("TestArgsAgent", () => {
 
 describe("TestArgsResumeAndModel", () => {
   test("ArgsResumeAndModel", () => {
-    const got = sdkOptions({ ...opts(), resume: agent.newSessionID("sess-1"), model: "haiku" }, parts());
+    const got = sdkOptions(
+      {
+        ...opts(),
+        resume: agent.newSessionID("sess-1"),
+        choice: new model.Choice({ model: model.newID("haiku"), effort: "high" }),
+      },
+      parts(),
+    );
     expect(got.resume).toBe("sess-1");
     expect(got.model).toBe("haiku");
+    expect(got.effort).toBe("high");
   });
 });
 
@@ -69,7 +87,7 @@ describe("TestArgsWithRestrictions", () => {
       {
         ...opts(),
         resume: agent.newSessionID("sess-1"),
-        model: "haiku",
+        choice: new model.Choice({ model: model.newID("haiku"), effort: "high" }),
         permissionMode: "default",
         allowedTools: ["mcp__tsumugi__*", "Bash(git status*)"],
         disallowedTools: ["Edit", "Write"],
@@ -81,6 +99,7 @@ describe("TestArgsWithRestrictions", () => {
     expect(got.disallowedTools).toEqual(["Edit", "Write"]);
     expect(got.resume).toBe("sess-1");
     expect(got.model).toBe("haiku");
+    expect(got.effort).toBe("high");
   });
 });
 
@@ -131,5 +150,20 @@ describe("sdkOptions のサンドボックス", () => {
     const got = sdkOptions({ ...opts(), sandbox: { ok: true, value: scope } }, parts());
     expect(got.sandbox).toEqual(sandboxSettings(scope, sandboxEnv));
     expect(got.settingsDelivery).toBe("initialize");
+  });
+});
+
+describe("readRule", () => {
+  test("絶対パスの読み取りの決まりにする。Windows のドライブは /c の形にする", () => {
+    expect(readRule("/Users/me/Library/Application Support/x")).toBe(
+      "Read(//Users/me/Library/Application Support/x/**)",
+    );
+    expect(readRule("C:\\Users\\me\\x")).toBe("Read(//c/Users/me/x/**)");
+  });
+
+  test("読ませるディレクトリを、渡された許可に足す", () => {
+    const dir = fspathtest.abs("/att/1");
+    const got = sdkOptions({ ...opts(), allowedTools: ["mcp__tsumugi__*"], readable: [dir] }, parts());
+    expect(got.allowedTools).toEqual(["mcp__tsumugi__*", readRule(dir.toString())]);
   });
 });

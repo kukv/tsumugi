@@ -11,6 +11,7 @@ import path from "node:path";
 import type { StartOptions } from "../src/app/session/cli";
 import * as agent from "../src/domain/agent/agent";
 import * as fspath from "../src/domain/fspath/fspath";
+import * as model from "../src/domain/model/model";
 import * as timeline from "../src/domain/timeline/timeline";
 import { ClaudeAdapter } from "../src/infra/agent/claude/adapter";
 import { install } from "../src/infra/plugin/plugin";
@@ -185,13 +186,14 @@ async function record(sc: Scenario, bin: string, pluginDir: string): Promise<voi
   const opts: StartOptions = {
     cwd: fspath.newAbs(work),
     systemPrompt: "あなたは tsumugi の録画用のエージェント。頼まれたことだけを短く行う。",
-    model: "haiku",
+    choice: new model.Choice({ model: model.newID("haiku"), effort: "" }),
     resume: agent.zeroSessionID,
     pluginDir: fspath.newAbs(pluginDir),
     env: [],
     permissionMode: sc.permissionMode,
     allowedTools: [],
     disallowedTools: [],
+    readable: [],
     guard: {
       ok: true,
       value: { kind: "agent", worktree: fspath.newAbs(work), taskDir: fspath.zeroAbs, approved: async () => true },

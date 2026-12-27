@@ -31,6 +31,11 @@ const requestKeys = {
   createTask: true,
   timeline: true,
   commands: true,
+  models: true,
+  setModel: true,
+  addAttachment: true,
+  removeAttachment: true,
+  attachmentData: true,
   send: true,
   interrupt: true,
   respondPermission: true,
@@ -183,7 +188,10 @@ describe("終わり始めたあと", () => {
     const { tk, a } = leadTask();
     const e = newEnv([], [tk], []);
     const h = handlers(e.s, errorMarshaler(e.deps.settings), () => false);
-    expect(await h.send({ agentId: a.id.toString(), text: "直して" })).toEqual({ ok: true, value: undefined });
+    expect(await h.send({ agentId: a.id.toString(), text: "直して", attachments: [] })).toEqual({
+      ok: true,
+      value: undefined,
+    });
     expect(e.cli.starts().length).toBeGreaterThan(0);
   });
 
@@ -197,7 +205,7 @@ describe("終わり始めたあと", () => {
     await e.sessions.stopAll();
     const send = spyOn(e.s, "send");
     try {
-      expect(await h.send({ agentId: a.id.toString(), text: "直して" })).toEqual({
+      expect(await h.send({ agentId: a.id.toString(), text: "直して", attachments: [] })).toEqual({
         ok: false,
         error: { code: "conflict", message: "アプリを終了しています" },
       });
