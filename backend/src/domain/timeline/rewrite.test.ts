@@ -517,6 +517,24 @@ describe("TestCompactedInViews", () => {
   });
 });
 
+// クリアされたことは、その場所に 1 行で出し、前のやり取りも残す
+describe("TestClearedInViews", () => {
+  test("クリアの前後のやり取りのあいだに出す", () => {
+    const cleared = ev({ kind: timeline.kindCleared });
+    const evs = [U("U1"), S("S1"), A("A1"), E, U("/clear"), cleared, S("S2"), E, U("U2"), A("A2"), E];
+    for (const build of [timeline.build, timeline.buildLead]) {
+      expect(build(evs, () => false).map((it) => it.kind)).toEqual([
+        "message",
+        "message",
+        "message",
+        "cleared",
+        "message",
+        "message",
+      ]);
+    }
+  });
+});
+
 describe("TestRewriteInViews", () => {
   const evs = [U("U1"), S("S1"), A("A1"), E, U("U2"), A("A2"), W("U2", "A1"), U("U3")];
   test("画面の項目と要約から、消えた分を除く", () => {

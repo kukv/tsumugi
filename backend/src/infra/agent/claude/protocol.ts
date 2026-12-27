@@ -58,6 +58,9 @@ export function eventsOf(msg: SDKMessage): timeline.Event[] {
       if (subtype === "compact_boundary" && str(m["parent_tool_use_id"]) === "")
         return [new timeline.Event({ kind: timeline.kindCompacted, at })];
       return [];
+    // 新しいセッション ID は、続く init で届く
+    case "conversation_reset":
+      return [new timeline.Event({ kind: timeline.kindCleared, at })];
     case "assistant":
       return assistantEvents(m["message"], at, pointID(m));
     case "user":

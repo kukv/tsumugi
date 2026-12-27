@@ -15,6 +15,7 @@ import {
   sampleNoticeTimeline,
   sampleRestartedTimeline,
   sampleCompactedTimeline,
+  sampleClearedTimeline,
 } from "../../testing/samples";
 import { stubScroll } from "../../testing/stubScroll";
 import { ConversationPane } from "./ConversationPane";
@@ -298,6 +299,18 @@ test("圧縮された所に目印を出し、前後の作業を分ける。編�
   expect(before.compareDocumentPosition(mark) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(mark.compareDocumentPosition(after) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(screen.getAllByRole("button", { name: "編集" })).toHaveLength(1);
+});
+
+test("クリアされた所に目印を出し、前のやり取りも残す", async () => {
+  renderWithApi(<Pane agent={sampleAgent} />, { api: fakeApi({ timeline: async () => sampleClearedTimeline }) });
+
+  const mark = await screen.findByText(
+    "会話がクリアされました。これより前のやり取りは、エージェントに引き継がれません。",
+  );
+  const before = screen.getByText("直しました。");
+  const after = screen.getByText("次は README を直して");
+  expect(before.compareDocumentPosition(mark) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(mark.compareDocumentPosition(after) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
 
 // sampleTimeline の返事待ちの確認(req_01)と、その後ろに続くメッセージ

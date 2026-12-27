@@ -8,7 +8,7 @@ import { parseQuestions, type Question } from "./question";
 import { current } from "./rewrite";
 
 // 画面の項目の種類。
-export type ItemKind = "message" | "work" | "permission" | "question" | "error" | "compacted";
+export type ItemKind = "message" | "work" | "permission" | "question" | "error" | "compacted" | "cleared";
 
 export const itemMessage: ItemKind = "message";
 export const itemWork: ItemKind = "work";
@@ -17,6 +17,8 @@ export const itemQuestion: ItemKind = "question";
 export const itemError: ItemKind = "error";
 // 会話が圧縮された所の目印。文は画面が決める。
 export const itemCompacted: ItemKind = "compacted";
+// 会話がクリアされた所の目印。文は画面が決める。
+export const itemCleared: ItemKind = "cleared";
 
 export function parseItemKind(raw: string): ItemKind {
   switch (raw) {
@@ -26,6 +28,7 @@ export function parseItemKind(raw: string): ItemKind {
     case itemQuestion:
     case itemError:
     case itemCompacted:
+    case itemCleared:
       return raw;
   }
   throw new ValidationError(`時系列の項目の種類 ${quote(raw)} が正しくありません`);
@@ -350,6 +353,8 @@ function assemble(
       );
     } else if (event.isCompacted(ev.kind)) {
       push({ kind: itemCompacted, at: ev.at });
+    } else if (event.isCleared(ev.kind)) {
+      push({ kind: itemCleared, at: ev.at });
     } else if (event.isError(ev.kind) || (event.isTurnEnd(ev.kind) && ev.isError)) {
       push({ kind: itemError, at: ev.at, text: ev.text });
     }

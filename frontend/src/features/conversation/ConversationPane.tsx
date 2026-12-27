@@ -353,12 +353,19 @@ function TimelineItem({ agent, item, focusRef, editing, refocusRef, onEditingCha
       );
     case "compacted":
       // 圧縮のあとも、次の応答までは戻る先が無いので編集できない
-      return (
-        <p className="m-0 flex items-center gap-3 text-xs text-ink-sub before:h-px before:min-w-4 before:flex-1 before:bg-line after:h-px after:min-w-4 after:flex-1 after:bg-line">
-          会話が圧縮されました。次の応答より前の発言は編集できません。
-        </p>
-      );
+      return <Divider>会話が圧縮されました。次の応答より前の発言は編集できません。</Divider>;
+    case "cleared":
+      return <Divider>会話がクリアされました。これより前のやり取りは、エージェントに引き継がれません。</Divider>;
     default:
       return null;
   }
+}
+
+// Divider は、会話の流れの区切り(圧縮、クリア)を線と 1 行の文で出す。
+function Divider({ children }: { children: ReactNode }) {
+  return (
+    <p className="m-0 flex items-center gap-3 text-xs text-ink-sub before:h-px before:min-w-4 before:flex-1 before:bg-line after:h-px after:min-w-4 after:flex-1 after:bg-line">
+      {children}
+    </p>
+  );
 }
