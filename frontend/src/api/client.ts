@@ -12,6 +12,8 @@ export type OptionView = rpc.OptionView;
 export type CreateTaskInput = rpc.CreateTaskInput;
 export type SettingsView = rpc.SettingsView;
 export type WorkspaceClosedView = rpc.WorkspaceClosedView;
+export type PolicyView = rpc.PolicyView;
+export type PolicySavedView = rpc.PolicySavedView;
 export type ChangesView = rpc.ChangesView;
 export type OutcomeView = rpc.OutcomeView;
 export type PullRequestView = rpc.PullRequestView;
@@ -130,9 +132,15 @@ export interface Api {
   closeWorkspace(name: string, removeDir: boolean): Promise<WorkspaceClosedView>;
   // ワークスペースの方針のファイルを、利用者の既定のアプリで開く(無ければ雛形を書いてから開く)
   openPolicy(name: string): Promise<void>;
+  // 編集するワークスペースの方針(無ければ雛形。ファイルは作らない)
+  policy(name: string): Promise<PolicyView>;
+  // base は編集を始めたときの方針。ほかで変更されていれば書かずに、saved: false と今の方針を返す
+  savePolicy(name: string, text: string, base: string): Promise<PolicySavedView>;
   // ワークスペースのエージェントに、実装の前の spec の承認を求めるかを切り替える
   setSpecReview(name: string, on: boolean): Promise<void>;
   setSandbox(name: string, on: boolean): Promise<void>;
+  // 画面に見せる名前だけを変える。name は作ったときの名前(WorkspaceView の name)で、変わらない
+  renameWorkspace(name: string, title: string): Promise<void>;
   settings(): Promise<SettingsView>;
   // 置き場所を保存し、まだなら既存のワークスペースを取り込む(取り込みに失敗しても、もう一度呼べる)
   saveLocations(input: LocationsInput): Promise<void>;

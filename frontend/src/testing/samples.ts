@@ -6,6 +6,7 @@ import type {
   ItemView,
   ModelView,
   OutcomeView,
+  PolicyView,
   PullRequestView,
   RepoOptionView,
   SettingsView,
@@ -232,6 +233,7 @@ export const sampleNotHostedPullRequest: PullRequestView = { ...sampleNoPullRequ
 export const sampleTree: WorkspaceView[] = [
   {
     name: "home-lab",
+    title: "home-lab",
     dir: "/Users/me/dev/workspaces/home-lab",
     repos: ["/Users/me/ghq/github.com/kukv/warden-tf", "/Users/me/ghq/github.com/kukv/aurora"],
     specReview: true,
@@ -241,6 +243,7 @@ export const sampleTree: WorkspaceView[] = [
   },
   {
     name: "task-mgmt",
+    title: "task-mgmt",
     dir: "/Users/me/dev/workspaces/task-mgmt",
     repos: ["/Users/me/ghq/github.com/kukv/harbor"],
     specReview: true,
@@ -256,6 +259,7 @@ export const sampleManyWorkspaces: WorkspaceView[] = [
   ...sampleTree,
   ...["dotfiles", "blog", "infra", "sandbox", "notes"].map((name) => ({
     name,
+    title: name,
     dir: `/Users/me/dev/workspaces/${name}`,
     repos: [],
     specReview: true,
@@ -815,4 +819,18 @@ export const sampleAttachmentItem: ItemView = {
     { id: "file-1", name: "画面.png", size: 120, image: true },
     { id: "file-2", name: "server.log", size: 2048, image: false },
   ],
+};
+
+export const samplePolicy: PolicyView = {
+  text: `# ワークスペースの方針
+
+## リード
+
+- 要件に関わる点は、利用者に上げてください。
+
+## エージェント
+
+- 範囲が広がりそうなときは、実装の前にリードに上げてください。
+`,
+  exists: true,
 };

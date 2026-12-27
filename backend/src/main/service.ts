@@ -40,6 +40,8 @@ import type {
   ModelChoiceInput,
   ModelView,
   PlanUsageView,
+  PolicySavedView,
+  PolicyView,
   PullRequestView,
   RepoInput,
   RepoOptionView,
@@ -164,6 +166,20 @@ export class Service {
     if (!this.d.openPath(p.toString())) throw new ConflictError("方針ファイルを開けません");
   }
 
+  // policy は編集するワークスペースの方針を返す。ファイルが無ければ雛形を返し、ファイルは作らない。
+  async policy(name: string): Promise<PolicyView> {
+    const { text, exists } = await this.d.workspaces.policy(workspace.newName(name));
+    return { text, exists };
+  }
+
+  // savePolicy はワークスペースの方針を text にする。base は編集を始めたときの方針の text。
+  // 今の方針が base と違えば(ほかで変更されていれば)書かずに、saved を false にして今の方針を返す。
+  // 動いているリードとエージェントには、それぞれの次の起動か再開まで効かない。
+  async savePolicy(name: string, text: string, base: string): Promise<PolicySavedView> {
+    const { saved, current } = await this.d.workspaces.savePolicy(workspace.newName(name), text, base);
+    return { saved, current: { text: current.text, exists: current.exists } };
+  }
+
   // setSpecReview はワークスペースの、エージェントに spec の承認を求めるかを切り替える。
   // 要らないにしたら、そのワークスペースの承認待ちのエージェントを承認済みにする(あとで要るに戻しても、作業の途中で止めないため)。
   // 動いているエージェントには次の再開まで効かない。ワークスペースの切り替えは画面へ知らせないので、画面は呼んだあとにツリーを取り直す。
@@ -177,6 +193,13 @@ export class Service {
   // 動いているリードとエージェントには、それぞれの次の起動か再開まで効かない。ワークスペースの切り替えは画面へ知らせないので、画面は呼んだあとにツリーを取り直す。
   async setSandbox(name: string, on: boolean): Promise<void> {
     await this.d.workspaces.setSandbox(workspace.newName(name), on);
+  }
+
+  // renameWorkspace はワークスペースの表示名を変える(name は作ったときの名前で、ディレクトリとともに変わらない)。前後の空白は落とす。
+  // 空と制御文字と長すぎる名前は ValidationError、ほかのワークスペースと同じ名前は ConflictError。
+  // 変更は画面へ知らせないので、画面は呼んだあとにツリーを取り直す。
+  async renameWorkspace(name: string, title: string): Promise<void> {
+    await this.d.workspaces.rename(workspace.newName(name), workspace.newTitle(title));
   }
 
   // createTask はタスクを作る。リポの数(0 個を含む)に関わらず、リードのいるタスクになる。

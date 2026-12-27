@@ -45,10 +45,10 @@ describe("waitingMembers", () => {
     };
     const tree = [sampleTree[0], { ...sampleTree[1], tasks: [team] }];
     expect(waitingMembers(tree)).toEqual([
-      { task: sampleTask, agent: sampleTask.agents[0] },
-      { task: sampleTeamTask, agent: sampleTeamAgent },
-      { task: team, agent: lead },
-      { task: team, agent: sampleTeamAgent },
+      { workspace: tree[0], task: sampleTask, agent: sampleTask.agents[0] },
+      { workspace: tree[0], task: sampleTeamTask, agent: sampleTeamAgent },
+      { workspace: tree[1], task: team, agent: lead },
+      { workspace: tree[1], task: team, agent: sampleTeamAgent },
     ]);
   });
 });

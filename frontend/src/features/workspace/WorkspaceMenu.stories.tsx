@@ -16,9 +16,11 @@ const meta: Meta<typeof WorkspaceMenu> = {
     onPick: () => {},
     onNew: () => {},
     onClose: () => {},
+    onEditPolicy: () => {},
     onOpenPolicy: () => {},
     onToggleSpecReview: () => {},
     onToggleSandbox: () => {},
+    onRename: () => {},
   },
   // 開いた状態から始める
   render: function Opened(args) {

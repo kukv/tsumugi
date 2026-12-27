@@ -1,6 +1,7 @@
 // ワークスペースのユースケースと、それが使う境界の型。
 import { ConflictError } from "../../domain/errors";
 import type * as fspath from "../../domain/fspath/fspath";
+import type { Maybe } from "../../domain/maybe";
 import type * as repo from "../../domain/repo/repo";
 import type * as settings from "../../domain/settings/settings";
 import * as task from "../../domain/task/task";
@@ -20,6 +21,11 @@ export interface Dirs {
   // ensurePolicy は dir の直下の方針ファイルが無ければ template を書き、そのパスを返す。あれば書かない。
   // dir が無いときと、方針ファイルがふつうのファイルでないときは ConflictError を投げる。
   ensurePolicy(dir: fspath.Abs, template: string, signal?: AbortSignal): Promise<fspath.Abs>;
+  // loadPolicy は編集する方針ファイルを読む。無ければ { ok: false }。
+  // dir が無いときと、方針ファイルがふつうのファイルでないか UTF-8 でないときは ConflictError を投げる。
+  loadPolicy(dir: fspath.Abs, signal?: AbortSignal): Promise<Maybe<string>>;
+  // savePolicy は方針ファイルを text にする。無ければ作る。dir が無いときと、書く権限が無いときは ConflictError を投げる。
+  savePolicy(dir: fspath.Abs, text: string, signal?: AbortSignal): Promise<void>;
 }
 
 // TaskLister はタスクの一覧。ワークスペースを閉じてよいかの判定に使う。
@@ -76,10 +82,11 @@ export class Service {
   }
 
   // ワークスペースの置き場所の下にディレクトリを作り、空のワークスペースとして保存する。
-  // 置き場所が決まっていなければ ConflictError を投げる。
+  // 置き場所が決まっていないときと、名前がほかのワークスペースとぶつかるときは ConflictError を投げる。
   async create(name: workspace.Name, signal?: AbortSignal): Promise<workspace.Workspace> {
     const st = await this.deps.st.load(signal);
     if (!st.ready()) throw new ConflictError(notReady);
+    workspace.requireCreatable(name, await this.deps.repo.list(signal));
     const dir = await this.deps.dirs.create(st.locations.workspaceRoot, name, signal);
     const w = workspace.open(name, dir, []);
     await this.deps.repo.save(w, signal);
@@ -101,24 +108,49 @@ export class Service {
 
   // name のワークスペースの、エージェントに spec の承認を求めるかを切り替えて保存し、保存したワークスペースを返す。
   // なければ NotFoundError を投げる。
-  async setSpecReview(name: workspace.Name, on: boolean, signal?: AbortSignal): Promise<workspace.Workspace> {
-    const w = workspace.withSpecReview(await this.deps.repo.find(name, signal), on);
-    await this.deps.repo.save(w, signal);
-    return w;
+  setSpecReview(name: workspace.Name, on: boolean, signal?: AbortSignal): Promise<workspace.Workspace> {
+    return this.deps.repo.update(name, (cur) => workspace.withSpecReview(cur, on), signal);
   }
 
   // name のワークスペースの、サンドボックスを使うかを切り替えて保存し、保存したワークスペースを返す。
   // なければ NotFoundError を投げる。
-  async setSandbox(name: workspace.Name, on: boolean, signal?: AbortSignal): Promise<workspace.Workspace> {
-    const w = workspace.withSandbox(await this.deps.repo.find(name, signal), on);
-    await this.deps.repo.save(w, signal);
-    return w;
+  setSandbox(name: workspace.Name, on: boolean, signal?: AbortSignal): Promise<workspace.Workspace> {
+    return this.deps.repo.update(name, (cur) => workspace.withSandbox(cur, on), signal);
+  }
+
+  // name のワークスペースの表示名を title にして保存する。ディレクトリは変えない。
+  // なければ NotFoundError、ほかのワークスペースと同じ名前なら ConflictError を投げる。
+  async rename(name: workspace.Name, title: workspace.Title, signal?: AbortSignal): Promise<void> {
+    await this.deps.repo.update(name, (cur, all) => workspace.rename(cur, title, all), signal);
   }
 
   // name のワークスペースの方針ファイルのパスを返す。ファイルが無ければ雛形(厳しめ)を書く。なければ NotFoundError を投げる。
   async preparePolicy(name: workspace.Name, signal?: AbortSignal): Promise<fspath.Abs> {
     const w = await this.deps.repo.find(name, signal);
     return this.deps.dirs.ensurePolicy(w.dir, workspace.policy.strictTemplate, signal);
+  }
+
+  // name のワークスペースの、編集する方針を返す。ファイルが無ければ雛形を返し、書かない。なければ NotFoundError を投げる。
+  async policy(name: workspace.Name, signal?: AbortSignal): Promise<workspace.policy.Draft> {
+    const w = await this.deps.repo.find(name, signal);
+    return workspace.policy.draft(await this.deps.dirs.loadPolicy(w.dir, signal));
+  }
+
+  // name のワークスペースの、base から編集した方針 text を保存する。なければ NotFoundError を投げる。
+  // 編集のあいだにほかで変更されていれば、書かずに saved を false にして今の方針を返す。
+  // 比べてから書くまでのごく短いあいだの変更は防げない。
+  async savePolicy(
+    name: workspace.Name,
+    text: string,
+    base: string,
+    signal?: AbortSignal,
+  ): Promise<{ saved: boolean; current: workspace.policy.Draft }> {
+    const w = await this.deps.repo.find(name, signal);
+    const file = await this.deps.dirs.loadPolicy(w.dir, signal);
+    const next = workspace.policy.rewrite(file, base, text);
+    if (!next.ok) return { saved: false, current: workspace.policy.draft(file) };
+    await this.deps.dirs.savePolicy(w.dir, next.value, signal);
+    return { saved: true, current: workspace.policy.draft(next) };
   }
 
   // ワークスペースを閉じる。タスクが残っていれば ConflictError を投げる。

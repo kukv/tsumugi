@@ -12,7 +12,7 @@ import { trimSpace } from "../domain/strings";
 import type * as task from "../domain/task/task";
 import type * as timeline from "../domain/timeline/timeline";
 import type * as usage from "../domain/usage/usage";
-import type * as workspace from "../domain/workspace/workspace";
+import * as workspace from "../domain/workspace/workspace";
 import type {
   AnswerInput,
   AttachmentView,
@@ -42,6 +42,7 @@ export function treeView(
     ts.filter((t) => t.workspace.equals(w.name) && t.archived === archived).map((t) => taskView(t, status, roots));
   return ws.map((w) => ({
     name: w.name.toString(),
+    title: workspace.displayName(w),
     dir: w.dir.toString(),
     repos: w.repos.map((r) => r.toString()),
     specReview: w.specReview,

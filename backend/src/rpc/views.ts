@@ -47,9 +47,11 @@ export type OutcomeView = {
 // WorkspaceView はワークスペース。dir は記録にあるディレクトリ(今の置き場所から組み立てない)。
 // specReview は、エージェントに実装の前の spec の承認を求めるか。
 // sandbox は、エージェントをサンドボックスの中で動かすか。
+// name は作ったときの名前で、ワークスペースを指すのに使う。title は画面に見せる名前(表示名を付けていなければ name と同じ)。
 // tasks はアーカイブしていないタスク、archivedTasks はアーカイブしたタスク。
 export type WorkspaceView = {
   name: string;
+  title: string;
   dir: string;
   repos: string[];
   specReview: boolean;
@@ -62,6 +64,20 @@ export type WorkspaceView = {
 export type WorkspaceClosedView = {
   dirKept: boolean;
   dir: string;
+};
+
+// PolicyView は編集するワークスペースの方針。text はファイル全体で、改行は \n にそろえる。
+// ファイルが無ければ、exists は false、text は今効いている雛形。
+export type PolicyView = {
+  text: string;
+  exists: boolean;
+};
+
+// PolicySavedView は方針を保存した結果。編集のあいだにほかで変更されていれば、書かずに saved を false にする。
+// current は今の方針(保存したときは、保存した内容)。
+export type PolicySavedView = {
+  saved: boolean;
+  current: PolicyView;
 };
 
 // ToolView は作業の中の 1 行。name は CLI の道具の名前、label は画面に出す名前、input は JSON の文字列。

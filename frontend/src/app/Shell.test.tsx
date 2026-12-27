@@ -464,6 +464,7 @@ function creating(initial: WorkspaceView[]): Partial<Api> {
         ...tree,
         {
           name,
+          title: name,
           dir: `/Users/me/dev/workspaces/${name}`,
           repos: [],
           specReview: true,
@@ -558,6 +559,7 @@ test("タスクの無いワークスペースでは、作り方を案内し、�
       tree: async () => [
         {
           name: "blog",
+          title: "blog",
           dir: "/Users/me/dev/workspaces/blog",
           repos: [],
           specReview: true,
@@ -843,6 +845,7 @@ test("ワークスペースを閉じる確認の間に通知から別の会話�
     sampleTree[0],
     {
       name: "blog",
+      title: "blog",
       dir: "/Users/me/dev/workspaces/blog",
       repos: [],
       specReview: true,
@@ -999,6 +1002,19 @@ test("「方針を開く」で、選んでいるワークスペースの方針�
   await waitFor(() => expect(openPolicy).toHaveBeenCalledWith("home-lab"));
 });
 
+test("「方針を編集」で、選んでいるワークスペースの方針をアプリの中で編集し、閉じるとフォーカスを戻す", async () => {
+  const policy = vi.fn(async () => ({ text: "今の方針", exists: true }));
+  const { user } = await start({ policy });
+  await pick(user, "ワークスペース home-lab", "方針を編集");
+  const field = await screen.findByRole("textbox", { name: "tsumugi.md" });
+  await waitFor(() => expect(document.activeElement).toBe(field));
+  expect(policy).toHaveBeenCalledWith("home-lab");
+
+  await user.click(button("キャンセル"));
+  await noDialog();
+  expect(document.activeElement).toBe(button("ワークスペース home-lab"));
+});
+
 // sampleTeamTask のメンバー全員を同じ状態にしたツリー。先頭のタスク(fix-warden-login)はそのまま
 const teamTree = (status: string): WorkspaceView[] => [
   {
@@ -1118,4 +1134,28 @@ test("アーカイブに失敗したら、通知で知らせる", async () => {
   await composerFocused("warden-tf");
   await pick(user, "タスクのメニュー", "アーカイブ");
   await waitFor(() => expect(screen.getByTestId("notice").textContent).toBe("予期しないエラーが起きました"));
+});
+
+test("ワークスペースの名前を変えると、画面の名前が替わり、見ているタスクはそのまま", async () => {
+  let tree: WorkspaceView[] = sampleTree;
+  const renameWorkspace = vi.fn(async (name: string, title: string) => {
+    tree = tree.map((w) => (w.name === name ? { ...w, title } : w));
+  });
+  const { user } = await start({ tree: async () => tree, renameWorkspace });
+  await user.click(await row(/^コールバックを揃える 対応待ち/));
+  expect(await heading("コールバックを揃える")).toBeTruthy();
+
+  await pick(user, "ワークスペース home-lab", "名前を変更");
+  const field = await screen.findByRole("textbox", { name: "名前" });
+  // ダイアログを開いているあいだは、ショートカットで移らない
+  await user.keyboard("{Meta>}2{/Meta}");
+  await user.clear(field);
+  await user.type(field, "自宅{Enter}");
+  await noDialog();
+
+  expect(renameWorkspace.mock.calls).toEqual([["home-lab", "自宅"]]);
+  expect(await switcher("自宅")).toBeTruthy();
+  expect(await heading("コールバックを揃える")).toBeTruthy();
+  await user.click(button("対応待ち 2 件"));
+  expect((await screen.findAllByText(/^自宅 \/ /)).length).toBeGreaterThan(0);
 });

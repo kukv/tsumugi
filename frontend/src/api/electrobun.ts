@@ -71,8 +71,11 @@ export function createElectrobunApi(request: Request): Api {
     setViewing: (agentId) => call(request, "setViewing", { agentId }),
     closeWorkspace: (name, removeDir) => call(request, "closeWorkspace", { name, removeDir }),
     openPolicy: (name) => call(request, "openPolicy", { name }),
+    policy: (name) => call(request, "policy", { name }),
+    savePolicy: (name, text, base) => call(request, "savePolicy", { name, text, base }),
     setSpecReview: (name, on) => call(request, "setSpecReview", { name, on }),
     setSandbox: (name, on) => call(request, "setSandbox", { name, on }),
+    renameWorkspace: (name, title) => call(request, "renameWorkspace", { name, title }),
     settings: async () => {
       const s = await call(request, "settings", undefined);
       return { ...s, repoRoots: s.repoRoots ?? [] };

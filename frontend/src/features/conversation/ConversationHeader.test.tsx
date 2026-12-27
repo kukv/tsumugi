@@ -195,6 +195,7 @@ test("名前を変えたら、ツリーを取り直した名前が出る", async
   const tree = async () => [
     {
       name: "home-lab",
+      title: "home-lab",
       dir: "/Users/me/dev/workspaces/home-lab",
       repos: [],
       specReview: true,

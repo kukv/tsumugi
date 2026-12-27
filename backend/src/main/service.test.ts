@@ -620,3 +620,21 @@ describe("アーカイブ", () => {
     expect(await ids()).toEqual({ tasks: [id], archived: [] });
   });
 });
+
+describe("renameWorkspace", () => {
+  test("title だけが変わり、タスクは同じワークスペースに残る", async () => {
+    const { tk } = soloTask();
+    const { s } = newEnv([alphaOf(tk)], [tk], []);
+    const before = at(await s.tree(), 0);
+    expect(before.title).toBe(before.name);
+    await s.renameWorkspace(before.name, " 自宅 ");
+    expect(await s.tree()).toEqual([{ ...before, title: "自宅" }]);
+    expect(before.tasks.length).toBe(1);
+  });
+
+  test("居ない名前は NotFoundError、正しくない名前は入力の誤り", async () => {
+    const { s } = newEnv([alpha()], [], []);
+    await expect(s.renameWorkspace("nope", "自宅")).rejects.toBeInstanceOf(NotFoundError);
+    await expect(s.renameWorkspace("alpha", " ")).rejects.toBeInstanceOf(ValidationError);
+  });
+});

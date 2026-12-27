@@ -163,6 +163,16 @@ describe("TestCreateWorkspaceConflict", () => {
   });
 });
 
+describe("TestCreateRefusesTakenName", () => {
+  test("名前を変えたワークスペースの元の名前では、ディレクトリを作らずに断る", async () => {
+    const { svc, r, dirs, w } = closeFixture(true);
+    await svc.rename(w.name, dws.newTitle("自宅"));
+    await expect(svc.create(w.name)).rejects.toBeInstanceOf(ConflictError);
+    expect(dirs.createCalls).toEqual([]);
+    expect(r.items).toEqual([{ ...w, title: dws.newTitle("自宅") }]);
+  });
+});
+
 // closeFixture は ws を 1 つだけ持つ Service とフェイクを返す。
 function closeFixture(onlyLinks: boolean, ...tasks: task.Task[]) {
   const w = dws.open(mustName("alpha"), mustAbs("/ws/alpha"), []);
@@ -292,5 +302,37 @@ describe("TestPreparePolicy", () => {
   test("居ない名前は NotFoundError", async () => {
     const { svc } = closeFixture(true);
     await expect(svc.preparePolicy(mustName("nope"))).rejects.toBeInstanceOf(NotFoundError);
+  });
+});
+
+describe("TestSavePolicy", () => {
+  test("ファイルが無ければ雛形を返し、保存するまで書かない", async () => {
+    const { svc, dirs, w } = closeFixture(true);
+    const got = await svc.policy(w.name);
+    expect(got).toEqual({ text: dws.policy.strictTemplate, exists: false });
+    expect(dirs.policies.size).toBe(0);
+
+    expect(await svc.savePolicy(w.name, "# 新しい方針\n", got.text)).toEqual({
+      saved: true,
+      current: { text: "# 新しい方針\n", exists: true },
+    });
+    expect(await svc.policy(w.name)).toEqual({ text: "# 新しい方針\n", exists: true });
+  });
+
+  test("編集のあいだに変更されていれば、書かずに今の方針を返す", async () => {
+    const { svc, dirs, w } = closeFixture(true);
+    const p = w.dir.join(dws.policy.fileName).toString();
+    dirs.policies.set(p, "ほかの変更");
+    expect(await svc.savePolicy(w.name, "自分の編集", "元の方針")).toEqual({
+      saved: false,
+      current: { text: "ほかの変更", exists: true },
+    });
+    expect(dirs.policies.get(p)).toBe("ほかの変更");
+  });
+
+  test("居ない名前は NotFoundError", async () => {
+    const { svc } = closeFixture(true);
+    await expect(svc.policy(mustName("nope"))).rejects.toBeInstanceOf(NotFoundError);
+    await expect(svc.savePolicy(mustName("nope"), "a", "b")).rejects.toBeInstanceOf(NotFoundError);
   });
 });

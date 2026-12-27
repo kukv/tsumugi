@@ -55,6 +55,7 @@ export const タスク0件: Story = {
       tree: async () => [
         {
           name: "blog",
+          title: "blog",
           dir: "/Users/me/dev/workspaces/blog",
           repos: [],
           specReview: true,

@@ -494,6 +494,87 @@ describe("TestEnsurePolicy", () => {
   });
 });
 
+describe("TestLoadAndSavePolicy", () => {
+  test("無ければ無いと返し、保存で作る", async () => {
+    const base = abs(tempDir());
+    const d = new Dirs();
+    expect(await d.loadPolicy(base)).toEqual({ ok: false });
+    await d.savePolicy(base, "## リード\n日本語\n");
+    expect(await d.loadPolicy(base)).toEqual({ ok: true, value: "## リード\n日本語\n" });
+  });
+
+  test("短い文で上書きしても、前の中身が残らない", async () => {
+    const base = abs(tempDir());
+    const d = new Dirs();
+    await d.savePolicy(base, "長い方針の文\n");
+    await d.savePolicy(base, "短い\n");
+    expect(await d.loadPolicy(base)).toEqual({ ok: true, value: "短い\n" });
+  });
+
+  test("ワークスペースのフォルダが無ければ ConflictError", async () => {
+    const gone = abs(path.join(tempDir(), "gone"));
+    const d = new Dirs();
+    for (const got of [await rejection(d.loadPolicy(gone)), await rejection(d.savePolicy(gone, "x"))]) {
+      expect(got).toBeInstanceOf(ConflictError);
+      expect((got as Error).message).toBe(
+        "いまの状態ではできません: 方針ファイルを書けません: ワークスペースのフォルダがありません",
+      );
+    }
+  });
+
+  test("tsumugi.md がフォルダなら ConflictError", async () => {
+    const base = tempDir();
+    mkdir(path.join(base, "tsumugi.md"));
+    const got = await rejection(new Dirs().loadPolicy(abs(base)));
+    expect(got).toBeInstanceOf(ConflictError);
+    expect((got as Error).message).toBe(
+      "いまの状態ではできません: 方針ファイルを開けません: tsumugi.md がファイルではありません",
+    );
+  });
+
+  test("UTF-8 でなければ ConflictError", async () => {
+    const base = tempDir();
+    // Shift_JIS の「方針」
+    writeFileSync(path.join(base, "tsumugi.md"), Buffer.from([0x95, 0xfb, 0x90, 0x6a]), { mode: 0o600 });
+    const got = await rejection(new Dirs().loadPolicy(abs(base)));
+    expect(got).toBeInstanceOf(ConflictError);
+    expect((got as Error).message).toBe(
+      "いまの状態ではできません: 方針ファイルを開けません: tsumugi.md の文字コードが UTF-8 ではありません",
+    );
+  });
+
+  test("書く権限が無ければ ConflictError で、中身を変えない", async () => {
+    const base = tempDir();
+    const p = path.join(base, "tsumugi.md");
+    writeFileSync(p, "# 自分の方針\n", { mode: 0o600 });
+    chmodSync(p, 0o400);
+    // Windows では読み取り専用のままだと後始末で消せない
+    cleanups.push(() => chmodSync(p, 0o600));
+    const got = await rejection(new Dirs().savePolicy(abs(base), "x"));
+    expect(got).toBeInstanceOf(ConflictError);
+    expect((got as Error).message).toBe(
+      "いまの状態ではできません: 方針ファイルを書けません: 書き込みの権限がありません",
+    );
+    expect(readFileSync(p, "utf8")).toBe("# 自分の方針\n");
+  });
+
+  withLinks("リンクなら行き先に書き、リンクのまま残す", async () => {
+    const base = tempDir();
+    const target = path.join(base, "mine.md");
+    writeFileSync(target, "# 前\n", { mode: 0o600 });
+    symlink(target, path.join(base, "tsumugi.md"));
+    await new Dirs().savePolicy(abs(base), "# 後\n");
+    expect(readFileSync(target, "utf8")).toBe("# 後\n");
+    expect(lstatSync(path.join(base, "tsumugi.md")).isSymbolicLink()).toBe(true);
+  });
+
+  withLinks("行き先の無いリンクなら ConflictError", async () => {
+    const base = tempDir();
+    symlink(path.join(base, "missing.md"), path.join(base, "tsumugi.md"));
+    expect(await rejection(new Dirs().loadPolicy(abs(base)))).toBeInstanceOf(ConflictError);
+  });
+});
+
 // Windows の Bun の rm と removeIfOnlyLinks が、リンクの中へ入って行き先を消さないことを確かめる。
 describe("Review Focus", () => {
   // newLinkedWorkspace は、中身のあるディレクトリを指すディレクトリのリンクを置いたワークスペースを作る。

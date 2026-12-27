@@ -1,4 +1,4 @@
-import { Archive, FileText, Plus, Shield, ShieldCheck, ShieldOff } from "lucide-react";
+import { Archive, FilePen, FileText, Pencil, Plus, Shield, ShieldCheck, ShieldOff } from "lucide-react";
 import { type ReactElement, useState } from "react";
 import type { WorkspaceView } from "../../api/client";
 import { useApp } from "../../app/AppProviders";
@@ -24,12 +24,14 @@ type Props = RowsProps & {
   trigger: ReactElement;
   onNew: () => void;
   onClose: (name: string) => void;
+  onEditPolicy: (name: string) => void;
   onOpenPolicy: (name: string) => void;
   onToggleSpecReview: (name: string, on: boolean) => void;
   onToggleSandbox: (name: string, on: boolean) => void;
+  onRename: (name: string) => void;
 };
 
-// ワークスペースの切り替え(⌘O)。作成と、選んでいるワークスペースの方針・spec の承認とサンドボックスの切り替え・閉じる操作も入れる
+// ワークスペースの切り替え(⌘O)。作成と、選んでいるワークスペースの名前の変更・方針・spec の承認とサンドボックスの切り替え・閉じる操作も入れる
 export function WorkspaceMenu({
   workspaces,
   current,
@@ -39,9 +41,11 @@ export function WorkspaceMenu({
   onPick,
   onNew,
   onClose,
+  onEditPolicy,
   onOpenPolicy,
   onToggleSpecReview,
   onToggleSandbox,
+  onRename,
 }: Props) {
   const { platform } = useApp();
   // Windows の claude はサンドボックスに対応していないので、切り替えさせない
@@ -55,6 +59,12 @@ export function WorkspaceMenu({
       </PopoverItem>
       {current && (
         <>
+          <PopoverItem icon={Pencil} onSelect={() => onRename(current.name)}>
+            名前を変更
+          </PopoverItem>
+          <PopoverItem icon={FilePen} onSelect={() => onEditPolicy(current.name)}>
+            方針を編集
+          </PopoverItem>
           <PopoverItem icon={FileText} onSelect={() => onOpenPolicy(current.name)}>
             方針を開く
           </PopoverItem>
@@ -74,7 +84,7 @@ export function WorkspaceMenu({
             {noSandbox ? "サンドボックスなし" : current.sandbox ? "サンドボックス: オン" : "サンドボックス: オフ"}
           </PopoverItem>
           <PopoverItem icon={Archive} onSelect={() => onClose(current.name)}>
-            {current.name} を削除
+            {current.title} を削除
           </PopoverItem>
         </>
       )}
@@ -87,11 +97,12 @@ function Rows({ workspaces, current, onPick }: RowsProps) {
   const { platform } = useApp();
   const [query, setQuery] = useState("");
   const needle = query.trim().toLowerCase();
+  // 名前を変えても色が変わらないよう、作ったときの名前で決める
   const colors = workspaceColors(workspaces.map((w) => w.name));
   // 絞り込んでも、色と ⌘ の番号は元の並びのまま
   const rows = workspaces
     .map((workspace, index) => ({ workspace, index }))
-    .filter(({ workspace }) => workspace.name.toLowerCase().includes(needle));
+    .filter(({ workspace }) => workspace.title.toLowerCase().includes(needle));
   return (
     <>
       {workspaces.length > shortcutCount && (
@@ -116,8 +127,10 @@ function Rows({ workspaces, current, onPick }: RowsProps) {
           >
             {/* 読み上げの名前が続かないよう間を空ける(flex なので見た目は変わらない) */}
             <span className="flex h-10 items-center gap-2.5">
-              <WorkspaceBadge name={workspace.name} colorIndex={colors[index]} />
-              <span className="min-w-0 flex-1 truncate">{workspace.name}</span>{" "}
+              <WorkspaceBadge name={workspace.title} colorIndex={colors[index]} />
+              <span title={workspace.dir} className="min-w-0 flex-1 truncate">
+                {workspace.title}
+              </span>{" "}
               {waiting > 0 && <span className="text-2xs font-medium text-waiting">対応待ち {waiting}</span>}{" "}
               {index < shortcutCount && (
                 <kbd className="font-sans text-2xs text-ink-sub">{keyLabel(platform, String(index + 1))}</kbd>

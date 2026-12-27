@@ -14,6 +14,8 @@ import type { TaskActions } from "../features/task/TaskMenu";
 import { CloseWorkspaceSheet } from "../features/workspace/CloseWorkspaceSheet";
 import { leadOf, resolveSeen } from "../features/workspace/lastSeen";
 import { NewWorkspaceDialog } from "../features/workspace/NewWorkspaceDialog";
+import { PolicyDialog } from "../features/workspace/PolicyDialog";
+import { RenameWorkspaceDialog } from "../features/workspace/RenameWorkspaceDialog";
 import { Sidebar } from "../features/workspace/Sidebar";
 import { taskActivity } from "../features/workspace/taskStatus";
 import { useDoneTasks } from "../features/workspace/useDoneTasks";
@@ -65,6 +67,8 @@ export function Shell() {
   const [closingTaskId, setClosingTaskId] = useState<string | null>(null);
   const [archivingTaskId, setArchivingTaskId] = useState<string | null>(null);
   const [closingWorkspaceName, setClosingWorkspaceName] = useState<string | null>(null);
+  const [renamingWorkspaceName, setRenamingWorkspaceName] = useState<string | null>(null);
+  const [policyWorkspaceName, setPolicyWorkspaceName] = useState<string | null>(null);
   const [sidebarShown, setSidebarShown] = useState(true);
   // null はまだ選んでいない。既定では開いておく
   const [panelChoice, setPanelChoice] = useState<boolean | null>(null);
@@ -116,6 +120,8 @@ export function Shell() {
   const closingTask = [...tasks, ...archivedTasks].find((t) => t.id === closingTaskId) ?? null;
   const archivingTask = tasks.find((t) => t.id === archivingTaskId) ?? null;
   const closingWorkspace = workspaces.find((w) => w.name === closingWorkspaceName) ?? null;
+  const renamingWorkspace = workspaces.find((w) => w.name === renamingWorkspaceName) ?? null;
+  const policyWorkspace = workspaces.find((w) => w.name === policyWorkspaceName) ?? null;
   const panelShown = task !== null && (panelChoice ?? true);
 
   // 通知の会話に切り替える。ツリーにまだ無ければ(起動した直後や、増えたばかりのエージェント)、取り直して出るまで待つ。
@@ -163,7 +169,13 @@ export function Shell() {
   // ⌘⇧S でサイドバーの開閉、⌘O でワークスペースのメニュー、⌘1〜⌘5 でツリーの順のワークスペースへ。入力欄にいても効く。
   // ダイアログやメニューを開いているあいだは、その上に別のものを重ねないよう何もしない。
   // ワークスペースのメニューだけは、行に出している ⌘1〜⌘5 と、閉じる ⌘O を受ける
-  const dialogOpen = dialog !== null || closingTask !== null || archivingTask !== null || closingWorkspace !== null;
+  const dialogOpen =
+    dialog !== null ||
+    closingTask !== null ||
+    archivingTask !== null ||
+    closingWorkspace !== null ||
+    renamingWorkspace !== null ||
+    policyWorkspace !== null;
   const busy = dialogOpen || (openMenus > 0 && !switcherOpen);
   useEffect(() => {
     if (busy) return;
@@ -218,8 +230,8 @@ export function Shell() {
   let switcher: ReactNode = null;
   if (workspace) {
     const color = workspaceColors(workspaces.map((w) => w.name))[workspaces.indexOf(workspace)];
-    const badge = <WorkspaceBadge name={workspace.name} colorIndex={color} />;
-    const props = { ref: switcherRef, type: "button", title: `${workspace.name} ${keyLabel(platform, "O")}` } as const;
+    const badge = <WorkspaceBadge name={workspace.title} colorIndex={color} />;
+    const props = { ref: switcherRef, type: "button", title: `${workspace.title} ${keyLabel(platform, "O")}` } as const;
     switcher = (
       <WorkspaceMenu
         workspaces={workspaces}
@@ -229,9 +241,11 @@ export function Shell() {
         onPick={selectWorkspace}
         onNew={() => setDialog("workspace")}
         onClose={setClosingWorkspaceName}
+        onEditPolicy={setPolicyWorkspaceName}
         onOpenPolicy={(name) => openPolicy.mutate(name)}
         onToggleSpecReview={(name, on) => setSpecReview.mutate({ name, on })}
         onToggleSandbox={(name, on) => setSandbox.mutate({ name, on })}
+        onRename={setRenamingWorkspaceName}
         trigger={
           sidebarShown ? (
             <button
@@ -243,13 +257,13 @@ export function Shell() {
             >
               {badge}
               <span className="sr-only">ワークスペース</span>{" "}
-              <span className="min-w-0 flex-1 truncate text-sm font-semibold">{workspace.name}</span>
+              <span className="min-w-0 flex-1 truncate text-sm font-semibold">{workspace.title}</span>
               <ChevronsUpDown aria-hidden="true" className="size-3.5 text-ink-sub" strokeWidth={2} />
             </button>
           ) : (
             <button {...props} style={noDrag} className={cx("ml-1 rounded-md", focusRing)}>
               {badge}
-              <span className="sr-only">ワークスペース {workspace.name}</span>
+              <span className="sr-only">ワークスペース {workspace.title}</span>
             </button>
           )
         }
@@ -304,7 +318,7 @@ export function Shell() {
         ) : (
           <EmptyState
             icon={icon}
-            title={`${workspace.name} で何を進めますか?`}
+            title={`${workspace.title} で何を進めますか?`}
             description="タスクを作成すると、リポジトリごとにエージェントが動きます。左上の鉛筆のボタンから作成できます。"
           />
         )}
@@ -414,11 +428,19 @@ export function Shell() {
             open={dialog === "task"}
             onOpenChange={closeDialog}
             workspace={workspace.name}
+            workspaceTitle={workspace.title}
             onCreated={openTask}
           />
         )}
         <NewWorkspaceDialog open={dialog === "workspace"} onOpenChange={closeDialog} onCreated={selectWorkspace} />
+        <RenameWorkspaceDialog
+          workspace={renamingWorkspace}
+          onOpenChange={(open) => {
+            if (!open) setRenamingWorkspaceName(null);
+          }}
+        />
         <SettingsDialog open={dialog === "settings"} onOpenChange={closeDialog} />
+        <PolicyDialog workspace={policyWorkspace} onClose={() => setPolicyWorkspaceName(null)} />
         <CloseWorkspaceSheet
           workspace={closingWorkspace}
           onOpenChange={(open) => {

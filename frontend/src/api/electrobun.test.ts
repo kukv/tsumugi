@@ -230,6 +230,14 @@ describe("createElectrobunApi", () => {
     expect(calls).toEqual([["setSandbox", { name: "alpha", on: false }]]);
   });
 
+  it("renameWorkspace は名前と新しい表示名をそのまま渡す", async () => {
+    const { request, calls } = fakeRequest({ renameWorkspace: { ok: true, value: undefined } });
+
+    await createElectrobunApi(request).renameWorkspace("alpha", "自宅");
+
+    expect(calls).toEqual([["renameWorkspace", { name: "alpha", title: "自宅" }]]);
+  });
+
   it("openPolicy と setSpecReview は名前と切り替えの値をそのまま渡す", async () => {
     const { request, calls } = fakeRequest({
       openPolicy: { ok: true, value: undefined },
@@ -244,5 +252,14 @@ describe("createElectrobunApi", () => {
       ["openPolicy", { name: "alpha" }],
       ["setSpecReview", { name: "alpha", on: false }],
     ]);
+  });
+
+  it("savePolicy は text と base を取り違えずに渡す", async () => {
+    const saved = { saved: true, current: { text: "後", exists: true } };
+    const { request, calls } = fakeRequest({ savePolicy: { ok: true, value: saved } });
+
+    expect(await createElectrobunApi(request).savePolicy("alpha", "後", "前")).toEqual(saved);
+
+    expect(calls).toEqual([["savePolicy", { name: "alpha", text: "後", base: "前" }]]);
   });
 });

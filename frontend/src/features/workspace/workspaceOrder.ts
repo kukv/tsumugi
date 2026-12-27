@@ -26,8 +26,10 @@ export function workspaceWaiting(ws: WorkspaceView): number {
 }
 
 // 全ワークスペースの返事待ちのエージェント(リードも)。ツリーの順
-export function waitingMembers(all: WorkspaceView[]): { task: TaskView; agent: AgentView }[] {
+export function waitingMembers(all: WorkspaceView[]): { workspace: WorkspaceView; task: TaskView; agent: AgentView }[] {
   return all.flatMap((w) =>
-    w.tasks.flatMap((task) => task.agents.filter((a) => a.status === "waiting").map((agent) => ({ task, agent }))),
+    w.tasks.flatMap((task) =>
+      task.agents.filter((a) => a.status === "waiting").map((agent) => ({ workspace: w, task, agent })),
+    ),
   );
 }

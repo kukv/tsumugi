@@ -110,6 +110,7 @@ export const タスク0件: Story = {
     ...nothingSelected,
     workspace: {
       name: "home-lab",
+      title: "home-lab",
       dir: "/Users/me/dev/workspaces/home-lab",
       repos: [],
       specReview: true,
