@@ -178,6 +178,7 @@ export const sampleTree: WorkspaceView[] = [
     dir: "/Users/me/dev/workspaces/home-lab",
     repos: ["/Users/me/ghq/github.com/kukv/warden-tf", "/Users/me/ghq/github.com/kukv/aurora"],
     specReview: true,
+    sandbox: true,
     tasks: [sampleTask, sampleTeamTask, renovateTask],
   },
   {
@@ -185,6 +186,7 @@ export const sampleTree: WorkspaceView[] = [
     dir: "/Users/me/dev/workspaces/task-mgmt",
     repos: ["/Users/me/ghq/github.com/kukv/harbor"],
     specReview: true,
+    sandbox: true,
     tasks: [loginTask],
   },
 ];
@@ -198,6 +200,7 @@ export const sampleManyWorkspaces: WorkspaceView[] = [
     dir: `/Users/me/dev/workspaces/${name}`,
     repos: [],
     specReview: true,
+    sandbox: true,
     tasks: [],
   })),
 ];

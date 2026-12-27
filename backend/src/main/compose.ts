@@ -128,6 +128,7 @@ export async function compose(host: Host, sys: System): Promise<Composed> {
   const pluginDir = support.join("claude-plugin");
 
   const dirs = new Dirs();
+  const git = new Git();
   const settingsService = new SettingsService({ r: store.settings(), d: dirs });
   // 窓は compose のあとで作る。送り先は start で結ぶので、それより前のイベントは捨てる
   const publisher = new Publisher();
@@ -164,6 +165,7 @@ export async function compose(host: Host, sys: System): Promise<Composed> {
           tasks: store.tasks(),
           workspaces: store.workspaces(),
           policies: { read: (dir, s) => dirs.readPolicy(dir, s) },
+          gitDirs: { of: (wt, s) => git.gitDirs(wt, s) },
         },
         signal,
       ),
@@ -182,7 +184,7 @@ export async function compose(host: Host, sys: System): Promise<Composed> {
   const taskService = new TaskService({
     tasks: store.tasks(),
     workspaces: store.workspaces(),
-    git: new Git(),
+    git,
     dirs,
     stopper: sessions,
     timeline: store.timeline(),
@@ -221,7 +223,7 @@ export async function compose(host: Host, sys: System): Promise<Composed> {
     orchestration,
     outcomes: new OutcomeService({
       tasks: store.tasks(),
-      git: new Git(),
+      git,
       gitHub: new GitHub(),
       sessions,
       now: () => new Date(),
@@ -348,6 +350,7 @@ function probeOptions(cwd: fspath.Abs, pluginDir: fspath.Abs): StartOptions {
     allowedTools: [],
     disallowedTools: [],
     guard: { ok: false },
+    sandbox: { ok: false },
     tools: [],
   };
 }

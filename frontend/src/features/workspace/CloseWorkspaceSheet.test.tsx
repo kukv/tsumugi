@@ -20,6 +20,7 @@ const emptyWs: WorkspaceView = {
   dir: "/Users/me/dev/workspaces/empty-ws",
   repos: [],
   specReview: true,
+  sandbox: true,
   tasks: [],
 };
 // home-lab にはタスクが 3 つある

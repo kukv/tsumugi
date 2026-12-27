@@ -13,6 +13,9 @@ const resolved: Record<string, string> = {
   expired: "プロセスが止まったため無効になりました",
 };
 
+// サンドボックスが許可リストに無い先へつなぐ前の確認の道具の名前。入力は { host }
+const networkTool = "SandboxNetworkAccess";
+
 // 許可確認の項目。返事待ち(pending)のときだけ「許可」「拒否」を出す
 export function PermissionCard({ agentId, item }: { agentId: string; item: ItemView }) {
   const { api } = useApp();
@@ -27,14 +30,20 @@ export function PermissionCard({ agentId, item }: { agentId: string; item: ItemV
   const pending = item.permission === "pending";
   // 送れたあとは、取り直して項目が済んだ形になるまで押せなくする(2 回目の返事を送らない)
   const locked = respond.isPending || respond.isSuccess;
+  // つなぐ先の確認は道具の名前でなく、つなぐ先を見せる
+  const network = item.toolName === networkTool;
   return (
     <Card tone="warning">
       <div className="flex flex-col gap-2.5">
         <p className="m-0 text-xs text-waiting">
-          {pending ? "実行の許可を求めています" : (resolved[item.permission] ?? item.permission)}
+          {pending
+            ? network
+              ? "つなぐ許可を求めています"
+              : "実行の許可を求めています"
+            : (resolved[item.permission] ?? item.permission)}
         </p>
         {/* 要約は入力の最初の文字列の値だけなので、切らずに出し、入力の全体も開いて見られるようにする */}
-        <p className="m-0 font-mono text-ui break-all whitespace-pre-wrap">{`${item.toolName} ${inputText(item.input)}`}</p>
+        <p className="m-0 font-mono text-ui break-all whitespace-pre-wrap">{`${network ? "ネットワーク" : item.toolName} ${inputText(item.input)}`}</p>
         <Disclosure summary={<span>入力の全体</span>}>
           <pre className="m-0 font-mono text-xs break-all whitespace-pre-wrap text-ink">{inputPretty(item.input)}</pre>
         </Disclosure>

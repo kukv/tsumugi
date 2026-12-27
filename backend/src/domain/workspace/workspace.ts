@@ -40,16 +40,24 @@ export function newName(raw: string): Name {
 
 // タスクを置くディレクトリと、そこで扱うリポジトリの集まり。
 // specReview は、シニアに実装の前の spec の承認を求めるか。
+// sandbox は、エージェントをサンドボックスの中で動かすか。
 export type Workspace = {
   readonly name: Name;
   readonly dir: fspath.Abs;
   readonly repos: readonly repo.Path[];
   readonly specReview: boolean;
+  readonly sandbox: boolean;
 };
 
 // repos の重複(大文字と小文字を区別しない)を除き、文字列順に並べたワークスペースを返す。
-// spec の承認は、省けば求める。
-export function open(name: Name, dir: fspath.Abs, repos: readonly repo.Path[], specReview = true): Workspace {
+// spec の承認は省けば求め、サンドボックスは省けば使う。
+export function open(
+  name: Name,
+  dir: fspath.Abs,
+  repos: readonly repo.Path[],
+  specReview = true,
+  sandbox = true,
+): Workspace {
   // equals でまとめるので、大文字と小文字を区別せずに並べ、同じものを隣に寄せる
   const sorted = [...repos].sort(
     (a, b) => compare(toLower(a.toString()), toLower(b.toString())) || compare(a.toString(), b.toString()),
@@ -58,10 +66,15 @@ export function open(name: Name, dir: fspath.Abs, repos: readonly repo.Path[], s
     const prev = sorted[i - 1];
     return prev === undefined || !p.equals(prev);
   });
-  return { name, dir, repos: unique, specReview };
+  return { name, dir, repos: unique, specReview, sandbox };
 }
 
 // spec の承認を求めるかを on にしたコピーを返す。
 export function withSpecReview(w: Workspace, on: boolean): Workspace {
   return { ...w, specReview: on };
+}
+
+// サンドボックスを使うかを on にしたコピーを返す。
+export function withSandbox(w: Workspace, on: boolean): Workspace {
+  return { ...w, sandbox: on };
 }

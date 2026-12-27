@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { NotFoundError } from "../../domain/errors";
+import { ConflictError, NotFoundError } from "../../domain/errors";
 import * as fspath from "../../domain/fspath/fspath";
 import { trimSpace } from "../../domain/strings";
 import { Git, run } from "./git";
@@ -511,6 +511,38 @@ describe("Review Focus", () => {
       expect((e as DOMException).name).toBe("AbortError");
       expect(((await rejection(g.fetch(clone, ac.signal))) as DOMException).name).toBe("AbortError");
       expect(called).toBe(false);
+    },
+    timeout,
+  );
+});
+
+// gitDirs は worktree の git の置き場と、本体と共通の置き場を絶対パスで返す。
+describe("TestGitDirs", () => {
+  it(
+    "足した worktree の置き場は本体の .git/worktrees の下にある",
+    async () => {
+      const { clone } = await newOriginAndClone();
+      const g = new Git();
+      const wt = fspath.newAbs(path.join(tempDir(), "wt"));
+      await g.addDetachedWorktree(clone, wt, name("main"));
+      const got = await g.gitDirs(wt);
+      // native は Windows の短い名前(RUNNER~1 など)も長い名前に直すので、git が返す長い名前と比べられる
+      const real = (p: fspath.Abs) => realpathSync.native(p.toString());
+      const common = realpathSync.native(path.join(clone.toString(), ".git"));
+      expect([real(got.gitDir), real(got.commonDir)]).toEqual([path.join(common, "worktrees", "wt"), common]);
+    },
+    timeout,
+  );
+
+  it(
+    "git のリポでなければ、git の理由を残して ConflictError で包む",
+    async () => {
+      isolate();
+      const dir = fspath.newAbs(tempDir());
+      const e = await rejection(new Git().gitDirs(dir));
+      expect(e).toBeInstanceOf(ConflictError);
+      expect((e as Error).message).toContain("not a git repository");
+      expect((e as Error).message).not.toContain("rev-parse");
     },
     timeout,
   );

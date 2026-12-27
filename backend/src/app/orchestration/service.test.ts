@@ -44,7 +44,7 @@ describe("TestSpawnDeliversFirstInstruction", () => {
       true,
     );
     expect(got.id).toEqual(created.id);
-    expect(e.log.methods()).toEqual(["RequireSpawnable", "Add", "Spawn", "Deliver"]);
+    expect(e.log.methods()).toEqual(["RequireSpawnable", "Add", "Spawn", "Deliver", "RefreshSandbox"]);
     const calls = e.log.calls();
     const sp = at(calls, 2);
     expect(sp.task).toEqual(tk.id);
@@ -54,6 +54,8 @@ describe("TestSpawnDeliversFirstInstruction", () => {
     const d = at(calls, 3);
     expect(d.agent).toEqual(created.id);
     expect(d.event).toEqual(message("lead", "", "README を直して"));
+    // 増やしたエージェントの worktree を、動いているリードの範囲に入れる
+    expect(at(calls, 4).agent).toEqual(orchestratorOf(tk).id);
   });
 });
 
@@ -132,7 +134,8 @@ describe("TestSpawnPassesSpawnerError", () => {
     await expect(
       e.svc.spawn(orchestratorOf(tk).id, { repo: "aurora", branch: branch.zeroName, instruction: "増やして" }, true),
     ).rejects.toBe(err);
-    expect(e.log.methods()).toEqual(["RequireSpawnable", "Add", "Spawn"]);
+    // 足したリポは残るので、作れなくてもリードの範囲を組み直す
+    expect(e.log.methods()).toEqual(["RequireSpawnable", "Add", "Spawn", "RefreshSandbox"]);
   });
 });
 
@@ -157,7 +160,7 @@ describe("TestSpawnAddsRepoFirst", () => {
         true,
       );
       const calls = e.log.calls();
-      expect(e.log.methods()).toEqual(["RequireSpawnable", "Add", "Spawn", "Deliver"]);
+      expect(e.log.methods()).toEqual(["RequireSpawnable", "Add", "Spawn", "Deliver", "RefreshSandbox"]);
       const ad = at(calls, 1);
       expect(ad.task).toEqual(tk.id);
       expect(ad.ref).toBe(fspathtest.path("/r/a/nimbus"));
@@ -227,7 +230,7 @@ describe("TestSpawnReportsAddedRepoWhenSpawnFails", () => {
     );
     expect((err as Error).cause).toBe(boom);
     expect((err as Error).message).toBe("git switch -c に失敗しました\nリポ nimbus はタスクに足したままです。");
-    expect(e.log.methods()).toEqual(["RequireSpawnable", "Add", "Spawn"]);
+    expect(e.log.methods()).toEqual(["RequireSpawnable", "Add", "Spawn", "RefreshSandbox"]);
   });
 
   test("もうあったリポなら、エラーをそのまま返す", async () => {
@@ -260,7 +263,38 @@ describe("TestAddRequiresOrchestrator", () => {
     e.spawner.added = want;
     const got = await e.svc.add(orchestratorOf(tk).id, { repo: "nimbus", base: branch.newName("develop") });
     expect(got).toBe(want);
-    expect(e.log.calls()).toEqual([{ method: "Add", task: tk.id, ref: "nimbus", branch: branch.newName("develop") }]);
+    expect(e.log.calls()).toEqual([
+      { method: "Add", task: tk.id, ref: "nimbus", branch: branch.newName("develop") },
+      // 足したリポを、動いているリードの範囲に入れる
+      { method: "RefreshSandbox", agent: orchestratorOf(tk).id },
+    ]);
+  });
+});
+
+// 取り消されても足したリポと worktree は残りうるので、範囲の送り直しには signal を渡さない。
+describe("TestRefreshSandboxIgnoresSignal", () => {
+  test("spawn", async () => {
+    const tk = teamTask();
+    const e = newEnv(tk);
+    e.spawner.agent = newAgent("nimbus");
+    e.spawner.added = addedOf(newAgent("nimbus"));
+    const signal = new AbortController().signal;
+    await e.svc.spawn(
+      orchestratorOf(tk).id,
+      { repo: "nimbus", branch: branch.zeroName, instruction: "直して" },
+      true,
+      signal,
+    );
+    expect(e.log.calls().at(-1)).toEqual({ method: "RefreshSandbox", agent: orchestratorOf(tk).id });
+  });
+
+  test("add", async () => {
+    const tk = teamTask();
+    const e = newEnv(tk);
+    e.spawner.added = addedOf(newAgent("nimbus"));
+    const signal = new AbortController().signal;
+    await e.svc.add(orchestratorOf(tk).id, { repo: "nimbus", base: branch.zeroName }, signal);
+    expect(e.log.calls().at(-1)).toEqual({ method: "RefreshSandbox", agent: orchestratorOf(tk).id });
   });
 });
 
@@ -281,6 +315,8 @@ describe("TestSpawnReportsCreatedAgentWhenDeliverFails", () => {
     expect((err as Error).message).toBe(
       "エージェント stratus を作りましたが、起動できませんでした。最初の指示は溜めてあり、次に起動したときに届きます。ws_spawn をやり直さないでください: 受け付けて溜めてあります。次に起動したときに届きます: 起動できません",
     );
+    // 作ったエージェントの worktree は残るので、リードの範囲を組み直す
+    expect(e.log.methods().at(-1)).toBe("RefreshSandbox");
   });
 
   test("記録の前に失敗した: 溜まっていないので ws_msg で送り直してもらう", async () => {
@@ -532,6 +568,7 @@ describe("wsTools から Manager へ", () => {
         allowedTools: [],
         disallowedTools: [],
         guard: { ok: false },
+        sandbox: { ok: false },
         tools: [],
       }),
       now: () => now,
@@ -546,6 +583,7 @@ describe("wsTools から Manager へ", () => {
         allowedTools: [],
         disallowedTools: [],
         guard: { ok: false },
+        sandbox: { ok: false },
         tools: [],
       },
     });

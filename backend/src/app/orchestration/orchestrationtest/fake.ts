@@ -24,7 +24,8 @@ export type Call = {
     | "Approve"
     | "Deliver"
     | "Enqueue"
-    | "Send";
+    | "Send"
+    | "RefreshSandbox";
   readonly task?: task.ID;
   readonly ref?: string;
   readonly branch?: branch.Name;
@@ -33,6 +34,8 @@ export type Call = {
   readonly event?: timeline.Event;
   readonly text?: string;
   readonly review?: boolean;
+  // 渡された signal(渡されなければ積まない)。
+  readonly signal?: AbortSignal;
 };
 
 // Log は Spawner と Sessions が共有する呼び出しの記録。
@@ -141,6 +144,10 @@ export class Sessions implements OrchestrationSessions {
 
   status(id: agent.ID): agent.Status {
     return this.statuses.get(id.toString()) ?? agent.statusStopped;
+  }
+
+  async refreshSandbox(id: agent.ID, signal?: AbortSignal): Promise<void> {
+    this.log.add({ method: "RefreshSandbox", agent: id, ...(signal === undefined ? {} : { signal }) });
   }
 }
 

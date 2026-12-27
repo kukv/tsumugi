@@ -5,6 +5,7 @@ import * as agent from "../../../domain/agent/agent";
 import { toLower } from "../../../domain/strings";
 import * as fspathtest from "../../../fspathtest/fspathtest";
 import { type SdkParts, sdkOptions } from "./options";
+import { sandboxSettings } from "./sandbox";
 
 function opts(): StartOptions {
   return {
@@ -18,14 +19,17 @@ function opts(): StartOptions {
     allowedTools: [],
     disallowedTools: [],
     guard: { ok: false },
+    sandbox: { ok: false },
     tools: [],
   };
 }
 
 const canUseTool: CanUseTool = async () => ({ behavior: "allow" });
 
+const sandboxEnv = { home: fspathtest.path("/Users/me"), env: {}, sockets: ["/tmp/agent.sock"] };
+
 function parts(): SdkParts {
-  return { pathToClaudeCodeExecutable: "/bin/claude", canUseTool };
+  return { pathToClaudeCodeExecutable: "/bin/claude", canUseTool, sandboxEnv };
 }
 
 describe("TestArgsAgent", () => {
@@ -111,5 +115,21 @@ describe("sdkOptions", () => {
     const got = sdkOptions({ ...opts(), allowedTools }, parts());
     allowedTools.push("Edit");
     expect(got.allowedTools).toEqual(["Read"]);
+  });
+});
+
+describe("sdkOptions のサンドボックス", () => {
+  test("範囲が無ければ sandbox を入れない。設定は initialize で渡す", () => {
+    const got = sdkOptions(opts(), parts());
+    expect(Object.hasOwn(got, "sandbox")).toBe(false);
+    expect(Object.hasOwn(got, "sandboxEnv")).toBe(false);
+    expect(got.settingsDelivery).toBe("initialize");
+  });
+
+  test("範囲が有れば、共通の部分を足した sandbox を入れる", () => {
+    const scope = { allowWrite: [fspathtest.abs("/r/a/.git/worktrees/lead")], denyWrite: [fspathtest.abs("/w/b")] };
+    const got = sdkOptions({ ...opts(), sandbox: { ok: true, value: scope } }, parts());
+    expect(got.sandbox).toEqual(sandboxSettings(scope, sandboxEnv));
+    expect(got.settingsDelivery).toBe("initialize");
   });
 });

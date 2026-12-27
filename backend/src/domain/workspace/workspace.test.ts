@@ -53,3 +53,17 @@ describe("TestWorkspaceSpecReview", () => {
     expect(workspace.open(name, dir, repos, false).specReview).toBe(false);
   });
 });
+
+describe("TestWorkspaceSandbox", () => {
+  test("open の既定はサンドボックスを使う。withSandbox は sandbox だけを変える", () => {
+    const name = workspace.newName("work");
+    const dir = fspath.newAbs(fspathtest.path("/w/work"));
+    const repos = [repo.newPath(fspathtest.path("/ghq/github.com/a/x"))];
+    const ws = workspace.open(name, dir, repos);
+    expect(ws.sandbox).toBe(true);
+    const off = workspace.withSandbox(ws, false);
+    expect(off).toEqual({ ...ws, sandbox: false });
+    expect(ws.sandbox).toBe(true); // 元の値は変えない
+    expect(workspace.open(name, dir, repos, true, false).sandbox).toBe(false);
+  });
+});

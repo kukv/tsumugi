@@ -53,6 +53,8 @@ export interface Sessions {
   enqueue(id: agent.ID, ev: timeline.Event, signal?: AbortSignal): Promise<void>;
   send(id: agent.ID, text: string, signal?: AbortSignal): Promise<void>;
   status(id: agent.ID): agent.Status;
+  // refreshSandbox は動いている id のプロセスに、いまのタスクで組み直したサンドボックスの範囲を送る。投げない。
+  refreshSandbox(id: agent.ID, signal?: AbortSignal): Promise<void>;
 }
 
 // Timeline はエージェントの記録を読む(ソロから移したときの引き継ぎの要約に使う)。実装は infra/filestore(session.TimelineRepository と同じもの)。
@@ -87,6 +89,7 @@ export class Service implements WsHandlers {
   // 足す前に分かる理由(ブランチ名・ブランチの空き・上限)は、足す前に Spawner.requireSpawnable で断る。
   // 後でしか分からない理由で作れなかったときは、足したリポを残し、この呼び出しで足したときだけ、そう書き足したエラーを投げる。
   // Spawner.spawn が返ってから deliver する(Manager のロックの中で呼ぶと close と止め合う)。
+  // 足したあとは、作れても作れなくても、動いている caller にサンドボックスの範囲を送り直す。
   //
   // エージェントを作ったあとで指示を届けられなかったときは、作ったことと、ws_spawn をやり直さないことを書いたエラーを投げる
   // (やり直すと同じリポに 2 体目ができる)。指示が溜まっていれば、QueuedError を cause に持ったまま投げる。
@@ -97,34 +100,44 @@ export class Service implements WsHandlers {
     t.requireOrchestrator(caller);
     await this.deps.spawner.requireSpawnable(t.id, input.repo, input.branch, signal);
     const added = await this.deps.spawner.add(t.id, input.repo, branch.zeroName, signal);
-    const a = await spawnKeeping(this.deps, t.id, added, input.branch, review, signal);
     try {
-      await this.deps.sessions.deliver(
-        a.id,
-        userMessage(this.deps, timeline.fromOrchestrator, "", input.instruction),
-        signal,
-      );
-    } catch (e) {
-      // 業務上の分岐: 溜めてあるかどうかで、オーケストレーターにしてほしいことが変わる
-      if (isQueued(e)) {
+      const a = await spawnKeeping(this.deps, t.id, added, input.branch, review, signal);
+      try {
+        await this.deps.sessions.deliver(
+          a.id,
+          userMessage(this.deps, timeline.fromOrchestrator, "", input.instruction),
+          signal,
+        );
+      } catch (e) {
+        // 業務上の分岐: 溜めてあるかどうかで、オーケストレーターにしてほしいことが変わる
+        if (isQueued(e)) {
+          throw new Error(
+            `エージェント ${a.name.toString()} を作りましたが、起動できませんでした。最初の指示は溜めてあり、次に起動したときに届きます。ws_spawn をやり直さないでください: ${errorText(e)}`,
+            { cause: e },
+          );
+        }
         throw new Error(
-          `エージェント ${a.name.toString()} を作りましたが、起動できませんでした。最初の指示は溜めてあり、次に起動したときに届きます。ws_spawn をやり直さないでください: ${errorText(e)}`,
+          `エージェント ${a.name.toString()} を作りましたが、最初の指示を届けられませんでした。ws_spawn はやり直さず、ws_msg で指示を送ってください: ${errorText(e)}`,
           { cause: e },
         );
       }
-      throw new Error(
-        `エージェント ${a.name.toString()} を作りましたが、最初の指示を届けられませんでした。ws_spawn はやり直さず、ws_msg で指示を送ってください: ${errorText(e)}`,
-        { cause: e },
-      );
+      return a;
+    } finally {
+      // 足したリポと作ったエージェントの worktree を、動いているリードの範囲に入れる。
+      // 作れなくても届けられなくても、足したリポと作った worktree は残るので組み直す。
+      // 取り消されても残りうるので、signal は渡さない
+      await this.deps.sessions.refreshSandbox(caller);
     }
-    return a;
   }
 
   // add はオーケストレーター caller の依頼で、タスクに input.repo のリポを足す。
   async add(caller: agent.ID, input: AddInput, signal?: AbortSignal): Promise<Added> {
     const t = await this.deps.tasks.findByAgent(caller, signal);
     t.requireOrchestrator(caller);
-    return this.deps.spawner.add(t.id, input.repo, input.base, signal);
+    const added = await this.deps.spawner.add(t.id, input.repo, input.base, signal);
+    // 足したリポを、動いているリードの範囲に入れる。取り消されても足したリポは残りうるので、signal は渡さない
+    await this.deps.sessions.refreshSandbox(caller);
+    return added;
   }
 
   // branch は caller の依頼でブランチ name を切り、切った名前を返す。

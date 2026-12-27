@@ -2,12 +2,16 @@
 import type { Options, PermissionMode } from "@anthropic-ai/claude-agent-sdk";
 import type { StartOptions } from "../../../app/session/cli";
 import { mergeEnv } from "../../proc/proc";
+import { type SandboxEnv, sandboxSettings } from "./sandbox";
 
-// SdkParts は起動の側(アダプター)が差し込む部品。sdkOptions は受け取ってそのまま入れる。
+// SdkParts は起動の側(アダプター)が差し込む部品。sdkOptions は sandboxEnv のほかを受け取ってそのまま入れる。
+// sandboxEnv はサンドボックスの指定を組むのに使う(範囲が無ければ使わない)。
 // canUseTool は必ず渡す(許可確認を画面で受けるため。渡すと SDK が --permission-prompt-tool stdio を付ける)。
 // pathToClaudeCodeExecutable も必ず渡す(省くと SDK は同梱の claude を探し、無ければ起動の前に投げる)。
 export type SdkParts = Required<Pick<Options, "pathToClaudeCodeExecutable" | "canUseTool">> &
-  Pick<Options, "spawnClaudeCodeProcess" | "hooks" | "mcpServers" | "abortController" | "stderr">;
+  Pick<Options, "spawnClaudeCodeProcess" | "hooks" | "mcpServers" | "abortController" | "stderr"> & {
+    readonly sandboxEnv: SandboxEnv;
+  };
 
 // sdkOptions はエージェントを起動するときの Options。
 // 役割の指示は Claude Code の既定のプロンプトに足す。systemPrompt を省くと既定のプロンプトが空になる。
@@ -16,14 +20,18 @@ export type SdkParts = Required<Pick<Options, "pathToClaudeCodeExecutable" | "ca
 // 許可モードと道具の縛りは StartOptions に値があるときだけ渡す(空なら利用者の普段の設定に従う)。
 // env は SDK が環境変数の全部を置き換えるので、このプロセスの環境変数に足して渡す。
 // Windows では名前の大文字と小文字を区別せずに上書きする。
+// サンドボックスは範囲があるときだけ掛ける。設定(sandbox を含む)はコマンドラインに載せず、stdin の initialize で渡す(2.1.327 以降が要る。minVersion)。
 export function sdkOptions(opts: StartOptions, parts: SdkParts): Options {
+  const { sandboxEnv, ...rest } = parts;
   const o: Options = {
-    ...parts,
+    ...rest,
     cwd: opts.cwd.toString(),
     systemPrompt: { type: "preset", preset: "claude_code", append: opts.systemPrompt, snapshot: false },
     plugins: pluginsOf(opts),
     env: mergeEnv(envOf(opts.env)),
+    settingsDelivery: "initialize",
   };
+  if (opts.sandbox.ok) o.sandbox = sandboxSettings(opts.sandbox.value, sandboxEnv);
   if (!opts.resume.isZero()) o.resume = opts.resume.toString();
   if (opts.model !== "") o.model = opts.model;
   // 値は確かめずに渡す(知らない値は claude が断る)

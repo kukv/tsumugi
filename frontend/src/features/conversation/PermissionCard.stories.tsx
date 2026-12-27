@@ -39,6 +39,12 @@ type Story = StoryObj<typeof PermissionCard>;
 
 export const 返事待ち: Story = { decorators: [withApi()] };
 
+// サンドボックスが許可リストに無い先へつなぐ前の確認
+export const つなぐ先の確認: Story = {
+  args: { item: { ...item, toolName: "SandboxNetworkAccess", input: '{"host":"example.com"}' } },
+  decorators: [withApi()],
+};
+
 export const 許可した: Story = { args: { item: { ...item, permission: "allow" } }, decorators: [withApi()] };
 
 export const 拒否した: Story = { args: { item: { ...item, permission: "deny" } }, decorators: [withApi()] };

@@ -55,12 +55,15 @@ type Request = {
 // mu は status・proc・done・pending・retired・commands・context と、記録とコンテキストの使用率の保存と発行を短く守る。
 // プロセスの記録を読む仕事(pump)とコマンドの一覧を待つ仕事(watchCommands)は mu だけを取り、op は取らない。
 // op を持ったまま停止を待っても詰まらないようにするため。
-// 取る順は op → mu(op.run の中で mu.run を待ってよく、逆は書かない)。
+// sandbox はサンドボックスの範囲の送り直し(refreshSandbox)を直列にする。組んだ順に届けるため。中で mu を取る。
+// op は取らない(リードの道具の呼び出しから呼ぶので、op を持って止めるのを待つ stop と止め合う)。
+// 取る順は op → mu と sandbox → mu(op.run の中で mu.run を待ってよく、逆は書かない)。
 // mu には待つ区間がある(記録の保存)ので、待たない区間でも、状態を書くものと状態を見て次にすることを決めるもの
 // (advance・isRetired・waiting・retire・reinstate)は mu.run を通す。同期で書くと、待っている区間の途中に入り込む。
 export class Entry {
   readonly op = new Serial();
   readonly mu = new Serial();
+  readonly sandbox = new Serial();
 
   status: agent.Status = agent.statusStopped;
   proc: Process | undefined; // 動いていなければ undefined
@@ -381,6 +384,26 @@ export class Manager {
         e.context = await this.lastContextLocked(id, signal);
       }
       return e.context;
+    });
+  }
+
+  // refreshSandbox は動いている id のプロセスに、いまのタスクで組み直したサンドボックスの範囲を送る(シニアやリポが増えたとき)。
+  // プロセスが無いか閉じている途中か、範囲が無ければ何もしない。組めないか送れないときはログに残すだけで、投げない
+  // (範囲のために、呼び出し元の道具の結果を変えない)。
+  // 並べて呼んでも、あとから組んだ範囲があとに届くよう sandbox で並べる。プロセスは mu で取り、組むのと送るのは mu の外で待つ。
+  refreshSandbox(id: agent.ID, signal?: AbortSignal): Promise<void> {
+    const e = this.entry(id);
+    return e.sandbox.run(async () => {
+      const p = await e.mu.run(async () => (e.retired ? undefined : e.proc));
+      if (p === undefined) return;
+      try {
+        const { t, a } = await this.find(id, signal);
+        const opts = await this.deps.spec(t, a, signal);
+        if (!opts.sandbox.ok) return;
+        await p.applySandbox(opts.sandbox.value);
+      } catch (err) {
+        console.error("サンドボックスの範囲を送り直せません", { agent: id.toString(), err: errorText(err) });
+      }
     });
   }
 

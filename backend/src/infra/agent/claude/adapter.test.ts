@@ -1,11 +1,12 @@
 import type { SpawnOptions } from "@anthropic-ai/claude-agent-sdk";
 import { afterEach, beforeEach, describe, expect, type Mock, spyOn, test } from "bun:test";
-import { chmodSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { Process, StartOptions, ToolSpec } from "../../../app/session/cli";
 import * as agent from "../../../domain/agent/agent";
 import * as command from "../../../domain/command/command";
 import { ConflictError } from "../../../domain/errors";
+import * as fspath from "../../../domain/fspath/fspath";
 import * as timeline from "../../../domain/timeline/timeline";
 import { cleanup as cleanupGuard, leadScope, scope, tempDir as guardTempDir } from "../helpers.test";
 import { ClaudeAdapter, findGitBash, probeOptions, windowsOptions } from "./adapter";
@@ -52,9 +53,17 @@ const conflict = (detail: string) => `いまの状態ではできません: ${de
 
 describe("TestWindowsOptions", () => {
   test("WindowsOptions", () => {
-    const orig: StartOptions = { ...startOpts(), env: ["A=1"], disallowedTools: ["Edit"] };
+    const sb = { allowWrite: [], denyWrite: [] };
+    const orig: StartOptions = {
+      ...startOpts(),
+      env: ["A=1"],
+      disallowedTools: ["Edit"],
+      sandbox: { ok: true, value: sb },
+    };
     const bash = String.raw`C:\Program Files\Git\bin\bash.exe`;
     const got = windowsOptions(orig, bash);
+    // Windows ではサンドボックスを渡さない
+    expect(got.sandbox).toEqual({ ok: false });
     expect(got.env).toEqual(["A=1", `CLAUDE_CODE_GIT_BASH_PATH=${bash}`, "CLAUDE_CODE_USE_POWERSHELL_TOOL=0"]);
     expect(got.disallowedTools).toEqual(["Edit", "PowerShell"]);
     // PowerShell を重ねない
@@ -62,13 +71,14 @@ describe("TestWindowsOptions", () => {
     // 元の指定は変えない
     expect(orig.env).toEqual(["A=1"]);
     expect(orig.disallowedTools).toEqual(["Edit"]);
+    expect(orig.sandbox).toEqual({ ok: true, value: sb });
   });
 });
 
 describe("TestPrepareRefusesOldClaude", () => {
   const refuse = (shown: string) =>
     conflict(
-      `Claude Code の版が古いため、エージェントを起動しません(2.1.295 以降が要ります。今は ${shown})。claude update で更新してください。`,
+      `Claude Code の版が古いため、エージェントを起動しません(2.1.327 以降が要ります。今は ${shown})。claude update で更新してください。`,
     );
   const agentOpts = (): StartOptions => {
     const wt = tempDir();
@@ -76,7 +86,7 @@ describe("TestPrepareRefusesOldClaude", () => {
   };
 
   for (const [name, out, shown] of [
-    ["古い版", "2.1.294 (Claude Code)", "2.1.294"],
+    ["古い版", "2.1.326 (Claude Code)", "2.1.326"],
     ["読めない版", "garbage", "分かりません"],
   ] as const) {
     test.skipIf(onWindows)(name, async () => {
@@ -527,4 +537,147 @@ describe("TestProbePlanUsage", () => {
       warn.mockRestore();
     }
   });
+});
+
+// --- サンドボックス ---
+
+describe("サンドボックスの配線", () => {
+  const sockEnv = "SSH_AUTH_SOCK";
+  const prevSock = process.env[sockEnv];
+  let warn: Mock<typeof console.warn> | undefined;
+  beforeEach(() => {
+    process.env[sockEnv] = "/tmp/tsumugi-auth.sock";
+    warn = spyOn(console, "warn").mockImplementation(() => {});
+  });
+  afterEach(() => {
+    if (prevSock === undefined) delete process.env[sockEnv];
+    else process.env[sockEnv] = prevSock;
+    warn?.mockRestore();
+  });
+
+  // `-G github.com` で out を書き、呼ばれるたびに calls へ 1 行足して code で終わる偽の ssh。
+  function fakeSsh(out: string, code = 0): { bin: string; calls: () => number } {
+    const dir = tempDir();
+    const bin = path.join(dir, "ssh");
+    const log = path.join(dir, "calls");
+    writeFileSync(
+      bin,
+      `#!${process.execPath}
+const fs = require("node:fs");
+fs.appendFileSync(${JSON.stringify(log)}, process.argv.slice(2).join(" ") + "\\n");
+process.stdout.write(${JSON.stringify(out)});
+process.exit(${code});
+`,
+    );
+    chmodSync(bin, 0o755);
+    const calls = () =>
+      existsSync(log)
+        ? readFileSync(log, "utf8")
+            .split("\n")
+            .filter((l) => l !== "").length
+        : 0;
+    return { bin, calls };
+  }
+
+  const sandboxed = (): StartOptions => ({
+    ...startOpts(),
+    sandbox: { ok: true, value: { allowWrite: [], denyWrite: [] } },
+  });
+
+  async function startWith(ssh: string, o: StartOptions) {
+    const f = fakeSpawner({});
+    const a = new ClaudeAdapter(fakeBin, f.spawn, ssh);
+    const p = await a.start(o);
+    procs.push(p);
+    await waitFor(() => f.procs.length > 0, 5000);
+    const init = await f
+      .last()
+      .waitLine(
+        (l) => l["type"] === "control_request" && (l["request"] as { subtype?: unknown })["subtype"] === "initialize",
+      );
+    return { a, f, init: init["request"] as Record<string, unknown> };
+  }
+
+  const sandboxOf = (init: Record<string, unknown>) =>
+    (
+      init["settings"] as
+        | {
+            sandbox?: {
+              network?: { allowUnixSockets?: string[] };
+              filesystem?: { allowWrite?: string[]; denyWrite?: string[] };
+            };
+          }
+        | undefined
+    )?.sandbox;
+
+  test.skipIf(onWindows)("SSH_AUTH_SOCK と ssh -G の identityagent を、重ねずに許すソケットにする", async () => {
+    const ssh = fakeSsh("host github.com\nidentityagent /tmp/tsumugi-auth.sock\nidentityagent /tmp/tsumugi-1p.sock\n");
+    const wt = tempDir();
+    const o: StartOptions = {
+      ...startOpts(wt),
+      sandbox: { ok: true, value: { allowWrite: [fspath.newAbs(wt)], denyWrite: [fspath.newAbs(path.join(wt, "x"))] } },
+    };
+    const { f, init } = await startWith(ssh.bin, o);
+    const sb = sandboxOf(init);
+    expect(sb?.network?.allowUnixSockets).toEqual(["/tmp/tsumugi-auth.sock", "/tmp/tsumugi-1p.sock"]);
+    // 範囲はキャッシュのあとに続く
+    expect(sb?.filesystem?.allowWrite?.at(-1)).toBe(wt);
+    expect(sb?.filesystem?.denyWrite).toEqual([path.join(wt, "x")]);
+    // 設定はコマンドラインに載せない
+    expect(f.last().spawnOptions.args).not.toContain("--settings");
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  test.skipIf(onWindows)("ssh -G を流すのは最初の start の 1 回だけ", async () => {
+    const ssh = fakeSsh("identityagent /tmp/tsumugi-1p.sock\n");
+    const f = fakeSpawner({});
+    const a = new ClaudeAdapter(fakeBin, f.spawn, ssh.bin);
+    for (let i = 0; i < 2; i++) procs.push(await a.start(sandboxed()));
+    expect(ssh.calls()).toBe(1);
+  });
+
+  test.skipIf(onWindows)("範囲が無ければ ssh -G を流さず、sandbox も渡さない", async () => {
+    const ssh = fakeSsh("identityagent /tmp/tsumugi-1p.sock\n");
+    const { init } = await startWith(ssh.bin, startOpts());
+    expect(sandboxOf(init)).toBeUndefined();
+    expect(ssh.calls()).toBe(0);
+  });
+
+  test("ssh が無ければ SSH_AUTH_SOCK だけで起動する", async () => {
+    const { init } = await startWith(path.join(tempDir(), "ssh-missing"), sandboxed());
+    expect(sandboxOf(init)?.network?.allowUnixSockets).toEqual(["/tmp/tsumugi-auth.sock"]);
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  test.skipIf(onWindows)("ssh -G が 0 でない終了コードなら SSH_AUTH_SOCK だけで起動する", async () => {
+    const ssh = fakeSsh("identityagent /tmp/tsumugi-1p.sock\n", 255);
+    const { init } = await startWith(ssh.bin, sandboxed());
+    expect(sandboxOf(init)?.network?.allowUnixSockets).toEqual(["/tmp/tsumugi-auth.sock"]);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn?.mock.calls[0]?.[0]).toBe(
+      "SSH のエージェントのソケットを調べられませんでした。SSH_AUTH_SOCK のものだけを許します",
+    );
+  });
+
+  // 送り直しは、起動のときにサンドボックスを掛けたプロセスにだけ効かせる(Windows と、off で起動したリード)
+  for (const [name, o] of [
+    ["Windows の指定を通した", windowsOptions(sandboxed(), String.raw`C:\Program Files\Git\bin\bash.exe`)],
+    ["範囲なしで起動した", startOpts()],
+  ] as const) {
+    test(`${name}プロセスには、送り直しを送らない`, async () => {
+      const { f } = await startWith(path.join(tempDir(), "ssh-missing"), o);
+      const p = procs.at(-1);
+      if (p === undefined) throw new Error("起動していません");
+      await p.applySandbox({ allowWrite: [fspath.newAbs(tempDir())], denyWrite: [] });
+      // 送っていれば、答えを待って返るので、もう届いている
+      const sent = f
+        .last()
+        .received.filter(
+          (l) =>
+            l["type"] === "control_request" &&
+            (l["request"] as { subtype?: unknown })["subtype"] === "apply_flag_settings",
+        );
+      expect(sent).toEqual([]);
+    });
+  }
 });

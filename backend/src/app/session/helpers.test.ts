@@ -6,6 +6,7 @@ import * as command from "../../domain/command/command";
 import * as fspath from "../../domain/fspath/fspath";
 import type { Maybe } from "../../domain/maybe";
 import * as repo from "../../domain/repo/repo";
+import type * as sandbox from "../../domain/sandbox/sandbox";
 import * as task from "../../domain/task/task";
 import * as timeline from "../../domain/timeline/timeline";
 import * as workspace from "../../domain/workspace/workspace";
@@ -31,6 +32,7 @@ export const probeSpec: StartOptions = {
   allowedTools: [],
   disallowedTools: [],
   guard: { ok: false },
+  sandbox: { ok: false },
   tools: [],
 };
 
@@ -48,6 +50,8 @@ export type Env = {
   a: agent.Agent;
   // failSpec は以後の起動の指定の組み立てが err を投げるようにする。
   failSpec: (err: unknown) => void;
+  // setSandbox は以後の起動の指定に入れるサンドボックスの範囲を決める(既定は ok が false)。
+  setSandbox: (s: Maybe<sandbox.Scope>) => void;
 };
 
 // newTask はリードとエージェント 1 体のタスクを作る。sid が空でなければセッション ID を持たせる。
@@ -90,6 +94,7 @@ export function newEnvWith(tk: task.Task, ctxs: sessiontest.ContextStore = new s
   const first = tk.agents[0];
   if (first === undefined) throw new Error("エージェントのいないタスクです");
   let specErr: Maybe<unknown> = { ok: false };
+  let sb: Maybe<sandbox.Scope> = { ok: false };
   const e = {
     cli: new sessiontest.Adapter(watch),
     store: new sessiontest.AgentStore(watch, tk),
@@ -103,6 +108,9 @@ export function newEnvWith(tk: task.Task, ctxs: sessiontest.ContextStore = new s
     a: first,
     failSpec: (err: unknown) => {
       specErr = { ok: true, value: err };
+    },
+    setSandbox: (s: Maybe<sandbox.Scope>) => {
+      sb = s;
     },
   };
   const m = new Manager({
@@ -127,6 +135,7 @@ export function newEnvWith(tk: task.Task, ctxs: sessiontest.ContextStore = new s
         allowedTools: [],
         disallowedTools: [],
         guard: { ok: false },
+        sandbox: sb,
         tools: [],
       };
     },

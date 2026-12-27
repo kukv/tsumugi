@@ -6,6 +6,7 @@ import type * as agent from "../../../domain/agent/agent";
 import type * as command from "../../../domain/command/command";
 import { NotFoundError } from "../../../domain/errors";
 import type { Maybe } from "../../../domain/maybe";
+import type * as sandbox from "../../../domain/sandbox/sandbox";
 import type * as task from "../../../domain/task/task";
 import type * as timeline from "../../../domain/timeline/timeline";
 import type * as usage from "../../../domain/usage/usage";
@@ -215,6 +216,9 @@ export class Process implements SessionProcess {
   private context: Maybe<usage.Context> = { ok: false };
   private contextGate: Promise<void> | undefined;
   private contextAskCount = 0;
+  private readonly sandboxList: sandbox.Scope[] = [];
+  private sandboxErr: unknown;
+  private sandboxGate: Promise<void> | undefined;
 
   constructor(watch: Watch) {
     this.watch = watch;
@@ -303,6 +307,33 @@ export class Process implements SessionProcess {
     this.watch.notify();
     if (this.contextGate !== undefined) await this.contextGate;
     return this.context;
+  }
+
+  // failApplySandbox は以後の applySandbox が、何も受け取らずに err を投げるようにする。
+  failApplySandbox(err: unknown): void {
+    this.sandboxErr = err;
+  }
+
+  // holdApplySandbox は以後の applySandbox を、受け取ったあと返した関数が呼ばれるまで待たせる(送る途中に割り込むテストのため)。
+  holdApplySandbox(): () => void {
+    const { promise, resolve } = Promise.withResolvers<void>();
+    this.sandboxGate = promise;
+    return () => {
+      this.sandboxGate = undefined;
+      resolve();
+    };
+  }
+
+  async applySandbox(scope: sandbox.Scope): Promise<void> {
+    if (this.sandboxErr !== undefined) throw this.sandboxErr;
+    this.sandboxList.push(scope);
+    this.watch.notify();
+    if (this.sandboxGate !== undefined) await this.sandboxGate;
+  }
+
+  // sandboxes は applySandbox が受け取った範囲を順に返す。
+  sandboxes(): sandbox.Scope[] {
+    return [...this.sandboxList];
   }
 
   // failSend は以後の sendUser を after 回だけ通し、そのあとは err を投げるようにする(何も送らない)。

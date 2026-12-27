@@ -8,6 +8,7 @@ import type * as fspath from "../domain/fspath/fspath";
 import { type AgentGuard, isLeadGuard, type LeadGuard } from "../domain/guard/guard";
 import type { Maybe } from "../domain/maybe";
 import * as repo from "../domain/repo/repo";
+import * as sandbox from "../domain/sandbox/sandbox";
 import * as task from "../domain/task/task";
 import * as policy from "../domain/workspace/policy";
 import * as workspace from "../domain/workspace/workspace";
@@ -45,11 +46,23 @@ type ReadPolicy = (dir: fspath.Abs, signal?: AbortSignal) => Promise<Maybe<strin
 // workspaces.find。省けばタスクのワークスペースを返す。
 type FindWorkspace = (name: workspace.Name, signal?: AbortSignal) => Promise<workspace.Workspace>;
 
-// build の省ける指定。review は、タスクのワークスペースが spec の承認を求めるか(省けば求めない)。signal は spec に渡す。
+// gitDirs.of。省けば fakeGitDirs を返す。
+type GitDirsOf = (worktree: fspath.Abs, signal?: AbortSignal) => Promise<sandbox.GitDirs>;
+
+// 偽の git の置き場。worktree ごとに別の場所を返す。
+const fakeGitDirs = (worktree: fspath.Abs): sandbox.GitDirs => ({
+  gitDir: fspathtest.abs("/git/worktrees").join(worktree.base()),
+  commonDir: fspathtest.abs("/git").join(worktree.base()),
+});
+
+// build の省ける指定。review は、タスクのワークスペースが spec の承認を求めるか(省けば求めない)。
+// sandbox は、ワークスペースがサンドボックスを使うか(省けば使う)。signal は spec に渡す。
 type Opts = {
   callers?: string[];
   find?: Find;
   review?: boolean;
+  sandbox?: boolean;
+  gitDirs?: GitDirsOf;
   read?: ReadPolicy;
   findWorkspace?: FindWorkspace;
   signal?: AbortSignal;
@@ -63,7 +76,7 @@ function build(tk: task.Task, a: agent.Agent, o: Opts = {}): Promise<StartOption
     o.findWorkspace ??
     (async (name) => {
       if (!name.equals(tk.workspace)) throw new Error("知らないワークスペースです");
-      return workspace.open(name, wsDir(), [], o.review ?? false);
+      return workspace.open(name, wsDir(), [], o.review ?? false, o.sandbox ?? true);
     });
   return spec(
     tk,
@@ -74,6 +87,7 @@ function build(tk: task.Task, a: agent.Agent, o: Opts = {}): Promise<StartOption
       tasks: { find: tasks },
       workspaces: { find: findWorkspace },
       policies: { read: o.read ?? (async () => ({ ok: true, value: "" })) },
+      gitDirs: { of: o.gitDirs ?? (async (wt) => fakeGitDirs(wt)) },
     },
     o.signal,
   );
@@ -439,5 +453,72 @@ describe("TestSpecReviewLive", () => {
     const { tk, o } = orchestratedTask();
     const got = await build(tk, o, { review: true });
     expect(got.systemPrompt).not.toContain("承認を待ってください");
+  });
+});
+
+// サンドボックスを使うワークスペースでは、役割ごとの書き込みの範囲を、各 worktree の git の置き場から組む。
+describe("TestSpecSandbox", () => {
+  test("シニアは担当の worktree の git の置き場から組む", async () => {
+    const { tk, a } = orchestratedTask();
+    const asked: string[] = [];
+    const got = await build(tk, a, {
+      gitDirs: async (wt) => {
+        asked.push(wt.toString());
+        return fakeGitDirs(wt);
+      },
+    });
+    expect(got.sandbox).toEqual({ ok: true, value: sandbox.forSenior(a.worktree, fakeGitDirs(a.worktree)) });
+    expect(asked).toEqual([a.worktree.toString()]);
+  });
+
+  test("リードは自分の worktree の git の置き場とシニアの worktree のパスから組む", async () => {
+    const { tk, o } = orchestratedTask();
+    const asked: string[] = [];
+    const got = await build(tk, o, {
+      gitDirs: async (wt) => {
+        asked.push(wt.toString());
+        return fakeGitDirs(wt);
+      },
+    });
+    const own = tk.leadCheckouts().map((c) => c.worktree);
+    const seniors = tk.seniorWorktrees();
+    // 確かめる前提: リードの worktree もシニアの worktree もある
+    expect([own.length > 0, seniors.length > 0]).toEqual([true, true]);
+    expect(got.sandbox).toEqual({
+      ok: true,
+      value: sandbox.forLead(
+        own.map((wt) => ({ worktree: wt, dirs: fakeGitDirs(wt) })),
+        seniors,
+      ),
+    });
+    // シニアの worktree の git の置き場は引かない(消えていてもリードを起動できる)
+    expect(asked).toEqual(strs(own));
+  });
+
+  test("使わないワークスペースでは範囲を入れず、git の置き場も引かない", async () => {
+    const { tk, o, a } = orchestratedTask();
+    for (const ag of [o, a]) {
+      const got = await build(tk, ag, {
+        sandbox: false,
+        gitDirs: async () => {
+          throw new Error("引いてはいけない");
+        },
+      });
+      expect(got.sandbox).toEqual({ ok: false });
+    }
+  });
+
+  // リードが引くのは自分の worktree の置き場だけなので、リードではそれが投げた場合になる
+  test("シニアの worktree かリードの worktree の git の置き場を引けなければ、縛らずに起動せず投げる", async () => {
+    const { tk, o, a } = orchestratedTask();
+    const boom = new Error("boom");
+    for (const ag of [o, a]) {
+      const got = build(tk, ag, {
+        gitDirs: async () => {
+          throw boom;
+        },
+      });
+      await expect(got).rejects.toBe(boom);
+    }
   });
 });

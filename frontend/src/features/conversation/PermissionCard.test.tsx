@@ -57,3 +57,16 @@ test("無効になった許可確認には許可も拒否も出さない", () =>
   expect(screen.queryByRole("button", { name: "許可" })).toBeNull();
   expect(screen.queryByRole("button", { name: "拒否" })).toBeNull();
 });
+
+test("サンドボックスのつなぐ先の確認は、道具の名前でなくネットワークとつなぐ先を出す", () => {
+  renderWithApi(
+    <PermissionCard
+      agentId={sampleAgent.id}
+      item={{ ...item, toolName: "SandboxNetworkAccess", input: '{"host":"example.com"}' }}
+    />,
+  );
+
+  expect(screen.getByText("つなぐ許可を求めています")).toBeTruthy();
+  expect(screen.getByText("ネットワーク example.com")).toBeTruthy();
+  expect(screen.queryByText(/SandboxNetworkAccess/)).toBeNull();
+});

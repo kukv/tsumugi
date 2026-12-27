@@ -64,3 +64,35 @@ describe("TestWorkspaceSpecReviewRoundTrip", () => {
     expect(() => decodeWorkspaceRow({ name: "w", specReview: "no" })).not.toThrow(NotFoundError);
   });
 });
+
+describe("TestWorkspaceSandboxRoundTrip", () => {
+  type Row = { workspaces: Record<string, unknown>[] };
+  const stateOf = (dir: string): Row => JSON.parse(readFileSync(path.join(dir, "state.json"), "utf8")) as Row;
+
+  test("サンドボックスを外せば sandbox: false を書き、読み戻すと false", async () => {
+    const dir = abs(tempDir());
+    const w = workspace.withSandbox(workspace.open(wsName("w"), fspathtest.abs("/w/w"), []), false);
+    await open(dir).workspaces().save(w);
+    expect(stateOf(dir.toString()).workspaces[0]?.["sandbox"]).toBe(false);
+    expect(await open(dir).workspaces().find(w.name)).toEqual(w);
+  });
+
+  test("使うなら sandbox を書かず、項目の無い古い行は使うで読む", async () => {
+    const dir = abs(tempDir());
+    const w = workspace.open(wsName("w"), fspathtest.abs("/w/w"), []);
+    await open(dir).workspaces().save(w);
+    expect("sandbox" in (stateOf(dir.toString()).workspaces[0] ?? {})).toBe(false);
+    expect((await open(dir).workspaces().find(w.name)).sandbox).toBe(true);
+  });
+
+  test("sandbox: null は使うで読む", () => {
+    expect(decodeWorkspaceRow({ name: "w", sandbox: null }).sandbox).toBe(true);
+  });
+
+  test("sandbox が真偽値でなければ壊れたデータ", () => {
+    expect(() => decodeWorkspaceRow({ name: "w", sandbox: "no" })).toThrow(
+      "json: cannot unmarshal string into Go value workspaceRow.sandbox of type bool",
+    );
+    expect(() => decodeWorkspaceRow({ name: "w", sandbox: "no" })).not.toThrow(NotFoundError);
+  });
+});

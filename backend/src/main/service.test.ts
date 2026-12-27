@@ -264,6 +264,31 @@ describe("setSpecReview", () => {
   });
 });
 
+describe("tree の各ワークスペースに sandbox が入る", () => {
+  test("使うものと外したもの", async () => {
+    const beta = workspace.open(workspace.newName("beta"), fspathtest.abs("/ws/beta"), [], true, false);
+    const { s } = newEnv([alpha(), beta], [], []);
+    expect((await s.tree()).map((w) => [w.name, w.sandbox])).toEqual([
+      ["alpha", true],
+      ["beta", false],
+    ]);
+  });
+});
+
+describe("setSandbox", () => {
+  test("切り替えると tree の値が変わる", async () => {
+    const { s } = newEnv([alpha()], [], []);
+    await s.setSandbox("alpha", false);
+    expect(at(await s.tree(), 0).sandbox).toBe(false);
+  });
+
+  test("居ない名前は NotFoundError、正しくない名前は入力の誤り", async () => {
+    const { s } = newEnv([], [], []);
+    await expect(s.setSandbox("nope", false)).rejects.toBeInstanceOf(NotFoundError);
+    await expect(s.setSandbox("", false)).rejects.toBeInstanceOf(ValidationError);
+  });
+});
+
 describe("openPolicy", () => {
   test("用意した方針ファイルのパスを openPath に渡す", async () => {
     const e = newEnv([alpha()], [], []);

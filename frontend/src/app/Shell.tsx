@@ -80,6 +80,12 @@ export function Shell() {
     onError: (e: unknown) => showNotice(errorMessage(e)),
   });
 
+  const setSandbox = useMutation({
+    mutationFn: ({ name, on }: { name: string; on: boolean }) => api.setSandbox(name, on),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["tree"] }),
+    onError: (e: unknown) => showNotice(errorMessage(e)),
+  });
+
   const workspaces = useMemo(() => tree.data ?? [], [tree.data]);
   const { workspace, task, agent } = useMemo(() => resolveSeen(workspaces, seen), [workspaces, seen]);
   const workspaceName = workspace?.name ?? null;
@@ -196,6 +202,7 @@ export function Shell() {
         onClose={setClosingWorkspaceName}
         onOpenPolicy={(name) => openPolicy.mutate(name)}
         onToggleSpecReview={(name, on) => setSpecReview.mutate({ name, on })}
+        onToggleSandbox={(name, on) => setSandbox.mutate({ name, on })}
         trigger={
           sidebarShown ? (
             <button

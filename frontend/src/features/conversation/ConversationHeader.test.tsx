@@ -198,6 +198,7 @@ test("名前を変えたら、ツリーを取り直した名前が出る", async
       dir: "/Users/me/dev/workspaces/home-lab",
       repos: [],
       specReview: true,
+      sandbox: true,
       tasks: [{ ...sampleTask, title }],
     },
   ];

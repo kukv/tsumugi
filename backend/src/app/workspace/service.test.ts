@@ -256,6 +256,23 @@ describe("TestSetSpecReview", () => {
   });
 });
 
+describe("TestSetSandbox", () => {
+  test("切り替えると保存され、list の値が変わる", async () => {
+    const { svc, w } = closeFixture(true);
+    expect(w.sandbox).toBe(true);
+    const got = await svc.setSandbox(w.name, false);
+    expect(got).toEqual(dws.withSandbox(w, false));
+    expect((await svc.list())[0]?.sandbox).toBe(false);
+    await svc.setSandbox(w.name, true);
+    expect((await svc.list())[0]?.sandbox).toBe(true);
+  });
+
+  test("居ない名前は NotFoundError", async () => {
+    const { svc } = closeFixture(true);
+    await expect(svc.setSandbox(mustName("nope"), false)).rejects.toBeInstanceOf(NotFoundError);
+  });
+});
+
 describe("TestPreparePolicy", () => {
   test("無ければ雛形を書いてパスを返す", async () => {
     const { svc, dirs, w } = closeFixture(true);

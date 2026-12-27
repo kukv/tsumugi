@@ -39,6 +39,7 @@ export function treeView(
     dir: w.dir.toString(),
     repos: w.repos.map((r) => r.toString()),
     specReview: w.specReview,
+    sandbox: w.sandbox,
     tasks: ts.filter((t) => t.workspace.equals(w.name)).map((t) => taskView(t, status, roots)),
   }));
 }

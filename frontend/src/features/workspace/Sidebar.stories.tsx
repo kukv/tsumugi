@@ -74,7 +74,14 @@ export const 状態の一覧: Story = {
 export const タスク0件: Story = {
   args: {
     ...nothingSelected,
-    workspace: { name: "home-lab", dir: "/Users/me/dev/workspaces/home-lab", repos: [], specReview: true, tasks: [] },
+    workspace: {
+      name: "home-lab",
+      dir: "/Users/me/dev/workspaces/home-lab",
+      repos: [],
+      specReview: true,
+      sandbox: true,
+      tasks: [],
+    },
   },
 };
 
