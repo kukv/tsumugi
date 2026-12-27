@@ -93,12 +93,16 @@ export type Settled = {
 
 // settle は、書き直しを記録した events に合わせて溜め置き queued を整理する。
 // ほかの相手から届いてまだ読まれていない文は、消えた範囲にあっても残す。
-// 外すのは、消えた利用者自身の発言と、記録に無いもの(始め直しの要約。消えた発言が入っていることがある)。
+// 外すのは、消えた利用者自身の発言と、書き直しより前に作った、記録に無いもの(始め直しの要約。消えた発言が入っていることがある)。
+// 書き直しよりあとに作った要約は残す(始め直したことを記録できなかったときに外すと、残っているやり取りを忘れる)。
 export function settle(events: readonly event.Event[], queued: readonly event.Event[]): Settled {
   const kept = current(events);
   const shown = (q: event.Event) => kept.some((ev) => ev.sameMessage(q));
-  const keep = queued.filter((q) => shown(q) || (!isOwn(q) && events.some((ev) => ev.sameMessage(q))));
-  return { keep, restore: keep.filter((q) => !shown(q)) };
+  const recorded = (q: event.Event) => events.some((ev) => ev.sameMessage(q));
+  const at = events.findLast((ev) => event.isRewrite(ev.kind))?.at.getTime() ?? -Infinity;
+  const isNew = (q: event.Event) => q.from === event.fromApp && !recorded(q) && q.at.getTime() > at;
+  const keep = queued.filter((q) => shown(q) || isNew(q) || (!isOwn(q) && recorded(q)));
+  return { keep, restore: keep.filter((q) => !shown(q) && recorded(q)) };
 }
 
 // isOwn は、利用者がその会話の相手に書いた発言かを返す。
@@ -168,12 +172,22 @@ function droppedAt(events: readonly event.Event[], at: number): readonly event.E
 // 作業中に送った発言は道具の区切りで読まれるので、発言 → 区切り(道具の結果かターンの終わり)→ エージェントがしたこと、の順に並んだら読まれている。
 // 前の発言が全部読まれていて、ターンも動いていないときに送った発言は、区切りが無くても次にエージェントがしたことで読まれている。
 // 書き直しのあとは戻り先までの記憶に戻るので、戻り先より後で読まれた発言は、読まれていないに戻す。
-// 書き直しと始め直しのあとは、記録に残らない知らせや要約を先に読むことがあるので、そのときはターンが動いているとみなす。
+// ターンは溜まっている発言の先頭から始まるので、始まり(セッションの始まり)のときに待っている発言が 1 つだけなら、それを読んでいる。
+// 自分のターンが応答なしで終わった発言(/compact や、応答の前の中断)は、読まれたとはみなさないが、次の発言の判定は妨げない。
+// 書き直しと始め直しのあとは、記録に残らない知らせや要約を先に読むことがあるので、そのターンが終わるまでは、発言のターンとみなさない。
 function unreadIndexes(events: readonly event.Event[]): ReadonlySet<number> {
   const kept: number[] = [];
   const readAt = new Map<number, number>(); // 読まれた発言の位置 → 読まれたと分かった記録の位置
   let waiting = new Map<number, boolean>(); // まだ読まれていない発言の位置 → 区切りを過ぎたか
   let busy = false;
+  let hidden = false; // 記録に残らない知らせや要約を、先に読んでいるかもしれないか
+  let own = -1; // 動いているターンが、その発言から始まったと言い切れる発言の位置。無ければ -1
+  const ended = new Set<number>(); // 自分のターンが終わった発言の位置
+  const queue = () => [...waiting.keys()].filter((k) => !ended.has(k));
+  const begin = (k: number) => {
+    waiting.set(k, true);
+    own = k;
+  };
 
   events.forEach((ev, i) => {
     if (event.isRewrite(ev.kind)) {
@@ -185,19 +199,33 @@ function unreadIndexes(events: readonly event.Event[]): ReadonlySet<number> {
       });
       for (const k of unread) readAt.delete(k);
       waiting = new Map(unread.map((k) => [k, false]));
-      busy = needsNotice(droppedAt(events, i));
+      hidden = needsNotice(droppedAt(events, i));
+      busy = hidden;
+      own = -1;
+      ended.clear();
       return;
     }
     kept.push(i);
     if (isNotice(ev)) {
       waiting = new Map([...waiting.keys()].map((k) => [k, false]));
+      hidden = true;
       busy = true;
+      own = -1;
+      ended.clear();
     } else if (isSent(ev)) {
-      waiting.set(i, !busy && waiting.size === 0);
+      if (!busy && queue().length === 0) begin(i);
+      else waiting.set(i, false);
       busy = true;
+    } else if (event.isSession(ev.kind)) {
+      const [head, ...rest] = queue();
+      if (!hidden && head !== undefined && rest.length === 0) begin(head);
     } else if (event.isTurnEnd(ev.kind) || (event.isToolResult(ev.kind) && isPoint(ev))) {
       for (const k of waiting.keys()) waiting.set(k, true);
-      if (event.isTurnEnd(ev.kind)) busy = false;
+      if (!event.isTurnEnd(ev.kind)) return;
+      if (own >= 0) ended.add(own);
+      own = -1;
+      busy = false;
+      hidden = false;
     } else if (isAct(ev)) {
       busy = true;
       if (!isPoint(ev)) return;

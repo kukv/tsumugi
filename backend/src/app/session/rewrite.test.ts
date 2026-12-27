@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import * as agent from "../../domain/agent/agent";
 import * as attachment from "../../domain/attachment/attachment";
 import { ConflictError, ValidationError } from "../../domain/errors";
@@ -323,6 +323,30 @@ describe("TestRewriteResends", () => {
       expect(recap).not.toContain("二");
       expect(fresh).toBe("二の直し");
       expect(await texts(e)).toEqual(["一", "A1", "二の直し", timeline.sessionRestarted]);
+    }
+  });
+});
+
+describe("TestRewriteLostTwice", () => {
+  test("始め直したことを保存できなくても、要約と新しい文を届ける", async () => {
+    const errLog = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const e = newEnv("");
+      await turn(e, "一", "A1");
+      await turn(e, "二", "A2");
+      await rewrite(e, "m2", "二の直し");
+      e.tick();
+      e.tl.failAppend(new Error("disk full"));
+      lose(e);
+      await waitStarts(e, 3);
+      await waitFor(e, "resent", () => e.cli.last().sent().includes("二の直し"));
+      expect(e.cli.starts()[2]?.resume.isZero()).toBe(true);
+      const sent = e.cli.last().sent();
+      expect(sent[0]).toContain("【利用者】\n一");
+      expect(sent[0]).not.toContain("二");
+      expect(sent.slice(1)).toEqual(["二の直し"]);
+    } finally {
+      errLog.mockRestore();
     }
   });
 });

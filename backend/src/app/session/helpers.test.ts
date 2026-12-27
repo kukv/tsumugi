@@ -56,6 +56,8 @@ export type Env = {
   a: agent.Agent;
   // failSpec は以後の起動の指定の組み立てが err を投げるようにする。
   failSpec: (err: unknown) => void;
+  // tick は時計を 1 秒進める(既定では now で止まっている)。
+  tick: () => void;
   // setSandbox は以後の起動の指定に入れるサンドボックスの範囲を決める(既定は ok が false)。
   setSandbox: (s: Maybe<sandbox.Scope>) => void;
 };
@@ -99,6 +101,7 @@ export function newEnvWith(tk: task.Task, ctxs: sessiontest.ContextStore = new s
   const watch = new sessiontest.Watch();
   const first = tk.agents[0];
   if (first === undefined) throw new Error("エージェントのいないタスクです");
+  let clock = now;
   let specErr: Maybe<unknown> = { ok: false };
   let sb: Maybe<sandbox.Scope> = { ok: false };
   let messages = 0; // 発言の ID は m1 から順に付ける
@@ -115,6 +118,9 @@ export function newEnvWith(tk: task.Task, ctxs: sessiontest.ContextStore = new s
     watch,
     id: first.id,
     a: first,
+    tick: () => {
+      clock = new Date(clock.getTime() + 1000);
+    },
     failSpec: (err: unknown) => {
       specErr = { ok: true, value: err };
     },
@@ -152,7 +158,7 @@ export function newEnvWith(tk: task.Task, ctxs: sessiontest.ContextStore = new s
         tools: [],
       };
     },
-    now: () => now,
+    now: () => clock,
     newMessageID: () => `m${++messages}`,
     probe: probeSpec,
   });

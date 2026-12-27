@@ -245,6 +245,7 @@ export class Manager {
   // enqueue は deliver と同じく ev を id の時系列に記録して溜め置きに積むが、起動も送信もしない
   // (停止中のエージェントを起こさずに知らせを残すため)。溜めた分は、次に起動したとき、それまでに溜まっていた分に続けて、
   // 新しく送るメッセージより先に流れる。閉じている途中なら、記録も溜め置きもせずに断る。
+  // 止まっている相手にだけ使う。動いている相手だと、記録した位置と届いた時点がずれ、発言の書き直しで読まれたと誤って判定される。
   enqueue(id: agent.ID, ev: timeline.Event, signal?: AbortSignal): Promise<void> {
     const e = this.entry(id);
     return e.op.run(async () => {
