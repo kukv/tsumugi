@@ -19,7 +19,9 @@ describe("TestSandboxForSenior", () => {
 
 const writable = (gitDir: string, commonDir: string) => [
   fspathtest.abs(gitDir),
-  ...["objects", "refs", "logs", "packed-refs"].map((n) => fspathtest.abs(`${commonDir}/${n}`)),
+  ...["objects", "refs", "logs", "packed-refs", "packed-refs.lock", "packed-refs.new"].map((n) =>
+    fspathtest.abs(`${commonDir}/${n}`),
+  ),
 ];
 
 describe("TestSandboxForLead", () => {

@@ -39,7 +39,7 @@
 - Bash が書けるのは cwd の下と `$TMPDIR` だけ。`/tmp`、ホーム、ほかの worktree、本体のチェックアウトは拒否される。
 - cwd が worktree なら、その worktree の git の置き場(本体の `.git/worktrees/<名前>`、objects、refs)は書けて、コミットが通る。ほかの worktree の git の置き場は拒否される。
 - cwd が worktree でない(リードのタスクのディレクトリ)と、中の worktree でもコミットできない。本体の `.git` を `filesystem.allowWrite` に足すと通る。
-- 本体の `.git` の根を開けず、worktree の git の置き場と `objects`・`refs`・`logs`・`packed-refs` だけを開けても、fetch・コミット・ブランチの作成・gc は通る。
+- 本体の `.git` の根を開けず、worktree の git の置き場と `objects`・`refs`・`logs`・`packed-refs`・`packed-refs.lock`・`packed-refs.new` だけを開けても、fetch・コミット・ブランチの作成・gc は通る。
 - `filesystem.denyWrite` は `allowWrite` と cwd より勝つ。cwd の下も縛れる。
 - `applyFlagSettings` で足した `allowWrite` と `denyWrite` は、セッションの途中でも次の Bash から効く。
 - 本体の `.git` を開けても、`denyWrite` で `.git/hooks` と `.git/config` を書けなくできる。`config` を拒否すると `git config` が落ちる(`git push -u` の上流の記録も落ちるはず)。`refs` は開けたまま書ける(`git update-ref` で本体の main を動かせる)。
@@ -72,7 +72,7 @@
 ### 5.2 ファイルの書き込み
 - シニア: cwd(担当の worktree)のままで足りる。足すのは下の「共通」だけ。
 - リード: cwd はタスクのディレクトリのまま。そのうえで次を指定する。
-  - `allowWrite`: タスクのリポごとの、リードの worktree の git の置き場(本体の `.git/worktrees/<名前>`)と、本体の `.git` の `objects`・`refs`・`logs`・`packed-refs`。本体の `.git` の根は開けない。
+  - `allowWrite`: タスクのリポごとの、リードの worktree の git の置き場(本体の `.git/worktrees/<名前>`)と、本体の `.git` の `objects`・`refs`・`logs`・`packed-refs`・`packed-refs.lock`・`packed-refs.new`(後ろの 2 つは git が `packed-refs` を書き換えるときに作る)。本体の `.git` の根は開けない。
   - `denyWrite`: シニアの worktree と、その git の置き場(本体の `.git/worktrees/<名前>`)。本体の `.git` の根を開けないので、`hooks`・`config`・`modules`・ほかの worktree の置き場はもともと書けない(hooks と config は、サンドボックスの外で走る git に命令を仕込めるため開けない)。`refs` は開けたままにし、`git update-ref` で本体のブランチを動かせる穴は残ると割り切る(利用者の判断)。
   - `config` を塞ぐので、リードは `git push -u` で上流を記録できない。リードの指示に、push は `-u` を付けずに `git push origin HEAD` で行うよう書く(利用者の判断)。
   - シニアを足したとき、リポを足したときなど、タスクの worktree が変わるたびに、動いているリードのセッションに `applyFlagSettings` で今の範囲を送る。
