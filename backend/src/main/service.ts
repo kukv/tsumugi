@@ -179,6 +179,13 @@ export class Service {
     await this.d.workspaces.setSandbox(workspace.newName(name), on);
   }
 
+  // renameWorkspace はワークスペースの表示名を変える(name は作ったときの名前で、ディレクトリとともに変わらない)。前後の空白は落とす。
+  // 空と制御文字と長すぎる名前は ValidationError、ほかのワークスペースと同じ名前は ConflictError。
+  // 変更は画面へ知らせないので、画面は呼んだあとにツリーを取り直す。
+  async renameWorkspace(name: string, title: string): Promise<void> {
+    await this.d.workspaces.rename(workspace.newName(name), workspace.newTitle(title));
+  }
+
   // createTask はタスクを作る。リポの数(0 個を含む)に関わらず、リードのいるタスクになる。
   // 作れたら、firstMessage が空でなければリードに送る。
   async createTask(input: CreateTaskInput): Promise<TaskView> {

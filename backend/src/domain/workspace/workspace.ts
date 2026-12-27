@@ -1,16 +1,18 @@
 // ワークスペースの値と集約。
-import { quote, ValidationError } from "../errors";
+import { ConflictError, quote, ValidationError } from "../errors";
 import type * as fspath from "../fspath/fspath";
 import type * as repo from "../repo/repo";
-import { compare, toLower } from "../strings";
+import { compare, equalFold, toLower } from "../strings";
+import { type Title, zeroTitle } from "./title";
 
 // workspace.policy.section のように呼べるようにする
 export * as policy from "./policy";
+export { newTitle, Title, zeroTitle } from "./title";
 
 // Name のコンストラクタはクラスの外から呼べないので、モジュールの中の生成だけをここで受け取る
 let create: (value: string) => Name;
 
-// ワークスペース名。ディレクトリ名になるので "/" や先頭の "." は使えない。
+// 作ったときのワークスペース名。あとで変わらず、ワークスペースを指すのに使う。ディレクトリ名になるので "/" や先頭の "." は使えない。
 export class Name {
   private readonly value: string;
 
@@ -41,12 +43,14 @@ export function newName(raw: string): Name {
 // タスクを置くディレクトリと、そこで扱うリポジトリの集まり。
 // specReview は、エージェントに実装の前の spec の承認を求めるか。
 // sandbox は、エージェントをサンドボックスの中で動かすか。
+// title はあとで付けた表示名。zeroTitle なら name を見せる(displayName)。
 export type Workspace = {
   readonly name: Name;
   readonly dir: fspath.Abs;
   readonly repos: readonly repo.Path[];
   readonly specReview: boolean;
   readonly sandbox: boolean;
+  readonly title: Title;
 };
 
 // repos の重複(大文字と小文字を区別しない)を除き、文字列順に並べたワークスペースを返す。
@@ -57,6 +61,7 @@ export function open(
   repos: readonly repo.Path[],
   specReview = true,
   sandbox = true,
+  title = zeroTitle,
 ): Workspace {
   // equals でまとめるので、大文字と小文字を区別せずに並べ、同じものを隣に寄せる
   const sorted = [...repos].sort(
@@ -66,7 +71,7 @@ export function open(
     const prev = sorted[i - 1];
     return prev === undefined || !p.equals(prev);
   });
-  return { name, dir, repos: unique, specReview, sandbox };
+  return { name, dir, repos: unique, specReview, sandbox, title };
 }
 
 // spec の承認を求めるかを on にしたコピーを返す。
@@ -77,4 +82,33 @@ export function withSpecReview(w: Workspace, on: boolean): Workspace {
 // サンドボックスを使うかを on にしたコピーを返す。
 export function withSandbox(w: Workspace, on: boolean): Workspace {
   return { ...w, sandbox: on };
+}
+
+// 画面に見せる名前。表示名を付けていなければ、作ったときの名前。
+export function displayName(w: Workspace): string {
+  return w.title.isZero() ? w.name.toString() : w.title.toString();
+}
+
+// 表示名を title にしたコピーを返す。作ったときの名前と同じなら「付けていない」に戻す。
+// all のうちほかのワークスペースが、大文字と小文字を区別せずに同じ名前を見せていれば ConflictError を投げる。
+export function rename(w: Workspace, title: Title, all: readonly Workspace[]): Workspace {
+  if (all.some((o) => !o.name.equals(w.name) && equalFold(displayName(o), title.toString()))) {
+    throw new ConflictError(sameName(title.toString()));
+  }
+  return { ...w, title: title.toString() === w.name.toString() ? zeroTitle : title };
+}
+
+// name で新しく作れなければ ConflictError を投げる。all が見せている名前のほか、作ったときの名前とも、
+// 大文字と小文字を区別せずに比べる(名前を変えても、フォルダと記録は作ったときの名前のまま残るため)。
+export function requireCreatable(name: Name, all: readonly Workspace[]): void {
+  const raw = name.toString();
+  if (all.some((o) => equalFold(displayName(o), raw))) throw new ConflictError(sameName(raw));
+  const holder = all.find((o) => equalFold(o.name.toString(), raw));
+  if (holder !== undefined) {
+    throw new ConflictError(`『${raw}』は、ワークスペース『${displayName(holder)}』が作ったときの名前なので使えません`);
+  }
+}
+
+function sameName(name: string): string {
+  return `同じ名前のワークスペースがあります: ${name}`;
 }

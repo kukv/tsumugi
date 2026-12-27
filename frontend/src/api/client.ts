@@ -133,6 +133,8 @@ export interface Api {
   // ワークスペースのエージェントに、実装の前の spec の承認を求めるかを切り替える
   setSpecReview(name: string, on: boolean): Promise<void>;
   setSandbox(name: string, on: boolean): Promise<void>;
+  // 画面に見せる名前だけを変える。name は作ったときの名前(WorkspaceView の name)で、変わらない
+  renameWorkspace(name: string, title: string): Promise<void>;
   settings(): Promise<SettingsView>;
   // 置き場所を保存し、まだなら既存のワークスペースを取り込む(取り込みに失敗しても、もう一度呼べる)
   saveLocations(input: LocationsInput): Promise<void>;

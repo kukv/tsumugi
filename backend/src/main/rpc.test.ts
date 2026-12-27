@@ -56,6 +56,7 @@ const requestKeys = {
   openPolicy: true,
   setSpecReview: true,
   setSandbox: true,
+  renameWorkspace: true,
   settings: true,
   saveLocations: true,
   checkLocation: true,

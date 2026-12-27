@@ -73,6 +73,7 @@ export function createElectrobunApi(request: Request): Api {
     openPolicy: (name) => call(request, "openPolicy", { name }),
     setSpecReview: (name, on) => call(request, "setSpecReview", { name, on }),
     setSandbox: (name, on) => call(request, "setSandbox", { name, on }),
+    renameWorkspace: (name, title) => call(request, "renameWorkspace", { name, title }),
     settings: async () => {
       const s = await call(request, "settings", undefined);
       return { ...s, repoRoots: s.repoRoots ?? [] };

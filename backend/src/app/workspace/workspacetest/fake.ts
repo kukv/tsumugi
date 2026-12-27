@@ -43,6 +43,15 @@ export class Repository implements WorkspaceRepository {
     this.items.push(w);
   }
 
+  async update(
+    name: workspace.Name,
+    fn: (cur: workspace.Workspace, all: readonly workspace.Workspace[]) => workspace.Workspace,
+  ): Promise<workspace.Workspace> {
+    const next = fn(await this.find(name), this.items);
+    await this.save(next);
+    return next;
+  }
+
   async delete(name: workspace.Name): Promise<void> {
     const i = this.items.findIndex((it) => it.name.equals(name));
     if (i < 0) throw new NotFoundError(`workspace ${name.toString()}`);

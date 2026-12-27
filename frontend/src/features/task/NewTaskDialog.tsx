@@ -13,6 +13,8 @@ type Props = {
   onOpenChange: (open: boolean) => void;
   // 作る先。選んでいるワークスペース。開いたときの値を使い、開いている間に変わっても追わない
   workspace: string;
+  // 画面に見せるワークスペースの名前
+  workspaceTitle: string;
   // 作れた後(ツリーを取り直してから)。シェルはそのタスクを選ぶ
   onCreated: (task: TaskView) => void;
 };
@@ -23,13 +25,14 @@ export function NewTaskDialog(props: Props) {
   return props.open ? <NewTaskContent {...props} /> : null;
 }
 
-function NewTaskContent({ onOpenChange, onCreated, workspace: initialWorkspace }: Props) {
+function NewTaskContent({ onOpenChange, onCreated, workspace: initialWorkspace, workspaceTitle }: Props) {
   const { api } = useApp();
   const queryClient = useQueryClient();
   const formId = useId();
   const [name, setName] = useState("");
   // 開いている間に通知から別の会話へ移っても、作る先が変わらないよう、開いたときの値を持つ
   const [workspace] = useState(initialWorkspace);
+  const [shownWorkspace] = useState(workspaceTitle);
   // 探す欄。「外して作る」で押したボタンが消えるときと、最後のリポジトリを外すときのフォーカスの行き先
   const searchRef = useRef<HTMLInputElement>(null);
   const create = useMutation({
@@ -82,7 +85,7 @@ function NewTaskContent({ onOpenChange, onCreated, workspace: initialWorkspace }
     <Dialog
       open
       onOpenChange={onOpenChange}
-      title={`${workspace} に新しいタスク`}
+      title={`${shownWorkspace} に新しいタスク`}
       footer={
         <>
           <Button variant="ghost" onClick={() => onOpenChange(false)}>

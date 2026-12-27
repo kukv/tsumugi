@@ -81,6 +81,7 @@ export type TsumugiRPC = {
       openPolicy: Request<{ name: string }, void>;
       setSpecReview: Request<{ name: string; on: boolean }, void>;
       setSandbox: Request<{ name: string; on: boolean }, void>;
+      renameWorkspace: Request<{ name: string; title: string }, void>;
       settings: Request<undefined, SettingsView>;
       saveLocations: Request<{ input: LocationsInput }, void>;
       checkLocation: Request<{ path: string }, LocationView>;

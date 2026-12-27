@@ -78,6 +78,7 @@ export function handlers(
     openPolicy: wrap((p) => s.openPolicy(p.name)),
     setSpecReview: wrap((p) => s.setSpecReview(p.name, p.on)),
     setSandbox: wrap((p) => s.setSandbox(p.name, p.on)),
+    renameWorkspace: wrap((p) => s.renameWorkspace(p.name, p.title)),
     settings: wrap(() => s.settings()),
     saveLocations: wrap((p) => s.saveLocations(p.input)),
     checkLocation: wrap((p) => s.checkLocation(p.path)),

@@ -25,6 +25,7 @@ export const タスク0件: Story = {
   args: {
     workspace: {
       name: "empty-ws",
+      title: "empty-ws",
       dir: "/Users/me/dev/workspaces/empty-ws",
       repos: [],
       specReview: true,

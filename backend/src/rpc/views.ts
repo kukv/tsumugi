@@ -44,9 +44,11 @@ export type OutcomeView = {
 // WorkspaceView はワークスペース。dir は記録にあるディレクトリ(今の置き場所から組み立てない)。
 // specReview は、エージェントに実装の前の spec の承認を求めるか。
 // sandbox は、エージェントをサンドボックスの中で動かすか。
+// name は作ったときの名前で、ワークスペースを指すのに使う。title は画面に見せる名前(表示名を付けていなければ name と同じ)。
 // tasks はアーカイブしていないタスク、archivedTasks はアーカイブしたタスク。
 export type WorkspaceView = {
   name: string;
+  title: string;
   dir: string;
   repos: string[];
   specReview: boolean;

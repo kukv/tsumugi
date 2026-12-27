@@ -17,6 +17,7 @@ function NoticeProbe() {
 
 const emptyWs: WorkspaceView = {
   name: "empty-ws",
+  title: "empty-ws",
   dir: "/Users/me/dev/workspaces/empty-ws",
   repos: [],
   specReview: true,
@@ -43,7 +44,7 @@ function renderSheet(workspace: WorkspaceView, api = fakeApi()) {
     </>,
     { api },
   );
-  const sheet = () => screen.getByRole("dialog", { name: `${workspace.name} を削除しますか?` });
+  const sheet = () => screen.getByRole("dialog", { name: `${workspace.title} を削除しますか?` });
   return { onClosed, onOpenTask, onOpenChange, sheet };
 }
 

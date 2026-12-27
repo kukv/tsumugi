@@ -17,6 +17,7 @@ function open(workspaces: WorkspaceView[], current: WorkspaceView | null = works
     onOpenPolicy: vi.fn(),
     onToggleSpecReview: vi.fn(),
     onToggleSandbox: vi.fn(),
+    onRename: vi.fn(),
   };
   function Harness() {
     const [shown, setShown] = useState(true);
@@ -46,12 +47,13 @@ const rows = () =>
       return copy.textContent?.replace(/\s+/g, " ").trim();
     });
 
-test("ツリーの順に返事待ちの件数と ⌘ の番号を付けて並べ、その下に作る・方針・spec の承認・サンドボックス・閉じるを置く", () => {
+test("ツリーの順に返事待ちの件数と ⌘ の番号を付けて並べ、その下に作る・名前の変更・方針・spec の承認・サンドボックス・閉じるを置く", () => {
   open(sampleTree);
   expect(rows()).toEqual([
     "home-lab 対応待ち 2 ⌘1",
     "task-mgmt ⌘2",
     "新しいワークスペース",
+    "名前を変更",
     "方針を開く",
     "spec の承認: オン",
     "サンドボックス: オン",
@@ -103,6 +105,7 @@ test("6 個以上なら絞り込む欄にフォーカスが入り、打つと名
   expect(rows()).toEqual([
     "blog ⌘4",
     "新しいワークスペース",
+    "名前を変更",
     "方針を開く",
     "spec の承認: オン",
     "サンドボックス: オン",
@@ -112,6 +115,7 @@ test("6 個以上なら絞り込む欄にフォーカスが入り、打つと名
   await user.keyboard("x");
   expect(rows()).toEqual([
     "新しいワークスペース",
+    "名前を変更",
     "方針を開く",
     "spec の承認: オン",
     "サンドボックス: オン",
@@ -128,7 +132,7 @@ test("閉じて開き直すと、絞り込みの文字は空に戻る", async ()
 
   await user.click(screen.getByRole("button", { name: "切り替える" }));
   expect(screen.getByRole("textbox", { name: "絞り込み" })).toHaveProperty("value", "");
-  expect(rows()).toHaveLength(11);
+  expect(rows()).toHaveLength(12);
 });
 
 test("行を押すと選び、メニューを閉じる", async () => {
@@ -190,7 +194,24 @@ test("「方針を開く」を押すと、選んでいるワークスペース�
   await waitFor(() => expect(onOpenPolicy).toHaveBeenCalledWith("ws"));
 });
 
-test("選んでいるワークスペースが無ければ、方針・spec の承認・サンドボックスの項目は出ない", () => {
+test("「名前を変更」を押すと、選んでいるワークスペースの名前を変える", async () => {
+  const { user, onRename } = open(sampleTree, sampleTree[1]);
+  await user.click(screen.getByRole("button", { name: "名前を変更" }));
+  await waitFor(() => expect(onRename).toHaveBeenCalledWith("task-mgmt"));
+});
+
+test("行・絞り込み・削除の項目は表示名を使い、選ぶときは作ったときの名前を渡す", async () => {
+  const renamed = { ...sampleManyWorkspaces[1], title: "仕事" };
+  const all = sampleManyWorkspaces.map((w, i) => (i === 1 ? renamed : w));
+  const { user, onPick } = open(all, renamed);
+  await user.keyboard("仕事");
+  expect(rows()[0]).toBe("仕事 ⌘2");
+  expect(rows()).toContain("仕事 を削除");
+  await user.click(screen.getByRole("button", { name: /^仕事 ⌘2/ }));
+  await waitFor(() => expect(onPick).toHaveBeenCalledWith("task-mgmt"));
+});
+
+test("選んでいるワークスペースが無ければ、名前の変更・方針・spec の承認・サンドボックスの項目は出ない", () => {
   open(sampleTree, null);
   expect(rows()).toEqual(["home-lab 対応待ち 2 ⌘1", "task-mgmt ⌘2", "新しいワークスペース"]);
 });
