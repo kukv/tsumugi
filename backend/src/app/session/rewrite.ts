@@ -211,7 +211,7 @@ export async function resume(
 }
 
 // send は、知らせ、送り直す発言、溜め置きの文を 1 件送る。freshID は初めて送る発言の ID(無ければ "")。op を持って呼ぶ。
-// 書き直しの知らせなら、それだけに答えた文を画面から外せるよう、送る前に ID を記録する。
+// 会話に出ない知らせ(書き直しの知らせと、始め直しの要約)なら、それだけに答えた文を画面から外せるよう、送る前に ID を記録する。
 // 記録できなくても送る(答えた文が画面に出るだけ)。
 export async function send(
   m: Internals,
@@ -221,13 +221,13 @@ export async function send(
   ev: timeline.Event,
   freshID = "",
 ): Promise<void> {
-  const notice = timeline.isRewriteNotice(ev);
+  const notice = timeline.isUnseenNotice(ev);
   if (notice) {
     const sent = new timeline.Event({ kind: timeline.kindNoticeSent, at: m.deps.now(), messageID: ev.messageID });
     try {
       await m.record(id, e, sent);
     } catch (err) {
-      console.error("書き直しの知らせを送ることを保存できません", { agent: id.toString(), err: errorText(err) });
+      console.error("会話に出ない知らせを送ることを保存できません", { agent: id.toString(), err: errorText(err) });
     }
   }
   await m.advance(id, e);

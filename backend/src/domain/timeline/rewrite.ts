@@ -71,8 +71,9 @@ export function needsNotice(dropped: readonly event.Event[]): boolean {
   return dropped.some((ev) => event.isToolUse(ev.kind) || isReceived(ev));
 }
 
-// isRewriteNotice は、エージェントに送る文が書き直しの知らせかを返す。アプリからの文のうち、ID があるのは書き直しの知らせだけ。
-export function isRewriteNotice(ev: event.Event): boolean {
+// isUnseenNotice は、エージェントに送る文が、会話に出ない知らせ(書き直しの知らせと、始め直しの要約)かを返す。
+// アプリからの文のうち、ID があるのはこの 2 つだけ。
+export function isUnseenNotice(ev: event.Event): boolean {
   return event.isMessage(ev.kind) && ev.from === event.fromApp && ev.messageID !== "";
 }
 

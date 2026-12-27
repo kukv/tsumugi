@@ -290,7 +290,7 @@ function assemble(
     if (event.isNoticeSent(ev.kind)) {
       notices.add(ev.messageID);
     } else if (ev.replyTo.length > 0 && ev.replyTo.every((id) => notices.has(id))) {
-      // 書き直しの知らせだけに答えた文。知らせは画面に出ないので、何への返事か分からない
+      // 書き直しの知らせか、始め直しの要約だけに答えた文。知らせは画面に出ないので、何への返事か分からない
     } else if (event.isToolUse(ev.kind) && lead) {
       const { peer, text } = relayInput(ev);
       appendTool(ev.at, new Tool({ id: ev.toolUseID, name: ev.toolName, input: ev.input, peer, text }));

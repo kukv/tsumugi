@@ -411,6 +411,37 @@ describe("TestRewriteNotice", () => {
     expect(await texts(e)).not.toContain("了解");
   });
 
+  test("始め直しの要約だけに答えた文も、出さない。発言にも答えた文は出す", async () => {
+    // 消えた分に道具が無いので、知らせは無く、要約と新しい発言だけを送る
+    for (const both of [false, true]) {
+      const e = newEnv("");
+      await turn(e, "一", "A1");
+      await turn(e, "合言葉は もも", "A2");
+      await send(e, "/compact");
+      await emit(e, session("s1"), turnEnd());
+      await turn(e, "合言葉を言って", "A4");
+      await rewrite(e, "m2", "合言葉を全部言って");
+      lose(e);
+      await waitStarts(e, 3);
+      await waitFor(e, "resent", () => e.cli.last().sent().length === 2);
+      const [recap = ""] = e.cli.last().sentMessageIDs();
+      expect(recap).not.toBe("");
+      const fresh = "m-fresh"; // 送り直す発言の ID は、送るときに claude のアダプターが付ける
+      const reply = (text: string, ...replyTo: string[]) => new timeline.Event({ ...answer(text), replyTo });
+      const answered = reply("ぶどうだけです", fresh);
+      const want = ["一", "A1", "合言葉を全部言って", timeline.sessionRestarted, "ぶどうだけです"];
+      if (both) {
+        await emit(e, session("s2"), reply("ぶどうだけです", recap, fresh), turnEnd());
+      } else {
+        const only = reply("次のメッセージをお待ちしています。", recap);
+        await emit(e, session("s2"), only, turnEnd(), session("s2"), answered, turnEnd());
+        expect((await events(e)).map((ev) => ev.text)).toContain(only.text);
+      }
+      expect(await texts(e)).toEqual(want);
+      expect(await texts(await restarted(e))).toEqual(want);
+    }
+  });
+
   test("続けて書き直しても、前の書き直しで消えた分を知らせる", async () => {
     const e = newEnv("");
     await turn(e, "一", "A1");

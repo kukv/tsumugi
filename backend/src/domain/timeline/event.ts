@@ -27,7 +27,7 @@ export const kindTurnEnd: Kind = "turn_end";
 export const kindError: Kind = "error";
 // 利用者が発言を書き直したこと。その発言からこの記録までのやり取りは取り消された(rewrite.ts)。
 export const kindRewrite: Kind = "rewrite";
-// 書き直しの知らせをエージェントに送ったこと。messageID は知らせの ID。知らせだけに答えた文を画面から外すために残す。
+// 会話に出ない知らせ(書き直しの知らせと、始め直しの要約)をエージェントに送ったこと。messageID は知らせの ID。知らせだけに答えた文を画面から外すために残す。
 export const kindNoticeSent: Kind = "notice_sent";
 // 再開しようとしたセッションの記録が CLI に残っていなかったこと。session.Manager への合図で、保存しない
 // (parseKind は受け付けない)。
@@ -195,7 +195,7 @@ export class Event {
   readonly outcome: Outcome | ""; // permission_resolved
   readonly answers: ReadonlyMap<string, string>; // permission_resolved で質問に答えたとき。質問の文 → 答え
   // 利用者の発言ではアプリが付けた ID、エージェントの応答・tool_use・tool_result では SDK の uuid、rewrite では書き直した発言の ID、
-  // notice_sent と、アプリからの書き直しの知らせでは、知らせの ID。
+  // notice_sent と、アプリからの会話に出ない知らせでは、知らせの ID。
   // 無ければ空(サブエージェントのものと、ID を残す前の記録)
   readonly messageID: string;
   // エージェントの応答と tool_use で、どの応答の一部か(API の応答の ID)。1 つの応答は、文や道具ごとに分かれて届く。

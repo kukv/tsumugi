@@ -106,6 +106,7 @@ export async function requeueLost(m: Internals, id: agent.ID, e: Entry, signal?:
     at: m.deps.now(),
     role: timeline.roleUser,
     from: timeline.fromApp,
+    messageID: m.deps.newMessageID(),
     text: recapText(timeline.recap(told, a.name.toString())),
   });
   await m.deps.outbox.prepend(id, [recap, ...waiting], signal);
