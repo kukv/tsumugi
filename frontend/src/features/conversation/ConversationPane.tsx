@@ -10,7 +10,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { type AgentView, errorMessage, type ItemView } from "../../api/client";
+import { type AgentView, errorMessage, type ItemView, type TaskView } from "../../api/client";
 import { Banner } from "../../ui/Banner";
 import { cx } from "../../ui/cx";
 import { ErrorState } from "../../ui/ErrorState";
@@ -18,8 +18,9 @@ import { IconButton } from "../../ui/IconButton";
 import { Message } from "../../ui/Message";
 import { Spinner } from "../../ui/Spinner";
 import { agentLabel, appSender, appToUserSender, displayName, isLeadName } from "../workspace/agentStatus";
+import { AttachmentList } from "./AttachmentList";
 import { Composer } from "./Composer";
-import { type Drafts, useDraft } from "./drafts";
+import type { Drafts } from "./drafts";
 import { Markdown } from "./Markdown";
 import { MessageEditor } from "./MessageEditor";
 import { PermissionCard } from "./PermissionCard";
@@ -41,25 +42,20 @@ type FocusRequest = {
 
 type Props = {
   agent: AgentView;
-  // 書きかけの文。会話を移っても残るよう、外側が持つ
+  // エージェントのタスク
+  task: TaskView;
+  // 書きかけの文と添付。会話を移っても残るよう、外側が持つ
   drafts: Drafts;
   composerRef: RefObject<HTMLTextAreaElement>;
 } & FocusRequest;
 
 // 選んだエージェントとの会話。上に時系列、下に入力欄
-export function ConversationPane({ agent, drafts, composerRef, ...focus }: Props) {
-  const text = useDraft(drafts, agent.id);
+export function ConversationPane({ agent, task, drafts, composerRef, ...focus }: Props) {
   return (
     <section aria-label="会話" className="flex min-h-0 flex-1 flex-col">
       <Timeline agent={agent} {...focus} />
       <div className={cx(column, "shrink-0 pb-5")}>
-        <Composer
-          agent={agent}
-          text={text}
-          onTextChange={(next) => drafts.set(agent.id, next)}
-          onSent={(sent) => drafts.clearSent(agent.id, sent)}
-          inputRef={composerRef}
-        />
+        <Composer agent={agent} task={task} drafts={drafts} inputRef={composerRef} />
       </div>
     </section>
   );
@@ -299,6 +295,14 @@ function TimelineItem({ agent, item, focusRef, editing, refocusRef, onEditingCha
         >
           {/* あなたの発言は書いたまま。エージェントとリードの文は Markdown で書かれるので描く */}
           {item.role === "user" && item.from === "" ? item.text : <Markdown source={item.text} />}
+          {item.attachments.length > 0 && (
+            <div className={cx(item.text !== "" && "mt-2")}>
+              <AttachmentList
+                agentId={agent.id}
+                items={item.attachments.map((view) => ({ key: view.id, name: view.name, view }))}
+              />
+            </div>
+          )}
         </Message>
       );
     }

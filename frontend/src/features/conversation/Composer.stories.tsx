@@ -1,17 +1,22 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useRef, useState } from "react";
 import { userEvent, within } from "storybook/test";
-import type { AgentView } from "../../api/client";
+import type { AgentView, TaskView } from "../../api/client";
 import { failing } from "../../testing/fakeApi";
-import { sampleAgent } from "../../testing/samples";
+import { sampleAgent, sampleTask } from "../../testing/samples";
 import { withApi } from "../../testing/StoryProviders";
 import { Composer } from "./Composer";
+import { createDrafts } from "./drafts";
 
-// 書きかけの文は外側が持つ(本番では ConversationPane)
-function Written({ agent, initial = "" }: { agent: AgentView; initial?: string }) {
-  const [text, setText] = useState(initial);
+// 書きかけの文と添付は外側が持つ(本番では Shell)
+function Written({ agent, initial = "", task = sampleTask }: { agent: AgentView; initial?: string; task?: TaskView }) {
+  const [drafts] = useState(() => {
+    const d = createDrafts();
+    d.set(agent.id, initial);
+    return d;
+  });
   const inputRef = useRef<HTMLTextAreaElement>(null);
-  return <Composer agent={agent} text={text} onTextChange={setText} onSent={() => setText("")} inputRef={inputRef} />;
+  return <Composer agent={agent} task={task} drafts={drafts} inputRef={inputRef} />;
 }
 
 const meta: Meta<typeof Written> = {
@@ -78,4 +83,27 @@ export const コマンドの候補: Story = {
   play: async ({ canvasElement }) => {
     await userEvent.type(within(canvasElement).getByRole("textbox"), "/su");
   },
+};
+
+// 左端の＋か、貼り付けか、ドロップで付ける。× で外す
+export const 添付あり: Story = {
+  args: { initial: "この画面を直して" },
+  decorators: [withApi()],
+  play: async ({ canvasElement }) => {
+    await userEvent.upload(within(canvasElement).getByTestId("file-picker"), [
+      new File(["x"], "画面.png", { type: "image/png" }),
+      new File(["x"], "とても長い名前のサーバーのログファイル-2026-12-27.log"),
+    ]);
+  },
+};
+
+export const モデルとエフォートを選んだとき: Story = {
+  args: { agent: working, initial: "続けて", task: { ...sampleTask, model: "opus", effort: "high" } },
+  decorators: [withApi()],
+};
+
+// 対応する段階が無いモデルでは、エフォートを出さない
+export const エフォートの無いモデル: Story = {
+  args: { task: { ...sampleTask, model: "haiku" } },
+  decorators: [withApi()],
 };

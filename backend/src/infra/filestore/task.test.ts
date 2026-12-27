@@ -4,6 +4,7 @@ import path from "node:path";
 import * as agent from "../../domain/agent/agent";
 import * as branch from "../../domain/branch/branch";
 import { NotFoundError } from "../../domain/errors";
+import * as model from "../../domain/model/model";
 import * as task from "../../domain/task/task";
 import * as fspathtest from "../../fspathtest/fspathtest";
 import {
@@ -363,4 +364,17 @@ describe("TestAgentApprovalRoundTrip", () => {
     );
     expect(() => decodeTaskRow(row)).not.toThrow(NotFoundError);
   });
+});
+
+test("モデルとエフォートの選択を保存する。無い行(前の版)は既定になる", async () => {
+  const dir = tempDir();
+  const tk = newTask();
+  await open(abs(dir)).tasks().save(tk);
+  const raw = readFileSync(path.join(dir, "state.json"), "utf8");
+  expect(raw).not.toContain(`"model"`);
+  expect(raw).not.toContain(`"effort"`);
+  expect((await open(abs(dir)).tasks().find(tk.id)).choice).toEqual(model.defaultChoice);
+  const choice = new model.Choice({ model: model.newID("opus"), effort: "max" });
+  await open(abs(dir)).tasks().save(tk.choose(choice));
+  expect((await open(abs(dir)).tasks().find(tk.id)).choice).toEqual(choice);
 });

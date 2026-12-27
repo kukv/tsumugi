@@ -4,8 +4,9 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import * as command from "../../../domain/command/command";
 import { quote } from "../../../domain/errors";
+import * as model from "../../../domain/model/model";
 import * as timeline from "../../../domain/timeline/timeline";
-import { commandsOf, eventsOf, permissionExpired, permissionRequest } from "./protocol";
+import { commandsOf, eventsOf, permissionExpired, permissionRequest, modelsOf } from "./protocol";
 
 const testdata = path.join(import.meta.dir, "testdata");
 
@@ -305,4 +306,24 @@ describe("録画", () => {
       }
     });
   }
+});
+
+describe("modelsOf", () => {
+  test("対応する段階だけを低い順に残し、名前が使えない項目を捨てる", () => {
+    const got = modelsOf([
+      {
+        value: "opus",
+        displayName: "Opus",
+        description: "",
+        supportsEffort: true,
+        supportedEffortLevels: ["max", "low"],
+      },
+      { value: "haiku", displayName: "", description: "", supportedEffortLevels: ["low"] },
+      { value: "-x", displayName: "壊れた行", description: "" },
+    ]);
+    expect(got).toEqual([
+      new model.Model({ id: model.newID("opus"), name: "Opus", efforts: ["low", "max"] }),
+      new model.Model({ id: model.newID("haiku"), name: "haiku", efforts: [] }),
+    ]);
+  });
 });

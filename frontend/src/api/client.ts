@@ -2,6 +2,10 @@ import type * as rpc from "../../../backend/src/rpc/views";
 
 // 画面が使う型。bun との契約(backend/src/rpc/views.ts)の型を同じ名前で出す
 export type AgentView = rpc.AgentView;
+export type AttachmentView = rpc.AttachmentView;
+export type AttachmentDataView = rpc.AttachmentDataView;
+export type ModelView = rpc.ModelView;
+export type ModelChoiceInput = rpc.ModelChoiceInput;
 export type ToolView = rpc.ToolView;
 export type CommandView = rpc.CommandView;
 export type OptionView = rpc.OptionView;
@@ -84,8 +88,19 @@ export interface Api {
   timeline(agentId: string): Promise<ItemView[]>;
   // エージェントで使えるスラッシュコマンドとスキル
   commands(agentId: string): Promise<CommandView[]>;
-  send(agentId: string, text: string): Promise<void>;
   rewrite(agentId: string, messageId: string, text: string): Promise<void>;
+  // 選べるモデル。先頭は「既定」(id が "")
+  models(): Promise<ModelView[]>;
+  // タスクのモデルとエフォートを変える("" は既定)。それぞれの会話が次にメッセージを受け取ったときから効く
+  setModel(taskId: string, choice: ModelChoiceInput): Promise<void>;
+  // 送る前の添付のコピーを置く。data は base64
+  addAttachment(agentId: string, name: string, data: string): Promise<AttachmentView>;
+  // 送る前に外した添付のコピーを消す
+  removeAttachment(agentId: string, attachmentId: string): Promise<void>;
+  // 添付の中身。コピーが無くなっていれば not_found
+  attachmentData(agentId: string, attachmentId: string): Promise<AttachmentDataView>;
+  // attachments は addAttachment が返した ID
+  send(agentId: string, text: string, attachments: string[]): Promise<void>;
   interrupt(agentId: string): Promise<void>;
   respondPermission(agentId: string, requestId: string, allow: boolean): Promise<void>;
   answerQuestion(agentId: string, requestId: string, answers: AnswerInput[]): Promise<void>;
@@ -163,7 +178,16 @@ function question(q: rpc.QuestionView): QuestionView {
 }
 
 export function item(it: rpc.ItemView): ItemView {
-  return { ...it, tools: it.tools ?? [], questions: (it.questions ?? []).map(question) };
+  return {
+    ...it,
+    tools: it.tools ?? [],
+    questions: (it.questions ?? []).map(question),
+    attachments: it.attachments ?? [],
+  };
+}
+
+export function model(m: rpc.ModelView): ModelView {
+  return { ...m, efforts: m.efforts ?? [] };
 }
 
 export function blocker(b: rpc.BlockerView): BlockerView {

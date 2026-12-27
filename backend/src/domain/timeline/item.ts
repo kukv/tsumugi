@@ -1,4 +1,5 @@
 // 記録を画面の項目(Item)に組む規則。
+import type * as attachment from "../attachment/attachment";
 import { quote, ValidationError } from "../errors";
 import type { Maybe } from "../maybe";
 import { readObject, readString } from "./decode";
@@ -166,6 +167,7 @@ export type ItemInit = {
   readonly failure?: string;
   readonly messageID?: string;
   readonly rewritable?: boolean;
+  readonly attachments?: readonly attachment.Attachment[];
 };
 
 // 画面に並べる 1 項目。kind ごとに使うフィールドが決まる。
@@ -186,6 +188,7 @@ export class Item {
   readonly failure: string; // ws_msg 由来の assistant の message が送れなかったときの理由。送れたか、結果がまだなら空
   readonly messageID: string; // message。発言の ID(無ければ空)
   readonly rewritable: boolean; // 利用者が書き直せる発言か
+  readonly attachments: readonly attachment.Attachment[]; // message の user。利用者が付けたもの
 
   constructor(init: ItemInit) {
     this.kind = init.kind;
@@ -205,6 +208,7 @@ export class Item {
     this.failure = init.failure ?? "";
     this.messageID = init.messageID ?? "";
     this.rewritable = init.rewritable ?? false;
+    this.attachments = init.attachments ?? [];
   }
 
   // ws_msg で送ろうとした文が送れなかった(アプリが断った、届けられなかった)かを返す。
@@ -311,8 +315,17 @@ function assemble(
         msg.failure = failureReason(ev.output);
       }
     } else if (event.isMessage(ev.kind)) {
-      const { at, role, text, from, to, messageID } = ev;
-      push({ kind: itemMessage, at, role, text, from, to, messageID, rewritable: rewritable.has(messageID) });
+      push({
+        kind: itemMessage,
+        at: ev.at,
+        role: ev.role,
+        text: ev.text,
+        from: ev.from,
+        to: ev.to,
+        messageID: ev.messageID,
+        rewritable: rewritable.has(ev.messageID),
+        attachments: ev.attachments,
+      });
     } else if (event.isPermission(ev.kind)) {
       const { status, answers } = resolution(ev.requestID, events.slice(i + 1), live);
       const request = {

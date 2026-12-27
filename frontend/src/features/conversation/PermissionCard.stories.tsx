@@ -15,6 +15,7 @@ const item: ItemView = {
   failure: "",
   messageId: "",
   rewritable: false,
+  attachments: [],
   requestId: "req_01",
   toolName: "Bash",
   input: '{"command":"git push -u origin fix-warden-login"}',

@@ -5,6 +5,7 @@ import * as branch from "../../domain/branch/branch";
 import * as command from "../../domain/command/command";
 import * as fspath from "../../domain/fspath/fspath";
 import type { Maybe } from "../../domain/maybe";
+import * as model from "../../domain/model/model";
 import * as repo from "../../domain/repo/repo";
 import type * as sandbox from "../../domain/sandbox/sandbox";
 import * as task from "../../domain/task/task";
@@ -24,7 +25,7 @@ export const specEnv = ["TSUMUGI_BIN=/app/tsumugi"];
 export const probeSpec: StartOptions = {
   cwd: fspathtest.abs("/app/support"),
   systemPrompt: "",
-  model: "",
+  choice: model.defaultChoice,
   resume: agent.zeroSessionID,
   resumeAt: "",
   pluginDir: fspath.zeroAbs,
@@ -32,6 +33,7 @@ export const probeSpec: StartOptions = {
   permissionMode: "",
   allowedTools: [],
   disallowedTools: [],
+  readable: [],
   guard: { ok: false },
   sandbox: { ok: false },
   tools: [],
@@ -45,6 +47,7 @@ export type Env = {
   box: sessiontest.Outbox;
   rec: Recorder;
   cmds: sessiontest.CommandStore;
+  mods: sessiontest.ModelStore;
   ctxs: sessiontest.ContextStore;
   watch: sessiontest.Watch;
   id: agent.ID;
@@ -104,6 +107,7 @@ export function newEnvWith(tk: task.Task, ctxs: sessiontest.ContextStore = new s
     box: new sessiontest.Outbox(watch),
     rec: new Recorder(),
     cmds: new sessiontest.CommandStore(watch),
+    mods: new sessiontest.ModelStore(watch),
     ctxs,
     watch,
     id: first.id,
@@ -123,13 +127,14 @@ export function newEnvWith(tk: task.Task, ctxs: sessiontest.ContextStore = new s
     // 状態の変化でも待ちを見直せるよう、発行を Watch にも知らせる
     publisher: new Publishers([e.rec, { publish: () => watch.notify() }]),
     commands: e.cmds,
+    models: e.mods,
     contexts: e.ctxs,
-    spec: async (_t, a) => {
+    spec: async (t, a) => {
       if (specErr.ok) throw specErr.value;
       return {
         cwd: a.worktree,
         systemPrompt: "role",
-        model: "",
+        choice: t.choice,
         resume: agent.zeroSessionID,
         resumeAt: "",
         pluginDir: fspath.zeroAbs,
@@ -137,6 +142,7 @@ export function newEnvWith(tk: task.Task, ctxs: sessiontest.ContextStore = new s
         permissionMode: "",
         allowedTools: [],
         disallowedTools: [],
+        readable: [],
         guard: { ok: false },
         sandbox: sb,
         tools: [],
@@ -160,7 +166,7 @@ export function waitStatus(e: Env, want: agent.Status, id: agent.ID = e.id): Pro
 }
 
 export function send(e: Env, text: string): Promise<void> {
-  return e.m.send(e.id, text);
+  return e.m.send(e.id, text, []);
 }
 
 export function events(e: Env): Promise<timeline.Event[]> {

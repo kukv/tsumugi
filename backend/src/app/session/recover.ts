@@ -3,6 +3,7 @@
 // セッション ID を捨てて、それまでのやり取りの要約と、読まれなかったメッセージを新しいセッションに送る。
 // Manager と Entry の本体は manager.ts。ここの関数は manager.ts のメソッドから 1 行で呼ばれる。
 import * as agent from "../../domain/agent/agent";
+import * as attachment from "../../domain/attachment/attachment";
 import { NotFoundError } from "../../domain/errors";
 import * as timeline from "../../domain/timeline/timeline";
 import { errorText } from "../internal/errors";
@@ -35,7 +36,7 @@ export async function submit(e: Entry, p: Process, ev: timeline.Event, messageID
     return held;
   });
   try {
-    await p.sendUser(ev.prompt(), messageID);
+    await p.sendUser(ev.prompt(), attachment.inlined(ev.attachments), messageID);
   } catch (err) {
     if (held) {
       // 送れなかった分は、呼び出し側が溜めたままにするか、利用者が送り直す

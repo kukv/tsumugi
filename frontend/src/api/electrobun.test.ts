@@ -44,13 +44,13 @@ describe("createElectrobunApi", () => {
     expect(await api.createTask(input)).toEqual(task);
     expect(await api.tree()).toEqual([]);
     expect(await api.checkLocation("/Users/me/ghq")).toEqual({ exists: true, repos: 2 });
-    expect(await api.send("a1", "こんにちは")).toBeUndefined();
+    expect(await api.send("a1", "こんにちは", ["f1"])).toBeUndefined();
     await api.openUrl("https://example.com");
     expect(calls).toEqual([
       ["createTask", { input }],
       ["tree", undefined],
       ["checkLocation", { path: "/Users/me/ghq" }],
-      ["send", { agentId: "a1", text: "こんにちは" }],
+      ["send", { agentId: "a1", text: "こんにちは", attachments: ["f1"] }],
       ["openUrl", { url: "https://example.com" }],
     ]);
   });
@@ -61,6 +61,8 @@ describe("createElectrobunApi", () => {
       name: "fix-login",
       title: "fix-login",
       workspace: "home-lab",
+      model: "",
+      effort: "",
       agents: [],
     };
     const { request } = fakeRequest({

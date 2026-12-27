@@ -87,6 +87,7 @@ function build(tk: task.Task, a: agent.Agent, o: Opts = {}): Promise<StartOption
       tasks: { find: tasks },
       workspaces: { find: findWorkspace },
       policies: { read: o.read ?? (async () => ({ ok: true, value: "" })) },
+      attachments: { dir: (id) => fspathtest.abs("/support/attachments").join(id.toString()) },
       gitDirs: { of: o.gitDirs ?? (async (wt) => fakeGitDirs(wt)) },
     },
     o.signal,
@@ -118,9 +119,14 @@ async function lsCaller(o: StartOptions, callers: string[]): Promise<string | un
   return callers.at(-1);
 }
 
-// 道具もガードもアプリの中で動くので、環境変数は何も渡さない。
+// 道具もガードもアプリの中で動くので、エージェントには環境変数を何も渡さない。
 const noWsEnv = (o: StartOptions): void => {
   expect(o.env).toEqual([]);
+};
+
+// サンドボックスを使うリードには、Bash の作業場所を毎回戻させる変数だけを渡す。
+const onlyKeepCwd = (o: StartOptions): void => {
+  expect(o.env).toEqual(["CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR=1"]);
 };
 
 describe("TestSpec", () => {
@@ -148,9 +154,11 @@ describe("TestSpec", () => {
     ]) {
       expect(got.systemPrompt).toContain(want);
     }
-    // resume と model は Manager が入れる
+    // resume は Manager が入れる。モデルとエフォートはタスクの選択
     expect(got.resume.isZero()).toBe(true);
-    expect(got.model).toBe("");
+    expect(got.choice).toEqual(tk.choice);
+    // 自分の会話の添付だけを、確認なしで読める
+    expect(strs(got.readable)).toEqual([fspathtest.path(`/support/attachments/${a.id.toString()}`)]);
     // ws の道具の許可はアダプターが足すので、ここでは空
     expect(got.permissionMode).toBe("");
     expect(got.allowedTools).toEqual([]);
@@ -172,7 +180,7 @@ describe("TestSpecLead", () => {
     expect(got.allowedTools).toEqual([]);
     expect(got.disallowedTools).toEqual([]);
     expect(leadGuard(got).taskDir.equals(tk.dir)).toBe(true);
-    noWsEnv(got);
+    onlyKeepCwd(got);
     const want =
       "あなたはタスク『feature/sso』のリードです。" +
       `リポは aurora（${fspathtest.path("/ghq/github.com/kukv/aurora")}、デフォルトブランチ main）、warden-tf（${fspathtest.path("/ghq/github.com/acme/warden-tf")}、デフォルトブランチ develop）で、それぞれ \`${fspathtest.path("/ws/alpha/tasks/feature-sso")}/<名前>\` にあります。` +
@@ -255,7 +263,7 @@ describe("TestSpecMigratedTask", () => {
     expect(strs(w.agents)).toEqual([fspathtest.path("/ws/alpha/tasks/feature-login/tsumugi")]);
     // リードの道具(ws_spawn)が渡ること
     expect(toolNames(got)).toContain("ws_spawn");
-    noWsEnv(got);
+    onlyKeepCwd(got);
 
     const first = tk.agents[0];
     if (first === undefined) throw new Error("エージェントがいません");
@@ -495,7 +503,7 @@ describe("TestSpecSandbox", () => {
     expect(asked).toEqual(strs(own));
   });
 
-  test("使わないワークスペースでは範囲を入れず、git の置き場も引かない", async () => {
+  test("使わないワークスペースでは範囲も環境変数も入れず、git の置き場も引かない", async () => {
     const { tk, o, a } = leadTask();
     for (const ag of [o, a]) {
       const got = await build(tk, ag, {
@@ -505,6 +513,7 @@ describe("TestSpecSandbox", () => {
         },
       });
       expect(got.sandbox).toEqual({ ok: false });
+      noWsEnv(got);
     }
   });
 

@@ -122,9 +122,9 @@ describe("compose", () => {
     const h = fakeHost();
     const s = fakeSystem();
     const plugin = path.join(dir, "claude-plugin", ".claude-plugin", "plugin.json");
-    // コマンドの一覧の取り直しは pluginDir を使うので、呼ばれた時点でプラグインが置いてあることも残す
-    spyOn(s.cli, "commands").mockImplementation(async () => {
-      s.calls.push(`commands(プラグイン${existsSync(plugin) ? "あり" : "なし"})`);
+    // 一覧の取り直しは pluginDir を使うので、呼ばれた時点でプラグインが置いてあることも残す
+    spyOn(s.cli, "catalog").mockImplementation(async () => {
+      s.calls.push(`catalog(プラグイン${existsSync(plugin) ? "あり" : "なし"})`);
       return { ok: false };
     });
     composed = await compose(h.host, s.sys);
@@ -134,7 +134,7 @@ describe("compose", () => {
       "appSupportDir",
       "ghqRoot",
       "checkVersion",
-      "commands(プラグインあり)",
+      "catalog(プラグインあり)",
     ]);
     expect(existsSync(path.join(dir, "claude-plugin", ".claude-plugin", "plugin.json"))).toBe(true);
     expect(existsSync(path.join(dir, "claude-plugin.manifest.json"))).toBe(true);
@@ -226,15 +226,15 @@ describe("compose", () => {
     expect(got?.aborted).toBe(false);
   });
 
-  test("コマンドの一覧を、状態の置き場所で、同梱のプラグインを付けて取り直す", async () => {
+  test("コマンドとモデルの一覧を、状態の置き場所で、同梱のプラグインを付けて取り直す", async () => {
     const h = fakeHost();
     const s = fakeSystem();
-    const probe = spyOn(s.cli, "commands");
+    const probe = spyOn(s.cli, "catalog");
     composed = await compose(h.host, s.sys);
     await composed.refreshed;
     expect(probe).toHaveBeenCalledTimes(1);
-    // フェイクの commands は引数を取らないので、本物の Adapter の引数の形として読む
-    const [opts, signal] = (probe.mock.calls[0] ?? []) as unknown as Partial<Parameters<Adapter["commands"]>>;
+    // フェイクの catalog は引数を取らないので、本物の Adapter の引数の形として読む
+    const [opts, signal] = (probe.mock.calls[0] ?? []) as unknown as Partial<Parameters<Adapter["catalog"]>>;
     expect(opts?.cwd.toString()).toBe(dir);
     expect(opts?.pluginDir.toString()).toBe(path.join(dir, "claude-plugin"));
     expect(signal).toBeInstanceOf(AbortSignal);
@@ -246,7 +246,9 @@ describe("compose", () => {
     try {
       await c.shutdown.run();
       expect(stopAll).toHaveBeenCalledTimes(1);
-      expect(await c.handlers.send({ agentId: "0193f3a0-0000-7000-8000-000000000002", text: "直して" })).toEqual({
+      expect(
+        await c.handlers.send({ agentId: "0193f3a0-0000-7000-8000-000000000002", text: "直して", attachments: [] }),
+      ).toEqual({
         ok: false,
         error: { code: "conflict", message: "アプリを終了しています" },
       });

@@ -85,7 +85,7 @@ describe("TestSendDoesNotRecordWhenStartFails", () => {
     const e = newEnv("s1");
     const boom = new Error("no claude");
     e.cli.failStart(boom);
-    await expect(e.m.send(e.id, "hello")).rejects.toBe(boom);
+    await expect(e.m.send(e.id, "hello", [])).rejects.toBe(boom);
     expect(await events(e)).toEqual([]);
     e.cli.failStart(undefined);
     await send(e, "hello");

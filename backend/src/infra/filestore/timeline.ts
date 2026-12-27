@@ -5,11 +5,23 @@ import type * as apporchestration from "../../app/orchestration/service";
 import type * as appsession from "../../app/session/repository";
 import type * as apptask from "../../app/task/service";
 import type * as agent from "../../domain/agent/agent";
+import * as attachment from "../../domain/attachment/attachment";
+import * as fspath from "../../domain/fspath/fspath";
 import { compare } from "../../domain/strings";
 import * as timeline from "../../domain/timeline/timeline";
 import { message } from "../proc/proc";
 import * as decode from "./decode";
 import { code, dirPerm, filePerm, type Store, wrap } from "./store";
+
+// AttachmentRow は記録に残す添付 1 つ(中身は入れない)。
+export type AttachmentRow = {
+  id: string;
+  name: string;
+  path: string;
+  size: number;
+  media: string;
+  inline: boolean;
+};
 
 // EventRow は events/<agent>.jsonl の 1 行(溜め置きの 1 件も同じ形)。
 export type EventRow = {
@@ -30,6 +42,7 @@ export type EventRow = {
   answers: Map<string, string>;
   messageId: string;
   resumeAt: string;
+  attachments: AttachmentRow[];
 };
 
 export function newEventRow(ev: timeline.Event): EventRow {
@@ -51,6 +64,14 @@ export function newEventRow(ev: timeline.Event): EventRow {
     answers: new Map(ev.answers),
     messageId: ev.messageID,
     resumeAt: ev.resumeAt,
+    attachments: ev.attachments.map((f) => ({
+      id: f.id.toString(),
+      name: f.name.toString(),
+      path: f.path.toString(),
+      size: f.size,
+      media: f.media,
+      inline: f.inline,
+    })),
   };
 }
 
@@ -79,7 +100,21 @@ export function encodeEventRow(r: EventRow): Record<string, unknown> {
   }
   put("messageId", r.messageId);
   put("resumeAt", r.resumeAt);
+  if (r.attachments.length > 0) out["attachments"] = r.attachments;
   return out;
+}
+
+function decodeAttachmentRow(v: unknown): AttachmentRow {
+  const w = "attachmentRow";
+  const o = decode.object(v, w);
+  return {
+    id: decode.str(o, "id", w),
+    name: decode.str(o, "name", w),
+    path: decode.str(o, "path", w),
+    size: decode.int(o, "size", w),
+    media: decode.str(o, "media", w),
+    inline: decode.bool(o, "inline", w),
+  };
 }
 
 // decodeEventRow は JSON の値を行に読む。型が違えば投げる。
@@ -112,6 +147,7 @@ export function decodeEventRow(v: unknown): EventRow {
     answers,
     messageId: decode.str(o, "messageId", w),
     resumeAt: decode.str(o, "resumeAt", w),
+    attachments: decode.list(o, "attachments", w, decodeAttachmentRow),
   };
 }
 
@@ -136,6 +172,17 @@ export function eventToDomain(r: EventRow): timeline.Event {
     answers: new Map(r.answers),
     messageID: r.messageId,
     resumeAt: r.resumeAt,
+    attachments: r.attachments.map(
+      (f) =>
+        new attachment.Attachment({
+          id: attachment.parseID(f.id),
+          name: attachment.newName(f.name),
+          path: fspath.newAbs(f.path),
+          size: f.size,
+          media: attachment.parseMedia(f.media),
+          inline: f.inline,
+        }),
+    ),
   });
 }
 

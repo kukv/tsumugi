@@ -5,7 +5,7 @@ import { expect, test, vi } from "vitest";
 import { type Api, ApiError, type ItemView } from "../../api/client";
 import { fakeApi } from "../../testing/fakeApi";
 import { renderWithApi } from "../../testing/render";
-import { sampleAgent, sampleRewritableTimeline } from "../../testing/samples";
+import { sampleAgent, sampleRewritableTimeline, sampleTask } from "../../testing/samples";
 import { ConversationPane } from "./ConversationPane";
 import { createDrafts } from "./drafts";
 
@@ -14,7 +14,7 @@ const [first, , second] = sampleRewritableTimeline;
 function Pane() {
   const [drafts] = useState(createDrafts);
   const composerRef = useRef<HTMLTextAreaElement>(null);
-  return <ConversationPane agent={sampleAgent} drafts={drafts} composerRef={composerRef} />;
+  return <ConversationPane agent={sampleAgent} task={sampleTask} drafts={drafts} composerRef={composerRef} />;
 }
 
 const edits = () => screen.findAllByRole("button", { name: "編集" });

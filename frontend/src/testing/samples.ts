@@ -4,6 +4,7 @@ import type {
   ChangesView,
   CommandView,
   ItemView,
+  ModelView,
   PullRequestView,
   RepoOptionView,
   SettingsView,
@@ -30,6 +31,8 @@ export const sampleTask: TaskView = {
   name: "fix-warden-login",
   title: "fix-warden-login",
   workspace: "home-lab",
+  model: "",
+  effort: "",
   agents: [sampleAgent],
 };
 
@@ -39,6 +42,8 @@ export const sampleLeadTask: TaskView = {
   name: "unify-login",
   title: "unify-login",
   workspace: "home-lab",
+  model: "",
+  effort: "",
   agents: [
     {
       id: "00000000-0000-4000-8000-000000000204",
@@ -59,6 +64,8 @@ const renovateTask: TaskView = {
   name: "add-renovate",
   title: "add-renovate",
   workspace: "home-lab",
+  model: "",
+  effort: "",
   agents: [
     {
       id: "00000000-0000-4000-8000-000000000202",
@@ -78,6 +85,8 @@ const loginTask: TaskView = {
   name: "feat/login",
   title: "feat/login",
   workspace: "task-mgmt",
+  model: "",
+  effort: "",
   agents: [
     {
       id: "00000000-0000-4000-8000-000000000203",
@@ -120,6 +129,8 @@ export const sampleTeamTask: TaskView = {
   name: "unify-callback",
   title: "コールバックを揃える",
   workspace: "home-lab",
+  model: "",
+  effort: "",
   agents: [
     sampleLead,
     sampleTeamAgent,
@@ -235,6 +246,7 @@ export const sampleTimeline: ItemView[] = [
     failure: "",
     messageId: "",
     rewritable: false,
+    attachments: [],
     requestId: "req_00",
     toolName: "Bash",
     input: '{"command":"terraform plan"}',
@@ -253,6 +265,7 @@ export const sampleTimeline: ItemView[] = [
     failure: "",
     messageId: "",
     rewritable: false,
+    attachments: [],
     requestId: "",
     toolName: "",
     input: "",
@@ -271,6 +284,7 @@ export const sampleTimeline: ItemView[] = [
     failure: "",
     messageId: "",
     rewritable: false,
+    attachments: [],
     requestId: "",
     toolName: "",
     input: "",
@@ -289,6 +303,7 @@ export const sampleTimeline: ItemView[] = [
     failure: "",
     messageId: "",
     rewritable: false,
+    attachments: [],
     requestId: "",
     toolName: "",
     input: "",
@@ -338,6 +353,7 @@ export const sampleTimeline: ItemView[] = [
     failure: "",
     messageId: "",
     rewritable: false,
+    attachments: [],
     requestId: "",
     toolName: "",
     input: "",
@@ -356,6 +372,7 @@ export const sampleTimeline: ItemView[] = [
     failure: "",
     messageId: "",
     rewritable: false,
+    attachments: [],
     requestId: "req_01",
     toolName: "Bash",
     input: '{"command":"git push origin fix-warden-login"}',
@@ -378,6 +395,7 @@ function item(overrides: Partial<ItemView>): ItemView {
     failure: "",
     messageId: "",
     rewritable: false,
+    attachments: [],
     requestId: "",
     toolName: "",
     input: "",
@@ -397,6 +415,7 @@ export const sampleLeadTimeline: ItemView[] = [
     text: "aurora と warden-tf のコールバックを /auth/callback に揃えて",
     outgoing: true,
     failure: "",
+    attachments: [],
   }),
   item({ at: "2026-12-21T10:00:20Z", role: "assistant", text: "リポごとにエージェントを作って進めます。" }),
   item({
@@ -475,6 +494,7 @@ export const sampleTeamAgentTimeline: ItemView[] = [
     text: "ingress のコールバックを /auth/callback で受けるように直してください。",
     outgoing: true,
     failure: "",
+    attachments: [],
   }),
   item({
     kind: "work",
@@ -519,6 +539,7 @@ export const sampleTeamAgentTimeline: ItemView[] = [
     failure: "入力が正しくありません: エージェントが送れる宛先は lead だけです",
     messageId: "",
     rewritable: false,
+    attachments: [],
   }),
   item({ at: "2026-12-21T10:07:00Z", role: "user", text: "PR は下書きで作って", outgoing: true }),
   item({
@@ -604,6 +625,7 @@ export const sampleQuestion: ItemView = {
   failure: "",
   messageId: "",
   rewritable: false,
+  attachments: [],
   requestId: "req_02",
   toolName: "AskUserQuestion",
   input: "",
@@ -662,3 +684,35 @@ export const sampleCommands: CommandView[] = [
   },
   { name: "natural-japanese", description: "仕事の日本語文書を、自然で読みやすく直す", argumentHint: "" },
 ];
+
+// 選べるモデル。先頭はバックエンドが置く「既定」。Haiku はエフォートを選べない
+export const sampleModels: ModelView[] = [
+  { id: "", name: "既定", efforts: ["low", "medium", "high", "xhigh", "max"] },
+  { id: "opus", name: "Opus", efforts: ["low", "medium", "high", "max"] },
+  { id: "haiku", name: "Haiku", efforts: [] },
+];
+
+// 1×1 の PNG(base64)
+export const samplePixel =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkaPhfDwADgwGAX8eYowAAAABJRU5ErkJggg==";
+
+// 画像とファイルを付けた発言
+export const sampleAttachmentItem: ItemView = {
+  ...sampleTimeline[0],
+  kind: "message",
+  role: "user",
+  text: "この画面を直して",
+  from: "",
+  to: "",
+  outgoing: true,
+  requestId: "",
+  toolName: "",
+  input: "",
+  permission: "",
+  tools: [],
+  questions: [],
+  attachments: [
+    { id: "file-1", name: "画面.png", size: 120, image: true },
+    { id: "file-2", name: "server.log", size: 2048, image: false },
+  ],
+};

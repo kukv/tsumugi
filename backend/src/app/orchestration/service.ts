@@ -3,6 +3,7 @@
 // Service が WsHandlers を満たし、wsTools に渡すと道具の処理になる。
 // 一覧は WsHandlers の list(呼ぶのは ws_ls だけ)。queueHandoff の本体は handoff.ts に置く。
 import * as agent from "../../domain/agent/agent";
+import * as attachment from "../../domain/attachment/attachment";
 import * as branch from "../../domain/branch/branch";
 import { ValidationError } from "../../domain/errors";
 import type { Maybe } from "../../domain/maybe";
@@ -52,7 +53,7 @@ export interface Spawner {
 export interface Sessions {
   deliver(id: agent.ID, ev: timeline.Event, signal?: AbortSignal): Promise<void>;
   enqueue(id: agent.ID, ev: timeline.Event, signal?: AbortSignal): Promise<void>;
-  send(id: agent.ID, text: string, signal?: AbortSignal): Promise<void>;
+  send(id: agent.ID, text: string, attachments: readonly attachment.Attachment[], signal?: AbortSignal): Promise<void>;
   // rewrite は利用者の発言を書き直してやり直す。書き直せなければ ConflictError。
   rewrite(id: agent.ID, input: RewriteInput, signal?: AbortSignal): Promise<Rewritten>;
   status(id: agent.ID): agent.Status;
@@ -227,14 +228,19 @@ export class Service implements WsHandlers {
   }
 
   // sendFromUser は利用者が画面から id に書いたメッセージを送り、リードのいるタスクのエージェントなら、
-  // 書いたことをリードにも知らせる。
+  // 書いたことをリードにも知らせる(添付は名前だけ。中身はそのエージェントのもの)。
   // send が通ったあとは、知らせが溜まっただけ(QueuedError)でも記録の前に失敗しても、ログに残して成功にする。
   // 知らせは通知にすぎず、エージェントには届いているので、エラーを返すと利用者が送り直し、エージェントに二重に届くため。
-  async sendFromUser(id: agent.ID, text: string, signal?: AbortSignal): Promise<void> {
+  async sendFromUser(
+    id: agent.ID,
+    text: string,
+    attachments: readonly attachment.Attachment[],
+    signal?: AbortSignal,
+  ): Promise<void> {
     const t = await this.deps.tasks.findByAgent(id, signal);
     const a = t.agent(id);
-    await this.deps.sessions.send(id, text, signal);
-    await this.copyToLead(t, a, text, signal);
+    await this.deps.sessions.send(id, text, attachments, signal);
+    await this.copyToLead(t, a, attachment.withNames(text, attachments), signal);
   }
 
   // rewriteFromUser は利用者が画面で書き直した発言 messageID を text に替えてやり直し、sendFromUser と同じくリードにも知らせる。

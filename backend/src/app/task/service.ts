@@ -4,6 +4,7 @@ import * as agent from "../../domain/agent/agent";
 import * as branch from "../../domain/branch/branch";
 import { ConflictError, NotFoundError } from "../../domain/errors";
 import type * as fspath from "../../domain/fspath/fspath";
+import * as model from "../../domain/model/model";
 import type * as repo from "../../domain/repo/repo";
 import * as task from "../../domain/task/task";
 import type * as workspace from "../../domain/workspace/workspace";
@@ -45,6 +46,16 @@ export interface OutboxDeleter {
 // ContextDeleter はエージェントの最後に取れたコンテキストの使用率を消す。
 export interface ContextDeleter {
   delete(id: agent.ID, signal?: AbortSignal): Promise<void>;
+}
+
+// AttachmentDeleter はエージェントの会話に添付したファイルのコピーを消す。
+export interface AttachmentDeleter {
+  delete(id: agent.ID, signal?: AbortSignal): Promise<void>;
+}
+
+// ModelLister は最後に取れたモデルの一覧を返す(取れていなければ空)。
+export interface ModelLister {
+  last(signal?: AbortSignal): Promise<readonly model.Model[]>;
 }
 
 // RepoFinder はリポジトリの置き場所の下で見つかったリポジトリを返す。実装は workspace.Service。
@@ -128,6 +139,8 @@ export type Deps = {
   readonly timeline: TimelineDeleter;
   readonly outbox: OutboxDeleter;
   readonly contexts: ContextDeleter;
+  readonly attachments: AttachmentDeleter;
+  readonly models: ModelLister;
   readonly repos: RepoFinder;
   readonly publisher: Publisher;
   readonly newTaskID: () => task.ID;
@@ -177,6 +190,14 @@ export class Service {
   // rename はタスクの表示名を title にして保存し、TaskChanged を発行する。空の値の title は表示名を消す。
   async rename(id: task.ID, title: task.Title, signal?: AbortSignal): Promise<void> {
     await this.deps.tasks.update(id, (cur) => cur.rename(title), signal);
+    this.deps.publisher.publish({ type: "TaskChanged", task: id });
+  }
+
+  // chooseModel はタスクのモデルとエフォートを変えて保存し、TaskChanged を発行する。
+  // モデルが対応しないエフォートは既定に戻す。動いているエージェントには、次にメッセージを渡すときに効く(session.Manager)。
+  async chooseModel(id: task.ID, choice: model.Choice, signal?: AbortSignal): Promise<void> {
+    const fitted = model.fit(choice, await this.deps.models.last(signal));
+    await this.deps.tasks.update(id, (cur) => cur.choose(fitted), signal);
     this.deps.publisher.publish({ type: "TaskChanged", task: id });
   }
 
@@ -305,6 +326,7 @@ export class Service {
         await this.deps.timeline.delete(a.id, signal);
         await this.deps.outbox.delete(a.id, signal);
         await this.deps.contexts.delete(a.id, signal);
+        await this.deps.attachments.delete(a.id, signal);
       }
     });
   }

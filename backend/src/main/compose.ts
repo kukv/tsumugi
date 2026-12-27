@@ -1,3 +1,4 @@
+import { Service as AttachmentService } from "../app/attachment/service";
 import { Watcher } from "../app/attention/watcher";
 // 各層を手で組み立てる。起動の順は compose のコメントに書く。
 // Electrobun に触れるもの(Host)と、利用者の環境に触れるもの(System)は引数で受け、テストでは偽物に差し替える。
@@ -12,15 +13,18 @@ import { Service as OrchestrationService } from "../app/orchestration/service";
 import { Service as OutcomeService } from "../app/outcome/service";
 import type { Adapter, StartOptions } from "../app/session/cli";
 import { Manager } from "../app/session/manager";
-import type { CommandStore } from "../app/session/repository";
+import type { CommandStore, ModelStore } from "../app/session/repository";
 import { Service as SettingsService } from "../app/settings/service";
 import { type Migration, Service as TaskService } from "../app/task/service";
 import { Service as WorkspaceService } from "../app/workspace/service";
 import * as agent from "../domain/agent/agent";
+import * as attachment from "../domain/attachment/attachment";
 import * as fspath from "../domain/fspath/fspath";
+import * as model from "../domain/model/model";
 import * as task from "../domain/task/task";
 import { ClaudeAdapter } from "../infra/agent/claude/adapter";
 import { checkVersion } from "../infra/agent/claude/version";
+import { Attachments } from "../infra/attachments/attachments";
 import * as config from "../infra/config/config";
 import * as filestore from "../infra/filestore/filestore";
 import { Ghq } from "../infra/ghq/ghq";
@@ -127,6 +131,7 @@ export async function compose(host: Host, sys: System): Promise<Composed> {
   if (warning !== "") warnings.push(warning);
   const pluginDir = support.join("claude-plugin");
 
+  const attachments = new Attachments(support.join("attachments"));
   const dirs = new Dirs();
   const git = new Git();
   const settingsService = new SettingsService({ r: store.settings(), d: dirs });
@@ -151,6 +156,7 @@ export async function compose(host: Host, sys: System): Promise<Composed> {
     outbox: store.outbox(),
     publisher: new Publishers([publisher, watcher]),
     commands: store.commands(),
+    models: store.models(),
     contexts: store.contexts(),
     spec: (t, a, signal) =>
       spec(
@@ -165,6 +171,7 @@ export async function compose(host: Host, sys: System): Promise<Composed> {
           tasks: store.tasks(),
           workspaces: store.workspaces(),
           policies: { read: (dir, s) => dirs.readPolicy(dir, s) },
+          attachments,
           gitDirs: { of: (wt, s) => git.gitDirs(wt, s) },
         },
         signal,
@@ -191,6 +198,8 @@ export async function compose(host: Host, sys: System): Promise<Composed> {
     timeline: store.timeline(),
     outbox: store.outbox(),
     contexts: store.contexts(),
+    attachments,
+    models: store.models(),
     repos: workspaceService,
     publisher,
     newTaskID: task.newID,
@@ -216,7 +225,7 @@ export async function compose(host: Host, sys: System): Promise<Composed> {
   // 答えない claude を待って窓が遅れないよう、版の確かめは待たない(reject しない。終え方も待たない)
   const checked = checkClaude(sys, warnings);
   // エージェントを一度も動かしていなくても「/」の候補を出せるよう、プラグインを置いたあとで一覧を取っておく
-  const refreshed = refreshCommands(sys.cli, support, pluginDir, store.commands());
+  const refreshed = refreshCatalog(sys.cli, support, pluginDir, store.commands(), store.models());
 
   const service = new Service({
     workspaces: workspaceService,
@@ -231,6 +240,7 @@ export async function compose(host: Host, sys: System): Promise<Composed> {
       now: () => new Date(),
     }),
     settings: settingsService,
+    attachments: new AttachmentService({ store: attachments, tasks: store.tasks(), newID: attachment.newID }),
     attention: watcher,
     warnings: { list: warnings, ready: checked },
     countRepos: (root) => scanner.count(root),
@@ -311,17 +321,18 @@ async function checkClaude(sys: System, warnings: string[]): Promise<void> {
   for (const w of warnings) console.warn(w);
 }
 
-// refreshCommands は claude を一覧を取るためだけに起動し、取れた一覧を最後の一覧として残す。reject しない。
+// refreshCatalog は claude を一覧を取るためだけに起動し、取れたコマンドとモデルの一覧を最後の一覧として残す。reject しない。
 // 取れなくても起動は止めない(候補は、エージェントが動いたときに届く一覧で出る)。
-async function refreshCommands(
+async function refreshCatalog(
   cli: Adapter,
   cwd: fspath.Abs,
   pluginDir: fspath.Abs,
-  store: CommandStore,
+  commands: CommandStore,
+  models: ModelStore,
 ): Promise<void> {
   let got;
   try {
-    got = await cli.commands(probeOptions(cwd, pluginDir), withTimeout(undefined, probeTimeoutMs));
+    got = await cli.catalog(probeOptions(cwd, pluginDir), withTimeout(undefined, probeTimeoutMs));
   } catch (e) {
     console.warn("使えるコマンドの一覧を取れませんでした", { err: errorText(e) });
     return;
@@ -329,9 +340,10 @@ async function refreshCommands(
   // 取れなかった理由はアダプターがログに残す
   if (!got.ok) return;
   try {
-    await store.saveLast(got.value);
+    await commands.saveLast(got.value.commands);
+    await models.saveLast(got.value.models);
   } catch (e) {
-    console.error("コマンドの一覧を保存できません", { err: errorText(e) });
+    console.error("コマンドとモデルの一覧を保存できません", { err: errorText(e) });
   }
 }
 
@@ -340,7 +352,7 @@ function probeOptions(cwd: fspath.Abs, pluginDir: fspath.Abs): StartOptions {
   return {
     cwd,
     systemPrompt: "",
-    model: "",
+    choice: model.defaultChoice,
     resume: agent.zeroSessionID,
     resumeAt: "",
     pluginDir,
@@ -348,6 +360,7 @@ function probeOptions(cwd: fspath.Abs, pluginDir: fspath.Abs): StartOptions {
     permissionMode: "",
     allowedTools: [],
     disallowedTools: [],
+    readable: [],
     guard: { ok: false },
     sandbox: { ok: false },
     tools: [],

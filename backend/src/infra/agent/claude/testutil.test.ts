@@ -5,6 +5,7 @@ import path from "node:path";
 import type { Process, StartOptions } from "../../../app/session/cli";
 import * as agent from "../../../domain/agent/agent";
 import * as fspath from "../../../domain/fspath/fspath";
+import * as model from "../../../domain/model/model";
 import * as timeline from "../../../domain/timeline/timeline";
 
 const temps: string[] = [];
@@ -26,7 +27,7 @@ export function startOpts(cwd: string = tempDir()): StartOptions {
   return {
     cwd: fspath.newAbs(cwd),
     systemPrompt: "あなたはエージェント",
-    model: "",
+    choice: model.defaultChoice,
     resume: agent.zeroSessionID,
     resumeAt: "",
     pluginDir: fspath.newAbs(cwd),
@@ -34,6 +35,7 @@ export function startOpts(cwd: string = tempDir()): StartOptions {
     permissionMode: "",
     allowedTools: [],
     disallowedTools: [],
+    readable: [],
     guard: { ok: false },
     sandbox: { ok: false },
     tools: [],

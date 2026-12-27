@@ -1,10 +1,12 @@
 // CLI(claude)を起動するときの境界の型。
 // 実装は infra/agent/claude に置く。app は Agent SDK の型を知らない。
 import type * as agent from "../../domain/agent/agent";
+import type * as attachment from "../../domain/attachment/attachment";
 import type * as command from "../../domain/command/command";
 import type * as fspath from "../../domain/fspath/fspath";
 import type { GuardScope } from "../../domain/guard/guard";
 import type { Maybe } from "../../domain/maybe";
+import type * as model from "../../domain/model/model";
 import type * as sandbox from "../../domain/sandbox/sandbox";
 import type * as timeline from "../../domain/timeline/timeline";
 import type * as usage from "../../domain/usage/usage";
@@ -30,8 +32,8 @@ export type ToolSpec = {
 export type StartOptions = {
   readonly cwd: fspath.Abs;
   readonly systemPrompt: string;
-  // 空なら付けない。
-  readonly model: string;
+  // モデルとエフォート。既定のものは付けない。
+  readonly choice: model.Choice;
   // isZero なら付けない。
   readonly resume: agent.SessionID;
   // 再開するとき、この ID の記録までを覚えた状態で始める(時系列の messageID)。空なら最後まで。resume が無ければ使わない。
@@ -46,6 +48,8 @@ export type StartOptions = {
   readonly allowedTools: readonly string[];
   // 空なら付けない。
   readonly disallowedTools: readonly string[];
+  // 中のファイルを、確認なしで読ませるディレクトリ(まだ無くてもよい)。
+  readonly readable: readonly fspath.Abs[];
   // ガードの範囲。エージェントにもリードにも有る。
   readonly guard: Maybe<GuardScope>;
   // サンドボックスでの Bash の書き込みの範囲。ok が false なら縛らない。
@@ -54,14 +58,20 @@ export type StartOptions = {
   readonly tools: readonly ToolSpec[];
 };
 
+// Catalog は CLI が知らせる、使えるコマンドとモデルの一覧。
+export type Catalog = {
+  readonly commands: readonly command.Command[];
+  readonly models: readonly model.Model[];
+};
+
 // Adapter は CLI ごとの起動方法。実装は infra/agent/claude に置く。
 export interface Adapter {
   // prepare は起動の前に呼ぶ。OS ごとの指定を足した指定を返す。起動してはいけないとき(claude が無い・古い等)は投げる。
   prepare(opts: StartOptions, signal?: AbortSignal): Promise<StartOptions>;
   start(opts: StartOptions, signal?: AbortSignal): Promise<Process>;
-  // commands はエージェントを起動せずに、使えるコマンド(入力欄の「/」の候補)の一覧を取る。
+  // catalog はエージェントを起動せずに、使えるコマンド(入力欄の「/」の候補)とモデルの一覧を取る。
   // 取れなければ ok が false。
-  commands(opts: StartOptions, signal?: AbortSignal): Promise<Maybe<command.Command[]>>;
+  catalog(opts: StartOptions, signal?: AbortSignal): Promise<Maybe<Catalog>>;
   // planUsage はエージェントを起動せずに(会話を始めずに)、プランの使用率を取る。
   // 起動できないときも取れないときも投げずに ok が false。呼び出し元の取り消しだけは signal.reason で投げる。
   planUsage(opts: StartOptions, signal?: AbortSignal): Promise<Maybe<usage.Plan>>;
@@ -73,6 +83,8 @@ export interface Process {
   events(): AsyncIterable<timeline.Event>;
   // commands は使えるコマンドの一覧が取れたら返す。取れないままプロセスが終わったら ok が false。
   commands(): Promise<Maybe<command.Command[]>>;
+  // models は使えるモデルの一覧が取れたら返す。取れないままプロセスが終わったら ok が false。
+  models(): Promise<Maybe<model.Model[]>>;
   // planUsage はプランの使用率(5 時間と週の枠)を問い合わせる。上限が使えない契約(API キーなど)か、
   // 取れなかった(CLI が断った・プロセスが終わった)ときは ok が false。投げない。
   planUsage(): Promise<Maybe<usage.Plan>>;
@@ -81,8 +93,12 @@ export interface Process {
   // applySandbox は動いているプロセスのサンドボックスの範囲を scope に替える。次の Bash から効く。
   // サンドボックスを掛けずに起動したプロセスでは何もしない。届かないか、上限の時間のうちに答えが無ければ投げる。
   applySandbox(scope: sandbox.Scope): Promise<void>;
+  // applyChoice は動いているプロセスのモデルとエフォートを替える。次の返事から効く。既定のものは変えない(戻す手段が無い)。
+  // 断られたか、上限の時間のうちに答えが無ければ ConflictError。
+  applyChoice(choice: model.Choice): Promise<void>;
+  // sendUser は文と、そのまま見せる画像を送る。読めない画像はログに残して除く。
   // messageID は発言に付ける ID(UUID)。空なら付けない。claude は同じ ID の発言を読み飛ばすことがあるので、送り直すときは付けない。
-  sendUser(text: string, messageID: string): Promise<void>;
+  sendUser(text: string, images: readonly attachment.Attachment[], messageID: string): Promise<void>;
   interrupt(): Promise<void>;
   respondPermission(requestID: string, allow: boolean, input: unknown, denyMessage: string): Promise<void>;
   // stop は中断 → stdin を閉じる → timeoutMs 後に子孫ごと止める、の順で止め、終わるまで待つ。

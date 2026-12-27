@@ -86,7 +86,7 @@ describe("TestSendFirstTimeNoResume", () => {
 describe("TestConcurrentSendStartsOnce", () => {
   test("ConcurrentSendStartsOnce", async () => {
     const e = newEnv("");
-    await Promise.all(Array.from({ length: 10 }, (_, i) => e.m.send(e.id, `m${i}`)));
+    await Promise.all(Array.from({ length: 10 }, (_, i) => e.m.send(e.id, `m${i}`, [])));
     expect(e.cli.starts().length).toBe(1);
     expect(e.cli.last().sent().length).toBe(10);
     expect((await events(e)).length).toBe(10);
@@ -389,7 +389,7 @@ describe("TestSendDoesNotStartWhenPrepareFails", () => {
     const refused = new ConflictError("フックが働くことを確かめられないため、エージェントを起動しません: x");
     e.cli.failPrepare(refused);
 
-    await expect(e.m.send(e.id, "hello")).rejects.toBe(refused);
+    await expect(e.m.send(e.id, "hello", [])).rejects.toBe(refused);
     expect(e.cli.starts().length).toBe(0);
     expect(agent.isStopped(e.m.status(e.id))).toBe(true);
     expect(describeEvents(e.rec.events())).toContain("status:stopped");
@@ -402,7 +402,7 @@ describe("TestSendDoesNotStartWhenSpecFails", () => {
     const boom = new Error("ワークスペースを引けません");
     e.failSpec(boom);
 
-    await expect(e.m.send(e.id, "hello")).rejects.toBe(boom);
+    await expect(e.m.send(e.id, "hello", [])).rejects.toBe(boom);
     expect(e.cli.starts().length).toBe(0);
     expect(agent.isStopped(e.m.status(e.id))).toBe(true);
     expect(describeEvents(e.rec.events())).toContain("status:stopped");
@@ -441,7 +441,7 @@ describe("TestPublishOrder", () => {
     const logged = spyOn(console, "error").mockImplementation(() => {});
     try {
       e.tl.failAppend(boom);
-      await expect(e.m.send(e.id, "lost")).rejects.toBe(boom);
+      await expect(e.m.send(e.id, "lost", [])).rejects.toBe(boom);
       expect(p.sent()).toEqual(["hello"]);
       p.emit(new timeline.Event({ kind: timeline.kindToolUse, at: now, toolUseID: "t2", toolName: "Read" }));
       await waitFor(e, "failed append of tool_use", () => e.tl.rejected() === 2);
@@ -465,7 +465,7 @@ describe("TestStopAll", () => {
     const otherID = other.agents[0].id;
     await send(e, "a");
     const p1 = e.cli.last();
-    await e.m.send(otherID, "b");
+    await e.m.send(otherID, "b", []);
     const p2 = e.cli.last();
 
     await e.m.stopAll();
@@ -491,7 +491,7 @@ describe("killAll", () => {
     const otherID = other.agents[0].id;
     await send(e, "a");
     const p1 = e.cli.last();
-    await e.m.send(otherID, "b");
+    await e.m.send(otherID, "b", []);
     const p2 = e.cli.last();
 
     // p1 の op を、終わらない stop で塞ぐ
@@ -516,7 +516,7 @@ describe("killAll", () => {
       const otherID = other.agents[0].id;
       await send(e, "a");
       const p1 = e.cli.last();
-      await e.m.send(otherID, "b");
+      await e.m.send(otherID, "b", []);
       const p2 = e.cli.last();
       p1.failKill(new Error("止められない"));
 
@@ -659,8 +659,8 @@ describe("Review Focus", () => {
   test("起動の途中で 2 通続けて送ると、1 つだけ起動して送った順に届く", async () => {
     const e = newEnv("");
     const release = e.cli.holdStart();
-    const first = e.m.send(e.id, "一つ目");
-    const second = e.m.send(e.id, "二つ目");
+    const first = e.m.send(e.id, "一つ目", []);
+    const second = e.m.send(e.id, "二つ目", []);
     await waitStarting(e);
     release();
     await Promise.all([first, second]);
@@ -735,7 +735,7 @@ describe("Review Focus", () => {
   test("起動の途中で止めると、起動が終わったあとに止まり、状態は stopped になる", async () => {
     const e = newEnv("");
     const release = e.cli.holdStart();
-    const sending = e.m.send(e.id, "hello");
+    const sending = e.m.send(e.id, "hello", []);
     await waitStarting(e);
     const stopping = e.m.stop(e.id);
     release();
@@ -748,7 +748,7 @@ describe("Review Focus", () => {
   test("起動の途中で引退させると、起動が終わったあとに止まり、以後は断る", async () => {
     const e = newEnv("");
     const release = e.cli.holdStart();
-    const sending = e.m.send(e.id, "hello");
+    const sending = e.m.send(e.id, "hello", []);
     await waitStarting(e);
     const retiring = e.m.retire(e.id);
     release();
@@ -756,7 +756,7 @@ describe("Review Focus", () => {
 
     expect(e.cli.last().stops()).toBe(1);
     expect(agent.isStopped(e.m.status(e.id))).toBe(true);
-    const err = e.m.send(e.id, "もう一度");
+    const err = e.m.send(e.id, "もう一度", []);
     await expect(err).rejects.toBeInstanceOf(ConflictError);
     await expect(err).rejects.toThrow("いまの状態ではできません: 終了したタスクです");
     expect(e.cli.starts().length).toBe(1);
@@ -848,7 +848,7 @@ describe("順番待ち", () => {
     await waitStatus(e, agent.statusWaiting);
     // 送る側を、requeueLost を過ぎたあとの find で止める
     const releaseFind = e.store.holdFind();
-    const sending = e.m.send(e.id, "again");
+    const sending = e.m.send(e.id, "again", []);
     await waitFor(e, "find held", () => e.store.findsWaiting() === 1);
     // exited を、mu を持ったまま無効の記録の保存で止める(まだ proc を外していない)
     const releaseAppend = e.tl.holdAppend((ev) => timeline.isPermissionResolved(ev.kind));

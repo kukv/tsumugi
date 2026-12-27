@@ -7,6 +7,7 @@ import * as agent from "../../../domain/agent/agent";
 import * as command from "../../../domain/command/command";
 import { ConflictError } from "../../../domain/errors";
 import * as fspath from "../../../domain/fspath/fspath";
+import * as model from "../../../domain/model/model";
 import * as timeline from "../../../domain/timeline/timeline";
 import { cleanup as cleanupGuard, leadScope, scope, tempDir as guardTempDir } from "../helpers.test";
 import { ClaudeAdapter, findGitBash, probeOptions, windowsOptions } from "./adapter";
@@ -390,11 +391,12 @@ describe("TestProbeArgs", () => {
 
 describe("TestProbeCommands", () => {
   test("ProbeCommands", async () => {
-    const f = fakeSpawner();
-    const got = await new ClaudeAdapter(fakeBin, f.spawn).commands(startOpts());
-    expect(got).toEqual({
-      ok: true,
-      value: [
+    const f = fakeSpawner({ initialize: { models: [{ value: "opus", displayName: "Opus", description: "" }] } });
+    const got = await new ClaudeAdapter(fakeBin, f.spawn).catalog(startOpts());
+    if (!got.ok) throw new Error("一覧を取れない");
+    expect(got.value).toEqual({
+      models: [new model.Model({ id: model.newID("opus"), name: "Opus", efforts: [] })],
+      commands: [
         new command.Command({
           name: "compact",
           description: "Clear conversation history but keep a summary in context",
@@ -425,7 +427,7 @@ describe("TestProbeCommandsFailsWithoutResponse", () => {
     // 取れなかったことはログに残す(出力には出さない)
     const warn = spyOn(console, "warn").mockImplementation(() => {});
     try {
-      expect(await new ClaudeAdapter(fakeBin, spawn).commands(startOpts())).toEqual({ ok: false });
+      expect(await new ClaudeAdapter(fakeBin, spawn).catalog(startOpts())).toEqual({ ok: false });
       expect(warn).toHaveBeenCalledWith("使えるコマンドの一覧を取れませんでした", expect.anything());
     } finally {
       warn.mockRestore();
@@ -439,7 +441,7 @@ describe("TestProbeCommandsStopsAtDeadline", () => {
     const f = fakeSpawner({ answerInitialize: false, exitOnEof: false });
     const start = Date.now();
     const signal = AbortSignal.timeout(200);
-    const err = await new ClaudeAdapter(fakeBin, f.spawn).commands(startOpts(), signal).catch((e: unknown) => e);
+    const err = await new ClaudeAdapter(fakeBin, f.spawn).catalog(startOpts(), signal).catch((e: unknown) => e);
     // 呼び出し元の取り消しは包まずに signal.reason で投げる
     expect(err).toBe(signal.reason);
     expect(Date.now() - start).toBeLessThan(5000);

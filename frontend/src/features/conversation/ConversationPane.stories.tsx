@@ -6,8 +6,10 @@ import {
   sampleAgent,
   sampleNoticeTimeline,
   sampleLead,
+  sampleAttachmentItem,
   sampleRestartedTimeline,
   sampleRewritableTimeline,
+  sampleTask,
   sampleTeamAgent,
 } from "../../testing/samples";
 import { withApi } from "../../testing/StoryProviders";
@@ -17,7 +19,7 @@ import { createDrafts } from "./drafts";
 const meta: Meta<typeof ConversationPane> = {
   title: "features/ConversationPane",
   component: ConversationPane,
-  args: { agent: sampleAgent, drafts: createDrafts(), composerRef: createRef<HTMLTextAreaElement>() },
+  args: { agent: sampleAgent, task: sampleTask, drafts: createDrafts(), composerRef: createRef<HTMLTextAreaElement>() },
   decorators: [
     (Story) => (
       <div className="flex h-svh flex-col bg-surface">
@@ -67,6 +69,11 @@ export const 発言の編集中: Story = {
   play: async ({ canvasElement }) => {
     await userEvent.click((await within(canvasElement).findAllByRole("button", { name: "編集" }))[1]);
   },
+};
+
+// 画像は縮小表示、ほかは名前
+export const 添付のある発言: Story = {
+  decorators: [withApi({ timeline: async () => [sampleAttachmentItem] })],
 };
 
 export const 空: Story = {

@@ -18,6 +18,11 @@ import type * as task from "../domain/task/task";
 import * as policy from "../domain/workspace/policy";
 import type * as workspace from "../domain/workspace/workspace";
 
+// keepCwd は、Bash のたびに作業場所を起動したディレクトリに戻させる Claude Code の環境変数。
+// リードの作業場所が worktree の中にあるときにサンドボックスの範囲を送り直すと、Claude Code が本体の .git/worktrees を
+// 書けなくし、リードの git が次の送り直しまで断られ続ける(2.1.358 で確かめた)。作業場所を worktree の中に残さないことで避ける。
+const keepCwd = "CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR=1";
+
 // SpecDeps は spec が使うもの。
 export type SpecDeps = {
   // 同梱のプラグインのディレクトリ(状態の置き場所の claude-plugin)。
@@ -30,6 +35,8 @@ export type SpecDeps = {
   readonly workspaces: { find(name: workspace.Name, signal?: AbortSignal): Promise<workspace.Workspace> };
   // 方針ファイルの読み方。無ければ { ok: false }。
   readonly policies: { read(dir: fspath.Abs, signal?: AbortSignal): Promise<Maybe<string>> };
+  // エージェントの会話に添付したファイルの置き場所。確認なしで読ませる。
+  readonly attachments: { dir(id: agent.ID): fspath.Abs };
   // worktree の git の置き場の引き方。サンドボックスの範囲を組むときだけ呼ぶ。
   readonly gitDirs: { of(worktree: fspath.Abs, signal?: AbortSignal): Promise<sandbox.GitDirs> };
 };
@@ -45,14 +52,15 @@ export async function spec(t: task.Task, a: agent.Agent, d: SpecDeps, signal?: A
     return {
       cwd: t.dir,
       systemPrompt: leadPrompt(t) + tail,
-      model: "",
+      choice: t.choice,
       resume: agent.zeroSessionID,
       resumeAt: "",
       pluginDir: d.pluginDir,
-      env: [],
+      env: w.sandbox ? [keepCwd] : [],
       permissionMode: "",
       allowedTools: [],
       disallowedTools: [],
+      readable: [d.attachments.dir(a.id)],
       guard: { ok: true, value: leadGuard(t, d) },
       sandbox: w.sandbox ? { ok: true, value: await leadScope(t, d, signal) } : { ok: false },
       tools,
@@ -61,7 +69,7 @@ export async function spec(t: task.Task, a: agent.Agent, d: SpecDeps, signal?: A
   return {
     cwd: a.worktree,
     systemPrompt: rolePrompt(t, a, w.specReview) + tail,
-    model: "",
+    choice: t.choice,
     resume: agent.zeroSessionID,
     resumeAt: "",
     pluginDir: d.pluginDir,
@@ -69,6 +77,7 @@ export async function spec(t: task.Task, a: agent.Agent, d: SpecDeps, signal?: A
     permissionMode: "",
     allowedTools: [],
     disallowedTools: [],
+    readable: [d.attachments.dir(a.id)],
     guard: { ok: true, value: agentGuard(t, a, d, w.specReview) },
     sandbox: w.sandbox
       ? { ok: true, value: sandbox.forAgent(a.worktree, await d.gitDirs.of(a.worktree, signal)) }

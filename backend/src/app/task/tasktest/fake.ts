@@ -10,6 +10,7 @@ import type * as workspace from "../../../domain/workspace/workspace";
 import type { Git as TaskGit } from "../git";
 import type { Repository as TaskRepository } from "../repository";
 import type {
+  AttachmentDeleter,
   ContextDeleter,
   Dirs as TaskDirs,
   OutboxDeleter,
@@ -368,6 +369,15 @@ export class Outbox implements OutboxDeleter {
 
 // Contexts は ContextDeleter のフェイク。
 export class Contexts implements ContextDeleter {
+  readonly deleted: agent.ID[] = [];
+
+  async delete(id: agent.ID): Promise<void> {
+    this.deleted.push(id);
+  }
+}
+
+// Attachments は消したエージェントを覚えるだけの、添付の置き場所のフェイク。
+export class Attachments implements AttachmentDeleter {
   readonly deleted: agent.ID[] = [];
 
   async delete(id: agent.ID): Promise<void> {

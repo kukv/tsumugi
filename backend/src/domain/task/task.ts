@@ -6,6 +6,7 @@ import { NotFoundError, quote, ValidationError, ConflictError } from "../errors"
 import type * as fspath from "../fspath/fspath";
 import { newUUIDv7, parseUUID } from "../id";
 import type { Maybe } from "../maybe";
+import * as model from "../model/model";
 import type * as workspace from "../workspace/workspace";
 import * as branchImpl from "./branch";
 import type { Checkout, Pick } from "./checkout";
@@ -85,7 +86,7 @@ export function hasLead(m: Mode): boolean {
   return m === modeLead;
 }
 
-// Task の組み立てに使う値。省いたものは空(ブランチと表示名は空の値、配列は空)。
+// Task の組み立てに使う値。省いたものは空(ブランチと表示名は空の値、配列は空、モデルとエフォートは既定)。
 export type TaskInit = {
   readonly id: ID;
   readonly workspace: workspace.Name;
@@ -97,6 +98,7 @@ export type TaskInit = {
   readonly lead?: Maybe<agent.Agent>;
   readonly agents?: readonly agent.Agent[];
   readonly checkouts?: readonly Checkout[];
+  readonly choice?: model.Choice;
 };
 
 const noLead: Maybe<agent.Agent> = { ok: false };
@@ -118,6 +120,8 @@ export class Task {
   readonly agents: readonly agent.Agent[];
   // 選んだリポごとの置き場所。ソロのタスクは持たない。
   readonly checkouts: readonly Checkout[];
+  // 選んだモデルとエフォート。リードとエージェントの全員に効く。
+  readonly choice: model.Choice;
 
   constructor(init: TaskInit) {
     this.id = init.id;
@@ -130,6 +134,7 @@ export class Task {
     this.lead = init.lead ?? noLead;
     this.agents = init.agents ?? [];
     this.checkouts = init.checkouts ?? [];
+    this.choice = init.choice ?? model.defaultChoice;
   }
 
   // changes のフィールドを差し替えたコピーを返す。元の Task は変えない。
@@ -145,6 +150,7 @@ export class Task {
       lead: this.lead,
       agents: this.agents,
       checkouts: this.checkouts,
+      choice: this.choice,
       ...changes,
     });
   }
@@ -152,6 +158,11 @@ export class Task {
   // 表示名を title にしたコピーを返す。zeroTitle なら「付けていない」に戻る。
   rename(title: Title): Task {
     return this.with({ title });
+  }
+
+  // モデルとエフォートを choice にしたコピーを返す。
+  choose(choice: model.Choice): Task {
+    return this.with({ choice });
   }
 
   // 画面に出す名前を返す。表示名を付けていなければタスク名。

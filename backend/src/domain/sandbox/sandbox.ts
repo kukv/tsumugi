@@ -57,7 +57,8 @@ function writable(dirs: GitDirs): fspath.Abs[] {
 }
 
 // リードは cwd が worktree でないので、コミットのために own の git の置き場を開ける。
-// 共通の置き場の根は開けないので、hooks・config・modules・ほかの worktree の置き場は書けない。
+// 共通の置き場の根は開けないので、modules・ほかの worktree の置き場は書けない。
+// HEAD・index・hooks・config は、それに頼らず塞ぐ(Claude Code が共通の置き場の根を自分で開けることがある)。
 // refs は開けるので、git update-ref で本体のブランチを動かせる穴は残ると割り切る。
 // エージェントの worktree は塞ぐ。エージェントの git の置き場(共通の置き場の worktrees の下)は、根を開けず cwd の外でもあるので
 // もともと書けない。塞ぐのに引かずに済むので、エージェントの worktree が消えていてもリードを起動できる。
@@ -68,6 +69,9 @@ export function forLead(
 ): Scope {
   return {
     allowWrite: unique(own.flatMap((o) => writable(o.dirs))),
-    denyWrite: unique([...agents, ...own.flatMap((o) => [...pointers(o.dirs.gitDir), ...project(o.worktree)])]),
+    denyWrite: unique([
+      ...agents,
+      ...own.flatMap((o) => [...guarded(o.dirs.commonDir), ...pointers(o.dirs.gitDir), ...project(o.worktree)]),
+    ]),
   };
 }

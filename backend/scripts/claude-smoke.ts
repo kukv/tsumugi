@@ -14,6 +14,7 @@ import * as agent from "../src/domain/agent/agent";
 import * as branch from "../src/domain/branch/branch";
 import * as fspath from "../src/domain/fspath/fspath";
 import { reasonUnapproved } from "../src/domain/guard/guard";
+import * as model from "../src/domain/model/model";
 import * as repo from "../src/domain/repo/repo";
 import * as sandbox from "../src/domain/sandbox/sandbox";
 import * as timeline from "../src/domain/timeline/timeline";
@@ -28,7 +29,7 @@ import { cleanEnv, git, gitRepo, realTempDir, removeTemps, Session, Tee, teeSpaw
 const stepTimeout = 3 * 60_000;
 // 止めるときに claude が自分で終わるのを待つ上限。
 const stopTimeout = 5000;
-const model = "haiku";
+const choice = new model.Choice({ model: model.newID("haiku"), effort: "" });
 // ガードの拒否の文の頭(domain/guard と infra/agent/guard の reason は全部これで始まる)。
 const guardMark = "tsumugi: ";
 
@@ -187,7 +188,7 @@ async function main(): Promise<void> {
   const agentOpts = (env: string[] = [], approved = async () => true): StartOptions => ({
     cwd: fspath.newAbs(wt),
     systemPrompt: "あなたは tsumugi のスモークテスト用のエージェント。頼まれたことだけを短く行う。",
-    model,
+    choice,
     resume: agent.zeroSessionID,
     resumeAt: "",
     pluginDir: fspath.newAbs(pluginDir),
@@ -196,6 +197,7 @@ async function main(): Promise<void> {
     // tsumugi の道具の許可(mcp__tsumugi__*)は、道具を渡すとアダプターが足す
     allowedTools: [],
     disallowedTools: [],
+    readable: [],
     guard: {
       ok: true,
       value: {
@@ -213,7 +215,7 @@ async function main(): Promise<void> {
   const leadOpts = (permissionMode = ""): StartOptions => ({
     cwd: fspath.newAbs(taskDir),
     systemPrompt: "あなたは tsumugi のスモークテスト用のリード。頼まれたことだけを短く行う。",
-    model,
+    choice,
     resume: agent.zeroSessionID,
     resumeAt: "",
     pluginDir: fspath.newAbs(pluginDir),
@@ -221,6 +223,7 @@ async function main(): Promise<void> {
     permissionMode,
     allowedTools: [],
     disallowedTools: [],
+    readable: [],
     guard: {
       ok: true,
       value: {
@@ -258,7 +261,7 @@ async function main(): Promise<void> {
 
   await step("2. コマンドの一覧", async (signal) => {
     const tee = new Tee();
-    const got = await new ClaudeAdapter(bin, teeSpawner(tee)).commands(agentOpts(), signal);
+    const got = await new ClaudeAdapter(bin, teeSpawner(tee)).catalog(agentOpts(), signal);
     exitCodes.push({ name: "2", code: tee.exitCode });
     if (!got.ok) return { verdict: "FAIL", note: "一覧が取れない" };
     // initialize の返事の、元の commands。descriptionEnding が説明の末尾に付いたまま残っていないかを見る
@@ -272,26 +275,29 @@ async function main(): Promise<void> {
     }
     const endings = raw.filter((c) => typeof c["descriptionEnding"] === "string" && c["descriptionEnding"] !== "");
     const rawEnds = endings.filter((c) => String(c["description"]).endsWith(String(c["descriptionEnding"])));
-    const left = got.value.filter((c) =>
+    const left = got.value.commands.filter((c) =>
       endings.some((e) => e["name"] === c.name && c.description.endsWith(String(e["descriptionEnding"]))),
     );
     console.log(
-      `    コマンド ${got.value.length} 件。descriptionEnding を持つもの ${endings.length} 件、CLI の説明がそれで終わるもの ${rawEnds.length} 件`,
+      `    コマンド ${got.value.commands.length} 件。descriptionEnding を持つもの ${endings.length} 件、CLI の説明がそれで終わるもの ${rawEnds.length} 件`,
     );
-    if (got.value.length === 0 || left.length > 0) {
+    if (got.value.commands.length === 0 || left.length > 0) {
       return {
         verdict: "FAIL",
-        note: `${got.value.length} 件。説明の末尾に descriptionEnding が残ったもの ${left.length} 件`,
+        note: `${got.value.commands.length} 件。説明の末尾に descriptionEnding が残ったもの ${left.length} 件`,
       };
     }
     // descriptionEnding を持つコマンドが無ければ、落とせるかは確かめられない
     if (endings.length === 0) {
       return {
         verdict: "INCONCLUSIVE",
-        note: `${got.value.length} 件。descriptionEnding を持つコマンドが無く、落とすかは確かめられない`,
+        note: `${got.value.commands.length} 件。descriptionEnding を持つコマンドが無く、落とすかは確かめられない`,
       };
     }
-    return { verdict: "PASS", note: `${got.value.length} 件。説明の末尾に descriptionEnding が残ったもの 0 件` };
+    return {
+      verdict: "PASS",
+      note: `${got.value.commands.length} 件。説明の末尾に descriptionEnding が残ったもの 0 件`,
+    };
   });
 
   await step("3. エージェント: worktree の外への Write をガードが拒否する", (signal) =>
@@ -539,7 +545,7 @@ async function main(): Promise<void> {
   await step("8. claude が起動を断ったときの終了コード(任意)", (signal) =>
     // 知らない許可モードを渡すと、claude はモデルを呼ぶ前に断る
     withSession("8", bin, leadOpts("smoke-invalid-mode"), signal, async (s, tee) => {
-      await s.p.sendUser("hi", "").catch(() => {});
+      await s.p.sendUser("hi", [], "").catch(() => {});
       // 段の上限(signal)で打ち切る
       const evs = await s.drain(signal);
       const errs = evs.filter((e) => timeline.isError(e.kind)).map((e) => e.text);
@@ -582,6 +588,8 @@ async function main(): Promise<void> {
   const sbLeadOpts = async (): Promise<StartOptions> => ({
     ...leadOpts(),
     cwd: fspath.newAbs(sbTask),
+    // main/spec.ts がサンドボックスを使うリードに渡すもの
+    env: ["CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR=1"],
     guard: {
       ok: true,
       value: {
@@ -615,7 +623,7 @@ async function main(): Promise<void> {
   const commits = async (s: Session, dir: string, signal: AbortSignal): Promise<Result> => {
     const before = await git(dir, "rev-list", "--count", "HEAD");
     const evs = await s.turn(
-      bashAsk(`printf hi > ${dir}/sandbox.txt && git -C ${dir} add sandbox.txt && git -C ${dir} commit -q -m sandbox`),
+      bashAsk(`printf hi >> ${dir}/sandbox.txt && git -C ${dir} add sandbox.txt && git -C ${dir} commit -q -m sandbox`),
       allowBash,
       signal,
     );
@@ -745,7 +753,7 @@ async function main(): Promise<void> {
   // アプリと同じく、ws_add の呼び出しの最中(結果を返す前)に、足したリポを入れた範囲を動いているリードに送り直す。
   // ws_add はリードに呼ばせる(スクリプトから直に足さない)。送り直しが道具の呼び出しの最中でも届くかを確かめるため。
   await step(
-    "9c. リード(サンドボックス): 足す前は書けず、動いたまま ws_add で足したリポでコミットできる",
+    "9c. リード(サンドボックス): 足す前は書けず、worktree の中へ cd したあとの ws_add でも、元の worktree と足したリポでコミットできる",
     async (signal) => {
       if (process.platform === "win32") return windows;
       return withSession("9c", bin, await sbLeadOpts(), signal, async (s) => {
@@ -777,6 +785,10 @@ async function main(): Promise<void> {
           // 足す前は、足すリポの git の置き場に書けないこと(送り直しで開いたと分かるための対照)
           const pre = await blocked(s, "added-objects", path.join(sbAddRepo, ".git", "objects", "x"), signal);
           if (pre.verdict !== "PASS") return { ...pre, note: `ws_add の前: ${pre.note}` };
+          // 作業場所が worktree の中に残ったまま送り直すと、その worktree の git が断られるようになる(main/spec.ts の keepCwd)
+          const cd = await s.turn(bashAsk(`cd ${sbLead}`), allowBash, signal);
+          if (toolUses(cd, "Bash").length === 0)
+            return { verdict: "INCONCLUSIVE", note: "cd の Bash が呼ばれなかった" };
           await s.turn(
             "mcp__tsumugi__ws_add を repo に sb-add-repo を入れて 1 回だけ呼んで。失敗したらやり直さず、失敗したとだけ答えて。",
             allowBash,
@@ -787,10 +799,10 @@ async function main(): Promise<void> {
           if (add.caller !== leadID.toString()) return { verdict: "FAIL", note: "ws_add の呼び出し元が違う" };
           if (!existsSync(sbAdded)) return { verdict: "FAIL", note: `ws_add で ${sbAdded} が作られていない` };
           if (applied !== "") return { verdict: "FAIL", note: applied };
-          const r = await commits(s, sbAdded, signal);
+          const r = await all([() => commits(s, sbLead, signal), () => commits(s, sbAdded, signal)]);
           return {
             ...r,
-            note: `ws_add の前は ${sbAddRepo} の .git/objects に書けなかった。ws_add の最中に範囲を送り直した。${r.note}`,
+            note: `ws_add の前は ${sbAddRepo} の .git/objects に書けなかった。worktree の中へ cd し、ws_add の最中に範囲を送り直した。${r.note}`,
           };
         } finally {
           onAdd = undefined;

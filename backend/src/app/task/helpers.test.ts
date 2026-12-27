@@ -2,6 +2,7 @@
 import * as agent from "../../domain/agent/agent";
 import * as branch from "../../domain/branch/branch";
 import type * as fspath from "../../domain/fspath/fspath";
+import * as model from "../../domain/model/model";
 import * as repo from "../../domain/repo/repo";
 import * as task from "../../domain/task/task";
 import * as workspace from "../../domain/workspace/workspace";
@@ -19,6 +20,7 @@ export type Env = {
   timeline: tasktest.Timeline;
   outbox: tasktest.Outbox;
   contexts: tasktest.Contexts;
+  attachments: tasktest.Attachments;
   repos: tasktest.Repos;
   pub: Recorder;
   in: CreateInput;
@@ -33,6 +35,9 @@ export const soloWorktree = "/ws/alpha/tasks/fix-login/tsumugi";
 export const soloRepoDir = "/ghq/github.com/kukv/tsumugi";
 export const auroraRepoDir = "/ghq/github.com/kukv/aurora";
 
+// opus は最後に取れた一覧にある、ただ 1 つのモデル。エフォートは high だけに対応する。
+export const opus = new model.Model({ id: model.newID("opus"), name: "Opus", efforts: ["high"] });
+
 export const abs = fspathtest.abs;
 export const path = fspathtest.path;
 
@@ -46,6 +51,7 @@ export function newEnv(): Env {
   const timeline = new tasktest.Timeline();
   const outbox = new tasktest.Outbox();
   const contexts = new tasktest.Contexts();
+  const attachments = new tasktest.Attachments();
   const repos = new tasktest.Repos();
   const pub = new Recorder();
   const deps: Deps = {
@@ -57,6 +63,8 @@ export function newEnv(): Env {
     timeline,
     outbox,
     contexts,
+    attachments,
+    models: { last: async () => [opus] },
     repos,
     publisher: pub,
     newTaskID: task.newID,
@@ -71,6 +79,7 @@ export function newEnv(): Env {
     timeline,
     outbox,
     contexts,
+    attachments,
     repos,
     pub,
     in: { workspace: wsName, name: task.newName("fix-login"), repos: choices(soloRepoDir) },

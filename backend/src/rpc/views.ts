@@ -18,12 +18,15 @@ export type AgentView = {
 
 // TaskView はタスク。name は作ったときのタスク名(ブランチ名ではない。ブランチ名は AgentView.branch)。
 // title は画面に出す表示名(付けていなければ name と同じ。domain の Task.displayName が決める)。
+// model と effort は選んだモデルの ID とエフォート(既定なら空)。
 // agents はリード(いれば先頭)とエージェント。
 export type TaskView = {
   id: string;
   name: string;
   title: string;
   workspace: string;
+  model: string;
+  effort: string;
   agents: AgentView[];
 };
 
@@ -76,6 +79,7 @@ export type QuestionView = {
 
 // ItemView は時系列の 1 項目。kind ごとに使う項目は timeline.Item と同じ。at は RFC 3339、input は JSON の文字列。
 // from は送り手(空なら利用者)、to は宛先。outgoing はその会話の持ち主へ送った側の発言(右に出す)か。
+// attachments は利用者がこの文に付けたファイル。
 // failure は ws_msg で送ろうとした文が送れなかったときの理由(送れたか、結果がまだなら空)。
 // messageId は発言の ID(無ければ空)。rewritable は利用者が書き直せる発言か(rewrite に messageId を渡す)。
 export type ItemView = {
@@ -95,6 +99,35 @@ export type ItemView = {
   failure: string;
   messageId: string;
   rewritable: boolean;
+  attachments: AttachmentView[];
+};
+
+// ModelView は選べるモデル。id が空の行は「既定」(利用者の普段の設定で動く)。
+// efforts は選べるエフォート("low" / "medium" / "high" / "xhigh" / "max")で、空なら選べない。
+export type ModelView = {
+  id: string;
+  name: string;
+  efforts: string[];
+};
+
+// ModelChoiceInput はタスクのモデルとエフォートの選択。空は既定。
+export type ModelChoiceInput = {
+  model: string;
+  effort: string;
+};
+
+// AttachmentView は添付したファイル。size はバイト。image は画像か(縮小表示を出せるか)。
+export type AttachmentView = {
+  id: string;
+  name: string;
+  size: number;
+  image: boolean;
+};
+
+// AttachmentDataView は添付の中身。media は画像の種類(画像でなければ空)、data は base64。
+export type AttachmentDataView = {
+  media: string;
+  data: string;
 };
 
 // CommandView は入力欄の「/」の候補になるスラッシュコマンドかスキル。name は先頭の「/」を含まない。

@@ -34,6 +34,7 @@
   /* エージェントの状態の点 */
   --color-working: #5aa9ff;
   --color-waiting: #f5a524;
+  --color-done: #4cc38a;
   --color-idle: #8a8a93;
   /* 許可確認のカードの地(枠は waiting を薄くして使う) */
   --color-waiting-soft: #262015;

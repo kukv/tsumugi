@@ -1,6 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import type { AgentView, Api, TaskView, WorkspaceView } from "../api/client";
 import { failing, fakeApi, pending } from "../testing/fakeApi";
 import { renderWithApi } from "../testing/render";
@@ -22,6 +22,7 @@ import type { WindowFrame } from "./windowFrame";
 
 // 最後に見ていたものは localStorage に残るので、テストごとに消す
 beforeEach(() => localStorage.clear());
+afterEach(() => vi.restoreAllMocks());
 
 const sidebar = () => screen.getByRole("navigation", { name: "ワークスペースとタスク" });
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
@@ -90,7 +91,7 @@ test("最後に見ていたワークスペースとタスクを、起動した�
 
 test("ワークスペースを替えて戻ると、最後に見ていたエージェントの会話に戻る", async () => {
   const { user } = await start();
-  await user.click(await row(/^コールバックを揃える リード/));
+  await user.click(await row(/^コールバックを揃える 対応待ち/));
   await user.click(await row("aurora 対応待ち"));
   expect(await screen.findByText("リード ⇄ aurora")).toBeTruthy();
 
@@ -232,7 +233,7 @@ test("右のパネルは既定で開いている。一度開閉すると、タ�
 
   await user.click(button("右のパネル"));
   expect(panel()).toBeNull();
-  await user.click(await row(/^コールバックを揃える リード/));
+  await user.click(await row(/^コールバックを揃える 対応待ち/));
   expect(panel()).toBeNull();
   await user.click(button("右のパネル"));
   await user.click(await row("fix-warden-login 対応待ち"));
@@ -979,4 +980,54 @@ test("「方針を開く」で、選んでいるワークスペースの方針�
   const { user } = await start({ openPolicy });
   await pick(user, "ワークスペース home-lab", "方針を開く");
   await waitFor(() => expect(openPolicy).toHaveBeenCalledWith("home-lab"));
+});
+
+// sampleTeamTask のメンバー全員を同じ状態にしたツリー。先頭のタスク(fix-warden-login)はそのまま
+const teamTree = (status: string): WorkspaceView[] => [
+  {
+    ...sampleTree[0],
+    tasks: [sampleTask, { ...sampleTeamTask, agents: sampleTeamTask.agents.map((a) => ({ ...a, status })) }],
+  },
+];
+
+test("見ていないあいだに終わったタスクは完了になり、会話を開くと消える", async () => {
+  vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  let tree = teamTree("working");
+  const { user, queryClient } = await start({ tree: async () => tree });
+  await row("コールバックを揃える 作業中");
+
+  tree = teamTree("idle");
+  await act(() => queryClient.invalidateQueries({ queryKey: ["tree"] }));
+  await user.click(await row("コールバックを揃える 完了"));
+  expect(await row("コールバックを揃える 待機中")).toBeTruthy();
+});
+
+test("会話を開いていても、窓が後ろにあるあいだに終わったら完了になり、前面に戻ると消える", async () => {
+  const hasFocus = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  let tree = teamTree("working");
+  const { user, queryClient } = await start({ tree: async () => tree });
+  await user.click(await row("コールバックを揃える 作業中"));
+
+  hasFocus.mockReturnValue(false);
+  act(() => void window.dispatchEvent(new Event("blur")));
+  tree = teamTree("idle");
+  await act(() => queryClient.invalidateQueries({ queryKey: ["tree"] }));
+  expect(await row("コールバックを揃える 完了")).toBeTruthy();
+
+  hasFocus.mockReturnValue(true);
+  act(() => void window.dispatchEvent(new Event("focus")));
+  expect(await row("コールバックを揃える 待機中")).toBeTruthy();
+});
+
+test("エージェントの会話を見ているあいだに終わったタスクは、リードの会話を開くまで完了のまま", async () => {
+  vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  let tree = teamTree("working");
+  const { user, queryClient } = await start({ tree: async () => tree });
+  await user.click(await row("コールバックを揃える 作業中"));
+  await user.click(await row("aurora 作業中"));
+
+  tree = teamTree("idle");
+  await act(() => queryClient.invalidateQueries({ queryKey: ["tree"] }));
+  await user.click(await row("コールバックを揃える 完了"));
+  expect(await row("コールバックを揃える 待機中")).toBeTruthy();
 });
