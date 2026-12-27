@@ -119,6 +119,7 @@ export function newEnv(
       tools: [],
     }),
     now: () => new Date(),
+    newMessageID: () => crypto.randomUUID(),
     probe: {
       cwd: fspath.zeroAbs,
       systemPrompt: "",

@@ -38,6 +38,7 @@ export {
   toolWsLs,
   toolWsMsg,
   toolWsSpawn,
+  toolWsSpec,
 } from "./item";
 export * from "./question";
-export { current, needsNotice, type Resumption, resumption, rewritable, isOwn, isReceived } from "./rewrite";
+export * from "./rewrite";

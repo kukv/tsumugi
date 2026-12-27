@@ -1,6 +1,7 @@
 // 発言の書き直しの規則。何が残り、どこから再開し、何を送り直すかを、記録の並びだけから決める。
 import type { Maybe } from "../maybe";
 import * as event from "./event";
+import { toolWsSpec } from "./item";
 
 // 書き直しのあと、まだ済んでいない再開。
 export type Resumption = {
@@ -56,6 +57,36 @@ export function resumption(events: readonly event.Event[]): Maybe<Resumption> {
 // needsNotice は、取り消したことをエージェントに知らせるべきかを返す。消えた分に、道具の呼び出しか、ほかの相手から届いた文があるとき。
 export function needsNotice(dropped: readonly event.Event[]): boolean {
   return dropped.some((ev) => event.isToolUse(ev.kind) || isReceived(ev));
+}
+
+// submitsSpec は、記録の中でエージェントが spec の承認を求めたかを返す。
+export function submitsSpec(events: readonly event.Event[]): boolean {
+  return events.some((ev) => event.isToolUse(ev.kind) && ev.toolName === toolWsSpec);
+}
+
+// vanishing は、発言 messageID を書き直すと残っている記録から消えるものを返す。
+export function vanishing(events: readonly event.Event[], messageID: string): readonly event.Event[] {
+  const kept = current(events);
+  const from = kept.findIndex((ev) => isOwn(ev) && ev.messageID === messageID);
+  return from < 0 ? [] : kept.slice(from);
+}
+
+// 溜め置きの整理の結果。
+export type Settled = {
+  // 溜め置きに残すもの。並びは変えない。
+  readonly keep: readonly event.Event[];
+  // 残すもののうち、書き直しで記録から消えたもの。書き直しのあとに記録し直す。
+  readonly restore: readonly event.Event[];
+};
+
+// settle は、書き直しを記録した events に合わせて溜め置き queued を整理する。
+// ほかの相手から届いてまだ読まれていない文は、消えた範囲にあっても残す。
+// 外すのは、消えた利用者自身の発言と、記録に無いもの(始め直しの要約。消えた発言が入っていることがある)。
+export function settle(events: readonly event.Event[], queued: readonly event.Event[]): Settled {
+  const kept = current(events);
+  const shown = (q: event.Event) => kept.some((ev) => ev.sameMessage(q));
+  const keep = queued.filter((q) => shown(q) || (!isOwn(q) && events.some((ev) => ev.sameMessage(q))));
+  return { keep, restore: keep.filter((q) => !shown(q)) };
 }
 
 // isOwn は、利用者がその会話の相手に書いた発言かを返す。

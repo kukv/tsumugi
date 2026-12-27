@@ -170,6 +170,7 @@ export async function compose(host: Host, sys: System): Promise<Composed> {
         signal,
       ),
     now: () => new Date(),
+    newMessageID: () => crypto.randomUUID(),
     // 使用率を取るためだけの claude も、一覧を取るときと同じ指定で起動する
     probe: probeOptions(support, pluginDir),
   });

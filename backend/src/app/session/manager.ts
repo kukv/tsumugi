@@ -1,5 +1,5 @@
 // エージェントのプロセスを持ち、起動・停止・許可確認の待ち・状態の更新を行う。
-// 消えたセッションの始め直しと、送ったメッセージの控えは recover.ts に置く。
+// 消えたセッションの始め直しと、送ったメッセージの控えは recover.ts に、発言の書き直しは rewrite.ts に置く。
 import * as agent from "../../domain/agent/agent";
 import * as command from "../../domain/command/command";
 import { ConflictError, NotFoundError } from "../../domain/errors";
@@ -15,6 +15,9 @@ import type { Adapter, Process, StartOptions } from "./cli";
 import { QueuedError } from "./errors";
 import * as recover from "./recover";
 import type { AgentStore, CommandStore, ContextStore, Outbox, TimelineRepository } from "./repository";
+import * as rewriteImpl from "./rewrite";
+
+export type { RewriteInput, Rewritten } from "./rewrite";
 
 // stopTimeoutMs はプロセスを止めるときに、自分から終わるのを待つ上限。過ぎたら kill する。
 const stopTimeoutMs = 5000;
@@ -25,7 +28,7 @@ const errRetired = "終了したタスクです";
 // errClosing は stopAll のあと(アプリを終える途中)に、起動しようとしたことを表す。
 const errClosing = "アプリを終了しています";
 
-// SpecFunc はエージェントを起動するときの指定を組む。resume は Manager が入れる。
+// SpecFunc はエージェントを起動するときの指定を組む。resume と resumeAt は Manager が入れる。
 // 投げたら起動せず、prepare の失敗と同じく stopped に戻して投げ直す。
 export type SpecFunc = (t: task.Task, a: agent.Agent, signal?: AbortSignal) => Promise<StartOptions>;
 
@@ -39,6 +42,8 @@ export type Deps = {
   readonly contexts: ContextStore;
   readonly spec: SpecFunc;
   readonly now: () => Date;
+  // 利用者の発言に付ける ID(UUID)を採番する。
+  readonly newMessageID: () => string;
   // 動いているプロセスが無いときに、使用率を取るためだけに claude を起動する指定。
   readonly probe: StartOptions;
 };
@@ -49,7 +54,7 @@ type Request = {
   readonly input: unknown;
 };
 
-// Entry はエージェント 1 体の手元の状態。パッケージの中(manager.ts と recover.ts)だけで使う。
+// Entry はエージェント 1 体の手元の状態。パッケージの中(manager.ts・recover.ts・rewrite.ts)だけで使う。
 //
 // op は同じエージェントへの操作(send など)を直列にする。プロセスの起動と停止を挟んでも持ち続ける。
 // mu は status・proc・done・pending・retired・commands・context と、記録とコンテキストの使用率の保存と発行を短く守る。
@@ -95,8 +100,8 @@ export class Entry {
   }
 
   // submit は ev を p に送る。本体は recover.ts。
-  submit(p: Process, ev: timeline.Event): Promise<void> {
-    return recover.submit(this, p, ev);
+  submit(p: Process, ev: timeline.Event, messageID = ""): Promise<void> {
+    return recover.submit(this, p, ev, messageID);
   }
 
   // stop はプロセスを止め、pump が記録を読み終えるまで待つ。op を持って呼ぶ。
@@ -109,13 +114,30 @@ export class Entry {
   }
 }
 
-// Internals は recover.ts が使う、Manager の中の手続き。
+// Started は ensureStarted の結果。resumption は、この呼び出しで起動し、書き直しがまだ済んでいないときだけ ok。
+type Started = {
+  readonly p: Process;
+  readonly resumption: Maybe<timeline.Resumption>;
+};
+
+// Internals は recover.ts と rewrite.ts が使う、Manager の中の手続き。
 export type Internals = {
   readonly deps: Deps;
   find(id: agent.ID, signal?: AbortSignal): Promise<{ t: task.Task; a: agent.Agent }>;
   updateAgent(id: agent.ID, fn: (a: agent.Agent) => agent.Agent, signal?: AbortSignal): Promise<void>;
   startAndFlush(id: agent.ID, e: Entry, signal?: AbortSignal): Promise<Process>;
   requeueLost(id: agent.ID, e: Entry, signal?: AbortSignal): Promise<void>;
+  ensureStarted(
+    id: agent.ID,
+    e: Entry,
+    t: task.Task,
+    a: agent.Agent,
+    planned: Maybe<timeline.Resumption>,
+    signal?: AbortSignal,
+  ): Promise<Started>;
+  advance(id: agent.ID, e: Entry): Promise<void>;
+  recordAll(id: agent.ID, e: Entry, evs: readonly timeline.Event[], signal?: AbortSignal): Promise<void>;
+  status(id: agent.ID): agent.Status;
   record(id: agent.ID, e: Entry, ev: timeline.Event, signal?: AbortSignal): Promise<void>;
   recordLocked(id: agent.ID, ev: timeline.Event, signal?: AbortSignal): Promise<void>;
   isClosing(): boolean;
@@ -145,6 +167,10 @@ export class Manager {
       record: (id, e, ev, signal) => this.record(id, e, ev, signal),
       recordLocked: (id, ev, signal) => this.recordLocked(id, ev, signal),
       isClosing: () => this.isClosing(),
+      ensureStarted: (id, e, t, a, planned, signal) => this.ensureStarted(id, e, t, a, planned, signal),
+      advance: (id, e) => this.advance(id, e),
+      recordAll: (id, e, evs, signal) => this.recordAll(id, e, evs, signal),
+      status: (id) => this.status(id),
     };
   }
 
@@ -170,11 +196,17 @@ export class Manager {
         at: this.deps.now(),
         role: timeline.roleUser,
         text,
+        messageID: this.deps.newMessageID(),
       });
       await this.record(id, e, ev, signal);
       await this.advance(id, e);
-      await e.submit(p, ev);
+      await e.submit(p, ev, ev.messageID);
     });
+  }
+
+  // rewrite は利用者の発言を書き直し、その発言の直前までの記憶でやり直す。本体は rewrite.ts。
+  rewrite(id: agent.ID, input: rewriteImpl.RewriteInput, signal?: AbortSignal): Promise<rewriteImpl.Rewritten> {
+    return rewriteImpl.rewrite(this.internals, id, this.entry(id), input, signal);
   }
 
   // deliver は利用者以外(リードや別のエージェント)からのメッセージを id の時系列に記録し、溜め置きに積む。
@@ -212,11 +244,13 @@ export class Manager {
 
   // startAndFlush は動いていなければ起動し、溜まっている分を先頭から流して 1 件ごとに溜め置きから外す。op を持って呼ぶ
   // (op.run は呼ばず、中で advance と submit を通して mu を取る)。
+  // 起動したときに書き直しがまだ済んでいなければ、溜め置きより先に、取り消しの知らせと残っている発言を送る(rewrite.ts)。
   // 送れなかったら、残りを溜めたまま投げる。セッションの記録が消えていたと分かっていれば、先に始め直す用意をする。
   private async startAndFlush(id: agent.ID, e: Entry, signal?: AbortSignal): Promise<Process> {
     await this.requeueLost(id, e, signal);
     const { t, a } = await this.find(id, signal);
-    const p = await this.ensureStarted(id, e, t, a, signal);
+    const { p, resumption } = await this.ensureStarted(id, e, t, a, { ok: false }, signal);
+    if (resumption.ok) await rewriteImpl.resume(this.internals, id, e, p, resumption.value, "", signal);
     const queued = await this.deps.outbox.list(id, signal);
     for (const ev of queued) {
       await this.advance(id, e);
@@ -235,13 +269,15 @@ export class Manager {
   }
 
   // ensureStarted は動いているプロセスを返す。なければ起動し、記録を読む仕事を立てる。op を持って呼ぶ。
+  // planned はこれから記録する書き直しの再開。無ければ記録から決める(書き直しが済まないうちは、同じ戻り先で起動する)。
   private async ensureStarted(
     id: agent.ID,
     e: Entry,
     t: task.Task,
     a: agent.Agent,
+    planned: Maybe<timeline.Resumption>,
     signal?: AbortSignal,
-  ): Promise<Process> {
+  ): Promise<Started> {
     const running = await e.mu.run(async () => {
       if (e.proc !== undefined) return e.proc;
       // stopAll のあとは起動しない。道具はアプリの中で動くので、ここで断る(stop のうしろに積まれた send も、道具の deliver も)
@@ -249,12 +285,14 @@ export class Manager {
       this.setStatusLocked(id, e, agent.statusStarting);
       return undefined;
     });
-    if (running !== undefined) return running;
+    if (running !== undefined) return { p: running, resumption: { ok: false } };
 
     // 起動は mu を外して待つ(op は持ったまま)
     let started: { ok: true; p: Process } | { ok: false; err: unknown };
+    let resumption = planned;
     try {
-      const opts = await this.deps.cli.prepare(await this.spec(t, a, signal), signal);
+      if (!resumption.ok) resumption = timeline.resumption(await this.deps.timeline.list(id, signal));
+      const opts = await this.deps.cli.prepare(await this.spec(t, a, resumption, signal), signal);
       started = { ok: true, p: await this.deps.cli.start(opts, signal) };
     } catch (err) {
       started = { ok: false, err };
@@ -277,7 +315,7 @@ export class Manager {
       void this.watchCommands(id, e, p).catch((err: unknown) =>
         console.error("コマンドの一覧を保存できません", { agent: id.toString(), err: errorText(err) }),
       );
-      return p;
+      return { p, resumption };
     });
   }
 
@@ -427,10 +465,19 @@ export class Manager {
   }
 
   // spec は起動の指定を組み、セッション ID があれば resume に入れる。
-  private async spec(t: task.Task, a: agent.Agent, signal?: AbortSignal): Promise<StartOptions> {
+  // 書き直しが済んでいなければ、戻り先も入れる(戻り先が無ければ再開せず、新しいセッションで始める)。
+  private async spec(
+    t: task.Task,
+    a: agent.Agent,
+    resumption: Maybe<timeline.Resumption>,
+    signal?: AbortSignal,
+  ): Promise<StartOptions> {
     const opts = await this.deps.spec(t, a, signal);
     const s = a.session();
-    return { ...opts, resume: s.ok ? s.value : agent.zeroSessionID };
+    const resume = s.ok ? s.value : agent.zeroSessionID;
+    if (!resumption.ok) return { ...opts, resume, resumeAt: "" };
+    const resumeAt = resumption.value.resumeAt;
+    return { ...opts, resume: resumeAt === "" ? agent.zeroSessionID : resume, resumeAt };
   }
 
   // interrupt は今のターンを中断する。プロセスがなければ何もしない。
@@ -588,11 +635,13 @@ export class Manager {
       throw err;
     }
     const build = agent.isLead(a.role) ? timeline.buildLead : timeline.build;
+    const s = a.session();
     const e = this.entry(id);
     // 記録と待ちの一覧を同じ時点で見る(mu の中で保存と待ちの出し入れをしているので)
     return e.mu.run(async () => {
       const evs = await this.deps.timeline.list(id, signal);
-      return build(evs, (requestID) => e.pending.has(requestID));
+      const points = timeline.rewritable(evs, s.ok ? s.value.toString() : "");
+      return build(evs, (requestID) => e.pending.has(requestID), new Set(points.keys()));
     });
   }
 
@@ -717,7 +766,7 @@ export class Manager {
     return { t, a: t.agent(id) };
   }
 
-  // record は e.mu を取って recordLocked を呼ぶ。op を持って呼ぶ(send・deliver・enqueue と、recover.ts の restartLost)。
+  // record は e.mu を取って recordLocked を呼ぶ。op を持って呼ぶ(send・deliver・enqueue と、recover.ts と rewrite.ts)。
   private record(id: agent.ID, e: Entry, ev: timeline.Event, signal?: AbortSignal): Promise<void> {
     return e.mu.run(() => this.recordLocked(id, ev, signal));
   }
@@ -726,6 +775,14 @@ export class Manager {
   private async recordLocked(id: agent.ID, ev: timeline.Event, signal?: AbortSignal): Promise<void> {
     await this.deps.timeline.append(id, ev, signal);
     this.deps.publisher.publish({ type: "AgentEventAppended", agent: id, event: ev });
+  }
+
+  // recordAll は e.mu を取り、evs を 1 回の書き込みで保存し、成功したら順に発行する。op を持って呼ぶ(rewrite.ts)。
+  private recordAll(id: agent.ID, e: Entry, evs: readonly timeline.Event[], signal?: AbortSignal): Promise<void> {
+    return e.mu.run(async () => {
+      await this.deps.timeline.appendAll(id, evs, signal);
+      for (const event of evs) this.deps.publisher.publish({ type: "AgentEventAppended", agent: id, event });
+    });
   }
 
   // setStatusLocked は状態を変え、変わったら発行する。e.mu を持って呼ぶ(発行の順を状態の順とそろえるため。mu.run は呼ばない)。

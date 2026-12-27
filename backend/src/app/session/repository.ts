@@ -18,6 +18,8 @@ export interface AgentStore {
 // TimelineRepository はエージェントごとの記録の保存先。実装は infra/filestore に置く。
 export interface TimelineRepository {
   append(id: agent.ID, ev: timeline.Event, signal?: AbortSignal): Promise<void>;
+  // appendAll は evs を並びのまま、1 回の書き込みで足す(途中までだけが残らないように)。
+  appendAll(id: agent.ID, evs: readonly timeline.Event[], signal?: AbortSignal): Promise<void>;
   // list は記録を古い順に返す。ファイルがなければ空。
   list(id: agent.ID, signal?: AbortSignal): Promise<timeline.Event[]>;
   // delete は記録を消す。ファイルがなくても投げない。
@@ -34,6 +36,8 @@ export interface Outbox {
   list(id: agent.ID, signal?: AbortSignal): Promise<timeline.Event[]>;
   // drop は id の溜め置きを先頭から n 件消す。
   drop(id: agent.ID, n: number, signal?: AbortSignal): Promise<void>;
+  // replace は id の溜め置きを evs に置き換える。
+  replace(id: agent.ID, evs: readonly timeline.Event[], signal?: AbortSignal): Promise<void>;
 }
 
 // CommandStore は最後に取れたコマンドの一覧の保存先。実装は infra/filestore に置く。

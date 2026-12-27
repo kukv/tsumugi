@@ -89,6 +89,8 @@ export const toolWsSpawn = "mcp__tsumugi__ws_spawn";
 export const toolWsAdd = "mcp__tsumugi__ws_add";
 // エージェントが担当の worktree にブランチを切る道具。
 export const toolWsBranch = "mcp__tsumugi__ws_branch";
+// エージェントが spec をリードに送り、承認を求める道具。
+export const toolWsSpec = "mcp__tsumugi__ws_spec";
 // 道具ではなく、リードに届いたエージェントの文の行。
 export const toolReceived = "tsumugi:received";
 // 道具ではなく、昇格のときにアプリがリードに渡した引き継ぎの行。

@@ -98,6 +98,11 @@ describe("TestAppendAfterTruncatedTailKeepsNewEvent", () => {
     const got = await s.timeline().list(id);
     expect(got.length).toBe(2);
     expect(got[1]?.text).toBe("second");
+    const more = ["third", "fourth"].map(
+      (text) => new timeline.Event({ kind: timeline.kindError, at: new Date(), text }),
+    );
+    await s.timeline().appendAll(id, more);
+    expect((await s.timeline().list(id)).map((ev) => ev.text)).toEqual(["first", "second", "third", "fourth"]);
   });
 });
 

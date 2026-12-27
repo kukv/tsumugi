@@ -217,7 +217,8 @@ export class Event {
       this.role === o.role &&
       this.from === o.from &&
       this.to === o.to &&
-      this.text === o.text
+      this.text === o.text &&
+      this.messageID === o.messageID
     );
   }
 

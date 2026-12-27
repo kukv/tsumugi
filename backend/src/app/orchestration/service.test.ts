@@ -568,6 +568,7 @@ describe("wsTools から Manager へ", () => {
         tools: [],
       }),
       now: () => now,
+      newMessageID: () => crypto.randomUUID(),
       probe: {
         cwd: fspath.zeroAbs,
         systemPrompt: "",

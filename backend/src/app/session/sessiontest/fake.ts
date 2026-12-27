@@ -79,6 +79,7 @@ export class Adapter implements SessionAdapter {
   private readonly planOpts: StartOptions[] = [];
   private readonly planSignals: (AbortSignal | undefined)[] = [];
   private planGate: Promise<void> | undefined;
+  private nextSend: { readonly after: number; readonly err: unknown } | undefined;
 
   constructor(watch: Watch) {
     this.watch = watch;
@@ -118,12 +119,19 @@ export class Adapter implements SessionAdapter {
     };
   }
 
+  // failNextSend は、次に起動するプロセスだけ、sendUser を after 回通したあとに err を投げるようにする。
+  failNextSend(after: number, err: unknown): void {
+    this.nextSend = { after, err };
+  }
+
   async start(opts: StartOptions): Promise<Process> {
     // 待たされていることをテストから見られるよう、待つ前に知らせる
     this.watch.notify();
     if (this.gate !== undefined) await this.gate;
     if (this.err !== undefined) throw this.err;
     const p = new Process(this.watch);
+    if (this.nextSend !== undefined) p.failSend(this.nextSend.after, this.nextSend.err);
+    this.nextSend = undefined;
     this.opts.push(opts);
     this.procs.push(p);
     this.watch.notify();
@@ -542,6 +550,11 @@ export class Outbox implements SessionOutbox {
     this.events.set(id.toString(), this.of(id).slice(n));
     this.watch.notify();
   }
+
+  async replace(id: agent.ID, evs: readonly timeline.Event[]): Promise<void> {
+    this.events.set(id.toString(), [...evs]);
+    this.watch.notify();
+  }
 }
 
 // Timeline は session の TimelineRepository のインメモリ実装。キーは agent.ID の toString()。
@@ -583,16 +596,20 @@ export class Timeline implements TimelineRepository {
     return this.rejectedCount;
   }
 
-  async append(id: agent.ID, ev: timeline.Event): Promise<void> {
+  append(id: agent.ID, ev: timeline.Event): Promise<void> {
+    return this.appendAll(id, [ev]);
+  }
+
+  async appendAll(id: agent.ID, evs: readonly timeline.Event[]): Promise<void> {
     if (this.err !== undefined) {
       this.rejectedCount++;
       this.watch.notify();
       throw this.err;
     }
-    this.events.set(id.toString(), [...(this.events.get(id.toString()) ?? []), ev]);
+    this.events.set(id.toString(), [...(this.events.get(id.toString()) ?? []), ...evs]);
     this.watch.notify();
     const gate = this.appendGate;
-    if (gate !== undefined && gate.pred(ev)) {
+    if (gate !== undefined && evs.some(gate.pred)) {
       this.appendWaiting++;
       this.watch.notify();
       await gate.promise;

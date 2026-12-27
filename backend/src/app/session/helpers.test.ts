@@ -96,6 +96,7 @@ export function newEnvWith(tk: task.Task, ctxs: sessiontest.ContextStore = new s
   if (first === undefined) throw new Error("エージェントのいないタスクです");
   let specErr: Maybe<unknown> = { ok: false };
   let sb: Maybe<sandbox.Scope> = { ok: false };
+  let messages = 0; // 発言の ID は m1 から順に付ける
   const e = {
     cli: new sessiontest.Adapter(watch),
     store: new sessiontest.AgentStore(watch, tk),
@@ -142,6 +143,7 @@ export function newEnvWith(tk: task.Task, ctxs: sessiontest.ContextStore = new s
       };
     },
     now: () => now,
+    newMessageID: () => `m${++messages}`,
     probe: probeSpec,
   });
   live.push(m);

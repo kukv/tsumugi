@@ -153,8 +153,13 @@ export class TimelineRepository
     return this.store.dir.join("events", `${id.toString()}.jsonl`).toString();
   }
 
-  append(id: agent.ID, ev: timeline.Event, _signal?: AbortSignal): Promise<void> {
-    let line = JSON.stringify(encodeEventRow(newEventRow(ev)));
+  append(id: agent.ID, ev: timeline.Event, signal?: AbortSignal): Promise<void> {
+    return this.appendAll(id, [ev], signal);
+  }
+
+  appendAll(id: agent.ID, evs: readonly timeline.Event[], _signal?: AbortSignal): Promise<void> {
+    if (evs.length === 0) return Promise.resolve();
+    let lines = evs.map((ev) => JSON.stringify(encodeEventRow(newEventRow(ev)))).join("\n");
     return this.store.locked(async () => {
       try {
         await mkdir(this.store.dir.join("events").toString(), { recursive: true, mode: dirPerm });
@@ -174,14 +179,14 @@ export class TimelineRepository
           const last = new Uint8Array(1);
           const { bytesRead } = await f.read(last, 0, 1, size - 1);
           if (bytesRead === 1 && last[0] !== 0x0a) {
-            line = `\n${line}`;
+            lines = `\n${lines}`;
           }
         }
       } catch {
         // 末尾を読めなければ、そのまま続けて書く
       }
       try {
-        await f.appendFile(`${line}\n`);
+        await f.appendFile(`${lines}\n`);
       } catch (e) {
         await f.close().catch(() => {});
         throw wrap("記録を書けません", e);
