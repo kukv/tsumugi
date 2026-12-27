@@ -586,6 +586,8 @@ async function main(): Promise<void> {
   const sbLeadOpts = async (): Promise<StartOptions> => ({
     ...leadOpts(),
     cwd: fspath.newAbs(sbTask),
+    // main/spec.ts がサンドボックスを使うリードに渡すもの
+    env: ["CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR=1"],
     guard: {
       ok: true,
       value: {
@@ -619,7 +621,7 @@ async function main(): Promise<void> {
   const commits = async (s: Session, dir: string, signal: AbortSignal): Promise<Result> => {
     const before = await git(dir, "rev-list", "--count", "HEAD");
     const evs = await s.turn(
-      bashAsk(`printf hi > ${dir}/sandbox.txt && git -C ${dir} add sandbox.txt && git -C ${dir} commit -q -m sandbox`),
+      bashAsk(`printf hi >> ${dir}/sandbox.txt && git -C ${dir} add sandbox.txt && git -C ${dir} commit -q -m sandbox`),
       allowBash,
       signal,
     );
@@ -749,7 +751,7 @@ async function main(): Promise<void> {
   // アプリと同じく、ws_add の呼び出しの最中(結果を返す前)に、足したリポを入れた範囲を動いているリードに送り直す。
   // ws_add はリードに呼ばせる(スクリプトから直に足さない)。送り直しが道具の呼び出しの最中でも届くかを確かめるため。
   await step(
-    "9c. リード(サンドボックス): 足す前は書けず、動いたまま ws_add で足したリポでコミットできる",
+    "9c. リード(サンドボックス): 足す前は書けず、worktree の中へ cd したあとの ws_add でも、元の worktree と足したリポでコミットできる",
     async (signal) => {
       if (process.platform === "win32") return windows;
       return withSession("9c", bin, await sbLeadOpts(), signal, async (s) => {
@@ -781,6 +783,10 @@ async function main(): Promise<void> {
           // 足す前は、足すリポの git の置き場に書けないこと(送り直しで開いたと分かるための対照)
           const pre = await blocked(s, "added-objects", path.join(sbAddRepo, ".git", "objects", "x"), signal);
           if (pre.verdict !== "PASS") return { ...pre, note: `ws_add の前: ${pre.note}` };
+          // 作業場所が worktree の中に残ったまま送り直すと、その worktree の git が断られるようになる(main/spec.ts の keepCwd)
+          const cd = await s.turn(bashAsk(`cd ${sbLead}`), allowBash, signal);
+          if (toolUses(cd, "Bash").length === 0)
+            return { verdict: "INCONCLUSIVE", note: "cd の Bash が呼ばれなかった" };
           await s.turn(
             "mcp__tsumugi__ws_add を repo に sb-add-repo を入れて 1 回だけ呼んで。失敗したらやり直さず、失敗したとだけ答えて。",
             allowBash,
@@ -791,10 +797,10 @@ async function main(): Promise<void> {
           if (add.caller !== leadID.toString()) return { verdict: "FAIL", note: "ws_add の呼び出し元が違う" };
           if (!existsSync(sbAdded)) return { verdict: "FAIL", note: `ws_add で ${sbAdded} が作られていない` };
           if (applied !== "") return { verdict: "FAIL", note: applied };
-          const r = await commits(s, sbAdded, signal);
+          const r = await all([() => commits(s, sbLead, signal), () => commits(s, sbAdded, signal)]);
           return {
             ...r,
-            note: `ws_add の前は ${sbAddRepo} の .git/objects に書けなかった。ws_add の最中に範囲を送り直した。${r.note}`,
+            note: `ws_add の前は ${sbAddRepo} の .git/objects に書けなかった。worktree の中へ cd し、ws_add の最中に範囲を送り直した。${r.note}`,
           };
         } finally {
           onAdd = undefined;

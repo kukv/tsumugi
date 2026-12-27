@@ -42,11 +42,16 @@ const lead = (worktree: string, repo: string) => ({
 });
 
 describe("TestSandboxForLead", () => {
-  test("自分の git の置き場の要る所だけを開け、エージェントの worktree と自分の worktree の .git と Claude の設定を塞ぐ", () => {
+  test("自分の git の置き場の要る所だけを開け、エージェントの worktree と、本体の共通の置き場の 4 つと、自分の worktree の .git と Claude の設定を塞ぐ", () => {
     const scope = sandbox.forLead([lead("/t/a", "/r/a")], [fspathtest.abs("/w/b")]);
     expect(scope).toEqual({
       allowWrite: writable("/r/a/.git/worktrees/lead", "/r/a/.git"),
-      denyWrite: [fspathtest.abs("/w/b"), ...pointers("/r/a/.git/worktrees/lead"), ...project("/t/a")],
+      denyWrite: [
+        fspathtest.abs("/w/b"),
+        ...guarded("/r/a/.git"),
+        ...pointers("/r/a/.git/worktrees/lead"),
+        ...project("/t/a"),
+      ],
     });
   });
 
@@ -57,8 +62,10 @@ describe("TestSandboxForLead", () => {
       ...writable("/r/b/.git/worktrees/lead", "/r/b/.git"),
     ]);
     expect(scope.denyWrite).toEqual([
+      ...guarded("/r/a/.git"),
       ...pointers("/r/a/.git/worktrees/lead"),
       ...project("/t/a"),
+      ...guarded("/r/b/.git"),
       ...pointers("/r/b/.git/worktrees/lead"),
       ...project("/t/b"),
     ]);
@@ -70,7 +77,12 @@ describe("TestSandboxForLead", () => {
     const scope = sandbox.forLead([own, own], [member, member]);
     expect(scope).toEqual({
       allowWrite: writable("/r/a/.git/worktrees/lead", "/r/a/.git"),
-      denyWrite: [fspathtest.abs("/w/a"), ...pointers("/r/a/.git/worktrees/lead"), ...project("/t/a")],
+      denyWrite: [
+        fspathtest.abs("/w/a"),
+        ...guarded("/r/a/.git"),
+        ...pointers("/r/a/.git/worktrees/lead"),
+        ...project("/t/a"),
+      ],
     });
   });
 

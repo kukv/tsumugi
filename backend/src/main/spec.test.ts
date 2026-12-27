@@ -119,9 +119,14 @@ async function lsCaller(o: StartOptions, callers: string[]): Promise<string | un
   return callers.at(-1);
 }
 
-// 道具もガードもアプリの中で動くので、環境変数は何も渡さない。
+// 道具もガードもアプリの中で動くので、エージェントには環境変数を何も渡さない。
 const noWsEnv = (o: StartOptions): void => {
   expect(o.env).toEqual([]);
+};
+
+// サンドボックスを使うリードには、Bash の作業場所を毎回戻させる変数だけを渡す。
+const onlyKeepCwd = (o: StartOptions): void => {
+  expect(o.env).toEqual(["CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR=1"]);
 };
 
 describe("TestSpec", () => {
@@ -175,7 +180,7 @@ describe("TestSpecLead", () => {
     expect(got.allowedTools).toEqual([]);
     expect(got.disallowedTools).toEqual([]);
     expect(leadGuard(got).taskDir.equals(tk.dir)).toBe(true);
-    noWsEnv(got);
+    onlyKeepCwd(got);
     const want =
       "あなたはタスク『feature/sso』のリードです。" +
       `リポは aurora（${fspathtest.path("/ghq/github.com/kukv/aurora")}、デフォルトブランチ main）、warden-tf（${fspathtest.path("/ghq/github.com/acme/warden-tf")}、デフォルトブランチ develop）で、それぞれ \`${fspathtest.path("/ws/alpha/tasks/feature-sso")}/<名前>\` にあります。` +
@@ -258,7 +263,7 @@ describe("TestSpecMigratedTask", () => {
     expect(strs(w.agents)).toEqual([fspathtest.path("/ws/alpha/tasks/feature-login/tsumugi")]);
     // リードの道具(ws_spawn)が渡ること
     expect(toolNames(got)).toContain("ws_spawn");
-    noWsEnv(got);
+    onlyKeepCwd(got);
 
     const first = tk.agents[0];
     if (first === undefined) throw new Error("エージェントがいません");
@@ -498,7 +503,7 @@ describe("TestSpecSandbox", () => {
     expect(asked).toEqual(strs(own));
   });
 
-  test("使わないワークスペースでは範囲を入れず、git の置き場も引かない", async () => {
+  test("使わないワークスペースでは範囲も環境変数も入れず、git の置き場も引かない", async () => {
     const { tk, o, a } = leadTask();
     for (const ag of [o, a]) {
       const got = await build(tk, ag, {
@@ -508,6 +513,7 @@ describe("TestSpecSandbox", () => {
         },
       });
       expect(got.sandbox).toEqual({ ok: false });
+      noWsEnv(got);
     }
   });
 
