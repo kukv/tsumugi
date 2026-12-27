@@ -127,6 +127,7 @@ export class Sessions implements OrchestrationSessions {
   sendErr: unknown;
   rewriteErr: unknown;
   withdrawn = false;
+  kept: readonly attachment.Attachment[] = []; // rewrite が引き継いだ添付
   statuses = new Map<string, agent.Status>();
 
   constructor(log: Log) {
@@ -149,11 +150,11 @@ export class Sessions implements OrchestrationSessions {
     if (this.sendErr !== undefined) throw this.sendErr;
   }
 
-  // rewrite は withdrawn を返すか、rewriteErr を投げる。
+  // rewrite は withdrawn と kept を返すか、rewriteErr を投げる。
   async rewrite(id: agent.ID, input: RewriteInput): Promise<Rewritten> {
     this.log.add({ method: "Rewrite", agent: id, ...input });
     if (this.rewriteErr !== undefined) throw this.rewriteErr;
-    return { withdrawn: this.withdrawn };
+    return { withdrawn: this.withdrawn, attachments: this.kept };
   }
 
   status(id: agent.ID): agent.Status {

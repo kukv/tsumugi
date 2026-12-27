@@ -1,21 +1,24 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState } from "react";
-import { errorMessage } from "../../api/client";
+import { type AttachmentView, errorMessage } from "../../api/client";
 import { useApp } from "../../app/AppProviders";
 import { Button } from "../../ui/Button";
 import { cx } from "../../ui/cx";
+import { AttachmentList } from "./AttachmentList";
 
 type Props = {
   agentId: string;
   messageId: string;
   // 元の文。書き始めたあとに変わっても、欄の文は変えない
   text: string;
+  // 元の添付。そのまま引き継ぐので、足したり外したりはできない
+  attachments: AttachmentView[];
   onSent: () => void;
   onCancel: () => void;
 };
 
 // 自分の発言を書き直す欄。吹き出しの代わりに出す。Enter で送信、Shift+Enter で改行、Esc でキャンセル
-export function MessageEditor({ agentId, messageId, text: original, onSent, onCancel }: Props) {
+export function MessageEditor({ agentId, messageId, text: original, attachments, onSent, onCancel }: Props) {
   const { api } = useApp();
   const queryClient = useQueryClient();
   const noteId = useId();
@@ -30,7 +33,7 @@ export function MessageEditor({ agentId, messageId, text: original, onSent, onCa
     },
   });
   const sending = rewrite.isPending;
-  const canSend = text.trim() !== "" && !sending;
+  const canSend = (text.trim() !== "" || attachments.length > 0) && !sending;
   const submit = () => {
     if (canSend) rewrite.mutate(text);
   };
@@ -51,6 +54,12 @@ export function MessageEditor({ agentId, messageId, text: original, onSent, onCa
         submit();
       }}
     >
+      {attachments.length > 0 && (
+        <AttachmentList
+          agentId={agentId}
+          items={attachments.map((view) => ({ key: view.id, name: view.name, view }))}
+        />
+      )}
       {/* 入力欄(Composer)と同じく、同じ文を見えない形で重ね、書いた分だけ伸ばす */}
       <div
         data-text={`${text} `}

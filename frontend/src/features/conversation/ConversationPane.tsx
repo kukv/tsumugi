@@ -276,6 +276,7 @@ function TimelineItem({ agent, item, focusRef, editing, refocusRef, onEditingCha
             agentId={agent.id}
             messageId={item.messageId}
             text={item.text}
+            attachments={item.attachments}
             // 送信中に別の発言の編集を開いていたら、そちらは閉じない
             onSent={() => onEditingChange((cur) => (cur === item.messageId ? "" : cur))}
             onCancel={() => {

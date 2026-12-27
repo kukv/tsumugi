@@ -3,7 +3,9 @@
 // 記録したあとでアプリが落ちても、次の起動(Manager.startAndFlush)が同じ戻り先で起動し、resume で続きから送る。
 // Manager と Entry の本体は manager.ts。ここの関数は manager.ts のメソッドから 1 行で呼ばれる。
 import * as agent from "../../domain/agent/agent";
-import { ConflictError } from "../../domain/errors";
+import type * as attachment from "../../domain/attachment/attachment";
+import { ConflictError, ValidationError } from "../../domain/errors";
+import { trimSpace } from "../../domain/strings";
 import type * as task from "../../domain/task/task";
 import * as timeline from "../../domain/timeline/timeline";
 import { errorText } from "../internal/errors";
@@ -12,6 +14,7 @@ import type { Entry, Internals } from "./manager";
 
 const errRetired = "終了したタスクです";
 const errNotRewritable = "この発言は編集できません";
+const errEmpty = "本文が空です。送る文を書いてください";
 const errSend = "メッセージを送信できませんでした。次に送信したときに届けます。";
 
 // RewriteInput は書き直しの入力。review はワークスペースが spec の承認を求めるか。
@@ -24,9 +27,12 @@ export type RewriteInput = {
 // Rewritten は書き直しの結果。withdrawn は、消えた範囲で求めた spec の承認を取り下げた(承認待ちに戻した)か。
 export type Rewritten = {
   readonly withdrawn: boolean;
+  // 元の発言から引き継いだ添付。
+  readonly attachments: readonly attachment.Attachment[];
 };
 
 // rewrite は動いていれば止め、戻り先から起動し、書き直しと新しい発言をまとめて記録してから送る。
+// 元の発言の添付は引き継ぐ。読めないものがあれば、止める前に ConflictError で断る。添付が無く、文が空なら ValidationError。
 // 記録するまでに失敗したら、記録・承認・溜め置きを元のままにして投げる。
 // 記録したあとの失敗は投げず、会話にエラーを残す。新しい発言は記録にあり、次に起動したときに届く(投げると、利用者がもう一度送ってしまう)。
 export function rewrite(
@@ -38,10 +44,12 @@ export function rewrite(
 ): Promise<Rewritten> {
   return e.op.run(async () => {
     if (await e.isRetired()) throw new ConflictError(errRetired);
-    await target(m, id, e, input.messageID, signal);
+    const before = await target(m, id, e, input.messageID, signal);
+    if (before.files.length === 0 && trimSpace(input.text) === "") throw new ValidationError(errEmpty);
+    await requireReadable(m, id, before.files, signal);
     await e.stop();
     // 止めるあいだに、記録が増えたりセッションの記録が消えていたと分かったりするので、確かめ直す
-    const { t, a, evs, resumeAt } = await target(m, id, e, input.messageID, signal);
+    const { t, a, evs, resumeAt, files } = await target(m, id, e, input.messageID, signal);
 
     const withdrawn =
       input.review && agent.isAgent(a.role) && timeline.submitsSpec(timeline.vanishing(evs, input.messageID));
@@ -57,6 +65,7 @@ export function rewrite(
       role: timeline.roleUser,
       text: input.text,
       messageID: m.deps.newMessageID(),
+      attachments: files,
     });
     const { restore } = timeline.settle([...evs, mark], await m.deps.outbox.list(id, signal));
     const added = [mark, ...restore, fresh];
@@ -71,25 +80,59 @@ export function rewrite(
       throw err;
     }
     if (resumption.ok) await sendAfter(m, id, e, p, resumption.value, fresh.messageID);
-    return { withdrawn };
+    return { withdrawn, attachments: files };
   });
 }
 
-// target は、書き直す発言の戻り先を、今の記録から決める。書き直せなければ ConflictError。op を持って呼ぶ。
+// target は、書き直す発言の戻り先と添付を、今の記録から決める。書き直せなければ ConflictError。op を持って呼ぶ。
 async function target(
   m: Internals,
   id: agent.ID,
   e: Entry,
   messageID: string,
   signal?: AbortSignal,
-): Promise<{ t: task.Task; a: agent.Agent; evs: readonly timeline.Event[]; resumeAt: string }> {
+): Promise<{
+  t: task.Task;
+  a: agent.Agent;
+  evs: readonly timeline.Event[];
+  resumeAt: string;
+  files: readonly attachment.Attachment[];
+}> {
   await m.requeueLost(id, e, signal);
   const { t, a } = await m.find(id, signal);
   const evs = await m.deps.timeline.list(id, signal);
   const s = a.session();
   const resumeAt = timeline.rewritable(evs, s.ok ? s.value.toString() : "").get(messageID);
   if (resumeAt === undefined) throw new ConflictError(errNotRewritable);
-  return { t, a, evs, resumeAt };
+  // 消える記録の先頭が、書き直す発言
+  const files = timeline.vanishing(evs, messageID)[0]?.attachments ?? [];
+  return { t, a, evs, resumeAt, files };
+}
+
+// requireReadable は添付のコピーが全部読めることを確かめる。読めないものがあれば、名前を挙げた ConflictError。
+// 送信(sendUser)は読めない画像を黙って除くので、ここで断って利用者に知らせる。
+// NotFoundError やファイルの読み書きのエラーを素通しすると、どの添付のせいかが画面に出ないので包む。
+async function requireReadable(
+  m: Internals,
+  id: agent.ID,
+  files: readonly attachment.Attachment[],
+  signal?: AbortSignal,
+): Promise<void> {
+  const errs: unknown[] = [];
+  const bad: string[] = [];
+  for (const f of files) {
+    try {
+      await m.deps.attachments.find(id, f.id, signal);
+    } catch (err) {
+      if (signal?.aborted) throw err;
+      errs.push(err);
+      bad.push(f.name.toString());
+    }
+  }
+  if (bad.length === 0) return;
+  throw new ConflictError(`添付ファイル（${bad.join("、")}）を読めないので、送信できません`, {
+    cause: new AggregateError(errs),
+  });
 }
 
 // undo は、記録できなかった書き直しで起動したプロセスを止め、変えた承認を戻す。

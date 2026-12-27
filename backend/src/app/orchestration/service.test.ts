@@ -7,6 +7,7 @@ import * as fspath from "../../domain/fspath/fspath";
 import * as model from "../../domain/model/model";
 import * as fspathtest from "../../fspathtest/fspathtest";
 import { Recorder } from "../apptest/recorder";
+import * as attachmenttest from "../attachment/attachmenttest/fake";
 import { isQueued } from "../session/errors";
 import { Manager } from "../session/manager";
 import * as sessiontest from "../session/sessiontest/fake";
@@ -432,14 +433,7 @@ describe("TestSendFromUserCopiesToLead", () => {
 
   test("添付はエージェントに渡し、リードには名前だけを知らせる", async () => {
     const e = newEnv(tk);
-    const file = new attachment.Attachment({
-      id: attachment.newID(),
-      name: attachment.newName("画面.png"),
-      path: fspathtest.abs("/att/画面.png"),
-      size: 1,
-      media: "image/png",
-      inline: true,
-    });
+    const file = fileOf("画面.png");
     await e.svc.sendFromUser(br.id, "", [file]);
     const calls = e.log.calls();
     expect(at(calls, 0).attachments).toEqual([file]);
@@ -498,6 +492,17 @@ describe("TestSendFromUserErrors", () => {
   });
 });
 
+function fileOf(name: string): attachment.Attachment {
+  return new attachment.Attachment({
+    id: attachment.newID(),
+    name: attachment.newName(name),
+    path: fspathtest.abs("/att/画面.png"),
+    size: 1,
+    media: "image/png",
+    inline: true,
+  });
+}
+
 // 利用者がエージェントの会話で発言を書き直したら、送信と同じくリードに写しを届ける
 describe("TestRewriteFromUser", () => {
   const tk = teamTask();
@@ -551,12 +556,11 @@ describe("TestRewriteFromUser", () => {
     }
   });
 
-  test("空白だけの文は、何も止めずに断る", async () => {
+  test("引き継いだ添付は、写しに名前だけ書く", async () => {
     const e = newEnv(tk);
-    const err = await caught(e.svc.rewriteFromUser(br.id, "m1", " \n　"));
-    expect(err).toBeInstanceOf(ValidationError);
-    expect((err as Error).message).toBe("入力が正しくありません: 本文が空です。送る文を書いてください");
-    expect(e.log.calls()).toEqual([]);
+    e.sessions.kept = [fileOf("画面.png")];
+    await e.svc.rewriteFromUser(br.id, "m1", "こう直して");
+    expect(at(e.log.calls(), 1).event?.text).toBe("（前の発言を書き直しました）\nこう直して\n\n添付ファイル: 画面.png");
   });
 });
 
@@ -632,6 +636,7 @@ describe("wsTools から Manager へ", () => {
       publisher: new Recorder(),
       commands: new sessiontest.CommandStore(watch),
       models: new sessiontest.ModelStore(watch),
+      attachments: new attachmenttest.Store(fspathtest.abs("/app/attachments")),
       contexts: new sessiontest.ContextStore(),
       spec: async (_t, a) => ({
         cwd: a.worktree,

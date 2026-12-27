@@ -100,6 +100,7 @@ export function newEnv(
   const cli = new sessiontest.Adapter(watch);
   const tl = new sessiontest.Timeline(watch);
   const models = new sessiontest.ModelStore(watch);
+  const files = new attachmenttest.Store(fspathtest.abs("/att"));
   const sessions = new Manager({
     cli,
     agents: tasks,
@@ -108,6 +109,7 @@ export function newEnv(
     publisher: new Recorder(),
     commands: new sessiontest.CommandStore(watch),
     models,
+    attachments: files,
     contexts: new sessiontest.ContextStore(),
     spec: async (_t, a) => ({
       cwd: a.worktree,
@@ -202,7 +204,7 @@ export function newEnv(
       focused: () => true,
     }),
     attachments: new AttachmentService({
-      store: new attachmenttest.Store(fspathtest.abs("/att")),
+      store: files,
       tasks,
       newID: attachment.newID,
     }),

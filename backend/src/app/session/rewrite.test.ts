@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import * as agent from "../../domain/agent/agent";
-import { ConflictError } from "../../domain/errors";
+import * as attachment from "../../domain/attachment/attachment";
+import { ConflictError, ValidationError } from "../../domain/errors";
 import type * as task from "../../domain/task/task";
 import * as timeline from "../../domain/timeline/timeline";
 import {
@@ -75,7 +76,7 @@ describe("TestRewrite", () => {
     await turn(e, "一", "A1");
     await turn(e, "二", "A2");
     const old = e.cli.last();
-    expect(await rewrite(e, "m2", "二の直し")).toEqual({ withdrawn: false });
+    expect(await rewrite(e, "m2", "二の直し")).toEqual({ withdrawn: false, attachments: [] });
     expect(old.stops()).toBe(1);
     const [, opts] = e.cli.starts();
     expect(opts?.resume.toString()).toBe("s1");
@@ -129,7 +130,7 @@ describe("TestRewrite", () => {
     expect((await queued(e)).map((ev) => ev.text)).toEqual(["未達"]);
     expect(agent.isApproved((await saved(e)).approval)).toBe(true);
     e.cli.failStart(undefined);
-    expect(await rewrite(e, "m2", "直し", true)).toEqual({ withdrawn: true });
+    expect(await rewrite(e, "m2", "直し", true)).toEqual({ withdrawn: true, attachments: [] });
   });
 
   test("記録に失敗したら、起動したプロセスを止め、承認も戻して投げる", async () => {
@@ -174,6 +175,57 @@ describe("TestRewrite", () => {
     expect(await texts(e)).toEqual(["一", "A1", "二の直し", "三"]);
     expect(e.cli.starts().length).toBe(2);
     expect(e.cli.last().sent()).toEqual(["二の直し", "三"]);
+  });
+});
+
+// 添付のある発言「二」(m2)まで進めた環境
+async function withFiles(): Promise<{ e: Env; image: attachment.Attachment; log: attachment.Attachment }> {
+  const e = newEnv("");
+  await turn(e, "一", "A1");
+  const save = (name: string) =>
+    e.files.save(e.id, attachment.newID(), attachment.newName(name), new TextEncoder().encode("x"));
+  const [image, log] = [await save("a.png"), await save("b.log")];
+  await e.m.send(e.id, "二", [image, log]);
+  await emit(e, answer("A2"), turnEnd());
+  return { e, image, log };
+}
+
+describe("TestRewriteAttachments", () => {
+  test("元の添付を引き継ぎ、文が空でも送れる", async () => {
+    for (const text of ["二の直し", ""]) {
+      const { e, image, log } = await withFiles();
+      expect(await rewrite(e, "m2", text)).toEqual({ withdrawn: false, attachments: [image, log] });
+      expect(e.cli.last().sent()).toEqual([attachment.withPaths(text, [image, log])]);
+      expect(e.cli.last().sentImages()).toEqual([[image]]);
+      const last = (await e.m.timeline(e.id)).at(-1);
+      expect(last?.text).toBe(text);
+      expect(last?.attachments).toEqual([image, log]);
+    }
+  });
+
+  test("読めない添付があれば、何も止めず変えずに、名前を挙げて断る", async () => {
+    const { e, image, log } = await withFiles();
+    const before = await events(e);
+    await e.files.remove(e.id, image.id);
+    const err = await rewrite(e, "m2", "二の直し").catch((x: unknown) => x);
+    expect(err).toBeInstanceOf(ConflictError);
+    expect((err as Error).message).toBe(
+      "いまの状態ではできません: 添付ファイル（a.png）を読めないので、送信できません",
+    );
+    await e.files.remove(e.id, log.id);
+    await expect(rewrite(e, "m2", "二の直し")).rejects.toThrow("添付ファイル（a.png、b.log）を");
+    expect(e.cli.last().stops()).toBe(0);
+    expect(e.cli.starts()).toHaveLength(1);
+    expect(await events(e)).toEqual(before);
+  });
+
+  test("添付が無く、文が空白だけなら、何も止めずに断る", async () => {
+    const e = newEnv("");
+    await turn(e, "一", "A1");
+    const err = await rewrite(e, "m1", " \n　").catch((x: unknown) => x);
+    expect(err).toBeInstanceOf(ValidationError);
+    expect((err as Error).message).toBe("入力が正しくありません: 本文が空です。送る文を書いてください");
+    expect(e.cli.last().stops()).toBe(0);
   });
 });
 
@@ -334,7 +386,7 @@ describe("TestRewriteApproval", () => {
     const e = newEnv("");
     await turn(e, "一", "A1");
     await turn(e, "二", "A2", use("T1", timeline.toolWsSpec));
-    expect(await rewrite(e, "m2", "直し", true)).toEqual({ withdrawn: true });
+    expect(await rewrite(e, "m2", "直し", true)).toEqual({ withdrawn: true, attachments: [] });
     expect(agent.isApproved((await saved(e)).approval)).toBe(false);
     expect(e.cli.last().sent()[0]).toContain(
       "spec の承認は取り消されました。実装に入る前に、ws_spec で送り直してください。",
@@ -345,8 +397,8 @@ describe("TestRewriteApproval", () => {
     const e = newEnv("");
     await turn(e, "一", "A1", use("T1", timeline.toolWsSpec));
     await turn(e, "二", "A2");
-    expect(await rewrite(e, "m2", "直し", true)).toEqual({ withdrawn: false });
-    expect(await rewrite(e, "m1", "直し", false)).toEqual({ withdrawn: false });
+    expect(await rewrite(e, "m2", "直し", true)).toEqual({ withdrawn: false, attachments: [] });
+    expect(await rewrite(e, "m1", "直し", false)).toEqual({ withdrawn: false, attachments: [] });
     expect(agent.isApproved((await saved(e)).approval)).toBe(true);
     expect(e.cli.last().sent()[0]).not.toContain("spec の承認");
   });

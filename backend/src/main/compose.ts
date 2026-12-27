@@ -157,6 +157,7 @@ export async function compose(host: Host, sys: System): Promise<Composed> {
     publisher: new Publishers([publisher, watcher]),
     commands: store.commands(),
     models: store.models(),
+    attachments,
     contexts: store.contexts(),
     spec: (t, a, signal) =>
       spec(

@@ -1,5 +1,6 @@
 // セッションが使う保存先の境界の型。
 import type * as agent from "../../domain/agent/agent";
+import type * as attachment from "../../domain/attachment/attachment";
 import type * as command from "../../domain/command/command";
 import type { Maybe } from "../../domain/maybe";
 import type * as model from "../../domain/model/model";
@@ -46,6 +47,12 @@ export interface CommandStore {
   // last は最後に保存した一覧を返す。まだ保存していなければ空。
   last(signal?: AbortSignal): Promise<command.Command[]>;
   saveLast(cmds: readonly command.Command[], signal?: AbortSignal): Promise<void>;
+}
+
+// AttachmentStore は添付のコピーの置き場所。実装は infra/attachments に置く。
+export interface AttachmentStore {
+  // find は中身まで読めた添付を返す。無ければ NotFoundError。
+  find(owner: agent.ID, id: attachment.ID, signal?: AbortSignal): Promise<attachment.Attachment>;
 }
 
 // ModelStore は最後に取れたモデルの一覧の保存先。実装は infra/filestore に置く。

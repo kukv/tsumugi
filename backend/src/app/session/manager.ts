@@ -16,7 +16,15 @@ import { Serial } from "../internal/serial";
 import type { Adapter, Process, StartOptions } from "./cli";
 import { QueuedError } from "./errors";
 import * as recover from "./recover";
-import type { AgentStore, CommandStore, ContextStore, ModelStore, Outbox, TimelineRepository } from "./repository";
+import type {
+  AgentStore,
+  AttachmentStore,
+  CommandStore,
+  ContextStore,
+  ModelStore,
+  Outbox,
+  TimelineRepository,
+} from "./repository";
 import * as rewriteImpl from "./rewrite";
 
 export type { RewriteInput, Rewritten } from "./rewrite";
@@ -42,6 +50,7 @@ export type Deps = {
   readonly publisher: Publisher;
   readonly commands: CommandStore;
   readonly models: ModelStore;
+  readonly attachments: AttachmentStore;
   readonly contexts: ContextStore;
   readonly spec: SpecFunc;
   readonly now: () => Date;

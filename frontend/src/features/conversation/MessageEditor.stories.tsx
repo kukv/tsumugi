@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { userEvent, within } from "storybook/test";
 import { failing, pending } from "../../testing/fakeApi";
+import { sampleAttachmentItem } from "../../testing/samples";
 import { withApi } from "../../testing/StoryProviders";
 import { MessageEditor } from "./MessageEditor";
 
@@ -11,6 +12,7 @@ const meta: Meta<typeof MessageEditor> = {
     agentId: "a1",
     messageId: "m1",
     text: "redirect_uris に末尾スラッシュ付きの URL を足して",
+    attachments: [],
     onSent: () => {},
     onCancel: () => {},
   },
@@ -31,6 +33,11 @@ const send: Story["play"] = async ({ canvasElement }) => {
 };
 
 export const 編集中: Story = { decorators: [withApi()] };
+
+export const 添付あり: Story = {
+  args: { attachments: sampleAttachmentItem.attachments },
+  decorators: [withApi()],
+};
 
 export const 送信中: Story = { decorators: [withApi({ rewrite: pending })], play: send };
 

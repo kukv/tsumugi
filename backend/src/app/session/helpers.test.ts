@@ -13,6 +13,7 @@ import * as timeline from "../../domain/timeline/timeline";
 import * as workspace from "../../domain/workspace/workspace";
 import * as fspathtest from "../../fspathtest/fspathtest";
 import { Recorder } from "../apptest/recorder";
+import * as attachmenttest from "../attachment/attachmenttest/fake";
 import { type Event, Publishers } from "../events";
 import type { StartOptions } from "./cli";
 import { Manager } from "./manager";
@@ -48,6 +49,7 @@ export type Env = {
   rec: Recorder;
   cmds: sessiontest.CommandStore;
   mods: sessiontest.ModelStore;
+  files: attachmenttest.Store;
   ctxs: sessiontest.ContextStore;
   watch: sessiontest.Watch;
   id: agent.ID;
@@ -108,6 +110,7 @@ export function newEnvWith(tk: task.Task, ctxs: sessiontest.ContextStore = new s
     rec: new Recorder(),
     cmds: new sessiontest.CommandStore(watch),
     mods: new sessiontest.ModelStore(watch),
+    files: new attachmenttest.Store(fspathtest.abs("/app/attachments")),
     ctxs,
     watch,
     id: first.id,
@@ -128,6 +131,7 @@ export function newEnvWith(tk: task.Task, ctxs: sessiontest.ContextStore = new s
     publisher: new Publishers([e.rec, { publish: () => watch.notify() }]),
     commands: e.cmds,
     models: e.mods,
+    attachments: e.files,
     contexts: e.ctxs,
     spec: async (t, a) => {
       if (specErr.ok) throw specErr.value;

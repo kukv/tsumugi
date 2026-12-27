@@ -243,14 +243,14 @@ export class Service implements WsHandlers {
     await this.copyToLead(t, a, attachment.withNames(text, attachments), signal);
   }
 
-  // rewriteFromUser は利用者が画面で書き直した発言 messageID を text に替えてやり直し、sendFromUser と同じくリードにも知らせる。
-  // 消えた範囲の spec の承認の依頼を取り下げたら、古い spec を承認しないよう、それも書く。本文が空なら ValidationError。
+  // rewriteFromUser は利用者が画面で書き直した発言 messageID を text に替えてやり直し、sendFromUser と同じくリードにも知らせる(引き継いだ添付は名前だけ)。
+  // 消えた範囲の spec の承認の依頼を取り下げたら、古い spec を承認しないよう、それも書く。
   async rewriteFromUser(id: agent.ID, messageID: string, text: string, signal?: AbortSignal): Promise<void> {
-    requireText(text, emptyText);
     const t = await this.deps.tasks.findByAgent(id, signal);
     const review = await this.deps.reviews.required(t, signal);
-    const { withdrawn } = await this.deps.sessions.rewrite(id, { messageID, text, review }, signal);
-    const lines = withdrawn ? [rewrittenHead, withdrawnNotice, text] : [rewrittenHead, text];
+    const { withdrawn, attachments } = await this.deps.sessions.rewrite(id, { messageID, text, review }, signal);
+    const body = attachment.withNames(text, attachments);
+    const lines = withdrawn ? [rewrittenHead, withdrawnNotice, body] : [rewrittenHead, body];
     await this.copyToLead(t, t.agent(id), lines.join("\n"), signal);
   }
 

@@ -5,7 +5,7 @@ import { expect, test, vi } from "vitest";
 import { type Api, ApiError, type ItemView } from "../../api/client";
 import { fakeApi } from "../../testing/fakeApi";
 import { renderWithApi } from "../../testing/render";
-import { sampleAgent, sampleRewritableTimeline, sampleTask } from "../../testing/samples";
+import { sampleAgent, sampleAttachmentItem, sampleRewritableTimeline, sampleTask } from "../../testing/samples";
 import { ConversationPane } from "./ConversationPane";
 import { createDrafts } from "./drafts";
 
@@ -120,6 +120,17 @@ test("書きかけの間に時系列が増えても、文が残る", async () =>
   await act(() => queryClient.invalidateQueries({ queryKey: ["timeline", sampleAgent.id] }));
   expect(await screen.findByText("あとから届いた文")).toBeTruthy();
   expect(editor().value).toBe(`${second.text}追記`);
+});
+
+test("元の添付を外せない形で出し、文が空でも送れる", async () => {
+  const item = { ...second, attachments: sampleAttachmentItem.attachments };
+  const { user, rewrite } = await open({ timeline: async () => [item] }, 0);
+  const files = within(screen.getByRole("form", { name: "発言の編集" })).getByRole("list", { name: "添付ファイル" });
+  expect(within(files).getAllByRole("listitem")).toHaveLength(item.attachments.length);
+  expect(within(files).queryByRole("button")).toBeNull();
+  await user.clear(editor());
+  await user.keyboard("{Enter}");
+  expect(rewrite.mock.calls).toEqual([[sampleAgent.id, item.messageId, ""]]);
 });
 
 test("書きかけの間に時系列の取り直しに失敗しても、文が残る", async () => {
