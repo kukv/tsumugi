@@ -27,15 +27,22 @@ export function forSenior(own: GitDirs): Scope {
   return { allowWrite: [], denyWrite: guarded(own.commonDir) };
 }
 
-// リードは cwd が worktree でないので、コミットのために own の共通の置き場を開ける。
+// コミットと fetch で書く、共通の置き場の下の場所。
+function writable(dirs: GitDirs): fspath.Abs[] {
+  const shared = ["objects", "refs", "logs", "packed-refs"];
+  return [dirs.gitDir, ...shared.map((name) => dirs.commonDir.join(name))];
+}
+
+// リードは cwd が worktree でないので、コミットのために own の git の置き場を開ける。
+// 共通の置き場の根は開けないので、hooks・config・modules・ほかの worktree の置き場は書けない。
+// refs は開けるので、git update-ref で本体のブランチを動かせる穴は残ると割り切る。
 // シニアの worktree とその git の置き場は塞ぐ。
 export function forLead(
   own: readonly GitDirs[],
   seniors: readonly { readonly worktree: fspath.Abs; readonly dirs: GitDirs }[],
 ): Scope {
-  const commonDirs = [...own, ...seniors.map((s) => s.dirs)].map((d) => d.commonDir);
   return {
-    allowWrite: unique(own.map((d) => d.commonDir)),
-    denyWrite: unique([...commonDirs.flatMap(guarded), ...seniors.flatMap((s) => [s.worktree, s.dirs.gitDir])]),
+    allowWrite: unique(own.flatMap(writable)),
+    denyWrite: unique(seniors.flatMap((s) => [s.worktree, s.dirs.gitDir])),
   };
 }

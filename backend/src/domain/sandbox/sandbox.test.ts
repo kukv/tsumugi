@@ -17,24 +17,35 @@ describe("TestSandboxForSenior", () => {
   });
 });
 
+const writable = (gitDir: string, commonDir: string) => [
+  fspathtest.abs(gitDir),
+  ...["objects", "refs", "logs", "packed-refs"].map((n) => fspathtest.abs(`${commonDir}/${n}`)),
+];
+
 describe("TestSandboxForLead", () => {
-  test("自分の共通の置き場を開け、シニアの worktree と git の置き場も塞ぐ", () => {
+  test("自分の git の置き場の要る所だけを開け、シニアの worktree と git の置き場を塞ぐ", () => {
     const scope = sandbox.forLead(
       [dirs("/r/a/.git/worktrees/lead", "/r/a/.git")],
       [{ worktree: fspathtest.abs("/w/b"), dirs: dirs("/r/b/.git/worktrees/b", "/r/b/.git") }],
     );
     expect(scope).toEqual({
-      allowWrite: [fspathtest.abs("/r/a/.git")],
-      denyWrite: [
-        ...guarded("/r/a/.git"),
-        ...guarded("/r/b/.git"),
-        fspathtest.abs("/w/b"),
-        fspathtest.abs("/r/b/.git/worktrees/b"),
-      ],
+      allowWrite: writable("/r/a/.git/worktrees/lead", "/r/a/.git"),
+      denyWrite: [fspathtest.abs("/w/b"), fspathtest.abs("/r/b/.git/worktrees/b")],
     });
   });
 
-  test("同じリポを何度渡しても重ならない", () => {
+  test("別のリポの置き場はどちらも開ける", () => {
+    const scope = sandbox.forLead(
+      [dirs("/r/a/.git/worktrees/lead", "/r/a/.git"), dirs("/r/b/.git/worktrees/lead", "/r/b/.git")],
+      [],
+    );
+    expect(scope.allowWrite).toEqual([
+      ...writable("/r/a/.git/worktrees/lead", "/r/a/.git"),
+      ...writable("/r/b/.git/worktrees/lead", "/r/b/.git"),
+    ]);
+  });
+
+  test("同じものを何度渡しても重ならない", () => {
     const own = dirs("/r/a/.git/worktrees/lead", "/r/a/.git");
     const senior = {
       worktree: fspathtest.abs("/w/a"),
@@ -42,8 +53,8 @@ describe("TestSandboxForLead", () => {
     };
     const scope = sandbox.forLead([own, own], [senior, senior]);
     expect(scope).toEqual({
-      allowWrite: [fspathtest.abs("/r/a/.git")],
-      denyWrite: [...guarded("/r/a/.git"), fspathtest.abs("/w/a"), fspathtest.abs("/r/a/.git/worktrees/a")],
+      allowWrite: writable("/r/a/.git/worktrees/lead", "/r/a/.git"),
+      denyWrite: [fspathtest.abs("/w/a"), fspathtest.abs("/r/a/.git/worktrees/a")],
     });
   });
 
