@@ -32,10 +32,11 @@ function renderUsage(planUsage: () => Promise<PlanUsageView>) {
 
 const rows = () => screen.getAllByRole("listitem").map((li) => li.textContent);
 
-test("5 時間と週の 2 段に、横棒と割合とリセットの時刻を出す", async () => {
+test("見出し「Claude」の下に、5 時間と週の横棒と割合とリセットの時刻を出す", async () => {
   renderUsage(async () => usage);
   await screen.findByRole("list", { name: "プランの使用率" });
-  expect(rows()).toEqual(["5h42%18:00 リセット", "週63%12/29 リセット"]);
+  expect(screen.getByRole("heading", { name: "Claude" })).toBeTruthy();
+  expect(rows()).toEqual(["5h42%18:00 リセット", "週63%12/29 09:00 リセット"]);
   expect(screen.getAllByRole("meter").map((m) => m.getAttribute("aria-valuenow"))).toEqual(["42", "63"]);
   // 取ったばかりの値には、取った時刻を出さない
   expect(screen.getByRole("list").getAttribute("title")).toBeNull();
@@ -50,12 +51,17 @@ test("取れていない枠の段は出さない", async () => {
 test("リセットの時刻が分からなければ、その文だけを出さない", async () => {
   renderUsage(async () => ({ ...usage, fiveHour: { known: true, percent: 42, resetsAt: "" } }));
   await screen.findByRole("list");
-  expect(rows()).toEqual(["5h42%", "週63%12/29 リセット"]);
+  expect(rows()).toEqual(["5h42%", "週63%12/29 09:00 リセット"]);
 });
 
 test("取った時刻が 5 分より古ければ、title に出す", async () => {
   renderUsage(async () => ({ ...usage, takenAt: at(12, 26, 14, 54) }));
   expect((await screen.findByRole("list")).getAttribute("title")).toBe("14:54 に取得");
+});
+
+test("前の日に取った値なら、title に日付と時刻を出す", async () => {
+  renderUsage(async () => ({ ...usage, takenAt: at(12, 25, 14, 54) }));
+  expect((await screen.findByRole("list")).getAttribute("title")).toBe("12/25 14:54 に取得");
 });
 
 test("一度も取れていなければ、何も描かない", async () => {
