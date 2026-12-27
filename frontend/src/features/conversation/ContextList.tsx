@@ -1,6 +1,6 @@
 import type { AgentView } from "../../api/client";
 import { Meter } from "../../ui/Meter";
-import { agentLabel, cliName } from "../workspace/agentStatus";
+import { agentLabel } from "../workspace/agentStatus";
 import { useContextUsage } from "./useContextUsage";
 
 const tokens = new Intl.NumberFormat("ja-JP");
@@ -10,26 +10,22 @@ function ContextRow({ agent, onOpen }: { agent: AgentView; onOpen: (agent: Agent
   const name = agentLabel(agent);
   // 一度も取れていなければ名前だけを出す(0% と見せない)
   const usage = data?.known ? data : undefined;
-  const amount = usage && `${tokens.format(usage.tokens)} / ${tokens.format(usage.maxTokens)}`;
   return (
     <li>
       <button
         type="button"
         // 取れていなければ、切れた名前を確かめられるよう名前だけを出す
-        title={amount ? `${amount}（自動圧縮の枠）` : name}
+        title={usage ? `${tokens.format(usage.tokens)} / ${tokens.format(usage.maxTokens)}（自動圧縮の枠）` : name}
         onClick={() => onOpen(agent)}
-        className="w-full rounded-control px-1.5 py-1 text-left text-xs hover:bg-hover focus-visible:outline-2 focus-visible:outline-accent-ink"
+        className="flex w-full items-center gap-2 rounded-control px-1.5 py-1 text-left text-xs hover:bg-hover focus-visible:outline-2 focus-visible:outline-accent-ink"
       >
-        <span className="flex items-center gap-2">
-          <span className="w-28 min-w-0 shrink-0 truncate">{name}</span>
-          {usage && (
-            <>
-              <Meter percent={usage.percent} high={usage.high} label={`${name} のコンテキスト`} />
-              <span className="shrink-0 text-right whitespace-nowrap text-ink-sub tabular-nums">{`${Math.round(usage.percent)}%`}</span>
-            </>
-          )}
-        </span>
-        {amount && <span className="block text-2xs text-ink-sub tabular-nums">{`${cliName} ・ ${amount}`}</span>}
+        <span className="w-28 min-w-0 shrink-0 truncate">{name}</span>
+        {usage && (
+          <>
+            <Meter percent={usage.percent} high={usage.high} label={`${name} のコンテキスト`} />
+            <span className="shrink-0 text-right whitespace-nowrap text-ink-sub tabular-nums">{`${Math.round(usage.percent)}%`}</span>
+          </>
+        )}
       </button>
     </li>
   );

@@ -36,6 +36,3 @@ export function displayName(name: string): string {
 export function agentLabel(agent: AgentView): string {
   return agent.role === "lead" ? leadLabel : agent.name;
 }
-
-// 使用率がどの CLI の値かを示す名前。今は Claude だけに対応している
-export const cliName = "Claude";
