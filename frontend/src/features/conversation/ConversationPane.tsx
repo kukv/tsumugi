@@ -83,7 +83,10 @@ const Timeline = memo(function Timeline({ agent, ...focus }: { agent: AgentView 
       </Centered>
     );
   }
-  if (timeline.isError) {
+  // 編集の欄を開いているあいだは、取り直しに失敗しても時系列を出し続ける(欄を外すと、書きかけの文が消える)
+  const isEditing = (item: ItemView) => item.role === "user" && item.messageId !== "" && item.messageId === editing;
+  const editorOpen = timeline.data?.some(isEditing) ?? false;
+  if (timeline.isError && !editorOpen) {
     return (
       <Centered>
         <ErrorState
@@ -94,7 +97,7 @@ const Timeline = memo(function Timeline({ agent, ...focus }: { agent: AgentView 
       </Centered>
     );
   }
-  if (timeline.data.length === 0) {
+  if (!timeline.data || timeline.data.length === 0) {
     return (
       <Centered>
         <div className="flex flex-col items-center gap-1.5 text-center">
@@ -105,15 +108,21 @@ const Timeline = memo(function Timeline({ agent, ...focus }: { agent: AgentView 
     );
   }
   return (
-    <Scroller items={timeline.data} fetching={timeline.isFetching} focusTarget={focusTarget} {...focus}>
+    <Scroller
+      items={timeline.data}
+      fetching={timeline.isFetching}
+      editorOpen={editorOpen}
+      focusTarget={focusTarget}
+      {...focus}
+    >
       {timeline.data.map((item, i) => (
-        // 項目は ID を持たず、古い順に後ろへ足されるだけなので位置で区別する(開いた作業が取り直しで閉じない)
+        // どの項目にもある ID は無く、書き直しのほかは後ろへ足されるだけなので、位置で区別する(開いた作業が取り直しで閉じない)
         <TimelineItem
           key={i}
           agent={agent}
           item={item}
           focusRef={focusRequestId && item.requestId === focusRequestId ? focusTarget : undefined}
-          editing={item.role === "user" && item.messageId !== "" && item.messageId === editing}
+          editing={isEditing(item)}
           refocusRef={refocusRef}
           onEditingChange={setEditing}
         />
@@ -126,6 +135,8 @@ type ScrollerProps = {
   items: ItemView[];
   // 時系列を取り直している途中か
   fetching: boolean;
+  // 発言の編集の欄を開いているか。開いているあいだは、項目が増えても動かさない(欄が画面の外へ出る)
+  editorOpen: boolean;
   // focusRequestId の確認の枠。時系列に無ければ空
   focusTarget: RefObject<HTMLDivElement>;
   children: ReactNode;
@@ -133,7 +144,16 @@ type ScrollerProps = {
 
 // 時系列をスクロールする欄。項目が増えたらいちばん下を見せる。
 // 入力欄が伸びて欄が縮んだときは、いちばん下を見ていたときだけ下端に付いて行く
-function Scroller({ items, fetching, focusTarget, focusRequestId, onFocused, dialogOpen, children }: ScrollerProps) {
+function Scroller({
+  items,
+  fetching,
+  editorOpen,
+  focusTarget,
+  focusRequestId,
+  onFocused,
+  dialogOpen,
+  children,
+}: ScrollerProps) {
   const scroller = useRef<HTMLDivElement>(null);
   const count = items.length;
   const scrolledCount = useRef(0);
@@ -143,8 +163,8 @@ function Scroller({ items, fetching, focusTarget, focusRequestId, onFocused, dia
     if (scrolledCount.current === count) return;
     scrolledCount.current = count;
     const el = scroller.current;
-    if (el && !focusRequestId) el.scrollTop = el.scrollHeight;
-  }, [count, focusRequestId]);
+    if (el && !focusRequestId && !editorOpen) el.scrollTop = el.scrollHeight;
+  }, [count, focusRequestId, editorOpen]);
 
   // 通知の確認が時系列に出たら、そこまで送る。まだ無ければ、取り直して出るまで待つ。
   // 取り直しの途中(キャッシュを出しているあいだ)は送らない。先に指定を捨てると、取り直しで増えた分を見ていちばん下へ飛ぶ

@@ -516,7 +516,7 @@ export class Manager {
     const opts = await this.deps.spec(t, a, signal);
     const s = a.session();
     const resume = s.ok ? s.value : agent.zeroSessionID;
-    if (!resumption.ok) return { ...opts, resume, resumeAt: "" };
+    if (!resumption.ok || !resumption.value.rewound) return { ...opts, resume, resumeAt: "" };
     const resumeAt = resumption.value.resumeAt;
     return { ...opts, resume: resumeAt === "" ? agent.zeroSessionID : resume, resumeAt };
   }

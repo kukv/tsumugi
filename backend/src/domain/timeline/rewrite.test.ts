@@ -160,6 +160,34 @@ describe("TestResumption", () => {
     });
   }
 
+  test("知らせへの返事だけが残ったら、戻らずに、読まれていない新しい発言を送り直す", () => {
+    const evs = [
+      U("U1"),
+      S("S1"),
+      A("A1"),
+      E,
+      U("U2"),
+      T("T1"),
+      R("R1"),
+      A("A2"),
+      E,
+      W("U2", "A1"),
+      U("U3"),
+      A("了解"),
+    ];
+    for (const after of [[], [E], [E, U("U4")]]) {
+      const r = timeline.resumption([...evs, ...after]);
+      if (!r.ok) throw new Error("resumption が ok ではありません");
+      expect({ ...r.value, resend: names(r.value.resend) }).toEqual({
+        rewound: false,
+        resumeAt: "",
+        dropped: [],
+        resend: ["U3"],
+      });
+    }
+    expect(timeline.resumption([...evs, E, A("A3")]).ok).toBe(false);
+    expect(timeline.resumption([...evs, restarted]).ok).toBe(false);
+  });
   test("戻り先より後で消えた分は、前の書き直しで消えた分も入る", () => {
     const evs = [U("U1"), S("S1"), A("A1"), E, U("U2"), T("T2"), W("U2", "A1"), U("U3"), W("U3", "A1")];
     expect(mustResume(evs)).toEqual({ resumeAt: "A1", dropped: ["U2", "T2", "U3"], resend: [] });

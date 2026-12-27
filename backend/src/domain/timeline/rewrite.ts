@@ -5,7 +5,9 @@ import { toolWsSpec } from "./item";
 
 // 書き直しのあと、まだ済んでいない再開。
 export type Resumption = {
-  // 再開する戻り先。"" は新しいセッションで始める。
+  // 戻り先から始め直すか。偽なら、戻り先からの続きは claude の側に残っているので、ふつうに再開して resend だけを送る。
+  readonly rewound: boolean;
+  // 再開する戻り先。"" は新しいセッションで始める(rewound が偽なら使わない)。
   readonly resumeAt: string;
   // 戻り先より後にあって、もう残っていない記録(前の書き直しで消えた分も入る)。エージェントは覚えていない。
   readonly dropped: readonly event.Event[];
@@ -37,16 +39,26 @@ export function rewritable(events: readonly event.Event[], session: string): Rea
 }
 
 // resumption は、最後の書き直しがまだ済んでいないときだけ ok。
-// 済んだとみなすのは、そのあとに、エージェントの応答か道具の記録の ID か、始め直しの知らせがあるとき。
-// セッションの始まりとエラーでは済まない(claude の側に、切った先が書かれたとは限らない)。
+// そのあとに、エージェントの応答か道具の記録の ID が残るまでは、戻り先から始め直す。
+// セッションの始まりとエラーでは足りない(claude の側に、切った先が書かれたとは限らない)。
+// ID が残っても、それが取り消しの知らせなど先に送った文への返事だけなら、書き直した発言まではまだ読まれていないので、送り直す。
+// 始め直しの知らせがあれば済んでいる(要約と一緒に届け直してある)。
 export function resumption(events: readonly event.Event[]): Maybe<Resumption> {
   const at = events.findLastIndex((ev) => event.isRewrite(ev.kind));
   const last = events[at];
-  if (last === undefined || events.slice(at + 1).some((ev) => isPoint(ev) || isNotice(ev))) return { ok: false };
+  if (last === undefined || events.slice(at + 1).some(isNotice)) return { ok: false };
   const unread = unreadIndexes(events);
+  if (events.slice(at + 1).some(isPoint)) {
+    // そのあとにふつうに送った発言は入れない
+    const fresh = events.findIndex((ev, i) => i > at && isOwn(ev));
+    const resend = events.filter((_, i) => i <= fresh && unread.has(i));
+    if (resend.length === 0) return { ok: false };
+    return { ok: true, value: { rewound: false, resumeAt: "", dropped: [], resend } };
+  }
   return {
     ok: true,
     value: {
+      rewound: true,
       resumeAt: last.resumeAt,
       dropped: droppedAt(events, at),
       resend: events.filter((_, i) => unread.has(i)),

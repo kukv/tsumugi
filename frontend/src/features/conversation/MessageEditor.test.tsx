@@ -122,6 +122,35 @@ test("書きかけの間に時系列が増えても、文が残る", async () =>
   expect(editor().value).toBe(`${second.text}追記`);
 });
 
+test("書きかけの間に時系列の取り直しに失敗しても、文が残る", async () => {
+  let fail = false;
+  const { user, queryClient } = await open({
+    timeline: async () => {
+      if (fail) throw new Error("読めません");
+      return sampleRewritableTimeline;
+    },
+  });
+  await user.type(editor(), "追記");
+  fail = true;
+  await act(() => queryClient.invalidateQueries({ queryKey: ["timeline", sampleAgent.id] }));
+  await waitFor(() => expect(queryClient.getQueryState(["timeline", sampleAgent.id])?.status).toBe("error"));
+  expect(editor().value).toBe(`${second.text}追記`);
+});
+
+test("書きかけの間に時系列が増えても、いちばん下へ送らない", async () => {
+  let items = sampleRewritableTimeline;
+  const { queryClient } = await open({ timeline: async () => items });
+  const scrollTop = vi.spyOn(Element.prototype, "scrollTop", "set");
+  try {
+    items = [...items, { ...first, text: "あとから届いた文", messageId: "m9" }];
+    await act(() => queryClient.invalidateQueries({ queryKey: ["timeline", sampleAgent.id] }));
+    expect(await screen.findByText("あとから届いた文")).toBeTruthy();
+    expect(scrollTop).not.toHaveBeenCalled();
+  } finally {
+    scrollTop.mockRestore();
+  }
+});
+
 test("開ける欄は 1 つ。下の入力欄の書きかけは変わらない", async () => {
   const { user } = await open();
   const composer = screen.getByRole("textbox", { name: "あなたとして warden-tf に送信" }) as HTMLTextAreaElement;

@@ -206,6 +206,20 @@ describe("TestRewriteResends", () => {
     expect(sent.slice(1)).toEqual(["二の直し", "三"]);
   });
 
+  test("取り消しの知らせに返事をしたところで落ちても、書き直した発言を続きから送る", async () => {
+    const e = newEnv("");
+    await turn(e, "一", "A1");
+    await turn(e, "二", "A2", use("T1"));
+    await rewrite(e, "m2", "二の直し");
+    await emit(e, session("s1"), answer("了解"), turnEnd());
+    const next = await restarted(e);
+    await send(next, "三");
+    const [opts] = next.cli.starts();
+    expect(opts?.resume.toString()).toBe("s1");
+    expect(opts?.resumeAt).toBe("");
+    expect(next.cli.last().sent()).toEqual(["二の直し", "三"]);
+  });
+
   test("溜め置きを整理する前に落ちても、消した発言は届かない", async () => {
     const before = newEnv("");
     await turn(before, "一", "A1");
