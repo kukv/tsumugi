@@ -106,6 +106,7 @@ export interface Api {
   openPolicy(name: string): Promise<void>;
   // ワークスペースのシニアに、実装の前の spec の承認を求めるかを切り替える
   setSpecReview(name: string, on: boolean): Promise<void>;
+  setSandbox(name: string, on: boolean): Promise<void>;
   settings(): Promise<SettingsView>;
   // 置き場所を保存し、まだなら既存のワークスペースを取り込む(取り込みに失敗しても、もう一度呼べる)
   saveLocations(input: LocationsInput): Promise<void>;

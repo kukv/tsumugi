@@ -172,3 +172,23 @@ test("開くと data-autofocus の欄に、無ければ小窓自体にフォー�
   await user.click(screen.getByRole("button", { name: "開く" }));
   expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "絞り込む" }));
 });
+
+test("disabled の項目は押しても閉じず、onSelect は呼ばれない", async () => {
+  const user = userEvent.setup();
+  const onSelect = vi.fn();
+  render(
+    <Popover label="メニュー" width={240} trigger={<button>開く</button>}>
+      <PopoverItem disabled onSelect={onSelect}>
+        項目
+      </PopoverItem>
+    </Popover>,
+  );
+  await user.click(screen.getByRole("button", { name: "開く" }));
+  const item = screen.getByRole("button", { name: "項目" });
+  expect(item).toHaveProperty("disabled", true);
+
+  await user.click(item);
+
+  expect(screen.getByRole("dialog", { name: "メニュー" })).toBeTruthy();
+  expect(onSelect).not.toHaveBeenCalled();
+});

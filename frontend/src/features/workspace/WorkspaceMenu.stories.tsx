@@ -1,5 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
+import { AppContextProvider } from "../../app/AppProviders";
+import { fakeApi } from "../../testing/fakeApi";
 import { sampleManyWorkspaces, sampleTree } from "../../testing/samples";
 import { withApi } from "../../testing/StoryProviders";
 import { Button } from "../../ui/Button";
@@ -16,6 +18,7 @@ const meta: Meta<typeof WorkspaceMenu> = {
     onClose: () => {},
     onOpenPolicy: () => {},
     onToggleSpecReview: () => {},
+    onToggleSandbox: () => {},
   },
   // 開いた状態から始める
   render: function Opened(args) {
@@ -41,4 +44,21 @@ export const ワークスペースが7つ: Story = {
 // spec の承認を求めないワークスペースでは、「spec の承認を求める」を出す
 export const specの承認を求めない: Story = {
   args: { workspaces: sampleTree, current: { ...sampleTree[0], specReview: false } },
+};
+
+// サンドボックスを使わないワークスペースでは、「サンドボックスを使う」を出す
+export const サンドボックスを使わない: Story = {
+  args: { workspaces: sampleTree, current: { ...sampleTree[0], sandbox: false } },
+};
+
+// Windows では「サンドボックスなし」を出し、選べない
+export const Windows: Story = {
+  args: { workspaces: sampleTree, current: sampleTree[0] },
+  decorators: [
+    (Story) => (
+      <AppContextProvider api={fakeApi()} platform="windows">
+        <Story />
+      </AppContextProvider>
+    ),
+  ],
 };

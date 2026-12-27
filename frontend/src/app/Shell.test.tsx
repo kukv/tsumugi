@@ -941,7 +941,22 @@ test("spec の承認を切り替えると、ツリーを取り直してメニュ
   expect(await screen.findByRole("button", { name: "spec の承認を求める" })).toBeTruthy();
 });
 
+test("サンドボックスを切り替えると、ツリーを取り直してメニューの項目が変わる", async () => {
+  let tree: WorkspaceView[] = sampleTree;
+  const setSandbox = vi.fn(async (name: string, on: boolean) => {
+    tree = tree.map((w) => (w.name === name ? { ...w, sandbox: on } : w));
+  });
+  const { user } = await start({ tree: async () => tree, setSandbox });
+  await pick(user, "ワークスペース home-lab", "サンドボックスを使わない");
+  await waitFor(() => expect(setSandbox).toHaveBeenCalledWith("home-lab", false));
+
+  await noDialog();
+  await user.click(button("ワークスペース home-lab"));
+  expect(await screen.findByRole("button", { name: "サンドボックスを使う" })).toBeTruthy();
+});
+
 test.each<[string, string, Partial<Api>]>([
+  ["サンドボックスを使わない", "setSandbox", { setSandbox: failing }],
   ["spec の承認を求めない", "setSpecReview", { setSpecReview: failing }],
   ["方針を開く", "openPolicy", { openPolicy: failing }],
 ])("「%s」が失敗したら、知らせに出す(%s)", async (item, _, overrides) => {

@@ -91,14 +91,16 @@ type ItemProps = {
   onSelect: () => void;
   icon?: LucideIcon;
   current?: boolean;
+  disabled?: boolean;
   children: ReactNode;
 };
 
-export function PopoverItem({ onSelect, icon: Icon, current = false, children }: ItemProps) {
+export function PopoverItem({ onSelect, icon: Icon, current = false, disabled = false, children }: ItemProps) {
   const select = useContext(SelectContext);
   return (
     <button
       type="button"
+      disabled={disabled}
       aria-current={current ? "true" : undefined}
       onClick={() => select(onSelect)}
       className={cx(
@@ -106,7 +108,9 @@ export function PopoverItem({ onSelect, icon: Icon, current = false, children }:
         // 明るい地の上では副文字の比が 4.5:1 を割るので、行の中の副文字を文字の色まで上げる
         current
           ? "bg-selected font-medium [--color-ink-sub:var(--color-ink)]"
-          : "hover:bg-hover hover:[--color-ink-sub:var(--color-ink)]",
+          : disabled
+            ? "text-ink-sub"
+            : "hover:bg-hover hover:[--color-ink-sub:var(--color-ink)]",
       )}
     >
       {Icon && (

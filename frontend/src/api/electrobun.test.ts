@@ -208,6 +208,14 @@ describe("createElectrobunApi", () => {
     expect(got).toEqual({ dirKept: true, dir: "/ws/alpha" });
   });
 
+  it("setSandbox は名前と切り替えの値をそのまま渡す", async () => {
+    const { request, calls } = fakeRequest({ setSandbox: { ok: true, value: undefined } });
+
+    await createElectrobunApi(request).setSandbox("alpha", false);
+
+    expect(calls).toEqual([["setSandbox", { name: "alpha", on: false }]]);
+  });
+
   it("openPolicy と setSpecReview は名前と切り替えの値をそのまま渡す", async () => {
     const { request, calls } = fakeRequest({
       openPolicy: { ok: true, value: undefined },

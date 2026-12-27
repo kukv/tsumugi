@@ -1,4 +1,4 @@
-import { Archive, FileText, Plus, ShieldCheck } from "lucide-react";
+import { Archive, FileText, Plus, Shield, ShieldCheck, ShieldOff } from "lucide-react";
 import { type ReactElement, useState } from "react";
 import type { WorkspaceView } from "../../api/client";
 import { useApp } from "../../app/AppProviders";
@@ -26,9 +26,10 @@ type Props = RowsProps & {
   onClose: (name: string) => void;
   onOpenPolicy: (name: string) => void;
   onToggleSpecReview: (name: string, on: boolean) => void;
+  onToggleSandbox: (name: string, on: boolean) => void;
 };
 
-// ワークスペースの切り替え(⌘O)。作成と、選んでいるワークスペースの方針・spec の承認の切り替え・閉じる操作も入れる
+// ワークスペースの切り替え(⌘O)。作成と、選んでいるワークスペースの方針・spec の承認とサンドボックスの切り替え・閉じる操作も入れる
 export function WorkspaceMenu({
   workspaces,
   current,
@@ -40,7 +41,11 @@ export function WorkspaceMenu({
   onClose,
   onOpenPolicy,
   onToggleSpecReview,
+  onToggleSandbox,
 }: Props) {
+  const { platform } = useApp();
+  // Windows の claude はサンドボックスに対応していないので、切り替えさせない
+  const noSandbox = platform === "windows";
   return (
     <Popover label="ワークスペース" width={280} trigger={trigger} open={open} onOpenChange={onOpenChange}>
       <Rows workspaces={workspaces} current={current} onPick={onPick} />
@@ -55,6 +60,13 @@ export function WorkspaceMenu({
           </PopoverItem>
           <PopoverItem icon={ShieldCheck} onSelect={() => onToggleSpecReview(current.name, !current.specReview)}>
             {current.specReview ? "spec の承認を求めない" : "spec の承認を求める"}
+          </PopoverItem>
+          <PopoverItem
+            icon={noSandbox ? ShieldOff : Shield}
+            disabled={noSandbox}
+            onSelect={() => onToggleSandbox(current.name, !current.sandbox)}
+          >
+            {noSandbox ? "サンドボックスなし" : current.sandbox ? "サンドボックスを使わない" : "サンドボックスを使う"}
           </PopoverItem>
           <PopoverItem icon={Archive} onSelect={() => onClose(current.name)}>
             {current.name} を閉じる
