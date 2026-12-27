@@ -13,6 +13,7 @@ const item: ItemView = {
   to: "",
   outgoing: false,
   failure: "",
+  attachments: [],
   requestId: "req_01",
   toolName: "Bash",
   input: '{"command":"git push -u origin fix-warden-login"}',

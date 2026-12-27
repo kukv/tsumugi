@@ -40,6 +40,7 @@ function question(questions: QuestionView[], permission = "pending"): ItemView {
     to: "",
     outgoing: false,
     failure: "",
+    attachments: [],
     requestId: "q1",
     toolName: "AskUserQuestion",
     input: "",

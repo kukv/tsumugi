@@ -33,6 +33,7 @@ import { useApp } from "./AppProviders";
 import { showNotice } from "./notice";
 import { isModShortcut, keyLabel } from "./platform";
 import { useAgentEvents } from "./useAgentEvents";
+import { useBlockFileDrop } from "./useBlockFileDrop";
 import { WarningBanner } from "./WarningBanner";
 import { useWindowFrame } from "./windowFrame";
 
@@ -46,6 +47,7 @@ export function Shell() {
   const { api, platform } = useApp();
   const tree = useTree();
   const { fullscreen, covered } = useWindowFrame();
+  useBlockFileDrop();
   const { seen, seeTask, seeWorkspace, leaveWorkspace } = useLastSeen();
   // 通知から開く会話と確認。その確認まで送り終えるか、自分で会話を選んだら捨てる
   const [openTarget, setOpenTarget] = useState<OpenTarget | null>(null);
@@ -247,6 +249,7 @@ export function Shell() {
       <ConversationPane
         key={agent.id}
         agent={agent}
+        task={task}
         drafts={drafts}
         composerRef={composerRef}
         focusRequestId={openTarget?.agentId === agent.id ? openTarget.requestId : null}
