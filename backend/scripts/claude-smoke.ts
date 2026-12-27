@@ -14,6 +14,7 @@ import * as agent from "../src/domain/agent/agent";
 import * as branch from "../src/domain/branch/branch";
 import * as fspath from "../src/domain/fspath/fspath";
 import { reasonUnapproved } from "../src/domain/guard/guard";
+import * as model from "../src/domain/model/model";
 import * as repo from "../src/domain/repo/repo";
 import * as sandbox from "../src/domain/sandbox/sandbox";
 import * as timeline from "../src/domain/timeline/timeline";
@@ -28,7 +29,7 @@ import { cleanEnv, git, gitRepo, realTempDir, removeTemps, Session, Tee, teeSpaw
 const stepTimeout = 3 * 60_000;
 // 止めるときに claude が自分で終わるのを待つ上限。
 const stopTimeout = 5000;
-const model = "haiku";
+const choice = new model.Choice({ model: model.newID("haiku"), effort: "" });
 // ガードの拒否の文の頭(domain/guard と infra/agent/guard の reason は全部これで始まる)。
 const guardMark = "tsumugi: ";
 
@@ -187,7 +188,7 @@ async function main(): Promise<void> {
   const agentOpts = (env: string[] = [], approved = async () => true): StartOptions => ({
     cwd: fspath.newAbs(wt),
     systemPrompt: "あなたは tsumugi のスモークテスト用のエージェント。頼まれたことだけを短く行う。",
-    model,
+    choice,
     resume: agent.zeroSessionID,
     pluginDir: fspath.newAbs(pluginDir),
     env,
@@ -212,7 +213,7 @@ async function main(): Promise<void> {
   const leadOpts = (permissionMode = ""): StartOptions => ({
     cwd: fspath.newAbs(taskDir),
     systemPrompt: "あなたは tsumugi のスモークテスト用のリード。頼まれたことだけを短く行う。",
-    model,
+    choice,
     resume: agent.zeroSessionID,
     pluginDir: fspath.newAbs(pluginDir),
     env: [],
@@ -256,7 +257,7 @@ async function main(): Promise<void> {
 
   await step("2. コマンドの一覧", async (signal) => {
     const tee = new Tee();
-    const got = await new ClaudeAdapter(bin, teeSpawner(tee)).commands(agentOpts(), signal);
+    const got = await new ClaudeAdapter(bin, teeSpawner(tee)).catalog(agentOpts(), signal);
     exitCodes.push({ name: "2", code: tee.exitCode });
     if (!got.ok) return { verdict: "FAIL", note: "一覧が取れない" };
     // initialize の返事の、元の commands。descriptionEnding が説明の末尾に付いたまま残っていないかを見る
@@ -270,26 +271,29 @@ async function main(): Promise<void> {
     }
     const endings = raw.filter((c) => typeof c["descriptionEnding"] === "string" && c["descriptionEnding"] !== "");
     const rawEnds = endings.filter((c) => String(c["description"]).endsWith(String(c["descriptionEnding"])));
-    const left = got.value.filter((c) =>
+    const left = got.value.commands.filter((c) =>
       endings.some((e) => e["name"] === c.name && c.description.endsWith(String(e["descriptionEnding"]))),
     );
     console.log(
-      `    コマンド ${got.value.length} 件。descriptionEnding を持つもの ${endings.length} 件、CLI の説明がそれで終わるもの ${rawEnds.length} 件`,
+      `    コマンド ${got.value.commands.length} 件。descriptionEnding を持つもの ${endings.length} 件、CLI の説明がそれで終わるもの ${rawEnds.length} 件`,
     );
-    if (got.value.length === 0 || left.length > 0) {
+    if (got.value.commands.length === 0 || left.length > 0) {
       return {
         verdict: "FAIL",
-        note: `${got.value.length} 件。説明の末尾に descriptionEnding が残ったもの ${left.length} 件`,
+        note: `${got.value.commands.length} 件。説明の末尾に descriptionEnding が残ったもの ${left.length} 件`,
       };
     }
     // descriptionEnding を持つコマンドが無ければ、落とせるかは確かめられない
     if (endings.length === 0) {
       return {
         verdict: "INCONCLUSIVE",
-        note: `${got.value.length} 件。descriptionEnding を持つコマンドが無く、落とすかは確かめられない`,
+        note: `${got.value.commands.length} 件。descriptionEnding を持つコマンドが無く、落とすかは確かめられない`,
       };
     }
-    return { verdict: "PASS", note: `${got.value.length} 件。説明の末尾に descriptionEnding が残ったもの 0 件` };
+    return {
+      verdict: "PASS",
+      note: `${got.value.commands.length} 件。説明の末尾に descriptionEnding が残ったもの 0 件`,
+    };
   });
 
   await step("3. エージェント: worktree の外への Write をガードが拒否する", (signal) =>

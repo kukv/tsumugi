@@ -148,9 +148,9 @@ describe("TestSpec", () => {
     ]) {
       expect(got.systemPrompt).toContain(want);
     }
-    // resume と model は Manager が入れる
+    // resume は Manager が入れる。モデルとエフォートはタスクの選択
     expect(got.resume.isZero()).toBe(true);
-    expect(got.model).toBe("");
+    expect(got.choice).toEqual(tk.choice);
     // ws の道具の許可はアダプターが足すので、ここでは空
     expect(got.permissionMode).toBe("");
     expect(got.allowedTools).toEqual([]);

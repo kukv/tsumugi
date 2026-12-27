@@ -6,15 +6,17 @@ import type * as agent from "../../../domain/agent/agent";
 import type * as command from "../../../domain/command/command";
 import { NotFoundError } from "../../../domain/errors";
 import type { Maybe } from "../../../domain/maybe";
+import type * as model from "../../../domain/model/model";
 import type * as sandbox from "../../../domain/sandbox/sandbox";
 import type * as task from "../../../domain/task/task";
 import type * as timeline from "../../../domain/timeline/timeline";
 import type * as usage from "../../../domain/usage/usage";
-import type { Adapter as SessionAdapter, Process as SessionProcess, StartOptions } from "../cli";
+import type { Adapter as SessionAdapter, Catalog, Process as SessionProcess, StartOptions } from "../cli";
 import type {
   AgentStore as SessionAgentStore,
   CommandStore as SessionCommandStore,
   ContextStore as SessionContextStore,
+  ModelStore as SessionModelStore,
   Outbox as SessionOutbox,
   TimelineRepository,
 } from "../repository";
@@ -130,8 +132,8 @@ export class Adapter implements SessionAdapter {
     return p;
   }
 
-  // commands は使わない(Manager は呼ばない)。取れなかったことにする。
-  async commands(): Promise<Maybe<command.Command[]>> {
+  // catalog は使わない(Manager は呼ばない)。取れなかったことにする。
+  async catalog(): Promise<Maybe<Catalog>> {
     return { ok: false };
   }
 
@@ -203,6 +205,10 @@ export class Process implements SessionProcess {
   private commandsSent = false;
   private readonly commandList = Promise.withResolvers<Maybe<command.Command[]>>();
 
+  private readonly modelList = Promise.withResolvers<Maybe<model.Model[]>>();
+  private readonly choiceList: model.Choice[] = [];
+  private choiceErr: unknown;
+
   private sendErr: unknown;
   private sendOK = 0; // sendErr があるとき、まだ通す回数
   private readonly sentTexts: string[] = [];
@@ -249,6 +255,31 @@ export class Process implements SessionProcess {
     return this.commandList.promise;
   }
 
+  models(): Promise<Maybe<model.Model[]>> {
+    return this.modelList.promise;
+  }
+
+  // emitModels はモデルの一覧を流す。
+  emitModels(models: model.Model[]): void {
+    this.modelList.resolve({ ok: true, value: models });
+  }
+
+  // failApplyChoice は以後の applyChoice が、何も受け取らずに err を投げるようにする。
+  failApplyChoice(err: unknown): void {
+    this.choiceErr = err;
+  }
+
+  async applyChoice(choice: model.Choice): Promise<void> {
+    if (this.choiceErr !== undefined) throw this.choiceErr;
+    this.choiceList.push(choice);
+    this.watch.notify();
+  }
+
+  // choices は applyChoice が受け取った値を順に返す。
+  choices(): model.Choice[] {
+    return [...this.choiceList];
+  }
+
   // emit は記録を 1 件流す。閉じたあとは捨てる。
   emit(ev: timeline.Event): void {
     if (this.closed) return;
@@ -268,6 +299,7 @@ export class Process implements SessionProcess {
     if (this.closed) return;
     this.closed = true;
     this.commandList.resolve({ ok: false });
+    this.modelList.resolve({ ok: false });
     this.wake?.();
   }
 
@@ -631,6 +663,26 @@ export class CommandStore implements SessionCommandStore {
   // saved は最後に saveLast された一覧を返す。failLast の影響は受けない。
   saved(): command.Command[] {
     return [...this.savedList];
+  }
+}
+
+// ModelStore は session の ModelStore のインメモリ実装。
+export class ModelStore implements SessionModelStore {
+  private readonly watch: Watch;
+  private list: model.Model[];
+
+  constructor(watch: Watch, ...list: model.Model[]) {
+    this.watch = watch;
+    this.list = list;
+  }
+
+  async last(): Promise<model.Model[]> {
+    return [...this.list];
+  }
+
+  async saveLast(models: readonly model.Model[]): Promise<void> {
+    this.list = [...models];
+    this.watch.notify();
   }
 }
 

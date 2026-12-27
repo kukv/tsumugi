@@ -1,5 +1,6 @@
 import {
   type CanUseTool,
+  type EffortLevel,
   type Options,
   type PermissionResult,
   type Query,
@@ -13,13 +14,15 @@ import {
 import { PassThrough, type Readable } from "node:stream";
 import type { Process } from "../../../app/session/cli";
 import type * as command from "../../../domain/command/command";
+import { ConflictError } from "../../../domain/errors";
 import type { Maybe } from "../../../domain/maybe";
+import * as model from "../../../domain/model/model";
 import type * as sandbox from "../../../domain/sandbox/sandbox";
 import { trimSpace } from "../../../domain/strings";
 import * as timeline from "../../../domain/timeline/timeline";
 import type * as usage from "../../../domain/usage/usage";
 import { message } from "../../proc/proc";
-import { commandsOf, contextOf, eventsOf, permissionExpired, permissionRequest, planOf } from "./protocol";
+import { commandsOf, contextOf, eventsOf, modelsOf, permissionExpired, permissionRequest, planOf } from "./protocol";
 import type { FlagSandbox } from "./sandbox";
 
 // 使用率の問い合わせに CLI が答えるのを待つ上限の既定。答えなければ取れなかったことにする
@@ -165,6 +168,7 @@ export class ClaudeProcess implements Process {
   readonly #pending = new Map<string, (r: PermissionResult | null) => void>();
   readonly #query: Query;
   readonly #commands: Promise<Maybe<command.Command[]>>;
+  readonly #models: Promise<Maybe<model.Model[]>>;
   readonly #exited: Promise<void>;
   #markExited: () => void = () => {};
   #hasExited = false;
@@ -196,6 +200,10 @@ export class ClaudeProcess implements Process {
       (cmds): Maybe<command.Command[]> => ({ ok: true, value: commandsOf(cmds) }),
       (): Maybe<command.Command[]> => ({ ok: false }),
     );
+    this.#models = this.#query.supportedModels().then(
+      (models): Maybe<model.Model[]> => ({ ok: true, value: modelsOf(models) }),
+      (): Maybe<model.Model[]> => ({ ok: false }),
+    );
     void this.#pump();
   }
 
@@ -205,6 +213,10 @@ export class ClaudeProcess implements Process {
 
   commands(): Promise<Maybe<command.Command[]>> {
     return this.#commands;
+  }
+
+  models(): Promise<Maybe<model.Model[]>> {
+    return this.#models;
   }
 
   // planUsage は SDK の試験的な API で問い合わせる。形が変わりうる(名前が変わる・消える)ので、投げたときも ok を false にして返す。
@@ -240,16 +252,37 @@ export class ClaudeProcess implements Process {
   async applySandbox(scope: sandbox.Scope): Promise<void> {
     const build = this.#sandboxSettings;
     if (build === undefined) return;
+    await this.#applySettings({ sandbox: build(scope) }, "サンドボックスの範囲");
+  }
+
+  // applyChoice は選んだモデルとエフォートを flag の設定として送る。既定のものは送らない
+  // (null で消すと、利用者の普段の設定ではなく Claude Code の初期値になる)。
+  // 断られた理由は利用者が選び直す手がかりなので、internal に隠れないよう ConflictError に包む。
+  async applyChoice(choice: model.Choice): Promise<void> {
+    try {
+      await this.#applySettings(
+        {
+          ...(choice.model.isZero() ? {} : { model: choice.model.toString() }),
+          ...(model.isEffortDefault(choice.effort) ? {} : { effortLevel: choice.effort as EffortLevel }),
+        },
+        "モデルとエフォート",
+      );
+    } catch (cause) {
+      throw new ConflictError(`モデルを切り替えられません: ${message(cause)}`, { cause });
+    }
+  }
+
+  // applySettings は flag の設定を送り、claude が受け付けたと答えるまで、上限の時間だけ待つ。
+  async #applySettings(settings: Parameters<Query["applyFlagSettings"]>[0], what: string): Promise<void> {
     if (this.#input.closed) throw new Error("claude に送れません: プロセスは終わっています");
     const ms = this.#applyTimeoutMs;
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       await Promise.race([
-        this.#query.applyFlagSettings({ sandbox: build(scope) }),
+        this.#query.applyFlagSettings(settings),
         new Promise<never>((_, reject) => {
           timer = setTimeout(
-            () =>
-              reject(new Error(`claude がサンドボックスの範囲を受け付けません: ${ms} ミリ秒のうちに答えがありません`)),
+            () => reject(new Error(`claude が${what}を受け付けません: ${ms} ミリ秒のうちに答えがありません`)),
             ms,
           );
         }),

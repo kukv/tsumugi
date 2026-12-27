@@ -45,7 +45,7 @@ export async function spec(t: task.Task, a: agent.Agent, d: SpecDeps, signal?: A
     return {
       cwd: t.dir,
       systemPrompt: leadPrompt(t) + tail,
-      model: "",
+      choice: t.choice,
       resume: agent.zeroSessionID,
       pluginDir: d.pluginDir,
       env: [],
@@ -60,7 +60,7 @@ export async function spec(t: task.Task, a: agent.Agent, d: SpecDeps, signal?: A
   return {
     cwd: a.worktree,
     systemPrompt: rolePrompt(t, a, w.specReview) + tail,
-    model: "",
+    choice: t.choice,
     resume: agent.zeroSessionID,
     pluginDir: d.pluginDir,
     env: [],

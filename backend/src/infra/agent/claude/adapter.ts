@@ -3,8 +3,7 @@ import type { Options } from "@anthropic-ai/claude-agent-sdk";
 import { realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
-import type { Adapter, Process, StartOptions } from "../../../app/session/cli";
-import type * as command from "../../../domain/command/command";
+import type { Adapter, Catalog, Process, StartOptions } from "../../../app/session/cli";
 import { ConflictError } from "../../../domain/errors";
 import type { Maybe } from "../../../domain/maybe";
 import { equalFold } from "../../../domain/strings";
@@ -101,11 +100,11 @@ export class ClaudeAdapter implements Adapter {
     );
   }
 
-  // commands は claude を一覧を取るためだけに起動し、initialize の返事のコマンドの一覧を返して止める。
+  // catalog は claude を一覧を取るためだけに起動し、initialize の返事のコマンドとモデルの一覧を返して止める。
   // モデルは呼ばない。返事の前に終わったか、待つ上限を過ぎたら ok が false。呼び出し元の取り消しは signal.reason で投げる。
-  async commands(opts: StartOptions, signal?: AbortSignal): Promise<Maybe<command.Command[]>> {
+  async catalog(opts: StartOptions, signal?: AbortSignal): Promise<Maybe<Catalog>> {
     if (signal?.aborted) throw signal.reason;
-    return this.#probe(opts, undefined, async (p) => {
+    return this.#probe(opts, undefined, async (p): Promise<Maybe<Catalog>> => {
       const deadline = withTimeout(signal, probeTimeout);
       const got = await untilAborted(p.commands(), deadline);
       if (signal?.aborted) throw signal.reason;
@@ -114,8 +113,11 @@ export class ClaudeAdapter implements Adapter {
           ? "claude からコマンドの一覧が届きません"
           : "claude がコマンドの一覧を返さずに終わりました";
         console.warn("使えるコマンドの一覧を取れませんでした", { err: why });
+        return { ok: false };
       }
-      return got;
+      // どちらも同じ initialize の返事から取るので、ここではもう届いている
+      const models = await p.models();
+      return { ok: true, value: { commands: got.value, models: models.ok ? models.value : [] } };
     });
   }
 

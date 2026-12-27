@@ -2,6 +2,7 @@ import type { CanUseTool } from "@anthropic-ai/claude-agent-sdk";
 import { describe, expect, test } from "bun:test";
 import type { StartOptions } from "../../../app/session/cli";
 import * as agent from "../../../domain/agent/agent";
+import * as model from "../../../domain/model/model";
 import { toLower } from "../../../domain/strings";
 import * as fspathtest from "../../../fspathtest/fspathtest";
 import { type SdkParts, sdkOptions } from "./options";
@@ -11,7 +12,7 @@ function opts(): StartOptions {
   return {
     cwd: fspathtest.abs("/work/task/repo"),
     systemPrompt: "あなたはエージェント",
-    model: "",
+    choice: model.defaultChoice,
     resume: agent.zeroSessionID,
     pluginDir: fspathtest.abs("/app/claude-plugin"),
     env: [],
@@ -49,7 +50,15 @@ describe("TestArgsAgent", () => {
     expect(got.canUseTool).toBe(canUseTool);
     expect(got.pathToClaudeCodeExecutable).toBe("/bin/claude");
     // 許可モードは渡さない。settingSources も省き、claude -p と同じく全部の設定を読ませる
-    for (const key of ["permissionMode", "resume", "model", "allowedTools", "disallowedTools", "settingSources"]) {
+    for (const key of [
+      "permissionMode",
+      "resume",
+      "model",
+      "effort",
+      "allowedTools",
+      "disallowedTools",
+      "settingSources",
+    ]) {
       expect(Object.hasOwn(got, key)).toBe(false);
     }
   });
@@ -57,9 +66,17 @@ describe("TestArgsAgent", () => {
 
 describe("TestArgsResumeAndModel", () => {
   test("ArgsResumeAndModel", () => {
-    const got = sdkOptions({ ...opts(), resume: agent.newSessionID("sess-1"), model: "haiku" }, parts());
+    const got = sdkOptions(
+      {
+        ...opts(),
+        resume: agent.newSessionID("sess-1"),
+        choice: new model.Choice({ model: model.newID("haiku"), effort: "high" }),
+      },
+      parts(),
+    );
     expect(got.resume).toBe("sess-1");
     expect(got.model).toBe("haiku");
+    expect(got.effort).toBe("high");
   });
 });
 
@@ -69,7 +86,7 @@ describe("TestArgsWithRestrictions", () => {
       {
         ...opts(),
         resume: agent.newSessionID("sess-1"),
-        model: "haiku",
+        choice: new model.Choice({ model: model.newID("haiku"), effort: "high" }),
         permissionMode: "default",
         allowedTools: ["mcp__tsumugi__*", "Bash(git status*)"],
         disallowedTools: ["Edit", "Write"],
@@ -81,6 +98,7 @@ describe("TestArgsWithRestrictions", () => {
     expect(got.disallowedTools).toEqual(["Edit", "Write"]);
     expect(got.resume).toBe("sess-1");
     expect(got.model).toBe("haiku");
+    expect(got.effort).toBe("high");
   });
 });
 

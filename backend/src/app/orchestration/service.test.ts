@@ -3,6 +3,7 @@ import * as agent from "../../domain/agent/agent";
 import * as branch from "../../domain/branch/branch";
 import { ConflictError, NotFoundError, ValidationError } from "../../domain/errors";
 import * as fspath from "../../domain/fspath/fspath";
+import * as model from "../../domain/model/model";
 import * as fspathtest from "../../fspathtest/fspathtest";
 import { Recorder } from "../apptest/recorder";
 import { isQueued } from "../session/errors";
@@ -551,11 +552,12 @@ describe("wsTools から Manager へ", () => {
       outbox: box,
       publisher: new Recorder(),
       commands: new sessiontest.CommandStore(watch),
+      models: new sessiontest.ModelStore(watch),
       contexts: new sessiontest.ContextStore(),
       spec: async (_t, a) => ({
         cwd: a.worktree,
         systemPrompt: "role",
-        model: "",
+        choice: model.defaultChoice,
         resume: agent.zeroSessionID,
         pluginDir: fspath.zeroAbs,
         env: [],
@@ -570,7 +572,7 @@ describe("wsTools から Manager へ", () => {
       probe: {
         cwd: fspath.zeroAbs,
         systemPrompt: "",
-        model: "",
+        choice: model.defaultChoice,
         resume: agent.zeroSessionID,
         pluginDir: fspath.zeroAbs,
         env: [],

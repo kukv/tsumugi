@@ -4,6 +4,7 @@ import * as agent from "../../domain/agent/agent";
 import * as command from "../../domain/command/command";
 import { ConflictError, NotFoundError } from "../../domain/errors";
 import type { Maybe } from "../../domain/maybe";
+import * as model from "../../domain/model/model";
 import { compare } from "../../domain/strings";
 import type * as task from "../../domain/task/task";
 import * as timeline from "../../domain/timeline/timeline";
@@ -14,7 +15,7 @@ import { Serial } from "../internal/serial";
 import type { Adapter, Process, StartOptions } from "./cli";
 import { QueuedError } from "./errors";
 import * as recover from "./recover";
-import type { AgentStore, CommandStore, ContextStore, Outbox, TimelineRepository } from "./repository";
+import type { AgentStore, CommandStore, ContextStore, ModelStore, Outbox, TimelineRepository } from "./repository";
 
 // stopTimeoutMs はプロセスを止めるときに、自分から終わるのを待つ上限。過ぎたら kill する。
 const stopTimeoutMs = 5000;
@@ -36,6 +37,7 @@ export type Deps = {
   readonly outbox: Outbox;
   readonly publisher: Publisher;
   readonly commands: CommandStore;
+  readonly models: ModelStore;
   readonly contexts: ContextStore;
   readonly spec: SpecFunc;
   readonly now: () => Date;
@@ -73,6 +75,7 @@ export class Entry {
   commands: readonly command.Command[] = []; // 自分のプロセスが最後に知らせたコマンドの一覧。止めたあとも持ち続ける
   context: Maybe<usage.Context> = { ok: false }; // 最後に取れたコンテキストの使用率。止めたあとも持ち続ける(保存もする)
 
+  choice: model.Choice = model.defaultChoice; // proc に効かせたモデルとエフォート。op を持って読み書きする
   started = false; // proc がセッションを始めたか(session が届いたか)
   unread: timeline.Event[] = []; // セッションが始まる前に proc に送ったメッセージ。始まれば空にする
   lost = false; // 再開するセッションの記録が消えていた。unread を新しいセッションに送り直すまで true
@@ -242,6 +245,7 @@ export class Manager {
     a: agent.Agent,
     signal?: AbortSignal,
   ): Promise<Process> {
+    await this.switchChoice(e, t.choice);
     const running = await e.mu.run(async () => {
       if (e.proc !== undefined) return e.proc;
       // stopAll のあとは起動しない。道具はアプリの中で動くので、ここで断る(stop のうしろに積まれた send も、道具の deliver も)
@@ -268,6 +272,7 @@ export class Manager {
       const done = Promise.withResolvers<void>();
       e.proc = p;
       e.done = done.promise;
+      e.choice = t.choice;
       e.started = false;
       e.unread = [];
       // エージェントは呼び出しより長く動くので、呼び出しの signal を引き継がない
@@ -277,8 +282,42 @@ export class Manager {
       void this.watchCommands(id, e, p).catch((err: unknown) =>
         console.error("コマンドの一覧を保存できません", { agent: id.toString(), err: errorText(err) }),
       );
+      void this.watchModels(p).catch((err: unknown) =>
+        console.error("モデルの一覧を保存できません", { agent: id.toString(), err: errorText(err) }),
+      );
       return p;
     });
+  }
+
+  // switchChoice は手の空いているプロセスに、タスクで選んだモデルとエフォートを効かせる。op を持って呼ぶ。
+  // 返事の途中(作業中と返事待ち)では変えず、手が空いてから渡すメッセージで効かせる。
+  // 既定に戻すときは、動いているプロセスに戻す手段が無いので止める(呼び出し元が、続きから起動し直す)。
+  private async switchChoice(e: Entry, want: model.Choice): Promise<void> {
+    const p = await e.mu.run(async () => (agent.isIdle(e.status) ? e.proc : undefined));
+    if (p === undefined || e.choice.equals(want)) return;
+    if (e.choice.resets(want)) {
+      await e.stop();
+      return;
+    }
+    await p.applyChoice(want);
+    e.choice = want;
+  }
+
+  // watchModels はプロセスが知らせるモデルの一覧を、最後の一覧として保存する。取れないままプロセスが終わったら何もしない。
+  private async watchModels(p: Process): Promise<void> {
+    const got = await p.models();
+    if (got.ok) await this.deps.models.saveLast(got.value);
+  }
+
+  // models は画面で選ぶモデルの一覧(先頭は既定)を返す。最後の一覧を読めないときはログに残し、既定だけを返す。
+  async models(signal?: AbortSignal): Promise<readonly model.Model[]> {
+    let last: readonly model.Model[] = [];
+    try {
+      last = await this.deps.models.last(signal);
+    } catch (err) {
+      console.warn("最後のモデルの一覧を読めません", { err: errorText(err) });
+    }
+    return model.options(last);
   }
 
   // watchCommands はプロセスが知らせるコマンドの一覧を受け取り、手元に持って最後の一覧として保存する。

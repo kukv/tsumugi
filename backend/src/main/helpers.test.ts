@@ -17,6 +17,7 @@ import * as workspacetest from "../app/workspace/workspacetest/fake";
 import * as agent from "../domain/agent/agent";
 import * as branch from "../domain/branch/branch";
 import * as fspath from "../domain/fspath/fspath";
+import * as model from "../domain/model/model";
 import * as outcome from "../domain/outcome/outcome";
 import * as repo from "../domain/repo/repo";
 import * as settings from "../domain/settings/settings";
@@ -95,6 +96,7 @@ export function newEnv(
   tasks.items = [...ts];
   const cli = new sessiontest.Adapter(watch);
   const tl = new sessiontest.Timeline(watch);
+  const models = new sessiontest.ModelStore(watch);
   const sessions = new Manager({
     cli,
     agents: tasks,
@@ -102,11 +104,12 @@ export function newEnv(
     outbox: new sessiontest.Outbox(watch),
     publisher: new Recorder(),
     commands: new sessiontest.CommandStore(watch),
+    models,
     contexts: new sessiontest.ContextStore(),
     spec: async (_t, a) => ({
       cwd: a.worktree,
       systemPrompt: "",
-      model: "",
+      choice: model.defaultChoice,
       resume: agent.zeroSessionID,
       pluginDir: fspath.zeroAbs,
       env: [],
@@ -121,7 +124,7 @@ export function newEnv(
     probe: {
       cwd: fspath.zeroAbs,
       systemPrompt: "",
-      model: "",
+      choice: model.defaultChoice,
       resume: agent.zeroSessionID,
       pluginDir: fspath.zeroAbs,
       env: [],
@@ -145,6 +148,7 @@ export function newEnv(
     timeline: tl,
     outbox: new tasktest.Outbox(),
     contexts: new tasktest.Contexts(),
+    models,
     repos: new tasktest.Repos(),
     publisher: new Recorder(),
     newTaskID: task.newID,

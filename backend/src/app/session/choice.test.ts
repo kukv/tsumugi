@@ -1,0 +1,88 @@
+import { describe, expect, test } from "bun:test";
+import * as agent from "../../domain/agent/agent";
+import * as model from "../../domain/model/model";
+import * as timeline from "../../domain/timeline/timeline";
+import { type Env, events, newEnv, send, turnEnd, waitFor, waitStatus } from "./helpers.test";
+
+const choice = (id: string, effort: model.Effort) => new model.Choice({ model: model.parseID(id), effort });
+
+async function choose(e: Env, c: model.Choice): Promise<void> {
+  const t = await e.store.findByAgent(e.id);
+  await e.store.update(t.id, (cur) => cur.choose(c));
+}
+
+// 1 ターンを終えて、手の空いたエージェントにする。
+async function idleEnv(c: model.Choice = model.defaultChoice): Promise<Env> {
+  const e = newEnv("s1");
+  await choose(e, c);
+  await send(e, "1 通目");
+  e.cli.last().emit(turnEnd());
+  await waitStatus(e, agent.statusIdle);
+  return e;
+}
+
+describe("モデルとエフォートの切り替え", () => {
+  test("起動のときの指定に、タスクで選んだものが入る", async () => {
+    const e = await idleEnv(choice("opus", "high"));
+    expect(e.cli.starts()[0]?.choice).toEqual(choice("opus", "high"));
+    await send(e, "2 通目");
+    expect(e.cli.last().choices()).toEqual([]);
+  });
+
+  test("手が空いていれば、次に渡す文の前に 1 回だけ切り替える", async () => {
+    const e = await idleEnv();
+    await choose(e, choice("opus", "high"));
+    await send(e, "2 通目");
+    await send(e, "3 通目");
+    expect(e.cli.last().choices()).toEqual([choice("opus", "high")]);
+    expect(e.cli.last().sent()).toEqual(["1 通目", "2 通目", "3 通目"]);
+    expect(e.cli.starts().length).toBe(1);
+  });
+
+  test("作業中は変えず、手が空いてから渡す文で切り替える", async () => {
+    const e = await idleEnv();
+    await send(e, "2 通目");
+    await choose(e, choice("opus", ""));
+    await send(e, "作業中の文");
+    expect(e.cli.last().choices()).toEqual([]);
+    e.cli.last().emit(turnEnd());
+    await waitStatus(e, agent.statusIdle);
+    await send(e, "3 通目");
+    expect(e.cli.last().choices()).toEqual([choice("opus", "")]);
+  });
+
+  test("既定に戻すと、止めて同じセッションを起動し直し、文を届ける", async () => {
+    const e = await idleEnv(choice("opus", "high"));
+    const first = e.cli.last();
+    await choose(e, choice("opus", ""));
+    await send(e, "2 通目");
+    expect(first.stops()).toBe(1);
+    expect(first.sent()).toEqual(["1 通目"]);
+    const [, second] = e.cli.starts();
+    expect(second?.choice).toEqual(choice("opus", ""));
+    expect(second?.resume.toString()).toBe("s1");
+    expect(e.cli.last().sent()).toEqual(["2 通目"]);
+  });
+
+  test("断られたら、送らず記録もしない。直せば届く", async () => {
+    const e = await idleEnv();
+    const boom = new Error("使えないモデルです");
+    e.cli.last().failApplyChoice(boom);
+    await choose(e, choice("old", ""));
+    await expect(send(e, "2 通目")).rejects.toBe(boom);
+    expect(e.cli.last().sent()).toEqual(["1 通目"]);
+    expect((await events(e)).filter((ev) => timeline.isMessage(ev.kind)).length).toBe(1);
+    await choose(e, model.defaultChoice);
+    await send(e, "2 通目");
+    expect(e.cli.last().sent()).toEqual(["1 通目", "2 通目"]);
+  });
+});
+
+test("プロセスが知らせた一覧を保存し、既定を先頭に置いて返す", async () => {
+  const e = newEnv("s1");
+  await send(e, "hello");
+  const opus = new model.Model({ id: model.newID("opus"), name: "Opus", efforts: ["high"] });
+  e.cli.last().emitModels([opus]);
+  await waitFor(e, "models saved", async () => (await e.mods.last()).length === 1);
+  expect((await e.m.models()).map((m) => m.name)).toEqual(["既定", "Opus"]);
+});

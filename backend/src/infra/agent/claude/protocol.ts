@@ -2,6 +2,7 @@
 // 行の読み書きと initialize は SDK がするので、ここは SDK が読んだ object から記録を作る純粋な関数だけを置く。
 // SDK の型は信じきらず、項目ごとに型を確かめて読む。型が違う・無い項目は読み飛ばし、投げない。
 import type {
+  ModelInfo,
   SDKControlGetContextUsageResponse,
   SDKControlGetUsageResponse,
   SDKMessage,
@@ -9,6 +10,7 @@ import type {
 } from "@anthropic-ai/claude-agent-sdk";
 import * as command from "../../../domain/command/command";
 import type { Maybe } from "../../../domain/maybe";
+import * as model from "../../../domain/model/model";
 import * as timeline from "../../../domain/timeline/timeline";
 import * as usage from "../../../domain/usage/usage";
 
@@ -171,6 +173,31 @@ export function commandsOf(cmds: readonly SlashCommand[]): command.Command[] {
     const ending = str(o["descriptionEnding"]);
     if (ending !== "" && description.endsWith(ending)) description = description.slice(0, -ending.length);
     out.push(new command.Command({ name, description, argumentHint: str(o["argumentHint"]) }));
+  }
+  return out;
+}
+
+// modelsOf は SDK が知らせるモデルの一覧を読む。名前が使えない形の項目と、知らないエフォートの段階は捨てる。
+// 表示名が無ければ、渡す名前を表示に使う。
+export function modelsOf(models: readonly ModelInfo[]): model.Model[] {
+  const out: model.Model[] = [];
+  for (const m of arr(models)) {
+    const o = asObject(m);
+    if (o === undefined) continue;
+    let id: model.ID;
+    try {
+      id = model.newID(str(o["value"]));
+    } catch {
+      continue;
+    }
+    const levels = o["supportsEffort"] === true ? arr(o["supportedEffortLevels"]) : [];
+    out.push(
+      new model.Model({
+        id,
+        name: str(o["displayName"]) || id.toString(),
+        efforts: model.efforts.filter((e) => levels.includes(e)),
+      }),
+    );
   }
   return out;
 }

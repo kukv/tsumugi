@@ -10,7 +10,9 @@ import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { Process, StartOptions } from "../../../app/session/cli";
 import * as command from "../../../domain/command/command";
+import { ConflictError } from "../../../domain/errors";
 import * as fspath from "../../../domain/fspath/fspath";
+import * as model from "../../../domain/model/model";
 import type * as sandbox from "../../../domain/sandbox/sandbox";
 import { toLower } from "../../../domain/strings";
 import * as timeline from "../../../domain/timeline/timeline";
@@ -866,3 +868,30 @@ describe("TestApplySandbox", () => {
     await expect(p.applySandbox(sb(tempDir()))).rejects.toThrow("使えません");
   });
 });
+
+describe("applyChoice", () => {
+  const start = async (controls: FakeOptions["controls"] = {}) => {
+    const { p, f } = await startFake({ controls });
+    return { p, fp: await started(f) };
+  };
+
+  test("選んだものだけを flag の設定として送る", async () => {
+    const { p, fp } = await start();
+    await p.applyChoice(new model.Choice({ model: model.newID("opus"), effort: "" }));
+    const req = await fp.waitLine((l) => l["type"] === "control_request" && subtypeOf(l) === "apply_flag_settings");
+    expect((req["request"] as { settings: unknown }).settings).toEqual({ model: "opus" });
+  });
+
+  test("断られたら、理由を残した ConflictError を投げる", async () => {
+    const { p } = await start({ apply_flag_settings: { error: "使えないモデルです" } });
+    const err = await p
+      .applyChoice(new model.Choice({ model: model.newID("opus"), effort: "max" }))
+      .catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ConflictError);
+    expect((err as Error).message).toBe("いまの状態ではできません: モデルを切り替えられません: 使えないモデルです");
+  });
+});
+
+function subtypeOf(l: Record<string, unknown>): unknown {
+  return (l["request"] as { subtype?: unknown })["subtype"];
+}
