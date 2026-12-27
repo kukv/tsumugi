@@ -7,7 +7,7 @@ import { renderWithApi } from "../../testing/render";
 import { sampleLead, sampleTask, sampleTeamAgent, sampleTeamTask, sampleTree } from "../../testing/samples";
 import { Sidebar } from "./Sidebar";
 
-function renderSidebar(props: Partial<React.ComponentProps<typeof Sidebar>> = {}, api?: Api) {
+function renderSidebar(props: Partial<React.ComponentProps<typeof Sidebar>> = {}, api?: Api, version?: string) {
   const handlers = {
     onSelect: vi.fn(),
     onSettings: vi.fn(),
@@ -27,7 +27,7 @@ function renderSidebar(props: Partial<React.ComponentProps<typeof Sidebar>> = {}
       {...handlers}
       {...props}
     />,
-    { api },
+    { api, version },
   );
   return handlers;
 }
@@ -175,4 +175,9 @@ test("アーカイブ済みのタスクは件数だけ出してたたみ、開�
 test("アーカイブ済みのタスクが無ければ、その段を出さない", () => {
   renderSidebar();
   expect(screen.queryByRole("button", { name: /アーカイブ済み/ })).toBeNull();
+});
+
+test("設定の隣に、アプリの版を出す", () => {
+  renderSidebar({}, undefined, "v2026.12.27.002");
+  expect(screen.getByText("v2026.12.27.002")).toBeTruthy();
 });

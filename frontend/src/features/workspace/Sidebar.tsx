@@ -1,6 +1,7 @@
 import { ArchiveRestore, Ellipsis, Settings, Trash2 } from "lucide-react";
 import type { ReactNode } from "react";
 import type { AgentView, TaskView, WorkspaceView } from "../../api/client";
+import { useApp } from "../../app/AppProviders";
 import { cx } from "../../ui/cx";
 import { Disclosure } from "../../ui/Disclosure";
 import { drag } from "../../ui/drag";
@@ -32,9 +33,10 @@ type Props = {
 
 const focusRing = "outline-none focus-visible:ring-2 focus-visible:ring-accent-ink focus-visible:ring-inset";
 
-// 左のサイドバー(幅 260px)。上から、上端の段(ボタンは Shell が重ねる)、ワークスペース名、タスクの一覧、アーカイブ済み、プランの使用率、設定。
+// 左のサイドバー(幅 260px)。上から、上端の段(ボタンは Shell が重ねる)、ワークスペース名、タスクの一覧、アーカイブ済み、プランの使用率、設定と版。
 // 窓の地に直接置き、ツリーは受け取るだけで、取得は Shell が行う(プランの使用率は PlanUsage が自分で読む)
 export function Sidebar({ workspace, ready, switcher, onSettings, onRestore, ...rest }: Props) {
+  const { version } = useApp();
   return (
     <nav aria-label="ワークスペースとタスク" className="flex w-[260px] shrink-0 flex-col">
       <div aria-hidden="true" className="h-[52px] shrink-0" style={drag} />
@@ -55,7 +57,7 @@ export function Sidebar({ workspace, ready, switcher, onSettings, onRestore, ...
         />
       )}
       <PlanUsage />
-      <div className="p-2">
+      <div className="flex items-center gap-2 p-2">
         <button
           type="button"
           onClick={(e) => {
@@ -64,13 +66,14 @@ export function Sidebar({ workspace, ready, switcher, onSettings, onRestore, ...
             onSettings();
           }}
           className={cx(
-            "flex h-8 w-full items-center gap-2 rounded-control px-2 text-left text-ink-sub hover:bg-hover hover:text-ink",
+            "flex h-8 min-w-0 flex-1 items-center gap-2 rounded-control px-2 text-left text-ink-sub hover:bg-hover hover:text-ink",
             focusRing,
           )}
         >
           <Settings aria-hidden="true" className="size-4" strokeWidth={1.8} />
           設定
         </button>
+        <span className="shrink-0 pr-2 text-2xs text-ink-sub">{version}</span>
       </div>
     </nav>
   );
