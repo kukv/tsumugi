@@ -34,6 +34,8 @@ export type StartOptions = {
   readonly model: string;
   // isZero なら付けない。
   readonly resume: agent.SessionID;
+  // 再開するとき、この ID の記録までを覚えた状態で始める(時系列の messageID)。空なら最後まで。resume が無ければ使わない。
+  readonly resumeAt: string;
   // スキルだけを入れたプラグインのディレクトリ。
   readonly pluginDir: fspath.Abs;
   // "K=V"。このプロセスの環境変数に足す分。
@@ -79,7 +81,8 @@ export interface Process {
   // applySandbox は動いているプロセスのサンドボックスの範囲を scope に替える。次の Bash から効く。
   // サンドボックスを掛けずに起動したプロセスでは何もしない。届かないか、上限の時間のうちに答えが無ければ投げる。
   applySandbox(scope: sandbox.Scope): Promise<void>;
-  sendUser(text: string): Promise<void>;
+  // messageID は発言に付ける ID(UUID)。空なら付けない。claude は同じ ID の発言を読み飛ばすことがあるので、送り直すときは付けない。
+  sendUser(text: string, messageID: string): Promise<void>;
   interrupt(): Promise<void>;
   respondPermission(requestID: string, allow: boolean, input: unknown, denyMessage: string): Promise<void>;
   // stop は中断 → stdin を閉じる → timeoutMs 後に子孫ごと止める、の順で止め、終わるまで待つ。

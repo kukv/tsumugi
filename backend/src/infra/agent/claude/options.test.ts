@@ -13,6 +13,7 @@ function opts(): StartOptions {
     systemPrompt: "あなたはエージェント",
     model: "",
     resume: agent.zeroSessionID,
+    resumeAt: "",
     pluginDir: fspathtest.abs("/app/claude-plugin"),
     env: [],
     permissionMode: "",
@@ -60,6 +61,25 @@ describe("TestArgsResumeAndModel", () => {
     const got = sdkOptions({ ...opts(), resume: agent.newSessionID("sess-1"), model: "haiku" }, parts());
     expect(got.resume).toBe("sess-1");
     expect(got.model).toBe("haiku");
+  });
+});
+
+// 途中からの再開。セッションを分けると残した戻り先が使えなくなり、resumeDropsTurn は作業中に送った発言で断られるので、どちらも渡さない。
+describe("TestArgsResumeAt", () => {
+  test("戻り先を渡す", () => {
+    const got = sdkOptions({ ...opts(), resume: agent.newSessionID("sess-1"), resumeAt: "a1" }, parts());
+    expect(got.resume).toBe("sess-1");
+    expect(got.resumeSessionAt).toBe("a1");
+    expect(Object.hasOwn(got, "forkSession")).toBe(false);
+    expect(Object.hasOwn(got, "resumeDropsTurn")).toBe(false);
+  });
+  test("再開しないか、戻り先が無ければ渡さない", () => {
+    for (const o of [
+      { ...opts(), resumeAt: "a1" },
+      { ...opts(), resume: agent.newSessionID("sess-1") },
+    ]) {
+      expect(Object.hasOwn(sdkOptions(o, parts()), "resumeSessionAt")).toBe(false);
+    }
   });
 });
 

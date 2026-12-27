@@ -206,6 +206,7 @@ export class Process implements SessionProcess {
   private sendErr: unknown;
   private sendOK = 0; // sendErr があるとき、まだ通す回数
   private readonly sentTexts: string[] = [];
+  private readonly sentIDs: string[] = [];
   private interruptCount = 0;
   private readonly responseList: Response[] = [];
   private stopCount = 0;
@@ -343,12 +344,13 @@ export class Process implements SessionProcess {
     this.sendErr = err;
   }
 
-  async sendUser(text: string): Promise<void> {
+  async sendUser(text: string, messageID: string): Promise<void> {
     if (this.sendErr !== undefined) {
       if (this.sendOK === 0) throw this.sendErr;
       this.sendOK--;
     }
     this.sentTexts.push(text);
+    this.sentIDs.push(messageID);
     this.watch.notify();
   }
 
@@ -391,6 +393,11 @@ export class Process implements SessionProcess {
     this.killCount++;
     this.watch.notify();
     if (this.killErr !== undefined) throw this.killErr;
+  }
+
+  // sentMessageIDs は sendUser に渡された発言の ID を順に返す。
+  sentMessageIDs(): string[] {
+    return [...this.sentIDs];
   }
 
   // sent は sendUser に渡された本文を順に返す。

@@ -32,7 +32,12 @@ export function sdkOptions(opts: StartOptions, parts: SdkParts): Options {
     settingsDelivery: "initialize",
   };
   if (opts.sandbox.ok) o.sandbox = sandboxSettings(opts.sandbox.value, sandboxEnv);
-  if (!opts.resume.isZero()) o.resume = opts.resume.toString();
+  if (!opts.resume.isZero()) {
+    o.resume = opts.resume.toString();
+    // 同じセッションのまま途中から続ける。forkSession は残した戻り先を使えなくするおそれがあり、
+    // resumeDropsTurn は作業中に送った発言があると断られるので、付けない
+    if (opts.resumeAt !== "") o.resumeSessionAt = opts.resumeAt;
+  }
   if (opts.model !== "") o.model = opts.model;
   // 値は確かめずに渡す(知らない値は claude が断る)
   if (opts.permissionMode !== "") o.permissionMode = opts.permissionMode as PermissionMode;

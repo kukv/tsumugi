@@ -101,7 +101,7 @@ async function twoTurns(p: Process, onEvent: (ev: timeline.Event) => Promise<voi
   const it = p.events()[Symbol.asyncIterator]();
   const evs: timeline.Event[] = [];
   for (const text of ["1 つめ", "2 つめ"]) {
-    await p.sendUser(text);
+    await p.sendUser(text, "");
     for (;;) {
       const got = await until(it, () => true);
       const ev = got[0];
@@ -185,6 +185,21 @@ describe("TestFixtureHookDeny", () => {
 
 // --- プロセス(偽のプロセスで確かめられるもの) ---
 
+describe("TestSendUserMessageID", () => {
+  test("ID があるときだけ uuid を付ける", async () => {
+    const end = [{ type: "result", subtype: "success", result: "", session_id: "s1" }];
+    const { p, f } = await startFake({ turns: [end, end] });
+    const id = "11111111-1111-4111-8111-111111111111";
+    await p.sendUser("a", id);
+    await p.sendUser("b", "");
+    const first = await f.last().waitLine((l) => l["type"] === "user" && JSON.stringify(l).includes('"a"'));
+    const second = await f.last().waitLine((l) => l["type"] === "user" && JSON.stringify(l).includes('"b"'));
+    expect(first["uuid"]).toBe(id);
+    expect(Object.hasOwn(second, "uuid")).toBe(false);
+    await p.stop(5000);
+  });
+});
+
 describe("TestProcessWithFakeCLI", () => {
   test("ProcessWithFakeCLI", async () => {
     const turn = [
@@ -193,7 +208,7 @@ describe("TestProcessWithFakeCLI", () => {
       { type: "result", subtype: "success", result: "done", session_id: "s1" },
     ];
     const { p, f, o } = await startFake({ turns: [turn] });
-    await p.sendUser("こんにちは");
+    await p.sendUser("こんにちは", "");
     const it = p.events()[Symbol.asyncIterator]();
     const got = await until(it, isTurnEnd);
     expect(got.map((ev) => ev.kind)).toEqual([timeline.kindSession, timeline.kindMessage, timeline.kindTurnEnd]);
@@ -273,7 +288,7 @@ describe("TestProcessExitCodeBecomesError", () => {
     };
     const { p, f } = await startFake({ turns: [[lost]] });
     const fp = await started(f);
-    await p.sendUser("続き");
+    await p.sendUser("続き", "");
     await fp.waitLine((l) => l["type"] === "user");
     await sleep(100);
     fp.exit(1);
@@ -514,13 +529,13 @@ describe("TestProcessStopWhenStdinIsFull", () => {
   test("ProcessStopWhenStdinIsFull", async () => {
     // stdin を読まない子。大きな文を送っても stop が詰まらない
     const { p } = await startReal("nostdin");
-    await p.sendUser("a".repeat(1 << 20));
+    await p.sendUser("a".repeat(1 << 20), "");
     await sleep(200);
     const start = Date.now();
     await p.stop(300);
     expect(Date.now() - start).toBeLessThan(5000);
     // 止めたあとの送信はエラーになる
-    await expect(p.sendUser("もう一度")).rejects.toThrow("claude に送れません");
+    await expect(p.sendUser("もう一度", "")).rejects.toThrow("claude に送れません");
     await drain(p);
   });
 });

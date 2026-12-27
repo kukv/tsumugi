@@ -14,6 +14,8 @@ import * as usage from "../../../domain/usage/usage";
 
 // --resume で渡したセッションの記録が無いこと(Claude Code は古い記録を消す)。
 const resumeNotFound = "resume_target_not_found";
+// resumeSessionAt で渡した戻り先の記録が無いこと。理由の項目は無く、errors の文で分かる。
+const resumePointNotFound = "No message found with message.uuid of";
 
 type Obj = Readonly<Record<string, unknown>>;
 
@@ -52,19 +54,25 @@ export function eventsOf(msg: SDKMessage): timeline.Event[] {
         return [new timeline.Event({ kind: timeline.kindSession, at, sessionID: str(m["session_id"]) })];
       return [];
     case "assistant":
-      return assistantEvents(m["message"], at);
+      return assistantEvents(m["message"], at, pointID(m));
     case "user":
-      return toolResultEvents(m["message"], at);
+      return toolResultEvents(m["message"], at, pointID(m));
     case "result": {
-      if (str(m["startup_failure_reason"]) === resumeNotFound)
+      const errors = arr(m["errors"]).map(str);
+      if (str(m["startup_failure_reason"]) === resumeNotFound || errors.some((e) => e.includes(resumePointNotFound)))
         return [new timeline.Event({ kind: timeline.kindSessionLost, at })];
       const isError = bool(m["is_error"]);
       let text = str(m["result"]);
-      if (text === "" && isError) text = arr(m["errors"]).map(str).join("\n");
+      if (text === "" && isError) text = errors.join("\n");
       return [new timeline.Event({ kind: timeline.kindTurnEnd, at, sessionID: str(m["session_id"]), isError, text })];
     }
   }
   return [];
+}
+
+// pointID は記録に残す uuid(再開の戻り先になる)。サブエージェントのメッセージは会話の本筋に無く、戻り先にできないので空。
+function pointID(m: Obj): string {
+  return str(m["parent_tool_use_id"]) === "" ? str(m["uuid"]) : "";
 }
 
 // contentBlocks は message.content が配列のときだけ、オブジェクトの要素を返す(利用者の発言は文字列で来る)。
@@ -77,13 +85,19 @@ function contentBlocks(message: unknown): Obj[] {
   return blocks;
 }
 
-function assistantEvents(message: unknown, at: Date): timeline.Event[] {
+function assistantEvents(message: unknown, at: Date, messageID: string): timeline.Event[] {
   const evs: timeline.Event[] = [];
   for (const b of contentBlocks(message)) {
     switch (b["type"]) {
       case "text":
         evs.push(
-          new timeline.Event({ kind: timeline.kindMessage, at, role: timeline.roleAssistant, text: str(b["text"]) }),
+          new timeline.Event({
+            kind: timeline.kindMessage,
+            at,
+            role: timeline.roleAssistant,
+            text: str(b["text"]),
+            messageID,
+          }),
         );
         break;
       case "tool_use":
@@ -94,6 +108,7 @@ function assistantEvents(message: unknown, at: Date): timeline.Event[] {
             toolUseID: str(b["id"]),
             toolName: str(b["name"]),
             input: b["input"],
+            messageID,
           }),
         );
         break;
@@ -102,7 +117,7 @@ function assistantEvents(message: unknown, at: Date): timeline.Event[] {
   return evs;
 }
 
-function toolResultEvents(message: unknown, at: Date): timeline.Event[] {
+function toolResultEvents(message: unknown, at: Date, messageID: string): timeline.Event[] {
   const evs: timeline.Event[] = [];
   for (const b of contentBlocks(message)) {
     if (b["type"] !== "tool_result") continue;
@@ -113,6 +128,7 @@ function toolResultEvents(message: unknown, at: Date): timeline.Event[] {
         toolUseID: str(b["tool_use_id"]),
         output: resultText(b["content"]),
         isError: bool(b["is_error"]),
+        messageID,
       }),
     );
   }

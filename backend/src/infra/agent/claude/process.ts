@@ -10,6 +10,7 @@ import {
 } from "@anthropic-ai/claude-agent-sdk";
 // 起動した claude を Agent SDK の query() で動かす。
 // 利用者の文は入力の流れ(AsyncIterable)で渡し続け、SDK のメッセージを時系列の記録に写して流す。
+import type { UUID } from "node:crypto";
 import { PassThrough, type Readable } from "node:stream";
 import type { Process } from "../../../app/session/cli";
 import type * as command from "../../../domain/command/command";
@@ -259,9 +260,10 @@ export class ClaudeProcess implements Process {
     }
   }
 
-  async sendUser(text: string): Promise<void> {
+  async sendUser(text: string, messageID: string): Promise<void> {
     if (this.#input.closed) throw new Error("claude に送れません: プロセスは終わっています");
-    this.#input.push({ type: "user", message: { role: "user", content: text }, parent_tool_use_id: null });
+    const m: SDKUserMessage = { type: "user", message: { role: "user", content: text }, parent_tool_use_id: null };
+    this.#input.push(messageID === "" ? m : { ...m, uuid: messageID as UUID });
   }
 
   // interrupt は中断を送る。返事は待たない。届かなかったときはログに残す。

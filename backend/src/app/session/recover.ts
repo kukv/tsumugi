@@ -33,7 +33,7 @@ export async function submit(e: Entry, p: Process, ev: timeline.Event): Promise<
     return held;
   });
   try {
-    await p.sendUser(ev.prompt());
+    await p.sendUser(ev.prompt(), "");
   } catch (err) {
     if (held) {
       // 送れなかった分は、呼び出し側が溜めたままにするか、利用者が送り直す

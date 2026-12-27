@@ -340,6 +340,7 @@ function probeOptions(cwd: fspath.Abs, pluginDir: fspath.Abs): StartOptions {
     systemPrompt: "",
     model: "",
     resume: agent.zeroSessionID,
+    resumeAt: "",
     pluginDir,
     env: [],
     permissionMode: "",

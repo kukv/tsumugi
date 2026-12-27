@@ -206,6 +206,30 @@ describe("TestParseLineSessionLost", () => {
   });
 });
 
+// 戻り先の記録が無いときも、消えたセッションと同じに扱う。
+describe("TestParseLineResumePointLost", () => {
+  test("ParseLineResumePointLost", () => {
+    const evs = parse(
+      `{"type":"result","subtype":"error_during_execution","is_error":true,"session_id":"s9","errors":["No message found with message.uuid of: a1"]}`,
+    );
+    expect(evs.map((ev) => ev.kind)).toEqual([timeline.kindSessionLost]);
+  });
+});
+
+// 戻り先に使う uuid。サブエージェントのものは会話の本筋に無いので、残さない。
+describe("TestParseLineMessageID", () => {
+  const lines = (extra: string) => [
+    `{"type":"assistant",${extra}"message":{"content":[{"type":"text","text":"a"},{"type":"tool_use","id":"t1","name":"Bash","input":{}}]}}`,
+    `{"type":"user",${extra}"message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"ok"}]}}`,
+  ];
+  const ids = (extra: string) => lines(extra).flatMap((l) => parse(l).map((ev) => ev.messageID));
+  test("ParseLineMessageID", () => {
+    expect(ids(`"uuid":"u1","parent_tool_use_id":null,`)).toEqual(["u1", "u1", "u1"]);
+    expect(ids(`"uuid":"u1","parent_tool_use_id":"t0",`)).toEqual(["", "", ""]);
+    expect(ids("")).toEqual(["", "", ""]);
+  });
+});
+
 // result の無いエラーは、errors を理由にする(空のエラーを画面に出さない)。
 describe("TestParseLineResultErrors", () => {
   test("ParseLineResultErrors", () => {
