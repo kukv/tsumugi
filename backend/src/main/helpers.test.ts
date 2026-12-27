@@ -108,6 +108,7 @@ export function newEnv(
     publisher: new Recorder(),
     commands: new sessiontest.CommandStore(watch),
     models,
+    applied: new sessiontest.AppliedStore(),
     contexts: new sessiontest.ContextStore(),
     spec: async (_t, a) => ({
       cwd: a.worktree,

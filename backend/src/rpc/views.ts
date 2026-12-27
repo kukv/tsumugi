@@ -107,6 +107,13 @@ export type ModelView = {
   efforts: string[];
 };
 
+// AppliedModelView は、いまの選択で実際に使われるモデルの表示名とエフォート(「既定」の中身を見せるため)。
+// 分からなければ model が空。effort は、モデルが対応しないときも空。
+export type AppliedModelView = {
+  model: string;
+  effort: string;
+};
+
 // ModelChoiceInput はタスクのモデルとエフォートの選択。空は既定。
 export type ModelChoiceInput = {
   model: string;

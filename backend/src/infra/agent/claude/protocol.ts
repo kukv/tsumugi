@@ -240,3 +240,18 @@ export function contextOf(res: SDKControlGetContextUsageResponse): Maybe<usage.C
   if (percent === undefined || tokens === undefined || maxTokens === undefined) return { ok: false };
   return { ok: true, value: new usage.Context({ percent, tokens, maxTokens }) };
 }
+
+// appliedOf は get_settings の返事の applied から、実際に使われるモデルとエフォートを読む。モデルが無ければ ok が false。
+// 表示名は models から引く(1M の印 [1m] は外して比べる)。無ければモデルの ID をそのまま使う。
+// default の行の表示名はモデルの名前でないので使わない。effort は、対応しないモデルでは null で届く。
+export function appliedOf(res: unknown, models: readonly ModelInfo[]): Maybe<model.Applied> {
+  const applied = asObject(asObject(res)?.["applied"]);
+  const id = str(applied?.["model"]);
+  if (id === "") return { ok: false };
+  const bare = (v: unknown) => str(v).replace(/\[1m\]$/, "");
+  const row = arr(models)
+    .map(asObject)
+    .find((o) => o?.["value"] !== "default" && [bare(o?.["resolvedModel"]), bare(o?.["value"])].includes(bare(id)));
+  const effort = model.efforts.find((e) => e === applied?.["effort"]) ?? model.effortDefault;
+  return { ok: true, value: { name: str(row?.["displayName"]) || id, effort } };
+}

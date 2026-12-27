@@ -48,6 +48,7 @@ export type Env = {
   cmds: sessiontest.CommandStore;
   mods: sessiontest.ModelStore;
   ctxs: sessiontest.ContextStore;
+  applied: sessiontest.AppliedStore;
   watch: sessiontest.Watch;
   id: agent.ID;
   a: agent.Agent;
@@ -107,6 +108,7 @@ export function newEnvWith(tk: task.Task, ctxs: sessiontest.ContextStore = new s
     cmds: new sessiontest.CommandStore(watch),
     mods: new sessiontest.ModelStore(watch),
     ctxs,
+    applied: new sessiontest.AppliedStore(),
     watch,
     id: first.id,
     a: first,
@@ -126,6 +128,7 @@ export function newEnvWith(tk: task.Task, ctxs: sessiontest.ContextStore = new s
     publisher: new Publishers([e.rec, { publish: () => watch.notify() }]),
     commands: e.cmds,
     models: e.mods,
+    applied: e.applied,
     contexts: e.ctxs,
     spec: async (t, a) => {
       if (specErr.ok) throw specErr.value;

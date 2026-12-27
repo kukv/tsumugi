@@ -246,7 +246,7 @@ export function Composer({ agent, task, drafts, inputRef }: Props) {
             </p>
           )}
         </div>
-        <ModelPicker task={task} />
+        <ModelPicker task={task} agentId={agent.id} />
         {active && (
           <button
             type="button"
