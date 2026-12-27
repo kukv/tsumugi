@@ -5,6 +5,7 @@ import type {
   CommandView,
   ItemView,
   ModelView,
+  OutcomeView,
   PullRequestView,
   RepoOptionView,
   SettingsView,
@@ -26,6 +27,16 @@ export const sampleAgent: AgentView = {
   status: "waiting",
 };
 
+// エージェントの行。リードの worktree の行は sampleLeadOutcome
+const outcomeOf = (a: AgentView): OutcomeView => ({
+  agentId: a.id,
+  worktree: a.name,
+  branch: a.branch,
+  lead: false,
+});
+
+export const sampleOutcome = outcomeOf(sampleAgent);
+
 export const sampleTask: TaskView = {
   id: "00000000-0000-4000-8000-000000000101",
   name: "fix-warden-login",
@@ -34,6 +45,7 @@ export const sampleTask: TaskView = {
   model: "",
   effort: "",
   agents: [sampleAgent],
+  outcomes: [sampleOutcome],
 };
 
 // リポを 2 つ選んで作ったタスク。作った直後はリードだけで、エージェントはその依頼で増える
@@ -56,6 +68,7 @@ export const sampleLeadTask: TaskView = {
       status: "working",
     },
   ],
+  outcomes: [],
 };
 
 // 状態の違うエージェントを並べる。1 つは作業中、1 つは停止中
@@ -78,6 +91,9 @@ const renovateTask: TaskView = {
       status: "working",
     },
   ],
+  outcomes: [
+    { agentId: "00000000-0000-4000-8000-000000000202", worktree: "aurora", branch: "add-renovate", lead: false },
+  ],
 };
 
 const loginTask: TaskView = {
@@ -98,6 +114,9 @@ const loginTask: TaskView = {
       worktree: "/Users/me/dev/workspaces/task-mgmt/tasks/feat-login/harbor",
       status: "stopped",
     },
+  ],
+  outcomes: [
+    { agentId: "00000000-0000-4000-8000-000000000203", worktree: "harbor", branch: "feat/login", lead: false },
   ],
 };
 
@@ -124,6 +143,16 @@ export const sampleTeamAgent: AgentView = {
   status: "waiting",
 };
 
+export const sampleTeamOutcome = outcomeOf(sampleTeamAgent);
+
+// リードが自分でブランチを切った worktree の行
+export const sampleLeadOutcome: OutcomeView = {
+  agentId: sampleLead.id,
+  worktree: "tsumugi",
+  branch: "unify-callback",
+  lead: true,
+};
+
 export const sampleTeamTask: TaskView = {
   id: "00000000-0000-4000-8000-000000000105",
   name: "unify-callback",
@@ -143,6 +172,16 @@ export const sampleTeamTask: TaskView = {
       branch: "unify-callback",
       worktree: "/Users/me/dev/workspaces/home-lab/tasks/unify-callback/warden-tf",
       status: "idle",
+    },
+  ],
+  outcomes: [
+    sampleLeadOutcome,
+    sampleTeamOutcome,
+    {
+      agentId: "00000000-0000-4000-8000-000000000207",
+      worktree: "warden-tf",
+      branch: "unify-callback",
+      lead: false,
     },
   ],
 };
@@ -569,7 +608,7 @@ export const sampleRestartedTimeline: ItemView[] = [
 export const sampleHandoffTool: ToolView = {
   id: "handoff:1",
   name: "tsumugi:handoff",
-  label: "引き継ぎ",
+  label: "アプリからの知らせ",
   input: "",
   output: "",
   isError: false,

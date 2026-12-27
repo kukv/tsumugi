@@ -1,4 +1,4 @@
-// エージェントの成果(差分と PR)を調べ、エージェントに PR を頼むユースケースと、それが使う境界の型。
+// エージェントとリードの成果(差分と PR)を調べ、PR を頼むユースケースと、それが使う境界の型。
 import * as agent from "../../domain/agent/agent";
 import type * as branch from "../../domain/branch/branch";
 import { ConflictError } from "../../domain/errors";
@@ -10,20 +10,24 @@ import * as timeline from "../../domain/timeline/timeline";
 import { isQueued } from "../session/errors";
 
 // 断るときの理由(ConflictError に包んで投げる)。
-const errNoOutcome = "リードには成果がありません";
-const errNoBranch = "まだブランチがありません";
 const errNoCommits = "PR にするコミットがありません";
 const errNotHosted = "GitHub のリポジトリではないため、PR を作れません";
 
-// requestText は「PR を作る」でエージェントに届ける知らせ。本文の書き方は同梱スキルの見出しを名指しする。
-const requestText = "PR を作ってください。本文は tsumugi:agent-rules スキルの「PR の本文」の決まりに従ってください。";
+// requestText は「PR を作る」で w の持ち主に届ける知らせ。本文の書き方は同梱スキルの見出しを名指しする。
+// リードは worktree を複数持てるので、どの PR かを書く。
+function requestText(w: task.OwnedWorktree): string {
+  const target = agent.isLead(w.owner.role)
+    ? `worktree「${w.name.toString()}」のブランチ ${w.branch.toString()} の PR`
+    : "PR";
+  return `${target} を作ってください。本文は tsumugi:agent-rules スキルの「PR の本文」の決まりに従ってください。`;
+}
 
 // Tasks はエージェント(リードを含む)からタスクを引く。
 export interface Tasks {
   findByAgent(id: agent.ID, signal?: AbortSignal): Promise<task.Task>;
 }
 
-// Git はエージェントの worktree とブランチを調べる。実装は infra/git に置く。
+// Git は worktree とブランチを調べる。実装は infra/git に置く。
 export interface Git {
   // changes は origin/<base> から b までのコミット済みの差分と、未コミットのファイルを数える。
   changes(worktree: fspath.Abs, b: branch.Name, base: branch.Name, signal?: AbortSignal): Promise<outcome.Changes>;
@@ -68,26 +72,29 @@ export class Service {
     this.d = d;
   }
 
-  // エージェントのブランチの差分の量を返す。
-  async changes(id: agent.ID, signal?: AbortSignal): Promise<outcome.Changes> {
-    const a = await this.find(id, signal);
-    return this.d.git.changes(a.worktree, a.branch, a.base, signal);
+  // どのメソッドも、id が作業する、名前が name の worktree を調べる(エージェントの worktree の名前はエージェント名)。
+  // その worktree が無ければ NotFoundError、まだブランチが無ければ ConflictError(Task.branchedWorktree)。
+
+  // ブランチの差分の量を返す。
+  async changes(id: agent.ID, name: agent.Name, signal?: AbortSignal): Promise<outcome.Changes> {
+    const w = await this.find(id, name, signal);
+    return this.d.git.changes(w.worktree, w.branch, w.base, signal);
   }
 
-  // エージェントのブランチの PR と、その有無を返す。GitHub のリポジトリでなければ presenceNotHosted。
-  async pullRequest(id: agent.ID, signal?: AbortSignal): Promise<PullRequestLookup> {
-    const a = await this.find(id, signal);
-    return this.lookup(a, signal);
+  // ブランチの PR と、その有無を返す。GitHub のリポジトリでなければ presenceNotHosted。
+  async pullRequest(id: agent.ID, name: agent.Name, signal?: AbortSignal): Promise<PullRequestLookup> {
+    const w = await this.find(id, name, signal);
+    return this.lookup(w, signal);
   }
 
-  // エージェントに、PR を作るよう頼む(送り手はアプリ)。本文はエージェントが同梱スキルの決まりで書く。
-  // 画面が見たあとでエージェントが PR を作っていることがあるので、頼む前に調べ直す。
+  // worktree の持ち主に、PR を作るよう頼む(送り手はアプリ)。本文は持ち主が同梱スキルの決まりで書く。
+  // 画面が見たあとで持ち主が PR を作っていることがあるので、頼む前に調べ直す。
   // 止まっていて起動に失敗し、溜めただけ(QueuedError)なら、次に起動したときに届くので成功にする。
-  async requestPullRequest(id: agent.ID, signal?: AbortSignal): Promise<void> {
-    const a = await this.find(id, signal);
-    const c = await this.d.git.changes(a.worktree, a.branch, a.base, signal);
+  async requestPullRequest(id: agent.ID, name: agent.Name, signal?: AbortSignal): Promise<void> {
+    const w = await this.find(id, name, signal);
+    const c = await this.d.git.changes(w.worktree, w.branch, w.base, signal);
     if (!c.canOpenPullRequest()) throw new ConflictError(errNoCommits);
-    const { pr, presence } = await this.lookup(a, signal);
+    const { pr, presence } = await this.lookup(w, signal);
     if (outcome.isNotHosted(presence)) throw new ConflictError(errNotHosted);
     if (pr.ok) throw new ConflictError(`PR #${pr.value.number} がもうあります`);
     const ev = new timeline.Event({
@@ -95,11 +102,11 @@ export class Service {
       role: timeline.roleUser,
       from: timeline.fromApp,
       to: "",
-      text: requestText,
+      text: requestText(w),
       at: this.d.now(),
     });
     try {
-      await this.d.sessions.deliver(a.id, ev, signal);
+      await this.d.sessions.deliver(w.owner.id, ev, signal);
     } catch (e) {
       // 業務上の分岐: 溜めてあれば頼み直す必要はない
       if (isQueued(e)) return;
@@ -107,21 +114,18 @@ export class Service {
     }
   }
 
-  // a の本体の origin と、a のブランチの PR を調べる。GitHub のリポジトリでなければ gh で PR を調べない。
-  private async lookup(a: agent.Agent, signal?: AbortSignal): Promise<PullRequestLookup> {
-    const remote = await this.d.gitHub.remote(a.repoDir, signal);
+  // w の本体の origin と、w のブランチの PR を調べる。GitHub のリポジトリでなければ gh で PR を調べない。
+  // 持ち主(エージェントかリード)が付くより前の PR は、昔の同じ名前のブランチのものとして除く。
+  private async lookup(w: task.OwnedWorktree, signal?: AbortSignal): Promise<PullRequestLookup> {
+    const remote = await this.d.gitHub.remote(w.repoDir, signal);
     if (!remote.isGitHub()) return { pr: noPullRequest, presence: outcome.presenceNotHosted };
-    const prs = await this.d.gitHub.pullRequests(remote, a.branch, signal);
-    const pr = outcome.pick(prs, a.id.issuedAt());
+    const prs = await this.d.gitHub.pullRequests(remote, w.branch, signal);
+    const pr = outcome.pick(prs, w.owner.id.issuedAt());
     return { pr, presence: pr.ok ? outcome.presencePresent : outcome.presenceAbsent };
   }
 
-  // 成果を持つエージェントを引く。リードか、まだブランチが無ければ ConflictError を投げる。
-  private async find(id: agent.ID, signal?: AbortSignal): Promise<agent.Agent> {
+  private async find(id: agent.ID, name: agent.Name, signal?: AbortSignal): Promise<task.OwnedWorktree> {
     const t = await this.d.tasks.findByAgent(id, signal);
-    const a = t.agent(id);
-    if (agent.isLead(a.role)) throw new ConflictError(errNoOutcome);
-    if (a.branch.isZero()) throw new ConflictError(errNoBranch);
-    return a;
+    return t.branchedWorktree(id, name);
   }
 }

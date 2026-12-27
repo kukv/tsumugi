@@ -11,6 +11,7 @@ const renovate: TaskView = {
   model: "",
   effort: "",
   agents: [{ ...sampleTask.agents[0], id: "agent-br", name: "aurora", status: "working" }],
+  outcomes: [],
 };
 
 test("未コミットと未 push を理由に並べ、閉じられないとする", () => {

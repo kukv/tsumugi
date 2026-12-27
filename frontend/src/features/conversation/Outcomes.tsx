@@ -1,10 +1,9 @@
 import { useMutation, useMutationState, useQueryClient } from "@tanstack/react-query";
 import { ArrowUpRight } from "lucide-react";
-import { type AgentView, type ChangesView, errorMessage, type PullRequestView } from "../../api/client";
+import { type ChangesView, errorMessage, type OutcomeView, type PullRequestView } from "../../api/client";
 import { useApp } from "../../app/AppProviders";
 import { Button } from "../../ui/Button";
 import { cx } from "../../ui/cx";
-import { agentLabel } from "../workspace/agentStatus";
 import { requestPullRequestKey, useChanges, usePullRequest, useSettledError } from "./useOutcome";
 
 // PR の状態の文言。開いている PR はレビューの状態で言い分ける
@@ -58,23 +57,27 @@ function PullRequestButton({ pr }: { pr: PullRequestView }) {
   );
 }
 
-function OutcomeRow({ agent }: { agent: AgentView }) {
+// リードの行の名前に付ける印
+const leadMark = "（リード）";
+
+function OutcomeRow({ row }: { row: OutcomeView }) {
+  const { agentId, worktree } = row;
   const { api } = useApp();
   const queryClient = useQueryClient();
-  const changes = useChanges(agent.id);
-  const pullRequest = usePullRequest(agent.id);
+  const changes = useChanges(agentId, worktree);
+  const pullRequest = usePullRequest(agentId, worktree);
   const changesError = useSettledError(changes);
   const pullRequestError = useSettledError(pullRequest);
-  const requestKey = requestPullRequestKey(agent.id);
+  const requestKey = requestPullRequestKey(agentId, worktree);
   const request = useMutation({
     mutationKey: requestKey,
-    mutationFn: () => api.requestPullRequest(agent.id),
-    // 欄を離れても結果を残す。届いた依頼は、エージェントのターンが終わったら消える(useAgentEvents)
+    mutationFn: () => api.requestPullRequest(agentId, worktree),
+    // 欄を離れても結果を残す。届いた依頼は、頼んだ相手のターンが終わったら消える(useAgentEvents)
     gcTime: Infinity,
     // 取り直しは待たない。待つあいだは送っている途中の扱いになり、ターンの終わりを取りこぼす
     onSettled: () => {
-      void queryClient.invalidateQueries({ queryKey: ["changes", agent.id] });
-      void queryClient.invalidateQueries({ queryKey: ["pull-request", agent.id] });
+      void queryClient.invalidateQueries({ queryKey: ["changes", agentId, worktree] });
+      void queryClient.invalidateQueries({ queryKey: ["pull-request", agentId, worktree] });
     },
   });
   // 欄を離れて戻っても、依頼済みと失敗の理由が分かるよう、最後に押した分をキャッシュから読む
@@ -83,7 +86,7 @@ function OutcomeRow({ agent }: { agent: AgentView }) {
     select: ({ state }) => ({ status: state.status, error: state.error }),
   }).slice(-1);
   const requested = lastRequest?.status === "success";
-  const name = agentLabel(agent);
+  const name = row.lead ? `${worktree}${leadMark}` : worktree;
   // 「PR が無い」という前の値が残っていても、いま調べられていなければ作らせない。GitHub のリポジトリでなければ作れない
   const canCreate =
     pullRequest.isSuccess &&
@@ -94,12 +97,14 @@ function OutcomeRow({ agent }: { agent: AgentView }) {
     <li className="shrink-0 rounded-card bg-surface-2 p-1">
       <div className="flex flex-col gap-0.5 px-2 py-1.5">
         <div className="flex items-center gap-2">
-          <span title={name} className="min-w-0 flex-1 truncate text-ui font-medium">
-            {name}
+          {/* 長い名前は worktree の名前だけを切り、リードの印は残す */}
+          <span title={name} className="flex min-w-0 flex-1 text-ui font-medium">
+            <span className="truncate">{worktree}</span>
+            {row.lead && <span className="shrink-0">{leadMark}</span>}
           </span>
           {changes.data && <DiffStat changes={changes.data} />}
         </div>
-        <span className="truncate text-2xs text-ink-sub">{agent.branch}</span>
+        <span className="truncate text-2xs text-ink-sub">{row.branch}</span>
         {changes.data && changes.data.uncommitted > 0 && (
           <span className="text-2xs text-ink-sub">{`未コミット ${changes.data.uncommitted}`}</span>
         )}
@@ -135,17 +140,16 @@ function OutcomeRow({ agent }: { agent: AgentView }) {
   );
 }
 
-// エージェントごとの成果(差分、PR、CI)。並べ替えると押そうとしたボタンが動くので、並びは変えない。
-// ブランチを切るまでは、差分も PR も無いので行を出さない
-export function Outcomes({ agents }: { agents: AgentView[] }) {
-  const branched = agents.filter((agent) => agent.branch);
-  if (branched.length === 0) return null;
+// ブランチを切った worktree ごとの成果(差分、PR、CI)。並べ替えると押そうとしたボタンが動くので、並びは変えない。
+// どの行を出すかはバックエンドが決める
+export function Outcomes({ rows }: { rows: OutcomeView[] }) {
+  if (rows.length === 0) return null;
   return (
     <section className="flex shrink-0 flex-col gap-2 pt-2">
       <h2 className="m-0 px-1.5 text-ui font-semibold text-ink">成果</h2>
       <ul className="m-0 flex list-none flex-col gap-2 p-0">
-        {branched.map((agent) => (
-          <OutcomeRow key={agent.id} agent={agent} />
+        {rows.map((row) => (
+          <OutcomeRow key={`${row.agentId}/${row.worktree}`} row={row} />
         ))}
       </ul>
     </section>

@@ -94,12 +94,14 @@ test("下に見出し「成果」があり、エージェントの枚(状態、�
       .getAllByRole("heading")
       .map((h) => h.textContent),
   ).toEqual(["コンテキスト", "成果"]);
+  expect(screen.getByRole("button", { name: "リード" })).toBeTruthy();
+  expect(screen.getByTitle("tsumugi（リード）")).toBeTruthy();
   expect(screen.queryByText("対応待ち")).toBeNull();
   expect(screen.queryByRole("button", { name: /を許可$/ })).toBeNull();
   expect(screen.queryByRole("button", { name: /を拒否$/ })).toBeNull();
 });
 
-test("リードだけのタスクでは、見出し「成果」を出さない", () => {
+test("ブランチを切った worktree が無いタスクでは、見出し「成果」を出さない", () => {
   renderWithApi(<SidePanel task={sampleLeadTask} onOpen={() => {}} />);
 
   expect(screen.getByRole("heading", { name: "コンテキスト" })).toBeTruthy();
