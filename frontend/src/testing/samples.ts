@@ -33,8 +33,8 @@ export const sampleTask: TaskView = {
   agents: [sampleAgent],
 };
 
-// リポを 2 つ選んで作ったタスク。作った直後はオーケストレーターだけで、エージェントはその依頼で増える
-export const sampleOrchestratedTask: TaskView = {
+// リポを 2 つ選んで作ったタスク。作った直後はリードだけで、エージェントはその依頼で増える
+export const sampleLeadTask: TaskView = {
   id: "00000000-0000-4000-8000-000000000104",
   name: "unify-login",
   title: "unify-login",
@@ -42,8 +42,8 @@ export const sampleOrchestratedTask: TaskView = {
   agents: [
     {
       id: "00000000-0000-4000-8000-000000000204",
-      role: "orchestrator",
-      name: "orchestrator",
+      role: "lead",
+      name: "lead",
       repo: "",
       repoPath: "",
       branch: "",
@@ -92,11 +92,11 @@ const loginTask: TaskView = {
   ],
 };
 
-// オーケストレーターのいるタスクで、エージェントが 2 体に増えたあと。バックエンドと同じくオーケストレーターが先頭
-export const sampleOrchestrator: AgentView = {
+// リードのいるタスクで、エージェントが 2 体に増えたあと。バックエンドと同じくリードが先頭
+export const sampleLead: AgentView = {
   id: "00000000-0000-4000-8000-000000000205",
-  role: "orchestrator",
-  name: "orchestrator",
+  role: "lead",
+  name: "lead",
   repo: "",
   repoPath: "",
   branch: "",
@@ -121,7 +121,7 @@ export const sampleTeamTask: TaskView = {
   title: "コールバックを揃える",
   workspace: "home-lab",
   agents: [
-    sampleOrchestrator,
+    sampleLead,
     sampleTeamAgent,
     {
       id: "00000000-0000-4000-8000-000000000207",
@@ -374,9 +374,9 @@ function item(overrides: Partial<ItemView>): ItemView {
   };
 }
 
-// オーケストレーターの会話(バックエンドの timeline.buildOrchestrator の形)。あなたの指示(右)とオーケストレーターの返事(左)だけが吹き出しで、
+// リードの会話(バックエンドの timeline.buildLead の形)。あなたの指示(右)とリードの返事(左)だけが吹き出しで、
 // エージェントを作った指示、送った文、届いた報告は作業の行にまとまる。あなたがエージェントに書いたことの写しは出ない
-export const sampleOrchestratorTimeline: ItemView[] = [
+export const sampleLeadTimeline: ItemView[] = [
   item({
     at: "2026-12-21T10:00:00Z",
     role: "user",
@@ -451,13 +451,13 @@ export const sampleOrchestratorTimeline: ItemView[] = [
   }),
 ];
 
-// オーケストレーターのいるタスクのエージェント(aurora)の会話。オーケストレーターの指示とあなたの発言(右)、
+// リードのいるタスクのエージェント(aurora)の会話。リードの指示とあなたの発言(右)、
 // エージェントの作業と、ws_msg で送った報告(左)
 export const sampleTeamAgentTimeline: ItemView[] = [
   item({
     at: "2026-12-21T10:01:00Z",
     role: "user",
-    from: "orchestrator",
+    from: "lead",
     text: "ingress のコールバックを /auth/callback で受けるように直してください。",
     outgoing: true,
     failure: "",
@@ -493,7 +493,7 @@ export const sampleTeamAgentTimeline: ItemView[] = [
   item({
     at: "2026-12-21T10:06:00Z",
     role: "assistant",
-    to: "orchestrator",
+    to: "lead",
     text: "直しました。kustomize build も通っています。",
   }),
   // エージェント同士では送れないので、アプリが断った ws_msg
@@ -502,7 +502,7 @@ export const sampleTeamAgentTimeline: ItemView[] = [
     role: "assistant",
     to: "warden-tf",
     text: "そちらも /auth/callback に合わせてください。",
-    failure: "入力が正しくありません: エージェントが送れる宛先は orchestrator だけです",
+    failure: "入力が正しくありません: エージェントが送れる宛先は lead だけです",
   }),
   item({ at: "2026-12-21T10:07:00Z", role: "user", text: "PR は下書きで作って", outgoing: true }),
   item({
@@ -515,7 +515,7 @@ export const sampleTeamAgentTimeline: ItemView[] = [
   }),
 ];
 
-// ソロのタスクにオーケストレーターが付いたとき、既存のエージェントの会話に出る、アプリからの知らせ(from が "@tsumugi")。
+// ソロのタスクにリードが付いたとき、既存のエージェントの会話に出る、アプリからの知らせ(from が "@tsumugi")。
 // 本文はバックエンドの noticeText(backend/src/app/orchestration/handoff.ts)と同じにする
 export const sampleNoticeTimeline: ItemView[] = [
   item({ at: "2026-12-21T10:00:00Z", role: "user", text: "redirect_uris を直して", outgoing: true }),
@@ -524,8 +524,8 @@ export const sampleNoticeTimeline: ItemView[] = [
     role: "user",
     from: "@tsumugi",
     text:
-      "このタスクにオーケストレーターが付きました。これからの指示はオーケストレーターから届きます。" +
-      "報告と質問は `ws_msg`（宛先 `orchestrator`）で送ってください。今の作業は、そのまま続けてください。",
+      "このタスクにリードが付きました。これからの指示はリードから届きます。" +
+      "報告と質問は `ws_msg`（宛先 `lead`）で送ってください。今の作業は、そのまま続けてください。",
   }),
 ];
 
@@ -541,7 +541,7 @@ export const sampleRestartedTimeline: ItemView[] = [
   }),
 ];
 
-// 昇格したオーケストレーターの会話の最初。アプリが渡した引き継ぎは作業の行になる(peer は空、text は引き継ぎの本文)
+// 昇格したリードの会話の最初。アプリが渡した引き継ぎは作業の行になる(peer は空、text は引き継ぎの本文)
 export const sampleHandoffTool: ToolView = {
   id: "handoff:1",
   name: "tsumugi:handoff",

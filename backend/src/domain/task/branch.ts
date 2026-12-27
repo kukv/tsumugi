@@ -31,10 +31,10 @@ export function withBranch(t: Task, b: branch.Name): Task {
 }
 
 // id がブランチを切れるエージェントなら返す。
-// オーケストレーターと、もうブランチのあるエージェントは ConflictError。知らない ID は NotFoundError。
+// リードと、もうブランチのあるエージェントは ConflictError。知らない ID は NotFoundError。
 export function unbranched(t: Task, id: agent.ID): agent.Agent {
-  if (t.isOrchestrator(id)) {
-    throw new ConflictError("オーケストレーターはブランチを切れません");
+  if (t.isLead(id)) {
+    throw new ConflictError("リードはブランチを切れません");
   }
   const a = t.agent(id);
   if (!a.branch.isZero()) {
@@ -51,7 +51,7 @@ export function giveBranch(t: Task, id: agent.ID, b: branch.Name): Task {
 }
 
 // 名前が name のチェックアウトに b を持たせたコピーを返す。元の Task は変えない。
-// そのチェックアウトが無ければ NotFoundError。シニアが使っているか、もうブランチがあれば ConflictError。
+// そのチェックアウトが無ければ NotFoundError。エージェントが使っているか、もうブランチがあれば ConflictError。
 export function giveCheckoutBranch(t: Task, name: agent.Name, b: branch.Name): Task {
   const i = t.checkouts.findIndex((c) => sameDir(c.name, name));
   const c = t.checkouts[i];
@@ -59,7 +59,7 @@ export function giveCheckoutBranch(t: Task, name: agent.Name, b: branch.Name): T
     throw new NotFoundError(`このタスクのリポではありません: ${name.toString()}`);
   }
   if (t.inUse(c)) {
-    throw new ConflictError(`${c.name.toString()} はシニアが使っているので、ブランチを持たせられません`);
+    throw new ConflictError(`${c.name.toString()} はエージェントが使っているので、ブランチを持たせられません`);
   }
   if (!c.branch.isZero()) {
     throw new ConflictError(`もうブランチ ${c.branch.toString()} にいます。このまま作業してください`);

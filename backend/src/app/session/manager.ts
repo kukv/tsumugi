@@ -177,7 +177,7 @@ export class Manager {
     });
   }
 
-  // deliver は利用者以外(オーケストレーターや別のエージェント)からのメッセージを id の時系列に記録し、溜め置きに積む。
+  // deliver は利用者以外(リードや別のエージェント)からのメッセージを id の時系列に記録し、溜め置きに積む。
   // 動いていなければ再開する形で起動し、溜まっている分を先頭から流す。
   // 閉じている途中なら、記録も溜め置きもせずに断る。溜めたあとで起動か送信に失敗したら、QueuedError で包んで投げる(溜めた分は次に起動したときに流れるので、送った側は送り直さない)。
   deliver(id: agent.ID, ev: timeline.Event, signal?: AbortSignal): Promise<void> {
@@ -387,7 +387,7 @@ export class Manager {
     });
   }
 
-  // refreshSandbox は動いている id のプロセスに、いまのタスクで組み直したサンドボックスの範囲を送る(シニアやリポが増えたとき)。
+  // refreshSandbox は動いている id のプロセスに、いまのタスクで組み直したサンドボックスの範囲を送る(エージェントやリポが増えたとき)。
   // プロセスが無いか閉じている途中か、範囲が無ければ何もしない。組めないか送れないときはログに残すだけで、投げない
   // (範囲のために、呼び出し元の道具の結果を変えない)。
   // 並べて呼んでも、あとから組んだ範囲があとに届くよう sandbox で並べる。プロセスは mu で取り、組むのと送るのは mu の外で待つ。
@@ -577,7 +577,7 @@ export class Manager {
   }
 
   // timeline は記録を画面の項目に組む。いま待っている許可確認は pending、それ以外の未解決は expired になる。
-  // オーケストレーターの会話は、エージェントとのやり取りを作業の行にして組む(timeline.buildOrchestrator)。
+  // リードの会話は、エージェントとのやり取りを作業の行にして組む(timeline.buildLead)。
   // タスクを閉じて消えたエージェントは、記録も消えているので空を返す(閉じた直後の取り直しでエラーを出さない)。
   async timeline(id: agent.ID, signal?: AbortSignal): Promise<readonly timeline.Item[]> {
     let a: agent.Agent;
@@ -587,7 +587,7 @@ export class Manager {
       if (err instanceof NotFoundError) return [];
       throw err;
     }
-    const build = agent.isOrchestrator(a.role) ? timeline.buildOrchestrator : timeline.build;
+    const build = agent.isLead(a.role) ? timeline.buildLead : timeline.build;
     const e = this.entry(id);
     // 記録と待ちの一覧を同じ時点で見る(mu の中で保存と待ちの出し入れをしているので)
     return e.mu.run(async () => {

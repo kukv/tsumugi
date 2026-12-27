@@ -23,17 +23,17 @@ export function StatusGlyph({ status }: { status: string }) {
   );
 }
 
-const orchestratorColors: Record<string, string> = {
+const leadColors: Record<string, string> = {
   starting: "text-working",
   working: "text-working",
   waiting: "text-waiting",
 };
 
-// オーケストレーターのいるタスクの印。形で指揮だと分け、色は指揮の状態
-export function OrchestratorGlyph({ status }: { status: string }) {
+// リードのいるタスクの印。形で指揮だと分け、色は指揮の状態
+export function LeadGlyph({ status }: { status: string }) {
   return (
     <span aria-hidden="true" data-status={status} className="flex size-4 shrink-0 items-center justify-center">
-      <Network className={cx("size-4", orchestratorColors[status] ?? "text-idle")} strokeWidth={2} />
+      <Network className={cx("size-4", leadColors[status] ?? "text-idle")} strokeWidth={2} />
     </span>
   );
 }

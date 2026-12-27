@@ -41,17 +41,17 @@ function soloTask(): task.Task {
   });
 }
 
-// teamTask はオーケストレーターと stratus・warden-tf のエージェントがいるタスク。
+// teamTask はリードと stratus・warden-tf のエージェントがいるタスク。
 function teamTask(): task.Task {
   return new task.Task({
     id: task.newID(),
     workspace: workspace.newName("alpha"),
     name: task.newName("fix-login"),
     dir: fspathtest.abs("/ws/alpha/tasks/fix-login"),
-    mode: task.modeOrchestrated,
-    orchestrator: {
+    mode: task.modeLead,
+    lead: {
       ok: true,
-      value: agent.newOrchestrator(agent.newID(), fspathtest.abs("/ws/alpha/tasks/fix-login")),
+      value: agent.newLead(agent.newID(), fspathtest.abs("/ws/alpha/tasks/fix-login")),
     },
     agents: [newAgent("stratus"), newAgent("warden-tf")],
   });
@@ -63,9 +63,9 @@ function at<T>(xs: readonly T[], i: number): T {
   return x;
 }
 
-function orchestratorOf(t: task.Task): agent.Agent {
-  if (!t.orchestrator.ok) throw new Error("オーケストレーターがいません");
-  return t.orchestrator.value;
+function leadOf(t: task.Task): agent.Agent {
+  if (!t.lead.ok) throw new Error("リードがいません");
+  return t.lead.value;
 }
 
 // テストが終わるたびに閉じる
@@ -153,7 +153,7 @@ async function wantCalls(e: Env, ...want: attentiontest.Call[]): Promise<void> {
 
 const stratusTitle = "fix-login / stratus";
 const wardenTitle = "fix-login / warden-tf";
-const orchestratorTitle = "fix-login / オーケストレーター";
+const leadTitle = "fix-login / リード";
 
 describe("TestNotifiesWaitingRequest", () => {
   test("ソロのエージェント", async () => {
@@ -165,12 +165,12 @@ describe("TestNotifiesWaitingRequest", () => {
     await wantCalls(e, count(1), notify(e, st, stratusTitle, "r1"));
   });
 
-  test("オーケストレーター", async () => {
+  test("リード", async () => {
     const e = newEnv(teamTask());
-    const o = orchestratorOf(e.task).id;
+    const o = leadOf(e.task).id;
     e.w.start();
     ask(e, o, "r1");
-    await wantCalls(e, count(1), notify(e, o, orchestratorTitle, "r1"));
+    await wantCalls(e, count(1), notify(e, o, leadTitle, "r1"));
   });
 
   test("表示名を付けたタスク", async () => {

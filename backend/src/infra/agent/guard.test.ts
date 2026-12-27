@@ -386,11 +386,11 @@ describe("TestLeadScopeFollowsSpawn", () => {
   const outside = "tsumugi: リードの worktree の外のファイルは編集できません。";
   const failed = "tsumugi: 道具の呼び出しを確かめられませんでした。";
 
-  test("シニアに渡した worktree は、渡したあとの呼び出しから編集できない", async () => {
+  test("エージェントに渡した worktree は、渡したあとの呼び出しから編集できない", async () => {
     const taskDir = tempDir();
     const nimbus = path.join(taskDir, "nimbus");
     mkdirSync(nimbus);
-    const s = leadScope(taskDir, { own: [nimbus], seniors: [] }, { own: [], seniors: [nimbus] });
+    const s = leadScope(taskDir, { own: [nimbus], agents: [] }, { own: [], agents: [nimbus] });
     const edit = { file_path: path.join(nimbus, "a.txt"), old_string: "a", new_string: "b" };
     expect(await checkTool(s, "Edit", edit, taskDir)).toEqual({ deny: false });
     expect(await checkTool(s, "Edit", edit, taskDir)).toEqual({ deny: true, reason: outside });
@@ -416,7 +416,7 @@ describe("TestLeadScopeFollowsSpawn", () => {
     async () => {
       const wt = await newDetachedWorktree();
       const taskDir = path.dirname(wt.toString());
-      const s = leadScope(taskDir, { own: [wt.toString()], seniors: [] });
+      const s = leadScope(taskDir, { own: [wt.toString()], agents: [] });
       const write = { file_path: path.join(wt.toString(), "a.txt") };
       expect(await checkTool(s, "Write", write, taskDir)).toEqual({
         deny: true,
@@ -430,7 +430,7 @@ describe("TestLeadScopeFollowsSpawn", () => {
   );
 });
 
-// シニアの spec の承認の状態は、道具が呼ばれるたびに approved で引く。
+// エージェントの spec の承認の状態は、道具が呼ばれるたびに approved で引く。
 describe("TestAgentApproval", () => {
   const unapproved =
     "tsumugi: まだ spec が承認されていません。実装に入る前に spec を ws_spec でリードに送り、承認を待ってください。読む・調べる・ws_branch でブランチを切ることはできます。";

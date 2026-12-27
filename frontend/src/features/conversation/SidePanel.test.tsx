@@ -4,7 +4,7 @@ import { expect, test, vi } from "vitest";
 import type { AgentView, ContextUsageView, TaskView } from "../../api/client";
 import { fakeApi } from "../../testing/fakeApi";
 import { renderWithApi } from "../../testing/render";
-import { sampleOrchestratedTask, sampleOrchestrator, sampleTeamAgent, sampleTeamTask } from "../../testing/samples";
+import { sampleLeadTask, sampleLead, sampleTeamAgent, sampleTeamTask } from "../../testing/samples";
 import { SidePanel } from "./SidePanel";
 
 // ブランチの無いエージェントも並べる
@@ -38,7 +38,7 @@ test("見出し「コンテキスト」の下に、全員をツリーの順に�
   const list = contextList();
   await waitFor(() => expect(list.getAllByText("42%")).toHaveLength(4));
   const rows = list.getAllByRole("button");
-  expect(rows.map((r) => r.textContent)).toEqual(["オーケストレーター42%", "aurora42%", "warden-tf42%", "nobranch42%"]);
+  expect(rows.map((r) => r.textContent)).toEqual(["リード42%", "aurora42%", "warden-tf42%", "nobranch42%"]);
   expect(list.getAllByRole("meter")).toHaveLength(4);
   expect(rows[0]?.title).toBe("84,000 / 200,000（自動圧縮の枠）");
 });
@@ -52,13 +52,13 @@ test("high の行の棒は注意の色にする", async () => {
 
   const meter = await contextList().findByRole("meter", { name: "aurora のコンテキスト" });
   expect(meter.querySelector(".bg-waiting")).not.toBeNull();
-  const orchestrator = contextList().getByRole("meter", { name: "オーケストレーター のコンテキスト" });
-  expect(orchestrator.querySelector(".bg-waiting")).toBeNull();
+  const lead = contextList().getByRole("meter", { name: "リード のコンテキスト" });
+  expect(lead.querySelector(".bg-waiting")).toBeNull();
 });
 
 test("一度も取れていない行は名前だけを出し、割合と棒を出さない", async () => {
   const contextUsage = vi.fn(async (id: string) =>
-    id === sampleOrchestrator.id ? usage({}) : { known: false, percent: 0, tokens: 0, maxTokens: 0, high: false },
+    id === sampleLead.id ? usage({}) : { known: false, percent: 0, tokens: 0, maxTokens: 0, high: false },
   );
   renderWithApi(<SidePanel task={task} onOpen={() => {}} />, { api: fakeApi({ contextUsage }) });
 
@@ -97,8 +97,8 @@ test("下に見出し「成果」があり、エージェントの枚(状態、�
   expect(screen.queryByRole("button", { name: /を拒否$/ })).toBeNull();
 });
 
-test("オーケストレーターだけのタスクでは、見出し「成果」を出さない", () => {
-  renderWithApi(<SidePanel task={sampleOrchestratedTask} onOpen={() => {}} />);
+test("リードだけのタスクでは、見出し「成果」を出さない", () => {
+  renderWithApi(<SidePanel task={sampleLeadTask} onOpen={() => {}} />);
 
   expect(screen.getByRole("heading", { name: "コンテキスト" })).toBeTruthy();
   expect(screen.queryByRole("heading", { name: "成果" })).toBeNull();

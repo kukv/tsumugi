@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { OrchestratorGlyph, StatusGlyph } from "./StatusGlyph";
+import { LeadGlyph, StatusGlyph } from "./StatusGlyph";
 
 const meta: Meta<typeof StatusGlyph> = { title: "ui/StatusGlyph", component: StatusGlyph };
 export default meta;
@@ -27,12 +27,12 @@ export const エージェント: StoryObj<typeof StatusGlyph> = {
   ),
 };
 
-export const オーケストレーター: StoryObj<typeof StatusGlyph> = {
+export const リード: StoryObj<typeof StatusGlyph> = {
   render: () => (
     <ul className="m-0 flex list-none flex-col gap-2 p-6">
       {statuses.map(([status, label]) => (
         <li key={status} className="flex items-center gap-2">
-          <OrchestratorGlyph status={status} />
+          <LeadGlyph status={status} />
           <span>指揮 {label}</span>
           <code className="text-xs text-ink-sub">{status}</code>
         </li>

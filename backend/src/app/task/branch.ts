@@ -60,9 +60,9 @@ export async function cutBranch(
   return name;
 }
 
-// cutLeadBranch はリードの worktree(名前が worktree の、どのシニアにも渡していないチェックアウト)にブランチを切り、
+// cutLeadBranch はリードの worktree(名前が worktree の、どのエージェントにも渡していないチェックアウト)にブランチを切り、
 // 保存して TaskChanged を発行し、切った名前を返す。タスクのブランチ名がまだ決まっていなければ proposed に決める。
-// シニアが使っているか、もうブランチのあるチェックアウトなら、git に触れずに ConflictError(Task.giveCheckoutBranch)。
+// エージェントが使っているか、もうブランチのあるチェックアウトなら、git に触れずに ConflictError(Task.giveCheckoutBranch)。
 // cutBranch と同じ理由で、Service が mu の中で呼ぶ。
 export async function cutLeadBranch(
   d: Deps,

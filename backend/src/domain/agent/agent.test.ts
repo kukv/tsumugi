@@ -93,13 +93,17 @@ describe("TestParseRole", () => {
   const cases: [string, agent.Role][] = [
     ["", agent.roleAgent],
     ["agent", agent.roleAgent],
-    ["orchestrator", agent.roleOrchestrator],
+    ["orchestrator", agent.roleLead],
   ];
   for (const [raw, want] of cases) {
     test(quote(raw), () => {
       expect(agent.parseRole(raw)).toBe(want);
     });
   }
+  test("parseRole は lead と前の名前 orchestrator をリードにする", () => {
+    expect(agent.parseRole("lead")).toBe(agent.roleLead);
+    expect(agent.parseRole("orchestrator")).toBe(agent.roleLead);
+  });
   test(quote("boss"), () => {
     expect(() => agent.parseRole("boss")).toThrow(ValidationError);
     expect(() => agent.parseRole("boss")).toThrow(
@@ -116,10 +120,10 @@ describe("TestIsLeadName", () => {
   });
 });
 
-describe("TestNewOrchestrator", () => {
-  test("NewOrchestrator", () => {
-    const o = agent.newOrchestrator(agent.newID(), fspathtest.abs("/ws/a/tasks/x"));
-    expect(agent.isOrchestrator(o.role)).toBe(true);
+describe("TestNewLead", () => {
+  test("NewLead", () => {
+    const o = agent.newLead(agent.newID(), fspathtest.abs("/ws/a/tasks/x"));
+    expect(agent.isLead(o.role)).toBe(true);
     expect(o.name.equals(agent.leadName())).toBe(true);
     expect(o.worktree.toString()).toBe(fspathtest.path("/ws/a/tasks/x"));
     expect(agent.leadName().toString()).toBe("lead");
@@ -155,7 +159,7 @@ describe("TestNewAgentApproval", () => {
   });
 
   test("リードは承認済みで作る", () => {
-    const o = agent.newOrchestrator(agent.newID(), fspath.newAbs(fspathtest.path("/w/t")));
+    const o = agent.newLead(agent.newID(), fspath.newAbs(fspathtest.path("/w/t")));
     expect(agent.isApproved(o.approval)).toBe(true);
   });
 });

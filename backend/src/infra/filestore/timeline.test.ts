@@ -107,7 +107,7 @@ describe("TestEventFromToRoundTrip", () => {
         at,
         role: timeline.roleUser,
         text: "進めて",
-        from: timeline.fromOrchestrator,
+        from: timeline.fromLead,
       }),
       new timeline.Event({ kind: timeline.kindMessage, at, role: timeline.roleUser, text: "見て", to: "aurora" }),
     ];

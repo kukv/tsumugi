@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { TaskView } from "../../api/client";
-import { sampleOrchestrator, sampleTask, sampleTeamAgent, sampleTeamTask, sampleTree } from "../../testing/samples";
+import { sampleLead, sampleTask, sampleTeamAgent, sampleTeamTask, sampleTree } from "../../testing/samples";
 import { waitingCount, waitingMembers, workspaceColors, workspaceWaiting } from "./workspaceOrder";
 
 const idle: TaskView = { ...sampleTask, agents: sampleTask.agents.map((a) => ({ ...a, status: "idle" })) };
@@ -16,10 +16,10 @@ describe("workspaceColors", () => {
 });
 
 describe("waitingCount", () => {
-  it("オーケストレーターの返事待ちも数える", () => {
+  it("リードの返事待ちも数える", () => {
     const task: TaskView = {
       ...sampleTeamTask,
-      agents: sampleTeamTask.agents.map((a) => (a.role === "orchestrator" ? { ...a, status: "waiting" } : a)),
+      agents: sampleTeamTask.agents.map((a) => (a.role === "lead" ? { ...a, status: "waiting" } : a)),
     };
     expect(waitingCount(task)).toBe(2);
   });
@@ -36,18 +36,18 @@ describe("workspaceWaiting", () => {
 });
 
 describe("waitingMembers", () => {
-  it("全ワークスペースの返事待ちを、オーケストレーターも含めてツリーの順に並べる", () => {
-    const orchestrator = { ...sampleOrchestrator, status: "waiting" };
+  it("全ワークスペースの返事待ちを、リードも含めてツリーの順に並べる", () => {
+    const lead = { ...sampleLead, status: "waiting" };
     const team: TaskView = {
       ...sampleTeamTask,
       workspace: "task-mgmt",
-      agents: [orchestrator, ...sampleTeamTask.agents.slice(1)],
+      agents: [lead, ...sampleTeamTask.agents.slice(1)],
     };
     const tree = [sampleTree[0], { ...sampleTree[1], tasks: [team] }];
     expect(waitingMembers(tree)).toEqual([
       { task: sampleTask, agent: sampleTask.agents[0] },
       { task: sampleTeamTask, agent: sampleTeamAgent },
-      { task: team, agent: orchestrator },
+      { task: team, agent: lead },
       { task: team, agent: sampleTeamAgent },
     ]);
   });

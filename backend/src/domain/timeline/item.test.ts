@@ -230,7 +230,7 @@ describe("TestIsOutgoing", () => {
   const tests: { name: string; item: timeline.Item; want: boolean }[] = [
     { name: "利用者", item: new timeline.Item({ kind: msg, role: user }), want: true },
     {
-      name: "オーケストレーター",
+      name: "リード",
       item: new timeline.Item({ kind: msg, role: user, from: "lead" }),
       want: true,
     },
@@ -353,10 +353,10 @@ describe("TestToolLabel", () => {
   }
 });
 
-// オーケストレーターの会話では、エージェントを作った指示、送った文、届いた文を、吹き出しにせず作業の行にする。
-describe("TestBuildOrchestratorFoldsRelay", () => {
-  test("BuildOrchestratorFoldsRelay", () => {
-    const items = timeline.buildOrchestrator(
+// リードの会話では、エージェントを作った指示、送った文、届いた文を、吹き出しにせず作業の行にする。
+describe("TestBuildLeadFoldsRelay", () => {
+  test("BuildLeadFoldsRelay", () => {
+    const items = timeline.buildLead(
       [
         use({
           at: t0,
@@ -392,10 +392,10 @@ describe("TestBuildOrchestratorFoldsRelay", () => {
   });
 });
 
-// 利用者がエージェントに直接書いた文の写しは、オーケストレーターの会話に出さない(CLI には知らせる)。
-describe("TestBuildOrchestratorDropsUserNotice", () => {
-  test("BuildOrchestratorDropsUserNotice", () => {
-    const items = timeline.buildOrchestrator(
+// 利用者がエージェントに直接書いた文の写しは、リードの会話に出さない(CLI には知らせる)。
+describe("TestBuildLeadDropsUserNotice", () => {
+  test("BuildLeadDropsUserNotice", () => {
+    const items = timeline.buildLead(
       [
         message({ role: user, to: "aurora", text: "止めて" }),
         message({ role: user, text: "まとめて" }),
@@ -408,9 +408,9 @@ describe("TestBuildOrchestratorDropsUserNotice", () => {
 });
 
 // 送れなかった ws_msg は、作業の行のまま失敗として残る(画面は作業をたたんでいても失敗を見せる)。
-describe("TestBuildOrchestratorKeepsFailedSend", () => {
-  test("BuildOrchestratorKeepsFailedSend", () => {
-    const items = timeline.buildOrchestrator(
+describe("TestBuildLeadKeepsFailedSend", () => {
+  test("BuildLeadKeepsFailedSend", () => {
+    const items = timeline.buildLead(
       [
         use({ toolUseID: "W", toolName: timeline.toolWsMsg, input: { to: "aurora", text: "a" } }),
         result({ toolUseID: "W", output: "いまの状態ではできません", isError: true }),
@@ -428,9 +428,9 @@ describe("TestBuildOrchestratorKeepsFailedSend", () => {
 });
 
 // 実機の並び(2026-12-21): 許可確認を待つ間に報告が届き、許可のあとで Bash の結果が来る。
-describe("TestBuildOrchestratorRealOrder", () => {
-  test("BuildOrchestratorRealOrder", () => {
-    const items = timeline.buildOrchestrator(
+describe("TestBuildLeadRealOrder", () => {
+  test("BuildLeadRealOrder", () => {
+    const items = timeline.buildLead(
       [
         message({ role: user, text: "コミット数も" }),
         use({ toolUseID: "W1", toolName: timeline.toolWsMsg, input: { to: "a", text: "数えて" } }),
@@ -457,10 +457,10 @@ describe("TestBuildOrchestratorRealOrder", () => {
   });
 });
 
-// オーケストレーターの会話では、アプリからの知らせ(引き継ぎ)を吹き出しにせず、作業の「引き継ぎ」の行にする。
-describe("TestBuildOrchestratorFoldsHandoff", () => {
-  test("BuildOrchestratorFoldsHandoff", () => {
-    const items = timeline.buildOrchestrator(
+// リードの会話では、アプリからの知らせ(引き継ぎ)を吹き出しにせず、作業の「引き継ぎ」の行にする。
+describe("TestBuildLeadFoldsHandoff", () => {
+  test("BuildLeadFoldsHandoff", () => {
+    const items = timeline.buildLead(
       [
         message({ role: user, from: timeline.fromApp, text: "引き継ぎの本文", at: t0 }),
         message({ role: user, text: "お願いします", at: t0 }),
@@ -486,7 +486,7 @@ describe("TestBuildOrchestratorFoldsHandoff", () => {
 describe("TestBuildKeepsAppNotice", () => {
   test("BuildKeepsAppNotice", () => {
     const items = timeline.build(
-      [message({ role: user, from: timeline.fromApp, text: "オーケストレーターが付きました" })],
+      [message({ role: user, from: timeline.fromApp, text: "リードが付きました" })],
       neverLive,
     );
     expect(itemKinds(items)).toEqual([timeline.itemMessage]);
@@ -495,10 +495,10 @@ describe("TestBuildKeepsAppNotice", () => {
   });
 });
 
-// 利用者に向けた知らせは、オーケストレーターの会話でも作業にたたまない(たたむと気づけない)。
-describe("TestBuildOrchestratorShowsNoticeToUser", () => {
-  test("BuildOrchestratorShowsNoticeToUser", () => {
-    const items = timeline.buildOrchestrator(
+// 利用者に向けた知らせは、リードの会話でも作業にたたまない(たたむと気づけない)。
+describe("TestBuildLeadShowsNoticeToUser", () => {
+  test("BuildLeadShowsNoticeToUser", () => {
+    const items = timeline.buildLead(
       [message({ role: user, from: timeline.fromAppToUser, text: timeline.sessionRestarted })],
       neverLive,
     );

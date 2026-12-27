@@ -4,7 +4,7 @@ export * from "./digest";
 export * from "./event";
 export {
   build,
-  buildOrchestrator,
+  buildLead,
   isItemError,
   isItemMessage,
   isItemPermission,

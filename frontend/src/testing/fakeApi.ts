@@ -3,8 +3,8 @@ import {
   sampleChanges,
   sampleCommands,
   sampleNoPullRequest,
-  sampleOrchestrator,
-  sampleOrchestratorTimeline,
+  sampleLead,
+  sampleLeadTimeline,
   samplePullRequest,
   sampleRepos,
   sampleSettings,
@@ -15,9 +15,9 @@ import {
   sampleTree,
 } from "./samples";
 
-// 時系列の既定。オーケストレーターのいるタスクの 2 体はそれぞれの会話、ほかは sampleTimeline
+// 時系列の既定。リードのいるタスクの 2 体はそれぞれの会話、ほかは sampleTimeline
 const timelines: Record<string, ItemView[]> = {
-  [sampleOrchestrator.id]: sampleOrchestratorTimeline,
+  [sampleLead.id]: sampleLeadTimeline,
   [sampleTeamAgent.id]: sampleTeamAgentTimeline,
 };
 

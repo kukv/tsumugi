@@ -41,17 +41,17 @@ export function newAgent(name: string): agent.Agent {
   );
 }
 
-// teamTask はオーケストレーターと aurora・warden-tf のエージェントがいるタスク。
+// teamTask はリードと aurora・warden-tf のエージェントがいるタスク。
 export function teamTask(): task.Task {
   return new task.Task({
     id: task.newID(),
     workspace: workspace.newName("alpha"),
     name: task.newName("fix-login"),
     dir: fspathtest.abs("/ws/alpha/tasks/fix-login"),
-    mode: task.modeOrchestrated,
-    orchestrator: {
+    mode: task.modeLead,
+    lead: {
       ok: true,
-      value: agent.newOrchestrator(agent.newID(), fspathtest.abs("/ws/alpha/tasks/fix-login")),
+      value: agent.newLead(agent.newID(), fspathtest.abs("/ws/alpha/tasks/fix-login")),
     },
     agents: [newAgent("aurora"), newAgent("warden-tf")],
   });
@@ -68,10 +68,10 @@ export function soloTask(): task.Task {
   });
 }
 
-// orchestratorOf は t のオーケストレーター。いなければ投げる(テストの前提が崩れている)。
-export function orchestratorOf(t: task.Task): agent.Agent {
-  const o = t.orchestratorIfAny();
-  if (!o.ok) throw new Error("オーケストレーターのいないタスクです");
+// leadOf は t のリード。いなければ投げる(テストの前提が崩れている)。
+export function leadOf(t: task.Task): agent.Agent {
+  const o = t.leadIfAny();
+  if (!o.ok) throw new Error("リードのいないタスクです");
   return o.value;
 }
 

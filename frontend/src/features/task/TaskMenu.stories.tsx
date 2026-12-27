@@ -30,5 +30,5 @@ type Story = StoryObj<typeof TaskMenu>;
 
 export const 通常: Story = { args: { task: sampleTask } };
 
-// エージェントを足すのはオーケストレーターの仕事なので、「エージェントを追加」は無い
-export const オーケストレーターのいるタスク: Story = { args: { task: sampleTeamTask } };
+// エージェントを足すのはリードの仕事なので、「エージェントを追加」は無い
+export const リードのいるタスク: Story = { args: { task: sampleTeamTask } };

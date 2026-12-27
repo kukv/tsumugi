@@ -16,15 +16,15 @@ import {
   first,
   messageOf,
   newEnv,
-  orchestratedTask,
-  orchestratorOf,
+  leadTask,
+  leadOf,
   path,
   paths,
   soloRepoDir,
   soloWorktree,
   spawn,
   legacySolo,
-  unbranchedSenior,
+  unbranchedAgent,
 } from "./helpers.test";
 import { FetchFailedError, NeedBaseError, Service } from "./service";
 
@@ -43,13 +43,13 @@ describe("TestCreateOneRepo", () => {
     const got = await e.svc.create(e.in);
     // ブランチは変更するときに切るので、作るときは調べも切りもしない
     expect(e.git.methods()).toEqual(["Fetch", "DefaultBranch", "AddDetachedWorktree"]);
-    // リポが 1 つでもリードを置き、シニアはまだいない
-    expect(got.isOrchestrated()).toBe(true);
+    // リポが 1 つでもリードを置き、エージェントはまだいない
+    expect(got.hasLead()).toBe(true);
     expect(e.tasks.items).toEqual([got]);
     expect(got.name).toEqual(e.in.name);
     expect(got.dir).toEqual(abs("/ws/alpha/tasks/ログインを直す"));
     expect(got.agents).toEqual([]);
-    expect(orchestratorOf(got).worktree).toEqual(got.dir);
+    expect(leadOf(got).worktree).toEqual(got.dir);
     expect(got.checkouts.length).toBe(1);
     const c = first(got.checkouts);
     expect(c.name.toString()).toBe("tsumugi");
@@ -71,10 +71,10 @@ describe("TestMigrateSolo", () => {
     expect(got.migrated.length).toBe(1);
     const m = first(got.migrated);
     expect(m.id).toEqual(solo.id);
-    expect(m.isOrchestrated()).toBe(true);
-    expect(agent.isOrchestrator(orchestratorOf(m).role)).toBe(true);
-    expect(orchestratorOf(m).worktree).toEqual(solo.dir);
-    // 元のエージェントはシニアとして残り、チェックアウトはその worktree だけ
+    expect(m.hasLead()).toBe(true);
+    expect(agent.isLead(leadOf(m).role)).toBe(true);
+    expect(leadOf(m).worktree).toEqual(solo.dir);
+    // 元のエージェントはリードにならず、そのまま agents に残る。チェックアウトはその worktree だけ
     expect(m.agents).toEqual(solo.agents);
     expect(m.checkouts.map((c) => c.worktree)).toEqual([abs(soloWorktree)]);
     // 保存して発行する。リード付きのタスクは変えない
@@ -133,8 +133,8 @@ describe("TestMigrateSolo", () => {
   });
 });
 
-describe("TestCreateOrchestrated", () => {
-  test("CreateOrchestrated", async () => {
+describe("TestCreateWithLead", () => {
+  test("CreateWithLead", async () => {
     const e = newEnv();
     e.in = { ...e.in, repos: choices("/ghq/github.com/kukv/aurora", "/ghq/github.com/kukv/stratus") };
 
@@ -148,11 +148,11 @@ describe("TestCreateOrchestrated", () => {
       "AddDetachedWorktree",
       "AddDetachedWorktree",
     ]);
-    expect(got.isOrchestrated()).toBe(true);
+    expect(got.hasLead()).toBe(true);
     expect(got.checkouts.length).toBe(2);
     expect(got.agents.length).toBe(0);
-    const o = orchestratorOf(got);
-    expect(agent.isOrchestrator(o.role)).toBe(true);
+    const o = leadOf(got);
+    expect(agent.isLead(o.role)).toBe(true);
     expect(o.worktree).toEqual(got.dir);
     expect(got.dir.toString()).toBe(path("/ws/alpha/tasks/fix-login"));
     expect(e.tasks.items.length).toBe(1);
@@ -174,12 +174,12 @@ describe("TestCreateNoRepos", () => {
     const e = newEnv();
     e.in = { ...e.in, repos: [] };
     const got = await e.svc.create(e.in);
-    expect(got.isOrchestrated()).toBe(true);
+    expect(got.hasLead()).toBe(true);
     expect(got.checkouts).toEqual([]);
     expect(got.agents).toEqual([]);
-    expect(orchestratorOf(got).worktree).toEqual(abs("/ws/alpha/tasks/fix-login"));
+    expect(leadOf(got).worktree).toEqual(abs("/ws/alpha/tasks/fix-login"));
     expect(e.git.methods()).toEqual([]);
-    // オーケストレーターの作業場所なので、worktree が無くてもディレクトリは作る
+    // リードの作業場所なので、worktree が無くてもディレクトリは作る
     expect(e.dirs.has(got.dir)).toBe(true);
     expect(e.tasks.items).toEqual([got]);
   });
@@ -294,8 +294,8 @@ describe("TestCreateCleansUpOnSecondWorktreeFailure", () => {
   });
 });
 
-describe("TestCreateOrchestratedSaveFailure", () => {
-  test("CreateOrchestratedSaveFailure", async () => {
+describe("TestCreateWithLeadSaveFailure", () => {
+  test("CreateWithLeadSaveFailure", async () => {
     const e = newEnv();
     e.in = { ...e.in, repos: choices("/ghq/github.com/kukv/aurora", "/ghq/github.com/kukv/stratus") };
     const boom = new Error("save failed");
@@ -401,7 +401,7 @@ describe("TestCloseClean", () => {
 describe("TestCloseWithoutBranch", () => {
   test("CloseWithoutBranch", async () => {
     const e = newEnv();
-    const tk = await unbranchedSenior(e);
+    const tk = await unbranchedAgent(e);
     const wt = first(tk.agents).worktree.toString();
 
     // ブランチが無くても、未コミットか未 push があれば何も消さずに止める
@@ -461,7 +461,7 @@ describe("TestCloseAfterWorktreeRemoved", () => {
 describe("TestCloseWithoutBranchAfterWorktreeRemoved", () => {
   test("CloseWithoutBranchAfterWorktreeRemoved", async () => {
     const e = newEnv();
-    const tk = await unbranchedSenior(e);
+    const tk = await unbranchedAgent(e);
     // ブランチを切る前に、利用者が worktree のディレクトリを手で消した
     e.dirs.drop(first(tk.agents).worktree);
 
@@ -589,17 +589,17 @@ describe("TestCloseDirtiedWhileStopping", () => {
 describe("TestCloseRetiresBeforeStopping", () => {
   test("CloseRetiresBeforeStopping", async () => {
     const e = newEnv();
-    const tk = await orchestratedTask(e);
+    const tk = await leadTask(e);
     const a = await spawn(e, tk.id, "aurora");
     e.git.calls = [];
-    const members = [orchestratorOf(tk).id, a.id];
+    const members = [leadOf(tk).id, a.id];
     // 止まる直前にエージェントがファイルを書いた
     e.stopper.onStop = () => {
       e.git.dirt.set(a.worktree.toString(), new task.Dirtiness({ uncommitted: ["?? late.txt"] }));
     };
 
     expect(await caught(e.svc.close(tk.id))).toBeInstanceOf(ConflictError);
-    // オーケストレーターも含めて全員を Retire し、閉じるのをやめたので全員を戻す
+    // リードも含めて全員を Retire し、閉じるのをやめたので全員を戻す
     expect(e.stopper.retired).toEqual(members);
     expect(e.stopper.reinstated).toEqual(members);
     expect(e.stopper.stopped).toEqual([]);
@@ -609,13 +609,13 @@ describe("TestCloseRetiresBeforeStopping", () => {
   });
 });
 
-describe("TestCloseOrchestrated", () => {
-  test("CloseOrchestrated", async () => {
+describe("TestCloseWithLead", () => {
+  test("CloseWithLead", async () => {
     const e = newEnv();
-    const tk = await orchestratedTask(e);
+    const tk = await leadTask(e);
     const a = await spawn(e, tk.id, "aurora");
     e.git.calls = [];
-    const members = [orchestratorOf(tk).id, a.id];
+    const members = [leadOf(tk).id, a.id];
 
     await e.svc.close(tk.id);
     // 調べて消すのはエージェントの worktree と、使っていないチェックアウト(stratus)
@@ -646,10 +646,10 @@ describe("TestCloseOrchestrated", () => {
   });
 });
 
-describe("TestCloseOrchestratedIdleCheckoutRemoved", () => {
-  test("CloseOrchestratedIdleCheckoutRemoved", async () => {
+describe("TestCloseWithLeadIdleCheckoutRemoved", () => {
+  test("CloseWithLeadIdleCheckoutRemoved", async () => {
     const e = newEnv();
-    const tk = await orchestratedTask(e);
+    const tk = await leadTask(e);
     // 誰も使っていないチェックアウトのディレクトリを利用者が手で消した
     e.dirs.drop(abs("/ws/alpha/tasks/fix-login/stratus"));
 
@@ -663,7 +663,7 @@ describe("TestCloseOrchestratedIdleCheckoutRemoved", () => {
 
 // stratus(誰も使っていないチェックアウト)でリードがブランチ fix-login を切ったあとのタスクを返す。
 async function leadBranchedTask(e: Env): Promise<task.Task> {
-  let tk = await orchestratedTask(e);
+  let tk = await leadTask(e);
   const c = tk.findCheckout("stratus");
   const fixLogin = branch.newName("fix-login");
   await e.git.switchCreate(c.worktree, fixLogin);
@@ -702,15 +702,15 @@ describe("TestCloseLeadBranchDeletes", () => {
 describe("TestCloseRetireFailureReinstatesAll", () => {
   test("CloseRetireFailureReinstatesAll", async () => {
     const e = newEnv();
-    const tk = await orchestratedTask(e);
+    const tk = await leadTask(e);
     const a = await spawn(e, tk.id, "aurora");
     e.git.calls = [];
     const boom = new Error("stop failed");
     e.stopper.retireErrs.set(a.id.toString(), boom);
-    const members = [orchestratorOf(tk).id, a.id];
+    const members = [leadOf(tk).id, a.id];
 
     expect(await caught(e.svc.close(tk.id))).toBe(boom);
-    // 止められなかったので閉じるのをやめ、先に Retire したオーケストレーターも含めて全員を戻す
+    // 止められなかったので閉じるのをやめ、先に Retire したリードも含めて全員を戻す
     expect(e.stopper.retired).toEqual(members);
     expect(e.stopper.reinstated).toEqual(members);
     // 止めたあとの確認にも進まない
@@ -720,10 +720,10 @@ describe("TestCloseRetireFailureReinstatesAll", () => {
   });
 });
 
-// pendingSenior は、ワークスペースが承認を求めるタスクに aurora を作った(承認待ちの)ときのタスクとシニアと、
+// pendingAgent は、ワークスペースが承認を求めるタスクに aurora を作った(承認待ちの)ときのタスクとエージェントと、
 // そこまでに出たイベントの数を返す。
-async function pendingSenior(e: Env): Promise<{ tk: task.Task; a: agent.Agent; published: number }> {
-  const tk = await orchestratedTask(e);
+async function pendingAgent(e: Env): Promise<{ tk: task.Task; a: agent.Agent; published: number }> {
+  const tk = await leadTask(e);
   const a = await spawn(e, tk.id, "aurora");
   return { tk, a, published: e.pub.events().length };
 }
@@ -731,7 +731,7 @@ async function pendingSenior(e: Env): Promise<{ tk: task.Task; a: agent.Agent; p
 describe("TestApprovePersists", () => {
   test("通すと保存して TaskChanged を 1 回出し、true を返す", async () => {
     const e = newEnv();
-    const { tk, a, published } = await pendingSenior(e);
+    const { tk, a, published } = await pendingAgent(e);
     expect(await e.svc.approve(tk.id, a.name)).toBe(true);
     const saved = await e.tasks.find(tk.id);
     expect(saved.agents.map((x) => x.approval)).toEqual([agent.approvalApproved]);
@@ -740,7 +740,7 @@ describe("TestApprovePersists", () => {
 
   test("もう承認済みなら保存も発行もせず false", async () => {
     const e = newEnv();
-    const { tk, a } = await pendingSenior(e);
+    const { tk, a } = await pendingAgent(e);
     await e.svc.approve(tk.id, a.name);
     const published = e.pub.events().length;
     const update = spyOn(e.tasks, "update");
@@ -753,7 +753,7 @@ describe("TestApprovePersists", () => {
 describe("TestApproveLead", () => {
   test("リードの名前は ConflictError で、保存しない", async () => {
     const e = newEnv();
-    const { tk, published } = await pendingSenior(e);
+    const { tk, published } = await pendingAgent(e);
     const update = spyOn(e.tasks, "update");
     await expect(e.svc.approve(tk.id, agent.leadName())).rejects.toBeInstanceOf(ConflictError);
     expect(update).not.toHaveBeenCalled();
@@ -764,7 +764,7 @@ describe("TestApproveLead", () => {
 describe("TestApproveUnknown", () => {
   test("居ない名前は NotFoundError で、保存しない", async () => {
     const e = newEnv();
-    const { tk, published } = await pendingSenior(e);
+    const { tk, published } = await pendingAgent(e);
     const update = spyOn(e.tasks, "update");
     await expect(e.svc.approve(tk.id, agent.newName("stratus"))).rejects.toBeInstanceOf(NotFoundError);
     expect(update).not.toHaveBeenCalled();
@@ -773,23 +773,23 @@ describe("TestApproveUnknown", () => {
 });
 
 describe("TestApprovePendingIn", () => {
-  test("承認を求めないワークスペースの承認待ちのシニアを承認済みにして保存し、タスクごとに TaskChanged を出す", async () => {
+  test("承認を求めないワークスペースの承認待ちのエージェントを承認済みにして保存し、タスクごとに TaskChanged を出す", async () => {
     const e = newEnv();
-    const { tk, published } = await pendingSenior(e);
+    const { tk, published } = await pendingAgent(e);
     const other = (await e.tasks.find(tk.id)).with({ id: task.newID(), workspace: workspace.newName("other") });
     await e.tasks.save(other);
     const ws = await e.deps.workspaces.find(tk.workspace);
     await e.svc.approvePendingIn(workspace.withSpecReview(ws, false));
     const saved = await e.tasks.find(tk.id);
     expect(saved.agents.map((x) => x.approval)).toEqual([agent.approvalApproved]);
-    expect(saved.orchestrator).toEqual(tk.orchestrator);
+    expect(saved.lead).toEqual(tk.lead);
     expect((await e.tasks.find(other.id)).agents.map((x) => x.approval)).toEqual([agent.approvalPending]);
     expect(e.pub.events().slice(published)).toEqual([{ type: "TaskChanged", task: tk.id }]);
   });
 
   test("承認を求めるワークスペースなら保存も発行もしない", async () => {
     const e = newEnv();
-    const { tk, published } = await pendingSenior(e);
+    const { tk, published } = await pendingAgent(e);
     const update = spyOn(e.tasks, "update");
     await e.svc.approvePendingIn(await e.deps.workspaces.find(tk.workspace));
     expect(update).not.toHaveBeenCalled();

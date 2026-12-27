@@ -61,16 +61,19 @@ export function parseID(raw: string): ID {
 }
 
 // タスクの進め方。solo は移す前の保存データにだけある(起動のときに migrateSolo でリード付きに移す)。
-export type Mode = "solo" | "orchestrated";
+export type Mode = "solo" | "lead";
 
 export const modeSolo: Mode = "solo";
-export const modeOrchestrated: Mode = "orchestrated";
+export const modeLead: Mode = "lead";
 
+// 保存された進め方を検証して戻す。前の名前 orchestrated は modeLead にする(前の版の保存データのため)。
 export function parseMode(raw: string): Mode {
   switch (raw) {
     case modeSolo:
-    case modeOrchestrated:
+    case modeLead:
       return raw;
+    case "orchestrated":
+      return modeLead;
   }
   throw new ValidationError(`タスクの進め方 ${quote(raw)} が正しくありません`);
 }
@@ -78,8 +81,8 @@ export function parseMode(raw: string): Mode {
 export function isSolo(m: Mode): boolean {
   return m === modeSolo;
 }
-export function isOrchestrated(m: Mode): boolean {
-  return m === modeOrchestrated;
+export function hasLead(m: Mode): boolean {
+  return m === modeLead;
 }
 
 // Task の組み立てに使う値。省いたものは空(ブランチと表示名は空の値、配列は空)。
@@ -91,12 +94,12 @@ export type TaskInit = {
   readonly title?: Title;
   readonly dir: fspath.Abs;
   readonly mode: Mode;
-  readonly orchestrator?: Maybe<agent.Agent>;
+  readonly lead?: Maybe<agent.Agent>;
   readonly agents?: readonly agent.Agent[];
   readonly checkouts?: readonly Checkout[];
 };
 
-const noOrchestrator: Maybe<agent.Agent> = { ok: false };
+const noLead: Maybe<agent.Agent> = { ok: false };
 
 export class Task {
   readonly id: ID;
@@ -108,10 +111,10 @@ export class Task {
   readonly title: Title;
   readonly dir: fspath.Abs;
   readonly mode: Mode;
-  // オーケストレーター。ソロのタスクでは ok が false
+  // リード。ソロのタスクでは ok が false
   // (agent.ID と agent.Name には空の値が無いので Maybe で持つ)。
-  readonly orchestrator: Maybe<agent.Agent>;
-  // エージェントだけを持つ(オーケストレーターは入れない)。
+  readonly lead: Maybe<agent.Agent>;
+  // エージェントだけを持つ(リードは入れない)。
   readonly agents: readonly agent.Agent[];
   // 選んだリポごとの置き場所。ソロのタスクは持たない。
   readonly checkouts: readonly Checkout[];
@@ -124,7 +127,7 @@ export class Task {
     this.title = init.title ?? zeroTitle;
     this.dir = init.dir;
     this.mode = init.mode;
-    this.orchestrator = init.orchestrator ?? noOrchestrator;
+    this.lead = init.lead ?? noLead;
     this.agents = init.agents ?? [];
     this.checkouts = init.checkouts ?? [];
   }
@@ -139,7 +142,7 @@ export class Task {
       title: this.title,
       dir: this.dir,
       mode: this.mode,
-      orchestrator: this.orchestrator,
+      lead: this.lead,
       agents: this.agents,
       checkouts: this.checkouts,
       ...changes,
@@ -162,27 +165,27 @@ export class Task {
   isSolo(): boolean {
     return isSolo(this.mode);
   }
-  isOrchestrated(): boolean {
-    return isOrchestrated(this.mode);
+  hasLead(): boolean {
+    return hasLead(this.mode);
   }
 
-  // オーケストレーターのいるタスクなら、そのオーケストレーターを返す。
-  // (オーケストレートされたタスクかと、オーケストレーターを持っているかを、ここで両方確かめる)
+  // リードのいるタスクなら、そのリードを返す。
+  // (オーケストレートされたタスクかと、リードを持っているかを、ここで両方確かめる)
   // branch.ts などから使うので公開している。
-  orchestratorIfAny(): Maybe<agent.Agent> {
-    return this.isOrchestrated() ? this.orchestrator : noOrchestrator;
+  leadIfAny(): Maybe<agent.Agent> {
+    return this.hasLead() ? this.lead : noLead;
   }
 
-  // id がこのタスクのオーケストレーターかを返す。ソロのタスクには当たらない。
+  // id がこのタスクのリードかを返す。ソロのタスクには当たらない。
   // branch.ts などから使うので公開している。
-  isOrchestrator(id: agent.ID): boolean {
-    const o = this.orchestratorIfAny();
+  isLead(id: agent.ID): boolean {
+    const o = this.leadIfAny();
     return o.ok && o.value.id.equals(id);
   }
 
-  // オーケストレーター(いれば先頭)とエージェントを返す。
+  // リード(いれば先頭)とエージェントを返す。
   members(): readonly agent.Agent[] {
-    const o = this.orchestratorIfAny();
+    const o = this.leadIfAny();
     if (!o.ok) {
       return [...this.agents];
     }
@@ -195,9 +198,9 @@ export class Task {
     return this.agents.findIndex((a) => a.id.equals(id));
   }
 
-  // ID のエージェント(オーケストレーターを含む)を返す。なければ NotFoundError。
+  // ID のエージェント(リードを含む)を返す。なければ NotFoundError。
   agent(id: agent.ID): agent.Agent {
-    const o = this.orchestratorIfAny();
+    const o = this.leadIfAny();
     if (o.ok && o.value.id.equals(id)) {
       return o.value;
     }
@@ -208,10 +211,10 @@ export class Task {
     return a;
   }
 
-  // 同じ ID のエージェント(オーケストレーターを含む)を置き換えたコピーを返す。元の Task は変えない。
+  // 同じ ID のエージェント(リードを含む)を置き換えたコピーを返す。元の Task は変えない。
   replaceAgent(a: agent.Agent): Task {
-    if (this.isOrchestrator(a.id)) {
-      return this.with({ orchestrator: { ok: true, value: a } });
+    if (this.isLead(a.id)) {
+      return this.with({ lead: { ok: true, value: a } });
     }
     const i = this.index(a.id);
     if (i < 0) {
@@ -220,30 +223,30 @@ export class Task {
     return this.with({ agents: this.agents.with(i, a) });
   }
 
-  // 名前のシニアの spec を承認済みにしたコピーを返す。承認済みならそのまま返す。
+  // 名前のエージェントの spec を承認済みにしたコピーを返す。承認済みならそのまま返す。
   // リードの名前(前の名前を含む)は ConflictError、居なければ NotFoundError。
   approve(name: agent.Name): Task {
-    const a = this.senior(name);
+    const a = this.agentNamed(name);
     return this.replaceAgent(a.with({ approval: agent.approvalApproved }));
   }
 
-  // 名前のシニアの spec がまだ承認待ちかを返す。名前の扱いは approve と同じ。
+  // 名前のエージェントの spec がまだ承認待ちかを返す。名前の扱いは approve と同じ。
   awaitingApproval(name: agent.Name): boolean {
-    return !agent.isApproved(this.senior(name).approval);
+    return !agent.isApproved(this.agentNamed(name).approval);
   }
 
-  // 承認待ちのシニアを全部承認済みにしたコピーを返す。リードは変えない。
+  // 承認待ちのエージェントを全部承認済みにしたコピーを返す。リードは変えない。
   approveAll(): Task {
     return this.with({ agents: this.agents.map((a) => a.with({ approval: agent.approvalApproved })) });
   }
 
-  // spec が承認待ちのシニアがいるかを返す。
+  // spec が承認待ちのエージェントがいるかを返す。
   awaitingAny(): boolean {
     return this.agents.some((a) => !agent.isApproved(a.approval));
   }
 
-  // 名前のシニアを返す。リードの名前(前の名前を含む)は ConflictError、居なければ NotFoundError。
-  private senior(name: agent.Name): agent.Agent {
+  // 名前のエージェントを返す。リードの名前(前の名前を含む)は ConflictError、居なければ NotFoundError。
+  private agentNamed(name: agent.Name): agent.Agent {
     if (agent.isLeadName(name)) {
       throw new ConflictError("リードの spec は承認しません");
     }
@@ -255,7 +258,7 @@ export class Task {
   }
 
   // エージェントの worktree を agents の順に、続けてどのエージェントも使っていないチェックアウトを返す。
-  // オーケストレーターの作業場所(タスクのディレクトリ)は含めない。
+  // リードの作業場所(タスクのディレクトリ)は含めない。
   worktrees(): readonly Worktree[] {
     const ws: Worktree[] = this.agents.map((a) => ({
       name: a.name,
@@ -272,7 +275,7 @@ export class Task {
   }
 
   // エージェントの worktree を agents の順に返す。
-  seniorWorktrees(): readonly fspath.Abs[] {
+  agentWorktrees(): readonly fspath.Abs[] {
     return this.agents.map((a) => a.worktree);
   }
 
@@ -349,11 +352,11 @@ export class Task {
   }
 
   // route.ts
-  requireOrchestrator(caller: agent.ID): void {
-    routeImpl.requireOrchestrator(this, caller);
+  requireLead(caller: agent.ID): void {
+    routeImpl.requireLead(this, caller);
   }
-  requireSenior(caller: agent.ID): void {
-    routeImpl.requireSenior(this, caller);
+  requireAgent(caller: agent.ID): void {
+    routeImpl.requireAgent(this, caller);
   }
   recipient(from: agent.ID, to: agent.Name): agent.Agent {
     return routeImpl.recipient(this, from, to);
@@ -379,19 +382,19 @@ export function dirFor(ws: workspace.Workspace, name: Name): fspath.Abs {
   return ws.dir.join("tasks", name.dirName());
 }
 
-// ws が spec の承認を求めないなら、ts のうち ws に属し、承認待ちのシニアがいるタスクを返す(approveAll で承認済みにするもの)。
+// ws が spec の承認を求めないなら、ts のうち ws に属し、承認待ちのエージェントがいるタスクを返す(approveAll で承認済みにするもの)。
 // 求めるなら空。
 export function approvableIn(ws: workspace.Workspace, ts: readonly Task[]): Task[] {
   if (ws.specReview) return [];
   return ts.filter((t) => t.workspace.equals(ws.name) && t.awaitingAny());
 }
 
-// オーケストレーターと選んだリポの置き場所を持つタスクを作る。エージェントはまだいない。
-export function createOrchestrated(
+// リードと選んだリポの置き場所を持つタスクを作る。エージェントはまだいない。
+export function createWithLead(
   id: ID,
   ws: workspace.Workspace,
   name: Name,
-  orchestrator: agent.Agent,
+  lead: agent.Agent,
   cs: readonly Checkout[],
 ): Task {
   return new Task({
@@ -399,8 +402,8 @@ export function createOrchestrated(
     workspace: ws.name,
     name,
     dir: dirFor(ws, name),
-    mode: modeOrchestrated,
-    orchestrator: { ok: true, value: orchestrator },
+    mode: modeLead,
+    lead: { ok: true, value: lead },
     agents: [],
     checkouts: cs,
   });

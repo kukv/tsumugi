@@ -1,4 +1,4 @@
-// オーケストレーターとエージェントのやり取り(ws_* の道具と、利用者が直接送ったことの知らせ)のユースケースと、
+// リードとエージェントのやり取り(ws_* の道具と、利用者が直接送ったことの知らせ)のユースケースと、
 // それが使う境界の型。
 // Service が WsHandlers を満たし、wsTools に渡すと道具の処理になる。
 // 一覧は WsHandlers の list(呼ぶのは ws_ls だけ)。queueHandoff の本体は handoff.ts に置く。
@@ -14,7 +14,7 @@ import { isQueued } from "../session/errors";
 import * as handoffImpl from "./handoff";
 import type { AddInput, Approved, Member, SpawnInput, WsHandlers } from "./tools";
 
-// Tasks はエージェント(オーケストレーターを含む)からタスクを引く。
+// Tasks はエージェント(リードを含む)からタスクを引く。
 export interface Tasks {
   findByAgent(id: agent.ID, signal?: AbortSignal): Promise<task.Task>;
 }
@@ -26,7 +26,7 @@ export type Added = {
   readonly added: boolean;
 };
 
-// Spawner はタスクにリポを足し、エージェントを 1 体増やし、まだブランチの無いエージェントのブランチを切り、シニアの spec を承認する。
+// Spawner はタスクにリポを足し、エージェントを 1 体増やし、まだブランチの無いエージェントのブランチを切り、エージェントの spec を承認する。
 // 実装は task.Service。
 export interface Spawner {
   // add の ref はリポの名前か本体の絶対パス。base はデフォルトブランチで、渡していなければ空の値。
@@ -35,13 +35,13 @@ export interface Spawner {
   // requireSpawnable は ref(add と同じ)のリポに spawn できるかを、リポを足す前に分かる理由で確かめる。何も書き換えない。
   requireSpawnable(id: task.ID, ref: string, proposed: branch.Name, signal?: AbortSignal): Promise<void>;
   // spawn の ref はチェックアウトの名前かリポのフルパス。proposed はブランチ名で、渡していなければ空の値。
-  // review が真なら作るシニアを承認待ちに、偽なら承認済みにする。
+  // review が真なら作るエージェントを承認待ちに、偽なら承認済みにする。
   spawn(id: task.ID, ref: string, proposed: branch.Name, review: boolean, signal?: AbortSignal): Promise<agent.Agent>;
   // cutBranch は caller の worktree にブランチを切り、切った名前を返す。
   cutBranch(id: task.ID, caller: agent.ID, proposed: branch.Name, signal?: AbortSignal): Promise<branch.Name>;
   // cutLeadBranch はリードの worktree(名前が worktree のチェックアウト)にブランチを切り、切った名前を返す。
   cutLeadBranch(id: task.ID, worktree: agent.Name, proposed: branch.Name, signal?: AbortSignal): Promise<branch.Name>;
-  // approve は名前のシニアの spec を承認済みにして保存する。通したら true、もう承認済みなら何もせず false。
+  // approve は名前のエージェントの spec を承認済みにして保存する。通したら true、もう承認済みなら何もせず false。
   approve(id: task.ID, name: agent.Name, signal?: AbortSignal): Promise<boolean>;
 }
 
@@ -84,7 +84,7 @@ export class Service implements WsHandlers {
     this.deps = deps;
   }
 
-  // spawn はオーケストレーター caller の依頼で input.repo のリポにエージェントを増やし、最初の指示 input.instruction を届ける。
+  // spawn はリード caller の依頼で input.repo のリポにエージェントを増やし、最初の指示 input.instruction を届ける。
   // リポがタスクにまだ無ければ、先に足す(もうあれば add は何もしない)。足せなければ作らない。
   // 足す前に分かる理由(ブランチ名・ブランチの空き・上限)は、足す前に Spawner.requireSpawnable で断る。
   // 後でしか分からない理由で作れなかったときは、足したリポを残し、この呼び出しで足したときだけ、そう書き足したエラーを投げる。
@@ -97,7 +97,7 @@ export class Service implements WsHandlers {
   async spawn(caller: agent.ID, input: SpawnInput, review: boolean, signal?: AbortSignal): Promise<agent.Agent> {
     requireText(input.instruction, emptyInstruction);
     const t = await this.deps.tasks.findByAgent(caller, signal);
-    t.requireOrchestrator(caller);
+    t.requireLead(caller);
     await this.deps.spawner.requireSpawnable(t.id, input.repo, input.branch, signal);
     const added = await this.deps.spawner.add(t.id, input.repo, branch.zeroName, signal);
     try {
@@ -105,11 +105,11 @@ export class Service implements WsHandlers {
       try {
         await this.deps.sessions.deliver(
           a.id,
-          userMessage(this.deps, timeline.fromOrchestrator, "", input.instruction),
+          userMessage(this.deps, timeline.fromLead, "", input.instruction),
           signal,
         );
       } catch (e) {
-        // 業務上の分岐: 溜めてあるかどうかで、オーケストレーターにしてほしいことが変わる
+        // 業務上の分岐: 溜めてあるかどうかで、リードにしてほしいことが変わる
         if (isQueued(e)) {
           throw new Error(
             `エージェント ${a.name.toString()} を作りましたが、起動できませんでした。最初の指示は溜めてあり、次に起動したときに届きます。ws_spawn をやり直さないでください: ${errorText(e)}`,
@@ -130,10 +130,10 @@ export class Service implements WsHandlers {
     }
   }
 
-  // add はオーケストレーター caller の依頼で、タスクに input.repo のリポを足す。
+  // add はリード caller の依頼で、タスクに input.repo のリポを足す。
   async add(caller: agent.ID, input: AddInput, signal?: AbortSignal): Promise<Added> {
     const t = await this.deps.tasks.findByAgent(caller, signal);
-    t.requireOrchestrator(caller);
+    t.requireLead(caller);
     const added = await this.deps.spawner.add(t.id, input.repo, input.base, signal);
     // 足したリポを、動いているリードの範囲に入れる。取り消されても足したリポは残りうるので、signal は渡さない
     await this.deps.sessions.refreshSandbox(caller);
@@ -151,7 +151,7 @@ export class Service implements WsHandlers {
   ): Promise<branch.Name> {
     const t = await this.deps.tasks.findByAgent(caller, signal);
     if (worktree.ok) {
-      t.requireOrchestrator(caller);
+      t.requireLead(caller);
       return this.deps.spawner.cutLeadBranch(t.id, worktree.value, name, signal);
     }
     return this.deps.spawner.cutBranch(t.id, caller, name, signal);
@@ -168,31 +168,31 @@ export class Service implements WsHandlers {
     await this.deps.sessions.deliver(rcpt.id, userMessage(this.deps, sender.name.toString(), "", text), signal);
   }
 
-  // submitSpec はシニア caller の spec の本文 text を、承認の依頼の頭を付けて、シニアからのメッセージとしてリードに届ける。
+  // submitSpec はエージェント caller の spec の本文 text を、承認の依頼の頭を付けて、エージェントからのメッセージとしてリードに届ける。
   // 届け方は message と同じで、溜めただけなら QueuedError をそのまま投げる。本文が空なら ValidationError、リードが呼ぶと ConflictError。
   async submitSpec(caller: agent.ID, text: string, signal?: AbortSignal): Promise<void> {
     requireText(text, emptySpec);
     const t = await this.deps.tasks.findByAgent(caller, signal);
-    t.requireSenior(caller);
+    t.requireAgent(caller);
     const sender = t.agent(caller);
     const lead = t.recipient(caller, agent.leadName());
     const body = `［spec の承認の依頼］\n${specGuide}\n${text}`;
     await this.deps.sessions.deliver(lead.id, userMessage(this.deps, sender.name.toString(), "", body), signal);
   }
 
-  // approve はリード caller の依頼で、名前のシニアの spec を承認する。通したらシニアに知らせ、もう承認済みなら何も届けない。
+  // approve はリード caller の依頼で、名前のエージェントの spec を承認する。通したらエージェントに知らせ、もう承認済みなら何も届けない。
   // 承認を保存したあとで知らせが溜まっただけ(QueuedError)なら、ログに残して届けたことにする(次の起動で届く)。
   // ほかの理由で届かなくても、ログに残して成功にし、notified を偽で返す(承認はもう効いていて、送り直すと「もう承認済み」になり、
-  // シニアは知らないままになるので、リードに ws_msg で伝えさせる)。取り消されたら signal.reason を投げる。
+  // エージェントは知らないままになるので、リードに ws_msg で伝えさせる)。取り消されたら signal.reason を投げる。
   async approve(caller: agent.ID, name: agent.Name, signal?: AbortSignal): Promise<Approved> {
     const t = await this.deps.tasks.findByAgent(caller, signal);
-    t.requireOrchestrator(caller);
+    t.requireLead(caller);
     if (!(await this.deps.spawner.approve(t.id, name, signal))) return { approved: false, notified: false };
-    const senior = t.recipient(caller, name);
+    const member = t.recipient(caller, name);
     try {
       await this.deps.sessions.deliver(
-        senior.id,
-        userMessage(this.deps, timeline.fromOrchestrator, "", approvedNotice),
+        member.id,
+        userMessage(this.deps, timeline.fromLead, "", approvedNotice),
         signal,
       );
     } catch (e) {
@@ -209,14 +209,14 @@ export class Service implements WsHandlers {
     return { approved: true, notified: true };
   }
 
-  // list は caller と同じタスクのエージェント(オーケストレーターは含めない)と、それぞれの状態を返す。
+  // list は caller と同じタスクのエージェント(リードは含めない)と、それぞれの状態を返す。
   async list(caller: agent.ID, signal?: AbortSignal): Promise<Member[]> {
     const t = await this.deps.tasks.findByAgent(caller, signal);
     return members(this.deps, t);
   }
 
-  // sendFromUser は利用者が画面から id に書いたメッセージを送り、オーケストレーターのいるタスクのエージェントなら、
-  // 書いたことをオーケストレーターにも知らせる。
+  // sendFromUser は利用者が画面から id に書いたメッセージを送り、リードのいるタスクのエージェントなら、
+  // 書いたことをリードにも知らせる。
   // send が通ったあとは、知らせが溜まっただけ(QueuedError)でも記録の前に失敗しても、ログに残して成功にする。
   // 知らせは通知にすぎず、エージェントには届いているので、エラーを返すと利用者が送り直し、エージェントに二重に届くため。
   async sendFromUser(id: agent.ID, text: string, signal?: AbortSignal): Promise<void> {
@@ -230,9 +230,9 @@ export class Service implements WsHandlers {
     try {
       await this.deps.sessions.deliver(o.value.id, userMessage(this.deps, "", a.name.toString(), text), signal);
     } catch (e) {
-      console.error("オーケストレーターに利用者の発言を知らせられません", {
+      console.error("リードに利用者の発言を知らせられません", {
         agent: id.toString(),
-        orchestrator: o.value.id.toString(),
+        lead: o.value.id.toString(),
         err: errorText(e),
       });
     }
@@ -264,7 +264,7 @@ async function spawnKeeping(
   }
 }
 
-// members は t のエージェント(オーケストレーターは含めない)と、それぞれの今の状態。
+// members は t のエージェント(リードは含めない)と、それぞれの今の状態。
 export function members(d: Deps, t: task.Task): Member[] {
   return t.agents.map((a) => ({ agent: a, status: d.sessions.status(a.id) }));
 }

@@ -283,7 +283,7 @@ export class Watcher implements Publisher {
   private async notice(signal: AbortSignal, a: Ask): Promise<Notice> {
     const t = await this.d.tasks.findByAgent(a.agent, signal);
     const ag = t.agent(a.agent);
-    const name = agent.isOrchestrator(ag.role) ? "オーケストレーター" : ag.name.toString();
+    const name = agent.isLead(ag.role) ? "リード" : ag.name.toString();
     return {
       request: { task: t.id, agent: a.agent, requestID: a.event.requestID },
       title: t.displayName() + " / " + name,

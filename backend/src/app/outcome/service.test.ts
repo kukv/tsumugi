@@ -48,11 +48,11 @@ type Env = {
   git: outcometest.Git;
   github: outcometest.GitHub;
   sessions: FakeSessions;
-  orchestrator: agent.Agent;
+  lead: agent.Agent;
   agent: agent.Agent;
 };
 
-// newEnv はオーケストレーターとエージェントが 1 体ずつのタスクで、PR がまだ無く、進んだコミットが 2 つある状態を作る。
+// newEnv はリードとエージェントが 1 体ずつのタスクで、PR がまだ無く、進んだコミットが 2 つある状態を作る。
 function newEnv(): Env {
   return newEnvOn(branch.newName("fix-login"));
 }
@@ -63,7 +63,7 @@ function newEnvOn(b: branch.Name): Env {
   const log = new outcometest.Log();
   const git = new outcometest.Git({ log, diff: new outcome.Changes({ commits: 2 }) });
   const github = new outcometest.GitHub({ log, origin: outcome.newRemote("github.com", "kukv", "aurora", true) });
-  const orchestrator = agent.newOrchestrator(agent.newID(), taskDir);
+  const lead = agent.newLead(agent.newID(), taskDir);
   const a = agent.newAgent(
     agent.newID(),
     agent.newName("aurora"),
@@ -80,13 +80,13 @@ function newEnvOn(b: branch.Name): Env {
     workspace: workspace.newName("alpha"),
     name: task.newName("fix-login"),
     dir: taskDir,
-    mode: task.modeOrchestrated,
-    orchestrator: { ok: true, value: orchestrator },
+    mode: task.modeLead,
+    lead: { ok: true, value: lead },
     agents: [a],
   });
   const sessions = new FakeSessions();
   const svc = new Service({ tasks: new FakeTasks([tk]), git, gitHub: github, sessions, now: () => now });
-  return { svc, log, git, github, sessions, orchestrator, agent: a };
+  return { svc, log, git, github, sessions, lead, agent: a };
 }
 
 function pullRequest(e: Env, number: number, state: outcome.State, sinceAgent: number): outcome.PullRequest {
@@ -249,10 +249,10 @@ describe("TestPullRequestNotHosted", () => {
   });
 });
 
-describe("TestOrchestratorHasNoOutcome", () => {
-  test("OrchestratorHasNoOutcome", async () => {
+describe("TestLeadHasNoOutcome", () => {
+  test("LeadHasNoOutcome", async () => {
     const e = newEnv();
-    const id = e.orchestrator.id;
+    const id = e.lead.id;
     const errs: Record<string, Error> = {
       changes: await caught(e.svc.changes(id)),
       pullRequest: await caught(e.svc.pullRequest(id)),
@@ -260,7 +260,7 @@ describe("TestOrchestratorHasNoOutcome", () => {
     };
     for (const err of Object.values(errs)) {
       expect(err).toBeInstanceOf(ConflictError);
-      expect(err.message).toBe("いまの状態ではできません: オーケストレーターには成果がありません");
+      expect(err.message).toBe("いまの状態ではできません: リードには成果がありません");
     }
     expect(e.log.calls).toEqual([]);
   });

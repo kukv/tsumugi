@@ -11,7 +11,7 @@ import {
   agentName,
   branchName,
   jsonPaths,
-  newOrchestratedTask,
+  newLeadTask,
   newTask,
   open,
   sessionID,
@@ -20,7 +20,7 @@ import {
   taskName,
   tempDir,
 } from "./helpers.test";
-import { decodeTaskRow } from "./task";
+import { decodeTaskRow, encodeTaskRow } from "./task";
 
 setup();
 
@@ -40,7 +40,7 @@ describe("TestLoadSoloMVPState", () => {
     expect(got.isSolo()).toBe(true);
     expect(got.agents.length).toBe(1);
     expect(got.agents[0]?.role).toBe(agent.roleAgent);
-    expect(got.orchestrator.ok).toBe(false);
+    expect(got.lead.ok).toBe(false);
     expect(got.checkouts.length).toBe(0);
   });
 });
@@ -52,13 +52,13 @@ describe("TestMigrateSoloMVPStateRoundTrip", () => {
     const list = await open(dir).tasks().list();
     expect(list.length).toBe(1);
     const solo = list[0];
-    const o = agent.newOrchestrator(agent.newID(), solo.dir).withSession(sessionID("sess-o"));
+    const o = agent.newLead(agent.newID(), solo.dir).withSession(sessionID("sess-o"));
     const want = solo.migrateSolo(o);
     await open(dir).tasks().save(want);
 
     const got = await open(dir).tasks().find(solo.id);
-    expect(got.isOrchestrated()).toBe(true);
-    expect(got.isOrchestrator(o.id)).toBe(true);
+    expect(got.hasLead()).toBe(true);
+    expect(got.isLead(o.id)).toBe(true);
     expect(got.checkouts).toEqual(want.checkouts);
     expect(got.checkouts.length).toBe(1);
     expect(got.checkouts[0]?.worktree).toEqual(solo.agents[0].worktree);
@@ -67,28 +67,28 @@ describe("TestMigrateSoloMVPStateRoundTrip", () => {
   });
 });
 
-describe("TestSaveOrchestratedRoundTrip", () => {
-  test("SaveOrchestratedRoundTrip", async () => {
+describe("TestSaveWithLeadRoundTrip", () => {
+  test("SaveWithLeadRoundTrip", async () => {
     const dir = abs(tempDir());
-    const want = newOrchestratedTask();
+    const want = newLeadTask();
     await open(dir).tasks().save(want);
     const got = await open(dir).tasks().find(want.id);
     expect(got).toEqual(want);
-    const o = got.orchestratorIfAny();
+    const o = got.leadIfAny();
     expect(o.ok).toBe(true);
     const sid = o.ok ? o.value.session() : { ok: false as const };
     expect(sid.ok && sid.value.toString()).toBe("sess-o");
   });
 });
 
-describe("TestFindByAgentFindsOrchestrator", () => {
-  test("FindByAgentFindsOrchestrator", async () => {
+describe("TestFindByAgentFindsLead", () => {
+  test("FindByAgentFindsLead", async () => {
     const s = open(abs(tempDir()));
     await s.tasks().save(newTask());
-    const want = newOrchestratedTask();
+    const want = newLeadTask();
     await s.tasks().save(want);
-    const o = want.orchestratorIfAny();
-    if (!o.ok) throw new Error("オーケストレーターがいない");
+    const o = want.leadIfAny();
+    if (!o.ok) throw new Error("リードがいない");
     const got = await s.tasks().findByAgent(o.value.id);
     expect(got.id).toEqual(want.id);
     expect(got.agent(o.value.id).name.toString()).toBe("lead");
@@ -99,11 +99,11 @@ describe("TestUpdateIsAtomic", () => {
   test("UpdateIsAtomic", async () => {
     const dir = abs(tempDir());
     const s = open(dir);
-    const tk = newOrchestratedTask();
+    const tk = newLeadTask();
     await s.tasks().save(tk);
     const n = 50;
-    const o = tk.orchestratorIfAny();
-    if (!o.ok) throw new Error("オーケストレーターがいない");
+    const o = tk.leadIfAny();
+    if (!o.ok) throw new Error("リードがいない");
     const members = [o.value.id, tk.agents[0].id];
     // 2 つの更新を並べて流す。それぞれが順に update を待ち、2 本は並んで進む。
     await Promise.all(
@@ -127,7 +127,7 @@ describe("TestUpdateErrorWritesNothing", () => {
   test("UpdateErrorWritesNothing", async () => {
     const dir = tempDir();
     const s = open(abs(dir));
-    const tk = newOrchestratedTask();
+    const tk = newLeadTask();
     await s.tasks().save(tk);
     const p = path.join(dir, "state.json");
     const before = readFileSync(p);
@@ -179,8 +179,8 @@ describe("TestTaskTitleRoundTrip", () => {
 describe("TestTaskBranchRoundTrip", () => {
   test("TaskBranchRoundTrip", async () => {
     const repo = open(abs(tempDir())).tasks();
-    const undecided = newOrchestratedTask().with({ agents: [], branch: branch.zeroName });
-    const decided = newOrchestratedTask().with({ branch: branchName("align-url") });
+    const undecided = newLeadTask().with({ agents: [], branch: branch.zeroName });
+    const decided = newLeadTask().with({ branch: branchName("align-url") });
     for (const want of [undecided, decided]) {
       await repo.save(want);
       const got = await repo.find(want.id);
@@ -192,7 +192,7 @@ describe("TestTaskBranchRoundTrip", () => {
 describe("TestCheckoutBranchRoundTrip", () => {
   test("ブランチがあれば書いて読み戻す", async () => {
     const dir = abs(tempDir());
-    const tk = newOrchestratedTask();
+    const tk = newLeadTask();
     const want = tk.giveCheckoutBranch(agentName("stratus"), branchName("fix-login"));
     await open(dir).tasks().save(want);
     expect((await open(dir).tasks().find(want.id)).checkouts).toEqual(want.checkouts);
@@ -200,7 +200,7 @@ describe("TestCheckoutBranchRoundTrip", () => {
 
   test("ブランチが無ければ書かず、branch の無い行はゼロ値で読む", async () => {
     const dir = abs(tempDir());
-    const want = newOrchestratedTask();
+    const want = newLeadTask();
     await open(dir).tasks().save(want);
     const state = JSON.parse(readFileSync(path.join(dir.toString(), "state.json"), "utf8")) as {
       tasks: { checkouts: object[] }[];
@@ -212,7 +212,7 @@ describe("TestCheckoutBranchRoundTrip", () => {
 });
 
 describe("TestLegacyTaskBranch", () => {
-  // branch を持たない前の版のオーケストレーターのタスク(TS は移行を持たないので version 2 で読む)
+  // branch を持たない前の版のリードのタスク(TS は移行を持たないので version 2 で読む)
   const orchestrated = (agents: string) =>
     jsonPaths(
       `{"version":2,"tasks":[{"id":"019b4a10-0000-7000-8000-000000000001","workspace":"alpha","name":"fix/login",` +
@@ -236,10 +236,51 @@ describe("TestLegacyTaskBranch", () => {
       const tasks = await open(abs(dir)).tasks().list();
       expect(tasks.length).toBe(1);
       expect(tasks[0]?.branch.toString()).toBe(want);
-      const o = tasks[0]?.orchestratorIfAny();
+      const o = tasks[0]?.leadIfAny();
       expect(o?.ok ? o.value.name.toString() : "").toBe(lead);
     });
   }
+});
+
+describe("TestLegacyLeadNames", () => {
+  const leadID = "019b4a10-0000-7000-8000-000000000003";
+  const legacy = () =>
+    JSON.parse(
+      jsonPaths(
+        `{"id":"019b4a10-0000-7000-8000-000000000001","workspace":"alpha","name":"fix/login",` +
+          `"dir":"/ws/alpha/tasks/fix-login","mode":"orchestrated",` +
+          `"orchestrator":{"id":"${leadID}","role":"orchestrator","name":"orchestrator","worktree":"/ws/alpha/tasks/fix-login"},` +
+          `"agents":[]}`,
+      ),
+    ) as unknown;
+
+  test("前の版の state(orchestrator のキー、役割、orchestrated)を読むとリード付きのタスクになる", async () => {
+    const dir = tempDir();
+    writeFileSync(path.join(dir, "state.json"), JSON.stringify({ version: 2, tasks: [legacy()] }), { mode: 0o600 });
+    const t = (await open(abs(dir)).tasks().list())[0];
+    expect(t?.hasLead()).toBe(true);
+    const o = t?.leadIfAny();
+    expect(o?.ok && o.value.id.toString()).toBe(leadID);
+  });
+
+  test("読んだタスクを保存し直すと新しい名前だけで書く", async () => {
+    const dir = tempDir();
+    writeFileSync(path.join(dir, "state.json"), JSON.stringify({ version: 2, tasks: [legacy()] }), { mode: 0o600 });
+    const repo = open(abs(dir)).tasks();
+    await repo.save((await repo.list())[0]);
+    const b = readFileSync(path.join(dir, "state.json"), "utf8");
+    expect(b).not.toContain(`"orchestrator"`);
+    expect(b).not.toContain(`"orchestrated"`);
+    const row = (JSON.parse(b) as { tasks: Record<string, unknown>[] }).tasks[0];
+    expect(row?.["lead"]).toMatchObject({ id: leadID, role: "lead" });
+    expect(row?.["mode"]).toBe("lead");
+  });
+
+  test("lead が null なら orchestrator を読み、書くときは lead のキーにする", () => {
+    const row = decodeTaskRow({ id: "x", lead: null, orchestrator: { id: "y" } });
+    expect(row.lead?.id).toBe("y");
+    expect(Object.keys(encodeTaskRow(row))).not.toContain("orchestrator");
+  });
 });
 
 // 前の版は "/" だけを "-" にしたディレクトリを作っていた。名前から組み直さず、保存した場所を使う。
@@ -290,9 +331,9 @@ describe("TestAgentApprovalRoundTrip", () => {
   type Row = { tasks: { agents: Record<string, unknown>[] }[] };
   const stateOf = (dir: string): Row => JSON.parse(readFileSync(path.join(dir, "state.json"), "utf8")) as Row;
 
-  test("承認待ちのシニアは specPending: true を書き、読み戻すと承認待ち", async () => {
+  test("承認待ちのエージェントは specPending: true を書き、読み戻すと承認待ち", async () => {
     const dir = abs(tempDir());
-    const base = newOrchestratedTask();
+    const base = newLeadTask();
     const want = base.with({ agents: [base.agents[0].with({ approval: agent.approvalPending })] });
     await open(dir).tasks().save(want);
     expect(stateOf(dir.toString()).tasks[0]?.agents[0]?.["specPending"]).toBe(true);
@@ -303,7 +344,7 @@ describe("TestAgentApprovalRoundTrip", () => {
 
   test("承認済みは specPending を書かず、項目の無い古い行は承認済みで読む", async () => {
     const dir = abs(tempDir());
-    const want = newOrchestratedTask();
+    const want = newLeadTask();
     await open(dir).tasks().save(want);
     expect("specPending" in (stateOf(dir.toString()).tasks[0]?.agents[0] ?? {})).toBe(false);
     const got = await open(dir).tasks().find(want.id);

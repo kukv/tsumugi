@@ -37,8 +37,8 @@ describe("parseLastSeen", () => {
   });
 });
 
-test("leadOf はオーケストレーター、いなければ先頭、誰もいなければ null", () => {
-  expect(leadOf({ ...sampleTeamTask, agents: [...sampleTeamTask.agents].reverse() })?.role).toBe("orchestrator");
+test("leadOf はリード、いなければ先頭、誰もいなければ null", () => {
+  expect(leadOf({ ...sampleTeamTask, agents: [...sampleTeamTask.agents].reverse() })?.role).toBe("lead");
   expect(leadOf(sampleTask)).toBe(sampleTask.agents[0]);
   expect(leadOf({ ...sampleTask, agents: [] })).toBeNull();
 });
@@ -69,10 +69,10 @@ describe("resolveSeen", () => {
     expect(resolveSeen(sampleTree, seen)).toEqual({ workspace: taskMgmt, task, agent: task.agents[0] });
   });
 
-  it.each([["gone"], [null]])("エージェントが %s なら、オーケストレーター", (agentId) => {
+  it.each([["gone"], [null]])("エージェントが %s なら、リード", (agentId) => {
     const { task, agent } = resolveSeen(sampleTree, seeing(sampleTeamTask.id, agentId));
     expect(task).toBe(sampleTeamTask);
-    expect(agent?.role).toBe("orchestrator");
+    expect(agent?.role).toBe("lead");
   });
 
   it("タスクかワークスペースが無ければ null", () => {

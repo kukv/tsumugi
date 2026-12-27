@@ -16,7 +16,7 @@ export function workspaceColors(names: string[]): number[] {
   });
 }
 
-// 返事待ちのメンバーの数。オーケストレーター自身も数える
+// 返事待ちのメンバーの数。リード自身も数える
 export function waitingCount(task: TaskView): number {
   return task.agents.filter((a) => a.status === "waiting").length;
 }
@@ -25,7 +25,7 @@ export function workspaceWaiting(ws: WorkspaceView): number {
   return ws.tasks.reduce((sum, t) => sum + waitingCount(t), 0);
 }
 
-// 全ワークスペースの返事待ちのエージェント(オーケストレーターも)。ツリーの順
+// 全ワークスペースの返事待ちのエージェント(リードも)。ツリーの順
 export function waitingMembers(all: WorkspaceView[]): { task: TaskView; agent: AgentView }[] {
   return all.flatMap((w) =>
     w.tasks.flatMap((task) => task.agents.filter((a) => a.status === "waiting").map((agent) => ({ task, agent }))),

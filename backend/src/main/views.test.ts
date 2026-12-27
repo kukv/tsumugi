@@ -12,7 +12,7 @@ import * as usage from "../domain/usage/usage";
 import * as workspace from "../domain/workspace/workspace";
 import * as fspathtest from "../fspathtest/fspathtest";
 import type { AgentView, ChangesView, CommandView, PullRequestView, QuestionView, ToolView } from "../rpc/views";
-import { orchestratedTask, soloTask } from "./helpers.test";
+import { leadTask, soloTask } from "./helpers.test";
 import {
   answerMap,
   blockerViews,
@@ -118,9 +118,9 @@ describe("TestItemView", () => {
     });
     expect(perm?.tools).toEqual([]);
 
-    // オーケストレーターの会話では、やり取りの行が相手と本文を持つ
+    // リードの会話では、やり取りの行が相手と本文を持つ
     const relay = itemViews(
-      timeline.buildOrchestrator(
+      timeline.buildLead(
         [
           new timeline.Event({
             kind: timeline.kindMessage,
@@ -260,15 +260,15 @@ describe("TestAnswerMap", () => {
   });
 });
 
-describe("TestTreeViewPutsOrchestratorFirst", () => {
-  test("TreeViewPutsOrchestratorFirst", () => {
-    const { tk, o, a } = orchestratedTask();
+describe("TestTreeViewPutsLeadFirst", () => {
+  test("TreeViewPutsLeadFirst", () => {
+    const { tk, o, a } = leadTask();
     const roots: fspath.Abs[] = [fspathtest.abs("/ghq")];
     const got = taskView(tk, stopped, roots);
     expect(got.agents).toHaveLength(3);
-    const wantOrchestrator: AgentView = {
+    const wantLead: AgentView = {
       id: o.id.toString(),
-      role: "orchestrator",
+      role: "lead",
       name: "lead",
       repo: "",
       repoPath: "",
@@ -276,7 +276,7 @@ describe("TestTreeViewPutsOrchestratorFirst", () => {
       worktree: fspathtest.path("/ws/alpha/tasks/feature-sso"),
       status: "stopped",
     };
-    expect(got.agents[0]).toEqual(wantOrchestrator);
+    expect(got.agents[0]).toEqual(wantLead);
     expect(got.agents[1]).toMatchObject({
       id: a.id.toString(),
       role: "agent",

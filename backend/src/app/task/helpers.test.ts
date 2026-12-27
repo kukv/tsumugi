@@ -110,9 +110,9 @@ export async function createdTask(e: Env): Promise<task.Task> {
   return got;
 }
 
-// branchedTask は unbranchedSenior のエージェントがブランチ fix-login を切ったあとのタスクを返す。
+// branchedTask は unbranchedAgent のエージェントがブランチ fix-login を切ったあとのタスクを返す。
 export async function branchedTask(e: Env): Promise<task.Task> {
-  let tk = await unbranchedSenior(e);
+  let tk = await unbranchedAgent(e);
   const a = first(tk.agents);
   await e.git.switchCreate(a.worktree, fixLogin);
   tk = tk.giveBranch(a.id, fixLogin);
@@ -121,8 +121,8 @@ export async function branchedTask(e: Env): Promise<task.Task> {
   return tk;
 }
 
-// orchestratedTask は aurora と stratus を選んで作ったタスク(エージェント 0 体)を返す。
-export async function orchestratedTask(e: Env): Promise<task.Task> {
+// leadTask は aurora と stratus を選んで作ったタスク(エージェント 0 体)を返す。
+export async function leadTask(e: Env): Promise<task.Task> {
   e.in = { ...e.in, repos: choices(auroraRepoDir, "/ghq/github.com/kukv/stratus") };
   return createdTask(e);
 }
@@ -165,17 +165,17 @@ export async function legacySolo(e: Env): Promise<task.Task> {
   return tk;
 }
 
-// unbranchedSenior は、リードと、まだブランチの無いエージェント tsumugi が 1 体いるタスク(ソロから移した形)を保存して返す。
-export async function unbranchedSenior(e: Env): Promise<task.Task> {
+// unbranchedAgent は、リードと、まだブランチの無いエージェント tsumugi が 1 体いるタスク(ソロから移した形)を保存して返す。
+export async function unbranchedAgent(e: Env): Promise<task.Task> {
   const solo = await legacySolo(e);
-  const tk = solo.migrateSolo(agent.newOrchestrator(agent.newID(), solo.dir));
+  const tk = solo.migrateSolo(agent.newLead(agent.newID(), solo.dir));
   await e.tasks.save(tk);
   return tk;
 }
 
-// seniorUndecided は、unbranchedSenior に aurora を足したタスク(名前はまだ決まっていない)を返す。
-export async function seniorUndecided(e: Env): Promise<task.Task> {
-  const tk = await unbranchedSenior(e);
+// agentUndecided は、unbranchedAgent に aurora を足したタスク(名前はまだ決まっていない)を返す。
+export async function agentUndecided(e: Env): Promise<task.Task> {
+  const tk = await unbranchedAgent(e);
   await e.svc.add(tk.id, path(auroraRepoDir), branch.zeroName);
   e.git.calls = [];
   return e.tasks.find(tk.id);
@@ -199,10 +199,10 @@ export function at<T>(xs: readonly T[], i: number): T {
   return x;
 }
 
-// orchestratorOf はタスクのオーケストレーターを返す。いなければ落とす。
-export function orchestratorOf(t: task.Task): agent.Agent {
-  if (!t.orchestrator.ok) throw new Error("オーケストレーターがいない");
-  return t.orchestrator.value;
+// leadOf はタスクのリードを返す。いなければ落とす。
+export function leadOf(t: task.Task): agent.Agent {
+  if (!t.lead.ok) throw new Error("リードがいない");
+  return t.lead.value;
 }
 
 // yieldToOthers は、ほかの仕事が進めるよう一度だけマクロタスクに譲る(フェイクはマイクロタスクで進むので、

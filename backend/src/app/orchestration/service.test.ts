@@ -16,7 +16,7 @@ import {
   newAgent,
   newEnv,
   now,
-  orchestratorOf,
+  leadOf,
   queued,
   soloTask,
   teamTask,
@@ -35,7 +35,7 @@ describe("TestSpawnDeliversFirstInstruction", () => {
 
     const br = branch.newName("align-url");
     const got = await e.svc.spawn(
-      orchestratorOf(tk).id,
+      leadOf(tk).id,
       {
         repo: fspathtest.path("/ghq/github.com/kukv/stratus"),
         branch: br,
@@ -55,7 +55,7 @@ describe("TestSpawnDeliversFirstInstruction", () => {
     expect(d.agent).toEqual(created.id);
     expect(d.event).toEqual(message("lead", "", "README を直して"));
     // 増やしたエージェントの worktree を、動いているリードの範囲に入れる
-    expect(at(calls, 4).agent).toEqual(orchestratorOf(tk).id);
+    expect(at(calls, 4).agent).toEqual(leadOf(tk).id);
   });
 });
 
@@ -84,7 +84,7 @@ describe("TestBranchCutsLeadWorktree", () => {
     const br = branch.newName("align-url");
     const nimbus = agent.newName("nimbus");
 
-    expect(await e.svc.branch(orchestratorOf(tk).id, br, { ok: true, value: nimbus })).toEqual(br);
+    expect(await e.svc.branch(leadOf(tk).id, br, { ok: true, value: nimbus })).toEqual(br);
     expect(e.log.calls()).toEqual([{ method: "CutLeadBranch", task: tk.id, worktree: nimbus, branch: br }]);
   });
 
@@ -118,7 +118,7 @@ describe("TestSpawnByAgentIsRejected", () => {
       e.svc.spawn(at(tk.agents, 0).id, { repo: "aurora", branch: branch.zeroName, instruction: "増やして" }, true),
     );
     expect(err).toBeInstanceOf(ConflictError);
-    expect((err as Error).message).toBe("いまの状態ではできません: オーケストレーターだけが使えます");
+    expect((err as Error).message).toBe("いまの状態ではできません: リードだけが使えます");
     expect(e.log.calls()).toEqual([]);
   });
 });
@@ -132,7 +132,7 @@ describe("TestSpawnPassesSpawnerError", () => {
     e.spawner.err = err;
 
     await expect(
-      e.svc.spawn(orchestratorOf(tk).id, { repo: "aurora", branch: branch.zeroName, instruction: "増やして" }, true),
+      e.svc.spawn(leadOf(tk).id, { repo: "aurora", branch: branch.zeroName, instruction: "増やして" }, true),
     ).rejects.toBe(err);
     // 足したリポは残るので、作れなくてもリードの範囲を組み直す
     expect(e.log.methods()).toEqual(["RequireSpawnable", "Add", "Spawn", "RefreshSandbox"]);
@@ -151,7 +151,7 @@ describe("TestSpawnAddsRepoFirst", () => {
       e.spawner.added = addedOf(created, added);
 
       await e.svc.spawn(
-        orchestratorOf(tk).id,
+        leadOf(tk).id,
         {
           repo: fspathtest.path("/r/a/nimbus"),
           branch: branch.newName("align-url"),
@@ -179,7 +179,7 @@ describe("TestSpawnAddFails", () => {
     e.spawner.addErr = err;
 
     await expect(
-      e.svc.spawn(orchestratorOf(tk).id, { repo: "nimbus", branch: branch.zeroName, instruction: "直して" }, true),
+      e.svc.spawn(leadOf(tk).id, { repo: "nimbus", branch: branch.zeroName, instruction: "直して" }, true),
     ).rejects.toBe(err);
     expect(e.log.methods()).toEqual(["RequireSpawnable", "Add"]);
   });
@@ -193,7 +193,7 @@ describe("TestSpawnChecksBeforeAdd", () => {
     e.spawner.agent = newAgent("nimbus");
     e.spawner.added = addedOf(newAgent("nimbus"));
     const br = branch.newName("align-url");
-    await e.svc.spawn(orchestratorOf(tk).id, { repo: "nimbus", branch: br, instruction: "直して" }, true);
+    await e.svc.spawn(leadOf(tk).id, { repo: "nimbus", branch: br, instruction: "直して" }, true);
     expect(at(e.log.calls(), 0)).toEqual({ method: "RequireSpawnable", task: tk.id, ref: "nimbus", branch: br });
   });
 
@@ -210,7 +210,7 @@ describe("TestSpawnChecksBeforeAdd", () => {
       e.spawner.added = addedOf(newAgent("nimbus"));
       e.spawner.checkErr = err;
       await expect(
-        e.svc.spawn(orchestratorOf(tk).id, { repo: "nimbus", branch: branch.zeroName, instruction: "直して" }, true),
+        e.svc.spawn(leadOf(tk).id, { repo: "nimbus", branch: branch.zeroName, instruction: "直して" }, true),
       ).rejects.toBe(err);
       expect(e.log.methods()).toEqual(["RequireSpawnable"]);
     });
@@ -226,7 +226,7 @@ describe("TestSpawnReportsAddedRepoWhenSpawnFails", () => {
     const boom = new Error("git switch -c に失敗しました");
     e.spawner.err = boom;
     const err = await caught(
-      e.svc.spawn(orchestratorOf(tk).id, { repo: "nimbus", branch: branch.zeroName, instruction: "直して" }, true),
+      e.svc.spawn(leadOf(tk).id, { repo: "nimbus", branch: branch.zeroName, instruction: "直して" }, true),
     );
     expect((err as Error).cause).toBe(boom);
     expect((err as Error).message).toBe("git switch -c に失敗しました\nリポ nimbus はタスクに足したままです。");
@@ -240,33 +240,33 @@ describe("TestSpawnReportsAddedRepoWhenSpawnFails", () => {
     const boom = new Error("git switch -c に失敗しました");
     e.spawner.err = boom;
     const err = await caught(
-      e.svc.spawn(orchestratorOf(tk).id, { repo: "nimbus", branch: branch.zeroName, instruction: "直して" }, true),
+      e.svc.spawn(leadOf(tk).id, { repo: "nimbus", branch: branch.zeroName, instruction: "直して" }, true),
     );
     expect(err).toBe(boom);
   });
 });
 
-describe("TestAddRequiresOrchestrator", () => {
+describe("TestAddRequiresLead", () => {
   test("エージェントが呼ぶと断り、足さない", async () => {
     const tk = teamTask();
     const e = newEnv(tk);
     const err = await caught(e.svc.add(at(tk.agents, 0).id, { repo: "nimbus", base: branch.zeroName }));
     expect(err).toBeInstanceOf(ConflictError);
-    expect((err as Error).message).toBe("いまの状態ではできません: オーケストレーターだけが使えます");
+    expect((err as Error).message).toBe("いまの状態ではできません: リードだけが使えます");
     expect(e.log.calls()).toEqual([]);
   });
 
-  test("オーケストレーターが呼ぶと、タスクに repo と base を渡して足す", async () => {
+  test("リードが呼ぶと、タスクに repo と base を渡して足す", async () => {
     const tk = teamTask();
     const e = newEnv(tk);
     const want = addedOf(newAgent("nimbus"));
     e.spawner.added = want;
-    const got = await e.svc.add(orchestratorOf(tk).id, { repo: "nimbus", base: branch.newName("develop") });
+    const got = await e.svc.add(leadOf(tk).id, { repo: "nimbus", base: branch.newName("develop") });
     expect(got).toBe(want);
     expect(e.log.calls()).toEqual([
       { method: "Add", task: tk.id, ref: "nimbus", branch: branch.newName("develop") },
       // 足したリポを、動いているリードの範囲に入れる
-      { method: "RefreshSandbox", agent: orchestratorOf(tk).id },
+      { method: "RefreshSandbox", agent: leadOf(tk).id },
     ]);
   });
 });
@@ -279,13 +279,8 @@ describe("TestRefreshSandboxIgnoresSignal", () => {
     e.spawner.agent = newAgent("nimbus");
     e.spawner.added = addedOf(newAgent("nimbus"));
     const signal = new AbortController().signal;
-    await e.svc.spawn(
-      orchestratorOf(tk).id,
-      { repo: "nimbus", branch: branch.zeroName, instruction: "直して" },
-      true,
-      signal,
-    );
-    expect(e.log.calls().at(-1)).toEqual({ method: "RefreshSandbox", agent: orchestratorOf(tk).id });
+    await e.svc.spawn(leadOf(tk).id, { repo: "nimbus", branch: branch.zeroName, instruction: "直して" }, true, signal);
+    expect(e.log.calls().at(-1)).toEqual({ method: "RefreshSandbox", agent: leadOf(tk).id });
   });
 
   test("add", async () => {
@@ -293,8 +288,8 @@ describe("TestRefreshSandboxIgnoresSignal", () => {
     const e = newEnv(tk);
     e.spawner.added = addedOf(newAgent("nimbus"));
     const signal = new AbortController().signal;
-    await e.svc.add(orchestratorOf(tk).id, { repo: "nimbus", base: branch.zeroName }, signal);
-    expect(e.log.calls().at(-1)).toEqual({ method: "RefreshSandbox", agent: orchestratorOf(tk).id });
+    await e.svc.add(leadOf(tk).id, { repo: "nimbus", base: branch.zeroName }, signal);
+    expect(e.log.calls().at(-1)).toEqual({ method: "RefreshSandbox", agent: leadOf(tk).id });
   });
 });
 
@@ -308,7 +303,7 @@ describe("TestSpawnReportsCreatedAgentWhenDeliverFails", () => {
     const q = queued();
     e.sessions.deliverErr = q;
     const err = await caught(
-      e.svc.spawn(orchestratorOf(tk).id, { repo: "stratus", branch: branch.zeroName, instruction: "直して" }, true),
+      e.svc.spawn(leadOf(tk).id, { repo: "stratus", branch: branch.zeroName, instruction: "直して" }, true),
     );
     expect(isQueued(err)).toBe(true);
     expect((err as Error).cause).toBe(q);
@@ -327,7 +322,7 @@ describe("TestSpawnReportsCreatedAgentWhenDeliverFails", () => {
     const boom = new Error("書けません");
     e.sessions.deliverErr = boom;
     const err = await caught(
-      e.svc.spawn(orchestratorOf(tk).id, { repo: "stratus", branch: branch.zeroName, instruction: "直して" }, true),
+      e.svc.spawn(leadOf(tk).id, { repo: "stratus", branch: branch.zeroName, instruction: "直して" }, true),
     );
     expect(isQueued(err)).toBe(false);
     expect((err as Error).cause).toBe(boom);
@@ -341,19 +336,19 @@ describe("TestMessageRoutes", () => {
   const tk = teamTask();
   const br = at(tk.agents, 0);
 
-  test("エージェント → orchestrator", async () => {
+  test("エージェント → リード", async () => {
     const e = newEnv(tk);
     await e.svc.message(br.id, agent.leadName(), "終わりました");
     const calls = e.log.calls();
     expect(calls.length).toBe(1);
     expect(at(calls, 0).method).toBe("Deliver");
-    expect(at(calls, 0).agent).toEqual(orchestratorOf(tk).id);
+    expect(at(calls, 0).agent).toEqual(leadOf(tk).id);
     expect(at(calls, 0).event).toEqual(message("aurora", "", "終わりました"));
   });
 
-  test("orchestrator → エージェント", async () => {
+  test("リード → エージェント", async () => {
     const e = newEnv(tk);
-    await e.svc.message(orchestratorOf(tk).id, br.name, "直して");
+    await e.svc.message(leadOf(tk).id, br.name, "直して");
     const calls = e.log.calls();
     expect(calls.length).toBe(1);
     expect(at(calls, 0).agent).toEqual(br.id);
@@ -390,13 +385,13 @@ describe("TestMessageDistinguishesQueued", () => {
 });
 
 describe("TestMembersListsAgentsWithStatus", () => {
-  test("誰が呼んでも、オーケストレーターを除いた同じタスクのエージェント", async () => {
+  test("誰が呼んでも、リードを除いた同じタスクのエージェント", async () => {
     const tk = teamTask();
     const e = newEnv(tk);
     e.sessions.statuses.set(at(tk.agents, 0).id.toString(), agent.statusWorking);
-    e.sessions.statuses.set(orchestratorOf(tk).id.toString(), agent.statusIdle);
+    e.sessions.statuses.set(leadOf(tk).id.toString(), agent.statusIdle);
 
-    for (const caller of [orchestratorOf(tk).id, at(tk.agents, 1).id]) {
+    for (const caller of [leadOf(tk).id, at(tk.agents, 1).id]) {
       const got = await e.svc.list(caller);
       const want: Member[] = [
         { agent: at(tk.agents, 0), status: agent.statusWorking },
@@ -409,7 +404,7 @@ describe("TestMembersListsAgentsWithStatus", () => {
   test("エージェントのいないタスクは空", async () => {
     const empty = teamTask().with({ agents: [] });
     const e = newEnv(empty);
-    expect(await e.svc.list(orchestratorOf(empty).id)).toEqual([]);
+    expect(await e.svc.list(leadOf(empty).id)).toEqual([]);
   });
 
   test("知らないエージェント", async () => {
@@ -418,24 +413,24 @@ describe("TestMembersListsAgentsWithStatus", () => {
   });
 });
 
-describe("TestSendFromUserCopiesToOrchestrator", () => {
+describe("TestSendFromUserCopiesToLead", () => {
   const tk = teamTask();
   const br = at(tk.agents, 0);
 
-  test("オーケストレーターのいるタスクのエージェント: 送ってから、オーケストレーターに知らせる", async () => {
+  test("リードのいるタスクのエージェント: 送ってから、リードに知らせる", async () => {
     const e = newEnv(tk);
     await e.svc.sendFromUser(br.id, "ここも見て");
     expect(e.log.methods()).toEqual(["Send", "Deliver"]);
     const calls = e.log.calls();
     expect(at(calls, 0).agent).toEqual(br.id);
     expect(at(calls, 0).text).toBe("ここも見て");
-    expect(at(calls, 1).agent).toEqual(orchestratorOf(tk).id);
+    expect(at(calls, 1).agent).toEqual(leadOf(tk).id);
     expect(at(calls, 1).event).toEqual(message("", "aurora", "ここも見て"));
   });
 
-  test("オーケストレーター本人に送る: 知らせない", async () => {
+  test("リード本人に送る: 知らせない", async () => {
     const e = newEnv(tk);
-    await e.svc.sendFromUser(orchestratorOf(tk).id, "進めて");
+    await e.svc.sendFromUser(leadOf(tk).id, "進めて");
     expect(e.log.methods()).toEqual(["Send"]);
   });
 
@@ -471,8 +466,8 @@ describe("TestSendFromUserErrors", () => {
       }
       expect(errLog).toHaveBeenCalledTimes(2);
       expect(errLog.mock.calls[1]).toEqual([
-        "オーケストレーターに利用者の発言を知らせられません",
-        { agent: br.id.toString(), orchestrator: orchestratorOf(tk).id.toString(), err: "書けません" },
+        "リードに利用者の発言を知らせられません",
+        { agent: br.id.toString(), lead: leadOf(tk).id.toString(), err: "書けません" },
       ]);
     } finally {
       errLog.mockRestore();
@@ -493,7 +488,7 @@ describe("TestRejectsEmptyText", () => {
       const e = newEnv(tk);
       e.spawner.agent = newAgent("stratus");
       const spawnErr = await caught(
-        e.svc.spawn(orchestratorOf(tk).id, { repo: "stratus", branch: branch.zeroName, instruction: text }, true),
+        e.svc.spawn(leadOf(tk).id, { repo: "stratus", branch: branch.zeroName, instruction: text }, true),
       );
       expect(spawnErr).toBeInstanceOf(ValidationError);
       expect((spawnErr as Error).message).toBe(
@@ -604,11 +599,11 @@ describe("wsTools から Manager へ", () => {
     return t;
   }
 
-  test("オーケストレーターの ws_msg が、止まっているエージェントを起こして届く", async () => {
+  test("リードの ws_msg が、止まっているエージェントを起こして届く", async () => {
     const env = newManagerEnv();
-    const o = orchestratorOf(env.tk);
+    const o = leadOf(env.tk);
     const br = at(env.tk.agents, 0);
-    const tools = wsTools(agent.roleOrchestrator, o.id, env.svc, false);
+    const tools = wsTools(agent.roleLead, o.id, env.svc, false);
 
     const res = await wsMsg(tools).handle({ to: "aurora", text: "直して" });
     expect(res).toEqual({ text: "aurora に送りました", isError: false });
@@ -620,13 +615,13 @@ describe("wsTools から Manager へ", () => {
 
   test("宛先を起動できなければ、溜めたと答える", async () => {
     const env = newManagerEnv();
-    const o = orchestratorOf(env.tk);
+    const o = leadOf(env.tk);
     const br = at(env.tk.agents, 0);
     env.cli.failStart(new Error("起動できません"));
     const start = spyOn(env.cli, "start");
     const warn = spyOn(console, "warn").mockImplementation(() => {});
     try {
-      const tools = wsTools(agent.roleOrchestrator, o.id, env.svc, false);
+      const tools = wsTools(agent.roleLead, o.id, env.svc, false);
       const res = await wsMsg(tools).handle({ to: "aurora", text: "直して" });
       expect(res.isError).toBe(false);
       expect(res.text).toBe(
@@ -651,13 +646,13 @@ describe("wsTools から Manager へ", () => {
 describe("TestSubmitSpec", () => {
   const head = "［spec の承認の依頼］\nws_approve で通すか、ws_msg で理由を送って差し戻してください。\n";
 
-  test("シニアの spec を、頭を付けてシニアの名前でリードに届ける", async () => {
+  test("エージェントの spec を、頭を付けてエージェントの名前でリードに届ける", async () => {
     const tk = teamTask();
     const e = newEnv(tk);
     await e.svc.submitSpec(at(tk.agents, 0).id, "ログインを直す");
     const calls = e.log.calls();
     expect(calls.map((c) => c.method)).toEqual(["Deliver"]);
-    expect(at(calls, 0).agent).toEqual(orchestratorOf(tk).id);
+    expect(at(calls, 0).agent).toEqual(leadOf(tk).id);
     expect(at(calls, 0).event).toEqual(message("aurora", "", head + "ログインを直す"));
   });
 
@@ -679,7 +674,7 @@ describe("TestSubmitSpec", () => {
   test("リードが呼ぶと ConflictError で、何も届けない", async () => {
     const tk = teamTask();
     const e = newEnv(tk);
-    await expect(e.svc.submitSpec(orchestratorOf(tk).id, "x")).rejects.toBeInstanceOf(ConflictError);
+    await expect(e.svc.submitSpec(leadOf(tk).id, "x")).rejects.toBeInstanceOf(ConflictError);
     expect(e.log.calls()).toEqual([]);
   });
 });
@@ -687,11 +682,11 @@ describe("TestSubmitSpec", () => {
 describe("TestApproveTool", () => {
   const notice = "リードが spec を承認しました。実装に入ってください。";
 
-  test("通したらシニアに承認の知らせを届け、承認して届けたと返す", async () => {
+  test("通したらエージェントに承認の知らせを届け、承認して届けたと返す", async () => {
     const tk = teamTask();
     const e = newEnv(tk);
     const br = at(tk.agents, 0);
-    expect(await e.svc.approve(orchestratorOf(tk).id, br.name)).toEqual({ approved: true, notified: true });
+    expect(await e.svc.approve(leadOf(tk).id, br.name)).toEqual({ approved: true, notified: true });
     const calls = e.log.calls();
     expect(calls.map((c) => c.method)).toEqual(["Approve", "Deliver"]);
     expect(at(calls, 0).task).toEqual(tk.id);
@@ -704,7 +699,7 @@ describe("TestApproveTool", () => {
     const tk = teamTask();
     const e = newEnv(tk);
     e.spawner.approved = false;
-    expect(await e.svc.approve(orchestratorOf(tk).id, at(tk.agents, 0).name)).toEqual({
+    expect(await e.svc.approve(leadOf(tk).id, at(tk.agents, 0).name)).toEqual({
       approved: false,
       notified: false,
     });
@@ -721,7 +716,7 @@ describe("TestApproveTool", () => {
 
 describe("TestApproveDeliverFails", () => {
   const approveTool = (e: ReturnType<typeof newEnv>, tk: ReturnType<typeof teamTask>) =>
-    wsTools(agent.roleOrchestrator, orchestratorOf(tk).id, e.svc, true)
+    wsTools(agent.roleLead, leadOf(tk).id, e.svc, true)
       .find((t) => t.name === "ws_approve")
       ?.handle({ name: "aurora" });
 
@@ -731,7 +726,7 @@ describe("TestApproveDeliverFails", () => {
       const tk = teamTask();
       const e = newEnv(tk);
       e.sessions.deliverErr = queued();
-      expect(await e.svc.approve(orchestratorOf(tk).id, at(tk.agents, 0).name)).toEqual({
+      expect(await e.svc.approve(leadOf(tk).id, at(tk.agents, 0).name)).toEqual({
         approved: true,
         notified: true,
       });
@@ -752,7 +747,7 @@ describe("TestApproveDeliverFails", () => {
       const tk = teamTask();
       const e = newEnv(tk);
       e.sessions.deliverErr = new Error("boom");
-      expect(await e.svc.approve(orchestratorOf(tk).id, at(tk.agents, 0).name)).toEqual({
+      expect(await e.svc.approve(leadOf(tk).id, at(tk.agents, 0).name)).toEqual({
         approved: true,
         notified: false,
       });
@@ -775,6 +770,6 @@ describe("TestApproveDeliverFails", () => {
     const c = new AbortController();
     c.abort();
     e.sessions.deliverErr = c.signal.reason;
-    await expect(e.svc.approve(orchestratorOf(tk).id, at(tk.agents, 0).name, c.signal)).rejects.toBe(c.signal.reason);
+    await expect(e.svc.approve(leadOf(tk).id, at(tk.agents, 0).name, c.signal)).rejects.toBe(c.signal.reason);
   });
 });

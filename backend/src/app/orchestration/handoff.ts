@@ -12,7 +12,7 @@ const notMigrated = "ソロから移したばかりのタスク（リードと�
 function handoffText(name: string, ms: string, digest: string): string {
   return (
     `このタスクは、ソロ（利用者とエージェント ${name} の直接の会話）から、リードのいるタスクになりました。` +
-    `${name} は今の worktree のまま、あなたのシニアとして続けます。${name} への指示は \`ws_msg\` で送ってください（\`ws_spawn\` で作り直さない）。\n` +
+    `${name} は今の worktree のまま、あなたの指示で動くエージェントとして続けます。${name} への指示は \`ws_msg\` で送ってください（\`ws_spawn\` で作り直さない）。\n` +
     "\n" +
     "## 今のエージェント（ws_ls の結果）\n" +
     `${ms}\n` +
@@ -35,8 +35,8 @@ const noticeText =
 // 失敗したら、そのまま投げる(① を溜めたあとで ② に失敗しても、① は取り消さない)。
 // 移したばかりのタスク(リードがいて、エージェントは 1 体)でなければ、何も溜めずに ConflictError を投げる。
 export async function queueHandoff(d: Deps, t: task.Task, signal?: AbortSignal): Promise<void> {
-  // リードは orchestratorIfAny を通して読む(ソロなら ok が false)
-  const o = t.orchestratorIfAny();
+  // リードは leadIfAny を通して読む(ソロなら ok が false)
+  const o = t.leadIfAny();
   const ms = members(d, t);
   const m = ms[0];
   if (!o.ok || ms.length !== 1 || m === undefined) {

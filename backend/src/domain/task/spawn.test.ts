@@ -10,14 +10,14 @@ import {
   mustTaskName,
   newAgent,
   newWorkspace,
-  orchestratedTask,
+  leadTask,
   legacySolo,
 } from "./helpers.test";
 import * as task from "./task";
 
 describe("TestPlanSpawn", () => {
   test("PlanSpawn", () => {
-    let tk = orchestratedTask("github.com/kukv/aurora", "github.com/kukv/warden-tf");
+    let tk = leadTask("github.com/kukv/aurora", "github.com/kukv/warden-tf");
     // ブランチ名はタスク名と別に渡す
     tk = tk.with({ name: mustTaskName("feature/login") });
     const br = mustBranch("align-url");
@@ -57,7 +57,7 @@ describe("TestPlanSpawn", () => {
 describe("TestPlanSpawnSkipsTakenNames", () => {
   test("PlanSpawnSkipsTakenNames", () => {
     // aurora-2 という名前のリポがあれば、2 体目は aurora-3 にする
-    let tk = orchestratedTask("github.com/kukv/aurora", "github.com/kukv/aurora-2");
+    let tk = leadTask("github.com/kukv/aurora", "github.com/kukv/aurora-2");
     const c = mustCheckout(tk, "aurora");
     tk = addPlanned(tk, tk.planSpawn(c, mustBranch("feature/x"), false));
     const p2 = tk.planSpawn(c, mustBranch("feature/x"), false);
@@ -70,7 +70,7 @@ describe("TestPlanSpawnSkipsTakenNames", () => {
 describe("TestPlanSpawnSkipsNamesIgnoringCase", () => {
   test("PlanSpawnSkipsNamesIgnoringCase", () => {
     // macOS のファイルシステムは大文字と小文字を区別しないので、Aurora-2 があれば aurora-2 も使えない
-    let tk = orchestratedTask("github.com/kukv/aurora", "github.com/kukv/Aurora-2");
+    let tk = leadTask("github.com/kukv/aurora", "github.com/kukv/Aurora-2");
     const c = mustCheckout(tk, "aurora");
     tk = addPlanned(tk, tk.planSpawn(c, mustBranch("feature/x"), false));
     expect(tk.planSpawn(c, mustBranch("feature/x"), false).name.toString()).toBe("aurora-3");
@@ -79,7 +79,7 @@ describe("TestPlanSpawnSkipsNamesIgnoringCase", () => {
 
 describe("TestPlanSpawnRejects", () => {
   test("PlanSpawnRejects", () => {
-    let tk = orchestratedTask("github.com/kukv/aurora");
+    let tk = leadTask("github.com/kukv/aurora");
     const c = mustCheckout(tk, "aurora");
     for (let i = 0; i < task.maxAgents; i++) {
       tk = addPlanned(tk, tk.planSpawn(c, mustBranch("feature/x"), false));
@@ -101,26 +101,26 @@ describe("TestPlanSpawnRejects", () => {
 // requireSpawnable は、リポを足す前に分かる理由(ブランチ名の決まりと上限)で断り、使うブランチ名を返す。
 describe("TestRequireSpawnable", () => {
   test("決まっていなければ渡した名前、決まっていれば決まった名前を返す", () => {
-    const tk = orchestratedTask("github.com/kukv/aurora");
+    const tk = leadTask("github.com/kukv/aurora");
     expect(tk.requireSpawnable(mustBranch("align-url"))).toEqual(mustBranch("align-url"));
     const decided = tk.with({ branch: mustBranch("align-url") });
     expect(decided.requireSpawnable(branch.zeroName)).toEqual(mustBranch("align-url"));
   });
 
   test("ブランチ名が決まっておらず、渡していなければ ValidationError", () => {
-    const tk = orchestratedTask("github.com/kukv/aurora");
+    const tk = leadTask("github.com/kukv/aurora");
     expect(() => tk.requireSpawnable(branch.zeroName)).toThrow(ValidationError);
   });
 
   test("決まった名前と違えば ConflictError", () => {
-    const tk = orchestratedTask("github.com/kukv/aurora").with({ branch: mustBranch("align-url") });
+    const tk = leadTask("github.com/kukv/aurora").with({ branch: mustBranch("align-url") });
     expect(() => tk.requireSpawnable(mustBranch("other"))).toThrow(
       "いまの状態ではできません: このタスクのブランチ名は align-url に決まっています",
     );
   });
 
   test("エージェントが上限までいれば ConflictError", () => {
-    let tk = orchestratedTask("github.com/kukv/aurora");
+    let tk = leadTask("github.com/kukv/aurora");
     for (let i = 0; i < task.maxAgents; i++) tk = tk.addAgent(newAgent(`a${i}`));
     expect(() => tk.requireSpawnable(mustBranch("align-url"))).toThrow(
       "いまの状態ではできません: エージェントは 5 体までです",
@@ -130,7 +130,7 @@ describe("TestRequireSpawnable", () => {
 
 describe("TestAddAgent", () => {
   test("AddAgent", () => {
-    const tk = orchestratedTask("github.com/kukv/aurora");
+    const tk = leadTask("github.com/kukv/aurora");
     const p = tk.planSpawn(mustCheckout(tk, "aurora"), mustBranch("feature/x"), false);
     const a = agent.newAgent(
       agent.newID(),
@@ -159,7 +159,7 @@ describe("TestAddAgent", () => {
     // 同じ名前
     expect(() => got.addAgent(dup)).toThrow(ConflictError);
     expect(() => got.addAgent(dup)).toThrow("いまの状態ではできません: エージェントの名前 aurora はもう使われています");
-    // オーケストレーターと同じ名前
+    // リードと同じ名前
     expect(() => got.addAgent(newAgent("lead"))).toThrow(ConflictError);
 
     for (const n of ["b", "c", "d", "e"]) {
@@ -172,7 +172,7 @@ describe("TestAddAgent", () => {
 
 describe("TestSpawnSkipsTouchedCheckout", () => {
   test("リードが触ったチェックアウトは、使われていなくても渡さない", () => {
-    const tk = orchestratedTask("github.com/kukv/aurora", "github.com/kukv/nimbus");
+    const tk = leadTask("github.com/kukv/aurora", "github.com/kukv/nimbus");
     const c = mustCheckout(tk, "nimbus");
     const p = tk.planSpawn(c, mustBranch("fix-login"), true);
     expect(p.newWorktree).toBe(true);

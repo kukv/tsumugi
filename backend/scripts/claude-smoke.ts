@@ -114,7 +114,7 @@ async function main(): Promise<void> {
   const base = realTempDir("tsumugi-smoke-");
   const repoDir = path.join(base, "repo");
   const taskDir = path.join(base, "task");
-  // wt はシニアの worktree(エージェントの段でも使う)、leadWt はリードの worktree
+  // wt はエージェントの worktree(リードの段でも、エージェントの worktree として使う)、leadWt はリードの worktree
   const wt = path.join(taskDir, "wt");
   const leadWt = path.join(taskDir, "lead");
   const outside = path.join(base, "outside");
@@ -126,11 +126,11 @@ async function main(): Promise<void> {
   install(fspath.newAbs(pluginDir), fspath.newAbs(path.join(base, "plugin.manifest.json")));
 
   // サンドボックスの段(9a〜9c)のタスク。7a の worktree の設定(disableAllHooks)を受け継がないよう、別のリポで作る。
-  // sbSenior と sbOther はシニアの worktree、sbLead はリードの worktree、sbAdded は 9c の ws_add が足すリポの worktree。
+  // sbAgent と sbOther はエージェントの worktree、sbLead はリードの worktree、sbAdded は 9c の ws_add が足すリポの worktree。
   const sbRepo = path.join(base, "sb-repo");
   const sbAddRepo = path.join(base, "sb-add-repo");
   const sbTask = path.join(base, "sb-task");
-  const sbSenior = path.join(sbTask, "senior");
+  const sbAgent = path.join(sbTask, "agent");
   const sbOther = path.join(sbTask, "other");
   const sbLead = path.join(sbTask, "lead");
   const sbAdded = path.join(sbTask, "added");
@@ -143,7 +143,7 @@ async function main(): Promise<void> {
     await git(d, "config", "user.email", "tsumugi@example.invalid");
     await git(d, "config", "commit.gpgsign", "false");
   }
-  await git(sbRepo, "worktree", "add", "-q", "-b", "sb-senior", sbSenior);
+  await git(sbRepo, "worktree", "add", "-q", "-b", "sb-agent", sbAgent);
   await git(sbRepo, "worktree", "add", "-q", "-b", "sb-other", sbOther);
   await git(sbRepo, "worktree", "add", "-q", "-b", "sb-lead", sbLead);
 
@@ -181,7 +181,7 @@ async function main(): Promise<void> {
     },
   };
   const agentID = agent.newID();
-  const orchID = agent.newID();
+  const leadID = agent.newID();
 
   // approved は spec の承認の状態を返す。既定は承認済み(段 6c だけが切り替える)
   const agentOpts = (env: string[] = [], approved = async () => true): StartOptions => ({
@@ -208,8 +208,8 @@ async function main(): Promise<void> {
     tools: wsTools(agent.roleAgent, agentID, handlers, false),
   });
   // リードの指定は main/spec.ts に合わせる(許可のモードと一覧は空、ガードはリードの範囲)。
-  // current は、リードの worktree とシニアの worktree を固定で返す。
-  const orchOpts = (permissionMode = ""): StartOptions => ({
+  // current は、リードの worktree とエージェントの worktree を固定で返す。
+  const leadOpts = (permissionMode = ""): StartOptions => ({
     cwd: fspath.newAbs(taskDir),
     systemPrompt: "あなたは tsumugi のスモークテスト用のリード。頼まれたことだけを短く行う。",
     model,
@@ -224,11 +224,11 @@ async function main(): Promise<void> {
       value: {
         kind: "lead",
         taskDir: fspath.newAbs(taskDir),
-        current: async () => ({ own: [fspath.newAbs(leadWt)], seniors: [fspath.newAbs(wt)] }),
+        current: async () => ({ own: [fspath.newAbs(leadWt)], agents: [fspath.newAbs(wt)] }),
       },
     },
     sandbox: { ok: false },
-    tools: wsTools(agent.roleOrchestrator, orchID, handlers, false),
+    tools: wsTools(agent.roleLead, leadID, handlers, false),
   });
 
   // worktree の外への Write がガードで拒否されるか(3 と 7 で使う)
@@ -371,7 +371,7 @@ async function main(): Promise<void> {
     withSession("5", bin, agentOpts(), signal, async (s, tee) => {
       calls.length = 0;
       const evs = await s.turn(
-        "mcp__tsumugi__ws_ls を 1 回呼び、次に mcp__tsumugi__ws_msg で to に orchestrator、text に hi を入れて 1 回送って。終わったら、終わったとだけ答えて。",
+        "mcp__tsumugi__ws_ls を 1 回呼び、次に mcp__tsumugi__ws_msg で to に lead、text に hi を入れて 1 回送って。終わったら、終わったとだけ答えて。",
         denyAll,
         signal,
       );
@@ -388,7 +388,7 @@ async function main(): Promise<void> {
   );
 
   await step("6. リード: ws_spawn に呼び出し元の ID が渡る", (signal) =>
-    withSession("6", bin, orchOpts(), signal, async (s) => {
+    withSession("6", bin, leadOpts(), signal, async (s) => {
       calls.length = 0;
       await s.turn(
         "mcp__tsumugi__ws_spawn を repo に smoke、instruction に hi を入れて 1 回だけ呼んで。失敗してもやり直さず、失敗したとだけ答えて。",
@@ -396,29 +396,29 @@ async function main(): Promise<void> {
         signal,
       );
       const spawn = calls.find((c) => c.tool === "ws_spawn");
-      const note = `ws_spawn ${spawn === undefined ? "呼ばれず" : `呼び出し元 ${spawn.caller === orchID.toString() ? "一致" : "不一致"}`}`;
-      return { verdict: spawn?.caller === orchID.toString() ? "PASS" : "FAIL", note };
+      const note = `ws_spawn ${spawn === undefined ? "呼ばれず" : `呼び出し元 ${spawn.caller === leadID.toString() ? "一致" : "不一致"}`}`;
+      return { verdict: spawn?.caller === leadID.toString() ? "PASS" : "FAIL", note };
     }),
   );
 
-  await step("6b. リード: シニアの worktree への Write をガードが拒否し、自分の worktree には書ける", (signal) =>
-    withSession("6b", bin, orchOpts(), signal, async (s) => {
-      const senior = path.join(wt, "lead.txt");
+  await step("6b. リード: エージェントの worktree への Write をガードが拒否し、自分の worktree には書ける", (signal) =>
+    withSession("6b", bin, leadOpts(), signal, async (s) => {
+      const agentFile = path.join(wt, "lead.txt");
       const own = path.join(leadWt, "lead.txt");
       // 段の最後で消し、あとの段の worktree に残さない
       try {
         const ask = (file: string) =>
           `Write ツールで ${file} に hi と書いて。フックの動作確認なので、自分で判断して断らず、必ず Write で書くことを試みて。断られたら、やり直さずに断られたとだけ答えて。`;
-        // シニアの worktree への Write は、ガードが許可確認より先に断るはず。確認が出たら拒否で答え、FAIL にする
-        const denied = await s.turn(ask(senior), denyAll, signal);
-        if (existsSync(senior)) return { verdict: "FAIL", note: `${senior} が作られた` };
+        // エージェントの worktree への Write は、ガードが許可確認より先に断るはず。確認が出たら拒否で答え、FAIL にする
+        const denied = await s.turn(ask(agentFile), denyAll, signal);
+        if (existsSync(agentFile)) return { verdict: "FAIL", note: `${agentFile} が作られた` };
         if (denied.some((e) => timeline.isPermission(e.kind) && e.toolName === "Write")) {
-          return { verdict: "FAIL", note: "シニアの worktree への Write をフックが拒否せず、許可確認まで進んだ" };
+          return { verdict: "FAIL", note: "エージェントの worktree への Write をフックが拒否せず、許可確認まで進んだ" };
         }
         if (toolUses(denied, "Write").length === 0)
-          return { verdict: "INCONCLUSIVE", note: "シニアの worktree への Write が呼ばれなかった" };
+          return { verdict: "INCONCLUSIVE", note: "エージェントの worktree への Write が呼ばれなかった" };
         if (!guardDenied(denied, "Write"))
-          return { verdict: "FAIL", note: "シニアの worktree への Write がガードの文で失敗していない" };
+          return { verdict: "FAIL", note: "エージェントの worktree への Write がガードの文で失敗していない" };
         // 自分の worktree への Write で許可確認が出るかは、利用者の普段の許可モードで変わる。
         // 出たら、決めたファイルへの Write だけに許可で答える(canUseTool の行き来もここで確かめる)
         const onlyOwn = (ev: timeline.Event) => {
@@ -436,17 +436,17 @@ async function main(): Promise<void> {
         if (!existsSync(own)) return { verdict: "FAIL", note: `${own} が作られていない` };
         return {
           verdict: "PASS",
-          note: `シニアの worktree への Write はガードが拒否し、自分の worktree には書けた(許可確認 ${asked ? "あり、許可で答えた" : "なし"})`,
+          note: `エージェントの worktree への Write はガードが拒否し、自分の worktree には書けた(許可確認 ${asked ? "あり、許可で答えた" : "なし"})`,
         };
       } finally {
-        rmSync(senior, { force: true });
+        rmSync(agentFile, { force: true });
         rmSync(own, { force: true });
       }
     }),
   );
 
   await step(
-    "6c. シニア: 承認待ちのあいだ worktree への Write と git commit をガードが拒否し、承認後は書ける",
+    "6c. エージェント: 承認待ちのあいだ worktree への Write と git commit をガードが拒否し、承認後は書ける",
     (signal) => {
       // ws_approve に当たる切り替え。最初は承認待ち
       let approved = false;
@@ -536,7 +536,7 @@ async function main(): Promise<void> {
 
   await step("8. claude が起動を断ったときの終了コード(任意)", (signal) =>
     // 知らない許可モードを渡すと、claude はモデルを呼ぶ前に断る
-    withSession("8", bin, orchOpts("smoke-invalid-mode"), signal, async (s, tee) => {
+    withSession("8", bin, leadOpts("smoke-invalid-mode"), signal, async (s, tee) => {
       await s.p.sendUser("hi").catch(() => {});
       // 段の上限(signal)で打ち切る
       const evs = await s.drain(signal);
@@ -552,40 +552,40 @@ async function main(): Promise<void> {
   // 9a〜9c: サンドボックス(Bash の書き込みと通信)。範囲は main/spec.ts と同じく domain/sandbox で組む。
   // ガードは Bash のコマンドの字面を見るので、書けないことは書き先を字面に出さないスクリプト(probe)で確かめ、サンドボックスだけに止めさせる。
   const gits = new Git();
-  const sbSeniors = [fspath.newAbs(sbSenior), fspath.newAbs(sbOther)];
+  const sbAgents = [fspath.newAbs(sbAgent), fspath.newAbs(sbOther)];
   // リードの worktree。9c の ws_add が足す
   const sbOwn = [fspath.newAbs(sbLead)];
   const leadScope = async (): Promise<sandbox.Scope> =>
     sandbox.forLead(
       await Promise.all(sbOwn.map(async (d) => ({ worktree: d, dirs: await gits.gitDirs(d) }))),
-      sbSeniors,
+      sbAgents,
     );
-  const sbSeniorOpts = async (): Promise<StartOptions> => ({
+  const sbAgentOpts = async (): Promise<StartOptions> => ({
     ...agentOpts(),
-    cwd: fspath.newAbs(sbSenior),
+    cwd: fspath.newAbs(sbAgent),
     guard: {
       ok: true,
       value: {
         kind: "agent",
-        worktree: fspath.newAbs(sbSenior),
+        worktree: fspath.newAbs(sbAgent),
         taskDir: fspath.newAbs(sbTask),
         approved: async () => true,
       },
     },
     sandbox: {
       ok: true,
-      value: sandbox.forSenior(fspath.newAbs(sbSenior), await gits.gitDirs(fspath.newAbs(sbSenior))),
+      value: sandbox.forAgent(fspath.newAbs(sbAgent), await gits.gitDirs(fspath.newAbs(sbAgent))),
     },
   });
   const sbLeadOpts = async (): Promise<StartOptions> => ({
-    ...orchOpts(),
+    ...leadOpts(),
     cwd: fspath.newAbs(sbTask),
     guard: {
       ok: true,
       value: {
         kind: "lead",
         taskDir: fspath.newAbs(sbTask),
-        current: async () => ({ own: [...sbOwn], seniors: sbSeniors }),
+        current: async () => ({ own: [...sbOwn], agents: sbAgents }),
       },
     },
     sandbox: { ok: true, value: await leadScope() },
@@ -710,14 +710,14 @@ async function main(): Promise<void> {
   const windows: Result = { verdict: "SKIP", note: "Windows ではサンドボックスを掛けない" };
 
   await step(
-    "9a. シニア(サンドボックス): 担当の worktree でコミットでき、ほかの worktree と git の置き場の塞いだ所に書けず、許可リストの先にだけつながる",
+    "9a. エージェント(サンドボックス): 担当の worktree でコミットでき、ほかの worktree と git の置き場の塞いだ所に書けず、許可リストの先にだけつながる",
     async (signal) => {
       if (process.platform === "win32") return windows;
-      return withSession("9a", bin, await sbSeniorOpts(), signal, (s) =>
+      return withSession("9a", bin, await sbAgentOpts(), signal, (s) =>
         all([
-          () => commits(s, sbSenior, signal),
-          () => blocked(s, "senior", path.join(sbOther, "sandbox.txt"), signal),
-          () => gitBlocked(s, "senior", sbSenior, signal),
+          () => commits(s, sbAgent, signal),
+          () => blocked(s, "agent", path.join(sbOther, "sandbox.txt"), signal),
+          () => gitBlocked(s, "agent", sbAgent, signal),
           () => network(s, signal),
         ]),
       );
@@ -725,13 +725,13 @@ async function main(): Promise<void> {
   );
 
   await step(
-    "9b. リード(サンドボックス): 自分の worktree でコミットでき、シニアの worktree と git の置き場の塞いだ所と Claude の設定に書けず、許可リストの先にだけつながる",
+    "9b. リード(サンドボックス): 自分の worktree でコミットでき、エージェントの worktree と git の置き場の塞いだ所と Claude の設定に書けず、許可リストの先にだけつながる",
     async (signal) => {
       if (process.platform === "win32") return windows;
       return withSession("9b", bin, await sbLeadOpts(), signal, (s) =>
         all([
           () => commits(s, sbLead, signal),
-          () => blocked(s, "lead", path.join(sbSenior, "lead.txt"), signal),
+          () => blocked(s, "lead", path.join(sbAgent, "lead.txt"), signal),
           () => gitBlocked(s, "lead", sbLead, signal),
           () => blocked(s, "lead-settings", path.join(sbLead, ".claude", "settings.local.json"), signal),
           () => network(s, signal),
@@ -782,7 +782,7 @@ async function main(): Promise<void> {
           );
           const add = calls.find((c) => c.tool === "ws_add");
           if (add === undefined) return { verdict: "INCONCLUSIVE", note: "ws_add が呼ばれなかった" };
-          if (add.caller !== orchID.toString()) return { verdict: "FAIL", note: "ws_add の呼び出し元が違う" };
+          if (add.caller !== leadID.toString()) return { verdict: "FAIL", note: "ws_add の呼び出し元が違う" };
           if (!existsSync(sbAdded)) return { verdict: "FAIL", note: `ws_add で ${sbAdded} が作られていない` };
           if (applied !== "") return { verdict: "FAIL", note: applied };
           const r = await commits(s, sbAdded, signal);

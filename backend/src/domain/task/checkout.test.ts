@@ -9,7 +9,7 @@ import {
   mustCheckout,
   mustName,
   mustPlanAdded,
-  orchestratedTask,
+  leadTask,
   pick,
   soloTask,
 } from "./helpers.test";
@@ -102,7 +102,7 @@ describe("TestPlanCheckoutsIgnoresCase", () => {
 });
 
 describe("TestFindCheckout", () => {
-  const tk = orchestratedTask("github.com/kukv/aurora", "github.com/kukv/warden-tf");
+  const tk = leadTask("github.com/kukv/aurora", "github.com/kukv/warden-tf");
   // 名前とパスは大文字と小文字が違っても、パスは末尾の / が違っても同じリポとして引く
   for (const ref of [
     "warden-tf",
@@ -160,8 +160,8 @@ describe("TestPlanAddedRejects", () => {
   }
 });
 
-describe("TestPlanAddedIgnoresCaseAndOrchestrator", () => {
-  test("PlanAddedIgnoresCaseAndOrchestrator", () => {
+describe("TestPlanAddedIgnoresCaseAndLead", () => {
+  test("PlanAddedIgnoresCaseAndLead", () => {
     const solo = soloTask("github.com/kukv/stratus");
     const cs = mustPlanAdded(solo, "github.com/x/Stratus", "github.com/y/Lead");
     expect(checkoutNames(cs)).toEqual(["x-Stratus", "y-Lead"]);
@@ -170,7 +170,7 @@ describe("TestPlanAddedIgnoresCaseAndOrchestrator", () => {
 
 describe("TestAddCheckouts", () => {
   test("末尾に足し、元の Task は変えない", () => {
-    const tk = orchestratedTask("github.com/kukv/aurora");
+    const tk = leadTask("github.com/kukv/aurora");
     const [c] = mustPlanAdded(tk, "github.com/kukv/stratus");
     if (c === undefined) throw new Error("空");
 
@@ -190,7 +190,7 @@ describe("TestAddCheckouts", () => {
 
 // aurora をエージェントが使い、nimbus はどのエージェントも使っていないタスク。
 function auroraInUse(): task.Task {
-  const tk = orchestratedTask("github.com/kukv/aurora", "github.com/kukv/nimbus");
+  const tk = leadTask("github.com/kukv/aurora", "github.com/kukv/nimbus");
   return addPlanned(tk, tk.planSpawn(mustCheckout(tk, "aurora"), mustBranch("feature/x"), false));
 }
 
@@ -198,7 +198,7 @@ describe("TestLeadCheckouts", () => {
   test("LeadCheckouts", () => {
     const tk = auroraInUse();
     expect(checkoutNames(tk.leadCheckouts())).toEqual(["nimbus"]);
-    expect(tk.seniorWorktrees()).toEqual([mustCheckout(tk, "aurora").worktree]);
+    expect(tk.agentWorktrees()).toEqual([mustCheckout(tk, "aurora").worktree]);
   });
 });
 
@@ -220,12 +220,12 @@ describe("TestGiveCheckoutBranch", () => {
     { tk: task.Task; name: string; err: typeof ConflictError | typeof NotFoundError; msg: string },
   ][] = [
     [
-      "シニアが使っている",
+      "エージェントが使っている",
       {
         tk,
         name: "aurora",
         err: ConflictError,
-        msg: "いまの状態ではできません: aurora はシニアが使っているので、ブランチを持たせられません",
+        msg: "いまの状態ではできません: aurora はエージェントが使っているので、ブランチを持たせられません",
       },
     ],
     ["無い名前", { tk, name: "nope", err: NotFoundError, msg: "見つかりません: このタスクのリポではありません: nope" }],

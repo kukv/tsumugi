@@ -1,9 +1,9 @@
-// シニアかリードを起動するときの指定。
+// エージェントかリードを起動するときの指定。
 // 前の版から変えたところ:
 // - 環境変数の WS_* と TSUMUGI_BIN は渡さない。道具とガードはアプリの中で動く。
 // - 許可リストに ws の道具の名前を入れない。tools を渡されたアダプターが mcp__tsumugi__* を足す。
 // - エージェントには guard(担当の worktree とタスクのディレクトリ)を渡す。
-// - リードには許可のモードと許可・拒否の一覧を渡さず、guard(リードの worktree とシニアの worktree を、道具が呼ばれるたびに引く)で縛る。
+// - リードには許可のモードと許可・拒否の一覧を渡さず、guard(リードの worktree とエージェントの worktree を、道具が呼ばれるたびに引く)で縛る。
 // - 起動のたびに、ワークスペースの承認の設定と方針ファイルを読み、指示と道具とガードに反映する。
 // - サンドボックスを使うワークスペースでは、起動のたびに各 worktree の git の置き場を引き、書き込みの範囲を組む。
 import { errorText } from "../app/internal/errors";
@@ -34,14 +34,14 @@ export type SpecDeps = {
   readonly gitDirs: { of(worktree: fspath.Abs, signal?: AbortSignal): Promise<sandbox.GitDirs> };
 };
 
-// spec はシニアかリードを起動するときの指定を組む。resume は session の Manager が入れる。
+// spec はエージェントかリードを起動するときの指定を組む。resume は session の Manager が入れる。
 // 承認の設定と方針とサンドボックスの範囲は起動のたびに読むので、動いているセッションには次の再開まで効かない。
 // git の置き場を引けなければ投げる(縛らずに起動しない)。
 export async function spec(t: task.Task, a: agent.Agent, d: SpecDeps, signal?: AbortSignal): Promise<StartOptions> {
   const w = await d.workspaces.find(t.workspace, signal);
   const tail = withPolicy(await readPolicy(w.dir, a.role, d, signal));
   const tools = wsTools(a.role, a.id, d.handlers(), w.specReview);
-  if (agent.isOrchestrator(a.role)) {
+  if (agent.isLead(a.role)) {
     return {
       cwd: t.dir,
       systemPrompt: leadPrompt(t) + tail,
@@ -69,7 +69,7 @@ export async function spec(t: task.Task, a: agent.Agent, d: SpecDeps, signal?: A
     disallowedTools: [],
     guard: { ok: true, value: agentGuard(t, a, d, w.specReview) },
     sandbox: w.sandbox
-      ? { ok: true, value: sandbox.forSenior(a.worktree, await d.gitDirs.of(a.worktree, signal)) }
+      ? { ok: true, value: sandbox.forAgent(a.worktree, await d.gitDirs.of(a.worktree, signal)) }
       : { ok: false },
     tools,
   };
@@ -93,7 +93,7 @@ function withPolicy(body: string): string {
   return body === "" ? "" : `\n\n## ワークスペースの方針\n${body}`;
 }
 
-// agentGuard はシニアのガードの範囲を組む。承認を求めるワークスペースでは、道具が呼ばれるたびにタスクを引き直して
+// agentGuard はエージェントのガードの範囲を組む。承認を求めるワークスペースでは、道具が呼ばれるたびにタスクを引き直して
 // 自分の承認の状態を見る(ガードは道具のたびに引くので、fs や git には触れない)。タスクから消えていれば NotFoundError を投げ、ガードが拒否する。
 function agentGuard(t: task.Task, a: agent.Agent, d: SpecDeps, review: boolean): AgentGuard {
   const approved = review
@@ -102,28 +102,28 @@ function agentGuard(t: task.Task, a: agent.Agent, d: SpecDeps, review: boolean):
   return { kind: "agent", worktree: a.worktree, taskDir: t.dir, approved };
 }
 
-// leadGuard はリードのガードの範囲を組む。シニアを作るたびに変わるので、起動した時点のタスクを覚えず、呼ばれるたびに引き直す。
+// leadGuard はリードのガードの範囲を組む。エージェントを作るたびに変わるので、起動した時点のタスクを覚えず、呼ばれるたびに引き直す。
 function leadGuard(t: task.Task, d: SpecDeps): LeadGuard {
   return {
     kind: "lead",
     taskDir: t.dir,
     current: async (signal) => {
       const now = await d.tasks.find(t.id, signal);
-      return { own: now.leadCheckouts().map((c) => c.worktree), seniors: now.seniorWorktrees() };
+      return { own: now.leadCheckouts().map((c) => c.worktree), agents: now.agentWorktrees() };
     },
   };
 }
 
 // leadScope はリードのサンドボックスの範囲を組む。ガードと違い、起動した時点のタスクの worktree で決める。
-// git の置き場を引くのはリードの worktree だけ(シニアの worktree はパスだけで塞ぐ)。
+// git の置き場を引くのはリードの worktree だけ(エージェントの worktree はパスだけで塞ぐ)。
 async function leadScope(t: task.Task, d: SpecDeps, signal?: AbortSignal): Promise<sandbox.Scope> {
   const own = await Promise.all(
     t.leadCheckouts().map(async (c) => ({ worktree: c.worktree, dirs: await d.gitDirs.of(c.worktree, signal) })),
   );
-  return sandbox.forLead(own, t.seniorWorktrees());
+  return sandbox.forLead(own, t.agentWorktrees());
 }
 
-// rolePrompt はシニアの役割の指示。タスクには必ずリードがいる前提で、報告の宛先を lead にする。
+// rolePrompt はエージェントの役割の指示。タスクには必ずリードがいる前提で、報告の宛先を lead にする。
 // 承認を求めるワークスペース(review)で承認待ちなら、実装の前に spec を送るよう足す。
 function rolePrompt(t: task.Task, a: agent.Agent, review: boolean): string {
   let p = `あなたはタスク『${t.name.toString()}』のエージェント ${a.name.toString()} です。担当は worktree \`${a.worktree.toString()}\` とブランチ \`${a.branch.toString()}\` だけです。`;
@@ -147,5 +147,5 @@ function leadPrompt(t: task.Task): string {
     repos.length === 0
       ? "リポはまだありません。要るリポは `ws_add` で足します。"
       : `リポは ${repos.join("、")}で、それぞれ \`${t.dir.toString()}/<名前>\` にあります。`;
-  return `あなたはタスク『${t.name.toString()}』のリードです。${where}リポは途中で \`ws_add\` で足せます。直してよいのは、どのシニアにも渡していない worktree だけです。直す前に \`ws_branch\` でブランチを切ってください。シニアは \`ws_spawn\` で作って指示し、\`ws_msg\` でやり取りします。作業を始める前に \`tsumugi:lead\` スキルを使ってください。`;
+  return `あなたはタスク『${t.name.toString()}』のリードです。${where}リポは途中で \`ws_add\` で足せます。直してよいのは、どのエージェントにも渡していない worktree だけです。直す前に \`ws_branch\` でブランチを切ってください。エージェントは \`ws_spawn\` で作って指示し、\`ws_msg\` でやり取りします。作業を始める前に \`tsumugi:lead\` スキルを使ってください。`;
 }

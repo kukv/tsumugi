@@ -1,10 +1,10 @@
 // 画面向けの型。JSON の名前と形は前の版から引き継いだもの。
 // 一覧は空でも null にしない。frontend が import type でそのまま読むので、何も import しない。
 
-// AgentView はエージェントかオーケストレーター。role は "agent" か "orchestrator"。
+// AgentView はエージェントかリード。role は "agent" か "lead"。
 // repo はリポジトリの置き場所からの見出し、repoPath は本体の絶対パス(リポを選ぶ画面と突き合わせる)。
 // branch はエージェントのブランチ名で、まだ切っていなければ空。
-// オーケストレーターの repo と repoPath と branch は空、worktree はタスクのディレクトリ。
+// リードの repo と repoPath と branch は空、worktree はタスクのディレクトリ。
 export type AgentView = {
   id: string;
   role: string;
@@ -18,7 +18,7 @@ export type AgentView = {
 
 // TaskView はタスク。name は作ったときのタスク名(ブランチ名ではない。ブランチ名は AgentView.branch)。
 // title は画面に出す表示名(付けていなければ name と同じ。domain の Task.displayName が決める)。
-// agents はオーケストレーター(いれば先頭)とエージェント。
+// agents はリード(いれば先頭)とエージェント。
 export type TaskView = {
   id: string;
   name: string;
@@ -28,7 +28,7 @@ export type TaskView = {
 };
 
 // WorkspaceView はワークスペース。dir は記録にあるディレクトリ(今の置き場所から組み立てない)。
-// specReview は、シニアに実装の前の spec の承認を求めるか。
+// specReview は、エージェントに実装の前の spec の承認を求めるか。
 // sandbox は、エージェントをサンドボックスの中で動かすか。
 export type WorkspaceView = {
   name: string;
@@ -46,7 +46,7 @@ export type WorkspaceClosedView = {
 };
 
 // ToolView は作業の中の 1 行。name は CLI の道具の名前、label は画面に出す名前、input は JSON の文字列。
-// peer と text は、オーケストレーターの会話のエージェントとのやり取りの行だけが持つ(相手と本文)。
+// peer と text は、リードの会話のエージェントとのやり取りの行だけが持つ(相手と本文)。
 export type ToolView = {
   id: string;
   name: string;

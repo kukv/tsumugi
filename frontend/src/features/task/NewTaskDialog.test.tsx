@@ -4,7 +4,7 @@ import { expect, test, vi } from "vitest";
 import { type Api, ApiError, type CreateTaskInput, type RepoOptionView, type TaskView } from "../../api/client";
 import { failing, fakeApi } from "../../testing/fakeApi";
 import { renderWithApi } from "../../testing/render";
-import { sampleOrchestratedTask, sampleRepos, sampleTask, sampleTree } from "../../testing/samples";
+import { sampleLeadTask, sampleRepos, sampleTask, sampleTree } from "../../testing/samples";
 import { useTree } from "../workspace/useTree";
 import { NewTaskDialog } from "./NewTaskDialog";
 
@@ -130,8 +130,8 @@ test("リポジトリを選ばなくても、タスク名だけで作れる", as
 
 test("リポジトリを選んだかで下の添え書きが変わり、選んだ数では変わらない", async () => {
   const { user, dialog } = await openDialog(vi.fn<CreateTask>());
-  const none = "選ばずに作ると、オーケストレーターが要るリポジトリを足しながら進めます";
-  const some = "オーケストレーターが、リポジトリごとのエージェントに作業を分けます";
+  const none = "選ばずに作ると、リードが要るリポジトリを足しながら進めます";
+  const some = "リードが、リポジトリごとのエージェントに作業を分けます";
 
   expect(within(dialog).getByText(none)).toBeTruthy();
   await pick(user, dialog, warden);
@@ -171,7 +171,7 @@ test("Enter でまだ選んでいない先頭を選び、欄を空にする。�
   await user.type(search(dialog), "kukv{Enter}");
   expect(selectedRow(dialog, harbor)).toBeTruthy();
   expect(selectedRow(dialog, cluster)).toBeTruthy();
-  expect(dialog.textContent).toContain("オーケストレーターが、リポジトリごとのエージェントに作業を分けます");
+  expect(dialog.textContent).toContain("リードが、リポジトリごとのエージェントに作業を分けます");
   expect(createTask).not.toHaveBeenCalled();
 });
 
@@ -275,7 +275,7 @@ test("デフォルトブランチが分からないリポだけにブランチ�
     .mockRejectedValueOnce(needBase(cluster, ["main", "develop"]))
     // 次の呼び出しで、もう 1 つのリポも分からなかった。候補が無いので書いてもらう
     .mockRejectedValueOnce(needBase(warden))
-    .mockResolvedValueOnce(sampleOrchestratedTask);
+    .mockResolvedValueOnce(sampleLeadTask);
   const { user, dialog, onCreated } = await openDialog(createTask);
 
   await pick(user, dialog, warden);
@@ -302,7 +302,7 @@ test("デフォルトブランチが分からないリポだけにブランチ�
   await user.type(wardenBase, "trunk");
   await user.click(within(dialog).getByRole("button", { name: "作る" }));
 
-  await waitFor(() => expect(onCreated).toHaveBeenCalledWith(sampleOrchestratedTask));
+  await waitFor(() => expect(onCreated).toHaveBeenCalledWith(sampleLeadTask));
   expect(createTask).toHaveBeenLastCalledWith(
     expect.objectContaining({
       repos: [

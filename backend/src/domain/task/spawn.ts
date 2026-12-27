@@ -6,7 +6,7 @@ import type * as fspath from "../fspath/fspath";
 import { type Checkout, sameDir } from "./checkout";
 import type { Task } from "./task";
 
-// 1 タスクのエージェントの上限。オーケストレーターは数えない。
+// 1 タスクのエージェントの上限。リードは数えない。
 export const maxAgents = 5;
 
 // エージェントを 1 体増やす計画。newWorktree が true なら、worktree と branch を新しく作る。
@@ -24,7 +24,7 @@ export type SpawnPlan = {
 // 渡さないときは、空いている最小の i ≥ 2 で、名前 <c.name>-<i>、worktree <タスク>/<c.name>-<i>、ブランチ <b>-<i> を新しく作る。
 // ソロのタスクと、エージェントが maxAgents 体いるときは ConflictError。
 export function planSpawn(t: Task, c: Checkout, b: branch.Name, touched: boolean): SpawnPlan {
-  if (!t.isOrchestrated()) {
+  if (!t.hasLead()) {
     throw new ConflictError("ソロのタスクにはエージェントを増やせません");
   }
   requireRoom(t);

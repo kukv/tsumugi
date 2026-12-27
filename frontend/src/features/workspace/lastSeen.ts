@@ -30,9 +30,9 @@ export function parseLastSeen(raw: string | null): LastSeen {
   };
 }
 
-// タスクを開いたときに会話する相手。オーケストレーターがいればオーケストレーター、いなければ先頭のエージェント
+// タスクを開いたときに会話する相手。リードがいればリード、いなければ先頭のエージェント
 export function leadOf(task: TaskView): AgentView | null {
-  return task.agents.find((a) => a.role === "orchestrator") ?? task.agents[0] ?? null;
+  return task.agents.find((a) => a.role === "lead") ?? task.agents[0] ?? null;
 }
 
 // 覚えているものを今のツリーから引く。もう無いものは先頭で代える

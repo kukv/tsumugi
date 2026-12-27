@@ -1,11 +1,11 @@
 # tsumugi
-A desktop app where an orchestrator coordinates coding agents across multiple repositories, each agent in its own git worktree
+A desktop app where a lead agent coordinates coding agents across multiple repositories, each agent in its own git worktree
 
 macOS と Windows で動くデスクトップアプリ。
 
 ## 要るもの
 
-- [Claude Code](https://code.claude.com/)(`claude`。2.1.295 以降)
+- [Claude Code](https://code.claude.com/)(`claude`。2.1.327 以降)
 - git と、ログイン済みの GitHub CLI(`gh`)
 - Windows では [Git for Windows](https://gitforwindows.org/)(Git Bash を使う)と [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/)
 - Windows で Git を Scoop で入れたときは、環境変数 `CLAUDE_CODE_GIT_BASH_PATH` に `%USERPROFILE%\scoop\apps\git\current\bin\bash.exe` を設定する

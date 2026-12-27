@@ -14,7 +14,7 @@ import * as timeline from "../domain/timeline/timeline";
 import * as workspace from "../domain/workspace/workspace";
 import * as fspathtest from "../fspathtest/fspathtest";
 import type { CreateTaskInput, RepoInput, RepoOptionView } from "../rpc/views";
-import { EnsureDirs, InMemorySettings, newEnv, orchestratedTask, soloTask, stopLive } from "./helpers.test";
+import { EnsureDirs, InMemorySettings, newEnv, leadTask, soloTask, stopLive } from "./helpers.test";
 import { createInput, Service } from "./service";
 
 afterEach(stopLive);
@@ -246,8 +246,8 @@ describe("setSpecReview", () => {
     expect(at(await s.tree(), 0).specReview).toBe(false);
   });
 
-  test("要らないにすると承認待ちのシニアを承認済みにして保存し、要るにしても戻さない", async () => {
-    const { tk } = orchestratedTask();
+  test("要らないにすると承認待ちのエージェントを承認済みにして保存し、要るにしても戻さない", async () => {
+    const { tk } = leadTask();
     const pending = tk.with({ agents: tk.agents.map((a) => a.with({ approval: agent.approvalPending })) });
     const { s, tasks } = newEnv([alphaOf(tk)], [pending], []);
     await s.setSpecReview("alpha", false);
@@ -424,14 +424,14 @@ describe("TestServiceCreateTaskSendsFirstMessage", () => {
   }
 });
 
-// 利用者がオーケストレーターのいるタスクのエージェントに送ると、オーケストレーターにも知らせる(orchestration.Service.sendFromUser)
-describe("TestServiceSendTellsOrchestrator", () => {
-  test("ServiceSendTellsOrchestrator", async () => {
-    const { tk, o, a } = orchestratedTask();
+// 利用者がリードのいるタスクのエージェントに送ると、リードにも知らせる(orchestration.Service.sendFromUser)
+describe("TestServiceSendTellsLead", () => {
+  test("ServiceSendTellsLead", async () => {
+    const { tk, o, a } = leadTask();
     const e = newEnv([], [tk], []);
 
     await e.s.send(a.id.toString(), "直して");
-    // エージェント、続けてオーケストレーター
+    // エージェント、続けてリード
     expect(e.cli.starts().map((st) => st.cwd.toString())).toEqual([a.worktree.toString(), o.worktree.toString()]);
   });
 });

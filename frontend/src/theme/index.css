@@ -39,8 +39,8 @@
   --color-waiting-soft: #262015;
   /* 会話の相手(エージェント)の名前と頭文字 */
   --color-agent: #9ecbff;
-  /* オーケストレーターの名前と頭文字 */
-  --color-orchestrator: #d2bfff;
+  /* リードの名前と頭文字 */
+  --color-lead: #d2bfff;
   /* 選んでいる行に重ねる明るさ。ground と surface-3 の上では ink-sub の字の比が 4.5:1 を割るので、ink にする */
   --color-selected: rgba(255, 255, 255, 0.11);
   /* 危険は字の色と地の色を組で使う */

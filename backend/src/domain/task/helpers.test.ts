@@ -63,10 +63,10 @@ export function withAgentBranch(a: agent.Agent, b: branch.Name): agent.Agent {
   });
 }
 
-// タスクのオーケストレーター。いなければテストを落とす。
-export function orch(tk: task.Task): agent.Agent {
-  if (!tk.orchestrator.ok) throw new Error("オーケストレーターがいません");
-  return tk.orchestrator.value;
+// タスクのリード。いなければテストを落とす。
+export function leadOf(tk: task.Task): agent.Agent {
+  if (!tk.lead.ok) throw new Error("リードがいません");
+  return tk.lead.value;
 }
 
 // tk の i 番目のエージェント。範囲の外ならテストを落とす。
@@ -83,13 +83,13 @@ export function pick(path: string): task.Pick {
   return { repo: r, repoDir: r.dir(), base: mustBranch("main") };
 }
 
-// orchestratedTask は repos を選んだオーケストレーターのいるタスク(名前 feature/x)を作る。
-export function orchestratedTask(...repos: string[]): task.Task {
+// leadTask は repos を選んだリードのいるタスク(名前 feature/x)を作る。
+export function leadTask(...repos: string[]): task.Task {
   const ws = newWorkspace();
   const name = mustTaskName("feature/x");
   const dir = task.dirFor(ws, name);
   const cs = task.planCheckouts(dir, repos.map(pick));
-  return task.createOrchestrated(task.newID(), ws, name, agent.newOrchestrator(agent.newID(), dir), cs);
+  return task.createWithLead(task.newID(), ws, name, agent.newLead(agent.newID(), dir), cs);
 }
 
 // soloTask はソロのエージェント(名前はリポ名)が 1 体いるタスクを作る。
@@ -135,7 +135,7 @@ export function checkoutNames(cs: readonly task.Checkout[]): string[] {
 
 // migrated はソロのタスクをリード付きに移したタスクを返す。
 export function migrated(solo: task.Task): task.Task {
-  return solo.migrateSolo(agent.newOrchestrator(agent.newID(), solo.dir));
+  return solo.migrateSolo(agent.newLead(agent.newID(), solo.dir));
 }
 
 export function mustCheckout(tk: task.Task, ref: string): task.Checkout {

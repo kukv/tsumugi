@@ -10,7 +10,7 @@ import * as timeline from "../../domain/timeline/timeline";
 import { isQueued } from "../session/errors";
 
 // 断るときの理由(ConflictError に包んで投げる)。
-const errNoOutcome = "オーケストレーターには成果がありません";
+const errNoOutcome = "リードには成果がありません";
 const errNoBranch = "まだブランチがありません";
 const errNoCommits = "PR にするコミットがありません";
 const errNotHosted = "GitHub のリポジトリではないため、PR を作れません";
@@ -18,7 +18,7 @@ const errNotHosted = "GitHub のリポジトリではないため、PR を作れ
 // requestText は「PR を作る」でエージェントに届ける知らせ。本文の書き方は同梱スキルの見出しを名指しする。
 const requestText = "PR を作ってください。本文は tsumugi:agent-rules スキルの「PR の本文」の決まりに従ってください。";
 
-// Tasks はエージェント(オーケストレーターを含む)からタスクを引く。
+// Tasks はエージェント(リードを含む)からタスクを引く。
 export interface Tasks {
   findByAgent(id: agent.ID, signal?: AbortSignal): Promise<task.Task>;
 }
@@ -116,11 +116,11 @@ export class Service {
     return { pr, presence: pr.ok ? outcome.presencePresent : outcome.presenceAbsent };
   }
 
-  // 成果を持つエージェントを引く。オーケストレーターか、まだブランチが無ければ ConflictError を投げる。
+  // 成果を持つエージェントを引く。リードか、まだブランチが無ければ ConflictError を投げる。
   private async find(id: agent.ID, signal?: AbortSignal): Promise<agent.Agent> {
     const t = await this.d.tasks.findByAgent(id, signal);
     const a = t.agent(id);
-    if (agent.isOrchestrator(a.role)) throw new ConflictError(errNoOutcome);
+    if (agent.isLead(a.role)) throw new ConflictError(errNoOutcome);
     if (a.branch.isZero()) throw new ConflictError(errNoBranch);
     return a;
   }

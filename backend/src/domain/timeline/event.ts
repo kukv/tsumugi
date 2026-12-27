@@ -70,16 +70,16 @@ export function isSessionLost(k: Kind): boolean {
 }
 
 // リードの名前(記録の送り手として使う)。
-// agent は timeline を import するので、文字列の定数をここに置き、agent の leadName と legacyOrchestratorName が使う。
-export const fromOrchestrator = "lead";
+// agent は timeline を import するので、文字列の定数をここに置き、agent の leadName と legacyLeadName が使う。
+export const fromLead = "lead";
 // リードの前の名前。古い記録の送り手と、この名前への宛先もリードとして扱う。
-export const fromLegacyOrchestrator = "orchestrator";
+export const fromLegacyLead = "orchestrator";
 
 // アプリ自身が送った文の送り手(昇格の引き継ぎなど)。
 // `@` はエージェント名に使えない文字なので、同じ名前のエージェントとぶつからない。
 export const fromApp = "@tsumugi";
 
-// アプリが利用者に向けて会話に残す知らせの送り手。fromApp と違い、CLI には流さず、オーケストレーターの会話でもたたまない。
+// アプリが利用者に向けて会話に残す知らせの送り手。fromApp と違い、CLI には流さず、リードの会話でもたたまない。
 export const fromAppToUser = "@tsumugi:user";
 
 // 前のセッションの記録が消えていて新しく始めたときに、会話に残すアプリからの知らせの本文。
@@ -163,8 +163,8 @@ export class Event {
   readonly at: Date;
   readonly role: Role | ""; // message のとき
   readonly text: string; // message、turn_end、error
-  readonly from: string; // message の user。"" は利用者、それ以外は orchestrator かエージェント名
-  readonly to: string; // message の user。利用者がエージェントに書いたことをオーケストレーターに知らせるときの宛先
+  readonly from: string; // message の user。"" は利用者、それ以外は lead(古い記録では orchestrator)かエージェントの名前
+  readonly to: string; // message の user。利用者がエージェントに書いたことをリードに知らせるときの宛先
   readonly sessionID: string; // session、turn_end
   readonly toolUseID: string; // tool_use、tool_result
   readonly toolName: string; // tool_use、permission_request

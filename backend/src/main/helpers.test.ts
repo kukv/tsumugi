@@ -243,9 +243,9 @@ export function soloTask(): { tk: task.Task; a: agent.Agent } {
   return { tk, a };
 }
 
-// aurora と warden-tf を選んだタスクと、そのオーケストレーターとエージェント aurora。
+// aurora と warden-tf を選んだタスクと、そのリードとエージェント aurora。
 // タスクには aurora の 2 体目(worktree aurora-2)もいる。
-export function orchestratedTask(): { tk: task.Task; o: agent.Agent; a: agent.Agent } {
+export function leadTask(): { tk: task.Task; o: agent.Agent; a: agent.Agent } {
   const ws = workspace.open(workspace.newName("alpha"), fspathtest.abs("/ws/alpha"), []);
   const name = task.newName("feature/sso");
   const dir = task.dirFor(ws, name);
@@ -260,8 +260,8 @@ export function orchestratedTask(): { tk: task.Task; o: agent.Agent; a: agent.Ag
   const cs = [checkout("kukv", "aurora", "main"), checkout("acme", "warden-tf", "develop")];
   const c0 = cs[0];
   if (c0 === undefined) throw new Error("checkout がありません");
-  const o = agent.newOrchestrator(agent.parseID("0193f3a0-0000-7000-8000-000000000003"), dir);
-  const created = task.createOrchestrated(task.parseID("0193f3a0-0000-7000-8000-000000000001"), ws, name, o, cs);
+  const o = agent.newLead(agent.parseID("0193f3a0-0000-7000-8000-000000000003"), dir);
+  const created = task.createWithLead(task.parseID("0193f3a0-0000-7000-8000-000000000001"), ws, name, o, cs);
   const a = agent.newAgent(
     agent.parseID("0193f3a0-0000-7000-8000-000000000004"),
     c0.name,
