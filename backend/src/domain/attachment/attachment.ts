@@ -12,6 +12,8 @@ const maxSize = 20 * 1024 * 1024;
 // API が断る画像を会話に入れると、そのあとのやり取りまで失敗しうるので、超えるものはパスだけを渡す。
 const maxInlineBytes = 5 * 1024 * 1024;
 const maxInlinePixels = 8000;
+// 1 回のメッセージで画像そのものを渡す、base64 にした大きさの合計の上限。API は 1 回の要求が 32MB を超えると断る。
+const maxInlineTotal = 20 * 1024 * 1024;
 
 // 名前の長さの上限(コードポイント)。UTF-8 でもファイル名の上限(255 バイト)に収まる。
 const maxNameLength = 60;
@@ -138,10 +140,17 @@ export type Picture = {
 
 // canInline は size バイトの画像 p を、claude にそのまま渡せるかを返す。
 export function canInline(p: Picture, size: number): boolean {
-  const encoded = Math.ceil(size / 3) * 4;
   return (
-    isMediaImage(p.media) && encoded <= maxInlineBytes && p.width <= maxInlinePixels && p.height <= maxInlinePixels
+    isMediaImage(p.media) &&
+    encodedSize(size) <= maxInlineBytes &&
+    p.width <= maxInlinePixels &&
+    p.height <= maxInlinePixels
   );
+}
+
+// encodedSize は size バイトを base64 にした大きさ。
+function encodedSize(size: number): number {
+  return Math.ceil(size / 3) * 4;
 }
 
 export type AttachmentInit = {
@@ -188,6 +197,17 @@ export function requireCount(ids: readonly ID[]): void {
   if (ids.length > maxCount) {
     throw new ConflictError(`添付できるのは ${maxCount} 個までです`);
   }
+}
+
+// inlined は files のうち、画像そのものを claude に渡すものを返す。合計の上限に収まらない画像は除く(パスだけを渡す)。
+export function inlined(files: readonly Attachment[]): Attachment[] {
+  let total = 0;
+  return files.filter((f) => {
+    const size = encodedSize(f.size);
+    if (!f.inline || total + size > maxInlineTotal) return false;
+    total += size;
+    return true;
+  });
 }
 
 // withPaths は本文 text に、添付の名前とコピーのパスの一覧を足した、claude に渡す文を返す。添付が無ければ text のまま。

@@ -72,6 +72,15 @@ describe("canInline", () => {
   });
 });
 
+test("画像そのものを渡すのは、base64 の合計が 20MB に収まる分だけ", () => {
+  const image = (size: number, inline = true) =>
+    new attachment.Attachment({ ...file("a.png", "image/png"), size, inline });
+  const big = (5 * 1024 * 1024 * 3) / 4;
+  const four = [image(big), image(big), image(big), image(big)];
+  expect(attachment.inlined([image(1, false), ...four])).toEqual(four);
+  expect(attachment.inlined([...four, image(1)])).toEqual(four);
+});
+
 describe("上限", () => {
   test("1 つ 20MB まで", () => {
     const name = attachment.newName("a.zip");
