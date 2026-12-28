@@ -78,7 +78,8 @@ export const nodeCrypto: Crypto = {
 
   stretch: (code, salt) =>
     new Promise((resolve, reject) => {
-      scrypt(code, salt, 32, scryptOptions, (e, key) => (e === null ? resolve(key) : reject(e)));
+      // 成功のときのエラーは、Bun 1.5 では null、hutch が使う Bun 1.4 では undefined なので、両方を成功とみなす
+      scrypt(code, salt, 32, scryptOptions, (e, key) => (e ? reject(e) : resolve(key)));
     }),
 
   mac: (key, text) => hmac(key, text).toString("base64url"),
