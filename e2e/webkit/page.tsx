@@ -1,13 +1,13 @@
-// E2E の画面の入口。Electrobun の代わりに、Playwright の fixture(tests/fixture.ts)が置く関数で bun とつなぐ
+// 画面の入口。Electrobun の代わりに、app.ts が置く関数でバックエンドとつなぐ
 import type { Request } from "../../frontend/src/api/electrobun";
 import { createMessageHub, type Messages } from "../../frontend/src/app/electrobunMessages";
 import { mount } from "../../frontend/src/mount";
 
 declare global {
   interface Window {
-    // 要求を子に渡す。fixture が exposeFunction で置く
+    // 要求をバックエンドに渡す。app.ts が exposeFunction で置く
     e2eRequest: Request;
-    // 子からのメッセージを配る。fixture が呼ぶ。画面を読み込むまでは無い
+    // バックエンドからのメッセージを配る。app.ts が呼ぶ。画面を読み込むまでは無い
     e2eMessage?: (name: keyof Messages, payload: unknown) => void;
   }
 }

@@ -58,8 +58,13 @@ description = "画面のコードを Oxfmt で整形する"
 run = "cd frontend && bun run format"
 
 [tasks.e2e]
-description = "画面から本物のバックエンドまでを通す E2E を流す(claude と Electrobun は偽物)"
+description = "画面とバックエンドを WebKit で通す E2E を流す(claude と Electrobun は偽物)"
 run = "cd e2e && bunx playwright install webkit && bun run e2e"
+
+[tasks.e2e-windows-app]
+description = "ビルドした Windows のアプリをそのまま動かす E2E を流す(claude と ghq は偽物。Windows だけ)"
+depends = ["build"]
+run = "cd e2e && bun run e2e:windows-app"
 
 [tasks.release]
 description = "次の版(yyyy.MM.dd.NNN)のタグを origin/main に打って push する(リリースが始まる)"

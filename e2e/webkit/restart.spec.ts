@@ -1,4 +1,4 @@
-import { expect, test } from "./fixture";
+import { expect, test } from "./app";
 import { openTask, replies, send } from "./steps";
 
 test("起動し直しても、会話が残る", async ({ app }) => {

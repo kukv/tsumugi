@@ -58,7 +58,7 @@ jobs:
         run: bun run build-storybook
 
   e2e:
-    # 画面から本物のバックエンドまでを通す。アプリの WKWebView に近い macOS の WebKit で流す
+    # 画面とバックエンドを WebKit で通す(e2e/webkit)。アプリの WKWebView に近い macOS の WebKit で流す
     runs-on: macos-latest
     timeout-minutes: 15
     defaults:
@@ -154,11 +154,6 @@ jobs:
       - name: Test
         run: mise run test
 
-      # E2E でバックエンドを起こす側。ブラウザを使わないので、Windows でも流す
-      - name: E2E backend test
-        working-directory: e2e
-        run: bun run test
-
       # 守りに関わる Windows のテスト(ガードとフックのリンクとジャンクション、ワークスペースのリンク)が
       # 飛ばされずに流れたことを確かめる。テストは作れないリンクを読み込むときに見て skipIf で飛ばすので、
       # 権限の無い runner では黙って飛ぶ。
@@ -197,6 +192,19 @@ jobs:
 
       - name: Build
         run: mise run build
+
+      # runner は管理者で動くので、WebView2 は環境変数のデバッグのポートを無視する。アプリの実行ファイル(bun.exe)だけに、
+      # ポリシーで同じポート(e2e/windows-app/app.ts)を開ける
+      - name: Allow WebView2 debugging (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: reg add "HKLM\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments" /v bun.exe /t REG_SZ /d "--remote-debugging-port=9333" /f
+
+      # ビルドしたアプリをそのまま動かす(e2e/windows-app)
+      - name: E2E (Windows app)
+        if: runner.os == 'Windows'
+        working-directory: e2e
+        run: bun run e2e:windows-app
 
       # ubuntu の画面のテストは web の job が流すので、ここでは Windows だけ
       - name: Web test
