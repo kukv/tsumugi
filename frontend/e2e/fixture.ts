@@ -72,6 +72,7 @@ function startBackend(args: string[], onMessage: OnMessage, onStderr: (s: string
       try {
         got = JSON.parse(line) as FromServer;
       } catch {
+        onStderr(`標準出力の JSON でない行: ${line}\n`);
         fail(new Error(`バックエンドの標準出力に JSON でない行があります: ${line}`));
         return;
       }
@@ -117,7 +118,7 @@ function distFile(url: string): string | undefined {
 }
 
 // dir は子に渡した一時ディレクトリ、repo はその中のリポ。
-// request は画面を通さずに子へ要求を送る。画面の操作では確かめられないこと(子からのメッセージが届くか)にだけ使う。
+// request は画面を通さずに子へ要求を送る。確かめたい操作の前の準備と、画面の操作では確かめられないこと(子からのメッセージが届くか)にだけ使う。
 // restart は子を終わらせてから同じディレクトリで起こし直し、画面を読み込み直す(アプリの再起動に当たる)
 export type AppFixture = { page: Page; dir: string; repo: string; request: Request; restart(): Promise<void> };
 
@@ -137,6 +138,7 @@ export const test = base.extend<{ app: AppFixture }>({
     let backend = startBackend(args, onMessage, onStderr);
     const request: Request = (method, params) => backend.request(method, params);
     let opened = false;
+    let closing = false;
     try {
       await backend.ready;
       await page.exposeFunction("e2eRequest", request);
@@ -154,12 +156,15 @@ export const test = base.extend<{ app: AppFixture }>({
         restart: async () => {
           const code = await backend.stop();
           if (code !== 0) throw new Error(`バックエンドが片づけて終わりませんでした(終了コード ${code})`);
+          // 止めるのを待つあいだにテストが時間切れになると、下の片づけは古い子だけを止める。ここで起こすと残ってしまう
+          if (closing) throw new Error("テストが終わったので、起動し直しません");
           backend = startBackend(args, onMessage, onStderr);
           await backend.ready;
           await page.reload();
         },
       });
     } finally {
+      closing = true;
       // ここで投げると元の失敗が隠れるので、片づけの失敗は出すだけにする
       const code = await backend.stop();
       try {

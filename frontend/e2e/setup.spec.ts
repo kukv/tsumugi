@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { expect, test } from "./fixture";
+import { replies, send } from "./steps";
 
 test("初回の設定からタスクを作り、送った文に返事が出る", async ({ app }) => {
   const { page, dir, request } = app;
@@ -29,11 +30,8 @@ test("初回の設定からタスクを作り、送った文に返事が出る",
   await expect(newTask.getByRole("list", { name: "選択したリポジトリ" })).toContainText("app");
   await newTask.getByRole("button", { name: "作成" }).click();
 
-  const composer = page.getByRole("textbox", { name: "あなたとして リード に送信" });
-  await composer.fill("こんにちは");
-  await page.getByRole("button", { name: "送信" }).click();
-  await expect(page.getByRole("article", { name: "リード" })).toContainText("受け取りました: こんにちは");
-  await expect(composer).toHaveValue("");
+  await send(page, "こんにちは");
+  await expect(replies(page)).toContainText("受け取りました: こんにちは");
 
   // 画面から送ると、その成功で時系列を取り直すので、子からのメッセージが届かなくても返事が出ることがある。
   // メッセージが届いて取り直すことは、ここだけ画面を通さずに送って確かめる
@@ -41,9 +39,7 @@ test("初回の設定からタスクを作り、送った文に返事が出る",
   if (!tree.ok) throw new Error(tree.error.message);
   const agentId = tree.value[0].tasks[0].agents[0].id;
   expect(await request("send", { agentId, text: "画面の外から", attachments: [] })).toEqual({ ok: true });
-  await expect(
-    page.getByRole("article", { name: "リード" }).filter({ hasText: "受け取りました: 画面の外から" }),
-  ).toBeVisible();
+  await expect(replies(page).filter({ hasText: "受け取りました: 画面の外から" })).toBeVisible();
 
   expect(existsSync(path.join(dir, "workspaces", "work", "tasks", "greet", "app", ".git"))).toBe(true);
 });
