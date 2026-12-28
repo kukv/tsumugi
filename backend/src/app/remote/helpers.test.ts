@@ -1,4 +1,5 @@
 // app/remote のテストで共有する補助。テストは置かない。
+import { afterEach, beforeEach, spyOn } from "bun:test";
 import * as remote from "../../domain/remote/remote";
 import { newPrivateKey, nodeCrypto, openIdentity } from "../../infra/remotestore/crypto";
 import { settle } from "../apptest/settle";
@@ -17,6 +18,26 @@ export const crypto: Crypto = {
 
 export function newSelf(): handshake.Self {
   return { crypto, identity: openIdentity(newPrivateKey()) };
+}
+
+// captureLogs は、呼んだファイルのテストのあいだだけ console を差し替え、書かれたものを返す関数を返す。
+// 差し替えはほかのファイルのテストにも効くので、テストごとに戻す。
+export function captureLogs(): () => string {
+  let logs = "";
+  let restore: (() => void)[] = [];
+  beforeEach(() => {
+    logs = "";
+    restore = (["info", "warn", "error"] as const).map((m) => {
+      const spy = spyOn(console, m).mockImplementation((...args: unknown[]) => {
+        logs += `${JSON.stringify(args)}\n`;
+      });
+      return () => spy.mockRestore();
+    });
+  });
+  afterEach(() => {
+    for (const r of restore) r();
+  });
+  return () => logs;
 }
 
 // FakeClock は advance で進める時計。

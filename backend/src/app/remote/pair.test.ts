@@ -4,17 +4,14 @@ import { settle } from "../apptest/settle";
 import type { Dialer } from "./channel";
 import * as handshake from "./handshake";
 import type { Self } from "./handshake";
-import { channels, crypto, login, newSelf, World } from "./helpers.test";
+import { captureLogs, channels, crypto, login, newSelf, World } from "./helpers.test";
 import { Mailbox } from "./mailbox";
 import { pairMachine } from "./pair";
 
 let w: World;
-let logs: string;
-const spies = (["info", "warn", "error"] as const).map((m) => spyOn(console, m));
+const logs = captureLogs();
 beforeEach(() => {
   w = new World();
-  logs = "";
-  for (const s of spies) s.mockImplementation((...args: unknown[]) => void (logs += `${JSON.stringify(args)}\n`));
 });
 afterEach(() => w.host.setAccepting(false));
 
@@ -56,8 +53,8 @@ describe("ペアリング", () => {
     w.connector().start();
     await settle();
     expect(w.states).toEqual(["connecting", "online 1"]);
-    expect(logs).not.toContain(code.toString());
-    expect(logs).not.toContain(login);
+    expect(logs()).not.toContain(code.toString());
+    expect(logs()).not.toContain(login);
   });
 
   test("使ったコードは、もう使えない", async () => {

@@ -1,17 +1,16 @@
-import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { ConflictError, ValidationError } from "../../domain/errors";
 import { settle } from "../apptest/settle";
 import { UnavailableError, UnknownOutcomeError } from "./errors";
-import { channels, outcome, World } from "./helpers.test";
+import { captureLogs, channels, outcome, World } from "./helpers.test";
 import { Receipts } from "./receipts";
 import { serveTrusted } from "./serve";
 import { maxMessageBytes, plainCodec } from "./wire";
 
 let w: World;
-const spies = (["info", "warn", "error"] as const).map((m) => spyOn(console, m));
+captureLogs();
 beforeEach(() => {
   w = new World();
-  for (const s of spies) s.mockImplementation(() => {});
 });
 afterEach(() => w.host.setAccepting(false));
 

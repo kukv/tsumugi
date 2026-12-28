@@ -1,16 +1,13 @@
-import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { settle } from "../apptest/settle";
 import * as handshake from "./handshake";
-import { channels, crypto, login, newSelf, World } from "./helpers.test";
+import { captureLogs, channels, crypto, login, newSelf, World } from "./helpers.test";
 import { Mailbox } from "./mailbox";
 
 let w: World;
-let logs: string;
-const spies = (["info", "warn", "error"] as const).map((m) => spyOn(console, m));
+const logs = captureLogs();
 beforeEach(() => {
   w = new World();
-  logs = "";
-  for (const s of spies) s.mockImplementation((...args: unknown[]) => void (logs += `${JSON.stringify(args)}\n`));
 });
 afterEach(() => w.host.setAccepting(false));
 
@@ -262,8 +259,8 @@ test("ログに、要求の中身、利用者名、秘密を残さない", async
   w.cut();
   await w.clock.advance(1000);
   expect(w.states.at(-1)).toBe("denied 1");
-  expect(logs).toContain("login");
+  expect(logs()).toContain("login");
   for (const secret of ["ひみつ", "返事の中身", "example.com", w.client.identity.publicKey]) {
-    expect(logs).not.toContain(secret);
+    expect(logs()).not.toContain(secret);
   }
 });
