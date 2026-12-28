@@ -1,0 +1,9 @@
+{"kind":"session","at":"2026-06-01T01:02:03.123456789Z","sessionId":"sess-solo"}
+{"kind":"message","at":"2026-06-01T10:02:04.100000000+09:00","role":"user","text":"\u003cb\u003e \u0026 \u76F4\u3057\u3066"}
+{"kind":"message","at":"2026-06-01T01:02:05.999999999Z","role":"user","text":"\u9032\u3081\u3066","from":"orchestrator","memo":"\u77E5\u3089\u306A\u3044\u9805\u76EE"}
+{"kind":"tool_use","at":"2026-06-01T01:02:06Z","role":null,"text":null,"toolUseId":"tool-1","toolName":"TaskList","input":null,"messageId":null,"replyTo":null}
+{"kind":"tool_result","at":"2026-06-01T01:02:07Z","toolUseId":"tool-1","output":null,"isError":null}
+{"kind":"permission_resolved","at":"2026-06-01T01:02:08Z","requestId":"req-1","outcome":"allow","answers":{"\u8272\u306F\uFF1F":"\u9752","\u5F62\u306F\uFF1F":null}}
+{"kind":"permission_resolved","at":"2026-06-01T01:02:09Z","requestId":"req-2","outcome":"deny","answers":null}
+{"kind":"message","at":"2026-06-01T01:02:10Z","role":"user","text":5}
+{"kind":"mess

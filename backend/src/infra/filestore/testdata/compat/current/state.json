@@ -1,0 +1,160 @@
+{
+  "version": 2,
+  "imported": true,
+  "settings": {
+    "repoRoots": [
+      "/ghq",
+      "/src"
+    ],
+    "workspaceRoot": "/ws"
+  },
+  "workspaces": [
+    {
+      "name": "alpha",
+      "dir": "/ws/alpha",
+      "repos": [
+        "/ghq/github.com/example/app",
+        "/ghq/github.com/example/web"
+      ]
+    },
+    {
+      "name": "beta",
+      "dir": "/ws/beta",
+      "repos": [],
+      "specReview": false,
+      "sandbox": false,
+      "title": "検証用 🧪"
+    }
+  ],
+  "tasks": [
+    {
+      "id": "019b4a10-0000-7000-8000-000000000001",
+      "workspace": "alpha",
+      "name": "ログインを直す 🚀",
+      "branch": "fix/login",
+      "title": "ログインの修正 ✨",
+      "dir": "/ws/alpha/tasks/ログインを直す",
+      "mode": "lead",
+      "agents": [
+        {
+          "id": "019b4a10-0000-7000-8000-000000000012",
+          "role": "agent",
+          "name": "app",
+          "title": "画面の担当 🎨",
+          "repo": "/ghq/github.com/example/app",
+          "repoDir": "/ghq/github.com/example/app",
+          "worktree": "/ws/alpha/tasks/ログインを直す/app",
+          "branch": "fix/login",
+          "base": "main",
+          "sessionId": "sess-app"
+        },
+        {
+          "id": "019b4a10-0000-7000-8000-000000000013",
+          "role": "agent",
+          "name": "web",
+          "repo": "/ghq/github.com/example/web",
+          "repoDir": "/ghq/github.com/example/web",
+          "worktree": "/ws/alpha/tasks/ログインを直す/web",
+          "branch": "",
+          "base": "develop",
+          "specPending": true
+        }
+      ],
+      "lead": {
+        "id": "019b4a10-0000-7000-8000-000000000011",
+        "role": "lead",
+        "name": "lead",
+        "repo": "",
+        "repoDir": "",
+        "worktree": "/ws/alpha/tasks/ログインを直す",
+        "branch": "",
+        "base": "",
+        "sessionId": "sess-lead"
+      },
+      "checkouts": [
+        {
+          "name": "app",
+          "repo": "/ghq/github.com/example/app",
+          "repoDir": "/ghq/github.com/example/app",
+          "worktree": "/ws/alpha/tasks/ログインを直す/app",
+          "base": "main",
+          "branch": "fix/login"
+        },
+        {
+          "name": "web",
+          "repo": "/ghq/github.com/example/web",
+          "repoDir": "/ghq/github.com/example/web",
+          "worktree": "/ws/alpha/tasks/ログインを直す/web",
+          "base": "develop"
+        }
+      ],
+      "model": "opus",
+      "effort": "high"
+    },
+    {
+      "id": "019b4a10-0000-7000-8000-000000000002",
+      "workspace": "beta",
+      "name": "old",
+      "dir": "/ws/beta/tasks/old",
+      "mode": "lead",
+      "agents": [],
+      "lead": {
+        "id": "019b4a10-0000-7000-8000-000000000021",
+        "role": "lead",
+        "name": "lead",
+        "repo": "",
+        "repoDir": "",
+        "worktree": "/ws/beta/tasks/old",
+        "branch": "",
+        "base": ""
+      },
+      "archived": true
+    }
+  ],
+  "outbox": {
+    "019b4a10-0000-7000-8000-000000000011": [
+      {
+        "kind": "message",
+        "at": "2026-12-20T02:00:00Z",
+        "role": "user",
+        "text": "見て",
+        "to": "app"
+      },
+      {
+        "kind": "message",
+        "at": "2026-12-20T02:00:01.5Z",
+        "role": "user",
+        "text": "ログイン画面を直しました 🎉",
+        "from": "app",
+        "messageId": "u-9"
+      }
+    ],
+    "019b4a10-0000-7000-8000-000000000012": [
+      {
+        "kind": "message",
+        "at": "2026-12-20T02:00:02Z",
+        "role": "user",
+        "text": "引き継ぎ",
+        "from": "@tsumugi",
+        "messageId": "n-2"
+      },
+      {
+        "kind": "message",
+        "at": "2026-12-20T02:00:03Z",
+        "role": "user",
+        "text": "これも見て",
+        "messageId": "u-10",
+        "attachments": [
+          {
+            "id": "019b4a10-0000-7000-8000-000000000032",
+            "name": "build.log",
+            "path": "/data/attachments/019b4a10-0000-7000-8000-000000000032/build.log",
+            "size": 0,
+            "media": "",
+            "inline": false
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,143 @@
+{
+  "version": 2,
+  "memo": "知らない項目",
+  "settings": {
+    "terminalCommand": "open -a Terminal {script}",
+    "repoRoots": [
+      "/ghq"
+    ],
+    "workspaceRoot": "/ws"
+  },
+  "workspaces": [
+    {
+      "name": "alpha",
+      "dir": "/ws/alpha",
+      "repos": [
+        "/ghq/github.com/example/app"
+      ],
+      "memo": {
+        "a": 1
+      }
+    },
+    {
+      "name": "beta",
+      "dir": "/ws/beta",
+      "repos": null,
+      "specReview": null,
+      "sandbox": null,
+      "title": null
+    }
+  ],
+  "tasks": [
+    {
+      "id": "019b4a10-0000-7000-8000-000000000101",
+      "workspace": "alpha",
+      "name": "fix/login",
+      "dir": "/ws/alpha/tasks/fix-login",
+      "mode": "solo",
+      "memo": [
+        1
+      ],
+      "agents": [
+        {
+          "id": "019b4a10-0000-7000-8000-000000000111",
+          "name": "app",
+          "repo": "/ghq/github.com/example/app",
+          "repoDir": "/ghq/github.com/example/app",
+          "worktree": "/ws/alpha/tasks/fix-login/app",
+          "branch": "fix/login",
+          "base": "main",
+          "sessionId": "sess-solo",
+          "inTerminal": true
+        }
+      ]
+    },
+    {
+      "id": "019b4a10-0000-7000-8000-000000000102",
+      "workspace": "alpha",
+      "name": "feat/search",
+      "dir": "/ws/alpha/tasks/feat-search",
+      "mode": "orchestrated",
+      "lead": null,
+      "orchestrator": {
+        "id": "019b4a10-0000-7000-8000-000000000121",
+        "role": "orchestrator",
+        "name": "orchestrator",
+        "repo": "",
+        "repoDir": "",
+        "worktree": "/ws/alpha/tasks/feat-search",
+        "branch": "",
+        "base": "",
+        "sessionId": "sess-orchestrator"
+      },
+      "agents": [
+        {
+          "id": "019b4a10-0000-7000-8000-000000000122",
+          "role": "agent",
+          "name": "app",
+          "title": null,
+          "repo": "/ghq/github.com/example/app",
+          "repoDir": "/ghq/github.com/example/app",
+          "worktree": "/ws/alpha/tasks/feat-search/app",
+          "branch": "feat/search-2",
+          "base": "main",
+          "sessionId": null,
+          "specPending": null
+        }
+      ],
+      "checkouts": [
+        {
+          "name": "app",
+          "repo": "/ghq/github.com/example/app",
+          "repoDir": "/ghq/github.com/example/app",
+          "worktree": "/ws/alpha/tasks/feat-search/app",
+          "base": "main",
+          "branch": null,
+          "memo": ""
+        }
+      ]
+    },
+    {
+      "id": "019b4a10-0000-7000-8000-000000000103",
+      "workspace": "alpha",
+      "name": "調べもの",
+      "branch": null,
+      "title": null,
+      "dir": "/ws/alpha/tasks/調べもの",
+      "mode": "orchestrated",
+      "agents": null,
+      "orchestrator": {
+        "id": "019b4a10-0000-7000-8000-000000000131",
+        "role": "orchestrator",
+        "name": "orchestrator",
+        "worktree": "/ws/alpha/tasks/調べもの"
+      },
+      "checkouts": null,
+      "model": null,
+      "effort": null,
+      "archived": null
+    }
+  ],
+  "outbox": {
+    "019b4a10-0000-7000-8000-000000000122": [
+      {
+        "kind": "message",
+        "at": "2026-06-01T01:02:03.987654321Z",
+        "role": "user",
+        "text": "進めて",
+        "from": "orchestrator",
+        "memo": 1
+      }
+    ],
+    "019b4a10-0000-7000-8000-000000000121": [
+      {
+        "kind": "message",
+        "at": "2026-06-01T01:02:04.000000001Z",
+        "role": "user",
+        "text": "見て",
+        "to": "app",
+        "attachments": null
+      }
+    ]
+  }
+}
