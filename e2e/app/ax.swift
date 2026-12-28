@@ -91,25 +91,27 @@ func find(_ root: AXUIElement, _ path: ArraySlice<String>) -> [AXUIElement] {
   return found.flatMap { find($0, path.dropFirst(2)) }
 }
 
-// 真ん中に見えているのが e か、その中身か。違えば、見えているものを返す
-func covering(_ app: AXUIElement, _ e: AXUIElement) -> String? {
-  var position = CGPoint.zero
-  var size = CGSize.zero
-  guard let p = attribute(e, kAXPositionAttribute), let s = attribute(e, kAXSizeAttribute),
-    AXValueGetValue(p as! AXValue, .cgPoint, &position), AXValueGetValue(s as! AXValue, .cgSize, &size)
-  else { return "場所が分かりません" }
+// (x, y) に見えているのが e か、その中身か
+func shows(_ app: AXUIElement, _ e: AXUIElement, _ x: CGFloat, _ y: CGFloat) -> Bool {
   var hit: AXUIElement?
-  let x = Float(position.x + size.width / 2)
-  let y = Float(position.y + size.height / 2)
-  guard AXUIElementCopyElementAtPosition(app, x, y, &hit) == .success, let top = hit else {
-    return "(\(x), \(y)) に何もありません"
+  guard AXUIElementCopyElementAtPosition(app, Float(x), Float(y), &hit) == .success else { return false }
+  while let c = hit {
+    if CFEqual(c, e) { return true }
+    hit = element(c, kAXParentAttribute)
   }
-  var current: AXUIElement? = top
-  while let c = current {
-    if CFEqual(c, e) { return nil }
-    current = element(c, kAXParentAttribute)
+  return false
+}
+
+// e の一部でも見えていて、押せるか。WebKit は枠を本当より大きく答えることがあり、真ん中が e の外に出るので、
+// 枠の中を格子に分けて、どこかに e が見えるかを調べる
+func visible(_ app: AXUIElement, _ e: AXUIElement) -> Bool {
+  var frame = CGRect.zero
+  guard let value = attribute(e, "AXFrame"), AXValueGetValue(value as! AXValue, .cgRect, &frame) else { return false }
+  if shows(app, e, frame.midX, frame.midY) { return true }
+  let steps = stride(from: 0.05, to: 1, by: 0.1)
+  return steps.contains { dy in
+    steps.contains { dx in shows(app, e, frame.minX + frame.width * dx, frame.minY + frame.height * dy) }
   }
-  return "(\(x), \(y)) に見えているのは \(string(top, kAXRoleAttribute))「\(name(top))」"
 }
 
 let args = Array(CommandLine.arguments.dropFirst())
@@ -145,7 +147,7 @@ case "press":
   if args[2] != "menuitem" {
     // 画面の外にあれば、見える所まで送る(送れない要素もあるので、結果は下で見る)
     AXUIElementPerformAction(e, "AXScrollToVisible" as CFString)
-    if let other = covering(app, e) { fail("隠れていて押せません: \(other)") }
+    if !visible(app, e) { fail("隠れていて押せません") }
   }
   check(AXUIElementPerformAction(e, kAXPressAction as CFString), "押せません")
 case "fill":
@@ -156,22 +158,9 @@ case "fill":
 // 確かめ用: 1 つ目のボタンを覚えたまま 2 つ目を押し、覚えたボタンが隠れたと分かるかを見る
 case "probe-covered":
   let behind = only(args[2...3])
-  let before = covering(app, behind)
+  let before = visible(app, behind)
   check(AXUIElementPerformAction(only(args[4...5]), kAXPressAction as CFString), "押せません")
   Thread.sleep(forTimeInterval: 1.5)
-  output(["前": before ?? "見えている", "後": covering(app, behind) ?? "見えている"])
-// 確かめ用: 要素ごとの位置・大きさと、真ん中に見えているもの
-case "probe-frames":
-  walk(only(args[2...])) { e, depth in
-    var p = CGPoint.zero
-    var z = CGSize.zero
-    var f = CGRect.zero
-    if let v = attribute(e, kAXPositionAttribute) { AXValueGetValue(v as! AXValue, .cgPoint, &p) }
-    if let v = attribute(e, kAXSizeAttribute) { AXValueGetValue(v as! AXValue, .cgSize, &z) }
-    if let v = attribute(e, "AXFrame") { AXValueGetValue(v as! AXValue, .cgRect, &f) }
-    print(
-      String(repeating: "  ", count: depth)
-        + "\(string(e, kAXRoleAttribute))「\(name(e))」 pos=\(p) size=\(z) frame=\(f) → \(covering(app, e) ?? "見えている")")
-  }
+  output(["前に見えている": before, "後に見えている": visible(app, behind)])
 default: fail("知らない命令: \(args[0])")
 }

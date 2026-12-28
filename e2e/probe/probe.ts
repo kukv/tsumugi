@@ -104,13 +104,6 @@ try {
   const task = ["dialog", "work に新しいタスク"];
   await fill("greet", ...task, "textbox", "タスク名");
   await fill("app", ...task, "textbox", "リポジトリ");
-  await until("検索結果", () => read(...task, "list", "検索結果", "button", "").length > 0);
-  for (const wait of [0, 1_000, 3_000]) {
-    await Bun.sleep(wait);
-    log(`位置(+${wait}ms):\n${ax("probe-frames", pid, ...task).out}`);
-  }
-  log(`押す前: ${ax("press", pid, ...task, "list", "検索結果", "button", "").error || "押せた"}`);
-  log(`位置(送ったあと):\n${ax("probe-frames", pid, ...task).out}`);
   await press(...task, "list", "検索結果", "button", "");
   await press(...task, "button", "作成");
   await fill("こんにちは", "textbox", "あなたとして リード に送信");
