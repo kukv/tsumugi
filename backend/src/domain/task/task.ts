@@ -1,5 +1,5 @@
 // タスク(1 つの作業のために集めたエージェント)の集約。
-// Task のメソッドは、クラスが 1 つのファイルにしか書けないので 1 行で各ファイルの関数に渡し、本体は branch.ts などに置く。
+// ブランチ・置き場所・宛先・エージェントの追加などの決まりは、Task を最初の引数に取る関数として branch.ts などに置き、ここから出し直す。
 import * as agent from "../agent/agent";
 import * as branch from "../branch/branch";
 import { NotFoundError, quote, ValidationError, ConflictError } from "../errors";
@@ -7,24 +7,28 @@ import type * as fspath from "../fspath/fspath";
 import { newUUIDv7, parseUUID } from "../id";
 import * as model from "../model/model";
 import type * as workspace from "../workspace/workspace";
-import * as branchImpl from "./branch";
-import type { Checkout, Pick } from "./checkout";
-import * as checkoutImpl from "./checkout";
-import * as migrateImpl from "./migrate";
+import { type Checkout, inUse } from "./checkout";
 import type { Name } from "./name";
-import type { OwnedWorktree } from "./outcome";
-import * as outcomeImpl from "./outcome";
-import * as routeImpl from "./route";
-import type { SpawnPlan } from "./spawn";
-import * as spawnImpl from "./spawn";
 import { type Title, zeroTitle } from "./title";
 
 // task.newName や task.planCheckouts のように呼べるようにする
-export { type Checkout, type Pick, planCheckouts } from "./checkout";
+export { giveBranch, giveCheckoutBranch, repoDirs, resolveBranch, unbranched, withBranch } from "./branch";
+export {
+  addCheckouts,
+  type Checkout,
+  findCheckout,
+  inUse,
+  leadCheckouts,
+  type Pick,
+  planAdded,
+  planCheckouts,
+} from "./checkout";
 export { requireNoTasksIn } from "./close";
+export { migrateSolo } from "./migrate";
 export { Name, newName } from "./name";
-export type { OwnedWorktree } from "./outcome";
-export { maxAgents, type SpawnPlan } from "./spawn";
+export { branchedWorktree, branchedWorktrees, type OwnedWorktree } from "./outcome";
+export { recipient, requireAgent, requireLead, userCopyTo } from "./route";
+export { addAgent, maxAgents, planSpawn, requireSpawnable, type SpawnPlan } from "./spawn";
 export { newTitle, Title, zeroTitle } from "./title";
 
 // ID のコンストラクタはクラスの外から呼べないので、モジュールの中の生成だけをここで受け取る
@@ -182,18 +186,11 @@ export class Task {
     return this.title.toString();
   }
 
-  isSolo(): boolean {
-    return this.mode === "solo";
-  }
-  hasLead(): boolean {
-    return this.mode === "lead";
-  }
-
   // リードのいるタスクなら、そのリードを返す。
   // (オーケストレートされたタスクかと、リードを持っているかを、ここで両方確かめる)
   // branch.ts などから使うので公開している。
   leadIfAny(): agent.Agent | undefined {
-    return this.hasLead() ? this.lead : undefined;
+    return this.mode === "lead" ? this.lead : undefined;
   }
 
   // id がこのタスクのリードかを返す。ソロのタスクには当たらない。
@@ -287,7 +284,7 @@ export class Task {
       branch: a.branch,
     }));
     for (const c of this.checkouts) {
-      if (!this.inUse(c)) {
+      if (!inUse(this, c)) {
         ws.push({ name: c.name, dir: c.worktree, repoDir: c.repoDir, branch: c.branch });
       }
     }
@@ -320,88 +317,6 @@ export class Task {
     throw new ConflictError(
       `未コミットか未 push の変更がある worktree が ${blockers.length} 個あります（最初: ${first.name.toString()}）`,
     );
-  }
-
-  // 以下、本体は各ファイル(branch.ts など)にある。
-
-  // branch.ts
-  resolveBranch(proposed: branch.Name): branch.Name {
-    return branchImpl.resolveBranch(this, proposed);
-  }
-  withBranch(b: branch.Name): Task {
-    return branchImpl.withBranch(this, b);
-  }
-  unbranched(id: agent.ID): agent.Agent {
-    return branchImpl.unbranched(this, id);
-  }
-  giveBranch(id: agent.ID, b: branch.Name): Task {
-    return branchImpl.giveBranch(this, id, b);
-  }
-  giveCheckoutBranch(name: agent.Name, b: branch.Name): Task {
-    return branchImpl.giveCheckoutBranch(this, name, b);
-  }
-  repoDirs(): readonly fspath.Abs[] {
-    return branchImpl.repoDirs(this);
-  }
-
-  // checkout.ts
-  planAdded(picks: readonly Pick[]): readonly Checkout[] {
-    return checkoutImpl.planAdded(this, picks);
-  }
-  addCheckouts(cs: readonly Checkout[]): Task {
-    return checkoutImpl.addCheckouts(this, cs);
-  }
-  leadCheckouts(): readonly Checkout[] {
-    return checkoutImpl.leadCheckouts(this);
-  }
-  findCheckout(ref: string): Checkout {
-    return checkoutImpl.findCheckout(this, ref);
-  }
-  // migrate.ts から使うので公開している。
-  currentCheckouts(): readonly Checkout[] {
-    return checkoutImpl.currentCheckouts(this);
-  }
-  // spawn.ts から使うので公開している。
-  inUse(c: Checkout): boolean {
-    return checkoutImpl.inUse(this, c);
-  }
-
-  // migrate.ts
-  migrateSolo(lead: agent.Agent): Task {
-    return migrateImpl.migrateSolo(this, lead);
-  }
-
-  // outcome.ts
-  branchedWorktrees(): readonly OwnedWorktree[] {
-    return outcomeImpl.branchedWorktrees(this);
-  }
-  branchedWorktree(id: agent.ID, name: agent.Name): OwnedWorktree {
-    return outcomeImpl.branchedWorktree(this, id, name);
-  }
-
-  // route.ts
-  requireLead(caller: agent.ID): void {
-    routeImpl.requireLead(this, caller);
-  }
-  requireAgent(caller: agent.ID): void {
-    routeImpl.requireAgent(this, caller);
-  }
-  recipient(from: agent.ID, to: agent.Name): agent.Agent {
-    return routeImpl.recipient(this, from, to);
-  }
-  userCopyTo(id: agent.ID): agent.Agent | undefined {
-    return routeImpl.userCopyTo(this, id);
-  }
-
-  // spawn.ts
-  requireSpawnable(proposed: branch.Name): branch.Name {
-    return spawnImpl.requireSpawnable(this, proposed);
-  }
-  planSpawn(c: Checkout, b: branch.Name, touched: boolean): SpawnPlan {
-    return spawnImpl.planSpawn(this, c, b, touched);
-  }
-  addAgent(a: agent.Agent): Task {
-    return spawnImpl.addAgent(this, a);
   }
 }
 

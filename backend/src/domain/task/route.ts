@@ -1,4 +1,4 @@
-// エージェントの間の宛先。Task のメソッドの本体。
+// エージェントの間の宛先。
 import * as agent from "../agent/agent";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Task } from "./task";

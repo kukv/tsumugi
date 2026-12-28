@@ -3,7 +3,7 @@
 import type * as branch from "../../domain/branch/branch";
 import { ConflictError, NotFoundError } from "../../domain/errors";
 import * as repo from "../../domain/repo/repo";
-import type * as task from "../../domain/task/task";
+import * as task from "../../domain/task/task";
 import { runAll, undoThenThrow } from "../internal/errors";
 import type { Serial } from "../internal/serial";
 import { requireBranchFree } from "./branch";
@@ -30,7 +30,7 @@ export async function add(
 ): Promise<Added> {
   const first = await d.tasks.find(id, signal);
   // 時間のかかる fetch の前に、ソロなら断る(足すものが無くても断る)
-  first.addCheckouts([]);
+  task.addCheckouts(first, []);
   const existing = existingCheckout(first, ref);
   if (existing !== undefined) return { checkout: existing, added: false };
 
@@ -41,17 +41,17 @@ export async function add(
   return mu.run(async () => {
     // fetch のあいだに、同じリポが足されたかもしれない
     const t = await d.tasks.find(id, signal);
-    t.addCheckouts([]);
+    task.addCheckouts(t, []);
     const again = existingCheckout(t, r.toString());
     if (again !== undefined) return { checkout: again, added: false };
     if (!t.branch.isZero()) {
       await requireBranchFree(d, t.branch, [r.dir()], "", signal);
     }
-    const cs = t.planAdded(picks);
+    const cs = task.planAdded(t, picks);
     await requireVacant(d, cs, signal);
     await addAdded(d, cs, signal);
     try {
-      await d.tasks.update(id, (cur) => cur.addCheckouts(cs), signal);
+      await d.tasks.update(id, (cur) => task.addCheckouts(cur, cs), signal);
     } catch (e) {
       return undoThenThrow(e, () => removeAdded(d, cs));
     }
@@ -65,7 +65,7 @@ export async function add(
 // existingCheckout は ref のチェックアウトがもうあれば返す。NotFoundError だけを「無い」とみなす。
 export function existingCheckout(t: task.Task, ref: string): task.Checkout | undefined {
   try {
-    return t.findCheckout(ref);
+    return task.findCheckout(t, ref);
   } catch (e) {
     if (e instanceof NotFoundError) return undefined;
     throw e;

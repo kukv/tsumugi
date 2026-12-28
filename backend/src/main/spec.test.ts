@@ -230,7 +230,7 @@ describe("TestSpecWithoutBranch", () => {
   test("SpecWithoutBranch", async () => {
     const solo = soloTask();
     const a = solo.a.with({ branch: branch.zeroName });
-    const tk = solo.tk.with({ agents: [a] }).migrateSolo(agent.newLead(agent.newID(), solo.tk.dir));
+    const tk = task.migrateSolo(solo.tk.with({ agents: [a] }), agent.newLead(agent.newID(), solo.tk.dir));
     const want =
       `あなたはタスク『feature/login』のエージェント tsumugi です。担当は worktree \`${fspathtest.path("/ws/alpha/tasks/feature-login/tsumugi")}\` だけです。ブランチはまだありません。コードを変える前に、内容に合う名前を付けて \`ws_branch\` を呼んでください。作業を始める前に \`tsumugi:agent-rules\` スキルを使ってください。` +
       "指示はリードから届きます。報告と質問は `ws_msg`（宛先 `lead`）で送ってください。";
@@ -252,7 +252,7 @@ describe("TestSpecMigratedTask", () => {
       branch: branch.zeroName,
     };
     const o = agent.newLead(agent.parseID("0193f3a0-0000-7000-8000-000000000003"), solo.dir);
-    const tk = solo.migrateSolo(o).addCheckouts([added]);
+    const tk = task.addCheckouts(task.migrateSolo(solo, o), [added]);
 
     if (tk.lead === undefined) throw new Error("リードがいません");
     const got = await build(tk, tk.lead);
@@ -487,7 +487,7 @@ describe("TestSpecSandbox", () => {
         return fakeGitDirs(wt);
       },
     });
-    const own = tk.leadCheckouts().map((c) => c.worktree);
+    const own = task.leadCheckouts(tk).map((c) => c.worktree);
     const agents = tk.agentWorktrees();
     // 確かめる前提: リードの worktree もエージェントの worktree もある
     expect([own.length > 0, agents.length > 0]).toEqual([true, true]);

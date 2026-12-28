@@ -4,7 +4,7 @@ import type * as branch from "../../domain/branch/branch";
 import { ConflictError } from "../../domain/errors";
 import type * as fspath from "../../domain/fspath/fspath";
 import * as outcome from "../../domain/outcome/outcome";
-import type * as task from "../../domain/task/task";
+import * as task from "../../domain/task/task";
 import * as timeline from "../../domain/timeline/timeline";
 import { isQueued } from "../session/errors";
 
@@ -69,7 +69,7 @@ export class Service {
   }
 
   // どのメソッドも、id が作業する、名前が name の worktree を調べる(エージェントの worktree の名前はエージェント名)。
-  // その worktree が無ければ NotFoundError、まだブランチが無ければ ConflictError(Task.branchedWorktree)。
+  // その worktree が無ければ NotFoundError、まだブランチが無ければ ConflictError(task.branchedWorktree)。
 
   // ブランチの差分の量を返す。
   async changes(id: agent.ID, name: agent.Name, signal?: AbortSignal): Promise<outcome.Changes> {
@@ -122,6 +122,6 @@ export class Service {
 
   private async find(id: agent.ID, name: agent.Name, signal?: AbortSignal): Promise<task.OwnedWorktree> {
     const t = await this.d.tasks.findByAgent(id, signal);
-    return t.branchedWorktree(id, name);
+    return task.branchedWorktree(t, id, name);
   }
 }

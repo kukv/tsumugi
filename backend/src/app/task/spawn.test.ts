@@ -359,7 +359,7 @@ describe("TestSpawnSkipsTouchedCheckout", () => {
       name: "未コミットの変更があれば、新しい worktree を作る",
       touch: async (e, tk) => {
         e.git.dirt.set(
-          tk.findCheckout("aurora").worktree.toString(),
+          task.findCheckout(tk, "aurora").worktree.toString(),
           new task.Dirtiness({ uncommitted: ["README.md"] }),
         );
       },
@@ -374,7 +374,7 @@ describe("TestSpawnSkipsTouchedCheckout", () => {
       e.git.calls = [];
 
       const a = await spawn(e, tk.id, "aurora");
-      const c = tk.findCheckout("aurora");
+      const c = task.findCheckout(tk, "aurora");
       expect(a.worktree.equals(c.worktree)).toBe(tc.reused);
       expect(a.name.toString()).toBe(tc.reused ? "aurora" : "aurora-2");
     });
@@ -437,7 +437,7 @@ describe("TestRequireSpawnable", () => {
 
   test("ブランチ名が決まっていれば git に触れない", async () => {
     const { e, tk } = await spawnableEnv();
-    await e.tasks.save(tk.withBranch(br));
+    await e.tasks.save(task.withBranch(tk, br));
     await e.svc.requireSpawnable(tk.id, "nimbus", branch.zeroName);
     expect(e.git.calls).toEqual([]);
   });
@@ -452,7 +452,7 @@ describe("TestRequireSpawnable", () => {
 
   test("決まった名前と違えば ConflictError", async () => {
     const { e, tk } = await spawnableEnv();
-    await e.tasks.save(tk.withBranch(br));
+    await e.tasks.save(task.withBranch(tk, br));
     const err = await caught(e.svc.requireSpawnable(tk.id, "nimbus", branch.newName("other")));
     expect(messageOf(err)).toBe("いまの状態ではできません: このタスクのブランチ名は align-url に決まっています");
     expect(e.git.calls).toEqual([]);

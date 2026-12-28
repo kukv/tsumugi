@@ -1,9 +1,9 @@
-// タスクのブランチ。Task のメソッドの本体。
+// タスクのブランチ。
 import type * as agent from "../agent/agent";
 import type * as branch from "../branch/branch";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type * as fspath from "../fspath/fspath";
-import { sameDir } from "./checkout";
+import { inUse, sameDir } from "./checkout";
 import type { Task } from "./task";
 
 // proposed(渡していなければ空の値)から、このタスクで使うブランチ名を返す。
@@ -58,7 +58,7 @@ export function giveCheckoutBranch(t: Task, name: agent.Name, b: branch.Name): T
   if (c === undefined) {
     throw new NotFoundError(`このタスクのリポジトリではありません: ${name.toString()}`);
   }
-  if (t.inUse(c)) {
+  if (inUse(t, c)) {
     throw new ConflictError(`${c.name.toString()} はエージェントが使っているので、ブランチを持たせられません`);
   }
   if (!c.branch.isZero()) {

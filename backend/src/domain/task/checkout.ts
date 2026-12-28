@@ -44,7 +44,7 @@ export function planAdded(t: Task, picks: readonly Pick[]): readonly Checkout[] 
 // t の末尾に cs を足した Task を返す。ソロのタスクなら ConflictError。
 // cs は planAdded の結果を渡す前提で、名前は検査しない。
 export function addCheckouts(t: Task, cs: readonly Checkout[]): Task {
-  if (t.isSolo()) {
+  if (t.mode === "solo") {
     throw new ConflictError("ソロのタスクにはリポジトリを追加できません");
   }
   return t.with({ checkouts: [...t.checkouts, ...cs] });
@@ -52,7 +52,7 @@ export function addCheckouts(t: Task, cs: readonly Checkout[]): Task {
 
 // 今あるチェックアウトを返す。ソロはソロのエージェントの worktree から作る。
 export function currentCheckouts(t: Task): readonly Checkout[] {
-  if (!t.isSolo()) {
+  if (t.mode !== "solo") {
     return [...t.checkouts];
   }
   return t.agents.map((a) => ({

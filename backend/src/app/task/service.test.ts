@@ -44,7 +44,7 @@ describe("TestCreateOneRepo", () => {
     // ブランチは変更するときに切るので、作るときは調べも切りもしない
     expect(e.git.methods()).toEqual(["Fetch", "DefaultBranch", "AddDetachedWorktree"]);
     // リポが 1 つでもリードを置き、エージェントはまだいない
-    expect(got.hasLead()).toBe(true);
+    expect(got.mode).toBe("lead");
     expect(e.tasks.items).toEqual([got]);
     expect(got.name).toEqual(e.in.name);
     expect(got.dir).toEqual(abs("/ws/alpha/tasks/ログインを直す"));
@@ -71,7 +71,7 @@ describe("TestMigrateSolo", () => {
     expect(got.migrated.length).toBe(1);
     const m = first(got.migrated);
     expect(m.id).toEqual(solo.id);
-    expect(m.hasLead()).toBe(true);
+    expect(m.mode).toBe("lead");
     expect(leadOf(m).role === "lead").toBe(true);
     expect(leadOf(m).worktree).toEqual(solo.dir);
     // 元のエージェントはリードにならず、そのまま agents に残る。チェックアウトはその worktree だけ
@@ -113,7 +113,7 @@ describe("TestMigrateSolo", () => {
     expect(got.migrated.map((t) => t.id)).toEqual([s1.id, s3.id]);
     expect(got.failed).toEqual([{ id: s2.id, error: boom }]);
     // 失敗したタスクはソロのまま(次の起動でもう一度試す)で、発行しない
-    expect((await e.tasks.find(s2.id)).isSolo()).toBe(true);
+    expect((await e.tasks.find(s2.id)).mode).toBe("solo");
     expect(e.pub.events()).toEqual([
       { type: "TaskChanged", task: s1.id },
       { type: "TaskChanged", task: s3.id },
@@ -148,7 +148,7 @@ describe("TestCreateWithLead", () => {
       "AddDetachedWorktree",
       "AddDetachedWorktree",
     ]);
-    expect(got.hasLead()).toBe(true);
+    expect(got.mode).toBe("lead");
     expect(got.checkouts.length).toBe(2);
     expect(got.agents.length).toBe(0);
     const o = leadOf(got);
@@ -174,7 +174,7 @@ describe("TestCreateNoRepos", () => {
     const e = newEnv();
     e.in = { ...e.in, repos: [] };
     const got = await e.svc.create(e.in);
-    expect(got.hasLead()).toBe(true);
+    expect(got.mode).toBe("lead");
     expect(got.checkouts).toEqual([]);
     expect(got.agents).toEqual([]);
     expect(leadOf(got).worktree).toEqual(abs("/ws/alpha/tasks/fix-login"));
@@ -668,10 +668,10 @@ describe("TestCloseWithLeadIdleCheckoutRemoved", () => {
 // stratus(誰も使っていないチェックアウト)でリードがブランチ fix-login を切ったあとのタスクを返す。
 async function leadBranchedTask(e: Env): Promise<task.Task> {
   let tk = await leadTask(e);
-  const c = tk.findCheckout("stratus");
+  const c = task.findCheckout(tk, "stratus");
   const fixLogin = branch.newName("fix-login");
   await e.git.switchCreate(c.worktree, fixLogin);
-  tk = tk.giveCheckoutBranch(c.name, fixLogin);
+  tk = task.giveCheckoutBranch(tk, c.name, fixLogin);
   await e.tasks.save(tk);
   e.git.calls = [];
   return tk;
@@ -681,7 +681,7 @@ describe("TestCloseLeadBranchUnpushed", () => {
   test("CloseLeadBranchUnpushed", async () => {
     const e = newEnv();
     const tk = await leadBranchedTask(e);
-    const c = tk.findCheckout("stratus");
+    const c = task.findCheckout(tk, "stratus");
     e.dirs.drop(c.worktree);
     e.git.branchDirt.set("fix-login", new task.Dirtiness({ unpushed: 2 }));
 
@@ -694,7 +694,7 @@ describe("TestCloseLeadBranchDeletes", () => {
   test("CloseLeadBranchDeletes", async () => {
     const e = newEnv();
     const tk = await leadBranchedTask(e);
-    const c = tk.findCheckout("stratus");
+    const c = task.findCheckout(tk, "stratus");
 
     await e.svc.close(tk.id);
     const del = e.git.called("DeleteBranchIfMerged");

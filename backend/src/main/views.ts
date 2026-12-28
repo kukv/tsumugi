@@ -8,7 +8,7 @@ import type * as model from "../domain/model/model";
 import * as outcome from "../domain/outcome/outcome";
 import * as repo from "../domain/repo/repo";
 import { trimSpace } from "../domain/strings";
-import type * as task from "../domain/task/task";
+import * as task from "../domain/task/task";
 import type * as timeline from "../domain/timeline/timeline";
 import type * as usage from "../domain/usage/usage";
 import * as workspace from "../domain/workspace/workspace";
@@ -75,7 +75,7 @@ export function taskView(t: task.Task, status: (id: agent.ID) => agent.Status, r
     model: t.choice.model.toString(),
     effort: t.choice.effort,
     agents,
-    outcomes: t.branchedWorktrees().map((w) => ({
+    outcomes: task.branchedWorktrees(t).map((w) => ({
       agentId: w.owner.id.toString(),
       worktree: w.name.toString(),
       branch: w.branch.toString(),

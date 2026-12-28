@@ -127,7 +127,7 @@ export async function branchedTask(e: Env): Promise<task.Task> {
   let tk = await unbranchedAgent(e);
   const a = first(tk.agents);
   await e.git.switchCreate(a.worktree, fixLogin);
-  tk = tk.giveBranch(a.id, fixLogin);
+  tk = task.giveBranch(tk, a.id, fixLogin);
   await e.tasks.save(tk);
   e.git.calls = [];
   return tk;
@@ -180,7 +180,7 @@ export async function legacySolo(e: Env): Promise<task.Task> {
 // unbranchedAgent は、リードと、まだブランチの無いエージェント tsumugi が 1 体いるタスク(ソロから移した形)を保存して返す。
 export async function unbranchedAgent(e: Env): Promise<task.Task> {
   const solo = await legacySolo(e);
-  const tk = solo.migrateSolo(agent.newLead(agent.newID(), solo.dir));
+  const tk = task.migrateSolo(solo, agent.newLead(agent.newID(), solo.dir));
   await e.tasks.save(tk);
   return tk;
 }

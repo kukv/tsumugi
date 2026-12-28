@@ -126,7 +126,7 @@ export function legacySolo(id: task.ID, ws: workspace.Workspace, name: task.Name
 }
 
 export function mustPlanAdded(tk: task.Task, ...repos: string[]): readonly task.Checkout[] {
-  return tk.planAdded(repos.map(pick));
+  return task.planAdded(tk, repos.map(pick));
 }
 
 export function checkoutNames(cs: readonly task.Checkout[]): string[] {
@@ -135,11 +135,11 @@ export function checkoutNames(cs: readonly task.Checkout[]): string[] {
 
 // migrated はソロのタスクをリード付きに移したタスクを返す。
 export function migrated(solo: task.Task): task.Task {
-  return solo.migrateSolo(agent.newLead(agent.newID(), solo.dir));
+  return task.migrateSolo(solo, agent.newLead(agent.newID(), solo.dir));
 }
 
 export function mustCheckout(tk: task.Task, ref: string): task.Checkout {
-  return tk.findCheckout(ref);
+  return task.findCheckout(tk, ref);
 }
 
 // addPlanned は計画どおりのエージェントを足したタスクを返す。
@@ -154,5 +154,5 @@ export function addPlanned(tk: task.Task, p: task.SpawnPlan): task.Task {
     p.checkout.base,
     "approved",
   );
-  return tk.addAgent(a);
+  return task.addAgent(tk, a);
 }

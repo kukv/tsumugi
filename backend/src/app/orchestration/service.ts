@@ -7,7 +7,7 @@ import * as attachment from "../../domain/attachment/attachment";
 import * as branch from "../../domain/branch/branch";
 import { ValidationError } from "../../domain/errors";
 import { trimSpace } from "../../domain/strings";
-import type * as task from "../../domain/task/task";
+import * as task from "../../domain/task/task";
 import * as timeline from "../../domain/timeline/timeline";
 import { errorText } from "../internal/errors";
 import { isQueued } from "../session/errors";
@@ -116,7 +116,7 @@ export class Service implements WsHandlers {
   async spawn(caller: agent.ID, input: SpawnInput, review: boolean, signal?: AbortSignal): Promise<agent.Agent> {
     requireText(input.instruction, emptyInstruction);
     const t = await this.deps.tasks.findByAgent(caller, signal);
-    t.requireLead(caller);
+    task.requireLead(t, caller);
     await this.deps.spawner.requireSpawnable(t.id, input.repo, input.branch, signal);
     const added = await this.deps.spawner.add(t.id, input.repo, branch.zeroName, signal);
     try {
@@ -152,7 +152,7 @@ export class Service implements WsHandlers {
   // add はリード caller の依頼で、タスクに input.repo のリポを足す。
   async add(caller: agent.ID, input: AddInput, signal?: AbortSignal): Promise<Added> {
     const t = await this.deps.tasks.findByAgent(caller, signal);
-    t.requireLead(caller);
+    task.requireLead(t, caller);
     const added = await this.deps.spawner.add(t.id, input.repo, input.base, signal);
     // 足したリポを、動いているリードの範囲に入れる。取り消されても足したリポは残りうるので、signal は渡さない
     await this.deps.sessions.refreshSandbox(caller);
@@ -170,19 +170,19 @@ export class Service implements WsHandlers {
   ): Promise<branch.Name> {
     const t = await this.deps.tasks.findByAgent(caller, signal);
     if (worktree !== undefined) {
-      t.requireLead(caller);
+      task.requireLead(t, caller);
       return this.deps.spawner.cutLeadBranch(t.id, worktree, name, signal);
     }
     return this.deps.spawner.cutBranch(t.id, caller, name, signal);
   }
 
-  // message は caller から to にメッセージを届ける。宛先の決まりは Task.recipient に任せる。本文が空なら ValidationError。
+  // message は caller から to にメッセージを届ける。宛先の決まりは task.recipient に任せる。本文が空なら ValidationError。
   // 記録して溜めたがまだ流していないとき(宛先を起動できなかった)は、QueuedError をそのまま投げる。
   // 受け付けた(次に起動したときに届く)ので、ws_msg はこれを道具のエラーにせず、送り直さないよう伝える。
   async message(caller: agent.ID, to: agent.Name, text: string, signal?: AbortSignal): Promise<void> {
     requireText(text, emptyText);
     const t = await this.deps.tasks.findByAgent(caller, signal);
-    const rcpt = t.recipient(caller, to);
+    const rcpt = task.recipient(t, caller, to);
     const sender = t.agent(caller);
     await this.deps.sessions.deliver(rcpt.id, userMessage(this.deps, sender.name.toString(), "", text), signal);
   }
@@ -192,9 +192,9 @@ export class Service implements WsHandlers {
   async submitSpec(caller: agent.ID, text: string, signal?: AbortSignal): Promise<void> {
     requireText(text, emptySpec);
     const t = await this.deps.tasks.findByAgent(caller, signal);
-    t.requireAgent(caller);
+    task.requireAgent(t, caller);
     const sender = t.agent(caller);
-    const lead = t.recipient(caller, agent.leadName());
+    const lead = task.recipient(t, caller, agent.leadName());
     const body = `［spec の承認の依頼］\n${specGuide}\n${text}`;
     await this.deps.sessions.deliver(lead.id, userMessage(this.deps, sender.name.toString(), "", body), signal);
   }
@@ -205,9 +205,9 @@ export class Service implements WsHandlers {
   // エージェントは知らないままになるので、リードに ws_msg で伝えさせる)。取り消されたら signal.reason を投げる。
   async approve(caller: agent.ID, name: agent.Name, signal?: AbortSignal): Promise<Approved> {
     const t = await this.deps.tasks.findByAgent(caller, signal);
-    t.requireLead(caller);
+    task.requireLead(t, caller);
     if (!(await this.deps.spawner.approve(t.id, name, signal))) return { approved: false, notified: false };
-    const member = t.recipient(caller, name);
+    const member = task.recipient(t, caller, name);
     try {
       await this.deps.sessions.deliver(
         member.id,
@@ -263,7 +263,7 @@ export class Service implements WsHandlers {
 
   // copyToLead は利用者が a に書いた文の写しをリードに届ける。a がリードか、リードがいなければ何もしない。届かなくてもログに残すだけにする。
   private async copyToLead(t: task.Task, a: agent.Agent, text: string, signal?: AbortSignal): Promise<void> {
-    const o = t.userCopyTo(a.id);
+    const o = task.userCopyTo(t, a.id);
     if (o === undefined) {
       return;
     }

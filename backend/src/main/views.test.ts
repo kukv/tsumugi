@@ -275,7 +275,7 @@ describe("TestTreeViewPutsLeadFirst", () => {
   test("TreeViewPutsLeadFirst", () => {
     const { tk, o, a } = leadTask();
     const roots: fspath.Abs[] = [fspathtest.abs("/ghq")];
-    const branched = tk.giveCheckoutBranch(agent.newName("warden-tf"), branch.newName("feature/sso"));
+    const branched = task.giveCheckoutBranch(tk, agent.newName("warden-tf"), branch.newName("feature/sso"));
     const got = taskView(branched, stopped, roots);
     expect(got.agents).toHaveLength(3);
     const wantLead: AgentView = {

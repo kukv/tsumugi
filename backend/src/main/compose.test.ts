@@ -303,7 +303,7 @@ describe("compose", () => {
     const { c, cli } = await build();
     // 保存したものを読み直す
     const got = await filestore.open(fspath.newAbs(dir)).store.tasks().find(tk.id);
-    expect(got.hasLead()).toBe(true);
+    expect(got.mode).toBe("lead");
     // 元のエージェントはリードにならず、そのまま agents に残る
     expect(got.agents).toEqual(tk.agents);
     const lead = got.members()[0]?.id.toString() ?? "";

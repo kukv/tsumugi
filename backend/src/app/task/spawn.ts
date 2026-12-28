@@ -5,7 +5,7 @@ import type * as branch from "../../domain/branch/branch";
 import { ConflictError } from "../../domain/errors";
 import type * as fspath from "../../domain/fspath/fspath";
 import * as repo from "../../domain/repo/repo";
-import type * as task from "../../domain/task/task";
+import * as task from "../../domain/task/task";
 import { runAll, undoThenThrow } from "../internal/errors";
 import { existingCheckout } from "./add";
 import { hintRename, requireBranchFree } from "./branch";
@@ -31,10 +31,10 @@ export async function spawn(
   signal?: AbortSignal,
 ): Promise<agent.Agent> {
   const t = await d.tasks.find(id, signal);
-  const c = t.findCheckout(ref);
-  const name = t.requireSpawnable(proposed);
-  await requireDecidable(d, t, name, t.repoDirs(), signal);
-  const plan = t.planSpawn(c, name, await touched(d, t, c, signal));
+  const c = task.findCheckout(t, ref);
+  const name = task.requireSpawnable(t, proposed);
+  await requireDecidable(d, t, name, task.repoDirs(t), signal);
+  const plan = task.planSpawn(t, c, name, await touched(d, t, c, signal));
   const a = await spawnPlan(d, id, name, plan, title, agent.initialApproval(review), signal);
   d.publisher.publish({ type: "TaskChanged", task: id });
   return a;
@@ -51,9 +51,9 @@ export async function requireSpawnable(
   signal?: AbortSignal,
 ): Promise<void> {
   const t = await d.tasks.find(id, signal);
-  const name = t.requireSpawnable(proposed);
+  const name = task.requireSpawnable(t, proposed);
   if (!t.branch.isZero()) return;
-  const dirs = [...t.repoDirs()];
+  const dirs = [...task.repoDirs(t)];
   if (existingCheckout(t, ref) === undefined) {
     const dir = repo.resolve(ref, await d.repos.repos(signal)).dir();
     if (!dirs.some((x) => x.equals(dir))) dirs.push(dir);
@@ -78,7 +78,7 @@ async function requireDecidable(
 // touched はリードがチェックアウト c を触ったか(ブランチを切ったか、未コミット・未 push がある)を返す。
 // エージェントが使っているチェックアウトは planSpawn が渡さないので調べない(worktree が消えていても増やせるように)。
 async function touched(d: Deps, t: task.Task, c: task.Checkout, signal?: AbortSignal): Promise<boolean> {
-  if (t.inUse(c)) {
+  if (task.inUse(t, c)) {
     return false;
   }
   if (!c.branch.isZero()) {
@@ -111,7 +111,7 @@ async function spawnPlan(
     .newAgent(d.newAgentID(), plan.name, c.repo, c.repoDir, plan.worktree, plan.branch, c.base, approval)
     .with({ title });
   try {
-    await d.tasks.update(id, (cur) => cur.withBranch(name).addAgent(a), signal);
+    await d.tasks.update(id, (cur) => task.addAgent(task.withBranch(cur, name), a), signal);
   } catch (e) {
     return undoThenThrow(e, () => rollback(d, plan, true));
   }

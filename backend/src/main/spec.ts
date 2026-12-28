@@ -13,7 +13,7 @@ import * as agent from "../domain/agent/agent";
 import type * as fspath from "../domain/fspath/fspath";
 import type { AgentGuard, LeadGuard } from "../domain/guard/guard";
 import * as sandbox from "../domain/sandbox/sandbox";
-import type * as task from "../domain/task/task";
+import * as task from "../domain/task/task";
 import * as policy from "../domain/workspace/policy";
 import type * as workspace from "../domain/workspace/workspace";
 
@@ -117,7 +117,7 @@ function leadGuard(t: task.Task, d: SpecDeps): LeadGuard {
     taskDir: t.dir,
     current: async (signal) => {
       const now = await d.tasks.find(t.id, signal);
-      return { own: now.leadCheckouts().map((c) => c.worktree), agents: now.agentWorktrees() };
+      return { own: task.leadCheckouts(now).map((c) => c.worktree), agents: now.agentWorktrees() };
     },
   };
 }
@@ -126,7 +126,7 @@ function leadGuard(t: task.Task, d: SpecDeps): LeadGuard {
 // git の置き場を引くのはリードの worktree だけ(エージェントの worktree はパスだけで塞ぐ)。
 async function leadScope(t: task.Task, d: SpecDeps, signal?: AbortSignal): Promise<sandbox.Scope> {
   const own = await Promise.all(
-    t.leadCheckouts().map(async (c) => ({ worktree: c.worktree, dirs: await d.gitDirs.of(c.worktree, signal) })),
+    task.leadCheckouts(t).map(async (c) => ({ worktree: c.worktree, dirs: await d.gitDirs.of(c.worktree, signal) })),
   );
   return sandbox.forLead(own, t.agentWorktrees());
 }

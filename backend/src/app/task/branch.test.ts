@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import * as agent from "../../domain/agent/agent";
 import * as branch from "../../domain/branch/branch";
 import { ConflictError } from "../../domain/errors";
-import type * as task from "../../domain/task/task";
+import * as task from "../../domain/task/task";
 import {
   abs,
   at,
@@ -201,18 +201,18 @@ describe("TestCutLeadBranch", () => {
   test("名前が決まっていなければ、全リポで空いているかを確かめて決める", async () => {
     const e = newEnv();
     const tk = await leadTaskFor(e);
-    const wt = tk.findCheckout("stratus").worktree;
+    const wt = task.findCheckout(tk, "stratus").worktree;
     const events = e.pub.events().length;
 
     expect(await e.svc.cutLeadBranch(tk.id, stratus, fixLogin)).toEqual(fixLogin);
     expect(e.git.methods()).toEqual(["BranchExists", "BranchExists", "SwitchCreate"]);
-    expect(e.git.called("BranchExists").map((c) => c.repoDir)).toEqual([...tk.repoDirs()]);
+    expect(e.git.called("BranchExists").map((c) => c.repoDir)).toEqual([...task.repoDirs(tk)]);
     const sw = first(e.git.called("SwitchCreate"));
     expect(sw.path).toEqual(wt);
     expect(sw.branch).toEqual(fixLogin);
     const saved = await e.tasks.find(tk.id);
     expect(saved.branch).toEqual(fixLogin);
-    expect(saved.findCheckout("stratus").branch).toEqual(fixLogin);
+    expect(task.findCheckout(saved, "stratus").branch).toEqual(fixLogin);
     expect(e.pub.events().slice(events)).toEqual([{ type: "TaskChanged", task: tk.id }]);
   });
 
@@ -224,10 +224,10 @@ describe("TestCutLeadBranch", () => {
     expect(await e.svc.cutLeadBranch(tk.id, stratus, align)).toEqual(align);
     const be = e.git.called("BranchExists");
     expect(be.length).toBe(1);
-    expect(first(be).repoDir).toEqual(tk.findCheckout("stratus").repoDir);
+    expect(first(be).repoDir).toEqual(task.findCheckout(tk, "stratus").repoDir);
     const saved = await e.tasks.find(tk.id);
     expect(saved.branch).toEqual(align);
-    expect(saved.findCheckout("stratus").branch).toEqual(align);
+    expect(task.findCheckout(saved, "stratus").branch).toEqual(align);
   });
 
   test("保存に失敗したら、切ったブランチを消して detached に戻す", async () => {
@@ -241,11 +241,11 @@ describe("TestCutLeadBranch", () => {
     // 未コミットの変更を残すため、origin/<base> に戻す Detach は使わない
     expect(e.git.methods()).toEqual(["BranchExists", "BranchExists", "SwitchCreate", "UndoSwitchCreate"]);
     const undo = at(e.git.calls, 3);
-    expect(undo.path).toEqual(tk.findCheckout("stratus").worktree);
+    expect(undo.path).toEqual(task.findCheckout(tk, "stratus").worktree);
     expect(undo.branch).toEqual(fixLogin);
     const saved = await e.tasks.find(tk.id);
     expect(saved.branch.isZero()).toBe(true);
-    expect(saved.findCheckout("stratus").branch.isZero()).toBe(true);
+    expect(task.findCheckout(saved, "stratus").branch.isZero()).toBe(true);
     expect(e.pub.events().length).toBe(events);
 
     // 同じ名前で切り直せる

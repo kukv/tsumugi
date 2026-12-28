@@ -1,9 +1,9 @@
-// 成果(差分と PR)を出す worktree。Task のメソッドの本体。
+// 成果(差分と PR)を出す worktree。
 import * as agent from "../agent/agent";
 import type * as branch from "../branch/branch";
 import { ConflictError, NotFoundError } from "../errors";
 import type * as fspath from "../fspath/fspath";
-import { sameDir } from "./checkout";
+import { leadCheckouts, sameDir } from "./checkout";
 import type { Task } from "./task";
 
 // owner(エージェントかリード)が作業する worktree。name は worktree の名前で、エージェントではエージェント名と同じ。
@@ -36,7 +36,7 @@ export function branchedWorktree(t: Task, id: agent.ID, name: agent.Name): Owned
 
 // a が作業する worktree。リードは、どのエージェントも使っていないチェックアウトの全部。
 function ownedBy(t: Task, a: agent.Agent): readonly OwnedWorktree[] {
-  const own = a.role === "lead" ? t.leadCheckouts() : [a];
+  const own = a.role === "lead" ? leadCheckouts(t) : [a];
   return own.map(({ name, repoDir, worktree, branch: b, base }) => ({
     owner: a,
     name,

@@ -257,10 +257,10 @@ export class Service {
       const migrated: task.Task[] = [];
       const failed: { id: task.ID; error: unknown }[] = [];
       for (const t of await this.deps.tasks.list(signal)) {
-        if (!t.isSolo()) continue;
+        if (t.mode !== "solo") continue;
         const lead = agent.newLead(this.deps.newAgentID(), t.dir);
         try {
-          migrated.push(await this.deps.tasks.update(t.id, (cur) => cur.migrateSolo(lead), signal));
+          migrated.push(await this.deps.tasks.update(t.id, (cur) => task.migrateSolo(cur, lead), signal));
         } catch (error) {
           if (signal?.aborted) throw signal.reason;
           failed.push({ id: t.id, error });

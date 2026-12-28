@@ -140,7 +140,7 @@ export function newLeadTask(): task.Task {
     first.base,
     "approved",
   );
-  const tk = task.createWithLead(task.newID(), ws, name, o, cs).withBranch(br);
+  const tk = task.withBranch(task.createWithLead(task.newID(), ws, name, o, cs), br);
   return tk.with({ agents: [...tk.agents, a] });
 }
 

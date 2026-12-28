@@ -1,9 +1,10 @@
-// エージェントを増やす計画。Task のメソッドの本体。
+// エージェントを増やす計画。
 import * as agent from "../agent/agent";
 import type * as branch from "../branch/branch";
 import { ConflictError } from "../errors";
 import type * as fspath from "../fspath/fspath";
-import { type Checkout, sameDir } from "./checkout";
+import { resolveBranch } from "./branch";
+import { type Checkout, inUse, sameDir } from "./checkout";
 import type { Task } from "./task";
 
 // 1 タスクのエージェントの上限。リードは数えない。
@@ -24,11 +25,11 @@ export type SpawnPlan = {
 // 渡さないときは、空いている最小の i ≥ 2 で、名前 <c.name>-<i>、worktree <タスク>/<c.name>-<i>、ブランチ <b>-<i> を新しく作る。
 // ソロのタスクと、エージェントが maxAgents 体いるときは ConflictError。
 export function planSpawn(t: Task, c: Checkout, b: branch.Name, touched: boolean): SpawnPlan {
-  if (!t.hasLead()) {
+  if (t.mode !== "lead") {
     throw new ConflictError("ソロのタスクにはエージェントを増やせません");
   }
   requireRoom(t);
-  if (!t.inUse(c) && !touched) {
+  if (!inUse(t, c) && !touched) {
     return { name: c.name, checkout: c, worktree: c.worktree, branch: b, newWorktree: false };
   }
   for (let i = 2; ; i++) {
@@ -47,7 +48,7 @@ export function planSpawn(t: Task, c: Checkout, b: branch.Name, touched: boolean
 // ws_spawn がリポを足す前と、spawn の中で同じものを呼ぶ。
 export function requireSpawnable(t: Task, proposed: branch.Name): branch.Name {
   t.requireActive();
-  const name = t.resolveBranch(proposed);
+  const name = resolveBranch(t, proposed);
   requireRoom(t);
   return name;
 }

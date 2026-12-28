@@ -38,7 +38,7 @@ describe("TestLoadSoloMVPState", () => {
     const list = await open(abs(dir)).tasks().list();
     expect(list.length).toBe(1);
     const got = list[0];
-    expect(got.isSolo()).toBe(true);
+    expect(got.mode).toBe("solo");
     expect(got.agents.length).toBe(1);
     expect(got.agents[0]?.role).toBe("agent");
     expect(got.lead).toBeUndefined();
@@ -54,11 +54,11 @@ describe("TestMigrateSoloMVPStateRoundTrip", () => {
     expect(list.length).toBe(1);
     const solo = list[0];
     const o = agent.newLead(agent.newID(), solo.dir).withSession(sessionID("sess-o"));
-    const want = solo.migrateSolo(o);
+    const want = task.migrateSolo(solo, o);
     await open(dir).tasks().save(want);
 
     const got = await open(dir).tasks().find(solo.id);
-    expect(got.hasLead()).toBe(true);
+    expect(got.mode).toBe("lead");
     expect(got.isLead(o.id)).toBe(true);
     expect(got.checkouts).toEqual(want.checkouts);
     expect(got.checkouts.length).toBe(1);
@@ -193,7 +193,7 @@ describe("TestCheckoutBranchRoundTrip", () => {
   test("ブランチがあれば書いて読み戻す", async () => {
     const dir = abs(tempDir());
     const tk = newLeadTask();
-    const want = tk.giveCheckoutBranch(agentName("stratus"), branchName("fix-login"));
+    const want = task.giveCheckoutBranch(tk, agentName("stratus"), branchName("fix-login"));
     await open(dir).tasks().save(want);
     expect((await open(dir).tasks().find(want.id)).checkouts).toEqual(want.checkouts);
   });
@@ -258,7 +258,7 @@ describe("TestLegacyLeadNames", () => {
     const dir = tempDir();
     writeFileSync(path.join(dir, "state.json"), JSON.stringify({ version: 2, tasks: [legacy()] }), { mode: 0o600 });
     const t = (await open(abs(dir)).tasks().list())[0];
-    expect(t?.hasLead()).toBe(true);
+    expect(t?.mode).toBe("lead");
     const o = t?.leadIfAny();
     expect(o !== undefined && o.id.toString()).toBe(leadID);
   });
