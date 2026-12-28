@@ -75,6 +75,15 @@ export function equalFold(a: string, b: string): boolean {
   });
 }
 
+// ファイルの名前として同じとみなされうるかを比べるための、そろえた文字列を返す。Go の写しではない。
+// 大文字と小文字を区別しない APFS に合わせ、ß と ss のように文字数の変わる組と、濁点を分けて書いた文字も同じにする。
+// NTFS と、大文字と小文字を区別するボリュームでは、別のファイルになる名前も同じになりうる。
+export function fileNameKey(s: string): string {
+  let out = "";
+  for (const r of s.normalize("NFD")) out += r === "\u0131" ? r : lowerRune(r).toUpperCase();
+  return out.normalize("NFD");
+}
+
 // Go の strings.Compare と同じく、コードポイントの順で比べる(負なら a が前、0 なら等しい、正なら b が前)。
 // JS の < と sort は UTF-16 の単位で比べるので、絵文字と U+E000 以降の文字の順が Go と逆になる。
 export function compare(a: string, b: string): number {

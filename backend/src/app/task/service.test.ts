@@ -8,6 +8,7 @@ import { FetchFailedError, NeedBaseError } from "./errors";
 import {
   abs,
   at,
+  branchedTask,
   caught,
   choices,
   createdTask,
@@ -313,6 +314,74 @@ describe("TestCreateNeedBase", () => {
     await e.svc.create(e.in);
     expect(first(first(e.tasks.items).checkouts).base).toEqual(base);
   });
+});
+
+describe("削除が途中で止まったタスクが残っているとき", () => {
+  const named = (e: Env, name: string) => ({ ...e.in, name: task.newName(name) });
+
+  // stopped は、point で失敗してディレクトリだけが消えたタスク fix-login を残す
+  async function stopped(e: Env, point: "会話" | "ブランチ"): Promise<task.Task> {
+    const tk = await branchedTask(e);
+    e.dirs.add(tk.dir);
+    const boom = new Error("boom");
+    if (point === "会話") spyOn(e.timeline, "delete").mockRejectedValueOnce(boom);
+    else spyOn(e.git, "deleteBranchIfMerged").mockRejectedValueOnce(boom);
+    expect(await caught(e.svc.close(tk.id))).toBeInstanceOf(ConflictError);
+    expect(e.dirs.has(tk.dir)).toBe(false);
+    e.git.calls = [];
+    return tk;
+  }
+
+  test.each(["会話", "ブランチ"] as const)(
+    "%sで止まったら、同じ名前では何も作らずに断り、消し終えれば作れる",
+    async (point) => {
+      const e = newEnv();
+      const tk = await stopped(e, point);
+      const removed = [...e.dirs.removed];
+      const present = [...e.dirs.present];
+
+      const err = await caught(e.svc.create(e.in));
+      expect(err).toBeInstanceOf(ConflictError);
+      expect(messageOf(err)).toBe(
+        `いまの状態ではできません: 同じ名前のタスクのディレクトリがすでにあります: ${path("/ws/alpha/tasks/fix-login")}`,
+      );
+      expect(e.git.methods()).not.toContain("AddDetachedWorktree");
+      expect(e.dirs.removed).toEqual(removed);
+      expect([...e.dirs.present]).toEqual(present);
+      expect(e.tasks.items.map((t) => t.id)).toEqual([tk.id]);
+
+      await e.svc.close(tk.id);
+      const again = await e.svc.create(e.in);
+      expect(e.tasks.items).toEqual([again]);
+    },
+  );
+
+  // 違う名前でも、OS が同じディレクトリとみなすもの
+  test.each(["Fix-Login", "fix login"])("%s でも断る", async (name) => {
+    const e = newEnv();
+    await stopped(e, "会話");
+    expect(await caught(e.svc.create(named(e, name)))).toBeInstanceOf(ConflictError);
+    expect(e.git.methods()).not.toContain("AddDetachedWorktree");
+    expect(e.tasks.items.length).toBe(1);
+  });
+
+  test("別の名前と、別のワークスペースの同じ名前は作れる", async () => {
+    const e = newEnv();
+    await stopped(e, "会話");
+    const beta = workspace.open(workspace.newName("beta"), abs("/ws/beta"), []);
+    spyOn(e.deps.workspaces, "find").mockResolvedValueOnce(beta);
+    expect((await e.svc.create({ ...e.in, workspace: beta.name })).dir).toEqual(abs("/ws/beta/tasks/fix-login"));
+    await e.svc.create(named(e, "fix-login-2"));
+    expect(e.tasks.items.length).toBe(3);
+  });
+});
+
+test("大文字と小文字を区別する場所では、大文字と小文字だけが違う名前のタスクを並べて作れる", async () => {
+  const e = newEnv();
+  e.in = { ...e.in, repos: [] };
+  await e.svc.create(e.in);
+  await e.svc.create({ ...e.in, name: task.newName("Fix-Login") });
+  expect(e.tasks.items.length).toBe(2);
 });
 
 describe("TestCreateTaskDirExists", () => {
