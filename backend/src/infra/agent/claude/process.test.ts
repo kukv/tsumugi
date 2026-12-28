@@ -24,7 +24,7 @@ import { ClaudeAdapter } from "./adapter";
 import { type FakeOptions, type FakeProcess, fakeSpawner } from "./fake.test";
 import { ClaudeProcess } from "./process";
 import { type SandboxEnv, sandboxSettings } from "./sandbox";
-import { count, drain, removeTemps, sleep, startOpts, tempDir, until, waitFor } from "./testutil.test";
+import { count, drain, removeTemps, sleep, startOpts, tempDir, until, waitFor, noPrepare } from "./testutil.test";
 
 const onWindows = process.platform === "win32";
 
@@ -839,7 +839,7 @@ describe("TestApplySandbox", () => {
     const f = fakeSpawner({ ...fake, initialize: { settings_applied: true } });
     const warn = spyOn(console, "warn").mockImplementation(() => {});
     try {
-      const a = new ClaudeAdapter(fakeBin, f.spawn, path.join(tempDir(), "ssh-missing"));
+      const a = new ClaudeAdapter(fakeBin, f.spawn, path.join(tempDir(), "ssh-missing"), undefined, noPrepare);
       const p = await a.start({ ...startOpts(), sandbox: sb(first) });
       procs.push(p);
       return { p, fp: await started(f) };
