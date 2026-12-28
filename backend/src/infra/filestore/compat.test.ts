@@ -158,6 +158,12 @@ describe("壊れたファイルは NotFoundError でない Error にする", () 
       `{"kind":"message","at":"2026-12-20T00:00:00Z","role":"nobody","text":"x"}\n`,
       (s) => s.timeline().list(agent.parseID(id)),
     ],
+    [
+      "知らない結果",
+      `events/${id}.jsonl`,
+      `{"kind":"permission_resolved","at":"2026-12-20T00:00:00Z","requestId":"r1","outcome":"maybe"}\n`,
+      (s) => s.timeline().list(agent.parseID(id)),
+    ],
     // 溜め置きの値が正しくなくても state.json は警告なしで開き、その溜め置きを読むときだけ投げる
     [
       "溜め置きの知らない話し手",
