@@ -1,7 +1,7 @@
 // 動いている macOS のアプリの画面を、アクセシビリティ(AXUIElement)で読み、操作する道具。macos.ts が呼ぶ。
 // 使い方: ax trusted | ax <命令> <pid> [<引数>] [<役割> <名前>]...
 //   trusted                  アクセシビリティの許可があるか。許可を求める窓は出さない
-//   settle <pid>             窓の中の画面を操作できるか。できるまでくり返し呼ぶ
+//   settle <pid>             窓の中の画面を操作できるか。できるまでくり返し呼ぶ。要るときはポインタを窓の中へ動かす
 //   dump <pid>               見えている要素の一覧(人が読むため)
 //   read <pid> <要素>        当たる要素の全部の、中の文字・値・押せるか
 //   press <pid> <要素>       押す。ほかの要素に隠れていれば、押さずに失敗する
@@ -145,7 +145,7 @@ func only(_ path: ArraySlice<String>) -> AXUIElement {
 
 // 窓の中の画面を、見えている所で操作できるようにする。できていなければ、直す合図を送って失敗する(呼ぶ側がくり返す)。
 // Electrobun は、ポインタが窓の中に無いあいだ、画面を窓の外(-20000, -20000)に退避させ、見た目だけを元の所に描く。
-// そのままだと、何が見えているかを調べられない。ポインタが窓の中で動くと戻る
+// そのままだと、何が見えているかを調べられない。ポインタが窓の中で動くと戻る(mirror_geometry.h)
 func settle() {
   guard let window = (attribute(app, kAXWindowsAttribute) as? [AXUIElement])?.first else { fail("窓がまだありません") }
   var page: AXUIElement?
@@ -155,12 +155,8 @@ func settle() {
   if outer.intersects(frame(page)) { return }
   let center = CGPoint(x: outer.midX, y: outer.midY)
   let move = CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: center, mouseButton: .left)
-  // 試し: 本物のポインタを動かさない方法と、動かす方法
-  if ProcessInfo.processInfo.environment["AX_REAL_POINTER"] == "1" {
-    move?.post(tap: .cghidEventTap)
-  } else {
-    move?.postToPid(pid)
-  }
+  // アプリだけに送る合図(postToPid)では戻らないので、本物のポインタを動かす
+  move?.post(tap: .cghidEventTap)
   fail("画面が窓の外に退避しています")
 }
 
