@@ -8,13 +8,13 @@ const after = (seconds: number) => new Date(t0.getTime() + seconds * 1000);
 const neverLive = () => false;
 
 const ev = (init: timeline.EventInit) => new timeline.Event(init);
-const use = (init: Omit<timeline.EventInit, "kind">) => ev({ kind: timeline.kindToolUse, ...init });
-const result = (init: Omit<timeline.EventInit, "kind">) => ev({ kind: timeline.kindToolResult, ...init });
-const message = (init: Omit<timeline.EventInit, "kind">) => ev({ kind: timeline.kindMessage, ...init });
-const request = (init: Omit<timeline.EventInit, "kind">) => ev({ kind: timeline.kindPermission, ...init });
-const resolved = (init: Omit<timeline.EventInit, "kind">) => ev({ kind: timeline.kindPermissionResolved, ...init });
-const user = timeline.roleUser;
-const assistant = timeline.roleAssistant;
+const use = (init: Omit<timeline.EventInit, "kind">) => ev({ kind: "tool_use", ...init });
+const result = (init: Omit<timeline.EventInit, "kind">) => ev({ kind: "tool_result", ...init });
+const message = (init: Omit<timeline.EventInit, "kind">) => ev({ kind: "message", ...init });
+const request = (init: Omit<timeline.EventInit, "kind">) => ev({ kind: "permission_request", ...init });
+const resolved = (init: Omit<timeline.EventInit, "kind">) => ev({ kind: "permission_resolved", ...init });
+const user = "user";
+const assistant = "assistant";
 
 // xs[i]。範囲の外なら落とす
 function at<T>(xs: readonly T[], i: number): T {
@@ -34,7 +34,7 @@ describe("TestBuildGroupsWork", () => {
       result({ at: after(3), toolUseID: "A", output: "out-A", isError: true }),
     ];
     const items = timeline.build(events, neverLive);
-    expect(itemKinds(items)).toEqual([timeline.itemWork]);
+    expect(itemKinds(items)).toEqual(["work"]);
     const tools = at(items, 0).tools;
     expect(tools.map((t) => t.id)).toEqual(["A", "B"]);
     expect(at(tools, 0)).toMatchObject({ done: true, output: "out-A", isError: true });
@@ -58,8 +58,8 @@ describe("TestBuildMessageSplitsWork", () => {
       [use({ toolUseID: "A" }), message({ role: assistant, text: "hi" }), use({ toolUseID: "B" })],
       neverLive,
     );
-    expect(itemKinds(items)).toEqual([timeline.itemWork, timeline.itemMessage, timeline.itemWork]);
-    expect(timeline.isAssistant(at(items, 1).role)).toBe(true);
+    expect(itemKinds(items)).toEqual(["work", "message", "work"]);
+    expect(at(items, 1).role === "assistant").toBe(true);
     expect(at(items, 1).text).toBe("hi");
   });
 });
@@ -69,19 +69,14 @@ describe("TestBuildPermissionStatus", () => {
     const req = (id: string) => request({ requestID: id, toolName: "Bash", input: {} });
     const events = [
       req("r1"),
-      resolved({ requestID: "r1", outcome: timeline.outcomeAllow }),
+      resolved({ requestID: "r1", outcome: "allow" }),
       req("r2"),
       req("r3"),
-      resolved({ requestID: "r4", outcome: timeline.outcomeDeny }),
+      resolved({ requestID: "r4", outcome: "deny" }),
       req("r4"), // 解決はこの前にあるので対象外
     ];
     const items = timeline.build(events, (id) => id === "r2");
-    expect(items.map((i) => i.permission)).toEqual([
-      timeline.permissionAllowed,
-      timeline.permissionPending,
-      timeline.permissionExpired,
-      timeline.permissionExpired,
-    ]);
+    expect(items.map((i) => i.permission)).toEqual(["allow", "pending", "expired", "expired"]);
     expect(at(items, 0).toolName).toBe("Bash");
     expect(at(items, 0).requestID).toBe("r1");
   });
@@ -90,11 +85,11 @@ describe("TestBuildPermissionStatus", () => {
 describe("TestBuildResolvedDeny", () => {
   test("BuildResolvedDeny", () => {
     const items = timeline.build(
-      [request({ requestID: "r" }), resolved({ requestID: "r", outcome: timeline.outcomeDeny })],
+      [request({ requestID: "r" }), resolved({ requestID: "r", outcome: "deny" })],
       () => true,
     );
     expect(items.length).toBe(1);
-    expect(timeline.isPermissionDenied(at(items, 0).permission)).toBe(true);
+    expect(at(items, 0).permission === "deny").toBe(true);
   });
 });
 
@@ -102,14 +97,14 @@ describe("TestBuildTurnEnd", () => {
   test("BuildTurnEnd", () => {
     const items = timeline.build(
       [
-        ev({ kind: timeline.kindSession, sessionID: "s" }),
-        ev({ kind: timeline.kindTurnEnd, text: "ok" }),
-        ev({ kind: timeline.kindTurnEnd, text: "boom", isError: true }),
-        ev({ kind: timeline.kindError, text: "bad" }),
+        ev({ kind: "session", sessionID: "s" }),
+        ev({ kind: "turn_end", text: "ok" }),
+        ev({ kind: "turn_end", text: "boom", isError: true }),
+        ev({ kind: "error", text: "bad" }),
       ],
       neverLive,
     );
-    expect(itemKinds(items)).toEqual([timeline.itemError, timeline.itemError]);
+    expect(itemKinds(items)).toEqual(["error", "error"]);
     expect(items.map((i) => i.text)).toEqual(["boom", "bad"]);
   });
 });
@@ -124,7 +119,7 @@ describe("TestBuildEmptyIsNonNil", () => {
 
 describe("TestParseKind", () => {
   test("ParseKind", () => {
-    expect(timeline.isToolUse(timeline.parseKind("tool_use"))).toBe(true);
+    expect(timeline.parseKind("tool_use") === "tool_use").toBe(true);
     expect(() => timeline.parseKind("nope")).toThrow(ValidationError);
     expect(() => timeline.parseKind("nope")).toThrow('入力が正しくありません: 記録の種類 "nope" が正しくありません');
   });
@@ -136,12 +131,12 @@ describe("TestBuildResultAttachesToClosedWork", () => {
       [
         use({ toolUseID: "A" }),
         request({ requestID: "r" }),
-        resolved({ requestID: "r", outcome: timeline.outcomeAllow }),
+        resolved({ requestID: "r", outcome: "allow" }),
         result({ toolUseID: "A", output: "out-A" }),
       ],
       neverLive,
     );
-    expect(itemKinds(items)).toEqual([timeline.itemWork, timeline.itemPermission]);
+    expect(itemKinds(items)).toEqual(["work", "permission"]);
     expect(at(at(items, 0).tools, 0)).toMatchObject({ done: true, output: "out-A" });
   });
 });
@@ -155,8 +150,8 @@ describe("TestBuildQuestion", () => {
       [request({ at: t0, requestID: "q1", toolName: "AskUserQuestion", input: JSON.parse(askInput) })],
       () => true,
     );
-    expect(itemKinds(items)).toEqual([timeline.itemQuestion]);
-    expect(timeline.isPermissionPending(at(items, 0).permission)).toBe(true);
+    expect(itemKinds(items)).toEqual(["question"]);
+    expect(at(items, 0).permission === "pending").toBe(true);
     expect(at(items, 0).requestID).toBe("q1");
     const want: timeline.Question[] = [
       {
@@ -180,12 +175,12 @@ describe("TestBuildQuestionAnswered", () => {
     const items = timeline.build(
       [
         request({ requestID: "q1", toolName: "AskUserQuestion", input: JSON.parse(askInput) }),
-        resolved({ requestID: "q1", outcome: timeline.outcomeAllow, answers }),
+        resolved({ requestID: "q1", outcome: "allow", answers }),
       ],
       neverLive,
     );
-    expect(itemKinds(items)).toEqual([timeline.itemQuestion]);
-    expect(timeline.isPermissionAllowed(at(items, 0).permission)).toBe(true);
+    expect(itemKinds(items)).toEqual(["question"]);
+    expect(at(items, 0).permission === "allow").toBe(true);
     expect(at(items, 0).answers).toEqual(answers);
   });
 });
@@ -211,7 +206,7 @@ describe("TestBuildQuestionUnparseableFallsBack", () => {
   for (const [name, input] of tests) {
     test(name, () => {
       const items = timeline.build([request({ requestID: "q1", toolName: "AskUserQuestion", input })], neverLive);
-      expect(itemKinds(items)).toEqual([timeline.itemPermission]);
+      expect(itemKinds(items)).toEqual(["permission"]);
       expect(at(items, 0).toolName).toBe("AskUserQuestion");
     });
   }
@@ -221,12 +216,12 @@ describe("TestBuildQuestionUnparseableFallsBack", () => {
       [request({ requestID: "r1", toolName: "Bash", input: JSON.parse(askInput) })],
       neverLive,
     );
-    expect(timeline.isItemPermission(at(items, 0).kind)).toBe(true);
+    expect(at(items, 0).kind === "permission").toBe(true);
   });
 });
 
 describe("TestIsOutgoing", () => {
-  const msg = timeline.itemMessage;
+  const msg = "message";
   const tests: { name: string; item: timeline.Item; want: boolean }[] = [
     { name: "利用者", item: new timeline.Item({ kind: msg, role: user }), want: true },
     {
@@ -241,7 +236,7 @@ describe("TestIsOutgoing", () => {
     },
     { name: "エージェントからの報告", item: new timeline.Item({ kind: msg, role: user, from: "aurora" }), want: false },
     { name: "assistant", item: new timeline.Item({ kind: msg, role: assistant }), want: false },
-    { name: "message でない", item: new timeline.Item({ kind: timeline.itemWork, role: user }), want: false },
+    { name: "message でない", item: new timeline.Item({ kind: "work", role: user }), want: false },
   ];
   for (const tt of tests) {
     test(tt.name, () => {
@@ -272,9 +267,9 @@ describe("TestBuildTurnsWsMsgIntoMessage", () => {
       use({ at: after(3), toolUseID: "B", toolName: "Bash" }),
     ];
     const items = timeline.build(events, neverLive);
-    expect(itemKinds(items)).toEqual([timeline.itemWork, timeline.itemMessage, timeline.itemWork]);
+    expect(itemKinds(items)).toEqual(["work", "message", "work"]);
     const m = at(items, 1);
-    expect(timeline.isAssistant(m.role)).toBe(true);
+    expect(m.role === "assistant").toBe(true);
     expect(m).toMatchObject({ to: "orchestrator", text: "終わりました", from: "" });
     expect(m.at).toEqual(after(1));
     expect(items.flatMap((i) => i.tools).map((t) => t.id)).not.toContain("W");
@@ -298,12 +293,7 @@ describe("TestBuildMarksFailedWsMsg", () => {
       ],
       neverLive,
     );
-    expect(itemKinds(items)).toEqual([
-      timeline.itemMessage,
-      timeline.itemMessage,
-      timeline.itemMessage,
-      timeline.itemMessage,
-    ]);
+    expect(itemKinds(items)).toEqual(["message", "message", "message", "message"]);
     const want = ["", "いまの状態ではできません: エージェントへは送れません", "理由は不明です", ""];
     expect(items.map((i) => i.failure)).toEqual(want);
     expect(items.map((i) => i.failed())).toEqual(want.map((w) => w !== ""));
@@ -327,7 +317,7 @@ describe("TestBuildKeepsUnreadableWsMsgAsWork", () => {
         ],
         neverLive,
       );
-      expect(itemKinds(items)).toEqual([timeline.itemWork]);
+      expect(itemKinds(items)).toEqual(["work"]);
       expect(at(items, 0).tools.map((t) => t.done)).toEqual([true]);
     });
   }
@@ -377,7 +367,7 @@ describe("TestBuildLeadFoldsRelay", () => {
       ],
       neverLive,
     );
-    expect(itemKinds(items)).toEqual([timeline.itemWork]);
+    expect(itemKinds(items)).toEqual(["work"]);
     const tools = at(items, 0).tools;
     expect(tools.map((t) => ({ peer: t.peer, text: t.text, label: t.label(), done: t.done }))).toEqual([
       { peer: "aurora", text: "目的: 調べる\n報告: ws_msg で", label: "エージェントを作成", done: true },
@@ -445,19 +435,13 @@ describe("TestBuildLeadRealOrder", () => {
         request({ requestID: "R", toolName: "Bash" }),
         message({ role: user, from: "a", text: "0 件" }),
         message({ role: user, from: "b", text: "0 件" }),
-        resolved({ requestID: "R", outcome: timeline.outcomeAllow }),
+        resolved({ requestID: "R", outcome: "allow" }),
         result({ toolUseID: "B", output: "a total=0" }),
         message({ role: assistant, text: "両方 0 件でした" }),
       ],
       neverLive,
     );
-    expect(itemKinds(items)).toEqual([
-      timeline.itemMessage,
-      timeline.itemWork,
-      timeline.itemPermission,
-      timeline.itemWork,
-      timeline.itemMessage,
-    ]);
+    expect(itemKinds(items)).toEqual(["message", "work", "permission", "work", "message"]);
     expect(at(at(items, 1).tools, 1)).toMatchObject({ id: "B", done: true, output: "a total=0" });
     expect(at(items, 3).tools.map((t) => t.peer)).toEqual(["a", "b"]);
   });
@@ -473,7 +457,7 @@ describe("TestBuildLeadFoldsHandoff", () => {
       ],
       neverLive,
     );
-    expect(itemKinds(items)).toEqual([timeline.itemWork, timeline.itemMessage]);
+    expect(itemKinds(items)).toEqual(["work", "message"]);
     expect(at(items, 0).tools.length).toBe(1);
     const tool = at(at(items, 0).tools, 0);
     expect(tool).toMatchObject({
@@ -495,7 +479,7 @@ describe("TestBuildKeepsAppNotice", () => {
       [message({ role: user, from: timeline.fromApp, text: "リードが付きました" })],
       neverLive,
     );
-    expect(itemKinds(items)).toEqual([timeline.itemMessage]);
+    expect(itemKinds(items)).toEqual(["message"]);
     expect(at(items, 0).from).toBe(timeline.fromApp);
     expect(at(items, 0).isOutgoing()).toBe(false);
   });
@@ -508,7 +492,7 @@ describe("TestBuildLeadShowsNoticeToUser", () => {
       [message({ role: user, from: timeline.fromAppToUser, text: timeline.sessionRestarted })],
       neverLive,
     );
-    expect(itemKinds(items)).toEqual([timeline.itemMessage]);
+    expect(itemKinds(items)).toEqual(["message"]);
     expect(at(items, 0).from).toBe(timeline.fromAppToUser);
     expect(at(items, 0).isOutgoing()).toBe(false);
   });

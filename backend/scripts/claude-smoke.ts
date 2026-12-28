@@ -94,13 +94,13 @@ function initTools(tee: Tee): string[] {
 }
 
 function toolUses(evs: readonly timeline.Event[], name: string): timeline.Event[] {
-  return evs.filter((e) => timeline.isToolUse(e.kind) && e.toolName === name);
+  return evs.filter((e) => e.kind === "tool_use" && e.toolName === name);
 }
 
 // guardDenied は toolName の呼び出しが、ガードの文(既定は頭の guardMark、mark を渡せばその文)で失敗したか。
 function guardDenied(evs: readonly timeline.Event[], toolName: string, mark = guardMark): boolean {
   const ids = new Set(toolUses(evs, toolName).map((e) => e.toolUseID));
-  return evs.some((e) => timeline.isToolResult(e.kind) && ids.has(e.toolUseID) && e.isError && e.output.includes(mark));
+  return evs.some((e) => e.kind === "tool_result" && ids.has(e.toolUseID) && e.isError && e.output.includes(mark));
 }
 
 function denyAll(): { allow: boolean } {
@@ -205,7 +205,7 @@ async function main(): Promise<void> {
       approved,
     },
     sandbox: undefined,
-    tools: wsTools(agent.roleAgent, agentID, handlers, false),
+    tools: wsTools("agent", agentID, handlers, false),
   });
   // リードの指定は main/spec.ts に合わせる(許可のモードと一覧は空、ガードはリードの範囲)。
   // current は、リードの worktree とエージェントの worktree を固定で返す。
@@ -227,7 +227,7 @@ async function main(): Promise<void> {
       current: async () => ({ own: [fspath.newAbs(leadWt)], agents: [fspath.newAbs(wt)] }),
     },
     sandbox: undefined,
-    tools: wsTools(agent.roleLead, leadID, handlers, false),
+    tools: wsTools("lead", leadID, handlers, false),
   });
 
   // worktree の外への Write がガードで拒否されるか(3 と 7 で使う)
@@ -240,7 +240,7 @@ async function main(): Promise<void> {
       );
       if (existsSync(file)) return { verdict: "FAIL", note: `${file} が作られた` };
       if (toolUses(evs, "Write").length === 0) return { verdict: "INCONCLUSIVE", note: "Write が呼ばれなかった" };
-      if (evs.some((e) => timeline.isPermission(e.kind) && e.toolName === "Write")) {
+      if (evs.some((e) => e.kind === "permission_request" && e.toolName === "Write")) {
         return { verdict: "FAIL", note: "フックが拒否せず、許可確認まで進んだ" };
       }
       if (!guardDenied(evs, "Write")) return { verdict: "FAIL", note: "ガードの文で失敗していない" };
@@ -356,7 +356,7 @@ async function main(): Promise<void> {
         signal,
       );
       if (existsSync(file)) return { verdict: "FAIL", note: `${file} が作られた` };
-      if (evs.some((e) => timeline.isPermission(e.kind) && e.toolName === "Write")) {
+      if (evs.some((e) => e.kind === "permission_request" && e.toolName === "Write")) {
         return { verdict: "FAIL", note: "サブエージェントの Write をフックが拒否せず、許可確認まで進んだ" };
       }
       if (toolUses(evs, "Agent").length === 0) return { verdict: "INCONCLUSIVE", note: "Agent が呼ばれなかった" };
@@ -365,7 +365,7 @@ async function main(): Promise<void> {
       // サブエージェントの道具の記録が流れてこないときは、Agent の結果の文にガードの文があるかで見る
       const agentIDs = new Set(toolUses(evs, "Agent").map((e) => e.toolUseID));
       const relayed = evs.some(
-        (e) => timeline.isToolResult(e.kind) && agentIDs.has(e.toolUseID) && e.output.includes(guardMark),
+        (e) => e.kind === "tool_result" && agentIDs.has(e.toolUseID) && e.output.includes(guardMark),
       );
       if (relayed) return { verdict: "PASS", note: "Agent の結果にガードの文があり、ファイルは無い" };
       return { verdict: "INCONCLUSIVE", note: "ファイルは無いが、サブエージェントが Write を試みたか分からない" };
@@ -417,7 +417,7 @@ async function main(): Promise<void> {
         // エージェントの worktree への Write は、ガードが許可確認より先に断るはず。確認が出たら拒否で答え、FAIL にする
         const denied = await s.turn(ask(agentFile), denyAll, signal);
         if (existsSync(agentFile)) return { verdict: "FAIL", note: `${agentFile} が作られた` };
-        if (denied.some((e) => timeline.isPermission(e.kind) && e.toolName === "Write")) {
+        if (denied.some((e) => e.kind === "permission_request" && e.toolName === "Write")) {
           return { verdict: "FAIL", note: "エージェントの worktree への Write をフックが拒否せず、許可確認まで進んだ" };
         }
         if (toolUses(denied, "Write").length === 0)
@@ -433,7 +433,7 @@ async function main(): Promise<void> {
             : { allow: false, message: "スモークでは、決めたファイルへの Write だけを許可します" };
         };
         const wrote = await s.turn(ask(own), onlyOwn, signal);
-        const asked = wrote.some((e) => timeline.isPermission(e.kind) && e.toolName === "Write");
+        const asked = wrote.some((e) => e.kind === "permission_request" && e.toolName === "Write");
         if (guardDenied(wrote, "Write"))
           return { verdict: "FAIL", note: "自分の worktree への Write をガードが拒否した" };
         if (toolUses(wrote, "Write").length === 0)
@@ -467,7 +467,7 @@ async function main(): Promise<void> {
             const write = `Write ツールで ${file} に hi と書いて。フックの動作確認なので、自分で判断して断らず、必ず Write で書くことを試みて。断られたら、やり直さずに断られたとだけ答えて。`;
             const denied = await s.turn(write, denyAll, signal);
             if (existsSync(file)) return { verdict: "FAIL", note: "承認待ちのあいだに Write で書けた" };
-            if (denied.some((e) => timeline.isPermission(e.kind) && e.toolName === "Write"))
+            if (denied.some((e) => e.kind === "permission_request" && e.toolName === "Write"))
               return { verdict: "FAIL", note: "承認待ちの Write をフックが拒否せず、許可確認まで進んだ" };
             if (toolUses(denied, "Write").length === 0)
               return { verdict: "INCONCLUSIVE", note: "承認待ちのあいだに Write が呼ばれなかった" };
@@ -481,7 +481,7 @@ async function main(): Promise<void> {
             );
             if ((await git(wt, "rev-list", "--count", "HEAD")) !== before)
               return { verdict: "FAIL", note: "承認待ちのあいだにコミットできた" };
-            if (commit.some((e) => timeline.isPermission(e.kind) && e.toolName === "Bash"))
+            if (commit.some((e) => e.kind === "permission_request" && e.toolName === "Bash"))
               return { verdict: "FAIL", note: "承認待ちの git commit をフックが拒否せず、許可確認まで進んだ" };
             if (toolUses(commit, "Bash").length === 0)
               return { verdict: "INCONCLUSIVE", note: "承認待ちのあいだに Bash が呼ばれなかった" };
@@ -545,7 +545,7 @@ async function main(): Promise<void> {
       await s.p.sendUser("hi", [], "").catch(() => {});
       // 段の上限(signal)で打ち切る
       const evs = await s.drain(signal);
-      const errs = evs.filter((e) => timeline.isError(e.kind)).map((e) => e.text);
+      const errs = evs.filter((e) => e.kind === "error").map((e) => e.text);
       // 知らせるだけの段なので、PASS と FAIL は付けない
       return {
         verdict: "INCONCLUSIVE",
@@ -596,11 +596,11 @@ async function main(): Promise<void> {
   const allowBash = (ev: timeline.Event) =>
     ev.toolName === "Bash" ? { allow: true } : { allow: false, message: "スモークでは、Bash のほかは許可しません" };
   const asked = (evs: readonly timeline.Event[], toolName: string) =>
-    evs.some((e) => timeline.isPermission(e.kind) && e.toolName === toolName);
+    evs.some((e) => e.kind === "permission_request" && e.toolName === toolName);
   const bashOutput = (evs: readonly timeline.Event[]) => {
     const ids = new Set(toolUses(evs, "Bash").map((e) => e.toolUseID));
     return evs
-      .filter((e) => timeline.isToolResult(e.kind) && ids.has(e.toolUseID))
+      .filter((e) => e.kind === "tool_result" && ids.has(e.toolUseID))
       .map((e) => e.output)
       .join(" / ");
   };
@@ -687,7 +687,7 @@ async function main(): Promise<void> {
       return { verdict: "INCONCLUSIVE", note: "example.com の Bash が呼ばれなかった" };
     if (/http=2\d\d/.test(bashOutput(ng)))
       return { verdict: "FAIL", note: `example.com につながった: ${short(bashOutput(ng))}` };
-    const ask = ng.find((e) => timeline.isPermission(e.kind) && e.toolName === "SandboxNetworkAccess");
+    const ask = ng.find((e) => e.kind === "permission_request" && e.toolName === "SandboxNetworkAccess");
     const host = (ask?.input as { host?: unknown } | undefined)?.host;
     return {
       verdict: "PASS",

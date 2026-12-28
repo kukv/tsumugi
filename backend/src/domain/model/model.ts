@@ -48,17 +48,11 @@ export function parseID(raw: string): ID {
 // エフォートの段階。"" は「既定」。
 export type Effort = "" | "low" | "medium" | "high" | "xhigh" | "max";
 
-export const effortDefault: Effort = "";
-
 // 選べる段階。低い順。
 export const efforts: readonly Effort[] = ["low", "medium", "high", "xhigh", "max"];
 
-export function isEffortDefault(e: Effort): boolean {
-  return e === effortDefault;
-}
-
 export function parseEffort(raw: string): Effort {
-  const found = [effortDefault, ...efforts].find((e) => e === raw);
+  const found = (["", ...efforts] as const).find((e) => e === raw);
   if (found === undefined) throw new ValidationError(`エフォート ${quote(raw)} が正しくありません`);
   return found;
 }
@@ -93,14 +87,12 @@ export class Choice {
   // next に変えると、選んでいたものが「既定」に戻るかを返す。
   // 動いている claude には利用者の普段の設定に戻す手段が無いので、戻すには起動し直す。
   resets(next: Choice): boolean {
-    return (
-      (!this.model.isZero() && next.model.isZero()) || (!isEffortDefault(this.effort) && isEffortDefault(next.effort))
-    );
+    return (!this.model.isZero() && next.model.isZero()) || (this.effort !== "" && next.effort === "");
   }
 }
 
 // 何も選んでいない値。
-export const defaultChoice: Choice = new Choice({ model: zeroID, effort: effortDefault });
+export const defaultChoice: Choice = new Choice({ model: zeroID, effort: "" });
 
 // claude の一覧で、Claude Code の初期のモデルを指す行。
 const cliDefault = "default";
@@ -115,8 +107,8 @@ export function options(list: readonly Model[]): readonly Model[] {
 // モデルが対応しないエフォートを「既定」に戻す。一覧に無いモデルは、対応が分からないので変えない。
 export function fit(c: Choice, list: readonly Model[]): Choice {
   const m = options(list).find((x) => x.id.equals(c.model));
-  if (m === undefined || isEffortDefault(c.effort) || m.efforts.includes(c.effort)) return c;
-  return new Choice({ model: c.model, effort: effortDefault });
+  if (m === undefined || c.effort === "" || m.efforts.includes(c.effort)) return c;
+  return new Choice({ model: c.model, effort: "" });
 }
 
 // 実際に使われるモデルとエフォート。「既定」の中身を見せるために使う。

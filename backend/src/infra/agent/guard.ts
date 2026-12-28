@@ -31,7 +31,7 @@ export async function checkTool(
 ): Promise<GuardVerdict> {
   try {
     signal?.throwIfAborted();
-    if (!guard.isLeadGuard(scope) && scope.worktree.isZero()) {
+    if (scope.kind !== "lead" && scope.worktree.isZero()) {
       return { deny: true, reason: reasonNoWorktree };
     }
     if (toolName === "Agent") {
@@ -49,9 +49,8 @@ export async function checkTool(
       command,
       cwd,
     };
-    const d = guard.isLeadGuard(scope)
-      ? await decideLeadAsync(req, scope, signal)
-      : await decideAgentAsync(req, scope, signal);
+    const d =
+      scope.kind === "lead" ? await decideLeadAsync(req, scope, signal) : await decideAgentAsync(req, scope, signal);
     return d.deny ? { deny: true, reason: d.reason } : allow;
   } catch {
     return { deny: true, reason: reasonFailed };

@@ -59,7 +59,7 @@ describe("TestSpawnReusesCheckoutThenAddsWorktree", () => {
     expect(sw1.path.toString()).toBe(path("/ws/alpha/tasks/fix-login/aurora"));
     expect(sw1.branch).toEqual(fixLogin);
     expect(a1.name.toString()).toBe("aurora");
-    expect(agent.isAgent(a1.role)).toBe(true);
+    expect(a1.role === "agent").toBe(true);
     expect(a1.worktree.toString()).toBe(path("/ws/alpha/tasks/fix-login/aurora"));
     expect(a1.branch).toEqual(fixLogin);
     expect(a1.base.toString()).toBe("main");
@@ -386,16 +386,16 @@ describe("TestSpawnApprovalFollowsLeadSession", () => {
     const e = newEnv();
     const tk = await leadTask(e);
     const a = await e.svc.spawn(tk.id, "aurora", fixLogin, title, true);
-    expect(a.approval).toBe(agent.approvalPending);
-    expect(first((await e.tasks.find(tk.id)).agents).approval).toBe(agent.approvalPending);
+    expect(a.approval).toBe("pending");
+    expect(first((await e.tasks.find(tk.id)).agents).approval).toBe("pending");
   });
 
   test("求めないなら、ワークスペースが求めていても作ったエージェントは承認済み", async () => {
     const e = newEnv();
     const tk = await leadTask(e);
     const a = await e.svc.spawn(tk.id, "aurora", fixLogin, title, false);
-    expect(a.approval).toBe(agent.approvalApproved);
-    expect(first((await e.tasks.find(tk.id)).agents).approval).toBe(agent.approvalApproved);
+    expect(a.approval).toBe("approved");
+    expect(first((await e.tasks.find(tk.id)).agents).approval).toBe("approved");
   });
 
   test("求めるなら、ワークスペースが求めていなくても作ったエージェントは承認待ち", async () => {
@@ -404,7 +404,7 @@ describe("TestSpawnApprovalFollowsLeadSession", () => {
     e.svc = new Service({ ...e.deps, workspaces: new tasktest.Workspaces([ws]) });
     const tk = await leadTask(e);
     const a = await e.svc.spawn(tk.id, "aurora", fixLogin, title, true);
-    expect(a.approval).toBe(agent.approvalPending);
+    expect(a.approval).toBe("pending");
   });
 });
 

@@ -1,87 +1,24 @@
 // 記録を画面の項目(Item)に組む規則。
 import type * as attachment from "../attachment/attachment";
-import { quote, ValidationError } from "../errors";
 import { readObject, readString } from "./decode";
 import * as event from "./event";
 import { parseQuestions, type Question } from "./question";
 import { current } from "./rewrite";
 
 // 画面の項目の種類。
-export type ItemKind = "message" | "work" | "permission" | "question" | "error" | "compacted" | "cleared";
-
-export const itemMessage: ItemKind = "message";
-export const itemWork: ItemKind = "work";
-export const itemPermission: ItemKind = "permission";
-export const itemQuestion: ItemKind = "question";
-export const itemError: ItemKind = "error";
-// 会話が圧縮された所の目印。文は画面が決める。
-export const itemCompacted: ItemKind = "compacted";
-// 会話がクリアされた所の目印。文は画面が決める。
-export const itemCleared: ItemKind = "cleared";
-
-export function parseItemKind(raw: string): ItemKind {
-  switch (raw) {
-    case itemMessage:
-    case itemWork:
-    case itemPermission:
-    case itemQuestion:
-    case itemError:
-    case itemCompacted:
-    case itemCleared:
-      return raw;
-  }
-  throw new ValidationError(`時系列の項目の種類 ${quote(raw)} が正しくありません`);
-}
-
-// 述語の名前は、同じ timeline の Kind と Outcome の述語(isMessage、isExpired など)とぶつからないように
-// ItemKind は isItem、PermissionStatus は isPermission を前に付ける(Kind の述語と名前がぶつからないように)。
-export function isItemMessage(k: ItemKind): boolean {
-  return k === itemMessage;
-}
-export function isItemWork(k: ItemKind): boolean {
-  return k === itemWork;
-}
-export function isItemPermission(k: ItemKind): boolean {
-  return k === itemPermission;
-}
-export function isItemQuestion(k: ItemKind): boolean {
-  return k === itemQuestion;
-}
-export function isItemError(k: ItemKind): boolean {
-  return k === itemError;
-}
+export type ItemKind =
+  | "message"
+  | "work"
+  | "permission"
+  | "question"
+  | "error"
+  // 会話が圧縮された所の目印。文は画面が決める。
+  | "compacted"
+  // 会話がクリアされた所の目印。文は画面が決める。
+  | "cleared";
 
 // 許可確認の項目の状態。permission と question でない項目では空。
 export type PermissionStatus = "pending" | "allow" | "deny" | "expired";
-
-export const permissionPending: PermissionStatus = "pending";
-export const permissionAllowed: PermissionStatus = "allow";
-export const permissionDenied: PermissionStatus = "deny";
-export const permissionExpired: PermissionStatus = "expired";
-
-export function parsePermissionStatus(raw: string): PermissionStatus {
-  switch (raw) {
-    case permissionPending:
-    case permissionAllowed:
-    case permissionDenied:
-    case permissionExpired:
-      return raw;
-  }
-  throw new ValidationError(`許可確認の状態 ${quote(raw)} が正しくありません`);
-}
-
-export function isPermissionPending(s: PermissionStatus | ""): boolean {
-  return s === permissionPending;
-}
-export function isPermissionAllowed(s: PermissionStatus | ""): boolean {
-  return s === permissionAllowed;
-}
-export function isPermissionDenied(s: PermissionStatus | ""): boolean {
-  return s === permissionDenied;
-}
-export function isPermissionExpired(s: PermissionStatus | ""): boolean {
-  return s === permissionExpired;
-}
 
 // tsumugi の ws の道具の名前(アプリの中で動く MCP サーバー tsumugi が出す)。
 
@@ -224,8 +161,8 @@ export class Item {
   // その会話の持ち主が送った側(右に出す側)の発言かを返す。利用者かリードの user の message が当たる。
   isOutgoing(): boolean {
     return (
-      isItemMessage(this.kind) &&
-      event.isUser(this.role) &&
+      this.kind === "message" &&
+      this.role === "user" &&
       (this.from === "" || this.from === event.fromLead || this.from === event.fromLegacyLead)
     );
   }
@@ -285,82 +222,113 @@ function assemble(
   };
   // 行をいま伸ばせる work に足す。無ければ新しい work を作る。
   const appendTool = (at: Date, tool: Tool) => {
-    const draft = work[0] ?? push({ kind: itemWork, at });
+    const draft = work[0] ?? push({ kind: "work", at });
     draft.tools.push(tool);
     work = [draft];
   };
 
   events.forEach((ev, i) => {
-    const relayed = lead && event.isMessage(ev.kind) && event.isUser(ev.role);
-    if (event.isNoticeSent(ev.kind)) {
-      notices.add(ev.messageID);
-    } else if (event.isMessage(ev.kind) && ev.replyTo.length > 0 && ev.replyTo.every((id) => notices.has(id))) {
-      // 書き直しの知らせか、始め直しの要約だけに答えた文。知らせは画面に出ないので、何への返事か分からない
-    } else if (event.isToolUse(ev.kind) && lead) {
-      const { peer, text } = relayInput(ev);
-      appendTool(
-        ev.at,
-        new Tool({ id: ev.toolUseID, name: ev.toolName, input: ev.input, peer: spawnTitle(ev) || peer, text }),
-      );
-    } else if (relayed && ev.from === "" && ev.to !== "") {
-      // 利用者がエージェントに書いた文の写し。CLI に知らせるためだけのもの
-    } else if (relayed && ev.from === event.fromApp) {
-      appendTool(ev.at, new Tool({ id: `handoff:${i}`, name: toolHandoff, done: true, text: ev.text }));
-    } else if (relayed && ev.from !== "" && ev.from !== event.fromAppToUser) {
-      appendTool(
-        ev.at,
-        new Tool({ id: `received:${i}`, name: toolReceived, done: true, peer: ev.from, text: ev.text }),
-      );
-    } else if (event.isToolUse(ev.kind)) {
-      const msg = wsMsgInput(ev);
-      if (msg !== undefined) {
-        const { to, text } = msg;
-        sent.set(ev.toolUseID, push({ kind: itemMessage, at: ev.at, role: event.roleAssistant, to, text }));
-      } else {
-        appendTool(ev.at, new Tool({ id: ev.toolUseID, name: ev.toolName, input: ev.input }));
+    switch (ev.kind) {
+      case "notice_sent":
+        notices.add(ev.messageID);
+        return;
+      case "message": {
+        // 書き直しの知らせか、始め直しの要約だけに答えた文。知らせは画面に出ないので、何への返事か分からない
+        if (ev.replyTo.length > 0 && ev.replyTo.every((id) => notices.has(id))) return;
+        if (lead && ev.role === "user") {
+          // 利用者がエージェントに書いた文の写し。CLI に知らせるためだけのもの
+          if (ev.from === "" && ev.to !== "") return;
+          if (ev.from === event.fromApp) {
+            appendTool(ev.at, new Tool({ id: `handoff:${i}`, name: toolHandoff, done: true, text: ev.text }));
+            return;
+          }
+          if (ev.from !== "" && ev.from !== event.fromAppToUser) {
+            appendTool(
+              ev.at,
+              new Tool({ id: `received:${i}`, name: toolReceived, done: true, peer: ev.from, text: ev.text }),
+            );
+            return;
+          }
+        }
+        push({
+          kind: "message",
+          at: ev.at,
+          role: ev.role,
+          text: ev.text,
+          from: ev.from,
+          to: ev.to,
+          messageID: ev.messageID,
+          rewritable: rewritable.has(ev.messageID),
+          attachments: ev.attachments,
+        });
+        return;
       }
-    } else if (event.isToolResult(ev.kind)) {
-      const msg = sent.get(ev.toolUseID);
-      if (msg === undefined) {
-        // 閉じた work の道具にも付けるため、後ろから全部の work を探す。work の切れ目は変えない。
-        attachResult(items, ev);
-      } else if (ev.isError) {
-        msg.failure = failureReason(ev.output);
+      case "tool_use": {
+        if (lead) {
+          const { peer, text } = relayInput(ev);
+          appendTool(
+            ev.at,
+            new Tool({ id: ev.toolUseID, name: ev.toolName, input: ev.input, peer: spawnTitle(ev) || peer, text }),
+          );
+          return;
+        }
+        const msg = wsMsgInput(ev);
+        if (msg !== undefined) {
+          const { to, text } = msg;
+          sent.set(ev.toolUseID, push({ kind: "message", at: ev.at, role: "assistant", to, text }));
+        } else {
+          appendTool(ev.at, new Tool({ id: ev.toolUseID, name: ev.toolName, input: ev.input }));
+        }
+        return;
       }
-    } else if (event.isMessage(ev.kind)) {
-      push({
-        kind: itemMessage,
-        at: ev.at,
-        role: ev.role,
-        text: ev.text,
-        from: ev.from,
-        to: ev.to,
-        messageID: ev.messageID,
-        rewritable: rewritable.has(ev.messageID),
-        attachments: ev.attachments,
-      });
-    } else if (event.isPermission(ev.kind)) {
-      const { status, answers } = resolution(ev.requestID, events.slice(i + 1), live);
-      const request = {
-        at: ev.at,
-        requestID: ev.requestID,
-        toolName: ev.toolName,
-        input: ev.input,
-        permission: status,
-      };
-      // AskUserQuestion として読めるものは質問にする。読めなければ普通の許可確認のまま
-      const qs = parseQuestions(ev.toolName, ev.input);
-      push(
-        qs !== undefined
-          ? { ...request, kind: itemQuestion, questions: qs, answers }
-          : { ...request, kind: itemPermission },
-      );
-    } else if (event.isCompacted(ev.kind)) {
-      push({ kind: itemCompacted, at: ev.at });
-    } else if (event.isCleared(ev.kind)) {
-      push({ kind: itemCleared, at: ev.at });
-    } else if (event.isError(ev.kind) || (event.isTurnEnd(ev.kind) && ev.isError)) {
-      push({ kind: itemError, at: ev.at, text: ev.text });
+      case "tool_result": {
+        const msg = sent.get(ev.toolUseID);
+        if (msg === undefined) {
+          // 閉じた work の道具にも付けるため、後ろから全部の work を探す。work の切れ目は変えない。
+          attachResult(items, ev);
+        } else if (ev.isError) {
+          msg.failure = failureReason(ev.output);
+        }
+        return;
+      }
+      case "permission_request": {
+        const { status, answers } = resolution(ev.requestID, events.slice(i + 1), live);
+        const request = {
+          at: ev.at,
+          requestID: ev.requestID,
+          toolName: ev.toolName,
+          input: ev.input,
+          permission: status,
+        };
+        // AskUserQuestion として読めるものは質問にする。読めなければ普通の許可確認のまま
+        const qs = parseQuestions(ev.toolName, ev.input);
+        push(
+          qs !== undefined
+            ? { ...request, kind: "question", questions: qs, answers }
+            : { ...request, kind: "permission" },
+        );
+        return;
+      }
+      case "compacted":
+        push({ kind: "compacted", at: ev.at });
+        return;
+      case "cleared":
+        push({ kind: "cleared", at: ev.at });
+        return;
+      case "turn_end":
+        if (ev.isError) push({ kind: "error", at: ev.at, text: ev.text });
+        return;
+      case "error":
+        push({ kind: "error", at: ev.at, text: ev.text });
+        return;
+      // 項目にしない記録
+      case "session":
+      case "permission_resolved":
+      case "rewrite":
+      case "session_lost":
+        return;
+      default:
+        ev.kind satisfies never;
     }
   });
   return items.map((draft) => new Item(draft));
@@ -385,8 +353,7 @@ function spawnTitle(ev: event.Event): string {
   if (ev.toolName !== toolWsSpawn) return "";
   const input = readObject(ev.input);
   if (input === undefined) return "";
-  const title = readString(input["title"]);
-  return title ?? "";
+  return readString(input["title"]) ?? "";
 }
 
 // ws_msg の tool_use から宛先と本文を読む。別の道具、壊れた入力、to か text が空のときは undefined。
@@ -413,12 +380,12 @@ function resolution(
 ): { readonly status: PermissionStatus; readonly answers: ReadonlyMap<string, string> } {
   const none: ReadonlyMap<string, string> = new Map();
   for (const ev of later) {
-    if (!event.isPermissionResolved(ev.kind) || ev.requestID !== requestID) continue;
-    if (event.isAllow(ev.outcome)) return { status: permissionAllowed, answers: ev.answers };
-    if (event.isDeny(ev.outcome)) return { status: permissionDenied, answers: none };
-    return { status: permissionExpired, answers: none };
+    if (ev.kind !== "permission_resolved" || ev.requestID !== requestID) continue;
+    if (ev.outcome === "allow") return { status: "allow", answers: ev.answers };
+    if (ev.outcome === "deny") return { status: "deny", answers: none };
+    return { status: "expired", answers: none };
   }
-  return { status: live(requestID) ? permissionPending : permissionExpired, answers: none };
+  return { status: live(requestID) ? "pending" : "expired", answers: none };
 }
 
 // tool_result を、toolUseID が合う道具に付けて done にする。合う道具が無ければ何もしない。

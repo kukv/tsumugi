@@ -54,7 +54,7 @@ function lf(text: string): string {
 // 節が無ければ ""。改行は \r\n でも \n とみなす。
 export function section(file: string | undefined, role: agent.Role): string {
   const text = file ?? strictTemplate;
-  const heading = agent.isLead(role) ? "## リード" : "## エージェント";
+  const heading = role === "lead" ? "## リード" : "## エージェント";
   const lines = text.split(/\r?\n/);
   const start = lines.findIndex((l) => trimSpace(l) === heading);
   if (start < 0) {

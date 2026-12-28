@@ -1,7 +1,6 @@
 // StartOptions から Agent SDK の Options を組み立てる。
-import type { EffortLevel, Options, PermissionMode } from "@anthropic-ai/claude-agent-sdk";
+import type { Options, PermissionMode } from "@anthropic-ai/claude-agent-sdk";
 import type { StartOptions } from "../../../app/session/cli";
-import * as model from "../../../domain/model/model";
 import { mergeEnv } from "../../proc/proc";
 import { type SandboxEnv, sandboxSettings } from "./sandbox";
 
@@ -41,7 +40,7 @@ export function sdkOptions(opts: StartOptions, parts: SdkParts): Options {
   }
   const { choice } = opts;
   if (!choice.model.isZero()) o.model = choice.model.toString();
-  if (!model.isEffortDefault(choice.effort)) o.effort = choice.effort as EffortLevel;
+  if (choice.effort !== "") o.effort = choice.effort;
   // 値は確かめずに渡す(知らない値は claude が断る)
   if (opts.permissionMode !== "") o.permissionMode = opts.permissionMode as PermissionMode;
   const allowed = [...opts.allowedTools, ...opts.readable.map((d) => readRule(d.toString()))];

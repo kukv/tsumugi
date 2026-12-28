@@ -105,7 +105,7 @@ describe("TestCreateUsesWorkspaceRoot", () => {
 describe("TestReposPassesRootsAndSkip", () => {
   test("ReposPassesRootsAndSkip", async () => {
     const p = repo.newPath(fspathtest.path("/repos/a/tsumugi"));
-    const want = [new repo.Candidate({ dir: p.dir(), path: p, problem: repo.problemNone })];
+    const want = [new repo.Candidate({ dir: p.dir(), path: p, problem: "" })];
     const rs = new workspacetest.RepoScanner({ candidates: want });
     const st = new workspacetest.Settings();
     const svc = new Service({
@@ -224,7 +224,7 @@ describe("TestCloseRefusesWhenTasksRemain", () => {
       workspace: w.name,
       name: task.newName("fix-login"),
       dir: mustAbs("/ws/alpha/tasks/fix-login"),
-      mode: task.modeSolo,
+      mode: "solo",
     });
     const { svc, r, dirs } = closeFixture(true, tk);
     await expect(svc.close(w.name, true)).rejects.toBeInstanceOf(ConflictError);

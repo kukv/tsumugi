@@ -107,7 +107,7 @@ function toAttachment(
     name,
     path,
     size: data.byteLength,
-    media: pic !== undefined ? pic.media : attachment.mediaOther,
+    media: pic !== undefined ? pic.media : "",
     inline: pic !== undefined && attachment.canInline(pic, data.byteLength),
   });
 }

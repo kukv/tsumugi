@@ -23,7 +23,7 @@ describe("TestAskText", () => {
   for (const tt of tests) {
     test(tt.name, () => {
       const ev = new timeline.Event({
-        kind: timeline.kindPermission,
+        kind: "permission_request",
         requestID: "r1",
         toolName: tt.tool,
         input: JSON.parse(tt.input),

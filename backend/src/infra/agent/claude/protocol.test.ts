@@ -29,7 +29,7 @@ describe("TestParseLineInit", () => {
     const evs = parse(raw);
     expect(evs.length).toBe(1);
     const [ev] = evs;
-    expect(timeline.isSession(ev.kind)).toBe(true);
+    expect(ev.kind === "session").toBe(true);
     expect(ev.sessionID).toBe("00000000-0000-0000-0000-000000000000");
     expect(hasAt(ev)).toBe(true);
   });
@@ -41,10 +41,10 @@ describe("TestParseLineAssistant", () => {
       `{"type":"assistant","message":{"content":[{"type":"text","text":"やります"},{"type":"tool_use","id":"toolu_1","name":"Bash","input":{"command":"ls"}}]}}`,
     );
     expect(evs.length).toBe(2);
-    expect(timeline.isMessage(evs[0].kind)).toBe(true);
-    expect(timeline.isAssistant(evs[0].role)).toBe(true);
+    expect(evs[0].kind === "message").toBe(true);
+    expect(evs[0].role === "assistant").toBe(true);
     expect(evs[0].text).toBe("やります");
-    expect(timeline.isToolUse(evs[1].kind)).toBe(true);
+    expect(evs[1].kind === "tool_use").toBe(true);
     expect(evs[1].toolUseID).toBe("toolu_1");
     expect(evs[1].toolName).toBe("Bash");
     expect(evs[1].input).toEqual({ command: "ls" });
@@ -76,7 +76,7 @@ describe("TestParseLineToolResult", () => {
     test(c.name, () => {
       const evs = parse(c.line);
       expect(evs.length).toBe(1);
-      expect(timeline.isToolResult(evs[0].kind)).toBe(true);
+      expect(evs[0].kind === "tool_result").toBe(true);
       expect(evs[0].toolUseID).toBe("t1");
       expect(evs[0].output).toBe(c.out);
       expect(evs[0].isError).toBe(c.isErr);
@@ -91,7 +91,7 @@ describe("TestParseLineToolResult", () => {
 describe("TestParseLinePermission", () => {
   test("ParseLinePermission", () => {
     const ev = permissionRequest("Bash", { command: "touch x" }, { requestId: "r1", toolUseID: "toolu_1" });
-    expect(timeline.isPermission(ev.kind)).toBe(true);
+    expect(ev.kind === "permission_request").toBe(true);
     expect(ev.requestID).toBe("r1");
     expect(ev.toolName).toBe("Bash");
     expect(ev.input).toEqual({ command: "touch x" });
@@ -103,9 +103,9 @@ describe("TestParseLinePermission", () => {
 describe("TestParseLinePermissionCancelled", () => {
   test("ParseLinePermissionCancelled", () => {
     const ev = permissionExpired("r1");
-    expect(timeline.isPermissionResolved(ev.kind)).toBe(true);
+    expect(ev.kind === "permission_resolved").toBe(true);
     expect(ev.requestID).toBe("r1");
-    expect(timeline.isExpired(ev.outcome)).toBe(true);
+    expect(ev.outcome === "expired").toBe(true);
     expect(hasAt(ev)).toBe(true);
   });
 });
@@ -117,7 +117,7 @@ describe("TestParseLineAskUserQuestion", () => {
       `{"questions":[{"question":"push してよいですか？","header":"push と PR","multiSelect":false,"options":[{"label":"push する","description":"origin に送る"},{"label":"やめる","description":"手元に残す"}]}]}`,
     ) as Record<string, unknown>;
     const ev = permissionRequest("AskUserQuestion", input, { requestId: "q1", toolUseID: "toolu_q" });
-    expect(timeline.isPermission(ev.kind)).toBe(true);
+    expect(ev.kind === "permission_request").toBe(true);
     expect(ev.requestID).toBe("q1");
     expect(ev.toolName).toBe("AskUserQuestion");
     expect(ev.input).toEqual(input);
@@ -133,7 +133,7 @@ describe("TestParseLineResult", () => {
   test("ParseLineResult", () => {
     const evs = parse(`{"type":"result","subtype":"success","is_error":true,"result":"失敗","session_id":"s9"}`);
     expect(evs.length).toBe(1);
-    expect(timeline.isTurnEnd(evs[0].kind)).toBe(true);
+    expect(evs[0].kind === "turn_end").toBe(true);
     expect(evs[0].sessionID).toBe("s9");
     expect(evs[0].isError).toBe(true);
     expect(evs[0].text).toBe("失敗");
@@ -203,7 +203,7 @@ describe("TestParseLineSessionLost", () => {
       `{"type":"result","subtype":"error_during_execution","is_error":true,"session_id":"s9","errors":["No conversation found with session ID: s9"],"startup_failure_reason":"resume_target_not_found"}`,
     );
     expect(evs.length).toBe(1);
-    expect(timeline.isSessionLost(evs[0].kind)).toBe(true);
+    expect(evs[0].kind === "session_lost").toBe(true);
   });
 });
 
@@ -213,7 +213,7 @@ describe("TestParseLineResumePointLost", () => {
     const evs = parse(
       `{"type":"result","subtype":"error_during_execution","is_error":true,"session_id":"s9","errors":["No message found with message.uuid of: a1"]}`,
     );
-    expect(evs.map((ev) => ev.kind)).toEqual([timeline.kindSessionLost]);
+    expect(evs.map((ev) => ev.kind)).toEqual(["session_lost"]);
   });
 });
 
@@ -251,7 +251,7 @@ describe("TestParseLineCompacted", () => {
   test("ParseLineCompacted", () => {
     for (const trigger of ["manual", "auto"]) {
       const meta = `"compact_metadata":{"trigger":"${trigger}","pre_tokens":100},"uuid":"u1","session_id":"s1"`;
-      expect(kinds(`{"type":"system","subtype":"compact_boundary",${meta}}`)).toEqual([timeline.kindCompacted]);
+      expect(kinds(`{"type":"system","subtype":"compact_boundary",${meta}}`)).toEqual(["compacted"]);
       expect(kinds(`{"type":"system","subtype":"compact_boundary","parent_tool_use_id":"t0",${meta}}`)).toEqual([]);
     }
     expect(kinds(`{"type":"system","subtype":"status","status":"compacting"}`)).toEqual([]);
@@ -267,7 +267,7 @@ describe("TestParseLineCleared", () => {
       `{"type":"conversation_reset","trigger":"clear","user_message_uuid":"u1",${ids}}`,
       `{"type":"conversation_reset",${ids}}`,
     ]) {
-      expect(parse(l).map((ev) => ev.kind)).toEqual([timeline.kindCleared]);
+      expect(parse(l).map((ev) => ev.kind)).toEqual(["cleared"]);
     }
   });
 });
@@ -277,7 +277,7 @@ describe("TestParseLineResultErrors", () => {
   test("ParseLineResultErrors", () => {
     const evs = parse(`{"type":"result","subtype":"error_during_execution","is_error":true,"errors":["a","b"]}`);
     expect(evs.length).toBe(1);
-    expect(timeline.isTurnEnd(evs[0].kind)).toBe(true);
+    expect(evs[0].kind === "turn_end").toBe(true);
     expect(evs[0].isError).toBe(true);
     expect(evs[0].text).toBe("a\nb");
   });
@@ -338,8 +338,8 @@ describe("録画", () => {
         .split("\n")
         .filter((l) => l !== "");
       const kinds = lines.flatMap((l) => parse(l).map((e) => e.kind));
-      expect(kinds).toContain(timeline.kindSession);
-      expect(kinds).toContain(timeline.kindTurnEnd);
+      expect(kinds).toContain("session");
+      expect(kinds).toContain("turn_end");
       for (const l of lines) {
         const type = (JSON.parse(l) as { type: unknown }).type;
         if (type === "control_request" || type === "control_response" || type === "control_cancel_request")
@@ -418,7 +418,7 @@ describe("TestReplyTracker", () => {
     test(tt.name, () => {
       const r = new ReplyTracker();
       const evs = tt.msgs.flatMap((m) => r.eventsOf(m as SDKMessage));
-      const acts = evs.filter((ev) => timeline.isMessage(ev.kind) || timeline.isToolUse(ev.kind));
+      const acts = evs.filter((ev) => ev.kind === "message" || ev.kind === "tool_use");
       expect(acts.map((ev) => ev.replyTo)).toEqual(tt.want);
     });
   }

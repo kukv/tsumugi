@@ -28,37 +28,37 @@ import {
   treeView,
 } from "./views";
 
-const stopped = (): agent.Status => agent.statusStopped;
+const stopped = (): agent.Status => "stopped";
 
 describe("TestItemView", () => {
   test("ItemView", () => {
     const at = new Date(Date.UTC(2026, 11, 21, 9, 0, 0));
     const events = [
-      new timeline.Event({ kind: timeline.kindMessage, at, role: timeline.roleUser, text: "直して" }),
+      new timeline.Event({ kind: "message", at, role: "user", text: "直して" }),
       new timeline.Event({
-        kind: timeline.kindToolUse,
+        kind: "tool_use",
         at,
         toolUseID: "tu1",
         toolName: "Read",
         input: { file_path: "a.go" },
       }),
-      new timeline.Event({ kind: timeline.kindToolResult, at, toolUseID: "tu1", output: "package a" }),
+      new timeline.Event({ kind: "tool_result", at, toolUseID: "tu1", output: "package a" }),
       new timeline.Event({
-        kind: timeline.kindToolUse,
+        kind: "tool_use",
         at,
         toolUseID: "tu2",
         toolName: "Grep",
         input: { pattern: "x" },
       }),
       new timeline.Event({
-        kind: timeline.kindToolUse,
+        kind: "tool_use",
         at,
         toolUseID: "tu3",
         toolName: timeline.toolWsSpawn,
         input: { repo: "aurora" },
       }),
       new timeline.Event({
-        kind: timeline.kindPermission,
+        kind: "permission_request",
         at,
         requestID: "r1",
         toolName: "Bash",
@@ -124,9 +124,9 @@ describe("TestItemView", () => {
       timeline.buildLead(
         [
           new timeline.Event({
-            kind: timeline.kindMessage,
+            kind: "message",
             at,
-            role: timeline.roleUser,
+            role: "user",
             from: "aurora",
             text: "終わりました",
           }),
@@ -154,7 +154,7 @@ describe("TestTreeView", () => {
     const { tk, a } = soloTask();
     const alpha = workspace.open(tk.workspace, fspathtest.abs("/ws/alpha"), [a.repo]);
     const beta = workspace.open(workspace.newName("beta"), fspathtest.abs("/ws/beta"), []);
-    const status = (id: agent.ID): agent.Status => (id.equals(a.id) ? agent.statusWaiting : agent.statusStopped);
+    const status = (id: agent.ID): agent.Status => (id.equals(a.id) ? "waiting" : "stopped");
 
     const got = treeView([alpha, beta], [tk], status, []);
     expect(got.map((w) => w.name)).toEqual(["alpha", "beta"]);
@@ -205,18 +205,18 @@ describe("TestQuestionItemView", () => {
     );
     const items = timeline.build(
       [
-        new timeline.Event({ kind: timeline.kindPermission, requestID: "q1", toolName: "AskUserQuestion", input }),
+        new timeline.Event({ kind: "permission_request", requestID: "q1", toolName: "AskUserQuestion", input }),
         new timeline.Event({
-          kind: timeline.kindPermissionResolved,
+          kind: "permission_resolved",
           requestID: "q1",
-          outcome: timeline.outcomeAllow,
+          outcome: "allow",
           answers: new Map([
             ["色は？", "赤"],
             ["果物は？", "りんご"],
           ]),
         }),
         new timeline.Event({
-          kind: timeline.kindPermission,
+          kind: "permission_request",
           requestID: "r1",
           toolName: "Bash",
           input: { command: "ls" },
@@ -311,13 +311,13 @@ describe("TestItemViewCarriesSender", () => {
     const items = timeline.build(
       [
         new timeline.Event({
-          kind: timeline.kindMessage,
+          kind: "message",
           at,
-          role: timeline.roleUser,
+          role: "user",
           from: "aurora",
           text: "終わりました",
         }),
-        new timeline.Event({ kind: timeline.kindMessage, at, role: timeline.roleUser, to: "aurora", text: "直して" }),
+        new timeline.Event({ kind: "message", at, role: "user", to: "aurora", text: "直して" }),
       ],
       () => false,
     );
@@ -331,8 +331,7 @@ describe("TestItemViewCarriesSender", () => {
 
 describe("TestItemViewCarriesRewritable", () => {
   test("ItemViewCarriesRewritable", () => {
-    const say = (id: string) =>
-      new timeline.Event({ kind: timeline.kindMessage, role: timeline.roleUser, text: "直して", messageID: id });
+    const say = (id: string) => new timeline.Event({ kind: "message", role: "user", text: "直して", messageID: id });
     const got = itemViews(timeline.build([say("m1"), say("")], () => false, new Set(["m1"])));
     expect(got[0]).toMatchObject({ messageId: "m1", rewritable: true });
     expect(got[1]).toMatchObject({ messageId: "", rewritable: false });
@@ -344,12 +343,12 @@ describe("TestItemViewCarriesFailure", () => {
     const items = timeline.build(
       [
         new timeline.Event({
-          kind: timeline.kindToolUse,
+          kind: "tool_use",
           toolUseID: "W",
           toolName: timeline.toolWsMsg,
           input: { to: "warden-tf", text: "直して" },
         }),
-        new timeline.Event({ kind: timeline.kindToolResult, toolUseID: "W", output: "送れません", isError: true }),
+        new timeline.Event({ kind: "tool_result", toolUseID: "W", output: "送れません", isError: true }),
       ],
       () => false,
     );
@@ -373,18 +372,18 @@ const emptyPullRequest: PullRequestView = {
 
 describe("TestPullRequestView", () => {
   test("PullRequestView", () => {
-    expect(pullRequestView(undefined, outcome.presenceAbsent)).toEqual(emptyPullRequest);
+    expect(pullRequestView(undefined, "absent")).toEqual(emptyPullRequest);
     const got = pullRequestView(
       {
         number: 7,
         url: "https://github.com/kukv/tsumugi/pull/7",
         title: "fix: a",
-        state: outcome.stateDraft,
-        review: outcome.reviewChangesRequested,
-        ci: outcome.ciFailure,
+        state: "draft",
+        review: "changes_requested",
+        ci: "failure",
         createdAt: new Date(0),
       },
-      outcome.presencePresent,
+      "present",
     );
     const want: PullRequestView = {
       exists: true,
@@ -403,7 +402,7 @@ describe("TestPullRequestView", () => {
 // GitHub のリポジトリでなければ、PR は無い扱いにして notHosted を立てる
 describe("TestPullRequestViewNotHosted", () => {
   test("PullRequestViewNotHosted", () => {
-    expect(pullRequestView(undefined, outcome.presenceNotHosted)).toEqual({ ...emptyPullRequest, notHosted: true });
+    expect(pullRequestView(undefined, "not_hosted")).toEqual({ ...emptyPullRequest, notHosted: true });
   });
 });
 

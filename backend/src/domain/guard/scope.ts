@@ -2,7 +2,7 @@
 // infra のガードが判定(decide と decideLead)に渡す文字列の範囲に直す。
 import type * as fspath from "../fspath/fspath";
 
-// ガードの範囲。エージェントとリードで分ける。区分は isLeadGuard で見分ける。
+// ガードの範囲。エージェントとリードで分ける。区分は kind で見分ける。
 export type GuardScope = AgentGuard | LeadGuard;
 
 // エージェントが触れてよい範囲。guard.decide の Scope に、文字列にして渡す。
@@ -31,8 +31,3 @@ export type LeadWorktrees = {
   readonly own: readonly fspath.Abs[];
   readonly agents: readonly fspath.Abs[];
 };
-
-// isLeadGuard は範囲がリードのものかを返す。
-export function isLeadGuard(g: GuardScope): g is LeadGuard {
-  return g.kind === "lead";
-}

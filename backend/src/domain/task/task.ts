@@ -66,26 +66,16 @@ export function parseID(raw: string): ID {
 // タスクの進め方。solo は移す前の保存データにだけある(起動のときに migrateSolo でリード付きに移す)。
 export type Mode = "solo" | "lead";
 
-export const modeSolo: Mode = "solo";
-export const modeLead: Mode = "lead";
-
-// 保存された進め方を検証して戻す。前の名前 orchestrated は modeLead にする(前の版の保存データのため)。
+// 保存された進め方を検証して戻す。前の名前 orchestrated は lead にする(前の版の保存データのため)。
 export function parseMode(raw: string): Mode {
   switch (raw) {
-    case modeSolo:
-    case modeLead:
+    case "solo":
+    case "lead":
       return raw;
     case "orchestrated":
-      return modeLead;
+      return "lead";
   }
   throw new ValidationError(`タスクの進め方 ${quote(raw)} が正しくありません`);
-}
-
-export function isSolo(m: Mode): boolean {
-  return m === modeSolo;
-}
-export function hasLead(m: Mode): boolean {
-  return m === modeLead;
 }
 
 // Task の組み立てに使う値。省いたものは空(ブランチと表示名は空の値、配列は空、モデルとエフォートは既定)。
@@ -193,10 +183,10 @@ export class Task {
   }
 
   isSolo(): boolean {
-    return isSolo(this.mode);
+    return this.mode === "solo";
   }
   hasLead(): boolean {
-    return hasLead(this.mode);
+    return this.mode === "lead";
   }
 
   // リードのいるタスクなら、そのリードを返す。
@@ -257,22 +247,22 @@ export class Task {
   // リードの名前(前の名前を含む)は ConflictError、居なければ NotFoundError。
   approve(name: agent.Name): Task {
     const a = this.agentNamed(name);
-    return this.replaceAgent(a.with({ approval: agent.approvalApproved }));
+    return this.replaceAgent(a.with({ approval: "approved" }));
   }
 
   // 名前のエージェントの spec がまだ承認待ちかを返す。名前の扱いは approve と同じ。
   awaitingApproval(name: agent.Name): boolean {
-    return !agent.isApproved(this.agentNamed(name).approval);
+    return this.agentNamed(name).approval !== "approved";
   }
 
   // 承認待ちのエージェントを全部承認済みにしたコピーを返す。リードは変えない。
   approveAll(): Task {
-    return this.with({ agents: this.agents.map((a) => a.with({ approval: agent.approvalApproved })) });
+    return this.with({ agents: this.agents.map((a) => a.with({ approval: "approved" })) });
   }
 
   // spec が承認待ちのエージェントがいるかを返す。
   awaitingAny(): boolean {
-    return this.agents.some((a) => !agent.isApproved(a.approval));
+    return this.agents.some((a) => a.approval !== "approved");
   }
 
   // 名前のエージェントを返す。リードの名前(前の名前を含む)は ConflictError、居なければ NotFoundError。
@@ -440,7 +430,7 @@ export function createWithLead(
     workspace: ws.name,
     name,
     dir: dirFor(ws, name),
-    mode: modeLead,
+    mode: "lead",
     lead,
     agents: [],
     checkouts: cs,

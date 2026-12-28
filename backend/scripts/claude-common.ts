@@ -157,12 +157,12 @@ export class Session {
       this.all.push(ev);
       logEvent(ev);
       onEvent?.(ev);
-      if (timeline.isPermission(ev.kind)) {
+      if (ev.kind === "permission_request") {
         const d = decide(ev);
         console.log(`    → 許可確認に ${d.allow ? "許可" : "拒否"} で答える`);
         await this.p.respondPermission(ev.requestID, d.allow, ev.input, d.message ?? "スモークのため拒否");
       }
-      if (timeline.isTurnEnd(ev.kind)) return got;
+      if (ev.kind === "turn_end") return got;
     }
   }
 
@@ -189,18 +189,18 @@ function logEvent(ev: timeline.Event): void {
     return s.length > 160 ? `${s.slice(0, 160)}…` : s;
   };
   switch (ev.kind) {
-    case timeline.kindToolUse:
+    case "tool_use":
       console.log(`    [tool_use] ${ev.toolName} ${short(ev.input)}`);
       break;
-    case timeline.kindToolResult:
+    case "tool_result":
       console.log(`    [tool_result${ev.isError ? " error" : ""}] ${short(ev.output)}`);
       break;
-    case timeline.kindPermission:
+    case "permission_request":
       console.log(`    [permission_request] ${ev.toolName} ${short(ev.input)}`);
       break;
-    case timeline.kindMessage:
-    case timeline.kindTurnEnd:
-    case timeline.kindError:
+    case "message":
+    case "turn_end":
+    case "error":
       console.log(`    [${ev.kind}] ${short(ev.text)}`);
       break;
     default:

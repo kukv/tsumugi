@@ -72,7 +72,7 @@ describe("TestMigrateSolo", () => {
     const m = first(got.migrated);
     expect(m.id).toEqual(solo.id);
     expect(m.hasLead()).toBe(true);
-    expect(agent.isLead(leadOf(m).role)).toBe(true);
+    expect(leadOf(m).role === "lead").toBe(true);
     expect(leadOf(m).worktree).toEqual(solo.dir);
     // 元のエージェントはリードにならず、そのまま agents に残る。チェックアウトはその worktree だけ
     expect(m.agents).toEqual(solo.agents);
@@ -152,7 +152,7 @@ describe("TestCreateWithLead", () => {
     expect(got.checkouts.length).toBe(2);
     expect(got.agents.length).toBe(0);
     const o = leadOf(got);
-    expect(agent.isLead(o.role)).toBe(true);
+    expect(o.role === "lead").toBe(true);
     expect(o.worktree).toEqual(got.dir);
     expect(got.dir.toString()).toBe(path("/ws/alpha/tasks/fix-login"));
     expect(e.tasks.items.length).toBe(1);
@@ -738,7 +738,7 @@ describe("TestApprovePersists", () => {
     const { tk, a, published } = await pendingAgent(e);
     expect(await e.svc.approve(tk.id, a.name)).toBe(true);
     const saved = await e.tasks.find(tk.id);
-    expect(saved.agents.map((x) => x.approval)).toEqual([agent.approvalApproved]);
+    expect(saved.agents.map((x) => x.approval)).toEqual(["approved"]);
     expect(e.pub.events().slice(published)).toEqual([{ type: "TaskChanged", task: tk.id }]);
   });
 
@@ -785,9 +785,9 @@ describe("TestApprovePendingIn", () => {
     const ws = await e.deps.workspaces.find(tk.workspace);
     await e.svc.approvePendingIn(workspace.withSpecReview(ws, false));
     const saved = await e.tasks.find(tk.id);
-    expect(saved.agents.map((x) => x.approval)).toEqual([agent.approvalApproved]);
+    expect(saved.agents.map((x) => x.approval)).toEqual(["approved"]);
     expect(saved.lead).toEqual(tk.lead);
-    expect((await e.tasks.find(other.id)).agents.map((x) => x.approval)).toEqual([agent.approvalPending]);
+    expect((await e.tasks.find(other.id)).agents.map((x) => x.approval)).toEqual(["pending"]);
     expect(e.pub.events().slice(published)).toEqual([{ type: "TaskChanged", task: tk.id }]);
   });
 

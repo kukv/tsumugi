@@ -95,9 +95,9 @@ export class Watcher implements Publisher {
   publish(e: Event): void {
     switch (e.type) {
       case "AgentEventAppended":
-        if (timeline.isPermission(e.event.kind)) {
+        if (e.event.kind === "permission_request") {
           this.add(e.agent, e.event);
-        } else if (timeline.isPermissionResolved(e.event.kind)) {
+        } else if (e.event.kind === "permission_resolved") {
           this.drop((a) => is(a, e.agent, e.event.requestID));
         }
         break;
@@ -107,6 +107,10 @@ export class Watcher implements Publisher {
           this.drop((a) => a.agent.equals(e.agent));
         }
         break;
+      case "TaskChanged":
+        break;
+      default:
+        e satisfies never;
     }
   }
 
@@ -280,7 +284,7 @@ export class Watcher implements Publisher {
   private async notice(signal: AbortSignal, a: Ask): Promise<Notice> {
     const t = await this.d.tasks.findByAgent(a.agent, signal);
     const ag = t.agent(a.agent);
-    const name = agent.isLead(ag.role) ? "リード" : ag.displayName();
+    const name = ag.role === "lead" ? "リード" : ag.displayName();
     return {
       request: { task: t.id, agent: a.agent, requestID: a.event.requestID },
       title: t.displayName() + " / " + name,

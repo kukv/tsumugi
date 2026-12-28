@@ -1,6 +1,5 @@
 import {
   type CanUseTool,
-  type EffortLevel,
   type ModelInfo,
   type Options,
   type PermissionResult,
@@ -302,7 +301,7 @@ export class ClaudeProcess implements Process {
       await this.#applySettings(
         {
           ...(choice.model.isZero() ? {} : { model: choice.model.toString() }),
-          ...(model.isEffortDefault(choice.effort) ? {} : { effortLevel: choice.effort as EffortLevel }),
+          ...(choice.effort === "" ? {} : { effortLevel: choice.effort }),
         },
         "モデルとエフォート",
       );
@@ -499,7 +498,7 @@ export class ClaudeProcess implements Process {
     for (const resolve of this.#pending.values()) resolve(null);
     this.#pending.clear();
     const text = this.#errorText(failure);
-    if (text !== "") this.#events.push(new timeline.Event({ kind: timeline.kindError, at: new Date(), text }));
+    if (text !== "") this.#events.push(new timeline.Event({ kind: "error", at: new Date(), text }));
     this.#events.close();
   }
 

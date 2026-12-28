@@ -36,27 +36,27 @@ describe("TestPullRequests", () => {
         number: 12,
         url: "https://github.com/example/app/pull/12",
         title: "fix: ログインできない不具合を直す",
-        state: outcome.stateOpen,
-        review: outcome.reviewRequired,
-        ci: outcome.ciPending,
+        state: "open",
+        review: "required",
+        ci: "pending",
         createdAt: new Date(Date.UTC(2026, 11, 22, 14, 48, 0)),
       },
       {
         number: 11,
         url: "https://github.com/example/app/pull/11",
         title: "wip: ログイン画面を作り直す",
-        state: outcome.stateDraft,
-        review: outcome.reviewNone,
-        ci: outcome.ciFailure,
+        state: "draft",
+        review: "none",
+        ci: "failure",
         createdAt: new Date(Date.UTC(2026, 11, 21, 9, 0, 0)),
       },
       {
         number: 9,
         url: "https://github.com/example/app/pull/9",
         title: "fix: ログインの文言を直す",
-        state: outcome.stateMerged,
-        review: outcome.reviewApproved,
-        ci: outcome.ciNone,
+        state: "merged",
+        review: "approved",
+        ci: "none",
         createdAt: new Date(Date.UTC(2026, 11, 20, 9, 0, 0)),
       },
     ];
@@ -108,8 +108,8 @@ describe("TestPullRequestsBroken", () => {
 describe("TestReviewOf", () => {
   // ほかの値は TestPullRequests の見本で確かめる。
   const cases: [string, outcome.Review][] = [
-    ["CHANGES_REQUESTED", outcome.reviewChangesRequested],
-    ["SOMETHING_NEW", outcome.reviewNone],
+    ["CHANGES_REQUESTED", "changes_requested"],
+    ["SOMETHING_NEW", "none"],
   ];
   for (const [raw, want] of cases) {
     test(raw, () => {
@@ -136,17 +136,17 @@ describe("TestCheckRow", () => {
   });
   const ran = (r: outcome.Result) => new outcome.Check({ name: "CI/test", result: r, startedAt: started });
   const reported = (r: outcome.Result) => new outcome.Check({ name: "ci/build", result: r, startedAt: started });
-  const queued = new outcome.Check({ name: "CI/test", result: outcome.resultPending });
+  const queued = new outcome.Check({ name: "CI/test", result: "pending" });
   const cases: [CheckRow, outcome.Check][] = [
-    [run("COMPLETED", "NEUTRAL", "2026-12-22T14:48:50Z"), ran(outcome.resultSuccess)],
-    [run("COMPLETED", "SKIPPED", "2026-12-22T14:48:50Z"), ran(outcome.resultSuccess)],
-    [run("COMPLETED", "CANCELLED", "2026-12-22T14:48:50Z"), ran(outcome.resultFailure)],
+    [run("COMPLETED", "NEUTRAL", "2026-12-22T14:48:50Z"), ran("success")],
+    [run("COMPLETED", "SKIPPED", "2026-12-22T14:48:50Z"), ran("success")],
+    [run("COMPLETED", "CANCELLED", "2026-12-22T14:48:50Z"), ran("failure")],
     [run("QUEUED", "", "0001-01-01T00:00:00Z"), queued],
     [run("QUEUED", "", ""), queued], // 項目が無いときも空文字になる
-    [status("SUCCESS"), reported(outcome.resultSuccess)],
-    [status("PENDING"), reported(outcome.resultPending)],
-    [status("EXPECTED"), reported(outcome.resultPending)],
-    [status("ERROR"), reported(outcome.resultFailure)],
+    [status("SUCCESS"), reported("success")],
+    [status("PENDING"), reported("pending")],
+    [status("EXPECTED"), reported("pending")],
+    [status("ERROR"), reported("failure")],
   ];
   for (const [row, want] of cases) {
     test(JSON.stringify(row), () => {
@@ -158,7 +158,7 @@ describe("TestCheckRow", () => {
 describe("TestStateOfClosed", () => {
   test("StateOfClosed", () => {
     // 閉じた PR は、下書きのまま閉じていても closed。
-    expect(stateOf("CLOSED", true)).toBe(outcome.stateClosed);
+    expect(stateOf("CLOSED", true)).toBe("closed");
   });
 });
 

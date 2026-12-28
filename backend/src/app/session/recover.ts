@@ -65,7 +65,7 @@ export function restartLost(m: Internals, id: agent.ID, e: Entry): Promise<void>
       console.error("消えたセッションを始め直せません", { agent: id.toString(), err: errorText(err) });
     }
     const ev = new timeline.Event({
-      kind: timeline.kindError,
+      kind: "error",
       at: m.deps.now(),
       text: "新しい会話を開始できませんでした。次に送信したときに、続きから届けます。",
     });
@@ -102,9 +102,9 @@ export async function requeueLost(m: Internals, id: agent.ID, e: Entry, signal?:
   const told = evs.filter((ev) => !pending.some((p) => ev.sameMessage(p)));
   await m.updateAgent(id, (cur) => cur.withSession(agent.zeroSessionID), signal);
   const recap = new timeline.Event({
-    kind: timeline.kindMessage,
+    kind: "message",
     at: m.deps.now(),
-    role: timeline.roleUser,
+    role: "user",
     from: timeline.fromApp,
     messageID: m.deps.newMessageID(),
     text: recapText(timeline.recap(told, a.name.toString())),
@@ -114,9 +114,9 @@ export async function requeueLost(m: Internals, id: agent.ID, e: Entry, signal?:
     e.lost = false;
     e.unread = [];
     const notice = new timeline.Event({
-      kind: timeline.kindMessage,
+      kind: "message",
       at: m.deps.now(),
-      role: timeline.roleUser,
+      role: "user",
       from: timeline.fromAppToUser,
       text: timeline.sessionRestarted,
     });

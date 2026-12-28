@@ -40,7 +40,7 @@ describe("TestLoadSoloMVPState", () => {
     const got = list[0];
     expect(got.isSolo()).toBe(true);
     expect(got.agents.length).toBe(1);
-    expect(got.agents[0]?.role).toBe(agent.roleAgent);
+    expect(got.agents[0]?.role).toBe("agent");
     expect(got.lead).toBeUndefined();
     expect(got.checkouts.length).toBe(0);
   });
@@ -77,8 +77,7 @@ describe("TestSaveWithLeadRoundTrip", () => {
     expect(got).toEqual(want);
     const o = got.leadIfAny();
     expect(o).toBeDefined();
-    const sid = o !== undefined ? o.session() : { ok: false as const };
-    expect(sid !== undefined && sid.toString()).toBe("sess-o");
+    expect(o?.session()?.toString()).toBe("sess-o");
   });
 });
 
@@ -335,12 +334,12 @@ describe("TestAgentApprovalRoundTrip", () => {
   test("承認待ちのエージェントは specPending: true を書き、読み戻すと承認待ち", async () => {
     const dir = abs(tempDir());
     const base = newLeadTask();
-    const want = base.with({ agents: [base.agents[0].with({ approval: agent.approvalPending })] });
+    const want = base.with({ agents: [base.agents[0].with({ approval: "pending" })] });
     await open(dir).tasks().save(want);
     expect(stateOf(dir.toString()).tasks[0]?.agents[0]?.["specPending"]).toBe(true);
     const got = await open(dir).tasks().find(want.id);
     expect(got).toEqual(want);
-    expect(got.agents[0]?.approval).toBe(agent.approvalPending);
+    expect(got.agents[0]?.approval).toBe("pending");
   });
 
   test("承認済みは specPending を書かず、項目の無い古い行は承認済みで読む", async () => {
@@ -349,7 +348,7 @@ describe("TestAgentApprovalRoundTrip", () => {
     await open(dir).tasks().save(want);
     expect("specPending" in (stateOf(dir.toString()).tasks[0]?.agents[0] ?? {})).toBe(false);
     const got = await open(dir).tasks().find(want.id);
-    expect(got.agents[0]?.approval).toBe(agent.approvalApproved);
+    expect(got.agents[0]?.approval).toBe("approved");
   });
 
   test("specPending: null は承認済みで読む", () => {

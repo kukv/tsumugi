@@ -22,8 +22,8 @@ describe("TestPublisher", () => {
   test("Publisher", () => {
     const id = agent.parseID("0193f3a0-0000-7000-8000-000000000002");
     const { p, sent } = connected();
-    p.publish({ type: "AgentEventAppended", agent: id, event: new timeline.Event({ kind: timeline.kindToolUse }) });
-    p.publish({ type: "AgentStatusChanged", agent: id, status: agent.statusWorking });
+    p.publish({ type: "AgentEventAppended", agent: id, event: new timeline.Event({ kind: "tool_use" }) });
+    p.publish({ type: "AgentStatusChanged", agent: id, status: "working" });
     expect(sent).toEqual([
       { name: "agentEvent", payload: { agentId: id.toString(), kind: "tool_use" } },
       { name: "agentStatus", payload: { agentId: id.toString(), status: "working" } },
@@ -75,8 +75,8 @@ describe("Publisher", () => {
       calls++;
       throw new Error("webview がありません");
     });
-    expect(() => p.publish({ type: "AgentStatusChanged", agent: id, status: agent.statusIdle })).not.toThrow();
-    expect(() => p.publish({ type: "AgentStatusChanged", agent: id, status: agent.statusStopped })).not.toThrow();
+    expect(() => p.publish({ type: "AgentStatusChanged", agent: id, status: "idle" })).not.toThrow();
+    expect(() => p.publish({ type: "AgentStatusChanged", agent: id, status: "stopped" })).not.toThrow();
     expect(calls).toBe(2);
     expect(logged).toHaveBeenCalledWith("画面へイベントを送れません", {
       name: "agentStatus",

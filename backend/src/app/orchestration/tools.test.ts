@@ -97,7 +97,7 @@ function lsMember(name: string, owner: string, st: agent.Status): Member {
     dir,
     branch.newName("fix-login"),
     branch.newName("main"),
-    agent.approvalApproved,
+    "approved",
   );
   return { agent: a, status: st };
 }
@@ -105,8 +105,8 @@ function lsMember(name: string, owner: string, st: agent.Status): Member {
 describe("TestToolsByRole", () => {
   // 役割、道具の名前、ws_branch の引数
   const cases: [agent.Role, string[], string[]][] = [
-    [agent.roleAgent, ["ws_branch", "ws_ls", "ws_msg"], ["name"]],
-    [agent.roleLead, ["ws_add", "ws_branch", "ws_ls", "ws_msg", "ws_spawn"], ["name", "worktree"]],
+    ["agent", ["ws_branch", "ws_ls", "ws_msg"], ["name"]],
+    ["lead", ["ws_add", "ws_branch", "ws_ls", "ws_msg", "ws_spawn"], ["name", "worktree"]],
   ];
   // 役割は agent.Role で、どちらかに決まっている(役割の無い行は無い)
   for (const [role, want, branchArgs] of cases) {
@@ -145,8 +145,8 @@ describe("TestToolsByRole", () => {
 
   test("道具の説明と入力の説明は決めた文のまま", () => {
     const all = [
-      ...wsTools(agent.roleAgent, agent.newID(), fakeHandlers().h, false),
-      ...wsTools(agent.roleLead, agent.newID(), fakeHandlers().h, false),
+      ...wsTools("agent", agent.newID(), fakeHandlers().h, false),
+      ...wsTools("lead", agent.newID(), fakeHandlers().h, false),
     ];
     expect(find(all, "ws_msg").description).toBe(
       "同じタスクの相手にメッセージを送る。宛先は lead かエージェント名。アプリが受け付けた時点で返り、相手が読むのは待たない。返事は相手からのメッセージとして後で届く。",
@@ -198,7 +198,7 @@ describe("TestToolsByRole", () => {
   });
 
   test("リードの ws_branch の説明と入力の説明は決めた文のまま", () => {
-    const lead = find(wsTools(agent.roleLead, agent.newID(), fakeHandlers().h, false), "ws_branch");
+    const lead = find(wsTools("lead", agent.newID(), fakeHandlers().h, false), "ws_branch");
     expect(lead.description).toBe(
       "リードの worktree(どのエージェントにも渡していないチェックアウト)にブランチを切り、そこへ移る。その worktree でコードを変える前に 1 回だけ呼ぶ。調べるだけなら呼ばない。未コミットの変更は残る。ブランチがもうあれば使えない。ブランチを切った worktree はエージェントに渡さない",
     );
@@ -218,9 +218,9 @@ describe("TestToolsByRole", () => {
 
 describe("TestToolsByRoleWithReview", () => {
   test("承認を求めるなら、エージェントに ws_spec、リードに ws_approve が加わる", () => {
-    const member = wsTools(agent.roleAgent, agent.newID(), fakeHandlers().h, true);
+    const member = wsTools("agent", agent.newID(), fakeHandlers().h, true);
     expect(member.map((t) => t.name).sort()).toEqual(["ws_branch", "ws_ls", "ws_msg", "ws_spec"]);
-    const lead = wsTools(agent.roleLead, agent.newID(), fakeHandlers().h, true);
+    const lead = wsTools("lead", agent.newID(), fakeHandlers().h, true);
     expect(lead.map((t) => t.name).sort()).toEqual([
       "ws_add",
       "ws_approve",
@@ -233,8 +233,8 @@ describe("TestToolsByRoleWithReview", () => {
 
   test("ws_spec と ws_approve の説明と入力の説明は決めた文のまま", () => {
     const all = [
-      ...wsTools(agent.roleAgent, agent.newID(), fakeHandlers().h, true),
-      ...wsTools(agent.roleLead, agent.newID(), fakeHandlers().h, true),
+      ...wsTools("agent", agent.newID(), fakeHandlers().h, true),
+      ...wsTools("lead", agent.newID(), fakeHandlers().h, true),
     ];
     expect(find(all, "ws_spec").description).toBe(
       "実装に入る前に spec をリードに送り、承認を求める。承認されるまで編集とコミットはできない。範囲が広がったら送り直す",
@@ -258,7 +258,7 @@ describe("TestSpecTool", () => {
   test("本文を submitSpec に渡し、送ったと返す", async () => {
     const caller = agent.newID();
     const { h, calls } = fakeHandlers();
-    const res = await callTool(wsTools(agent.roleAgent, caller, h, true), "ws_spec", { text: "ログインを直す" });
+    const res = await callTool(wsTools("agent", caller, h, true), "ws_spec", { text: "ログインを直す" });
     expect(res).toEqual({ text: "spec をリードに送りました。承認を待ってください", isError: false });
     expect(calls).toEqual([{ op: "submitSpec", caller, text: "ログインを直す" }]);
   });
@@ -267,7 +267,7 @@ describe("TestSpecTool", () => {
     const { h } = fakeHandlers({ specError: new QueuedError({ cause: new Error("起動できません") }) });
     const warn = spyOn(console, "warn").mockImplementation(() => {});
     try {
-      const res = await callTool(wsTools(agent.roleAgent, agent.newID(), h, true), "ws_spec", { text: "x" });
+      const res = await callTool(wsTools("agent", agent.newID(), h, true), "ws_spec", { text: "x" });
       expect(res).toEqual({
         text: "受け付けました。相手を起動できなかったので溜めてあり、次に起動したときに届きます。送り直さないでください。",
         isError: false,
@@ -279,7 +279,7 @@ describe("TestSpecTool", () => {
 
   test("ほかの失敗は道具のエラー", async () => {
     const { h } = fakeHandlers({ specError: new Error("だめ") });
-    const res = await callTool(wsTools(agent.roleAgent, agent.newID(), h, true), "ws_spec", { text: "x" });
+    const res = await callTool(wsTools("agent", agent.newID(), h, true), "ws_spec", { text: "x" });
     expect(res).toEqual({ text: "だめ", isError: true });
   });
 });
@@ -288,14 +288,14 @@ describe("TestApproveToolText", () => {
   test("通したら承認したと返す", async () => {
     const caller = agent.newID();
     const { h, calls } = fakeHandlers({ approved: { approved: true, notified: true } });
-    const res = await callTool(wsTools(agent.roleLead, caller, h, true), "ws_approve", { name: "aurora" });
+    const res = await callTool(wsTools("lead", caller, h, true), "ws_approve", { name: "aurora" });
     expect(res).toEqual({ text: "aurora の spec を承認しました", isError: false });
     expect(calls).toEqual([{ op: "approve", caller, name: agent.newName("aurora") }]);
   });
 
   test("もう承認済みならそう返す", async () => {
     const { h } = fakeHandlers({ approved: { approved: false, notified: false } });
-    const res = await callTool(wsTools(agent.roleLead, agent.newID(), h, true), "ws_approve", {
+    const res = await callTool(wsTools("lead", agent.newID(), h, true), "ws_approve", {
       name: "aurora",
     });
     expect(res).toEqual({ text: "aurora の spec はもう承認済みです", isError: false });
@@ -303,7 +303,7 @@ describe("TestApproveToolText", () => {
 
   test("承認したが知らせを届けられなければ、ws_msg で伝えるよう返す", async () => {
     const { h } = fakeHandlers({ approved: { approved: true, notified: false } });
-    const res = await callTool(wsTools(agent.roleLead, agent.newID(), h, true), "ws_approve", {
+    const res = await callTool(wsTools("lead", agent.newID(), h, true), "ws_approve", {
       name: "aurora",
     });
     expect(res).toEqual({
@@ -317,7 +317,7 @@ describe("TestMsgForwardsToSocket", () => {
   test("MsgForwardsToSocket", async () => {
     const caller = agent.newID();
     const { h, calls } = fakeHandlers();
-    const res = await callTool(wsTools(agent.roleAgent, caller, h, false), "ws_msg", {
+    const res = await callTool(wsTools("agent", caller, h, false), "ws_msg", {
       to: "orchestrator",
       text: "終わりました",
     });
@@ -337,7 +337,7 @@ describe("TestMsgQueuedReturnsNote", () => {
     const { h } = fakeHandlers({ messageError: new QueuedError({ cause: new Error("起動できません") }) });
     const warn = spyOn(console, "warn").mockImplementation(() => {});
     try {
-      const res = await callTool(wsTools(agent.roleLead, agent.newID(), h, false), "ws_msg", {
+      const res = await callTool(wsTools("lead", agent.newID(), h, false), "ws_msg", {
         to: "aurora",
         text: "進み具合は?",
       });
@@ -354,7 +354,7 @@ describe("TestMsgQueuedReturnsNote", () => {
     const { h } = fakeHandlers({ messageError: wrapped });
     const warn = spyOn(console, "warn").mockImplementation(() => {});
     try {
-      const res = await callTool(wsTools(agent.roleLead, agent.newID(), h, false), "ws_msg", {
+      const res = await callTool(wsTools("lead", agent.newID(), h, false), "ws_msg", {
         to: "aurora",
         text: "進み具合は?",
       });
@@ -369,9 +369,9 @@ describe("TestMsgQueuedReturnsNote", () => {
 describe("TestSpawnForwardsToSocket", () => {
   test("SpawnForwardsToSocket", async () => {
     const caller = agent.newID();
-    const spawned = lsMember("aurora", "acme", agent.statusIdle).agent;
+    const spawned = lsMember("aurora", "acme", "idle").agent;
     const { h, calls } = fakeHandlers({ spawned });
-    const tools = wsTools(agent.roleLead, caller, h, false);
+    const tools = wsTools("lead", caller, h, false);
     const res = await callTool(tools, "ws_spawn", {
       repo: "/src/aurora",
       title: "ログインの修正",
@@ -406,9 +406,9 @@ describe("TestSpawnForwardsToSocket", () => {
 
   test("承認を求めるリードの ws_spawn は、review を真で h.spawn に渡す", async () => {
     const caller = agent.newID();
-    const spawned = lsMember("aurora", "acme", agent.statusIdle).agent;
+    const spawned = lsMember("aurora", "acme", "idle").agent;
     const { h, calls } = fakeHandlers({ spawned });
-    const res = await callTool(wsTools(agent.roleLead, caller, h, true), "ws_spawn", {
+    const res = await callTool(wsTools("lead", caller, h, true), "ws_spawn", {
       repo: "aurora",
       title: "修正",
       instruction: "直して",
@@ -444,7 +444,7 @@ describe("TestAddForwards", () => {
   test("base を省くとゼロ値、渡せばその名前で h.add に渡し、addedText を返す", async () => {
     const caller = agent.newID();
     const { h, calls } = fakeHandlers({ added: nimbusAdded(true) });
-    const tools = wsTools(agent.roleLead, caller, h, false);
+    const tools = wsTools("lead", caller, h, false);
     const res = await callTool(tools, "ws_add", { repo: "nimbus" });
     expect(res).toEqual({ text: addedText(nimbusAdded(true)), isError: false });
     await callTool(tools, "ws_add", { repo: "nimbus", base: "develop" });
@@ -456,7 +456,7 @@ describe("TestAddForwards", () => {
 
   test("アプリが断ったら、その理由を道具のエラーにする", async () => {
     const { h } = fakeHandlers({ fail: new Error("デフォルトブランチが分かりません") });
-    const res = await callTool(wsTools(agent.roleLead, agent.newID(), h, false), "ws_add", { repo: "nimbus" });
+    const res = await callTool(wsTools("lead", agent.newID(), h, false), "ws_add", { repo: "nimbus" });
     expect(res).toEqual({ text: "デフォルトブランチが分かりません", isError: true });
   });
 });
@@ -481,7 +481,7 @@ describe("TestBranchForwardsToSocket", () => {
   test("BranchForwardsToSocket", async () => {
     const caller = agent.newID();
     const { h, calls } = fakeHandlers({ cut: branch.newName("align-url") });
-    const res = await callTool(wsTools(agent.roleAgent, caller, h, false), "ws_branch", { name: "align-url" });
+    const res = await callTool(wsTools("agent", caller, h, false), "ws_branch", { name: "align-url" });
     expect(res).toEqual({ text: "ブランチ align-url を切りました。このブランチで作業してください", isError: false });
     expect(calls).toEqual([{ op: "branch", caller, name: branch.newName("align-url"), worktree: undefined }]);
   });
@@ -489,7 +489,7 @@ describe("TestBranchForwardsToSocket", () => {
   test("リードは worktree を渡す", async () => {
     const caller = agent.newID();
     const { h, calls } = fakeHandlers();
-    const res = await callTool(wsTools(agent.roleLead, caller, h, false), "ws_branch", {
+    const res = await callTool(wsTools("lead", caller, h, false), "ws_branch", {
       name: "align-url",
       worktree: "nimbus",
     });
@@ -509,7 +509,7 @@ describe("TestBranchForwardsToSocket", () => {
 describe("TestBranchErrorFromApp", () => {
   test("BranchErrorFromApp", async () => {
     const { h } = fakeHandlers({ fail: new Error("もうブランチ x にいます") });
-    const res = await callTool(wsTools(agent.roleAgent, agent.newID(), h, false), "ws_branch", { name: "align-url" });
+    const res = await callTool(wsTools("agent", agent.newID(), h, false), "ws_branch", { name: "align-url" });
     expect(res.isError).toBe(true);
     expect(res.text).toContain("もうブランチ x にいます");
   });
@@ -517,11 +517,8 @@ describe("TestBranchErrorFromApp", () => {
 
 // ws_ls は、エージェントからでもリードからでも、一覧の文(membersText)を返す。
 describe("TestLsReturnsAppText", () => {
-  for (const role of [agent.roleAgent, agent.roleLead]) {
-    for (const ms of [
-      [lsMember("aurora", "acme", agent.statusWorking), lsMember("warden-tf", "kukv", agent.statusIdle)],
-      [],
-    ]) {
+  for (const role of ["agent", "lead"] as const) {
+    for (const ms of [[lsMember("aurora", "acme", "working"), lsMember("warden-tf", "kukv", "idle")], []]) {
       test(`${role} ${ms.length} 体`, async () => {
         const caller = agent.newID();
         const { h, calls } = fakeHandlers({ members: ms });
@@ -536,7 +533,7 @@ describe("TestLsReturnsAppText", () => {
 describe("TestToolErrorFromApp", () => {
   test("ToolErrorFromApp", async () => {
     const { h } = fakeHandlers({ fail: new Error("エージェントは 5 体までです") });
-    const tools = wsTools(agent.roleLead, agent.newID(), h, false);
+    const tools = wsTools("lead", agent.newID(), h, false);
     for (const [name, args] of [
       ["ws_msg", { to: "aurora", text: "やって" }],
       ["ws_spawn", { repo: "aurora", title: "修正", instruction: "やって" }],
@@ -553,7 +550,7 @@ describe("TestToolErrorFromApp", () => {
 describe("handle の検証", () => {
   test("ws_msg の宛先が名前として正しくなければ、ハンドラーを呼ばずにエラー", async () => {
     const { h, calls } = fakeHandlers();
-    const res = await callTool(wsTools(agent.roleAgent, agent.newID(), h, false), "ws_msg", { to: "", text: "x" });
+    const res = await callTool(wsTools("agent", agent.newID(), h, false), "ws_msg", { to: "", text: "x" });
     expect(res.isError).toBe(true);
     expect(res.text).toStartWith("入力が正しくありません: ");
     expect(calls).toEqual([]);
@@ -561,7 +558,7 @@ describe("handle の検証", () => {
 
   test("ws_branch の名前が正しくなければ、ハンドラーを呼ばずにエラー", async () => {
     const { h, calls } = fakeHandlers();
-    const res = await callTool(wsTools(agent.roleAgent, agent.newID(), h, false), "ws_branch", { name: "a b" });
+    const res = await callTool(wsTools("agent", agent.newID(), h, false), "ws_branch", { name: "a b" });
     expect(res.isError).toBe(true);
     expect(res.text).toStartWith("入力が正しくありません: ");
     expect(calls).toEqual([]);
@@ -569,7 +566,7 @@ describe("handle の検証", () => {
 
   test("リードの ws_branch に worktree が無ければ、ハンドラーを呼ばずにエラー", async () => {
     const { h, calls } = fakeHandlers();
-    const res = await callTool(wsTools(agent.roleLead, agent.newID(), h, false), "ws_branch", { name: "x" });
+    const res = await callTool(wsTools("lead", agent.newID(), h, false), "ws_branch", { name: "x" });
     expect(res.isError).toBe(true);
     expect(res.text).toStartWith("入力が正しくありません: ");
     expect(calls).toEqual([]);
@@ -577,7 +574,7 @@ describe("handle の検証", () => {
 
   test("ws_spawn のブランチ名が正しくなければ、ハンドラーを呼ばずにエラー", async () => {
     const { h, calls } = fakeHandlers();
-    const res = await callTool(wsTools(agent.roleLead, agent.newID(), h, false), "ws_spawn", {
+    const res = await callTool(wsTools("lead", agent.newID(), h, false), "ws_spawn", {
       repo: "r",
       title: "修正",
       branch: "a b",
@@ -590,7 +587,7 @@ describe("handle の検証", () => {
 
 test("ws_spawn の表示名が空なら、ハンドラーを呼ばずにエラー", async () => {
   const { h, calls } = fakeHandlers();
-  const res = await callTool(wsTools(agent.roleLead, agent.newID(), h, false), "ws_spawn", {
+  const res = await callTool(wsTools("lead", agent.newID(), h, false), "ws_spawn", {
     repo: "r",
     title: " ",
     instruction: "x",
@@ -600,7 +597,7 @@ test("ws_spawn の表示名が空なら、ハンドラーを呼ばずにエラ�
 });
 
 test("ws_ls は、表示名があれば載せる", () => {
-  const m = lsMember("aurora", "acme", agent.statusIdle);
+  const m = lsMember("aurora", "acme", "idle");
   const titled = { ...m, agent: m.agent.with({ title: agent.newTitle("ログインの修正") }) };
   expect(membersText([titled])).toStartWith("aurora: 表示名「ログインの修正」、リポ ");
   expect(membersText([m])).toStartWith("aurora: リポ ");
@@ -612,8 +609,8 @@ describe("Review Focus", () => {
     const c1 = agent.newID();
     const c2 = agent.newID();
     const { h, calls } = fakeHandlers({ cut: branch.newName("x") });
-    const t1 = wsTools(agent.roleAgent, c1, h, false);
-    const t2 = wsTools(agent.roleAgent, c2, h, false);
+    const t1 = wsTools("agent", c1, h, false);
+    const t2 = wsTools("agent", c2, h, false);
     await Promise.all([
       callTool(t1, "ws_msg", { to: "orchestrator", text: "1 から" }),
       callTool(t2, "ws_msg", { to: "orchestrator", text: "2 から" }),

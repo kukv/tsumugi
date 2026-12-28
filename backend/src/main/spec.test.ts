@@ -5,7 +5,7 @@ import * as agent from "../domain/agent/agent";
 import * as branch from "../domain/branch/branch";
 import { NotFoundError } from "../domain/errors";
 import type * as fspath from "../domain/fspath/fspath";
-import { type AgentGuard, isLeadGuard, type LeadGuard } from "../domain/guard/guard";
+import type { AgentGuard, LeadGuard } from "../domain/guard/guard";
 import * as repo from "../domain/repo/repo";
 import * as sandbox from "../domain/sandbox/sandbox";
 import * as task from "../domain/task/task";
@@ -95,13 +95,13 @@ function build(tk: task.Task, a: agent.Agent, o: Opts = {}): Promise<StartOption
 
 // エージェントのガードの範囲を返す。無いかリードのものなら投げる。
 function agentGuard(o: StartOptions): AgentGuard {
-  if (o.guard === undefined || isLeadGuard(o.guard)) throw new Error("エージェントのガードがありません");
+  if (o.guard === undefined || o.guard.kind !== "agent") throw new Error("エージェントのガードがありません");
   return o.guard;
 }
 
 // リードのガードの範囲を返す。無いかエージェントのものなら投げる。
 function leadGuard(o: StartOptions): LeadGuard {
-  if (o.guard === undefined || !isLeadGuard(o.guard)) throw new Error("リードのガードがありません");
+  if (o.guard === undefined || o.guard.kind !== "lead") throw new Error("リードのガードがありません");
   return o.guard;
 }
 
@@ -417,7 +417,7 @@ describe("TestSpecWorkspaceNotFound", () => {
 describe("TestSpecReviewOff", () => {
   test("SpecReviewOff", async () => {
     const { tk, a } = leadTask();
-    const pending = a.with({ approval: agent.approvalPending });
+    const pending = a.with({ approval: "pending" });
     const got = await build(tk.with({ agents: [pending] }), pending, { review: false });
 
     expect(toolNames(got)).not.toContain("ws_spec");
@@ -430,7 +430,7 @@ describe("TestSpecReviewOff", () => {
 describe("TestSpecReviewLive", () => {
   test("SpecReviewLive", async () => {
     const { tk, a } = leadTask();
-    const pending = a.with({ approval: agent.approvalPending });
+    const pending = a.with({ approval: "pending" });
     let now = tk.with({ agents: [pending] });
     const got = await build(now, pending, { review: true, find: async () => now });
 
@@ -439,7 +439,7 @@ describe("TestSpecReviewLive", () => {
     const g = agentGuard(got);
     expect(await g.approved()).toBe(false);
 
-    now = now.with({ agents: [pending.with({ approval: agent.approvalApproved })] });
+    now = now.with({ agents: [pending.with({ approval: "approved" })] });
     expect(await g.approved()).toBe(true);
   });
 

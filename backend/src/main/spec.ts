@@ -47,7 +47,7 @@ export async function spec(t: task.Task, a: agent.Agent, d: SpecDeps, signal?: A
   const w = await d.workspaces.find(t.workspace, signal);
   const tail = withPolicy(await readPolicy(w.dir, a.role, d, signal));
   const tools = wsTools(a.role, a.id, d.handlers(), w.specReview);
-  if (agent.isLead(a.role)) {
+  if (a.role === "lead") {
     return {
       cwd: t.dir,
       systemPrompt: leadPrompt(t) + tail,
@@ -105,7 +105,7 @@ function withPolicy(body: string): string {
 // 自分の承認の状態を見る(ガードは道具のたびに引くので、fs や git には触れない)。タスクから消えていれば NotFoundError を投げ、ガードが拒否する。
 function agentGuard(t: task.Task, a: agent.Agent, d: SpecDeps, review: boolean): AgentGuard {
   const approved = review
-    ? async (signal?: AbortSignal) => agent.isApproved((await d.tasks.find(t.id, signal)).agent(a.id).approval)
+    ? async (signal?: AbortSignal) => (await d.tasks.find(t.id, signal)).agent(a.id).approval === "approved"
     : async () => true;
   return { kind: "agent", worktree: a.worktree, taskDir: t.dir, approved };
 }
@@ -140,7 +140,7 @@ function rolePrompt(t: task.Task, a: agent.Agent, review: boolean): string {
   }
   p += "作業を始める前に `tsumugi:agent-rules` スキルを使ってください。";
   p += "指示はリードから届きます。報告と質問は `ws_msg`（宛先 `lead`）で送ってください。";
-  if (review && !agent.isApproved(a.approval)) {
+  if (review && a.approval !== "approved") {
     p += "実装に入る前に spec を `ws_spec` でリードに送り、承認を待ってください。";
   }
   return p;

@@ -155,7 +155,7 @@ export function wsTools(role: agent.Role, caller: agent.ID, h: WsHandlers, revie
       handle: guarded(async (_args, signal) => ok(membersText(await h.list(caller, signal)))),
     },
   ];
-  if (agent.isLead(role)) {
+  if (role === "lead") {
     tools.push({
       name: "ws_spawn",
       description:
@@ -229,7 +229,7 @@ export function wsTools(role: agent.Role, caller: agent.ID, h: WsHandlers, revie
       }),
     });
   }
-  if (review && agent.isLead(role)) {
+  if (review && role === "lead") {
     tools.push({
       name: "ws_approve",
       description: "エージェントの spec を承認し、実装に入らせる。要件に関わる点があれば、通す前に利用者に確かめる",
@@ -249,7 +249,7 @@ export function wsTools(role: agent.Role, caller: agent.ID, h: WsHandlers, revie
       }),
     });
   }
-  if (agent.isAgent(role)) {
+  if (role === "agent") {
     tools.push({
       name: "ws_branch",
       description:
@@ -267,7 +267,7 @@ export function wsTools(role: agent.Role, caller: agent.ID, h: WsHandlers, revie
       }),
     });
   }
-  if (review && agent.isAgent(role)) {
+  if (review && role === "agent") {
     tools.push({
       name: "ws_spec",
       description:

@@ -58,13 +58,13 @@ describe("TestRemote", () => {
 
 describe("TestPresence", () => {
   const tests: [outcome.Presence, boolean, boolean, boolean][] = [
-    [outcome.presenceAbsent, true, false, false],
-    [outcome.presencePresent, false, true, false],
-    [outcome.presenceNotHosted, false, false, true],
+    ["absent", true, false, false],
+    ["present", false, true, false],
+    ["not_hosted", false, false, true],
   ];
   for (const [p, absent, present, notHosted] of tests) {
     test(quote(p), () => {
-      expect([outcome.isAbsent(p), outcome.isPresent(p), outcome.isNotHosted(p)]).toEqual([absent, present, notHosted]);
+      expect([p === "absent", p === "present", p === "not_hosted"]).toEqual([absent, present, notHosted]);
     });
   }
 });

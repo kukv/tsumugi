@@ -6,17 +6,7 @@ import { dirLabel } from "./candidate";
 
 // candidate.ts の関数も repo.judge のように呼べるようにする。
 // dirLabel は repo の中だけで使うので、窓口から出さない
-export {
-  Candidate,
-  judge,
-  message,
-  type Problem,
-  problemBadName,
-  problemNoOrigin,
-  problemNone,
-  resolve,
-  selectable,
-} from "./candidate";
+export { Candidate, judge, message, type Problem, resolve, selectable } from "./candidate";
 
 // Path のコンストラクタはクラスの外から呼べないので、モジュールの中の生成だけをここで受け取る
 let create: (value: fspath.Abs) => Path;

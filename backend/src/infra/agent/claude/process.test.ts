@@ -68,23 +68,23 @@ async function started(f: ReturnType<typeof fakeSpawner>): Promise<FakeProcess> 
   return fp;
 }
 
-const isTurnEnd = (ev: timeline.Event) => timeline.isTurnEnd(ev.kind);
+const isTurnEnd = (ev: timeline.Event) => ev.kind === "turn_end";
 
 // --- 録画 ---
 
 function checkChat(evs: timeline.Event[]): void {
-  expect(count(evs, (ev) => timeline.isSession(ev.kind))).toBeGreaterThanOrEqual(1);
+  expect(count(evs, (ev) => ev.kind === "session")).toBeGreaterThanOrEqual(1);
   expect(count(evs, isTurnEnd)).toBe(2);
-  expect(count(evs, (ev) => timeline.isToolUse(ev.kind) && ev.toolName === "Bash")).toBeGreaterThanOrEqual(1);
+  expect(count(evs, (ev) => ev.kind === "tool_use" && ev.toolName === "Bash")).toBeGreaterThanOrEqual(1);
 }
 
 function checkPermission(evs: timeline.Event[]): void {
-  const perms = evs.flatMap((ev, i) => (timeline.isPermission(ev.kind) ? [i] : []));
+  const perms = evs.flatMap((ev, i) => (ev.kind === "permission_request" ? [i] : []));
   expect(perms.length).toBe(2);
   const [a = 0, b = 0] = perms;
   // 1 回目(許可)と 2 回目(拒否)のあいだに成功した結果、2 回目のあとに失敗した結果がある
-  expect(count(evs.slice(a, b), (ev) => timeline.isToolResult(ev.kind) && !ev.isError)).toBeGreaterThanOrEqual(1);
-  expect(count(evs.slice(b), (ev) => timeline.isToolResult(ev.kind) && ev.isError)).toBeGreaterThanOrEqual(1);
+  expect(count(evs.slice(a, b), (ev) => ev.kind === "tool_result" && !ev.isError)).toBeGreaterThanOrEqual(1);
+  expect(count(evs.slice(b), (ev) => ev.kind === "tool_result" && ev.isError)).toBeGreaterThanOrEqual(1);
 }
 
 function checkInterrupt(evs: timeline.Event[]): void {
@@ -96,7 +96,7 @@ function checkInterrupt(evs: timeline.Event[]): void {
 
 function checkHookDeny(evs: timeline.Event[]): void {
   // "Launching skill: tsumugi:agent-rules" のような成功した結果は数えない
-  expect(count(evs, (ev) => timeline.isToolResult(ev.kind) && ev.isError && ev.output.includes("tsumugi:"))).toBe(2);
+  expect(count(evs, (ev) => ev.kind === "tool_result" && ev.isError && ev.output.includes("tsumugi:"))).toBe(2);
 }
 
 // 2 ターンを流し、全部の記録を返す。onEvent は記録が届くたびに呼ぶ。
@@ -128,7 +128,7 @@ describe("TestFixturePermission", () => {
     const { p, f } = await startFake({ fixture: "permission" });
     const asked: timeline.Event[] = [];
     const evs = await twoTurns(p, async (ev) => {
-      if (!timeline.isPermission(ev.kind)) return;
+      if (ev.kind !== "permission_request") return;
       asked.push(ev);
       if (asked.length === 1) await p.respondPermission(ev.requestID, true, ev.input, "");
       else await p.respondPermission(ev.requestID, false, null, "だめです");
@@ -220,7 +220,7 @@ describe("TestReplyToRecordID", () => {
     // ターンを終わらせないと、stop が上限まで待つ
     f.last().write({ type: "result", subtype: "success", result: "", session_id: "s1" });
     const evs = await until(p.events()[Symbol.asyncIterator](), isTurnEnd);
-    expect(evs.find((ev) => timeline.isMessage(ev.kind))?.replyTo).toEqual(["U1"]);
+    expect(evs.find((ev) => ev.kind === "message")?.replyTo).toEqual(["U1"]);
     await p.stop(5000);
   });
 });
@@ -236,7 +236,7 @@ describe("TestProcessWithFakeCLI", () => {
     await p.sendUser("こんにちは", [], "");
     const it = p.events()[Symbol.asyncIterator]();
     const got = await until(it, isTurnEnd);
-    expect(got.map((ev) => ev.kind)).toEqual([timeline.kindSession, timeline.kindMessage, timeline.kindTurnEnd]);
+    expect(got.map((ev) => ev.kind)).toEqual(["session", "message", "turn_end"]);
     expect(got[0]?.sessionID).toBe("s1");
     expect(got[1]?.text).toBe("やあ");
     // 作業場所と環境変数が渡っている
@@ -279,10 +279,10 @@ describe("TestProcessExitCodeBecomesError", () => {
     const evs = await drain(p);
     expect(evs.length).toBeGreaterThan(0);
     const last = evs.at(-1) as timeline.Event;
-    expect(timeline.isError(last.kind)).toBe(true);
+    expect(last.kind === "error").toBe(true);
     expect(last.text).toBe("claude が終了しました（コード 3）: boom");
     // error は 1 回だけ
-    expect(count(evs, (ev) => timeline.isError(ev.kind))).toBe(1);
+    expect(count(evs, (ev) => ev.kind === "error")).toBe(1);
   });
 
   test("外からシグナルで止められたら、コード -1 と stderr の末尾を出す", async () => {
@@ -290,7 +290,7 @@ describe("TestProcessExitCodeBecomesError", () => {
     const fp = await started(f);
     fp.killedOutside("SIGKILL", "out of memory\n");
     const evs = await drain(p);
-    const errs = evs.filter((ev) => timeline.isError(ev.kind));
+    const errs = evs.filter((ev) => ev.kind === "error");
     expect(errs.map((ev) => ev.text)).toEqual(["claude が終了しました（コード -1）: out of memory"]);
   });
 
@@ -318,9 +318,9 @@ describe("TestProcessExitCodeBecomesError", () => {
     await sleep(100);
     fp.exit(1);
     const evs = await drain(p);
-    expect(count(evs, (ev) => timeline.isSessionLost(ev.kind))).toBe(1);
+    expect(count(evs, (ev) => ev.kind === "session_lost")).toBe(1);
     // 続く「終了しました」の error も 1 回だけ出す(session.Manager が session_lost のあとの error を捨てる)
-    expect(count(evs, (ev) => timeline.isError(ev.kind))).toBe(1);
+    expect(count(evs, (ev) => ev.kind === "error")).toBe(1);
   });
 });
 
@@ -368,12 +368,12 @@ describe("許可確認の取り下げ", () => {
       "req-1",
     );
     const it = p.events()[Symbol.asyncIterator]();
-    const asked = await until(it, (ev) => timeline.isPermission(ev.kind));
+    const asked = await until(it, (ev) => ev.kind === "permission_request");
     expect(asked.at(-1)?.requestID).toBe("req-1");
     fp.cancel("req-1");
-    const resolved = (await until(it, (ev) => timeline.isPermissionResolved(ev.kind))).at(-1) as timeline.Event;
+    const resolved = (await until(it, (ev) => ev.kind === "permission_resolved")).at(-1) as timeline.Event;
     expect(resolved.requestID).toBe("req-1");
-    expect(resolved.outcome).toBe(timeline.outcomeExpired);
+    expect(resolved.outcome).toBe("expired");
     // 取り下げたあとの返事はエラーにせず、CLI にも送らない
     await p.respondPermission("req-1", true, { command: "ls" }, "");
     await sleep(200);
@@ -569,7 +569,7 @@ describe("TestProcessStopKillsChildren", () => {
       // stdout を受け継いだ子を残したまま、stdin の EOF で自分だけ終わる
       const { p, dir } = await startReal("eofchild");
       const child = await waitPid(path.join(dir, "child.pid"));
-      await until(p.events()[Symbol.asyncIterator](), (ev) => timeline.isSession(ev.kind));
+      await until(p.events()[Symbol.asyncIterator](), (ev) => ev.kind === "session");
       const start = Date.now();
       await p.stop(5000);
       // stdin を閉じてから claude が自分で終わり、残った子をグループごと止める(6 秒より前に終わる)

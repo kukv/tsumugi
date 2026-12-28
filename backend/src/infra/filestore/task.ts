@@ -96,9 +96,9 @@ function newAgentRow(a: agent.Agent): AgentRow {
     branch: "",
     base: "",
     sessionId: "",
-    specPending: !agent.isApproved(a.approval),
+    specPending: a.approval !== "approved",
   };
-  if (!agent.isLead(a.role)) {
+  if (a.role !== "lead") {
     row.repo = a.repo.toString();
     row.repoDir = a.repoDir.toString();
     row.branch = a.branch.toString();
@@ -253,7 +253,7 @@ function agentToDomain(r: AgentRow): agent.Agent {
   const role = agent.parseRole(r.role);
   const worktree = fspath.newAbs(r.worktree);
   let a: agent.Agent;
-  if (agent.isLead(role)) {
+  if (role === "lead") {
     a = agent.newLead(id, worktree);
   } else {
     const name = agent.newName(r.name);
@@ -262,7 +262,7 @@ function agentToDomain(r: AgentRow): agent.Agent {
     // 空は「まだブランチが無い」
     const br = r.branch === "" ? branch.zeroName : branch.newName(r.branch);
     const base = branch.newName(r.base);
-    const approval = r.specPending ? agent.approvalPending : agent.approvalApproved;
+    const approval = r.specPending ? "pending" : "approved";
     const title = r.title === "" ? agent.zeroTitle : agent.newTitle(r.title);
     a = agent.newAgent(id, name, rp, repoDir, worktree, br, base, approval).with({ title });
   }

@@ -145,7 +145,7 @@ describe("TestScanFindsReposWithOrigin", () => {
       const got = await scan(fspath.zeroAbs, root);
 
       expect(dirs(got)).toEqual([path.join(root, "a"), path.join(root, "b"), path.join(root, "my app")]);
-      expect(got.map((c) => c.problem)).toEqual([repo.problemNone, repo.problemNoOrigin, repo.problemBadName]);
+      expect(got.map((c) => c.problem)).toEqual(["", "no_origin", "bad_name"]);
     },
     timeout,
   );
@@ -365,7 +365,7 @@ describe("TestScanDoesNotReadOuterRepoOrigin", () => {
       const got = await scan(fspath.zeroAbs, root);
 
       expect(dirs(got)).toEqual([path.join(root, "empty")]);
-      expect(got[0]?.problem).toBe(repo.problemNoOrigin);
+      expect(got[0]?.problem).toBe("no_origin");
     },
     timeout,
   );

@@ -12,16 +12,16 @@ describe("TestOutboxSurvivesReopen", () => {
     const at = Date.UTC(2026, 11, 21, 1, 2, 3);
     const want = [
       new timeline.Event({
-        kind: timeline.kindMessage,
+        kind: "message",
         at: new Date(at),
-        role: timeline.roleUser,
+        role: "user",
         text: "一つ目",
         from: timeline.fromLead,
       }),
       new timeline.Event({
-        kind: timeline.kindMessage,
+        kind: "message",
         at: new Date(at + 1000),
-        role: timeline.roleUser,
+        role: "user",
         text: "二つ目",
         to: "aurora",
       }),
@@ -44,7 +44,7 @@ describe("TestOutboxEmptyAndDelete", () => {
     const id = agent.newID();
     const other = agent.newID();
     expect(await s.outbox().list(id)).toEqual([]);
-    const ev = new timeline.Event({ kind: timeline.kindMessage, at: new Date(), role: timeline.roleUser, text: "x" });
+    const ev = new timeline.Event({ kind: "message", at: new Date(), role: "user", text: "x" });
     for (const a of [id, id, other]) {
       await s.outbox().push(a, ev);
     }
@@ -65,9 +65,9 @@ describe("TestOutboxKeepsAppSender", () => {
     const id = agent.newID();
     const want = [
       new timeline.Event({
-        kind: timeline.kindMessage,
+        kind: "message",
         at: new Date(Date.UTC(2026, 11, 21, 1, 2, 3)),
-        role: timeline.roleUser,
+        role: "user",
         from: timeline.fromApp,
         text: "知らせ",
       }),
@@ -83,9 +83,9 @@ describe("TestOutboxPrepend", () => {
     const id = agent.newID();
     const ev = (text: string) =>
       new timeline.Event({
-        kind: timeline.kindMessage,
+        kind: "message",
         at: new Date(Date.UTC(2026, 11, 21, 1, 2, 3)),
-        role: timeline.roleUser,
+        role: "user",
         text,
       });
     const s = open(dir);

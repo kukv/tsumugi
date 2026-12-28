@@ -146,17 +146,3 @@ function parseURL(raw: string): Location | undefined {
 
 // エージェントのブランチの PR の有無。GitHub のリポジトリでなければ not_hosted。
 export type Presence = "absent" | "present" | "not_hosted";
-
-export const presenceAbsent: Presence = "absent";
-export const presencePresent: Presence = "present";
-export const presenceNotHosted: Presence = "not_hosted";
-
-export function isAbsent(p: Presence): boolean {
-  return p === presenceAbsent;
-}
-export function isPresent(p: Presence): boolean {
-  return p === presencePresent;
-}
-export function isNotHosted(p: Presence): boolean {
-  return p === presenceNotHosted;
-}

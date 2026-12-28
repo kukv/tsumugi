@@ -1,8 +1,6 @@
 import { describe, expect, spyOn, test } from "bun:test";
-import * as agent from "../../domain/agent/agent";
 import * as attachment from "../../domain/attachment/attachment";
 import * as model from "../../domain/model/model";
-import * as timeline from "../../domain/timeline/timeline";
 import * as fspathtest from "../../fspathtest/fspathtest";
 import { type Env, events, newEnv, send, turnEnd, waitFor, waitStatus } from "./helpers.test";
 
@@ -19,7 +17,7 @@ async function idleEnv(c: model.Choice = model.defaultChoice): Promise<Env> {
   await choose(e, c);
   await send(e, "1 通目");
   e.cli.last().emit(turnEnd());
-  await waitStatus(e, agent.statusIdle);
+  await waitStatus(e, "idle");
   return e;
 }
 
@@ -48,7 +46,7 @@ describe("モデルとエフォートの切り替え", () => {
     await send(e, "作業中の文");
     expect(e.cli.last().choices()).toEqual([]);
     e.cli.last().emit(turnEnd());
-    await waitStatus(e, agent.statusIdle);
+    await waitStatus(e, "idle");
     await send(e, "3 通目");
     expect(e.cli.last().choices()).toEqual([choice("opus", "")]);
   });
@@ -73,7 +71,7 @@ describe("モデルとエフォートの切り替え", () => {
     await choose(e, choice("old", ""));
     await expect(send(e, "2 通目")).rejects.toBe(boom);
     expect(e.cli.last().sent()).toEqual(["1 通目"]);
-    expect((await events(e)).filter((ev) => timeline.isMessage(ev.kind)).length).toBe(1);
+    expect((await events(e)).filter((ev) => ev.kind === "message").length).toBe(1);
     await choose(e, model.defaultChoice);
     await send(e, "2 通目");
     expect(e.cli.last().sent()).toEqual(["1 通目", "2 通目"]);
@@ -140,7 +138,7 @@ test("添付は記録に残し、そのまま渡せる画像だけを文と一�
     });
   const [small, big] = [file("small.png", true), file("big.png", false)];
   await e.m.send(e.id, "", [small, big]);
-  const ev = (await events(e)).find((x) => timeline.isMessage(x.kind));
+  const ev = (await events(e)).find((x) => x.kind === "message");
   expect(ev?.attachments).toEqual([small, big]);
   expect(e.cli.last().sent()).toEqual([ev?.prompt() ?? ""]);
   expect(e.cli.last().sentImages()).toEqual([[small]]);

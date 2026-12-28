@@ -24,11 +24,11 @@ import {
   waitStatus,
 } from "./helpers.test";
 
-const session = (id: string) => new timeline.Event({ kind: timeline.kindSession, at: now, sessionID: id });
+const session = (id: string) => new timeline.Event({ kind: "session", at: now, sessionID: id });
 const answer = (id: string) =>
-  new timeline.Event({ kind: timeline.kindMessage, at: now, role: timeline.roleAssistant, text: id, messageID: id });
+  new timeline.Event({ kind: "message", at: now, role: "assistant", text: id, messageID: id });
 const use = (id: string, toolName = "Bash") =>
-  new timeline.Event({ kind: timeline.kindToolUse, at: now, toolUseID: id, toolName, messageID: id });
+  new timeline.Event({ kind: "tool_use", at: now, toolUseID: id, toolName, messageID: id });
 
 // emit は最後のプロセスから記録を流し、全部が保存されるまで待つ。
 async function emit(e: Env, ...evs: timeline.Event[]): Promise<void> {
@@ -57,7 +57,7 @@ function leadEnv(): Env {
 }
 
 function leadOf(tk: task.Task): agent.Agent {
-  const lead = tk.members().find((a) => agent.isLead(a.role));
+  const lead = tk.members().find((a) => a.role === "lead");
   if (lead === undefined) throw new Error("リードがいません");
   return lead;
 }
@@ -123,9 +123,9 @@ describe("TestRewrite", () => {
     await turn(e, "一", "A1");
     await send(e, "二");
     await emit(e, permissionEvent("r1"));
-    await waitStatus(e, agent.statusWaiting);
+    await waitStatus(e, "waiting");
     await rewrite(e, "m2", "二の直し");
-    expect(e.m.status(e.id)).toBe(agent.statusWorking);
+    expect(e.m.status(e.id)).toBe("working");
     await expect(e.m.respondPermission(e.id, "r1", true)).rejects.toThrow("r1");
     expect(await texts(e)).toEqual(["一", "A1", "二の直し"]);
   });
@@ -141,7 +141,7 @@ describe("TestRewrite", () => {
     await expect(rewrite(e, "m2", "直し", true)).rejects.toBe(boom);
     expect(await events(e)).toEqual(before);
     expect((await queued(e)).map((ev) => ev.text)).toEqual(["未達"]);
-    expect(agent.isApproved((await saved(e)).approval)).toBe(true);
+    expect((await saved(e)).approval === "approved").toBe(true);
     e.cli.failStart(undefined);
     expect(await rewrite(e, "m2", "直し", true)).toEqual({ withdrawn: true, attachments: [] });
   });
@@ -157,8 +157,8 @@ describe("TestRewrite", () => {
     e.tl.failAppend(undefined);
     expect(await events(e)).toEqual(before);
     expect(e.cli.last().sent()).toEqual([]);
-    expect(e.m.status(e.id)).toBe(agent.statusStopped);
-    expect(agent.isApproved((await saved(e)).approval)).toBe(true);
+    expect(e.m.status(e.id)).toBe("stopped");
+    expect((await saved(e)).approval === "approved").toBe(true);
     await send(e, "三");
     expect(e.cli.starts().at(-1)?.resumeAt).toBe("");
   });
@@ -178,7 +178,7 @@ describe("TestRewrite", () => {
     await turn(e, "二", "A2");
     expect((await e.m.timeline(e.id)).map((it) => it.rewritable)).toEqual([true, false, true, false]);
     await send(e, "三");
-    await emit(e, session("s1"), use("T1"), new timeline.Event({ kind: timeline.kindCompacted, at: now }));
+    await emit(e, session("s1"), use("T1"), new timeline.Event({ kind: "compacted", at: now }));
     const before = await events(e);
     const want = new ConflictError("会話が圧縮されたので、この発言は編集できません").message;
     for (const id of ["m1", "m2", "m3"]) await expect(rewrite(e, id, "直し")).rejects.toThrow(want);
@@ -330,7 +330,7 @@ describe("TestRewriteResends", () => {
       "三の直し",
       "メッセージを送信できませんでした。次に送信したときに届けます。",
     ]);
-    expect(e.m.status(e.id)).toBe(agent.statusStopped);
+    expect(e.m.status(e.id)).toBe("stopped");
     await send(e, "四");
     expect(e.cli.starts().at(-1)?.resumeAt).toBe("A1");
     expect(e.cli.last().sent()).toEqual(["二", "三の直し", "四"]);
@@ -361,9 +361,9 @@ describe("TestReceivedMessageID", () => {
   test("ほかの相手から届いた文と写しに ID を付けて記録し、アプリからの文には付けない", async () => {
     const e = newEnv("");
     const copy = new timeline.Event({
-      kind: timeline.kindMessage,
+      kind: "message",
       at: now,
-      role: timeline.roleUser,
+      role: "user",
       to: "web",
       text: "写し",
     });
@@ -496,10 +496,7 @@ describe("TestRewriteNotice", () => {
     await turn(e, "一", "A1");
     await send(e, "二");
     await deliver(e, fromEvent("web", "終わりました"));
-    await deliver(
-      e,
-      new timeline.Event({ kind: timeline.kindMessage, at: now, role: timeline.roleUser, to: "web", text: "急いで" }),
-    );
+    await deliver(e, new timeline.Event({ kind: "message", at: now, role: "user", to: "web", text: "急いで" }));
     await e.m.enqueue(e.id, fromEvent("web", "まだ読んでいない報告"));
     await rewrite(e, "m2", "二の直し");
     const sent = e.cli.last().sent();
@@ -523,7 +520,7 @@ describe("TestRewriteApproval", () => {
     await turn(e, "一", "A1");
     await turn(e, "二", "A2", use("T1", timeline.toolWsSpec));
     expect(await rewrite(e, "m2", "直し", true)).toEqual({ withdrawn: true, attachments: [] });
-    expect(agent.isApproved((await saved(e)).approval)).toBe(false);
+    expect((await saved(e)).approval === "approved").toBe(false);
     expect(e.cli.last().sent()[0]).toContain(
       "spec の承認は取り消されました。実装に入る前に、ws_spec で送り直してください。",
     );
@@ -535,7 +532,7 @@ describe("TestRewriteApproval", () => {
     await turn(e, "二", "A2");
     expect(await rewrite(e, "m2", "直し", true)).toEqual({ withdrawn: false, attachments: [] });
     expect(await rewrite(e, "m1", "直し", false)).toEqual({ withdrawn: false, attachments: [] });
-    expect(agent.isApproved((await saved(e)).approval)).toBe(true);
+    expect((await saved(e)).approval === "approved").toBe(true);
     expect(e.cli.last().sent()[0]).not.toContain("spec の承認");
   });
 });

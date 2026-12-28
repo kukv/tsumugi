@@ -312,7 +312,7 @@ export function members(d: Deps, t: task.Task): Member[] {
 // userMessage は利用者の側(user)のメッセージの記録を、今の時刻で作る。
 // from は送り手、to は利用者が書いた宛先。
 export function userMessage(d: Deps, from: string, to: string, text: string): timeline.Event {
-  return new timeline.Event({ kind: timeline.kindMessage, role: timeline.roleUser, from, to, text, at: d.now() });
+  return new timeline.Event({ kind: "message", role: "user", from, to, text, at: d.now() });
 }
 
 // requireText は本文が空白だけでないことを確かめる。空なら msg を理由にした ValidationError を投げる

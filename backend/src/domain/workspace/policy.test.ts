@@ -1,13 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import * as agent from "../agent/agent";
 import * as workspace from "./workspace";
 
 const { policy } = workspace;
 
 describe("TestPolicySection", () => {
   test("ファイルが無ければ雛形の節を、見出しを含めず前後の空白を落として返す", () => {
-    const lead = policy.section(undefined, agent.roleLead);
-    const member = policy.section(undefined, agent.roleAgent);
+    const lead = policy.section(undefined, "lead");
+    const member = policy.section(undefined, "agent");
     expect(lead).toContain("利用者に上げ");
     expect(lead).toContain("エージェントに任せ");
     expect(member).toContain("リードに上げ");
@@ -22,40 +21,40 @@ describe("TestPolicySection", () => {
 
   test("ファイルがあればファイルの役割の節を返す", () => {
     const file = "# x\n## エージェント\nA\n## リード\nB\n";
-    expect(policy.section(file, agent.roleLead)).toBe("B");
-    expect(policy.section(file, agent.roleAgent)).toBe("A");
+    expect(policy.section(file, "lead")).toBe("B");
+    expect(policy.section(file, "agent")).toBe("A");
   });
 
   test("節が無ければ空で、雛形は使わない", () => {
     const file = "# x\n## エージェント\nA\n";
-    expect(policy.section(file, agent.roleLead)).toBe("");
+    expect(policy.section(file, "lead")).toBe("");
   });
 
   test("### リード と ## リードの補足 は節の見出しにしない", () => {
     const file = "### リード\nX\n## リードの補足\nY\n## リード\nB\n### リード\nC\n";
-    expect(policy.section(file, agent.roleLead)).toBe("B\n### リード\nC");
+    expect(policy.section(file, "lead")).toBe("B\n### リード\nC");
   });
 
   test("字下げした見出しも、節の見出しと節の終わりにする", () => {
     const file = "  ## リード\nB\n ## エージェント\nA\n";
-    expect(policy.section(file, agent.roleLead)).toBe("B");
-    expect(policy.section(file, agent.roleAgent)).toBe("A");
+    expect(policy.section(file, "lead")).toBe("B");
+    expect(policy.section(file, "agent")).toBe("A");
   });
 
   test("エージェントの節は「## エージェント」から読む", () => {
     const file = "## リード\nL\n## エージェント\nA\n";
-    expect(policy.section(file, agent.roleAgent)).toBe("A");
+    expect(policy.section(file, "agent")).toBe("A");
   });
 
   test("「## シニア」の見出しは読まない", () => {
     const file = "## シニア\nA\n";
-    expect(policy.section(file, agent.roleAgent)).toBe("");
+    expect(policy.section(file, "agent")).toBe("");
   });
 
   test("改行が \\r\\n でも同じ", () => {
     const file = "# x\r\n## エージェント\r\nA\r\n\r\n## リード\r\nB\r\n";
-    expect(policy.section(file, agent.roleLead)).toBe("B");
-    expect(policy.section(file, agent.roleAgent)).toBe("A");
+    expect(policy.section(file, "lead")).toBe("B");
+    expect(policy.section(file, "agent")).toBe("A");
   });
 });
 

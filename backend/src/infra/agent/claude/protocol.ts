@@ -51,15 +51,14 @@ export function eventsOf(msg: SDKMessage): timeline.Event[] {
   const at = new Date();
   switch (type) {
     case "system":
-      if (subtype === "init")
-        return [new timeline.Event({ kind: timeline.kindSession, at, sessionID: str(m["session_id"]) })];
+      if (subtype === "init") return [new timeline.Event({ kind: "session", at, sessionID: str(m["session_id"]) })];
       // /compact でも自動でも、圧縮できたときだけ届く。SDK の型には無いが、サブエージェントのものなら数えない
       if (subtype === "compact_boundary" && str(m["parent_tool_use_id"]) === "")
-        return [new timeline.Event({ kind: timeline.kindCompacted, at })];
+        return [new timeline.Event({ kind: "compacted", at })];
       return [];
     // 新しいセッション ID は、続く init で届く
     case "conversation_reset":
-      return [new timeline.Event({ kind: timeline.kindCleared, at })];
+      return [new timeline.Event({ kind: "cleared", at })];
     case "assistant":
       return assistantEvents(m["message"], at, pointID(m));
     case "user":
@@ -67,11 +66,11 @@ export function eventsOf(msg: SDKMessage): timeline.Event[] {
     case "result": {
       const errors = arr(m["errors"]).map(str);
       if (str(m["startup_failure_reason"]) === resumeNotFound || errors.some((e) => e.includes(resumePointNotFound)))
-        return [new timeline.Event({ kind: timeline.kindSessionLost, at })];
+        return [new timeline.Event({ kind: "session_lost", at })];
       const isError = bool(m["is_error"]);
       let text = str(m["result"]);
       if (text === "" && isError) text = errors.join("\n");
-      return [new timeline.Event({ kind: timeline.kindTurnEnd, at, sessionID: str(m["session_id"]), isError, text })];
+      return [new timeline.Event({ kind: "turn_end", at, sessionID: str(m["session_id"]), isError, text })];
     }
   }
   return [];
@@ -133,9 +132,9 @@ function assistantEvents(message: unknown, at: Date, messageID: string): timelin
       case "text":
         evs.push(
           new timeline.Event({
-            kind: timeline.kindMessage,
+            kind: "message",
             at,
-            role: timeline.roleAssistant,
+            role: "assistant",
             text: str(b["text"]),
             messageID,
             responseID,
@@ -145,7 +144,7 @@ function assistantEvents(message: unknown, at: Date, messageID: string): timelin
       case "tool_use":
         evs.push(
           new timeline.Event({
-            kind: timeline.kindToolUse,
+            kind: "tool_use",
             at,
             toolUseID: str(b["id"]),
             toolName: str(b["name"]),
@@ -166,7 +165,7 @@ function toolResultEvents(message: unknown, at: Date, messageID: string): timeli
     if (b["type"] !== "tool_result") continue;
     evs.push(
       new timeline.Event({
-        kind: timeline.kindToolResult,
+        kind: "tool_result",
         at,
         toolUseID: str(b["tool_use_id"]),
         output: resultText(b["content"]),
@@ -198,7 +197,7 @@ export function permissionRequest(
   options: { readonly requestId: string; readonly toolUseID: string },
 ): timeline.Event {
   return new timeline.Event({
-    kind: timeline.kindPermission,
+    kind: "permission_request",
     at: new Date(),
     requestID: options.requestId,
     toolName,
@@ -209,10 +208,10 @@ export function permissionRequest(
 // permissionExpired は CLI が確認を取り下げた(canUseTool の signal が abort された)ことを、無効になった確認の結果にする。
 export function permissionExpired(requestId: string): timeline.Event {
   return new timeline.Event({
-    kind: timeline.kindPermissionResolved,
+    kind: "permission_resolved",
     at: new Date(),
     requestID: requestId,
-    outcome: timeline.outcomeExpired,
+    outcome: "expired",
   });
 }
 
@@ -309,6 +308,6 @@ export function appliedOf(res: unknown, models: readonly ModelInfo[]): model.App
   const row = arr(models)
     .map(asObject)
     .find((o) => o?.["value"] !== "default" && [bare(o?.["resolvedModel"]), bare(o?.["value"])].includes(bare(id)));
-  const effort = model.efforts.find((e) => e === applied?.["effort"]) ?? model.effortDefault;
+  const effort = model.efforts.find((e) => e === applied?.["effort"]) ?? "";
   return { name: str(row?.["displayName"]) || id, effort };
 }

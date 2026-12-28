@@ -4,17 +4,11 @@ import { equalFold, toLower } from "../strings";
 
 // パスの書き方。動いている OS ではなく、worktree のパスの形で決める(Mac 上のテストで Windows の書き方を確かめるため)。
 // 保存しないので parseXxx は置かない。
-export type PathStyle = "unix" | "windows";
-
-// / で区切り、大文字と小文字を区別する書き方。
-export const styleUnix: PathStyle = "unix";
-// \ と / を同じに扱い、大文字と小文字を区別しない書き方。Git Bash の /c/... は C:/... とみなす。
-export const styleWindows: PathStyle = "windows";
-
-// Windows の書き方かを返す。
-export function isWindows(s: PathStyle): boolean {
-  return s === styleWindows;
-}
+export type PathStyle =
+  // / で区切り、大文字と小文字を区別する書き方。
+  | "unix"
+  // \ と / を同じに扱い、大文字と小文字を区別しない書き方。Git Bash の /c/... は C:/... とみなす。
+  | "windows";
 
 // worktree がドライブ文字(C:\、C:/)か UNC(\\)で始まれば Windows の書き方、それ以外は Unix の書き方を返す。
 export function styleOf(worktree: string): PathStyle {
@@ -22,16 +16,16 @@ export function styleOf(worktree: string): PathStyle {
     worktree.startsWith("\\\\") ||
     (hasDrive(worktree) && worktree.length > 2 && (worktree[2] === "\\" || worktree[2] === "/"))
   ) {
-    return styleWindows;
+    return "windows";
   }
-  return styleUnix;
+  return "unix";
 }
 
 // 区切りをそろえた形を返す。Windows: \ を / にし、先頭の /c/ か /c だけを C:/ にする。
 // Git Bash の書き方かは置き換える前の字面で見る(\c\... は今のドライブの根からのパスで、C:/... ではない)。
 // .. はたたまない(resolve がリンクの先で .. をたどるため)。Unix: そのまま。
 export function canon(s: PathStyle, p: string): string {
-  if (!isWindows(s)) {
+  if (s !== "windows") {
     return p;
   }
   const gitBash =
@@ -56,7 +50,7 @@ export function key(s: PathStyle, p: string): string {
     c = c.replaceAll("//", "/");
   }
   c = cleanSlash(c);
-  if (!isWindows(s)) {
+  if (s !== "windows") {
     return c;
   }
   if (c.length === 2 && hasDrive(c)) {
@@ -76,7 +70,7 @@ function asciiLower(s: string): string {
 
 // p が絶対パスかを返す。Windows: canon したものが X:/ か // で始まる。Unix: / で始まる。
 export function isAbs(s: PathStyle, p: string): boolean {
-  if (!isWindows(s)) {
+  if (s !== "windows") {
     return p.startsWith("/");
   }
   const c = canon(s, p);
@@ -86,7 +80,7 @@ export function isAbs(s: PathStyle, p: string): boolean {
 // p が Cwd につないでよい相対パスかを返す。
 // Windows では、/ で始まって絶対でないもの(/tmp/x、\Users\...)と、ドライブの相対(C:x)は相対とみなさない(分からない書き方として通さない)。
 export function isRelative(s: PathStyle, p: string): boolean {
-  if (!isWindows(s)) {
+  if (s !== "windows") {
     return !p.startsWith("/");
   }
   const c = canon(s, p);
@@ -95,7 +89,7 @@ export function isRelative(s: PathStyle, p: string): boolean {
 
 // コマンドの語が git を指すかを返す。Windows では最後の要素(/ と \ で区切る)から .exe を除き、大文字と小文字を区別しない。
 export function isGit(s: PathStyle, word: string): boolean {
-  if (!isWindows(s)) {
+  if (s !== "windows") {
     return baseSlash(word) === "git";
   }
   let base = word.slice(Math.max(word.lastIndexOf("/"), word.lastIndexOf("\\")) + 1);
@@ -108,7 +102,7 @@ export function isGit(s: PathStyle, word: string): boolean {
 // Bash のコマンドの写しを、foldKey の形のパスを探せる形にする。
 // Windows: \ を / に、連続する / をたたみ、小文字にする。Unix: そのまま。
 export function foldCommand(s: PathStyle, command: string): string {
-  if (!isWindows(s)) {
+  if (s !== "windows") {
     return command;
   }
   command = command.replaceAll("\\", "/");
@@ -121,7 +115,7 @@ export function foldCommand(s: PathStyle, command: string): string {
 // key を、foldCommand と同じ小文字のそろえ方(Unicode 全体の strings.ToLower)にしたもの。
 // Bash のコマンドの写しの中でパスを探すときに、両側のそろえ方を合わせるために使う。Unix: key のまま。
 export function foldKey(s: PathStyle, p: string): string {
-  if (!isWindows(s)) {
+  if (s !== "windows") {
     return key(s, p);
   }
   return toLower(key(s, p));
@@ -130,7 +124,7 @@ export function foldKey(s: PathStyle, p: string): string {
 // key の形のディレクトリの前置き(c:/users/me/t/)を、コマンドの中で探す書き方の一覧にする。
 // Windows のドライブ文字のものは、Git Bash の書き方(/c/users/me/t/)も加える。
 export function spellings(s: PathStyle, prefix: string): readonly string[] {
-  if (!isWindows(s) || !hasDrive(prefix)) {
+  if (s !== "windows" || !hasDrive(prefix)) {
     return [prefix];
   }
   return [prefix, "/" + prefix.slice(0, 1) + prefix.slice(2)];

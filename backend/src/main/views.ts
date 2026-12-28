@@ -54,7 +54,7 @@ export function treeView(
 export function taskView(t: task.Task, status: (id: agent.ID) => agent.Status, roots: readonly fspath.Abs[]): TaskView {
   const agents = t.members().map((a) => {
     // リードのリポは空の値なので、見出しもパスも空にする
-    const isAgent = agent.isAgent(a.role);
+    const isAgent = a.role === "agent";
     return {
       id: a.id.toString(),
       role: a.role,
@@ -79,7 +79,7 @@ export function taskView(t: task.Task, status: (id: agent.ID) => agent.Status, r
       agentId: w.owner.id.toString(),
       worktree: w.name.toString(),
       branch: w.branch.toString(),
-      lead: agent.isLead(w.owner.role),
+      lead: w.owner.role === "lead",
     })),
   };
 }
@@ -200,10 +200,10 @@ const noPullRequest: PullRequestView = {
 // pullRequestView は PR があるときだけ中身を詰める。GitHub のリポジトリでなければ notHosted を立てる。
 // pr は app の outcome.Service.pullRequest が返す PR。無ければ undefined。
 export function pullRequestView(pr: outcome.PullRequest | undefined, presence: outcome.Presence): PullRequestView {
-  if (outcome.isNotHosted(presence)) {
+  if (presence === "not_hosted") {
     return { ...noPullRequest, notHosted: true };
   }
-  if (!outcome.isPresent(presence) || pr === undefined) {
+  if (presence !== "present" || pr === undefined) {
     return { ...noPullRequest };
   }
   return {

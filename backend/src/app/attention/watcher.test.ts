@@ -26,7 +26,7 @@ function newAgent(name: string): agent.Agent {
     fspathtest.abs("/ws/alpha/tasks/fix-login/" + name),
     branch.newName("fix-login"),
     branch.newName("main"),
-    agent.approvalApproved,
+    "approved",
   );
 }
 
@@ -36,7 +36,7 @@ function soloTask(): task.Task {
     workspace: workspace.newName("alpha"),
     name: task.newName("fix-login"),
     dir: fspathtest.abs("/ws/alpha/tasks/fix-login"),
-    mode: task.modeSolo,
+    mode: "solo",
     agents: [newAgent("stratus")],
   });
 }
@@ -48,7 +48,7 @@ function teamTask(): task.Task {
     workspace: workspace.newName("alpha"),
     name: task.newName("fix-login"),
     dir: fspathtest.abs("/ws/alpha/tasks/fix-login"),
-    mode: task.modeLead,
+    mode: "lead",
     lead: agent.newLead(agent.newID(), fspathtest.abs("/ws/alpha/tasks/fix-login")),
     agents: [newAgent("stratus"), newAgent("warden-tf")],
   });
@@ -110,7 +110,7 @@ function ask(e: Env, id: agent.ID, requestID: string): void {
   e.w.publish({
     type: "AgentEventAppended",
     agent: id,
-    event: new timeline.Event({ kind: timeline.kindPermission, requestID, toolName: "Bash" }),
+    event: new timeline.Event({ kind: "permission_request", requestID, toolName: "Bash" }),
   });
 }
 
@@ -118,7 +118,7 @@ function resolve(e: Env, id: agent.ID, requestID: string): void {
   e.w.publish({
     type: "AgentEventAppended",
     agent: id,
-    event: new timeline.Event({ kind: timeline.kindPermissionResolved, requestID, outcome: timeline.outcomeAllow }),
+    event: new timeline.Event({ kind: "permission_resolved", requestID, outcome: "allow" }),
   });
 }
 
@@ -301,7 +301,7 @@ describe("TestResolvedDuringNotify", () => {
 });
 
 describe("TestStoppedAgentDropsRequests", () => {
-  for (const status of [agent.statusStopped]) {
+  for (const status of ["stopped"] as const) {
     test(status, async () => {
       const e = newEnv(teamTask());
       const st = at(e.task.agents, 0).id;
@@ -319,7 +319,7 @@ describe("TestStoppedAgentDropsRequests", () => {
       await wantCalls(e, ...want);
 
       // 動いているあいだの状態の変化では外さない
-      e.w.publish({ type: "AgentStatusChanged", agent: st, status: agent.statusWaiting });
+      e.w.publish({ type: "AgentStatusChanged", agent: st, status: "waiting" });
       await wantCalls(e, ...want);
 
       e.w.publish({ type: "AgentStatusChanged", agent: st, status });

@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import * as agent from "../../domain/agent/agent";
 import * as timeline from "../../domain/timeline/timeline";
 import { settle } from "../apptest/settle";
 import {
@@ -22,9 +21,9 @@ describe("TestLostSessionRestartsWithRecap", () => {
   test("LostSessionRestartsWithRecap", async () => {
     const e = newEnv("gone");
     const old = new timeline.Event({
-      kind: timeline.kindMessage,
+      kind: "message",
       at: new Date(now.getTime() - 60 * 60 * 1000),
-      role: timeline.roleUser,
+      role: "user",
       text: "昔の依頼",
     });
     await e.tl.append(e.id, old);
@@ -58,9 +57,9 @@ describe("TestExitAfterSessionStartedDoesNotResend", () => {
     const e = newEnv("s1");
     await send(e, "hello");
     const p = e.cli.last();
-    p.emit(new timeline.Event({ kind: timeline.kindSession, at: now, sessionID: "s1" }));
+    p.emit(new timeline.Event({ kind: "session", at: now, sessionID: "s1" }));
     p.close();
-    await waitStatus(e, agent.statusStopped);
+    await waitStatus(e, "stopped");
     await send(e, "again");
     expect(e.cli.last().sent()).toEqual(["again"]);
   });
@@ -71,7 +70,7 @@ describe("TestLostSessionWhileShuttingDownKeepsQueue", () => {
   test("LostSessionWhileShuttingDownKeepsQueue", async () => {
     const e = newEnv("gone");
     await send(e, "hello");
-    e.cli.last().emit(new timeline.Event({ kind: timeline.kindSessionLost, at: now }));
+    e.cli.last().emit(new timeline.Event({ kind: "session_lost", at: now }));
     await e.m.stopAll();
     await waitFor(e, "queued", async () => (await queued(e)).length === 2);
     // 始め直しの知らせが記録されるのを待ち、

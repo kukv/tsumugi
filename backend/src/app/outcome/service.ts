@@ -15,9 +15,8 @@ const errNotHosted = "GitHub のリポジトリではないため、PR を作れ
 // requestText は「PR を作る」で w の持ち主に届ける知らせ。本文の書き方は同梱スキルの見出しを名指しする。
 // リードは worktree を複数持てるので、どの PR かを書く。
 function requestText(w: task.OwnedWorktree): string {
-  const target = agent.isLead(w.owner.role)
-    ? `worktree「${w.name.toString()}」のブランチ ${w.branch.toString()} の PR`
-    : "PR";
+  const target =
+    w.owner.role === "lead" ? `worktree「${w.name.toString()}」のブランチ ${w.branch.toString()} の PR` : "PR";
   return `${target} を作ってください。本文は tsumugi:agent-rules スキルの「PR の本文」の決まりに従ってください。`;
 }
 
@@ -78,7 +77,7 @@ export class Service {
     return this.d.git.changes(w.worktree, w.branch, w.base, signal);
   }
 
-  // ブランチの PR と、その有無を返す。GitHub のリポジトリでなければ presenceNotHosted。
+  // ブランチの PR と、その有無を返す。GitHub のリポジトリでなければ not_hosted。
   async pullRequest(id: agent.ID, name: agent.Name, signal?: AbortSignal): Promise<PullRequestLookup> {
     const w = await this.find(id, name, signal);
     return this.lookup(w, signal);
@@ -92,11 +91,11 @@ export class Service {
     const c = await this.d.git.changes(w.worktree, w.branch, w.base, signal);
     if (!c.canOpenPullRequest()) throw new ConflictError(errNoCommits);
     const { pr, presence } = await this.lookup(w, signal);
-    if (outcome.isNotHosted(presence)) throw new ConflictError(errNotHosted);
+    if (presence === "not_hosted") throw new ConflictError(errNotHosted);
     if (pr !== undefined) throw new ConflictError(`PR #${pr.number} がもうあります`);
     const ev = new timeline.Event({
-      kind: timeline.kindMessage,
-      role: timeline.roleUser,
+      kind: "message",
+      role: "user",
       from: timeline.fromApp,
       to: "",
       text: requestText(w),
@@ -115,10 +114,10 @@ export class Service {
   // 持ち主(エージェントかリード)が付くより前の PR は、昔の同じ名前のブランチのものとして除く。
   private async lookup(w: task.OwnedWorktree, signal?: AbortSignal): Promise<PullRequestLookup> {
     const remote = await this.d.gitHub.remote(w.repoDir, signal);
-    if (!remote.isGitHub()) return { pr: undefined, presence: outcome.presenceNotHosted };
+    if (!remote.isGitHub()) return { pr: undefined, presence: "not_hosted" };
     const prs = await this.d.gitHub.pullRequests(remote, w.branch, signal);
     const pr = outcome.pick(prs, w.owner.id.issuedAt());
-    return { pr, presence: pr !== undefined ? outcome.presencePresent : outcome.presenceAbsent };
+    return { pr, presence: pr !== undefined ? "present" : "absent" };
   }
 
   private async find(id: agent.ID, name: agent.Name, signal?: AbortSignal): Promise<task.OwnedWorktree> {

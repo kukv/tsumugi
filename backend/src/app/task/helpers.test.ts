@@ -160,7 +160,7 @@ export async function legacySolo(e: Env): Promise<task.Task> {
     abs(soloWorktree),
     branch.zeroName,
     main,
-    agent.approvalApproved,
+    "approved",
   );
   const ws = workspace.open(e.in.workspace, abs("/ws/alpha"), []);
   const tk = new task.Task({
@@ -169,7 +169,7 @@ export async function legacySolo(e: Env): Promise<task.Task> {
     name: e.in.name,
     branch: a.branch,
     dir: task.dirFor(ws, e.in.name),
-    mode: task.modeSolo,
+    mode: "solo",
     agents: [a],
   });
   await e.tasks.save(tk);

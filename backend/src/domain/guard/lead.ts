@@ -25,7 +25,6 @@ import {
   isAbs,
   isGit,
   isRelative,
-  isWindows,
   key,
   type PathStyle,
   spellings,
@@ -102,7 +101,7 @@ function within(a: string, b: string): boolean {
 
 // パスの最後の要素を返す。Windows では \ も区切りとみなす。
 function lastElement(style: PathStyle, p: string): string {
-  const seps = isWindows(style) ? "/\\" : "/";
+  const seps = style === "windows" ? "/\\" : "/";
   let end = p.length;
   while (end > 0 && seps.includes(p.charAt(end - 1))) {
     end--;
@@ -302,7 +301,7 @@ function tokens(word: string, style: PathStyle): string[] {
   const out: string[] = [];
   let cur = "";
   for (const ch of word) {
-    const drive = ch === ":" && isWindows(style) && cur.length === 1;
+    const drive = ch === ":" && style === "windows" && cur.length === 1;
     if (pathTerminators.includes(ch) && !drive) {
       if (cur !== "") {
         out.push(cur);
@@ -489,7 +488,7 @@ function gitReadsOnly(words: readonly string[]): boolean {
 // コマンドの語の最後の要素。Windows では小文字にそろえ、.exe を除く。
 function commandName(style: PathStyle, w: string): string {
   const base = lastElement(style, foldCommand(style, w));
-  if (isWindows(style) && base.endsWith(".exe")) {
+  if (style === "windows" && base.endsWith(".exe")) {
     return base.slice(0, -4);
   }
   return base;

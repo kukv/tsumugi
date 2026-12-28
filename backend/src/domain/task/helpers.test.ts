@@ -37,7 +37,7 @@ export function newAgent(name: string): agent.Agent {
     dir.join("wt"),
     mustBranch("feature/login"),
     mustBranch("main"),
-    agent.approvalApproved,
+    "approved",
   );
 }
 
@@ -107,7 +107,7 @@ export function soloTask(repoPath: string): task.Task {
     dir.join(n.toString()),
     mustBranch("feature/x"),
     p.base,
-    agent.approvalApproved,
+    "approved",
   );
   return legacySolo(task.newID(), ws, name, a);
 }
@@ -120,7 +120,7 @@ export function legacySolo(id: task.ID, ws: workspace.Workspace, name: task.Name
     name,
     branch: a.branch,
     dir: task.dirFor(ws, name),
-    mode: task.modeSolo,
+    mode: "solo",
     agents: [a],
   });
 }
@@ -152,7 +152,7 @@ export function addPlanned(tk: task.Task, p: task.SpawnPlan): task.Task {
     p.worktree,
     p.branch,
     p.checkout.base,
-    agent.approvalApproved,
+    "approved",
   );
   return tk.addAgent(a);
 }

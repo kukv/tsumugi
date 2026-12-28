@@ -7,10 +7,10 @@ export function readPicture(b: Uint8Array): attachment.Picture | undefined {
   const v = new DataView(b.buffer, b.byteOffset, b.byteLength);
   try {
     if (ascii(b, 1, 3) === "PNG" && b[0] === 0x89 && ascii(b, 12, 4) === "IHDR") {
-      return found(attachment.mediaPNG, v.getUint32(16), v.getUint32(20));
+      return found("image/png", v.getUint32(16), v.getUint32(20));
     }
     if (ascii(b, 0, 4) === "GIF8") {
-      return found(attachment.mediaGIF, v.getUint16(6, true), v.getUint16(8, true));
+      return found("image/gif", v.getUint16(6, true), v.getUint16(8, true));
     }
     if (ascii(b, 0, 4) === "RIFF" && ascii(b, 8, 4) === "WEBP") return webp(b, v);
     if (b[0] === 0xff && b[1] === 0xd8) return jpeg(b, v);
@@ -34,14 +34,14 @@ function ascii(b: Uint8Array, at: number, n: number): string {
 function webp(b: Uint8Array, v: DataView): attachment.Picture | undefined {
   switch (ascii(b, 12, 4)) {
     case "VP8 ":
-      return found(attachment.mediaWebP, v.getUint16(26, true) & 0x3fff, v.getUint16(28, true) & 0x3fff);
+      return found("image/webp", v.getUint16(26, true) & 0x3fff, v.getUint16(28, true) & 0x3fff);
     case "VP8L": {
       const bits = v.getUint32(21, true);
-      return found(attachment.mediaWebP, (bits & 0x3fff) + 1, ((bits >>> 14) & 0x3fff) + 1);
+      return found("image/webp", (bits & 0x3fff) + 1, ((bits >>> 14) & 0x3fff) + 1);
     }
     case "VP8X": {
       const uint24 = (at: number) => v.getUint16(at, true) | (v.getUint8(at + 2) << 16);
-      return found(attachment.mediaWebP, uint24(24) + 1, uint24(27) + 1);
+      return found("image/webp", uint24(24) + 1, uint24(27) + 1);
     }
   }
   return undefined;
@@ -60,7 +60,7 @@ function jpeg(b: Uint8Array, v: DataView): attachment.Picture | undefined {
     }
     // SOF0〜SOF15。C4(ハフマン表)・C8(予約)・CC(算術符号の条件)は SOF ではない
     if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) {
-      return found(attachment.mediaJPEG, v.getUint16(at + 7), v.getUint16(at + 5));
+      return found("image/jpeg", v.getUint16(at + 7), v.getUint16(at + 5));
     }
     at += 2 + v.getUint16(at + 2);
   }

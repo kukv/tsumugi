@@ -36,7 +36,7 @@ export function branchedWorktree(t: Task, id: agent.ID, name: agent.Name): Owned
 
 // a が作業する worktree。リードは、どのエージェントも使っていないチェックアウトの全部。
 function ownedBy(t: Task, a: agent.Agent): readonly OwnedWorktree[] {
-  const own = agent.isLead(a.role) ? t.leadCheckouts() : [a];
+  const own = a.role === "lead" ? t.leadCheckouts() : [a];
   return own.map(({ name, repoDir, worktree, branch: b, base }) => ({
     owner: a,
     name,

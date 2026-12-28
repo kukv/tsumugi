@@ -125,86 +125,35 @@ export const zeroSessionID: SessionID = createSessionID("");
 // エージェントの状態。
 export type Status = "stopped" | "starting" | "idle" | "working" | "waiting";
 
-export const statusStopped: Status = "stopped";
-export const statusStarting: Status = "starting";
-export const statusIdle: Status = "idle";
-export const statusWorking: Status = "working";
-export const statusWaiting: Status = "waiting";
-
-export function parseStatus(raw: string): Status {
-  switch (raw) {
-    case statusStopped:
-    case statusStarting:
-    case statusIdle:
-    case statusWorking:
-    case statusWaiting:
-      return raw;
-  }
-  throw new ValidationError(`エージェントの状態 ${quote(raw)} が正しくありません`);
-}
-
-export function isStopped(s: Status): boolean {
-  return s === statusStopped;
-}
-export function isStarting(s: Status): boolean {
-  return s === statusStarting;
-}
-export function isIdle(s: Status): boolean {
-  return s === statusIdle;
-}
-export function isWorking(s: Status): boolean {
-  return s === statusWorking;
-}
-export function isWaiting(s: Status): boolean {
-  return s === statusWaiting;
-}
-
 // claude のプロセスが動いている状態(starting, idle, working, waiting)かを返す。
 export function isRunning(s: Status): boolean {
-  return isStarting(s) || isIdle(s) || isWorking(s) || isWaiting(s);
+  return s === "starting" || s === "idle" || s === "working" || s === "waiting";
 }
 
 // エージェントの役割。
 export type Role = "agent" | "lead";
 
-export const roleAgent: Role = "agent";
-export const roleLead: Role = "lead";
-
-// 保存された役割を検証して戻す。空は roleAgent（役割を持たない前段の state.json のため）。
-// 前の名前 orchestrator は roleLead にする(前の版の保存データのため)。
+// 保存された役割を検証して戻す。空は agent（役割を持たない前段の state.json のため）。
+// 前の名前 orchestrator は lead にする(前の版の保存データのため)。
 export function parseRole(raw: string): Role {
   switch (raw) {
     case "":
-      return roleAgent;
-    case roleAgent:
-    case roleLead:
+      return "agent";
+    case "agent":
+    case "lead":
       return raw;
     case "orchestrator":
-      return roleLead;
+      return "lead";
   }
   throw new ValidationError(`エージェントの役割 ${quote(raw)} が正しくありません`);
-}
-
-export function isAgent(r: Role): boolean {
-  return r === roleAgent;
-}
-export function isLead(r: Role): boolean {
-  return r === roleLead;
 }
 
 // エージェントの spec の承認の状態。リードは approved で作る。
 export type Approval = "pending" | "approved";
 
-export const approvalPending: Approval = "pending";
-export const approvalApproved: Approval = "approved";
-
-export function isApproved(a: Approval): boolean {
-  return a === approvalApproved;
-}
-
 // initialApproval はエージェントを作るときの承認の状態。作るリードのセッションが承認を求める(review)なら承認待ちで作る。
 export function initialApproval(review: boolean): Approval {
-  return review ? approvalPending : approvalApproved;
+  return review ? "pending" : "approved";
 }
 
 // Agent の組み立てに使う値。approval を省けば承認済み、title を省けば「付けていない」。
@@ -250,7 +199,7 @@ export class Agent {
     this.branch = init.branch;
     this.base = init.base;
     this.sessionID = init.session ?? zeroSessionID;
-    this.approval = init.approval ?? approvalApproved;
+    this.approval = init.approval ?? "approved";
   }
 
   // セッション ID があれば返す。
@@ -303,7 +252,7 @@ export function newAgent(
   base: branch.Name,
   approval: Approval,
 ): Agent {
-  return new Agent({ id, role: roleAgent, name, repo: r, repoDir, worktree, branch: br, base, approval });
+  return new Agent({ id, role: "agent", name, repo: r, repoDir, worktree, branch: br, base, approval });
 }
 
 // リードの名前。timeline.fromLead と同じ文字列。
@@ -325,7 +274,7 @@ export function isLeadName(n: Name): boolean {
 export function newLead(id: ID, taskDir: fspath.Abs): Agent {
   return new Agent({
     id,
-    role: roleLead,
+    role: "lead",
     name: leadName(),
     repo: repo.zeroPath,
     repoDir: fspath.zeroAbs,

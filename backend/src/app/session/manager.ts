@@ -83,7 +83,7 @@ export class Entry {
   readonly mu = new Serial();
   readonly sandbox = new Serial();
 
-  status: agent.Status = agent.statusStopped;
+  status: agent.Status = "stopped";
   proc: Process | undefined; // 動いていなければ undefined
   done: Promise<void> | undefined; // proc の記録を読み終えたら決まる
   readonly pending = new Map<string, Request>(); // 待っている許可確認の requestID → 届いた確認
@@ -207,9 +207,9 @@ export class Manager {
       (await this.find(id, signal)).t.requireActive();
       const p = await this.startAndFlush(id, e, signal);
       const ev = new timeline.Event({
-        kind: timeline.kindMessage,
+        kind: "message",
         at: this.deps.now(),
-        role: timeline.roleUser,
+        role: "user",
         text,
         messageID: this.deps.newMessageID(),
         attachments,
@@ -282,7 +282,7 @@ export class Manager {
   // 許可確認を待っているあいだは waiting のままにする(画面の返事待ちを消さないため)。
   private advance(id: agent.ID, e: Entry): Promise<void> {
     return e.mu.run(async () => {
-      this.setStatusLocked(id, e, agent.next(e.status, timeline.kindMessage, e.pending.size > 0));
+      this.setStatusLocked(id, e, agent.next(e.status, "message", e.pending.size > 0));
     });
   }
 
@@ -301,7 +301,7 @@ export class Manager {
       if (e.proc !== undefined) return e.proc;
       // stopAll のあとは起動しない。道具はアプリの中で動くので、ここで断る(stop のうしろに積まれた send も、道具の deliver も)
       if (this.closing) throw new ConflictError(errClosing);
-      this.setStatusLocked(id, e, agent.statusStarting);
+      this.setStatusLocked(id, e, "starting");
       return undefined;
     });
     if (running !== undefined) return { p: running, resumption: undefined };
@@ -318,7 +318,7 @@ export class Manager {
     }
     return e.mu.run(async () => {
       if (!started.ok) {
-        this.setStatusLocked(id, e, agent.statusStopped);
+        this.setStatusLocked(id, e, "stopped");
         throw started.err;
       }
       const p = started.p;
@@ -347,7 +347,7 @@ export class Manager {
   // 返事の途中(作業中と返事待ち)では変えず、手が空いてから渡すメッセージで効かせる。
   // 既定に戻すときは、動いているプロセスに戻す手段が無いので止める(呼び出し元が、続きから起動し直す)。
   private async switchChoice(id: agent.ID, e: Entry, want: model.Choice): Promise<void> {
-    const p = await e.mu.run(async () => (agent.isIdle(e.status) ? e.proc : undefined));
+    const p = await e.mu.run(async () => (e.status === "idle" ? e.proc : undefined));
     if (p === undefined || e.choice.equals(want)) return;
     if (e.choice.resets(want)) {
       await e.stop();
@@ -586,12 +586,12 @@ export class Manager {
     return e.op.run(async () => {
       const { req, p } = await e.waiting(requestID);
       await p.respondPermission(requestID, allow, req.input, timeline.denyMessage(req.toolName));
-      const outcome = allow ? timeline.outcomeAllow : timeline.outcomeDeny;
+      const outcome = allow ? "allow" : "deny";
       await this.resolve(
         id,
         e,
         new timeline.Event({
-          kind: timeline.kindPermissionResolved,
+          kind: "permission_resolved",
           at: this.deps.now(),
           requestID,
           outcome,
@@ -619,10 +619,10 @@ export class Manager {
         id,
         e,
         new timeline.Event({
-          kind: timeline.kindPermissionResolved,
+          kind: "permission_resolved",
           at: this.deps.now(),
           requestID,
-          outcome: timeline.outcomeAllow,
+          outcome: "allow",
           answers: new Map(answers),
         }),
         signal,
@@ -724,7 +724,7 @@ export class Manager {
       if (err instanceof NotFoundError) return [];
       throw err;
     }
-    const build = agent.isLead(a.role) ? timeline.buildLead : timeline.build;
+    const build = a.role === "lead" ? timeline.buildLead : timeline.build;
     const s = a.session();
     const e = this.entry(id);
     // 記録と待ちの一覧を同じ時点で見る(mu の中で保存と待ちの出し入れをしているので)
@@ -757,16 +757,16 @@ export class Manager {
   private async handle(id: agent.ID, e: Entry, ev: timeline.Event): Promise<void> {
     const session = await e.mu.run(async () => {
       // セッションが無かったことは、終わったあとに始め直して利用者に知らせる。続く「終了しました」のエラーも出さない
-      if (timeline.isSessionLost(ev.kind) || (e.lost && timeline.isError(ev.kind))) {
+      if (ev.kind === "session_lost" || (e.lost && ev.kind === "error")) {
         e.lost = true;
         return false;
       }
-      if (timeline.isSession(ev.kind)) {
+      if (ev.kind === "session") {
         e.started = true;
         e.unread = [];
       }
       // 答えたのとすれ違って取り下げが届いたときは、答えた結果を記録済み。二重に記録しない。
-      if (timeline.isPermissionResolved(ev.kind) && !e.pending.has(ev.requestID)) return false;
+      if (ev.kind === "permission_resolved" && !e.pending.has(ev.requestID)) return false;
       try {
         await this.deps.timeline.append(id, ev);
       } catch (err) {
@@ -778,15 +778,15 @@ export class Manager {
         return false;
       }
       // 発行より先に待ちを出し入れする。発行を受けて画面が timeline を取り直したとき、記録と待ちが食い違わないように。
-      if (timeline.isPermission(ev.kind)) {
+      if (ev.kind === "permission_request") {
         e.pending.set(ev.requestID, { toolName: ev.toolName, input: ev.input });
       }
-      if (timeline.isPermissionResolved(ev.kind)) {
+      if (ev.kind === "permission_resolved") {
         e.pending.delete(ev.requestID);
       }
       this.deps.publisher.publish({ type: "AgentEventAppended", agent: id, event: ev });
       this.setStatusLocked(id, e, agent.next(e.status, ev.kind, e.pending.size > 0));
-      return timeline.isSession(ev.kind);
+      return ev.kind === "session";
     });
 
     if (session) {
@@ -818,10 +818,10 @@ export class Manager {
       for (const requestID of [...e.pending.keys()].sort(compare)) {
         e.pending.delete(requestID);
         const ev = new timeline.Event({
-          kind: timeline.kindPermissionResolved,
+          kind: "permission_resolved",
           at: this.deps.now(),
           requestID,
-          outcome: timeline.outcomeExpired,
+          outcome: "expired",
         });
         try {
           await this.recordLocked(id, ev);
@@ -831,7 +831,7 @@ export class Manager {
       }
       e.proc = undefined;
       e.done = undefined;
-      this.setStatusLocked(id, e, agent.statusStopped);
+      this.setStatusLocked(id, e, "stopped");
       if (e.lost) {
         // 溜め置きは op を持って触るので、pump の外でする(op を持ったまま pump の終わりを待つ stop と詰まらないように)
         void this.restartLost(id, e).catch((err: unknown) =>

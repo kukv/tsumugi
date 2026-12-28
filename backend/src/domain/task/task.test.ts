@@ -97,9 +97,9 @@ describe("TestWorktreesCheckoutBranch", () => {
 
 describe("TestParseModeAcceptsBoth", () => {
   test("parseMode は solo と lead を受け付け、前の名前 orchestrated を lead にする", () => {
-    expect(task.parseMode("solo")).toBe(task.modeSolo);
-    expect(task.parseMode("lead")).toBe(task.modeLead);
-    expect(task.parseMode("orchestrated")).toBe(task.modeLead);
+    expect(task.parseMode("solo")).toBe("solo");
+    expect(task.parseMode("lead")).toBe("lead");
+    expect(task.parseMode("orchestrated")).toBe("lead");
   });
   test(quote("team"), () => {
     expect(() => task.parseMode("team")).toThrow(ValidationError);
@@ -187,7 +187,7 @@ describe("TestApprove", () => {
         p.worktree,
         p.branch,
         p.checkout.base,
-        agent.approvalPending,
+        "pending",
       );
       tk = tk.addAgent(a);
     }
@@ -197,9 +197,9 @@ describe("TestApprove", () => {
   test("名前のエージェントだけを承認済みにし、元のタスクは変えない", () => {
     const tk = pendingTask();
     const got = tk.approve(mustName("aurora"));
-    expect(got.agents.map((a) => a.approval)).toEqual([agent.approvalApproved, agent.approvalPending]);
+    expect(got.agents.map((a) => a.approval)).toEqual(["approved", "pending"]);
     expect(got.agents.map((a) => a.id)).toEqual(tk.agents.map((a) => a.id));
-    expect(tk.agents.map((a) => a.approval)).toEqual([agent.approvalPending, agent.approvalPending]);
+    expect(tk.agents.map((a) => a.approval)).toEqual(["pending", "pending"]);
   });
 
   test("承認済みにもう一度呼んでも同じ値で投げない", () => {
@@ -235,9 +235,9 @@ describe("TestApprove", () => {
   test("approveAll は承認待ちのエージェントを全部承認済みにし、リードは変えない", () => {
     const tk = pendingTask();
     const got = tk.approveAll();
-    expect(got.agents.map((a) => a.approval)).toEqual([agent.approvalApproved, agent.approvalApproved]);
+    expect(got.agents.map((a) => a.approval)).toEqual(["approved", "approved"]);
     expect(got.lead).toEqual(tk.lead);
-    expect(tk.agents.map((a) => a.approval)).toEqual([agent.approvalPending, agent.approvalPending]);
+    expect(tk.agents.map((a) => a.approval)).toEqual(["pending", "pending"]);
   });
 
   test("awaitingAny は承認待ちのエージェントがいれば真", () => {

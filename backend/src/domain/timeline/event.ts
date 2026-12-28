@@ -13,89 +13,35 @@ export type Kind =
   | "permission_resolved"
   | "turn_end"
   | "error"
+  // 利用者が発言を書き直したこと。その発言からこの記録までのやり取りは取り消された(rewrite.ts)。
   | "rewrite"
+  // 会話に出ない知らせ(書き直しの知らせと、始め直しの要約)をエージェントに送ったこと。messageID は知らせの ID。知らせだけに答えた文を画面から外すために残す。
   | "notice_sent"
+  // claude が会話を圧縮したこと(/compact と自動の両方)。これより前の記録には戻れない(rewrite.ts)。
   | "compacted"
+  // 会話がクリアされたこと(/clear)。これより前のやり取りを、エージェントは覚えていない。
   | "cleared"
+  // 再開しようとしたセッションの記録が CLI に残っていなかったこと。session.Manager への合図で、保存しない
+  // (parseKind は受け付けない)。
   | "session_lost";
-
-export const kindSession: Kind = "session";
-export const kindMessage: Kind = "message";
-export const kindToolUse: Kind = "tool_use";
-export const kindToolResult: Kind = "tool_result";
-export const kindPermission: Kind = "permission_request";
-export const kindPermissionResolved: Kind = "permission_resolved";
-export const kindTurnEnd: Kind = "turn_end";
-export const kindError: Kind = "error";
-// 利用者が発言を書き直したこと。その発言からこの記録までのやり取りは取り消された(rewrite.ts)。
-export const kindRewrite: Kind = "rewrite";
-// 会話に出ない知らせ(書き直しの知らせと、始め直しの要約)をエージェントに送ったこと。messageID は知らせの ID。知らせだけに答えた文を画面から外すために残す。
-export const kindNoticeSent: Kind = "notice_sent";
-// claude が会話を圧縮したこと(/compact と自動の両方)。これより前の記録には戻れない(rewrite.ts)。
-export const kindCompacted: Kind = "compacted";
-// 会話がクリアされたこと(/clear)。これより前のやり取りを、エージェントは覚えていない。
-export const kindCleared: Kind = "cleared";
-// 再開しようとしたセッションの記録が CLI に残っていなかったこと。session.Manager への合図で、保存しない
-// (parseKind は受け付けない)。
-export const kindSessionLost: Kind = "session_lost";
 
 export function parseKind(raw: string): Kind {
   switch (raw) {
-    case kindSession:
-    case kindMessage:
-    case kindToolUse:
-    case kindToolResult:
-    case kindPermission:
-    case kindPermissionResolved:
-    case kindTurnEnd:
-    case kindError:
-    case kindRewrite:
-    case kindNoticeSent:
-    case kindCompacted:
-    case kindCleared:
+    case "session":
+    case "message":
+    case "tool_use":
+    case "tool_result":
+    case "permission_request":
+    case "permission_resolved":
+    case "turn_end":
+    case "error":
+    case "rewrite":
+    case "notice_sent":
+    case "compacted":
+    case "cleared":
       return raw;
   }
   throw new ValidationError(`記録の種類 ${quote(raw)} が正しくありません`);
-}
-
-export function isSession(k: Kind): boolean {
-  return k === kindSession;
-}
-export function isMessage(k: Kind): boolean {
-  return k === kindMessage;
-}
-export function isToolUse(k: Kind): boolean {
-  return k === kindToolUse;
-}
-export function isToolResult(k: Kind): boolean {
-  return k === kindToolResult;
-}
-export function isPermission(k: Kind): boolean {
-  return k === kindPermission;
-}
-export function isPermissionResolved(k: Kind): boolean {
-  return k === kindPermissionResolved;
-}
-export function isTurnEnd(k: Kind): boolean {
-  return k === kindTurnEnd;
-}
-export function isError(k: Kind): boolean {
-  return k === kindError;
-}
-export function isRewrite(k: Kind): boolean {
-  return k === kindRewrite;
-}
-export function isNoticeSent(k: Kind): boolean {
-  return k === kindNoticeSent;
-}
-export function isCompacted(k: Kind): boolean {
-  return k === kindCompacted;
-}
-export function isCleared(k: Kind): boolean {
-  return k === kindCleared;
-}
-export function isSessionLost(k: Kind): boolean {
-  return k === kindSessionLost;
 }
 
 // リードの名前(記録の送り手として使う)。
@@ -118,50 +64,26 @@ export const sessionRestarted =
 // メッセージの話し手。message でない記録では空。
 export type Role = "user" | "assistant";
 
-export const roleUser: Role = "user";
-export const roleAssistant: Role = "assistant";
-
 export function parseRole(raw: string): Role {
   switch (raw) {
-    case roleUser:
-    case roleAssistant:
+    case "user":
+    case "assistant":
       return raw;
   }
   throw new ValidationError(`記録の話し手 ${quote(raw)} が正しくありません`);
 }
 
-export function isUser(r: Role | ""): boolean {
-  return r === roleUser;
-}
-export function isAssistant(r: Role | ""): boolean {
-  return r === roleAssistant;
-}
-
 // 許可確認の結果。permission_resolved でない記録では空。
 export type Outcome = "allow" | "deny" | "expired";
 
-export const outcomeAllow: Outcome = "allow";
-export const outcomeDeny: Outcome = "deny";
-export const outcomeExpired: Outcome = "expired";
-
 export function parseOutcome(raw: string): Outcome {
   switch (raw) {
-    case outcomeAllow:
-    case outcomeDeny:
-    case outcomeExpired:
+    case "allow":
+    case "deny":
+    case "expired":
       return raw;
   }
   throw new ValidationError(`許可確認の結果 ${quote(raw)} が正しくありません`);
-}
-
-export function isAllow(o: Outcome | ""): boolean {
-  return o === outcomeAllow;
-}
-export function isDeny(o: Outcome | ""): boolean {
-  return o === outcomeDeny;
-}
-export function isExpired(o: Outcome | ""): boolean {
-  return o === outcomeExpired;
 }
 
 // Event の組み立てに使う値。kind のほかは、書かなければゼロ値になる。
@@ -247,8 +169,8 @@ export class Event {
   // この記録と o が同じメッセージの記録か。溜め置きと時系列に入れた、同じ文を見分ける。
   sameMessage(o: Event): boolean {
     return (
-      isMessage(this.kind) &&
-      isMessage(o.kind) &&
+      this.kind === "message" &&
+      o.kind === "message" &&
       this.at.getTime() === o.at.getTime() &&
       this.role === o.role &&
       this.from === o.from &&

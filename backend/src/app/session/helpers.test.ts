@@ -73,7 +73,7 @@ export function newTask(name: string, sid: string): task.Task {
     fspathtest.abs("/ws/alpha/tasks/fix-login/" + name),
     branch.newName("fix-login"),
     branch.newName("main"),
-    agent.approvalApproved,
+    "approved",
   );
   if (sid !== "") {
     a = a.withSession(agent.newSessionID(sid));
@@ -187,14 +187,14 @@ export function events(e: Env): Promise<timeline.Event[]> {
 
 export async function permissionItem(e: Env, requestID: string): Promise<timeline.Item> {
   const items = await e.m.timeline(e.id);
-  const it = items.find((it) => timeline.isItemPermission(it.kind) && it.requestID === requestID);
+  const it = items.find((it) => it.kind === "permission" && it.requestID === requestID);
   if (it === undefined) throw new Error(`no permission item ${requestID}`);
   return it;
 }
 
 export async function questionItem(e: Env, requestID: string): Promise<timeline.Item> {
   const items = await e.m.timeline(e.id);
-  const it = items.find((it) => timeline.isItemQuestion(it.kind) && it.requestID === requestID);
+  const it = items.find((it) => it.kind === "question" && it.requestID === requestID);
   if (it === undefined) throw new Error(`no question item ${requestID}`);
   return it;
 }
@@ -215,7 +215,7 @@ export function describeEvents(evs: readonly Event[]): string[] {
 
 export function permissionEvent(requestID: string): timeline.Event {
   return new timeline.Event({
-    kind: timeline.kindPermission,
+    kind: "permission_request",
     at: now,
     requestID,
     toolName: "Bash",
@@ -225,15 +225,15 @@ export function permissionEvent(requestID: string): timeline.Event {
 
 export function cancelEvent(requestID: string): timeline.Event {
   return new timeline.Event({
-    kind: timeline.kindPermissionResolved,
+    kind: "permission_resolved",
     at: now,
     requestID,
-    outcome: timeline.outcomeExpired,
+    outcome: "expired",
   });
 }
 
 export function turnEnd(): timeline.Event {
-  return new timeline.Event({ kind: timeline.kindTurnEnd, at: now });
+  return new timeline.Event({ kind: "turn_end", at: now });
 }
 
 // resolvedEvents は、保存した記録と発行した記録のうち、requestID の permission_resolved をそれぞれ返す。
@@ -241,12 +241,12 @@ export async function resolvedEvents(
   e: Env,
   requestID: string,
 ): Promise<{ saved: timeline.Event[]; published: timeline.Event[] }> {
-  const saved = (await events(e)).filter((ev) => timeline.isPermissionResolved(ev.kind) && ev.requestID === requestID);
+  const saved = (await events(e)).filter((ev) => ev.kind === "permission_resolved" && ev.requestID === requestID);
   const published: timeline.Event[] = [];
   for (const ev of e.rec.events()) {
     if (
       ev.type === "AgentEventAppended" &&
-      timeline.isPermissionResolved(ev.event.kind) &&
+      ev.event.kind === "permission_resolved" &&
       ev.event.requestID === requestID
     ) {
       published.push(ev.event);
@@ -272,7 +272,7 @@ export const askInput = {
 
 export function questionEvent(requestID: string): timeline.Event {
   return new timeline.Event({
-    kind: timeline.kindPermission,
+    kind: "permission_request",
     at: now,
     requestID,
     toolName: "AskUserQuestion",
@@ -293,7 +293,7 @@ export function waitCommands(e: Env, want: command.Command[]): Promise<void> {
 
 // fromEvent は from から届いたメッセージの記録を作る。
 export function fromEvent(from: string, text: string): timeline.Event {
-  return new timeline.Event({ kind: timeline.kindMessage, at: now, role: timeline.roleUser, from, text });
+  return new timeline.Event({ kind: "message", at: now, role: "user", from, text });
 }
 
 export function deliver(e: Env, ev: timeline.Event): Promise<void> {
@@ -307,8 +307,8 @@ export function queued(e: Env): Promise<timeline.Event[]> {
 // lose は claude と同じく、再開するセッションが無いことを知らせて終わる。
 export function lose(e: Env): void {
   const p = e.cli.last();
-  p.emit(new timeline.Event({ kind: timeline.kindSessionLost, at: now }));
-  p.emit(new timeline.Event({ kind: timeline.kindError, at: now, text: "claude が終了しました（コード 1）" }));
+  p.emit(new timeline.Event({ kind: "session_lost", at: now }));
+  p.emit(new timeline.Event({ kind: "error", at: now, text: "claude が終了しました（コード 1）" }));
   p.close();
 }
 

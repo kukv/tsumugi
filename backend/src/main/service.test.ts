@@ -5,7 +5,6 @@ import * as attentiontest from "../app/attention/attentiontest/fake";
 import { Watcher } from "../app/attention/watcher";
 import { Service as SettingsService } from "../app/settings/service";
 import * as tasktest from "../app/task/tasktest/fake";
-import * as agent from "../domain/agent/agent";
 import { ConflictError, NotFoundError, ValidationError } from "../domain/errors";
 import * as repo from "../domain/repo/repo";
 import * as settings from "../domain/settings/settings";
@@ -248,11 +247,11 @@ describe("setSpecReview", () => {
 
   test("要らないにすると承認待ちのエージェントを承認済みにして保存し、要るにしても戻さない", async () => {
     const { tk } = leadTask();
-    const pending = tk.with({ agents: tk.agents.map((a) => a.with({ approval: agent.approvalPending })) });
+    const pending = tk.with({ agents: tk.agents.map((a) => a.with({ approval: "pending" })) });
     const { s, tasks } = newEnv([alphaOf(tk)], [pending], []);
     await s.setSpecReview("alpha", false);
     const approved = (await tasks.find(tk.id)).agents.map((a) => a.approval);
-    expect(approved).toEqual(tk.agents.map(() => agent.approvalApproved));
+    expect(approved).toEqual(tk.agents.map(() => "approved"));
     await s.setSpecReview("alpha", true);
     expect((await tasks.find(tk.id)).agents.map((a) => a.approval)).toEqual(approved);
   });
@@ -465,7 +464,7 @@ describe("setViewing は見ている会話を通知から外す", () => {
         w.publish({
           type: "AgentEventAppended",
           agent: a.id,
-          event: new timeline.Event({ kind: timeline.kindPermission, requestID, toolName: "Bash" }),
+          event: new timeline.Event({ kind: "permission_request", requestID, toolName: "Bash" }),
         });
         await log.waitFor(calls, 1000);
         await settle();

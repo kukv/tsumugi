@@ -5,45 +5,13 @@ import type { CI } from "./checks";
 // PR の状態。
 export type State = "draft" | "open" | "merged" | "closed";
 
-export const stateDraft: State = "draft";
-export const stateOpen: State = "open";
-export const stateMerged: State = "merged";
-export const stateClosed: State = "closed";
-
-export function isDraft(s: State): boolean {
-  return s === stateDraft;
-}
-export function isMerged(s: State): boolean {
-  return s === stateMerged;
-}
-export function isClosed(s: State): boolean {
-  return s === stateClosed;
-}
 // まだ閉じていない状態(draft, open)かを返す。
 export function isOpen(s: State): boolean {
-  return s === stateOpen || isDraft(s);
+  return s === "open" || s === "draft";
 }
 
 // PR のレビューの状況。
 export type Review = "none" | "required" | "approved" | "changes_requested";
-
-export const reviewNone: Review = "none";
-export const reviewRequired: Review = "required";
-export const reviewApproved: Review = "approved";
-export const reviewChangesRequested: Review = "changes_requested";
-
-export function isNone(r: Review): boolean {
-  return r === reviewNone;
-}
-export function isRequired(r: Review): boolean {
-  return r === reviewRequired;
-}
-export function isApproved(r: Review): boolean {
-  return r === reviewApproved;
-}
-export function isChangesRequested(r: Review): boolean {
-  return r === reviewChangesRequested;
-}
 
 // エージェントのブランチの PR。
 export type PullRequest = {

@@ -404,14 +404,14 @@ describe("TestMembersListsAgentsWithStatus", () => {
   test("誰が呼んでも、リードを除いた同じタスクのエージェント", async () => {
     const tk = teamTask();
     const e = newEnv(tk);
-    e.sessions.statuses.set(at(tk.agents, 0).id.toString(), agent.statusWorking);
-    e.sessions.statuses.set(leadOf(tk).id.toString(), agent.statusIdle);
+    e.sessions.statuses.set(at(tk.agents, 0).id.toString(), "working");
+    e.sessions.statuses.set(leadOf(tk).id.toString(), "idle");
 
     for (const caller of [leadOf(tk).id, at(tk.agents, 1).id]) {
       const got = await e.svc.list(caller);
       const want: Member[] = [
-        { agent: at(tk.agents, 0), status: agent.statusWorking },
-        { agent: at(tk.agents, 1), status: agent.statusStopped },
+        { agent: at(tk.agents, 0), status: "working" },
+        { agent: at(tk.agents, 1), status: "stopped" },
       ];
       expect(got).toEqual(want);
     }
@@ -607,9 +607,9 @@ describe("TestMembersText", () => {
     const zt = newAgent("warden-tf");
     const app = newAgent("app").with({ branch: branch.zeroName });
     const got = membersText([
-      { agent: br, status: agent.statusWorking },
-      { agent: zt, status: agent.statusIdle },
-      { agent: app, status: agent.statusIdle },
+      { agent: br, status: "working" },
+      { agent: zt, status: "idle" },
+      { agent: app, status: "idle" },
     ]);
     const want =
       "aurora: リポ " +
@@ -709,7 +709,7 @@ describe("wsTools から Manager へ", () => {
     const env = newManagerEnv();
     const o = leadOf(env.tk);
     const br = at(env.tk.agents, 0);
-    const tools = wsTools(agent.roleLead, o.id, env.svc, false);
+    const tools = wsTools("lead", o.id, env.svc, false);
 
     const res = await wsMsg(tools).handle({ to: "aurora", text: "直して" });
     expect(res).toEqual({ text: "aurora に送りました", isError: false });
@@ -729,7 +729,7 @@ describe("wsTools から Manager へ", () => {
     const start = spyOn(env.cli, "start");
     const warn = spyOn(console, "warn").mockImplementation(() => {});
     try {
-      const tools = wsTools(agent.roleLead, o.id, env.svc, false);
+      const tools = wsTools("lead", o.id, env.svc, false);
       const res = await wsMsg(tools).handle({ to: "aurora", text: "直して" });
       expect(res.isError).toBe(false);
       expect(res.text).toBe(
@@ -826,7 +826,7 @@ describe("TestApproveTool", () => {
 
 describe("TestApproveDeliverFails", () => {
   const approveTool = (e: ReturnType<typeof newEnv>, tk: ReturnType<typeof teamTask>) =>
-    wsTools(agent.roleLead, leadOf(tk).id, e.svc, true)
+    wsTools("lead", leadOf(tk).id, e.svc, true)
       .find((t) => t.name === "ws_approve")
       ?.handle({ name: "aurora" });
 

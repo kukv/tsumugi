@@ -16,7 +16,7 @@ export type Resumption = {
 
 // current は記録の順に、書き直した発言から書き直しの記録までを除く。
 export function current(events: readonly event.Event[]): readonly event.Event[] {
-  if (!events.some((ev) => event.isRewrite(ev.kind))) return events;
+  if (!events.some((ev) => ev.kind === "rewrite")) return events;
   return keptIndexes(events).flatMap((i) => events[i] ?? []);
 }
 
@@ -32,7 +32,7 @@ export function rewritable(events: readonly event.Event[], session: string): Rea
   const kept = current(events);
   const from = barrier(kept);
   for (const [i, ev] of kept.entries()) {
-    if (event.isSession(ev.kind)) running = ev.sessionID;
+    if (ev.kind === "session") running = ev.sessionID;
     if (isAct(ev)) acted = true;
     if (isPoint(ev) && session !== "" && running === session) point = ev.messageID;
     if (i >= from && isOwn(ev) && ev.messageID !== "" && (point !== "" || !acted)) out.set(ev.messageID, point);
@@ -48,7 +48,7 @@ export function beforeCompaction(events: readonly event.Event[], messageID: stri
 
 // barrier は、kept の最後の圧縮のあとで、最初に戻り先にできる記録の位置。まだ無ければ末尾、圧縮が無ければ 0。
 function barrier(kept: readonly event.Event[]): number {
-  const at = kept.findLastIndex((ev) => event.isCompacted(ev.kind));
+  const at = kept.findLastIndex((ev) => ev.kind === "compacted");
   if (at < 0) return 0;
   const next = kept.findIndex((ev, i) => i > at && isPoint(ev));
   return next < 0 ? kept.length : next;
@@ -61,11 +61,11 @@ function barrier(kept: readonly event.Event[]): number {
 // ID が残っても、それが取り消しの知らせなど先に送った文への返事だけなら、書き直した発言まではまだ読まれていないので、送り直す。
 // 始め直しの知らせがあれば済んでいる(要約と一緒に届け直してある)。
 export function resumption(events: readonly event.Event[]): Resumption | undefined {
-  const at = events.findLastIndex((ev) => event.isRewrite(ev.kind));
+  const at = events.findLastIndex((ev) => ev.kind === "rewrite");
   const last = events[at];
   if (last === undefined || events.slice(at + 1).some(isNotice)) return undefined;
   const unread = unreadIndexes(events);
-  if (events.slice(at + 1).some((ev) => isPoint(ev) || event.isCompacted(ev.kind))) {
+  if (events.slice(at + 1).some((ev) => isPoint(ev) || ev.kind === "compacted")) {
     // そのあとにふつうに送った発言は入れない
     const fresh = events.findIndex((ev, i) => i > at && isOwn(ev));
     const resend = events.filter((_, i) => i <= fresh && unread.has(i));
@@ -82,18 +82,18 @@ export function resumption(events: readonly event.Event[]): Resumption | undefin
 
 // needsNotice は、取り消したことをエージェントに知らせるべきかを返す。消えた分に、道具の呼び出しか、ほかの相手から届いた文があるとき。
 export function needsNotice(dropped: readonly event.Event[]): boolean {
-  return dropped.some((ev) => event.isToolUse(ev.kind) || isReceived(ev));
+  return dropped.some((ev) => ev.kind === "tool_use" || isReceived(ev));
 }
 
 // isUnseenNotice は、エージェントに送る文が、会話に出ない知らせ(書き直しの知らせと、始め直しの要約)かを返す。
 // アプリからの文のうち、ID があるのはこの 2 つだけ。
 export function isUnseenNotice(ev: event.Event): boolean {
-  return event.isMessage(ev.kind) && ev.from === event.fromApp && ev.messageID !== "";
+  return ev.kind === "message" && ev.from === event.fromApp && ev.messageID !== "";
 }
 
 // submitsSpec は、記録の中でエージェントが spec の承認を求めたかを返す。
 export function submitsSpec(events: readonly event.Event[]): boolean {
-  return events.some((ev) => event.isToolUse(ev.kind) && ev.toolName === toolWsSpec);
+  return events.some((ev) => ev.kind === "tool_use" && ev.toolName === toolWsSpec);
 }
 
 // vanishing は、発言 messageID を書き直すと残っている記録から消えるものを返す。
@@ -119,7 +119,7 @@ export function settle(events: readonly event.Event[], queued: readonly event.Ev
   const kept = current(events);
   const shown = (q: event.Event) => kept.some((ev) => ev.sameMessage(q));
   const recorded = (q: event.Event) => events.some((ev) => ev.sameMessage(q));
-  const at = events.findLast((ev) => event.isRewrite(ev.kind))?.at.getTime() ?? -Infinity;
+  const at = events.findLast((ev) => ev.kind === "rewrite")?.at.getTime() ?? -Infinity;
   const isNew = (q: event.Event) => q.from === event.fromApp && !recorded(q) && q.at.getTime() > at;
   const keep = queued.filter((q) => shown(q) || isNew(q) || (!isOwn(q) && recorded(q)));
   return { keep, restore: keep.filter((q) => !shown(q) && recorded(q)) };
@@ -127,14 +127,14 @@ export function settle(events: readonly event.Event[], queued: readonly event.Ev
 
 // isOwn は、利用者がその会話の相手に書いた発言かを返す。
 export function isOwn(ev: event.Event): boolean {
-  return event.isMessage(ev.kind) && event.isUser(ev.role) && ev.from === "" && ev.to === "";
+  return ev.kind === "message" && ev.role === "user" && ev.from === "" && ev.to === "";
 }
 
 // isReceived は、ほかの相手(リードやエージェント)から届いた文か、利用者がほかの相手に書いた発言の写しかを返す。
 export function isReceived(ev: event.Event): boolean {
   return (
-    event.isMessage(ev.kind) &&
-    event.isUser(ev.role) &&
+    ev.kind === "message" &&
+    ev.role === "user" &&
     ev.from !== event.fromApp &&
     ev.from !== event.fromAppToUser &&
     !isOwn(ev)
@@ -143,17 +143,17 @@ export function isReceived(ev: event.Event): boolean {
 
 // エージェントがしたこと(応答か道具の呼び出し)か。
 function isAct(ev: event.Event): boolean {
-  return event.isToolUse(ev.kind) || (event.isMessage(ev.kind) && event.isAssistant(ev.role));
+  return ev.kind === "tool_use" || (ev.kind === "message" && ev.role === "assistant");
 }
 
 // 戻り先にできる記録か。サブエージェントのものと古い記録は ID が無い。
 function isPoint(ev: event.Event): boolean {
-  return ev.messageID !== "" && (isAct(ev) || event.isToolResult(ev.kind));
+  return ev.messageID !== "" && (isAct(ev) || ev.kind === "tool_result");
 }
 
 // 利用者に向けたアプリからの知らせ(始め直し)か。
 function isNotice(ev: event.Event): boolean {
-  return event.isMessage(ev.kind) && ev.from === event.fromAppToUser;
+  return ev.kind === "message" && ev.from === event.fromAppToUser;
 }
 
 // kept(残っている記録の位置)から、書き直した発言より後を外す。
@@ -168,7 +168,7 @@ function cut(events: readonly event.Event[], kept: number[], rewrite: event.Even
 function keptIndexes(events: readonly event.Event[]): readonly number[] {
   const kept: number[] = [];
   events.forEach((ev, i) => {
-    if (event.isRewrite(ev.kind)) cut(events, kept, ev);
+    if (ev.kind === "rewrite") cut(events, kept, ev);
     else kept.push(i);
   });
   return kept;
@@ -184,7 +184,7 @@ function pointIndex(events: readonly event.Event[], at: number): number {
 function droppedAt(events: readonly event.Event[], at: number): readonly event.Event[] {
   const kept = new Set(keptIndexes(events.slice(0, at + 1)));
   const point = pointIndex(events, at);
-  return events.filter((ev, i) => i > point && i < at && !kept.has(i) && !event.isRewrite(ev.kind));
+  return events.filter((ev, i) => i > point && i < at && !kept.has(i) && ev.kind !== "rewrite");
 }
 
 // unreadIndexes は、残っている発言のうち、読まれたと言い切れないものの位置を返す。迷ったら読まれていないとする。
@@ -219,7 +219,7 @@ function unreadIndexes(events: readonly event.Event[]): ReadonlySet<number> {
   };
 
   events.forEach((ev, i) => {
-    if (event.isRewrite(ev.kind)) {
+    if (ev.kind === "rewrite") {
       cut(events, kept, ev);
       const point = pointIndex(events, i);
       const unread = kept.filter((k) => {
@@ -246,13 +246,13 @@ function unreadIndexes(events: readonly event.Event[]): ReadonlySet<number> {
       if (!busy && queue().length === 0) begin(i);
       else waiting.set(i, Infinity);
       busy = true;
-    } else if (event.isSession(ev.kind)) {
+    } else if (ev.kind === "session") {
       const [head, ...rest] = queue();
       if (!hidden && head !== undefined && rest.length === 0) begin(head);
-    } else if (event.isTurnEnd(ev.kind) || (event.isToolResult(ev.kind) && isPoint(ev))) {
-      const since = event.isTurnEnd(ev.kind) ? -1 : i;
+    } else if (ev.kind === "turn_end" || (ev.kind === "tool_result" && isPoint(ev))) {
+      const since = ev.kind === "turn_end" ? -1 : i;
       for (const [k, v] of waiting) waiting.set(k, Math.min(v, since));
-      if (!event.isTurnEnd(ev.kind)) return;
+      if (ev.kind !== "turn_end") return;
       if (own >= 0) ended.add(own);
       own = -1;
       busy = false;
@@ -279,5 +279,5 @@ function unreadIndexes(events: readonly event.Event[]): ReadonlySet<number> {
 
 // エージェントに送った発言か(送り手は問わない)。
 function isSent(ev: event.Event): boolean {
-  return event.isMessage(ev.kind) && event.isUser(ev.role) && !isNotice(ev);
+  return ev.kind === "message" && ev.role === "user" && !isNotice(ev);
 }

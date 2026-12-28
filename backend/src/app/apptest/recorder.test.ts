@@ -16,7 +16,7 @@ describe("Recorder", () => {
   test("events は受け取った順に返し、返した配列を変えても中身は変わらない", () => {
     const r = new Recorder();
     const a = changed();
-    const b = status(agent.statusIdle);
+    const b = status("idle");
     r.publish(a);
     r.publish(b);
     const got = r.events();
@@ -27,18 +27,18 @@ describe("Recorder", () => {
 
   test("waitFor はもう届いたイベントからも探し、最初に合うものを返す", async () => {
     const r = new Recorder();
-    const first = status(agent.statusWorking);
+    const first = status("working");
     r.publish(changed());
     r.publish(first);
-    r.publish(status(agent.statusWorking));
+    r.publish(status("working"));
     expect(await r.waitFor((e) => e.type === "AgentStatusChanged", 1000)).toBe(first);
   });
 
   test("waitFor はあとから届いたイベントで決まる", async () => {
     const r = new Recorder();
-    const want = status(agent.statusIdle);
-    const waiting = r.waitFor((e) => e.type === "AgentStatusChanged" && agent.isIdle(e.status), 1000);
-    r.publish(status(agent.statusWorking));
+    const want = status("idle");
+    const waiting = r.waitFor((e) => e.type === "AgentStatusChanged" && e.status === "idle", 1000);
+    r.publish(status("working"));
     r.publish(want);
     expect(await waiting).toBe(want);
   });

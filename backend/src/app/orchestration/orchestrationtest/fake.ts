@@ -165,7 +165,7 @@ export class Sessions implements OrchestrationSessions {
   }
 
   status(id: agent.ID): agent.Status {
-    return this.statuses.get(id.toString()) ?? agent.statusStopped;
+    return this.statuses.get(id.toString()) ?? "stopped";
   }
 
   async refreshSandbox(id: agent.ID, signal?: AbortSignal): Promise<void> {

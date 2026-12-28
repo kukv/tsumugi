@@ -218,11 +218,11 @@ function pullRequest(p: PrRow): outcome.PullRequest {
 export function stateOf(state: string, draft: boolean): outcome.State {
   switch (state) {
     case "MERGED":
-      return outcome.stateMerged;
+      return "merged";
     case "CLOSED":
-      return outcome.stateClosed;
+      return "closed";
     case "OPEN":
-      return draft ? outcome.stateDraft : outcome.stateOpen;
+      return draft ? "draft" : "open";
     default:
       throw new Error(`知らない state ${quote(state)}`);
   }
@@ -231,13 +231,13 @@ export function stateOf(state: string, draft: boolean): outcome.State {
 export function reviewOf(decision: string): outcome.Review {
   switch (decision) {
     case "APPROVED":
-      return outcome.reviewApproved;
+      return "approved";
     case "CHANGES_REQUESTED":
-      return outcome.reviewChangesRequested;
+      return "changes_requested";
     case "REVIEW_REQUIRED":
-      return outcome.reviewRequired;
+      return "required";
     default:
-      return outcome.reviewNone;
+      return "none";
   }
 }
 
@@ -269,25 +269,25 @@ export function check(c: CheckRow): outcome.Check {
 }
 
 function checkRunResult(status: string, conclusion: string): outcome.Result {
-  if (status !== "COMPLETED") return outcome.resultPending;
+  if (status !== "COMPLETED") return "pending";
   switch (conclusion) {
     case "SUCCESS":
     case "NEUTRAL":
     case "SKIPPED":
-      return outcome.resultSuccess;
+      return "success";
     default:
-      return outcome.resultFailure;
+      return "failure";
   }
 }
 
 function statusContextResult(state: string): outcome.Result {
   switch (state) {
     case "SUCCESS":
-      return outcome.resultSuccess;
+      return "success";
     case "PENDING":
     case "EXPECTED":
-      return outcome.resultPending;
+      return "pending";
     default:
-      return outcome.resultFailure;
+      return "failure";
   }
 }

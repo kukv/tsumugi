@@ -216,7 +216,7 @@ describe("Review Focus", () => {
     const s = open(dir);
     const tasks = Array.from({ length: 20 }, () => newTask());
     const id = agent.newID();
-    const ev = new timeline.Event({ kind: timeline.kindMessage, at: new Date(0), role: timeline.roleUser, text: "x" });
+    const ev = new timeline.Event({ kind: "message", at: new Date(0), role: "user", text: "x" });
     await Promise.all([
       ...tasks.map((t) => s.tasks().save(t)),
       s.workspaces().save(newWorkspace()),

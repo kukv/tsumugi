@@ -8,7 +8,6 @@ import * as command from "../../../domain/command/command";
 import { ConflictError } from "../../../domain/errors";
 import * as fspath from "../../../domain/fspath/fspath";
 import * as model from "../../../domain/model/model";
-import * as timeline from "../../../domain/timeline/timeline";
 import { cleanup as cleanupGuard, leadScope, scope, tempDir as guardTempDir } from "../helpers.test";
 import { ClaudeAdapter, findGitBash, probeOptions, windowsOptions } from "./adapter";
 import { type FakeOptions, fakeSpawner } from "./fake.test";
@@ -262,7 +261,7 @@ describe("ガードのフックと道具の配線", () => {
         { ...startOpts(wt), guard: scope(wt) },
       );
       const evs = await drain(p);
-      const errs = evs.filter((ev) => timeline.isError(ev.kind));
+      const errs = evs.filter((ev) => ev.kind === "error");
       expect(errs.length).toBe(1);
       expect(errs[0]?.text).toContain("does not honor onFailure");
       // Windows の SDK は SIGTERM を送らず、5 秒待ってから SIGKILL で止める
@@ -280,7 +279,7 @@ describe("ガードのフックと道具の配線", () => {
         { ...startOpts(wt), guard: scope(wt) },
       );
       const evs = await drain(p);
-      const errs = evs.filter((ev) => timeline.isError(ev.kind));
+      const errs = evs.filter((ev) => ev.kind === "error");
       expect(errs.length).toBe(1);
       expect(errs[0]?.text).toContain("does not honor onFailure");
       expect(f.last().exitCode).toBe(143);

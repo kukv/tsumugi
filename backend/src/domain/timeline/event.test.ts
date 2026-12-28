@@ -4,7 +4,7 @@ import * as attachment from "../attachment/attachment";
 import * as timeline from "./timeline";
 
 describe("TestPrompt", () => {
-  const msg = { kind: timeline.kindMessage, role: timeline.roleUser } as const;
+  const msg = { kind: "message", role: "user" } as const;
   const tests: { name: string; ev: timeline.Event; want: string }[] = [
     { name: "利用者の発言", ev: new timeline.Event({ ...msg, text: "直して" }), want: "直して" },
     {
