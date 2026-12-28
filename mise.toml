@@ -1,7 +1,7 @@
 [tools]
 node = "26.15.1"
 # 依存の管理(ルートの workspaces と bun.lock)。Hutch が同梱する Bun と同じ版にする
-bun = "1.4.5"
+bun = "1.5.0"
 
 # Electrobun のビルドの道具。install.sh は ~/.zshrc を書き換えるので、mise で入れる。
 # 上げるときは https://hutch.blackboard.sh/hutch/releases/<version>/manifest.json から OS ごとの URL と sha256 を写す(Renovate では上がらない)
