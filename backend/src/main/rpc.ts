@@ -23,6 +23,10 @@ type DesktopRequest = "pickFolder" | "openUrl" | "openPolicy";
 export type DesktopHandlers = Pick<Handlers, DesktopRequest>;
 export type CoreHandlers = Omit<Handlers, DesktopRequest>;
 
+// ViewingHandlers は接続ごとの状態を変える受け手(connection.ts)。SharedHandlers はどの接続でも同じ受け手。
+export type ViewingHandlers = Pick<CoreHandlers, "setViewing">;
+export type SharedHandlers = Omit<CoreHandlers, keyof ViewingHandlers>;
+
 // wrapper は、関数を要求の受け手にするものを返す。受け手は、関数が投げても(同期でも、Error でない値でも)、失敗の結果にして返す。
 // marshal は投げられたものを画面に返す形にする(errors.ts の errorMarshaler)。
 // closing は終わり始めたか(shutdown.ts の started)。終わり始めたら、関数を呼ばずに conflict で断る
@@ -53,7 +57,7 @@ export function coreHandlers(
   service: Service,
   marshal: (e: unknown) => Promise<ApiErrorBody>,
   closing?: () => boolean,
-): CoreHandlers {
+): SharedHandlers {
   const wrap = wrapper(marshal, closing);
   const s = service;
   return {
@@ -84,7 +88,6 @@ export function coreHandlers(
     discardTask: wrap((p) => s.discardTask(p.taskId)),
     archiveTask: wrap((p) => s.archiveTask(p.taskId)),
     restoreTask: wrap((p) => s.restoreTask(p.taskId)),
-    setViewing: wrap((p) => s.setViewing(p.agentId)),
     closeWorkspace: wrap((p) => s.closeWorkspace(p.name, p.removeDir)),
     policy: wrap((p) => s.policy(p.name)),
     savePolicy: wrap((p) => s.savePolicy(p.name, p.text, p.base)),

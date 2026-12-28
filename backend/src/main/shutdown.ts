@@ -7,13 +7,12 @@ import { errorText } from "../domain/errors";
 const shutdownTimeoutMs = 10_000;
 
 // Steps は片づけ。この順で流す。
-// stopAll はエージェントを全部止める(止めているあいだも状態を発行するので、見張りと送り先はまだ外さない)。
-// closeWatcher は返事待ちの見張りを止める。disconnect はイベントの送り先を外す。
+// stopAll はエージェントを全部止める(止めているあいだも状態を発行するので、接続はまだ閉じない)。
+// closeConnections はつながっている接続を全部閉じる(それぞれ、見張り → 送り先)。
 // killAll は片づけが上限に当たったときだけ呼ぶ。残ったエージェントを子孫ごと同期で止める(このあとすぐ終えるので待てない)。
 export type Steps = {
   readonly stopAll: () => Promise<void>;
-  readonly closeWatcher: () => Promise<void>;
-  readonly disconnect: () => void;
+  readonly closeConnections: () => Promise<void>;
   readonly killAll: () => void;
 };
 
@@ -61,8 +60,7 @@ export class Shutdown {
     const s = this.steps;
     for (const [what, step] of [
       ["エージェントを止められません", s.stopAll],
-      ["返事待ちの見張りを止められません", s.closeWatcher],
-      ["イベントの送り先を外せません", async () => s.disconnect()],
+      ["接続を閉じられません", s.closeConnections],
     ] as const) {
       try {
         await step();

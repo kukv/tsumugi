@@ -2,8 +2,6 @@
 import { Recorder } from "../app/apptest/recorder";
 import * as attachmenttest from "../app/attachment/attachmenttest/fake";
 import { Service as AttachmentService } from "../app/attachment/service";
-import * as attentiontest from "../app/attention/attentiontest/fake";
-import { Watcher } from "../app/attention/watcher";
 import { Service as OrchestrationService } from "../app/orchestration/service";
 import * as outcometest from "../app/outcome/outcometest/fake";
 import { Service as OutcomeService } from "../app/outcome/service";
@@ -178,7 +176,6 @@ export function newEnv(
     newTaskID: task.newID,
     newAgentID: agent.newID,
   });
-  const log = new attentiontest.Log();
   const outlog = new outcometest.Log();
   const picked: string[] = [];
   const opened: string[] = [];
@@ -196,19 +193,13 @@ export function newEnv(
       reviews: { required: async () => true },
       now: () => new Date(),
     }),
-    // Outcomes と Attention は使わないが、型で要るので使わないフェイクで組む
+    // Outcomes は使わないが、型で要るので使わないフェイクで組む
     outcomes: new OutcomeService({
       tasks,
       git: new outcometest.Git({ log: outlog }),
       gitHub: new outcometest.GitHub({ log: outlog, origin: outcome.newRemote("github.com", "kukv", "tsumugi", true) }),
       sessions,
       now: () => new Date(),
-    }),
-    attention: new Watcher({
-      tasks,
-      notifier: new attentiontest.Notifier(log),
-      badge: new attentiontest.Badge(log),
-      focused: () => true,
     }),
     attachments: new AttachmentService({
       store: files,

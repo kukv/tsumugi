@@ -5,6 +5,7 @@ import * as branch from "../domain/branch/branch";
 import * as workspace from "../domain/workspace/workspace";
 import * as fspathtest from "../fspathtest/fspathtest";
 import { maxRequestTime, type TsumugiRPC } from "../rpc/schema";
+import { type Connection, viewingHandlers } from "./connection";
 import { type Desktop, desktopHandlers } from "./desktop";
 import { errorMarshaler } from "./errors";
 import { newEnv, leadTask, stopLive } from "./helpers.test";
@@ -96,8 +97,7 @@ function env(ws: readonly workspace.Workspace[] = []) {
 
 // wired は、呼ばれたメソッドの名前と引数を calls に残して mark を返す偽物に、全部の受け手を結ぶ。
 function wired(calls: unknown[][], mark: unknown) {
-  // どのメソッドも残すだけの偽物なので、型は Service と Desktop の両方として渡す
-  const fake = new Proxy(
+  const fake: object = new Proxy(
     {},
     {
       get:
@@ -107,9 +107,14 @@ function wired(calls: unknown[][], mark: unknown) {
           return mark;
         },
     },
-  ) as Service & Desktop;
+  );
   const marshal = () => Promise.reject(new Error("呼ばれないはず"));
-  return { ...coreHandlers(fake, marshal), ...desktopHandlers(fake, marshal) };
+  // どのメソッドも残すだけの偽物なので、どの型としても渡す
+  return {
+    ...coreHandlers(fake as Service, marshal),
+    ...viewingHandlers(fake as Connection, marshal),
+    ...desktopHandlers(fake as Desktop, marshal),
+  };
 }
 
 describe("受け手の結線", () => {

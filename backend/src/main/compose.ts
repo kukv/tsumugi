@@ -1,5 +1,4 @@
 import { Service as AttachmentService } from "../app/attachment/service";
-import { Watcher } from "../app/attention/watcher";
 // 各層を手で組み立てる。起動の順は compose のコメントに書く。
 // Electrobun に触れるもの(Host)と、利用者の環境に触れるもの(System)は引数で受け、テストでは偽物に差し替える。
 // 前の版から変えたところ:
@@ -7,6 +6,7 @@ import { Watcher } from "../app/attention/watcher";
 // - filestore.open は ghq root を受けない(前の版からの移行が無い)。ghq root は置き場所の候補にだけ使う。
 // - 窓は compose のあとで index.ts が作る。start で通知の受け手と見張りを始め、イベントの送り先を結ぶ。
 // - 版の確かめ(claude --version)は待たずに窓を出す。警告の欄の要求が、確かめが終わるのを待つ。
+import type * as app from "../app/events";
 import { Publishers } from "../app/events";
 import { Service as OrchestrationService } from "../app/orchestration/service";
 import { Service as OutcomeService } from "../app/outcome/service";
@@ -36,11 +36,12 @@ import { withTimeout } from "../infra/proc/proc";
 import { Scanner } from "../infra/reposcan/reposcan";
 import { importEnv } from "../infra/shellenv/shellenv";
 import { Dirs } from "../infra/workspacedir/workspacedir";
+import { Connection } from "./connection";
 import { Desktop, desktopHandlers } from "./desktop";
 import { errorMarshaler } from "./errors";
 import { startLog } from "./log";
 import { type Dock, DockBadge, type Notifications, Notifier, requestData } from "./notifier";
-import { Publisher, type Send } from "./publisher";
+import type { Send } from "./publisher";
 import { coreHandlers, type Handlers } from "./rpc";
 import { Service } from "./service";
 import { Shutdown } from "./shutdown";
@@ -103,7 +104,7 @@ export type Composed = {
   readonly handlers: Handlers;
   readonly shutdown: Shutdown;
   readonly sessions: Manager;
-  readonly publisher: Publisher;
+  readonly publisher: app.Publisher;
   readonly refreshed: Promise<void>;
   start(): void;
 };
@@ -144,8 +145,7 @@ export async function compose(host: Host, sys: System): Promise<Composed> {
   const attachments = new Attachments(support.join("attachments"));
   const dirs = new Dirs();
   const git = new Git();
-  // 窓は compose のあとで作る。送り先は start で結ぶので、それより前のイベントは捨てる
-  const publisher = new Publisher();
+  const events = new Publishers();
   const notifier = new Notifier({
     notifications: host.notifications,
     onOpen: (r) => {
@@ -154,7 +154,6 @@ export async function compose(host: Host, sys: System): Promise<Composed> {
     },
   });
   const badge = new DockBadge(host.dock);
-  const watcher = new Watcher({ tasks: store.tasks(), notifier, badge, focused: host.focused });
   // Manager → spec → orchestration → Manager の循環は、spec が呼ばれるたびに引くことで遅れて結ぶ
   // oxlint-disable-next-line prefer-const -- 宣言と代入を分けるので const にできない
   let orchestration: OrchestrationService | undefined;
@@ -163,7 +162,7 @@ export async function compose(host: Host, sys: System): Promise<Composed> {
     agents: store.tasks(),
     timeline: store.timeline(),
     outbox: store.outbox(),
-    publisher: new Publishers([publisher, watcher]),
+    publisher: events,
     commands: store.commands(),
     models: store.models(),
     attachments,
@@ -215,7 +214,7 @@ export async function compose(host: Host, sys: System): Promise<Composed> {
     attachments,
     models: store.models(),
     repos: workspaceService,
-    publisher,
+    publisher: events,
     newTaskID: task.newID,
     newAgentID: agent.newID,
   });
@@ -255,7 +254,6 @@ export async function compose(host: Host, sys: System): Promise<Composed> {
     }),
     settings: settingsService,
     attachments: new AttachmentService({ store: attachments, tasks: store.tasks(), newID: attachment.newID }),
-    attention: watcher,
     warnings: { list: warnings, ready: checked },
     countRepos: (root) => scanner.count(root),
     suggestedRepoRoot: ghqRoot,
@@ -266,25 +264,33 @@ export async function compose(host: Host, sys: System): Promise<Composed> {
     openExternal: host.openExternal,
     openPath: host.openPath,
   });
-  // エージェントを止めているあいだも状態を発行するので、見張りと送り先は stopAll のあとで外す
-  const shutdown = new Shutdown({
-    stopAll: () => sessions.stopAll(),
-    closeWatcher: () => watcher.close(),
-    disconnect: () => publisher.disconnect(),
-    killAll: () => sessions.killAll(),
-  });
   const marshal = errorMarshaler(settingsService);
   const closing = (): boolean => shutdown.started;
+  // 窓は compose のあとで作る。送り先は start で結ぶので、それより前のイベントは捨てる
+  const connection = new Connection({
+    client: { send: host.send, focused: host.focused, notifier, badge },
+    tasks: store.tasks(),
+    events,
+    shared: coreHandlers(service, marshal, closing),
+    marshal,
+    closing,
+    onClose: () => {},
+  });
+  // エージェントを止めているあいだも状態を発行するので、接続は stopAll のあとで閉じる
+  const shutdown = new Shutdown({
+    stopAll: () => sessions.stopAll(),
+    closeConnections: () => connection.close(),
+    killAll: () => sessions.killAll(),
+  });
   return {
-    handlers: { ...coreHandlers(service, marshal, closing), ...desktopHandlers(desktop, marshal, closing) },
+    handlers: { ...connection.handlers, ...desktopHandlers(desktop, marshal, closing) },
     shutdown,
     sessions,
-    publisher,
+    publisher: events,
     refreshed,
     start: () => {
-      publisher.connect(host.send);
       notifier.start();
-      watcher.start();
+      connection.start();
     },
   };
 }

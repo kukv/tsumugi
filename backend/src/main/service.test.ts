@@ -1,10 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import path from "node:path";
-import { settle } from "../app/apptest/settle";
-import * as attentiontest from "../app/attention/attentiontest/fake";
-import { Watcher } from "../app/attention/watcher";
 import { Service as SettingsService } from "../app/settings/service";
-import * as tasktest from "../app/task/tasktest/fake";
 import { NotFoundError, ValidationError } from "../domain/errors";
 import * as repo from "../domain/repo/repo";
 import * as settings from "../domain/settings/settings";
@@ -12,7 +8,6 @@ import * as task from "../domain/task/task";
 import * as workspace from "../domain/workspace/workspace";
 import * as fspathtest from "../fspathtest/fspathtest";
 import type { CreateTaskInput, RepoInput, RepoOptionView } from "../rpc/views";
-import * as timelinetest from "../timelinetest/timelinetest";
 import { EnsureDirs, InMemorySettings, newEnv, leadTask, soloTask, stopLive } from "./helpers.test";
 import { createInput, Service } from "./service";
 
@@ -318,50 +313,6 @@ describe("TestServiceSendTellsLead", () => {
 
 // ソケットを先に閉じることは確かめない。ws のソケットが無く(道具はアプリの中で動く)、
 // 終了の片づけはサービスでなく main/shutdown.ts(T6)に置き、その順はそちらのテストで確かめる。
-
-// 見ている会話の確認は通知しない。空の ID は「見ている会話なし」なので、また通知する
-describe("setViewing は見ている会話を通知から外す", () => {
-  test("見ている会話の確認は通知せず、壊れた ID は断り、空の ID にするとまた通知する", async () => {
-    const { tk, a } = soloTask();
-    const log = new attentiontest.Log();
-    const tasks = new tasktest.Repository();
-    tasks.items = [tk];
-    const w = new Watcher({
-      tasks,
-      notifier: new attentiontest.Notifier(log),
-      badge: new attentiontest.Badge(log),
-      focused: () => true,
-    });
-    w.start();
-    try {
-      const { deps } = newEnv([], [], []);
-      const s = new Service({ ...deps, attention: w });
-      // ask は確認を 1 つ出し、見張りが calls 回目の呼び出しまで済ませるのを待つ
-      const ask = async (requestID: string, calls: number): Promise<void> => {
-        w.publish({
-          type: "AgentEventAppended",
-          agent: a.id,
-          event: timelinetest.event({ kind: "permission_request", requestID, toolName: "Bash" }),
-        });
-        await log.waitFor(calls, 1000);
-        await settle();
-      };
-
-      await s.setViewing(a.id.toString());
-      await ask("r1", 1);
-      // 壊れた ID は断り、見ている会話は変えない
-      await expect(s.setViewing("x")).rejects.toBeInstanceOf(ValidationError);
-      await ask("r2", 2);
-      await s.setViewing("");
-      await ask("r3", 4);
-
-      const notified = log.all().flatMap((c) => (c.method === "Notify" ? [c.notice.request.requestID] : []));
-      expect(notified).toEqual(["r3"]);
-    } finally {
-      await w.close();
-    }
-  });
-});
 
 // 置き場所が未設定でも、repoRoots は null でなく [] で画面に届く
 describe("TestServiceSettings", () => {

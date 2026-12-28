@@ -3,9 +3,9 @@
 // エラーはそのまま投げ、code への変換は errors.ts の marshalError に任せる。
 // 前の版から変えたところ:
 // - 終了の片づけはサービスに置かず、shutdown.ts に置く(ws のソケットは無い)。
+// - 接続ごとに違うもの(見ている会話)は connection.ts に置く。
 // - 手元の画面だけでできる操作(フォルダ選びのダイアログと、URL やファイルを開くこと)は desktop.ts に置く。
 import type { Service as AttachmentService } from "../app/attachment/service";
-import type { Watcher } from "../app/attention/watcher";
 import type { Service as OrchestrationService } from "../app/orchestration/service";
 import type { Service as OutcomeService } from "../app/outcome/service";
 import type { Manager } from "../app/session/manager";
@@ -78,14 +78,10 @@ export type Deps = {
   readonly outcomes: OutcomeService;
   readonly settings: SettingsService;
   readonly attachments: AttachmentService;
-  readonly attention: Watcher;
   readonly warnings: { readonly list: readonly string[]; readonly ready: Promise<void> };
   readonly countRepos: (root: fspath.Abs) => Promise<{ exists: boolean; repos: number }>;
   readonly suggestedRepoRoot: fspath.Abs | undefined;
 };
-
-// 空の agent.ID(setViewing で「どの会話も出していない」ときに渡す。undefined なので使われない)。
-const noAgent = agent.parseID("00000000-0000-0000-0000-000000000000");
 
 export class Service {
   private readonly d: Deps;
@@ -291,16 +287,6 @@ export class Service {
   async answerQuestion(agentId: string, requestId: string, answers: readonly AnswerInput[]): Promise<void> {
     const id = agent.parseID(agentId);
     await this.d.sessions.answerQuestion(id, requestId, answerMap(answers));
-  }
-
-  // setViewing は画面が出している会話を伝える。空なら、どの会話も出していない。見ている会話の返事待ちは通知しない。
-  async setViewing(agentId: string): Promise<void> {
-    if (agentId === "") {
-      this.d.attention.setViewing(noAgent, false);
-      return;
-    }
-    const id = agent.parseID(agentId);
-    this.d.attention.setViewing(id, true);
   }
 
   // changes / pullRequest / requestPullRequest は成果欄のメソッド。
