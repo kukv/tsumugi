@@ -173,10 +173,7 @@ describe("TestFixtureHookDeny", () => {
     // 録画には外のフックの結果しか無いので、拒否はアプリの中のフックを合成した hook_callback で呼んで確かめる
     const wt = guardTempDir();
     const outside = guardTempDir();
-    const { p, f } = await startFake(
-      { fixture: "hook-deny" },
-      { ...startOpts(wt), guard: { ok: true, value: scope(wt) } },
-    );
+    const { p, f } = await startFake({ fixture: "hook-deny" }, { ...startOpts(wt), guard: scope(wt) });
     const fp = await started(f);
     const res = await fp.hookCallback("Write", { file_path: path.join(outside, "x.txt") }, wt);
     const out = (res["response"] as { response: { hookSpecificOutput?: Record<string, unknown> } }).response;
@@ -331,18 +328,15 @@ describe("TestProcessSendsInitializeAndYieldsCommands", () => {
   test("ProcessSendsInitializeAndYieldsCommands", async () => {
     const { p, f } = await startFake();
     const got = await p.commands();
-    expect(got).toEqual({
-      ok: true,
-      value: [
-        new command.Command({
-          name: "compact",
-          description: "Clear conversation history but keep a summary in context",
-          argumentHint: "<optional custom summarization instructions>",
-        }),
-        new command.Command({ name: "review-skill", description: "Review the current change", argumentHint: "" }),
-        new command.Command({ name: "tsumugi:agent-rules", description: "エージェントの進め方", argumentHint: "" }),
-      ],
-    });
+    expect(got).toEqual([
+      new command.Command({
+        name: "compact",
+        description: "Clear conversation history but keep a summary in context",
+        argumentHint: "<optional custom summarization instructions>",
+      }),
+      new command.Command({ name: "review-skill", description: "Review the current change", argumentHint: "" }),
+      new command.Command({ name: "tsumugi:agent-rules", description: "エージェントの進め方", argumentHint: "" }),
+    ]);
     // initialize は 1 回だけ送り、一覧も同じものを返す
     expect(
       f
@@ -360,7 +354,7 @@ describe("TestProcessCommandsClosesWithoutResponse", () => {
     const { p, f } = await startFake({ answerInitialize: false });
     const fp = await started(f);
     fp.exit(0);
-    expect(await p.commands()).toEqual({ ok: false });
+    expect(await p.commands()).toBeUndefined();
     await drain(p);
   });
 });
@@ -683,17 +677,14 @@ describe("TestPlanUsageReadsWindows", () => {
     const fp = await started(f);
     const before = Date.now();
     const got = await p.planUsage();
-    expect(got.ok).toBe(true);
-    if (!got.ok) return;
-    const plan = got.value;
+    expect(got).toBeDefined();
+    if (got === undefined) return;
+    const plan = got;
     expect(plan.takenAt.getTime()).toBeGreaterThanOrEqual(before);
-    expect(plan.fiveHour.ok && plan.fiveHour.value.percent).toBe(42);
-    expect(plan.fiveHour.ok && plan.fiveHour.value.resetsAt).toEqual({
-      ok: true,
-      value: new Date("2026-12-26T09:00:00Z"),
-    });
-    expect(plan.weekly.ok && plan.weekly.value.percent).toBe(63);
-    expect(plan.weekly.ok && plan.weekly.value.resetsAt.ok).toBe(false);
+    expect(plan.fiveHour?.percent).toBe(42);
+    expect(plan.fiveHour?.resetsAt).toEqual(new Date("2026-12-26T09:00:00Z"));
+    expect(plan.weekly?.percent).toBe(63);
+    expect(plan.weekly?.resetsAt).toBeUndefined();
     // 手元の記録を読む分は飛ばしてもらう
     const req = await fp.waitLine(
       (l) => l["type"] === "control_request" && (l["request"] as { subtype?: unknown })["subtype"] === "get_usage",
@@ -707,7 +698,7 @@ describe("TestPlanUsageUnavailable", () => {
     const response = usageResponse({ rate_limits_available: false, rate_limits: null });
     const { p, f } = await startFake({ controls: { get_usage: { response } } });
     await started(f);
-    expect(await p.planUsage()).toEqual({ ok: false });
+    expect(await p.planUsage()).toBeUndefined();
   });
 });
 
@@ -717,11 +708,11 @@ describe("TestContextUsageReadsPercentage", () => {
     const { p, f } = await startFake({ controls: { get_context_usage: { response } } });
     const fp = await started(f);
     const got = await p.contextUsage();
-    expect(got.ok).toBe(true);
-    if (!got.ok) return;
-    expect(got.value.percent).toBe(42);
-    expect(got.value.tokens).toBe(84000);
-    expect(got.value.maxTokens).toBe(200000);
+    expect(got).toBeDefined();
+    if (got === undefined) return;
+    expect(got.percent).toBe(42);
+    expect(got.tokens).toBe(84000);
+    expect(got.maxTokens).toBe(200000);
     // 内訳を数える API の呼び出しを省いてもらう
     const req = await fp.waitLine(
       (l) =>
@@ -737,7 +728,7 @@ describe("TestContextUsageOverLimit", () => {
     const { p, f } = await startFake({ controls: { get_context_usage: { response } } });
     await started(f);
     const got = await p.contextUsage();
-    expect(got.ok && got.value.percent).toBe(112);
+    expect(got?.percent).toBe(112);
   });
 });
 
@@ -749,8 +740,8 @@ describe("TestUsageFailsQuietly", () => {
     await started(f);
     const warn = spyOn(console, "warn").mockImplementation(() => {});
     try {
-      expect(await p.planUsage()).toEqual({ ok: false });
-      expect(await p.contextUsage()).toEqual({ ok: false });
+      expect(await p.planUsage()).toBeUndefined();
+      expect(await p.contextUsage()).toBeUndefined();
       expect(warn).toHaveBeenCalledTimes(2);
     } finally {
       warn.mockRestore();
@@ -766,7 +757,7 @@ describe("TestContextUsageMissingTokens", () => {
     for (const response of [noTokens, noMax]) {
       const { p, f } = await startFake({ controls: { get_context_usage: { response } } });
       await started(f);
-      expect(await p.contextUsage()).toEqual({ ok: false });
+      expect(await p.contextUsage()).toBeUndefined();
     }
   });
 });
@@ -789,8 +780,8 @@ describe("TestUsageTimesOut", () => {
     const warn = spyOn(console, "warn").mockImplementation(() => {});
     try {
       const [plan, ctx] = await Promise.all([p.planUsage(), p.contextUsage()]);
-      expect(plan).toEqual({ ok: false });
-      expect(ctx).toEqual({ ok: false });
+      expect(plan).toBeUndefined();
+      expect(ctx).toBeUndefined();
       expect(warn).toHaveBeenCalledTimes(2);
     } finally {
       warn.mockRestore();
@@ -818,8 +809,8 @@ describe("TestUsageSyncThrow", () => {
     const warn = spyOn(console, "warn").mockImplementation(() => {});
     try {
       const p = await startDirect({}, 5000);
-      expect(await p.planUsage()).toEqual({ ok: false });
-      expect(await p.contextUsage()).toEqual({ ok: false });
+      expect(await p.planUsage()).toBeUndefined();
+      expect(await p.contextUsage()).toBeUndefined();
       for (const s of spies) expect(s).toHaveBeenCalled();
       expect(warn).toHaveBeenCalledTimes(2);
     } finally {
@@ -848,7 +839,7 @@ describe("TestApplySandbox", () => {
     const warn = spyOn(console, "warn").mockImplementation(() => {});
     try {
       const a = new ClaudeAdapter(fakeBin, f.spawn, path.join(tempDir(), "ssh-missing"));
-      const p = await a.start({ ...startOpts(), sandbox: { ok: true, value: sb(first) } });
+      const p = await a.start({ ...startOpts(), sandbox: sb(first) });
       procs.push(p);
       return { p, fp: await started(f) };
     } finally {
@@ -948,25 +939,22 @@ describe("applied", () => {
   };
 
   test("モデルの ID を一覧の表示名にし、エフォートと一緒に返す", async () => {
-    const want = { ok: true, value: { name: "Opus 5.6", effort: "medium" } };
+    const want = { name: "Opus 5.6", effort: "medium" };
     expect(await ask({ model: "claude-opus-5-6", effort: "medium" })).toEqual(want as never);
     expect(await ask({ model: "claude-opus-5-6[1m]", effort: "medium" })).toEqual(want as never);
   });
 
   test("一覧に無いモデルは ID のまま、エフォートが無ければ空にする", async () => {
-    expect(await ask({ model: "my-model", effort: null })).toEqual({
-      ok: true,
-      value: { name: "my-model", effort: "" },
-    });
+    expect(await ask({ model: "my-model", effort: null })).toEqual({ name: "my-model", effort: "" });
   });
 
   test("読めない返事と、断られたときは、投げずに ok を false にする", async () => {
-    expect(await ask(undefined)).toEqual({ ok: false });
+    expect(await ask(undefined)).toBeUndefined();
     const { p, f } = await startFake({ controls: { get_settings: { error: "使えません" } } });
     await started(f);
     const warn = spyOn(console, "warn").mockImplementation(() => {});
     try {
-      expect(await p.applied()).toEqual({ ok: false });
+      expect(await p.applied()).toBeUndefined();
       expect(warn).toHaveBeenCalledTimes(1);
     } finally {
       warn.mockRestore();

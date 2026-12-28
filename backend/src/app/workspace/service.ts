@@ -1,7 +1,6 @@
 // ワークスペースのユースケースと、それが使う境界の型。
 import { ConflictError } from "../../domain/errors";
 import type * as fspath from "../../domain/fspath/fspath";
-import type { Maybe } from "../../domain/maybe";
 import type * as repo from "../../domain/repo/repo";
 import type * as settings from "../../domain/settings/settings";
 import * as task from "../../domain/task/task";
@@ -21,9 +20,9 @@ export interface Dirs {
   // ensurePolicy は dir の直下の方針ファイルが無ければ template を書き、そのパスを返す。あれば書かない。
   // dir が無いときと、方針ファイルがふつうのファイルでないときは ConflictError を投げる。
   ensurePolicy(dir: fspath.Abs, template: string, signal?: AbortSignal): Promise<fspath.Abs>;
-  // loadPolicy は編集する方針ファイルを読む。無ければ { ok: false }。
+  // loadPolicy は編集する方針ファイルを読む。無ければ undefined。
   // dir が無いときと、方針ファイルがふつうのファイルでないか UTF-8 でないときは ConflictError を投げる。
-  loadPolicy(dir: fspath.Abs, signal?: AbortSignal): Promise<Maybe<string>>;
+  loadPolicy(dir: fspath.Abs, signal?: AbortSignal): Promise<string | undefined>;
   // savePolicy は方針ファイルを text にする。無ければ作る。dir が無いときと、書く権限が無いときは ConflictError を投げる。
   savePolicy(dir: fspath.Abs, text: string, signal?: AbortSignal): Promise<void>;
 }
@@ -148,8 +147,8 @@ export class Service {
     const w = await this.deps.repo.find(name, signal);
     const file = await this.deps.dirs.loadPolicy(w.dir, signal);
     const next = workspace.policy.rewrite(file, base, text);
-    if (!next.ok) return { saved: false, current: workspace.policy.draft(file) };
-    await this.deps.dirs.savePolicy(w.dir, next.value, signal);
+    if (next === undefined) return { saved: false, current: workspace.policy.draft(file) };
+    await this.deps.dirs.savePolicy(w.dir, next, signal);
     return { saved: true, current: workspace.policy.draft(next) };
   }
 

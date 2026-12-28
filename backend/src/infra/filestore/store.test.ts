@@ -20,7 +20,7 @@ describe("TestTaskRoundTrip", () => {
     await open(dir).tasks().save(want);
     const got = await open(dir).tasks().find(want.id);
     expect(got).toEqual(want);
-    expect(got.agents[0]?.session().ok).toBe(true);
+    expect(got.agents[0]?.session()).toBeDefined();
     const byAgent = await open(dir).tasks().findByAgent(want.agents[0].id);
     expect(byAgent.id).toEqual(want.id);
   });

@@ -1,6 +1,5 @@
 // 利用者への質問(AskUserQuestion)。
 import { ValidationError } from "../errors";
-import type { Maybe } from "../maybe";
 import { isSpace } from "../strings";
 import { readArray, readBoolean, readObject, readString } from "./decode";
 
@@ -25,46 +24,45 @@ export type Question = {
   readonly options: readonly Option[];
 };
 
-const unreadable = { ok: false } as const;
-
 // AskUserQuestion の入力から質問を読む。
-// ほかの道具、形の合わない入力、質問が無い、文の空な質問や同じ文の質問があるときは ok が false(普通の許可確認として扱う)。
+// ほかの道具、形の合わない入力、質問が無い、文の空な質問や同じ文の質問があるときは undefined(普通の許可確認として扱う)。
 // 答えは質問の文をキーにして返すので、文が空や重複では答えを返せない。
-export function parseQuestions(toolName: string, input: unknown): Maybe<readonly Question[]> {
-  if (toolName !== askTool) return unreadable;
+export function parseQuestions(toolName: string, input: unknown): readonly Question[] | undefined {
+  if (toolName !== askTool) return undefined;
   const root = readObject(input);
-  if (!root.ok) return unreadable;
-  const rows = readArray(root.value["questions"]);
-  if (!rows.ok || rows.value.length === 0) return unreadable;
+  if (root === undefined) return undefined;
+  const rows = readArray(root["questions"]);
+  if (rows === undefined || rows.length === 0) return undefined;
   const qs: Question[] = [];
   const seen = new Set<string>();
-  for (const row of rows.value) {
+  for (const row of rows) {
     const q = readQuestion(row);
-    if (!q.ok || q.value.text === "" || seen.has(q.value.text)) return unreadable;
-    seen.add(q.value.text);
-    qs.push(q.value);
+    if (q === undefined || q.text === "" || seen.has(q.text)) return undefined;
+    seen.add(q.text);
+    qs.push(q);
   }
-  return { ok: true, value: qs };
+  return qs;
 }
 
-function readQuestion(value: unknown): Maybe<Question> {
+function readQuestion(value: unknown): Question | undefined {
   const row = readObject(value);
-  if (!row.ok) return unreadable;
-  const text = readString(row.value["question"]);
-  const header = readString(row.value["header"]);
-  const multiSelect = readBoolean(row.value["multiSelect"]);
-  const optionRows = readArray(row.value["options"]);
-  if (!text.ok || !header.ok || !multiSelect.ok || !optionRows.ok) return unreadable;
+  if (row === undefined) return undefined;
+  const text = readString(row["question"]);
+  const header = readString(row["header"]);
+  const multiSelect = readBoolean(row["multiSelect"]);
+  const optionRows = readArray(row["options"]);
+  if (text === undefined || header === undefined || multiSelect === undefined || optionRows === undefined)
+    return undefined;
   const options: Option[] = [];
-  for (const o of optionRows.value) {
+  for (const o of optionRows) {
     const option = readObject(o);
-    if (!option.ok) return unreadable;
-    const label = readString(option.value["label"]);
-    const description = readString(option.value["description"]);
-    if (!label.ok || !description.ok) return unreadable;
-    options.push({ label: label.value, description: description.value });
+    if (option === undefined) return undefined;
+    const label = readString(option["label"]);
+    const description = readString(option["description"]);
+    if (label === undefined || description === undefined) return undefined;
+    options.push({ label, description });
   }
-  return { ok: true, value: { text: text.value, header: header.value, multiSelect: multiSelect.value, options } };
+  return { text, header, multiSelect, options };
 }
 
 // 質問への答えを返すときの updatedInput(元の入力に answers を足したもの)を返す。
@@ -72,11 +70,11 @@ function readQuestion(value: unknown): Maybe<Question> {
 // 質問として読めない入力と、答えが合わないときは ValidationError を投げる。
 export function answeredInput(toolName: string, input: unknown, answers: ReadonlyMap<string, string>): unknown {
   const qs = parseQuestions(toolName, input);
-  if (!qs.ok) {
+  if (qs === undefined) {
     throw new ValidationError("質問ではない確認には回答できません");
   }
   const asked = new Set<string>();
-  for (const q of qs.value) {
+  for (const q of qs) {
     asked.add(q.text);
     if ([...(answers.get(q.text) ?? "")].every(isSpace)) {
       throw new ValidationError(`「${q.text}」に回答してください`);
@@ -89,10 +87,10 @@ export function answeredInput(toolName: string, input: unknown, answers: Readonl
   }
   // 元の入力の知らない項目も落とさないよう、質問の型に読み直さずに answers だけを足す
   const fields = readObject(input);
-  if (!fields.ok) {
+  if (fields === undefined) {
     throw new ValidationError("質問の入力が読めません");
   }
-  return { ...fields.value, answers: Object.fromEntries(answers) };
+  return { ...fields, answers: Object.fromEntries(answers) };
 }
 
 // 許可確認を拒否したときに CLI へ返す理由。質問には、答えなかったことを表す文言を返す。

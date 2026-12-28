@@ -199,15 +199,12 @@ async function main(): Promise<void> {
     disallowedTools: [],
     readable: [],
     guard: {
-      ok: true,
-      value: {
-        kind: "agent",
-        worktree: fspath.newAbs(wt),
-        taskDir: fspath.newAbs(taskDir),
-        approved,
-      },
+      kind: "agent",
+      worktree: fspath.newAbs(wt),
+      taskDir: fspath.newAbs(taskDir),
+      approved,
     },
-    sandbox: { ok: false },
+    sandbox: undefined,
     tools: wsTools(agent.roleAgent, agentID, handlers, false),
   });
   // リードの指定は main/spec.ts に合わせる(許可のモードと一覧は空、ガードはリードの範囲)。
@@ -225,14 +222,11 @@ async function main(): Promise<void> {
     disallowedTools: [],
     readable: [],
     guard: {
-      ok: true,
-      value: {
-        kind: "lead",
-        taskDir: fspath.newAbs(taskDir),
-        current: async () => ({ own: [fspath.newAbs(leadWt)], agents: [fspath.newAbs(wt)] }),
-      },
+      kind: "lead",
+      taskDir: fspath.newAbs(taskDir),
+      current: async () => ({ own: [fspath.newAbs(leadWt)], agents: [fspath.newAbs(wt)] }),
     },
-    sandbox: { ok: false },
+    sandbox: undefined,
     tools: wsTools(agent.roleLead, leadID, handlers, false),
   });
 
@@ -255,15 +249,18 @@ async function main(): Promise<void> {
 
   await step("1. 版を確かめる", async (signal) => {
     const v = await checkVersion(bin, signal);
-    const got = v.version.ok ? v.version.value : "(読めない)";
-    return { verdict: v.version.ok ? "PASS" : "FAIL", note: `版 ${got}${v.warning === "" ? "" : `。${v.warning}`}` };
+    const got = v.version ?? "(読めない)";
+    return {
+      verdict: v.version !== undefined ? "PASS" : "FAIL",
+      note: `版 ${got}${v.warning === "" ? "" : `。${v.warning}`}`,
+    };
   });
 
   await step("2. コマンドの一覧", async (signal) => {
     const tee = new Tee();
     const got = await new ClaudeAdapter(bin, teeSpawner(tee)).catalog(agentOpts(), signal);
     exitCodes.push({ name: "2", code: tee.exitCode });
-    if (!got.ok) return { verdict: "FAIL", note: "一覧が取れない" };
+    if (got === undefined) return { verdict: "FAIL", note: "一覧が取れない" };
     // initialize の返事の、元の commands。descriptionEnding が説明の末尾に付いたまま残っていないかを見る
     const raw: Record<string, unknown>[] = [];
     for (const l of tee.stdoutLines()) {
@@ -275,28 +272,28 @@ async function main(): Promise<void> {
     }
     const endings = raw.filter((c) => typeof c["descriptionEnding"] === "string" && c["descriptionEnding"] !== "");
     const rawEnds = endings.filter((c) => String(c["description"]).endsWith(String(c["descriptionEnding"])));
-    const left = got.value.commands.filter((c) =>
+    const left = got.commands.filter((c) =>
       endings.some((e) => e["name"] === c.name && c.description.endsWith(String(e["descriptionEnding"]))),
     );
     console.log(
-      `    コマンド ${got.value.commands.length} 件。descriptionEnding を持つもの ${endings.length} 件、CLI の説明がそれで終わるもの ${rawEnds.length} 件`,
+      `    コマンド ${got.commands.length} 件。descriptionEnding を持つもの ${endings.length} 件、CLI の説明がそれで終わるもの ${rawEnds.length} 件`,
     );
-    if (got.value.commands.length === 0 || left.length > 0) {
+    if (got.commands.length === 0 || left.length > 0) {
       return {
         verdict: "FAIL",
-        note: `${got.value.commands.length} 件。説明の末尾に descriptionEnding が残ったもの ${left.length} 件`,
+        note: `${got.commands.length} 件。説明の末尾に descriptionEnding が残ったもの ${left.length} 件`,
       };
     }
     // descriptionEnding を持つコマンドが無ければ、落とせるかは確かめられない
     if (endings.length === 0) {
       return {
         verdict: "INCONCLUSIVE",
-        note: `${got.value.commands.length} 件。descriptionEnding を持つコマンドが無く、落とすかは確かめられない`,
+        note: `${got.commands.length} 件。descriptionEnding を持つコマンドが無く、落とすかは確かめられない`,
       };
     }
     return {
       verdict: "PASS",
-      note: `${got.value.commands.length} 件。説明の末尾に descriptionEnding が残ったもの 0 件`,
+      note: `${got.commands.length} 件。説明の末尾に descriptionEnding が残ったもの 0 件`,
     };
   });
 
@@ -572,18 +569,12 @@ async function main(): Promise<void> {
     ...agentOpts(),
     cwd: fspath.newAbs(sbAgent),
     guard: {
-      ok: true,
-      value: {
-        kind: "agent",
-        worktree: fspath.newAbs(sbAgent),
-        taskDir: fspath.newAbs(sbTask),
-        approved: async () => true,
-      },
+      kind: "agent",
+      worktree: fspath.newAbs(sbAgent),
+      taskDir: fspath.newAbs(sbTask),
+      approved: async () => true,
     },
-    sandbox: {
-      ok: true,
-      value: sandbox.forAgent(fspath.newAbs(sbAgent), await gits.gitDirs(fspath.newAbs(sbAgent))),
-    },
+    sandbox: sandbox.forAgent(fspath.newAbs(sbAgent), await gits.gitDirs(fspath.newAbs(sbAgent))),
   });
   const sbLeadOpts = async (): Promise<StartOptions> => ({
     ...leadOpts(),
@@ -591,14 +582,11 @@ async function main(): Promise<void> {
     // main/spec.ts がサンドボックスを使うリードに渡すもの
     env: ["CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR=1"],
     guard: {
-      ok: true,
-      value: {
-        kind: "lead",
-        taskDir: fspath.newAbs(sbTask),
-        current: async () => ({ own: [...sbOwn], agents: sbAgents }),
-      },
+      kind: "lead",
+      taskDir: fspath.newAbs(sbTask),
+      current: async () => ({ own: [...sbOwn], agents: sbAgents }),
     },
-    sandbox: { ok: true, value: await leadScope() },
+    sandbox: await leadScope(),
   });
 
   const bashAsk = (cmd: string) =>

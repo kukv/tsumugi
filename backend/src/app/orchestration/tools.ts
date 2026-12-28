@@ -3,7 +3,6 @@
 // 名前・説明・入力の形と、返す文と失敗の扱いは、前の版から引き継いだもの(tools.test.ts が文のまま確かめる)。
 import * as agent from "../../domain/agent/agent";
 import * as branch from "../../domain/branch/branch";
-import type { Maybe } from "../../domain/maybe";
 import type { ToolResult, ToolSpec } from "../session/cli";
 import { isQueued } from "../session/errors";
 import type { Added } from "./service";
@@ -44,8 +43,13 @@ export interface WsHandlers {
   // add はリード caller の依頼でタスクにリポを足し、足した(か、もうあった)チェックアウトを返す。
   add(caller: agent.ID, input: AddInput, signal?: AbortSignal): Promise<Added>;
   // branch はブランチを切り、切ったブランチの名前を返す。
-  // エージェントは worktree を渡さず({ ok: false })、自分の worktree に切る。リードは必ず切る worktree の名前を渡す。
-  branch(caller: agent.ID, name: branch.Name, worktree: Maybe<agent.Name>, signal?: AbortSignal): Promise<branch.Name>;
+  // エージェントは worktree を渡さず(undefined)、自分の worktree に切る。リードは必ず切る worktree の名前を渡す。
+  branch(
+    caller: agent.ID,
+    name: branch.Name,
+    worktree: agent.Name | undefined,
+    signal?: AbortSignal,
+  ): Promise<branch.Name>;
   // submitSpec はエージェント caller の spec をリードに届ける。溜めただけなら QueuedError(か、それを cause に持つエラー)を投げる。
   submitSpec(caller: agent.ID, text: string, signal?: AbortSignal): Promise<void>;
   // approve はリード caller の依頼で名前のエージェントの spec を承認し、承認したかと知らせを届けたかを返す。
@@ -220,7 +224,7 @@ export function wsTools(role: agent.Role, caller: agent.ID, h: WsHandlers, revie
       handle: guarded(async (args, signal) => {
         const name = branch.newName(args["name"] ?? "");
         const worktree = agent.newName(args["worktree"] ?? "");
-        const cut = await h.branch(caller, name, { ok: true, value: worktree }, signal);
+        const cut = await h.branch(caller, name, worktree, signal);
         return ok(`ブランチ ${cut.toString()} を切りました。このブランチで作業してください`);
       }),
     });
@@ -258,7 +262,7 @@ export function wsTools(role: agent.Role, caller: agent.ID, h: WsHandlers, revie
         },
       },
       handle: guarded(async (args, signal) => {
-        const cut = await h.branch(caller, branch.newName(args["name"] ?? ""), { ok: false }, signal);
+        const cut = await h.branch(caller, branch.newName(args["name"] ?? ""), undefined, signal);
         return ok(`ブランチ ${cut.toString()} を切りました。このブランチで作業してください`);
       }),
     });

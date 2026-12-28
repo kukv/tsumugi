@@ -6,7 +6,6 @@ import * as agent from "../../domain/agent/agent";
 import * as attachment from "../../domain/attachment/attachment";
 import * as branch from "../../domain/branch/branch";
 import { ValidationError } from "../../domain/errors";
-import type { Maybe } from "../../domain/maybe";
 import { trimSpace } from "../../domain/strings";
 import type * as task from "../../domain/task/task";
 import * as timeline from "../../domain/timeline/timeline";
@@ -166,13 +165,13 @@ export class Service implements WsHandlers {
   async branch(
     caller: agent.ID,
     name: branch.Name,
-    worktree: Maybe<agent.Name>,
+    worktree: agent.Name | undefined,
     signal?: AbortSignal,
   ): Promise<branch.Name> {
     const t = await this.deps.tasks.findByAgent(caller, signal);
-    if (worktree.ok) {
+    if (worktree !== undefined) {
       t.requireLead(caller);
-      return this.deps.spawner.cutLeadBranch(t.id, worktree.value, name, signal);
+      return this.deps.spawner.cutLeadBranch(t.id, worktree, name, signal);
     }
     return this.deps.spawner.cutBranch(t.id, caller, name, signal);
   }
@@ -265,15 +264,15 @@ export class Service implements WsHandlers {
   // copyToLead は利用者が a に書いた文の写しをリードに届ける。a がリードか、リードがいなければ何もしない。届かなくてもログに残すだけにする。
   private async copyToLead(t: task.Task, a: agent.Agent, text: string, signal?: AbortSignal): Promise<void> {
     const o = t.userCopyTo(a.id);
-    if (!o.ok) {
+    if (o === undefined) {
       return;
     }
     try {
-      await this.deps.sessions.deliver(o.value.id, userMessage(this.deps, "", a.name.toString(), text), signal);
+      await this.deps.sessions.deliver(o.id, userMessage(this.deps, "", a.name.toString(), text), signal);
     } catch (e) {
       console.error("リードに利用者の発言を知らせられません", {
         agent: a.id.toString(),
-        lead: o.value.id.toString(),
+        lead: o.id.toString(),
         err: errorText(e),
       });
     }

@@ -83,10 +83,10 @@ describe("TestUserCopyTo", () => {
   test("UserCopyTo", () => {
     const { tk, br } = teamTask();
     const got = tk.userCopyTo(br.id);
-    expect(got.ok && got.value.id.equals(leadOf(tk).id)).toBe(true); // エージェント
-    expect(tk.userCopyTo(leadOf(tk).id).ok).toBe(false); // リード自身
+    expect(got !== undefined && got.id.equals(leadOf(tk).id)).toBe(true); // エージェント
+    expect(tk.userCopyTo(leadOf(tk).id)).toBeUndefined(); // リード自身
     const a = newAgent("tsumugi");
     const solo = legacySolo(task.newID(), newWorkspace(), mustTaskName("x"), a);
-    expect(solo.userCopyTo(a.id).ok).toBe(false); // ソロ
+    expect(solo.userCopyTo(a.id)).toBeUndefined(); // ソロ
   });
 });

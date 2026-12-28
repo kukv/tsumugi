@@ -1,5 +1,4 @@
 // 発言の書き直しの規則。何が残り、どこから再開し、何を送り直すかを、記録の並びだけから決める。
-import type { Maybe } from "../maybe";
 import * as event from "./event";
 import { toolWsSpec } from "./item";
 
@@ -61,26 +60,23 @@ function barrier(kept: readonly event.Event[]): number {
 // 圧縮の記録があれば、切った先が書かれていて、戻り先には戻れないので、続きから送る。
 // ID が残っても、それが取り消しの知らせなど先に送った文への返事だけなら、書き直した発言まではまだ読まれていないので、送り直す。
 // 始め直しの知らせがあれば済んでいる(要約と一緒に届け直してある)。
-export function resumption(events: readonly event.Event[]): Maybe<Resumption> {
+export function resumption(events: readonly event.Event[]): Resumption | undefined {
   const at = events.findLastIndex((ev) => event.isRewrite(ev.kind));
   const last = events[at];
-  if (last === undefined || events.slice(at + 1).some(isNotice)) return { ok: false };
+  if (last === undefined || events.slice(at + 1).some(isNotice)) return undefined;
   const unread = unreadIndexes(events);
   if (events.slice(at + 1).some((ev) => isPoint(ev) || event.isCompacted(ev.kind))) {
     // そのあとにふつうに送った発言は入れない
     const fresh = events.findIndex((ev, i) => i > at && isOwn(ev));
     const resend = events.filter((_, i) => i <= fresh && unread.has(i));
-    if (resend.length === 0) return { ok: false };
-    return { ok: true, value: { rewound: false, resumeAt: "", dropped: [], resend } };
+    if (resend.length === 0) return undefined;
+    return { rewound: false, resumeAt: "", dropped: [], resend };
   }
   return {
-    ok: true,
-    value: {
-      rewound: true,
-      resumeAt: last.resumeAt,
-      dropped: droppedAt(events, at),
-      resend: events.filter((_, i) => unread.has(i)),
-    },
+    rewound: true,
+    resumeAt: last.resumeAt,
+    dropped: droppedAt(events, at),
+    resend: events.filter((_, i) => unread.has(i)),
   };
 }
 

@@ -340,10 +340,10 @@ async function refreshCatalog(
     return;
   }
   // 取れなかった理由はアダプターがログに残す
-  if (!got.ok) return;
+  if (got === undefined) return;
   try {
-    await commands.saveLast(got.value.commands);
-    await models.saveLast(got.value.models);
+    await commands.saveLast(got.commands);
+    await models.saveLast(got.models);
   } catch (e) {
     console.error("コマンドとモデルの一覧を保存できません", { err: errorText(e) });
   }
@@ -363,8 +363,8 @@ function probeOptions(cwd: fspath.Abs, pluginDir: fspath.Abs): StartOptions {
     allowedTools: [],
     disallowedTools: [],
     readable: [],
-    guard: { ok: false },
-    sandbox: { ok: false },
+    guard: undefined,
+    sandbox: undefined,
     tools: [],
   };
 }

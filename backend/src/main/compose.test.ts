@@ -125,7 +125,7 @@ describe("compose", () => {
     // 一覧の取り直しは pluginDir を使うので、呼ばれた時点でプラグインが置いてあることも残す
     spyOn(s.cli, "catalog").mockImplementation(async () => {
       s.calls.push(`catalog(プラグイン${existsSync(plugin) ? "あり" : "なし"})`);
-      return { ok: false };
+      return undefined;
     });
     composed = await compose(h.host, s.sys);
     expect(s.calls).toEqual([

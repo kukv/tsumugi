@@ -28,8 +28,8 @@ const pointsOf = (evs: readonly timeline.Event[], session: string) =>
 
 function mustResume(evs: readonly timeline.Event[]) {
   const r = timeline.resumption(evs);
-  if (!r.ok) throw new Error("resumption が ok ではありません");
-  return { resumeAt: r.value.resumeAt, dropped: names(r.value.dropped), resend: names(r.value.resend) };
+  if (r === undefined) throw new Error("resumption がありません");
+  return { resumeAt: r.resumeAt, dropped: names(r.dropped), resend: names(r.resend) };
 }
 
 describe("TestCurrent", () => {
@@ -163,9 +163,9 @@ describe("TestResumption", () => {
     expect(mustResume(rewritten)).toEqual({ resumeAt: "A1", dropped: ["U2", "A2", "turn_end"], resend: [] });
     expect(mustResume([...rewritten, U("U3")]).resend).toEqual(["U3"]);
     expect(mustResume([...rewritten, U("U3"), S("S1")]).resend).toEqual(["U3"]);
-    expect(timeline.resumption([...rewritten, U("U3"), S("S1"), A("A3")]).ok).toBe(false);
-    expect(timeline.resumption([...rewritten, U("U3"), restarted]).ok).toBe(false);
-    expect(timeline.resumption([U("U1"), A("A1")]).ok).toBe(false);
+    expect(timeline.resumption([...rewritten, U("U3"), S("S1"), A("A3")])).toBeUndefined();
+    expect(timeline.resumption([...rewritten, U("U3"), restarted])).toBeUndefined();
+    expect(timeline.resumption([U("U1"), A("A1")])).toBeUndefined();
   });
   test("エラーの記録は、済んだことにしない", () => {
     const failed = ev({ kind: timeline.kindError, text: "失敗" });
@@ -173,16 +173,16 @@ describe("TestResumption", () => {
   });
   test("書き直しのあとに圧縮されたら、戻らずに続きから送る", () => {
     const r = timeline.resumption([...rewritten, U("U3"), C]);
-    expect(r.ok && { ...r.value, resend: names(r.value.resend) }).toEqual({
+    expect(r !== undefined && { ...r, resend: names(r.resend) }).toEqual({
       rewound: false,
       resumeAt: "",
       dropped: [],
       resend: ["U3"],
     });
-    expect(timeline.resumption([...rewritten, U("U3"), C, A("A3")]).ok).toBe(false);
+    expect(timeline.resumption([...rewritten, U("U3"), C, A("A3")])).toBeUndefined();
   });
   test("サブエージェントの記録は、済んだことにしない", () => {
-    expect(timeline.resumption([...rewritten, U("U3"), T("")]).ok).toBe(true);
+    expect(timeline.resumption([...rewritten, U("U3"), T("")])).toBeDefined();
   });
 
   const resends: { name: string; evs: timeline.Event[]; want: string[] }[] = [
@@ -334,16 +334,16 @@ describe("TestResumption", () => {
     ];
     for (const after of [[], [E], [E, U("U4")]]) {
       const r = timeline.resumption([...evs, ...after]);
-      if (!r.ok) throw new Error("resumption が ok ではありません");
-      expect({ ...r.value, resend: names(r.value.resend) }).toEqual({
+      if (r === undefined) throw new Error("resumption がありません");
+      expect({ ...r, resend: names(r.resend) }).toEqual({
         rewound: false,
         resumeAt: "",
         dropped: [],
         resend: ["U3"],
       });
     }
-    expect(timeline.resumption([...evs, E, A("A3")]).ok).toBe(false);
-    expect(timeline.resumption([...evs, restarted]).ok).toBe(false);
+    expect(timeline.resumption([...evs, E, A("A3")])).toBeUndefined();
+    expect(timeline.resumption([...evs, restarted])).toBeUndefined();
   });
   test("戻り先より後で消えた分は、前の書き直しで消えた分も入る", () => {
     const evs = [U("U1"), S("S1"), A("A1"), E, U("U2"), T("T2"), W("U2", "A1"), U("U3"), W("U3", "A1")];

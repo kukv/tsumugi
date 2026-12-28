@@ -5,7 +5,6 @@ import * as branch from "../branch/branch";
 import { NotFoundError, quote, ValidationError, ConflictError } from "../errors";
 import type * as fspath from "../fspath/fspath";
 import { newUUIDv7, parseUUID } from "../id";
-import type { Maybe } from "../maybe";
 import * as model from "../model/model";
 import type * as workspace from "../workspace/workspace";
 import * as branchImpl from "./branch";
@@ -98,14 +97,12 @@ export type TaskInit = {
   readonly title?: Title;
   readonly dir: fspath.Abs;
   readonly mode: Mode;
-  readonly lead?: Maybe<agent.Agent>;
+  readonly lead?: agent.Agent;
   readonly agents?: readonly agent.Agent[];
   readonly checkouts?: readonly Checkout[];
   readonly choice?: model.Choice;
   readonly archived?: boolean;
 };
-
-const noLead: Maybe<agent.Agent> = { ok: false };
 
 export class Task {
   readonly id: ID;
@@ -117,9 +114,8 @@ export class Task {
   readonly title: Title;
   readonly dir: fspath.Abs;
   readonly mode: Mode;
-  // リード。ソロのタスクでは ok が false
-  // (agent.ID と agent.Name には空の値が無いので Maybe で持つ)。
-  readonly lead: Maybe<agent.Agent>;
+  // リード。ソロのタスクでは undefined。
+  readonly lead: agent.Agent | undefined;
   // エージェントだけを持つ(リードは入れない)。
   readonly agents: readonly agent.Agent[];
   // 選んだリポごとの置き場所。ソロのタスクは持たない。
@@ -137,7 +133,7 @@ export class Task {
     this.title = init.title ?? zeroTitle;
     this.dir = init.dir;
     this.mode = init.mode;
-    this.lead = init.lead ?? noLead;
+    this.lead = init.lead;
     this.agents = init.agents ?? [];
     this.checkouts = init.checkouts ?? [];
     this.choice = init.choice ?? model.defaultChoice;
@@ -206,24 +202,24 @@ export class Task {
   // リードのいるタスクなら、そのリードを返す。
   // (オーケストレートされたタスクかと、リードを持っているかを、ここで両方確かめる)
   // branch.ts などから使うので公開している。
-  leadIfAny(): Maybe<agent.Agent> {
-    return this.hasLead() ? this.lead : noLead;
+  leadIfAny(): agent.Agent | undefined {
+    return this.hasLead() ? this.lead : undefined;
   }
 
   // id がこのタスクのリードかを返す。ソロのタスクには当たらない。
   // branch.ts などから使うので公開している。
   isLead(id: agent.ID): boolean {
     const o = this.leadIfAny();
-    return o.ok && o.value.id.equals(id);
+    return o !== undefined && o.id.equals(id);
   }
 
   // リード(いれば先頭)とエージェントを返す。
   members(): readonly agent.Agent[] {
     const o = this.leadIfAny();
-    if (!o.ok) {
+    if (o === undefined) {
       return [...this.agents];
     }
-    return [o.value, ...this.agents];
+    return [o, ...this.agents];
   }
 
   // agents の中の id の位置。無ければ -1。
@@ -235,8 +231,8 @@ export class Task {
   // ID のエージェント(リードを含む)を返す。なければ NotFoundError。
   agent(id: agent.ID): agent.Agent {
     const o = this.leadIfAny();
-    if (o.ok && o.value.id.equals(id)) {
-      return o.value;
+    if (o !== undefined && o.id.equals(id)) {
+      return o;
     }
     const a = this.agents[this.index(id)];
     if (a === undefined) {
@@ -248,7 +244,7 @@ export class Task {
   // 同じ ID のエージェント(リードを含む)を置き換えたコピーを返す。元の Task は変えない。
   replaceAgent(a: agent.Agent): Task {
     if (this.isLead(a.id)) {
-      return this.with({ lead: { ok: true, value: a } });
+      return this.with({ lead: a });
     }
     const i = this.index(a.id);
     if (i < 0) {
@@ -403,7 +399,7 @@ export class Task {
   recipient(from: agent.ID, to: agent.Name): agent.Agent {
     return routeImpl.recipient(this, from, to);
   }
-  userCopyTo(id: agent.ID): Maybe<agent.Agent> {
+  userCopyTo(id: agent.ID): agent.Agent | undefined {
     return routeImpl.userCopyTo(this, id);
   }
 
@@ -445,7 +441,7 @@ export function createWithLead(
     name,
     dir: dirFor(ws, name),
     mode: modeLead,
-    lead: { ok: true, value: lead },
+    lead,
     agents: [],
     checkouts: cs,
   });

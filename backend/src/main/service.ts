@@ -91,7 +91,7 @@ export type Deps = {
   readonly openPath: (path: string) => boolean;
 };
 
-// 空の agent.ID(setViewing で「どの会話も出していない」ときに渡す。ok が false なので使われない)。
+// 空の agent.ID(setViewing で「どの会話も出していない」ときに渡す。undefined なので使われない)。
 const noAgent = agent.parseID("00000000-0000-0000-0000-000000000000");
 
 // openUrl が開いてよい URL の種類。
@@ -258,7 +258,7 @@ export class Service {
   // appliedModel は、エージェント(かリード)がいまの選択で実際に使うモデルとエフォートを返す。分からなければ空。
   async appliedModel(agentId: string): Promise<AppliedModelView> {
     const got = await this.d.sessions.appliedModel(agent.parseID(agentId));
-    return got.ok ? { model: got.value.name, effort: got.value.effort } : { model: "", effort: "" };
+    return got !== undefined ? { model: got.name, effort: got.effort } : { model: "", effort: "" };
   }
 
   // setModel はタスクのモデルとエフォートを変える(空は既定)。モデルが対応しないエフォートは既定に戻る。

@@ -213,8 +213,8 @@ export function at<T>(xs: readonly T[], i: number): T {
 
 // leadOf はタスクのリードを返す。いなければ落とす。
 export function leadOf(t: task.Task): agent.Agent {
-  if (!t.lead.ok) throw new Error("リードがいない");
-  return t.lead.value;
+  if (t.lead === undefined) throw new Error("リードがいない");
+  return t.lead;
 }
 
 // yieldToOthers は、ほかの仕事が進めるよう一度だけマクロタスクに譲る(フェイクはマイクロタスクで進むので、

@@ -1,7 +1,6 @@
 // 全パッケージで共有するドメインエラー。
 // message は前の版と同じ文字列にする(画面とログの文を変えないため)。
 // new XxxError("詳細") で、message は "種類: 詳細" になる。
-import type { Maybe } from "./maybe";
 
 // ドメインエラーの親。種類は子のクラスで表し、instanceof で見分ける。
 export abstract class DomainError extends Error {
@@ -35,16 +34,16 @@ export class ConflictError extends DomainError {
 // findError は e か、その cause と AggregateError.errors を深さ優先でたどった先から、最初の cls のエラーを返す
 // (束ねたエラーの中も見る)。AggregateError は errors を cause より先に見る。
 // Error でない値はたどらない。輪になっていても止まるよう、たどったものを覚える。
-export function findError<T>(e: unknown, cls: new (...a: never[]) => T): Maybe<T> {
+export function findError<T>(e: unknown, cls: new (...a: never[]) => T): T | undefined {
   const seen = new Set<unknown>();
-  const walk = (cur: unknown): Maybe<T> => {
-    if (!(cur instanceof Error) || seen.has(cur)) return { ok: false };
-    if (cur instanceof cls) return { ok: true, value: cur };
+  const walk = (cur: unknown): T | undefined => {
+    if (!(cur instanceof Error) || seen.has(cur)) return undefined;
+    if (cur instanceof cls) return cur;
     seen.add(cur);
     if (cur instanceof AggregateError) {
       for (const inner of cur.errors) {
         const found = walk(inner);
-        if (found.ok) return found;
+        if (found !== undefined) return found;
       }
     }
     return walk(cur.cause);

@@ -59,12 +59,12 @@ describe("TestWindowsOptions", () => {
       ...startOpts(),
       env: ["A=1"],
       disallowedTools: ["Edit"],
-      sandbox: { ok: true, value: sb },
+      sandbox: sb,
     };
     const bash = String.raw`C:\Program Files\Git\bin\bash.exe`;
     const got = windowsOptions(orig, bash);
     // Windows ではサンドボックスを渡さない
-    expect(got.sandbox).toEqual({ ok: false });
+    expect(got.sandbox).toBeUndefined();
     expect(got.env).toEqual(["A=1", `CLAUDE_CODE_GIT_BASH_PATH=${bash}`, "CLAUDE_CODE_USE_POWERSHELL_TOOL=0"]);
     expect(got.disallowedTools).toEqual(["Edit", "PowerShell"]);
     // PowerShell を重ねない
@@ -72,7 +72,7 @@ describe("TestWindowsOptions", () => {
     // 元の指定は変えない
     expect(orig.env).toEqual(["A=1"]);
     expect(orig.disallowedTools).toEqual(["Edit"]);
-    expect(orig.sandbox).toEqual({ ok: true, value: sb });
+    expect(orig.sandbox).toEqual(sb);
   });
 });
 
@@ -83,7 +83,7 @@ describe("TestPrepareRefusesOldClaude", () => {
     );
   const agentOpts = (): StartOptions => {
     const wt = tempDir();
-    return { ...startOpts(wt), guard: { ok: true, value: scope(wt) } };
+    return { ...startOpts(wt), guard: scope(wt) };
   };
 
   for (const [name, out, shown] of [
@@ -122,7 +122,7 @@ describe("エージェントとリードの worktree の道具", () => {
     const a = new ClaudeAdapter(fakeClaude("2.1.358 (Claude Code)"));
     const got = await a.prepare({
       ...startOpts(dir),
-      guard: { ok: true, value: leadScope(dir, { own: [], agents: [] }) },
+      guard: leadScope(dir, { own: [], agents: [] }),
     });
     expect([...got.disallowedTools].sort()).toEqual(["EnterWorktree", "ExitWorktree"]);
   });
@@ -130,7 +130,7 @@ describe("エージェントとリードの worktree の道具", () => {
   test.skipIf(onWindows)("エージェントには EnterWorktree と ExitWorktree を禁じ、重ねない", async () => {
     const wt = tempDir();
     const a = new ClaudeAdapter(fakeClaude("2.1.358 (Claude Code)"));
-    const o: StartOptions = { ...startOpts(wt), disallowedTools: ["Edit"], guard: { ok: true, value: scope(wt) } };
+    const o: StartOptions = { ...startOpts(wt), disallowedTools: ["Edit"], guard: scope(wt) };
     const got = await a.prepare(o);
     const want = ["Edit", "EnterWorktree", "ExitWorktree", ...(onWindows ? ["PowerShell"] : [])];
     expect([...got.disallowedTools].sort()).toEqual(want.sort());
@@ -232,22 +232,19 @@ const agentHooks = {
 describe("ガードのフックと道具の配線", () => {
   test("エージェント(範囲が有る)には PreToolUse と PreSkillShellCommand のガードを onFailure: block で付ける", async () => {
     const wt = guardTempDir();
-    const { init } = await startFake({}, { ...startOpts(wt), guard: { ok: true, value: scope(wt) } });
+    const { init } = await startFake({}, { ...startOpts(wt), guard: scope(wt) });
     expect(init["hooks"]).toEqual(agentHooks);
   });
 
   test("再開するときも、エージェントには PreToolUse のガードを付ける", async () => {
     const wt = guardTempDir();
-    const { init } = await startFake(
-      {},
-      { ...startOpts(wt), resume: agent.newSessionID("sess-1"), guard: { ok: true, value: scope(wt) } },
-    );
+    const { init } = await startFake({}, { ...startOpts(wt), resume: agent.newSessionID("sess-1"), guard: scope(wt) });
     expect(init["hooks"]).toEqual(agentHooks);
   });
 
   test("ふつうの起動ではフックを止めない(disableAllHooks は一覧を取るときだけ)", async () => {
     const wt = guardTempDir();
-    const { f, init } = await startFake({}, { ...startOpts(wt), guard: { ok: true, value: scope(wt) } });
+    const { f, init } = await startFake({}, { ...startOpts(wt), guard: scope(wt) });
     const args = f.last().spawnOptions.args;
     expect(args).not.toContain("--settings");
     expect(args.join(" ")).not.toContain("disableAllHooks");
@@ -262,7 +259,7 @@ describe("ガードのフックと道具の配線", () => {
       const wt = guardTempDir();
       const { p, f } = await startFake(
         { initialize: { hook_on_failure_supported: false }, exitOnEof: false },
-        { ...startOpts(wt), guard: { ok: true, value: scope(wt) } },
+        { ...startOpts(wt), guard: scope(wt) },
       );
       const evs = await drain(p);
       const errs = evs.filter((ev) => timeline.isError(ev.kind));
@@ -280,7 +277,7 @@ describe("ガードのフックと道具の配線", () => {
       const wt = guardTempDir();
       const { p, f } = await startFake(
         { initialize: { hook_on_failure_supported: false }, exitOnEof: false, exitCodeOnKill: 143 },
-        { ...startOpts(wt), guard: { ok: true, value: scope(wt) } },
+        { ...startOpts(wt), guard: scope(wt) },
       );
       const evs = await drain(p);
       const errs = evs.filter((ev) => timeline.isError(ev.kind));
@@ -293,7 +290,7 @@ describe("ガードのフックと道具の配線", () => {
 
   test("prepare を通らずに start しても、エージェントには EnterWorktree と ExitWorktree を禁じる", async () => {
     const wt = guardTempDir();
-    const o: StartOptions = { ...startOpts(wt), disallowedTools: ["Edit"], guard: { ok: true, value: scope(wt) } };
+    const o: StartOptions = { ...startOpts(wt), disallowedTools: ["Edit"], guard: scope(wt) };
     const { f } = await startFake({}, o);
     const args = f.last().spawnOptions.args;
     // SDK は --disallowedTools=<, でつないだ名前> の形で渡す
@@ -304,7 +301,7 @@ describe("ガードのフックと道具の配線", () => {
 
   test("リードにもエージェントと同じフックを付け、EnterWorktree と ExitWorktree を禁じる", async () => {
     const dir = guardTempDir();
-    const o: StartOptions = { ...startOpts(dir), guard: { ok: true, value: leadScope(dir, { own: [], agents: [] }) } };
+    const o: StartOptions = { ...startOpts(dir), guard: leadScope(dir, { own: [], agents: [] }) };
     const { f, init } = await startFake({}, o);
     expect(init["hooks"]).toEqual(agentHooks);
     const arg = f.last().spawnOptions.args.find((a) => a.startsWith("--disallowedTools="));
@@ -393,8 +390,8 @@ describe("TestProbeCommands", () => {
   test("ProbeCommands", async () => {
     const f = fakeSpawner({ initialize: { models: [{ value: "opus", displayName: "Opus", description: "" }] } });
     const got = await new ClaudeAdapter(fakeBin, f.spawn).catalog(startOpts());
-    if (!got.ok) throw new Error("一覧を取れない");
-    expect(got.value).toEqual({
+    if (got === undefined) throw new Error("一覧を取れない");
+    expect(got).toEqual({
       models: [new model.Model({ id: model.newID("opus"), name: "Opus", efforts: [] })],
       commands: [
         new command.Command({
@@ -427,7 +424,7 @@ describe("TestProbeCommandsFailsWithoutResponse", () => {
     // 取れなかったことはログに残す(出力には出さない)
     const warn = spyOn(console, "warn").mockImplementation(() => {});
     try {
-      expect(await new ClaudeAdapter(fakeBin, spawn).catalog(startOpts())).toEqual({ ok: false });
+      expect(await new ClaudeAdapter(fakeBin, spawn).catalog(startOpts())).toBeUndefined();
       expect(warn).toHaveBeenCalledWith("使えるコマンドの一覧を取れませんでした", expect.anything());
     } finally {
       warn.mockRestore();
@@ -468,9 +465,9 @@ describe("TestProbePlanUsage", () => {
     };
     const f = fakeSpawner({ controls: { get_usage: { response } } });
     const got = await new ClaudeAdapter(fakeBin, f.spawn).planUsage(startOpts());
-    expect(got.ok).toBe(true);
-    expect(got.ok && got.value.fiveHour.ok && got.value.fiveHour.value.percent).toBe(42);
-    expect(got.ok && got.value.weekly.ok && got.value.weekly.value.percent).toBe(63);
+    expect(got).toBeDefined();
+    expect(got?.fiveHour?.percent).toBe(42);
+    expect(got?.weekly?.percent).toBe(63);
     // 一覧を取るときと同じく、フックも MCP サーバーも読まず、セッションも残さない
     const so: SpawnOptions = f.last().spawnOptions;
     expect(so.args).toContain("--no-session-persistence");
@@ -511,7 +508,7 @@ describe("TestProbePlanUsage", () => {
     }
   });
 
-  test("initialize の返事が無いまま終われば、投げずに ok が false", async () => {
+  test("initialize の返事が無いまま終われば、投げずに undefined", async () => {
     const f = fakeSpawner({ answerInitialize: false });
     const spawn = (o: SpawnOptions) => {
       const p = f.spawn(o);
@@ -520,18 +517,18 @@ describe("TestProbePlanUsage", () => {
     };
     const warn = spyOn(console, "warn").mockImplementation(() => {});
     try {
-      expect(await new ClaudeAdapter(fakeBin, spawn).planUsage(startOpts())).toEqual({ ok: false });
+      expect(await new ClaudeAdapter(fakeBin, spawn).planUsage(startOpts())).toBeUndefined();
       expect(warn).toHaveBeenCalledWith("使用率を取れませんでした", { err: "claude が返事をせずに終わりました" });
     } finally {
       warn.mockRestore();
     }
   });
 
-  test("claude を起動できなければ、投げずに ok が false", async () => {
+  test("claude を起動できなければ、投げずに undefined", async () => {
     const f = fakeSpawner();
     const warn = spyOn(console, "warn").mockImplementation(() => {});
     try {
-      expect(await new ClaudeAdapter("tsumugi-no-such-claude", f.spawn).planUsage(startOpts())).toEqual({ ok: false });
+      expect(await new ClaudeAdapter("tsumugi-no-such-claude", f.spawn).planUsage(startOpts())).toBeUndefined();
       expect(warn).toHaveBeenCalled();
     } finally {
       warn.mockRestore();
@@ -581,7 +578,7 @@ process.exit(${code});
 
   const sandboxed = (): StartOptions => ({
     ...startOpts(),
-    sandbox: { ok: true, value: { allowWrite: [], denyWrite: [] } },
+    sandbox: { allowWrite: [], denyWrite: [] },
   });
 
   async function startWith(ssh: string, o: StartOptions) {
@@ -615,7 +612,7 @@ process.exit(${code});
     const wt = tempDir();
     const o: StartOptions = {
       ...startOpts(wt),
-      sandbox: { ok: true, value: { allowWrite: [fspath.newAbs(wt)], denyWrite: [fspath.newAbs(path.join(wt, "x"))] } },
+      sandbox: { allowWrite: [fspath.newAbs(wt)], denyWrite: [fspath.newAbs(path.join(wt, "x"))] },
     };
     const { f, init } = await startWith(ssh.bin, o);
     const sb = sandboxOf(init);

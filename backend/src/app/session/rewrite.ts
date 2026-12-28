@@ -80,7 +80,7 @@ export function rewrite(
       await undo(m, id, e, withdrawn ? a.approval : undefined);
       throw err;
     }
-    if (resumption.ok) await sendAfter(m, id, e, p, resumption.value, fresh.messageID);
+    if (resumption !== undefined) await sendAfter(m, id, e, p, resumption, fresh.messageID);
     return { withdrawn, attachments: files };
   });
 }
@@ -104,7 +104,7 @@ async function target(
   t.requireActive();
   const evs = await m.deps.timeline.list(id, signal);
   const s = a.session();
-  const resumeAt = timeline.rewritable(evs, s.ok ? s.value.toString() : "").get(messageID);
+  const resumeAt = timeline.rewritable(evs, s?.toString() ?? "").get(messageID);
   if (resumeAt === undefined)
     throw new ConflictError(timeline.beforeCompaction(evs, messageID) ? errCompacted : errNotRewritable);
   // 消える記録の先頭が、書き直す発言

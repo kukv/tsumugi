@@ -41,7 +41,7 @@ describe("TestLoadSoloMVPState", () => {
     expect(got.isSolo()).toBe(true);
     expect(got.agents.length).toBe(1);
     expect(got.agents[0]?.role).toBe(agent.roleAgent);
-    expect(got.lead.ok).toBe(false);
+    expect(got.lead).toBeUndefined();
     expect(got.checkouts.length).toBe(0);
   });
 });
@@ -76,9 +76,9 @@ describe("TestSaveWithLeadRoundTrip", () => {
     const got = await open(dir).tasks().find(want.id);
     expect(got).toEqual(want);
     const o = got.leadIfAny();
-    expect(o.ok).toBe(true);
-    const sid = o.ok ? o.value.session() : { ok: false as const };
-    expect(sid.ok && sid.value.toString()).toBe("sess-o");
+    expect(o).toBeDefined();
+    const sid = o !== undefined ? o.session() : { ok: false as const };
+    expect(sid !== undefined && sid.toString()).toBe("sess-o");
   });
 });
 
@@ -89,10 +89,10 @@ describe("TestFindByAgentFindsLead", () => {
     const want = newLeadTask();
     await s.tasks().save(want);
     const o = want.leadIfAny();
-    if (!o.ok) throw new Error("リードがいない");
-    const got = await s.tasks().findByAgent(o.value.id);
+    if (o === undefined) throw new Error("リードがいない");
+    const got = await s.tasks().findByAgent(o.id);
     expect(got.id).toEqual(want.id);
-    expect(got.agent(o.value.id).name.toString()).toBe("lead");
+    expect(got.agent(o.id).name.toString()).toBe("lead");
   });
 });
 
@@ -104,8 +104,8 @@ describe("TestUpdateIsAtomic", () => {
     await s.tasks().save(tk);
     const n = 50;
     const o = tk.leadIfAny();
-    if (!o.ok) throw new Error("リードがいない");
-    const members = [o.value.id, tk.agents[0].id];
+    if (o === undefined) throw new Error("リードがいない");
+    const members = [o.id, tk.agents[0].id];
     // 2 つの更新を並べて流す。それぞれが順に update を待ち、2 本は並んで進む。
     await Promise.all(
       members.map(async (id) => {
@@ -119,7 +119,7 @@ describe("TestUpdateIsAtomic", () => {
     for (const id of members) {
       const a = got.agent(id);
       const sid = a.session();
-      expect(sid.ok && sid.value.toString()).toBe(`${id.toString()}-${n - 1}`);
+      expect(sid !== undefined && sid.toString()).toBe(`${id.toString()}-${n - 1}`);
     }
   });
 });
@@ -238,7 +238,7 @@ describe("TestLegacyTaskBranch", () => {
       expect(tasks.length).toBe(1);
       expect(tasks[0]?.branch.toString()).toBe(want);
       const o = tasks[0]?.leadIfAny();
-      expect(o?.ok ? o.value.name.toString() : "").toBe(lead);
+      expect(o !== undefined ? o.name.toString() : "").toBe(lead);
     });
   }
 });
@@ -261,7 +261,7 @@ describe("TestLegacyLeadNames", () => {
     const t = (await open(abs(dir)).tasks().list())[0];
     expect(t?.hasLead()).toBe(true);
     const o = t?.leadIfAny();
-    expect(o?.ok && o.value.id.toString()).toBe(leadID);
+    expect(o !== undefined && o.id.toString()).toBe(leadID);
   });
 
   test("読んだタスクを保存し直すと新しい名前だけで書く", async () => {
@@ -324,7 +324,7 @@ describe("TestLegacyInTerminalAgentLoadsAsStopped", () => {
 
     const got = await open(dir).tasks().find(taskID);
     const sid = got.agent(agentID).session();
-    expect(sid.ok && sid.value.toString()).toBe("sess-a");
+    expect(sid !== undefined && sid.toString()).toBe("sess-a");
   });
 });
 

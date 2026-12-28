@@ -1,7 +1,6 @@
 // エージェントの間の宛先。Task のメソッドの本体。
 import * as agent from "../agent/agent";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
-import type { Maybe } from "../maybe";
 import type { Task } from "./task";
 
 // caller がこのタスクのリードでなければ ConflictError を投げる。
@@ -23,7 +22,7 @@ export function requireAgent(t: Task, caller: agent.ID): void {
 export function recipient(t: Task, from: agent.ID, to: agent.Name): agent.Agent {
   // オーケストレートされたタスクかに加えて、リードを持っているかも見る
   const o = t.leadIfAny();
-  if (!o.ok) {
+  if (o === undefined) {
     throw new ConflictError("ソロのタスクには送り先がありません");
   }
   const sender = t.agent(from);
@@ -32,7 +31,7 @@ export function recipient(t: Task, from: agent.ID, to: agent.Name): agent.Agent 
     if (!toLead) {
       throw new ValidationError("エージェントが送れる宛先は lead だけです");
     }
-    return o.value;
+    return o;
   }
   if (toLead) {
     throw new ValidationError("自分には送れません");
@@ -45,11 +44,11 @@ export function recipient(t: Task, from: agent.ID, to: agent.Name): agent.Agent 
 }
 
 // 利用者が id のエージェントに送ったことを知らせる先を返す。
-// リードのいるタスクのエージェントなら、リード。それ以外は ok が false。
-export function userCopyTo(t: Task, id: agent.ID): Maybe<agent.Agent> {
+// リードのいるタスクのエージェントなら、リード。それ以外は undefined。
+export function userCopyTo(t: Task, id: agent.ID): agent.Agent | undefined {
   const o = t.leadIfAny();
-  if (!o.ok || t.index(id) < 0) {
-    return { ok: false };
+  if (o === undefined || t.index(id) < 0) {
+    return undefined;
   }
   return o;
 }

@@ -2,7 +2,6 @@ import { describe, expect, spyOn, test } from "bun:test";
 import * as agent from "../../domain/agent/agent";
 import * as branch from "../../domain/branch/branch";
 import * as fspath from "../../domain/fspath/fspath";
-import type { Maybe } from "../../domain/maybe";
 import * as repo from "../../domain/repo/repo";
 import * as fspathtest from "../../fspathtest/fspathtest";
 import type { ToolResult, ToolSpec } from "../session/cli";
@@ -16,7 +15,7 @@ type Call =
   | { op: "message"; caller: agent.ID; to: agent.Name; text: string }
   | { op: "list"; caller: agent.ID }
   | { op: "spawn"; caller: agent.ID; input: SpawnInput; review: boolean }
-  | { op: "branch"; caller: agent.ID; name: branch.Name; worktree: Maybe<agent.Name> }
+  | { op: "branch"; caller: agent.ID; name: branch.Name; worktree: agent.Name | undefined }
   | { op: "add"; caller: agent.ID; input: AddInput }
   | { op: "submitSpec"; caller: agent.ID; text: string }
   | { op: "approve"; caller: agent.ID; name: agent.Name };
@@ -484,7 +483,7 @@ describe("TestBranchForwardsToSocket", () => {
     const { h, calls } = fakeHandlers({ cut: branch.newName("align-url") });
     const res = await callTool(wsTools(agent.roleAgent, caller, h, false), "ws_branch", { name: "align-url" });
     expect(res).toEqual({ text: "ブランチ align-url を切りました。このブランチで作業してください", isError: false });
-    expect(calls).toEqual([{ op: "branch", caller, name: branch.newName("align-url"), worktree: { ok: false } }]);
+    expect(calls).toEqual([{ op: "branch", caller, name: branch.newName("align-url"), worktree: undefined }]);
   });
 
   test("リードは worktree を渡す", async () => {
@@ -500,7 +499,7 @@ describe("TestBranchForwardsToSocket", () => {
         op: "branch",
         caller,
         name: branch.newName("align-url"),
-        worktree: { ok: true, value: agent.newName("nimbus") },
+        worktree: agent.newName("nimbus"),
       },
     ]);
   });

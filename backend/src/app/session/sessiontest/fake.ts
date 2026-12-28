@@ -6,7 +6,6 @@ import type * as agent from "../../../domain/agent/agent";
 import type * as attachment from "../../../domain/attachment/attachment";
 import type * as command from "../../../domain/command/command";
 import { NotFoundError } from "../../../domain/errors";
-import type { Maybe } from "../../../domain/maybe";
 import * as model from "../../../domain/model/model";
 import type * as sandbox from "../../../domain/sandbox/sandbox";
 import type * as task from "../../../domain/task/task";
@@ -79,7 +78,7 @@ export class Adapter implements SessionAdapter {
   private prepareErr: unknown;
   private prepareEnv: readonly string[] = [];
   private gate: Promise<void> | undefined;
-  private plan: Maybe<usage.Plan> = { ok: false };
+  private plan: usage.Plan | undefined;
   private readonly planOpts: StartOptions[] = [];
   private readonly planSignals: (AbortSignal | undefined)[] = [];
   private planGate: Promise<void> | undefined;
@@ -143,12 +142,12 @@ export class Adapter implements SessionAdapter {
   }
 
   // catalog は使わない(Manager は呼ばない)。取れなかったことにする。
-  async catalog(): Promise<Maybe<Catalog>> {
-    return { ok: false };
+  async catalog(): Promise<Catalog | undefined> {
+    return undefined;
   }
 
-  // setPlanUsage は以後の planUsage(一時的な claude での問い合わせ)が返す値を決める(既定は ok が false)。
-  setPlanUsage(v: Maybe<usage.Plan>): void {
+  // setPlanUsage は以後の planUsage(一時的な claude での問い合わせ)が返す値を決める(既定は undefined)。
+  setPlanUsage(v: usage.Plan | undefined): void {
     this.plan = v;
   }
 
@@ -164,7 +163,7 @@ export class Adapter implements SessionAdapter {
   }
 
   // planUsage は呼ばれた指定と signal を記録し、setPlanUsage の値を返す。取り消されていたら signal.reason を投げる。
-  async planUsage(opts: StartOptions, signal?: AbortSignal): Promise<Maybe<usage.Plan>> {
+  async planUsage(opts: StartOptions, signal?: AbortSignal): Promise<usage.Plan | undefined> {
     this.planOpts.push(opts);
     this.planSignals.push(signal);
     this.watch.notify();
@@ -213,9 +212,9 @@ export class Process implements SessionProcess {
   private reading = false;
   private wake: (() => void) | undefined;
   private commandsSent = false;
-  private readonly commandList = Promise.withResolvers<Maybe<command.Command[]>>();
+  private readonly commandList = Promise.withResolvers<command.Command[] | undefined>();
 
-  private readonly modelList = Promise.withResolvers<Maybe<model.Model[]>>();
+  private readonly modelList = Promise.withResolvers<model.Model[] | undefined>();
   private readonly choiceList: model.Choice[] = [];
   private choiceErr: unknown;
 
@@ -231,9 +230,9 @@ export class Process implements SessionProcess {
   private stopGate: Promise<void> | undefined;
   private killCount = 0;
   private killErr: unknown;
-  private plan: Maybe<usage.Plan> = { ok: false };
-  private context: Maybe<usage.Context> = { ok: false };
-  private appliedValue: Maybe<model.Applied> = { ok: false };
+  private plan: usage.Plan | undefined;
+  private context: usage.Context | undefined;
+  private appliedValue: model.Applied | undefined;
   private contextGate: Promise<void> | undefined;
   private contextAskCount = 0;
   private readonly sandboxList: sandbox.Scope[] = [];
@@ -265,17 +264,17 @@ export class Process implements SessionProcess {
     }
   }
 
-  commands(): Promise<Maybe<command.Command[]>> {
+  commands(): Promise<command.Command[] | undefined> {
     return this.commandList.promise;
   }
 
-  models(): Promise<Maybe<model.Model[]>> {
+  models(): Promise<model.Model[] | undefined> {
     return this.modelList.promise;
   }
 
   // emitModels はモデルの一覧を流す。
   emitModels(models: model.Model[]): void {
-    this.modelList.resolve({ ok: true, value: models });
+    this.modelList.resolve(models);
   }
 
   // failApplyChoice は以後の applyChoice が、何も受け取らずに err を投げるようにする。
@@ -305,39 +304,39 @@ export class Process implements SessionProcess {
   emitCommands(cmds: command.Command[]): void {
     if (this.closed || this.commandsSent) return;
     this.commandsSent = true;
-    this.commandList.resolve({ ok: true, value: cmds });
+    this.commandList.resolve(cmds);
   }
 
   // close はプロセスが終わったことにして events と commands を閉じる。何度呼んでもよい。
   close(): void {
     if (this.closed) return;
     this.closed = true;
-    this.commandList.resolve({ ok: false });
-    this.modelList.resolve({ ok: false });
+    this.commandList.resolve(undefined);
+    this.modelList.resolve(undefined);
     this.wake?.();
   }
 
-  // setPlanUsage は以後の planUsage が返す値を決める(既定は ok が false)。
-  setPlanUsage(v: Maybe<usage.Plan>): void {
+  // setPlanUsage は以後の planUsage が返す値を決める(既定は undefined)。
+  setPlanUsage(v: usage.Plan | undefined): void {
     this.plan = v;
     this.watch.notify();
   }
 
-  async planUsage(): Promise<Maybe<usage.Plan>> {
+  async planUsage(): Promise<usage.Plan | undefined> {
     return this.plan;
   }
 
-  // setApplied は以後の applied が返す値を決める(既定は ok が false)。
+  // setApplied は以後の applied が返す値を決める(既定は undefined)。
   setApplied(v: model.Applied): void {
-    this.appliedValue = { ok: true, value: v };
+    this.appliedValue = v;
   }
 
-  async applied(): Promise<Maybe<model.Applied>> {
+  async applied(): Promise<model.Applied | undefined> {
     return this.appliedValue;
   }
 
-  // setContextUsage は以後の contextUsage が返す値を決める(既定は ok が false)。
-  setContextUsage(v: Maybe<usage.Context>): void {
+  // setContextUsage は以後の contextUsage が返す値を決める(既定は undefined)。
+  setContextUsage(v: usage.Context | undefined): void {
     this.context = v;
     this.watch.notify();
   }
@@ -357,7 +356,7 @@ export class Process implements SessionProcess {
     return this.contextAskCount;
   }
 
-  async contextUsage(): Promise<Maybe<usage.Context>> {
+  async contextUsage(): Promise<usage.Context | undefined> {
     this.contextAskCount++;
     this.watch.notify();
     if (this.contextGate !== undefined) await this.contextGate;
@@ -779,11 +778,11 @@ export class ContextStore implements SessionContextStore {
     this.saveErr = err;
   }
 
-  async last(id: agent.ID): Promise<Maybe<usage.Context>> {
+  async last(id: agent.ID): Promise<usage.Context | undefined> {
     this.lastCount++;
     if (this.lastErr !== undefined) throw this.lastErr;
     const c = this.saved.get(id.toString());
-    return c === undefined ? { ok: false } : { ok: true, value: c };
+    return c;
   }
 
   async save(id: agent.ID, c: usage.Context): Promise<void> {
@@ -797,8 +796,8 @@ export class ContextStore implements SessionContextStore {
   }
 
   // stored は id に保存された値を返す。failLast の影響は受けない。
-  stored(id: agent.ID): Maybe<usage.Context> {
+  stored(id: agent.ID): usage.Context | undefined {
     const c = this.saved.get(id.toString());
-    return c === undefined ? { ok: false } : { ok: true, value: c };
+    return c;
   }
 }

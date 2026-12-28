@@ -49,10 +49,7 @@ function teamTask(): task.Task {
     name: task.newName("fix-login"),
     dir: fspathtest.abs("/ws/alpha/tasks/fix-login"),
     mode: task.modeLead,
-    lead: {
-      ok: true,
-      value: agent.newLead(agent.newID(), fspathtest.abs("/ws/alpha/tasks/fix-login")),
-    },
+    lead: agent.newLead(agent.newID(), fspathtest.abs("/ws/alpha/tasks/fix-login")),
     agents: [newAgent("stratus"), newAgent("warden-tf")],
   });
 }
@@ -64,8 +61,8 @@ function at<T>(xs: readonly T[], i: number): T {
 }
 
 function leadOf(t: task.Task): agent.Agent {
-  if (!t.lead.ok) throw new Error("リードがいません");
-  return t.lead.value;
+  if (t.lead === undefined) throw new Error("リードがいません");
+  return t.lead;
 }
 
 // テストが終わるたびに閉じる

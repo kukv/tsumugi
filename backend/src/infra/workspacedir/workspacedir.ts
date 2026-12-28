@@ -7,7 +7,6 @@ import type * as apptask from "../../app/task/service";
 import type * as appworkspace from "../../app/workspace/service";
 import { ConflictError } from "../../domain/errors";
 import * as fspath from "../../domain/fspath/fspath";
-import type { Maybe } from "../../domain/maybe";
 import * as repo from "../../domain/repo/repo";
 import { compare } from "../../domain/strings";
 import * as policy from "../../domain/workspace/policy";
@@ -176,15 +175,15 @@ export class Dirs implements appsettings.Dirs, appworkspace.Dirs, apptask.Dirs {
     return true;
   }
 
-  // readPolicy は dir の直下の方針ファイルを UTF-8 で読む。無ければ { ok: false }。ほかの失敗(フォルダだったなど)は投げる。
-  async readPolicy(dir: fspath.Abs, signal?: AbortSignal): Promise<Maybe<string>> {
+  // readPolicy は dir の直下の方針ファイルを UTF-8 で読む。無ければ undefined。ほかの失敗(フォルダだったなど)は投げる。
+  async readPolicy(dir: fspath.Abs, signal?: AbortSignal): Promise<string | undefined> {
     signal?.throwIfAborted();
     const p = dir.join(policy.fileName).toString();
     try {
-      return { ok: true, value: await readFile(p, { encoding: "utf8", signal }) };
+      return await readFile(p, { encoding: "utf8", signal });
     } catch (e) {
       if (signal?.aborted) throw signal.reason;
-      if (notExist(e)) return { ok: false };
+      if (notExist(e)) return undefined;
       throw wrap(`read ${p}`, e);
     }
   }
@@ -217,14 +216,14 @@ export class Dirs implements appsettings.Dirs, appworkspace.Dirs, apptask.Dirs {
     return p;
   }
 
-  // loadPolicy は編集する方針ファイルを読む。無ければ { ok: false }。
+  // loadPolicy は編集する方針ファイルを読む。無ければ undefined。
   // UTF-8 でないものを読み替えて保存すると中身が壊れるので、ConflictError で断る。BOM は残す。
-  async loadPolicy(dir: fspath.Abs, signal?: AbortSignal): Promise<Maybe<string>> {
+  async loadPolicy(dir: fspath.Abs, signal?: AbortSignal): Promise<string | undefined> {
     signal?.throwIfAborted();
     const p = dir.join(policy.fileName).toString();
     if (!(await lstatOk(p))) {
       if (!(await lstatOk(dir.toString()))) throw new ConflictError(policyNoDir);
-      return { ok: false };
+      return undefined;
     }
     let file = false;
     try {
@@ -241,7 +240,7 @@ export class Dirs implements appsettings.Dirs, appworkspace.Dirs, apptask.Dirs {
       throw wrap(`read ${p}`, e);
     }
     try {
-      return { ok: true, value: new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(data) };
+      return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(data);
     } catch (e) {
       throw new ConflictError(policyNotUtf8, { cause: e });
     }
@@ -309,7 +308,7 @@ async function scanRepos(dir: fspath.Abs, repoRoots: readonly string[], signal?:
 // under は p が root そのものではなく、root の下にあるかを返す。
 function under(root: string, p: string): boolean {
   const r = fspath.newAbs(root).rel(fspath.newAbs(p));
-  return r.ok && r.value !== "." && r.value !== ".." && !r.value.startsWith(".." + path.sep);
+  return r !== undefined && r !== "." && r !== ".." && !r.startsWith(".." + path.sep);
 }
 
 // 名前の順に並べて返す。

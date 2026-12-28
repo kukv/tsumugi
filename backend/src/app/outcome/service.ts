@@ -3,7 +3,6 @@ import * as agent from "../../domain/agent/agent";
 import type * as branch from "../../domain/branch/branch";
 import { ConflictError } from "../../domain/errors";
 import type * as fspath from "../../domain/fspath/fspath";
-import type { Maybe } from "../../domain/maybe";
 import * as outcome from "../../domain/outcome/outcome";
 import type * as task from "../../domain/task/task";
 import * as timeline from "../../domain/timeline/timeline";
@@ -57,13 +56,11 @@ export type Deps = {
 };
 
 // pullRequest の結果。PR と、その有無。
-// presence が present のときだけ pr が有る(TS の PullRequest には空の値が無いので Maybe で持つ)。
+// presence が present のときだけ pr が有る。
 export type PullRequestLookup = {
-  readonly pr: Maybe<outcome.PullRequest>;
+  readonly pr: outcome.PullRequest | undefined;
   readonly presence: outcome.Presence;
 };
-
-const noPullRequest: Maybe<outcome.PullRequest> = { ok: false };
 
 export class Service {
   private readonly d: Deps;
@@ -96,7 +93,7 @@ export class Service {
     if (!c.canOpenPullRequest()) throw new ConflictError(errNoCommits);
     const { pr, presence } = await this.lookup(w, signal);
     if (outcome.isNotHosted(presence)) throw new ConflictError(errNotHosted);
-    if (pr.ok) throw new ConflictError(`PR #${pr.value.number} がもうあります`);
+    if (pr !== undefined) throw new ConflictError(`PR #${pr.number} がもうあります`);
     const ev = new timeline.Event({
       kind: timeline.kindMessage,
       role: timeline.roleUser,
@@ -118,10 +115,10 @@ export class Service {
   // 持ち主(エージェントかリード)が付くより前の PR は、昔の同じ名前のブランチのものとして除く。
   private async lookup(w: task.OwnedWorktree, signal?: AbortSignal): Promise<PullRequestLookup> {
     const remote = await this.d.gitHub.remote(w.repoDir, signal);
-    if (!remote.isGitHub()) return { pr: noPullRequest, presence: outcome.presenceNotHosted };
+    if (!remote.isGitHub()) return { pr: undefined, presence: outcome.presenceNotHosted };
     const prs = await this.d.gitHub.pullRequests(remote, w.branch, signal);
     const pr = outcome.pick(prs, w.owner.id.issuedAt());
-    return { pr, presence: pr.ok ? outcome.presencePresent : outcome.presenceAbsent };
+    return { pr, presence: pr !== undefined ? outcome.presencePresent : outcome.presenceAbsent };
   }
 
   private async find(id: agent.ID, name: agent.Name, signal?: AbortSignal): Promise<task.OwnedWorktree> {

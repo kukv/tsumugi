@@ -373,19 +373,16 @@ const emptyPullRequest: PullRequestView = {
 
 describe("TestPullRequestView", () => {
   test("PullRequestView", () => {
-    expect(pullRequestView({ ok: false }, outcome.presenceAbsent)).toEqual(emptyPullRequest);
+    expect(pullRequestView(undefined, outcome.presenceAbsent)).toEqual(emptyPullRequest);
     const got = pullRequestView(
       {
-        ok: true,
-        value: {
-          number: 7,
-          url: "https://github.com/kukv/tsumugi/pull/7",
-          title: "fix: a",
-          state: outcome.stateDraft,
-          review: outcome.reviewChangesRequested,
-          ci: outcome.ciFailure,
-          createdAt: new Date(0),
-        },
+        number: 7,
+        url: "https://github.com/kukv/tsumugi/pull/7",
+        title: "fix: a",
+        state: outcome.stateDraft,
+        review: outcome.reviewChangesRequested,
+        ci: outcome.ciFailure,
+        createdAt: new Date(0),
       },
       outcome.presencePresent,
     );
@@ -406,7 +403,7 @@ describe("TestPullRequestView", () => {
 // GitHub のリポジトリでなければ、PR は無い扱いにして notHosted を立てる
 describe("TestPullRequestViewNotHosted", () => {
   test("PullRequestViewNotHosted", () => {
-    expect(pullRequestView({ ok: false }, outcome.presenceNotHosted)).toEqual({ ...emptyPullRequest, notHosted: true });
+    expect(pullRequestView(undefined, outcome.presenceNotHosted)).toEqual({ ...emptyPullRequest, notHosted: true });
   });
 });
 
@@ -473,39 +470,36 @@ describe("TestPlanUsageView", () => {
   const noWindow = { known: false, percent: 0, resetsAt: "" };
 
   test("値が無ければ known が false で、ほかはゼロ値", () => {
-    expect(planUsageView({ ok: false })).toEqual({ known: false, fiveHour: noWindow, weekly: noWindow, takenAt: "" });
+    expect(planUsageView(undefined)).toEqual({ known: false, fiveHour: noWindow, weekly: noWindow, takenAt: "" });
   });
 
   test("取れた枠と時刻を詰める。取れない枠と戻る時刻はゼロ値", () => {
     const plan = new usage.Plan({
-      fiveHour: {
-        ok: true,
-        value: new usage.Window({
-          percent: 42,
-          resetsAt: { ok: true, value: new Date(Date.UTC(2026, 11, 26, 12, 0, 0)) },
-        }),
-      },
+      fiveHour: new usage.Window({
+        percent: 42,
+        resetsAt: new Date(Date.UTC(2026, 11, 26, 12, 0, 0)),
+      }),
       takenAt,
     });
-    expect(planUsageView({ ok: true, value: plan })).toEqual({
+    expect(planUsageView(plan)).toEqual({
       known: true,
       fiveHour: { known: true, percent: 42, resetsAt: "2026-12-26T12:00:00.000Z" },
       weekly: noWindow,
       takenAt: "2026-12-26T09:00:00.000Z",
     });
-    const weekly = new usage.Plan({ weekly: { ok: true, value: new usage.Window({ percent: 7 }) }, takenAt });
-    expect(planUsageView({ ok: true, value: weekly }).weekly).toEqual({ known: true, percent: 7, resetsAt: "" });
+    const weekly = new usage.Plan({ weekly: new usage.Window({ percent: 7 }), takenAt });
+    expect(planUsageView(weekly).weekly).toEqual({ known: true, percent: 7, resetsAt: "" });
   });
 });
 
 describe("TestContextUsageView", () => {
   test("値が無ければ known が false で、ほかはゼロ値", () => {
-    expect(contextUsageView({ ok: false })).toEqual({ known: false, percent: 0, tokens: 0, maxTokens: 0, high: false });
+    expect(contextUsageView(undefined)).toEqual({ known: false, percent: 0, tokens: 0, maxTokens: 0, high: false });
   });
 
   test("割合・トークン数・上限と、高いかを詰める", () => {
     const context = new usage.Context({ percent: 85, tokens: 170000, maxTokens: 200000 });
-    expect(contextUsageView({ ok: true, value: context })).toEqual({
+    expect(contextUsageView(context)).toEqual({
       known: true,
       percent: 85,
       tokens: 170000,

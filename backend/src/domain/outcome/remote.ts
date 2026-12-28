@@ -46,7 +46,7 @@ export function parseOriginURL(origin: string): { host: string; owner: string; n
   let path = "";
   if (raw.includes("://")) {
     const u = parseURL(raw);
-    if (!u.ok) throw new ValidationError(`origin の URL を読めません: ${quote(raw)}`);
+    if (u === undefined) throw new ValidationError(`origin の URL を読めません: ${quote(raw)}`);
     ({ host, path } = u);
   } else {
     // scp 風の [user@]host:path
@@ -69,7 +69,7 @@ export function parseOriginURL(origin: string): { host: string; owner: string; n
 // ここから下は、Go の net/url.Parse のうち host と path を決める部分を移したもの。
 // JS の URL はホストを小文字にし、".." を畳むなど結果が Go と違うので使わない。
 
-type Location = { readonly ok: true; readonly host: string; readonly path: string } | { readonly ok: false };
+type Location = { readonly host: string; readonly path: string };
 
 const badEscape = /%(?![0-9a-fA-F]{2})/;
 
@@ -86,41 +86,41 @@ function validHost(s: string): boolean {
 }
 
 // authority([userinfo@]host[:port])から、ポートと [] を除いたホスト名を取る。
-function parseAuthority(scheme: string, authority: string): { ok: true; value: string } | { ok: false } {
+function parseAuthority(scheme: string, authority: string): string | undefined {
   const at = authority.lastIndexOf("@");
   if (at >= 0) {
     const userinfo = authority.slice(0, at);
-    if (!/^[A-Za-z0-9\-._:~!$&'()*+,;=%@]*$/.test(userinfo) || badEscape.test(userinfo)) return { ok: false };
+    if (!/^[A-Za-z0-9\-._:~!$&'()*+,;=%@]*$/.test(userinfo) || badEscape.test(userinfo)) return undefined;
   }
   const hostport = authority.slice(at + 1);
   const port = /^(?::[0-9]*)?$/;
   const bracket = hostport.lastIndexOf("[");
-  if (bracket > 0) return { ok: false };
+  if (bracket > 0) return undefined;
   if (bracket === 0) {
     const close = hostport.lastIndexOf("]");
-    if (close < 0 || !port.test(hostport.slice(close + 1))) return { ok: false };
+    if (close < 0 || !port.test(hostport.slice(close + 1))) return undefined;
     const literal = hostport.slice(1, close);
     const zone = literal.indexOf("%25");
     const address = zone < 0 ? literal : literal.slice(0, zone);
     // [] に書けるのは IPv6 のアドレスだけ
-    if (!address.includes(":") || !URL.canParse(`http://[${address}]`)) return { ok: false };
-    if (badEscape.test(literal) || (zone >= 0 && literal.length === zone + 3)) return { ok: false };
-    return { ok: true, value: unescape(literal) };
+    if (!address.includes(":") || !URL.canParse(`http://[${address}]`)) return undefined;
+    if (badEscape.test(literal) || (zone >= 0 && literal.length === zone + 3)) return undefined;
+    return unescape(literal);
   }
   let colon = hostport.indexOf(":");
   // http と https はコロンを 1 つだけ認める。ほかは最後のコロンの後ろをポートとみなす
   if (scheme !== "http" && scheme !== "https") colon = hostport.lastIndexOf(":");
-  if (colon >= 0 && !port.test(hostport.slice(colon))) return { ok: false };
-  if (!validHost(hostport)) return { ok: false };
-  return { ok: true, value: unescape(hostport).replace(/:[0-9]*$/, "") };
+  if (colon >= 0 && !port.test(hostport.slice(colon))) return undefined;
+  if (!validHost(hostport)) return undefined;
+  return unescape(hostport).replace(/:[0-9]*$/, "");
 }
 
-function parseURL(raw: string): Location {
+function parseURL(raw: string): Location | undefined {
   const hash = raw.indexOf("#");
   const u = hash < 0 ? raw : raw.slice(0, hash);
-  if (hash >= 0 && badEscape.test(raw.slice(hash + 1))) return { ok: false };
-  if (/[\x00-\x1f\x7f]/.test(u)) return { ok: false };
-  if (u.startsWith(":")) return { ok: false };
+  if (hash >= 0 && badEscape.test(raw.slice(hash + 1))) return undefined;
+  if (/[\x00-\x1f\x7f]/.test(u)) return undefined;
+  if (u.startsWith(":")) return undefined;
   const prefix = /^([A-Za-z][A-Za-z0-9+.-]*):/.exec(u);
   const scheme = (prefix?.[1] ?? "").toLowerCase();
   let rest = u.slice(prefix?.[0].length ?? 0);
@@ -128,8 +128,8 @@ function parseURL(raw: string): Location {
   if (query >= 0) rest = rest.slice(0, query);
   if (!rest.startsWith("/")) {
     // スキームの後が "/" で始まらないものは、host も path も持たない
-    if (scheme !== "") return { ok: true, host: "", path: "" };
-    if ((rest.split("/")[0] ?? "").includes(":")) return { ok: false };
+    if (scheme !== "") return { host: "", path: "" };
+    if ((rest.split("/")[0] ?? "").includes(":")) return undefined;
   }
   let host = "";
   if ((scheme !== "" || !rest.startsWith("///")) && rest.startsWith("//")) {
@@ -137,11 +137,11 @@ function parseURL(raw: string): Location {
     const authority = rest.slice(2, slash < 0 ? rest.length : slash);
     rest = slash < 0 ? "" : rest.slice(slash);
     const parsed = parseAuthority(scheme, authority);
-    if (!parsed.ok) return { ok: false };
-    host = parsed.value;
+    if (parsed === undefined) return undefined;
+    host = parsed;
   }
-  if (badEscape.test(rest)) return { ok: false };
-  return { ok: true, host, path: unescape(rest) };
+  if (badEscape.test(rest)) return undefined;
+  return { host, path: unescape(rest) };
 }
 
 // エージェントのブランチの PR の有無。GitHub のリポジトリでなければ not_hosted。

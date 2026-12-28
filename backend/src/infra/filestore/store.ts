@@ -3,7 +3,6 @@
 import { mkdirSync, readFileSync, renameSync } from "node:fs";
 import { rename, rm, writeFile } from "node:fs/promises";
 import type * as fspath from "../../domain/fspath/fspath";
-import type { Maybe } from "../../domain/maybe";
 import { compare } from "../../domain/strings";
 import { message } from "../proc/proc";
 import { AppliedRepository } from "./applied";
@@ -162,7 +161,7 @@ export function open(dir: fspath.Abs, io: FileOps = nodeFileOps): { store: Store
     throw wrap("状態の置き場を作れません", e);
   }
   const path = dir.join("state.json").toString();
-  let state: Maybe<StateRow>;
+  let state: StateRow | undefined;
   try {
     state = readState(path);
   } catch (e) {
@@ -177,28 +176,28 @@ export function open(dir: fspath.Abs, io: FileOps = nodeFileOps): { store: Store
       warning: `保存していた状態を読めなかったため、${aside} に退避して空の状態で起動しました`,
     };
   }
-  if (!state.ok) {
+  if (state === undefined) {
     return { store: new Store(dir, io, emptyState()), warning: "" };
   }
-  if (state.value.version < stateVersion) {
+  if (state.version < stateVersion) {
     throw new Error(
-      `${path} は前の版(${state.value.version})の形なので読めません。この版は ${stateVersion} の形だけを読み、前の版からの移行はしません`,
+      `${path} は前の版(${state.version})の形なので読めません。この版は ${stateVersion} の形だけを読み、前の版からの移行はしません`,
     );
   }
-  return { store: new Store(dir, io, state.value), warning: "" };
+  return { store: new Store(dir, io, state), warning: "" };
 }
 
-// readState は state.json を読む。無ければ ok が false。読めないか JSON の形が違えば投げる。
-function readState(path: string): Maybe<StateRow> {
+// readState は state.json を読む。無ければ undefined。読めないか JSON の形が違えば投げる。
+function readState(path: string): StateRow | undefined {
   let text: string;
   try {
     text = readFileSync(path, "utf8");
   } catch (e) {
-    if (code(e) === "ENOENT") return { ok: false };
+    if (code(e) === "ENOENT") return undefined;
     throw wrap("state.json を読めません", e);
   }
   try {
-    return { ok: true, value: decodeState(decode.parseJSON(text)) };
+    return decodeState(decode.parseJSON(text));
   } catch (e) {
     throw wrap("state.json を読めません", e);
   }

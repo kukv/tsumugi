@@ -45,17 +45,17 @@ describe("TestParseVersion", () => {
 describe("TestCheckVersion", () => {
   test.skipIf(onWindows)("CheckVersion", async () => {
     let got = await checkVersion(fakeClaude(`${testedVersion} (Claude Code)`));
-    expect(got).toEqual({ version: { ok: true, value: testedVersion }, warning: "" });
+    expect(got).toEqual({ version: testedVersion, warning: "" });
 
     got = await checkVersion(fakeClaude("9.9.9 (Claude Code)"));
     expect(got).toEqual({
-      version: { ok: true, value: "9.9.9" },
+      version: "9.9.9",
       warning: "動作を確認した Claude Code は 2.1.358 です（いまは 9.9.9）。動きが違うかもしれません。",
     });
 
     got = await checkVersion(fakeClaude(""));
     expect(got).toEqual({
-      version: { ok: false },
+      version: undefined,
       warning: "Claude Code の版を読み取れませんでした。動作を確認したのは 2.1.358 です。",
     });
   });

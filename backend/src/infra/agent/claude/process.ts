@@ -19,7 +19,6 @@ import type { Process } from "../../../app/session/cli";
 import type * as attachment from "../../../domain/attachment/attachment";
 import type * as command from "../../../domain/command/command";
 import { ConflictError } from "../../../domain/errors";
-import type { Maybe } from "../../../domain/maybe";
 import * as model from "../../../domain/model/model";
 import type * as sandbox from "../../../domain/sandbox/sandbox";
 import { trimSpace } from "../../../domain/strings";
@@ -190,8 +189,8 @@ export class ClaudeProcess implements Process {
   // 返事を待っている許可確認(request_id → SDK への返事)。
   readonly #pending = new Map<string, (r: PermissionResult | null) => void>();
   readonly #query: Query;
-  readonly #commands: Promise<Maybe<command.Command[]>>;
-  readonly #models: Promise<Maybe<model.Model[]>>;
+  readonly #commands: Promise<command.Command[] | undefined>;
+  readonly #models: Promise<model.Model[] | undefined>;
   readonly #modelInfos: Promise<readonly ModelInfo[]>;
   readonly #exited: Promise<void>;
   #markExited: () => void = () => {};
@@ -219,16 +218,16 @@ export class ClaudeProcess implements Process {
     });
     const options = build({ canUseTool: this.#canUseTool, spawnClaudeCodeProcess: (o) => this.#spawn(o, spawn) });
     this.#query = query({ prompt: this.#input, options });
-    // 一覧は initialize の返事。返事の無いままプロセスが終わったら ok が false
+    // 一覧は initialize の返事。返事の無いままプロセスが終わったら undefined
     this.#commands = this.#query.supportedCommands().then(
-      (cmds): Maybe<command.Command[]> => ({ ok: true, value: commandsOf(cmds) }),
-      (): Maybe<command.Command[]> => ({ ok: false }),
+      (cmds): command.Command[] | undefined => commandsOf(cmds),
+      (): command.Command[] | undefined => undefined,
     );
     const infos = this.#query.supportedModels();
     this.#modelInfos = infos.catch(() => []);
     this.#models = infos.then(
-      (models): Maybe<model.Model[]> => ({ ok: true, value: modelsOf(models) }),
-      (): Maybe<model.Model[]> => ({ ok: false }),
+      (models): model.Model[] | undefined => modelsOf(models),
+      (): model.Model[] | undefined => undefined,
     );
     void this.#pump();
   }
@@ -237,33 +236,33 @@ export class ClaudeProcess implements Process {
     return this.#events;
   }
 
-  commands(): Promise<Maybe<command.Command[]>> {
+  commands(): Promise<command.Command[] | undefined> {
     return this.#commands;
   }
 
-  models(): Promise<Maybe<model.Model[]>> {
+  models(): Promise<model.Model[] | undefined> {
     return this.#models;
   }
 
   // applied は get_settings で問い合わせる。SDK の Query にあるが型定義に無いので、変わりうる(名前が変わる・消える)。
   // 投げたときと、上限の時間のうちに答えが無いときは ok を false にして返す。
   // 上限は initialize の返事(モデルの一覧)が届いてから数える(起動に時間がかかっても、時間切れにしない)。
-  async applied(): Promise<Maybe<model.Applied>> {
+  async applied(): Promise<model.Applied | undefined> {
     const infos = await this.#modelInfos;
     const q = this.#query as unknown as { getSettings(): Promise<unknown> };
-    return withTimeout<Maybe<model.Applied>>(
+    return withTimeout<model.Applied | undefined>(
       "実際のモデルとエフォート",
       async () => appliedOf(await q.getSettings(), infos),
       this.#usageTimeoutMs,
-      { ok: false },
+      undefined,
     );
   }
 
   // planUsage は SDK の試験的な API で問い合わせる。形が変わりうる(名前が変わる・消える)ので、投げたときも ok を false にして返す。
-  // 上限の時間のうちに答えが無いときも ok が false。手元の記録を読む分(behaviors)は使わないので飛ばす。
-  planUsage(): Promise<Maybe<usage.Plan>> {
+  // 上限の時間のうちに答えが無いときも undefined。手元の記録を読む分(behaviors)は使わないので飛ばす。
+  planUsage(): Promise<usage.Plan | undefined> {
     const takenAt = new Date();
-    return withTimeout<Maybe<usage.Plan>>(
+    return withTimeout<usage.Plan | undefined>(
       "使用率",
       async () =>
         planOf(
@@ -271,18 +270,18 @@ export class ClaudeProcess implements Process {
           takenAt,
         ),
       this.#usageTimeoutMs,
-      { ok: false },
+      undefined,
     );
   }
 
   // contextUsage は内訳を数える API の呼び出しを省いた summary で問い合わせる。
   // 投げたときと、上限の時間のうちに答えが無いときは ok を false にして返す。
-  contextUsage(): Promise<Maybe<usage.Context>> {
-    return withTimeout<Maybe<usage.Context>>(
+  contextUsage(): Promise<usage.Context | undefined> {
+    return withTimeout<usage.Context | undefined>(
       "コンテキストの使用量",
       async () => contextOf(await this.#query.getContextUsage({ detail: "summary" })),
       this.#usageTimeoutMs,
-      { ok: false },
+      undefined,
     );
   }
 

@@ -54,7 +54,7 @@ export async function requireSpawnable(
   const name = t.requireSpawnable(proposed);
   if (!t.branch.isZero()) return;
   const dirs = [...t.repoDirs()];
-  if (!existingCheckout(t, ref).ok) {
+  if (existingCheckout(t, ref) === undefined) {
     const dir = repo.resolve(ref, await d.repos.repos(signal)).dir();
     if (!dirs.some((x) => x.equals(dir))) dirs.push(dir);
   }

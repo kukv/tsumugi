@@ -89,12 +89,12 @@ export async function requeueLost(m: Internals, id: agent.ID, e: Entry, signal?:
   const r = timeline.resumption(evs);
   const isQueued = (ev: timeline.Event) => queued.some((q) => ev.sameMessage(q));
   const waiting =
-    r.ok && r.value.rewound
+    r !== undefined && r.rewound
       ? [
-          ...noticeOf(m, t, a, r.value.dropped, queued),
+          ...noticeOf(m, t, a, r.dropped, queued),
           ...timeline
             .current(evs)
-            .filter((ev) => !isQueued(ev) && [...r.value.resend, ...unread].some((u) => ev.sameMessage(u))),
+            .filter((ev) => !isQueued(ev) && [...r.resend, ...unread].some((u) => ev.sameMessage(u))),
         ]
       : unread;
   // これから届ける分は、要約に入れない

@@ -1,5 +1,5 @@
 // エージェントのブランチの PR。
-import type { Maybe } from "../maybe";
+
 import type { CI } from "./checks";
 
 // PR の状態。
@@ -64,11 +64,11 @@ function preferred(a: PullRequest, b: PullRequest): boolean {
 
 // 画面に出す PR を選ぶ。since より前に作られたものは、昔の同名ブランチの PR なので除く。
 // 残りは開いているものを優先し、同じなら番号の大きいものを選ぶ。
-export function pick(prs: readonly PullRequest[], since: Date): Maybe<PullRequest> {
-  let best: Maybe<PullRequest> = { ok: false };
+export function pick(prs: readonly PullRequest[], since: Date): PullRequest | undefined {
+  let best: PullRequest | undefined;
   for (const p of prs) {
     if (p.createdAt.getTime() < since.getTime()) continue;
-    if (!best.ok || preferred(p, best.value)) best = { ok: true, value: p };
+    if (best === undefined || preferred(p, best)) best = p;
   }
   return best;
 }

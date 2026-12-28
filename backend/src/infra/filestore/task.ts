@@ -68,7 +68,7 @@ function newTaskRow(t: task.Task): TaskRow {
     dir: t.dir.toString(),
     mode: t.mode,
     agents: t.agents.map(newAgentRow),
-    lead: o.ok ? newAgentRow(o.value) : undefined,
+    lead: o !== undefined ? newAgentRow(o) : undefined,
     checkouts: t.checkouts.map((c) => ({
       name: c.name.toString(),
       repo: c.repo.toString(),
@@ -105,8 +105,8 @@ function newAgentRow(a: agent.Agent): AgentRow {
     row.base = a.base.toString();
   }
   const sid = a.session();
-  if (sid.ok) {
-    row.sessionId = sid.value.toString();
+  if (sid !== undefined) {
+    row.sessionId = sid.toString();
   }
   return row;
 }
@@ -229,7 +229,7 @@ function taskToDomain(r: TaskRow): task.Task {
     dir,
     mode,
     agents,
-    lead: lead === undefined ? { ok: false } : { ok: true, value: lead },
+    lead,
     checkouts,
     choice,
     archived: r.archived,

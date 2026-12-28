@@ -195,11 +195,8 @@ async function record(sc: Scenario, bin: string, pluginDir: string): Promise<voi
     allowedTools: [],
     disallowedTools: [],
     readable: [],
-    guard: {
-      ok: true,
-      value: { kind: "agent", worktree: fspath.newAbs(work), taskDir: fspath.zeroAbs, approved: async () => true },
-    },
-    sandbox: { ok: false },
+    guard: { kind: "agent", worktree: fspath.newAbs(work), taskDir: fspath.zeroAbs, approved: async () => true },
+    sandbox: undefined,
     tools: [],
   };
   const tee = new Tee();

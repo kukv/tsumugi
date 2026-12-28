@@ -3,7 +3,6 @@ import * as agent from "../agent/agent";
 import * as branch from "../branch/branch";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type * as fspath from "../fspath/fspath";
-import type { Maybe } from "../maybe";
 import * as repo from "../repo/repo";
 import { equalFold, toLower } from "../strings";
 import type { Task } from "./task";
@@ -114,8 +113,8 @@ export function findCheckout(t: Task, ref: string): Checkout {
   let found = t.checkouts.find((c) => equalFold(c.name.toString(), ref));
   if (found === undefined) {
     const p = pathOf(ref);
-    if (p.ok) {
-      found = t.checkouts.find((c) => c.repo.equals(p.value));
+    if (p !== undefined) {
+      found = t.checkouts.find((c) => c.repo.equals(p));
     }
   }
   if (found === undefined) {
@@ -125,11 +124,11 @@ export function findCheckout(t: Task, ref: string): Checkout {
 }
 
 // ref がリポのパスとして読めれば返す。
-function pathOf(ref: string): Maybe<repo.Path> {
+function pathOf(ref: string): repo.Path | undefined {
   try {
-    return { ok: true, value: repo.newPath(ref) };
+    return repo.newPath(ref);
   } catch (e) {
-    if (e instanceof ValidationError) return { ok: false };
+    if (e instanceof ValidationError) return undefined;
     throw e;
   }
 }

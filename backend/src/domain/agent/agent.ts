@@ -3,7 +3,6 @@ import * as branch from "../branch/branch";
 import { quote, ValidationError } from "../errors";
 import * as fspath from "../fspath/fspath";
 import { newUUIDv7, parseUUID, uuidV7Time } from "../id";
-import type { Maybe } from "../maybe";
 import * as repo from "../repo/repo";
 import * as timeline from "../timeline/timeline";
 import { type Title, zeroTitle } from "./title";
@@ -255,8 +254,8 @@ export class Agent {
   }
 
   // セッション ID があれば返す。
-  session(): Maybe<SessionID> {
-    return this.sessionID.isZero() ? { ok: false } : { ok: true, value: this.sessionID };
+  session(): SessionID | undefined {
+    return this.sessionID.isZero() ? undefined : this.sessionID;
   }
 
   // 画面に出す名前を返す。表示名を付けていなければ名前。

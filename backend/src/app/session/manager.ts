@@ -4,7 +4,6 @@ import * as agent from "../../domain/agent/agent";
 import type * as attachment from "../../domain/attachment/attachment";
 import * as command from "../../domain/command/command";
 import { ConflictError, NotFoundError } from "../../domain/errors";
-import type { Maybe } from "../../domain/maybe";
 import * as model from "../../domain/model/model";
 import { compare } from "../../domain/strings";
 import type * as task from "../../domain/task/task";
@@ -90,7 +89,7 @@ export class Entry {
   readonly pending = new Map<string, Request>(); // 待っている許可確認の requestID → 届いた確認
   retired = false; // 閉じている途中。send・deliver を断り、起動しない
   commands: readonly command.Command[] = []; // 自分のプロセスが最後に知らせたコマンドの一覧。止めたあとも持ち続ける
-  context: Maybe<usage.Context> = { ok: false }; // 最後に取れたコンテキストの使用率。止めたあとも持ち続ける(保存もする)
+  context: usage.Context | undefined; // 最後に取れたコンテキストの使用率。止めたあとも持ち続ける(保存もする)
 
   choice: model.Choice = model.defaultChoice; // proc に効かせたモデルとエフォート。op を持って読み書きする
   started = false; // proc がセッションを始めたか(session が届いたか)
@@ -132,7 +131,7 @@ export class Entry {
 // Started は ensureStarted の結果。resumption は、この呼び出しで起動し、書き直しがまだ済んでいないときだけ ok。
 type Started = {
   readonly p: Process;
-  readonly resumption: Maybe<timeline.Resumption>;
+  readonly resumption: timeline.Resumption | undefined;
 };
 
 // Internals は recover.ts と rewrite.ts が使う、Manager の中の手続き。
@@ -147,7 +146,7 @@ export type Internals = {
     e: Entry,
     t: task.Task,
     a: agent.Agent,
-    planned: Maybe<timeline.Resumption>,
+    planned: timeline.Resumption | undefined,
     signal?: AbortSignal,
   ): Promise<Started>;
   advance(id: agent.ID, e: Entry): Promise<void>;
@@ -166,8 +165,8 @@ export class Manager {
   private readonly deps: Deps;
   private readonly agents = new Map<string, Entry>(); // キーは agent.ID の toString()
   private closing = false; // stopAll のあと。消えたセッションの始め直しで、エージェントを起こさない
-  private lastPlan: Maybe<usage.Plan> = { ok: false }; // 最後に取れたプランの使用率。取れなくなっても持ち続ける
-  private probing: Promise<Maybe<usage.Plan>> | undefined; // 走っている一時的な claude での問い合わせ。終われば消す
+  private lastPlan: usage.Plan | undefined; // 最後に取れたプランの使用率。取れなくなっても持ち続ける
+  private probing: Promise<usage.Plan | undefined> | undefined; // 走っている一時的な claude での問い合わせ。終われば消す
   private readonly probeAbort = new AbortController(); // stopAll と killAll で、走っている一時的な claude を取り消す
   private readonly internals: Internals;
 
@@ -269,8 +268,8 @@ export class Manager {
   private async startAndFlush(id: agent.ID, e: Entry, signal?: AbortSignal): Promise<Process> {
     await this.requeueLost(id, e, signal);
     const { t, a } = await this.find(id, signal);
-    const { p, resumption } = await this.ensureStarted(id, e, t, a, { ok: false }, signal);
-    if (resumption.ok) await rewriteImpl.resume(this.internals, id, e, p, resumption.value, "", signal);
+    const { p, resumption } = await this.ensureStarted(id, e, t, a, undefined, signal);
+    if (resumption !== undefined) await rewriteImpl.resume(this.internals, id, e, p, resumption, "", signal);
     const queued = await this.deps.outbox.list(id, signal);
     for (const ev of queued) {
       await rewriteImpl.send(this.internals, id, e, p, ev);
@@ -294,7 +293,7 @@ export class Manager {
     e: Entry,
     t: task.Task,
     a: agent.Agent,
-    planned: Maybe<timeline.Resumption>,
+    planned: timeline.Resumption | undefined,
     signal?: AbortSignal,
   ): Promise<Started> {
     await this.switchChoice(id, e, t.choice);
@@ -305,13 +304,13 @@ export class Manager {
       this.setStatusLocked(id, e, agent.statusStarting);
       return undefined;
     });
-    if (running !== undefined) return { p: running, resumption: { ok: false } };
+    if (running !== undefined) return { p: running, resumption: undefined };
 
     // 起動は mu を外して待つ(op は持ったまま)
     let started: { ok: true; p: Process } | { ok: false; err: unknown };
     let resumption = planned;
     try {
-      if (!resumption.ok) resumption = timeline.resumption(await this.deps.timeline.list(id, signal));
+      if (resumption === undefined) resumption = timeline.resumption(await this.deps.timeline.list(id, signal));
       const opts = await this.deps.cli.prepare(await this.spec(t, a, resumption, signal), signal);
       started = { ok: true, p: await this.deps.cli.start(opts, signal) };
     } catch (err) {
@@ -365,22 +364,22 @@ export class Manager {
   private async watchApplied(id: agent.ID, e: Entry, p: Process): Promise<void> {
     const choice = e.choice;
     const got = await p.applied();
-    if (!got.ok || e.proc !== p || !e.choice.equals(choice)) return;
+    if (got === undefined || e.proc !== p || !e.choice.equals(choice)) return;
     try {
-      await this.deps.applied.save({ agent: id, choice, applied: got.value });
+      await this.deps.applied.save({ agent: id, choice, applied: got });
     } catch (err) {
       console.error("実際のモデルとエフォートを保存できません", { agent: id.toString(), err: errorText(err) });
     }
   }
 
   // appliedModel は、id がいまのタスクの選択で実際に使うモデルとエフォートを返す。動いていれば取り直してから、
-  // 記録の中から選ぶ(model.appliedOf)。記録が無いか読めないとき、タスクを閉じて id が消えたときは ok が false。
-  async appliedModel(id: agent.ID, signal?: AbortSignal): Promise<Maybe<model.Applied>> {
+  // 記録の中から選ぶ(model.appliedOf)。記録が無いか読めないとき、タスクを閉じて id が消えたときは undefined。
+  async appliedModel(id: agent.ID, signal?: AbortSignal): Promise<model.Applied | undefined> {
     let t: task.Task;
     try {
       ({ t } = await this.find(id, signal));
     } catch (err) {
-      if (err instanceof NotFoundError) return { ok: false };
+      if (err instanceof NotFoundError) return undefined;
       throw err;
     }
     const e = this.entry(id);
@@ -390,14 +389,14 @@ export class Manager {
       return model.appliedOf(await this.deps.applied.list(signal), id, t.choice);
     } catch (err) {
       console.warn("実際のモデルとエフォートの記録を読めません", { agent: id.toString(), err: errorText(err) });
-      return { ok: false };
+      return undefined;
     }
   }
 
   // watchModels はプロセスが知らせるモデルの一覧を、最後の一覧として保存する。取れないままプロセスが終わったら何もしない。
   private async watchModels(p: Process): Promise<void> {
     const got = await p.models();
-    if (got.ok) await this.deps.models.saveLast(got.value);
+    if (got !== undefined) await this.deps.models.saveLast(got);
   }
 
   // models は画面で選ぶモデルの一覧(先頭は既定)を返す。最後の一覧を読めないときはログに残し、既定だけを返す。
@@ -415,16 +414,16 @@ export class Manager {
   // 一覧が取れないままプロセスが終わったら、何もせずに終わる。保存に失敗してもログに残すだけにする。
   private async watchCommands(id: agent.ID, e: Entry, p: Process): Promise<void> {
     const cmds = await p.commands();
-    if (!cmds.ok) return;
+    if (cmds === undefined) return;
     const stale = await e.mu.run(async () => {
       // 新しいプロセスがもう動いていたら、古いプロセスの一覧で上書きしない(終わった直後で proc が無ければ受け取る)
       const stale = e.proc !== undefined && e.proc !== p;
-      if (!stale) e.commands = cmds.value;
+      if (!stale) e.commands = cmds;
       return stale;
     });
     if (stale) return;
     try {
-      await this.deps.commands.saveLast(cmds.value);
+      await this.deps.commands.saveLast(cmds);
     } catch (err) {
       console.error("コマンドの一覧を保存できません", { agent: id.toString(), err: errorText(err) });
     }
@@ -448,9 +447,9 @@ export class Manager {
   // 動いているものが 1 つも無ければ、使用率を取るためだけに claude を一時的に起動して問い合わせる。
   // 動いているものが全部断ったときは起こさない(API キーの契約などで、一時的な claude に聞いても同じ答えになる)。
   // 覚えるのは、覚えている値より新しく取った値だけ(並べて呼んだとき、遅れて返った古い値で上書きしない)。
-  // 取れなければ、最後に取れた値を返す。一度も取れていなければ ok が false。
+  // 取れなければ、最後に取れた値を返す。一度も取れていなければ undefined。
   // 問い合わせは mu の外で待つ(ターンの途中の記録の保存と取り合わないように)。
-  async planUsage(signal?: AbortSignal): Promise<Maybe<usage.Plan>> {
+  async planUsage(signal?: AbortSignal): Promise<usage.Plan | undefined> {
     let asked = false;
     // oxlint-disable-next-line unicorn/no-useless-spread -- 待つ間に agents が変わっても、始めたときの一覧で回す
     for (const e of [...this.agents.values()]) {
@@ -459,33 +458,32 @@ export class Manager {
       if (p === undefined) continue;
       asked = true;
       const got = await p.planUsage();
-      if (got.ok) return this.rememberPlan(got.value);
+      if (got !== undefined) return this.rememberPlan(got);
     }
     if (asked) return this.lastPlan;
     signal?.throwIfAborted();
     const got = await this.probePlan();
-    if (got.ok) return this.rememberPlan(got.value);
+    if (got !== undefined) return this.rememberPlan(got);
     return this.lastPlan;
   }
 
   // rememberPlan は取れた値が覚えている値より新しいときだけ覚え、取れた値を返す。
-  private rememberPlan(plan: usage.Plan): Maybe<usage.Plan> {
-    const got: Maybe<usage.Plan> = { ok: true, value: plan };
-    if (!this.lastPlan.ok || plan.isNewerThan(this.lastPlan.value)) this.lastPlan = got;
-    return got;
+  private rememberPlan(plan: usage.Plan): usage.Plan {
+    if (this.lastPlan === undefined || plan.isNewerThan(this.lastPlan)) this.lastPlan = plan;
+    return plan;
   }
 
   // probePlan は一時的な claude で使用率を問い合わせる。走っている問い合わせがあれば、その結果を分け合う(claude は 1 つだけ)。
   // 問い合わせは呼び出し元の間で分け合うので、ひとりの取り消しを伝えない。渡すのは stopAll と killAll で取り消す probeAbort だけ。
-  // 終える途中(stopAll のあと)は claude を起こさず、ok が false。取り消した問い合わせも投げずに ok が false。
-  private probePlan(): Promise<Maybe<usage.Plan>> {
-    if (this.closing) return Promise.resolve({ ok: false });
+  // 終える途中(stopAll のあと)は claude を起こさず、undefined。取り消した問い合わせも投げずに undefined。
+  private probePlan(): Promise<usage.Plan | undefined> {
+    if (this.closing) return Promise.resolve(undefined);
     if (this.probing === undefined) {
       const signal = this.probeAbort.signal;
       this.probing = this.deps.cli
         .planUsage(this.deps.probe, signal)
-        .catch((err: unknown): Maybe<usage.Plan> => {
-          if (signal.aborted) return { ok: false };
+        .catch((err: unknown): usage.Plan | undefined => {
+          if (signal.aborted) return undefined;
           throw err;
         })
         .finally(() => {
@@ -497,20 +495,20 @@ export class Manager {
 
   // contextUsage は id のコンテキストの使用率を返す。動いていれば問い合わせ、取れたら覚えて保存し、返す。
   // 動いていないか取れなければ、最後に取れた値を返す。手元に無ければ(起動し直した直後)、保存した値を読んで覚える。
-  // 一度も取れていなければ ok が false。閉じている途中(retire のあと)に取れた値は覚えも保存もしない。
-  // 保存に失敗しても取れた値を返し、保存した値を読めなければ ok が false にする
+  // 一度も取れていなければ undefined。閉じている途中(retire のあと)に取れた値は覚えも保存もしない。
+  // 保存に失敗しても取れた値を返し、保存した値を読めなければ undefined にする
   // (どちらもログに残す。使用率のために画面を止めない)。
   // 問い合わせは mu の外で待つ。覚えるのと保存は mu の中で並べる(保存の順が覚えた順とずれないように)。
-  async contextUsage(id: agent.ID, signal?: AbortSignal): Promise<Maybe<usage.Context>> {
+  async contextUsage(id: agent.ID, signal?: AbortSignal): Promise<usage.Context | undefined> {
     const e = this.entry(id);
     const p = await e.mu.run(async () => e.proc);
-    const got: Maybe<usage.Context> = p === undefined ? { ok: false } : await p.contextUsage();
+    const got: usage.Context | undefined = await p?.contextUsage();
     return e.mu.run(async () => {
       // 閉じている途中なら、消したあとにファイルを作り直さないよう、覚えも保存もしない
-      if (got.ok && !e.retired) {
+      if (got !== undefined && !e.retired) {
         e.context = got;
-        await this.saveContextLocked(id, got.value);
-      } else if (!e.context.ok) {
+        await this.saveContextLocked(id, got);
+      } else if (e.context === undefined) {
         e.context = await this.lastContextLocked(id, signal);
       }
       return e.context;
@@ -529,8 +527,8 @@ export class Manager {
       try {
         const { t, a } = await this.find(id, signal);
         const opts = await this.deps.spec(t, a, signal);
-        if (!opts.sandbox.ok) return;
-        await p.applySandbox(opts.sandbox.value);
+        if (opts.sandbox === undefined) return;
+        await p.applySandbox(opts.sandbox);
       } catch (err) {
         console.error("サンドボックスの範囲を送り直せません", { agent: id.toString(), err: errorText(err) });
       }
@@ -546,13 +544,13 @@ export class Manager {
     }
   }
 
-  // lastContextLocked は保存した値を読む。読めなければログに残して ok が false。mu を持って呼ぶ。
-  private async lastContextLocked(id: agent.ID, signal?: AbortSignal): Promise<Maybe<usage.Context>> {
+  // lastContextLocked は保存した値を読む。読めなければログに残して undefined。mu を持って呼ぶ。
+  private async lastContextLocked(id: agent.ID, signal?: AbortSignal): Promise<usage.Context | undefined> {
     try {
       return await this.deps.contexts.last(id, signal);
     } catch (err) {
       console.warn("保存したコンテキストの使用率を読めません", { agent: id.toString(), err: errorText(err) });
-      return { ok: false };
+      return undefined;
     }
   }
 
@@ -561,14 +559,14 @@ export class Manager {
   private async spec(
     t: task.Task,
     a: agent.Agent,
-    resumption: Maybe<timeline.Resumption>,
+    resumption: timeline.Resumption | undefined,
     signal?: AbortSignal,
   ): Promise<StartOptions> {
     const opts = await this.deps.spec(t, a, signal);
     const s = a.session();
-    const resume = s.ok ? s.value : agent.zeroSessionID;
-    if (!resumption.ok || !resumption.value.rewound) return { ...opts, resume, resumeAt: "" };
-    const resumeAt = resumption.value.resumeAt;
+    const resume = s ?? agent.zeroSessionID;
+    if (resumption === undefined || !resumption.rewound) return { ...opts, resume, resumeAt: "" };
+    const resumeAt = resumption.resumeAt;
     return { ...opts, resume: resumeAt === "" ? agent.zeroSessionID : resume, resumeAt };
   }
 
@@ -732,7 +730,7 @@ export class Manager {
     // 記録と待ちの一覧を同じ時点で見る(mu の中で保存と待ちの出し入れをしているので)
     return e.mu.run(async () => {
       const evs = await this.deps.timeline.list(id, signal);
-      const points = timeline.rewritable(evs, s.ok ? s.value.toString() : "");
+      const points = timeline.rewritable(evs, s?.toString() ?? "");
       return build(evs, (requestID) => e.pending.has(requestID), new Set(points.keys()));
     });
   }

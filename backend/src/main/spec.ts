@@ -12,7 +12,6 @@ import type { StartOptions } from "../app/session/cli";
 import * as agent from "../domain/agent/agent";
 import type * as fspath from "../domain/fspath/fspath";
 import type { AgentGuard, LeadGuard } from "../domain/guard/guard";
-import type { Maybe } from "../domain/maybe";
 import * as sandbox from "../domain/sandbox/sandbox";
 import type * as task from "../domain/task/task";
 import * as policy from "../domain/workspace/policy";
@@ -33,8 +32,8 @@ export type SpecDeps = {
   readonly tasks: { find(id: task.ID, signal?: AbortSignal): Promise<task.Task> };
   // タスクのワークスペースの引き方。承認の設定と方針のディレクトリを、起動のたびに読む。
   readonly workspaces: { find(name: workspace.Name, signal?: AbortSignal): Promise<workspace.Workspace> };
-  // 方針ファイルの読み方。無ければ { ok: false }。
-  readonly policies: { read(dir: fspath.Abs, signal?: AbortSignal): Promise<Maybe<string>> };
+  // 方針ファイルの読み方。無ければ undefined。
+  readonly policies: { read(dir: fspath.Abs, signal?: AbortSignal): Promise<string | undefined> };
   // エージェントの会話に添付したファイルの置き場所。確認なしで読ませる。
   readonly attachments: { dir(id: agent.ID): fspath.Abs };
   // worktree の git の置き場の引き方。サンドボックスの範囲を組むときだけ呼ぶ。
@@ -61,8 +60,8 @@ export async function spec(t: task.Task, a: agent.Agent, d: SpecDeps, signal?: A
       allowedTools: [],
       disallowedTools: [],
       readable: [d.attachments.dir(a.id)],
-      guard: { ok: true, value: leadGuard(t, d) },
-      sandbox: w.sandbox ? { ok: true, value: await leadScope(t, d, signal) } : { ok: false },
+      guard: leadGuard(t, d),
+      sandbox: w.sandbox ? await leadScope(t, d, signal) : undefined,
       tools,
     };
   }
@@ -78,23 +77,21 @@ export async function spec(t: task.Task, a: agent.Agent, d: SpecDeps, signal?: A
     allowedTools: [],
     disallowedTools: [],
     readable: [d.attachments.dir(a.id)],
-    guard: { ok: true, value: agentGuard(t, a, d, w.specReview) },
-    sandbox: w.sandbox
-      ? { ok: true, value: sandbox.forAgent(a.worktree, await d.gitDirs.of(a.worktree, signal)) }
-      : { ok: false },
+    guard: agentGuard(t, a, d, w.specReview),
+    sandbox: w.sandbox ? sandbox.forAgent(a.worktree, await d.gitDirs.of(a.worktree, signal)) : undefined,
     tools,
   };
 }
 
 // readPolicy は役割の方針の本文を返す。読めなければ(取り消しは除く)ログに残し、雛形の節にする(方針のために起動を止めない)。
 async function readPolicy(dir: fspath.Abs, role: agent.Role, d: SpecDeps, signal?: AbortSignal): Promise<string> {
-  let file: Maybe<string>;
+  let file: string | undefined;
   try {
     file = await d.policies.read(dir, signal);
   } catch (err) {
     if (signal?.aborted) throw signal.reason;
     console.warn("方針ファイルを読めません", { dir: dir.toString(), err: errorText(err) });
-    file = { ok: false };
+    file = undefined;
   }
   return policy.section(file, role);
 }

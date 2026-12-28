@@ -59,14 +59,14 @@ export function withAgentBranch(a: agent.Agent, b: branch.Name): agent.Agent {
     worktree: a.worktree,
     branch: b,
     base: a.base,
-    session: s.ok ? s.value : agent.zeroSessionID,
+    session: s ?? agent.zeroSessionID,
   });
 }
 
 // タスクのリード。いなければテストを落とす。
 export function leadOf(tk: task.Task): agent.Agent {
-  if (!tk.lead.ok) throw new Error("リードがいません");
-  return tk.lead.value;
+  if (tk.lead === undefined) throw new Error("リードがいません");
+  return tk.lead;
 }
 
 // tk の i 番目のエージェント。範囲の外ならテストを落とす。

@@ -122,10 +122,10 @@ describe("TestParseLineAskUserQuestion", () => {
     expect(ev.toolName).toBe("AskUserQuestion");
     expect(ev.input).toEqual(input);
     const qs = timeline.parseQuestions(ev.toolName, ev.input);
-    expect(qs.ok).toBe(true);
-    if (!qs.ok) throw new Error("質問として読めるはず");
-    expect(qs.value.length).toBe(1);
-    expect(qs.value[0].options.length).toBe(2);
+    expect(qs).toBeDefined();
+    if (qs === undefined) throw new Error("質問として読めるはず");
+    expect(qs.length).toBe(1);
+    expect(qs[0].options.length).toBe(2);
   });
 });
 

@@ -92,11 +92,11 @@ export function dirLabel(dir: fspath.Abs, roots: readonly fspath.Abs[]): string 
   const sep = fspath.separator;
   for (const root of roots) {
     const rel = root.rel(dir);
-    if (!rel.ok || rel.value === ".." || rel.value.startsWith(".." + sep)) continue;
+    if (rel === undefined || rel === ".." || rel.startsWith(".." + sep)) continue;
     const base = root.base();
-    if (rel.value === ".") return base;
+    if (rel === ".") return base;
     // 根の base は区切り文字そのものなので、重ねない
-    return base === sep ? base + rel.value : base + sep + rel.value;
+    return base === sep ? base + rel : base + sep + rel;
   }
   return dir.toString();
 }

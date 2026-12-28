@@ -13,7 +13,7 @@ export function migrateSolo(t: Task, lead: agent.Agent): Task {
   return t.with({
     checkouts: t.currentCheckouts(),
     mode: "lead",
-    lead: { ok: true, value: lead },
+    lead,
     agents: [...t.agents],
   });
 }

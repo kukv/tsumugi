@@ -81,7 +81,7 @@ function newEnvOn(b: branch.Name): Env {
     name: task.newName("fix-login"),
     dir: taskDir,
     mode: task.modeLead,
-    lead: { ok: true, value: lead },
+    lead,
     agents: [a],
     checkouts: [
       {
@@ -222,7 +222,7 @@ describe("TestPullRequestPresent", () => {
     e.github.prs = [pullRequest(e, 5, outcome.stateOpen, hour)];
     const { pr, presence } = await e.svc.pullRequest(e.agent.id, e.agent.name);
     expect(outcome.isPresent(presence)).toBe(true);
-    expect(pr.ok && pr.value.number).toBe(5);
+    expect(pr?.number).toBe(5);
   });
 });
 
@@ -232,7 +232,7 @@ describe("TestPullRequestSkipsOlderThanAgent", () => {
     e.github.prs = [pullRequest(e, 3, outcome.stateMerged, -hour)];
     const { pr, presence } = await e.svc.pullRequest(e.agent.id, e.agent.name);
     expect(outcome.isAbsent(presence)).toBe(true);
-    expect(pr.ok).toBe(false);
+    expect(pr).toBeUndefined();
   });
 });
 
@@ -253,7 +253,7 @@ describe("TestPullRequestNotHosted", () => {
     e.github.origin = outcome.newRemote("gitlab.com", "kukv", "aurora", false);
     const { pr, presence } = await e.svc.pullRequest(e.agent.id, e.agent.name);
     expect(outcome.isNotHosted(presence)).toBe(true);
-    expect(pr.ok).toBe(false);
+    expect(pr).toBeUndefined();
     // GitHub ではないのに PR を調べない
     expect(e.log.calls).not.toContain("list");
   });
@@ -286,7 +286,7 @@ describe("TestLeadPullRequestSkipsOlderThanLead", () => {
 
     e.github.prs = [{ ...pullRequest(e, 4, outcome.stateMerged, 0), createdAt: since(0) }];
     const { pr } = await e.svc.pullRequest(e.lead.id, name);
-    expect(pr.ok && pr.value.number).toBe(4);
+    expect(pr?.number).toBe(4);
   });
 });
 

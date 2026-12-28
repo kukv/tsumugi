@@ -372,11 +372,11 @@ describe("TestReadPolicy", () => {
     const d = new Dirs();
 
     // 無ければ無いと返す
-    expect(await d.readPolicy(base)).toEqual({ ok: false });
+    expect(await d.readPolicy(base)).toBeUndefined();
 
     // あれば中身を UTF-8 で返す
     writeFileSync(path.join(base.toString(), "tsumugi.md"), "## エージェント\n日本語\n", { mode: 0o600 });
-    expect(await d.readPolicy(base)).toEqual({ ok: true, value: "## エージェント\n日本語\n" });
+    expect(await d.readPolicy(base)).toEqual("## エージェント\n日本語\n");
   });
 
   test("フォルダなら投げる", async () => {
@@ -498,9 +498,9 @@ describe("TestLoadAndSavePolicy", () => {
   test("無ければ無いと返し、保存で作る", async () => {
     const base = abs(tempDir());
     const d = new Dirs();
-    expect(await d.loadPolicy(base)).toEqual({ ok: false });
+    expect(await d.loadPolicy(base)).toBeUndefined();
     await d.savePolicy(base, "## リード\n日本語\n");
-    expect(await d.loadPolicy(base)).toEqual({ ok: true, value: "## リード\n日本語\n" });
+    expect(await d.loadPolicy(base)).toEqual("## リード\n日本語\n");
   });
 
   test("短い文で上書きしても、前の中身が残らない", async () => {
@@ -508,7 +508,7 @@ describe("TestLoadAndSavePolicy", () => {
     const d = new Dirs();
     await d.savePolicy(base, "長い方針の文\n");
     await d.savePolicy(base, "短い\n");
-    expect(await d.loadPolicy(base)).toEqual({ ok: true, value: "短い\n" });
+    expect(await d.loadPolicy(base)).toEqual("短い\n");
   });
 
   test("ワークスペースのフォルダが無ければ ConflictError", async () => {

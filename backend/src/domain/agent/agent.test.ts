@@ -14,11 +14,11 @@ describe("TestAgentSession", () => {
     const br = branch.newName("fix");
     const base = branch.newName("main");
     const a = agent.newAgent(agent.newID(), name, r, dir, dir.join("wt"), br, base, agent.approvalApproved);
-    expect(a.session().ok).toBe(false); // newAgent 直後はセッションが無い
+    expect(a.session()).toBeUndefined(); // newAgent 直後はセッションが無い
     const s = agent.newSessionID("abc");
     const b = a.withSession(s);
-    expect(b.session()).toEqual({ ok: true, value: s });
-    expect(a.session().ok).toBe(false); // 元の Agent は書き換わらない
+    expect(b.session()).toEqual(s);
+    expect(a.session()).toBeUndefined(); // 元の Agent は書き換わらない
   });
 });
 

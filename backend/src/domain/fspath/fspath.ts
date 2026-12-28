@@ -1,7 +1,6 @@
 // 絶対パスの値オブジェクト。
 import path from "node:path";
 import { quote, ValidationError } from "../errors";
-import type { Maybe } from "../maybe";
 
 // Go の filepath.Clean に合わせて整える。node:path の normalize は末尾の区切りを残すので、
 // 根(/、C:\、\\server\share\)でなければ落とす。区切りの重なりと . と .. は normalize が畳む。
@@ -51,15 +50,15 @@ export class Abs {
   }
 
   // このディレクトリから target への相対パスを返す。同じなら "."。
-  // ドライブや UNC のサーバーが違うなど node の relative が相対で表せないときと、どちらかが空の値のときは ok が false。
-  // Go と違い、Windows で同じサーバーの別の共有(\\srv\a から \\srv\b\c)は ok で "..\b\c" になる(Go はボリューム名が
+  // ドライブや UNC のサーバーが違うなど node の relative が相対で表せないときと、どちらかが空の値のときは undefined。
+  // Go と違い、Windows で同じサーバーの別の共有(\\srv\a から \\srv\b\c)は "..\b\c" になる(Go はボリューム名が
   // 違うのでエラー)。いま使うのは repo の dirLabel だけで、".." で始まる結果を除くので、結果は Go と変わらない。
-  rel(target: Abs): Maybe<string> {
-    if (this.value === "" || target.value === "") return { ok: false };
+  rel(target: Abs): string | undefined {
+    if (this.value === "" || target.value === "") return undefined;
     const r = path.relative(this.value, target.value);
     // node の relative は、相対で表せないと target の絶対パスを返す
-    if (path.isAbsolute(r)) return { ok: false };
-    return { ok: true, value: r === "" ? "." : r };
+    if (path.isAbsolute(r)) return undefined;
+    return r === "" ? "." : r;
   }
 
   isZero(): boolean {

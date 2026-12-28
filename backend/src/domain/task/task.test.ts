@@ -29,8 +29,8 @@ describe("TestTaskReplaceAgent", () => {
     expect(() => tk.replaceAgent(other)).toThrow(`見つかりません: agent ${other.id.toString()}`);
     const s = agent.newSessionID("sess");
     const got = tk.replaceAgent(a.withSession(s));
-    expect(agentAt(got, 0).session().ok).toBe(true); // 置き換わった
-    expect(agentAt(tk, 0).session().ok).toBe(false); // 元の Task の agents は書き換わらない
+    expect(agentAt(got, 0).session()).toBeDefined(); // 置き換わった
+    expect(agentAt(tk, 0).session()).toBeUndefined(); // 元の Task の agents は書き換わらない
   });
 });
 
@@ -131,8 +131,8 @@ describe("TestAgentFindsLead", () => {
     expect(tk.agent(o.id).id).toEqual(o.id);
     const s = agent.newSessionID("sess");
     const got = tk.replaceAgent(o.withSession(s));
-    expect(leadOf(got).session().ok).toBe(true); // リードが置き換わった
-    expect(leadOf(tk).session().ok).toBe(false); // 元の Task のリードは書き換わらない
+    expect(leadOf(got).session()).toBeDefined(); // リードが置き換わった
+    expect(leadOf(tk).session()).toBeUndefined(); // 元の Task のリードは書き換わらない
   });
 });
 
@@ -140,7 +140,7 @@ describe("TestSoloHasNoLead", () => {
   test("SoloHasNoLead", () => {
     const tk = legacySolo(task.newID(), newWorkspace(), mustTaskName("x"), newAgent("tsumugi"));
     expect(tk.members()).toHaveLength(1);
-    expect(tk.lead.ok).toBe(false);
+    expect(tk.lead).toBeUndefined();
     // agent.ID には空の値が無いので、このタスクにいない ID で引く
     const stranger = newAgent("tsumugi");
     expect(() => tk.agent(stranger.id)).toThrow(NotFoundError);

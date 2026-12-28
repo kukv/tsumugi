@@ -80,7 +80,7 @@ describe("TestLostSessionWhileShuttingDownKeepsQueue", () => {
     await settle();
     expect(e.cli.starts().length).toBe(1);
     // 消えたセッションの ID が残っていない
-    expect((await saved(e)).session().ok).toBe(false);
+    expect((await saved(e)).session()).toBeUndefined();
   });
 });
 

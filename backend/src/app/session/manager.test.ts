@@ -78,7 +78,7 @@ describe("TestSendFirstTimeNoResume", () => {
     await waitFor(e, "session saved", async () => {
       const tk = await e.store.findByAgent(e.id);
       const sid = tk.agent(e.id).session();
-      return sid.ok && sid.value.toString() === "s2";
+      return sid?.toString() === "s2";
     });
   });
 });
@@ -678,7 +678,7 @@ describe("Review Focus", () => {
     p.emit(new timeline.Event({ kind: timeline.kindSession, at: now, sessionID: "s1" }));
     await waitFor(e, "session saved", async () => {
       const sid = (await e.store.findByAgent(e.id)).agent(e.id).session();
-      return sid.ok;
+      return sid !== undefined;
     });
     p.emit(new timeline.Event({ kind: timeline.kindToolUse, at: now, toolUseID: "t1", toolName: "Read" }));
     await waitFor(e, "tool_use saved", async () => (await events(e)).length === 2);
@@ -723,7 +723,7 @@ describe("Review Focus", () => {
     expect(e.cli.starts().length).toBe(2);
     expect(e.cli.starts()[1].resume.isZero()).toBe(true);
     const sid = (await e.store.findByAgent(e.id)).agent(e.id).session();
-    expect(sid.ok).toBe(false);
+    expect(sid).toBeUndefined();
     const kinds = (await events(e)).map((ev) => ev.kind);
     expect(kinds).not.toContain(timeline.kindError);
     expect(kinds).not.toContain(timeline.kindSessionLost);
@@ -896,8 +896,8 @@ describe("stopAll のあとは起動しない", () => {
 // --- 使用率 ---
 
 const plan = new usage.Plan({
-  fiveHour: { ok: true, value: new usage.Window({ percent: 42 }) },
-  weekly: { ok: false },
+  fiveHour: new usage.Window({ percent: 42 }),
+  weekly: undefined,
   takenAt: now,
 });
 
@@ -905,8 +905,8 @@ describe("TestPlanUsageAsksRunningProcess", () => {
   test("PlanUsageAsksRunningProcess", async () => {
     const e = newEnv("");
     await send(e, "hello");
-    e.cli.last().setPlanUsage({ ok: true, value: plan });
-    expect(await e.m.planUsage()).toEqual({ ok: true, value: plan });
+    e.cli.last().setPlanUsage(plan);
+    expect(await e.m.planUsage()).toEqual(plan);
   });
 });
 
@@ -914,53 +914,53 @@ describe("TestPlanUsageKeepsLastValue", () => {
   test("PlanUsageKeepsLastValue", async () => {
     const e = newEnv("");
     await send(e, "hello");
-    e.cli.last().setPlanUsage({ ok: true, value: plan });
+    e.cli.last().setPlanUsage(plan);
     await e.m.planUsage();
     await e.m.stop(e.id);
     // 取った時刻も前の値のまま
     const got = await e.m.planUsage();
-    expect(got).toEqual({ ok: true, value: plan });
-    expect(got.ok && got.value.takenAt).toEqual(now);
+    expect(got).toEqual(plan);
+    expect(got?.takenAt).toEqual(now);
   });
 
   test("動いているプロセスが取れなくなっても前の値を返す", async () => {
     const e = newEnv("");
     await send(e, "hello");
-    e.cli.last().setPlanUsage({ ok: true, value: plan });
+    e.cli.last().setPlanUsage(plan);
     await e.m.planUsage();
-    e.cli.last().setPlanUsage({ ok: false });
-    expect(await e.m.planUsage()).toEqual({ ok: true, value: plan });
+    e.cli.last().setPlanUsage(undefined);
+    expect(await e.m.planUsage()).toEqual(plan);
   });
 });
 
 describe("TestPlanUsageNoneEver", () => {
   test("PlanUsageNoneEver", async () => {
     const e = newEnv("");
-    expect(await e.m.planUsage()).toEqual({ ok: false });
+    expect(await e.m.planUsage()).toBeUndefined();
   });
 });
 
 // 動いているプロセスが無いときは、使用率を取るためだけに claude を一時的に起動して問い合わせる。
 const newerPlan = () =>
   new usage.Plan({
-    fiveHour: { ok: true, value: new usage.Window({ percent: 50 }) },
+    fiveHour: new usage.Window({ percent: 50 }),
     takenAt: new Date(now.getTime() + 1000),
   });
 describe("TestPlanUsageProbesWithoutRunningProcess", () => {
   test("動いているプロセスが無ければ、一時的な問い合わせで取れた値を返して覚える", async () => {
     const e = newEnv("");
-    e.cli.setPlanUsage({ ok: true, value: plan });
-    expect(await e.m.planUsage()).toEqual({ ok: true, value: plan });
+    e.cli.setPlanUsage(plan);
+    expect(await e.m.planUsage()).toEqual(plan);
     expect(e.cli.planProbes()).toEqual([probeSpec]);
     // 覚えているので、取れなくなっても前の値を返す
-    e.cli.setPlanUsage({ ok: false });
-    expect(await e.m.planUsage()).toEqual({ ok: true, value: plan });
+    e.cli.setPlanUsage(undefined);
+    expect(await e.m.planUsage()).toEqual(plan);
   });
 
   test("動いているプロセスから取れたら、一時的な問い合わせはしない", async () => {
     const e = newEnv("");
     await send(e, "hello");
-    e.cli.last().setPlanUsage({ ok: true, value: plan });
+    e.cli.last().setPlanUsage(plan);
     await e.m.planUsage();
     expect(e.cli.planProbes()).toEqual([]);
   });
@@ -968,23 +968,20 @@ describe("TestPlanUsageProbesWithoutRunningProcess", () => {
   test("動いているプロセスが断ったら、一時的な問い合わせはせず、覚えている値を返す", async () => {
     const e = newEnv("");
     await send(e, "hello");
-    e.cli.last().setPlanUsage({ ok: true, value: plan });
+    e.cli.last().setPlanUsage(plan);
     await e.m.planUsage();
     // 断るようになった(API キーの契約など)。一時的な claude で聞いても同じなので起こさない
-    e.cli.last().setPlanUsage({ ok: false });
-    e.cli.setPlanUsage({ ok: true, value: newerPlan() });
-    expect(await e.m.planUsage()).toEqual({ ok: true, value: plan });
+    e.cli.last().setPlanUsage(undefined);
+    e.cli.setPlanUsage(newerPlan());
+    expect(await e.m.planUsage()).toEqual(plan);
     expect(e.cli.planProbes()).toEqual([]);
   });
 
   test("並べて呼んでも、一時的な問い合わせは 1 回で、結果を分け合う", async () => {
     const e = newEnv("");
-    e.cli.setPlanUsage({ ok: true, value: plan });
+    e.cli.setPlanUsage(plan);
     const got = await Promise.all([e.m.planUsage(), e.m.planUsage()]);
-    expect(got).toEqual([
-      { ok: true, value: plan },
-      { ok: true, value: plan },
-    ]);
+    expect(got).toEqual([plan, plan]);
     expect(e.cli.planProbes()).toHaveLength(1);
     // 終わったあとの呼び出しは、また問い合わせる
     await e.m.planUsage();
@@ -993,15 +990,15 @@ describe("TestPlanUsageProbesWithoutRunningProcess", () => {
 
   test("stopAll のあとは、一時的な問い合わせをしない", async () => {
     const e = newEnv("");
-    e.cli.setPlanUsage({ ok: true, value: plan });
+    e.cli.setPlanUsage(plan);
     await e.m.stopAll();
-    expect(await e.m.planUsage()).toEqual({ ok: false });
+    expect(await e.m.planUsage()).toBeUndefined();
     expect(e.cli.planProbes()).toEqual([]);
   });
 
   test("一時的な問い合わせの途中に stopAll が来たら取り消し、止め終わるまで待つ", async () => {
     const e = newEnv("");
-    e.cli.setPlanUsage({ ok: true, value: plan });
+    e.cli.setPlanUsage(plan);
     const release = e.cli.holdPlanUsage();
     const asking = e.m.planUsage();
     await waitFor(e, "一時的な問い合わせ", () => e.cli.planProbes().length === 1);
@@ -1018,7 +1015,7 @@ describe("TestPlanUsageProbesWithoutRunningProcess", () => {
     await stopping;
     expect(stopped).toBe(true);
     // 取り消した問い合わせは投げずに、覚えている値(まだ無い)を返す
-    expect(await asking).toEqual({ ok: false });
+    expect(await asking).toBeUndefined();
   });
 
   test("一時的な問い合わせの途中に killAll が来たら取り消す", async () => {
@@ -1029,16 +1026,16 @@ describe("TestPlanUsageProbesWithoutRunningProcess", () => {
     e.m.killAll();
     expect(e.cli.planProbeSignals()[0]?.aborted).toBe(true);
     release();
-    expect(await asking).toEqual({ ok: false });
+    expect(await asking).toBeUndefined();
   });
 
   test("一時的な問い合わせで取れなければ、覚えている値を返す", async () => {
     const e = newEnv("");
     await send(e, "hello");
-    e.cli.last().setPlanUsage({ ok: true, value: plan });
+    e.cli.last().setPlanUsage(plan);
     await e.m.planUsage();
     await e.m.stop(e.id);
-    expect(await e.m.planUsage()).toEqual({ ok: true, value: plan });
+    expect(await e.m.planUsage()).toEqual(plan);
     expect(e.cli.planProbes()).toHaveLength(1);
   });
 });
@@ -1048,11 +1045,11 @@ describe("TestContextUsageKeepsLastAfterStop", () => {
     const e = newEnv("");
     await send(e, "hello");
     const ctx = new usage.Context({ percent: 42, tokens: 84000, maxTokens: 200000 });
-    e.cli.last().setContextUsage({ ok: true, value: ctx });
-    expect(await e.m.contextUsage(e.id)).toEqual({ ok: true, value: ctx });
+    e.cli.last().setContextUsage(ctx);
+    expect(await e.m.contextUsage(e.id)).toEqual(ctx);
     await e.m.stop(e.id);
     const got = await e.m.contextUsage(e.id);
-    expect(got.ok && got.value.percent).toBe(42);
+    expect(got?.percent).toBe(42);
   });
 });
 
@@ -1063,12 +1060,12 @@ describe("TestContextUsagePersists", () => {
     const tk = newTask("tsumugi", "");
     const e = newEnvWith(tk);
     await send(e, "hello");
-    e.cli.last().setContextUsage({ ok: true, value: ctx });
+    e.cli.last().setContextUsage(ctx);
     await e.m.contextUsage(e.id);
-    expect(e.ctxs.stored(e.id)).toEqual({ ok: true, value: ctx });
+    expect(e.ctxs.stored(e.id)).toEqual(ctx);
 
     const restarted = newEnvWith(tk, e.ctxs);
-    expect(await restarted.m.contextUsage(restarted.id)).toEqual({ ok: true, value: ctx });
+    expect(await restarted.m.contextUsage(restarted.id)).toEqual(ctx);
     // 問い合わせのために claude を起こさない
     expect(restarted.cli.starts()).toHaveLength(0);
   });
@@ -1078,9 +1075,9 @@ describe("TestContextUsagePersists", () => {
     try {
       const e = newEnv("");
       await send(e, "hello");
-      e.cli.last().setContextUsage({ ok: true, value: ctx });
+      e.cli.last().setContextUsage(ctx);
       e.ctxs.failSave(new Error("書けない"));
-      expect(await e.m.contextUsage(e.id)).toEqual({ ok: true, value: ctx });
+      expect(await e.m.contextUsage(e.id)).toEqual(ctx);
       expect(logged).toHaveBeenCalledWith("コンテキストの使用率を保存できません", {
         agent: e.id.toString(),
         err: "書けない",
@@ -1094,7 +1091,7 @@ describe("TestContextUsagePersists", () => {
     const e = newEnv("");
     await send(e, "hello");
     const p = e.cli.last();
-    p.setContextUsage({ ok: true, value: ctx });
+    p.setContextUsage(ctx);
     const release = p.holdContextUsage();
     const asking = e.m.contextUsage(e.id);
     await waitFor(e, "問い合わせ", () => p.contextAsks() === 1);
@@ -1102,25 +1099,25 @@ describe("TestContextUsagePersists", () => {
     await waitFor(e, "停止", () => p.stops() === 1);
     release();
     await Promise.all([asking, retiring]);
-    expect(e.ctxs.stored(e.id)).toEqual({ ok: false });
+    expect(e.ctxs.stored(e.id)).toBeUndefined();
   });
 
   test("手元に値があって問い合わせで取れないときは、保存した値を読まない", async () => {
     const e = newEnv("");
     await send(e, "hello");
-    e.cli.last().setContextUsage({ ok: true, value: ctx });
+    e.cli.last().setContextUsage(ctx);
     await e.m.contextUsage(e.id);
-    e.cli.last().setContextUsage({ ok: false });
-    expect(await e.m.contextUsage(e.id)).toEqual({ ok: true, value: ctx });
+    e.cli.last().setContextUsage(undefined);
+    expect(await e.m.contextUsage(e.id)).toEqual(ctx);
     expect(e.ctxs.lastCalls()).toBe(0);
   });
 
-  test("保存した値を読めなければ ok が false でログに残す", async () => {
+  test("保存した値を読めなければ undefined でログに残す", async () => {
     const logged = spyOn(console, "warn").mockImplementation(() => {});
     try {
       const e = newEnv("");
       e.ctxs.failLast(new Error("壊れている"));
-      expect(await e.m.contextUsage(e.id)).toEqual({ ok: false });
+      expect(await e.m.contextUsage(e.id)).toBeUndefined();
       expect(logged).toHaveBeenCalledWith("保存したコンテキストの使用率を読めません", {
         agent: e.id.toString(),
         err: "壊れている",
@@ -1136,16 +1133,16 @@ describe("TestRefreshSandbox", () => {
 
   test("動いていれば、いまのタスクで組み直した範囲を送る", async () => {
     const e = newEnv("");
-    e.setSandbox({ ok: true, value: scope("/ws/a") });
+    e.setSandbox(scope("/ws/a"));
     await send(e, "hello");
-    e.setSandbox({ ok: true, value: scope("/ws/b") });
+    e.setSandbox(scope("/ws/b"));
     await e.m.refreshSandbox(e.id);
     expect(e.cli.last().sandboxes()).toEqual([scope("/ws/b")]);
   });
 
   test("動いていなければ起動しない", async () => {
     const e = newEnv("");
-    e.setSandbox({ ok: true, value: scope("/ws/a") });
+    e.setSandbox(scope("/ws/a"));
     await e.m.refreshSandbox(e.id);
     expect(e.cli.starts()).toHaveLength(0);
   });
@@ -1159,7 +1156,7 @@ describe("TestRefreshSandbox", () => {
 
   test("閉じている途中なら送らない", async () => {
     const e = newEnv("");
-    e.setSandbox({ ok: true, value: scope("/ws/a") });
+    e.setSandbox(scope("/ws/a"));
     await send(e, "hello");
     const p = e.cli.last();
     const release = p.holdStop();
@@ -1175,7 +1172,7 @@ describe("TestRefreshSandbox", () => {
     const logged = spyOn(console, "error").mockImplementation(() => {});
     try {
       const e = newEnv("");
-      e.setSandbox({ ok: true, value: scope("/ws/a") });
+      e.setSandbox(scope("/ws/a"));
       await send(e, "hello");
       e.failSpec(new Error("読めない"));
       await e.m.refreshSandbox(e.id);
@@ -1193,7 +1190,7 @@ describe("TestRefreshSandbox", () => {
     const logged = spyOn(console, "error").mockImplementation(() => {});
     try {
       const e = newEnv("");
-      e.setSandbox({ ok: true, value: scope("/ws/a") });
+      e.setSandbox(scope("/ws/a"));
       await send(e, "hello");
       e.cli.last().failApplySandbox(new Error("届かない"));
       await e.m.refreshSandbox(e.id);
@@ -1208,13 +1205,13 @@ describe("TestRefreshSandbox", () => {
 
   test("並べて呼んでも、あとから組んだ範囲をあとに送る", async () => {
     const e = newEnv("");
-    e.setSandbox({ ok: true, value: scope("/ws/a") });
+    e.setSandbox(scope("/ws/a"));
     await send(e, "hello");
     const p = e.cli.last();
     const release = p.holdApplySandbox();
     const first = e.m.refreshSandbox(e.id);
     await waitFor(e, "1 回目を送る", () => p.sandboxes().length === 1);
-    e.setSandbox({ ok: true, value: scope("/ws/b") });
+    e.setSandbox(scope("/ws/b"));
     const second = e.m.refreshSandbox(e.id);
     await settle();
     // 1 回目が届くまで、2 回目は組みも送りもしない
@@ -1228,7 +1225,7 @@ describe("TestRefreshSandbox", () => {
 describe("TestContextUsageUnknown", () => {
   test("ContextUsageUnknown", async () => {
     const e = newEnv("");
-    expect(await e.m.contextUsage(e.id)).toEqual({ ok: false });
+    expect(await e.m.contextUsage(e.id)).toBeUndefined();
   });
 });
 
@@ -1237,16 +1234,16 @@ describe("TestPlanUsageKeepsNewer", () => {
     const e = newEnv("");
     await send(e, "hello");
     const newer = new usage.Plan({
-      fiveHour: { ok: true, value: new usage.Window({ percent: 50 }) },
+      fiveHour: new usage.Window({ percent: 50 }),
       takenAt: new Date(now.getTime() + 1000),
     });
-    e.cli.last().setPlanUsage({ ok: true, value: newer });
+    e.cli.last().setPlanUsage(newer);
     await e.m.planUsage();
     // 遅れて返った、前に取った値では上書きしない
-    e.cli.last().setPlanUsage({ ok: true, value: plan });
-    expect(await e.m.planUsage()).toEqual({ ok: true, value: plan });
+    e.cli.last().setPlanUsage(plan);
+    expect(await e.m.planUsage()).toEqual(plan);
     await e.m.stop(e.id);
-    expect(await e.m.planUsage()).toEqual({ ok: true, value: newer });
+    expect(await e.m.planUsage()).toEqual(newer);
   });
 });
 

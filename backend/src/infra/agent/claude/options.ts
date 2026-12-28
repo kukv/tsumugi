@@ -32,7 +32,7 @@ export function sdkOptions(opts: StartOptions, parts: SdkParts): Options {
     env: mergeEnv(envOf(opts.env)),
     settingsDelivery: "initialize",
   };
-  if (opts.sandbox.ok) o.sandbox = sandboxSettings(opts.sandbox.value, sandboxEnv);
+  if (opts.sandbox !== undefined) o.sandbox = sandboxSettings(opts.sandbox, sandboxEnv);
   if (!opts.resume.isZero()) {
     o.resume = opts.resume.toString();
     // 同じセッションのまま途中から続ける。forkSession は残した戻り先を使えなくするおそれがあり、

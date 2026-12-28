@@ -1,7 +1,6 @@
 // 記録を画面の項目(Item)に組む規則。
 import type * as attachment from "../attachment/attachment";
 import { quote, ValidationError } from "../errors";
-import type { Maybe } from "../maybe";
 import { readObject, readString } from "./decode";
 import * as event from "./event";
 import { parseQuestions, type Question } from "./question";
@@ -314,8 +313,8 @@ function assemble(
       );
     } else if (event.isToolUse(ev.kind)) {
       const msg = wsMsgInput(ev);
-      if (msg.ok) {
-        const { to, text } = msg.value;
+      if (msg !== undefined) {
+        const { to, text } = msg;
         sent.set(ev.toolUseID, push({ kind: itemMessage, at: ev.at, role: event.roleAssistant, to, text }));
       } else {
         appendTool(ev.at, new Tool({ id: ev.toolUseID, name: ev.toolName, input: ev.input }));
@@ -352,7 +351,9 @@ function assemble(
       // AskUserQuestion として読めるものは質問にする。読めなければ普通の許可確認のまま
       const qs = parseQuestions(ev.toolName, ev.input);
       push(
-        qs.ok ? { ...request, kind: itemQuestion, questions: qs.value, answers } : { ...request, kind: itemPermission },
+        qs !== undefined
+          ? { ...request, kind: itemQuestion, questions: qs, answers }
+          : { ...request, kind: itemPermission },
       );
     } else if (event.isCompacted(ev.kind)) {
       push({ kind: itemCompacted, at: ev.at });
@@ -370,35 +371,33 @@ export function relayInput(ev: event.Event): { readonly peer: string; readonly t
   const none = { peer: "", text: "" };
   if (ev.toolName !== toolWsSpawn && ev.toolName !== toolWsMsg) return none;
   const input = readObject(ev.input);
-  if (!input.ok) return none;
-  const repo = readString(input.value["repo"]);
-  const instruction = readString(input.value["instruction"]);
-  const to = readString(input.value["to"]);
-  const text = readString(input.value["text"]);
-  if (!repo.ok || !instruction.ok || !to.ok || !text.ok) return none;
-  return ev.toolName === toolWsSpawn
-    ? { peer: repo.value, text: instruction.value }
-    : { peer: to.value, text: text.value };
+  if (input === undefined) return none;
+  const repo = readString(input["repo"]);
+  const instruction = readString(input["instruction"]);
+  const to = readString(input["to"]);
+  const text = readString(input["text"]);
+  if (repo === undefined || instruction === undefined || to === undefined || text === undefined) return none;
+  return ev.toolName === toolWsSpawn ? { peer: repo, text: instruction } : { peer: to, text };
 }
 
 // ws_spawn の tool_use から、作るエージェントの表示名を読む。ほかの道具か、無ければ(前の版の記録)空。
 function spawnTitle(ev: event.Event): string {
   if (ev.toolName !== toolWsSpawn) return "";
   const input = readObject(ev.input);
-  if (!input.ok) return "";
-  const title = readString(input.value["title"]);
-  return title.ok ? title.value : "";
+  if (input === undefined) return "";
+  const title = readString(input["title"]);
+  return title ?? "";
 }
 
-// ws_msg の tool_use から宛先と本文を読む。別の道具、壊れた入力、to か text が空のときは ok が false。
-function wsMsgInput(ev: event.Event): Maybe<{ readonly to: string; readonly text: string }> {
-  if (ev.toolName !== toolWsMsg) return { ok: false };
+// ws_msg の tool_use から宛先と本文を読む。別の道具、壊れた入力、to か text が空のときは undefined。
+function wsMsgInput(ev: event.Event): { readonly to: string; readonly text: string } | undefined {
+  if (ev.toolName !== toolWsMsg) return undefined;
   const input = readObject(ev.input);
-  if (!input.ok) return { ok: false };
-  const to = readString(input.value["to"]);
-  const text = readString(input.value["text"]);
-  if (!to.ok || !text.ok || to.value === "" || text.value === "") return { ok: false };
-  return { ok: true, value: { to: to.value, text: text.value } };
+  if (input === undefined) return undefined;
+  const to = readString(input["to"]);
+  const text = readString(input["text"]);
+  if (to === undefined || text === undefined || to === "" || text === "") return undefined;
+  return { to, text };
 }
 
 // 送れなかった ws_msg の理由。道具の出力が空でも、送れなかったことは分かるようにする。

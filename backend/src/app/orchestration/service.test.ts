@@ -73,7 +73,7 @@ describe("TestBranchCutsForCaller", () => {
     const e = newEnv(tk);
     const br = branch.newName("align-url");
 
-    const got = await e.svc.branch(at(tk.agents, 1).id, br, { ok: false });
+    const got = await e.svc.branch(at(tk.agents, 1).id, br, undefined);
     expect(got).toEqual(br);
     const calls = e.log.calls();
     expect(calls.length).toBe(1);
@@ -92,16 +92,14 @@ describe("TestBranchCutsLeadWorktree", () => {
     const br = branch.newName("align-url");
     const nimbus = agent.newName("nimbus");
 
-    expect(await e.svc.branch(leadOf(tk).id, br, { ok: true, value: nimbus })).toEqual(br);
+    expect(await e.svc.branch(leadOf(tk).id, br, nimbus)).toEqual(br);
     expect(e.log.calls()).toEqual([{ method: "CutLeadBranch", task: tk.id, worktree: nimbus, branch: br }]);
   });
 
   test("エージェントが worktree を渡すと、何も呼ばずに ConflictError", async () => {
     const tk = teamTask();
     const e = newEnv(tk);
-    const err = await caught(
-      e.svc.branch(at(tk.agents, 0).id, branch.newName("align-url"), { ok: true, value: agent.newName("nimbus") }),
-    );
+    const err = await caught(e.svc.branch(at(tk.agents, 0).id, branch.newName("align-url"), agent.newName("nimbus")));
     expect(err).toBeInstanceOf(ConflictError);
     expect(e.log.calls()).toEqual([]);
   });
@@ -110,7 +108,7 @@ describe("TestBranchCutsLeadWorktree", () => {
 describe("TestBranchByUnknownAgent", () => {
   test("BranchByUnknownAgent", async () => {
     const e = newEnv(teamTask());
-    await expect(e.svc.branch(agent.newID(), branch.newName("align-url"), { ok: false })).rejects.toBeInstanceOf(
+    await expect(e.svc.branch(agent.newID(), branch.newName("align-url"), undefined)).rejects.toBeInstanceOf(
       NotFoundError,
     );
     expect(e.log.calls()).toEqual([]);
@@ -666,8 +664,8 @@ describe("wsTools から Manager へ", () => {
         allowedTools: [],
         disallowedTools: [],
         readable: [],
-        guard: { ok: false },
-        sandbox: { ok: false },
+        guard: undefined,
+        sandbox: undefined,
         tools: [],
       }),
       now: () => now,
@@ -684,8 +682,8 @@ describe("wsTools から Manager へ", () => {
         allowedTools: [],
         disallowedTools: [],
         readable: [],
-        guard: { ok: false },
-        sandbox: { ok: false },
+        guard: undefined,
+        sandbox: undefined,
         tools: [],
       },
     });

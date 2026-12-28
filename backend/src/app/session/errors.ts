@@ -16,5 +16,5 @@ export class QueuedError extends Error {
 // isQueued は e か、その cause と AggregateError.errors を深さ優先でたどった先が QueuedError かを返す
 // (AggregateError の中も見る)。たどり方は findError と同じ。
 export function isQueued(e: unknown): boolean {
-  return findError(e, QueuedError).ok;
+  return findError(e, QueuedError) !== undefined;
 }

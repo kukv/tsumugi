@@ -1,7 +1,6 @@
 // タスクで使うモデルとエフォート。
 import type * as agent from "../agent/agent";
 import { quote, ValidationError } from "../errors";
-import type { Maybe } from "../maybe";
 
 let createID: (value: string) => ID;
 
@@ -144,8 +143,8 @@ export function remember(list: readonly AppliedRecord[], r: AppliedRecord): read
 
 // id が choice で動くときの値を、同じ choice で動いた記録(新しい順)から選ぶ。
 // id の記録を優先し、無ければほかのエージェントの一番新しいものを使う(リポの設定が違えば、実際とずれうる)。
-export function appliedOf(list: readonly AppliedRecord[], id: agent.ID, choice: Choice): Maybe<Applied> {
+export function appliedOf(list: readonly AppliedRecord[], id: agent.ID, choice: Choice): Applied | undefined {
   const same = list.filter((r) => r.choice.equals(choice));
   const found = same.find((r) => r.agent.equals(id)) ?? same[0];
-  return found === undefined ? { ok: false } : { ok: true, value: found.applied };
+  return found?.applied;
 }

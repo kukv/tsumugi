@@ -36,7 +36,7 @@ describe("TestPick", () => {
       // 並びに依存しないことも確かめる。
       for (const list of [prs, prs.toReversed()]) {
         const got = outcome.pick(list, since);
-        expect(got.ok ? got.value.number : 0).toBe(want);
+        expect(got?.number ?? 0).toBe(want);
       }
     });
   }

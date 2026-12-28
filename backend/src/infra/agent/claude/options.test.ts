@@ -21,8 +21,8 @@ function opts(): StartOptions {
     allowedTools: [],
     disallowedTools: [],
     readable: [],
-    guard: { ok: false },
-    sandbox: { ok: false },
+    guard: undefined,
+    sandbox: undefined,
     tools: [],
   };
 }
@@ -167,7 +167,7 @@ describe("sdkOptions のサンドボックス", () => {
 
   test("範囲が有れば、共通の部分を足した sandbox を入れる", () => {
     const scope = { allowWrite: [fspathtest.abs("/r/a/.git/worktrees/lead")], denyWrite: [fspathtest.abs("/w/b")] };
-    const got = sdkOptions({ ...opts(), sandbox: { ok: true, value: scope } }, parts());
+    const got = sdkOptions({ ...opts(), sandbox: scope }, parts());
     expect(got.sandbox).toEqual(sandboxSettings(scope, sandboxEnv));
     expect(got.settingsDelivery).toBe("initialize");
   });

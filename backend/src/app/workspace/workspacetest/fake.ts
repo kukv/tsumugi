@@ -2,7 +2,6 @@
 // テストを持たない補助。テストのファイルからだけ import する。
 import { NotFoundError } from "../../../domain/errors";
 import * as fspath from "../../../domain/fspath/fspath";
-import type { Maybe } from "../../../domain/maybe";
 import type * as repo from "../../../domain/repo/repo";
 import * as settings from "../../../domain/settings/settings";
 import type * as task from "../../../domain/task/task";
@@ -122,9 +121,9 @@ export class Dirs implements WorkspaceDirs {
     return p;
   }
 
-  async loadPolicy(dir: fspath.Abs): Promise<Maybe<string>> {
+  async loadPolicy(dir: fspath.Abs): Promise<string | undefined> {
     const value = this.policies.get(dir.join(policy.fileName).toString());
-    return value === undefined ? { ok: false } : { ok: true, value };
+    return value;
   }
 
   async savePolicy(dir: fspath.Abs, text: string): Promise<void> {

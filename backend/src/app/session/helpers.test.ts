@@ -4,7 +4,6 @@ import * as agent from "../../domain/agent/agent";
 import * as branch from "../../domain/branch/branch";
 import * as command from "../../domain/command/command";
 import * as fspath from "../../domain/fspath/fspath";
-import type { Maybe } from "../../domain/maybe";
 import * as model from "../../domain/model/model";
 import * as repo from "../../domain/repo/repo";
 import type * as sandbox from "../../domain/sandbox/sandbox";
@@ -35,8 +34,8 @@ export const probeSpec: StartOptions = {
   allowedTools: [],
   disallowedTools: [],
   readable: [],
-  guard: { ok: false },
-  sandbox: { ok: false },
+  guard: undefined,
+  sandbox: undefined,
   tools: [],
 };
 
@@ -59,8 +58,8 @@ export type Env = {
   failSpec: (err: unknown) => void;
   // tick は時計を 1 秒進める(既定では now で止まっている)。
   tick: () => void;
-  // setSandbox は以後の起動の指定に入れるサンドボックスの範囲を決める(既定は ok が false)。
-  setSandbox: (s: Maybe<sandbox.Scope>) => void;
+  // setSandbox は以後の起動の指定に入れるサンドボックスの範囲を決める(既定は undefined)。
+  setSandbox: (s: sandbox.Scope | undefined) => void;
 };
 
 // newTask はリードとエージェント 1 体のタスクを作る。sid が空でなければセッション ID を持たせる。
@@ -103,8 +102,8 @@ export function newEnvWith(tk: task.Task, ctxs: sessiontest.ContextStore = new s
   const first = tk.agents[0];
   if (first === undefined) throw new Error("エージェントのいないタスクです");
   let clock = now;
-  let specErr: Maybe<unknown> = { ok: false };
-  let sb: Maybe<sandbox.Scope> = { ok: false };
+  let specErr: unknown;
+  let sb: sandbox.Scope | undefined;
   let messages = 0; // 発言の ID は m1 から順に付ける
   const e = {
     cli: new sessiontest.Adapter(watch),
@@ -124,9 +123,9 @@ export function newEnvWith(tk: task.Task, ctxs: sessiontest.ContextStore = new s
       clock = new Date(clock.getTime() + 1000);
     },
     failSpec: (err: unknown) => {
-      specErr = { ok: true, value: err };
+      specErr = err;
     },
-    setSandbox: (s: Maybe<sandbox.Scope>) => {
+    setSandbox: (s: sandbox.Scope | undefined) => {
       sb = s;
     },
   };
@@ -143,7 +142,7 @@ export function newEnvWith(tk: task.Task, ctxs: sessiontest.ContextStore = new s
     applied: e.applied,
     contexts: e.ctxs,
     spec: async (t, a) => {
-      if (specErr.ok) throw specErr.value;
+      if (specErr !== undefined) throw specErr;
       return {
         cwd: a.worktree,
         systemPrompt: "role",
@@ -156,7 +155,7 @@ export function newEnvWith(tk: task.Task, ctxs: sessiontest.ContextStore = new s
         allowedTools: [],
         disallowedTools: [],
         readable: [],
-        guard: { ok: false },
+        guard: undefined,
         sandbox: sb,
         tools: [],
       };

@@ -9,7 +9,6 @@ import type {
   SlashCommand,
 } from "@anthropic-ai/claude-agent-sdk";
 import * as command from "../../../domain/command/command";
-import type { Maybe } from "../../../domain/maybe";
 import * as model from "../../../domain/model/model";
 import * as timeline from "../../../domain/timeline/timeline";
 import * as usage from "../../../domain/usage/usage";
@@ -265,51 +264,51 @@ function num(v: unknown): number | undefined {
   return typeof v === "number" && Number.isFinite(v) ? v : undefined;
 }
 
-// windowOf は使用率の枠 1 つを読む。割合が無ければ ok が false。戻る時刻が読めなければ、時刻だけを無しにする。
-function windowOf(v: unknown): Maybe<usage.Window> {
+// windowOf は使用率の枠 1 つを読む。割合が無ければ undefined。戻る時刻が読めなければ、時刻だけを無しにする。
+function windowOf(v: unknown): usage.Window | undefined {
   const o = asObject(v);
   const percent = num(o?.["utilization"]);
-  if (o === undefined || percent === undefined) return { ok: false };
+  if (o === undefined || percent === undefined) return undefined;
   const raw = str(o["resets_at"]);
   const at = new Date(raw);
-  const resetsAt: Maybe<Date> = raw === "" || Number.isNaN(at.getTime()) ? { ok: false } : { ok: true, value: at };
-  return { ok: true, value: new usage.Window({ percent, resetsAt }) };
+  const resetsAt: Date | undefined = raw === "" || Number.isNaN(at.getTime()) ? undefined : at;
+  return new usage.Window({ percent, resetsAt });
 }
 
 // planOf は get_usage の返事からプランの使用率を読む。プランの上限が使えない(API キーなど)か、
-// 5 時間と週の枠が両方とも無ければ ok が false。takenAt は問い合わせた時刻。
-export function planOf(res: SDKControlGetUsageResponse, takenAt: Date): Maybe<usage.Plan> {
+// 5 時間と週の枠が両方とも無ければ undefined。takenAt は問い合わせた時刻。
+export function planOf(res: SDKControlGetUsageResponse, takenAt: Date): usage.Plan | undefined {
   const r = asObject(res);
-  if (r === undefined || r["rate_limits_available"] !== true) return { ok: false };
+  if (r === undefined || r["rate_limits_available"] !== true) return undefined;
   const limits = asObject(r["rate_limits"]);
   const fiveHour = windowOf(limits?.["five_hour"]);
   const weekly = windowOf(limits?.["seven_day"]);
-  if (!fiveHour.ok && !weekly.ok) return { ok: false };
-  return { ok: true, value: new usage.Plan({ fiveHour, weekly, takenAt }) };
+  if (fiveHour === undefined && weekly === undefined) return undefined;
+  return new usage.Plan({ fiveHour, weekly, takenAt });
 }
 
-// contextOf は get_context_usage の返事からコンテキストの使用率を読む。割合・トークン数・上限のどれかが無ければ ok が false。
+// contextOf は get_context_usage の返事からコンテキストの使用率を読む。割合・トークン数・上限のどれかが無ければ undefined。
 // 割合は 100 を超えることがある(切り詰めない)。上限は自動圧縮の枠(rawMaxTokens)。
-export function contextOf(res: SDKControlGetContextUsageResponse): Maybe<usage.Context> {
+export function contextOf(res: SDKControlGetContextUsageResponse): usage.Context | undefined {
   const r = asObject(res);
   const percent = num(r?.["percentage"]);
   const tokens = num(r?.["totalTokens"]);
   const maxTokens = num(r?.["rawMaxTokens"]);
-  if (percent === undefined || tokens === undefined || maxTokens === undefined) return { ok: false };
-  return { ok: true, value: new usage.Context({ percent, tokens, maxTokens }) };
+  if (percent === undefined || tokens === undefined || maxTokens === undefined) return undefined;
+  return new usage.Context({ percent, tokens, maxTokens });
 }
 
-// appliedOf は get_settings の返事の applied から、実際に使われるモデルとエフォートを読む。モデルが無ければ ok が false。
+// appliedOf は get_settings の返事の applied から、実際に使われるモデルとエフォートを読む。モデルが無ければ undefined。
 // 表示名は models から引く(1M の印 [1m] は外して比べる)。無ければモデルの ID をそのまま使う。
 // default の行の表示名はモデルの名前でないので使わない。effort は、対応しないモデルでは null で届く。
-export function appliedOf(res: unknown, models: readonly ModelInfo[]): Maybe<model.Applied> {
+export function appliedOf(res: unknown, models: readonly ModelInfo[]): model.Applied | undefined {
   const applied = asObject(asObject(res)?.["applied"]);
   const id = str(applied?.["model"]);
-  if (id === "") return { ok: false };
+  if (id === "") return undefined;
   const bare = (v: unknown) => str(v).replace(/\[1m\]$/, "");
   const row = arr(models)
     .map(asObject)
     .find((o) => o?.["value"] !== "default" && [bare(o?.["resolvedModel"]), bare(o?.["value"])].includes(bare(id)));
   const effort = model.efforts.find((e) => e === applied?.["effort"]) ?? model.effortDefault;
-  return { ok: true, value: { name: str(row?.["displayName"]) || id, effort } };
+  return { name: str(row?.["displayName"]) || id, effort };
 }

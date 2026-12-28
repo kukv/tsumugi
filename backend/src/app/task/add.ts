@@ -2,7 +2,6 @@
 // パッケージの中の関数。Service のメソッドからだけ呼ぶ。
 import type * as branch from "../../domain/branch/branch";
 import { ConflictError, NotFoundError } from "../../domain/errors";
-import type { Maybe } from "../../domain/maybe";
 import * as repo from "../../domain/repo/repo";
 import type * as task from "../../domain/task/task";
 import { runAll, undoThenThrow } from "../internal/errors";
@@ -33,7 +32,7 @@ export async function add(
   // 時間のかかる fetch の前に、ソロなら断る(足すものが無くても断る)
   first.addCheckouts([]);
   const existing = existingCheckout(first, ref);
-  if (existing.ok) return { checkout: existing.value, added: false };
+  if (existing !== undefined) return { checkout: existing, added: false };
 
   const r = repo.resolve(ref, await d.repos.repos(signal));
   // fetch が固まっても、ほかのタスクの spawn と close を止めないよう、mu の外で検査する
@@ -44,7 +43,7 @@ export async function add(
     const t = await d.tasks.find(id, signal);
     t.addCheckouts([]);
     const again = existingCheckout(t, r.toString());
-    if (again.ok) return { checkout: again.value, added: false };
+    if (again !== undefined) return { checkout: again, added: false };
     if (!t.branch.isZero()) {
       await requireBranchFree(d, t.branch, [r.dir()], "", signal);
     }
@@ -64,11 +63,11 @@ export async function add(
 }
 
 // existingCheckout は ref のチェックアウトがもうあれば返す。NotFoundError だけを「無い」とみなす。
-export function existingCheckout(t: task.Task, ref: string): Maybe<task.Checkout> {
+export function existingCheckout(t: task.Task, ref: string): task.Checkout | undefined {
   try {
-    return { ok: true, value: t.findCheckout(ref) };
+    return t.findCheckout(ref);
   } catch (e) {
-    if (e instanceof NotFoundError) return { ok: false };
+    if (e instanceof NotFoundError) return undefined;
     throw e;
   }
 }

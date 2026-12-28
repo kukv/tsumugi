@@ -3,7 +3,6 @@ import { mkdir, readFile, rm } from "node:fs/promises";
 import type * as appsession from "../../app/session/repository";
 import type * as apptask from "../../app/task/service";
 import type * as agent from "../../domain/agent/agent";
-import type { Maybe } from "../../domain/maybe";
 import * as usage from "../../domain/usage/usage";
 import { message } from "../proc/proc";
 import * as decode from "./decode";
@@ -44,14 +43,14 @@ export class ContextsRepository implements appsession.ContextStore, apptask.Cont
     return this.store.dir.join("contexts", `${id.toString()}.json`).toString();
   }
 
-  // last は id の最後に保存した値を返す。ファイルがなければ ok が false。
-  last(id: agent.ID, _signal?: AbortSignal): Promise<Maybe<usage.Context>> {
-    return this.store.locked(async (): Promise<Maybe<usage.Context>> => {
+  // last は id の最後に保存した値を返す。ファイルがなければ undefined。
+  last(id: agent.ID, _signal?: AbortSignal): Promise<usage.Context | undefined> {
+    return this.store.locked(async (): Promise<usage.Context | undefined> => {
       let text: string;
       try {
         text = await readFile(this.path(id), "utf8");
       } catch (e) {
-        if (code(e) === "ENOENT") return { ok: false };
+        if (code(e) === "ENOENT") return undefined;
         throw wrap("コンテキストの使用率を読めません", e);
       }
       let row: ContextRow;
@@ -61,7 +60,7 @@ export class ContextsRepository implements appsession.ContextStore, apptask.Cont
         // NotFoundError と取り違えないよう、素の Error にする
         throw new Error(`コンテキストの使用率 ${id.toString()} が壊れています: ${message(e)}`, { cause: e });
       }
-      return { ok: true, value: new usage.Context(row) };
+      return new usage.Context(row);
     });
   }
 

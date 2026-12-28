@@ -49,10 +49,7 @@ export function teamTask(): task.Task {
     name: task.newName("fix-login"),
     dir: fspathtest.abs("/ws/alpha/tasks/fix-login"),
     mode: task.modeLead,
-    lead: {
-      ok: true,
-      value: agent.newLead(agent.newID(), fspathtest.abs("/ws/alpha/tasks/fix-login")),
-    },
+    lead: agent.newLead(agent.newID(), fspathtest.abs("/ws/alpha/tasks/fix-login")),
     agents: [newAgent("aurora"), newAgent("warden-tf")],
   });
 }
@@ -71,8 +68,8 @@ export function soloTask(): task.Task {
 // leadOf は t のリード。いなければ投げる(テストの前提が崩れている)。
 export function leadOf(t: task.Task): agent.Agent {
   const o = t.leadIfAny();
-  if (!o.ok) throw new Error("リードのいないタスクです");
-  return o.value;
+  if (o === undefined) throw new Error("リードのいないタスクです");
+  return o;
 }
 
 // at は xs の i 番目。無ければ投げる(テストの前提が崩れている)。

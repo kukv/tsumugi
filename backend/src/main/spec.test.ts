@@ -6,7 +6,6 @@ import * as branch from "../domain/branch/branch";
 import { NotFoundError } from "../domain/errors";
 import type * as fspath from "../domain/fspath/fspath";
 import { type AgentGuard, isLeadGuard, type LeadGuard } from "../domain/guard/guard";
-import type { Maybe } from "../domain/maybe";
 import * as repo from "../domain/repo/repo";
 import * as sandbox from "../domain/sandbox/sandbox";
 import * as task from "../domain/task/task";
@@ -41,7 +40,7 @@ const plugin = () => fspathtest.abs("/support/claude-plugin");
 type Find = (id: task.ID, signal?: AbortSignal) => Promise<task.Task>;
 
 // policies.read。省けば中身の空の方針ファイルを返す(何も足さない)。
-type ReadPolicy = (dir: fspath.Abs, signal?: AbortSignal) => Promise<Maybe<string>>;
+type ReadPolicy = (dir: fspath.Abs, signal?: AbortSignal) => Promise<string | undefined>;
 
 // workspaces.find。省けばタスクのワークスペースを返す。
 type FindWorkspace = (name: workspace.Name, signal?: AbortSignal) => Promise<workspace.Workspace>;
@@ -86,7 +85,7 @@ function build(tk: task.Task, a: agent.Agent, o: Opts = {}): Promise<StartOption
       handlers: () => handlers(o.callers ?? []),
       tasks: { find: tasks },
       workspaces: { find: findWorkspace },
-      policies: { read: o.read ?? (async () => ({ ok: true, value: "" })) },
+      policies: { read: o.read ?? (async () => "") },
       attachments: { dir: (id) => fspathtest.abs("/support/attachments").join(id.toString()) },
       gitDirs: { of: o.gitDirs ?? (async (wt) => fakeGitDirs(wt)) },
     },
@@ -96,14 +95,14 @@ function build(tk: task.Task, a: agent.Agent, o: Opts = {}): Promise<StartOption
 
 // エージェントのガードの範囲を返す。無いかリードのものなら投げる。
 function agentGuard(o: StartOptions): AgentGuard {
-  if (!o.guard.ok || isLeadGuard(o.guard.value)) throw new Error("エージェントのガードがありません");
-  return o.guard.value;
+  if (o.guard === undefined || isLeadGuard(o.guard)) throw new Error("エージェントのガードがありません");
+  return o.guard;
 }
 
 // リードのガードの範囲を返す。無いかエージェントのものなら投げる。
 function leadGuard(o: StartOptions): LeadGuard {
-  if (!o.guard.ok || !isLeadGuard(o.guard.value)) throw new Error("リードのガードがありません");
-  return o.guard.value;
+  if (o.guard === undefined || !isLeadGuard(o.guard)) throw new Error("リードのガードがありません");
+  return o.guard;
 }
 
 const strs = (ps: readonly { toString(): string }[]): string[] => ps.map((p) => p.toString());
@@ -255,8 +254,8 @@ describe("TestSpecMigratedTask", () => {
     const o = agent.newLead(agent.parseID("0193f3a0-0000-7000-8000-000000000003"), solo.dir);
     const tk = solo.migrateSolo(o).addCheckouts([added]);
 
-    if (!tk.lead.ok) throw new Error("リードがいません");
-    const got = await build(tk, tk.lead.value);
+    if (tk.lead === undefined) throw new Error("リードがいません");
+    const got = await build(tk, tk.lead);
     // 足したリポはリードの worktree、ソロだったエージェントの worktree はエージェントの worktree になる
     const w = await leadGuard(got).current();
     expect(strs(w.own)).toEqual([fspathtest.path("/ws/alpha/tasks/feature-login/aurora")]);
@@ -335,7 +334,7 @@ describe("TestSpecPolicyFile", () => {
     const dirs: string[] = [];
     const read: ReadPolicy = async (dir) => {
       dirs.push(dir.toString());
-      return { ok: true, value: "## リード\nL\n## エージェント\nS\n" };
+      return "## リード\nL\n## エージェント\nS\n";
     };
 
     const lead = await build(tk, o, { read });
@@ -350,7 +349,7 @@ describe("TestSpecPolicyFile", () => {
 
   test("節が無ければ何も足さない", async () => {
     const { tk, a } = leadTask();
-    const got = await build(tk, a, { read: async () => ({ ok: true, value: "## リード\nL\n" }) });
+    const got = await build(tk, a, { read: async () => "## リード\nL\n" });
     expect(got.systemPrompt).not.toContain("ワークスペースの方針");
   });
 });
@@ -359,10 +358,10 @@ describe("TestSpecPolicyFile", () => {
 describe("TestSpecPolicyTemplate", () => {
   test("SpecPolicyTemplate", async () => {
     const { tk, o, a } = leadTask();
-    const read: ReadPolicy = async () => ({ ok: false });
+    const read: ReadPolicy = async () => undefined;
     for (const ag of [o, a]) {
       const got = await build(tk, ag, { read });
-      expect(got.systemPrompt).toEndWith("\n\n## ワークスペースの方針\n" + policy.section({ ok: false }, ag.role));
+      expect(got.systemPrompt).toEndWith("\n\n## ワークスペースの方針\n" + policy.section(undefined, ag.role));
     }
   });
 });
@@ -378,7 +377,7 @@ describe("TestSpecPolicyUnreadable", () => {
           throw new Error("EACCES");
         },
       });
-      expect(got.systemPrompt).toEndWith("\n\n## ワークスペースの方針\n" + policy.section({ ok: false }, a.role));
+      expect(got.systemPrompt).toEndWith("\n\n## ワークスペースの方針\n" + policy.section(undefined, a.role));
       expect(warn).toHaveBeenCalledWith("方針ファイルを読めません", { dir: wsDir().toString(), err: "EACCES" });
     } finally {
       warn.mockRestore();
@@ -475,7 +474,7 @@ describe("TestSpecSandbox", () => {
         return fakeGitDirs(wt);
       },
     });
-    expect(got.sandbox).toEqual({ ok: true, value: sandbox.forAgent(a.worktree, fakeGitDirs(a.worktree)) });
+    expect(got.sandbox).toEqual(sandbox.forAgent(a.worktree, fakeGitDirs(a.worktree)));
     expect(asked).toEqual([a.worktree.toString()]);
   });
 
@@ -492,13 +491,12 @@ describe("TestSpecSandbox", () => {
     const agents = tk.agentWorktrees();
     // 確かめる前提: リードの worktree もエージェントの worktree もある
     expect([own.length > 0, agents.length > 0]).toEqual([true, true]);
-    expect(got.sandbox).toEqual({
-      ok: true,
-      value: sandbox.forLead(
+    expect(got.sandbox).toEqual(
+      sandbox.forLead(
         own.map((wt) => ({ worktree: wt, dirs: fakeGitDirs(wt) })),
         agents,
       ),
-    });
+    );
     // エージェントの worktree の git の置き場は引かない(消えていてもリードを起動できる)
     expect(asked).toEqual(strs(own));
   });
@@ -512,7 +510,7 @@ describe("TestSpecSandbox", () => {
           throw new Error("引いてはいけない");
         },
       });
-      expect(got.sandbox).toEqual({ ok: false });
+      expect(got.sandbox).toBeUndefined();
       noWsEnv(got);
     }
   });

@@ -1,10 +1,9 @@
 // 画像の種類と縦横のピクセル数を、中身の先頭から読む。
 import * as attachment from "../../domain/attachment/attachment";
-import type { Maybe } from "../../domain/maybe";
 
-// readPicture は PNG・JPEG・GIF・WebP の種類と大きさを返す。ほかの種類か、大きさまで読めなければ ok が false。
+// readPicture は PNG・JPEG・GIF・WebP の種類と大きさを返す。ほかの種類か、大きさまで読めなければ undefined。
 // 名前の拡張子は見ない(中身と食い違う種類で渡すと、API が断る)。
-export function readPicture(b: Uint8Array): Maybe<attachment.Picture> {
+export function readPicture(b: Uint8Array): attachment.Picture | undefined {
   const v = new DataView(b.buffer, b.byteOffset, b.byteLength);
   try {
     if (ascii(b, 1, 3) === "PNG" && b[0] === 0x89 && ascii(b, 12, 4) === "IHDR") {
@@ -19,12 +18,12 @@ export function readPicture(b: Uint8Array): Maybe<attachment.Picture> {
     // 途中で切れた画像(DataView が範囲の外を読むと RangeError)
     if (!(e instanceof RangeError)) throw e;
   }
-  return { ok: false };
+  return undefined;
 }
 
-function found(media: attachment.Media, width: number, height: number): Maybe<attachment.Picture> {
-  if (width === 0 || height === 0) return { ok: false };
-  return { ok: true, value: { media, width, height } };
+function found(media: attachment.Media, width: number, height: number): attachment.Picture | undefined {
+  if (width === 0 || height === 0) return undefined;
+  return { media, width, height };
 }
 
 function ascii(b: Uint8Array, at: number, n: number): string {
@@ -32,7 +31,7 @@ function ascii(b: Uint8Array, at: number, n: number): string {
 }
 
 // webp は 3 つの形式(VP8・VP8L・VP8X)の、最初のチャンクから大きさを読む。
-function webp(b: Uint8Array, v: DataView): Maybe<attachment.Picture> {
+function webp(b: Uint8Array, v: DataView): attachment.Picture | undefined {
   switch (ascii(b, 12, 4)) {
     case "VP8 ":
       return found(attachment.mediaWebP, v.getUint16(26, true) & 0x3fff, v.getUint16(28, true) & 0x3fff);
@@ -45,14 +44,14 @@ function webp(b: Uint8Array, v: DataView): Maybe<attachment.Picture> {
       return found(attachment.mediaWebP, uint24(24) + 1, uint24(27) + 1);
     }
   }
-  return { ok: false };
+  return undefined;
 }
 
 // jpeg は区切り(marker)を順にたどり、大きさを持つ SOF を探す。
-function jpeg(b: Uint8Array, v: DataView): Maybe<attachment.Picture> {
+function jpeg(b: Uint8Array, v: DataView): attachment.Picture | undefined {
   let at = 2;
   while (at < b.length) {
-    if (v.getUint8(at) !== 0xff) return { ok: false };
+    if (v.getUint8(at) !== 0xff) return undefined;
     const marker = v.getUint8(at + 1);
     if (marker === 0xff) {
       // 詰めもの
@@ -65,5 +64,5 @@ function jpeg(b: Uint8Array, v: DataView): Maybe<attachment.Picture> {
     }
     at += 2 + v.getUint16(at + 2);
   }
-  return { ok: false };
+  return undefined;
 }

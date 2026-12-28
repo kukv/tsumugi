@@ -161,7 +161,7 @@ describe("TestConcurrentSessionsKeepBoth", () => {
       const saved = await e.store.findByAgent(e.id);
       return ids.every((id, i) => {
         const sid = saved.agent(id).session();
-        return sid.ok && sid.value.toString() === sids[i];
+        return sid?.toString() === sids[i];
       });
     });
   });
