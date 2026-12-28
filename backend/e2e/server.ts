@@ -5,12 +5,12 @@
 // 標準入力が閉じたら片づけて終わる。同じディレクトリでもう一度起こせば、前の状態から続く。
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { createInterface } from "node:readline";
 import * as fspath from "../src/domain/fspath/fspath";
 import { run } from "../src/infra/proc/proc";
 import { compose, type Host, type System } from "../src/main/compose";
 import type { TsumugiRPC } from "../src/rpc/schema";
 import { fakeClaude } from "./claude";
+import { onLines } from "./lines";
 
 export type Requests = TsumugiRPC["bun"]["requests"];
 export type Messages = TsumugiRPC["webview"]["messages"];
@@ -25,7 +25,11 @@ function write(line: FromServer): void {
 }
 
 // isolate は利用者のホームと git の設定に触れないようにする。git はこのプロセスの環境変数を継ぐ。
+// git のフックから流すと GIT_DIR などが付いていて、git -C より優先されて利用者のリポに書いてしまうので、先に全部消す。
 function isolate(dir: string): void {
+  for (const key of Object.keys(process.env)) {
+    if (/^(GIT_|XDG_CONFIG_HOME$)/i.test(key)) delete process.env[key];
+  }
   const gitConfig = path.join(dir, "gitconfig");
   writeFileSync(gitConfig, "");
   Object.assign(process.env, {
@@ -94,7 +98,8 @@ const answer = async ({ id, method, params }: ToServer): Promise<void> => {
   const handler = app.handlers[method] as (params: unknown) => Promise<unknown>;
   write({ id, response: await handler(params) });
 };
-for await (const line of createInterface({ input: process.stdin })) void answer(JSON.parse(line) as ToServer);
+onLines(process.stdin, (line) => void answer(JSON.parse(line) as ToServer));
+await new Promise((resolve) => process.stdin.on("end", resolve));
 
 await app.shutdown.run();
 process.exit(0);
