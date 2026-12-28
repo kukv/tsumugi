@@ -54,7 +54,14 @@ export function accessOf(method: string): Access | undefined {
 }
 
 // 相手から受けるメッセージ。窓の状態や、相手の通知が押されたことは、その PC だけのものなので受けない。
-const pushes: ReadonlySet<string> = new Set(["agentEvent", "agentStatus", "taskChanged", "notice", "badge"]);
+const pushes: ReadonlySet<string> = new Set([
+  "agentEvent",
+  "agentStatus",
+  "taskChanged",
+  "notice",
+  "withdraw",
+  "badge",
+]);
 
 export function isPushAllowed(name: string): boolean {
   return pushes.has(name);

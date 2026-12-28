@@ -1,7 +1,7 @@
 // リモートセッション(別の PC と WSL のタスクを触る)の、画面と bun の間の契約。
-// まだどこにもつないでいない。つなぐときに TsumugiRPC(schema.ts)へ足す。
+// 手元の画面と bun は LocalRPC でつなぐ。TsumugiRPC(schema.ts)は、手元でもほかの PC でも同じ操作だけを持つ。
 // 設計は docs/superpowers/specs/2026-12-29-remote-session-design.md。
-import type { Result } from "./schema";
+import type { Result, TsumugiRPC } from "./schema";
 
 // localMachine は手元の PC の ID。
 export const localMachine = "local";
@@ -63,12 +63,28 @@ export type RemoteMessages = {
   machineChanged: { id: string };
   // 手元以外の PC から届いたメッセージ。name と payload は TsumugiRPC の webview.messages と同じ
   remoteEvent: { machine: string; name: string; payload: unknown };
+  // 手元以外の PC の返事待ちの通知が押された。窓を前に出してから送る。画面はその PC の確認の位置を開く
+  remoteAttentionOpen: { machine: string; taskId: string; agentId: string; requestId: string };
+};
+
+// LocalRPC は、手元の画面と bun の間の契約の全部。
+export type LocalRPC = {
+  bun: {
+    requests: TsumugiRPC["bun"]["requests"] & RemoteRequests;
+    messages: TsumugiRPC["bun"]["messages"];
+  };
+  webview: {
+    requests: TsumugiRPC["webview"]["requests"];
+    messages: TsumugiRPC["webview"]["messages"] & RemoteMessages;
+  };
 };
 
 // RemotePushes は、つないだ相手から届くもののうち、画面ではなくつなぐ側の bun が受けるもの。
 export type RemotePushes = {
   // 返事待ちの通知。title と body は OS の通知に出す文
   notice: { taskId: string; agentId: string; requestId: string; title: string; body: string };
+  // 通知を出した確認に、返事が済んだ
+  withdraw: { taskId: string; agentId: string; requestId: string };
   // 返事待ちの件数
   badge: { count: number };
 };
