@@ -107,8 +107,8 @@ export type Composed = {
 };
 
 // compose は各層を組み立てる。状態の置き場所が分からないか、保存した状態を読めなければ投げる。
-// 起動の順: ログ → ログインシェルの環境変数 → 状態の置き場所 → ghq root と filestore.open → 設定 → 送り出し(Publisher)
-// → 通知とバッジ → 見張り → Manager → ワークスペース → タスク → オーケストレーション → importOnce → ソロのタスクを移す
+// 起動の順: ログ → ログインシェルの環境変数 → 状態の置き場所 → ghq root と filestore.open → 送り出し(Publisher)
+// → 通知とバッジ → 見張り → Manager → ワークスペース → 設定 → タスク → オーケストレーション → importOnce → ソロのタスクを移す
 // → 同梱プラグインの設置(待つ。コマンドの一覧の取り直しが pluginDir を使うため)と版の確かめ(待たない)
 // → コマンドの一覧の取り直し(投げっぱなし) → サービスと受け手。
 // 窓は compose のあとで index.ts が作り、attach で窓と画面への送り先を結んでから start を呼ぶ。
@@ -134,7 +134,6 @@ export async function compose(host: Host, sys: System): Promise<Composed> {
   const attachments = new Attachments(support.join("attachments"));
   const dirs = new Dirs();
   const git = new Git();
-  const settingsService = new SettingsService({ r: store.settings(), d: dirs });
   // 窓は compose のあとで作る。送り先は start で結ぶので、それより前のイベントは捨てる
   const publisher = new Publisher();
   const notifier = new Notifier({
@@ -191,12 +190,15 @@ export async function compose(host: Host, sys: System): Promise<Composed> {
     st: store.settings(),
     ts: store.tasks(),
   });
+  const settingsService = new SettingsService({ r: store.settings(), d: dirs, importer: workspaceService });
   const taskService = new TaskService({
     tasks: store.tasks(),
     workspaces: store.workspaces(),
     git,
     dirs,
     stopper: sessions,
+    sender: sessions,
+    specReviews: workspaceService,
     timeline: store.timeline(),
     outbox: store.outbox(),
     contexts: store.contexts(),

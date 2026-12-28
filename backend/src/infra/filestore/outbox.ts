@@ -1,6 +1,6 @@
 // まだ流していないメッセージの溜め置き。
 import type * as appsession from "../../app/session/repository";
-import type * as apptask from "../../app/task/service";
+import type * as apptask from "../../app/task/deps";
 import type * as agent from "../../domain/agent/agent";
 import { quote, ValidationError } from "../../domain/errors";
 import type * as timeline from "../../domain/timeline/timeline";

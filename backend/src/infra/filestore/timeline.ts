@@ -4,7 +4,7 @@ import { mkdir, open, readFile, rm } from "node:fs/promises";
 import { z } from "zod";
 import type * as apporchestration from "../../app/orchestration/service";
 import type * as appsession from "../../app/session/repository";
-import type * as apptask from "../../app/task/service";
+import type * as apptask from "../../app/task/deps";
 import type * as agent from "../../domain/agent/agent";
 import * as attachment from "../../domain/attachment/attachment";
 import { errorText } from "../../domain/errors";

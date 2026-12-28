@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, type Mock, spyOn, test } from 
 import path from "node:path";
 import type * as appsettings from "../app/settings/repository";
 import * as settingsService from "../app/settings/service";
-import { FetchFailedError, NeedBaseError } from "../app/task/service";
+import { FetchFailedError, NeedBaseError } from "../app/task/errors";
 import * as branch from "../domain/branch/branch";
 import { ConflictError, NotFoundError, quote, ValidationError } from "../domain/errors";
 import * as repo from "../domain/repo/repo";
@@ -141,12 +141,13 @@ class FakeSettingsRepository implements appsettings.Repository {
 }
 
 const noDirs = { ensureDir: () => Promise.resolve() };
+const noImporter = { importOnce: () => Promise.resolve() };
 
 // 画面に返す関数は、呼ばれるたびに今の設定の置き場所で見出しを作る
 describe("TestErrorMarshalerUsesCurrentRoots", () => {
   test("ErrorMarshalerUsesCurrentRoots", async () => {
     const st = new FakeSettingsRepository();
-    const marshal = errorMarshaler(new settingsService.Service({ r: st, d: noDirs }));
+    const marshal = errorMarshaler(new settingsService.Service({ r: st, d: noDirs, importer: noImporter }));
     const err = new NeedBaseError(repo.newPath(fspathtest.path("/ghq/github.com/kukv/aurora")), []);
     // 置き場所が無いときは絶対パス
     expect((await marshal(err)).repo).toBe(fspathtest.path("/ghq/github.com/kukv/aurora"));

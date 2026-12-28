@@ -11,7 +11,8 @@ import type { Service as OrchestrationService } from "../app/orchestration/servi
 import type { Service as OutcomeService } from "../app/outcome/service";
 import type { Manager } from "../app/session/manager";
 import type { Service as SettingsService } from "../app/settings/service";
-import type { CreateInput, RepoChoice, Service as TaskService } from "../app/task/service";
+import type { RepoChoice } from "../app/task/pick";
+import type { CreateInput, Service as TaskService } from "../app/task/service";
 import type { Service as WorkspaceService } from "../app/workspace/service";
 import * as agent from "../domain/agent/agent";
 import * as attachment from "../domain/attachment/attachment";
@@ -184,8 +185,7 @@ export class Service {
   // 動いているエージェントには次の再開まで効かない。ワークスペースの切り替えは画面へ知らせないので、画面は呼んだあとにツリーを取り直す。
   async setSpecReview(name: string, on: boolean): Promise<void> {
     const n = workspace.newName(name);
-    const w = await this.d.workspaces.setSpecReview(n, on);
-    await this.d.tasks.approvePendingIn(w);
+    await this.d.tasks.setSpecReview(n, on);
   }
 
   // setSandbox はワークスペースの、サンドボックスを使うかを切り替える。
@@ -204,14 +204,7 @@ export class Service {
   // createTask はタスクを作る。リポの数(0 個を含む)に関わらず、リードのいるタスクになる。
   // 作れたら、firstMessage が空でなければリードに送る。
   async createTask(input: CreateTaskInput): Promise<TaskView> {
-    const ci = createInput(input);
-    const t = await this.d.tasks.create(ci);
-    if (input.firstMessage !== "") {
-      // 作ったばかりのタスクの members はリードだけ
-      const lead = t.members()[0];
-      if (lead === undefined) throw new Error("作ったタスクにリードがいません");
-      await this.d.sessions.send(lead.id, input.firstMessage, []);
-    }
+    const t = await this.d.tasks.createAndSend(createInput(input), input.firstMessage);
     return taskView(t, (id) => this.d.sessions.status(id), await this.rootsOrNone());
   }
 
@@ -401,7 +394,6 @@ export class Service {
     const wsRoot = input.workspaceRoot === "" ? undefined : fspath.newAbs(input.workspaceRoot);
     const l = settings.newLocations(roots, wsRoot);
     await this.d.settings.saveLocations(l);
-    await this.d.workspaces.importOnce();
   }
 
   // checkLocation は置き場所の候補のフォルダがあるかと、その下のリポジトリの数を返す。無いフォルダは投げない。

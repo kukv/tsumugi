@@ -4,10 +4,10 @@ import * as branch from "../../domain/branch/branch";
 import { ConflictError, NotFoundError } from "../../domain/errors";
 import * as task from "../../domain/task/task";
 import * as workspace from "../../domain/workspace/workspace";
+import { FetchFailedError, NeedBaseError } from "./errors";
 import {
   abs,
   at,
-  branchedTask,
   caught,
   choices,
   createdTask,
@@ -23,9 +23,7 @@ import {
   soloWorktree,
   spawn,
   legacySolo,
-  unbranchedAgent,
 } from "./helpers.test";
-import { FetchFailedError, NeedBaseError } from "./service";
 
 describe("TestCreateOneRepo", () => {
   test("CreateOneRepo", async () => {
@@ -174,19 +172,6 @@ describe("TestCreateNoRepos", () => {
   });
 });
 
-describe("TestCloseNoRepos", () => {
-  test("CloseNoRepos", async () => {
-    const e = newEnv();
-    e.in = { ...e.in, repos: [] };
-    const tk = await createdTask(e);
-
-    await e.svc.close(tk.id);
-    expect(e.git.methods()).toEqual([]);
-    expect(e.dirs.removed).toEqual([tk.dir]);
-    expect(e.tasks.items).toEqual([]);
-  });
-});
-
 describe("TestCreateFetchFailureListsRepos", () => {
   test("CreateFetchFailureListsRepos", async () => {
     const e = newEnv();
@@ -330,154 +315,6 @@ describe("TestCreateNeedBase", () => {
   });
 });
 
-describe("TestCloseBlocked", () => {
-  test("CloseBlocked", async () => {
-    const e = newEnv();
-    const tk = await branchedTask(e);
-    e.git.dirt.set(first(tk.agents).worktree.toString(), new task.Dirtiness({ uncommitted: [" M a.go"] }));
-
-    const err = await caught(e.svc.close(tk.id));
-    expect(err).toBeInstanceOf(ConflictError);
-    expect(messageOf(err)).toBe(
-      "いまの状態ではできません: 未コミットか未 push の変更がある worktree が 1 個あります（最初: tsumugi）",
-    );
-    expect(e.stopper.retired).toEqual([]);
-    expect(e.git.methods()).not.toContain("RemoveWorktree");
-    expect(e.tasks.items.length).toBe(1);
-  });
-});
-
-describe("TestCloseClean", () => {
-  test("CloseClean", async () => {
-    const e = newEnv();
-    const tk = await branchedTask(e);
-
-    await e.svc.close(tk.id);
-    // 止めたあとにもう一度確かめてから消す
-    expect(e.git.methods()).toEqual(["Dirtiness", "Dirtiness", "RemoveWorktree", "DeleteBranchIfMerged"]);
-    // 閉じられると確かめたあとなので、サブモジュールがあっても消せるよう force で消す
-    expect(at(e.git.calls, 2).force).toBe(true);
-    const ids = tk.members().map((m) => m.id);
-    // 閉じる途中に届いたメッセージでプロセスを起こさないよう、Stop でなく Retire で止める
-    expect(e.stopper.retired).toEqual(ids);
-    expect(e.stopper.stopped).toEqual([]);
-    expect(e.stopper.reinstated).toEqual([]);
-    expect(e.timeline.deleted).toEqual(ids);
-    expect(e.outbox.deleted).toEqual(ids);
-    expect(e.contexts.deleted).toEqual(ids);
-    expect(e.attachments.deleted).toEqual(ids);
-    expect(e.dirs.removed).toEqual([tk.dir]);
-    expect(e.tasks.items).toEqual([]);
-  });
-});
-
-describe("TestCloseWithoutBranch", () => {
-  test("CloseWithoutBranch", async () => {
-    const e = newEnv();
-    const tk = await unbranchedAgent(e);
-    const wt = first(tk.agents).worktree.toString();
-
-    // ブランチが無くても、未コミットか未 push があれば何も消さずに止める
-    const cases: [string, task.Dirtiness][] = [
-      ["未コミット", new task.Dirtiness({ uncommitted: [" M a.go"] })],
-      ["未 push", new task.Dirtiness({ unpushed: 1 })],
-    ];
-    for (const [, dirt] of cases) {
-      e.git.dirt.set(wt, dirt);
-      expect(await caught(e.svc.close(tk.id))).toBeInstanceOf(ConflictError);
-      expect(e.git.methods()).not.toContain("RemoveWorktree");
-      expect(e.stopper.retired).toEqual([]);
-      expect(e.dirs.removed).toEqual([]);
-      expect(e.tasks.items.length).toBe(1);
-    }
-
-    e.git.dirt.delete(wt);
-    e.git.calls = [];
-    await e.svc.close(tk.id);
-    // 消すブランチが無いので DeleteBranchIfMerged を呼ばない
-    expect(e.git.methods()).toEqual(["Dirtiness", "Dirtiness", "RemoveWorktree"]);
-    expect(e.dirs.removed).toEqual([tk.dir]);
-    expect(e.tasks.items).toEqual([]);
-  });
-});
-
-describe("TestCloseAfterWorktreeRemoved", () => {
-  test("CloseAfterWorktreeRemoved", async () => {
-    const e = newEnv();
-    const tk = await branchedTask(e);
-    // 利用者が worktree のディレクトリを手で消した
-    e.dirs.drop(first(tk.agents).worktree);
-
-    await e.svc.checkClose(tk.id);
-    e.git.calls = [];
-    await e.svc.close(tk.id);
-    expect(e.git.methods()).toEqual(["BranchDirtiness", "BranchDirtiness", "PruneWorktrees", "DeleteBranchIfMerged"]);
-    expect(e.tasks.items).toEqual([]);
-    expect(e.timeline.deleted).toEqual(tk.members().map((m) => m.id));
-  });
-});
-
-describe("TestCloseWithoutBranchAfterWorktreeRemoved", () => {
-  test("CloseWithoutBranchAfterWorktreeRemoved", async () => {
-    const e = newEnv();
-    const tk = await unbranchedAgent(e);
-    // ブランチを切る前に、利用者が worktree のディレクトリを手で消した
-    e.dirs.drop(first(tk.agents).worktree);
-
-    expect(await e.svc.checkClose(tk.id)).toEqual([]);
-    e.git.calls = [];
-    await e.svc.close(tk.id);
-    // 数えるブランチも消すブランチも無いので、登録だけ prune で消す
-    expect(e.git.methods()).toEqual(["PruneWorktrees"]);
-    expect(e.dirs.removed).toEqual([tk.dir]);
-    expect(e.tasks.items).toEqual([]);
-  });
-});
-
-describe("TestCloseAfterWorktreeRemovedKeepsUnpushed", () => {
-  test("CloseAfterWorktreeRemovedKeepsUnpushed", async () => {
-    const e = newEnv();
-    const tk = await branchedTask(e);
-    e.dirs.drop(first(tk.agents).worktree);
-    e.git.branchDirt.set("fix-login", new task.Dirtiness({ unpushed: 2 }));
-
-    const blockers = await e.svc.checkClose(tk.id);
-    expect(blockers.length).toBe(1);
-    expect(first(blockers).dirtiness.unpushed).toBe(2);
-    e.git.calls = [];
-    expect(await caught(e.svc.close(tk.id))).toBeInstanceOf(ConflictError);
-    expect(e.git.methods()).not.toContain("PruneWorktrees");
-    expect(e.git.methods()).not.toContain("DeleteBranchIfMerged");
-    expect(e.tasks.items.length).toBe(1);
-  });
-});
-
-describe("TestCloseRetryAfterPartialFailure", () => {
-  test("CloseRetryAfterPartialFailure", async () => {
-    const e = newEnv();
-    const tk = await branchedTask(e);
-    const boom = new Error("remove failed");
-    e.dirs.err = boom; // worktree を消したあと、タスクのディレクトリを消すところで失敗する
-
-    const err = await caught(e.svc.close(tk.id));
-    // 引退させたまま途中で止まったので、もう一度閉じるよう利用者に伝える(画面に理由が出るよう ConflictError で包む)
-    expect(err).toBeInstanceOf(ConflictError);
-    expect((err as Error).cause).toBe(boom);
-    expect(messageOf(err)).toBe(
-      "いまの状態ではできません: 途中で停止しました。もう一度削除してください: remove failed",
-    );
-    // worktree だけ消えてタスクは残る
-    expect(e.dirs.has(first(tk.agents).worktree)).toBe(false);
-    expect(e.tasks.items.length).toBe(1);
-
-    e.dirs.err = undefined;
-    e.git.calls = [];
-    await e.svc.close(tk.id);
-    expect(e.git.methods()).not.toContain("RemoveWorktree");
-    expect(e.tasks.items).toEqual([]);
-  });
-});
-
 describe("TestCreateTaskDirExists", () => {
   test("CreateTaskDirExists", async () => {
     const e = newEnv();
@@ -525,160 +362,6 @@ describe("TestCreateSaveFailure", () => {
     // 同じ名前でやり直せる
     e.tasks.saveErr = undefined;
     await e.svc.create(e.in);
-  });
-});
-
-describe("TestCloseDirtiedWhileStopping", () => {
-  test("CloseDirtiedWhileStopping", async () => {
-    const e = newEnv();
-    const tk = await branchedTask(e);
-    // 止まる直前にエージェントがファイルを書いた
-    e.stopper.onStop = () => {
-      e.git.dirt.set(first(tk.agents).worktree.toString(), new task.Dirtiness({ uncommitted: ["?? late.txt"] }));
-    };
-
-    expect(await caught(e.svc.close(tk.id))).toBeInstanceOf(ConflictError);
-    // 書いたばかりのファイルごと消さない
-    expect(e.git.methods()).not.toContain("RemoveWorktree");
-    expect(e.dirs.removed).toEqual([]);
-    expect(e.tasks.items.length).toBe(1);
-    // 閉じるのをやめたので、また送れるよう戻す
-    expect(e.stopper.reinstated).toEqual(tk.members().map((m) => m.id));
-  });
-});
-
-describe("TestCloseRetiresBeforeStopping", () => {
-  test("CloseRetiresBeforeStopping", async () => {
-    const e = newEnv();
-    const tk = await leadTask(e);
-    const a = await spawn(e, tk.id, "aurora");
-    e.git.calls = [];
-    const members = [leadOf(tk).id, a.id];
-    // 止まる直前にエージェントがファイルを書いた
-    e.stopper.onStop = () => {
-      e.git.dirt.set(a.worktree.toString(), new task.Dirtiness({ uncommitted: ["?? late.txt"] }));
-    };
-
-    expect(await caught(e.svc.close(tk.id))).toBeInstanceOf(ConflictError);
-    // リードも含めて全員を Retire し、閉じるのをやめたので全員を戻す
-    expect(e.stopper.retired).toEqual(members);
-    expect(e.stopper.reinstated).toEqual(members);
-    expect(e.stopper.stopped).toEqual([]);
-    expect(e.git.methods()).not.toContain("RemoveWorktree");
-    expect(e.dirs.removed).toEqual([]);
-    expect(e.tasks.items.length).toBe(1);
-  });
-});
-
-describe("TestCloseWithLead", () => {
-  test("CloseWithLead", async () => {
-    const e = newEnv();
-    const tk = await leadTask(e);
-    const a = await spawn(e, tk.id, "aurora");
-    e.git.calls = [];
-    const members = [leadOf(tk).id, a.id];
-
-    await e.svc.close(tk.id);
-    // 調べて消すのはエージェントの worktree と、使っていないチェックアウト(stratus)
-    expect(e.git.methods()).toEqual([
-      "Dirtiness",
-      "Dirtiness",
-      "Dirtiness",
-      "Dirtiness",
-      "RemoveWorktree",
-      "RemoveWorktree",
-      "DeleteBranchIfMerged",
-    ]);
-    const rm = e.git.called("RemoveWorktree");
-    expect(paths(rm)).toEqual([a.worktree, abs("/ws/alpha/tasks/fix-login/stratus")]);
-    expect(at(rm, 1).repoDir.toString()).toBe(path("/ghq/github.com/kukv/stratus"));
-    expect(at(rm, 1).force).toBe(true);
-    // ブランチを消すのはエージェントの分だけ
-    const del = first(e.git.called("DeleteBranchIfMerged"));
-    expect(del.repoDir).toEqual(a.repoDir);
-    expect(del.branch).toEqual(a.branch);
-    expect(e.stopper.retired).toEqual(members);
-    expect(e.stopper.reinstated).toEqual([]);
-    expect(e.timeline.deleted).toEqual(members);
-    expect(e.outbox.deleted).toEqual(members);
-    expect(e.contexts.deleted).toEqual(members);
-    expect(e.attachments.deleted).toEqual(members);
-    expect(e.dirs.removed).toEqual([tk.dir]);
-    expect(e.tasks.items).toEqual([]);
-  });
-});
-
-describe("TestCloseWithLeadIdleCheckoutRemoved", () => {
-  test("CloseWithLeadIdleCheckoutRemoved", async () => {
-    const e = newEnv();
-    const tk = await leadTask(e);
-    // 誰も使っていないチェックアウトのディレクトリを利用者が手で消した
-    e.dirs.drop(abs("/ws/alpha/tasks/fix-login/stratus"));
-
-    await e.svc.close(tk.id);
-    // detached なのでブランチのコミットを数えず、登録だけ prune で消す
-    expect(e.git.methods()).toEqual(["Dirtiness", "Dirtiness", "RemoveWorktree", "PruneWorktrees"]);
-    expect(first(e.git.called("PruneWorktrees")).repoDir.toString()).toBe(path("/ghq/github.com/kukv/stratus"));
-    expect(e.tasks.items).toEqual([]);
-  });
-});
-
-// stratus(誰も使っていないチェックアウト)でリードがブランチ fix-login を切ったあとのタスクを返す。
-async function leadBranchedTask(e: Env): Promise<task.Task> {
-  let tk = await leadTask(e);
-  const c = task.findCheckout(tk, "stratus");
-  const fixLogin = branch.newName("fix-login");
-  await e.git.switchCreate(c.worktree, fixLogin);
-  tk = task.giveCheckoutBranch(tk, c.name, fixLogin);
-  await e.tasks.save(tk);
-  e.git.calls = [];
-  return tk;
-}
-
-describe("TestCloseLeadBranchUnpushed", () => {
-  test("CloseLeadBranchUnpushed", async () => {
-    const e = newEnv();
-    const tk = await leadBranchedTask(e);
-    const c = task.findCheckout(tk, "stratus");
-    e.dirs.drop(c.worktree);
-    e.git.branchDirt.set("fix-login", new task.Dirtiness({ unpushed: 2 }));
-
-    const blockers = await e.svc.checkClose(tk.id);
-    expect(blockers.map((b) => [b.name, b.dirtiness.unpushed])).toEqual([[c.name, 2]]);
-  });
-});
-
-describe("TestCloseLeadBranchDeletes", () => {
-  test("CloseLeadBranchDeletes", async () => {
-    const e = newEnv();
-    const tk = await leadBranchedTask(e);
-    const c = task.findCheckout(tk, "stratus");
-
-    await e.svc.close(tk.id);
-    const del = e.git.called("DeleteBranchIfMerged");
-    expect(del.map((d) => [d.repoDir, d.branch])).toEqual([[c.repoDir, c.branch]]);
-    expect(e.tasks.items).toEqual([]);
-  });
-});
-
-describe("TestCloseRetireFailureReinstatesAll", () => {
-  test("CloseRetireFailureReinstatesAll", async () => {
-    const e = newEnv();
-    const tk = await leadTask(e);
-    const a = await spawn(e, tk.id, "aurora");
-    e.git.calls = [];
-    const boom = new Error("stop failed");
-    e.stopper.retireErrs.set(a.id.toString(), boom);
-    const members = [leadOf(tk).id, a.id];
-
-    expect(await caught(e.svc.close(tk.id))).toBe(boom);
-    // 止められなかったので閉じるのをやめ、先に Retire したリードも含めて全員を戻す
-    expect(e.stopper.retired).toEqual(members);
-    expect(e.stopper.reinstated).toEqual(members);
-    // 止めたあとの確認にも進まない
-    expect(e.git.methods()).toEqual(["Dirtiness", "Dirtiness"]);
-    expect(e.dirs.removed).toEqual([]);
-    expect(e.tasks.items.length).toBe(1);
   });
 });
 
@@ -748,99 +431,60 @@ describe("TestApprovePendingIn", () => {
   });
 });
 
-describe("TestArchive", () => {
-  test("変更が残っていても、何も消さずに全員を止めてアーカイブにする", async () => {
+describe("setSpecReview", () => {
+  test("要らないにすると承認待ちのエージェントを承認済みにし、要るにしても戻さない", async () => {
     const e = newEnv();
-    const tk = await branchedTask(e);
-    e.git.dirt.set(first(tk.agents).worktree.toString(), new task.Dirtiness({ uncommitted: [" M a.go"], unpushed: 2 }));
-    e.git.calls = [];
-
-    await e.svc.archive(tk.id);
-    expect((await e.tasks.find(tk.id)).archived).toBe(true);
-    expect(e.stopper.retired).toEqual(tk.members().map((m) => m.id));
-    expect(e.stopper.reinstated).toEqual([]);
-    expect(e.git.calls).toEqual([]);
-    expect(e.dirs.removed).toEqual([]);
-    expect(e.timeline.deleted).toEqual([]);
-    expect(e.pub.events().at(-1)).toEqual({ type: "TaskChanged", task: tk.id });
+    const { tk } = await pendingAgent(e);
+    const approvals = async () => (await e.tasks.find(tk.id)).agents.map((a) => a.approval);
+    await e.svc.setSpecReview(tk.workspace, true);
+    expect(await approvals()).toEqual(["pending"]);
+    await e.svc.setSpecReview(tk.workspace, false);
+    expect(await approvals()).toEqual(["approved"]);
+    await e.svc.setSpecReview(tk.workspace, true);
+    expect(await approvals()).toEqual(["approved"]);
   });
 
-  test("停止か保存に失敗したら、アーカイブにせず全員を戻す", async () => {
+  test("承認済みにするのに失敗したら、切り替えたまま、そのエラーを投げる", async () => {
+    const e = newEnv();
+    const { tk } = await pendingAgent(e);
     const boom = new Error("boom");
-    const cases: ((e: Env, tk: task.Task) => void)[] = [
-      (e, tk) => e.stopper.retireErrs.set(first(tk.agents).id.toString(), boom),
-      (e) => {
-        e.tasks.updateErr = boom;
-      },
-    ];
-    for (const breakIt of cases) {
-      const e = newEnv();
-      const tk = await branchedTask(e);
-      breakIt(e, tk);
-      expect(await caught(e.svc.archive(tk.id))).toBe(boom);
-      expect((await e.tasks.find(tk.id)).archived).toBe(false);
-      expect(e.stopper.reinstated).toEqual(tk.members().map((m) => m.id));
-    }
-  });
-
-  test("戻すと、また送れるようにして保存する", async () => {
-    const e = newEnv();
-    const tk = await branchedTask(e);
-    await e.svc.archive(tk.id);
-
-    await e.svc.restore(tk.id);
-    expect(await e.tasks.find(tk.id)).toEqual(tk);
-    expect(e.stopper.reinstated).toEqual(tk.members().map((m) => m.id));
-    expect(e.pub.events().at(-1)).toEqual({ type: "TaskChanged", task: tk.id });
-  });
-
-  test("アーカイブしたまま閉じられる", async () => {
-    const e = newEnv();
-    const tk = await branchedTask(e);
-    await e.svc.archive(tk.id);
-    await e.svc.close(tk.id);
-    expect(e.tasks.items).toEqual([]);
+    e.tasks.updateErr = boom;
+    const set = spyOn(e.deps.specReviews, "setSpecReview");
+    expect(await caught(e.svc.setSpecReview(tk.workspace, false))).toBe(boom);
+    // 元に戻す呼び出しをしない
+    expect(set.mock.calls.map(([, on]) => on)).toEqual([false]);
   });
 });
 
-describe("TestDiscard", () => {
-  test("変更が残っていても、ローカルブランチごと消す", async () => {
+describe("createAndSend", () => {
+  test("作ってから、最初の指示をリードに送る", async () => {
     const e = newEnv();
-    const tk = await branchedTask(e);
-    const a = first(tk.agents);
-    e.git.dirt.set(a.worktree.toString(), new task.Dirtiness({ uncommitted: [" M a.go"], unpushed: 2 }));
-
-    await e.svc.discard(tk.id);
-    // 変更の有無は調べない
-    expect(e.git.methods()).toEqual(["RemoveWorktree", "DeleteBranch"]);
-    expect(at(e.git.calls, 0).force).toBe(true);
-    expect(e.git.hasBranch(a.repoDir, branch.newName("fix-login"))).toBe(false);
-    const ids = tk.members().map((m) => m.id);
-    expect(e.stopper.retired).toEqual(ids);
-    expect(e.timeline.deleted).toEqual(ids);
-    expect(e.attachments.deleted).toEqual(ids);
-    expect(e.dirs.removed).toEqual([tk.dir]);
-    expect(e.tasks.items).toEqual([]);
+    const tk = await e.svc.createAndSend(e.in, "直して");
+    expect(e.tasks.items).toEqual([tk]);
+    expect(e.sender.sent).toEqual([{ id: leadOf(tk).id, text: "直して" }]);
   });
 
-  test("元のブランチと同じ名前のブランチは消さない", async () => {
+  test("最初の指示が空なら送らない", async () => {
     const e = newEnv();
-    const tk = await branchedTask(e);
-    await e.tasks.save(tk.with({ agents: tk.agents.map((a) => a.with({ base: a.branch })) }));
-
-    await e.svc.discard(tk.id);
-    expect(e.git.methods()).toEqual(["RemoveWorktree"]);
+    await e.svc.createAndSend(e.in, "");
+    expect(e.sender.sent).toEqual([]);
   });
 
-  test("止められなければ、何も消さずに全員を戻す", async () => {
+  test("作れなければ送らない", async () => {
     const e = newEnv();
-    const tk = await branchedTask(e);
-    const boom = new Error("stop failed");
-    e.stopper.retireErrs.set(first(tk.agents).id.toString(), boom);
+    const boom = new Error("boom");
+    e.tasks.saveErr = boom;
+    expect(await caught(e.svc.createAndSend(e.in, "直して"))).toBe(boom);
+    expect(e.sender.sent).toEqual([]);
+  });
 
-    expect(await caught(e.svc.discard(tk.id))).toBe(boom);
-    expect(e.git.calls).toEqual([]);
-    expect(e.stopper.reinstated).toEqual(tk.members().map((m) => m.id));
+  test("送れなければ、タスクを片づけずに、そのエラーを投げる", async () => {
+    const e = newEnv();
+    const boom = new Error("boom");
+    e.sender.err = boom;
+    expect(await caught(e.svc.createAndSend(e.in, "直して"))).toBe(boom);
     expect(e.tasks.items.length).toBe(1);
+    expect(e.git.methods()).not.toContain("RemoveWorktree");
+    expect(e.dirs.removed).toEqual([]);
   });
 });

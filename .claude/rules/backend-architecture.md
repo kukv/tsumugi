@@ -12,7 +12,7 @@ paths:
 ```
 main(入口。配線・窓・RPC の受け手・画面向けの変換)
   ▼
-app(ユースケース。Service と session.Manager、境界の interface、Event と Publisher)
+app(ユースケース。Service と session.Manager(セッションの登録簿)、境界の interface、Event と Publisher)
   ▲
 infra(外に触れる実装)
 
@@ -76,9 +76,9 @@ rpc(画面との契約の型)← main と frontend が読む
 
 - 読んでから書くまでを取り合うところは `app/internal/serial.ts` の `Serial` で守る。
 - 同じ `Serial` の `run` の中で、同じ `run` を `await` しない。例外も時間切れも出ず、黙って止まる。投げっぱなしにした仕事は同じ `run` を呼んでよい。
-- 違う `Serial` は、コメントに書いた順でだけ入れ子にする(`session.Manager` は op → mu)。逆の順にしない。
-- ロックを持ったまま呼ぶ関数は、持っているロックの `run` を呼ばない(名前の `Locked` はそのため)。ほかのロックは決めた順で自分で取る。どのメソッドが何を持つかは `manager.ts` のコメントにある。
-- Serial なしで同期に書いてよいのは、そのロックのどの区間にも `await` が無いときだけ。1 つでもあれば、待たない区間も、状態を書くか状態を見て次を決めるなら `run` を通す。例: `entry.mu` で `handle` が保存を待つあいだに同期の `advance` が状態を working に進めると、そのあと `handle` が idle で上書きする。
+- 違う `Serial` は、コメントに書いた順でだけ入れ子にする(`session.Session` は op → mu)。逆の順にしない。
+- ロックを持ったまま呼ぶ関数は、持っているロックの `run` を呼ばない(名前の `Locked` はそのため)。ほかのロックは決めた順で自分で取る。どのメソッドが何を持つかは `app/session/session.ts` のコメントにある。
+- Serial なしで同期に書いてよいのは、そのロックのどの区間にも `await` が無いときだけ。1 つでもあれば、待たない区間も、状態を書くか状態を見て次を決めるなら `run` を通す。例: `journal.mu` で `handle` が保存を待つあいだに同期の `advance` が状態を working に進めると、そのあと `handle` が idle で上書きする。
 - 読んで返すだけ(読んだ値で次を決めない)なら同期でよい。
 - 待つ区間のあるロックを取るメソッドと、何かの終わりを待つメソッドは `Promise` を返す。
 - 投げっぱなしの仕事は、呼び出し元があとでその終わりを待つなら、呼び出し元が持つロックを取らない。

@@ -2,7 +2,7 @@
 import { mkdir, readFile, rm } from "node:fs/promises";
 import type { z } from "zod";
 import type * as appsession from "../../app/session/repository";
-import type * as apptask from "../../app/task/service";
+import type * as apptask from "../../app/task/deps";
 import type * as agent from "../../domain/agent/agent";
 import { errorText } from "../../domain/errors";
 import * as usage from "../../domain/usage/usage";

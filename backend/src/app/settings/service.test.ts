@@ -3,6 +3,7 @@ import type * as fspath from "../../domain/fspath/fspath";
 import * as settings from "../../domain/settings/settings";
 import * as fspathtest from "../../fspathtest/fspathtest";
 import type { Dirs } from "./dirs";
+import type { Importer } from "./importer";
 import type { Repository } from "./repository";
 import { Service } from "./service";
 
@@ -45,22 +46,52 @@ function locations(): settings.Locations {
   return settings.newLocations([fspathtest.abs("/src")], fspathtest.abs("/w"));
 }
 
+// Importer のフェイク。呼ばれたときまでに保存していたかを覚える。
+class FakeImporter implements Importer {
+  readonly savedAt: boolean[] = [];
+  private readonly r: FakeRepository;
+  private readonly err: Error | undefined;
+
+  constructor(r: FakeRepository, err?: Error) {
+    this.r = r;
+    this.err = err;
+  }
+
+  async importOnce(): Promise<void> {
+    this.savedAt.push(this.r.ok);
+    if (this.err !== undefined) throw this.err;
+  }
+}
+
 describe("TestSaveLocationsEnsuresWorkspaceRoot", () => {
   const l = locations();
 
-  test("作ってから保存する", async () => {
+  test("作ってから保存し、そのあとで取り込む", async () => {
     const r = new FakeRepository();
     const d = new FakeDirs(r);
-    await new Service({ r, d }).saveLocations(l);
+    const importer = new FakeImporter(r);
+    await new Service({ r, d, importer }).saveLocations(l);
     expect(d.ensured).toEqual([l.workspaceRoot]);
     expect(d.savedAlready).toBe(false);
     expect(r.saved.ready()).toBe(true);
+    expect(importer.savedAt).toEqual([true]);
   });
 
-  test("作れなければ保存しない", async () => {
+  test("作れなければ、保存も取り込みもしない", async () => {
     const r = new FakeRepository();
+    const importer = new FakeImporter(r);
     const fail = new Error("mkdir");
-    await expect(new Service({ r, d: new FakeDirs(r, fail) }).saveLocations(l)).rejects.toBe(fail);
+    await expect(new Service({ r, d: new FakeDirs(r, fail), importer }).saveLocations(l)).rejects.toBe(fail);
     expect(r.ok).toBe(false);
+    expect(importer.savedAt).toEqual([]);
+  });
+
+  test("取り込めなければ、置き場所は保存したまま投げる", async () => {
+    const r = new FakeRepository();
+    const fail = new Error("scan");
+    await expect(
+      new Service({ r, d: new FakeDirs(r), importer: new FakeImporter(r, fail) }).saveLocations(l),
+    ).rejects.toBe(fail);
+    expect(r.saved.locations).toEqual(l);
   });
 });

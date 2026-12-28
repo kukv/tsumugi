@@ -7,7 +7,15 @@ import * as task from "../../domain/task/task";
 import { runAll, undoThenThrow } from "../internal/errors";
 import type { Serial } from "../internal/serial";
 import { requireBranchFree } from "./branch";
-import { type Added, type Deps, NeedBaseError, pick } from "./service";
+import type { Deps } from "./deps";
+import { NeedBaseError } from "./errors";
+import { pick } from "./pick";
+
+// Added は add の結果。added はこの呼び出しで足したか(もうあったなら false で、checkout は今のもの)。
+export type Added = {
+  readonly checkout: task.Checkout;
+  readonly added: boolean;
+};
 
 const pickBase = "。base に選んだものを渡して呼び直してください";
 const dirTaken = "同じ名前のディレクトリがタスクの中にすでにあります: ";

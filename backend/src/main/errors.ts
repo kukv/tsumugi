@@ -1,7 +1,7 @@
 // サービスのメソッドが投げたエラーを画面に返す形にする。
 // エラーと code の対応はここ 1 か所に置く。
 import type * as settingsService from "../app/settings/service";
-import { FetchFailedError, NeedBaseError } from "../app/task/service";
+import { FetchFailedError, NeedBaseError } from "../app/task/errors";
 import { ConflictError, errorText, findError, NotFoundError, ValidationError } from "../domain/errors";
 import type * as fspath from "../domain/fspath/fspath";
 import * as repo from "../domain/repo/repo";

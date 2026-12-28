@@ -1,7 +1,7 @@
 // 添付したファイルのコピーの置き場所。<root>/<エージェントの ID>/<添付の ID>/<名前> に置く。
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import type * as appattachment from "../../app/attachment/service";
-import type * as apptask from "../../app/task/service";
+import type * as apptask from "../../app/task/deps";
 import type * as agent from "../../domain/agent/agent";
 import * as attachment from "../../domain/attachment/attachment";
 import { errorText, NotFoundError } from "../../domain/errors";

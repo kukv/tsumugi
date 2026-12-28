@@ -1,0 +1,38 @@
+// Manager が使うもの。Manager が受け取り、エージェント 1 体ごとの部品(session.ts から先)に渡す。
+import type * as agent from "../../domain/agent/agent";
+import type * as task from "../../domain/task/task";
+import type { Publisher } from "../events";
+import type { Adapter, StartOptions } from "./cli";
+import type {
+  AgentStore,
+  AppliedStore,
+  AttachmentStore,
+  CommandStore,
+  ContextStore,
+  ModelStore,
+  Outbox,
+  TimelineRepository,
+} from "./repository";
+
+// SpecFunc はエージェントを起動するときの指定を組む。resume と resumeAt は Runner が入れる。
+// 投げたら起動せず、prepare の失敗と同じく stopped に戻して投げ直す。
+export type SpecFunc = (t: task.Task, a: agent.Member, signal?: AbortSignal) => Promise<StartOptions>;
+
+export type Deps = {
+  readonly cli: Adapter;
+  readonly agents: AgentStore;
+  readonly timeline: TimelineRepository;
+  readonly outbox: Outbox;
+  readonly publisher: Publisher;
+  readonly commands: CommandStore;
+  readonly models: ModelStore;
+  readonly attachments: AttachmentStore;
+  readonly applied: AppliedStore;
+  readonly contexts: ContextStore;
+  readonly spec: SpecFunc;
+  readonly now: () => Date;
+  // 利用者の発言に付ける ID(UUID)を採番する。
+  readonly newMessageID: () => string;
+  // 動いているプロセスが無いときに、使用率を取るためだけに claude を起動する指定。
+  readonly probe: StartOptions;
+};

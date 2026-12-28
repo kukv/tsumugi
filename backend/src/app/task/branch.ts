@@ -6,7 +6,7 @@ import { ConflictError } from "../../domain/errors";
 import type * as fspath from "../../domain/fspath/fspath";
 import * as task from "../../domain/task/task";
 import { undoThenThrow } from "../internal/errors";
-import type { Deps } from "./service";
+import type { Deps } from "./deps";
 
 // requireBranchFree の hint。エージェントが道具の結果として読む。
 export const hintRename = "。別の名前で呼び直してください";

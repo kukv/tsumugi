@@ -1,0 +1,81 @@
+// タスクのユースケースが使う境界の型。
+import type * as agent from "../../domain/agent/agent";
+import type * as attachment from "../../domain/attachment/attachment";
+import type * as fspath from "../../domain/fspath/fspath";
+import type * as model from "../../domain/model/model";
+import type * as repo from "../../domain/repo/repo";
+import type * as task from "../../domain/task/task";
+import type * as workspace from "../../domain/workspace/workspace";
+import type { Publisher } from "../events";
+import type { Git } from "./git";
+import type { Repository } from "./repository";
+
+// WorkspaceFinder はワークスペースを名前で引く。
+export interface WorkspaceFinder {
+  find(name: workspace.Name, signal?: AbortSignal): Promise<workspace.Workspace>;
+}
+
+// Stopper はエージェントのプロセスを止める。実装は session.Manager。
+export interface Stopper {
+  stop(id: agent.ID, signal?: AbortSignal): Promise<void>;
+  // retire はプロセスを止め、以後の send と deliver を断る(閉じる途中のタスクのプロセスを起こさないため)。
+  retire(id: agent.ID, signal?: AbortSignal): Promise<void>;
+  // reinstate は retire で断っていたのをやめる。Manager の reinstate は起動と停止を挟んで持たれる
+  // ロック(op)を取るので、空くのを待つ Promise を返す。失敗しない(reject しない)。
+  // close の巻き戻しはこれを await し、reject したらそこで止まるので、実装は reject しないこと。
+  reinstate(id: agent.ID): Promise<void>;
+}
+
+// Sender は利用者のメッセージをエージェントに送る。実装は session.Manager。
+export interface Sender {
+  send(id: agent.ID, text: string, attachments: readonly attachment.Attachment[], signal?: AbortSignal): Promise<void>;
+}
+
+// SpecReviews は、ワークスペースがエージェントに spec の承認を求めるかを切り替える。実装は workspace.Service。
+export interface SpecReviews {
+  // setSpecReview は切り替えて保存し、保存したワークスペースを返す。なければ NotFoundError を投げる。
+  setSpecReview(name: workspace.Name, on: boolean, signal?: AbortSignal): Promise<workspace.Workspace>;
+}
+
+// AgentDataDeleter はエージェントに付くデータ(記録、溜め置きのメッセージ、使用率、添付のコピー)のうち、1 種類を消す。
+export interface AgentDataDeleter {
+  delete(id: agent.ID, signal?: AbortSignal): Promise<void>;
+}
+
+// ModelLister は最後に取れたモデルの一覧を返す(取れていなければ空)。
+export interface ModelLister {
+  last(signal?: AbortSignal): Promise<readonly model.Model[]>;
+}
+
+// RepoFinder はリポジトリの置き場所の下で見つかったリポジトリを返す。実装は workspace.Service。
+export interface RepoFinder {
+  repos(signal?: AbortSignal): Promise<repo.Candidate[]>;
+}
+
+// Dirs はディレクトリの操作。app で fs を直接呼ばず、ここを通す。実装は infra/workspacedir に置く。
+export interface Dirs {
+  exists(dir: fspath.Abs, signal?: AbortSignal): Promise<boolean>;
+  removeAll(dir: fspath.Abs, signal?: AbortSignal): Promise<void>;
+  // mkdirAll は dir を親ごと作る。すでにあっても投げない。
+  mkdirAll(dir: fspath.Abs, signal?: AbortSignal): Promise<void>;
+}
+
+// Service が使うもの。
+export type Deps = {
+  readonly tasks: Repository;
+  readonly workspaces: WorkspaceFinder;
+  readonly git: Git;
+  readonly dirs: Dirs;
+  readonly stopper: Stopper;
+  readonly sender: Sender;
+  readonly specReviews: SpecReviews;
+  readonly timeline: AgentDataDeleter; // エージェントの記録
+  readonly outbox: AgentDataDeleter; // 溜め置きのメッセージ
+  readonly contexts: AgentDataDeleter; // 最後に取れたコンテキストの使用率
+  readonly attachments: AgentDataDeleter; // 会話に添付したファイルのコピー
+  readonly models: ModelLister;
+  readonly repos: RepoFinder;
+  readonly publisher: Publisher;
+  readonly newTaskID: () => task.ID;
+  readonly newAgentID: () => agent.ID;
+};

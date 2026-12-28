@@ -10,7 +10,7 @@ import * as fspathtest from "../../fspathtest/fspathtest";
 import * as timelinetest from "../../timelinetest/timelinetest";
 import { settle } from "../apptest/settle";
 import type { Sessions } from "../orchestration/service";
-import type { Stopper } from "../task/service";
+import type { Stopper } from "../task/deps";
 import { QueuedError } from "./errors";
 import {
   askInput,
@@ -491,7 +491,7 @@ describe("killAll", () => {
 
   test("killAll は起動していないエージェントでは何もしない", async () => {
     const e = newEnv("");
-    // 一度も起動していない(状態を読むと Entry だけができる)
+    // 一度も起動していない(状態を読むと Session だけができる)
     expect(e.m.status(e.id) === "stopped").toBe(true);
     expect(() => e.m.killAll()).not.toThrow();
     expect(e.cli.starts()).toHaveLength(0);
