@@ -64,13 +64,13 @@ describe("TestContextsBrokenFile", () => {
     const { id, err } = await broken(`{"percent":"42","tokens":1,"maxTokens":2}`);
     expect(err).not.toBeInstanceOf(NotFoundError);
     expect((err as Error).message).toBe(
-      `コンテキストの使用率 ${id.toString()} が壊れています: json: cannot unmarshal string into Go value contextRow.percent of type float64`,
+      `コンテキストの使用率 ${id.toString()} が壊れています: percent: Invalid input: expected number, received string`,
     );
   });
   test("トークン数が整数でない", async () => {
     const { id, err } = await broken(`{"percent":42,"tokens":1.5,"maxTokens":2}`);
     expect((err as Error).message).toBe(
-      `コンテキストの使用率 ${id.toString()} が壊れています: json: cannot unmarshal number into Go value contextRow.tokens of type int`,
+      `コンテキストの使用率 ${id.toString()} が壊れています: tokens: Invalid input: expected int, received number`,
     );
   });
 });

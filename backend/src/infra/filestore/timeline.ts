@@ -1,6 +1,7 @@
 // エージェントごとの記録(events/<agent>.jsonl)の保存。
 import type { FileHandle } from "node:fs/promises";
 import { mkdir, open, readFile, rm } from "node:fs/promises";
+import { z } from "zod";
 import type * as apporchestration from "../../app/orchestration/service";
 import type * as appsession from "../../app/session/repository";
 import type * as apptask from "../../app/task/service";
@@ -8,154 +9,82 @@ import type * as agent from "../../domain/agent/agent";
 import * as attachment from "../../domain/attachment/attachment";
 import { errorText } from "../../domain/errors";
 import * as fspath from "../../domain/fspath/fspath";
-import { compare } from "../../domain/strings";
 import * as timeline from "../../domain/timeline/timeline";
-import * as decode from "./decode";
+import * as schema from "./schema";
 import { code, dirPerm, filePerm, type Store, wrap } from "./store";
 
-// AttachmentRow は記録に残す添付 1 つ(中身は入れない)。
-export type AttachmentRow = {
-  id: string;
-  name: string;
-  path: string;
-  size: number;
-  media: string;
-  inline: boolean;
-};
+// 記録に残す添付 1 つ(中身は入れない)。
+const attachmentRow = schema.row({
+  id: schema.text,
+  name: schema.text,
+  path: schema.text,
+  size: schema.integer,
+  media: schema.text,
+  inline: schema.flag,
+});
 
-// EventRow は events/<agent>.jsonl の 1 行(溜め置きの 1 件も同じ形)。
-export type EventRow = {
-  kind: string;
-  at: Date;
-  role: string;
-  text: string;
-  from: string;
-  to: string;
-  sessionId: string;
-  toolUseId: string;
-  toolName: string;
-  input: unknown; // 無ければ null
-  output: string;
-  isError: boolean;
-  requestId: string;
-  outcome: string;
-  answers: Map<string, string>;
-  messageId: string;
-  responseId: string;
-  resumeAt: string;
-  replyTo: string[];
-  attachments: AttachmentRow[];
-};
+// events/<agent>.jsonl の 1 行(溜め置きの 1 件も同じ形)。
+export const eventRow = schema.row({
+  kind: schema.text,
+  at: schema.time,
+  role: schema.optionalText,
+  text: schema.optionalText,
+  from: schema.optionalText,
+  to: schema.optionalText,
+  sessionId: schema.optionalText,
+  toolUseId: schema.optionalText,
+  toolName: schema.optionalText,
+  input: z
+    .unknown()
+    .optional()
+    .transform((v) => v ?? undefined),
+  output: schema.optionalText,
+  isError: schema.onlyTrue,
+  requestId: schema.optionalText,
+  outcome: schema.optionalText,
+  answers: z
+    .record(z.string(), schema.text)
+    .nullish()
+    .transform((v) => schema.sorted(Object.entries(v ?? {}))),
+  messageId: schema.optionalText,
+  responseId: schema.optionalText,
+  resumeAt: schema.optionalText,
+  replyTo: schema.optionalList(schema.text),
+  attachments: schema.optionalList(attachmentRow),
+});
+export type EventRow = z.infer<typeof eventRow>;
 
 export function newEventRow(ev: timeline.Event): EventRow {
   return {
     kind: ev.kind,
-    at: ev.at,
-    role: ev.role,
-    text: ev.text,
-    from: ev.from,
-    to: ev.to,
-    sessionId: ev.sessionID,
-    toolUseId: ev.toolUseID,
-    toolName: ev.toolName,
-    input: ev.input,
-    output: ev.output,
-    isError: ev.isError,
-    requestId: ev.requestID,
-    outcome: ev.outcome,
-    answers: new Map(ev.answers),
-    messageId: ev.messageID,
-    responseId: ev.responseID,
-    resumeAt: ev.resumeAt,
-    replyTo: [...ev.replyTo],
-    attachments: ev.attachments.map((f) => ({
-      id: f.id.toString(),
-      name: f.name.toString(),
-      path: f.path.toString(),
-      size: f.size,
-      media: f.media,
-      inline: f.inline,
-    })),
-  };
-}
-
-// encodeEventRow は前の版から引き継いだ項目の順の JSON にする(omitempty の項目は空なら書かない)。
-export function encodeEventRow(r: EventRow): Record<string, unknown> {
-  const out: Record<string, unknown> = { kind: r.kind, at: decode.formatTime(r.at) };
-  const put = (key: string, v: string) => {
-    if (v !== "") out[key] = v;
-  };
-  put("role", r.role);
-  put("text", r.text);
-  put("from", r.from);
-  put("to", r.to);
-  put("sessionId", r.sessionId);
-  put("toolUseId", r.toolUseId);
-  put("toolName", r.toolName);
-  if (r.input !== null && r.input !== undefined) out["input"] = r.input;
-  put("output", r.output);
-  if (r.isError) out["isError"] = true;
-  put("requestId", r.requestId);
-  put("outcome", r.outcome);
-  if (r.answers.size > 0) {
-    // キーの順に並べる
-    const keys = [...r.answers.keys()].sort(compare);
-    out["answers"] = Object.fromEntries(keys.map((k) => [k, r.answers.get(k)]));
-  }
-  put("messageId", r.messageId);
-  put("responseId", r.responseId);
-  put("resumeAt", r.resumeAt);
-  if (r.replyTo.length > 0) out["replyTo"] = r.replyTo;
-  if (r.attachments.length > 0) out["attachments"] = r.attachments;
-  return out;
-}
-
-function decodeAttachmentRow(v: unknown): AttachmentRow {
-  const w = "attachmentRow";
-  const o = decode.object(v, w);
-  return {
-    id: decode.str(o, "id", w),
-    name: decode.str(o, "name", w),
-    path: decode.str(o, "path", w),
-    size: decode.int(o, "size", w),
-    media: decode.str(o, "media", w),
-    inline: decode.bool(o, "inline", w),
-  };
-}
-
-// decodeEventRow は JSON の値を行に読む。型が違えば投げる。
-export function decodeEventRow(v: unknown): EventRow {
-  const w = "eventRow";
-  const o = decode.object(v, w);
-  const answers = new Map<string, string>();
-  for (const [q, a] of Object.entries(decode.object(decode.field(o, "answers"), `${w}.answers`))) {
-    if (a !== null && typeof a !== "string") {
-      throw new Error(`json: cannot unmarshal ${typeof a} into Go value ${w}.answers of type string`);
-    }
-    answers.set(q, a ?? "");
-  }
-  const input = decode.field(o, "input");
-  return {
-    kind: decode.str(o, "kind", w),
-    at: decode.time(o, "at", w),
-    role: decode.str(o, "role", w),
-    text: decode.str(o, "text", w),
-    from: decode.str(o, "from", w),
-    to: decode.str(o, "to", w),
-    sessionId: decode.str(o, "sessionId", w),
-    toolUseId: decode.str(o, "toolUseId", w),
-    toolName: decode.str(o, "toolName", w),
-    input: input === undefined ? null : input,
-    output: decode.str(o, "output", w),
-    isError: decode.bool(o, "isError", w),
-    requestId: decode.str(o, "requestId", w),
-    outcome: decode.str(o, "outcome", w),
-    answers,
-    messageId: decode.str(o, "messageId", w),
-    responseId: decode.str(o, "responseId", w),
-    resumeAt: decode.str(o, "resumeAt", w),
-    replyTo: decode.stringList(o, "replyTo", w),
-    attachments: decode.list(o, "attachments", w, decodeAttachmentRow),
+    at: schema.formatTime(ev.at),
+    role: ev.role || undefined,
+    text: ev.text || undefined,
+    from: ev.from || undefined,
+    to: ev.to || undefined,
+    sessionId: ev.sessionID || undefined,
+    toolUseId: ev.toolUseID || undefined,
+    toolName: ev.toolName || undefined,
+    input: ev.input ?? undefined,
+    output: ev.output || undefined,
+    isError: ev.isError || undefined,
+    requestId: ev.requestID || undefined,
+    outcome: ev.outcome || undefined,
+    answers: schema.sorted(ev.answers),
+    messageId: ev.messageID || undefined,
+    responseId: ev.responseID || undefined,
+    resumeAt: ev.resumeAt || undefined,
+    replyTo: schema.unlessEmpty([...ev.replyTo]),
+    attachments: schema.unlessEmpty(
+      ev.attachments.map((f) => ({
+        id: f.id.toString(),
+        name: f.name.toString(),
+        path: f.path.toString(),
+        size: f.size,
+        media: f.media,
+        inline: f.inline,
+      })),
+    ),
   };
 }
 
@@ -164,8 +93,8 @@ export function eventToDomain(r: EventRow): timeline.Event {
   const kind = timeline.parseKind(r.kind);
   return new timeline.Event({
     kind,
-    at: r.at,
-    role: r.role === "" ? "" : timeline.parseRole(r.role),
+    at: new Date(r.at),
+    role: r.role === undefined ? "" : timeline.parseRole(r.role),
     text: r.text,
     from: r.from,
     to: r.to,
@@ -176,13 +105,13 @@ export function eventToDomain(r: EventRow): timeline.Event {
     output: r.output,
     isError: r.isError,
     requestID: r.requestId,
-    outcome: r.outcome === "" ? "" : timeline.parseOutcome(r.outcome),
-    answers: new Map(r.answers),
+    outcome: r.outcome === undefined ? "" : timeline.parseOutcome(r.outcome),
+    answers: new Map(Object.entries(r.answers ?? {})),
     messageID: r.messageId,
     responseID: r.responseId,
     resumeAt: r.resumeAt,
     replyTo: r.replyTo,
-    attachments: r.attachments.map(
+    attachments: (r.attachments ?? []).map(
       (f) =>
         new attachment.Attachment({
           id: attachment.parseID(f.id),
@@ -216,7 +145,7 @@ export class TimelineRepository
 
   appendAll(id: agent.ID, evs: readonly timeline.Event[]): Promise<void> {
     if (evs.length === 0) return Promise.resolve();
-    let lines = evs.map((ev) => JSON.stringify(encodeEventRow(newEventRow(ev)))).join("\n");
+    let lines = evs.map((ev) => JSON.stringify(newEventRow(ev))).join("\n");
     return this.store.locked(async () => {
       try {
         await mkdir(this.store.dir.join("events").toString(), { recursive: true, mode: dirPerm });
@@ -268,7 +197,7 @@ export class TimelineRepository
         if (line === "") continue;
         let row: EventRow;
         try {
-          row = decodeEventRow(decode.parseJSON(line));
+          row = schema.parse(eventRow, JSON.parse(line));
         } catch {
           continue;
         }

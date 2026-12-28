@@ -21,7 +21,8 @@ import {
   taskName,
   tempDir,
 } from "./helpers.test";
-import { decodeTaskRow, encodeTaskRow } from "./task";
+import { parse } from "./schema";
+import { taskRow } from "./task";
 
 setup();
 
@@ -277,9 +278,9 @@ describe("TestLegacyLeadNames", () => {
   });
 
   test("lead が null なら orchestrator を読み、書くときは lead のキーにする", () => {
-    const row = decodeTaskRow({ id: "x", lead: null, orchestrator: { id: "y" } });
+    const row = parse(taskRow, { id: "x", lead: null, orchestrator: { id: "y" } });
     expect(row.lead?.id).toBe("y");
-    expect(Object.keys(encodeTaskRow(row))).not.toContain("orchestrator");
+    expect(Object.keys(row)).not.toContain("orchestrator");
   });
 });
 
@@ -352,16 +353,16 @@ describe("TestAgentApprovalRoundTrip", () => {
   });
 
   test("specPending: null は承認済みで読む", () => {
-    expect(decodeTaskRow({ id: "x", agents: [{ id: "y", specPending: null }] }).agents[0]?.specPending).toBe(false);
+    expect(
+      parse(taskRow, { id: "x", agents: [{ id: "y", specPending: null }] }).agents[0]?.specPending,
+    ).toBeUndefined();
   });
 
   test("specPending が真偽値でなければ壊れたデータ", () => {
     const row = { id: "x", agents: [{ id: "y", specPending: "yes" }] };
-    expect(() => decodeTaskRow(row)).toThrow(Error);
-    expect(() => decodeTaskRow(row)).toThrow(
-      "json: cannot unmarshal string into Go value agentRow.specPending of type bool",
-    );
-    expect(() => decodeTaskRow(row)).not.toThrow(NotFoundError);
+    expect(() => parse(taskRow, row)).toThrow(Error);
+    expect(() => parse(taskRow, row)).toThrow("agents.0.specPending: Invalid input: expected boolean, received string");
+    expect(() => parse(taskRow, row)).not.toThrow(NotFoundError);
   });
 });
 

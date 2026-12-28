@@ -1,32 +1,24 @@
 // 実際に使われたモデルとエフォートの記録(applied.json)の保存。
 import { readFile } from "node:fs/promises";
+import type { z } from "zod";
 import type * as appsession from "../../app/session/repository";
 import * as agent from "../../domain/agent/agent";
 import { errorText } from "../../domain/errors";
 import * as model from "../../domain/model/model";
-import * as decode from "./decode";
+import * as schema from "./schema";
 import { code, replaceFile, type Store, wrap } from "./store";
 
-// AppliedRow は applied.json の配列の 1 件。model と effort は選んだもの(空は既定)、name と appliedEffort は実際のもの。
-type AppliedRow = {
-  agent: string;
-  model: string;
-  effort: string;
-  name: string;
-  appliedEffort: string;
-};
+// applied.json の配列の 1 件。model と effort は選んだもの(空は既定)、name と appliedEffort は実際のもの。
+const appliedRow = schema.row({
+  agent: schema.text,
+  model: schema.text,
+  effort: schema.text,
+  name: schema.text,
+  appliedEffort: schema.text,
+});
+type AppliedRow = z.infer<typeof appliedRow>;
 
-function decodeAppliedRow(v: unknown): AppliedRow {
-  const w = "appliedRow";
-  const o = decode.object(v, w);
-  return {
-    agent: decode.str(o, "agent", w),
-    model: decode.str(o, "model", w),
-    effort: decode.str(o, "effort", w),
-    name: decode.str(o, "name", w),
-    appliedEffort: decode.str(o, "appliedEffort", w),
-  };
-}
+const appliedRows = schema.list(appliedRow);
 
 function toRecord(r: AppliedRow): model.AppliedRecord {
   return {
@@ -88,7 +80,7 @@ export class AppliedRepository implements appsession.AppliedStore {
       throw wrap("applied.json を読めません", e);
     }
     try {
-      return decode.array(decode.parseJSON(text), "[]appliedRow", decodeAppliedRow).map(toRecord);
+      return schema.parse(appliedRows, JSON.parse(text)).map(toRecord);
     } catch (e) {
       throw new Error(`applied.json が壊れています: ${errorText(e)}`, { cause: e });
     }

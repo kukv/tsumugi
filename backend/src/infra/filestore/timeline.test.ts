@@ -6,7 +6,8 @@ import * as attachment from "../../domain/attachment/attachment";
 import * as timeline from "../../domain/timeline/timeline";
 import * as fspathtest from "../../fspathtest/fspathtest";
 import { abs, open, setup, tempDir } from "./helpers.test";
-import { decodeEventRow, encodeEventRow, eventToDomain, newEventRow } from "./timeline";
+import { parse } from "./schema";
+import { eventRow, eventToDomain, newEventRow } from "./timeline";
 
 setup();
 
@@ -219,8 +220,8 @@ test("添付は中身を入れずに残し、読み直しても同じになる�
     inline: true,
   });
   const msg = { kind: "message", role: "user", at: new Date("2026-12-27T00:00:00Z") } as const;
-  const row = (ev: timeline.Event) => encodeEventRow(newEventRow(ev));
+  const row = (ev: timeline.Event): unknown => JSON.parse(JSON.stringify(newEventRow(ev)));
   const ev = new timeline.Event({ ...msg, attachments: [file] });
-  expect(eventToDomain(decodeEventRow(JSON.parse(JSON.stringify(row(ev)))))).toEqual(ev);
+  expect(eventToDomain(parse(eventRow, row(ev)))).toEqual(ev);
   expect(row(new timeline.Event({ ...msg, text: "x" }))).not.toHaveProperty("attachments");
 });

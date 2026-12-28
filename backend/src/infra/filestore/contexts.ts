@@ -1,29 +1,21 @@
 // エージェントごとの、最後に取れたコンテキストの使用率(contexts/<agent>.json)の保存。
 import { mkdir, readFile, rm } from "node:fs/promises";
+import type { z } from "zod";
 import type * as appsession from "../../app/session/repository";
 import type * as apptask from "../../app/task/service";
 import type * as agent from "../../domain/agent/agent";
 import { errorText } from "../../domain/errors";
 import * as usage from "../../domain/usage/usage";
-import * as decode from "./decode";
+import * as schema from "./schema";
 import { code, dirPerm, replaceFile, type Store, wrap } from "./store";
 
-// ContextRow は contexts/<agent>.json の中身。
-type ContextRow = {
-  percent: number;
-  tokens: number;
-  maxTokens: number;
-};
-
-function decodeContextRow(v: unknown): ContextRow {
-  const w = "contextRow";
-  const o = decode.object(v, w);
-  return {
-    percent: decode.float(o, "percent", w),
-    tokens: decode.int(o, "tokens", w),
-    maxTokens: decode.int(o, "maxTokens", w),
-  };
-}
+// contexts/<agent>.json の中身。
+const contextRow = schema.row({
+  percent: schema.number,
+  tokens: schema.integer,
+  maxTokens: schema.integer,
+});
+type ContextRow = z.infer<typeof contextRow>;
 
 // ContextsRepository は app/session の ContextStore の実装。
 // 問い合わせのたびに書くので state.json には入れず、エージェントごとのファイルに分ける
@@ -55,7 +47,7 @@ export class ContextsRepository implements appsession.ContextStore, apptask.Agen
       }
       let row: ContextRow;
       try {
-        row = decodeContextRow(decode.parseJSON(text));
+        row = schema.parse(contextRow, JSON.parse(text));
       } catch (e) {
         // NotFoundError と取り違えないよう、素の Error にする
         throw new Error(`コンテキストの使用率 ${id.toString()} が壊れています: ${errorText(e)}`, { cause: e });
