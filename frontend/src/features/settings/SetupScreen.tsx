@@ -1,21 +1,17 @@
-import { useQuery } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { errorMessage, type SettingsView } from "../../api/client";
-import { useApp } from "../../app/AppProviders";
-import { queryKeys } from "../../app/queryKeys";
 import { Button } from "../../ui/Button";
 import { drag, noDrag } from "../../ui/drag";
 import { ErrorText } from "../../ui/ErrorText";
 import { type Locations, LocationsFields, useLocationsReady } from "./LocationsFields";
-import { useSaveLocations } from "./useSettings";
+import { useSaveLocations, useSuggestedRepoRoot } from "./useSettings";
 
 // 初回の設定画面。置き場所が決まるまで、シェルの代わりにこれだけを出す。
 // 「始める」で保存したら設定とツリーを取り直し、設定が整えばシェルに替わる
 export function SetupScreen({ initial }: { initial: SettingsView }) {
-  const { api } = useApp();
   const titleId = useId();
   const [value, setValue] = useState<Locations>({ repoRoots: initial.repoRoots, workspaceRoot: initial.workspaceRoot });
-  const suggestion = useQuery({ queryKey: queryKeys.suggestedRepoRoot, queryFn: () => api.suggestedRepoRoot() });
+  const suggestion = useSuggestedRepoRoot();
   const ready = useLocationsReady(value);
   // 取り込みに失敗しても保存はされている。理由を出し、もう一度押せば取り込み直す
   const start = useSaveLocations({ refreshOnError: false });
@@ -49,7 +45,7 @@ export function SetupScreen({ initial }: { initial: SettingsView }) {
           <LocationsFields
             value={value}
             onChange={change}
-            suggestion={suggestion.data ?? ""}
+            suggestion={suggestion}
             createNote="開始時に作成します"
             disabled={start.isPending}
           />

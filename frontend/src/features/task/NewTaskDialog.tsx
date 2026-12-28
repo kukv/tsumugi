@@ -1,5 +1,7 @@
 import { useId, useRef, useState } from "react";
 import { ApiError, errorMessage, type TaskView } from "../../api/client";
+import { useApp } from "../../app/AppProviders";
+import { withMachine } from "../../app/machines";
 import { Button } from "../../ui/Button";
 import { Dialog } from "../../ui/Dialog";
 import { ErrorText } from "../../ui/ErrorText";
@@ -26,6 +28,7 @@ export function NewTaskDialog(props: Props) {
 }
 
 function NewTaskContent({ onOpenChange, onCreated, workspace: initialWorkspace, workspaceTitle }: Props) {
+  const { machine } = useApp();
   const formId = useId();
   const [name, setName] = useState("");
   // 開いている間に通知から別の会話へ移っても、作る先が変わらないよう、開いたときの値を持つ
@@ -79,7 +82,7 @@ function NewTaskContent({ onOpenChange, onCreated, workspace: initialWorkspace, 
     <Dialog
       open
       onOpenChange={onOpenChange}
-      title={`${shownWorkspace} に新しいタスク`}
+      title={withMachine(`${shownWorkspace} に新しいタスク`, machine)}
       footer={
         <>
           <Button variant="ghost" onClick={() => onOpenChange(false)}>

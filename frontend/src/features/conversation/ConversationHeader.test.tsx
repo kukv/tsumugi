@@ -3,12 +3,13 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 import type { AgentView, Api, TaskView } from "../../api/client";
+import { onlyLocal } from "../../app/machines";
 import { clearNotice } from "../../app/notice";
 import { NoticeHost } from "../../app/NoticeHost";
 import { failing, fakeApi } from "../../testing/fakeApi";
 import { renderWithApi } from "../../testing/render";
 import { sampleAgent, sampleLead, sampleTask, sampleTeamAgent, sampleTeamTask } from "../../testing/samples";
-import { useTree } from "../workspace/useTree";
+import { useTrees } from "../workspace/useTree";
 import { ConversationHeader } from "./ConversationHeader";
 
 // 通知はアプリ全体で 1 つのストアなので、テストごとに消す
@@ -205,9 +206,10 @@ test("名前を変えたら、ツリーを取り直した名前が出る", async
     },
   ];
   const renameTask = async (_: string, next: string) => void (title = next);
+  const machines = [onlyLocal];
   function FromTree() {
     const [renaming, setRenaming] = useState(true);
-    const task = useTree().data?.[0].tasks[0];
+    const task = useTrees(machines)[0]?.workspaces[0]?.tasks[0];
     return task ? (
       <ConversationHeader
         task={task}

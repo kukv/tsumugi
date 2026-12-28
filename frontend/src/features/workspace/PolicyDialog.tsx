@@ -2,7 +2,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { errorMessage, type PolicyView, type WorkspaceView } from "../../api/client";
 import { useApp } from "../../app/AppProviders";
-import { queryKeys } from "../../app/queryKeys";
+import { withMachine } from "../../app/machines";
 import { Banner } from "../../ui/Banner";
 import { Button } from "../../ui/Button";
 import { Dialog } from "../../ui/Dialog";
@@ -24,10 +24,10 @@ export function PolicyDialog({ workspace, onClose }: Props) {
 }
 
 function PolicyEditor({ workspace, onClose }: Props & { workspace: WorkspaceView }) {
-  const { api } = useApp();
+  const { api, keys, machine } = useApp();
   const field = useRef<HTMLTextAreaElement>(null);
   const policy = useQuery({
-    queryKey: queryKeys.policy(workspace.name),
+    queryKey: keys.policy(workspace.name),
     queryFn: () => api.policy(workspace.name),
     // 編集の元が途中で入れ替わると、ほかの変更に気づかず上書きするので、開いているあいだは取り直さない。
     // 閉じたら捨て、開くたびに読む
@@ -96,7 +96,13 @@ function PolicyEditor({ workspace, onClose }: Props & { workspace: WorkspaceView
   );
 
   return (
-    <Dialog open wide onOpenChange={(open) => !open && close()} title={`${workspace.title} の方針`} footer={footer}>
+    <Dialog
+      open
+      wide
+      onOpenChange={(open) => !open && close()}
+      title={withMachine(`${workspace.title} の方針`, machine)}
+      footer={footer}
+    >
       {base ? (
         <div className="flex flex-col gap-3">
           <p className="m-0 text-xs text-ink-sub">

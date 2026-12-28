@@ -2,15 +2,18 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
 import { ApiError } from "../../api/client";
+import { onlyLocal } from "../../app/machines";
 import { fakeApi } from "../../testing/fakeApi";
+import { fakeRemote, sampleLocal, sampleWindows } from "../../testing/fakeRemote";
 import { renderWithApi } from "../../testing/render";
 import { sampleSettings } from "../../testing/samples";
-import { useTree } from "../workspace/useTree";
+import { useTrees } from "../workspace/useTree";
 import { SettingsDialog } from "./SettingsDialog";
 
 // シェルと同じくツリーを読んでいる状態にする(保存の後の取り直しを確かめるため)
+const machines = [onlyLocal];
 function TreeReader() {
-  useTree();
+  useTrees(machines);
   return null;
 }
 
@@ -96,4 +99,25 @@ test("何も変えずに保存すると、何も保存せずに閉じる", async
   await user.click(within(dialog).getByRole("button", { name: "保存" }));
   await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
   expect(saveLocations).not.toHaveBeenCalled();
+});
+
+test("手元以外の PC を見ているときは、題にその PC の名前を出し、その PC の置き場所を保存する", async () => {
+  const user = userEvent.setup();
+  const local = vi.fn(async () => {});
+  const saveLocations = vi.fn(async () => {});
+  const remote = fakeRemote({
+    machines: [sampleLocal, sampleWindows],
+    apis: { [sampleWindows.id]: fakeApi({ saveLocations }) },
+  });
+  renderWithApi(<SettingsDialog open onOpenChange={() => {}} />, {
+    api: fakeApi({ saveLocations: local }),
+    remote,
+    machine: sampleWindows,
+  });
+  const dialog = within(await screen.findByRole("dialog", { name: "設定（win-desktop）" }));
+  await user.click(await dialog.findByRole("button", { name: "/Users/me/src を外す" }));
+  await waitFor(() => expect(dialog.getByRole("button", { name: "保存" })).toHaveProperty("disabled", false));
+  await user.click(dialog.getByRole("button", { name: "保存" }));
+  await waitFor(() => expect(saveLocations).toHaveBeenCalledTimes(1));
+  expect(local).not.toHaveBeenCalled();
 });

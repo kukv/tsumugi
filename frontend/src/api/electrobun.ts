@@ -1,6 +1,6 @@
 // Electrobun 版の Api。bun への要求(TsumugiRPC の bun.requests)を Api のメソッドに写す。
 // electrobun/view には頼らず、main.tsx が作った request を受け取るので、偽の request でテストできる
-import type { TsumugiRPC } from "../../../backend/src/rpc/schema";
+import type { Result, TsumugiRPC } from "../../../backend/src/rpc/schema";
 import { type Api, apiErrorFrom } from "./client";
 
 type Requests = TsumugiRPC["bun"]["requests"];
@@ -16,20 +16,25 @@ export type Request = <M extends keyof Requests>(
 // bun の側(backend/src/rpc/schema.ts)と同じ値だが、画面は backend の値を読まないので、ここにも持つ
 export const maxRequestTime = Infinity;
 
+// 結果の値を取り出す。失敗は ApiError にして投げる
+export async function unwrap<T>(response: Promise<Result<T>>): Promise<T> {
+  let result: Result<T>;
+  try {
+    result = await response;
+  } catch (e) {
+    // 要求そのものの失敗(時間切れ、bun の受け手が投げた)。中の文は画面に出さない
+    throw apiErrorFrom(undefined, e);
+  }
+  if (result.ok) return result.value;
+  throw apiErrorFrom(result.error, result);
+}
+
 async function call<M extends keyof Requests>(
   request: Request,
   method: M,
   params: Requests[M]["params"],
 ): Promise<Success<M>["value"]> {
-  let result: Requests[M]["response"];
-  try {
-    result = await request(method, params);
-  } catch (e) {
-    // 要求そのものの失敗(時間切れ、bun の受け手が投げた)。中の文は画面に出さない
-    throw apiErrorFrom(undefined, e);
-  }
-  if (result.ok) return (result as Success<M>).value;
-  throw apiErrorFrom(result.error, result);
+  return unwrap(request(method, params) as Promise<Result<Success<M>["value"]>>);
 }
 
 export function createElectrobunApi(request: Request): Api {

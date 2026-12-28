@@ -1,0 +1,45 @@
+import type { Meta, StoryObj } from "@storybook/react-vite";
+import { userEvent, within } from "storybook/test";
+import type { RemoteApi } from "../../api/remote";
+import { failing, pending } from "../../testing/fakeApi";
+import { fakeRemote, sampleLocal, sampleOffline, sampleWindows } from "../../testing/fakeRemote";
+import { withApi } from "../../testing/StoryProviders";
+import { RemoteSettings } from "./RemoteSettings";
+
+const withRemote = (api: Partial<RemoteApi> = {}, machines = [sampleLocal, sampleWindows, sampleOffline]) =>
+  withApi({}, { remote: fakeRemote({ machines, api }) });
+
+const meta: Meta<typeof RemoteSettings> = {
+  title: "features/RemoteSettings",
+  component: RemoteSettings,
+  decorators: [
+    (Story) => (
+      <div className="max-w-lg p-6 text-ui">
+        <Story />
+      </div>
+    ),
+  ],
+};
+export default meta;
+
+type Story = StoryObj<typeof RemoteSettings>;
+
+const press =
+  (name: string): Story["play"] =>
+  async ({ canvasElement }) =>
+    userEvent.click(await within(canvasElement).findByRole("button", { name }));
+
+export const 通常: Story = { decorators: [withRemote()] };
+
+export const コードを表示: Story = { decorators: [withRemote()], play: press("PC を追加") };
+
+export const 外す前の確認: Story = { decorators: [withRemote()], play: press("win-desktop を外す") };
+
+// 受け付けは初期状態でオフ
+export const 空: Story = {
+  decorators: [withRemote({ remoteSettings: async () => ({ on: false, peers: [], distros: [] }) }, [sampleLocal])],
+};
+
+export const 読み込み中: Story = { decorators: [withRemote({ remoteSettings: pending })] };
+
+export const 読み込み失敗: Story = { decorators: [withRemote({ remoteSettings: failing })] };

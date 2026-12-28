@@ -4,18 +4,21 @@ import { useApp } from "../../app/AppProviders";
 import { showErrorNotice } from "../../app/notice";
 import { useRefreshTree } from "../workspace/useTree";
 
-// 確かめずにすぐ行う操作。失敗は通知に出す
+// 確かめずにすぐ行う操作。失敗は通知に出す。
+// 返事を待つあいだに別の PC へ移っても始めた PC を取り直すよう、refresh は始めたときのものを使う
 export function useTaskActions() {
   const { api } = useApp();
   const refresh = useRefreshTree();
   const archive = useMutation({
     mutationFn: (taskId: string) => api.archiveTask(taskId),
-    onSuccess: () => void refresh(),
+    onMutate: () => refresh,
+    onSuccess: (_, __, refreshStarted) => void refreshStarted(),
     onError: showErrorNotice,
   });
   const restore = useMutation({
     mutationFn: (taskId: string) => api.restoreTask(taskId),
-    onSuccess: () => void refresh(),
+    onMutate: () => refresh,
+    onSuccess: (_, __, refreshStarted) => void refreshStarted(),
     onError: showErrorNotice,
   });
   return { archive, restore };
