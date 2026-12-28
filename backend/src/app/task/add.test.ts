@@ -3,6 +3,7 @@ import * as branch from "../../domain/branch/branch";
 import { ConflictError } from "../../domain/errors";
 import * as repo from "../../domain/repo/repo";
 import type * as task from "../../domain/task/task";
+import { FetchFailedError } from "./errors";
 import {
   abs,
   at,
@@ -17,7 +18,6 @@ import {
   path,
   spawn,
 } from "./helpers.test";
-import { FetchFailedError } from "./service";
 
 const taskDir = "/ws/alpha/tasks/fix-login";
 const nimbus = "/r/a/nimbus";

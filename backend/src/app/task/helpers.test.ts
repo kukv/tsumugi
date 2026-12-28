@@ -8,7 +8,9 @@ import * as task from "../../domain/task/task";
 import * as workspace from "../../domain/workspace/workspace";
 import * as fspathtest from "../../fspathtest/fspathtest";
 import { Recorder } from "../apptest/recorder";
-import { type CreateInput, type Deps, type RepoChoice, Service } from "./service";
+import type { Deps } from "./deps";
+import type { RepoChoice } from "./pick";
+import { type CreateInput, Service } from "./service";
 import * as tasktest from "./tasktest/fake";
 
 export type Env = {

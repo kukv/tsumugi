@@ -4,6 +4,7 @@ import * as branch from "../../domain/branch/branch";
 import { ConflictError, NotFoundError } from "../../domain/errors";
 import * as task from "../../domain/task/task";
 import * as workspace from "../../domain/workspace/workspace";
+import { FetchFailedError, NeedBaseError } from "./errors";
 import {
   abs,
   at,
@@ -25,7 +26,6 @@ import {
   legacySolo,
   unbranchedAgent,
 } from "./helpers.test";
-import { FetchFailedError, NeedBaseError } from "./service";
 
 describe("TestCreateOneRepo", () => {
   test("CreateOneRepo", async () => {

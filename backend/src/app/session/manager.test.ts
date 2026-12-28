@@ -10,7 +10,7 @@ import * as fspathtest from "../../fspathtest/fspathtest";
 import * as timelinetest from "../../timelinetest/timelinetest";
 import { settle } from "../apptest/settle";
 import type { Sessions } from "../orchestration/service";
-import type { Stopper } from "../task/service";
+import type { Stopper } from "../task/deps";
 import { QueuedError } from "./errors";
 import {
   askInput,

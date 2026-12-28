@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, type Mock, spyOn, test } from 
 import path from "node:path";
 import type * as appsettings from "../app/settings/repository";
 import * as settingsService from "../app/settings/service";
-import { FetchFailedError, NeedBaseError } from "../app/task/service";
+import { FetchFailedError, NeedBaseError } from "../app/task/errors";
 import * as branch from "../domain/branch/branch";
 import { ConflictError, NotFoundError, quote, ValidationError } from "../domain/errors";
 import * as repo from "../domain/repo/repo";

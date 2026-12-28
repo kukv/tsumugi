@@ -11,7 +11,8 @@ import type { Service as OrchestrationService } from "../app/orchestration/servi
 import type { Service as OutcomeService } from "../app/outcome/service";
 import type { Manager } from "../app/session/manager";
 import type { Service as SettingsService } from "../app/settings/service";
-import type { CreateInput, RepoChoice, Service as TaskService } from "../app/task/service";
+import type { RepoChoice } from "../app/task/pick";
+import type { CreateInput, Service as TaskService } from "../app/task/service";
 import type { Service as WorkspaceService } from "../app/workspace/service";
 import * as agent from "../domain/agent/agent";
 import * as attachment from "../domain/attachment/attachment";

@@ -9,7 +9,7 @@ import * as task from "../../domain/task/task";
 import { runAll, undoThenThrow } from "../internal/errors";
 import { existingCheckout } from "./add";
 import { hintRename, requireBranchFree } from "./branch";
-import type { Deps } from "./service";
+import type { Deps } from "./deps";
 
 const branchTaken = "同じ名前のブランチがすでにあります: ";
 

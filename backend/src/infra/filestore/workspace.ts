@@ -1,6 +1,6 @@
 // ワークスペースの保存。
 import type { z } from "zod";
-import type * as apptask from "../../app/task/service";
+import type * as apptask from "../../app/task/deps";
 import type * as appworkspace from "../../app/workspace/repository";
 import { errorText, NotFoundError } from "../../domain/errors";
 import * as fspath from "../../domain/fspath/fspath";

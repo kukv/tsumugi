@@ -7,15 +7,9 @@ import * as fspath from "../../../domain/fspath/fspath";
 import type * as repo from "../../../domain/repo/repo";
 import * as task from "../../../domain/task/task";
 import type * as workspace from "../../../domain/workspace/workspace";
+import type { AgentDataDeleter, Dirs as TaskDirs, RepoFinder, Stopper as TaskStopper, WorkspaceFinder } from "../deps";
 import type { Git as TaskGit } from "../git";
 import type { Repository as TaskRepository } from "../repository";
-import type {
-  AgentDataDeleter,
-  Dirs as TaskDirs,
-  RepoFinder,
-  Stopper as TaskStopper,
-  WorkspaceFinder,
-} from "../service";
 
 // Repository は task の Repository のインメモリ実装。
 export class Repository implements TaskRepository {

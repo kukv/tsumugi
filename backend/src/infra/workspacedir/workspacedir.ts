@@ -3,7 +3,7 @@ import type { Dirent } from "node:fs";
 import { lstat, mkdir, readdir, readFile, realpath, rm, rmdir, stat, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type * as appsettings from "../../app/settings/dirs";
-import type * as apptask from "../../app/task/service";
+import type * as apptask from "../../app/task/deps";
 import type * as appworkspace from "../../app/workspace/service";
 import { ConflictError, errorText } from "../../domain/errors";
 import * as fspath from "../../domain/fspath/fspath";
