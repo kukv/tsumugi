@@ -18,32 +18,43 @@ export type Handlers = {
   [K in keyof Requests]: (params: Requests[K]["params"]) => Promise<Requests[K]["response"]>;
 };
 
-// handlers は service のメソッドを要求の受け手にする。marshal は投げられたものを画面に返す形にする(errors.ts の errorMarshaler)。
-// closing は終わり始めたか(shutdown.ts の started)。終わり始めたら、サービスを呼ばずに conflict で断る
+// DesktopRequest は手元の画面でだけできる要求(desktop.ts)。ほかはコアが受ける。
+type DesktopRequest = "pickFolder" | "openUrl" | "openPolicy";
+export type DesktopHandlers = Pick<Handlers, DesktopRequest>;
+export type CoreHandlers = Omit<Handlers, DesktopRequest>;
+
+// wrapper は、関数を要求の受け手にするものを返す。受け手は、関数が投げても(同期でも、Error でない値でも)、失敗の結果にして返す。
+// marshal は投げられたものを画面に返す形にする(errors.ts の errorMarshaler)。
+// closing は終わり始めたか(shutdown.ts の started)。終わり始めたら、関数を呼ばずに conflict で断る
 // (stopAll のあとに届いた send などで claude を起動し直さないため)。
-export function handlers(
-  service: Service,
+export function wrapper(
   marshal: (e: unknown) => Promise<ApiErrorBody>,
   closing: () => boolean = () => false,
-): Handlers {
-  // wrap は fn の結果を Result にする。fn が投げても(同期でも、Error でない値でも)、失敗の結果にして返す。
-  const wrap =
-    <P, T>(fn: (params: P) => T | Promise<T>) =>
-    async (params: P): Promise<Result<T>> => {
-      if (closing()) return { ok: false, error: closingError };
-      try {
-        return { ok: true, value: await fn(params) };
-      } catch (e) {
-        // marshal が同期で投げても reject しても(渡された変換が決まりを破っても)、理由をログに残し、画面には internal を返す
-        const error = await Promise.resolve()
-          .then(() => marshal(e))
-          .catch((err: unknown): ApiErrorBody => {
-            console.error("予期しないエラー", { err: errorText(err) });
-            return internalError;
-          });
-        return { ok: false, error };
-      }
-    };
+): <P, T>(fn: (params: P) => T | Promise<T>) => (params: P) => Promise<Result<T>> {
+  return (fn) => async (params) => {
+    if (closing()) return { ok: false, error: closingError };
+    try {
+      return { ok: true, value: await fn(params) };
+    } catch (e) {
+      // marshal が同期で投げても reject しても(渡された変換が決まりを破っても)、理由をログに残し、画面には internal を返す
+      const error = await Promise.resolve()
+        .then(() => marshal(e))
+        .catch((err: unknown): ApiErrorBody => {
+          console.error("予期しないエラー", { err: errorText(err) });
+          return internalError;
+        });
+      return { ok: false, error };
+    }
+  };
+}
+
+// coreHandlers は service のメソッドを要求の受け手にする。marshal と closing は wrapper と同じ。
+export function coreHandlers(
+  service: Service,
+  marshal: (e: unknown) => Promise<ApiErrorBody>,
+  closing?: () => boolean,
+): CoreHandlers {
+  const wrap = wrapper(marshal, closing);
   const s = service;
   return {
     tree: wrap(() => s.tree()),
@@ -75,7 +86,6 @@ export function handlers(
     restoreTask: wrap((p) => s.restoreTask(p.taskId)),
     setViewing: wrap((p) => s.setViewing(p.agentId)),
     closeWorkspace: wrap((p) => s.closeWorkspace(p.name, p.removeDir)),
-    openPolicy: wrap((p) => s.openPolicy(p.name)),
     policy: wrap((p) => s.policy(p.name)),
     savePolicy: wrap((p) => s.savePolicy(p.name, p.text, p.base)),
     setSpecReview: wrap((p) => s.setSpecReview(p.name, p.on)),
@@ -85,8 +95,6 @@ export function handlers(
     saveLocations: wrap((p) => s.saveLocations(p.input)),
     checkLocation: wrap((p) => s.checkLocation(p.path)),
     suggestedRepoRoot: wrap(() => s.suggestedRepoRoot()),
-    pickFolder: wrap(() => s.pickFolder()),
-    openUrl: wrap((p) => s.openUrl(p.url)),
     planUsage: wrap(() => s.planUsage()),
     contextUsage: wrap((p) => s.contextUsage(p.agentId)),
   };

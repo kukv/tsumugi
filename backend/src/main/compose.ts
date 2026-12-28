@@ -36,11 +36,12 @@ import { withTimeout } from "../infra/proc/proc";
 import { Scanner } from "../infra/reposcan/reposcan";
 import { importEnv } from "../infra/shellenv/shellenv";
 import { Dirs } from "../infra/workspacedir/workspacedir";
+import { Desktop, desktopHandlers } from "./desktop";
 import { errorMarshaler } from "./errors";
 import { startLog } from "./log";
 import { type Dock, DockBadge, type Notifications, Notifier, requestData } from "./notifier";
 import { Publisher, type Send } from "./publisher";
-import { type Handlers, handlers } from "./rpc";
+import { coreHandlers, type Handlers } from "./rpc";
 import { Service } from "./service";
 import { Shutdown } from "./shutdown";
 import { spec } from "./spec";
@@ -258,6 +259,9 @@ export async function compose(host: Host, sys: System): Promise<Composed> {
     warnings: { list: warnings, ready: checked },
     countRepos: (root) => scanner.count(root),
     suggestedRepoRoot: ghqRoot,
+  });
+  const desktop = new Desktop({
+    preparePolicy: (name) => workspaceService.preparePolicy(name),
     pickFolder: host.pickFolder,
     openExternal: host.openExternal,
     openPath: host.openPath,
@@ -269,8 +273,10 @@ export async function compose(host: Host, sys: System): Promise<Composed> {
     disconnect: () => publisher.disconnect(),
     killAll: () => sessions.killAll(),
   });
+  const marshal = errorMarshaler(settingsService);
+  const closing = (): boolean => shutdown.started;
   return {
-    handlers: handlers(service, errorMarshaler(settingsService), () => shutdown.started),
+    handlers: { ...coreHandlers(service, marshal, closing), ...desktopHandlers(desktop, marshal, closing) },
     shutdown,
     sessions,
     publisher,

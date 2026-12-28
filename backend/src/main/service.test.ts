@@ -5,7 +5,7 @@ import * as attentiontest from "../app/attention/attentiontest/fake";
 import { Watcher } from "../app/attention/watcher";
 import { Service as SettingsService } from "../app/settings/service";
 import * as tasktest from "../app/task/tasktest/fake";
-import { ConflictError, NotFoundError, ValidationError } from "../domain/errors";
+import { NotFoundError, ValidationError } from "../domain/errors";
 import * as repo from "../domain/repo/repo";
 import * as settings from "../domain/settings/settings";
 import * as task from "../domain/task/task";
@@ -207,30 +207,6 @@ describe("setSandbox", () => {
   });
 });
 
-describe("openPolicy", () => {
-  test("用意した方針ファイルのパスを openPath に渡す", async () => {
-    const e = newEnv([alpha()], [], []);
-    await e.s.openPolicy("alpha");
-    const want = fspathtest.abs("/ws/alpha").join(workspace.policy.fileName);
-    expect(e.openedPaths).toEqual([want.toString()]);
-    expect(e.wsDirs.policies.get(want.toString())).toBe(workspace.policy.strictTemplate);
-  });
-
-  test("開けなければ ConflictError", async () => {
-    const { deps } = newEnv([alpha()], [], []);
-    const s = new Service({ ...deps, openPath: () => false });
-    const err = await s.openPolicy("alpha").catch((e: unknown) => e);
-    expect(err).toBeInstanceOf(ConflictError);
-    expect((err as Error).message).toBe("いまの状態ではできません: 方針ファイルを開けません");
-  });
-
-  test("居ない名前は NotFoundError で、開かない", async () => {
-    const e = newEnv([], [], []);
-    await expect(e.s.openPolicy("nope")).rejects.toBeInstanceOf(NotFoundError);
-    expect(e.openedPaths).toEqual([]);
-  });
-});
-
 // 画面から来た文字列が値オブジェクトにならないときは、app を呼ぶ前に入力の誤りとして返す
 describe("TestServiceRejectsInvalidInput", () => {
   const valid: CreateTaskInput = {
@@ -397,57 +373,6 @@ describe("TestServiceSettings", () => {
     });
     expect(await s.settings()).toEqual({ repoRoots: [], workspaceRoot: "", ready: false });
   });
-});
-
-// Electrobun のダイアログは Deps で受ける
-describe("PickFolder", () => {
-  test("選んだフォルダを返す", async () => {
-    const e = newEnv([], [], []);
-    e.picked.push(fspathtest.path("/src"));
-    expect(await e.s.pickFolder()).toBe(fspathtest.path("/src"));
-  });
-
-  test("取り消したら空", async () => {
-    const e = newEnv([], [], []);
-    expect(await e.s.pickFolder()).toBe("");
-  });
-});
-
-// http と https だけを通す
-describe("OpenUrl", () => {
-  for (const url of ["https://github.com/kukv/tsumugi/pull/1", "http://localhost:3000/"]) {
-    test(`${url} は開く`, async () => {
-      const e = newEnv([], [], []);
-      await e.s.openUrl(url);
-      expect(e.opened).toEqual([url]);
-    });
-  }
-
-  test("確かめた形(URL の href)で開く", async () => {
-    const e = newEnv([], [], []);
-    await e.s.openUrl("HTTPS://GitHub.com/kukv/a b");
-    expect(e.opened).toEqual(["https://github.com/kukv/a%20b"]);
-  });
-
-  test("開けなければ、入力の誤りでないエラーを投げる", async () => {
-    const { deps } = newEnv([], [], []);
-    const s = new Service({ ...deps, openExternal: () => false });
-    const err = await s.openUrl("https://github.com/").then(
-      () => undefined,
-      (e: unknown) => e,
-    );
-    expect(err).toBeInstanceOf(Error);
-    expect(err).not.toBeInstanceOf(ValidationError);
-    expect((err as Error).message).toBe('URL "https://github.com/" を開けませんでした');
-  });
-
-  for (const url of ["file:///etc/passwd", "javascript:alert(1)", "x-apple.systempreferences:", "github.com", ""]) {
-    test(`${JSON.stringify(url)} は入力の誤りで、開かない`, async () => {
-      const e = newEnv([], [], []);
-      await expect(e.s.openUrl(url)).rejects.toBeInstanceOf(ValidationError);
-      expect(e.opened).toEqual([]);
-    });
-  }
 });
 
 describe("モデルとエフォート", () => {
