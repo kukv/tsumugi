@@ -20,3 +20,4 @@
 {"kind":"notice_sent","at":"2026-12-20T01:00:19Z","messageId":"n-1"}
 {"kind":"compacted","at":"2026-12-20T01:00:20Z"}
 {"kind":"cleared","at":"2026-12-20T01:00:21Z"}
+{"kind":"message","at":"2026-12-20T01:00:22Z","role":"user","messageId":"u-4","attachments":[{"id":"019b4a10-0000-7000-8000-000000000031","name":"画面 📷.png","path":"/data/attachments/019b4a10-0000-7000-8000-000000000031/画面 📷.png","size":20480,"media":"image/png","inline":true}]}

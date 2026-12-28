@@ -154,6 +154,22 @@
             "inline": false
           }
         ]
+      },
+      {
+        "kind": "message",
+        "at": "2026-12-20T02:00:04Z",
+        "role": "user",
+        "messageId": "u-11",
+        "attachments": [
+          {
+            "id": "019b4a10-0000-7000-8000-000000000032",
+            "name": "build.log",
+            "path": "/data/attachments/019b4a10-0000-7000-8000-000000000032/build.log",
+            "size": 0,
+            "media": "",
+            "inline": false
+          }
+        ]
       }
     ]
   }
