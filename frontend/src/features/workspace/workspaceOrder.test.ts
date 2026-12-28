@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { TaskView } from "../../api/client";
+import type { AgentView, TaskView } from "../../api/client";
 import { sampleLead, sampleTask, sampleTeamAgent, sampleTeamTask, sampleTree } from "../../testing/samples";
 import { waitingCount, waitingMembers, workspaceColors, workspaceWaiting } from "./workspaceOrder";
 
@@ -37,7 +37,7 @@ describe("workspaceWaiting", () => {
 
 describe("waitingMembers", () => {
   it("全ワークスペースの返事待ちを、リードも含めてツリーの順に並べる", () => {
-    const lead = { ...sampleLead, status: "waiting" };
+    const lead: AgentView = { ...sampleLead, status: "waiting" };
     const team: TaskView = {
       ...sampleTeamTask,
       workspace: "task-mgmt",

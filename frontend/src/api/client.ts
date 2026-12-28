@@ -1,6 +1,7 @@
 import type * as rpc from "../../../backend/src/rpc/views";
 
 // 画面が使う型。bun との契約(backend/src/rpc/views.ts)の型を同じ名前で出す
+export type AgentStatus = rpc.AgentStatus;
 export type AgentView = rpc.AgentView;
 export type AttachmentView = rpc.AttachmentView;
 export type AttachmentDataView = rpc.AttachmentDataView;

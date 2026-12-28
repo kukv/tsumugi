@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { TsumugiRPC } from "../../../backend/src/rpc/schema";
-import { ApiError } from "./client";
+import { type Api, ApiError } from "./client";
 import { createElectrobunApi, maxRequestTime, type Request } from "./electrobun";
 
 type Requests = TsumugiRPC["bun"]["requests"];
@@ -25,37 +25,193 @@ const input = {
   firstMessage: "",
 };
 
+type Case<K extends keyof Api> = {
+  args: Parameters<Api[K]>;
+  params: Requests[K]["params"];
+  value: Extract<Requests[K]["response"], { ok: true }>["value"];
+};
+
+const choice = { model: "model", effort: "effort" };
+const attachments = ["attachment"];
+const answers = [{ question: "question", labels: ["label"], other: "other" }];
+const locations = { repoRoots: ["repoRoot"], workspaceRoot: "workspaceRoot" };
+const taskView = {
+  id: "t1",
+  name: "name",
+  title: "title",
+  workspace: "workspace",
+  model: "",
+  effort: "",
+  agents: [],
+  outcomes: [],
+};
+const policy = { text: "text", exists: true };
+const usageWindow = { known: true, percent: 1, resetsAt: "" };
+
+// Api のメソッドごとの引数と、bun へ送る params、bun が返す値(画面にそのまま届く)。引数の値はどれも違うので、取り違えると落ちる。
+// 型が同じ要求(closeTask と discardTask など)の取り違えは型検査では見つからないので、ここで確かめる
+const wiring: { [K in keyof Api]: Case<K> } = {
+  tree: {
+    args: [],
+    params: undefined,
+    value: [
+      {
+        name: "name",
+        title: "title",
+        dir: "dir",
+        repos: ["repo"],
+        specReview: true,
+        sandbox: true,
+        tasks: [taskView],
+        archivedTasks: [],
+      },
+    ],
+  },
+  warnings: { args: [], params: undefined, value: ["warning"] },
+  repos: { args: [], params: undefined, value: [{ path: "path", name: "name", label: "label", problem: "" }] },
+  createWorkspace: { args: ["name"], params: { name: "name" }, value: undefined },
+  createTask: { args: [input], params: { input }, value: taskView },
+  timeline: { args: ["agent"], params: { agentId: "agent" }, value: [] },
+  commands: {
+    args: ["agent"],
+    params: { agentId: "agent" },
+    value: [{ name: "name", description: "description", argumentHint: "" }],
+  },
+  rewrite: {
+    args: ["agent", "message", "text"],
+    params: { agentId: "agent", messageId: "message", text: "text" },
+    value: undefined,
+  },
+  models: { args: [], params: undefined, value: [{ id: "id", name: "name", efforts: ["low"] }] },
+  appliedModel: { args: ["agent"], params: { agentId: "agent" }, value: { model: "model", effort: "effort" } },
+  setModel: { args: ["task", choice], params: { taskId: "task", choice }, value: undefined },
+  addAttachment: {
+    args: ["agent", "name", "data"],
+    params: { agentId: "agent", name: "name", data: "data" },
+    value: { id: "id", name: "name", size: 1, image: false },
+  },
+  removeAttachment: {
+    args: ["agent", "attachment"],
+    params: { agentId: "agent", attachmentId: "attachment" },
+    value: undefined,
+  },
+  attachmentData: {
+    args: ["agent", "attachment"],
+    params: { agentId: "agent", attachmentId: "attachment" },
+    value: { media: "media", data: "data" },
+  },
+  send: {
+    args: ["agent", "text", attachments],
+    params: { agentId: "agent", text: "text", attachments },
+    value: undefined,
+  },
+  interrupt: { args: ["agent"], params: { agentId: "agent" }, value: undefined },
+  respondPermission: {
+    args: ["agent", "request", true],
+    params: { agentId: "agent", requestId: "request", allow: true },
+    value: undefined,
+  },
+  answerQuestion: {
+    args: ["agent", "request", answers],
+    params: { agentId: "agent", requestId: "request", answers },
+    value: undefined,
+  },
+  changes: {
+    args: ["agent", "worktree"],
+    params: { agentId: "agent", worktree: "worktree" },
+    value: { files: 1, added: 2, deleted: 3, uncommitted: 4, canOpenPullRequest: true },
+  },
+  pullRequest: {
+    args: ["agent", "worktree"],
+    params: { agentId: "agent", worktree: "worktree" },
+    value: {
+      exists: true,
+      notHosted: false,
+      number: 1,
+      url: "url",
+      title: "title",
+      state: "open",
+      review: "none",
+      ci: "none",
+    },
+  },
+  requestPullRequest: {
+    args: ["agent", "worktree"],
+    params: { agentId: "agent", worktree: "worktree" },
+    value: undefined,
+  },
+  renameTask: { args: ["task", "title"], params: { taskId: "task", title: "title" }, value: undefined },
+  checkClose: {
+    args: ["task"],
+    params: { taskId: "task" },
+    value: [{ agent: "agent", worktree: "worktree", uncommitted: ["file"], unpushed: 1 }],
+  },
+  closeTask: { args: ["task"], params: { taskId: "task" }, value: undefined },
+  discardTask: { args: ["task"], params: { taskId: "task" }, value: undefined },
+  archiveTask: { args: ["task"], params: { taskId: "task" }, value: undefined },
+  restoreTask: { args: ["task"], params: { taskId: "task" }, value: undefined },
+  setViewing: { args: ["agent"], params: { agentId: "agent" }, value: undefined },
+  closeWorkspace: {
+    args: ["name", true],
+    params: { name: "name", removeDir: true },
+    value: { dirKept: true, dir: "dir" },
+  },
+  openPolicy: { args: ["name"], params: { name: "name" }, value: undefined },
+  policy: { args: ["name"], params: { name: "name" }, value: policy },
+  savePolicy: {
+    args: ["name", "text", "base"],
+    params: { name: "name", text: "text", base: "base" },
+    value: { saved: true, current: policy },
+  },
+  setSpecReview: { args: ["name", false], params: { name: "name", on: false }, value: undefined },
+  setSandbox: { args: ["name", false], params: { name: "name", on: false }, value: undefined },
+  renameWorkspace: { args: ["name", "title"], params: { name: "name", title: "title" }, value: undefined },
+  settings: {
+    args: [],
+    params: undefined,
+    value: { repoRoots: ["repoRoot"], workspaceRoot: "workspaceRoot", ready: true },
+  },
+  saveLocations: { args: [locations], params: { input: locations }, value: undefined },
+  checkLocation: { args: ["path"], params: { path: "path" }, value: { exists: true, repos: 2 } },
+  suggestedRepoRoot: { args: [], params: undefined, value: "root" },
+  pickFolder: { args: [], params: undefined, value: "folder" },
+  openUrl: { args: ["url"], params: { url: "url" }, value: undefined },
+  planUsage: {
+    args: [],
+    params: undefined,
+    value: { known: true, fiveHour: usageWindow, weekly: usageWindow, takenAt: "" },
+  },
+  contextUsage: {
+    args: ["agent"],
+    params: { agentId: "agent" },
+    value: { known: true, percent: 1, tokens: 2, maxTokens: 3, high: false },
+  },
+};
+
+describe("createElectrobunApi の結線", () => {
+  it.each(Object.entries(wiring))("%s は同じ名前の要求に引数を名前でまとめて送り、値を返す", async (name, c) => {
+    const calls: [string, unknown][] = [];
+    // 要求ごとの値の型は表で確かめているので、偽の request は型を合わせるだけにする
+    const request = (async (method: string, params: unknown) => {
+      calls.push([method, params]);
+      return { ok: true, value: c.value };
+    }) as Request;
+    const api = createElectrobunApi(request);
+
+    const got: unknown = await Reflect.apply(Reflect.get(api, name), api, c.args);
+
+    expect(calls).toEqual([[name, c.params]]);
+    // オブジェクトと配列の引数は、写しではなく渡されたものをそのまま送る
+    for (const arg of c.args) {
+      if (typeof arg === "object") expect(Object.values(calls[0]?.[1] ?? {})).toContain(arg);
+    }
+    expect(got).toEqual(c.value);
+  });
+});
+
 describe("createElectrobunApi", () => {
   it("要求の上限を外す(1 秒を超える要求を途中で切らない)", () => {
     expect(maxRequestTime).toBe(Infinity);
-  });
-
-  it("引数を名前でまとめて渡し、成功の値を返す", async () => {
-    const task = { id: "t1", name: "fix-login", title: "fix-login", agents: [], outcomes: [] };
-    const { request, calls } = fakeRequest({
-      createTask: { ok: true, value: task },
-      tree: { ok: true, value: [] },
-      checkLocation: { ok: true, value: { exists: true, repos: 2 } },
-      send: { ok: true },
-      requestPullRequest: { ok: true },
-      openUrl: { ok: true },
-    } as never);
-    const api = createElectrobunApi(request);
-
-    expect(await api.createTask(input)).toEqual(task);
-    expect(await api.tree()).toEqual([]);
-    expect(await api.checkLocation("/Users/me/ghq")).toEqual({ exists: true, repos: 2 });
-    expect(await api.send("a1", "こんにちは", ["f1"])).toBeUndefined();
-    await api.requestPullRequest("a1", "aurora");
-    await api.openUrl("https://example.com");
-    expect(calls).toEqual([
-      ["createTask", { input }],
-      ["tree", undefined],
-      ["checkLocation", { path: "/Users/me/ghq" }],
-      ["send", { agentId: "a1", text: "こんにちは", attachments: ["f1"] }],
-      ["requestPullRequest", { agentId: "a1", worktree: "aurora" }],
-      ["openUrl", { url: "https://example.com" }],
-    ]);
   });
 
   it("成功の結果の形は契約の型で確かめる(as never を使わない)", async () => {
@@ -209,57 +365,5 @@ describe("createElectrobunApi", () => {
       } as never).request,
     );
     expect((await created.createTask(input)).agents).toEqual([]);
-  });
-
-  it("closeWorkspace は名前とディレクトリを消すかをそのまま渡し、結果を返す", async () => {
-    const { request, calls } = fakeRequest({
-      closeWorkspace: { ok: true, value: { dirKept: true, dir: "/ws/alpha" } },
-    });
-
-    const got = await createElectrobunApi(request).closeWorkspace("alpha", true);
-
-    expect(calls).toEqual([["closeWorkspace", { name: "alpha", removeDir: true }]]);
-    expect(got).toEqual({ dirKept: true, dir: "/ws/alpha" });
-  });
-
-  it("setSandbox は名前と切り替えの値をそのまま渡す", async () => {
-    const { request, calls } = fakeRequest({ setSandbox: { ok: true, value: undefined } });
-
-    await createElectrobunApi(request).setSandbox("alpha", false);
-
-    expect(calls).toEqual([["setSandbox", { name: "alpha", on: false }]]);
-  });
-
-  it("renameWorkspace は名前と新しい表示名をそのまま渡す", async () => {
-    const { request, calls } = fakeRequest({ renameWorkspace: { ok: true, value: undefined } });
-
-    await createElectrobunApi(request).renameWorkspace("alpha", "自宅");
-
-    expect(calls).toEqual([["renameWorkspace", { name: "alpha", title: "自宅" }]]);
-  });
-
-  it("openPolicy と setSpecReview は名前と切り替えの値をそのまま渡す", async () => {
-    const { request, calls } = fakeRequest({
-      openPolicy: { ok: true, value: undefined },
-      setSpecReview: { ok: true, value: undefined },
-    });
-    const api = createElectrobunApi(request);
-
-    await api.openPolicy("alpha");
-    await api.setSpecReview("alpha", false);
-
-    expect(calls).toEqual([
-      ["openPolicy", { name: "alpha" }],
-      ["setSpecReview", { name: "alpha", on: false }],
-    ]);
-  });
-
-  it("savePolicy は text と base を取り違えずに渡す", async () => {
-    const saved = { saved: true, current: { text: "後", exists: true } };
-    const { request, calls } = fakeRequest({ savePolicy: { ok: true, value: saved } });
-
-    expect(await createElectrobunApi(request).savePolicy("alpha", "後", "前")).toEqual(saved);
-
-    expect(calls).toEqual([["savePolicy", { name: "alpha", text: "後", base: "前" }]]);
   });
 });

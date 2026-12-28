@@ -1,0 +1,23 @@
+{"kind":"session","at":"2026-12-20T01:00:00Z","sessionId":"sess-app"}
+{"kind":"message","at":"2026-12-20T01:00:01.4Z","role":"user","text":"ログインを直して 🙏\n2 行目 <b>&\"引用\"","messageId":"u-1","attachments":[{"id":"019b4a10-0000-7000-8000-000000000031","name":"画面 📷.png","path":"/data/attachments/019b4a10-0000-7000-8000-000000000031/画面 📷.png","size":20480,"media":"image/png","inline":true},{"id":"019b4a10-0000-7000-8000-000000000032","name":"build.log","path":"/data/attachments/019b4a10-0000-7000-8000-000000000032/build.log","size":0,"media":"","inline":false}]}
+{"kind":"message","at":"2026-12-20T01:00:02.45Z","role":"assistant","text":"調べます","messageId":"a-1","responseId":"msg-1","replyTo":["u-1"]}
+{"kind":"tool_use","at":"2026-12-20T01:00:03.456Z","toolUseId":"tool-1","toolName":"Read","input":{"file_path":"/ws/alpha/tasks/ログインを直す/app/login.ts","limit":20,"ratio":0.5,"all":false,"offset":null,"tags":["日本語",{"入れ子":[]}]},"messageId":"a-2","responseId":"msg-1","replyTo":["u-1","u-2"]}
+{"kind":"tool_result","at":"2026-12-20T01:00:04Z","toolUseId":"tool-1","output":"1\tconst ok = true;\n","messageId":"r-1"}
+{"kind":"tool_use","at":"2026-12-20T01:00:05Z","toolUseId":"tool-2","toolName":"TaskList","input":{}}
+{"kind":"tool_result","at":"2026-12-20T01:00:06Z","toolUseId":"tool-2","isError":true}
+{"kind":"tool_use","at":"2026-12-20T01:00:07Z","toolUseId":"tool-3","toolName":"TaskList"}
+{"kind":"permission_request","at":"2026-12-20T01:00:08Z","toolName":"Bash","input":{"command":"git push"},"requestId":"req-1"}
+{"kind":"permission_resolved","at":"2026-12-20T01:00:09Z","requestId":"req-1","outcome":"deny"}
+{"kind":"permission_request","at":"2026-12-20T01:00:10Z","toolName":"AskUserQuestion","input":{"questions":[{"question":"色は？","options":[{"label":"青"}]}]},"requestId":"req-2"}
+{"kind":"permission_resolved","at":"2026-12-20T01:00:11Z","requestId":"req-2","outcome":"allow","answers":{"形は？":"","色は？":"青 💙"}}
+{"kind":"permission_request","at":"2026-12-20T01:00:12Z","toolName":"ExitPlanMode","requestId":"req-3"}
+{"kind":"permission_resolved","at":"2026-12-20T01:00:13Z","requestId":"req-3","outcome":"expired"}
+{"kind":"turn_end","at":"2026-12-20T01:00:14Z","text":"直しました","sessionId":"sess-app"}
+{"kind":"turn_end","at":"2026-12-20T01:00:15Z","sessionId":"sess-app","isError":true}
+{"kind":"error","at":"2026-12-20T01:00:16Z","text":"claude が終了しました"}
+{"kind":"rewrite","at":"2026-12-20T01:00:17Z","messageId":"u-1","resumeAt":"a-1"}
+{"kind":"rewrite","at":"2026-12-20T01:00:18Z","messageId":"u-1"}
+{"kind":"notice_sent","at":"2026-12-20T01:00:19Z","messageId":"n-1"}
+{"kind":"compacted","at":"2026-12-20T01:00:20Z"}
+{"kind":"cleared","at":"2026-12-20T01:00:21Z"}
+{"kind":"message","at":"2026-12-20T01:00:22Z","role":"user","messageId":"u-4","attachments":[{"id":"019b4a10-0000-7000-8000-000000000031","name":"画面 📷.png","path":"/data/attachments/019b4a10-0000-7000-8000-000000000031/画面 📷.png","size":20480,"media":"image/png","inline":true}]}

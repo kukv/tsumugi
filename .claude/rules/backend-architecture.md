@@ -25,7 +25,7 @@ rpc(画面との契約の型)← main と frontend が読む
 - infra が app を読むのは、文の全体が型だけの `import type`/`export type` だけ(`import { type X }` は値の import とみなす)。`bun:` は使わない。
 - `main/` を読むのは `main/` だけ。`rpc/` は外を何も読まない。画面が backend から読むのは `rpc/` の型だけ。
 - `electrobun` を読むのは `main/electrobun.ts` と `main/index.ts` だけ。この 2 つは結ぶだけにして判断を置かず、ほかは interface で受けてテストする。
-- Agent SDK と `zod` を読むのは `infra/agent/claude/` だけ(型だけでも)。app は `app/session/cli.ts` の境界の型を使う。
+- Agent SDK を読むのは `infra/agent/claude/` だけ、`zod` を読むのは `infra/agent/claude/` と `infra/filestore/` だけ(どちらも型だけでも)。app は `app/session/cli.ts` の境界の型を使う。
 - `node:child_process` を読むのは `infra/proc/proc.ts` だけ。`Bun.spawn`・`Bun.spawnSync`・`Bun.$` は使わず、infra で `"bun"` を import しない。
 - `process.platform` で分けるのは infra の中だけ。
 - import の決まりは `backend/src/layers.test.ts` が確かめる。確かめを変えたら、同じファイルの見本のテストがまだ全部を捕まえることを見る。
@@ -33,7 +33,9 @@ rpc(画面との契約の型)← main と frontend が読む
 ### 境界の型と保存
 
 - interface は使う側の `app/<ctx>/` に置き、infra の実装に `implements` を付けて型で確かめる。
-- `xxxRow` は `infra/filestore` の外に出さない。読むときは domain の `newXxx`/`parseXxx` で確かめて戻す。
+- 保存の形は zod のスキーマ 1 つで決め、型は `z.infer` で得る。
+- 保存の形は `infra/filestore` の外に出さない。domain の型とは変換でつなぎ、読むときは domain の `newXxx`/`parseXxx` で確かめて戻す。
+- 今ある保存データをそのまま読めるようにし、今ある項目の、書き出す JSON での名前・順・省き方を変えない。
 - ディレクトリの操作は app で直にせず、`Dirs` を通す。
 - トランザクションの仕組みは置かない。`Store` は読み書きを 1 本の Promise の鎖で並べ、一時ファイルに書いてから rename で置き換え、rename に失敗したら一時ファイルを消す。
 
@@ -50,10 +52,13 @@ rpc(画面との契約の型)← main と frontend が読む
 - サービスはクラスにし、コンストラクタは `readonly` のフィールドの `Deps` を 1 つ受ける。
 - domain の種類でない目印のエラー(`QueuedError`)は `app/<ctx>/errors.ts` に `Error` の子で置く。境界の型が投げたものは包まずに投げ直し、包んでよい例外は [error-handling](error-handling.md) の「包み直し」に従う。
 - `stopAll` のあとの `ensureStarted` は `ConflictError` で断る。終える途中に届いた道具の呼び出しで claude を起こさない。
-- app と domain の公開 API の引数と戻り値(一覧の要素も)は値オブジェクトと集約で、素の `string`/`number` にしない。例外は [backend-domain](backend-domain.md) の「値オブジェクト」。
-- 区分は述語で見分け、定義したモジュールの外(Service・main・infra も)で定数と `===` で比べない。足りなければ述語を足す。
-- 空白・小文字化・比べ方・並べ替えは `domain/strings.ts` の助けを使い、JS の `trim`/`toLowerCase`/`sort`/`localeCompare` を使わない(ASCII だけの所は JS でよい)。助けを写さない。エラーの文の引用は `quote`。
-- `Maybe` の形の型は `domain/maybe.ts` の 1 つだけ。一部が無いこともある複数の値は、名前つきの `type` と `Maybe<T>` で返す。
+
+### 型と書き方
+
+- ID・名前・パスのように、確かめる決まりがあるか、取り違えると困る値は、公開 API の引数と戻り値(一覧の要素も)で値オブジェクトにする。ほかの値と、CLI・git・GitHub・プロセスとの間の値は、素の `string`/`number` でよい。
+- 区分、判別共用体、使われないコードの決まりは [typescript](typescript.md) が持つ。
+- 空白・小文字化・比べ方・並べ替えは `domain/strings.ts` の助けを使い、JS の `trim`/`toLowerCase`/`sort`/`localeCompare` を使わない(ASCII だけの所は JS でよい)。助けを写さない。
+- エラーの文の引用は `quote`。`JSON.stringify` は逃がし方がずれるので使わない。
 
 ### 非同期と `signal`
 
@@ -101,6 +106,7 @@ rpc(画面との契約の型)← main と frontend が読む
 
 - 層で置き場所を決めると読む所が一定になる。逆向きの依存はテストの差し替えを壊す。
 - Electrobun は実機でしか動かないので、触れる所を 2 つに閉じ、残りを偽物でテストする。
+- 保存のスキーマが 1 つなら、項目を足すときに読む側と書く側がずれない。
 - 書き手は 1 プロセスなので、書き込みを並べて rename で置き換えれば、トランザクションが無くても途中の状態は残らない。
 - 保存の前に発行すると、画面はまだ無い記録を取りに行く。
 - JS は `await` のたびに割り込まれる。ロックの中と外の待ちを取り違えると、取り合いか、黙って止まる待ち合いになる。
@@ -109,7 +115,7 @@ rpc(画面との契約の型)← main と frontend が読む
 
 ## How to apply
 
-- [ ] 新しい import が、層の向きと、`electrobun`・SDK・`node:child_process` を読んでよいファイルの中にあるか
+- [ ] 新しい import が、層の向きと、`electrobun`・SDK・`zod`・`node:child_process` を読んでよいファイルの中にあるか
 - [ ] 業務の判断を Service や Manager に書いていないか。保存してから発行しているか
 - [ ] I/O のメソッドが `signal` を受けて最後まで渡し、取り消しを包まずに投げているか
 - [ ] `Serial` の `run` の中で、同じ `run` か逆の順のロックを待っていないか。投げっぱなしの仕事が、呼び出し元が待つロックを取っていないか
@@ -117,5 +123,5 @@ rpc(画面との契約の型)← main と frontend が読む
 
 ## 関連
 
-- [error-handling](error-handling.md) / [backend-external](backend-external.md) / [backend-domain](backend-domain.md) / [rpc-api](rpc-api.md) / [testing](testing.md) / [web-architecture](web-architecture.md)
+- [typescript](typescript.md) / [error-handling](error-handling.md) / [backend-external](backend-external.md) / [backend-domain](backend-domain.md) / [rpc-api](rpc-api.md) / [testing](testing.md) / [web-architecture](web-architecture.md)
 - [docs/design.md](../../docs/design.md)

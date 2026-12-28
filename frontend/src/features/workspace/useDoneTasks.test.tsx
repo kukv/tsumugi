@@ -1,12 +1,12 @@
 import { renderHook } from "@testing-library/react";
 import { beforeEach, expect, test } from "vitest";
-import type { WorkspaceView } from "../../api/client";
+import type { AgentStatus, WorkspaceView } from "../../api/client";
 import { sampleTask, sampleTree } from "../../testing/samples";
 import { useDoneTasks } from "./useDoneTasks";
 
 beforeEach(() => localStorage.clear());
 
-const treeWith = (status: string): WorkspaceView[] => [
+const treeWith = (status: AgentStatus): WorkspaceView[] => [
   { ...sampleTree[0], tasks: [{ ...sampleTask, agents: [{ ...sampleTask.agents[0], status }] }] },
 ];
 

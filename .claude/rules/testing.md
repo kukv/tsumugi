@@ -5,8 +5,10 @@ paths:
   - "backend/src/**/*test/**"
   - "backend/src/fspathtest/**"
   - "backend/src/infra/agent/claude/testdata/**"
+  - "backend/src/infra/filestore/testdata/**"
   - "frontend/src/testing/**"
   - "backend/scripts/claude-*.ts"
+  - "e2e/**"
 ---
 
 # Testing
@@ -17,11 +19,12 @@ paths:
 
 - 基準は「この関数が壊れたら使う人が困るか」。意味のあるテストだけを書き、テストの無い型や関数があってよい。
 - 書く: 値オブジェクトの確かめ(異常と境界)、判定・計算・状態の遷移、前提が崩れたときのエラー、入力の正規化、層の境界の約束(不在と壊れた行、`code`、保存の後のイベント)。
-- 書かない: 値を持つだけの型とアクセサ、言語やライブラリが保証する動き、作るだけの関数の戻り値、委譲だけのメソッド。
+- 書かない: 値を持つだけの型とアクセサ、型・言語・ライブラリが保証すること、作るだけの関数の戻り値、委譲だけのメソッド(RPC の要求の結線は除く。下の「main」と「画面」)、定数や文言の写し(投げるエラーの `message` は当たらない。下の「形」で確かめる)、消えたことの確認、偽物や補助そのもの。「条件によって出さない」ことの確認は書いてよい。
+- 同じ決まりは 1 つの層だけで確かめる。決まりは domain、手順は app、変換は main。
 
 ### 形
 
-- backend は `bun:test` で、隣に `*.test.ts` を置く。形は今のファイルに合わせる(domain は `describe("TestXxx")` の中に場合ごとの `test`)。
+- backend は `bun:test` で、隣に `*.test.ts` を置く。形は今のファイルに合わせる。
 - エラーは `instanceof` と `message` で確かめる。投げるエラーごとに、少なくとも 1 つのテストで `message` を丸ごと比べる。
 - テストで共有する補助にはテストを置かない(bun が import した側でもテストを流すことがある)。domain のパッケージの補助は `<pkg>/helpers.test.ts`(境界の検査から外すため)。
 - 層の依存の検査は [backend-architecture](backend-architecture.md) が持つ。
@@ -44,35 +47,51 @@ paths:
 ### app
 
 - 境界の型のメモリの中の偽物は `app/<ctx>/<ctx>test/fake.ts` に置き、`.test.ts` にしない。app のテストは実際のファイルに触れない。
-- 確かめるのは手順・エラーの素通し・イベントの順。業務の決まりは domain のテストが持つ。
+- 確かめるのは手順・エラーの素通し・イベントの順。
 - 偽物が返したものを投げるなら `rejects.toBe(X)`、domain の種類なら `rejects.toBeInstanceOf(...)` で確かめる。
 - 投げっぱなしの仕事は `Recorder.waitFor` で終わりのイベントを待つ。決まった時間で寝ない。
 - 「呼び出しが増えない」を `settle` で流し切るのは、偽物がマイクロタスクだけで決まるときに限る。タイマーや I/O を使う偽物では `waitFor` で待つ。
 - 順番の決まりは、仕事の中で `await` を挟み、`await` せずに並べて呼んで確かめる。
 
+### 保存データ
+
+- `infra/filestore/compat.test.ts` と見本(`testdata/compat/`)は、保存データを読み書きできる約束。落ちたら実装を直し、今あるケースと見本を実装に合わせて変えない。ケースを足すのはよい。
+
 ### main
 
+- RPC の要求の結線は、`backend/src/main/rpc.test.ts` の要求ごとの表 1 つで確かめる。委譲だけでも、要求がある限り、その行も表も消さない。
 - `marshalError` の `code`、画面の型への変換(空でも `[]`)、受け手が投げないことを確かめる。
 - 型を満たすことの確かめは `implements` か既にあるテストに置き、`compose.ts` に重ねない。
 
 ### 画面
 
+- RPC の要求の結線は、画面の側でも `frontend/src/api/electrobun.test.ts` の要求ごとの表 1 つで確かめる。委譲だけでも、要求がある限り、その行も表も消さない。
 - Vitest と Testing Library。隣に `*.test.ts(x)` を置く。偽の `Api` と `ConnectAgentEvents` を `AppContextProvider` で渡す。
 - 利用者の操作と表示で確かめ、state や hook の呼び出しを確かめない。純粋な補助関数は関数ごとに確かめる。
+
+### E2E
+
+- 画面から本物のバックエンドまでの大きな流れだけを確かめる。細かい場合分けは単体のテストに書く。
+- 偽物は Electrobun(`Host`)と利用者の環境(`System`。claude もここ)だけ。本体に E2E 用の分岐を足さない。
+- 画面とバックエンドの子プロセスは標準入出力でつなぎ、ポートを開かない。
+- 要素は役割と見えている名前で引く。待つのは画面の変化で、決まった時間で寝ない。
+- E2E のものは直下の `e2e/` にまとめる(シナリオは `tests/`、画面の入口は `frontend/`、バックエンドを起こす側と偽の claude は `backend/`)。`backend/` と `frontend/` からは `e2e/` を読まない。
 
 ### push の前に
 
 - `mise run test`・`typecheck`・`lint`・`web-lint`・`web-test` と `cd backend && bunx oxfmt --check`、`cd frontend && bun run format:check`・`bunx tsc`(`rpc/` とのずれも見つかる)。
+- 画面の操作・文言か、画面とバックエンドの結線を変えたら、`mise run e2e` も流す。`e2e/` を変えたら、`cd e2e && bun run typecheck`・`lint`・`format:check`・`test` も流す。
 
 ## Why
 
 - 意味のないテストは、実装を変えるたびに追従の手間だけを増やす。絞れば、テストが決まりの仕様として読める。
 - 録画は公開のリポに入る。本物の `claude` は時間とお金とログインが要る。
+- E2E は遅く、落ちたときに原因が絞りにくい。結線の切れ目だけを任せれば、少ない本数で足りる。
 - 寝て待つテストと、`return` で抜けるテストは、壊れていても通る。
 
 ## How to apply
 
-- [ ] 壊れたら困る振る舞いを確かめているか。値を持つだけのテストを足していないか
+- [ ] 壊れたら困る振る舞いを確かめているか。値を持つだけのテストや、ほかの層と重なるテストを足していないか
 - [ ] 一時ディレクトリの外に書いていないか。環境変数を戻したか
 - [ ] 待つのは `waitFor` か。`settle` の偽物はマイクロタスクだけか
 - [ ] Windows でも通るか(パス、子プロセス、`skipIf`)

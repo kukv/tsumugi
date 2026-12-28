@@ -1,6 +1,6 @@
 import { ArchiveRestore, Ellipsis, Settings, Trash2 } from "lucide-react";
 import type { ReactNode } from "react";
-import type { AgentView, TaskView, WorkspaceView } from "../../api/client";
+import type { AgentStatus, AgentView, TaskView, WorkspaceView } from "../../api/client";
 import { useApp } from "../../app/AppProviders";
 import { cx } from "../../ui/cx";
 import { Disclosure } from "../../ui/Disclosure";
@@ -249,7 +249,7 @@ function Row({
 }
 
 // 見る必要がある状態だけ文言を出す。ほかは印で示し、読み上げにだけ入れる。count は対応待ちの件数
-function StatusNote({ status, count }: { status: string; count?: number }) {
+function StatusNote({ status, count }: { status: AgentStatus | "done"; count?: number }) {
   const label = statusLabel(status);
   if (status === "waiting") {
     return <span className="font-medium text-waiting">{count === undefined ? label : `${label} ${count}`}</span>;

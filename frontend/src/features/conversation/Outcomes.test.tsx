@@ -2,7 +2,7 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { expect, test, vi } from "vitest";
-import { ApiError, type PullRequestView } from "../../api/client";
+import { type AgentStatus, ApiError, type PullRequestView } from "../../api/client";
 import type { AgentEvent, ConnectAgentEvents } from "../../app/agentEvents";
 import { useNotice } from "../../app/notice";
 import { useAgentEvents } from "../../app/useAgentEvents";
@@ -40,7 +40,7 @@ function fakeEvents() {
     return () => listeners.delete(onEvent);
   };
   // mutation のキャッシュの知らせは次のタイマーで届くので、そこまで待つ
-  const status = (agentId: string, value: string) =>
+  const status = (agentId: string, value: AgentStatus) =>
     act(async () => {
       listeners.forEach((l) => l({ type: "status", agentId, status: value }));
       await new Promise((resolve) => setTimeout(resolve, 0));
@@ -397,7 +397,7 @@ test("依頼したら「依頼済み」にして、もう押せない", async ()
   expect(requestPullRequest.mock.calls).toEqual([[sampleAgent.id, "warden-tf"]]);
 });
 
-test.each(["idle", "stopped"])("依頼のあと PR が無いまま %s になったら、また押せる", async (end) => {
+test.each<AgentStatus>(["idle", "stopped"])("依頼のあと PR が無いまま %s になったら、また押せる", async (end) => {
   const { user, requestPullRequest, status } = await requestPullRequestOnce();
 
   await status(sampleAgent.id, "working");
@@ -548,7 +548,7 @@ test.each<[string, Partial<PullRequestView>, string]>([
   expect(await screen.findByRole("button", { name })).toBeTruthy();
 });
 
-test.each([
+test.each<[PullRequestView["state"], string]>([
   ["merged", "マージ済み"],
   ["closed", "クローズ"],
 ])("%s では CI を出さない", async (state, label) => {

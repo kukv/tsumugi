@@ -3,6 +3,7 @@
 // Electrobun の形に当てはめるには、interface ではなく type で書く必要がある。
 
 import type {
+  AgentStatus,
   AnswerInput,
   AppliedModelView,
   AttachmentDataView,
@@ -107,7 +108,7 @@ export type TsumugiRPC = {
     // windowFrame は窓の大きさが変わるたびに送る全画面かどうか(main/electrobun.ts)。
     messages: {
       agentEvent: { agentId: string; kind: string };
-      agentStatus: { agentId: string; status: string };
+      agentStatus: { agentId: string; status: AgentStatus };
       taskChanged: { taskId: string };
       attentionOpen: { taskId: string; agentId: string; requestId: string };
       windowFrame: { fullscreen: boolean };

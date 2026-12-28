@@ -1,0 +1,7 @@
+{"kind":"session","at":"2026-06-01T01:02:03.123Z","sessionId":"sess-solo"}
+{"kind":"message","at":"2026-06-01T01:02:04.1Z","role":"user","text":"<b> & 直して"}
+{"kind":"message","at":"2026-06-01T01:02:05.999Z","role":"user","text":"進めて","from":"orchestrator"}
+{"kind":"tool_use","at":"2026-06-01T01:02:06Z","toolUseId":"tool-1","toolName":"TaskList"}
+{"kind":"tool_result","at":"2026-06-01T01:02:07Z","toolUseId":"tool-1"}
+{"kind":"permission_resolved","at":"2026-06-01T01:02:08Z","requestId":"req-1","outcome":"allow","answers":{"形は？":"","色は？":"青"}}
+{"kind":"permission_resolved","at":"2026-06-01T01:02:09Z","requestId":"req-2","outcome":"deny"}

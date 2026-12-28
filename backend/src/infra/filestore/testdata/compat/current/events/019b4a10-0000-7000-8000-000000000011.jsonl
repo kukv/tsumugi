@@ -1,0 +1,4 @@
+{"kind":"message","at":"2026-12-20T01:00:00Z","role":"user","text":"進めて","from":"lead","messageId":"u-3"}
+{"kind":"message","at":"2026-12-20T01:00:01Z","role":"user","text":"見て","to":"app"}
+{"kind":"message","at":"2026-12-20T01:00:02Z","role":"user","text":"新しい会話で続けます","from":"@tsumugi:user"}
+{"kind":"message","at":"2026-12-20T01:00:03Z","role":"assistant","text":"サブエージェントの文"}

@@ -364,6 +364,8 @@ function TimelineItem({ agent, agents, item, focusRef, editing, refocusRef, onEd
     case "cleared":
       return <Divider>会話がクリアされました。これより前のやり取りは、エージェントに引き継がれません。</Divider>;
     default:
+      // 型の上では来ない。届いても何も出さない
+      item.kind satisfies never;
       return null;
   }
 }

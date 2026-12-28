@@ -57,6 +57,10 @@ run = "cd frontend && bun run lint"
 description = "画面のコードを Oxfmt で整形する"
 run = "cd frontend && bun run format"
 
+[tasks.e2e]
+description = "画面から本物のバックエンドまでを通す E2E を流す(claude と Electrobun は偽物)"
+run = "cd e2e && bunx playwright install webkit && bun run e2e"
+
 [tasks.release]
 description = "次の版(yyyy.MM.dd.NNN)のタグを origin/main に打って push する(リリースが始まる)"
 # 確認を聞くので、端末をそのまま渡す

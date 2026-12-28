@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { userEvent, within } from "storybook/test";
+import type { AgentStatus } from "../../api/client";
 import { sampleLead, sampleTask, sampleTeamAgent, sampleTeamTask, sampleTree } from "../../testing/samples";
 import { withApi } from "../../testing/StoryProviders";
 import { Sidebar } from "./Sidebar";
@@ -49,9 +50,9 @@ export const 通常: Story = {};
 
 export const エージェントを選んでいる: Story = { args: { selectedAgentId: sampleTeamAgent.id } };
 
-const statuses = ["starting", "working", "waiting", "done", "idle", "stopped"];
+const statuses: (AgentStatus | "done")[] = ["starting", "working", "waiting", "done", "idle", "stopped"];
 // 完了は画面が付ける。エージェントの状態としては待機中
-const agentStatusOf = (status: string) => (status === "done" ? "idle" : status);
+const agentStatusOf = (status: AgentStatus | "done") => (status === "done" ? "idle" : status);
 
 // 状態ごとの印と文言。上はソロ、下はリードのいるタスク
 export const 状態の一覧: Story = {

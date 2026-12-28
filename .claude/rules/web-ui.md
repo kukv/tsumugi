@@ -2,6 +2,8 @@
 paths:
   - "frontend/src/ui/**"
   - "frontend/src/theme/**"
+  - "frontend/src/features/**"
+  - "frontend/src/app/**"
   - "frontend/**/*.stories.tsx"
 ---
 
@@ -12,7 +14,7 @@ paths:
 ### 部品層
 
 - 部品は `ui/` の自前の層に置く。土台は Radix UI + Tailwind CSS v4 + `lucide-react`。MUI は使わない。
-- Radix は `ui/` の中でだけ読む。
+- Radix は `ui/` の中でだけ読む(Oxlint が確かめる)。画面で要るなら、`ui/` に部品を足す。
 - 部品はデータを取らない。値とコールバックを props で受ける。
 - クラス名は `cx`(`ui/cx.ts`)でつなぐ。
 
@@ -49,7 +51,7 @@ paths:
 
 ## How to apply
 
-- [ ] 画面で `@radix-ui/*` を読んでいないか。部品の中で `useQuery` を呼んでいないか
+- [ ] 部品の中で `useQuery` を呼んでいないか
 - [ ] `#b8f5d0` や `white/10` を直に書いていないか
 - [ ] 新しい部品と画面に Story を置いたか
 - [ ] ラベルが体言止めか。通知とエラーに説明を足していないか

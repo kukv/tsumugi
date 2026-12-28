@@ -1,3 +1,5 @@
+import type { AgentStatus } from "../api/client";
+
 // 通知から開く会話と、その返事待ちの確認
 export type OpenTarget = { taskId: string; agentId: string; requestId: string };
 
@@ -5,7 +7,7 @@ export type OpenTarget = { taskId: string; agentId: string; requestId: string };
 // task はタスクの形(エージェントの増減)か表示名が変わったこと、open は通知が押されたこと
 export type AgentEvent =
   | { type: "event"; agentId: string; kind: string }
-  | { type: "status"; agentId: string; status: string }
+  | { type: "status"; agentId: string; status: AgentStatus }
   | { type: "task"; taskId: string }
   | ({ type: "open" } & OpenTarget);
 

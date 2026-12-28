@@ -10,7 +10,7 @@ import { newEnv, leadTask, stopLive } from "./helpers.test";
 import { handlers } from "./rpc";
 import { Service } from "./service";
 
-// 受け手を 1 つずつ書くので、抜けと、投げないことを確かめる。
+// 受け手を 1 つずつ書くので、結線と、投げないことを確かめる。
 
 // 予期しないエラーはログに出すので、テストの出力を汚さないように止める
 let logged: Mock<typeof console.error>;
@@ -22,64 +22,106 @@ afterEach(async () => {
   await stopLive();
 });
 
-// requestKeys は TsumugiRPC の bun の要求の名前。satisfies で、抜けも余りも型の誤りにする
-const requestKeys = {
-  tree: true,
-  warnings: true,
-  repos: true,
-  createWorkspace: true,
-  createTask: true,
-  timeline: true,
-  commands: true,
-  models: true,
-  appliedModel: true,
-  setModel: true,
-  addAttachment: true,
-  removeAttachment: true,
-  attachmentData: true,
-  send: true,
-  rewrite: true,
-  interrupt: true,
-  respondPermission: true,
-  answerQuestion: true,
-  changes: true,
-  pullRequest: true,
-  requestPullRequest: true,
-  renameTask: true,
-  checkClose: true,
-  closeTask: true,
-  discardTask: true,
-  archiveTask: true,
-  restoreTask: true,
-  setViewing: true,
-  closeWorkspace: true,
-  openPolicy: true,
-  policy: true,
-  savePolicy: true,
-  setSpecReview: true,
-  setSandbox: true,
-  renameWorkspace: true,
-  settings: true,
-  saveLocations: true,
-  checkLocation: true,
-  suggestedRepoRoot: true,
-  pickFolder: true,
-  openUrl: true,
-  planUsage: true,
-  contextUsage: true,
-} as const satisfies Record<keyof TsumugiRPC["bun"]["requests"], true>;
+type Requests = TsumugiRPC["bun"]["requests"];
+
+type Case<K extends keyof Requests> = { params: Requests[K]["params"]; args: unknown[] };
+
+const taskInput = {
+  workspace: "workspace",
+  name: "name",
+  repos: [{ repo: "repo", base: "base" }],
+  firstMessage: "first",
+};
+const choice = { model: "model", effort: "effort" };
+const attachments = ["attachment"];
+const answers = [{ question: "question", labels: ["label"], other: "other" }];
+const locations = { repoRoots: ["repoRoot"], workspaceRoot: "workspaceRoot" };
+
+// 要求ごとの params と、Service のメソッドに渡る引数。引数の値はどれも違うので、取り違えると落ちる。
+// 型が同じ要求(closeTask と discardTask など)の取り違えは型検査では見つからないので、ここで確かめる
+const wiring: { [K in keyof Requests]: Case<K> } = {
+  tree: { params: undefined, args: [] },
+  warnings: { params: undefined, args: [] },
+  repos: { params: undefined, args: [] },
+  createWorkspace: { params: { name: "name" }, args: ["name"] },
+  createTask: { params: { input: taskInput }, args: [taskInput] },
+  timeline: { params: { agentId: "agent" }, args: ["agent"] },
+  commands: { params: { agentId: "agent" }, args: ["agent"] },
+  rewrite: { params: { agentId: "agent", messageId: "message", text: "text" }, args: ["agent", "message", "text"] },
+  models: { params: undefined, args: [] },
+  appliedModel: { params: { agentId: "agent" }, args: ["agent"] },
+  setModel: { params: { taskId: "task", choice }, args: ["task", choice] },
+  addAttachment: { params: { agentId: "agent", name: "name", data: "data" }, args: ["agent", "name", "data"] },
+  removeAttachment: { params: { agentId: "agent", attachmentId: "attachment" }, args: ["agent", "attachment"] },
+  attachmentData: { params: { agentId: "agent", attachmentId: "attachment" }, args: ["agent", "attachment"] },
+  send: { params: { agentId: "agent", text: "text", attachments }, args: ["agent", "text", attachments] },
+  interrupt: { params: { agentId: "agent" }, args: ["agent"] },
+  respondPermission: {
+    params: { agentId: "agent", requestId: "request", allow: true },
+    args: ["agent", "request", true],
+  },
+  answerQuestion: { params: { agentId: "agent", requestId: "request", answers }, args: ["agent", "request", answers] },
+  changes: { params: { agentId: "agent", worktree: "worktree" }, args: ["agent", "worktree"] },
+  pullRequest: { params: { agentId: "agent", worktree: "worktree" }, args: ["agent", "worktree"] },
+  requestPullRequest: { params: { agentId: "agent", worktree: "worktree" }, args: ["agent", "worktree"] },
+  renameTask: { params: { taskId: "task", title: "title" }, args: ["task", "title"] },
+  checkClose: { params: { taskId: "task" }, args: ["task"] },
+  closeTask: { params: { taskId: "task" }, args: ["task"] },
+  discardTask: { params: { taskId: "task" }, args: ["task"] },
+  archiveTask: { params: { taskId: "task" }, args: ["task"] },
+  restoreTask: { params: { taskId: "task" }, args: ["task"] },
+  setViewing: { params: { agentId: "agent" }, args: ["agent"] },
+  closeWorkspace: { params: { name: "name", removeDir: true }, args: ["name", true] },
+  openPolicy: { params: { name: "name" }, args: ["name"] },
+  policy: { params: { name: "name" }, args: ["name"] },
+  savePolicy: { params: { name: "name", text: "text", base: "base" }, args: ["name", "text", "base"] },
+  setSpecReview: { params: { name: "name", on: false }, args: ["name", false] },
+  setSandbox: { params: { name: "name", on: false }, args: ["name", false] },
+  renameWorkspace: { params: { name: "name", title: "title" }, args: ["name", "title"] },
+  settings: { params: undefined, args: [] },
+  saveLocations: { params: { input: locations }, args: [locations] },
+  checkLocation: { params: { path: "path" }, args: ["path"] },
+  suggestedRepoRoot: { params: undefined, args: [] },
+  pickFolder: { params: undefined, args: [] },
+  openUrl: { params: { url: "url" }, args: ["url"] },
+  planUsage: { params: undefined, args: [] },
+  contextUsage: { params: { agentId: "agent" }, args: ["agent"] },
+};
 
 function env(ws: readonly workspace.Workspace[] = []) {
   const e = newEnv(ws, [], []);
   return { ...e, h: handlers(e.s, errorMarshaler(e.deps.settings)) };
 }
 
-describe("handlers", () => {
-  test("受け手は要求と同じ数だけある", () => {
-    const { h } = env();
-    expect(Object.keys(h).sort()).toEqual(Object.keys(requestKeys).sort());
-  });
+describe("handlers の結線", () => {
+  test.each(Object.entries(wiring))("%s は同じ名前の Service のメソッドに引数を渡し、結果を返す", async (name, c) => {
+    const calls: unknown[][] = [];
+    const mark = { from: name };
+    // どのメソッドも呼ばれた名前と引数を残すだけの偽物なので、型は Service として渡す
+    const service = new Proxy(
+      {},
+      {
+        get:
+          (_, method) =>
+          (...args: unknown[]) => {
+            calls.push([method, ...args]);
+            return mark;
+          },
+      },
+    ) as Service;
+    const h = handlers(service, () => Promise.reject(new Error("呼ばれないはず")));
 
+    const handler = Reflect.get(h, name) as (params: unknown) => Promise<unknown>;
+    const got = await handler(c.params);
+
+    expect(calls).toEqual([[name, ...c.args]]);
+    // オブジェクトと配列の引数は、写しではなく届いたものをそのまま渡す
+    for (const [i, arg] of c.args.entries()) expect(calls[0]?.[i + 1]).toBe(arg);
+    expect(got).toEqual({ ok: true, value: mark });
+  });
+});
+
+describe("handlers", () => {
   test("成功は ok と値で返す", async () => {
     const { h } = env();
     expect(await h.warnings(undefined)).toEqual({ ok: true, value: ["版が違います"] });

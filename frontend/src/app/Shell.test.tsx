@@ -1,7 +1,7 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
-import type { AgentView, Api, TaskView, WorkspaceView } from "../api/client";
+import type { AgentStatus, AgentView, Api, TaskView, WorkspaceView } from "../api/client";
 import { failing, fakeApi, pending } from "../testing/fakeApi";
 import { renderWithApi } from "../testing/render";
 import {
@@ -1016,7 +1016,7 @@ test("「方針を編集」で、選んでいるワークスペースの方針�
 });
 
 // sampleTeamTask のメンバー全員を同じ状態にしたツリー。先頭のタスク(fix-warden-login)はそのまま
-const teamTree = (status: string): WorkspaceView[] => [
+const teamTree = (status: AgentStatus): WorkspaceView[] => [
   {
     ...sampleTree[0],
     tasks: [sampleTask, { ...sampleTeamTask, agents: sampleTeamTask.agents.map((a) => ({ ...a, status })) }],
@@ -1083,7 +1083,7 @@ function archiving(from: WorkspaceView[] = sampleTree): Partial<Api> {
 }
 
 test("手の空いたタスクは確かめずにアーカイブし、サイドバーから戻せる", async () => {
-  const idle = { ...sampleTask, agents: sampleTask.agents.map((a) => ({ ...a, status: "idle" })) };
+  const idle: TaskView = { ...sampleTask, agents: sampleTask.agents.map((a) => ({ ...a, status: "idle" })) };
   const { user } = await start(archiving([{ ...sampleTree[0], tasks: [idle, sampleTeamTask] }]));
   await pick(user, "タスクのメニュー", "アーカイブ");
 
@@ -1123,7 +1123,7 @@ test("アーカイブ済みのタスクを削除できる", async () => {
 test("アーカイブに失敗したら、通知で知らせる", async () => {
   clearNotice();
   const user = userEvent.setup();
-  const idle = { ...sampleTask, agents: sampleTask.agents.map((a) => ({ ...a, status: "idle" })) };
+  const idle: TaskView = { ...sampleTask, agents: sampleTask.agents.map((a) => ({ ...a, status: "idle" })) };
   renderWithApi(
     <>
       <Shell />

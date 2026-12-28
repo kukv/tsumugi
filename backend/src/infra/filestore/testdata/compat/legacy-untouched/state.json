@@ -1,0 +1,122 @@
+{
+  "version": 2,
+  "imported": true,
+  "settings": {
+    "repoRoots": [
+      "/ghq"
+    ],
+    "workspaceRoot": "/ws"
+  },
+  "workspaces": [
+    {
+      "name": "alpha",
+      "dir": "/ws/alpha",
+      "repos": [
+        "/ghq/github.com/example/app"
+      ]
+    },
+    {
+      "name": "beta",
+      "dir": "/ws/beta",
+      "repos": []
+    }
+  ],
+  "tasks": [
+    {
+      "id": "019b4a10-0000-7000-8000-000000000101",
+      "workspace": "alpha",
+      "name": "fix/login",
+      "dir": "/ws/alpha/tasks/fix-login",
+      "mode": "solo",
+      "agents": [
+        {
+          "id": "019b4a10-0000-7000-8000-000000000111",
+          "name": "app",
+          "repo": "/ghq/github.com/example/app",
+          "repoDir": "/ghq/github.com/example/app",
+          "worktree": "/ws/alpha/tasks/fix-login/app",
+          "branch": "fix/login",
+          "base": "main",
+          "sessionId": "sess-solo"
+        }
+      ]
+    },
+    {
+      "id": "019b4a10-0000-7000-8000-000000000102",
+      "workspace": "alpha",
+      "name": "feat/search",
+      "dir": "/ws/alpha/tasks/feat-search",
+      "mode": "orchestrated",
+      "agents": [
+        {
+          "id": "019b4a10-0000-7000-8000-000000000122",
+          "role": "agent",
+          "name": "app",
+          "repo": "/ghq/github.com/example/app",
+          "repoDir": "/ghq/github.com/example/app",
+          "worktree": "/ws/alpha/tasks/feat-search/app",
+          "branch": "feat/search-2",
+          "base": "main"
+        }
+      ],
+      "lead": {
+        "id": "019b4a10-0000-7000-8000-000000000121",
+        "role": "orchestrator",
+        "name": "orchestrator",
+        "repo": "",
+        "repoDir": "",
+        "worktree": "/ws/alpha/tasks/feat-search",
+        "branch": "",
+        "base": "",
+        "sessionId": "sess-orchestrator"
+      },
+      "checkouts": [
+        {
+          "name": "app",
+          "repo": "/ghq/github.com/example/app",
+          "repoDir": "/ghq/github.com/example/app",
+          "worktree": "/ws/alpha/tasks/feat-search/app",
+          "base": "main"
+        }
+      ]
+    },
+    {
+      "id": "019b4a10-0000-7000-8000-000000000103",
+      "workspace": "alpha",
+      "name": "調べもの",
+      "dir": "/ws/alpha/tasks/調べもの",
+      "mode": "orchestrated",
+      "agents": [],
+      "lead": {
+        "id": "019b4a10-0000-7000-8000-000000000131",
+        "role": "orchestrator",
+        "name": "orchestrator",
+        "repo": "",
+        "repoDir": "",
+        "worktree": "/ws/alpha/tasks/調べもの",
+        "branch": "",
+        "base": ""
+      }
+    }
+  ],
+  "outbox": {
+    "019b4a10-0000-7000-8000-000000000121": [
+      {
+        "kind": "message",
+        "at": "2026-06-01T01:02:04Z",
+        "role": "user",
+        "text": "見て",
+        "to": "app"
+      }
+    ],
+    "019b4a10-0000-7000-8000-000000000122": [
+      {
+        "kind": "message",
+        "at": "2026-06-01T01:02:03.987Z",
+        "role": "user",
+        "text": "進めて",
+        "from": "orchestrator"
+      }
+    ]
+  }
+}

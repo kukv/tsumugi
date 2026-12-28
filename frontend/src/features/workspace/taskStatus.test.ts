@@ -1,15 +1,15 @@
 import { expect, test } from "vitest";
-import type { TaskView } from "../../api/client";
+import type { AgentStatus, TaskView } from "../../api/client";
 import { sampleTeamTask } from "../../testing/samples";
 import { nextDone, taskActivity } from "./taskStatus";
 
 // 先頭がリード、続きがエージェント
-const taskWith = (...statuses: string[]): TaskView => ({
+const taskWith = (...statuses: AgentStatus[]): TaskView => ({
   ...sampleTeamTask,
   agents: statuses.map((status, i) => ({ ...sampleTeamTask.agents[i], status })),
 });
 
-test.each([
+test.each<[string, AgentStatus[], string]>([
   ["対応待ちは作業中より先", ["working", "waiting"], "waiting"],
   ["リードが待っていても、エージェントが動いていれば作業中", ["idle", "working"], "working"],
   ["起動中も作業中", ["starting"], "working"],

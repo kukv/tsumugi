@@ -1,7 +1,7 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
-import type { TaskView, WorkspaceView } from "../../api/client";
+import type { AgentView, TaskView, WorkspaceView } from "../../api/client";
 import { sampleLead, sampleTask, sampleTeamTask, sampleTree } from "../../testing/samples";
 import { WaitingMenu } from "./WaitingMenu";
 
@@ -14,7 +14,7 @@ async function open(workspaces: WorkspaceView[]) {
 }
 
 test("全ワークスペースの返事待ちを、リードも含めて名前と場所で並べ、押すとその会話を選ぶ", async () => {
-  const lead = { ...sampleLead, status: "waiting" };
+  const lead: AgentView = { ...sampleLead, status: "waiting" };
   const team: TaskView = { ...sampleTeamTask, workspace: "task-mgmt", agents: [lead] };
   const { user, onPick, menu } = await open([sampleTree[0], { ...sampleTree[1], tasks: [team] }]);
 
