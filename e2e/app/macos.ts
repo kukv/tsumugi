@@ -113,17 +113,16 @@ export const macos: Platform = {
   connect: async (launcher) => {
     // 窓を持つのは launcher が起こした bun
     let pid = "";
-    const hasWindow = async () => {
+    const isReady = async () => {
       pid = spawnSync("pgrep", ["-P", String(launcher)], { encoding: "utf8" })
         .stdout.trim()
         .split("\n")[0];
       if (pid === "") throw new Error("アプリの本体がまだ起きていません");
-      const { count } = JSON.parse(await runAx("windows", pid)) as { count: number };
-      if (count === 0) throw new Error("窓がまだありません");
+      await runAx("settle", pid);
       // ここに無ければ、ふだんのアプリの場所に書いているかもしれないので、操作を始めない
       if (!existsSync(webkitData)) throw new Error(`画面のデータが ${webkitData} に書かれません`);
     };
-    await waitFor("アプリの窓が開く", hasWindow, startTimeoutMs);
+    await waitFor("アプリの画面を操作できる", isReady, startTimeoutMs);
     return {
       screen: screenOf(pid),
       quit: async () => {

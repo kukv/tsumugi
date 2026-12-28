@@ -1,7 +1,7 @@
 // 動いている macOS のアプリの画面を、アクセシビリティ(AXUIElement)で読み、操作する道具。macos.ts が呼ぶ。
 // 使い方: ax trusted | ax <命令> <pid> [<引数>] [<役割> <名前>]...
 //   trusted                  アクセシビリティの許可があるか。許可を求める窓は出さない
-//   windows <pid>            窓の数
+//   settle <pid>             窓の中の画面を操作できるか。できるまでくり返し呼ぶ
 //   dump <pid>               見えている要素の一覧(人が読むため)
 //   read <pid> <要素>        当たる要素の全部の、中の文字・値・押せるか
 //   press <pid> <要素>       押す。ほかの要素に隠れていれば、押さずに失敗する
@@ -91,6 +91,13 @@ func find(_ root: AXUIElement, _ path: ArraySlice<String>) -> [AXUIElement] {
   return found.flatMap { find($0, path.dropFirst(2)) }
 }
 
+// 画面の中の位置と大きさ。分からなければ空
+func frame(_ e: AXUIElement) -> CGRect {
+  var rect = CGRect.null
+  if let value = attribute(e, "AXFrame") { AXValueGetValue(value as! AXValue, .cgRect, &rect) }
+  return rect
+}
+
 // (x, y) に見えているのが e か、その中身か
 func shows(_ app: AXUIElement, _ e: AXUIElement, _ x: CGFloat, _ y: CGFloat) -> Bool {
   var hit: AXUIElement?
@@ -105,38 +112,20 @@ func shows(_ app: AXUIElement, _ e: AXUIElement, _ x: CGFloat, _ y: CGFloat) -> 
 // e の一部でも見えていて、押せるか。WebKit は枠を本当より大きく答えることがあり、真ん中が e の外に出るので、
 // 枠の中を格子に分けて、どこかに e が見えるかを調べる
 func visible(_ app: AXUIElement, _ e: AXUIElement) -> Bool {
-  var frame = CGRect.zero
-  guard let value = attribute(e, "AXFrame"), AXValueGetValue(value as! AXValue, .cgRect, &frame) else { return false }
-  if shows(app, e, frame.midX, frame.midY) { return true }
+  let own = frame(e)
+  if shows(app, e, own.midX, own.midY) { return true }
   let steps = stride(from: 0.05, to: 1, by: 0.1)
   return steps.contains { dy in
-    steps.contains { dx in shows(app, e, frame.minX + frame.width * dx, frame.minY + frame.height * dy) }
+    steps.contains { dx in shows(app, e, own.minX + own.width * dx, own.minY + own.height * dy) }
   }
 }
 
-// 確かめ用: 隠れているとみなした理由
-func why(_ app: AXUIElement, _ e: AXUIElement) -> String {
-  var frame = CGRect.zero
-  guard let value = attribute(e, "AXFrame") else { return "枠がありません" }
-  AXValueGetValue(value as! AXValue, .cgRect, &frame)
-  var lines = ["枠=\(frame)"]
-  for (label, root) in [("アプリ", app), ("全体", AXUIElementCreateSystemWide())] {
-    var hit: AXUIElement?
-    let error = AXUIElementCopyElementAtPosition(root, Float(frame.midX), Float(frame.midY), &hit)
-    var chain: [String] = []
-    while let c = hit, chain.count < 12 {
-      var pid: pid_t = 0
-      AXUIElementGetPid(c, &pid)
-      chain.append("\(string(c, kAXRoleAttribute))「\(name(c).prefix(30))」pid=\(pid) 同じ=\(CFEqual(c, e))")
-      hit = element(c, kAXParentAttribute)
-    }
-    lines.append("\(label): \(error.rawValue) \(chain.joined(separator: " < "))")
-  }
-  var own: pid_t = 0
-  AXUIElementGetPid(app, &own)
-  lines.append("前にある=\(NSRunningApplication(processIdentifier: own)?.isActive ?? false)")
-  lines.append("前のアプリ=\(NSWorkspace.shared.frontmostApplication?.localizedName ?? "")")
-  return lines.joined(separator: "\n")
+// 隠れているとみなした理由
+func covering(_ app: AXUIElement, _ e: AXUIElement) -> String {
+  let own = frame(e)
+  var hit: AXUIElement?
+  AXUIElementCopyElementAtPosition(app, Float(own.midX), Float(own.midY), &hit)
+  return "枠 \(own) の真ん中に見えているのは \(hit.map { "\(string($0, kAXRoleAttribute))「\(name($0))」" } ?? "無し")"
 }
 
 let args = Array(CommandLine.arguments.dropFirst())
@@ -155,8 +144,19 @@ func only(_ path: ArraySlice<String>) -> AXUIElement {
 }
 
 switch args[0] {
-case "windows":
-  output(["count": (attribute(app, kAXWindowsAttribute) as? [AXUIElement])?.count ?? 0])
+case "settle":
+  guard let window = (attribute(app, kAXWindowsAttribute) as? [AXUIElement])?.first else { fail("窓がまだありません") }
+  var page: AXUIElement?
+  walk(window) { e, _ in if string(e, kAXRoleAttribute) == "AXWebArea" { page = e } }
+  guard let page else { fail("窓の中の画面がまだありません") }
+  let outer = frame(window)
+  if !outer.intersects(frame(page)) {
+    // Electrobun は画面を窓の外に作ってから窓に入れ、WebKit はその位置を覚えたままのことがある。
+    // 窓が動くと伝え直されるので、少しだけ動かす
+    var moved = CGPoint(x: outer.minX + 1, y: outer.minY)
+    AXUIElementSetAttributeValue(window, kAXPositionAttribute as CFString, AXValueCreate(.cgPoint, &moved)!)
+    fail("画面の位置 \(frame(page)) が、窓 \(outer) の外にあります")
+  }
 case "dump":
   walk(app) { e, depth in
     let value = string(e, kAXValueAttribute)
@@ -172,7 +172,7 @@ case "press":
   if args[2] != "menuitem" {
     // 画面の外にあれば、見える所まで送る(送れない要素もあるので、結果は下で見る)
     AXUIElementPerformAction(e, "AXScrollToVisible" as CFString)
-    if !visible(app, e) { fail("隠れていて押せません\n\(why(app, e))") }
+    if !visible(app, e) { fail("隠れていて押せません: \(covering(app, e))") }
   }
   let pressed = AXUIElementPerformAction(e, kAXPressAction as CFString)
   if pressed != .success { fail("押したあとの返事がありません(AXError \(pressed.rawValue))", code: 2) }
