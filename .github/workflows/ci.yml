@@ -70,6 +70,37 @@ jobs:
         working-directory: e2e
         run: bun run typecheck
 
+  linux:
+    # WSL の中で動かす、画面なしの tsumugi のための検査。バックエンドのテストと、実行ファイルのビルドを確かめる。
+    # 型検査と lint は OS で変わらず、Hutch が要るので、ts の job に任せる
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+        with:
+          persist-credentials: false
+
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          install_args: bun
+
+      - name: Install
+        run: bun install --frozen-lockfile
+
+      - name: Test
+        run: bun test
+
+      # 画面なしの入口はまだ無いので、届いた 1 通を返すだけの見本で、Agent SDK を含めて 1 つにまとまることを確かめる
+      - name: Build headless sample
+        run: ../.github/scripts/build-headless.sh src/infra/stdio/testdata/echo.ts "${RUNNER_TEMP}/headless"
+
+      # まとめた実行ファイルと、上限に近い大きさの 1 通を往復する
+      - name: Test headless sample
+        run: TSUMUGI_HEADLESS_BIN="${RUNNER_TEMP}/headless" bun test src/infra/stdio
+
   ts:
     # TS 版(backend/)の型検査とテストとビルド。配る OS の両方で流す。
     strategy:
