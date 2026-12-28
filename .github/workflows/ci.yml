@@ -124,7 +124,8 @@ jobs:
       # hutch test は引数を bun test にそのまま渡すので、junit の reporter で 1 件ずつの結果を出させ、
       # <skipped> の付いた testcase を名前で拾う(要約の " N skip" は数しか分からず、どれが飛んだかを見分けられない)。
       # workspacedir.test.ts の ScanSkipsUnreadableWorkspace は、Windows では chmod で読めないディレクトリを作れないので、いつも飛ぶ。
-      # これだけを、ファイルと名前の組で除く。hook.test.ts は、リンクのテストが cannotSymlink で、ブランチの無い worktree のテストが
+      # secret.test.ts の MacDataVolume は、macOS だけの書き方を確かめるので、いつも飛ぶ。
+      # この 2 つだけを、ファイルと名前の組で除く。hook.test.ts は、リンクのテストが cannotSymlink で、ブランチの無い worktree のテストが
       # noGit で飛ぶだけで、Windows だからいつも飛ぶテストは無いので、除くものは無い。
       # どれかのファイルで 1 件も流れなかったときも落とす(ファイルの移動や改名で当たらなくなったのを見落とさない)。
       # ほかのテストが落ちても流す。
@@ -133,7 +134,8 @@ jobs:
         shell: pwsh
         working-directory: backend
         run: |
-          $files = @("src/infra/agent/guard.test.ts", "src/infra/agent/claude/hook.test.ts", "src/infra/workspacedir/workspacedir.test.ts")
+          $files = @("src/infra/agent/guard.test.ts", "src/infra/agent/secret.test.ts", "src/infra/agent/claude/hook.test.ts", "src/infra/workspacedir/workspacedir.test.ts")
+          $always = @("src/infra/workspacedir/workspacedir.test.ts:ScanSkipsUnreadableWorkspace", "src/infra/agent/secret.test.ts:MacDataVolume")
           $report = Join-Path $env:RUNNER_TEMP "security-tests.xml"
           hutch test --reporter=junit "--reporter-outfile=$report" @files
           if ($LASTEXITCODE -ne 0) { Write-Output "::error::守りに関わるテストが落ちた"; exit 1 }
@@ -142,8 +144,7 @@ jobs:
           # Windows で区切りが \ になっても当たるよう、ファイルは / にそろえて比べる(下の件数の数えでも同じ)
           $skipped = @($cases | Where-Object {
             $_.SelectSingleNode("skipped") -and -not (
-              ($_.GetAttribute("file") -replace "\\", "/") -eq "src/infra/workspacedir/workspacedir.test.ts" -and
-              $_.GetAttribute("name") -eq "ScanSkipsUnreadableWorkspace")
+              (($_.GetAttribute("file") -replace "\\", "/") + ":" + $_.GetAttribute("name")) -in $always)
           })
           foreach ($c in $skipped) { Write-Output "::error::守りに関わるテストが飛ばされた: $($c.GetAttribute("file")) $($c.GetAttribute("classname")) > $($c.GetAttribute("name"))" }
           $failed = $skipped.Count -gt 0
