@@ -72,6 +72,7 @@ const messages = {
   attentionOpen: false,
   windowFrame: false,
   notice: true,
+  withdraw: true,
   badge: true,
 } satisfies Record<keyof TsumugiRPC["webview"]["messages"] | keyof RemotePushes, boolean>;
 

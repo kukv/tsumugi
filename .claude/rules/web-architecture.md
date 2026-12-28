@@ -23,7 +23,12 @@ paths:
 - 相手は同じ機械の bun なので、クエリも更新も `networkMode: "always"` にし、オフラインでも止めない。つながったら取り直す(`refetchOnReconnect`)。
 - 更新が成功したら、影響するクエリを無効化する。
 - バックエンドで起きた変化は、bun からのイベントで無効化する。イベントとクエリキーの対応は `app/useAgentEvents.ts` だけに置く。バックエンドの変化で古くなるキーを足したら、そこにも足す。
-- クエリキーは `[名前, ID]` の順にし、`app/queryKeys.ts` だけで作る。
+- クエリキーは `app/queryKeys.ts` の `queryKeysFor(machine)` だけで作り、部品では `useApp()` の `keys` を使う。手元の PC は `[名前, ID]` の順にし、手元以外は前に `["machine", PC の ID]` を付ける。
+
+### PC ごとに分ける
+
+- 触る PC は `MachineScope` で決め、部品に PC の ID を配らない。
+- PC ごとに分ける `localStorage` のキーは `storageKey` で作る。手元のキーは変えない。
 
 ### ドメインロジックを TS に写さない
 
@@ -56,7 +61,7 @@ paths:
 ## How to apply
 
 - [ ] バックエンドのデータを `useState` に写していないか
-- [ ] 新しいクエリキーが `[名前, ID]` の順か。バックエンドの変化で古くなるなら `useAgentEvents.ts` に足したか
+- [ ] 新しいクエリキーを `queryKeysFor` に足したか。バックエンドの変化で古くなるなら `useAgentEvents.ts` に足したか
 - [ ] `useMutation` の成功で無効化しているか
 - [ ] `tool_use` と `tool_result` の組み合わせなど、ドメインの判断を TS で組み直していないか
 - [ ] `message` から値を取り出していないか
