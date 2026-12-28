@@ -4,6 +4,7 @@ import * as attachment from "../../domain/attachment/attachment";
 import { ConflictError, ValidationError } from "../../domain/errors";
 import type * as task from "../../domain/task/task";
 import * as timeline from "../../domain/timeline/timeline";
+import * as timelinetest from "../../timelinetest/timelinetest";
 import {
   deliver,
   type Env,
@@ -24,11 +25,11 @@ import {
   waitStatus,
 } from "./helpers.test";
 
-const session = (id: string) => new timeline.Event({ kind: "session", at: now, sessionID: id });
+const session = (id: string) => timelinetest.event({ kind: "session", at: now, sessionID: id });
 const answer = (id: string) =>
-  new timeline.Event({ kind: "message", at: now, role: "assistant", text: id, messageID: id });
+  timelinetest.event({ kind: "message", at: now, role: "assistant", text: id, messageID: id });
 const use = (id: string, toolName = "Bash") =>
-  new timeline.Event({ kind: "tool_use", at: now, toolUseID: id, toolName, messageID: id });
+  timelinetest.event({ kind: "tool_use", at: now, toolUseID: id, toolName, messageID: id });
 
 // emit は最後のプロセスから記録を流し、全部が保存されるまで待つ。
 async function emit(e: Env, ...evs: timeline.Event[]): Promise<void> {
@@ -46,7 +47,7 @@ async function turn(e: Env, text: string, id: string, ...before: timeline.Event[
 const rewrite = (e: Env, messageID: string, text: string, review = false) =>
   e.m.rewrite(e.id, { messageID, text, review });
 
-const texts = async (e: Env) => (await e.m.timeline(e.id)).map((it) => it.text);
+const texts = async (e: Env) => timelinetest.open(await e.m.timeline(e.id)).map((it) => it.text);
 
 // leadEnv は id をリードにした環境を作る。エージェント web が 1 体いる。
 function leadEnv(): Env {
@@ -84,7 +85,7 @@ describe("TestRewrite", () => {
     expect(e.cli.last().sent()).toEqual(["二の直し"]);
     expect(e.cli.last().sentMessageIDs()).toEqual(["m3"]);
     expect(await texts(e)).toEqual(["一", "A1", "二の直し"]);
-    const items = await e.m.timeline(e.id);
+    const items = timelinetest.open(await e.m.timeline(e.id));
     expect(items.map((it) => it.rewritable)).toEqual([true, false, true]);
     // 書き直しが済んだあとは、ふつうに再開する
     await emit(e, session("s1"), answer("A3"), turnEnd());
@@ -176,15 +177,15 @@ describe("TestRewrite", () => {
     const e = newEnv("");
     await turn(e, "一", "A1");
     await turn(e, "二", "A2");
-    expect((await e.m.timeline(e.id)).map((it) => it.rewritable)).toEqual([true, false, true, false]);
+    expect(timelinetest.open(await e.m.timeline(e.id)).map((it) => it.rewritable)).toEqual([true, false, true, false]);
     await send(e, "三");
-    await emit(e, session("s1"), use("T1"), new timeline.Event({ kind: "compacted", at: now }));
+    await emit(e, session("s1"), use("T1"), timelinetest.event({ kind: "compacted", at: now }));
     const before = await events(e);
     const want = new ConflictError("会話が圧縮されたので、この発言は編集できません").message;
     for (const id of ["m1", "m2", "m3"]) await expect(rewrite(e, id, "直し")).rejects.toThrow(want);
     expect(e.cli.last().stops()).toBe(0);
     expect(await events(e)).toEqual(before);
-    expect((await e.m.timeline(e.id)).some((it) => it.rewritable)).toBe(false);
+    expect(timelinetest.open(await e.m.timeline(e.id)).some((it) => it.rewritable)).toBe(false);
   });
 
   test("閉じている途中なら断る", async () => {
@@ -225,7 +226,7 @@ describe("TestRewriteAttachments", () => {
       expect(await rewrite(e, "m2", text)).toEqual({ withdrawn: false, attachments: [image, log] });
       expect(e.cli.last().sent()).toEqual([attachment.withPaths(text, [image, log])]);
       expect(e.cli.last().sentImages()).toEqual([[image]]);
-      const last = (await e.m.timeline(e.id)).at(-1);
+      const last = timelinetest.open(await e.m.timeline(e.id)).at(-1);
       expect(last?.text).toBe(text);
       expect(last?.attachments).toEqual([image, log]);
     }
@@ -307,7 +308,7 @@ describe("TestRewriteResends", () => {
     await turn(before, "一", "A1");
     await send(before, "二");
     const second = (await events(before)).at(-1);
-    if (second === undefined) throw new Error("記録がありません");
+    if (second?.kind !== "message") throw new Error("記録がありません");
     await rewrite(before, "m2", "二の直し");
     await before.box.replace(before.id, [fromEvent(timeline.fromApp, "二を含む要約"), second]);
     const e = await restarted(before);
@@ -360,7 +361,7 @@ describe("TestRewriteResends", () => {
 describe("TestReceivedMessageID", () => {
   test("ほかの相手から届いた文と写しに ID を付けて記録し、アプリからの文には付けない", async () => {
     const e = newEnv("");
-    const copy = new timeline.Event({
+    const copy = timelinetest.event({
       kind: "message",
       at: now,
       role: "user",
@@ -371,7 +372,7 @@ describe("TestReceivedMessageID", () => {
     expect((await events(e)).map((ev) => [ev.text, ev.messageID])).toEqual([
       ["指示", "m1"],
       ["写し", "m2"],
-      ["知らせ", ""],
+      ["知らせ", undefined],
     ]);
     expect(e.cli.last().sentRecordIDs()).toEqual(["m1", "m2", ""]);
   });
@@ -423,7 +424,7 @@ describe("TestRewriteNotice", () => {
     await turn(e, "二", "A2", use("T1"));
     await rewrite(e, "m2", "二の直し");
     const reply = async (text: string, ...replyTo: string[]) =>
-      emit(e, session("s1"), new timeline.Event({ ...answer(text), replyTo }), turnEnd());
+      emit(e, session("s1"), timelinetest.event({ ...answer(text), replyTo }), turnEnd());
     const [notice = "", fresh = ""] = e.cli.last().sentMessageIDs();
     expect(notice).not.toBe("");
     await reply("了解", notice);
@@ -444,7 +445,7 @@ describe("TestRewriteNotice", () => {
     await waitFor(e, "resent", () => e.cli.last().sent().length === 3);
     const notice = e.cli.last().sentMessageIDs()[1] ?? "";
     expect(notice).not.toBe("");
-    await emit(e, session("s2"), new timeline.Event({ ...answer("了解"), replyTo: [notice] }));
+    await emit(e, session("s2"), timelinetest.event({ ...answer("了解"), replyTo: [notice] }));
     expect(await texts(e)).not.toContain("了解");
   });
 
@@ -464,7 +465,7 @@ describe("TestRewriteNotice", () => {
       const [recap = ""] = e.cli.last().sentMessageIDs();
       expect(recap).not.toBe("");
       const fresh = "m-fresh"; // 送り直す発言の ID は、送るときに claude のアダプターが付ける
-      const reply = (text: string, ...replyTo: string[]) => new timeline.Event({ ...answer(text), replyTo });
+      const reply = (text: string, ...replyTo: string[]) => timelinetest.event({ ...answer(text), replyTo });
       const answered = reply("ぶどうだけです", fresh);
       const want = ["一", "A1", "合言葉を全部言って", timeline.sessionRestarted, "ぶどうだけです"];
       if (both) {
@@ -496,7 +497,7 @@ describe("TestRewriteNotice", () => {
     await turn(e, "一", "A1");
     await send(e, "二");
     await deliver(e, fromEvent("web", "終わりました"));
-    await deliver(e, new timeline.Event({ kind: "message", at: now, role: "user", to: "web", text: "急いで" }));
+    await deliver(e, timelinetest.event({ kind: "message", at: now, role: "user", to: "web", text: "急いで" }));
     await e.m.enqueue(e.id, fromEvent("web", "まだ読んでいない報告"));
     await rewrite(e, "m2", "二の直し");
     const sent = e.cli.last().sent();
@@ -509,8 +510,8 @@ describe("TestRewriteNotice", () => {
     expect(sent[0]).not.toContain("まだ読んでいない報告");
     expect(sent.slice(1)).toEqual(["［web より］まだ読んでいない報告", "二の直し"]);
     expect(await queued(e)).toEqual([]);
-    const items = await e.m.timeline(e.id);
-    expect(items.flatMap((it) => it.tools.map((tl) => tl.text))).toEqual(["まだ読んでいない報告"]);
+    const items = timelinetest.open(await e.m.timeline(e.id));
+    expect(items.flatMap((it) => (it.tools ?? []).map((tl) => tl.text))).toEqual(["まだ読んでいない報告"]);
   });
 });
 

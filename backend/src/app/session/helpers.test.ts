@@ -11,6 +11,7 @@ import * as task from "../../domain/task/task";
 import * as timeline from "../../domain/timeline/timeline";
 import * as workspace from "../../domain/workspace/workspace";
 import * as fspathtest from "../../fspathtest/fspathtest";
+import * as timelinetest from "../../timelinetest/timelinetest";
 import { Recorder } from "../apptest/recorder";
 import * as attachmenttest from "../attachment/attachmenttest/fake";
 import { type Event, Publishers } from "../events";
@@ -181,19 +182,19 @@ export function send(e: Env, text: string): Promise<void> {
   return e.m.send(e.id, text, []);
 }
 
-export function events(e: Env): Promise<timeline.Event[]> {
-  return e.tl.list(e.id);
+export async function events(e: Env): Promise<timelinetest.Open<timeline.Event>[]> {
+  return timelinetest.open(await e.tl.list(e.id));
 }
 
-export async function permissionItem(e: Env, requestID: string): Promise<timeline.Item> {
-  const items = await e.m.timeline(e.id);
+export async function permissionItem(e: Env, requestID: string): Promise<timelinetest.Open<timeline.Item>> {
+  const items = timelinetest.open(await e.m.timeline(e.id));
   const it = items.find((it) => it.kind === "permission" && it.requestID === requestID);
   if (it === undefined) throw new Error(`no permission item ${requestID}`);
   return it;
 }
 
-export async function questionItem(e: Env, requestID: string): Promise<timeline.Item> {
-  const items = await e.m.timeline(e.id);
+export async function questionItem(e: Env, requestID: string): Promise<timelinetest.Open<timeline.Item>> {
+  const items = timelinetest.open(await e.m.timeline(e.id));
   const it = items.find((it) => it.kind === "question" && it.requestID === requestID);
   if (it === undefined) throw new Error(`no question item ${requestID}`);
   return it;
@@ -214,7 +215,7 @@ export function describeEvents(evs: readonly Event[]): string[] {
 }
 
 export function permissionEvent(requestID: string): timeline.Event {
-  return new timeline.Event({
+  return timelinetest.event({
     kind: "permission_request",
     at: now,
     requestID,
@@ -224,7 +225,7 @@ export function permissionEvent(requestID: string): timeline.Event {
 }
 
 export function cancelEvent(requestID: string): timeline.Event {
-  return new timeline.Event({
+  return timelinetest.event({
     kind: "permission_resolved",
     at: now,
     requestID,
@@ -233,16 +234,18 @@ export function cancelEvent(requestID: string): timeline.Event {
 }
 
 export function turnEnd(): timeline.Event {
-  return new timeline.Event({ kind: "turn_end", at: now });
+  return timelinetest.event({ kind: "turn_end", at: now });
 }
 
 // resolvedEvents は、保存した記録と発行した記録のうち、requestID の permission_resolved をそれぞれ返す。
 export async function resolvedEvents(
   e: Env,
   requestID: string,
-): Promise<{ saved: timeline.Event[]; published: timeline.Event[] }> {
-  const saved = (await events(e)).filter((ev) => ev.kind === "permission_resolved" && ev.requestID === requestID);
-  const published: timeline.Event[] = [];
+): Promise<{ saved: timeline.PermissionResolvedEvent[]; published: timeline.PermissionResolvedEvent[] }> {
+  const saved = (await events(e))
+    .filter((ev) => ev.kind === "permission_resolved")
+    .filter((ev) => ev.requestID === requestID);
+  const published: timeline.PermissionResolvedEvent[] = [];
   for (const ev of e.rec.events()) {
     if (
       ev.type === "AgentEventAppended" &&
@@ -271,7 +274,7 @@ export const askInput = {
 };
 
 export function questionEvent(requestID: string): timeline.Event {
-  return new timeline.Event({
+  return timelinetest.event({
     kind: "permission_request",
     at: now,
     requestID,
@@ -292,23 +295,23 @@ export function waitCommands(e: Env, want: command.Command[]): Promise<void> {
 }
 
 // fromEvent は from から届いたメッセージの記録を作る。
-export function fromEvent(from: string, text: string): timeline.Event {
-  return new timeline.Event({ kind: "message", at: now, role: "user", from, text });
+export function fromEvent(from: string, text: string): timeline.MessageEvent {
+  return timelinetest.event({ kind: "message", at: now, role: "user", from, text });
 }
 
-export function deliver(e: Env, ev: timeline.Event): Promise<void> {
+export function deliver(e: Env, ev: timeline.MessageEvent): Promise<void> {
   return e.m.deliver(e.id, ev);
 }
 
-export function queued(e: Env): Promise<timeline.Event[]> {
+export function queued(e: Env): Promise<timeline.MessageEvent[]> {
   return e.box.list(e.id);
 }
 
 // lose は claude と同じく、再開するセッションが無いことを知らせて終わる。
 export function lose(e: Env): void {
   const p = e.cli.last();
-  p.emit(new timeline.Event({ kind: "session_lost", at: now }));
-  p.emit(new timeline.Event({ kind: "error", at: now, text: "claude が終了しました（コード 1）" }));
+  p.emit(timelinetest.event({ kind: "session_lost", at: now }));
+  p.emit(timelinetest.event({ kind: "error", at: now, text: "claude が終了しました（コード 1）" }));
   p.close();
 }
 

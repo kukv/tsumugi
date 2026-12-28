@@ -21,7 +21,7 @@ export function digest(events: readonly event.Event[], agentName: string): strin
   const blocks: string[] = [];
   for (const ev of current(events)) {
     if (ev.kind !== "message") continue;
-    if (ev.role === "user" && ev.from === "" && ev.to === "") {
+    if (ev.role === "user" && ev.from === undefined && ev.to === undefined) {
       blocks.push(digestBlock("利用者", ev.text));
     } else if (ev.role === "assistant") {
       blocks.push(digestBlock(agentName, ev.text));
@@ -45,12 +45,12 @@ export function recap(events: readonly event.Event[], name: string): string {
       blocks.push(digestBlock(name, ev.text));
     } else if (ev.from === event.fromApp) {
       blocks.push(digestBlock("tsumugi アプリ", ev.text));
-    } else if (ev.from !== "") {
+    } else if (ev.from !== undefined) {
       blocks.push(digestBlock(ev.from, ev.text));
-    } else if (ev.to !== "") {
+    } else if (ev.to !== undefined) {
       blocks.push(digestBlock("利用者 → " + ev.to, ev.text));
     } else {
-      blocks.push(digestBlock("利用者", ev.body()));
+      blocks.push(digestBlock("利用者", event.body(ev)));
     }
   }
   return joinDigest(blocks);
@@ -59,9 +59,10 @@ export function recap(events: readonly event.Event[], name: string): string {
 // 書き直しで消えた記録のうち、ほかの相手から届いた文と、利用者がほかの相手に書いた発言の写しの要約。長さの上限は digest と同じ。
 // 1 件も無ければ ""。
 export function received(events: readonly event.Event[]): string {
-  const blocks = events
-    .filter(isReceived)
-    .map((ev) => digestBlock(ev.from === "" ? "利用者 → " + ev.to : ev.from, ev.text));
+  const blocks = events.flatMap((ev) => {
+    if (ev.kind !== "message" || !isReceived(ev)) return [];
+    return [digestBlock(ev.from ?? `利用者 → ${ev.to}`, ev.text)];
+  });
   return blocks.length === 0 ? "" : joinDigest(blocks);
 }
 

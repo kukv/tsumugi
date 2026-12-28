@@ -561,7 +561,7 @@ export class AgentStore implements SessionAgentStore {
 // Outbox は session の Outbox のインメモリ実装。キーは agent.ID の toString()。
 export class Outbox implements SessionOutbox {
   private readonly watch: Watch;
-  private readonly events = new Map<string, timeline.Event[]>();
+  private readonly events = new Map<string, timeline.MessageEvent[]>();
   private listGate: Promise<void> | undefined;
   private listWaiting = 0;
 
@@ -569,16 +569,16 @@ export class Outbox implements SessionOutbox {
     this.watch = watch;
   }
 
-  private of(id: agent.ID): timeline.Event[] {
+  private of(id: agent.ID): timeline.MessageEvent[] {
     return this.events.get(id.toString()) ?? [];
   }
 
-  async push(id: agent.ID, ev: timeline.Event): Promise<void> {
+  async push(id: agent.ID, ev: timeline.MessageEvent): Promise<void> {
     this.events.set(id.toString(), [...this.of(id), ev]);
     this.watch.notify();
   }
 
-  async prepend(id: agent.ID, evs: readonly timeline.Event[]): Promise<void> {
+  async prepend(id: agent.ID, evs: readonly timeline.MessageEvent[]): Promise<void> {
     this.events.set(id.toString(), [...evs, ...this.of(id)]);
     this.watch.notify();
   }
@@ -598,7 +598,7 @@ export class Outbox implements SessionOutbox {
     return this.listWaiting;
   }
 
-  async list(id: agent.ID): Promise<timeline.Event[]> {
+  async list(id: agent.ID): Promise<timeline.MessageEvent[]> {
     if (this.listGate !== undefined) {
       this.listWaiting++;
       this.watch.notify();
@@ -613,7 +613,7 @@ export class Outbox implements SessionOutbox {
     this.watch.notify();
   }
 
-  async replace(id: agent.ID, evs: readonly timeline.Event[]): Promise<void> {
+  async replace(id: agent.ID, evs: readonly timeline.MessageEvent[]): Promise<void> {
     this.events.set(id.toString(), [...evs]);
     this.watch.notify();
   }

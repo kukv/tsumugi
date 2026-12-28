@@ -34,7 +34,7 @@ export interface Git {
 // Sessions はエージェントにメッセージを届ける。実装は app/session の Manager。
 export interface Sessions {
   // deliver は ev を id の時系列に記録して流す。止まっていれば再開して届け、起動に失敗したら溜めて QueuedError を投げる。
-  deliver(id: agent.ID, ev: timeline.Event, signal?: AbortSignal): Promise<void>;
+  deliver(id: agent.ID, ev: timeline.MessageEvent, signal?: AbortSignal): Promise<void>;
 }
 
 // GitHub は PR を調べる。実装は infra/github に置く。
@@ -93,14 +93,13 @@ export class Service {
     const { pr, presence } = await this.lookup(w, signal);
     if (presence === "not_hosted") throw new ConflictError(errNotHosted);
     if (pr !== undefined) throw new ConflictError(`PR #${pr.number} がもうあります`);
-    const ev = new timeline.Event({
+    const ev: timeline.MessageEvent = {
       kind: "message",
       role: "user",
       from: timeline.fromApp,
-      to: "",
       text: requestText(w),
       at: this.d.now(),
-    });
+    };
     try {
       await this.d.sessions.deliver(w.owner.id, ev, signal);
     } catch (e) {

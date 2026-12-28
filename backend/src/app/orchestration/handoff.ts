@@ -43,8 +43,8 @@ export async function queueHandoff(d: Deps, t: task.Task, signal?: AbortSignal):
     throw new ConflictError(notMigrated);
   }
   const a = m.agent;
-  await d.sessions.enqueue(a.id, userMessage(d, timeline.fromApp, "", noticeText), signal);
+  await d.sessions.enqueue(a.id, userMessage(d, timeline.fromApp, undefined, noticeText), signal);
   const evs = await d.timeline.list(a.id, signal);
   const text = handoffText(a.name.toString(), membersText(ms), timeline.digest(evs, a.name.toString()));
-  await d.sessions.enqueue(o.id, userMessage(d, timeline.fromApp, "", text), signal);
+  await d.sessions.enqueue(o.id, userMessage(d, timeline.fromApp, undefined, text), signal);
 }

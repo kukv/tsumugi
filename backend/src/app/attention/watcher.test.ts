@@ -3,9 +3,9 @@ import * as agent from "../../domain/agent/agent";
 import * as branch from "../../domain/branch/branch";
 import * as repo from "../../domain/repo/repo";
 import * as task from "../../domain/task/task";
-import * as timeline from "../../domain/timeline/timeline";
 import * as workspace from "../../domain/workspace/workspace";
 import * as fspathtest from "../../fspathtest/fspathtest";
+import * as timelinetest from "../../timelinetest/timelinetest";
 import { settle } from "../apptest/settle";
 import * as tasktest from "../task/tasktest/fake";
 import * as attentiontest from "./attentiontest/fake";
@@ -110,7 +110,7 @@ function ask(e: Env, id: agent.ID, requestID: string): void {
   e.w.publish({
     type: "AgentEventAppended",
     agent: id,
-    event: new timeline.Event({ kind: "permission_request", requestID, toolName: "Bash" }),
+    event: timelinetest.event({ kind: "permission_request", requestID, toolName: "Bash" }),
   });
 }
 
@@ -118,7 +118,7 @@ function resolve(e: Env, id: agent.ID, requestID: string): void {
   e.w.publish({
     type: "AgentEventAppended",
     agent: id,
-    event: new timeline.Event({ kind: "permission_resolved", requestID, outcome: "allow" }),
+    event: timelinetest.event({ kind: "permission_resolved", requestID, outcome: "allow" }),
   });
 }
 

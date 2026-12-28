@@ -1,13 +1,13 @@
 // アプリの状態(state.json)を持つ Store。
 // JSON の形は非公開のスキーマ(xxxRow)に閉じ込め、読むときに検証してドメインの型へ戻す。
 import { mkdirSync, readFileSync, renameSync } from "node:fs";
-import { rename, rm, writeFile } from "node:fs/promises";
 import { z } from "zod";
 import { errorText } from "../../domain/errors";
 import type * as fspath from "../../domain/fspath/fspath";
 import { AppliedRepository } from "./applied";
 import { CommandsRepository } from "./commands";
 import { ContextsRepository } from "./contexts";
+import { code, dirPerm, type FileOps, nodeFileOps, replaceFile, wrap } from "./files";
 import { ModelsRepository } from "./models";
 import { OutboxRepository } from "./outbox";
 import * as schema from "./schema";
@@ -15,9 +15,6 @@ import { settingsRow, SettingsRepository } from "./settings";
 import { taskRow, TaskRepository } from "./task";
 import { eventRow, TimelineRepository } from "./timeline";
 import { workspaceRow, WorkspaceRepository } from "./workspace";
-
-export const dirPerm = 0o750;
-export const filePerm = 0o600;
 
 // stateVersion は今の state.json の版。2 からリポジトリを本体の絶対パスで持つ。
 // TS 版は 2 から始め、前の版(1)からの移行は持たない。
@@ -41,17 +38,6 @@ type StateRow = z.infer<typeof stateRow>;
 function emptyState(): StateRow {
   return schema.parse(stateRow, { version: stateVersion });
 }
-
-// FileOps は state.json・commands.json・models.json・applied.json・contexts/ を書くファイルの操作。テストで、一時ファイルを書いたあとの失敗を起こすために差し替える。
-export type FileOps = {
-  readonly writeFile: (path: string, data: string, mode: number) => Promise<void>;
-  readonly rename: (from: string, to: string) => Promise<void>;
-};
-
-const nodeFileOps: FileOps = {
-  writeFile: (path, data, mode) => writeFile(path, data, { mode }),
-  rename: (from, to) => rename(from, to),
-};
 
 // Store は state.json と events/ と commands.json と models.json と applied.json と contexts/ を持つ。読み書きは 1 本の Promise の列で直列にする
 // (async のメソッドは await のところで入れ替わるので、読んでから書くまでを他の更新と取り合わない)。
@@ -135,23 +121,6 @@ export class Store {
   }
 }
 
-// replaceFile は data を path + ".tmp" に書いてから rename で path を置き換える。
-// 途中で落ちても path は前の中身のまま残る。rename に失敗したら一時ファイルを消す。
-export async function replaceFile(io: FileOps, path: string, data: string, name: string): Promise<void> {
-  const tmp = `${path}.tmp`;
-  try {
-    await io.writeFile(tmp, data, filePerm);
-  } catch (e) {
-    throw wrap(`${name} を書けません`, e);
-  }
-  try {
-    await io.rename(tmp, path);
-  } catch (e) {
-    await rm(tmp, { force: true }).catch(() => {});
-    throw wrap(`${name} を置き換えられません`, e);
-  }
-}
-
 // open は dir の state.json を読む。なければ空の状態で始める(保存は最初の保存まで行わない)。
 // 読めないか壊れていれば state.json.broken-<UTC の時刻> に退避して空の状態で始め、利用者に見せる warning を返す
 // (Finder から開いた .app はエラーで止まると何も出さずに終わるため)。
@@ -208,13 +177,4 @@ function readState(path: string): StateRow | undefined {
 // UTC の時刻を 20261225T010203Z の形にする。
 function stamp(t: Date): string {
   return `${t.toISOString().slice(0, 19).replaceAll("-", "").replaceAll(":", "")}Z`;
-}
-
-export function code(e: unknown): unknown {
-  return (e as { code?: unknown } | undefined)?.code;
-}
-
-// 素の Error に前置きを付け、元のエラーを cause で持つ。
-export function wrap(prefix: string, e: unknown): Error {
-  return new Error(`${prefix}: ${errorText(e)}`, { cause: e });
 }

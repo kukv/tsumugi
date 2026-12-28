@@ -4,8 +4,9 @@ import type { z } from "zod";
 import type * as appsession from "../../app/session/repository";
 import * as command from "../../domain/command/command";
 import { errorText } from "../../domain/errors";
+import { code, replaceFile, wrap } from "./files";
 import * as schema from "./schema";
-import { code, replaceFile, type Store, wrap } from "./store";
+import type { Store } from "./store";
 
 // commands.json の配列の 1 件。
 const commandRow = schema.row({

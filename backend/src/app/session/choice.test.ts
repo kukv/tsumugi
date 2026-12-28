@@ -1,6 +1,7 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import * as attachment from "../../domain/attachment/attachment";
 import * as model from "../../domain/model/model";
+import * as timeline from "../../domain/timeline/timeline";
 import * as fspathtest from "../../fspathtest/fspathtest";
 import { type Env, events, newEnv, send, turnEnd, waitFor, waitStatus } from "./helpers.test";
 
@@ -140,6 +141,6 @@ test("添付は記録に残し、そのまま渡せる画像だけを文と一�
   await e.m.send(e.id, "", [small, big]);
   const ev = (await events(e)).find((x) => x.kind === "message");
   expect(ev?.attachments).toEqual([small, big]);
-  expect(e.cli.last().sent()).toEqual([ev?.prompt() ?? ""]);
+  expect(e.cli.last().sent()).toEqual([ev === undefined ? "" : timeline.prompt(ev)]);
   expect(e.cli.last().sentImages()).toEqual([[small]]);
 });

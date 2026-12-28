@@ -3,6 +3,7 @@ import { ConflictError } from "../../domain/errors";
 import type * as task from "../../domain/task/task";
 import * as timeline from "../../domain/timeline/timeline";
 import * as fspathtest from "../../fspathtest/fspathtest";
+import * as timelinetest from "../../timelinetest/timelinetest";
 import { at, caught, message, newAgent, newEnv, now, leadOf, soloTask, teamTask } from "./helpers.test";
 
 // noticeWant は、ソロから移したときに元のエージェントへ溜める知らせの本文。
@@ -18,9 +19,9 @@ function migratedTask(): task.Task {
 // soloTalk はソロのあいだの stratus の記録。要約には利用者とエージェントの発言だけが入る。
 function soloTalk(): timeline.Event[] {
   return [
-    new timeline.Event({ kind: "message", role: "user", text: "直して", at: now }),
-    new timeline.Event({ kind: "tool_use", toolUseID: "tu1", toolName: "Bash", at: now }),
-    new timeline.Event({ kind: "message", role: "assistant", text: "直しました", at: now }),
+    timelinetest.event({ kind: "message", role: "user", text: "直して", at: now }),
+    timelinetest.event({ kind: "tool_use", toolUseID: "tu1", toolName: "Bash", at: now }),
+    timelinetest.event({ kind: "message", role: "assistant", text: "直しました", at: now }),
   ];
 }
 
@@ -37,7 +38,7 @@ describe("TestMigrateSoloQueuesHandoff", () => {
     const calls = e.log.calls();
     // ① 元のエージェントへの知らせ
     expect(at(calls, 0).agent).toEqual(st.id);
-    expect(at(calls, 0).event).toEqual(message(timeline.fromApp, "", noticeWant));
+    expect(at(calls, 0).event).toEqual(message(timeline.fromApp, undefined, noticeWant));
     // ② リードへの引き継ぎ(ws_ls の文と、ソロの会話の要約)
     const handoff =
       "このタスクは、ソロ（利用者とエージェント stratus の直接の会話）から、リードのいるタスクになりました。" +
@@ -53,7 +54,7 @@ describe("TestMigrateSoloQueuesHandoff", () => {
       "\n" +
       "利用者の指示を待ってください。";
     expect(at(calls, 1).agent).toEqual(leadOf(tk).id);
-    expect(at(calls, 1).event).toEqual(message(timeline.fromApp, "", handoff));
+    expect(at(calls, 1).event).toEqual(message(timeline.fromApp, undefined, handoff));
   });
 
   test("溜められなければ、そのまま投げる", async () => {

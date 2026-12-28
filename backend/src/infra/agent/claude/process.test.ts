@@ -17,6 +17,7 @@ import * as model from "../../../domain/model/model";
 import type * as sandbox from "../../../domain/sandbox/sandbox";
 import { toLower } from "../../../domain/strings";
 import * as timeline from "../../../domain/timeline/timeline";
+import * as timelinetest from "../../../timelinetest/timelinetest";
 import { spawnGroup } from "../../proc/proc";
 import { cleanup as cleanupGuard, scope, tempDir as guardTempDir } from "../helpers.test";
 import { ClaudeAdapter } from "./adapter";
@@ -126,7 +127,7 @@ describe("TestFixtureChat", () => {
 describe("TestFixturePermission", () => {
   test("FixturePermission", async () => {
     const { p, f } = await startFake({ fixture: "permission" });
-    const asked: timeline.Event[] = [];
+    const asked: timeline.PermissionRequestEvent[] = [];
     const evs = await twoTurns(p, async (ev) => {
       if (ev.kind !== "permission_request") return;
       asked.push(ev);
@@ -235,7 +236,7 @@ describe("TestProcessWithFakeCLI", () => {
     const { p, f, o } = await startFake({ turns: [turn] });
     await p.sendUser("こんにちは", [], "");
     const it = p.events()[Symbol.asyncIterator]();
-    const got = await until(it, isTurnEnd);
+    const got = timelinetest.open(await until(it, isTurnEnd));
     expect(got.map((ev) => ev.kind)).toEqual(["session", "message", "turn_end"]);
     expect(got[0]?.sessionID).toBe("s1");
     expect(got[1]?.text).toBe("やあ");
@@ -278,9 +279,9 @@ describe("TestProcessExitCodeBecomesError", () => {
     fp.exit(3, "boom\n");
     const evs = await drain(p);
     expect(evs.length).toBeGreaterThan(0);
-    const last = evs.at(-1) as timeline.Event;
-    expect(last.kind === "error").toBe(true);
-    expect(last.text).toBe("claude が終了しました（コード 3）: boom");
+    const last = timelinetest.open(evs).at(-1);
+    expect(last?.kind === "error").toBe(true);
+    expect(last?.text).toBe("claude が終了しました（コード 3）: boom");
     // error は 1 回だけ
     expect(count(evs, (ev) => ev.kind === "error")).toBe(1);
   });
@@ -368,12 +369,12 @@ describe("許可確認の取り下げ", () => {
       "req-1",
     );
     const it = p.events()[Symbol.asyncIterator]();
-    const asked = await until(it, (ev) => ev.kind === "permission_request");
+    const asked = timelinetest.open(await until(it, (ev) => ev.kind === "permission_request"));
     expect(asked.at(-1)?.requestID).toBe("req-1");
     fp.cancel("req-1");
-    const resolved = (await until(it, (ev) => ev.kind === "permission_resolved")).at(-1) as timeline.Event;
-    expect(resolved.requestID).toBe("req-1");
-    expect(resolved.outcome).toBe("expired");
+    const resolved = timelinetest.open(await until(it, (ev) => ev.kind === "permission_resolved")).at(-1);
+    expect(resolved?.requestID).toBe("req-1");
+    expect(resolved?.outcome).toBe("expired");
     // 取り下げたあとの返事はエラーにせず、CLI にも送らない
     await p.respondPermission("req-1", true, { command: "ls" }, "");
     await sleep(200);

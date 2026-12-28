@@ -6,6 +6,7 @@ import * as task from "../../domain/task/task";
 import * as timeline from "../../domain/timeline/timeline";
 import * as workspace from "../../domain/workspace/workspace";
 import * as fspathtest from "../../fspathtest/fspathtest";
+import * as timelinetest from "../../timelinetest/timelinetest";
 import { QueuedError } from "../session/errors";
 import * as tasktest from "../task/tasktest/fake";
 import * as orchestrationtest from "./orchestrationtest/fake";
@@ -109,8 +110,8 @@ export function newEnv(...tasks: task.Task[]): Env {
 }
 
 // message は from・to つきの、利用者の側のメッセージの記録。
-export function message(from: string, to: string, text: string): timeline.Event {
-  return new timeline.Event({ kind: "message", role: "user", from, to, text, at: now });
+export function message(from: string | undefined, to: string | undefined, text: string): timeline.MessageEvent {
+  return timelinetest.event({ kind: "message", role: "user", from, to, text, at: now });
 }
 
 // queued は Manager.deliver が「記録して溜めたが、起動か送信に失敗した」ときに投げる形のエラー。

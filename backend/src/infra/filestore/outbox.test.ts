@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
+import { writeFileSync } from "node:fs";
+import path from "node:path";
 import * as agent from "../../domain/agent/agent";
 import * as timeline from "../../domain/timeline/timeline";
+import * as timelinetest from "../../timelinetest/timelinetest";
 import { abs, open, setup, tempDir } from "./helpers.test";
 
 setup();
@@ -11,14 +14,14 @@ describe("TestOutboxSurvivesReopen", () => {
     const id = agent.newID();
     const at = Date.UTC(2026, 11, 21, 1, 2, 3);
     const want = [
-      new timeline.Event({
+      timelinetest.event({
         kind: "message",
         at: new Date(at),
         role: "user",
         text: "一つ目",
         from: timeline.fromLead,
       }),
-      new timeline.Event({
+      timelinetest.event({
         kind: "message",
         at: new Date(at + 1000),
         role: "user",
@@ -44,7 +47,7 @@ describe("TestOutboxEmptyAndDelete", () => {
     const id = agent.newID();
     const other = agent.newID();
     expect(await s.outbox().list(id)).toEqual([]);
-    const ev = new timeline.Event({ kind: "message", at: new Date(), role: "user", text: "x" });
+    const ev = timelinetest.event({ kind: "message", at: new Date(), role: "user", text: "x" });
     for (const a of [id, id, other]) {
       await s.outbox().push(a, ev);
     }
@@ -64,7 +67,7 @@ describe("TestOutboxKeepsAppSender", () => {
     const dir = abs(tempDir());
     const id = agent.newID();
     const want = [
-      new timeline.Event({
+      timelinetest.event({
         kind: "message",
         at: new Date(Date.UTC(2026, 11, 21, 1, 2, 3)),
         role: "user",
@@ -82,7 +85,7 @@ describe("TestOutboxPrepend", () => {
     const dir = abs(tempDir());
     const id = agent.newID();
     const ev = (text: string) =>
-      new timeline.Event({
+      timelinetest.event({
         kind: "message",
         at: new Date(Date.UTC(2026, 11, 21, 1, 2, 3)),
         role: "user",
@@ -97,4 +100,14 @@ describe("TestOutboxPrepend", () => {
     await s.outbox().replace(id, []);
     expect(await open(dir).outbox().list(id)).toEqual([]);
   });
+});
+
+test("溜め置きにメッセージでない記録があれば、壊れているとみなす", async () => {
+  const dir = tempDir();
+  const id = agent.newID();
+  const row = { kind: "error", at: "2026-12-21T01:02:03Z", text: "x" };
+  writeFileSync(path.join(dir, "state.json"), JSON.stringify({ version: 2, outbox: { [id.toString()]: [row] } }));
+  await expect(open(abs(dir)).outbox().list(id)).rejects.toThrow(
+    `state.json の溜め置き ${id.toString()}が壊れています: 入力が正しくありません: 溜め置きに入らない種類 "error" です`,
+  );
 });

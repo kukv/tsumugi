@@ -6,8 +6,8 @@ import * as command from "../../domain/command/command";
 import { NotFoundError } from "../../domain/errors";
 import * as settings from "../../domain/settings/settings";
 import * as task from "../../domain/task/task";
-import * as timeline from "../../domain/timeline/timeline";
 import * as fspathtest from "../../fspathtest/fspathtest";
+import * as timelinetest from "../../timelinetest/timelinetest";
 import * as filestore from "./filestore";
 import { abs, newTask, newWorkspace, open, setup, tempDir, wsName } from "./helpers.test";
 
@@ -216,7 +216,7 @@ describe("Review Focus", () => {
     const s = open(dir);
     const tasks = Array.from({ length: 20 }, () => newTask());
     const id = agent.newID();
-    const ev = new timeline.Event({ kind: "message", at: new Date(0), role: "user", text: "x" });
+    const ev = timelinetest.event({ kind: "message", at: new Date(0), role: "user", text: "x" });
     await Promise.all([
       ...tasks.map((t) => s.tasks().save(t)),
       s.workspaces().save(newWorkspace()),

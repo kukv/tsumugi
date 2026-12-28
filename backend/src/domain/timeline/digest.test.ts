@@ -1,23 +1,24 @@
 import { describe, expect, test } from "bun:test";
+import * as timelinetest from "../../timelinetest/timelinetest";
 import * as timeline from "./timeline";
 
-const userMsg = (text: string) => new timeline.Event({ kind: "message", role: "user", text });
-const agentMsg = (text: string) => new timeline.Event({ kind: "message", role: "assistant", text });
+const userMsg = (text: string) => timelinetest.event({ kind: "message", role: "user", text });
+const agentMsg = (text: string) => timelinetest.event({ kind: "message", role: "assistant", text });
 
 describe("TestDigest", () => {
   test("Digest", () => {
     const events = [
       userMsg("直して"),
-      new timeline.Event({ kind: "tool_use", toolName: "Bash" }),
+      timelinetest.event({ kind: "tool_use", toolName: "Bash" }),
       agentMsg("直しました"),
-      new timeline.Event({ kind: "message", role: "user", to: "x", text: "写し" }),
-      new timeline.Event({
+      timelinetest.event({ kind: "message", role: "user", to: "x", text: "写し" }),
+      timelinetest.event({
         kind: "message",
         role: "user",
         from: timeline.fromApp,
         text: "知らせ",
       }),
-      new timeline.Event({ kind: "error", text: "失敗" }),
+      timelinetest.event({ kind: "error", text: "失敗" }),
     ];
     expect(timeline.digest(events, "stratus")).toBe("【利用者】\n直して\n\n【stratus】\n直しました");
     expect(timeline.digest([], "stratus")).toBe("（まだ会話はありません）");
@@ -48,16 +49,16 @@ describe("TestRecap", () => {
   test("Recap", () => {
     const msg = { kind: "message", role: "user" } as const;
     const use = (toolName: string, input: string) =>
-      new timeline.Event({ kind: "tool_use", toolName, input: JSON.parse(input) });
+      timelinetest.event({ kind: "tool_use", toolName, input: JSON.parse(input) });
     const events = [
-      new timeline.Event({ ...msg, from: timeline.fromApp, text: "引き継ぎ" }),
+      timelinetest.event({ ...msg, from: timeline.fromApp, text: "引き継ぎ" }),
       userMsg("そろえて"),
       use(timeline.toolWsSpawn, `{"repo":"api","instruction":"直して"}`),
       use("Bash", `{"command":"ls"}`),
-      new timeline.Event({ ...msg, to: "api", text: "写し" }),
-      new timeline.Event({ ...msg, from: "api", text: "報告" }),
+      timelinetest.event({ ...msg, to: "api", text: "写し" }),
+      timelinetest.event({ ...msg, from: "api", text: "報告" }),
       use(timeline.toolWsMsg, `{"to":"api","text":"続けて"}`),
-      new timeline.Event({ ...msg, from: timeline.fromAppToUser, text: timeline.sessionRestarted }),
+      timelinetest.event({ ...msg, from: timeline.fromAppToUser, text: timeline.sessionRestarted }),
       agentMsg("終わりました"),
     ];
     const want =

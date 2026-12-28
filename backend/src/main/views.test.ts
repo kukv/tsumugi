@@ -13,6 +13,7 @@ import * as usage from "../domain/usage/usage";
 import * as workspace from "../domain/workspace/workspace";
 import * as fspathtest from "../fspathtest/fspathtest";
 import type { AgentView, ChangesView, CommandView, PullRequestView, QuestionView, ToolView } from "../rpc/views";
+import * as timelinetest from "../timelinetest/timelinetest";
 import { leadTask, soloTask } from "./helpers.test";
 import {
   answerMap,
@@ -34,30 +35,30 @@ describe("TestItemView", () => {
   test("ItemView", () => {
     const at = new Date(Date.UTC(2026, 11, 21, 9, 0, 0));
     const events = [
-      new timeline.Event({ kind: "message", at, role: "user", text: "直して" }),
-      new timeline.Event({
+      timelinetest.event({ kind: "message", at, role: "user", text: "直して" }),
+      timelinetest.event({
         kind: "tool_use",
         at,
         toolUseID: "tu1",
         toolName: "Read",
         input: { file_path: "a.go" },
       }),
-      new timeline.Event({ kind: "tool_result", at, toolUseID: "tu1", output: "package a" }),
-      new timeline.Event({
+      timelinetest.event({ kind: "tool_result", at, toolUseID: "tu1", output: "package a" }),
+      timelinetest.event({
         kind: "tool_use",
         at,
         toolUseID: "tu2",
         toolName: "Grep",
         input: { pattern: "x" },
       }),
-      new timeline.Event({
+      timelinetest.event({
         kind: "tool_use",
         at,
         toolUseID: "tu3",
         toolName: timeline.toolWsSpawn,
         input: { repo: "aurora" },
       }),
-      new timeline.Event({
+      timelinetest.event({
         kind: "permission_request",
         at,
         requestID: "r1",
@@ -123,7 +124,7 @@ describe("TestItemView", () => {
     const relay = itemViews(
       timeline.buildLead(
         [
-          new timeline.Event({
+          timelinetest.event({
             kind: "message",
             at,
             role: "user",
@@ -205,8 +206,8 @@ describe("TestQuestionItemView", () => {
     );
     const items = timeline.build(
       [
-        new timeline.Event({ kind: "permission_request", requestID: "q1", toolName: "AskUserQuestion", input }),
-        new timeline.Event({
+        timelinetest.event({ kind: "permission_request", requestID: "q1", toolName: "AskUserQuestion", input }),
+        timelinetest.event({
           kind: "permission_resolved",
           requestID: "q1",
           outcome: "allow",
@@ -215,7 +216,7 @@ describe("TestQuestionItemView", () => {
             ["果物は？", "りんご"],
           ]),
         }),
-        new timeline.Event({
+        timelinetest.event({
           kind: "permission_request",
           requestID: "r1",
           toolName: "Bash",
@@ -310,14 +311,14 @@ describe("TestItemViewCarriesSender", () => {
     const at = new Date(Date.UTC(2026, 11, 21, 9, 0, 0));
     const items = timeline.build(
       [
-        new timeline.Event({
+        timelinetest.event({
           kind: "message",
           at,
           role: "user",
           from: "aurora",
           text: "終わりました",
         }),
-        new timeline.Event({ kind: "message", at, role: "user", to: "aurora", text: "直して" }),
+        timelinetest.event({ kind: "message", at, role: "user", to: "aurora", text: "直して" }),
       ],
       () => false,
     );
@@ -331,24 +332,30 @@ describe("TestItemViewCarriesSender", () => {
 
 describe("TestItemViewCarriesRewritable", () => {
   test("ItemViewCarriesRewritable", () => {
-    const say = (id: string) => new timeline.Event({ kind: "message", role: "user", text: "直して", messageID: id });
+    const say = (id: string) =>
+      timelinetest.event({ kind: "message", role: "user", text: "直して", messageID: id || undefined });
     const got = itemViews(timeline.build([say("m1"), say("")], () => false, new Set(["m1"])));
     expect(got[0]).toMatchObject({ messageId: "m1", rewritable: true });
     expect(got[1]).toMatchObject({ messageId: "", rewritable: false });
   });
 });
 
+test("話し手の無い古い発言は、role を空にする", () => {
+  const [got] = itemViews(timeline.build([timelinetest.event({ kind: "message", text: "古い" })], () => false));
+  expect(got).toMatchObject({ kind: "message", role: "", text: "古い", outgoing: false });
+});
+
 describe("TestItemViewCarriesFailure", () => {
   test("ItemViewCarriesFailure", () => {
     const items = timeline.build(
       [
-        new timeline.Event({
+        timelinetest.event({
           kind: "tool_use",
           toolUseID: "W",
           toolName: timeline.toolWsMsg,
           input: { to: "warden-tf", text: "直して" },
         }),
-        new timeline.Event({ kind: "tool_result", toolUseID: "W", output: "送れません", isError: true }),
+        timelinetest.event({ kind: "tool_result", toolUseID: "W", output: "送れません", isError: true }),
       ],
       () => false,
     );

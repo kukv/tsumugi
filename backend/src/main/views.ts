@@ -9,7 +9,7 @@ import * as outcome from "../domain/outcome/outcome";
 import * as repo from "../domain/repo/repo";
 import { trimSpace } from "../domain/strings";
 import * as task from "../domain/task/task";
-import type * as timeline from "../domain/timeline/timeline";
+import * as timeline from "../domain/timeline/timeline";
 import type * as usage from "../domain/usage/usage";
 import * as workspace from "../domain/workspace/workspace";
 import type {
@@ -26,6 +26,7 @@ import type {
   QuestionView,
   RepoOptionView,
   TaskView,
+  ToolView,
   WindowView,
   WorkspaceView,
 } from "../rpc/views";
@@ -90,36 +91,79 @@ function rawJSON(v: unknown): string {
 }
 
 export function itemViews(items: readonly timeline.Item[]): ItemView[] {
-  return items.map((it) => ({
+  return items.map(itemView);
+}
+
+// itemView は項目を画面の形にする。その種類に無い項目は、空の値で埋める。
+function itemView(it: timeline.Item): ItemView {
+  const blank: ItemView = {
     kind: it.kind,
     // UTC でミリ秒まで書く。画面は Date で読む
     at: it.at.toISOString(),
-    role: it.role,
-    text: it.text,
-    from: it.from,
-    to: it.to,
-    outgoing: it.isOutgoing(),
-    requestId: it.requestID,
-    toolName: it.toolName,
-    input: rawJSON(it.input),
-    permission: it.permission,
-    tools: it.tools.map((tl) => ({
-      id: tl.id,
-      name: tl.name,
-      label: tl.label(),
-      input: rawJSON(tl.input),
-      output: tl.output,
-      isError: tl.isError,
-      done: tl.done,
-      peer: tl.peer,
-      text: tl.text,
-    })),
-    questions: questionViews(it.questions, it.answers),
-    failure: it.failure,
-    messageId: it.messageID,
-    rewritable: it.rewritable,
-    attachments: it.attachments.map(attachmentView),
-  }));
+    role: "",
+    text: "",
+    from: "",
+    to: "",
+    outgoing: false,
+    requestId: "",
+    toolName: "",
+    input: "",
+    permission: "",
+    tools: [],
+    questions: [],
+    failure: "",
+    messageId: "",
+    rewritable: false,
+    attachments: [],
+  };
+  switch (it.kind) {
+    case "message":
+      return {
+        ...blank,
+        role: it.role ?? "",
+        text: it.text,
+        from: it.from ?? "",
+        to: it.to ?? "",
+        outgoing: timeline.isOutgoing(it),
+        failure: it.failure ?? "",
+        messageId: it.messageID ?? "",
+        rewritable: it.rewritable,
+        attachments: (it.attachments ?? []).map(attachmentView),
+      };
+    case "work":
+      return { ...blank, tools: it.tools.map(toolView) };
+    case "permission":
+      return { ...blank, ...requestView(it) };
+    case "question":
+      return { ...blank, ...requestView(it), questions: questionViews(it.questions, it.answers ?? new Map()) };
+    case "error":
+      return { ...blank, text: it.text };
+    case "compacted":
+    case "cleared":
+      return blank;
+    default:
+      return it satisfies never;
+  }
+}
+
+function requestView(
+  it: timeline.PermissionItem | timeline.QuestionItem,
+): Pick<ItemView, "requestId" | "toolName" | "input" | "permission"> {
+  return { requestId: it.requestID, toolName: it.toolName, input: rawJSON(it.input), permission: it.permission };
+}
+
+function toolView(tl: timeline.Tool): ToolView {
+  return {
+    id: tl.id,
+    name: tl.name,
+    label: tl.label(),
+    input: rawJSON(tl.input),
+    output: tl.output,
+    isError: tl.isError,
+    done: tl.done,
+    peer: tl.peer,
+    text: tl.text,
+  };
 }
 
 export function attachmentView(f: attachment.Attachment): AttachmentView {

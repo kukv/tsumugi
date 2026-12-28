@@ -1,27 +1,40 @@
 import { describe, expect, test } from "bun:test";
+import * as timelinetest from "../../timelinetest/timelinetest";
 import * as timeline from "./timeline";
 
-const ev = (init: timeline.EventInit) => new timeline.Event(init);
 // 利用者の発言。名前を ID と本文にする
-const U = (id: string) => ev({ kind: "message", role: "user", text: id, messageID: id });
-const old = (text: string) => ev({ kind: "message", role: "user", text });
-const from = (name: string, text: string) => ev({ kind: "message", role: "user", from: name, text });
-const copy = (to: string, text: string) => ev({ kind: "message", role: "user", to, text });
+const U = (id: string) => timelinetest.event({ kind: "message", role: "user", text: id, messageID: id });
+const old = (text: string) => timelinetest.event({ kind: "message", role: "user", text });
+const from = (name: string, text: string) => timelinetest.event({ kind: "message", role: "user", from: name, text });
+const copy = (to: string, text: string) => timelinetest.event({ kind: "message", role: "user", to, text });
 // エージェントの応答と道具の呼び出し。response を書かなければ、1 つずつ別の応答にする
 const A = (id: string, response = id) =>
-  ev({ kind: "message", role: "assistant", text: id, messageID: id, responseID: response });
+  timelinetest.event({
+    kind: "message",
+    role: "assistant",
+    text: id,
+    messageID: id || undefined,
+    responseID: response || undefined,
+  });
 const T = (id: string, response = id) =>
-  ev({ kind: "tool_use", toolName: "Bash", toolUseID: id, messageID: id, responseID: response });
-const R = (id: string) => ev({ kind: "tool_result", toolUseID: id, messageID: id });
-const S = (id: string) => ev({ kind: "session", sessionID: id });
-const E = ev({ kind: "turn_end" });
-const C = ev({ kind: "compacted" });
-const W = (id: string, resumeAt: string) => ev({ kind: "rewrite", messageID: id, resumeAt });
+  timelinetest.event({
+    kind: "tool_use",
+    toolName: "Bash",
+    toolUseID: id,
+    messageID: id || undefined,
+    responseID: response || undefined,
+  });
+const R = (id: string) => timelinetest.event({ kind: "tool_result", toolUseID: id, messageID: id || undefined });
+const S = (id: string) => timelinetest.event({ kind: "session", sessionID: id });
+const E = timelinetest.event({ kind: "turn_end" });
+const C = timelinetest.event({ kind: "compacted" });
+const W = (id: string, resumeAt: string) =>
+  timelinetest.event({ kind: "rewrite", messageID: id, resumeAt: resumeAt || undefined });
 const restarted = from(timeline.fromAppToUser, timeline.sessionRestarted);
 
 // 記録を読める名前にする
-const name = (e: timeline.Event) => (e.kind === "message" ? e.text : e.messageID || e.sessionID || e.kind);
-const names = (evs: readonly timeline.Event[]) => evs.map(name);
+const names = (evs: readonly timeline.Event[]) =>
+  timelinetest.open(evs).map((e) => (e.kind === "message" ? e.text : e.messageID || e.sessionID || e.kind));
 const pointsOf = (evs: readonly timeline.Event[], session: string) =>
   Object.fromEntries(timeline.rewritable(evs, session));
 
@@ -167,14 +180,13 @@ describe("TestResumption", () => {
     expect(timeline.resumption([U("U1"), A("A1")])).toBeUndefined();
   });
   test("エラーの記録は、済んだことにしない", () => {
-    const failed = ev({ kind: "error", text: "失敗" });
+    const failed = timelinetest.event({ kind: "error", text: "失敗" });
     expect(mustResume([...rewritten, U("U3"), failed]).resend).toEqual(["U3"]);
   });
   test("書き直しのあとに圧縮されたら、戻らずに続きから送る", () => {
     const r = timeline.resumption([...rewritten, U("U3"), C]);
     expect(r !== undefined && { ...r, resend: names(r.resend) }).toEqual({
       rewound: false,
-      resumeAt: "",
       dropped: [],
       resend: ["U3"],
     });
@@ -299,7 +311,7 @@ describe("TestResumption", () => {
         const evs = [U("U1"), S("S1"), ...tt.evs];
         // その記録の直後に次の発言を送って書き直したときと、あとから戻ったときの両方
         const resendAt = (point: string) => {
-          const at = evs.findIndex((e) => e.messageID === point);
+          const at = timelinetest.open(evs).findIndex((e) => e.messageID === point);
           const now = mustResume([...evs.slice(0, at + 1), U("U3"), W("U3", point)]).resend;
           const later = mustResume([...evs.slice(0, at + 1), U("U3"), ...evs.slice(at + 1), W("U3", point)]).resend;
           expect(later).toEqual(now);
@@ -336,7 +348,6 @@ describe("TestResumption", () => {
       if (r === undefined) throw new Error("resumption がありません");
       expect({ ...r, resend: names(r.resend) }).toEqual({
         rewound: false,
-        resumeAt: "",
         dropped: [],
         resend: ["U3"],
       });
@@ -356,13 +367,18 @@ describe("TestResumption", () => {
 
 // claude が応答に付ける「読んだ発言の ID」(replyTo)は、並びだけの判定に足す証拠
 describe("TestReadByReply", () => {
-  const re = (e: timeline.Event, ...replyTo: string[]) => new timeline.Event({ ...e, replyTo });
+  const re = (e: timeline.MessageEvent | timeline.ToolUseEvent, ...replyTo: string[]) => ({ ...e, replyTo });
   // 道具を並列に呼んでいる間に U2 を送り、前からの応答の続き(T2)のあとで止まった
   const parallel = [U("U1"), S("S1"), T("T1", "a"), U("U2"), R("R1"), T("T2", "a")];
   // 応答の ID が無い古い会話で、作業の途中に U2 を送った
   const legacy = [U("U1"), S("S1"), T("T1", ""), U("U2"), R("R1"), A("A1", ""), E];
-  const answered = (id: string, first: timeline.Event) => [U(id), S("S1"), re(first, id), E];
-  const lead = ev({ kind: "message", role: "user", from: "lead", text: "L3", messageID: "L3" });
+  const answered = (id: string, first: timeline.MessageEvent | timeline.ToolUseEvent) => [
+    U(id),
+    S("S1"),
+    re(first, id),
+    E,
+  ];
+  const lead = timelinetest.event({ kind: "message", role: "user", from: "lead", text: "L3", messageID: "L3" });
   const tests: { name: string; evs: timeline.Event[]; want: string[] }[] = [
     {
       name: "続きのあとで中断した",
@@ -451,9 +467,16 @@ describe("TestReceived", () => {
 
 // 書き直しの知らせは画面に出ないので、それだけに答えた文も出さない
 describe("TestNoticeReply", () => {
-  const N = (id: string) => ev({ kind: "notice_sent", messageID: id });
+  const N = (id: string) => timelinetest.event({ kind: "notice_sent", messageID: id });
+  // replyTo を書かなければ、どれに答えたか分からない文
   const reply = (text: string, ...replyTo: string[]) =>
-    ev({ kind: "message", role: "assistant", text, messageID: text, replyTo });
+    timelinetest.event({
+      kind: "message",
+      role: "assistant",
+      text,
+      messageID: text,
+      replyTo: replyTo.length > 0 ? replyTo : undefined,
+    });
   const base = [U("U1"), S("S1"), A("A1"), E, U("U2"), T("T1"), W("U2", "A1"), U("U3"), N("n1")];
   const tests: { name: string; evs: timeline.Event[]; want: string[] }[] = [
     { name: "知らせだけに答えた文", evs: [reply("了解", "n1"), E, S("S1"), reply("答え", "U3"), E], want: ["答え"] },
@@ -464,11 +487,11 @@ describe("TestNoticeReply", () => {
       name: "知らせのターンの道具、許可確認、エラー",
       evs: [
         reply("見ます", "n1"),
-        new timeline.Event({ ...T("T2"), replyTo: ["n1"] }),
-        ev({ kind: "permission_request", requestID: "r1", toolName: "Bash", input: {} }),
+        timelinetest.event({ ...T("T2"), replyTo: ["n1"] }),
+        timelinetest.event({ kind: "permission_request", requestID: "r1", toolName: "Bash", input: {} }),
         R("T2"),
         reply("見ました"),
-        ev({ kind: "turn_end", isError: true, text: "失敗" }),
+        timelinetest.event({ kind: "turn_end", isError: true, text: "失敗" }),
       ],
       want: ["work", "permission", "見ました", "失敗"],
     },
@@ -476,7 +499,7 @@ describe("TestNoticeReply", () => {
   for (const tt of tests) {
     test(tt.name, () => {
       for (const build of [timeline.build, timeline.buildLead]) {
-        const items = build([...base, ...tt.evs], () => false);
+        const items = timelinetest.open(build([...base, ...tt.evs], () => false));
         expect(items.slice(3).map((it) => it.text || it.kind)).toEqual(tt.want);
       }
     });
@@ -517,7 +540,7 @@ describe("TestCompactedInViews", () => {
 // クリアされたことは、その場所に 1 行で出し、前のやり取りも残す
 describe("TestClearedInViews", () => {
   test("クリアの前後のやり取りのあいだに出す", () => {
-    const cleared = ev({ kind: "cleared" });
+    const cleared = timelinetest.event({ kind: "cleared" });
     const evs = [U("U1"), S("S1"), A("A1"), E, U("/clear"), cleared, S("S2"), E, U("U2"), A("A2"), E];
     for (const build of [timeline.build, timeline.buildLead]) {
       expect(build(evs, () => false).map((it) => it.kind)).toEqual([
@@ -536,7 +559,7 @@ describe("TestRewriteInViews", () => {
   const evs = [U("U1"), S("S1"), A("A1"), E, U("U2"), A("A2"), W("U2", "A1"), U("U3")];
   test("画面の項目と要約から、消えた分を除く", () => {
     for (const build of [timeline.build, timeline.buildLead]) {
-      const items = build(evs, () => false, new Set(["U3"]));
+      const items = timelinetest.open(build(evs, () => false, new Set(["U3"])));
       expect(items.map((i) => [i.text, i.messageID, i.rewritable])).toEqual([
         ["U1", "U1", false],
         ["A1", "A1", false],
@@ -546,4 +569,10 @@ describe("TestRewriteInViews", () => {
     expect(timeline.digest(evs, "a")).toBe("【利用者】\nU1\n\n【a】\nA1\n\n【利用者】\nU3");
     expect(timeline.recap(evs, "a")).toBe("【利用者】\nU1\n\n【a】\nA1\n\n【利用者】\nU3");
   });
+});
+
+test("話し手の無い古い発言は、書き直せず、要約では利用者の発言にする", () => {
+  const evs = [timelinetest.event({ kind: "message", text: "古い", messageID: "U0" })];
+  expect(timeline.rewritable(evs, "").size).toBe(0);
+  expect(timeline.recap(evs, "web")).toBe("【利用者】\n古い");
 });

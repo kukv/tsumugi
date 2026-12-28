@@ -6,8 +6,9 @@ import type * as apptask from "../../app/task/service";
 import type * as agent from "../../domain/agent/agent";
 import { errorText } from "../../domain/errors";
 import * as usage from "../../domain/usage/usage";
+import { code, dirPerm, replaceFile, wrap } from "./files";
 import * as schema from "./schema";
-import { code, dirPerm, replaceFile, type Store, wrap } from "./store";
+import type { Store } from "./store";
 
 // contexts/<agent>.json の中身。
 const contextRow = schema.row({

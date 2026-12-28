@@ -5,8 +5,9 @@ import type * as appsession from "../../app/session/repository";
 import * as agent from "../../domain/agent/agent";
 import { errorText } from "../../domain/errors";
 import * as model from "../../domain/model/model";
+import { code, replaceFile, wrap } from "./files";
 import * as schema from "./schema";
-import { code, replaceFile, type Store, wrap } from "./store";
+import type { Store } from "./store";
 
 // applied.json の配列の 1 件。model と effort は選んだもの(空は既定)、name と appliedEffort は実際のもの。
 const appliedRow = schema.row({

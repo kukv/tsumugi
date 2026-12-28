@@ -31,10 +31,10 @@ class FakeTasks implements Tasks {
 
 // Sessions のフェイク。届けたものを残し、err があれば記録したあとで投げる。
 class FakeSessions implements Sessions {
-  readonly delivered: { id: agent.ID; ev: timeline.Event }[] = [];
+  readonly delivered: { id: agent.ID; ev: timeline.MessageEvent }[] = [];
   err: unknown;
 
-  async deliver(id: agent.ID, ev: timeline.Event): Promise<void> {
+  async deliver(id: agent.ID, ev: timeline.MessageEvent): Promise<void> {
     this.delivered.push({ id, ev });
     if (this.err !== undefined) throw this.err;
   }

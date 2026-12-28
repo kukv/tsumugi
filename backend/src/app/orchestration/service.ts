@@ -57,8 +57,8 @@ export interface Spawner {
 // deliver は、記録して溜めたがまだ流していないとき(起動か送信に失敗した)だけ、QueuedError を投げる。
 // enqueue は記録して溜めるだけで、起動しない(次に起動したときに先に流れる)。
 export interface Sessions {
-  deliver(id: agent.ID, ev: timeline.Event, signal?: AbortSignal): Promise<void>;
-  enqueue(id: agent.ID, ev: timeline.Event, signal?: AbortSignal): Promise<void>;
+  deliver(id: agent.ID, ev: timeline.MessageEvent, signal?: AbortSignal): Promise<void>;
+  enqueue(id: agent.ID, ev: timeline.MessageEvent, signal?: AbortSignal): Promise<void>;
   send(id: agent.ID, text: string, attachments: readonly attachment.Attachment[], signal?: AbortSignal): Promise<void>;
   // rewrite は利用者の発言を書き直してやり直す。書き直せなければ ConflictError。
   rewrite(id: agent.ID, input: RewriteInput, signal?: AbortSignal): Promise<Rewritten>;
@@ -123,7 +123,7 @@ export class Service implements WsHandlers {
       try {
         await this.deps.sessions.deliver(
           a.id,
-          userMessage(this.deps, timeline.fromLead, "", input.instruction),
+          userMessage(this.deps, timeline.fromLead, undefined, input.instruction),
           signal,
         );
       } catch (e) {
@@ -183,7 +183,7 @@ export class Service implements WsHandlers {
     const t = await this.deps.tasks.findByAgent(caller, signal);
     const rcpt = task.recipient(t, caller, to);
     const sender = t.agent(caller);
-    await this.deps.sessions.deliver(rcpt.id, userMessage(this.deps, sender.name.toString(), "", text), signal);
+    await this.deps.sessions.deliver(rcpt.id, userMessage(this.deps, sender.name.toString(), undefined, text), signal);
   }
 
   // submitSpec はエージェント caller の spec の本文 text を、承認の依頼の頭を付けて、エージェントからのメッセージとしてリードに届ける。
@@ -195,7 +195,7 @@ export class Service implements WsHandlers {
     const sender = t.agent(caller);
     const lead = task.recipient(t, caller, agent.leadName());
     const body = `［spec の承認の依頼］\n${specGuide}\n${text}`;
-    await this.deps.sessions.deliver(lead.id, userMessage(this.deps, sender.name.toString(), "", body), signal);
+    await this.deps.sessions.deliver(lead.id, userMessage(this.deps, sender.name.toString(), undefined, body), signal);
   }
 
   // approve はリード caller の依頼で、名前のエージェントの spec を承認する。通したらエージェントに知らせ、もう承認済みなら何も届けない。
@@ -210,7 +210,7 @@ export class Service implements WsHandlers {
     try {
       await this.deps.sessions.deliver(
         member.id,
-        userMessage(this.deps, timeline.fromLead, "", approvedNotice),
+        userMessage(this.deps, timeline.fromLead, undefined, approvedNotice),
         signal,
       );
     } catch (e) {
@@ -267,7 +267,7 @@ export class Service implements WsHandlers {
       return;
     }
     try {
-      await this.deps.sessions.deliver(o.id, userMessage(this.deps, "", a.name.toString(), text), signal);
+      await this.deps.sessions.deliver(o.id, userMessage(this.deps, undefined, a.name.toString(), text), signal);
     } catch (e) {
       console.error("リードに利用者の発言を知らせられません", {
         agent: a.id.toString(),
@@ -309,9 +309,14 @@ export function members(d: Deps, t: task.Task): Member[] {
 }
 
 // userMessage は利用者の側(user)のメッセージの記録を、今の時刻で作る。
-// from は送り手、to は利用者が書いた宛先。
-export function userMessage(d: Deps, from: string, to: string, text: string): timeline.Event {
-  return new timeline.Event({ kind: "message", role: "user", from, to, text, at: d.now() });
+// from は送り手、to は利用者が書いた宛先。無ければ undefined。
+export function userMessage(
+  d: Deps,
+  from: string | undefined,
+  to: string | undefined,
+  text: string,
+): timeline.MessageEvent {
+  return { kind: "message", role: "user", from, to, text, at: d.now() };
 }
 
 // requireText は本文が空白だけでないことを確かめる。空なら msg を理由にした ValidationError を投げる

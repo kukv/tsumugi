@@ -92,7 +92,7 @@ export class Entry {
 
   choice: model.Choice = model.defaultChoice; // proc に効かせたモデルとエフォート。op を持って読み書きする
   started = false; // proc がセッションを始めたか(session が届いたか)
-  unread: timeline.Event[] = []; // セッションが始まる前に proc に送ったメッセージ。始まれば空にする
+  unread: timeline.MessageEvent[] = []; // セッションが始まる前に proc に送ったメッセージ。始まれば空にする
   lost = false; // 再開するセッションの記録が消えていた。unread を新しいセッションに送り直すまで true
 
   // isRetired は閉じている途中かを返す。読んだ値で断るかを決めるので、mu を通す。
@@ -113,7 +113,7 @@ export class Entry {
   }
 
   // submit は ev を p に送る。本体は recover.ts。
-  submit(p: Process, ev: timeline.Event, messageID = ""): Promise<void> {
+  submit(p: Process, ev: timeline.MessageEvent, messageID = ""): Promise<void> {
     return recover.submit(this, p, ev, messageID);
   }
 
@@ -205,14 +205,14 @@ export class Manager {
       if (await e.isRetired()) throw new ConflictError(errRetired);
       (await this.find(id, signal)).t.requireActive();
       const p = await this.startAndFlush(id, e, signal);
-      const ev = new timeline.Event({
+      const ev: timeline.MessageEvent = {
         kind: "message",
         at: this.deps.now(),
         role: "user",
         text,
         messageID: this.deps.newMessageID(),
         attachments,
-      });
+      };
       await this.record(id, e, ev, signal);
       await this.advance(id, e);
       await e.submit(p, ev, ev.messageID);
@@ -228,9 +228,9 @@ export class Manager {
   // 読まれたかを応答から見分けられるよう、記録に ID を付ける。アプリからの文には付けない(ID があると、会話に出ない知らせになる)。
   // 動いていなければ再開する形で起動し、溜まっている分を先頭から流す。
   // 閉じている途中なら、記録も溜め置きもせずに断る。溜めたあとで起動か送信に失敗したら、QueuedError で包んで投げる(溜めた分は次に起動したときに流れるので、送った側は送り直さない)。
-  deliver(id: agent.ID, ev: timeline.Event, signal?: AbortSignal): Promise<void> {
+  deliver(id: agent.ID, ev: timeline.MessageEvent, signal?: AbortSignal): Promise<void> {
     const e = this.entry(id);
-    const sent = timeline.isReceived(ev) ? new timeline.Event({ ...ev, messageID: this.deps.newMessageID() }) : ev;
+    const sent = timeline.isReceived(ev) ? { ...ev, messageID: this.deps.newMessageID() } : ev;
     return e.op.run(async () => {
       if (await e.isRetired()) throw new ConflictError(errRetired);
       // タスクにいないエージェントと、アーカイブしたタスクの記録を作らないよう、宛先を確かめる
@@ -249,7 +249,7 @@ export class Manager {
   // (停止中のエージェントを起こさずに知らせを残すため)。溜めた分は、次に起動したとき、それまでに溜まっていた分に続けて、
   // 新しく送るメッセージより先に流れる。閉じている途中なら、記録も溜め置きもせずに断る。
   // 止まっている相手にだけ使う。動いている相手だと、記録した位置と届いた時点がずれ、発言の書き直しで読まれたと誤って判定される。
-  enqueue(id: agent.ID, ev: timeline.Event, signal?: AbortSignal): Promise<void> {
+  enqueue(id: agent.ID, ev: timeline.MessageEvent, signal?: AbortSignal): Promise<void> {
     const e = this.entry(id);
     return e.op.run(async () => {
       if (await e.isRetired()) throw new ConflictError(errRetired);
@@ -565,7 +565,7 @@ export class Manager {
     const resume = a.session();
     if (resumption === undefined || !resumption.rewound) return { ...opts, resume, resumeAt: "" };
     const resumeAt = resumption.resumeAt;
-    return { ...opts, resume: resumeAt === "" ? undefined : resume, resumeAt };
+    return { ...opts, resume: resumeAt === undefined ? undefined : resume, resumeAt: resumeAt ?? "" };
   }
 
   // interrupt は今のターンを中断する。プロセスがなければ何もしない。
@@ -588,12 +588,12 @@ export class Manager {
       await this.resolve(
         id,
         e,
-        new timeline.Event({
+        {
           kind: "permission_resolved",
           at: this.deps.now(),
           requestID,
           outcome,
-        }),
+        },
         signal,
       );
     });
@@ -616,20 +616,20 @@ export class Manager {
       await this.resolve(
         id,
         e,
-        new timeline.Event({
+        {
           kind: "permission_resolved",
           at: this.deps.now(),
           requestID,
           outcome: "allow",
           answers: new Map(answers),
-        }),
+        },
         signal,
       );
     });
   }
 
   // resolve は返事を送った許可確認を待ちから外し、結果を保存して状態を進める。op を持って呼ぶ。
-  private resolve(id: agent.ID, e: Entry, ev: timeline.Event, signal?: AbortSignal): Promise<void> {
+  private resolve(id: agent.ID, e: Entry, ev: timeline.PermissionResolvedEvent, signal?: AbortSignal): Promise<void> {
     return e.mu.run(async () => {
       // 返事のあいだにプロセスが終わったか確認が取り下げられたときは、無効として記録済み。二重に記録しない。
       if (!e.pending.has(ev.requestID)) return;
@@ -753,18 +753,18 @@ export class Manager {
 
   // handle はプロセスから届いた記録を 1 件扱う。保存 → 発行 → 状態の更新の順。保存に失敗したら何も発行せず、待ちも変えない。
   private async handle(id: agent.ID, e: Entry, ev: timeline.Event): Promise<void> {
-    const session = await e.mu.run(async () => {
+    const sessionID = await e.mu.run(async () => {
       // セッションが無かったことは、終わったあとに始め直して利用者に知らせる。続く「終了しました」のエラーも出さない
       if (ev.kind === "session_lost" || (e.lost && ev.kind === "error")) {
         e.lost = true;
-        return false;
+        return undefined;
       }
       if (ev.kind === "session") {
         e.started = true;
         e.unread = [];
       }
       // 答えたのとすれ違って取り下げが届いたときは、答えた結果を記録済み。二重に記録しない。
-      if (ev.kind === "permission_resolved" && !e.pending.has(ev.requestID)) return false;
+      if (ev.kind === "permission_resolved" && !e.pending.has(ev.requestID)) return undefined;
       try {
         await this.deps.timeline.append(id, ev);
       } catch (err) {
@@ -773,7 +773,7 @@ export class Manager {
           kind: ev.kind,
           err: errorText(err),
         });
-        return false;
+        return undefined;
       }
       // 発行より先に待ちを出し入れする。発行を受けて画面が timeline を取り直したとき、記録と待ちが食い違わないように。
       if (ev.kind === "permission_request") {
@@ -784,12 +784,12 @@ export class Manager {
       }
       this.deps.publisher.publish({ type: "AgentEventAppended", agent: id, event: ev });
       this.setStatusLocked(id, e, agent.next(e.status, ev.kind, e.pending.size > 0));
-      return ev.kind === "session";
+      return ev.kind === "session" ? ev.sessionID : undefined;
     });
 
-    if (session) {
+    if (sessionID !== undefined) {
       try {
-        await this.saveSession(id, ev.sessionID);
+        await this.saveSession(id, sessionID);
       } catch (err) {
         console.error("セッション ID を保存できません", { agent: id.toString(), err: errorText(err) });
       }
@@ -815,12 +815,12 @@ export class Manager {
     return e.mu.run(async () => {
       for (const requestID of [...e.pending.keys()].sort(compare)) {
         e.pending.delete(requestID);
-        const ev = new timeline.Event({
+        const ev: timeline.PermissionResolvedEvent = {
           kind: "permission_resolved",
           at: this.deps.now(),
           requestID,
           outcome: "expired",
-        });
+        };
         try {
           await this.recordLocked(id, ev);
         } catch (err) {

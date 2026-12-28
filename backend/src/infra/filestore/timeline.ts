@@ -10,8 +10,9 @@ import * as attachment from "../../domain/attachment/attachment";
 import { errorText } from "../../domain/errors";
 import * as fspath from "../../domain/fspath/fspath";
 import * as timeline from "../../domain/timeline/timeline";
+import { code, dirPerm, filePerm, wrap } from "./files";
 import * as schema from "./schema";
-import { code, dirPerm, filePerm, type Store, wrap } from "./store";
+import type { Store } from "./store";
 
 // 記録に残す添付 1 つ(中身は入れない)。
 const attachmentRow = schema.row({
@@ -22,6 +23,7 @@ const attachmentRow = schema.row({
   media: schema.text,
   inline: schema.flag,
 });
+type AttachmentRow = z.infer<typeof attachmentRow>;
 
 // events/<agent>.jsonl の 1 行(溜め置きの 1 件も同じ形)。
 export const eventRow = schema.row({
@@ -54,74 +56,127 @@ export const eventRow = schema.row({
 });
 export type EventRow = z.infer<typeof eventRow>;
 
+// 記録を行にする。項目の順と、空なら書かないことは、スキーマがそろえる。
 export function newEventRow(ev: timeline.Event): EventRow {
+  return schema.parse(eventRow, { kind: ev.kind, at: ev.at.toISOString(), ...fieldsOf(ev) });
+}
+
+// 種類ごとの項目。
+function fieldsOf(ev: timeline.Event): Partial<EventRow> {
+  switch (ev.kind) {
+    case "session":
+      return { sessionId: ev.sessionID };
+    case "message":
+      return {
+        role: ev.role,
+        text: ev.text,
+        from: ev.from,
+        to: ev.to,
+        messageId: ev.messageID,
+        responseId: ev.responseID,
+        replyTo: ev.replyTo && [...ev.replyTo],
+        attachments: ev.attachments?.map(newAttachmentRow),
+      };
+    case "tool_use":
+      return {
+        toolUseId: ev.toolUseID,
+        toolName: ev.toolName,
+        input: ev.input ?? undefined,
+        messageId: ev.messageID,
+        responseId: ev.responseID,
+        replyTo: ev.replyTo && [...ev.replyTo],
+      };
+    case "tool_result":
+      return {
+        toolUseId: ev.toolUseID,
+        output: ev.output,
+        isError: ev.isError || undefined,
+        messageId: ev.messageID,
+      };
+    case "permission_request":
+      return { requestId: ev.requestID, toolName: ev.toolName, input: ev.input ?? undefined };
+    case "permission_resolved":
+      return {
+        requestId: ev.requestID,
+        outcome: ev.outcome,
+        answers: ev.answers && Object.fromEntries(ev.answers),
+      };
+    case "turn_end":
+      return { sessionId: ev.sessionID, text: ev.text, isError: ev.isError || undefined };
+    case "error":
+      return { text: ev.text };
+    case "rewrite":
+      return { messageId: ev.messageID, resumeAt: ev.resumeAt };
+    case "notice_sent":
+      return { messageId: ev.messageID };
+    case "compacted":
+    case "cleared":
+    case "session_lost":
+      return {};
+    default:
+      return ev satisfies never;
+  }
+}
+
+function newAttachmentRow(f: attachment.Attachment): AttachmentRow {
   return {
-    kind: ev.kind,
-    at: schema.formatTime(ev.at),
-    role: ev.role || undefined,
-    text: ev.text || undefined,
-    from: ev.from || undefined,
-    to: ev.to || undefined,
-    sessionId: ev.sessionID || undefined,
-    toolUseId: ev.toolUseID || undefined,
-    toolName: ev.toolName || undefined,
-    input: ev.input ?? undefined,
-    output: ev.output || undefined,
-    isError: ev.isError || undefined,
-    requestId: ev.requestID || undefined,
-    outcome: ev.outcome || undefined,
-    answers: schema.sorted(ev.answers),
-    messageId: ev.messageID || undefined,
-    responseId: ev.responseID || undefined,
-    resumeAt: ev.resumeAt || undefined,
-    replyTo: schema.unlessEmpty([...ev.replyTo]),
-    attachments: schema.unlessEmpty(
-      ev.attachments.map((f) => ({
-        id: f.id.toString(),
-        name: f.name.toString(),
-        path: f.path.toString(),
-        size: f.size,
-        media: f.media,
-        inline: f.inline,
-      })),
-    ),
+    id: f.id.toString(),
+    name: f.name.toString(),
+    path: f.path.toString(),
+    size: f.size,
+    media: f.media,
+    inline: f.inline,
   };
 }
 
-// eventToDomain は role と outcome が空のときは空のまま戻す(message / permission_resolved 以外では使わない)。
+// 行を記録に戻す。値が正しくなければ投げる。
+// 話し手・結果・添付は、その種類で使わない行でも確かめる(壊れた行を黙って読まないため)。
 export function eventToDomain(r: EventRow): timeline.Event {
   const kind = timeline.parseKind(r.kind);
-  return new timeline.Event({
-    kind,
-    at: new Date(r.at),
-    role: r.role === undefined ? "" : timeline.parseRole(r.role),
-    text: r.text,
-    from: r.from,
-    to: r.to,
-    sessionID: r.sessionId,
-    toolUseID: r.toolUseId,
-    toolName: r.toolName,
-    input: r.input,
-    output: r.output,
-    isError: r.isError,
-    requestID: r.requestId,
-    outcome: r.outcome === undefined ? "" : timeline.parseOutcome(r.outcome),
-    answers: new Map(Object.entries(r.answers ?? {})),
-    messageID: r.messageId,
-    responseID: r.responseId,
-    resumeAt: r.resumeAt,
-    replyTo: r.replyTo,
-    attachments: (r.attachments ?? []).map(
-      (f) =>
-        new attachment.Attachment({
-          id: attachment.parseID(f.id),
-          name: attachment.newName(f.name),
-          path: fspath.newAbs(f.path),
-          size: f.size,
-          media: attachment.parseMedia(f.media),
-          inline: f.inline,
-        }),
-    ),
+  const at = new Date(r.at);
+  const role = r.role === undefined ? undefined : timeline.parseRole(r.role);
+  const outcome = r.outcome === undefined ? undefined : timeline.parseOutcome(r.outcome);
+  const attachments = r.attachments?.map(attachmentToDomain);
+  const { from, to, input, resumeAt, replyTo, text = "", output = "", isError = false } = r;
+  const { messageId: messageID, responseId: responseID, sessionId: sessionID } = r;
+  const { toolUseId: toolUseID = "", toolName = "", requestId: requestID = "" } = r;
+  switch (kind) {
+    case "session":
+      return { kind, at, sessionID: sessionID ?? "" };
+    case "message":
+      return { kind, at, role, text, from, to, messageID, responseID, replyTo, attachments };
+    case "tool_use":
+      return { kind, at, toolUseID, toolName, input, messageID, responseID, replyTo };
+    case "tool_result":
+      return { kind, at, toolUseID, output, isError, messageID };
+    case "permission_request":
+      return { kind, at, requestID, toolName, input };
+    case "permission_resolved":
+      return { kind, at, requestID, outcome, answers: r.answers && new Map(Object.entries(r.answers)) };
+    case "turn_end":
+      return { kind, at, sessionID, text, isError };
+    case "error":
+      return { kind, at, text };
+    case "rewrite":
+      return { kind, at, messageID: messageID ?? "", resumeAt };
+    case "notice_sent":
+      return { kind, at, messageID: messageID ?? "" };
+    case "compacted":
+    case "cleared":
+      return { kind, at };
+    default:
+      return kind satisfies never;
+  }
+}
+
+function attachmentToDomain(r: AttachmentRow): attachment.Attachment {
+  return new attachment.Attachment({
+    id: attachment.parseID(r.id),
+    name: attachment.newName(r.name),
+    path: fspath.newAbs(r.path),
+    size: r.size,
+    media: attachment.parseMedia(r.media),
+    inline: r.inline,
   });
 }
 

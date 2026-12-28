@@ -51,14 +51,13 @@ export function eventsOf(msg: SDKMessage): timeline.Event[] {
   const at = new Date();
   switch (type) {
     case "system":
-      if (subtype === "init") return [new timeline.Event({ kind: "session", at, sessionID: str(m["session_id"]) })];
+      if (subtype === "init") return [{ kind: "session", at, sessionID: str(m["session_id"]) }];
       // /compact でも自動でも、圧縮できたときだけ届く。SDK の型には無いが、サブエージェントのものなら数えない
-      if (subtype === "compact_boundary" && str(m["parent_tool_use_id"]) === "")
-        return [new timeline.Event({ kind: "compacted", at })];
+      if (subtype === "compact_boundary" && str(m["parent_tool_use_id"]) === "") return [{ kind: "compacted", at }];
       return [];
     // 新しいセッション ID は、続く init で届く
     case "conversation_reset":
-      return [new timeline.Event({ kind: "cleared", at })];
+      return [{ kind: "cleared", at }];
     case "assistant":
       return assistantEvents(m["message"], at, pointID(m));
     case "user":
@@ -66,11 +65,11 @@ export function eventsOf(msg: SDKMessage): timeline.Event[] {
     case "result": {
       const errors = arr(m["errors"]).map(str);
       if (str(m["startup_failure_reason"]) === resumeNotFound || errors.some((e) => e.includes(resumePointNotFound)))
-        return [new timeline.Event({ kind: "session_lost", at })];
+        return [{ kind: "session_lost", at }];
       const isError = bool(m["is_error"]);
       let text = str(m["result"]);
       if (text === "" && isError) text = errors.join("\n");
-      return [new timeline.Event({ kind: "turn_end", at, sessionID: str(m["session_id"]), isError, text })];
+      return [{ kind: "turn_end", at, sessionID: str(m["session_id"]) || undefined, isError, text }];
     }
   }
   return [];
@@ -104,13 +103,13 @@ export class ReplyTracker {
     // API のエラーは応答の形で届くが、答えではない
     if (str(m["error"]) !== "" || this.readTo.length === 0) return evs;
     const replyTo = this.readTo.map((id) => this.recordIDs.get(id) ?? id);
-    return evs.map((ev) => new timeline.Event({ ...ev, replyTo }));
+    return evs.map((ev) => (ev.kind === "message" || ev.kind === "tool_use" ? { ...ev, replyTo } : ev));
   }
 }
 
-// pointID は記録に残す uuid(再開の戻り先になる)。サブエージェントのメッセージは会話の本筋に無く、戻り先にできないので空。
-function pointID(m: Obj): string {
-  return str(m["parent_tool_use_id"]) === "" ? str(m["uuid"]) : "";
+// pointID は記録に残す uuid(再開の戻り先になる)。サブエージェントのメッセージは会話の本筋に無く、戻り先にできないので undefined。
+function pointID(m: Obj): string | undefined {
+  return str(m["parent_tool_use_id"]) === "" ? str(m["uuid"]) || undefined : undefined;
 }
 
 // contentBlocks は message.content が配列のときだけ、オブジェクトの要素を返す(利用者の発言は文字列で来る)。
@@ -123,56 +122,50 @@ function contentBlocks(message: unknown): Obj[] {
   return blocks;
 }
 
-function assistantEvents(message: unknown, at: Date, messageID: string): timeline.Event[] {
-  // サブエージェントのもの(messageID が空)は、本筋の応答ではないので残さない
-  const responseID = messageID === "" ? "" : str(asObject(message)?.["id"]);
+function assistantEvents(message: unknown, at: Date, messageID: string | undefined): timeline.Event[] {
+  // サブエージェントのもの(messageID が無い)は、本筋の応答ではないので残さない
+  const responseID = messageID === undefined ? undefined : str(asObject(message)?.["id"]) || undefined;
   const evs: timeline.Event[] = [];
   for (const b of contentBlocks(message)) {
     switch (b["type"]) {
       case "text":
-        evs.push(
-          new timeline.Event({
-            kind: "message",
-            at,
-            role: "assistant",
-            text: str(b["text"]),
-            messageID,
-            responseID,
-          }),
-        );
+        evs.push({
+          kind: "message",
+          at,
+          role: "assistant",
+          text: str(b["text"]),
+          messageID,
+          responseID,
+        });
         break;
       case "tool_use":
-        evs.push(
-          new timeline.Event({
-            kind: "tool_use",
-            at,
-            toolUseID: str(b["id"]),
-            toolName: str(b["name"]),
-            input: b["input"],
-            messageID,
-            responseID,
-          }),
-        );
+        evs.push({
+          kind: "tool_use",
+          at,
+          toolUseID: str(b["id"]),
+          toolName: str(b["name"]),
+          input: b["input"],
+          messageID,
+          responseID,
+        });
         break;
     }
   }
   return evs;
 }
 
-function toolResultEvents(message: unknown, at: Date, messageID: string): timeline.Event[] {
+function toolResultEvents(message: unknown, at: Date, messageID: string | undefined): timeline.Event[] {
   const evs: timeline.Event[] = [];
   for (const b of contentBlocks(message)) {
     if (b["type"] !== "tool_result") continue;
-    evs.push(
-      new timeline.Event({
-        kind: "tool_result",
-        at,
-        toolUseID: str(b["tool_use_id"]),
-        output: resultText(b["content"]),
-        isError: bool(b["is_error"]),
-        messageID,
-      }),
-    );
+    evs.push({
+      kind: "tool_result",
+      at,
+      toolUseID: str(b["tool_use_id"]),
+      output: resultText(b["content"]),
+      isError: bool(b["is_error"]),
+      messageID,
+    });
   }
   return evs;
 }
@@ -195,24 +188,24 @@ export function permissionRequest(
   toolName: string,
   input: unknown,
   options: { readonly requestId: string; readonly toolUseID: string },
-): timeline.Event {
-  return new timeline.Event({
+): timeline.PermissionRequestEvent {
+  return {
     kind: "permission_request",
     at: new Date(),
     requestID: options.requestId,
     toolName,
     input,
-  });
+  };
 }
 
 // permissionExpired は CLI が確認を取り下げた(canUseTool の signal が abort された)ことを、無効になった確認の結果にする。
-export function permissionExpired(requestId: string): timeline.Event {
-  return new timeline.Event({
+export function permissionExpired(requestId: string): timeline.PermissionResolvedEvent {
+  return {
     kind: "permission_resolved",
     at: new Date(),
     requestID: requestId,
     outcome: "expired",
-  });
+  };
 }
 
 // commandsOf は SDK が知らせるコマンドの一覧(supportedCommands など)を、入力欄の候補にする。

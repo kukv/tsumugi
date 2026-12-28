@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import * as timelinetest from "../../timelinetest/timelinetest";
 import * as timeline from "./timeline";
 
 const twoQuestions = `{"questions":[{"question":"色は？","header":"色","multiSelect":false,"options":[{"label":"赤","description":""}]},{"question":"果物は？","header":"果物","multiSelect":true,"options":[{"label":"りんご","description":""}],"extra":1}],"metadata":{"source":"x"}}`;
@@ -22,13 +23,13 @@ describe("TestAskText", () => {
   ];
   for (const tt of tests) {
     test(tt.name, () => {
-      const ev = new timeline.Event({
+      const ev = timelinetest.event({
         kind: "permission_request",
         requestID: "r1",
         toolName: tt.tool,
         input: JSON.parse(tt.input),
       });
-      expect(ev.askText()).toBe(tt.want);
+      expect(timeline.askText(ev.toolName, ev.input)).toBe(tt.want);
     });
   }
 });
