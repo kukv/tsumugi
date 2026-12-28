@@ -37,7 +37,11 @@ export const 外す前の確認: Story = { decorators: [withRemote()], play: pre
 
 // 受け付けは初期状態でオフ
 export const 空: Story = {
-  decorators: [withRemote({ remoteSettings: async () => ({ on: false, peers: [], distros: [] }) }, [sampleLocal])],
+  decorators: [
+    withRemote({ remoteSettings: async () => ({ ready: true, on: false, problem: "", peers: [], distros: [] }) }, [
+      sampleLocal,
+    ]),
+  ],
 };
 
 export const 読み込み中: Story = { decorators: [withRemote({ remoteSettings: pending })] };
