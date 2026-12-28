@@ -17,12 +17,13 @@ const allowedDomains = [
 
 // SandboxEnv はサンドボックスの指定を組むのに要る、このマシンの値。
 // env はキャッシュの置き場を変える環境変数を読む。sockets は SSH のエージェントのソケットのパス。
-// secrets は読ませない場所(リモート接続の鍵の置き場所)。
+// secrets は読ませない場所(リモート接続の鍵の置き場所)。linux はキャッシュの既定の置き場を Linux のものにするか。
 export type SandboxEnv = {
   readonly home: string;
   readonly env: Readonly<Record<string, string>>;
   readonly sockets: readonly string[];
   readonly secrets: readonly string[];
+  readonly linux: boolean;
 };
 
 // FlagSandbox は動いている claude に送り直すときの sandbox(applyFlagSettings の引数)。
@@ -51,23 +52,30 @@ export function sandboxSettings(scope: sandbox.Scope, e: SandboxEnv): SandboxSet
   };
 }
 
-// caches は道具のキャッシュの置き場(Mac の既定)。環境変数で変えていればそちらを使う。
+// caches は道具のキャッシュの置き場(Mac か Linux の既定)。環境変数で変えていればそちらを使う。
 // mise の道具を入れる場所は開けない(入れた道具を書き換えられないように)。
-function caches(e: SandboxEnv): string[] {
+export function caches(e: SandboxEnv): string[] {
   const home = (...p: string[]) => path.join(e.home, ...p);
   const or = (name: string, def: string) => {
     const v = e.env[name] ?? "";
     return v === "" ? def : v;
   };
+  const xdg = (name: string, def: string) => {
+    const v = e.env[name] ?? "";
+    // 仕様で、絶対パスでない値は無視する
+    return v.startsWith("/") ? v : def;
+  };
+  const cache = e.linux ? xdg("XDG_CACHE_HOME", home(".cache")) : home("Library", "Caches");
+  const pnpm = e.linux ? path.join(xdg("XDG_DATA_HOME", home(".local", "share")), "pnpm") : home("Library", "pnpm");
   // npm は小文字と大文字のどちらも読み、両方あれば小文字を使う。
   return [
     or("npm_config_cache", or("NPM_CONFIG_CACHE", home(".npm"))),
     or("BUN_INSTALL_CACHE_DIR", home(".bun", "install", "cache")),
-    home("Library", "pnpm", "store"),
-    home("Library", "Caches", "pnpm"),
-    home("Library", "Caches", "Yarn"),
+    path.join(pnpm, "store"),
+    path.join(cache, "pnpm"),
+    path.join(cache, e.linux ? "yarn" : "Yarn"),
     home(".yarn", "berry"),
-    or("MISE_CACHE_DIR", home("Library", "Caches", "mise")),
+    or("MISE_CACHE_DIR", path.join(cache, "mise")),
   ];
 }
 

@@ -10,9 +10,10 @@ import type * as usage from "../../../domain/usage/usage";
 import { remoteDir } from "../../config/config";
 import { exitStatus, lookPath, mergeEnv, run, spawnGroup, withTimeout } from "../../proc/proc";
 import { guardHooks } from "./hook";
+import { prepareLinuxSandbox } from "./linux";
 import { envOf, pluginsOf, readRule, sdkOptions } from "./options";
 import { ClaudeProcess, type Spawner } from "./process";
-import { identityAgents, type SandboxEnv, sandboxSettings } from "./sandbox";
+import { caches, identityAgents, type SandboxEnv, sandboxSettings } from "./sandbox";
 import { mcpServer, serverName, wsToolsPattern } from "./tools";
 import { requireMinVersion } from "./version";
 
@@ -43,14 +44,19 @@ const defaultGitBash = [
 // 既定の起動。claude を子孫ごと止められるように起動する(env は SDK が渡す環境変数の全部)。
 const defaultSpawn: Spawner = (o) => spawnGroup(o.command, o.args, { cwd: o.cwd, env: o.env, signal: o.signal });
 
+type PrepareSandbox = typeof prepareLinuxSandbox;
+const defaultPrepare: PrepareSandbox = process.platform === "linux" ? prepareLinuxSandbox : async () => {};
+
 // ClaudeAdapter は claude を Agent SDK で動かす。bin は claude の実行ファイル(名前なら PATH から探す)。
 // spawn はテストで偽のプロセスに差し替える。ssh はサンドボックスで許すソケットを調べる ssh の実行ファイル。
 // secrets は読ませない場所(リモート接続の鍵の置き場所)を返す。start のたびに引き、投げたら起動しない。
+// prepareSandbox はサンドボックスを掛ける前の確かめと支度(Linux だけ)で、テストでは差し替える。
 export class ClaudeAdapter implements Adapter {
   readonly #bin: string;
   readonly #spawn: Spawner;
   readonly #ssh: string;
   readonly #secrets: () => readonly string[];
+  readonly #prepareSandbox: PrepareSandbox;
   // SSH のエージェントのソケット。サンドボックスを掛ける最初の start で 1 度だけ調べて覚える。
   #sockets: Promise<string[]> | undefined;
 
@@ -59,11 +65,13 @@ export class ClaudeAdapter implements Adapter {
     spawn: Spawner = defaultSpawn,
     ssh = "ssh",
     secrets: () => readonly string[] = () => [remoteDir()],
+    prepareSandbox: PrepareSandbox = defaultPrepare,
   ) {
     this.#bin = bin;
     this.#spawn = spawn;
     this.#ssh = ssh;
     this.#secrets = secrets;
+    this.#prepareSandbox = prepareSandbox;
   }
 
   // prepare は OS ごとの指定を足す。ガードの範囲が有る(エージェントかリード)なら worktree を動かす道具を禁じ、
@@ -81,6 +89,7 @@ export class ClaudeAdapter implements Adapter {
   // 読ませない場所は、フック、サンドボックス、Claude Code の拒否の決まりの 3 つで塞ぐ(Windows ではサンドボックスが無い)。
   // 道具を渡されたら、その道具の全部(mcp__tsumugi__*)を許可リストに足す。
   // サンドボックスの範囲が有れば、許す SSH のソケットを(最初の 1 度だけ調べて)渡す。キャッシュの置き場は claude に渡す環境変数で決める。
+  // Linux では、サンドボックスを掛けられることを先に確かめる(掛けられなければ、入れ方を添えた ConflictError)。
   async start(opts: StartOptions, signal?: AbortSignal): Promise<Process> {
     if (signal?.aborted) throw signal.reason;
     const exe = this.#executable();
@@ -95,7 +104,9 @@ export class ClaudeAdapter implements Adapter {
       sockets = await this.#sockets;
       if (signal?.aborted) throw signal.reason;
     }
-    const sandboxEnv: SandboxEnv = { home: homedir(), env: mergeEnv(envOf(o.env)), sockets, secrets };
+    const linux = process.platform === "linux";
+    const sandboxEnv: SandboxEnv = { home: homedir(), env: mergeEnv(envOf(o.env)), sockets, secrets, linux };
+    if (o.sandbox !== undefined) await this.#prepareSandbox(caches(sandboxEnv), secrets, signal);
     return new ClaudeProcess(
       (parts) =>
         sdkOptions(o, {

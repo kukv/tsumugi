@@ -1,6 +1,8 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { Inbox } from "lucide-react";
 import { userEvent, within } from "storybook/test";
+import { onlyLocal } from "../../app/machines";
+import { sampleLocal, sampleWindows } from "../../testing/fakeRemote";
 import { sampleTree } from "../../testing/samples";
 import { BarButton } from "../../ui/BarButton";
 import { WaitingMenu } from "./WaitingMenu";
@@ -24,6 +26,15 @@ export default meta;
 
 type Story = StoryObj<typeof WaitingMenu>;
 
-export const 通常: Story = { args: { workspaces: sampleTree } };
+export const 通常: Story = { args: { machines: [{ machine: onlyLocal, workspaces: sampleTree }] } };
 
-export const 空: Story = { args: { workspaces: [] } };
+export const 空: Story = { args: { machines: [{ machine: onlyLocal, workspaces: [] }] } };
+
+export const 複数のPC: Story = {
+  args: {
+    machines: [
+      { machine: sampleLocal, workspaces: sampleTree },
+      { machine: sampleWindows, workspaces: sampleTree },
+    ],
+  },
+};

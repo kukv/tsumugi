@@ -1,4 +1,6 @@
-import type { AgentView, TaskView, WorkspaceView } from "../../api/client";
+import type { AgentView, MachineView, TaskView, WorkspaceView } from "../../api/client";
+import { isOnline } from "../../app/machines";
+import type { MachineWorkspaces } from "./useTree";
 
 const colorCount = 6;
 
@@ -25,11 +27,18 @@ export function workspaceWaiting(ws: WorkspaceView): number {
   return ws.tasks.reduce((sum, t) => sum + waitingCount(t), 0);
 }
 
-// 全ワークスペースの返事待ちのエージェント(リードも)。ツリーの順
-export function waitingMembers(all: WorkspaceView[]): { workspace: WorkspaceView; task: TaskView; agent: AgentView }[] {
-  return all.flatMap((w) =>
-    w.tasks.flatMap((task) =>
-      task.agents.filter((a) => a.status === "waiting").map((agent) => ({ workspace: w, task, agent })),
-    ),
-  );
+type WaitingMember = { machine: MachineView; workspace: WorkspaceView; task: TaskView; agent: AgentView };
+
+// 全ワークスペースの返事待ちのエージェント(リードも)。PC とツリーの順。
+// 切れている PC の分は、もう待っていないかもしれず返事もできないので入れない
+export function waitingMembers(all: MachineWorkspaces[]): WaitingMember[] {
+  return all
+    .filter(({ machine }) => isOnline(machine))
+    .flatMap(({ machine, workspaces }) =>
+      workspaces.flatMap((workspace) =>
+        workspace.tasks.flatMap((task) =>
+          task.agents.filter((a) => a.status === "waiting").map((agent) => ({ machine, workspace, task, agent })),
+        ),
+      ),
+    );
 }

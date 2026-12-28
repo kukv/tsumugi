@@ -28,10 +28,10 @@ paths:
 - `run` は 0 以外の終了で投げず、`code` を返す。
 - 上限は `withTimeout(signal, ms)` で付ける。`run` を呼ぶ側の共通の助けは `proc` に置き、パッケージごとに写さない。
 - 取り消されたら子を止め(`SIGKILL`、Windows は TerminateProcess)、子が終わってから `signal.reason` を投げる。
-- claude は `spawnGroup` で起こし、子孫ごと止める(POSIX はプロセスグループ、Windows は `taskkill /T /F`)。Job Object と `bun:ffi` は使わない。`killSync` は Windows でも taskkill が終わるまで待つ。
+- claude と、WSL の中の tsumugi は `spawnGroup` で起こし、子孫ごと止める(POSIX はプロセスグループ、Windows は `taskkill /T /F`)。Job Object と `bun:ffi` は使わない。`killSync` は Windows でも taskkill が終わるまで待つ。
 - 孫が出力のパイプを持ったままなら、上限つきで待つのをやめ、読めた分を結果にする。
 - 実行ファイルを探すとき(`lookPath`)、作業ディレクトリと、PATH の空や相対の項目を見ない。Windows は `.exe` だけを起こし、`.cmd`/`.bat` は起こさない(claude も `claude.exe` だけ)。`cmd` が区切りを含めば、探さずにそのまま使う。
-- 標準出力と標準エラーは UTF-8 で読む。
+- 標準出力と標準エラーは UTF-8 で読む。`wsl.exe` だけは、版によって UTF-16LE で書くので `decode` を渡す。
 
 ### ガード
 
@@ -46,7 +46,7 @@ paths:
 
 ### サンドボックス
 
-- ワークスペースでサンドボックスを使うとき、エージェントとリードの Bash を縛る。掛けられないときと、範囲を組めないときは起動を失敗にし、縛りなしで動かさない。
+- ワークスペースでサンドボックスを使うとき、エージェントとリードの Bash を縛る。掛けられないときと、範囲を組めないときは起動を失敗にし、縛りなしで動かさない。Linux では、起動の前に bubblewrap と socat を確かめ、無ければ入れ方を出す。
 - 書けるのは役割の範囲(`domain/sandbox`)と道具のキャッシュだけ。サンドボックスの外で走る git に命令を仕込める場所(本体の git の置き場の hooks と config、worktree の git の置き場の指し先)は塞ぐ。道具を入れる場所は開けない。
 - 鍵の置き場所は、読むのも書くのも塞ぐ。送り直す範囲にも入れる。
 - 通信は許可リストの先だけに許す。Unix のソケットは SSH のエージェントのものだけを許し、全部は許さない。

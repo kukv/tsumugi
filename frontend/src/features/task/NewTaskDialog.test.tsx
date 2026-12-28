@@ -2,10 +2,11 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
 import { type Api, ApiError, type CreateTaskInput, type RepoOptionView, type TaskView } from "../../api/client";
+import { onlyLocal } from "../../app/machines";
 import { failing, fakeApi } from "../../testing/fakeApi";
 import { renderWithApi } from "../../testing/render";
 import { sampleLeadTask, sampleRepos, sampleTask, sampleTree } from "../../testing/samples";
-import { useTree } from "../workspace/useTree";
+import { useTrees } from "../workspace/useTree";
 import { NewTaskDialog } from "./NewTaskDialog";
 
 // 選ぶときは見出し(label)で探し、作るときは本体の絶対パス(path)を渡す
@@ -14,8 +15,9 @@ const [cluster, harbor, tsumugi, warden] = sampleRepos;
 type CreateTask = (input: CreateTaskInput) => Promise<TaskView>;
 
 // シェルと同じくツリーを読んでいる状態にする(作った後の取り直しを確かめるため)
+const machines = [onlyLocal];
 function TreeReader() {
-  useTree();
+  useTrees(machines);
   return null;
 }
 

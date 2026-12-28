@@ -1,7 +1,9 @@
 // Api のメソッドと、Electrobun の契約(backend/src/rpc)の要求がずれないことを確かめる。
 // 型だけのファイルで、実行するものは無い。食い違うと tsc が落ちる。
+import type { RemoteRequests } from "../../../backend/src/rpc/remote";
 import type { Result, TsumugiRPC } from "../../../backend/src/rpc/schema";
 import type * as client from "./client";
+import type { RemoteApi } from "./remote";
 
 // 交差型や Omit を 1 つのオブジェクトの型に開く(開かないと、同じ形でも別の型と判定される)
 type Flat<T> = T extends object ? { [K in keyof T]: Flat<T[K]> } : T;
@@ -18,6 +20,14 @@ export type Contract = [
     Equal<
       { [K in keyof client.Api]: Result<Awaited<ReturnType<client.Api[K]>>> },
       { [K in keyof client.Api]: Requests[K]["response"] }
+    >
+  >,
+  // リモート接続の要求。remoteCall は createMachineApi が使う
+  Assert<Equal<keyof RemoteApi, Exclude<keyof RemoteRequests, "remoteCall">>>,
+  Assert<
+    Equal<
+      { [K in keyof RemoteApi]: Result<Awaited<ReturnType<RemoteApi[K]>>> },
+      { [K in keyof RemoteApi]: RemoteRequests[K]["response"] }
     >
   >,
 ];

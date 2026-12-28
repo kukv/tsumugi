@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
 import type { ItemView } from "../../api/client";
 import { fakeApi } from "../../testing/fakeApi";
+import { fakeRemote, sampleWindows } from "../../testing/fakeRemote";
 import { renderWithApi } from "../../testing/render";
 import { sampleAgent } from "../../testing/samples";
 import { PermissionCard } from "./PermissionCard";
@@ -72,4 +73,15 @@ test("サンドボックスのつなぐ先の確認は、道具の名前でな�
   expect(screen.getByText("接続の許可を求めています")).toBeTruthy();
   expect(screen.getByText("ネットワーク example.com")).toBeTruthy();
   expect(screen.queryByText(/SandboxNetworkAccess/)).toBeNull();
+});
+
+test("切れている PC の確認には答えられない", async () => {
+  const remote = fakeRemote({ machines: [] });
+  renderWithApi(<PermissionCard agentId="a1" item={item} />, {
+    remote,
+    machine: { ...sampleWindows, state: "offline" },
+  });
+  for (const name of ["許可", "拒否"]) {
+    expect(screen.getByRole("button", { name })).toHaveProperty("disabled", true);
+  }
 });

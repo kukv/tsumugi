@@ -1,6 +1,7 @@
 // ログインシェルの環境変数を取り込む infra。
 // Finder や Dock から開いた .app は、シェルの PATH を引き継がないため。
 // Windows のアプリは利用者の環境変数をそのまま引き継ぐので、取り込むものが無い(importEnv は何もしない)。
+import { existsSync } from "node:fs";
 import { errorText } from "../../domain/errors";
 import { trimSpace } from "../../domain/strings";
 import * as proc from "../proc/proc";
@@ -39,11 +40,34 @@ export async function loginShellEnv(shell: string, signal?: AbortSignal): Promis
     .filter((entry) => entry.indexOf("=") > 0);
 }
 
-// importEnv は $SHELL(空なら /bin/zsh)の環境変数を、このプロセスの環境変数に取り込む。
+// $SHELL が空のときのシェル。Linux には zsh が無いことがある(bash も無ければ sh)。
+function defaultShell(): string {
+  if (process.platform !== "linux") return "/bin/zsh";
+  return existsSync("/bin/bash") ? "/bin/bash" : "/bin/sh";
+}
+
+// missingTools は PATH に無い git と gh を知らせる文を返す。揃っていれば空。importEnv のあとで呼ぶ。
+// 動かして確かめはしない(macOS の git の身代わりは、動かすとインストールの窓を出す)。ログインしてあるかも見ない。
+export function missingTools(look: (cmd: string) => string = proc.lookPath): string[] {
+  const tools = [
+    ["git", "Git（git）が見つかりません。インストールと PATH を確認してください。"],
+    ["gh", "GitHub CLI（gh）が見つかりません。PR の状態を確認できません。インストールと PATH を確認してください。"],
+  ] as const;
+  return tools.flatMap(([cmd, warning]) => {
+    try {
+      look(cmd);
+      return [];
+    } catch {
+      return [warning];
+    }
+  });
+}
+
+// importEnv は $SHELL(空なら defaultShell)の環境変数を、このプロセスの環境変数に取り込む。
 // 失敗したときや、結果に PATH が無いときは、ログに残して何もしない。Windows では何もしない。
 export async function importEnv(signal?: AbortSignal): Promise<void> {
   if (process.platform === "win32") return;
-  const shell = process.env["SHELL"] || "/bin/zsh";
+  const shell = process.env["SHELL"] || defaultShell();
   let env: string[];
   try {
     env = await loginShellEnv(shell, signal);

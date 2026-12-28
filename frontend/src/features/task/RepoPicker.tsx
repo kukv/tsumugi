@@ -3,7 +3,6 @@ import type { RefObject } from "react";
 import type { ApiError } from "../../api/client";
 import { errorMessage } from "../../api/client";
 import { useApp } from "../../app/AppProviders";
-import { queryKeys } from "../../app/queryKeys";
 import { Banner } from "../../ui/Banner";
 import { Button } from "../../ui/Button";
 import { ErrorText } from "../../ui/ErrorText";
@@ -18,8 +17,8 @@ export type BaseChoice = { candidates: string[]; base: string };
 
 // リポジトリの一覧。選んだ値(本体の絶対パス)から見出しを引くのにも使う
 function useRepos() {
-  const { api } = useApp();
-  return useQuery({ queryKey: queryKeys.repos, queryFn: () => api.repos() });
+  const { api, keys } = useApp();
+  return useQuery({ queryKey: keys.repos, queryFn: () => api.repos() });
 }
 
 // 本体の絶対パスの見出し。一覧に無ければパスのまま
