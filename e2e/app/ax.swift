@@ -132,7 +132,9 @@ func why(_ app: AXUIElement, _ e: AXUIElement) -> String {
     }
     lines.append("\(label): \(error.rawValue) \(chain.joined(separator: " < "))")
   }
-  lines.append("前にある=\(NSRunningApplication(processIdentifier: pid)?.isActive ?? false)")
+  var own: pid_t = 0
+  AXUIElementGetPid(app, &own)
+  lines.append("前にある=\(NSRunningApplication(processIdentifier: own)?.isActive ?? false)")
   lines.append("前のアプリ=\(NSWorkspace.shared.frontmostApplication?.localizedName ?? "")")
   return lines.joined(separator: "\n")
 }
