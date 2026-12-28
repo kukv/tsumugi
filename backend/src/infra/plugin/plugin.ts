@@ -15,8 +15,9 @@ const dirPerm = 0o750;
 
 // 同梱のファイル。files/ の中身と同じ。
 const bundled: Readonly<Record<string, string>> = {
-  // JSON として読ませず、書いてあるとおりの文字列で持つ
-  ".claude-plugin/plugin.json": pluginJSON,
+  // JSON として読ませず、書いてあるとおりの文字列で持つ。
+  // 実体は text の import の文字列。tsc は JSON の型、型を使う lint は string と読んで食い違うので、アサーションでなく String() で型を合わせる
+  ".claude-plugin/plugin.json": String(pluginJSON),
   "skills/agent-rules/SKILL.md": agentRules,
   "skills/lead/SKILL.md": lead,
 };
