@@ -1,0 +1,65 @@
+# 試し。マージしない。ビルドした Windows のアプリの WebView2 に、Playwright をつなげるかを見る
+name: E2E WebView2 trial
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  webview2:
+    if: github.head_ref == 'refactor-ts-foundation-6'
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      MISE_TASK_RUN_AUTO_INSTALL: "false"
+    steps:
+      - name: Keep LF on checkout
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: "26.15.1"
+          package-manager-cache: false
+
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          install_args: bun http:hutch
+
+      - name: Install
+        run: bun install --frozen-lockfile
+
+      - name: Build
+        run: mise run build
+
+      # pack-windows.ps1 と同じ木を展開する(Scoop で配る中身)
+      - name: Extract app
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path "$env:RUNNER_TEMP\app" | Out-Null
+          & "$env:SystemRoot\System32\tar.exe" -xf backend/artifacts/stable-win-x64-tsumugi.tar.zst -C "$env:RUNNER_TEMP\app"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Get-ChildItem "$env:RUNNER_TEMP\app\tsumugi\bin" | Format-Table Name, Length
+
+      - name: Environment
+        shell: pwsh
+        run: |
+          $me = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
+          Write-Output "管理者: $($me.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator))"
+          whoami /groups | Select-String "Mandatory Label"
+          Get-ItemProperty "HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" | Format-List name, pv
+
+      - name: Trial
+        working-directory: e2e
+        shell: pwsh
+        run: node trial/webview2.mjs "$env:RUNNER_TEMP\app\tsumugi"
