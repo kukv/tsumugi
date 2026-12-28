@@ -93,12 +93,19 @@ export class Service {
 
   // create はタスクを作る。リポの数(0 個を含む)に関わらず、リードのいるタスクにする。
   // worktree を作り始めたあとに失敗したら、作ったものを片づけてから投げる。
+  // 削除が途中で止まってディレクトリだけが無いタスクと、同じ場所にも作らない(そのタスクを消し直すと、新しいほうの中身が消えるため)。
   async create(input: CreateInput, signal?: AbortSignal): Promise<task.Task> {
     const ws = await this.deps.workspaces.find(input.workspace, signal);
     const picks = await pick(this.deps, input.repos, signal);
     const taskDir = task.dirFor(ws, input.name);
     if (await this.deps.dirs.exists(taskDir, signal)) {
       throw new ConflictError(taskDirTaken + taskDir.toString());
+    }
+    for (const t of await this.deps.tasks.list(signal)) {
+      // taskDir は無いので、t のディレクトリがあれば別の場所
+      if (t.dir.mayBeSame(taskDir) && !(await this.deps.dirs.exists(t.dir, signal))) {
+        throw new ConflictError(taskDirTaken + taskDir.toString());
+      }
     }
     const cs = task.planCheckouts(taskDir, picks);
     await this.addWorktrees(cs, taskDir, signal);

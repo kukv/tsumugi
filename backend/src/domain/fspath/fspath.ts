@@ -1,6 +1,7 @@
 // 絶対パスの値オブジェクト。
 import path from "node:path";
 import { quote, ValidationError } from "../errors";
+import { fileNameKey } from "../strings";
 
 // Go の filepath.Clean に合わせて整える。node:path の normalize は末尾の区切りを残すので、
 // 根(/、C:\、\\server\share\)でなければ落とす。区切りの重なりと . と .. は normalize が畳む。
@@ -67,6 +68,11 @@ export class Abs {
 
   equals(other: Abs): boolean {
     return this.value === other.value;
+  }
+
+  // 大文字と小文字だけが違うなど、OS によっては同じ場所を指しうるかを返す(fileNameKey)。
+  mayBeSame(other: Abs): boolean {
+    return fileNameKey(this.value) === fileNameKey(other.value);
   }
 }
 

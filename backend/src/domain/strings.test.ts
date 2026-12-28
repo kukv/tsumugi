@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { quote } from "./errors";
-import { compare, equalFold, isSpace, toLower, trimSpace } from "./strings";
+import { compare, equalFold, fileNameKey, isSpace, toLower, trimSpace } from "./strings";
 
 // 期待する値は、Go 1.27(Unicode 17.0.0)の strings / unicode で実際に出したもの。
 
@@ -33,6 +33,29 @@ describe("equalFold", () => {
     test(`${quote(a)} ${quote(b)}`, () => {
       expect(equalFold(a, b)).toBe(want);
       expect(equalFold(b, a)).toBe(want);
+    });
+  }
+});
+
+// 期待する値は、macOS の APFS で実際にファイルを作って確かめたもの。
+describe("fileNameKey", () => {
+  const cases: [string, string, boolean][] = [
+    ["Fix", "fIX", true],
+    ["\u304c", "\u304b\u3099", true],
+    ["\u00c9", "e\u0301", true],
+    ["stra\u00dfe", "STRASSE", true],
+    ["\u1e9e", "\u00df", true],
+    ["\ufb01", "FI", true],
+    ["\u03c2", "\u03a3", true],
+    ["\u0130", "i\u0307", true],
+    ["\u0130", "i", false],
+    ["\u0131", "I", false],
+    ["\uff21", "A", false],
+    ["\u304b", "\u304c", false],
+  ];
+  for (const [a, b, want] of cases) {
+    test(`${quote(a)} ${quote(b)}`, () => {
+      expect(fileNameKey(a) === fileNameKey(b)).toBe(want);
     });
   }
 });
