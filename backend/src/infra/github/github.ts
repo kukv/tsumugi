@@ -1,12 +1,12 @@
 // gh コマンドで PR と CI の状況を調べる infra。
 import type * as appoutcome from "../../app/outcome/service";
 import type * as branch from "../../domain/branch/branch";
-import { ConflictError, quote } from "../../domain/errors";
+import { ConflictError, errorText, quote } from "../../domain/errors";
 import type * as fspath from "../../domain/fspath/fspath";
 import * as outcome from "../../domain/outcome/outcome";
 import { trimSpace } from "../../domain/strings";
 import * as proc from "../proc/proc";
-import { errorName, exitStatus, message, withTimeout } from "../proc/proc";
+import { errorName, exitStatus, withTimeout } from "../proc/proc";
 import * as remoteImpl from "./remote";
 
 // timeout は gh の 1 回を待つ上限。ふだんは 1 秒ほどで終わる。
@@ -49,7 +49,7 @@ export class GitHub implements appoutcome.GitHub {
     try {
       rows = decodeRows(out);
     } catch (e) {
-      throw new Error(`gh pr list の出力を読めません: ${message(e)}`, { cause: e });
+      throw new Error(`gh pr list の出力を読めません: ${errorText(e)}`, { cause: e });
     }
     const prs: outcome.PullRequest[] = [];
     for (const row of rows) {
@@ -57,7 +57,7 @@ export class GitHub implements appoutcome.GitHub {
       try {
         prs.push(pullRequest(row));
       } catch (e) {
-        throw new Error(`gh pr list の出力を読めません: PR #${row.number}: ${message(e)}`, { cause: e });
+        throw new Error(`gh pr list の出力を読めません: PR #${row.number}: ${errorText(e)}`, { cause: e });
       }
     }
     return prs;
@@ -85,7 +85,7 @@ export function ghRun(limit: number): Run {
       } catch (e) {
         if (e instanceof ConflictError) throw e;
         // 起動できなかった。標準エラーは無いので、起動の失敗の文を理由にする
-        if (!ctx.aborted) throw failed(message(e), e);
+        if (!ctx.aborted) throw failed(errorText(e), e);
         if (errorName(ctx.reason) !== "TimeoutError") throw e;
         if (signal?.aborted) break;
         console.warn("gh が時間内に終わりません", { command: args.slice(0, 2).join(" "), limit, attempt });
@@ -263,7 +263,7 @@ export function check(c: CheckRow): outcome.Check {
   try {
     started = parseTime(startedAt);
   } catch (e) {
-    throw new Error(`startedAt: ${message(e)}`, { cause: e });
+    throw new Error(`startedAt: ${errorText(e)}`, { cause: e });
   }
   return new outcome.Check({ name, result, startedAt: started });
 }

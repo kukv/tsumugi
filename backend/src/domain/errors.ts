@@ -51,6 +51,15 @@ export function findError<T>(e: unknown, cls: new (...a: never[]) => T): T | und
   return walk(e);
 }
 
+// errorText はエラーの文。Error でない値は String にし、それもできなければ型の名前にする。
+export function errorText(e: unknown): string {
+  try {
+    return e instanceof Error ? e.message : String(e);
+  } catch {
+    return typeof e;
+  }
+}
+
 // 表示できる文字: 文字、記号、数字、句読点と ASCII の空白。
 // U+3000 や U+00A0 のような ASCII 以外の空白や、書式の文字(U+200D など)は含まない。
 const printable = /^[\p{L}\p{M}\p{N}\p{P}\p{S} ]$/u;

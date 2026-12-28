@@ -6,10 +6,10 @@
 // - リードには許可のモードと許可・拒否の一覧を渡さず、guard(リードの worktree とエージェントの worktree を、道具が呼ばれるたびに引く)で縛る。
 // - 起動のたびに、ワークスペースの承認の設定と方針ファイルを読み、指示と道具とガードに反映する。
 // - サンドボックスを使うワークスペースでは、起動のたびに各 worktree の git の置き場を引き、書き込みの範囲を組む。
-import { errorText } from "../app/internal/errors";
 import { type WsHandlers, wsTools } from "../app/orchestration/tools";
 import type { StartOptions } from "../app/session/cli";
 import * as agent from "../domain/agent/agent";
+import { errorText } from "../domain/errors";
 import type * as fspath from "../domain/fspath/fspath";
 import type { AgentGuard, LeadGuard } from "../domain/guard/guard";
 import * as sandbox from "../domain/sandbox/sandbox";

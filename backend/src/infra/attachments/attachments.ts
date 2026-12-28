@@ -4,9 +4,8 @@ import type * as appattachment from "../../app/attachment/service";
 import type * as apptask from "../../app/task/service";
 import type * as agent from "../../domain/agent/agent";
 import * as attachment from "../../domain/attachment/attachment";
-import { NotFoundError } from "../../domain/errors";
+import { errorText, NotFoundError } from "../../domain/errors";
 import type * as fspath from "../../domain/fspath/fspath";
-import { message } from "../proc/proc";
 import { readPicture } from "./image";
 
 // 会話の記録と同じく、ほかの利用者からは読めないようにする。
@@ -14,7 +13,7 @@ const dirPerm = 0o700;
 const filePerm = 0o600;
 
 // Attachments は root の下にコピーを置く。
-export class Attachments implements appattachment.Store, apptask.AttachmentDeleter {
+export class Attachments implements appattachment.Store, apptask.AgentDataDeleter {
   private readonly root: fspath.Abs;
 
   constructor(root: fspath.Abs) {
@@ -42,10 +41,10 @@ export class Attachments implements appattachment.Store, apptask.AttachmentDelet
       await writeFile(file.toString(), data, { mode: filePerm, ...(signal === undefined ? {} : { signal }) });
     } catch (e) {
       await rm(dir.toString(), { recursive: true, force: true }).catch((err: unknown) =>
-        console.error("書きかけの添付を消せません", { dir: dir.toString(), err: message(err) }),
+        console.error("書きかけの添付を消せません", { dir: dir.toString(), err: errorText(err) }),
       );
       if (signal?.aborted) throw signal.reason;
-      throw new Error(`添付を保存できません: ${message(e)}`, { cause: e });
+      throw new Error(`添付を保存できません: ${errorText(e)}`, { cause: e });
     }
     return toAttachment(id, name, file, data);
   }
@@ -71,7 +70,7 @@ export class Attachments implements appattachment.Store, apptask.AttachmentDelet
       if ((e as NodeJS.ErrnoException).code === "ENOENT") {
         throw new NotFoundError(`attachment ${id.toString()}`, { cause: e });
       }
-      throw new Error(`添付を読めません: ${message(e)}`, { cause: e });
+      throw new Error(`添付を読めません: ${errorText(e)}`, { cause: e });
     }
   }
 
@@ -91,7 +90,7 @@ async function removeDir(dir: fspath.Abs, signal?: AbortSignal): Promise<void> {
   try {
     await rm(dir.toString(), { recursive: true, force: true });
   } catch (e) {
-    throw new Error(`添付を消せません: ${message(e)}`, { cause: e });
+    throw new Error(`添付を消せません: ${errorText(e)}`, { cause: e });
   }
 }
 

@@ -4,7 +4,7 @@ import { EventEmitter } from "node:events";
 import { statSync } from "node:fs";
 import path from "node:path";
 import type { Readable, Writable } from "node:stream";
-import { quote } from "../../domain/errors";
+import { errorText, quote } from "../../domain/errors";
 import * as fspath from "../../domain/fspath/fspath";
 import { toLower } from "../../domain/strings";
 
@@ -223,7 +223,7 @@ export class GroupProcess {
     const onAbort = () => this.kill("SIGTERM");
     child.on("error", (e) => {
       if (this.#events.listenerCount("error") > 0) this.#events.emit("error", e);
-      else console.warn("子のプロセスのエラー", { err: message(e) });
+      else console.warn("子のプロセスのエラー", { err: errorText(e) });
     });
     child.on("exit", (code, sig) => {
       signal?.removeEventListener("abort", onAbort);
@@ -240,7 +240,7 @@ export class GroupProcess {
           timer.unref();
         })
         // exit の listener が投げても、拒否を拾われないまま残さない
-        .catch((e: unknown) => console.error("子のプロセスの終わりを知らせられませんでした", { err: message(e) }));
+        .catch((e: unknown) => console.error("子のプロセスの終わりを知らせられませんでした", { err: errorText(e) }));
     });
     if (signal?.aborted) onAbort();
     else signal?.addEventListener("abort", onAbort, { once: true });
@@ -273,7 +273,7 @@ export class GroupProcess {
         (r) => {
           if (r.code !== 0) console.warn("taskkill で claude を止められません", { pid, err: r.stderr });
         },
-        (e: unknown) => console.warn("taskkill を起動できません", { pid, err: message(e) }),
+        (e: unknown) => console.warn("taskkill を起動できません", { pid, err: errorText(e) }),
       );
     } else {
       try {
@@ -298,7 +298,7 @@ export class GroupProcess {
       try {
         file = lookPath("taskkill");
       } catch (e) {
-        console.warn("taskkill を起動できません", { pid, err: message(e) });
+        console.warn("taskkill を起動できません", { pid, err: errorText(e) });
         return;
       }
       const r = spawnSync(file, ["/T", "/F", "/PID", String(pid)], {
@@ -307,7 +307,7 @@ export class GroupProcess {
         timeout: 5000,
       });
       if (r.error !== undefined) {
-        console.warn("taskkill を起動できません", { pid, err: message(r.error) });
+        console.warn("taskkill を起動できません", { pid, err: errorText(r.error) });
         return;
       }
       if (r.status !== 0) console.warn("taskkill で claude を止められません", { pid, err: r.stderr });
@@ -402,9 +402,4 @@ export function exitStatus(code: number): string {
 // エラーの name(取り消しの "AbortError"、時間切れの "TimeoutError" など)。Error でも DOMException でもなければ空。
 export function errorName(e: unknown): string {
   return e instanceof Error || e instanceof DOMException ? e.name : "";
-}
-
-// エラーの文。Error でない値はそのまま文字列にする。
-export function message(e: unknown): string {
-  return e instanceof Error ? e.message : String(e);
 }

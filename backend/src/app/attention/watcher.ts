@@ -1,9 +1,9 @@
 // 返事を待っている許可確認を見張り、通知とバッジをいつ出していつ消すかを決める。
 import * as agent from "../../domain/agent/agent";
+import { errorText } from "../../domain/errors";
 import type * as task from "../../domain/task/task";
 import * as timeline from "../../domain/timeline/timeline";
 import type { Event, Publisher } from "../events";
-import { errorText } from "../internal/errors";
 
 // closeTimeoutMs は close が見張りの終わりを待つ上限の既定。テストは Deps で短くする。
 export const closeTimeoutMs = 1000;

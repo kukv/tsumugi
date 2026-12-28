@@ -2,22 +2,13 @@
 // エラーと code の対応はここ 1 か所に置く。
 import type * as settingsService from "../app/settings/service";
 import { FetchFailedError, NeedBaseError } from "../app/task/service";
-import { ConflictError, findError, NotFoundError, ValidationError } from "../domain/errors";
+import { ConflictError, errorText, findError, NotFoundError, ValidationError } from "../domain/errors";
 import type * as fspath from "../domain/fspath/fspath";
 import * as repo from "../domain/repo/repo";
 import type { ApiErrorBody } from "../rpc/schema";
 
 const notFoundMessage = "見つかりません";
 const internalMessage = "予期しないエラーが起きました";
-
-// errorText はエラーの文。Error でない値は String にし、それもできなければ型の名前にする。
-function errorText(e: unknown): string {
-  try {
-    return e instanceof Error ? e.message : String(e);
-  } catch {
-    return typeof e;
-  }
-}
 
 // errorMarshaler は画面への受け手が使う変換を返す。
 // need_base の見出しを作るため、呼ばれるたびに設定からリポジトリの置き場所を読む(読めなければ見出しは絶対パスになる)。

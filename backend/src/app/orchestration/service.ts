@@ -5,11 +5,10 @@
 import * as agent from "../../domain/agent/agent";
 import * as attachment from "../../domain/attachment/attachment";
 import * as branch from "../../domain/branch/branch";
-import { ValidationError } from "../../domain/errors";
+import { errorText, ValidationError } from "../../domain/errors";
 import { trimSpace } from "../../domain/strings";
 import * as task from "../../domain/task/task";
 import * as timeline from "../../domain/timeline/timeline";
-import { errorText } from "../internal/errors";
 import { isQueued } from "../session/errors";
 import type { RewriteInput, Rewritten } from "../session/rewrite";
 import * as handoffImpl from "./handoff";

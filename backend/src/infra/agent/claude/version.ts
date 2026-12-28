@@ -1,7 +1,7 @@
 // claude の版の確かめ。
-import { ConflictError } from "../../../domain/errors";
+import { ConflictError, errorText } from "../../../domain/errors";
 import { isSpace } from "../../../domain/strings";
-import { exitStatus, message, run, withTimeout } from "../../proc/proc";
+import { exitStatus, run, withTimeout } from "../../proc/proc";
 
 // 動作を確かめた Claude Code の版(SDK 0.3.358 が同梱する版)。
 export const testedVersion = "2.1.358";
@@ -41,7 +41,7 @@ export async function checkVersion(
     res = await run(bin, ["--version"], { signal });
   } catch (e) {
     if (signal?.aborted) throw signal.reason;
-    throw new Error(`${bin} --version: ${message(e)}`, { cause: e });
+    throw new Error(`${bin} --version: ${errorText(e)}`, { cause: e });
   }
   if (res.code !== 0) throw new Error(`${bin} --version: ${exitStatus(res.code)}`);
   const got = parseVersion(res.stdout);
@@ -69,7 +69,7 @@ export async function requireMinVersion(bin: string, signal?: AbortSignal): Prom
   } catch (e) {
     // 呼び出し元の取り消しだけをそのまま投げる
     if (signal?.aborted) throw signal.reason;
-    throw cannotRun(`${bin} --version: ${message(e)}`);
+    throw cannotRun(`${bin} --version: ${errorText(e)}`);
   }
   if (signal?.aborted) throw signal.reason;
   if (res.code !== 0) throw cannotRun(`${bin} --version: ${exitStatus(res.code)}`);

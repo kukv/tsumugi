@@ -10,11 +10,12 @@ import { homedir, tmpdir, userInfo } from "node:os";
 import path from "node:path";
 import type { StartOptions } from "../src/app/session/cli";
 import * as agent from "../src/domain/agent/agent";
+import { errorText } from "../src/domain/errors";
 import * as fspath from "../src/domain/fspath/fspath";
 import * as model from "../src/domain/model/model";
 import { ClaudeAdapter } from "../src/infra/agent/claude/adapter";
 import { install } from "../src/infra/plugin/plugin";
-import { lookPath, message, withTimeout } from "../src/infra/proc/proc";
+import { lookPath, withTimeout } from "../src/infra/proc/proc";
 import { cleanEnv, gitRepo, realTempDir, removeTemps, Session, Tee, teeSpawner } from "./claude-common";
 
 const turnTimeout = 2 * 60_000;
@@ -235,7 +236,7 @@ async function main(): Promise<void> {
       await record(sc, bin, pluginDir);
     } catch (e) {
       failed = true;
-      console.error(`FAIL: ${sc.name} — ${message(e)}`);
+      console.error(`FAIL: ${sc.name} — ${errorText(e)}`);
     }
   }
   if (failed) process.exitCode = 1;

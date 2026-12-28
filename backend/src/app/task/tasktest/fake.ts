@@ -10,13 +10,10 @@ import type * as workspace from "../../../domain/workspace/workspace";
 import type { Git as TaskGit } from "../git";
 import type { Repository as TaskRepository } from "../repository";
 import type {
-  AttachmentDeleter,
-  ContextDeleter,
+  AgentDataDeleter,
   Dirs as TaskDirs,
-  OutboxDeleter,
   RepoFinder,
   Stopper as TaskStopper,
-  TimelineDeleter,
   WorkspaceFinder,
 } from "../service";
 
@@ -359,8 +356,8 @@ export class Stopper implements TaskStopper {
   }
 }
 
-// Timeline は TimelineDeleter のフェイク。
-export class Timeline implements TimelineDeleter {
+// Timeline は AgentDataDeleter のフェイク。
+export class Timeline implements AgentDataDeleter {
   readonly deleted: agent.ID[] = [];
 
   async delete(id: agent.ID): Promise<void> {
@@ -368,8 +365,8 @@ export class Timeline implements TimelineDeleter {
   }
 }
 
-// Outbox は OutboxDeleter のフェイク。
-export class Outbox implements OutboxDeleter {
+// Outbox は AgentDataDeleter のフェイク。
+export class Outbox implements AgentDataDeleter {
   readonly deleted: agent.ID[] = [];
 
   async delete(id: agent.ID): Promise<void> {
@@ -377,8 +374,8 @@ export class Outbox implements OutboxDeleter {
   }
 }
 
-// Contexts は ContextDeleter のフェイク。
-export class Contexts implements ContextDeleter {
+// Contexts は AgentDataDeleter のフェイク。
+export class Contexts implements AgentDataDeleter {
   readonly deleted: agent.ID[] = [];
 
   async delete(id: agent.ID): Promise<void> {
@@ -387,7 +384,7 @@ export class Contexts implements ContextDeleter {
 }
 
 // Attachments は消したエージェントを覚えるだけの、添付の置き場所のフェイク。
-export class Attachments implements AttachmentDeleter {
+export class Attachments implements AgentDataDeleter {
   readonly deleted: agent.ID[] = [];
 
   async delete(id: agent.ID): Promise<void> {

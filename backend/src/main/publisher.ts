@@ -1,6 +1,6 @@
 // app のイベントを画面(webview)へのメッセージに写して送る。
 import type * as app from "../app/events";
-import { errorText } from "../app/internal/errors";
+import { errorText } from "../domain/errors";
 import type { TsumugiRPC } from "../rpc/schema";
 
 // Messages は bun から画面へのメッセージの名前と中身。

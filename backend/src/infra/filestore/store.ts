@@ -2,9 +2,9 @@
 // JSON の形は非公開の xxxRow に閉じ込め、読むときに検証してドメインの型へ戻す。
 import { mkdirSync, readFileSync, renameSync } from "node:fs";
 import { rename, rm, writeFile } from "node:fs/promises";
+import { errorText } from "../../domain/errors";
 import type * as fspath from "../../domain/fspath/fspath";
 import { compare } from "../../domain/strings";
-import { message } from "../proc/proc";
 import { AppliedRepository } from "./applied";
 import { CommandsRepository } from "./commands";
 import { ContextsRepository } from "./contexts";
@@ -169,7 +169,7 @@ export function open(dir: fspath.Abs, io: FileOps = nodeFileOps): { store: Store
     try {
       renameSync(path, aside);
     } catch (re) {
-      throw new Error(`${message(e)}(退避もできません: ${message(re)})`, { cause: e });
+      throw new Error(`${errorText(e)}(退避もできません: ${errorText(re)})`, { cause: e });
     }
     return {
       store: new Store(dir, io, emptyState()),
@@ -248,5 +248,5 @@ export function code(e: unknown): unknown {
 
 // 素の Error に前置きを付け、元のエラーを cause で持つ。
 export function wrap(prefix: string, e: unknown): Error {
-  return new Error(`${prefix}: ${message(e)}`, { cause: e });
+  return new Error(`${prefix}: ${errorText(e)}`, { cause: e });
 }

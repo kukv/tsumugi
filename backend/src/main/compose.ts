@@ -8,7 +8,6 @@ import { Watcher } from "../app/attention/watcher";
 // - 窓は compose のあとで index.ts が作る。start で通知の受け手と見張りを始め、イベントの送り先を結ぶ。
 // - 版の確かめ(claude --version)は待たずに窓を出す。警告の欄の要求が、確かめが終わるのを待つ。
 import { Publishers } from "../app/events";
-import { errorText } from "../app/internal/errors";
 import { Service as OrchestrationService } from "../app/orchestration/service";
 import { Service as OutcomeService } from "../app/outcome/service";
 import type { Adapter, StartOptions } from "../app/session/cli";
@@ -19,6 +18,7 @@ import { type Migration, Service as TaskService } from "../app/task/service";
 import { Service as WorkspaceService } from "../app/workspace/service";
 import * as agent from "../domain/agent/agent";
 import * as attachment from "../domain/attachment/attachment";
+import { errorText } from "../domain/errors";
 import * as fspath from "../domain/fspath/fspath";
 import * as model from "../domain/model/model";
 import * as task from "../domain/task/task";
@@ -212,7 +212,7 @@ export async function compose(host: Host, sys: System): Promise<Composed> {
     spawner: taskService,
     sessions,
     timeline: store.timeline(),
-    reviews: { required: async (t, signal) => (await store.workspaces().find(t.workspace, signal)).specReview },
+    reviews: { required: async (t) => (await store.workspaces().find(t.workspace)).specReview },
     now: () => new Date(),
   });
 

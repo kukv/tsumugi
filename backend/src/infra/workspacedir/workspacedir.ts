@@ -5,13 +5,12 @@ import path from "node:path";
 import type * as appsettings from "../../app/settings/dirs";
 import type * as apptask from "../../app/task/service";
 import type * as appworkspace from "../../app/workspace/service";
-import { ConflictError } from "../../domain/errors";
+import { ConflictError, errorText } from "../../domain/errors";
 import * as fspath from "../../domain/fspath/fspath";
 import * as repo from "../../domain/repo/repo";
 import { compare } from "../../domain/strings";
 import * as policy from "../../domain/workspace/policy";
 import * as workspace from "../../domain/workspace/workspace";
-import { message } from "../proc/proc";
 
 // Dirs は、引数で渡す置き場所の直下をワークスペースとして扱う。
 export class Dirs implements appsettings.Dirs, appworkspace.Dirs, apptask.Dirs {
@@ -57,7 +56,7 @@ export class Dirs implements appsettings.Dirs, appworkspace.Dirs, apptask.Dirs {
         if (signal?.aborted) throw signal.reason;
         console.warn("ワークスペースのディレクトリを読めないので飛ばします", {
           dir: dir.toString(),
-          err: message(err),
+          err: errorText(err),
         });
         continue;
       }
@@ -266,7 +265,7 @@ export class Dirs implements appsettings.Dirs, appworkspace.Dirs, apptask.Dirs {
     try {
       await mkdir(dir.toString(), { recursive: true, mode: 0o750 });
     } catch (e) {
-      throw new ConflictError(`ディレクトリを作成できません: ${message(e)}`, { cause: e });
+      throw new ConflictError(`ディレクトリを作成できません: ${errorText(e)}`, { cause: e });
     }
   }
 }
@@ -354,5 +353,5 @@ function notExist(e: unknown): boolean {
 
 // 素の Error に前置きを付け、元のエラーを cause で持つ。
 function wrap(prefix: string, e: unknown): Error {
-  return new Error(`${prefix}: ${message(e)}`, { cause: e });
+  return new Error(`${prefix}: ${errorText(e)}`, { cause: e });
 }

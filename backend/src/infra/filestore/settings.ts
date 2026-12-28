@@ -43,7 +43,7 @@ export class SettingsRepository implements appsettings.Repository, appworkspace.
   }
 
   // load は保存した設定を返す。置き場所が空なら未設定にする。
-  load(_signal?: AbortSignal): Promise<settings.Settings> {
+  load(): Promise<settings.Settings> {
     return this.store.view((st) => {
       try {
         return new settings.Settings({ locations: locations(st.settings) });
@@ -53,7 +53,7 @@ export class SettingsRepository implements appsettings.Repository, appworkspace.
     });
   }
 
-  save(s: settings.Settings, _signal?: AbortSignal): Promise<void> {
+  save(s: settings.Settings): Promise<void> {
     const row: SettingsRow = {
       repoRoots: s.locations.repoRoots.map((r) => r.toString()),
       workspaceRoot: s.locations.workspaceRoot.toString(),

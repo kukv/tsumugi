@@ -3,6 +3,7 @@
 // 名前・説明・入力の形と、返す文と失敗の扱いは、前の版から引き継いだもの(tools.test.ts が文のまま確かめる)。
 import * as agent from "../../domain/agent/agent";
 import * as branch from "../../domain/branch/branch";
+import { errorText } from "../../domain/errors";
 import type { ToolResult, ToolSpec } from "../session/cli";
 import { isQueued } from "../session/errors";
 import type { Added } from "./service";
@@ -97,7 +98,7 @@ function ok(text: string): ToolResult {
 
 // failure は理由をリードやエージェントに見せる、道具のエラーにする。
 function failure(e: unknown): ToolResult {
-  return { text: e instanceof Error ? e.message : String(e), isError: true };
+  return { text: errorText(e), isError: true };
 }
 
 // guarded は処理が投げたものを道具のエラーにする。
@@ -139,7 +140,7 @@ export function wsTools(role: agent.Role, caller: agent.ID, h: WsHandlers, revie
             console.warn("ws_msg の宛先を起動できず、溜めました", {
               caller: caller.toString(),
               to: to.toString(),
-              err: e instanceof Error ? e.message : String(e),
+              err: errorText(e),
             });
             return ok(queuedNote);
           }
@@ -286,7 +287,7 @@ export function wsTools(role: agent.Role, caller: agent.ID, h: WsHandlers, revie
           if (isQueued(e)) {
             console.warn("ws_spec の宛先を起動できず、溜めました", {
               caller: caller.toString(),
-              err: e instanceof Error ? e.message : String(e),
+              err: errorText(e),
             });
             return ok(queuedNote);
           }

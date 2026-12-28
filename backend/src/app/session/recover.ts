@@ -4,9 +4,8 @@
 // Manager と Entry の本体は manager.ts。ここの関数は manager.ts のメソッドから 1 行で呼ばれる。
 import * as agent from "../../domain/agent/agent";
 import * as attachment from "../../domain/attachment/attachment";
-import { NotFoundError } from "../../domain/errors";
+import { errorText, NotFoundError } from "../../domain/errors";
 import * as timeline from "../../domain/timeline/timeline";
-import { errorText } from "../internal/errors";
 import type { Process } from "./cli";
 import type { Entry, Internals } from "./manager";
 import { noticeOf } from "./rewrite";

@@ -12,6 +12,7 @@ import { wsTools } from "../src/app/orchestration/tools";
 import type { Process, StartOptions } from "../src/app/session/cli";
 import * as agent from "../src/domain/agent/agent";
 import * as branch from "../src/domain/branch/branch";
+import { errorText } from "../src/domain/errors";
 import * as fspath from "../src/domain/fspath/fspath";
 import { reasonUnapproved } from "../src/domain/guard/guard";
 import * as model from "../src/domain/model/model";
@@ -22,7 +23,7 @@ import { ClaudeAdapter } from "../src/infra/agent/claude/adapter";
 import { checkVersion } from "../src/infra/agent/claude/version";
 import { Git } from "../src/infra/git/git";
 import { install } from "../src/infra/plugin/plugin";
-import { lookPath, message, withTimeout } from "../src/infra/proc/proc";
+import { lookPath, withTimeout } from "../src/infra/proc/proc";
 import { cleanEnv, git, gitRepo, realTempDir, removeTemps, Session, Tee, teeSpawner } from "./claude-common";
 
 // 1 つの段の上限。
@@ -58,7 +59,7 @@ async function step(name: string, fn: (signal: AbortSignal) => Promise<Result>):
   try {
     r = await fn(signal);
   } catch (e) {
-    r = { verdict: "FAIL", note: signal.aborted ? `時間切れ(${stepTimeout / 1000} 秒)` : message(e) };
+    r = { verdict: "FAIL", note: signal.aborted ? `時間切れ(${stepTimeout / 1000} 秒)` : errorText(e) };
   }
   console.log(`${r.verdict}: ${name}${r.note === "" ? "" : ` — ${r.note}`}`);
   results.push({ name, ...r });
@@ -755,7 +756,7 @@ async function main(): Promise<void> {
             applied = "";
           } catch (e) {
             // アプリ(refreshSandbox)と同じく、送れなくても道具の結果は変えない
-            applied = `送り直せない: ${message(e)}`;
+            applied = `送り直せない: ${errorText(e)}`;
           }
           return {
             checkout: {
@@ -803,8 +804,8 @@ async function main(): Promise<void> {
 try {
   await main();
 } catch (e) {
-  console.error(`FAIL: 準備 — ${message(e)}`);
-  results.push({ name: "準備", verdict: "FAIL", note: message(e) });
+  console.error(`FAIL: 準備 — ${errorText(e)}`);
+  results.push({ name: "準備", verdict: "FAIL", note: errorText(e) });
 } finally {
   removeTemps();
 }

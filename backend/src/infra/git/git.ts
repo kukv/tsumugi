@@ -2,14 +2,14 @@
 import type * as appoutcome from "../../app/outcome/service";
 import type * as apptask from "../../app/task/git";
 import * as branch from "../../domain/branch/branch";
-import { ConflictError, NotFoundError, quote } from "../../domain/errors";
+import { ConflictError, errorText, NotFoundError, quote } from "../../domain/errors";
 import * as fspath from "../../domain/fspath/fspath";
 import type * as outcome from "../../domain/outcome/outcome";
 import type * as sandbox from "../../domain/sandbox/sandbox";
 import { trimSpace } from "../../domain/strings";
 import * as task from "../../domain/task/task";
 import * as proc from "../proc/proc";
-import { exitStatus, message, withTimeout } from "../proc/proc";
+import { exitStatus, withTimeout } from "../proc/proc";
 import * as outcomeImpl from "./outcome";
 
 export const remote = "origin";
@@ -52,12 +52,12 @@ export class Git implements apptask.Git, appoutcome.Git {
       out = await this.gh(repoDir, signal);
     } catch (e) {
       if (signal?.aborted) throw signal.reason;
-      throw new NotFoundError(`default branch of ${repoDir.toString()}: ${message(e)}`, { cause: e });
+      throw new NotFoundError(`default branch of ${repoDir.toString()}: ${errorText(e)}`, { cause: e });
     }
     try {
       return branch.newName(trimSpace(out));
     } catch (e) {
-      throw new NotFoundError(`default branch of ${repoDir.toString()}: ${message(e)}`, { cause: e });
+      throw new NotFoundError(`default branch of ${repoDir.toString()}: ${errorText(e)}`, { cause: e });
     }
   }
 
@@ -198,8 +198,8 @@ export class Git implements apptask.Git, appoutcome.Git {
       r = await execGit({}, args, withTimeout(signal, gitDirsTimeout));
     } catch (e) {
       if (signal?.aborted) throw signal.reason;
-      console.error("git の置き場を引けません", { args, err: message(e) });
-      throw new ConflictError(`git ディレクトリを取得できません: ${message(e)}`, { cause: e });
+      console.error("git の置き場を引けません", { args, err: errorText(e) });
+      throw new ConflictError(`git ディレクトリを取得できません: ${errorText(e)}`, { cause: e });
     }
     const [gitDir, commonDir] = r.stdout.split("\n").map(trimSpace);
     if (r.code !== 0 || gitDir === undefined || commonDir === undefined) {
@@ -226,7 +226,7 @@ async function ghDefaultBranch(dir: fspath.Abs, signal?: AbortSignal): Promise<s
     });
   } catch (e) {
     if (signal?.aborted) throw e;
-    throw new Error(`gh repo view: ${message(e)}: `, { cause: e });
+    throw new Error(`gh repo view: ${errorText(e)}: `, { cause: e });
   }
   if (r.code !== 0) {
     throw new Error(`gh repo view: ${exitStatus(r.code)}: ${trimSpace(r.stderr)}`);
@@ -267,7 +267,7 @@ export async function runEnv(
     r = await execGit(env, args, signal);
   } catch (e) {
     if (signal?.aborted) throw e;
-    throw new Error(`git ${args.join(" ")}: ${message(e)}: `, { cause: e });
+    throw new Error(`git ${args.join(" ")}: ${errorText(e)}: `, { cause: e });
   }
   if (r.code !== 0) {
     throw new ExitError(`git ${args.join(" ")}: ${exitStatus(r.code)}: ${trimSpace(r.stderr)}`, r.code);

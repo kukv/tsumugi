@@ -4,11 +4,10 @@
 // Manager と Entry の本体は manager.ts。ここの関数は manager.ts のメソッドから 1 行で呼ばれる。
 import * as agent from "../../domain/agent/agent";
 import type * as attachment from "../../domain/attachment/attachment";
-import { ConflictError, ValidationError } from "../../domain/errors";
+import { ConflictError, errorText, ValidationError } from "../../domain/errors";
 import { trimSpace } from "../../domain/strings";
 import type * as task from "../../domain/task/task";
 import * as timeline from "../../domain/timeline/timeline";
-import { errorText } from "../internal/errors";
 import type { Process } from "./cli";
 import type { Entry, Internals } from "./manager";
 

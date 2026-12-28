@@ -3,11 +3,12 @@ import type { Stats } from "node:fs";
 import { readdir, realpath, stat } from "node:fs/promises";
 import path from "node:path";
 import type * as appworkspace from "../../app/workspace/service";
+import { errorText } from "../../domain/errors";
 import * as fspath from "../../domain/fspath/fspath";
 import * as repo from "../../domain/repo/repo";
 import { compare, equalFold, toLower, trimSpace } from "../../domain/strings";
 import * as proc from "../proc/proc";
-import { exitStatus, message } from "../proc/proc";
+import { exitStatus } from "../proc/proc";
 
 // maxDepth は置き場所から何階層下のフォルダまでをリポジトリとして見るか。
 // ghq の <host>/<owner>/<name> が 3 階層なので、それより 1 つ深くまで見る。
@@ -77,7 +78,7 @@ function notExist(e: unknown): boolean {
 }
 
 function cantRead(e: unknown): Error {
-  return new Error(`置き場所を読めません: ${message(e)}`, { cause: e });
+  return new Error(`置き場所を読めません: ${errorText(e)}`, { cause: e });
 }
 
 // walk は root の下のリポジトリの実パスを、相対パスの順に visit に渡す。
@@ -158,7 +159,7 @@ async function hasOrigin(dir: fspath.Abs, signal?: AbortSignal): Promise<boolean
     r = await proc.run("git", args, { signal });
   } catch (e) {
     if (signal?.aborted) throw signal.reason;
-    throw new Error(`${what}: ${message(e)}: `, { cause: e });
+    throw new Error(`${what}: ${errorText(e)}: `, { cause: e });
   }
   if (signal?.aborted) throw signal.reason;
   // 終了コード 1 は設定が無い

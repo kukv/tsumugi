@@ -7,7 +7,6 @@
 // - Electrobun に触れるもの(フォルダ選びのダイアログと、URL やファイルを開くこと)は Deps の関数で受ける(main/ で electrobun を import してよいのは electrobun.ts と index.ts だけ)。
 import type { Service as AttachmentService } from "../app/attachment/service";
 import type { Watcher } from "../app/attention/watcher";
-import { errorText } from "../app/internal/errors";
 import type { Service as OrchestrationService } from "../app/orchestration/service";
 import type { Service as OutcomeService } from "../app/outcome/service";
 import type { Manager } from "../app/session/manager";
@@ -17,7 +16,7 @@ import type { Service as WorkspaceService } from "../app/workspace/service";
 import * as agent from "../domain/agent/agent";
 import * as attachment from "../domain/attachment/attachment";
 import * as branch from "../domain/branch/branch";
-import { ConflictError, quote, ValidationError } from "../domain/errors";
+import { ConflictError, errorText, quote, ValidationError } from "../domain/errors";
 import * as fspath from "../domain/fspath/fspath";
 import * as model from "../domain/model/model";
 import * as repo from "../domain/repo/repo";

@@ -1,5 +1,6 @@
 // TS 版の入口。組み立てを compose に任せ、窓と RPC につなぐだけにする。
 import { ApplicationMenu, BrowserView, BrowserWindow, type ElectrobunRPCSchema } from "electrobun/main";
+import { errorText } from "../domain/errors";
 import * as config from "../infra/config/config";
 import { maxRequestTime, type TsumugiRPC } from "../rpc/schema";
 import { compose, realSystem } from "./compose";
@@ -27,6 +28,6 @@ try {
   // before-quit は待てないので、1 回目は止めて片づけ、終わったら改めて終える
   bindQuit(quitEvents, quit, app.shutdown);
 } catch (e) {
-  console.error("アプリを動かせません", { err: e instanceof Error ? e.message : String(e) });
+  console.error("アプリを動かせません", { err: errorText(e) });
   exitWithError();
 }

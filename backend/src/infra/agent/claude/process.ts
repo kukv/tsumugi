@@ -17,13 +17,12 @@ import { PassThrough, type Readable } from "node:stream";
 import type { Process } from "../../../app/session/cli";
 import type * as attachment from "../../../domain/attachment/attachment";
 import type * as command from "../../../domain/command/command";
-import { ConflictError } from "../../../domain/errors";
+import { ConflictError, errorText } from "../../../domain/errors";
 import * as model from "../../../domain/model/model";
 import type * as sandbox from "../../../domain/sandbox/sandbox";
 import { trimSpace } from "../../../domain/strings";
 import * as timeline from "../../../domain/timeline/timeline";
 import type * as usage from "../../../domain/usage/usage";
-import { message } from "../../proc/proc";
 import {
   appliedOf,
   commandsOf,
@@ -70,7 +69,7 @@ async function withTimeout<T>(what: string, ask: () => Promise<T>, ms: number, f
       }),
     ]);
   } catch (e) {
-    console.warn("claude への問い合わせに失敗しました", { what, err: message(e) });
+    console.warn("claude への問い合わせに失敗しました", { what, err: errorText(e) });
     return fallback;
   } finally {
     clearTimeout(timer);
@@ -306,7 +305,7 @@ export class ClaudeProcess implements Process {
         "モデルとエフォート",
       );
     } catch (cause) {
-      throw new ConflictError(`モデルを切り替えられません: ${message(cause)}`, { cause });
+      throw new ConflictError(`モデルを切り替えられません: ${errorText(cause)}`, { cause });
     }
   }
 
@@ -344,7 +343,7 @@ export class ClaudeProcess implements Process {
       try {
         blocks.push(imageBlock(f, await readFile(f.path.toString())));
       } catch (e) {
-        console.warn("添付の画像を読めないので、文だけを送ります", { path: f.path.toString(), err: message(e) });
+        console.warn("添付の画像を読めないので、文だけを送ります", { path: f.path.toString(), err: errorText(e) });
       }
     }
     if (this.#input.closed) throw new Error("claude に送れません: プロセスは終わっています");
@@ -363,7 +362,7 @@ export class ClaudeProcess implements Process {
 
   #sendInterrupt(): void {
     this.#query.interrupt().catch((e: unknown) => {
-      if (!this.#stopped && !this.#hasExited) console.warn("claude に中断を送れません", { err: message(e) });
+      if (!this.#stopped && !this.#hasExited) console.warn("claude に中断を送れません", { err: errorText(e) });
     });
   }
 
@@ -423,7 +422,7 @@ export class ClaudeProcess implements Process {
       if (p.killSync !== undefined) p.killSync();
       else p.kill("SIGKILL");
     } catch (e) {
-      console.warn("claude を止められません", { err: message(e) });
+      console.warn("claude を止められません", { err: errorText(e) });
     }
   }
 
@@ -512,13 +511,13 @@ export class ClaudeProcess implements Process {
     // 子がシグナルで終わったか、受けて自分で終わったか(143 など)には関わらない。外から止められた(OOM など)ときは false。
     // 自分の stop で止めたときは、上で先に返している
     if (failure !== undefined && p?.killed === true) {
-      return `claude との通信が停止しました: ${message(failure.e)}`;
+      return `claude との通信が停止しました: ${errorText(failure.e)}`;
     }
     // シグナルで止まったときは -1
     const code = p === undefined ? null : (p.exitCode ?? (p.signalCode ? -1 : null));
     if (code !== null && code !== 0) return exitText(code, this.#tail.toString("utf8"));
     if (failure === undefined) return "";
-    if (p === undefined) return `claude を起動できません: ${message(failure.e)}`;
-    return `claude との通信が停止しました: ${message(failure.e)}`;
+    if (p === undefined) return `claude を起動できません: ${errorText(failure.e)}`;
+    return `claude との通信が停止しました: ${errorText(failure.e)}`;
   }
 }

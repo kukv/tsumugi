@@ -2,7 +2,7 @@
 // Service のメソッドは、クラスが 1 つのファイルにしか書けないので 1 行で各ファイルの関数に渡し、本体は add.ts・branch.ts・spawn.ts に置く。
 import * as agent from "../../domain/agent/agent";
 import * as branch from "../../domain/branch/branch";
-import { ConflictError, NotFoundError } from "../../domain/errors";
+import { ConflictError, errorText, NotFoundError } from "../../domain/errors";
 import type * as fspath from "../../domain/fspath/fspath";
 import * as model from "../../domain/model/model";
 import type * as repo from "../../domain/repo/repo";
@@ -33,23 +33,8 @@ export interface Stopper {
   reinstate(id: agent.ID): Promise<void>;
 }
 
-// TimelineDeleter はエージェントの記録を消す。
-export interface TimelineDeleter {
-  delete(id: agent.ID, signal?: AbortSignal): Promise<void>;
-}
-
-// OutboxDeleter はエージェントの溜め置きのメッセージを消す。
-export interface OutboxDeleter {
-  delete(id: agent.ID, signal?: AbortSignal): Promise<void>;
-}
-
-// ContextDeleter はエージェントの最後に取れたコンテキストの使用率を消す。
-export interface ContextDeleter {
-  delete(id: agent.ID, signal?: AbortSignal): Promise<void>;
-}
-
-// AttachmentDeleter はエージェントの会話に添付したファイルのコピーを消す。
-export interface AttachmentDeleter {
+// AgentDataDeleter はエージェントに付くデータ(記録、溜め置きのメッセージ、使用率、添付のコピー)のうち、1 種類を消す。
+export interface AgentDataDeleter {
   delete(id: agent.ID, signal?: AbortSignal): Promise<void>;
 }
 
@@ -109,7 +94,7 @@ export class FetchFailedError extends ConflictError {
     super();
     const parts = repos.map((r, i) => {
       const c = causes[i];
-      return `${r.toString()}（${c instanceof Error ? c.message : String(c)}）`;
+      return `${r.toString()}（${errorText(c)}）`;
     });
     this.message = "次のリポジトリを取得できませんでした: " + parts.join(", ");
     this.repos = repos;
@@ -136,10 +121,10 @@ export type Deps = {
   readonly git: Git;
   readonly dirs: Dirs;
   readonly stopper: Stopper;
-  readonly timeline: TimelineDeleter;
-  readonly outbox: OutboxDeleter;
-  readonly contexts: ContextDeleter;
-  readonly attachments: AttachmentDeleter;
+  readonly timeline: AgentDataDeleter; // エージェントの記録
+  readonly outbox: AgentDataDeleter; // 溜め置きのメッセージ
+  readonly contexts: AgentDataDeleter; // 最後に取れたコンテキストの使用率
+  readonly attachments: AgentDataDeleter; // 会話に添付したファイルのコピー
   readonly models: ModelLister;
   readonly repos: RepoFinder;
   readonly publisher: Publisher;
@@ -367,7 +352,7 @@ export class Service {
       await this.dismantle(t, discard, signal);
     } catch (e) {
       // 全員を引退させたまま止まり、もう一度閉じるまで誰にも送れないので、それを伝える
-      throw new ConflictError(closeStopped + (e instanceof Error ? e.message : String(e)), { cause: e });
+      throw new ConflictError(closeStopped + errorText(e), { cause: e });
     }
     for (const a of t.members()) {
       await this.deps.timeline.delete(a.id, signal);

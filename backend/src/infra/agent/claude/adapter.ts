@@ -4,10 +4,10 @@ import { realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import type { Adapter, Catalog, Process, StartOptions } from "../../../app/session/cli";
-import { ConflictError } from "../../../domain/errors";
+import { ConflictError, errorText } from "../../../domain/errors";
 import { equalFold } from "../../../domain/strings";
 import type * as usage from "../../../domain/usage/usage";
-import { exitStatus, lookPath, mergeEnv, message, run, spawnGroup, withTimeout } from "../../proc/proc";
+import { exitStatus, lookPath, mergeEnv, run, spawnGroup, withTimeout } from "../../proc/proc";
 import { guardHooks } from "./hook";
 import { envOf, pluginsOf, sdkOptions } from "./options";
 import { ClaudeProcess, type Spawner } from "./process";
@@ -144,7 +144,7 @@ export class ClaudeAdapter implements Adapter {
       });
     } catch (e) {
       if (signal?.aborted) throw signal.reason;
-      console.warn("使用率を取れませんでした", { err: message(e) });
+      console.warn("使用率を取れませんでした", { err: errorText(e) });
       return undefined;
     }
   }
@@ -183,7 +183,7 @@ export class ClaudeAdapter implements Adapter {
     try {
       return lookPath(this.#bin);
     } catch (e) {
-      throw new Error(`claude を起動できません: ${message(e)}`, { cause: e });
+      throw new Error(`claude を起動できません: ${errorText(e)}`, { cause: e });
     }
   }
 }
@@ -200,7 +200,7 @@ async function agentSockets(ssh: string): Promise<string[]> {
     for (const p of identityAgents(res.stdout, homedir())) if (!out.includes(p)) out.push(p);
   } catch (e) {
     console.warn("SSH のエージェントのソケットを調べられませんでした。SSH_AUTH_SOCK のものだけを許します", {
-      err: message(e),
+      err: errorText(e),
     });
   }
   return out;

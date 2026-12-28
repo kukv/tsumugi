@@ -3,14 +3,13 @@
 import * as agent from "../../domain/agent/agent";
 import type * as attachment from "../../domain/attachment/attachment";
 import * as command from "../../domain/command/command";
-import { ConflictError, NotFoundError } from "../../domain/errors";
+import { ConflictError, errorText, NotFoundError } from "../../domain/errors";
 import * as model from "../../domain/model/model";
 import { compare } from "../../domain/strings";
 import type * as task from "../../domain/task/task";
 import * as timeline from "../../domain/timeline/timeline";
 import type * as usage from "../../domain/usage/usage";
 import type { Publisher } from "../events";
-import { errorText } from "../internal/errors";
 import { Serial } from "../internal/serial";
 import type { Adapter, Process, StartOptions } from "./cli";
 import { QueuedError } from "./errors";
@@ -571,7 +570,7 @@ export class Manager {
   }
 
   // interrupt は今のターンを中断する。プロセスがなければ何もしない。
-  interrupt(id: agent.ID, _signal?: AbortSignal): Promise<void> {
+  interrupt(id: agent.ID): Promise<void> {
     const e = this.entry(id);
     return e.op.run(async () => {
       const p = await e.mu.run(async () => e.proc);
@@ -642,14 +641,14 @@ export class Manager {
   }
 
   // stop はプロセスを止め、記録を読み終えるまで待つ。プロセスがなければ何もしない。
-  stop(id: agent.ID, _signal?: AbortSignal): Promise<void> {
+  stop(id: agent.ID): Promise<void> {
     const e = this.entry(id);
     return e.op.run(() => e.stop());
   }
 
   // retire はプロセスを止め、以後の send・deliver を ConflictError で断る(タスクを閉じる途中に、起こさないため)。
   // 止めるのに失敗しても断ったままにする。閉じるのをやめるときは reinstate で戻す。
-  retire(id: agent.ID, _signal?: AbortSignal): Promise<void> {
+  retire(id: agent.ID): Promise<void> {
     const e = this.entry(id);
     return e.op.run(async () => {
       await e.mu.run(async () => {
