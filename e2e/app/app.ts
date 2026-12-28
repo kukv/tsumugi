@@ -24,8 +24,8 @@ export type Connection = {
 export type Platform = {
   // 動かしてよいかを確かめ、起動するものと環境変数を返す。1 つのテストの中の起動し直しでも呼ぶ
   prepare(home: string): Promise<{ file: string; env: Record<string, string> }>;
-  // 起動したアプリ(pid)の窓を操作できるようになるまで待つ
-  connect(pid: number): Promise<Connection>;
+  // home で起動したアプリ(pid)の窓を操作できるようになるまで待つ
+  connect(pid: number, home: string): Promise<Connection>;
   // テストのアプリと、それが起こしたものを強制終了し、止めたものを返す
   killAll(home: string): string;
   // 一時的なホームの外に残る、画面の好みを消す
@@ -74,7 +74,7 @@ class App {
     const early = this.#exited.then((code) => {
       throw new Error(`アプリが起動の途中で終わりました(終了コード ${code})`);
     });
-    const connecting = platform.connect(launcher.pid ?? 0);
+    const connecting = platform.connect(launcher.pid ?? 0, this.home);
     // 負けたほうがあとで投げても、処理されない reject にしない
     for (const p of [early, connecting]) p.catch(() => {});
     this.#connection = await Promise.race([connecting, early]);

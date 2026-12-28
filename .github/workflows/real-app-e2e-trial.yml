@@ -1,4 +1,4 @@
-# 試し。マージしない。手元と同じ流し方(mise run e2e)で通り、ふだんのアプリのデータに触れないことを見る
+# 試し。マージしない。WebView2 のポートがわざと開かないようにして、時間切れの記録が残ることを見る(Windows)
 name: real app E2E trial
 on:
   pull_request:
@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest]
+        os: [windows-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     env:
@@ -30,20 +30,9 @@ jobs:
         with:
           install_args: bun http:hutch
       - run: bun install --frozen-lockfile
-      - name: Prepare (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: reg add "HKLM\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments" /v bun.exe /t REG_SZ /d "--remote-debugging-port=9333" /f
+      - run: mise run build
       - name: E2E
+        working-directory: e2e
         shell: bash
         run: |
-          unset GITHUB_ACTIONS CI
-          mise run e2e
-      - name: Written (macOS)
-        if: ${{ !cancelled() && runner.os == 'macOS' }}
-        run: |
-          echo "TRIAL 残ったもの: $(find ~/Library -iname '*kukv*' -prune | tr '\n' ' ')"
-          echo "TRIAL 配るビルドの ID: $(plutil -extract CFBundleIdentifier raw backend/build/stable-macos-arm64/tsumugi.app/Contents/Info.plist)"
-          for f in ~/Library/Preferences/*kukv*; do [ ! -e "$f" ] || { echo "TRIAL 中身 $f: $(plutil -p "$f")"; }; done
-          if [ -n "$(find ~/Library -iname '*kukv*' -prune)" ]; then exit 1; fi
-          git status --short
+          if bun run e2e scenarios/setup.spec.ts; then echo "TRIAL 落ちるはずが通った"; exit 1; fi

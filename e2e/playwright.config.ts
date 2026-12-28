@@ -2,6 +2,7 @@ import { defineConfig } from "@playwright/test";
 
 export default defineConfig({
   testDir: "scenarios",
+  globalSetup: "./fakes/warm-up.ts",
   forbidOnly: !!process.env.CI,
   // アプリも画面も 1 つなので、1 本ずつ流す
   workers: 1,
