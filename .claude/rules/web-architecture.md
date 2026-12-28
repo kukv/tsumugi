@@ -36,6 +36,10 @@ paths:
 - `ApiError` は、意味のあるときだけ `code` で分ける([error-handling](error-handling.md))。`message` を解析して値を取り出さない。ほかは `message` をそのまま出す。
 - アプリ全体の知らせは `app/notice.ts` の `showNotice` だけで出す。画面ごとに仕組みを作らない。
 
+### 型と書き方
+
+- 区分、判別共用体、使われないコードの決まりは [typescript](typescript.md) が持つ。
+
 ### 画面は部品で組む
 
 - 画面は `ui/` の部品で組み、画面のスタイルは配置だけにする(Radix は [web-ui](web-ui.md))。`lucide-react` のアイコンは画面から直に使ってよい。
@@ -60,5 +64,5 @@ paths:
 
 ## 関連
 
-- [web-ui](web-ui.md) / [rpc-api](rpc-api.md) / [error-handling](error-handling.md) / [testing](testing.md)
+- [typescript](typescript.md) / [web-ui](web-ui.md) / [rpc-api](rpc-api.md) / [error-handling](error-handling.md) / [testing](testing.md)
 - [docs/design.md](../../docs/design.md) 6.7 節

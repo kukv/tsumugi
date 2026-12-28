@@ -59,7 +59,8 @@ paths:
 
 ### 層をまたぐ決まり
 
-- 値オブジェクトにする値の選び方、区分の比べ方と述語、判別共用体、`strings.ts`、`quote` の決まりは [backend-architecture](backend-architecture.md) が持つ。
+- 値オブジェクトにする値の選び方、`strings.ts`、`quote` の決まりは [backend-architecture](backend-architecture.md) が持つ。
+- 区分の書き方と述語、判別共用体の決まりは [typescript](typescript.md) が持つ。
 - エラーの種類と不在の表し方は [error-handling](error-handling.md) が持つ。
 
 ### 依存の境界
@@ -84,5 +85,5 @@ paths:
 
 ## 関連
 
-- [error-handling](error-handling.md) / [backend-architecture](backend-architecture.md) / [testing](testing.md)
+- [typescript](typescript.md) / [error-handling](error-handling.md) / [backend-architecture](backend-architecture.md) / [testing](testing.md)
 - [docs/design.md](../../docs/design.md)

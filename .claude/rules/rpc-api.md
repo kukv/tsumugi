@@ -27,6 +27,11 @@ paths:
 
 - エージェントの状態、時系列の項目、許可確認の状態は domain で計算し、画面向けの型に入れて返す。画面で計算しない。新しい派生値も domain に足す。
 
+### 画面向けの型は平らにする
+
+- `rpc/views.ts` の型は判別共用体に分けず、どの種類でも同じ項目を持たせる。当てはまらない区分は `""` にし、型は `Speaker | ""` のように書く。無い文字列も `""` にする。
+- これは `rpc/views.ts` の型だけの例外。domain と app では、判別共用体([typescript](typescript.md))と `T | undefined`([error-handling](error-handling.md))を使い、`main/views.ts` で詰め替える。
+
 ### 一覧は空でも `[]`
 
 - 画面向けの型の一覧は、0 件でも `[]` で返す。`null`/`undefined` にしない。画面はこれを当てにし、`[]` にそろえ直さない。
@@ -53,5 +58,5 @@ paths:
 
 ## 関連
 
-- [error-handling](error-handling.md) / [backend-architecture](backend-architecture.md) / [web-architecture](web-architecture.md)
+- [typescript](typescript.md) / [error-handling](error-handling.md) / [backend-architecture](backend-architecture.md) / [web-architecture](web-architecture.md)
 - [docs/design.md](../../docs/design.md)

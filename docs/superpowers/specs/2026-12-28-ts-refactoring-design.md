@@ -97,7 +97,7 @@ PR を 5 つに分け、前提の順にマージする。どの PR も単独で�
 - エラー文と変換中の判定の重複をまとめ、使われないコードを消す。画面のテストを整理する。
 
 ## E2E
-- 画面を Playwright で動かし、`compose()` で組み立てた本物のバックエンドに WebSocket でつなぐ。
+- 画面を Playwright で動かし、`compose()` で組み立てた本物のバックエンド（子プロセス）に標準入出力でつなぐ。
 - 本物: 画面、RPC の受け手、app、domain、filestore、git（一時ディレクトリのリポ）。
 - 偽物: Electrobun（`Host`）と claude（`System.cli`）。`compose` が引数で受けるので、本体に E2E 用の分岐を足さない。
 - `electrobun/view` を読むのは `main.tsx` だけのまま、描画を共有して E2E 用の入口を別に作る。配るビルドには入れない。
@@ -124,4 +124,4 @@ PR を 5 つに分け、前提の順にマージする。どの PR も単独で�
 - 過去の計画と設計書（`docs/superpowers/`）は直さない。`docs/design.md` は、食い違う所だけ直す。
 
 ## 作る人に任せること
-分けたあとのファイル名と関数名、値オブジェクトの作り方（class か branded type か）、E2E のファイルの置き場所と WebSocket のつなぎ方、CI でどの OS を使うか。
+分けたあとのファイル名と関数名、値オブジェクトの作り方（class か branded type か）、E2E のファイルの置き場所と標準入出力でのやり取りの形、CI でどの OS を使うか。

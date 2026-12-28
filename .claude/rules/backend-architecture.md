@@ -56,10 +56,7 @@ rpc(画面との契約の型)← main と frontend が読む
 ### 型と書き方
 
 - ID・名前・パスのように、確かめる決まりがあるか、取り違えると困る値は、公開 API の引数と戻り値(一覧の要素も)で値オブジェクトにする。ほかの値と、CLI・git・GitHub・プロセスとの間の値は、素の `string`/`number` でよい。
-- 区分はリテラルの union にし、値を直に `===` で比べる。分岐は `switch` にし、`default` で `never` に代入して網羅を型で確かめる。
-- 区分の述語は、2 つ以上の値をまとめるか、名前に業務の意味があるときだけ置く。
-- 項目の組が種類で変わる型は、判別共用体にする。
-- 使われないコードは消す。
+- 区分、判別共用体、使われないコードの決まりは [typescript](typescript.md) が持つ。
 - 空白・小文字化・比べ方・並べ替えは `domain/strings.ts` の助けを使い、JS の `trim`/`toLowerCase`/`sort`/`localeCompare` を使わない(ASCII だけの所は JS でよい)。助けを写さない。
 - エラーの文の引用は `quote`。`JSON.stringify` は逃がし方がずれるので使わない。
 
@@ -109,7 +106,6 @@ rpc(画面との契約の型)← main と frontend が読む
 
 - 層で置き場所を決めると読む所が一定になる。逆向きの依存はテストの差し替えを壊す。
 - Electrobun は実機でしか動かないので、触れる所を 2 つに閉じ、残りを偽物でテストする。
-- 区分を足したとき、`never` で確かめた `switch` なら、直す所を型検査が挙げる。判別共用体なら、その種類に無い項目を読む間違いも型で止まる。
 - 保存のスキーマが 1 つなら、項目を足すときに読む側と書く側がずれない。
 - 書き手は 1 プロセスなので、書き込みを並べて rename で置き換えれば、トランザクションが無くても途中の状態は残らない。
 - 保存の前に発行すると、画面はまだ無い記録を取りに行く。
@@ -121,12 +117,11 @@ rpc(画面との契約の型)← main と frontend が読む
 
 - [ ] 新しい import が、層の向きと、`electrobun`・SDK・`zod`・`node:child_process` を読んでよいファイルの中にあるか
 - [ ] 業務の判断を Service や Manager に書いていないか。保存してから発行しているか
-- [ ] 区分の分岐の網羅を `never` で確かめているか。1 つの値を比べるだけの述語を足していないか
 - [ ] I/O のメソッドが `signal` を受けて最後まで渡し、取り消しを包まずに投げているか
 - [ ] `Serial` の `run` の中で、同じ `run` か逆の順のロックを待っていないか。投げっぱなしの仕事が、呼び出し元が待つロックを取っていないか
 - [ ] 受け手と Electrobun のコールバックが投げないか
 
 ## 関連
 
-- [error-handling](error-handling.md) / [backend-external](backend-external.md) / [backend-domain](backend-domain.md) / [rpc-api](rpc-api.md) / [testing](testing.md) / [web-architecture](web-architecture.md)
+- [typescript](typescript.md) / [error-handling](error-handling.md) / [backend-external](backend-external.md) / [backend-domain](backend-domain.md) / [rpc-api](rpc-api.md) / [testing](testing.md) / [web-architecture](web-architecture.md)
 - [docs/design.md](../../docs/design.md)
