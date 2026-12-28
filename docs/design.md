@@ -36,7 +36,7 @@
 **ノンゴール（今回はやらない）**
 - Codex と Gemini への対応（差し込み口だけ用意する）。
 - いつどのモデルやサービスを使うかをアプリやリードが決める方針（事前定義やメッセージでの指定）。別途相談する。利用者がタスクごとに選ぶことはできる（6.7 節）。
-- WSL の中の git、claude、リポジトリを使う構成と、Linux への対応。WSL はあとから足せるように、OS によって変わる部分（プロセスの起動と停止、状態とログの場所、ログインシェルの環境変数）は `backend/src/infra`（場所は `backend/src/infra/config`）の内側にまとめ、`backend/src/main`・`app`・`domain` には OS の分岐を書かない。フックと MCP サーバーはアプリの中の関数で動かす（別の実行ファイルや Python などの実行環境に頼らないため。6.5 節）。
+- WSL でない Linux のデスクトップ版と、WSL 1。OS によって変わる部分（プロセスの起動と停止、状態とログの場所、ログインシェルの環境変数）は `backend/src/infra`（場所は `backend/src/infra/config`）の内側にまとめ、`backend/src/main`・`app`・`domain` には OS の分岐を書かない。フックと MCP サーバーはアプリの中の関数で動かす（別の実行ファイルや Python などの実行環境に頼らないため。6.5 節）。
 - アプリの自動更新、インストーラ、コード署名（macOS は dmg、Windows は Scoop で配る。6.10 節）。
 
 **アンチゴール（動いても、こうなったら失敗）**
@@ -152,8 +152,8 @@
 - **既存のワークスペース**: 置き場所が決まったときに 1 回だけ、ワークスペースの置き場所の直下の各ディレクトリをワークスペースとして取り込む。中のシンボリックリンクのうち、リポジトリの置き場所の下を指すものの行き先を、候補リポにする。`.git`（ディレクトリでもファイルでも）のあるフォルダはリポジトリなので、ワークスペースにしない。**私の判断。**
 - **前の版の記録**: TS 版は `state.json` の版 2（リポを本体の絶対パスで持つ形）だけを読む。それより前の版の `state.json` は移行せず、書き換えずに残して、読めない旨を出す（黙って空の状態で始めない）。2026-12-24 より前の版（Go 版）の記録は引き継がない（利用者の判断）。
 - **壊れた記録**: `state.json` のタスクかワークスペースの 1 件だけが読めないときは、その 1 件を一覧から除いて残りを表示し、起動時の帯で名前と記録の場所を知らせる（1 件の壊れで全部が使えなくならないように）。メンバーが 1 件でも読めないタスクは、タスクごと除く。読めない行は、保存のときに元の位置へ元の内容で書き戻す。読めないタスクが残るワークスペースは閉じられず、読めないワークスペースと同じ名前のワークスペースは作れない（記録と作業ファイルを見失わないため）。画面から消す手段は置かない。ファイルの全体が JSON として読めないか、設定か溜め置きの形が違うときは、`state.json.broken-<時刻>` に退避して空の状態で始める（利用者の判断、2026-12-28）。
-- アプリの状態（ワークスペース、タスク、エージェント、セッション ID、時系列のイベント）は、macOS では `~/Library/Application Support/dev.kukv.tsumugi/`、Windows では `%AppData%\dev.kukv.tsumugi\` に保存する（`backend/src/infra/config/config.ts`）。名前はアプリの識別子で、前の版の置き場所（`tsumugi`）とはぶつけない。形式は JSON のファイル（`state.json`、エージェントごとの記録の `events/*.jsonl`、コマンドの一覧の `commands.json`、モデルの一覧の `models.json`、実際に使われたモデルとエフォートの記録の `applied.json`、エージェントごとのコンテキストの使用率の `contexts/*.json`）。添付のコピーは `attachments/<エージェントの ID>/<添付の ID>/<名前>` に置き、タスクを削除したら消す。
-- アプリのログは、macOS では `~/Library/Logs/dev.kukv.tsumugi/tsumugi.log`、Windows では `%LOCALAPPDATA%\dev.kukv.tsumugi\logs\tsumugi.log` に残す（利用者の依頼。画面から開いたアプリでは、標準エラーがどこにも残らないため）。落ちたときの記録も同じファイルに入る。5 MB に達したら、次の起動で `tsumugi.log.1` に移し、その前の分は消す。ログを開けないときは、起動を止めず、画面の帯で知らせる。
+- アプリの状態（ワークスペース、タスク、エージェント、セッション ID、時系列のイベント）は、macOS では `~/Library/Application Support/dev.kukv.tsumugi/`、Windows では `%AppData%\dev.kukv.tsumugi\`、Linux（WSL）では `~/.local/share/dev.kukv.tsumugi/` に保存する（`backend/src/infra/config/config.ts`）。名前はアプリの識別子で、前の版の置き場所（`tsumugi`）とはぶつけない。形式は JSON のファイル（`state.json`、エージェントごとの記録の `events/*.jsonl`、コマンドの一覧の `commands.json`、モデルの一覧の `models.json`、実際に使われたモデルとエフォートの記録の `applied.json`、エージェントごとのコンテキストの使用率の `contexts/*.json`）。添付のコピーは `attachments/<エージェントの ID>/<添付の ID>/<名前>` に置き、タスクを削除したら消す。
+- アプリのログは、macOS では `~/Library/Logs/dev.kukv.tsumugi/tsumugi.log`、Windows では `%LOCALAPPDATA%\dev.kukv.tsumugi\logs\tsumugi.log`、Linux（WSL）では `~/.local/state/dev.kukv.tsumugi/logs/tsumugi.log` に残す（利用者の依頼。画面から開いたアプリでは、標準エラーがどこにも残らないため）。落ちたときの記録も同じファイルに入る。5 MB に達したら、次の起動で `tsumugi.log.1` に移し、その前の分は消す。ログを開けないときは、起動を止めず、画面の帯で知らせる。
 
 ### 6.3 タスクのライフサイクル
 1. **作成**: 置き場所の下で見つかったリポジトリ（6.2 節）から検索して、リポを 0 個以上選ぶ（利用者の判断。触るリポがはっきりしないまま始められるように）。各リポで `git fetch` し、`git worktree add --detach tasks/<タスク>/<repo> origin/<デフォルトブランチ>` を実行する。リポの数に関わらず、タスクにはリードを 1 体だけ置き、エージェントはリードが `ws_spawn` で作る。リードは、利用者が最初に送ったときに起動する。worktree はブランチなしのままで、ブランチは変更するときに切る（下の 2）。経緯は `docs/superpowers/specs/2026-12-26-org-harness-design.md`。
@@ -203,12 +203,13 @@ Claude Code は Claude Agent SDK で動かす（`backend/src/infra/agent/claude/
 - リードにもエージェントにも `permissionMode` を渡さない。利用者の普段の設定に従い、そこで確認が必要になったものだけがアプリに届く。どちらにも、worktree を作ったり移ったりする道具（`EnterWorktree`、`ExitWorktree`）を `disallowedTools` で使わせない（ガードの範囲の外で動いてしまうため）。
 - 道具を渡したセッションには、`ws_*` の道具の全部（`mcp__tsumugi__*`）を `allowedTools` に足し、確認なしで呼べるようにする。
 - **リードの縛り**（利用者の判断）: 前の版では、リードにコードを編集させず、読むだけのコマンドと `ws_*` 以外のシェルに毎回確認を出す縛り（`permissionMode: "default"` と、許可と拒否の一覧）で起動していた。リードは調べものと小さな修正を自分でするので、この縛りを外し、エージェントと同じくガードのフックで縛る（6.5 節）。経緯は `docs/superpowers/specs/2026-12-26-org-harness-design.md`、前の縛りを確かめた記録は `docs/fixtures/orchestrator-spike/README.md`。
-- **サンドボックス**（利用者の判断）: ワークスペースの設定で使う（初期値）とき、macOS では、リードとエージェントの起動のたびに Claude Code のサンドボックスを掛け、Bash（とその子）が書ける所とつなぐ先を OS の側で縛る。ガードは Bash のコマンドの字面しか見ないので、その穴を塞ぐため。値は `backend/src/domain/sandbox/sandbox.ts` で組み、`backend/src/main/spec.ts` が渡す。切り替えはワークスペースのメニューから。動いているセッションには、次の起動か再開から効く。
+- **サンドボックス**（利用者の判断）: ワークスペースの設定で使う（初期値）とき、macOS と Linux（WSL 2）では、リードとエージェントの起動のたびに Claude Code のサンドボックスを掛け、Bash（とその子）が書ける所とつなぐ先を OS の側で縛る。ガードは Bash のコマンドの字面しか見ないので、その穴を塞ぐため。値は `backend/src/domain/sandbox/sandbox.ts` で組み、`backend/src/main/spec.ts` が渡す。切り替えはワークスペースのメニューから。動いているセッションには、次の起動か再開から効く。
   - 書けるのは、エージェントなら担当の worktree、リードならリードの worktree（と、そのコミットに要る本体の git の置き場の一部）で、ほかには一時ディレクトリと、よく使う道具のキャッシュだけ。サンドボックスの外で走る git や Claude Code に命令を仕込める所（本体の git の置き場の `hooks` と `config`、worktree の `.git` と `.claude/settings.json` など）は塞ぐ。リードもエージェントも `config` を書けないので、push は `-u` を付けずに `git push origin HEAD` で行う。
   - 通信は決まった許可リスト（GitHub と、道具の取得先）の先だけに許す。許可リストに無い先は、許可モードが確認を出せるときは画面の許可確認（`SandboxNetworkAccess`）で聞く。Unix のソケットは SSH のエージェントのものだけを許す。
   - サンドボックスを抜ける指定（`dangerouslyDisableSandbox`）は使わせない。サンドボックスを起動できないときと、範囲を組めないときは、縛りなしで動かさず、起動の失敗として画面に出す。
   - タスクの worktree が変わったら（エージェントやリポを足したときなど）、動いているリードに今の範囲を送り直す。送れなければログに残し、次の起動か再開で掛け直す（それまでは、エージェントの worktree に書く Bash をガードが止める）。
   - リードには `CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR=1` を渡し、Bash のたびに作業場所をタスクのディレクトリに戻させる。作業場所が worktree の中にあるときに範囲を送り直すと、Claude Code が本体の `.git/worktrees` を書けなくし、リードの git が次の送り直しまで断られ続けるため（2.1.358 で確かめた）。このとき Claude Code は本体の `.git` の根も開けるので、`HEAD`・`index`・`hooks`・`config` はリードでも名指しで塞ぐ。
+  - Linux では、起動の前に bubblewrap と socat があり、bubblewrap が動くことを確かめる。だめなら入れ方か確かめ方を出し、縛りなしでは動かさない。Claude Code は Linux で SSH のエージェントのソケットを既定で塞ぐので、サンドボックスの中からの SSH での push と署名は通らない見込み（実機では未確認）。HTTPS と `gh` の認証を使う。
   - 使用率とコマンドの一覧を取るためだけの起動には掛けない。Windows では Claude Code が対応していないので渡さず、画面に「サンドボックスなし」と出す。
   - 経緯と実機で確かめたことは `docs/superpowers/specs/2026-12-27-sandbox-design.md`。
 - **リモート接続の鍵**: 状態の置き場所の下の `remote/`（鍵と、許した相手とつなぐ相手の一覧）は、リードにもエージェントにも読ませない。全部の道具（利用者の MCP の道具も）とスキルの `!` に掛けるフック、サンドボックスの読み取りの拒否、Claude Code の拒否の決まりの 3 つで塞ぐ。`Grep` は、`remote/` を含む上のフォルダも断る。Bash のコマンドは字面でしか見ないので、サンドボックスの無い Windows と、サンドボックスを外したワークスペースでは、スクリプトや変数で組み立てたパスと、上のフォルダからの再帰は防げない。
