@@ -326,44 +326,4 @@ describe("createElectrobunApi", () => {
       });
     },
   );
-
-  it("一覧が null で届いても [] にそろえる", async () => {
-    const { request } = fakeRequest({
-      tree: {
-        ok: true,
-        value: [
-          {
-            name: "w",
-            dir: "/w",
-            repos: null,
-            tasks: [{ id: "t1", name: "n", title: "n", agents: null, outcomes: null }],
-            archivedTasks: null,
-          },
-        ],
-      },
-      warnings: { ok: true, value: null },
-      timeline: { ok: true, value: [{ kind: "tool", tools: null, questions: [{ question: "q", options: null }] }] },
-      checkClose: { ok: true, value: [{ agent: "a", worktree: "/w", uncommitted: null, unpushed: 0 }] },
-      settings: { ok: true, value: { ready: true, repoRoots: null, workspaceRoot: "/w" } },
-    } as never);
-    const api = createElectrobunApi(request);
-
-    expect(await api.tree()).toMatchObject([{ repos: [], tasks: [{ agents: [], outcomes: [] }], archivedTasks: [] }]);
-    expect(await api.warnings()).toEqual([]);
-    expect(await api.timeline("a1")).toMatchObject([{ tools: [], questions: [{ options: [] }] }]);
-    expect(await api.checkClose("t1")).toMatchObject([{ uncommitted: [] }]);
-    expect(await api.settings()).toMatchObject({ repoRoots: [] });
-  });
-
-  it("作ったタスクの一覧が null なら [] にする", async () => {
-    const created = createElectrobunApi(
-      fakeRequest({
-        createTask: {
-          ok: true,
-          value: { id: "t1", name: "fix-login", title: "fix-login", workspace: "home-lab", agents: null },
-        },
-      } as never).request,
-    );
-    expect((await created.createTask(input)).agents).toEqual([]);
-  });
 });

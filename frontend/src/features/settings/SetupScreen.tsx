@@ -5,6 +5,7 @@ import { useApp } from "../../app/AppProviders";
 import { queryKeys } from "../../app/queryKeys";
 import { Button } from "../../ui/Button";
 import { drag, noDrag } from "../../ui/drag";
+import { ErrorText } from "../../ui/ErrorText";
 import { type Locations, LocationsFields, useLocationsReady } from "./LocationsFields";
 import { useSaveLocations } from "./useSettings";
 
@@ -52,11 +53,7 @@ export function SetupScreen({ initial }: { initial: SettingsView }) {
             createNote="開始時に作成します"
             disabled={start.isPending}
           />
-          {start.isError && (
-            <p role="alert" className="m-0 text-xs text-danger">
-              {errorMessage(start.error)}
-            </p>
-          )}
+          {start.isError && <ErrorText>{errorMessage(start.error)}</ErrorText>}
           <div className="flex justify-end">
             <Button variant="primary" type="submit" disabled={!ready} loading={start.isPending}>
               開始

@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import type { WorkspaceView } from "../api/client";
 import { shortcutCount } from "../features/workspace/WorkspaceMenu";
+import { isComposing } from "../ui/keys";
 import { useApp } from "./AppProviders";
 import { isModShortcut } from "./platform";
 
@@ -32,8 +33,7 @@ export function useShortcuts({
     if (busy) return;
     const onKey = (e: KeyboardEvent) => {
       if (!isModShortcut(e, platform)) return;
-      // 変換中のキーでは動かない(Safari は isComposing が偽で keyCode 229)
-      if (e.isComposing || e.keyCode === 229) return;
+      if (isComposing(e)) return;
       const key = e.key.toLowerCase();
       if (e.shiftKey) {
         // メニューの戻り先のボタンが消えるので、メニューを開いたままサイドバーは開閉しない

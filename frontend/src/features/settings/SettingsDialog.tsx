@@ -3,6 +3,7 @@ import { errorMessage } from "../../api/client";
 import { Button } from "../../ui/Button";
 import { Dialog } from "../../ui/Dialog";
 import { ErrorState } from "../../ui/ErrorState";
+import { ErrorText } from "../../ui/ErrorText";
 import { Spinner } from "../../ui/Spinner";
 import { type Locations, LocationsFields, useLocationsReady } from "./LocationsFields";
 import { useSaveLocations, useSettings } from "./useSettings";
@@ -72,11 +73,7 @@ function SettingsContent({ onOpenChange }: { onOpenChange: (open: boolean) => vo
           createNote="保存時に作成します"
           disabled={pending}
         />
-        {saveLocations.isError && (
-          <p role="alert" className="m-0 text-xs text-danger">
-            {errorMessage(saveLocations.error)}
-          </p>
-        )}
+        {saveLocations.isError && <ErrorText>{errorMessage(saveLocations.error)}</ErrorText>}
       </form>
     );
   }

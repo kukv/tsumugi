@@ -7,6 +7,7 @@ import { Banner } from "../../ui/Banner";
 import { Button } from "../../ui/Button";
 import { Dialog } from "../../ui/Dialog";
 import { ErrorState } from "../../ui/ErrorState";
+import { ErrorText } from "../../ui/ErrorText";
 import { Spinner } from "../../ui/Spinner";
 import { TextArea } from "../../ui/TextArea";
 
@@ -145,11 +146,7 @@ function PolicyEditor({ workspace, onClose }: Props & { workspace: WorkspaceView
               if (save.isError) save.reset();
             }}
           />
-          {save.isError && (
-            <p role="alert" className="m-0 text-xs text-danger">
-              {errorMessage(save.error)}
-            </p>
-          )}
+          {save.isError && <ErrorText>{errorMessage(save.error)}</ErrorText>}
         </div>
       ) : policy.isError ? (
         <ErrorState

@@ -5,6 +5,8 @@ import { errorMessage, type LocationView } from "../../api/client";
 import { useApp } from "../../app/AppProviders";
 import { queryKeys } from "../../app/queryKeys";
 import { Button } from "../../ui/Button";
+import { ErrorText } from "../../ui/ErrorText";
+import { isComposing } from "../../ui/keys";
 import { RemovableList } from "../../ui/RemovableList";
 import { Spinner } from "../../ui/Spinner";
 import { TextField } from "../../ui/TextField";
@@ -144,11 +146,7 @@ export function LocationsFields({ value, onChange, suggestion = "", createNote, 
             </Button>
           )}
         </div>
-        {pick.isError && (
-          <p role="alert" className="m-0 text-xs text-danger">
-            {errorMessage(pick.error)}
-          </p>
-        )}
+        {pick.isError && <ErrorText>{errorMessage(pick.error)}</ErrorText>}
       </div>
       <div className="flex items-end gap-2">
         <div className="min-w-0 flex-1">
@@ -162,7 +160,7 @@ export function LocationsFields({ value, onChange, suggestion = "", createNote, 
             onBlur={commitDraft}
             onKeyDown={(e) => {
               // Enter は決めるだけにし、まだ調べていない値でフォームを送らない
-              if (e.key !== "Enter" || e.nativeEvent.isComposing || e.keyCode === 229) return;
+              if (e.key !== "Enter" || isComposing(e.nativeEvent)) return;
               e.preventDefault();
               commitDraft();
             }}

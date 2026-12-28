@@ -3,6 +3,7 @@ import { type RefObject, useEffect, useRef } from "react";
 import type { AgentView, TaskView } from "../../api/client";
 import { BarButton } from "../../ui/BarButton";
 import { noDrag } from "../../ui/drag";
+import { isComposing } from "../../ui/keys";
 import { type TaskActions, TaskMenu } from "../task/TaskMenu";
 import { useRenameTask } from "../task/useTaskActions";
 import { agentLabel, leadLabel } from "../workspace/agentStatus";
@@ -71,8 +72,8 @@ function RenameField({ task, onEnd, onLeaveByKey }: { task: TaskView; onEnd: () 
       // バックエンドの上限(domain/task の titleMaxLen)と同じ
       maxLength={100}
       onKeyDown={(e) => {
-        // 変換の確定と取り消しでは終わらない(Safari は isComposing が偽で keyCode 229)
-        if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+        // 変換の確定と取り消しでは終わらない
+        if (isComposing(e.nativeEvent)) return;
         if (e.key !== "Enter" && e.key !== "Escape") return;
         // 移った先の入力欄に、この Enter で改行が入らないようにする
         e.preventDefault();

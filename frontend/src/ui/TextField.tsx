@@ -1,6 +1,7 @@
 import { forwardRef, type InputHTMLAttributes, useId } from "react";
 import { cx } from "./cx";
 import { fieldClass, FieldFrame } from "./field";
+import { isComposing } from "./keys";
 
 type Props = InputHTMLAttributes<HTMLInputElement> & {
   label: string;
@@ -24,8 +25,8 @@ export const TextField = forwardRef<HTMLInputElement, Props>(function TextField(
         ref={ref}
         onKeyDown={(e) => {
           onKeyDown?.(e);
-          // 変換確定の Enter でフォームを送らない(Safari は isComposing が偽で keyCode 229)
-          if (e.key === "Enter" && (e.nativeEvent.isComposing || e.keyCode === 229)) e.preventDefault();
+          // 変換確定の Enter でフォームを送らない
+          if (e.key === "Enter" && isComposing(e.nativeEvent)) e.preventDefault();
         }}
         id={inputId}
         aria-invalid={error ? true : undefined}

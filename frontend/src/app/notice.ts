@@ -1,8 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { errorMessage } from "../api/client";
 
-export type NoticeAction = { label: string; onAction: () => void };
-export type Notice = { id: number; message: string; action?: NoticeAction };
+export type Notice = { id: number; message: string };
 
 // 画面をまたいで見せたい通知を持つ、アプリ全体で 1 つのストア。
 let current: Notice | null = null;
@@ -15,8 +14,8 @@ function emit(next: Notice | null): void {
 }
 
 // 同じ文言を続けて出しても出し直せるよう、出すたびに id を変える
-export function showNotice(message: string, action?: NoticeAction): void {
-  emit({ id: nextId++, message, action });
+export function showNotice(message: string): void {
+  emit({ id: nextId++, message });
 }
 
 // 失敗した理由を通知に出す

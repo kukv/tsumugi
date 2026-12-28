@@ -5,17 +5,23 @@ import { Button } from "../../ui/Button";
 import { cx } from "../../ui/cx";
 import { useChanges, usePullRequest, useRequestPullRequest, useSettledError } from "./useOutcome";
 
-// PR の状態の文言。開いている PR はレビューの状態で言い分ける
-const stateLabels: Record<string, string> = { draft: "下書き", merged: "マージ済み", closed: "クローズ" };
-const reviewLabels: Record<string, string> = {
+// PR の状態の文言。開いている PR はレビューの状態で言い分ける。空は PR が無いときの値で、ここには来ない
+const stateLabels: Record<Exclude<PullRequestView["state"], "open">, string> = {
+  draft: "下書き",
+  merged: "マージ済み",
+  closed: "クローズ",
+  "": "",
+};
+const reviewLabels: Record<PullRequestView["review"], string> = {
   none: "オープン",
   required: "レビュー待ち",
   approved: "承認済み",
   changes_requested: "修正の依頼あり",
+  "": "",
 };
 
-// CI の文言と色。none は出さない
-const ciLabels: Record<string, { text: string; color: string }> = {
+// CI の文言と色。none と空は出さない
+const ciLabels: Record<Exclude<PullRequestView["ci"], "none" | "">, { text: string; color: string }> = {
   pending: { text: "CI 実行中", color: "text-working" },
   success: { text: "CI 成功", color: "text-ink-sub group-hover:text-ink" },
   failure: { text: "CI 失敗", color: "text-danger" },
@@ -39,7 +45,7 @@ function DiffStat({ changes }: { changes: ChangesView }) {
 function PullRequestButton({ pr }: { pr: PullRequestView }) {
   const { api } = useApp();
   const finished = pr.state === "merged" || pr.state === "closed";
-  const ci = finished ? undefined : ciLabels[pr.ci];
+  const ci = finished || pr.ci === "none" || pr.ci === "" ? undefined : ciLabels[pr.ci];
   return (
     <button
       type="button"
@@ -48,7 +54,8 @@ function PullRequestButton({ pr }: { pr: PullRequestView }) {
       className="group flex w-full items-center gap-2 rounded-control px-2 py-1.5 text-left text-xs hover:bg-hover focus-visible:outline-2 focus-visible:outline-accent-ink"
     >
       <span className="min-w-0 flex-1 truncate">
-        <span className="tabular-nums">{`#${pr.number}`}</span> {stateLabels[pr.state] ?? reviewLabels[pr.review]}
+        <span className="tabular-nums">{`#${pr.number}`}</span>{" "}
+        {pr.state === "open" ? reviewLabels[pr.review] : stateLabels[pr.state]}
       </span>{" "}
       {ci && <span className={cx("shrink-0", ci.color)}>{ci.text}</span>}
       <ArrowUpRight size={14} aria-hidden="true" className="-mr-1 shrink-0 text-ink-sub group-hover:text-ink" />

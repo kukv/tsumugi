@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { type AttachmentView, errorMessage } from "../../api/client";
 import { Button } from "../../ui/Button";
+import { ErrorText } from "../../ui/ErrorText";
 import { GrowingTextArea } from "../../ui/GrowingTextArea";
 import { isComposing, isPlainEnter } from "../../ui/keys";
 import { AttachmentList } from "./AttachmentList";
@@ -79,11 +80,7 @@ export function MessageEditor({ agentId, messageId, text: original, attachments,
           <p id={noteId} className="m-0">
             以降のやり取りは取り消されます。変更済みのファイルは元に戻りません。
           </p>
-          {rewrite.isError && (
-            <p role="alert" className="m-0 text-danger">
-              {errorMessage(rewrite.error)}
-            </p>
-          )}
+          {rewrite.isError && <ErrorText size="2xs">{errorMessage(rewrite.error)}</ErrorText>}
         </div>
         <Button variant="secondary" size="sm" disabled={sending} onClick={onCancel}>
           キャンセル

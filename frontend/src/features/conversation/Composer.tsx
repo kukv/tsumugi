@@ -2,6 +2,7 @@ import { ArrowUp, Plus, Square } from "lucide-react";
 import { type RefObject, useEffect, useId, useRef } from "react";
 import { type AgentView, errorMessage, type TaskView } from "../../api/client";
 import { cx } from "../../ui/cx";
+import { ErrorText } from "../../ui/ErrorText";
 import { GrowingTextArea } from "../../ui/GrowingTextArea";
 import { IconButton } from "../../ui/IconButton";
 import { isComposing, isPlainEnter } from "../../ui/keys";
@@ -151,11 +152,7 @@ export function Composer({ agent, task, drafts, inputRef }: Props) {
         <div id={noteId} className="min-w-0 flex-1 text-2xs break-words text-ink-sub">
           {!send.isError && <p className="m-0">Enter で送信</p>}
           {/* 前からある要素に role を付け足すと読み上げないことがあるので、別の要素として差し込む */}
-          {send.isError && (
-            <p role="alert" className="m-0 text-danger">
-              {errorMessage(send.error)}
-            </p>
-          )}
+          {send.isError && <ErrorText size="2xs">{errorMessage(send.error)}</ErrorText>}
         </div>
         <ModelPicker task={task} agentId={agent.id} />
         {active && (

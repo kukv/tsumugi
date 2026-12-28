@@ -5,6 +5,7 @@ import { Button } from "../../ui/Button";
 import { Card } from "../../ui/Card";
 import { Dialog } from "../../ui/Dialog";
 import { ErrorState } from "../../ui/ErrorState";
+import { ErrorText } from "../../ui/ErrorText";
 import { Spinner } from "../../ui/Spinner";
 import { closeCheckQuery } from "./closeCheck";
 import { useCloseTask } from "./useTaskActions";
@@ -75,11 +76,7 @@ function CloseTaskContent({ task, onOpenChange }: Props & { task: TaskView }) {
     >
       <div className="flex flex-col gap-3">
         {body}
-        {close.isError && (
-          <p role="alert" className="m-0 text-xs text-danger">
-            {errorMessage(close.error)}
-          </p>
-        )}
+        {close.isError && <ErrorText>{errorMessage(close.error)}</ErrorText>}
       </div>
     </Dialog>
   );

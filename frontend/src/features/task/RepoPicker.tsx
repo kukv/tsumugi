@@ -6,6 +6,7 @@ import { useApp } from "../../app/AppProviders";
 import { queryKeys } from "../../app/queryKeys";
 import { Banner } from "../../ui/Banner";
 import { Button } from "../../ui/Button";
+import { ErrorText } from "../../ui/ErrorText";
 import { RadioGroup } from "../../ui/RadioGroup";
 import { RemovableList } from "../../ui/RemovableList";
 import { RepoName, SearchList } from "../../ui/SearchList";
@@ -30,8 +31,6 @@ function useRepoLabel(): (path: string) => string {
 type Props = {
   // 探す欄の名前
   label: string;
-  // 探しても出さないリポジトリ(本体の絶対パス。バックエンドと同じく大文字と小文字を区別せずに比べる)
-  exclude: string[];
   selection: ReturnType<typeof useRepoSelection>;
   // need_base で聞かれているとき。そのリポジトリの行に理由を出す
   needBase: ApiError | null;
@@ -42,11 +41,10 @@ type Props = {
 
 // リポジトリを選ぶ。置き場所の下で見つかったものから見出しで探し、選んだ一覧(need_base のブランチつき)を探す欄の上に置く。
 // 選んだ値は本体の絶対パス。選べないものは理由つきで並べる
-export function RepoPicker({ label, exclude, selection, needBase, disabled, searchRef }: Props) {
+export function RepoPicker({ label, selection, needBase, disabled, searchRef }: Props) {
   const repos = useRepos();
   const labelOf = useRepoLabel();
   const { selected, bases, toggle, chooseBase } = selection;
-  const excluded = new Set(exclude.map((p) => p.toLowerCase()));
   const removeRepo = (repo: string) => {
     // 一覧が消えるので、ボタンが消える前に探す欄へ移す。ほかの行が残るときは一覧が次の行へ移す
     if (selected.length === 1) searchRef.current?.focus();
@@ -56,9 +54,7 @@ export function RepoPicker({ label, exclude, selection, needBase, disabled, sear
     <SearchList
       label={label}
       placeholder={selected.length === 0 ? "名前で検索" : "ほかのリポジトリを追加"}
-      options={(repos.data ?? [])
-        .filter((r) => !excluded.has(r.path.toLowerCase()))
-        .map((r) => ({ value: r.path, label: r.label, problem: r.problem }))}
+      options={(repos.data ?? []).map((r) => ({ value: r.path, label: r.label, problem: r.problem }))}
       selected={selected}
       onToggle={toggle}
       loading={repos.isPending}
@@ -93,12 +89,10 @@ export function RepoPicker({ label, exclude, selection, needBase, disabled, sear
 // fetch_failed で取得できなかったリポ(本体の絶対パス)を、見出しと理由つきで並べる。取得できたリポが残るなら、外して作り直すボタンを出す
 export function FetchFailedBanner({
   error,
-  retryLabel,
   canRetry,
   onRetry,
 }: {
   error: ApiError;
-  retryLabel: string;
   canRetry: boolean;
   onRetry?: () => void;
 }) {
@@ -110,7 +104,7 @@ export function FetchFailedBanner({
         action={
           onRetry && (
             <Button variant="secondary" size="sm" disabled={!canRetry} onClick={onRetry}>
-              {retryLabel}
+              外して作成
             </Button>
           )
         }
@@ -142,11 +136,7 @@ function BaseChoiceField({
 }) {
   return (
     <div className="flex flex-col gap-2">
-      {error && (
-        <p role="alert" className="m-0 text-xs text-danger">
-          {error}
-        </p>
-      )}
+      {error && <ErrorText>{error}</ErrorText>}
       {choice.candidates.length > 0 ? (
         <RadioGroup
           label="ベースブランチ"

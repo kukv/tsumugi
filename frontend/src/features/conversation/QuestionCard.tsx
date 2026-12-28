@@ -3,6 +3,7 @@ import { errorMessage, type ItemView, type QuestionView } from "../../api/client
 import { Button } from "../../ui/Button";
 import { Card } from "../../ui/Card";
 import { CheckboxGroup } from "../../ui/CheckboxGroup";
+import { ErrorText } from "../../ui/ErrorText";
 import { RadioGroup } from "../../ui/RadioGroup";
 import { TextField } from "../../ui/TextField";
 import { useAnswerQuestion, useRespondPermission } from "./useConversationActions";
@@ -10,11 +11,13 @@ import { useAnswerQuestion, useRespondPermission } from "./useConversationAction
 // 1 つの質問への書きかけの答え。labels は選んだ選択肢、other は「その他」に書いた文
 type Draft = { labels: string[]; other: string };
 
-// 返事を済ませた質問の文言。pending は答える欄を出す
-const resolved: Record<string, string> = {
+// 質問の状態の文言。空は質問でない項目で、ここには来ない
+const statusLabels: Record<ItemView["permission"], string> = {
+  pending: "質問に回答してください",
   allow: "回答しました",
   deny: "スキップしました",
   expired: "プロセスが停止したため無効になりました",
+  "": "",
 };
 
 // 答えになっているか(ボタンを押せるようにするための即時チェック。判定の正本はバックエンド)
@@ -26,9 +29,7 @@ export function QuestionCard({ agentId, item }: { agentId: string; item: ItemVie
   return (
     <Card tone="warning">
       <div className="flex flex-col gap-3">
-        <p className="m-0 text-xs text-waiting">
-          {pending ? "質問に回答してください" : (resolved[item.permission] ?? item.permission)}
-        </p>
+        <p className="m-0 text-xs text-waiting">{statusLabels[item.permission]}</p>
         {pending ? <QuestionForm agentId={agentId} item={item} /> : <Answers item={item} />}
       </div>
     </Card>
@@ -68,11 +69,7 @@ function QuestionForm({ agentId, item }: { agentId: string; item: ItemView }) {
           スキップ
         </Button>
       </div>
-      {error && (
-        <p role="alert" className="m-0 text-xs text-danger">
-          {errorMessage(error)}
-        </p>
-      )}
+      {error && <ErrorText>{errorMessage(error)}</ErrorText>}
     </>
   );
 }

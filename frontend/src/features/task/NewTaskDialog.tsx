@@ -2,6 +2,7 @@ import { useId, useRef, useState } from "react";
 import { ApiError, errorMessage, type TaskView } from "../../api/client";
 import { Button } from "../../ui/Button";
 import { Dialog } from "../../ui/Dialog";
+import { ErrorText } from "../../ui/ErrorText";
 import { TextField } from "../../ui/TextField";
 import { FetchFailedBanner, RepoPicker } from "./RepoPicker";
 import { useRepoSelection } from "./useRepoSelection";
@@ -117,7 +118,6 @@ function NewTaskContent({ onOpenChange, onCreated, workspace: initialWorkspace, 
         <div className="flex flex-col gap-1.5">
           <RepoPicker
             label="リポジトリ"
-            exclude={[]}
             selection={selection}
             needBase={needBase}
             disabled={locked}
@@ -132,16 +132,11 @@ function NewTaskContent({ onOpenChange, onCreated, workspace: initialWorkspace, 
         {fetchFailed && (
           <FetchFailedBanner
             error={fetchFailed}
-            retryLabel="外して作成"
             canRetry={fetched.length > 0 && canCreate(fetched)}
             onRetry={fetched.length > 0 ? createWithoutFailed : undefined}
           />
         )}
-        {create.isError && !needBase && !fetchFailed && (
-          <p role="alert" className="m-0 text-xs text-danger">
-            {errorMessage(create.error)}
-          </p>
-        )}
+        {create.isError && !needBase && !fetchFailed && <ErrorText>{errorMessage(create.error)}</ErrorText>}
       </form>
     </Dialog>
   );

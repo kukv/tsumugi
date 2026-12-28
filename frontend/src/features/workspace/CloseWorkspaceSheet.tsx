@@ -6,6 +6,7 @@ import { Button } from "../../ui/Button";
 import { Card } from "../../ui/Card";
 import { CheckboxGroup } from "../../ui/CheckboxGroup";
 import { ErrorState } from "../../ui/ErrorState";
+import { ErrorText } from "../../ui/ErrorText";
 import { Sheet } from "../../ui/Sheet";
 import { closeCheckQuery } from "../task/closeCheck";
 import { agentLabel } from "./agentStatus";
@@ -151,11 +152,7 @@ function CloseWorkspaceContent({
           onValueChange={(v) => setRemoveDir(v.includes(removeDirValue))}
           disabled={busy}
         />
-        {failure && (
-          <p role="alert" className="m-0 text-xs text-danger">
-            {errorMessage(failure)}
-          </p>
-        )}
+        {failure && <ErrorText>{errorMessage(failure)}</ErrorText>}
         <div className="flex justify-end gap-2">
           <Button variant="ghost" disabled={busy} onClick={() => onOpenChange(false)}>
             キャンセル

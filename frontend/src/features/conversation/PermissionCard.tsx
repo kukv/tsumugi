@@ -2,14 +2,17 @@ import { errorMessage, type ItemView } from "../../api/client";
 import { Button } from "../../ui/Button";
 import { Card } from "../../ui/Card";
 import { Disclosure } from "../../ui/Disclosure";
+import { ErrorText } from "../../ui/ErrorText";
 import { inputPretty, inputText } from "./summary";
 import { useRespondPermission } from "./useConversationActions";
 
-// 返事を済ませた許可確認の文言。pending はボタンを出す
-const resolved: Record<string, string> = {
+// 許可確認の状態の文言。空は許可確認でない項目で、ここには来ない
+const statusLabels: Record<ItemView["permission"], string> = {
+  pending: "実行の許可を求めています",
   allow: "許可しました",
   deny: "拒否しました",
   expired: "プロセスが停止したため無効になりました",
+  "": "",
 };
 
 // サンドボックスが許可リストに無い先へつなぐ前の確認の道具の名前。入力は { host }
@@ -27,11 +30,7 @@ export function PermissionCard({ agentId, item }: { agentId: string; item: ItemV
     <Card tone="warning">
       <div className="flex flex-col gap-2.5">
         <p className="m-0 text-xs text-waiting">
-          {pending
-            ? network
-              ? "接続の許可を求めています"
-              : "実行の許可を求めています"
-            : (resolved[item.permission] ?? item.permission)}
+          {pending && network ? "接続の許可を求めています" : statusLabels[item.permission]}
         </p>
         {/* 要約は入力の最初の文字列の値だけなので、切らずに出し、入力の全体も開いて見られるようにする */}
         <p className="m-0 font-mono text-ui break-all whitespace-pre-wrap">{`${network ? "ネットワーク" : item.toolName} ${inputText(item.input)}`}</p>
@@ -58,11 +57,7 @@ export function PermissionCard({ agentId, item }: { agentId: string; item: ItemV
             </Button>
           </div>
         )}
-        {respond.isError && (
-          <p role="alert" className="m-0 text-xs text-danger">
-            {errorMessage(respond.error)}
-          </p>
-        )}
+        {respond.isError && <ErrorText>{errorMessage(respond.error)}</ErrorText>}
       </div>
     </Card>
   );
