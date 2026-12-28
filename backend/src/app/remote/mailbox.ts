@@ -39,7 +39,7 @@ export class Mailbox {
   // これからは届くたびに receiver を呼ぶ。溜まっている分は先に渡す。
   take(receiver: (text: string) => void): void {
     this.receiver = receiver;
-    for (const text of this.unread.splice(0)) receiver(text);
+    for (const text of this.unread.splice(0)) if (!this.isClosed) receiver(text);
   }
 
   // 閉じたときに 1 回呼ぶ。もう閉じていれば、その場で呼ぶ。

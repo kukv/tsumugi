@@ -73,7 +73,7 @@ async function loadList<T extends { readonly id: remote.PeerID }>(
   const saved = await readJSON(path, name);
   if (saved === undefined) return new ListFile<T>(path, []);
   try {
-    const items = (saved as { items?: unknown } | null)?.items;
+    const items = field(saved, "items");
     if (!Array.isArray(items)) throw new Error("一覧がありません");
     return new ListFile<T>(path, items.map(parse));
   } catch (e) {
@@ -117,8 +117,12 @@ class ListFile<T extends { readonly id: remote.PeerID }> {
   }
 }
 
+function field(row: unknown, key: string): unknown {
+  return (row as Record<string, unknown> | null | undefined)?.[key];
+}
+
 function text(row: unknown, key: string): string {
-  const v = (row as Record<string, unknown> | null | undefined)?.[key];
+  const v = field(row, key);
   if (typeof v !== "string") throw new Error(`${key} がありません`);
   return v;
 }
