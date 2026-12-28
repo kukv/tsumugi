@@ -9,6 +9,7 @@ import * as task from "../domain/task/task";
 import * as workspace from "../domain/workspace/workspace";
 import * as fspathtest from "../fspathtest/fspathtest";
 import * as filestore from "../infra/filestore/filestore";
+import * as timelinetest from "../timelinetest/timelinetest";
 import type { Client } from "./connection";
 import { type Core, composeCore, type Link, migrateSolo, unreadableWarnings } from "./core";
 import { fakeSystem, soloTask } from "./helpers.test";
@@ -91,6 +92,29 @@ describe("composeCore", () => {
     if (!first.ok) throw new Error("tree が失敗した");
     expect(first.value.flatMap((w) => w.tasks).map((t) => t.id)).toEqual([tk.id.toString()]);
     expect(second).toEqual(first);
+  });
+
+  test("確認が 1 件待っているところへ 2 つ目をつなぐと、2 つ目のバッジは 1、通知は 0 件", async () => {
+    const { lead } = await saveTask();
+    const { core: c } = await build();
+    const [first, second] = [fakeClient(), fakeClient()];
+    c.connect(first.client).start();
+    const ask = (requestID: string): void =>
+      c.publisher.publish({
+        type: "AgentEventAppended",
+        agent: lead.id,
+        event: timelinetest.event({ kind: "permission_request", requestID, toolName: "Bash" }),
+      });
+    ask("r1");
+    await first.log.waitFor(2, 1000);
+    c.connect(second.client).start();
+    await second.log.waitFor(1, 1000);
+    expect(second.log.all()).toEqual([{ method: "SetCount", count: 1 }]);
+    // 届いた順に扱うので、次の確認の通知が先に出れば、つなぐ前の分は通知していない
+    ask("r2");
+    await second.log.waitFor(3, 1000);
+    const calls = second.log.all().map((x) => (x.method === "Notify" ? x.notice.request.requestID : x.method));
+    expect(calls).toEqual(["SetCount", "SetCount", "r2"]);
   });
 
   test("終えると、つながっている接続を全部閉じ、どの受け手も conflict で断る", async () => {

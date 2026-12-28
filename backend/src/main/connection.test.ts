@@ -41,6 +41,7 @@ function screen(tk: task.Task, events: Publishers) {
     client: { send, focused: () => true, notifier: new attentiontest.Notifier(log), badge },
     tasks,
     events,
+    waiting: [],
     shared: coreHandlers(env.s, marshal),
     marshal,
     closing: () => false,

@@ -6,6 +6,7 @@
 // - filestore.open は ghq root を受けない(前の版からの移行が無い)。ghq root は置き場所の候補にだけ使う。
 // - 版の確かめ(claude --version)は待たずに窓を出す。警告の欄の要求が、確かめが終わるのを待つ。
 import { Service as AttachmentService } from "../app/attachment/service";
+import { Pending } from "../app/attention/pending";
 import type * as app from "../app/events";
 import { Publishers } from "../app/events";
 import { Service as OrchestrationService } from "../app/orchestration/service";
@@ -138,6 +139,9 @@ export async function composeCore(sys: System, links: readonly Link[] = []): Pro
   const dirs = new Dirs();
   const git = new Git();
   const events = new Publishers();
+  // あとからつなぐ画面に渡す返事待ち。接続より先に足し、つなぐまでの分を漏らさない
+  const pending = new Pending();
+  events.add(pending);
   // Manager → spec → orchestration → Manager の循環は、spec が呼ばれるたびに引くことで遅れて結ぶ
   // oxlint-disable-next-line prefer-const -- 宣言と代入を分けるので const にできない
   let orchestration: OrchestrationService | undefined;
@@ -266,6 +270,7 @@ export async function composeCore(sys: System, links: readonly Link[] = []): Pro
         client,
         tasks: store.tasks(),
         events,
+        waiting: pending.list(),
         shared,
         marshal,
         closing,

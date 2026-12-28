@@ -1,5 +1,6 @@
 // 接続 1 つ分の状態: 見ている会話、返事待ちの通知とバッジ、イベントの送り先。
 // 手元の画面も 1 つの接続として扱う。
+import type { Ask } from "../app/attention/pending";
 import { type Badge, type Notifier, type Tasks, Watcher } from "../app/attention/watcher";
 import type { Publishers } from "../app/events";
 import * as agent from "../domain/agent/agent";
@@ -18,11 +19,12 @@ export type Client = {
 
 // Deps は接続が使うもの。
 // shared はどの接続でも同じ受け手。marshal と closing は rpc.ts の wrapper と同じ。
-// onClose は片づけが済んだときに 1 回だけ呼ぶ。closeTimeoutMs は見張りの終わりを待つ上限(省けば Watcher の既定)。
+// waiting はつなぐ前からの返事待ち(件数にだけ入れ、通知しない)。onClose は片づけが済んだときに 1 回だけ呼ぶ。closeTimeoutMs は見張りの終わりを待つ上限(省けば Watcher の既定)。
 export type Deps = {
   readonly client: Client;
   readonly tasks: Tasks;
   readonly events: Publishers;
+  readonly waiting: readonly Ask[];
   readonly shared: SharedHandlers;
   readonly marshal: (e: unknown) => Promise<ApiErrorBody>;
   readonly closing: () => boolean;
@@ -45,12 +47,13 @@ export class Connection {
 
   constructor(d: Deps) {
     this.d = d;
-    const { client, tasks, closeTimeoutMs } = d;
+    const { client, tasks, waiting, closeTimeoutMs } = d;
     this.watcher = new Watcher({
       tasks,
       notifier: client.notifier,
       badge: client.badge,
       focused: client.focused,
+      waiting,
       ...(closeTimeoutMs === undefined ? {} : { closeTimeoutMs }),
     });
     this.unsubscribe = [d.events.add(this.publisher), d.events.add(this.watcher)];
