@@ -8,7 +8,7 @@ paths:
   - "backend/src/infra/filestore/testdata/**"
   - "frontend/src/testing/**"
   - "backend/scripts/claude-*.ts"
-  - "backend/e2e/**"
+  - "backend/testserver/**"
   - "frontend/e2e/**"
 ---
 

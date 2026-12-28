@@ -1,7 +1,7 @@
 ---
 paths:
   - "backend/src/**/*.ts"
-  - "backend/e2e/**"
+  - "backend/testserver/**"
   - "backend/scripts/**"
   - "frontend/{src,e2e}/**/*.{ts,tsx}"
 ---

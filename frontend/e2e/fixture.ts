@@ -1,4 +1,4 @@
-// E2E の fixture。本物のバックエンドを子プロセス(backend/e2e/server.ts)で起こし、ポートを開かずに画面とつなぐ。
+// E2E の fixture。本物のバックエンドを子プロセス(backend/testserver/server.ts)で起こし、ポートを開かずに画面とつなぐ。
 // - 画面のファイルは page.route で dist から返す
 // - 画面の要求は exposeFunction で受けて子の標準入力へ、子からのメッセージは page.evaluate で画面へ渡す
 import { type Page, test as base } from "@playwright/test";
@@ -11,13 +11,13 @@ import type { TsumugiRPC } from "../../backend/src/rpc/schema";
 import type { Request } from "../src/api/electrobun";
 
 type Messages = TsumugiRPC["webview"]["messages"];
-// 子が送る 1 行(backend/e2e/server.ts の FromServer と同じ形)
+// 子が送る 1 行(backend/testserver/server.ts の FromServer と同じ形)
 type FromServer = { ready: true } | { id: number; response: unknown } | { message: keyof Messages; payload: unknown };
 type OnMessage = (name: keyof Messages, payload: unknown) => void;
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const dist = path.join(here, "dist");
-const server = path.join(here, "../../backend/e2e/server.ts");
+const server = path.join(here, "../../backend/testserver/server.ts");
 const origin = "http://app.test";
 
 // ready を待つ上限。テストの上限(playwright.config.ts)より短くし、固まっても下の片づけまで進ませる
@@ -32,7 +32,7 @@ type Backend = {
   stop(): Promise<number | null>;
 };
 
-// 流れを "\n" だけで行に分ける(backend/e2e/lines.ts と同じもの。画面の側は backend の値を読めない)
+// 流れを "\n" だけで行に分ける(backend/testserver/lines.ts と同じもの。画面の側は backend の値を読めない)
 function onLines(stream: NodeJS.ReadableStream, onLine: (line: string) => void): void {
   let rest = "";
   stream.setEncoding("utf8");
