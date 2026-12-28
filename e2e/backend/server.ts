@@ -1,14 +1,14 @@
 // E2E の子プロセスの入口。compose() で組み立てた本物のバックエンドを、Electrobun の代わりに標準入出力でつなぐ。
-// 使い方: bun testserver/server.ts <一時ディレクトリ> [フォルダ選びが順に返すパス...]
+// 使い方: bun backend/server.ts <一時ディレクトリ> [フォルダ選びが順に返すパス...]
 //
 // 1 行に 1 つの JSON を送り合う。標準出力はこれだけに使い、console は標準エラーへ流す。
 // 標準入力が閉じたら片づけて終わる。同じディレクトリでもう一度起こせば、前の状態から続く。
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import * as fspath from "../src/domain/fspath/fspath";
-import { run } from "../src/infra/proc/proc";
-import { compose, type Host, type System } from "../src/main/compose";
-import type { TsumugiRPC } from "../src/rpc/schema";
+import * as fspath from "../../backend/src/domain/fspath/fspath";
+import { run } from "../../backend/src/infra/proc/proc";
+import { compose, type Host, type System } from "../../backend/src/main/compose";
+import type { TsumugiRPC } from "../../backend/src/rpc/schema";
 import { fakeClaude } from "./claude";
 import { onLines } from "./lines";
 

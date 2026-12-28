@@ -4,7 +4,7 @@
 
 **Goal:** rules を TS 向けに直し、あとの書き換えの安全網（契約の型、RPC の結線、保存データの互換、E2E）を先に置く。
 
-**Architecture:** 本体の動きは変えない。E2E は、Playwright のテストが `bun backend/testserver/server.ts` を子プロセスで起こし、標準入出力の JSON 行で `compose()` の受け手とつなぐ。画面の側は Playwright の `exposeFunction` と `route` でつなぐので、ポートも WebSocket も使わない。
+**Architecture:** 本体の動きは変えない。E2E は、Playwright のテストが `bun backend/e2e/server.ts` を子プロセスで起こし、標準入出力の JSON 行で `compose()` の受け手とつなぐ。画面の側は Playwright の `exposeFunction` と `route` でつなぐので、ポートも WebSocket も使わない。
 
 **Tech Stack:** Bun 1.4.5、TypeScript 5.9.3、bun:test、Vitest 5.1.2、@playwright/test 1.66.1（WebKit）、Oxlint 1.98.0
 
@@ -112,8 +112,10 @@ domain の型はバックエンド 1 と 2 で変わる。このテストは変�
 
 ### Task 5: E2E の仕組みと最初の 1 本
 
+> あとで利用者の判断により、`backend/e2e/` と `frontend/e2e/` と Playwright の設定を、直下の `e2e/`（独立した workspace）にまとめた。下のパスは作ったときのもの。
+
 **Files:**
-- Create: `backend/testserver/server.ts`（子プロセスの入口）、`backend/testserver/claude.ts`（偽の claude）、`backend/testserver/server.test.ts`
+- Create: `backend/e2e/server.ts`（子プロセスの入口）、`backend/e2e/claude.ts`（偽の claude）、`backend/e2e/server.test.ts`
 - Create: `frontend/src/mount.tsx`（描画の共有）、`frontend/e2e/{index.html,main.tsx,fixture.ts,setup.spec.ts}`、`frontend/vite.e2e.config.ts`、`frontend/playwright.config.ts`
 - Modify: `frontend/src/main.tsx`、`frontend/package.json`（`@playwright/test` 1.66.1 と `e2e` のスクリプト）、`bun.lock`、`backend/tsconfig.json`・`frontend/tsconfig.json`（`include`）、`frontend/vite.config.ts`（Vitest から `e2e/` を外す）、`mise.toml`（`[tasks.e2e]`）、`.gitignore`、`.github/workflows/ci.yml`、`CLAUDE.md` のコマンド表、`.claude/rules/testing.md`
 
@@ -127,7 +129,7 @@ export function mount(root: HTMLElement, deps: { request: Request; subscribe: Su
 // frontend/e2e/fixture.ts: Playwright の fixture
 type AppFixture = { page: Page; dir: string; repo: string; restart(): Promise<void> };
 ```
-- 起動: `bun ../backend/testserver/server.ts <一時ディレクトリ>`。その下に `support`（状態）、`repos/app`（裸の origin を持つ git のリポ）、`workspaces` を置く。環境変数の `HOME` と `USERPROFILE` は一時ディレクトリにし、`GIT_CONFIG_GLOBAL` も空のファイルにする。
+- 起動: `bun ../backend/e2e/server.ts <一時ディレクトリ>`。その下に `support`（状態）、`repos/app`（裸の origin を持つ git のリポ）、`workspaces` を置く。環境変数の `HOME` と `USERPROFILE` は一時ディレクトリにし、`GIT_CONFIG_GLOBAL` も空のファイルにする。
 - 偽の claude は `sessiontest/fake.ts` を使わず（待ち合わせの仕掛けはテスト用）、`Adapter` と `Process` を実装する小さなものにする。文を受けたら `受け取りました: <文>` の返事と `turn_end` を流す。文が `許可` を含むときだけ、先に `permission_request` を流し、答えを待って `許可されました` か `拒否されました` を返す。
 - 終わり方: 標準入力が閉じたら `shutdown.run()` を流して終える。fixture は成否によらず子を終わらせ、終わりを待ってから一時ディレクトリを消す。
 

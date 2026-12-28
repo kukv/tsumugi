@@ -6,7 +6,7 @@ import path from "node:path";
 import { onLines } from "./lines";
 import type { FromServer, Messages, Requests } from "./server";
 
-// E2E の子プロセス(server.ts)が、画面の代わりに標準入出力で話せることを確かめる。画面を通す確かめは frontend/e2e が持つ。
+// E2E の子プロセス(server.ts)が、画面の代わりに標準入出力で話せることを確かめる。画面を通す確かめは tests/ が持つ。
 
 type Value<M extends keyof Requests> = Extract<Requests[M]["response"], { ok: true }>["value"];
 

@@ -1,9 +1,9 @@
 ---
 paths:
   - "backend/src/**/*.ts"
-  - "backend/testserver/**"
   - "backend/scripts/**"
-  - "frontend/{src,e2e}/**/*.{ts,tsx}"
+  - "frontend/src/**/*.{ts,tsx}"
+  - "e2e/**/*.{ts,tsx}"
 ---
 
 # TypeScript の書き方

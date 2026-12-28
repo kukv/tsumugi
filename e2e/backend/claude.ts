@@ -1,7 +1,7 @@
 // E2E の偽の claude。受け取った文をそのまま返す。
 // 文に「許可」があるときだけ、先に許可を求め、答えを待ってから結果を返す。
-import type { Adapter, Process, StartOptions } from "../src/app/session/cli";
-import * as timeline from "../src/domain/timeline/timeline";
+import type { Adapter, Process, StartOptions } from "../../backend/src/app/session/cli";
+import * as timeline from "../../backend/src/domain/timeline/timeline";
 
 const none = { ok: false } as const;
 

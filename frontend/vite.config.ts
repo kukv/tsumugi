@@ -23,8 +23,6 @@ export default defineConfig({
   },
   plugins: [react(), tailwindcss()],
   test: {
-    // e2e/ は Playwright が流す
-    dir: "src",
     environment: "jsdom",
     setupFiles: ["src/testing/setup.ts"],
   },

@@ -8,7 +8,6 @@
     "build": "tsc && tsc -p tsconfig.electrobun.json && vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "e2e": "vite build -c vite.e2e.config.ts && playwright test",
     "lint": "oxlint",
     "format": "oxfmt",
     "format:check": "oxfmt --check",
@@ -28,7 +27,6 @@
     "remark-gfm": "4.0.1"
   },
   "devDependencies": {
-    "@playwright/test": "1.66.1",
     "@storybook/addon-a11y": "11.0.7",
     "@storybook/react-vite": "11.0.7",
     "@tailwindcss/vite": "4.3.5",

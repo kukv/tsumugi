@@ -19,6 +19,19 @@
         "typescript": "5.9.3",
       },
     },
+    "e2e": {
+      "name": "tsumugi-e2e",
+      "devDependencies": {
+        "@playwright/test": "1.66.1",
+        "@types/bun": "1.5.0",
+        "@types/node": "26.6.12",
+        "oxfmt": "0.83.0",
+        "oxlint": "1.98.0",
+        "oxlint-tsgolint": "7.1.2000",
+        "typescript": "5.9.3",
+        "vite": "8.4.6",
+      },
+    },
     "frontend": {
       "name": "tsumugi",
       "version": "0.0.0",
@@ -35,7 +48,6 @@
         "remark-gfm": "4.0.1",
       },
       "devDependencies": {
-        "@playwright/test": "1.66.1",
         "@storybook/addon-a11y": "11.0.7",
         "@storybook/react-vite": "11.0.7",
         "@tailwindcss/vite": "4.3.5",
@@ -1029,6 +1041,8 @@
     "tsumugi": ["tsumugi@workspace:frontend"],
 
     "tsumugi-backend": ["tsumugi-backend@workspace:backend"],
+
+    "tsumugi-e2e": ["tsumugi-e2e@workspace:e2e"],
 
     "type-is": ["type-is@2.1.0", "", { "dependencies": { "content-type": "^2.0.0", "media-typer": "^1.1.0", "mime-types": "^3.0.0" } }, "sha512-faYHw0anBbc/kWF3zFTEnxSFOAGUX9GFbOBthvDdLsIlEoWOFOtS0zgCiQYwIskL9iGXZL3kAXD8OoZ4GmMATA=="],
 

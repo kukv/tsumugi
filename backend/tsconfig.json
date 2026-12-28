@@ -19,5 +19,5 @@
     "noUnusedParameters": true,
     "noPropertyAccessFromIndexSignature": true
   },
-  "include": ["src/**/*", "testserver/**/*", "scripts/**/*", "electrobun.config.ts"]
+  "include": ["src/**/*", "scripts/**/*", "electrobun.config.ts"]
 }

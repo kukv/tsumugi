@@ -1,0 +1,23 @@
+{
+  "name": "tsumugi-e2e",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "e2e": "vite build && playwright test",
+    "test": "bun test ./backend/server.test.ts",
+    "typecheck": "tsc",
+    "lint": "oxlint",
+    "format": "oxfmt",
+    "format:check": "oxfmt --check"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1",
+    "@types/bun": "1.5.0",
+    "@types/node": "26.6.12",
+    "oxfmt": "0.83.0",
+    "oxlint": "1.98.0",
+    "oxlint-tsgolint": "7.1.2000",
+    "typescript": "5.9.3",
+    "vite": "8.4.6"
+  }
+}

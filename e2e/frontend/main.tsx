@@ -1,7 +1,7 @@
-// E2E の画面の入口。Electrobun の代わりに、Playwright の fixture(fixture.ts)が置く関数で bun とつなぐ
-import type { Request } from "../src/api/electrobun";
-import { createMessageHub, type Messages } from "../src/app/electrobunMessages";
-import { mount } from "../src/mount";
+// E2E の画面の入口。Electrobun の代わりに、Playwright の fixture(tests/fixture.ts)が置く関数で bun とつなぐ
+import type { Request } from "../../frontend/src/api/electrobun";
+import { createMessageHub, type Messages } from "../../frontend/src/app/electrobunMessages";
+import { mount } from "../../frontend/src/mount";
 
 declare global {
   interface Window {

@@ -1,4 +1,4 @@
-// E2E の fixture。本物のバックエンドを子プロセス(backend/testserver/server.ts)で起こし、ポートを開かずに画面とつなぐ。
+// E2E の fixture。本物のバックエンドを子プロセス(e2e/backend/server.ts)で起こし、ポートを開かずに画面とつなぐ。
 // - 画面のファイルは page.route で dist から返す
 // - 画面の要求は exposeFunction で受けて子の標準入力へ、子からのメッセージは page.evaluate で画面へ渡す
 import { type Page, test as base } from "@playwright/test";
@@ -7,17 +7,15 @@ import { existsSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import type { TsumugiRPC } from "../../backend/src/rpc/schema";
-import type { Request } from "../src/api/electrobun";
+import type { Request } from "../../frontend/src/api/electrobun";
+import { onLines } from "../backend/lines";
+import type { FromServer, Messages } from "../backend/server";
 
-type Messages = TsumugiRPC["webview"]["messages"];
-// 子が送る 1 行(backend/testserver/server.ts の FromServer と同じ形)
-type FromServer = { ready: true } | { id: number; response: unknown } | { message: keyof Messages; payload: unknown };
 type OnMessage = (name: keyof Messages, payload: unknown) => void;
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const dist = path.join(here, "dist");
-const server = path.join(here, "../../backend/testserver/server.ts");
+const dist = path.join(here, "../dist");
+const server = path.join(here, "../backend/server.ts");
 const origin = "http://app.test";
 
 // ready を待つ上限。テストの上限(playwright.config.ts)より短くし、固まっても下の片づけまで進ませる
@@ -31,17 +29,6 @@ type Backend = {
   // 標準入力を閉じ、子が片づけて終わるのを待つ。上限を超えたら強制終了する。終了コードを返す(強制終了なら null)
   stop(): Promise<number | null>;
 };
-
-// 流れを "\n" だけで行に分ける(backend/testserver/lines.ts と同じもの。画面の側は backend の値を読めない)
-function onLines(stream: NodeJS.ReadableStream, onLine: (line: string) => void): void {
-  let rest = "";
-  stream.setEncoding("utf8");
-  stream.on("data", (chunk: string) => {
-    const lines = (rest + chunk).split("\n");
-    rest = lines.pop() ?? "";
-    for (const line of lines) onLine(line);
-  });
-}
 
 // 子を起こす。ready の前でも止められるよう、待たずに返す
 function startBackend(args: string[], onMessage: OnMessage, onStderr: (s: string) => void): Backend {
@@ -120,7 +107,7 @@ function distFile(url: string): string | undefined {
 // dir は子に渡した一時ディレクトリ、repo はその中のリポ。
 // request は画面を通さずに子へ要求を送る。確かめたい操作の前の準備と、画面の操作では確かめられないこと(子からのメッセージが届くか)にだけ使う。
 // restart は子を終わらせてから同じディレクトリで起こし直し、画面を読み込み直す(アプリの再起動に当たる)
-export type AppFixture = { page: Page; dir: string; repo: string; request: Request; restart(): Promise<void> };
+export type AppFixture = { page: Page; dir: string; repo: string; request: Request; restart: () => Promise<void> };
 
 export const test = base.extend<{ app: AppFixture }>({
   app: async ({ page }, provide, testInfo) => {
@@ -146,7 +133,7 @@ export const test = base.extend<{ app: AppFixture }>({
         const file = distFile(route.request().url());
         return file === undefined ? route.fulfill({ status: 404 }) : route.fulfill({ path: file });
       });
-      await page.goto(`${origin}/e2e/index.html`);
+      await page.goto(`${origin}/e2e/frontend/index.html`);
       opened = true;
       await provide({
         page,

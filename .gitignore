@@ -1,5 +1,5 @@
 frontend/dist
-frontend/e2e/dist
-frontend/test-results
+e2e/dist
+e2e/test-results
 node_modules/
 frontend/storybook-static
