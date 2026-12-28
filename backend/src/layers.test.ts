@@ -12,7 +12,8 @@ import { specifiers } from "./specifiers.test";
 // - 外のコマンドは infra/proc/proc.ts の run だけで流す: child_process を import するのは proc.ts だけ、
 //   app と infra の本体で Bun のプロセスの起動(Bun.spawn、Bun.spawnSync、Bun.$)を使わない、infra で "bun" を import しない
 // - electrobun は main/electrobun.ts と main/index.ts だけが使う
-// - Agent SDK(@anthropic-ai/claude-agent-sdk と、その下の入口)と zod は infra/agent/claude/ の中だけが使う
+// - Agent SDK(@anthropic-ai/claude-agent-sdk と、その下の入口)は infra/agent/claude/ の中だけが使う
+// - zod(その下の入口も)は infra/agent/claude/ と infra/filestore/ の中だけが使う
 // domain の中は domain/boundary.test.ts が確かめる。
 const root = path.resolve(import.meta.dir);
 
@@ -35,9 +36,16 @@ function isElectrobun(spec: string): boolean {
 
 const claudeDir = "infra/agent/claude/";
 
-// Agent SDK と zod(どちらも、その下の入口を含む)。
+// Agent SDK(その下の入口を含む)。
 function isClaudeOnly(spec: string): boolean {
-  return ["@anthropic-ai/claude-agent-sdk", "zod"].some((p) => spec === p || spec.startsWith(`${p}/`));
+  const sdk = "@anthropic-ai/claude-agent-sdk";
+  return spec === sdk || spec.startsWith(`${sdk}/`);
+}
+
+const zodDirs = [claudeDir, "infra/filestore/"];
+
+function isZod(spec: string): boolean {
+  return spec === "zod" || spec.startsWith("zod/");
 }
 
 // Bun のプロセスの起動。Bun.spawn(...)、Bun["spawn"]、const { spawn } = Bun の形を拾う。
@@ -67,6 +75,7 @@ function violations(rel: string, src: string): string[] {
     if (childProcess.includes(spec) && rel !== procFile) ok = false;
     if (isElectrobun(spec) && !electrobunFiles.includes(rel)) ok = false;
     if (isClaudeOnly(spec) && !rel.startsWith(claudeDir)) ok = false;
+    if (isZod(spec) && !zodDirs.some((d) => rel.startsWith(d))) ok = false;
     if (!ok) found.push(`${rel}:${line}: ${lines[line - 1]?.trim()}`);
   }
   if (layer === "app" || layer === "infra") {
@@ -176,33 +185,48 @@ describe("層の検査の見本", () => {
     ]);
   });
 
-  test("Agent SDK と zod は infra/agent/claude/ の外で拾い、中では拾わない", () => {
+  test("Agent SDK は infra/agent/claude/ の外で拾い、中では拾わない", () => {
     const src = [
       'import { query } from "@anthropic-ai/claude-agent-sdk";',
       'import type { SpawnedProcess } from "@anthropic-ai/claude-agent-sdk/core";',
-      'import { z } from "zod";',
-      'import * as zv4 from "zod/v4";',
       'import x from "@anthropic-ai/claude-agent-sdk-other";',
-      'import y from "zodiac";',
     ].join("\n");
     for (const rel of ["infra/agent/claude/adapter.ts", "infra/agent/claude/mcp/server.ts"]) {
       expect(violations(rel, src)).toEqual([]);
     }
-    for (const rel of ["infra/proc/proc.ts", "infra/agent/other.ts", "infra/agent/claudex/a.ts", "main/index.ts"]) {
+    for (const rel of [
+      "infra/filestore/x.ts",
+      "infra/proc/proc.ts",
+      "infra/agent/other.ts",
+      "infra/agent/claudex/a.ts",
+      "main/index.ts",
+    ]) {
       expect(violations(rel, src)).toEqual([
         `${rel}:1: import { query } from "@anthropic-ai/claude-agent-sdk";`,
         `${rel}:2: import type { SpawnedProcess } from "@anthropic-ai/claude-agent-sdk/core";`,
-        `${rel}:3: import { z } from "zod";`,
-        `${rel}:4: import * as zv4 from "zod/v4";`,
       ]);
     }
     // app と domain は npm をそもそも指せない(型だけの import も)
     expect(violations("app/session/cli.ts", 'import type { Options } from "@anthropic-ai/claude-agent-sdk";')).toEqual([
       'app/session/cli.ts:1: import type { Options } from "@anthropic-ai/claude-agent-sdk";',
     ]);
-    expect(violations("domain/guard/guard.ts", 'import { z } from "zod";')).toEqual([
-      'domain/guard/guard.ts:1: import { z } from "zod";',
-    ]);
+  });
+
+  test("zod は infra/agent/claude/ と infra/filestore/ の外で拾い、中では拾わない", () => {
+    const src = ['import { z } from "zod";', 'import * as zv4 from "zod/v4";', 'import y from "zodiac";'].join("\n");
+    for (const rel of ["infra/agent/claude/mcp/server.ts", "infra/filestore/x.ts"]) {
+      expect(violations(rel, src)).toEqual([]);
+    }
+    for (const rel of ["infra/git/x.ts", "infra/agent/other.ts", "infra/filestorex/a.ts", "main/index.ts"]) {
+      expect(violations(rel, src)).toEqual([
+        `${rel}:1: import { z } from "zod";`,
+        `${rel}:2: import * as zv4 from "zod/v4";`,
+      ]);
+    }
+    // app と domain は npm をそもそも指せない
+    for (const rel of ["app/x.ts", "domain/guard/guard.ts"]) {
+      expect(violations(rel, 'import { z } from "zod";')).toEqual([`${rel}:1: import { z } from "zod";`]);
+    }
   });
 
   test("electrobun は main/electrobun.ts と main/index.ts のほかで拾う", () => {
