@@ -58,6 +58,18 @@ describe("1 件だけ読めないとき", () => {
     });
   }
 
+  test("読めないタスクの記録から、読み取れた文字列だけを渡す", async () => {
+    const { dir, st } = await saved((x) => {
+      spoil(first(x.tasks), { id: "x" });
+      spoil(x.tasks[1] ?? {}, { name: 5, dir: 5 });
+    });
+    const got = await open(abs(dir)).tasks().unreadable();
+    expect<unknown>(got.map(({ workspace, name, dir }) => ({ workspace, name, dir }))).toEqual([
+      { workspace: st.tasks[0]?.["workspace"], name: st.tasks[0]?.["name"], dir: st.tasks[0]?.["dir"] },
+      { workspace: st.tasks[1]?.["workspace"], name: undefined, dir: undefined },
+    ]);
+  });
+
   test("行がオブジェクトでなくても、残りを読み、元のまま残す", async () => {
     const { dir, healthy } = await saved((x) => x.tasks.splice(0, 1, "x" as unknown as Row));
     const s = open(abs(dir));

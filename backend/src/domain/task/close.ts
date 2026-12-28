@@ -10,6 +10,7 @@ export type Unreadable = {
   // 作ったときの名前。
   readonly name: string | undefined;
   readonly title: string | undefined;
+  readonly dir: string | undefined;
   readonly reason: string; // 読めない理由(ログに出す)
 };
 

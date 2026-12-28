@@ -329,9 +329,9 @@ describe("unreadableWarnings", () => {
       workspace.newTitle("自宅"),
     );
     const tasks = [
-      { workspace: "home", name: "fix", title: "ログインの修正", reason: "x" },
-      { workspace: "beta", name: "fix-login", title: undefined, reason: "x" },
-      { workspace: undefined, name: undefined, title: undefined, reason: "x" },
+      { workspace: "home", name: "fix", title: "ログインの修正", dir: undefined, reason: "x" },
+      { workspace: "beta", name: "fix-login", title: undefined, dir: undefined, reason: "x" },
+      { workspace: undefined, name: undefined, title: undefined, dir: undefined, reason: "x" },
     ];
     expect(unreadableWarnings(tasks, [], [home], state)).toEqual([
       `保存データが壊れているため、次のタスクを表示していません: 『ログインの修正』（自宅）、『fix-login』（beta）、名前の分からないタスク。${kept}`,

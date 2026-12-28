@@ -251,6 +251,7 @@ export class TaskRepository
         workspace: schema.textOf(u, "workspace"),
         name: schema.textOf(u, "name"),
         title: schema.textOf(u, "title"),
+        dir: schema.textOf(u, "dir"),
         reason: u.reason,
       })),
     );

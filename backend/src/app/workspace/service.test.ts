@@ -238,7 +238,7 @@ describe("TestCloseRefusesWhenTasksRemain", () => {
 describe("読めない記録", () => {
   test("読めないタスクが残っていれば、記録もディレクトリも消さずに断る", async () => {
     const { svc, r, dirs, ts, w } = closeFixture(true);
-    ts.broken = [{ workspace: "alpha", name: "fix-login", title: undefined, reason: "x" }];
+    ts.broken = [{ workspace: "alpha", name: "fix-login", title: undefined, dir: undefined, reason: "x" }];
     await expect(svc.close(w.name, true)).rejects.toThrow("タスクが残っています: 読み込めないタスク『fix-login』");
     expect(r.items.length).toBe(1);
     expect(dirs.removeCalls).toBe(0);

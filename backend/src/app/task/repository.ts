@@ -5,6 +5,8 @@ import type * as task from "../../domain/task/task";
 // Repository はタスクの保存先。実装は infra/filestore に置く。
 export interface Repository {
   list(signal?: AbortSignal): Promise<task.Task[]>;
+  // unreadable は保存データが壊れていて、list に入らないものを返す。
+  unreadable(signal?: AbortSignal): Promise<task.Unreadable[]>;
   // find は id のタスクを返す。なければ NotFoundError を投げる。
   find(id: task.ID, signal?: AbortSignal): Promise<task.Task>;
   // findByAgent は id のエージェントを持つタスクを返す。なければ NotFoundError を投げる。
