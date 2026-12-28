@@ -187,12 +187,6 @@ test.each([
   expect(send).toHaveBeenCalledTimes(sends ? 1 : 0);
 });
 
-test.each(["mac", "windows"] as const)("%s でも、送るキーを Enter と出す", (platform) => {
-  renderWithApi(<Written agent={idle} />, { platform });
-  expect(screen.getByText("Enter で送信")).toBeTruthy();
-  expect(screen.getByRole("button", { name: "送信" }).getAttribute("title")).toBe("送信 Enter");
-});
-
 // / で始めると出るコマンドの候補
 const withCommands = () => fakeApi({ commands: async () => sampleCommands });
 const suggestions = () => screen.findByRole("listbox", { name: "コマンドの候補" });

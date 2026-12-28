@@ -1,74 +1,45 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { ChevronsUpDown, Inbox, ListPlus, PanelLeft, PanelRight, SquarePen } from "lucide-react";
-import { type MouseEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { type AgentView, errorMessage, type TaskView } from "../api/client";
+import { Inbox, ListPlus, PanelLeft, PanelRight, SquarePen } from "lucide-react";
+import { type MouseEvent, type ReactNode, useCallback, useRef, useState } from "react";
+import { errorMessage } from "../api/client";
 import { ConversationHeader } from "../features/conversation/ConversationHeader";
 import { ConversationPane } from "../features/conversation/ConversationPane";
 import { createDrafts } from "../features/conversation/drafts";
 import { SidePanel } from "../features/conversation/SidePanel";
-import { SettingsDialog } from "../features/settings/SettingsDialog";
-import { ArchiveTaskDialog } from "../features/task/ArchiveTaskDialog";
-import { CloseTaskDialog } from "../features/task/CloseTaskDialog";
-import { NewTaskDialog } from "../features/task/NewTaskDialog";
 import type { TaskActions } from "../features/task/TaskMenu";
-import { CloseWorkspaceSheet } from "../features/workspace/CloseWorkspaceSheet";
-import { leadOf, resolveSeen } from "../features/workspace/lastSeen";
-import { NewWorkspaceDialog } from "../features/workspace/NewWorkspaceDialog";
-import { PolicyDialog } from "../features/workspace/PolicyDialog";
-import { RenameWorkspaceDialog } from "../features/workspace/RenameWorkspaceDialog";
+import { useTaskActions } from "../features/task/useTaskActions";
 import { Sidebar } from "../features/workspace/Sidebar";
 import { taskActivity } from "../features/workspace/taskStatus";
-import { useDoneTasks } from "../features/workspace/useDoneTasks";
-import { useLastSeen } from "../features/workspace/useLastSeen";
-import { useTree } from "../features/workspace/useTree";
 import { WaitingMenu } from "../features/workspace/WaitingMenu";
-import { shortcutCount, WorkspaceMenu } from "../features/workspace/WorkspaceMenu";
-import { waitingMembers, workspaceColors } from "../features/workspace/workspaceOrder";
+import { waitingMembers } from "../features/workspace/workspaceOrder";
 import { BarButton } from "../ui/BarButton";
 import { Button } from "../ui/Button";
 import { cx } from "../ui/cx";
-import { drag, noDrag } from "../ui/drag";
+import { drag } from "../ui/drag";
 import { EmptyState } from "../ui/EmptyState";
 import { ErrorState } from "../ui/ErrorState";
 import { PopoverCounter } from "../ui/Popover";
 import { Spinner } from "../ui/Spinner";
-import { WorkspaceBadge } from "../ui/WorkspaceBadge";
-import type { OpenTarget } from "./agentEvents";
 import { useApp } from "./AppProviders";
-import { showNotice } from "./notice";
-import { isModShortcut, keyLabel } from "./platform";
-import { useAgentEvents } from "./useAgentEvents";
+import { keyLabel } from "./platform";
+import { ShellDialogs } from "./ShellDialogs";
 import { useBlockFileDrop } from "./useBlockFileDrop";
-import { useWindowFocused } from "./useWindowFocused";
+import { type DialogTarget, useShellDialog } from "./useShellDialog";
+import { useShortcuts } from "./useShortcuts";
+import { useViewing } from "./useViewing";
 import { WarningBanner } from "./WarningBanner";
 import { useWindowFrame } from "./windowFrame";
-
-type OpenDialog = "task" | "workspace" | "settings" | null;
-
-const focusRing = "outline-none focus-visible:ring-2 focus-visible:ring-accent-ink";
+import { WorkspaceSwitcher } from "./WorkspaceSwitcher";
 
 // 画面全体の枠。左にサイドバー、中央に会話のカード、右にコンテキストの使用率と成果の欄。
-// 見ているワークスペース・タスク・エージェントは「最後に見ていたもの」をツリーから毎回引いて決める(状態の変化を取りこぼさない)
+// 何を出すかは useViewing、開いているダイアログは useShellDialog が決める
 export function Shell() {
-  const { api, platform } = useApp();
-  const tree = useTree();
+  const { platform } = useApp();
+  const viewing = useViewing();
+  const { tree, workspaces, workspace, task, agent, openAgent, openTask, selectWorkspace } = viewing;
+  const { dialog, openDialog, closeDialog } = useShellDialog(workspaces, workspace);
+  const { archive, restore } = useTaskActions();
   const { fullscreen, covered } = useWindowFrame();
   useBlockFileDrop();
-  const { seen, seeTask, seeWorkspace, leaveWorkspace } = useLastSeen();
-  // 通知から開く会話と確認。その確認まで送り終えるか、自分で会話を選んだら捨てる
-  const [openTarget, setOpenTarget] = useState<OpenTarget | null>(null);
-  const [dialog, setDialog] = useState<OpenDialog>(null);
-  const [renamingTaskId, setRenamingTaskId] = useState<string | null>(null);
-  useAgentEvents((target) => {
-    setOpenTarget(target);
-    // 別のタスクへ移ると名前を変える欄が消えるので、変えている途中の印も外す(⌘1〜⌘5 と同じ)
-    setRenamingTaskId((id) => (id === target.taskId ? id : null));
-  });
-  const [closingTaskId, setClosingTaskId] = useState<string | null>(null);
-  const [archivingTaskId, setArchivingTaskId] = useState<string | null>(null);
-  const [closingWorkspaceName, setClosingWorkspaceName] = useState<string | null>(null);
-  const [renamingWorkspaceName, setRenamingWorkspaceName] = useState<string | null>(null);
-  const [policyWorkspaceName, setPolicyWorkspaceName] = useState<string | null>(null);
   const [sidebarShown, setSidebarShown] = useState(true);
   // null はまだ選んでいない。既定では開いておく
   const [panelChoice, setPanelChoice] = useState<boolean | null>(null);
@@ -80,82 +51,7 @@ export function Shell() {
   // 会話の入力欄
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const [drafts] = useState(createDrafts);
-  const queryClient = useQueryClient();
-  const openPolicy = useMutation({
-    mutationFn: (name: string) => api.openPolicy(name),
-    onError: (e: unknown) => showNotice(errorMessage(e)),
-  });
-  const setSpecReview = useMutation({
-    mutationFn: ({ name, on }: { name: string; on: boolean }) => api.setSpecReview(name, on),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["tree"] }),
-    onError: (e: unknown) => showNotice(errorMessage(e)),
-  });
-
-  const setSandbox = useMutation({
-    mutationFn: ({ name, on }: { name: string; on: boolean }) => api.setSandbox(name, on),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["tree"] }),
-    onError: (e: unknown) => showNotice(errorMessage(e)),
-  });
-
-  const archiveTask = useMutation({
-    mutationFn: (taskId: string) => api.archiveTask(taskId),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["tree"] }),
-    onError: (e: unknown) => showNotice(errorMessage(e)),
-  });
-  const restoreTask = useMutation({
-    mutationFn: (taskId: string) => api.restoreTask(taskId),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["tree"] }),
-    onError: (e: unknown) => showNotice(errorMessage(e)),
-  });
-
-  const workspaces = useMemo(() => tree.data ?? [], [tree.data]);
-  const { workspace, task, agent } = useMemo(() => resolveSeen(workspaces, seen), [workspaces, seen]);
-  const windowFocused = useWindowFocused();
-  // 完了を消すのは、窓が前面で、タスクを押すと開く会話(リード)を出しているとき
-  const viewingTaskId = windowFocused && task && agent && agent.id === leadOf(task)?.id ? task.id : null;
-  const doneTaskIds = useDoneTasks(tree.data, viewingTaskId);
-  const workspaceName = workspace?.name ?? null;
-  const tasks = workspaces.flatMap((w) => w.tasks);
-  const archivedTasks = workspaces.flatMap((w) => w.archivedTasks);
-  const closingTask = [...tasks, ...archivedTasks].find((t) => t.id === closingTaskId) ?? null;
-  const archivingTask = tasks.find((t) => t.id === archivingTaskId) ?? null;
-  const closingWorkspace = workspaces.find((w) => w.name === closingWorkspaceName) ?? null;
-  const renamingWorkspace = workspaces.find((w) => w.name === renamingWorkspaceName) ?? null;
-  const policyWorkspace = workspaces.find((w) => w.name === policyWorkspaceName) ?? null;
   const panelShown = task !== null && (panelChoice ?? true);
-
-  // 通知の会話に切り替える。ツリーにまだ無ければ(起動した直後や、増えたばかりのエージェント)、取り直して出るまで待つ。
-  // 開いているダイアログは入力中かもしれないので閉じない
-  useEffect(() => {
-    const t = workspaces.flatMap((w) => w.tasks).find((x) => x.id === openTarget?.taskId);
-    const a = t?.agents.find((x) => x.id === openTarget?.agentId);
-    if (t && a) seeTask(t, a);
-  }, [openTarget, workspaces, seeTask]);
-  const clearOpenTarget = useCallback(() => setOpenTarget(null), []);
-
-  // 出している会話をバックエンドに伝える。失敗や、続けて呼んだときの順の入れ替わりは、通知が 1 つ余分に出るか
-  // 出ないだけなので、画面には出さない
-  const viewingAgentId = agent?.id ?? "";
-  useEffect(() => {
-    api.setViewing(viewingAgentId).catch(() => {});
-  }, [api, viewingAgentId]);
-
-  // 利用者の操作で会話を切り替える。通知の確認が出ないままでも、後で会話やフォーカスを奪わないようにする
-  const openAgent = (t: TaskView, a: AgentView | null) => {
-    setOpenTarget(null);
-    seeTask(t, a);
-  };
-  const openTask = (t: TaskView) => openAgent(t, leadOf(t));
-
-  // ⌘1〜⌘5 では名前を変える欄がフォーカスを失わずに消えるので、変えている途中の印もここで外す
-  const selectWorkspace = useCallback(
-    (name: string) => {
-      setOpenTarget(null);
-      seeWorkspace(name);
-      if (name !== workspaceName) setRenamingTaskId(null);
-    },
-    [seeWorkspace, workspaceName],
-  );
 
   const toggleSidebar = useCallback(() => {
     // サイドバーの中か、閉じているあいだだけ上端にあるワークスペースのボタンにフォーカスがあれば、消える前に開閉のボタンへ移す
@@ -165,111 +61,53 @@ export function Shell() {
     setSidebarShown((v) => !v);
   }, []);
 
-  // (以下の ⌘ は、Windows では Ctrl)
-  // ⌘⇧S でサイドバーの開閉、⌘O でワークスペースのメニュー、⌘1〜⌘5 でツリーの順のワークスペースへ。入力欄にいても効く。
-  // ダイアログやメニューを開いているあいだは、その上に別のものを重ねないよう何もしない。
-  // ワークスペースのメニューだけは、行に出している ⌘1〜⌘5 と、閉じる ⌘O を受ける
-  const dialogOpen =
-    dialog !== null ||
-    closingTask !== null ||
-    archivingTask !== null ||
-    closingWorkspace !== null ||
-    renamingWorkspace !== null ||
-    policyWorkspace !== null;
-  const busy = dialogOpen || (openMenus > 0 && !switcherOpen);
-  useEffect(() => {
-    if (busy) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (!isModShortcut(e, platform)) return;
-      // 変換中のキーでは動かない(Safari は isComposing が偽で keyCode 229)
-      if (e.isComposing || e.keyCode === 229) return;
-      const key = e.key.toLowerCase();
-      if (e.shiftKey) {
-        // メニューの戻り先のボタンが消えるので、メニューを開いたままサイドバーは開閉しない
-        if (key !== "s" || openMenus > 0) return;
-        toggleSidebar();
-      } else if (key === "o") {
-        // ワークスペースが無ければ、メニューを出すボタンも無い
-        if (workspaceName !== null) setSwitcherOpen((v) => !v);
-      } else {
-        const target = /^\d$/.test(key) && Number(key) <= shortcutCount ? workspaces[Number(key) - 1] : undefined;
-        if (!target) return;
-        setSwitcherOpen(false);
-        selectWorkspace(target.name);
-      }
-      e.preventDefault();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [busy, openMenus, workspaces, workspaceName, selectWorkspace, toggleSidebar, platform]);
+  const toggleSwitcher = useCallback(() => setSwitcherOpen((v) => !v), []);
+  const pickWorkspace = useCallback(
+    (name: string) => {
+      setSwitcherOpen(false);
+      selectWorkspace(name);
+    },
+    [selectWorkspace],
+  );
+  const dialogOpen = dialog !== null;
+  useShortcuts({
+    busy: dialogOpen || (openMenus > 0 && !switcherOpen),
+    menuOpen: openMenus > 0,
+    workspaces,
+    onToggleSidebar: toggleSidebar,
+    onToggleSwitcher: toggleSwitcher,
+    onPickWorkspace: pickWorkspace,
+  });
 
   // macOS の WebKit は、ボタンをマウスで押してもフォーカスを当てない。ダイアログを閉じたときに戻れるよう、押したボタンに当てておく
-  const openDialogFrom = (e: MouseEvent<HTMLButtonElement>, next: OpenDialog) => {
+  const openDialogFrom = (e: MouseEvent<HTMLButtonElement>, target: DialogTarget) => {
     e.currentTarget.focus();
-    setDialog(next);
-  };
-  const closeDialog = (open: boolean) => {
-    if (!open) setDialog(null);
+    openDialog(target);
   };
 
   const taskActions: TaskActions = {
-    onRename: (t) => {
-      // 名前を変える欄は会話の見出しに出るので、先にそのタスクを開く
-      if (t.id !== task?.id) openTask(t);
-      setRenamingTaskId(t.id);
-    },
+    onRename: viewing.startRename,
     onArchive: (t) => {
       // 動いているエージェントがいるときだけ、止まることを確かめる
-      if (taskActivity(t) === "idle") archiveTask.mutate(t.id);
-      else setArchivingTaskId(t.id);
+      if (taskActivity(t) === "idle") archive.mutate(t.id);
+      else openDialog({ kind: "archiveTask", taskId: t.id });
     },
-    onClose: (t) => setClosingTaskId(t.id),
+    onClose: (t) => openDialog({ kind: "closeTask", taskId: t.id }),
   };
 
   // サイドバーが開いていればその中に、閉じていれば上端のボタンの列に置く
-  let switcher: ReactNode = null;
-  if (workspace) {
-    const color = workspaceColors(workspaces.map((w) => w.name))[workspaces.indexOf(workspace)];
-    const badge = <WorkspaceBadge name={workspace.title} colorIndex={color} />;
-    const props = { ref: switcherRef, type: "button", title: `${workspace.title} ${keyLabel(platform, "O")}` } as const;
-    switcher = (
-      <WorkspaceMenu
-        workspaces={workspaces}
-        current={workspace}
-        open={switcherOpen}
-        onOpenChange={setSwitcherOpen}
-        onPick={selectWorkspace}
-        onNew={() => setDialog("workspace")}
-        onClose={setClosingWorkspaceName}
-        onEditPolicy={setPolicyWorkspaceName}
-        onOpenPolicy={(name) => openPolicy.mutate(name)}
-        onToggleSpecReview={(name, on) => setSpecReview.mutate({ name, on })}
-        onToggleSandbox={(name, on) => setSandbox.mutate({ name, on })}
-        onRename={setRenamingWorkspaceName}
-        trigger={
-          sidebarShown ? (
-            <button
-              {...props}
-              className={cx(
-                "flex h-10 w-full items-center gap-2.5 rounded-control px-2 text-left hover:bg-hover",
-                focusRing,
-              )}
-            >
-              {badge}
-              <span className="sr-only">ワークスペース</span>{" "}
-              <span className="min-w-0 flex-1 truncate text-sm font-semibold">{workspace.title}</span>
-              <ChevronsUpDown aria-hidden="true" className="size-3.5 text-ink-sub" strokeWidth={2} />
-            </button>
-          ) : (
-            <button {...props} style={noDrag} className={cx("ml-1 rounded-md", focusRing)}>
-              {badge}
-              <span className="sr-only">ワークスペース {workspace.title}</span>
-            </button>
-          )
-        }
-      />
-    );
-  }
+  const switcher = workspace && (
+    <WorkspaceSwitcher
+      workspaces={workspaces}
+      current={workspace}
+      compact={!sidebarShown}
+      open={switcherOpen}
+      onOpenChange={setSwitcherOpen}
+      onPick={selectWorkspace}
+      onOpenDialog={openDialog}
+      buttonRef={switcherRef}
+    />
+  );
 
   let body;
   if (tree.isPending) {
@@ -293,8 +131,8 @@ export function Shell() {
         task={task}
         drafts={drafts}
         composerRef={composerRef}
-        focusRequestId={openTarget?.agentId === agent.id ? openTarget.requestId : null}
-        onFocused={clearOpenTarget}
+        focusRequestId={viewing.focusRequestId}
+        onFocused={viewing.clearOpenTarget}
         dialogOpen={dialogOpen || openMenus > 0}
       />
     );
@@ -308,7 +146,7 @@ export function Shell() {
             title="ワークスペースを作成しましょう"
             description="ワークスペースの中に、リポジトリをまたぐタスクを並べます。"
             action={
-              <Button variant="primary" onClick={(e) => openDialogFrom(e, "workspace")}>
+              <Button variant="primary" onClick={(e) => openDialogFrom(e, { kind: "newWorkspace" })}>
                 ワークスペースを作成
               </Button>
             }
@@ -368,7 +206,7 @@ export function Shell() {
             label="新しいタスク"
             // ワークスペースがあるか分かるまでは、どちらのダイアログを出すか決められない
             disabled={!tree.data}
-            onClick={(e) => openDialogFrom(e, workspace ? "task" : "workspace")}
+            onClick={(e) => openDialogFrom(e, { kind: workspace ? "newTask" : "newWorkspace" })}
           />
           {!sidebarShown && switcher}
         </div>
@@ -380,10 +218,10 @@ export function Shell() {
             switcher={switcher}
             selectedTaskId={task?.id ?? null}
             selectedAgentId={agent?.id ?? null}
-            doneTaskIds={doneTaskIds}
+            doneTaskIds={viewing.doneTaskIds}
             onSelect={openAgent}
-            onSettings={() => setDialog("settings")}
-            onRestore={(t) => restoreTask.mutate(t.id)}
+            onSettings={() => openDialog({ kind: "settings" })}
+            onRestore={(t) => restore.mutate(t.id)}
             {...taskActions}
           />
         )}
@@ -401,8 +239,8 @@ export function Shell() {
               <ConversationHeader
                 task={task}
                 agent={agent}
-                renaming={task.id === renamingTaskId}
-                onRenameEnd={() => setRenamingTaskId(null)}
+                renaming={task.id === viewing.renamingTaskId}
+                onRenameEnd={viewing.endRename}
                 composerRef={composerRef}
                 {...taskActions}
               />
@@ -423,52 +261,13 @@ export function Shell() {
           </div>
         )}
 
-        {workspace && (
-          <NewTaskDialog
-            open={dialog === "task"}
-            onOpenChange={closeDialog}
-            workspace={workspace.name}
-            workspaceTitle={workspace.title}
-            onCreated={openTask}
-          />
-        )}
-        <NewWorkspaceDialog open={dialog === "workspace"} onOpenChange={closeDialog} onCreated={selectWorkspace} />
-        <RenameWorkspaceDialog
-          workspace={renamingWorkspace}
-          onOpenChange={(open) => {
-            if (!open) setRenamingWorkspaceName(null);
-          }}
-        />
-        <SettingsDialog open={dialog === "settings"} onOpenChange={closeDialog} />
-        <PolicyDialog workspace={policyWorkspace} onClose={() => setPolicyWorkspaceName(null)} />
-        <CloseWorkspaceSheet
-          workspace={closingWorkspace}
-          onOpenChange={(open) => {
-            if (!open) setClosingWorkspaceName(null);
-          }}
+        <ShellDialogs
+          dialog={dialog}
+          onClose={closeDialog}
           onOpenTask={openTask}
-          onClosed={(name) => {
-            setClosingWorkspaceName(null);
-            // 残りの先頭を見ていることにする。後で同じ名前で作ったものへ、勝手に移らない
-            const next = workspaces.find((w) => w.name !== name);
-            if (next) leaveWorkspace(name, next.name);
-          }}
-        />
-        <ArchiveTaskDialog
-          task={archivingTask}
-          onOpenChange={(open) => {
-            if (!open) setArchivingTaskId(null);
-          }}
-          onArchive={(t) => {
-            setArchivingTaskId(null);
-            archiveTask.mutate(t.id);
-          }}
-        />
-        <CloseTaskDialog
-          task={closingTask}
-          onOpenChange={(open) => {
-            if (!open) setClosingTaskId(null);
-          }}
+          onArchiveTask={(t) => archive.mutate(t.id)}
+          onWorkspaceCreated={selectWorkspace}
+          onWorkspaceClosed={viewing.leaveClosedWorkspace}
         />
       </div>
     </PopoverCounter>

@@ -1,12 +1,12 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useId, useRef, useState } from "react";
-import { ApiError, type CreateTaskInput, errorMessage, type TaskView } from "../../api/client";
-import { useApp } from "../../app/AppProviders";
+import { ApiError, errorMessage, type TaskView } from "../../api/client";
 import { Button } from "../../ui/Button";
 import { Dialog } from "../../ui/Dialog";
+import { ErrorText } from "../../ui/ErrorText";
 import { TextField } from "../../ui/TextField";
 import { FetchFailedBanner, RepoPicker } from "./RepoPicker";
 import { useRepoSelection } from "./useRepoSelection";
+import { useCreateTask } from "./useTaskActions";
 
 type Props = {
   open: boolean;
@@ -26,8 +26,6 @@ export function NewTaskDialog(props: Props) {
 }
 
 function NewTaskContent({ onOpenChange, onCreated, workspace: initialWorkspace, workspaceTitle }: Props) {
-  const { api } = useApp();
-  const queryClient = useQueryClient();
   const formId = useId();
   const [name, setName] = useState("");
   // 開いている間に通知から別の会話へ移っても、作る先が変わらないよう、開いたときの値を持つ
@@ -35,11 +33,7 @@ function NewTaskContent({ onOpenChange, onCreated, workspace: initialWorkspace, 
   const [shownWorkspace] = useState(workspaceTitle);
   // 探す欄。「外して作る」で押したボタンが消えるときと、最後のリポジトリを外すときのフォーカスの行き先
   const searchRef = useRef<HTMLInputElement>(null);
-  const create = useMutation({
-    mutationFn: (input: CreateTaskInput) => api.createTask(input),
-    // 最初の指示を送れずに失敗しても、タスクは作られていることがあるので、成否によらず取り直す
-    onSettled: () => queryClient.invalidateQueries({ queryKey: ["tree"] }),
-  });
+  const create = useCreateTask();
   // 選び直したら前の失敗は使えない
   const selection = useRepoSelection(() => create.reset());
   const { selected } = selection;
@@ -124,7 +118,6 @@ function NewTaskContent({ onOpenChange, onCreated, workspace: initialWorkspace, 
         <div className="flex flex-col gap-1.5">
           <RepoPicker
             label="リポジトリ"
-            exclude={[]}
             selection={selection}
             needBase={needBase}
             disabled={locked}
@@ -139,16 +132,11 @@ function NewTaskContent({ onOpenChange, onCreated, workspace: initialWorkspace, 
         {fetchFailed && (
           <FetchFailedBanner
             error={fetchFailed}
-            retryLabel="外して作成"
             canRetry={fetched.length > 0 && canCreate(fetched)}
             onRetry={fetched.length > 0 ? createWithoutFailed : undefined}
           />
         )}
-        {create.isError && !needBase && !fetchFailed && (
-          <p role="alert" className="m-0 text-xs text-danger">
-            {errorMessage(create.error)}
-          </p>
-        )}
+        {create.isError && !needBase && !fetchFailed && <ErrorText>{errorMessage(create.error)}</ErrorText>}
       </form>
     </Dialog>
   );

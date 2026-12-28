@@ -1,6 +1,7 @@
-import { useQuery, type QueryClient } from "@tanstack/react-query";
+import { type QueryClient, useMutation, useMutationState, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useApp } from "../../app/AppProviders";
+import { queryKeys } from "../../app/queryKeys";
 
 // push やレビュー、CI はイベントでは分からないので、出しているあいだは間をおいて取り直す
 const changesInterval = 60_000;
@@ -11,7 +12,7 @@ const pullRequestInterval = 180_000;
 export function useChanges(agentId: string, worktree: string) {
   const { api } = useApp();
   return useQuery({
-    queryKey: ["changes", agentId, worktree],
+    queryKey: queryKeys.changes(agentId, worktree),
     queryFn: () => api.changes(agentId, worktree),
     refetchInterval: changesInterval,
   });
@@ -21,7 +22,7 @@ export function useChanges(agentId: string, worktree: string) {
 export function usePullRequest(agentId: string, worktree: string) {
   const { api } = useApp();
   return useQuery({
-    queryKey: ["pull-request", agentId, worktree],
+    queryKey: queryKeys.pullRequest(agentId, worktree),
     queryFn: () => api.pullRequest(agentId, worktree),
     refetchInterval: pullRequestInterval,
   });
@@ -38,7 +39,31 @@ export function useSettledError({ isPending, error }: { isPending: boolean; erro
 const requestPullRequestName = "request-pull-request";
 
 // 「PR を作る」の依頼(mutation)のキー。行は「依頼済み」をこの mutation の結果から読む
-export const requestPullRequestKey = (agentId: string, worktree: string) => [requestPullRequestName, agentId, worktree];
+const requestPullRequestKey = (agentId: string, worktree: string) => [requestPullRequestName, agentId, worktree];
+
+// 「PR を作る」の依頼と、最後に押した分の結果
+export function useRequestPullRequest(agentId: string, worktree: string) {
+  const { api } = useApp();
+  const queryClient = useQueryClient();
+  const mutationKey = requestPullRequestKey(agentId, worktree);
+  const request = useMutation({
+    mutationKey,
+    mutationFn: () => api.requestPullRequest(agentId, worktree),
+    // 欄を離れても結果を残す。届いた依頼は、頼んだ相手のターンが終わったら消える(useAgentEvents)
+    gcTime: Infinity,
+    // 取り直しは待たない。待つあいだは送っている途中の扱いになり、ターンの終わりを取りこぼす
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.changes(agentId, worktree) });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.pullRequest(agentId, worktree) });
+    },
+  });
+  // 欄を離れて戻っても、依頼済みと失敗の理由が分かるよう、最後に押した分をキャッシュから読む
+  const [lastRequest] = useMutationState({
+    filters: { mutationKey },
+    select: ({ state }) => ({ status: state.status, error: state.error }),
+  }).slice(-1);
+  return { request, lastRequest };
+}
 
 // エージェントのターンが終わったら、届いた依頼を忘れて「依頼済み」を外す。リードは何行も持てるので、行ごとに見る。
 // 送っている途中の依頼と、最後が失敗のもの(理由を出したまま)は残す

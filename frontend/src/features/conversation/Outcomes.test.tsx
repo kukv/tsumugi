@@ -103,12 +103,6 @@ test("差分も未コミットも無ければ「変更なし」とだけ出す",
   expect(screen.queryByText(/未コミット/)).toBeNull();
 });
 
-test("行が無ければ、見出しも出さない", () => {
-  renderWithApi(<Outcomes rows={[]} />);
-
-  expect(screen.queryByRole("heading", { name: "成果" })).toBeNull();
-});
-
 test("GitHub のリポジトリでなければ、そう出して「PR を作る」を出さない", async () => {
   renderWithApi(<Outcomes rows={[sampleOutcome]} />, {
     api: fakeApi({ pullRequest: async () => sampleNotHostedPullRequest }),

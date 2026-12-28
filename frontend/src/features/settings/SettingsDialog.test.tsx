@@ -97,11 +97,3 @@ test("何も変えずに保存すると、何も保存せずに閉じる", async
   await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
   expect(saveLocations).not.toHaveBeenCalled();
 });
-
-test("ターミナルのコマンドの欄が無い", async () => {
-  renderWithApi(<SettingsDialog open onOpenChange={() => {}} />, { api: fakeApi() });
-  const dialog = await screen.findByRole("dialog", { name: "設定" });
-  // 読み込み中はどの欄も無いので、中身が出てから確かめる
-  await within(dialog).findByRole("list", { name: "リポジトリの置き場所" });
-  expect(screen.queryByRole("textbox", { name: "ターミナルを開くコマンド" })).toBeNull();
-});

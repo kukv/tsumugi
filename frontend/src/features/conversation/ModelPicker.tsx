@@ -1,10 +1,11 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { ChevronDown } from "lucide-react";
 import { type ButtonHTMLAttributes, forwardRef } from "react";
-import { errorMessage, type TaskView } from "../../api/client";
+import type { TaskView } from "../../api/client";
 import { useApp } from "../../app/AppProviders";
-import { showNotice } from "../../app/notice";
+import { queryKeys } from "../../app/queryKeys";
 import { Popover, PopoverItem } from "../../ui/Popover";
+import { useSetModel } from "../task/useTaskActions";
 
 const defaultLabel = "既定";
 
@@ -25,19 +26,12 @@ const effortLabel = (effort: string) => effortLabels[effort] ?? effort;
 // タスクのモデルとエフォートを選ぶ 2 つのボタン。どの会話で変えても、タスクの全員に効く
 export function ModelPicker({ task, agentId }: { task: TaskView; agentId: string }) {
   const { api } = useApp();
-  const queryClient = useQueryClient();
-  const models = useQuery({ queryKey: ["models"], queryFn: () => api.models() });
-  // 選択で中身が変わるので、選択もキーに入れる
+  const models = useQuery({ queryKey: queryKeys.models, queryFn: () => api.models() });
   const applied = useQuery({
-    queryKey: ["applied-model", agentId, task.model, task.effort],
+    queryKey: queryKeys.appliedModel(agentId, task.model, task.effort),
     queryFn: () => api.appliedModel(agentId),
   });
-  const choose = useMutation({
-    mutationFn: (choice: { model: string; effort: string }) => api.setModel(task.id, choice),
-    // 取り直すまで待つ。待たずに続けて選ぶと、古いもう片方の値で上書きする
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["tree"] }),
-    onError: (e: unknown) => showNotice(errorMessage(e)),
-  });
+  const choose = useSetModel(task.id);
   // 一覧はエージェントが動くと新しくなるので、開くたびに取り直す
   const refresh = (open: boolean) => {
     if (open) void models.refetch();

@@ -1,10 +1,11 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState } from "react";
 import { type AttachmentView, errorMessage } from "../../api/client";
-import { useApp } from "../../app/AppProviders";
 import { Button } from "../../ui/Button";
-import { cx } from "../../ui/cx";
+import { ErrorText } from "../../ui/ErrorText";
+import { GrowingTextArea } from "../../ui/GrowingTextArea";
+import { isComposing, isPlainEnter } from "../../ui/keys";
 import { AttachmentList } from "./AttachmentList";
+import { useRewrite } from "./useConversationActions";
 
 type Props = {
   agentId: string;
@@ -19,19 +20,10 @@ type Props = {
 
 // 自分の発言を書き直す欄。吹き出しの代わりに出す。Enter で送信、Shift+Enter で改行、Esc でキャンセル
 export function MessageEditor({ agentId, messageId, text: original, attachments, onSent, onCancel }: Props) {
-  const { api } = useApp();
-  const queryClient = useQueryClient();
   const noteId = useId();
   const box = useRef<HTMLTextAreaElement>(null);
   const [text, setText] = useState(original);
-  const rewrite = useMutation({
-    mutationFn: (body: string) => api.rewrite(agentId, messageId, body),
-    onSuccess: () => {
-      onSent();
-      void queryClient.invalidateQueries({ queryKey: ["timeline", agentId] });
-      void queryClient.invalidateQueries({ queryKey: ["tree"] });
-    },
-  });
+  const rewrite = useRewrite(agentId, messageId, onSent);
   const sending = rewrite.isPending;
   const canSend = (text.trim() !== "" || attachments.length > 0) && !sending;
   const submit = () => {
@@ -60,50 +52,35 @@ export function MessageEditor({ agentId, messageId, text: original, attachments,
           items={attachments.map((view) => ({ key: view.id, name: view.name, view }))}
         />
       )}
-      {/* 入力欄(Composer)と同じく、同じ文を見えない形で重ね、書いた分だけ伸ばす */}
-      <div
-        data-text={`${text} `}
-        className={cx(
-          "grid grid-cols-1 after:invisible after:max-h-[320px] after:overflow-hidden after:content-[attr(data-text)] after:[grid-area:1/1]",
-          "after:px-2 after:py-1 after:text-sm after:leading-relaxed after:break-words after:whitespace-pre-wrap",
-        )}
-      >
-        <textarea
-          ref={box}
-          rows={1}
-          aria-label="発言"
-          aria-invalid={rewrite.isError ? true : undefined}
-          aria-describedby={noteId}
-          readOnly={sending}
-          value={text}
-          className="min-w-0 resize-none bg-transparent px-2 py-1 text-sm leading-relaxed text-ink outline-none [grid-area:1/1]"
-          onChange={(e) => {
-            setText(e.target.value);
-            if (rewrite.isError) rewrite.reset();
-          }}
-          onKeyDown={(e) => {
-            // 変換中のキーは使わない(Safari は isComposing が偽で keyCode 229)
-            if (e.nativeEvent.isComposing || e.keyCode === 229) return;
-            if (e.key === "Enter" && !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey) {
-              e.preventDefault();
-              submit();
-            } else if (e.key === "Escape") {
-              e.preventDefault();
-              if (!sending) onCancel();
-            }
-          }}
-        />
-      </div>
+      <GrowingTextArea
+        ref={box}
+        size="lg"
+        aria-label="発言"
+        aria-invalid={rewrite.isError ? true : undefined}
+        aria-describedby={noteId}
+        readOnly={sending}
+        value={text}
+        onChange={(e) => {
+          setText(e.target.value);
+          if (rewrite.isError) rewrite.reset();
+        }}
+        onKeyDown={(e) => {
+          if (isComposing(e.nativeEvent)) return;
+          if (isPlainEnter(e)) {
+            e.preventDefault();
+            submit();
+          } else if (e.key === "Escape") {
+            e.preventDefault();
+            if (!sending) onCancel();
+          }
+        }}
+      />
       <div className="flex flex-wrap items-center justify-end gap-2 pl-2">
         <div className="min-w-0 flex-1 text-2xs break-words text-ink-sub">
           <p id={noteId} className="m-0">
             以降のやり取りは取り消されます。変更済みのファイルは元に戻りません。
           </p>
-          {rewrite.isError && (
-            <p role="alert" className="m-0 text-danger">
-              {errorMessage(rewrite.error)}
-            </p>
-          )}
+          {rewrite.isError && <ErrorText size="2xs">{errorMessage(rewrite.error)}</ErrorText>}
         </div>
         <Button variant="secondary" size="sm" disabled={sending} onClick={onCancel}>
           キャンセル

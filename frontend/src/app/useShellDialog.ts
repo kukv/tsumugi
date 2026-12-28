@@ -1,0 +1,50 @@
+import { useCallback, useState } from "react";
+import type { TaskView, WorkspaceView } from "../api/client";
+
+// 開くダイアログ。対象は ID か名前で持ち、描くたびにツリーから引く
+export type DialogTarget =
+  | { kind: "newTask" | "newWorkspace" | "settings" }
+  | { kind: "closeTask" | "archiveTask"; taskId: string }
+  | { kind: "closeWorkspace" | "renameWorkspace" | "editPolicy"; name: string };
+
+// 開いているダイアログと、その対象
+export type OpenDialog =
+  | { kind: "newWorkspace" | "settings" }
+  | { kind: "closeTask" | "archiveTask"; task: TaskView }
+  | { kind: "newTask" | "closeWorkspace" | "renameWorkspace" | "editPolicy"; workspace: WorkspaceView };
+
+// 対象を引く。もうツリーに無ければ null
+function resolve(target: DialogTarget, workspaces: WorkspaceView[], current: WorkspaceView | null): OpenDialog | null {
+  switch (target.kind) {
+    case "newWorkspace":
+    case "settings":
+      return { kind: target.kind };
+    case "newTask":
+      return current && { kind: target.kind, workspace: current };
+    case "closeTask":
+    case "archiveTask": {
+      // 削除はアーカイブ済みのタスクにもできる
+      const task = workspaces
+        .flatMap((w) => (target.kind === "closeTask" ? [...w.tasks, ...w.archivedTasks] : w.tasks))
+        .find((t) => t.id === target.taskId);
+      return task ? { kind: target.kind, task } : null;
+    }
+    case "closeWorkspace":
+    case "renameWorkspace":
+    case "editPolicy": {
+      const workspace = workspaces.find((w) => w.name === target.name);
+      return workspace ? { kind: target.kind, workspace } : null;
+    }
+    default:
+      target satisfies never;
+      return null;
+  }
+}
+
+// シェルのダイアログ。同時に開くのは 1 つだけ
+export function useShellDialog(workspaces: WorkspaceView[], current: WorkspaceView | null) {
+  const [target, setTarget] = useState<DialogTarget | null>(null);
+  // このとき開いていたものだけを閉じる。処理の途中で閉じて別のダイアログを開いても、遅れて終わった処理がそちらを閉じない
+  const close = useCallback(() => setTarget((now) => (now === target ? null : now)), [target]);
+  return { dialog: target && resolve(target, workspaces, current), openDialog: setTarget, closeDialog: close };
+}

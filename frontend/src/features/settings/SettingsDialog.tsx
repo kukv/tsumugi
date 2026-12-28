@@ -1,12 +1,12 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { errorMessage } from "../../api/client";
-import { useApp } from "../../app/AppProviders";
 import { Button } from "../../ui/Button";
 import { Dialog } from "../../ui/Dialog";
 import { ErrorState } from "../../ui/ErrorState";
+import { ErrorText } from "../../ui/ErrorText";
 import { Spinner } from "../../ui/Spinner";
 import { type Locations, LocationsFields, useLocationsReady } from "./LocationsFields";
+import { useSaveLocations, useSettings } from "./useSettings";
 
 type Props = { open: boolean; onOpenChange: (open: boolean) => void };
 
@@ -18,10 +18,8 @@ export function SettingsDialog({ open, onOpenChange }: Props) {
 }
 
 function SettingsContent({ onOpenChange }: { onOpenChange: (open: boolean) => void }) {
-  const { api } = useApp();
-  const queryClient = useQueryClient();
   const formId = useId();
-  const settings = useQuery({ queryKey: ["settings"], queryFn: () => api.settings() });
+  const settings = useSettings();
   // 置き場所は、変えるまでは null で、保存されている値を出す
   const [editedLocations, setEditedLocations] = useState<Locations | null>(null);
   const locations = editedLocations ?? {
@@ -29,13 +27,7 @@ function SettingsContent({ onOpenChange }: { onOpenChange: (open: boolean) => vo
     workspaceRoot: settings.data?.workspaceRoot ?? "",
   };
   const locationsReady = useLocationsReady(locations);
-  const saveLocations = useMutation({
-    mutationFn: (next: Locations) =>
-      api.saveLocations({ repoRoots: next.repoRoots, workspaceRoot: next.workspaceRoot.trim() }),
-    // 置き場所が変わると、リポジトリの一覧と、取り込んだワークスペースが変わる。取り込みに失敗しても保存は済んでいるので、成否によらず取り直す
-    onSettled: () =>
-      Promise.all([["settings"], ["tree"], ["repos"]].map((queryKey) => queryClient.invalidateQueries({ queryKey }))),
-  });
+  const saveLocations = useSaveLocations({ refreshOnError: true });
   const pending = saveLocations.isPending;
   const submit = async () => {
     try {
@@ -81,11 +73,7 @@ function SettingsContent({ onOpenChange }: { onOpenChange: (open: boolean) => vo
           createNote="保存時に作成します"
           disabled={pending}
         />
-        {saveLocations.isError && (
-          <p role="alert" className="m-0 text-xs text-danger">
-            {errorMessage(saveLocations.error)}
-          </p>
-        )}
+        {saveLocations.isError && <ErrorText>{errorMessage(saveLocations.error)}</ErrorText>}
       </form>
     );
   }

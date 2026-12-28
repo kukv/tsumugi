@@ -1,12 +1,11 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Ellipsis } from "lucide-react";
 import { type RefObject, useEffect, useRef } from "react";
-import { type AgentView, errorMessage, type TaskView } from "../../api/client";
-import { useApp } from "../../app/AppProviders";
-import { showNotice } from "../../app/notice";
+import type { AgentView, TaskView } from "../../api/client";
 import { BarButton } from "../../ui/BarButton";
 import { noDrag } from "../../ui/drag";
+import { isComposing } from "../../ui/keys";
 import { type TaskActions, TaskMenu } from "../task/TaskMenu";
+import { useRenameTask } from "../task/useTaskActions";
 import { agentLabel, leadLabel } from "../workspace/agentStatus";
 
 type Props = {
@@ -59,13 +58,7 @@ export function ConversationHeader({ task, agent, renaming, onRenameEnd, compose
 
 // タスクの名前を変える欄。Enter か外を押すと決まり、Esc でやめる。空にすると、作ったときのタスク名の表示に戻る
 function RenameField({ task, onEnd, onLeaveByKey }: { task: TaskView; onEnd: () => void; onLeaveByKey: () => void }) {
-  const { api } = useApp();
-  const queryClient = useQueryClient();
-  const rename = useMutation({
-    mutationFn: (title: string) => api.renameTask(task.id, title),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["tree"] }),
-    onError: (e: unknown) => showNotice(errorMessage(e)),
-  });
+  const rename = useRenameTask(task.id);
   const field = useRef<HTMLInputElement>(null);
   // 全部を選ぶのは出たときだけ。フォーカスのたびに選ぶと、窓に戻って続きを打ったときに書きかけが消える
   useEffect(() => field.current?.select(), []);
@@ -79,8 +72,8 @@ function RenameField({ task, onEnd, onLeaveByKey }: { task: TaskView; onEnd: () 
       // バックエンドの上限(domain/task の titleMaxLen)と同じ
       maxLength={100}
       onKeyDown={(e) => {
-        // 変換の確定と取り消しでは終わらない(Safari は isComposing が偽で keyCode 229)
-        if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+        // 変換の確定と取り消しでは終わらない
+        if (isComposing(e.nativeEvent)) return;
         if (e.key !== "Enter" && e.key !== "Escape") return;
         // 移った先の入力欄に、この Enter で改行が入らないようにする
         e.preventDefault();

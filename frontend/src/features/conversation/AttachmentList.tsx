@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { File as FileIcon, X } from "lucide-react";
 import type { AttachmentView } from "../../api/client";
 import { useApp } from "../../app/AppProviders";
+import { queryKeys } from "../../app/queryKeys";
 import { IconButton } from "../../ui/IconButton";
 import { Spinner } from "../../ui/Spinner";
 
@@ -71,7 +72,7 @@ function NoPreview() {
 function Thumbnail({ agentId, view }: { agentId: string; view: AttachmentView }) {
   const { api } = useApp();
   const image = useQuery({
-    queryKey: ["attachment", view.id],
+    queryKey: queryKeys.attachment(view.id),
     queryFn: () => api.attachmentData(agentId, view.id),
     // 置いたコピーの中身は変わらない
     staleTime: Infinity,

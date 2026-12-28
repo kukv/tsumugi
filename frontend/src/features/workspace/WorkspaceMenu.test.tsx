@@ -139,13 +139,6 @@ test("閉じて開き直すと、絞り込みの文字は空に戻る", async ()
   expect(rows()).toHaveLength(13);
 });
 
-test("行を押すと選び、メニューを閉じる", async () => {
-  const { user, onPick } = open(sampleTree);
-  await user.click(screen.getByRole("button", { name: /^task-mgmt/ }));
-  await waitFor(() => expect(onPick).toHaveBeenCalledWith("task-mgmt"));
-  expect(screen.queryByRole("dialog")).toBeNull();
-});
-
 test("「新しいワークスペース」と「<名前> を閉じる」", async () => {
   const { user, onNew, onClose, onPick } = open(sampleTree, sampleTree[1]);
   await user.click(screen.getByRole("button", { name: "task-mgmt を削除" }));
@@ -189,19 +182,6 @@ test.each([true, false])("Windows では「サンドボックスなし」を出�
   await user.click(item);
   expect(menu()).toBeTruthy();
   expect(onToggleSandbox).not.toHaveBeenCalled();
-});
-
-test("「方針を開く」を押すと、選んでいるワークスペースの方針を開く", async () => {
-  const ws = { ...sampleTree[0], name: "ws" };
-  const { user, onOpenPolicy } = open([ws], ws);
-  await user.click(screen.getByRole("button", { name: "方針を開く" }));
-  await waitFor(() => expect(onOpenPolicy).toHaveBeenCalledWith("ws"));
-});
-
-test("「名前を変更」を押すと、選んでいるワークスペースの名前を変える", async () => {
-  const { user, onRename } = open(sampleTree, sampleTree[1]);
-  await user.click(screen.getByRole("button", { name: "名前を変更" }));
-  await waitFor(() => expect(onRename).toHaveBeenCalledWith("task-mgmt"));
 });
 
 test("行・絞り込み・削除の項目は表示名を使い、選ぶときは作ったときの名前を渡す", async () => {

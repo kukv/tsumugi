@@ -1,10 +1,9 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { errorMessage, type WorkspaceView } from "../../api/client";
-import { useApp } from "../../app/AppProviders";
 import { Button } from "../../ui/Button";
 import { Dialog } from "../../ui/Dialog";
 import { TextField } from "../../ui/TextField";
+import { useRenameWorkspace } from "./useWorkspaceActions";
 
 type Props = {
   // null なら閉じている
@@ -24,17 +23,9 @@ export function RenameWorkspaceDialog({ workspace, onOpenChange }: Props) {
 }
 
 function RenameWorkspaceForm({ workspace, onOpenChange }: Props & { workspace: WorkspaceView }) {
-  const { api } = useApp();
-  const queryClient = useQueryClient();
   const formId = useId();
   const [title, setTitle] = useState(workspace.title);
-  const rename = useMutation({
-    mutationFn: (next: string) => api.renameWorkspace(workspace.name, next),
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ["tree"] });
-      onOpenChange(false);
-    },
-  });
+  const rename = useRenameWorkspace(workspace.name, () => onOpenChange(false));
   const next = title.trim();
   const submit = () => {
     if (next === "" || rename.isPending) return;

@@ -1,6 +1,5 @@
 import { useEffect } from "react";
 import { Banner } from "../ui/Banner";
-import { Button } from "../ui/Button";
 import { clearNotice, useNotice } from "./notice";
 
 const duration = 6000;
@@ -18,25 +17,7 @@ export function NoticeHost() {
     <div role="status" className="pointer-events-none fixed inset-x-0 bottom-4 z-60 flex justify-center px-4">
       {notice && (
         <div className="pointer-events-auto w-full max-w-[360px]">
-          <Banner
-            onDismiss={clearNotice}
-            action={
-              notice.action && (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => {
-                    notice.action?.onAction();
-                    clearNotice();
-                  }}
-                >
-                  {notice.action.label}
-                </Button>
-              )
-            }
-          >
-            {notice.message}
-          </Banner>
+          <Banner onDismiss={clearNotice}>{notice.message}</Banner>
         </div>
       )}
     </div>

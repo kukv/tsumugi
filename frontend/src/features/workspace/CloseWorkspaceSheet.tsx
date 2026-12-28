@@ -1,15 +1,17 @@
-import { useMutation, useQueries, useQueryClient } from "@tanstack/react-query";
+import { useQueries } from "@tanstack/react-query";
 import { useState } from "react";
 import { errorMessage, type TaskView, type WorkspaceView } from "../../api/client";
 import { useApp } from "../../app/AppProviders";
-import { showNotice } from "../../app/notice";
 import { Button } from "../../ui/Button";
 import { Card } from "../../ui/Card";
 import { CheckboxGroup } from "../../ui/CheckboxGroup";
 import { ErrorState } from "../../ui/ErrorState";
+import { ErrorText } from "../../ui/ErrorText";
 import { Sheet } from "../../ui/Sheet";
+import { closeCheckQuery } from "../task/closeCheck";
 import { agentLabel } from "./agentStatus";
 import { closeRows } from "./closeWorkspace";
+import { useCloseTasks, useCloseWorkspace } from "./useWorkspaceActions";
 
 type Props = {
   // 閉じるワークスペース。null なら出さない
@@ -37,19 +39,10 @@ function CloseWorkspaceContent({
   onClosed,
 }: Props & { workspace: WorkspaceView }) {
   const { api } = useApp();
-  const queryClient = useQueryClient();
   const [removeDir, setRemoveDir] = useState(true);
   const [discard, setDiscard] = useState(false);
   const tasks = [...workspace.tasks, ...workspace.archivedTasks];
-  // 開くたびに worktree の今の様子を調べ直す(残しておかない)
-  const checks = useQueries({
-    queries: tasks.map((t) => ({
-      queryKey: ["close-check", t.id],
-      queryFn: () => api.checkClose(t.id),
-      gcTime: 0,
-      staleTime: 0,
-    })),
-  });
+  const checks = useQueries({ queries: tasks.map((t) => closeCheckQuery(api, t.id)) });
   const blockers = Object.fromEntries(tasks.map((t, i) => [t.id, checks[i]?.data]));
   const rows = closeRows(tasks, blockers);
   const closable = rows.filter((r) => r.closable);
@@ -59,30 +52,8 @@ function CloseWorkspaceContent({
   const removable = rows.every((r) => r.closable || (discard && isDirty(r.task)));
   const failedCheck = checks.find((c) => c.isError);
 
-  // 途中で失敗しても、そこまでに閉じたタスクは閉じたまま。ツリーと妨げを調べ直す(終わるまで押せないままにする)
-  const refresh = () =>
-    Promise.all([
-      queryClient.invalidateQueries({ queryKey: ["tree"] }),
-      queryClient.invalidateQueries({ queryKey: ["close-check"] }),
-    ]);
-  const closeSome = useMutation({
-    mutationFn: async (targets: TaskView[]) => {
-      for (const t of targets) await api.closeTask(t.id);
-    },
-    onSettled: refresh,
-  });
-  const closeAll = useMutation({
-    mutationFn: async (targets: TaskView[]) => {
-      for (const t of targets) await (discard && isDirty(t) ? api.discardTask(t.id) : api.closeTask(t.id));
-      return api.closeWorkspace(workspace.name, removeDir);
-    },
-    onSuccess: async (result) => {
-      if (result.dirKept) showNotice(`${result.dir} にほかのファイルがあるため、ディレクトリは残しました`);
-      await queryClient.invalidateQueries({ queryKey: ["tree"] });
-      onClosed(workspace.name);
-    },
-    onError: refresh,
-  });
+  const closeSome = useCloseTasks();
+  const closeAll = useCloseWorkspace(workspace.name, () => onClosed(workspace.name));
   const busy = closeSome.isPending || closeAll.isPending;
   const failure = closeAll.error ?? closeSome.error;
   // 閉じている途中は、Escape や幕のクリックでもシートを閉じない(失敗の理由を消さず、開き直して押し直させない)
@@ -181,11 +152,7 @@ function CloseWorkspaceContent({
           onValueChange={(v) => setRemoveDir(v.includes(removeDirValue))}
           disabled={busy}
         />
-        {failure && (
-          <p role="alert" className="m-0 text-xs text-danger">
-            {errorMessage(failure)}
-          </p>
-        )}
+        {failure && <ErrorText>{errorMessage(failure)}</ErrorText>}
         <div className="flex justify-end gap-2">
           <Button variant="ghost" disabled={busy} onClick={() => onOpenChange(false)}>
             キャンセル
@@ -196,7 +163,7 @@ function CloseWorkspaceContent({
             loading={closeSome.isPending}
             onClick={() => {
               closeAll.reset();
-              closeSome.mutate(closable.map((r) => r.task));
+              closeSome.mutate(closable.map((r) => r.task.id));
             }}
           >
             削除できる {closable.length} 件だけ削除
@@ -207,7 +174,10 @@ function CloseWorkspaceContent({
             loading={closeAll.isPending}
             onClick={() => {
               closeSome.reset();
-              closeAll.mutate(rows.map((r) => r.task));
+              closeAll.mutate({
+                tasks: rows.map(({ task }) => ({ id: task.id, discard: discard && isDirty(task) })),
+                removeDir,
+              });
             }}
           >
             ワークスペースを削除
