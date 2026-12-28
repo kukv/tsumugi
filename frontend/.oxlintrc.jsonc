@@ -15,8 +15,31 @@
     // electrobun/view は Hutch の devkit にしか無いので、読むのは画面の入口だけにする
     "no-restricted-imports": [
       "error",
-      { "paths": [{ "name": "electrobun/view", "message": "main.tsx だけが import する" }] },
+      {
+        "paths": [{ "name": "electrobun/view", "message": "main.tsx だけが import する" }],
+        "patterns": [{ "group": ["@radix-ui/*"], "message": "Radix は ui/ の中だけで import する" }],
+      },
     ],
   },
-  "overrides": [{ "files": ["src/main.tsx"], "rules": { "no-restricted-imports": "off" } }],
+  // override は上の設定に足されずに置き換わるので、残す制限をもう一度書く
+  "overrides": [
+    {
+      "files": ["src/main.tsx"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          { "patterns": [{ "group": ["@radix-ui/*"], "message": "Radix は ui/ の中だけで import する" }] },
+        ],
+      },
+    },
+    {
+      "files": ["src/ui/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          { "paths": [{ "name": "electrobun/view", "message": "main.tsx だけが import する" }] },
+        ],
+      },
+    },
+  ],
 }
