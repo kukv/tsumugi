@@ -15,6 +15,7 @@ const began = Date.now();
 function log(message: string): void {
   const line = `${((Date.now() - began) / 1000).toFixed(1)}s ${message}`;
   console.log(line);
+  appendFileSync(path.join(records, "log.txt"), `${line}\n`);
   const summary = process.env["GITHUB_STEP_SUMMARY"];
   if (summary !== undefined) appendFileSync(summary, `- ${line}\n`);
 }
@@ -61,8 +62,8 @@ class Screen {
     log(`見えた: ${role}「${name}」`);
   }
   async press(name: string, inside?: string): Promise<void> {
-    await until(`ボタン「${name}」が押せる`, () => this.find("AXButton", name, inside)?.enabled === true);
-    const r = tool("press", this.pid, "AXButton", name, ...(inside === undefined ? [] : [inside]));
+    await until(`ボタン「${name}」が押せる`, () => this.find("button", name, inside)?.enabled === true);
+    const r = tool("press", this.pid, "button", name, ...(inside === undefined ? [] : [inside]));
     if (!r.ok) throw new Error(`「${name}」: ${r.error}`);
     log(`押した: 「${name}」`);
   }
@@ -125,7 +126,7 @@ function recordWebKitData(home: string): void {
 }
 
 async function scenario(screen: Screen, home: string): Promise<void> {
-  const enabled = (name: string) => () => screen.find("AXButton", name)?.enabled === true;
+  const enabled = (name: string) => () => screen.find("button", name)?.enabled === true;
   await screen.see("AXHeading", "はじめに", 30_000);
   screen.record("1-はじめに");
   await screen.press(`候補: ${path.join(home, "repos")}`);
@@ -136,7 +137,7 @@ async function scenario(screen: Screen, home: string): Promise<void> {
   await screen.press("作成");
   await screen.press("新しいタスク");
   await screen.fill("AXTextField", "タスク名", "greet", () => true);
-  const hit = () => screen.find("AXButton", "*", "検索結果") !== undefined;
+  const hit = () => screen.find("button", "*", "検索結果") !== undefined;
   await screen.fill("AXTextField", "リポジトリ", "app", hit);
   screen.record("2-新しいタスク");
   await screen.press("*", "検索結果");
@@ -206,6 +207,7 @@ try {
   done = true;
 } finally {
   if (!done) screen?.record("失敗");
+  if (!done) log("途中で止まった");
   recordWebKitData(home);
   const left = spawnSync("pgrep", ["-fl", home], { encoding: "utf8" }).stdout;
   log(`残っていたプロセス: ${left.trim() || "なし"}`);

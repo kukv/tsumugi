@@ -61,10 +61,18 @@ func walk(_ e: AXUIElement, _ depth: Int = 0, _ visit: (AXUIElement, Int) -> Boo
   return false
 }
 
+// button は、押せるボタンの全部。押すと切り替わるボタン(aria-pressed)と、メニューを開くボタンは、別の役割で見える
+func matches(_ e: AXUIElement, _ role: String) -> Bool {
+  let own = text(e, kAXRoleAttribute)
+  if role != "button" { return role == "*" || own == role }
+  return [kAXButtonRole, kAXPopUpButtonRole, kAXMenuButtonRole].contains(own)
+    || (own == kAXCheckBoxRole && text(e, kAXSubroleAttribute) == "AXToggle")
+}
+
 func find(_ root: AXUIElement, _ role: String, _ name: String) -> AXUIElement? {
   var found: AXUIElement?
   _ = walk(root) { e, _ in
-    guard role == "*" || text(e, kAXRoleAttribute) == role else { return false }
+    guard matches(e, role) else { return false }
     let own = name == "*" ? "" : label(e)
     guard name == "*" || (name.hasPrefix("~") ? own.contains(name.dropFirst()) : own == name) else { return false }
     found = e
