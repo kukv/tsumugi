@@ -3,6 +3,7 @@ import { FolderOpen } from "lucide-react";
 import { useId, useState } from "react";
 import { errorMessage, type LocationView } from "../../api/client";
 import { useApp } from "../../app/AppProviders";
+import { queryKeys } from "../../app/queryKeys";
 import { Button } from "../../ui/Button";
 import { RemovableList } from "../../ui/RemovableList";
 import { Spinner } from "../../ui/Spinner";
@@ -13,7 +14,7 @@ export type Locations = { repoRoots: string[]; workspaceRoot: string };
 
 // フォルダを調べた結果。同じフォルダは同じキーで覚え、初回の設定画面と設定のダイアログで共有する
 function locationQuery(api: ReturnType<typeof useApp>["api"], path: string) {
-  return { queryKey: ["location", path], queryFn: () => api.checkLocation(path) };
+  return { queryKey: queryKeys.location(path), queryFn: () => api.checkLocation(path) };
 }
 
 function useRepoRootChecks(roots: string[]) {

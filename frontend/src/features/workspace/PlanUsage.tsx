@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import type { PlanUsageView } from "../../api/client";
 import { useApp } from "../../app/AppProviders";
+import { queryKeys } from "../../app/queryKeys";
 import { Meter } from "../../ui/Meter";
 import { cliName } from "./agentStatus";
 
@@ -17,7 +18,7 @@ function when(at: string, now: Date): string {
 export function PlanUsage() {
   const { api } = useApp();
   const { data, dataUpdatedAt, errorUpdatedAt } = useQuery({
-    queryKey: ["plan-usage"],
+    queryKey: queryKeys.planUsage,
     queryFn: () => api.planUsage(),
     refetchInterval: refetchMs,
     // 窓が隠れているあいだは止める

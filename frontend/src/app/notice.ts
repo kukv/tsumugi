@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { errorMessage } from "../api/client";
 
 export type NoticeAction = { label: string; onAction: () => void };
 export type Notice = { id: number; message: string; action?: NoticeAction };
@@ -16,6 +17,11 @@ function emit(next: Notice | null): void {
 // 同じ文言を続けて出しても出し直せるよう、出すたびに id を変える
 export function showNotice(message: string, action?: NoticeAction): void {
   emit({ id: nextId++, message, action });
+}
+
+// 失敗した理由を通知に出す
+export function showErrorNotice(e: unknown): void {
+  showNotice(errorMessage(e));
 }
 
 export function clearNotice(): void {

@@ -1,10 +1,9 @@
-import { useMutation, useMutationState, useQueryClient } from "@tanstack/react-query";
 import { ArrowUpRight } from "lucide-react";
 import { type ChangesView, errorMessage, type OutcomeView, type PullRequestView } from "../../api/client";
 import { useApp } from "../../app/AppProviders";
 import { Button } from "../../ui/Button";
 import { cx } from "../../ui/cx";
-import { requestPullRequestKey, useChanges, usePullRequest, useSettledError } from "./useOutcome";
+import { useChanges, usePullRequest, useRequestPullRequest, useSettledError } from "./useOutcome";
 
 // PR の状態の文言。開いている PR はレビューの状態で言い分ける
 const stateLabels: Record<string, string> = { draft: "下書き", merged: "マージ済み", closed: "クローズ" };
@@ -62,29 +61,11 @@ const leadMark = "（リード）";
 
 function OutcomeRow({ row }: { row: OutcomeView }) {
   const { agentId, worktree } = row;
-  const { api } = useApp();
-  const queryClient = useQueryClient();
   const changes = useChanges(agentId, worktree);
   const pullRequest = usePullRequest(agentId, worktree);
   const changesError = useSettledError(changes);
   const pullRequestError = useSettledError(pullRequest);
-  const requestKey = requestPullRequestKey(agentId, worktree);
-  const request = useMutation({
-    mutationKey: requestKey,
-    mutationFn: () => api.requestPullRequest(agentId, worktree),
-    // 欄を離れても結果を残す。届いた依頼は、頼んだ相手のターンが終わったら消える(useAgentEvents)
-    gcTime: Infinity,
-    // 取り直しは待たない。待つあいだは送っている途中の扱いになり、ターンの終わりを取りこぼす
-    onSettled: () => {
-      void queryClient.invalidateQueries({ queryKey: ["changes", agentId, worktree] });
-      void queryClient.invalidateQueries({ queryKey: ["pull-request", agentId, worktree] });
-    },
-  });
-  // 欄を離れて戻っても、依頼済みと失敗の理由が分かるよう、最後に押した分をキャッシュから読む
-  const [lastRequest] = useMutationState({
-    filters: { mutationKey: requestKey },
-    select: ({ state }) => ({ status: state.status, error: state.error }),
-  }).slice(-1);
+  const { request, lastRequest } = useRequestPullRequest(agentId, worktree);
   const requested = lastRequest?.status === "success";
   const name = row.lead ? `${worktree}${leadMark}` : worktree;
   // 「PR が無い」という前の値が残っていても、いま調べられていなければ作らせない。GitHub のリポジトリでなければ作れない

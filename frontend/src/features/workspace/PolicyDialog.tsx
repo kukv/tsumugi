@@ -2,6 +2,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { errorMessage, type PolicyView, type WorkspaceView } from "../../api/client";
 import { useApp } from "../../app/AppProviders";
+import { queryKeys } from "../../app/queryKeys";
 import { Banner } from "../../ui/Banner";
 import { Button } from "../../ui/Button";
 import { Dialog } from "../../ui/Dialog";
@@ -25,7 +26,7 @@ function PolicyEditor({ workspace, onClose }: Props & { workspace: WorkspaceView
   const { api } = useApp();
   const field = useRef<HTMLTextAreaElement>(null);
   const policy = useQuery({
-    queryKey: ["policy", workspace.name],
+    queryKey: queryKeys.policy(workspace.name),
     queryFn: () => api.policy(workspace.name),
     // 編集の元が途中で入れ替わると、ほかの変更に気づかず上書きするので、開いているあいだは取り直さない。
     // 閉じたら捨て、開くたびに読む

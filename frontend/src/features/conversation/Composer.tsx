@@ -1,19 +1,21 @@
-import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { ArrowUp, Plus, Square } from "lucide-react";
 import { type RefObject, useEffect, useId, useRef, useState } from "react";
 import { type AgentView, type CommandView, errorMessage, type TaskView } from "../../api/client";
 import { useApp } from "../../app/AppProviders";
 import { showNotice } from "../../app/notice";
+import { queryKeys } from "../../app/queryKeys";
 import { cx } from "../../ui/cx";
 import { IconButton } from "../../ui/IconButton";
 import { Spinner } from "../../ui/Spinner";
 import { agentLabel } from "../workspace/agentStatus";
 import { attach, discard, filesOf, pastesFiles } from "./attach";
 import { AttachmentList } from "./AttachmentList";
-import { type DraftFile, type Drafts, useDraft, useDraftFiles } from "./drafts";
+import { type Drafts, useDraft, useDraftFiles } from "./drafts";
 import { ModelPicker } from "./ModelPicker";
 import { matchCommands, slashQuery } from "./slashCommands";
 import { SlashSuggestions, suggestionId } from "./SlashSuggestions";
+import { useInterrupt, useSend, useSending } from "./useConversationActions";
 
 type Props = {
   agent: AgentView;
@@ -43,33 +45,11 @@ export function Composer({ agent, task, drafts, inputRef }: Props) {
   const { api } = useApp();
   const text = useDraft(drafts, agent.id);
   const files = useDraftFiles(drafts, agent.id);
-  const queryClient = useQueryClient();
   const noteId = useId();
   const listId = useId();
-  const sendKey = ["send", agent.id];
-  const send = useMutation({
-    mutationKey: sendKey,
-    mutationFn: (draft: { text: string; files: DraftFile[] }) =>
-      api.send(
-        agent.id,
-        // 添付だけなら、空白だけの文は送らない
-        draft.text.trim() === "" ? "" : draft.text,
-        draft.files.flatMap((f) => (f.view ? [f.view.id] : [])),
-      ),
-    onSuccess: (_, draft) => {
-      // 送ったものだけを消す(返事を待つあいだに、欄の文と添付は変わっていることがある)
-      drafts.clearSent(agent.id, draft.text, draft.files);
-      void queryClient.invalidateQueries({ queryKey: ["timeline", agent.id] });
-      void queryClient.invalidateQueries({ queryKey: ["tree"] });
-    },
-  });
-  // 書きかけは会話を移って戻っても残るので、移る前に送った返事を待っているかも見る(同じ文を 2 回送らない)
-  const sending = useIsMutating({ mutationKey: sendKey }) > 0;
-  const stop = useMutation({
-    mutationFn: () => api.interrupt(agent.id),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["tree"] }),
-    onError: (e: unknown) => showNotice(errorMessage(e)),
-  });
+  const send = useSend(agent.id, drafts);
+  const sending = useSending(agent.id);
+  const stop = useInterrupt(agent.id);
 
   // 会話を開いたとき、すぐ書けるようにする
   useEffect(() => {
@@ -85,7 +65,7 @@ export function Composer({ agent, task, drafts, inputRef }: Props) {
   const open = query !== null && dismissed !== text;
   // 開くたびに取り直す。取得中・失敗のときは何も出さない
   const commands = useQuery({
-    queryKey: ["commands", agent.id],
+    queryKey: queryKeys.commands(agent.id),
     queryFn: () => api.commands(agent.id),
     enabled: open,
     staleTime: 0,

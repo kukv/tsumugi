@@ -1,4 +1,3 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ChevronsUpDown, Inbox, ListPlus, PanelLeft, PanelRight, SquarePen } from "lucide-react";
 import { type MouseEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type AgentView, errorMessage, type TaskView } from "../api/client";
@@ -11,6 +10,7 @@ import { ArchiveTaskDialog } from "../features/task/ArchiveTaskDialog";
 import { CloseTaskDialog } from "../features/task/CloseTaskDialog";
 import { NewTaskDialog } from "../features/task/NewTaskDialog";
 import type { TaskActions } from "../features/task/TaskMenu";
+import { useTaskActions } from "../features/task/useTaskActions";
 import { CloseWorkspaceSheet } from "../features/workspace/CloseWorkspaceSheet";
 import { leadOf, resolveSeen } from "../features/workspace/lastSeen";
 import { NewWorkspaceDialog } from "../features/workspace/NewWorkspaceDialog";
@@ -21,6 +21,7 @@ import { taskActivity } from "../features/workspace/taskStatus";
 import { useDoneTasks } from "../features/workspace/useDoneTasks";
 import { useLastSeen } from "../features/workspace/useLastSeen";
 import { useTree } from "../features/workspace/useTree";
+import { useWorkspaceActions } from "../features/workspace/useWorkspaceActions";
 import { WaitingMenu } from "../features/workspace/WaitingMenu";
 import { shortcutCount, WorkspaceMenu } from "../features/workspace/WorkspaceMenu";
 import { waitingMembers, workspaceColors } from "../features/workspace/workspaceOrder";
@@ -35,7 +36,6 @@ import { Spinner } from "../ui/Spinner";
 import { WorkspaceBadge } from "../ui/WorkspaceBadge";
 import type { OpenTarget } from "./agentEvents";
 import { useApp } from "./AppProviders";
-import { showNotice } from "./notice";
 import { isModShortcut, keyLabel } from "./platform";
 import { useAgentEvents } from "./useAgentEvents";
 import { useBlockFileDrop } from "./useBlockFileDrop";
@@ -80,33 +80,8 @@ export function Shell() {
   // 会話の入力欄
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const [drafts] = useState(createDrafts);
-  const queryClient = useQueryClient();
-  const openPolicy = useMutation({
-    mutationFn: (name: string) => api.openPolicy(name),
-    onError: (e: unknown) => showNotice(errorMessage(e)),
-  });
-  const setSpecReview = useMutation({
-    mutationFn: ({ name, on }: { name: string; on: boolean }) => api.setSpecReview(name, on),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["tree"] }),
-    onError: (e: unknown) => showNotice(errorMessage(e)),
-  });
-
-  const setSandbox = useMutation({
-    mutationFn: ({ name, on }: { name: string; on: boolean }) => api.setSandbox(name, on),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["tree"] }),
-    onError: (e: unknown) => showNotice(errorMessage(e)),
-  });
-
-  const archiveTask = useMutation({
-    mutationFn: (taskId: string) => api.archiveTask(taskId),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["tree"] }),
-    onError: (e: unknown) => showNotice(errorMessage(e)),
-  });
-  const restoreTask = useMutation({
-    mutationFn: (taskId: string) => api.restoreTask(taskId),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["tree"] }),
-    onError: (e: unknown) => showNotice(errorMessage(e)),
-  });
+  const { openPolicy, setSpecReview, setSandbox } = useWorkspaceActions();
+  const { archive: archiveTask, restore: restoreTask } = useTaskActions();
 
   const workspaces = useMemo(() => tree.data ?? [], [tree.data]);
   const { workspace, task, agent } = useMemo(() => resolveSeen(workspaces, seen), [workspaces, seen]);

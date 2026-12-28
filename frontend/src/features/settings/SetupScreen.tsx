@@ -1,26 +1,23 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { errorMessage, type SettingsView } from "../../api/client";
 import { useApp } from "../../app/AppProviders";
+import { queryKeys } from "../../app/queryKeys";
 import { Button } from "../../ui/Button";
 import { drag, noDrag } from "../../ui/drag";
 import { type Locations, LocationsFields, useLocationsReady } from "./LocationsFields";
+import { useSaveLocations } from "./useSettings";
 
 // 初回の設定画面。置き場所が決まるまで、シェルの代わりにこれだけを出す。
 // 「始める」で保存したら設定とツリーを取り直し、設定が整えばシェルに替わる
 export function SetupScreen({ initial }: { initial: SettingsView }) {
   const { api } = useApp();
-  const queryClient = useQueryClient();
   const titleId = useId();
   const [value, setValue] = useState<Locations>({ repoRoots: initial.repoRoots, workspaceRoot: initial.workspaceRoot });
-  const suggestion = useQuery({ queryKey: ["suggested-repo-root"], queryFn: () => api.suggestedRepoRoot() });
+  const suggestion = useQuery({ queryKey: queryKeys.suggestedRepoRoot, queryFn: () => api.suggestedRepoRoot() });
   const ready = useLocationsReady(value);
-  const start = useMutation({
-    mutationFn: () => api.saveLocations({ repoRoots: value.repoRoots, workspaceRoot: value.workspaceRoot.trim() }),
-    // 取り込みに失敗しても保存はされている。理由を出し、もう一度押せば取り込み直す
-    onSuccess: () =>
-      Promise.all([["settings"], ["tree"], ["repos"]].map((queryKey) => queryClient.invalidateQueries({ queryKey }))),
-  });
+  // 取り込みに失敗しても保存はされている。理由を出し、もう一度押せば取り込み直す
+  const start = useSaveLocations({ refreshOnError: false });
   const change = (next: Locations) => {
     setValue(next);
     if (start.isError) start.reset();
@@ -45,7 +42,7 @@ export function SetupScreen({ initial }: { initial: SettingsView }) {
           className="flex flex-col gap-5"
           onSubmit={(e) => {
             e.preventDefault();
-            if (ready && !start.isPending) start.mutate();
+            if (ready && !start.isPending) start.mutate(value);
           }}
         >
           <LocationsFields

@@ -1,10 +1,9 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { errorMessage, type ItemView } from "../../api/client";
-import { useApp } from "../../app/AppProviders";
 import { Button } from "../../ui/Button";
 import { Card } from "../../ui/Card";
 import { Disclosure } from "../../ui/Disclosure";
 import { inputPretty, inputText } from "./summary";
+import { useRespondPermission } from "./useConversationActions";
 
 // 返事を済ませた許可確認の文言。pending はボタンを出す
 const resolved: Record<string, string> = {
@@ -18,15 +17,7 @@ const networkTool = "SandboxNetworkAccess";
 
 // 許可確認の項目。返事待ち(pending)のときだけ「許可」「拒否」を出す
 export function PermissionCard({ agentId, item }: { agentId: string; item: ItemView }) {
-  const { api } = useApp();
-  const queryClient = useQueryClient();
-  const respond = useMutation({
-    mutationFn: (allow: boolean) => api.respondPermission(agentId, item.requestId, allow),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ["timeline", agentId] });
-      void queryClient.invalidateQueries({ queryKey: ["tree"] });
-    },
-  });
+  const respond = useRespondPermission(agentId, item.requestId);
   const pending = item.permission === "pending";
   // 送れたあとは、取り直して項目が済んだ形になるまで押せなくする(2 回目の返事を送らない)
   const locked = respond.isPending || respond.isSuccess;

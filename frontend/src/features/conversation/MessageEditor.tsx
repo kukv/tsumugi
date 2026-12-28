@@ -1,10 +1,9 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState } from "react";
 import { type AttachmentView, errorMessage } from "../../api/client";
-import { useApp } from "../../app/AppProviders";
 import { Button } from "../../ui/Button";
 import { cx } from "../../ui/cx";
 import { AttachmentList } from "./AttachmentList";
+import { useRewrite } from "./useConversationActions";
 
 type Props = {
   agentId: string;
@@ -19,19 +18,10 @@ type Props = {
 
 // 自分の発言を書き直す欄。吹き出しの代わりに出す。Enter で送信、Shift+Enter で改行、Esc でキャンセル
 export function MessageEditor({ agentId, messageId, text: original, attachments, onSent, onCancel }: Props) {
-  const { api } = useApp();
-  const queryClient = useQueryClient();
   const noteId = useId();
   const box = useRef<HTMLTextAreaElement>(null);
   const [text, setText] = useState(original);
-  const rewrite = useMutation({
-    mutationFn: (body: string) => api.rewrite(agentId, messageId, body),
-    onSuccess: () => {
-      onSent();
-      void queryClient.invalidateQueries({ queryKey: ["timeline", agentId] });
-      void queryClient.invalidateQueries({ queryKey: ["tree"] });
-    },
-  });
+  const rewrite = useRewrite(agentId, messageId, onSent);
   const sending = rewrite.isPending;
   const canSend = (text.trim() !== "" || attachments.length > 0) && !sending;
   const submit = () => {

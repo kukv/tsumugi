@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { type BlockerView, errorMessage, type TaskView } from "../../api/client";
 import { useApp } from "../../app/AppProviders";
 import { Button } from "../../ui/Button";
@@ -6,6 +6,8 @@ import { Card } from "../../ui/Card";
 import { Dialog } from "../../ui/Dialog";
 import { ErrorState } from "../../ui/ErrorState";
 import { Spinner } from "../../ui/Spinner";
+import { closeCheckQuery } from "./closeCheck";
+import { useCloseTask } from "./useTaskActions";
 
 type Props = {
   // 閉じるタスク。null なら出さない
@@ -20,20 +22,9 @@ export function CloseTaskDialog({ task, onOpenChange }: Props) {
 
 function CloseTaskContent({ task, onOpenChange }: Props & { task: TaskView }) {
   const { api } = useApp();
-  const queryClient = useQueryClient();
-  // 開くたびに worktree の今の様子を調べ直す(残しておかない)
-  const check = useQuery({
-    queryKey: ["close-check", task.id],
-    queryFn: () => api.checkClose(task.id),
-    gcTime: 0,
-    staleTime: 0,
-  });
-  const close = useMutation({
-    mutationFn: (discard: boolean) => (discard ? api.discardTask(task.id) : api.closeTask(task.id)),
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ["tree"] });
-      onOpenChange(false);
-    },
+  const check = useQuery(closeCheckQuery(api, task.id));
+  const close = useCloseTask(task.id, {
+    onClosed: () => onOpenChange(false),
     // 確認のあとに変更が増えて断られたときは、その一覧を出す
     onError: () => check.refetch(),
   });
