@@ -211,6 +211,7 @@ Claude Code は Claude Agent SDK で動かす（`backend/src/infra/agent/claude/
   - リードには `CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR=1` を渡し、Bash のたびに作業場所をタスクのディレクトリに戻させる。作業場所が worktree の中にあるときに範囲を送り直すと、Claude Code が本体の `.git/worktrees` を書けなくし、リードの git が次の送り直しまで断られ続けるため（2.1.358 で確かめた）。このとき Claude Code は本体の `.git` の根も開けるので、`HEAD`・`index`・`hooks`・`config` はリードでも名指しで塞ぐ。
   - 使用率とコマンドの一覧を取るためだけの起動には掛けない。Windows では Claude Code が対応していないので渡さず、画面に「サンドボックスなし」と出す。
   - 経緯と実機で確かめたことは `docs/superpowers/specs/2026-12-27-sandbox-design.md`。
+- **リモート接続の鍵**: 状態の置き場所の下の `remote/`（鍵と、許した相手とつなぐ相手の一覧）は、リードにもエージェントにも読ませない。全部の道具（利用者の MCP の道具も）とスキルの `!` に掛けるフック、サンドボックスの読み取りの拒否、Claude Code の拒否の決まりの 3 つで塞ぐ。`Grep` は、`remote/` を含む上のフォルダも断る。Bash のコマンドは字面でしか見ないので、サンドボックスの無い Windows と、サンドボックスを外したワークスペースでは、スクリプトや変数で組み立てたパスと、上のフォルダからの再帰は防げない。
 - 役割の指示は短い文にする（「あなたはこのタスクのエージェント X。作業の前に `tsumugi:agent-rules` スキルを使う」、リードなら「作業の前に `tsumugi:lead` スキルを使う」など）。後ろに、ワークスペースの方針の自分の役割の節を足す（6.5 節）。詳しい進め方は、同梱プラグインのスキルに書く。リポにファイルは書かない。
 - **版の扱い**: 入出力の形は SDK に任せる。動作を確かめた Claude Code の版（`version.ts` の `testedVersion`。SDK 0.3.358 が同梱する 2.1.358）を記録し、起動時に `claude --version` を見て、違っていれば警告を出す（アプリの起動は止めない。エージェントの起動に要る最低の版は、上の起動前の確認で見る）。
   - SDK のメッセージを録った見本ファイル（`backend/src/infra/agent/claude/testdata/`。`backend/scripts/claude-record.ts` で録り直す）を使って、読み取り部分をテストする。前の版の見本と試作スクリプトは `docs/fixtures/` にある。
