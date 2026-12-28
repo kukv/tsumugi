@@ -24,7 +24,7 @@ const defaultCaches = () => [
 
 describe("sandboxSettings", () => {
   test("固定の値、通信を許す先、キャッシュのあとに範囲の書ける所、塞ぐ所、ソケットが入る", () => {
-    const got = sandboxSettings(scope, { home, env: {}, sockets: ["/tmp/agent.sock"] });
+    const got = sandboxSettings(scope, { home, env: {}, sockets: ["/tmp/agent.sock"], secrets: ["/s/remote"] });
     expect(got).toEqual({
       enabled: true,
       failIfUnavailable: true,
@@ -45,7 +45,8 @@ describe("sandboxSettings", () => {
       },
       filesystem: {
         allowWrite: [...defaultCaches(), fspathtest.path("/r/a/.git/worktrees/lead")],
-        denyWrite: [fspathtest.path("/r/a/.git/HEAD"), fspathtest.path("/w/b")],
+        denyWrite: [fspathtest.path("/r/a/.git/HEAD"), fspathtest.path("/w/b"), "/s/remote"],
+        denyRead: ["/s/remote"],
       },
     });
   });
@@ -57,6 +58,7 @@ describe("sandboxSettings", () => {
         home,
         env: { npm_config_cache: "/c/npm", BUN_INSTALL_CACHE_DIR: "/c/bun", MISE_CACHE_DIR: "", HOME: "/other" },
         sockets: [],
+        secrets: [],
       },
     );
     const want = defaultCaches();
@@ -68,26 +70,27 @@ describe("sandboxSettings", () => {
 
   test("npm のキャッシュは大文字の NPM_CONFIG_CACHE も読み、両方あれば小文字を使う", () => {
     const empty = { allowWrite: [], denyWrite: [] };
-    const upper = sandboxSettings(empty, { home, env: { NPM_CONFIG_CACHE: "/c/up" }, sockets: [] });
+    const upper = sandboxSettings(empty, { home, env: { NPM_CONFIG_CACHE: "/c/up" }, sockets: [], secrets: [] });
     expect(upper.filesystem?.allowWrite?.[0]).toBe("/c/up");
     const both = sandboxSettings(empty, {
       home,
       env: { NPM_CONFIG_CACHE: "/c/up", npm_config_cache: "/c/low" },
       sockets: [],
+      secrets: [],
     });
     expect(both.filesystem?.allowWrite?.[0]).toBe("/c/low");
   });
 
   test("mise の道具を入れる場所は開けない", () => {
-    const got = sandboxSettings(scope, { home, env: {}, sockets: [] });
+    const got = sandboxSettings(scope, { home, env: {}, sockets: [], secrets: [] });
     expect(got.filesystem?.allowWrite).not.toContain(at(".local", "share", "mise"));
   });
 
   test("ソケットが無ければ allowUnixSockets を入れない。allowAllUnixSockets はどちらでも入れない", () => {
-    const without = sandboxSettings(scope, { home, env: {}, sockets: [] });
+    const without = sandboxSettings(scope, { home, env: {}, sockets: [], secrets: [] });
     expect(Object.hasOwn(without.network ?? {}, "allowUnixSockets")).toBe(false);
     expect(Object.hasOwn(without.network ?? {}, "allowAllUnixSockets")).toBe(false);
-    const withSock = sandboxSettings(scope, { home, env: {}, sockets: ["/a.sock"] });
+    const withSock = sandboxSettings(scope, { home, env: {}, sockets: ["/a.sock"], secrets: [] });
     expect(Object.hasOwn(withSock.network ?? {}, "allowAllUnixSockets")).toBe(false);
   });
 });

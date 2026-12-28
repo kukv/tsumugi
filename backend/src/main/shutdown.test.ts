@@ -25,11 +25,8 @@ function steps(gate: Promise<void> = Promise.resolve()) {
         await gate;
         calls.push("stopAll:end");
       },
-      closeWatcher: async () => {
-        calls.push("closeWatcher");
-      },
-      disconnect: () => {
-        calls.push("disconnect");
+      closeConnections: async () => {
+        calls.push("closeConnections");
       },
       killAll: () => {
         calls.push("killAll");
@@ -39,10 +36,10 @@ function steps(gate: Promise<void> = Promise.resolve()) {
 }
 
 describe("Shutdown", () => {
-  test("stopAll が終わってから見張りを閉じ、最後に送り先を外す", async () => {
+  test("stopAll が終わってから接続を閉じる", async () => {
     const { calls, steps: s } = steps();
     await new Shutdown(s).run();
-    expect(calls).toEqual(["stopAll:start", "stopAll:end", "closeWatcher", "disconnect"]);
+    expect(calls).toEqual(["stopAll:start", "stopAll:end", "closeConnections"]);
   });
 
   test("終わりを 2 回求めても、片づけは 1 回だけ走る", async () => {
@@ -56,7 +53,7 @@ describe("Shutdown", () => {
     await Promise.all([first, second]);
     await sd.run();
     expect(calls.filter((c) => c === "stopAll:start")).toHaveLength(1);
-    expect(calls.filter((c) => c === "disconnect")).toHaveLength(1);
+    expect(calls.filter((c) => c === "closeConnections")).toHaveLength(1);
   });
 
   test("stopAll が解決しないときも、上限で終わる", async () => {
@@ -90,19 +87,16 @@ describe("Shutdown", () => {
         calls.push("stopAll");
         throw new Error("止められない");
       },
-      closeWatcher: async () => {
-        calls.push("closeWatcher");
+      closeConnections: async () => {
+        calls.push("closeConnections");
         throw "文字列";
-      },
-      disconnect: () => {
-        calls.push("disconnect");
       },
       killAll: () => {
         calls.push("killAll");
       },
     });
     await sd.run();
-    expect(calls).toEqual(["stopAll", "closeWatcher", "disconnect"]);
+    expect(calls).toEqual(["stopAll", "closeConnections"]);
     expect(logged).toHaveBeenCalledTimes(2);
   });
 });
@@ -143,7 +137,7 @@ describe("bindQuit", () => {
     expect(sd.started).toBe(true);
     await quitted.promise;
     expect(quits).toBe(1);
-    expect(calls).toEqual(["stopAll:start", "stopAll:end", "closeWatcher", "disconnect"]);
+    expect(calls).toEqual(["stopAll:start", "stopAll:end", "closeConnections"]);
   });
 
   test("片づけの途中にもう一度終わりを求めても止め、片づけも quit も 1 回だけ", async () => {

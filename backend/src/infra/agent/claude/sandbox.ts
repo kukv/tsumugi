@@ -17,10 +17,12 @@ const allowedDomains = [
 
 // SandboxEnv はサンドボックスの指定を組むのに要る、このマシンの値。
 // env はキャッシュの置き場を変える環境変数を読む。sockets は SSH のエージェントのソケットのパス。
+// secrets は読ませない場所(リモート接続の鍵の置き場所)。
 export type SandboxEnv = {
   readonly home: string;
   readonly env: Readonly<Record<string, string>>;
   readonly sockets: readonly string[];
+  readonly secrets: readonly string[];
 };
 
 // FlagSandbox は動いている claude に送り直すときの sandbox(applyFlagSettings の引数)。
@@ -43,7 +45,8 @@ export function sandboxSettings(scope: sandbox.Scope, e: SandboxEnv): SandboxSet
     },
     filesystem: {
       allowWrite: [...caches(e), ...scope.allowWrite.map((p) => p.toString())],
-      denyWrite: scope.denyWrite.map((p) => p.toString()),
+      denyWrite: [...scope.denyWrite.map((p) => p.toString()), ...e.secrets],
+      denyRead: [...e.secrets],
     },
   };
 }

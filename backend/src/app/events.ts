@@ -32,15 +32,28 @@ export interface Publisher {
   publish(e: Event): void;
 }
 
-// Publishers は受け取ったイベントを、全部の発行先に並べた順に発行する。
+// Publishers は受け取ったイベントを、全部の発行先に足した順に発行する。
 export class Publishers implements Publisher {
-  private readonly ps: readonly Publisher[];
+  private ps: readonly Publisher[];
 
-  constructor(ps: readonly Publisher[]) {
+  constructor(ps: readonly Publisher[] = []) {
     this.ps = ps;
   }
 
+  // add は発行先を足し、外す関数を返す(2 度目からは何もしない)。
+  // 配っている途中で足し引きしても、そのイベントは配り始めたときの発行先に届く。
+  add(p: Publisher): () => void {
+    this.ps = [...this.ps, p];
+    let added = true;
+    return () => {
+      if (!added) return;
+      added = false;
+      this.ps = this.ps.filter((x) => x !== p);
+    };
+  }
+
   publish(e: Event): void {
+    // 足し引きは一覧ごと置き換えるので、配り始めたときの一覧はここでは変わらない
     for (const p of this.ps) {
       p.publish(e);
     }

@@ -3,7 +3,8 @@ import { ApplicationMenu, BrowserView, BrowserWindow, type ElectrobunRPCSchema }
 import { errorText } from "../domain/errors";
 import * as config from "../infra/config/config";
 import { maxRequestTime, type TsumugiRPC } from "../rpc/schema";
-import { compose, realSystem } from "./compose";
+import { compose } from "./compose";
+import { realSystem } from "./core";
 import { electrobunHost, exitWithError, quit, quitEvents } from "./electrobun";
 import { applicationMenu } from "./menu";
 import { bindQuit } from "./shutdown";

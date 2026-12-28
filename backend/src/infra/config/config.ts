@@ -17,6 +17,11 @@ export function appSupportDir(): fspath.Abs {
   return underHome("Library", "Application Support", dirName);
 }
 
+// リモート接続の鍵と、許した相手とつなぐ相手の一覧の置き場所。エージェントに読ませない(infra/agent)。
+export function remoteDir(): string {
+  return appSupportDir().join("remote").toString();
+}
+
 // ログの置き場所を返す。macOS は ~/Library/Logs/dev.kukv.tsumugi、Windows は %LOCALAPPDATA%\dev.kukv.tsumugi\logs。
 export function logDir(): fspath.Abs {
   if (process.platform === "win32") {
