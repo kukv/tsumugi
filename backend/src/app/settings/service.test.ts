@@ -51,7 +51,7 @@ describe("TestSaveLocationsEnsuresWorkspaceRoot", () => {
   test("作ってから保存する", async () => {
     const r = new FakeRepository();
     const d = new FakeDirs(r);
-    await new Service({ r, d }).saveLocations(l);
+    await new Service({ r, d, importer: { importOnce: async () => {} } }).saveLocations(l);
     expect(d.ensured).toEqual([l.workspaceRoot]);
     expect(d.savedAlready).toBe(false);
     expect(r.saved.ready()).toBe(true);
@@ -60,7 +60,9 @@ describe("TestSaveLocationsEnsuresWorkspaceRoot", () => {
   test("作れなければ保存しない", async () => {
     const r = new FakeRepository();
     const fail = new Error("mkdir");
-    await expect(new Service({ r, d: new FakeDirs(r, fail) }).saveLocations(l)).rejects.toBe(fail);
+    await expect(
+      new Service({ r, d: new FakeDirs(r, fail), importer: { importOnce: async () => {} } }).saveLocations(l),
+    ).rejects.toBe(fail);
     expect(r.ok).toBe(false);
   });
 });

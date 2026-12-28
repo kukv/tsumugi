@@ -69,6 +69,14 @@ export class Service {
     });
   }
 
+  // setSpecReview はワークスペース name の、エージェントに spec の承認を求めるかを切り替えて保存する。なければ NotFoundError を投げる。
+  // 要らないにしたら、そのワークスペースの承認待ちのエージェントを承認済みにする(あとで要るに戻しても、作業の途中で止めないため)。
+  // 承認済みにするのに失敗したら、切り替えは保存したまま投げる。
+  async setSpecReview(name: workspace.Name, on: boolean, signal?: AbortSignal): Promise<void> {
+    const ws = await this.deps.specReviews.setSpecReview(name, on, signal);
+    await this.approvePendingIn(ws, signal);
+  }
+
   // rename はタスクの表示名を title にして保存し、TaskChanged を発行する。title が undefined なら表示名を消す。
   async rename(id: task.ID, title: task.Title | undefined, signal?: AbortSignal): Promise<void> {
     await this.deps.tasks.update(id, (cur) => cur.rename(title), signal);
@@ -102,6 +110,19 @@ export class Service {
       // 片づけは取り消さない
       return undoThenThrow(e, () => this.cleanup(cs, taskDir));
     }
+  }
+
+  // createAndSend はタスクを作り、firstMessage が空でなければリードに送る。
+  // 送れなかったら、作ったタスクは残したまま、そのエラーを投げる。
+  async createAndSend(input: CreateInput, firstMessage: string, signal?: AbortSignal): Promise<task.Task> {
+    const t = await this.create(input, signal);
+    if (firstMessage !== "") {
+      // 作ったばかりのタスクの members はリードだけ
+      const lead = t.members()[0];
+      if (lead === undefined) throw new Error("作ったタスクにリードがいません");
+      await this.deps.sender.send(lead.id, firstMessage, [], signal);
+    }
+    return t;
   }
 
   // addWorktrees はチェックアウトごとに detached の worktree を作る。途中で失敗したら、作った分とタスクのディレクトリを消す。

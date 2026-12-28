@@ -148,6 +148,13 @@ export function newEnv(
     },
   });
   live.push(sessions);
+  const workspaces = new WorkspaceService({
+    repo: wsRepo,
+    dirs: wsDirs,
+    repos: new workspacetest.RepoScanner({ candidates: [...candidates] }),
+    st,
+    ts: new workspacetest.Tasks(),
+  });
   const dirs = new tasktest.Dirs();
   const git = new tasktest.Git({ dirs, defaultBranch: branch.newName("main") });
   const taskService = new TaskService({
@@ -156,6 +163,8 @@ export function newEnv(
     git,
     dirs,
     stopper: sessions,
+    sender: sessions,
+    specReviews: workspaces,
     timeline: tl,
     outbox: new tasktest.Outbox(),
     contexts: new tasktest.Contexts(),
@@ -172,14 +181,8 @@ export function newEnv(
   const opened: string[] = [];
   const openedPaths: string[] = [];
   const deps: Deps = {
-    workspaces: new WorkspaceService({
-      repo: wsRepo,
-      dirs: wsDirs,
-      repos: new workspacetest.RepoScanner({ candidates: [...candidates] }),
-      st,
-      ts: new workspacetest.Tasks(),
-    }),
-    settings: new SettingsService({ r: st, d: new EnsureDirs() }),
+    workspaces,
+    settings: new SettingsService({ r: st, d: new EnsureDirs(), importer: workspaces }),
     tasks: taskService,
     sessions,
     orchestration: new OrchestrationService({

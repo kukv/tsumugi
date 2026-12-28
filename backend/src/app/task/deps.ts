@@ -1,5 +1,6 @@
 // タスクのユースケースが使う境界の型。
 import type * as agent from "../../domain/agent/agent";
+import type * as attachment from "../../domain/attachment/attachment";
 import type * as fspath from "../../domain/fspath/fspath";
 import type * as model from "../../domain/model/model";
 import type * as repo from "../../domain/repo/repo";
@@ -23,6 +24,17 @@ export interface Stopper {
   // ロック(op)を取るので、空くのを待つ Promise を返す。失敗しない(reject しない)。
   // close の巻き戻しはこれを await し、reject したらそこで止まるので、実装は reject しないこと。
   reinstate(id: agent.ID): Promise<void>;
+}
+
+// Sender は利用者のメッセージをエージェントに送る。実装は session.Manager。
+export interface Sender {
+  send(id: agent.ID, text: string, attachments: readonly attachment.Attachment[], signal?: AbortSignal): Promise<void>;
+}
+
+// SpecReviews は、ワークスペースがエージェントに spec の承認を求めるかを切り替える。実装は workspace.Service。
+export interface SpecReviews {
+  // setSpecReview は切り替えて保存し、保存したワークスペースを返す。なければ NotFoundError を投げる。
+  setSpecReview(name: workspace.Name, on: boolean, signal?: AbortSignal): Promise<workspace.Workspace>;
 }
 
 // AgentDataDeleter はエージェントに付くデータ(記録、溜め置きのメッセージ、使用率、添付のコピー)のうち、1 種類を消す。
@@ -55,6 +67,8 @@ export type Deps = {
   readonly git: Git;
   readonly dirs: Dirs;
   readonly stopper: Stopper;
+  readonly sender: Sender;
+  readonly specReviews: SpecReviews;
   readonly timeline: AgentDataDeleter; // エージェントの記録
   readonly outbox: AgentDataDeleter; // 溜め置きのメッセージ
   readonly contexts: AgentDataDeleter; // 最後に取れたコンテキストの使用率

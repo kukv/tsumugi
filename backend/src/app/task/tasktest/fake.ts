@@ -6,8 +6,16 @@ import { NotFoundError } from "../../../domain/errors";
 import * as fspath from "../../../domain/fspath/fspath";
 import type * as repo from "../../../domain/repo/repo";
 import * as task from "../../../domain/task/task";
-import type * as workspace from "../../../domain/workspace/workspace";
-import type { AgentDataDeleter, Dirs as TaskDirs, RepoFinder, Stopper as TaskStopper, WorkspaceFinder } from "../deps";
+import * as workspace from "../../../domain/workspace/workspace";
+import type {
+  AgentDataDeleter,
+  Dirs as TaskDirs,
+  RepoFinder,
+  Sender as TaskSender,
+  SpecReviews as TaskSpecReviews,
+  Stopper as TaskStopper,
+  WorkspaceFinder,
+} from "../deps";
 import type { Git as TaskGit } from "../git";
 import type { Repository as TaskRepository } from "../repository";
 
@@ -350,6 +358,32 @@ export class Stopper implements TaskStopper {
 
   async reinstate(id: agent.ID): Promise<void> {
     this.reinstated.push(id);
+  }
+}
+
+// Sender は Sender のフェイク。送った宛先と文を覚える。err があれば、覚えずに投げる。
+export class Sender implements TaskSender {
+  readonly sent: { id: agent.ID; text: string }[] = [];
+  err: unknown;
+
+  async send(id: agent.ID, text: string): Promise<void> {
+    if (this.err !== undefined) throw this.err;
+    this.sent.push({ id, text });
+  }
+}
+
+// SpecReviews は SpecReviews のフェイク。切り替えたワークスペースを返すだけで、保存はしない。
+export class SpecReviews implements TaskSpecReviews {
+  private readonly items: readonly workspace.Workspace[];
+
+  constructor(items: readonly workspace.Workspace[]) {
+    this.items = items;
+  }
+
+  async setSpecReview(name: workspace.Name, on: boolean): Promise<workspace.Workspace> {
+    const w = this.items.find((it) => it.name.equals(name));
+    if (w === undefined) throw new NotFoundError(`workspace ${name.toString()}`);
+    return workspace.withSpecReview(w, on);
   }
 }
 

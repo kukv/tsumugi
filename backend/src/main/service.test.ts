@@ -409,7 +409,7 @@ describe("TestServiceSettings", () => {
     const { deps } = newEnv([], [], []);
     const s = new Service({
       ...deps,
-      settings: new SettingsService({ r: new InMemorySettings(), d: new EnsureDirs() }),
+      settings: new SettingsService({ r: new InMemorySettings(), d: new EnsureDirs(), importer: deps.workspaces }),
     });
     expect(await s.settings()).toEqual({ repoRoots: [], workspaceRoot: "", ready: false });
   });
