@@ -1,7 +1,8 @@
 // 画面向けの型。JSON の名前と形は前の版から引き継いだもの。
 // 一覧は空でも null にしない。frontend が import type でそのまま読むので、何も import しない。
 
-// 区分の型。値は domain の同じ区分と揃える(ずれは main/views.ts の詰め替えで型検査が見つける)
+// 区分の型。値は domain の同じ区分と揃える。
+// domain に増えた値がここに無ければ、main/views.ts の詰め替えで型検査が見つける。ここにだけ残った値は見つからないので、domain から消したらここも消す
 export type AgentRole = "agent" | "lead";
 export type AgentStatus = "stopped" | "starting" | "idle" | "working" | "waiting";
 export type ItemKind = "message" | "work" | "permission" | "question" | "error" | "compacted" | "cleared";
