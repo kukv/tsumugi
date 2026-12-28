@@ -9,3 +9,4 @@ console.log("ログ", ClaudeAdapter.name);
 process.stdout.write("標準出力への直の書き込み\n");
 ch.onMessage((text) => ch.send(text));
 ch.onClose(() => console.error("閉じた"));
+ch.ready();

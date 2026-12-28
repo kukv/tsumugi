@@ -101,6 +101,33 @@ jobs:
       - name: Test headless sample
         run: TSUMUGI_HEADLESS_BIN="${RUNNER_TEMP}/headless" bun test src/infra/stdio
 
+      # WSL を使えるようにする前に、Windows の実機で確かめる道具(配布物には入れない)。
+      # 偽の wsl.exe と wslpath で通しで動くことを見てから、実機で流せるように置いておく
+      - name: Build WSL check
+        run: |
+          mkdir -p "${RUNNER_TEMP}/wsl-check"
+          ../.github/scripts/build-headless.sh scripts/wsl-check.ts "${RUNNER_TEMP}/wsl-check/wsl-check-linux-x64"
+          bun build --compile --target=bun-windows-x64 scripts/wsl-check.ts --outfile "${RUNNER_TEMP}/wsl-check/wsl-check.exe"
+
+      - name: Test WSL check
+        run: |
+          fake="${RUNNER_TEMP}/fake-wsl"
+          mkdir -p "$fake"
+          printf '#!/bin/sh\nwhile [ "$1" != --exec ]; do shift; done\nshift\nexec "$@"\n' > "$fake/wsl.exe"
+          printf '#!/bin/sh\nprintf "%%s\\n" "$2"\n' > "$fake/wslpath"
+          chmod +x "$fake"/*
+          cp "${RUNNER_TEMP}/wsl-check/wsl-check-linux-x64" "${RUNNER_TEMP}/wsl-check/wsl-check"
+          PATH="$fake:$PATH" "${RUNNER_TEMP}/wsl-check/wsl-check" --distro fake --minutes 0.1
+          rm "${RUNNER_TEMP}/wsl-check/wsl-check"
+
+      - name: Upload WSL check
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: wsl-check
+          path: ${{ runner.temp }}/wsl-check
+          if-no-files-found: error
+          retention-days: 14
+
   ts:
     # TS 版(backend/)の型検査とテストとビルド。配る OS の両方で流す。
     strategy:

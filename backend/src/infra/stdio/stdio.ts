@@ -184,10 +184,10 @@ export class StreamChannel implements Channel {
   }
 }
 
-// openStdio は、このプロセスの標準入出力を Channel にし、準備ができたことを相手に知らせる。画面なしの側が 1 回だけ呼ぶ。
+// openStdio は、このプロセスの標準入出力を Channel にする。画面なしの側が 1 回だけ呼び、受ける準備ができたら ready で相手に知らせる。
 // 標準出力に通信だけを流すため、console と process.stdout に書かれたものは標準エラーに回す。
 // 相手が標準入力を閉じるか、相手が終わると onClose が呼ばれる。
-export function openStdio(): Channel {
+export function openStdio(): StreamChannel {
   // fs で fd に直に書くと、パイプがいっぱいのとき大きな 1 通が失敗する(EAGAIN)ので、process.stdout の元の write を使う
   const { stdout } = process;
   const write = stdout.write.bind(stdout) as (b: Uint8Array, cb: (e?: Error | null) => void) => boolean;
@@ -198,7 +198,5 @@ export function openStdio(): Channel {
   stdout.on("error", (e) => output.destroy(e));
   process.stdout.write = process.stderr.write.bind(process.stderr);
   for (const m of ["log", "info", "debug"] as const) console[m] = (...args: unknown[]) => console.error(...args);
-  const ch = new StreamChannel(process.stdin, output);
-  ch.ready();
-  return ch;
+  return new StreamChannel(process.stdin, output);
 }
