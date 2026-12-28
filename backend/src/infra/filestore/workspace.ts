@@ -38,17 +38,18 @@ function toDomain(r: WorkspaceRow): workspace.Workspace {
   return workspace.open(name, dir, repos, r.specReview ?? true, r.sandbox ?? true, title);
 }
 
-function toDomainOrCorrupt(row: WorkspaceRow): workspace.Workspace {
-  try {
-    return toDomain(row);
-  } catch (e) {
-    throw corrupt(`ワークスペース ${row.name}`, e);
-  }
-}
+export const workspaceEntries = schema.entries(workspaceRow, toDomain);
 
 // corrupt は検証に失敗した行のエラーを作る。NotFoundError と取り違えないよう、素の Error に元のエラーを cause で持つ。
 export function corrupt(what: string, err: unknown): Error {
   return new Error(`state.json の${what}が壊れています: ${errorText(err)}`, { cause: err });
+}
+
+// missing は name の読めるワークスペースが無いときのエラー。読めない行があれば「無い」とせず、壊れていると伝える。
+function missing(es: readonly schema.Entry<WorkspaceRow>[], name: workspace.Name): Error {
+  const u = schema.unreadableOf(es).find((x) => schema.textOf(x, "name") === name.toString());
+  if (u === undefined) return new NotFoundError(`workspace ${name.toString()}`);
+  return corrupt(`ワークスペース ${name.toString()}`, new Error(u.reason));
 }
 
 // WorkspaceRepository は app/workspace の Repository の実装。
@@ -60,29 +61,30 @@ export class WorkspaceRepository implements appworkspace.Repository, apptask.Wor
   }
 
   list(): Promise<workspace.Workspace[]> {
-    return this.store.view((st) => st.workspaces.map(toDomainOrCorrupt));
+    return this.store.view((st) => schema.rowsOf(st.workspaces).map(toDomain));
+  }
+
+  unreadable(): Promise<workspace.Unreadable[]> {
+    return this.store.view((st) =>
+      schema.unreadableOf(st.workspaces).map((u) => ({
+        name: schema.textOf(u, "name"),
+        title: schema.textOf(u, "title"),
+        reason: u.reason,
+      })),
+    );
   }
 
   find(name: workspace.Name): Promise<workspace.Workspace> {
     return this.store.view((st) => {
-      const row = st.workspaces.find((r) => r.name === name.toString());
-      if (row === undefined) {
-        throw new NotFoundError(`workspace ${name.toString()}`);
-      }
-      return toDomainOrCorrupt(row);
+      const row = schema.rowsOf(st.workspaces).find((r) => r.name === name.toString());
+      if (row === undefined) throw missing(st.workspaces, name);
+      return toDomain(row);
     });
   }
 
   save(w: workspace.Workspace): Promise<void> {
     const row = newWorkspaceRow(w);
-    return this.store.update((st) => {
-      const i = st.workspaces.findIndex((r) => r.name === row.name);
-      if (i >= 0) {
-        st.workspaces[i] = row;
-        return;
-      }
-      st.workspaces.push(row);
-    });
+    return this.store.update((st) => schema.put(st.workspaces, row, (r) => r.name === row.name));
   }
 
   // update は読んでから書くまで store の列を持ち続ける。fn は列の中で呼ばれるため、fn から Store を呼ばない。
@@ -92,14 +94,11 @@ export class WorkspaceRepository implements appworkspace.Repository, apptask.Wor
   ): Promise<workspace.Workspace> {
     let updated: workspace.Workspace | undefined;
     await this.store.update((st) => {
-      const all = st.workspaces.map(toDomainOrCorrupt);
-      const i = all.findIndex((w) => w.name.equals(name));
-      const cur = all[i];
-      if (cur === undefined) {
-        throw new NotFoundError(`workspace ${name.toString()}`);
-      }
+      const all = schema.rowsOf(st.workspaces).map(toDomain);
+      const cur = all.find((w) => w.name.equals(name));
+      if (cur === undefined) throw missing(st.workspaces, name);
       const next = fn(cur, all);
-      st.workspaces[i] = newWorkspaceRow(next);
+      schema.put(st.workspaces, newWorkspaceRow(next), (r) => r.name === name.toString());
       updated = next;
     });
     return updated as workspace.Workspace;
@@ -107,10 +106,8 @@ export class WorkspaceRepository implements appworkspace.Repository, apptask.Wor
 
   delete(name: workspace.Name): Promise<void> {
     return this.store.update((st) => {
-      const i = st.workspaces.findIndex((r) => r.name === name.toString());
-      if (i < 0) {
-        throw new NotFoundError(`workspace ${name.toString()}`);
-      }
+      const i = st.workspaces.findIndex((e) => "row" in e && e.row.name === name.toString());
+      if (i < 0) throw missing(st.workspaces, name);
       st.workspaces.splice(i, 1);
     });
   }

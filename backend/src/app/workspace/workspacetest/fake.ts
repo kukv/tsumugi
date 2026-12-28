@@ -19,6 +19,7 @@ import type {
 export class Repository implements WorkspaceRepository {
   items: workspace.Workspace[];
   importedFlag = false;
+  broken: workspace.Unreadable[] = []; // unreadable の結果
 
   constructor(init: { items?: workspace.Workspace[] } = {}) {
     this.items = init.items ?? [];
@@ -26,6 +27,10 @@ export class Repository implements WorkspaceRepository {
 
   async list(): Promise<workspace.Workspace[]> {
     return [...this.items];
+  }
+
+  async unreadable(): Promise<workspace.Unreadable[]> {
+    return this.broken;
   }
 
   async find(name: workspace.Name): Promise<workspace.Workspace> {
@@ -134,6 +139,7 @@ export class Dirs implements WorkspaceDirs {
 // Tasks は TaskLister のフェイク。
 export class Tasks implements TaskLister {
   items: task.Task[];
+  broken: task.Unreadable[] = []; // unreadable の結果
 
   constructor(init: { items?: task.Task[] } = {}) {
     this.items = init.items ?? [];
@@ -141,6 +147,10 @@ export class Tasks implements TaskLister {
 
   async list(): Promise<task.Task[]> {
     return [...this.items];
+  }
+
+  async unreadable(): Promise<task.Unreadable[]> {
+    return this.broken;
   }
 }
 

@@ -3,7 +3,7 @@ import { ConflictError, quote, ValidationError } from "../errors";
 import type * as fspath from "../fspath/fspath";
 import type * as repo from "../repo/repo";
 import { compare, equalFold, toLower } from "../strings";
-import type { Title } from "./title";
+import { newTitle, type Title } from "./title";
 
 // workspace.policy.section のように呼べるようにする
 export * as policy from "./policy";
@@ -53,6 +53,25 @@ export type Workspace = {
   readonly title: Title | undefined;
 };
 
+// 保存データが壊れていて読めないワークスペース。読み取れた文字列だけを、確かめずに持つ。
+export type Unreadable = {
+  // 作ったときの名前。
+  readonly name: string | undefined;
+  readonly title: string | undefined;
+  readonly reason: string; // 読めない理由(ログに出す)
+};
+
+// 画面に見せる名前。表示名が無いか使えなければ、作ったときの名前。どちらも無ければ undefined。
+export function unreadableName(u: Unreadable): string | undefined {
+  if (u.title === undefined) return u.name;
+  try {
+    return newTitle(u.title).toString();
+  } catch (e) {
+    if (e instanceof ValidationError) return u.name;
+    throw e;
+  }
+}
+
 // repos の重複(大文字と小文字を区別しない)を除き、文字列順に並べたワークスペースを返す。
 // spec の承認は省けば求め、サンドボックスは省けば使う。
 export function open(
@@ -98,10 +117,13 @@ export function rename(w: Workspace, title: Title, all: readonly Workspace[]): W
   return { ...w, title: title.toString() === w.name.toString() ? undefined : title };
 }
 
-// name で新しく作れなければ ConflictError を投げる。all が見せている名前のほか、作ったときの名前とも、
+// name で新しく作れなければ ConflictError を投げる。読めないもの(broken)の名前とも比べる(直したときに重ならないように)。all が見せている名前のほか、作ったときの名前とも、
 // 大文字と小文字を区別せずに比べる(名前を変えても、フォルダと記録は作ったときの名前のまま残るため)。
-export function requireCreatable(name: Name, all: readonly Workspace[]): void {
+export function requireCreatable(name: Name, all: readonly Workspace[], broken: readonly Unreadable[]): void {
   const raw = name.toString();
+  if (broken.some((u) => [u.name, unreadableName(u)].some((n) => n !== undefined && equalFold(n, raw)))) {
+    throw new ConflictError(sameName(raw));
+  }
   if (all.some((o) => equalFold(displayName(o), raw))) throw new ConflictError(sameName(raw));
   const holder = all.find((o) => equalFold(o.name.toString(), raw));
   if (holder !== undefined) {
