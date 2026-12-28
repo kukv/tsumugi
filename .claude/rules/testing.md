@@ -72,18 +72,18 @@ paths:
 ### E2E
 
 - 大きな流れだけを確かめる。細かい場合分けは単体のテストに書く。
-- `e2e/webkit/` は、画面と本物のバックエンドを同じプロセスで通す。流れを足すのはここ。偽物は Electrobun(`Host`)と利用者の環境(`System`)、`claude` コマンドだけ。ポートを開かない。
-- `e2e/windows-app/` は、配るのと同じビルドのアプリを Windows で動かす。Electrobun との結線を通すための 1〜2 本に留める。環境変数と PATH だけで差し替え、WebView2 のデバッグのポートでつなぐ。
+- どちらの OS でも、ビルドした本物のアプリを起動して動かす。偽物は `claude` と `ghq` のコマンド(`e2e/fakes/`)だけにし、環境変数と PATH だけで差し替える。CI では配るビルドをそのまま使う。
+- シナリオ(`e2e/scenarios/`)は 1 組で、両方の OS で流す。OS で違うところは `e2e/app/` に置き、シナリオで OS を見分けない。
 - 本体に E2E 用の分岐を足さない。`backend/` と `frontend/` からは `e2e/` を読まない。
-- `claude` は両方で同じ偽のコマンド(`e2e/fake-claude.ts`)を使う。本物を起こさないよう、`webkit/` では絶対パスで渡し、`windows-app/` では PATH の先頭に置く。
-- ホームと git の設定は `e2e/temp-home.ts` で一時的なものに向ける。
+- 本物の `claude` を起こさないよう、偽物が見つかることを起動の前に確かめるか、PATH の先頭に置く。
+- ホームと git の設定は `e2e/temp-home.ts` で一時的なものに向ける。macOS の WebKit だけは本当のホームに書くので、手元では ID を変えたアプリしか起動しない。
 - 要素は役割と見えている名前で引く。待つのは画面の変化で、決まった時間で寝ない。再試行で不安定さを隠さない。
-- OS のダイアログ・通知・メニューと、macOS のアプリの窓は、手で確かめる。
+- E2E で通らないこと(キー入力、OS のダイアログ、通知など)は、[docs/design.md](../../docs/design.md) 7 節の一覧を手で確かめる。
 
 ### push の前に
 
 - `mise run test`・`typecheck`・`lint`・`web-lint`・`web-test` と `cd backend && bunx oxfmt --check`、`cd frontend && bun run format:check`・`bunx tsc`(`rpc/` とのずれも見つかる)。
-- 画面の操作・文言か、画面とバックエンドの結線を変えたら、`mise run e2e` も流す。`e2e/` を変えたら、`cd e2e && bun run typecheck`・`lint`・`format:check` も流す。`windows-app/` は CI の Windows の job で流れる。
+- 画面の操作・文言か、画面とバックエンドの結線を変えたら、`mise run e2e` も流す(流せない環境では CI に任せる)。`e2e/` を変えたら、`cd e2e && bun run typecheck`・`lint`・`format:check` も流す。
 
 ## Why
 

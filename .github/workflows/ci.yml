@@ -57,54 +57,18 @@ jobs:
       - name: Build Storybook
         run: bun run build-storybook
 
-  e2e:
-    # 画面とバックエンドを WebKit で通す(e2e/webkit)。アプリの WKWebView に近い macOS の WebKit で流す
-    runs-on: macos-latest
-    timeout-minutes: 15
-    defaults:
-      run:
+      # E2E そのものは、アプリをビルドする ts の job で流す
+      - name: Lint (E2E)
         working-directory: e2e
-    steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
-        with:
-          persist-credentials: false
-
-      - name: Set up Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
-        with:
-          node-version: "26.15.1"
-          package-manager-cache: false
-
-      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
-        with:
-          install_args: bun
-
-      - name: Install
-        run: bun install --frozen-lockfile
-
-      - name: Lint
         run: bun run lint
 
-      - name: Format
+      - name: Format (E2E)
+        working-directory: e2e
         run: bun run format:check
 
-      - name: Typecheck
+      - name: Typecheck (E2E)
+        working-directory: e2e
         run: bun run typecheck
-
-      - name: Install WebKit
-        run: bunx playwright install webkit
-
-      - name: E2E
-        run: bun run e2e
-
-      - name: Upload trace
-        if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: e2e-trace
-          path: e2e/test-results
-          if-no-files-found: ignore
-          retention-days: 7
 
   ts:
     # TS 版(backend/)の型検査とテストとビルド。配る OS の両方で流す。
@@ -193,18 +157,37 @@ jobs:
       - name: Build
         run: mise run build
 
+      # .app に ad-hoc の署名をかけ直して dmg を作る(release.yml と同じ作り方)
+      - name: Pack (macOS)
+        if: runner.os == 'macOS'
+        run: ./.github/scripts/pack-macos.sh 0.0.1 dist
+
+      # 配る dmg の中のアプリを、そのまま動かす
+      - name: Prepare E2E (macOS)
+        if: runner.os == 'macOS'
+        run: e2e/app/prepare-macos.sh dist/tsumugi-0.0.1-macos-arm64.dmg
+
       # runner は管理者で動くので、WebView2 は環境変数のデバッグのポートを無視する。アプリの実行ファイル(bun.exe)だけに、
-      # ポリシーで同じポート(e2e/windows-app/app.ts)を開ける
+      # ポリシーで同じポート(e2e/app/windows.ts)を開ける
       - name: Allow WebView2 debugging (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
         run: reg add "HKLM\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments" /v bun.exe /t REG_SZ /d "--remote-debugging-port=9333" /f
 
-      # ビルドしたアプリをそのまま動かす(e2e/windows-app)
-      - name: E2E (Windows app)
-        if: runner.os == 'Windows'
+      # ビルドした本物のアプリを動かす(e2e/)
+      - name: E2E
         working-directory: e2e
-        run: bun run e2e:windows-app
+        run: bun run e2e
+
+      # 画面の写真、見えていた要素の一覧、アプリの出力
+      - name: Upload E2E records
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-records-${{ matrix.os }}
+          path: e2e/test-results
+          if-no-files-found: ignore
+          retention-days: 7
 
       # ubuntu の画面のテストは web の job が流すので、ここでは Windows だけ
       - name: Web test
@@ -225,11 +208,6 @@ jobs:
           path: dist/tsumugi-0.0.1-windows-x64.zip
           if-no-files-found: error
           retention-days: 7
-
-      # .app に ad-hoc の署名をかけ直して dmg を作る(release.yml と同じ作り方)
-      - name: Pack (macOS)
-        if: runner.os == 'macOS'
-        run: ./.github/scripts/pack-macos.sh 0.0.1 dist
 
       - name: Upload dmg (macOS)
         if: runner.os == 'macOS'

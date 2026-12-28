@@ -3,8 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "e2e": "vite build && bun build webkit/backend.ts --target=node --outfile=dist/backend.mjs && bun build --compile fake-claude.ts --outfile=dist/bin/claude && playwright test --project=webkit",
-    "e2e:windows-app": "bun build --compile fake-claude.ts --outfile=dist/bin/claude && bun build --compile windows-app/fake-ghq.ts --outfile=dist/bin/ghq && playwright test --project=windows-app",
+    "e2e": "bun build --compile fakes/claude.ts --outfile=dist/bin/claude && bun build --compile fakes/ghq.ts --outfile=dist/bin/ghq && playwright test",
     "typecheck": "tsc",
     "lint": "oxlint",
     "format": "oxfmt",
