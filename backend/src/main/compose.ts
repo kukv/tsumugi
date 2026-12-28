@@ -22,6 +22,7 @@ import { errorText } from "../domain/errors";
 import * as fspath from "../domain/fspath/fspath";
 import * as model from "../domain/model/model";
 import * as task from "../domain/task/task";
+import * as workspace from "../domain/workspace/workspace";
 import { ClaudeAdapter } from "../infra/agent/claude/adapter";
 import { checkVersion } from "../infra/agent/claude/version";
 import { Attachments } from "../infra/attachments/attachments";
@@ -129,6 +130,14 @@ export async function compose(host: Host, sys: System): Promise<Composed> {
   const ghqRoot = await sys.ghqRoot().catch(() => undefined);
   const { store, warning } = filestore.open(support);
   if (warning !== "") warnings.push(warning);
+  warnings.push(
+    ...unreadableWarnings(
+      await store.tasks().unreadable(),
+      await store.workspaces().unreadable(),
+      await store.workspaces().list(),
+      store.statePath(),
+    ),
+  );
   const pluginDir = support.join("claude-plugin");
 
   const attachments = new Attachments(support.join("attachments"));
@@ -272,6 +281,40 @@ export async function compose(host: Host, sys: System): Promise<Composed> {
       watcher.start();
     },
   };
+}
+
+// unreadableWarnings は、保存データが壊れていて表示しないタスクとワークスペースを知らせる文を返す。無ければ空。
+// 読めない理由は画面に出さず、ログに残す。
+export function unreadableWarnings(
+  tasks: readonly task.Unreadable[],
+  workspaces: readonly workspace.Unreadable[],
+  shown: readonly workspace.Workspace[],
+  statePath: fspath.Abs,
+): string[] {
+  const kept = `記録と作業ファイルは残しています。記録: ${statePath.toString()}`;
+  const out: string[] = [];
+  if (tasks.length > 0) {
+    const names = tasks.map((u) => {
+      const name = task.unreadableName(u);
+      const label = name === undefined ? "名前の分からないタスク" : `『${name}』`;
+      const w = shown.find((x) => x.name.toString() === u.workspace);
+      const where = w === undefined ? u.workspace : workspace.displayName(w);
+      return where === undefined ? label : `${label}（${where}）`;
+    });
+    out.push(`保存データが壊れているため、次のタスクを表示していません: ${names.join("、")}。${kept}`);
+  }
+  if (workspaces.length > 0) {
+    const names = workspaces.map((u) => {
+      const name = workspace.unreadableName(u);
+      return name === undefined ? "名前の分からないワークスペース" : `『${name}』`;
+    });
+    out.push(
+      `保存データが壊れているため、次のワークスペースと中のタスクを表示していません: ${names.join("、")}。${kept}`,
+    );
+  }
+  for (const u of tasks) console.warn("タスクの記録を読めません", { name: u.name, err: u.reason });
+  for (const u of workspaces) console.warn("ワークスペースの記録を読めません", { name: u.name, err: u.reason });
+  return out;
 }
 
 // migrateSolo は今あるソロのタスクをリード付きに移し、移したタスクごとに引き継ぎを溜める(起動はしない)。

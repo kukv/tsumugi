@@ -30,6 +30,8 @@ export interface Dirs {
 // TaskLister はタスクの一覧。ワークスペースを閉じてよいかの判定に使う。
 export interface TaskLister {
   list(signal?: AbortSignal): Promise<task.Task[]>;
+  // unreadable は保存データが壊れていて、list に入らないものを返す。
+  unreadable(signal?: AbortSignal): Promise<task.Unreadable[]>;
 }
 
 // RepoScanner は置き場所の下のリポジトリを探す。実装は infra/reposcan に置く。
@@ -70,7 +72,10 @@ export class Service {
     const { locations } = await this.deps.st.load(signal);
     if (locations === undefined) return;
     const found = await this.deps.dirs.scan(locations.workspaceRoot, locations.repoRoots, signal);
+    // 読めない記録は残すので、同じ名前のものを重ねて足さない
+    const broken = await this.deps.repo.unreadable(signal);
     for (const w of found) {
+      if (broken.some((u) => u.name === w.name.toString())) continue;
       await this.deps.repo.save(w, signal);
     }
     await this.deps.repo.markImported(signal);
@@ -85,7 +90,7 @@ export class Service {
   async create(name: workspace.Name, signal?: AbortSignal): Promise<workspace.Workspace> {
     const { locations } = await this.deps.st.load(signal);
     if (locations === undefined) throw new ConflictError(notReady);
-    workspace.requireCreatable(name, await this.deps.repo.list(signal));
+    workspace.requireCreatable(name, await this.deps.repo.list(signal), await this.deps.repo.unreadable(signal));
     const dir = await this.deps.dirs.create(locations.workspaceRoot, name, signal);
     const w = workspace.open(name, dir, []);
     await this.deps.repo.save(w, signal);
@@ -152,13 +157,13 @@ export class Service {
     return { saved: true, current: workspace.policy.draft(next) };
   }
 
-  // ワークスペースを閉じる。タスクが残っていれば ConflictError を投げる。
+  // ワークスペースを閉じる。タスク(読めないものを含む)が残っていれば ConflictError を投げる。
   // removeDir のとき、ディレクトリの中がリンクだけなら消す。ほかのファイルがあれば残し、true(dirKept)を返す。
   // ディレクトリの削除に失敗したときは記録を消さずに投げる(閉じ直せるように)。
   async close(name: workspace.Name, removeDir: boolean, signal?: AbortSignal): Promise<boolean> {
     const w = await this.deps.repo.find(name, signal);
     const ts = await this.deps.ts.list(signal);
-    task.requireNoTasksIn(name, ts);
+    task.requireNoTasksIn(name, ts, await this.deps.ts.unreadable(signal));
     let dirKept = false;
     if (removeDir) {
       const removed = await this.deps.dirs.removeIfOnlyLinks(w.dir, signal);

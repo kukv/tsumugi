@@ -108,7 +108,7 @@ describe("TestCorruptRowIsNotNotFound", () => {
     expect(err).toBeInstanceOf(Error);
     expect(err).not.toBeInstanceOf(NotFoundError);
     expect((err as Error).message).toStartWith(`state.json のタスク ${tk.id.toString()}が壊れています: `);
-    await expect(s.tasks().list()).rejects.toThrow();
+    expect(await s.tasks().list()).toEqual([]);
   });
 });
 

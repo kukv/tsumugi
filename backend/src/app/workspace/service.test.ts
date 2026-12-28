@@ -179,14 +179,15 @@ function closeFixture(onlyLinks: boolean, ...tasks: task.Task[]) {
   const w = dws.open(mustName("alpha"), mustAbs("/ws/alpha"), []);
   const r = new workspacetest.Repository({ items: [w] });
   const dirs = new workspacetest.Dirs({ onlyLinks });
+  const ts = new workspacetest.Tasks({ items: tasks });
   const svc = new Service({
     repo: r,
     dirs,
     repos: new workspacetest.RepoScanner(),
     st: ready(),
-    ts: new workspacetest.Tasks({ items: tasks }),
+    ts,
   });
-  return { svc, r, dirs, w };
+  return { svc, r, dirs, ts, w };
 }
 
 describe("TestCloseRemovesRecordAndDir", () => {
@@ -231,6 +232,27 @@ describe("TestCloseRefusesWhenTasksRemain", () => {
     await expect(svc.close(w.name, true)).rejects.toBeInstanceOf(ConflictError);
     expect(r.items.length).toBe(1);
     expect(dirs.removeCalls).toBe(0);
+  });
+});
+
+describe("読めない記録", () => {
+  test("読めないタスクが残っていれば、記録もディレクトリも消さずに断る", async () => {
+    const { svc, r, dirs, ts, w } = closeFixture(true);
+    ts.broken = [{ workspace: "alpha", name: "fix-login", title: undefined, reason: "x" }];
+    await expect(svc.close(w.name, true)).rejects.toThrow("タスクが残っています: 読み込めないタスク『fix-login』");
+    expect(r.items.length).toBe(1);
+    expect(dirs.removeCalls).toBe(0);
+  });
+
+  test("読めないワークスペースと同じ名前では作らず、取り込みもしない", async () => {
+    const { svc, r, dirs, w } = closeFixture(true);
+    r.items = [];
+    r.broken = [{ name: "alpha", title: undefined, reason: "x" }];
+    dirs.found = [w];
+    await expect(svc.create(w.name)).rejects.toBeInstanceOf(ConflictError);
+    expect(dirs.createCalls).toEqual([]);
+    await svc.importOnce();
+    expect(r.items).toEqual([]);
   });
 });
 

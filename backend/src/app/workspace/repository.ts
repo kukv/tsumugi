@@ -4,6 +4,8 @@ import type * as workspace from "../../domain/workspace/workspace";
 // Repository はワークスペースの保存先。実装は infra/filestore に置く。
 export interface Repository {
   list(signal?: AbortSignal): Promise<workspace.Workspace[]>;
+  // unreadable は保存データが壊れていて、list に入らないものを返す。
+  unreadable(signal?: AbortSignal): Promise<workspace.Unreadable[]>;
   // find は name のワークスペースを返す。なければ NotFoundError を投げる。
   find(name: workspace.Name, signal?: AbortSignal): Promise<workspace.Workspace>;
   save(w: workspace.Workspace, signal?: AbortSignal): Promise<void>;
