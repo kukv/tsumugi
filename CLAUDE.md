@@ -26,7 +26,7 @@
 | `web-test` | 画面のテスト(`frontend/` で `bun run test`) |
 | `web-lint` | 画面の Oxlint(`frontend/` で `bun run lint`) |
 | `web-format` | 画面の整形。Oxfmt で書き換える(`frontend/` で `bun run format`)。CI は `format:check` で確かめる |
-| `e2e` | ビルドした本物のアプリを動かす E2E(`e2e/`)。先にアプリをビルドする。macOS では、ターミナルにアクセシビリティの許可が要る |
+| `e2e` | ビルドした本物のアプリを動かす E2E(`e2e/`)。先にアプリをビルドする。macOS では、ターミナルにアクセシビリティ(macOS 27 からは「デバイスの制御とデータへのアクセス」)の許可が要る |
 | `release` | 次の版(`yyyy.MM.dd.NNN`)のタグを `origin/main` に打って push する。確認のあと、リリースが始まる |
 | `storybook` | Storybook を起動する |
 
