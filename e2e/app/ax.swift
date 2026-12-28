@@ -160,5 +160,18 @@ case "probe-covered":
   check(AXUIElementPerformAction(only(args[4...5]), kAXPressAction as CFString), "押せません")
   Thread.sleep(forTimeInterval: 1.5)
   output(["前": before ?? "見えている", "後": covering(app, behind) ?? "見えている"])
+// 確かめ用: 要素ごとの位置・大きさと、真ん中に見えているもの
+case "probe-frames":
+  walk(only(args[2...])) { e, depth in
+    var p = CGPoint.zero
+    var z = CGSize.zero
+    var f = CGRect.zero
+    if let v = attribute(e, kAXPositionAttribute) { AXValueGetValue(v as! AXValue, .cgPoint, &p) }
+    if let v = attribute(e, kAXSizeAttribute) { AXValueGetValue(v as! AXValue, .cgSize, &z) }
+    if let v = attribute(e, "AXFrame") { AXValueGetValue(v as! AXValue, .cgRect, &f) }
+    print(
+      String(repeating: "  ", count: depth)
+        + "\(string(e, kAXRoleAttribute))「\(name(e))」 pos=\(p) size=\(z) frame=\(f) → \(covering(app, e) ?? "見えている")")
+  }
 default: fail("知らない命令: \(args[0])")
 }
