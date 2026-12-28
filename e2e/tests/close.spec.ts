@@ -52,3 +52,28 @@ test("アーカイブすると、フォルダは残り、戻せる", async ({ ap
   await send(page, "戻したあと");
   await expect(replies(page)).toContainText("受け取りました: 戻したあと");
 });
+
+// 許可の答えを待っているあいだは、claude が動いたまま
+test("claude が動いているタスクをアーカイブすると、止まり、戻して続けられる", async ({ app }) => {
+  const { page } = app;
+  await openTask(app);
+  const conversation = page.getByRole("region", { name: "会話" });
+  await send(page, "許可をください");
+  await expect(conversation.getByText("実行の許可を求めています")).toBeVisible();
+
+  await choose(page, "アーカイブ");
+  const dialog = page.getByRole("dialog", { name: "タスクをアーカイブ" });
+  await dialog.getByRole("button", { name: "アーカイブ" }).click();
+  const archived = page.getByRole("button", { name: "アーカイブ済み 1" });
+  await expect(archived).toBeVisible();
+  await expect(rowMenu(page)).toHaveCount(0);
+
+  await archived.click();
+  await page.getByRole("button", { name: "greet を戻す" }).click();
+  await expect(rowMenu(page)).toBeVisible();
+  await expect(page.getByRole("article", { name: "あなた" })).toContainText("許可をください");
+  // 止めたときに、待っていた確認が無効になっている
+  await expect(conversation.getByText("プロセスが停止したため無効になりました")).toBeVisible();
+  await send(page, "戻したあと");
+  await expect(replies(page)).toContainText("受け取りました: 戻したあと");
+});
