@@ -30,7 +30,15 @@ export type PeerView = { id: string; name: string };
 export type DistroView = { name: string; on: boolean };
 
 // RemoteSettingsView は手元の PC のリモート接続の設定。on は、ほかの PC からの接続を受け付けるか。
-export type RemoteSettingsView = { on: boolean; peers: PeerView[]; distros: DistroView[] };
+// ready は、この版で受け付けを使えるか。false で distros も空なら、画面は欄ごと出さない。
+// problem は、on なのに接続を受けられていない理由。無ければ ""。
+export type RemoteSettingsView = {
+  ready: boolean;
+  on: boolean;
+  problem: string;
+  peers: PeerView[];
+  distros: DistroView[];
+};
 
 // PairingView はペアリングのコード。expiresAt は期限(ISO 8601)。
 export type PairingView = { code: string; expiresAt: string };
