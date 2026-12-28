@@ -39,7 +39,7 @@ export function sdkOptions(opts: StartOptions, parts: SdkParts): Options {
     if (opts.resumeAt !== "") o.resumeSessionAt = opts.resumeAt;
   }
   const { choice } = opts;
-  if (!choice.model.isZero()) o.model = choice.model.toString();
+  if (choice.model !== undefined) o.model = choice.model.toString();
   if (choice.effort !== "") o.effort = choice.effort;
   // 値は確かめずに渡す(知らない値は claude が断る)
   if (opts.permissionMode !== "") o.permissionMode = opts.permissionMode as PermissionMode;

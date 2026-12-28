@@ -32,7 +32,7 @@ function toRecord(r: AppliedRow): model.AppliedRecord {
 function toRow(r: model.AppliedRecord): AppliedRow {
   return {
     agent: r.agent.toString(),
-    model: r.choice.model.toString(),
+    model: r.choice.model?.toString() ?? "",
     effort: r.choice.effort,
     name: r.applied.name,
     appliedEffort: r.applied.effort,

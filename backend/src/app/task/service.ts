@@ -172,8 +172,8 @@ export class Service {
     });
   }
 
-  // rename はタスクの表示名を title にして保存し、TaskChanged を発行する。空の値の title は表示名を消す。
-  async rename(id: task.ID, title: task.Title, signal?: AbortSignal): Promise<void> {
+  // rename はタスクの表示名を title にして保存し、TaskChanged を発行する。title が undefined なら表示名を消す。
+  async rename(id: task.ID, title: task.Title | undefined, signal?: AbortSignal): Promise<void> {
     await this.deps.tasks.update(id, (cur) => cur.rename(title), signal);
     this.deps.publisher.publish({ type: "TaskChanged", task: id });
   }
@@ -267,7 +267,7 @@ export class Service {
 
   // dirtiness は worktree ごとの未コミット・未 push を返す(キーは worktree の toString())。
   // worktree のディレクトリが無ければ、ブランチのコミットだけで数える。
-  // ブランチの無い worktree(Worktree.branch が空)は detached で、数えるブランチが無いので、
+  // ブランチの無い worktree(Worktree.branch が undefined)は detached で、数えるブランチが無いので、
   // ディレクトリが無ければ clean とする。
   private async dirtiness(t: task.Task, signal?: AbortSignal): Promise<Map<string, task.Dirtiness>> {
     const d = new Map<string, task.Dirtiness>();
@@ -276,7 +276,7 @@ export class Service {
       let dirt = new task.Dirtiness({});
       if (present) {
         dirt = await this.deps.git.dirtiness(w.dir, signal);
-      } else if (!w.branch.isZero()) {
+      } else if (w.branch !== undefined) {
         dirt = await this.deps.git.branchDirtiness(w.repoDir, w.branch, signal);
       }
       d.set(w.dir.toString(), dirt);
@@ -369,7 +369,7 @@ export class Service {
     }
     await this.deps.dirs.removeAll(t.dir, signal);
     for (const { repoDir, branch: b, base } of [...t.agents, ...t.checkouts]) {
-      if (b.isZero()) continue;
+      if (b === undefined) continue;
       if (!discard) {
         await this.deps.git.deleteBranchIfMerged(repoDir, b, base, signal);
       } else if (!b.equals(base)) {

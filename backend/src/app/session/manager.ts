@@ -39,7 +39,7 @@ const errClosing = "アプリを終了しています";
 
 // SpecFunc はエージェントを起動するときの指定を組む。resume と resumeAt は Manager が入れる。
 // 投げたら起動せず、prepare の失敗と同じく stopped に戻して投げ直す。
-export type SpecFunc = (t: task.Task, a: agent.Agent, signal?: AbortSignal) => Promise<StartOptions>;
+export type SpecFunc = (t: task.Task, a: agent.Member, signal?: AbortSignal) => Promise<StartOptions>;
 
 export type Deps = {
   readonly cli: Adapter;
@@ -136,15 +136,15 @@ type Started = {
 // Internals は recover.ts と rewrite.ts が使う、Manager の中の手続き。
 export type Internals = {
   readonly deps: Deps;
-  find(id: agent.ID, signal?: AbortSignal): Promise<{ t: task.Task; a: agent.Agent }>;
-  updateAgent(id: agent.ID, fn: (a: agent.Agent) => agent.Agent, signal?: AbortSignal): Promise<void>;
+  find(id: agent.ID, signal?: AbortSignal): Promise<{ t: task.Task; a: agent.Member }>;
+  updateAgent(id: agent.ID, fn: (a: agent.Member) => agent.Member, signal?: AbortSignal): Promise<void>;
   startAndFlush(id: agent.ID, e: Entry, signal?: AbortSignal): Promise<Process>;
   requeueLost(id: agent.ID, e: Entry, signal?: AbortSignal): Promise<void>;
   ensureStarted(
     id: agent.ID,
     e: Entry,
     t: task.Task,
-    a: agent.Agent,
+    a: agent.Member,
     planned: timeline.Resumption | undefined,
     signal?: AbortSignal,
   ): Promise<Started>;
@@ -291,7 +291,7 @@ export class Manager {
     id: agent.ID,
     e: Entry,
     t: task.Task,
-    a: agent.Agent,
+    a: agent.Member,
     planned: timeline.Resumption | undefined,
     signal?: AbortSignal,
   ): Promise<Started> {
@@ -399,7 +399,7 @@ export class Manager {
   }
 
   // models は画面で選ぶモデルの一覧(先頭は既定)を返す。最後の一覧を読めないときはログに残し、既定だけを返す。
-  async models(signal?: AbortSignal): Promise<readonly model.Model[]> {
+  async models(signal?: AbortSignal): Promise<readonly model.Option[]> {
     let last: readonly model.Model[] = [];
     try {
       last = await this.deps.models.last(signal);
@@ -557,7 +557,7 @@ export class Manager {
   // 書き直しが済んでいなければ、戻り先も入れる(戻り先が無ければ再開せず、新しいセッションで始める)。
   private async spec(
     t: task.Task,
-    a: agent.Agent,
+    a: agent.Member,
     resumption: timeline.Resumption | undefined,
     signal?: AbortSignal,
   ): Promise<StartOptions> {
@@ -715,7 +715,7 @@ export class Manager {
   // リードの会話は、エージェントとのやり取りを作業の行にして組む(timeline.buildLead)。
   // タスクを閉じて消えたエージェントは、記録も消えているので空を返す(閉じた直後の取り直しでエラーを出さない)。
   async timeline(id: agent.ID, signal?: AbortSignal): Promise<readonly timeline.Item[]> {
-    let a: agent.Agent;
+    let a: agent.Member;
     try {
       ({ a } = await this.find(id, signal));
     } catch (err) {
@@ -804,7 +804,7 @@ export class Manager {
 
   // updateAgent は保存してあるエージェントを読み直し、fn を当てて書き込む。
   // 同じタスクの別のエージェントの pump や ws_spawn も同時にタスクを書くので、読み直しと書き込みを update の中で行う。
-  private async updateAgent(id: agent.ID, fn: (a: agent.Agent) => agent.Agent, signal?: AbortSignal): Promise<void> {
+  private async updateAgent(id: agent.ID, fn: (a: agent.Member) => agent.Member, signal?: AbortSignal): Promise<void> {
     const t = await this.deps.agents.findByAgent(id, signal);
     await this.deps.agents.update(t.id, (cur) => cur.replaceAgent(fn(cur.agent(id))), signal);
   }
@@ -849,7 +849,7 @@ export class Manager {
     return recover.requeueLost(this.internals, id, e, signal);
   }
 
-  private async find(id: agent.ID, signal?: AbortSignal): Promise<{ t: task.Task; a: agent.Agent }> {
+  private async find(id: agent.ID, signal?: AbortSignal): Promise<{ t: task.Task; a: agent.Member }> {
     const t = await this.deps.agents.findByAgent(id, signal);
     return { t, a: t.agent(id) };
   }

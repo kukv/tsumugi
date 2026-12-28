@@ -1,6 +1,6 @@
 // 選んだリポの置き場所。
 import * as agent from "../agent/agent";
-import * as branch from "../branch/branch";
+import type * as branch from "../branch/branch";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type * as fspath from "../fspath/fspath";
 import * as repo from "../repo/repo";
@@ -21,8 +21,8 @@ export type Checkout = {
   readonly repoDir: fspath.Abs; // 本体(repo.dir() と同じ)
   readonly worktree: fspath.Abs;
   readonly base: branch.Name; // デフォルトブランチ
-  // リードが切ったブランチ。ゼロ値なら detached。エージェントが切ったブランチは agent.Agent が持つ。
-  readonly branch: branch.Name;
+  // リードが切ったブランチ。undefined なら detached。エージェントが切ったブランチは agent.Agent が持つ。
+  readonly branch: branch.Name | undefined;
 };
 
 // 選んだリポごとの置き場所 <taskDir>/<名前> を、選んだ順に決める。
@@ -61,7 +61,7 @@ export function currentCheckouts(t: Task): readonly Checkout[] {
     repoDir: a.repoDir,
     worktree: a.worktree,
     base: a.base,
-    branch: branch.zeroName,
+    branch: undefined,
   }));
 }
 
@@ -100,7 +100,7 @@ function plan(taskDir: fspath.Abs, existing: readonly Checkout[], picks: readonl
       repoDir: p.repoDir,
       worktree: taskDir.join(raw),
       base: p.base,
-      branch: branch.zeroName,
+      branch: undefined,
     });
   }
   return cs;

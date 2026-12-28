@@ -54,7 +54,7 @@ export type Env = {
   applied: sessiontest.AppliedStore;
   watch: sessiontest.Watch;
   id: agent.ID;
-  a: agent.Agent;
+  a: agent.Member;
   // failSpec は以後の起動の指定の組み立てが err を投げるようにする。
   failSpec: (err: unknown) => void;
   // tick は時計を 1 秒進める(既定では now で止まっている)。
@@ -319,7 +319,7 @@ export function waitStarts(e: Env, n: number): Promise<void> {
   return waitFor(e, "starts", () => e.cli.starts().length === n);
 }
 
-export async function saved(e: Env): Promise<agent.Agent> {
+export async function saved(e: Env): Promise<agent.Member> {
   const tk = await e.store.findByAgent(e.id);
   return tk.agent(e.id);
 }

@@ -11,7 +11,7 @@ export { Candidate, judge, message, type Problem, resolve, selectable } from "./
 // Path のコンストラクタはクラスの外から呼べないので、モジュールの中の生成だけをここで受け取る
 let create: (value: fspath.Abs) => Path;
 
-// リポジトリの本体の絶対パス。空の値(zeroPath)は「リポジトリ無し」。
+// リポジトリの本体の絶対パス。
 export class Path {
   private readonly value: fspath.Abs;
 
@@ -48,14 +48,7 @@ export class Path {
   equals(other: Path): boolean {
     return equalFold(this.toString(), other.toString());
   }
-
-  isZero(): boolean {
-    return this.value.isZero();
-  }
 }
-
-// 「リポジトリ無し」の値。
-export const zeroPath: Path = create(fspath.zeroAbs);
 
 // 絶対パスで、フォルダ名が [A-Za-z0-9._-]+ であることを確かめる。
 // フォルダ名は worktree のディレクトリ名とエージェント名になるので、エージェント名と同じ規則にする。

@@ -10,7 +10,7 @@ const control = /[\x00-\x1f\x7f-\x9f]/u;
 
 let create: (value: string) => Title;
 
-// タスクの表示名(タスク名とは別)。空の値(zeroTitle)は「付けていない」。
+// タスクの表示名(タスク名とは別)。
 export class Title {
   private readonly value: string;
 
@@ -22,10 +22,6 @@ export class Title {
     create = (value) => new Title(value);
   }
 
-  isZero(): boolean {
-    return this.value === "";
-  }
-
   toString(): string {
     return this.value;
   }
@@ -35,12 +31,10 @@ export class Title {
   }
 }
 
-// 「付けていない」の値。
-export const zeroTitle: Title = create("");
-
-// 前後の空白を落として表示名にする。空白だけなら zeroTitle。
-export function newTitle(raw: string): Title {
+// 前後の空白を落として表示名にする。空白だけなら「付けていない」(undefined)。
+export function parseTitle(raw: string): Title | undefined {
   const v = trimSpace(raw);
+  if (v === "") return undefined;
   if (control.test(v)) {
     throw new ValidationError("タスクの名前に改行などの制御文字は使えません");
   }

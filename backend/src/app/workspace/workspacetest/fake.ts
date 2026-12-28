@@ -169,7 +169,7 @@ export class Settings implements SettingsReader {
   err: unknown; // load が投げるエラー
 
   constructor(init: { value?: settings.Settings; err?: unknown } = {}) {
-    this.value = init.value ?? new settings.Settings({ locations: settings.zeroLocations });
+    this.value = init.value ?? new settings.Settings({ locations: undefined });
     this.err = init.err;
   }
 

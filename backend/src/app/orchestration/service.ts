@@ -261,7 +261,7 @@ export class Service implements WsHandlers {
   }
 
   // copyToLead は利用者が a に書いた文の写しをリードに届ける。a がリードか、リードがいなければ何もしない。届かなくてもログに残すだけにする。
-  private async copyToLead(t: task.Task, a: agent.Agent, text: string, signal?: AbortSignal): Promise<void> {
+  private async copyToLead(t: task.Task, a: agent.Member, text: string, signal?: AbortSignal): Promise<void> {
     const o = task.userCopyTo(t, a.id);
     if (o === undefined) {
       return;

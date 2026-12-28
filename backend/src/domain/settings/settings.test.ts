@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import * as fspathtest from "../../fspathtest/fspathtest";
 import { ValidationError } from "../errors";
-import * as fspath from "../fspath/fspath";
 import * as settings from "./settings";
 
 describe("TestNewLocations", () => {
@@ -14,13 +13,13 @@ describe("TestNewLocations", () => {
       "入力が正しくありません: リポジトリの置き場所を 1 つ以上指定してください",
     );
     // ワークスペースの置き場所が無い
-    expect(() => settings.newLocations([abs("/a")], fspath.zeroAbs)).toThrow(ValidationError);
+    expect(() => settings.newLocations([abs("/a")], undefined)).toThrow(ValidationError);
 
     const got = settings.newLocations([abs("/a"), abs("/A"), abs("/b")], abs("/w"));
     expect(got.repoRoots).toEqual([abs("/a"), abs("/b")]);
 
     // 置き場所が無いのに ready でない
-    expect(new settings.Settings({ locations: settings.zeroLocations }).ready()).toBe(false);
+    expect(new settings.Settings({ locations: undefined }).ready()).toBe(false);
     // 置き場所があるのに ready
     expect(new settings.Settings({ locations: got }).ready()).toBe(true);
   });

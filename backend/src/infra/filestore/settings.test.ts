@@ -59,8 +59,8 @@ describe("TestSettingsIgnoresLegacyTerminalCommand", () => {
     const repo = open(dir).settings();
 
     const got = await repo.load();
-    expect(got.locations.repoRoots).toEqual([fspathtest.abs("/src")]);
-    expect(got.locations.workspaceRoot).toEqual(fspathtest.abs("/w"));
+    expect(got.locations?.repoRoots).toEqual([fspathtest.abs("/src")]);
+    expect(got.locations?.workspaceRoot).toEqual(fspathtest.abs("/w"));
     await repo.save(got);
   });
 });

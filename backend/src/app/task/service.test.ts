@@ -63,7 +63,6 @@ describe("TestMigrateSolo", () => {
     const m = first(got.migrated);
     expect(m.id).toEqual(solo.id);
     expect(m.mode).toBe("lead");
-    expect(leadOf(m).role === "lead").toBe(true);
     expect(leadOf(m).worktree).toEqual(solo.dir);
     // 元のエージェントはリードにならず、そのまま agents に残る。チェックアウトはその worktree だけ
     expect(m.agents).toEqual(solo.agents);
@@ -143,7 +142,6 @@ describe("TestCreateWithLead", () => {
     expect(got.checkouts.length).toBe(2);
     expect(got.agents.length).toBe(0);
     const o = leadOf(got);
-    expect(o.role === "lead").toBe(true);
     expect(o.worktree).toEqual(got.dir);
     expect(got.dir.toString()).toBe(path("/ws/alpha/tasks/fix-login"));
     expect(e.tasks.items.length).toBe(1);
@@ -152,7 +150,7 @@ describe("TestCreateWithLead", () => {
     const wantDirs = [abs("/ws/alpha/tasks/fix-login/aurora"), abs("/ws/alpha/tasks/fix-login/stratus")];
     expect(paths(adds)).toEqual(wantDirs);
     expect(at(adds, 1).repoDir.toString()).toBe(path("/ghq/github.com/kukv/stratus"));
-    expect(at(adds, 1).branch.toString()).toBe("main");
+    expect(at(adds, 1).branch?.toString()).toBe("main");
     const c = at(got.checkouts, 1);
     expect(c.name.toString()).toBe("stratus");
     expect(c.worktree).toEqual(at(wantDirs, 1));
@@ -312,7 +310,7 @@ describe("TestCreateNameWithSlash", () => {
 describe("TestCreateNeedBase", () => {
   test("CreateNeedBase", async () => {
     const e = newEnv();
-    e.git.defaultName = branch.zeroName;
+    e.git.defaultName = undefined;
     e.git.remote = [branch.newName("develop"), branch.newName("trunk")];
 
     const err = await caught(e.svc.create(e.in));
@@ -441,7 +439,7 @@ describe("TestCloseAfterWorktreeRemovedKeepsUnpushed", () => {
     const e = newEnv();
     const tk = await branchedTask(e);
     e.dirs.drop(first(tk.agents).worktree);
-    e.git.branchDirt.set(tk.branch.toString(), new task.Dirtiness({ unpushed: 2 }));
+    e.git.branchDirt.set("fix-login", new task.Dirtiness({ unpushed: 2 }));
 
     const blockers = await e.svc.checkClose(tk.id);
     expect(blockers.length).toBe(1);
@@ -816,7 +814,7 @@ describe("TestDiscard", () => {
     // 変更の有無は調べない
     expect(e.git.methods()).toEqual(["RemoveWorktree", "DeleteBranch"]);
     expect(at(e.git.calls, 0).force).toBe(true);
-    expect(e.git.hasBranch(a.repoDir, a.branch)).toBe(false);
+    expect(e.git.hasBranch(a.repoDir, branch.newName("fix-login"))).toBe(false);
     const ids = tk.members().map((m) => m.id);
     expect(e.stopper.retired).toEqual(ids);
     expect(e.timeline.deleted).toEqual(ids);

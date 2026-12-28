@@ -551,7 +551,7 @@ describe("TestMembersText", () => {
   test("MembersText", () => {
     const br = newAgent("aurora");
     const zt = newAgent("warden-tf");
-    const app = newAgent("app").with({ branch: branch.zeroName });
+    const app = newAgent("app").with({ branch: undefined });
     const got = membersText([
       { agent: br, status: "working" },
       { agent: zt, status: "idle" },

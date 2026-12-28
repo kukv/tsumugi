@@ -143,7 +143,7 @@ describe("handlers", () => {
   test("need_base は repo・repoPath・candidates つきで返す", async () => {
     const e = env([workspace.open(workspace.newName("alpha"), fspathtest.abs("/ws/alpha"), [])]);
     // デフォルトブランチが分からず、リモートに候補がある
-    e.git.defaultName = branch.zeroName;
+    e.git.defaultName = undefined;
     e.git.remote = [branch.newName("develop"), branch.newName("trunk")];
 
     const got = await e.h.createTask({

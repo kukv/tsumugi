@@ -51,7 +51,7 @@ describe("TestAddByName", () => {
     const add = at(e.git.called("AddDetachedWorktree"), 0);
     expect(add.repoDir).toEqual(abs(nimbus));
     expect(add.path).toEqual(abs(`${taskDir}/nimbus`));
-    expect(add.branch.toString()).toBe("main");
+    expect(add.branch?.toString()).toBe("main");
     const saved = await e.tasks.find(tk.id);
     expect(saved.checkouts.map((c) => c.name.toString())).toEqual(["aurora", "stratus", "nimbus"]);
     expect(e.pub.events()).toEqual([{ type: "TaskChanged", task: tk.id }]);
@@ -198,7 +198,7 @@ describe("TestAddFetchFails", () => {
 describe("TestAddNeedBase", () => {
   test("デフォルトブランチが分からない", async () => {
     const { e, tk } = await addEnv();
-    e.git.defaultName = branch.zeroName;
+    e.git.defaultName = undefined;
     e.git.remote = [branch.newName("main"), branch.newName("develop")];
 
     const err = await caught(e.svc.add(tk.id, "nimbus", undefined));
@@ -211,7 +211,7 @@ describe("TestAddNeedBase", () => {
 
   test("リモートにブランチが無い", async () => {
     const { e, tk } = await addEnv();
-    e.git.defaultName = branch.zeroName;
+    e.git.defaultName = undefined;
     e.git.remote = [];
 
     const err = await caught(e.svc.add(tk.id, "nimbus", undefined));
@@ -224,10 +224,10 @@ describe("TestAddNeedBase", () => {
 
   test("base を渡せば足せる", async () => {
     const { e, tk } = await addEnv();
-    e.git.defaultName = branch.zeroName;
+    e.git.defaultName = undefined;
 
     const got = await e.svc.add(tk.id, "nimbus", branch.newName("develop"));
     expect(got.checkout.base.toString()).toBe("develop");
-    expect(at(e.git.called("AddDetachedWorktree"), 0).branch.toString()).toBe("develop");
+    expect(at(e.git.called("AddDetachedWorktree"), 0).branch?.toString()).toBe("develop");
   });
 });

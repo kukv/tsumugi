@@ -43,7 +43,7 @@ export type SpecDeps = {
 // spec はエージェントかリードを起動するときの指定を組む。resume は session の Manager が入れる。
 // 承認の設定と方針とサンドボックスの範囲は起動のたびに読むので、動いているセッションには次の再開まで効かない。
 // git の置き場を引けなければ投げる(縛らずに起動しない)。
-export async function spec(t: task.Task, a: agent.Agent, d: SpecDeps, signal?: AbortSignal): Promise<StartOptions> {
+export async function spec(t: task.Task, a: agent.Member, d: SpecDeps, signal?: AbortSignal): Promise<StartOptions> {
   const w = await d.workspaces.find(t.workspace, signal);
   const tail = withPolicy(await readPolicy(w.dir, a.role, d, signal));
   const tools = wsTools(a.role, a.id, d.handlers(), w.specReview);
@@ -105,7 +105,10 @@ function withPolicy(body: string): string {
 // 自分の承認の状態を見る(ガードは道具のたびに引くので、fs や git には触れない)。タスクから消えていれば NotFoundError を投げ、ガードが拒否する。
 function agentGuard(t: task.Task, a: agent.Agent, d: SpecDeps, review: boolean): AgentGuard {
   const approved = review
-    ? async (signal?: AbortSignal) => (await d.tasks.find(t.id, signal)).agent(a.id).approval === "approved"
+    ? async (signal?: AbortSignal) => {
+        const now = (await d.tasks.find(t.id, signal)).agent(a.id);
+        return now.role === "agent" && now.approval === "approved";
+      }
     : async () => true;
   return { kind: "agent", worktree: a.worktree, taskDir: t.dir, approved };
 }
@@ -134,8 +137,10 @@ async function leadScope(t: task.Task, d: SpecDeps, signal?: AbortSignal): Promi
 // rolePrompt はエージェントの役割の指示。タスクには必ずリードがいる前提で、報告の宛先を lead にする。
 // 承認を求めるワークスペース(review)で承認待ちなら、実装の前に spec を送るよう足す。
 function rolePrompt(t: task.Task, a: agent.Agent, review: boolean): string {
-  let p = `あなたはタスク『${t.name.toString()}』のエージェント ${a.name.toString()} です。担当は worktree \`${a.worktree.toString()}\` とブランチ \`${a.branch.toString()}\` だけです。`;
-  if (a.branch.isZero()) {
+  let p: string;
+  if (a.branch !== undefined) {
+    p = `あなたはタスク『${t.name.toString()}』のエージェント ${a.name.toString()} です。担当は worktree \`${a.worktree.toString()}\` とブランチ \`${a.branch.toString()}\` だけです。`;
+  } else {
     p = `あなたはタスク『${t.name.toString()}』のエージェント ${a.name.toString()} です。担当は worktree \`${a.worktree.toString()}\` だけです。ブランチはまだありません。コードを変える前に、内容に合う名前を付けて \`ws_branch\` を呼んでください。`;
   }
   p += "作業を始める前に `tsumugi:agent-rules` スキルを使ってください。";

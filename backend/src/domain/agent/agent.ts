@@ -1,11 +1,11 @@
 // worktree ごとに動くエージェントの値と集約。
-import * as branch from "../branch/branch";
+import type * as branch from "../branch/branch";
 import { quote, ValidationError } from "../errors";
-import * as fspath from "../fspath/fspath";
+import type * as fspath from "../fspath/fspath";
 import { newUUIDv7, parseUUID, uuidV7Time } from "../id";
-import * as repo from "../repo/repo";
+import type * as repo from "../repo/repo";
 import * as timeline from "../timeline/timeline";
-import { type Title, zeroTitle } from "./title";
+import type { Title } from "./title";
 
 // transition.ts の関数も agent.next のように呼べるようにする
 export * from "./transition";
@@ -141,7 +141,7 @@ export function parseRole(raw: string): Role {
   throw new ValidationError(`エージェントの役割 ${quote(raw)} が正しくありません`);
 }
 
-// エージェントの spec の承認の状態。リードは approved で作る。
+// エージェントの spec の承認の状態。
 export type Approval = "pending" | "approved";
 
 // initialApproval はエージェントを作るときの承認の状態。作るリードのセッションが承認を求める(review)なら承認待ちで作る。
@@ -152,13 +152,12 @@ export function initialApproval(review: boolean): Approval {
 // Agent の組み立てに使う値。approval を省けば承認済み、title を省けば「付けていない」。
 export type AgentInit = {
   readonly id: ID;
-  readonly role: Role;
   readonly name: Name;
   readonly title?: Title;
   readonly repo: repo.Path;
   readonly repoDir: fspath.Abs;
   readonly worktree: fspath.Abs;
-  readonly branch: branch.Name;
+  readonly branch: branch.Name | undefined;
   readonly base: branch.Name;
   readonly session?: SessionID;
   readonly approval?: Approval;
@@ -166,16 +165,16 @@ export type AgentInit = {
 
 // 1 つの worktree で動くエージェント。
 export class Agent {
+  readonly role = "agent";
   readonly id: ID;
-  readonly role: Role;
   // 宛先と worktree のディレクトリの名前。
   readonly name: Name;
-  // 画面に出す名前。付けていなければ空の値で、表示には displayName を使う。
-  readonly title: Title;
+  // 画面に出す名前。付けていなければ undefined で、表示には displayName を使う。
+  readonly title: Title | undefined;
   readonly repo: repo.Path;
   readonly repoDir: fspath.Abs; // リポジトリの本体
   readonly worktree: fspath.Abs;
-  readonly branch: branch.Name;
+  readonly branch: branch.Name | undefined; // まだ切っていなければ undefined
   readonly base: branch.Name; // デフォルトブランチ
   readonly approval: Approval;
 
@@ -183,9 +182,8 @@ export class Agent {
 
   constructor(init: AgentInit) {
     this.id = init.id;
-    this.role = init.role;
     this.name = init.name;
-    this.title = init.title ?? zeroTitle;
+    this.title = init.title;
     this.repo = init.repo;
     this.repoDir = init.repoDir;
     this.worktree = init.worktree;
@@ -202,14 +200,13 @@ export class Agent {
 
   // 画面に出す名前を返す。表示名を付けていなければ名前。
   displayName(): string {
-    return this.title.isZero() ? this.name.toString() : this.title.toString();
+    return (this.title ?? this.name).toString();
   }
 
   // changes のフィールドを差し替えたコピーを返す。元の Agent は変えない。
   with(changes: Partial<AgentInit>): Agent {
     return new Agent({
       id: this.id,
-      role: this.role,
       name: this.name,
       title: this.title,
       repo: this.repo,
@@ -234,6 +231,41 @@ export class Agent {
   }
 }
 
+// タスクのディレクトリで動く、タスクのリード。リポ・ブランチ・表示名・spec の承認は持たない。
+export class Lead {
+  readonly role = "lead";
+  readonly id: ID;
+  readonly name: Name;
+  readonly worktree: fspath.Abs; // タスクのディレクトリ
+
+  private readonly sessionID: SessionID | undefined;
+
+  constructor(init: { readonly id: ID; readonly worktree: fspath.Abs; readonly session?: SessionID }) {
+    this.id = init.id;
+    this.name = leadName();
+    this.worktree = init.worktree;
+    this.sessionID = init.session;
+  }
+
+  // セッション ID を返す。まだ無ければ undefined。
+  session(): SessionID | undefined {
+    return this.sessionID;
+  }
+
+  // 画面に出す名前を返す。
+  displayName(): string {
+    return this.name.toString();
+  }
+
+  // セッション ID を持つコピーを返す(undefined なら「まだ無い」に戻す)。元の値は変えない。
+  withSession(s: SessionID | undefined): Lead {
+    return new Lead({ id: this.id, worktree: this.worktree, session: s });
+  }
+}
+
+// タスクで動くもの。role で分ける。
+export type Member = Lead | Agent;
+
 // エージェントを作る。
 export function newAgent(
   id: ID,
@@ -241,11 +273,11 @@ export function newAgent(
   r: repo.Path,
   repoDir: fspath.Abs,
   worktree: fspath.Abs,
-  br: branch.Name,
+  br: branch.Name | undefined,
   base: branch.Name,
   approval: Approval,
 ): Agent {
-  return new Agent({ id, role: "agent", name, repo: r, repoDir, worktree, branch: br, base, approval });
+  return new Agent({ id, name, repo: r, repoDir, worktree, branch: br, base, approval });
 }
 
 // リードの名前。timeline.fromLead と同じ文字列。
@@ -263,16 +295,7 @@ export function isLeadName(n: Name): boolean {
   return n.equals(leadName()) || n.equals(legacyLeadName());
 }
 
-// タスクのディレクトリで動くリードを作る。リポとブランチは持たない。
-export function newLead(id: ID, taskDir: fspath.Abs): Agent {
-  return new Agent({
-    id,
-    role: "lead",
-    name: leadName(),
-    repo: repo.zeroPath,
-    repoDir: fspath.zeroAbs,
-    worktree: taskDir,
-    branch: branch.zeroName,
-    base: branch.zeroName,
-  });
+// タスクのディレクトリで動くリードを作る。
+export function newLead(id: ID, taskDir: fspath.Abs): Lead {
+  return new Lead({ id, worktree: taskDir });
 }

@@ -11,7 +11,6 @@ const control = /[\x00-\x1f\x7f-\x9f]/u;
 let create: (value: string) => Title;
 
 // ワークスペースの表示名(作ったときの名前とは別)。ディレクトリ名にはしないので "/" や先頭の "." も使える。
-// 空の値(zeroTitle)は「付けていない」。
 export class Title {
   private readonly value: string;
 
@@ -23,10 +22,6 @@ export class Title {
     create = (value) => new Title(value);
   }
 
-  isZero(): boolean {
-    return this.value === "";
-  }
-
   toString(): string {
     return this.value;
   }
@@ -35,9 +30,6 @@ export class Title {
     return this.value === other.value;
   }
 }
-
-// 「付けていない」の値。
-export const zeroTitle: Title = create("");
 
 // 前後の空白を落として表示名にする。空白だけなら ValidationError。
 export function newTitle(raw: string): Title {

@@ -12,8 +12,8 @@ const choice = (id: string, effort: model.Effort) => new model.Choice({ model: m
 
 describe("ID", () => {
   test("claude のモデルの名前を受け付け、空は既定にする", () => {
-    expect(model.parseID("claude-opus-5-6[1m]").toString()).toBe("claude-opus-5-6[1m]");
-    expect(model.parseID("").isZero()).toBe(true);
+    expect(model.parseID("claude-opus-5-6[1m]")?.toString()).toBe("claude-opus-5-6[1m]");
+    expect(model.parseID("")).toBeUndefined();
   });
 
   test("オプションに見える名前と、空白や制御文字を断る", () => {
@@ -31,8 +31,8 @@ test("知らないエフォートを断る", () => {
 });
 
 test("options は既定を先頭に置き、claude の default を除く", () => {
-  expect(model.options(list).map((m) => [m.id.toString(), m.name, m.efforts.length])).toEqual([
-    ["", "既定", 5],
+  expect(model.options(list).map((m) => [m.id?.toString(), m.name, m.efforts.length])).toEqual([
+    [undefined, "既定", 5],
     ["opus", "Opus", 3],
     ["haiku", "Haiku", 0],
   ]);

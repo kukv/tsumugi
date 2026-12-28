@@ -139,7 +139,7 @@ export type Call = {
   readonly repoDir: fspath.Abs;
   readonly path: fspath.Abs; // worktree のパス
   // branchExists・switchCreate・undoSwitchCreate・deleteBranchIfMerged のブランチ、addDetachedWorktree・detach の base
-  readonly branch: branch.Name;
+  readonly branch: branch.Name | undefined;
   readonly force: boolean; // removeWorktree の force
 };
 
@@ -154,7 +154,7 @@ function refKey(r: Ref): string {
 }
 
 function call(c: Partial<Call> & { method: string }): Call {
-  return { repoDir: fspath.zeroAbs, path: fspath.zeroAbs, branch: branch.zeroName, force: false, ...c };
+  return { repoDir: fspath.zeroAbs, path: fspath.zeroAbs, branch: undefined, force: false, ...c };
 }
 
 // Git は task の Git のフェイク。呼び出しを順に記録し、メソッドごとに投げるエラーを差し替えられる。
@@ -172,7 +172,7 @@ export class Git implements TaskGit {
   // 途中でほかの呼び出しを割り込ませるため、Promise を返してもよい(待ってから続ける)。
   fail: ((c: Call) => unknown) | undefined;
 
-  defaultName: branch.Name; // defaultBranch の結果。空の値なら NotFoundError
+  defaultName: branch.Name | undefined; // defaultBranch の結果。undefined なら NotFoundError
   remote: branch.Name[] = []; // remoteBranches の結果
   // branches はリポごとにあるブランチ(ローカルかリモート)。switchCreate が足し、deleteBranchIfMerged が消す。
   readonly branches = new Map<string, Ref>();
@@ -180,8 +180,11 @@ export class Git implements TaskGit {
   // branchDirt は worktree が無いときの branchDirtiness の結果(キーはブランチ名)。
   readonly branchDirt = new Map<string, task.Dirtiness>();
 
-  // heads は worktree ごとの本体と今のブランチ(ブランチが空の値なら detached)。
-  private readonly heads = new Map<string, Ref>();
+  // heads は worktree ごとの本体と今のブランチ(ブランチが undefined なら detached)。
+  private readonly heads = new Map<
+    string,
+    { readonly repoDir: fspath.Abs; readonly branch: branch.Name | undefined }
+  >();
 
   constructor(init: { dirs: Dirs; defaultBranch: branch.Name }) {
     this.dirs = init.dirs;
@@ -224,7 +227,7 @@ export class Git implements TaskGit {
 
   async defaultBranch(repoDir: fspath.Abs): Promise<branch.Name> {
     await this.record(call({ method: "DefaultBranch", repoDir }));
-    if (this.defaultName.isZero()) throw new NotFoundError("default branch");
+    if (this.defaultName === undefined) throw new NotFoundError("default branch");
     return this.defaultName;
   }
 
@@ -242,7 +245,7 @@ export class Git implements TaskGit {
     await this.record(call({ method: "AddDetachedWorktree", repoDir, path, branch: base }));
     this.dirs.add(path.dir());
     this.dirs.add(path);
-    this.heads.set(path.toString(), { repoDir, branch: branch.zeroName });
+    this.heads.set(path.toString(), { repoDir, branch: undefined });
   }
 
   // switchCreate は本物の git と同じく、worktree が無いか、同じ名前のブランチがあれば投げる。
@@ -260,18 +263,18 @@ export class Git implements TaskGit {
   async undoSwitchCreate(worktree: fspath.Abs, b: branch.Name): Promise<void> {
     await this.record(call({ method: "UndoSwitchCreate", path: worktree, branch: b }));
     const h = this.heads.get(worktree.toString());
-    if (h === undefined || !h.branch.equals(b)) {
+    if (h === undefined || !h.branch?.equals(b)) {
       throw new Error(`tasktest: worktree ${worktree.toString()} は ${b.toString()} にいない`);
     }
-    this.branches.delete(refKey(h));
-    this.heads.set(worktree.toString(), { repoDir: h.repoDir, branch: branch.zeroName });
+    this.branches.delete(refKey({ repoDir: h.repoDir, branch: b }));
+    this.heads.set(worktree.toString(), { repoDir: h.repoDir, branch: undefined });
   }
 
   async detach(worktree: fspath.Abs, base: branch.Name): Promise<void> {
     await this.record(call({ method: "Detach", path: worktree, branch: base }));
     const h = this.heads.get(worktree.toString());
     if (h === undefined) throw new Error(`tasktest: worktree がない: ${worktree.toString()}`);
-    this.heads.set(worktree.toString(), { repoDir: h.repoDir, branch: branch.zeroName });
+    this.heads.set(worktree.toString(), { repoDir: h.repoDir, branch: undefined });
   }
 
   // dirtiness は worktree が無ければ、本物の git と同じく投げる。
@@ -320,7 +323,7 @@ export class Git implements TaskGit {
     const key = refKey({ repoDir, branch: b });
     if (!this.branches.has(key)) return false;
     for (const [p, h] of this.heads) {
-      if (refKey(h) === key) {
+      if (h.branch !== undefined && refKey({ repoDir: h.repoDir, branch: h.branch }) === key) {
         throw new Error(`tasktest: ブランチ ${b.toString()} は worktree ${p} で使っている`);
       }
     }

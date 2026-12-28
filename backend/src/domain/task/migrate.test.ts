@@ -45,7 +45,7 @@ describe("TestMigratedTaskPlansSecondAgent", () => {
 
 describe("TestMigrateKeepsTitle", () => {
   test("MigrateKeepsTitle", () => {
-    const title = task.newTitle("ログインの修正");
+    const title = task.parseTitle("ログインの修正");
     const solo = soloTask("github.com/kukv/stratus").rename(title);
     expect(migrated(solo).displayName()).toBe("ログインの修正");
   });

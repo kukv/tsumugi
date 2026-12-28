@@ -211,7 +211,7 @@ describe("TestGiveCheckoutBranch", () => {
     expect(got.checkouts).toEqual([mustCheckout(tk, "aurora"), { ...mustCheckout(tk, "nimbus"), branch: br }]);
     expect(got.agents).toEqual(tk.agents);
     expect(got.branch).toEqual(tk.branch);
-    expect(mustCheckout(tk, "nimbus").branch.isZero()).toBe(true);
+    expect(mustCheckout(tk, "nimbus").branch).toBeUndefined();
   });
 
   const tk = auroraInUse();

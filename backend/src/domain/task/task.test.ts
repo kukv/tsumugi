@@ -73,7 +73,7 @@ describe("TestBlockersIncludeIdleCheckouts", () => {
     expect(ws[1]?.name).toEqual(idle.name);
     expect(ws[1]?.dir).toEqual(idle.worktree);
     expect(ws[1]?.repoDir).toEqual(idle.repoDir);
-    expect(ws[1]?.branch.isZero()).toBe(true);
+    expect(ws[1]?.branch).toBeUndefined();
 
     const dirty = new Map([
       [idle.worktree.toString(), new task.Dirtiness({ uncommitted: ["main.tf"] })],

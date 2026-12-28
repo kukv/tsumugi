@@ -52,7 +52,7 @@ export async function requireSpawnable(
 ): Promise<void> {
   const t = await d.tasks.find(id, signal);
   const name = task.requireSpawnable(t, proposed);
-  if (!t.branch.isZero()) return;
+  if (t.branch !== undefined) return;
   const dirs = [...task.repoDirs(t)];
   if (existingCheckout(t, ref) === undefined) {
     const dir = repo.resolve(ref, await d.repos.repos(signal)).dir();
@@ -70,7 +70,7 @@ async function requireDecidable(
   repoDirs: readonly fspath.Abs[],
   signal?: AbortSignal,
 ): Promise<void> {
-  if (t.branch.isZero()) {
+  if (t.branch === undefined) {
     await requireBranchFree(d, name, repoDirs, hintRename, signal);
   }
 }
@@ -81,7 +81,7 @@ async function touched(d: Deps, t: task.Task, c: task.Checkout, signal?: AbortSi
   if (task.inUse(t, c)) {
     return false;
   }
-  if (!c.branch.isZero()) {
+  if (c.branch !== undefined) {
     return true;
   }
   return !(await d.git.dirtiness(c.worktree, signal)).isClean();

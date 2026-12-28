@@ -299,7 +299,7 @@ export class ClaudeProcess implements Process {
     try {
       await this.#applySettings(
         {
-          ...(choice.model.isZero() ? {} : { model: choice.model.toString() }),
+          ...(choice.model === undefined ? {} : { model: choice.model.toString() }),
           ...(choice.effort === "" ? {} : { effortLevel: choice.effort }),
         },
         "モデルとエフォート",

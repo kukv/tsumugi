@@ -8,11 +8,11 @@ import { Service } from "./service";
 
 // repository は Repository のインメモリ実装。保存がなければ未設定を返す。
 class FakeRepository implements Repository {
-  saved = new settings.Settings({ locations: settings.zeroLocations });
+  saved = new settings.Settings({ locations: undefined });
   ok = false;
 
   async load(): Promise<settings.Settings> {
-    if (!this.ok) return new settings.Settings({ locations: settings.zeroLocations });
+    if (!this.ok) return new settings.Settings({ locations: undefined });
     return this.saved;
   }
 

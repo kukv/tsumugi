@@ -8,7 +8,7 @@ setup();
 
 const record = (name: string): model.AppliedRecord => ({
   agent: agent.newID(),
-  choice: new model.Choice({ model: model.zeroID, effort: "high" }),
+  choice: new model.Choice({ model: undefined, effort: "high" }),
   applied: { name, effort: "medium" },
 });
 

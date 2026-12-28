@@ -98,7 +98,7 @@ describe("TestReposViewEmptyIsNotNil", () => {
 describe("TestSaveLocationsImports", () => {
   test("SaveLocationsImports", async () => {
     const e = newEnv([], [], []);
-    e.settings.saved = new settings.Settings({ locations: settings.zeroLocations });
+    e.settings.saved = new settings.Settings({ locations: undefined });
 
     // 空の repoRoots
     await expect(e.s.saveLocations({ repoRoots: [], workspaceRoot: fspathtest.path("/w") })).rejects.toBeInstanceOf(

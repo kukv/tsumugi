@@ -48,11 +48,10 @@ export function newWorkspace(): workspace.Workspace {
 }
 
 // a のブランチを b にしたコピー。
-export function withAgentBranch(a: agent.Agent, b: branch.Name): agent.Agent {
+export function withAgentBranch(a: agent.Agent, b: branch.Name | undefined): agent.Agent {
   const s = a.session();
   return new agent.Agent({
     id: a.id,
-    role: a.role,
     name: a.name,
     repo: a.repo,
     repoDir: a.repoDir,
@@ -64,7 +63,7 @@ export function withAgentBranch(a: agent.Agent, b: branch.Name): agent.Agent {
 }
 
 // タスクのリード。いなければテストを落とす。
-export function leadOf(tk: task.Task): agent.Agent {
+export function leadOf(tk: task.Task): agent.Lead {
   if (tk.lead === undefined) throw new Error("リードがいません");
   return tk.lead;
 }

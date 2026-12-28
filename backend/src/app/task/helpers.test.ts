@@ -144,7 +144,7 @@ export function spawn(e: Env, id: task.ID, ref: string): Promise<agent.Agent> {
   return e.svc.spawn(id, ref, fixLogin, title, true);
 }
 
-export async function taskBranch(e: Env, id: task.ID): Promise<branch.Name> {
+export async function taskBranch(e: Env, id: task.ID): Promise<branch.Name | undefined> {
   return (await e.tasks.find(id)).branch;
 }
 
@@ -158,7 +158,7 @@ export async function legacySolo(e: Env): Promise<task.Task> {
     repo.newPath(path(soloRepoDir)),
     abs(soloRepoDir),
     abs(soloWorktree),
-    branch.zeroName,
+    undefined,
     main,
     "approved",
   );
@@ -212,7 +212,7 @@ export function at<T>(xs: readonly T[], i: number): T {
 }
 
 // leadOf はタスクのリードを返す。いなければ落とす。
-export function leadOf(t: task.Task): agent.Agent {
+export function leadOf(t: task.Task): agent.Lead {
   if (t.lead === undefined) throw new Error("リードがいない");
   return t.lead;
 }

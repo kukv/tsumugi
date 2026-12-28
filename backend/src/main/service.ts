@@ -114,7 +114,7 @@ export class Service {
   // repoRoots は今の設定のリポジトリの置き場所を返す(見出しに使う。置き場所を変えても古い見出しが残らないよう毎回読む)。
   private async repoRoots(): Promise<readonly fspath.Abs[]> {
     const st = await this.d.settings.get();
-    return st.locations.repoRoots;
+    return st.locations?.repoRoots ?? [];
   }
 
   // rootsOrNone は repoRoots と同じだが、読めなければログに残して空を返す(見出しは絶対パスになる)。
@@ -220,7 +220,7 @@ export class Service {
   // 保存のあと taskChanged を送る。
   async renameTask(taskId: string, title: string): Promise<void> {
     const id = task.parseID(taskId);
-    const t = task.newTitle(title);
+    const t = task.parseTitle(title);
     await this.d.tasks.rename(id, t);
   }
 
@@ -386,8 +386,8 @@ export class Service {
   async settings(): Promise<SettingsView> {
     const st = await this.d.settings.get();
     return {
-      repoRoots: st.locations.repoRoots.map((r) => r.toString()),
-      workspaceRoot: st.locations.workspaceRoot.toString(),
+      repoRoots: st.locations?.repoRoots.map((r) => r.toString()) ?? [],
+      workspaceRoot: st.locations?.workspaceRoot.toString() ?? "",
       ready: st.ready(),
     };
   }
@@ -397,8 +397,8 @@ export class Service {
   // ワークスペースの置き場所の中にリポジトリがあるかは画面だけが確かめ、ここでは見ない。
   async saveLocations(input: LocationsInput): Promise<void> {
     const roots = input.repoRoots.map((raw) => fspath.newAbs(raw));
-    // 空なら空の値のまま(newLocations が入力の誤りにする)
-    const wsRoot = input.workspaceRoot === "" ? fspath.zeroAbs : fspath.newAbs(input.workspaceRoot);
+    // 空なら undefined(newLocations が入力の誤りにする)
+    const wsRoot = input.workspaceRoot === "" ? undefined : fspath.newAbs(input.workspaceRoot);
     const l = settings.newLocations(roots, wsRoot);
     await this.d.settings.saveLocations(l);
     await this.d.workspaces.importOnce();

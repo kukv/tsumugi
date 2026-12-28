@@ -44,7 +44,7 @@ export async function add(
     task.addCheckouts(t, []);
     const again = existingCheckout(t, r.toString());
     if (again !== undefined) return { checkout: again, added: false };
-    if (!t.branch.isZero()) {
+    if (t.branch !== undefined) {
       await requireBranchFree(d, t.branch, [r.dir()], "", signal);
     }
     const cs = task.planAdded(t, picks);

@@ -57,7 +57,13 @@ function leadEnv(): Env {
   return { ...e, id: lead.id, a: lead };
 }
 
-function leadOf(tk: task.Task): agent.Agent {
+// approval は保存されたエージェントの承認の状態。リードなら undefined。
+async function approval(e: Env): Promise<agent.Approval | undefined> {
+  const a = await saved(e);
+  return a.role === "agent" ? a.approval : undefined;
+}
+
+function leadOf(tk: task.Task): agent.Lead {
   const lead = tk.members().find((a) => a.role === "lead");
   if (lead === undefined) throw new Error("リードがいません");
   return lead;
@@ -142,7 +148,7 @@ describe("TestRewrite", () => {
     await expect(rewrite(e, "m2", "直し", true)).rejects.toBe(boom);
     expect(await events(e)).toEqual(before);
     expect((await queued(e)).map((ev) => ev.text)).toEqual(["未達"]);
-    expect((await saved(e)).approval === "approved").toBe(true);
+    expect(await approval(e)).toBe("approved");
     e.cli.failStart(undefined);
     expect(await rewrite(e, "m2", "直し", true)).toEqual({ withdrawn: true, attachments: [] });
   });
@@ -159,7 +165,7 @@ describe("TestRewrite", () => {
     expect(await events(e)).toEqual(before);
     expect(e.cli.last().sent()).toEqual([]);
     expect(e.m.status(e.id)).toBe("stopped");
-    expect((await saved(e)).approval === "approved").toBe(true);
+    expect(await approval(e)).toBe("approved");
     await send(e, "三");
     expect(e.cli.starts().at(-1)?.resumeAt).toBe("");
   });
@@ -521,7 +527,7 @@ describe("TestRewriteApproval", () => {
     await turn(e, "一", "A1");
     await turn(e, "二", "A2", use("T1", timeline.toolWsSpec));
     expect(await rewrite(e, "m2", "直し", true)).toEqual({ withdrawn: true, attachments: [] });
-    expect((await saved(e)).approval === "approved").toBe(false);
+    expect(await approval(e)).toBe("pending");
     expect(e.cli.last().sent()[0]).toContain(
       "spec の承認は取り消されました。実装に入る前に、ws_spec で送り直してください。",
     );
@@ -533,7 +539,7 @@ describe("TestRewriteApproval", () => {
     await turn(e, "二", "A2");
     expect(await rewrite(e, "m2", "直し", true)).toEqual({ withdrawn: false, attachments: [] });
     expect(await rewrite(e, "m1", "直し", false)).toEqual({ withdrawn: false, attachments: [] });
-    expect((await saved(e)).approval === "approved").toBe(true);
+    expect(await approval(e)).toBe("approved");
     expect(e.cli.last().sent()[0]).not.toContain("spec の承認");
   });
 });

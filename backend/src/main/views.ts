@@ -13,6 +13,7 @@ import * as timeline from "../domain/timeline/timeline";
 import type * as usage from "../domain/usage/usage";
 import * as workspace from "../domain/workspace/workspace";
 import type {
+  AgentView,
   AnswerInput,
   AttachmentView,
   BlockerView,
@@ -53,8 +54,8 @@ export function treeView(
 }
 
 export function taskView(t: task.Task, status: (id: agent.ID) => agent.Status, roots: readonly fspath.Abs[]): TaskView {
-  const agents = t.members().map((a) => {
-    // リードのリポは空の値なので、見出しもパスも空にする
+  const agents = t.members().map((a): AgentView => {
+    // リードはリポとブランチを持たないので、空にする
     const isAgent = a.role === "agent";
     return {
       id: a.id.toString(),
@@ -63,7 +64,7 @@ export function taskView(t: task.Task, status: (id: agent.ID) => agent.Status, r
       title: a.displayName(),
       repo: isAgent ? repo.label(a.repo, roots) : "",
       repoPath: isAgent ? a.repo.toString() : "",
-      branch: a.branch.toString(),
+      branch: isAgent ? (a.branch?.toString() ?? "") : "",
       worktree: a.worktree.toString(),
       status: status(a.id),
     };
@@ -73,7 +74,7 @@ export function taskView(t: task.Task, status: (id: agent.ID) => agent.Status, r
     name: t.name.toString(),
     title: t.displayName(),
     workspace: t.workspace.toString(),
-    model: t.choice.model.toString(),
+    model: t.choice.model?.toString() ?? "",
     effort: t.choice.effort,
     agents,
     outcomes: task.branchedWorktrees(t).map((w) => ({
@@ -170,8 +171,8 @@ export function attachmentView(f: attachment.Attachment): AttachmentView {
   return { id: f.id.toString(), name: f.name.toString(), size: f.size, image: f.isImage() };
 }
 
-export function modelViews(ms: readonly model.Model[]): ModelView[] {
-  return ms.map((m) => ({ id: m.id.toString(), name: m.name, efforts: [...m.efforts] }));
+export function modelViews(ms: readonly model.Option[]): ModelView[] {
+  return ms.map((m) => ({ id: m.id?.toString() ?? "", name: m.name, efforts: [...m.efforts] }));
 }
 
 export function commandViews(cmds: readonly command.Command[]): CommandView[] {

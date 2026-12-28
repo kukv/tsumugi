@@ -59,7 +59,7 @@ describe("TestWorkspaceRoundTrip", () => {
 describe("TestSettingsDefault", () => {
   test("SettingsDefault", async () => {
     const got = await open(abs(tempDir())).settings().load();
-    expect(got).toEqual(new settings.Settings({ locations: settings.zeroLocations }));
+    expect(got).toEqual(new settings.Settings({ locations: undefined }));
   });
 });
 

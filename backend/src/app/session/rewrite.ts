@@ -74,7 +74,7 @@ export function rewrite(
     const next = withdrawn ? a.withApproval("pending") : a;
     const { p, resumption } = await m.ensureStarted(id, e, t, next, planned, signal);
     try {
-      if (withdrawn) await m.updateAgent(id, (cur) => cur.withApproval("pending"), signal);
+      if (withdrawn) await m.updateAgent(id, approvalSet("pending"), signal);
       await m.recordAll(id, e, added, signal);
     } catch (err) {
       await undo(m, id, e, withdrawn ? a.approval : undefined);
@@ -94,7 +94,7 @@ async function target(
   signal?: AbortSignal,
 ): Promise<{
   t: task.Task;
-  a: agent.Agent;
+  a: agent.Member;
   evs: readonly timeline.Event[];
   resumeAt: string;
   files: readonly attachment.Attachment[];
@@ -139,12 +139,17 @@ async function requireReadable(
   });
 }
 
+// approvalSet は、エージェントの承認の状態を approval にする関数を返す。リードは承認を持たないので変えない。
+function approvalSet(approval: agent.Approval): (cur: agent.Member) => agent.Member {
+  return (cur) => (cur.role === "agent" ? cur.withApproval(approval) : cur);
+}
+
 // undo は、記録できなかった書き直しで起動したプロセスを止め、変えた承認を戻す。
 // 止めないと、残っているやり取りを忘れたプロセスに、次のメッセージを送ってしまう。
 async function undo(m: Internals, id: agent.ID, e: Entry, approval: agent.Approval | undefined): Promise<void> {
   try {
     await e.stop();
-    if (approval !== undefined) await m.updateAgent(id, (cur) => cur.withApproval(approval));
+    if (approval !== undefined) await m.updateAgent(id, approvalSet(approval));
   } catch (err) {
     console.error("書き直しを元に戻せません", { agent: id.toString(), err: errorText(err) });
   }
@@ -242,7 +247,7 @@ export async function send(
 export function noticeOf(
   m: Internals,
   t: task.Task,
-  a: agent.Agent,
+  a: agent.Member,
   dropped: readonly timeline.Event[],
   queued: readonly timeline.MessageEvent[],
 ): readonly timeline.MessageEvent[] {
@@ -252,12 +257,12 @@ export function noticeOf(
     "利用者が前の発言を書き直したので、その発言より後のやり取りは取り消されました。\n" +
       "その間に変えたファイル、コミット、PR は元に戻っていません。今のファイルと git の状態を見て確かめてください。",
   ];
-  if (a.approval !== "approved" && timeline.submitsSpec(gone)) {
+  if (a.role === "agent" && a.approval !== "approved" && timeline.submitsSpec(gone)) {
     parts.push("spec の承認は取り消されました。実装に入る前に、ws_spec で送り直してください。");
   }
   if (a.role === "lead" && t.agents.length > 0) {
     const lines = t.agents.map((it) => {
-      const br = it.branch.isZero() ? "ブランチなし" : `ブランチ ${it.branch.toString()}`;
+      const br = it.branch === undefined ? "ブランチなし" : `ブランチ ${it.branch.toString()}`;
       return `- ${it.name.toString()}（リポ ${it.repo.toString()}、${br}、${m.status(it.id)}）`;
     });
     parts.push(`## 今いるエージェント（もう一度作らないでください）\n${lines.join("\n")}`);

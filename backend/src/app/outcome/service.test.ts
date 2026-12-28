@@ -48,7 +48,7 @@ type Env = {
   git: outcometest.Git;
   github: outcometest.GitHub;
   sessions: FakeSessions;
-  lead: agent.Agent;
+  lead: agent.Lead;
   agent: agent.Agent;
 };
 
@@ -58,7 +58,7 @@ function newEnv(): Env {
 }
 
 // newEnvOn は newEnv と同じ状態を、エージェントのブランチを b にして作る。
-function newEnvOn(b: branch.Name): Env {
+function newEnvOn(b: branch.Name | undefined): Env {
   const taskDir = fspathtest.abs("/ws/alpha/tasks/fix-login");
   const log = new outcometest.Log();
   const git = new outcometest.Git({ log, diff: new outcome.Changes({ commits: 2 }) });
@@ -270,7 +270,7 @@ describe("TestLeadPullRequestSkipsOlderThanLead", () => {
 // ブランチを切る前は、空のブランチ名で git と gh を呼ばない。
 describe("TestWithoutBranch", () => {
   test("WithoutBranch", async () => {
-    const e = newEnvOn(branch.zeroName);
+    const e = newEnvOn(undefined);
     const { id, name } = e.agent;
     const errs: Record<string, Error> = {
       changes: await caught(e.svc.changes(id, name)),

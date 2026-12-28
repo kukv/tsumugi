@@ -117,7 +117,7 @@ export function newLeadTask(): task.Task {
       repoDir: fspathtest.abs("/g/tsumugi"),
       worktree: dir.join("tsumugi"),
       base: branchName("main"),
-      branch: branch.zeroName,
+      branch: undefined,
     },
     {
       name: agentName("stratus"),
@@ -125,7 +125,7 @@ export function newLeadTask(): task.Task {
       repoDir: fspathtest.abs("/g/stratus"),
       worktree: dir.join("stratus"),
       base: branchName("develop"),
-      branch: branch.zeroName,
+      branch: undefined,
     },
   ];
   const o = agent.newLead(agent.newID(), dir).withSession(sessionID("sess-o"));

@@ -16,7 +16,7 @@ describe("Agent.with", () => {
         repo.newPath(fspathtest.path("/r")),
         dir,
         dir.join("wt"),
-        branch.zeroName,
+        undefined,
         branch.newName("main"),
         "approved",
       )
@@ -25,7 +25,6 @@ describe("Agent.with", () => {
     expect(b).toEqual(
       new agent.Agent({
         id: a.id,
-        role: a.role,
         name: a.name,
         repo: a.repo,
         repoDir: a.repoDir,
@@ -35,7 +34,7 @@ describe("Agent.with", () => {
         session: agent.newSessionID("abc"),
       }),
     );
-    expect(a.branch.isZero()).toBe(true); // 元の Agent は書き換わらない
+    expect(a.branch).toBeUndefined(); // 元の Agent は書き換わらない
   });
 });
 
@@ -116,18 +115,13 @@ describe("TestNewAgentApproval", () => {
       repo.newPath(fspathtest.path("/r")),
       dir,
       dir.join("wt"),
-      branch.zeroName,
+      undefined,
       branch.newName("main"),
       "pending",
     );
     expect(a.approval).toBe("pending");
     expect(a.with({ branch: branch.newName("fix") }).approval).toBe("pending");
     expect(a.withSession(agent.newSessionID("abc")).approval).toBe("pending");
-  });
-
-  test("リードは承認済みで作る", () => {
-    const o = agent.newLead(agent.newID(), fspath.newAbs(fspathtest.path("/w/t")));
-    expect(o.approval === "approved").toBe(true);
   });
 });
 

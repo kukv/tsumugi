@@ -26,7 +26,7 @@ function newWorkspaceRow(w: workspace.Workspace): WorkspaceRow {
     repos: w.repos.map((r) => r.toString()),
     specReview: w.specReview ? undefined : false,
     sandbox: w.sandbox ? undefined : false,
-    title: w.title.toString() || undefined,
+    title: w.title?.toString(),
   };
 }
 
@@ -34,7 +34,7 @@ function toDomain(r: WorkspaceRow): workspace.Workspace {
   const name = workspace.newName(r.name);
   const dir = fspath.newAbs(r.dir);
   const repos = r.repos.map((raw) => repo.newPath(raw));
-  const title = r.title === undefined ? workspace.zeroTitle : workspace.newTitle(r.title);
+  const title = r.title === undefined ? undefined : workspace.newTitle(r.title);
   return workspace.open(name, dir, repos, r.specReview ?? true, r.sandbox ?? true, title);
 }
 

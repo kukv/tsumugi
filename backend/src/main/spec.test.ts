@@ -69,7 +69,7 @@ type Opts = {
 
 const wsDir = () => fspathtest.abs("/ws/alpha");
 
-function build(tk: task.Task, a: agent.Agent, o: Opts = {}): Promise<StartOptions> {
+function build(tk: task.Task, a: agent.Member, o: Opts = {}): Promise<StartOptions> {
   const tasks = o.find ?? (async () => tk);
   const findWorkspace: FindWorkspace =
     o.findWorkspace ??
@@ -229,7 +229,7 @@ describe("TestSpecAgentInLeadTask", () => {
 describe("TestSpecWithoutBranch", () => {
   test("SpecWithoutBranch", async () => {
     const solo = soloTask();
-    const a = solo.a.with({ branch: branch.zeroName });
+    const a = solo.a.with({ branch: undefined });
     const tk = task.migrateSolo(solo.tk.with({ agents: [a] }), agent.newLead(agent.newID(), solo.tk.dir));
     const want =
       `あなたはタスク『feature/login』のエージェント tsumugi です。担当は worktree \`${fspathtest.path("/ws/alpha/tasks/feature-login/tsumugi")}\` だけです。ブランチはまだありません。コードを変える前に、内容に合う名前を付けて \`ws_branch\` を呼んでください。作業を始める前に \`tsumugi:agent-rules\` スキルを使ってください。` +
@@ -249,7 +249,7 @@ describe("TestSpecMigratedTask", () => {
       repoDir: fspathtest.abs("/ghq/github.com/kukv/aurora"),
       worktree: solo.dir.join("aurora"),
       base: branch.newName("main"),
-      branch: branch.zeroName,
+      branch: undefined,
     };
     const o = agent.newLead(agent.parseID("0193f3a0-0000-7000-8000-000000000003"), solo.dir);
     const tk = task.addCheckouts(task.migrateSolo(solo, o), [added]);

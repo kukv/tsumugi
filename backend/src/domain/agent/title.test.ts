@@ -8,7 +8,7 @@ describe("TestTitle", () => {
   });
 
   test("100 文字まで。コードポイントで数える", () => {
-    expect(agent.newTitle("😀".repeat(100)).isZero()).toBe(false);
+    expect(agent.newTitle("😀".repeat(100)).toString()).toBe("😀".repeat(100));
     expect(() => agent.newTitle("あ".repeat(101))).toThrow(ValidationError);
   });
 

@@ -33,7 +33,7 @@ import { type Deps, Service } from "./service";
 export class InMemorySettings implements SettingsRepository {
   saved: settings.Settings;
 
-  constructor(saved: settings.Settings = new settings.Settings({ locations: settings.zeroLocations })) {
+  constructor(saved: settings.Settings = new settings.Settings({ locations: undefined })) {
     this.saved = saved;
   }
 
@@ -267,7 +267,7 @@ export function soloTask(): { tk: task.Task; a: agent.Agent } {
 
 // aurora と warden-tf を選んだタスクと、そのリードとエージェント aurora。
 // タスクには aurora の 2 体目(worktree aurora-2)もいる。
-export function leadTask(): { tk: task.Task; o: agent.Agent; a: agent.Agent } {
+export function leadTask(): { tk: task.Task; o: agent.Lead; a: agent.Agent } {
   const ws = workspace.open(workspace.newName("alpha"), fspathtest.abs("/ws/alpha"), []);
   const name = task.newName("feature/sso");
   const dir = task.dirFor(ws, name);
@@ -277,7 +277,7 @@ export function leadTask(): { tk: task.Task; o: agent.Agent; a: agent.Agent } {
     repoDir: fspathtest.abs(`/ghq/github.com/${owner}/${n}`),
     worktree: dir.join(n),
     base: branch.newName(base),
-    branch: branch.zeroName,
+    branch: undefined,
   });
   const cs = [checkout("kukv", "aurora", "main"), checkout("acme", "warden-tf", "develop")];
   const c0 = cs[0];

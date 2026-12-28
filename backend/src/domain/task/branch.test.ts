@@ -16,7 +16,7 @@ import {
 import * as task from "./task";
 
 // ブランチのほかは使わないので、ソロのタスクのブランチだけを差し替える。
-function taskWithBranch(b: branch.Name): task.Task {
+function taskWithBranch(b: branch.Name | undefined): task.Task {
   return soloTask("github.com/kukv/stratus").with({ branch: b });
 }
 
@@ -25,20 +25,25 @@ type ErrorClass = abstract new (...args: never[]) => DomainError;
 describe("TestResolveBranch", () => {
   const fix = mustBranch("align-url");
   const other = mustBranch("other");
-  const z = branch.zeroName;
   const tests: [
     string,
-    { decided: branch.Name; proposed: branch.Name | undefined; want: branch.Name; err?: ErrorClass; msg?: string },
+    {
+      decided: branch.Name | undefined;
+      proposed: branch.Name | undefined;
+      want: branch.Name | undefined;
+      err?: ErrorClass;
+      msg?: string;
+    },
   ][] = [
-    ["最初の名前に決まる", { decided: z, proposed: fix, want: fix }],
+    ["最初の名前に決まる", { decided: undefined, proposed: fix, want: fix }],
     ["決まっていれば省ける", { decided: fix, proposed: undefined, want: fix }],
     ["同じ名前はそのまま", { decided: fix, proposed: fix, want: fix }],
     [
       "決まっておらず、渡していない",
       {
-        decided: z,
+        decided: undefined,
         proposed: undefined,
-        want: z,
+        want: undefined,
         err: ValidationError,
         msg: "入力が正しくありません: ブランチ名を決めて渡してください",
       },
@@ -48,7 +53,7 @@ describe("TestResolveBranch", () => {
       {
         decided: fix,
         proposed: other,
-        want: z,
+        want: undefined,
         err: ConflictError,
         msg: "いまの状態ではできません: このタスクのブランチ名は align-url に決まっています",
       },
@@ -62,7 +67,7 @@ describe("TestResolveBranch", () => {
         expect(() => task.resolveBranch(tk, tc.proposed)).toThrow(tc.msg ?? "");
         return;
       }
-      expect(task.resolveBranch(tk, tc.proposed)).toEqual(tc.want);
+      expect(task.resolveBranch(tk, tc.proposed) as branch.Name | undefined).toEqual(tc.want);
     });
   }
 });
@@ -71,10 +76,10 @@ describe("TestWithBranch", () => {
   test("WithBranch", () => {
     const fix = mustBranch("align-url");
     const other = mustBranch("other");
-    const undecided = taskWithBranch(branch.zeroName);
+    const undecided = taskWithBranch(undefined);
     const decided = task.withBranch(undecided, fix);
     expect(decided.branch).toEqual(fix);
-    expect(undecided.branch.isZero()).toBe(true);
+    expect(undecided.branch).toBeUndefined();
     expect(task.withBranch(decided, other).branch).toEqual(fix); // 決まった名前を上書きしない
   });
 });
@@ -93,7 +98,7 @@ describe("TestRepoDirs", () => {
 // unbranchedSolo はエージェントにもタスクにもまだブランチが無いソロのタスクを返す。
 function unbranchedSolo(): task.Task {
   const tk = soloTask("github.com/kukv/stratus");
-  return tk.with({ agents: [withAgentBranch(agentAt(tk, 0), branch.zeroName)], branch: branch.zeroName });
+  return tk.with({ agents: [withAgentBranch(agentAt(tk, 0), undefined)], branch: undefined });
 }
 
 describe("TestUnbranched", () => {
@@ -145,8 +150,8 @@ describe("TestGiveBranch", () => {
     expect(agentAt(got, 0).branch).toEqual(br);
     expect(agentAt(got, 0).id).toEqual(id);
     // 元のタスクは変わらない
-    expect(tk.branch.isZero()).toBe(true);
-    expect(agentAt(tk, 0).branch.isZero()).toBe(true);
+    expect(tk.branch).toBeUndefined();
+    expect(agentAt(tk, 0).branch).toBeUndefined();
     // もうブランチがある
     expect(() => task.giveBranch(got, id, mustBranch("other"))).toThrow(ConflictError);
   });

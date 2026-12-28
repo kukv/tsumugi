@@ -23,7 +23,7 @@ export function addedOf(a: agent.Agent, added = true): Added {
       repoDir: a.repo.dir(),
       worktree: a.worktree,
       base: a.base,
-      branch: branch.zeroName,
+      branch: undefined,
     },
     added,
   };
@@ -67,7 +67,7 @@ export function soloTask(): task.Task {
 }
 
 // leadOf は t のリード。いなければ投げる(テストの前提が崩れている)。
-export function leadOf(t: task.Task): agent.Agent {
+export function leadOf(t: task.Task): agent.Lead {
   const o = t.leadIfAny();
   if (o === undefined) throw new Error("リードのいないタスクです");
   return o;

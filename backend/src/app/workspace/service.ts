@@ -67,9 +67,9 @@ export class Service {
   // 置き場所が決まっていなければ何もせず、取り込み済みにもしない(決まったあとの呼び出しで取り込む)。
   async importOnce(signal?: AbortSignal): Promise<void> {
     if (await this.deps.repo.imported(signal)) return;
-    const st = await this.deps.st.load(signal);
-    if (!st.ready()) return;
-    const found = await this.deps.dirs.scan(st.locations.workspaceRoot, st.locations.repoRoots, signal);
+    const { locations } = await this.deps.st.load(signal);
+    if (locations === undefined) return;
+    const found = await this.deps.dirs.scan(locations.workspaceRoot, locations.repoRoots, signal);
     for (const w of found) {
       await this.deps.repo.save(w, signal);
     }
@@ -83,10 +83,10 @@ export class Service {
   // ワークスペースの置き場所の下にディレクトリを作り、空のワークスペースとして保存する。
   // 置き場所が決まっていないときと、名前がほかのワークスペースとぶつかるときは ConflictError を投げる。
   async create(name: workspace.Name, signal?: AbortSignal): Promise<workspace.Workspace> {
-    const st = await this.deps.st.load(signal);
-    if (!st.ready()) throw new ConflictError(notReady);
+    const { locations } = await this.deps.st.load(signal);
+    if (locations === undefined) throw new ConflictError(notReady);
     workspace.requireCreatable(name, await this.deps.repo.list(signal));
-    const dir = await this.deps.dirs.create(st.locations.workspaceRoot, name, signal);
+    const dir = await this.deps.dirs.create(locations.workspaceRoot, name, signal);
     const w = workspace.open(name, dir, []);
     await this.deps.repo.save(w, signal);
     return w;
@@ -95,9 +95,9 @@ export class Service {
   // リポジトリの置き場所の下で見つかったリポジトリを返す。ワークスペースの置き場所の下は探さない。
   // 置き場所が決まっていなければ空。
   async repos(signal?: AbortSignal): Promise<repo.Candidate[]> {
-    const st = await this.deps.st.load(signal);
-    if (!st.ready()) return [];
-    return this.deps.repos.scan(st.locations.repoRoots, st.locations.workspaceRoot, signal);
+    const { locations } = await this.deps.st.load(signal);
+    if (locations === undefined) return [];
+    return this.deps.repos.scan(locations.repoRoots, locations.workspaceRoot, signal);
   }
 
   // name のワークスペースを返す。なければ NotFoundError を投げる。
