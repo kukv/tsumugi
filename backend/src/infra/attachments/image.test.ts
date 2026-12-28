@@ -43,10 +43,10 @@ describe("readPicture", () => {
     ],
   ];
   test.each(cases)("%s", (_, b, media, width, height) => {
-    expect(readPicture(b)).toEqual({ ok: true, value: { media, width, height } });
+    expect(readPicture(b)).toEqual({ media, width, height });
   });
 
-  test("画像でないもの、途中で切れたもの、大きさが 0 のものは ok が false", () => {
+  test("画像でないもの、途中で切れたもの、大きさが 0 のものは undefined", () => {
     for (const b of [
       bytes(),
       bytes("hello"),
@@ -55,7 +55,7 @@ describe("readPicture", () => {
       bytes(jpegHead),
       bytes("GIF89a", [0, 0, 0, 0]),
     ]) {
-      expect(readPicture(b)).toEqual({ ok: false });
+      expect(readPicture(b)).toBeUndefined();
     }
   });
 });

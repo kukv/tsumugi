@@ -90,9 +90,9 @@ export function newEnv(): Env {
   };
 }
 
-// choices は選んだリポの並び。base は空の値(デフォルトブランチ)。
+// choices は選んだリポの並び。base は undefined(デフォルトブランチ)。
 export function choices(...paths: string[]): RepoChoice[] {
-  return paths.map((p) => ({ repo: repo.newPath(path(p)), base: branch.zeroName }));
+  return paths.map((p) => ({ repo: repo.newPath(path(p)), base: undefined }));
 }
 
 // paths は呼び出しの path を順に返す。
@@ -127,7 +127,7 @@ export async function branchedTask(e: Env): Promise<task.Task> {
   let tk = await unbranchedAgent(e);
   const a = first(tk.agents);
   await e.git.switchCreate(a.worktree, fixLogin);
-  tk = tk.giveBranch(a.id, fixLogin);
+  tk = task.giveBranch(tk, a.id, fixLogin);
   await e.tasks.save(tk);
   e.git.calls = [];
   return tk;
@@ -160,7 +160,7 @@ export async function legacySolo(e: Env): Promise<task.Task> {
     abs(soloWorktree),
     branch.zeroName,
     main,
-    agent.approvalApproved,
+    "approved",
   );
   const ws = workspace.open(e.in.workspace, abs("/ws/alpha"), []);
   const tk = new task.Task({
@@ -169,7 +169,7 @@ export async function legacySolo(e: Env): Promise<task.Task> {
     name: e.in.name,
     branch: a.branch,
     dir: task.dirFor(ws, e.in.name),
-    mode: task.modeSolo,
+    mode: "solo",
     agents: [a],
   });
   await e.tasks.save(tk);
@@ -180,7 +180,7 @@ export async function legacySolo(e: Env): Promise<task.Task> {
 // unbranchedAgent は、リードと、まだブランチの無いエージェント tsumugi が 1 体いるタスク(ソロから移した形)を保存して返す。
 export async function unbranchedAgent(e: Env): Promise<task.Task> {
   const solo = await legacySolo(e);
-  const tk = solo.migrateSolo(agent.newLead(agent.newID(), solo.dir));
+  const tk = task.migrateSolo(solo, agent.newLead(agent.newID(), solo.dir));
   await e.tasks.save(tk);
   return tk;
 }
@@ -188,7 +188,7 @@ export async function unbranchedAgent(e: Env): Promise<task.Task> {
 // agentUndecided は、unbranchedAgent に aurora を足したタスク(名前はまだ決まっていない)を返す。
 export async function agentUndecided(e: Env): Promise<task.Task> {
   const tk = await unbranchedAgent(e);
-  await e.svc.add(tk.id, path(auroraRepoDir), branch.zeroName);
+  await e.svc.add(tk.id, path(auroraRepoDir), undefined);
   e.git.calls = [];
   return e.tasks.find(tk.id);
 }
@@ -213,8 +213,8 @@ export function at<T>(xs: readonly T[], i: number): T {
 
 // leadOf はタスクのリードを返す。いなければ落とす。
 export function leadOf(t: task.Task): agent.Agent {
-  if (!t.lead.ok) throw new Error("リードがいない");
-  return t.lead.value;
+  if (t.lead === undefined) throw new Error("リードがいない");
+  return t.lead;
 }
 
 // yieldToOthers は、ほかの仕事が進めるよう一度だけマクロタスクに譲る(フェイクはマイクロタスクで進むので、

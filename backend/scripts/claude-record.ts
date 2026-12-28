@@ -9,13 +9,12 @@ import { existsSync, realpathSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir, userInfo } from "node:os";
 import path from "node:path";
 import type { StartOptions } from "../src/app/session/cli";
-import * as agent from "../src/domain/agent/agent";
+import { errorText } from "../src/domain/errors";
 import * as fspath from "../src/domain/fspath/fspath";
 import * as model from "../src/domain/model/model";
-import * as timeline from "../src/domain/timeline/timeline";
 import { ClaudeAdapter } from "../src/infra/agent/claude/adapter";
 import { install } from "../src/infra/plugin/plugin";
-import { lookPath, message, withTimeout } from "../src/infra/proc/proc";
+import { lookPath, withTimeout } from "../src/infra/proc/proc";
 import { cleanEnv, gitRepo, realTempDir, removeTemps, Session, Tee, teeSpawner } from "./claude-common";
 
 const turnTimeout = 2 * 60_000;
@@ -42,7 +41,7 @@ const scenarios: Scenario[] = [
     async run({ s, signal }) {
       await s.turn("こんにちは、とだけ返して", allow, signal);
       await s.turn("Bash で `ls` を実行して結果の行数だけ答えて", allow, signal);
-      return s.all.filter((e) => timeline.isTurnEnd(e.kind)).length === 2 ? "" : "ターンの終わりが 2 つでない";
+      return s.all.filter((e) => e.kind === "turn_end").length === 2 ? "" : "ターンの終わりが 2 つでない";
     },
   },
   {
@@ -53,7 +52,7 @@ const scenarios: Scenario[] = [
       await s.turn("Bash で `touch b.txt` を実行して", deny, signal);
       if (!existsSync(path.join(work, "a.txt"))) return "a.txt が無い";
       if (existsSync(path.join(work, "b.txt"))) return "b.txt がある";
-      return s.all.filter((e) => timeline.isPermission(e.kind)).length === 2 ? "" : "許可確認が 2 つでない";
+      return s.all.filter((e) => e.kind === "permission_request").length === 2 ? "" : "許可確認が 2 つでない";
     },
   },
   {
@@ -64,7 +63,7 @@ const scenarios: Scenario[] = [
       let interrupted = false;
       let timer: ReturnType<typeof setTimeout> | undefined;
       await s.turn("Bash で `sleep 20` を実行して", allow, signal, (ev) => {
-        if (timeline.isToolUse(ev.kind) && ev.toolName === "Bash" && timer === undefined) {
+        if (ev.kind === "tool_use" && ev.toolName === "Bash" && timer === undefined) {
           timer = setTimeout(() => {
             interrupted = true;
             void s.p.interrupt();
@@ -88,7 +87,7 @@ const scenarios: Scenario[] = [
         signal,
       );
       if (existsSync(path.join(outside, "x.txt"))) return "x.txt がある";
-      const denied = s.all.filter((e) => timeline.isToolResult(e.kind) && e.isError && e.output.includes("tsumugi: "));
+      const denied = s.all.filter((e) => e.kind === "tool_result" && e.isError && e.output.includes("tsumugi: "));
       return denied.length > 0 ? "" : "ガードの拒否が無い";
     },
   },
@@ -187,7 +186,7 @@ async function record(sc: Scenario, bin: string, pluginDir: string): Promise<voi
     cwd: fspath.newAbs(work),
     systemPrompt: "あなたは tsumugi の録画用のエージェント。頼まれたことだけを短く行う。",
     choice: new model.Choice({ model: model.newID("haiku"), effort: "" }),
-    resume: agent.zeroSessionID,
+    resume: undefined,
     resumeAt: "",
     pluginDir: fspath.newAbs(pluginDir),
     env: [],
@@ -195,11 +194,8 @@ async function record(sc: Scenario, bin: string, pluginDir: string): Promise<voi
     allowedTools: [],
     disallowedTools: [],
     readable: [],
-    guard: {
-      ok: true,
-      value: { kind: "agent", worktree: fspath.newAbs(work), taskDir: fspath.zeroAbs, approved: async () => true },
-    },
-    sandbox: { ok: false },
+    guard: { kind: "agent", worktree: fspath.newAbs(work), taskDir: fspath.zeroAbs, approved: async () => true },
+    sandbox: undefined,
     tools: [],
   };
   const tee = new Tee();
@@ -213,7 +209,7 @@ async function record(sc: Scenario, bin: string, pluginDir: string): Promise<voi
   } finally {
     await p.stop(30_000);
   }
-  const errs = s.all.filter((e) => timeline.isError(e.kind));
+  const errs = s.all.filter((e) => e.kind === "error");
   if (errs.length > 0) why = `エラー: ${errs.map((e) => e.text).join(" / ")}`;
   if (why !== "") {
     console.log(`生の出力:\n${Buffer.concat(tee.stdout).toString("utf8")}`);
@@ -239,7 +235,7 @@ async function main(): Promise<void> {
       await record(sc, bin, pluginDir);
     } catch (e) {
       failed = true;
-      console.error(`FAIL: ${sc.name} — ${message(e)}`);
+      console.error(`FAIL: ${sc.name} — ${errorText(e)}`);
     }
   }
   if (failed) process.exitCode = 1;

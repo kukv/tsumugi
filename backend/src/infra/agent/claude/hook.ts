@@ -2,7 +2,6 @@
 // フックはアプリの中の関数で、範囲は閉包に持つ。
 import type { HookCallback, HookCallbackMatcher, HookEvent, HookJSONOutput } from "@anthropic-ai/claude-agent-sdk";
 import type { GuardScope } from "../../../domain/guard/guard";
-import type { Maybe } from "../../../domain/maybe";
 import { checkTool, reasonFailed, reasonUnreadable } from "../guard";
 
 // フックを掛ける道具(編集とシェルの道具に、任意のシェルのコマンドを流す Monitor と、
@@ -65,13 +64,13 @@ function guardHook(event: GuardEvent, scope: GuardScope): HookCallback {
 
 // guardHooks は Options.hooks に入れるフック。範囲があれば(エージェントにもリードにも)付け、無ければ付けない。
 // onFailure は "block" にする(既定の "continue" だと、フックが投げたり変な値を返したりしたときに道具が動く)。
-export function guardHooks(guard: Maybe<GuardScope>): Partial<Record<HookEvent, HookCallbackMatcher[]>> {
-  if (!guard.ok) {
+export function guardHooks(guard: GuardScope | undefined): Partial<Record<HookEvent, HookCallbackMatcher[]>> {
+  if (guard === undefined) {
     return {};
   }
   // スキルの ! のシェルには matcher を付けず、道具の名前を問わず全部を見る
   return {
-    PreToolUse: [{ matcher: guardMatcher, hooks: [preToolUseHook(guard.value)], onFailure: "block" }],
-    PreSkillShellCommand: [{ hooks: [preSkillShellCommandHook(guard.value)], onFailure: "block" }],
+    PreToolUse: [{ matcher: guardMatcher, hooks: [preToolUseHook(guard)], onFailure: "block" }],
+    PreSkillShellCommand: [{ hooks: [preSkillShellCommandHook(guard)], onFailure: "block" }],
   };
 }

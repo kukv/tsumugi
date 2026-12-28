@@ -2,7 +2,7 @@
 // main/ で electrobun を import してよいのは、このファイルと index.ts だけ。ほかは interface で受けてテストする。
 // ここは実機でしか動かないので、結ぶだけにして判断を置かない。
 import Electrobun, { Dock, Utils } from "electrobun/main";
-import { errorText } from "../app/internal/errors";
+import { errorText } from "../domain/errors";
 import type { Host } from "./compose";
 import type { Messages, Send } from "./publisher";
 import type { QuitEvents } from "./shutdown";

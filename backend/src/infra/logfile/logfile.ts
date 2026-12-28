@@ -1,5 +1,6 @@
 // アプリのログを書くファイルを開く。
 import { closeSync, fstatSync, mkdirSync, openSync, renameSync, statSync, writeSync } from "node:fs";
+import { errorText } from "../../domain/errors";
 import type * as fspath from "../../domain/fspath/fspath";
 
 const name = "tsumugi.log";
@@ -59,5 +60,5 @@ export function open(dir: fspath.Abs): File {
 }
 
 function wrap(what: string, e: unknown): Error {
-  return new Error(`${what}: ${e instanceof Error ? e.message : String(e)}`, { cause: e });
+  return new Error(`${what}: ${errorText(e)}`, { cause: e });
 }

@@ -1,13 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import * as agent from "../agent/agent";
 import * as workspace from "./workspace";
 
 const { policy } = workspace;
 
 describe("TestPolicySection", () => {
   test("ファイルが無ければ雛形の節を、見出しを含めず前後の空白を落として返す", () => {
-    const lead = policy.section({ ok: false }, agent.roleLead);
-    const member = policy.section({ ok: false }, agent.roleAgent);
+    const lead = policy.section(undefined, "lead");
+    const member = policy.section(undefined, "agent");
     expect(lead).toContain("利用者に上げ");
     expect(lead).toContain("エージェントに任せ");
     expect(member).toContain("リードに上げ");
@@ -21,46 +20,36 @@ describe("TestPolicySection", () => {
   });
 
   test("ファイルがあればファイルの役割の節を返す", () => {
-    const file = { ok: true, value: "# x\n## エージェント\nA\n## リード\nB\n" } as const;
-    expect(policy.section(file, agent.roleLead)).toBe("B");
-    expect(policy.section(file, agent.roleAgent)).toBe("A");
+    const file = "# x\n## エージェント\nA\n## リード\nB\n";
+    expect(policy.section(file, "lead")).toBe("B");
+    expect(policy.section(file, "agent")).toBe("A");
   });
 
   test("節が無ければ空で、雛形は使わない", () => {
-    const file = { ok: true, value: "# x\n## エージェント\nA\n" } as const;
-    expect(policy.section(file, agent.roleLead)).toBe("");
+    const file = "# x\n## エージェント\nA\n";
+    expect(policy.section(file, "lead")).toBe("");
   });
 
   test("### リード と ## リードの補足 は節の見出しにしない", () => {
-    const file = { ok: true, value: "### リード\nX\n## リードの補足\nY\n## リード\nB\n### リード\nC\n" } as const;
-    expect(policy.section(file, agent.roleLead)).toBe("B\n### リード\nC");
+    const file = "### リード\nX\n## リードの補足\nY\n## リード\nB\n### リード\nC\n";
+    expect(policy.section(file, "lead")).toBe("B\n### リード\nC");
   });
 
   test("字下げした見出しも、節の見出しと節の終わりにする", () => {
-    const file = { ok: true, value: "  ## リード\nB\n ## エージェント\nA\n" } as const;
-    expect(policy.section(file, agent.roleLead)).toBe("B");
-    expect(policy.section(file, agent.roleAgent)).toBe("A");
-  });
-
-  test("エージェントの節は「## エージェント」から読む", () => {
-    const file = { ok: true, value: "## リード\nL\n## エージェント\nA\n" } as const;
-    expect(policy.section(file, agent.roleAgent)).toBe("A");
-  });
-
-  test("「## シニア」の見出しは読まない", () => {
-    const file = { ok: true, value: "## シニア\nA\n" } as const;
-    expect(policy.section(file, agent.roleAgent)).toBe("");
+    const file = "  ## リード\nB\n ## エージェント\nA\n";
+    expect(policy.section(file, "lead")).toBe("B");
+    expect(policy.section(file, "agent")).toBe("A");
   });
 
   test("改行が \\r\\n でも同じ", () => {
-    const file = { ok: true, value: "# x\r\n## エージェント\r\nA\r\n\r\n## リード\r\nB\r\n" } as const;
-    expect(policy.section(file, agent.roleLead)).toBe("B");
-    expect(policy.section(file, agent.roleAgent)).toBe("A");
+    const file = "# x\r\n## エージェント\r\nA\r\n\r\n## リード\r\nB\r\n";
+    expect(policy.section(file, "lead")).toBe("B");
+    expect(policy.section(file, "agent")).toBe("A");
   });
 });
 
 describe("TestPolicyRewrite", () => {
-  const file = (value: string) => ({ ok: true, value }) as const;
+  const file = (value: string) => value;
 
   test("変更されていなければ、節の外の文も含めて text をそのまま書く", () => {
     const text = "まえがき\n## リード\nB2\n## メモ\nC\n";
@@ -70,7 +59,7 @@ describe("TestPolicyRewrite", () => {
   });
 
   test("ほかで変更されていれば書かない", () => {
-    expect(policy.rewrite(file("B"), "A", "C")).toEqual({ ok: false });
+    expect(policy.rewrite(file("B"), "A", "C")).toBeUndefined();
   });
 
   test("ほかの変更が text と同じなら、変更とみなさない", () => {
@@ -78,8 +67,8 @@ describe("TestPolicyRewrite", () => {
   });
 
   test("ファイルが無ければ雛形と比べる", () => {
-    expect(policy.rewrite({ ok: false }, policy.strictTemplate, "A")).toEqual(file("A"));
-    expect(policy.rewrite({ ok: false }, "消された方針", "A")).toEqual({ ok: false });
+    expect(policy.rewrite(undefined, policy.strictTemplate, "A")).toEqual(file("A"));
+    expect(policy.rewrite(undefined, "消された方針", "A")).toBeUndefined();
   });
 
   test("\\r\\n のファイルは \\n で編集し、\\r\\n で書く", () => {

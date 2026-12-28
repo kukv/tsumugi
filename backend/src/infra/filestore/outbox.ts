@@ -8,7 +8,7 @@ import { eventToDomain, newEventRow } from "./timeline";
 import { corrupt } from "./workspace";
 
 // OutboxRepository は宛先のエージェントにまだ流していないメッセージを state.json の outbox に溜める。
-export class OutboxRepository implements appsession.Outbox, apptask.OutboxDeleter {
+export class OutboxRepository implements appsession.Outbox, apptask.AgentDataDeleter {
   private readonly store: Store;
 
   constructor(store: Store) {
@@ -16,7 +16,7 @@ export class OutboxRepository implements appsession.Outbox, apptask.OutboxDelete
   }
 
   // push は id の溜め置きの末尾に ev を積む。
-  push(id: agent.ID, ev: timeline.Event, _signal?: AbortSignal): Promise<void> {
+  push(id: agent.ID, ev: timeline.Event): Promise<void> {
     const row = newEventRow(ev);
     return this.store.update((st) => {
       st.outbox.set(id.toString(), [...(st.outbox.get(id.toString()) ?? []), row]);
@@ -24,7 +24,7 @@ export class OutboxRepository implements appsession.Outbox, apptask.OutboxDelete
   }
 
   // prepend は id の溜め置きの先頭に、evs を並びのまま積む。
-  prepend(id: agent.ID, evs: readonly timeline.Event[], _signal?: AbortSignal): Promise<void> {
+  prepend(id: agent.ID, evs: readonly timeline.Event[]): Promise<void> {
     const rows = evs.map(newEventRow);
     return this.store.update((st) => {
       st.outbox.set(id.toString(), [...rows, ...(st.outbox.get(id.toString()) ?? [])]);
@@ -32,7 +32,7 @@ export class OutboxRepository implements appsession.Outbox, apptask.OutboxDelete
   }
 
   // list は id の溜め置きを古い順に返す。無ければ空。
-  list(id: agent.ID, _signal?: AbortSignal): Promise<timeline.Event[]> {
+  list(id: agent.ID): Promise<timeline.Event[]> {
     return this.store.view((st) =>
       (st.outbox.get(id.toString()) ?? []).map((row) => {
         try {
@@ -45,7 +45,7 @@ export class OutboxRepository implements appsession.Outbox, apptask.OutboxDelete
   }
 
   // drop は id の溜め置きを先頭から n 件消す。溜まっている数より多ければ全部消す。
-  drop(id: agent.ID, n: number, _signal?: AbortSignal): Promise<void> {
+  drop(id: agent.ID, n: number): Promise<void> {
     return this.store.update((st) => {
       const rows = st.outbox.get(id.toString()) ?? [];
       if (n >= rows.length) {
@@ -57,7 +57,7 @@ export class OutboxRepository implements appsession.Outbox, apptask.OutboxDelete
   }
 
   // replace は id の溜め置きを evs に置き換える。
-  replace(id: agent.ID, evs: readonly timeline.Event[], _signal?: AbortSignal): Promise<void> {
+  replace(id: agent.ID, evs: readonly timeline.Event[]): Promise<void> {
     const rows = evs.map(newEventRow);
     return this.store.update((st) => {
       if (rows.length === 0) st.outbox.delete(id.toString());
@@ -66,7 +66,7 @@ export class OutboxRepository implements appsession.Outbox, apptask.OutboxDelete
   }
 
   // delete は id の溜め置きを全部消す。無くても投げない。
-  delete(id: agent.ID, _signal?: AbortSignal): Promise<void> {
+  delete(id: agent.ID): Promise<void> {
     return this.store.update((st) => {
       st.outbox.delete(id.toString());
     });

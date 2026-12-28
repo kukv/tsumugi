@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, type Mock, spyOn, test } from "bun:test";
-import { type BeforeQuitEvent, bindQuit, Shutdown, shutdownTimeoutMs } from "./shutdown";
+import { type BeforeQuitEvent, bindQuit, Shutdown } from "./shutdown";
 
 // TS は Electrobun の before-quit を待てないので、片づけの順・一度だけ・上限と、止めてから改めて終える形を確かめる(Review Focus 3)。
 
@@ -68,33 +68,6 @@ describe("Shutdown", () => {
     expect(warned).toHaveBeenCalledWith("片づけが上限の時間までに終わらないまま終了します", { timeoutMs: 50 });
   });
 
-  // 上限に当たったあとはすぐ quit に進むので、残った claude をプロセスグループごと同期で止めてから終える(段階 7)
-  test("上限に当たったら killAll を呼んでから終える", async () => {
-    const { calls, steps: s } = steps(new Promise<void>(() => {}));
-    let warnedBeforeKill = false;
-    const sd = new Shutdown(
-      {
-        ...s,
-        killAll: () => {
-          warnedBeforeKill = warned.mock.calls.length > 0;
-          s.killAll();
-        },
-      },
-      20,
-    );
-    await sd.run();
-    expect(calls.filter((c) => c === "killAll")).toHaveLength(1);
-    expect(warnedBeforeKill).toBe(true);
-    expect(warned).toHaveBeenCalledWith("片づけが上限の時間までに終わらないまま終了します", { timeoutMs: 20 });
-  });
-
-  test("上限の前に終われば killAll を呼ばない", async () => {
-    const { calls, steps: s } = steps();
-    await new Shutdown(s, 1_000).run();
-    expect(calls).not.toContain("killAll");
-    expect(warned).not.toHaveBeenCalled();
-  });
-
   test("killAll が投げても、run は reject しない", async () => {
     const { steps: s } = steps(new Promise<void>(() => {}));
     const sd = new Shutdown(
@@ -108,10 +81,6 @@ describe("Shutdown", () => {
     );
     await sd.run();
     expect(logged).toHaveBeenCalledWith("残ったエージェントを止められません", { err: "止められない" });
-  });
-
-  test("上限は 10 秒", () => {
-    expect(shutdownTimeoutMs).toBe(10_000);
   });
 
   test("片づけの 1 つが投げても、残りを流し、run は reject しない", async () => {

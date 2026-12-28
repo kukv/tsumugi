@@ -68,7 +68,7 @@ function newTaskRow(t: task.Task): TaskRow {
     dir: t.dir.toString(),
     mode: t.mode,
     agents: t.agents.map(newAgentRow),
-    lead: o.ok ? newAgentRow(o.value) : undefined,
+    lead: o !== undefined ? newAgentRow(o) : undefined,
     checkouts: t.checkouts.map((c) => ({
       name: c.name.toString(),
       repo: c.repo.toString(),
@@ -96,17 +96,17 @@ function newAgentRow(a: agent.Agent): AgentRow {
     branch: "",
     base: "",
     sessionId: "",
-    specPending: !agent.isApproved(a.approval),
+    specPending: a.approval !== "approved",
   };
-  if (!agent.isLead(a.role)) {
+  if (a.role !== "lead") {
     row.repo = a.repo.toString();
     row.repoDir = a.repoDir.toString();
     row.branch = a.branch.toString();
     row.base = a.base.toString();
   }
   const sid = a.session();
-  if (sid.ok) {
-    row.sessionId = sid.value.toString();
+  if (sid !== undefined) {
+    row.sessionId = sid.toString();
   }
   return row;
 }
@@ -229,7 +229,7 @@ function taskToDomain(r: TaskRow): task.Task {
     dir,
     mode,
     agents,
-    lead: lead === undefined ? { ok: false } : { ok: true, value: lead },
+    lead,
     checkouts,
     choice,
     archived: r.archived,
@@ -253,7 +253,7 @@ function agentToDomain(r: AgentRow): agent.Agent {
   const role = agent.parseRole(r.role);
   const worktree = fspath.newAbs(r.worktree);
   let a: agent.Agent;
-  if (agent.isLead(role)) {
+  if (role === "lead") {
     a = agent.newLead(id, worktree);
   } else {
     const name = agent.newName(r.name);
@@ -262,7 +262,7 @@ function agentToDomain(r: AgentRow): agent.Agent {
     // 空は「まだブランチが無い」
     const br = r.branch === "" ? branch.zeroName : branch.newName(r.branch);
     const base = branch.newName(r.base);
-    const approval = r.specPending ? agent.approvalPending : agent.approvalApproved;
+    const approval = r.specPending ? "pending" : "approved";
     const title = r.title === "" ? agent.zeroTitle : agent.newTitle(r.title);
     a = agent.newAgent(id, name, rp, repoDir, worktree, br, base, approval).with({ title });
   }
@@ -302,18 +302,18 @@ export class TaskRepository
     this.store = store;
   }
 
-  list(_signal?: AbortSignal): Promise<task.Task[]> {
+  list(): Promise<task.Task[]> {
     return this.store.view((st) => st.tasks.map(toDomainOrCorrupt));
   }
 
-  find(id: task.ID, _signal?: AbortSignal): Promise<task.Task> {
+  find(id: task.ID): Promise<task.Task> {
     return this.findRow(
       (row) => row.id === id.toString(),
       () => new NotFoundError(`task ${id.toString()}`),
     );
   }
 
-  findByAgent(id: agent.ID, _signal?: AbortSignal): Promise<task.Task> {
+  findByAgent(id: agent.ID): Promise<task.Task> {
     return this.findRow(
       (row) => {
         if (row.lead !== undefined && row.lead.id === id.toString()) {
@@ -336,7 +336,7 @@ export class TaskRepository
     });
   }
 
-  save(t: task.Task, _signal?: AbortSignal): Promise<void> {
+  save(t: task.Task): Promise<void> {
     const row = newTaskRow(t);
     return this.store.update((st) => {
       const i = st.tasks.findIndex((r) => r.id === row.id);
@@ -351,7 +351,7 @@ export class TaskRepository
   // update は id のタスクを読み、fn を当てて保存する。読んでから書くまで store の列を持ち続けるので、
   // 同時に呼ばれても互いの更新を失わない。fn が投げたら何も書かずにそのエラーを投げる。無い ID は NotFoundError。
   // fn は store の列の中で呼ばれるため、fn から Store を呼ばない(同期の関数なので待てない)。
-  async update(id: task.ID, fn: (cur: task.Task) => task.Task, _signal?: AbortSignal): Promise<task.Task> {
+  async update(id: task.ID, fn: (cur: task.Task) => task.Task): Promise<task.Task> {
     let updated: task.Task | undefined;
     await this.store.update((st) => {
       const i = st.tasks.findIndex((r) => r.id === id.toString());
@@ -366,7 +366,7 @@ export class TaskRepository
     return updated as task.Task;
   }
 
-  delete(id: task.ID, _signal?: AbortSignal): Promise<void> {
+  delete(id: task.ID): Promise<void> {
     return this.store.update((st) => {
       st.tasks = st.tasks.filter((r) => r.id !== id.toString());
     });

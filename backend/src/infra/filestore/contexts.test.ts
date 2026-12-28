@@ -13,8 +13,8 @@ function contextFile(dir: string, id: agent.ID): string {
 }
 
 describe("TestContextsRoundTrip", () => {
-  test("保存しなければ ok が false", async () => {
-    expect(await open(abs(tempDir())).contexts().last(agent.newID())).toEqual({ ok: false });
+  test("保存しなければ undefined", async () => {
+    expect(await open(abs(tempDir())).contexts().last(agent.newID())).toBeUndefined();
   });
   test("保存した値を開き直しても読める。エージェントごとに分かれる", async () => {
     const dir = abs(tempDir());
@@ -24,17 +24,17 @@ describe("TestContextsRoundTrip", () => {
     const s = open(dir);
     await s.contexts().save(id, new usage.Context({ percent: 10, tokens: 1, maxTokens: 2 }));
     await s.contexts().save(id, want);
-    expect(await open(dir).contexts().last(id)).toEqual({ ok: true, value: want });
-    expect(await open(dir).contexts().last(other)).toEqual({ ok: false });
+    expect(await open(dir).contexts().last(id)).toEqual(want);
+    expect(await open(dir).contexts().last(other)).toBeUndefined();
   });
-  test("消したら ok が false。無くても投げない", async () => {
+  test("消したら undefined。無くても投げない", async () => {
     const dir = abs(tempDir());
     const id = agent.newID();
     const s = open(dir);
     await s.contexts().save(id, new usage.Context({ percent: 1, tokens: 2, maxTokens: 3 }));
     await s.contexts().delete(id);
     await s.contexts().delete(id);
-    expect(await open(dir).contexts().last(id)).toEqual({ ok: false });
+    expect(await open(dir).contexts().last(id)).toBeUndefined();
   });
 });
 

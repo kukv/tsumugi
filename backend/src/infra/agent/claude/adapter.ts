@@ -4,11 +4,10 @@ import { realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import type { Adapter, Catalog, Process, StartOptions } from "../../../app/session/cli";
-import { ConflictError } from "../../../domain/errors";
-import type { Maybe } from "../../../domain/maybe";
+import { ConflictError, errorText } from "../../../domain/errors";
 import { equalFold } from "../../../domain/strings";
 import type * as usage from "../../../domain/usage/usage";
-import { exitStatus, lookPath, mergeEnv, message, run, spawnGroup, withTimeout } from "../../proc/proc";
+import { exitStatus, lookPath, mergeEnv, run, spawnGroup, withTimeout } from "../../proc/proc";
 import { guardHooks } from "./hook";
 import { envOf, pluginsOf, sdkOptions } from "./options";
 import { ClaudeProcess, type Spawner } from "./process";
@@ -63,7 +62,7 @@ export class ClaudeAdapter implements Adapter {
   async prepare(opts: StartOptions, signal?: AbortSignal): Promise<StartOptions> {
     if (signal?.aborted) throw signal.reason;
     let o = platformOptions(opts);
-    if (!o.guard.ok) return o;
+    if (o.guard === undefined) return o;
     o = { ...o, disallowedTools: addMissing(o.disallowedTools, worktreeTools) };
     await requireMinVersion(this.#bin, signal);
     return o;
@@ -75,10 +74,11 @@ export class ClaudeAdapter implements Adapter {
   async start(opts: StartOptions, signal?: AbortSignal): Promise<Process> {
     if (signal?.aborted) throw signal.reason;
     const exe = this.#executable();
-    let o = opts.guard.ok ? { ...opts, disallowedTools: addMissing(opts.disallowedTools, worktreeTools) } : opts;
+    let o =
+      opts.guard !== undefined ? { ...opts, disallowedTools: addMissing(opts.disallowedTools, worktreeTools) } : opts;
     if (o.tools.length > 0) o = { ...o, allowedTools: addMissing(o.allowedTools, [wsToolsPattern]) };
     let sockets: string[] = [];
-    if (o.sandbox.ok) {
+    if (o.sandbox !== undefined) {
       this.#sockets ??= agentSockets(this.#ssh);
       sockets = await this.#sockets;
       if (signal?.aborted) throw signal.reason;
@@ -96,46 +96,46 @@ export class ClaudeAdapter implements Adapter {
         }),
       this.#spawn,
       // 動いているあいだに送り直す範囲も、起動のときと同じ環境で組む。掛けずに起動したもの(Windows と off)には送らない
-      o.sandbox.ok ? { sandboxSettings: (scope) => sandboxSettings(scope, sandboxEnv) } : {},
+      o.sandbox !== undefined ? { sandboxSettings: (scope) => sandboxSettings(scope, sandboxEnv) } : {},
     );
   }
 
   // catalog は claude を一覧を取るためだけに起動し、initialize の返事のコマンドとモデルの一覧を返して止める。
-  // モデルは呼ばない。返事の前に終わったか、待つ上限を過ぎたら ok が false。呼び出し元の取り消しは signal.reason で投げる。
-  async catalog(opts: StartOptions, signal?: AbortSignal): Promise<Maybe<Catalog>> {
+  // モデルは呼ばない。返事の前に終わったか、待つ上限を過ぎたら undefined。呼び出し元の取り消しは signal.reason で投げる。
+  async catalog(opts: StartOptions, signal?: AbortSignal): Promise<Catalog | undefined> {
     if (signal?.aborted) throw signal.reason;
-    return this.#probe(opts, undefined, async (p): Promise<Maybe<Catalog>> => {
+    return this.#probe(opts, undefined, async (p): Promise<Catalog | undefined> => {
       const deadline = withTimeout(signal, probeTimeout);
       const got = await untilAborted(p.commands(), deadline);
       if (signal?.aborted) throw signal.reason;
-      if (!got.ok) {
+      if (got === undefined) {
         const why = deadline.aborted
           ? "claude からコマンドの一覧が届きません"
           : "claude がコマンドの一覧を返さずに終わりました";
         console.warn("使えるコマンドの一覧を取れませんでした", { err: why });
-        return { ok: false };
+        return undefined;
       }
       // どちらも同じ initialize の返事から取るので、ここではもう届いている
       const models = await p.models();
-      return { ok: true, value: { commands: got.value, models: models.ok ? models.value : [] } };
+      return { commands: got, models: models ?? [] };
     });
   }
 
   // planUsage は claude を使用率を取るためだけに起動し、プランの使用率を問い合わせて止める。会話は始めない(モデルを呼ばない)。
   // 起動に掛かる時間を問い合わせの上限に含めないよう、initialize の返事を待ってから問い合わせる。
-  // 起動できない(claude が無いなど)・返事が無い・取れないときは投げずに ok が false(理由はログに残す。上限が使えない契約は残さない)。
+  // 起動できない(claude が無いなど)・返事が無い・取れないときは投げずに undefined(理由はログに残す。上限が使えない契約は残さない)。
   // 呼び出し元の取り消しだけは、claude を止め終わってから signal.reason で投げる。
-  async planUsage(opts: StartOptions, signal?: AbortSignal): Promise<Maybe<usage.Plan>> {
+  async planUsage(opts: StartOptions, signal?: AbortSignal): Promise<usage.Plan | undefined> {
     if (signal?.aborted) throw signal.reason;
     try {
-      return await this.#probe(opts, signal, async (p): Promise<Maybe<usage.Plan>> => {
+      return await this.#probe(opts, signal, async (p): Promise<usage.Plan | undefined> => {
         const deadline = withTimeout(signal, probeTimeout);
         const ready = await untilAborted(p.commands(), deadline);
         if (signal?.aborted) throw signal.reason;
-        if (!ready.ok) {
+        if (ready === undefined) {
           const why = deadline.aborted ? "claude から返事が届きません" : "claude が返事をせずに終わりました";
           console.warn("使用率を取れませんでした", { err: why });
-          return { ok: false };
+          return undefined;
         }
         // 問い合わせの上限(5 秒)を待たずに取り消せるよう、呼び出し元の取り消しでも待つのをやめる
         const got = signal === undefined ? await p.planUsage() : await untilAborted(p.planUsage(), signal);
@@ -144,8 +144,8 @@ export class ClaudeAdapter implements Adapter {
       });
     } catch (e) {
       if (signal?.aborted) throw signal.reason;
-      console.warn("使用率を取れませんでした", { err: message(e) });
-      return { ok: false };
+      console.warn("使用率を取れませんでした", { err: errorText(e) });
+      return undefined;
     }
   }
 
@@ -183,7 +183,7 @@ export class ClaudeAdapter implements Adapter {
     try {
       return lookPath(this.#bin);
     } catch (e) {
-      throw new Error(`claude を起動できません: ${message(e)}`, { cause: e });
+      throw new Error(`claude を起動できません: ${errorText(e)}`, { cause: e });
     }
   }
 }
@@ -200,18 +200,18 @@ async function agentSockets(ssh: string): Promise<string[]> {
     for (const p of identityAgents(res.stdout, homedir())) if (!out.includes(p)) out.push(p);
   } catch (e) {
     console.warn("SSH のエージェントのソケットを調べられませんでした。SSH_AUTH_SOCK のものだけを許します", {
-      err: message(e),
+      err: errorText(e),
     });
   }
   return out;
 }
 
 // untilAborted は got を待つ。先に deadline が切れたら ok を false にして返す。
-function untilAborted<T>(got: Promise<Maybe<T>>, deadline: AbortSignal): Promise<Maybe<T>> {
+function untilAborted<T>(got: Promise<T | undefined>, deadline: AbortSignal): Promise<T | undefined> {
   // もう切れていれば abort は届かないので、すぐ返す
-  if (deadline.aborted) return Promise.resolve({ ok: false });
-  return new Promise<Maybe<T>>((resolve) => {
-    const onAbort = () => resolve({ ok: false });
+  if (deadline.aborted) return Promise.resolve(undefined);
+  return new Promise<T | undefined>((resolve) => {
+    const onAbort = () => resolve(undefined);
     deadline.addEventListener("abort", onAbort, { once: true });
     void got.then((c) => {
       deadline.removeEventListener("abort", onAbort);
@@ -254,7 +254,7 @@ function platformOptions(opts: StartOptions): StartOptions {
 export function windowsOptions(opts: StartOptions, bash: string): StartOptions {
   return {
     ...opts,
-    sandbox: { ok: false },
+    sandbox: undefined,
     env: [...opts.env, `${gitBashEnv}=${bash}`, "CLAUDE_CODE_USE_POWERSHELL_TOOL=0"],
     disallowedTools: addMissing(opts.disallowedTools, [powerShellTool]),
   };

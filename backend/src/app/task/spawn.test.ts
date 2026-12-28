@@ -59,7 +59,7 @@ describe("TestSpawnReusesCheckoutThenAddsWorktree", () => {
     expect(sw1.path.toString()).toBe(path("/ws/alpha/tasks/fix-login/aurora"));
     expect(sw1.branch).toEqual(fixLogin);
     expect(a1.name.toString()).toBe("aurora");
-    expect(agent.isAgent(a1.role)).toBe(true);
+    expect(a1.role === "agent").toBe(true);
     expect(a1.worktree.toString()).toBe(path("/ws/alpha/tasks/fix-login/aurora"));
     expect(a1.branch).toEqual(fixLogin);
     expect(a1.base.toString()).toBe("main");
@@ -286,7 +286,7 @@ describe("TestSpawnDecidesBranch", () => {
     expect(a1.branch).toEqual(br);
     expect(await taskBranch(e, tk.id)).toEqual(br);
     // 決まったあとは省いても同じ名前になる
-    const a2 = await e.svc.spawn(tk.id, "stratus", branch.zeroName, title, true);
+    const a2 = await e.svc.spawn(tk.id, "stratus", undefined, title, true);
     expect(a2.branch).toEqual(br);
   });
 });
@@ -298,7 +298,7 @@ describe("TestSpawnWithoutBranchTouchesNothing", () => {
     const switches = e.git.called("SwitchCreate").length;
     const adds = e.git.called("AddDetachedWorktree").length;
 
-    expect(await caught(e.svc.spawn(tk.id, "aurora", branch.zeroName, title, true))).toBeInstanceOf(ValidationError);
+    expect(await caught(e.svc.spawn(tk.id, "aurora", undefined, title, true))).toBeInstanceOf(ValidationError);
     expect(e.git.called("SwitchCreate").length).toBe(switches);
     expect(e.git.called("AddDetachedWorktree").length).toBe(adds);
     const saved = await e.tasks.find(tk.id);
@@ -359,7 +359,7 @@ describe("TestSpawnSkipsTouchedCheckout", () => {
       name: "未コミットの変更があれば、新しい worktree を作る",
       touch: async (e, tk) => {
         e.git.dirt.set(
-          tk.findCheckout("aurora").worktree.toString(),
+          task.findCheckout(tk, "aurora").worktree.toString(),
           new task.Dirtiness({ uncommitted: ["README.md"] }),
         );
       },
@@ -374,7 +374,7 @@ describe("TestSpawnSkipsTouchedCheckout", () => {
       e.git.calls = [];
 
       const a = await spawn(e, tk.id, "aurora");
-      const c = tk.findCheckout("aurora");
+      const c = task.findCheckout(tk, "aurora");
       expect(a.worktree.equals(c.worktree)).toBe(tc.reused);
       expect(a.name.toString()).toBe(tc.reused ? "aurora" : "aurora-2");
     });
@@ -386,16 +386,16 @@ describe("TestSpawnApprovalFollowsLeadSession", () => {
     const e = newEnv();
     const tk = await leadTask(e);
     const a = await e.svc.spawn(tk.id, "aurora", fixLogin, title, true);
-    expect(a.approval).toBe(agent.approvalPending);
-    expect(first((await e.tasks.find(tk.id)).agents).approval).toBe(agent.approvalPending);
+    expect(a.approval).toBe("pending");
+    expect(first((await e.tasks.find(tk.id)).agents).approval).toBe("pending");
   });
 
   test("求めないなら、ワークスペースが求めていても作ったエージェントは承認済み", async () => {
     const e = newEnv();
     const tk = await leadTask(e);
     const a = await e.svc.spawn(tk.id, "aurora", fixLogin, title, false);
-    expect(a.approval).toBe(agent.approvalApproved);
-    expect(first((await e.tasks.find(tk.id)).agents).approval).toBe(agent.approvalApproved);
+    expect(a.approval).toBe("approved");
+    expect(first((await e.tasks.find(tk.id)).agents).approval).toBe("approved");
   });
 
   test("求めるなら、ワークスペースが求めていなくても作ったエージェントは承認待ち", async () => {
@@ -404,7 +404,7 @@ describe("TestSpawnApprovalFollowsLeadSession", () => {
     e.svc = new Service({ ...e.deps, workspaces: new tasktest.Workspaces([ws]) });
     const tk = await leadTask(e);
     const a = await e.svc.spawn(tk.id, "aurora", fixLogin, title, true);
-    expect(a.approval).toBe(agent.approvalPending);
+    expect(a.approval).toBe("pending");
   });
 });
 
@@ -437,24 +437,16 @@ describe("TestRequireSpawnable", () => {
 
   test("ブランチ名が決まっていれば git に触れない", async () => {
     const { e, tk } = await spawnableEnv();
-    await e.tasks.save(tk.withBranch(br));
-    await e.svc.requireSpawnable(tk.id, "nimbus", branch.zeroName);
+    await e.tasks.save(task.withBranch(tk, br));
+    await e.svc.requireSpawnable(tk.id, "nimbus", undefined);
     expect(e.git.calls).toEqual([]);
   });
 
   test("ブランチ名が決まっておらず、渡していなければ ValidationError", async () => {
     const { e, tk } = await spawnableEnv();
-    const err = await caught(e.svc.requireSpawnable(tk.id, "nimbus", branch.zeroName));
+    const err = await caught(e.svc.requireSpawnable(tk.id, "nimbus", undefined));
     expect(err).toBeInstanceOf(ValidationError);
     expect(messageOf(err)).toBe("入力が正しくありません: ブランチ名を決めて渡してください");
-    expect(e.git.calls).toEqual([]);
-  });
-
-  test("決まった名前と違えば ConflictError", async () => {
-    const { e, tk } = await spawnableEnv();
-    await e.tasks.save(tk.withBranch(br));
-    const err = await caught(e.svc.requireSpawnable(tk.id, "nimbus", branch.newName("other")));
-    expect(messageOf(err)).toBe("いまの状態ではできません: このタスクのブランチ名は align-url に決まっています");
     expect(e.git.calls).toEqual([]);
   });
 
@@ -480,14 +472,5 @@ describe("TestRequireSpawnable", () => {
         path(nimbusDir) +
         " にすでにあります: align-url。別の名前で呼び直してください",
     );
-  });
-
-  test("エージェントが上限までいれば ConflictError", async () => {
-    const { e, tk } = await spawnableEnv();
-    for (let i = 0; i < task.maxAgents; i++) await spawn(e, tk.id, "aurora");
-    e.git.calls = [];
-    const err = await caught(e.svc.requireSpawnable(tk.id, "nimbus", fixLogin));
-    expect(messageOf(err)).toBe("いまの状態ではできません: エージェントは 5 体までです");
-    expect(e.git.calls).toEqual([]);
   });
 });

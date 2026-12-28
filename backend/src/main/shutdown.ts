@@ -1,10 +1,10 @@
 // アプリの終わり方。
 // Electrobun の before-quit は同期で流れて片づけを待てないので、
 // 1 回目は止めて片づけを走らせ、終わったら印を立てて改めて終える。
-import { errorText } from "../app/internal/errors";
+import { errorText } from "../domain/errors";
 
 // shutdownTimeoutMs は片づけ全体の上限。エージェントの停止(1 体 5 秒で kill)が詰まっても、アプリは終える。
-export const shutdownTimeoutMs = 10_000;
+const shutdownTimeoutMs = 10_000;
 
 // Steps は片づけ。この順で流す。
 // stopAll はエージェントを全部止める(止めているあいだも状態を発行するので、見張りと送り先はまだ外さない)。

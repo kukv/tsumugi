@@ -37,7 +37,7 @@ export function newAgent(name: string): agent.Agent {
     fspathtest.abs("/ws/alpha/tasks/fix-login/" + name),
     branch.newName("fix-login"),
     branch.newName("main"),
-    agent.approvalApproved,
+    "approved",
   );
 }
 
@@ -48,11 +48,8 @@ export function teamTask(): task.Task {
     workspace: workspace.newName("alpha"),
     name: task.newName("fix-login"),
     dir: fspathtest.abs("/ws/alpha/tasks/fix-login"),
-    mode: task.modeLead,
-    lead: {
-      ok: true,
-      value: agent.newLead(agent.newID(), fspathtest.abs("/ws/alpha/tasks/fix-login")),
-    },
+    mode: "lead",
+    lead: agent.newLead(agent.newID(), fspathtest.abs("/ws/alpha/tasks/fix-login")),
     agents: [newAgent("aurora"), newAgent("warden-tf")],
   });
 }
@@ -63,7 +60,7 @@ export function soloTask(): task.Task {
     workspace: workspace.newName("alpha"),
     name: task.newName("solo"),
     dir: fspathtest.abs("/ws/alpha/tasks/solo"),
-    mode: task.modeSolo,
+    mode: "solo",
     agents: [newAgent("tsumugi")],
   });
 }
@@ -71,8 +68,8 @@ export function soloTask(): task.Task {
 // leadOf は t のリード。いなければ投げる(テストの前提が崩れている)。
 export function leadOf(t: task.Task): agent.Agent {
   const o = t.leadIfAny();
-  if (!o.ok) throw new Error("リードのいないタスクです");
-  return o.value;
+  if (o === undefined) throw new Error("リードのいないタスクです");
+  return o;
 }
 
 // at は xs の i 番目。無ければ投げる(テストの前提が崩れている)。
@@ -113,7 +110,7 @@ export function newEnv(...tasks: task.Task[]): Env {
 
 // message は from・to つきの、利用者の側のメッセージの記録。
 export function message(from: string, to: string, text: string): timeline.Event {
-  return new timeline.Event({ kind: timeline.kindMessage, role: timeline.roleUser, from, to, text, at: now });
+  return new timeline.Event({ kind: "message", role: "user", from, to, text, at: now });
 }
 
 // queued は Manager.deliver が「記録して溜めたが、起動か送信に失敗した」ときに投げる形のエラー。

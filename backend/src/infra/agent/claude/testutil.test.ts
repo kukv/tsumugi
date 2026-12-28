@@ -3,7 +3,6 @@ import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { Process, StartOptions } from "../../../app/session/cli";
-import * as agent from "../../../domain/agent/agent";
 import * as fspath from "../../../domain/fspath/fspath";
 import * as model from "../../../domain/model/model";
 import * as timeline from "../../../domain/timeline/timeline";
@@ -28,7 +27,7 @@ export function startOpts(cwd: string = tempDir()): StartOptions {
     cwd: fspath.newAbs(cwd),
     systemPrompt: "あなたはエージェント",
     choice: model.defaultChoice,
-    resume: agent.zeroSessionID,
+    resume: undefined,
     resumeAt: "",
     pluginDir: fspath.newAbs(cwd),
     env: ["TSUMUGI_FAKE=env-ok"],
@@ -36,8 +35,8 @@ export function startOpts(cwd: string = tempDir()): StartOptions {
     allowedTools: [],
     disallowedTools: [],
     readable: [],
-    guard: { ok: false },
-    sandbox: { ok: false },
+    guard: undefined,
+    sandbox: undefined,
     tools: [],
   };
 }

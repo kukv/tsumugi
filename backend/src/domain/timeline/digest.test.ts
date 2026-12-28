@@ -1,24 +1,23 @@
 import { describe, expect, test } from "bun:test";
 import * as timeline from "./timeline";
 
-const userMsg = (text: string) => new timeline.Event({ kind: timeline.kindMessage, role: timeline.roleUser, text });
-const agentMsg = (text: string) =>
-  new timeline.Event({ kind: timeline.kindMessage, role: timeline.roleAssistant, text });
+const userMsg = (text: string) => new timeline.Event({ kind: "message", role: "user", text });
+const agentMsg = (text: string) => new timeline.Event({ kind: "message", role: "assistant", text });
 
 describe("TestDigest", () => {
   test("Digest", () => {
     const events = [
       userMsg("直して"),
-      new timeline.Event({ kind: timeline.kindToolUse, toolName: "Bash" }),
+      new timeline.Event({ kind: "tool_use", toolName: "Bash" }),
       agentMsg("直しました"),
-      new timeline.Event({ kind: timeline.kindMessage, role: timeline.roleUser, to: "x", text: "写し" }),
+      new timeline.Event({ kind: "message", role: "user", to: "x", text: "写し" }),
       new timeline.Event({
-        kind: timeline.kindMessage,
-        role: timeline.roleUser,
+        kind: "message",
+        role: "user",
         from: timeline.fromApp,
         text: "知らせ",
       }),
-      new timeline.Event({ kind: timeline.kindError, text: "失敗" }),
+      new timeline.Event({ kind: "error", text: "失敗" }),
     ];
     expect(timeline.digest(events, "stratus")).toBe("【利用者】\n直して\n\n【stratus】\n直しました");
     expect(timeline.digest([], "stratus")).toBe("（まだ会話はありません）");
@@ -47,9 +46,9 @@ describe("TestDigestCapsLength", () => {
 // 要約には、利用者のほかに、届いた文と、ws_* で送った文も入る。利用者に向けた知らせは入れない。
 describe("TestRecap", () => {
   test("Recap", () => {
-    const msg = { kind: timeline.kindMessage, role: timeline.roleUser } as const;
+    const msg = { kind: "message", role: "user" } as const;
     const use = (toolName: string, input: string) =>
-      new timeline.Event({ kind: timeline.kindToolUse, toolName, input: JSON.parse(input) });
+      new timeline.Event({ kind: "tool_use", toolName, input: JSON.parse(input) });
     const events = [
       new timeline.Event({ ...msg, from: timeline.fromApp, text: "引き継ぎ" }),
       userMsg("そろえて"),

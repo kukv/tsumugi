@@ -3,15 +3,13 @@
 import * as agent from "../../domain/agent/agent";
 import type * as attachment from "../../domain/attachment/attachment";
 import * as command from "../../domain/command/command";
-import { ConflictError, NotFoundError } from "../../domain/errors";
-import type { Maybe } from "../../domain/maybe";
+import { ConflictError, errorText, NotFoundError } from "../../domain/errors";
 import * as model from "../../domain/model/model";
 import { compare } from "../../domain/strings";
 import type * as task from "../../domain/task/task";
 import * as timeline from "../../domain/timeline/timeline";
 import type * as usage from "../../domain/usage/usage";
 import type { Publisher } from "../events";
-import { errorText } from "../internal/errors";
 import { Serial } from "../internal/serial";
 import type { Adapter, Process, StartOptions } from "./cli";
 import { QueuedError } from "./errors";
@@ -84,13 +82,13 @@ export class Entry {
   readonly mu = new Serial();
   readonly sandbox = new Serial();
 
-  status: agent.Status = agent.statusStopped;
+  status: agent.Status = "stopped";
   proc: Process | undefined; // 動いていなければ undefined
   done: Promise<void> | undefined; // proc の記録を読み終えたら決まる
   readonly pending = new Map<string, Request>(); // 待っている許可確認の requestID → 届いた確認
   retired = false; // 閉じている途中。send・deliver を断り、起動しない
   commands: readonly command.Command[] = []; // 自分のプロセスが最後に知らせたコマンドの一覧。止めたあとも持ち続ける
-  context: Maybe<usage.Context> = { ok: false }; // 最後に取れたコンテキストの使用率。止めたあとも持ち続ける(保存もする)
+  context: usage.Context | undefined; // 最後に取れたコンテキストの使用率。止めたあとも持ち続ける(保存もする)
 
   choice: model.Choice = model.defaultChoice; // proc に効かせたモデルとエフォート。op を持って読み書きする
   started = false; // proc がセッションを始めたか(session が届いたか)
@@ -132,7 +130,7 @@ export class Entry {
 // Started は ensureStarted の結果。resumption は、この呼び出しで起動し、書き直しがまだ済んでいないときだけ ok。
 type Started = {
   readonly p: Process;
-  readonly resumption: Maybe<timeline.Resumption>;
+  readonly resumption: timeline.Resumption | undefined;
 };
 
 // Internals は recover.ts と rewrite.ts が使う、Manager の中の手続き。
@@ -147,7 +145,7 @@ export type Internals = {
     e: Entry,
     t: task.Task,
     a: agent.Agent,
-    planned: Maybe<timeline.Resumption>,
+    planned: timeline.Resumption | undefined,
     signal?: AbortSignal,
   ): Promise<Started>;
   advance(id: agent.ID, e: Entry): Promise<void>;
@@ -166,8 +164,8 @@ export class Manager {
   private readonly deps: Deps;
   private readonly agents = new Map<string, Entry>(); // キーは agent.ID の toString()
   private closing = false; // stopAll のあと。消えたセッションの始め直しで、エージェントを起こさない
-  private lastPlan: Maybe<usage.Plan> = { ok: false }; // 最後に取れたプランの使用率。取れなくなっても持ち続ける
-  private probing: Promise<Maybe<usage.Plan>> | undefined; // 走っている一時的な claude での問い合わせ。終われば消す
+  private lastPlan: usage.Plan | undefined; // 最後に取れたプランの使用率。取れなくなっても持ち続ける
+  private probing: Promise<usage.Plan | undefined> | undefined; // 走っている一時的な claude での問い合わせ。終われば消す
   private readonly probeAbort = new AbortController(); // stopAll と killAll で、走っている一時的な claude を取り消す
   private readonly internals: Internals;
 
@@ -208,9 +206,9 @@ export class Manager {
       (await this.find(id, signal)).t.requireActive();
       const p = await this.startAndFlush(id, e, signal);
       const ev = new timeline.Event({
-        kind: timeline.kindMessage,
+        kind: "message",
         at: this.deps.now(),
-        role: timeline.roleUser,
+        role: "user",
         text,
         messageID: this.deps.newMessageID(),
         attachments,
@@ -269,8 +267,8 @@ export class Manager {
   private async startAndFlush(id: agent.ID, e: Entry, signal?: AbortSignal): Promise<Process> {
     await this.requeueLost(id, e, signal);
     const { t, a } = await this.find(id, signal);
-    const { p, resumption } = await this.ensureStarted(id, e, t, a, { ok: false }, signal);
-    if (resumption.ok) await rewriteImpl.resume(this.internals, id, e, p, resumption.value, "", signal);
+    const { p, resumption } = await this.ensureStarted(id, e, t, a, undefined, signal);
+    if (resumption !== undefined) await rewriteImpl.resume(this.internals, id, e, p, resumption, "", signal);
     const queued = await this.deps.outbox.list(id, signal);
     for (const ev of queued) {
       await rewriteImpl.send(this.internals, id, e, p, ev);
@@ -283,7 +281,7 @@ export class Manager {
   // 許可確認を待っているあいだは waiting のままにする(画面の返事待ちを消さないため)。
   private advance(id: agent.ID, e: Entry): Promise<void> {
     return e.mu.run(async () => {
-      this.setStatusLocked(id, e, agent.next(e.status, timeline.kindMessage, e.pending.size > 0));
+      this.setStatusLocked(id, e, agent.next(e.status, "message", e.pending.size > 0));
     });
   }
 
@@ -294,7 +292,7 @@ export class Manager {
     e: Entry,
     t: task.Task,
     a: agent.Agent,
-    planned: Maybe<timeline.Resumption>,
+    planned: timeline.Resumption | undefined,
     signal?: AbortSignal,
   ): Promise<Started> {
     await this.switchChoice(id, e, t.choice);
@@ -302,16 +300,16 @@ export class Manager {
       if (e.proc !== undefined) return e.proc;
       // stopAll のあとは起動しない。道具はアプリの中で動くので、ここで断る(stop のうしろに積まれた send も、道具の deliver も)
       if (this.closing) throw new ConflictError(errClosing);
-      this.setStatusLocked(id, e, agent.statusStarting);
+      this.setStatusLocked(id, e, "starting");
       return undefined;
     });
-    if (running !== undefined) return { p: running, resumption: { ok: false } };
+    if (running !== undefined) return { p: running, resumption: undefined };
 
     // 起動は mu を外して待つ(op は持ったまま)
     let started: { ok: true; p: Process } | { ok: false; err: unknown };
     let resumption = planned;
     try {
-      if (!resumption.ok) resumption = timeline.resumption(await this.deps.timeline.list(id, signal));
+      if (resumption === undefined) resumption = timeline.resumption(await this.deps.timeline.list(id, signal));
       const opts = await this.deps.cli.prepare(await this.spec(t, a, resumption, signal), signal);
       started = { ok: true, p: await this.deps.cli.start(opts, signal) };
     } catch (err) {
@@ -319,7 +317,7 @@ export class Manager {
     }
     return e.mu.run(async () => {
       if (!started.ok) {
-        this.setStatusLocked(id, e, agent.statusStopped);
+        this.setStatusLocked(id, e, "stopped");
         throw started.err;
       }
       const p = started.p;
@@ -348,7 +346,7 @@ export class Manager {
   // 返事の途中(作業中と返事待ち)では変えず、手が空いてから渡すメッセージで効かせる。
   // 既定に戻すときは、動いているプロセスに戻す手段が無いので止める(呼び出し元が、続きから起動し直す)。
   private async switchChoice(id: agent.ID, e: Entry, want: model.Choice): Promise<void> {
-    const p = await e.mu.run(async () => (agent.isIdle(e.status) ? e.proc : undefined));
+    const p = await e.mu.run(async () => (e.status === "idle" ? e.proc : undefined));
     if (p === undefined || e.choice.equals(want)) return;
     if (e.choice.resets(want)) {
       await e.stop();
@@ -365,22 +363,22 @@ export class Manager {
   private async watchApplied(id: agent.ID, e: Entry, p: Process): Promise<void> {
     const choice = e.choice;
     const got = await p.applied();
-    if (!got.ok || e.proc !== p || !e.choice.equals(choice)) return;
+    if (got === undefined || e.proc !== p || !e.choice.equals(choice)) return;
     try {
-      await this.deps.applied.save({ agent: id, choice, applied: got.value });
+      await this.deps.applied.save({ agent: id, choice, applied: got });
     } catch (err) {
       console.error("実際のモデルとエフォートを保存できません", { agent: id.toString(), err: errorText(err) });
     }
   }
 
   // appliedModel は、id がいまのタスクの選択で実際に使うモデルとエフォートを返す。動いていれば取り直してから、
-  // 記録の中から選ぶ(model.appliedOf)。記録が無いか読めないとき、タスクを閉じて id が消えたときは ok が false。
-  async appliedModel(id: agent.ID, signal?: AbortSignal): Promise<Maybe<model.Applied>> {
+  // 記録の中から選ぶ(model.appliedOf)。記録が無いか読めないとき、タスクを閉じて id が消えたときは undefined。
+  async appliedModel(id: agent.ID, signal?: AbortSignal): Promise<model.Applied | undefined> {
     let t: task.Task;
     try {
       ({ t } = await this.find(id, signal));
     } catch (err) {
-      if (err instanceof NotFoundError) return { ok: false };
+      if (err instanceof NotFoundError) return undefined;
       throw err;
     }
     const e = this.entry(id);
@@ -390,14 +388,14 @@ export class Manager {
       return model.appliedOf(await this.deps.applied.list(signal), id, t.choice);
     } catch (err) {
       console.warn("実際のモデルとエフォートの記録を読めません", { agent: id.toString(), err: errorText(err) });
-      return { ok: false };
+      return undefined;
     }
   }
 
   // watchModels はプロセスが知らせるモデルの一覧を、最後の一覧として保存する。取れないままプロセスが終わったら何もしない。
   private async watchModels(p: Process): Promise<void> {
     const got = await p.models();
-    if (got.ok) await this.deps.models.saveLast(got.value);
+    if (got !== undefined) await this.deps.models.saveLast(got);
   }
 
   // models は画面で選ぶモデルの一覧(先頭は既定)を返す。最後の一覧を読めないときはログに残し、既定だけを返す。
@@ -415,16 +413,16 @@ export class Manager {
   // 一覧が取れないままプロセスが終わったら、何もせずに終わる。保存に失敗してもログに残すだけにする。
   private async watchCommands(id: agent.ID, e: Entry, p: Process): Promise<void> {
     const cmds = await p.commands();
-    if (!cmds.ok) return;
+    if (cmds === undefined) return;
     const stale = await e.mu.run(async () => {
       // 新しいプロセスがもう動いていたら、古いプロセスの一覧で上書きしない(終わった直後で proc が無ければ受け取る)
       const stale = e.proc !== undefined && e.proc !== p;
-      if (!stale) e.commands = cmds.value;
+      if (!stale) e.commands = cmds;
       return stale;
     });
     if (stale) return;
     try {
-      await this.deps.commands.saveLast(cmds.value);
+      await this.deps.commands.saveLast(cmds);
     } catch (err) {
       console.error("コマンドの一覧を保存できません", { agent: id.toString(), err: errorText(err) });
     }
@@ -448,9 +446,9 @@ export class Manager {
   // 動いているものが 1 つも無ければ、使用率を取るためだけに claude を一時的に起動して問い合わせる。
   // 動いているものが全部断ったときは起こさない(API キーの契約などで、一時的な claude に聞いても同じ答えになる)。
   // 覚えるのは、覚えている値より新しく取った値だけ(並べて呼んだとき、遅れて返った古い値で上書きしない)。
-  // 取れなければ、最後に取れた値を返す。一度も取れていなければ ok が false。
+  // 取れなければ、最後に取れた値を返す。一度も取れていなければ undefined。
   // 問い合わせは mu の外で待つ(ターンの途中の記録の保存と取り合わないように)。
-  async planUsage(signal?: AbortSignal): Promise<Maybe<usage.Plan>> {
+  async planUsage(signal?: AbortSignal): Promise<usage.Plan | undefined> {
     let asked = false;
     // oxlint-disable-next-line unicorn/no-useless-spread -- 待つ間に agents が変わっても、始めたときの一覧で回す
     for (const e of [...this.agents.values()]) {
@@ -459,33 +457,32 @@ export class Manager {
       if (p === undefined) continue;
       asked = true;
       const got = await p.planUsage();
-      if (got.ok) return this.rememberPlan(got.value);
+      if (got !== undefined) return this.rememberPlan(got);
     }
     if (asked) return this.lastPlan;
     signal?.throwIfAborted();
     const got = await this.probePlan();
-    if (got.ok) return this.rememberPlan(got.value);
+    if (got !== undefined) return this.rememberPlan(got);
     return this.lastPlan;
   }
 
   // rememberPlan は取れた値が覚えている値より新しいときだけ覚え、取れた値を返す。
-  private rememberPlan(plan: usage.Plan): Maybe<usage.Plan> {
-    const got: Maybe<usage.Plan> = { ok: true, value: plan };
-    if (!this.lastPlan.ok || plan.isNewerThan(this.lastPlan.value)) this.lastPlan = got;
-    return got;
+  private rememberPlan(plan: usage.Plan): usage.Plan {
+    if (this.lastPlan === undefined || plan.isNewerThan(this.lastPlan)) this.lastPlan = plan;
+    return plan;
   }
 
   // probePlan は一時的な claude で使用率を問い合わせる。走っている問い合わせがあれば、その結果を分け合う(claude は 1 つだけ)。
   // 問い合わせは呼び出し元の間で分け合うので、ひとりの取り消しを伝えない。渡すのは stopAll と killAll で取り消す probeAbort だけ。
-  // 終える途中(stopAll のあと)は claude を起こさず、ok が false。取り消した問い合わせも投げずに ok が false。
-  private probePlan(): Promise<Maybe<usage.Plan>> {
-    if (this.closing) return Promise.resolve({ ok: false });
+  // 終える途中(stopAll のあと)は claude を起こさず、undefined。取り消した問い合わせも投げずに undefined。
+  private probePlan(): Promise<usage.Plan | undefined> {
+    if (this.closing) return Promise.resolve(undefined);
     if (this.probing === undefined) {
       const signal = this.probeAbort.signal;
       this.probing = this.deps.cli
         .planUsage(this.deps.probe, signal)
-        .catch((err: unknown): Maybe<usage.Plan> => {
-          if (signal.aborted) return { ok: false };
+        .catch((err: unknown): usage.Plan | undefined => {
+          if (signal.aborted) return undefined;
           throw err;
         })
         .finally(() => {
@@ -497,20 +494,20 @@ export class Manager {
 
   // contextUsage は id のコンテキストの使用率を返す。動いていれば問い合わせ、取れたら覚えて保存し、返す。
   // 動いていないか取れなければ、最後に取れた値を返す。手元に無ければ(起動し直した直後)、保存した値を読んで覚える。
-  // 一度も取れていなければ ok が false。閉じている途中(retire のあと)に取れた値は覚えも保存もしない。
-  // 保存に失敗しても取れた値を返し、保存した値を読めなければ ok が false にする
+  // 一度も取れていなければ undefined。閉じている途中(retire のあと)に取れた値は覚えも保存もしない。
+  // 保存に失敗しても取れた値を返し、保存した値を読めなければ undefined にする
   // (どちらもログに残す。使用率のために画面を止めない)。
   // 問い合わせは mu の外で待つ。覚えるのと保存は mu の中で並べる(保存の順が覚えた順とずれないように)。
-  async contextUsage(id: agent.ID, signal?: AbortSignal): Promise<Maybe<usage.Context>> {
+  async contextUsage(id: agent.ID, signal?: AbortSignal): Promise<usage.Context | undefined> {
     const e = this.entry(id);
     const p = await e.mu.run(async () => e.proc);
-    const got: Maybe<usage.Context> = p === undefined ? { ok: false } : await p.contextUsage();
+    const got: usage.Context | undefined = await p?.contextUsage();
     return e.mu.run(async () => {
       // 閉じている途中なら、消したあとにファイルを作り直さないよう、覚えも保存もしない
-      if (got.ok && !e.retired) {
+      if (got !== undefined && !e.retired) {
         e.context = got;
-        await this.saveContextLocked(id, got.value);
-      } else if (!e.context.ok) {
+        await this.saveContextLocked(id, got);
+      } else if (e.context === undefined) {
         e.context = await this.lastContextLocked(id, signal);
       }
       return e.context;
@@ -529,8 +526,8 @@ export class Manager {
       try {
         const { t, a } = await this.find(id, signal);
         const opts = await this.deps.spec(t, a, signal);
-        if (!opts.sandbox.ok) return;
-        await p.applySandbox(opts.sandbox.value);
+        if (opts.sandbox === undefined) return;
+        await p.applySandbox(opts.sandbox);
       } catch (err) {
         console.error("サンドボックスの範囲を送り直せません", { agent: id.toString(), err: errorText(err) });
       }
@@ -546,13 +543,13 @@ export class Manager {
     }
   }
 
-  // lastContextLocked は保存した値を読む。読めなければログに残して ok が false。mu を持って呼ぶ。
-  private async lastContextLocked(id: agent.ID, signal?: AbortSignal): Promise<Maybe<usage.Context>> {
+  // lastContextLocked は保存した値を読む。読めなければログに残して undefined。mu を持って呼ぶ。
+  private async lastContextLocked(id: agent.ID, signal?: AbortSignal): Promise<usage.Context | undefined> {
     try {
       return await this.deps.contexts.last(id, signal);
     } catch (err) {
       console.warn("保存したコンテキストの使用率を読めません", { agent: id.toString(), err: errorText(err) });
-      return { ok: false };
+      return undefined;
     }
   }
 
@@ -561,19 +558,18 @@ export class Manager {
   private async spec(
     t: task.Task,
     a: agent.Agent,
-    resumption: Maybe<timeline.Resumption>,
+    resumption: timeline.Resumption | undefined,
     signal?: AbortSignal,
   ): Promise<StartOptions> {
     const opts = await this.deps.spec(t, a, signal);
-    const s = a.session();
-    const resume = s.ok ? s.value : agent.zeroSessionID;
-    if (!resumption.ok || !resumption.value.rewound) return { ...opts, resume, resumeAt: "" };
-    const resumeAt = resumption.value.resumeAt;
-    return { ...opts, resume: resumeAt === "" ? agent.zeroSessionID : resume, resumeAt };
+    const resume = a.session();
+    if (resumption === undefined || !resumption.rewound) return { ...opts, resume, resumeAt: "" };
+    const resumeAt = resumption.resumeAt;
+    return { ...opts, resume: resumeAt === "" ? undefined : resume, resumeAt };
   }
 
   // interrupt は今のターンを中断する。プロセスがなければ何もしない。
-  interrupt(id: agent.ID, _signal?: AbortSignal): Promise<void> {
+  interrupt(id: agent.ID): Promise<void> {
     const e = this.entry(id);
     return e.op.run(async () => {
       const p = await e.mu.run(async () => e.proc);
@@ -588,12 +584,12 @@ export class Manager {
     return e.op.run(async () => {
       const { req, p } = await e.waiting(requestID);
       await p.respondPermission(requestID, allow, req.input, timeline.denyMessage(req.toolName));
-      const outcome = allow ? timeline.outcomeAllow : timeline.outcomeDeny;
+      const outcome = allow ? "allow" : "deny";
       await this.resolve(
         id,
         e,
         new timeline.Event({
-          kind: timeline.kindPermissionResolved,
+          kind: "permission_resolved",
           at: this.deps.now(),
           requestID,
           outcome,
@@ -621,10 +617,10 @@ export class Manager {
         id,
         e,
         new timeline.Event({
-          kind: timeline.kindPermissionResolved,
+          kind: "permission_resolved",
           at: this.deps.now(),
           requestID,
-          outcome: timeline.outcomeAllow,
+          outcome: "allow",
           answers: new Map(answers),
         }),
         signal,
@@ -644,14 +640,14 @@ export class Manager {
   }
 
   // stop はプロセスを止め、記録を読み終えるまで待つ。プロセスがなければ何もしない。
-  stop(id: agent.ID, _signal?: AbortSignal): Promise<void> {
+  stop(id: agent.ID): Promise<void> {
     const e = this.entry(id);
     return e.op.run(() => e.stop());
   }
 
   // retire はプロセスを止め、以後の send・deliver を ConflictError で断る(タスクを閉じる途中に、起こさないため)。
   // 止めるのに失敗しても断ったままにする。閉じるのをやめるときは reinstate で戻す。
-  retire(id: agent.ID, _signal?: AbortSignal): Promise<void> {
+  retire(id: agent.ID): Promise<void> {
     const e = this.entry(id);
     return e.op.run(async () => {
       await e.mu.run(async () => {
@@ -726,13 +722,13 @@ export class Manager {
       if (err instanceof NotFoundError) return [];
       throw err;
     }
-    const build = agent.isLead(a.role) ? timeline.buildLead : timeline.build;
+    const build = a.role === "lead" ? timeline.buildLead : timeline.build;
     const s = a.session();
     const e = this.entry(id);
     // 記録と待ちの一覧を同じ時点で見る(mu の中で保存と待ちの出し入れをしているので)
     return e.mu.run(async () => {
       const evs = await this.deps.timeline.list(id, signal);
-      const points = timeline.rewritable(evs, s.ok ? s.value.toString() : "");
+      const points = timeline.rewritable(evs, s?.toString() ?? "");
       return build(evs, (requestID) => e.pending.has(requestID), new Set(points.keys()));
     });
   }
@@ -759,16 +755,16 @@ export class Manager {
   private async handle(id: agent.ID, e: Entry, ev: timeline.Event): Promise<void> {
     const session = await e.mu.run(async () => {
       // セッションが無かったことは、終わったあとに始め直して利用者に知らせる。続く「終了しました」のエラーも出さない
-      if (timeline.isSessionLost(ev.kind) || (e.lost && timeline.isError(ev.kind))) {
+      if (ev.kind === "session_lost" || (e.lost && ev.kind === "error")) {
         e.lost = true;
         return false;
       }
-      if (timeline.isSession(ev.kind)) {
+      if (ev.kind === "session") {
         e.started = true;
         e.unread = [];
       }
       // 答えたのとすれ違って取り下げが届いたときは、答えた結果を記録済み。二重に記録しない。
-      if (timeline.isPermissionResolved(ev.kind) && !e.pending.has(ev.requestID)) return false;
+      if (ev.kind === "permission_resolved" && !e.pending.has(ev.requestID)) return false;
       try {
         await this.deps.timeline.append(id, ev);
       } catch (err) {
@@ -780,15 +776,15 @@ export class Manager {
         return false;
       }
       // 発行より先に待ちを出し入れする。発行を受けて画面が timeline を取り直したとき、記録と待ちが食い違わないように。
-      if (timeline.isPermission(ev.kind)) {
+      if (ev.kind === "permission_request") {
         e.pending.set(ev.requestID, { toolName: ev.toolName, input: ev.input });
       }
-      if (timeline.isPermissionResolved(ev.kind)) {
+      if (ev.kind === "permission_resolved") {
         e.pending.delete(ev.requestID);
       }
       this.deps.publisher.publish({ type: "AgentEventAppended", agent: id, event: ev });
       this.setStatusLocked(id, e, agent.next(e.status, ev.kind, e.pending.size > 0));
-      return timeline.isSession(ev.kind);
+      return ev.kind === "session";
     });
 
     if (session) {
@@ -820,10 +816,10 @@ export class Manager {
       for (const requestID of [...e.pending.keys()].sort(compare)) {
         e.pending.delete(requestID);
         const ev = new timeline.Event({
-          kind: timeline.kindPermissionResolved,
+          kind: "permission_resolved",
           at: this.deps.now(),
           requestID,
-          outcome: timeline.outcomeExpired,
+          outcome: "expired",
         });
         try {
           await this.recordLocked(id, ev);
@@ -833,7 +829,7 @@ export class Manager {
       }
       e.proc = undefined;
       e.done = undefined;
-      this.setStatusLocked(id, e, agent.statusStopped);
+      this.setStatusLocked(id, e, "stopped");
       if (e.lost) {
         // 溜め置きは op を持って触るので、pump の外でする(op を持ったまま pump の終わりを待つ stop と詰まらないように)
         void this.restartLost(id, e).catch((err: unknown) =>

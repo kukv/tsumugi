@@ -35,16 +35,16 @@ const noticeText =
 // 失敗したら、そのまま投げる(① を溜めたあとで ② に失敗しても、① は取り消さない)。
 // 移したばかりのタスク(リードがいて、エージェントは 1 体)でなければ、何も溜めずに ConflictError を投げる。
 export async function queueHandoff(d: Deps, t: task.Task, signal?: AbortSignal): Promise<void> {
-  // リードは leadIfAny を通して読む(ソロなら ok が false)
+  // リードは leadIfAny を通して読む(ソロなら undefined)
   const o = t.leadIfAny();
   const ms = members(d, t);
   const m = ms[0];
-  if (!o.ok || ms.length !== 1 || m === undefined) {
+  if (o === undefined || ms.length !== 1 || m === undefined) {
     throw new ConflictError(notMigrated);
   }
   const a = m.agent;
   await d.sessions.enqueue(a.id, userMessage(d, timeline.fromApp, "", noticeText), signal);
   const evs = await d.timeline.list(a.id, signal);
   const text = handoffText(a.name.toString(), membersText(ms), timeline.digest(evs, a.name.toString()));
-  await d.sessions.enqueue(o.value.id, userMessage(d, timeline.fromApp, "", text), signal);
+  await d.sessions.enqueue(o.id, userMessage(d, timeline.fromApp, "", text), signal);
 }

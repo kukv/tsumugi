@@ -56,24 +56,21 @@ describe("TestLabel", () => {
 describe("TestJudge", () => {
   test("Judge", () => {
     const ok = repo.judge(mustAbs("/src/api"), true);
-    expect(ok.problem).toBe(repo.problemNone);
+    expect(ok.problem).toBe("");
     expect(repo.selectable(ok.problem)).toBe(true);
-    expect(ok.path.toString()).toBe(fspathtest.path("/src/api"));
+    expect(ok.path?.toString()).toBe(fspathtest.path("/src/api"));
     expect(ok.dir.toString()).toBe(fspathtest.path("/src/api"));
 
     const noOrigin = repo.judge(mustAbs("/src/api"), false);
-    expect(noOrigin.problem).toBe(repo.problemNoOrigin);
+    expect(noOrigin.problem).toBe("no_origin");
     expect(repo.selectable(noOrigin.problem)).toBe(false);
-    expect(noOrigin.path.toString()).toBe(fspathtest.path("/src/api"));
+    expect(noOrigin.path?.toString()).toBe(fspathtest.path("/src/api"));
 
     const bad = repo.judge(mustAbs("/src/my app"), true);
-    expect(bad.problem).toBe(repo.problemBadName);
+    expect(bad.problem).toBe("bad_name");
     expect(repo.selectable(bad.problem)).toBe(false);
-    expect(bad.path.isZero()).toBe(true);
+    expect(bad.path).toBeUndefined();
     expect(bad.dir.toString()).toBe(fspathtest.path("/src/my app"));
-
-    expect(repo.message(repo.problemBadName)).toBe("フォルダ名に使えない文字があります");
-    expect(repo.message(repo.problemNoOrigin)).toBe("origin がありません");
   });
 });
 

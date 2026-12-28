@@ -2,7 +2,6 @@
 import type * as agent from "../../domain/agent/agent";
 import type * as attachment from "../../domain/attachment/attachment";
 import type * as command from "../../domain/command/command";
-import type { Maybe } from "../../domain/maybe";
 import type * as model from "../../domain/model/model";
 import type * as task from "../../domain/task/task";
 import type * as timeline from "../../domain/timeline/timeline";
@@ -72,7 +71,7 @@ export interface AppliedStore {
 
 // ContextStore はエージェントごとの、最後に取れたコンテキストの使用率の保存先。実装は infra/filestore に置く。
 export interface ContextStore {
-  // last は id の最後に保存した値を返す。まだ保存していなければ ok が false。
-  last(id: agent.ID, signal?: AbortSignal): Promise<Maybe<usage.Context>>;
+  // last は id の最後に保存した値を返す。まだ保存していなければ undefined。
+  last(id: agent.ID, signal?: AbortSignal): Promise<usage.Context | undefined>;
   save(id: agent.ID, c: usage.Context, signal?: AbortSignal): Promise<void>;
 }

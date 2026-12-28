@@ -1,11 +1,11 @@
 // origin を読み、GitHub のリポジトリかを決める。
 // GitHub のメソッドの本体。github.ts の GitHub から 1 行で呼ぶ。
-import { ConflictError, ValidationError } from "../../domain/errors";
+import { ConflictError, errorText, ValidationError } from "../../domain/errors";
 import type * as fspath from "../../domain/fspath/fspath";
 import * as outcome from "../../domain/outcome/outcome";
 import { equalFold, toLower, trimSpace } from "../../domain/strings";
 import * as proc from "../proc/proc";
-import { exitStatus, message } from "../proc/proc";
+import { exitStatus } from "../proc/proc";
 import type { Run } from "./github";
 
 function errNoOrigin(): ConflictError {
@@ -35,7 +35,7 @@ export async function remote(run: Run, repoDir: fspath.Abs, signal?: AbortSignal
   try {
     await run(["auth", "status", "--hostname", host], signal);
   } catch (e) {
-    if (toLower(message(e)).includes("not logged in")) return outcome.newRemote(host, owner, name, false);
+    if (toLower(errorText(e)).includes("not logged in")) return outcome.newRemote(host, owner, name, false);
     throw e;
   }
   return outcome.newRemote(host, owner, name, true);
@@ -56,7 +56,7 @@ async function originURL(repoDir: fspath.Abs, signal?: AbortSignal): Promise<str
     });
   } catch (e) {
     if (signal?.aborted) throw e;
-    throw new ConflictError(`origin を読めませんでした: ${message(e)}`, { cause: e });
+    throw new ConflictError(`origin を読めませんでした: ${errorText(e)}`, { cause: e });
   }
   // 終了コード 2 は origin が無い
   if (r.code === 2) throw errNoOrigin();

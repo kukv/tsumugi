@@ -3,7 +3,7 @@
 // console を差し替え、捕まえ損ねた例外と rejection をログに残す
 // (捕まえ損ねた例外ではアプリは終わる。終えるのは Electrobun の受け手)。
 import { formatWithOptions } from "node:util";
-import { errorText } from "../app/internal/errors";
+import { errorText } from "../domain/errors";
 import type * as fspath from "../domain/fspath/fspath";
 import * as logfile from "../infra/logfile/logfile";
 

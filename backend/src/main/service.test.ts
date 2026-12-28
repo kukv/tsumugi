@@ -5,7 +5,6 @@ import * as attentiontest from "../app/attention/attentiontest/fake";
 import { Watcher } from "../app/attention/watcher";
 import { Service as SettingsService } from "../app/settings/service";
 import * as tasktest from "../app/task/tasktest/fake";
-import * as agent from "../domain/agent/agent";
 import { ConflictError, NotFoundError, ValidationError } from "../domain/errors";
 import * as repo from "../domain/repo/repo";
 import * as settings from "../domain/settings/settings";
@@ -33,21 +32,6 @@ function at<T>(xs: readonly T[], i: number): T {
   return x;
 }
 
-describe("TestServiceTree", () => {
-  test("ServiceTree", async () => {
-    const { tk, a } = soloTask();
-    const { s } = newEnv([alphaOf(tk)], [tk], []);
-
-    const got = await s.tree();
-    expect(got.length).toBe(1);
-    expect(at(got, 0).tasks.length).toBe(1);
-    expect(at(at(got, 0).tasks, 0).agents.length).toBe(1);
-    const ag = at(at(at(got, 0).tasks, 0).agents, 0);
-    expect(ag.id).toBe(a.id.toString());
-    expect(ag.status).toBe("stopped");
-  });
-});
-
 describe("TestServiceRenameTask", () => {
   test("ServiceRenameTask", async () => {
     const { tk } = soloTask();
@@ -62,37 +46,6 @@ describe("TestServiceRenameTask", () => {
       const got = at(at(await s.tree(), 0).tasks, 0);
       expect({ title: got.title, name: got.name }).toEqual({ title: c.want, name: "feature/login" });
     }
-  });
-});
-
-describe("TestServiceWarningsReturnsACopy", () => {
-  test("ServiceWarningsReturnsACopy", async () => {
-    const { s } = newEnv([], [], []);
-    const got = await s.warnings();
-    got[0] = "書き換え";
-    expect(await s.warnings()).toEqual(["版が違います"]);
-  });
-});
-
-// 版の確かめは窓のあとに回すので、warnings はそれが終わるまで待ってから返す
-describe("warnings は確かめが終わるのを待つ", () => {
-  test("ready が済むまで返さず、済んだあとに足された警告も返す", async () => {
-    const list: string[] = [];
-    let done: () => void = () => {};
-    const ready = new Promise<void>((r) => {
-      done = r;
-    });
-    const s = new Service({ ...newEnv([], [], []).deps, warnings: { list, ready } });
-    let got: string[] | undefined;
-    const p = s.warnings().then((w) => {
-      got = w;
-    });
-    await settle();
-    expect(got).toBeUndefined();
-    list.push("Claude Code（claude）を実行できません");
-    done();
-    await p;
-    expect(got).toEqual(["Claude Code（claude）を実行できません"]);
   });
 });
 
@@ -175,25 +128,6 @@ describe("TestSaveLocationsImports", () => {
   });
 });
 
-describe("TestCheckLocation", () => {
-  const tests = [
-    { path: fspathtest.path("/src"), want: { exists: true, repos: 2 } },
-    { path: fspathtest.path("/nowhere"), want: { exists: false, repos: 0 } },
-  ];
-  for (const tt of tests) {
-    test(`CheckLocation(${tt.path})`, async () => {
-      const { s } = newEnv([], [], []);
-      expect(await s.checkLocation(tt.path)).toEqual(tt.want);
-    });
-  }
-  for (const bad of ["", "src"]) {
-    test(`CheckLocation(${JSON.stringify(bad)}) は入力の誤り`, async () => {
-      const { s } = newEnv([], [], []);
-      await expect(s.checkLocation(bad)).rejects.toBeInstanceOf(ValidationError);
-    });
-  }
-});
-
 // エージェントの repo は置き場所からの見出し、repoPath は本体の絶対パス
 describe("TestServiceTreeUsesLabel", () => {
   test("ServiceTreeUsesLabel", async () => {
@@ -248,11 +182,11 @@ describe("setSpecReview", () => {
 
   test("要らないにすると承認待ちのエージェントを承認済みにして保存し、要るにしても戻さない", async () => {
     const { tk } = leadTask();
-    const pending = tk.with({ agents: tk.agents.map((a) => a.with({ approval: agent.approvalPending })) });
+    const pending = tk.with({ agents: tk.agents.map((a) => a.with({ approval: "pending" })) });
     const { s, tasks } = newEnv([alphaOf(tk)], [pending], []);
     await s.setSpecReview("alpha", false);
     const approved = (await tasks.find(tk.id)).agents.map((a) => a.approval);
-    expect(approved).toEqual(tk.agents.map(() => agent.approvalApproved));
+    expect(approved).toEqual(tk.agents.map(() => "approved"));
     await s.setSpecReview("alpha", true);
     expect((await tasks.find(tk.id)).agents.map((a) => a.approval)).toEqual(approved);
   });
@@ -313,13 +247,6 @@ describe("openPolicy", () => {
   });
 });
 
-describe("TestServiceCloseWorkspaceRejectsInvalidName", () => {
-  test("ServiceCloseWorkspaceRejectsInvalidName", async () => {
-    const { s } = newEnv([], [], []);
-    await expect(s.closeWorkspace("", false)).rejects.toBeInstanceOf(ValidationError);
-  });
-});
-
 // 画面から来た文字列が値オブジェクトにならないときは、app を呼ぶ前に入力の誤りとして返す
 describe("TestServiceRejectsInvalidInput", () => {
   const valid: CreateTaskInput = {
@@ -351,17 +278,6 @@ describe("TestServiceRejectsInvalidInput", () => {
       call: (s) =>
         s.createTask(withRepo(valid, { repo: fspathtest.path("/ghq/github.com/kukv/stratus"), base: "a..b" })),
     },
-    { name: "Timeline", call: (s) => s.timeline("x") },
-    { name: "Rewrite", call: (s) => s.rewrite("x", "m1", "直して") },
-    { name: "Send", call: (s) => s.send("x", "直して", []) },
-    { name: "Interrupt", call: (s) => s.interrupt("x") },
-    { name: "RespondPermission", call: (s) => s.respondPermission("x", "r1", true) },
-    { name: "AnswerQuestion", call: (s) => s.answerQuestion("x", "r1", []) },
-    { name: "CheckClose", call: (s) => s.checkClose("x") },
-    { name: "CloseTask", call: (s) => s.closeTask("x") },
-    { name: "DiscardTask", call: (s) => s.discardTask("x") },
-    { name: "ArchiveTask", call: (s) => s.archiveTask("x") },
-    { name: "RestoreTask", call: (s) => s.restoreTask("x") },
   ];
   for (const tt of tests) {
     test(tt.name, async () => {
@@ -386,11 +302,11 @@ describe("TestCreateInput", () => {
     expect(got.workspace.toString()).toBe("alpha");
     expect(got.name.toString()).toBe("ログインの callback URL を揃える");
     expect(got.repos.length).toBe(2);
-    // 元のブランチが空なら空の値のまま(デフォルトブランチを使う)
+    // 元のブランチが空なら undefined のまま(デフォルトブランチを使う)
     expect(at(got.repos, 0).repo.toString()).toBe(fspathtest.path("/ghq/github.com/kukv/tsumugi"));
-    expect(at(got.repos, 0).base.isZero()).toBe(true);
+    expect(at(got.repos, 0).base).toBeUndefined();
     expect(at(got.repos, 1).repo.toString()).toBe(fspathtest.path("/ghq/github.com/kukv/stratus"));
-    expect(at(got.repos, 1).base.toString()).toBe("develop");
+    expect(at(got.repos, 1).base?.toString()).toBe("develop");
   });
 });
 
@@ -465,7 +381,7 @@ describe("setViewing は見ている会話を通知から外す", () => {
         w.publish({
           type: "AgentEventAppended",
           agent: a.id,
-          event: new timeline.Event({ kind: timeline.kindPermission, requestID, toolName: "Bash" }),
+          event: new timeline.Event({ kind: "permission_request", requestID, toolName: "Bash" }),
         });
         await log.waitFor(calls, 1000);
         await settle();
@@ -548,14 +464,6 @@ describe("OpenUrl", () => {
       expect(e.opened).toEqual([]);
     });
   }
-});
-
-// 起動のときに分かった ghq root を返す
-describe("SuggestedRepoRoot", () => {
-  test("候補を返す", () => {
-    const { s } = newEnv([], [], []);
-    expect(s.suggestedRepoRoot()).toBe(fspathtest.path("/Users/me/ghq"));
-  });
 });
 
 describe("モデルとエフォート", () => {

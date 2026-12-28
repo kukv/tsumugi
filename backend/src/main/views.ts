@@ -4,12 +4,11 @@ import * as agent from "../domain/agent/agent";
 import type * as attachment from "../domain/attachment/attachment";
 import type * as command from "../domain/command/command";
 import type * as fspath from "../domain/fspath/fspath";
-import type { Maybe } from "../domain/maybe";
 import type * as model from "../domain/model/model";
 import * as outcome from "../domain/outcome/outcome";
 import * as repo from "../domain/repo/repo";
 import { trimSpace } from "../domain/strings";
-import type * as task from "../domain/task/task";
+import * as task from "../domain/task/task";
 import type * as timeline from "../domain/timeline/timeline";
 import type * as usage from "../domain/usage/usage";
 import * as workspace from "../domain/workspace/workspace";
@@ -55,7 +54,7 @@ export function treeView(
 export function taskView(t: task.Task, status: (id: agent.ID) => agent.Status, roots: readonly fspath.Abs[]): TaskView {
   const agents = t.members().map((a) => {
     // リードのリポは空の値なので、見出しもパスも空にする
-    const isAgent = agent.isAgent(a.role);
+    const isAgent = a.role === "agent";
     return {
       id: a.id.toString(),
       role: a.role,
@@ -76,11 +75,11 @@ export function taskView(t: task.Task, status: (id: agent.ID) => agent.Status, r
     model: t.choice.model.toString(),
     effort: t.choice.effort,
     agents,
-    outcomes: t.branchedWorktrees().map((w) => ({
+    outcomes: task.branchedWorktrees(t).map((w) => ({
       agentId: w.owner.id.toString(),
       worktree: w.name.toString(),
       branch: w.branch.toString(),
-      lead: agent.isLead(w.owner.role),
+      lead: w.owner.role === "lead",
     })),
   };
 }
@@ -199,46 +198,43 @@ const noPullRequest: PullRequestView = {
 };
 
 // pullRequestView は PR があるときだけ中身を詰める。GitHub のリポジトリでなければ notHosted を立てる。
-// pr は app の outcome.Service.pullRequest が返す Maybe。
-export function pullRequestView(pr: Maybe<outcome.PullRequest>, presence: outcome.Presence): PullRequestView {
-  if (outcome.isNotHosted(presence)) {
+// pr は app の outcome.Service.pullRequest が返す PR。無ければ undefined。
+export function pullRequestView(pr: outcome.PullRequest | undefined, presence: outcome.Presence): PullRequestView {
+  if (presence === "not_hosted") {
     return { ...noPullRequest, notHosted: true };
   }
-  if (!outcome.isPresent(presence) || !pr.ok) {
+  if (presence !== "present" || pr === undefined) {
     return { ...noPullRequest };
   }
-  const p = pr.value;
   return {
     ...noPullRequest,
     exists: true,
-    number: p.number,
-    url: p.url,
-    title: p.title,
-    state: p.state,
-    review: p.review,
-    ci: p.ci,
+    number: pr.number,
+    url: pr.url,
+    title: pr.title,
+    state: pr.state,
+    review: pr.review,
+    ci: pr.ci,
   };
 }
 
 // planUsageView はプランの使用率を画面向けにする。値が無ければ known が false。
-export function planUsageView(p: Maybe<usage.Plan>): PlanUsageView {
-  if (!p.ok) {
-    const none: Maybe<usage.Window> = { ok: false };
-    return { known: false, fiveHour: windowView(none), weekly: windowView(none), takenAt: "" };
+export function planUsageView(p: usage.Plan | undefined): PlanUsageView {
+  if (p === undefined) {
+    return { known: false, fiveHour: windowView(undefined), weekly: windowView(undefined), takenAt: "" };
   }
-  const { fiveHour, weekly, takenAt } = p.value;
+  const { fiveHour, weekly, takenAt } = p;
   return { known: true, fiveHour: windowView(fiveHour), weekly: windowView(weekly), takenAt: takenAt.toISOString() };
 }
 
-function windowView(w: Maybe<usage.Window>): WindowView {
-  if (!w.ok) return { known: false, percent: 0, resetsAt: "" };
-  const { percent, resetsAt } = w.value;
-  return { known: true, percent, resetsAt: resetsAt.ok ? resetsAt.value.toISOString() : "" };
+function windowView(w: usage.Window | undefined): WindowView {
+  if (w === undefined) return { known: false, percent: 0, resetsAt: "" };
+  const { percent, resetsAt } = w;
+  return { known: true, percent, resetsAt: resetsAt?.toISOString() ?? "" };
 }
 
 // contextUsageView はコンテキストの使用率を画面向けにする。値が無ければ known が false。
-export function contextUsageView(c: Maybe<usage.Context>): ContextUsageView {
-  if (!c.ok) return { known: false, percent: 0, tokens: 0, maxTokens: 0, high: false };
-  const u = c.value;
-  return { known: true, percent: u.percent, tokens: u.tokens, maxTokens: u.maxTokens, high: u.isHigh() };
+export function contextUsageView(c: usage.Context | undefined): ContextUsageView {
+  if (c === undefined) return { known: false, percent: 0, tokens: 0, maxTokens: 0, high: false };
+  return { known: true, percent: c.percent, tokens: c.tokens, maxTokens: c.maxTokens, high: c.isHigh() };
 }

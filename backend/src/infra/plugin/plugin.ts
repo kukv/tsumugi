@@ -4,8 +4,8 @@
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { errorText } from "../../domain/errors";
 import type * as fspath from "../../domain/fspath/fspath";
-import { message } from "../proc/proc";
 import pluginJSON from "./files/.claude-plugin/plugin.json" with { type: "text" };
 import agentRules from "./files/skills/agent-rules/SKILL.md" with { type: "text" };
 import lead from "./files/skills/lead/SKILL.md" with { type: "text" };
@@ -85,7 +85,7 @@ function readIfExists(p: string): Buffer | undefined {
     return readFileSync(p);
   } catch (e) {
     if (isNotExist(e)) return undefined;
-    throw new Error(`プラグインのファイルを読めません: ${message(e)}`, { cause: e });
+    throw new Error(`プラグインのファイルを読めません: ${errorText(e)}`, { cause: e });
   }
 }
 
@@ -99,13 +99,13 @@ function readManifest(manifest: fspath.Abs): Record<string, string> {
     raw = readFileSync(manifest.toString(), "utf8");
   } catch (e) {
     if (isNotExist(e)) return {};
-    throw new Error(`manifest を読めません: ${message(e)}`, { cause: e });
+    throw new Error(`manifest を読めません: ${errorText(e)}`, { cause: e });
   }
   let v: unknown;
   try {
     v = JSON.parse(raw);
   } catch (e) {
-    throw new Error(`manifest が壊れています: ${message(e)}`, { cause: e });
+    throw new Error(`manifest が壊れています: ${errorText(e)}`, { cause: e });
   }
   if (
     typeof v !== "object" ||
@@ -127,19 +127,19 @@ function writeAtomic(target: string, body: Buffer): void {
   try {
     mkdirSync(path.dirname(target), { recursive: true, mode: dirPerm });
   } catch (e) {
-    throw new Error(`ディレクトリを作成できません: ${message(e)}`, { cause: e });
+    throw new Error(`ディレクトリを作成できません: ${errorText(e)}`, { cause: e });
   }
   const tmp = `${target}.tmp`;
   try {
     writeFileSync(tmp, body, { mode: filePerm });
   } catch (e) {
-    throw new Error(`${path.basename(target)} を書けません: ${message(e)}`, { cause: e });
+    throw new Error(`${path.basename(target)} を書けません: ${errorText(e)}`, { cause: e });
   }
   try {
     renameSync(tmp, target);
   } catch (e) {
     rmSync(tmp, { force: true });
-    throw new Error(`${path.basename(target)} を置き換えられません: ${message(e)}`, { cause: e });
+    throw new Error(`${path.basename(target)} を置き換えられません: ${errorText(e)}`, { cause: e });
   }
 }
 

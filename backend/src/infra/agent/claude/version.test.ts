@@ -2,8 +2,8 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { ConflictError, quote } from "../../../domain/errors";
-import { checkVersion, parseVersion, requireMinVersion, testedVersion } from "./version";
+import { ConflictError } from "../../../domain/errors";
+import { checkVersion, requireMinVersion, testedVersion } from "./version";
 
 const temps: string[] = [];
 
@@ -29,33 +29,20 @@ function fakeClaude(out: string): string {
   return p;
 }
 
-describe("TestParseVersion", () => {
-  const cases: [string, string][] = [
-    ["2.1.353 (Claude Code)\n", "2.1.353"],
-    ["2.1.353", "2.1.353"],
-    ["", ""],
-  ];
-  for (const [input, want] of cases) {
-    test(quote(input), () => {
-      expect(parseVersion(input)).toBe(want);
-    });
-  }
-});
-
 describe("TestCheckVersion", () => {
   test.skipIf(onWindows)("CheckVersion", async () => {
     let got = await checkVersion(fakeClaude(`${testedVersion} (Claude Code)`));
-    expect(got).toEqual({ version: { ok: true, value: testedVersion }, warning: "" });
+    expect(got).toEqual({ version: testedVersion, warning: "" });
 
     got = await checkVersion(fakeClaude("9.9.9 (Claude Code)"));
     expect(got).toEqual({
-      version: { ok: true, value: "9.9.9" },
+      version: "9.9.9",
       warning: "動作を確認した Claude Code は 2.1.358 です（いまは 9.9.9）。動きが違うかもしれません。",
     });
 
     got = await checkVersion(fakeClaude(""));
     expect(got).toEqual({
-      version: { ok: false },
+      version: undefined,
       warning: "Claude Code の版を読み取れませんでした。動作を確認したのは 2.1.358 です。",
     });
   });

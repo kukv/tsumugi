@@ -2,9 +2,8 @@
 // パッケージの中の関数。Service のメソッドからだけ呼ぶ。
 import type * as branch from "../../domain/branch/branch";
 import { ConflictError, NotFoundError } from "../../domain/errors";
-import type { Maybe } from "../../domain/maybe";
 import * as repo from "../../domain/repo/repo";
-import type * as task from "../../domain/task/task";
+import * as task from "../../domain/task/task";
 import { runAll, undoThenThrow } from "../internal/errors";
 import type { Serial } from "../internal/serial";
 import { requireBranchFree } from "./branch";
@@ -15,7 +14,7 @@ const dirTaken = "同じ名前のディレクトリがタスクの中にすで�
 
 // add は ref(チェックアウトの名前か、リポの名前か本体の絶対パス)のリポを、リードのいるタスクに足して保存し、
 // TaskChanged を発行する。もうあるリポなら何もせず、今のチェックアウトを added: false で返す。
-// base はデフォルトブランチの代わりに使うブランチ(空の値なら自動)。
+// base はデフォルトブランチの代わりに使うブランチ(undefined なら自動)。
 // ソロのタスクは fetch の前に ConflictError で断る。
 // デフォルトブランチが分からないときの NeedBaseError は、候補と次にすることを書いた ConflictError(cause に元のエラー)に包む。
 // 候補が無い(リモートにブランチが無い、空のリポ)ときは、選べるものが無いので、最初のコミットを push するよう書く。
@@ -26,14 +25,14 @@ export async function add(
   mu: Serial,
   id: task.ID,
   ref: string,
-  base: branch.Name,
+  base: branch.Name | undefined,
   signal?: AbortSignal,
 ): Promise<Added> {
   const first = await d.tasks.find(id, signal);
   // 時間のかかる fetch の前に、ソロなら断る(足すものが無くても断る)
-  first.addCheckouts([]);
+  task.addCheckouts(first, []);
   const existing = existingCheckout(first, ref);
-  if (existing.ok) return { checkout: existing.value, added: false };
+  if (existing !== undefined) return { checkout: existing, added: false };
 
   const r = repo.resolve(ref, await d.repos.repos(signal));
   // fetch が固まっても、ほかのタスクの spawn と close を止めないよう、mu の外で検査する
@@ -42,17 +41,17 @@ export async function add(
   return mu.run(async () => {
     // fetch のあいだに、同じリポが足されたかもしれない
     const t = await d.tasks.find(id, signal);
-    t.addCheckouts([]);
+    task.addCheckouts(t, []);
     const again = existingCheckout(t, r.toString());
-    if (again.ok) return { checkout: again.value, added: false };
+    if (again !== undefined) return { checkout: again, added: false };
     if (!t.branch.isZero()) {
       await requireBranchFree(d, t.branch, [r.dir()], "", signal);
     }
-    const cs = t.planAdded(picks);
+    const cs = task.planAdded(t, picks);
     await requireVacant(d, cs, signal);
     await addAdded(d, cs, signal);
     try {
-      await d.tasks.update(id, (cur) => cur.addCheckouts(cs), signal);
+      await d.tasks.update(id, (cur) => task.addCheckouts(cur, cs), signal);
     } catch (e) {
       return undoThenThrow(e, () => removeAdded(d, cs));
     }
@@ -64,17 +63,22 @@ export async function add(
 }
 
 // existingCheckout は ref のチェックアウトがもうあれば返す。NotFoundError だけを「無い」とみなす。
-export function existingCheckout(t: task.Task, ref: string): Maybe<task.Checkout> {
+export function existingCheckout(t: task.Task, ref: string): task.Checkout | undefined {
   try {
-    return { ok: true, value: t.findCheckout(ref) };
+    return task.findCheckout(t, ref);
   } catch (e) {
-    if (e instanceof NotFoundError) return { ok: false };
+    if (e instanceof NotFoundError) return undefined;
     throw e;
   }
 }
 
 // pickOrAsk は r を fetch して base を決める。NeedBaseError は、道具に読ませる ConflictError に包み直す。
-async function pickOrAsk(d: Deps, r: repo.Path, base: branch.Name, signal?: AbortSignal): Promise<task.Pick[]> {
+async function pickOrAsk(
+  d: Deps,
+  r: repo.Path,
+  base: branch.Name | undefined,
+  signal?: AbortSignal,
+): Promise<task.Pick[]> {
   try {
     return await pick(d, [{ repo: r, base }], signal);
   } catch (e) {

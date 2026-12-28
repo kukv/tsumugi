@@ -37,7 +37,7 @@ export function newAgent(name: string): agent.Agent {
     dir.join("wt"),
     mustBranch("feature/login"),
     mustBranch("main"),
-    agent.approvalApproved,
+    "approved",
   );
 }
 
@@ -59,14 +59,14 @@ export function withAgentBranch(a: agent.Agent, b: branch.Name): agent.Agent {
     worktree: a.worktree,
     branch: b,
     base: a.base,
-    session: s.ok ? s.value : agent.zeroSessionID,
+    session: s ?? undefined,
   });
 }
 
 // タスクのリード。いなければテストを落とす。
 export function leadOf(tk: task.Task): agent.Agent {
-  if (!tk.lead.ok) throw new Error("リードがいません");
-  return tk.lead.value;
+  if (tk.lead === undefined) throw new Error("リードがいません");
+  return tk.lead;
 }
 
 // tk の i 番目のエージェント。範囲の外ならテストを落とす。
@@ -107,7 +107,7 @@ export function soloTask(repoPath: string): task.Task {
     dir.join(n.toString()),
     mustBranch("feature/x"),
     p.base,
-    agent.approvalApproved,
+    "approved",
   );
   return legacySolo(task.newID(), ws, name, a);
 }
@@ -120,13 +120,13 @@ export function legacySolo(id: task.ID, ws: workspace.Workspace, name: task.Name
     name,
     branch: a.branch,
     dir: task.dirFor(ws, name),
-    mode: task.modeSolo,
+    mode: "solo",
     agents: [a],
   });
 }
 
 export function mustPlanAdded(tk: task.Task, ...repos: string[]): readonly task.Checkout[] {
-  return tk.planAdded(repos.map(pick));
+  return task.planAdded(tk, repos.map(pick));
 }
 
 export function checkoutNames(cs: readonly task.Checkout[]): string[] {
@@ -135,11 +135,11 @@ export function checkoutNames(cs: readonly task.Checkout[]): string[] {
 
 // migrated はソロのタスクをリード付きに移したタスクを返す。
 export function migrated(solo: task.Task): task.Task {
-  return solo.migrateSolo(agent.newLead(agent.newID(), solo.dir));
+  return task.migrateSolo(solo, agent.newLead(agent.newID(), solo.dir));
 }
 
 export function mustCheckout(tk: task.Task, ref: string): task.Checkout {
-  return tk.findCheckout(ref);
+  return task.findCheckout(tk, ref);
 }
 
 // addPlanned は計画どおりのエージェントを足したタスクを返す。
@@ -152,7 +152,7 @@ export function addPlanned(tk: task.Task, p: task.SpawnPlan): task.Task {
     p.worktree,
     p.branch,
     p.checkout.base,
-    agent.approvalApproved,
+    "approved",
   );
-  return tk.addAgent(a);
+  return task.addAgent(tk, a);
 }

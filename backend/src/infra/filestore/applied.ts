@@ -2,8 +2,8 @@
 import { readFile } from "node:fs/promises";
 import type * as appsession from "../../app/session/repository";
 import * as agent from "../../domain/agent/agent";
+import { errorText } from "../../domain/errors";
 import * as model from "../../domain/model/model";
-import { message } from "../proc/proc";
 import * as decode from "./decode";
 import { code, replaceFile, type Store, wrap } from "./store";
 
@@ -59,19 +59,19 @@ export class AppliedRepository implements appsession.AppliedStore {
   }
 
   // list は記録を新しい順に返す。ファイルがなければ空。
-  list(_signal?: AbortSignal): Promise<readonly model.AppliedRecord[]> {
+  list(): Promise<readonly model.AppliedRecord[]> {
     return this.store.locked(() => this.read());
   }
 
   // save は記録を足し、一時ファイルに書いてから rename で置き換える。
   // 前の記録が読めなければ、捨てて書き直す(claude からいつでも取り直せる)。
-  save(r: model.AppliedRecord, _signal?: AbortSignal): Promise<void> {
+  save(r: model.AppliedRecord): Promise<void> {
     return this.store.locked(async () => {
       let list: readonly model.AppliedRecord[] = [];
       try {
         list = await this.read();
       } catch (e) {
-        console.warn("applied.json を読めないので、書き直します", { err: message(e) });
+        console.warn("applied.json を読めないので、書き直します", { err: errorText(e) });
       }
       const data = JSON.stringify(model.remember(list, r).map(toRow));
       await replaceFile(this.store.io, this.path(), data, "applied.json");
@@ -90,7 +90,7 @@ export class AppliedRepository implements appsession.AppliedStore {
     try {
       return decode.array(decode.parseJSON(text), "[]appliedRow", decodeAppliedRow).map(toRecord);
     } catch (e) {
-      throw new Error(`applied.json が壊れています: ${message(e)}`, { cause: e });
+      throw new Error(`applied.json が壊れています: ${errorText(e)}`, { cause: e });
     }
   }
 }

@@ -1,7 +1,7 @@
 // Electrobun の bun の側の要求の受け手。
 // 受け手はどれも Service のメソッドを 1 つ呼び、結果の型(Result)で返す。
 // Electrobun は投げた例外の message しか運ばず、Error でない値が投げられると画面は時間切れまで待つので、受け手は投げない。
-import { errorText } from "../app/internal/errors";
+import { errorText } from "../domain/errors";
 import type { ApiErrorBody, Result, TsumugiRPC } from "../rpc/schema";
 import type { Service } from "./service";
 

@@ -1,11 +1,10 @@
 import type * as apptask from "../../app/task/service";
 // ワークスペースの保存。
 import type * as appworkspace from "../../app/workspace/repository";
-import { NotFoundError } from "../../domain/errors";
+import { errorText, NotFoundError } from "../../domain/errors";
 import * as fspath from "../../domain/fspath/fspath";
 import * as repo from "../../domain/repo/repo";
 import * as workspace from "../../domain/workspace/workspace";
-import { message } from "../proc/proc";
 import * as decode from "./decode";
 import type { Store } from "./store";
 
@@ -69,7 +68,7 @@ function toDomainOrCorrupt(row: WorkspaceRow): workspace.Workspace {
 
 // corrupt は検証に失敗した行のエラーを作る。NotFoundError と取り違えないよう、素の Error に元のエラーを cause で持つ。
 export function corrupt(what: string, err: unknown): Error {
-  return new Error(`state.json の${what}が壊れています: ${message(err)}`, { cause: err });
+  return new Error(`state.json の${what}が壊れています: ${errorText(err)}`, { cause: err });
 }
 
 // WorkspaceRepository は app/workspace の Repository の実装。
@@ -80,11 +79,11 @@ export class WorkspaceRepository implements appworkspace.Repository, apptask.Wor
     this.store = store;
   }
 
-  list(_signal?: AbortSignal): Promise<workspace.Workspace[]> {
+  list(): Promise<workspace.Workspace[]> {
     return this.store.view((st) => st.workspaces.map(toDomainOrCorrupt));
   }
 
-  find(name: workspace.Name, _signal?: AbortSignal): Promise<workspace.Workspace> {
+  find(name: workspace.Name): Promise<workspace.Workspace> {
     return this.store.view((st) => {
       const row = st.workspaces.find((r) => r.name === name.toString());
       if (row === undefined) {
@@ -94,7 +93,7 @@ export class WorkspaceRepository implements appworkspace.Repository, apptask.Wor
     });
   }
 
-  save(w: workspace.Workspace, _signal?: AbortSignal): Promise<void> {
+  save(w: workspace.Workspace): Promise<void> {
     const row = newWorkspaceRow(w);
     return this.store.update((st) => {
       const i = st.workspaces.findIndex((r) => r.name === row.name);
@@ -110,7 +109,6 @@ export class WorkspaceRepository implements appworkspace.Repository, apptask.Wor
   async update(
     name: workspace.Name,
     fn: (cur: workspace.Workspace, all: readonly workspace.Workspace[]) => workspace.Workspace,
-    _signal?: AbortSignal,
   ): Promise<workspace.Workspace> {
     let updated: workspace.Workspace | undefined;
     await this.store.update((st) => {
@@ -127,7 +125,7 @@ export class WorkspaceRepository implements appworkspace.Repository, apptask.Wor
     return updated as workspace.Workspace;
   }
 
-  delete(name: workspace.Name, _signal?: AbortSignal): Promise<void> {
+  delete(name: workspace.Name): Promise<void> {
     return this.store.update((st) => {
       const i = st.workspaces.findIndex((r) => r.name === name.toString());
       if (i < 0) {
@@ -137,11 +135,11 @@ export class WorkspaceRepository implements appworkspace.Repository, apptask.Wor
     });
   }
 
-  imported(_signal?: AbortSignal): Promise<boolean> {
+  imported(): Promise<boolean> {
     return this.store.view((st) => st.imported);
   }
 
-  markImported(_signal?: AbortSignal): Promise<void> {
+  markImported(): Promise<void> {
     return this.store.update((st) => {
       st.imported = true;
     });

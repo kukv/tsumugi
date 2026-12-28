@@ -116,7 +116,7 @@ export function newEnv(
       cwd: a.worktree,
       systemPrompt: "",
       choice: model.defaultChoice,
-      resume: agent.zeroSessionID,
+      resume: undefined,
       resumeAt: "",
       pluginDir: fspath.zeroAbs,
       env: [],
@@ -124,8 +124,8 @@ export function newEnv(
       allowedTools: [],
       disallowedTools: [],
       readable: [],
-      guard: { ok: false },
-      sandbox: { ok: false },
+      guard: undefined,
+      sandbox: undefined,
       tools: [],
     }),
     now: () => new Date(),
@@ -134,7 +134,7 @@ export function newEnv(
       cwd: fspath.zeroAbs,
       systemPrompt: "",
       choice: model.defaultChoice,
-      resume: agent.zeroSessionID,
+      resume: undefined,
       resumeAt: "",
       pluginDir: fspath.zeroAbs,
       env: [],
@@ -142,8 +142,8 @@ export function newEnv(
       allowedTools: [],
       disallowedTools: [],
       readable: [],
-      guard: { ok: false },
-      sandbox: { ok: false },
+      guard: undefined,
+      sandbox: undefined,
       tools: [],
     },
   });
@@ -251,7 +251,7 @@ export function soloTask(): { tk: task.Task; a: agent.Agent } {
     fspathtest.abs("/ws/alpha/tasks/feature-login/tsumugi"),
     branch.newName("feature/login"),
     branch.newName("main"),
-    agent.approvalApproved,
+    "approved",
   );
   const tk = new task.Task({
     id: task.parseID("0193f3a0-0000-7000-8000-000000000001"),
@@ -259,7 +259,7 @@ export function soloTask(): { tk: task.Task; a: agent.Agent } {
     name,
     branch: a.branch,
     dir: task.dirFor(ws, name),
-    mode: task.modeSolo,
+    mode: "solo",
     agents: [a],
   });
   return { tk, a };
@@ -292,7 +292,7 @@ export function leadTask(): { tk: task.Task; o: agent.Agent; a: agent.Agent } {
     c0.worktree,
     branch.newName("feature/sso"),
     c0.base,
-    agent.approvalApproved,
+    "approved",
   );
   const a2 = agent.newAgent(
     agent.parseID("0193f3a0-0000-7000-8000-000000000005"),
@@ -302,7 +302,7 @@ export function leadTask(): { tk: task.Task; o: agent.Agent; a: agent.Agent } {
     dir.join("aurora-2"),
     branch.newName("feature/sso-2"),
     c0.base,
-    agent.approvalApproved,
+    "approved",
   );
   return { tk: created.with({ agents: [a, a2] }), o, a };
 }

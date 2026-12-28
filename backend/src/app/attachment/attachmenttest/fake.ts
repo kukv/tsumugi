@@ -30,7 +30,7 @@ export class Store implements AttachmentStore {
       name,
       path: this.root.join(owner.toString(), id.toString(), name.toString()),
       size: data.byteLength,
-      media: image ? attachment.mediaPNG : attachment.mediaOther,
+      media: image ? "image/png" : "",
       inline: image,
     });
     this.files.set(this.key(owner, id), { file, data });

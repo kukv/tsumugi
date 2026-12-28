@@ -5,7 +5,6 @@ import type * as attachment from "../../domain/attachment/attachment";
 import type * as command from "../../domain/command/command";
 import type * as fspath from "../../domain/fspath/fspath";
 import type { GuardScope } from "../../domain/guard/guard";
-import type { Maybe } from "../../domain/maybe";
 import type * as model from "../../domain/model/model";
 import type * as sandbox from "../../domain/sandbox/sandbox";
 import type * as timeline from "../../domain/timeline/timeline";
@@ -34,8 +33,8 @@ export type StartOptions = {
   readonly systemPrompt: string;
   // モデルとエフォート。既定のものは付けない。
   readonly choice: model.Choice;
-  // isZero なら付けない。
-  readonly resume: agent.SessionID;
+  // undefined なら付けない。
+  readonly resume: agent.SessionID | undefined;
   // 再開するとき、この ID の記録までを覚えた状態で始める(時系列の messageID)。空なら最後まで。resume が無ければ使わない。
   readonly resumeAt: string;
   // スキルだけを入れたプラグインのディレクトリ。
@@ -51,9 +50,9 @@ export type StartOptions = {
   // 中のファイルを、確認なしで読ませるディレクトリ(まだ無くてもよい)。
   readonly readable: readonly fspath.Abs[];
   // ガードの範囲。エージェントにもリードにも有る。
-  readonly guard: Maybe<GuardScope>;
-  // サンドボックスでの Bash の書き込みの範囲。ok が false なら縛らない。
-  readonly sandbox: Maybe<sandbox.Scope>;
+  readonly guard: GuardScope | undefined;
+  // サンドボックスでの Bash の書き込みの範囲。undefined なら縛らない。
+  readonly sandbox: sandbox.Scope | undefined;
   // CLI に渡す道具。呼び出し元(このセッションを起動したエージェント)は、各道具が閉包に持つ(app/orchestration の wsTools)。
   readonly tools: readonly ToolSpec[];
 };
@@ -70,28 +69,28 @@ export interface Adapter {
   prepare(opts: StartOptions, signal?: AbortSignal): Promise<StartOptions>;
   start(opts: StartOptions, signal?: AbortSignal): Promise<Process>;
   // catalog はエージェントを起動せずに、使えるコマンド(入力欄の「/」の候補)とモデルの一覧を取る。
-  // 取れなければ ok が false。
-  catalog(opts: StartOptions, signal?: AbortSignal): Promise<Maybe<Catalog>>;
+  // 取れなければ undefined。
+  catalog(opts: StartOptions, signal?: AbortSignal): Promise<Catalog | undefined>;
   // planUsage はエージェントを起動せずに(会話を始めずに)、プランの使用率を取る。
-  // 起動できないときも取れないときも投げずに ok が false。呼び出し元の取り消しだけは signal.reason で投げる。
-  planUsage(opts: StartOptions, signal?: AbortSignal): Promise<Maybe<usage.Plan>>;
+  // 起動できないときも取れないときも投げずに undefined。呼び出し元の取り消しだけは signal.reason で投げる。
+  planUsage(opts: StartOptions, signal?: AbortSignal): Promise<usage.Plan | undefined>;
 }
 
 // Process は起動済みの CLI のプロセス。
 export interface Process {
   // events はプロセスが終わると閉じる。読み手は 1 人だけで、1 回だけ読む(同じ流れを返すので、2 人で読むと記録を取り合う)。
   events(): AsyncIterable<timeline.Event>;
-  // commands は使えるコマンドの一覧が取れたら返す。取れないままプロセスが終わったら ok が false。
-  commands(): Promise<Maybe<command.Command[]>>;
-  // models は使えるモデルの一覧が取れたら返す。取れないままプロセスが終わったら ok が false。
-  models(): Promise<Maybe<model.Model[]>>;
-  // applied は実際に使われるモデルとエフォートを問い合わせる。取れなかったときは ok が false。投げない。
-  applied(): Promise<Maybe<model.Applied>>;
+  // commands は使えるコマンドの一覧が取れたら返す。取れないままプロセスが終わったら undefined。
+  commands(): Promise<command.Command[] | undefined>;
+  // models は使えるモデルの一覧が取れたら返す。取れないままプロセスが終わったら undefined。
+  models(): Promise<model.Model[] | undefined>;
+  // applied は実際に使われるモデルとエフォートを問い合わせる。取れなかったときは undefined。投げない。
+  applied(): Promise<model.Applied | undefined>;
   // planUsage はプランの使用率(5 時間と週の枠)を問い合わせる。上限が使えない契約(API キーなど)か、
-  // 取れなかった(CLI が断った・プロセスが終わった)ときは ok が false。投げない。
-  planUsage(): Promise<Maybe<usage.Plan>>;
-  // contextUsage はこのセッションのコンテキストの使用率を問い合わせる。取れなかったときは ok が false。投げない。
-  contextUsage(): Promise<Maybe<usage.Context>>;
+  // 取れなかった(CLI が断った・プロセスが終わった)ときは undefined。投げない。
+  planUsage(): Promise<usage.Plan | undefined>;
+  // contextUsage はこのセッションのコンテキストの使用率を問い合わせる。取れなかったときは undefined。投げない。
+  contextUsage(): Promise<usage.Context | undefined>;
   // applySandbox は動いているプロセスのサンドボックスの範囲を scope に替える。次の Bash から効く。
   // サンドボックスを掛けずに起動したプロセスでは何もしない。届かないか、上限の時間のうちに答えが無ければ投げる。
   applySandbox(scope: sandbox.Scope): Promise<void>;

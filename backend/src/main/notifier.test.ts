@@ -225,7 +225,7 @@ describe("Notifier", () => {
       w.publish({
         type: "AgentEventAppended",
         agent: a.id,
-        event: new timeline.Event({ kind: timeline.kindPermission, requestID: "r1", toolName: "Bash" }),
+        event: new timeline.Event({ kind: "permission_request", requestID: "r1", toolName: "Bash" }),
       });
       await settle();
       expect(c.shown).toHaveLength(1);
@@ -235,9 +235,9 @@ describe("Notifier", () => {
         type: "AgentEventAppended",
         agent: a.id,
         event: new timeline.Event({
-          kind: timeline.kindPermissionResolved,
+          kind: "permission_resolved",
           requestID: "r1",
-          outcome: timeline.outcomeAllow,
+          outcome: "allow",
         }),
       });
       await settle();

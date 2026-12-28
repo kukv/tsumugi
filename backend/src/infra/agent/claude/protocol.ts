@@ -9,7 +9,6 @@ import type {
   SlashCommand,
 } from "@anthropic-ai/claude-agent-sdk";
 import * as command from "../../../domain/command/command";
-import type { Maybe } from "../../../domain/maybe";
 import * as model from "../../../domain/model/model";
 import * as timeline from "../../../domain/timeline/timeline";
 import * as usage from "../../../domain/usage/usage";
@@ -52,15 +51,14 @@ export function eventsOf(msg: SDKMessage): timeline.Event[] {
   const at = new Date();
   switch (type) {
     case "system":
-      if (subtype === "init")
-        return [new timeline.Event({ kind: timeline.kindSession, at, sessionID: str(m["session_id"]) })];
+      if (subtype === "init") return [new timeline.Event({ kind: "session", at, sessionID: str(m["session_id"]) })];
       // /compact でも自動でも、圧縮できたときだけ届く。SDK の型には無いが、サブエージェントのものなら数えない
       if (subtype === "compact_boundary" && str(m["parent_tool_use_id"]) === "")
-        return [new timeline.Event({ kind: timeline.kindCompacted, at })];
+        return [new timeline.Event({ kind: "compacted", at })];
       return [];
     // 新しいセッション ID は、続く init で届く
     case "conversation_reset":
-      return [new timeline.Event({ kind: timeline.kindCleared, at })];
+      return [new timeline.Event({ kind: "cleared", at })];
     case "assistant":
       return assistantEvents(m["message"], at, pointID(m));
     case "user":
@@ -68,11 +66,11 @@ export function eventsOf(msg: SDKMessage): timeline.Event[] {
     case "result": {
       const errors = arr(m["errors"]).map(str);
       if (str(m["startup_failure_reason"]) === resumeNotFound || errors.some((e) => e.includes(resumePointNotFound)))
-        return [new timeline.Event({ kind: timeline.kindSessionLost, at })];
+        return [new timeline.Event({ kind: "session_lost", at })];
       const isError = bool(m["is_error"]);
       let text = str(m["result"]);
       if (text === "" && isError) text = errors.join("\n");
-      return [new timeline.Event({ kind: timeline.kindTurnEnd, at, sessionID: str(m["session_id"]), isError, text })];
+      return [new timeline.Event({ kind: "turn_end", at, sessionID: str(m["session_id"]), isError, text })];
     }
   }
   return [];
@@ -134,9 +132,9 @@ function assistantEvents(message: unknown, at: Date, messageID: string): timelin
       case "text":
         evs.push(
           new timeline.Event({
-            kind: timeline.kindMessage,
+            kind: "message",
             at,
-            role: timeline.roleAssistant,
+            role: "assistant",
             text: str(b["text"]),
             messageID,
             responseID,
@@ -146,7 +144,7 @@ function assistantEvents(message: unknown, at: Date, messageID: string): timelin
       case "tool_use":
         evs.push(
           new timeline.Event({
-            kind: timeline.kindToolUse,
+            kind: "tool_use",
             at,
             toolUseID: str(b["id"]),
             toolName: str(b["name"]),
@@ -167,7 +165,7 @@ function toolResultEvents(message: unknown, at: Date, messageID: string): timeli
     if (b["type"] !== "tool_result") continue;
     evs.push(
       new timeline.Event({
-        kind: timeline.kindToolResult,
+        kind: "tool_result",
         at,
         toolUseID: str(b["tool_use_id"]),
         output: resultText(b["content"]),
@@ -199,7 +197,7 @@ export function permissionRequest(
   options: { readonly requestId: string; readonly toolUseID: string },
 ): timeline.Event {
   return new timeline.Event({
-    kind: timeline.kindPermission,
+    kind: "permission_request",
     at: new Date(),
     requestID: options.requestId,
     toolName,
@@ -210,10 +208,10 @@ export function permissionRequest(
 // permissionExpired は CLI が確認を取り下げた(canUseTool の signal が abort された)ことを、無効になった確認の結果にする。
 export function permissionExpired(requestId: string): timeline.Event {
   return new timeline.Event({
-    kind: timeline.kindPermissionResolved,
+    kind: "permission_resolved",
     at: new Date(),
     requestID: requestId,
-    outcome: timeline.outcomeExpired,
+    outcome: "expired",
   });
 }
 
@@ -265,51 +263,51 @@ function num(v: unknown): number | undefined {
   return typeof v === "number" && Number.isFinite(v) ? v : undefined;
 }
 
-// windowOf は使用率の枠 1 つを読む。割合が無ければ ok が false。戻る時刻が読めなければ、時刻だけを無しにする。
-function windowOf(v: unknown): Maybe<usage.Window> {
+// windowOf は使用率の枠 1 つを読む。割合が無ければ undefined。戻る時刻が読めなければ、時刻だけを無しにする。
+function windowOf(v: unknown): usage.Window | undefined {
   const o = asObject(v);
   const percent = num(o?.["utilization"]);
-  if (o === undefined || percent === undefined) return { ok: false };
+  if (o === undefined || percent === undefined) return undefined;
   const raw = str(o["resets_at"]);
   const at = new Date(raw);
-  const resetsAt: Maybe<Date> = raw === "" || Number.isNaN(at.getTime()) ? { ok: false } : { ok: true, value: at };
-  return { ok: true, value: new usage.Window({ percent, resetsAt }) };
+  const resetsAt: Date | undefined = raw === "" || Number.isNaN(at.getTime()) ? undefined : at;
+  return new usage.Window({ percent, resetsAt });
 }
 
 // planOf は get_usage の返事からプランの使用率を読む。プランの上限が使えない(API キーなど)か、
-// 5 時間と週の枠が両方とも無ければ ok が false。takenAt は問い合わせた時刻。
-export function planOf(res: SDKControlGetUsageResponse, takenAt: Date): Maybe<usage.Plan> {
+// 5 時間と週の枠が両方とも無ければ undefined。takenAt は問い合わせた時刻。
+export function planOf(res: SDKControlGetUsageResponse, takenAt: Date): usage.Plan | undefined {
   const r = asObject(res);
-  if (r === undefined || r["rate_limits_available"] !== true) return { ok: false };
+  if (r === undefined || r["rate_limits_available"] !== true) return undefined;
   const limits = asObject(r["rate_limits"]);
   const fiveHour = windowOf(limits?.["five_hour"]);
   const weekly = windowOf(limits?.["seven_day"]);
-  if (!fiveHour.ok && !weekly.ok) return { ok: false };
-  return { ok: true, value: new usage.Plan({ fiveHour, weekly, takenAt }) };
+  if (fiveHour === undefined && weekly === undefined) return undefined;
+  return new usage.Plan({ fiveHour, weekly, takenAt });
 }
 
-// contextOf は get_context_usage の返事からコンテキストの使用率を読む。割合・トークン数・上限のどれかが無ければ ok が false。
+// contextOf は get_context_usage の返事からコンテキストの使用率を読む。割合・トークン数・上限のどれかが無ければ undefined。
 // 割合は 100 を超えることがある(切り詰めない)。上限は自動圧縮の枠(rawMaxTokens)。
-export function contextOf(res: SDKControlGetContextUsageResponse): Maybe<usage.Context> {
+export function contextOf(res: SDKControlGetContextUsageResponse): usage.Context | undefined {
   const r = asObject(res);
   const percent = num(r?.["percentage"]);
   const tokens = num(r?.["totalTokens"]);
   const maxTokens = num(r?.["rawMaxTokens"]);
-  if (percent === undefined || tokens === undefined || maxTokens === undefined) return { ok: false };
-  return { ok: true, value: new usage.Context({ percent, tokens, maxTokens }) };
+  if (percent === undefined || tokens === undefined || maxTokens === undefined) return undefined;
+  return new usage.Context({ percent, tokens, maxTokens });
 }
 
-// appliedOf は get_settings の返事の applied から、実際に使われるモデルとエフォートを読む。モデルが無ければ ok が false。
+// appliedOf は get_settings の返事の applied から、実際に使われるモデルとエフォートを読む。モデルが無ければ undefined。
 // 表示名は models から引く(1M の印 [1m] は外して比べる)。無ければモデルの ID をそのまま使う。
 // default の行の表示名はモデルの名前でないので使わない。effort は、対応しないモデルでは null で届く。
-export function appliedOf(res: unknown, models: readonly ModelInfo[]): Maybe<model.Applied> {
+export function appliedOf(res: unknown, models: readonly ModelInfo[]): model.Applied | undefined {
   const applied = asObject(asObject(res)?.["applied"]);
   const id = str(applied?.["model"]);
-  if (id === "") return { ok: false };
+  if (id === "") return undefined;
   const bare = (v: unknown) => str(v).replace(/\[1m\]$/, "");
   const row = arr(models)
     .map(asObject)
     .find((o) => o?.["value"] !== "default" && [bare(o?.["resolvedModel"]), bare(o?.["value"])].includes(bare(id)));
-  const effort = model.efforts.find((e) => e === applied?.["effort"]) ?? model.effortDefault;
-  return { ok: true, value: { name: str(row?.["displayName"]) || id, effort } };
+  const effort = model.efforts.find((e) => e === applied?.["effort"]) ?? "";
+  return { name: str(row?.["displayName"]) || id, effort };
 }

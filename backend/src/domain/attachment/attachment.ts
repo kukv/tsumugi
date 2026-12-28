@@ -109,26 +109,20 @@ function shorten(s: string): string {
 // Media は画像の種類(中身から決める)。画像でないか、claude に見せられない種類なら ""。
 export type Media = "" | "image/png" | "image/jpeg" | "image/gif" | "image/webp";
 
-export const mediaOther: Media = "";
-export const mediaPNG: Media = "image/png";
-export const mediaJPEG: Media = "image/jpeg";
-export const mediaGIF: Media = "image/gif";
-export const mediaWebP: Media = "image/webp";
-
 export function parseMedia(raw: string): Media {
   switch (raw) {
-    case mediaOther:
-    case mediaPNG:
-    case mediaJPEG:
-    case mediaGIF:
-    case mediaWebP:
+    case "":
+    case "image/png":
+    case "image/jpeg":
+    case "image/gif":
+    case "image/webp":
       return raw;
   }
   throw new ValidationError(`添付の種類 ${quote(raw)} が正しくありません`);
 }
 
 export function isMediaImage(m: Media): boolean {
-  return m !== mediaOther;
+  return m !== "";
 }
 
 // Picture は画像の種類と、縦横のピクセル数。

@@ -3,13 +3,11 @@
 import type { Adapter, Process, StartOptions } from "../../backend/src/app/session/cli";
 import * as timeline from "../../backend/src/domain/timeline/timeline";
 
-const none = { ok: false } as const;
-
 export const fakeClaude: Adapter = {
   prepare: async (opts) => opts,
   start: async (opts) => new FakeProcess(opts),
-  catalog: async () => none,
-  planUsage: async () => none,
+  catalog: async () => undefined,
+  planUsage: async () => undefined,
 };
 
 class FakeProcess implements Process {
@@ -22,7 +20,7 @@ class FakeProcess implements Process {
   private closed = false;
 
   constructor(opts: StartOptions) {
-    this.sessionID = opts.resume.isZero() ? crypto.randomUUID() : opts.resume.toString();
+    this.sessionID = opts.resume?.toString() ?? crypto.randomUUID();
   }
 
   async *events(): AsyncGenerator<timeline.Event> {
@@ -86,11 +84,11 @@ class FakeProcess implements Process {
     this.wake();
   }
 
-  commands = async () => none;
-  models = async () => none;
-  applied = async () => none;
-  planUsage = async () => none;
-  contextUsage = async () => none;
+  commands = async () => undefined;
+  models = async () => undefined;
+  applied = async () => undefined;
+  planUsage = async () => undefined;
+  contextUsage = async () => undefined;
   async applySandbox(): Promise<void> {}
   async applyChoice(): Promise<void> {}
 }

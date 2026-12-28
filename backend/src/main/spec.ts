@@ -6,15 +6,14 @@
 // - リードには許可のモードと許可・拒否の一覧を渡さず、guard(リードの worktree とエージェントの worktree を、道具が呼ばれるたびに引く)で縛る。
 // - 起動のたびに、ワークスペースの承認の設定と方針ファイルを読み、指示と道具とガードに反映する。
 // - サンドボックスを使うワークスペースでは、起動のたびに各 worktree の git の置き場を引き、書き込みの範囲を組む。
-import { errorText } from "../app/internal/errors";
 import { type WsHandlers, wsTools } from "../app/orchestration/tools";
 import type { StartOptions } from "../app/session/cli";
 import * as agent from "../domain/agent/agent";
+import { errorText } from "../domain/errors";
 import type * as fspath from "../domain/fspath/fspath";
 import type { AgentGuard, LeadGuard } from "../domain/guard/guard";
-import type { Maybe } from "../domain/maybe";
 import * as sandbox from "../domain/sandbox/sandbox";
-import type * as task from "../domain/task/task";
+import * as task from "../domain/task/task";
 import * as policy from "../domain/workspace/policy";
 import type * as workspace from "../domain/workspace/workspace";
 
@@ -33,8 +32,8 @@ export type SpecDeps = {
   readonly tasks: { find(id: task.ID, signal?: AbortSignal): Promise<task.Task> };
   // タスクのワークスペースの引き方。承認の設定と方針のディレクトリを、起動のたびに読む。
   readonly workspaces: { find(name: workspace.Name, signal?: AbortSignal): Promise<workspace.Workspace> };
-  // 方針ファイルの読み方。無ければ { ok: false }。
-  readonly policies: { read(dir: fspath.Abs, signal?: AbortSignal): Promise<Maybe<string>> };
+  // 方針ファイルの読み方。無ければ undefined。
+  readonly policies: { read(dir: fspath.Abs, signal?: AbortSignal): Promise<string | undefined> };
   // エージェントの会話に添付したファイルの置き場所。確認なしで読ませる。
   readonly attachments: { dir(id: agent.ID): fspath.Abs };
   // worktree の git の置き場の引き方。サンドボックスの範囲を組むときだけ呼ぶ。
@@ -48,12 +47,12 @@ export async function spec(t: task.Task, a: agent.Agent, d: SpecDeps, signal?: A
   const w = await d.workspaces.find(t.workspace, signal);
   const tail = withPolicy(await readPolicy(w.dir, a.role, d, signal));
   const tools = wsTools(a.role, a.id, d.handlers(), w.specReview);
-  if (agent.isLead(a.role)) {
+  if (a.role === "lead") {
     return {
       cwd: t.dir,
       systemPrompt: leadPrompt(t) + tail,
       choice: t.choice,
-      resume: agent.zeroSessionID,
+      resume: undefined,
       resumeAt: "",
       pluginDir: d.pluginDir,
       env: w.sandbox ? [keepCwd] : [],
@@ -61,8 +60,8 @@ export async function spec(t: task.Task, a: agent.Agent, d: SpecDeps, signal?: A
       allowedTools: [],
       disallowedTools: [],
       readable: [d.attachments.dir(a.id)],
-      guard: { ok: true, value: leadGuard(t, d) },
-      sandbox: w.sandbox ? { ok: true, value: await leadScope(t, d, signal) } : { ok: false },
+      guard: leadGuard(t, d),
+      sandbox: w.sandbox ? await leadScope(t, d, signal) : undefined,
       tools,
     };
   }
@@ -70,7 +69,7 @@ export async function spec(t: task.Task, a: agent.Agent, d: SpecDeps, signal?: A
     cwd: a.worktree,
     systemPrompt: rolePrompt(t, a, w.specReview) + tail,
     choice: t.choice,
-    resume: agent.zeroSessionID,
+    resume: undefined,
     resumeAt: "",
     pluginDir: d.pluginDir,
     env: [],
@@ -78,23 +77,21 @@ export async function spec(t: task.Task, a: agent.Agent, d: SpecDeps, signal?: A
     allowedTools: [],
     disallowedTools: [],
     readable: [d.attachments.dir(a.id)],
-    guard: { ok: true, value: agentGuard(t, a, d, w.specReview) },
-    sandbox: w.sandbox
-      ? { ok: true, value: sandbox.forAgent(a.worktree, await d.gitDirs.of(a.worktree, signal)) }
-      : { ok: false },
+    guard: agentGuard(t, a, d, w.specReview),
+    sandbox: w.sandbox ? sandbox.forAgent(a.worktree, await d.gitDirs.of(a.worktree, signal)) : undefined,
     tools,
   };
 }
 
 // readPolicy は役割の方針の本文を返す。読めなければ(取り消しは除く)ログに残し、雛形の節にする(方針のために起動を止めない)。
 async function readPolicy(dir: fspath.Abs, role: agent.Role, d: SpecDeps, signal?: AbortSignal): Promise<string> {
-  let file: Maybe<string>;
+  let file: string | undefined;
   try {
     file = await d.policies.read(dir, signal);
   } catch (err) {
     if (signal?.aborted) throw signal.reason;
     console.warn("方針ファイルを読めません", { dir: dir.toString(), err: errorText(err) });
-    file = { ok: false };
+    file = undefined;
   }
   return policy.section(file, role);
 }
@@ -108,7 +105,7 @@ function withPolicy(body: string): string {
 // 自分の承認の状態を見る(ガードは道具のたびに引くので、fs や git には触れない)。タスクから消えていれば NotFoundError を投げ、ガードが拒否する。
 function agentGuard(t: task.Task, a: agent.Agent, d: SpecDeps, review: boolean): AgentGuard {
   const approved = review
-    ? async (signal?: AbortSignal) => agent.isApproved((await d.tasks.find(t.id, signal)).agent(a.id).approval)
+    ? async (signal?: AbortSignal) => (await d.tasks.find(t.id, signal)).agent(a.id).approval === "approved"
     : async () => true;
   return { kind: "agent", worktree: a.worktree, taskDir: t.dir, approved };
 }
@@ -120,7 +117,7 @@ function leadGuard(t: task.Task, d: SpecDeps): LeadGuard {
     taskDir: t.dir,
     current: async (signal) => {
       const now = await d.tasks.find(t.id, signal);
-      return { own: now.leadCheckouts().map((c) => c.worktree), agents: now.agentWorktrees() };
+      return { own: task.leadCheckouts(now).map((c) => c.worktree), agents: now.agentWorktrees() };
     },
   };
 }
@@ -129,7 +126,7 @@ function leadGuard(t: task.Task, d: SpecDeps): LeadGuard {
 // git の置き場を引くのはリードの worktree だけ(エージェントの worktree はパスだけで塞ぐ)。
 async function leadScope(t: task.Task, d: SpecDeps, signal?: AbortSignal): Promise<sandbox.Scope> {
   const own = await Promise.all(
-    t.leadCheckouts().map(async (c) => ({ worktree: c.worktree, dirs: await d.gitDirs.of(c.worktree, signal) })),
+    task.leadCheckouts(t).map(async (c) => ({ worktree: c.worktree, dirs: await d.gitDirs.of(c.worktree, signal) })),
   );
   return sandbox.forLead(own, t.agentWorktrees());
 }
@@ -143,7 +140,7 @@ function rolePrompt(t: task.Task, a: agent.Agent, review: boolean): string {
   }
   p += "作業を始める前に `tsumugi:agent-rules` スキルを使ってください。";
   p += "指示はリードから届きます。報告と質問は `ws_msg`（宛先 `lead`）で送ってください。";
-  if (review && !agent.isApproved(a.approval)) {
+  if (review && a.approval !== "approved") {
     p += "実装に入る前に spec を `ws_spec` でリードに送り、承認を待ってください。";
   }
   return p;

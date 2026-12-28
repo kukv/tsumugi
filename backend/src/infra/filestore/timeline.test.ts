@@ -17,56 +17,56 @@ describe("TestTimelineRoundTrip", () => {
     // Date はミリ秒までなので、秒の小数が往復することを 456 ミリ秒で確かめる。
     const at = new Date(Date.UTC(2026, 11, 20, 1, 2, 3, 456));
     const want = [
-      new timeline.Event({ kind: timeline.kindSession, at, sessionID: "s1" }),
-      new timeline.Event({ kind: timeline.kindMessage, at, role: timeline.roleUser, text: "やって" }),
+      new timeline.Event({ kind: "session", at, sessionID: "s1" }),
+      new timeline.Event({ kind: "message", at, role: "user", text: "やって" }),
       new timeline.Event({
-        kind: timeline.kindToolUse,
+        kind: "tool_use",
         at,
         toolUseID: "tu1",
         toolName: "Bash",
         input: { command: "ls" },
       }),
-      new timeline.Event({ kind: timeline.kindToolResult, at, toolUseID: "tu1", output: "ok", isError: true }),
+      new timeline.Event({ kind: "tool_result", at, toolUseID: "tu1", output: "ok", isError: true }),
       new timeline.Event({
-        kind: timeline.kindPermission,
+        kind: "permission_request",
         at,
         requestID: "r1",
         toolName: "Bash",
         input: { command: "rm" },
       }),
-      new timeline.Event({ kind: timeline.kindPermissionResolved, at, requestID: "r1", outcome: timeline.outcomeDeny }),
+      new timeline.Event({ kind: "permission_resolved", at, requestID: "r1", outcome: "deny" }),
       new timeline.Event({
-        kind: timeline.kindPermission,
+        kind: "permission_request",
         at,
         requestID: "q1",
         toolName: "AskUserQuestion",
         input: { questions: [] },
       }),
       new timeline.Event({
-        kind: timeline.kindPermissionResolved,
+        kind: "permission_resolved",
         at,
         requestID: "q1",
-        outcome: timeline.outcomeAllow,
+        outcome: "allow",
         answers: new Map([["色は？", "青"]]),
       }),
-      new timeline.Event({ kind: timeline.kindTurnEnd, at, text: "done", sessionID: "s1", isError: true }),
-      new timeline.Event({ kind: timeline.kindError, at, text: "boom" }),
-      new timeline.Event({ kind: timeline.kindMessage, at, role: timeline.roleUser, text: "直して", messageID: "u1" }),
-      new timeline.Event({ kind: timeline.kindRewrite, at, messageID: "u1", resumeAt: "a1" }),
-      new timeline.Event({ kind: timeline.kindNoticeSent, at, messageID: "n1" }),
-      new timeline.Event({ kind: timeline.kindCompacted, at }),
-      new timeline.Event({ kind: timeline.kindCleared, at }),
+      new timeline.Event({ kind: "turn_end", at, text: "done", sessionID: "s1", isError: true }),
+      new timeline.Event({ kind: "error", at, text: "boom" }),
+      new timeline.Event({ kind: "message", at, role: "user", text: "直して", messageID: "u1" }),
+      new timeline.Event({ kind: "rewrite", at, messageID: "u1", resumeAt: "a1" }),
+      new timeline.Event({ kind: "notice_sent", at, messageID: "n1" }),
+      new timeline.Event({ kind: "compacted", at }),
+      new timeline.Event({ kind: "cleared", at }),
       new timeline.Event({
-        kind: timeline.kindMessage,
+        kind: "message",
         at,
-        role: timeline.roleAssistant,
+        role: "assistant",
         text: "はい",
         messageID: "a1",
         responseID: "msg_1",
         replyTo: ["n1"],
       }),
       new timeline.Event({
-        kind: timeline.kindToolUse,
+        kind: "tool_use",
         at,
         toolUseID: "t2",
         toolName: "Bash",
@@ -118,13 +118,11 @@ describe("TestAppendAfterTruncatedTailKeepsNewEvent", () => {
     const id = agent.newID();
     writeTruncated(dir, id);
     const s = open(abs(dir));
-    await s.timeline().append(id, new timeline.Event({ kind: timeline.kindError, at: new Date(), text: "second" }));
+    await s.timeline().append(id, new timeline.Event({ kind: "error", at: new Date(), text: "second" }));
     const got = await s.timeline().list(id);
     expect(got.length).toBe(2);
     expect(got[1]?.text).toBe("second");
-    const more = ["third", "fourth"].map(
-      (text) => new timeline.Event({ kind: timeline.kindError, at: new Date(), text }),
-    );
+    const more = ["third", "fourth"].map((text) => new timeline.Event({ kind: "error", at: new Date(), text }));
     await s.timeline().appendAll(id, more);
     expect((await s.timeline().list(id)).map((ev) => ev.text)).toEqual(["first", "second", "third", "fourth"]);
   });
@@ -137,13 +135,13 @@ describe("TestEventFromToRoundTrip", () => {
     const at = new Date(Date.UTC(2026, 11, 21, 1, 2, 3));
     const want = [
       new timeline.Event({
-        kind: timeline.kindMessage,
+        kind: "message",
         at,
-        role: timeline.roleUser,
+        role: "user",
         text: "進めて",
         from: timeline.fromLead,
       }),
-      new timeline.Event({ kind: timeline.kindMessage, at, role: timeline.roleUser, text: "見て", to: "aurora" }),
+      new timeline.Event({ kind: "message", at, role: "user", text: "見て", to: "aurora" }),
     ];
     const s = open(dir);
     for (const ev of want) {
@@ -160,9 +158,9 @@ describe("TestTimelineKeepsAppSender", () => {
     const id = agent.newID();
     const want = [
       new timeline.Event({
-        kind: timeline.kindMessage,
+        kind: "message",
         at: new Date(Date.UTC(2026, 11, 21, 1, 2, 3)),
-        role: timeline.roleUser,
+        role: "user",
         from: timeline.fromApp,
         text: "引き継ぎ",
       }),
@@ -178,15 +176,10 @@ describe("行の形", () => {
     const dir = tempDir();
     const id = agent.newID();
     const s = open(abs(dir));
+    await s.timeline().append(id, new timeline.Event({ kind: "error", at: new Date(Date.UTC(2026, 11, 20)) }));
     await s
       .timeline()
-      .append(id, new timeline.Event({ kind: timeline.kindError, at: new Date(Date.UTC(2026, 11, 20)) }));
-    await s
-      .timeline()
-      .append(
-        id,
-        new timeline.Event({ kind: timeline.kindError, at: new Date(Date.UTC(2026, 11, 20, 0, 0, 0, 450)), text: "x" }),
-      );
+      .append(id, new timeline.Event({ kind: "error", at: new Date(Date.UTC(2026, 11, 20, 0, 0, 0, 450)), text: "x" }));
     expect(readFileSync(eventsFile(dir, id), "utf8")).toBe(
       `{"kind":"error","at":"2026-12-20T00:00:00Z"}\n{"kind":"error","at":"2026-12-20T00:00:00.45Z","text":"x"}\n`,
     );
@@ -225,7 +218,7 @@ test("添付は中身を入れずに残し、読み直しても同じになる�
     media: "image/png",
     inline: true,
   });
-  const msg = { kind: timeline.kindMessage, role: timeline.roleUser, at: new Date("2026-12-27T00:00:00Z") } as const;
+  const msg = { kind: "message", role: "user", at: new Date("2026-12-27T00:00:00Z") } as const;
   const row = (ev: timeline.Event) => encodeEventRow(newEventRow(ev));
   const ev = new timeline.Event({ ...msg, attachments: [file] });
   expect(eventToDomain(decodeEventRow(JSON.parse(JSON.stringify(row(ev)))))).toEqual(ev);

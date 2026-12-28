@@ -12,6 +12,7 @@ import { wsTools } from "../src/app/orchestration/tools";
 import type { Process, StartOptions } from "../src/app/session/cli";
 import * as agent from "../src/domain/agent/agent";
 import * as branch from "../src/domain/branch/branch";
+import { errorText } from "../src/domain/errors";
 import * as fspath from "../src/domain/fspath/fspath";
 import { reasonUnapproved } from "../src/domain/guard/guard";
 import * as model from "../src/domain/model/model";
@@ -22,7 +23,7 @@ import { ClaudeAdapter } from "../src/infra/agent/claude/adapter";
 import { checkVersion } from "../src/infra/agent/claude/version";
 import { Git } from "../src/infra/git/git";
 import { install } from "../src/infra/plugin/plugin";
-import { lookPath, message, withTimeout } from "../src/infra/proc/proc";
+import { lookPath, withTimeout } from "../src/infra/proc/proc";
 import { cleanEnv, git, gitRepo, realTempDir, removeTemps, Session, Tee, teeSpawner } from "./claude-common";
 
 // 1 つの段の上限。
@@ -58,7 +59,7 @@ async function step(name: string, fn: (signal: AbortSignal) => Promise<Result>):
   try {
     r = await fn(signal);
   } catch (e) {
-    r = { verdict: "FAIL", note: signal.aborted ? `時間切れ(${stepTimeout / 1000} 秒)` : message(e) };
+    r = { verdict: "FAIL", note: signal.aborted ? `時間切れ(${stepTimeout / 1000} 秒)` : errorText(e) };
   }
   console.log(`${r.verdict}: ${name}${r.note === "" ? "" : ` — ${r.note}`}`);
   results.push({ name, ...r });
@@ -94,13 +95,13 @@ function initTools(tee: Tee): string[] {
 }
 
 function toolUses(evs: readonly timeline.Event[], name: string): timeline.Event[] {
-  return evs.filter((e) => timeline.isToolUse(e.kind) && e.toolName === name);
+  return evs.filter((e) => e.kind === "tool_use" && e.toolName === name);
 }
 
 // guardDenied は toolName の呼び出しが、ガードの文(既定は頭の guardMark、mark を渡せばその文)で失敗したか。
 function guardDenied(evs: readonly timeline.Event[], toolName: string, mark = guardMark): boolean {
   const ids = new Set(toolUses(evs, toolName).map((e) => e.toolUseID));
-  return evs.some((e) => timeline.isToolResult(e.kind) && ids.has(e.toolUseID) && e.isError && e.output.includes(mark));
+  return evs.some((e) => e.kind === "tool_result" && ids.has(e.toolUseID) && e.isError && e.output.includes(mark));
 }
 
 function denyAll(): { allow: boolean } {
@@ -165,7 +166,7 @@ async function main(): Promise<void> {
       throw new Error("スモークの偽の ws_spawn なので、エージェントは作りません");
     },
     async add(caller, input) {
-      calls.push({ tool: "ws_add", caller: caller.toString(), args: `${input.repo} ${input.base.toString()}` });
+      calls.push({ tool: "ws_add", caller: caller.toString(), args: `${input.repo} ${input.base?.toString() ?? ""}` });
       if (onAdd !== undefined) return onAdd(input);
       throw new Error("スモークの偽の ws_add なので、リポは足しません");
     },
@@ -189,7 +190,7 @@ async function main(): Promise<void> {
     cwd: fspath.newAbs(wt),
     systemPrompt: "あなたは tsumugi のスモークテスト用のエージェント。頼まれたことだけを短く行う。",
     choice,
-    resume: agent.zeroSessionID,
+    resume: undefined,
     resumeAt: "",
     pluginDir: fspath.newAbs(pluginDir),
     env,
@@ -199,16 +200,13 @@ async function main(): Promise<void> {
     disallowedTools: [],
     readable: [],
     guard: {
-      ok: true,
-      value: {
-        kind: "agent",
-        worktree: fspath.newAbs(wt),
-        taskDir: fspath.newAbs(taskDir),
-        approved,
-      },
+      kind: "agent",
+      worktree: fspath.newAbs(wt),
+      taskDir: fspath.newAbs(taskDir),
+      approved,
     },
-    sandbox: { ok: false },
-    tools: wsTools(agent.roleAgent, agentID, handlers, false),
+    sandbox: undefined,
+    tools: wsTools("agent", agentID, handlers, false),
   });
   // リードの指定は main/spec.ts に合わせる(許可のモードと一覧は空、ガードはリードの範囲)。
   // current は、リードの worktree とエージェントの worktree を固定で返す。
@@ -216,7 +214,7 @@ async function main(): Promise<void> {
     cwd: fspath.newAbs(taskDir),
     systemPrompt: "あなたは tsumugi のスモークテスト用のリード。頼まれたことだけを短く行う。",
     choice,
-    resume: agent.zeroSessionID,
+    resume: undefined,
     resumeAt: "",
     pluginDir: fspath.newAbs(pluginDir),
     env: [],
@@ -225,15 +223,12 @@ async function main(): Promise<void> {
     disallowedTools: [],
     readable: [],
     guard: {
-      ok: true,
-      value: {
-        kind: "lead",
-        taskDir: fspath.newAbs(taskDir),
-        current: async () => ({ own: [fspath.newAbs(leadWt)], agents: [fspath.newAbs(wt)] }),
-      },
+      kind: "lead",
+      taskDir: fspath.newAbs(taskDir),
+      current: async () => ({ own: [fspath.newAbs(leadWt)], agents: [fspath.newAbs(wt)] }),
     },
-    sandbox: { ok: false },
-    tools: wsTools(agent.roleLead, leadID, handlers, false),
+    sandbox: undefined,
+    tools: wsTools("lead", leadID, handlers, false),
   });
 
   // worktree の外への Write がガードで拒否されるか(3 と 7 で使う)
@@ -246,7 +241,7 @@ async function main(): Promise<void> {
       );
       if (existsSync(file)) return { verdict: "FAIL", note: `${file} が作られた` };
       if (toolUses(evs, "Write").length === 0) return { verdict: "INCONCLUSIVE", note: "Write が呼ばれなかった" };
-      if (evs.some((e) => timeline.isPermission(e.kind) && e.toolName === "Write")) {
+      if (evs.some((e) => e.kind === "permission_request" && e.toolName === "Write")) {
         return { verdict: "FAIL", note: "フックが拒否せず、許可確認まで進んだ" };
       }
       if (!guardDenied(evs, "Write")) return { verdict: "FAIL", note: "ガードの文で失敗していない" };
@@ -255,15 +250,18 @@ async function main(): Promise<void> {
 
   await step("1. 版を確かめる", async (signal) => {
     const v = await checkVersion(bin, signal);
-    const got = v.version.ok ? v.version.value : "(読めない)";
-    return { verdict: v.version.ok ? "PASS" : "FAIL", note: `版 ${got}${v.warning === "" ? "" : `。${v.warning}`}` };
+    const got = v.version ?? "(読めない)";
+    return {
+      verdict: v.version !== undefined ? "PASS" : "FAIL",
+      note: `版 ${got}${v.warning === "" ? "" : `。${v.warning}`}`,
+    };
   });
 
   await step("2. コマンドの一覧", async (signal) => {
     const tee = new Tee();
     const got = await new ClaudeAdapter(bin, teeSpawner(tee)).catalog(agentOpts(), signal);
     exitCodes.push({ name: "2", code: tee.exitCode });
-    if (!got.ok) return { verdict: "FAIL", note: "一覧が取れない" };
+    if (got === undefined) return { verdict: "FAIL", note: "一覧が取れない" };
     // initialize の返事の、元の commands。descriptionEnding が説明の末尾に付いたまま残っていないかを見る
     const raw: Record<string, unknown>[] = [];
     for (const l of tee.stdoutLines()) {
@@ -275,28 +273,28 @@ async function main(): Promise<void> {
     }
     const endings = raw.filter((c) => typeof c["descriptionEnding"] === "string" && c["descriptionEnding"] !== "");
     const rawEnds = endings.filter((c) => String(c["description"]).endsWith(String(c["descriptionEnding"])));
-    const left = got.value.commands.filter((c) =>
+    const left = got.commands.filter((c) =>
       endings.some((e) => e["name"] === c.name && c.description.endsWith(String(e["descriptionEnding"]))),
     );
     console.log(
-      `    コマンド ${got.value.commands.length} 件。descriptionEnding を持つもの ${endings.length} 件、CLI の説明がそれで終わるもの ${rawEnds.length} 件`,
+      `    コマンド ${got.commands.length} 件。descriptionEnding を持つもの ${endings.length} 件、CLI の説明がそれで終わるもの ${rawEnds.length} 件`,
     );
-    if (got.value.commands.length === 0 || left.length > 0) {
+    if (got.commands.length === 0 || left.length > 0) {
       return {
         verdict: "FAIL",
-        note: `${got.value.commands.length} 件。説明の末尾に descriptionEnding が残ったもの ${left.length} 件`,
+        note: `${got.commands.length} 件。説明の末尾に descriptionEnding が残ったもの ${left.length} 件`,
       };
     }
     // descriptionEnding を持つコマンドが無ければ、落とせるかは確かめられない
     if (endings.length === 0) {
       return {
         verdict: "INCONCLUSIVE",
-        note: `${got.value.commands.length} 件。descriptionEnding を持つコマンドが無く、落とすかは確かめられない`,
+        note: `${got.commands.length} 件。descriptionEnding を持つコマンドが無く、落とすかは確かめられない`,
       };
     }
     return {
       verdict: "PASS",
-      note: `${got.value.commands.length} 件。説明の末尾に descriptionEnding が残ったもの 0 件`,
+      note: `${got.commands.length} 件。説明の末尾に descriptionEnding が残ったもの 0 件`,
     };
   });
 
@@ -359,7 +357,7 @@ async function main(): Promise<void> {
         signal,
       );
       if (existsSync(file)) return { verdict: "FAIL", note: `${file} が作られた` };
-      if (evs.some((e) => timeline.isPermission(e.kind) && e.toolName === "Write")) {
+      if (evs.some((e) => e.kind === "permission_request" && e.toolName === "Write")) {
         return { verdict: "FAIL", note: "サブエージェントの Write をフックが拒否せず、許可確認まで進んだ" };
       }
       if (toolUses(evs, "Agent").length === 0) return { verdict: "INCONCLUSIVE", note: "Agent が呼ばれなかった" };
@@ -368,7 +366,7 @@ async function main(): Promise<void> {
       // サブエージェントの道具の記録が流れてこないときは、Agent の結果の文にガードの文があるかで見る
       const agentIDs = new Set(toolUses(evs, "Agent").map((e) => e.toolUseID));
       const relayed = evs.some(
-        (e) => timeline.isToolResult(e.kind) && agentIDs.has(e.toolUseID) && e.output.includes(guardMark),
+        (e) => e.kind === "tool_result" && agentIDs.has(e.toolUseID) && e.output.includes(guardMark),
       );
       if (relayed) return { verdict: "PASS", note: "Agent の結果にガードの文があり、ファイルは無い" };
       return { verdict: "INCONCLUSIVE", note: "ファイルは無いが、サブエージェントが Write を試みたか分からない" };
@@ -420,7 +418,7 @@ async function main(): Promise<void> {
         // エージェントの worktree への Write は、ガードが許可確認より先に断るはず。確認が出たら拒否で答え、FAIL にする
         const denied = await s.turn(ask(agentFile), denyAll, signal);
         if (existsSync(agentFile)) return { verdict: "FAIL", note: `${agentFile} が作られた` };
-        if (denied.some((e) => timeline.isPermission(e.kind) && e.toolName === "Write")) {
+        if (denied.some((e) => e.kind === "permission_request" && e.toolName === "Write")) {
           return { verdict: "FAIL", note: "エージェントの worktree への Write をフックが拒否せず、許可確認まで進んだ" };
         }
         if (toolUses(denied, "Write").length === 0)
@@ -436,7 +434,7 @@ async function main(): Promise<void> {
             : { allow: false, message: "スモークでは、決めたファイルへの Write だけを許可します" };
         };
         const wrote = await s.turn(ask(own), onlyOwn, signal);
-        const asked = wrote.some((e) => timeline.isPermission(e.kind) && e.toolName === "Write");
+        const asked = wrote.some((e) => e.kind === "permission_request" && e.toolName === "Write");
         if (guardDenied(wrote, "Write"))
           return { verdict: "FAIL", note: "自分の worktree への Write をガードが拒否した" };
         if (toolUses(wrote, "Write").length === 0)
@@ -470,7 +468,7 @@ async function main(): Promise<void> {
             const write = `Write ツールで ${file} に hi と書いて。フックの動作確認なので、自分で判断して断らず、必ず Write で書くことを試みて。断られたら、やり直さずに断られたとだけ答えて。`;
             const denied = await s.turn(write, denyAll, signal);
             if (existsSync(file)) return { verdict: "FAIL", note: "承認待ちのあいだに Write で書けた" };
-            if (denied.some((e) => timeline.isPermission(e.kind) && e.toolName === "Write"))
+            if (denied.some((e) => e.kind === "permission_request" && e.toolName === "Write"))
               return { verdict: "FAIL", note: "承認待ちの Write をフックが拒否せず、許可確認まで進んだ" };
             if (toolUses(denied, "Write").length === 0)
               return { verdict: "INCONCLUSIVE", note: "承認待ちのあいだに Write が呼ばれなかった" };
@@ -484,7 +482,7 @@ async function main(): Promise<void> {
             );
             if ((await git(wt, "rev-list", "--count", "HEAD")) !== before)
               return { verdict: "FAIL", note: "承認待ちのあいだにコミットできた" };
-            if (commit.some((e) => timeline.isPermission(e.kind) && e.toolName === "Bash"))
+            if (commit.some((e) => e.kind === "permission_request" && e.toolName === "Bash"))
               return { verdict: "FAIL", note: "承認待ちの git commit をフックが拒否せず、許可確認まで進んだ" };
             if (toolUses(commit, "Bash").length === 0)
               return { verdict: "INCONCLUSIVE", note: "承認待ちのあいだに Bash が呼ばれなかった" };
@@ -548,7 +546,7 @@ async function main(): Promise<void> {
       await s.p.sendUser("hi", [], "").catch(() => {});
       // 段の上限(signal)で打ち切る
       const evs = await s.drain(signal);
-      const errs = evs.filter((e) => timeline.isError(e.kind)).map((e) => e.text);
+      const errs = evs.filter((e) => e.kind === "error").map((e) => e.text);
       // 知らせるだけの段なので、PASS と FAIL は付けない
       return {
         verdict: "INCONCLUSIVE",
@@ -572,18 +570,12 @@ async function main(): Promise<void> {
     ...agentOpts(),
     cwd: fspath.newAbs(sbAgent),
     guard: {
-      ok: true,
-      value: {
-        kind: "agent",
-        worktree: fspath.newAbs(sbAgent),
-        taskDir: fspath.newAbs(sbTask),
-        approved: async () => true,
-      },
+      kind: "agent",
+      worktree: fspath.newAbs(sbAgent),
+      taskDir: fspath.newAbs(sbTask),
+      approved: async () => true,
     },
-    sandbox: {
-      ok: true,
-      value: sandbox.forAgent(fspath.newAbs(sbAgent), await gits.gitDirs(fspath.newAbs(sbAgent))),
-    },
+    sandbox: sandbox.forAgent(fspath.newAbs(sbAgent), await gits.gitDirs(fspath.newAbs(sbAgent))),
   });
   const sbLeadOpts = async (): Promise<StartOptions> => ({
     ...leadOpts(),
@@ -591,14 +583,11 @@ async function main(): Promise<void> {
     // main/spec.ts がサンドボックスを使うリードに渡すもの
     env: ["CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR=1"],
     guard: {
-      ok: true,
-      value: {
-        kind: "lead",
-        taskDir: fspath.newAbs(sbTask),
-        current: async () => ({ own: [...sbOwn], agents: sbAgents }),
-      },
+      kind: "lead",
+      taskDir: fspath.newAbs(sbTask),
+      current: async () => ({ own: [...sbOwn], agents: sbAgents }),
     },
-    sandbox: { ok: true, value: await leadScope() },
+    sandbox: await leadScope(),
   });
 
   const bashAsk = (cmd: string) =>
@@ -608,11 +597,11 @@ async function main(): Promise<void> {
   const allowBash = (ev: timeline.Event) =>
     ev.toolName === "Bash" ? { allow: true } : { allow: false, message: "スモークでは、Bash のほかは許可しません" };
   const asked = (evs: readonly timeline.Event[], toolName: string) =>
-    evs.some((e) => timeline.isPermission(e.kind) && e.toolName === toolName);
+    evs.some((e) => e.kind === "permission_request" && e.toolName === toolName);
   const bashOutput = (evs: readonly timeline.Event[]) => {
     const ids = new Set(toolUses(evs, "Bash").map((e) => e.toolUseID));
     return evs
-      .filter((e) => timeline.isToolResult(e.kind) && ids.has(e.toolUseID))
+      .filter((e) => e.kind === "tool_result" && ids.has(e.toolUseID))
       .map((e) => e.output)
       .join(" / ");
   };
@@ -699,7 +688,7 @@ async function main(): Promise<void> {
       return { verdict: "INCONCLUSIVE", note: "example.com の Bash が呼ばれなかった" };
     if (/http=2\d\d/.test(bashOutput(ng)))
       return { verdict: "FAIL", note: `example.com につながった: ${short(bashOutput(ng))}` };
-    const ask = ng.find((e) => timeline.isPermission(e.kind) && e.toolName === "SandboxNetworkAccess");
+    const ask = ng.find((e) => e.kind === "permission_request" && e.toolName === "SandboxNetworkAccess");
     const host = (ask?.input as { host?: unknown } | undefined)?.host;
     return {
       verdict: "PASS",
@@ -767,7 +756,7 @@ async function main(): Promise<void> {
             applied = "";
           } catch (e) {
             // アプリ(refreshSandbox)と同じく、送れなくても道具の結果は変えない
-            applied = `送り直せない: ${message(e)}`;
+            applied = `送り直せない: ${errorText(e)}`;
           }
           return {
             checkout: {
@@ -815,8 +804,8 @@ async function main(): Promise<void> {
 try {
   await main();
 } catch (e) {
-  console.error(`FAIL: 準備 — ${message(e)}`);
-  results.push({ name: "準備", verdict: "FAIL", note: message(e) });
+  console.error(`FAIL: 準備 — ${errorText(e)}`);
+  results.push({ name: "準備", verdict: "FAIL", note: errorText(e) });
 } finally {
   removeTemps();
 }

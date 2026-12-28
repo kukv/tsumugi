@@ -1,10 +1,9 @@
 // 返事を待っている許可確認を見張り、通知とバッジをいつ出していつ消すかを決める。
 import * as agent from "../../domain/agent/agent";
-import type { Maybe } from "../../domain/maybe";
+import { errorText } from "../../domain/errors";
 import type * as task from "../../domain/task/task";
 import * as timeline from "../../domain/timeline/timeline";
 import type { Event, Publisher } from "../events";
-import { errorText } from "../internal/errors";
 
 // closeTimeoutMs は close が見張りの終わりを待つ上限の既定。テストは Deps で短くする。
 export const closeTimeoutMs = 1000;
@@ -61,11 +60,9 @@ function is(a: Ask, id: agent.ID, requestID: string): boolean {
 // Handled は見張りが扱い終えた確認。
 type Handled = {
   readonly ask: Ask;
-  // notify を呼んだ(エラーでも)ときの指し方。見ていたときと、タスクが分からなかったときは ok が false
-  readonly notified: Maybe<Request>;
+  // notify を呼んだ(エラーでも)ときの指し方。見ていたときと、タスクが分からなかったときは undefined
+  readonly notified: Request | undefined;
 };
-
-const notNotified: Maybe<Request> = { ok: false };
 
 // Watcher は Publisher として記録を受け、返事待ちの一覧を持つ。
 //
@@ -82,7 +79,7 @@ export class Watcher implements Publisher {
   private done: Promise<void> = Promise.resolve();
 
   private asks: Ask[] = []; // 届いた順
-  private viewing: Maybe<agent.ID> = { ok: false };
+  private viewing: agent.ID | undefined;
   private cancel: AbortController | undefined; // start するまで無い
   private closed = false;
 
@@ -98,9 +95,9 @@ export class Watcher implements Publisher {
   publish(e: Event): void {
     switch (e.type) {
       case "AgentEventAppended":
-        if (timeline.isPermission(e.event.kind)) {
+        if (e.event.kind === "permission_request") {
           this.add(e.agent, e.event);
-        } else if (timeline.isPermissionResolved(e.event.kind)) {
+        } else if (e.event.kind === "permission_resolved") {
           this.drop((a) => is(a, e.agent, e.event.requestID));
         }
         break;
@@ -110,6 +107,10 @@ export class Watcher implements Publisher {
           this.drop((a) => a.agent.equals(e.agent));
         }
         break;
+      case "TaskChanged":
+        break;
+      default:
+        e satisfies never;
     }
   }
 
@@ -156,9 +157,9 @@ export class Watcher implements Publisher {
     });
   }
 
-  // setViewing は画面が出している会話を伝える。ok が false なら、どの会話も出していない。
+  // setViewing は画面が出している会話を伝える。undefined なら、どの会話も出していない。
   setViewing(id: agent.ID, ok: boolean): void {
-    this.viewing = ok ? { ok: true, value: id } : { ok: false };
+    this.viewing = ok ? id : undefined;
   }
 
   // start は差を反映する仕事を立てる。2 度目からと、close のあとは何もしない。
@@ -224,12 +225,12 @@ export class Watcher implements Publisher {
     const gone = this.handled[i];
     if (gone !== undefined) {
       this.handled.splice(i, 1);
-      if (gone.notified.ok) {
+      if (gone.notified !== undefined) {
         try {
-          await this.d.notifier.withdraw(gone.notified.value);
+          await this.d.notifier.withdraw(gone.notified);
         } catch (e) {
           console.error("返事待ちの通知を消せません", {
-            agent: gone.notified.value.agent.toString(),
+            agent: gone.notified.agent.toString(),
             err: errorText(e),
           });
         }
@@ -247,7 +248,7 @@ export class Watcher implements Publisher {
 
   // handle は新しい確認を通知する。見ている会話の確認と、通知に失敗した確認も、扱い終えたことにして繰り返さない。
   private async handle(signal: AbortSignal, a: Ask): Promise<Handled> {
-    const h: Handled = { ask: a, notified: notNotified };
+    const h: Handled = { ask: a, notified: undefined };
     if (this.isSeen(a.agent)) {
       return h;
     }
@@ -271,19 +272,19 @@ export class Watcher implements Publisher {
     } catch (e) {
       console.error("返事待ちを通知できません", { agent: a.agent.toString(), err: errorText(e) });
     }
-    return { ask: a, notified: { ok: true, value: n.request } };
+    return { ask: a, notified: n.request };
   }
 
   // isSeen は利用者が今まさにその会話を見ているか(会話を選んでいて、窓が前面にある)を返す。
   private isSeen(id: agent.ID): boolean {
-    const selected = this.viewing.ok && this.viewing.value.equals(id);
+    const selected = this.viewing !== undefined && this.viewing.equals(id);
     return selected && this.d.focused();
   }
 
   private async notice(signal: AbortSignal, a: Ask): Promise<Notice> {
     const t = await this.d.tasks.findByAgent(a.agent, signal);
     const ag = t.agent(a.agent);
-    const name = agent.isLead(ag.role) ? "リード" : ag.displayName();
+    const name = ag.role === "lead" ? "リード" : ag.displayName();
     return {
       request: { task: t.id, agent: a.agent, requestID: a.event.requestID },
       title: t.displayName() + " / " + name,

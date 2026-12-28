@@ -3,9 +3,8 @@ import { mkdir, readFile, rm } from "node:fs/promises";
 import type * as appsession from "../../app/session/repository";
 import type * as apptask from "../../app/task/service";
 import type * as agent from "../../domain/agent/agent";
-import type { Maybe } from "../../domain/maybe";
+import { errorText } from "../../domain/errors";
 import * as usage from "../../domain/usage/usage";
-import { message } from "../proc/proc";
 import * as decode from "./decode";
 import { code, dirPerm, replaceFile, type Store, wrap } from "./store";
 
@@ -29,7 +28,7 @@ function decodeContextRow(v: unknown): ContextRow {
 // ContextsRepository は app/session の ContextStore の実装。
 // 問い合わせのたびに書くので state.json には入れず、エージェントごとのファイルに分ける
 // (1 つが壊れても、ほかのエージェントと state.json を巻き込まない)。
-export class ContextsRepository implements appsession.ContextStore, apptask.ContextDeleter {
+export class ContextsRepository implements appsession.ContextStore, apptask.AgentDataDeleter {
   private readonly store: Store;
 
   constructor(store: Store) {
@@ -44,14 +43,14 @@ export class ContextsRepository implements appsession.ContextStore, apptask.Cont
     return this.store.dir.join("contexts", `${id.toString()}.json`).toString();
   }
 
-  // last は id の最後に保存した値を返す。ファイルがなければ ok が false。
-  last(id: agent.ID, _signal?: AbortSignal): Promise<Maybe<usage.Context>> {
-    return this.store.locked(async (): Promise<Maybe<usage.Context>> => {
+  // last は id の最後に保存した値を返す。ファイルがなければ undefined。
+  last(id: agent.ID): Promise<usage.Context | undefined> {
+    return this.store.locked(async (): Promise<usage.Context | undefined> => {
       let text: string;
       try {
         text = await readFile(this.path(id), "utf8");
       } catch (e) {
-        if (code(e) === "ENOENT") return { ok: false };
+        if (code(e) === "ENOENT") return undefined;
         throw wrap("コンテキストの使用率を読めません", e);
       }
       let row: ContextRow;
@@ -59,14 +58,14 @@ export class ContextsRepository implements appsession.ContextStore, apptask.Cont
         row = decodeContextRow(decode.parseJSON(text));
       } catch (e) {
         // NotFoundError と取り違えないよう、素の Error にする
-        throw new Error(`コンテキストの使用率 ${id.toString()} が壊れています: ${message(e)}`, { cause: e });
+        throw new Error(`コンテキストの使用率 ${id.toString()} が壊れています: ${errorText(e)}`, { cause: e });
       }
-      return { ok: true, value: new usage.Context(row) };
+      return new usage.Context(row);
     });
   }
 
   // save は値を一時ファイルに書いてから rename で置き換える。
-  save(id: agent.ID, c: usage.Context, _signal?: AbortSignal): Promise<void> {
+  save(id: agent.ID, c: usage.Context): Promise<void> {
     const row: ContextRow = { percent: c.percent, tokens: c.tokens, maxTokens: c.maxTokens };
     const data = JSON.stringify(row);
     return this.store.locked(async () => {
@@ -80,7 +79,7 @@ export class ContextsRepository implements appsession.ContextStore, apptask.Cont
   }
 
   // delete は id の値を消す。ファイルがなくても投げない。
-  delete(id: agent.ID, _signal?: AbortSignal): Promise<void> {
+  delete(id: agent.ID): Promise<void> {
     return this.store.locked(async () => {
       try {
         await rm(this.path(id));

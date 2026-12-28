@@ -2,7 +2,7 @@
 // Service のメソッドは、クラスが 1 つのファイルにしか書けないので 1 行で各ファイルの関数に渡し、本体は add.ts・branch.ts・spawn.ts に置く。
 import * as agent from "../../domain/agent/agent";
 import * as branch from "../../domain/branch/branch";
-import { ConflictError, NotFoundError } from "../../domain/errors";
+import { ConflictError, errorText, NotFoundError } from "../../domain/errors";
 import type * as fspath from "../../domain/fspath/fspath";
 import * as model from "../../domain/model/model";
 import type * as repo from "../../domain/repo/repo";
@@ -33,23 +33,8 @@ export interface Stopper {
   reinstate(id: agent.ID): Promise<void>;
 }
 
-// TimelineDeleter はエージェントの記録を消す。
-export interface TimelineDeleter {
-  delete(id: agent.ID, signal?: AbortSignal): Promise<void>;
-}
-
-// OutboxDeleter はエージェントの溜め置きのメッセージを消す。
-export interface OutboxDeleter {
-  delete(id: agent.ID, signal?: AbortSignal): Promise<void>;
-}
-
-// ContextDeleter はエージェントの最後に取れたコンテキストの使用率を消す。
-export interface ContextDeleter {
-  delete(id: agent.ID, signal?: AbortSignal): Promise<void>;
-}
-
-// AttachmentDeleter はエージェントの会話に添付したファイルのコピーを消す。
-export interface AttachmentDeleter {
+// AgentDataDeleter はエージェントに付くデータ(記録、溜め置きのメッセージ、使用率、添付のコピー)のうち、1 種類を消す。
+export interface AgentDataDeleter {
   delete(id: agent.ID, signal?: AbortSignal): Promise<void>;
 }
 
@@ -109,7 +94,7 @@ export class FetchFailedError extends ConflictError {
     super();
     const parts = repos.map((r, i) => {
       const c = causes[i];
-      return `${r.toString()}（${c instanceof Error ? c.message : String(c)}）`;
+      return `${r.toString()}（${errorText(c)}）`;
     });
     this.message = "次のリポジトリを取得できませんでした: " + parts.join(", ");
     this.repos = repos;
@@ -126,7 +111,7 @@ export type CreateInput = {
 // RepoChoice はタスクを作るときに選んだリポ。
 export type RepoChoice = {
   readonly repo: repo.Path;
-  readonly base: branch.Name; // 空の値なら自動(デフォルトブランチ)
+  readonly base: branch.Name | undefined; // undefined なら自動(デフォルトブランチ)
 };
 
 // Service が使うもの。
@@ -136,10 +121,10 @@ export type Deps = {
   readonly git: Git;
   readonly dirs: Dirs;
   readonly stopper: Stopper;
-  readonly timeline: TimelineDeleter;
-  readonly outbox: OutboxDeleter;
-  readonly contexts: ContextDeleter;
-  readonly attachments: AttachmentDeleter;
+  readonly timeline: AgentDataDeleter; // エージェントの記録
+  readonly outbox: AgentDataDeleter; // 溜め置きのメッセージ
+  readonly contexts: AgentDataDeleter; // 最後に取れたコンテキストの使用率
+  readonly attachments: AgentDataDeleter; // 会話に添付したファイルのコピー
   readonly models: ModelLister;
   readonly repos: RepoFinder;
   readonly publisher: Publisher;
@@ -257,10 +242,10 @@ export class Service {
       const migrated: task.Task[] = [];
       const failed: { id: task.ID; error: unknown }[] = [];
       for (const t of await this.deps.tasks.list(signal)) {
-        if (!t.isSolo()) continue;
+        if (t.mode !== "solo") continue;
         const lead = agent.newLead(this.deps.newAgentID(), t.dir);
         try {
-          migrated.push(await this.deps.tasks.update(t.id, (cur) => cur.migrateSolo(lead), signal));
+          migrated.push(await this.deps.tasks.update(t.id, (cur) => task.migrateSolo(cur, lead), signal));
         } catch (error) {
           if (signal?.aborted) throw signal.reason;
           failed.push({ id: t.id, error });
@@ -367,7 +352,7 @@ export class Service {
       await this.dismantle(t, discard, signal);
     } catch (e) {
       // 全員を引退させたまま止まり、もう一度閉じるまで誰にも送れないので、それを伝える
-      throw new ConflictError(closeStopped + (e instanceof Error ? e.message : String(e)), { cause: e });
+      throw new ConflictError(closeStopped + errorText(e), { cause: e });
     }
     for (const a of t.members()) {
       await this.deps.timeline.delete(a.id, signal);
@@ -438,18 +423,18 @@ export class Service {
   }
 
   // add.ts(mu は fetch のあとで本体が取る)
-  add(id: task.ID, ref: string, base: branch.Name, signal?: AbortSignal): Promise<Added> {
+  add(id: task.ID, ref: string, base: branch.Name | undefined, signal?: AbortSignal): Promise<Added> {
     return addImpl.add(this.deps, this.mu, id, ref, base, signal);
   }
 
   // spawn.ts
-  requireSpawnable(id: task.ID, ref: string, proposed: branch.Name, signal?: AbortSignal): Promise<void> {
+  requireSpawnable(id: task.ID, ref: string, proposed: branch.Name | undefined, signal?: AbortSignal): Promise<void> {
     return spawnImpl.requireSpawnable(this.deps, id, ref, proposed, signal);
   }
   spawn(
     id: task.ID,
     ref: string,
-    proposed: branch.Name,
+    proposed: branch.Name | undefined,
     title: agent.Title,
     review: boolean,
     signal?: AbortSignal,
@@ -462,10 +447,11 @@ export class Service {
 
 // pick は選んだリポを全部 fetch し、base を決める。
 export async function pick(d: Deps, repos: readonly RepoChoice[], signal?: AbortSignal): Promise<task.Pick[]> {
-  const picks: task.Pick[] = repos.map((c) => ({ repo: c.repo, repoDir: c.repo.dir(), base: c.base }));
-  await fetchAll(d, picks, signal);
-  for (const [i, p] of picks.entries()) {
-    picks[i] = { ...p, base: await resolveBase(d, p.repo, p.repoDir, p.base, signal) };
+  const chosen = repos.map((c) => ({ repo: c.repo, repoDir: c.repo.dir(), base: c.base }));
+  await fetchAll(d, chosen, signal);
+  const picks: task.Pick[] = [];
+  for (const c of chosen) {
+    picks.push({ ...c, base: await resolveBase(d, c.repo, c.repoDir, c.base, signal) });
   }
   return picks;
 }
@@ -473,7 +459,7 @@ export async function pick(d: Deps, repos: readonly RepoChoice[], signal?: Abort
 // fetchAll は全部のリポを fetch し、失敗したリポを理由ごと全部集めて FetchFailedError で投げる。
 // 素通しすると internal になり、利用者に理由が見えないため、包み直す。
 // 取り消されたときは、利用者に見せる失敗ではないので signal.reason をそのまま投げる。
-async function fetchAll(d: Deps, picks: readonly task.Pick[], signal?: AbortSignal): Promise<void> {
+async function fetchAll(d: Deps, picks: readonly Omit<task.Pick, "base">[], signal?: AbortSignal): Promise<void> {
   const repos: repo.Path[] = [];
   const causes: unknown[] = [];
   for (const p of picks) {
@@ -493,10 +479,10 @@ async function resolveBase(
   d: Deps,
   r: repo.Path,
   repoDir: fspath.Abs,
-  base: branch.Name,
+  base: branch.Name | undefined,
   signal?: AbortSignal,
 ): Promise<branch.Name> {
-  if (!base.isZero()) return base;
+  if (base !== undefined) return base;
   try {
     return await d.git.defaultBranch(repoDir, signal);
   } catch (e) {

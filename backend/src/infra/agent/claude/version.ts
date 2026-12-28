@@ -1,8 +1,7 @@
 // claude の版の確かめ。
-import { ConflictError } from "../../../domain/errors";
-import type { Maybe } from "../../../domain/maybe";
+import { ConflictError, errorText } from "../../../domain/errors";
 import { isSpace } from "../../../domain/strings";
-import { exitStatus, message, run, withTimeout } from "../../proc/proc";
+import { exitStatus, run, withTimeout } from "../../proc/proc";
 
 // 動作を確かめた Claude Code の版(SDK 0.3.358 が同梱する版)。
 export const testedVersion = "2.1.358";
@@ -17,7 +16,7 @@ export const minVersion = "2.1.327";
 const versionTimeout = 10_000;
 
 // parseVersion は `claude --version` の出力(例: "2.1.358 (Claude Code)")から版の部分を取り出す。無ければ空。
-export function parseVersion(out: string): string {
+function parseVersion(out: string): string {
   let start = -1;
   let i = 0;
   for (const r of out) {
@@ -32,23 +31,23 @@ export function parseVersion(out: string): string {
 }
 
 // checkVersion は bin の版を調べる。testedVersion と違うときは warning を返す(起動は止めない)。
-// 版を読み取れなければ version の ok が false。起動できない・0 でない終了コードのときは投げ、取り消しは signal.reason で投げる。
+// 版を読み取れなければ version は undefined。起動できない・0 でない終了コードのときは投げ、取り消しは signal.reason で投げる。
 export async function checkVersion(
   bin: string,
   signal?: AbortSignal,
-): Promise<{ version: Maybe<string>; warning: string }> {
+): Promise<{ version: string | undefined; warning: string }> {
   let res;
   try {
     res = await run(bin, ["--version"], { signal });
   } catch (e) {
     if (signal?.aborted) throw signal.reason;
-    throw new Error(`${bin} --version: ${message(e)}`, { cause: e });
+    throw new Error(`${bin} --version: ${errorText(e)}`, { cause: e });
   }
   if (res.code !== 0) throw new Error(`${bin} --version: ${exitStatus(res.code)}`);
   const got = parseVersion(res.stdout);
   if (got === "") {
     return {
-      version: { ok: false },
+      version: undefined,
       warning: `Claude Code の版を読み取れませんでした。動作を確認したのは ${testedVersion} です。`,
     };
   }
@@ -56,7 +55,7 @@ export async function checkVersion(
     got === testedVersion
       ? ""
       : `動作を確認した Claude Code は ${testedVersion} です（いまは ${got}）。動きが違うかもしれません。`;
-  return { version: { ok: true, value: got }, warning };
+  return { version: got, warning };
 }
 
 // requireMinVersion は bin の版が minVersion 以上かを確かめる。古いか読めなければ ConflictError を投げる。
@@ -70,13 +69,13 @@ export async function requireMinVersion(bin: string, signal?: AbortSignal): Prom
   } catch (e) {
     // 呼び出し元の取り消しだけをそのまま投げる
     if (signal?.aborted) throw signal.reason;
-    throw cannotRun(`${bin} --version: ${message(e)}`);
+    throw cannotRun(`${bin} --version: ${errorText(e)}`);
   }
   if (signal?.aborted) throw signal.reason;
   if (res.code !== 0) throw cannotRun(`${bin} --version: ${exitStatus(res.code)}`);
   const got = parseVersion(res.stdout);
   if (atLeast(got, minVersion)) return;
-  const shown = versionParts(got).ok ? got : "不明";
+  const shown = versionParts(got) !== undefined ? got : "不明";
   throw new ConflictError(
     `Claude Code のバージョンが古いため、エージェントを起動できません(${minVersion} 以降が必要です。現在は ${shown})。claude update で更新してください。`,
   );
@@ -91,25 +90,25 @@ function cannotRun(cause: string): ConflictError {
 function atLeast(v: string, minimum: string): boolean {
   const a = versionParts(v);
   const b = versionParts(minimum);
-  if (!a.ok || !b.ok) return false;
-  for (let i = 0; i < Math.max(a.value.length, b.value.length); i++) {
-    const x = a.value[i] ?? 0;
-    const y = b.value[i] ?? 0;
+  if (a === undefined || b === undefined) return false;
+  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+    const x = a[i] ?? 0;
+    const y = b[i] ?? 0;
     if (x !== y) return x > y;
   }
   return true;
 }
 
-// versionParts は "2.1.358" を [2, 1, 358] にする。数字を . でつないだ形でなければ ok が false。
+// versionParts は "2.1.358" を [2, 1, 358] にする。数字を . でつないだ形でなければ undefined。
 // 各部分は符号を受け付け、負の数は断る。
-function versionParts(v: string): Maybe<number[]> {
-  if (v === "") return { ok: false };
+function versionParts(v: string): number[] | undefined {
+  if (v === "") return undefined;
   const out: number[] = [];
   for (const f of v.split(".")) {
-    if (!/^[+-]?[0-9]+$/.test(f)) return { ok: false };
+    if (!/^[+-]?[0-9]+$/.test(f)) return undefined;
     const n = Number(f);
-    if (n < 0) return { ok: false };
+    if (n < 0) return undefined;
     out.push(n);
   }
-  return { ok: true, value: out };
+  return out;
 }

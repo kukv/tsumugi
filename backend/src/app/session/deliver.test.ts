@@ -29,15 +29,15 @@ describe("TestDeliverStartsStoppedAgent", () => {
 
     const starts = e.cli.starts();
     expect(starts.length).toBe(1);
-    expect(starts[0].resume.toString()).toBe("s1");
+    expect(starts[0].resume?.toString()).toBe("s1");
     expect(e.cli.last().sent()).toEqual(["［orchestrator より］本文"]);
     const evs = await events(e);
     expect(evs.length).toBe(1);
     expect(evs[0].from).toBe("orchestrator");
     expect(evs[0].text).toBe("本文");
-    expect(timeline.isUser(evs[0].role)).toBe(true);
+    expect(evs[0].role === "user").toBe(true);
     expect(await queued(e)).toEqual([]);
-    expect(agent.isWorking(e.m.status(e.id))).toBe(true);
+    expect(e.m.status(e.id) === "working").toBe(true);
   });
 });
 
@@ -101,15 +101,15 @@ describe("TestDeliverWhileWaitingKeepsWaiting", () => {
     await send(e, "push");
     const p = e.cli.last();
     p.emit(permissionEvent("r1"));
-    await waitStatus(e, agent.statusWaiting);
+    await waitStatus(e, "waiting");
 
     await deliver(e, fromEvent("orchestrator", "途中の指示"));
     expect(p.sent()).toEqual(["push", "［orchestrator より］途中の指示"]);
     // 許可確認はまだ待っているので、返事待ちのまま
-    expect(agent.isWaiting(e.m.status(e.id))).toBe(true);
+    expect(e.m.status(e.id) === "waiting").toBe(true);
 
     await e.m.respondPermission(e.id, "r1", true);
-    expect(agent.isWorking(e.m.status(e.id))).toBe(true);
+    expect(e.m.status(e.id) === "working").toBe(true);
   });
 });
 
@@ -121,7 +121,7 @@ describe("TestRetiredRefusesDeliver", () => {
 
     await e.m.retire(e.id);
     expect(p.stops()).toBe(1);
-    expect(agent.isStopped(e.m.status(e.id))).toBe(true);
+    expect(e.m.status(e.id) === "stopped").toBe(true);
     const err = await e.m.deliver(e.id, fromEvent("orchestrator", "閉じる途中")).catch((x: unknown) => x);
     expect(err).toBeInstanceOf(ConflictError);
     expect(isQueued(err)).toBe(false);
@@ -154,14 +154,14 @@ describe("TestConcurrentSessionsKeepBoth", () => {
     }
 
     procs.forEach((p, i) => {
-      p.emit(new timeline.Event({ kind: timeline.kindSession, at: now, sessionID: sids[i] }));
+      p.emit(new timeline.Event({ kind: "session", at: now, sessionID: sids[i] }));
     });
 
     await waitFor(e, "both sessions saved", async () => {
       const saved = await e.store.findByAgent(e.id);
       return ids.every((id, i) => {
         const sid = saved.agent(id).session();
-        return sid.ok && sid.value.toString() === sids[i];
+        return sid?.toString() === sids[i];
       });
     });
   });
@@ -174,13 +174,13 @@ describe("TestSendAfterInterruptedPermissionGoesWorking", () => {
     await send(e, "push");
     const p = e.cli.last();
     p.emit(permissionEvent("r1"));
-    await waitStatus(e, agent.statusWaiting);
+    await waitStatus(e, "waiting");
     p.emit(cancelEvent("r1"));
     p.emit(turnEnd());
-    await waitStatus(e, agent.statusIdle);
+    await waitStatus(e, "idle");
 
     await send(e, "続けて");
-    expect(agent.isWorking(e.m.status(e.id))).toBe(true);
+    expect(e.m.status(e.id) === "working").toBe(true);
   });
 });
 
@@ -191,7 +191,7 @@ describe("TestEnqueueDoesNotStart", () => {
     const e = newEnv("s1");
     await e.m.enqueue(e.id, fromEvent(timeline.fromApp, "知らせ"));
     expect(e.cli.starts().length).toBe(0);
-    expect(agent.isStopped(e.m.status(e.id))).toBe(true);
+    expect(e.m.status(e.id) === "stopped").toBe(true);
     const evs = await events(e);
     expect(evs.length).toBe(1);
     expect(evs[0].from).toBe(timeline.fromApp);

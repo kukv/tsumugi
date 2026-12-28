@@ -2,22 +2,13 @@
 // エラーと code の対応はここ 1 か所に置く。
 import type * as settingsService from "../app/settings/service";
 import { FetchFailedError, NeedBaseError } from "../app/task/service";
-import { ConflictError, findError, NotFoundError, ValidationError } from "../domain/errors";
+import { ConflictError, errorText, findError, NotFoundError, ValidationError } from "../domain/errors";
 import type * as fspath from "../domain/fspath/fspath";
 import * as repo from "../domain/repo/repo";
 import type { ApiErrorBody } from "../rpc/schema";
 
 const notFoundMessage = "見つかりません";
 const internalMessage = "予期しないエラーが起きました";
-
-// errorText はエラーの文。Error でない値は String にし、それもできなければ型の名前にする。
-function errorText(e: unknown): string {
-  try {
-    return e instanceof Error ? e.message : String(e);
-  } catch {
-    return typeof e;
-  }
-}
 
 // errorMarshaler は画面への受け手が使う変換を返す。
 // need_base の見出しを作るため、呼ばれるたびに設定からリポジトリの置き場所を読む(読めなければ見出しは絶対パスになる)。
@@ -49,29 +40,27 @@ export function marshalError(e: unknown, roots: readonly fspath.Abs[]): ApiError
 function classify(e: unknown, roots: readonly fspath.Abs[]): ApiErrorBody {
   // NeedBaseError と FetchFailedError は ConflictError の子なので、ConflictError より先に見る
   const needBase = findError(e, NeedBaseError);
-  if (needBase.ok) {
-    const nb = needBase.value;
+  if (needBase !== undefined) {
     return {
       code: "need_base",
       message: errorText(e),
-      repo: repo.label(nb.repo, roots),
-      repoPath: nb.repo.toString(),
-      candidates: nb.candidates.map((c) => c.toString()),
+      repo: repo.label(needBase.repo, roots),
+      repoPath: needBase.repo.toString(),
+      candidates: needBase.candidates.map((c) => c.toString()),
     };
   }
   const fetchFailed = findError(e, FetchFailedError);
-  if (fetchFailed.ok) {
-    const ff = fetchFailed.value;
+  if (fetchFailed !== undefined) {
     return {
       code: "fetch_failed",
       message: errorText(e),
-      repos: ff.repos.map((r) => r.toString()),
-      reasons: ff.repos.map((_, i) => errorText(ff.causes[i])),
+      repos: fetchFailed.repos.map((r) => r.toString()),
+      reasons: fetchFailed.repos.map((_, i) => errorText(fetchFailed.causes[i])),
     };
   }
-  if (findError(e, ValidationError).ok) return { code: "validation", message: errorText(e) };
-  if (findError(e, ConflictError).ok) return { code: "conflict", message: errorText(e) };
-  if (findError(e, NotFoundError).ok) return { code: "not_found", message: notFoundMessage };
+  if (findError(e, ValidationError) !== undefined) return { code: "validation", message: errorText(e) };
+  if (findError(e, ConflictError) !== undefined) return { code: "conflict", message: errorText(e) };
+  if (findError(e, NotFoundError) !== undefined) return { code: "not_found", message: notFoundMessage };
   // OS や外部コマンドのエラー文は画面に出さず、ログにだけ残す
   console.error("予期しないエラー", { err: errorText(e) });
   return { code: "internal", message: internalMessage };

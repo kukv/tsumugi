@@ -20,7 +20,7 @@ describe("TestTaskRoundTrip", () => {
     await open(dir).tasks().save(want);
     const got = await open(dir).tasks().find(want.id);
     expect(got).toEqual(want);
-    expect(got.agents[0]?.session().ok).toBe(true);
+    expect(got.agents[0]?.session()).toBeDefined();
     const byAgent = await open(dir).tasks().findByAgent(want.agents[0].id);
     expect(byAgent.id).toEqual(want.id);
   });
@@ -216,7 +216,7 @@ describe("Review Focus", () => {
     const s = open(dir);
     const tasks = Array.from({ length: 20 }, () => newTask());
     const id = agent.newID();
-    const ev = new timeline.Event({ kind: timeline.kindMessage, at: new Date(0), role: timeline.roleUser, text: "x" });
+    const ev = new timeline.Event({ kind: "message", at: new Date(0), role: "user", text: "x" });
     await Promise.all([
       ...tasks.map((t) => s.tasks().save(t)),
       s.workspaces().save(newWorkspace()),

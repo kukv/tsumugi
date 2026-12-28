@@ -76,7 +76,7 @@ describe("TestRunWritesDenyJSON", () => {
   });
 
   test("範囲が無ければフックを付けない", () => {
-    expect(guardHooks({ ok: false })).toEqual({});
+    expect(guardHooks(undefined)).toEqual({});
   });
 
   test("壊れた入力は拒否する", async () => {
@@ -175,7 +175,7 @@ describe("TestRunLeadGuarded", () => {
 
   test("リードの worktree は編集でき、エージェントの worktree は編集できない", async () => {
     const { taskDir, own, member } = setup();
-    const hooks = guardHooks({ ok: true, value: leadScope(taskDir, { own: [own], agents: [member] }) });
+    const hooks = guardHooks(leadScope(taskDir, { own: [own], agents: [member] }));
     // 付け方はエージェントと同じ
     expect(hooks.PreToolUse?.[0]?.matcher).toBe(guardMatcher);
     expect(hooks.PreToolUse?.[0]?.onFailure).toBe("block");
@@ -193,8 +193,7 @@ describe("TestRunLeadGuarded", () => {
 
   test("スキルの ! のシェルでもエージェントの worktree に書けない", async () => {
     const { taskDir, own, member } = setup();
-    const hook = guardHooks({ ok: true, value: leadScope(taskDir, { own: [own], agents: [member] }) })
-      .PreSkillShellCommand?.[0]?.hooks[0];
+    const hook = guardHooks(leadScope(taskDir, { own: [own], agents: [member] })).PreSkillShellCommand?.[0]?.hooks[0];
     if (hook === undefined) throw new Error("フックが無い");
     const input = {
       hook_event_name: "PreSkillShellCommand",
@@ -220,7 +219,7 @@ describe("TestRunLeadGuarded", () => {
 describe("guardHooks", () => {
   test("範囲があれば PreToolUse に決まった matcher で付け、失敗したら止める", () => {
     const wt = tempDir();
-    const got = guardHooks({ ok: true, value: scope(wt) });
+    const got = guardHooks(scope(wt));
     expect(Object.keys(got)).toEqual(["PreToolUse", "PreSkillShellCommand"]);
     const matchers = got.PreToolUse ?? [];
     expect(matchers).toHaveLength(1);
@@ -235,7 +234,7 @@ describe("guardHooks", () => {
 
   test("範囲があれば PreSkillShellCommand にも matcher 無しで付け、失敗したら止める", () => {
     const wt = tempDir();
-    const matchers = guardHooks({ ok: true, value: scope(wt) }).PreSkillShellCommand ?? [];
+    const matchers = guardHooks(scope(wt)).PreSkillShellCommand ?? [];
     expect(matchers).toHaveLength(1);
     // 道具の名前(Bash か PowerShell)を問わず全部を見る
     expect(matchers[0]?.matcher).toBeUndefined();
@@ -245,7 +244,7 @@ describe("guardHooks", () => {
 
   test("付けたフックは範囲を閉包に持つ", async () => {
     const wt = tempDir();
-    const hook = guardHooks({ ok: true, value: scope(wt) }).PreToolUse?.[0]?.hooks[0];
+    const hook = guardHooks(scope(wt)).PreToolUse?.[0]?.hooks[0];
     if (hook === undefined) throw new Error("フックが無い");
     const out = await hook(pre("Write", { file_path: "/elsewhere/x.txt" }, wt), "toolu_1", {
       signal: new AbortController().signal,
@@ -406,7 +405,7 @@ describe("PreSkillShellCommand", () => {
 
   test("guardHooks で付けたフックは範囲を閉包に持つ", async () => {
     const wt = tempDir();
-    const hook = guardHooks({ ok: true, value: scope(wt) }).PreSkillShellCommand?.[0]?.hooks[0];
+    const hook = guardHooks(scope(wt)).PreSkillShellCommand?.[0]?.hooks[0];
     if (hook === undefined) throw new Error("フックが無い");
     expect(
       await hook(skill("Bash", { command: "git switch main" }, wt), undefined, {

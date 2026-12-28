@@ -1,9 +1,10 @@
 // ログインシェルの環境変数を取り込む infra。
 // Finder や Dock から開いた .app は、シェルの PATH を引き継がないため。
 // Windows のアプリは利用者の環境変数をそのまま引き継ぐので、取り込むものが無い(importEnv は何もしない)。
+import { errorText } from "../../domain/errors";
 import { trimSpace } from "../../domain/strings";
 import * as proc from "../proc/proc";
-import { errorName, exitStatus, message, withTimeout } from "../proc/proc";
+import { errorName, exitStatus, withTimeout } from "../proc/proc";
 
 const marker = "__TSUMUGI_ENV__";
 
@@ -25,7 +26,7 @@ export async function loginShellEnv(shell: string, signal?: AbortSignal): Promis
       if (errorName(ctx.reason) !== "TimeoutError") throw e;
       throw new Error(`login shell ${shell}: timed out after ${loginShellTimeout / 1000}s`, { cause: e });
     }
-    throw new Error(`login shell ${shell}: ${message(e)}: `, { cause: e });
+    throw new Error(`login shell ${shell}: ${errorText(e)}: `, { cause: e });
   }
   if (r.code !== 0) {
     throw new Error(`login shell ${shell}: ${exitStatus(r.code)}: ${trimSpace(r.stderr)}`);
@@ -47,7 +48,7 @@ export async function importEnv(signal?: AbortSignal): Promise<void> {
   try {
     env = await loginShellEnv(shell, signal);
   } catch (e) {
-    console.warn("ログインシェルの環境変数を取り込めません", { shell, err: message(e) });
+    console.warn("ログインシェルの環境変数を取り込めません", { shell, err: errorText(e) });
     return;
   }
   const hasPath = env.some((kv) => kv.startsWith("PATH=") && kv.length > "PATH=".length);

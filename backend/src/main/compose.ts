@@ -8,7 +8,6 @@ import { Watcher } from "../app/attention/watcher";
 // - 窓は compose のあとで index.ts が作る。start で通知の受け手と見張りを始め、イベントの送り先を結ぶ。
 // - 版の確かめ(claude --version)は待たずに窓を出す。警告の欄の要求が、確かめが終わるのを待つ。
 import { Publishers } from "../app/events";
-import { errorText } from "../app/internal/errors";
 import { Service as OrchestrationService } from "../app/orchestration/service";
 import { Service as OutcomeService } from "../app/outcome/service";
 import type { Adapter, StartOptions } from "../app/session/cli";
@@ -19,6 +18,7 @@ import { type Migration, Service as TaskService } from "../app/task/service";
 import { Service as WorkspaceService } from "../app/workspace/service";
 import * as agent from "../domain/agent/agent";
 import * as attachment from "../domain/attachment/attachment";
+import { errorText } from "../domain/errors";
 import * as fspath from "../domain/fspath/fspath";
 import * as model from "../domain/model/model";
 import * as task from "../domain/task/task";
@@ -47,9 +47,9 @@ import { spec } from "./spec";
 // claudeBin は PATH から探す claude CLI。起動時にログインシェルの PATH を取り込んでから使う。
 const claudeBin = "claude";
 // versionTimeoutMs は `claude --version` を待つ上限。
-export const versionTimeoutMs = 10_000;
+const versionTimeoutMs = 10_000;
 // probeTimeoutMs は、使えるコマンドの一覧を取るために起動した claude を待つ上限。
-export const probeTimeoutMs = 30_000;
+const probeTimeoutMs = 30_000;
 
 // Host は Electrobun に触れるもの(実装は electrobun.ts)。
 // focused は窓が前にあるか。bringToFront は最小化を戻し、窓を出して前に出す。
@@ -125,8 +125,8 @@ export async function compose(host: Host, sys: System): Promise<Composed> {
   await sys.importEnv();
 
   const support = sys.appSupportDir();
-  // 置き場所の候補に使う。ghq が無ければ空の値のままにする
-  const ghqRoot = await sys.ghqRoot().catch((): fspath.Abs => fspath.zeroAbs);
+  // 置き場所の候補に使う。ghq が無ければ undefined のままにする
+  const ghqRoot = await sys.ghqRoot().catch(() => undefined);
   const { store, warning } = filestore.open(support);
   if (warning !== "") warnings.push(warning);
   const pluginDir = support.join("claude-plugin");
@@ -212,7 +212,7 @@ export async function compose(host: Host, sys: System): Promise<Composed> {
     spawner: taskService,
     sessions,
     timeline: store.timeline(),
-    reviews: { required: async (t, signal) => (await store.workspaces().find(t.workspace, signal)).specReview },
+    reviews: { required: async (t) => (await store.workspaces().find(t.workspace)).specReview },
     now: () => new Date(),
   });
 
@@ -340,10 +340,10 @@ async function refreshCatalog(
     return;
   }
   // 取れなかった理由はアダプターがログに残す
-  if (!got.ok) return;
+  if (got === undefined) return;
   try {
-    await commands.saveLast(got.value.commands);
-    await models.saveLast(got.value.models);
+    await commands.saveLast(got.commands);
+    await models.saveLast(got.models);
   } catch (e) {
     console.error("コマンドとモデルの一覧を保存できません", { err: errorText(e) });
   }
@@ -355,7 +355,7 @@ function probeOptions(cwd: fspath.Abs, pluginDir: fspath.Abs): StartOptions {
     cwd,
     systemPrompt: "",
     choice: model.defaultChoice,
-    resume: agent.zeroSessionID,
+    resume: undefined,
     resumeAt: "",
     pluginDir,
     env: [],
@@ -363,8 +363,8 @@ function probeOptions(cwd: fspath.Abs, pluginDir: fspath.Abs): StartOptions {
     allowedTools: [],
     disallowedTools: [],
     readable: [],
-    guard: { ok: false },
-    sandbox: { ok: false },
+    guard: undefined,
+    sandbox: undefined,
     tools: [],
   };
 }

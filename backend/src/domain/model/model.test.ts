@@ -70,7 +70,7 @@ describe("実際に使われたものの記録", () => {
     );
     const name = (id: agent.ID, ch: model.Choice) => {
       const r = model.appliedOf(got, id, ch);
-      return r.ok ? r.value.name : "";
+      return r?.name ?? "";
     };
     expect(name(a, base)).toBe("A");
     expect(name(c, base)).toBe("B");

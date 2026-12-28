@@ -113,19 +113,19 @@ describe("TestFindCheckout", () => {
     fspathtest.path("/ghq/github.com/kukv/warden-tf/"),
   ]) {
     test(quote(ref), () => {
-      expect(tk.findCheckout(ref).name.toString()).toBe("warden-tf");
+      expect(task.findCheckout(tk, ref).name.toString()).toBe("warden-tf");
     });
   }
   test(quote("nope"), () => {
-    expect(() => tk.findCheckout("nope")).toThrow(NotFoundError);
-    expect(() => tk.findCheckout("nope")).toThrow("見つかりません: このタスクのリポジトリではありません: nope");
+    expect(() => task.findCheckout(tk, "nope")).toThrow(NotFoundError);
+    expect(() => task.findCheckout(tk, "nope")).toThrow("見つかりません: このタスクのリポジトリではありません: nope");
   });
 });
 
 describe("TestPlanAddedKeepsExistingName", () => {
   test("PlanAddedKeepsExistingName", () => {
     const solo = soloTask("github.com/kukv/stratus");
-    const cs = solo.planAdded([pick("github.com/acme/stratus"), pick("github.com/kukv/tsumugi")]);
+    const cs = task.planAdded(solo, [pick("github.com/acme/stratus"), pick("github.com/kukv/tsumugi")]);
     expect(checkoutNames(cs)).toEqual(["acme-stratus", "tsumugi"]);
     expect(cs[0]?.worktree.toString()).toBe(solo.dir.join("acme-stratus").toString());
     expect(cs[1]?.worktree.toString()).toBe(solo.dir.join("tsumugi").toString());
@@ -150,9 +150,9 @@ describe("TestPlanAddedRejects", () => {
   ];
   for (const [name, repos] of tests) {
     test(name, () => {
-      expect(() => solo.planAdded(repos.map(pick))).toThrow(ValidationError);
+      expect(() => task.planAdded(solo, repos.map(pick))).toThrow(ValidationError);
       if (name === "今あるリポ") {
-        expect(() => solo.planAdded(repos.map(pick))).toThrow(
+        expect(() => task.planAdded(solo, repos.map(pick))).toThrow(
           `入力が正しくありません: このタスクにもうあるリポジトリです: ${fspathtest.path("/ghq/github.com/kukv/stratus")}`,
         );
       }
@@ -174,7 +174,7 @@ describe("TestAddCheckouts", () => {
     const [c] = mustPlanAdded(tk, "github.com/kukv/stratus");
     if (c === undefined) throw new Error("空");
 
-    const got = tk.addCheckouts([c]);
+    const got = task.addCheckouts(tk, [c]);
     expect(checkoutNames(got.checkouts)).toEqual(["aurora", "stratus"]);
     expect(got.checkouts[1]).toEqual(c);
     expect(checkoutNames(tk.checkouts)).toEqual(["aurora"]);
@@ -182,7 +182,7 @@ describe("TestAddCheckouts", () => {
 
   test("ソロには足せない", () => {
     const tk = soloTask("github.com/kukv/aurora");
-    const add = () => tk.addCheckouts(mustPlanAdded(tk, "github.com/kukv/stratus"));
+    const add = () => task.addCheckouts(tk, mustPlanAdded(tk, "github.com/kukv/stratus"));
     expect(add).toThrow(ConflictError);
     expect(add).toThrow("いまの状態ではできません: ソロのタスクにはリポジトリを追加できません");
   });
@@ -191,13 +191,13 @@ describe("TestAddCheckouts", () => {
 // aurora をエージェントが使い、nimbus はどのエージェントも使っていないタスク。
 function auroraInUse(): task.Task {
   const tk = leadTask("github.com/kukv/aurora", "github.com/kukv/nimbus");
-  return addPlanned(tk, tk.planSpawn(mustCheckout(tk, "aurora"), mustBranch("feature/x"), false));
+  return addPlanned(tk, task.planSpawn(tk, mustCheckout(tk, "aurora"), mustBranch("feature/x"), false));
 }
 
 describe("TestLeadCheckouts", () => {
   test("LeadCheckouts", () => {
     const tk = auroraInUse();
-    expect(checkoutNames(tk.leadCheckouts())).toEqual(["nimbus"]);
+    expect(checkoutNames(task.leadCheckouts(tk))).toEqual(["nimbus"]);
     expect(tk.agentWorktrees()).toEqual([mustCheckout(tk, "aurora").worktree]);
   });
 });
@@ -207,7 +207,7 @@ describe("TestGiveCheckoutBranch", () => {
 
   test("そのチェックアウトの branch だけが変わる", () => {
     const tk = auroraInUse();
-    const got = tk.giveCheckoutBranch(mustName("nimbus"), br);
+    const got = task.giveCheckoutBranch(tk, mustName("nimbus"), br);
     expect(got.checkouts).toEqual([mustCheckout(tk, "aurora"), { ...mustCheckout(tk, "nimbus"), branch: br }]);
     expect(got.agents).toEqual(tk.agents);
     expect(got.branch).toEqual(tk.branch);
@@ -235,7 +235,7 @@ describe("TestGiveCheckoutBranch", () => {
     [
       "2 回目",
       {
-        tk: tk.giveCheckoutBranch(mustName("nimbus"), br),
+        tk: task.giveCheckoutBranch(tk, mustName("nimbus"), br),
         name: "nimbus",
         err: ConflictError,
         msg: "いまの状態ではできません: もうブランチ fix-login にいます。このまま作業してください",
@@ -244,7 +244,7 @@ describe("TestGiveCheckoutBranch", () => {
   ];
   for (const [name, tc] of cases) {
     test(name, () => {
-      const give = () => tc.tk.giveCheckoutBranch(mustName(tc.name), mustBranch("other"));
+      const give = () => task.giveCheckoutBranch(tc.tk, mustName(tc.name), mustBranch("other"));
       expect(give).toThrow(tc.err);
       expect(give).toThrow(tc.msg);
     });

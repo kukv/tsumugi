@@ -1,9 +1,9 @@
 // エージェントに渡す道具 ws_msg・ws_ls・ws_spawn・ws_add・ws_branch・ws_spec・ws_approve。
 // 道具はアプリの中の関数で、呼び出し元は閉包に持つ。
-// 名前・説明・入力の形と、返す文と失敗の扱いは、前の版から引き継いだもの(tools.test.ts が文のまま確かめる)。
+// 名前・説明・入力の形と、返す文と失敗の扱いは、前の版から引き継いだもの(返す文は tools.test.ts が確かめる)。
 import * as agent from "../../domain/agent/agent";
 import * as branch from "../../domain/branch/branch";
-import type { Maybe } from "../../domain/maybe";
+import { errorText } from "../../domain/errors";
 import type { ToolResult, ToolSpec } from "../session/cli";
 import { isQueued } from "../session/errors";
 import type { Added } from "./service";
@@ -19,16 +19,16 @@ export type SpawnInput = {
   readonly repo: string;
   // 画面に出す表示名。
   readonly title: agent.Title;
-  // ゼロ値は「渡していない」。
-  readonly branch: branch.Name;
+  // undefined は「渡していない」。
+  readonly branch: branch.Name | undefined;
   readonly instruction: string;
 };
 
 // AddInput は ws_add の入力。
 export type AddInput = {
   readonly repo: string;
-  // ゼロ値は「渡していない」。
-  readonly base: branch.Name;
+  // undefined は「渡していない」。
+  readonly base: branch.Name | undefined;
 };
 
 // WsHandlers は ws_* の道具のユースケース。段階 5 で orchestration のサービスが満たす。
@@ -44,8 +44,13 @@ export interface WsHandlers {
   // add はリード caller の依頼でタスクにリポを足し、足した(か、もうあった)チェックアウトを返す。
   add(caller: agent.ID, input: AddInput, signal?: AbortSignal): Promise<Added>;
   // branch はブランチを切り、切ったブランチの名前を返す。
-  // エージェントは worktree を渡さず({ ok: false })、自分の worktree に切る。リードは必ず切る worktree の名前を渡す。
-  branch(caller: agent.ID, name: branch.Name, worktree: Maybe<agent.Name>, signal?: AbortSignal): Promise<branch.Name>;
+  // エージェントは worktree を渡さず(undefined)、自分の worktree に切る。リードは必ず切る worktree の名前を渡す。
+  branch(
+    caller: agent.ID,
+    name: branch.Name,
+    worktree: agent.Name | undefined,
+    signal?: AbortSignal,
+  ): Promise<branch.Name>;
   // submitSpec はエージェント caller の spec をリードに届ける。溜めただけなら QueuedError(か、それを cause に持つエラー)を投げる。
   submitSpec(caller: agent.ID, text: string, signal?: AbortSignal): Promise<void>;
   // approve はリード caller の依頼で名前のエージェントの spec を承認し、承認したかと知らせを届けたかを返す。
@@ -93,7 +98,7 @@ function ok(text: string): ToolResult {
 
 // failure は理由をリードやエージェントに見せる、道具のエラーにする。
 function failure(e: unknown): ToolResult {
-  return { text: e instanceof Error ? e.message : String(e), isError: true };
+  return { text: errorText(e), isError: true };
 }
 
 // guarded は処理が投げたものを道具のエラーにする。
@@ -135,7 +140,7 @@ export function wsTools(role: agent.Role, caller: agent.ID, h: WsHandlers, revie
             console.warn("ws_msg の宛先を起動できず、溜めました", {
               caller: caller.toString(),
               to: to.toString(),
-              err: e instanceof Error ? e.message : String(e),
+              err: errorText(e),
             });
             return ok(queuedNote);
           }
@@ -151,7 +156,7 @@ export function wsTools(role: agent.Role, caller: agent.ID, h: WsHandlers, revie
       handle: guarded(async (_args, signal) => ok(membersText(await h.list(caller, signal)))),
     },
   ];
-  if (agent.isLead(role)) {
+  if (role === "lead") {
     tools.push({
       name: "ws_spawn",
       description:
@@ -176,7 +181,7 @@ export function wsTools(role: agent.Role, caller: agent.ID, h: WsHandlers, revie
       handle: guarded(async (args, signal) => {
         // 空は「渡していない」
         const raw = args["branch"] ?? "";
-        const br = raw === "" ? branch.zeroName : branch.newName(raw);
+        const br = raw === "" ? undefined : branch.newName(raw);
         const input: SpawnInput = {
           repo: args["repo"] ?? "",
           title: agent.newTitle(args["title"] ?? ""),
@@ -198,7 +203,7 @@ export function wsTools(role: agent.Role, caller: agent.ID, h: WsHandlers, revie
       handle: guarded(async (args, signal) => {
         // 空は「渡していない」
         const raw = args["base"] ?? "";
-        const base = raw === "" ? branch.zeroName : branch.newName(raw);
+        const base = raw === "" ? undefined : branch.newName(raw);
         return ok(addedText(await h.add(caller, { repo: args["repo"] ?? "", base }, signal)));
       }),
     });
@@ -220,12 +225,12 @@ export function wsTools(role: agent.Role, caller: agent.ID, h: WsHandlers, revie
       handle: guarded(async (args, signal) => {
         const name = branch.newName(args["name"] ?? "");
         const worktree = agent.newName(args["worktree"] ?? "");
-        const cut = await h.branch(caller, name, { ok: true, value: worktree }, signal);
+        const cut = await h.branch(caller, name, worktree, signal);
         return ok(`ブランチ ${cut.toString()} を切りました。このブランチで作業してください`);
       }),
     });
   }
-  if (review && agent.isLead(role)) {
+  if (review && role === "lead") {
     tools.push({
       name: "ws_approve",
       description: "エージェントの spec を承認し、実装に入らせる。要件に関わる点があれば、通す前に利用者に確かめる",
@@ -245,7 +250,7 @@ export function wsTools(role: agent.Role, caller: agent.ID, h: WsHandlers, revie
       }),
     });
   }
-  if (agent.isAgent(role)) {
+  if (role === "agent") {
     tools.push({
       name: "ws_branch",
       description:
@@ -258,12 +263,12 @@ export function wsTools(role: agent.Role, caller: agent.ID, h: WsHandlers, revie
         },
       },
       handle: guarded(async (args, signal) => {
-        const cut = await h.branch(caller, branch.newName(args["name"] ?? ""), { ok: false }, signal);
+        const cut = await h.branch(caller, branch.newName(args["name"] ?? ""), undefined, signal);
         return ok(`ブランチ ${cut.toString()} を切りました。このブランチで作業してください`);
       }),
     });
   }
-  if (review && agent.isAgent(role)) {
+  if (review && role === "agent") {
     tools.push({
       name: "ws_spec",
       description:
@@ -282,7 +287,7 @@ export function wsTools(role: agent.Role, caller: agent.ID, h: WsHandlers, revie
           if (isQueued(e)) {
             console.warn("ws_spec の宛先を起動できず、溜めました", {
               caller: caller.toString(),
-              err: e instanceof Error ? e.message : String(e),
+              err: errorText(e),
             });
             return ok(queuedNote);
           }

@@ -84,11 +84,4 @@ describe("Review Focus", () => {
       '入力が正しくありません: ブランチ名 "a..b" は使えません（「..」を含んでいます）',
     );
   });
-
-  test("空の値は isZero で、newName で作った値は isZero でない", () => {
-    expect(branch.zeroName.isZero()).toBe(true);
-    expect(branch.newName("a").isZero()).toBe(false);
-    expect(branch.newName("a").equals(branch.newName("a"))).toBe(true);
-    expect(branch.newName("a").equals(branch.newName("b"))).toBe(false);
-  });
 });

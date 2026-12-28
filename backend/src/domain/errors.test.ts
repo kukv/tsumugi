@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { ConflictError, DomainError, findError, NotFoundError, quote, ValidationError } from "./errors";
+import { ConflictError, findError, NotFoundError, quote, ValidationError } from "./errors";
 
 describe("errors", () => {
   test("message は「種類: 詳細」になる", () => {
@@ -10,15 +10,6 @@ describe("errors", () => {
 
   test("詳細が無ければ種類だけ", () => {
     expect(new NotFoundError().message).toBe("見つかりません");
-  });
-
-  test("種類は instanceof で見分けられ、どれも DomainError の子", () => {
-    const e = new ValidationError("x");
-    expect(e).toBeInstanceOf(ValidationError);
-    expect(e).toBeInstanceOf(DomainError);
-    expect(e).toBeInstanceOf(Error);
-    expect(e).not.toBeInstanceOf(NotFoundError);
-    expect(new NotFoundError()).not.toBeInstanceOf(ConflictError);
   });
 
   test("元のエラーを cause で持つ", () => {
@@ -67,46 +58,44 @@ describe("findError", () => {
     const nb = new NeedBase(["develop"]);
     const joined = new AggregateError([new Error("undo failed"), nb], "x");
     const got = findError(joined, NeedBase);
-    expect(got).toEqual({ ok: true, value: nb });
-    if (got.ok) expect(got.value.candidates).toEqual(["develop"]);
+    expect(got).toEqual(nb);
+    if (got !== undefined) expect(got.candidates).toEqual(["develop"]);
     // 子のクラスは親のクラスでも見つかる
-    expect(findError(joined, ConflictError)).toEqual({ ok: true, value: nb });
+    expect(findError(joined, ConflictError)).toEqual(nb);
     // 束ねたものを cause に包んでいても見つける
-    expect(findError(new Error("wrapped", { cause: joined }), NeedBase)).toEqual({ ok: true, value: nb });
+    expect(findError(new Error("wrapped", { cause: joined }), NeedBase)).toEqual(nb);
   });
 
   test("cause で包んだものを見つける", () => {
     const v = new ValidationError("ブランチ名が空です");
     const wrapped = new Error("作れません", { cause: new Error("中", { cause: v }) });
-    expect(findError(wrapped, ValidationError)).toEqual({ ok: true, value: v });
+    expect(findError(wrapped, ValidationError)).toEqual(v);
   });
 
   test("e そのものが当たれば e を返す", () => {
     const nf = new NotFoundError("task 1");
-    expect(findError(nf, NotFoundError)).toEqual({ ok: true, value: nf });
+    expect(findError(nf, NotFoundError)).toEqual(nf);
   });
 
   test("深さ優先で、先に見つかったものを返す", () => {
     const first = new ValidationError("1");
     const second = new ValidationError("2");
     const e = new AggregateError([new Error("a", { cause: first }), second], "x", { cause: new ValidationError("3") });
-    expect(findError(e, ValidationError)).toEqual({ ok: true, value: first });
+    expect(findError(e, ValidationError)).toEqual(first);
   });
 
   test("輪になっていても止まる", () => {
     const a = new Error("a");
     const b = new AggregateError([a], "b");
     a.cause = b;
-    expect(findError(a, ValidationError)).toEqual({ ok: false });
+    expect(findError(a, ValidationError)).toBeUndefined();
   });
 
-  test("無ければ ok が false", () => {
-    expect(findError(new AggregateError([new Error("a"), new ConflictError("b")], "x"), NotFoundError)).toEqual({
-      ok: false,
-    });
+  test("無ければ undefined", () => {
+    expect(findError(new AggregateError([new Error("a"), new ConflictError("b")], "x"), NotFoundError)).toBeUndefined();
     // Error でない値はたどらない
-    expect(findError("文字列", ValidationError)).toEqual({ ok: false });
-    expect(findError(undefined, ValidationError)).toEqual({ ok: false });
-    expect(findError(new Error("x", { cause: "文字列" }), ValidationError)).toEqual({ ok: false });
+    expect(findError("文字列", ValidationError)).toBeUndefined();
+    expect(findError(undefined, ValidationError)).toBeUndefined();
+    expect(findError(new Error("x", { cause: "文字列" }), ValidationError)).toBeUndefined();
   });
 });

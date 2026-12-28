@@ -2,7 +2,7 @@
 import { readFile } from "node:fs/promises";
 import type * as appsession from "../../app/session/repository";
 import * as command from "../../domain/command/command";
-import { message } from "../proc/proc";
+import { errorText } from "../../domain/errors";
 import * as decode from "./decode";
 import { code, replaceFile, type Store, wrap } from "./store";
 
@@ -44,7 +44,7 @@ export class CommandsRepository implements appsession.CommandStore {
   }
 
   // last は最後に保存した一覧を返す。ファイルがなければ空。
-  last(_signal?: AbortSignal): Promise<command.Command[]> {
+  last(): Promise<command.Command[]> {
     return this.store.locked(async () => {
       let text: string;
       try {
@@ -58,7 +58,7 @@ export class CommandsRepository implements appsession.CommandStore {
         rows = decode.array(decode.parseJSON(text), "[]commandRow", decodeCommandRow);
       } catch (e) {
         // NotFoundError と取り違えないよう、素の Error にする
-        throw new Error(`commands.json が壊れています: ${message(e)}`, { cause: e });
+        throw new Error(`commands.json が壊れています: ${errorText(e)}`, { cause: e });
       }
       return rows.map(
         (r) => new command.Command({ name: r.name, description: r.description, argumentHint: r.argumentHint }),
@@ -67,7 +67,7 @@ export class CommandsRepository implements appsession.CommandStore {
   }
 
   // saveLast は一覧を一時ファイルに書いてから rename で置き換える。
-  saveLast(cmds: readonly command.Command[], _signal?: AbortSignal): Promise<void> {
+  saveLast(cmds: readonly command.Command[]): Promise<void> {
     const rows = cmds.map((c) =>
       encodeCommandRow({ name: c.name, description: c.description, argumentHint: c.argumentHint }),
     );

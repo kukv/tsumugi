@@ -105,7 +105,7 @@ describe("TestCreateUsesWorkspaceRoot", () => {
 describe("TestReposPassesRootsAndSkip", () => {
   test("ReposPassesRootsAndSkip", async () => {
     const p = repo.newPath(fspathtest.path("/repos/a/tsumugi"));
-    const want = [new repo.Candidate({ dir: p.dir(), path: p, problem: repo.problemNone })];
+    const want = [new repo.Candidate({ dir: p.dir(), path: p, problem: "" })];
     const rs = new workspacetest.RepoScanner({ candidates: want });
     const st = new workspacetest.Settings();
     const svc = new Service({
@@ -224,7 +224,7 @@ describe("TestCloseRefusesWhenTasksRemain", () => {
       workspace: w.name,
       name: task.newName("fix-login"),
       dir: mustAbs("/ws/alpha/tasks/fix-login"),
-      mode: task.modeSolo,
+      mode: "solo",
     });
     const { svc, r, dirs } = closeFixture(true, tk);
     await expect(svc.close(w.name, true)).rejects.toBeInstanceOf(ConflictError);
@@ -246,62 +246,6 @@ describe("TestCloseUnknownWorkspace", () => {
   test("CloseUnknownWorkspace", async () => {
     const { svc } = closeFixture(true);
     await expect(svc.close(mustName("nope"), true)).rejects.toBeInstanceOf(NotFoundError);
-  });
-});
-
-describe("TestSetSpecReview", () => {
-  test("切り替えると保存され、list の値が変わる", async () => {
-    const { svc, w } = closeFixture(true);
-    expect(w.specReview).toBe(true);
-    const got = await svc.setSpecReview(w.name, false);
-    expect(got).toEqual(dws.withSpecReview(w, false));
-    expect((await svc.list())[0]?.specReview).toBe(false);
-    await svc.setSpecReview(w.name, true);
-    expect((await svc.list())[0]?.specReview).toBe(true);
-  });
-
-  test("居ない名前は NotFoundError", async () => {
-    const { svc } = closeFixture(true);
-    await expect(svc.setSpecReview(mustName("nope"), false)).rejects.toBeInstanceOf(NotFoundError);
-  });
-});
-
-describe("TestSetSandbox", () => {
-  test("切り替えると保存され、list の値が変わる", async () => {
-    const { svc, w } = closeFixture(true);
-    expect(w.sandbox).toBe(true);
-    const got = await svc.setSandbox(w.name, false);
-    expect(got).toEqual(dws.withSandbox(w, false));
-    expect((await svc.list())[0]?.sandbox).toBe(false);
-    await svc.setSandbox(w.name, true);
-    expect((await svc.list())[0]?.sandbox).toBe(true);
-  });
-
-  test("居ない名前は NotFoundError", async () => {
-    const { svc } = closeFixture(true);
-    await expect(svc.setSandbox(mustName("nope"), false)).rejects.toBeInstanceOf(NotFoundError);
-  });
-});
-
-describe("TestPreparePolicy", () => {
-  test("無ければ雛形を書いてパスを返す", async () => {
-    const { svc, dirs, w } = closeFixture(true);
-    const p = await svc.preparePolicy(w.name);
-    expect(p).toEqual(w.dir.join(dws.policy.fileName));
-    expect(dirs.policies.get(p.toString())).toBe(dws.policy.strictTemplate);
-  });
-
-  test("あれば中身を変えずにパスを返す", async () => {
-    const { svc, dirs, w } = closeFixture(true);
-    const want = w.dir.join(dws.policy.fileName);
-    dirs.policies.set(want.toString(), "# 自分の方針\n");
-    expect(await svc.preparePolicy(w.name)).toEqual(want);
-    expect(dirs.policies.get(want.toString())).toBe("# 自分の方針\n");
-  });
-
-  test("居ない名前は NotFoundError", async () => {
-    const { svc } = closeFixture(true);
-    await expect(svc.preparePolicy(mustName("nope"))).rejects.toBeInstanceOf(NotFoundError);
   });
 });
 

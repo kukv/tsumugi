@@ -38,10 +38,10 @@ describe("TestLoadSoloMVPState", () => {
     const list = await open(abs(dir)).tasks().list();
     expect(list.length).toBe(1);
     const got = list[0];
-    expect(got.isSolo()).toBe(true);
+    expect(got.mode).toBe("solo");
     expect(got.agents.length).toBe(1);
-    expect(got.agents[0]?.role).toBe(agent.roleAgent);
-    expect(got.lead.ok).toBe(false);
+    expect(got.agents[0]?.role).toBe("agent");
+    expect(got.lead).toBeUndefined();
     expect(got.checkouts.length).toBe(0);
   });
 });
@@ -54,11 +54,11 @@ describe("TestMigrateSoloMVPStateRoundTrip", () => {
     expect(list.length).toBe(1);
     const solo = list[0];
     const o = agent.newLead(agent.newID(), solo.dir).withSession(sessionID("sess-o"));
-    const want = solo.migrateSolo(o);
+    const want = task.migrateSolo(solo, o);
     await open(dir).tasks().save(want);
 
     const got = await open(dir).tasks().find(solo.id);
-    expect(got.hasLead()).toBe(true);
+    expect(got.mode).toBe("lead");
     expect(got.isLead(o.id)).toBe(true);
     expect(got.checkouts).toEqual(want.checkouts);
     expect(got.checkouts.length).toBe(1);
@@ -76,9 +76,8 @@ describe("TestSaveWithLeadRoundTrip", () => {
     const got = await open(dir).tasks().find(want.id);
     expect(got).toEqual(want);
     const o = got.leadIfAny();
-    expect(o.ok).toBe(true);
-    const sid = o.ok ? o.value.session() : { ok: false as const };
-    expect(sid.ok && sid.value.toString()).toBe("sess-o");
+    expect(o).toBeDefined();
+    expect(o?.session()?.toString()).toBe("sess-o");
   });
 });
 
@@ -89,10 +88,10 @@ describe("TestFindByAgentFindsLead", () => {
     const want = newLeadTask();
     await s.tasks().save(want);
     const o = want.leadIfAny();
-    if (!o.ok) throw new Error("リードがいない");
-    const got = await s.tasks().findByAgent(o.value.id);
+    if (o === undefined) throw new Error("リードがいない");
+    const got = await s.tasks().findByAgent(o.id);
     expect(got.id).toEqual(want.id);
-    expect(got.agent(o.value.id).name.toString()).toBe("lead");
+    expect(got.agent(o.id).name.toString()).toBe("lead");
   });
 });
 
@@ -104,8 +103,8 @@ describe("TestUpdateIsAtomic", () => {
     await s.tasks().save(tk);
     const n = 50;
     const o = tk.leadIfAny();
-    if (!o.ok) throw new Error("リードがいない");
-    const members = [o.value.id, tk.agents[0].id];
+    if (o === undefined) throw new Error("リードがいない");
+    const members = [o.id, tk.agents[0].id];
     // 2 つの更新を並べて流す。それぞれが順に update を待ち、2 本は並んで進む。
     await Promise.all(
       members.map(async (id) => {
@@ -119,7 +118,7 @@ describe("TestUpdateIsAtomic", () => {
     for (const id of members) {
       const a = got.agent(id);
       const sid = a.session();
-      expect(sid.ok && sid.value.toString()).toBe(`${id.toString()}-${n - 1}`);
+      expect(sid !== undefined && sid.toString()).toBe(`${id.toString()}-${n - 1}`);
     }
   });
 });
@@ -194,7 +193,7 @@ describe("TestCheckoutBranchRoundTrip", () => {
   test("ブランチがあれば書いて読み戻す", async () => {
     const dir = abs(tempDir());
     const tk = newLeadTask();
-    const want = tk.giveCheckoutBranch(agentName("stratus"), branchName("fix-login"));
+    const want = task.giveCheckoutBranch(tk, agentName("stratus"), branchName("fix-login"));
     await open(dir).tasks().save(want);
     expect((await open(dir).tasks().find(want.id)).checkouts).toEqual(want.checkouts);
   });
@@ -238,7 +237,7 @@ describe("TestLegacyTaskBranch", () => {
       expect(tasks.length).toBe(1);
       expect(tasks[0]?.branch.toString()).toBe(want);
       const o = tasks[0]?.leadIfAny();
-      expect(o?.ok ? o.value.name.toString() : "").toBe(lead);
+      expect(o !== undefined ? o.name.toString() : "").toBe(lead);
     });
   }
 });
@@ -259,9 +258,9 @@ describe("TestLegacyLeadNames", () => {
     const dir = tempDir();
     writeFileSync(path.join(dir, "state.json"), JSON.stringify({ version: 2, tasks: [legacy()] }), { mode: 0o600 });
     const t = (await open(abs(dir)).tasks().list())[0];
-    expect(t?.hasLead()).toBe(true);
+    expect(t?.mode).toBe("lead");
     const o = t?.leadIfAny();
-    expect(o?.ok && o.value.id.toString()).toBe(leadID);
+    expect(o !== undefined && o.id.toString()).toBe(leadID);
   });
 
   test("読んだタスクを保存し直すと新しい名前だけで書く", async () => {
@@ -324,7 +323,7 @@ describe("TestLegacyInTerminalAgentLoadsAsStopped", () => {
 
     const got = await open(dir).tasks().find(taskID);
     const sid = got.agent(agentID).session();
-    expect(sid.ok && sid.value.toString()).toBe("sess-a");
+    expect(sid !== undefined && sid.toString()).toBe("sess-a");
   });
 });
 
@@ -335,12 +334,12 @@ describe("TestAgentApprovalRoundTrip", () => {
   test("承認待ちのエージェントは specPending: true を書き、読み戻すと承認待ち", async () => {
     const dir = abs(tempDir());
     const base = newLeadTask();
-    const want = base.with({ agents: [base.agents[0].with({ approval: agent.approvalPending })] });
+    const want = base.with({ agents: [base.agents[0].with({ approval: "pending" })] });
     await open(dir).tasks().save(want);
     expect(stateOf(dir.toString()).tasks[0]?.agents[0]?.["specPending"]).toBe(true);
     const got = await open(dir).tasks().find(want.id);
     expect(got).toEqual(want);
-    expect(got.agents[0]?.approval).toBe(agent.approvalPending);
+    expect(got.agents[0]?.approval).toBe("pending");
   });
 
   test("承認済みは specPending を書かず、項目の無い古い行は承認済みで読む", async () => {
@@ -349,7 +348,7 @@ describe("TestAgentApprovalRoundTrip", () => {
     await open(dir).tasks().save(want);
     expect("specPending" in (stateOf(dir.toString()).tasks[0]?.agents[0] ?? {})).toBe(false);
     const got = await open(dir).tasks().find(want.id);
-    expect(got.agents[0]?.approval).toBe(agent.approvalApproved);
+    expect(got.agents[0]?.approval).toBe("approved");
   });
 
   test("specPending: null は承認済みで読む", () => {

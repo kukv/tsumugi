@@ -28,16 +28,16 @@ describe("TestResolveBranch", () => {
   const z = branch.zeroName;
   const tests: [
     string,
-    { decided: branch.Name; proposed: branch.Name; want: branch.Name; err?: ErrorClass; msg?: string },
+    { decided: branch.Name; proposed: branch.Name | undefined; want: branch.Name; err?: ErrorClass; msg?: string },
   ][] = [
     ["最初の名前に決まる", { decided: z, proposed: fix, want: fix }],
-    ["決まっていれば省ける", { decided: fix, proposed: z, want: fix }],
+    ["決まっていれば省ける", { decided: fix, proposed: undefined, want: fix }],
     ["同じ名前はそのまま", { decided: fix, proposed: fix, want: fix }],
     [
       "決まっておらず、渡していない",
       {
         decided: z,
-        proposed: z,
+        proposed: undefined,
         want: z,
         err: ValidationError,
         msg: "入力が正しくありません: ブランチ名を決めて渡してください",
@@ -58,11 +58,11 @@ describe("TestResolveBranch", () => {
     test(name, () => {
       const tk = taskWithBranch(tc.decided);
       if (tc.err !== undefined) {
-        expect(() => tk.resolveBranch(tc.proposed)).toThrow(tc.err);
-        expect(() => tk.resolveBranch(tc.proposed)).toThrow(tc.msg ?? "");
+        expect(() => task.resolveBranch(tk, tc.proposed)).toThrow(tc.err);
+        expect(() => task.resolveBranch(tk, tc.proposed)).toThrow(tc.msg ?? "");
         return;
       }
-      expect(tk.resolveBranch(tc.proposed)).toEqual(tc.want);
+      expect(task.resolveBranch(tk, tc.proposed)).toEqual(tc.want);
     });
   }
 });
@@ -72,10 +72,10 @@ describe("TestWithBranch", () => {
     const fix = mustBranch("align-url");
     const other = mustBranch("other");
     const undecided = taskWithBranch(branch.zeroName);
-    const decided = undecided.withBranch(fix);
+    const decided = task.withBranch(undecided, fix);
     expect(decided.branch).toEqual(fix);
     expect(undecided.branch.isZero()).toBe(true);
-    expect(decided.withBranch(other).branch).toEqual(fix); // 決まった名前を上書きしない
+    expect(task.withBranch(decided, other).branch).toEqual(fix); // 決まった名前を上書きしない
   });
 });
 
@@ -83,10 +83,10 @@ describe("TestRepoDirs", () => {
   test("RepoDirs", () => {
     // 昇格したタスクのように、エージェントとチェックアウトが同じ本体を指しても 1 回だけ返す
     let tk = leadTask("github.com/kukv/aurora", "github.com/kukv/warden-tf");
-    const p = tk.planSpawn(mustCheckout(tk, "warden-tf"), mustBranch("align-url"), false);
+    const p = task.planSpawn(tk, mustCheckout(tk, "warden-tf"), mustBranch("align-url"), false);
     tk = addPlanned(tk, p);
     const want = [tk.checkouts[1]?.repoDir, tk.checkouts[0]?.repoDir];
-    expect(tk.repoDirs()).toEqual(want);
+    expect(task.repoDirs(tk)).toEqual(want);
   });
 });
 
@@ -100,7 +100,7 @@ describe("TestUnbranched", () => {
   const tk = migrated(unbranchedSolo());
   test("ブランチの無いエージェント", () => {
     const a = agentAt(tk, 0);
-    expect(tk.unbranched(a.id)).toEqual(a);
+    expect(task.unbranched(tk, a.id)).toEqual(a);
   });
 
   const solo = soloTask("github.com/kukv/stratus");
@@ -128,8 +128,8 @@ describe("TestUnbranched", () => {
   ];
   for (const [name, tc] of cases) {
     test(name, () => {
-      expect(() => tc.tk.unbranched(tc.id)).toThrow(tc.err);
-      expect(() => tc.tk.unbranched(tc.id)).toThrow(tc.msg);
+      expect(() => task.unbranched(tc.tk, tc.id)).toThrow(tc.err);
+      expect(() => task.unbranched(tc.tk, tc.id)).toThrow(tc.msg);
     });
   }
 });
@@ -140,7 +140,7 @@ describe("TestGiveBranch", () => {
     const id = agentAt(tk, 0).id;
     const br = mustBranch("align-url");
 
-    const got = tk.giveBranch(id, br);
+    const got = task.giveBranch(tk, id, br);
     expect(got.branch).toEqual(br);
     expect(agentAt(got, 0).branch).toEqual(br);
     expect(agentAt(got, 0).id).toEqual(id);
@@ -148,6 +148,6 @@ describe("TestGiveBranch", () => {
     expect(tk.branch.isZero()).toBe(true);
     expect(agentAt(tk, 0).branch.isZero()).toBe(true);
     // もうブランチがある
-    expect(() => got.giveBranch(id, mustBranch("other"))).toThrow(ConflictError);
+    expect(() => task.giveBranch(got, id, mustBranch("other"))).toThrow(ConflictError);
   });
 });

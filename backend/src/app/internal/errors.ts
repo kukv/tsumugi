@@ -1,9 +1,5 @@
 // 失敗のあとの片づけで出たエラーを束ねる補助。app と main で使う。
-
-// errorText はエラーの文。
-export function errorText(e: unknown): string {
-  return e instanceof Error ? e.message : String(e);
-}
+import { errorText } from "../../domain/errors";
 
 // joinErrors は errs を束ねる。1 つならそのまま返し(instanceof と toBe で元のエラーと見分けられるよう)、
 // 2 つ以上なら AggregateError にする。message はそれぞれの文を改行でつなぐ。

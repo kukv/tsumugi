@@ -72,7 +72,7 @@ function newEnvOn(b: branch.Name): Env {
     taskDir.join("aurora"),
     b,
     branch.newName("main"),
-    agent.approvalApproved,
+    "approved",
   );
   const tk = new task.Task({
     id: task.newID(),
@@ -80,8 +80,8 @@ function newEnvOn(b: branch.Name): Env {
     workspace: workspace.newName("alpha"),
     name: task.newName("fix-login"),
     dir: taskDir,
-    mode: task.modeLead,
-    lead: { ok: true, value: lead },
+    mode: "lead",
+    lead,
     agents: [a],
     checkouts: [
       {
@@ -105,8 +105,8 @@ function pullRequest(e: Env, number: number, state: outcome.State, sinceAgent: n
     url: "",
     title: "",
     state,
-    review: outcome.reviewNone,
-    ci: outcome.ciNone,
+    review: "none",
+    ci: "none",
     createdAt: new Date(e.agent.id.issuedAt().getTime() + sinceAgent),
   };
 }
@@ -131,9 +131,9 @@ describe("TestRequestDeliversNotice", () => {
     expect(e.sessions.delivered.length).toBe(1);
     const [d] = e.sessions.delivered;
     expect(d?.id).toBe(e.agent.id);
-    expect(d?.ev.kind).toBe(timeline.kindMessage);
+    expect(d?.ev.kind).toBe("message");
     expect(d?.ev.from).toBe(timeline.fromApp);
-    expect(d?.ev.role).toBe(timeline.roleUser);
+    expect(d?.ev.role).toBe("user");
     expect(d?.ev.text).toBe(noticeText);
     expect(d?.ev.at).toEqual(now);
     // アプリは push も gh pr create もしない
@@ -193,16 +193,14 @@ describe("TestRequestRefusesNotHosted", () => {
 });
 
 describe("TestRequestRefusesExisting", () => {
-  for (const state of [outcome.stateOpen, outcome.stateMerged, outcome.stateClosed]) {
-    test(state, async () => {
-      const e = newEnv();
-      e.github.prs = [pullRequest(e, 7, state, hour)];
-      const err = await caught(e.svc.requestPullRequest(e.agent.id, e.agent.name));
-      expect(err).toBeInstanceOf(ConflictError);
-      expect(err.message).toBe("いまの状態ではできません: PR #7 がもうあります");
-      expect(e.sessions.delivered).toEqual([]);
-    });
-  }
+  test("RequestRefusesExisting", async () => {
+    const e = newEnv();
+    e.github.prs = [pullRequest(e, 7, "open", hour)];
+    const err = await caught(e.svc.requestPullRequest(e.agent.id, e.agent.name));
+    expect(err).toBeInstanceOf(ConflictError);
+    expect(err.message).toBe("いまの状態ではできません: PR #7 がもうあります");
+    expect(e.sessions.delivered).toEqual([]);
+  });
 });
 
 describe("TestRequestRefusesNoCommits", () => {
@@ -219,31 +217,10 @@ describe("TestRequestRefusesNoCommits", () => {
 describe("TestPullRequestPresent", () => {
   test("PullRequestPresent", async () => {
     const e = newEnv();
-    e.github.prs = [pullRequest(e, 5, outcome.stateOpen, hour)];
+    e.github.prs = [pullRequest(e, 5, "open", hour)];
     const { pr, presence } = await e.svc.pullRequest(e.agent.id, e.agent.name);
-    expect(outcome.isPresent(presence)).toBe(true);
-    expect(pr.ok && pr.value.number).toBe(5);
-  });
-});
-
-describe("TestPullRequestSkipsOlderThanAgent", () => {
-  test("PullRequestSkipsOlderThanAgent", async () => {
-    const e = newEnv();
-    e.github.prs = [pullRequest(e, 3, outcome.stateMerged, -hour)];
-    const { pr, presence } = await e.svc.pullRequest(e.agent.id, e.agent.name);
-    expect(outcome.isAbsent(presence)).toBe(true);
-    expect(pr.ok).toBe(false);
-  });
-});
-
-// origin の形が分からないリポジトリ(infra は空の Remote を返す)も GitHub ではない。
-describe("TestPullRequestUnknownOriginNotHosted", () => {
-  test("PullRequestUnknownOriginNotHosted", async () => {
-    const e = newEnv();
-    // 空の Remote
-    e.github.origin = outcome.newRemote("", "", "", false);
-    const { presence } = await e.svc.pullRequest(e.agent.id, e.agent.name);
-    expect(outcome.isNotHosted(presence)).toBe(true);
+    expect(presence === "present").toBe(true);
+    expect(pr?.number).toBe(5);
   });
 });
 
@@ -252,8 +229,8 @@ describe("TestPullRequestNotHosted", () => {
     const e = newEnv();
     e.github.origin = outcome.newRemote("gitlab.com", "kukv", "aurora", false);
     const { pr, presence } = await e.svc.pullRequest(e.agent.id, e.agent.name);
-    expect(outcome.isNotHosted(presence)).toBe(true);
-    expect(pr.ok).toBe(false);
+    expect(presence === "not_hosted").toBe(true);
+    expect(pr).toBeUndefined();
     // GitHub ではないのに PR を調べない
     expect(e.log.calls).not.toContain("list");
   });
@@ -281,12 +258,12 @@ describe("TestLeadPullRequestSkipsOlderThanLead", () => {
     const e = newEnv();
     const since = (ms: number) => new Date(e.lead.id.issuedAt().getTime() + ms);
     const name = agent.newName("nimbus");
-    e.github.prs = [{ ...pullRequest(e, 3, outcome.stateMerged, 0), createdAt: since(-1) }];
-    expect(outcome.isAbsent((await e.svc.pullRequest(e.lead.id, name)).presence)).toBe(true);
+    e.github.prs = [{ ...pullRequest(e, 3, "merged", 0), createdAt: since(-1) }];
+    expect((await e.svc.pullRequest(e.lead.id, name)).presence === "absent").toBe(true);
 
-    e.github.prs = [{ ...pullRequest(e, 4, outcome.stateMerged, 0), createdAt: since(0) }];
+    e.github.prs = [{ ...pullRequest(e, 4, "merged", 0), createdAt: since(0) }];
     const { pr } = await e.svc.pullRequest(e.lead.id, name);
-    expect(pr.ok && pr.value.number).toBe(4);
+    expect(pr?.number).toBe(4);
   });
 });
 

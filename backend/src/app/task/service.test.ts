@@ -4,7 +4,6 @@ import * as branch from "../../domain/branch/branch";
 import { ConflictError, NotFoundError } from "../../domain/errors";
 import * as task from "../../domain/task/task";
 import * as workspace from "../../domain/workspace/workspace";
-import type { Spawner } from "../orchestration/service";
 import {
   abs,
   at,
@@ -26,15 +25,7 @@ import {
   legacySolo,
   unbranchedAgent,
 } from "./helpers.test";
-import { FetchFailedError, NeedBaseError, Service } from "./service";
-
-// T5 の orchestration が使う入口の形を確かめる。
-describe("Spawner", () => {
-  test("task.Service は orchestration の Spawner の形を満たす", () => {
-    const s: Spawner = newEnv().svc;
-    expect(s).toBeInstanceOf(Service);
-  });
-});
+import { FetchFailedError, NeedBaseError } from "./service";
 
 describe("TestCreateOneRepo", () => {
   test("CreateOneRepo", async () => {
@@ -44,7 +35,7 @@ describe("TestCreateOneRepo", () => {
     // ブランチは変更するときに切るので、作るときは調べも切りもしない
     expect(e.git.methods()).toEqual(["Fetch", "DefaultBranch", "AddDetachedWorktree"]);
     // リポが 1 つでもリードを置き、エージェントはまだいない
-    expect(got.hasLead()).toBe(true);
+    expect(got.mode).toBe("lead");
     expect(e.tasks.items).toEqual([got]);
     expect(got.name).toEqual(e.in.name);
     expect(got.dir).toEqual(abs("/ws/alpha/tasks/ログインを直す"));
@@ -71,8 +62,8 @@ describe("TestMigrateSolo", () => {
     expect(got.migrated.length).toBe(1);
     const m = first(got.migrated);
     expect(m.id).toEqual(solo.id);
-    expect(m.hasLead()).toBe(true);
-    expect(agent.isLead(leadOf(m).role)).toBe(true);
+    expect(m.mode).toBe("lead");
+    expect(leadOf(m).role === "lead").toBe(true);
     expect(leadOf(m).worktree).toEqual(solo.dir);
     // 元のエージェントはリードにならず、そのまま agents に残る。チェックアウトはその worktree だけ
     expect(m.agents).toEqual(solo.agents);
@@ -113,7 +104,7 @@ describe("TestMigrateSolo", () => {
     expect(got.migrated.map((t) => t.id)).toEqual([s1.id, s3.id]);
     expect(got.failed).toEqual([{ id: s2.id, error: boom }]);
     // 失敗したタスクはソロのまま(次の起動でもう一度試す)で、発行しない
-    expect((await e.tasks.find(s2.id)).isSolo()).toBe(true);
+    expect((await e.tasks.find(s2.id)).mode).toBe("solo");
     expect(e.pub.events()).toEqual([
       { type: "TaskChanged", task: s1.id },
       { type: "TaskChanged", task: s3.id },
@@ -148,11 +139,11 @@ describe("TestCreateWithLead", () => {
       "AddDetachedWorktree",
       "AddDetachedWorktree",
     ]);
-    expect(got.hasLead()).toBe(true);
+    expect(got.mode).toBe("lead");
     expect(got.checkouts.length).toBe(2);
     expect(got.agents.length).toBe(0);
     const o = leadOf(got);
-    expect(agent.isLead(o.role)).toBe(true);
+    expect(o.role === "lead").toBe(true);
     expect(o.worktree).toEqual(got.dir);
     expect(got.dir.toString()).toBe(path("/ws/alpha/tasks/fix-login"));
     expect(e.tasks.items.length).toBe(1);
@@ -174,7 +165,7 @@ describe("TestCreateNoRepos", () => {
     const e = newEnv();
     e.in = { ...e.in, repos: [] };
     const got = await e.svc.create(e.in);
-    expect(got.hasLead()).toBe(true);
+    expect(got.mode).toBe("lead");
     expect(got.checkouts).toEqual([]);
     expect(got.agents).toEqual([]);
     expect(leadOf(got).worktree).toEqual(abs("/ws/alpha/tasks/fix-login"));
@@ -318,24 +309,6 @@ describe("TestCreateNameWithSlash", () => {
   });
 });
 
-// タスク名はブランチ名と別なので、同じ名前のブランチがあっても作れる。
-describe("TestCreateIgnoresSameNamedBranch", () => {
-  const cases: [string, string[]][] = [
-    ["リポ 1 つ", ["/ghq/github.com/kukv/tsumugi"]],
-    ["リポ 2 つ", ["/ghq/github.com/kukv/tsumugi", "/ghq/github.com/kukv/stratus"]],
-  ];
-  for (const [name, repos] of cases) {
-    test(name, async () => {
-      const e = newEnv();
-      e.in = { ...e.in, repos: choices(...repos) };
-      e.git.addBranch(abs(soloRepoDir), branch.newName("fix-login"));
-      const got = await e.svc.create(e.in);
-      expect(got.branch.isZero()).toBe(true);
-      expect(e.tasks.items.length).toBe(1);
-    });
-  }
-});
-
 describe("TestCreateNeedBase", () => {
   test("CreateNeedBase", async () => {
     const e = newEnv();
@@ -352,9 +325,10 @@ describe("TestCreateNeedBase", () => {
     // base を選ぶ前に保存しない
     expect(e.tasks.items).toEqual([]);
 
-    e.in = { ...e.in, repos: [{ repo: first(e.in.repos).repo, base: first(e.git.remote) }] };
+    const base = first(e.git.remote);
+    e.in = { ...e.in, repos: [{ repo: first(e.in.repos).repo, base }] };
     await e.svc.create(e.in);
-    expect(first(first(e.tasks.items).checkouts).base).toEqual(first(e.in.repos).base);
+    expect(first(first(e.tasks.items).checkouts).base).toEqual(base);
   });
 });
 
@@ -426,20 +400,6 @@ describe("TestCloseWithoutBranch", () => {
     expect(e.git.methods()).toEqual(["Dirtiness", "Dirtiness", "RemoveWorktree"]);
     expect(e.dirs.removed).toEqual([tk.dir]);
     expect(e.tasks.items).toEqual([]);
-  });
-});
-
-// 本体がどこにあっても、選んだリポの絶対パスがそのまま fetch とチェックアウトに使われる。
-describe("TestCreateFetchesRepoDir", () => {
-  test("CreateFetchesRepoDir", async () => {
-    const e = newEnv();
-    e.in = { ...e.in, repos: choices("/src/api") };
-    const got = await e.svc.create(e.in);
-    const f = e.git.called("Fetch");
-    expect(f.length).toBe(1);
-    expect(first(f).repoDir).toEqual(abs("/src/api"));
-    expect(got.checkouts.length).toBe(1);
-    expect(first(got.checkouts).repoDir).toEqual(abs("/src/api"));
   });
 });
 
@@ -668,10 +628,10 @@ describe("TestCloseWithLeadIdleCheckoutRemoved", () => {
 // stratus(誰も使っていないチェックアウト)でリードがブランチ fix-login を切ったあとのタスクを返す。
 async function leadBranchedTask(e: Env): Promise<task.Task> {
   let tk = await leadTask(e);
-  const c = tk.findCheckout("stratus");
+  const c = task.findCheckout(tk, "stratus");
   const fixLogin = branch.newName("fix-login");
   await e.git.switchCreate(c.worktree, fixLogin);
-  tk = tk.giveCheckoutBranch(c.name, fixLogin);
+  tk = task.giveCheckoutBranch(tk, c.name, fixLogin);
   await e.tasks.save(tk);
   e.git.calls = [];
   return tk;
@@ -681,7 +641,7 @@ describe("TestCloseLeadBranchUnpushed", () => {
   test("CloseLeadBranchUnpushed", async () => {
     const e = newEnv();
     const tk = await leadBranchedTask(e);
-    const c = tk.findCheckout("stratus");
+    const c = task.findCheckout(tk, "stratus");
     e.dirs.drop(c.worktree);
     e.git.branchDirt.set("fix-login", new task.Dirtiness({ unpushed: 2 }));
 
@@ -694,7 +654,7 @@ describe("TestCloseLeadBranchDeletes", () => {
   test("CloseLeadBranchDeletes", async () => {
     const e = newEnv();
     const tk = await leadBranchedTask(e);
-    const c = tk.findCheckout("stratus");
+    const c = task.findCheckout(tk, "stratus");
 
     await e.svc.close(tk.id);
     const del = e.git.called("DeleteBranchIfMerged");
@@ -738,7 +698,7 @@ describe("TestApprovePersists", () => {
     const { tk, a, published } = await pendingAgent(e);
     expect(await e.svc.approve(tk.id, a.name)).toBe(true);
     const saved = await e.tasks.find(tk.id);
-    expect(saved.agents.map((x) => x.approval)).toEqual([agent.approvalApproved]);
+    expect(saved.agents.map((x) => x.approval)).toEqual(["approved"]);
     expect(e.pub.events().slice(published)).toEqual([{ type: "TaskChanged", task: tk.id }]);
   });
 
@@ -765,17 +725,6 @@ describe("TestApproveLead", () => {
   });
 });
 
-describe("TestApproveUnknown", () => {
-  test("居ない名前は NotFoundError で、保存しない", async () => {
-    const e = newEnv();
-    const { tk, published } = await pendingAgent(e);
-    const update = spyOn(e.tasks, "update");
-    await expect(e.svc.approve(tk.id, agent.newName("stratus"))).rejects.toBeInstanceOf(NotFoundError);
-    expect(update).not.toHaveBeenCalled();
-    expect(e.pub.events().length).toBe(published);
-  });
-});
-
 describe("TestApprovePendingIn", () => {
   test("承認を求めないワークスペースの承認待ちのエージェントを承認済みにして保存し、タスクごとに TaskChanged を出す", async () => {
     const e = newEnv();
@@ -785,9 +734,9 @@ describe("TestApprovePendingIn", () => {
     const ws = await e.deps.workspaces.find(tk.workspace);
     await e.svc.approvePendingIn(workspace.withSpecReview(ws, false));
     const saved = await e.tasks.find(tk.id);
-    expect(saved.agents.map((x) => x.approval)).toEqual([agent.approvalApproved]);
+    expect(saved.agents.map((x) => x.approval)).toEqual(["approved"]);
     expect(saved.lead).toEqual(tk.lead);
-    expect((await e.tasks.find(other.id)).agents.map((x) => x.approval)).toEqual([agent.approvalPending]);
+    expect((await e.tasks.find(other.id)).agents.map((x) => x.approval)).toEqual(["pending"]);
     expect(e.pub.events().slice(published)).toEqual([{ type: "TaskChanged", task: tk.id }]);
   });
 

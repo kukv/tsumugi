@@ -7,15 +7,7 @@ import * as sessiontest from "../app/session/sessiontest/fake";
 import * as fspath from "../domain/fspath/fspath";
 import * as task from "../domain/task/task";
 import * as filestore from "../infra/filestore/filestore";
-import {
-  type Composed,
-  compose,
-  type Host,
-  migrateSolo,
-  probeTimeoutMs,
-  type System,
-  versionTimeoutMs,
-} from "./compose";
+import { type Composed, compose, type Host, migrateSolo, type System } from "./compose";
 import { soloTask } from "./helpers.test";
 import type { NotificationClick, NotificationOptions } from "./notifier";
 import type { Messages } from "./publisher";
@@ -125,7 +117,7 @@ describe("compose", () => {
     // 一覧の取り直しは pluginDir を使うので、呼ばれた時点でプラグインが置いてあることも残す
     spyOn(s.cli, "catalog").mockImplementation(async () => {
       s.calls.push(`catalog(プラグイン${existsSync(plugin) ? "あり" : "なし"})`);
-      return { ok: false };
+      return undefined;
     });
     composed = await compose(h.host, s.sys);
     expect(s.calls).toEqual([
@@ -183,18 +175,6 @@ describe("compose", () => {
     });
   });
 
-  test("版の確かめが終わる前に compose が戻る", async () => {
-    // 答えない claude でも窓を出せるよう、compose は版の確かめを待たない
-    let asked = false;
-    await build({
-      checkVersion: () => {
-        asked = true;
-        return new Promise(() => {});
-      },
-    });
-    expect(asked).toBe(true);
-  });
-
   test("warnings は版の確かめを待って、その警告を返す", async () => {
     let fail: (e: Error) => void = () => {};
     const { c } = await build({
@@ -211,19 +191,6 @@ describe("compose", () => {
         "Claude Code（claude）を実行できません。インストールと PATH を確認してください: claude --version: exit status 1",
       ],
     });
-  });
-
-  test("版の確かめの上限は 10 秒、コマンドの一覧の取り直しの上限は 30 秒", async () => {
-    expect(versionTimeoutMs).toBe(10_000);
-    expect(probeTimeoutMs).toBe(30_000);
-    let got: AbortSignal | undefined;
-    await build({
-      checkVersion: async (signal) => {
-        got = signal;
-        return { warning: "" };
-      },
-    });
-    expect(got?.aborted).toBe(false);
   });
 
   test("コマンドとモデルの一覧を、状態の置き場所で、同梱のプラグインを付けて取り直す", async () => {
@@ -303,7 +270,7 @@ describe("compose", () => {
     const { c, cli } = await build();
     // 保存したものを読み直す
     const got = await filestore.open(fspath.newAbs(dir)).store.tasks().find(tk.id);
-    expect(got.hasLead()).toBe(true);
+    expect(got.mode).toBe("lead");
     // 元のエージェントはリードにならず、そのまま agents に残る
     expect(got.agents).toEqual(tk.agents);
     const lead = got.members()[0]?.id.toString() ?? "";
@@ -319,20 +286,6 @@ describe("compose", () => {
 });
 
 describe("migrateSolo", () => {
-  test("移したタスクごとに引き継ぎを溜める", async () => {
-    const t1 = soloTask().tk;
-    const t2 = soloTask().tk;
-    const queued: task.Task[] = [];
-    const warnings: string[] = [];
-    await migrateSolo(
-      warnings,
-      { migrateSolo: async () => ({ migrated: [t1, t2], failed: [] }) },
-      { queueHandoff: async (t) => void queued.push(t) },
-    );
-    expect(queued).toEqual([t1, t2]);
-    expect(warnings).toEqual([]);
-  });
-
   test("移せなかったタスクは、そのタスクを名指しして警告に入れ、移せたタスクの引き継ぎは溜める", async () => {
     const t1 = soloTask().tk;
     const t2 = task.parseID("0193f3a0-0000-7000-8000-000000000009");

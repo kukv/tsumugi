@@ -4,11 +4,10 @@
 // Manager と Entry の本体は manager.ts。ここの関数は manager.ts のメソッドから 1 行で呼ばれる。
 import * as agent from "../../domain/agent/agent";
 import type * as attachment from "../../domain/attachment/attachment";
-import { ConflictError, ValidationError } from "../../domain/errors";
+import { ConflictError, errorText, ValidationError } from "../../domain/errors";
 import { trimSpace } from "../../domain/strings";
 import type * as task from "../../domain/task/task";
 import * as timeline from "../../domain/timeline/timeline";
-import { errorText } from "../internal/errors";
 import type { Process } from "./cli";
 import type { Entry, Internals } from "./manager";
 
@@ -53,17 +52,17 @@ export function rewrite(
     const { t, a, evs, resumeAt, files } = await target(m, id, e, input.messageID, signal);
 
     const withdrawn =
-      input.review && agent.isAgent(a.role) && timeline.submitsSpec(timeline.vanishing(evs, input.messageID));
+      input.review && a.role === "agent" && timeline.submitsSpec(timeline.vanishing(evs, input.messageID));
     const mark = new timeline.Event({
-      kind: timeline.kindRewrite,
+      kind: "rewrite",
       at: m.deps.now(),
       messageID: input.messageID,
       resumeAt,
     });
     const fresh = new timeline.Event({
-      kind: timeline.kindMessage,
+      kind: "message",
       at: m.deps.now(),
-      role: timeline.roleUser,
+      role: "user",
       text: input.text,
       messageID: m.deps.newMessageID(),
       attachments: files,
@@ -71,16 +70,16 @@ export function rewrite(
     const { restore } = timeline.settle([...evs, mark], await m.deps.outbox.list(id, signal));
     const added = [mark, ...restore, fresh];
     const planned = timeline.resumption([...evs, ...added]);
-    const next = withdrawn ? a.withApproval(agent.approvalPending) : a;
+    const next = withdrawn ? a.withApproval("pending") : a;
     const { p, resumption } = await m.ensureStarted(id, e, t, next, planned, signal);
     try {
-      if (withdrawn) await m.updateAgent(id, (cur) => cur.withApproval(agent.approvalPending), signal);
+      if (withdrawn) await m.updateAgent(id, (cur) => cur.withApproval("pending"), signal);
       await m.recordAll(id, e, added, signal);
     } catch (err) {
       await undo(m, id, e, withdrawn ? a.approval : undefined);
       throw err;
     }
-    if (resumption.ok) await sendAfter(m, id, e, p, resumption.value, fresh.messageID);
+    if (resumption !== undefined) await sendAfter(m, id, e, p, resumption, fresh.messageID);
     return { withdrawn, attachments: files };
   });
 }
@@ -104,7 +103,7 @@ async function target(
   t.requireActive();
   const evs = await m.deps.timeline.list(id, signal);
   const s = a.session();
-  const resumeAt = timeline.rewritable(evs, s.ok ? s.value.toString() : "").get(messageID);
+  const resumeAt = timeline.rewritable(evs, s?.toString() ?? "").get(messageID);
   if (resumeAt === undefined)
     throw new ConflictError(timeline.beforeCompaction(evs, messageID) ? errCompacted : errNotRewritable);
   // 消える記録の先頭が、書き直す発言
@@ -167,7 +166,7 @@ async function sendAfter(
   // 戻り先が消えていて終わったときは、このあと始め直して届ける(recover.ts の restartLost)
   if (await e.mu.run(async () => e.lost)) return;
   try {
-    await m.record(id, e, new timeline.Event({ kind: timeline.kindError, at: m.deps.now(), text: errSend }));
+    await m.record(id, e, new timeline.Event({ kind: "error", at: m.deps.now(), text: errSend }));
   } catch (err) {
     console.error("送れなかったことを保存できません", { agent: id.toString(), err: errorText(err) });
   }
@@ -225,7 +224,7 @@ export async function send(
 ): Promise<void> {
   const notice = timeline.isUnseenNotice(ev);
   if (notice) {
-    const sent = new timeline.Event({ kind: timeline.kindNoticeSent, at: m.deps.now(), messageID: ev.messageID });
+    const sent = new timeline.Event({ kind: "notice_sent", at: m.deps.now(), messageID: ev.messageID });
     try {
       await m.record(id, e, sent);
     } catch (err) {
@@ -251,10 +250,10 @@ export function noticeOf(
     "利用者が前の発言を書き直したので、その発言より後のやり取りは取り消されました。\n" +
       "その間に変えたファイル、コミット、PR は元に戻っていません。今のファイルと git の状態を見て確かめてください。",
   ];
-  if (!agent.isApproved(a.approval) && timeline.submitsSpec(gone)) {
+  if (a.approval !== "approved" && timeline.submitsSpec(gone)) {
     parts.push("spec の承認は取り消されました。実装に入る前に、ws_spec で送り直してください。");
   }
-  if (agent.isLead(a.role) && t.agents.length > 0) {
+  if (a.role === "lead" && t.agents.length > 0) {
     const lines = t.agents.map((it) => {
       const br = it.branch.isZero() ? "ブランチなし" : `ブランチ ${it.branch.toString()}`;
       return `- ${it.name.toString()}（リポ ${it.repo.toString()}、${br}、${m.status(it.id)}）`;
@@ -266,9 +265,9 @@ export function noticeOf(
   parts.push("これには返事をせず、このあとに届くメッセージに答えてください。");
   return [
     new timeline.Event({
-      kind: timeline.kindMessage,
+      kind: "message",
       at: m.deps.now(),
-      role: timeline.roleUser,
+      role: "user",
       from: timeline.fromApp,
       messageID: m.deps.newMessageID(),
       text: parts.join("\n\n"),

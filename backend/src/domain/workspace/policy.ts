@@ -1,6 +1,5 @@
 // ワークスペースの方針(リードとエージェントの指示の後ろに足す文面)。
 import * as agent from "../agent/agent";
-import type { Maybe } from "../maybe";
 import { trimSpace } from "../strings";
 
 // 方針ファイルの名前。ワークスペースのディレクトリの直下に置く。
@@ -28,21 +27,21 @@ export const strictTemplate = `# ワークスペースの方針
 // 編集する方針。text は改行を \n にそろえたファイル全体。ファイルが無ければ exists は false、text は雛形。
 export type Draft = { readonly text: string; readonly exists: boolean };
 
-export function draft(file: Maybe<string>): Draft {
-  return { text: lf(file.ok ? file.value : strictTemplate), exists: file.ok };
+export function draft(file: string | undefined): Draft {
+  return { text: lf(file ?? strictTemplate), exists: file !== undefined };
 }
 
 // base から編集した text を保存するときに、ファイルに書く中身を返す。
-// 今の方針が base とも text とも違えば(編集のあいだにほかで変更されていれば){ ok: false }。
+// 今の方針が base とも text とも違えば(編集のあいだにほかで変更されていれば)undefined。
 // 画面の欄は改行を \n にそろえるので、file が \r\n を使っていれば \r\n に戻す。
-export function rewrite(file: Maybe<string>, base: string, text: string): Maybe<string> {
+export function rewrite(file: string | undefined, base: string, text: string): string | undefined {
   const now = draft(file).text;
   const next = lf(text);
   if (now !== lf(base) && now !== next) {
-    return { ok: false };
+    return undefined;
   }
-  const crlf = file.ok && file.value.includes("\r\n");
-  return { ok: true, value: crlf ? next.replaceAll("\n", "\r\n") : next };
+  const crlf = file !== undefined && file.includes("\r\n");
+  return crlf ? next.replaceAll("\n", "\r\n") : next;
 }
 
 function lf(text: string): string {
@@ -53,9 +52,9 @@ function lf(text: string): string {
 // 節は「## リード」か「## エージェント」だけの行から、次の「## 」で始まる行の前まで。見出しも節の終わりも、行の前後の空白を落として見る。
 // 見出しの行は含めず、節の前後の空白を落とす。
 // 節が無ければ ""。改行は \r\n でも \n とみなす。
-export function section(file: Maybe<string>, role: agent.Role): string {
-  const text = file.ok ? file.value : strictTemplate;
-  const heading = agent.isLead(role) ? "## リード" : "## エージェント";
+export function section(file: string | undefined, role: agent.Role): string {
+  const text = file ?? strictTemplate;
+  const heading = role === "lead" ? "## リード" : "## エージェント";
   const lines = text.split(/\r?\n/);
   const start = lines.findIndex((l) => trimSpace(l) === heading);
   if (start < 0) {

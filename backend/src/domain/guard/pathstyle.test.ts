@@ -12,7 +12,7 @@ describe("TestStyleOf", () => {
   ];
   for (const tt of tests) {
     test(quote(tt.worktree), () => {
-      expect(guard.isWindows(guard.styleOf(tt.worktree))).toBe(tt.wantWindows);
+      expect(guard.styleOf(tt.worktree) === "windows").toBe(tt.wantWindows);
     });
   }
 });
@@ -20,12 +20,12 @@ describe("TestStyleOf", () => {
 describe("TestKeyWindows", () => {
   test("KeyWindows", () => {
     for (const p of ["C:\\Users\\Me\\WT", "c:/users/me/wt/", "/c/Users/me/wt", "C:/Users//me/./wt"]) {
-      expect(guard.key(guard.styleWindows, p)).toBe("c:/users/me/wt");
+      expect(guard.key("windows", p)).toBe("c:/users/me/wt");
     }
-    expect(guard.key(guard.styleWindows, "/c")).toBe("c:/");
+    expect(guard.key("windows", "/c")).toBe("c:/");
     // 小文字にするのは ASCII の A-Z だけ(K は U+212A KELVIN SIGN。strings.ToLower では k になる)
-    expect(guard.key(guard.styleWindows, "C:\\t\\w\u212a\\x")).not.toBe(guard.key(guard.styleWindows, "C:\\t\\wk\\x"));
-    expect(guard.key(guard.styleWindows, "C:\\T\\WK")).toBe(guard.key(guard.styleWindows, "C:\\t\\wk"));
-    expect(guard.key(guard.styleUnix, "/A")).not.toBe(guard.key(guard.styleUnix, "/a"));
+    expect(guard.key("windows", "C:\\t\\w\u212a\\x")).not.toBe(guard.key("windows", "C:\\t\\wk\\x"));
+    expect(guard.key("windows", "C:\\T\\WK")).toBe(guard.key("windows", "C:\\t\\wk"));
+    expect(guard.key("unix", "/A")).not.toBe(guard.key("unix", "/a"));
   });
 });

@@ -6,10 +6,10 @@ import type * as appsession from "../../app/session/repository";
 import type * as apptask from "../../app/task/service";
 import type * as agent from "../../domain/agent/agent";
 import * as attachment from "../../domain/attachment/attachment";
+import { errorText } from "../../domain/errors";
 import * as fspath from "../../domain/fspath/fspath";
 import { compare } from "../../domain/strings";
 import * as timeline from "../../domain/timeline/timeline";
-import { message } from "../proc/proc";
 import * as decode from "./decode";
 import { code, dirPerm, filePerm, type Store, wrap } from "./store";
 
@@ -198,7 +198,7 @@ export function eventToDomain(r: EventRow): timeline.Event {
 
 // TimelineRepository は app/session の TimelineRepository の実装。
 export class TimelineRepository
-  implements appsession.TimelineRepository, apporchestration.Timeline, apptask.TimelineDeleter
+  implements appsession.TimelineRepository, apporchestration.Timeline, apptask.AgentDataDeleter
 {
   private readonly store: Store;
 
@@ -210,11 +210,11 @@ export class TimelineRepository
     return this.store.dir.join("events", `${id.toString()}.jsonl`).toString();
   }
 
-  append(id: agent.ID, ev: timeline.Event, signal?: AbortSignal): Promise<void> {
-    return this.appendAll(id, [ev], signal);
+  append(id: agent.ID, ev: timeline.Event): Promise<void> {
+    return this.appendAll(id, [ev]);
   }
 
-  appendAll(id: agent.ID, evs: readonly timeline.Event[], _signal?: AbortSignal): Promise<void> {
+  appendAll(id: agent.ID, evs: readonly timeline.Event[]): Promise<void> {
     if (evs.length === 0) return Promise.resolve();
     let lines = evs.map((ev) => JSON.stringify(encodeEventRow(newEventRow(ev)))).join("\n");
     return this.store.locked(async () => {
@@ -254,7 +254,7 @@ export class TimelineRepository
 
   // list は記録を古い順に返す。JSON として読めない行(途中で切れた最終行など)は読み飛ばす。
   // JSON として読めても検証に通らない行は投げる。
-  list(id: agent.ID, _signal?: AbortSignal): Promise<timeline.Event[]> {
+  list(id: agent.ID): Promise<timeline.Event[]> {
     return this.store.locked(async () => {
       let text: string;
       try {
@@ -275,14 +275,14 @@ export class TimelineRepository
         try {
           out.push(eventToDomain(row));
         } catch (e) {
-          throw new Error(`記録 ${id.toString()} が壊れています: ${message(e)}`, { cause: e });
+          throw new Error(`記録 ${id.toString()} が壊れています: ${errorText(e)}`, { cause: e });
         }
       }
       return out;
     });
   }
 
-  delete(id: agent.ID, _signal?: AbortSignal): Promise<void> {
+  delete(id: agent.ID): Promise<void> {
     return this.store.locked(async () => {
       try {
         await rm(this.path(id));

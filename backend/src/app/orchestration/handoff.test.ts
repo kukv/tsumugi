@@ -18,9 +18,9 @@ function migratedTask(): task.Task {
 // soloTalk はソロのあいだの stratus の記録。要約には利用者とエージェントの発言だけが入る。
 function soloTalk(): timeline.Event[] {
   return [
-    new timeline.Event({ kind: timeline.kindMessage, role: timeline.roleUser, text: "直して", at: now }),
-    new timeline.Event({ kind: timeline.kindToolUse, toolUseID: "tu1", toolName: "Bash", at: now }),
-    new timeline.Event({ kind: timeline.kindMessage, role: timeline.roleAssistant, text: "直しました", at: now }),
+    new timeline.Event({ kind: "message", role: "user", text: "直して", at: now }),
+    new timeline.Event({ kind: "tool_use", toolUseID: "tu1", toolName: "Bash", at: now }),
+    new timeline.Event({ kind: "message", role: "assistant", text: "直しました", at: now }),
   ];
 }
 

@@ -1,31 +1,34 @@
 // タスク(1 つの作業のために集めたエージェント)の集約。
-// Task のメソッドは、クラスが 1 つのファイルにしか書けないので 1 行で各ファイルの関数に渡し、本体は branch.ts などに置く。
+// ブランチ・置き場所・宛先・エージェントの追加などの決まりは、Task を最初の引数に取る関数として branch.ts などに置き、ここから出し直す。
 import * as agent from "../agent/agent";
 import * as branch from "../branch/branch";
 import { NotFoundError, quote, ValidationError, ConflictError } from "../errors";
 import type * as fspath from "../fspath/fspath";
 import { newUUIDv7, parseUUID } from "../id";
-import type { Maybe } from "../maybe";
 import * as model from "../model/model";
 import type * as workspace from "../workspace/workspace";
-import * as branchImpl from "./branch";
-import type { Checkout, Pick } from "./checkout";
-import * as checkoutImpl from "./checkout";
-import * as migrateImpl from "./migrate";
+import { type Checkout, inUse } from "./checkout";
 import type { Name } from "./name";
-import type { OwnedWorktree } from "./outcome";
-import * as outcomeImpl from "./outcome";
-import * as routeImpl from "./route";
-import type { SpawnPlan } from "./spawn";
-import * as spawnImpl from "./spawn";
 import { type Title, zeroTitle } from "./title";
 
 // task.newName や task.planCheckouts のように呼べるようにする
-export { type Checkout, type Pick, planCheckouts } from "./checkout";
+export { giveBranch, giveCheckoutBranch, repoDirs, resolveBranch, unbranched, withBranch } from "./branch";
+export {
+  addCheckouts,
+  type Checkout,
+  findCheckout,
+  inUse,
+  leadCheckouts,
+  type Pick,
+  planAdded,
+  planCheckouts,
+} from "./checkout";
 export { requireNoTasksIn } from "./close";
+export { migrateSolo } from "./migrate";
 export { Name, newName } from "./name";
-export type { OwnedWorktree } from "./outcome";
-export { maxAgents, type SpawnPlan } from "./spawn";
+export { branchedWorktree, branchedWorktrees, type OwnedWorktree } from "./outcome";
+export { recipient, requireAgent, requireLead, userCopyTo } from "./route";
+export { addAgent, maxAgents, planSpawn, requireSpawnable, type SpawnPlan } from "./spawn";
 export { newTitle, Title, zeroTitle } from "./title";
 
 // ID のコンストラクタはクラスの外から呼べないので、モジュールの中の生成だけをここで受け取る
@@ -67,26 +70,16 @@ export function parseID(raw: string): ID {
 // タスクの進め方。solo は移す前の保存データにだけある(起動のときに migrateSolo でリード付きに移す)。
 export type Mode = "solo" | "lead";
 
-export const modeSolo: Mode = "solo";
-export const modeLead: Mode = "lead";
-
-// 保存された進め方を検証して戻す。前の名前 orchestrated は modeLead にする(前の版の保存データのため)。
+// 保存された進め方を検証して戻す。前の名前 orchestrated は lead にする(前の版の保存データのため)。
 export function parseMode(raw: string): Mode {
   switch (raw) {
-    case modeSolo:
-    case modeLead:
+    case "solo":
+    case "lead":
       return raw;
     case "orchestrated":
-      return modeLead;
+      return "lead";
   }
   throw new ValidationError(`タスクの進め方 ${quote(raw)} が正しくありません`);
-}
-
-export function isSolo(m: Mode): boolean {
-  return m === modeSolo;
-}
-export function hasLead(m: Mode): boolean {
-  return m === modeLead;
 }
 
 // Task の組み立てに使う値。省いたものは空(ブランチと表示名は空の値、配列は空、モデルとエフォートは既定)。
@@ -98,14 +91,12 @@ export type TaskInit = {
   readonly title?: Title;
   readonly dir: fspath.Abs;
   readonly mode: Mode;
-  readonly lead?: Maybe<agent.Agent>;
+  readonly lead?: agent.Agent;
   readonly agents?: readonly agent.Agent[];
   readonly checkouts?: readonly Checkout[];
   readonly choice?: model.Choice;
   readonly archived?: boolean;
 };
-
-const noLead: Maybe<agent.Agent> = { ok: false };
 
 export class Task {
   readonly id: ID;
@@ -117,9 +108,8 @@ export class Task {
   readonly title: Title;
   readonly dir: fspath.Abs;
   readonly mode: Mode;
-  // リード。ソロのタスクでは ok が false
-  // (agent.ID と agent.Name には空の値が無いので Maybe で持つ)。
-  readonly lead: Maybe<agent.Agent>;
+  // リード。ソロのタスクでは undefined。
+  readonly lead: agent.Agent | undefined;
   // エージェントだけを持つ(リードは入れない)。
   readonly agents: readonly agent.Agent[];
   // 選んだリポごとの置き場所。ソロのタスクは持たない。
@@ -137,7 +127,7 @@ export class Task {
     this.title = init.title ?? zeroTitle;
     this.dir = init.dir;
     this.mode = init.mode;
-    this.lead = init.lead ?? noLead;
+    this.lead = init.lead;
     this.agents = init.agents ?? [];
     this.checkouts = init.checkouts ?? [];
     this.choice = init.choice ?? model.defaultChoice;
@@ -196,34 +186,27 @@ export class Task {
     return this.title.toString();
   }
 
-  isSolo(): boolean {
-    return isSolo(this.mode);
-  }
-  hasLead(): boolean {
-    return hasLead(this.mode);
-  }
-
   // リードのいるタスクなら、そのリードを返す。
   // (オーケストレートされたタスクかと、リードを持っているかを、ここで両方確かめる)
   // branch.ts などから使うので公開している。
-  leadIfAny(): Maybe<agent.Agent> {
-    return this.hasLead() ? this.lead : noLead;
+  leadIfAny(): agent.Agent | undefined {
+    return this.mode === "lead" ? this.lead : undefined;
   }
 
   // id がこのタスクのリードかを返す。ソロのタスクには当たらない。
   // branch.ts などから使うので公開している。
   isLead(id: agent.ID): boolean {
     const o = this.leadIfAny();
-    return o.ok && o.value.id.equals(id);
+    return o !== undefined && o.id.equals(id);
   }
 
   // リード(いれば先頭)とエージェントを返す。
   members(): readonly agent.Agent[] {
     const o = this.leadIfAny();
-    if (!o.ok) {
+    if (o === undefined) {
       return [...this.agents];
     }
-    return [o.value, ...this.agents];
+    return [o, ...this.agents];
   }
 
   // agents の中の id の位置。無ければ -1。
@@ -235,8 +218,8 @@ export class Task {
   // ID のエージェント(リードを含む)を返す。なければ NotFoundError。
   agent(id: agent.ID): agent.Agent {
     const o = this.leadIfAny();
-    if (o.ok && o.value.id.equals(id)) {
-      return o.value;
+    if (o !== undefined && o.id.equals(id)) {
+      return o;
     }
     const a = this.agents[this.index(id)];
     if (a === undefined) {
@@ -248,7 +231,7 @@ export class Task {
   // 同じ ID のエージェント(リードを含む)を置き換えたコピーを返す。元の Task は変えない。
   replaceAgent(a: agent.Agent): Task {
     if (this.isLead(a.id)) {
-      return this.with({ lead: { ok: true, value: a } });
+      return this.with({ lead: a });
     }
     const i = this.index(a.id);
     if (i < 0) {
@@ -261,22 +244,22 @@ export class Task {
   // リードの名前(前の名前を含む)は ConflictError、居なければ NotFoundError。
   approve(name: agent.Name): Task {
     const a = this.agentNamed(name);
-    return this.replaceAgent(a.with({ approval: agent.approvalApproved }));
+    return this.replaceAgent(a.with({ approval: "approved" }));
   }
 
   // 名前のエージェントの spec がまだ承認待ちかを返す。名前の扱いは approve と同じ。
   awaitingApproval(name: agent.Name): boolean {
-    return !agent.isApproved(this.agentNamed(name).approval);
+    return this.agentNamed(name).approval !== "approved";
   }
 
   // 承認待ちのエージェントを全部承認済みにしたコピーを返す。リードは変えない。
   approveAll(): Task {
-    return this.with({ agents: this.agents.map((a) => a.with({ approval: agent.approvalApproved })) });
+    return this.with({ agents: this.agents.map((a) => a.with({ approval: "approved" })) });
   }
 
   // spec が承認待ちのエージェントがいるかを返す。
   awaitingAny(): boolean {
-    return this.agents.some((a) => !agent.isApproved(a.approval));
+    return this.agents.some((a) => a.approval !== "approved");
   }
 
   // 名前のエージェントを返す。リードの名前(前の名前を含む)は ConflictError、居なければ NotFoundError。
@@ -301,7 +284,7 @@ export class Task {
       branch: a.branch,
     }));
     for (const c of this.checkouts) {
-      if (!this.inUse(c)) {
+      if (!inUse(this, c)) {
         ws.push({ name: c.name, dir: c.worktree, repoDir: c.repoDir, branch: c.branch });
       }
     }
@@ -335,88 +318,6 @@ export class Task {
       `未コミットか未 push の変更がある worktree が ${blockers.length} 個あります（最初: ${first.name.toString()}）`,
     );
   }
-
-  // 以下、本体は各ファイル(branch.ts など)にある。
-
-  // branch.ts
-  resolveBranch(proposed: branch.Name): branch.Name {
-    return branchImpl.resolveBranch(this, proposed);
-  }
-  withBranch(b: branch.Name): Task {
-    return branchImpl.withBranch(this, b);
-  }
-  unbranched(id: agent.ID): agent.Agent {
-    return branchImpl.unbranched(this, id);
-  }
-  giveBranch(id: agent.ID, b: branch.Name): Task {
-    return branchImpl.giveBranch(this, id, b);
-  }
-  giveCheckoutBranch(name: agent.Name, b: branch.Name): Task {
-    return branchImpl.giveCheckoutBranch(this, name, b);
-  }
-  repoDirs(): readonly fspath.Abs[] {
-    return branchImpl.repoDirs(this);
-  }
-
-  // checkout.ts
-  planAdded(picks: readonly Pick[]): readonly Checkout[] {
-    return checkoutImpl.planAdded(this, picks);
-  }
-  addCheckouts(cs: readonly Checkout[]): Task {
-    return checkoutImpl.addCheckouts(this, cs);
-  }
-  leadCheckouts(): readonly Checkout[] {
-    return checkoutImpl.leadCheckouts(this);
-  }
-  findCheckout(ref: string): Checkout {
-    return checkoutImpl.findCheckout(this, ref);
-  }
-  // migrate.ts から使うので公開している。
-  currentCheckouts(): readonly Checkout[] {
-    return checkoutImpl.currentCheckouts(this);
-  }
-  // spawn.ts から使うので公開している。
-  inUse(c: Checkout): boolean {
-    return checkoutImpl.inUse(this, c);
-  }
-
-  // migrate.ts
-  migrateSolo(lead: agent.Agent): Task {
-    return migrateImpl.migrateSolo(this, lead);
-  }
-
-  // outcome.ts
-  branchedWorktrees(): readonly OwnedWorktree[] {
-    return outcomeImpl.branchedWorktrees(this);
-  }
-  branchedWorktree(id: agent.ID, name: agent.Name): OwnedWorktree {
-    return outcomeImpl.branchedWorktree(this, id, name);
-  }
-
-  // route.ts
-  requireLead(caller: agent.ID): void {
-    routeImpl.requireLead(this, caller);
-  }
-  requireAgent(caller: agent.ID): void {
-    routeImpl.requireAgent(this, caller);
-  }
-  recipient(from: agent.ID, to: agent.Name): agent.Agent {
-    return routeImpl.recipient(this, from, to);
-  }
-  userCopyTo(id: agent.ID): Maybe<agent.Agent> {
-    return routeImpl.userCopyTo(this, id);
-  }
-
-  // spawn.ts
-  requireSpawnable(proposed: branch.Name): branch.Name {
-    return spawnImpl.requireSpawnable(this, proposed);
-  }
-  planSpawn(c: Checkout, b: branch.Name, touched: boolean): SpawnPlan {
-    return spawnImpl.planSpawn(this, c, b, touched);
-  }
-  addAgent(a: agent.Agent): Task {
-    return spawnImpl.addAgent(this, a);
-  }
 }
 
 // タスクのディレクトリ <ws.dir>/tasks/<name.dirName()> を返す。
@@ -444,8 +345,8 @@ export function createWithLead(
     workspace: ws.name,
     name,
     dir: dirFor(ws, name),
-    mode: modeLead,
-    lead: { ok: true, value: lead },
+    mode: "lead",
+    lead,
     agents: [],
     checkouts: cs,
   });

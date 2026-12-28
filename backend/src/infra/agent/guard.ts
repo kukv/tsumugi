@@ -31,14 +31,14 @@ export async function checkTool(
 ): Promise<GuardVerdict> {
   try {
     signal?.throwIfAborted();
-    if (!guard.isLeadGuard(scope) && scope.worktree.isZero()) {
+    if (scope.kind !== "lead" && scope.worktree.isZero()) {
       return { deny: true, reason: reasonNoWorktree };
     }
     if (toolName === "Agent") {
       return checkAgent(input);
     }
     const fields = readFields(input);
-    if (!fields.ok) {
+    if (fields === undefined) {
       return { deny: true, reason: reasonUnreadable };
     }
     const { filePath, notebookPath, command } = fields;
@@ -49,9 +49,8 @@ export async function checkTool(
       command,
       cwd,
     };
-    const d = guard.isLeadGuard(scope)
-      ? await decideLeadAsync(req, scope, signal)
-      : await decideAgentAsync(req, scope, signal);
+    const d =
+      scope.kind === "lead" ? await decideLeadAsync(req, scope, signal) : await decideAgentAsync(req, scope, signal);
     return d.deny ? { deny: true, reason: d.reason } : allow;
   } catch {
     return { deny: true, reason: reasonFailed };
@@ -93,7 +92,7 @@ async function decideLeadAsync(
 
 // checkAgent は Agent の呼び出しを判定する。isolation: "worktree" は CLI が自分で git worktree とブランチを作るので、
 // EnterWorktree と同じく拒否する。ほかの呼び出し(isolation が無い・"remote")は通す(子のエージェントの道具にもフックが掛かる)。
-// 入力が object でないときと、isolation が文字列でないときは読めないとする。
+// 入力が object でないときと、isolation が文字列でないときは読めないとして undefined を返す。
 function checkAgent(input: unknown): GuardVerdict {
   if (typeof input !== "object" || input === null || Array.isArray(input)) {
     return { deny: true, reason: reasonUnreadable };
@@ -104,16 +103,14 @@ function checkAgent(input: unknown): GuardVerdict {
   return isolation === "worktree" ? { deny: true, reason: guard.reasonBranch } : allow;
 }
 
-type Fields =
-  | { readonly ok: true; readonly filePath: string; readonly notebookPath: string; readonly command: string }
-  | { readonly ok: false };
+type Fields = { readonly filePath: string; readonly notebookPath: string; readonly command: string };
 
 // 入力から、判定に使う項目を取り出す。無い項目は ""。
-// 項目があるのに文字列でない(数・null・配列・object)ときと、入力が object でないときは読めないとする。
+// 項目があるのに文字列でない(数・null・配列・object)ときと、入力が object でないときは読めないとして undefined を返す。
 // 文字列でない値を "" にそろえるだけだと、command が "" の Bash を decide が許してしまうため。
-function readFields(input: unknown): Fields {
+function readFields(input: unknown): Fields | undefined {
   if (typeof input !== "object" || input === null || Array.isArray(input)) {
-    return { ok: false };
+    return undefined;
   }
   const rec = input as Record<string, unknown>;
   const out = { filePath: "", notebookPath: "", command: "" };
@@ -124,10 +121,10 @@ function readFields(input: unknown): Fields {
   ] as const) {
     const v = rec[key];
     if (v === undefined) continue;
-    if (typeof v !== "string") return { ok: false };
+    if (typeof v !== "string") return undefined;
     out[field] = v;
   }
-  return { ok: true, ...out };
+  return out;
 }
 
 // 判定(guard.decide と guard.decideLead)の resolve は同期の関数なので、fs を同期で歩かないよう 2 回に分けて呼ぶ。

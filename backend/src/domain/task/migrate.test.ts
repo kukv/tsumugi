@@ -8,8 +8,8 @@ describe("TestMigrateSolo", () => {
   test("MigrateSolo", () => {
     const solo = soloTask("github.com/kukv/stratus");
     const lead = agent.newLead(agent.newID(), solo.dir);
-    const got = solo.migrateSolo(lead);
-    expect(got.hasLead()).toBe(true);
+    const got = task.migrateSolo(solo, lead);
+    expect(got.mode).toBe("lead");
     expect(leadOf(got).id).toEqual(lead.id);
     // 元のエージェントはリードにならず、そのまま agents に残る
     expect(got.agents).toEqual(solo.agents);
@@ -22,21 +22,21 @@ describe("TestMigrateSolo", () => {
     expect(c?.repo).toEqual(a.repo);
     expect(c?.repoDir).toEqual(a.repoDir);
     // リードの worktree は無い(元のエージェントが使っている)
-    expect(got.leadCheckouts()).toEqual([]);
+    expect(task.leadCheckouts(got)).toEqual([]);
     expect(got.agentWorktrees()).toEqual([a.worktree]);
     // 元のタスクは変わらない
-    expect(solo.isSolo()).toBe(true);
+    expect(solo.mode).toBe("solo");
     expect(solo.checkouts).toHaveLength(0);
     // 2 回目
-    expect(() => got.migrateSolo(lead)).toThrow(ConflictError);
-    expect(() => got.migrateSolo(lead)).toThrow("いまの状態ではできません: このタスクにはもうリードがいます");
+    expect(() => task.migrateSolo(got, lead)).toThrow(ConflictError);
+    expect(() => task.migrateSolo(got, lead)).toThrow("いまの状態ではできません: このタスクにはもうリードがいます");
   });
 });
 
 describe("TestMigratedTaskPlansSecondAgent", () => {
   test("MigratedTaskPlansSecondAgent", () => {
     const got = migrated(soloTask("github.com/kukv/stratus"));
-    const p = got.planSpawn(mustCheckout(got, "stratus"), mustBranch("feature/x"), false);
+    const p = task.planSpawn(got, mustCheckout(got, "stratus"), mustBranch("feature/x"), false);
     expect(p.newWorktree).toBe(true);
     expect(p.name.toString()).toBe("stratus-2");
     expect(p.branch.toString()).toBe("feature/x-2");

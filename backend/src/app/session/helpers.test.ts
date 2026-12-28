@@ -4,7 +4,6 @@ import * as agent from "../../domain/agent/agent";
 import * as branch from "../../domain/branch/branch";
 import * as command from "../../domain/command/command";
 import * as fspath from "../../domain/fspath/fspath";
-import type { Maybe } from "../../domain/maybe";
 import * as model from "../../domain/model/model";
 import * as repo from "../../domain/repo/repo";
 import type * as sandbox from "../../domain/sandbox/sandbox";
@@ -27,7 +26,7 @@ export const probeSpec: StartOptions = {
   cwd: fspathtest.abs("/app/support"),
   systemPrompt: "",
   choice: model.defaultChoice,
-  resume: agent.zeroSessionID,
+  resume: undefined,
   resumeAt: "",
   pluginDir: fspath.zeroAbs,
   env: [],
@@ -35,8 +34,8 @@ export const probeSpec: StartOptions = {
   allowedTools: [],
   disallowedTools: [],
   readable: [],
-  guard: { ok: false },
-  sandbox: { ok: false },
+  guard: undefined,
+  sandbox: undefined,
   tools: [],
 };
 
@@ -59,8 +58,8 @@ export type Env = {
   failSpec: (err: unknown) => void;
   // tick は時計を 1 秒進める(既定では now で止まっている)。
   tick: () => void;
-  // setSandbox は以後の起動の指定に入れるサンドボックスの範囲を決める(既定は ok が false)。
-  setSandbox: (s: Maybe<sandbox.Scope>) => void;
+  // setSandbox は以後の起動の指定に入れるサンドボックスの範囲を決める(既定は undefined)。
+  setSandbox: (s: sandbox.Scope | undefined) => void;
 };
 
 // newTask はリードとエージェント 1 体のタスクを作る。sid が空でなければセッション ID を持たせる。
@@ -74,7 +73,7 @@ export function newTask(name: string, sid: string): task.Task {
     fspathtest.abs("/ws/alpha/tasks/fix-login/" + name),
     branch.newName("fix-login"),
     branch.newName("main"),
-    agent.approvalApproved,
+    "approved",
   );
   if (sid !== "") {
     a = a.withSession(agent.newSessionID(sid));
@@ -103,8 +102,8 @@ export function newEnvWith(tk: task.Task, ctxs: sessiontest.ContextStore = new s
   const first = tk.agents[0];
   if (first === undefined) throw new Error("エージェントのいないタスクです");
   let clock = now;
-  let specErr: Maybe<unknown> = { ok: false };
-  let sb: Maybe<sandbox.Scope> = { ok: false };
+  let specErr: unknown;
+  let sb: sandbox.Scope | undefined;
   let messages = 0; // 発言の ID は m1 から順に付ける
   const e = {
     cli: new sessiontest.Adapter(watch),
@@ -124,9 +123,9 @@ export function newEnvWith(tk: task.Task, ctxs: sessiontest.ContextStore = new s
       clock = new Date(clock.getTime() + 1000);
     },
     failSpec: (err: unknown) => {
-      specErr = { ok: true, value: err };
+      specErr = err;
     },
-    setSandbox: (s: Maybe<sandbox.Scope>) => {
+    setSandbox: (s: sandbox.Scope | undefined) => {
       sb = s;
     },
   };
@@ -143,12 +142,12 @@ export function newEnvWith(tk: task.Task, ctxs: sessiontest.ContextStore = new s
     applied: e.applied,
     contexts: e.ctxs,
     spec: async (t, a) => {
-      if (specErr.ok) throw specErr.value;
+      if (specErr !== undefined) throw specErr;
       return {
         cwd: a.worktree,
         systemPrompt: "role",
         choice: t.choice,
-        resume: agent.zeroSessionID,
+        resume: undefined,
         resumeAt: "",
         pluginDir: fspath.zeroAbs,
         env: specEnv,
@@ -156,7 +155,7 @@ export function newEnvWith(tk: task.Task, ctxs: sessiontest.ContextStore = new s
         allowedTools: [],
         disallowedTools: [],
         readable: [],
-        guard: { ok: false },
+        guard: undefined,
         sandbox: sb,
         tools: [],
       };
@@ -188,14 +187,14 @@ export function events(e: Env): Promise<timeline.Event[]> {
 
 export async function permissionItem(e: Env, requestID: string): Promise<timeline.Item> {
   const items = await e.m.timeline(e.id);
-  const it = items.find((it) => timeline.isItemPermission(it.kind) && it.requestID === requestID);
+  const it = items.find((it) => it.kind === "permission" && it.requestID === requestID);
   if (it === undefined) throw new Error(`no permission item ${requestID}`);
   return it;
 }
 
 export async function questionItem(e: Env, requestID: string): Promise<timeline.Item> {
   const items = await e.m.timeline(e.id);
-  const it = items.find((it) => timeline.isItemQuestion(it.kind) && it.requestID === requestID);
+  const it = items.find((it) => it.kind === "question" && it.requestID === requestID);
   if (it === undefined) throw new Error(`no question item ${requestID}`);
   return it;
 }
@@ -216,7 +215,7 @@ export function describeEvents(evs: readonly Event[]): string[] {
 
 export function permissionEvent(requestID: string): timeline.Event {
   return new timeline.Event({
-    kind: timeline.kindPermission,
+    kind: "permission_request",
     at: now,
     requestID,
     toolName: "Bash",
@@ -226,15 +225,15 @@ export function permissionEvent(requestID: string): timeline.Event {
 
 export function cancelEvent(requestID: string): timeline.Event {
   return new timeline.Event({
-    kind: timeline.kindPermissionResolved,
+    kind: "permission_resolved",
     at: now,
     requestID,
-    outcome: timeline.outcomeExpired,
+    outcome: "expired",
   });
 }
 
 export function turnEnd(): timeline.Event {
-  return new timeline.Event({ kind: timeline.kindTurnEnd, at: now });
+  return new timeline.Event({ kind: "turn_end", at: now });
 }
 
 // resolvedEvents は、保存した記録と発行した記録のうち、requestID の permission_resolved をそれぞれ返す。
@@ -242,12 +241,12 @@ export async function resolvedEvents(
   e: Env,
   requestID: string,
 ): Promise<{ saved: timeline.Event[]; published: timeline.Event[] }> {
-  const saved = (await events(e)).filter((ev) => timeline.isPermissionResolved(ev.kind) && ev.requestID === requestID);
+  const saved = (await events(e)).filter((ev) => ev.kind === "permission_resolved" && ev.requestID === requestID);
   const published: timeline.Event[] = [];
   for (const ev of e.rec.events()) {
     if (
       ev.type === "AgentEventAppended" &&
-      timeline.isPermissionResolved(ev.event.kind) &&
+      ev.event.kind === "permission_resolved" &&
       ev.event.requestID === requestID
     ) {
       published.push(ev.event);
@@ -273,7 +272,7 @@ export const askInput = {
 
 export function questionEvent(requestID: string): timeline.Event {
   return new timeline.Event({
-    kind: timeline.kindPermission,
+    kind: "permission_request",
     at: now,
     requestID,
     toolName: "AskUserQuestion",
@@ -294,7 +293,7 @@ export function waitCommands(e: Env, want: command.Command[]): Promise<void> {
 
 // fromEvent は from から届いたメッセージの記録を作る。
 export function fromEvent(from: string, text: string): timeline.Event {
-  return new timeline.Event({ kind: timeline.kindMessage, at: now, role: timeline.roleUser, from, text });
+  return new timeline.Event({ kind: "message", at: now, role: "user", from, text });
 }
 
 export function deliver(e: Env, ev: timeline.Event): Promise<void> {
@@ -308,8 +307,8 @@ export function queued(e: Env): Promise<timeline.Event[]> {
 // lose は claude と同じく、再開するセッションが無いことを知らせて終わる。
 export function lose(e: Env): void {
   const p = e.cli.last();
-  p.emit(new timeline.Event({ kind: timeline.kindSessionLost, at: now }));
-  p.emit(new timeline.Event({ kind: timeline.kindError, at: now, text: "claude が終了しました（コード 1）" }));
+  p.emit(new timeline.Event({ kind: "session_lost", at: now }));
+  p.emit(new timeline.Event({ kind: "error", at: now, text: "claude が終了しました（コード 1）" }));
   p.close();
 }
 

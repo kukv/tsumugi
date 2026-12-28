@@ -86,7 +86,7 @@ export function newTask(): task.Task {
       fspathtest.abs("/w/main/tasks/x-を直す/tsumugi"),
       branchName("fix/x"),
       branchName("main"),
-      agent.approvalApproved,
+      "approved",
     )
     .withSession(sessionID("sess-1"));
   // ソロのタスク(移す前の保存データにある形)。保存と読み込みはこの形も通す
@@ -98,7 +98,7 @@ export function newTask(): task.Task {
     name,
     branch: a.branch,
     dir: task.dirFor(ws, name),
-    mode: task.modeSolo,
+    mode: "solo",
     agents: [a],
   });
 }
@@ -138,9 +138,9 @@ export function newLeadTask(): task.Task {
     first.worktree,
     br,
     first.base,
-    agent.approvalApproved,
+    "approved",
   );
-  const tk = task.createWithLead(task.newID(), ws, name, o, cs).withBranch(br);
+  const tk = task.withBranch(task.createWithLead(task.newID(), ws, name, o, cs), br);
   return tk.with({ agents: [...tk.agents, a] });
 }
 

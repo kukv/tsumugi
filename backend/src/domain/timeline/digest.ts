@@ -20,10 +20,10 @@ const digestSep = "\n\n";
 export function digest(events: readonly event.Event[], agentName: string): string {
   const blocks: string[] = [];
   for (const ev of current(events)) {
-    if (!event.isMessage(ev.kind)) continue;
-    if (event.isUser(ev.role) && ev.from === "" && ev.to === "") {
+    if (ev.kind !== "message") continue;
+    if (ev.role === "user" && ev.from === "" && ev.to === "") {
       blocks.push(digestBlock("利用者", ev.text));
-    } else if (event.isAssistant(ev.role)) {
+    } else if (ev.role === "assistant") {
       blocks.push(digestBlock(agentName, ev.text));
     }
   }
@@ -36,12 +36,12 @@ export function digest(events: readonly event.Event[], agentName: string): strin
 export function recap(events: readonly event.Event[], name: string): string {
   const blocks: string[] = [];
   for (const ev of current(events)) {
-    if (event.isToolUse(ev.kind)) {
+    if (ev.kind === "tool_use") {
       const { peer, text } = relayInput(ev);
       if (text !== "") blocks.push(digestBlock(name + " → " + peer, text));
-    } else if (!event.isMessage(ev.kind) || ev.from === event.fromAppToUser) {
+    } else if (ev.kind !== "message" || ev.from === event.fromAppToUser) {
       continue;
-    } else if (event.isAssistant(ev.role)) {
+    } else if (ev.role === "assistant") {
       blocks.push(digestBlock(name, ev.text));
     } else if (ev.from === event.fromApp) {
       blocks.push(digestBlock("tsumugi アプリ", ev.text));

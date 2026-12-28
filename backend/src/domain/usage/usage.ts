@@ -1,5 +1,4 @@
 // プランの使用率(5 時間と週の枠)と、セッションのコンテキストの使用率。
-import type { Maybe } from "../maybe";
 
 // コンテキストの使用率が高いとみなす割合(%)。これを超えたら高い。
 export const highContextPercent = 80;
@@ -8,25 +7,25 @@ export const highContextPercent = 80;
 export class Window {
   // 使った割合(%)。
   readonly percent: number;
-  // 枠が戻る時刻。分からなければ ok が false。
-  readonly resetsAt: Maybe<Date>;
+  // 枠が戻る時刻。分からなければ undefined。
+  readonly resetsAt: Date | undefined;
 
-  constructor(init: { readonly percent: number; readonly resetsAt?: Maybe<Date> }) {
+  constructor(init: { readonly percent: number; readonly resetsAt?: Date }) {
     this.percent = init.percent;
-    this.resetsAt = init.resetsAt ?? { ok: false };
+    this.resetsAt = init.resetsAt;
   }
 }
 
 // Plan はプランの使用率。取れた枠だけを持つ。
 export class Plan {
-  readonly fiveHour: Maybe<Window>;
-  readonly weekly: Maybe<Window>;
+  readonly fiveHour: Window | undefined;
+  readonly weekly: Window | undefined;
   // 取った時刻。
   readonly takenAt: Date;
 
-  constructor(init: { readonly fiveHour?: Maybe<Window>; readonly weekly?: Maybe<Window>; readonly takenAt: Date }) {
-    this.fiveHour = init.fiveHour ?? { ok: false };
-    this.weekly = init.weekly ?? { ok: false };
+  constructor(init: { readonly fiveHour?: Window; readonly weekly?: Window; readonly takenAt: Date }) {
+    this.fiveHour = init.fiveHour;
+    this.weekly = init.weekly;
     this.takenAt = init.takenAt;
   }
 

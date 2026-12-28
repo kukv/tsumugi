@@ -15,8 +15,8 @@ import { canon, foldCommand, foldKey, key, type PathStyle, spellings, styleOf } 
 
 export { decideLead, type LeadScope } from "./lead";
 export { reasonBranch } from "./parts";
-export { type AgentGuard, type GuardScope, isLeadGuard, type LeadGuard, type LeadWorktrees } from "./scope";
-export { canon, isAbs, isWindows, key, type PathStyle, styleOf, styleUnix, styleWindows } from "./pathstyle";
+export { type AgentGuard, type GuardScope, type LeadGuard, type LeadWorktrees } from "./scope";
+export { canon, isAbs, key, type PathStyle, styleOf } from "./pathstyle";
 
 // CLI から届いた道具の呼び出しの生の値。
 // path は Edit / Write / MultiEdit の file_path か、NotebookEdit の notebook_path。

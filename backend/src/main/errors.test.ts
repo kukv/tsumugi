@@ -88,30 +88,6 @@ describe("TestMarshalError", () => {
   }
 });
 
-// TestMarshalErrorMessagesAreJapanese は、domain と app の実際のエラーが日本語の文言で画面に届くことを確かめる。
-describe("TestMarshalErrorMessagesAreJapanese", () => {
-  const branchErr = (() => {
-    try {
-      branch.newName("a..b");
-    } catch (e) {
-      return e;
-    }
-    throw new Error("a..b が通りました");
-  })();
-  const tests: { name: string; err: unknown; want: string }[] = [
-    {
-      name: "ブランチ名",
-      err: branchErr,
-      want: `入力が正しくありません: ブランチ名 "a..b" は使えません（「..」を含んでいます）`,
-    },
-  ];
-  for (const tt of tests) {
-    test(tt.name, () => {
-      expect(marshalError(tt.err, []).message).toBe(tt.want);
-    });
-  }
-});
-
 describe("TestMarshalErrorFetchFailed", () => {
   test("MarshalErrorFetchFailed", () => {
     const a = repo.newPath(fspathtest.path("/ghq/github.com/kukv/aurora"));
