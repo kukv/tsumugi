@@ -34,7 +34,16 @@ export const maxRequestTime = Infinity;
 
 // 失敗の中身。code ごとに添える値がある。need_base は repo・repoPath と candidates、fetch_failed は repos と reasons
 export type ApiErrorBody = {
-  code: "validation" | "not_found" | "conflict" | "need_base" | "fetch_failed" | "internal";
+  code:
+    | "validation"
+    | "not_found"
+    | "conflict"
+    | "need_base"
+    | "fetch_failed"
+    | "internal"
+    // 手元以外の PC への要求だけが返す(remote.ts の remoteCall)
+    | "unavailable"
+    | "unknown_outcome";
   message: string;
   repo?: string;
   repoPath?: string;
