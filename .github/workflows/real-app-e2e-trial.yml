@@ -1,0 +1,57 @@
+# 試し。マージしない。本物のアプリを動かす E2E を確かめる
+name: real app E2E trial
+
+on:
+  pull_request:
+    branches: [refactor-ts-foundation-6]
+
+permissions:
+  contents: read
+
+jobs:
+  trial:
+    if: github.head_ref == 'real-app-e2e-trial'
+    runs-on: macos-latest
+    timeout-minutes: 15
+    env:
+      MISE_TASK_RUN_AUTO_INSTALL: "false"
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: "26.15.1"
+          package-manager-cache: false
+
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          install_args: bun http:hutch
+
+      - name: Install
+        run: bun install --frozen-lockfile
+
+      - name: Build
+        run: mise run build
+
+      - name: Build tools
+        working-directory: e2e
+        run: |
+          bun build --compile fake-claude.ts --outfile=dist/bin/claude
+          bun build --compile windows-app/fake-ghq.ts --outfile=dist/bin/ghq
+          app/prepare-macos.sh
+
+      - name: Probe
+        working-directory: e2e
+        run: bun probe/probe.ts "$RUNNER_TEMP/records"
+
+      - name: Upload records
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: records
+          path: ${{ runner.temp }}/records
+          if-no-files-found: ignore
+          retention-days: 7

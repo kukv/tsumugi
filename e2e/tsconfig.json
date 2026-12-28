@@ -21,6 +21,7 @@
   "include": [
     "webkit",
     "windows-app",
+    "probe",
     "fake-claude.ts",
     "temp-home.ts",
     "playwright.config.ts",
