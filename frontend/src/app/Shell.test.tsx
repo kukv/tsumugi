@@ -404,6 +404,28 @@ test("設定を開いて Escape で閉じると、フォーカスが「設定」
   await waitFor(() => expect(document.activeElement).toBe(button("設定")));
 });
 
+test("ワークスペースの作成中に Esc で閉じて設定を開いたら、作成が終わっても設定は閉じない", async () => {
+  let finish = () => {};
+  let tree = sampleTree;
+  const createWorkspace = vi.fn(() => new Promise<void>((resolve) => (finish = resolve)));
+  const { user } = await start({ createWorkspace, tree: async () => tree });
+  await user.keyboard("{Meta>}o{/Meta}");
+  await user.click(await screen.findByRole("button", { name: "新しいワークスペース" }));
+  const creating = await screen.findByRole("dialog", { name: "新しいワークスペース" });
+  await user.type(within(creating).getByLabelText("名前"), "blog{Enter}");
+  await waitFor(() => expect(createWorkspace).toHaveBeenCalledWith("blog"));
+  await user.keyboard("{Escape}");
+  await noDialog();
+  await user.click(screen.getByRole("button", { name: "設定" }));
+  await screen.findByRole("dialog", { name: "設定" });
+
+  tree = [...sampleTree, { ...sampleTree[1], name: "blog", title: "blog", tasks: [], archivedTasks: [] }];
+  finish();
+  // ダイアログを閉じる処理のあとで、作ったワークスペースへ移る。裏の画面なので hidden で引く
+  expect(await screen.findByRole("button", { name: "ワークスペース blog", hidden: true })).toBeTruthy();
+  expect(screen.getByRole("dialog", { name: "設定" })).toBeTruthy();
+});
+
 test("タスクのメニューに「エージェントを追加」は無い", async () => {
   const { user } = await start();
   await user.click(await row("fix-warden-login 対応待ち"));
