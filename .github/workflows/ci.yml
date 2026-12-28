@@ -57,6 +57,46 @@ jobs:
       - name: Build Storybook
         run: bun run build-storybook
 
+  e2e:
+    # 画面から本物のバックエンドまでを通す。アプリの WKWebView に近い macOS の WebKit で流す
+    runs-on: macos-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: "26.15.1"
+          package-manager-cache: false
+
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          install_args: bun
+
+      - name: Install
+        run: bun install --frozen-lockfile
+
+      - name: Install WebKit
+        run: bunx playwright install webkit
+
+      - name: E2E
+        run: bun run e2e
+
+      - name: Upload trace
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-trace
+          path: frontend/test-results
+          if-no-files-found: ignore
+          retention-days: 7
+
   ts:
     # TS 版(backend/)の型検査とテストとビルド。配る OS の両方で流す。
     strategy:

@@ -7,6 +7,8 @@ paths:
   - "backend/src/infra/agent/claude/testdata/**"
   - "frontend/src/testing/**"
   - "backend/scripts/claude-*.ts"
+  - "backend/e2e/**"
+  - "frontend/e2e/**"
 ---
 
 # Testing
@@ -61,6 +63,14 @@ paths:
 - Vitest と Testing Library。隣に `*.test.ts(x)` を置く。偽の `Api` と `ConnectAgentEvents` を `AppContextProvider` で渡す。
 - 利用者の操作と表示で確かめ、state や hook の呼び出しを確かめない。純粋な補助関数は関数ごとに確かめる。
 
+### E2E
+
+- 画面から本物のバックエンドまでの大きな流れだけを確かめる。細かい場合分けは単体のテストに書く。
+- 偽物は Electrobun(`Host`)と利用者の環境(`System`。claude もここ)だけ。本体に E2E 用の分岐を足さない。
+- 画面とバックエンドの子プロセスは標準入出力でつなぎ、ポートを開かない。画面の側から backend の値を import しない(`rpc/` の型だけ)。
+- 要素は役割と見えている名前で引く。待つのは画面の変化で、決まった時間で寝ない。
+- `frontend/e2e/` は Playwright だけが流し、Vitest は `src/` だけを見る。
+
 ### push の前に
 
 - `mise run test`・`typecheck`・`lint`・`web-lint`・`web-test` と `cd backend && bunx oxfmt --check`、`cd frontend && bun run format:check`・`bunx tsc`(`rpc/` とのずれも見つかる)。
@@ -69,6 +79,7 @@ paths:
 
 - 意味のないテストは、実装を変えるたびに追従の手間だけを増やす。絞れば、テストが決まりの仕様として読める。
 - 録画は公開のリポに入る。本物の `claude` は時間とお金とログインが要る。
+- E2E は遅く、落ちたときに原因が絞りにくい。結線の切れ目だけを任せれば、少ない本数で足りる。
 - 寝て待つテストと、`return` で抜けるテストは、壊れていても通る。
 
 ## How to apply
