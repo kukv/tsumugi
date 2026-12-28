@@ -83,15 +83,10 @@ describe("使える版", () => {
     ]);
     expect(state.saved).toEqual(["Ubuntu"]);
     expect(state.specs).toHaveLength(1);
-    const { id, kind, name, restricted, dialLimitMs, authenticate } = state.specs[0] as MachineSpec;
-    expect({ id, kind, name, restricted }).toEqual({
-      id: "wsl:Ubuntu",
-      kind: "wsl",
-      name: "Ubuntu",
-      restricted: false,
-    });
-    expect(dialLimitMs).toBeGreaterThan(60_000);
-    expect(await authenticate(undefined as never)).toMatchObject({ ok: true });
+    const m = state.specs[0];
+    expect(m).toMatchObject({ id: "wsl:Ubuntu", kind: "wsl", name: "Ubuntu", restricted: false });
+    expect(m?.dialLimitMs).toBeGreaterThan(60_000);
+    expect(await m?.authenticate(undefined as never)).toMatchObject({ ok: true });
     await wsl.set("Ubuntu", false);
     expect(state.saved).toEqual([]);
     expect(state.running).toEqual([]);

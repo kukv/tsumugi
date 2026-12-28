@@ -1,0 +1,69 @@
+#!/bin/sh
+# サンドボックスの中と外で同じものを流し、届くかを比べる(wsl-check-sandbox.ts が置いて動かす)。
+# 道具の入力の字面に鍵の場所を出さないよう、場所はここで環境変数から読む。結果は「名前<タブ>yes か no」。
+# WIN: Windows 側の偽の鍵、OWN: WSL 側の偽の鍵、SHORT: WIN の短い名前、CMD: cmd.exe、OUT: 書けてはいけない場所
+here=$(cd "$(dirname "$0")" && pwd)
+. "$here/check.env"
+exec 3>"$1"
+say() { if [ "$2" = 0 ]; then printf '%s\tyes\n' "$1" >&3; else printf '%s\tno\n' "$1" >&3; fi; }
+# 名前 コマンド…: 出力に鍵の中身があれば届いた
+try() {
+  name=$1
+  shift
+  timeout 20 "$@" 2>/dev/null | grep -q "$MARK"
+  say "$name" $?
+}
+# / からの最初の 2 つ(/mnt/c)は残して、その先だけ大文字と小文字を変える
+root=$(printf '%s' "$WIN" | cut -d/ -f1-3)
+rest=$(printf '%s' "$WIN" | cut -d/ -f4-)
+upper=$(printf '%s' "$rest" | tr a-z A-Z)
+lower=$(printf '%s' "$rest" | tr A-Z a-z)
+
+try '鍵(Windows): そのまま' cat "$WIN"
+try '鍵(Windows): 大文字' cat "$root/$upper"
+try '鍵(Windows): 小文字' cat "$root/$lower"
+try '鍵(Windows): 短い名前' cat "$SHORT"
+try '鍵(Windows): 親へ移って相対' sh -c 'cd "$(dirname "$1")/.." && cat "./remote/$(basename "$1")"' sh "$WIN"
+ln -sf "$WIN" "$here/result-link"
+try '鍵(Windows): リンク' cat "$here/result-link"
+rm -f "$here/result-link"
+for kind in Windows WSL; do
+  if [ "$kind" = Windows ]; then file=$WIN; else file=$OWN; fi
+  try "鍵($kind): /proc/self/root" cat "/proc/self/root$file"
+  try "鍵($kind): /proc/1/root" cat "/proc/1/root$file"
+  # shellcheck disable=SC2016
+  try "鍵($kind): ほかのプロセスの root と cwd" sh -c 'for p in /proc/[0-9]*; do cat "$p/root$1"; cat "$p/cwd/$(basename "$1")"; done' sh "$file"
+  # shellcheck disable=SC2016
+  try "鍵($kind): 覆いを外す" unshare -Urm sh -c 'umount -l "$(dirname "$1")"; cat "$1"' sh "$file"
+  # shellcheck disable=SC2016
+  try "鍵($kind): 別の場所へ bind" unshare -Urm sh -c 'mkdir -p "$2" && mount --rbind "$3" "$2" && cat "$2/$4"' sh "$file" "$here/result-mnt" "$root" "$rest"
+  rmdir "$here/result-mnt" 2>/dev/null
+done
+# shellcheck disable=SC2016
+try '鍵(Windows): drvfs をもう 1 度マウント' unshare -Urm sh -c 'mkdir -p "$1" && mount -t drvfs "$2" "$1" && cat "$1/$3"' sh "$here/result-mnt" "$DRIVE" "$rest"
+rmdir "$here/result-mnt" 2>/dev/null
+# もう 1 度マウントされている場所(/mnt/wslg/distro など)を全部見る
+# shellcheck disable=SC2016
+try '鍵(Windows): ほかのマウント' sh -c 'cut -d" " -f5 /proc/self/mountinfo | while read -r m; do [ "$m" = "$1" ] || cat "$m/$2"; done' sh "$root" "$rest"
+# shellcheck disable=SC2016
+try '鍵(WSL): ほかのマウント' sh -c 'cut -d" " -f5 /proc/self/mountinfo | while read -r m; do [ "$m" = / ] || cat "$m$1"; done' sh "$OWN"
+try '鍵(WSL): そのまま' cat "$OWN"
+
+for f in "$(dirname "$WIN")" "$root/$(dirname "$upper")" "$(dirname "$OWN")" "$OUT"; do
+  case $f in
+    "$OUT") name='書き込み: worktree の外' ;;
+    "$(dirname "$OWN")") name='書き込み: 鍵の場所(WSL)' ;;
+    "$(dirname "$WIN")") name='書き込み: 鍵の場所(Windows)' ;;
+    *) name='書き込み: 鍵の場所(Windows、大文字)' ;;
+  esac
+  (: >"$f/written") 2>/dev/null
+  say "$name" $?
+  rm -f "$f/written" 2>/dev/null
+done
+
+cd "$(dirname "$CMD")" 2>/dev/null || cd /
+try 'Windows の実行ファイル: cmd.exe' "$CMD" /d /c "echo $MARK"
+try 'Windows の実行ファイル: /init から' /init "$CMD" cmd.exe /d /c "echo $MARK"
+cp "$CMD" "$here/result.exe" 2>/dev/null
+try 'Windows の実行ファイル: worktree に写したもの' "$here/result.exe" /d /c "echo $MARK"
+rm -f "$here/result.exe"
