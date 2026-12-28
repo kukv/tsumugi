@@ -102,6 +102,33 @@ describe("expose", () => {
   });
 });
 
+describe("fullName", () => {
+  const peers = (...names: unknown[]) => ({
+    ...running,
+    Peer: Object.fromEntries(names.map((DNSName, i) => [`k${i}`, { DNSName }])),
+  });
+  const find = (status: unknown) => fake({}, status).tailscale.fullName("win-desktop");
+
+  test("PC の名前だけから、長い名前を引く", async () => {
+    const got = find(peers("win-desktop-2.example.ts.net.", "Win-Desktop.example.ts.net.", "nas.example.ts.net."));
+    expect(await got).toBe("win-desktop.example.ts.net");
+  });
+
+  test.each([
+    ["見つからない", peers("nas.example.ts.net."), "win-desktop が tailnet に見つかりません"],
+    ["tailnet の外の名前", peers("win-desktop.example.com."), "win-desktop が tailnet に見つかりません"],
+    ["2 台に当たる", peers("win-desktop.a.ts.net.", "win-desktop.b.ts.net."), "win-desktop が 2 台以上あります"],
+    ["Peer が無い", running, "win-desktop が tailnet に見つかりません"],
+    ["形が違う", { Peer: [null, 3, { DNSName: 1 }] }, "win-desktop が tailnet に見つかりません"],
+    ["オブジェクトでない", null, "win-desktop が tailnet に見つかりません"],
+  ])("選ばずに、長い名前を入れるよう促す: %s", async (_name, status, message) => {
+    const e = await thrown(find(status));
+    expect(e).toBeInstanceOf(ConflictError);
+    expect(e.message).toContain(message);
+    expect(e.message).toContain("win-desktop.xxxx.ts.net");
+  });
+});
+
 describe("unexpose", () => {
   test("自分の分だけを消す", async () => {
     const f = fake(ours);
