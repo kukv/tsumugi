@@ -114,6 +114,29 @@ func visible(_ app: AXUIElement, _ e: AXUIElement) -> Bool {
   }
 }
 
+// 確かめ用: 隠れているとみなした理由
+func why(_ app: AXUIElement, _ e: AXUIElement) -> String {
+  var frame = CGRect.zero
+  guard let value = attribute(e, "AXFrame") else { return "枠がありません" }
+  AXValueGetValue(value as! AXValue, .cgRect, &frame)
+  var lines = ["枠=\(frame)"]
+  for (label, root) in [("アプリ", app), ("全体", AXUIElementCreateSystemWide())] {
+    var hit: AXUIElement?
+    let error = AXUIElementCopyElementAtPosition(root, Float(frame.midX), Float(frame.midY), &hit)
+    var chain: [String] = []
+    while let c = hit, chain.count < 12 {
+      var pid: pid_t = 0
+      AXUIElementGetPid(c, &pid)
+      chain.append("\(string(c, kAXRoleAttribute))「\(name(c).prefix(30))」pid=\(pid) 同じ=\(CFEqual(c, e))")
+      hit = element(c, kAXParentAttribute)
+    }
+    lines.append("\(label): \(error.rawValue) \(chain.joined(separator: " < "))")
+  }
+  lines.append("前にある=\(NSRunningApplication(processIdentifier: pid)?.isActive ?? false)")
+  lines.append("前のアプリ=\(NSWorkspace.shared.frontmostApplication?.localizedName ?? "")")
+  return lines.joined(separator: "\n")
+}
+
 let args = Array(CommandLine.arguments.dropFirst())
 if args == ["trusted"] {
   output(AXIsProcessTrusted() ? ["trusted": true] : ["trusted": false])
@@ -147,7 +170,7 @@ case "press":
   if args[2] != "menuitem" {
     // 画面の外にあれば、見える所まで送る(送れない要素もあるので、結果は下で見る)
     AXUIElementPerformAction(e, "AXScrollToVisible" as CFString)
-    if !visible(app, e) { fail("隠れていて押せません") }
+    if !visible(app, e) { fail("隠れていて押せません\n\(why(app, e))") }
   }
   let pressed = AXUIElementPerformAction(e, kAXPressAction as CFString)
   if pressed != .success { fail("押したあとの返事がありません(AXError \(pressed.rawValue))", code: 2) }
