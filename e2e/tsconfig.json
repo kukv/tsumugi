@@ -20,6 +20,7 @@
   // 画面とバックエンドのコードが使う宣言(CSS と Markdown の import、埋め込む版)も読む
   "include": [
     "webkit",
+    "windows-app",
     "fake-claude.ts",
     "temp-home.ts",
     "playwright.config.ts",

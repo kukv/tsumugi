@@ -10,5 +10,8 @@ export default defineConfig({
   projects: [
     // 画面とバックエンドを、macOS の WKWebView に近い WebKit で通す
     { name: "webkit", testDir: "webkit", use: { ...devices["Desktop Safari"] } },
+    // 配るのと同じビルドのアプリを、Windows でそのまま動かす。
+    // trace は、つないだアプリが終わるのとぶつかって落ちるので取らない(原因はアプリの出力で追う)
+    { name: "windows-app", testDir: "windows-app", use: { trace: "off" } },
   ],
 });
