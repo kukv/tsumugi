@@ -94,9 +94,8 @@ describe("TestReposViewEmptyIsNotNil", () => {
   });
 });
 
-// 置き場所を保存したら、既存のワークスペースの取り込みを走らせる
-describe("TestSaveLocationsImports", () => {
-  test("SaveLocationsImports", async () => {
+describe("saveLocations", () => {
+  test("正しくない置き場所は断り、正しければ保存して settings に出る", async () => {
     const e = newEnv([], [], []);
     e.settings.saved = new settings.Settings({ locations: undefined });
 
@@ -112,15 +111,11 @@ describe("TestSaveLocationsImports", () => {
     await expect(e.s.saveLocations({ repoRoots: [fspathtest.path("/src")], workspaceRoot: "" })).rejects.toBeInstanceOf(
       ValidationError,
     );
-    expect(e.wsDirs.scanCalls).toBe(0);
 
     await e.s.saveLocations({
       repoRoots: [fspathtest.path("/src"), fspathtest.path("/ghq")],
       workspaceRoot: fspathtest.path("/w"),
     });
-    expect(e.wsDirs.scanCalls).toBe(1);
-    expect(at(e.wsDirs.scanRoots, 0).toString()).toBe(fspathtest.path("/w"));
-    expect(e.wsRepo.importedFlag).toBe(true);
     const got = await e.s.settings();
     expect(got.ready).toBe(true);
     expect(got.repoRoots).toEqual([fspathtest.path("/src"), fspathtest.path("/ghq")]);
@@ -178,17 +173,6 @@ describe("setSpecReview", () => {
     const { s } = newEnv([alpha()], [], []);
     await s.setSpecReview("alpha", false);
     expect(at(await s.tree(), 0).specReview).toBe(false);
-  });
-
-  test("要らないにすると承認待ちのエージェントを承認済みにして保存し、要るにしても戻さない", async () => {
-    const { tk } = leadTask();
-    const pending = tk.with({ agents: tk.agents.map((a) => a.with({ approval: "pending" })) });
-    const { s, tasks } = newEnv([alphaOf(tk)], [pending], []);
-    await s.setSpecReview("alpha", false);
-    const approved = (await tasks.find(tk.id)).agents.map((a) => a.approval);
-    expect(approved).toEqual(tk.agents.map(() => "approved"));
-    await s.setSpecReview("alpha", true);
-    expect((await tasks.find(tk.id)).agents.map((a) => a.approval)).toEqual(approved);
   });
 
   test("居ない名前は NotFoundError、正しくない名前は入力の誤り", async () => {

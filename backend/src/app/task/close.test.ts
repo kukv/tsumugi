@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import * as branch from "../../domain/branch/branch";
 import { ConflictError } from "../../domain/errors";
 import * as task from "../../domain/task/task";
@@ -164,6 +164,20 @@ describe("TestCloseAfterWorktreeRemovedKeepsUnpushed", () => {
     expect(e.git.methods()).not.toContain("PruneWorktrees");
     expect(e.git.methods()).not.toContain("DeleteBranchIfMerged");
     expect(e.tasks.items.length).toBe(1);
+  });
+});
+
+// タスクはもう無いので、閉じ直すよう伝えない
+describe("メンバーの記録を消せなかったとき", () => {
+  test("タスクは消えたまま、元のエラーを投げる", async () => {
+    const e = newEnv();
+    const tk = await branchedTask(e);
+    const boom = new Error("boom");
+    spyOn(e.outbox, "delete").mockRejectedValue(boom);
+
+    expect(await caught(e.svc.close(tk.id))).toBe(boom);
+    expect(e.tasks.items).toEqual([]);
+    expect(e.stopper.reinstated).toEqual([]);
   });
 });
 

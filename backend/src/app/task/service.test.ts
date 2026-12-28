@@ -430,3 +430,61 @@ describe("TestApprovePendingIn", () => {
     expect(e.pub.events().length).toBe(published);
   });
 });
+
+describe("setSpecReview", () => {
+  test("要らないにすると承認待ちのエージェントを承認済みにし、要るにしても戻さない", async () => {
+    const e = newEnv();
+    const { tk } = await pendingAgent(e);
+    const approvals = async () => (await e.tasks.find(tk.id)).agents.map((a) => a.approval);
+    await e.svc.setSpecReview(tk.workspace, true);
+    expect(await approvals()).toEqual(["pending"]);
+    await e.svc.setSpecReview(tk.workspace, false);
+    expect(await approvals()).toEqual(["approved"]);
+    await e.svc.setSpecReview(tk.workspace, true);
+    expect(await approvals()).toEqual(["approved"]);
+  });
+
+  test("承認済みにするのに失敗したら、切り替えたまま、そのエラーを投げる", async () => {
+    const e = newEnv();
+    const { tk } = await pendingAgent(e);
+    const boom = new Error("boom");
+    e.tasks.updateErr = boom;
+    const set = spyOn(e.deps.specReviews, "setSpecReview");
+    expect(await caught(e.svc.setSpecReview(tk.workspace, false))).toBe(boom);
+    // 元に戻す呼び出しをしない
+    expect(set.mock.calls.map(([, on]) => on)).toEqual([false]);
+  });
+});
+
+describe("createAndSend", () => {
+  test("作ってから、最初の指示をリードに送る", async () => {
+    const e = newEnv();
+    const tk = await e.svc.createAndSend(e.in, "直して");
+    expect(e.tasks.items).toEqual([tk]);
+    expect(e.sender.sent).toEqual([{ id: leadOf(tk).id, text: "直して" }]);
+  });
+
+  test("最初の指示が空なら送らない", async () => {
+    const e = newEnv();
+    await e.svc.createAndSend(e.in, "");
+    expect(e.sender.sent).toEqual([]);
+  });
+
+  test("作れなければ送らない", async () => {
+    const e = newEnv();
+    const boom = new Error("boom");
+    e.tasks.saveErr = boom;
+    expect(await caught(e.svc.createAndSend(e.in, "直して"))).toBe(boom);
+    expect(e.sender.sent).toEqual([]);
+  });
+
+  test("送れなければ、タスクを片づけずに、そのエラーを投げる", async () => {
+    const e = newEnv();
+    const boom = new Error("boom");
+    e.sender.err = boom;
+    expect(await caught(e.svc.createAndSend(e.in, "直して"))).toBe(boom);
+    expect(e.tasks.items.length).toBe(1);
+    expect(e.git.methods()).not.toContain("RemoveWorktree");
+    expect(e.dirs.removed).toEqual([]);
+  });
+});
