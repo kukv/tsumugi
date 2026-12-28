@@ -1,8 +1,8 @@
-// bun から画面へのメッセージ(TsumugiRPC の webview.messages)を、名前ごとの購読者に配る。
+// bun から画面へのメッセージ(LocalRPC の webview.messages)を、名前ごとの購読者に配る。
 // main.tsx が messages を Electroview.defineRPC の受け手に渡し、subscribe をイベントと窓の購読に渡す
-import type { TsumugiRPC } from "../../../backend/src/rpc/schema";
+import type { LocalRPC } from "../../../backend/src/rpc/remote";
 
-export type Messages = TsumugiRPC["webview"]["messages"];
+export type Messages = LocalRPC["webview"]["messages"];
 
 // name のメッセージを受け始め、やめる関数を返す
 export type SubscribeMessages = <K extends keyof Messages>(
@@ -28,13 +28,16 @@ export function createMessageHub(): {
       }
     };
   return {
-    // 型で 5 種類すべてを書かせる。足し忘れると tsc が落ちる
+    // 型で全部の種類を書かせる。足し忘れると tsc が落ちる
     messages: {
       agentEvent: emit("agentEvent"),
       agentStatus: emit("agentStatus"),
       taskChanged: emit("taskChanged"),
       attentionOpen: emit("attentionOpen"),
       windowFrame: emit("windowFrame"),
+      machineChanged: emit("machineChanged"),
+      remoteEvent: emit("remoteEvent"),
+      remoteAttentionOpen: emit("remoteAttentionOpen"),
     },
     subscribe: (name, listener) => {
       const set = listeners.get(name) ?? new Set();

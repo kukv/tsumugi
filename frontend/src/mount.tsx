@@ -16,14 +16,13 @@ import type { SubscribeRemoteMessages } from "./app/remoteEvents";
 import { versionLabel } from "./app/version";
 import "./theme/index.css";
 
-// request は bun への要求、subscribe は bun からのメッセージの購読。
-// remote はリモート接続の要求と購読。bun に受け手ができるまでは渡さず、手元の PC だけを触る
+// request は bun への要求、subscribe は bun からのメッセージの購読。remote はリモート接続の要求と購読
 export function mount(
   root: HTMLElement,
   deps: {
     request: Request;
     subscribe: SubscribeMessages;
-    remote?: { request: RemoteRequest; subscribe: SubscribeRemoteMessages };
+    remote: { request: RemoteRequest; subscribe: SubscribeRemoteMessages };
   },
 ): void {
   const api = createElectrobunApi(deps.request);
@@ -32,7 +31,7 @@ export function mount(
       <QueryClientProvider client={createQueryClient()}>
         <AppContextProvider
           api={api}
-          remote={deps.remote && createRemote(deps.remote, api)}
+          remote={createRemote(deps.remote, api)}
           events={connectElectrobunEvents(deps.subscribe)}
           windowFrame={connectElectrobunWindow(deps.subscribe)}
           platform={platformFromUserAgent(navigator.userAgent)}

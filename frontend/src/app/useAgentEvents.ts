@@ -79,13 +79,18 @@ export function useAgentEvents(onOpen: (target: OpenTarget) => void): void {
   }, [events, keys, queryClient]);
 }
 
-// 手元以外の PC の変化を受けて、その PC のクエリを取り直す。onConnected は、つながるたびに PC の ID を渡して呼ぶ。シェルで 1 回だけ使う
-export function useRemoteEvents(onConnected: (machine: string) => void): void {
+// 手元以外の PC の変化を受けて、その PC のクエリを取り直す。シェルで 1 回だけ使う
+export function useRemoteEvents(handlers: {
+  // つながるたびに、PC の ID を渡して呼ぶ
+  onConnected: (machine: string) => void;
+  // その PC の通知が押された
+  onOpen: (machine: string, target: OpenTarget) => void;
+}): void {
   const { remote, apiOf } = useApp();
   const queryClient = useQueryClient();
-  const onConnectedRef = useRef(onConnected);
+  const handlersRef = useRef(handlers);
   useEffect(() => {
-    onConnectedRef.current = onConnected;
+    handlersRef.current = handlers;
   });
 
   useEffect(() => {
@@ -114,13 +119,17 @@ export function useRemoteEvents(onConnected: (machine: string) => void): void {
         invalidate(queryKeysFor(e.machine), e.event);
         return;
       }
+      if (e.type === "open") {
+        handlersRef.current.onOpen(e.machine, e.target);
+        return;
+      }
       changed.add(e.machine);
       // 短い切断は状態の違いに現れないので、知らせが来るたびに、つながっていれば取り直す
       void queryClient.invalidateQueries({ queryKey: remoteKeys.machines }).then(() => {
         const machines = queryClient.getQueryData<MachineView[]>(remoteKeys.machines) ?? [];
         for (const machine of machines) {
           if (isLocal(machine) || !isOnline(machine) || !changed.delete(machine.id)) continue;
-          onConnectedRef.current(machine.id);
+          handlersRef.current.onConnected(machine.id);
           void refetchAll(machine.id);
         }
       });
