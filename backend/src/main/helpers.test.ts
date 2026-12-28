@@ -25,6 +25,7 @@ import * as settings from "../domain/settings/settings";
 import * as task from "../domain/task/task";
 import * as workspace from "../domain/workspace/workspace";
 import * as fspathtest from "../fspathtest/fspathtest";
+import type { System } from "./core";
 import { type Deps as DesktopDeps, Desktop } from "./desktop";
 import { type Deps, Service } from "./service";
 
@@ -307,4 +308,33 @@ export function leadTask(): { tk: task.Task; o: agent.Lead; a: agent.Agent } {
     "approved",
   );
   return { tk: created.with({ agents: [a, a2] }), o, a };
+}
+
+// fakeSystem は一時ディレクトリ dir を置き場所にし、claude をフェイクにした System。calls に呼ばれた順を残す。
+export function fakeSystem(dir: string, over: Partial<System> = {}) {
+  const calls: string[] = [];
+  const cli = new sessiontest.Adapter(new sessiontest.Watch());
+  const sys: System = {
+    startLog: () => {
+      calls.push("startLog");
+    },
+    importEnv: async () => {
+      calls.push("importEnv");
+    },
+    appSupportDir: () => {
+      calls.push("appSupportDir");
+      return fspath.newAbs(dir);
+    },
+    ghqRoot: async () => {
+      calls.push("ghqRoot");
+      throw new Error("ghq: not found");
+    },
+    cli,
+    checkVersion: async () => {
+      calls.push("checkVersion");
+      return { warning: "" };
+    },
+    ...over,
+  };
+  return { sys, calls, cli };
 }
