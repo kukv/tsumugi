@@ -67,29 +67,18 @@ class Screen {
     if (!r.ok) throw new Error(`「${name}」: ${r.error}`);
     log(`押した: 「${name}」`);
   }
-  // 入れる方法を順に試し、画面が受け取った(accepted)最初の方法で進む
-  async fill(role: string, name: string, text: string, accepted: () => boolean, enter = false): Promise<void> {
+  // 値を直に入れ、画面が受け取るのを待つ。やり直しも、ほかの方法も使わない
+  async fill(role: string, name: string, text: string, accepted: () => boolean): Promise<void> {
     await until(`欄「${name}」が使える`, () => this.find(role, name)?.enabled === true);
-    for (const method of methods) {
-      if (await this.tryFill(role, name, text, method, accepted, enter)) return;
-    }
-    throw new Error(`欄「${name}」に、どの方法でも入れられません`);
+    if (!(await this.tryFill(role, name, text, "set", accepted))) throw new Error(`欄「${name}」に入れられません`);
   }
-  async tryFill(role: string, name: string, text: string, method: Method, accepted: () => boolean, enter = false) {
+  async tryFill(role: string, name: string, text: string, method: Method, accepted: () => boolean) {
     const r = tool("fill", this.pid, role, name, method, text);
     const shown = r.ok && (await passes("欄に出る", () => this.find(role, name)?.value === text, 3_000));
-    const active = () => tool("windows", this.pid).out.trim();
-    if (enter) log(`Enter の前: ${active()} 欄=${JSON.stringify(this.find(role, name))}`);
-    if (r.ok && enter) tool("return", this.pid);
-    let ok = shown && (await passes("画面が受け取る", accepted, 3_000));
-    // 入れ方と、Enter が届かないことの、どちらが原因かを分ける
-    if (shown && !ok && enter) {
-      tool("return", this.pid);
-      ok = await passes("画面が受け取る", accepted, 3_000);
-      log(`Enter をもう一度: 受け取った=${ok} ${active()}`);
-    }
-    log(`入力 ${method}「${name}」: 欄に出た=${shown} 画面が受け取った=${ok} ${r.error}`);
-    return ok;
+    const ok = await passes("画面が受け取る", accepted, 3_000);
+    const value = JSON.stringify(this.find(role, name)?.value);
+    log(`入力 ${method}「${name}」: 欄に出た=${shown} 画面が受け取った=${ok} 欄=${value} ${r.error}`);
+    return shown && ok;
   }
   record(name: string): void {
     writeFileSync(path.join(records, `${name}.txt`), tool("dump", this.pid).out);
@@ -138,7 +127,10 @@ async function scenario(screen: Screen, home: string): Promise<void> {
   await screen.see("AXHeading", "はじめに", 30_000);
   screen.record("1-はじめに");
   await screen.press(`候補: ${path.join(home, "repos")}`);
-  await screen.fill("AXTextField", "ワークスペースの置き場所", path.join(home, "workspaces"), enabled("開始"), true);
+  await screen.fill("AXTextField", "ワークスペースの置き場所", path.join(home, "workspaces"), () => true);
+  // 欄を離れると決まる。起動してから最初に送ったキーは届かないことがあるので、Enter は使わない
+  const moved = tool("focus", screen.pid, "button", "置き場所を追加");
+  if (!moved.ok) throw new Error(moved.error);
   await screen.press("開始");
   await screen.press("ワークスペースを作成");
   await screen.fill("AXTextField", "名前", "work", enabled("作成"));
