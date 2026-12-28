@@ -15,6 +15,8 @@
 - 画面との契約(`backend/src/rpc/`)と `frontend/` は変えない。ログ、エラーの文、起動と終了の順も変えない。
 - 依存は `main → app ← infra`。`electrobun` を読むのは `main/electrobun.ts` と `main/index.ts` だけ。
 - 通信、認証、許す操作の一覧、Linux の対応、画面なしの入口は、この計画に入れない(使う段で足す)。
+- ほかの担当と並走する(`2026-12-29-remote-session-slices.md`)。触ってよいのは担当 A のファイルだけ。`docs/design.md` に要る変更は、報告に書いてリードに渡す。
+- PR は 1 本にまとめ、Task ごとにコミットを分ける。PR を作るのは Task 4 のあと。
 - 今あるテストの確かめは消さない。移すときは、期待する値をそのまま残す。
 - テストは `cd backend && bun test`(手元のサンドボックスでは `hutch` が動かない)。型検査と lint は `mise run typecheck`・`mise run lint` で、流せなければ CI で確かめる。変更前は 2078 pass、12 skip。
 
@@ -87,7 +89,7 @@ Expected: FAIL(`./desktop` が無い)
 Run: `cd backend && bun test && bunx oxfmt --check`
 Expected: 0 fail
 
-- [ ] **Step 6: コミットして PR を作る**
+- [ ] **Step 6: コミットする**
 
 `refactor: 手元の画面だけでできる操作を、コアの操作から分ける`
 
@@ -172,7 +174,7 @@ Expected: FAIL(`add` と `./connection` が無い)
 Run: `cd backend && bun test && bunx oxfmt --check`
 Expected: 0 fail
 
-- [ ] **Step 7: 決まりを直し、コミットして PR を作る**
+- [ ] **Step 7: 決まりを直し、コミットする**
 
 `backend-architecture.md` の片づけの順を「`stopAll` → 接続を全部閉じる(それぞれ、見張り → 送り先)」にする。
 
@@ -185,7 +187,7 @@ Expected: 0 fail
 **Files:**
 - Create: `backend/src/main/core.ts`、`backend/src/main/core.test.ts`
 - Modify: `backend/src/main/{compose,index}.ts`、`backend/src/layers.test.ts`
-- Modify: `.claude/rules/backend-architecture.md`(「配線」)、`docs/design.md`(6.1 節)
+- Modify: `.claude/rules/backend-architecture.md`(「配線」)
 - Test: `backend/src/main/{compose,helpers}.test.ts`
 
 **Interfaces:**
@@ -245,13 +247,53 @@ Expected: FAIL(`./core` が無い)
 Run: `cd backend && bun test && bunx oxfmt --check`
 Expected: 0 fail
 
-- [ ] **Step 6: 文書を直し、コミットして PR を作る**
+- [ ] **Step 6: 決まりを直し、コミットする**
 
-- `backend-architecture.md`: 配線は `main/core.ts`(コア)と `main/compose.ts`(手元の画面)の 2 つにする。「コアは手元の画面のファイルを読まない」を足す。
-- `docs/design.md` 6.1 節: コア、接続、手元の画面の分け方を 3 行で足す。
+`backend-architecture.md`: 配線は `main/core.ts`(コア)と `main/compose.ts`(手元の画面)の 2 つにする。「コアは手元の画面のファイルを読まない」を足す。
 
 `refactor: 窓なしで組み立てられるコアを、アプリの組み立てから分ける`
 
-- [ ] **Step 7: 実機で確かめる**
+---
+
+### Task 4: あとからつないだ接続に、すでにある返事待ちを渡す
+
+今の画面は起動のときにつながるので、つなぐ前からの返事待ちは無い。あとからつなぐ接続では、件数にだけ入れ、通知は出さない(設計書 7 節)。
+
+**Files:**
+- Create: `backend/src/app/attention/pending.ts`、`backend/src/app/attention/pending.test.ts`
+- Modify: `backend/src/app/attention/watcher.ts`、`backend/src/main/{connection,core}.ts`
+- Test: `backend/src/app/attention/watcher.test.ts`、`backend/src/main/core.test.ts`
+
+**Interfaces:**
+- Produces(`pending.ts`): `type Ask`(`watcher.ts` から移す)、`class Pending implements Publisher { publish(e: Event): void; list(): readonly Ask[] }`。返事待ちを足し引きする決まりは `Watcher` の今のもの(同じ確認は 1 つ、答えか停止で外す)を移し、`Watcher` もこれを使う
+- Produces(`watcher.ts`): `Deps` に `readonly waiting?: readonly Ask[]`。始めから件数に入れ、扱い終えたことにする
+- `composeCore` は `Pending` を 1 つ持ち、`connect` のたびに `list()` を渡す
+
+- [ ] **Step 1: テストを書く**
+
+```ts
+test("つなぐ前からの返事待ちは、件数にだけ入れて通知しない", ...)
+// waiting に r1。start のあと [SetCount(1)] だけ。r2 が来たら SetCount(2) と Notify(r2)
+test("つなぐ前からの返事待ちに答えると件数が減り、通知は消しにいかない", ...)
+// [SetCount(1), SetCount(0)]。Withdraw は無い
+```
+
+`core.test.ts` には「確認が 1 件待っているところへ 2 つ目をつなぐと、2 つ目のバッジは 1、通知は 0 件」を足す。
+
+- [ ] **Step 2: 落ちることを確かめる**
+
+Run: `cd backend && bun test src/app/attention src/main/core.test.ts`
+Expected: FAIL(`waiting` と `./pending` が無い)
+
+- [ ] **Step 3: 実装し、全体が通ることを確かめる**
+
+Run: `cd backend && bun test && bunx oxfmt --check`
+Expected: 0 fail
+
+- [ ] **Step 4: コミットして PR を作る**
+
+`feat: あとからつないだ接続に、すでにある返事待ちの件数を渡す`
+
+- [ ] **Step 5: 実機で確かめる**
 
 CI の E2E(macOS と Windows)が通ること。E2E で通らない次のものは、利用者の macOS で手で確かめる: 通知が出る、押すとその会話が開く、バッジの件数、フォルダ選び、PR のリンク、「方針を開く」、⌘Q で終わり claude が残らない。
