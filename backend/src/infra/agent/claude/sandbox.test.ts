@@ -24,7 +24,13 @@ const defaultCaches = () => [
 
 describe("sandboxSettings", () => {
   test("固定の値、通信を許す先、キャッシュのあとに範囲の書ける所、塞ぐ所、ソケットが入る", () => {
-    const got = sandboxSettings(scope, { home, env: {}, sockets: ["/tmp/agent.sock"], secrets: ["/s/remote"] });
+    const got = sandboxSettings(scope, {
+      home,
+      env: {},
+      sockets: ["/tmp/agent.sock"],
+      secrets: ["/s/remote"],
+      linux: false,
+    });
     expect(got).toEqual({
       enabled: true,
       failIfUnavailable: true,
@@ -59,6 +65,7 @@ describe("sandboxSettings", () => {
         env: { npm_config_cache: "/c/npm", BUN_INSTALL_CACHE_DIR: "/c/bun", MISE_CACHE_DIR: "", HOME: "/other" },
         sockets: [],
         secrets: [],
+        linux: false,
       },
     );
     const want = defaultCaches();
@@ -70,27 +77,56 @@ describe("sandboxSettings", () => {
 
   test("npm のキャッシュは大文字の NPM_CONFIG_CACHE も読み、両方あれば小文字を使う", () => {
     const empty = { allowWrite: [], denyWrite: [] };
-    const upper = sandboxSettings(empty, { home, env: { NPM_CONFIG_CACHE: "/c/up" }, sockets: [], secrets: [] });
+    const upper = sandboxSettings(empty, {
+      home,
+      env: { NPM_CONFIG_CACHE: "/c/up" },
+      sockets: [],
+      secrets: [],
+      linux: false,
+    });
     expect(upper.filesystem?.allowWrite?.[0]).toBe("/c/up");
     const both = sandboxSettings(empty, {
       home,
       env: { NPM_CONFIG_CACHE: "/c/up", npm_config_cache: "/c/low" },
       sockets: [],
       secrets: [],
+      linux: false,
     });
     expect(both.filesystem?.allowWrite?.[0]).toBe("/c/low");
   });
 
+  test("Linux では、キャッシュの既定の置き場を XDG の場所にする", () => {
+    const linux = (env: Record<string, string>) =>
+      sandboxSettings({ allowWrite: [], denyWrite: [] }, { home, env, sockets: [], secrets: [], linux: true })
+        .filesystem?.allowWrite;
+    expect(linux({ XDG_DATA_HOME: "relative" })).toEqual([
+      at(".npm"),
+      at(".bun", "install", "cache"),
+      at(".local", "share", "pnpm", "store"),
+      at(".cache", "pnpm"),
+      at(".cache", "yarn"),
+      at(".yarn", "berry"),
+      at(".cache", "mise"),
+    ]);
+    const moved = linux({ XDG_CACHE_HOME: "/c", XDG_DATA_HOME: "/d", MISE_CACHE_DIR: "/m" });
+    expect(moved?.slice(2, 5)).toEqual([
+      path.join("/d", "pnpm", "store"),
+      path.join("/c", "pnpm"),
+      path.join("/c", "yarn"),
+    ]);
+    expect(moved?.at(-1)).toBe("/m");
+  });
+
   test("mise の道具を入れる場所は開けない", () => {
-    const got = sandboxSettings(scope, { home, env: {}, sockets: [], secrets: [] });
+    const got = sandboxSettings(scope, { home, env: {}, sockets: [], secrets: [], linux: false });
     expect(got.filesystem?.allowWrite).not.toContain(at(".local", "share", "mise"));
   });
 
   test("ソケットが無ければ allowUnixSockets を入れない。allowAllUnixSockets はどちらでも入れない", () => {
-    const without = sandboxSettings(scope, { home, env: {}, sockets: [], secrets: [] });
+    const without = sandboxSettings(scope, { home, env: {}, sockets: [], secrets: [], linux: false });
     expect(Object.hasOwn(without.network ?? {}, "allowUnixSockets")).toBe(false);
     expect(Object.hasOwn(without.network ?? {}, "allowAllUnixSockets")).toBe(false);
-    const withSock = sandboxSettings(scope, { home, env: {}, sockets: ["/a.sock"], secrets: [] });
+    const withSock = sandboxSettings(scope, { home, env: {}, sockets: ["/a.sock"], secrets: [], linux: false });
     expect(Object.hasOwn(withSock.network ?? {}, "allowAllUnixSockets")).toBe(false);
   });
 });

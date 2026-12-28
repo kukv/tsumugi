@@ -46,7 +46,16 @@ describe("TestDirsOnWindows", () => {
 });
 
 describe("dirs (Windows 以外)", () => {
-  test.skipIf(process.platform === "win32")("ホームの Library の下を返す", () => {
+  test.skipIf(process.platform !== "linux")("Linux は ~/.local の下を返し、XDG の環境変数を見ない", () => {
+    setenv("HOME", "/home/利用者 さん");
+    setenv("XDG_DATA_HOME", "/elsewhere");
+    setenv("XDG_STATE_HOME", "/elsewhere");
+    expect(config.appSupportDir().toString()).toBe("/home/利用者 さん/.local/share/dev.kukv.tsumugi");
+    expect(config.remoteDir()).toBe("/home/利用者 さん/.local/share/dev.kukv.tsumugi/remote");
+    expect(config.logDir().toString()).toBe("/home/利用者 さん/.local/state/dev.kukv.tsumugi/logs");
+  });
+
+  test.skipIf(process.platform !== "darwin")("ホームの Library の下を返す", () => {
     setenv("HOME", "/Users/利用者 さん");
     expect(config.appSupportDir().toString()).toBe("/Users/利用者 さん/Library/Application Support/dev.kukv.tsumugi");
     expect(config.remoteDir()).toBe("/Users/利用者 さん/Library/Application Support/dev.kukv.tsumugi/remote");

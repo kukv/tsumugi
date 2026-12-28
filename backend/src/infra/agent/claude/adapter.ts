@@ -10,9 +10,10 @@ import type * as usage from "../../../domain/usage/usage";
 import { remoteDir } from "../../config/config";
 import { exitStatus, lookPath, mergeEnv, run, spawnGroup, withTimeout } from "../../proc/proc";
 import { guardHooks } from "./hook";
+import { prepareLinuxSandbox } from "./linux";
 import { envOf, pluginsOf, readRule, sdkOptions } from "./options";
 import { ClaudeProcess, type Spawner } from "./process";
-import { identityAgents, type SandboxEnv, sandboxSettings } from "./sandbox";
+import { caches, identityAgents, type SandboxEnv, sandboxSettings } from "./sandbox";
 import { mcpServer, serverName, wsToolsPattern } from "./tools";
 import { requireMinVersion } from "./version";
 
@@ -81,6 +82,7 @@ export class ClaudeAdapter implements Adapter {
   // 読ませない場所は、フック、サンドボックス、Claude Code の拒否の決まりの 3 つで塞ぐ(Windows ではサンドボックスが無い)。
   // 道具を渡されたら、その道具の全部(mcp__tsumugi__*)を許可リストに足す。
   // サンドボックスの範囲が有れば、許す SSH のソケットを(最初の 1 度だけ調べて)渡す。キャッシュの置き場は claude に渡す環境変数で決める。
+  // Linux では、サンドボックスを掛けられることを先に確かめる(掛けられなければ、入れ方を添えた ConflictError)。
   async start(opts: StartOptions, signal?: AbortSignal): Promise<Process> {
     if (signal?.aborted) throw signal.reason;
     const exe = this.#executable();
@@ -95,7 +97,9 @@ export class ClaudeAdapter implements Adapter {
       sockets = await this.#sockets;
       if (signal?.aborted) throw signal.reason;
     }
-    const sandboxEnv: SandboxEnv = { home: homedir(), env: mergeEnv(envOf(o.env)), sockets, secrets };
+    const linux = process.platform === "linux";
+    const sandboxEnv: SandboxEnv = { home: homedir(), env: mergeEnv(envOf(o.env)), sockets, secrets, linux };
+    if (linux && o.sandbox !== undefined) await prepareLinuxSandbox(caches(sandboxEnv), secrets, signal);
     return new ClaudeProcess(
       (parts) =>
         sdkOptions(o, {
