@@ -1,4 +1,4 @@
-# 試し。マージしない。わざと壊した変更で、E2E が落ちることを見る(落ちたら成功)
+# 試し。マージしない。手元と同じ流し方(mise run e2e)で通り、ふだんのアプリのデータに触れないことを見る
 name: real app E2E trial
 on:
   pull_request:
@@ -6,15 +6,12 @@ on:
 permissions:
   contents: read
 jobs:
-  break:
+  break-local:
     if: github.head_ref == 'real-app-e2e-trial'
     strategy:
       fail-fast: false
       matrix:
         os: [macos-latest, windows-latest]
-        name: [no-message, no-permission-answer, lose-state, keep-folder, silent-claude, no-handlers, never-quit]
-        include:
-          - { os: macos-latest, name: pointer-outside }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     env:
@@ -33,26 +30,19 @@ jobs:
         with:
           install_args: bun http:hutch
       - run: bun install --frozen-lockfile
-      - name: Break
-        shell: bash
-        env:
-          NAME: ${{ matrix.name }}
-        run: node e2e/break.mjs "$NAME"
-      - run: mise run build
-      - name: Prepare (macOS)
-        if: runner.os == 'macOS'
-        run: |
-          ./.github/scripts/pack-macos.sh 0.0.1 dist
-          e2e/app/prepare-macos.sh dist/tsumugi-0.0.1-macos-arm64.dmg
       - name: Prepare (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
         run: reg add "HKLM\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments" /v bun.exe /t REG_SZ /d "--remote-debugging-port=9333" /f
       - name: E2E
         shell: bash
-        working-directory: e2e
-        env:
-          NAME: ${{ matrix.name }}
         run: |
-          if [ "$NAME" = pointer-outside ]; then bun run e2e --repeat-each=2; exit; fi
-          if bun run e2e; then echo "::error::壊したのに通った"; exit 1; fi
+          unset GITHUB_ACTIONS CI
+          mise run e2e
+      - name: Written (macOS)
+        if: ${{ !cancelled() && runner.os == 'macOS' }}
+        run: |
+          echo "TRIAL 残ったもの: $(find ~/Library -iname '*kukv*' -prune | tr '\n' ' ')"
+          echo "TRIAL 配るビルドの ID: $(plutil -extract CFBundleIdentifier raw backend/build/stable-macos-arm64/tsumugi.app/Contents/Info.plist)"
+          if [ -n "$(find ~/Library -iname '*kukv*' -prune)" ]; then exit 1; fi
+          git status --short
