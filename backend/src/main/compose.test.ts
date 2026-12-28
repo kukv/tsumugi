@@ -1,13 +1,15 @@
 import { afterEach, beforeEach, describe, expect, type Mock, spyOn, test } from "bun:test";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { Adapter } from "../app/session/cli";
 import * as sessiontest from "../app/session/sessiontest/fake";
 import * as fspath from "../domain/fspath/fspath";
 import * as task from "../domain/task/task";
+import * as workspace from "../domain/workspace/workspace";
+import * as fspathtest from "../fspathtest/fspathtest";
 import * as filestore from "../infra/filestore/filestore";
-import { type Composed, compose, type Host, migrateSolo, type System } from "./compose";
+import { type Composed, compose, type Host, migrateSolo, type System, unreadableWarnings } from "./compose";
 import { soloTask } from "./helpers.test";
 import type { NotificationClick, NotificationOptions } from "./notifier";
 import type { Messages } from "./publisher";
@@ -282,6 +284,68 @@ describe("compose", () => {
     expect(JSON.stringify(notice.value)).toContain("（宛先 `lead`）");
     // 溜めるだけで claude は起動しない
     expect(cli.starts()).toEqual([]);
+  });
+
+  test("壊れたタスクがあっても、残りのソロを移して一覧に出し、壊れたタスクは警告で知らせる", async () => {
+    const { tk } = soloTask();
+    const { store } = filestore.open(fspath.newAbs(dir));
+    await store.workspaces().save(workspace.open(tk.workspace, fspathtest.abs("/ws/alpha"), []));
+    await store.tasks().save(tk);
+    const p = path.join(dir, "state.json");
+    const st = JSON.parse(readFileSync(p, "utf8")) as { tasks: unknown[] };
+    const broken = { id: 5, workspace: tk.workspace.toString(), name: "壊れた" };
+    writeFileSync(p, JSON.stringify({ ...st, tasks: [broken, ...st.tasks] }));
+
+    const { c } = await build();
+    const tree = await c.handlers.tree(undefined);
+    if (!tree.ok) throw new Error("tree が失敗した");
+    expect(tree.value.flatMap((w) => w.tasks).map((t) => [t.id, t.agents[0]?.role])).toEqual([
+      [tk.id.toString(), "lead"],
+    ]);
+    const warnings = await c.handlers.warnings(undefined);
+    if (!warnings.ok) throw new Error("warnings が失敗した");
+    expect(warnings.value).toHaveLength(1);
+    expect(warnings.value[0]).toContain("次のタスクを表示していません: 『壊れた』（");
+    // 移したときの保存でも、壊れた行は元のまま残る
+    expect((JSON.parse(readFileSync(p, "utf8")) as { tasks: unknown[] }).tasks[0]).toEqual(broken);
+  });
+});
+
+describe("unreadableWarnings", () => {
+  const state = fspathtest.abs("/state/state.json");
+  const kept = `記録と作業ファイルは残しています。記録: ${state.toString()}`;
+
+  test("読めないものが無ければ何も出さない", () => {
+    expect(unreadableWarnings([], [], [], state)).toEqual([]);
+  });
+
+  test("タスクは名前とワークスペースの表示名を並べ、分からないものはそう書く", () => {
+    const home = workspace.open(
+      workspace.newName("home"),
+      fspathtest.abs("/w"),
+      [],
+      true,
+      true,
+      workspace.newTitle("自宅"),
+    );
+    const tasks = [
+      { workspace: "home", name: "fix", title: "ログインの修正", reason: "x" },
+      { workspace: "beta", name: "fix-login", title: undefined, reason: "x" },
+      { workspace: undefined, name: undefined, title: undefined, reason: "x" },
+    ];
+    expect(unreadableWarnings(tasks, [], [home], state)).toEqual([
+      `保存データが壊れているため、次のタスクを表示していません: 『ログインの修正』（自宅）、『fix-login』（beta）、名前の分からないタスク。${kept}`,
+    ]);
+  });
+
+  test("ワークスペースは別の文にする", () => {
+    const ws = [
+      { name: "alpha", title: undefined, reason: "x" },
+      { name: undefined, title: undefined, reason: "x" },
+    ];
+    expect(unreadableWarnings([], ws, [], state)).toEqual([
+      `保存データが壊れているため、次のワークスペースと中のタスクを表示していません: 『alpha』、名前の分からないワークスペース。${kept}`,
+    ]);
   });
 });
 

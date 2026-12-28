@@ -132,20 +132,30 @@ describe("TestWorkspaceRename", () => {
 
 describe("TestWorkspaceRequireCreatable", () => {
   test("見せている名前とも、作ったときの名前ともぶつからなければ通る", () => {
-    expect(() => workspace.requireCreatable(workspace.newName("blog"), [ws("home", "work")])).not.toThrow();
+    expect(() => workspace.requireCreatable(workspace.newName("blog"), [ws("home", "work")], [])).not.toThrow();
   });
 
   test("見せている名前とぶつかれば ConflictError", () => {
-    const run = () => workspace.requireCreatable(workspace.newName("Work"), [ws("home", "work")]);
+    const run = () => workspace.requireCreatable(workspace.newName("Work"), [ws("home", "work")], []);
     expect(run).toThrow(ConflictError);
     expect(run).toThrow("いまの状態ではできません: 同じ名前のワークスペースがあります: Work");
   });
 
   test("名前を変えたワークスペースの、作ったときの名前とぶつかれば ConflictError", () => {
-    const run = () => workspace.requireCreatable(workspace.newName("Home"), [ws("home", "work")]);
+    const run = () => workspace.requireCreatable(workspace.newName("Home"), [ws("home", "work")], []);
     expect(run).toThrow(ConflictError);
     expect(run).toThrow(
       "いまの状態ではできません: 『Home』は、ワークスペース『work』が作ったときの名前なので使えません",
     );
+  });
+
+  test("読めないワークスペースの、作ったときの名前か表示名とぶつかれば ConflictError", () => {
+    const broken = [{ name: "home", title: "自宅", reason: "x" }];
+    for (const raw of ["Home", "自宅"]) {
+      expect(() => workspace.requireCreatable(workspace.newName(raw), [], broken)).toThrow(
+        new ConflictError(`同じ名前のワークスペースがあります: ${raw}`),
+      );
+    }
+    expect(() => workspace.requireCreatable(workspace.newName("blog"), [], broken)).not.toThrow();
   });
 });

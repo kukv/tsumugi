@@ -259,15 +259,9 @@ describe("TestMisplacedRole", () => {
       const body = `{"version":2,"tasks":[{"id":"${id}","workspace":"alpha","name":"fix-login","dir":"${dir}","mode":"lead","lead":${leadRow},"agents":[${agentRow}]}]}`;
       const tmp = tempDir();
       writeFileSync(path.join(tmp, "state.json"), jsonPaths(body), { mode: 0o600 });
-      const err = await open(abs(tmp))
-        .tasks()
-        .list()
-        .then(
-          () => undefined,
-          (e: unknown) => e,
-        );
-      expect(err).toBeInstanceOf(Error);
-      expect((err as Error).message).toBe(`state.json のタスク ${id}が壊れています: ${want}`);
+      const tasks = open(abs(tmp)).tasks();
+      expect(await tasks.list()).toEqual([]);
+      expect((await tasks.unreadable()).map((u) => u.reason)).toEqual([want]);
     });
   }
 });

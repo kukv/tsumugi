@@ -3,8 +3,9 @@
 // 項目はスキーマに書いた順に並ぶので、行を JSON.stringify すれば、決まった順と省き方の JSON になる。
 //
 // 区分や ID の値はここで確かめず、domain の型に直すときに確かめる。
-// ここで弾くと、知らない値が 1 つあるだけで state.json の全体が壊れているとみなされる。
+// ここで弾くと、知らない値が 1 つあるだけでファイルの全体が壊れているとみなされる(entries の行を除く)。
 import { z } from "zod";
+import { errorText } from "../../domain/errors";
 import { compare } from "../../domain/strings";
 
 // 1 行。null は項目の無い行とみなす。
@@ -58,6 +59,54 @@ export function list<T extends z.ZodType>(item: T) {
     .array(item)
     .nullish()
     .transform((v) => v ?? []);
+}
+
+// 一覧の 1 件。読めない行は、書き戻すときに失わないよう、元の JSON のまま持つ。
+export type Entry<T> = { readonly row: T } | Unreadable;
+export type Unreadable = { readonly raw: unknown; readonly reason: string };
+
+// 1 件ずつ読む一覧。形が違う行と check が投げる行だけを読めない行にして、残りを読む。
+export function entries<T extends z.ZodType>(item: T, check: (row: z.infer<T>) => unknown) {
+  return list(
+    z.unknown().transform((raw): Entry<z.infer<T>> => {
+      try {
+        const row = parse(item, raw);
+        check(row);
+        return { row };
+      } catch (e) {
+        return { raw, reason: errorText(e) };
+      }
+    }),
+  );
+}
+
+// 読めた行だけを、並びのまま返す。
+export function rowsOf<T>(es: readonly Entry<T>[]): T[] {
+  return es.flatMap((e) => ("row" in e ? [e.row] : []));
+}
+
+// 読めない行だけを、並びのまま返す。
+export function unreadableOf<T>(es: readonly Entry<T>[]): Unreadable[] {
+  return es.flatMap((e) => ("row" in e ? [] : [e]));
+}
+
+// 書き出す JSON の値にする。読めない行は元のまま。
+export function toJSON<T>(es: readonly Entry<T>[]): unknown[] {
+  return es.map((e) => ("row" in e ? e.row : e.raw));
+}
+
+// row を、match に当たる行と置き換える。無ければ末尾に足す。
+export function put<T>(es: Entry<T>[], row: T, match: (r: T) => boolean): void {
+  const i = es.findIndex((e) => "row" in e && match(e.row));
+  if (i >= 0) es[i] = { row };
+  else es.push({ row });
+}
+
+// 読めない行の文字列の項目を返す。無いか、空か、文字列でなければ undefined。
+export function textOf(u: Unreadable, key: string): string | undefined {
+  if (typeof u.raw !== "object" || u.raw === null) return undefined;
+  const v = (u.raw as Readonly<Record<string, unknown>>)[key];
+  return typeof v === "string" && v !== "" ? v : undefined;
 }
 
 // 空なら書かない一覧。

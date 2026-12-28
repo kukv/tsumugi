@@ -221,12 +221,14 @@ function checkoutToDomain(r: CheckoutRow): task.Checkout {
   };
 }
 
-function toDomainOrCorrupt(row: TaskRow): task.Task {
-  try {
-    return taskToDomain(row);
-  } catch (e) {
-    throw corrupt(`タスク ${row.id}`, e);
-  }
+// メンバーが 1 件でも読めなければ、タスクごと読めない行にする(残りだけを読むと、次の保存でそのメンバーを失う)。
+export const taskEntries = schema.entries(taskRow, taskToDomain);
+
+// missing は id(タスクかメンバー)を持つ読めるタスクが無いときのエラー。読めない行にあれば「無い」とせず、壊れていると伝える。
+function missing(es: readonly schema.Entry<TaskRow>[], what: string, id: string): Error {
+  const u = schema.unreadableOf(es).find((x) => JSON.stringify(x.raw).includes(id));
+  if (u === undefined) return new NotFoundError(`${what} ${id}`);
+  return corrupt(`タスク ${schema.textOf(u, "id") ?? ""}`, new Error(u.reason));
 }
 
 // TaskRepository は app/task の Repository の実装。
@@ -240,14 +242,22 @@ export class TaskRepository
   }
 
   list(): Promise<task.Task[]> {
-    return this.store.view((st) => st.tasks.map(toDomainOrCorrupt));
+    return this.store.view((st) => schema.rowsOf(st.tasks).map(taskToDomain));
+  }
+
+  unreadable(): Promise<task.Unreadable[]> {
+    return this.store.view((st) =>
+      schema.unreadableOf(st.tasks).map((u) => ({
+        workspace: schema.textOf(u, "workspace"),
+        name: schema.textOf(u, "name"),
+        title: schema.textOf(u, "title"),
+        reason: u.reason,
+      })),
+    );
   }
 
   find(id: task.ID): Promise<task.Task> {
-    return this.findRow(
-      (row) => row.id === id.toString(),
-      () => new NotFoundError(`task ${id.toString()}`),
-    );
+    return this.findRow((row) => row.id === id.toString(), "task", id.toString());
   }
 
   findByAgent(id: agent.ID): Promise<task.Task> {
@@ -258,31 +268,23 @@ export class TaskRepository
         }
         return row.agents.some((a) => a.id === id.toString());
       },
-      () => new NotFoundError(`agent ${id.toString()}`),
+      "agent",
+      id.toString(),
     );
   }
 
-  // findRow は match する最初の行をドメインの型に戻す。なければ notFound() を投げる。
-  private findRow(match: (row: TaskRow) => boolean, notFound: () => Error): Promise<task.Task> {
+  // findRow は match する最初の行をドメインの型に戻す。なければ what と id から作るエラー(missing)を投げる。
+  private findRow(match: (row: TaskRow) => boolean, what: string, id: string): Promise<task.Task> {
     return this.store.view((st) => {
-      const row = st.tasks.find(match);
-      if (row === undefined) {
-        throw notFound();
-      }
-      return toDomainOrCorrupt(row);
+      const row = schema.rowsOf(st.tasks).find(match);
+      if (row === undefined) throw missing(st.tasks, what, id);
+      return taskToDomain(row);
     });
   }
 
   save(t: task.Task): Promise<void> {
     const row = newTaskRow(t);
-    return this.store.update((st) => {
-      const i = st.tasks.findIndex((r) => r.id === row.id);
-      if (i >= 0) {
-        st.tasks[i] = row;
-        return;
-      }
-      st.tasks.push(row);
-    });
+    return this.store.update((st) => schema.put(st.tasks, row, (r) => r.id === row.id));
   }
 
   // update は id のタスクを読み、fn を当てて保存する。読んでから書くまで store の列を持ち続けるので、
@@ -291,13 +293,10 @@ export class TaskRepository
   async update(id: task.ID, fn: (cur: task.Task) => task.Task): Promise<task.Task> {
     let updated: task.Task | undefined;
     await this.store.update((st) => {
-      const i = st.tasks.findIndex((r) => r.id === id.toString());
-      const row = st.tasks[i];
-      if (row === undefined) {
-        throw new NotFoundError(`task ${id.toString()}`);
-      }
-      const next = fn(toDomainOrCorrupt(row));
-      st.tasks[i] = newTaskRow(next);
+      const row = schema.rowsOf(st.tasks).find((r) => r.id === id.toString());
+      if (row === undefined) throw missing(st.tasks, "task", id.toString());
+      const next = fn(taskToDomain(row));
+      schema.put(st.tasks, newTaskRow(next), (r) => r.id === id.toString());
       updated = next;
     });
     return updated as task.Task;
@@ -305,7 +304,7 @@ export class TaskRepository
 
   delete(id: task.ID): Promise<void> {
     return this.store.update((st) => {
-      st.tasks = st.tasks.filter((r) => r.id !== id.toString());
+      st.tasks = st.tasks.filter((e) => !("row" in e) || e.row.id !== id.toString());
     });
   }
 }

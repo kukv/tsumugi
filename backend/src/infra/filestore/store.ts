@@ -12,9 +12,9 @@ import { ModelsRepository } from "./models";
 import { OutboxRepository } from "./outbox";
 import * as schema from "./schema";
 import { settingsRow, SettingsRepository } from "./settings";
-import { taskRow, TaskRepository } from "./task";
+import { taskEntries, TaskRepository } from "./task";
 import { eventRow, TimelineRepository } from "./timeline";
-import { workspaceRow, WorkspaceRepository } from "./workspace";
+import { workspaceEntries, WorkspaceRepository } from "./workspace";
 
 // stateVersion は今の state.json の版。2 からリポジトリを本体の絶対パスで持つ。
 // TS 版は 2 から始め、前の版(1)からの移行は持たない。
@@ -25,8 +25,8 @@ const stateRow = schema.row({
   version: schema.integer,
   imported: schema.flag,
   settings: settingsRow,
-  workspaces: schema.list(workspaceRow),
-  tasks: schema.list(taskRow),
+  workspaces: workspaceEntries,
+  tasks: taskEntries,
   // エージェント ID ごとの、まだ流していないメッセージ(古い順)。
   outbox: z
     .record(z.string(), schema.list(eventRow))
@@ -115,7 +115,16 @@ export class Store {
     await replaceFile(
       this.io,
       this.statePath().toString(),
-      JSON.stringify({ ...st, outbox: schema.sorted(st.outbox) }, null, 2),
+      JSON.stringify(
+        {
+          ...st,
+          workspaces: schema.toJSON(st.workspaces),
+          tasks: schema.toJSON(st.tasks),
+          outbox: schema.sorted(st.outbox),
+        },
+        null,
+        2,
+      ),
       "state.json",
     );
   }
@@ -124,6 +133,7 @@ export class Store {
 // open は dir の state.json を読む。なければ空の状態で始める(保存は最初の保存まで行わない)。
 // 読めないか壊れていれば state.json.broken-<UTC の時刻> に退避して空の状態で始め、利用者に見せる warning を返す
 // (Finder から開いた .app はエラーで止まると何も出さずに終わるため)。
+// タスクかワークスペースの 1 件だけが読めないときは退避せず、その行を元のまま持って、残りで始める(unreadable で引ける)。
 // 前の版(version が 2 より小さい)の state.json は移行せず、そのまま残して投げる(黙って空の状態で始めない)。
 export function open(dir: fspath.Abs, io: FileOps = nodeFileOps): { store: Store; warning: string } {
   try {

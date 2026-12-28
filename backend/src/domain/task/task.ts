@@ -23,7 +23,7 @@ export {
   planAdded,
   planCheckouts,
 } from "./checkout";
-export { requireNoTasksIn } from "./close";
+export { requireNoTasksIn, type Unreadable, unreadableName } from "./close";
 export { migrateSolo } from "./migrate";
 export { Name, newName } from "./name";
 export { branchedWorktree, branchedWorktrees, type OwnedWorktree } from "./outcome";
