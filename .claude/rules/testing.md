@@ -71,16 +71,18 @@ paths:
 
 ### E2E
 
-- 画面から本物のバックエンドまでの大きな流れだけを確かめる。細かい場合分けは単体のテストに書く。
-- 偽物は Electrobun(`Host`)と利用者の環境(`System`。claude もここ)だけ。本体に E2E 用の分岐を足さない。
-- 画面とバックエンドの子プロセスは標準入出力でつなぎ、ポートを開かない。
-- 要素は役割と見えている名前で引く。待つのは画面の変化で、決まった時間で寝ない。
-- E2E のものは直下の `e2e/` にまとめる(シナリオは `tests/`、画面の入口は `frontend/`、バックエンドを起こす側と偽の claude は `backend/`)。`backend/` と `frontend/` からは `e2e/` を読まない。
+- 大きな流れだけを確かめる。細かい場合分けは単体のテストに書く。
+- `e2e/webkit/` は、画面と本物のバックエンドを同じプロセスで通す。流れを足すのはここ。偽物は Electrobun(`Host`)と利用者の環境(`System`)、`claude` コマンドだけ。ポートを開かない。
+- 本体に E2E 用の分岐を足さない。`backend/` と `frontend/` からは `e2e/` を読まない。
+- `claude` は偽のコマンド(`e2e/fake-claude.ts`)を使う。本物を起こさないよう、絶対パスで渡す。
+- ホームと git の設定は `e2e/temp-home.ts` で一時的なものに向ける。
+- 要素は役割と見えている名前で引く。待つのは画面の変化で、決まった時間で寝ない。再試行で不安定さを隠さない。
+- Electrobun の窓・ダイアログ・通知・メニューは、手で確かめる。
 
 ### push の前に
 
 - `mise run test`・`typecheck`・`lint`・`web-lint`・`web-test` と `cd backend && bunx oxfmt --check`、`cd frontend && bun run format:check`・`bunx tsc`(`rpc/` とのずれも見つかる)。
-- 画面の操作・文言か、画面とバックエンドの結線を変えたら、`mise run e2e` も流す。`e2e/` を変えたら、`cd e2e && bun run typecheck`・`lint`・`format:check`・`test` も流す。
+- 画面の操作・文言か、画面とバックエンドの結線を変えたら、`mise run e2e` も流す。`e2e/` を変えたら、`cd e2e && bun run typecheck`・`lint`・`format:check` も流す。
 
 ## Why
 

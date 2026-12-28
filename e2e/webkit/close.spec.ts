@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import { existsSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { expect, test } from "./fixture";
+import { expect, test } from "./app";
 import { openTask, replies, send } from "./steps";
 
 // サイドバーの greet の行のメニュー。行があるかどうかも、これで見る

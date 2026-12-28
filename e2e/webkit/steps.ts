@@ -2,7 +2,7 @@
 import type { Locator, Page } from "@playwright/test";
 import path from "node:path";
 import type { Result } from "../../backend/src/rpc/schema";
-import { type AppFixture, expect } from "./fixture";
+import { type AppFixture, expect } from "./app";
 
 function value<T>(result: Result<T>): T {
   if (!result.ok) throw new Error(result.error.message);
@@ -10,7 +10,7 @@ function value<T>(result: Result<T>): T {
 }
 
 // 初回の設定を済ませ、ワークスペース work にリポ app のタスク greet を作って開く。app の worktree のパスを返す。
-// 画面での作り方は setup.spec.ts が確かめるので、ここでは子へ直に要求を送り、画面を読み込み直す
+// 画面での作り方は setup.spec.ts が確かめるので、ここではバックエンドへ直に要求を送り、画面を読み込み直す
 export async function openTask({ page, dir, repo, request }: AppFixture): Promise<string> {
   const locations = { repoRoots: [path.dirname(repo)], workspaceRoot: path.join(dir, "workspaces") };
   value(await request("saveLocations", { input: locations }));

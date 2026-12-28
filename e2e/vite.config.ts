@@ -13,6 +13,6 @@ export default defineConfig({
   build: {
     outDir: path.join(here, "dist"),
     emptyOutDir: true,
-    rolldownOptions: { input: path.join(here, "frontend/index.html") },
+    rolldownOptions: { input: path.join(here, "webkit/page.html") },
   },
 });

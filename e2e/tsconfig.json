@@ -19,9 +19,9 @@
   },
   // 画面とバックエンドのコードが使う宣言(CSS と Markdown の import、埋め込む版)も読む
   "include": [
-    "backend",
-    "frontend",
-    "tests",
+    "webkit",
+    "fake-claude.ts",
+    "temp-home.ts",
     "playwright.config.ts",
     "../frontend/src/vite-env.d.ts",
     "../backend/src/infra/plugin/text.d.ts"

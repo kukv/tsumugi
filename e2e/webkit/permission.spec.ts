@@ -1,4 +1,4 @@
-import { expect, test } from "./fixture";
+import { expect, test } from "./app";
 import { openTask, replies, send } from "./steps";
 
 test("許可の確認に答えると、続きが進む", async ({ app }) => {

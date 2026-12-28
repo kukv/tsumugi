@@ -3,8 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "e2e": "vite build && playwright test",
-    "test": "bun test ./backend/server.test.ts",
+    "e2e": "vite build && bun build webkit/backend.ts --target=node --outfile=dist/backend.mjs && bun build --compile fake-claude.ts --outfile=dist/bin/claude && playwright test --project=webkit",
     "typecheck": "tsc",
     "lint": "oxlint",
     "format": "oxfmt",

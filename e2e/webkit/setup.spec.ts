@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { expect, test } from "./fixture";
+import { expect, test } from "./app";
 import { replies, send } from "./steps";
 
 test("初回の設定からタスクを作り、送った文に返事が出る", async ({ app }) => {
@@ -33,7 +33,7 @@ test("初回の設定からタスクを作り、送った文に返事が出る",
   await send(page, "こんにちは");
   await expect(replies(page)).toContainText("受け取りました: こんにちは");
 
-  // 画面から送ると、その成功で時系列を取り直すので、子からのメッセージが届かなくても返事が出ることがある。
+  // 画面から送ると、その成功で時系列を取り直すので、バックエンドからのメッセージが届かなくても返事が出ることがある。
   // メッセージが届いて取り直すことは、ここだけ画面を通さずに送って確かめる
   const tree = await request("tree", undefined);
   if (!tree.ok) throw new Error(tree.error.message);

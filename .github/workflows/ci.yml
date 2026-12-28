@@ -58,7 +58,7 @@ jobs:
         run: bun run build-storybook
 
   e2e:
-    # 画面から本物のバックエンドまでを通す。アプリの WKWebView に近い macOS の WebKit で流す
+    # 画面とバックエンドを WebKit で通す(e2e/webkit)。アプリの WKWebView に近い macOS の WebKit で流す
     runs-on: macos-latest
     timeout-minutes: 15
     defaults:
@@ -153,11 +153,6 @@ jobs:
 
       - name: Test
         run: mise run test
-
-      # E2E でバックエンドを起こす側。ブラウザを使わないので、Windows でも流す
-      - name: E2E backend test
-        working-directory: e2e
-        run: bun run test
 
       # 守りに関わる Windows のテスト(ガードとフックのリンクとジャンクション、ワークスペースのリンク)が
       # 飛ばされずに流れたことを確かめる。テストは作れないリンクを読み込むときに見て skipIf で飛ばすので、
