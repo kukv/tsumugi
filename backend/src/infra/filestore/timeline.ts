@@ -207,7 +207,7 @@ export class TimelineRepository
   }
 
   private path(id: agent.ID): string {
-    return this.store.dir.join("events", `${id.toString()}.jsonl`).toString();
+    return this.store.dir.join("events", `${id.toString()}-${process.pid}.jsonl`).toString();
   }
 
   append(id: agent.ID, ev: timeline.Event, signal?: AbortSignal): Promise<void> {
