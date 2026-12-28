@@ -21,6 +21,8 @@ export type RunOptions = {
   readonly stdin?: string;
   // 取り消すと子のプロセスを止め、signal.reason で投げる。
   readonly signal?: AbortSignal;
+  // 標準出力と標準エラーの読み方。無ければ UTF-8(wsl.exe は版によって UTF-16LE で書く)。
+  readonly decode?: (b: Buffer) => string;
 };
 
 export type RunResult = {
@@ -37,7 +39,7 @@ export type RunResult = {
 // 止めるのは起動した子だけで、孫は止めない。
 // Windows では PATH の上の .exe だけを探し、作業ディレクトリは探さない(lookPath)。POSIX は spawn の探し方のまま。
 export function run(cmd: string, args: readonly string[], opts: RunOptions = {}): Promise<RunResult> {
-  const { signal } = opts;
+  const { signal, decode = (b: Buffer) => b.toString("utf8") } = opts;
   if (signal?.aborted) return Promise.reject(signal.reason);
   const env = mergeEnv(opts.env ?? {});
   let file = cmd;
@@ -80,8 +82,8 @@ export function run(cmd: string, args: readonly string[], opts: RunOptions = {})
     };
     const result = (): RunResult => ({
       code: exitCode ?? -1,
-      stdout: Buffer.concat(out).toString("utf8"),
-      stderr: Buffer.concat(errOut).toString("utf8"),
+      stdout: decode(Buffer.concat(out)),
+      stderr: decode(Buffer.concat(errOut)),
     });
 
     let exitCode: number | null = null;

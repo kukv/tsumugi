@@ -14,7 +14,7 @@ import { ClaudeAdapter, findGitBash, probeOptions, windowsOptions } from "./adap
 import { type FakeOptions, fakeSpawner } from "./fake.test";
 import { guardMatcher } from "./hook";
 import { readRule } from "./options";
-import { drain, removeTemps, startOpts, tempDir, waitFor } from "./testutil.test";
+import { drain, noPrepare, removeTemps, startOpts, tempDir, waitFor } from "./testutil.test";
 
 const onWindows = process.platform === "win32";
 const fakeBin = path.join(path.parse(process.cwd()).root, "tsumugi-fake", "claude");
@@ -608,7 +608,7 @@ process.exit(${code});
 
   async function startWith(ssh: string, o: StartOptions) {
     const f = fakeSpawner({});
-    const a = new ClaudeAdapter(fakeBin, f.spawn, ssh);
+    const a = new ClaudeAdapter(fakeBin, f.spawn, ssh, undefined, noPrepare);
     const p = await a.start(o);
     procs.push(p);
     await waitFor(() => f.procs.length > 0, 5000);
@@ -654,7 +654,7 @@ process.exit(${code});
   test.skipIf(onWindows)("ssh -G を流すのは最初の start の 1 回だけ", async () => {
     const ssh = fakeSsh("identityagent /tmp/tsumugi-1p.sock\n");
     const f = fakeSpawner({});
-    const a = new ClaudeAdapter(fakeBin, f.spawn, ssh.bin);
+    const a = new ClaudeAdapter(fakeBin, f.spawn, ssh.bin, undefined, noPrepare);
     for (let i = 0; i < 2; i++) procs.push(await a.start(sandboxed()));
     expect(ssh.calls()).toBe(1);
   });
@@ -664,6 +664,15 @@ process.exit(${code});
     const { init } = await startWith(ssh.bin, startOpts());
     expect(sandboxOf(init)).toBeUndefined();
     expect(ssh.calls()).toBe(0);
+  });
+
+  test("サンドボックスの支度ができなければ、claude を起動しない。掛けないときは支度をしない", async () => {
+    const f = fakeSpawner({});
+    const err = new ConflictError("bubblewrap が見つかりません");
+    const prepare = () => Promise.reject(err);
+    const a = new ClaudeAdapter(fakeBin, f.spawn, path.join(tempDir(), "ssh-missing"), undefined, prepare);
+    await expect(a.start(sandboxed())).rejects.toBe(err);
+    procs.push(await a.start(startOpts()));
   });
 
   test("ssh が無ければ SSH_AUTH_SOCK だけで起動する", async () => {

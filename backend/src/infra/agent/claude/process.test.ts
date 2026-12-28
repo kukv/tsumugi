@@ -24,7 +24,7 @@ import { ClaudeAdapter } from "./adapter";
 import { type FakeOptions, type FakeProcess, fakeSpawner } from "./fake.test";
 import { ClaudeProcess } from "./process";
 import { type SandboxEnv, sandboxSettings } from "./sandbox";
-import { count, drain, removeTemps, sleep, startOpts, tempDir, until, waitFor } from "./testutil.test";
+import { count, drain, removeTemps, sleep, startOpts, tempDir, until, waitFor, noPrepare } from "./testutil.test";
 
 const onWindows = process.platform === "win32";
 
@@ -839,7 +839,7 @@ describe("TestApplySandbox", () => {
     const f = fakeSpawner({ ...fake, initialize: { settings_applied: true } });
     const warn = spyOn(console, "warn").mockImplementation(() => {});
     try {
-      const a = new ClaudeAdapter(fakeBin, f.spawn, path.join(tempDir(), "ssh-missing"));
+      const a = new ClaudeAdapter(fakeBin, f.spawn, path.join(tempDir(), "ssh-missing"), undefined, noPrepare);
       const p = await a.start({ ...startOpts(), sandbox: sb(first) });
       procs.push(p);
       return { p, fp: await started(f) };
@@ -850,7 +850,7 @@ describe("TestApplySandbox", () => {
 
   test("組み立てに渡した範囲の指定を、flag の設定の sandbox として送る", async () => {
     const f = fakeSpawner({});
-    const env: SandboxEnv = { home: tempDir(), env: {}, sockets: [], secrets: [] };
+    const env: SandboxEnv = { home: tempDir(), env: {}, sockets: [], secrets: [], linux: false };
     const p = new ClaudeProcess((parts) => ({ ...parts, pathToClaudeCodeExecutable: fakeBin }), f.spawn, {
       sandboxSettings: (s) => sandboxSettings(s, env),
     });
@@ -879,7 +879,7 @@ describe("TestApplySandbox", () => {
 
   test("上限の時間のうちに答えが無ければ投げる", async () => {
     const f = fakeSpawner({ controls: { apply_flag_settings: { silent: true } } });
-    const env: SandboxEnv = { home: tempDir(), env: {}, sockets: [], secrets: [] };
+    const env: SandboxEnv = { home: tempDir(), env: {}, sockets: [], secrets: [], linux: false };
     const p = new ClaudeProcess((parts) => ({ ...parts, pathToClaudeCodeExecutable: fakeBin }), f.spawn, {
       sandboxSettings: (s) => sandboxSettings(s, env),
       applyTimeoutMs: 50,
