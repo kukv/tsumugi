@@ -1,6 +1,6 @@
 // 試し。動いているアプリの画面を、アクセシビリティ(AXUIElement)で読み、操作する。結果は JSON で出す。
 // ax trusted / windows <pid> / dump <pid> / find|press|focus <pid> <役割> <名前> [中を探す入れ物の名前]
-// ax fill <pid> <役割> <名前> <set|replace|type|paste> <文> / return <pid>
+// ax fill <pid> <役割> <名前> <set|replace|type|paste|delete> <文> / return <pid>
 // 名前は完全一致。先頭が ~ なら含むものを探す。* は何でもよい
 import AppKit
 import ApplicationServices
@@ -117,7 +117,7 @@ switch command {
 case "windows":
   var windows: CFTypeRef?
   let error = AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &windows)
-  output(["error": Int(error.rawValue), "count": (windows as? [AXUIElement])?.count ?? 0])
+  output(["error": Int(error.rawValue), "count": (windows as? [AXUIElement])?.count ?? 0, "active": NSRunningApplication(processIdentifier: pid)?.isActive ?? false])
 case "dump":
   _ = walk(app) { e, depth in
     let d = describe(e)
@@ -154,6 +154,7 @@ case "fill":
     check(AXUIElementSetAttributeValue(e, kAXSelectedTextAttribute as CFString, string as CFString), "置き換えられません")
   case "type":
     for character in string { key(pid, 0, [], String(character)) }
+  case "delete": key(pid, 51)
   case "paste":
     NSPasteboard.general.clearContents()
     NSPasteboard.general.setString(string, forType: .string)

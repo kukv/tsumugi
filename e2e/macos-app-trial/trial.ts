@@ -78,8 +78,16 @@ class Screen {
   async tryFill(role: string, name: string, text: string, method: Method, accepted: () => boolean, enter = false) {
     const r = tool("fill", this.pid, role, name, method, text);
     const shown = r.ok && (await passes("欄に出る", () => this.find(role, name)?.value === text, 3_000));
+    const active = () => tool("windows", this.pid).out.trim();
+    if (enter) log(`Enter の前: ${active()} 欄=${JSON.stringify(this.find(role, name))}`);
     if (r.ok && enter) tool("return", this.pid);
-    const ok = shown && (await passes("画面が受け取る", accepted, 3_000));
+    let ok = shown && (await passes("画面が受け取る", accepted, 3_000));
+    // 入れ方と、Enter が届かないことの、どちらが原因かを分ける
+    if (shown && !ok && enter) {
+      tool("return", this.pid);
+      ok = await passes("画面が受け取る", accepted, 3_000);
+      log(`Enter をもう一度: 受け取った=${ok} ${active()}`);
+    }
     log(`入力 ${method}「${name}」: 欄に出た=${shown} 画面が受け取った=${ok} ${r.error}`);
     return ok;
   }
@@ -152,9 +160,11 @@ async function scenario(screen: Screen, home: string): Promise<void> {
 
   // 比べるための記録。どれが駄目でも落とさない
   const sendable = enabled("送信");
+  const value = () => screen.find("AXTextArea", composer)?.value;
   for (const method of methods) {
-    const cleared = await screen.tryFill("AXTextArea", composer, "", "replace", () => !sendable());
-    if (!cleared) break;
+    tool("fill", screen.pid, "AXTextArea", composer, "delete", "");
+    const cleared = await passes("空になる", () => value() === "" && !sendable(), 3_000);
+    log(`選んで消すキー: 空になった=${cleared} ${JSON.stringify(value())}`);
     await screen.tryFill("AXTextArea", composer, `日本語 漢字 ${method}`, method, sendable);
   }
 }
