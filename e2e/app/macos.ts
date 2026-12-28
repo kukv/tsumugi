@@ -122,7 +122,20 @@ export const macos: Platform = {
       // ここに無ければ、ふだんのアプリの場所に書いているかもしれないので、操作を始めない
       if (!existsSync(webkitData)) throw new Error(`画面のデータが ${webkitData} に書かれません`);
     };
-    await waitFor("アプリの画面を操作できる", isReady, startTimeoutMs);
+    // 試し: どちらの方法で戻ったかを記録する
+    delete process.env["AX_REAL_POINTER"];
+    let parked = 0;
+    const probe = async () => {
+      try {
+        await isReady();
+      } catch (e) {
+        if (String(e).includes("退避")) parked++;
+        if (parked > 8) process.env["AX_REAL_POINTER"] = "1";
+        throw e;
+      }
+    };
+    await waitFor("アプリの画面を操作できる", probe, startTimeoutMs);
+    console.log(`TRIAL 退避=${parked} 本物のポインタ=${process.env["AX_REAL_POINTER"] ?? "使わない"}`);
     return {
       screen: screenOf(pid),
       quit: async () => {

@@ -143,20 +143,29 @@ func only(_ path: ArraySlice<String>) -> AXUIElement {
   return found[0]
 }
 
-switch args[0] {
-case "settle":
+// 窓の中の画面を、見えている所で操作できるようにする。できていなければ、直す合図を送って失敗する(呼ぶ側がくり返す)。
+// Electrobun は、ポインタが窓の中に無いあいだ、画面を窓の外(-20000, -20000)に退避させ、見た目だけを元の所に描く。
+// そのままだと、何が見えているかを調べられない。ポインタが窓の中で動くと戻る
+func settle() {
   guard let window = (attribute(app, kAXWindowsAttribute) as? [AXUIElement])?.first else { fail("窓がまだありません") }
   var page: AXUIElement?
   walk(window) { e, _ in if string(e, kAXRoleAttribute) == "AXWebArea" { page = e } }
   guard let page else { fail("窓の中の画面がまだありません") }
   let outer = frame(window)
-  if !outer.intersects(frame(page)) {
-    // Electrobun は画面を窓の外に作ってから窓に入れ、WebKit はその位置を覚えたままのことがある。
-    // 窓が動くと伝え直されるので、少しだけ動かす
-    var moved = CGPoint(x: outer.minX + 1, y: outer.minY)
-    AXUIElementSetAttributeValue(window, kAXPositionAttribute as CFString, AXValueCreate(.cgPoint, &moved)!)
-    fail("画面の位置 \(frame(page)) が、窓 \(outer) の外にあります")
+  if outer.intersects(frame(page)) { return }
+  let center = CGPoint(x: outer.midX, y: outer.midY)
+  let move = CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: center, mouseButton: .left)
+  // 試し: 本物のポインタを動かさない方法と、動かす方法
+  if ProcessInfo.processInfo.environment["AX_REAL_POINTER"] == "1" {
+    move?.post(tap: .cghidEventTap)
+  } else {
+    move?.postToPid(pid)
   }
+  fail("画面が窓の外に退避しています")
+}
+
+switch args[0] {
+case "settle": settle()
 case "dump":
   walk(app) { e, depth in
     let value = string(e, kAXValueAttribute)
@@ -170,6 +179,7 @@ case "press":
   let e = only(args[2...])
   if !enabled(e) { fail("押せない状態です") }
   if args[2] != "menuitem" {
+    settle()
     // 画面の外にあれば、見える所まで送る(送れない要素もあるので、結果は下で見る)
     AXUIElementPerformAction(e, "AXScrollToVisible" as CFString)
     if !visible(app, e) { fail("隠れていて押せません: \(covering(app, e))") }
