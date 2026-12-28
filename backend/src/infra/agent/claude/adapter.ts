@@ -7,9 +7,10 @@ import type { Adapter, Catalog, Process, StartOptions } from "../../../app/sessi
 import { ConflictError, errorText } from "../../../domain/errors";
 import { equalFold } from "../../../domain/strings";
 import type * as usage from "../../../domain/usage/usage";
+import { remoteDir } from "../../config/config";
 import { exitStatus, lookPath, mergeEnv, run, spawnGroup, withTimeout } from "../../proc/proc";
 import { guardHooks } from "./hook";
-import { envOf, pluginsOf, sdkOptions } from "./options";
+import { envOf, pluginsOf, readRule, sdkOptions } from "./options";
 import { ClaudeProcess, type Spawner } from "./process";
 import { identityAgents, type SandboxEnv, sandboxSettings } from "./sandbox";
 import { mcpServer, serverName, wsToolsPattern } from "./tools";
@@ -44,17 +45,25 @@ const defaultSpawn: Spawner = (o) => spawnGroup(o.command, o.args, { cwd: o.cwd,
 
 // ClaudeAdapter は claude を Agent SDK で動かす。bin は claude の実行ファイル(名前なら PATH から探す)。
 // spawn はテストで偽のプロセスに差し替える。ssh はサンドボックスで許すソケットを調べる ssh の実行ファイル。
+// secrets は読ませない場所(リモート接続の鍵の置き場所)を返す。start のたびに引き、投げたら起動しない。
 export class ClaudeAdapter implements Adapter {
   readonly #bin: string;
   readonly #spawn: Spawner;
   readonly #ssh: string;
+  readonly #secrets: () => readonly string[];
   // SSH のエージェントのソケット。サンドボックスを掛ける最初の start で 1 度だけ調べて覚える。
   #sockets: Promise<string[]> | undefined;
 
-  constructor(bin = "claude", spawn: Spawner = defaultSpawn, ssh = "ssh") {
+  constructor(
+    bin = "claude",
+    spawn: Spawner = defaultSpawn,
+    ssh = "ssh",
+    secrets: () => readonly string[] = () => [remoteDir()],
+  ) {
     this.#bin = bin;
     this.#spawn = spawn;
     this.#ssh = ssh;
+    this.#secrets = secrets;
   }
 
   // prepare は OS ごとの指定を足す。ガードの範囲が有る(エージェントかリード)なら worktree を動かす道具を禁じ、
@@ -69,6 +78,7 @@ export class ClaudeAdapter implements Adapter {
   }
 
   // start は prepare を通らずに呼ばれても、ガードの範囲が有れば worktree を動かす道具を禁じる。
+  // 読ませない場所は、フック、サンドボックス、Claude Code の拒否の決まりの 3 つで塞ぐ(Windows ではサンドボックスが無い)。
   // 道具を渡されたら、その道具の全部(mcp__tsumugi__*)を許可リストに足す。
   // サンドボックスの範囲が有れば、許す SSH のソケットを(最初の 1 度だけ調べて)渡す。キャッシュの置き場は claude に渡す環境変数で決める。
   async start(opts: StartOptions, signal?: AbortSignal): Promise<Process> {
@@ -76,6 +86,8 @@ export class ClaudeAdapter implements Adapter {
     const exe = this.#executable();
     let o =
       opts.guard !== undefined ? { ...opts, disallowedTools: addMissing(opts.disallowedTools, worktreeTools) } : opts;
+    const secrets = this.#secrets();
+    o = { ...o, disallowedTools: addMissing(o.disallowedTools, secrets.map(readRule)) };
     if (o.tools.length > 0) o = { ...o, allowedTools: addMissing(o.allowedTools, [wsToolsPattern]) };
     let sockets: string[] = [];
     if (o.sandbox !== undefined) {
@@ -83,7 +95,7 @@ export class ClaudeAdapter implements Adapter {
       sockets = await this.#sockets;
       if (signal?.aborted) throw signal.reason;
     }
-    const sandboxEnv: SandboxEnv = { home: homedir(), env: mergeEnv(envOf(o.env)), sockets };
+    const sandboxEnv: SandboxEnv = { home: homedir(), env: mergeEnv(envOf(o.env)), sockets, secrets };
     return new ClaudeProcess(
       (parts) =>
         sdkOptions(o, {
@@ -91,7 +103,7 @@ export class ClaudeAdapter implements Adapter {
           pathToClaudeCodeExecutable: exe,
           sandboxEnv,
           // ガードは範囲が有れば(エージェントにもリードにも)必ず付ける
-          hooks: guardHooks(o.guard),
+          hooks: guardHooks(o.guard, { paths: secrets, home: homedir() }),
           ...(o.tools.length > 0 ? { mcpServers: { [serverName]: mcpServer(o.tools) } } : {}),
         }),
       this.#spawn,

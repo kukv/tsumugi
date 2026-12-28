@@ -35,8 +35,9 @@ paths:
 
 ### ガード
 
-- PreToolUse のフックの matcher は `Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell|Monitor|Agent`。
+- 役割の範囲のフック(`checkTool`)の matcher は `Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell|Monitor|Agent`。
 - スキルの `!` のシェル(`PreSkillShellCommand`)にも同じ `checkTool` を掛け、`tool_name` が `Bash`・`PowerShell` でなければ拒否する。
+- リモート接続の鍵の置き場所(`infra/config` の `remoteDir()`)は、どの道具にも読ませない。フック(`checkSecrets`)は matcher を付けず、利用者の MCP の道具を含む全部の道具と、スキルの `!` のシェルに掛ける。Claude Code の拒否の決まり(`Read(…)`)とサンドボックスでも塞ぐ。
 - フックは確かめられなければ拒否する(fail closed。`onFailure: "block"`)。
 - エージェントには `EnterWorktree`/`ExitWorktree` を `disallowedTools` で禁じる。`Agent` の `isolation: "worktree"` は拒否する。
 - 道具の名前と種類に `,` を入れない(SDK が `,` でつないで CLI に渡す)。
@@ -47,6 +48,7 @@ paths:
 
 - ワークスペースでサンドボックスを使うとき、エージェントとリードの Bash を縛る。掛けられないときと、範囲を組めないときは起動を失敗にし、縛りなしで動かさない。
 - 書けるのは役割の範囲(`domain/sandbox`)と道具のキャッシュだけ。サンドボックスの外で走る git に命令を仕込める場所(本体の git の置き場の hooks と config、worktree の git の置き場の指し先)は塞ぐ。道具を入れる場所は開けない。
+- 鍵の置き場所は、読むのも書くのも塞ぐ。送り直す範囲にも入れる。
 - 通信は許可リストの先だけに許す。Unix のソケットは SSH のエージェントのものだけを許し、全部は許さない。
 - 範囲が増えたら、動いているリードに送り直す。送り直せなくても道具の結果は変えない。
 - 使用率とコマンドの一覧を取るための起動には掛けない。Windows では渡さない。
@@ -67,6 +69,7 @@ paths:
 - `status` がロックを取ると、くり返し見るあいだにエージェントの `git add` や `git commit` が失敗する。
 - ガードは安全の境目なので、一覧の漏れも、フックの失敗で道具が動くことも穴になる。リンクをたどらずに判断すると、リンク越しに worktree の外へ書ける。
 - ガードは Bash のコマンドの字面しか見ないので、スクリプトや子のプロセスの書き込みは止められない。サンドボックスは OS で止めるので、字面によらない。縛れないまま動かすと、その穴が開いたままになる。
+- 鍵を読めたエージェントは、別の PC で任意のコマンドを動かせる。Windows ではサンドボックスが使えず、Bash は字面でしか見られないので、守りを重ねる。
 - `signal` を受けるメソッドで同期の fs を使うと、イベントループが止まる。
 
 ## How to apply
@@ -74,6 +77,7 @@ paths:
 - [ ] 新しいコマンドは `run` で流し、`signal` を渡し、上限を `withTimeout` で付けたか
 - [ ] git の新しい操作が、本体と worktree で許した操作の中にあるか。GitHub に書く操作を足していないか
 - [ ] 道具を通す・止める決まりを変えたとき、matcher と `PreSkillShellCommand` の両方を見たか
+- [ ] 秘密を置く場所を足したとき、`remoteDir()` の下に置いたか
 - [ ] サンドボックスで開ける場所や通信の先を足したとき、サンドボックスの外の git や道具に命令を仕込める場所でないか
 - [ ] OS で分けるところを infra の外に出していないか
 

@@ -49,6 +49,7 @@ describe("dirs (Windows 以外)", () => {
   test.skipIf(process.platform === "win32")("ホームの Library の下を返す", () => {
     setenv("HOME", "/Users/利用者 さん");
     expect(config.appSupportDir().toString()).toBe("/Users/利用者 さん/Library/Application Support/dev.kukv.tsumugi");
+    expect(config.remoteDir()).toBe("/Users/利用者 さん/Library/Application Support/dev.kukv.tsumugi/remote");
     expect(config.logDir().toString()).toBe("/Users/利用者 さん/Library/Logs/dev.kukv.tsumugi");
   });
 

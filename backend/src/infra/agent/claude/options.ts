@@ -50,7 +50,7 @@ export function sdkOptions(opts: StartOptions, parts: SdkParts): Options {
   return o;
 }
 
-// readRule は dir の下のファイルを確認なしで読ませる許可の決まり。絶対パスは // で始め、Windows の C:\a は //c/a と書く。
+// readRule は dir の下のファイルを読む道具の決まり(許可の一覧に入れれば確認なしで読ませ、拒否の一覧に入れれば読ませない)。絶対パスは // で始め、Windows の C:\a は //c/a と書く。
 export function readRule(dir: string): string {
   const posix = dir.replace(/^([A-Za-z]):/, (_, drive: string) => `/${drive.toLowerCase()}`).replaceAll("\\", "/");
   return `Read(/${posix}/**)`;

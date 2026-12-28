@@ -29,7 +29,7 @@ function opts(): StartOptions {
 
 const canUseTool: CanUseTool = async () => ({ behavior: "allow" });
 
-const sandboxEnv = { home: fspathtest.path("/Users/me"), env: {}, sockets: ["/tmp/agent.sock"] };
+const sandboxEnv = { home: fspathtest.path("/Users/me"), env: {}, sockets: ["/tmp/agent.sock"], secrets: [] };
 
 function parts(): SdkParts {
   return { pathToClaudeCodeExecutable: "/bin/claude", canUseTool, sandboxEnv };

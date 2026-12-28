@@ -8,10 +8,12 @@ import * as command from "../../../domain/command/command";
 import { ConflictError } from "../../../domain/errors";
 import * as fspath from "../../../domain/fspath/fspath";
 import * as model from "../../../domain/model/model";
+import { remoteDir } from "../../config/config";
 import { cleanup as cleanupGuard, leadScope, scope, tempDir as guardTempDir } from "../helpers.test";
 import { ClaudeAdapter, findGitBash, probeOptions, windowsOptions } from "./adapter";
 import { type FakeOptions, fakeSpawner } from "./fake.test";
 import { guardMatcher } from "./hook";
+import { readRule } from "./options";
 import { drain, removeTemps, startOpts, tempDir, waitFor } from "./testutil.test";
 
 const onWindows = process.platform === "win32";
@@ -222,11 +224,21 @@ const echoTool: ToolSpec = {
 // bun の既定の 5 秒では足りないので、Windows では長く待つ。
 const refusedTimeout = onWindows ? 15_000 : 5_000;
 
-// エージェントの initialize に載るフック。スキルの ! のシェル(PreSkillShellCommand)には matcher を付けない。
+// エージェントの initialize に載るフック。それぞれ、役割の範囲のものと、読ませない場所のもの(全部の道具に掛ける)。
+//スキルの ! のシェル(PreSkillShellCommand)には matcher を付けない。
 const agentHooks = {
-  PreToolUse: [{ matcher: guardMatcher, hookCallbackIds: ["hook_0"], onFailure: "block" }],
-  PreSkillShellCommand: [{ hookCallbackIds: ["hook_1"], onFailure: "block" }],
+  PreToolUse: [
+    { matcher: guardMatcher, hookCallbackIds: ["hook_0"], onFailure: "block" },
+    { hookCallbackIds: ["hook_1"], onFailure: "block" },
+  ],
+  PreSkillShellCommand: [
+    { hookCallbackIds: ["hook_2"], onFailure: "block" },
+    { hookCallbackIds: ["hook_3"], onFailure: "block" },
+  ],
 };
+
+// リモート接続の鍵の置き場所を読ませない決まり。
+const secretRule = readRule(remoteDir());
 
 describe("ガードのフックと道具の配線", () => {
   test("エージェント(範囲が有る)には PreToolUse と PreSkillShellCommand のガードを onFailure: block で付ける", async () => {
@@ -294,7 +306,12 @@ describe("ガードのフックと道具の配線", () => {
     const args = f.last().spawnOptions.args;
     // SDK は --disallowedTools=<, でつないだ名前> の形で渡す
     const arg = args.find((a) => a.startsWith("--disallowedTools="));
-    expect(arg?.slice("--disallowedTools=".length).split(",")).toEqual(["Edit", "EnterWorktree", "ExitWorktree"]);
+    expect(arg?.slice("--disallowedTools=".length).split(",")).toEqual([
+      "Edit",
+      "EnterWorktree",
+      "ExitWorktree",
+      secretRule,
+    ]);
     expect(o.disallowedTools).toEqual(["Edit"]);
   });
 
@@ -304,7 +321,16 @@ describe("ガードのフックと道具の配線", () => {
     const { f, init } = await startFake({}, o);
     expect(init["hooks"]).toEqual(agentHooks);
     const arg = f.last().spawnOptions.args.find((a) => a.startsWith("--disallowedTools="));
-    expect(arg?.slice("--disallowedTools=".length).split(",")).toEqual(["EnterWorktree", "ExitWorktree"]);
+    expect(arg?.slice("--disallowedTools=".length).split(",")).toEqual(["EnterWorktree", "ExitWorktree", secretRule]);
+  });
+
+  test("読ませない場所が分からなければ起動しない", async () => {
+    const f = fakeSpawner({});
+    const err = new Error("ホームディレクトリが分かりません");
+    const a = new ClaudeAdapter(fakeBin, f.spawn, "ssh", () => {
+      throw err;
+    });
+    await expect(a.start(startOpts())).rejects.toBe(err);
   });
 
   test("範囲が無ければフックを付けない", async () => {
@@ -600,7 +626,7 @@ process.exit(${code});
         | {
             sandbox?: {
               network?: { allowUnixSockets?: string[] };
-              filesystem?: { allowWrite?: string[]; denyWrite?: string[] };
+              filesystem?: { allowWrite?: string[]; denyWrite?: string[]; denyRead?: string[] };
             };
           }
         | undefined
@@ -618,7 +644,8 @@ process.exit(${code});
     expect(sb?.network?.allowUnixSockets).toEqual(["/tmp/tsumugi-auth.sock", "/tmp/tsumugi-1p.sock"]);
     // 範囲はキャッシュのあとに続く
     expect(sb?.filesystem?.allowWrite?.at(-1)).toBe(wt);
-    expect(sb?.filesystem?.denyWrite).toEqual([path.join(wt, "x")]);
+    expect(sb?.filesystem?.denyWrite).toEqual([path.join(wt, "x"), remoteDir()]);
+    expect(sb?.filesystem?.denyRead).toEqual([remoteDir()]);
     // 設定はコマンドラインに載せない
     expect(f.last().spawnOptions.args).not.toContain("--settings");
     expect(warn).not.toHaveBeenCalled();
