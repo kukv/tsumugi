@@ -1,7 +1,8 @@
+import type { localMachine as contractLocalMachine } from "../../../backend/src/rpc/remote";
 import type { MachineView } from "../api/client";
 
 // 手元の PC の ID。画面は backend の値を読まないので、同じ値をここにも持つ(型が、ずれを見つける)
-export const localMachine: typeof import("../../../backend/src/rpc/remote").localMachine = "local";
+export const localMachine: typeof contractLocalMachine = "local";
 
 // リモートの依存が無いときの、手元の PC
 export const onlyLocal: MachineView = {
