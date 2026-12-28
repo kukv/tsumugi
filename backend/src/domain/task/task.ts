@@ -3,12 +3,13 @@
 import * as agent from "../agent/agent";
 import type * as branch from "../branch/branch";
 import { NotFoundError, quote, ValidationError, ConflictError } from "../errors";
-import type * as fspath from "../fspath/fspath";
+import * as fspath from "../fspath/fspath";
 import { newUUIDv7, parseUUID } from "../id";
 import * as model from "../model/model";
 import type * as workspace from "../workspace/workspace";
 import { type Checkout, inUse } from "./checkout";
-import type { Name } from "./name";
+import type { Unreadable } from "./close";
+import { type Name, newName } from "./name";
 import type { Title } from "./title";
 
 // task.newName や task.planCheckouts のように呼べるようにする
@@ -321,6 +322,26 @@ export class Task {
 // タスクのディレクトリ <ws.dir>/tasks/<name.dirName()> を返す。
 export function dirFor(ws: workspace.Workspace, name: Name): fspath.Abs {
   return ws.dir.join("tasks", name.dirName());
+}
+
+// 読めないタスクのディレクトリを返す。記録のパスが使えなければ、ws のタスクに限り、作ったときの名前から割り出す。
+// どちらもできなければ undefined。
+export function unreadableDir(u: Unreadable, ws: workspace.Workspace): fspath.Abs | undefined {
+  return (
+    validOrNone(() => (u.dir === undefined ? undefined : fspath.newAbs(u.dir))) ??
+    validOrNone(() =>
+      u.name === undefined || u.workspace !== ws.name.toString() ? undefined : dirFor(ws, newName(u.name)),
+    )
+  );
+}
+
+function validOrNone<T>(f: () => T | undefined): T | undefined {
+  try {
+    return f();
+  } catch (e) {
+    if (e instanceof ValidationError) return undefined;
+    throw e;
+  }
 }
 
 // ws が spec の承認を求めないなら、ts のうち ws に属し、承認待ちのエージェントがいるタスクを返す(approveAll で承認済みにするもの)。

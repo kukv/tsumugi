@@ -22,11 +22,16 @@ import type { Repository as TaskRepository } from "../repository";
 // Repository は task の Repository のインメモリ実装。
 export class Repository implements TaskRepository {
   items: task.Task[] = [];
+  broken: task.Unreadable[] = []; // unreadable の結果
   saveErr: unknown; // save が投げるエラー
   updateErr: unknown; // update が投げるエラー(fn は呼ばない)
 
   async list(): Promise<task.Task[]> {
     return [...this.items];
+  }
+
+  async unreadable(): Promise<task.Unreadable[]> {
+    return this.broken;
   }
 
   async find(id: task.ID): Promise<task.Task> {

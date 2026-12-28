@@ -376,6 +376,43 @@ describe("削除が途中で止まったタスクが残っているとき", () =
   });
 });
 
+describe("壊れて一覧に出ないタスクが残っているとき", () => {
+  const broken = (over: Partial<task.Unreadable>): task.Unreadable => ({
+    workspace: "alpha",
+    name: "fix-login",
+    title: undefined,
+    dir: path("/ws/alpha/tasks/fix-login"),
+    reason: "x",
+    ...over,
+  });
+
+  test.each([
+    ["記録のパス", { name: undefined }],
+    ["大文字と小文字だけが違う記録のパス", { name: undefined, dir: path("/ws/alpha/tasks/Fix-Login") }],
+    ["名前から割り出したパス", { dir: "x" }],
+  ])("%sと同じ場所には、ディレクトリが無くても、何も作らずに断る", async (_, over) => {
+    const e = newEnv();
+    e.tasks.broken = [broken(over)];
+    const err = await caught(e.svc.create(e.in));
+    expect(err).toBeInstanceOf(ConflictError);
+    expect(messageOf(err)).toBe(
+      `いまの状態ではできません: 同じ名前のタスクのディレクトリがすでにあります: ${path("/ws/alpha/tasks/fix-login")}`,
+    );
+    expect(e.git.methods()).not.toContain("AddDetachedWorktree");
+    expect(e.tasks.items).toEqual([]);
+  });
+
+  test("別の場所のものと、場所の分からないものがあっても作れる", async () => {
+    const e = newEnv();
+    e.tasks.broken = [
+      broken({ name: "other", dir: path("/ws/alpha/tasks/other") }),
+      broken({ name: undefined, dir: undefined }),
+    ];
+    const t = await e.svc.create(e.in);
+    expect(e.tasks.items).toEqual([t]);
+  });
+});
+
 test("大文字と小文字を区別する場所では、大文字と小文字だけが違う名前のタスクを並べて作れる", async () => {
   const e = newEnv();
   e.in = { ...e.in, repos: [] };
