@@ -60,9 +60,8 @@ export async function restore(d: Deps, id: task.ID, signal?: AbortSignal): Promi
 }
 
 // close はタスクを閉じる。未コミット・未 push があれば、何も消さずに ConflictError を投げる。
-// タスクを消すまでに失敗しても、もう一度呼べば残りを片づけられる(消えた worktree とブランチは消し済みとして進む)。
-// タスクを消したあとでメンバーの記録を消すのに失敗したときは、元のエラーのまま投げる。タスクはもう無いのでやり直せず、残りの記録が残る。
-// 全員を引退させたあとでタスクを消すまでに失敗したときは、もう一度閉じるよう伝える ConflictError(cause に元のエラー)を投げる。
+// 途中で失敗しても、もう一度呼べば残りを片づけられる(消えた worktree とブランチとメンバーの記録は消し済みとして進む)。
+// 全員を引退させたあとで失敗したときは、もう一度閉じるよう伝える ConflictError(cause に元のエラー)を投げる。
 // 素通しすると internal になり、引退したまま誰にも送れないことと、閉じ直せば片づくことが利用者に見えないため。
 export async function close(d: Deps, id: task.ID, signal?: AbortSignal): Promise<void> {
   const t = await d.tasks.find(id, signal);
@@ -80,7 +79,7 @@ export async function discard(d: Deps, id: task.ID, signal?: AbortSignal): Promi
   await remove(d, t, true, signal);
 }
 
-// remove は止め終えたタスクを消し、メンバーの記録を消す。discard なら取り込んでいないブランチも消す。
+// remove は止め終えたタスクを、メンバーの記録ごと消す。discard なら取り込んでいないブランチも消す。
 async function remove(d: Deps, t: task.Task, discard: boolean, signal?: AbortSignal): Promise<void> {
   try {
     await dismantle(d, t, discard, signal);
@@ -88,15 +87,10 @@ async function remove(d: Deps, t: task.Task, discard: boolean, signal?: AbortSig
     // 全員を引退させたまま止まり、もう一度閉じるまで誰にも送れないので、それを伝える
     throw new ConflictError(closeStopped + errorText(e), { cause: e });
   }
-  for (const a of t.members()) {
-    await d.timeline.delete(a.id, signal);
-    await d.outbox.delete(a.id, signal);
-    await d.contexts.delete(a.id, signal);
-    await d.attachments.delete(a.id, signal);
-  }
 }
 
-// dismantle は worktree とタスクのディレクトリ、ローカルブランチ(discard でなければ取り込み済みだけ)を消し、タスクを消す。
+// dismantle は worktree とタスクのディレクトリ、ローカルブランチ(discard でなければ取り込み済みだけ)、メンバーの記録を消し、タスクを消す。
+// タスクが先に消えるとやり直せないので、タスクは最後に消す。git の失敗で会話を先に失わないよう、メンバーの記録はブランチのあとに消す。
 async function dismantle(d: Deps, t: task.Task, discard: boolean, signal?: AbortSignal): Promise<void> {
   for (const w of t.worktrees()) {
     await removeWorktree(d, w, signal);
@@ -109,6 +103,12 @@ async function dismantle(d: Deps, t: task.Task, discard: boolean, signal?: Abort
     } else if (!b.equals(base)) {
       await d.git.deleteBranch(repoDir, b, signal);
     }
+  }
+  for (const a of t.members()) {
+    await d.timeline.delete(a.id, signal);
+    await d.outbox.delete(a.id, signal);
+    await d.contexts.delete(a.id, signal);
+    await d.attachments.delete(a.id, signal);
   }
   await d.tasks.delete(t.id, signal);
 }

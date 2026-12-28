@@ -167,17 +167,61 @@ describe("TestCloseAfterWorktreeRemovedKeepsUnpushed", () => {
   });
 });
 
-// タスクはもう無いので、閉じ直すよう伝えない
-describe("メンバーの記録を消せなかったとき", () => {
-  test("タスクは消えたまま、元のエラーを投げる", async () => {
-    const e = newEnv();
-    const tk = await branchedTask(e);
-    const boom = new Error("boom");
-    spyOn(e.outbox, "delete").mockRejectedValue(boom);
+describe("片づけの終わりのほうで失敗したとき", () => {
+  const stopped = "いまの状態ではできません: 途中で停止しました。もう一度削除してください: boom";
 
-    expect(await caught(e.svc.close(tk.id))).toBe(boom);
-    expect(e.tasks.items).toEqual([]);
-    expect(e.stopper.reinstated).toEqual([]);
+  describe.each(["close", "discard"] as const)("%s", (how) => {
+    test.each(["timeline", "outbox", "contexts", "attachments"] as const)(
+      "%s を消せなければタスクを残し、もう一度呼べば全部消す",
+      async (store) => {
+        const e = newEnv();
+        const tk = await branchedTask(e);
+        const ids = tk.members().map((m) => m.id);
+        const boom = new Error("boom");
+        spyOn(e[store], "delete").mockRejectedValueOnce(boom);
+
+        const err = await caught(e.svc[how](tk.id));
+        expect(err).toBeInstanceOf(ConflictError);
+        expect((err as Error).cause).toBe(boom);
+        expect(messageOf(err)).toBe(stopped);
+        expect(e.tasks.items.length).toBe(1);
+        expect(e.stopper.reinstated).toEqual([]);
+
+        await e.svc[how](tk.id);
+        expect(e.tasks.items).toEqual([]);
+        expect(e[store].deleted).toEqual(ids);
+        // 1 回目に消せたものは 2 回消してよいので、消し残しが無いことだけを見る
+        for (const s of [e.timeline, e.outbox, e.contexts, e.attachments]) {
+          for (const id of ids) expect(s.deleted).toContainEqual(id);
+        }
+      },
+    );
+
+    test("タスクを消せなければ、もう一度呼べば消す", async () => {
+      const e = newEnv();
+      const tk = await branchedTask(e);
+      const boom = new Error("boom");
+      spyOn(e.tasks, "delete").mockRejectedValueOnce(boom);
+
+      const err = await caught(e.svc[how](tk.id));
+      expect((err as Error).cause).toBe(boom);
+      expect(messageOf(err)).toBe(stopped);
+      expect(e.tasks.items.length).toBe(1);
+
+      await e.svc[how](tk.id);
+      expect(e.tasks.items).toEqual([]);
+    });
+
+    test("ブランチを消せなければ、メンバーの記録はまだ消さない", async () => {
+      const e = newEnv();
+      const tk = await branchedTask(e);
+      const method = how === "close" ? "deleteBranchIfMerged" : "deleteBranch";
+      spyOn(e.git, method).mockRejectedValueOnce(new Error("boom"));
+
+      expect(messageOf(await caught(e.svc[how](tk.id)))).toBe(stopped);
+      for (const s of [e.timeline, e.outbox, e.contexts, e.attachments]) expect(s.deleted).toEqual([]);
+      expect(e.tasks.items.length).toBe(1);
+    });
   });
 });
 
