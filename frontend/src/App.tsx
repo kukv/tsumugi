@@ -1,16 +1,14 @@
-import { useQuery } from "@tanstack/react-query";
 import { errorMessage } from "./api/client";
-import { useApp } from "./app/AppProviders";
 import { NoticeHost } from "./app/NoticeHost";
 import { Shell } from "./app/Shell";
 import { SetupScreen } from "./features/settings/SetupScreen";
+import { useSettings } from "./features/settings/useSettings";
 import { ErrorState } from "./ui/ErrorState";
 import { Spinner } from "./ui/Spinner";
 
 // 置き場所が決まるまでは初回の設定画面だけを出し、ワークスペースもタスクも作らせない
 function Root() {
-  const { api } = useApp();
-  const settings = useQuery({ queryKey: ["settings"], queryFn: () => api.settings() });
+  const settings = useSettings();
   if (!settings.data) {
     return (
       <div className="flex h-full items-center justify-center bg-glass text-ink-sub">

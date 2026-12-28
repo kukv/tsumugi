@@ -1,0 +1,28 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useApp } from "../../app/AppProviders";
+import { queryKeys } from "../../app/queryKeys";
+import type { Locations } from "./LocationsFields";
+
+export function useSettings() {
+  const { api } = useApp();
+  return useQuery({ queryKey: queryKeys.settings, queryFn: () => api.settings() });
+}
+
+// 置き場所を保存する。置き場所が変わると、リポジトリの一覧と、取り込んだワークスペースが変わるので、取り直すまで待つ。
+// 取り込みに失敗しても保存は済んでいる。そのときも取り直すかを refreshOnError で決める
+export function useSaveLocations({ refreshOnError }: { refreshOnError: boolean }) {
+  const { api } = useApp();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ repoRoots, workspaceRoot }: Locations) =>
+      api.saveLocations({ repoRoots, workspaceRoot: workspaceRoot.trim() }),
+    onSettled: async (_, error) => {
+      if (error && !refreshOnError) return;
+      await Promise.all(
+        [queryKeys.settings, queryKeys.tree, queryKeys.repos].map((queryKey) =>
+          queryClient.invalidateQueries({ queryKey }),
+        ),
+      );
+    },
+  });
+}

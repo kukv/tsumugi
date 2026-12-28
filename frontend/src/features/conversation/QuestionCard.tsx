@@ -1,21 +1,23 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { errorMessage, type ItemView, type QuestionView } from "../../api/client";
-import { useApp } from "../../app/AppProviders";
 import { Button } from "../../ui/Button";
 import { Card } from "../../ui/Card";
 import { CheckboxGroup } from "../../ui/CheckboxGroup";
+import { ErrorText } from "../../ui/ErrorText";
 import { RadioGroup } from "../../ui/RadioGroup";
 import { TextField } from "../../ui/TextField";
+import { useAnswerQuestion, useRespondPermission } from "./useConversationActions";
 
 // 1 つの質問への書きかけの答え。labels は選んだ選択肢、other は「その他」に書いた文
 type Draft = { labels: string[]; other: string };
 
-// 返事を済ませた質問の文言。pending は答える欄を出す
-const resolved: Record<string, string> = {
+// 質問の状態の文言。空は質問でない項目で、ここには来ない
+const statusLabels: Record<ItemView["permission"], string> = {
+  pending: "質問に回答してください",
   allow: "回答しました",
   deny: "スキップしました",
   expired: "プロセスが停止したため無効になりました",
+  "": "",
 };
 
 // 答えになっているか(ボタンを押せるようにするための即時チェック。判定の正本はバックエンド)
@@ -27,9 +29,7 @@ export function QuestionCard({ agentId, item }: { agentId: string; item: ItemVie
   return (
     <Card tone="warning">
       <div className="flex flex-col gap-3">
-        <p className="m-0 text-xs text-waiting">
-          {pending ? "質問に回答してください" : (resolved[item.permission] ?? item.permission)}
-        </p>
+        <p className="m-0 text-xs text-waiting">{statusLabels[item.permission]}</p>
         {pending ? <QuestionForm agentId={agentId} item={item} /> : <Answers item={item} />}
       </div>
     </Card>
@@ -37,23 +37,9 @@ export function QuestionCard({ agentId, item }: { agentId: string; item: ItemVie
 }
 
 function QuestionForm({ agentId, item }: { agentId: string; item: ItemView }) {
-  const { api } = useApp();
-  const queryClient = useQueryClient();
   const [drafts, setDrafts] = useState<Draft[]>(() => item.questions.map(() => ({ labels: [], other: "" })));
-  const onSuccess = () => {
-    void queryClient.invalidateQueries({ queryKey: ["timeline", agentId] });
-    void queryClient.invalidateQueries({ queryKey: ["tree"] });
-  };
-  const answer = useMutation({
-    mutationFn: () =>
-      api.answerQuestion(
-        agentId,
-        item.requestId,
-        item.questions.map((q, i) => ({ question: q.text, labels: drafts[i].labels, other: drafts[i].other })),
-      ),
-    onSuccess,
-  });
-  const decline = useMutation({ mutationFn: () => api.respondPermission(agentId, item.requestId, false), onSuccess });
+  const answer = useAnswerQuestion(agentId, item.requestId);
+  const decline = useRespondPermission(agentId, item.requestId);
   // 送れたあとは、取り直して項目が済んだ形になるまで押せなくする(2 回目の返事を送らない)
   const locked = answer.isPending || answer.isSuccess || decline.isPending || decline.isSuccess;
   const error = answer.error ?? decline.error;
@@ -71,19 +57,19 @@ function QuestionForm({ agentId, item }: { agentId: string; item: ItemView }) {
           variant="primary"
           loading={answer.isPending}
           disabled={locked || !drafts.every(answered)}
-          onClick={() => answer.mutate()}
+          onClick={() =>
+            answer.mutate(
+              item.questions.map((q, i) => ({ question: q.text, labels: drafts[i].labels, other: drafts[i].other })),
+            )
+          }
         >
           回答
         </Button>
-        <Button variant="secondary" loading={decline.isPending} disabled={locked} onClick={() => decline.mutate()}>
+        <Button variant="secondary" loading={decline.isPending} disabled={locked} onClick={() => decline.mutate(false)}>
           スキップ
         </Button>
       </div>
-      {error && (
-        <p role="alert" className="m-0 text-xs text-danger">
-          {errorMessage(error)}
-        </p>
-      )}
+      {error && <ErrorText>{errorMessage(error)}</ErrorText>}
     </>
   );
 }

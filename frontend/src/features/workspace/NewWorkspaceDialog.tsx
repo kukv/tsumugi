@@ -1,10 +1,9 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { errorMessage } from "../../api/client";
-import { useApp } from "../../app/AppProviders";
 import { Button } from "../../ui/Button";
 import { Dialog } from "../../ui/Dialog";
 import { TextField } from "../../ui/TextField";
+import { useCreateWorkspace } from "./useWorkspaceActions";
 
 type Props = {
   open: boolean;
@@ -20,17 +19,11 @@ export function NewWorkspaceDialog(props: Props) {
 }
 
 function NewWorkspaceForm({ onOpenChange, onCreated }: Props) {
-  const { api } = useApp();
-  const queryClient = useQueryClient();
   const formId = useId();
   const [name, setName] = useState("");
-  const create = useMutation({
-    mutationFn: (created: string) => api.createWorkspace(created),
-    onSuccess: async (_, created) => {
-      await queryClient.invalidateQueries({ queryKey: ["tree"] });
-      onOpenChange(false);
-      onCreated(created);
-    },
+  const create = useCreateWorkspace((created) => {
+    onOpenChange(false);
+    onCreated(created);
   });
   const ready = name.trim() !== "";
   return (

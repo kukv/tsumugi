@@ -16,11 +16,10 @@ type Demo = {
   initial?: string[];
   // 初めにブランチを聞かれているリポジトリ
   asked?: { repo: (typeof sampleRepos)[number]; candidates: string[] };
-  exclude?: string[];
 };
 
 // RepoPicker を state つきで置く
-function Harness({ initial = [], asked, exclude = [] }: Demo) {
+function Harness({ initial = [], asked }: Demo) {
   const selection = useRepoSelection(() => {});
   // 開いた状態から始める。選んだものを初期値にする入口が hook に無いので、描いた後に一度だけ写す
   useEffect(() => {
@@ -39,7 +38,6 @@ function Harness({ initial = [], asked, exclude = [] }: Demo) {
     <div className="flex w-[420px] flex-col gap-4">
       <RepoPicker
         label="リポジトリ"
-        exclude={exclude}
         selection={selection}
         needBase={needBase}
         disabled={false}
@@ -64,9 +62,6 @@ export const 空: Story = { args: {}, decorators: [withApi({ repos: async () => 
 
 export const 読み込み失敗: Story = { args: {}, decorators: [withApi({ repos: failing })] };
 
-// exclude したリポジトリは検索に出ない
-export const 除いたリポがある: Story = { args: { exclude: [cluster.path] } };
-
 // 選べないリポジトリ(origin が無い、フォルダ名に使えない文字がある)は理由を添えて並ぶ
 export const 選べないリポがある: Story = {
   args: {},
@@ -88,7 +83,6 @@ export const 取得できないリポの帯: StoryObj<typeof FetchFailedBanner> 
           reasons: ["ssh: Could not resolve hostname github.com"],
         })
       }
-      retryLabel="外して作成"
       canRetry
       onRetry={() => {}}
     />

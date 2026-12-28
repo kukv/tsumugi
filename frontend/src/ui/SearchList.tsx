@@ -1,6 +1,7 @@
 import { Check, FolderGit2, Search } from "lucide-react";
 import { type ReactNode, type Ref, useId, useState } from "react";
 import { cx } from "./cx";
+import { isComposing } from "./keys";
 import { Spinner } from "./Spinner";
 
 // 打った文字に合うものを並べる上限
@@ -104,7 +105,7 @@ export function SearchList({
               if (e.key !== "Enter") return;
               // 結果の有無や変換中かによらず、Enter でフォームを送らない
               e.preventDefault();
-              if (disabled || e.nativeEvent.isComposing || e.keyCode === 229) return;
+              if (disabled || isComposing(e.nativeEvent)) return;
               const first = found.find((o) => !o.problem && !selected.includes(o.value));
               if (first) pick(first);
             }}

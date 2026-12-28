@@ -9,7 +9,6 @@ export type ModelView = rpc.ModelView;
 export type ModelChoiceInput = rpc.ModelChoiceInput;
 export type ToolView = rpc.ToolView;
 export type CommandView = rpc.CommandView;
-export type OptionView = rpc.OptionView;
 export type CreateTaskInput = rpc.CreateTaskInput;
 export type SettingsView = rpc.SettingsView;
 export type WorkspaceClosedView = rpc.WorkspaceClosedView;
@@ -27,7 +26,6 @@ export type QuestionView = rpc.QuestionView;
 export type ItemView = rpc.ItemView;
 export type AnswerInput = rpc.AnswerInput;
 export type BlockerView = rpc.BlockerView;
-export type WindowView = rpc.WindowView;
 export type PlanUsageView = rpc.PlanUsageView;
 export type AppliedModelView = rpc.AppliedModelView;
 export type ContextUsageView = rpc.ContextUsageView;
@@ -181,39 +179,4 @@ export function apiErrorFrom(body: unknown, original: unknown): ApiError {
 // 文字列の列だけを取り出す。列でなければ []
 function strings(v: unknown): string[] {
   return Array.isArray(v) ? v.filter((s): s is string => typeof s === "string") : [];
-}
-
-// 中の一覧の null を [] にそろえる(契約は [] を返すが、届いた値に null があっても崩れないように)。electrobun.ts が使う
-export function task(t: rpc.TaskView): TaskView {
-  return { ...t, agents: t.agents ?? [], outcomes: t.outcomes ?? [] };
-}
-
-export function workspace(w: rpc.WorkspaceView): WorkspaceView {
-  return {
-    ...w,
-    repos: w.repos ?? [],
-    tasks: (w.tasks ?? []).map(task),
-    archivedTasks: (w.archivedTasks ?? []).map(task),
-  };
-}
-
-function question(q: rpc.QuestionView): QuestionView {
-  return { ...q, options: q.options ?? [] };
-}
-
-export function item(it: rpc.ItemView): ItemView {
-  return {
-    ...it,
-    tools: it.tools ?? [],
-    questions: (it.questions ?? []).map(question),
-    attachments: it.attachments ?? [],
-  };
-}
-
-export function model(m: rpc.ModelView): ModelView {
-  return { ...m, efforts: m.efforts ?? [] };
-}
-
-export function blocker(b: rpc.BlockerView): BlockerView {
-  return { ...b, uncommitted: b.uncommitted ?? [] };
 }

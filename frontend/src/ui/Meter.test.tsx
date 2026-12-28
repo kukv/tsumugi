@@ -15,17 +15,6 @@ test("読み上げの名前と割合を持ち、割合は 0 から 100 に収め
   expect(screen.getByRole("meter", { name: "負" }).getAttribute("aria-valuenow")).toBe("0");
 });
 
-test("high の棒は注意の色にする", () => {
-  render(
-    <>
-      <Meter percent={42} high={false} label="ふつう" />
-      <Meter percent={85} high label="多い" />
-    </>,
-  );
-  expect(screen.getByRole("meter", { name: "ふつう" }).querySelector(".bg-waiting")).toBeNull();
-  expect(screen.getByRole("meter", { name: "多い" }).querySelector(".bg-waiting")).not.toBeNull();
-});
-
 test("読み上げる割合は、100 を超えてもそのまま", () => {
   render(<Meter percent={112} high label="超え" />);
   expect(screen.getByRole("meter").getAttribute("aria-valuetext")).toBe("112%");

@@ -3,7 +3,10 @@ import { FolderOpen } from "lucide-react";
 import { useId, useState } from "react";
 import { errorMessage, type LocationView } from "../../api/client";
 import { useApp } from "../../app/AppProviders";
+import { queryKeys } from "../../app/queryKeys";
 import { Button } from "../../ui/Button";
+import { ErrorText } from "../../ui/ErrorText";
+import { isComposing } from "../../ui/keys";
 import { RemovableList } from "../../ui/RemovableList";
 import { Spinner } from "../../ui/Spinner";
 import { TextField } from "../../ui/TextField";
@@ -13,7 +16,7 @@ export type Locations = { repoRoots: string[]; workspaceRoot: string };
 
 // フォルダを調べた結果。同じフォルダは同じキーで覚え、初回の設定画面と設定のダイアログで共有する
 function locationQuery(api: ReturnType<typeof useApp>["api"], path: string) {
-  return { queryKey: ["location", path], queryFn: () => api.checkLocation(path) };
+  return { queryKey: queryKeys.location(path), queryFn: () => api.checkLocation(path) };
 }
 
 function useRepoRootChecks(roots: string[]) {
@@ -143,11 +146,7 @@ export function LocationsFields({ value, onChange, suggestion = "", createNote, 
             </Button>
           )}
         </div>
-        {pick.isError && (
-          <p role="alert" className="m-0 text-xs text-danger">
-            {errorMessage(pick.error)}
-          </p>
-        )}
+        {pick.isError && <ErrorText>{errorMessage(pick.error)}</ErrorText>}
       </div>
       <div className="flex items-end gap-2">
         <div className="min-w-0 flex-1">
@@ -161,7 +160,7 @@ export function LocationsFields({ value, onChange, suggestion = "", createNote, 
             onBlur={commitDraft}
             onKeyDown={(e) => {
               // Enter は決めるだけにし、まだ調べていない値でフォームを送らない
-              if (e.key !== "Enter" || e.nativeEvent.isComposing || e.keyCode === 229) return;
+              if (e.key !== "Enter" || isComposing(e.nativeEvent)) return;
               e.preventDefault();
               commitDraft();
             }}

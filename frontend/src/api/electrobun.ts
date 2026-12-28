@@ -1,7 +1,7 @@
 // Electrobun 版の Api。bun への要求(TsumugiRPC の bun.requests)を Api のメソッドに写す。
 // electrobun/view には頼らず、main.tsx が作った request を受け取るので、偽の request でテストできる
 import type { TsumugiRPC } from "../../../backend/src/rpc/schema";
-import { type Api, apiErrorFrom, blocker, item, model, task, workspace } from "./client";
+import { type Api, apiErrorFrom } from "./client";
 
 type Requests = TsumugiRPC["bun"]["requests"];
 type Success<M extends keyof Requests> = Extract<Requests[M]["response"], { ok: true }>;
@@ -32,24 +32,17 @@ async function call<M extends keyof Requests>(
   throw apiErrorFrom(result.error, result);
 }
 
-// 一覧の null を [] にそろえる(契約は [] を返すが、届いた値に null があっても崩れないように)
-async function list<T, U>(run: Promise<T[] | null>, each: (v: T) => U): Promise<U[]> {
-  return ((await run) ?? []).map(each);
-}
-
-const same = <T>(v: T): T => v;
-
 export function createElectrobunApi(request: Request): Api {
   return {
-    tree: () => list(call(request, "tree", undefined), workspace),
-    warnings: () => list(call(request, "warnings", undefined), same),
-    repos: () => list(call(request, "repos", undefined), same),
+    tree: () => call(request, "tree", undefined),
+    warnings: () => call(request, "warnings", undefined),
+    repos: () => call(request, "repos", undefined),
     createWorkspace: (name) => call(request, "createWorkspace", { name }),
-    createTask: async (input) => task(await call(request, "createTask", { input })),
-    timeline: (agentId) => list(call(request, "timeline", { agentId }), item),
-    commands: (agentId) => list(call(request, "commands", { agentId }), same),
+    createTask: (input) => call(request, "createTask", { input }),
+    timeline: (agentId) => call(request, "timeline", { agentId }),
+    commands: (agentId) => call(request, "commands", { agentId }),
     rewrite: (agentId, messageId, text) => call(request, "rewrite", { agentId, messageId, text }),
-    models: () => list(call(request, "models", undefined), model),
+    models: () => call(request, "models", undefined),
     appliedModel: (agentId) => call(request, "appliedModel", { agentId }),
     setModel: (taskId, choice) => call(request, "setModel", { taskId, choice }),
     addAttachment: (agentId, name, data) => call(request, "addAttachment", { agentId, name, data }),
@@ -63,7 +56,7 @@ export function createElectrobunApi(request: Request): Api {
     pullRequest: (agentId, worktree) => call(request, "pullRequest", { agentId, worktree }),
     requestPullRequest: (agentId, worktree) => call(request, "requestPullRequest", { agentId, worktree }),
     renameTask: (taskId, title) => call(request, "renameTask", { taskId, title }),
-    checkClose: (taskId) => list(call(request, "checkClose", { taskId }), blocker),
+    checkClose: (taskId) => call(request, "checkClose", { taskId }),
     closeTask: (taskId) => call(request, "closeTask", { taskId }),
     discardTask: (taskId) => call(request, "discardTask", { taskId }),
     archiveTask: (taskId) => call(request, "archiveTask", { taskId }),
@@ -76,10 +69,7 @@ export function createElectrobunApi(request: Request): Api {
     setSpecReview: (name, on) => call(request, "setSpecReview", { name, on }),
     setSandbox: (name, on) => call(request, "setSandbox", { name, on }),
     renameWorkspace: (name, title) => call(request, "renameWorkspace", { name, title }),
-    settings: async () => {
-      const s = await call(request, "settings", undefined);
-      return { ...s, repoRoots: s.repoRoots ?? [] };
-    },
+    settings: () => call(request, "settings", undefined),
     saveLocations: (input) => call(request, "saveLocations", { input }),
     checkLocation: (path) => call(request, "checkLocation", { path }),
     suggestedRepoRoot: () => call(request, "suggestedRepoRoot", undefined),

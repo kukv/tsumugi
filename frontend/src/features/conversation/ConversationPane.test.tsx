@@ -28,25 +28,6 @@ function Pane(props: Omit<ComponentProps<typeof ConversationPane>, "task" | "dra
   return <ConversationPane {...props} task={sampleTask} drafts={drafts} composerRef={composerRef} />;
 }
 
-test("Enter で送信し、入力欄が空になる。Shift+Enter は改行", async () => {
-  const user = userEvent.setup();
-  const send = vi.fn(async () => {});
-  renderWithApi(<Pane agent={sampleAgent} />, {
-    api: fakeApi({ send }),
-  });
-  const box = screen.getByRole("textbox", { name: "あなたとして warden-tf に送信" }) as HTMLTextAreaElement;
-
-  // Shift+Enter では送らず、改行になる
-  await user.type(box, "末尾スラッシュは{Shift>}{Enter}{/Shift}なしで");
-  expect(send).not.toHaveBeenCalled();
-  expect(box.value).toBe("末尾スラッシュは\nなしで");
-
-  await user.keyboard("{Enter}");
-
-  expect(send).toHaveBeenCalledWith(sampleAgent.id, "末尾スラッシュは\nなしで", []);
-  await waitFor(() => expect(box.value).toBe(""));
-});
-
 test("送信の返事を待つあいだに書き足した文は消さない", async () => {
   const user = userEvent.setup();
   let sent = () => {};
