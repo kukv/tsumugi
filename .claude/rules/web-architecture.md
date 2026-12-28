@@ -13,7 +13,7 @@ paths:
 - `app/`: 画面をまたぐもの(シェル、依存の注入、`QueryClient`、bun からのイベント)。
 - `api/`: バックエンドのクライアント(`Api`・`ApiError`・画面向けの型)。
 - `ui/`・`theme/`: 部品とトークン([web-ui](web-ui.md))。`testing/`: テストと Story の偽物。
-- 契約の型は `backend/src/rpc/` から `import type` でだけ読み、`api/client.ts` が出し直す。画面と hook は `api/client` から読む。`Api` は届いた `null` を `[]` にそろえ、画面は `null` を扱わない。
+- 契約の型は `backend/src/rpc/` から `import type` でだけ読み、`api/client.ts` が出し直す。画面と hook は `api/client` から読む。
 - `electrobun/view` を読むのは `main.tsx` だけ(Oxlint が確かめる)。
 - 画面の好み(最後に見ていたもの、lastSeen)は `localStorage` に置く。バックエンドにも TanStack Query にも置かない。ルーターは使わない。
 
@@ -38,7 +38,7 @@ paths:
 
 ### 画面は部品で組む
 
-- 画面は `ui/` の部品で組み、画面のスタイルは配置だけにする。画面で Radix を import しない(要るなら `ui/` に足す)。`lucide-react` のアイコンは画面から直に使ってよい。
+- 画面は `ui/` の部品で組み、画面のスタイルは配置だけにする(Radix は [web-ui](web-ui.md))。`lucide-react` のアイコンは画面から直に使ってよい。
 - 画面ごとに Story を置く([web-ui](web-ui.md))。
 
 ## Why
@@ -56,7 +56,7 @@ paths:
 - [ ] `useMutation` の成功で無効化しているか
 - [ ] `tool_use` と `tool_result` の組み合わせなど、ドメインの判断を TS で組み直していないか
 - [ ] `message` から値を取り出していないか
-- [ ] 画面から `electrobun/view` や Radix を直接読んでいないか
+- [ ] 画面から `electrobun/view` を直接読んでいないか
 
 ## 関連
 

@@ -40,6 +40,6 @@
 詳細は `.claude/rules/*.md` に置かれ、編集対象に応じて自動ロードされる。ここでは絶対に外せない 4 原則だけ:
 
 1. **層責務と依存方向**: main → app ← infra / domain は横断・逆方向の依存禁止
-2. **`undefined` や `null` で「不在」を返さない**: 単一値の検索で見つからないときは `NotFoundError` を投げる。公開 API で `undefined` を「不在」の意味で返したい場合は、事前にユーザ承認を得る
+2. **不在は型で表す**: 無いことが普通にある値は `T | undefined` で返す。無ければ困る検索は `NotFoundError` を投げる。`null` は JSON と React の境界でだけ使う
 3. **リッチドメイン**: ビジネスロジックは domain に。app のサービスは薄い orchestration。集約は object graph(子を ID で持たない)
 4. **`backend/src/rpc/`(`schema.ts` と `views.ts`)が正本**: 画面は `import type` で直接読む。生成の手順は無い
