@@ -363,8 +363,12 @@ function TimelineItem({ agent, agents, item, focusRef, editing, refocusRef, onEd
       return <Divider>会話が圧縮されました。次の応答より前の発言は編集できません。</Divider>;
     case "cleared":
       return <Divider>会話がクリアされました。これより前のやり取りは、エージェントに引き継がれません。</Divider>;
-    default:
+    default: {
+      const unknown: never = item.kind;
+      // 型の上では来ない。届いても何も出さない
+      void unknown;
       return null;
+    }
   }
 }
 

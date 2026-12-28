@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
-import type { Api, TaskView } from "../../api/client";
+import type { AgentView, Api, TaskView } from "../../api/client";
 import { fakeApi } from "../../testing/fakeApi";
 import { renderWithApi } from "../../testing/render";
 import { sampleLead, sampleTask, sampleTeamAgent, sampleTeamTask, sampleTree } from "../../testing/samples";
@@ -74,7 +74,7 @@ test("選んでいないリード付きのタスクには、エージェント�
 });
 
 test("リードの返事待ちも、タスクの行の件数に数える", () => {
-  const agents = [{ ...sampleLead, status: "waiting" }, ...sampleTeamTask.agents.slice(1)];
+  const agents: AgentView[] = [{ ...sampleLead, status: "waiting" }, ...sampleTeamTask.agents.slice(1)];
   renderSidebar({ workspace: withTasks({ ...sampleTeamTask, agents }) });
   expect(rowsOf("コールバックを揃える")).toEqual(["コールバックを揃える 対応待ち 2"]);
 });
@@ -90,7 +90,7 @@ const glyphOf = (title: string) =>
     .querySelector("[data-status]")
     ?.getAttribute("data-status");
 
-test.each([
+test.each<[string, AgentView["status"][], boolean, string, string, string]>([
   ["リードが待っていても、エージェントが動いていれば作業中", ["idle", "working"], false, "working", "作業中", ""],
   ["動きなし", ["idle", "stopped"], false, "idle", "待機中", ""],
   ["完了は、見るまで文言でも出す", ["idle", "stopped"], true, "done", "完了", "完了"],

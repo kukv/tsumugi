@@ -30,7 +30,7 @@ const fruits: QuestionView = {
   answer: "",
 };
 
-function question(questions: QuestionView[], permission = "pending"): ItemView {
+function question(questions: QuestionView[], permission: ItemView["permission"] = "pending"): ItemView {
   return {
     kind: "question",
     at: "2026-12-20T10:01:10Z",

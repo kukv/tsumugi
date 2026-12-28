@@ -1,10 +1,10 @@
-import type { AgentView } from "../../api/client";
+import type { AgentStatus, AgentView } from "../../api/client";
 
 // エージェントを動かしている CLI の表示の名前
 export const cliName = "Claude";
 
-// エージェントの状態(AgentView.status)と、タスクの状態(完了は done)の表示の文言。知らない値はそのまま出す
-const labels: Record<string, string> = {
+// エージェントの状態(AgentView.status)と、タスクの状態(完了は done)の表示の文言
+const labels: Record<AgentStatus | "done", string> = {
   idle: "待機中",
   starting: "作業中",
   working: "作業中",
@@ -13,8 +13,8 @@ const labels: Record<string, string> = {
   done: "完了",
 };
 
-export function statusLabel(status: string): string {
-  return labels[status] ?? status;
+export function statusLabel(status: AgentStatus | "done"): string {
+  return labels[status];
 }
 
 // リードの名前(バックエンドの timeline.fromLead と fromLegacyLead。ItemView.from / to にもこの名前で入る。

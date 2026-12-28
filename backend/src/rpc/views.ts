@@ -1,7 +1,17 @@
 // 画面向けの型。JSON の名前と形は前の版から引き継いだもの。
 // 一覧は空でも null にしない。frontend が import type でそのまま読むので、何も import しない。
 
-// AgentView はエージェントかリード。role は "agent" か "lead"。
+// 区分の型。値は domain の同じ区分と揃える(ずれは main/views.ts の詰め替えで型検査が見つける)
+export type AgentRole = "agent" | "lead";
+export type AgentStatus = "stopped" | "starting" | "idle" | "working" | "waiting";
+export type ItemKind = "message" | "work" | "permission" | "question" | "error" | "compacted" | "cleared";
+export type Speaker = "user" | "assistant";
+export type PermissionStatus = "pending" | "allow" | "deny" | "expired";
+export type PullRequestState = "draft" | "open" | "merged" | "closed";
+export type PullRequestReview = "none" | "required" | "approved" | "changes_requested";
+export type PullRequestCI = "none" | "pending" | "success" | "failure";
+
+// AgentView はエージェントかリード。
 // name は宛先と worktree のディレクトリの名前。
 // title は画面に出す表示名(付けていなければ name と同じ。domain の Agent.displayName が決める)。
 // repo はリポジトリの置き場所からの見出し、repoPath は本体の絶対パス(リポを選ぶ画面と突き合わせる)。
@@ -9,14 +19,14 @@
 // リードの repo と repoPath と branch は空、worktree はタスクのディレクトリ。
 export type AgentView = {
   id: string;
-  role: string;
+  role: AgentRole;
   name: string;
   title: string;
   repo: string;
   repoPath: string;
   branch: string;
   worktree: string;
-  status: string;
+  status: AgentStatus;
 };
 
 // TaskView はタスク。name は作ったときのタスク名(ブランチ名ではない。ブランチ名は AgentView.branch)。
@@ -116,9 +126,9 @@ export type QuestionView = {
 // kind が "compacted" の項目は、会話が圧縮された所の目印(at だけを使う)。"cleared" は、会話がクリアされた所の目印(同じ)。
 // messageId は発言の ID(無ければ空)。rewritable は利用者が書き直せる発言か(rewrite に messageId を渡す)。
 export type ItemView = {
-  kind: string;
+  kind: ItemKind;
   at: string;
-  role: string;
+  role: Speaker | "";
   text: string;
   from: string;
   to: string;
@@ -126,7 +136,7 @@ export type ItemView = {
   requestId: string;
   toolName: string;
   input: string;
-  permission: string;
+  permission: PermissionStatus | "";
   tools: ToolView[];
   questions: QuestionView[];
   failure: string;
@@ -204,17 +214,15 @@ export type ChangesView = {
 
 // PullRequestView はエージェントかリードのブランチの PR。exists が false なら、ほかの項目は空。
 // notHosted は GitHub のリポジトリではないか(真なら exists は偽)。
-// state は "draft" / "open" / "merged" / "closed"、review は "none" / "required" / "approved" / "changes_requested"、
-// CI は "none" / "pending" / "success" / "failure"。
 export type PullRequestView = {
   exists: boolean;
   notHosted: boolean;
   number: number;
   url: string;
   title: string;
-  state: string;
-  review: string;
-  ci: string;
+  state: PullRequestState | "";
+  review: PullRequestReview | "";
+  ci: PullRequestCI | "";
 };
 
 // SettingsView は設定。

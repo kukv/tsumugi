@@ -2,7 +2,7 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event";
 import { useRef, useState } from "react";
 import { afterEach, expect, test, vi } from "vitest";
-import type { AgentView, AttachmentView, TaskView } from "../../api/client";
+import type { AgentStatus, AgentView, AttachmentView, TaskView } from "../../api/client";
 import { clearNotice } from "../../app/notice";
 import { NoticeHost } from "../../app/NoticeHost";
 import { failing, fakeApi } from "../../testing/fakeApi";
@@ -14,7 +14,7 @@ import { createDrafts } from "./drafts";
 // 通知はアプリ全体で 1 つのストアなので、テストごとに消す
 afterEach(() => act(clearNotice));
 
-const idle = { ...sampleAgent, status: "idle" };
+const idle: AgentView = { ...sampleAgent, status: "idle" };
 
 // 書きかけの文と添付は外側が持つ(本番では Shell)
 function Written({ agent, initial = "", task = sampleTask }: { agent: AgentView; initial?: string; task?: TaskView }) {
@@ -29,7 +29,7 @@ function Written({ agent, initial = "", task = sampleTask }: { agent: AgentView;
 
 const textbox = () => screen.getByRole("textbox", { name: "あなたとして warden-tf に送信" }) as HTMLTextAreaElement;
 
-test.each([
+test.each<[AgentStatus, string, string[]]>([
   ["idle", "", ["送信"]],
   ["stopped", "", ["送信"]],
   ["idle", "直して", ["送信"]],

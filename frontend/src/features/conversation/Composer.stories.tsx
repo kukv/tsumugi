@@ -35,7 +35,7 @@ export default meta;
 
 type Story = StoryObj<typeof Written>;
 
-const working = { ...sampleAgent, status: "working" };
+const working: AgentView = { ...sampleAgent, status: "working" };
 
 // 送信は押せない
 export const 空: Story = { decorators: [withApi()] };
