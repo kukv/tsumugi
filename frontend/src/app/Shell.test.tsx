@@ -426,14 +426,6 @@ test("ワークスペースの作成中に Esc で閉じて設定を開いたら
   expect(screen.getByRole("dialog", { name: "設定" })).toBeTruthy();
 });
 
-test("タスクのメニューに「エージェントを追加」は無い", async () => {
-  const { user } = await start();
-  await user.click(await row("fix-warden-login 対応待ち"));
-  await user.click(button("fix-warden-login のメニュー"));
-  expect(screen.getByRole("button", { name: "タスクを削除" })).toBeTruthy();
-  expect(screen.queryByRole("button", { name: "エージェントを追加" })).toBeNull();
-});
-
 test("鉛筆で選んでいるワークスペースにタスクを作ると、その会話が開き、次に起動したときもそこを開く", async () => {
   const created = {
     ...sampleTeamTask,

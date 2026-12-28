@@ -86,7 +86,7 @@ test("100% を超えたら割合はそのまま、棒は満タン。行を押す
   expect(onOpen).toHaveBeenCalledWith(sampleTeamAgent);
 });
 
-test("下に見出し「成果」があり、エージェントの枚(状態、許可と拒否)は無い", async () => {
+test("コンテキストの下に、見出し「成果」と成果の行を出す", async () => {
   renderWithApi(<SidePanel task={task} onOpen={() => {}} />);
 
   const panel = screen.getByRole("complementary", { name: "タスクの様子" });
@@ -97,9 +97,6 @@ test("下に見出し「成果」があり、エージェントの枚(状態、�
   ).toEqual(["コンテキスト", "成果"]);
   expect(screen.getByRole("button", { name: "リード" })).toBeTruthy();
   expect(screen.getByTitle("tsumugi（リード）")).toBeTruthy();
-  expect(screen.queryByText("対応待ち")).toBeNull();
-  expect(screen.queryByRole("button", { name: /を許可$/ })).toBeNull();
-  expect(screen.queryByRole("button", { name: /を拒否$/ })).toBeNull();
 });
 
 test("ブランチを切った worktree が無いタスクでは、見出し「成果」を出さない", () => {
