@@ -141,6 +141,7 @@ case "read":
   output(find(app, args[2...]).map { ["text": text($0), "value": string($0, kAXValueAttribute), "enabled": enabled($0)] })
 case "press":
   let e = only(args[2...])
+  if !enabled(e) { fail("押せない状態です") }
   if args[2] != "menuitem" {
     // 画面の外にあれば、見える所まで送る(送れない要素もあるので、結果は下で見る)
     AXUIElementPerformAction(e, "AXScrollToVisible" as CFString)

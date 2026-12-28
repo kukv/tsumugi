@@ -37,10 +37,16 @@ let pid = "";
 type Found = { text: string; value: string; enabled: boolean }[];
 const read = (...at: string[]): Found => JSON.parse(ax("read", pid, ...at).out || "[]") as Found;
 async function press(...at: string[]): Promise<void> {
-  await until(`押せる: ${at.join(" ")}`, () => read(...at)[0]?.enabled === true);
-  const r = ax("press", pid, ...at);
-  log(`押す ${at.join(" ")}: ${r.ok ? "押せた" : r.error}`);
-  if (!r.ok) throw new Error(r.error);
+  const end = Date.now() + 15_000;
+  const seen: string[] = [];
+  for (;;) {
+    const r = ax("press", pid, ...at);
+    if (r.ok) break;
+    if (seen.at(-1) !== r.error) seen.push(r.error);
+    if (Date.now() > end) throw new Error(`押せない ${at.join(" ")}: ${seen.join(" → ")}`);
+    await Bun.sleep(100);
+  }
+  log(`押した ${at.join(" ")}${seen.length > 0 ? ` 待ったあいだ: ${seen.join(" → ")}` : ""}`);
 }
 async function fill(text: string, ...at: string[]): Promise<void> {
   await until(`使える: ${at.join(" ")}`, () => read(...at)[0]?.enabled === true);
