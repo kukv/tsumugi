@@ -3,7 +3,6 @@ import { ChevronDown } from "lucide-react";
 import { type ButtonHTMLAttributes, forwardRef } from "react";
 import type { TaskView } from "../../api/client";
 import { useApp } from "../../app/AppProviders";
-import { queryKeys } from "../../app/queryKeys";
 import { Popover, PopoverItem } from "../../ui/Popover";
 import { useSetModel } from "../task/useTaskActions";
 
@@ -25,10 +24,10 @@ const effortLabel = (effort: string) => effortLabels[effort] ?? effort;
 
 // タスクのモデルとエフォートを選ぶ 2 つのボタン。どの会話で変えても、タスクの全員に効く
 export function ModelPicker({ task, agentId }: { task: TaskView; agentId: string }) {
-  const { api } = useApp();
-  const models = useQuery({ queryKey: queryKeys.models, queryFn: () => api.models() });
+  const { api, keys, online } = useApp();
+  const models = useQuery({ queryKey: keys.models, queryFn: () => api.models() });
   const applied = useQuery({
-    queryKey: queryKeys.appliedModel(agentId, task.model, task.effort),
+    queryKey: keys.appliedModel(agentId, task.model, task.effort),
     queryFn: () => api.appliedModel(agentId),
   });
   const choose = useSetModel(task.id);
@@ -60,7 +59,7 @@ export function ModelPicker({ task, agentId }: { task: TaskView; agentId: string
           <PopoverItem
             key={m.id}
             current={m.id === task.model}
-            disabled={choose.isPending}
+            disabled={choose.isPending || !online}
             onSelect={() => choose.mutate({ model: m.id, effort: task.effort })}
           >
             {m.id === "" ? defaultModel : m.name}
@@ -84,7 +83,7 @@ export function ModelPicker({ task, agentId }: { task: TaskView; agentId: string
             <PopoverItem
               key={effort}
               current={effort === task.effort}
-              disabled={choose.isPending}
+              disabled={choose.isPending || !online}
               onSelect={() => choose.mutate({ model: task.model, effort })}
             >
               {effort === "" ? defaultEffort : effortLabel(effort)}

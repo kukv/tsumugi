@@ -1,5 +1,5 @@
 import { memo, type ReactNode, type RefObject, useRef, useState } from "react";
-import { type AgentView, errorMessage, type ItemView, type TaskView } from "../../api/client";
+import { type AgentView, errorMessage, isDisconnected, type ItemView, type TaskView } from "../../api/client";
 import { cx } from "../../ui/cx";
 import { ErrorState } from "../../ui/ErrorState";
 import { Spinner } from "../../ui/Spinner";
@@ -54,7 +54,9 @@ const Timeline = memo(function Timeline({
   // 編集の欄を開いているあいだは、取り直しに失敗しても時系列を出し続ける(欄を外すと、書きかけの文が消える)
   const isEditing = (item: ItemView) => item.role === "user" && item.messageId !== "" && item.messageId === editing;
   const editorOpen = timeline.data?.some(isEditing) ?? false;
-  if (timeline.isError && !editorOpen) {
+  // 切れただけなら、取れているところまでを読めるように残す
+  const lost = timeline.data !== undefined && isDisconnected(timeline.error);
+  if (timeline.isError && !editorOpen && !lost) {
     return (
       <Centered>
         <ErrorState

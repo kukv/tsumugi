@@ -2,8 +2,8 @@ import { useMutation, useQueries, useQuery } from "@tanstack/react-query";
 import { FolderOpen } from "lucide-react";
 import { useId, useState } from "react";
 import { errorMessage, type LocationView } from "../../api/client";
-import { useApp } from "../../app/AppProviders";
-import { queryKeys } from "../../app/queryKeys";
+import { type AppContext, useApp } from "../../app/AppProviders";
+import { isLocal } from "../../app/machines";
 import { Button } from "../../ui/Button";
 import { ErrorText } from "../../ui/ErrorText";
 import { isComposing } from "../../ui/keys";
@@ -15,19 +15,19 @@ import { TextField } from "../../ui/TextField";
 export type Locations = { repoRoots: string[]; workspaceRoot: string };
 
 // フォルダを調べた結果。同じフォルダは同じキーで覚え、初回の設定画面と設定のダイアログで共有する
-function locationQuery(api: ReturnType<typeof useApp>["api"], path: string) {
-  return { queryKey: queryKeys.location(path), queryFn: () => api.checkLocation(path) };
+function locationQuery({ api, keys }: Pick<AppContext, "api" | "keys">, path: string) {
+  return { queryKey: keys.location(path), queryFn: () => api.checkLocation(path) };
 }
 
 function useRepoRootChecks(roots: string[]) {
-  const { api } = useApp();
-  return useQueries({ queries: roots.map((path) => locationQuery(api, path)) });
+  const app = useApp();
+  return useQueries({ queries: roots.map((path) => locationQuery(app, path)) });
 }
 
 function useWorkspaceRootCheck(workspaceRoot: string) {
-  const { api } = useApp();
+  const app = useApp();
   const path = workspaceRoot.trim();
-  return useQuery({ ...locationQuery(api, path), enabled: path !== "" });
+  return useQuery({ ...locationQuery(app, path), enabled: path !== "" });
 }
 
 // 置き場所が決まって始められるか(「始める」「保存」を押せるか)。調べ終えた値で決める。
@@ -59,9 +59,11 @@ type Props = {
   disabled?: boolean;
 };
 
-// 置き場所の欄。初回の設定画面と設定のダイアログで同じものを使う。フォルダは OS のダイアログで選ぶ
+// 置き場所の欄。初回の設定画面と設定のダイアログ、置き場所の無い PC に作るワークスペースのダイアログで使う。
+// フォルダは OS のダイアログで選ぶ。手元以外の PC のフォルダは選べないので、パスを入れる
 export function LocationsFields({ value, onChange, suggestion = "", createNote, disabled = false }: Props) {
-  const { api } = useApp();
+  const { api, machine } = useApp();
+  const canPick = isLocal(machine);
   const id = useId();
   const addId = `${id}-add`;
   const roots = useRepoRootChecks(value.repoRoots);
@@ -74,6 +76,11 @@ export function LocationsFields({ value, onChange, suggestion = "", createNote, 
   };
   const workspace = useWorkspaceRootCheck(value.workspaceRoot);
   // 同じフォルダを 2 回足さない(バックエンドと同じく大文字と小文字を区別しない)
+  const [typed, setTyped] = useState("");
+  const addTyped = () => {
+    addRoot(typed.trim());
+    setTyped("");
+  };
   const has = (path: string) => value.repoRoots.some((r) => r.toLowerCase() === path.toLowerCase());
   const addRoot = (path: string) => {
     if (path !== "" && !has(path)) onChange({ ...value, repoRoots: [...value.repoRoots, path] });
@@ -130,16 +137,41 @@ export function LocationsFields({ value, onChange, suggestion = "", createNote, 
           />
         )}
         <div className="flex flex-wrap items-center gap-2">
-          <Button
-            id={addId}
-            variant="secondary"
-            size="sm"
-            disabled={disabled}
-            aria-describedby={`${id}-repos`}
-            onClick={() => pick.mutate("repo")}
-          >
-            置き場所を追加
-          </Button>
+          {canPick ? (
+            <Button
+              id={addId}
+              variant="secondary"
+              size="sm"
+              disabled={disabled}
+              aria-describedby={`${id}-repos`}
+              onClick={() => pick.mutate("repo")}
+            >
+              置き場所を追加
+            </Button>
+          ) : (
+            <div className="flex w-full items-end gap-2">
+              <div className="min-w-0 flex-1">
+                <TextField
+                  id={addId}
+                  label="追加するフォルダのパス"
+                  autoComplete="off"
+                  spellCheck={false}
+                  value={typed}
+                  disabled={disabled}
+                  onChange={(e) => setTyped(e.target.value)}
+                  onKeyDown={(e) => {
+                    // Enter は足すだけにし、フォームを送らない
+                    if (e.key !== "Enter" || isComposing(e.nativeEvent)) return;
+                    e.preventDefault();
+                    addTyped();
+                  }}
+                />
+              </div>
+              <Button variant="secondary" disabled={disabled || typed.trim() === ""} onClick={addTyped}>
+                追加
+              </Button>
+            </div>
+          )}
           {suggestion !== "" && !has(suggestion) && (
             <Button variant="ghost" size="sm" disabled={disabled} onClick={() => addRoot(suggestion)}>
               {`候補: ${suggestion}`}
@@ -168,17 +200,19 @@ export function LocationsFields({ value, onChange, suggestion = "", createNote, 
           />
         </div>
         {/* 説明の文が欄の下に出ても、ボタンは欄の高さにそろえる */}
-        <div className={workspaceNote.error || workspaceNote.hint ? "mb-5" : undefined}>
-          <Button
-            variant="secondary"
-            aria-label="ワークスペースの置き場所を選択"
-            disabled={disabled}
-            onClick={() => pick.mutate("workspace")}
-          >
-            <FolderOpen aria-hidden="true" className="size-4" strokeWidth={1.8} />
-            選択
-          </Button>
-        </div>
+        {canPick && (
+          <div className={workspaceNote.error || workspaceNote.hint ? "mb-5" : undefined}>
+            <Button
+              variant="secondary"
+              aria-label="ワークスペースの置き場所を選択"
+              disabled={disabled}
+              onClick={() => pick.mutate("workspace")}
+            >
+              <FolderOpen aria-hidden="true" className="size-4" strokeWidth={1.8} />
+              選択
+            </Button>
+          </div>
+        )}
       </div>
     </div>
   );

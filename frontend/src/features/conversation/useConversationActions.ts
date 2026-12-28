@@ -2,27 +2,25 @@ import { useIsMutating, useMutation, useQueryClient } from "@tanstack/react-quer
 import type { AnswerInput } from "../../api/client";
 import { useApp } from "../../app/AppProviders";
 import { showErrorNotice } from "../../app/notice";
-import { queryKeys } from "../../app/queryKeys";
 import { useRefreshTree } from "../workspace/useTree";
 import type { DraftFile, Drafts } from "./drafts";
 
 // 会話に何かを送ったあとの取り直し(時系列と、状態の変わるツリー)。待たない
 function useRefreshConversation(agentId: string) {
+  const { keys } = useApp();
   const queryClient = useQueryClient();
   const refreshTree = useRefreshTree();
   return () => {
-    void queryClient.invalidateQueries({ queryKey: queryKeys.timeline(agentId) });
+    void queryClient.invalidateQueries({ queryKey: keys.timeline(agentId) });
     void refreshTree();
   };
 }
 
-const sendKey = (agentId: string) => ["send", agentId];
-
 export function useSend(agentId: string, drafts: Drafts) {
-  const { api } = useApp();
+  const { api, keys } = useApp();
   const refresh = useRefreshConversation(agentId);
   return useMutation({
-    mutationKey: sendKey(agentId),
+    mutationKey: keys.send(agentId),
     mutationFn: (draft: { text: string; files: DraftFile[] }) =>
       api.send(
         agentId,
@@ -40,7 +38,8 @@ export function useSend(agentId: string, drafts: Drafts) {
 
 // 書きかけは会話を移って戻っても残るので、移る前に送った返事を待っているかも見る(同じ文を 2 回送らない)
 export function useSending(agentId: string): boolean {
-  return useIsMutating({ mutationKey: sendKey(agentId) }) > 0;
+  const { keys } = useApp();
+  return useIsMutating({ mutationKey: keys.send(agentId) }) > 0;
 }
 
 export function useInterrupt(agentId: string) {

@@ -1,6 +1,7 @@
 import { Pencil } from "lucide-react";
 import type { Dispatch, ReactNode, Ref, SetStateAction } from "react";
 import type { AgentView, ItemView } from "../../api/client";
+import { useApp } from "../../app/AppProviders";
 import { Banner } from "../../ui/Banner";
 import { cx } from "../../ui/cx";
 import { IconButton } from "../../ui/IconButton";
@@ -77,6 +78,7 @@ export function TimelineItem({
   refocusRef,
   onEditingChange,
 }: TimelineItemProps) {
+  const { online } = useApp();
   switch (item.kind) {
     case "message": {
       // アプリからの知らせは人の発言でないので、吹き出しにせず案内で出す
@@ -131,6 +133,7 @@ export function TimelineItem({
               <IconButton
                 label="編集"
                 title="編集"
+                disabled={!online}
                 icon={<Pencil aria-hidden="true" className="size-3.5" />}
                 ref={(el) => {
                   if (!el || refocusRef.current !== item.messageId) return;

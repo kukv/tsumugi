@@ -6,13 +6,18 @@ import { type Drafts, useDraftFiles } from "./drafts";
 
 // 書きかけの添付。選ぶ・貼り付ける・ドロップする・外す。onEdit は足すか外す前に呼ぶ
 export function useAttachments(agentId: string, drafts: Drafts, onEdit: () => void) {
-  const { api } = useApp();
+  const { api, online } = useApp();
   const files = useDraftFiles(drafts, agentId);
   // ファイルを入力欄の上に運んでいるか
   const [dragging, setDragging] = useState(false);
 
   const add = (added: File[]) => {
     if (added.length === 0) return;
+    // 貼り付けとドロップはボタンと違って止められないので、ここで断る
+    if (!online) {
+      showNotice("接続が切れているため、添付できません");
+      return;
+    }
     onEdit();
     void attach(api, drafts, agentId, added, showNotice);
   };
