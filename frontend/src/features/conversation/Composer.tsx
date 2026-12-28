@@ -167,7 +167,7 @@ export function Composer({ agent, task, drafts, inputRef }: Props) {
             aria-busy={stop.isPending ? true : undefined}
             disabled={stop.isPending || !online}
             onClick={() => stop.mutate()}
-            className={cx(round, "bg-ink text-surface hover:bg-ink/85 disabled:bg-hover disabled:text-ink-sub")}
+            className={cx(round, online ? "bg-ink text-surface hover:bg-ink/85" : "bg-hover text-ink-sub")}
           >
             {stop.isPending ? <Spinner decorative /> : <Square aria-hidden="true" className="size-3 fill-current" />}
           </button>

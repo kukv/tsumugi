@@ -21,6 +21,7 @@ import { PopoverCounter } from "../ui/Popover";
 import { Spinner } from "../ui/Spinner";
 import { MachineScope, useApp } from "./AppProviders";
 import { ConnectionBanner, ConnectionMessage } from "./ConnectionStatus";
+import { isLocal } from "./machines";
 import { keyLabel } from "./platform";
 import { ShellDialogs } from "./ShellDialogs";
 import { useBlockFileDrop } from "./useBlockFileDrop";
@@ -266,7 +267,7 @@ function Frame({ viewing }: { viewing: ReturnType<typeof useViewing> }) {
             )}
           </div>
           <WarningBanner />
-          {tree?.data && <ConnectionBanner machine={machine} local={trees[0].machine} />}
+          {!isLocal(machine) && tree?.data && <ConnectionBanner machine={machine} local={trees[0].machine} />}
           {body}
         </main>
         {panelShown && <SidePanel key={machine.id} task={task} onOpen={(a) => openAgent(machine.id, task, a)} />}
