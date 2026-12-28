@@ -3,14 +3,14 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { Adapter } from "../app/session/cli";
-import * as sessiontest from "../app/session/sessiontest/fake";
 import * as fspath from "../domain/fspath/fspath";
 import * as task from "../domain/task/task";
 import * as workspace from "../domain/workspace/workspace";
 import * as fspathtest from "../fspathtest/fspathtest";
 import * as filestore from "../infra/filestore/filestore";
-import { type Composed, compose, type Host, migrateSolo, type System, unreadableWarnings } from "./compose";
-import { soloTask } from "./helpers.test";
+import { type Composed, compose, type Host } from "./compose";
+import type { Link, System } from "./core";
+import { fakeSystem, soloTask } from "./helpers.test";
 import type { NotificationClick, NotificationOptions } from "./notifier";
 import type { Messages } from "./publisher";
 
@@ -75,38 +75,9 @@ function fakeHost() {
   return { host, shown, sent, badges, clicks, fronted: () => fronted };
 }
 
-// fakeSystem は一時ディレクトリを置き場所にし、claude をフェイクにした System。calls に呼ばれた順を残す。
-function fakeSystem(over: Partial<System> = {}) {
-  const calls: string[] = [];
-  const cli = new sessiontest.Adapter(new sessiontest.Watch());
-  const sys: System = {
-    startLog: () => {
-      calls.push("startLog");
-    },
-    importEnv: async () => {
-      calls.push("importEnv");
-    },
-    appSupportDir: () => {
-      calls.push("appSupportDir");
-      return fspath.newAbs(dir);
-    },
-    ghqRoot: async () => {
-      calls.push("ghqRoot");
-      throw new Error("ghq: not found");
-    },
-    cli,
-    checkVersion: async () => {
-      calls.push("checkVersion");
-      return { warning: "" };
-    },
-    ...over,
-  };
-  return { sys, calls, cli };
-}
-
 async function build(over: Partial<System> = {}) {
   const h = fakeHost();
-  const s = fakeSystem(over);
+  const s = fakeSystem(dir, over);
   composed = await compose(h.host, s.sys);
   return { ...h, ...s, c: composed };
 }
@@ -114,7 +85,7 @@ async function build(over: Partial<System> = {}) {
 describe("compose", () => {
   test("決まった順に始め、同梱のプラグインを状態の置き場所に置く", async () => {
     const h = fakeHost();
-    const s = fakeSystem();
+    const s = fakeSystem(dir);
     const plugin = path.join(dir, "claude-plugin", ".claude-plugin", "plugin.json");
     // 一覧の取り直しは pluginDir を使うので、呼ばれた時点でプラグインが置いてあることも残す
     spyOn(s.cli, "catalog").mockImplementation(async () => {
@@ -197,7 +168,7 @@ describe("compose", () => {
 
   test("コマンドとモデルの一覧を、状態の置き場所で、同梱のプラグインを付けて取り直す", async () => {
     const h = fakeHost();
-    const s = fakeSystem();
+    const s = fakeSystem(dir);
     const probe = spyOn(s.cli, "catalog");
     composed = await compose(h.host, s.sys);
     await composed.refreshed;
@@ -256,9 +227,21 @@ describe("compose", () => {
     expect(sent).toHaveLength(1);
   });
 
+  test("外の相手とつなぐ部品は、手元の画面をつないだあとに始める", async () => {
+    const h = fakeHost();
+    const publishOnStart: Link = {
+      start: (core) =>
+        core.publisher.publish({ type: "TaskChanged", task: task.parseID("0193f3a0-0000-7000-8000-000000000001") }),
+      close: async () => {},
+    };
+    composed = await compose(h.host, fakeSystem(dir).sys, [publishOnStart]);
+    composed.start();
+    expect(h.sent.map((s) => s.name)).toEqual(["taskChanged"]);
+  });
+
   test("状態の置き場所が分からなければ投げる", async () => {
     const h = fakeHost();
-    const s = fakeSystem({
+    const s = fakeSystem(dir, {
       appSupportDir: () => {
         throw new Error("ホームディレクトリが分かりません: $HOME is not defined");
       },
@@ -308,96 +291,5 @@ describe("compose", () => {
     expect(warnings.value[0]).toContain("次のタスクを表示していません: 『壊れた』（");
     // 移したときの保存でも、壊れた行は元のまま残る
     expect((JSON.parse(readFileSync(p, "utf8")) as { tasks: unknown[] }).tasks[0]).toEqual(broken);
-  });
-});
-
-describe("unreadableWarnings", () => {
-  const state = fspathtest.abs("/state/state.json");
-  const kept = `記録と作業ファイルは残しています。記録: ${state.toString()}`;
-
-  test("読めないものが無ければ何も出さない", () => {
-    expect(unreadableWarnings([], [], [], state)).toEqual([]);
-  });
-
-  test("タスクは名前とワークスペースの表示名を並べ、分からないものはそう書く", () => {
-    const home = workspace.open(
-      workspace.newName("home"),
-      fspathtest.abs("/w"),
-      [],
-      true,
-      true,
-      workspace.newTitle("自宅"),
-    );
-    const tasks = [
-      { workspace: "home", name: "fix", title: "ログインの修正", dir: undefined, reason: "x" },
-      { workspace: "beta", name: "fix-login", title: undefined, dir: undefined, reason: "x" },
-      { workspace: undefined, name: undefined, title: undefined, dir: undefined, reason: "x" },
-    ];
-    expect(unreadableWarnings(tasks, [], [home], state)).toEqual([
-      `保存データが壊れているため、次のタスクを表示していません: 『ログインの修正』（自宅）、『fix-login』（beta）、名前の分からないタスク。${kept}`,
-    ]);
-  });
-
-  test("ワークスペースは別の文にする", () => {
-    const ws = [
-      { name: "alpha", title: undefined, reason: "x" },
-      { name: undefined, title: undefined, reason: "x" },
-    ];
-    expect(unreadableWarnings([], ws, [], state)).toEqual([
-      `保存データが壊れているため、次のワークスペースと中のタスクを表示していません: 『alpha』、名前の分からないワークスペース。${kept}`,
-    ]);
-  });
-});
-
-describe("migrateSolo", () => {
-  test("移せなかったタスクは、そのタスクを名指しして警告に入れ、移せたタスクの引き継ぎは溜める", async () => {
-    const t1 = soloTask().tk;
-    const t2 = task.parseID("0193f3a0-0000-7000-8000-000000000009");
-    const queued: task.Task[] = [];
-    const warnings: string[] = [];
-    await migrateSolo(
-      warnings,
-      { migrateSolo: async () => ({ migrated: [t1], failed: [{ id: t2, error: new Error("書けません") }] }) },
-      { queueHandoff: async (t) => void queued.push(t) },
-    );
-    expect(queued).toEqual([t1]);
-    expect(warnings).toEqual([
-      "タスク 0193f3a0-0000-7000-8000-000000000009 をリード付きに移せませんでした。次の起動でもう一度試します: 書けません",
-    ]);
-  });
-
-  test("タスクを読めなければ警告に入れ、起動は止めない", async () => {
-    const warnings: string[] = [];
-    await migrateSolo(
-      warnings,
-      {
-        migrateSolo: async () => {
-          throw new Error("読めません");
-        },
-      },
-      { queueHandoff: async () => {} },
-    );
-    expect(warnings).toEqual(["ソロのタスクをリード付きに移せませんでした。次の起動でもう一度試します: 読めません"]);
-  });
-
-  test("引き継ぎを溜められなければ警告に入れ、残りのタスクも続ける", async () => {
-    const t1 = soloTask().tk;
-    const t2 = soloTask().tk;
-    const queued: task.Task[] = [];
-    const warnings: string[] = [];
-    await migrateSolo(
-      warnings,
-      { migrateSolo: async () => ({ migrated: [t1, t2], failed: [] }) },
-      {
-        queueHandoff: async (t) => {
-          if (t === t1) throw new Error("書けません");
-          queued.push(t);
-        },
-      },
-    );
-    expect(queued).toEqual([t2]);
-    expect(warnings).toEqual([
-      `タスク『${t1.displayName()}』をリード付きに移しましたが、引き継ぎを溜められませんでした。リードの会話で、続きを指示してください: 書けません`,
-    ]);
   });
 });

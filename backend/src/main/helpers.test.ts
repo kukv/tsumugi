@@ -2,8 +2,6 @@
 import { Recorder } from "../app/apptest/recorder";
 import * as attachmenttest from "../app/attachment/attachmenttest/fake";
 import { Service as AttachmentService } from "../app/attachment/service";
-import * as attentiontest from "../app/attention/attentiontest/fake";
-import { Watcher } from "../app/attention/watcher";
 import { Service as OrchestrationService } from "../app/orchestration/service";
 import * as outcometest from "../app/outcome/outcometest/fake";
 import { Service as OutcomeService } from "../app/outcome/service";
@@ -27,6 +25,8 @@ import * as settings from "../domain/settings/settings";
 import * as task from "../domain/task/task";
 import * as workspace from "../domain/workspace/workspace";
 import * as fspathtest from "../fspathtest/fspathtest";
+import type { System } from "./core";
+import { type Deps as DesktopDeps, Desktop } from "./desktop";
 import { type Deps, Service } from "./service";
 
 // settingsRepository は保存済みの設定を返すだけのインメモリ実装。
@@ -65,6 +65,8 @@ async function countRepos(root: fspath.Abs): Promise<{ exists: boolean; repos: n
 export type Env = {
   s: Service;
   deps: Deps;
+  desktop: Desktop;
+  desktopDeps: DesktopDeps;
   wsRepo: workspacetest.Repository;
   wsDirs: workspacetest.Dirs;
   settings: InMemorySettings;
@@ -175,7 +177,6 @@ export function newEnv(
     newTaskID: task.newID,
     newAgentID: agent.newID,
   });
-  const log = new attentiontest.Log();
   const outlog = new outcometest.Log();
   const picked: string[] = [];
   const opened: string[] = [];
@@ -193,19 +194,13 @@ export function newEnv(
       reviews: { required: async () => true },
       now: () => new Date(),
     }),
-    // Outcomes と Attention は使わないが、型で要るので使わないフェイクで組む
+    // Outcomes は使わないが、型で要るので使わないフェイクで組む
     outcomes: new OutcomeService({
       tasks,
       git: new outcometest.Git({ log: outlog }),
       gitHub: new outcometest.GitHub({ log: outlog, origin: outcome.newRemote("github.com", "kukv", "tsumugi", true) }),
       sessions,
       now: () => new Date(),
-    }),
-    attention: new Watcher({
-      tasks,
-      notifier: new attentiontest.Notifier(log),
-      badge: new attentiontest.Badge(log),
-      focused: () => true,
     }),
     attachments: new AttachmentService({
       store: files,
@@ -215,6 +210,9 @@ export function newEnv(
     warnings: { list: ["版が違います"], ready: Promise.resolve() },
     countRepos,
     suggestedRepoRoot: fspathtest.abs("/Users/me/ghq"),
+  };
+  const desktopDeps: DesktopDeps = {
+    preparePolicy: (name) => workspaces.preparePolicy(name),
     pickFolder: async () => picked,
     openExternal: (url) => {
       opened.push(url);
@@ -228,6 +226,8 @@ export function newEnv(
   return {
     s: new Service(deps),
     deps,
+    desktop: new Desktop(desktopDeps),
+    desktopDeps,
     wsRepo,
     wsDirs,
     settings: st,
@@ -308,4 +308,33 @@ export function leadTask(): { tk: task.Task; o: agent.Lead; a: agent.Agent } {
     "approved",
   );
   return { tk: created.with({ agents: [a, a2] }), o, a };
+}
+
+// fakeSystem は一時ディレクトリ dir を置き場所にし、claude をフェイクにした System。calls に呼ばれた順を残す。
+export function fakeSystem(dir: string, over: Partial<System> = {}) {
+  const calls: string[] = [];
+  const cli = new sessiontest.Adapter(new sessiontest.Watch());
+  const sys: System = {
+    startLog: () => {
+      calls.push("startLog");
+    },
+    importEnv: async () => {
+      calls.push("importEnv");
+    },
+    appSupportDir: () => {
+      calls.push("appSupportDir");
+      return fspath.newAbs(dir);
+    },
+    ghqRoot: async () => {
+      calls.push("ghqRoot");
+      throw new Error("ghq: not found");
+    },
+    cli,
+    checkVersion: async () => {
+      calls.push("checkVersion");
+      return { warning: "" };
+    },
+    ...over,
+  };
+  return { sys, calls, cli };
 }
