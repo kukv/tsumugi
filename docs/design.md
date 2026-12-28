@@ -191,6 +191,7 @@ Claude Code は Claude Agent SDK で動かす（`backend/src/infra/agent/claude/
 - 添付は、名前とコピーのパスを文に添えて渡す。画像（PNG、JPEG、GIF、WebP）で、base64 にして 5MB まで、縦横とも 8000 ピクセルまでのものは、1 回の合計が 20MB に収まるだけ、画像そのものも渡す。そのエージェントの添付のフォルダだけ、確認なしで読めるように `allowedTools` に `Read` の規則を足す。
 - `settingSources` は渡さない。`claude -p` と同じく、利用者の普段の設定を全部読む。
 - 子プロセスの環境変数は、アプリの環境変数に足して `env` で渡す（SDK は環境変数の全部を置き換えるため）。
+- リードにもエージェントにも `CLAUDE_CODE_ARTIFACT=1` を渡し、Artifact を作れるようにする（SDK から起動した claude は、これが無いと `Artifact` の道具を出さない。2.1.358 で確かめた）。利用者が設定（`enableArtifact: false` など）で切っていれば、渡しても出ない。
 
 - **起動前の確認**: アプリで起動するときに、次を確かめる。だめなら起動せず、理由を画面に出す。
   - リードとエージェント: Claude Code が 2.1.327 以降であること（`version.ts` の `minVersion`。版を読めないとき、`claude --version` が 10 秒以内に答えないときも断る）。最低の版は、設定（サンドボックスを含む）を stdin の initialize で渡す `settingsDelivery: "initialize"` のため。ガードのフックの `onFailure: "block"`（`hook.ts`）は、前の版で 2.1.295 以降に応じると決めたので、この版でも足りる（SDK のフック（コールバック）では確かめ直していない）。

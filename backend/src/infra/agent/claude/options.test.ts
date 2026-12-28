@@ -114,7 +114,7 @@ describe("sdkOptions", () => {
     const base = Object.fromEntries(
       Object.entries(process.env).filter(([k]) => !(process.platform === "win32" && toLower(k) === "path")),
     );
-    expect(got.env).toEqual({ ...base, WS_X: "1", PATH: "/override", B: "a=b" });
+    expect(got.env).toEqual({ ...base, CLAUDE_CODE_ARTIFACT: "1", WS_X: "1", PATH: "/override", B: "a=b" });
   });
 });
 
