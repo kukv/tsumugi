@@ -1,0 +1,58 @@
+# 試し。マージしない。わざと壊した変更で、E2E が落ちることを見る(落ちたら成功)
+name: E2E break trial
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  break:
+    if: github.head_ref == 'refactor-ts-foundation-6-trial'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-latest, name: no-message }
+          - { os: macos-latest, name: no-permission-answer }
+          - { os: macos-latest, name: lose-state }
+          - { os: macos-latest, name: keep-folder }
+          - { os: windows-latest, name: silent-claude }
+          - { os: windows-latest, name: no-permission-answer }
+          - { os: windows-latest, name: no-handlers }
+          - { os: windows-latest, name: never-quit }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    env:
+      MISE_TASK_RUN_AUTO_INSTALL: "false"
+    steps:
+      - name: Keep LF on checkout
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: "26.15.1"
+          package-manager-cache: false
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          install_args: bun http:hutch
+      - run: bun install --frozen-lockfile
+      - name: Break
+        env:
+          NAME: ${{ matrix.name }}
+        shell: bash
+        run: node e2e/break.mjs "$NAME"
+      - name: WebKit
+        if: runner.os == 'macOS'
+        working-directory: e2e
+        run: |
+          bunx playwright install webkit
+          if bun run e2e; then echo "::error::壊したのに通った"; exit 1; fi
+      - name: Windows app
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          MSYS_NO_PATHCONV=1 reg add 'HKLM\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments' /v bun.exe /t REG_SZ /d '--remote-debugging-port=9333' /f
+          mise run build
+          cd e2e
+          if bun run e2e:windows-app; then echo "::error::壊したのに通った"; exit 1; fi

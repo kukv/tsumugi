@@ -15,6 +15,7 @@ const fakeCommands = path.join(here, "../dist/bin");
 // WebView2 のデバッグのポート。管理者で動かすと環境変数が無視されるので、CI は同じ番号をポリシーでも指定する(ci.yml)
 const port = 9333;
 const endpoint = `http://127.0.0.1:${port}`;
+const portClosed = `ポート ${port} が開く(管理者で動かすなら、ci.yml と同じポリシーが要る)`;
 const startTimeoutMs = 30_000;
 // アプリの片づけの上限(10 秒)より長くする
 const stopTimeoutMs = 20_000;
@@ -46,7 +47,7 @@ function appEnv(home: string): Record<string, string> {
 }
 
 type App = {
-  // 画面の入口が開くのを待つ
+  // Playwright をつなげるようになるまで待つ
   ready(): Promise<void>;
   // 窓を閉じて、アプリが片づけて終わるのを待ち、終了コードを返す。上限までに終わらなければ undefined
   close(): Promise<number | null | undefined>;
@@ -89,18 +90,12 @@ function startApp(home: string): App {
   });
 
   return {
-    ready: () =>
-      base
-        .expect(async () => {
-          if (running && !(await isOpen())) throw new Error("ポートが開いていない");
-        })
-        .toPass({ timeout: startTimeoutMs })
-        .catch(() => {
-          throw new Error(`ポート ${port} が開きません。管理者で動かしているなら、ci.yml と同じポリシーが要ります`);
-        })
-        .then(() => {
-          if (!running) throw new Error("アプリが起動の途中で終わりました");
-        }),
+    ready: async () => {
+      // 途中で終わったら、待たずに落とす
+      const opened = base.expect.poll(() => !running || isOpen(), { timeout: startTimeoutMs, message: portClosed });
+      await opened.toBe(true);
+      if (!running) throw new Error("アプリが起動の途中で終わりました");
+    },
     close: async () => {
       // 窓を持つのは launcher が起こした bun。/F を付けなければ、窓を閉じたのと同じ合図になる
       const bun = powershell(
