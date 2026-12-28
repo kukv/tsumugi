@@ -1,4 +1,4 @@
-// 画面の描画。本体の入口(main.tsx)と E2E の入口(e2e/frontend/main.tsx)が、bun とのつなぎ方だけを変えて使う
+// 画面の描画。本体の入口(main.tsx)が、bun とのつなぎ方を渡して使う
 import { QueryClientProvider } from "@tanstack/react-query";
 import React from "react";
 import ReactDOM from "react-dom/client";
