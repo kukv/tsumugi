@@ -7,13 +7,13 @@
 //   press <pid> <要素>       押す。ほかの要素に隠れていれば、押さずに失敗する
 //   fill <pid> <文> <要素>   欄に値を直に入れ、欄を離れる。キー入力は途中で切れたり届かなかったりするので使わない
 // 要素は、役割と名前の組を外から順に並べて指す(「ダイアログ A の中のボタン B」)。名前は完全一致で、空なら問わない。
-// 結果は JSON で出す。失敗は理由を標準エラーに出し、1 で終わる
+// 結果は JSON で出す。失敗は理由を標準エラーに出し、1 で終わる。押したあとの失敗だけは 2 で終わる(もう押したかもしれないので、やり直せない)
 import AppKit
 import ApplicationServices
 
-func fail(_ message: String) -> Never {
+func fail(_ message: String, code: Int32 = 1) -> Never {
   FileHandle.standardError.write(Data("\(message)\n".utf8))
-  exit(1)
+  exit(code)
 }
 
 func output(_ value: Any) {
@@ -71,7 +71,7 @@ func matches(_ e: AXUIElement, _ role: String) -> Bool {
   case "dialog": return sub == "AXApplicationDialog"
   case "article": return sub == "AXDocumentArticle"
   case "region": return sub == "AXLandmarkRegion"
-  case "text": return own == kAXStaticTextRole
+  case "navigation": return sub == "AXLandmarkNavigation"
   case "menuitem": return own == kAXMenuItemRole
   default: fail("知らない役割: \(role)")
   }
@@ -149,18 +149,13 @@ case "press":
     AXUIElementPerformAction(e, "AXScrollToVisible" as CFString)
     if !visible(app, e) { fail("隠れていて押せません") }
   }
-  check(AXUIElementPerformAction(e, kAXPressAction as CFString), "押せません")
+  let pressed = AXUIElementPerformAction(e, kAXPressAction as CFString)
+  if pressed != .success { fail("押したあとの返事がありません(AXError \(pressed.rawValue))", code: 2) }
 case "fill":
   let e = only(args[3...])
+  if !enabled(e) { fail("入れられない状態です") }
   check(AXUIElementSetAttributeValue(e, kAXFocusedAttribute as CFString, kCFBooleanTrue), "欄に移れません")
   check(AXUIElementSetAttributeValue(e, kAXValueAttribute as CFString, args[2] as CFString), "欄に入れられません")
   check(AXUIElementSetAttributeValue(e, kAXFocusedAttribute as CFString, kCFBooleanFalse), "欄を離れられません")
-// 確かめ用: 1 つ目のボタンを覚えたまま 2 つ目を押し、覚えたボタンが隠れたと分かるかを見る
-case "probe-covered":
-  let behind = only(args[2...3])
-  let before = visible(app, behind)
-  check(AXUIElementPerformAction(only(args[4...5]), kAXPressAction as CFString), "押せません")
-  Thread.sleep(forTimeInterval: 1.5)
-  output(["前に見えている": before, "後に見えている": visible(app, behind)])
 default: fail("知らない命令: \(args[0])")
 }

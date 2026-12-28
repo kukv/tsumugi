@@ -1,6 +1,10 @@
 // 偽の claude コマンド。bun build --compile で実行ファイルにする。Agent SDK と標準入出力で話し、受け取った文をそのまま返す。
-// 文に「許可」があるときだけ、先に許可を求め、答えを待ってから結果を返す。
-import { testedVersion } from "../backend/src/infra/agent/claude/version";
+// 文に「許可」があれば、先に許可を求め、答えを待ってから結果を返す。
+// 「合図」があれば、ホームに signal というファイルができるまで返事を待つ。
+import { existsSync } from "node:fs";
+import { homedir } from "node:os";
+import path from "node:path";
+import { testedVersion } from "../../backend/src/infra/agent/claude/version";
 
 type Line =
   | { type: "control_request"; request_id: string; request: { subtype: string } }
@@ -60,6 +64,12 @@ function onLine(line: Line): void {
           tool_use_id: crypto.randomUUID(),
         };
         write({ type: "control_request", request_id: crypto.randomUUID(), request });
+      } else if (text.includes("合図")) {
+        const timer = setInterval(() => {
+          if (!existsSync(path.join(homedir(), "signal"))) return;
+          clearInterval(timer);
+          reply(`受け取りました: ${text}`);
+        }, 50);
       } else {
         reply(`受け取りました: ${text}`);
       }
