@@ -21,6 +21,7 @@
   "include": [
     "webkit",
     "windows-app",
+    "macos-app-trial",
     "fake-claude.ts",
     "temp-home.ts",
     "playwright.config.ts",
