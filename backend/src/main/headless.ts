@@ -94,9 +94,9 @@ async function finish(code: number): Promise<void> {
   if (finishing) return;
   finishing = true;
   closing.abort(new Error("tsumugi を終えます"));
-  await settled(running);
-  await core?.shutdown.run();
-  await settled(core?.refreshed);
+  // 組み立ての途中なら、できてから片づける(エージェントはまだ動いていない)
+  if (core === undefined) await settled(running);
+  await Promise.all([core?.shutdown.run(), settled(core?.refreshed)]);
   release?.();
   process.exit(code);
 }
