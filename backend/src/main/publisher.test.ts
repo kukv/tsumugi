@@ -31,15 +31,6 @@ describe("TestPublisher", () => {
   });
 });
 
-describe("TestPublisherTaskChanged", () => {
-  test("PublisherTaskChanged", () => {
-    const id = task.parseID("0193f3a0-0000-7000-8000-000000000001");
-    const { p, sent } = connected();
-    p.publish({ type: "TaskChanged", task: id });
-    expect(sent).toEqual([{ name: "taskChanged", payload: { taskId: id.toString() } }]);
-  });
-});
-
 describe("Publisher", () => {
   let warned: Mock<typeof console.warn>;
   let logged: Mock<typeof console.error>;

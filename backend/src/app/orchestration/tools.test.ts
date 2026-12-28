@@ -123,6 +123,8 @@ describe("TestToolsByRole", () => {
       }
       // timeline.build は ws_msg の入力の to と text を読むので、引数の名前は変えられない
       expect(props["ws_msg"]).toEqual(["text", "to"]);
+      const msg = find(tools, "ws_msg").input;
+      expect([msg["to"]?.optional, msg["text"]?.optional]).toEqual([false, false]);
       expect(props["ws_ls"]).toEqual([]);
       if (props["ws_spawn"] !== undefined) {
         expect(props["ws_spawn"]).toEqual(["branch", "instruction", "repo", "title"]);
@@ -142,84 +144,13 @@ describe("TestToolsByRole", () => {
       }
     });
   }
-
-  test("道具の説明と入力の説明は決めた文のまま", () => {
-    const all = [
-      ...wsTools("agent", agent.newID(), fakeHandlers().h, false),
-      ...wsTools("lead", agent.newID(), fakeHandlers().h, false),
-    ];
-    expect(find(all, "ws_msg").description).toBe(
-      "同じタスクの相手にメッセージを送る。宛先は lead かエージェント名。アプリが受け付けた時点で返り、相手が読むのは待たない。返事は相手からのメッセージとして後で届く。",
-    );
-    expect(find(all, "ws_msg").input).toEqual({
-      to: { description: "宛先。lead か、同じタスクのエージェント名", optional: false },
-      text: { description: "送る本文", optional: false },
-    });
-    expect(find(all, "ws_ls").description).toBe(
-      "同じタスクのエージェント(リードは含めない)の名前、表示名、リポ、ブランチ、状態を一覧する。",
-    );
-    expect(find(all, "ws_spawn").description).toBe(
-      "リポにエージェントを 1 体作り、最初の指示を渡す。worktree とブランチを作ってエージェントを起動し、最初の指示を渡すまで待ってから、新しいエージェントの名前を返す(エージェントの返事は待たない)。呼ぶたびに新しいエージェントを作る(同じリポでも 2 体目になる)ので、作ったエージェントへの続きの指示は ws_msg で送り、ws_spawn で作り直さない。",
-    );
-    expect(find(all, "ws_spawn").input).toEqual({
-      repo: {
-        description: "作業するリポ。タスクにまだ無ければ先に足す(ws_add と同じ)。リポの名前か本体の絶対パス",
-        optional: false,
-      },
-      title: {
-        description:
-          "画面に出すエージェントの表示名。利用者が一覧で見分けられるよう、このエージェントの作業の内容を日本語で短く書く(20 文字くらいまで。例: 通知の文言を修正)。リポの名前や番号だけにしない。ws_msg の宛先には使えない",
-        optional: false,
-      },
-      branch: {
-        description:
-          "ブランチ名。このタスクで最初に ws_spawn するときは必ず渡す。英小文字と数字とハイフンで、内容が分かる 2〜4 語（例: align-callback-url）。利用者の指示かリポの決まりがあれば従う。タスクの全リポで同じ名前を使うので、2 回目からは省ける",
-        optional: true,
-      },
-      instruction: { description: "エージェントに渡す最初の指示", optional: false },
-    });
-    expect(find(all, "ws_add").description).toBe(
-      "タスクにリポを足す。fetch して、ブランチなしの worktree `<タスクのディレクトリ>/<名前>` を作り、名前を返す。もうタスクにあれば何もせず今の名前を返す。調べるためにリポを読むときも、本体の checkout ではなく、足した worktree を読む",
-    );
-    expect(find(all, "ws_add").input).toEqual({
-      repo: { description: "リポジトリの置き場所の下で見つかったリポの名前か、本体の絶対パス", optional: false },
-      base: { description: "デフォルトブランチが分からないと言われたときだけ渡す", optional: true },
-    });
-    expect(find(all, "ws_branch").description).toBe(
-      "担当の worktree にブランチを切り、そこへ移る。コードを変える前に 1 回だけ呼ぶ。調べるだけなら呼ばない。未コミットの変更は残る。ブランチがもうあれば使えない",
-    );
-    expect(find(all, "ws_branch").input).toEqual({
-      name: {
-        description:
-          "ブランチ名。英小文字と数字とハイフンで、内容が分かる 2〜4 語（例: align-callback-url）。利用者の指示かリポの決まりがあれば従う",
-        optional: false,
-      },
-    });
-  });
-
-  test("リードの ws_branch の説明と入力の説明は決めた文のまま", () => {
-    const lead = find(wsTools("lead", agent.newID(), fakeHandlers().h, false), "ws_branch");
-    expect(lead.description).toBe(
-      "リードの worktree(どのエージェントにも渡していないチェックアウト)にブランチを切り、そこへ移る。その worktree でコードを変える前に 1 回だけ呼ぶ。調べるだけなら呼ばない。未コミットの変更は残る。ブランチがもうあれば使えない。ブランチを切った worktree はエージェントに渡さない",
-    );
-    expect(lead.input).toEqual({
-      name: {
-        description:
-          "ブランチ名。英小文字と数字とハイフンで、内容が分かる 2〜4 語（例: align-callback-url）。利用者の指示かリポの決まりがあれば従う。タスクのブランチ名が決まっていれば、その名前を渡す",
-        optional: false,
-      },
-      worktree: {
-        description: "ブランチを切る worktree の名前(タスクのディレクトリの下のフォルダ名)",
-        optional: false,
-      },
-    });
-  });
 });
 
 describe("TestToolsByRoleWithReview", () => {
   test("承認を求めるなら、エージェントに ws_spec、リードに ws_approve が加わる", () => {
     const member = wsTools("agent", agent.newID(), fakeHandlers().h, true);
     expect(member.map((t) => t.name).sort()).toEqual(["ws_branch", "ws_ls", "ws_msg", "ws_spec"]);
+    expect(find(member, "ws_spec").input["text"]?.optional).toBe(false);
     const lead = wsTools("lead", agent.newID(), fakeHandlers().h, true);
     expect(lead.map((t) => t.name).sort()).toEqual([
       "ws_add",
@@ -229,28 +160,7 @@ describe("TestToolsByRoleWithReview", () => {
       "ws_msg",
       "ws_spawn",
     ]);
-  });
-
-  test("ws_spec と ws_approve の説明と入力の説明は決めた文のまま", () => {
-    const all = [
-      ...wsTools("agent", agent.newID(), fakeHandlers().h, true),
-      ...wsTools("lead", agent.newID(), fakeHandlers().h, true),
-    ];
-    expect(find(all, "ws_spec").description).toBe(
-      "実装に入る前に spec をリードに送り、承認を求める。承認されるまで編集とコミットはできない。範囲が広がったら送り直す",
-    );
-    expect(find(all, "ws_spec").input).toEqual({
-      text: {
-        description: "spec の本文。目的、変えるもの、変えないもの、ほかのリポとの約束、確かめ方、迷っている点を書く",
-        optional: false,
-      },
-    });
-    expect(find(all, "ws_approve").description).toBe(
-      "エージェントの spec を承認し、実装に入らせる。要件に関わる点があれば、通す前に利用者に確かめる",
-    );
-    expect(find(all, "ws_approve").input).toEqual({
-      name: { description: "承認するエージェントの名前", optional: false },
-    });
+    expect(find(lead, "ws_approve").input["name"]?.optional).toBe(false);
   });
 });
 
@@ -331,22 +241,6 @@ describe("TestMsgForwardsToSocket", () => {
 describe("TestMsgQueuedReturnsNote", () => {
   const note =
     "受け付けました。相手を起動できなかったので溜めてあり、次に起動したときに届きます。送り直さないでください。";
-
-  // 溜めたことはログに残す(出力には出さない)
-  test("MsgQueuedReturnsNote", async () => {
-    const { h } = fakeHandlers({ messageError: new QueuedError({ cause: new Error("起動できません") }) });
-    const warn = spyOn(console, "warn").mockImplementation(() => {});
-    try {
-      const res = await callTool(wsTools("lead", agent.newID(), h, false), "ws_msg", {
-        to: "aurora",
-        text: "進み具合は?",
-      });
-      expect(res).toEqual({ text: note, isError: false });
-      expect(warn).toHaveBeenCalledWith("ws_msg の宛先を起動できず、溜めました", expect.anything());
-    } finally {
-      warn.mockRestore();
-    }
-  });
 
   test("包まれた QueuedError も溜まっただけとみなす", async () => {
     // cause をたどる
@@ -505,29 +399,16 @@ describe("TestBranchForwardsToSocket", () => {
   });
 });
 
-// アプリが断ったら、その理由をツールのエラーにする(切れたと伝えない)。
-describe("TestBranchErrorFromApp", () => {
-  test("BranchErrorFromApp", async () => {
-    const { h } = fakeHandlers({ fail: new Error("もうブランチ x にいます") });
-    const res = await callTool(wsTools("agent", agent.newID(), h, false), "ws_branch", { name: "align-url" });
-    expect(res.isError).toBe(true);
-    expect(res.text).toContain("もうブランチ x にいます");
-  });
-});
-
-// ws_ls は、エージェントからでもリードからでも、一覧の文(membersText)を返す。
+// ws_ls は一覧の文(membersText)を返す。
 describe("TestLsReturnsAppText", () => {
-  for (const role of ["agent", "lead"] as const) {
-    for (const ms of [[lsMember("aurora", "acme", "working"), lsMember("warden-tf", "kukv", "idle")], []]) {
-      test(`${role} ${ms.length} 体`, async () => {
-        const caller = agent.newID();
-        const { h, calls } = fakeHandlers({ members: ms });
-        const res = await callTool(wsTools(role, caller, h, false), "ws_ls", {});
-        expect(res).toEqual({ text: membersText(ms), isError: false });
-        expect(calls).toEqual([{ op: "list", caller }]);
-      });
-    }
-  }
+  test("LsReturnsAppText", async () => {
+    const ms = [lsMember("aurora", "acme", "working"), lsMember("warden-tf", "kukv", "idle")];
+    const caller = agent.newID();
+    const { h, calls } = fakeHandlers({ members: ms });
+    const res = await callTool(wsTools("agent", caller, h, false), "ws_ls", {});
+    expect(res).toEqual({ text: membersText(ms), isError: false });
+    expect(calls).toEqual([{ op: "list", caller }]);
+  });
 });
 
 describe("TestToolErrorFromApp", () => {

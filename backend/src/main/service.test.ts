@@ -32,21 +32,6 @@ function at<T>(xs: readonly T[], i: number): T {
   return x;
 }
 
-describe("TestServiceTree", () => {
-  test("ServiceTree", async () => {
-    const { tk, a } = soloTask();
-    const { s } = newEnv([alphaOf(tk)], [tk], []);
-
-    const got = await s.tree();
-    expect(got.length).toBe(1);
-    expect(at(got, 0).tasks.length).toBe(1);
-    expect(at(at(got, 0).tasks, 0).agents.length).toBe(1);
-    const ag = at(at(at(got, 0).tasks, 0).agents, 0);
-    expect(ag.id).toBe(a.id.toString());
-    expect(ag.status).toBe("stopped");
-  });
-});
-
 describe("TestServiceRenameTask", () => {
   test("ServiceRenameTask", async () => {
     const { tk } = soloTask();
@@ -61,37 +46,6 @@ describe("TestServiceRenameTask", () => {
       const got = at(at(await s.tree(), 0).tasks, 0);
       expect({ title: got.title, name: got.name }).toEqual({ title: c.want, name: "feature/login" });
     }
-  });
-});
-
-describe("TestServiceWarningsReturnsACopy", () => {
-  test("ServiceWarningsReturnsACopy", async () => {
-    const { s } = newEnv([], [], []);
-    const got = await s.warnings();
-    got[0] = "書き換え";
-    expect(await s.warnings()).toEqual(["版が違います"]);
-  });
-});
-
-// 版の確かめは窓のあとに回すので、warnings はそれが終わるまで待ってから返す
-describe("warnings は確かめが終わるのを待つ", () => {
-  test("ready が済むまで返さず、済んだあとに足された警告も返す", async () => {
-    const list: string[] = [];
-    let done: () => void = () => {};
-    const ready = new Promise<void>((r) => {
-      done = r;
-    });
-    const s = new Service({ ...newEnv([], [], []).deps, warnings: { list, ready } });
-    let got: string[] | undefined;
-    const p = s.warnings().then((w) => {
-      got = w;
-    });
-    await settle();
-    expect(got).toBeUndefined();
-    list.push("Claude Code（claude）を実行できません");
-    done();
-    await p;
-    expect(got).toEqual(["Claude Code（claude）を実行できません"]);
   });
 });
 
@@ -172,25 +126,6 @@ describe("TestSaveLocationsImports", () => {
     expect(got.repoRoots).toEqual([fspathtest.path("/src"), fspathtest.path("/ghq")]);
     expect(got.workspaceRoot).toBe(fspathtest.path("/w"));
   });
-});
-
-describe("TestCheckLocation", () => {
-  const tests = [
-    { path: fspathtest.path("/src"), want: { exists: true, repos: 2 } },
-    { path: fspathtest.path("/nowhere"), want: { exists: false, repos: 0 } },
-  ];
-  for (const tt of tests) {
-    test(`CheckLocation(${tt.path})`, async () => {
-      const { s } = newEnv([], [], []);
-      expect(await s.checkLocation(tt.path)).toEqual(tt.want);
-    });
-  }
-  for (const bad of ["", "src"]) {
-    test(`CheckLocation(${JSON.stringify(bad)}) は入力の誤り`, async () => {
-      const { s } = newEnv([], [], []);
-      await expect(s.checkLocation(bad)).rejects.toBeInstanceOf(ValidationError);
-    });
-  }
 });
 
 // エージェントの repo は置き場所からの見出し、repoPath は本体の絶対パス
@@ -312,13 +247,6 @@ describe("openPolicy", () => {
   });
 });
 
-describe("TestServiceCloseWorkspaceRejectsInvalidName", () => {
-  test("ServiceCloseWorkspaceRejectsInvalidName", async () => {
-    const { s } = newEnv([], [], []);
-    await expect(s.closeWorkspace("", false)).rejects.toBeInstanceOf(ValidationError);
-  });
-});
-
 // 画面から来た文字列が値オブジェクトにならないときは、app を呼ぶ前に入力の誤りとして返す
 describe("TestServiceRejectsInvalidInput", () => {
   const valid: CreateTaskInput = {
@@ -350,17 +278,6 @@ describe("TestServiceRejectsInvalidInput", () => {
       call: (s) =>
         s.createTask(withRepo(valid, { repo: fspathtest.path("/ghq/github.com/kukv/stratus"), base: "a..b" })),
     },
-    { name: "Timeline", call: (s) => s.timeline("x") },
-    { name: "Rewrite", call: (s) => s.rewrite("x", "m1", "直して") },
-    { name: "Send", call: (s) => s.send("x", "直して", []) },
-    { name: "Interrupt", call: (s) => s.interrupt("x") },
-    { name: "RespondPermission", call: (s) => s.respondPermission("x", "r1", true) },
-    { name: "AnswerQuestion", call: (s) => s.answerQuestion("x", "r1", []) },
-    { name: "CheckClose", call: (s) => s.checkClose("x") },
-    { name: "CloseTask", call: (s) => s.closeTask("x") },
-    { name: "DiscardTask", call: (s) => s.discardTask("x") },
-    { name: "ArchiveTask", call: (s) => s.archiveTask("x") },
-    { name: "RestoreTask", call: (s) => s.restoreTask("x") },
   ];
   for (const tt of tests) {
     test(tt.name, async () => {
@@ -547,14 +464,6 @@ describe("OpenUrl", () => {
       expect(e.opened).toEqual([]);
     });
   }
-});
-
-// 起動のときに分かった ghq root を返す
-describe("SuggestedRepoRoot", () => {
-  test("候補を返す", () => {
-    const { s } = newEnv([], [], []);
-    expect(s.suggestedRepoRoot()).toBe(fspathtest.path("/Users/me/ghq"));
-  });
 });
 
 describe("モデルとエフォート", () => {

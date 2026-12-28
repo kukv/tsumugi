@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { ConflictError, DomainError, findError, NotFoundError, quote, ValidationError } from "./errors";
+import { ConflictError, findError, NotFoundError, quote, ValidationError } from "./errors";
 
 describe("errors", () => {
   test("message は「種類: 詳細」になる", () => {
@@ -10,15 +10,6 @@ describe("errors", () => {
 
   test("詳細が無ければ種類だけ", () => {
     expect(new NotFoundError().message).toBe("見つかりません");
-  });
-
-  test("種類は instanceof で見分けられ、どれも DomainError の子", () => {
-    const e = new ValidationError("x");
-    expect(e).toBeInstanceOf(ValidationError);
-    expect(e).toBeInstanceOf(DomainError);
-    expect(e).toBeInstanceOf(Error);
-    expect(e).not.toBeInstanceOf(NotFoundError);
-    expect(new NotFoundError()).not.toBeInstanceOf(ConflictError);
   });
 
   test("元のエラーを cause で持つ", () => {

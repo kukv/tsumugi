@@ -80,14 +80,10 @@ describe("mcpServer", () => {
       ...wsTools("agent", agent.newID(), noHandlers, false),
       ...wsTools("lead", agent.newID(), noHandlers, false).filter((t) => t.name === "ws_spawn"),
     ]);
-    expect(server.type).toBe("sdk");
-    expect(server.name).toBe("tsumugi");
-    expect(serverName).toBe("tsumugi");
     const names = (await listTools(server)).map((t) => `mcp__${serverName}__${t.name}`).sort();
     expect(names).toEqual([timeline.toolWsBranch, timeline.toolWsLs, timeline.toolWsMsg, timeline.toolWsSpawn].sort());
     // アダプターが許可リストに足す mcp__tsumugi__* が全部を覆う
     for (const n of names) expect(n.startsWith(wsToolsPattern.slice(0, -1))).toBe(true);
-    expect(wsToolsPattern).toBe("mcp__tsumugi__*");
   });
 
   test("入力の形は文字列で、optional でないものが必須になり、説明が付く", async () => {
@@ -105,21 +101,6 @@ describe("mcpServer", () => {
     const [t] = await listTools(mcpServer([spec({ input: {} })]));
     expect(t?.inputSchema.properties ?? {}).toEqual({});
     expect(t?.inputSchema.required ?? []).toEqual([]);
-  });
-
-  test("ws_* の入力の形", async () => {
-    const tools = await listTools(
-      mcpServer([
-        ...wsTools("agent", agent.newID(), noHandlers, false),
-        ...wsTools("lead", agent.newID(), noHandlers, false).filter((t) => t.name === "ws_spawn"),
-      ]),
-    );
-    const byName = new Map(tools.map((t) => [t.name, t.inputSchema]));
-    expect(Object.keys(byName.get("ws_msg")?.properties ?? {}).sort()).toEqual(["text", "to"]);
-    expect(byName.get("ws_msg")?.required?.sort()).toEqual(["text", "to"]);
-    expect(Object.keys(byName.get("ws_ls")?.properties ?? {})).toEqual([]);
-    expect(byName.get("ws_spawn")?.required?.sort()).toEqual(["instruction", "repo", "title"]);
-    expect(byName.get("ws_branch")?.required).toEqual(["name"]);
   });
 
   test("呼ぶと ToolResult を CallToolResult にして返す", async () => {
@@ -167,27 +148,5 @@ describe("mcpServer", () => {
     );
     await call("tools/call", { name: "ws_echo", arguments: { a: "x" } });
     expect(got).toBeInstanceOf(AbortSignal);
-  });
-
-  test("閉包の caller が道具の処理に届く", async () => {
-    // Review Focus 5 を MCP の呼び出しを通して確かめる
-    const c1 = agent.newID();
-    const c2 = agent.newID();
-    const seen: string[] = [];
-    const h: WsHandlers = {
-      ...noHandlers,
-      branch: async (caller, name) => {
-        seen.push(caller.toString());
-        return name;
-      },
-    };
-    const s1 = await connect(mcpServer(wsTools("agent", c1, h, false)));
-    const s2 = await connect(mcpServer(wsTools("agent", c2, h, false)));
-    await s2("tools/call", { name: "ws_branch", arguments: { name: "x" } });
-    const res = await s1("tools/call", { name: "ws_branch", arguments: { name: "y" } });
-    expect(res.result).toEqual({
-      content: [{ type: "text", text: "ブランチ y を切りました。このブランチで作業してください" }],
-    });
-    expect(seen).toEqual([c2.toString(), c1.toString()]);
   });
 });

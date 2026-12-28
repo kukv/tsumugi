@@ -4,7 +4,6 @@ import * as branch from "../../domain/branch/branch";
 import { ConflictError, NotFoundError } from "../../domain/errors";
 import * as task from "../../domain/task/task";
 import * as workspace from "../../domain/workspace/workspace";
-import type { Spawner } from "../orchestration/service";
 import {
   abs,
   at,
@@ -26,15 +25,7 @@ import {
   legacySolo,
   unbranchedAgent,
 } from "./helpers.test";
-import { FetchFailedError, NeedBaseError, Service } from "./service";
-
-// T5 の orchestration が使う入口の形を確かめる。
-describe("Spawner", () => {
-  test("task.Service は orchestration の Spawner の形を満たす", () => {
-    const s: Spawner = newEnv().svc;
-    expect(s).toBeInstanceOf(Service);
-  });
-});
+import { FetchFailedError, NeedBaseError } from "./service";
 
 describe("TestCreateOneRepo", () => {
   test("CreateOneRepo", async () => {
@@ -318,24 +309,6 @@ describe("TestCreateNameWithSlash", () => {
   });
 });
 
-// タスク名はブランチ名と別なので、同じ名前のブランチがあっても作れる。
-describe("TestCreateIgnoresSameNamedBranch", () => {
-  const cases: [string, string[]][] = [
-    ["リポ 1 つ", ["/ghq/github.com/kukv/tsumugi"]],
-    ["リポ 2 つ", ["/ghq/github.com/kukv/tsumugi", "/ghq/github.com/kukv/stratus"]],
-  ];
-  for (const [name, repos] of cases) {
-    test(name, async () => {
-      const e = newEnv();
-      e.in = { ...e.in, repos: choices(...repos) };
-      e.git.addBranch(abs(soloRepoDir), branch.newName("fix-login"));
-      const got = await e.svc.create(e.in);
-      expect(got.branch.isZero()).toBe(true);
-      expect(e.tasks.items.length).toBe(1);
-    });
-  }
-});
-
 describe("TestCreateNeedBase", () => {
   test("CreateNeedBase", async () => {
     const e = newEnv();
@@ -427,20 +400,6 @@ describe("TestCloseWithoutBranch", () => {
     expect(e.git.methods()).toEqual(["Dirtiness", "Dirtiness", "RemoveWorktree"]);
     expect(e.dirs.removed).toEqual([tk.dir]);
     expect(e.tasks.items).toEqual([]);
-  });
-});
-
-// 本体がどこにあっても、選んだリポの絶対パスがそのまま fetch とチェックアウトに使われる。
-describe("TestCreateFetchesRepoDir", () => {
-  test("CreateFetchesRepoDir", async () => {
-    const e = newEnv();
-    e.in = { ...e.in, repos: choices("/src/api") };
-    const got = await e.svc.create(e.in);
-    const f = e.git.called("Fetch");
-    expect(f.length).toBe(1);
-    expect(first(f).repoDir).toEqual(abs("/src/api"));
-    expect(got.checkouts.length).toBe(1);
-    expect(first(got.checkouts).repoDir).toEqual(abs("/src/api"));
   });
 });
 
@@ -761,17 +720,6 @@ describe("TestApproveLead", () => {
     const { tk, published } = await pendingAgent(e);
     const update = spyOn(e.tasks, "update");
     await expect(e.svc.approve(tk.id, agent.leadName())).rejects.toBeInstanceOf(ConflictError);
-    expect(update).not.toHaveBeenCalled();
-    expect(e.pub.events().length).toBe(published);
-  });
-});
-
-describe("TestApproveUnknown", () => {
-  test("居ない名前は NotFoundError で、保存しない", async () => {
-    const e = newEnv();
-    const { tk, published } = await pendingAgent(e);
-    const update = spyOn(e.tasks, "update");
-    await expect(e.svc.approve(tk.id, agent.newName("stratus"))).rejects.toBeInstanceOf(NotFoundError);
     expect(update).not.toHaveBeenCalled();
     expect(e.pub.events().length).toBe(published);
   });

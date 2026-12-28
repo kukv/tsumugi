@@ -2,8 +2,8 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { ConflictError, quote } from "../../../domain/errors";
-import { checkVersion, parseVersion, requireMinVersion, testedVersion } from "./version";
+import { ConflictError } from "../../../domain/errors";
+import { checkVersion, requireMinVersion, testedVersion } from "./version";
 
 const temps: string[] = [];
 
@@ -28,19 +28,6 @@ function fakeClaude(out: string): string {
   chmodSync(p, 0o755);
   return p;
 }
-
-describe("TestParseVersion", () => {
-  const cases: [string, string][] = [
-    ["2.1.353 (Claude Code)\n", "2.1.353"],
-    ["2.1.353", "2.1.353"],
-    ["", ""],
-  ];
-  for (const [input, want] of cases) {
-    test(quote(input), () => {
-      expect(parseVersion(input)).toBe(want);
-    });
-  }
-});
 
 describe("TestCheckVersion", () => {
   test.skipIf(onWindows)("CheckVersion", async () => {

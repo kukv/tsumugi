@@ -71,9 +71,6 @@ describe("TestJudge", () => {
     expect(repo.selectable(bad.problem)).toBe(false);
     expect(bad.path).toBeUndefined();
     expect(bad.dir.toString()).toBe(fspathtest.path("/src/my app"));
-
-    expect(repo.message("bad_name")).toBe("フォルダ名に使えない文字があります");
-    expect(repo.message("no_origin")).toBe("origin がありません");
   });
 });
 

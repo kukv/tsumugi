@@ -1,6 +1,6 @@
 // エージェントに渡す道具 ws_msg・ws_ls・ws_spawn・ws_add・ws_branch・ws_spec・ws_approve。
 // 道具はアプリの中の関数で、呼び出し元は閉包に持つ。
-// 名前・説明・入力の形と、返す文と失敗の扱いは、前の版から引き継いだもの(tools.test.ts が文のまま確かめる)。
+// 名前・説明・入力の形と、返す文と失敗の扱いは、前の版から引き継いだもの(返す文は tools.test.ts が確かめる)。
 import * as agent from "../../domain/agent/agent";
 import * as branch from "../../domain/branch/branch";
 import { errorText } from "../../domain/errors";

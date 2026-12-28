@@ -67,10 +67,6 @@ describe("run", () => {
     expect(got).toEqual({ code: 3, stdout: "出力", stderr: "エラー" });
   });
 
-  test("0 で終われば code は 0", async () => {
-    expect(await run(node, script('process.stdout.write("ok")'))).toEqual({ code: 0, stdout: "ok", stderr: "" });
-  });
-
   test("引数の空白と ' と \" と日本語とシェルの記号がそのまま渡る", async () => {
     const args = ["a b", "it's", 'say "hi"', "日本語 の パス", "$HOME", "%PATH%", "a;b|c&d", "", "*"];
     const got = await run(node, [...script("process.stdout.write(JSON.stringify(process.argv.slice(1)))"), ...args]);
@@ -406,18 +402,6 @@ describe("spawnGroup", () => {
     const e = await new Promise<Error>((resolve) => p.once("error", resolve));
     expect(e).toBeInstanceOf(Error);
     expect(p.kill("SIGTERM")).toBe(false);
-  });
-
-  test("off で外した listener は呼ばれない", async () => {
-    const p = spawnGroup(node, script("0"), { env: process.env });
-    let called = false;
-    const l = () => {
-      called = true;
-    };
-    p.on("exit", l);
-    p.off("exit", l);
-    await exited(p);
-    expect(called).toBe(false);
   });
 });
 

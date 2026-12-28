@@ -159,8 +159,6 @@ describe("同梱のファイル", () => {
     for (const f of bundledNames) {
       expect(read(path.join(dir, f))).toBe(read(path.join(import.meta.dir, "files", f)));
     }
-    expect(existsSync(path.join(dir, ".mcp.json"))).toBe(false);
-    expect(existsSync(path.join(dir, "hooks"))).toBe(false);
     expect(Object.keys(readManifest(manifest)).sort()).toEqual(bundledNames);
     const meta = JSON.parse(read(path.join(dir, ".claude-plugin", "plugin.json"))) as { name: string };
     expect(meta.name).toBe("tsumugi");

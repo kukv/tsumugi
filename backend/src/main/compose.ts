@@ -47,9 +47,9 @@ import { spec } from "./spec";
 // claudeBin は PATH から探す claude CLI。起動時にログインシェルの PATH を取り込んでから使う。
 const claudeBin = "claude";
 // versionTimeoutMs は `claude --version` を待つ上限。
-export const versionTimeoutMs = 10_000;
+const versionTimeoutMs = 10_000;
 // probeTimeoutMs は、使えるコマンドの一覧を取るために起動した claude を待つ上限。
-export const probeTimeoutMs = 30_000;
+const probeTimeoutMs = 30_000;
 
 // Host は Electrobun に触れるもの(実装は electrobun.ts)。
 // focused は窓が前にあるか。bringToFront は最小化を戻し、窓を出して前に出す。

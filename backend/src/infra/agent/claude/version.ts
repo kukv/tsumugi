@@ -16,7 +16,7 @@ export const minVersion = "2.1.327";
 const versionTimeout = 10_000;
 
 // parseVersion は `claude --version` の出力(例: "2.1.358 (Claude Code)")から版の部分を取り出す。無ければ空。
-export function parseVersion(out: string): string {
+function parseVersion(out: string): string {
   let start = -1;
   let i = 0;
   for (const r of out) {

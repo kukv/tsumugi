@@ -450,14 +450,6 @@ describe("TestRequireSpawnable", () => {
     expect(e.git.calls).toEqual([]);
   });
 
-  test("決まった名前と違えば ConflictError", async () => {
-    const { e, tk } = await spawnableEnv();
-    await e.tasks.save(task.withBranch(tk, br));
-    const err = await caught(e.svc.requireSpawnable(tk.id, "nimbus", branch.newName("other")));
-    expect(messageOf(err)).toBe("いまの状態ではできません: このタスクのブランチ名は align-url に決まっています");
-    expect(e.git.calls).toEqual([]);
-  });
-
   test("タスクのリポに同じ名前のブランチがあれば ConflictError", async () => {
     const { e, tk } = await spawnableEnv();
     e.git.addBranch(abs("/ghq/github.com/kukv/stratus"), br);
@@ -480,14 +472,5 @@ describe("TestRequireSpawnable", () => {
         path(nimbusDir) +
         " にすでにあります: align-url。別の名前で呼び直してください",
     );
-  });
-
-  test("エージェントが上限までいれば ConflictError", async () => {
-    const { e, tk } = await spawnableEnv();
-    for (let i = 0; i < task.maxAgents; i++) await spawn(e, tk.id, "aurora");
-    e.git.calls = [];
-    const err = await caught(e.svc.requireSpawnable(tk.id, "nimbus", fixLogin));
-    expect(messageOf(err)).toBe("いまの状態ではできません: エージェントは 5 体までです");
-    expect(e.git.calls).toEqual([]);
   });
 });

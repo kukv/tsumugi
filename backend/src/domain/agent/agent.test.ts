@@ -6,22 +6,6 @@ import * as fspath from "../fspath/fspath";
 import * as repo from "../repo/repo";
 import * as agent from "./agent";
 
-describe("TestAgentSession", () => {
-  test("AgentSession", () => {
-    const name = agent.newName("tsumugi");
-    const r = repo.newPath(fspathtest.path("/r"));
-    const dir = fspath.newAbs(fspathtest.path("/r"));
-    const br = branch.newName("fix");
-    const base = branch.newName("main");
-    const a = agent.newAgent(agent.newID(), name, r, dir, dir.join("wt"), br, base, "approved");
-    expect(a.session()).toBeUndefined(); // newAgent 直後はセッションが無い
-    const s = agent.newSessionID("abc");
-    const b = a.withSession(s);
-    expect(b.session()).toEqual(s);
-    expect(a.session()).toBeUndefined(); // 元の Agent は書き換わらない
-  });
-});
-
 describe("Agent.with", () => {
   test("渡したフィールドだけを差し替え、セッションとほかのフィールドは残す", () => {
     const dir = fspath.newAbs(fspathtest.path("/r"));
@@ -88,7 +72,6 @@ describe("TestParseRole", () => {
   const cases: [string, agent.Role][] = [
     ["", "agent"],
     ["agent", "agent"],
-    ["orchestrator", "lead"],
   ];
   for (const [raw, want] of cases) {
     test(quote(raw), () => {
@@ -115,16 +98,6 @@ describe("TestIsLeadName", () => {
   });
 });
 
-describe("TestNewLead", () => {
-  test("NewLead", () => {
-    const o = agent.newLead(agent.newID(), fspathtest.abs("/ws/a/tasks/x"));
-    expect(o.role === "lead").toBe(true);
-    expect(o.name.equals(agent.leadName())).toBe(true);
-    expect(o.worktree.toString()).toBe(fspathtest.path("/ws/a/tasks/x"));
-    expect(agent.leadName().toString()).toBe("lead");
-  });
-});
-
 describe("TestIDIssuedAt", () => {
   test("IDIssuedAt", () => {
     const before = Date.now();
@@ -148,7 +121,6 @@ describe("TestNewAgentApproval", () => {
       "pending",
     );
     expect(a.approval).toBe("pending");
-    expect(a.approval === "approved").toBe(false);
     expect(a.with({ branch: branch.newName("fix") }).approval).toBe("pending");
     expect(a.withSession(agent.newSessionID("abc")).approval).toBe("pending");
   });

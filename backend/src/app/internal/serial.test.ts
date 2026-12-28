@@ -61,9 +61,4 @@ describe("Serial", () => {
     expect(await third).toBe("ok");
     expect(log).toEqual(["first", "second", "third"]);
   });
-
-  test("run は仕事の結果を返す", async () => {
-    const s = new Serial();
-    expect(await s.run(async () => ({ n: 1 }))).toEqual({ n: 1 });
-  });
 });

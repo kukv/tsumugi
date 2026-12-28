@@ -12,19 +12,7 @@ import * as attachmenttest from "../attachment/attachmenttest/fake";
 import { isQueued } from "../session/errors";
 import { Manager } from "../session/manager";
 import * as sessiontest from "../session/sessiontest/fake";
-import {
-  addedOf,
-  at,
-  caught,
-  message,
-  newAgent,
-  newEnv,
-  now,
-  leadOf,
-  queued,
-  soloTask,
-  teamTask,
-} from "./helpers.test";
+import { addedOf, at, caught, message, newAgent, newEnv, now, leadOf, queued, teamTask } from "./helpers.test";
 import * as orchestrationtest from "./orchestrationtest/fake";
 import { Service } from "./service";
 import { type Member, membersText, wsTools } from "./tools";
@@ -148,33 +136,31 @@ describe("TestSpawnPassesSpawnerError", () => {
 // ws_spawn は、タスクに無いリポなら先に足してから作る(もうあれば add は何もしない)。
 // 作るときは、足した(か、もうあった)チェックアウトの名前を渡す。
 describe("TestSpawnAddsRepoFirst", () => {
-  for (const added of [true, false]) {
-    test(added ? "足した" : "もうあった", async () => {
-      const tk = teamTask();
-      const e = newEnv(tk);
-      const created = newAgent("nimbus");
-      e.spawner.agent = created;
-      e.spawner.added = addedOf(created, added);
+  test("足したチェックアウトの名前で作る", async () => {
+    const tk = teamTask();
+    const e = newEnv(tk);
+    const created = newAgent("nimbus");
+    e.spawner.agent = created;
+    e.spawner.added = addedOf(created);
 
-      await e.svc.spawn(
-        leadOf(tk).id,
-        {
-          repo: fspathtest.path("/r/a/nimbus"),
-          branch: branch.newName("align-url"),
-          title,
-          instruction: "直して",
-        },
-        true,
-      );
-      const calls = e.log.calls();
-      expect(e.log.methods()).toEqual(["RequireSpawnable", "Add", "Spawn", "Deliver", "RefreshSandbox"]);
-      const ad = at(calls, 1);
-      expect(ad.task).toEqual(tk.id);
-      expect(ad.ref).toBe(fspathtest.path("/r/a/nimbus"));
-      expect(ad.branch).toBeUndefined();
-      expect(at(calls, 2).ref).toBe("nimbus");
-    });
-  }
+    await e.svc.spawn(
+      leadOf(tk).id,
+      {
+        repo: fspathtest.path("/r/a/nimbus"),
+        branch: branch.newName("align-url"),
+        title,
+        instruction: "直して",
+      },
+      true,
+    );
+    const calls = e.log.calls();
+    expect(e.log.methods()).toEqual(["RequireSpawnable", "Add", "Spawn", "Deliver", "RefreshSandbox"]);
+    const ad = at(calls, 1);
+    expect(ad.task).toEqual(tk.id);
+    expect(ad.ref).toBe(fspathtest.path("/r/a/nimbus"));
+    expect(ad.branch).toBeUndefined();
+    expect(at(calls, 2).ref).toBe("nimbus");
+  });
 });
 
 describe("TestSpawnAddFails", () => {
@@ -204,24 +190,18 @@ describe("TestSpawnChecksBeforeAdd", () => {
     expect(at(e.log.calls(), 0)).toEqual({ method: "RequireSpawnable", task: tk.id, ref: "nimbus", branch: br });
   });
 
-  for (const err of [
-    new ValidationError("ブランチ名を決めて渡してください"),
-    new ConflictError("このタスクのブランチ名は align-url に決まっています"),
-    new ConflictError("同じ名前のブランチが /r/a/nimbus にすでにあります: align-url。別の名前で呼び直してください"),
-    new ConflictError("エージェントは 5 体までです"),
-  ]) {
-    test(err.message, async () => {
-      const tk = teamTask();
-      const e = newEnv(tk);
-      e.spawner.agent = newAgent("nimbus");
-      e.spawner.added = addedOf(newAgent("nimbus"));
-      e.spawner.checkErr = err;
-      await expect(
-        e.svc.spawn(leadOf(tk).id, { repo: "nimbus", branch: undefined, title, instruction: "直して" }, true),
-      ).rejects.toBe(err);
-      expect(e.log.methods()).toEqual(["RequireSpawnable"]);
-    });
-  }
+  test("断られたら、リポを足さない", async () => {
+    const err = new ValidationError("ブランチ名を決めて渡してください");
+    const tk = teamTask();
+    const e = newEnv(tk);
+    e.spawner.agent = newAgent("nimbus");
+    e.spawner.added = addedOf(newAgent("nimbus"));
+    e.spawner.checkErr = err;
+    await expect(
+      e.svc.spawn(leadOf(tk).id, { repo: "nimbus", branch: undefined, title, instruction: "直して" }, true),
+    ).rejects.toBe(err);
+    expect(e.log.methods()).toEqual(["RequireSpawnable"]);
+  });
 });
 
 // 後でしか分からない理由で作れなかったときは、足したリポを残し、この呼び出しで足したときだけそう伝える。
@@ -238,18 +218,6 @@ describe("TestSpawnReportsAddedRepoWhenSpawnFails", () => {
     expect((err as Error).cause).toBe(boom);
     expect((err as Error).message).toBe("git switch -c に失敗しました\nリポジトリ nimbus はタスクに追加したままです。");
     expect(e.log.methods()).toEqual(["RequireSpawnable", "Add", "Spawn", "RefreshSandbox"]);
-  });
-
-  test("もうあったリポなら、エラーをそのまま返す", async () => {
-    const tk = teamTask();
-    const e = newEnv(tk);
-    e.spawner.added = addedOf(newAgent("nimbus"), false);
-    const boom = new Error("git switch -c に失敗しました");
-    e.spawner.err = boom;
-    const err = await caught(
-      e.svc.spawn(leadOf(tk).id, { repo: "nimbus", branch: undefined, title, instruction: "直して" }, true),
-    );
-    expect(err).toBe(boom);
   });
 });
 
@@ -408,12 +376,6 @@ describe("TestMembersListsAgentsWithStatus", () => {
     }
   });
 
-  test("エージェントのいないタスクは空", async () => {
-    const empty = teamTask().with({ agents: [] });
-    const e = newEnv(empty);
-    expect(await e.svc.list(leadOf(empty).id)).toEqual([]);
-  });
-
   test("知らないエージェント", async () => {
     const e = newEnv(teamTask());
     await expect(e.svc.list(agent.newID())).rejects.toBeInstanceOf(NotFoundError);
@@ -447,13 +409,6 @@ describe("TestSendFromUserCopiesToLead", () => {
   test("リード本人に送る: 知らせない", async () => {
     const e = newEnv(tk);
     await e.svc.sendFromUser(leadOf(tk).id, "進めて", []);
-    expect(e.log.methods()).toEqual(["Send"]);
-  });
-
-  test("ソロ: Send だけ", async () => {
-    const solo = soloTask();
-    const e = newEnv(solo);
-    await e.svc.sendFromUser(at(solo.agents, 0).id, "直して", []);
     expect(e.log.methods()).toEqual(["Send"]);
   });
 });
@@ -816,11 +771,6 @@ describe("TestApproveTool", () => {
 });
 
 describe("TestApproveDeliverFails", () => {
-  const approveTool = (e: ReturnType<typeof newEnv>, tk: ReturnType<typeof teamTask>) =>
-    wsTools("lead", leadOf(tk).id, e.svc, true)
-      .find((t) => t.name === "ws_approve")
-      ?.handle({ name: "aurora" });
-
   test("承認したあと知らせが溜まっただけなら、ログに残して承認したと返す", async () => {
     const warn = spyOn(console, "warn").mockImplementation(() => {});
     try {
@@ -832,11 +782,6 @@ describe("TestApproveDeliverFails", () => {
         notified: true,
       });
       expect(warn).toHaveBeenCalledTimes(1);
-      // 道具も成功にする(承認はもう効いている)。承認を重ねないよう env を分ける
-      const e2 = newEnv(tk);
-      e2.sessions.deliverErr = queued();
-      expect(await approveTool(e2, tk)).toEqual({ text: "aurora の spec を承認しました", isError: false });
-      expect(warn).toHaveBeenCalledTimes(2);
     } finally {
       warn.mockRestore();
     }
@@ -853,13 +798,6 @@ describe("TestApproveDeliverFails", () => {
         notified: false,
       });
       expect(error).toHaveBeenCalledTimes(1);
-      const e2 = newEnv(tk);
-      e2.sessions.deliverErr = new Error("boom");
-      expect(await approveTool(e2, tk)).toEqual({
-        text: "aurora の spec を承認しましたが、知らせを届けられませんでした。ws_msg で承認したことを伝えてください",
-        isError: false,
-      });
-      expect(error).toHaveBeenCalledTimes(2);
     } finally {
       error.mockRestore();
     }

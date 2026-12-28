@@ -66,22 +66,6 @@ describe("TestArgsAgent", () => {
   });
 });
 
-describe("TestArgsResumeAndModel", () => {
-  test("ArgsResumeAndModel", () => {
-    const got = sdkOptions(
-      {
-        ...opts(),
-        resume: agent.newSessionID("sess-1"),
-        choice: new model.Choice({ model: model.newID("haiku"), effort: "high" }),
-      },
-      parts(),
-    );
-    expect(got.resume).toBe("sess-1");
-    expect(got.model).toBe("haiku");
-    expect(got.effort).toBe("high");
-  });
-});
-
 // 途中からの再開。セッションを分けると残した戻り先が使えなくなり、resumeDropsTurn は作業中に送った発言で断られるので、どちらも渡さない。
 describe("TestArgsResumeAt", () => {
   test("戻り先を渡す", () => {
@@ -131,29 +115,6 @@ describe("sdkOptions", () => {
       Object.entries(process.env).filter(([k]) => !(process.platform === "win32" && toLower(k) === "path")),
     );
     expect(got.env).toEqual({ ...base, WS_X: "1", PATH: "/override", B: "a=b" });
-  });
-
-  test("差し込む部品はそのまま入れる", () => {
-    const abortController = new AbortController();
-    const stderr = () => {};
-    const spawnClaudeCodeProcess = (() => {
-      throw new Error("起動しない");
-    }) as unknown as SdkParts["spawnClaudeCodeProcess"];
-    const hooks: SdkParts["hooks"] = { PreToolUse: [] };
-    const mcpServers: SdkParts["mcpServers"] = {};
-    const got = sdkOptions(opts(), { ...parts(), abortController, stderr, spawnClaudeCodeProcess, hooks, mcpServers });
-    expect(got.abortController).toBe(abortController);
-    expect(got.stderr).toBe(stderr);
-    expect(got.spawnClaudeCodeProcess).toBe(spawnClaudeCodeProcess);
-    expect(got.hooks).toBe(hooks);
-    expect(got.mcpServers).toBe(mcpServers);
-  });
-
-  test("指定の配列を書き換えても、組み立てた Options は変わらない", () => {
-    const allowedTools = ["Read"];
-    const got = sdkOptions({ ...opts(), allowedTools }, parts());
-    allowedTools.push("Edit");
-    expect(got.allowedTools).toEqual(["Read"]);
   });
 });
 

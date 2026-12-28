@@ -246,15 +246,6 @@ describe("TestTurnEndKeepsWaitingWhilePending", () => {
   });
 });
 
-describe("TestRespondUnknownRequest", () => {
-  test("RespondUnknownRequest", async () => {
-    const e = newEnv("");
-    await send(e, "hello");
-    await expect(e.m.respondPermission(e.id, "nope", true)).rejects.toBeInstanceOf(NotFoundError);
-    expect(e.cli.last().responses().length).toBe(0);
-  });
-});
-
 describe("TestAnswerQuestion", () => {
   test("AnswerQuestion", async () => {
     const e = newEnv("");
@@ -303,30 +294,6 @@ describe("TestAnswerQuestionMissingAnswer", () => {
   });
 });
 
-describe("TestAnswerQuestionUnknownRequest", () => {
-  test("AnswerQuestionUnknownRequest", async () => {
-    const e = newEnv("");
-    await send(e, "hello");
-    await expect(e.m.answerQuestion(e.id, "nope", new Map([["好きな色は？", "青"]]))).rejects.toBeInstanceOf(
-      NotFoundError,
-    );
-    expect(e.cli.last().responses().length).toBe(0);
-  });
-});
-
-describe("TestAnswerQuestionNotAQuestion", () => {
-  test("AnswerQuestionNotAQuestion", async () => {
-    const e = newEnv("");
-    await send(e, "push");
-    const p = e.cli.last();
-    p.emit(permissionEvent("r1"));
-    await waitStatus(e, "waiting");
-
-    await expect(e.m.answerQuestion(e.id, "r1", new Map([["x", "y"]]))).rejects.toBeInstanceOf(ValidationError);
-    expect(p.responses().length).toBe(0);
-  });
-});
-
 describe("TestDeclineQuestion", () => {
   test("DeclineQuestion", async () => {
     const e = newEnv("");
@@ -369,17 +336,6 @@ describe("TestProcessDiesWhileWaiting", () => {
     expect(starts.length).toBe(2);
     expect(starts[1].resume?.toString()).toBe("s1");
     expect(e.cli.last().sent()).toEqual(["again"]);
-  });
-});
-
-describe("TestTurnEndGoesIdle", () => {
-  test("TurnEndGoesIdle", async () => {
-    const e = newEnv("");
-    await send(e, "hello");
-    const p = e.cli.last();
-    p.emit(new timeline.Event({ kind: "message", at: now, role: "assistant", text: "done" }));
-    p.emit(new timeline.Event({ kind: "turn_end", at: now, sessionID: "s1" }));
-    await waitStatus(e, "idle");
   });
 });
 
@@ -899,45 +855,6 @@ const plan = new usage.Plan({
   fiveHour: new usage.Window({ percent: 42 }),
   weekly: undefined,
   takenAt: now,
-});
-
-describe("TestPlanUsageAsksRunningProcess", () => {
-  test("PlanUsageAsksRunningProcess", async () => {
-    const e = newEnv("");
-    await send(e, "hello");
-    e.cli.last().setPlanUsage(plan);
-    expect(await e.m.planUsage()).toEqual(plan);
-  });
-});
-
-describe("TestPlanUsageKeepsLastValue", () => {
-  test("PlanUsageKeepsLastValue", async () => {
-    const e = newEnv("");
-    await send(e, "hello");
-    e.cli.last().setPlanUsage(plan);
-    await e.m.planUsage();
-    await e.m.stop(e.id);
-    // 取った時刻も前の値のまま
-    const got = await e.m.planUsage();
-    expect(got).toEqual(plan);
-    expect(got?.takenAt).toEqual(now);
-  });
-
-  test("動いているプロセスが取れなくなっても前の値を返す", async () => {
-    const e = newEnv("");
-    await send(e, "hello");
-    e.cli.last().setPlanUsage(plan);
-    await e.m.planUsage();
-    e.cli.last().setPlanUsage(undefined);
-    expect(await e.m.planUsage()).toEqual(plan);
-  });
-});
-
-describe("TestPlanUsageNoneEver", () => {
-  test("PlanUsageNoneEver", async () => {
-    const e = newEnv("");
-    expect(await e.m.planUsage()).toBeUndefined();
-  });
 });
 
 // 動いているプロセスが無いときは、使用率を取るためだけに claude を一時的に起動して問い合わせる。

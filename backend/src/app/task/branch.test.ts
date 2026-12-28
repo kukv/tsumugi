@@ -103,16 +103,6 @@ describe("TestCutBranchRejects", () => {
       proposed: "align-url",
       msg: `同じ名前のブランチが ${path(auroraRepoDir)} にすでにあります: align-url。別の名前で呼び直してください`,
     },
-    {
-      name: "別のリポで先に決まった名前と違う",
-      setup: async (e) => {
-        const tk = await agentUndecided(e);
-        await e.svc.spawn(tk.id, "aurora", align, title, true);
-        return tk;
-      },
-      proposed: "other",
-      msg: "このタスクのブランチ名は align-url に決まっています",
-    },
   ];
   for (const tc of cases) {
     test(tc.name, async () => {

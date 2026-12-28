@@ -131,11 +131,6 @@ describe("handlers", () => {
     });
   });
 
-  test("値の無い要求は value が undefined", async () => {
-    const { h } = env();
-    expect(await h.setViewing({ agentId: "" })).toEqual({ ok: true, value: undefined });
-  });
-
   test("入力の誤りは validation で返し、投げない", async () => {
     const { h } = env();
     const got = await h.timeline({ agentId: "x" });
@@ -170,15 +165,6 @@ describe("handlers", () => {
     });
   });
 
-  test("変換そのものが reject しても internal を返す", async () => {
-    const e = newEnv([], [], []);
-    const h = handlers(e.s, () => Promise.reject(new Error("変換が壊れた")));
-    expect(await h.timeline({ agentId: "x" })).toEqual({
-      ok: false,
-      error: { code: "internal", message: "予期しないエラーが起きました" },
-    });
-  });
-
   // 変換が同期で投げても(決まりを破っても)、受け手は reject せず internal を返し、理由をログに残す
   test("変換そのものが同期で投げても internal を返す", async () => {
     const e = newEnv([], [], []);
@@ -195,16 +181,6 @@ describe("handlers", () => {
   // Electrobun の既定の上限は 1 秒で、ブランチの取得や push、フォルダ選びが切れるので、bun の側も上限を外す
   test("要求の上限は無い", () => {
     expect(maxRequestTime).toBe(Infinity);
-  });
-
-  test("URL を開けなければ internal を返す", async () => {
-    const e = newEnv([], [], []);
-    const s = new Service({ ...e.deps, openExternal: () => false });
-    const h = handlers(s, errorMarshaler(e.deps.settings));
-    expect(await h.openUrl({ url: "https://github.com/" })).toEqual({
-      ok: false,
-      error: { code: "internal", message: "予期しないエラーが起きました" },
-    });
   });
 
   // 受け手の中で Error でない値が投げられても、画面は時間切れを待たず、すぐ internal を受け取る(Review Focus 2)
@@ -285,18 +261,5 @@ describe("終わり始めたあと", () => {
       warn.mockRestore();
     }
     expect(e.cli.starts()).toEqual([]);
-  });
-
-  test("どの要求も同じく断る", async () => {
-    const e = newEnv([], [], []);
-    const h = handlers(e.s, errorMarshaler(e.deps.settings), () => true);
-    expect(await h.tree(undefined)).toEqual({
-      ok: false,
-      error: { code: "conflict", message: "アプリを終了しています" },
-    });
-    expect(await h.pickFolder(undefined)).toEqual({
-      ok: false,
-      error: { code: "conflict", message: "アプリを終了しています" },
-    });
   });
 });

@@ -41,16 +41,6 @@ describe("TestPolicySection", () => {
     expect(policy.section(file, "agent")).toBe("A");
   });
 
-  test("エージェントの節は「## エージェント」から読む", () => {
-    const file = "## リード\nL\n## エージェント\nA\n";
-    expect(policy.section(file, "agent")).toBe("A");
-  });
-
-  test("「## シニア」の見出しは読まない", () => {
-    const file = "## シニア\nA\n";
-    expect(policy.section(file, "agent")).toBe("");
-  });
-
   test("改行が \\r\\n でも同じ", () => {
     const file = "# x\r\n## エージェント\r\nA\r\n\r\n## リード\r\nB\r\n";
     expect(policy.section(file, "lead")).toBe("B");

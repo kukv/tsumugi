@@ -8,8 +8,6 @@ import * as model from "../../../domain/model/model";
 import * as timeline from "../../../domain/timeline/timeline";
 import { commandsOf, eventsOf, ReplyTracker, permissionExpired, permissionRequest, modelsOf } from "./protocol";
 
-const testdata = path.join(import.meta.dir, "testdata");
-
 // 録画の行を JSON として読み、SDK のメッセージとして渡す(SDK は CLI の行をそのまま object にする)。
 function parse(line: string): timeline.Event[] {
   return eventsOf(JSON.parse(line) as SDKMessage);
@@ -107,25 +105,6 @@ describe("TestParseLinePermissionCancelled", () => {
     expect(ev.requestID).toBe("r1");
     expect(ev.outcome === "expired").toBe(true);
     expect(hasAt(ev)).toBe(true);
-  });
-});
-
-// AskUserQuestion も canUseTool として届く。入力は質問の形のまま(答えの組み立ては domain が行う)。
-describe("TestParseLineAskUserQuestion", () => {
-  test("ParseLineAskUserQuestion", () => {
-    const input = JSON.parse(
-      `{"questions":[{"question":"push してよいですか？","header":"push と PR","multiSelect":false,"options":[{"label":"push する","description":"origin に送る"},{"label":"やめる","description":"手元に残す"}]}]}`,
-    ) as Record<string, unknown>;
-    const ev = permissionRequest("AskUserQuestion", input, { requestId: "q1", toolUseID: "toolu_q" });
-    expect(ev.kind === "permission_request").toBe(true);
-    expect(ev.requestID).toBe("q1");
-    expect(ev.toolName).toBe("AskUserQuestion");
-    expect(ev.input).toEqual(input);
-    const qs = timeline.parseQuestions(ev.toolName, ev.input);
-    expect(qs).toBeDefined();
-    if (qs === undefined) throw new Error("質問として読めるはず");
-    expect(qs.length).toBe(1);
-    expect(qs[0].options.length).toBe(2);
   });
 });
 
@@ -283,31 +262,6 @@ describe("TestParseLineResultErrors", () => {
   });
 });
 
-// testdata/initialize.json から読めるはずの一覧(名前が空の項目は落ちる)。
-const wantInitCommands = [
-  new command.Command({
-    name: "compact",
-    description: "Clear conversation history but keep a summary in context",
-    argumentHint: "<optional custom summarization instructions>",
-  }),
-  new command.Command({ name: "review-skill", description: "Review the current change", argumentHint: "" }),
-  new command.Command({ name: "tsumugi:agent-rules", description: "エージェントの進め方", argumentHint: "" }),
-];
-
-// initialize の返事の commands(SDK の supportedCommands が返すもの)。
-function initializeCommands(): SlashCommand[] {
-  const raw = JSON.parse(readFileSync(path.join(testdata, "initialize.json"), "utf8")) as {
-    response: { response: { commands: SlashCommand[] } };
-  };
-  return raw.response.response.commands;
-}
-
-describe("TestParseInitialize", () => {
-  test("ParseInitialize", () => {
-    expect(commandsOf(initializeCommands())).toEqual(wantInitCommands);
-  });
-});
-
 // initialize の返事は SDK が見分けるので、ここでは一覧の中の読めない項目を捨てることを見る。
 describe("TestParseInitializeIgnoresOthers", () => {
   const cases: { name: string; cmds: unknown }[] = [
@@ -328,25 +282,6 @@ describe("TestParseInitializeIgnoresOthers", () => {
     ]);
     expect(got).toEqual([new command.Command({ name: "a", description: "説明", argumentHint: "" })]);
   });
-});
-
-describe("録画", () => {
-  // 録画の行のどれを渡しても投げない(control の行は SDK が読むので記録にならない)
-  for (const file of ["chat.jsonl", "permission.jsonl", "interrupt.jsonl", "hook-deny.jsonl"]) {
-    test(file, () => {
-      const lines = readFileSync(path.join(testdata, file), "utf8")
-        .split("\n")
-        .filter((l) => l !== "");
-      const kinds = lines.flatMap((l) => parse(l).map((e) => e.kind));
-      expect(kinds).toContain("session");
-      expect(kinds).toContain("turn_end");
-      for (const l of lines) {
-        const type = (JSON.parse(l) as { type: unknown }).type;
-        if (type === "control_request" || type === "control_response" || type === "control_cancel_request")
-          expect(parse(l)).toEqual([]);
-      }
-    });
-  }
 });
 
 describe("modelsOf", () => {

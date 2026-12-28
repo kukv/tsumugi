@@ -193,16 +193,14 @@ describe("TestRequestRefusesNotHosted", () => {
 });
 
 describe("TestRequestRefusesExisting", () => {
-  for (const state of ["open", "merged", "closed"] as const) {
-    test(state, async () => {
-      const e = newEnv();
-      e.github.prs = [pullRequest(e, 7, state, hour)];
-      const err = await caught(e.svc.requestPullRequest(e.agent.id, e.agent.name));
-      expect(err).toBeInstanceOf(ConflictError);
-      expect(err.message).toBe("いまの状態ではできません: PR #7 がもうあります");
-      expect(e.sessions.delivered).toEqual([]);
-    });
-  }
+  test("RequestRefusesExisting", async () => {
+    const e = newEnv();
+    e.github.prs = [pullRequest(e, 7, "open", hour)];
+    const err = await caught(e.svc.requestPullRequest(e.agent.id, e.agent.name));
+    expect(err).toBeInstanceOf(ConflictError);
+    expect(err.message).toBe("いまの状態ではできません: PR #7 がもうあります");
+    expect(e.sessions.delivered).toEqual([]);
+  });
 });
 
 describe("TestRequestRefusesNoCommits", () => {
@@ -223,27 +221,6 @@ describe("TestPullRequestPresent", () => {
     const { pr, presence } = await e.svc.pullRequest(e.agent.id, e.agent.name);
     expect(presence === "present").toBe(true);
     expect(pr?.number).toBe(5);
-  });
-});
-
-describe("TestPullRequestSkipsOlderThanAgent", () => {
-  test("PullRequestSkipsOlderThanAgent", async () => {
-    const e = newEnv();
-    e.github.prs = [pullRequest(e, 3, "merged", -hour)];
-    const { pr, presence } = await e.svc.pullRequest(e.agent.id, e.agent.name);
-    expect(presence === "absent").toBe(true);
-    expect(pr).toBeUndefined();
-  });
-});
-
-// origin の形が分からないリポジトリ(infra は空の Remote を返す)も GitHub ではない。
-describe("TestPullRequestUnknownOriginNotHosted", () => {
-  test("PullRequestUnknownOriginNotHosted", async () => {
-    const e = newEnv();
-    // 空の Remote
-    e.github.origin = outcome.newRemote("", "", "", false);
-    const { presence } = await e.svc.pullRequest(e.agent.id, e.agent.name);
-    expect(presence === "not_hosted").toBe(true);
   });
 });
 

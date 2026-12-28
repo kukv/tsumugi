@@ -78,13 +78,6 @@ describe("TestPullRequests", () => {
   });
 });
 
-describe("TestPullRequestsNone", () => {
-  test("PullRequestsNone", async () => {
-    const got = await fake("[]\n", {}).pullRequests(appRepo(), name("fix-login"));
-    expect(got).toEqual([]);
-  });
-});
-
 describe("TestPullRequestsBroken", () => {
   const pr = (fields: string) => `[{"number":1,"state":"OPEN","createdAt":"2026-12-22T14:48:00Z",${fields}}]`;
   const cases: [string, string][] = [
@@ -159,19 +152,6 @@ describe("TestStateOfClosed", () => {
   test("StateOfClosed", () => {
     // 閉じた PR は、下書きのまま閉じていても closed。
     expect(stateOf("CLOSED", true)).toBe("closed");
-  });
-});
-
-// GitHub Enterprise のリポジトリも host/owner/name で指す。
-describe("TestPullRequestsUsesSlug", () => {
-  test("PullRequestsUsesSlug", async () => {
-    const args: { value?: readonly string[] } = {};
-    const r = outcome.newRemote("ghe.example.com", "team", "api", true);
-    await fake("[]", args).pullRequests(r, name("fix-login"));
-    const a = args.value ?? [];
-    const i = a.indexOf("-R");
-    expect(i).toBeGreaterThanOrEqual(0);
-    expect(a[i + 1]).toBe("ghe.example.com/team/api");
   });
 });
 

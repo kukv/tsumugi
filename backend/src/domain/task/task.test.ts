@@ -111,7 +111,6 @@ describe("TestCreateWithLead", () => {
   test("CreateWithLead", () => {
     let tk = leadTask("github.com/kukv/aurora");
     expect(tk.mode).toBe("lead");
-    expect(tk.mode).not.toBe("solo");
     expect(tk.agents).toHaveLength(0);
     expect(tk.checkouts).toHaveLength(1);
     expect(tk.dir.toString()).toBe(fspathtest.path("/w/work/tasks/feature-x"));

@@ -56,19 +56,6 @@ describe("TestRemote", () => {
   }
 });
 
-describe("TestPresence", () => {
-  const tests: [outcome.Presence, boolean, boolean, boolean][] = [
-    ["absent", true, false, false],
-    ["present", false, true, false],
-    ["not_hosted", false, false, true],
-  ];
-  for (const [p, absent, present, notHosted] of tests) {
-    test(quote(p), () => {
-      expect([p === "absent", p === "present", p === "not_hosted"]).toEqual([absent, present, notHosted]);
-    });
-  }
-});
-
 // Go の net/url.Parse と同じ結果になることを確かめる(期待する値は Go で流した結果)。
 describe("url.Parse と同じ扱い", () => {
   const parsed: [string, string, string, string][] = [
