@@ -44,5 +44,6 @@ jobs:
         run: |
           echo "TRIAL 残ったもの: $(find ~/Library -iname '*kukv*' -prune | tr '\n' ' ')"
           echo "TRIAL 配るビルドの ID: $(plutil -extract CFBundleIdentifier raw backend/build/stable-macos-arm64/tsumugi.app/Contents/Info.plist)"
+          for f in ~/Library/Preferences/*kukv*; do [ ! -e "$f" ] || { echo "TRIAL 中身 $f: $(plutil -p "$f")"; }; done
           if [ -n "$(find ~/Library -iname '*kukv*' -prune)" ]; then exit 1; fi
           git status --short

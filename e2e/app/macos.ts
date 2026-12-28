@@ -156,7 +156,8 @@ export const macos: Platform = {
     for (const dir of ["WebKit", "Caches", "HTTPStorages"]) {
       rmSync(path.join(library, dir, appId), { recursive: true, force: true });
     }
-    // ファイルを消すだけだと、覚えている値を OS が書き戻す。無ければ失敗するが、それでよい
+    // ファイルを消すだけだと、覚えている値を OS が書き戻すので、先に値を消す。無ければ失敗するが、それでよい
     spawnSync("defaults", ["delete", appId]);
+    rmSync(path.join(library, "Preferences", `${appId}.plist`), { force: true });
   },
 };
