@@ -14,7 +14,8 @@ const fakeCommands = path.join(import.meta.dirname, "../dist/bin");
 // WebView2 のデバッグのポート。管理者で動かすと環境変数が無視されるので、CI は同じ番号をポリシーでも指定する(ci.yml)
 const port = 9333;
 const endpoint = `http://127.0.0.1:${port}`;
-const startTimeoutMs = 30_000;
+// まっさらな環境では、最初の起動だけがとても遅いことがある
+const startTimeoutMs = 60_000;
 
 const isOpen = () =>
   fetch(`${endpoint}/json/version`).then(
@@ -25,6 +26,31 @@ const isOpen = () =>
 function powershell(command: string, env: NodeJS.ProcessEnv = {}): string {
   const args = ["-NoProfile", "-NonInteractive", "-Command", command];
   return spawnSync("powershell", args, { encoding: "utf8", windowsHide: true, env: { ...process.env, ...env } }).stdout;
+}
+
+// home で動かしているプロセスと、使った CPU の時間。2 度の記録で増えていれば遅いだけ、ほとんど増えていなければ止まっている
+function processes(home: string): string {
+  const command =
+    'Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -and $_.CommandLine.Contains($env:E2E_HOME) } | ForEach-Object { $type = if ($_.CommandLine -match "--type=(\\S+)") { $Matches[1] }; "$($_.ProcessId) $($_.Name) $type CPU $(($_.UserModeTime + $_.KernelModeTime) / 1e7) 秒" }';
+  return powershell(`[Console]::OutputEncoding = [Text.Encoding]::UTF8; ${command}`, { E2E_HOME: home });
+}
+
+// ポートが開くまで待ち、かかった時間を出す。遅ければ、途中と時間切れのときのプロセスも出す
+async function waitForPort(home: string): Promise<void> {
+  const started = Date.now();
+  const log = (what: string) => console.log(`起動から ${((Date.now() - started) / 1000).toFixed(1)} 秒: ${what}`);
+  const logProcesses = () => log(`ポート ${port} が開いていない\n${processes(home)}`);
+  const slow = setTimeout(logProcesses, startTimeoutMs / 2);
+  const message = `ポート ${port} が開く(管理者で動かすなら、ci.yml と同じポリシーが要る)`;
+  try {
+    await expect.poll(isOpen, { timeout: startTimeoutMs, message }).toBe(true);
+    log(`ポート ${port} が開いた`);
+  } catch (e) {
+    logProcesses();
+    throw e;
+  } finally {
+    clearTimeout(slow);
+  }
 }
 
 function appEnv(home: string): Record<string, string> {
@@ -85,9 +111,8 @@ export const windows: Platform = {
     return { file: path.join(dir, "tsumugi", "bin", "launcher.exe"), env };
   },
 
-  connect: async (pid) => {
-    const message = `ポート ${port} が開く(管理者で動かすなら、ci.yml と同じポリシーが要る)`;
-    await expect.poll(isOpen, { timeout: startTimeoutMs, message }).toBe(true);
+  connect: async (pid, home) => {
+    await waitForPort(home);
     const browser = await chromium.connectOverCDP(endpoint);
     const context = browser.contexts()[0];
     const page = context.pages()[0] ?? (await context.waitForEvent("page"));
