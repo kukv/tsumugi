@@ -50,7 +50,7 @@ export type Deps = {
 // Ask は返事を待っている許可確認。同じ ID の確認が出直しても別の確認として扱えるよう、オブジェクトの同一性で見分ける。
 type Ask = {
   readonly agent: agent.ID;
-  readonly event: timeline.Event;
+  readonly event: timeline.PermissionRequestEvent;
 };
 
 function is(a: Ask, id: agent.ID, requestID: string): boolean {
@@ -98,7 +98,8 @@ export class Watcher implements Publisher {
         if (e.event.kind === "permission_request") {
           this.add(e.agent, e.event);
         } else if (e.event.kind === "permission_resolved") {
-          this.drop((a) => is(a, e.agent, e.event.requestID));
+          const { requestID } = e.event;
+          this.drop((a) => is(a, e.agent, requestID));
         }
         break;
       case "AgentStatusChanged":
@@ -114,7 +115,7 @@ export class Watcher implements Publisher {
     }
   }
 
-  private add(id: agent.ID, ev: timeline.Event): void {
+  private add(id: agent.ID, ev: timeline.PermissionRequestEvent): void {
     if (this.asks.some((a) => is(a, id, ev.requestID))) {
       return;
     }
@@ -288,7 +289,7 @@ export class Watcher implements Publisher {
     return {
       request: { task: t.id, agent: a.agent, requestID: a.event.requestID },
       title: t.displayName() + " / " + name,
-      body: a.event.askText(),
+      body: timeline.askText(a.event.toolName, a.event.input),
     };
   }
 }

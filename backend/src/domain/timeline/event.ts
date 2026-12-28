@@ -1,7 +1,6 @@
 // claude CLI が出す記録(Event)。
 import * as attachment from "../attachment/attachment";
 import { quote, ValidationError } from "../errors";
-import { askText } from "./ask";
 
 // 記録の種類。
 export type Kind =
@@ -25,7 +24,7 @@ export type Kind =
   // (parseKind は受け付けない)。
   | "session_lost";
 
-export function parseKind(raw: string): Kind {
+export function parseKind(raw: string): Exclude<Kind, "session_lost"> {
   switch (raw) {
     case "session":
     case "message":
@@ -61,7 +60,7 @@ export const fromAppToUser = "@tsumugi:user";
 export const sessionRestarted =
   "前の会話の記録が Claude Code から消えていたので、これまでのやり取りの要約を渡して、新しい会話で続けます。";
 
-// メッセージの話し手。message でない記録では空。
+// メッセージの話し手。
 export type Role = "user" | "assistant";
 
 export function parseRole(raw: string): Role {
@@ -73,7 +72,7 @@ export function parseRole(raw: string): Role {
   throw new ValidationError(`記録の話し手 ${quote(raw)} が正しくありません`);
 }
 
-// 許可確認の結果。permission_resolved でない記録では空。
+// 許可確認の結果。
 export type Outcome = "allow" | "deny" | "expired";
 
 export function parseOutcome(raw: string): Outcome {
@@ -86,116 +85,140 @@ export function parseOutcome(raw: string): Outcome {
   throw new ValidationError(`許可確認の結果 ${quote(raw)} が正しくありません`);
 }
 
-// Event の組み立てに使う値。kind のほかは、書かなければゼロ値になる。
-export type EventInit = {
-  readonly kind: Kind;
-  readonly at?: Date;
-  readonly role?: Role | "";
-  readonly text?: string;
-  readonly from?: string;
-  readonly to?: string;
-  readonly sessionID?: string;
-  readonly toolUseID?: string;
-  readonly toolName?: string;
-  readonly input?: unknown;
-  readonly output?: string;
-  readonly isError?: boolean;
-  readonly requestID?: string;
-  readonly outcome?: Outcome | "";
-  readonly answers?: ReadonlyMap<string, string>;
-  readonly messageID?: string;
-  readonly responseID?: string;
-  readonly resumeAt?: string;
-  readonly replyTo?: readonly string[];
-  readonly attachments?: readonly attachment.Attachment[];
+// claude CLI の出力から起こした 1 件の記録。中身は CLI の都合で決まるので生の値のまま持つ。
+// 省ける項目は、無ければ書かない("" や空の replyTo を入れない)。
+export type Event =
+  | SessionEvent
+  | MessageEvent
+  | ToolUseEvent
+  | ToolResultEvent
+  | PermissionRequestEvent
+  | PermissionResolvedEvent
+  | TurnEndEvent
+  | ErrorEvent
+  | RewriteEvent
+  | NoticeSentEvent
+  | MarkEvent;
+
+export type SessionEvent = {
+  readonly kind: "session";
+  readonly at: Date;
+  readonly sessionID: string;
 };
 
-// 時刻のゼロ値。
-const zeroTime = "0001-01-01T00:00:00Z";
-
-// claude CLI の出力から起こした 1 件の記録。中身は CLI の都合で決まるので生の値のまま持つ。
-export class Event {
-  readonly kind: Kind;
+export type MessageEvent = {
+  readonly kind: "message";
   readonly at: Date;
-  readonly role: Role | ""; // message のとき
-  readonly text: string; // message、turn_end、error
-  readonly from: string; // message の user。"" は利用者、それ以外は lead(古い記録では orchestrator)かエージェントの名前
-  readonly to: string; // message の user。利用者がエージェントに書いたことをリードに知らせるときの宛先
-  readonly sessionID: string; // session、turn_end
-  readonly toolUseID: string; // tool_use、tool_result
-  readonly toolName: string; // tool_use、permission_request
-  readonly input: unknown; // tool_use、permission_request。無ければ null
-  readonly output: string; // tool_result
-  readonly isError: boolean; // tool_result、turn_end
-  readonly requestID: string; // permission_request、permission_resolved
-  readonly outcome: Outcome | ""; // permission_resolved
-  readonly answers: ReadonlyMap<string, string>; // permission_resolved で質問に答えたとき。質問の文 → 答え
-  // 利用者の発言と、ほかの相手から届いた文ではアプリが付けた ID、エージェントの応答・tool_use・tool_result では SDK の uuid、rewrite では書き直した発言の ID、
-  // notice_sent と、アプリからの会話に出ない知らせでは、知らせの ID。
-  // 無ければ空(サブエージェントのものと、ID を残す前の記録)
-  readonly messageID: string;
-  // エージェントの応答と tool_use で、どの応答の一部か(API の応答の ID)。1 つの応答は、文や道具ごとに分かれて届く。
-  // 無ければ空(サブエージェントのものと、ID を残す前の記録)
-  readonly responseID: string;
-  readonly resumeAt: string; // rewrite の戻り先(エージェントの記録の messageID)。空なら新しいセッション
-  // エージェントの応答と tool_use で、そのターンがそこまでに読んだと分かっている発言の ID の全部。分からなければ空。
+  // 話し手の無い古い記録は undefined。利用者の発言とも応答ともみなさず、書き直しの対象にもしない。
+  readonly role: Role | undefined;
+  readonly text: string;
+  readonly from?: string; // user の送り手。無ければ利用者、あれば lead(古い記録では orchestrator)かエージェントの名前
+  readonly to?: string; // user の宛先。利用者がエージェントに書いたことをリードに知らせるとき
+  // 利用者の発言と、ほかの相手から届いた文ではアプリが付けた ID、エージェントの応答では SDK の uuid、
+  // アプリからの会話に出ない知らせでは知らせの ID。サブエージェントのものと、ID を残す前の記録には無い。
+  readonly messageID?: string;
+  readonly responseID?: string; // エージェントの応答。ToolUseEvent と同じ
+  readonly replyTo?: readonly string[]; // エージェントの応答。ToolUseEvent と同じ
+  readonly attachments?: readonly attachment.Attachment[]; // user。利用者が付けたもの
+};
+
+export type ToolUseEvent = {
+  readonly kind: "tool_use";
+  readonly at: Date;
+  readonly toolUseID: string;
+  readonly toolName: string;
+  readonly input: unknown;
+  readonly messageID?: string; // SDK の uuid。サブエージェントのものと、ID を残す前の記録には無い
+  // どの応答の一部か(API の応答の ID)。1 つの応答は、文や道具ごとに分かれて届く。
+  // サブエージェントのものと、ID を残す前の記録には無い
+  readonly responseID?: string;
+  // そのターンがそこまでに読んだと分かっている発言の ID の全部。分からなければ無い。
   // 記録にある発言なら、その messageID(送り直しで claude に別の ID を渡していても)
-  readonly replyTo: readonly string[];
-  readonly attachments: readonly attachment.Attachment[]; // message の user。利用者が付けたもの
+  readonly replyTo?: readonly string[];
+};
 
-  constructor(init: EventInit) {
-    this.kind = init.kind;
-    this.at = init.at ?? new Date(zeroTime);
-    this.role = init.role ?? "";
-    this.text = init.text ?? "";
-    this.from = init.from ?? "";
-    this.to = init.to ?? "";
-    this.sessionID = init.sessionID ?? "";
-    this.toolUseID = init.toolUseID ?? "";
-    this.toolName = init.toolName ?? "";
-    this.input = init.input ?? null;
-    this.output = init.output ?? "";
-    this.isError = init.isError ?? false;
-    this.requestID = init.requestID ?? "";
-    this.outcome = init.outcome ?? "";
-    this.answers = init.answers ?? new Map();
-    this.messageID = init.messageID ?? "";
-    this.responseID = init.responseID ?? "";
-    this.resumeAt = init.resumeAt ?? "";
-    this.replyTo = init.replyTo ?? [];
-    this.attachments = init.attachments ?? [];
-  }
+export type ToolResultEvent = {
+  readonly kind: "tool_result";
+  readonly at: Date;
+  readonly toolUseID: string;
+  readonly output: string;
+  readonly isError: boolean;
+  readonly messageID?: string; // SDK の uuid。サブエージェントのものと、ID を残す前の記録には無い
+};
 
-  // この記録と o が同じメッセージの記録か。溜め置きと時系列に入れた、同じ文を見分ける。
-  sameMessage(o: Event): boolean {
-    return (
-      this.kind === "message" &&
-      o.kind === "message" &&
-      this.at.getTime() === o.at.getTime() &&
-      this.role === o.role &&
-      this.from === o.from &&
-      this.to === o.to &&
-      this.text === o.text &&
-      this.messageID === o.messageID
-    );
-  }
+export type PermissionRequestEvent = {
+  readonly kind: "permission_request";
+  readonly at: Date;
+  readonly requestID: string;
+  readonly toolName: string;
+  readonly input: unknown;
+};
 
-  // 本文に、添付の名前とコピーのパスの一覧を足した文。添付が無ければ本文のまま。
-  body(): string {
-    return attachment.withPaths(this.text, this.attachments);
-  }
+export type PermissionResolvedEvent = {
+  readonly kind: "permission_resolved";
+  readonly at: Date;
+  readonly requestID: string;
+  readonly outcome: Outcome | undefined; // 結果の無い記録は、無効になったとみなす
+  readonly answers?: ReadonlyMap<string, string>; // 質問に答えたとき。質問の文 → 答え
+};
 
-  // CLI に流す文。本文は body()。アプリからなら「［tsumugi アプリより］」、送り手がいれば「［<from> より］」、
-  // 宛先があれば「［利用者 → <to>］」を本文の前に付ける。
-  prompt(): string {
-    if (this.from === fromApp) return "［tsumugi アプリより］" + this.body();
-    if (this.from !== "") return "［" + this.from + " より］" + this.body();
-    if (this.to !== "") return "［利用者 → " + this.to + "］" + this.body();
-    return this.body();
-  }
+export type TurnEndEvent = {
+  readonly kind: "turn_end";
+  readonly at: Date;
+  readonly sessionID?: string;
+  readonly text: string;
+  readonly isError: boolean;
+};
 
-  // 許可確認の記録を、通知に出す 1 文にする。
-  askText(): string {
-    return askText(this.toolName, this.input);
-  }
+export type ErrorEvent = {
+  readonly kind: "error";
+  readonly at: Date;
+  readonly text: string;
+};
+
+export type RewriteEvent = {
+  readonly kind: "rewrite";
+  readonly at: Date;
+  readonly messageID: string; // 書き直した発言の ID
+  readonly resumeAt?: string; // 戻り先(エージェントの記録の messageID)。無ければ新しいセッション
+};
+
+export type NoticeSentEvent = {
+  readonly kind: "notice_sent";
+  readonly at: Date;
+  readonly messageID: string; // 知らせの ID
+};
+
+// 起きたことだけを残す記録。
+export type MarkEvent = {
+  readonly kind: "compacted" | "cleared" | "session_lost";
+  readonly at: Date;
+};
+
+// a と b が同じメッセージの記録か。溜め置きと時系列に入れた、同じ文を見分ける。
+export function sameMessage(a: Event, b: Event): boolean {
+  return (
+    a.kind === "message" &&
+    b.kind === "message" &&
+    a.at.getTime() === b.at.getTime() &&
+    a.role === b.role &&
+    a.from === b.from &&
+    a.to === b.to &&
+    a.text === b.text &&
+    a.messageID === b.messageID
+  );
+}
+
+// 本文に、添付の名前とコピーのパスの一覧を足した文。添付が無ければ本文のまま。
+export function body(ev: MessageEvent): string {
+  return attachment.withPaths(ev.text, ev.attachments ?? []);
+}
+
+// CLI に流す文。本文は body()。アプリからなら「［tsumugi アプリより］」、送り手がいれば「［<from> より］」、
+// 宛先があれば「［利用者 → <to>］」を本文の前に付ける。
+export function prompt(ev: MessageEvent): string {
+  if (ev.from === fromApp) return "［tsumugi アプリより］" + body(ev);
+  if (ev.from !== undefined) return "［" + ev.from + " より］" + body(ev);
+  if (ev.to !== undefined) return "［利用者 → " + ev.to + "］" + body(ev);
+  return body(ev);
 }

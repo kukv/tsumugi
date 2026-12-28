@@ -7,6 +7,7 @@ import * as timeline from "../../domain/timeline/timeline";
 import * as usage from "../../domain/usage/usage";
 import * as workspace from "../../domain/workspace/workspace";
 import * as fspathtest from "../../fspathtest/fspathtest";
+import * as timelinetest from "../../timelinetest/timelinetest";
 import { settle } from "../apptest/settle";
 import type { Sessions } from "../orchestration/service";
 import type { Stopper } from "../task/service";
@@ -61,7 +62,7 @@ describe("TestSendStartsWithResume", () => {
     expect(ev.type).toBe("AgentEventAppended");
     if (ev.type !== "AgentEventAppended") return;
     expect(ev.agent.equals(e.id)).toBe(true);
-    expect(ev.event.text).toBe("hello");
+    expect(ev.event).toMatchObject({ kind: "message", text: "hello" });
     expect(e.m.status(e.id) === "working").toBe(true);
   });
 });
@@ -74,7 +75,7 @@ describe("TestSendFirstTimeNoResume", () => {
     const starts = e.cli.starts();
     expect(starts.length).toBe(1);
     expect(starts[0].resume).toBeUndefined();
-    e.cli.last().emit(new timeline.Event({ kind: "session", at: now, sessionID: "s2" }));
+    e.cli.last().emit(timelinetest.event({ kind: "session", at: now, sessionID: "s2" }));
     await waitFor(e, "session saved", async () => {
       const tk = await e.store.findByAgent(e.id);
       const sid = tk.agent(e.id).session();
@@ -217,7 +218,7 @@ describe("TestStaysWaitingWhileAnotherIsPending", () => {
     await e.m.respondPermission(e.id, "r1", true);
     expect(e.m.status(e.id) === "waiting").toBe(true);
     // 答えた道具の結果が届いても、r2 の返事待ちは消えない
-    p.emit(new timeline.Event({ kind: "tool_result", at: now, toolUseID: "t1", output: "ok" }));
+    p.emit(timelinetest.event({ kind: "tool_result", at: now, toolUseID: "t1", output: "ok" }));
     await waitFor(e, "tool_result saved", async () => (await events(e)).length === 5);
     expect(e.m.status(e.id) === "waiting").toBe(true);
 
@@ -385,8 +386,8 @@ describe("TestPublishOrder", () => {
     expect(describeEvents(e.rec.events())).toEqual(want);
 
     const p = e.cli.last();
-    p.emit(new timeline.Event({ kind: "message", at: now, role: "assistant", text: "ok" }));
-    p.emit(new timeline.Event({ kind: "tool_use", at: now, toolUseID: "t1", toolName: "Read" }));
+    p.emit(timelinetest.event({ kind: "message", at: now, role: "assistant", text: "ok" }));
+    p.emit(timelinetest.event({ kind: "tool_use", at: now, toolUseID: "t1", toolName: "Read" }));
     p.emit(turnEnd());
     await waitStatus(e, "idle");
     want.push("event:message", "event:tool_use", "event:turn_end", "status:idle");
@@ -399,14 +400,14 @@ describe("TestPublishOrder", () => {
       e.tl.failAppend(boom);
       await expect(e.m.send(e.id, "lost", [])).rejects.toBe(boom);
       expect(p.sent()).toEqual(["hello"]);
-      p.emit(new timeline.Event({ kind: "tool_use", at: now, toolUseID: "t2", toolName: "Read" }));
+      p.emit(timelinetest.event({ kind: "tool_use", at: now, toolUseID: "t2", toolName: "Read" }));
       await waitFor(e, "failed append of tool_use", () => e.tl.rejected() === 2);
       expect(logged).toHaveBeenCalledWith("エージェントの記録を保存できません", expect.anything());
     } finally {
       logged.mockRestore();
     }
     e.tl.failAppend(undefined);
-    p.emit(new timeline.Event({ kind: "message", at: now, role: "assistant", text: "after" }));
+    p.emit(timelinetest.event({ kind: "message", at: now, role: "assistant", text: "after" }));
     await waitStatus(e, "working");
     want.push("event:message", "status:working");
     expect(describeEvents(e.rec.events())).toEqual(want);
@@ -514,12 +515,12 @@ describe("TestTimelineOfLead", () => {
     const tk = task.createWithLead(task.newID(), ws, name, o, []).with({ agents: [newTask("tsumugi", "").agents[0]] });
     const e = newEnvWith(tk);
     for (const ev of [
-      new timeline.Event({ kind: "message", role: "user", to: "tsumugi", text: "止めて" }),
-      new timeline.Event({ kind: "message", role: "user", text: "まとめて" }),
+      timelinetest.event({ kind: "message", role: "user", to: "tsumugi", text: "止めて" }),
+      timelinetest.event({ kind: "message", role: "user", text: "まとめて" }),
     ]) {
       await e.tl.append(o.id, ev);
     }
-    const items = await e.m.timeline(o.id);
+    const items = timelinetest.open(await e.m.timeline(o.id));
     // 写しは出ず、利用者の発言だけが残るはず
     expect(items.length).toBe(1);
     expect(items[0].text).toBe("まとめて");
@@ -631,19 +632,19 @@ describe("Review Focus", () => {
     const e = newEnv("");
     await send(e, "hello");
     const p = e.cli.last();
-    p.emit(new timeline.Event({ kind: "session", at: now, sessionID: "s1" }));
+    p.emit(timelinetest.event({ kind: "session", at: now, sessionID: "s1" }));
     await waitFor(e, "session saved", async () => {
       const sid = (await e.store.findByAgent(e.id)).agent(e.id).session();
       return sid !== undefined;
     });
-    p.emit(new timeline.Event({ kind: "tool_use", at: now, toolUseID: "t1", toolName: "Read" }));
+    p.emit(timelinetest.event({ kind: "tool_use", at: now, toolUseID: "t1", toolName: "Read" }));
     await waitFor(e, "tool_use saved", async () => (await events(e)).length === 2);
     // 動いているあいだに届けたが、送るのに失敗した知らせ(溜め置きに残る)
     p.failSend(0, new Error("broken pipe"));
     const err = await e.m
       .deliver(
         e.id,
-        new timeline.Event({
+        timelinetest.event({
           kind: "message",
           at: now,
           role: "user",
@@ -670,8 +671,8 @@ describe("Review Focus", () => {
     const e = newEnv("gone");
     await send(e, "hello");
     const p = e.cli.last();
-    p.emit(new timeline.Event({ kind: "session_lost", at: now }));
-    p.emit(new timeline.Event({ kind: "error", at: now, text: "claude が終了しました（コード 1）" }));
+    p.emit(timelinetest.event({ kind: "session_lost", at: now }));
+    p.emit(timelinetest.event({ kind: "error", at: now, text: "claude が終了しました（コード 1）" }));
     p.close();
     await waitFor(e, "resent", () => e.cli.starts().length === 2 && e.cli.last().sent().length === 2);
     await settle();
@@ -790,7 +791,7 @@ describe("順番待ち", () => {
     await settle();
     release();
 
-    const it = (await items).find((it) => it.kind === "permission" && it.requestID === "r1");
+    const it = timelinetest.open(await items).find((it) => it.kind === "permission" && it.requestID === "r1");
     expect(it?.permission).toBe("pending");
   });
 

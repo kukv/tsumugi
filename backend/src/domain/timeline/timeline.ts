@@ -1,14 +1,18 @@
 // 時系列のパッケージの窓口。他のパッケージはここだけを import する。
-// askText・relayInput・decode.ts の読み出しはパッケージの中だけで使うので出さない。
+// relayInput・decode.ts の読み出しはパッケージの中だけで使うので出さない。
+export { askText } from "./ask";
 export * from "./digest";
 export * from "./event";
 export {
   build,
   buildLead,
-  Item,
-  type ItemInit,
+  isOutgoing,
+  type Item,
   type ItemKind,
+  type MessageItem,
+  type PermissionItem,
   type PermissionStatus,
+  type QuestionItem,
   Tool,
   type ToolInit,
   toolHandoff,

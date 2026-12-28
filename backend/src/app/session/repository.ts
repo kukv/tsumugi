@@ -30,15 +30,15 @@ export interface TimelineRepository {
 // Outbox は、まだ CLI に流していないメッセージの溜め置き。実装は infra/filestore に置く。
 export interface Outbox {
   // push は id の溜め置きの末尾に ev を積む。
-  push(id: agent.ID, ev: timeline.Event, signal?: AbortSignal): Promise<void>;
+  push(id: agent.ID, ev: timeline.MessageEvent, signal?: AbortSignal): Promise<void>;
   // prepend は id の溜め置きの先頭に、evs を並びのまま積む。
-  prepend(id: agent.ID, evs: readonly timeline.Event[], signal?: AbortSignal): Promise<void>;
+  prepend(id: agent.ID, evs: readonly timeline.MessageEvent[], signal?: AbortSignal): Promise<void>;
   // list は id の溜め置きを古い順に返す。無ければ空。
-  list(id: agent.ID, signal?: AbortSignal): Promise<timeline.Event[]>;
+  list(id: agent.ID, signal?: AbortSignal): Promise<timeline.MessageEvent[]>;
   // drop は id の溜め置きを先頭から n 件消す。
   drop(id: agent.ID, n: number, signal?: AbortSignal): Promise<void>;
   // replace は id の溜め置きを evs に置き換える。
-  replace(id: agent.ID, evs: readonly timeline.Event[], signal?: AbortSignal): Promise<void>;
+  replace(id: agent.ID, evs: readonly timeline.MessageEvent[], signal?: AbortSignal): Promise<void>;
 }
 
 // CommandStore は最後に取れたコマンドの一覧の保存先。実装は infra/filestore に置く。

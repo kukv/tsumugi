@@ -1,27 +1,22 @@
 // 最後に取れたモデルの一覧(models.json)の保存。
 import { readFile } from "node:fs/promises";
+import type { z } from "zod";
 import type * as appsession from "../../app/session/repository";
 import { errorText } from "../../domain/errors";
 import * as model from "../../domain/model/model";
-import * as decode from "./decode";
-import { code, replaceFile, type Store, wrap } from "./store";
+import { code, replaceFile, wrap } from "./files";
+import * as schema from "./schema";
+import type { Store } from "./store";
 
-// ModelRow は models.json の配列の 1 件。
-type ModelRow = {
-  id: string;
-  name: string;
-  efforts: string[];
-};
+// models.json の配列の 1 件。
+const modelRow = schema.row({
+  id: schema.text,
+  name: schema.text,
+  efforts: schema.list(schema.text),
+});
+type ModelRow = z.infer<typeof modelRow>;
 
-function decodeModelRow(v: unknown): ModelRow {
-  const w = "modelRow";
-  const o = decode.object(v, w);
-  return {
-    id: decode.str(o, "id", w),
-    name: decode.str(o, "name", w),
-    efforts: decode.stringList(o, "efforts", w),
-  };
-}
+const modelRows = schema.list(modelRow);
 
 // ModelsRepository は app/session の ModelStore の実装。
 export class ModelsRepository implements appsession.ModelStore {
@@ -46,8 +41,8 @@ export class ModelsRepository implements appsession.ModelStore {
         throw wrap("models.json を読めません", e);
       }
       try {
-        return decode
-          .array(decode.parseJSON(text), "[]modelRow", decodeModelRow)
+        return schema
+          .parse(modelRows, JSON.parse(text))
           .map(
             (r) => new model.Model({ id: model.newID(r.id), name: r.name, efforts: r.efforts.map(model.parseEffort) }),
           );

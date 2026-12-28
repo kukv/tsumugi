@@ -1,7 +1,7 @@
 // E2E の偽の claude。受け取った文をそのまま返す。
 // 文に「許可」があるときだけ、先に許可を求め、答えを待ってから結果を返す。
 import type { Adapter, Process, StartOptions } from "../../backend/src/app/session/cli";
-import * as timeline from "../../backend/src/domain/timeline/timeline";
+import type * as timeline from "../../backend/src/domain/timeline/timeline";
 
 export const fakeClaude: Adapter = {
   prepare: async (opts) => opts,
@@ -36,12 +36,13 @@ class FakeProcess implements Process {
   }
 
   async sendUser(text: string): Promise<void> {
-    if (!this.started) this.emit({ kind: "session", sessionID: this.sessionID });
+    if (!this.started) this.emit({ kind: "session", sessionID: this.sessionID, at: new Date() });
     this.started = true;
     if (text.includes("許可")) {
       this.asking = crypto.randomUUID();
       this.emit({
         kind: "permission_request",
+        at: new Date(),
         requestID: this.asking,
         toolName: "Bash",
         input: { command: "echo こんにちは" },
@@ -60,9 +61,9 @@ class FakeProcess implements Process {
   // ターンが開いたままなのは許可を待っているあいだだけ。本物と同じく、確認を取り下げてからターンを終える
   async interrupt(): Promise<void> {
     if (this.asking === "") return;
-    this.emit({ kind: "permission_resolved", requestID: this.asking, outcome: "expired" });
+    this.emit({ kind: "permission_resolved", requestID: this.asking, outcome: "expired", at: new Date() });
     this.asking = "";
-    this.emit({ kind: "turn_end", sessionID: this.sessionID });
+    this.emit({ kind: "turn_end", sessionID: this.sessionID, text: "", isError: false, at: new Date() });
   }
 
   async stop(): Promise<void> {
@@ -75,12 +76,12 @@ class FakeProcess implements Process {
   }
 
   private reply(text: string): void {
-    this.emit({ kind: "message", role: "assistant", text });
-    this.emit({ kind: "turn_end", sessionID: this.sessionID });
+    this.emit({ kind: "message", role: "assistant", text, at: new Date() });
+    this.emit({ kind: "turn_end", sessionID: this.sessionID, text: "", isError: false, at: new Date() });
   }
 
-  private emit(init: timeline.EventInit): void {
-    this.queue.push(new timeline.Event({ at: new Date(), ...init }));
+  private emit(ev: timeline.Event): void {
+    this.queue.push(ev);
     this.wake();
   }
 

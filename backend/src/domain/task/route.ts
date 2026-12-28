@@ -19,7 +19,7 @@ export function requireAgent(t: Task, caller: agent.ID): void {
 
 // from が to に送るときの宛先を返す。
 // エージェントが送れる宛先は lead だけ(前の名前 orchestrator も受け付ける)。リードはエージェントの名前で送る。
-export function recipient(t: Task, from: agent.ID, to: agent.Name): agent.Agent {
+export function recipient(t: Task, from: agent.ID, to: agent.Name): agent.Member {
   // オーケストレートされたタスクかに加えて、リードを持っているかも見る
   const o = t.leadIfAny();
   if (o === undefined) {
@@ -45,7 +45,7 @@ export function recipient(t: Task, from: agent.ID, to: agent.Name): agent.Agent 
 
 // 利用者が id のエージェントに送ったことを知らせる先を返す。
 // リードのいるタスクのエージェントなら、リード。それ以外は undefined。
-export function userCopyTo(t: Task, id: agent.ID): agent.Agent | undefined {
+export function userCopyTo(t: Task, id: agent.ID): agent.Lead | undefined {
   const o = t.leadIfAny();
   if (o === undefined || t.index(id) < 0) {
     return undefined;

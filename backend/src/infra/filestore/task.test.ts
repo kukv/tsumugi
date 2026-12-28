@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import * as agent from "../../domain/agent/agent";
-import * as branch from "../../domain/branch/branch";
 import { NotFoundError } from "../../domain/errors";
 import * as model from "../../domain/model/model";
 import * as task from "../../domain/task/task";
@@ -21,7 +20,8 @@ import {
   taskName,
   tempDir,
 } from "./helpers.test";
-import { decodeTaskRow, encodeTaskRow } from "./task";
+import { parse } from "./schema";
+import { taskRow } from "./task";
 
 setup();
 
@@ -167,9 +167,9 @@ describe("TestTaskTitleRoundTrip", () => {
     expect(b).not.toContain(`"title"`);
     // title の無い行(今までのファイル)は「付けていない」になる
     let got = await open(abs(dir)).tasks().find(untitled.id);
-    expect(got.title.isZero()).toBe(true);
+    expect(got.title).toBeUndefined();
 
-    const title = task.newTitle("ログインの修正");
+    const title = task.parseTitle("ログインの修正");
     await s.tasks().save(untitled.rename(title));
     got = await open(abs(dir)).tasks().find(untitled.id);
     expect(got.title).toEqual(title);
@@ -179,7 +179,7 @@ describe("TestTaskTitleRoundTrip", () => {
 describe("TestTaskBranchRoundTrip", () => {
   test("TaskBranchRoundTrip", async () => {
     const repo = open(abs(tempDir())).tasks();
-    const undecided = newLeadTask().with({ agents: [], branch: branch.zeroName });
+    const undecided = newLeadTask().with({ agents: [], branch: undefined });
     const decided = newLeadTask().with({ branch: branchName("align-url") });
     for (const want of [undecided, decided]) {
       await repo.save(want);
@@ -207,7 +207,7 @@ describe("TestCheckoutBranchRoundTrip", () => {
     };
     expect(state.tasks[0]?.checkouts.map((c) => "branch" in c)).toEqual([false, false]);
     const got = await open(dir).tasks().find(want.id);
-    expect(got.checkouts.map((c) => c.branch.isZero())).toEqual([true, true]);
+    expect(got.checkouts.map((c) => c.branch === undefined)).toEqual([true, true]);
   });
 });
 
@@ -224,10 +224,10 @@ describe("TestLegacyTaskBranch", () => {
     `{"id":"019b4a10-0000-7000-8000-000000000002","name":"app","repo":"/ghq/github.com/example/app","repoDir":"/ghq/github.com/example/app",` +
     `"worktree":"/ws/alpha/tasks/fix-login/app","branch":"fix/login-2","base":"main"}`;
   // 4 列目は読み直したリードの名前。保存は前の名前 orchestrator でも lead で読む(ソロにはリードがいない)
-  const tests: [string, () => string, string, string][] = [
+  const tests: [string, () => string, string | undefined, string][] = [
     ["ソロ", soloMVP, "fix/login", ""],
     ["エージェントがいればタスク名", () => orchestrated(worker), "fix/login", "lead"],
-    ["エージェントがいなければ決まっていない", () => orchestrated(""), "", "lead"],
+    ["エージェントがいなければ決まっていない", () => orchestrated(""), undefined, "lead"],
   ];
   for (const [name, state, want, lead] of tests) {
     test(name, async () => {
@@ -235,9 +235,39 @@ describe("TestLegacyTaskBranch", () => {
       writeFileSync(path.join(dir, "state.json"), state(), { mode: 0o600 });
       const tasks = await open(abs(dir)).tasks().list();
       expect(tasks.length).toBe(1);
-      expect(tasks[0]?.branch.toString()).toBe(want);
+      expect(tasks[0]?.branch?.toString()).toBe(want);
       const o = tasks[0]?.leadIfAny();
       expect(o !== undefined ? o.name.toString() : "").toBe(lead);
+    });
+  }
+});
+
+// リードとエージェントは持つ項目が違うので、入る所が逆の行は読まない。
+describe("TestMisplacedRole", () => {
+  const dir = "/ws/alpha/tasks/fix-login";
+  const lead = `{"id":"019b4a10-0000-7000-8000-000000000003","role":"lead","name":"lead","worktree":"${dir}"}`;
+  const worker =
+    `{"id":"019b4a10-0000-7000-8000-000000000002","role":"agent","name":"app","repo":"/ghq/app","repoDir":"/ghq/app",` +
+    `"worktree":"${dir}/app","branch":"","base":"main"}`;
+  const tests: [string, string, string, string][] = [
+    ["agents にリード", lead, lead, "019b4a10-0000-7000-8000-000000000003 の役割が agent ではなく lead です"],
+    ["lead にエージェント", worker, worker, "019b4a10-0000-7000-8000-000000000002 の役割が lead ではなく agent です"],
+  ];
+  for (const [name, leadRow, agentRow, want] of tests) {
+    test(`${name}の行があれば壊れている`, async () => {
+      const id = "019b4a10-0000-7000-8000-000000000001";
+      const body = `{"version":2,"tasks":[{"id":"${id}","workspace":"alpha","name":"fix-login","dir":"${dir}","mode":"lead","lead":${leadRow},"agents":[${agentRow}]}]}`;
+      const tmp = tempDir();
+      writeFileSync(path.join(tmp, "state.json"), jsonPaths(body), { mode: 0o600 });
+      const err = await open(abs(tmp))
+        .tasks()
+        .list()
+        .then(
+          () => undefined,
+          (e: unknown) => e,
+        );
+      expect(err).toBeInstanceOf(Error);
+      expect((err as Error).message).toBe(`state.json のタスク ${id}が壊れています: ${want}`);
     });
   }
 });
@@ -277,9 +307,9 @@ describe("TestLegacyLeadNames", () => {
   });
 
   test("lead が null なら orchestrator を読み、書くときは lead のキーにする", () => {
-    const row = decodeTaskRow({ id: "x", lead: null, orchestrator: { id: "y" } });
+    const row = parse(taskRow, { id: "x", lead: null, orchestrator: { id: "y" } });
     expect(row.lead?.id).toBe("y");
-    expect(Object.keys(encodeTaskRow(row))).not.toContain("orchestrator");
+    expect(Object.keys(row)).not.toContain("orchestrator");
   });
 });
 
@@ -299,8 +329,8 @@ describe("TestAgentWithoutBranchRoundTrip", () => {
     const dir = abs(tempDir());
     const base = newTask();
     const want = base.with({
-      agents: [base.agents[0].with({ branch: branch.zeroName })],
-      branch: branch.zeroName,
+      agents: [base.agents[0].with({ branch: undefined })],
+      branch: undefined,
     });
     await open(dir).tasks().save(want);
     expect(await open(dir).tasks().find(want.id)).toEqual(want);
@@ -352,16 +382,16 @@ describe("TestAgentApprovalRoundTrip", () => {
   });
 
   test("specPending: null は承認済みで読む", () => {
-    expect(decodeTaskRow({ id: "x", agents: [{ id: "y", specPending: null }] }).agents[0]?.specPending).toBe(false);
+    expect(
+      parse(taskRow, { id: "x", agents: [{ id: "y", specPending: null }] }).agents[0]?.specPending,
+    ).toBeUndefined();
   });
 
   test("specPending が真偽値でなければ壊れたデータ", () => {
     const row = { id: "x", agents: [{ id: "y", specPending: "yes" }] };
-    expect(() => decodeTaskRow(row)).toThrow(Error);
-    expect(() => decodeTaskRow(row)).toThrow(
-      "json: cannot unmarshal string into Go value agentRow.specPending of type bool",
-    );
-    expect(() => decodeTaskRow(row)).not.toThrow(NotFoundError);
+    expect(() => parse(taskRow, row)).toThrow(Error);
+    expect(() => parse(taskRow, row)).toThrow("agents.0.specPending: Invalid input: expected boolean, received string");
+    expect(() => parse(taskRow, row)).not.toThrow(NotFoundError);
   });
 });
 
@@ -369,7 +399,7 @@ test("エージェントの表示名を保存する。無い行(前の版)は付
   const dir = tempDir();
   const base = newLeadTask();
   await open(abs(dir)).tasks().save(base);
-  expect((await open(abs(dir)).tasks().find(base.id)).agents[0]?.title).toEqual(agent.zeroTitle);
+  expect((await open(abs(dir)).tasks().find(base.id)).agents[0]?.title).toBeUndefined();
   const want = base.with({ agents: [base.agents[0].with({ title: agent.newTitle("ログインの修正") })] });
   await open(abs(dir)).tasks().save(want);
   expect(await open(abs(dir)).tasks().find(want.id)).toEqual(want);

@@ -3,11 +3,11 @@ import { ConflictError, quote, ValidationError } from "../errors";
 import type * as fspath from "../fspath/fspath";
 import type * as repo from "../repo/repo";
 import { compare, equalFold, toLower } from "../strings";
-import { type Title, zeroTitle } from "./title";
+import type { Title } from "./title";
 
 // workspace.policy.section のように呼べるようにする
 export * as policy from "./policy";
-export { newTitle, Title, zeroTitle } from "./title";
+export { newTitle, Title } from "./title";
 
 // Name のコンストラクタはクラスの外から呼べないので、モジュールの中の生成だけをここで受け取る
 let create: (value: string) => Name;
@@ -43,14 +43,14 @@ export function newName(raw: string): Name {
 // タスクを置くディレクトリと、そこで扱うリポジトリの集まり。
 // specReview は、エージェントに実装の前の spec の承認を求めるか。
 // sandbox は、エージェントをサンドボックスの中で動かすか。
-// title はあとで付けた表示名。zeroTitle なら name を見せる(displayName)。
+// title はあとで付けた表示名。付けていなければ undefined で、name を見せる(displayName)。
 export type Workspace = {
   readonly name: Name;
   readonly dir: fspath.Abs;
   readonly repos: readonly repo.Path[];
   readonly specReview: boolean;
   readonly sandbox: boolean;
-  readonly title: Title;
+  readonly title: Title | undefined;
 };
 
 // repos の重複(大文字と小文字を区別しない)を除き、文字列順に並べたワークスペースを返す。
@@ -61,7 +61,7 @@ export function open(
   repos: readonly repo.Path[],
   specReview = true,
   sandbox = true,
-  title = zeroTitle,
+  title?: Title,
 ): Workspace {
   // equals でまとめるので、大文字と小文字を区別せずに並べ、同じものを隣に寄せる
   const sorted = [...repos].sort(
@@ -86,7 +86,7 @@ export function withSandbox(w: Workspace, on: boolean): Workspace {
 
 // 画面に見せる名前。表示名を付けていなければ、作ったときの名前。
 export function displayName(w: Workspace): string {
-  return w.title.isZero() ? w.name.toString() : w.title.toString();
+  return (w.title ?? w.name).toString();
 }
 
 // 表示名を title にしたコピーを返す。作ったときの名前と同じなら「付けていない」に戻す。
@@ -95,7 +95,7 @@ export function rename(w: Workspace, title: Title, all: readonly Workspace[]): W
   if (all.some((o) => !o.name.equals(w.name) && equalFold(displayName(o), title.toString()))) {
     throw new ConflictError(sameName(title.toString()));
   }
-  return { ...w, title: title.toString() === w.name.toString() ? zeroTitle : title };
+  return { ...w, title: title.toString() === w.name.toString() ? undefined : title };
 }
 
 // name で新しく作れなければ ConflictError を投げる。all が見せている名前のほか、作ったときの名前とも、

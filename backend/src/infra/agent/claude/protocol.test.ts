@@ -6,11 +6,12 @@ import * as command from "../../../domain/command/command";
 import { quote } from "../../../domain/errors";
 import * as model from "../../../domain/model/model";
 import * as timeline from "../../../domain/timeline/timeline";
+import * as timelinetest from "../../../timelinetest/timelinetest";
 import { commandsOf, eventsOf, ReplyTracker, permissionExpired, permissionRequest, modelsOf } from "./protocol";
 
 // 録画の行を JSON として読み、SDK のメッセージとして渡す(SDK は CLI の行をそのまま object にする)。
-function parse(line: string): timeline.Event[] {
-  return eventsOf(JSON.parse(line) as SDKMessage);
+function parse(line: string): timelinetest.Open<timeline.Event>[] {
+  return timelinetest.open(eventsOf(JSON.parse(line) as SDKMessage));
 }
 
 // 時刻がゼロ値でないか。
@@ -160,12 +161,12 @@ describe("TestParseLineLenient", () => {
     expect(evs[0].text).toBe("");
     expect(evs[1].toolUseID).toBe("");
     expect(evs[1].toolName).toBe("Bash");
-    expect(evs[1].input).toBeNull();
+    expect(evs[1].input).toBeUndefined();
     const res = parse(`{"type":"result","is_error":"yes","result":7,"session_id":["s"],"errors":["a",1,"b"]}`);
     expect(res.length).toBe(1);
     expect(res[0].isError).toBe(false);
     expect(res[0].text).toBe("");
-    expect(res[0].sessionID).toBe("");
+    expect(res[0].sessionID).toBeUndefined();
     const tr = parse(
       `{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":[{"type":"text","text":3},"x",{"type":"text","text":"b"}],"is_error":1}]}}`,
     );
@@ -205,8 +206,8 @@ describe("TestParseLineMessageID", () => {
   const ids = (extra: string) => lines(extra).flatMap((l) => parse(l).map((ev) => ev.messageID));
   test("ParseLineMessageID", () => {
     expect(ids(`"uuid":"u1","parent_tool_use_id":null,`)).toEqual(["u1", "u1", "u1"]);
-    expect(ids(`"uuid":"u1","parent_tool_use_id":"t0",`)).toEqual(["", "", ""]);
-    expect(ids("")).toEqual(["", "", ""]);
+    expect(ids(`"uuid":"u1","parent_tool_use_id":"t0",`)).toEqual([undefined, undefined, undefined]);
+    expect(ids("")).toEqual([undefined, undefined, undefined]);
   });
 });
 
@@ -219,8 +220,8 @@ describe("TestParseLineResponseID", () => {
       `{"type":"user","uuid":"u3","parent_tool_use_id":${parent},"message":{"id":"msg_1","content":[{"type":"tool_result","tool_use_id":"t1","content":"ok"}]}}`,
     ].flatMap((l) => parse(l).map((ev) => ev.responseID));
   test("ParseLineResponseID", () => {
-    expect(ids("null")).toEqual(["msg_1", "msg_1", ""]);
-    expect(ids(`"t0"`)).toEqual(["", "", ""]);
+    expect(ids("null")).toEqual(["msg_1", "msg_1", undefined]);
+    expect(ids(`"t0"`)).toEqual([undefined, undefined, undefined]);
   });
 });
 
@@ -318,7 +319,7 @@ describe("TestReplyTracker", () => {
   const init = { type: "system", subtype: "init", session_id: "s1" };
   const result = { type: "result", subtype: "success", result: "", session_id: "s1" };
   const stamp = { user_message_uuid: "b", user_message_uuids: ["a", "b"] };
-  const tests: { name: string; msgs: unknown[]; want: string[][] }[] = [
+  const tests: { name: string; msgs: unknown[]; want: (string[] | undefined)[] }[] = [
     {
       name: "印のある応答と、続く応答",
       msgs: [init, text(stamp), text()],
@@ -328,7 +329,11 @@ describe("TestReplyTracker", () => {
       ],
     },
     { name: "印が、記録にならない thinking だけに付く", msgs: [{ ...thinking, ...stamp }, text()], want: [["a", "b"]] },
-    { name: "道具の呼び出しから始まるターン", msgs: [init, { ...tool, ...stamp }, user, tool], want: [["a", "b"], []] },
+    {
+      name: "道具の呼び出しから始まるターン",
+      msgs: [init, { ...tool, ...stamp }, user, tool],
+      want: [["a", "b"], undefined],
+    },
     {
       name: "thinking のあとの道具の呼び出し",
       msgs: [{ ...thinking, ...stamp }, tool, tool],
@@ -338,16 +343,20 @@ describe("TestReplyTracker", () => {
       ],
     },
     { name: "一覧の無い版", msgs: [text({ user_message_uuid: "a" })], want: [["a"]] },
-    { name: "印が無い", msgs: [init, text()], want: [[]] },
+    { name: "印が無い", msgs: [init, text()], want: [undefined] },
     {
       name: "道具の結果のあとは、ほかの発言も読んだかもしれない",
       msgs: [text(stamp), user, text()],
-      want: [["a", "b"], []],
+      want: [["a", "b"], undefined],
     },
-    { name: "次のターンに持ち越さない", msgs: [text(stamp), result, text()], want: [["a", "b"], []] },
-    { name: "サブエージェントの応答", msgs: [text(stamp), text({ parent_tool_use_id: "t" })], want: [["a", "b"], []] },
-    { name: "API のエラー", msgs: [text({ ...stamp, error: "rate_limit" })], want: [[]] },
-    { name: "壊れた印", msgs: [text({ user_message_uuids: ["a", 1] })], want: [[]] },
+    { name: "次のターンに持ち越さない", msgs: [text(stamp), result, text()], want: [["a", "b"], undefined] },
+    {
+      name: "サブエージェントの応答",
+      msgs: [text(stamp), text({ parent_tool_use_id: "t" })],
+      want: [["a", "b"], undefined],
+    },
+    { name: "API のエラー", msgs: [text({ ...stamp, error: "rate_limit" })], want: [undefined] },
+    { name: "壊れた印", msgs: [text({ user_message_uuids: ["a", 1] })], want: [undefined] },
   ];
   for (const tt of tests) {
     test(tt.name, () => {
@@ -359,6 +368,8 @@ describe("TestReplyTracker", () => {
   }
   test("claude に渡した ID を、記録での発言の ID に直す", () => {
     const r = new ReplyTracker(new Map([["b", "U2"]]));
-    expect(r.eventsOf(text(stamp) as unknown as SDKMessage).map((ev) => ev.replyTo)).toEqual([["a", "U2"]]);
+    expect(timelinetest.open(r.eventsOf(text(stamp) as unknown as SDKMessage)).map((ev) => ev.replyTo)).toEqual([
+      ["a", "U2"],
+    ]);
   });
 });

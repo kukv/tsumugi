@@ -1,60 +1,43 @@
 // アプリの状態(state.json)を持つ Store。
-// JSON の形は非公開の xxxRow に閉じ込め、読むときに検証してドメインの型へ戻す。
+// JSON の形は非公開のスキーマ(xxxRow)に閉じ込め、読むときに検証してドメインの型へ戻す。
 import { mkdirSync, readFileSync, renameSync } from "node:fs";
-import { rename, rm, writeFile } from "node:fs/promises";
+import { z } from "zod";
 import { errorText } from "../../domain/errors";
 import type * as fspath from "../../domain/fspath/fspath";
-import { compare } from "../../domain/strings";
 import { AppliedRepository } from "./applied";
 import { CommandsRepository } from "./commands";
 import { ContextsRepository } from "./contexts";
-import * as decode from "./decode";
+import { code, dirPerm, type FileOps, nodeFileOps, replaceFile, wrap } from "./files";
 import { ModelsRepository } from "./models";
 import { OutboxRepository } from "./outbox";
-import { decodeSettingsRow, encodeSettingsRow, type SettingsRow, SettingsRepository } from "./settings";
-import { decodeTaskRow, encodeTaskRow, type TaskRow, TaskRepository } from "./task";
-import { decodeEventRow, encodeEventRow, type EventRow, TimelineRepository } from "./timeline";
-import { decodeWorkspaceRow, encodeWorkspaceRow, type WorkspaceRow, WorkspaceRepository } from "./workspace";
-
-export const dirPerm = 0o750;
-export const filePerm = 0o600;
+import * as schema from "./schema";
+import { settingsRow, SettingsRepository } from "./settings";
+import { taskRow, TaskRepository } from "./task";
+import { eventRow, TimelineRepository } from "./timeline";
+import { workspaceRow, WorkspaceRepository } from "./workspace";
 
 // stateVersion は今の state.json の版。2 からリポジトリを本体の絶対パスで持つ。
 // TS 版は 2 から始め、前の版(1)からの移行は持たない。
 export const stateVersion = 2;
 
-// stateRow は state.json の最上位。
-export type StateRow = {
-  version: number;
-  imported: boolean;
-  settings: SettingsRow;
-  workspaces: WorkspaceRow[];
-  tasks: TaskRow[];
-  // outbox はエージェント ID ごとの、まだ流していないメッセージ(古い順)。
-  outbox: Map<string, EventRow[]>;
-};
+// state.json の最上位。
+const stateRow = schema.row({
+  version: schema.integer,
+  imported: schema.flag,
+  settings: settingsRow,
+  workspaces: schema.list(workspaceRow),
+  tasks: schema.list(taskRow),
+  // エージェント ID ごとの、まだ流していないメッセージ(古い順)。
+  outbox: z
+    .record(z.string(), schema.list(eventRow))
+    .nullish()
+    .transform((v) => new Map(Object.entries(v ?? {}))),
+});
+type StateRow = z.infer<typeof stateRow>;
 
 function emptyState(): StateRow {
-  return {
-    version: stateVersion,
-    imported: false,
-    settings: { repoRoots: [], workspaceRoot: "" },
-    workspaces: [],
-    tasks: [],
-    outbox: new Map(),
-  };
+  return schema.parse(stateRow, { version: stateVersion });
 }
-
-// FileOps は state.json・commands.json・models.json・applied.json・contexts/ を書くファイルの操作。テストで、一時ファイルを書いたあとの失敗を起こすために差し替える。
-export type FileOps = {
-  readonly writeFile: (path: string, data: string, mode: number) => Promise<void>;
-  readonly rename: (from: string, to: string) => Promise<void>;
-};
-
-const nodeFileOps: FileOps = {
-  writeFile: (path, data, mode) => writeFile(path, data, { mode }),
-  rename: (from, to) => rename(from, to),
-};
 
 // Store は state.json と events/ と commands.json と models.json と applied.json と contexts/ を持つ。読み書きは 1 本の Promise の列で直列にする
 // (async のメソッドは await のところで入れ替わるので、読んでから書くまでを他の更新と取り合わない)。
@@ -129,24 +112,12 @@ export class Store {
 
   // write は一時ファイルに書いてから rename で置き換える。
   private async write(st: StateRow): Promise<void> {
-    await replaceFile(this.io, this.statePath().toString(), JSON.stringify(encodeState(st), null, 2), "state.json");
-  }
-}
-
-// replaceFile は data を path + ".tmp" に書いてから rename で path を置き換える。
-// 途中で落ちても path は前の中身のまま残る。rename に失敗したら一時ファイルを消す。
-export async function replaceFile(io: FileOps, path: string, data: string, name: string): Promise<void> {
-  const tmp = `${path}.tmp`;
-  try {
-    await io.writeFile(tmp, data, filePerm);
-  } catch (e) {
-    throw wrap(`${name} を書けません`, e);
-  }
-  try {
-    await io.rename(tmp, path);
-  } catch (e) {
-    await rm(tmp, { force: true }).catch(() => {});
-    throw wrap(`${name} を置き換えられません`, e);
+    await replaceFile(
+      this.io,
+      this.statePath().toString(),
+      JSON.stringify({ ...st, outbox: schema.sorted(st.outbox) }, null, 2),
+      "state.json",
+    );
   }
 }
 
@@ -197,56 +168,13 @@ function readState(path: string): StateRow | undefined {
     throw wrap("state.json を読めません", e);
   }
   try {
-    return decodeState(decode.parseJSON(text));
+    return schema.parse(stateRow, JSON.parse(text));
   } catch (e) {
     throw wrap("state.json を読めません", e);
   }
 }
 
-function decodeState(v: unknown): StateRow {
-  const o = decode.object(v, "stateRow");
-  const outbox = new Map<string, EventRow[]>();
-  const raw = decode.object(decode.field(o, "outbox"), "stateRow.outbox");
-  for (const [id, rows] of Object.entries(raw)) {
-    outbox.set(id, decode.array(rows, "stateRow.outbox", decodeEventRow));
-  }
-  return {
-    version: decode.int(o, "version", "stateRow"),
-    imported: decode.bool(o, "imported", "stateRow"),
-    settings: decodeSettingsRow(decode.field(o, "settings")),
-    workspaces: decode.list(o, "workspaces", "stateRow", decodeWorkspaceRow),
-    tasks: decode.list(o, "tasks", "stateRow", decodeTaskRow),
-    outbox,
-  };
-}
-
-// encodeState は前の版から引き継いだ項目の順の JSON にする。outbox は空なら書かない(omitempty)。
-function encodeState(st: StateRow): Record<string, unknown> {
-  const out: Record<string, unknown> = {
-    version: st.version,
-    imported: st.imported,
-    settings: encodeSettingsRow(st.settings),
-    workspaces: st.workspaces.map(encodeWorkspaceRow),
-    tasks: st.tasks.map(encodeTaskRow),
-  };
-  if (st.outbox.size > 0) {
-    // キーの順に並べる
-    const keys = [...st.outbox.keys()].sort(compare);
-    out["outbox"] = Object.fromEntries(keys.map((k) => [k, (st.outbox.get(k) ?? []).map(encodeEventRow)]));
-  }
-  return out;
-}
-
 // UTC の時刻を 20261225T010203Z の形にする。
 function stamp(t: Date): string {
   return `${t.toISOString().slice(0, 19).replaceAll("-", "").replaceAll(":", "")}Z`;
-}
-
-export function code(e: unknown): unknown {
-  return (e as { code?: unknown } | undefined)?.code;
-}
-
-// 素の Error に前置きを付け、元のエラーを cause で持つ。
-export function wrap(prefix: string, e: unknown): Error {
-  return new Error(`${prefix}: ${errorText(e)}`, { cause: e });
 }

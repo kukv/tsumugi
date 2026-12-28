@@ -9,9 +9,9 @@ describe("TestRename", () => {
   test("Rename", async () => {
     const e = newEnv();
     const tk = await createdTask(e);
-    const title = task.newTitle("ログインの修正");
+    const title = task.parseTitle("ログインの修正");
     const events: Event[] = [];
-    let savedAtPublish = task.zeroTitle;
+    let savedAtPublish: task.Title | undefined;
     // 発行の時点の状態を確かめるための発行先
     const svc = new Service({
       ...e.deps,
@@ -34,7 +34,7 @@ describe("TestRename", () => {
 describe("TestRenameUnknownTask", () => {
   test("RenameUnknownTask", async () => {
     const e = newEnv();
-    const err = await caught(e.svc.rename(task.newID(), task.newTitle("x")));
+    const err = await caught(e.svc.rename(task.newID(), task.parseTitle("x")));
     expect(err).toBeInstanceOf(NotFoundError);
     expect(e.pub.events()).toEqual([]);
   });

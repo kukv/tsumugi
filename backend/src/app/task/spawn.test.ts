@@ -40,7 +40,7 @@ describe("TestSpawnFindsCheckoutByAbsolutePath", () => {
     expect(a.worktree).toEqual(tk.dir.join("web"));
     // 表示名は付けたまま保存し、名前は worktree のディレクトリの名前のまま
     expect(a.name.toString()).toBe("web");
-    expect((await e.tasks.find(tk.id)).agent(a.id).title).toEqual(title);
+    expect((await e.tasks.find(tk.id)).agent(a.id).displayName()).toBe(title.toString());
   });
 });
 
@@ -78,7 +78,7 @@ describe("TestSpawnReusesCheckoutThenAddsWorktree", () => {
     const add = at(e.git.calls, 1);
     expect(add.repoDir.toString()).toBe(path("/ghq/github.com/kukv/aurora"));
     expect(add.path.toString()).toBe(path("/ws/alpha/tasks/fix-login/aurora-2"));
-    expect(add.branch.toString()).toBe("main");
+    expect(add.branch?.toString()).toBe("main");
     const sw2 = at(e.git.calls, 2);
     expect(sw2.path.toString()).toBe(path("/ws/alpha/tasks/fix-login/aurora-2"));
     expect(sw2.branch).toEqual(br2);
@@ -129,7 +129,7 @@ describe("TestSpawnRollsBackReusedCheckoutOnSaveFailure", () => {
     ]);
     const d = at(e.git.calls, 4);
     expect(d.path).toEqual(checkout);
-    expect(d.branch.toString()).toBe("main");
+    expect(d.branch?.toString()).toBe("main");
     const del = at(e.git.calls, 5);
     expect(del.repoDir).toEqual(repoDir);
     expect(del.branch).toEqual(fixLogin);
@@ -302,7 +302,7 @@ describe("TestSpawnWithoutBranchTouchesNothing", () => {
     expect(e.git.called("SwitchCreate").length).toBe(switches);
     expect(e.git.called("AddDetachedWorktree").length).toBe(adds);
     const saved = await e.tasks.find(tk.id);
-    expect(saved.branch.isZero()).toBe(true);
+    expect(saved.branch).toBeUndefined();
     expect(saved.agents.length).toBe(0);
     expect(e.pub.events()).toEqual([]);
   });
@@ -324,7 +324,7 @@ describe("TestSpawnChecksEveryRepoWhenDeciding", () => {
         " にすでにあります: align-url。別の名前で呼び直してください",
     );
     expect(e.git.called("SwitchCreate")).toEqual([]);
-    expect((await taskBranch(e, tk.id)).isZero()).toBe(true);
+    expect(await taskBranch(e, tk.id)).toBeUndefined();
   });
 });
 
@@ -335,7 +335,7 @@ describe("TestSpawnFailureLeavesBranchUndecided", () => {
     const updateErr = new Error("update failed");
     e.tasks.updateErr = updateErr;
     expect(await caught(e.svc.spawn(tk.id, "aurora", branch.newName("align-url"), title, true))).toBe(updateErr);
-    expect((await taskBranch(e, tk.id)).isZero()).toBe(true);
+    expect(await taskBranch(e, tk.id)).toBeUndefined();
 
     e.tasks.updateErr = undefined;
     const br = branch.newName("other");

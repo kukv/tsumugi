@@ -5,7 +5,8 @@ import { ConflictError, NotFoundError } from "../../domain/errors";
 import * as workspace from "../../domain/workspace/workspace";
 import * as fspathtest from "../../fspathtest/fspathtest";
 import { abs, open, setup, tempDir, wsName } from "./helpers.test";
-import { decodeWorkspaceRow } from "./workspace";
+import { parse } from "./schema";
+import { workspaceRow } from "./workspace";
 
 setup();
 
@@ -54,14 +55,14 @@ describe("TestWorkspaceSpecReviewRoundTrip", () => {
   });
 
   test("specReview: null は要るで読む", () => {
-    expect(decodeWorkspaceRow({ name: "w", specReview: null }).specReview).toBe(true);
+    expect(parse(workspaceRow, { name: "w", specReview: null }).specReview).toBeUndefined();
   });
 
   test("specReview が真偽値でなければ壊れたデータ", () => {
-    expect(() => decodeWorkspaceRow({ name: "w", specReview: "no" })).toThrow(
-      "json: cannot unmarshal string into Go value workspaceRow.specReview of type bool",
+    expect(() => parse(workspaceRow, { name: "w", specReview: "no" })).toThrow(
+      "specReview: Invalid input: expected boolean, received string",
     );
-    expect(() => decodeWorkspaceRow({ name: "w", specReview: "no" })).not.toThrow(NotFoundError);
+    expect(() => parse(workspaceRow, { name: "w", specReview: "no" })).not.toThrow(NotFoundError);
   });
 });
 
@@ -86,14 +87,14 @@ describe("TestWorkspaceSandboxRoundTrip", () => {
   });
 
   test("sandbox: null は使うで読む", () => {
-    expect(decodeWorkspaceRow({ name: "w", sandbox: null }).sandbox).toBe(true);
+    expect(parse(workspaceRow, { name: "w", sandbox: null }).sandbox).toBeUndefined();
   });
 
   test("sandbox が真偽値でなければ壊れたデータ", () => {
-    expect(() => decodeWorkspaceRow({ name: "w", sandbox: "no" })).toThrow(
-      "json: cannot unmarshal string into Go value workspaceRow.sandbox of type bool",
+    expect(() => parse(workspaceRow, { name: "w", sandbox: "no" })).toThrow(
+      "sandbox: Invalid input: expected boolean, received string",
     );
-    expect(() => decodeWorkspaceRow({ name: "w", sandbox: "no" })).not.toThrow(NotFoundError);
+    expect(() => parse(workspaceRow, { name: "w", sandbox: "no" })).not.toThrow(NotFoundError);
   });
 });
 

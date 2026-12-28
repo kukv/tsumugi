@@ -5,7 +5,7 @@ import { Watcher } from "../app/attention/watcher";
 import * as tasktest from "../app/task/tasktest/fake";
 import * as agent from "../domain/agent/agent";
 import * as task from "../domain/task/task";
-import * as timeline from "../domain/timeline/timeline";
+import * as timelinetest from "../timelinetest/timelinetest";
 import { soloTask } from "./helpers.test";
 import {
   type Dock,
@@ -225,7 +225,7 @@ describe("Notifier", () => {
       w.publish({
         type: "AgentEventAppended",
         agent: a.id,
-        event: new timeline.Event({ kind: "permission_request", requestID: "r1", toolName: "Bash" }),
+        event: timelinetest.event({ kind: "permission_request", requestID: "r1", toolName: "Bash" }),
       });
       await settle();
       expect(c.shown).toHaveLength(1);
@@ -234,7 +234,7 @@ describe("Notifier", () => {
       w.publish({
         type: "AgentEventAppended",
         agent: a.id,
-        event: new timeline.Event({
+        event: timelinetest.event({
           kind: "permission_resolved",
           requestID: "r1",
           outcome: "allow",

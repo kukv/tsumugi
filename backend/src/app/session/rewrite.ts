@@ -53,33 +53,34 @@ export function rewrite(
 
     const withdrawn =
       input.review && a.role === "agent" && timeline.submitsSpec(timeline.vanishing(evs, input.messageID));
-    const mark = new timeline.Event({
+    const mark: timeline.RewriteEvent = {
       kind: "rewrite",
       at: m.deps.now(),
       messageID: input.messageID,
-      resumeAt,
-    });
-    const fresh = new timeline.Event({
+      resumeAt: resumeAt || undefined,
+    };
+    const freshID = m.deps.newMessageID();
+    const fresh: timeline.MessageEvent = {
       kind: "message",
       at: m.deps.now(),
       role: "user",
       text: input.text,
-      messageID: m.deps.newMessageID(),
+      messageID: freshID,
       attachments: files,
-    });
+    };
     const { restore } = timeline.settle([...evs, mark], await m.deps.outbox.list(id, signal));
     const added = [mark, ...restore, fresh];
     const planned = timeline.resumption([...evs, ...added]);
     const next = withdrawn ? a.withApproval("pending") : a;
     const { p, resumption } = await m.ensureStarted(id, e, t, next, planned, signal);
     try {
-      if (withdrawn) await m.updateAgent(id, (cur) => cur.withApproval("pending"), signal);
+      if (withdrawn) await m.updateAgent(id, approvalSet("pending"), signal);
       await m.recordAll(id, e, added, signal);
     } catch (err) {
       await undo(m, id, e, withdrawn ? a.approval : undefined);
       throw err;
     }
-    if (resumption !== undefined) await sendAfter(m, id, e, p, resumption, fresh.messageID);
+    if (resumption !== undefined) await sendAfter(m, id, e, p, resumption, freshID);
     return { withdrawn, attachments: files };
   });
 }
@@ -93,7 +94,7 @@ async function target(
   signal?: AbortSignal,
 ): Promise<{
   t: task.Task;
-  a: agent.Agent;
+  a: agent.Member;
   evs: readonly timeline.Event[];
   resumeAt: string;
   files: readonly attachment.Attachment[];
@@ -107,7 +108,8 @@ async function target(
   if (resumeAt === undefined)
     throw new ConflictError(timeline.beforeCompaction(evs, messageID) ? errCompacted : errNotRewritable);
   // 消える記録の先頭が、書き直す発言
-  const files = timeline.vanishing(evs, messageID)[0]?.attachments ?? [];
+  const [own] = timeline.vanishing(evs, messageID);
+  const files = own?.kind === "message" ? (own.attachments ?? []) : [];
   return { t, a, evs, resumeAt, files };
 }
 
@@ -137,12 +139,17 @@ async function requireReadable(
   });
 }
 
+// approvalSet は、エージェントの承認の状態を approval にする関数を返す。リードは承認を持たないので変えない。
+function approvalSet(approval: agent.Approval): (cur: agent.Member) => agent.Member {
+  return (cur) => (cur.role === "agent" ? cur.withApproval(approval) : cur);
+}
+
 // undo は、記録できなかった書き直しで起動したプロセスを止め、変えた承認を戻す。
 // 止めないと、残っているやり取りを忘れたプロセスに、次のメッセージを送ってしまう。
 async function undo(m: Internals, id: agent.ID, e: Entry, approval: agent.Approval | undefined): Promise<void> {
   try {
     await e.stop();
-    if (approval !== undefined) await m.updateAgent(id, (cur) => cur.withApproval(approval));
+    if (approval !== undefined) await m.updateAgent(id, approvalSet(approval));
   } catch (err) {
     console.error("書き直しを元に戻せません", { agent: id.toString(), err: errorText(err) });
   }
@@ -166,7 +173,7 @@ async function sendAfter(
   // 戻り先が消えていて終わったときは、このあと始め直して届ける(recover.ts の restartLost)
   if (await e.mu.run(async () => e.lost)) return;
   try {
-    await m.record(id, e, new timeline.Event({ kind: "error", at: m.deps.now(), text: errSend }));
+    await m.record(id, e, { kind: "error", at: m.deps.now(), text: errSend });
   } catch (err) {
     console.error("送れなかったことを保存できません", { agent: id.toString(), err: errorText(err) });
   }
@@ -190,18 +197,18 @@ export async function resume(
     await m.deps.outbox.replace(id, queue, signal);
     const { t, a } = await m.find(id, signal);
 
-    const post = (ev: timeline.Event) => send(m, id, e, p, ev, freshID);
+    const post = (ev: timeline.MessageEvent) => send(m, id, e, p, ev, freshID);
     for (const notice of noticeOf(m, t, a, r.dropped, queue)) await post(notice);
     // 溜め置きの先頭から last までを送る。last を省けば全部
-    const flush = async (last?: timeline.Event) => {
+    const flush = async (last?: timeline.MessageEvent) => {
       for (let q = queue.shift(); q !== undefined; q = queue.shift()) {
         await post(q);
         await m.deps.outbox.drop(id, 1, signal);
-        if (last?.sameMessage(q)) return;
+        if (last !== undefined && timeline.sameMessage(last, q)) return;
       }
     };
     for (const ev of r.resend) {
-      if (queue.some((q) => q.sameMessage(ev))) await flush(ev);
+      if (queue.some((q) => timeline.sameMessage(q, ev))) await flush(ev);
       else await post(ev);
     }
     await flush();
@@ -219,12 +226,12 @@ export async function send(
   id: agent.ID,
   e: Entry,
   p: Process,
-  ev: timeline.Event,
+  ev: timeline.MessageEvent,
   freshID = "",
 ): Promise<void> {
   const notice = timeline.isUnseenNotice(ev);
   if (notice) {
-    const sent = new timeline.Event({ kind: "notice_sent", at: m.deps.now(), messageID: ev.messageID });
+    const sent: timeline.NoticeSentEvent = { kind: "notice_sent", at: m.deps.now(), messageID: ev.messageID };
     try {
       await m.record(id, e, sent);
     } catch (err) {
@@ -232,7 +239,7 @@ export async function send(
     }
   }
   await m.advance(id, e);
-  await e.submit(p, ev, notice || ev.messageID === freshID ? ev.messageID : "");
+  await e.submit(p, ev, notice || ev.messageID === freshID ? ev.messageID : undefined);
 }
 
 // noticeOf は、取り消したことをエージェントに伝える知らせを返す。伝えることが無ければ空。文は会話に記録しない。
@@ -240,22 +247,22 @@ export async function send(
 export function noticeOf(
   m: Internals,
   t: task.Task,
-  a: agent.Agent,
+  a: agent.Member,
   dropped: readonly timeline.Event[],
-  queued: readonly timeline.Event[],
-): readonly timeline.Event[] {
-  const gone = dropped.filter((ev) => !queued.some((q) => ev.sameMessage(q)));
+  queued: readonly timeline.MessageEvent[],
+): readonly timeline.MessageEvent[] {
+  const gone = dropped.filter((ev) => !queued.some((q) => timeline.sameMessage(ev, q)));
   if (!timeline.needsNotice(gone)) return [];
   const parts = [
     "利用者が前の発言を書き直したので、その発言より後のやり取りは取り消されました。\n" +
       "その間に変えたファイル、コミット、PR は元に戻っていません。今のファイルと git の状態を見て確かめてください。",
   ];
-  if (a.approval !== "approved" && timeline.submitsSpec(gone)) {
+  if (a.role === "agent" && a.approval !== "approved" && timeline.submitsSpec(gone)) {
     parts.push("spec の承認は取り消されました。実装に入る前に、ws_spec で送り直してください。");
   }
   if (a.role === "lead" && t.agents.length > 0) {
     const lines = t.agents.map((it) => {
-      const br = it.branch.isZero() ? "ブランチなし" : `ブランチ ${it.branch.toString()}`;
+      const br = it.branch === undefined ? "ブランチなし" : `ブランチ ${it.branch.toString()}`;
       return `- ${it.name.toString()}（リポ ${it.repo.toString()}、${br}、${m.status(it.id)}）`;
     });
     parts.push(`## 今いるエージェント（もう一度作らないでください）\n${lines.join("\n")}`);
@@ -264,13 +271,13 @@ export function noticeOf(
   if (received !== "") parts.push(`## その間に届いていた文\n${received}`);
   parts.push("これには返事をせず、このあとに届くメッセージに答えてください。");
   return [
-    new timeline.Event({
+    {
       kind: "message",
       at: m.deps.now(),
       role: "user",
       from: timeline.fromApp,
       messageID: m.deps.newMessageID(),
       text: parts.join("\n\n"),
-    }),
+    },
   ];
 }

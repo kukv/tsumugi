@@ -10,7 +10,7 @@ import type { Task } from "./task";
 // まだ決まっていなければ proposed に決め、渡していなければ ValidationError。
 // 決まっていれば proposed は省けて、違う名前なら ConflictError。
 export function resolveBranch(t: Task, proposed: branch.Name | undefined): branch.Name {
-  if (t.branch.isZero()) {
+  if (t.branch === undefined) {
     if (proposed === undefined) {
       throw new ValidationError("ブランチ名を決めて渡してください");
     }
@@ -24,7 +24,7 @@ export function resolveBranch(t: Task, proposed: branch.Name | undefined): branc
 
 // ブランチ名がまだ決まっていないときだけ b にしたコピーを返す。
 export function withBranch(t: Task, b: branch.Name): Task {
-  if (t.branch.isZero()) {
+  if (t.branch === undefined) {
     return t.with({ branch: b });
   }
   return t;
@@ -33,11 +33,11 @@ export function withBranch(t: Task, b: branch.Name): Task {
 // id がブランチを切れるエージェントなら返す。
 // リードと、もうブランチのあるエージェントは ConflictError。知らない ID は NotFoundError。
 export function unbranched(t: Task, id: agent.ID): agent.Agent {
-  if (t.isLead(id)) {
+  const a = t.agent(id);
+  if (a.role === "lead") {
     throw new ConflictError("リードはブランチを作成できません");
   }
-  const a = t.agent(id);
-  if (!a.branch.isZero()) {
+  if (a.branch !== undefined) {
     throw new ConflictError(`もうブランチ ${a.branch.toString()} にいます。このまま作業してください`);
   }
   return a;
@@ -61,7 +61,7 @@ export function giveCheckoutBranch(t: Task, name: agent.Name, b: branch.Name): T
   if (inUse(t, c)) {
     throw new ConflictError(`${c.name.toString()} はエージェントが使っているので、ブランチを持たせられません`);
   }
-  if (!c.branch.isZero()) {
+  if (c.branch !== undefined) {
     throw new ConflictError(`もうブランチ ${c.branch.toString()} にいます。このまま作業してください`);
   }
   return t.with({ checkouts: t.checkouts.with(i, { ...c, branch: b }) });

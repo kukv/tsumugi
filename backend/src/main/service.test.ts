@@ -9,10 +9,10 @@ import { ConflictError, NotFoundError, ValidationError } from "../domain/errors"
 import * as repo from "../domain/repo/repo";
 import * as settings from "../domain/settings/settings";
 import * as task from "../domain/task/task";
-import * as timeline from "../domain/timeline/timeline";
 import * as workspace from "../domain/workspace/workspace";
 import * as fspathtest from "../fspathtest/fspathtest";
 import type { CreateTaskInput, RepoInput, RepoOptionView } from "../rpc/views";
+import * as timelinetest from "../timelinetest/timelinetest";
 import { EnsureDirs, InMemorySettings, newEnv, leadTask, soloTask, stopLive } from "./helpers.test";
 import { createInput, Service } from "./service";
 
@@ -98,7 +98,7 @@ describe("TestReposViewEmptyIsNotNil", () => {
 describe("TestSaveLocationsImports", () => {
   test("SaveLocationsImports", async () => {
     const e = newEnv([], [], []);
-    e.settings.saved = new settings.Settings({ locations: settings.zeroLocations });
+    e.settings.saved = new settings.Settings({ locations: undefined });
 
     // 空の repoRoots
     await expect(e.s.saveLocations({ repoRoots: [], workspaceRoot: fspathtest.path("/w") })).rejects.toBeInstanceOf(
@@ -381,7 +381,7 @@ describe("setViewing は見ている会話を通知から外す", () => {
         w.publish({
           type: "AgentEventAppended",
           agent: a.id,
-          event: new timeline.Event({ kind: "permission_request", requestID, toolName: "Bash" }),
+          event: timelinetest.event({ kind: "permission_request", requestID, toolName: "Bash" }),
         });
         await log.waitFor(calls, 1000);
         await settle();

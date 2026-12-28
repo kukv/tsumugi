@@ -1,7 +1,7 @@
 // タスク(1 つの作業のために集めたエージェント)の集約。
 // ブランチ・置き場所・宛先・エージェントの追加などの決まりは、Task を最初の引数に取る関数として branch.ts などに置き、ここから出し直す。
 import * as agent from "../agent/agent";
-import * as branch from "../branch/branch";
+import type * as branch from "../branch/branch";
 import { NotFoundError, quote, ValidationError, ConflictError } from "../errors";
 import type * as fspath from "../fspath/fspath";
 import { newUUIDv7, parseUUID } from "../id";
@@ -9,7 +9,7 @@ import * as model from "../model/model";
 import type * as workspace from "../workspace/workspace";
 import { type Checkout, inUse } from "./checkout";
 import type { Name } from "./name";
-import { type Title, zeroTitle } from "./title";
+import type { Title } from "./title";
 
 // task.newName や task.planCheckouts のように呼べるようにする
 export { giveBranch, giveCheckoutBranch, repoDirs, resolveBranch, unbranched, withBranch } from "./branch";
@@ -29,7 +29,7 @@ export { Name, newName } from "./name";
 export { branchedWorktree, branchedWorktrees, type OwnedWorktree } from "./outcome";
 export { recipient, requireAgent, requireLead, userCopyTo } from "./route";
 export { addAgent, maxAgents, planSpawn, requireSpawnable, type SpawnPlan } from "./spawn";
-export { newTitle, Title, zeroTitle } from "./title";
+export { parseTitle, Title } from "./title";
 
 // ID のコンストラクタはクラスの外から呼べないので、モジュールの中の生成だけをここで受け取る
 let createID: (value: string) => ID;
@@ -82,7 +82,7 @@ export function parseMode(raw: string): Mode {
   throw new ValidationError(`タスクの進め方 ${quote(raw)} が正しくありません`);
 }
 
-// Task の組み立てに使う値。省いたものは空(ブランチと表示名は空の値、配列は空、モデルとエフォートは既定)。
+// Task の組み立てに使う値。ブランチと表示名は省けば「無い」、配列は省けば空、モデルとエフォートは省けば既定。
 export type TaskInit = {
   readonly id: ID;
   readonly workspace: workspace.Name;
@@ -91,7 +91,7 @@ export type TaskInit = {
   readonly title?: Title;
   readonly dir: fspath.Abs;
   readonly mode: Mode;
-  readonly lead?: agent.Agent;
+  readonly lead?: agent.Lead;
   readonly agents?: readonly agent.Agent[];
   readonly checkouts?: readonly Checkout[];
   readonly choice?: model.Choice;
@@ -102,14 +102,14 @@ export class Task {
   readonly id: ID;
   readonly workspace: workspace.Name;
   readonly name: Name;
-  // タスクのブランチ名。まだ決まっていなければ空の値。
-  readonly branch: branch.Name;
-  // 表示名。付けていなければ空の値で、表示には displayName を使う。
-  readonly title: Title;
+  // タスクのブランチ名。まだ決まっていなければ undefined。
+  readonly branch: branch.Name | undefined;
+  // 表示名。付けていなければ undefined で、表示には displayName を使う。
+  readonly title: Title | undefined;
   readonly dir: fspath.Abs;
   readonly mode: Mode;
   // リード。ソロのタスクでは undefined。
-  readonly lead: agent.Agent | undefined;
+  readonly lead: agent.Lead | undefined;
   // エージェントだけを持つ(リードは入れない)。
   readonly agents: readonly agent.Agent[];
   // 選んだリポごとの置き場所。ソロのタスクは持たない。
@@ -123,8 +123,8 @@ export class Task {
     this.id = init.id;
     this.workspace = init.workspace;
     this.name = init.name;
-    this.branch = init.branch ?? branch.zeroName;
-    this.title = init.title ?? zeroTitle;
+    this.branch = init.branch;
+    this.title = init.title;
     this.dir = init.dir;
     this.mode = init.mode;
     this.lead = init.lead;
@@ -153,8 +153,8 @@ export class Task {
     });
   }
 
-  // 表示名を title にしたコピーを返す。zeroTitle なら「付けていない」に戻る。
-  rename(title: Title): Task {
+  // 表示名を title にしたコピーを返す。undefined なら「付けていない」に戻る。
+  rename(title: Title | undefined): Task {
     return this.with({ title });
   }
 
@@ -180,16 +180,13 @@ export class Task {
 
   // 画面に出す名前を返す。表示名を付けていなければタスク名。
   displayName(): string {
-    if (this.title.isZero()) {
-      return this.name.toString();
-    }
-    return this.title.toString();
+    return (this.title ?? this.name).toString();
   }
 
   // リードのいるタスクなら、そのリードを返す。
   // (オーケストレートされたタスクかと、リードを持っているかを、ここで両方確かめる)
   // branch.ts などから使うので公開している。
-  leadIfAny(): agent.Agent | undefined {
+  leadIfAny(): agent.Lead | undefined {
     return this.mode === "lead" ? this.lead : undefined;
   }
 
@@ -201,7 +198,7 @@ export class Task {
   }
 
   // リード(いれば先頭)とエージェントを返す。
-  members(): readonly agent.Agent[] {
+  members(): readonly agent.Member[] {
     const o = this.leadIfAny();
     if (o === undefined) {
       return [...this.agents];
@@ -216,7 +213,7 @@ export class Task {
   }
 
   // ID のエージェント(リードを含む)を返す。なければ NotFoundError。
-  agent(id: agent.ID): agent.Agent {
+  agent(id: agent.ID): agent.Member {
     const o = this.leadIfAny();
     if (o !== undefined && o.id.equals(id)) {
       return o;
@@ -229,8 +226,9 @@ export class Task {
   }
 
   // 同じ ID のエージェント(リードを含む)を置き換えたコピーを返す。元の Task は変えない。
-  replaceAgent(a: agent.Agent): Task {
-    if (this.isLead(a.id)) {
+  replaceAgent(a: agent.Member): Task {
+    if (a.role === "lead") {
+      if (!this.isLead(a.id)) throw new NotFoundError(`agent ${a.id.toString()}`);
       return this.with({ lead: a });
     }
     const i = this.index(a.id);
@@ -337,7 +335,7 @@ export function createWithLead(
   id: ID,
   ws: workspace.Workspace,
   name: Name,
-  lead: agent.Agent,
+  lead: agent.Lead,
   cs: readonly Checkout[],
 ): Task {
   return new Task({
@@ -371,12 +369,12 @@ export class Dirtiness {
 const zeroDirtiness = new Dirtiness({});
 
 // タスクを閉じる前に調べる作業場所。branch はまだブランチの無いエージェントと、
-// リードがブランチを切っていない、誰も使っていないチェックアウトでは空の値(detached)。
+// リードがブランチを切っていない、誰も使っていないチェックアウトでは undefined(detached)。
 export type Worktree = {
   readonly name: agent.Name;
   readonly dir: fspath.Abs;
   readonly repoDir: fspath.Abs;
-  readonly branch: branch.Name;
+  readonly branch: branch.Name | undefined;
 };
 
 // タスクを閉じるのを妨げる worktree。

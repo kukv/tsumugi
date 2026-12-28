@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, type Mock, spyOn, test } from 
 import type { Event } from "../app/events";
 import * as agent from "../domain/agent/agent";
 import * as task from "../domain/task/task";
-import * as timeline from "../domain/timeline/timeline";
+import * as timelinetest from "../timelinetest/timelinetest";
 import { type Messages, Publisher } from "./publisher";
 
 type Sent = { name: keyof Messages; payload: unknown };
@@ -22,7 +22,7 @@ describe("TestPublisher", () => {
   test("Publisher", () => {
     const id = agent.parseID("0193f3a0-0000-7000-8000-000000000002");
     const { p, sent } = connected();
-    p.publish({ type: "AgentEventAppended", agent: id, event: new timeline.Event({ kind: "tool_use" }) });
+    p.publish({ type: "AgentEventAppended", agent: id, event: timelinetest.event({ kind: "tool_use" }) });
     p.publish({ type: "AgentStatusChanged", agent: id, status: "working" });
     expect(sent).toEqual([
       { name: "agentEvent", payload: { agentId: id.toString(), kind: "tool_use" } },

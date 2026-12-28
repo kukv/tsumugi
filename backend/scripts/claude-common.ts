@@ -143,7 +143,7 @@ export class Session {
   // onEvent があれば、届いた記録ごとに呼ぶ。signal が取り消されたら signal.reason で投げる。
   async turn(
     text: string,
-    decide: (ev: timeline.Event) => { allow: boolean; message?: string },
+    decide: (ev: timeline.PermissionRequestEvent) => { allow: boolean; message?: string },
     signal: AbortSignal,
     onEvent?: (ev: timeline.Event) => void,
   ): Promise<timeline.Event[]> {

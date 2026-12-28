@@ -44,7 +44,7 @@ export async function cutBranch(
   // 決まったあとは、ほかのリポに自分たちが作ったブランチがあるので、自分のリポだけを確かめる
   let dirs: readonly fspath.Abs[] = [a.repoDir];
   let hint = hintFixed;
-  if (t.branch.isZero()) {
+  if (t.branch === undefined) {
     dirs = task.repoDirs(t);
     hint = hintRename;
   }
@@ -78,7 +78,7 @@ export async function cutLeadBranch(
   const c = task.findCheckout(t, worktree.toString());
   let dirs: readonly fspath.Abs[] = [c.repoDir];
   let hint = hintFixed;
-  if (t.branch.isZero()) {
+  if (t.branch === undefined) {
     dirs = task.repoDirs(t);
     hint = hintRename;
   }

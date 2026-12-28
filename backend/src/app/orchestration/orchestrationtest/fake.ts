@@ -34,7 +34,7 @@ export type Call = {
   readonly branch?: branch.Name;
   readonly agent?: agent.ID;
   readonly worktree?: agent.Name;
-  readonly event?: timeline.Event;
+  readonly event?: timeline.MessageEvent;
   readonly text?: string;
   readonly messageID?: string;
   readonly attachments?: readonly attachment.Attachment[];
@@ -141,13 +141,13 @@ export class Sessions implements OrchestrationSessions {
     this.log = log;
   }
 
-  async deliver(id: agent.ID, ev: timeline.Event): Promise<void> {
+  async deliver(id: agent.ID, ev: timeline.MessageEvent): Promise<void> {
     this.log.add({ method: "Deliver", agent: id, event: ev });
     const err = this.deliverErrs.has(id.toString()) ? this.deliverErrs.get(id.toString()) : this.deliverErr;
     if (err !== undefined) throw err;
   }
 
-  async enqueue(id: agent.ID, ev: timeline.Event): Promise<void> {
+  async enqueue(id: agent.ID, ev: timeline.MessageEvent): Promise<void> {
     this.log.add({ method: "Enqueue", agent: id, event: ev });
     if (this.enqueueErr !== undefined) throw this.enqueueErr;
   }

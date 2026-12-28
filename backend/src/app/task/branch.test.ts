@@ -139,7 +139,7 @@ describe("TestCutBranchRollsBackOnSaveFailure", () => {
     const undo = at(e.git.calls, 2);
     expect(undo.path).toEqual(abs(soloWorktree));
     expect(undo.branch).toEqual(br);
-    expect((await taskBranch(e, tk.id)).isZero()).toBe(true);
+    expect(await taskBranch(e, tk.id)).toBeUndefined();
     expect(e.pub.events()).toEqual([]);
 
     e.tasks.updateErr = undefined;
@@ -156,7 +156,7 @@ describe("TestCutBranchWaitsForInFlightSpawn", () => {
 
     let cut: Promise<unknown> | undefined;
     e.git.fail = async (c) => {
-      if (c.method === "SwitchCreate" && c.branch.equals(align)) {
+      if (c.method === "SwitchCreate" && c.branch?.equals(align)) {
         // 投げたものを値で受け、あとで確かめる(捕まえ損ねた rejection を残さない)
         cut = e.svc.cutBranch(tk.id, first(tk.agents).id, branch.newName("other")).then(
           () => undefined,
@@ -176,9 +176,9 @@ describe("TestCutBranchWaitsForInFlightSpawn", () => {
 
 // leadTaskFor は aurora をエージェントが使い、stratus はどのエージェントにも渡していない(リードの worktree の)タスクを返す。
 // branch を渡せばタスクのブランチ名をそれに決める。
-async function leadTaskFor(e: Env, b: branch.Name = branch.zeroName): Promise<task.Task> {
+async function leadTaskFor(e: Env, b?: branch.Name): Promise<task.Task> {
   const tk = await leadTask(e);
-  if (!b.isZero()) {
+  if (b !== undefined) {
     await e.svc.spawn(tk.id, "aurora", b, title, true);
   }
   e.git.calls = [];
@@ -234,8 +234,8 @@ describe("TestCutLeadBranch", () => {
     expect(undo.path).toEqual(task.findCheckout(tk, "stratus").worktree);
     expect(undo.branch).toEqual(fixLogin);
     const saved = await e.tasks.find(tk.id);
-    expect(saved.branch.isZero()).toBe(true);
-    expect(task.findCheckout(saved, "stratus").branch.isZero()).toBe(true);
+    expect(saved.branch).toBeUndefined();
+    expect(task.findCheckout(saved, "stratus").branch).toBeUndefined();
     expect(e.pub.events().length).toBe(events);
 
     // 同じ名前で切り直せる

@@ -1,52 +1,32 @@
-import type * as apptask from "../../app/task/service";
 // ワークスペースの保存。
+import type { z } from "zod";
+import type * as apptask from "../../app/task/service";
 import type * as appworkspace from "../../app/workspace/repository";
 import { errorText, NotFoundError } from "../../domain/errors";
 import * as fspath from "../../domain/fspath/fspath";
 import * as repo from "../../domain/repo/repo";
 import * as workspace from "../../domain/workspace/workspace";
-import * as decode from "./decode";
+import * as schema from "./schema";
 import type { Store } from "./store";
 
-export type WorkspaceRow = {
-  name: string;
-  dir: string;
-  repos: string[];
-  specReview: boolean; // false のときだけ書く。無い行(前の版)は true
-  sandbox: boolean; // false のときだけ書く。無い行(前の版)は true
-  title: string; // 空なら書かない
-};
+export const workspaceRow = schema.row({
+  name: schema.text,
+  dir: schema.text,
+  repos: schema.list(schema.text),
+  specReview: schema.onlyFalse, // 無い行(前の版)は「要る」
+  sandbox: schema.onlyFalse, // 無い行(前の版)は「使う」
+  title: schema.optionalText,
+});
+type WorkspaceRow = z.infer<typeof workspaceRow>;
 
 function newWorkspaceRow(w: workspace.Workspace): WorkspaceRow {
   return {
     name: w.name.toString(),
     dir: w.dir.toString(),
     repos: w.repos.map((r) => r.toString()),
-    specReview: w.specReview,
-    sandbox: w.sandbox,
-    title: w.title.toString(),
-  };
-}
-
-export function encodeWorkspaceRow(r: WorkspaceRow): Record<string, unknown> {
-  const out: Record<string, unknown> = { name: r.name, dir: r.dir, repos: r.repos };
-  if (!r.specReview) out["specReview"] = false;
-  if (!r.sandbox) out["sandbox"] = false;
-  if (r.title !== "") out["title"] = r.title;
-  return out;
-}
-
-export function decodeWorkspaceRow(v: unknown): WorkspaceRow {
-  const o = decode.object(v, "workspaceRow");
-  return {
-    name: decode.str(o, "name", "workspaceRow"),
-    dir: decode.str(o, "dir", "workspaceRow"),
-    repos: decode.stringList(o, "repos", "workspaceRow"),
-    // 無い項目と null は「要る」(前の版の行は持たない)
-    specReview: decode.boolOr(o, "specReview", true, "workspaceRow"),
-    // 無い項目と null は「使う」
-    sandbox: decode.boolOr(o, "sandbox", true, "workspaceRow"),
-    title: decode.str(o, "title", "workspaceRow"),
+    specReview: w.specReview ? undefined : false,
+    sandbox: w.sandbox ? undefined : false,
+    title: w.title?.toString(),
   };
 }
 
@@ -54,8 +34,8 @@ function toDomain(r: WorkspaceRow): workspace.Workspace {
   const name = workspace.newName(r.name);
   const dir = fspath.newAbs(r.dir);
   const repos = r.repos.map((raw) => repo.newPath(raw));
-  const title = r.title === "" ? workspace.zeroTitle : workspace.newTitle(r.title);
-  return workspace.open(name, dir, repos, r.specReview, r.sandbox, title);
+  const title = r.title === undefined ? undefined : workspace.newTitle(r.title);
+  return workspace.open(name, dir, repos, r.specReview ?? true, r.sandbox ?? true, title);
 }
 
 function toDomainOrCorrupt(row: WorkspaceRow): workspace.Workspace {

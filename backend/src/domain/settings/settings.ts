@@ -1,24 +1,21 @@
 // 利用者が変えられる設定の値。
 import { ValidationError } from "../errors";
-import * as fspath from "../fspath/fspath";
+import type * as fspath from "../fspath/fspath";
 import { equalFold } from "../strings";
 
-// リポジトリとワークスペースの置き場所。zeroLocations は「未設定」。
+// リポジトリとワークスペースの置き場所。
 export type Locations = {
   readonly repoRoots: readonly fspath.Abs[];
   readonly workspaceRoot: fspath.Abs;
 };
 
-// 「未設定」の置き場所。
-export const zeroLocations: Locations = { repoRoots: [], workspaceRoot: fspath.zeroAbs };
-
 // リポジトリの置き場所が 0 個か、ワークスペースの置き場所が無ければ ValidationError を投げる。
 // 同じリポジトリの置き場所は、大文字と小文字を区別せずに 1 つにまとめる。
-export function newLocations(repoRoots: readonly fspath.Abs[], workspaceRoot: fspath.Abs): Locations {
+export function newLocations(repoRoots: readonly fspath.Abs[], workspaceRoot: fspath.Abs | undefined): Locations {
   if (repoRoots.length === 0) {
     throw new ValidationError("リポジトリの置き場所を 1 つ以上指定してください");
   }
-  if (workspaceRoot.isZero()) {
+  if (workspaceRoot === undefined) {
     throw new ValidationError("ワークスペースの置き場所を指定してください");
   }
   const roots: fspath.Abs[] = [];
@@ -32,14 +29,15 @@ export function newLocations(repoRoots: readonly fspath.Abs[], workspaceRoot: fs
 
 // 利用者の設定。
 export class Settings {
-  readonly locations: Locations;
+  // undefined は「未設定」。
+  readonly locations: Locations | undefined;
 
-  constructor(init: { readonly locations: Locations }) {
+  constructor(init: { readonly locations: Locations | undefined }) {
     this.locations = init.locations;
   }
 
   // 置き場所が決まっていて、ワークスペースとタスクを作れるかを返す。
   ready(): boolean {
-    return this.locations.repoRoots.length > 0 && !this.locations.workspaceRoot.isZero();
+    return this.locations !== undefined;
   }
 }

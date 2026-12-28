@@ -47,7 +47,7 @@ describe("TestMarshalError", () => {
     {
       name: "need base",
       err: (() => {
-        const nb = new NeedBaseError(repo.zeroPath, [develop, trunk]);
+        const nb = new NeedBaseError(repo.newPath(fspathtest.path("/ghq/aurora")), [develop, trunk]);
         return new Error(`作れません: ${nb.message}`, { cause: nb });
       })(),
       wantCode: "need_base",
@@ -56,7 +56,7 @@ describe("TestMarshalError", () => {
     },
     {
       name: "need base without candidates",
-      err: new NeedBaseError(repo.zeroPath, []),
+      err: new NeedBaseError(repo.newPath(fspathtest.path("/ghq/aurora")), []),
       wantCode: "need_base",
       wantContains: "デフォルトブランチを選んでください",
       wantCandidates: [],
@@ -126,7 +126,7 @@ describe("TestMarshalErrorNeedBaseCarriesRepo", () => {
 
 // 保存したものをそのまま返す設定の Repository。err があれば読むときに投げる
 class FakeSettingsRepository implements appsettings.Repository {
-  saved = new settings.Settings({ locations: settings.zeroLocations });
+  saved = new settings.Settings({ locations: undefined });
   err: unknown = undefined;
 
   load(): Promise<settings.Settings> {

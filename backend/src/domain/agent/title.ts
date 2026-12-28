@@ -11,7 +11,6 @@ const control = /[\x00-\x1f\x7f-\x9f]/u;
 let create: (value: string) => Title;
 
 // 画面に出す、作業の内容を表す名前。宛先と worktree の名前(Name)とは別で、同じタスクの中で重なってよい。
-// 空の値(zeroTitle)は「付けていない」。
 export class Title {
   private readonly value: string;
 
@@ -23,10 +22,6 @@ export class Title {
     create = (value) => new Title(value);
   }
 
-  isZero(): boolean {
-    return this.value === "";
-  }
-
   toString(): string {
     return this.value;
   }
@@ -35,9 +30,6 @@ export class Title {
     return this.value === other.value;
   }
 }
-
-// 「付けていない」の値。
-export const zeroTitle: Title = create("");
 
 // 前後の空白を落として表示名にする。
 export function newTitle(raw: string): Title {

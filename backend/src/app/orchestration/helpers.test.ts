@@ -6,6 +6,7 @@ import * as task from "../../domain/task/task";
 import * as timeline from "../../domain/timeline/timeline";
 import * as workspace from "../../domain/workspace/workspace";
 import * as fspathtest from "../../fspathtest/fspathtest";
+import * as timelinetest from "../../timelinetest/timelinetest";
 import { QueuedError } from "../session/errors";
 import * as tasktest from "../task/tasktest/fake";
 import * as orchestrationtest from "./orchestrationtest/fake";
@@ -22,7 +23,7 @@ export function addedOf(a: agent.Agent, added = true): Added {
       repoDir: a.repo.dir(),
       worktree: a.worktree,
       base: a.base,
-      branch: branch.zeroName,
+      branch: undefined,
     },
     added,
   };
@@ -66,7 +67,7 @@ export function soloTask(): task.Task {
 }
 
 // leadOf は t のリード。いなければ投げる(テストの前提が崩れている)。
-export function leadOf(t: task.Task): agent.Agent {
+export function leadOf(t: task.Task): agent.Lead {
   const o = t.leadIfAny();
   if (o === undefined) throw new Error("リードのいないタスクです");
   return o;
@@ -109,8 +110,8 @@ export function newEnv(...tasks: task.Task[]): Env {
 }
 
 // message は from・to つきの、利用者の側のメッセージの記録。
-export function message(from: string, to: string, text: string): timeline.Event {
-  return new timeline.Event({ kind: "message", role: "user", from, to, text, at: now });
+export function message(from: string | undefined, to: string | undefined, text: string): timeline.MessageEvent {
+  return timelinetest.event({ kind: "message", role: "user", from, to, text, at: now });
 }
 
 // queued は Manager.deliver が「記録して溜めたが、起動か送信に失敗した」ときに投げる形のエラー。

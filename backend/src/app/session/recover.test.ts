@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import * as timeline from "../../domain/timeline/timeline";
+import * as timelinetest from "../../timelinetest/timelinetest";
 import { settle } from "../apptest/settle";
 import {
   deliver,
@@ -20,7 +21,7 @@ import {
 describe("TestLostSessionRestartsWithRecap", () => {
   test("LostSessionRestartsWithRecap", async () => {
     const e = newEnv("gone");
-    const old = new timeline.Event({
+    const old = timelinetest.event({
       kind: "message",
       at: new Date(now.getTime() - 60 * 60 * 1000),
       role: "user",
@@ -42,7 +43,7 @@ describe("TestLostSessionRestartsWithRecap", () => {
     expect(sent.slice(1)).toEqual(["［orchestrator より］指示A", "依頼B"]);
     await waitFor(e, "queue flushed", async () => (await queued(e)).length === 0);
     // 会話に残るのは知らせ 1 件だけ。エラーも、メッセージの 2 つ目も出さない
-    expect((await e.m.timeline(e.id)).map((it) => it.text)).toEqual([
+    expect(timelinetest.open(await e.m.timeline(e.id)).map((it) => it.text)).toEqual([
       "昔の依頼",
       "指示A",
       "依頼B",
@@ -57,7 +58,7 @@ describe("TestExitAfterSessionStartedDoesNotResend", () => {
     const e = newEnv("s1");
     await send(e, "hello");
     const p = e.cli.last();
-    p.emit(new timeline.Event({ kind: "session", at: now, sessionID: "s1" }));
+    p.emit(timelinetest.event({ kind: "session", at: now, sessionID: "s1" }));
     p.close();
     await waitStatus(e, "stopped");
     await send(e, "again");
@@ -70,12 +71,16 @@ describe("TestLostSessionWhileShuttingDownKeepsQueue", () => {
   test("LostSessionWhileShuttingDownKeepsQueue", async () => {
     const e = newEnv("gone");
     await send(e, "hello");
-    e.cli.last().emit(new timeline.Event({ kind: "session_lost", at: now }));
+    e.cli.last().emit(timelinetest.event({ kind: "session_lost", at: now }));
     await e.m.stopAll();
     await waitFor(e, "queued", async () => (await queued(e)).length === 2);
     // 始め直しの知らせが記録されるのを待ち、
     // 残りの仕事(閉じている途中なので起動しない)を流し切ってから見る
-    await e.rec.waitFor((ev) => ev.type === "AgentEventAppended" && ev.event.text === timeline.sessionRestarted, 5000);
+    await e.rec.waitFor(
+      (ev) =>
+        ev.type === "AgentEventAppended" && ev.event.kind === "message" && ev.event.text === timeline.sessionRestarted,
+      5000,
+    );
     await settle();
     expect(e.cli.starts().length).toBe(1);
     // 消えたセッションの ID が残っていない

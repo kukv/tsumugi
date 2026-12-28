@@ -1,4 +1,5 @@
 // タスクの保存。
+import { z } from "zod";
 import type * as appattention from "../../app/attention/watcher";
 import type * as apporchestration from "../../app/orchestration/service";
 import type * as appoutcome from "../../app/outcome/service";
@@ -12,50 +13,63 @@ import * as model from "../../domain/model/model";
 import * as repo from "../../domain/repo/repo";
 import * as task from "../../domain/task/task";
 import * as workspace from "../../domain/workspace/workspace";
-import * as decode from "./decode";
+import * as schema from "./schema";
 import type { Store } from "./store";
 import { corrupt } from "./workspace";
 
-export type TaskRow = {
-  id: string;
-  workspace: string;
-  name: string;
-  branch: string; // 空なら書かない
-  title: string; // 空なら書かない
-  dir: string;
-  mode: string;
-  agents: AgentRow[];
-  // lead と checkouts はリードのいるタスクだけが持つ(ソロは前段の形のまま)。
-  lead: AgentRow | undefined;
-  checkouts: CheckoutRow[]; // 空なら書かない
-  model: string; // 既定(空)なら書かない
-  effort: string; // 既定(空)なら書かない
-  archived: boolean; // アーカイブしたときだけ書く
-};
+// role は前段の state.json には無い。読むときは必ず agent.parseRole を通す(空はエージェント)。
+const agentRow = schema.row({
+  id: schema.text,
+  role: schema.optionalText,
+  name: schema.text,
+  title: schema.optionalText, // 無い行(前の版)は付けていない
+  repo: schema.text,
+  repoDir: schema.text,
+  worktree: schema.text,
+  branch: schema.text,
+  base: schema.text,
+  sessionId: schema.optionalText,
+  specPending: schema.onlyTrue, // 無い行(前の版)は承認済み
+});
+type AgentRow = z.infer<typeof agentRow>;
 
-// AgentRow の role は前段の state.json には無い。読むときは必ず agent.parseRole を通す(空はエージェント)。
-type AgentRow = {
-  id: string;
-  role: string; // 空なら書かない
-  name: string;
-  title: string; // 空なら書かない。無い行(前の版)は付けていない
-  repo: string;
-  repoDir: string;
-  worktree: string;
-  branch: string;
-  base: string;
-  sessionId: string; // 空なら書かない
-  specPending: boolean; // 承認待ちのときだけ書く。無い行(前の版)は承認済み
-};
+const checkoutRow = schema.row({
+  name: schema.text,
+  repo: schema.text,
+  repoDir: schema.text,
+  worktree: schema.text,
+  base: schema.text,
+  branch: schema.optionalText,
+});
+type CheckoutRow = z.infer<typeof checkoutRow>;
 
-type CheckoutRow = {
-  name: string;
-  repo: string;
-  repoDir: string;
-  worktree: string;
-  base: string;
-  branch: string; // 空なら書かない
-};
+// 前の版はリードを "orchestrator" のキーで書いた。lead が無いか null のときだけ、そちらを読む。
+function renameOrchestrator(v: unknown): unknown {
+  if (typeof v !== "object" || v === null || Array.isArray(v)) return v;
+  const o = v as Readonly<Record<string, unknown>>;
+  return { ...o, lead: o["lead"] ?? o["orchestrator"] ?? undefined };
+}
+
+export const taskRow = z.preprocess(
+  renameOrchestrator,
+  schema.row({
+    id: schema.text,
+    workspace: schema.text,
+    name: schema.text,
+    branch: schema.optionalText,
+    title: schema.optionalText,
+    dir: schema.text,
+    mode: schema.text,
+    agents: schema.list(agentRow),
+    // lead と checkouts はリードのいるタスクだけが持つ(ソロは前段の形のまま)。null と無い項目は「いない」
+    lead: agentRow.optional(),
+    checkouts: schema.optionalList(checkoutRow),
+    model: schema.optionalText, // 無ければ既定
+    effort: schema.optionalText, // 無ければ既定
+    archived: schema.onlyTrue,
+  }),
+);
+type TaskRow = z.infer<typeof taskRow>;
 
 function newTaskRow(t: task.Task): TaskRow {
   const o = t.leadIfAny();
@@ -63,148 +77,60 @@ function newTaskRow(t: task.Task): TaskRow {
     id: t.id.toString(),
     workspace: t.workspace.toString(),
     name: t.name.toString(),
-    branch: t.branch.toString(),
-    title: t.title.toString(),
+    branch: t.branch?.toString(),
+    title: t.title?.toString(),
     dir: t.dir.toString(),
     mode: t.mode,
     agents: t.agents.map(newAgentRow),
-    lead: o !== undefined ? newAgentRow(o) : undefined,
-    checkouts: t.checkouts.map((c) => ({
-      name: c.name.toString(),
-      repo: c.repo.toString(),
-      repoDir: c.repoDir.toString(),
-      worktree: c.worktree.toString(),
-      base: c.base.toString(),
-      branch: c.branch.toString(),
-    })),
-    model: t.choice.model.toString(),
-    effort: t.choice.effort,
-    archived: t.archived,
+    lead: o !== undefined ? newLeadRow(o) : undefined,
+    checkouts: schema.unlessEmpty(t.checkouts.map(newCheckoutRow)),
+    model: t.choice.model?.toString(),
+    effort: t.choice.effort || undefined,
+    archived: t.archived || undefined,
   };
 }
 
-// newAgentRow はリードならリポとブランチを書かない(空の値の repo.Path を書かないため)。
 function newAgentRow(a: agent.Agent): AgentRow {
-  const row: AgentRow = {
+  return {
     id: a.id.toString(),
     role: a.role,
     name: a.name.toString(),
-    title: a.title.toString(),
+    title: a.title?.toString(),
+    repo: a.repo.toString(),
+    repoDir: a.repoDir.toString(),
+    worktree: a.worktree.toString(),
+    branch: a.branch?.toString() ?? "",
+    base: a.base.toString(),
+    sessionId: a.session()?.toString(),
+    specPending: a.approval !== "approved" || undefined,
+  };
+}
+
+// リードはリポとブランチを持たないので、空で書く。
+function newLeadRow(l: agent.Lead): AgentRow {
+  return {
+    id: l.id.toString(),
+    role: l.role,
+    name: l.name.toString(),
+    title: undefined,
     repo: "",
     repoDir: "",
-    worktree: a.worktree.toString(),
+    worktree: l.worktree.toString(),
     branch: "",
     base: "",
-    sessionId: "",
-    specPending: a.approval !== "approved",
+    sessionId: l.session()?.toString(),
+    specPending: undefined,
   };
-  if (a.role !== "lead") {
-    row.repo = a.repo.toString();
-    row.repoDir = a.repoDir.toString();
-    row.branch = a.branch.toString();
-    row.base = a.base.toString();
-  }
-  const sid = a.session();
-  if (sid !== undefined) {
-    row.sessionId = sid.toString();
-  }
-  return row;
 }
 
-// encodeTaskRow は前の版から引き継いだ項目の順の JSON にする(omitempty の項目は空なら書かない)。
-export function encodeTaskRow(r: TaskRow): Record<string, unknown> {
-  const out: Record<string, unknown> = { id: r.id, workspace: r.workspace, name: r.name };
-  if (r.branch !== "") out["branch"] = r.branch;
-  if (r.title !== "") out["title"] = r.title;
-  out["dir"] = r.dir;
-  out["mode"] = r.mode;
-  out["agents"] = r.agents.map(encodeAgentRow);
-  if (r.lead !== undefined) out["lead"] = encodeAgentRow(r.lead);
-  if (r.checkouts.length > 0) out["checkouts"] = r.checkouts.map(encodeCheckoutRow);
-  if (r.model !== "") out["model"] = r.model;
-  if (r.effort !== "") out["effort"] = r.effort;
-  if (r.archived) out["archived"] = true;
-  return out;
-}
-
-function encodeAgentRow(r: AgentRow): Record<string, unknown> {
-  const out: Record<string, unknown> = { id: r.id };
-  if (r.role !== "") out["role"] = r.role;
-  out["name"] = r.name;
-  if (r.title !== "") out["title"] = r.title;
-  out["repo"] = r.repo;
-  out["repoDir"] = r.repoDir;
-  out["worktree"] = r.worktree;
-  out["branch"] = r.branch;
-  out["base"] = r.base;
-  if (r.sessionId !== "") out["sessionId"] = r.sessionId;
-  if (r.specPending) out["specPending"] = true;
-  return out;
-}
-
-function encodeCheckoutRow(r: CheckoutRow): Record<string, unknown> {
-  const out: Record<string, unknown> = {
-    name: r.name,
-    repo: r.repo,
-    repoDir: r.repoDir,
-    worktree: r.worktree,
-    base: r.base,
-  };
-  if (r.branch !== "") out["branch"] = r.branch;
-  return out;
-}
-
-export function decodeTaskRow(v: unknown): TaskRow {
-  const w = "taskRow";
-  const o = decode.object(v, w);
-  // 前の版はリードを "orchestrator" のキーで書いた
-  const lead = decode.field(o, "lead") ?? decode.field(o, "orchestrator");
+function newCheckoutRow(c: task.Checkout): CheckoutRow {
   return {
-    id: decode.str(o, "id", w),
-    workspace: decode.str(o, "workspace", w),
-    name: decode.str(o, "name", w),
-    branch: decode.str(o, "branch", w),
-    title: decode.str(o, "title", w),
-    dir: decode.str(o, "dir", w),
-    mode: decode.str(o, "mode", w),
-    agents: decode.list(o, "agents", w, decodeAgentRow),
-    // null と無い項目は「いない」
-    lead: lead === undefined || lead === null ? undefined : decodeAgentRow(lead),
-    checkouts: decode.list(o, "checkouts", w, decodeCheckoutRow),
-    model: decode.str(o, "model", w),
-    effort: decode.str(o, "effort", w),
-    archived: decode.bool(o, "archived", w),
-  };
-}
-
-function decodeAgentRow(v: unknown): AgentRow {
-  const w = "agentRow";
-  const o = decode.object(v, w);
-  return {
-    id: decode.str(o, "id", w),
-    role: decode.str(o, "role", w),
-    name: decode.str(o, "name", w),
-    title: decode.str(o, "title", w),
-    repo: decode.str(o, "repo", w),
-    repoDir: decode.str(o, "repoDir", w),
-    worktree: decode.str(o, "worktree", w),
-    branch: decode.str(o, "branch", w),
-    base: decode.str(o, "base", w),
-    sessionId: decode.str(o, "sessionId", w),
-    specPending: decode.bool(o, "specPending", w),
-  };
-}
-
-function decodeCheckoutRow(v: unknown): CheckoutRow {
-  const w = "checkoutRow";
-  const o = decode.object(v, w);
-  return {
-    name: decode.str(o, "name", w),
-    repo: decode.str(o, "repo", w),
-    repoDir: decode.str(o, "repoDir", w),
-    worktree: decode.str(o, "worktree", w),
-    base: decode.str(o, "base", w),
-    branch: decode.str(o, "branch", w),
+    name: c.name.toString(),
+    repo: c.repo.toString(),
+    repoDir: c.repoDir.toString(),
+    worktree: c.worktree.toString(),
+    base: c.base.toString(),
+    branch: c.branch?.toString(),
   };
 }
 
@@ -213,13 +139,13 @@ function taskToDomain(r: TaskRow): task.Task {
   const ws = workspace.newName(r.workspace);
   const name = task.newName(r.name);
   const br = taskBranch(r);
-  const title = task.newTitle(r.title);
+  const title = task.parseTitle(r.title ?? "");
   const dir = fspath.newAbs(r.dir);
   const mode = task.parseMode(r.mode);
   const agents = r.agents.map(agentToDomain);
-  const lead = r.lead === undefined ? undefined : agentToDomain(r.lead);
-  const checkouts = r.checkouts.map(checkoutToDomain);
-  const choice = new model.Choice({ model: model.parseID(r.model), effort: model.parseEffort(r.effort) });
+  const lead = r.lead === undefined ? undefined : leadToDomain(r.lead);
+  const checkouts = (r.checkouts ?? []).map(checkoutToDomain);
+  const choice = new model.Choice({ model: model.parseID(r.model ?? ""), effort: model.parseEffort(r.effort ?? "") });
   return new task.Task({
     id,
     workspace: ws,
@@ -232,44 +158,55 @@ function taskToDomain(r: TaskRow): task.Task {
     lead,
     checkouts,
     choice,
-    archived: r.archived,
+    archived: r.archived ?? false,
   });
 }
 
-// taskBranch はタスクのブランチ名を返す。まだ決まっていなければ空の値。
+// taskBranch はタスクのブランチ名を返す。まだ決まっていなければ undefined。
 // 前の版の state.json はタスクに branch が無く、エージェントがいればタスク名がブランチ名だった。
-function taskBranch(r: TaskRow): branch.Name {
-  if (r.branch !== "") {
+function taskBranch(r: TaskRow): branch.Name | undefined {
+  if (r.branch !== undefined) {
     return branch.newName(r.branch);
   }
   if (r.agents.some((a) => a.branch !== "")) {
     return branch.newName(r.name);
   }
-  return branch.zeroName;
+  return undefined;
 }
 
 function agentToDomain(r: AgentRow): agent.Agent {
   const id = agent.parseID(r.id);
-  const role = agent.parseRole(r.role);
+  requireRole(r, "agent");
   const worktree = fspath.newAbs(r.worktree);
-  let a: agent.Agent;
-  if (role === "lead") {
-    a = agent.newLead(id, worktree);
-  } else {
-    const name = agent.newName(r.name);
-    const rp = repo.newPath(r.repo);
-    const repoDir = fspath.newAbs(r.repoDir);
+  return new agent.Agent({
+    id,
+    name: agent.newName(r.name),
+    repo: repo.newPath(r.repo),
+    repoDir: fspath.newAbs(r.repoDir),
+    worktree,
     // 空は「まだブランチが無い」
-    const br = r.branch === "" ? branch.zeroName : branch.newName(r.branch);
-    const base = branch.newName(r.base);
-    const approval = r.specPending ? "pending" : "approved";
-    const title = r.title === "" ? agent.zeroTitle : agent.newTitle(r.title);
-    a = agent.newAgent(id, name, rp, repoDir, worktree, br, base, approval).with({ title });
-  }
-  if (r.sessionId !== "") {
-    a = a.withSession(agent.newSessionID(r.sessionId));
-  }
-  return a;
+    branch: r.branch === "" ? undefined : branch.newName(r.branch),
+    base: branch.newName(r.base),
+    approval: r.specPending ? "pending" : "approved",
+    title: r.title === undefined ? undefined : agent.newTitle(r.title),
+    session: sessionOf(r),
+  });
+}
+
+function leadToDomain(r: AgentRow): agent.Lead {
+  const id = agent.parseID(r.id);
+  requireRole(r, "lead");
+  return agent.newLead(id, fspath.newAbs(r.worktree)).withSession(sessionOf(r));
+}
+
+// requireRole は、agents にリードの行が、lead にエージェントの行が入っていれば、壊れているとして投げる。
+function requireRole(r: AgentRow, want: agent.Role): void {
+  const role = agent.parseRole(r.role ?? "");
+  if (role !== want) throw new Error(`${r.id} の役割が ${want} ではなく ${role} です`);
+}
+
+function sessionOf(r: AgentRow): agent.SessionID | undefined {
+  return r.sessionId === undefined ? undefined : agent.newSessionID(r.sessionId);
 }
 
 function checkoutToDomain(r: CheckoutRow): task.Checkout {
@@ -280,7 +217,7 @@ function checkoutToDomain(r: CheckoutRow): task.Checkout {
     worktree: fspath.newAbs(r.worktree),
     base: branch.newName(r.base),
     // 空は「リードがまだブランチを切っていない」
-    branch: r.branch === "" ? branch.zeroName : branch.newName(r.branch),
+    branch: r.branch === undefined ? undefined : branch.newName(r.branch),
   };
 }
 

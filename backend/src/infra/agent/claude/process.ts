@@ -299,7 +299,7 @@ export class ClaudeProcess implements Process {
     try {
       await this.#applySettings(
         {
-          ...(choice.model.isZero() ? {} : { model: choice.model.toString() }),
+          ...(choice.model === undefined ? {} : { model: choice.model.toString() }),
           ...(choice.effort === "" ? {} : { effortLevel: choice.effort }),
         },
         "モデルとエフォート",
@@ -497,7 +497,7 @@ export class ClaudeProcess implements Process {
     for (const resolve of this.#pending.values()) resolve(null);
     this.#pending.clear();
     const text = this.#errorText(failure);
-    if (text !== "") this.#events.push(new timeline.Event({ kind: "error", at: new Date(), text }));
+    if (text !== "") this.#events.push({ kind: "error", at: new Date(), text });
     this.#events.close();
   }
 

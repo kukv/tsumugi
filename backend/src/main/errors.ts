@@ -17,7 +17,7 @@ export function errorMarshaler(st: settingsService.Service): (e: unknown) => Pro
   return async (e) => {
     let roots: readonly fspath.Abs[] = [];
     try {
-      roots = (await st.get()).locations.repoRoots;
+      roots = (await st.get()).locations?.repoRoots ?? [];
     } catch (loadErr) {
       console.error("エラーの見出しに使う設定を読めません", { err: errorText(loadErr) });
     }

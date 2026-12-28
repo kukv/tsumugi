@@ -76,8 +76,8 @@ export function membersText(ms: readonly Member[]): string {
   }
   return ms
     .map((m) => {
-      const br = m.agent.branch.isZero() ? "ブランチなし" : `ブランチ ${m.agent.branch.toString()}`;
-      const title = m.agent.title.isZero() ? "" : `表示名「${m.agent.title.toString()}」、`;
+      const br = m.agent.branch === undefined ? "ブランチなし" : `ブランチ ${m.agent.branch.toString()}`;
+      const title = m.agent.title === undefined ? "" : `表示名「${m.agent.title.toString()}」、`;
       return `${m.agent.name.toString()}: ${title}リポ ${m.agent.repo.toString()}、${br}、状態 ${m.status}`;
     })
     .join("\n");

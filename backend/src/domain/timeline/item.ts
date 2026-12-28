@@ -6,18 +6,9 @@ import { parseQuestions, type Question } from "./question";
 import { current } from "./rewrite";
 
 // 画面の項目の種類。
-export type ItemKind =
-  | "message"
-  | "work"
-  | "permission"
-  | "question"
-  | "error"
-  // 会話が圧縮された所の目印。文は画面が決める。
-  | "compacted"
-  // 会話がクリアされた所の目印。文は画面が決める。
-  | "cleared";
+export type ItemKind = Item["kind"];
 
-// 許可確認の項目の状態。permission と question でない項目では空。
+// 許可確認の項目の状態。
 export type PermissionStatus = "pending" | "allow" | "deny" | "expired";
 
 // tsumugi の ws の道具の名前(アプリの中で動く MCP サーバー tsumugi が出す)。
@@ -91,81 +82,61 @@ export class Tool {
   }
 }
 
-// Item の組み立てに使う値。kind のほかは、書かなければゼロ値になる。
-export type ItemInit = {
-  readonly kind: ItemKind;
-  readonly at?: Date;
-  readonly role?: event.Role | "";
-  readonly text?: string;
-  readonly from?: string;
-  readonly to?: string;
-  readonly tools?: readonly Tool[];
-  readonly requestID?: string;
-  readonly toolName?: string;
-  readonly input?: unknown;
-  readonly permission?: PermissionStatus | "";
-  readonly questions?: readonly Question[];
-  readonly answers?: ReadonlyMap<string, string>;
-  readonly failure?: string;
-  readonly messageID?: string;
-  readonly rewritable?: boolean;
-  readonly attachments?: readonly attachment.Attachment[];
+// 画面に並べる 1 項目。省ける項目は、無ければ書かない。
+export type Item = MessageItem | WorkItem | PermissionItem | QuestionItem | ErrorItem | MarkItem;
+
+export type MessageItem = {
+  readonly kind: "message";
+  readonly at: Date;
+  readonly role: event.Role | undefined; // 話し手の無い古い記録は undefined
+  readonly text: string;
+  readonly from?: string; // user の送り手。無ければ利用者
+  readonly to?: string; // user のときは利用者の宛先、ws_msg 由来の assistant のときは送り先
+  readonly failure?: string; // ws_msg 由来の assistant の文が送れなかったときの理由。送れたか、結果がまだなら無い
+  readonly messageID?: string; // 発言の ID
+  readonly rewritable: boolean; // 利用者が書き直せる発言か
+  readonly attachments?: readonly attachment.Attachment[]; // user。利用者が付けたもの
 };
 
-// 画面に並べる 1 項目。kind ごとに使うフィールドが決まる。
-export class Item {
-  readonly kind: ItemKind;
+export type WorkItem = {
+  readonly kind: "work";
   readonly at: Date;
-  readonly role: event.Role | ""; // message
-  readonly text: string; // message、error
-  readonly from: string; // message の user。"" は利用者
-  readonly to: string; // message。user のときは利用者の宛先、ws_msg 由来の assistant のときは送り先
-  readonly tools: readonly Tool[]; // work
-  readonly requestID: string; // permission、question
-  readonly toolName: string; // permission、question
-  readonly input: unknown; // permission、question
-  readonly permission: PermissionStatus | ""; // permission、question
-  readonly questions: readonly Question[]; // question
-  readonly answers: ReadonlyMap<string, string>; // question で答えたあと。質問の文 → 答え
-  readonly failure: string; // ws_msg 由来の assistant の message が送れなかったときの理由。送れたか、結果がまだなら空
-  readonly messageID: string; // message。発言の ID(無ければ空)
-  readonly rewritable: boolean; // 利用者が書き直せる発言か
-  readonly attachments: readonly attachment.Attachment[]; // message の user。利用者が付けたもの
+  readonly tools: readonly Tool[];
+};
 
-  constructor(init: ItemInit) {
-    this.kind = init.kind;
-    // 時刻のゼロ値
-    this.at = init.at ?? new Date("0001-01-01T00:00:00Z");
-    this.role = init.role ?? "";
-    this.text = init.text ?? "";
-    this.from = init.from ?? "";
-    this.to = init.to ?? "";
-    this.tools = init.tools ?? [];
-    this.requestID = init.requestID ?? "";
-    this.toolName = init.toolName ?? "";
-    this.input = init.input ?? null;
-    this.permission = init.permission ?? "";
-    this.questions = init.questions ?? [];
-    this.answers = init.answers ?? new Map();
-    this.failure = init.failure ?? "";
-    this.messageID = init.messageID ?? "";
-    this.rewritable = init.rewritable ?? false;
-    this.attachments = init.attachments ?? [];
-  }
+type Request = {
+  readonly at: Date;
+  readonly requestID: string;
+  readonly toolName: string;
+  readonly input: unknown;
+  readonly permission: PermissionStatus;
+};
 
-  // ws_msg で送ろうとした文が送れなかった(アプリが断った、届けられなかった)かを返す。
-  failed(): boolean {
-    return this.failure !== "";
-  }
+export type PermissionItem = Request & { readonly kind: "permission" };
 
-  // その会話の持ち主が送った側(右に出す側)の発言かを返す。利用者かリードの user の message が当たる。
-  isOutgoing(): boolean {
-    return (
-      this.kind === "message" &&
-      this.role === "user" &&
-      (this.from === "" || this.from === event.fromLead || this.from === event.fromLegacyLead)
-    );
-  }
+export type QuestionItem = Request & {
+  readonly kind: "question";
+  readonly questions: readonly Question[];
+  readonly answers?: ReadonlyMap<string, string>; // 答えたあと。質問の文 → 答え
+};
+
+export type ErrorItem = {
+  readonly kind: "error";
+  readonly at: Date;
+  readonly text: string;
+};
+
+// 会話が圧縮された所と、クリアされた所の目印。文は画面が決める。
+export type MarkItem = {
+  readonly kind: "compacted" | "cleared";
+  readonly at: Date;
+};
+
+// その会話の持ち主が送った側(右に出す側)の発言かを返す。利用者かリードの user の message が当たる。
+export function isOutgoing(it: MessageItem): boolean {
+  return (
+    it.role === "user" && (it.from === undefined || it.from === event.fromLead || it.from === event.fromLegacyLead)
+  );
 }
 
 // 記録を画面の項目に組む。
@@ -201,7 +172,8 @@ export function buildLead(
 }
 
 // 組んでいる途中の項目。結果と失敗の理由は後の記録で決まるので、書き換えられる形で持つ。
-type Draft = Omit<ItemInit, "tools" | "failure"> & { tools: Tool[]; failure: string };
+type WorkDraft = Omit<WorkItem, "tools"> & { readonly tools: Tool[] };
+type SentDraft = Omit<MessageItem, "failure"> & { failure?: string };
 
 function assemble(
   events: readonly event.Event[],
@@ -209,22 +181,24 @@ function assemble(
   rewritable: ReadonlySet<string>,
   lead: boolean,
 ): readonly Item[] {
-  const items: Draft[] = [];
-  let work: Draft[] = []; // いま伸ばせる work。無ければ空、あれば 1 つ
+  const items: Item[] = [];
+  const works: WorkDraft[] = []; // items の中の work
+  let open: WorkDraft | undefined; // いま伸ばせる work
   const notices = new Set<string>(); // 送った書き直しの知らせの ID
-  const sent = new Map<string, Draft>(); // ws_msg の toolUseID → その message
+  const sent = new Map<string, SentDraft>(); // ws_msg の toolUseID → その message
 
-  const push = (init: ItemInit): Draft => {
-    const draft: Draft = { ...init, tools: [], failure: "" };
-    items.push(draft);
-    work = [];
-    return draft;
+  const push = (item: Item) => {
+    items.push(item);
+    open = undefined;
   };
   // 行をいま伸ばせる work に足す。無ければ新しい work を作る。
   const appendTool = (at: Date, tool: Tool) => {
-    const draft = work[0] ?? push({ kind: "work", at });
-    draft.tools.push(tool);
-    work = [draft];
+    if (open === undefined) {
+      open = { kind: "work", at, tools: [] };
+      items.push(open);
+      works.push(open);
+    }
+    open.tools.push(tool);
   };
 
   events.forEach((ev, i) => {
@@ -234,15 +208,15 @@ function assemble(
         return;
       case "message": {
         // 書き直しの知らせか、始め直しの要約だけに答えた文。知らせは画面に出ないので、何への返事か分からない
-        if (ev.replyTo.length > 0 && ev.replyTo.every((id) => notices.has(id))) return;
+        if (ev.replyTo?.every((id) => notices.has(id))) return;
         if (lead && ev.role === "user") {
           // 利用者がエージェントに書いた文の写し。CLI に知らせるためだけのもの
-          if (ev.from === "" && ev.to !== "") return;
+          if (ev.from === undefined && ev.to !== undefined) return;
           if (ev.from === event.fromApp) {
             appendTool(ev.at, new Tool({ id: `handoff:${i}`, name: toolHandoff, done: true, text: ev.text }));
             return;
           }
-          if (ev.from !== "" && ev.from !== event.fromAppToUser) {
+          if (ev.from !== undefined && ev.from !== event.fromAppToUser) {
             appendTool(
               ev.at,
               new Tool({ id: `received:${i}`, name: toolReceived, done: true, peer: ev.from, text: ev.text }),
@@ -258,7 +232,7 @@ function assemble(
           from: ev.from,
           to: ev.to,
           messageID: ev.messageID,
-          rewritable: rewritable.has(ev.messageID),
+          rewritable: ev.messageID !== undefined && rewritable.has(ev.messageID),
           attachments: ev.attachments,
         });
         return;
@@ -275,7 +249,9 @@ function assemble(
         const msg = wsMsgInput(ev);
         if (msg !== undefined) {
           const { to, text } = msg;
-          sent.set(ev.toolUseID, push({ kind: "message", at: ev.at, role: "assistant", to, text }));
+          const draft: SentDraft = { kind: "message", at: ev.at, role: "assistant", to, text, rewritable: false };
+          push(draft);
+          sent.set(ev.toolUseID, draft);
         } else {
           appendTool(ev.at, new Tool({ id: ev.toolUseID, name: ev.toolName, input: ev.input }));
         }
@@ -285,7 +261,7 @@ function assemble(
         const msg = sent.get(ev.toolUseID);
         if (msg === undefined) {
           // 閉じた work の道具にも付けるため、後ろから全部の work を探す。work の切れ目は変えない。
-          attachResult(items, ev);
+          attachResult(works, ev);
         } else if (ev.isError) {
           msg.failure = failureReason(ev.output);
         }
@@ -328,14 +304,14 @@ function assemble(
       case "session_lost":
         return;
       default:
-        ev.kind satisfies never;
+        ev satisfies never;
     }
   });
-  return items.map((draft) => new Item(draft));
+  return items;
 }
 
 // ws_spawn と ws_msg の tool_use から、相手と本文を読む。ほかの道具か、読めなければ空。
-export function relayInput(ev: event.Event): { readonly peer: string; readonly text: string } {
+export function relayInput(ev: event.ToolUseEvent): { readonly peer: string; readonly text: string } {
   const none = { peer: "", text: "" };
   if (ev.toolName !== toolWsSpawn && ev.toolName !== toolWsMsg) return none;
   const input = readObject(ev.input);
@@ -349,7 +325,7 @@ export function relayInput(ev: event.Event): { readonly peer: string; readonly t
 }
 
 // ws_spawn の tool_use から、作るエージェントの表示名を読む。ほかの道具か、無ければ(前の版の記録)空。
-function spawnTitle(ev: event.Event): string {
+function spawnTitle(ev: event.ToolUseEvent): string {
   if (ev.toolName !== toolWsSpawn) return "";
   const input = readObject(ev.input);
   if (input === undefined) return "";
@@ -357,7 +333,7 @@ function spawnTitle(ev: event.Event): string {
 }
 
 // ws_msg の tool_use から宛先と本文を読む。別の道具、壊れた入力、to か text が空のときは undefined。
-function wsMsgInput(ev: event.Event): { readonly to: string; readonly text: string } | undefined {
+function wsMsgInput(ev: event.ToolUseEvent): { readonly to: string; readonly text: string } | undefined {
   if (ev.toolName !== toolWsMsg) return undefined;
   const input = readObject(ev.input);
   if (input === undefined) return undefined;
@@ -377,20 +353,19 @@ function resolution(
   requestID: string,
   later: readonly event.Event[],
   live: (requestID: string) => boolean,
-): { readonly status: PermissionStatus; readonly answers: ReadonlyMap<string, string> } {
-  const none: ReadonlyMap<string, string> = new Map();
+): { readonly status: PermissionStatus; readonly answers?: ReadonlyMap<string, string> } {
   for (const ev of later) {
     if (ev.kind !== "permission_resolved" || ev.requestID !== requestID) continue;
     if (ev.outcome === "allow") return { status: "allow", answers: ev.answers };
-    if (ev.outcome === "deny") return { status: "deny", answers: none };
-    return { status: "expired", answers: none };
+    if (ev.outcome === "deny") return { status: "deny" };
+    return { status: "expired" };
   }
-  return { status: live(requestID) ? "pending" : "expired", answers: none };
+  return { status: live(requestID) ? "pending" : "expired" };
 }
 
 // tool_result を、toolUseID が合う道具に付けて done にする。合う道具が無ければ何もしない。
-function attachResult(items: readonly Draft[], ev: event.Event): void {
-  for (const draft of items.toReversed()) {
+function attachResult(works: readonly WorkDraft[], ev: event.ToolResultEvent): void {
+  for (const draft of works.toReversed()) {
     const j = draft.tools.findIndex((t) => t.id === ev.toolUseID);
     const tool = draft.tools[j];
     if (tool !== undefined) {

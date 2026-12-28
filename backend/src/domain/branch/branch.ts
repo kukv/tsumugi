@@ -26,7 +26,7 @@ function invalidReason(s: string): string {
 // Name のコンストラクタはクラスの外から呼べないので、モジュールの中の生成だけをここで受け取る
 let create: (value: string) => Name;
 
-// git check-ref-format --branch を通るブランチ名。空の値(zeroName)は「名前無し」。
+// git check-ref-format --branch を通るブランチ名。
 export class Name {
   private readonly value: string;
 
@@ -40,10 +40,6 @@ export class Name {
 
   toString(): string {
     return this.value;
-  }
-
-  isZero(): boolean {
-    return this.value === "";
   }
 
   equals(other: Name): boolean {
@@ -67,6 +63,3 @@ export function newName(raw: string): Name {
   }
   return create(raw);
 }
-
-// 「名前無し」の値。
-export const zeroName: Name = create("");

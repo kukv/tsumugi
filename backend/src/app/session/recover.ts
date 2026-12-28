@@ -27,7 +27,7 @@ function recapText(recap: string): string {
 
 // submit は ev を p に送る。messageID は claude に渡す発言の ID で、初めて送るときだけ渡す(送り直しでは空)。
 // セッションが始まるまでは、読まれずに終わったときに送り直せるよう控えておく。
-export async function submit(e: Entry, p: Process, ev: timeline.Event, messageID = ""): Promise<void> {
+export async function submit(e: Entry, p: Process, ev: timeline.MessageEvent, messageID = ""): Promise<void> {
   // 送った直後に終わっても漏れないよう、送る前に控える
   const held = await e.mu.run(async () => {
     const held = !e.started;
@@ -35,7 +35,7 @@ export async function submit(e: Entry, p: Process, ev: timeline.Event, messageID
     return held;
   });
   try {
-    await p.sendUser(ev.prompt(), attachment.inlined(ev.attachments), messageID, ev.messageID);
+    await p.sendUser(timeline.prompt(ev), attachment.inlined(ev.attachments ?? []), messageID, ev.messageID);
   } catch (err) {
     if (held) {
       // 送れなかった分は、呼び出し側が溜めたままにするか、利用者が送り直す
@@ -63,11 +63,11 @@ export function restartLost(m: Internals, id: agent.ID, e: Entry): Promise<void>
       if (err instanceof NotFoundError) return;
       console.error("消えたセッションを始め直せません", { agent: id.toString(), err: errorText(err) });
     }
-    const ev = new timeline.Event({
+    const ev: timeline.ErrorEvent = {
       kind: "error",
       at: m.deps.now(),
       text: "新しい会話を開始できませんでした。次に送信したときに、続きから届けます。",
-    });
+    };
     try {
       await m.record(id, e, ev);
     } catch (err) {
@@ -86,39 +86,40 @@ export async function requeueLost(m: Internals, id: agent.ID, e: Entry, signal?:
   const queued = await m.deps.outbox.list(id, signal);
   // 書き直しが済んでいなければ、控えが空でも(セッションの始まりのあとに消えたと分かったときなど)、送り直す分を記録から決める
   const r = timeline.resumption(evs);
-  const isQueued = (ev: timeline.Event) => queued.some((q) => ev.sameMessage(q));
+  const isQueued = (ev: timeline.Event) => queued.some((q) => timeline.sameMessage(ev, q));
   const waiting =
     r !== undefined && r.rewound
       ? [
           ...noticeOf(m, t, a, r.dropped, queued),
           ...timeline
             .current(evs)
-            .filter((ev) => !isQueued(ev) && [...r.resend, ...unread].some((u) => ev.sameMessage(u))),
+            .filter((ev) => ev.kind === "message")
+            .filter((ev) => !isQueued(ev) && [...r.resend, ...unread].some((u) => timeline.sameMessage(ev, u))),
         ]
       : unread;
   // これから届ける分は、要約に入れない
   const pending = [...waiting, ...queued];
-  const told = evs.filter((ev) => !pending.some((p) => ev.sameMessage(p)));
+  const told = evs.filter((ev) => !pending.some((p) => timeline.sameMessage(ev, p)));
   await m.updateAgent(id, (cur) => cur.withSession(undefined), signal);
-  const recap = new timeline.Event({
+  const recap: timeline.MessageEvent = {
     kind: "message",
     at: m.deps.now(),
     role: "user",
     from: timeline.fromApp,
     messageID: m.deps.newMessageID(),
     text: recapText(timeline.recap(told, a.name.toString())),
-  });
+  };
   await m.deps.outbox.prepend(id, [recap, ...waiting], signal);
   await e.mu.run(async () => {
     e.lost = false;
     e.unread = [];
-    const notice = new timeline.Event({
+    const notice: timeline.MessageEvent = {
       kind: "message",
       at: m.deps.now(),
       role: "user",
       from: timeline.fromAppToUser,
       text: timeline.sessionRestarted,
-    });
+    };
     try {
       await m.recordLocked(id, notice, signal);
     } catch (err) {

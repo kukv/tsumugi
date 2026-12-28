@@ -2,10 +2,18 @@
 import type * as appsession from "../../app/session/repository";
 import type * as apptask from "../../app/task/service";
 import type * as agent from "../../domain/agent/agent";
+import { quote, ValidationError } from "../../domain/errors";
 import type * as timeline from "../../domain/timeline/timeline";
 import type { Store } from "./store";
-import { eventToDomain, newEventRow } from "./timeline";
+import { type EventRow, eventToDomain, newEventRow } from "./timeline";
 import { corrupt } from "./workspace";
+
+// messageOf は溜め置きの行をメッセージに戻す。溜めるのはメッセージだけなので、ほかの種類は壊れているとみなす。
+function messageOf(row: EventRow): timeline.MessageEvent {
+  const ev = eventToDomain(row);
+  if (ev.kind !== "message") throw new ValidationError(`溜め置きに入らない種類 ${quote(ev.kind)} です`);
+  return ev;
+}
 
 // OutboxRepository は宛先のエージェントにまだ流していないメッセージを state.json の outbox に溜める。
 export class OutboxRepository implements appsession.Outbox, apptask.AgentDataDeleter {
@@ -16,7 +24,7 @@ export class OutboxRepository implements appsession.Outbox, apptask.AgentDataDel
   }
 
   // push は id の溜め置きの末尾に ev を積む。
-  push(id: agent.ID, ev: timeline.Event): Promise<void> {
+  push(id: agent.ID, ev: timeline.MessageEvent): Promise<void> {
     const row = newEventRow(ev);
     return this.store.update((st) => {
       st.outbox.set(id.toString(), [...(st.outbox.get(id.toString()) ?? []), row]);
@@ -24,7 +32,7 @@ export class OutboxRepository implements appsession.Outbox, apptask.AgentDataDel
   }
 
   // prepend は id の溜め置きの先頭に、evs を並びのまま積む。
-  prepend(id: agent.ID, evs: readonly timeline.Event[]): Promise<void> {
+  prepend(id: agent.ID, evs: readonly timeline.MessageEvent[]): Promise<void> {
     const rows = evs.map(newEventRow);
     return this.store.update((st) => {
       st.outbox.set(id.toString(), [...rows, ...(st.outbox.get(id.toString()) ?? [])]);
@@ -32,11 +40,11 @@ export class OutboxRepository implements appsession.Outbox, apptask.AgentDataDel
   }
 
   // list は id の溜め置きを古い順に返す。無ければ空。
-  list(id: agent.ID): Promise<timeline.Event[]> {
+  list(id: agent.ID): Promise<timeline.MessageEvent[]> {
     return this.store.view((st) =>
       (st.outbox.get(id.toString()) ?? []).map((row) => {
         try {
-          return eventToDomain(row);
+          return messageOf(row);
         } catch (e) {
           throw corrupt(`溜め置き ${id.toString()}`, e);
         }
@@ -57,7 +65,7 @@ export class OutboxRepository implements appsession.Outbox, apptask.AgentDataDel
   }
 
   // replace は id の溜め置きを evs に置き換える。
-  replace(id: agent.ID, evs: readonly timeline.Event[]): Promise<void> {
+  replace(id: agent.ID, evs: readonly timeline.MessageEvent[]): Promise<void> {
     const rows = evs.map(newEventRow);
     return this.store.update((st) => {
       if (rows.length === 0) st.outbox.delete(id.toString());

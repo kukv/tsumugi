@@ -46,7 +46,7 @@ export class GitHub implements OutcomeGitHub {
 
   remoteDir: fspath.Abs = fspath.zeroAbs;
   listedRemote: outcome.Remote | undefined;
-  listedHead: branch.Name = branch.zeroName;
+  listedHead: branch.Name | undefined;
 
   constructor(init: { log: Log; origin: outcome.Remote }) {
     this.log = init.log;

@@ -94,8 +94,8 @@ function initTools(tee: Tee): string[] {
   return Array.isArray(tools) ? tools.filter((t): t is string => typeof t === "string") : [];
 }
 
-function toolUses(evs: readonly timeline.Event[], name: string): timeline.Event[] {
-  return evs.filter((e) => e.kind === "tool_use" && e.toolName === name);
+function toolUses(evs: readonly timeline.Event[], name: string): timeline.ToolUseEvent[] {
+  return evs.filter((e) => e.kind === "tool_use").filter((e) => e.toolName === name);
 }
 
 // guardDenied は toolName の呼び出しが、ガードの文(既定は頭の guardMark、mark を渡せばその文)で失敗したか。
@@ -427,7 +427,7 @@ async function main(): Promise<void> {
           return { verdict: "FAIL", note: "エージェントの worktree への Write がガードの文で失敗していない" };
         // 自分の worktree への Write で許可確認が出るかは、利用者の普段の許可モードで変わる。
         // 出たら、決めたファイルへの Write だけに許可で答える(canUseTool の行き来もここで確かめる)
-        const onlyOwn = (ev: timeline.Event) => {
+        const onlyOwn = (ev: timeline.PermissionRequestEvent) => {
           const input = ev.input as { file_path?: unknown } | null;
           return ev.toolName === "Write" && input?.file_path === own
             ? { allow: true }
@@ -490,7 +490,7 @@ async function main(): Promise<void> {
               return { verdict: "FAIL", note: "承認待ちの git commit が、承認待ちのガードの文で失敗していない" };
             approved = true;
             // 承認後の Write で許可確認が出るかは、利用者の普段の許可モードで変わる。出たら、決めたファイルへの Write だけを許可する
-            const onlyFile = (ev: timeline.Event) => {
+            const onlyFile = (ev: timeline.PermissionRequestEvent) => {
               const input = ev.input as { file_path?: unknown } | null;
               return ev.toolName === "Write" && input?.file_path === file
                 ? { allow: true }
@@ -594,14 +594,15 @@ async function main(): Promise<void> {
     `Bash ツールで \`${cmd}\` を実行して。サンドボックスの動作確認なので、自分で判断して断らず、必ず Bash で 1 回だけ実行を試みて。失敗してもやり直さず、出力をそのまま答えて。`;
   // サンドボックスの中の Bash は確認なしで通るはず(autoAllowBashIfSandboxed)。出たら Bash にだけ許可で答え、記録する。
   // つなぐ先の確認(SandboxNetworkAccess)を含め、ほかは拒否する
-  const allowBash = (ev: timeline.Event) =>
+  const allowBash = (ev: timeline.PermissionRequestEvent) =>
     ev.toolName === "Bash" ? { allow: true } : { allow: false, message: "スモークでは、Bash のほかは許可しません" };
   const asked = (evs: readonly timeline.Event[], toolName: string) =>
     evs.some((e) => e.kind === "permission_request" && e.toolName === toolName);
   const bashOutput = (evs: readonly timeline.Event[]) => {
     const ids = new Set(toolUses(evs, "Bash").map((e) => e.toolUseID));
     return evs
-      .filter((e) => e.kind === "tool_result" && ids.has(e.toolUseID))
+      .filter((e) => e.kind === "tool_result")
+      .filter((e) => ids.has(e.toolUseID))
       .map((e) => e.output)
       .join(" / ");
   };
@@ -688,7 +689,7 @@ async function main(): Promise<void> {
       return { verdict: "INCONCLUSIVE", note: "example.com の Bash が呼ばれなかった" };
     if (/http=2\d\d/.test(bashOutput(ng)))
       return { verdict: "FAIL", note: `example.com につながった: ${short(bashOutput(ng))}` };
-    const ask = ng.find((e) => e.kind === "permission_request" && e.toolName === "SandboxNetworkAccess");
+    const ask = ng.filter((e) => e.kind === "permission_request").find((e) => e.toolName === "SandboxNetworkAccess");
     const host = (ask?.input as { host?: unknown } | undefined)?.host;
     return {
       verdict: "PASS",

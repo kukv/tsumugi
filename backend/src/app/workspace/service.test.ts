@@ -11,10 +11,11 @@ import * as workspacetest from "./workspacetest/fake";
 const mustAbs = fspathtest.abs;
 const mustName = dws.newName;
 
+const locations = settings.newLocations([mustAbs("/repos/a"), mustAbs("/repos/b")], mustAbs("/ws"));
+
 // ready は置き場所が整った設定を返す。
 function ready(): workspacetest.Settings {
-  const l = settings.newLocations([mustAbs("/repos/a"), mustAbs("/repos/b")], mustAbs("/ws"));
-  return new workspacetest.Settings({ value: new settings.Settings({ locations: l }) });
+  return new workspacetest.Settings({ value: new settings.Settings({ locations }) });
 }
 
 describe("TestImportOnce", () => {
@@ -35,8 +36,8 @@ describe("TestImportOnce", () => {
     expect(r.items.length).toBe(1);
     expect(r.items[0]?.name).toEqual(found.name);
     expect(r.importedFlag).toBe(true);
-    expect(dirs.scanRoots[0]).toEqual(st.value.locations.workspaceRoot);
-    expect(dirs.scanRepos[0]).toEqual(st.value.locations.repoRoots);
+    expect(dirs.scanRoots[0]).toEqual(locations.workspaceRoot);
+    expect(dirs.scanRepos[0]).toEqual(locations.repoRoots);
 
     await svc.importOnce();
     expect(dirs.scanCalls).toBe(1);
@@ -96,7 +97,7 @@ describe("TestCreateUsesWorkspaceRoot", () => {
 
     st.value = ready().value;
     const w = await svc.create(mustName("alpha"));
-    expect(dirs.createRoots).toEqual([st.value.locations.workspaceRoot]);
+    expect(dirs.createRoots).toEqual([locations.workspaceRoot]);
     expect(w.dir).toEqual(mustAbs("/ws/alpha"));
     expect(r.items.length).toBe(1);
   });
@@ -122,8 +123,8 @@ describe("TestReposPassesRootsAndSkip", () => {
 
     st.value = ready().value;
     expect(await svc.repos()).toEqual(want);
-    expect(rs.roots).toEqual(st.value.locations.repoRoots);
-    expect(rs.skip).toEqual(st.value.locations.workspaceRoot);
+    expect(rs.roots).toEqual(locations.repoRoots);
+    expect(rs.skip).toEqual(locations.workspaceRoot);
   });
 });
 

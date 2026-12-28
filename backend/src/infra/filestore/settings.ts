@@ -1,33 +1,23 @@
 // 設定の保存。
+import type { z } from "zod";
 import type * as appsettings from "../../app/settings/repository";
 import type * as appworkspace from "../../app/workspace/service";
 import * as fspath from "../../domain/fspath/fspath";
 import * as settings from "../../domain/settings/settings";
-import * as decode from "./decode";
+import * as schema from "./schema";
 import type { Store } from "./store";
 import { corrupt } from "./workspace";
 
-export type SettingsRow = {
-  repoRoots: string[];
-  workspaceRoot: string;
-};
+export const settingsRow = schema.row({
+  repoRoots: schema.list(schema.text),
+  workspaceRoot: schema.text,
+});
+type SettingsRow = z.infer<typeof settingsRow>;
 
-export function decodeSettingsRow(v: unknown): SettingsRow {
-  const o = decode.object(v, "settingsRow");
-  return {
-    repoRoots: decode.stringList(o, "repoRoots", "settingsRow"),
-    workspaceRoot: decode.str(o, "workspaceRoot", "settingsRow"),
-  };
-}
-
-export function encodeSettingsRow(r: SettingsRow): Record<string, unknown> {
-  return { repoRoots: r.repoRoots, workspaceRoot: r.workspaceRoot };
-}
-
-// locations はどちらかの置き場所が空なら、未設定(zeroLocations)を返す。
-function locations(row: SettingsRow): settings.Locations {
+// locations はどちらかの置き場所が空なら、未設定(undefined)を返す。
+function locations(row: SettingsRow): settings.Locations | undefined {
   if (row.repoRoots.length === 0 || row.workspaceRoot === "") {
-    return settings.zeroLocations;
+    return undefined;
   }
   const roots = row.repoRoots.map((raw) => fspath.newAbs(raw));
   const workspaceRoot = fspath.newAbs(row.workspaceRoot);
@@ -55,8 +45,8 @@ export class SettingsRepository implements appsettings.Repository, appworkspace.
 
   save(s: settings.Settings): Promise<void> {
     const row: SettingsRow = {
-      repoRoots: s.locations.repoRoots.map((r) => r.toString()),
-      workspaceRoot: s.locations.workspaceRoot.toString(),
+      repoRoots: s.locations?.repoRoots.map((r) => r.toString()) ?? [],
+      workspaceRoot: s.locations?.workspaceRoot.toString() ?? "",
     };
     return this.store.update((st) => {
       st.settings = row;

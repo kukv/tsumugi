@@ -5,8 +5,8 @@ import * as branch from "../../domain/branch/branch";
 import { ConflictError, NotFoundError, ValidationError } from "../../domain/errors";
 import * as fspath from "../../domain/fspath/fspath";
 import * as model from "../../domain/model/model";
-import * as timeline from "../../domain/timeline/timeline";
 import * as fspathtest from "../../fspathtest/fspathtest";
+import * as timelinetest from "../../timelinetest/timelinetest";
 import { Recorder } from "../apptest/recorder";
 import * as attachmenttest from "../attachment/attachmenttest/fake";
 import { isQueued } from "../session/errors";
@@ -49,7 +49,7 @@ describe("TestSpawnDeliversFirstInstruction", () => {
     expect(sp.review).toBe(true);
     const d = at(calls, 3);
     expect(d.agent).toEqual(created.id);
-    expect(d.event).toEqual(message("lead", "", "README を直して"));
+    expect(d.event).toEqual(message("lead", undefined, "README を直して"));
     // 増やしたエージェントの worktree を、動いているリードの範囲に入れる
     expect(at(calls, 4).agent).toEqual(leadOf(tk).id);
   });
@@ -318,7 +318,7 @@ describe("TestMessageRoutes", () => {
     expect(calls.length).toBe(1);
     expect(at(calls, 0).method).toBe("Deliver");
     expect(at(calls, 0).agent).toEqual(leadOf(tk).id);
-    expect(at(calls, 0).event).toEqual(message("aurora", "", "終わりました"));
+    expect(at(calls, 0).event).toEqual(message("aurora", undefined, "終わりました"));
   });
 
   test("リード → エージェント", async () => {
@@ -327,7 +327,7 @@ describe("TestMessageRoutes", () => {
     const calls = e.log.calls();
     expect(calls.length).toBe(1);
     expect(at(calls, 0).agent).toEqual(br.id);
-    expect(at(calls, 0).event).toEqual(message("lead", "", "直して"));
+    expect(at(calls, 0).event).toEqual(message("lead", undefined, "直して"));
   });
 
   test("エージェント → 別のエージェント", async () => {
@@ -394,7 +394,7 @@ describe("TestSendFromUserCopiesToLead", () => {
     expect(at(calls, 0).agent).toEqual(br.id);
     expect(at(calls, 0).text).toBe("ここも見て");
     expect(at(calls, 1).agent).toEqual(leadOf(tk).id);
-    expect(at(calls, 1).event).toEqual(message("", "aurora", "ここも見て"));
+    expect(at(calls, 1).event).toEqual(message(undefined, "aurora", "ここも見て"));
   });
 
   test("添付はエージェントに渡し、リードには名前だけを知らせる", async () => {
@@ -403,7 +403,7 @@ describe("TestSendFromUserCopiesToLead", () => {
     await e.svc.sendFromUser(br.id, "", [file]);
     const calls = e.log.calls();
     expect(at(calls, 0).attachments).toEqual([file]);
-    expect(at(calls, 1).event).toEqual(message("", "aurora", "添付ファイル: 画面.png"));
+    expect(at(calls, 1).event).toEqual(message(undefined, "aurora", "添付ファイル: 画面.png"));
   });
 
   test("リード本人に送る: 知らせない", async () => {
@@ -475,7 +475,7 @@ describe("TestRewriteFromUser", () => {
       {
         method: "Deliver",
         agent: leadOf(tk).id,
-        event: message("", "aurora", "（前の発言を書き直しました）\nこう直して"),
+        event: message(undefined, "aurora", "（前の発言を書き直しました）\nこう直して"),
       },
     ]);
   });
@@ -551,7 +551,7 @@ describe("TestMembersText", () => {
   test("MembersText", () => {
     const br = newAgent("aurora");
     const zt = newAgent("warden-tf");
-    const app = newAgent("app").with({ branch: branch.zeroName });
+    const app = newAgent("app").with({ branch: undefined });
     const got = membersText([
       { agent: br, status: "working" },
       { agent: zt, status: "idle" },
@@ -662,7 +662,7 @@ describe("wsTools から Manager へ", () => {
     expect(env.cli.starts().length).toBe(1);
     expect(env.cli.last().sent()).toEqual(["［lead より］直して"]);
     expect(await env.tl.list(br.id)).toEqual([
-      new timeline.Event({ ...message("lead", "", "直して"), messageID: "m1" }),
+      timelinetest.event({ ...message("lead", undefined, "直して"), messageID: "m1" }),
     ]);
     expect(await env.box.list(br.id)).toEqual([]);
   });
@@ -682,7 +682,7 @@ describe("wsTools から Manager へ", () => {
         "受け付けました。相手を起動できなかったので溜めてあり、次に起動したときに届きます。送り直さないでください。",
       );
       expect(await env.box.list(br.id)).toEqual([
-        new timeline.Event({ ...message("lead", "", "直して"), messageID: "m1" }),
+        timelinetest.event({ ...message("lead", undefined, "直して"), messageID: "m1" }),
       ]);
       // 起動を試みてから溜めたことを、決まった文とキーで残す
       expect(start).toHaveBeenCalledTimes(1);
@@ -709,7 +709,7 @@ describe("TestSubmitSpec", () => {
     const calls = e.log.calls();
     expect(calls.map((c) => c.method)).toEqual(["Deliver"]);
     expect(at(calls, 0).agent).toEqual(leadOf(tk).id);
-    expect(at(calls, 0).event).toEqual(message("aurora", "", head + "ログインを直す"));
+    expect(at(calls, 0).event).toEqual(message("aurora", undefined, head + "ログインを直す"));
   });
 
   test("溜まっただけなら QueuedError をそのまま投げる", async () => {
@@ -748,7 +748,7 @@ describe("TestApproveTool", () => {
     expect(at(calls, 0).task).toEqual(tk.id);
     expect(at(calls, 0).worktree).toEqual(br.name);
     expect(at(calls, 1).agent).toEqual(br.id);
-    expect(at(calls, 1).event).toEqual(message("lead", "", notice));
+    expect(at(calls, 1).event).toEqual(message("lead", undefined, notice));
   });
 
   test("もう承認済みなら知らせを届けず、承認していないと返す", async () => {

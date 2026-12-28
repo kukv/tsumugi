@@ -9,10 +9,11 @@ import * as outcome from "../domain/outcome/outcome";
 import * as repo from "../domain/repo/repo";
 import { trimSpace } from "../domain/strings";
 import * as task from "../domain/task/task";
-import type * as timeline from "../domain/timeline/timeline";
+import * as timeline from "../domain/timeline/timeline";
 import type * as usage from "../domain/usage/usage";
 import * as workspace from "../domain/workspace/workspace";
 import type {
+  AgentView,
   AnswerInput,
   AttachmentView,
   BlockerView,
@@ -26,6 +27,7 @@ import type {
   QuestionView,
   RepoOptionView,
   TaskView,
+  ToolView,
   WindowView,
   WorkspaceView,
 } from "../rpc/views";
@@ -52,8 +54,8 @@ export function treeView(
 }
 
 export function taskView(t: task.Task, status: (id: agent.ID) => agent.Status, roots: readonly fspath.Abs[]): TaskView {
-  const agents = t.members().map((a) => {
-    // リードのリポは空の値なので、見出しもパスも空にする
+  const agents = t.members().map((a): AgentView => {
+    // リードはリポとブランチを持たないので、空にする
     const isAgent = a.role === "agent";
     return {
       id: a.id.toString(),
@@ -62,7 +64,7 @@ export function taskView(t: task.Task, status: (id: agent.ID) => agent.Status, r
       title: a.displayName(),
       repo: isAgent ? repo.label(a.repo, roots) : "",
       repoPath: isAgent ? a.repo.toString() : "",
-      branch: a.branch.toString(),
+      branch: isAgent ? (a.branch?.toString() ?? "") : "",
       worktree: a.worktree.toString(),
       status: status(a.id),
     };
@@ -72,7 +74,7 @@ export function taskView(t: task.Task, status: (id: agent.ID) => agent.Status, r
     name: t.name.toString(),
     title: t.displayName(),
     workspace: t.workspace.toString(),
-    model: t.choice.model.toString(),
+    model: t.choice.model?.toString() ?? "",
     effort: t.choice.effort,
     agents,
     outcomes: task.branchedWorktrees(t).map((w) => ({
@@ -90,44 +92,87 @@ function rawJSON(v: unknown): string {
 }
 
 export function itemViews(items: readonly timeline.Item[]): ItemView[] {
-  return items.map((it) => ({
+  return items.map(itemView);
+}
+
+// itemView は項目を画面の形にする。その種類に無い項目は、空の値で埋める。
+function itemView(it: timeline.Item): ItemView {
+  const blank: ItemView = {
     kind: it.kind,
     // UTC でミリ秒まで書く。画面は Date で読む
     at: it.at.toISOString(),
-    role: it.role,
-    text: it.text,
-    from: it.from,
-    to: it.to,
-    outgoing: it.isOutgoing(),
-    requestId: it.requestID,
-    toolName: it.toolName,
-    input: rawJSON(it.input),
-    permission: it.permission,
-    tools: it.tools.map((tl) => ({
-      id: tl.id,
-      name: tl.name,
-      label: tl.label(),
-      input: rawJSON(tl.input),
-      output: tl.output,
-      isError: tl.isError,
-      done: tl.done,
-      peer: tl.peer,
-      text: tl.text,
-    })),
-    questions: questionViews(it.questions, it.answers),
-    failure: it.failure,
-    messageId: it.messageID,
-    rewritable: it.rewritable,
-    attachments: it.attachments.map(attachmentView),
-  }));
+    role: "",
+    text: "",
+    from: "",
+    to: "",
+    outgoing: false,
+    requestId: "",
+    toolName: "",
+    input: "",
+    permission: "",
+    tools: [],
+    questions: [],
+    failure: "",
+    messageId: "",
+    rewritable: false,
+    attachments: [],
+  };
+  switch (it.kind) {
+    case "message":
+      return {
+        ...blank,
+        role: it.role ?? "",
+        text: it.text,
+        from: it.from ?? "",
+        to: it.to ?? "",
+        outgoing: timeline.isOutgoing(it),
+        failure: it.failure ?? "",
+        messageId: it.messageID ?? "",
+        rewritable: it.rewritable,
+        attachments: (it.attachments ?? []).map(attachmentView),
+      };
+    case "work":
+      return { ...blank, tools: it.tools.map(toolView) };
+    case "permission":
+      return { ...blank, ...requestView(it) };
+    case "question":
+      return { ...blank, ...requestView(it), questions: questionViews(it.questions, it.answers ?? new Map()) };
+    case "error":
+      return { ...blank, text: it.text };
+    case "compacted":
+    case "cleared":
+      return blank;
+    default:
+      return it satisfies never;
+  }
+}
+
+function requestView(
+  it: timeline.PermissionItem | timeline.QuestionItem,
+): Pick<ItemView, "requestId" | "toolName" | "input" | "permission"> {
+  return { requestId: it.requestID, toolName: it.toolName, input: rawJSON(it.input), permission: it.permission };
+}
+
+function toolView(tl: timeline.Tool): ToolView {
+  return {
+    id: tl.id,
+    name: tl.name,
+    label: tl.label(),
+    input: rawJSON(tl.input),
+    output: tl.output,
+    isError: tl.isError,
+    done: tl.done,
+    peer: tl.peer,
+    text: tl.text,
+  };
 }
 
 export function attachmentView(f: attachment.Attachment): AttachmentView {
   return { id: f.id.toString(), name: f.name.toString(), size: f.size, image: f.isImage() };
 }
 
-export function modelViews(ms: readonly model.Model[]): ModelView[] {
-  return ms.map((m) => ({ id: m.id.toString(), name: m.name, efforts: [...m.efforts] }));
+export function modelViews(ms: readonly model.Option[]): ModelView[] {
+  return ms.map((m) => ({ id: m.id?.toString() ?? "", name: m.name, efforts: [...m.efforts] }));
 }
 
 export function commandViews(cmds: readonly command.Command[]): CommandView[] {

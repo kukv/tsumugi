@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import * as agent from "../../domain/agent/agent";
 import { ConflictError, NotFoundError } from "../../domain/errors";
 import * as timeline from "../../domain/timeline/timeline";
+import * as timelinetest from "../../timelinetest/timelinetest";
 import { isQueued, QueuedError } from "./errors";
 import {
   cancelEvent,
@@ -154,7 +155,7 @@ describe("TestConcurrentSessionsKeepBoth", () => {
     }
 
     procs.forEach((p, i) => {
-      p.emit(new timeline.Event({ kind: "session", at: now, sessionID: sids[i] }));
+      p.emit(timelinetest.event({ kind: "session", at: now, sessionID: sids[i] }));
     });
 
     await waitFor(e, "both sessions saved", async () => {

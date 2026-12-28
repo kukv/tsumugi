@@ -102,7 +102,7 @@ const ws = (name: string, title = "") =>
     [],
     true,
     true,
-    title === "" ? workspace.zeroTitle : workspace.newTitle(title),
+    title === "" ? undefined : workspace.newTitle(title),
   );
 
 describe("TestWorkspaceRename", () => {
