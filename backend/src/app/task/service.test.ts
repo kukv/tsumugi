@@ -352,9 +352,10 @@ describe("TestCreateNeedBase", () => {
     // base を選ぶ前に保存しない
     expect(e.tasks.items).toEqual([]);
 
-    e.in = { ...e.in, repos: [{ repo: first(e.in.repos).repo, base: first(e.git.remote) }] };
+    const base = first(e.git.remote);
+    e.in = { ...e.in, repos: [{ repo: first(e.in.repos).repo, base }] };
     await e.svc.create(e.in);
-    expect(first(first(e.tasks.items).checkouts).base).toEqual(first(e.in.repos).base);
+    expect(first(first(e.tasks.items).checkouts).base).toEqual(base);
   });
 });
 

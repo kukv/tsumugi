@@ -79,7 +79,7 @@ describe("TestRewrite", () => {
     expect(await rewrite(e, "m2", "二の直し")).toEqual({ withdrawn: false, attachments: [] });
     expect(old.stops()).toBe(1);
     const [, opts] = e.cli.starts();
-    expect(opts?.resume.toString()).toBe("s1");
+    expect(opts?.resume?.toString()).toBe("s1");
     expect(opts?.resumeAt).toBe("A1");
     expect(e.cli.last().sent()).toEqual(["二の直し"]);
     expect(e.cli.last().sentMessageIDs()).toEqual(["m3"]);
@@ -112,7 +112,7 @@ describe("TestRewrite", () => {
     await turn(e, "一", "A1");
     await rewrite(e, "m1", "一の直し");
     const [, opts] = e.cli.starts();
-    expect(opts?.resume.isZero()).toBe(true);
+    expect(opts.resume).toBeUndefined();
     expect(opts?.resumeAt).toBe("");
     expect(e.cli.last().sent()).toEqual(["一の直し"]);
     expect(await texts(e)).toEqual(["一の直し"]);
@@ -281,7 +281,7 @@ describe("TestRewriteResends", () => {
     await emit(before, session("s1"));
     const e = await restarted(before);
     await send(e, "三");
-    expect(e.cli.starts()[0]?.resume.toString()).toBe("s1");
+    expect(e.cli.starts()[0]?.resume?.toString()).toBe("s1");
     expect(e.cli.starts()[0]?.resumeAt).toBe("A1");
     const sent = e.cli.last().sent();
     expect(sent[0]).toContain("取り消されました");
@@ -297,7 +297,7 @@ describe("TestRewriteResends", () => {
     const next = await restarted(e);
     await send(next, "三");
     const [opts] = next.cli.starts();
-    expect(opts?.resume.toString()).toBe("s1");
+    expect(opts?.resume?.toString()).toBe("s1");
     expect(opts?.resumeAt).toBe("");
     expect(next.cli.last().sent()).toEqual(["二の直し", "三"]);
   });
@@ -347,7 +347,7 @@ describe("TestRewriteResends", () => {
       lose(e);
       await waitStarts(e, 3);
       await waitFor(e, "resent", () => e.cli.last().sent().length === 2);
-      expect(e.cli.starts()[2]?.resume.isZero()).toBe(true);
+      expect(e.cli.starts()[2].resume).toBeUndefined();
       const [recap, fresh] = e.cli.last().sent();
       expect(recap).toContain("【利用者】\n一");
       expect(recap).not.toContain("二");
@@ -390,7 +390,7 @@ describe("TestRewriteLostTwice", () => {
       lose(e);
       await waitStarts(e, 3);
       await waitFor(e, "resent", () => e.cli.last().sent().includes("二の直し"));
-      expect(e.cli.starts()[2]?.resume.isZero()).toBe(true);
+      expect(e.cli.starts()[2].resume).toBeUndefined();
       const sent = e.cli.last().sent();
       expect(sent[0]).toContain("【利用者】\n一");
       expect(sent[0]).not.toContain("二");

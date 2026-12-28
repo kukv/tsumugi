@@ -32,7 +32,7 @@ export function sdkOptions(opts: StartOptions, parts: SdkParts): Options {
     settingsDelivery: "initialize",
   };
   if (opts.sandbox !== undefined) o.sandbox = sandboxSettings(opts.sandbox, sandboxEnv);
-  if (!opts.resume.isZero()) {
+  if (opts.resume !== undefined) {
     o.resume = opts.resume.toString();
     // 同じセッションのまま途中から続ける。forkSession は残した戻り先を使えなくするおそれがあり、
     // resumeDropsTurn は作業中に送った発言があると断られるので、付けない

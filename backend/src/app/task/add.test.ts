@@ -43,7 +43,7 @@ describe("TestAddByName", () => {
   test("候補の名前で足す", async () => {
     const { e, tk } = await addEnv();
 
-    const got = await e.svc.add(tk.id, "nimbus", branch.zeroName);
+    const got = await e.svc.add(tk.id, "nimbus", undefined);
     expect(got.added).toBe(true);
     expect(got.checkout.name.toString()).toBe("nimbus");
     expect(got.checkout.worktree).toEqual(abs(`${taskDir}/nimbus`));
@@ -69,7 +69,7 @@ describe("TestAddExisting", () => {
     test(tc.name, async () => {
       const { e, tk } = await addEnv();
 
-      const got = await e.svc.add(tk.id, tc.ref, branch.zeroName);
+      const got = await e.svc.add(tk.id, tc.ref, undefined);
       expect(got.added).toBe(false);
       expect(got.checkout).toEqual(at(tk.checkouts, 0));
       expect(e.repos.calls).toBe(0);
@@ -86,7 +86,7 @@ describe("TestAddExistingUnderOtherName", () => {
     e.repos.items = [repo.judge(abs("/r/a/aurora"), true)];
 
     // 名前 aurora のチェックアウトは無いので、候補から引いて fetch したあと、パスで今あるものと分かる
-    const got = await e.svc.add(tk.id, "aurora", branch.zeroName);
+    const got = await e.svc.add(tk.id, "aurora", undefined);
     expect(got.added).toBe(false);
     expect(got.checkout.name.toString()).toBe("a-aurora");
     expect(got.checkout).toEqual(at(tk.checkouts, 0));
@@ -100,7 +100,7 @@ describe("TestAddNameClash", () => {
   test("今あるチェックアウトと名前がぶつかる", async () => {
     const { e, tk } = await addEnv();
 
-    const got = await e.svc.add(tk.id, path("/r/b/aurora"), branch.zeroName);
+    const got = await e.svc.add(tk.id, path("/r/b/aurora"), undefined);
     expect(got.added).toBe(true);
     expect(got.checkout.name.toString()).toBe("b-aurora");
     expect(got.checkout.worktree).toEqual(abs(`${taskDir}/b-aurora`));
@@ -115,7 +115,7 @@ describe("TestAddBranchTaken", () => {
     const published = e.pub.events().length;
     e.git.addBranch(abs(nimbus), fixLogin);
 
-    const err = await caught(e.svc.add(tk.id, "nimbus", branch.zeroName));
+    const err = await caught(e.svc.add(tk.id, "nimbus", undefined));
     expect(err).toBeInstanceOf(ConflictError);
     expect(messageOf(err)).toBe(
       `いまの状態ではできません: 同じ名前のブランチが ${path(nimbus)} にすでにあります: fix-login`,
@@ -130,7 +130,7 @@ describe("TestAddDirTaken", () => {
     const { e, tk } = await addEnv();
     e.dirs.add(abs(`${taskDir}/nimbus`));
 
-    const err = await caught(e.svc.add(tk.id, "nimbus", branch.zeroName));
+    const err = await caught(e.svc.add(tk.id, "nimbus", undefined));
     expect(err).toBeInstanceOf(ConflictError);
     expect(messageOf(err)).toBe(
       `いまの状態ではできません: 同じ名前のディレクトリがタスクの中にすでにあります: ${path(`${taskDir}/nimbus`)}`,
@@ -147,7 +147,7 @@ describe("TestAddWorktreeFails", () => {
     const boom = new Error("boom");
     e.git.errs.set("AddDetachedWorktree", boom);
 
-    await expect(e.svc.add(tk.id, "nimbus", branch.zeroName)).rejects.toBe(boom);
+    await expect(e.svc.add(tk.id, "nimbus", undefined)).rejects.toBe(boom);
     expect(e.dirs.removed).toEqual([abs(`${taskDir}/nimbus`)]);
     expect((await e.tasks.find(tk.id)).checkouts.length).toBe(2);
     expect(e.pub.events()).toEqual([]);
@@ -160,7 +160,7 @@ describe("TestAddSaveFails", () => {
     const boom = new Error("boom");
     e.tasks.updateErr = boom;
 
-    await expect(e.svc.add(tk.id, "nimbus", branch.zeroName)).rejects.toBe(boom);
+    await expect(e.svc.add(tk.id, "nimbus", undefined)).rejects.toBe(boom);
     const rm = at(e.git.called("RemoveWorktree"), 0);
     expect(rm.repoDir).toEqual(abs(nimbus));
     expect(rm.path).toEqual(abs(`${taskDir}/nimbus`));
@@ -175,7 +175,7 @@ describe("TestAddSolo", () => {
     const tk = await legacySolo(e);
     e.repos.items = [repo.judge(abs(nimbus), true)];
 
-    const err = await caught(e.svc.add(tk.id, "nimbus", branch.zeroName));
+    const err = await caught(e.svc.add(tk.id, "nimbus", undefined));
     expect(err).toBeInstanceOf(ConflictError);
     expect(messageOf(err)).toBe("いまの状態ではできません: ソロのタスクにはリポジトリを追加できません");
     expect(e.repos.calls).toBe(0);
@@ -188,7 +188,7 @@ describe("TestAddFetchFails", () => {
     const { e, tk } = await addEnv();
     e.git.errs.set("Fetch", new Error("offline"));
 
-    const err = await caught(e.svc.add(tk.id, "nimbus", branch.zeroName));
+    const err = await caught(e.svc.add(tk.id, "nimbus", undefined));
     expect(err).toBeInstanceOf(FetchFailedError);
     expect(e.git.called("AddDetachedWorktree")).toEqual([]);
     expect(e.pub.events()).toEqual([]);
@@ -201,7 +201,7 @@ describe("TestAddNeedBase", () => {
     e.git.defaultName = branch.zeroName;
     e.git.remote = [branch.newName("main"), branch.newName("develop")];
 
-    const err = await caught(e.svc.add(tk.id, "nimbus", branch.zeroName));
+    const err = await caught(e.svc.add(tk.id, "nimbus", undefined));
     expect(err).toBeInstanceOf(ConflictError);
     expect(messageOf(err)).toBe(
       `いまの状態ではできません: ${path(nimbus)} のデフォルトブランチが分かりません。候補: main, develop。base に選んだものを渡して呼び直してください`,
@@ -214,7 +214,7 @@ describe("TestAddNeedBase", () => {
     e.git.defaultName = branch.zeroName;
     e.git.remote = [];
 
-    const err = await caught(e.svc.add(tk.id, "nimbus", branch.zeroName));
+    const err = await caught(e.svc.add(tk.id, "nimbus", undefined));
     expect(err).toBeInstanceOf(ConflictError);
     expect(messageOf(err)).toBe(
       `いまの状態ではできません: ${path(nimbus)} のリモートにブランチがありません。空のリポジトリなら、最初のコミットを push してから追加してください`,

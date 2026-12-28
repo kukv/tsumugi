@@ -286,7 +286,7 @@ describe("TestSpawnDecidesBranch", () => {
     expect(a1.branch).toEqual(br);
     expect(await taskBranch(e, tk.id)).toEqual(br);
     // 決まったあとは省いても同じ名前になる
-    const a2 = await e.svc.spawn(tk.id, "stratus", branch.zeroName, title, true);
+    const a2 = await e.svc.spawn(tk.id, "stratus", undefined, title, true);
     expect(a2.branch).toEqual(br);
   });
 });
@@ -298,7 +298,7 @@ describe("TestSpawnWithoutBranchTouchesNothing", () => {
     const switches = e.git.called("SwitchCreate").length;
     const adds = e.git.called("AddDetachedWorktree").length;
 
-    expect(await caught(e.svc.spawn(tk.id, "aurora", branch.zeroName, title, true))).toBeInstanceOf(ValidationError);
+    expect(await caught(e.svc.spawn(tk.id, "aurora", undefined, title, true))).toBeInstanceOf(ValidationError);
     expect(e.git.called("SwitchCreate").length).toBe(switches);
     expect(e.git.called("AddDetachedWorktree").length).toBe(adds);
     const saved = await e.tasks.find(tk.id);
@@ -438,13 +438,13 @@ describe("TestRequireSpawnable", () => {
   test("ブランチ名が決まっていれば git に触れない", async () => {
     const { e, tk } = await spawnableEnv();
     await e.tasks.save(task.withBranch(tk, br));
-    await e.svc.requireSpawnable(tk.id, "nimbus", branch.zeroName);
+    await e.svc.requireSpawnable(tk.id, "nimbus", undefined);
     expect(e.git.calls).toEqual([]);
   });
 
   test("ブランチ名が決まっておらず、渡していなければ ValidationError", async () => {
     const { e, tk } = await spawnableEnv();
-    const err = await caught(e.svc.requireSpawnable(tk.id, "nimbus", branch.zeroName));
+    const err = await caught(e.svc.requireSpawnable(tk.id, "nimbus", undefined));
     expect(err).toBeInstanceOf(ValidationError);
     expect(messageOf(err)).toBe("入力が正しくありません: ブランチ名を決めて渡してください");
     expect(e.git.calls).toEqual([]);

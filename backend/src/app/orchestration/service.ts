@@ -29,18 +29,18 @@ export type Added = {
 // Spawner はタスクにリポを足し、エージェントを 1 体増やし、まだブランチの無いエージェントのブランチを切り、エージェントの spec を承認する。
 // 実装は task.Service。
 export interface Spawner {
-  // add の ref はリポの名前か本体の絶対パス。base はデフォルトブランチで、渡していなければ空の値。
+  // add の ref はリポの名前か本体の絶対パス。base はデフォルトブランチで、渡していなければ undefined。
   // もうタスクにあれば何もせず、今のチェックアウトを added: false で返す。
-  add(id: task.ID, ref: string, base: branch.Name, signal?: AbortSignal): Promise<Added>;
+  add(id: task.ID, ref: string, base: branch.Name | undefined, signal?: AbortSignal): Promise<Added>;
   // requireSpawnable は ref(add と同じ)のリポに spawn できるかを、リポを足す前に分かる理由で確かめる。何も書き換えない。
-  requireSpawnable(id: task.ID, ref: string, proposed: branch.Name, signal?: AbortSignal): Promise<void>;
-  // spawn の ref はチェックアウトの名前かリポのフルパス。proposed はブランチ名で、渡していなければ空の値。
+  requireSpawnable(id: task.ID, ref: string, proposed: branch.Name | undefined, signal?: AbortSignal): Promise<void>;
+  // spawn の ref はチェックアウトの名前かリポのフルパス。proposed はブランチ名で、渡していなければ undefined。
   // title は画面に出す表示名。
   // review が真なら作るエージェントを承認待ちに、偽なら承認済みにする。
   spawn(
     id: task.ID,
     ref: string,
-    proposed: branch.Name,
+    proposed: branch.Name | undefined,
     title: agent.Title,
     review: boolean,
     signal?: AbortSignal,
@@ -117,7 +117,7 @@ export class Service implements WsHandlers {
     const t = await this.deps.tasks.findByAgent(caller, signal);
     task.requireLead(t, caller);
     await this.deps.spawner.requireSpawnable(t.id, input.repo, input.branch, signal);
-    const added = await this.deps.spawner.add(t.id, input.repo, branch.zeroName, signal);
+    const added = await this.deps.spawner.add(t.id, input.repo, undefined, signal);
     try {
       const a = await spawnKeeping(this.deps, t.id, added, input, review, signal);
       try {

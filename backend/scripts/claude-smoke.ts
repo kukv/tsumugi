@@ -166,7 +166,7 @@ async function main(): Promise<void> {
       throw new Error("スモークの偽の ws_spawn なので、エージェントは作りません");
     },
     async add(caller, input) {
-      calls.push({ tool: "ws_add", caller: caller.toString(), args: `${input.repo} ${input.base.toString()}` });
+      calls.push({ tool: "ws_add", caller: caller.toString(), args: `${input.repo} ${input.base?.toString() ?? ""}` });
       if (onAdd !== undefined) return onAdd(input);
       throw new Error("スモークの偽の ws_add なので、リポは足しません");
     },
@@ -190,7 +190,7 @@ async function main(): Promise<void> {
     cwd: fspath.newAbs(wt),
     systemPrompt: "あなたは tsumugi のスモークテスト用のエージェント。頼まれたことだけを短く行う。",
     choice,
-    resume: agent.zeroSessionID,
+    resume: undefined,
     resumeAt: "",
     pluginDir: fspath.newAbs(pluginDir),
     env,
@@ -214,7 +214,7 @@ async function main(): Promise<void> {
     cwd: fspath.newAbs(taskDir),
     systemPrompt: "あなたは tsumugi のスモークテスト用のリード。頼まれたことだけを短く行う。",
     choice,
-    resume: agent.zeroSessionID,
+    resume: undefined,
     resumeAt: "",
     pluginDir: fspath.newAbs(pluginDir),
     env: [],

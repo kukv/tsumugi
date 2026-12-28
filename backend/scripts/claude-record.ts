@@ -9,7 +9,6 @@ import { existsSync, realpathSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir, userInfo } from "node:os";
 import path from "node:path";
 import type { StartOptions } from "../src/app/session/cli";
-import * as agent from "../src/domain/agent/agent";
 import { errorText } from "../src/domain/errors";
 import * as fspath from "../src/domain/fspath/fspath";
 import * as model from "../src/domain/model/model";
@@ -187,7 +186,7 @@ async function record(sc: Scenario, bin: string, pluginDir: string): Promise<voi
     cwd: fspath.newAbs(work),
     systemPrompt: "あなたは tsumugi の録画用のエージェント。頼まれたことだけを短く行う。",
     choice: new model.Choice({ model: model.newID("haiku"), effort: "" }),
-    resume: agent.zeroSessionID,
+    resume: undefined,
     resumeAt: "",
     pluginDir: fspath.newAbs(pluginDir),
     env: [],

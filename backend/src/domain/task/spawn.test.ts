@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import * as fspathtest from "../../fspathtest/fspathtest";
 import * as agent from "../agent/agent";
-import * as branch from "../branch/branch";
 import { ConflictError, ValidationError } from "../errors";
 import {
   addPlanned,
@@ -104,12 +103,12 @@ describe("TestRequireSpawnable", () => {
     const tk = leadTask("github.com/kukv/aurora");
     expect(task.requireSpawnable(tk, mustBranch("align-url"))).toEqual(mustBranch("align-url"));
     const decided = tk.with({ branch: mustBranch("align-url") });
-    expect(task.requireSpawnable(decided, branch.zeroName)).toEqual(mustBranch("align-url"));
+    expect(task.requireSpawnable(decided, undefined)).toEqual(mustBranch("align-url"));
   });
 
   test("ブランチ名が決まっておらず、渡していなければ ValidationError", () => {
     const tk = leadTask("github.com/kukv/aurora");
-    expect(() => task.requireSpawnable(tk, branch.zeroName)).toThrow(ValidationError);
+    expect(() => task.requireSpawnable(tk, undefined)).toThrow(ValidationError);
   });
 
   test("決まった名前と違えば ConflictError", () => {

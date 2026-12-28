@@ -14,7 +14,7 @@ const dirTaken = "同じ名前のディレクトリがタスクの中にすで�
 
 // add は ref(チェックアウトの名前か、リポの名前か本体の絶対パス)のリポを、リードのいるタスクに足して保存し、
 // TaskChanged を発行する。もうあるリポなら何もせず、今のチェックアウトを added: false で返す。
-// base はデフォルトブランチの代わりに使うブランチ(空の値なら自動)。
+// base はデフォルトブランチの代わりに使うブランチ(undefined なら自動)。
 // ソロのタスクは fetch の前に ConflictError で断る。
 // デフォルトブランチが分からないときの NeedBaseError は、候補と次にすることを書いた ConflictError(cause に元のエラー)に包む。
 // 候補が無い(リモートにブランチが無い、空のリポ)ときは、選べるものが無いので、最初のコミットを push するよう書く。
@@ -25,7 +25,7 @@ export async function add(
   mu: Serial,
   id: task.ID,
   ref: string,
-  base: branch.Name,
+  base: branch.Name | undefined,
   signal?: AbortSignal,
 ): Promise<Added> {
   const first = await d.tasks.find(id, signal);
@@ -73,7 +73,12 @@ export function existingCheckout(t: task.Task, ref: string): task.Checkout | und
 }
 
 // pickOrAsk は r を fetch して base を決める。NeedBaseError は、道具に読ませる ConflictError に包み直す。
-async function pickOrAsk(d: Deps, r: repo.Path, base: branch.Name, signal?: AbortSignal): Promise<task.Pick[]> {
+async function pickOrAsk(
+  d: Deps,
+  r: repo.Path,
+  base: branch.Name | undefined,
+  signal?: AbortSignal,
+): Promise<task.Pick[]> {
   try {
     return await pick(d, [{ repo: r, base }], signal);
   } catch (e) {

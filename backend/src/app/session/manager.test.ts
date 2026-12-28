@@ -45,7 +45,7 @@ describe("TestSendStartsWithResume", () => {
 
     const starts = e.cli.starts();
     expect(starts.length).toBe(1);
-    expect(starts[0]?.resume.toString()).toBe("s1");
+    expect(starts[0]?.resume?.toString()).toBe("s1");
     expect(starts[0]?.cwd).toEqual(e.a.worktree);
     expect(e.cli.last().sent()).toEqual(["hello"]);
     const evs = await events(e);
@@ -73,7 +73,7 @@ describe("TestSendFirstTimeNoResume", () => {
 
     const starts = e.cli.starts();
     expect(starts.length).toBe(1);
-    expect(starts[0].resume.isZero()).toBe(true);
+    expect(starts[0].resume).toBeUndefined();
     e.cli.last().emit(new timeline.Event({ kind: "session", at: now, sessionID: "s2" }));
     await waitFor(e, "session saved", async () => {
       const tk = await e.store.findByAgent(e.id);
@@ -367,7 +367,7 @@ describe("TestProcessDiesWhileWaiting", () => {
     await send(e, "again");
     const starts = e.cli.starts();
     expect(starts.length).toBe(2);
-    expect(starts[1].resume.toString()).toBe("s1");
+    expect(starts[1].resume?.toString()).toBe("s1");
     expect(e.cli.last().sent()).toEqual(["again"]);
   });
 });
@@ -704,7 +704,7 @@ describe("Review Focus", () => {
     await send(e, "again");
     const starts = e.cli.starts();
     expect(starts.length).toBe(2);
-    expect(starts[1].resume.toString()).toBe("s1");
+    expect(starts[1].resume?.toString()).toBe("s1");
     expect(e.cli.last().sent()).toEqual(["［tsumugi アプリより］知らせ", "again"]);
     expect(await queued(e)).toEqual([]);
   });
@@ -721,7 +721,7 @@ describe("Review Focus", () => {
     await settle();
 
     expect(e.cli.starts().length).toBe(2);
-    expect(e.cli.starts()[1].resume.isZero()).toBe(true);
+    expect(e.cli.starts()[1].resume).toBeUndefined();
     const sid = (await e.store.findByAgent(e.id)).agent(e.id).session();
     expect(sid).toBeUndefined();
     const kinds = (await events(e)).map((ev) => ev.kind);

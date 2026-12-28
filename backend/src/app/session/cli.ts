@@ -33,8 +33,8 @@ export type StartOptions = {
   readonly systemPrompt: string;
   // モデルとエフォート。既定のものは付けない。
   readonly choice: model.Choice;
-  // isZero なら付けない。
-  readonly resume: agent.SessionID;
+  // undefined なら付けない。
+  readonly resume: agent.SessionID | undefined;
   // 再開するとき、この ID の記録までを覚えた状態で始める(時系列の messageID)。空なら最後まで。resume が無ければ使わない。
   readonly resumeAt: string;
   // スキルだけを入れたプラグインのディレクトリ。

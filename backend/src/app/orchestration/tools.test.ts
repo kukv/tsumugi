@@ -393,13 +393,13 @@ describe("TestSpawnForwardsToSocket", () => {
         review: false,
       },
     ]);
-    // branch は任意の引数。省くとゼロ値のまま渡す
+    // branch は任意の引数。省くと undefined のまま渡す
     const res2 = await callTool(tools, "ws_spawn", { repo: "stratus", title: "修正", instruction: "直して" });
     expect(res2.isError).toBe(false);
     expect(calls[1]).toEqual({
       op: "spawn",
       caller,
-      input: { repo: "stratus", title: agent.newTitle("修正"), branch: branch.zeroName, instruction: "直して" },
+      input: { repo: "stratus", title: agent.newTitle("修正"), branch: undefined, instruction: "直して" },
       review: false,
     });
   });
@@ -418,7 +418,7 @@ describe("TestSpawnForwardsToSocket", () => {
       {
         op: "spawn",
         caller,
-        input: { repo: "aurora", title: agent.newTitle("修正"), branch: branch.zeroName, instruction: "直して" },
+        input: { repo: "aurora", title: agent.newTitle("修正"), branch: undefined, instruction: "直して" },
         review: true,
       },
     ]);
@@ -441,7 +441,7 @@ function nimbusAdded(added: boolean): Added {
 }
 
 describe("TestAddForwards", () => {
-  test("base を省くとゼロ値、渡せばその名前で h.add に渡し、addedText を返す", async () => {
+  test("base を省くと undefined、渡せばその名前で h.add に渡し、addedText を返す", async () => {
     const caller = agent.newID();
     const { h, calls } = fakeHandlers({ added: nimbusAdded(true) });
     const tools = wsTools("lead", caller, h, false);
@@ -449,7 +449,7 @@ describe("TestAddForwards", () => {
     expect(res).toEqual({ text: addedText(nimbusAdded(true)), isError: false });
     await callTool(tools, "ws_add", { repo: "nimbus", base: "develop" });
     expect(calls).toEqual([
-      { op: "add", caller, input: { repo: "nimbus", base: branch.zeroName } },
+      { op: "add", caller, input: { repo: "nimbus", base: undefined } },
       { op: "add", caller, input: { repo: "nimbus", base: branch.newName("develop") } },
     ]);
   });

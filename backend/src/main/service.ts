@@ -69,7 +69,7 @@ import {
 // warnings は起動時に集めた警告(画面の帯に出す)。list は集めた警告、ready は版の確かめが終わると解決する(reject しない)。
 // 版の確かめは窓を出したあとまで続くので、list にはそのあいだも足される。
 // countRepos はフォルダがあるかと、その下のリポジトリの数を返す(infra/reposcan の count)。
-// suggestedRepoRoot はリポジトリの置き場所の候補として出す ghq root(分からなければ空の値)。
+// suggestedRepoRoot はリポジトリの置き場所の候補として出す ghq root(分からなければ undefined)。
 // pickFolder はフォルダを選ぶダイアログを出し、選んだパスを返す(取り消したら空の配列)。
 // openExternal は URL を既定のブラウザで開き、開けたかを返す。
 // openPath はファイルを既定のアプリで開き、開けたかを返す。
@@ -84,7 +84,7 @@ export type Deps = {
   readonly attention: Watcher;
   readonly warnings: { readonly list: readonly string[]; readonly ready: Promise<void> };
   readonly countRepos: (root: fspath.Abs) => Promise<{ exists: boolean; repos: number }>;
-  readonly suggestedRepoRoot: fspath.Abs;
+  readonly suggestedRepoRoot: fspath.Abs | undefined;
   readonly pickFolder: () => Promise<string[]>;
   readonly openExternal: (url: string) => boolean;
   readonly openPath: (path: string) => boolean;
@@ -397,7 +397,7 @@ export class Service {
   // ワークスペースの置き場所の中にリポジトリがあるかは画面だけが確かめ、ここでは見ない。
   async saveLocations(input: LocationsInput): Promise<void> {
     const roots = input.repoRoots.map((raw) => fspath.newAbs(raw));
-    // 空ならゼロ値のまま(newLocations が入力の誤りにする)
+    // 空なら空の値のまま(newLocations が入力の誤りにする)
     const wsRoot = input.workspaceRoot === "" ? fspath.zeroAbs : fspath.newAbs(input.workspaceRoot);
     const l = settings.newLocations(roots, wsRoot);
     await this.d.settings.saveLocations(l);
@@ -413,7 +413,7 @@ export class Service {
 
   // suggestedRepoRoot はリポジトリの置き場所の候補(ghq root)を返す。分からなければ空。
   suggestedRepoRoot(): string {
-    return this.d.suggestedRepoRoot.toString();
+    return this.d.suggestedRepoRoot?.toString() ?? "";
   }
 
   // pickFolder はフォルダを選ぶダイアログを出し、選んだフォルダの絶対パスを返す。取り消したら空。
@@ -440,7 +440,7 @@ export class Service {
   }
 }
 
-// createInput は画面の入力を値オブジェクトにする。base が空なら空の値(デフォルトブランチを使う)のまま。
+// createInput は画面の入力を値オブジェクトにする。base が空なら undefined(デフォルトブランチを使う)にする。
 export function createInput(input: CreateTaskInput): CreateInput {
   const ws = workspace.newName(input.workspace);
   const name = task.newName(input.name);
@@ -448,10 +448,10 @@ export function createInput(input: CreateTaskInput): CreateInput {
   return { workspace: ws, name, repos };
 }
 
-// repoChoices は画面で選んだリポを値オブジェクトにする。base が空なら空の値(デフォルトブランチを使う)のまま。
+// repoChoices は画面で選んだリポを値オブジェクトにする。base が空なら undefined(デフォルトブランチを使う)にする。
 function repoChoices(input: readonly RepoInput[]): RepoChoice[] {
   return input.map((ri) => ({
     repo: repo.newPath(ri.repo),
-    base: ri.base === "" ? branch.zeroName : branch.newName(ri.base),
+    base: ri.base === "" ? undefined : branch.newName(ri.base),
   }));
 }

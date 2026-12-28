@@ -33,7 +33,7 @@ describe("TestLostSessionRestartsWithRecap", () => {
     await waitStarts(e, 2);
     await waitFor(e, "resent", () => e.cli.last().sent().length === 3);
 
-    expect(e.cli.starts()[1].resume.isZero()).toBe(true);
+    expect(e.cli.starts()[1].resume).toBeUndefined();
     const sent = e.cli.last().sent();
     expect(sent[0].startsWith("［tsumugi アプリより］")).toBe(true);
     expect(sent[0]).toContain("昔の依頼");

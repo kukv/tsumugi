@@ -28,16 +28,16 @@ describe("TestResolveBranch", () => {
   const z = branch.zeroName;
   const tests: [
     string,
-    { decided: branch.Name; proposed: branch.Name; want: branch.Name; err?: ErrorClass; msg?: string },
+    { decided: branch.Name; proposed: branch.Name | undefined; want: branch.Name; err?: ErrorClass; msg?: string },
   ][] = [
     ["最初の名前に決まる", { decided: z, proposed: fix, want: fix }],
-    ["決まっていれば省ける", { decided: fix, proposed: z, want: fix }],
+    ["決まっていれば省ける", { decided: fix, proposed: undefined, want: fix }],
     ["同じ名前はそのまま", { decided: fix, proposed: fix, want: fix }],
     [
       "決まっておらず、渡していない",
       {
         decided: z,
-        proposed: z,
+        proposed: undefined,
         want: z,
         err: ValidationError,
         msg: "入力が正しくありません: ブランチ名を決めて渡してください",

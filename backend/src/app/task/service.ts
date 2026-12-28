@@ -111,7 +111,7 @@ export type CreateInput = {
 // RepoChoice はタスクを作るときに選んだリポ。
 export type RepoChoice = {
   readonly repo: repo.Path;
-  readonly base: branch.Name; // 空の値なら自動(デフォルトブランチ)
+  readonly base: branch.Name | undefined; // undefined なら自動(デフォルトブランチ)
 };
 
 // Service が使うもの。
@@ -423,18 +423,18 @@ export class Service {
   }
 
   // add.ts(mu は fetch のあとで本体が取る)
-  add(id: task.ID, ref: string, base: branch.Name, signal?: AbortSignal): Promise<Added> {
+  add(id: task.ID, ref: string, base: branch.Name | undefined, signal?: AbortSignal): Promise<Added> {
     return addImpl.add(this.deps, this.mu, id, ref, base, signal);
   }
 
   // spawn.ts
-  requireSpawnable(id: task.ID, ref: string, proposed: branch.Name, signal?: AbortSignal): Promise<void> {
+  requireSpawnable(id: task.ID, ref: string, proposed: branch.Name | undefined, signal?: AbortSignal): Promise<void> {
     return spawnImpl.requireSpawnable(this.deps, id, ref, proposed, signal);
   }
   spawn(
     id: task.ID,
     ref: string,
-    proposed: branch.Name,
+    proposed: branch.Name | undefined,
     title: agent.Title,
     review: boolean,
     signal?: AbortSignal,
@@ -447,10 +447,11 @@ export class Service {
 
 // pick は選んだリポを全部 fetch し、base を決める。
 export async function pick(d: Deps, repos: readonly RepoChoice[], signal?: AbortSignal): Promise<task.Pick[]> {
-  const picks: task.Pick[] = repos.map((c) => ({ repo: c.repo, repoDir: c.repo.dir(), base: c.base }));
-  await fetchAll(d, picks, signal);
-  for (const [i, p] of picks.entries()) {
-    picks[i] = { ...p, base: await resolveBase(d, p.repo, p.repoDir, p.base, signal) };
+  const chosen = repos.map((c) => ({ repo: c.repo, repoDir: c.repo.dir(), base: c.base }));
+  await fetchAll(d, chosen, signal);
+  const picks: task.Pick[] = [];
+  for (const c of chosen) {
+    picks.push({ ...c, base: await resolveBase(d, c.repo, c.repoDir, c.base, signal) });
   }
   return picks;
 }
@@ -458,7 +459,7 @@ export async function pick(d: Deps, repos: readonly RepoChoice[], signal?: Abort
 // fetchAll は全部のリポを fetch し、失敗したリポを理由ごと全部集めて FetchFailedError で投げる。
 // 素通しすると internal になり、利用者に理由が見えないため、包み直す。
 // 取り消されたときは、利用者に見せる失敗ではないので signal.reason をそのまま投げる。
-async function fetchAll(d: Deps, picks: readonly task.Pick[], signal?: AbortSignal): Promise<void> {
+async function fetchAll(d: Deps, picks: readonly Omit<task.Pick, "base">[], signal?: AbortSignal): Promise<void> {
   const repos: repo.Path[] = [];
   const causes: unknown[] = [];
   for (const p of picks) {
@@ -478,10 +479,10 @@ async function resolveBase(
   d: Deps,
   r: repo.Path,
   repoDir: fspath.Abs,
-  base: branch.Name,
+  base: branch.Name | undefined,
   signal?: AbortSignal,
 ): Promise<branch.Name> {
-  if (!base.isZero()) return base;
+  if (base !== undefined) return base;
   try {
     return await d.git.defaultBranch(repoDir, signal);
   } catch (e) {

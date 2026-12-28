@@ -6,17 +6,17 @@ import type * as fspath from "../fspath/fspath";
 import { inUse, sameDir } from "./checkout";
 import type { Task } from "./task";
 
-// proposed(渡していなければ空の値)から、このタスクで使うブランチ名を返す。
+// proposed(渡していなければ undefined)から、このタスクで使うブランチ名を返す。
 // まだ決まっていなければ proposed に決め、渡していなければ ValidationError。
 // 決まっていれば proposed は省けて、違う名前なら ConflictError。
-export function resolveBranch(t: Task, proposed: branch.Name): branch.Name {
+export function resolveBranch(t: Task, proposed: branch.Name | undefined): branch.Name {
   if (t.branch.isZero()) {
-    if (proposed.isZero()) {
+    if (proposed === undefined) {
       throw new ValidationError("ブランチ名を決めて渡してください");
     }
     return proposed;
   }
-  if (!proposed.isZero() && !proposed.equals(t.branch)) {
+  if (proposed !== undefined && !proposed.equals(t.branch)) {
     throw new ConflictError(`このタスクのブランチ名は ${t.branch.toString()} に決まっています`);
   }
   return t.branch;

@@ -125,8 +125,8 @@ export async function compose(host: Host, sys: System): Promise<Composed> {
   await sys.importEnv();
 
   const support = sys.appSupportDir();
-  // 置き場所の候補に使う。ghq が無ければ空の値のままにする
-  const ghqRoot = await sys.ghqRoot().catch((): fspath.Abs => fspath.zeroAbs);
+  // 置き場所の候補に使う。ghq が無ければ undefined のままにする
+  const ghqRoot = await sys.ghqRoot().catch(() => undefined);
   const { store, warning } = filestore.open(support);
   if (warning !== "") warnings.push(warning);
   const pluginDir = support.join("claude-plugin");
@@ -355,7 +355,7 @@ function probeOptions(cwd: fspath.Abs, pluginDir: fspath.Abs): StartOptions {
     cwd,
     systemPrompt: "",
     choice: model.defaultChoice,
-    resume: agent.zeroSessionID,
+    resume: undefined,
     resumeAt: "",
     pluginDir,
     env: [],

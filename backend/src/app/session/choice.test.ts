@@ -60,7 +60,7 @@ describe("モデルとエフォートの切り替え", () => {
     expect(first.sent()).toEqual(["1 通目"]);
     const [, second] = e.cli.starts();
     expect(second?.choice).toEqual(choice("opus", ""));
-    expect(second?.resume.toString()).toBe("s1");
+    expect(second?.resume?.toString()).toBe("s1");
     expect(e.cli.last().sent()).toEqual(["2 通目"]);
   });
 

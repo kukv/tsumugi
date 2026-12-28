@@ -13,7 +13,7 @@ function opts(): StartOptions {
     cwd: fspathtest.abs("/work/task/repo"),
     systemPrompt: "あなたはエージェント",
     choice: model.defaultChoice,
-    resume: agent.zeroSessionID,
+    resume: undefined,
     resumeAt: "",
     pluginDir: fspathtest.abs("/app/claude-plugin"),
     env: [],

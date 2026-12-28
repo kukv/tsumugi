@@ -203,7 +203,7 @@ describe("TestScanResolvesSymlinks", () => {
       const got = await scan(abs(path.join(link, "work")), link, root);
 
       expect(dirs(got)).toEqual([path.join(root, "a")]);
-      expect(got[0]?.path.toString()).toBe(path.join(root, "a"));
+      expect(got[0]?.path?.toString()).toBe(path.join(root, "a"));
     },
     timeout,
   );

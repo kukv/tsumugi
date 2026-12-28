@@ -154,7 +154,7 @@ describe("TestSpec", () => {
       expect(got.systemPrompt).toContain(want);
     }
     // resume は Manager が入れる。モデルとエフォートはタスクの選択
-    expect(got.resume.isZero()).toBe(true);
+    expect(got.resume).toBeUndefined();
     expect(got.choice).toEqual(tk.choice);
     // 自分の会話の添付だけを、確認なしで読める
     expect(strs(got.readable)).toEqual([fspathtest.path(`/support/attachments/${a.id.toString()}`)]);

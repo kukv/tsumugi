@@ -90,9 +90,9 @@ export function newEnv(): Env {
   };
 }
 
-// choices は選んだリポの並び。base は空の値(デフォルトブランチ)。
+// choices は選んだリポの並び。base は undefined(デフォルトブランチ)。
 export function choices(...paths: string[]): RepoChoice[] {
-  return paths.map((p) => ({ repo: repo.newPath(path(p)), base: branch.zeroName }));
+  return paths.map((p) => ({ repo: repo.newPath(path(p)), base: undefined }));
 }
 
 // paths は呼び出しの path を順に返す。
@@ -188,7 +188,7 @@ export async function unbranchedAgent(e: Env): Promise<task.Task> {
 // agentUndecided は、unbranchedAgent に aurora を足したタスク(名前はまだ決まっていない)を返す。
 export async function agentUndecided(e: Env): Promise<task.Task> {
   const tk = await unbranchedAgent(e);
-  await e.svc.add(tk.id, path(auroraRepoDir), branch.zeroName);
+  await e.svc.add(tk.id, path(auroraRepoDir), undefined);
   e.git.calls = [];
   return e.tasks.find(tk.id);
 }

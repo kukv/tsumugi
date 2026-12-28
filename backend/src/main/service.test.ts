@@ -385,11 +385,11 @@ describe("TestCreateInput", () => {
     expect(got.workspace.toString()).toBe("alpha");
     expect(got.name.toString()).toBe("ログインの callback URL を揃える");
     expect(got.repos.length).toBe(2);
-    // 元のブランチが空なら空の値のまま(デフォルトブランチを使う)
+    // 元のブランチが空なら undefined のまま(デフォルトブランチを使う)
     expect(at(got.repos, 0).repo.toString()).toBe(fspathtest.path("/ghq/github.com/kukv/tsumugi"));
-    expect(at(got.repos, 0).base.isZero()).toBe(true);
+    expect(at(got.repos, 0).base).toBeUndefined();
     expect(at(got.repos, 1).repo.toString()).toBe(fspathtest.path("/ghq/github.com/kukv/stratus"));
-    expect(at(got.repos, 1).base.toString()).toBe("develop");
+    expect(at(got.repos, 1).base?.toString()).toBe("develop");
   });
 });
 

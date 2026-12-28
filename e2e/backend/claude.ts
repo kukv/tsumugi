@@ -20,7 +20,7 @@ class FakeProcess implements Process {
   private closed = false;
 
   constructor(opts: StartOptions) {
-    this.sessionID = opts.resume.isZero() ? crypto.randomUUID() : opts.resume.toString();
+    this.sessionID = opts.resume?.toString() ?? crypto.randomUUID();
   }
 
   async *events(): AsyncGenerator<timeline.Event> {

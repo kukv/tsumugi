@@ -99,7 +99,7 @@ export async function requeueLost(m: Internals, id: agent.ID, e: Entry, signal?:
   // これから届ける分は、要約に入れない
   const pending = [...waiting, ...queued];
   const told = evs.filter((ev) => !pending.some((p) => ev.sameMessage(p)));
-  await m.updateAgent(id, (cur) => cur.withSession(agent.zeroSessionID), signal);
+  await m.updateAgent(id, (cur) => cur.withSession(undefined), signal);
   const recap = new timeline.Event({
     kind: "message",
     at: m.deps.now(),

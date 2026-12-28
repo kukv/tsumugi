@@ -29,7 +29,7 @@ describe("TestDeliverStartsStoppedAgent", () => {
 
     const starts = e.cli.starts();
     expect(starts.length).toBe(1);
-    expect(starts[0].resume.toString()).toBe("s1");
+    expect(starts[0].resume?.toString()).toBe("s1");
     expect(e.cli.last().sent()).toEqual(["［orchestrator より］本文"]);
     const evs = await events(e);
     expect(evs.length).toBe(1);

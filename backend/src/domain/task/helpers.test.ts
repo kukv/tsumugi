@@ -59,7 +59,7 @@ export function withAgentBranch(a: agent.Agent, b: branch.Name): agent.Agent {
     worktree: a.worktree,
     branch: b,
     base: a.base,
-    session: s ?? agent.zeroSessionID,
+    session: s ?? undefined,
   });
 }
 

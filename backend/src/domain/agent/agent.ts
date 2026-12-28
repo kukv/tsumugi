@@ -87,7 +87,7 @@ export function newName(raw: string): Name {
 
 let createSessionID: (value: string) => SessionID;
 
-// claude CLI が振るセッション ID。空の値(zeroSessionID)は「まだ無い」。
+// claude CLI が振るセッション ID。まだ無いことは undefined で表す。
 export class SessionID {
   private readonly value: string;
 
@@ -103,10 +103,6 @@ export class SessionID {
     return this.value;
   }
 
-  isZero(): boolean {
-    return this.value === "";
-  }
-
   equals(other: SessionID): boolean {
     return this.value === other.value;
   }
@@ -118,9 +114,6 @@ export function newSessionID(raw: string): SessionID {
   }
   return createSessionID(raw);
 }
-
-// 「まだ無い」の値。
-export const zeroSessionID: SessionID = createSessionID("");
 
 // エージェントの状態。
 export type Status = "stopped" | "starting" | "idle" | "working" | "waiting";
@@ -186,7 +179,7 @@ export class Agent {
   readonly base: branch.Name; // デフォルトブランチ
   readonly approval: Approval;
 
-  private readonly sessionID: SessionID;
+  private readonly sessionID: SessionID | undefined;
 
   constructor(init: AgentInit) {
     this.id = init.id;
@@ -198,13 +191,13 @@ export class Agent {
     this.worktree = init.worktree;
     this.branch = init.branch;
     this.base = init.base;
-    this.sessionID = init.session ?? zeroSessionID;
+    this.sessionID = init.session;
     this.approval = init.approval ?? "approved";
   }
 
-  // セッション ID があれば返す。
+  // セッション ID を返す。まだ無ければ undefined。
   session(): SessionID | undefined {
-    return this.sessionID.isZero() ? undefined : this.sessionID;
+    return this.sessionID;
   }
 
   // 画面に出す名前を返す。表示名を付けていなければ名前。
@@ -230,8 +223,8 @@ export class Agent {
     });
   }
 
-  // セッション ID を持つコピーを返す。元の値は変えない。
-  withSession(s: SessionID): Agent {
+  // セッション ID を持つコピーを返す(undefined なら「まだ無い」に戻す)。元の値は変えない。
+  withSession(s: SessionID | undefined): Agent {
     return this.with({ session: s });
   }
 

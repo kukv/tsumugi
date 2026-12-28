@@ -562,11 +562,10 @@ export class Manager {
     signal?: AbortSignal,
   ): Promise<StartOptions> {
     const opts = await this.deps.spec(t, a, signal);
-    const s = a.session();
-    const resume = s ?? agent.zeroSessionID;
+    const resume = a.session();
     if (resumption === undefined || !resumption.rewound) return { ...opts, resume, resumeAt: "" };
     const resumeAt = resumption.resumeAt;
-    return { ...opts, resume: resumeAt === "" ? agent.zeroSessionID : resume, resumeAt };
+    return { ...opts, resume: resumeAt === "" ? undefined : resume, resumeAt };
   }
 
   // interrupt は今のターンを中断する。プロセスがなければ何もしない。

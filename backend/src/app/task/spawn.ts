@@ -15,7 +15,7 @@ const branchTaken = "同じ名前のブランチがすでにあります: ";
 
 // spawn は ref(チェックアウトの名前かリポのフルパス)のリポにエージェントを 1 体増やして保存し、TaskChanged を発行する。
 // プロセスは起動しない。
-// proposed はブランチ名(渡していなければ空の値)。まだ決まっていないタスクは、ここで決めて保存する(task.Task.resolveBranch)。
+// proposed はブランチ名(渡していなければ undefined)。まだ決まっていないタスクは、ここで決めて保存する(task.resolveBranch)。
 // title は画面に出す表示名。
 // review は依頼したリードのセッションが spec の承認を求めるか(起動のときのワークスペースの設定)。真なら承認待ち、偽なら承認済みで作る。
 // 作る時点のワークスペースの設定は見ない(リードが ws_approve を持たないまま、承認待ちのエージェントができないように)。
@@ -25,7 +25,7 @@ export async function spawn(
   d: Deps,
   id: task.ID,
   ref: string,
-  proposed: branch.Name,
+  proposed: branch.Name | undefined,
   title: agent.Title,
   review: boolean,
   signal?: AbortSignal,
@@ -47,7 +47,7 @@ export async function requireSpawnable(
   d: Deps,
   id: task.ID,
   ref: string,
-  proposed: branch.Name,
+  proposed: branch.Name | undefined,
   signal?: AbortSignal,
 ): Promise<void> {
   const t = await d.tasks.find(id, signal);

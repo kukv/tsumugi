@@ -19,16 +19,16 @@ export type SpawnInput = {
   readonly repo: string;
   // 画面に出す表示名。
   readonly title: agent.Title;
-  // ゼロ値は「渡していない」。
-  readonly branch: branch.Name;
+  // undefined は「渡していない」。
+  readonly branch: branch.Name | undefined;
   readonly instruction: string;
 };
 
 // AddInput は ws_add の入力。
 export type AddInput = {
   readonly repo: string;
-  // ゼロ値は「渡していない」。
-  readonly base: branch.Name;
+  // undefined は「渡していない」。
+  readonly base: branch.Name | undefined;
 };
 
 // WsHandlers は ws_* の道具のユースケース。段階 5 で orchestration のサービスが満たす。
@@ -181,7 +181,7 @@ export function wsTools(role: agent.Role, caller: agent.ID, h: WsHandlers, revie
       handle: guarded(async (args, signal) => {
         // 空は「渡していない」
         const raw = args["branch"] ?? "";
-        const br = raw === "" ? branch.zeroName : branch.newName(raw);
+        const br = raw === "" ? undefined : branch.newName(raw);
         const input: SpawnInput = {
           repo: args["repo"] ?? "",
           title: agent.newTitle(args["title"] ?? ""),
@@ -203,7 +203,7 @@ export function wsTools(role: agent.Role, caller: agent.ID, h: WsHandlers, revie
       handle: guarded(async (args, signal) => {
         // 空は「渡していない」
         const raw = args["base"] ?? "";
-        const base = raw === "" ? branch.zeroName : branch.newName(raw);
+        const base = raw === "" ? undefined : branch.newName(raw);
         return ok(addedText(await h.add(caller, { repo: args["repo"] ?? "", base }, signal)));
       }),
     });
