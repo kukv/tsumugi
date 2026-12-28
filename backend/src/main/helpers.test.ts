@@ -321,6 +321,7 @@ export function fakeSystem(dir: string, over: Partial<System> = {}) {
     importEnv: async () => {
       calls.push("importEnv");
     },
+    missingTools: () => [],
     appSupportDir: () => {
       calls.push("appSupportDir");
       return fspath.newAbs(dir);

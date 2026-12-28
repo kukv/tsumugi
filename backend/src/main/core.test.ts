@@ -117,6 +117,19 @@ describe("composeCore", () => {
     expect(calls).toEqual(["SetCount", "SetCount", "r2"]);
   });
 
+  test("要る道具が無ければ、環境変数を取り込んだあとに調べて警告に出す", async () => {
+    const s = fakeSystem(dir, {
+      missingTools: () => {
+        s.calls.push("missingTools");
+        return ["gh が見つかりません"];
+      },
+    });
+    core = await composeCore(s.sys);
+    expect(s.calls.indexOf("missingTools")).toBe(s.calls.indexOf("importEnv") + 1);
+    const got = await core.connect(fakeClient().client).handlers.warnings(undefined);
+    expect(got).toEqual({ ok: true, value: ["gh が見つかりません"] });
+  });
+
   test("終えると、つながっている接続を全部閉じ、どの受け手も conflict で断る", async () => {
     const { core: c } = await build();
     const screens = [fakeClient(), fakeClient()];

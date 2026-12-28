@@ -93,13 +93,12 @@ jobs:
       - name: Test
         run: bun test
 
-      # 画面なしの入口はまだ無いので、届いた 1 通を返すだけの見本で、Agent SDK を含めて 1 つにまとまることを確かめる
-      - name: Build headless sample
-        run: ../.github/scripts/build-headless.sh src/infra/stdio/testdata/echo.ts "${RUNNER_TEMP}/headless"
+      # Agent SDK を含めて 1 つにまとめ、起動して tree を読み、入力を閉じると claude を残さずに終わることを確かめる
+      - name: Build headless
+        run: ../.github/scripts/build-headless.sh src/main/headless.ts "${RUNNER_TEMP}/headless"
 
-      # まとめた実行ファイルと、上限に近い大きさの 1 通を往復する
-      - name: Test headless sample
-        run: TSUMUGI_HEADLESS_BIN="${RUNNER_TEMP}/headless" bun test src/infra/stdio
+      - name: Test headless
+        run: TSUMUGI_HEADLESS_BIN="${RUNNER_TEMP}/headless" bun test src/main/headless.test.ts
 
       # WSL を使えるようにする前に、Windows の実機で確かめる道具(配布物には入れない)。
       # 偽の wsl.exe と wslpath で通しで動くことを見てから、実機で流せるように置いておく
@@ -110,15 +109,7 @@ jobs:
           bun build --compile --target=bun-windows-x64 scripts/wsl-check.ts --outfile "${RUNNER_TEMP}/wsl-check/wsl-check.exe"
 
       - name: Test WSL check
-        run: |
-          fake="${RUNNER_TEMP}/fake-wsl"
-          mkdir -p "$fake"
-          printf '#!/bin/sh\nwhile [ "$1" != --exec ]; do shift; done\nshift\nexec "$@"\n' > "$fake/wsl.exe"
-          printf '#!/bin/sh\nprintf "%%s\\n" "$2"\n' > "$fake/wslpath"
-          chmod +x "$fake"/*
-          cp "${RUNNER_TEMP}/wsl-check/wsl-check-linux-x64" "${RUNNER_TEMP}/wsl-check/wsl-check"
-          PATH="$fake:$PATH" "${RUNNER_TEMP}/wsl-check/wsl-check" --distro fake --minutes 0.1
-          rm "${RUNNER_TEMP}/wsl-check/wsl-check"
+        run: ../.github/scripts/test-wsl-check.sh "${RUNNER_TEMP}/wsl-check/wsl-check-linux-x64"
 
       - name: Upload WSL check
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -253,11 +244,12 @@ jobs:
         if: runner.os == 'Windows'
         run: mise run web-test
 
-      # Scoop で配る置くだけの zip を作る。中身を一覧し、bin\launcher.exe が無ければ落ちる
+      # Scoop で配る置くだけの zip を作る。中身を一覧し、bin\launcher.exe が無ければ落ちる。
+      # WSL の中で動かす実行ファイルは、使えるようにするまでリリースには入れず、ここでだけ入れて確かめる
       - name: Pack (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
-        run: ./.github/scripts/pack-windows.ps1 -Version 0.0.1 -OutDir dist
+        run: ./.github/scripts/pack-windows.ps1 -Version 0.0.1 -OutDir dist -Headless
 
       - name: Upload zip (Windows)
         if: runner.os == 'Windows'
