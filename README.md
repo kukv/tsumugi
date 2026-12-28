@@ -23,6 +23,32 @@ scoop install tsumugi/tsumugi
 
 前の版(Go 版)の状態の置き場所(`~/Library/Application Support/tsumugi`、Windows は `%AppData%\tsumugi`)は、もう使わない。今の版は `dev.kukv.tsumugi` に保存し、前の版の記録は引き継がない。
 
+## サンドボックスで落ちるコマンド
+
+macOS では、ワークスペースの「サンドボックス」を使う設定(初期値)のとき、Claude が流すコマンドの書ける所とつなぐ先が縛られる。そのため、次のようなコマンドは落ちる。Windows には掛からない。
+
+| コマンド | 落ちる理由 |
+|---|---|
+| `docker` | Docker のソケットにつなげない |
+| `kubectl` | クラスタにつなげない |
+| `mise install` | 道具を入れる場所に書けない(入れた道具を書き換えられないよう、開けていない) |
+
+使いたいときは、自分の Claude の設定 `~/.claude/settings.json` の `sandbox.excludedCommands` に足すと、そのコマンドをサンドボックスの外で動かせる。
+
+```json
+{
+  "sandbox": {
+    "excludedCommands": ["docker *", "kubectl *", "mise install *"]
+  }
+}
+```
+
+- 書き方は、許可の規則 `Bash(...)` の中身と同じ。`docker` とだけ書くと引数なしの `docker` にしか一致しないので、`docker *` と書く。
+- 外れるのは、1 回の Bash で流すコマンドが全部一致したときだけ。`cd`、リダイレクト、コマンド置換、サブシェルなどを含むと、一致していてもサンドボックスの中で動く。
+- 外したコマンドは、サンドボックスの保護なしで、自分と同じ権限で動く。許可の設定によっては確認も出ない。`docker` と `kubectl` はホストやクラスタを操作できるので、要るものだけを、なるべく狭く書く(例: `docker compose *`)。
+
+詳しくは、Claude Code の文書の [設定の一覧](https://code.claude.com/docs/en/settings-reference#sandbox-excludedcommands) と [サンドボックスの困りごと](https://code.claude.com/docs/en/sandbox-troubleshooting) を見る。
+
 ## 開発
 
 バックエンドは `backend/`(Electrobun と Bun の TypeScript、Claude Agent SDK)、画面は `frontend/`(React と Vite)。設計は [docs/design.md](docs/design.md)。
