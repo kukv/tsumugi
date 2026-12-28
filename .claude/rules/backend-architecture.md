@@ -35,7 +35,7 @@ rpc(画面との契約の型)← main と frontend が読む
 - interface は使う側の `app/<ctx>/` に置き、infra の実装に `implements` を付けて型で確かめる。
 - 保存の形は zod のスキーマ 1 つで決め、型は `z.infer` で得る。
 - 保存の形は `infra/filestore` の外に出さない。domain の型とは変換でつなぎ、読むときは domain の `newXxx`/`parseXxx` で確かめて戻す。
-- 今ある項目の、書き出す JSON での名前・順・省き方を変えない。
+- 今ある保存データをそのまま読めるようにし、今ある項目の、書き出す JSON での名前・順・省き方を変えない。
 - ディレクトリの操作は app で直にせず、`Dirs` を通す。
 - トランザクションの仕組みは置かない。`Store` は読み書きを 1 本の Promise の鎖で並べ、一時ファイルに書いてから rename で置き換え、rename に失敗したら一時ファイルを消す。
 

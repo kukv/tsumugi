@@ -28,7 +28,7 @@ paths:
 - 作るのは `newXxx`/`parseXxx`/`zeroXxx` だけ。作るときに確かめ、失敗は `ValidationError`。
 - クラスはコンストラクタを private にし、TS の `private readonly value` を持たせる。ES の private(`#value`)は、bun の `toEqual` が見ずに違う値を等しいとするので使わない。
 - クラスの値は `equals` で比べ、`===` で比べない。`Map` のキーは `toString()`。テストでは値オブジェクトも集約も `toEqual` で比べてよい。
-- 空の値を持つ値オブジェクトは、`zero<型名>` と `isZero()` で表す。
+- `zero<型名>` と `isZero()` を置くのは、保存や契約で `""` が決まった意味を持つ値オブジェクトだけ。不在を表すためには使わず、不在は `T | undefined` にする([error-handling](error-handling.md))。
 - ほかの値と照らし合わせないと決まらない決まりは、照らし合わせる関数で確かめる。
 
 ### 集約と更新
