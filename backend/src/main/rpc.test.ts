@@ -111,7 +111,8 @@ describe("handlers の結線", () => {
     ) as Service;
     const h = handlers(service, () => Promise.reject(new Error("呼ばれないはず")));
 
-    const got: unknown = await Reflect.apply(Reflect.get(h, name), undefined, [c.params]);
+    const handler = Reflect.get(h, name) as (params: unknown) => Promise<unknown>;
+    const got = await handler(c.params);
 
     expect(calls).toEqual([[name, ...c.args]]);
     // オブジェクトと配列の引数は、写しではなく届いたものをそのまま渡す

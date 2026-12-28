@@ -72,7 +72,7 @@ async function start() {
     c.stdin.write(`${JSON.stringify({ id, method, params })}\n`);
     const response = (await Promise.race([answer, died.promise])) as Requests[M]["response"];
     if (!response.ok) throw new Error(`${method}: ${response.error.message}\n${stderr}`);
-    return response.value as Value<M>;
+    return response.value;
   };
   // waitFor は name のメッセージのうち、中身が payload のものが届くまで待つ。
   const waitFor = async <K extends keyof Messages>(name: K, payload: Messages[K]) => {
