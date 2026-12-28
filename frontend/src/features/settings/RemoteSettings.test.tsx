@@ -137,9 +137,10 @@ test("受け付けを使えない版では、WSL だけを出す。WSL も無け
   expect(screen.queryByText("リモート接続")).toBeNull();
 });
 
-test("受け付けはオンなのに接続を受けられていなければ、理由を出す", async () => {
+// 保存した設定を読めないときは、オフでも理由が入る
+test.each([true, false])("接続を受けられない理由があれば、受け付けのオンとオフによらず出す: %s", async (on) => {
   const problem = "Tailscale につながっていません";
-  open({ remoteSettings: async () => ({ ...sampleRemoteSettings, problem }) });
+  open({ remoteSettings: async () => ({ ...sampleRemoteSettings, on, problem }) });
   expect(await screen.findByText(problem)).toBeTruthy();
-  expect(screen.getByRole("checkbox", { name: "ほかの PC からの接続を許可" })).toHaveProperty("checked", true);
+  expect(screen.getByRole("checkbox", { name: "ほかの PC からの接続を許可" })).toHaveProperty("checked", on);
 });
