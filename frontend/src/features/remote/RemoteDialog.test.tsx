@@ -86,7 +86,7 @@ test("オンならサイドバーのボタンからダイアログが開き、�
 });
 
 test("コードを作成すると、コードとアドレスが出てコピーできる", async () => {
-  let status: RemoteView = { code: "", addresses: [], peers: [] };
+  let status: RemoteView = { code: "", addresses: [], peers: [], request: null, waitingNumber: null };
   const issueRemoteCode = vi.fn(async () => {
     status = offer;
   });
@@ -120,7 +120,7 @@ test("コードが無くなったら消える", async () => {
   const { queryClient } = open({ remoteStatus: async () => status });
   expect(await screen.findByText(code)).toBeTruthy();
 
-  status = { code: "", addresses: [], peers: [] };
+  status = { code: "", addresses: [], peers: [], request: null, waitingNumber: null };
   await act(() => queryClient.invalidateQueries({ queryKey: ["remote"] }));
   await waitFor(() => expect(screen.queryByText(code)).toBeNull());
   expect(screen.queryByRole("list", { name: "この PC のアドレス" })).toBeNull();
@@ -287,7 +287,7 @@ test("開いたまま失敗したら、理由はダイアログの中だけに�
 });
 
 test("成功したら「アドレス」の欄へ移り、相手の一覧の変化は読み上げる", async () => {
-  let status: RemoteView = { code: "", addresses: [], peers: [] };
+  let status: RemoteView = { code: "", addresses: [], peers: [], request: null, waitingNumber: null };
   const { user } = open({
     remoteStatus: async () => status,
     connectRemote: async () => {
@@ -315,7 +315,7 @@ test("コードがある間だけ 30 秒ごとに読み直し、期限の切れ�
   expect(screen.getByText(code)).toBeTruthy();
 
   // 知らせが来ないまま、期限が切れる
-  status = { code: "", addresses: [], peers: [] };
+  status = { code: "", addresses: [], peers: [], request: null, waitingNumber: null };
   await advance(29_000);
   expect(remoteStatus).toHaveBeenCalledTimes(1);
   await advance(1_000);
@@ -347,7 +347,7 @@ test("つながっている相手を「接続中」と出す。名前の文字�
   open({
     remoteStatus: async () => ({
       ...sampleActiveRemote,
-      peers: [...sampleActiveRemote.peers, { id: "peer-2", name }],
+      peers: [...sampleActiveRemote.peers, { id: "peer-2", name, number: "" }],
     }),
   });
   const peers = within(await region("相手の PC"));
@@ -363,7 +363,7 @@ test("相手がいなければ、そう出す", async () => {
 });
 
 test.each<[string, RemoteView]>([
-  ["相手がいなくても", { code: "", addresses: [], peers: [] }],
+  ["相手がいなくても", { code: "", addresses: [], peers: [], request: null, waitingNumber: null }],
   ["相手がいても", sampleActiveRemote],
 ])("%s、切れたら新しいコードが要ることと、切り方を出す", async (_, status) => {
   open({ remoteStatus: async () => status });

@@ -316,8 +316,12 @@ export type ContextUsageView = {
 
 // 別の PC の tsumugi とつなぐ機能の状態。code はいま有効な接続コードで、無ければ "" と addresses は 0 件。
 // addresses はこの PC の IPv4 のアドレス。peers はつながっている相手で、つながった順(id は相手を見分ける値)。
+// request はこの PC の許可を待つ相手で、無ければ null。waitingNumber は相手の PC の許可を待つ間のこの PC の確認番号で、
+// 待っていなければ null。number は確認番号で、許可する前に両方の画面で見比べる。
 export type RemoteView = {
   code: string;
   addresses: { name: string; address: string }[];
-  peers: { id: string; name: string }[];
+  peers: { id: string; name: string; number: string }[];
+  request: { id: string; name: string; number: string } | null;
+  waitingNumber: string | null;
 };

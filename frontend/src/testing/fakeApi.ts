@@ -85,6 +85,8 @@ export function fakeApi(overrides: Partial<Api> = {}): Api {
     remoteStatus: async () => sampleRemote,
     issueRemoteCode: async () => {},
     connectRemote: async () => {},
+    approveRemote: async () => {},
+    rejectRemote: async () => {},
     // 置き場所の数は sampleRepos から数える。ほかのフォルダはあるがリポジトリが無い
     checkLocation: async (path) => ({
       exists: true,

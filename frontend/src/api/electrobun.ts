@@ -77,6 +77,8 @@ export function createElectrobunApi(request: Request): Api {
     remoteStatus: () => call(request, "remoteStatus", undefined),
     issueRemoteCode: () => call(request, "issueRemoteCode", undefined),
     connectRemote: (address, code) => call(request, "connectRemote", { address, code }),
+    approveRemote: (id) => call(request, "approveRemote", { id }),
+    rejectRemote: (id) => call(request, "rejectRemote", { id }),
     checkLocation: (path) => call(request, "checkLocation", { path }),
     suggestedRepoRoot: () => call(request, "suggestedRepoRoot", undefined),
     pickFolder: () => call(request, "pickFolder", undefined),

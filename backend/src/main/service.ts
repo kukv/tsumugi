@@ -438,9 +438,19 @@ export class Service {
     await this.d.remote.issueCode();
   }
 
-  // connectRemote は相手の PC につなぎ、相手の返事が来るまで待つ。
+  // connectRemote は相手の PC につなぎ、相手の PC で許可されるまで待つ。
   async connectRemote(address: string, code: string): Promise<void> {
     await this.d.remote.connect(remote.newAddress(address), remote.parseCode(code));
+  }
+
+  // approveRemote は許可を待つ相手を通して、つなぐ。
+  async approveRemote(id: string): Promise<void> {
+    this.d.remote.approve(id);
+  }
+
+  // rejectRemote は許可を待つ相手を断る。
+  async rejectRemote(id: string): Promise<void> {
+    this.d.remote.reject(id);
   }
 
   // checkLocation は置き場所の候補のフォルダがあるかと、その下のリポジトリの数を返す。無いフォルダは投げない。

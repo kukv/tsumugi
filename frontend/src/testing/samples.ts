@@ -782,7 +782,13 @@ export const sampleBlockers: BlockerView[] = [
 ];
 
 // リモート接続の、コードも相手も無い状態
-export const sampleRemote: RemoteView = { code: "", addresses: [], peers: [] };
+export const sampleRemote: RemoteView = {
+  code: "",
+  addresses: [],
+  peers: [],
+  request: null,
+  waitingNumber: null,
+};
 
 // 接続コードを作成し、相手が 1 台つながっている状態。コードとアドレスは形だけをそろえた架空のもの
 export const sampleActiveRemote: RemoteView = {
@@ -791,7 +797,9 @@ export const sampleActiveRemote: RemoteView = {
     { name: "en0", address: "192.168.1.10" },
     { name: "en1", address: "10.0.0.5" },
   ],
-  peers: [{ id: "peer-1", name: "windows-pc" }],
+  peers: [{ id: "peer-1", name: "windows-pc", number: "a1b2 c3d4 e5f6 a7b8" }],
+  request: null,
+  waitingNumber: null,
 };
 
 export const sampleSettings: SettingsView = {
