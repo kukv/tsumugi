@@ -89,6 +89,8 @@ export function handlers(
     suggestedRepoRoot: wrap(() => s.suggestedRepoRoot()),
     pickFolder: wrap(() => s.pickFolder()),
     openUrl: wrap((p) => s.openUrl(p.url)),
+    copyText: wrap((p) => s.copyText(p.text)),
+    saveSvg: wrap((p) => s.saveSvg(p.text)),
     planUsage: wrap(() => s.planUsage()),
     contextUsage: wrap((p) => s.contextUsage(p.agentId)),
   };

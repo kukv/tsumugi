@@ -4,7 +4,7 @@
 // 前の版から変えたところ:
 // - 終了の片づけはサービスに置かず、shutdown.ts に置く(ws のソケットは無い)。
 // - openUrl を足す(前の版は画面が直に URL を開いていた)。
-// - Electrobun に触れるもの(フォルダ選びのダイアログと、URL やファイルを開くこと)は Deps の関数で受ける(main/ で electrobun を import してよいのは electrobun.ts と index.ts だけ)。
+// - Electrobun に触れるもの(フォルダ選びのダイアログ、URL やファイルを開くこと、クリップボード)は Deps の関数で受ける(main/ で electrobun を import してよいのは electrobun.ts と index.ts だけ)。
 import type { Service as AttachmentService } from "../app/attachment/service";
 import type { Watcher } from "../app/attention/watcher";
 import type { Service as OrchestrationService } from "../app/orchestration/service";
@@ -74,6 +74,9 @@ import {
 // pickFolder はフォルダを選ぶダイアログを出し、選んだパスを返す(取り消したら空の配列)。
 // openExternal は URL を既定のブラウザで開き、開けたかを返す。
 // openPath はファイルを既定のアプリで開き、開けたかを返す。
+// writeClipboard は文字を OS のクリップボードに置く。
+// pickSaveFolder は pickFolder と同じで、「ダウンロード」フォルダから選び始める。
+// saveSvg は SVG を dir に置き、付けた名前を返す。
 export type Deps = {
   readonly workspaces: WorkspaceService;
   readonly tasks: TaskService;
@@ -89,6 +92,9 @@ export type Deps = {
   readonly pickFolder: () => Promise<string[]>;
   readonly openExternal: (url: string) => boolean;
   readonly openPath: (path: string) => boolean;
+  readonly writeClipboard: (text: string) => void;
+  readonly pickSaveFolder: () => Promise<string[]>;
+  readonly saveSvg: (dir: fspath.Abs, text: string) => Promise<string>;
 };
 
 // 空の agent.ID(setViewing で「どの会話も出していない」ときに渡す。undefined なので使われない)。
@@ -439,6 +445,18 @@ export class Service {
     if (!this.d.openExternal(parsed.href)) {
       throw new Error(`URL ${quote(url)} を開けませんでした`);
     }
+  }
+
+  // copyText は text を OS のクリップボードに置く。
+  // 画面の navigator.clipboard は views:// で使えるかが WebView しだいなので、bun の側で置く。
+  async copyText(text: string): Promise<void> {
+    this.d.writeClipboard(text);
+  }
+
+  // saveSvg は保存先のフォルダを選ばせて SVG を置き、付けた名前を返す。取り消したら空。
+  async saveSvg(text: string): Promise<string> {
+    const [dir] = await this.d.pickSaveFolder();
+    return dir === undefined ? "" : await this.d.saveSvg(fspath.newAbs(dir), text);
   }
 }
 

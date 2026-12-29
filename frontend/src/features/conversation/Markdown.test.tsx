@@ -1,6 +1,8 @@
 import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
+import type { Api } from "../../api/client";
+import { NoticeHost } from "../../app/NoticeHost";
 import { fakeApi } from "../../testing/fakeApi";
 import { renderWithApi } from "../../testing/render";
 import { Markdown } from "./Markdown";
@@ -61,4 +63,65 @@ test("画像は読み込まず、リンクにする(外へ中身を送らない�
   const { container } = renderWithApi(<Markdown source="![図](https://example.com/a.png)" />);
   expect(container.querySelector("img")).toBeNull();
   expect(screen.getByRole("link", { name: "図" })).toBeTruthy();
+});
+
+test("コードブロックの中身を、飾りの無い文字のままコピーする", async () => {
+  const user = userEvent.setup();
+  const copyText = vi.fn(async () => {});
+  renderWithApi(<Markdown source={"```sh\necho a\n\necho b\n```"} />, { api: fakeApi({ copyText }) });
+
+  await user.click(screen.getByRole("button", { name: "コピー" }));
+  expect(copyText).toHaveBeenCalledWith("echo a\n\necho b");
+  expect(await screen.findByRole("button", { name: "コピー済み" })).toBeTruthy();
+});
+
+test("mermaid を図で出し、コードに切り替えられる。コピーは元のコード", async () => {
+  const user = userEvent.setup();
+  const copyText = vi.fn(async () => {});
+  renderWithApi(<Markdown source={"```mermaid\nflowchart LR\n  A[受付] --> B\n```"} />, {
+    api: fakeApi({ copyText }),
+  });
+
+  const img = await screen.findByRole("img", { name: "mermaid の図" }, { timeout: 5000 });
+  expect(decodeURIComponent(img.getAttribute("src") ?? "")).toContain("受付");
+  await user.click(screen.getByRole("button", { name: "コピー" }));
+  expect(copyText).toHaveBeenCalledWith("flowchart LR\n  A[受付] --> B");
+
+  await user.click(screen.getByRole("button", { name: "コードを表示" }));
+  expect(screen.queryByRole("img")).toBeNull();
+  expect(screen.getByText(/A\[受付\]/).closest("pre")).toBeTruthy();
+});
+
+test("書き間違えた mermaid は、コードのまま出して図を表示できないと知らせる", async () => {
+  renderWithApi(<Markdown source={"```mermaid\nflowchart LR\n  A -->\n```"} />);
+  expect(await screen.findByText("図を表示できません。", {}, { timeout: 5000 })).toBeTruthy();
+  expect(screen.getByText(/A -->/).closest("pre")).toBeTruthy();
+});
+
+test("SVG は画面に埋め込まず、画像として出す(スクリプトと外の画像を動かさないため)", async () => {
+  const svg = '<svg viewBox="0 0 40 20"><image href="https://example.com/a.png"/></svg>';
+  const { container } = renderWithApi(<Markdown source={`\`\`\`svg\n${svg}\n\`\`\``} />);
+
+  const img = await screen.findByRole("img", { name: "SVG の図" });
+  expect(img.getAttribute("src")).toMatch(/^data:image\/svg\+xml/);
+  expect(container.querySelector("image")).toBeNull();
+});
+
+test("SVG の図はファイルに保存でき、保存した名前を知らせる。mermaid には出さない", async () => {
+  const user = userEvent.setup();
+  const saveSvg = vi.fn<Api["saveSvg"]>(async () => "diagram-2.svg");
+  const source = '```svg\n<svg viewBox="0 0 40 20"/>\n```\n\n```mermaid\nflowchart LR\n  A --> B\n```';
+  renderWithApi(
+    <>
+      <Markdown source={source} />
+      <NoticeHost />
+    </>,
+    { api: fakeApi({ saveSvg }) },
+  );
+
+  await screen.findByRole("img", { name: "SVG の図" });
+  await screen.findByRole("img", { name: "mermaid の図" }, { timeout: 5000 });
+  await user.click(screen.getByRole("button", { name: "ダウンロード" }));
+  expect(saveSvg.mock.calls[0]?.[0]).toContain('xmlns="http://www.w3.org/2000/svg"');
+  expect(await screen.findByText("diagram-2.svg を保存しました。")).toBeTruthy();
 });

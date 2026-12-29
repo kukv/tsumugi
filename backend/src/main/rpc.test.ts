@@ -86,6 +86,8 @@ const wiring: { [K in keyof Requests]: Case<K> } = {
   suggestedRepoRoot: { params: undefined, args: [] },
   pickFolder: { params: undefined, args: [] },
   openUrl: { params: { url: "url" }, args: ["url"] },
+  copyText: { params: { text: "text" }, args: ["text"] },
+  saveSvg: { params: { text: "text" }, args: ["text"] },
   planUsage: { params: undefined, args: [] },
   contextUsage: { params: { agentId: "agent" }, args: ["agent"] },
 };
