@@ -29,14 +29,17 @@ function pointers(gitDir: fspath.Abs): fspath.Abs[] {
 }
 
 // worktree の中で塞ぐ所。.git(git の置き場を指すファイル)を書き換えると、アプリが走らせる git status に
-// 別の置き場(hooks や設定)を読ませられる。Claude の設定と .mcp.json を書き換えると、あとでそこで始まる
-// セッションのフックや MCP サーバーとして、サンドボックスの外でコードが走る。
-// Claude Code が既定で塞ぐ所もあるが(役割で違う)、既定に頼らず塞ぐ。
+// 別の置き場(hooks や設定)を読ませられる。Claude の設定・.mcp.json・コマンドとサブエージェントの定義を書き換えると、
+// あとでそこで始まるセッションのフックや MCP サーバー、スラッシュコマンド、サブエージェントとして、サンドボックスの外でコードが走る。
+// commands と agents は Claude Code の既定(claude-agent-sdk)も塞ぐが、古い版と既定の変化に備え、既定に頼らず塞ぐ。
+// skills と hooks は既定が塞がず、リポで管理するものを Edit や merge で直す普段の作業を止めてしまうので、足さない。
 function project(worktree: fspath.Abs): fspath.Abs[] {
   return [
     worktree.join(".git"),
     worktree.join(".claude", "settings.json"),
     worktree.join(".claude", "settings.local.json"),
+    worktree.join(".claude", "commands"),
+    worktree.join(".claude", "agents"),
     worktree.join(".mcp.json"),
   ];
 }
@@ -63,14 +66,17 @@ function writable(dirs: GitDirs): fspath.Abs[] {
 // エージェントの worktree は塞ぐ。エージェントの git の置き場(共通の置き場の worktrees の下)は、根を開けず cwd の外でもあるので
 // もともと書けない。塞ぐのに引かずに済むので、エージェントの worktree が消えていてもリードを起動できる。
 // 自分の git の置き場は、指し先と設定だけ塞ぐ。自分の worktree は .git と Claude の設定を塞ぐ。
+// taskDir はリードの cwd(タスクのフォルダ)。cwd は初めから開いているので、その下の Claude の設定を塞ぐ(既定は settings.json を塞がない)。
 export function forLead(
   own: readonly { readonly worktree: fspath.Abs; readonly dirs: GitDirs }[],
   agents: readonly fspath.Abs[],
+  taskDir: fspath.Abs,
 ): Scope {
   return {
     allowWrite: unique(own.flatMap((o) => writable(o.dirs))),
     denyWrite: unique([
       ...agents,
+      ...project(taskDir),
       ...own.flatMap((o) => [...guarded(o.dirs.commonDir), ...pointers(o.dirs.gitDir), ...project(o.worktree)]),
     ]),
   };

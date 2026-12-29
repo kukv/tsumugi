@@ -131,7 +131,7 @@ async function leadScope(t: task.Task, d: SpecDeps, signal?: AbortSignal): Promi
   const own = await Promise.all(
     task.leadCheckouts(t).map(async (c) => ({ worktree: c.worktree, dirs: await d.gitDirs.of(c.worktree, signal) })),
   );
-  return sandbox.forLead(own, t.agentWorktrees());
+  return sandbox.forLead(own, t.agentWorktrees(), t.dir);
 }
 
 // rolePrompt はエージェントの役割の指示。タスクには必ずリードがいる前提で、報告の宛先を lead にする。
