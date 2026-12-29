@@ -573,6 +573,7 @@ async function main(): Promise<void> {
     sandbox.forLead(
       await Promise.all(sbOwn.map(async (d) => ({ worktree: d, dirs: await gits.gitDirs(d) }))),
       sbAgents,
+      fspath.newAbs(sbTask),
     );
   const sbAgentOpts = async (): Promise<StartOptions> => ({
     ...agentOpts(),
