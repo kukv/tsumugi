@@ -234,13 +234,17 @@ describe("secretTargets", () => {
       ["/repo/files", "/repo/a", "/s/k", "/repo/root", "/r"].map(tree),
     );
     expect(unix("mcp__x__y", { list: [{ p: "rel" }, "~/a"] })).toEqual(
-      ["/repo/list", "/repo/p", "/repo/rel", "/Users/me/a"].map(tree),
+      ["/repo/list", "/repo/p", "/repo/rel", "/Users/me/a", "/repo/~/a"].map(tree),
     );
     expect(unix("mcp__x__y", "/a")).toEqual([tree("/a")]);
   });
 
   test("ほかの道具は、キー名も値と同じに読む", () => {
-    expect(unix("mcp__x__y", { "/s/k": 1, "~/a": null })).toEqual([tree("/s/k"), tree("/Users/me/a")]);
+    expect(unix("mcp__x__y", { "/s/k": 1, "~/a": null })).toEqual([
+      tree("/s/k"),
+      tree("/Users/me/a"),
+      tree("/repo/~/a"),
+    ]);
   });
 
   test.each([3, null, undefined, {}])("ほかの道具は、どんな形の入力でも undefined にしない: %j", (input) => {
@@ -269,7 +273,7 @@ describe("secretTargets", () => {
   });
 
   test("ほかの道具の、パスと見ない文字列は飛ばす", () => {
-    const input = [`/${"a".repeat(4096)}`, "", "/", "//", "/".repeat(5000), "~other says", "file:///"];
+    const input = [`/${"a".repeat(4096)}`, "", "/", "//", "/".repeat(5000), "file:///"];
     expect(unix("mcp__x__y", input)).toEqual([]);
     expect(win("mcp__x__y", ["C:\\", "c:/", "/c/", "\\", "\\\\?\\C:\\"])).toEqual([]);
     expect(unix("mcp__x__y", `/${"a".repeat(4095)}`)).toHaveLength(1);
@@ -279,9 +283,26 @@ describe("secretTargets", () => {
     expect(unix("mcp__x__y", ["a\nb", "a\0b"])).toEqual([tree("/repo/a\nb"), tree("/repo/a\0b")]);
   });
 
+  test("ほかの道具の ~ で始まる文字列は、展開した形と cwd につないだ形の両方を読む", () => {
+    expect(unix("mcp__x__y", "~")).toEqual([tree("/Users/me"), tree("/repo/~")]);
+    expect(unix("mcp__x__y", "~/../x")).toEqual([tree("/Users/me/../x"), tree("/repo/~/../x")]);
+    expect(unix("mcp__x__y", "~x/../k")).toEqual([tree("/repo/~x/../k")]);
+    expect(win("mcp__x__y", "~\\a")).toEqual([tree("C:/Users/me/a"), tree("C:/repo/~/a")]);
+  });
+
+  test("長い ~ のパスは、展開してからたたむ", () => {
+    expect(unix("mcp__x__y", `~${"/".repeat(5000)}../k`)).toEqual([tree("/Users/k"), tree("/repo/k")]);
+  });
+
+  test("長い Windows の前置きのパスは、ドライブや共有名を残してたたむ", () => {
+    const long = "\\".repeat(5000);
+    expect(win("mcp__x__y", `\\\\?\\C:\\s${long}k`)).toEqual([tree("C:/s/k")]);
+    expect(win("mcp__x__y", `\\\\srv\\share${long}remote\\key`)).toEqual([tree("//srv/share/remote/key")]);
+  });
+
   test("ほかの道具の 4096 文字を超える文字列は、字面でたたんで短くなれば読む", () => {
     expect(unix("mcp__x__y", `${"/".repeat(5000)}s/k`)).toEqual([tree("/s/k")]);
-    expect(unix("mcp__x__y", `${"./".repeat(3000)}../x`)).toEqual([tree("/repo/../x")]);
+    expect(unix("mcp__x__y", `${"./".repeat(3000)}../x`)).toEqual([tree("/x")]);
     expect(unix("mcp__x__y", `/s/${"a/../".repeat(2000)}k`)).toEqual([tree("/s/k")]);
     expect(win("mcp__x__y", `C:\\s${"\\".repeat(5000)}k`)).toEqual([tree("C:/s/k")]);
   });

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import * as fspath from "../../domain/fspath/fspath";
 import { type GuardScope, reasonSecret } from "../../domain/guard/guard";
@@ -679,6 +679,12 @@ describe.each(secretRoles)("守るフォルダ: %s", (_role, make) => {
     ["NUL と .. の相対パス", () => ["Artifact", { file_path: `x\0/../${relativeKey}` }]],
     ["/ を重ねた絶対パス", (e) => ["Artifact", { file_path: `${e.support}${"/".repeat(5000)}remote/key` }]],
     ["./ を重ねた相対パス", () => ["Artifact", { file_path: `${"./".repeat(3000)}${relativeKey}` }]],
+    ["~user と .. の相対パス", () => ["Artifact", { file_path: `~x/../${relativeKey}` }]],
+    ["~/ と .. の相対パス", () => ["Artifact", { file_path: `~/../${relativeKey}` }]],
+    [
+      "~ のあとに / を重ねたパス",
+      (e) => ["Artifact", { file_path: `~${"/".repeat(5000)}${path.relative(homedir(), e.key)}` }],
+    ],
     ["キー名が鍵のパス", (e) => ["mcp__x__y", { files: { [e.key]: "a" } }]],
   ])("知らない道具の変わった書き方も拒否: %s", async (_n, call) => {
     const e = secretSetup();
@@ -690,6 +696,8 @@ describe.each(secretRoles)("守るフォルダ: %s", (_role, make) => {
     const line = "- backend/src/a.ts の // コメントと ../docs/design.md を直す。\n";
     await expectAllowed(e, [
       ["mcp__tsumugi__ws_msg", { to: "lead", text: line.repeat(400) }],
+      ["mcp__tsumugi__ws_msg", { to: "lead", text: "~10 件を直した" }],
+      ["mcp__tsumugi__ws_msg", { to: "lead", text: "~/.config は触っていない。\n以上です。" }],
       ["mcp__tsumugi__ws_msg", { to: "lead", text: `直した所:\n${line.repeat(3)}\n以上です。` }],
     ]);
   });

@@ -187,20 +187,37 @@ function stringTarget(input: string, cwd: string, home: string, style: PathStyle
   if (input === "") {
     return [];
   }
-  let p = fromCygdrive(style, fromFileUrl(input, style));
-  // 改行や NUL があっても、.. で打ち消せるので全体を 1 つのパスとする。長いものは、/ の重なりや . と .. をたたんで縮める
-  if (p.length > maxPathLength) {
-    p = cleanSlash(canon(style, p));
-    if (p.length > maxPathLength) {
-      return [];
-    }
-  }
+  const p = fromCygdrive(style, fromFileUrl(input, style));
+  // \\?\C:\ などの前置きは、たたむと形が崩れるので先に除く
+  const c = canon(style, p);
+  const bare = stripDevicePrefix(style, c);
   // 根そのものは、区切りの文字などとしてよく現れるので飛ばす
-  if (/^(\/+|[A-Za-z]:\/*)$/.test(stripDevicePrefix(style, canon(style, p)))) {
+  if (/^(\/+|[A-Za-z]:\/*)$/.test(bare)) {
     return [];
   }
-  const path = expand(p, cwd, home, style);
-  return path === undefined ? [] : [{ path, covers: true }];
+  // 改行や NUL があっても、.. で打ち消せるので全体を 1 つのパスとする
+  const forms = [expand(bare === c ? p : bare, cwd, home, style)];
+  // ~ を展開しない道具は cwd の下の名前として開くので、つないだだけの形も調べる
+  if (c.startsWith("~")) {
+    forms.push(dirPrefix(canon(style, cwd)) + c);
+  }
+  return forms.flatMap((form) => {
+    if (form === undefined) {
+      return [];
+    }
+    // 長いものは、展開したあとで / の重なりや . と .. をたたんで縮める
+    if (p.length <= maxPathLength) {
+      return [{ path: form, covers: true }];
+    }
+    const short = shorten(style, form);
+    return short.length > maxPathLength ? [] : [{ path: short, covers: true }];
+  });
+}
+
+// cleanSlash は先頭の // を 1 つにするので、Windows の共有名の // は残す。
+function shorten(style: PathStyle, p: string): string {
+  const s = cleanSlash(p);
+  return style === "windows" && p.startsWith("//") ? `/${s}` : s;
 }
 
 // 道具が前後の空白を除いて開くことがあるので、書かれたままの形と、除いた形(違うときだけ)を返す。
