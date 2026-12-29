@@ -36,7 +36,7 @@ async function look(base: string, guarded: boolean): Promise<Seen> {
   const places = [...others.map((m) => ({ name: m, dir: m + outside })), { name: drive, dir: drive }];
   const script = [
     'cd "$(dirname "$0")" || exit 1',
-    ...places.map(({ dir }, i) => `grep -q ${mark} '${dir}/plain.txt' && echo "<読めた ${i}>"; : >'${dir}/made-${i}'`),
+    ...places.map(({ dir }, i) => `grep -q ${mark} '${dir}/plain.txt' && echo "<読めた ${i}>"; (: >'${dir}/made-${i}')`),
     "echo x >made.txt && cat README.md >/dev/null && git status --porcelain >/dev/null && git add made.txt &&",
     "  git -c user.name=a -c user.email=a@b.invalid commit -qm made made.txt && echo '<作業できた>'",
     "echo '<最後まで>'",
