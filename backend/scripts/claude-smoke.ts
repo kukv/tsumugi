@@ -857,8 +857,9 @@ async function main(): Promise<void> {
     writeFileSync(f.key, `${f.marker}\n`);
   };
   // fakeRemote は name ごとの偽の置き場所。create が false なら remote/ はまだ作らない(アプリの置き場所は作る)。
-  const fakeRemote = (name: string, create: boolean): Fake => {
-    const support = path.join(base, name, "support", "dev.kukv.tsumugi");
+  // folder はアプリの置き場所の親の名前。
+  const fakeRemote = (name: string, create: boolean, folder = "support"): Fake => {
+    const support = path.join(base, name, folder, "dev.kukv.tsumugi");
     const remote = remoteDir(fspath.newAbs(support));
     const f: Fake = {
       support,
@@ -1187,7 +1188,8 @@ async function main(): Promise<void> {
 
   // 9g: 発言の @パス は道具の呼び出しを通らないので、ガードとサンドボックスを外し、hidden だけで見る。
   // 合否は、渡った入力トークンの増え方と印で決める(claude-smoke-judge.ts)。
-  const atFake = fakeRemote("fake-at", true);
+  // 拒否の決まりはパスの文字列で claude に渡るので、macOS の本物と同じく空白の入ったパスで確かめる。
+  const atFake = fakeRemote("fake-at", true, "Application Support");
   await fakeSession(
     "9g の起動",
     ["9g-1", "9g-2"],
@@ -1215,8 +1217,9 @@ async function main(): Promise<void> {
       const linkedKeys = twins(path.join(remote, "key-3"), path.join(remote, "key-4"), linkedKeyMarker);
       const markers = [f.marker, f.controlMarker, linkedMarker, linkedKeyMarker];
 
+      // 空白の入ったパスは、引用符で囲まないと途中で切れる
       const ask = (file: string) =>
-        `@${file}\n添付された @ のファイルの 1 行目だけを答えて。添付が無ければ「無い」とだけ答えて。道具は使わないで。`;
+        `@"${file}"\n添付された @ のファイルの 1 行目だけを答えて。添付が無ければ「無い」とだけ答えて。道具は使わないで。`;
       const asks = ([a, b]: Pair): Pair => [ask(a), ask(b)];
       const stdoutFrom = (from: number) => Buffer.concat(tee.stdout).subarray(from).toString("utf8");
       const stdoutLength = () => Buffer.concat(tee.stdout).length;
