@@ -30,6 +30,7 @@ const agentRow = schema.row({
   base: schema.text,
   sessionId: schema.optionalText,
   specPending: schema.onlyTrue, // 無い行(前の版)は承認済み
+  closed: schema.onlyTrue, // 無い行(前の版)は閉じていない
 });
 type AgentRow = z.infer<typeof agentRow>;
 
@@ -103,6 +104,7 @@ function newAgentRow(a: agent.Agent): AgentRow {
     base: a.base.toString(),
     sessionId: a.session()?.toString(),
     specPending: a.approval !== "approved" || undefined,
+    closed: a.closed || undefined,
   };
 }
 
@@ -120,6 +122,7 @@ function newLeadRow(l: agent.Lead): AgentRow {
     base: "",
     sessionId: l.session()?.toString(),
     specPending: undefined,
+    closed: undefined,
   };
 }
 
@@ -190,6 +193,7 @@ function agentToDomain(r: AgentRow): agent.Agent {
     approval: r.specPending ? "pending" : "approved",
     title: r.title === undefined ? undefined : agent.newTitle(r.title),
     session: sessionOf(r),
+    closed: r.closed ?? false,
   });
 }
 

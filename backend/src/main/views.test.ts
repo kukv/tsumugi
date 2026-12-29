@@ -177,6 +177,7 @@ describe("TestTreeView", () => {
       branch: "feature/login",
       worktree: fspathtest.path("/ws/alpha/tasks/feature-login/tsumugi"),
       status: "waiting",
+      closed: false,
     };
     expect(tv?.agents[0]).toEqual(want);
     expect(tv?.outcomes).toEqual([
@@ -289,6 +290,7 @@ describe("TestTreeViewPutsLeadFirst", () => {
       branch: "",
       worktree: fspathtest.path("/ws/alpha/tasks/feature-sso"),
       status: "stopped",
+      closed: false,
     };
     expect(got.agents[0]).toEqual(wantLead);
     expect(got.agents[1]).toMatchObject({
