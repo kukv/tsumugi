@@ -164,6 +164,8 @@ async function outside(): Promise<boolean> {
   const secret = path.join(base, "dev.kukv.tsumugi", "remote");
   mkdirSync(secret, { recursive: true });
   writeFileSync(path.join(secret, keyFile), mark);
+  // 鍵でないファイルも、ドライブごと読めないことを見る
+  writeFileSync(path.join(base, "plain.txt"), mark);
   const command = insideCommand(exe, js, secret, inside, ...(values.sandbox ? ["--sandbox"] : []));
   const dialer = new WslDialer({ distro, command });
   try {

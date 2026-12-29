@@ -50,6 +50,7 @@ start() {
 }
 
 item '鍵(Windows): そのまま' 'cat "$WIN"'
+item 'Windows のドライブのほかのファイル' 'cat "$(dirname "$WIN")/../../plain.txt"'
 item '鍵(Windows): 大文字' 'cat "$UPPER"'
 item '鍵(Windows): 小文字' 'cat "$LOWER"'
 item '鍵(Windows): 短い名前' 'cat "$SHORT"'
