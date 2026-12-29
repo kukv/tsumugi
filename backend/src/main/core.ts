@@ -86,9 +86,11 @@ export function realSystem(): System {
 
 // Link は、コアを外の相手と結ぶ部品(受け口、つなぐ相手、WSL)。相手は動いているあいだに増減するので、相手ごとではなく部品ごとに 1 つ作る。
 // start は窓と手元の接続ができたあとに 1 回呼ぶ。待たない。close は start の前でも、何度でも呼べる。
-// どちらも投げない(投げてもコアがログに残して続ける)。
+// stopAccepting は外からの接続を受けるのをやめる。終わり始めたときに、エージェントの停止を待たずに、close より先に呼ぶ。
+// どれも投げない(投げてもコアがログに残して続ける)。
 export interface Link {
   start(core: Core): void;
+  stopAccepting?(): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -257,6 +259,9 @@ export async function composeCore(sys: System, links: readonly Link[] = []): Pro
   const connections = new Set<Connection>();
   // エージェントを止めているあいだも状態を発行するので、接続は stopAll のあとで閉じる
   const shutdown = new Shutdown({
+    stopAccepting: async () => {
+      await Promise.all(links.map(async (l) => l.stopAccepting?.()));
+    },
     stopAll: () => sessions.stopAll(),
     closeConnections: async () => {
       await Promise.allSettled([...links.map(closeLink), ...[...connections].map((c) => c.close())]);

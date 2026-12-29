@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { type Api, ApiError, type MachineView, type WorkspaceView } from "../api/client";
@@ -6,7 +6,9 @@ import { fakeApi, pending } from "../testing/fakeApi";
 import { fakeRemote, sampleLocal, sampleWindows } from "../testing/fakeRemote";
 import { renderWithApi } from "../testing/render";
 import { sampleAgent, sampleChanges, sampleTask, sampleTimeline, sampleTree } from "../testing/samples";
-import type { AgentEvent, ConnectAgentEvents } from "./agentEvents";
+import { stubScroll } from "../testing/stubScroll";
+import type { AgentEvent, ConnectAgentEvents, OpenTarget } from "./agentEvents";
+import type { Remote } from "./remote";
 import { Shell } from "./Shell";
 
 beforeEach(() => {
@@ -34,6 +36,7 @@ function start({
   machines = [sampleLocal, sampleWindows],
 }: { local?: Partial<Api>; windows?: Partial<Api>; machines?: MachineView[] } = {}) {
   const user = userEvent.setup();
+  stubScroll();
   const localApi = fakeApi(local);
   const windowsApi = fakeApi({ tree: async () => windowsTree, ...windows });
   const remote = fakeRemote({ machines, apis: { [sampleWindows.id]: windowsApi } });
@@ -52,7 +55,16 @@ function start({
       remote.setMachines([sampleLocal, machine]);
       remote.emit({ type: "changed", machine: machine.id });
     });
-  return { user, remote, change, openNotice, ...result };
+  // win-desktop の通知を押したことにする
+  const openWindowsNotice = (target: Partial<OpenTarget> = {}) =>
+    act(() =>
+      remote.emit({
+        type: "open",
+        machine: sampleWindows.id,
+        target: { taskId: sampleTask.id, agentId: sampleAgent.id, requestId: "req_01", ...target },
+      }),
+    );
+  return { user, remote, change, openNotice, openWindowsNotice, ...result };
 }
 
 // ワークスペースのメニューから win-desktop の home-lab を開く
@@ -291,4 +303,123 @@ test("ダイアログを開いたあとに見ている PC が変わっても、�
   await user.click(await within(dialog).findByRole("button", { name: "タスクを削除" }));
   await waitFor(() => expect(windowsClose).toHaveBeenCalledWith(sampleTask.id));
   expect(localClose).not.toHaveBeenCalled();
+});
+
+// 通知の確認(req_01)の枠
+const requestCard = async () =>
+  (await screen.findByText("Bash git push origin fix-warden-login")).closest<HTMLElement>('[tabindex="-1"]');
+
+test("別の PC の通知を押すと、その PC の会話に切り替え、確認にフォーカスを置く", async () => {
+  // どちらの PC にも同じ ID の会話と確認がある
+  const { openWindowsNotice } = start();
+  await heading("fix-warden-login");
+  openWindowsNotice();
+  await heading("Windows のタスク");
+  const card = await requestCard();
+  await waitFor(() => expect(document.activeElement).toBe(card));
+});
+
+test("通知を押した PC の一覧がまだ無ければ、先にその PC へ移って待ち、取れたら会話を開く", async () => {
+  let answer: (tree: WorkspaceView[]) => void = () => {};
+  const tree = () => new Promise<WorkspaceView[]>((resolve) => (answer = resolve));
+  const { openWindowsNotice } = start({ windows: { tree } });
+  await heading("fix-warden-login");
+  openWindowsNotice();
+  await waitFor(() => expect(screen.queryByRole("heading", { name: "fix-warden-login" })).toBeNull());
+  await act(async () => answer(windowsTree));
+  await heading("Windows のタスク");
+  const card = await requestCard();
+  await waitFor(() => expect(document.activeElement).toBe(card));
+});
+
+test("通知を押した PC が切れていて一覧も無ければ、接続の状態を出し、つながったら会話を開く", async () => {
+  const { openWindowsNotice, change } = start({ machines: [sampleLocal, offline("offline")] });
+  await heading("fix-warden-login");
+  openWindowsNotice();
+  expect(await screen.findByText("win-desktop に接続できません。再接続を繰り返しています")).toBeTruthy();
+  await change(sampleWindows);
+  await heading("Windows のタスク");
+});
+
+test("切れていても、前に取れた一覧に通知の会話があれば、帯を出して開く", async () => {
+  const { openWindowsNotice, change } = start();
+  await screen.findByRole("button", { name: "対応待ち 3 件" });
+  await change(offline("offline"));
+  openWindowsNotice();
+  await heading("Windows のタスク");
+  expect(await screen.findByText("win-desktop との接続が切れました。再接続しています")).toBeTruthy();
+});
+
+test("通知の会話がその PC に無ければ、最後に見ていた会話を出し、一覧に出たら開く", async () => {
+  const added = { ...sampleTask, id: "t-new", title: "増えたタスク", agents: [{ ...sampleAgent, id: "a-new" }] };
+  let tree = windowsTree;
+  const { remote, openWindowsNotice } = start({ windows: { tree: async () => tree } });
+  await heading("fix-warden-login");
+  openWindowsNotice({ taskId: added.id, agentId: "a-new" });
+  await heading("Windows のタスク");
+  expect(screen.queryByRole("alert")).toBeNull();
+
+  tree = [{ ...windowsTree[0], tasks: [...windowsTree[0].tasks, added] }];
+  act(() => remote.emit({ type: "event", machine: sampleWindows.id, event: { type: "task", taskId: added.id } }));
+  await heading("増えたタスク");
+});
+
+test("通知の会話を待っているあいだに自分で会話を選んだら、あとから一覧が取れても引き戻さない", async () => {
+  const { user, openWindowsNotice, change } = start({ machines: [sampleLocal, offline("offline")] });
+  await heading("fix-warden-login");
+  openWindowsNotice();
+  await screen.findByText(/win-desktop に接続できません/);
+  await user.keyboard("{Meta>}1{/Meta}");
+  await heading("fix-warden-login");
+  await change(sampleWindows);
+  await screen.findByRole("button", { name: "対応待ち 3 件" });
+  await settle();
+  await heading("fix-warden-login");
+});
+
+test("もうつなぐ相手でない PC の通知では、何も変えない。あとでつなぎ直しても引き戻さない", async () => {
+  const { openWindowsNotice, change } = start({ machines: [sampleLocal] });
+  await heading("fix-warden-login");
+  await settle();
+  openWindowsNotice();
+  await settle();
+  await heading("fix-warden-login");
+  expect(localStorage.getItem("tsumugi.lastMachine")).toBeNull();
+
+  await change(sampleWindows);
+  await screen.findByRole("button", { name: "対応待ち 3 件" });
+  await settle();
+  await heading("fix-warden-login");
+});
+
+// 描くたびに変わる Radix と React の ID を除いた画面
+const drawn = () => document.body.innerHTML.replace(/(radix-)?:r[0-9a-z]+:/g, "ID");
+
+test("つなぐ相手が無ければ、画面も localStorage に書くものも、リモートの依存が無いときと同じ", async () => {
+  const record = async (remote: Remote | undefined) => {
+    localStorage.clear();
+    const user = userEvent.setup();
+    const setViewing = vi.fn<Api["setViewing"]>(async () => {});
+    renderWithApi(<Shell />, { api: fakeApi({ setViewing }), remote });
+    const states: string[] = [];
+    await heading("fix-warden-login");
+    await composer();
+    await settle();
+    states.push(drawn());
+    for (const name of ["ワークスペース home-lab", /^対応待ち/, "タスクのメニュー"]) {
+      await user.click(button(name));
+      await settle();
+      states.push(drawn());
+      await user.keyboard("{Escape}");
+    }
+    await user.keyboard("{Meta>}2{/Meta}");
+    await heading("feat/login");
+    await settle();
+    states.push(drawn());
+    const stored = Object.entries(localStorage).sort();
+    cleanup();
+    return { states, stored, viewing: setViewing.mock.calls };
+  };
+  const without = await record(undefined);
+  expect(await record(fakeRemote({ machines: [sampleLocal] }))).toEqual(without);
 });

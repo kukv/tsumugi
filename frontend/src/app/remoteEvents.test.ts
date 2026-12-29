@@ -23,11 +23,13 @@ test("相手のメッセージを、PC の ID を付けて写す", () => {
   emit("remoteEvent", remote("agentEvent", { agentId: "a1", kind: "message" }));
   emit("remoteEvent", remote("agentStatus", { agentId: "a1", status: "idle" }));
   emit("remoteEvent", remote("taskChanged", { taskId: "t1" }));
+  emit("remoteAttentionOpen", { machine: "m-win", taskId: "t1", agentId: "a1", requestId: "r1" });
   expect(got).toEqual([
     { type: "changed", machine: "m-win" },
     { type: "event", machine: "m-win", event: { type: "event", agentId: "a1", kind: "message" } },
     { type: "event", machine: "m-win", event: { type: "status", agentId: "a1", status: "idle" } },
     { type: "event", machine: "m-win", event: { type: "task", taskId: "t1" } },
+    { type: "open", machine: "m-win", target: { taskId: "t1", agentId: "a1", requestId: "r1" } },
   ]);
   off();
   expect(listeners.size).toBe(0);

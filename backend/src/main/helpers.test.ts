@@ -25,8 +25,11 @@ import * as settings from "../domain/settings/settings";
 import * as task from "../domain/task/task";
 import * as workspace from "../domain/workspace/workspace";
 import * as fspathtest from "../fspathtest/fspathtest";
+import type { Host } from "./compose";
 import type { System } from "./core";
 import { type Deps as DesktopDeps, Desktop } from "./desktop";
+import type { NotificationClick, NotificationOptions } from "./notifier";
+import type { LocalMessages } from "./publisher";
 import { type Deps, Service } from "./service";
 
 // settingsRepository は保存済みの設定を返すだけのインメモリ実装。
@@ -338,4 +341,48 @@ export function fakeSystem(dir: string, over: Partial<System> = {}) {
     ...over,
   };
   return { sys, calls, cli };
+}
+
+export type Sent = { name: keyof LocalMessages; payload: unknown };
+
+// FakeHost は Electrobun の偽物。出した通知、前に出した回数、画面へ送ったものを残す。
+export function fakeHost() {
+  const shown: NotificationOptions[] = [];
+  const sent: Sent[] = [];
+  const badges: string[] = [];
+  const clicks: ((c: NotificationClick) => void)[] = [];
+  let fronted = 0;
+  let focus = (): void => {};
+  const host: Host = {
+    notifications: {
+      showNotification: (o) => {
+        shown.push(o);
+        return o.id;
+      },
+      onNotificationClick: (cb) => {
+        clicks.push(cb);
+        return () => {};
+      },
+    },
+    dock: {
+      setBadge: (label) => {
+        badges.push(label);
+        return true;
+      },
+    },
+    focused: () => false,
+    onFocus: (cb) => {
+      focus = cb;
+    },
+    bringToFront: () => {
+      fronted++;
+    },
+    send: (name, payload) => {
+      sent.push({ name, payload });
+    },
+    pickFolder: async () => [],
+    openExternal: () => true,
+    openPath: () => true,
+  };
+  return { host, shown, sent, badges, clicks, fronted: () => fronted, focus: () => focus() };
 }

@@ -105,3 +105,29 @@ describe("相手の値", () => {
     }
   });
 });
+
+describe("parseHostName", () => {
+  test.each([
+    ["win-desktop.tail1234.ts.net", "full", "win-desktop.tail1234.ts.net"],
+    [" Win-Desktop.Example.TS.net. ", "full", "win-desktop.example.ts.net"],
+    ["win-desktop", "short", "win-desktop"],
+  ] as const)("%s を読む", (raw, kind, name) => {
+    expect(remote.parseHostName(raw)).toEqual({ kind, name });
+  });
+
+  test.each([
+    "",
+    "https://win.example.ts.net",
+    "win.example.ts.net:443",
+    "win.example.ts.net/x",
+    "user@win.example.ts.net",
+    "win.example.com",
+    "win.ts.net",
+    "example.ts.net.evil.com",
+    "a.win.example.ts.net",
+    "100.64.0.1",
+    "-win",
+  ])("%p は受けない", (raw) => {
+    expect(() => remote.parseHostName(raw)).toThrow("Tailscale の名前");
+  });
+});
