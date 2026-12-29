@@ -1,17 +1,18 @@
 import { useId, useState } from "react";
 import { errorMessage } from "../../api/client";
 import { Button } from "../../ui/Button";
+import { CheckboxGroup } from "../../ui/CheckboxGroup";
 import { Dialog } from "../../ui/Dialog";
 import { ErrorState } from "../../ui/ErrorState";
 import { ErrorText } from "../../ui/ErrorText";
 import { Spinner } from "../../ui/Spinner";
 import { type Locations, LocationsFields, useLocationsReady } from "./LocationsFields";
-import { useSaveLocations, useSettings } from "./useSettings";
+import { useSaveLocations, useSetRemote, useSettings } from "./useSettings";
 
 type Props = { open: boolean; onOpenChange: (open: boolean) => void };
 
-// 設定(置き場所)。保存の失敗は欄の下に出す。
-// 置き場所は変えたときだけ保存する(変えても、すでにあるワークスペースやタスクのファイルは動かさない)
+// 設定(置き場所とリモート接続)。保存の失敗は欄の下に出す。
+// どちらも変えたときだけ保存し、置き場所を先にする(置き場所は変えても、すでにあるワークスペースやタスクのファイルは動かさない)
 export function SettingsDialog({ open, onOpenChange }: Props) {
   // 閉じている間は描かず、開くたびに保存されている値から始める
   return open ? <SettingsContent onOpenChange={onOpenChange} /> : null;
@@ -28,18 +29,33 @@ function SettingsContent({ onOpenChange }: { onOpenChange: (open: boolean) => vo
   };
   const locationsReady = useLocationsReady(locations);
   const saveLocations = useSaveLocations({ refreshOnError: true });
-  const pending = saveLocations.isPending;
+  // リモート接続も、変えるまでは null で、保存されている値を出す
+  const [editedRemote, setEditedRemote] = useState<boolean | null>(null);
+  const remote = editedRemote ?? settings.data?.remote ?? false;
+  const setRemote = useSetRemote();
+  const pending = saveLocations.isPending || setRemote.isPending;
+  const error = saveLocations.error ?? setRemote.error;
   const submit = async () => {
     try {
       if (editedLocations) await saveLocations.mutateAsync(editedLocations);
+      if (editedRemote !== null && editedRemote !== settings.data?.remote) await setRemote.mutateAsync(editedRemote);
       onOpenChange(false);
     } catch {
       // 理由は欄の下に出す
     }
   };
+  // 欄を変えたら、前の保存の失敗は消す
+  const resetErrors = () => {
+    if (saveLocations.isError) saveLocations.reset();
+    if (setRemote.isError) setRemote.reset();
+  };
   const changeLocations = (next: Locations) => {
     setEditedLocations(next);
-    if (saveLocations.isError) saveLocations.reset();
+    resetErrors();
+  };
+  const changeRemote = (next: boolean) => {
+    setEditedRemote(next);
+    resetErrors();
   };
 
   let body;
@@ -73,7 +89,20 @@ function SettingsContent({ onOpenChange }: { onOpenChange: (open: boolean) => vo
           createNote="保存時に作成します"
           disabled={pending}
         />
-        {saveLocations.isError && <ErrorText>{errorMessage(saveLocations.error)}</ErrorText>}
+        <CheckboxGroup
+          label="開発中の機能"
+          options={[
+            {
+              value: "remote",
+              label: "リモート接続",
+              description: "別の PC の tsumugi とつなぐ機能です。まだ使えません",
+            },
+          ]}
+          value={remote ? ["remote"] : []}
+          onValueChange={(value) => changeRemote(value.includes("remote"))}
+          disabled={pending}
+        />
+        {error && <ErrorText>{errorMessage(error)}</ErrorText>}
       </form>
     );
   }

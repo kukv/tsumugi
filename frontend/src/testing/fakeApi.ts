@@ -80,6 +80,7 @@ export function fakeApi(overrides: Partial<Api> = {}): Api {
     renameWorkspace: async () => {},
     settings: async () => sampleSettings,
     saveLocations: async () => {},
+    setRemote: async () => {},
     // 置き場所の数は sampleRepos から数える。ほかのフォルダはあるがリポジトリが無い
     checkLocation: async (path) => ({
       exists: true,

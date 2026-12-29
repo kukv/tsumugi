@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { ApiError } from "../../api/client";
 import { failing, pending } from "../../testing/fakeApi";
+import { sampleSettings } from "../../testing/samples";
 import { withApi } from "../../testing/StoryProviders";
 import { SettingsDialog } from "./SettingsDialog";
 
@@ -17,6 +18,10 @@ export const 通常: Story = { decorators: [withApi()] };
 
 // 置き場所の下にリポジトリが無い。全部外すか 0 個にすると保存できない
 export const 空: Story = { decorators: [withApi({ checkLocation: async () => ({ exists: true, repos: 0 }) })] };
+
+export const リモート接続がオン: Story = {
+  decorators: [withApi({ settings: async () => ({ ...sampleSettings, remote: true }) })],
+};
 
 export const 読み込み中: Story = { decorators: [withApi({ settings: pending })] };
 

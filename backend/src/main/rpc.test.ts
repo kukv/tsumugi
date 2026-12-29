@@ -82,6 +82,7 @@ const wiring: { [K in keyof Requests]: Case<K> } = {
   renameWorkspace: { params: { name: "name", title: "title" }, args: ["name", "title"] },
   settings: { params: undefined, args: [] },
   saveLocations: { params: { input: locations }, args: [locations] },
+  setRemote: { params: { on: true }, args: [true] },
   checkLocation: { params: { path: "path" }, args: ["path"] },
   suggestedRepoRoot: { params: undefined, args: [] },
   pickFolder: { params: undefined, args: [] },

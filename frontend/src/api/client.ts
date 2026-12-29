@@ -146,6 +146,8 @@ export interface Api {
   settings(): Promise<SettingsView>;
   // 置き場所を保存し、まだなら既存のワークスペースを取り込む(取り込みに失敗しても、もう一度呼べる)
   saveLocations(input: LocationsInput): Promise<void>;
+  // 別の PC の tsumugi とつなぐ機能のオンオフを保存する
+  setRemote(on: boolean): Promise<void>;
   // 置き場所の候補のフォルダがあるかと、その下のリポジトリの数
   checkLocation(path: string): Promise<LocationView>;
   // リポジトリの置き場所の候補(ghq root)。分からなければ ""

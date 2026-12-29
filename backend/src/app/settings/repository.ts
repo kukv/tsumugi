@@ -7,3 +7,10 @@ export interface Repository {
   load(signal?: AbortSignal): Promise<settings.Settings>;
   save(s: settings.Settings, signal?: AbortSignal): Promise<void>;
 }
+
+// RemoteRepository はリモート接続のオンオフの保存先。実装は infra/filestore に置く。
+export interface RemoteRepository {
+  // load は保存した値を返す。まだ保存していなければ false。壊れているか読めなければ投げる。
+  load(signal?: AbortSignal): Promise<boolean>;
+  save(on: boolean, signal?: AbortSignal): Promise<void>;
+}

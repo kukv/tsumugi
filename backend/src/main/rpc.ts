@@ -85,6 +85,7 @@ export function handlers(
     renameWorkspace: wrap((p) => s.renameWorkspace(p.name, p.title)),
     settings: wrap(() => s.settings()),
     saveLocations: wrap((p) => s.saveLocations(p.input)),
+    setRemote: wrap((p) => s.setRemote(p.on)),
     checkLocation: wrap((p) => s.checkLocation(p.path)),
     suggestedRepoRoot: wrap(() => s.suggestedRepoRoot()),
     pickFolder: wrap(() => s.pickFolder()),

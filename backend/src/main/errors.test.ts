@@ -10,6 +10,7 @@ import * as settings from "../domain/settings/settings";
 import * as fspathtest from "../fspathtest/fspathtest";
 import type { ApiErrorBody } from "../rpc/schema";
 import { errorMarshaler, marshalError } from "./errors";
+import { InMemoryRemote } from "./helpers.test";
 
 // 予期しないエラーはログに出すので、テストの出力を汚さないように止めて、中身を確かめられるようにする
 let logged: Mock<typeof console.error>;
@@ -147,7 +148,9 @@ const noImporter = { importOnce: () => Promise.resolve() };
 describe("TestErrorMarshalerUsesCurrentRoots", () => {
   test("ErrorMarshalerUsesCurrentRoots", async () => {
     const st = new FakeSettingsRepository();
-    const marshal = errorMarshaler(new settingsService.Service({ r: st, d: noDirs, importer: noImporter }));
+    const marshal = errorMarshaler(
+      new settingsService.Service({ r: st, remote: new InMemoryRemote(), d: noDirs, importer: noImporter }),
+    );
     const err = new NeedBaseError(repo.newPath(fspathtest.path("/ghq/github.com/kukv/aurora")), []);
     // 置き場所が無いときは絶対パス
     expect((await marshal(err)).repo).toBe(fspathtest.path("/ghq/github.com/kukv/aurora"));

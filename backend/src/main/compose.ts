@@ -203,7 +203,12 @@ export async function compose(host: Host, sys: System): Promise<Composed> {
     st: store.settings(),
     ts: store.tasks(),
   });
-  const settingsService = new SettingsService({ r: store.settings(), d: dirs, importer: workspaceService });
+  const settingsService = new SettingsService({
+    r: store.settings(),
+    remote: store.remote(),
+    d: dirs,
+    importer: workspaceService,
+  });
   const taskService = new TaskService({
     tasks: store.tasks(),
     workspaces: store.workspaces(),
