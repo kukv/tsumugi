@@ -168,7 +168,12 @@ function list(names: readonly string[]): string {
 
 // measure は、うまくいかなかったときに原因を考えるための情報を集める。1 つが答えなくても、ほかは出す。
 async function measure(w: FromWindows, say: Say): Promise<void> {
-  const cmd = await toLinux(w.cmd);
+  let cmd = "";
+  try {
+    cmd = await toLinux(w.cmd);
+  } catch (e) {
+    say(`--  cmd.exe の場所を調べられません: ${errorText(e)}`);
+  }
   const items: [string, string][] = [
     ["OS", '. /etc/os-release; echo "$PRETTY_NAME"; uname -r'],
     ["道具の版", "timeout --version | head -n 1; bwrap --version; git --version; unshare --version"],
