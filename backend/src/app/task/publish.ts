@@ -27,8 +27,14 @@ export interface HostGit {
   // fetch は remote から取得し、消えたブランチの参照を消す。
   fetch(p: Place, remote: string, signal?: AbortSignal): Promise<void>;
   // inspectRef は、target を消す前に、今の値と、使っている所と、origin に取り込まれたかを調べる。何も書き換えない。
-  // force なら、取り込まれたかは調べない。
-  inspectRef(p: Place, target: task.LocalRef, force: boolean, signal?: AbortSignal): Promise<task.FoundRef>;
+  // kept は消してはいけないブランチの名前。書き方が違うだけの同じものを見つけるのに使う。force なら、取り込まれたかは調べない。
+  inspectRef(
+    p: Place,
+    target: task.LocalRef,
+    kept: readonly string[],
+    force: boolean,
+    signal?: AbortSignal,
+  ): Promise<task.FoundRef>;
   // deleteRef は、今の値が sha のときだけ、手元の target を消す。origin の側は消さない。
   deleteRef(p: Place, target: task.LocalRef, sha: string, signal?: AbortSignal): Promise<void>;
   // skipped は、送ったあとに知らせるだけなので、調べられなくても投げずに空を返す。
@@ -60,7 +66,7 @@ export type DeleteRefInput = {
 };
 
 // Deleted は deleteRef の結果。restore は元に戻すコマンド。
-// onlyBase は、origin に聞けず、デフォルトブランチかをタスクの記録だけで見たときの、その記録の名前。
+// onlyBase は、origin のデフォルトブランチが分からず、タスクの記録だけで見たときの、その記録の名前。
 export type Deleted = {
   readonly target: task.LocalRef;
   readonly sha: string;
@@ -137,14 +143,14 @@ export async function deleteRef(
   const { post, place, all } = await find(d, id, caller, input.worktree, signal);
   const target = task.refToDelete(post, input, all);
   return lock(place.repoDir).run(async () => {
-    const found = await git.inspectRef(place, target, input.force, signal);
+    const found = await git.inspectRef(place, target, task.keptBranches(post, all), input.force, signal);
     task.approveDelete(target, found, input.force);
     await git.deleteRef(place, target, found.sha, signal);
     return {
       target,
       sha: found.sha,
       restore: task.restoreCommand(post, target, found.sha),
-      onlyBase: found.origin?.kind === "unreachable" ? post.base : undefined,
+      onlyBase: task.onlyRecorded(found) ? post.base : undefined,
     };
   });
 }

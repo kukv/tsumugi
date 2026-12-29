@@ -109,6 +109,7 @@ describe("deleteRef", () => {
     const got = await e.svc.deleteRef(t.id, lead, { ...input, branch: old });
     expect(e.hostGit.calls).toEqual(["inspectRef branch old", "deleteRef branch old aaaa"]);
     expect(got).toMatchObject({ sha: "a".repeat(40), onlyBase: undefined });
+    expect(e.hostGit.kept).toEqual(["main", "fix-login"]);
     expect(got.restore).toEndWith(` branch old ${"a".repeat(40)}`);
   });
 

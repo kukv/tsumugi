@@ -443,7 +443,7 @@ function deletedText(d: Deleted): string {
   const only =
     d.onlyBase === undefined
       ? ""
-      : `。origin に聞けなかったので、デフォルトブランチかどうかは、タスクの記録（${d.onlyBase.toString()}）だけで見ました`;
+      : `。origin のデフォルトブランチが分からなかったので、タスクの記録（${d.onlyBase.toString()}）だけで見ました`;
   return `手元の${what} ${d.target.name.toString()} を消しました（${d.sha}）${only}。戻すときは、次を流してください:\n${d.restore}`;
 }
 

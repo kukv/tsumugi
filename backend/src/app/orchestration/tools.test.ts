@@ -662,10 +662,10 @@ describe("ws_delete_ref", () => {
     ]);
   });
 
-  test("origin に聞けなかったことを知らせる", async () => {
+  test("origin のデフォルトブランチが分からなかったことを知らせる", async () => {
     const { h } = fakeHandlers({ deleted: { ...deleted, onlyBase: branch.newName("main") } });
     expect((await callTool(lead(h), "ws_delete_ref", { worktree: "nimbus", branch: "old" })).text).toContain(
-      "origin に聞けなかったので、デフォルトブランチかどうかは、タスクの記録（main）だけで見ました",
+      "origin のデフォルトブランチが分からなかったので、タスクの記録（main）だけで見ました",
     );
   });
 

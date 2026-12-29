@@ -1016,7 +1016,7 @@ describe.skipIf(!usable)("HostGit", () => {
     const gitDir = () => path.join(e.clone, ".git");
     const exists = async (ref: string) =>
       (await run("git", ["-C", e.clone, "show-ref", "--verify", "--quiet", ref])).code === 0;
-    const look = async (force = false) => e.git.inspectRef(e.place, old, force);
+    const look = async (force = false) => e.git.inspectRef(e.place, old, [], force);
     const merged = async () => {
       const { origin } = await look();
       return origin?.kind === "answered" ? origin.merged : origin;
@@ -1031,8 +1031,9 @@ describe.skipIf(!usable)("HostGit", () => {
           await gitT(e.origin, "branch", "-f", "old", "main");
           if (packed) await gitT(e.clone, "pack-refs", "--all");
           const tag = await gitT(e.clone, "rev-parse", "refs/tags/v1");
-          expect((await e.git.inspectRef(e.place, v1, false)).sha).toBe(tag);
-          for (const t of [old, v1]) await e.git.deleteRef(e.place, t, (await e.git.inspectRef(e.place, t, false)).sha);
+          expect((await e.git.inspectRef(e.place, v1, [], false)).sha).toBe(tag);
+          for (const t of [old, v1])
+            await e.git.deleteRef(e.place, t, (await e.git.inspectRef(e.place, t, [], false)).sha);
           expect([await exists("refs/heads/old"), await exists("refs/tags/v1")]).toEqual([false, false]);
           expect([await exists("refs/heads/main"), await exists("refs/heads/work")]).toEqual([true, true]);
           expect(await remoteSha("refs/heads/old")).toBe(await remoteSha("refs/heads/main"));
@@ -1053,7 +1054,7 @@ describe.skipIf(!usable)("HostGit", () => {
         await gitT(e.clone, "update-ref", "refs/heads/old", await commit("a"));
         expect(await caught(e.git.deleteRef(e.place, old, sha))).toBeInstanceOf(ConflictError);
         expect(await exists("refs/heads/old")).toBe(true);
-        expect(await caught(e.git.inspectRef(e.place, v1, false))).toBeInstanceOf(NotFoundError);
+        expect(await caught(e.git.inspectRef(e.place, v1, [], false))).toBeInstanceOf(NotFoundError);
       },
       timeout,
     );
@@ -1129,12 +1130,12 @@ describe.skipIf(!usable)("HostGit", () => {
         await gitT(e.clone, "remote", "set-url", "origin", path.join(e.root, "gone"));
         const found = await look();
         expect(found.origin).toMatchObject({ kind: "unreachable" });
-        expect((await e.git.inspectRef(e.place, v1, false)).origin).toBeUndefined();
+        expect((await e.git.inspectRef(e.place, v1, [], false)).origin).toBeUndefined();
         await gitT(e.clone, "remote", "remove", "origin");
         expect((await look(true)).origin).toEqual({ kind: "unreachable", reason: "リモート origin はありません" });
         // 取り消しは、聞けなかったことにしない
         const signal = AbortSignal.abort(new Error("やめ"));
-        expect((await caught(e.git.inspectRef(e.place, old, true, signal))).message).toBe("やめ");
+        expect((await caught(e.git.inspectRef(e.place, old, [], true, signal))).message).toBe("やめ");
         await e.git.deleteRef(e.place, old, found.sha);
         expect(await exists("refs/heads/old")).toBe(false);
       },
@@ -1221,12 +1222,106 @@ describe.skipIf(!usable)("HostGit", () => {
       timeout,
     );
 
+    // 大文字と小文字を区別しない fs か。区別する CI の Linux では飛ばし、macOS の CI で確かめる
+    const caseless = existsSync(import.meta.dir.toUpperCase());
+
+    test(
+      "途中のフォルダか、参照のファイルがリンクなら断る。タグの側からブランチも消せない",
+      async () => {
+        await gitT(e.clone, "branch", "real/old", "main");
+        const refs = path.join(gitDir(), "refs");
+        const { sha } = await e.git.inspectRef(e.place, { kind: "branch", name: name("real/old") }, [], true);
+        symlinkSync(path.join(refs, "heads", "real"), path.join(refs, "heads", "alias"));
+        symlinkSync(path.join(refs, "heads"), path.join(refs, "tags", "alias"));
+        symlinkSync(path.join(refs, "heads", "real", "old"), path.join(refs, "heads", "file"));
+        for (const [kind, n] of [
+          ["branch", "alias/old"],
+          ["tag", "alias/real/old"],
+          ["branch", "file"],
+        ] as const) {
+          const target: task.LocalRef = { kind, name: name(n) };
+          expect((await caught(e.git.inspectRef(e.place, target, [], true))).message).toContain("いつもと違うため");
+          // 調べたあとに置き換えられても消さない
+          expect((await caught(e.git.deleteRef(e.place, target, sha))).message).toContain("いつもと違うため");
+        }
+        expect(await exists("refs/heads/real/old")).toBe(true);
+      },
+      timeout,
+    );
+
+    test.skipIf(!caseless)(
+      "大文字と小文字だけが違う名前では消さず、似た名前を示す",
+      async () => {
+        await gitT(e.clone, "branch", "dir/old", "main");
+        const sha = await gitT(e.clone, "rev-parse", "main");
+        for (const [given, real] of [
+          ["Main", "main"],
+          ["dir/Old", "dir/old"],
+          ["Dir/old", "dir/old"],
+        ] as const) {
+          const target: task.LocalRef = { kind: "branch", name: name(given) };
+          for (const p of [
+            () => e.git.inspectRef(e.place, target, [], true),
+            () => e.git.deleteRef(e.place, target, sha),
+          ]) {
+            const err = await caught(p());
+            expect(err).toBeInstanceOf(NotFoundError);
+            expect(err.message).toContain(`${given} はありません。似た名前の ${real} があります`);
+          }
+          expect(await exists(`refs/heads/${real}`)).toBe(true);
+        }
+        // packed-refs だけにあれば、git が文字どおりに見分ける
+        await gitT(e.clone, "pack-refs", "--all");
+        const at = (n: string) => e.git.inspectRef(e.place, { kind: "branch", name: name(n) }, [], true);
+        expect((await at("main")).sha).toBe(sha);
+        expect(await caught(at("Main"))).toBeInstanceOf(NotFoundError);
+      },
+      timeout,
+    );
+
+    test.skipIf(!caseless)(
+      "守る名前のほうの書き方が違っても、同じファイルなら挙げる",
+      async () => {
+        await gitT(e.clone, "branch", "old", "main");
+        expect((await look(true)).same).toEqual([]);
+        expect((await e.git.inspectRef(e.place, old, ["OLD", "old"], true)).same).toEqual(["OLD"]);
+        writeFileSync(path.join(gitDir(), "worktrees", "app", "HEAD"), "ref: refs/heads/Old\n");
+        expect((await look(true)).same).toEqual(["Old"]);
+      },
+      timeout,
+    );
+
+    test(
+      "HEAD の先が記号参照なら、最後までたどって全部を使用中とする。たどれなければ断る",
+      async () => {
+        const heads = path.join(gitDir(), "refs", "heads");
+        await gitT(e.clone, "branch", "old", "main");
+        writeFileSync(path.join(heads, "b"), "ref: refs/heads/old\n");
+        writeFileSync(path.join(heads, "a"), "ref: refs/heads/b\n");
+        writeFileSync(path.join(gitDir(), "worktrees", "app", "HEAD"), "ref: refs/heads/a\n");
+        expect((await look(true)).inUse.toSorted()).toEqual(["a", "b", "main", "old"]);
+        // 先が packed-refs にあっても
+        await gitT(e.clone, "pack-refs", "--all");
+        expect((await look(true)).inUse).toContain("old");
+        // 輪と、refs/heads/ の外
+        for (const to of ["refs/heads/a", "refs/remotes/origin/main"]) {
+          writeFileSync(path.join(heads, "b"), `ref: ${to}\n`);
+          expect((await caught(look(true))).message).toContain("いつもと違うため");
+        }
+        // 途中の参照がリンク
+        rmSync(path.join(heads, "b"));
+        symlinkSync(path.join(e.root, "gitconfig"), path.join(heads, "b"));
+        expect((await caught(look(true))).message).toContain("いつもと違うため");
+      },
+      timeout,
+    );
+
     test.skipIf(!jail)(
       "refs か logs が外へのリンクでも、本体の .git の外のものを消さない",
       async () => {
         await gitT(e.clone, "branch", "a/old", "main");
         const target: task.LocalRef = { kind: "branch", name: name("a/old") };
-        const { sha } = await e.git.inspectRef(e.place, target, true);
+        const { sha } = await e.git.inspectRef(e.place, target, [], true);
         for (const under of ["refs", "logs/refs"]) {
           const dir = path.join(gitDir(), under, "heads", "a");
           const moved = path.join(e.root, under.replace("/", "-"));

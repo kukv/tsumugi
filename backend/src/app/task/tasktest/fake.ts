@@ -452,9 +452,11 @@ export class HostGit implements TaskHostGit {
     stale: false,
     prePush: undefined,
   };
+  kept: readonly string[] = []; // inspectRef に渡された、消してはいけないブランチ
   foundRef: task.FoundRef = {
     sha: "a".repeat(40),
     inUse: [],
+    same: [],
     origin: { kind: "answered", defaultBranch: "main", merged: true, stale: false },
   };
   skippedFiles: string[] = [];
@@ -485,7 +487,8 @@ export class HostGit implements TaskHostGit {
     if (this.err !== undefined) throw this.err;
   }
 
-  async inspectRef(p: Place, target: task.LocalRef, force: boolean): Promise<task.FoundRef> {
+  async inspectRef(p: Place, target: task.LocalRef, kept: readonly string[], force: boolean): Promise<task.FoundRef> {
+    this.kept = kept;
     this.places.push(p);
     this.calls.push(`inspectRef ${target.kind} ${target.name.toString()}${force ? " force" : ""}`);
     await this.wait?.();

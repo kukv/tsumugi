@@ -30,7 +30,16 @@ export { requireNoTasksIn, type Unreadable, unreadableName } from "./close";
 export { migrateSolo } from "./migrate";
 export { Name, newName } from "./name";
 export { branchedWorktree, branchedWorktrees, type OwnedWorktree } from "./outcome";
-export { approveDelete, type Asked, type FoundRef, type LocalRef, refToDelete, restoreCommand } from "./deleteref";
+export {
+  approveDelete,
+  type Asked,
+  type FoundRef,
+  keptBranches,
+  type LocalRef,
+  onlyRecorded,
+  refToDelete,
+  restoreCommand,
+} from "./deleteref";
 export { approvePush, otherRepos, type Outgoing, type Post, postOf, type PushTarget, pushTarget } from "./publish";
 export { recipient, requireAgent, requireLead, userCopyTo } from "./route";
 export { addAgent, maxAgents, planSpawn, requireSpawnable, type SpawnPlan } from "./spawn";

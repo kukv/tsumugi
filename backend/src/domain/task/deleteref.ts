@@ -22,11 +22,22 @@ export function refToDelete(
   const name = want.branch;
   if (name === undefined) throw new ValidationError(one);
   if (name.equals(p.base)) throw new ConflictError(isDefault(name));
-  const posts = ts.flatMap((t) => [...t.agents, ...t.checkouts]);
-  if (posts.some((x) => x.repoDir.equals(p.repoDir) && x.branch?.equals(name) === true)) {
+  if (posts(p, ts).some((b) => b.equals(name))) {
     throw new ConflictError(`${name.toString()} は、エージェントかリードの担当ブランチなので消せません`);
   }
   return { kind: "branch", name };
+}
+
+// posts は、全部のタスクの、p と同じ本体の担当ブランチ。
+function posts(p: Post, ts: readonly Task[]): branch.Name[] {
+  return ts.flatMap((t) =>
+    [...t.agents, ...t.checkouts].flatMap((x) => (x.repoDir.equals(p.repoDir) ? (x.branch ?? []) : [])),
+  );
+}
+
+// refToDelete が断るブランチの名前。書き方が違うだけの同じものを、調べるときに見つけるために使う。
+export function keptBranches(p: Post, ts: readonly Task[]): string[] {
+  return [p.base, ...posts(p, ts)].map((b) => b.toString());
 }
 
 function isDefault(name: branch.Name): string {
@@ -51,6 +62,8 @@ export type FoundRef = {
   readonly sha: string;
   // 本体か worktree でチェックアウト中か、rebase か bisect の途中のブランチ。
   readonly inUse: readonly string[];
+  // 守るブランチ(keptBranches、inUse、origin のデフォルトブランチ)のうち、書き方は違うが、本体のファイルシステムでは同じになるもの。
+  readonly same: readonly string[];
   // タグでは聞かないので undefined。
   readonly origin: Asked | undefined;
 };
@@ -63,6 +76,11 @@ export function approveDelete(target: LocalRef, found: FoundRef, force: boolean)
   if (found.inUse.includes(name)) {
     throw new ConflictError(
       `${name} は、本体か worktree でチェックアウト中か、rebase か bisect の途中なので消せません`,
+    );
+  }
+  if (found.same.length > 0) {
+    throw new ConflictError(
+      `${name} は、使用中かデフォルトのブランチ ${found.same.join("、")} と同じファイルなので消せません`,
     );
   }
   const { origin } = found;
@@ -83,6 +101,12 @@ export function approveDelete(target: LocalRef, found: FoundRef, force: boolean)
   throw new ConflictError(
     `${name} は、origin のどのブランチにも取り込まれていません（git branch -d と違い、手元の HEAD にだけ入っているものと、squash でマージしたものは、取り込み済みとみなしません）。${anyway}`,
   );
+}
+
+// origin のデフォルトブランチが分からず、タスクの記録だけで見たか。
+export function onlyRecorded(found: FoundRef): boolean {
+  const { origin } = found;
+  return origin !== undefined && (origin.kind === "unreachable" || origin.defaultBranch === undefined);
 }
 
 // 消したものを元に戻すコマンド。そのままシェルに貼れる形にする。タグは、注釈と署名も戻る。

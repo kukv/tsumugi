@@ -26,8 +26,11 @@ import {
   type Layout,
   layoutOf,
   readSettings,
+  requireExact,
+  sameRef,
   type Setting,
   type Settings,
+  shortRef,
   usedBranches,
 } from "./hostplace";
 import { checkAll, type Signed, splitCommit, splitTag } from "./signature";
@@ -204,12 +207,23 @@ export class HostGit implements AppHostGit {
     await this.write(w, [...copy, "--", inbox, "refs/tags/*:refs/tags/*"], signal);
   }
 
-  async inspectRef(p: Place, target: task.LocalRef, force: boolean, signal?: AbortSignal): Promise<task.FoundRef> {
+  async inspectRef(
+    p: Place,
+    target: task.LocalRef,
+    kept: readonly string[],
+    force: boolean,
+    signal?: AbortSignal,
+  ): Promise<task.FoundRef> {
     return this.work(p, signal, async (w) => {
+      const { commonDir } = w.layout;
+      await requireExact(commonDir, refOf(target));
       const sha = await this.resolve(w, refOf(target), signal);
       const origin = target.kind === "tag" ? undefined : await this.ask(w, sha, force, signal);
       // 通信で待つことがあるので、使っている所は最後に見る
-      return { sha, inUse: await usedBranches(w.layout.commonDir), origin };
+      const inUse = await usedBranches(commonDir);
+      const main = origin?.kind === "answered" ? (origin.defaultBranch ?? []) : [];
+      const names = target.kind === "tag" ? [] : [...kept, ...inUse].concat(main);
+      return { sha, inUse, origin, same: await sameRef(commonDir, target.name.toString(), names) };
     });
   }
 
@@ -237,6 +251,8 @@ export class HostGit implements AppHostGit {
 
   async deleteRef(p: Place, target: task.LocalRef, sha: string, signal?: AbortSignal): Promise<void> {
     await this.work(p, signal, async (w) => {
+      // 調べたあとに置き換えられていないかを、消す直前にもう 1 度見る
+      await requireExact(w.layout.commonDir, refOf(target));
       await this.write(w, ["update-ref", "--no-deref", "-d", refOf(target), sha], signal);
     });
   }
@@ -345,7 +361,7 @@ export class HostGit implements AppHostGit {
       ).trimEnd();
     } catch (e) {
       signal?.throwIfAborted();
-      throw new NotFoundError(`${ref.replace(/^refs\/(heads|tags)\//, "")} はありません`, { cause: e });
+      throw new NotFoundError(`${shortRef(ref)} はありません`, { cause: e });
     }
   }
 
