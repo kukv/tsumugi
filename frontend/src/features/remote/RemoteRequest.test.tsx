@@ -436,6 +436,48 @@ describe("窓が後ろにあるとき", () => {
   });
 });
 
+// 欄を離れると決まる入力欄は、ポップアップへ移っただけでは決めない
+describe("タスクの名前を変えている途中", () => {
+  async function renaming() {
+    const renameTask = vi.fn<Api["renameTask"]>(async () => {});
+    const app = await start({ renameTask });
+    await app.user.click(screen.getByRole("button", { name: "タスクのメニュー" }));
+    await app.user.click(await screen.findByRole("button", { name: "名前を変更" }));
+    const field = await screen.findByRole<HTMLInputElement>("textbox", { name: "タスク名" });
+    await waitFor(() => expect(focused()).toBe(field));
+    await app.user.keyboard("書きかけ");
+    return { ...app, renameTask, field };
+  }
+
+  test.each<["許可" | "断る", boolean]>([
+    ["許可", false],
+    ["断る", false],
+    ["断る", true],
+  ])("出ても決めず、「%s」のあとは欄に戻って続きを打てる(変換の途中: %s)", async (name, composing) => {
+    const app = await renaming();
+    if (composing) fireEvent.compositionStart(app.field);
+    await app.show();
+    if (composing) {
+      expect(popup()).toBeNull();
+      fireEvent.compositionEnd(app.field);
+      await advance(1);
+    }
+    expect(focused()).toBe(frame());
+    expect(app.renameTask).not.toHaveBeenCalled();
+    expect(app.field.isConnected).toBe(true);
+    expect(app.field.value).toBe("書きかけ");
+
+    await arm();
+    await app.user.click(answer(name));
+    await advance(10);
+    await waitFor(() => expect(focused()).toBe(app.field));
+    expect(app.renameTask).not.toHaveBeenCalled();
+    await app.user.keyboard("の名前{Enter}");
+    expect(app.renameTask).toHaveBeenCalledTimes(1);
+    expect(app.renameTask.mock.calls[0]?.[1]).toBe("書きかけの名前");
+  });
+});
+
 describe("日本語の変換", () => {
   // 変換中のキー。macOS の WebKit は、変換を確定する Enter を isComposing が偽で keyCode 229 にする
   const composingKeys = [
