@@ -63,7 +63,7 @@ mise install
 
 | コマンド | 内容 |
 |---|---|
-| `mise run dev` | アプリを開発モードで起動する |
+| `mise run dev` | アプリを開発モードで起動する。データはふだん使うアプリと分ける |
 | `mise run build` | アプリをビルドする(出力先は `backend/build/`) |
 | `mise run test` | バックエンドのテスト |
 | `mise run typecheck` | バックエンドの型の検査 |

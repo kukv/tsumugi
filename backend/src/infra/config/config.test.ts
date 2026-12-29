@@ -71,3 +71,26 @@ describe("dirs (Windows 以外)", () => {
     expect(() => config.appSupportDir()).toThrow('入力が正しくありません: 絶対パスを指定してください: "relative"');
   });
 });
+
+describe("TSUMUGI_PROFILE", () => {
+  const root = path.join(tmpdir(), "home");
+  const at = (profile: string) => {
+    setenv("HOME", root);
+    setenv("APPDATA", root);
+    setenv("LOCALAPPDATA", root);
+    setenv("TSUMUGI_PROFILE", profile);
+  };
+
+  test("状態とログの置き場所を、ふだんのものと分ける", () => {
+    at("dev");
+    expect(path.basename(config.appSupportDir().toString())).toBe("dev.kukv.tsumugi.dev");
+    expect(config.logDir().toString()).toContain("dev.kukv.tsumugi.dev");
+  });
+
+  test("使えない値は投げ、ふだんの置き場所に落とさない", () => {
+    at("../x");
+    expect(() => config.appSupportDir()).toThrow(
+      "環境変数 TSUMUGI_PROFILE には、英小文字と数字とハイフンだけを使えます",
+    );
+  });
+});

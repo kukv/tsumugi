@@ -20,6 +20,8 @@ windows-x64 = { url = "https://hutch.blackboard.sh/hutch/builds/647ba2d311c28b5d
 
 [tasks.dev]
 description = "アプリを開発モードで起動する(画面を Electrobun 向けにビルドしてから)"
+# ふだん使うアプリのデータを読み書きしないよう、状態とログの置き場所を分ける(backend/src/infra/config/config.ts)
+env = { TSUMUGI_PROFILE = "dev" }
 # 画面のビルドは Electrobun の devkit(backend/.hutch/devkit)を使うので、先に用意する
 run = ["cd backend && hutch install && hutch electrobun prepare", "cd frontend && bun run build", "cd backend && hutch run dev"]
 
