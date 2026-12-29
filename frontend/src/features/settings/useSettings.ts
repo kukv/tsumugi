@@ -26,3 +26,12 @@ export function useSaveLocations({ refreshOnError }: { refreshOnError: boolean }
     },
   });
 }
+
+export function useSetRemote() {
+  const { api } = useApp();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (on: boolean) => api.setRemote(on),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.settings }),
+  });
+}
