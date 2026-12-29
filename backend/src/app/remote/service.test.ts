@@ -32,7 +32,11 @@ beforeEach(() => {
 
 // どのテストの失敗の場合でも、鍵、合言葉、コード、届いた中身をログに出していない
 afterEach(() => {
-  const out = JSON.stringify(logs.flatMap((l) => l.mock.calls));
+  // Error の中身も見えるように、JSON ではなく Bun.inspect で文字列にする
+  const out = Bun.inspect(
+    logs.flatMap((l) => l.mock.calls),
+    { depth: Infinity },
+  );
   for (const l of logs) l.mockRestore();
   for (const s of [...secrets, ...net.identities.map((i) => i.key)]) expect(out).not.toContain(s);
 });
@@ -157,12 +161,13 @@ describe("つなぐ", () => {
   test("同じコードを 2 台が同時に使うと、通るのは 1 台", async () => {
     const a = pc("a");
     const code = await issue(a);
-    const results = await Promise.allSettled([
-      pc("b").service.connect(a.address, code),
-      pc("c").service.connect(a.address, code),
-    ]);
+    const b_c = [pc("b"), pc("c")];
+    const results = await Promise.allSettled(b_c.map((p) => p.service.connect(a.address, code)));
     expect(results.map((r) => r.status).toSorted()).toEqual(["fulfilled", "rejected"]);
     expect(names(a)).toHaveLength(1);
+    const loser = results.findIndex((r) => r.status === "rejected");
+    const loserFingerprint = b_c[loser]!.transport.fingerprint(net.identities[loser + 1]!);
+    expect(net.links.find((l) => l.accepted.peer === loserFingerprint)?.accepted.sent).toEqual([]);
   });
 
   test.each([
@@ -384,6 +389,14 @@ describe("つながったあと", () => {
     expect(clock.pending).toBe(0);
   });
 
+  test("置き換えた相手は、つながった順の最後に並ぶ", async () => {
+    const { a, b } = await connected();
+    await pc("c").service.connect(a.address, await issue(a));
+    await b.service.connect(a.address, await issue(a));
+    await settle();
+    expect(names(a)).toEqual(["c の名前", "b の名前"]);
+  });
+
   test("同じ相手がつなぎ直すと行は 1 つのままで、古い接続が切れても消えない", async () => {
     const { a, b } = await connected();
     const old = lastLink();
@@ -443,6 +456,37 @@ describe("オフ", () => {
     await failed;
     expect(net.links).toEqual([]);
   });
+
+  // dial が返ってから connect が続きを始めるまでのあいだに止められても、漏れがない。
+  // 何段目がその間に当たるかは決め打ちにせず、続きが始まったあとの段も流す
+  test.each([0, 1, 2, 3, 4, 5, 6])(
+    "dial が返る間際(%i 段あと)でオフにしたら、そのあと何も送らず何も残さない",
+    async (depth) => {
+      const a = pc("a");
+      const code = await issue(a);
+      const b = pc("b");
+      const dial = b.transport.dial.bind(b.transport);
+      let sentAtStop: string[] | undefined;
+      b.transport.dial = async (...args) => {
+        const conn = await dial(...args);
+        let later = Promise.resolve();
+        for (let i = 0; i < depth; i++) later = later.then(() => {});
+        void later.then(() => {
+          sentAtStop = [...conn.sent];
+          b.service.stop();
+        });
+        return conn;
+      };
+      await fails(b.service.connect(a.address, code), off);
+      await settle();
+      expect(sentAtStop).toBeDefined();
+      expect(lastLink().dialed.sent).toEqual(sentAtStop!);
+      expect(b.service.status()).toEqual({ code: undefined, addresses: [], peers: [] });
+      expect(net.open).toBe(0);
+      // pair を送る前に止めたなら、出した側のコードの期限のタイマーだけが残る。送ったあとなら、コードは使われている
+      expect(clock.pending).toBe(sentAtStop?.length === 0 ? 1 : 0);
+    },
+  );
 
   test("paired 待ちなら、接続を閉じて投げる", async () => {
     const host = await rawHost(() => undefined);

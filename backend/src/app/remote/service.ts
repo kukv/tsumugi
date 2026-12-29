@@ -122,6 +122,11 @@ export class Service implements RemoteSwitch {
       throw new ValidationError("この PC で作成した接続コードです。相手の PC で入力してください");
     }
     const conn = await this.dial(generation, identity, to);
+    // dial が返ってからここまでに止められると、この接続は stop が閉じられないので、open と同じ同期の区間で確かめる
+    if (generation !== this.generation) {
+      conn.close();
+      throw off();
+    }
     if (conn.peer !== code.fingerprint) {
       conn.close();
       throw mismatched();
@@ -185,6 +190,8 @@ export class Service implements RemoteSwitch {
       onHello: (name) => {
         // 同じ相手がつなぎ直したら、新しい接続に置き換える
         const old = this.peers.get(fingerprint);
+        // Map の順がつながった順になるように、入れ直す
+        this.peers.delete(fingerprint);
         this.peers.set(fingerprint, { name, link });
         old?.link.close();
         this.changed();
