@@ -550,5 +550,56 @@ test.each<[PullRequestView["state"], string]>([
     api: fakeApi({ pullRequest: async () => ({ ...samplePullRequest, state, ci: "failure" }) }),
   });
 
-  expect(await screen.findByRole("button", { name: `#42 ${label}` })).toBeTruthy();
+  await userEvent.click(await screen.findByRole("button", { name: "完了 1" }));
+  expect(screen.getByRole("button", { name: `#42 ${label}` })).toBeTruthy();
+});
+
+const mergedPullRequest: PullRequestView = { ...samplePullRequest, state: "merged" };
+const finishedToggle = (count: number) => screen.findByRole("button", { name: `完了 ${count}` });
+
+test("PR がマージ済みかクローズの行は「完了」にたたみ、開くと見られる", async () => {
+  const user = userEvent.setup();
+  const closedPullRequest = { ...sampleOutcome, agentId: "closed-pr", worktree: "closed-pr" };
+  renderWithApi(<Outcomes rows={[sampleTeamOutcome, closedPullRequest, sampleOutcome]} />, {
+    api: fakeApi({
+      pullRequest: async (id) => {
+        if (id === sampleTeamOutcome.agentId) return mergedPullRequest;
+        return id === "closed-pr" ? { ...samplePullRequest, state: "closed" } : samplePullRequest;
+      },
+    }),
+  });
+
+  const toggle = await finishedToggle(2);
+  expect(screen.queryByText(sampleTeamOutcome.worktree)).toBeNull();
+  expect(screen.queryByText("closed-pr")).toBeNull();
+  expect(row(sampleOutcome.worktree)).toBeTruthy();
+
+  await user.click(toggle);
+  expect(within(row(sampleTeamOutcome.worktree)).getByRole("button", { name: /^#42 マージ済み/ })).toBeTruthy();
+  expect(within(row("closed-pr")).getByRole("button", { name: /^#42 クローズ/ })).toBeTruthy();
+});
+
+test("クローズ済みのエージェントの行は、PR が無ければたたみ、PR がオープンなら終わるまで残す", async () => {
+  let current = samplePullRequest;
+  const withoutPullRequest = { ...sampleOutcome, closed: true };
+  const waiting = { ...sampleTeamOutcome, closed: true };
+  const { queryClient } = renderWithApi(<Outcomes rows={[withoutPullRequest, waiting]} />, {
+    api: fakeApi({ pullRequest: async (id) => (id === waiting.agentId ? current : sampleNoPullRequest) }),
+  });
+
+  await finishedToggle(1);
+  expect(screen.queryByText(withoutPullRequest.worktree)).toBeNull();
+  expect(row(waiting.worktree)).toBeTruthy();
+
+  current = mergedPullRequest;
+  await act(() => queryClient.invalidateQueries());
+  await finishedToggle(2);
+  expect(screen.queryByText(waiting.worktree)).toBeNull();
+});
+
+test("PR を調べられていない行は、エージェントがクローズ済みでもたたまない", async () => {
+  renderWithApi(<Outcomes rows={[{ ...sampleOutcome, closed: true }]} />, { api: fakeApi({ pullRequest: failing }) });
+
+  await within(row(sampleOutcome.worktree)).findByText("予期しないエラーが起きました");
+  expect(screen.queryByRole("button", { name: /^完了/ })).toBeNull();
 });

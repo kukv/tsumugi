@@ -83,6 +83,7 @@ export function taskView(t: task.Task, status: (id: agent.ID) => agent.Status, r
       worktree: w.name.toString(),
       branch: w.branch.toString(),
       lead: w.owner.role === "lead",
+      closed: w.owner.role === "agent" && w.owner.closed,
     })),
   };
 }

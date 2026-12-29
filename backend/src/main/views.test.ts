@@ -181,7 +181,7 @@ describe("TestTreeView", () => {
     };
     expect(tv?.agents[0]).toEqual(want);
     expect(tv?.outcomes).toEqual([
-      { agentId: a.id.toString(), worktree: "tsumugi", branch: "feature/login", lead: false },
+      { agentId: a.id.toString(), worktree: "tsumugi", branch: "feature/login", lead: false, closed: false },
     ]);
     // 空の一覧も JSON で null にならないよう [] にする
     expect(got[1]?.repos).toEqual([]);
@@ -301,7 +301,7 @@ describe("TestTreeViewPutsLeadFirst", () => {
     });
     expect(got.agents[2]).toMatchObject({ name: "aurora-2", role: "agent" });
     expect(got.outcomes).toMatchObject([
-      { agentId: o.id.toString(), worktree: "warden-tf", branch: "feature/sso", lead: true },
+      { agentId: o.id.toString(), worktree: "warden-tf", branch: "feature/sso", lead: true, closed: false },
       { agentId: a.id.toString(), worktree: "aurora", branch: "feature/sso", lead: false },
       { worktree: "aurora-2", branch: "feature/sso-2", lead: false },
     ]);

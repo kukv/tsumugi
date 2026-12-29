@@ -50,11 +50,13 @@ export type TaskView = {
 
 // OutcomeView は成果の欄の 1 行。agentId と worktree(名前)の組で、差分と PR を引く。
 // worktree はエージェントの行ではエージェント名。lead はリードの worktree か(1 体のリードが何行も持てる)。
+// closed は持ち主のエージェントを閉じたか(リードはいつも false)。
 export type OutcomeView = {
   agentId: string;
   worktree: string;
   branch: string;
   lead: boolean;
+  closed: boolean;
 };
 
 // WorkspaceView はワークスペース。dir は記録にあるディレクトリ(今の置き場所から組み立てない)。

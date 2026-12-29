@@ -7,10 +7,12 @@ type Props = {
   children: ReactNode;
   // 枠と地を外して低くする。会話の中で、発言より弱く見せるもの(作業のまとまり)に使う
   quiet?: boolean;
+  // 中身を字下げせず、幅いっぱいに出す。狭い欄にカードを並べるときに使う
+  flush?: boolean;
 };
 
 // たためる枠。初めはたたんでおき、見出しの行を押すと開く
-export function Disclosure({ summary, children, quiet = false }: Props) {
+export function Disclosure({ summary, children, quiet = false, flush = false }: Props) {
   const [open, setOpen] = useState(false);
   const contentId = useId();
   return (
@@ -31,7 +33,7 @@ export function Disclosure({ summary, children, quiet = false }: Props) {
         {summary}
       </button>
       {open && (
-        <div id={contentId} className="px-3 pt-0.5 pb-2.5 pl-8">
+        <div id={contentId} className={flush ? "pt-1" : "px-3 pt-0.5 pb-2.5 pl-8"}>
           {children}
         </div>
       )}

@@ -36,6 +36,7 @@ const outcomeOf = (a: AgentView): OutcomeView => ({
   worktree: a.name,
   branch: a.branch,
   lead: false,
+  closed: a.closed,
 });
 
 export const sampleOutcome = outcomeOf(sampleAgent);
@@ -99,7 +100,13 @@ const renovateTask: TaskView = {
     },
   ],
   outcomes: [
-    { agentId: "00000000-0000-4000-8000-000000000202", worktree: "aurora", branch: "add-renovate", lead: false },
+    {
+      agentId: "00000000-0000-4000-8000-000000000202",
+      worktree: "aurora",
+      branch: "add-renovate",
+      lead: false,
+      closed: false,
+    },
   ],
 };
 
@@ -125,7 +132,13 @@ const loginTask: TaskView = {
     },
   ],
   outcomes: [
-    { agentId: "00000000-0000-4000-8000-000000000203", worktree: "harbor", branch: "feat/login", lead: false },
+    {
+      agentId: "00000000-0000-4000-8000-000000000203",
+      worktree: "harbor",
+      branch: "feat/login",
+      lead: false,
+      closed: false,
+    },
   ],
 };
 
@@ -164,6 +177,7 @@ export const sampleLeadOutcome: OutcomeView = {
   worktree: "tsumugi",
   branch: "unify-callback",
   lead: true,
+  closed: false,
 };
 
 export const sampleTeamTask: TaskView = {
@@ -197,6 +211,7 @@ export const sampleTeamTask: TaskView = {
       worktree: "warden-tf",
       branch: "unify-callback",
       lead: false,
+      closed: false,
     },
   ],
 };
