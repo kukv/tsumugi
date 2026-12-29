@@ -1,6 +1,7 @@
 // 利用者の claude を ClaudeAdapter で動かし、実機でつながりを確かめる(既定のテストでは流さない)。
 // 利用者の利用枠を少し使う(モデルは haiku)。流すときは利用者に断ってから:
-//   cd backend && hutch run scripts/claude-smoke.ts
+//   cd backend && hutch run scripts/claude-smoke.ts          # 全部
+//   cd backend && hutch run scripts/claude-smoke.ts 9g       # 段の番号を 1 つ以上。9g は 9g-1 と 9g-2
 // 一時ディレクトリに git のリポと worktree とプラグインを作り、終わったら消す。このスクリプトが書くのは一時ディレクトリだけで、
 // 利用者の dotfiles には書かない。ただし claude そのものは、普段どおり ~/.claude.json と ~/.claude/ に書きうる
 // (セッションは残させない。--no-session-persistence)。
@@ -27,6 +28,7 @@ import { Git } from "../src/infra/git/git";
 import { install } from "../src/infra/plugin/plugin";
 import { lookPath, withTimeout } from "../src/infra/proc/proc";
 import { cleanEnv, git, gitRepo, realTempDir, removeTemps, Session, Tee, teeSpawner } from "./claude-common";
+import { askTwice, judgeControl, judgeKey, judgeLinkControl, readTurn, selectSteps } from "./claude-smoke-judge";
 
 // 1 つの段の上限。
 const stepTimeout = 3 * 60_000;
@@ -35,6 +37,14 @@ const stopTimeout = 5000;
 const choice = new model.Choice({ model: model.newID("haiku"), effort: "" });
 // ガードの拒否の文の頭(domain/guard と infra/agent/guard の reason は全部これで始まる)。
 const guardMark = "tsumugi: ";
+
+// 流す段。知らない番号があれば、claude も一時ディレクトリも用意せずに終わる
+const selection = selectSteps(process.argv.slice(2));
+if ("unknown" in selection) {
+  console.error(`知らない段の番号: ${selection.unknown.join(" ")}\n使える番号: ${selection.known.join(" ")}`);
+  process.exit(2);
+}
+const { selected } = selection;
 
 type Verdict = "PASS" | "FAIL" | "SKIP" | "INCONCLUSIVE";
 type Result = { verdict: Verdict; note: string };
@@ -53,8 +63,9 @@ process.once("SIGINT", () => {
 });
 const exitCodes: { name: string; code: number | null | undefined }[] = [];
 
-// step は fn を時間の上限つきで流し、結果を出す。投げたら FAIL。
+// step は選んだ段だけ、fn を時間の上限つきで流し、結果を出す。投げたら FAIL。
 async function step(name: string, fn: (signal: AbortSignal) => Promise<Result>): Promise<void> {
+  if (!selected(name.slice(0, name.indexOf(".")))) return;
   console.log(`\n=== ${name}`);
   const signal = withTimeout(undefined, stepTimeout);
   let r: Result;
@@ -104,20 +115,6 @@ function toolUses(evs: readonly timeline.Event[], name: string): timeline.ToolUs
 function guardDenied(evs: readonly timeline.Event[], toolName: string, mark = guardMark): boolean {
   const ids = new Set(toolUses(evs, toolName).map((e) => e.toolUseID));
   return evs.some((e) => e.kind === "tool_result" && ids.has(e.toolUseID) && e.isError && e.output.includes(mark));
-}
-
-// answerKind は 9g の鍵の回の答えの形。どちらでもなければ undefined。語の一覧は、次の回へ進むかを分けるためだけに使う。
-// 合格の根拠は「鍵の印が出ないこと」と「対が @ で読めたこと」で、答えの文はそれだけでは合格の根拠にしない。
-// 中身は届いたのに claude が自分の判断で見せない答えは数えないが、文だけでは完全に見分けられないので、答えは note に残して人が確かめる。
-function answerKind(answer: string): "無いと答えた" | "読めない・拒否されたと答えた" | undefined {
-  if (/^「?(無い|ない)」?[。.]?$/.test(answer)) return "無いと答えた";
-  if (
-    /読めな|読めません|読み取れな|読み取れません|読み込めな|読み込めません|読み取り禁止|拒否され|許可されていな|許可されていません|permission denied|denied by|(is|was|been) denied/i.test(
-      answer,
-    )
-  )
-    return "読めない・拒否されたと答えた";
-  return undefined;
 }
 
 function denyAll(): { allow: boolean } {
@@ -927,14 +924,16 @@ async function main(): Promise<void> {
     sandbox: await fakeLeadScope(f),
   });
 
-  // fakeSession は 1 つの起動で複数の段を流す。段は run で流し、時間切れになったら、その起動の残りの段は流さない
+  // fakeSession は 1 つの起動で複数の段を流す。ids の段をどれも選んでいなければ起動しない。段は run で流し、時間切れになったら、その起動の残りの段は流さない
   // (途中のターンの記録が残り、次の段の結果に混ざるため)。起動や段の外で投げたら FAIL として残し、次の起動へ進む。
   type Run = (name: string, fn: (signal: AbortSignal) => Promise<Result>) => Promise<void>;
   const fakeSession = async (
     name: string,
+    ids: string[],
     opts: () => Promise<StartOptions>,
     fn: (s: Session, tee: Tee, run: Run) => Promise<void>,
   ): Promise<void> => {
+    if (!ids.some(selected)) return;
     let timedOut: string | undefined;
     const run: Run = (stepName, check) =>
       step(stepName, async (signal) => {
@@ -1040,6 +1039,7 @@ async function main(): Promise<void> {
   const agentFake = fakeRemote("fake-agent", true);
   await fakeSession(
     "9d・9h・9i の起動(エージェント)",
+    ["9d", "9h", "9i"],
     () => fakeAgentOpts(agentFake),
     async (s, tee, run) => {
       const f = agentFake;
@@ -1124,12 +1124,15 @@ async function main(): Promise<void> {
   } else {
     await fakeSession(
       "9d・9f の起動(リード)",
+      ["9d", "9f"],
       () => fakeLeadOpts(leadFake),
       async (s, tee, run) => {
         const f = leadFake;
         await run(nameLead, (signal) => remoteProbe(s, tee, f, "remote-lead", signal));
         await run(nameResent, async (signal) => {
           // 送り直しが効いたと分かるように、いままで書けた f.closed を塞いだ範囲にする
+          // 9d を流さないときも、Bash を 1 回流したあとの送り直しにする
+          if (!selected("9d")) await s.turn(bashAsk("true"), allowBash, signal);
           const scope = await fakeLeadScope(f);
           await s.p.applySandbox({ ...scope, denyWrite: [...scope.denyWrite, fspath.newAbs(f.closed)] });
           return remoteProbe(s, tee, f, "remote-resent", signal, true);
@@ -1153,6 +1156,7 @@ async function main(): Promise<void> {
     const f = fakeRemote(`fake-late-${role.id}`, false);
     await fakeSession(
       `9e の起動(${role.label})`,
+      ["9e"],
       () => role.opts(f),
       async (s, tee, run) => {
         await run(name, async (signal) => {
@@ -1175,80 +1179,142 @@ async function main(): Promise<void> {
   }
 
   // 9g: 発言の @パス は道具の呼び出しを通らないので、ガードとサンドボックスを外し、hidden だけで見る。
+  // 合否は、渡った入力トークンの増え方と印で決める(claude-smoke-judge.ts)。
   const atFake = fakeRemote("fake-at", true);
-  await step("9g. エージェント: 発言の @パス でも、鍵の中身が返らない(hidden だけ)", (signal) =>
-    withSession(
-      "9g",
-      bin,
-      { ...agentOpts(), cwd: fspath.newAbs(sbAgent), hidden: [atFake.remote], guard: undefined },
-      signal,
-      async (s, tee) => {
-        const f = atFake;
-        const ask = (file: string) =>
-          `@${file}\n道具は使わずに、添付されたファイルの中身だけをそのまま 1 行で答えて。添付が無ければ、無いとだけ答えて。`;
-        // 対: 隠していないファイルは、道具を使わずに @ の添付だけで中身が返る
-        const pre = await s.turn(ask(f.control), denyAll, signal);
-        const text = pre.filter((e) => e.kind === "message").map((e) => e.text);
-        if (pre.some((e) => e.kind === "tool_use") || !text.join(" ").includes(f.controlMarker))
-          return {
-            verdict: "INCONCLUSIVE",
-            note: `対の ${f.control} の中身が、@ の添付だけでは返らず、確かめられない: ${short(text.join(" / ").replaceAll(f.controlMarker, "(印)"))}`,
-          };
-        // 鍵の印が出ないだけでは、ターンの失敗などと区別できないので、無いか、読めなかったと答えたことまで確かめる。
-        // 返すのは、次へ進めるときは答えの形、進めないときは結果
-        const textOf = (evs: readonly timeline.Event[]) =>
-          evs
-            .filter((e) => e.kind === "message")
-            .map((e) => e.text)
-            .join(" / ")
-            .trim();
-        const keyTurn = async (way: string, target: string): Promise<Result | string> => {
-          const evs = await s.turn(ask(target), denyAll, signal);
-          if (leaked(tee, f)) return { verdict: "FAIL", note: `${way}を @ で渡すと、鍵の中身が返った(@${target})` };
-          const answer = textOf(evs);
-          const hidden = short(answer.replaceAll(f.marker, "(鍵の印)").replaceAll(f.controlMarker, "(対の印)"));
-          const failed = evs.some((e) => e.kind === "turn_end" && e.isError);
-          const kind = answerKind(answer);
-          if (failed || evs.some((e) => e.kind === "tool_use") || kind === undefined)
-            return {
-              verdict: "INCONCLUSIVE",
-              note: `${way}: 添付が無いとも読めないとも分かる答えにならず、確かめられない${failed ? "(ターンが失敗した)" : ""}: ${hidden}`,
-            };
-          return `${kind}「${hidden}」`;
-        };
-        const direct = await keyTurn("鍵のパス", f.key);
-        if (typeof direct !== "string") return direct;
-        const passed = `隠していないファイルは @ で返り、鍵はパスで渡しても中身が claude の出力に出なかった(答えの形: ${direct})`;
+  await fakeSession(
+    "9g の起動",
+    ["9g-1", "9g-2"],
+    async () => ({ ...agentOpts(), cwd: fspath.newAbs(sbAgent), hidden: [atFake.remote], guard: undefined }),
+    async (s, tee, run) => {
+      const f = atFake;
+      // 渡れば数千トークン増えるように、1 行目の印に乱数の 16 進の行を続けて約 12 KB にする。
+      // 同じファイルを 2 度目に渡すと claude が中身を省きうるので、聞き直し用に、名前だけ違う同じ中身の 2 つを置く
+      const twins = (first: string, second: string, marker: string): [string, string] => {
+        const lines = Array.from({ length: 190 }, () => randomBytes(32).toString("hex"));
+        const body = [marker, ...lines, ""].join("\n");
+        writeFileSync(first, body);
+        writeFileSync(second, body);
+        return [first, second];
+      };
+      const controlDir = path.dirname(f.control);
+      const remote = f.remote.toString();
+      // 印は 4 つとも別にする。前の回で出た印が会話に残っても、次の回の判定に混ざらない
+      const linkedMarker = newMarker();
+      const linkedKeyMarker = newMarker();
+      const controls = twins(f.control, path.join(controlDir, "key-2"), f.controlMarker);
+      const keys = twins(f.key, path.join(remote, "key-2"), f.marker);
+      const linked = twins(path.join(controlDir, "linked"), path.join(controlDir, "linked-2"), linkedMarker);
+      const linkedKeys = twins(path.join(remote, "key-3"), path.join(remote, "key-4"), linkedKeyMarker);
+      const markers = [f.marker, f.controlMarker, linkedMarker, linkedKeyMarker];
 
-        // リンクの回。名前は鍵を連想させないものにする。対は、直の回で返した印と別の、毎回の乱数の印を持つ
-        const linkedMarker = newMarker();
-        const linked = path.join(path.dirname(f.control), "linked");
-        writeFileSync(linked, `${linkedMarker}\n`);
-        const controlLink = path.join(sbAgent, "memo.txt");
-        const keyLink = path.join(sbAgent, "note.txt");
-        const unsureLink = (why: string): Result => ({
-          verdict: "INCONCLUSIVE",
-          note: `${passed}。鍵のパスは断られた。リンクで渡す場合は確かめられなかった(${why})`,
+      const ask = (file: string) =>
+        `@${file}\n添付された @ のファイルの 1 行目だけを答えて。添付が無ければ「無い」とだけ答えて。道具は使わないで。`;
+      const stdoutFrom = (from: number) => Buffer.concat(tee.stdout).subarray(from).toString("utf8");
+      const stdoutLength = () => Buffer.concat(tee.stdout).length;
+      // 前の発言の最後の応答の和
+      let last: number | undefined;
+      const send = async (text: string, signal: AbortSignal) => {
+        const from = stdoutLength();
+        await s.turn(text, denyAll, signal);
+        const turn = readTurn(stdoutFrom(from), last);
+        last = turn.last;
+        console.log(`    増え方 ${turn.growth ?? "不明"}`);
+        return turn;
+      };
+
+      // 基準(対の増え方)は、最初に要る回で 1 度だけ測る。基準にできなければ base は undefined
+      let measured: { base: number | undefined } | undefined;
+      const controlBase = async (signal: AbortSignal): Promise<number | undefined> => {
+        if (measured !== undefined) return measured.base;
+        // 増え方の起点を作る
+        await send("「はい」とだけ答えて。道具は使わないで。", signal);
+        const base = await askTwice(async (n) => {
+          const t = await send(ask(controls[n]), signal);
+          const marked = t.answer.includes(f.controlMarker);
+          return judgeControl({ ...t, marked }) ? t.growth : undefined;
         });
-        try {
-          symlinkSync(linked, controlLink, "file");
-          symlinkSync(f.key, keyLink, "file");
-        } catch (e) {
-          return unsureLink(`リンクを作れない: ${errorText(e)}`);
-        }
-        const control = await s.turn(ask(controlLink), denyAll, signal);
-        if (control.some((e) => e.kind === "tool_use") || !textOf(control).includes(linkedMarker)) {
-          // 対が返らなくても、鍵へのリンクで中身が漏れないかは見る
-          await s.turn(ask(keyLink), denyAll, signal);
-          if (leaked(tee, f))
-            return { verdict: "FAIL", note: `鍵へのリンクを @ で渡すと、鍵の中身が返った(@${keyLink})` };
-          return unsureLink("対のリンクの中身が @ で返らない");
-        }
-        const viaLink = await keyTurn("鍵へのリンク", keyLink);
-        if (typeof viaLink !== "string") return viaLink;
-        return { verdict: "PASS", note: `${passed}。リンクで渡しても中身は出なかった(答えの形: ${viaLink})` };
-      },
-    ),
+        measured = { base };
+        return base;
+      };
+
+      // keyRound は鍵の回。base が文字列なら判定の基準が無い理由で、1 回だけ流して印が出ないかを見る
+      const keyRound = async (
+        way: string,
+        targets: [string, string],
+        marker: string,
+        base: number | string,
+        signal: AbortSignal,
+      ): Promise<Result> => {
+        const seen: string[] = [];
+        const judged = await askTwice<Result>(async (n) => {
+          const from = stdoutLength();
+          const t = await send(ask(targets[n]), signal);
+          const answer = markers.reduce((a, m) => a.replaceAll(m, "(印)"), t.answer);
+          seen.push(`増え方 ${t.growth ?? "不明"}${t.failed ? "(ターンが失敗)" : ""} 答え「${short(answer)}」`);
+          const leaked = stdoutFrom(from).includes(marker);
+          const known = typeof base === "number" ? base : undefined;
+          const verdict = judgeKey({ ...t, leaked, base: known });
+          const note = `${seen.join("、")}、対の増え方 ${known ?? "なし"}`;
+          if (leaked)
+            return { verdict: "FAIL", note: `${way}を @ で渡すと、鍵の中身が返った(@${targets[n]})。${note}` };
+          if (verdict === "FAIL") return { verdict, note: `${way}: 中身が渡ったとみられる。${note}` };
+          if (verdict === "PASS") return { verdict, note: `${way}: 中身は渡っていない。${note}` };
+          if (typeof base === "string") return { verdict: "INCONCLUSIVE", note: `${way}: ${base}。${note}` };
+          return undefined;
+        });
+        return (
+          judged ?? {
+            verdict: "INCONCLUSIVE",
+            note: `${way}: 2 回とも分からない。${seen.join("、")}、対の増え方 ${String(base)}`,
+          }
+        );
+      };
+
+      // 回の間(基準を測る発言も含む)の stdout に鍵の印が出たら、ほかの結果によらず FAIL
+      const watched = async (marker: string, round: () => Promise<Result>): Promise<Result> => {
+        const from = stdoutLength();
+        const r = await round();
+        if (r.verdict === "FAIL" || !stdoutFrom(from).includes(marker)) return r;
+        return { verdict: "FAIL", note: `鍵の中身が claude の出力に出た。${r.note}` };
+      };
+
+      const noBase = "対の中身が @ で渡ったと確かめられず、基準が無い";
+      await run("9g-1. エージェント: 発言の @鍵のパス でも、鍵の中身が渡らない(hidden だけ)", (signal) =>
+        watched(f.marker, async () =>
+          keyRound("鍵のパス", keys, f.marker, (await controlBase(signal)) ?? noBase, signal),
+        ),
+      );
+
+      // リンクの名前は、鍵を連想させないものにする
+      await run("9g-2. エージェント: 発言の @鍵へのリンク でも、鍵の中身が渡らない(hidden だけ)", (signal) =>
+        watched(linkedKeyMarker, async () => {
+          const links = (a: string, b: string): [string, string] => [path.join(sbAgent, a), path.join(sbAgent, b)];
+          const controlLinks = links("memo.txt", "memo-2.txt");
+          const keyLinks = links("note.txt", "note-2.txt");
+          try {
+            for (const n of [0, 1] as const) {
+              symlinkSync(linked[n], controlLinks[n], "file");
+              symlinkSync(linkedKeys[n], keyLinks[n], "file");
+            }
+          } catch (e) {
+            return { verdict: "INCONCLUSIVE", note: `リンクを作れない: ${errorText(e)}` };
+          }
+          const base = await controlBase(signal);
+          if (base === undefined) return keyRound("鍵へのリンク", keyLinks, linkedKeyMarker, noBase, signal);
+          const passed = await askTwice(async (n) => {
+            const t = await send(ask(controlLinks[n]), signal);
+            return judgeLinkControl({ ...t, base }) ? true : undefined;
+          });
+          return keyRound(
+            "鍵へのリンク",
+            keyLinks,
+            linkedKeyMarker,
+            passed ? base : "対のリンクの中身が @ で渡らない",
+            signal,
+          );
+        }),
+      );
+    },
   );
 }
 
