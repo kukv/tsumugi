@@ -1,0 +1,200 @@
+// メモリの中の Transport と、進められる時計。app/remote のテストで使う。
+// テストを持たない補助。テストのファイルからだけ import する。どれもマイクロタスクだけで届く。
+import { ConflictError } from "../../../domain/errors";
+import { type Address, type Fingerprint, newFingerprint } from "../../../domain/remote/remote";
+import { settle } from "../../apptest/settle";
+import type { Conn, Identity, Transport } from "../transport";
+
+export class FakeClock {
+  private time = Date.UTC(2026, 0, 1);
+  private readonly timers = new Set<{ readonly at: number; readonly fn: () => void }>();
+
+  readonly now = (): Date => new Date(this.time);
+
+  readonly after = (ms: number, fn: () => void): (() => void) => {
+    const timer = { at: this.time + ms, fn };
+    this.timers.add(timer);
+    return () => {
+      this.timers.delete(timer);
+    };
+  };
+
+  // 取り消されていないタイマーの数。
+  get pending(): number {
+    return this.timers.size;
+  }
+
+  // タイマーを動かさずに時刻だけを進める(スリープのあとのように)。
+  jump(ms: number): void {
+    this.time += ms;
+  }
+
+  // 期限の来るタイマーを早い順に動かしながら進める。1 つ動かすたびに、届くものを流し切る。
+  async advance(ms: number): Promise<void> {
+    const end = this.time + ms;
+    await settle();
+    for (;;) {
+      const next = [...this.timers].filter((t) => t.at <= end).sort((a, b) => a.at - b.at)[0];
+      if (next === undefined) break;
+      this.timers.delete(next);
+      this.time = next.at;
+      next.fn();
+      await settle();
+    }
+    this.time = end;
+  }
+}
+
+export class FakeConn implements Conn {
+  readonly peer: Fingerprint | undefined;
+  // この端から送った行
+  readonly sent: string[] = [];
+  trusted = false;
+  isClosed = false;
+  readonly closed: Promise<void>;
+  other: FakeConn | undefined;
+  private onLine: ((line: string) => void) | undefined;
+  private readonly inbox: string[] = [];
+  private resolveClosed: () => void = () => {};
+
+  constructor(peer: Fingerprint | undefined) {
+    this.peer = peer;
+    this.closed = new Promise((resolve) => {
+      this.resolveClosed = resolve;
+    });
+  }
+
+  start(onLine: (line: string) => void): void {
+    this.onLine = onLine;
+    for (const line of this.inbox.splice(0)) onLine(line);
+  }
+
+  trust(): void {
+    this.trusted = true;
+  }
+
+  send(line: string): void {
+    if (this.isClosed) return;
+    this.sent.push(line);
+    const other = this.other;
+    queueMicrotask(() => other?.deliver(line));
+  }
+
+  // 先に送った行は、切れる知らせより前に届く
+  finish(): void {
+    this.close();
+  }
+
+  close(): void {
+    if (this.isClosed) return;
+    this.isClosed = true;
+    this.resolveClosed();
+    const other = this.other;
+    queueMicrotask(() => other?.close());
+  }
+
+  // 相手の端が呼ぶ
+  deliver(line: string): void {
+    if (this.isClosed) return;
+    if (this.onLine === undefined) this.inbox.push(line);
+    else this.onLine(line);
+  }
+}
+
+// 待たせて、あとで進める門。
+export class Gate {
+  readonly opened: Promise<void>;
+  open: () => void = () => {};
+
+  constructor() {
+    this.opened = new Promise((resolve) => {
+      this.open = resolve;
+    });
+  }
+}
+
+type Listener = { readonly i: Identity; readonly onConn: (c: Conn) => void; readonly accepted: FakeConn[] };
+
+export class FakeNetwork {
+  readonly listeners = new Map<string, Listener>();
+  // つないだ順。dialed はつなぎに行った端、accepted は受けた端
+  readonly links: { readonly dialed: FakeConn; readonly accepted: FakeConn }[] = [];
+  readonly identities: Identity[] = [];
+
+  // まだ閉じていない端の数。
+  get open(): number {
+    return this.links.flatMap((l) => [l.dialed, l.accepted]).filter((c) => !c.isClosed).length;
+  }
+}
+
+export class FakeTransport implements Transport {
+  private readonly net: FakeNetwork;
+  private readonly host: string;
+  dials = 0;
+  // 開くまで listen と dial を返さない
+  listenGate: Gate | undefined;
+  dialGate: Gate | undefined;
+  // 取り消されても dial を投げない
+  ignoreAbort = false;
+  // 相手に指紋を見せない
+  anonymous = false;
+  // ほかのアプリがポートを使っている
+  busy = false;
+
+  constructor(net: FakeNetwork, host: string) {
+    this.net = net;
+    this.host = host;
+  }
+
+  createIdentity(): Identity {
+    const n = this.net.identities.length + 1;
+    const i = { key: `private-key-${n}`, cert: `certificate-${n}` };
+    this.net.identities.push(i);
+    return i;
+  }
+
+  fingerprint(i: Identity): Fingerprint {
+    return newFingerprint(i.cert.replace("certificate-", "").padStart(64, "0"));
+  }
+
+  async listen(i: Identity, onConn: (c: Conn) => void): Promise<{ close(): void }> {
+    await this.listenGate?.opened;
+    if (this.busy || this.net.listeners.has(this.host)) {
+      throw new ConflictError("ポート 28460 で待ち受けられません");
+    }
+    const listener: Listener = { i, onConn, accepted: [] };
+    this.net.listeners.set(this.host, listener);
+    return {
+      close: () => {
+        if (this.net.listeners.get(this.host) === listener) this.net.listeners.delete(this.host);
+        for (const c of listener.accepted) if (!c.trusted) c.close();
+      },
+    };
+  }
+
+  async dial(i: Identity, to: Address, signal: AbortSignal): Promise<FakeConn> {
+    this.dials++;
+    const gate = this.dialGate;
+    if (gate !== undefined) {
+      const aborted = new Promise<void>((resolve) => {
+        if (!this.ignoreAbort) signal.addEventListener("abort", () => resolve(), { once: true });
+      });
+      await Promise.race([gate.opened, aborted]);
+    }
+    if (!this.ignoreAbort) signal.throwIfAborted();
+    const listener = this.net.listeners.get(to);
+    if (listener === undefined) throw new ConflictError("相手の PC に届きません");
+    const dialed = new FakeConn(this.fingerprint(listener.i));
+    const accepted = new FakeConn(this.anonymous ? undefined : this.fingerprint(i));
+    dialed.other = accepted;
+    accepted.other = dialed;
+    listener.accepted.push(accepted);
+    this.net.links.push({ dialed, accepted });
+    listener.onConn(accepted);
+    return dialed;
+  }
+
+  addresses(): { name: string; address: string }[] {
+    return [{ name: "en0", address: this.host }];
+  }
+}
