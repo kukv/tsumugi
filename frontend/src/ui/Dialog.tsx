@@ -54,7 +54,11 @@ export function Dialog({ open, onOpenChange, title, children, footer, wide = fal
   return (
     <RadixDialog.Root open={blocking ? true : open} onOpenChange={onOpenChange}>
       <RadixDialog.Portal>
-        <RadixDialog.Overlay className={cx("fixed inset-0 bg-scrim", blocking ? "z-70" : "z-40")} />
+        {/* 答えるまで閉じられない形では、幕を押してもフォーカスを外さない(外れると、Tab が外へ出る) */}
+        <RadixDialog.Overlay
+          onMouseDown={blocking ? preventDefault : undefined}
+          className={cx("fixed inset-0 bg-scrim", blocking ? "z-70" : "z-40")}
+        />
         <RadixDialog.Content
           ref={content}
           aria-describedby={blocking ? bodyId : undefined}
@@ -91,7 +95,7 @@ export function Dialog({ open, onOpenChange, title, children, footer, wide = fal
   );
 }
 
-const preventDefault = (e: Event) => e.preventDefault();
+const preventDefault = (e: { preventDefault: () => void }) => e.preventDefault();
 
 // Tab と Shift+Tab で、押せるボタンの間を回す。macOS の WebKit は、設定によって Tab でボタンに移らないので自分で移す
 function cycleButtons(e: KeyboardEvent<HTMLDivElement>) {

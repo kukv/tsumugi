@@ -5,6 +5,7 @@ import { ConversationHeader } from "../features/conversation/ConversationHeader"
 import { ConversationPane } from "../features/conversation/ConversationPane";
 import { createDrafts } from "../features/conversation/drafts";
 import { SidePanel } from "../features/conversation/SidePanel";
+import { useRemoteRequest } from "../features/remote/useRemote";
 import { useSettings } from "../features/settings/useSettings";
 import type { AgentActions } from "../features/task/AgentMenu";
 import type { TaskActions } from "../features/task/TaskMenu";
@@ -73,7 +74,9 @@ export function Shell() {
     },
     [selectWorkspace],
   );
-  const dialogOpen = dialog !== null;
+  // 許可を求めるポップアップ(App が出す)の間は、ダイアログを開いているのと同じに扱う
+  const requested = useRemoteRequest() !== null;
+  const dialogOpen = dialog !== null || requested;
   useShortcuts({
     busy: dialogOpen || (openMenus > 0 && !switcherOpen),
     menuOpen: openMenus > 0,

@@ -26,8 +26,6 @@ export function useRestoreFocus({ blocking = false, holdFocus = false }: Options
     },
     onCloseAutoFocus: (event: Event) => {
       event.preventDefault();
-      // 手前に出し直すときは、新しいほうがもうフォーカスを持つので、戻さない
-      if (blocking && document.querySelector("[data-blocking-dialog]")) return;
       // 開いた元がもう無い(閉じたタスクの行のボタンなど)ときは、どこにも無くならないよう画面の本体へ移す
       const target = previous.current?.isConnected ? previous.current : document.querySelector<HTMLElement>("main");
       target?.focus();

@@ -1,6 +1,7 @@
 import { errorMessage } from "./api/client";
 import { NoticeHost } from "./app/NoticeHost";
 import { Shell } from "./app/Shell";
+import { RemoteRequest } from "./features/remote/RemoteRequest";
 import { SetupScreen } from "./features/settings/SetupScreen";
 import { useSettings } from "./features/settings/useSettings";
 import { ErrorState } from "./ui/ErrorState";
@@ -31,6 +32,7 @@ function App() {
   return (
     <>
       <Root />
+      <RemoteRequest />
       <NoticeHost />
     </>
   );
