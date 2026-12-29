@@ -42,6 +42,8 @@ const noBranch = "ref: refs/heads/tsumugi\n";
 const zeroSha = "0".repeat(40);
 // 新しい本物かを見るファイルの数の上限(身代わりの名前のフォルダに、たくさん入っていても待たせない)。
 const maxSkipped = 20;
+// 読む .gitattributes の大きさの上限。
+const maxAttributes = 1 << 20;
 
 // 1 回の操作で使う置き場。
 type Work = {
@@ -115,11 +117,14 @@ export class HostGit implements AppHostGit {
     });
   }
 
-  // clones は本体の設定だけを読む。読めない本体(消えたものなど)は、違うものとして扱う。
+  // clones は本体の設定だけを読む。消えた本体は違うリポとみなし、あるのに読めなければ、確かめられないので断る。
   async clones(repoDir: fspath.Abs, others: readonly fspath.Abs[], signal?: AbortSignal): Promise<fspath.Abs[]> {
     const own = await originOf(repoDir, signal);
+    if (own === undefined) throw new NotFoundError(`リモート ${origin} はありません`);
     const found: fspath.Abs[] = [];
-    for (const dir of others) if (own !== undefined && (await originOf(dir, signal)) === own) found.push(dir);
+    for (const dir of others) {
+      if (!(await gone(dir)) && (await originOf(dir, signal)) === own) found.push(dir);
+    }
     return found;
   }
 
@@ -337,10 +342,13 @@ export class HostGit implements AppHostGit {
     return new Map(found);
   }
 
-  // usesLfs は、リポの一番上の .gitattributes が LFS を使っているかを返す。読めなければ使っていないとみなす。
+  // usesLfs は、リポの一番上の .gitattributes が LFS を使っているかを返す。読めないか大きすぎれば、使っていないとみなす。
   private async usesLfs(w: Work, sha: string): Promise<boolean> {
     try {
-      return (await this.git(w.neutral, [], ["cat-file", "blob", `${sha}:.gitattributes`])).includes("filter=lfs");
+      const name = `${sha}:.gitattributes`;
+      const size = Number(await this.git(w.neutral, [], ["cat-file", "-s", name]));
+      if (!(size <= maxAttributes)) return false;
+      return (await this.git(w.neutral, [], ["cat-file", "blob", name])).includes("filter=lfs");
     } catch {
       return false;
     }
@@ -402,7 +410,17 @@ async function exec(
   return r.stdout;
 }
 
-// originOf は、本体の origin の、書き方の違いをならした名前。無いか読めなければ undefined。
+// gone は dir が無いか。調べられないときは、あるものとして扱う。
+async function gone(dir: fspath.Abs): Promise<boolean> {
+  try {
+    await lstat(dir.toString());
+    return false;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === "ENOENT";
+  }
+}
+
+// originOf は、本体の origin の、書き方の違いをならした名前。origin が無ければ undefined、読めなければ投げる。
 async function originOf(repoDir: fspath.Abs, signal?: AbortSignal): Promise<string | undefined> {
   const dir = repoDir.join(".git").toString();
   const r = await proc.run("git", ["remote", "get-url", "--push", origin], {
@@ -411,7 +429,13 @@ async function originOf(repoDir: fspath.Abs, signal?: AbortSignal): Promise<stri
     env: { GIT_DIR: dir, GIT_COMMON_DIR: dir },
     signal: withTimeout(signal, localTimeout),
   });
-  if (r.code !== 0) return undefined;
+  // 終了コード 2 は origin が無い
+  if (r.code === 2) return undefined;
+  if (r.code !== 0) {
+    throw new ConflictError(
+      `リポジトリの origin を読めないため、ほかのエージェントのブランチかを確かめられません: ${repoDir.toString()}`,
+    );
+  }
   const url = r.stdout.trimEnd();
   try {
     const { host, owner, name } = outcome.parseOriginURL(url);

@@ -137,6 +137,7 @@ async function line(p: string): Promise<string | undefined> {
 // includeIf の gitdir: で分けた名前や鍵も効くよう、worktree の本来の置き場で読む。
 // 読んでよいのは、利用者とシステムの設定、本体の設定と、そこから取り込まれたものだけ。
 // 取り込まれたものでも、エージェントが書ける場所(untrusted の下と、本体の .git の設定でないファイル)にあれば断る。
+// 外で動くコマンドの設定が、そこのファイルを指していても断る。
 export async function readSettings(
   gitDir: string | undefined,
   untrusted: readonly string[],
@@ -188,7 +189,44 @@ export async function readSettings(
       }
     }
   }
+  const places = [...dirs, ...untrusted.map((d) => path.resolve(d))];
+  for (const e of entries) {
+    if (!/^(core\.sshcommand|credential\.(.+\.)?helper|gpg\.ssh\.program)$/s.test(e.key)) continue;
+    for (const p of commandPaths(e.value)) {
+      if ([path.resolve(p), await real(p)].some((x) => places.some((d) => within(x, d)))) {
+        throw new ConflictError(
+          `git の設定 ${e.key} が、エージェントの書ける場所のファイルを使っているため、tsumugi から git を流せません: ${p}`,
+        );
+      }
+    }
+  }
   return new Settings(entries);
+}
+
+// commandPaths は、コマンドの設定の値に出てくる絶対パスを挙げる。シェルと同じく引用符とホームの書き方を読むが、
+// シェルの中で組み立てられるパスまでは分からない。
+export function commandPaths(value: string): string[] {
+  const home = process.env["HOME"] ?? homedir();
+  const words = [""];
+  let quoted = "";
+  for (let i = 0; i < value.length; i++) {
+    const c = value[i] ?? "";
+    const last = words.length - 1;
+    if (c === "\\" && quoted !== "'") words[last] += value[++i] ?? "";
+    else if (quoted === "" ? c === "'" || c === '"' : c === quoted) quoted = quoted === "" ? c : "";
+    else if (quoted === "" && /[\s;|&<>()`]/.test(c)) words.push("");
+    else words[last] += c;
+  }
+  const found = new Set<string>();
+  for (const word of words) {
+    const w = word.replaceAll(/\$HOME\b|\$\{HOME\}/g, home);
+    // 語の全部と、「名前=パス」「-i/パス」や、引用符の中に書いたコマンドの中のパス
+    for (const part of [w, w.replace(/^-[^/~]*/, ""), ...w.split(/[\s=:,;|&<>()`'"!]+/)]) {
+      const p = part.replace(/^!/, "");
+      if (p.startsWith("/") || p === "~" || p.startsWith("~/")) found.add(expandHome(p));
+    }
+  }
+  return [...found];
 }
 
 function refused(file: string): ConflictError {

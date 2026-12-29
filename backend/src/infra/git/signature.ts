@@ -24,12 +24,14 @@ export function splitCommit(body: string, sha256: boolean): Split {
   const head = end < 0 ? body : body.slice(0, end);
   const keep: string[] = [];
   const sig: string[] = [];
+  let count = 0;
   let into: string[] | undefined;
   for (const l of head.split("\n")) {
     if (l.startsWith(" ") && into !== undefined) {
       into.push(l.slice(1));
     } else if (l.startsWith("gpgsig ") || l.startsWith("gpgsig-sha256 ")) {
       into = l.startsWith(own) ? sig : [];
+      if (into === sig) count++;
       into.push(l.slice(l.indexOf(" ") + 1));
     } else {
       into = undefined;
@@ -37,18 +39,22 @@ export function splitCommit(body: string, sha256: boolean): Split {
     }
   }
   const payload = keep.join("\n") + (end < 0 ? "" : body.slice(end));
-  return { payload, signature: sig.length === 0 ? undefined : `${sig.join("\n")}\n` };
+  // 2 つ以上あると、どれを見るかが読み手で分かれるので、正しい署名とみなさない
+  return { payload, signature: count === 0 ? undefined : count > 1 ? "" : `${sig.join("\n")}\n` };
 }
 
-// splitTag は、タグを署名の対象と、末尾に付いた署名に分ける。
+// splitTag は、タグを署名の対象と、末尾に付いた署名に分ける。git と同じく、どの種類でも最後に始まるものを署名とみなす。
 export function splitTag(body: string): Split {
-  const at = body.lastIndexOf(`\n${begin}`);
-  if (at >= 0) return { payload: body.slice(0, at + 1), signature: body.slice(at + 1) };
-  // ssh のほかの署名も、付いてはいる
-  const other = body.lastIndexOf("\n-----BEGIN PGP ");
-  return other < 0
+  const starts = [
+    begin,
+    "-----BEGIN PGP SIGNATURE-----",
+    "-----BEGIN PGP MESSAGE-----",
+    "-----BEGIN SIGNED MESSAGE-----",
+  ];
+  const at = Math.max(...starts.map((b) => body.lastIndexOf(`\n${b}`)));
+  return at < 0
     ? { payload: body, signature: undefined }
-    : { payload: body.slice(0, other + 1), signature: body.slice(other + 1) };
+    : { payload: body.slice(0, at + 1), signature: body.slice(at + 1) };
 }
 
 // checkAll は items の署名を順に確かめる。dir は署名を書く、エージェントの触れない一時フォルダ。

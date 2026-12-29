@@ -26,6 +26,7 @@ import { gitT, hasGit, name, newOriginAndClone, setup, tempDir, timeout } from "
 import { History, type Limits } from "./history";
 import { HostGit } from "./hostgit";
 import { readSettings } from "./hostplace";
+import { splitCommit, splitTag } from "./signature";
 
 setup();
 
@@ -357,6 +358,55 @@ describe.skipIf(!usable)("HostGit", () => {
   );
 
   test(
+    "見出しの形がいつもと違うコミットとタグは断る",
+    async () => {
+      const [a, b] = ["a".repeat(40), "b".repeat(40)];
+      const who = "t <t@example.com> 1 +0000";
+      const tail = `author ${who}\ncommitter ${who}`;
+      const tree = `tree ${a}`;
+      // body を 1 つだけ持つリポの代わり
+      const only = (type: string, body: string): [string, History] => {
+        const id = new Bun.CryptoHasher("sha1").update(`${type} ${body.length}\0${body}`).digest("hex");
+        const git = async (args: readonly string[]) => {
+          if (args[0] === "rev-list") return `${id}\n`;
+          const head = `${id} ${type} ${body.length}\n`;
+          return args.includes("--batch") ? `${head}${body}\n` : head;
+        };
+        return [id, new History(git)];
+      };
+      const [good, h] = only("commit", `${tree}\nparent ${b}\n${tail}\n\nparent ${a}\n`);
+      expect(await h.descends(good, b)).toBe(true);
+      expect(await h.descends(good, a)).toBe(false);
+      for (const head of [
+        `${tree}\n${tail}\nparent ${b}`,
+        `${tree}\nauthor ${who}\nparent ${b}\ncommitter ${who}`,
+        `parent ${b}\n${tree}\n${tail}`,
+        `${tree}\nparent  ${b}\n${tail}`,
+        `${tree}\nparent ${b} \n${tail}`,
+      ]) {
+        const [id, bad] = only("commit", `${head}\n\nx\n`);
+        expect((await caught(bad.descends(id, b))).message).toContain("書き換えられているため");
+      }
+      const [tag, tags] = only("tag", `type commit\nobject ${b}\ntag v1\ntagger ${who}\n\nv1\n`);
+      expect((await caught(tags.peel(tag))).message).toContain(tag.slice(0, 12));
+    },
+    timeout,
+  );
+
+  test("署名がいくつもあれば、正しい署名とみなさない。タグは最後に始まるものを署名とみなす", () => {
+    const sig = (s: string) => `gpgsig -----BEGIN SSH SIGNATURE-----\n ${s}\n -----END SSH SIGNATURE-----\n`;
+    const one = splitCommit(`tree a\n${sig("A")}gpgsig-sha256 B\n C\nx y\n\ngpgsig D\n`, false);
+    expect(one).toEqual({
+      payload: "tree a\nx y\n\ngpgsig D\n",
+      signature: "-----BEGIN SSH SIGNATURE-----\nA\n-----END SSH SIGNATURE-----\n",
+    });
+    expect(splitCommit(`tree a\n${sig("A")}${sig("B")}\nx\n`, false).signature).toBe("");
+    const [ssh, pgp] = ["-----BEGIN SSH SIGNATURE-----\nA\n", "-----BEGIN PGP SIGNATURE-----\nB\n"];
+    expect(splitTag(`x\n${ssh}${pgp}`)).toEqual({ payload: `x\n${ssh}`, signature: pgp });
+    expect(splitTag(`x\n${pgp}${ssh}`)).toEqual({ payload: `x\n${pgp}`, signature: ssh });
+  });
+
+  test(
     "origin が同じ本体を、URL の書き方が違っても見分ける",
     async () => {
       const at = async (n: string, url: string) => {
@@ -371,7 +421,20 @@ describe.skipIf(!usable)("HostGit", () => {
         await at("r3", "ssh://git@ssh.github.com:443/kukv/x.git"),
       ];
       const others = [await at("r4", "git@github.com:kukv/y.git"), fspath.newAbs(path.join(e.root, "無い"))];
-      expect(await e.git.clones(own1, [...same, ...others])).toEqual(same);
+      const bare = path.join(e.root, "r5");
+      await gitT(e.root, "init", "-q", bare);
+      expect(await e.git.clones(own1, [...same, ...others, fspath.newAbs(bare)])).toEqual(same);
+      // あるのに読めない本体があれば、確かめられないので断る
+      const unreadable = path.join(e.root, "r6");
+      mkdirSync(unreadable);
+      for (const [own2, rest] of [
+        [own1, [fspath.newAbs(unreadable)]],
+        [fspath.newAbs(unreadable), same],
+        [fspath.newAbs(path.join(e.root, "無い")), same],
+      ] as const) {
+        expect((await caught(e.git.clones(own2, rest))).message).toContain("リポジトリの origin を読めないため");
+      }
+      await expect(e.git.clones(fspath.newAbs(bare), same)).rejects.toThrow("リモート origin はありません");
     },
     timeout,
   );
@@ -774,6 +837,54 @@ describe.skipIf(!usable)("HostGit", () => {
     );
 
     test(
+      "外で動くコマンドの設定が、エージェントの書ける場所を指していれば断る。普通の設定は通す",
+      async () => {
+        const script = path.join(e.wt, "my dir", "x");
+        const link = path.join(e.root, "link");
+        symlinkSync(e.wt, link);
+        const at = (key: string, value: string) =>
+          gitT(e.root, "config", "--file", path.join(e.root, "gitconfig"), key, value);
+        const home = process.env["HOME"];
+        try {
+          process.env["HOME"] = e.root;
+          for (const [key, value] of [
+            ["core.sshCommand", `'${script}' -v`],
+            ["core.sshCommand", `ssh -F${e.wt}/config`],
+            ["core.sshCommand", `ssh -o "ProxyCommand=${link}/x %h"`],
+            ["core.sshCommand", "$HOME/task/app/x"],
+            ["credential.helper", `!${script.replace(" ", "\\ ")}`],
+            ["credential.https://example.com.helper", "~/task/app/x"],
+            ["credential.helper", `!sh -c 'exec ${e.wt}/x'`],
+            ["gpg.ssh.program", `${link}/x`],
+          ] as const) {
+            user("");
+            await at(key, value);
+            const shown = key.replace("sshCommand", "sshcommand");
+            expect((await caught(e.git.inspect(e.place, own))).message).toStartWith(
+              `いまの状態ではできません: git の設定 ${shown} が、エージェントの書ける場所のファイルを使っているため、`,
+            );
+          }
+          user("");
+          for (const [key, value] of [
+            ["core.sshCommand", "ssh.exe"],
+            ["core.sshCommand", "/mnt/c/Windows/System32/OpenSSH/ssh.exe -o StrictHostKeyChecking=yes"],
+            ["core.sshCommand", "ssh -i ~/.ssh/id_x -o IdentitiesOnly=yes -o UserKnownHostsFile=/dev/null"],
+            ["credential.helper", "store --file ~/.git-credentials"],
+            ["credential.https://github.com.helper", "!/usr/bin/gh auth git-credential"],
+            ["credential.helper", "/mnt/c/Program\\ Files/Git/mingw64/bin/git-credential-manager.exe"],
+            ["gpg.ssh.program", "/mnt/c/Users/x/AppData/Local/Microsoft/WindowsApps/op-ssh-sign-wsl.exe"],
+          ] as const) {
+            await at(key, value);
+            expect((await e.git.settings(e.place)).entries.some((x) => x.value === value)).toBe(true);
+          }
+        } finally {
+          process.env["HOME"] = home;
+        }
+      },
+      timeout,
+    );
+
+    test(
       "コマンドを動かす URL と、許していないつなぎ方は断る",
       async () => {
         const t = trap();
@@ -867,6 +978,10 @@ describe.skipIf(!usable)("HostGit", () => {
       const err = await caught(e.git.push(e.place, own, sha, undefined));
       expect(err.message).toStartWith("いまの状態ではできません: git push に失敗しました: ");
       expect(err.message).toContain("このリポは Git LFS を使っています");
+      // 大きすぎるものは読まない
+      writeFileSync(path.join(e.wt, ".gitattributes"), `*.bin filter=lfs\n${"#".repeat(1 << 20)}`);
+      await gitT(e.wt, "add", ".gitattributes");
+      expect((await caught(e.git.push(e.place, own, await commit("b"), undefined))).message).not.toContain("LFS");
     },
     timeout,
   );

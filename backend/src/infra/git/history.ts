@@ -32,7 +32,7 @@ export class History {
       if (o?.type === "commit") return { commit: id, tag };
       if (o?.type !== "tag") return { commit: undefined, tag };
       tag ??= o.body;
-      id = field(o.body, "object")[0] ?? "";
+      id = target(o.body, id);
     }
     throw new ConflictError("タグの指す先をたどれません");
   }
@@ -138,18 +138,35 @@ function walk(from: readonly string[], read: ReadonlyMap<string, Read>): { seen:
     }
     if (o.type !== "commit") throw broken(id);
     seen.add(id);
-    next.push(...field(o.body, "parent"));
+    next.push(...parents(o.body, id));
   }
   return { seen, edge };
 }
 
-// field は、見出し(空の行の前)の name の行の値。
-function field(body: string, name: string): string[] {
+const hex = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
+
+// parents は、id のコミットの親。git は tree のすぐ後に続く行だけを親とみなすので、ほかの所に parent の見出しがあれば断る。
+function parents(body: string, id: string): string[] {
   const end = body.indexOf("\n\n");
-  return (end < 0 ? body : body.slice(0, end))
-    .split("\n")
-    .filter((l) => l.startsWith(`${name} `))
-    .map((l) => l.slice(name.length + 1));
+  const [tree = "", ...rest] = (end < 0 ? body : body.slice(0, end)).split("\n");
+  if (!tree.startsWith("tree ") || !hex.test(tree.slice("tree ".length))) throw broken(id);
+  const isParent = (l: string) => l.startsWith("parent");
+  const after = rest.findIndex((l) => !isParent(l));
+  const own = after < 0 ? rest : rest.slice(0, after);
+  if (rest.slice(own.length).some(isParent)) throw broken(id);
+  return own.map((l) => {
+    const sha = l.slice("parent ".length);
+    if (!l.startsWith("parent ") || !hex.test(sha)) throw broken(id);
+    return sha;
+  });
+}
+
+// target は、id のタグが指すもの。git と同じく、1 行目だけを見る。
+function target(body: string, id: string): string {
+  const line = body.slice(0, Math.max(0, body.indexOf("\n")));
+  const sha = line.slice("object ".length);
+  if (!line.startsWith("object ") || !hex.test(sha)) throw broken(id);
+  return sha;
 }
 
 function lines(ids: readonly string[]): string {
