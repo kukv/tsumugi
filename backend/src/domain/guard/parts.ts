@@ -174,6 +174,14 @@ export function switchesBranch(sub: string, args: readonly string[]): boolean {
   return false;
 }
 
+export const reasonRemote =
+  "tsumugi: この PC では、サンドボックスの中から鍵を使えないので、git push・fetch・pull は使えません。送るときは ws_push、取得するときは ws_fetch を使い、取り込みは取得のあとに git merge か git rebase でしてください。";
+
+// git の副コマンドが、鍵の要る origin とのやり取りをするかを見る。
+export function usesRemote(sub: string, _args: readonly string[]): boolean {
+  return sub === "push" || sub === "fetch" || sub === "pull";
+}
+
 // git の副コマンドがコミットを作るかを見る。
 export function commits(sub: string, args: readonly string[]): boolean {
   switch (sub) {

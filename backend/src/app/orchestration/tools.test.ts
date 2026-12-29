@@ -6,6 +6,7 @@ import * as repo from "../../domain/repo/repo";
 import * as fspathtest from "../../fspathtest/fspathtest";
 import type { ToolResult, ToolSpec } from "../session/cli";
 import { QueuedError } from "../session/errors";
+import type { FetchInput, Pushed, PushInput } from "../task/publish";
 import type { Added } from "./service";
 import type { Approved } from "./tools";
 import { type AddInput, addedText, type Member, membersText, type SpawnInput, type WsHandlers, wsTools } from "./tools";
@@ -17,6 +18,8 @@ type Call =
   | { op: "spawn"; caller: agent.ID; input: SpawnInput; review: boolean }
   | { op: "branch"; caller: agent.ID; name: branch.Name; worktree: agent.Name | undefined }
   | { op: "add"; caller: agent.ID; input: AddInput }
+  | { op: "push"; caller: agent.ID; input: PushInput }
+  | { op: "fetch"; caller: agent.ID; input: FetchInput }
   | { op: "submitSpec"; caller: agent.ID; text: string }
   | { op: "approve" | "close" | "reopen"; caller: agent.ID; name: agent.Name };
 
@@ -26,6 +29,7 @@ function fakeHandlers(
     spawned?: agent.Agent;
     added?: Added;
     cut?: branch.Name;
+    pushed?: Pushed;
     members?: Member[];
     messageError?: unknown;
     specError?: unknown;
@@ -62,6 +66,15 @@ function fakeHandlers(
       if (res.fail !== undefined) throw res.fail;
       if (res.added === undefined) throw new Error("added が無い");
       return res.added;
+    },
+    async push(caller, input) {
+      calls.push({ op: "push", caller, input });
+      if (res.fail !== undefined) throw res.fail;
+      return res.pushed ?? { target: { kind: "branch", name: branch.newName("b"), own: true }, sha: "", skipped: [] };
+    },
+    async fetch(caller, input) {
+      calls.push({ op: "fetch", caller, input });
+      if (res.fail !== undefined) throw res.fail;
     },
     async submitSpec(caller, text) {
       calls.push({ op: "submitSpec", caller, text });
@@ -542,5 +555,69 @@ describe("Review Focus", () => {
     expect(callerOf((c) => c.op === "list")).toEqual(c2);
     expect(callerOf((c) => c.op === "branch")).toEqual(c1);
     expect(c1.equals(c2)).toBe(false);
+  });
+});
+
+describe("ws_push と ws_fetch", () => {
+  const all = (role: agent.Role, h: WsHandlers) => wsTools(role, agent.newID(), h, false, true);
+
+  test("アプリが代わりに送る PC でだけ出し、リードには worktree を必ず渡させる", () => {
+    const { h } = fakeHandlers();
+    for (const role of ["agent", "lead"] as const) {
+      const names = wsTools(role, agent.newID(), h, false).map((t) => t.name);
+      expect(names).not.toContain("ws_push");
+      expect(names).not.toContain("ws_fetch");
+      for (const n of ["ws_push", "ws_fetch"]) {
+        expect(find(all(role, h), n).input["worktree"]?.optional === false).toBe(role === "lead");
+      }
+    }
+  });
+
+  test("省いた値は、担当のブランチと origin になる", async () => {
+    const { h, calls } = fakeHandlers();
+    await callTool(all("agent", h), "ws_push", {});
+    await callTool(all("lead", h), "ws_push", { worktree: "nimbus", branch: "x", force: "lease", hooks: "passed" });
+    expect(await callTool(all("agent", h), "ws_fetch", {})).toEqual({
+      text: "origin から取得しました",
+      isError: false,
+    });
+    expect(calls.map((c) => ("input" in c ? c.input : undefined))).toEqual([
+      { worktree: undefined, branch: undefined, tag: undefined, force: false, hooksPassed: false },
+      {
+        worktree: agent.newName("nimbus"),
+        branch: branch.newName("x"),
+        tag: undefined,
+        force: true,
+        hooksPassed: true,
+      },
+      { worktree: undefined, remote: "origin" },
+    ]);
+  });
+
+  test("決まった値でない force と、オプションに見える名前は、送らずに断る", async () => {
+    const { h, calls } = fakeHandlers();
+    expect(await callTool(all("agent", h), "ws_push", { force: "yes" })).toEqual({
+      text: "入力が正しくありません: force に渡せるのは lease だけです",
+      isError: true,
+    });
+    for (const b of ["--mirror", "+x", "a:b"]) {
+      const r = await callTool(all("agent", h), "ws_push", { branch: b });
+      // + で始まる名前は git では正しいので、断るのは refs/heads/ を付けた送り方の側
+      expect([b, r.isError]).toEqual([b, b !== "+x"]);
+    }
+    expect(calls).toHaveLength(1);
+  });
+
+  test("入らなかったファイルを、足し方と一緒に知らせる", async () => {
+    const { h } = fakeHandlers({
+      pushed: {
+        target: { kind: "branch", name: branch.newName("work"), own: true },
+        sha: "a".repeat(40),
+        skipped: [".mcp.json"],
+      },
+    });
+    expect((await callTool(all("agent", h), "ws_push", {})).text).toBe(
+      "ブランチ work を origin に送りました（aaaaaaaaaaaa）。次のファイルは、サンドボックスの都合で git add -A では入りません。コミットに要るなら git add -f <ファイル> で足してください: .mcp.json",
+    );
   });
 });

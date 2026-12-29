@@ -3,10 +3,11 @@
 // Spawner の agent・added・err・addErr・checkErr、Sessions と Timeline の値はテストの準備で入れる。
 import * as agent from "../../../domain/agent/agent";
 import type * as attachment from "../../../domain/attachment/attachment";
-import type * as branch from "../../../domain/branch/branch";
+import * as branch from "../../../domain/branch/branch";
 import type * as task from "../../../domain/task/task";
 import type * as timeline from "../../../domain/timeline/timeline";
 import type { RewriteInput, Rewritten } from "../../session/rewrite";
+import type { FetchInput, Pushed, PushInput } from "../../task/publish";
 import type {
   Added,
   Sessions as OrchestrationSessions,
@@ -23,6 +24,8 @@ export type Call = {
     | "Spawn"
     | "CutBranch"
     | "CutLeadBranch"
+    | "Push"
+    | "Fetch"
     | "Approve"
     | "CloseAgent"
     | "ReopenAgent"
@@ -112,6 +115,18 @@ export class Spawner implements OrchestrationSpawner {
     this.log.add({ method: "CutBranch", task: id, agent: caller, branch: proposed });
     if (this.err !== undefined) throw this.err;
     return proposed;
+  }
+
+  async push(id: task.ID, caller: agent.ID, input: PushInput): Promise<Pushed> {
+    this.log.add({ method: "Push", task: id, agent: caller });
+    if (this.err !== undefined) throw this.err;
+    const name = input.branch ?? branch.newName("feature/login");
+    return { target: { kind: "branch", name, own: true }, sha: "a".repeat(40), skipped: [] };
+  }
+
+  async fetch(id: task.ID, caller: agent.ID, input: FetchInput): Promise<void> {
+    this.log.add({ method: "Fetch", task: id, agent: caller, ref: input.remote });
+    if (this.err !== undefined) throw this.err;
   }
 
   async approve(id: task.ID, name: agent.Name): Promise<boolean> {

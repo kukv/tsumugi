@@ -512,3 +512,33 @@ describe("TestDecideApproved", () => {
     ).toEqual({ deny: false, reason: "" });
   });
 });
+
+describe("hostGit", () => {
+  const cases: [command: string, deny: boolean][] = [
+    ["git push", true],
+    ["git -C . push origin HEAD", true],
+    ["git fetch && git merge origin/main", true],
+    ["git pull --rebase", true],
+    ["git commit -m push", false],
+    ["git rebase origin/main", false],
+    ["gh pr create --head x", false],
+  ];
+  for (const [command, deny] of cases) {
+    test(command, () => {
+      const r = request({ tool: "Bash", command, cwd: "/t/a" });
+      const s = scope({ worktree: "/t/a", taskDir: "/t" });
+      const lead: guard.LeadScope = { taskDir: "/t", own: [{ dir: "/t/a", detached: false }], agents: [] };
+      const got = [
+        guard.decide(r, { ...s, hostGit: true }, identity),
+        guard.decideLead(r, { ...lead, hostGit: true }, identity),
+      ];
+      for (const d of got) {
+        expect(d.deny).toBe(deny);
+        if (deny) expect(d.reason).toContain("ws_push");
+      }
+      // アプリが代わりにしない PC では止めない
+      expect(guard.decide(r, s, identity).deny).toBe(false);
+      expect(guard.decideLead(r, lead, identity).deny).toBe(false);
+    });
+  }
+});

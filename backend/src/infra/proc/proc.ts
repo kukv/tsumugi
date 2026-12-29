@@ -17,8 +17,8 @@ export type RunOptions = {
   readonly cwd?: string;
   // このプロセスの環境変数に足すもの。同じ名前は上書きする。
   readonly env?: Readonly<Record<string, string>>;
-  // 標準入力に渡す文字列。無ければ空の入力。
-  readonly stdin?: string;
+  // 標準入力に渡すもの(文字列は UTF-8)。無ければ空の入力。
+  readonly stdin?: string | Uint8Array;
   // 取り消すと子のプロセスを止め、signal.reason で投げる。
   readonly signal?: AbortSignal;
   // 標準出力と標準エラーの読み方。無ければ UTF-8(wsl.exe は版によって UTF-16LE で書く)。

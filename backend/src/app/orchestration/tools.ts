@@ -3,9 +3,10 @@
 // 名前・説明・入力の形と、返す文と失敗の扱いは、前の版から引き継いだもの(返す文は tools.test.ts が確かめる)。
 import * as agent from "../../domain/agent/agent";
 import * as branch from "../../domain/branch/branch";
-import { errorText } from "../../domain/errors";
+import { errorText, ValidationError } from "../../domain/errors";
 import type { ToolResult, ToolSpec } from "../session/cli";
 import { isQueued } from "../session/errors";
+import type { FetchInput, Pushed, PushInput } from "../task/publish";
 import type { Added } from "./service";
 
 // Member は ws_ls に載せるエージェント 1 体と、その今の状態。
@@ -51,6 +52,10 @@ export interface WsHandlers {
     worktree: agent.Name | undefined,
     signal?: AbortSignal,
   ): Promise<branch.Name>;
+  // push は caller の持ち場のブランチかタグを origin に送る。リードは必ず worktree の名前を渡す。
+  push(caller: agent.ID, input: PushInput, signal?: AbortSignal): Promise<Pushed>;
+  // fetch は caller の持ち場のリポで、リモートから取得する。リードは必ず worktree の名前を渡す。
+  fetch(caller: agent.ID, input: FetchInput, signal?: AbortSignal): Promise<void>;
   // submitSpec はエージェント caller の spec をリードに届ける。溜めただけなら QueuedError(か、それを cause に持つエラー)を投げる。
   submitSpec(caller: agent.ID, text: string, signal?: AbortSignal): Promise<void>;
   // approve はリード caller の依頼で名前のエージェントの spec を承認し、承認したかと知らせを届けたかを返す。
@@ -123,7 +128,14 @@ function guarded(
 // review(ワークスペースが spec の承認を求める)なら、エージェントに ws_spec、リードに ws_approve を足す。
 // 道具の処理には、閉包に持った caller(このセッションを起動したエージェント)を渡す。CLI から届く値で呼び出し元を決めない。
 // ws_spawn は review も渡し、作るエージェントの承認の状態を、このセッションが ws_approve を持つかにそろえる。
-export function wsTools(role: agent.Role, caller: agent.ID, h: WsHandlers, review: boolean): ToolSpec[] {
+// hostGit(サンドボックスの中から鍵を使えず、アプリが代わりに送る)なら、両方に ws_push と ws_fetch を足す。
+export function wsTools(
+  role: agent.Role,
+  caller: agent.ID,
+  h: WsHandlers,
+  review: boolean,
+  hostGit = false,
+): ToolSpec[] {
   const tools: ToolSpec[] = [
     {
       name: "ws_msg",
@@ -328,5 +340,77 @@ export function wsTools(role: agent.Role, caller: agent.ID, h: WsHandlers, revie
       }),
     });
   }
+  if (hostGit) tools.push(...remoteTools(role, caller, h));
   return tools;
+}
+
+// remoteTools は ws_push と ws_fetch。リードのものは、どの worktree かも受ける。
+function remoteTools(role: agent.Role, caller: agent.ID, h: WsHandlers): ToolSpec[] {
+  const lead = role === "lead";
+  const worktree: ToolSpec["input"] = lead
+    ? { worktree: { description: "リードの worktree の名前(タスクのディレクトリの下のフォルダ名)", optional: false } }
+    : {};
+  const place = (args: Readonly<Record<string, string>>) => (lead ? agent.newName(args["worktree"] ?? "") : undefined);
+  return [
+    {
+      name: "ws_push",
+      description:
+        "コミット済みのブランチかタグを origin に送る(git push の代わり)。何も渡さなければ担当のブランチを送る。デフォルトブランチと、ほかのエージェントのブランチには送れない。PR は、送ったあとに gh pr create --head <ブランチ> で作る",
+      input: {
+        ...worktree,
+        branch: { description: "送るブランチ。省くと担当のブランチ", optional: true },
+        tag: { description: "送るタグ。branch とは一緒に渡せない", optional: true },
+        force: {
+          description:
+            "rebase や amend のあとに、origin の担当のブランチを上書きするときだけ lease を渡す。最後に見たときから origin が変わっていれば断る",
+          optional: true,
+        },
+        hooks: {
+          description: "リポの pre-push フックを流すよう言われ、流して通ったあとだけ passed を渡す",
+          optional: true,
+        },
+      },
+      handle: guarded(async (args, signal) => {
+        const input: PushInput = {
+          worktree: place(args),
+          branch: optionalRef(args["branch"]),
+          tag: optionalRef(args["tag"]),
+          force: flag("force", args["force"], "lease"),
+          hooksPassed: flag("hooks", args["hooks"], "passed"),
+        };
+        return ok(pushedText(await h.push(caller, input, signal)));
+      }),
+    },
+    {
+      name: "ws_fetch",
+      description:
+        "リモートから取得し、消えたブランチの参照を消す(git fetch --prune の代わり)。作業中のブランチは変えない。取り込むときは、このあとに git merge か git rebase をする",
+      input: { ...worktree, remote: { description: "リモートの名前。省くと origin", optional: true } },
+      handle: guarded(async (args, signal) => {
+        const remote = (args["remote"] ?? "") === "" ? "origin" : (args["remote"] ?? "");
+        await h.fetch(caller, { worktree: place(args), remote }, signal);
+        return ok(`${remote} から取得しました`);
+      }),
+    },
+  ];
+}
+
+// optionalRef は省けるブランチかタグの名前。空は「渡していない」。
+function optionalRef(raw: string | undefined): branch.Name | undefined {
+  return raw === undefined || raw === "" ? undefined : branch.newName(raw);
+}
+
+// flag は、決まった 1 つの値だけを受ける入力。空は「渡していない」。
+function flag(name: string, raw: string | undefined, want: string): boolean {
+  if (raw === undefined || raw === "") return false;
+  if (raw !== want) throw new ValidationError(`${name} に渡せるのは ${want} だけです`);
+  return true;
+}
+
+// pushedText は ws_push の結果の文。
+export function pushedText(p: Pushed): string {
+  const what = p.target.kind === "tag" ? "タグ" : "ブランチ";
+  const head = `${what} ${p.target.name.toString()} を origin に送りました（${p.sha.slice(0, 12)}）`;
+  if (p.skipped.length === 0) return head;
+  return `${head}。次のファイルは、サンドボックスの都合で git add -A では入りません。コミットに要るなら git add -f <ファイル> で足してください: ${p.skipped.join("、")}`;
 }
