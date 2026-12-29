@@ -21,13 +21,13 @@ function unique(paths: readonly fspath.Abs[]): fspath.Abs[] {
 // 本体の共通の置き場で塞ぐ所。HEAD と index は本体のチェックアウトのもの。
 // hooks と config、サブモジュールの置き場(modules)は、サンドボックスの外で走る git に命令を仕込める。
 // config.worktree は extensions.worktreeConfig が有効なら読まれる。refs はコミットに要るので塞がない。
-function guarded(commonDir: fspath.Abs): fspath.Abs[] {
+export function guarded(commonDir: fspath.Abs): fspath.Abs[] {
   return ["HEAD", "index", "hooks", "config", "config.worktree", "modules"].map((name) => commonDir.join(name));
 }
 
 // worktree の git の置き場で塞ぐ所。書き換えると、サンドボックスの外で走る git に
 // 別の共通の置き場(hooks)や設定を読ませられる。git は普段ここを書かない。
-function pointers(gitDir: fspath.Abs): fspath.Abs[] {
+export function pointers(gitDir: fspath.Abs): fspath.Abs[] {
   return ["commondir", "gitdir", "config.worktree"].map((name) => gitDir.join(name));
 }
 
@@ -36,7 +36,7 @@ function pointers(gitDir: fspath.Abs): fspath.Abs[] {
 // あとでそこで始まるセッションのフックや MCP サーバー、スラッシュコマンド、サブエージェント、スキルとして、サンドボックスの外でコードが走る。
 // これらは Claude Code の既定(claude-agent-sdk)も塞ぐが、既定が効かない版・OS(Linux では元から無いと効かない)と既定の変化に備え、
 // 既定に頼らず塞ぐ。これらを更新する merge/checkout は通らなくなるが、Edit/Write は guard が別に見るので普段の作業は止まらない。
-function project(worktree: fspath.Abs): fspath.Abs[] {
+export function project(worktree: fspath.Abs): fspath.Abs[] {
   return [
     worktree.join(".git"),
     worktree.join(".claude", "settings.json"),

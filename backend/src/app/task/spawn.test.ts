@@ -118,7 +118,7 @@ describe("TestSpawnRollsBackReusedCheckoutOnSaveFailure", () => {
     e.tasks.updateErr = updateErr;
 
     expect(await caught(e.svc.spawn(tk.id, "aurora", fixLogin, title, true))).toBe(updateErr);
-    // チェックアウトは消さず、origin/<base> の detached に戻してから、作ったブランチを消す
+    // チェックアウトは消さず、今のコミットのまま detached に戻してから、作ったブランチを消す
     expect(e.git.methods()).toEqual([
       "BranchExists",
       "BranchExists",
@@ -129,7 +129,6 @@ describe("TestSpawnRollsBackReusedCheckoutOnSaveFailure", () => {
     ]);
     const d = at(e.git.calls, 4);
     expect(d.path).toEqual(checkout);
-    expect(d.branch?.toString()).toBe("main");
     const del = at(e.git.calls, 5);
     expect(del.repoDir).toEqual(repoDir);
     expect(del.branch).toEqual(fixLogin);
