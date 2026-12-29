@@ -2,8 +2,8 @@ import { type ReactNode, type RefObject, useEffect, useRef } from "react";
 import type { ItemView } from "../../api/client";
 import { cx } from "../../ui/cx";
 
-// 時系列と入力欄を収める中央の列
-export const column = "mx-auto w-full max-w-[780px] px-6";
+// 時系列を収める中央の列。表やコードを広く見せるため、入力欄の列より広くする
+const column = "mx-auto w-full max-w-[1200px] px-6";
 
 export type FocusRequest = {
   // 通知から開いたときに、そこまで送ってフォーカスを置く確認の requestId
