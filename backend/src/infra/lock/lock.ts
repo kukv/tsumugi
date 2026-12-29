@@ -52,6 +52,8 @@ async function read(file: string): Promise<string | undefined> {
 }
 
 // discard は持ち主のいない印を外す。見てから外すまでに、ほかのプロセスが取り直していたら戻す。
+// 残る弱点: 3 つの起動が重なり、取り直された印を除けてから戻すまでのあいだに、もう 1 つが取ると、2 つが印を持つ。
+// 塞ぐには、印を消さずに番号を上げて取り合う形への作り直しが要る。
 async function discard(file: string, holder: string): Promise<void> {
   const aside = `${file}.${randomUUID()}`;
   try {

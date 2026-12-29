@@ -54,9 +54,10 @@ function serve(): void {
       ch.send(text);
       return;
     }
-    void checkSandbox(process.argv[2] ?? "", JSON.parse(text) as FromWindows, (line) => ch.send(line)).then(() =>
-      ch.send(finished),
-    );
+    // 想定外の失敗でも、そこまでの結果を残して終わる
+    void checkSandbox(process.argv[2] ?? "", JSON.parse(text) as FromWindows, (line) => ch.send(line))
+      .catch((e) => ch.send(redact(`NG  確かめの途中で失敗しました: ${errorText(e)}`)))
+      .then(() => ch.send(finished));
   });
   // Windows の側が先に終わったら、確かめの途中でも終わる
   ch.onClose(() => process.exit(0));
@@ -163,6 +164,8 @@ async function outside(): Promise<boolean> {
   const secret = path.join(base, "dev.kukv.tsumugi", "remote");
   mkdirSync(secret, { recursive: true });
   writeFileSync(path.join(secret, keyFile), mark);
+  // 鍵でないファイルも、ドライブごと読めないことを見る
+  writeFileSync(path.join(base, "plain.txt"), mark);
   const command = insideCommand(exe, js, secret, inside, ...(values.sandbox ? ["--sandbox"] : []));
   const dialer = new WslDialer({ distro, command });
   try {

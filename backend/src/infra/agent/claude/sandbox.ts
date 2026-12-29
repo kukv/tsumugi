@@ -16,13 +16,16 @@ const allowedDomains = [
 ];
 
 // SandboxEnv はサンドボックスの指定を組むのに要る、このマシンの値。
-// env はキャッシュの置き場を変える環境変数を読む。sockets は SSH のエージェントのソケットのパス。
-// secrets は読ませない場所(リモート接続の鍵の置き場所)。linux はキャッシュの既定の置き場を Linux のものにするか。
+// toolCache は道具の専用のキャッシュの置き場(toolcache.ts)。利用者のキャッシュは、サンドボックスの外でも使うので開けない。
+// sockets は SSH のエージェントのソケットのパス。
+// secrets は読ませない場所(リモート接続の鍵の置き場所)。hidden は、それが別の道から見えるので Bash にだけ見せない場所(mounts.ts)。
+// commondirs は、Linux で書き込みを塞ぐ commondir(commondir.ts が先に置いたもの)。linux は Linux で動いているか。
 export type SandboxEnv = {
-  readonly home: string;
-  readonly env: Readonly<Record<string, string>>;
+  readonly toolCache: string;
   readonly sockets: readonly string[];
   readonly secrets: readonly string[];
+  readonly hidden?: readonly string[];
+  readonly commondirs?: readonly string[];
   readonly linux: boolean;
 };
 
@@ -31,9 +34,16 @@ export type SandboxEnv = {
 export type FlagSandbox = NonNullable<Parameters<Query["applyFlagSettings"]>[0]["sandbox"]>;
 
 // sandboxSettings は scope にどの役割にも共通の部分(固定の値、通信を許す先、キャッシュ、ソケット)を足した指定。
-// 書けるのはキャッシュと scope.allowWrite。ソケットは SSH のエージェントのものだけを許す(allowAllUnixSockets は使わない)。
+// 書けるのは toolCache と scope.allowWrite。ソケットは SSH のエージェントのものだけを許す(allowAllUnixSockets は使わない)。
 // enableWeakerNetworkIsolation は gh が証明書を確かめるのに要る。
 export function sandboxSettings(scope: sandbox.Scope, e: SandboxEnv): SandboxSettings & FlagSandbox {
+  // Linux では、無いファイルを塞ぐと空の身代わりが置かれ、そのあいだ本体の git が全部失敗する。先に置いたものだけを塞ぐ
+  // (起動のあとに増えたリポの分は入らないが、増えるのはリードだけで、リードは共通の置き場の根を書けない)
+  // rebase-merge は、本体で利用者が rebase を続けるときの手順の置き場で、命令(exec)を足せる。
+  // Linux では塞がない。身代わりが置かれると、本体が rebase の途中に見えて、新しい rebase が失敗する
+  const commondirs = e.linux
+    ? (e.commondirs ?? [])
+    : (scope.commonDirs ?? []).flatMap((p) => [p.join("commondir").toString(), p.join("rebase-merge").toString()]);
   return {
     enabled: true,
     failIfUnavailable: true,
@@ -45,38 +55,11 @@ export function sandboxSettings(scope: sandbox.Scope, e: SandboxEnv): SandboxSet
       ...(e.sockets.length > 0 ? { allowUnixSockets: [...e.sockets] } : {}),
     },
     filesystem: {
-      allowWrite: [...caches(e), ...scope.allowWrite.map((p) => p.toString())],
-      denyWrite: [...scope.denyWrite.map((p) => p.toString()), ...e.secrets],
-      denyRead: [...e.secrets],
+      allowWrite: [e.toolCache, ...scope.allowWrite.map((p) => p.toString())],
+      denyWrite: [...scope.denyWrite.map((p) => p.toString()), ...commondirs, ...e.secrets],
+      denyRead: [...e.secrets, ...(e.hidden ?? [])],
     },
   };
-}
-
-// caches は道具のキャッシュの置き場(Mac か Linux の既定)。環境変数で変えていればそちらを使う。
-// mise の道具を入れる場所は開けない(入れた道具を書き換えられないように)。
-export function caches(e: SandboxEnv): string[] {
-  const home = (...p: string[]) => path.join(e.home, ...p);
-  const or = (name: string, def: string) => {
-    const v = e.env[name] ?? "";
-    return v === "" ? def : v;
-  };
-  const xdg = (name: string, def: string) => {
-    const v = e.env[name] ?? "";
-    // 仕様で、絶対パスでない値は無視する
-    return v.startsWith("/") ? v : def;
-  };
-  const cache = e.linux ? xdg("XDG_CACHE_HOME", home(".cache")) : home("Library", "Caches");
-  const pnpm = e.linux ? path.join(xdg("XDG_DATA_HOME", home(".local", "share")), "pnpm") : home("Library", "pnpm");
-  // npm は小文字と大文字のどちらも読み、両方あれば小文字を使う。
-  return [
-    or("npm_config_cache", or("NPM_CONFIG_CACHE", home(".npm"))),
-    or("BUN_INSTALL_CACHE_DIR", home(".bun", "install", "cache")),
-    path.join(pnpm, "store"),
-    path.join(cache, "pnpm"),
-    path.join(cache, e.linux ? "yarn" : "Yarn"),
-    home(".yarn", "berry"),
-    or("MISE_CACHE_DIR", path.join(cache, "mise")),
-  ];
 }
 
 // identityAgents は `ssh -G <host>` の出力 sshG から identityagent のソケットのパスを取り出す。

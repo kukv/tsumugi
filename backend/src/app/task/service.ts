@@ -1,5 +1,5 @@
 // タスクのユースケース。使う境界の型は deps.ts に置く。
-// Service のメソッドは、クラスが 1 つのファイルにしか書けないので 1 行で各ファイルの関数に渡し、本体は add.ts・branch.ts・close.ts・spawn.ts に置く。
+// Service のメソッドは、クラスが 1 つのファイルにしか書けないので 1 行で各ファイルの関数に渡し、本体は add.ts・agentclose.ts・branch.ts・close.ts・spawn.ts に置く。
 import * as agent from "../../domain/agent/agent";
 import type * as branch from "../../domain/branch/branch";
 import { ConflictError } from "../../domain/errors";
@@ -11,6 +11,7 @@ import { runAll, undoThenThrow } from "../internal/errors";
 import { Serial } from "../internal/serial";
 import * as addImpl from "./add";
 import type { Added } from "./add";
+import * as agentCloseImpl from "./agentclose";
 import * as branchImpl from "./branch";
 import * as closeImpl from "./close";
 import type { Deps } from "./deps";
@@ -35,7 +36,7 @@ const taskDirTaken = "同じ名前のタスクのディレクトリがすでに�
 // Service はタスクのユースケース。
 export class Service {
   private readonly deps: Deps;
-  // mu は spawn と cutBranch と cutLeadBranch と close と discard と archive と restore と add と migrateSolo と approve と approvePendingIn を直列にする(閉じている途中に、retire していないエージェントや worktree が増えないように)。
+  // mu は spawn と cutBranch と cutLeadBranch と close と discard と archive と restore と closeAgent と reopenAgent と add と migrateSolo と approve と approvePendingIn を直列にする(閉じている途中に、retire していないエージェントや worktree が増えないように)。
   private readonly mu = new Serial();
 
   constructor(deps: Deps) {
@@ -193,7 +194,7 @@ export class Service {
     ]);
   }
 
-  // 以下、本体は add.ts・branch.ts・close.ts・spawn.ts にある。
+  // 以下、本体は add.ts・agentclose.ts・branch.ts・close.ts・spawn.ts にある。
 
   // close.ts
   checkClose(id: task.ID, signal?: AbortSignal): Promise<readonly task.Blocker[]> {
@@ -210,6 +211,14 @@ export class Service {
   }
   restore(id: task.ID, signal?: AbortSignal): Promise<void> {
     return this.mu.run(() => closeImpl.restore(this.deps, id, signal));
+  }
+
+  // agentclose.ts
+  closeAgent(id: agent.ID, busyToo: boolean, signal?: AbortSignal): Promise<boolean> {
+    return this.mu.run(() => agentCloseImpl.closeAgent(this.deps, id, busyToo, signal));
+  }
+  reopenAgent(id: agent.ID, signal?: AbortSignal): Promise<boolean> {
+    return this.mu.run(() => agentCloseImpl.reopenAgent(this.deps, id, signal));
   }
 
   // branch.ts

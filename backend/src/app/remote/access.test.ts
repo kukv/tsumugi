@@ -15,6 +15,8 @@ class Fake {
   // 入れておくと、公開はこれを待つ
   hold: Promise<void> | undefined;
   saved: AccessState = { on: false, exposed: false };
+  // 同じポートに別の公開設定が足されている
+  mixed = false;
 
   step(name: string): void {
     this.calls.push(name);
@@ -37,12 +39,17 @@ class Fake {
           this.step("listen");
           return { close: async () => this.step("close") };
         },
-        expose: async (signal) => {
+        expose: async (mark, signal) => {
+          this.step("check");
+          await mark();
           this.step("expose");
           await this.hold;
           signal.throwIfAborted();
         },
-        unexpose: async () => this.step("unexpose"),
+        unexpose: async () => {
+          this.step("unexpose");
+          return !this.mixed;
+        },
         setAccepting: (on) => this.step(`accept ${on}`),
         explain: async (e) => (e as Error).message,
         ...over,
@@ -61,7 +68,14 @@ beforeEach(() => {
   f = new Fake();
 });
 
-const turnedOn = ["listen", "save on=false exposed=true", "expose", "save on=true exposed=true", "accept true"];
+const turnedOn = [
+  "listen",
+  "check",
+  "save on=false exposed=true",
+  "expose",
+  "save on=true exposed=true",
+  "accept true",
+];
 const undone = ["unexpose", "save on=false exposed=false", "close"];
 
 describe("オンとオフ", () => {
@@ -92,6 +106,8 @@ describe("オンとオフ", () => {
 
   test.each([
     ["listen", []],
+    // 公開を足す前に断られたら(Tailscale が無いなど)、消すものも無い
+    ["check", ["close"]],
     ["save on=false exposed=true", ["close"]],
     ["expose", undone],
     ["save on=true exposed=true", undone],
@@ -117,17 +133,65 @@ describe("オンとオフ", () => {
     expect(f.calls.at(-1)).toBe("accept true");
   });
 
-  test("公開を消せなくてもオフにし、次の起動で消す", async () => {
+  test("公開を消せなくてもオフにし、理由を出して、消えるまで試し直す", async () => {
     const a = f.access();
     await a.setOn(true);
     f.fail.add("unexpose");
     await a.setOn(false);
-    expect(a.status().on).toBe(false);
-    expect(f.calls.at(-1)).toBe("close");
+    expect(a.status()).toEqual({ on: false, problem: "公開を消せていません。自動でもう一度試します" });
+    f.take();
+    await f.clock.advance(3000);
+    // 1、2 秒と延びる
+    expect(f.take()).toEqual(["unexpose", "unexpose"]);
+    f.fail.clear();
+    await f.clock.advance(4000);
+    expect(f.take()).toEqual(["unexpose", "save on=false exposed=false"]);
+    expect(a.status()).toEqual({ on: false, problem: "" });
+    await f.clock.advance(120_000);
+    expect(f.calls).toEqual([]);
+  });
+
+  test("別の公開設定と混ざっていて消せなければ、消したことにせず、理由を出す", async () => {
+    const a = f.access();
+    await a.setOn(true);
+    f.mixed = true;
+    await a.setOn(false);
+    expect(f.saved).toEqual({ on: false, exposed: true });
+    expect(a.status().problem).toBe(
+      "同じポートに別の公開設定があるため、公開を消せていません。Tailscale の設定を確かめてください",
+    );
+    f.mixed = false;
+    await f.clock.advance(1000);
+    expect(a.status().problem).toBe("");
+    expect(f.saved).toEqual({ on: false, exposed: false });
+  });
+
+  test("オンにするのに失敗し、公開も消せなければ、投げたうえで試し直す。オンにし直せば止める", async () => {
+    f.fail.add("expose").add("unexpose");
+    const a = f.access();
+    expect(await outcome(a.setOn(true))).toBeInstanceOf(ConflictError);
+    expect(a.status().problem).toContain("公開を消せていません");
+    f.fail.clear();
+    await a.setOn(true);
+    expect(a.status()).toEqual({ on: true, problem: "" });
+    f.take();
+    await f.clock.advance(120_000);
+    expect(f.calls).toEqual([]);
+  });
+
+  test("公開を消せないまま終えたら、次の起動で消す", async () => {
+    const a = f.access();
+    await a.setOn(true);
+    f.fail.add("unexpose");
+    await a.setOn(false);
+    await a.close();
+    f.take();
+    // 終えたあとは試し直さない
+    await f.clock.advance(120_000);
+    expect(f.take()).toEqual([]);
     expect(f.saved).toEqual({ on: false, exposed: true });
 
     f.fail.clear();
-    f.take();
     await f.access().start();
     expect(f.take()).toEqual(["unexpose", "save on=false exposed=false"]);
   });
@@ -157,7 +221,7 @@ describe("起動と終わり", () => {
   test("オンなら受け始め、前の公開が残っていても使い直す", async () => {
     f.saved = { on: true, exposed: true };
     await f.access().start();
-    expect(f.take()).toEqual(["listen", "expose", "accept true"]);
+    expect(f.take()).toEqual(["listen", "check", "expose", "accept true"]);
   });
 
   test("公開できなければ、オンのまま理由を出し、間隔を空けて試し直す", async () => {

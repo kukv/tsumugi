@@ -8,5 +8,7 @@ if (args[0] === "--list") {
 }
 const [cmd = "", ...rest] = args.slice(args.indexOf("--exec") + 1);
 const sh = process.platform === "win32" && cmd === "/bin/sh" ? String.raw`C:\Program Files\Git\usr\bin\sh.exe` : cmd;
-const p = Bun.spawn([sh, ...rest], { stdin: "inherit", stdout: "inherit", stderr: "inherit" });
+// Windows の一時フォルダの場所は、WSL の中には渡らない
+delete process.env["TMPDIR"];
+const p = Bun.spawn([sh, ...rest], { env: process.env, stdin: "inherit", stdout: "inherit", stderr: "inherit" });
 process.exit(await p.exited);

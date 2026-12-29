@@ -18,7 +18,7 @@ type Call =
   | { op: "branch"; caller: agent.ID; name: branch.Name; worktree: agent.Name | undefined }
   | { op: "add"; caller: agent.ID; input: AddInput }
   | { op: "submitSpec"; caller: agent.ID; text: string }
-  | { op: "approve"; caller: agent.ID; name: agent.Name };
+  | { op: "approve" | "close" | "reopen"; caller: agent.ID; name: agent.Name };
 
 // fakeHandlers は届いた呼び出しを記録し、決めた結果を返す。fail を渡すと全部その値で投げる。
 function fakeHandlers(
@@ -30,6 +30,7 @@ function fakeHandlers(
     messageError?: unknown;
     specError?: unknown;
     approved?: Approved;
+    changed?: boolean;
     fail?: unknown;
   } = {},
 ): { h: WsHandlers; calls: Call[] } {
@@ -72,6 +73,16 @@ function fakeHandlers(
       if (res.fail !== undefined) throw res.fail;
       return res.approved ?? { approved: true, notified: true };
     },
+    async close(caller, name) {
+      calls.push({ op: "close", caller, name });
+      if (res.fail !== undefined) throw res.fail;
+      return res.changed ?? true;
+    },
+    async reopen(caller, name) {
+      calls.push({ op: "reopen", caller, name });
+      if (res.fail !== undefined) throw res.fail;
+      return res.changed ?? true;
+    },
   };
   return { h, calls };
 }
@@ -106,7 +117,7 @@ describe("TestToolsByRole", () => {
   // 役割、道具の名前、ws_branch の引数
   const cases: [agent.Role, string[], string[]][] = [
     ["agent", ["ws_branch", "ws_ls", "ws_msg"], ["name"]],
-    ["lead", ["ws_add", "ws_branch", "ws_ls", "ws_msg", "ws_spawn"], ["name", "worktree"]],
+    ["lead", ["ws_add", "ws_branch", "ws_close", "ws_ls", "ws_msg", "ws_reopen", "ws_spawn"], ["name", "worktree"]],
   ];
   // 役割は agent.Role で、どちらかに決まっている(役割の無い行は無い)
   for (const [role, want, branchArgs] of cases) {
@@ -156,8 +167,10 @@ describe("TestToolsByRoleWithReview", () => {
       "ws_add",
       "ws_approve",
       "ws_branch",
+      "ws_close",
       "ws_ls",
       "ws_msg",
+      "ws_reopen",
       "ws_spawn",
     ]);
     expect(find(lead, "ws_approve").input["name"]?.optional).toBe(false);
@@ -220,6 +233,31 @@ describe("TestApproveToolText", () => {
       text: "aurora の spec を承認しましたが、知らせを届けられませんでした。ws_msg で承認したことを伝えてください",
       isError: false,
     });
+  });
+});
+
+describe("ws_close と ws_reopen", () => {
+  const cases: ["close" | "reopen", boolean, string][] = [
+    ["close", true, "aurora を閉じました。続きを頼むときは ws_reopen で開き直します"],
+    ["close", false, "aurora はもう閉じています"],
+    ["reopen", true, "aurora を開き直しました。ws_msg で指示を送ってください"],
+    ["reopen", false, "aurora は閉じていません"],
+  ];
+  for (const [op, changed, text] of cases) {
+    test(`${op} の結果が ${changed}`, async () => {
+      const caller = agent.newID();
+      const { h, calls } = fakeHandlers({ changed });
+      expect(await callTool(wsTools("lead", caller, h, false), `ws_${op}`, { name: "aurora" })).toEqual({
+        text,
+        isError: false,
+      });
+      expect(calls).toEqual([{ op, caller, name: agent.newName("aurora") }]);
+    });
+  }
+
+  test("ws_ls は閉じたエージェントの状態を closed と書く", () => {
+    const m = lsMember("aurora", "kukv", "stopped");
+    expect(membersText([{ ...m, agent: m.agent.with({ closed: true }) }])).toEndWith("、状態 closed");
   });
 });
 

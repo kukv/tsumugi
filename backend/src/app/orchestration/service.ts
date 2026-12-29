@@ -26,7 +26,7 @@ export type Added = {
   readonly added: boolean;
 };
 
-// Spawner はタスクにリポを足し、エージェントを 1 体増やし、まだブランチの無いエージェントのブランチを切り、エージェントの spec を承認する。
+// Spawner はタスクにリポを足し、エージェントを 1 体増やし、まだブランチの無いエージェントのブランチを切り、エージェントの spec を承認し、エージェントを閉じて開き直す。
 // 実装は task.Service。
 export interface Spawner {
   // add の ref はリポの名前か本体の絶対パス。base はデフォルトブランチで、渡していなければ undefined。
@@ -51,6 +51,11 @@ export interface Spawner {
   cutLeadBranch(id: task.ID, worktree: agent.Name, proposed: branch.Name, signal?: AbortSignal): Promise<branch.Name>;
   // approve は名前のエージェントの spec を承認済みにして保存する。通したら true、もう承認済みなら何もせず false。
   approve(id: task.ID, name: agent.Name, signal?: AbortSignal): Promise<boolean>;
+  // closeAgent はエージェントを止めて閉じる。閉じたら true、もう閉じていれば何もせず false。
+  // busyToo が偽なら、作業中か返事待ちのエージェントは ConflictError。
+  closeAgent(id: agent.ID, busyToo: boolean, signal?: AbortSignal): Promise<boolean>;
+  // reopenAgent は閉じたエージェントを開き直す。起動はしない。開き直したら true、閉じていなければ何もせず false。
+  reopenAgent(id: agent.ID, signal?: AbortSignal): Promise<boolean>;
 }
 
 // Sessions はエージェントのプロセスに届ける。実装は session.Manager。
@@ -225,6 +230,24 @@ export class Service implements WsHandlers {
       return { approved: true, notified: false };
     }
     return { approved: true, notified: true };
+  }
+
+  // close はリード caller の依頼で、名前のエージェントを閉じる。閉じたら true、もう閉じていれば false。
+  // 作業を途中で止めないよう、作業中か返事待ちなら断る(止めて閉じられるのは利用者だけ)。
+  async close(caller: agent.ID, name: agent.Name, signal?: AbortSignal): Promise<boolean> {
+    return this.deps.spawner.closeAgent(await this.managed(caller, name, signal), false, signal);
+  }
+
+  // reopen はリード caller の依頼で、名前の閉じたエージェントを開き直す。開き直したら true、閉じていなければ false。
+  async reopen(caller: agent.ID, name: agent.Name, signal?: AbortSignal): Promise<boolean> {
+    return this.deps.spawner.reopenAgent(await this.managed(caller, name, signal), signal);
+  }
+
+  // managed はリード caller のタスクの、名前のエージェントの ID を返す。
+  private async managed(caller: agent.ID, name: agent.Name, signal?: AbortSignal): Promise<agent.ID> {
+    const t = await this.deps.tasks.findByAgent(caller, signal);
+    task.requireLead(t, caller);
+    return task.closableNamed(t, name).id;
   }
 
   // list は caller と同じタスクのエージェント(リードは含めない)と、それぞれの状態を返す。

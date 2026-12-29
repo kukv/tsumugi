@@ -3,6 +3,7 @@ import { mkdir } from "node:fs/promises";
 import { ConflictError, errorText } from "../../../domain/errors";
 import { trimSpace } from "../../../domain/strings";
 import { exitStatus, lookPath, run, withTimeout } from "../../proc/proc";
+import { hiddenPlaces } from "./mounts";
 
 const install =
   "ターミナルで `sudo apt-get install bubblewrap socat` を実行してから、やり直してください（Ubuntu と Debian の場合）。";
@@ -12,12 +13,14 @@ const tryTimeout = 5000;
 
 // prepareLinuxSandbox は、サンドボックスに要る bwrap と socat があり、bwrap が動くことを確かめ、
 // caches と secrets のフォルダを作る(Linux では、無いフォルダを指定すると、書けなかったり身代わりの空のファイルが残ったりする)。
+// secrets のほかに Bash に見せない場所(mounts.ts)を返す。
 // 掛けられないときは、入れ方か確かめ方を添えた ConflictError を投げる。呼び出し元の取り消しは signal.reason で投げる。
 export async function prepareLinuxSandbox(
   caches: readonly string[],
   secrets: readonly string[],
   signal?: AbortSignal,
-): Promise<void> {
+  mountinfo?: string,
+): Promise<readonly string[]> {
   const missing = [
     ["bwrap", "bubblewrap"],
     ["socat", "socat"],
@@ -42,6 +45,7 @@ export async function prepareLinuxSandbox(
       console.warn("キャッシュのフォルダを作れません", { dir, err: errorText(e) });
     }
   }
+  return hiddenPlaces(secrets, signal, mountinfo);
 }
 
 function found(cmd: string): boolean {

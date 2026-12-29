@@ -88,6 +88,8 @@ export type TsumugiRPC = {
       discardTask: Request<{ taskId: string }, void>;
       archiveTask: Request<{ taskId: string }, void>;
       restoreTask: Request<{ taskId: string }, void>;
+      closeAgent: Request<{ agentId: string }, void>;
+      reopenAgent: Request<{ agentId: string }, void>;
       setViewing: Request<{ agentId: string }, void>;
       closeWorkspace: Request<{ name: string; removeDir: boolean }, WorkspaceClosedView>;
       openPolicy: Request<{ name: string }, void>;

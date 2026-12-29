@@ -31,6 +31,8 @@ function handlers(callers: string[]): WsHandlers {
     branch: unused,
     submitSpec: unused,
     approve: unused,
+    close: unused,
+    reopen: unused,
   };
 }
 
@@ -186,9 +188,14 @@ describe("TestSpecLead", () => {
       "リポは途中で `ws_add` で足せます。" +
       "直してよいのは、どのエージェントにも渡していない worktree だけです。直す前に `ws_branch` でブランチを切ってください。" +
       "エージェントは `ws_spawn` で作って指示し、`ws_msg` でやり取りします。" +
-      "作業を始める前に `tsumugi:lead` スキルを使ってください。";
+      "作業を始める前に `tsumugi:lead` スキルを使ってください。" +
+      "\n\n## 必ず守ること\n" +
+      "- エージェントの報告は、利用者に転送せず、まず自分で判断してください。自分で決められることは決めて、エージェントに指示してください。\n" +
+      "- 利用者に詳しく伝えるのは、利用者の判断か作業が要るとき、頼まれたことが終わったか進められなくなったとき、前に伝えたことが変わったか間違っていたときだけです。それ以外は 1 行で終えてください。聞かれたことには、いつでも答えてください。\n" +
+      "- 利用者に伝え済みのこと、利用者がエージェントとの会話で知っていること、返事を待っている質問は、繰り返さないでください。\n" +
+      "- 利用者が決めた優先順位や範囲は、利用者に聞かずに変えないでください。";
     expect(got.systemPrompt).toBe(want);
-    expect(toolNames(got)).toEqual(["ws_msg", "ws_ls", "ws_spawn", "ws_add", "ws_branch"]);
+    expect(toolNames(got)).toEqual(["ws_msg", "ws_ls", "ws_spawn", "ws_add", "ws_branch", "ws_close", "ws_reopen"]);
     expect(await lsCaller(got, callers)).toBe(o.id.toString());
   });
 });
@@ -338,9 +345,7 @@ describe("TestSpecPolicyFile", () => {
     };
 
     const lead = await build(tk, o, { read });
-    expect(lead.systemPrompt).toEndWith(
-      "作業を始める前に `tsumugi:lead` スキルを使ってください。\n\n## ワークスペースの方針\nL",
-    );
+    expect(lead.systemPrompt).toEndWith("利用者に聞かずに変えないでください。\n\n## ワークスペースの方針\nL");
     const member = await build(tk, a, { read });
     expect(member.systemPrompt).toEndWith("（宛先 `lead`）で送ってください。\n\n## ワークスペースの方針\nS");
     // 方針はタスクのワークスペースのディレクトリから読む
@@ -495,6 +500,7 @@ describe("TestSpecSandbox", () => {
       sandbox.forLead(
         own.map((wt) => ({ worktree: wt, dirs: fakeGitDirs(wt) })),
         agents,
+        tk.dir,
       ),
     );
     // エージェントの worktree の git の置き場は引かない(消えていてもリードを起動できる)

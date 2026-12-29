@@ -1,10 +1,11 @@
-import { ConflictError, errorText, ValidationError } from "../../domain/errors";
+import { ConflictError, ValidationError } from "../../domain/errors";
 import * as remote from "../../domain/remote/remote";
 import type { Dialer } from "./channel";
 import type { Clock, Greeting } from "./deps";
 import { dialBox } from "./dial";
 import { UnavailableError, UnknownOutcomeError } from "./errors";
 import type { Failure } from "./handshake";
+import { errorKind } from "./kind";
 import type { Mailbox } from "./mailbox";
 import { type Codec, type LostReason, type Message, Wire } from "./wire";
 
@@ -153,7 +154,7 @@ export class Connector {
       this.online(wire, peer.boot);
       return undefined;
     } catch (e) {
-      return { event: "failed", reason: errorText(e) };
+      return { event: "failed", reason: errorKind(e) };
     } finally {
       stopLimit();
     }

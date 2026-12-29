@@ -24,6 +24,13 @@ export function remoteDir(): string {
   return appSupportDir().join("remote").toString();
 }
 
+// サンドボックスの中の道具(npm など)に使わせるキャッシュの置き場所を返す。中身は消してよい。
+// 空白のあるパスで動かないビルドの道具があるので、macOS でも状態の置き場所の下にしない。Windows ではサンドボックスを掛けないので使わない。
+export function toolCacheDir(): fspath.Abs {
+  const cache = process.platform === "darwin" ? ["Library", "Caches"] : [".cache"];
+  return underHome(...cache, dirName, "agent-tools");
+}
+
 // ログの置き場所を返す。macOS は ~/Library/Logs/dev.kukv.tsumugi、Windows は %LOCALAPPDATA%\dev.kukv.tsumugi\logs、
 // Linux は ~/.local/state/dev.kukv.tsumugi/logs。
 export function logDir(): fspath.Abs {

@@ -131,7 +131,7 @@ async function leadScope(t: task.Task, d: SpecDeps, signal?: AbortSignal): Promi
   const own = await Promise.all(
     task.leadCheckouts(t).map(async (c) => ({ worktree: c.worktree, dirs: await d.gitDirs.of(c.worktree, signal) })),
   );
-  return sandbox.forLead(own, t.agentWorktrees());
+  return sandbox.forLead(own, t.agentWorktrees(), t.dir);
 }
 
 // rolePrompt はエージェントの役割の指示。タスクには必ずリードがいる前提で、報告の宛先を lead にする。
@@ -151,6 +151,15 @@ function rolePrompt(t: task.Task, a: agent.Agent, review: boolean): string {
   return p;
 }
 
+// leadRules はリードに必ず守らせること。スキルは読んだあと会話が長くなると効きが薄れるので、常に届く役割の指示に置く。
+const leadRules = `
+
+## 必ず守ること
+- エージェントの報告は、利用者に転送せず、まず自分で判断してください。自分で決められることは決めて、エージェントに指示してください。
+- 利用者に詳しく伝えるのは、利用者の判断か作業が要るとき、頼まれたことが終わったか進められなくなったとき、前に伝えたことが変わったか間違っていたときだけです。それ以外は 1 行で終えてください。聞かれたことには、いつでも答えてください。
+- 利用者に伝え済みのこと、利用者がエージェントとの会話で知っていること、返事を待っている質問は、繰り返さないでください。
+- 利用者が決めた優先順位や範囲は、利用者に聞かずに変えないでください。`;
+
 // leadPrompt はリードの役割の指示。リポは「名前（フルパス、デフォルトブランチ <base>）」で並べる。
 function leadPrompt(t: task.Task): string {
   const repos = t.checkouts.map(
@@ -160,5 +169,5 @@ function leadPrompt(t: task.Task): string {
     repos.length === 0
       ? "リポはまだありません。要るリポは `ws_add` で足します。"
       : `リポは ${repos.join("、")}で、それぞれ \`${t.dir.toString()}/<名前>\` にあります。`;
-  return `あなたはタスク『${t.name.toString()}』のリードです。${where}リポは途中で \`ws_add\` で足せます。直してよいのは、どのエージェントにも渡していない worktree だけです。直す前に \`ws_branch\` でブランチを切ってください。エージェントは \`ws_spawn\` で作って指示し、\`ws_msg\` でやり取りします。作業を始める前に \`tsumugi:lead\` スキルを使ってください。`;
+  return `あなたはタスク『${t.name.toString()}』のリードです。${where}リポは途中で \`ws_add\` で足せます。直してよいのは、どのエージェントにも渡していない worktree だけです。直す前に \`ws_branch\` でブランチを切ってください。エージェントは \`ws_spawn\` で作って指示し、\`ws_msg\` でやり取りします。作業を始める前に \`tsumugi:lead\` スキルを使ってください。${leadRules}`;
 }

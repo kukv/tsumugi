@@ -7,8 +7,8 @@ import { resolveBranch } from "./branch";
 import { type Checkout, inUse, sameDir } from "./checkout";
 import type { Task } from "./task";
 
-// 1 タスクのエージェントの上限。リードは数えない。
-export const maxAgents = 5;
+// 1 タスクのエージェントの上限。リードと、閉じたエージェントは数えない。
+export const maxAgents = 10;
 
 // エージェントを 1 体増やす計画。newWorktree が true なら、worktree と branch を新しく作る。
 export type SpawnPlan = {
@@ -23,7 +23,7 @@ export type SpawnPlan = {
 // b は resolveBranch を通したブランチ名。c をまだ誰も使っておらず、リードも触っていなければ(touched が false)、
 // c の worktree とブランチ b を使う。リードの作業を消さないよう、触っていれば使われていなくても渡さない。
 // 渡さないときは、空いている最小の i ≥ 2 で、名前 <c.name>-<i>、worktree <タスク>/<c.name>-<i>、ブランチ <b>-<i> を新しく作る。
-// ソロのタスクと、エージェントが maxAgents 体いるときは ConflictError。
+// ソロのタスクと、閉じていないエージェントが maxAgents 体いるときは ConflictError。
 export function planSpawn(t: Task, c: Checkout, b: branch.Name, touched: boolean): SpawnPlan {
   if (t.mode !== "lead") {
     throw new ConflictError("ソロのタスクにはエージェントを増やせません");
@@ -44,7 +44,7 @@ export function planSpawn(t: Task, c: Checkout, b: branch.Name, touched: boolean
 }
 
 // 作る前に分かる理由で断り、使うブランチ名を返す(git に触れずに決められるものだけ)。
-// ブランチ名は resolveBranch の決まりで決め、アーカイブしたタスクか、エージェントが maxAgents 体いれば ConflictError。
+// ブランチ名は resolveBranch の決まりで決め、アーカイブしたタスクか、閉じていないエージェントが maxAgents 体いれば ConflictError。
 // ws_spawn がリポを足す前と、spawn の中で同じものを呼ぶ。
 export function requireSpawnable(t: Task, proposed: branch.Name | undefined): branch.Name {
   t.requireActive();
@@ -62,9 +62,10 @@ export function addAgent(t: Task, a: agent.Agent): Task {
   return t.with({ agents: [...t.agents, a] });
 }
 
-function requireRoom(t: Task): void {
-  if (t.agents.length >= maxAgents) {
-    throw new ConflictError(`エージェントは ${maxAgents} 体までです`);
+// 閉じていないエージェントが maxAgents 体いれば ConflictError。
+export function requireRoom(t: Task): void {
+  if (t.agents.filter((a) => !a.closed).length >= maxAgents) {
+    throw new ConflictError(`エージェントは ${maxAgents} 体までです。終わったエージェントをクローズすると空きます`);
   }
 }
 

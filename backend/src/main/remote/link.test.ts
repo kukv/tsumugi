@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -352,8 +352,9 @@ describe("受け付け", () => {
     let ready = false;
     const second = await start("win", {
       over: {
-        expose: async () => {
+        expose: async (mark) => {
           if (!ready) throw new ConflictError("Tailscale につながっていません");
+          await mark();
           net.exposed.add("win");
         },
       },
@@ -371,6 +372,21 @@ describe("受け付け", () => {
       return (await settings()).problem === "";
     });
     value(await second.h.startPairing(undefined));
+  });
+
+  test("エージェントの停止が終わらなくても、先に公開を消す", async () => {
+    const win = await start("win");
+    value(await win.h.setRemoteAccess({ on: true }));
+    const gate = Promise.withResolvers<void>();
+    const stopAll = spyOn(win.app.sessions, "stopAll").mockImplementation(() => gate.promise);
+    try {
+      const closing = win.app.shutdown.run();
+      await until("公開が消える", () => net.exposed.size === 0);
+      gate.resolve();
+      await closing;
+    } finally {
+      stopAll.mockRestore();
+    }
   });
 
   test("オフにすると、つながっている PC を切る", async () => {

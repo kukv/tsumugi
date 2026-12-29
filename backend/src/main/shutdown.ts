@@ -6,11 +6,13 @@ import { errorText } from "../domain/errors";
 // shutdownTimeoutMs は片づけ全体の上限。エージェントの停止(1 体 5 秒で kill)が詰まっても、アプリは終える。
 const shutdownTimeoutMs = 10_000;
 
-// Steps は片づけ。この順で流す。
+// Steps は片づけ。stopAccepting のほかは、この順で流す。
+// stopAccepting は外からの接続を受けるのをやめる。止まらないエージェントを待つうちに上限が来て公開が残らないよう、stopAll と並べて始める。
 // stopAll はエージェントを全部止める(止めているあいだも状態を発行するので、接続はまだ閉じない)。
 // closeConnections はつながっている接続を全部閉じる(それぞれ、見張り → 送り先)。
 // killAll は片づけが上限に当たったときだけ呼ぶ。残ったエージェントを子孫ごと同期で止める(このあとすぐ終えるので待てない)。
 export type Steps = {
+  readonly stopAccepting: () => Promise<void>;
   readonly stopAll: () => Promise<void>;
   readonly closeConnections: () => Promise<void>;
   readonly killAll: () => void;
@@ -55,19 +57,22 @@ export class Shutdown {
     }
   }
 
-  // all は片づけを順に流す。1 つが投げても残りを流す。
+  // all は片づけを流す。1 つが投げても残りを流す。
   private async all(): Promise<void> {
     const s = this.steps;
-    for (const [what, step] of [
-      ["エージェントを止められません", s.stopAll],
-      ["接続を閉じられません", s.closeConnections],
-    ] as const) {
-      try {
-        await step();
-      } catch (e) {
-        console.error(what, { err: errorText(e) });
-      }
-    }
+    const stopped = attempt("外からの接続を止められません", s.stopAccepting);
+    await attempt("エージェントを止められません", s.stopAll);
+    await attempt("接続を閉じられません", s.closeConnections);
+    await stopped;
+  }
+}
+
+// attempt は step を流す。投げたらログに残す。reject しない。
+async function attempt(what: string, step: () => Promise<void>): Promise<void> {
+  try {
+    await step();
+  } catch (e) {
+    console.error(what, { err: errorText(e) });
   }
 }
 

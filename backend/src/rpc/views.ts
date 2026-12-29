@@ -17,6 +17,7 @@ export type PullRequestCI = "none" | "pending" | "success" | "failure";
 // title は画面に出す表示名(付けていなければ name と同じ。domain の Agent.displayName が決める)。
 // repo はリポジトリの置き場所からの見出し、repoPath は本体の絶対パス(リポを選ぶ画面と突き合わせる)。
 // branch はエージェントのブランチ名で、まだ切っていなければ空。
+// closed は作業が終わって閉じたか。閉じたエージェントには、開き直すまで送れない(リードはいつも false)。
 // リードの repo と repoPath と branch は空、worktree はタスクのディレクトリ。
 export type AgentView = {
   id: string;
@@ -28,6 +29,7 @@ export type AgentView = {
   branch: string;
   worktree: string;
   status: AgentStatus;
+  closed: boolean;
 };
 
 // TaskView はタスク。name は作ったときのタスク名(ブランチ名ではない。ブランチ名は AgentView.branch)。
