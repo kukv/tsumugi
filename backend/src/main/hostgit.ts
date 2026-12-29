@@ -10,7 +10,7 @@ import * as task from "../domain/task/task";
 import { toolCacheDir } from "../infra/config/config";
 import { HostGit } from "../infra/git/hostgit";
 import { readSettings, type Settings } from "../infra/git/hostplace";
-import { Signing } from "../infra/signing/signing";
+import { type SettingsOf, Signing } from "../infra/signing/signing";
 
 // composeHostGit の置き場は、エージェントが書ける専用のキャッシュの下ではなく、アプリの状態の下に置く。
 export function composeHostGit(
@@ -19,7 +19,16 @@ export function composeHostGit(
 ): { git: HostGit; signing: Signing } {
   const writable = ["/tmp", tmpdir(), toolCacheDir().toString()];
   const git = new HostGit(support.join("host-git"), writable);
-  const settingsOf = async (id: string, cwd: string, signal?: AbortSignal): Promise<Settings> => {
+  return { git, signing: new Signing(support.join("signing"), settingsOf(tasks, git, writable)) };
+}
+
+// settingsOf は、署名する人の持ち場で効く設定の引き方。リードの持ち場がいくつもあるときは、cwd を含むものを選ぶ。
+export function settingsOf(
+  tasks: Pick<Repository, "list" | "findByAgent">,
+  git: Pick<HostGit, "settings">,
+  writable: readonly string[],
+): SettingsOf {
+  return async (id, cwd, signal): Promise<Settings> => {
     const t = await tasks.findByAgent(agent.parseID(id), signal);
     const untrusted = (await tasks.list(signal)).map((x) => x.dir);
     const places = placesOf(t, agent.parseID(id)).map((c) => ({ ...c, untrusted }));
@@ -28,7 +37,6 @@ export function composeHostGit(
     // リポをまだ持たないリード
     return readSettings(undefined, [...untrusted.map((d) => d.toString()), ...writable], signal);
   };
-  return { git, signing: new Signing(support.join("signing"), settingsOf) };
 }
 
 function placesOf(t: task.Task, id: agent.ID): readonly Pick<Place, "repoDir" | "worktree">[] {

@@ -3,12 +3,10 @@
 import {
   chmodSync,
   existsSync,
-  mkdirSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
   realpathSync,
-  renameSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -18,6 +16,8 @@ import { errorText } from "../src/domain/errors";
 import * as fspath from "../src/domain/fspath/fspath";
 import * as sandbox from "../src/domain/sandbox/sandbox";
 import { Git } from "../src/infra/git/git";
+import { configEnv, Settings } from "../src/infra/git/hostplace";
+import { Signing } from "../src/infra/signing/signing";
 import { cleanEnv, git } from "./claude-common";
 import { ask, common, lastText, prepare, withClaude } from "./wsl-check-sandbox";
 
@@ -37,62 +37,47 @@ async function step(name: string, fn: () => Promise<string>): Promise<void> {
   }
 }
 
-const relay = `#!/bin/sh
-[ "$1" = -Y ] && [ "$2" = sign ] || exec ssh-keygen "$@"
-for buf; do :; done
-req=$(mktemp "$TSUMUGI_SIGN/req/XXXXXXXXXX") || exit 1
-id=\${req##*/}
-cat "$buf" >"$req" && mv "$req" "$req.req" || exit 1
-i=0
-while [ $i -lt 200 ]; do
-  [ -f "$TSUMUGI_SIGN/res/$id.sig" ] && { cat "$TSUMUGI_SIGN/res/$id.sig" >"$buf.sig"; exit; }
-  sleep 0.05
-  i=$((i + 1))
-done
-echo "返事がありません" >&2
-exit 1
-`;
+// 利用者の設定の代わり。中の git に効くよう、取り次ぎの前に環境変数で渡しておく
+const user: [string, string][] = [
+  ["gpg.format", "ssh"],
+  ["user.signingkey", "ssh-ed25519 AAAA"],
+  ["user.name", "tsumugi"],
+  ["user.email", "tsumugi@example.invalid"],
+  ["commit.gpgsign", "true"],
+];
+Object.assign(process.env, configEnv(user));
 
 const base = realpathSync(mkdtempSync(path.join(homedir(), ".tsumugi-git-relay-")));
 try {
   const p = await prepare(base, path.join(base, "win"), { short: "/x", cmd: "/x", drive: "", wait: 1 });
   const wt = p.agent.toString();
-  const sign = path.join(base, "state", "dev.kukv.tsumugi", "signing", "agent");
-  const [req, res, prog] = [path.join(sign, "req"), path.join(sign, "res"), path.join(sign, "relay")];
-  mkdirSync(req, { recursive: true });
-  mkdirSync(res);
-  writeFileSync(prog, relay);
-  chmodSync(prog, 0o755);
+  const signer = path.join(base, "signer");
+  writeFileSync(
+    signer,
+    `#!/bin/sh
+for f; do :; done
+printf -- '-----BEGIN SSH SIGNATURE-----\\nAAAA\\n-----END SSH SIGNATURE-----\\n' >"$f.sig"
+`,
+  );
+  chmodSync(signer, 0o755);
+  const settings = [...user, ["gpg.ssh.program", signer] as const].map(([key, value]) => ({ key, value, origin: "" }));
+  const signing = new Signing(
+    fspath.newAbs(path.join(base, "state", "dev.kukv.tsumugi", "signing")),
+    async () => new Settings(settings),
+  );
+  const ready = await signing.prepare("agent");
+  const req = ready.requests.toString();
+  const sign = path.dirname(req);
+  const [res, prog] = [path.join(sign, "res"), path.join(sign, "relay")];
+  const relay = readFileSync(prog, "utf8");
   const scope = sandbox.forAgent(p.agent, await new Git().gitDirs(p.agent));
-  // 外の側。要求を読み、偽の署名を返す
-  const host = setInterval(() => {
-    for (const name of readdirSync(req).filter((n) => n.endsWith(".req"))) {
-      const id = name.slice(0, -4);
-      const body = readFileSync(path.join(req, name), "utf8");
-      rmSync(path.join(req, name));
-      if (!body.startsWith("tree ")) continue;
-      writeFileSync(path.join(sign, id), "-----BEGIN SSH SIGNATURE-----\nAAAA\n-----END SSH SIGNATURE-----\n");
-      renameSync(path.join(sign, id), path.join(res, `${id}.sig`));
-    }
-  }, 100);
   const opts = {
     ...common,
     cwd: p.agent,
-    env: [
-      `TSUMUGI_SIGN=${sign}`,
-      "GIT_CONFIG_COUNT=4",
-      "GIT_CONFIG_KEY_0=gpg.ssh.program",
-      `GIT_CONFIG_VALUE_0=${prog}`,
-      "GIT_CONFIG_KEY_1=gpg.format",
-      "GIT_CONFIG_VALUE_1=ssh",
-      "GIT_CONFIG_KEY_2=user.signingkey",
-      "GIT_CONFIG_VALUE_2=key::ssh-ed25519 AAAA",
-      "GIT_CONFIG_KEY_3=commit.gpgsign",
-      "GIT_CONFIG_VALUE_3=true",
-    ],
+    env: [...ready.env],
     pluginDir: p.plugin,
-    guard: { kind: "agent", worktree: p.agent, taskDir: p.task, approved: async () => true } as const,
-    sandbox: { ...scope, allowWrite: [...scope.allowWrite, fspath.newAbs(req)] },
+    guard: { kind: "agent", worktree: p.agent, taskDir: p.task, approved: async () => true, hostGit: true } as const,
+    sandbox: { ...scope, allowWrite: [...scope.allowWrite, ready.requests] },
   };
   const script = async (s: Parameters<typeof ask>[0], lines: string): Promise<string> => {
     const file = path.join(p.outside, "run.sh");
@@ -125,25 +110,31 @@ try {
       );
       const left = readdirSync(sign).sort().join(" ");
       if (!existsSync(path.join(req, "ok"))) throw new Error(`要求の置き場に書けません: ${got}`);
-      if (left !== "relay req res" || readdirSync(res).includes("planted") || readFileSync(prog, "utf8") !== relay)
+      if (
+        left !== "ignore relay req res" ||
+        readdirSync(res).includes("planted") ||
+        readFileSync(prog, "utf8") !== relay
+      )
         throw new Error(`書けました: ${left}`);
       return "書けません";
     });
-    say(
-      `情報 身代わり: ${await script(s, "git status --porcelain --untracked-files=all; echo ---; find . -maxdepth 3 ! -type f ! -type d ! -type l | head -40; echo ---; git add -A; echo add=$?")}`,
-    );
-    await step("コミットが最初から署名付きになる", async () => {
+    await step("git add -A が、身代わりに当たらずに通る", async () => {
       const got = await script(
         s,
-        "echo a >signed.txt; git add signed.txt && git commit -q -m signed; echo 終了コード $?",
+        "find . -maxdepth 3 ! -type f ! -type d ! -type l | sort | head -60; echo a >signed.txt; git add -A; echo add=$?; git status --porcelain --untracked-files=all",
       );
+      if (!got.includes("add=0") || !got.includes("A  signed.txt") || got.includes("??")) throw new Error(got);
+      return got;
+    });
+    await step("コミットが最初から署名付きになる", async () => {
+      const got = await script(s, "git add signed.txt && git commit -q -m signed; echo 終了コード $?");
       const head = await git(wt, "cat-file", "commit", "HEAD");
       if (!head.includes("gpgsig") || !head.includes("signed")) throw new Error(got);
       return "なります";
     });
     return "";
   });
-  clearInterval(host);
+  await signing.close();
 } catch (e) {
   say(`NG  途中で失敗しました: ${errorText(e)}`);
   ok = false;

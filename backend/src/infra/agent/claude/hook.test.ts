@@ -456,3 +456,23 @@ describe("読ませない場所のフック", () => {
     });
   });
 });
+
+describe("鍵を使えなかった結果への案内", () => {
+  test("アプリが代わりに送る PC でだけ付け、鍵の失敗にだけ足す", async () => {
+    const wt = tempDir();
+    expect(guardHooks(scope(wt), noSecrets).PostToolUse).toBeUndefined();
+    const hooks = guardHooks({ ...scope(wt), hostGit: true }, noSecrets);
+    for (const event of ["PostToolUse", "PostToolUseFailure"] as const) {
+      const hook = hooks[event]?.[0]?.hooks[0];
+      if (hook === undefined) throw new Error("フックが無い");
+      const run = (text: string) =>
+        hook({ hook_event_name: event, tool_response: text } as never, undefined, {
+          signal: new AbortController().signal,
+        });
+      expect(await run("ok")).toEqual({});
+      for (const text of ["git@x: Permission denied (publickey).", "fatal: Could not read from remote repository."]) {
+        expect(JSON.stringify(await run(text))).toContain("ssh の submodule と Git LFS");
+      }
+    }
+  });
+});

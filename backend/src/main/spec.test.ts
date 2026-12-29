@@ -539,3 +539,28 @@ describe("TestSpecSandbox", () => {
     }
   });
 });
+
+describe("署名と push をアプリが代わりにする PC", () => {
+  const requests = fspathtest.abs("/support/signing/a/req");
+  const signing: SpecDeps["signing"] = { prepare: async () => ({ env: ["GIT_CONFIG_COUNT=2"], requests }) };
+
+  test("サンドボックスを使うときだけ、道具・環境変数・ガード・指示を足し、要求の置き場を書けるようにする", async () => {
+    const { tk, o, a } = leadTask();
+    for (const m of [o, a]) {
+      const got = await build(tk, m, { signing });
+      expect(toolNames(got).slice(-2)).toEqual(["ws_push", "ws_fetch"]);
+      expect(got.env.at(-1)).toBe("GIT_CONFIG_COUNT=2");
+      expect(got.guard?.hostGit).toBe(true);
+      expect(strs(got.sandbox?.allowWrite ?? [])).toContain(requests.toString());
+      expect(got.systemPrompt).toContain("## この PC での git");
+      for (const opts of [{ signing, sandbox: false }, {}]) {
+        const off = await build(tk, m, opts);
+        expect(toolNames(off)).not.toContain("ws_push");
+        expect(off.env).not.toContain("GIT_CONFIG_COUNT=2");
+        expect(off.guard?.hostGit).toBe(false);
+        expect(strs(off.sandbox?.allowWrite ?? [])).not.toContain(requests.toString());
+        expect(off.systemPrompt).not.toContain("## この PC での git");
+      }
+    }
+  });
+});
