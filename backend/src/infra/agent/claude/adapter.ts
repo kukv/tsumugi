@@ -9,6 +9,7 @@ import { equalFold } from "../../../domain/strings";
 import type * as usage from "../../../domain/usage/usage";
 import { remoteDir } from "../../config/config";
 import { exitStatus, lookPath, mergeEnv, run, spawnGroup, withTimeout } from "../../proc/proc";
+import { plantCommondirs } from "./commondir";
 import { guardHooks } from "./hook";
 import { prepareLinuxSandbox } from "./linux";
 import { envOf, pluginsOf, readRule, sdkOptions } from "./options";
@@ -46,7 +47,7 @@ const defaultGitBash = [
 const defaultSpawn: Spawner = (o) => spawnGroup(o.command, o.args, { cwd: o.cwd, env: o.env, signal: o.signal });
 
 type PrepareSandbox = typeof prepareLinuxSandbox;
-const defaultPrepare: PrepareSandbox = process.platform === "linux" ? prepareLinuxSandbox : async () => {};
+const defaultPrepare: PrepareSandbox = process.platform === "linux" ? prepareLinuxSandbox : async () => [];
 
 // ClaudeAdapter は claude を Agent SDK で動かす。bin は claude の実行ファイル(名前なら PATH から探す)。
 // spawn はテストで偽のプロセスに差し替える。ssh はサンドボックスで許すソケットを調べる ssh の実行ファイル。
@@ -111,15 +112,18 @@ export class ClaudeAdapter implements Adapter {
     }
     const linux = process.platform === "linux";
     let toolCache = "";
+    let hidden: readonly string[] = [];
+    let commondirs: string[] = [];
     if (o.sandbox !== undefined) {
       const t = this.#toolCache();
       toolCache = t.dir;
-      await this.#prepareSandbox([t.dir], secrets, signal);
+      hidden = await this.#prepareSandbox([t.dir], secrets, signal);
+      if (linux) commondirs = await plantCommondirs(o.sandbox.commonDirs ?? [], signal);
       await prepareToolCache(t, mergeEnv(envOf(o.env))[envFileVar] ?? "");
       if (signal?.aborted) throw signal.reason;
       o = { ...o, env: [...o.env, `${envFileVar}=${t.envFile}`] };
     }
-    const sandboxEnv: SandboxEnv = { toolCache, sockets, secrets, linux };
+    const sandboxEnv: SandboxEnv = { toolCache, sockets, secrets, hidden, commondirs, linux };
     return new ClaudeProcess(
       (parts) =>
         sdkOptions(o, {

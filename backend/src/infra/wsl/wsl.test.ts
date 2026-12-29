@@ -1,8 +1,10 @@
 // wsl.exe の代わりに、このテストの実行環境(bun)で偽の子プロセスを起動する。
 import { afterEach, beforeEach, describe, expect, type Mock, spyOn, test } from "bun:test";
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
-import { type GroupProcess, type RunOptions, type RunResult, spawnGroup } from "../proc/proc";
-import { decodeWsl, listDistros, parseDistros, WslDialer } from "./wsl";
+import { type GroupProcess, type RunOptions, type RunResult, run, spawnGroup } from "../proc/proc";
+import { decodeWsl, headlessCommand, listDistros, parseDistros, WslDialer } from "./wsl";
 
 let warn: Mock<typeof console.warn>;
 beforeEach(() => {
@@ -69,6 +71,43 @@ describe("listDistros", () => {
   });
 });
 
+describe("headlessCommand", () => {
+  test("パスの区切りを / にし、中のシェルに引数で渡す", () => {
+    const command = headlessCommand(String.raw`C:\Program Files\a b\t`, String.raw`C:\u\remote`, "x");
+    expect(command.slice(3)).toEqual(["tsumugi", "C:/Program Files/a b/t", "C:/u/remote", "x"]);
+    expect(command[2]).not.toContain('"');
+  });
+
+  // 偽の wslpath は、C: を外したパスを返す。bad だけは直せない
+  describe.skipIf(process.platform === "win32")("中のシェル", () => {
+    let dir = "";
+    beforeEach(() => {
+      dir = mkdtempSync(path.join(tmpdir(), "wsl-command-"));
+      const script = (name: string, body: string) => {
+        writeFileSync(path.join(dir, name), `#!/bin/sh\n${body}\n`);
+        chmodSync(path.join(dir, name), 0o755);
+      };
+      script("wslpath", '[ "$2" = C:/bad ] && exit 1; printf "%s\\n" "${2#C:}"');
+      script("a b * $x", 'printf "[%s]" "$@"');
+    });
+    afterEach(() => rmSync(dir, { recursive: true, force: true }));
+    const start = (secret: string) => {
+      const [cmd = "", ...args] = headlessCommand(`C:${dir}/a b * $x`, secret, "c d", "*");
+      return run(cmd, args, { env: { PATH: `${dir}:${process.env["PATH"] ?? ""}` } });
+    };
+
+    test("空白や記号のあるパスも、1 つの引数のまま渡る", async () => {
+      expect((await start("C:/鍵 の/$HOME/*")).stdout).toBe("[/鍵 の/$HOME/*][c d][*]");
+    });
+
+    test("鍵の置き場所を直せなければ、起動しない", async () => {
+      const r = await start("C:/bad");
+      expect(r.code).not.toBe(0);
+      expect(r.stdout).toBe("");
+    });
+  });
+});
+
 describe("WslDialer", () => {
   const echo = path.join(import.meta.dir, "..", "stdio", "testdata", "echo.ts");
 
@@ -111,7 +150,8 @@ describe("WslDialer", () => {
     ch.onClose(() => closed++);
     ch.close();
     expect(closed).toBe(1);
-    expect(await exited(procs[0])).toBe(0);
+    await d.ended();
+    expect(procs[0]?.exitCode).toBe(0);
   });
 
   test("合図の前の wsl.exe の警告は、通信とみなさない", async () => {

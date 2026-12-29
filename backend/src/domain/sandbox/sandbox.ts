@@ -59,7 +59,9 @@ export function forAgent(worktree: fspath.Abs, own: GitDirs): Scope {
 }
 
 // コミットと fetch で書く、共通の置き場の下の場所。
-// packed-refs.lock と packed-refs.new は、git が packed-refs を書き換えるときに作る。
+// packed-refs.lock と packed-refs.new は、git が packed-refs を書き換えるときに作る。Linux では、まだ無いファイルを開けられず、
+// packed-refs そのものも置き換えられないので、書き換えの要るもの(消えたブランチの fetch --prune など)は失敗する。
+// 根を開ければ通るが、commondir やほかの worktree の指し先まで書けるようになるので開けない。
 function writable(dirs: GitDirs): fspath.Abs[] {
   const shared = ["objects", "refs", "logs", "packed-refs", "packed-refs.lock", "packed-refs.new"];
   return [dirs.gitDir, ...shared.map((name) => dirs.commonDir.join(name))];

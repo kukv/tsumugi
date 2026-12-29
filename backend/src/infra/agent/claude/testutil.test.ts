@@ -104,4 +104,4 @@ export async function waitFor(cond: () => boolean, ms: number): Promise<boolean>
 }
 
 // サンドボックスの支度をしない(Linux の本物は、道具を探し、利用者のホームにフォルダを作る)。
-export const noPrepare = async (): Promise<void> => {};
+export const noPrepare = async (): Promise<readonly string[]> => [];

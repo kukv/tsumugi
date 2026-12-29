@@ -11,6 +11,7 @@ import { applicationMenu } from "./menu";
 import { realRemote } from "./remote/system";
 import { bindQuit } from "./shutdown";
 import { mainWindowOptions } from "./window";
+import { openWsl } from "./wsl/wsl";
 
 // rpc/ は electrobun を import できないので、契約が Electrobun の RPC の形に合うことはここで確かめる(型だけ)
 type AssertRPCSchema<T extends ElectrobunRPCSchema> = T;
@@ -18,7 +19,7 @@ export type CheckedRPC = AssertRPCSchema<LocalRPC>;
 
 const host = electrobunHost();
 try {
-  const app = await compose(host, realSystem(), realRemote());
+  const app = await compose(host, realSystem(), realRemote(), openWsl);
   // 受け手の型が BrowserView.defineRPC<LocalRPC> に合うことも、ここで型で確かめる
   const rpc = BrowserView.defineRPC<LocalRPC>({ maxRequestTime, handlers: { requests: app.handlers } });
   const menu = applicationMenu(config.isWindows());

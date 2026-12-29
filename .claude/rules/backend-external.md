@@ -16,7 +16,7 @@ paths:
 
 ### git と gh
 
-- 本体の checkout を書き換えない。読むほかにしてよいのは `fetch`・`worktree add`/`worktree remove`・`branch -D` と、worktree のフォルダがもう無いときだけの `worktree prune`。
+- 本体の checkout を書き換えない。読むほかにしてよいのは `fetch`・`worktree add`/`worktree remove`・`branch -D` と、worktree のフォルダがもう無いときだけの `worktree prune`。例外は、Linux でサンドボックスを掛ける前に、中身が `.` の `commondir` を本体の `.git` に置くことだけ。
 - エージェントの worktree では、読むほかに、`ws_branch`/`ws_spawn` の `switch -c`(保存に失敗したら戻す)だけ。push はアプリがせず、エージェントに任せる。
 - 未コミットの変更は `git --no-optional-locks status` で見る。
 - `gh` は読むだけ。PR はエージェントが作る。
@@ -38,6 +38,7 @@ paths:
 - 役割の範囲のフック(`checkTool`)の matcher は `Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell|Monitor|Agent`。
 - スキルの `!` のシェル(`PreSkillShellCommand`)にも同じ `checkTool` を掛け、`tool_name` が `Bash`・`PowerShell` でなければ拒否する。
 - リモート接続の鍵の置き場所(`infra/config` の `remoteDir()`)は、どの道具にも読ませない。フック(`checkSecrets`)は matcher を付けず、利用者の MCP の道具を含む全部の道具と、スキルの `!` のシェルに掛ける。Claude Code の拒否の決まり(`Read(…)`)とサンドボックスでも塞ぐ。
+- WSL の中の tsumugi には、Windows 側の鍵の置き場所を起動の引数で渡し、自分のものと同じく塞ぐ。渡されなければ起動しない。
 - フックは確かめられなければ拒否する(fail closed。`onFailure: "block"`)。
 - エージェントには `EnterWorktree`/`ExitWorktree` を `disallowedTools` で禁じる。`Agent` の `isolation: "worktree"` は拒否する。
 - 道具の名前と種類に `,` を入れない(SDK が `,` でつないで CLI に渡す)。
