@@ -330,7 +330,10 @@ jobs:
           if (-not (Test-Path T:\)) { Write-Output "::error::小さいディスクを作れない"; exit 1 }
           $env:TSUMUGI_SMALL_FS = "T:\"
           hutch test src/infra/git/expand.test.ts
-          exit $LASTEXITCODE
+          $code = $LASTEXITCODE
+          # つないだままにすると、あとの E2E に影響しうる
+          "select vdisk file=`"$vhd`"", "detach vdisk" | diskpart
+          exit $code
 
       # 守りに関わる Windows のテスト(ガードとフックのリンクとジャンクション、ワークスペースのリンク)が
       # 飛ばされずに流れたことを確かめる。テストは作れないリンクを読み込むときに見て skipIf で飛ばすので、
