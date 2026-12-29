@@ -13,6 +13,7 @@ import { trimSpace } from "../../domain/strings";
 import * as task from "../../domain/task/task";
 import * as proc from "../proc/proc";
 import { exitStatus, withTimeout } from "../proc/proc";
+import * as basestore from "./base";
 import { commandPaths, configEnv, expandHome } from "./hostplace";
 import * as jail from "./jail";
 import * as outcomeImpl from "./outcome";
@@ -24,8 +25,6 @@ const fetchTimeout = 60_000;
 const gitDirsTimeout = 10_000;
 // noReplace は refs/replace を無効にする。base の object を別の中身に差し替えられないようにする。
 const noReplace: Readonly<Record<string, string>> = { GIT_NO_REPLACE_OBJECTS: "1" };
-// verifyEnv は object の確かめを言語によらず読めるようにする(LC_ALL=C)。refs/replace も無効にする。
-const verifyEnv: Readonly<Record<string, string>> = { ...noReplace, LC_ALL: "C" };
 // git が終わったあと、子(ssh など)が受け継いだ出力が閉じられるのを待つ上限(2 秒)は proc の run が持つ。
 
 // gh にデフォルトブランチを聞く関数(テストで差し替える)。
@@ -41,6 +40,8 @@ export class Git implements apptask.Git, appoutcome.Git {
   // 本体側で流す git(展開の checkout・fetch・branch -D・worktree add)で、ここを指すフックや filter を止めるのに使う。
   // main の配線で渡す。空なら何も止めない(配線前・テスト)。
   private readonly agentPlaces: () => Promise<readonly string[]>;
+  // stores は、展開で読む object を写す置き場の親(エージェントは書けない)。無ければ worktree を作らない。
+  private readonly stores: fspath.Abs | undefined;
 
   // jailRequired は、本体の git を包めないときに、素通しにせず失敗にすべきか(サンドボックスを使う
   // ワークスペースが 1 つでもあるか)。main の配線で渡す。包めると分かったら呼ばれない。
@@ -49,10 +50,12 @@ export class Git implements apptask.Git, appoutcome.Git {
     jailRequired: () => Promise<boolean> = async () => false,
     agentPlaces: () => Promise<readonly string[]> = async () => [],
     jailer: jail.Jailer = new jail.Jailer(proc.run, jailRequired),
+    stores?: fspath.Abs,
   ) {
     this.gh = gh;
     this.jailer = jailer;
     this.agentPlaces = agentPlaces;
+    this.stores = stores;
   }
 
   // hostConfigOff は、本体側で流す git で、エージェントの書ける場所を指すフックと filter.smudge/process だけ止める設定を返す。
@@ -76,6 +79,14 @@ export class Git implements apptask.Git, appoutcome.Git {
   // 失敗や時間切れは覚えないので、あとの git で試し直される。
   prewarmJail(): void {
     void this.jailer.works().catch(() => {});
+  }
+
+  // sweepStores は、前に落ちたときに残った、展開用の置き場を消す。起動時に 1 回呼ぶ。
+  sweepStores(): void {
+    if (this.stores === undefined) return;
+    void basestore.sweep(this.stores).catch((e: unknown) => {
+      console.warn("展開に使った古い置き場を消せません", { err: errorText(e) });
+    });
   }
 
   // writeGit は、書き込みのある git を jail(書ける場所を絞ったサンドボックス)で包んで流す。
@@ -211,23 +222,62 @@ export class Git implements apptask.Git, appoutcome.Git {
   // 元にするコミットは、エージェントが書き換えられるローカルの追跡 ref(refs/remotes/origin/*)からでなく、
   // origin に直に聞いた SHA にする(重い 2)。改ざんされた base を worktree に展開させない。
   // 手順: ①ls-remote で権威ある SHA を取る ②その SHA の objects を取り寄せ追跡ブランチも更新する
-  // ③展開する object のハッシュを確かめ直す ④SHA から worktree を作る。
-  // 確かめは作る前に流す。差し替えられた tree・commit では worktree add 自体が中途半端に失敗するので、
-  // 展開する前に止めれば、改ざんされた中身は worktree に一度も書かれない。
-  // force push などで SHA が手元に来ていないときも、確かめが bad object で落ちる。
+  // ③そのコミット 1 つ分を tsumugi の置き場に写す(中身の確かめを兼ねる。base.ts) ④置き場の object だけを読んで worktree を作る。
+  // 本体の objects はいつでも差し替えられるので、展開では借り先にもしない。
+  // 差し替えられているか、force push などで SHA が手元に来ていなければ、写しが失敗する。worktree には何も書かれない。
   async addDetachedWorktree(
     repoDir: fspath.Abs,
     path: fspath.Abs,
     base: branch.Name,
     signal?: AbortSignal,
   ): Promise<void> {
+    const { stores } = this;
+    if (stores === undefined) throw new Error("展開に使う置き場がありません");
     // ls-remote は通信する。書ける場所の sshCommand/helper/askPass を外で動かさないよう、流す前に断る。
     await this.guardNetworkConfig(repoDir, signal);
     const sha = await remoteCommit(repoDir, base, signal);
     // refs/heads/<base> を取る(同名のタグと取り違えない)。追跡ブランチの更新は今までどおり効く。
     const fetchRef = `refs/heads/${base.toString()}`;
     await this.runFetch(repoDir, [fetchRef], signal);
-    await verifyBaseObjects(repoDir, sha, signal);
+    try {
+      await basestore.withStore(stores, async (store) => {
+        await this.fillStore(store, repoDir, sha, signal);
+        await this.expand(repoDir, path, sha, store, signal);
+      });
+    } catch (e) {
+      if (signal?.aborted) throw e;
+      throw basestore.noSpace(e) ?? e;
+    }
+  }
+
+  // fillStore は、本体から sha のコミット 1 つ分を store に写す。store だけを書ける包みで流す。
+  // 部分 clone では、写す元の git が足りない分を origin から取って本体に書くので、fetch と同じだけ開ける。
+  private async fillStore(store: string, repoDir: fspath.Abs, sha: string, signal?: AbortSignal): Promise<void> {
+    const partial = (await configEntries(repoDir, "remote", signal)).some(([key]) => key.endsWith(".promisor"));
+    const own: jail.Jail = { writable: [realOf(store)], denied: [] };
+    let scope = own;
+    let ssh = {};
+    if (partial) {
+      const common = await this.commonJail(repoDir, true, signal);
+      scope = { writable: [...own.writable, ...common.writable], denied: common.denied };
+      ssh = await sshControlMasterOff(repoDir, signal);
+    }
+    const off: [string, string][] = [["core.fsmonitor", ""], ...(await hooksOff(repoDir, signal))];
+    await basestore.fill(store, repoDir, sha, partial, off, (env, args) =>
+      this.jailer.run(scope, "git", args, { env: { ...env, ...ssh }, signal }),
+    );
+  }
+
+  // expand は、store の object だけを読んで、path に sha の detached の worktree を作る。
+  private async expand(
+    repoDir: fspath.Abs,
+    path: fspath.Abs,
+    sha: string,
+    store: string,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    // LC_MESSAGES は、空き容量の不足を標準エラーから見分けるため。filter の文字の扱いを変えないよう、LC_ALL は使わない。
+    const fromStore = { ...noReplace, GIT_OBJECT_DIRECTORY: `${store}/objects`, LC_MESSAGES: "C" };
     // worktree の admin(共通の置き場の worktrees/<名前>)と .git ファイルの作成だけ包む。
     // 展開(checkout)は包まない: 利用者の LFS・filter・post-checkout フックがキャッシュやホームに書くため。
     // 新しい worktree の中身は origin で確かめたコミットのものなので、展開でそれらを今までどおり動かしてよい。
@@ -244,7 +294,7 @@ export class Git implements apptask.Git, appoutcome.Git {
       const addArgs = ["-C", repoDir.toString(), "worktree", "add", "--no-checkout", "--detach", path.toString(), sha];
       await this.writeGit(
         addScope,
-        { ...noReplace, ...configEnv(await this.hostConfigOff(repoDir, signal)) },
+        { ...fromStore, ...configEnv(await this.hostConfigOff(repoDir, signal)) },
         addArgs,
         signal,
       );
@@ -262,7 +312,13 @@ export class Git implements apptask.Git, appoutcome.Git {
       // --no-recurse-submodules: submodule.recurse=true のとき、取得済みのサブモジュールを展開で潜って
       // 中のリポの設定の命令を動かさないため(modules を塞ぐので潜ると失敗する退行もふせぐ。item 2)。
       const checkoutArgs = ["-C", path.toString(), "checkout", "--no-recurse-submodules"];
-      await runEnv({ ...noReplace, ...checkoutOff }, checkoutArgs, signal);
+      // GIT_OBJECT_DIRECTORY は filter にも渡る。置き場に過去のコミットは無いので、filter が履歴を読むと失敗する(了承済み)。
+      const checkout = await execGit({ ...fromStore, ...checkoutOff }, checkoutArgs, signal);
+      if (checkout.code !== 0) {
+        const why = `${exitStatus(checkout.code)}: ${trimSpace(checkout.stderr)}`;
+        throw new ExitError(`git ${checkoutArgs.join(" ")}: ${why}`, checkout.code);
+      }
+      await requireWritten(path, checkout.stderr, signal);
       // 独自の変換 filter があると、展開直後は racy git で、あとの status が中身を見直して「変更あり」に見え続ける。
       // 次の秒まで待って、独自 filter を動かして index を確定させる(エージェントの起動より前。ここは spawn の最中)。
       await this.settleIndex(path, signal);
@@ -901,34 +957,21 @@ async function remoteCommit(repoDir: fspath.Abs, base: branch.Name, signal?: Abo
   return sha;
 }
 
-// verifyBaseObjects は sha のコミットと、その木・ファイルの object を、ハッシュを確かめ直して読む。
-// 別の中身に差し替えられていれば(loose の差し替え)、rev-list が error:/fatal: を出す。
-// rev-list --verify-objects は、名指しした object は確かめるが、たどる途中で読んだ tree は確かめ直さない。
-// そこで、コミットと root tree と全ての subtree の ID を名指しで渡す(blob は名指しのコミットから列挙されて確かめられる)。
-// tree の ID は ls-tree -r -d で出す。tree が多くても渡せるよう --stdin で渡す。
-// ls-tree -r -d は tree のほかにサブモジュールの gitlink(mode 160000, type commit)も出すので、type が tree の行だけを採る。
-// gitlink のコミットは本体の object 置き場に無い(サブモジュール側にある)ので、名指しで渡すと bad object で落ちてしまう。
-// サブモジュールの中身は展開で潜らない(--no-recurse-submodules)ので、ここで確かめる対象でもない。
-// 終了コードと、error:/fatal: で始まる標準エラーの行の両方で見る(食い違いで終了コードが 0 のまま終わることがある)。
-// 普段の warning: では落とさない。LC_ALL=C で文言が言語の設定で変わらないようにする。
-// force push などで sha が手元に無いときも bad object で落ちる。全文はログに出し、画面には載せない。
-async function verifyBaseObjects(repoDir: fspath.Abs, sha: string, signal?: AbortSignal): Promise<void> {
-  const listed = await execGit(verifyEnv, ["-C", repoDir.toString(), "ls-tree", "-r", "-d", sha], signal);
-  // ls-tree の行は "<mode> <type> <oid>\t<path>"。type が tree の行の oid だけを取り出す(gitlink の commit は除く)。
-  const treeIds = listed.stdout
-    .split("\n")
-    .map((line) => line.split("\t")[0]?.split(" ") ?? [])
-    .filter((f) => f[1] === "tree")
-    .map((f) => f[2] ?? "")
-    .filter((id) => /^[0-9a-f]{40}$|^[0-9a-f]{64}$/.test(id));
-  const stdin = [sha, `${sha}^{tree}`, ...treeIds].join("\n") + "\n";
-  const args = ["-C", repoDir.toString(), "rev-list", "--verify-objects", "--no-walk", "--stdin"];
-  const r = await proc.run("git", args, { env: verifyEnv, signal, stdin });
-  const bad = r.stderr.split("\n").some((l) => l.startsWith("error:") || l.startsWith("fatal:"));
-  if (r.code !== 0 || bad) {
-    console.error("元にするコミットの object を確かめられません", { sha, code: r.code, stderr: r.stderr });
-    throw new ConflictError("元にするコミットの内容を確かめられません");
-  }
+// requireWritten は、展開で全部のファイルが書けたことを確かめる。書けないファイルがあっても、checkout は終了コード 0 で終わる。
+// 途中まで書けたファイルは一覧に出ないので、checkout の標準エラー(stderr)で見分ける。filter も標準エラーに書くので、git の文だけを見る。
+async function requireWritten(worktree: fspath.Abs, stderr: string, signal?: AbortSignal): Promise<void> {
+  const lost = basestore.noSpace(stderr);
+  if (lost !== undefined) throw lost;
+  const args = ["--no-optional-locks", "-C", worktree.toString(), "ls-files", "--deleted", "-z"];
+  const missing = (await runEnv(configEnv([["core.fsmonitor", ""]]), args, signal)).split("\0").filter((f) => f !== "");
+  const partly = /^error: unable to write file /m.test(stderr);
+  if (missing.length === 0 && !partly) return;
+  console.error("worktree に書けなかったファイルがあります", { worktree: worktree.toString(), missing, stderr });
+  const names = missing.slice(0, 3).map((f) => quote(f));
+  const more = missing.length > names.length ? ` ほか ${missing.length - names.length} 件` : "";
+  throw new ConflictError(
+    `worktree に書けなかったファイルがあります${names.length > 0 ? `: ${names.join("、")}${more}` : ""}`,
+  );
 }
 
 // showRef は ref があるかを返す。無ければ(終了コード 1)false、それ以外の失敗は投げる。

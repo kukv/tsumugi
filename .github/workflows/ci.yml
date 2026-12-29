@@ -211,6 +211,14 @@ jobs:
         if: always() && runner.os == 'Linux'
         run: bwrap --unshare-net --ro-bind / / true && bun test src/infra/git/hostgit.test.ts
 
+      # 展開で読む object の写しも、包みの中で流す。空き容量の不足は、小さい領域を作って確かめる
+      - name: Test worktree expansion with bubblewrap
+        if: always() && runner.os == 'Linux'
+        run: |
+          mkdir "${RUNNER_TEMP}/small"
+          sudo mount -t tmpfs -o "size=8m,uid=$(id -u)" tmpfs "${RUNNER_TEMP}/small"
+          TSUMUGI_SMALL_FS="${RUNNER_TEMP}/small" bun test src/infra/git/expand.test.ts src/infra/git/git.test.ts
+
       - name: Test signing relay
         if: always()
         run: ../.github/scripts/test-git-guard.sh "${RUNNER_TEMP}/claude/package/claude" git-relay.ts
@@ -310,6 +318,19 @@ jobs:
 
       - name: Test
         run: mise run test
+
+      # 空き容量の不足を、Windows でも同じ文で知らせることを、小さい仮想ディスクで確かめる
+      - name: Test worktree expansion on a small disk (Windows)
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        shell: pwsh
+        working-directory: backend
+        run: |
+          $vhd = Join-Path $env:RUNNER_TEMP "small.vhdx"
+          "create vdisk file=`"$vhd`" maximum=16", "select vdisk file=`"$vhd`"", "attach vdisk", "create partition primary", "format fs=ntfs quick", "assign letter=T" | diskpart
+          if (-not (Test-Path T:\)) { Write-Output "::error::小さいディスクを作れない"; exit 1 }
+          $env:TSUMUGI_SMALL_FS = "T:\"
+          hutch test src/infra/git/expand.test.ts
+          exit $LASTEXITCODE
 
       # 守りに関わる Windows のテスト(ガードとフックのリンクとジャンクション、ワークスペースのリンク)が
       # 飛ばされずに流れたことを確かめる。テストは作れないリンクを読み込むときに見て skipIf で飛ばすので、

@@ -14,8 +14,19 @@ import { ConflictError, NotFoundError } from "../../domain/errors";
 import * as fspath from "../../domain/fspath/fspath";
 import { trimSpace } from "../../domain/strings";
 import * as proc from "../proc/proc";
-import { Git, run, uncommittedFiles } from "./git";
-import { commitFile, gitT, hasGit, isolate, name, newOriginAndClone, setup, tempDir, timeout } from "./helpers.test";
+import { run, uncommittedFiles } from "./git";
+import {
+  commitFile,
+  Git,
+  gitT,
+  hasGit,
+  isolate,
+  name,
+  newOriginAndClone,
+  setup,
+  tempDir,
+  timeout,
+} from "./helpers.test";
 import * as jail from "./jail";
 
 setup();
@@ -1466,8 +1477,7 @@ describe.skipIf(process.platform === "win32")("TestHostGitInvocationsAreGuarded"
     "for-each-ref": "ローカルの ref を名前順に読むだけ",
     "show-ref": "ref の有無を読むだけ",
     "merge-base": "取り込み済みかを読むだけ",
-    "ls-tree": "名指しの tree の object を読んで確かめる(verifyBaseObjects)",
-    "rev-list": "コミット数や名指しの object の確かめ(読み取り)",
+    "rev-list": "コミット数を数えるだけ",
     "ls-files": "index の一覧を読むだけ(core.fsmonitor は空にして渡す)",
     "symbolic-ref": "HEAD の指す先を読むだけ",
     diff: "差分の行数を数えるだけ(--no-ext-diff で外部 diff を切る)",
@@ -1569,6 +1579,8 @@ describe.skipIf(process.platform === "win32")("TestHostGitInvocationsAreGuarded"
       expect(bad).toEqual([]);
       // 流したことの確認(記録の仕組みが効いていること): 包んだ git と、素の読み取りの両方が出ている。
       expect(records.some((r) => isGit(r) && r.via === "jail")).toBe(true);
+      // 展開で読む object の写しは、包んで流す
+      expect(records.some((r) => r.via === "jail" && r.args.includes("--depth=1"))).toBe(true);
       expect(records.some((r) => isGit(r) && r.via === "raw" && subcommandOf(r.args) === "ls-remote")).toBe(true);
     },
     timeout,

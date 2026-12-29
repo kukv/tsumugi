@@ -7,6 +7,7 @@ import * as branch from "../../domain/branch/branch";
 import * as fspath from "../../domain/fspath/fspath";
 import { trimSpace } from "../../domain/strings";
 import { run } from "../proc/proc";
+import * as git from "./git";
 
 // Git for Windows は node の devNull(\\.\nul)を読めないので、NUL を使う。
 const nullFile = process.platform === "win32" ? "NUL" : devNull;
@@ -91,4 +92,11 @@ export async function newOriginAndClone(
 
 export function name(s: string): branch.Name {
   return branch.newName(s);
+}
+
+// Git は、展開に使う置き場を一時ディレクトリの下にしたもの。
+export class Git extends git.Git {
+  constructor(...[gh, required, places, jailer, stores]: ConstructorParameters<typeof git.Git>) {
+    super(gh, required, places, jailer, stores ?? fspath.newAbs(tempDir()));
+  }
 }

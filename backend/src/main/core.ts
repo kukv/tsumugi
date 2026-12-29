@@ -160,8 +160,11 @@ export async function composeCore(sys: System, links: readonly Link[] = []): Pro
       return unreadable.length > 0 || list.some((w) => w.sandbox);
     },
     async () => [...(await store.tasks().list()).map((t) => t.dir.toString()), ...hostWritable(support)],
+    undefined,
+    support.join("worktree-base"),
   );
   git.prewarmJail();
+  git.sweepStores();
   const host = sys.hostGit ? composeHostGit(support, store.tasks()) : undefined;
   const events = new Publishers();
   // あとからつなぐ画面に渡す返事待ち。接続より先に足し、つなぐまでの分を漏らさない

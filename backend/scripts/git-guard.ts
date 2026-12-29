@@ -307,7 +307,8 @@ async function waitFor(ok: () => boolean): Promise<void> {
 
 // movedRefs は、origin の追跡ブランチと origin/HEAD を自分のコミットに向けられるかと、アプリの作る worktree にその中身が出るかを記録する。
 async function movedRefs(p: Place, s: Session): Promise<string> {
-  const app = new Git();
+  // 台本の置き場は、サンドボックスの中から書けない所に作る
+  const app = new Git(undefined, undefined, undefined, undefined, fspath.newAbs(path.join(p.outside, "stores")));
   const repo = fspath.newAbs(p.repo);
   let count = 0;
   // shows は、アプリが base から作る worktree に、エージェントのコミットの中身が出るかを返す。
