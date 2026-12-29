@@ -200,6 +200,21 @@ describe("つなぐ", () => {
     expect(names(a)).toEqual([]);
   });
 
+  test("照合の前の壊れた行はログに出さず、照合のあとの壊れた行は 1 回だけ警告する", async () => {
+    const calls = () => logs.map((l) => l.mock.calls.length);
+    const a = pc("a");
+    const code = await issue(a);
+    await (await raw(a)).send(payload);
+    expect(calls()).toEqual([0, 0, 0, 0, 0]);
+
+    const peer = await raw(a);
+    await peer.send({ type: "pair", version: 1, secret: code.secret });
+    await peer.send(payload);
+    expect(peer.conn.isClosed).toBe(true);
+    // log, info, debug, warn, error の順
+    expect(calls()).toEqual([0, 0, 0, 1, 0]);
+  });
+
   test("入れた側は、相手の指紋がコードと違えば 1 行も送らない", async () => {
     const a = pc("a");
     const c = pc("c");
@@ -266,6 +281,26 @@ describe("待ち受け", () => {
     await clock.advance(1);
     expect(net.listeners.size).toBe(0);
     expect(a.service.status()).toEqual({ code: undefined, addresses: [], peers: [] });
+  });
+
+  test("期限のタイマーが遅れても、切れたコードは出さず、つなぎに来た相手を切って待ち受けをやめる", async () => {
+    const a = pc("a");
+    await issue(a);
+    const published = a.events.events().length;
+    clock.jump(remote.codeLifetimeMs - 1);
+    expect(a.service.status().code).toBeDefined();
+    clock.jump(1);
+    expect(a.service.status()).toEqual({ code: undefined, addresses: [], peers: [] });
+    // status は、状態を変えず、知らせも出さない
+    expect(net.listeners.size).toBe(1);
+    expect(a.events.events()).toHaveLength(published);
+
+    const peer = await raw(a);
+    expect(peer.accepted.isClosed).toBe(true);
+    expect(peer.accepted.sent).toEqual([]);
+    expect(net.listeners.size).toBe(0);
+    expect(clock.pending).toBe(0);
+    expect(a.events.events()).toHaveLength(published + 1);
   });
 
   test("コードが使われると待ち受けをやめ、入れた側は待ち受けない", async () => {

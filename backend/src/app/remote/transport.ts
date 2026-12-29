@@ -8,6 +8,7 @@ export interface Conn {
   // 相手の証明書の指紋。取れなければ undefined。
   readonly peer: Fingerprint | undefined;
   // 呼ぶまで、届いたものを渡さない。
+  // 受けたのと同じ同期の区間で、start するか close する(しないと closed が終わらないことがある)。onLine は投げない。
   start(onLine: (line: string) => void): void;
   // 照合が済んだ印。未確認の接続の枠と時間の上限から外し、1 通の上限を広げる。
   trust(): void;

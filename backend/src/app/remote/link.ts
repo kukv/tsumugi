@@ -12,8 +12,7 @@ const pingMs = 15_000;
 // これだけ何も届かなければ切る。
 const silenceMs = 45_000;
 
-export const refused = () =>
-  new ConflictError("相手の PC に断られました。相手の PC で新しい接続コードを作成してください");
+const refused = () => new ConflictError("相手の PC に断られました。相手の PC で新しい接続コードを作成してください");
 
 const outdated = (who: "self" | "peer") =>
   new ConflictError(`${who === "self" ? "この PC" : "相手の PC"} の tsumugi を更新してください`);
@@ -98,6 +97,8 @@ export class Link {
       if (this.phase === "open") this.arm(silenceMs);
       if (m !== "unknown") this.handle(m);
     } catch (e) {
+      // 照合の前の相手は誰でもつなげるので、ログを増やさせない
+      if (this.phase === "pair") return this.close();
       console.warn("リモート接続で受け取った通信を扱えないので切ります", { err: errorText(e) });
       this.close();
     }

@@ -70,6 +70,8 @@ test("出したコードは、合う合言葉を期限の手前まで受け付�
   expect(offer.code).toEqual(code);
   expect(offer.accepts(code.secret, before)).toBe(true);
   expect(offer.accepts(code.secret, expiresAt)).toBe(false);
+  expect(offer.expired(before)).toBe(false);
+  expect(offer.expired(expiresAt)).toBe(true);
   for (const wrong of [flip(code.secret, 0), flip(code.secret, 21), "", code.secret.slice(0, -1), `${code.secret}A`]) {
     expect(offer.accepts(wrong, before)).toBe(false);
   }

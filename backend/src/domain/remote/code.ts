@@ -19,16 +19,10 @@ const secretBytes = 16;
 // 形の番号。
 const codeVersion = "1";
 
-function toBase64URL(bytes: Uint8Array): string {
-  return btoa(String.fromCharCode(...bytes))
-    .replaceAll("+", "-")
-    .replaceAll("/", "_")
-    .replaceAll("=", "");
-}
+const base64url = { alphabet: "base64url" } as const;
 
-// s は base64url の文字だけ。
-function fromBase64URL(s: string): Uint8Array {
-  return Uint8Array.from(atob(s.replaceAll("-", "+").replaceAll("_", "/")), (c) => c.charCodeAt(0));
+function toBase64URL(bytes: Uint8Array): string {
+  return bytes.toBase64({ ...base64url, omitPadding: true });
 }
 
 // random は合言葉にする 16 バイトの乱数。
@@ -39,10 +33,8 @@ export function newCode(own: Fingerprint, random: Uint8Array): Code {
 
 // "tsumugi-1-" のあとに、指紋と合言葉を続けた 48 バイトを base64url で書く。
 export function formatCode(c: Code): string {
-  const own = Uint8Array.from({ length: fingerprintBytes }, (_, i) =>
-    Number.parseInt(c.fingerprint.slice(i * 2, i * 2 + 2), 16),
-  );
-  return `tsumugi-${codeVersion}-${toBase64URL(new Uint8Array([...own, ...fromBase64URL(`${c.secret}==`)]))}`;
+  const bytes = new Uint8Array([...Uint8Array.fromHex(c.fingerprint), ...Uint8Array.fromBase64(c.secret, base64url)]);
+  return `tsumugi-${codeVersion}-${toBase64URL(bytes)}`;
 }
 
 // 貼り付けたときに混ざる空白と改行は除く。
@@ -57,8 +49,8 @@ export function parseCode(text: string): Code {
   if (version === undefined || !/^[A-Za-z0-9_-]{64}$/.test(body)) {
     throw new ValidationError("接続コードが正しくありません");
   }
-  const bytes = fromBase64URL(body);
-  const hex = Array.from(bytes.subarray(0, fingerprintBytes), (b) => b.toString(16).padStart(2, "0")).join("");
+  const bytes = Uint8Array.fromBase64(body, base64url);
+  const hex = bytes.subarray(0, fingerprintBytes).toHex();
   return { fingerprint: newFingerprint(hex), secret: toBase64URL(bytes.subarray(fingerprintBytes)) };
 }
 
@@ -75,12 +67,17 @@ export class Offer {
     this.expiresAt = f.expiresAt;
   }
 
+  // 期限ちょうどは、切れている。
+  expired(now: Date): boolean {
+    return now.getTime() >= this.expiresAt.getTime();
+  }
+
   // かかる時間から合言葉を推し量れないように、長さが同じなら途中で返さず全部の文字を比べる。
   accepts(secret: string, now: Date): boolean {
     const own = this.code.secret;
     if (secret.length !== own.length) return false;
     let diff = 0;
     for (let i = 0; i < own.length; i++) diff |= own.charCodeAt(i) ^ secret.charCodeAt(i);
-    return diff === 0 && now.getTime() < this.expiresAt.getTime();
+    return diff === 0 && !this.expired(now);
   }
 }

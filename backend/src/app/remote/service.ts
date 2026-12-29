@@ -77,7 +77,9 @@ export class Service implements RemoteSwitch {
   }
 
   status(): Status {
-    const code = this.offering === undefined ? undefined : remote.formatCode(this.offering.offer.code);
+    // スリープなどで期限のタイマーが遅れるので、時刻でも見る
+    const offer = this.offering?.offer;
+    const code = offer === undefined || offer.expired(this.d.now()) ? undefined : remote.formatCode(offer.code);
     return {
       code,
       addresses: code === undefined ? [] : this.d.transport.addresses(),
@@ -166,6 +168,11 @@ export class Service implements RemoteSwitch {
   private accept(generation: number, conn: Conn): void {
     const fingerprint = conn.peer;
     if (generation !== this.generation || fingerprint === undefined) {
+      conn.close();
+      return;
+    }
+    if (this.offering?.offer.expired(this.d.now())) {
+      this.dropOffer();
       conn.close();
       return;
     }
