@@ -27,6 +27,7 @@ import * as settings from "../domain/settings/settings";
 import * as task from "../domain/task/task";
 import * as workspace from "../domain/workspace/workspace";
 import type {
+  ActivityView,
   AnswerInput,
   AppliedModelView,
   AttachmentDataView,
@@ -54,6 +55,7 @@ import type {
   WorkspaceView,
 } from "../rpc/views";
 import {
+  activityViews,
   answerMap,
   attachmentView,
   blockerViews,
@@ -244,6 +246,11 @@ export class Service {
   // planUsage はプランの使用率を返す。取り直せなければ最後に取れた値、一度も取れていなければ known が false。
   async planUsage(): Promise<PlanUsageView> {
     return planUsageView(await this.d.sessions.planUsage());
+  }
+
+  // activities はエージェント(かリード)がいま動かしているサブエージェントとプロセスを返す。止まっていれば空。
+  async activities(agentId: string): Promise<ActivityView[]> {
+    return activityViews(this.d.sessions.activities(agent.parseID(agentId)));
   }
 
   // contextUsage はエージェント(かリード)のコンテキストの使用率を返す。

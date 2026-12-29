@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
-import type { AgentView, ContextUsageView, TaskView } from "../../api/client";
+import type { ActivityView, AgentView, ContextUsageView, TaskView } from "../../api/client";
 import { fakeApi } from "../../testing/fakeApi";
 import { renderWithApi } from "../../testing/render";
 import { sampleLeadTask, sampleLead, sampleTeamAgent, sampleTeamTask } from "../../testing/samples";
@@ -83,6 +83,28 @@ test("100% を超えたら割合はそのまま、棒は満タン。行を押す
   expect(await list.findByText("112%")).toBeTruthy();
   expect(list.getByRole("meter", { name: "aurora のコンテキスト" }).getAttribute("aria-valuenow")).toBe("100");
   await user.click(list.getByRole("button", { name: /^aurora/ }));
+  expect(onOpen).toHaveBeenCalledWith(sampleTeamAgent);
+});
+
+test("全員のサブエージェントとプロセスを種類ごとに出し、行を押すと動かしている会話を開く", async () => {
+  const user = userEvent.setup();
+  const onOpen = vi.fn();
+  const activities = async (id: string): Promise<ActivityView[]> => {
+    if (id === sampleLead.id)
+      return [{ id: "1", kind: "subagent", description: "調査", detail: "Explore", background: true }];
+    if (id === sampleTeamAgent.id)
+      return [{ id: "1", kind: "job", description: "テスト", detail: "bun run test", background: false }];
+    return [];
+  };
+  renderWithApi(<SidePanel task={task} onOpen={onOpen} />, { api: fakeApi({ activities }) });
+
+  const subagents = within(await screen.findByRole("list", { name: "サブエージェント" }));
+  expect(subagents.getAllByRole("button").map((r) => r.textContent)).toEqual(["調査リードExplore ・ バックグラウンド"]);
+  const processes = within(screen.getByRole("list", { name: "プロセス" }));
+  const row = processes.getByRole("button");
+  expect(row.textContent).toBe("テストaurora");
+  expect(row.title).toBe("テスト\nbun run test");
+  await user.click(row);
   expect(onOpen).toHaveBeenCalledWith(sampleTeamAgent);
 });
 

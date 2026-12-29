@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import type { ContextUsageView } from "../../api/client";
+import type { ActivityView, ContextUsageView } from "../../api/client";
 import { failing } from "../../testing/fakeApi";
 import { sampleLeadTask, sampleLead, sampleTeamAgent, sampleTeamTask } from "../../testing/samples";
 import { withApi } from "../../testing/StoryProviders";
@@ -29,12 +29,25 @@ const contextUsage = async (agentId: string): Promise<ContextUsageView> => {
   return { known: false, percent: 0, tokens: 0, maxTokens: 0, high: false };
 };
 
-export const 通常: Story = { decorators: [withApi({ contextUsage })] };
+const activities = async (agentId: string): Promise<ActivityView[]> => {
+  if (agentId === sampleLead.id)
+    return [
+      { id: "1", kind: "subagent", description: "コールバックの呼び出し元を調査", detail: "Explore", background: true },
+    ];
+  if (agentId === sampleTeamAgent.id)
+    return [
+      { id: "1", kind: "job", description: "テストを実行", detail: "bun run test", background: false },
+      { id: "2", kind: "job", description: "開発サーバーを起動", detail: "bun run dev", background: true },
+    ];
+  return [];
+};
+
+export const 通常: Story = { decorators: [withApi({ contextUsage, activities })] };
 
 // リードだけで、エージェントがまだいない
 export const 空: Story = { args: { task: sampleLeadTask }, decorators: [withApi({ contextUsage })] };
 
-// 使用率も成果も読めなくても、名前は出す
+// 使用率も成果も動かしているものも読めなくても、名前は出す
 export const 読み込み失敗: Story = {
-  decorators: [withApi({ contextUsage: failing, changes: failing, pullRequest: failing })],
+  decorators: [withApi({ contextUsage: failing, activities: failing, changes: failing, pullRequest: failing })],
 };

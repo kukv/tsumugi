@@ -1,5 +1,6 @@
 // CLI(claude)を起動するときの境界の型。
 // 実装は infra/agent/claude に置く。app は Agent SDK の型を知らない。
+import type * as activity from "../../domain/activity/activity";
 import type * as agent from "../../domain/agent/agent";
 import type * as attachment from "../../domain/attachment/attachment";
 import type * as command from "../../domain/command/command";
@@ -82,6 +83,10 @@ export interface Adapter {
 export interface Process {
   // events はプロセスが終わると閉じる。読み手は 1 人だけで、1 回だけ読む(同じ流れを返すので、2 人で読むと記録を取り合う)。
   events(): AsyncIterable<timeline.Event>;
+  // activities はいま動いているサブエージェントとプロセスを返す。終わったプロセスの値は当てにならない。
+  activities(): readonly activity.Activity[];
+  // onActivities は activities が変わりうるたびに呼ぶ関数を決める。覚えるのは 1 つだけ。
+  onActivities(listener: () => void): void;
   // commands は使えるコマンドの一覧が取れたら返す。取れないままプロセスが終わったら undefined。
   commands(): Promise<command.Command[] | undefined>;
   // models は使えるモデルの一覧が取れたら返す。取れないままプロセスが終わったら undefined。

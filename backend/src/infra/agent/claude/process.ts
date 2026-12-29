@@ -15,6 +15,7 @@ import { randomUUID, type UUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { PassThrough, type Readable } from "node:stream";
 import type { Process } from "../../../app/session/cli";
+import type * as activity from "../../../domain/activity/activity";
 import type * as attachment from "../../../domain/attachment/attachment";
 import type * as command from "../../../domain/command/command";
 import { ConflictError, errorText } from "../../../domain/errors";
@@ -23,6 +24,7 @@ import type * as sandbox from "../../../domain/sandbox/sandbox";
 import { trimSpace } from "../../../domain/strings";
 import * as timeline from "../../../domain/timeline/timeline";
 import type * as usage from "../../../domain/usage/usage";
+import { ActivityTracker } from "./activity";
 import {
   appliedOf,
   commandsOf,
@@ -186,6 +188,8 @@ export class ClaudeProcess implements Process {
   readonly #recordIDs = new Map<string, string>(); // claude に渡した ID → 記録での発言の ID
   // 返事を待っている許可確認(request_id → SDK への返事)。
   readonly #pending = new Map<string, (r: PermissionResult | null) => void>();
+  readonly #activities = new ActivityTracker();
+  #onActivities: () => void = () => {};
   readonly #query: Query;
   readonly #commands: Promise<command.Command[] | undefined>;
   readonly #models: Promise<model.Model[] | undefined>;
@@ -232,6 +236,14 @@ export class ClaudeProcess implements Process {
 
   events(): AsyncIterable<timeline.Event> {
     return this.#events;
+  }
+
+  activities(): readonly activity.Activity[] {
+    return this.#activities.list();
+  }
+
+  onActivities(listener: () => void): void {
+    this.#onActivities = listener;
   }
 
   commands(): Promise<command.Command[] | undefined> {
@@ -458,12 +470,20 @@ export class ClaudeProcess implements Process {
   // canUseTool は許可確認を記録にし、respondPermission の返事を待つ。
   // CLI が取り下げた(signal の abort)ら期限切れの記録を出し、何も返さない(null。SDK は CLI に返事を書かない)。
   readonly #canUseTool: CanUseTool = (toolName, input, options) =>
-    new Promise((resolve) => {
+    new Promise((settle) => {
       const id = options.requestId;
       if (options.signal.aborted) {
-        resolve(null);
+        settle(null);
         return;
       }
+      // 待っているあいだは、まだ動いていないので数えない
+      this.#activities.wait(options.toolUseID);
+      this.#onActivities();
+      const resolve = (r: PermissionResult | null) => {
+        this.#activities.resume(options.toolUseID);
+        this.#onActivities();
+        settle(r);
+      };
       this.#pending.set(id, resolve);
       options.signal.addEventListener(
         "abort",
@@ -486,6 +506,7 @@ export class ClaudeProcess implements Process {
     try {
       for await (const m of this.#query) {
         for (const ev of replies.eventsOf(m)) this.#events.push(ev);
+        if (this.#activities.observe(m)) this.#onActivities();
       }
     } catch (e) {
       failure = { e };

@@ -29,6 +29,7 @@ export type AnswerInput = rpc.AnswerInput;
 export type BlockerView = rpc.BlockerView;
 export type PlanUsageView = rpc.PlanUsageView;
 export type AppliedModelView = rpc.AppliedModelView;
+export type ActivityView = rpc.ActivityView;
 export type ContextUsageView = rpc.ContextUsageView;
 
 const internalMessage = "予期しないエラーが起きました";
@@ -169,6 +170,8 @@ export interface Api {
   saveSvg(text: string): Promise<string>;
   // プランの使用率。一度も取れていなければ known が false
   planUsage(): Promise<PlanUsageView>;
+  // エージェントがいま動かしているサブエージェントとプロセス。止まっていれば空
+  activities(agentId: string): Promise<ActivityView[]>;
   // エージェントのコンテキストの使用率。一度も取れていなければ known が false
   contextUsage(agentId: string): Promise<ContextUsageView>;
 }

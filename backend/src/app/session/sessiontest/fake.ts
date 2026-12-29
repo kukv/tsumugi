@@ -2,6 +2,7 @@
 // テストを持たない補助。テストのファイルからだけ import する。発行先のフェイクは apptest の Recorder を使う。
 // Manager は投げっぱなしの仕事(pump など)からも呼ぶので、フェイクは書き換えるたびに Watch に知らせ、
 // テストは Watch.until で「条件が成り立つまで」待つ(固定の sleep で待たない)。
+import type * as activity from "../../../domain/activity/activity";
 import type * as agent from "../../../domain/agent/agent";
 import type * as attachment from "../../../domain/attachment/attachment";
 import type * as command from "../../../domain/command/command";
@@ -233,6 +234,8 @@ export class Process implements SessionProcess {
   private plan: usage.Plan | undefined;
   private context: usage.Context | undefined;
   private appliedValue: model.Applied | undefined;
+  private activityList: readonly activity.Activity[] = [];
+  private activityListener: () => void = () => {};
   private contextGate: Promise<void> | undefined;
   private contextAskCount = 0;
   private readonly sandboxList: sandbox.Scope[] = [];
@@ -333,6 +336,20 @@ export class Process implements SessionProcess {
 
   async applied(): Promise<model.Applied | undefined> {
     return this.appliedValue;
+  }
+
+  // setActivities は activities が返す値を替え、変わったことを知らせる。
+  setActivities(v: readonly activity.Activity[]): void {
+    this.activityList = v;
+    this.activityListener();
+  }
+
+  activities(): readonly activity.Activity[] {
+    return this.activityList;
+  }
+
+  onActivities(listener: () => void): void {
+    this.activityListener = listener;
   }
 
   // setContextUsage は以後の contextUsage が返す値を決める(既定は undefined)。

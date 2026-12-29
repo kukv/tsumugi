@@ -21,12 +21,12 @@ const resumePointNotFound = "No message found with message.uuid of";
 type Obj = Readonly<Record<string, unknown>>;
 
 // v が JSON のオブジェクト(配列と null を除く)なら返す。
-function asObject(v: unknown): Obj | undefined {
+export function asObject(v: unknown): Obj | undefined {
   return typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Obj) : undefined;
 }
 
 // 文字列でなければ空。
-function str(v: unknown): string {
+export function str(v: unknown): string {
   return typeof v === "string" ? v : "";
 }
 
@@ -35,7 +35,7 @@ function bool(v: unknown): boolean {
 }
 
 // 配列でなければ空。
-function arr(v: unknown): readonly unknown[] {
+export function arr(v: unknown): readonly unknown[] {
   return Array.isArray(v) ? v : [];
 }
 
@@ -113,7 +113,7 @@ function pointID(m: Obj): string | undefined {
 }
 
 // contentBlocks は message.content が配列のときだけ、オブジェクトの要素を返す(利用者の発言は文字列で来る)。
-function contentBlocks(message: unknown): Obj[] {
+export function contentBlocks(message: unknown): Obj[] {
   const blocks: Obj[] = [];
   for (const b of arr(asObject(message)?.["content"])) {
     const o = asObject(b);

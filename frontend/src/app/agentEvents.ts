@@ -5,10 +5,12 @@ export type OpenTarget = { taskId: string; agentId: string; requestId: string };
 
 // bun が出すイベント。中身は ID と種類だけ。open 以外は、画面がクエリを無効化して取り直す。
 // task はタスクの形(エージェントの増減)か表示名が変わったこと、open は通知が押されたこと、
+// activities はエージェントが動かしているサブエージェントかプロセスが変わったこと、
 // remote はリモート接続の接続コードかつながっている相手が変わったこと
 export type AgentEvent =
   | { type: "event"; agentId: string; kind: string }
   | { type: "status"; agentId: string; status: AgentStatus }
+  | { type: "activities"; agentId: string }
   | { type: "task"; taskId: string }
   | { type: "remote" }
   | ({ type: "open" } & OpenTarget);

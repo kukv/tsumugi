@@ -1,4 +1,5 @@
 // エージェント 1 体のプロセス。起動と停止、届く記録の読み取り、許可確認の待ち、送信と、読まれなかったときのための控え。
+import type * as activity from "../../domain/activity/activity";
 import * as agent from "../../domain/agent/agent";
 import * as attachment from "../../domain/attachment/attachment";
 import type * as command from "../../domain/command/command";
@@ -83,6 +84,12 @@ export class Runner {
   // 読んで返すだけなので mu を通さない(最後に確定した一覧が見える)
   ownCommands(): readonly command.Command[] {
     return this.latestCommands;
+  }
+
+  // activities はいま動いているサブエージェントとプロセスを返す。動いていなければ空。
+  // 読んで返すだけなので mu を通さない
+  activities(): readonly activity.Activity[] {
+    return this.proc?.activities() ?? [];
   }
 
   // waiting は待っている許可確認と、返事を送るプロセスを返す。待っていない ID は NotFoundError。
@@ -200,6 +207,8 @@ export class Runner {
       const p = started.p;
       const done = Promise.withResolvers<void>();
       this.proc = p;
+      // 保存しない値なので、変わるたびにそのまま知らせる。プロセスが終わって空になることは、状態の変化で伝わる
+      p.onActivities(() => this.deps.publisher.publish({ type: "AgentActivitiesChanged", agent: id }));
       this.done = done.promise;
       this.choice = t.choice;
       this.started = false;

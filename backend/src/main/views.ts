@@ -1,6 +1,7 @@
 // app と domain の値を画面向けの型(rpc/views.ts)に詰め替える。
 // 一覧は空でも [] にする(JSON で null にならないように)。
 import type { Status as RemoteStatus } from "../app/remote/service";
+import type * as activity from "../domain/activity/activity";
 import * as agent from "../domain/agent/agent";
 import type * as attachment from "../domain/attachment/attachment";
 import type * as command from "../domain/command/command";
@@ -14,6 +15,7 @@ import * as timeline from "../domain/timeline/timeline";
 import type * as usage from "../domain/usage/usage";
 import * as workspace from "../domain/workspace/workspace";
 import type {
+  ActivityView,
   AgentView,
   AnswerInput,
   AttachmentView,
@@ -280,6 +282,11 @@ function windowView(w: usage.Window | undefined): WindowView {
   if (w === undefined) return { known: false, percent: 0, resetsAt: "" };
   const { percent, resetsAt } = w;
   return { known: true, percent, resetsAt: resetsAt?.toISOString() ?? "" };
+}
+
+// activityViews は動かしているものを画面向けにする。
+export function activityViews(as: readonly activity.Activity[]): ActivityView[] {
+  return as.map((a) => ({ ...a, detail: a.detail ?? "" }));
 }
 
 // contextUsageView はコンテキストの使用率を画面向けにする。値が無ければ known が false。
