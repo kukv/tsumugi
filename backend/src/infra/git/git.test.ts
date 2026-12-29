@@ -1399,6 +1399,40 @@ describe.skipIf(process.platform === "win32")("TestAddDetachedWorktreeCleansUpOn
     },
     timeout,
   );
+
+  // item b: 作る場所にもとからフォルダ・ファイルがあれば、先作りの mkdir が失敗して断る。片づけで消すのは自分で作った
+  // フォルダだけなので、もとからのものは残る(全 OS で同じ道。先作りをしない道はもう無い)。取り消した場合も同じ。
+  it(
+    "もとからあるフォルダと中のファイルは、展開に失敗しても消さない(item b)",
+    async () => {
+      const { clone } = await newOriginAndClone();
+      const wt = fspath.newAbs(path.join(tempDir(), "wt"));
+      mkdirSync(wt.toString());
+      writeFileSync(path.join(wt.toString(), "keep.txt"), "mine", { mode: 0o644 });
+      const g = new Git(undefined, undefined, async () => [tempDir()]);
+      const e = await rejection(g.addDetachedWorktree(clone, wt, name("main")));
+      expect(e).toBeInstanceOf(ConflictError);
+      expect(readFileSync(path.join(wt.toString(), "keep.txt"), "utf8")).toBe("mine");
+    },
+    timeout,
+  );
+
+  it(
+    "取り消し済みの signal でも、もとからあるフォルダは消さない(item b)",
+    async () => {
+      const { clone } = await newOriginAndClone();
+      const wt = fspath.newAbs(path.join(tempDir(), "wt"));
+      mkdirSync(wt.toString());
+      writeFileSync(path.join(wt.toString(), "keep.txt"), "mine", { mode: 0o644 });
+      const g = new Git(undefined, undefined, async () => [tempDir()]);
+      const ctrl = new AbortController();
+      ctrl.abort(new Error("取り消し"));
+      const e = await rejection(g.addDetachedWorktree(clone, wt, name("main"), ctrl.signal));
+      expect(e).toBeInstanceOf(Error);
+      expect(readFileSync(path.join(wt.toString(), "keep.txt"), "utf8")).toBe("mine");
+    },
+    timeout,
+  );
 });
 
 // item 5: ロックした worktree は、強制でも消さない。

@@ -231,8 +231,9 @@ export class Git implements apptask.Git, appoutcome.Git {
     // worktree の admin(共通の置き場の worktrees/<名前>)と .git ファイルの作成だけ包む。
     // 展開(checkout)は包まない: 利用者の LFS・filter・post-checkout フックがキャッシュやホームに書くため。
     // 新しい worktree の中身は origin で確かめたコミットのものなので、展開でそれらを今までどおり動かしてよい。
-    // 包む OS では、作る worktree の空フォルダを先に作って実パスを確かめる(git に親を作らせないため。下の関数参照)。
-    // 先回りでリンクを置かれても、mkdir(すでにあれば失敗)で弾き、片づけてから投げる。
+    // 作る worktree の空フォルダを、全部の OS で先に作って実パスを確かめる(git に親を作らせないため。下の関数参照)。
+    // 先回りでリンクや、もとからあるフォルダ・ファイルがあれば、mkdir(すでにあれば失敗)で弾いて断る(消さない)。
+    // これで、失敗や取り消しの片づけで消すのは、自分で作ったフォルダだけになる(item b)。
     await preCreateWorktreeDir(path);
     try {
       const { commonDir } = await realDirs(repoDir, signal);
@@ -275,8 +276,8 @@ export class Git implements apptask.Git, appoutcome.Git {
         );
       }
     } catch (e) {
-      // 展開に失敗したら、worktree 本体と、worktree add が書いた .git/worktrees の登録を片づける。
-      // Windows は worktree add が親ごとフォルダを作るので、先作りの有無(made)によらず消す(main では git が消していた。item b)。
+      // 展開に失敗・取り消しのときは、worktree 本体と、worktree add が書いた .git/worktrees の登録を片づける。
+      // 消すフォルダは preCreateWorktreeDir で自分が作ったものだけ(もとからあればそこで断っていて、ここには来ない。item b)。
       // 片づけの prune には、取り消し済みの signal を渡さない(渡すと writeGit が即 abort で片づかない)。
       // 代わりに時間の上限だけ付ける(詰まっても tasks の片づけが止まらないように。item a)。
       await rm(path.toString(), { recursive: true, force: true }).catch(() => {});
@@ -594,17 +595,22 @@ function realNewPath(p: fspath.Abs): string {
   return path.join(realOf(path.dirname(s)), path.basename(s));
 }
 
-// preCreateWorktreeDir は、包む OS(mac/Linux)で作る worktree の空フォルダを先に用意し、実パスが期待どおりかを確かめる。
-// 包みの writable は worktree のパスそのものだけなので、git にフォルダを mkdir させると、その親(writable の外)への
-// 書き込みが要って拒否される。先に空フォルダを作れば、git は中の .git を書くだけで済む。Linux の bubblewrap も
-// --bind の元が無いと落ちるので、どちらでも先作りが要る。Windows は包まないので何もしない。
-// 以前は git worktree add が親(タスクのフォルダ)ごと作っていたので、親はここで recursive に用意する。
-// worktree のパス自体は recursive を付けずに作り、すでに何か(先回りのリンクも)あれば mkdir を失敗させて弾く。
+// preCreateWorktreeDir は、作る worktree の空フォルダを全部の OS で先に用意し、実パスが期待どおりかを確かめる。
+// 包む OS(mac/Linux)では、包みの writable が worktree のパスそのものだけなので、git にフォルダを mkdir させると
+// その親(writable の外)への書き込みが要って拒否される。先に空フォルダを作れば、git は中の .git を書くだけで済む。
+// Linux の bubblewrap も --bind の元が無いと落ちる。Windows は包まないが、ここで先作りして、もとからあるフォルダを
+// 失敗や取り消しの片づけで消さないようにする(自分で作ったものだけを消せる。item b)。
+// 親(タスクのフォルダ)は recursive に用意する。worktree のパス自体は recursive を付けずに作り、
+// すでに何か(先回りのリンクも、もとからのフォルダ・ファイルも)あれば mkdir が失敗するので、そこは消さずに断る。
 async function preCreateWorktreeDir(p: fspath.Abs): Promise<void> {
-  if (process.platform !== "linux" && process.platform !== "darwin") return;
   await mkdir(path.dirname(p.toString()), { recursive: true });
-  await mkdir(p.toString(), { recursive: false });
+  try {
+    await mkdir(p.toString(), { recursive: false });
+  } catch (e) {
+    throw new ConflictError(`worktree を作る場所を用意できません(すでに何かあります): ${p.toString()}`, { cause: e });
+  }
   if (realOf(p.toString()) !== realNewPath(p)) {
+    // ここで消すのは、直前の mkdir で自分が作ったフォルダ(先回りでリンクに差し替えられた場合)。
     await rm(p.toString(), { recursive: true, force: true }).catch(() => {});
     throw new ConflictError(`worktree を作る場所の実パスが想定と違います: ${p.toString()}`);
   }
