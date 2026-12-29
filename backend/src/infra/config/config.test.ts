@@ -53,6 +53,7 @@ describe("dirs (Windows 以外)", () => {
     expect(config.appSupportDir().toString()).toBe("/home/利用者 さん/.local/share/dev.kukv.tsumugi");
     expect(config.remoteDir()).toBe("/home/利用者 さん/.local/share/dev.kukv.tsumugi/remote");
     expect(config.logDir().toString()).toBe("/home/利用者 さん/.local/state/dev.kukv.tsumugi/logs");
+    expect(config.toolCacheDir().toString()).toBe("/home/利用者 さん/.cache/dev.kukv.tsumugi/agent-tools");
   });
 
   test.skipIf(process.platform !== "darwin")("ホームの Library の下を返す", () => {
@@ -60,6 +61,7 @@ describe("dirs (Windows 以外)", () => {
     expect(config.appSupportDir().toString()).toBe("/Users/利用者 さん/Library/Application Support/dev.kukv.tsumugi");
     expect(config.remoteDir()).toBe("/Users/利用者 さん/Library/Application Support/dev.kukv.tsumugi/remote");
     expect(config.logDir().toString()).toBe("/Users/利用者 さん/Library/Logs/dev.kukv.tsumugi");
+    expect(config.toolCacheDir().toString()).toBe("/Users/利用者 さん/Library/Caches/dev.kukv.tsumugi/agent-tools");
   });
 
   test.skipIf(process.platform === "win32")("HOME が空なら投げる", () => {

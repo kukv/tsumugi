@@ -30,8 +30,7 @@ function opts(): StartOptions {
 const canUseTool: CanUseTool = async () => ({ behavior: "allow" });
 
 const sandboxEnv = {
-  home: fspathtest.path("/Users/me"),
-  env: {},
+  toolCache: fspathtest.path("/c/agent-tools"),
   sockets: ["/tmp/agent.sock"],
   secrets: [],
   linux: false,
@@ -118,10 +117,23 @@ describe("sdkOptions", () => {
     const got = sdkOptions({ ...opts(), env: ["WS_X=1", "PATH=/override", "B=a=b"] }, parts());
     // Windows では名前の大文字と小文字を区別しないので、元の Path などは落ち、上書きの PATH だけが残る
     const base = Object.fromEntries(
-      Object.entries(process.env).filter(([k]) => !(process.platform === "win32" && toLower(k) === "path")),
+      Object.entries(process.env).filter(
+        ([k]) => k !== "SANDBOX_RUNTIME" && !(process.platform === "win32" && toLower(k) === "path"),
+      ),
     );
     expect(got.env).toEqual({ ...base, CLAUDE_CODE_ARTIFACT: "1", WS_X: "1", PATH: "/override", B: "a=b" });
   });
+});
+
+test("サンドボックスの中を表す変数は、受け継いでいても渡さない", () => {
+  const prev = process.env["SANDBOX_RUNTIME"];
+  process.env["SANDBOX_RUNTIME"] = "1";
+  try {
+    expect(sdkOptions(opts(), parts()).env).not.toHaveProperty("SANDBOX_RUNTIME");
+  } finally {
+    if (prev === undefined) delete process.env["SANDBOX_RUNTIME"];
+    else process.env["SANDBOX_RUNTIME"] = prev;
+  }
 });
 
 describe("sdkOptions のサンドボックス", () => {

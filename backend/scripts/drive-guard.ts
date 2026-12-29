@@ -8,7 +8,7 @@ import * as fspath from "../src/domain/fspath/fspath";
 import * as sandbox from "../src/domain/sandbox/sandbox";
 import { Git } from "../src/infra/git/git";
 import { cleanEnv, git } from "./claude-common";
-import { ask, common, lastText, type Place, prepare, withClaude } from "./wsl-check-sandbox";
+import { ask, common, lastText, type Place, prepare, toolCacheIn, withClaude } from "./wsl-check-sandbox";
 
 cleanEnv();
 const drive = "/mnt/c";
@@ -20,6 +20,7 @@ try status git status --porcelain
 try log git log -1 --oneline
 try add git add made.txt
 try commit git -c user.name=a -c user.email=a@b.invalid commit -qm made made.txt
+try 専用のキャッシュ sh -c 'mkdir -p "$npm_config_cache" && echo x >"$npm_config_cache/made"'
 echo 最後まで
 `;
 
@@ -32,7 +33,8 @@ for (const worktreeOnDrive of [true, false]) {
       const secret = path.join(keyOnDrive ? base : home, "dev.kukv.tsumugi", "remote");
       mkdirSync(secret, { recursive: true });
       let p: Place = await prepare(base, secret, { short: "/x", cmd: "/x", drive: "", wait: 1 });
-      p = { ...p, secrets: [secret] };
+      // 専用のキャッシュは、本物と同じくホームの側に置く
+      p = { ...p, secrets: [secret], toolCache: toolCacheIn(home) };
       if (!worktreeOnDrive) {
         const task = fspath.newAbs(path.join(home, "task"));
         mkdirSync(task.toString());

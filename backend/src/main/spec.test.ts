@@ -500,6 +500,7 @@ describe("TestSpecSandbox", () => {
       sandbox.forLead(
         own.map((wt) => ({ worktree: wt, dirs: fakeGitDirs(wt) })),
         agents,
+        tk.dir,
       ),
     );
     // エージェントの worktree の git の置き場は引かない(消えていてもリードを起動できる)

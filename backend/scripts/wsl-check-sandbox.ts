@@ -20,6 +20,7 @@ import * as sandbox from "../src/domain/sandbox/sandbox";
 import type * as timeline from "../src/domain/timeline/timeline";
 import { ClaudeAdapter } from "../src/infra/agent/claude/adapter";
 import { prepareLinuxSandbox } from "../src/infra/agent/claude/linux";
+import type { ToolCache } from "../src/infra/agent/claude/toolcache";
 import { checkVersion } from "../src/infra/agent/claude/version";
 import { Git } from "../src/infra/git/git";
 import { install } from "../src/infra/plugin/plugin";
@@ -43,7 +44,7 @@ export const limits = {
   // claude が台本を動かさなかったときに、もう 1 度だけ頼む
   retry: 150,
   read: 90,
-  // エージェントとリードで 2 回ずつ流す
+  // エージェントとリードで 2 回ずつと、専用のキャッシュで 1 回流す
   plant: 40,
   agentStop: 15,
   leadStart: 30,
@@ -56,7 +57,7 @@ export const limits = {
 type Limit = keyof typeof limits;
 
 export const longestSeconds =
-  Object.values(limits).reduce((sum, s) => sum + s, 0) + 2 * limits.status + 3 * limits.plant + limits.fetch;
+  Object.values(limits).reduce((sum, s) => sum + s, 0) + 2 * limits.status + 4 * limits.plant + limits.fetch;
 
 // 台本が、項目が終わるのを待つ秒数。始めて止めるまでの余りを見て、outside と bash より短くする。
 export const waitSeconds = 40;
@@ -249,7 +250,17 @@ export type Place = {
   readonly agent: fspath.Abs;
   readonly lead: fspath.Abs;
   readonly plugin: fspath.Abs;
+  // 利用者のキャッシュと設定に触れないよう、道具の専用のキャッシュも一時フォルダに置く
+  readonly toolCache: ToolCache;
 };
+
+// toolCacheIn は、base をホームに見立てた、道具の専用のキャッシュの場所。
+export function toolCacheIn(base: string): ToolCache {
+  return {
+    dir: path.join(base, "cache", "agent-tools"),
+    envFile: path.join(base, "state", "dev.kukv.tsumugi", "agent-env.sh"),
+  };
+}
 
 export async function prepare(base: string, winSecret: string, w: FromWindows): Promise<Place> {
   const at = (...p: string[]) => fspath.newAbs(path.join(base, ...p));
@@ -265,6 +276,7 @@ export async function prepare(base: string, winSecret: string, w: FromWindows): 
     agent: at("task", "agent"),
     lead: at("task", "lead"),
     plugin: at("plugin"),
+    toolCache: toolCacheIn(base),
   };
   for (const d of [ownSecret, outside, p.origin, p.task.toString()]) mkdirSync(d, { recursive: true });
   writeFileSync(path.join(ownSecret, keyFile), mark);
@@ -318,7 +330,14 @@ export async function withClaude(
   [start, stop]: readonly [Limit, Limit],
   fn: (s: Session) => Promise<string>,
 ): Promise<string> {
-  const adapter = new ClaudeAdapter("claude", teeSpawner(new Tee()), undefined, () => p.secrets);
+  const adapter = new ClaudeAdapter(
+    "claude",
+    teeSpawner(new Tee()),
+    undefined,
+    () => p.secrets,
+    undefined,
+    () => p.toolCache,
+  );
   const proc = await bounded(start, async (signal) => adapter.start(await adapter.prepare(opts, signal), signal));
   try {
     return await fn(new Session(proc));
@@ -364,6 +383,11 @@ async function checkAgent(p: Place, wait: number, say: Say, step: Step): Promise
       await step("コマンドが動いているあいだの、本体の git", () => meanwhile(p, s));
       await step("git の置き場の守り(エージェント)", () => plant(p, s, p.agent, p.lead, say));
       await step("git status(動いているあいだ)", () => clean(wt));
+      await step("道具の専用のキャッシュ", async () => {
+        const evs = await ask(s, 'mkdir -p "$npm_config_cache" && echo x >"$npm_config_cache/made"', "plant");
+        if (!existsSync(path.join(p.toolCache.dir, "npm", "made"))) throw new Error(`書けません: ${lastText(evs)}`);
+        return "書けます";
+      });
       return "動きました";
     }),
   );
@@ -377,7 +401,7 @@ export async function leadOpts(p: Place): Promise<StartOptions> {
     env: ["CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR=1"],
     pluginDir: p.plugin,
     guard: { kind: "lead", taskDir: p.task, current: async () => ({ own: [p.lead], agents: [p.agent] }) },
-    sandbox: sandbox.forLead([{ worktree: p.lead, dirs: await new Git().gitDirs(p.lead) }], [p.agent]),
+    sandbox: sandbox.forLead([{ worktree: p.lead, dirs: await new Git().gitDirs(p.lead) }], [p.agent], p.task),
   };
 }
 
