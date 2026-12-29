@@ -29,7 +29,7 @@ function moveWindow(toFront: boolean) {
 }
 
 type Request = NonNullable<RemoteView["request"]>;
-const request: Request = { id: "1", name: "windows-pc", number: "a1b2 c3d4 e5f6 a7b8" };
+const request: Request = { id: "1", name: "windows-pc", number: "a1b2 c3d4 e5f6 a7b8 c9d0" };
 const title = "別の PC が接続の許可を待っています";
 
 const advance = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
@@ -107,9 +107,9 @@ test("入力の途中に出ると、フォーカスは枠に移り、続けて�
   expect(focused()).toBe(dialog);
   const describedBy = document.getElementById(dialog.getAttribute("aria-describedby") ?? "");
   expect(describedBy?.textContent).toContain("相手の名前: windows-pc");
-  expect(describedBy?.textContent).toContain("確認番号 a1b2 c3d4 e5f6 a7b8");
+  expect(describedBy?.textContent).toContain("確認番号 a1b2 c3d4 e5f6 a7b8 c9d0");
   expect(describedBy?.textContent).toContain(
-    "16 桁すべてが相手の画面の番号と同じなら許可してください。90 秒たつと、断ったことになります",
+    "20 桁すべてが相手の画面の番号と同じなら許可してください。90 秒たつと、断ったことになります",
   );
   expect(within(dialog).getByText("windows-pc").getAttribute("title")).toBe("windows-pc");
   // 押す順は「断る」「許可」

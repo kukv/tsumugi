@@ -4,9 +4,9 @@ import type { Fingerprint } from "./code";
 // 出した側が許可を待つ長さ(ミリ秒)。
 export const approvalMs = 90_000;
 
-// 両方の画面に出して見比べる番号。指紋の先頭 16 桁を 4 桁ずつ区切る。
+// 両方の画面に出して見比べる番号。指紋の先頭 20 桁を 4 桁ずつ区切る。
 export function confirmationNumber(fingerprint: Fingerprint): string {
-  return [0, 4, 8, 12].map((i) => fingerprint.slice(i, i + 4)).join(" ");
+  return [0, 4, 8, 12, 16].map((i) => fingerprint.slice(i, i + 4)).join(" ");
 }
 
 // 同じ相手との接続が 2 本になったとき、新しいほうに替えるか。引数は、それぞれコードを出した側の指紋。

@@ -797,7 +797,7 @@ export const sampleActiveRemote: RemoteView = {
     { name: "en0", address: "192.168.1.10" },
     { name: "en1", address: "10.0.0.5" },
   ],
-  peers: [{ id: "peer-1", name: "windows-pc", number: "a1b2 c3d4 e5f6 a7b8" }],
+  peers: [{ id: "peer-1", name: "windows-pc", number: "a1b2 c3d4 e5f6 a7b8 c9d0" }],
   request: null,
   waitingNumber: null,
 };

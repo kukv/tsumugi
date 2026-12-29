@@ -203,6 +203,8 @@ export class Link {
   }
 
   private opened(name: string): void {
+    // 相手の大きい行が続けて届いていても読めるように、hello を扱う同じ区間で広げる
+    this.conn.widen();
     this.cancelLimit();
     this.phase = "open";
     this.d.onHello(name);
