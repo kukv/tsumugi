@@ -17,13 +17,14 @@ const allowedDomains = [
 
 // SandboxEnv はサンドボックスの指定を組むのに要る、このマシンの値。
 // env はキャッシュの置き場を変える環境変数を読む。sockets は SSH のエージェントのソケットのパス。
-// secrets は読ませない場所(リモート接続の鍵の置き場所)。hidden は、それが別の道から見えるので Bash にだけ見せない場所(mounts.ts)。linux はキャッシュの既定の置き場を Linux のものにするか。
+// secrets は読ませない場所(リモート接続の鍵の置き場所)。commondirs は、Linux で書き込みを塞ぐ commondir(commondir.ts が先に置いたもの)。hidden は、それが別の道から見えるので Bash にだけ見せない場所(mounts.ts)。linux はキャッシュの既定の置き場を Linux のものにするか。
 export type SandboxEnv = {
   readonly home: string;
   readonly env: Readonly<Record<string, string>>;
   readonly sockets: readonly string[];
   readonly secrets: readonly string[];
   readonly hidden?: readonly string[];
+  readonly commondirs?: readonly string[];
   readonly linux: boolean;
 };
 
@@ -34,10 +35,12 @@ export type FlagSandbox = NonNullable<Parameters<Query["applyFlagSettings"]>[0][
 // sandboxSettings は scope にどの役割にも共通の部分(固定の値、通信を許す先、キャッシュ、ソケット)を足した指定。
 // 書けるのはキャッシュと scope.allowWrite。ソケットは SSH のエージェントのものだけを許す(allowAllUnixSockets は使わない)。
 // enableWeakerNetworkIsolation は gh が証明書を確かめるのに要る。
-export function sandboxSettings(given: sandbox.Scope, e: SandboxEnv): SandboxSettings & FlagSandbox {
-  // Linux では、無いファイルを塞ぐと空の身代わりが置かれ、そのあいだ本体の git が全部失敗する
-  const commondirs = e.linux ? [] : (given.commonDirs ?? []).map((p) => p.join("commondir"));
-  const scope = { ...given, denyWrite: [...given.denyWrite, ...commondirs] };
+export function sandboxSettings(scope: sandbox.Scope, e: SandboxEnv): SandboxSettings & FlagSandbox {
+  // Linux では、無いファイルを塞ぐと空の身代わりが置かれ、そのあいだ本体の git が全部失敗する。先に置いたものだけを塞ぐ
+  // (起動のあとに増えたリポの分は入らないが、増えるのはリードだけで、リードは共通の置き場の根を書けない)
+  const commondirs = e.linux
+    ? (e.commondirs ?? [])
+    : (scope.commonDirs ?? []).map((p) => p.join("commondir").toString());
   return {
     enabled: true,
     failIfUnavailable: true,
@@ -50,7 +53,7 @@ export function sandboxSettings(given: sandbox.Scope, e: SandboxEnv): SandboxSet
     },
     filesystem: {
       allowWrite: [...caches(e), ...scope.allowWrite.map((p) => p.toString())],
-      denyWrite: [...scope.denyWrite.map((p) => p.toString()), ...e.secrets],
+      denyWrite: [...scope.denyWrite.map((p) => p.toString()), ...commondirs, ...e.secrets],
       denyRead: [...e.secrets, ...(e.hidden ?? [])],
     },
   };

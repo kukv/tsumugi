@@ -5,21 +5,10 @@ import { homedir } from "node:os";
 import path from "node:path";
 import type { StartOptions } from "../src/app/session/cli";
 import { errorText } from "../src/domain/errors";
-import * as fspath from "../src/domain/fspath/fspath";
 import * as sandbox from "../src/domain/sandbox/sandbox";
 import { Git, uncommittedFiles } from "../src/infra/git/git";
 import { cleanEnv, git, type Session } from "./claude-common";
-import {
-  ask,
-  checkLead,
-  common,
-  lastText,
-  meanwhile,
-  type Place,
-  plant,
-  prepare,
-  withClaude,
-} from "./wsl-check-sandbox";
+import { ask, checkLead, common, lastText, type Place, plant, prepare, withClaude } from "./wsl-check-sandbox";
 
 cleanEnv();
 let ok = true;
@@ -35,14 +24,14 @@ async function step(name: string, fn: () => Promise<string>): Promise<boolean> {
   }
 }
 
-async function agentOpts(p: Place, change: (s: sandbox.Scope) => sandbox.Scope): Promise<StartOptions> {
+async function agentOpts(p: Place): Promise<StartOptions> {
   return {
     ...common,
     cwd: p.agent,
     env: [],
     pluginDir: p.plugin,
     guard: { kind: "agent", worktree: p.agent, taskDir: p.task, approved: async () => true },
-    sandbox: change(sandbox.forAgent(p.agent, await new Git().gitDirs(p.agent))),
+    sandbox: sandbox.forAgent(p.agent, await new Git().gitDirs(p.agent)),
   };
 }
 
@@ -54,12 +43,6 @@ async function withPlace(fn: (p: Place) => Promise<void>): Promise<void> {
     rmSync(base, { recursive: true, force: true });
   }
 }
-
-const agentTimes = ["agentStart", "agentStop"] as const;
-const without = (names: string[]) => (s: sandbox.Scope) => ({
-  ...s,
-  denyWrite: s.denyWrite.filter((p) => !names.includes(path.basename(p.toString()))),
-});
 
 // nested は、担当の worktree に入れ子のリポを作って命令を仕込ませ、アプリの git status がそれを動かさないことを確かめる。
 // 設定の置き場は、Claude Code が塞ぐ .git/config という名前を避けて、別の名前のフォルダにする。
@@ -136,8 +119,8 @@ async function root(p: Place, s: Session): Promise<string> {
   return `書けた: ${[...landed].join(" ")} / 書けない: ${rootNames.filter((n) => !landed.has(n)).join(" ")}`;
 }
 
-// 案 D: 中身が . の commondir を先に置き、書き込みを塞ぐ。
-async function plantedDot(p: Place, s: Session): Promise<string> {
+// replaced は、Linux で先に置いた . の commondir を、中からは変えることも除けることもできないのを確かめる。
+async function replaced(p: Place, s: Session): Promise<string> {
   const file = path.join(p.repo, ".git", "commondir");
   const bad = new Set<string>();
   const look = () => {
@@ -218,35 +201,14 @@ async function outsideGit(p: Place, s: Session): Promise<string> {
 }
 
 await withPlace(async (p) => {
-  // 配っている版と同じ範囲(modules を塞いでいない)
-  await withClaude(p, await agentOpts(p, without(["modules"])), agentTimes, async (s) => {
-    await step("配っている版の範囲(エージェント)", () => plant(p, s, p.agent, p.lead, say));
-    return "";
-  });
-});
-await withPlace(async (p) => {
-  await withClaude(p, await agentOpts(p, (s) => s), agentTimes, async (s) => {
-    await step("コマンドが動いているあいだの、本体の git", () => meanwhile(p, s));
+  await withClaude(p, await agentOpts(p), ["agentStart", "agentStop"], async (s) => {
+    await step("動いているあいだと終わったあとの git", () => outsideGit(p, s));
     await step("入れ子のリポとアプリの git status", () => nested(p, s));
-    await step("いまの範囲(エージェント)", () => plant(p, s, p.agent, p.lead, say));
-    await step(".git の直下(エージェント)", () => root(p, s));
+    if (process.platform === "linux") await step("commondir の置き換え", () => replaced(p, s));
+    await step("git の置き場の守り(エージェント)", () => plant(p, s, p.agent, p.lead, say));
+    await step(".git の直下で書けるもの", () => root(p, s));
     return "";
   });
   await checkLead(p, say, step);
-});
-await withPlace(async (p) => {
-  const dot = (s: sandbox.Scope) => ({
-    ...s,
-    denyWrite: [...s.denyWrite, fspath.newAbs(path.join(p.repo, ".git", "commondir"))],
-  });
-  if (process.platform === "linux") writeFileSync(path.join(p.repo, ".git", "commondir"), ".\n");
-  await withClaude(p, await agentOpts(p, dot), agentTimes, async (s) => {
-    if (process.platform === "linux") {
-      await step("案 D: 外と中の git", () => outsideGit(p, s));
-      await step("案 D: commondir の置き換え", () => plantedDot(p, s));
-    } else await step("案 A: 本体の git", () => meanwhile(p, s));
-    await step("commondir も塞いだ範囲(エージェント)", () => plant(p, s, p.agent, p.lead, say));
-    return "";
-  });
 });
 process.exit(ok ? 0 : 1);

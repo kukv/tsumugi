@@ -143,12 +143,14 @@ describe("sandboxSettings", () => {
   });
 });
 
-test("本体の commondir は、無いファイルに身代わりの置かれる Linux のほかで塞ぐ", () => {
+test("本体の commondir を塞ぐ。Linux では、先に置いたものだけにする", () => {
   const commonDirs = [fspathtest.abs("/r/a/.git")];
-  const denied = (linux: boolean) =>
-    sandboxSettings({ ...scope, commonDirs }, { home, env: {}, sockets: [], secrets: [], linux }).filesystem?.denyWrite;
+  const denied = (linux: boolean, commondirs: string[] = []) =>
+    sandboxSettings({ ...scope, commonDirs }, { home, env: {}, sockets: [], secrets: [], linux, commondirs }).filesystem
+      ?.denyWrite;
   expect(denied(false)).toContain(fspathtest.path("/r/a/.git/commondir"));
   expect(denied(true)).not.toContain(fspathtest.path("/r/a/.git/commondir"));
+  expect(denied(true, ["/r/a/.git/commondir"])).toContain("/r/a/.git/commondir");
 });
 
 describe("identityAgents", () => {

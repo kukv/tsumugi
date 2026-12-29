@@ -9,6 +9,7 @@ import { equalFold } from "../../../domain/strings";
 import type * as usage from "../../../domain/usage/usage";
 import { remoteDir } from "../../config/config";
 import { exitStatus, lookPath, mergeEnv, run, spawnGroup, withTimeout } from "../../proc/proc";
+import { plantCommondirs } from "./commondir";
 import { guardHooks } from "./hook";
 import { prepareLinuxSandbox } from "./linux";
 import { envOf, pluginsOf, readRule, sdkOptions } from "./options";
@@ -107,7 +108,8 @@ export class ClaudeAdapter implements Adapter {
     const linux = process.platform === "linux";
     const base: SandboxEnv = { home: homedir(), env: mergeEnv(envOf(o.env)), sockets, secrets, linux };
     const hidden = o.sandbox === undefined ? [] : await this.#prepareSandbox(caches(base), secrets, signal);
-    const sandboxEnv: SandboxEnv = { ...base, hidden };
+    const commondirs = linux ? await plantCommondirs(o.sandbox?.commonDirs ?? [], signal) : [];
+    const sandboxEnv: SandboxEnv = { ...base, hidden, commondirs };
     return new ClaudeProcess(
       (parts) =>
         sdkOptions(o, {
