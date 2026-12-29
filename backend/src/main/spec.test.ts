@@ -31,6 +31,7 @@ function handlers(callers: string[]): WsHandlers {
     branch: unused,
     push: unused,
     fetch: unused,
+    deleteRef: unused,
     submitSpec: unused,
     approve: unused,
     close: unused,
@@ -548,14 +549,15 @@ describe("署名と push をアプリが代わりにする PC", () => {
     const { tk, o, a } = leadTask();
     for (const m of [o, a]) {
       const got = await build(tk, m, { signing });
-      expect(toolNames(got).slice(-2)).toEqual(["ws_push", "ws_fetch"]);
+      const names = ["ws_push", "ws_fetch", ...(m === o ? ["ws_delete_ref"] : [])];
+      expect(toolNames(got).slice(-names.length)).toEqual(names);
       expect(got.env.at(-1)).toBe("GIT_CONFIG_COUNT=2");
       expect(got.guard?.hostGit).toBe(true);
       expect(strs(got.sandbox?.allowWrite ?? [])).toContain(requests.toString());
       expect(got.systemPrompt).toContain("## この PC での git");
       for (const opts of [{ signing, sandbox: false }, {}]) {
         const off = await build(tk, m, opts);
-        expect(toolNames(off)).not.toContain("ws_push");
+        for (const n of names) expect(toolNames(off)).not.toContain(n);
         expect(off.env).not.toContain("GIT_CONFIG_COUNT=2");
         expect(off.guard?.hostGit).toBe(false);
         expect(strs(off.sandbox?.allowWrite ?? [])).not.toContain(requests.toString());

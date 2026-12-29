@@ -6,7 +6,7 @@ import * as branch from "../../domain/branch/branch";
 import { errorText, ValidationError } from "../../domain/errors";
 import type { ToolResult, ToolSpec } from "../session/cli";
 import { isQueued } from "../session/errors";
-import type { FetchInput, Pushed, PushInput } from "../task/publish";
+import type { Deleted, DeleteRefInput, FetchInput, Pushed, PushInput } from "../task/publish";
 import type { Added } from "./service";
 
 // Member は ws_ls に載せるエージェント 1 体と、その今の状態。
@@ -56,6 +56,8 @@ export interface WsHandlers {
   push(caller: agent.ID, input: PushInput, signal?: AbortSignal): Promise<Pushed>;
   // fetch は caller の持ち場のリポで、リモートから取得する。リードは必ず worktree の名前を渡す。
   fetch(caller: agent.ID, input: FetchInput, signal?: AbortSignal): Promise<void>;
+  // deleteRef はリード caller の依頼で、手元のブランチかタグを消す。
+  deleteRef(caller: agent.ID, input: DeleteRefInput, signal?: AbortSignal): Promise<Deleted>;
   // submitSpec はエージェント caller の spec をリードに届ける。溜めただけなら QueuedError(か、それを cause に持つエラー)を投げる。
   submitSpec(caller: agent.ID, text: string, signal?: AbortSignal): Promise<void>;
   // approve はリード caller の依頼で名前のエージェントの spec を承認し、承認したかと知らせを届けたかを返す。
@@ -128,7 +130,7 @@ function guarded(
 // review(ワークスペースが spec の承認を求める)なら、エージェントに ws_spec、リードに ws_approve を足す。
 // 道具の処理には、閉包に持った caller(このセッションを起動したエージェント)を渡す。CLI から届く値で呼び出し元を決めない。
 // ws_spawn は review も渡し、作るエージェントの承認の状態を、このセッションが ws_approve を持つかにそろえる。
-// hostGit(サンドボックスの中から鍵を使えず、アプリが代わりに送る)なら、両方に ws_push と ws_fetch を足す。
+// hostGit(サンドボックスの中から鍵を使えず、アプリが代わりに送る)なら、両方に ws_push と ws_fetch を、リードに ws_delete_ref を足す。
 export function wsTools(
   role: agent.Role,
   caller: agent.ID,
@@ -344,7 +346,7 @@ export function wsTools(
   return tools;
 }
 
-// remoteTools は ws_push と ws_fetch。リードのものは、どの worktree かも受ける。
+// remoteTools は ws_push と ws_fetch と、リードだけの ws_delete_ref。リードのものは、どの worktree かも受ける。
 function remoteTools(role: agent.Role, caller: agent.ID, h: WsHandlers): ToolSpec[] {
   const lead = role === "lead";
   const worktree: ToolSpec["input"] = lead
@@ -392,6 +394,7 @@ function remoteTools(role: agent.Role, caller: agent.ID, h: WsHandlers): ToolSpe
         return ok(`${remote} から取得しました`);
       }),
     },
+    ...(lead ? [deleteRefTool(worktree, caller, h)] : []),
   ];
 }
 
@@ -405,6 +408,43 @@ function flag(name: string, raw: string | undefined, want: string): boolean {
   if (raw === undefined || raw === "") return false;
   if (raw !== want) throw new ValidationError(`${name} に渡せるのは ${want} だけです`);
   return true;
+}
+
+// deleteRefTool は、リードのサンドボックスの中では消せない手元の参照を消す道具。
+function deleteRefTool(worktree: ToolSpec["input"], caller: agent.ID, h: WsHandlers): ToolSpec {
+  return {
+    name: "ws_delete_ref",
+    description:
+      "手元のブランチかタグを消す(git branch -d と git tag -d の代わり)。GitHub の側は消さない。デフォルトブランチ、チェックアウト中のブランチ、エージェントの担当ブランチは消せない",
+    input: {
+      ...worktree,
+      branch: { description: "消すブランチ。tag とは一緒に渡せない", optional: true },
+      tag: { description: "消すタグ", optional: true },
+      force: {
+        description: "origin のブランチに取り込まれていないブランチを消すときだけ unmerged を渡す",
+        optional: true,
+      },
+    },
+    handle: guarded(async (args, signal) => {
+      const input: DeleteRefInput = {
+        worktree: agent.newName(args["worktree"] ?? ""),
+        branch: optionalRef(args["branch"]),
+        tag: optionalRef(args["tag"]),
+        force: flag("force", args["force"], "unmerged"),
+      };
+      return ok(deletedText(await h.deleteRef(caller, input, signal)));
+    }),
+  };
+}
+
+// deletedText は ws_delete_ref の結果の文。
+function deletedText(d: Deleted): string {
+  const what = d.target.kind === "tag" ? "タグ" : "ブランチ";
+  const only =
+    d.onlyBase === undefined
+      ? ""
+      : `。origin に聞けなかったので、デフォルトブランチかどうかは、タスクの記録（${d.onlyBase.toString()}）だけで見ました`;
+  return `手元の${what} ${d.target.name.toString()} を消しました（${d.sha}）${only}。戻すときは、次を流してください:\n${d.restore}`;
 }
 
 // pushedText は ws_push の結果の文。

@@ -180,6 +180,9 @@ async function main(): Promise<void> {
     async fetch() {
       throw new Error("使いません");
     },
+    async deleteRef() {
+      throw new Error("使いません");
+    },
     async submitSpec(caller, text) {
       calls.push({ tool: "ws_spec", caller: caller.toString(), args: text });
     },

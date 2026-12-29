@@ -182,6 +182,22 @@ export function usesRemote(sub: string, _args: readonly string[]): boolean {
   return sub === "push" || sub === "fetch" || sub === "pull";
 }
 
+export const reasonDeleteRef =
+  "tsumugi: この PC では、サンドボックスの中から参照を消せないので、git branch -d と git tag -d は使えません。手元のブランチとタグは ws_delete_ref で消してください。";
+export const reasonDeleteTracking =
+  "tsumugi: この PC では、サンドボックスの中から参照を消せないので、git branch -dr は使えません。origin で消えたブランチの参照は、ws_fetch で片づきます。";
+
+// git の副コマンドが、手元のブランチかタグ(tracking なら origin/<ブランチ>)を消すかを見る。
+// 1 文字のオプションはまとめて書けて、値を取るもの(-u、-m、-F)の後ろは値になる。
+export function deletesRef(tracking: boolean): (sub: string, args: readonly string[]) => boolean {
+  return (sub, args) => {
+    if (sub !== "branch" && sub !== "tag") return false;
+    const deletes = sub === "branch" ? /^(-[^-u]*[dD]|--d(e(l(e(te?)?)?)?)?$)/ : /^(-[^-umF]*d|--d(e(l(e(te?)?)?)?)?$)/;
+    const remotes = sub === "branch" && args.some((a) => /^(-[^-u]*r|--rem)/.test(a));
+    return args.some((a) => deletes.test(a)) && remotes === tracking;
+  };
+}
+
 // git の副コマンドがコミットを作るかを見る。
 export function commits(sub: string, args: readonly string[]): boolean {
   switch (sub) {

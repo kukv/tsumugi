@@ -1,7 +1,7 @@
 // サンドボックスの外で、エージェントの worktree の git を流すための下調べ。
 // 本体の .git の objects・refs・logs と、worktree の git の置き場は、エージェントが書ける。
 // 指し先を差し替えて、別の置き場(hooks や設定)を読ませられないよう、git を流す前に形を確かめ、設定は出どころを確かめてから使う。
-import { lstat, readdir, readFile, readlink, realpath } from "node:fs/promises";
+import { constants, lstat, open, readdir, readFile, readlink, realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import { ConflictError } from "../../domain/errors";
@@ -130,6 +130,59 @@ async function line(p: string): Promise<string | undefined> {
     return (await readFile(p, "utf8")).replace(/\n$/, "");
   } catch {
     return undefined;
+  }
+}
+
+// 読む HEAD などの大きさの上限。update-refs は、途中の rebase が動かすブランチの分だけ行がある。
+const maxHead = 1 << 20;
+
+// usedBranches は、本体と全部の worktree で、チェックアウト中か、rebase か bisect の途中のブランチを返す(git branch -d が断るものと同じ)。
+// git に聞くと、エージェントが書ける指し先をたどるので、本体の .git の決まった場所だけを直に読む。1 つでも読めなければ投げる。
+export async function usedBranches(commonDir: string): Promise<string[]> {
+  const root = path.join(commonDir, "worktrees");
+  const used = new Set<string>();
+  for (const dir of [commonDir, ...(await readdir(root)).map((n) => path.join(root, n))]) {
+    await requireDir(dir);
+    const head = await small(path.join(dir, "HEAD"));
+    // reftable のリポでは、HEAD に本当のブランチが書かれない
+    if (head === undefined || head === "ref: refs/heads/.invalid\n") throw bad(path.join(dir, "HEAD"));
+    const texts = [head.replace(/^ref:\s*/, "")];
+    for (const name of ["rebase-merge", "rebase-apply"]) await requireDir(path.join(dir, name), true);
+    for (const name of [
+      "rebase-merge/head-name",
+      "rebase-merge/update-refs",
+      "rebase-apply/head-name",
+      "BISECT_START",
+    ]) {
+      texts.push((await small(path.join(dir, name))) ?? "");
+    }
+    // BISECT_START だけは refs/heads/ を付けずに書いてある。SHA の行が混ざっても、同じ名前のブランチを断るだけになる
+    for (const l of texts.join("\n").split("\n")) used.add(l.trimEnd().replace(/^refs\/heads\//, ""));
+  }
+  used.delete("");
+  return [...used];
+}
+
+// small は小さいファイルの中身。無ければ undefined。リンクか、普通のファイルでないか、大きすぎれば投げる。
+// 確かめてから読むまでに差し替えられないよう、開いたものを確かめて、上限までだけ読む。
+async function small(p: string): Promise<string | undefined> {
+  let f: Awaited<ReturnType<typeof open>>;
+  try {
+    f = await open(p, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw bad(p);
+  }
+  try {
+    const buf = Buffer.alloc(maxHead + 1);
+    if (!(await f.stat()).isFile()) throw bad(p);
+    let size = 0;
+    for (let n = -1; n !== 0 && size < buf.length; size += n)
+      n = (await f.read(buf, size, buf.length - size)).bytesRead;
+    if (size > maxHead) throw bad(p);
+    return buf.toString("utf8", 0, size);
+  } finally {
+    await f.close();
   }
 }
 

@@ -542,3 +542,35 @@ describe("hostGit", () => {
     });
   }
 });
+
+describe("参照を消す git の案内", () => {
+  const cases: [command: string, tool: string | undefined][] = [
+    ["git branch -d old", "ws_delete_ref"],
+    ["git -C a branch -D old", "ws_delete_ref"],
+    ["git branch -fd old", "ws_delete_ref"],
+    ["git branch old --delete", "ws_delete_ref"],
+    ["git tag -d v1 && ls", "ws_delete_ref"],
+    ["git tag --del v1", "ws_delete_ref"],
+    ["git branch -dr origin/old", "ws_fetch"],
+    ["git branch --remotes -d origin/old", "ws_fetch"],
+    ["git branch old abc", undefined],
+    ["git branch -uorigin/dev", undefined],
+    ["git branch --set-upstream-to=origin/dev", undefined],
+    ["git branch -r", undefined],
+    ["git tag -a v1 -mdone", undefined],
+    ["git update-ref -d refs/tags/v1", undefined],
+    ["rm -d x", undefined],
+  ];
+  for (const [command, tool] of cases) {
+    test(command, () => {
+      const r = request({ tool: "Bash", command, cwd: "/t" });
+      const lead: guard.LeadScope = { taskDir: "/t", own: [{ dir: "/t/a", detached: false }], agents: [] };
+      const got = guard.decideLead(r, { ...lead, hostGit: true }, identity);
+      expect([got.deny, got.reason.includes(tool ?? "")]).toEqual([tool !== undefined, true]);
+      // エージェントは自分で消せる。アプリが代わりにしない PC では、リードも止めない
+      const s = { ...scope({ worktree: "/t/a", taskDir: "/t" }), hostGit: true };
+      expect(guard.decide(r, s, identity).deny).toBe(false);
+      expect(guard.decideLead(r, lead, identity).deny).toBe(false);
+    });
+  }
+});

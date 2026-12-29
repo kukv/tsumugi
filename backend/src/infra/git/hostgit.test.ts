@@ -17,7 +17,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { deflateSync } from "node:zlib";
 import type { Place } from "../../app/task/publish";
-import { ConflictError } from "../../domain/errors";
+import { ConflictError, NotFoundError } from "../../domain/errors";
 import * as fspath from "../../domain/fspath/fspath";
 import type * as task from "../../domain/task/task";
 import { run } from "../proc/proc";
@@ -1009,4 +1009,234 @@ describe.skipIf(!usable)("HostGit", () => {
     },
     timeout,
   );
+
+  describe("参照を消す", () => {
+    const old: task.LocalRef = { kind: "branch", name: name("old") };
+    const v1: task.LocalRef = { kind: "tag", name: name("v1") };
+    const gitDir = () => path.join(e.clone, ".git");
+    const exists = async (ref: string) =>
+      (await run("git", ["-C", e.clone, "show-ref", "--verify", "--quiet", ref])).code === 0;
+    const look = async (force = false) => e.git.inspectRef(e.place, old, force);
+    const merged = async () => {
+      const { origin } = await look();
+      return origin?.kind === "answered" ? origin.merged : origin;
+    };
+
+    test(
+      "ばらの参照も packed-refs の参照も消し、origin とほかの参照は残す",
+      async () => {
+        for (const packed of [false, true]) {
+          await gitT(e.clone, "branch", "old", "main");
+          await gitT(e.clone, "tag", "-a", "v1", "-m", "v1");
+          await gitT(e.origin, "branch", "-f", "old", "main");
+          if (packed) await gitT(e.clone, "pack-refs", "--all");
+          const tag = await gitT(e.clone, "rev-parse", "refs/tags/v1");
+          expect((await e.git.inspectRef(e.place, v1, false)).sha).toBe(tag);
+          for (const t of [old, v1]) await e.git.deleteRef(e.place, t, (await e.git.inspectRef(e.place, t, false)).sha);
+          expect([await exists("refs/heads/old"), await exists("refs/tags/v1")]).toEqual([false, false]);
+          expect([await exists("refs/heads/main"), await exists("refs/heads/work")]).toEqual([true, true]);
+          expect(await remoteSha("refs/heads/old")).toBe(await remoteSha("refs/heads/main"));
+          // 返した SHA で、注釈付きのタグも元に戻る
+          await gitT(e.wt, "update-ref", "refs/tags/v1", tag);
+          expect(await gitT(e.clone, "cat-file", "-t", "refs/tags/v1")).toBe("tag");
+          await gitT(e.clone, "tag", "-d", "v1");
+        }
+      },
+      timeout,
+    );
+
+    test(
+      "確かめたあとに値が変わっていれば消さない。無い参照は NotFoundError",
+      async () => {
+        await gitT(e.clone, "branch", "old", "main");
+        const { sha } = await look();
+        await gitT(e.clone, "update-ref", "refs/heads/old", await commit("a"));
+        expect(await caught(e.git.deleteRef(e.place, old, sha))).toBeInstanceOf(ConflictError);
+        expect(await exists("refs/heads/old")).toBe(true);
+        expect(await caught(e.git.inspectRef(e.place, v1, false))).toBeInstanceOf(NotFoundError);
+      },
+      timeout,
+    );
+
+    test(
+      "記号参照は、指す先を消さない",
+      async () => {
+        await gitT(e.clone, "symbolic-ref", "refs/heads/old", "refs/heads/work");
+        await e.git.deleteRef(e.place, old, (await look()).sha);
+        expect([await exists("refs/heads/old"), await exists("refs/heads/work")]).toEqual([false, true]);
+      },
+      timeout,
+    );
+
+    test(
+      "origin の今のブランチに入っているときだけ、取り込み済みとする。手元の参照は信じない",
+      async () => {
+        const sha = await commit("a");
+        await gitT(e.clone, "branch", "old", sha);
+        // 手元の HEAD(work)に入っていて、origin にあると手元の参照が言っても
+        await gitT(e.clone, "update-ref", "refs/remotes/origin/main", sha);
+        expect(await merged()).toBe(false);
+        await gitT(e.wt, "push", "-q", e.origin, `${await commit("b")}:refs/heads/other`);
+        expect(await merged()).toBe(true);
+        // タグに入っているだけでは、取り込み済みとしない
+        await gitT(e.origin, "tag", "t", "other");
+        await gitT(e.origin, "branch", "-D", "other");
+        expect(await merged()).toBe(false);
+        // 調べないときは、取り込み済みとも言わない
+        expect((await look(true)).origin).toEqual({
+          kind: "answered",
+          defaultBranch: "main",
+          merged: undefined,
+          stale: false,
+        });
+      },
+      timeout,
+    );
+
+    test(
+      "親を偽った object で、取り込み済みに見せられない",
+      async () => {
+        const sha = await commit("a");
+        await gitT(e.clone, "branch", "old", sha);
+        // origin にあるコミットの親に、old を足して見せる
+        const tree = await gitT(e.wt, "rev-parse", "HEAD^{tree}");
+        const top = await gitT(e.wt, "commit-tree", "-m", "top", "-p", "main", tree);
+        await gitT(e.wt, "push", "-q", e.origin, `${top}:refs/heads/other`);
+        const body = await rawObject("commit", top);
+        forge("commit", top, body.replace(/^parent .*$/m, `parent ${sha}`));
+        expect((await caught(look())).message).toContain("書き換えられているため");
+      },
+      timeout,
+    );
+
+    test(
+      "手元に無いコミットを指すブランチが origin にあれば、stale とする",
+      async () => {
+        await gitT(e.clone, "branch", "old", await commit("a"));
+        const tree = await gitT(e.origin, "rev-parse", "main^{tree}");
+        const ahead = await gitT(e.origin, "commit-tree", "-m", "ahead", "-p", "main", tree);
+        await gitT(e.origin, "update-ref", "refs/heads/other", ahead);
+        expect((await look()).origin).toMatchObject({ merged: false, stale: true });
+      },
+      timeout,
+    );
+
+    test(
+      "origin につながらないか、origin が無ければ、投げずに理由を返す。タグでは聞かない",
+      async () => {
+        await gitT(e.clone, "branch", "old", "main");
+        await gitT(e.clone, "tag", "v1", "main");
+        await gitT(e.clone, "remote", "set-url", "origin", path.join(e.root, "gone"));
+        const found = await look();
+        expect(found.origin).toMatchObject({ kind: "unreachable" });
+        expect((await e.git.inspectRef(e.place, v1, false)).origin).toBeUndefined();
+        await gitT(e.clone, "remote", "remove", "origin");
+        expect((await look(true)).origin).toEqual({ kind: "unreachable", reason: "リモート origin はありません" });
+        // 取り消しは、聞けなかったことにしない
+        const signal = AbortSignal.abort(new Error("やめ"));
+        expect((await caught(e.git.inspectRef(e.place, old, true, signal))).message).toBe("やめ");
+        await e.git.deleteRef(e.place, old, found.sha);
+        expect(await exists("refs/heads/old")).toBe(false);
+      },
+      timeout,
+    );
+
+    test(
+      "本体と worktree で使っているブランチと、rebase・bisect の途中のブランチを挙げる",
+      async () => {
+        await gitT(e.clone, "branch", "old", "main");
+        expect((await look(true)).inUse.toSorted()).toEqual(["main", "work"]);
+        const wt = path.join(gitDir(), "worktrees", "app");
+        writeFileSync(path.join(wt, "HEAD"), `${await gitT(e.clone, "rev-parse", "main")}\n`);
+        expect((await look(true)).inUse).not.toContain("work");
+        for (const [file, text] of [
+          ["rebase-merge/head-name", "refs/heads/old\n"],
+          ["rebase-merge/update-refs", `refs/heads/old\n${"0".repeat(40)}\n${"0".repeat(40)}\n`],
+          ["rebase-apply/head-name", "refs/heads/old\n"],
+          ["BISECT_START", "old\n"],
+        ] as const) {
+          for (const dir of [gitDir(), wt]) {
+            const at = path.join(dir, file);
+            mkdirSync(path.dirname(at), { recursive: true });
+            writeFileSync(at, text);
+            expect([file, (await look(true)).inUse.includes("old")]).toEqual([file, true]);
+            rmSync(at);
+          }
+        }
+        expect((await look(true)).inUse).not.toContain("old");
+      },
+      timeout,
+    );
+
+    test(
+      "worktree の HEAD が、無い・リンク・大きすぎる・ファイルでないときは断る。リンクはたどらない",
+      async () => {
+        await gitT(e.clone, "branch", "old", "main");
+        const other = path.join(e.root, "task", "other");
+        await gitT(e.clone, "worktree", "add", "-b", "side", other, "main");
+        const dir = path.join(gitDir(), "worktrees", "other");
+        const file = path.join(dir, "HEAD");
+        const text = readFileSync(file, "utf8");
+        const refused = async () => expect((await caught(look(true))).message).toContain("いつもと違うため");
+        const plain = path.join(e.root, "plain");
+        writeFileSync(plain, text);
+        for (const make of [
+          () => undefined,
+          () => symlinkSync(plain, file),
+          () => writeFileSync(file, `${text}${"#".repeat(1 << 20)}`),
+          () => mkdirSync(file),
+          () => expect(Bun.spawnSync(["mkfifo", file]).exitCode).toBe(0),
+          // reftable のリポの HEAD
+          () => writeFileSync(file, "ref: refs/heads/.invalid\n"),
+        ]) {
+          rmSync(file, { recursive: true, force: true });
+          make();
+          await refused();
+        }
+        rmSync(file);
+        writeFileSync(file, text);
+        expect((await look(true)).inUse).toContain("side");
+        // 途中の rebase の置き場がリンクでも断る
+        symlinkSync(e.root, path.join(dir, "rebase-merge"));
+        await refused();
+      },
+      timeout,
+    );
+
+    test(
+      "hooks を動かさない",
+      async () => {
+        await gitT(e.clone, "branch", "old", "main");
+        const t = trap();
+        mkdirSync(path.join(gitDir(), "hooks"), { recursive: true });
+        symlinkSync(t, path.join(gitDir(), "hooks", "reference-transaction"));
+        appendFileSync(
+          path.join(gitDir(), "config"),
+          `[core]\n\tfsmonitor = ${t}\n[hook "x"]\n\tcommand = ${t}\n\tevent = reference-transaction\n`,
+        );
+        await e.git.deleteRef(e.place, old, (await look()).sha);
+        expect(existsSync(e.ran)).toBe(false);
+        expect(existsSync(path.join(gitDir(), "refs", "heads", "old"))).toBe(false);
+      },
+      timeout,
+    );
+
+    test.skipIf(!jail)(
+      "refs か logs が外へのリンクでも、本体の .git の外のものを消さない",
+      async () => {
+        await gitT(e.clone, "branch", "a/old", "main");
+        const target: task.LocalRef = { kind: "branch", name: name("a/old") };
+        const { sha } = await e.git.inspectRef(e.place, target, true);
+        for (const under of ["refs", "logs/refs"]) {
+          const dir = path.join(gitDir(), under, "heads", "a");
+          const moved = path.join(e.root, under.replace("/", "-"));
+          renameSync(dir, moved);
+          symlinkSync(moved, dir);
+        }
+        await e.git.deleteRef(e.place, target, sha).catch(() => undefined);
+        for (const d of ["refs", "logs-refs"]) expect(readdirSync(path.join(e.root, d))).toEqual(["old"]);
+      },
+      timeout,
+    );
+  });
 });

@@ -1,4 +1,4 @@
-// Service の push と fetch の本体。サンドボックスの中から鍵を使えないところで、アプリがエージェントの代わりに origin とやり取りする。
+// Service の push と fetch と deleteRef の本体。サンドボックスの中から鍵を使えず、参照も消せないところで、アプリがエージェントの代わりに git を流す。
 // 境界の型 HostGit もここに置く。実装は infra/git/hostgit.ts。
 import type * as agent from "../../domain/agent/agent";
 import type * as branch from "../../domain/branch/branch";
@@ -26,6 +26,11 @@ export interface HostGit {
   push(p: Place, target: task.PushTarget, sha: string, lease: string | undefined, signal?: AbortSignal): Promise<void>;
   // fetch は remote から取得し、消えたブランチの参照を消す。
   fetch(p: Place, remote: string, signal?: AbortSignal): Promise<void>;
+  // inspectRef は、target を消す前に、今の値と、使っている所と、origin に取り込まれたかを調べる。何も書き換えない。
+  // force なら、取り込まれたかは調べない。
+  inspectRef(p: Place, target: task.LocalRef, force: boolean, signal?: AbortSignal): Promise<task.FoundRef>;
+  // deleteRef は、今の値が sha のときだけ、手元の target を消す。origin の側は消さない。
+  deleteRef(p: Place, target: task.LocalRef, sha: string, signal?: AbortSignal): Promise<void>;
   // skipped は、送ったあとに知らせるだけなので、調べられなくても投げずに空を返す。
   // 返すのは、サンドボックスの身代わりと同じ名前なので git add で入らない、中身のあるファイルを返す。
   skipped(p: Place, signal?: AbortSignal): Promise<string[]>;
@@ -44,6 +49,23 @@ export type PushInput = {
 export type FetchInput = {
   readonly worktree: agent.Name | undefined;
   readonly remote: string;
+};
+
+// DeleteRefInput は deleteRef の入力。branch と tag はどちらか 1 つ。force は、取り込まれていないブランチも消すか。
+export type DeleteRefInput = {
+  readonly worktree: agent.Name;
+  readonly branch: branch.Name | undefined;
+  readonly tag: branch.Name | undefined;
+  readonly force: boolean;
+};
+
+// Deleted は deleteRef の結果。restore は元に戻すコマンド。
+// onlyBase は、origin に聞けず、デフォルトブランチかをタスクの記録だけで見たときの、その記録の名前。
+export type Deleted = {
+  readonly target: task.LocalRef;
+  readonly sha: string;
+  readonly restore: string;
+  readonly onlyBase: branch.Name | undefined;
 };
 
 // Pushed は push の結果。skipped は HostGit の skipped。
@@ -101,4 +123,28 @@ export async function fetch(
   const git = hostGit(d);
   const { place } = await find(d, id, caller, input.worktree, signal);
   await lock(place.repoDir).run(() => git.fetch(place, input.remote, signal));
+}
+
+export async function deleteRef(
+  d: Deps,
+  lock: Lock,
+  id: task.ID,
+  caller: agent.ID,
+  input: DeleteRefInput,
+  signal?: AbortSignal,
+): Promise<Deleted> {
+  const git = hostGit(d);
+  const { post, place, all } = await find(d, id, caller, input.worktree, signal);
+  const target = task.refToDelete(post, input, all);
+  return lock(place.repoDir).run(async () => {
+    const found = await git.inspectRef(place, target, input.force, signal);
+    task.approveDelete(target, found, input.force);
+    await git.deleteRef(place, target, found.sha, signal);
+    return {
+      target,
+      sha: found.sha,
+      restore: task.restoreCommand(post, target, found.sha),
+      onlyBase: found.origin?.kind === "unreachable" ? post.base : undefined,
+    };
+  });
 }
