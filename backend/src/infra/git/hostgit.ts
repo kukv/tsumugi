@@ -324,7 +324,8 @@ export class HostGit implements AppHostGit {
     const closed = ["HEAD", "commondir", "config", "config.worktree", "hooks", "index", "modules", "worktrees"].flatMap(
       (n) => ["--ro-bind-try", path.join(common, n), path.join(common, n)],
     );
-    const jail = ["--die-with-parent", "--unshare-net", "--ro-bind", "/", "/", "--dev-bind", "/dev", "/dev"];
+    // /dev は新しく作る。本物を見せると /dev/shm に書ける
+    const jail = ["--die-with-parent", "--unshare-net", "--ro-bind", "/", "/", "--dev", "/dev"];
     const open = ["--bind", w.tmp, w.tmp, "--bind", common, common];
     return exec(env, args, localTimeout, signal, undefined, [...jail, ...open, ...closed, "--", "git"]);
   }
