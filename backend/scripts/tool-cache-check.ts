@@ -126,6 +126,14 @@ try npm sh -c 'cd a && npm i is-number@7.0.0'
 try bun sh -c 'cd b && bun add is-number@7.0.0'
 try yarn1 sh -c 'cd c && npx -y yarn@1.22.22 add is-number@7.0.0'
 try pnpm10 sh -c 'cd d && npx -y pnpm@10.18.0 add is-number@7.0.0'
+proj e; proj f; proj g
+grep -E 'ERR|Error|EROFS|EPERM|EACCES' log-pnpm10 | head -n 4 | while read -r l; do say "情報 $l"; done
+PNPM_HOME="${dir}/pnpm" try pnpm10home sh -c 'cd e && npx -y pnpm@10.18.0 add is-number@7.0.0 && npx -y pnpm@10.18.0 store path'
+say "情報 $(tail -n 1 log-pnpm10home)"
+PNPM_HOME="${dir}/pnpm" try pnpm11home sh -c 'cd f && npx -y pnpm@11 add is-number@7.0.0 && npx -y pnpm@11 store path'
+say "情報 $(tail -n 1 log-pnpm11home)"
+try pnpm11 sh -c 'cd g && npx -y pnpm@11 add is-number@7.0.0 && npx -y pnpm@11 store path'
+say "情報 $(tail -n 1 log-pnpm11)"
 try mise mise ls-remote jq
 say "専用: $(ls "${dir}" | tr '\\n' ' ')"
 say 最後まで
