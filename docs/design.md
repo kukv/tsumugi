@@ -184,7 +184,7 @@
 ### 6.4 CLI の起動（Claude アダプター）
 Claude Code は Claude Agent SDK で動かす（`backend/src/infra/agent/claude/`）。SDK の `query()` を、入力を流し続ける形（`AsyncIterable` のプロンプト）で使い、利用者の文を流し込み、SDK のメッセージを時系列の記録に写す。渡す指定は `options.ts` で組む。
 - `pathToClaudeCodeExecutable` に、利用者が入れている claude を渡す（起動時に取り込んだログインシェルの PATH で探す）。SDK が同梱する claude 本体は Electrobun のビルドに入らず、同梱するとアプリが OS ごとに約 324MB 増えるため（**私の判断**）。
-- 役割の指示は、`systemPrompt` を Claude Code の既定のプロンプト（`preset: "claude_code"`）に足す形（`append`）で渡す。`snapshot: false` にして、再開のたびに今の指示を使わせる。
+- 役割の指示は、`systemPrompt` を Claude Code の既定のプロンプト（`preset: "claude_code"`）に足す形（`append`）で渡す。`snapshot: false` にして、再開のたびに今の指示を使わせる。リードに必ず守らせること（報告を転送せず判断する、同じことを繰り返さないなど）は、スキルでなくここに置く。スキルは読んだあと、会話が長くなると効きが薄れるため。
 - 同梱プラグインは `plugins` で渡す（プラグインの `.mcp.json` は読ませない）。ガードのフックは `hooks`、`ws_*` の道具は `mcpServers` で渡す（6.5 節）。
 - 再開は `resume`、モデルは `model`、エフォートは `effort` で渡す（値があるときだけ。「既定」なら渡さず、利用者の普段の設定で動かす）。
   - 動いているプロセスには、手が空いているときに、次のメッセージを渡す前に `applyFlagSettings` で送る。「既定」に戻すときだけは、プロセスを止めて再開する（`null` を渡すと、利用者の設定でなく Claude Code の初期値に戻るため）。
