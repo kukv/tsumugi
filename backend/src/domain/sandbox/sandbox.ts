@@ -6,8 +6,10 @@ export type GitDirs = { readonly gitDir: fspath.Abs; readonly commonDir: fspath.
 
 // 役割ごとに開ける所と塞ぐ所。cwd と一時ディレクトリは初めから開いているので含めない。
 // denyWrite は allowWrite と cwd より勝つ。
+// commonDirs は allowWrite のファイルのある共通の置き場。まだ無いファイルを開けられない OS(Linux)では、代わりに根ごと開ける。
 export type Scope = {
   readonly allowWrite: readonly fspath.Abs[];
+  readonly commonDirs?: readonly fspath.Abs[];
   readonly denyWrite: readonly fspath.Abs[];
 };
 
@@ -19,7 +21,7 @@ function unique(paths: readonly fspath.Abs[]): fspath.Abs[] {
 // hooks と config は、サンドボックスの外で走る git に命令を仕込める。
 // refs はコミットに要るので塞がない。
 function guarded(commonDir: fspath.Abs): fspath.Abs[] {
-  return ["HEAD", "index", "hooks", "config"].map((name) => commonDir.join(name));
+  return ["HEAD", "index", "hooks", "config", "modules"].map((name) => commonDir.join(name));
 }
 
 // worktree の git の置き場で塞ぐ所。書き換えると、サンドボックスの外で走る git に
@@ -69,6 +71,7 @@ export function forLead(
 ): Scope {
   return {
     allowWrite: unique(own.flatMap((o) => writable(o.dirs))),
+    commonDirs: unique(own.map((o) => o.dirs.commonDir)),
     denyWrite: unique([
       ...agents,
       ...own.flatMap((o) => [...guarded(o.dirs.commonDir), ...pointers(o.dirs.gitDir), ...project(o.worktree)]),

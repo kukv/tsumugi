@@ -1,6 +1,6 @@
 // bwrap と socat の代わりに、一時ディレクトリに置いた偽のコマンドを使う。
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { ConflictError } from "../../../domain/errors";
 import { prepareLinuxSandbox } from "./linux";
@@ -49,16 +49,21 @@ describe.skipIf(process.platform === "win32")("prepareLinuxSandbox", () => {
     expect((e as Error).message).toEndWith("確認してください: setting up uid map: Permission denied");
   });
 
-  test("動けば、読ませない場所とキャッシュのフォルダを本人だけが読める形で作る", async () => {
+  test("動けば、読ませない場所とキャッシュのフォルダを本人だけが読める形で作り、鍵の見える別の場所を返す", async () => {
     onlyCommands({ socat: "exit 0", bwrap: "exit 0" });
     const root = tempDir();
     const secret = path.join(root, "state", "remote");
     const cache = path.join(root, "cache", "pnpm");
-    await prepareLinuxSandbox([cache], [secret]);
+    const alias = path.join(root, "alias");
+    symlinkSync(path.join(root, "state"), alias);
+    const info = path.join(root, "mountinfo");
+    writeFileSync(info, `36 35 98:0 / ${alias} rw - ext4 /dev/root rw\n`);
+    const prepare = () => prepareLinuxSandbox([cache], [secret], undefined, info);
+    expect(await prepare()).toEqual([path.join(alias, "remote")]);
     expect(statSync(secret).mode & 0o777).toBe(0o700);
     expect(existsSync(cache)).toBe(true);
     // もうあってもよい
-    await prepareLinuxSandbox([cache], [secret]);
+    await prepare();
   });
 
   test("取り消しは signal.reason で投げる", async () => {

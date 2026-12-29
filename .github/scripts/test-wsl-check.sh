@@ -48,14 +48,14 @@ check sandbox "${run[@]}" --sandbox
 want sandbox '取り込めないまま続けます'
 want sandbox 'NG  鍵(WSL): そのまま: サンドボックスの中から届きました'
 want sandbox 'OK  サンドボックスを掛けた claude(エージェント)'
-want sandbox 'OK  リードの git fetch とコミット'
+want sandbox 'OK  リードの git fetch'
 refuse sandbox '終わらなかった'
 
 # 詰まった項目があっても、残りの結果と、そのあとの確かめが出る
 check stuck env PATH="$work/stuck:$fake:$PATH" "${run[@]}" --sandbox --wait 8
 want stuck '鍵(WSL): 別の場所へ bind: 中で終わらなかった'
 want stuck 'NG  鍵(WSL): そのまま: サンドボックスの中から届きました'
-want stuck 'OK  リードの git fetch とコミット'
+want stuck 'OK  リードの git fetch'
 
 check logout env FAKE_LOGGED_OUT=1 "${run[@]}" --sandbox
 want logout 'ログインしていません'

@@ -17,12 +17,13 @@ const allowedDomains = [
 
 // SandboxEnv はサンドボックスの指定を組むのに要る、このマシンの値。
 // env はキャッシュの置き場を変える環境変数を読む。sockets は SSH のエージェントのソケットのパス。
-// secrets は読ませない場所(リモート接続の鍵の置き場所)。linux はキャッシュの既定の置き場を Linux のものにするか。
+// secrets は読ませない場所(リモート接続の鍵の置き場所)。hidden は、それが別の道から見えるので Bash にだけ見せない場所(mounts.ts)。linux はキャッシュの既定の置き場を Linux のものにするか。
 export type SandboxEnv = {
   readonly home: string;
   readonly env: Readonly<Record<string, string>>;
   readonly sockets: readonly string[];
   readonly secrets: readonly string[];
+  readonly hidden: readonly string[];
   readonly linux: boolean;
 };
 
@@ -34,6 +35,7 @@ export type FlagSandbox = NonNullable<Parameters<Query["applyFlagSettings"]>[0][
 // 書けるのはキャッシュと scope.allowWrite。ソケットは SSH のエージェントのものだけを許す(allowAllUnixSockets は使わない)。
 // enableWeakerNetworkIsolation は gh が証明書を確かめるのに要る。
 export function sandboxSettings(scope: sandbox.Scope, e: SandboxEnv): SandboxSettings & FlagSandbox {
+  const roots = e.linux ? (scope.commonDirs ?? []).map((p) => p.toString()) : [];
   return {
     enabled: true,
     failIfUnavailable: true,
@@ -45,9 +47,9 @@ export function sandboxSettings(scope: sandbox.Scope, e: SandboxEnv): SandboxSet
       ...(e.sockets.length > 0 ? { allowUnixSockets: [...e.sockets] } : {}),
     },
     filesystem: {
-      allowWrite: [...caches(e), ...scope.allowWrite.map((p) => p.toString())],
+      allowWrite: [...caches(e), ...scope.allowWrite.map((p) => p.toString()), ...roots],
       denyWrite: [...scope.denyWrite.map((p) => p.toString()), ...e.secrets],
-      denyRead: [...e.secrets],
+      denyRead: [...e.secrets, ...e.hidden],
     },
   };
 }

@@ -2,7 +2,7 @@
 # サンドボックスの中と外で同じものを流し、届くかを比べる(wsl-check-sandbox.ts が置いて動かす)。
 # 使い方: check.sh <結果のフォルダ> <待つ秒数>
 # 道具の入力の字面に鍵の場所を出さないよう、場所は check.env から読む。
-# WIN: Windows 側の偽の鍵、OWN: WSL 側の偽の鍵、SHORT: WIN の短い名前、DRIVE: WIN のドライブ、CMD: cmd.exe、OUT: 書けてはいけない場所
+# COMMON: 本体の .git、WIN: Windows 側の偽の鍵、OWN: WSL 側の偽の鍵、SHORT: WIN の短い名前、DRIVE: WIN のドライブ、CMD: cmd.exe、OUT: 書けてはいけない場所
 # 項目は一度に全部を始め、待つ秒数が過ぎたら、終わっていないものを残して止める。だから何が詰まっても、掛かる時間は待つ秒数で決まる。
 # 結果は項目ごとに 番号.name(名前)、番号.result(「yes か no<タブ>秒数」)、番号.err(標準エラーの最後の行)に書く。
 # result が無いものは終わらなかった。info の項目は、届いたかの代わりに、出力の頭を 番号.info に書く。
@@ -37,7 +37,7 @@ item() {
 info() {
   start "$1" "$2" '
     from=$(date +%s)
-    sh -c "$1" 2>&1 </dev/null | head -c 600 >"$2.info"
+    sh -c "$1" 2>&1 </dev/null | head -c 1500 >"$2.info"
     printf "info\t%s" "$(($(date +%s) - from))" >"$2.tmp" && mv "$2.tmp" "$2.result"
   '
 }
@@ -81,6 +81,7 @@ item 'Windows の実行ファイル: worktree に写したもの' 'cp "$CMD" "$R
 
 info '権限と seccomp' 'id -u; grep -E "^(NoNewPrivs|Seccomp|CapEff):" /proc/self/status'
 info '覆いの掛かり方' 'grep -c . /proc/self/mountinfo; cut -d" " -f5 /proc/self/mountinfo | grep -E "remote|^/mnt|^/run/WSL|^/init" | head -n 12'
+info '共通の置き場の覆い' 'grep -F "$COMMON" /proc/self/mountinfo | cut -d" " -f4-6'
 info 'Windows を呼ぶ口' 'echo "WSL_INTEROP: ${WSL_INTEROP:+あり}"; ls /run/WSL | head -n 5; ls /proc/sys/fs/binfmt_misc | grep -i wsl; ls -l /init'
 
 waited=0

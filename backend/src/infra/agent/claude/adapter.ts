@@ -45,7 +45,7 @@ const defaultGitBash = [
 const defaultSpawn: Spawner = (o) => spawnGroup(o.command, o.args, { cwd: o.cwd, env: o.env, signal: o.signal });
 
 type PrepareSandbox = typeof prepareLinuxSandbox;
-const defaultPrepare: PrepareSandbox = process.platform === "linux" ? prepareLinuxSandbox : async () => {};
+const defaultPrepare: PrepareSandbox = process.platform === "linux" ? prepareLinuxSandbox : async () => [];
 
 // ClaudeAdapter は claude を Agent SDK で動かす。bin は claude の実行ファイル(名前なら PATH から探す)。
 // spawn はテストで偽のプロセスに差し替える。ssh はサンドボックスで許すソケットを調べる ssh の実行ファイル。
@@ -105,8 +105,9 @@ export class ClaudeAdapter implements Adapter {
       if (signal?.aborted) throw signal.reason;
     }
     const linux = process.platform === "linux";
-    const sandboxEnv: SandboxEnv = { home: homedir(), env: mergeEnv(envOf(o.env)), sockets, secrets, linux };
-    if (o.sandbox !== undefined) await this.#prepareSandbox(caches(sandboxEnv), secrets, signal);
+    const base: SandboxEnv = { home: homedir(), env: mergeEnv(envOf(o.env)), sockets, secrets, hidden: [], linux };
+    const hidden = o.sandbox === undefined ? [] : await this.#prepareSandbox(caches(base), secrets, signal);
+    const sandboxEnv: SandboxEnv = { ...base, hidden };
     return new ClaudeProcess(
       (parts) =>
         sdkOptions(o, {

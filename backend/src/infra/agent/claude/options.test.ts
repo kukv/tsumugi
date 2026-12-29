@@ -34,6 +34,7 @@ const sandboxEnv = {
   env: {},
   sockets: ["/tmp/agent.sock"],
   secrets: [],
+  hidden: [],
   linux: false,
 };
 

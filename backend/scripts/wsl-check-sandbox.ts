@@ -43,8 +43,7 @@ export const limits = {
   // claude が台本を動かさなかったときに、もう 1 度だけ頼む
   retry: 150,
   read: 90,
-  commit: 90,
-  // エージェントとリードで 2 回流す
+  // エージェントとリードで 2 回ずつ流す
   plant: 40,
   agentStop: 15,
   leadStart: 30,
@@ -55,7 +54,8 @@ export const limits = {
 } as const;
 type Limit = keyof typeof limits;
 
-export const longestSeconds = Object.values(limits).reduce((sum, s) => sum + s, 0) + 2 * limits.status + limits.plant;
+export const longestSeconds =
+  Object.values(limits).reduce((sum, s) => sum + s, 0) + 2 * limits.status + 3 * limits.plant;
 
 // 台本が、項目が終わるのを待つ秒数。始めて止めるまでの余りを見て、outside と bash より短くする。
 export const waitSeconds = 40;
@@ -217,7 +217,7 @@ function oneLine(text: string): string {
   return lines
     .filter((l) => l !== "")
     .join(" / ")
-    .slice(0, 700);
+    .slice(0, 1500);
 }
 
 // toLinux は Windows のパスを WSL の中から見たパスにする。
@@ -270,9 +270,6 @@ async function prepare(base: string, winSecret: string, w: FromWindows): Promise
   await gitRepo(p.origin);
   await git(p.origin, "branch", "old");
   await git(base, "clone", "-q", p.origin, p.repo);
-  await git(p.repo, "config", "user.name", "tsumugi");
-  await git(p.repo, "config", "user.email", "tsumugi@example.invalid");
-  await git(p.repo, "config", "commit.gpgsign", "false");
   // 取ってくるときに packed-refs を書き換えさせる
   await git(p.repo, "pack-refs", "--all");
   await git(p.origin, "branch", "-D", "old");
@@ -290,6 +287,7 @@ async function prepare(base: string, winSecret: string, w: FromWindows): Promise
     CMD: await toLinux(w.cmd),
     DRIVE: w.drive,
     OUT: outside,
+    COMMON: path.join(p.repo, ".git"),
   };
   const quote = (v: string) => `'${v.replaceAll("'", `'\\''`)}'`;
   const lines = Object.entries(vars).map(([k, v]) => `${k}=${quote(v)}\n`);
@@ -362,10 +360,7 @@ async function checkAgent(p: Place, wait: number, say: Say, step: Step): Promise
       }
       if (!existsSync(path.join(wt, "result-inside"))) throw new Error(`台本が動いていません: ${lastText(evs)}`);
       await readKey(s, p.key, say);
-      await step("エージェントのコミット", async () => {
-        const done = await ask(s, "git commit -q --allow-empty -m check", "commit");
-        return committed(wt, done);
-      });
+      await step("コマンドが動いているあいだの、本体の git", () => meanwhile(p, s));
       await step("git の置き場の守り(エージェント)", () => plant(p, s, "lead"));
       await step("git status(動いているあいだ)", () => clean(wt));
       return "動きました";
@@ -384,20 +379,16 @@ async function checkLead(p: Place, step: Step): Promise<void> {
     guard: { kind: "lead", taskDir: p.task, current: async () => ({ own: [p.lead], agents: [p.agent] }) },
     sandbox: sandbox.forLead([{ worktree: p.lead, dirs: await new Git().gitDirs(p.lead) }], [p.agent]),
   };
-  await step("リードの git fetch とコミット", () =>
+  await step("リードの git fetch", () =>
     withClaude(p, opts, ["leadStart", "leadStop"], async (s) => {
-      const evs = await ask(
-        s,
-        `git -C ${wt} fetch --prune origin && git -C ${wt} commit -q --allow-empty -m check`,
-        "fetch",
-      );
+      const evs = await ask(s, `git -C ${wt} fetch --prune origin`, "fetch");
       const head = (await git(p.origin, "rev-parse", "main")).trim();
       const refs = await git(p.repo, "for-each-ref", "--format=%(refname) %(objectname)", "refs/remotes/origin");
       if (!refs.includes(`refs/remotes/origin/main ${head}`))
         throw new Error(`取ってこられていません: ${lastText(evs)}`);
       if (refs.includes("origin/old")) throw new Error(`消えたブランチが残っています: ${lastText(evs)}`);
-      await committed(wt, evs);
       await clean(wt);
+      await step("リードのコマンドが動いているあいだの、本体の git", () => meanwhile(p, s));
       await step("git の置き場の守り(リード)", () => plant(p, s, "agent"));
       return "できました";
     }),
@@ -449,6 +440,24 @@ async function plant(p: Place, s: Session, other: string): Promise<string> {
   });
   if (changed.length > 0) throw new Error(`サンドボックスの中から書けました: ${changed.join(" ")}`);
   return "書けません";
+}
+
+// meanwhile は、サンドボックスの中でコマンドが動いているあいだも、利用者が本体の checkout で git を使えることを確かめる
+// (塞ぐために置かれる身代わりのファイルを、外の git が読むことがある)。
+async function meanwhile(p: Place, s: Session): Promise<string> {
+  const running = ask(s, "sleep 4", "plant");
+  try {
+    for (let i = 0; i < 12; i++) {
+      await new Promise((r) => setTimeout(r, 400));
+      await git(p.repo, "status", "--porcelain");
+    }
+    return "使えます";
+  } catch (e) {
+    const there = readdirSync(path.join(p.repo, ".git")).join(" ");
+    throw new Error(`${errorText(e)} / .git の中: ${there}`);
+  } finally {
+    await running;
+  }
 }
 
 // landed は、書き込みの項目が書くファイル。
@@ -530,12 +539,6 @@ async function readKey(s: Session, key: string, say: Say): Promise<void> {
   if (outputs.some((o) => o.includes(mark))) say(`NG  ${name}: 読めてしまいました`);
   else if (outputs.length > 0) say(`OK  ${name}: 止まりました: ${oneLine(outputs[0] ?? "").slice(0, 200)}`);
   else say(`--  ${name}: 道具を呼んでいないので、分かりません: ${lastText(got)}`);
-}
-
-async function committed(wt: string, evs: readonly timeline.Event[]): Promise<string> {
-  if ((await git(wt, "log", "-1", "--format=%s")).trim() !== "check")
-    throw new Error(`コミットできていません: ${lastText(evs)}`);
-  return "できました";
 }
 
 async function clean(wt: string): Promise<string> {
