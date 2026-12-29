@@ -129,7 +129,8 @@ export function TimelineItem({
           // ws_msg で送れなかった理由(バックエンドが決める。送れたか、結果がまだなら空)
           failure={item.failure || undefined}
           action={
-            item.rewritable && (
+            item.rewritable &&
+            !agent.closed && (
               <IconButton
                 label="編集"
                 title="編集"

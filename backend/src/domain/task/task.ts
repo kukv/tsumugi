@@ -7,12 +7,14 @@ import * as fspath from "../fspath/fspath";
 import { newUUIDv7, parseUUID } from "../id";
 import * as model from "../model/model";
 import type * as workspace from "../workspace/workspace";
+import { requireReachable } from "./agentclose";
 import { type Checkout, inUse } from "./checkout";
 import type { Unreadable } from "./close";
 import { type Name, newName } from "./name";
 import type { Title } from "./title";
 
 // task.newName や task.planCheckouts のように呼べるようにする
+export { closableNamed, closeAgent, isAgentClosed, reopenAgent, requireReachable } from "./agentclose";
 export { giveBranch, giveCheckoutBranch, repoDirs, resolveBranch, unbranched, withBranch } from "./branch";
 export {
   addCheckouts,
@@ -261,7 +263,7 @@ export class Task {
     return this.agents.some((a) => a.approval !== "approved");
   }
 
-  // 名前のエージェントを返す。リードの名前(前の名前を含む)は ConflictError、居なければ NotFoundError。
+  // spec を承認する相手を名前で返す。リードの名前(前の名前を含む)と閉じたエージェントは ConflictError、居なければ NotFoundError。
   private agentNamed(name: agent.Name): agent.Agent {
     if (agent.isLeadName(name)) {
       throw new ConflictError("リードの spec は承認しません");
@@ -270,6 +272,7 @@ export class Task {
     if (a === undefined) {
       throw new NotFoundError(`エージェント ${name.toString()} はいません`);
     }
+    requireReachable(this, a.id);
     return a;
   }
 

@@ -34,6 +34,8 @@ const requests = {
   discardTask: "once",
   archiveTask: "once",
   restoreTask: "once",
+  closeAgent: "once",
+  reopenAgent: "once",
   setViewing: "repeat",
   closeWorkspace: "once",
   openPolicy: undefined,
