@@ -223,6 +223,7 @@ Claude Code は Claude Agent SDK で動かす（`backend/src/infra/agent/claude/
   - 利用者が自分の Claude の設定で開けた場合（`sandbox.filesystem.allowRead`、`filesystem.disabled`）。
   - Windows で、共有名（UNC）を使って親のフォルダを指した検索。
   - 判定の直後のリンクの差し替えと、tsumugi の外で動かすアプリ。
+  - Claude Code 自身がファイルを読み込む経路（発言の `@ファイル` など）はフックを通らず、拒否の決まりだけが頼り。パスを独自の書き方で受けて自分で開く道具も、判定では見分けられない。
 - 役割の指示は短い文にする（「あなたはこのタスクのエージェント X。作業の前に `tsumugi:agent-rules` スキルを使う」、リードなら「作業の前に `tsumugi:lead` スキルを使う」など）。後ろに、ワークスペースの方針の自分の役割の節を足す（6.5 節）。詳しい進め方は、同梱プラグインのスキルに書く。リポにファイルは書かない。
 - **版の扱い**: 入出力の形は SDK に任せる。動作を確かめた Claude Code の版（`version.ts` の `testedVersion`。SDK 0.3.358 が同梱する 2.1.358）を記録し、起動時に `claude --version` を見て、違っていれば警告を出す（アプリの起動は止めない。エージェントの起動に要る最低の版は、上の起動前の確認で見る）。
   - SDK のメッセージを録った見本ファイル（`backend/src/infra/agent/claude/testdata/`。`backend/scripts/claude-record.ts` で録り直す）を使って、読み取り部分をテストする。前の版の見本と試作スクリプトは `docs/fixtures/` にある。

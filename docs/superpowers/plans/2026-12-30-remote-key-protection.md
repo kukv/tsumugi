@@ -18,7 +18,7 @@ tsumugi が動かすリードとエージェントは、アプリのデータの
 1. 親のフォルダを指した検索: **断る(おすすめ)**。代わりに、ホーム全体や `/` を Grep・Glob で探せなくなる。リポや添付の検索には影響しない。通すと、検索の結果に鍵が出る。
 2. Bash のコマンドの字面: **`dev.kukv.tsumugi/remote` と書いたものだけ断る(おすすめ)**。うっかりと素直な読み取りは止まる。守りの境目にはならない。弱点は上の 1。誤って断るのは、この文字列をコミットの文や `grep` に書いたとき(主に tsumugi 自身の開発)。変数や `cd` まで追う案は、2026-12-27 に「字面のガードは追いつかない」と決めたので勧めない。
 3. Claude Code 自身の拒否の決まり(`Read(...)`・`Edit(...)`)も重ねる: **重ねる(おすすめ)**。公式の文書では、発言の中の `@ファイル` はフックを通らずに添付される。`ws_msg` で `@鍵のパス` を送ると、ガードだけでは素通りする恐れがある。拒否の決まりは `@` にも効く(公式に「最善努力」とある)。
-4. 本物の claude での確認: Task 4 で `backend/scripts/claude-smoke.ts` に確認を足す。利用枠を少し使い、私のサンドボックスの中では流せないので、**利用者に 1 回流してもらいたい**。CI には本物の claude が無い。流すまでは「`denyRead` が実際に効く」「フォルダがまだ無いときにも効く」は未確認。
+4. 本物の claude での確認: Task 4 で `backend/scripts/claude-smoke.ts` に確認を足す。利用枠を少し使い、手元のサンドボックスの中では流せないので、**利用者に 1 回流してもらいたい**。CI には本物の claude が無い。流すまでは「`denyRead` が実際に効く」「フォルダがまだ無いときにも効く」は未確認。
 
 ## 調べて分かったこと
 
@@ -26,7 +26,7 @@ tsumugi が動かすリードとエージェントは、アプリのデータの
 - 今は読み取りを塞いでいない。フックの matcher は `Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell|Monitor|Agent`(`infra/agent/claude/hook.ts`)。サンドボックスには `allowWrite` と `denyWrite` しか渡していない(`infra/agent/claude/sandbox.ts`)。
 - Read と Grep・Glob が受けるパスは `file_path` と `path`。Glob の `pattern` は絶対パスや `..` でも書けるので、これも見る。
 - パスを受けるほかのツール: Artifact(`file_path`、`file_paths`、`files`、`root`)、Projects(`local_path`)、Workflow(`scriptPath`)、MCP のツール。今後も増えるので、ツールの一覧ではなく全ツールを見る。
-- ガードの Unix の比べ方は大文字と小文字を区別する(tsumugi-4 の指摘どおり)。
+- ガードの Unix の比べ方は大文字と小文字を区別する(通信を作る側 の指摘どおり)。
 - リードには、エージェントやリポが増えるたびにサンドボックスの範囲を送り直している。送り直しにも `denyRead` を入れる必要がある。
 
 macOS の一時フォルダの偽物で試した(Bun 1.5.0):
@@ -35,9 +35,9 @@ macOS の一時フォルダの偽物で試した(Bun 1.5.0):
 
 確かめていない: `denyRead` の動き全部(型と説明だけ確認)、Windows での動き全部(CI で確かめる)、`@ファイル` が `ws_msg` 経由で開くか。
 
-tsumugi-4 の指摘の扱い: 6 件とも入れた(matcher と親フォルダ = Task 1・2、Artifact とほかのツール = Task 1・2、大文字と小文字 = Task 1、`denyRead` = Task 3、設計書の文 = Task 5、一時ファイルも `remote/` の中なのでフォルダごと守れば足りる)。
+通信を作る側 の指摘の扱い: 6 件とも入れた(matcher と親フォルダ = Task 1・2、Artifact とほかのツール = Task 1・2、大文字と小文字 = Task 1、`denyRead` = Task 3、設計書の文 = Task 5、一時ファイルも `remote/` の中なのでフォルダごと守れば足りる)。
 
-## 通信を作る側(tsumugi-4)への約束
+## 通信を作る側への約束
 
 ```ts
 // backend/src/infra/config/config.ts
@@ -214,7 +214,7 @@ readonly hidden: readonly fspath.Abs[]; // 読ませず、書かせないフォ�
 **Files:** Modify `.claude/rules/backend-external.md`、`docs/design.md`、`docs/superpowers/specs/2026-12-29-direct-remote-session-design.md`
 - [ ] `backend-external.md`:「ガード」の matcher の行を「PreToolUse のフックは全ツールに掛ける(matcher を付けない)。担当の範囲の判定は編集とシェルと Agent だけ、鍵の置き場所の判定は全ツール」に直す。「鍵の置き場所(`config.remoteDir`)は、設定に関わらず、読み書きのどちらも断る。比べるときは OS を問わず大文字と小文字を区別しない」を足す。「サンドボックス」に「鍵の置き場所は読み取りも塞ぎ、送り直すときも外さない」を足す。Why と How to apply を合わせる。
 - [ ] `docs/design.md`: 保存ファイルの所に `remote/`、サンドボックスの節に読み取りの塞ぎと残る穴、フックの表に全ツールへの判定を足す。
-- [ ] リモート接続の設計書: 「今はガードもサンドボックスも読み取りを制限していないので、PR 2 で両方に足す。…matcher の決まりも、PR 2 で変える。」だけを、今の形に直す。ほかは tsumugi-4 が直すので触らない。
+- [ ] リモート接続の設計書: 「今はガードもサンドボックスも読み取りを制限していないので、PR 2 で両方に足す。…matcher の決まりも、PR 2 で変える。」だけを、今の形に直す。ほかは 通信を作る側 が直すので触らない。
 - [ ] Commit `docs: 鍵の置き場所の守り方を、決まりと設計書に書く`
 
 ### Task 6: 仕上げ
