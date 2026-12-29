@@ -61,6 +61,16 @@ describe("mentionsSecret", () => {
     expect(mentionsSecret(command, secret, "unix")).toBe(want);
   });
 
+  test.each([
+    ["type C:\\Users\\me\\AppData\\Roaming\\dev.kukv.tsumugi\\remote\\key", true],
+    ["type %APPDATA%\\DEV.KUKV.TSUMUGI\\Remote\\key", true],
+    ["type %APPDATA%\\dev.kukv.tsumugi\\remote.\\key", true],
+    ["cat x/dev.kukv.tsumugi/remote./key", true],
+    ["type %APPDATA%\\dev.kukv.tsumugi\\remote.json", false],
+  ])("windows: %s", (command, want) => {
+    expect(mentionsSecret(command, winSecret, "windows")).toBe(want);
+  });
+
   test("守るフォルダの末尾 2 要素を引数から取る", () => {
     expect(mentionsSecret("cat a/b/key", "/x/a/b", "unix")).toBe(true);
     expect(mentionsSecret("cat dev.kukv.tsumugi/remote", "/x/a/b", "unix")).toBe(false);
@@ -145,9 +155,29 @@ describe("secretTargets", () => {
     expect(win("Glob", { pattern: "C:\\*" })).toEqual([tree("C:/repo"), tree("C:/")]);
   });
 
-  test.each(["*/../../x", "a/{..,b}/x"])("Glob の pattern の記号より後ろに .. があれば undefined: %s", (pattern) => {
-    expect(unix("Glob", { pattern })).toBeUndefined();
+  test.each<[string, string]>([
+    ["/Users/me/Library/Application\\ Support/x/*", "/Users/me/Library"],
+    ["/Users/me/Library/rem@(ote)/*", "/Users/me/Library"],
+    ["/Users/me/Library/x)/y", "/Users/me/Library"],
+  ])("Glob の pattern: \\ と括弧の手前で切る: %s", (pattern, want) => {
+    expect(unix("Glob", { path: "/p", pattern })).toEqual([tree("/p"), tree(want)]);
   });
+
+  test("Glob の pattern の .. は、1 つの要素のときだけ断る", () => {
+    expect(unix("Glob", { pattern: "app/[...slug]/page.tsx" })).toEqual([tree("/repo"), tree("/repo/app")]);
+    expect(unix("Glob", { pattern: "*/a..b" })).toEqual([tree("/repo")]);
+  });
+
+  test.each(["C:*", "c:x"])("Glob の pattern: Windows のドライブの相対で / が無ければ undefined: %s", (pattern) => {
+    expect(win("Glob", { pattern })).toBeUndefined();
+  });
+
+  test.each(["*/../../x", "a/{..,b}/x", "a/{b,..}", "*/.."])(
+    "Glob の pattern の記号より後ろに .. があれば undefined: %s",
+    (pattern) => {
+      expect(unix("Glob", { pattern })).toBeUndefined();
+    },
+  );
 
   test.each(["Bash", "PowerShell", "Monitor"])("%s はパスを取り出さない", (tool) => {
     expect(unix(tool, { command: "cat /a" })).toEqual([]);
@@ -172,6 +202,16 @@ describe("secretTargets", () => {
     expect(unix("mcp__x__y", { uri: "file://localhost/a" })).toEqual([tree("/a")]);
     expect(unix("mcp__x__y", { uri: "file:///a/100%" })).toEqual([tree("/a/100%")]);
     expect(win("mcp__x__y", { uri: "file:///C:/x" })).toEqual([tree("C:/x")]);
+    expect(win("mcp__x__y", { uri: "file://C:/x" })).toEqual([tree("C:/x")]);
+    expect(win("mcp__x__y", { uri: "file:/C:/x" })).toEqual([tree("C:/x")]);
+  });
+
+  test("ほかの道具の / が 1 つの file: も外す", () => {
+    expect(unix("mcp__x__y", { uri: "file:/a/b%20c" })).toEqual([tree("/a/b c")]);
+  });
+
+  test("ほかの道具の file: の壊れた % があっても、正しい %XX は解く", () => {
+    expect(unix("mcp__x__y", { uri: "file:///a%20b/100%/%E3%81%82%zz" })).toEqual([tree("/a b/100%/あ%zz")]);
   });
 
   test("ほかの道具の、パスと見ない文字列は飛ばす", () => {

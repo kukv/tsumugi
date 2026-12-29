@@ -63,7 +63,7 @@ export function mentionsSecret(text: string, secret: string, style: PathStyle): 
     return foldName(t)
       .split(needle)
       .slice(1)
-      .some((rest) => !/^[a-z0-9._-]/.test(rest));
+      .some((rest) => !/^\.*[a-z0-9_-]/.test(rest));
   });
 }
 
@@ -111,6 +111,10 @@ function searchTargets(
   if (typeof pattern !== "string") {
     return undefined;
   }
+  // C:* のようなドライブの相対は、どこを探すか分からない
+  if (style === "windows" && /^[A-Za-z]:[^/\\]*$/.test(pattern)) {
+    return undefined;
+  }
   const folder = globFolder(canon(style, pattern));
   if (folder === undefined) {
     return undefined;
@@ -126,13 +130,14 @@ function searchTargets(
 }
 
 // Glob の pattern のうち、最初の記号より手前のフォルダを返す。記号が無ければ全体。
-// 記号より後ろに .. があると、どこを探すか分からないので undefined。
+// \ と括弧は、エスケープや extglob で名前を変えるので記号とみなす。
+// 記号より後ろに .. の要素があると、どこを探すか分からないので undefined。
 function globFolder(pattern: string): string | undefined {
-  const at = pattern.search(/[*?[{]/);
+  const at = pattern.search(/[*?[{()\\]/);
   if (at < 0) {
     return pattern;
   }
-  if (pattern.slice(at).includes("..")) {
+  if (/(^|[/{,])\.\.(?=$|[/},])/.test(pattern.slice(at))) {
     return undefined;
   }
   const head = pattern.slice(0, pattern.lastIndexOf("/", at) + 1);
@@ -159,18 +164,20 @@ function stringTargets(input: unknown, cwd: string, home: string, style: PathSty
   return path === undefined ? [] : [{ path, covers: true }];
 }
 
-// file:// の URL をパスにする。それ以外はそのまま返す。
+// file:// と file:/ の URL をパスにする。それ以外はそのまま返す。
 function fromFileUrl(s: string, style: PathStyle): string {
-  const prefix = /^file:\/\/(localhost(?=\/))?/i.exec(s);
+  const prefix = /^file:(\/\/(localhost(?=\/))?|(?=\/))/i.exec(s);
   if (prefix === null) {
     return s;
   }
-  let p = s.slice(prefix[0].length);
-  try {
-    p = decodeURIComponent(p);
-  } catch {
-    // % の並びが壊れていれば、解かずに使う
-  }
+  // % の並びが壊れていても、解ける %XX の並びは解く
+  const p = s.slice(prefix[0].length).replace(/(%[0-9a-f]{2})+/gi, (run) => {
+    try {
+      return decodeURIComponent(run);
+    } catch {
+      return run;
+    }
+  });
   // file:///C:/x の先頭の / を除く
   return style === "windows" && /^\/[A-Za-z]:/.test(p) ? p.slice(1) : p;
 }
