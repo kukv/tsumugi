@@ -162,6 +162,12 @@ export async function usedBranches(commonDir: string): Promise<string[]> {
   return [...refs].map((r) => r.slice("refs/heads/".length));
 }
 
+// followed は、names のブランチと、それが記号参照のときに指す先を、途中のものも全部返す。
+export async function followed(commonDir: string, names: readonly string[]): Promise<string[]> {
+  const refs = await Promise.all(names.map((n) => chain(commonDir, commonDir, `ref: refs/heads/${n}`)));
+  return [...new Set(refs.flat())].map(shortRef);
+}
+
 // chain は、file に書いてある text から記号参照をたどり、通った参照を返す。SHA か、ばらのファイルの無い参照で終わる
 // (packed-refs に記号参照は入らない)。refs/heads/ の外に出るか、段が多すぎれば、たどれないので投げる。
 async function chain(commonDir: string, file: string, text: string): Promise<string[]> {
@@ -189,29 +195,32 @@ async function chain(commonDir: string, file: string, text: string): Promise<str
   return refs;
 }
 
-// requireExact は、参照 ref のばらのファイルと reflog を git が消しても、違う名前のものが消えないことを確かめる。
+// requireExact は、git が参照 ref を消すときに、違う名前のものまで消さないことを確かめる。refs はばらのファイル、logs は reflog を見る。
 // 途中のフォルダがリンクでなく、ファイルシステムが別の書き方の名前(大文字と小文字の違いなど)を同じとみなしていないこと。
 // ばらのファイルが無ければ(packed-refs だけにあれば)、git は名前を文字どおりに比べる。
-export async function requireExact(commonDir: string, ref: string): Promise<void> {
-  for (const under of ["", "logs"]) {
-    let dir = path.join(commonDir, under);
-    const parts = ref.split("/");
-    for (const [i, part] of parts.entries()) {
-      const at = path.join(dir, part);
-      const st = await lstat(at).catch(() => undefined);
-      if (st === undefined) break;
-      const names = await readdir(dir);
-      if (!names.includes(part)) {
-        const real = (await sameFile(dir, names, at))[0];
-        const similar = real === undefined ? "" : [...parts.slice(0, i), real, ...parts.slice(i + 1)].join("/");
-        throw new NotFoundError(
-          `${shortRef(ref)} はありません${similar === "" ? "" : `。似た名前の ${shortRef(similar)} があります`}`,
+export async function requireExact(commonDir: string, ref: string, of: "refs" | "logs"): Promise<void> {
+  let dir = of === "logs" ? path.join(commonDir, "logs") : commonDir;
+  const parts = ref.split("/");
+  for (const [i, part] of parts.entries()) {
+    const at = path.join(dir, part);
+    const st = await lstat(at).catch(() => undefined);
+    if (st === undefined) return;
+    const names = await readdir(dir);
+    if (!names.includes(part)) {
+      const real = (await sameFile(dir, names, at))[0] ?? part;
+      if (of === "logs") {
+        throw new ConflictError(
+          `${shortRef(ref)} を消すと、違う名前の reflog まで消えるので消せません。確認してください: ${path.join(dir, real)}`,
         );
       }
-      const last = i === parts.length - 1;
-      if (!st.isDirectory() && !(last && st.isFile())) throw bad(at);
-      dir = at;
+      const similar = shortRef([...parts.slice(0, i), real, ...parts.slice(i + 1)].join("/"));
+      throw new NotFoundError(
+        `${shortRef(ref)} はありません${real === part ? "" : `。似た名前の ${similar} があります`}`,
+      );
     }
+    const last = i === parts.length - 1;
+    if (!st.isDirectory() && !(last && st.isFile())) throw bad(at);
+    dir = at;
   }
 }
 

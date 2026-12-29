@@ -62,7 +62,9 @@ export type FoundRef = {
   readonly sha: string;
   // 本体か worktree でチェックアウト中か、rebase か bisect の途中のブランチ。
   readonly inUse: readonly string[];
-  // 守るブランチ(keptBranches、inUse、origin のデフォルトブランチ)のうち、書き方は違うが、本体のファイルシステムでは同じになるもの。
+  // keptBranches と origin のデフォルトブランチと、それが記号参照のときに指す先。タグなら空。
+  readonly aimed: readonly string[];
+  // 守るブランチ(inUse と aimed)のうち、書き方は違うが、本体のファイルシステムでは同じになるもの。
   readonly same: readonly string[];
   // タグでは聞かないので undefined。
   readonly origin: Asked | undefined;
@@ -80,11 +82,14 @@ export function approveDelete(target: LocalRef, found: FoundRef, force: boolean)
   }
   if (found.same.length > 0) {
     throw new ConflictError(
-      `${name} は、使用中かデフォルトのブランチ ${found.same.join("、")} と同じファイルなので消せません`,
+      `${name} は、使用中か、担当かデフォルトのブランチ ${found.same.join("、")} と同じファイルなので消せません`,
     );
   }
   const { origin } = found;
   if (origin?.kind === "answered" && origin.defaultBranch === name) throw new ConflictError(isDefault(target.name));
+  if (found.aimed.includes(name)) {
+    throw new ConflictError(`${name} は、担当かデフォルトのブランチが記号参照で指しているので消せません`);
+  }
   if (force) return;
   const anyway = `それでも消すなら、force に unmerged を渡してください（今の値は ${found.sha}）`;
   if (origin?.kind !== "answered") {

@@ -456,6 +456,7 @@ export class HostGit implements TaskHostGit {
   foundRef: task.FoundRef = {
     sha: "a".repeat(40),
     inUse: [],
+    aimed: [],
     same: [],
     origin: { kind: "answered", defaultBranch: "main", merged: true, stale: false },
   };

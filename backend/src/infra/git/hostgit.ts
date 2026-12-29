@@ -23,6 +23,7 @@ import {
   checkAlternates,
   configEnv,
   expandHome,
+  followed,
   type Layout,
   layoutOf,
   readSettings,
@@ -216,14 +217,16 @@ export class HostGit implements AppHostGit {
   ): Promise<task.FoundRef> {
     return this.work(p, signal, async (w) => {
       const { commonDir } = w.layout;
-      await requireExact(commonDir, refOf(target));
+      await requireExact(commonDir, refOf(target), "refs");
       const sha = await this.resolve(w, refOf(target), signal);
+      await requireExact(commonDir, refOf(target), "logs");
       const origin = target.kind === "tag" ? undefined : await this.ask(w, sha, force, signal);
       // 通信で待つことがあるので、使っている所は最後に見る
       const inUse = await usedBranches(commonDir);
       const main = origin?.kind === "answered" ? (origin.defaultBranch ?? []) : [];
-      const names = target.kind === "tag" ? [] : [...kept, ...inUse].concat(main);
-      return { sha, inUse, origin, same: await sameRef(commonDir, target.name.toString(), names) };
+      const aimed = target.kind === "tag" ? [] : await followed(commonDir, [...kept].concat(main));
+      const names = target.kind === "tag" ? [] : [...inUse, ...aimed];
+      return { sha, inUse, aimed, origin, same: await sameRef(commonDir, target.name.toString(), names) };
     });
   }
 
@@ -252,7 +255,7 @@ export class HostGit implements AppHostGit {
   async deleteRef(p: Place, target: task.LocalRef, sha: string, signal?: AbortSignal): Promise<void> {
     await this.work(p, signal, async (w) => {
       // 調べたあとに置き換えられていないかを、消す直前にもう 1 度見る
-      await requireExact(w.layout.commonDir, refOf(target));
+      for (const of of ["refs", "logs"] as const) await requireExact(w.layout.commonDir, refOf(target), of);
       await this.write(w, ["update-ref", "--no-deref", "-d", refOf(target), sha], signal);
     });
   }

@@ -80,7 +80,7 @@ describe("approveDelete", () => {
   const old: task.LocalRef = { kind: "branch", name: mustBranch("old") };
   const answered = { kind: "answered", defaultBranch: "main", merged: true, stale: false } as const;
   const check = (over: Partial<task.FoundRef>, force = false, target = old) =>
-    task.approveDelete(target, { sha, inUse: [], same: [], origin: answered, ...over }, force);
+    task.approveDelete(target, { sha, inUse: [], aimed: [], same: [], origin: answered, ...over }, force);
   const refused = (over: Partial<task.FoundRef>, force = false) => {
     const e = thrown(() => check(over, force));
     expect(e).toBeInstanceOf(ConflictError);
@@ -100,8 +100,12 @@ describe("approveDelete", () => {
     expect(task.keptBranches(post, [t]).toSorted()).toEqual(["feature/login", "lead-work", "main"]);
   });
 
+  test("守るブランチが記号参照で指すものは、force でも断る", () => {
+    for (const force of [false, true]) expect(refused({ aimed: ["main", "old"] }, force)).toContain("記号参照");
+  });
+
   test("origin のデフォルトブランチが分からなければ、記録だけで見たとする", () => {
-    const of = (origin: task.FoundRef["origin"]) => task.onlyRecorded({ sha, inUse: [], same: [], origin });
+    const of = (origin: task.FoundRef["origin"]) => task.onlyRecorded({ sha, inUse: [], aimed: [], same: [], origin });
     expect([
       of(answered),
       of(undefined),
