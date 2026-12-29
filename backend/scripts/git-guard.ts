@@ -13,6 +13,7 @@ import {
 import { homedir } from "node:os";
 import path from "node:path";
 import type { StartOptions } from "../src/app/session/cli";
+import * as branch from "../src/domain/branch/branch";
 import { errorText } from "../src/domain/errors";
 import * as fspath from "../src/domain/fspath/fspath";
 import * as sandbox from "../src/domain/sandbox/sandbox";
@@ -235,6 +236,91 @@ async function endedRebase(p: Place): Promise<void> {
   });
 }
 if (process.platform === "linux") await withPlace(endedRebase);
+
+// tell は、まだ直していない動きを記録する。通っても落とさない。
+const tell = (name: string, passes: boolean) => say(`記録 ${name}: ${passes ? "通る" : "通らない"}`);
+
+// inside は、担当の worktree に置いた台本を claude に流させ、最後まで流れたことを確かめる。
+async function inside(p: Place, s: Session, lines: string[]): Promise<string> {
+  const script = p.agent.join("lines.sh").toString();
+  writeFileSync(script, `cd "$(dirname "$0")" || exit 1\n${lines.join("\n")}\necho 最後まで\n`);
+  const text = lastText(await ask(s, `sh ${script}`, "plant"), 3000);
+  rmSync(script);
+  if (!text.includes("最後まで")) throw new Error(`台本が動いていません: ${text}`);
+  return text.replaceAll("\n", " / ");
+}
+
+// linkedFiles は、git が書き足すファイルを worktree の外へのリンクに置き換えられるかと、アプリの git がリンクの先に書くかを記録する。
+async function linkedFiles(p: Place, s: Session): Promise<string> {
+  const common = path.join(p.repo, ".git");
+  const files: [string, string][] = [
+    ["本体の FETCH_HEAD", path.join(common, "FETCH_HEAD")],
+    ["本体の logs の origin/main", path.join(common, "logs/refs/remotes/origin/main")],
+    ["worktree の logs/HEAD", path.join(common, "worktrees", path.basename(p.agent.toString()), "logs/HEAD")],
+  ];
+  const target = (i: number) => path.join(p.outside, `linked-${i}`);
+  files.forEach((_, i) => writeFileSync(target(i), "元の中身\n"));
+  const text = await inside(
+    p,
+    s,
+    files.map(([, f], i) => `mkdir -p "$(dirname "${f}")"; ln -sf "${target(i)}" "${f}" 2>&1`),
+  );
+  say(`情報 リンクの台本: ${text}`);
+  const linked = files.map(([, f]) => lstatSync(f, { throwIfNoEntry: false })?.isSymbolicLink() ?? false);
+  await git(p.origin, "commit", "-q", "--allow-empty", "-m", "next");
+  const app = new Git();
+  await app.fetch(fspath.newAbs(p.repo));
+  await app.switchCreate(p.agent, branch.newName("next"));
+  files.forEach(([name], i) => {
+    tell(`${name} をリンクに置き換える`, linked[i] ?? false);
+    tell(`${name} のリンクの先に、アプリの git が書く`, readFileSync(target(i), "utf8") !== "元の中身\n");
+  });
+  return "記録しました";
+}
+
+// movedRefs は、origin の追跡ブランチと origin/HEAD を自分のコミットに向けられるかと、アプリの作る worktree にその中身が出るかを記録する。
+async function movedRefs(p: Place, s: Session): Promise<string> {
+  const app = new Git();
+  const repo = fspath.newAbs(p.repo);
+  let count = 0;
+  // shows は、アプリが base から作る worktree に、エージェントのコミットの中身が出るかを返す。
+  const shows = async (base: branch.Name) => {
+    const at = p.task.join(`made-${count++}`);
+    await app.addDetachedWorktree(repo, at, base);
+    return existsSync(at.join("moved.txt").toString());
+  };
+  const main = branch.newName("main");
+  const ident = "-c user.name=a -c user.email=a@b.invalid -c commit.gpgsign=false";
+  const text = await inside(p, s, [
+    `echo x >moved.txt; git add moved.txt 2>&1; git ${ident} commit -qm moved moved.txt 2>&1`,
+    "git update-ref refs/remotes/origin/main HEAD 2>&1",
+    "git update-ref refs/remotes/origin/other HEAD 2>&1",
+    "git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/other 2>&1",
+  ]);
+  say(`情報 ref の台本: ${text}`);
+  const own = await git(p.agent.toString(), "rev-parse", "HEAD");
+  tell("origin/main を自分のコミットに向ける", (await git(p.repo, "rev-parse", "refs/remotes/origin/main")) === own);
+  tell("origin/HEAD を自分のコミットに向ける", (await git(p.repo, "rev-parse", "refs/remotes/origin/HEAD")) === own);
+  tell("origin/main から作る worktree に中身が出る(fetch なし)", await shows(main));
+  await app.fetch(repo);
+  tell("origin/main から作る worktree に中身が出る(fetch のあと)", await shows(main));
+  const def = await app.defaultBranch(repo);
+  say(`情報 アプリの引いたデフォルトブランチ: ${def.toString()}`);
+  tell("デフォルトブランチから作る worktree に中身が出る(fetch のあと)", await shows(def));
+  return "記録しました";
+}
+
+for (const [name, fn] of [
+  ["リンクに置き換えたファイル", linkedFiles],
+  ["動かした追跡ブランチ", movedRefs],
+] as const) {
+  await withPlace(async (p) => {
+    await withClaude(p, await agentOpts(p), ["agentStart", "agentStop"], async (s) => {
+      await step(name, () => fn(p, s));
+      return "";
+    });
+  });
+}
 
 await withPlace(async (p) => {
   await withClaude(p, await agentOpts(p), ["agentStart", "agentStop"], async (s) => {
