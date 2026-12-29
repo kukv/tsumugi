@@ -1,7 +1,7 @@
 import { type ClipboardEvent, type DragEvent, useState } from "react";
 import { useApp } from "../../app/AppProviders";
 import { showNotice } from "../../app/notice";
-import { attach, discard, filesOf, pastesFiles } from "./attach";
+import { attach, attachText, discard, filesOf, pastesFiles, pastesLongText } from "./attach";
 import { type Drafts, useDraftFiles } from "./drafts";
 
 // 書きかけの添付。選ぶ・貼り付ける・ドロップする・外す。onEdit は足すか外す前に呼ぶ
@@ -34,9 +34,16 @@ export function useAttachments(agentId: string, drafts: Drafts, onEdit: () => vo
     remove,
     dragging,
     onPaste: (e: ClipboardEvent) => {
-      if (!pastesFiles(e.clipboardData)) return;
+      if (pastesFiles(e.clipboardData)) {
+        e.preventDefault();
+        addFrom(e.clipboardData);
+        return;
+      }
+      const text = e.clipboardData.getData("text/plain");
+      if (!pastesLongText(text, files)) return;
       e.preventDefault();
-      addFrom(e.clipboardData);
+      onEdit();
+      void attachText(api, drafts, agentId, text, showNotice);
     },
     dropHandlers: {
       onDragOver: (e: DragEvent) => {
