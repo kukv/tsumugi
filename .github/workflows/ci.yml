@@ -206,6 +206,10 @@ jobs:
           npm pack --silent "${CLAUDE_PACKAGE}@${version}" && tar xzf ./*.tgz
           "${GITHUB_WORKSPACE}/.github/scripts/test-git-guard.sh" "${PWD}/package/claude"
 
+      - name: Test signing relay
+        if: always()
+        run: ../.github/scripts/test-git-guard.sh "${RUNNER_TEMP}/claude/package/claude" git-relay.ts
+
   wsl-check-windows:
     # 利用者が PowerShell に貼るもの(.github/scripts/wsl-check.ps1)で js が差し替わり、中の側まで引数が届くことを確かめる。
     # wsl.exe は偽物で、中の側も Windows で動く。bubblewrap が無いと言われるところまで進めばよい
