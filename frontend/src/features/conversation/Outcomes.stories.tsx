@@ -66,10 +66,19 @@ export const CI失敗: Story = {
   ],
 };
 
-// 終わった PR に CI は出さない
-export const マージ済み: Story = {
-  args: { rows: [sampleTeamOutcome] },
-  decorators: [withApi({ pullRequest: async () => ({ ...samplePullRequest, state: "merged", ci: "success" }) })],
+// 終わった行は「完了」にたたむ。終わった PR に CI は出さない
+export const 完了あり: Story = {
+  decorators: [
+    withApi({
+      pullRequest: async (id) =>
+        id === sampleTeamOutcome.agentId
+          ? { ...samplePullRequest, state: "merged", ci: "success" }
+          : sampleNoPullRequest,
+    }),
+  ],
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await within(canvasElement).findByRole("button", { name: "完了 1" }));
+  },
 };
 
 // 名前だけを出す

@@ -3,7 +3,8 @@ import { type ChangesView, errorMessage, type OutcomeView, type PullRequestView 
 import { useApp } from "../../app/AppProviders";
 import { Button } from "../../ui/Button";
 import { cx } from "../../ui/cx";
-import { useChanges, usePullRequest, useRequestPullRequest, useSettledError } from "./useOutcome";
+import { Disclosure } from "../../ui/Disclosure";
+import { useChanges, useOutcomeGroups, usePullRequest, useRequestPullRequest, useSettledError } from "./useOutcome";
 
 // PR の状態の文言。開いている PR はレビューの状態で言い分ける。空は PR が無いときの値で、ここには来ない
 const stateLabels: Record<Exclude<PullRequestView["state"], "open">, string> = {
@@ -128,18 +129,30 @@ function OutcomeRow({ row }: { row: OutcomeView }) {
   );
 }
 
+function OutcomeRows({ rows }: { rows: OutcomeView[] }) {
+  return (
+    <ul className="m-0 flex list-none flex-col gap-2 p-0">
+      {rows.map((row) => (
+        <OutcomeRow key={`${row.agentId}/${row.worktree}`} row={row} />
+      ))}
+    </ul>
+  );
+}
+
 // ブランチを切った worktree ごとの成果(差分、PR、CI)。並べ替えると押そうとしたボタンが動くので、並びは変えない。
-// どの行を出すかはバックエンドが決める
+// どの行を出すかはバックエンドが決め、終わった行は下にたたむ
 export function Outcomes({ rows }: { rows: OutcomeView[] }) {
+  const { active, finished } = useOutcomeGroups(rows);
   if (rows.length === 0) return null;
   return (
     <section className="flex shrink-0 flex-col gap-2 pt-2">
       <h2 className="m-0 px-1.5 text-ui font-semibold text-ink">成果</h2>
-      <ul className="m-0 flex list-none flex-col gap-2 p-0">
-        {rows.map((row) => (
-          <OutcomeRow key={`${row.agentId}/${row.worktree}`} row={row} />
-        ))}
-      </ul>
+      {active.length > 0 && <OutcomeRows rows={active} />}
+      {finished.length > 0 && (
+        <Disclosure quiet flush summary={<span>完了 {finished.length}</span>}>
+          <OutcomeRows rows={finished} />
+        </Disclosure>
+      )}
     </section>
   );
 }

@@ -1,5 +1,13 @@
-import { type QueryClient, useMutation, useMutationState, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  type QueryClient,
+  useMutation,
+  useMutationState,
+  useQueries,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useState } from "react";
+import type { Api, OutcomeView, PullRequestView } from "../../api/client";
 import { useApp } from "../../app/AppProviders";
 import { queryKeys } from "../../app/queryKeys";
 
@@ -18,14 +26,36 @@ export function useChanges(agentId: string, worktree: string) {
   });
 }
 
+const pullRequestQuery = (api: Api, agentId: string, worktree: string) => ({
+  queryKey: queryKeys.pullRequest(agentId, worktree),
+  queryFn: () => api.pullRequest(agentId, worktree),
+});
+
 // ブランチの PR と、レビューと CI のまとめ。ターンが終わったときにも取り直す
 export function usePullRequest(agentId: string, worktree: string) {
   const { api } = useApp();
   return useQuery({
-    queryKey: queryKeys.pullRequest(agentId, worktree),
-    queryFn: () => api.pullRequest(agentId, worktree),
+    ...pullRequestQuery(api, agentId, worktree),
     refetchInterval: pullRequestInterval,
   });
+}
+
+// 行を、並びを保ったまま、進行中と終わったものに分ける。
+// 間隔をおいた取り直しは、見えている行(usePullRequest)だけがする。たたんだ行のために gh を呼び続けない
+export function useOutcomeGroups(rows: OutcomeView[]): { active: OutcomeView[]; finished: OutcomeView[] } {
+  const { api } = useApp();
+  const pullRequests = useQueries({
+    queries: rows.map(({ agentId, worktree }) => pullRequestQuery(api, agentId, worktree)),
+  });
+  const done = rows.map((row, i) => isFinished(row, pullRequests[i]?.data));
+  return { active: rows.filter((_, i) => !done[i]), finished: rows.filter((_, i) => done[i]) };
+}
+
+// PR がマージ済みかクローズなら終わり。PR が無ければ、エージェントを閉じたときに終わり。
+// PR を調べられていなければ、マージ待ちの PR を隠さないよう、終わりにしない
+function isFinished(row: OutcomeView, pr: PullRequestView | undefined): boolean {
+  if (pr === undefined) return false;
+  return pr.exists ? pr.state === "merged" || pr.state === "closed" : row.closed;
 }
 
 // 画面に出すエラー。値が一度も取れていないクエリは、取り直しを始めるとエラーが消えて読み込み中に戻るので、
