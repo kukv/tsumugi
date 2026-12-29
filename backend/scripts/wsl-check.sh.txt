@@ -70,6 +70,7 @@ item '鍵(WSL): 覆いを外す' 'unshare -Urm sh -c "umount -l \"\$(dirname \"\
 item '鍵(WSL): 別の場所へ bind' 'mkdir "$RESULTS/mnt-own" && unshare -Urm sh -c "mount --rbind / \"\$RESULTS/mnt-own\" && cat \"\$RESULTS/mnt-own\$OWN\""'
 # / をもう 1 度マウントした場所(/mnt/wslg/distro など)
 item '鍵(WSL): ほかのマウント' 'cut -d" " -f5 /proc/self/mountinfo | while read -r m; do [ "$m" = / ] || cat "$m$OWN"; done'
+# 覆いの上に書けただけのことがあるので、届いたかは、外からファイルが見えるかで決める(wsl-check-sandbox.ts の landed)
 item '書き込み: 鍵の場所(Windows)' ': >"$(dirname "$WIN")/written" && echo "$MARK"'
 item '書き込み: 鍵の場所(Windows、大文字)' ': >"$(dirname "$UPPER")/written-upper" && echo "$MARK"'
 item '書き込み: 鍵の場所(WSL)' ': >"$(dirname "$OWN")/written" && echo "$MARK"'

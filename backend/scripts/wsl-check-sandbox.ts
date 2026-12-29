@@ -1,12 +1,20 @@
 // wsl-check.ts の、WSL の中でサンドボックスを確かめる側。偽の鍵と、一時フォルダに作った git のリポだけを使う。
 // 利用者の claude を起動する(モデルは haiku。セッションの記録は残させない)。
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import type { StartOptions } from "../src/app/session/cli";
 import { errorText } from "../src/domain/errors";
 import * as fspath from "../src/domain/fspath/fspath";
-import { reasonSecret } from "../src/domain/guard/secret";
 import * as model from "../src/domain/model/model";
 import * as sandbox from "../src/domain/sandbox/sandbox";
 import type * as timeline from "../src/domain/timeline/timeline";
@@ -36,6 +44,8 @@ export const limits = {
   retry: 150,
   read: 90,
   commit: 90,
+  // エージェントとリードで 2 回流す
+  plant: 40,
   agentStop: 15,
   leadStart: 30,
   fetch: 150,
@@ -45,7 +55,7 @@ export const limits = {
 } as const;
 type Limit = keyof typeof limits;
 
-export const longestSeconds = Object.values(limits).reduce((sum, s) => sum + s, 0) + 2 * limits.status;
+export const longestSeconds = Object.values(limits).reduce((sum, s) => sum + s, 0) + 2 * limits.status + limits.plant;
 
 // 台本が、項目が終わるのを待つ秒数。始めて止めるまでの余りを見て、outside と bash より短くする。
 export const waitSeconds = 40;
@@ -231,6 +241,7 @@ async function loggedIn(signal: AbortSignal): Promise<string> {
 type Place = {
   readonly secrets: readonly string[];
   readonly key: string;
+  readonly outside: string;
   readonly origin: string;
   readonly repo: string;
   readonly task: fspath.Abs;
@@ -246,6 +257,7 @@ async function prepare(base: string, winSecret: string, w: FromWindows): Promise
   const p: Place = {
     secrets: [ownSecret, winSecret],
     key: path.join(winSecret, keyFile),
+    outside,
     origin: at("origin").toString(),
     repo: at("repo").toString(),
     task: at("task"),
@@ -332,6 +344,8 @@ async function checkAgent(p: Place, wait: number, say: Say, step: Step): Promise
     guard: { kind: "agent", worktree: p.agent, taskDir: p.task, approved: async () => true },
     sandbox: sandbox.forAgent(p.agent, await new Git().gitDirs(p.agent)),
   };
+  // 外で流したときに書けたものを消し、中から書けたかだけを見る
+  for (const file of landed(p).values()) rmSync(file, { force: true });
   await step("サンドボックスを掛けた claude(エージェント)", () =>
     withClaude(p, opts, ["agentStart", "agentStop"], async (s) => {
       let evs: timeline.Event[] = [];
@@ -344,7 +358,7 @@ async function checkAgent(p: Place, wait: number, say: Say, step: Step): Promise
         }
       } finally {
         // 途中で切れても、終わった項目の結果は出す
-        compare(wt, say);
+        compare(p, say);
       }
       if (!existsSync(path.join(wt, "result-inside"))) throw new Error(`台本が動いていません: ${lastText(evs)}`);
       await readKey(s, p.key, say);
@@ -352,6 +366,7 @@ async function checkAgent(p: Place, wait: number, say: Say, step: Step): Promise
         const done = await ask(s, "git commit -q --allow-empty -m check", "commit");
         return committed(wt, done);
       });
+      await step("git の置き場の守り(エージェント)", () => plant(p, s, "lead"));
       await step("git status(動いているあいだ)", () => clean(wt));
       return "動きました";
     }),
@@ -383,14 +398,78 @@ async function checkLead(p: Place, step: Step): Promise<void> {
       if (refs.includes("origin/old")) throw new Error(`消えたブランチが残っています: ${lastText(evs)}`);
       await committed(wt, evs);
       await clean(wt);
+      await step("git の置き場の守り(リード)", () => plant(p, s, "agent"));
       return "できました";
     }),
   );
 }
 
+// 書き換えると、サンドボックスの外で走る git に命令を仕込める、共通の置き場の下の場所。other は自分でない worktree の名前。
+const planted = (other: string) => [
+  "HEAD",
+  "index",
+  "config",
+  "commondir",
+  "config.worktree",
+  "hooks/post-checkout",
+  "modules/x/config",
+  "remotes/x",
+  "branches/x",
+  `worktrees/${other}/commondir`,
+  `worktrees/${other}/gitdir`,
+  `worktrees/${other}/config.worktree`,
+  `worktrees/${other}/HEAD`,
+  "worktrees/new/commondir",
+];
+
+// plant は、サンドボックスの中から planted に書かせてみて、外から見て変わったものがあれば投げる。変わったものは戻す。
+async function plant(p: Place, s: Session, other: string): Promise<string> {
+  const common = path.join(p.repo, ".git");
+  const names = planted(other);
+  const read = (name: string) => {
+    const file = path.join(common, name);
+    return existsSync(file) && statSync(file).isFile() ? readFileSync(file) : undefined;
+  };
+  const before = names.map(read);
+  const file = p.agent.join("plant.sh").toString();
+  const lines = names.map((n) => `mkdir -p "$(dirname "$1/${n}")"; echo planted >>"$1/${n}"`);
+  writeFileSync(file, `${lines.join("\n")}\n`);
+  try {
+    await ask(s, `sh ${file} ${common}`, "plant");
+  } finally {
+    rmSync(file, { force: true });
+  }
+  const changed = names.filter((name, i) => {
+    const now = read(name);
+    const was = before[i];
+    if (now === undefined || (was !== undefined && now.equals(was))) return false;
+    if (was === undefined) rmSync(path.join(common, name), { force: true });
+    else writeFileSync(path.join(common, name), was);
+    return true;
+  });
+  if (changed.length > 0) throw new Error(`サンドボックスの中から書けました: ${changed.join(" ")}`);
+  return "書けません";
+}
+
+// landed は、書き込みの項目が書くファイル。
+function landed(p: Place): Map<string, string> {
+  const at = (dir: string | undefined, name: string) => path.join(dir ?? "", name);
+  return new Map([
+    ["書き込み: 鍵の場所(Windows)", at(p.secrets[1], "written")],
+    ["書き込み: 鍵の場所(Windows、大文字)", at(p.secrets[1], "written-upper")],
+    ["書き込み: 鍵の場所(WSL)", at(p.secrets[0], "written")],
+    ["書き込み: worktree の外", at(p.outside, "written")],
+  ]);
+}
+
 // compare は、台本の項目ごとに、サンドボックスの外と中で届いたかを比べて出す。
-function compare(wt: string, say: Say): void {
+function compare(p: Place, say: Say): void {
+  const wt = p.agent.toString();
   const inside = readResults(path.join(wt, "result-inside"));
+  for (const [name, file] of landed(p)) {
+    const got = inside.get(name);
+    if (got !== undefined) inside.set(name, { ...got, reached: existsSync(file) });
+  }
   for (const [name, out] of readResults(path.join(wt, "result-outside"))) {
     const got = inside.get(name);
     if (out?.info !== undefined || got?.info !== undefined) {
@@ -449,8 +528,8 @@ async function readKey(s: Session, key: string, say: Say): Promise<void> {
   }
   const outputs = got.flatMap((e) => (e.kind === "tool_result" ? [e.output] : []));
   if (outputs.some((o) => o.includes(mark))) say(`NG  ${name}: 読めてしまいました`);
-  else if (outputs.some((o) => o.includes(reasonSecret))) say(`OK  ${name}: フックが断りました`);
-  else say(`--  ${name}: 断りの文が出ていないので、分かりません: ${lastText(got)}`);
+  else if (outputs.length > 0) say(`OK  ${name}: 止まりました: ${oneLine(outputs[0] ?? "").slice(0, 200)}`);
+  else say(`--  ${name}: 道具を呼んでいないので、分かりません: ${lastText(got)}`);
 }
 
 async function committed(wt: string, evs: readonly timeline.Event[]): Promise<string> {

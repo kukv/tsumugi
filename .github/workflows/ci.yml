@@ -138,6 +138,14 @@ jobs:
       - name: Test
         run: ../.github/scripts/test-wsl-check.sh "${RUNNER_TEMP}/wsl-check"
 
+      # SDK に付く Linux 版の claude。版は package.json の SDK にそろえる
+      - name: Test with real claude and bubblewrap
+        run: |
+          version="$(bun -p 'require("./package.json").dependencies["@anthropic-ai/claude-agent-sdk"]')"
+          mkdir "${RUNNER_TEMP}/claude" && cd "${RUNNER_TEMP}/claude"
+          npm pack --silent "@anthropic-ai/claude-agent-sdk-linux-x64@${version}" && tar xzf ./*.tgz
+          "${GITHUB_WORKSPACE}/.github/scripts/test-wsl-check-real.sh" "${RUNNER_TEMP}/wsl-check" "${PWD}/package/claude"
+
       - name: Upload js
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
