@@ -325,7 +325,9 @@ export class HostGit implements AppHostGit {
       (n) => ["--ro-bind-try", path.join(common, n), path.join(common, n)],
     );
     // /dev は新しく作る。本物を見せると /dev/shm に書ける
-    const jail = ["--die-with-parent", "--unshare-net", "--ro-bind", "/", "/", "--dev", "/dev"];
+    // pid も分ける。外のプロセスの /proc/<pid>/root を通って外に書けず、止めたときに中の子孫も残らない
+    const jail = ["--die-with-parent", "--unshare-net", "--unshare-pid"];
+    jail.push("--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc");
     const open = ["--bind", w.tmp, w.tmp, "--bind", common, common];
     return exec(env, args, localTimeout, signal, undefined, [...jail, ...open, ...closed, "--", "git"]);
   }
