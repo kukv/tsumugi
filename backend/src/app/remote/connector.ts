@@ -1,14 +1,15 @@
-import { ConflictError, errorText, ValidationError } from "../../domain/errors";
+import { ConflictError, ValidationError } from "../../domain/errors";
 import * as remote from "../../domain/remote/remote";
 import type { Dialer } from "./channel";
 import type { Clock, Greeting } from "./deps";
 import { dialBox } from "./dial";
 import { UnavailableError, UnknownOutcomeError } from "./errors";
 import type { Failure } from "./handshake";
+import { errorKind } from "./kind";
 import type { Mailbox } from "./mailbox";
 import { type Codec, type LostReason, type Message, Wire } from "./wire";
 
-const dialLimitMs = 10_000;
+const defaultDialLimitMs = 10_000;
 const handshakeLimitMs = 10_000;
 // 受ける側が結果を覚えている長さと同じ。過ぎたら送り直さない
 const resendLimitMs = 10 * 60_000;
@@ -19,6 +20,8 @@ export type ConnectorDeps = {
   readonly authenticate: (
     box: Mailbox,
   ) => Promise<{ readonly ok: true; readonly codec: Codec } | { readonly ok: false; readonly reason: Failure }>;
+  // つながるのを待つ上限。省けばほかの PC 向けの既定
+  readonly dialLimitMs?: number | undefined;
   readonly clock: Clock;
   readonly greeting: Greeting;
   // 要求の ID。使い回さないこと
@@ -131,7 +134,7 @@ export class Connector {
 
   // つながれば undefined、つなげなければその理由を返す。投げない。
   private async connect(abort: AbortController): Promise<{ event: remote.LinkEvent; reason: string } | undefined> {
-    const { clock, greeting, dialer, authenticate } = this.d;
+    const { clock, greeting, dialer, authenticate, dialLimitMs = defaultDialLimitMs } = this.d;
     let stopLimit = clock.after(dialLimitMs, () => abort.abort());
     try {
       const box = await dialBox(dialer, abort.signal);
@@ -151,7 +154,7 @@ export class Connector {
       this.online(wire, peer.boot);
       return undefined;
     } catch (e) {
-      return { event: "failed", reason: errorText(e) };
+      return { event: "failed", reason: errorKind(e) };
     } finally {
       stopLimit();
     }

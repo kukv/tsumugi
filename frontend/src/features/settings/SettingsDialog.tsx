@@ -1,18 +1,19 @@
 import { useId, useState } from "react";
 import { errorMessage } from "../../api/client";
 import { useApp } from "../../app/AppProviders";
-import { withMachine } from "../../app/machines";
+import { isLocal, withMachine } from "../../app/machines";
 import { Button } from "../../ui/Button";
 import { Dialog } from "../../ui/Dialog";
 import { ErrorState } from "../../ui/ErrorState";
 import { ErrorText } from "../../ui/ErrorText";
 import { Spinner } from "../../ui/Spinner";
 import { type Locations, LocationsFields, useLocationsReady } from "./LocationsFields";
+import { RemoteSettings } from "./RemoteSettings";
 import { useSaveLocations, useSettings } from "./useSettings";
 
 type Props = { open: boolean; onOpenChange: (open: boolean) => void };
 
-// 設定(触っている PC の置き場所)。保存の失敗は欄の下に出す。
+// 設定(触っている PC の置き場所と、手元の PC ならリモート接続)。保存の失敗は欄の下に出す。
 // 置き場所は変えたときだけ保存する(変えても、すでにあるワークスペースやタスクのファイルは動かさない)
 export function SettingsDialog({ open, onOpenChange }: Props) {
   // 閉じている間は描かず、開くたびに保存されている値から始める
@@ -104,6 +105,7 @@ function SettingsContent({ onOpenChange }: { onOpenChange: (open: boolean) => vo
       }
     >
       {body}
+      {isLocal(machine) && <RemoteSettings />}
     </Dialog>
   );
 }

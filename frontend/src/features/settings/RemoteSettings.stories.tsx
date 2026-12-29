@@ -1,8 +1,8 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { userEvent, within } from "storybook/test";
 import type { RemoteApi } from "../../api/remote";
-import { failing, pending } from "../../testing/fakeApi";
-import { fakeRemote, sampleLocal, sampleOffline, sampleWindows } from "../../testing/fakeRemote";
+import { failing } from "../../testing/fakeApi";
+import { fakeRemote, sampleLocal, sampleOffline, sampleRemoteSettings, sampleWindows } from "../../testing/fakeRemote";
 import { withApi } from "../../testing/StoryProviders";
 import { RemoteSettings } from "./RemoteSettings";
 
@@ -37,9 +37,38 @@ export const 外す前の確認: Story = { decorators: [withRemote()], play: pre
 
 // 受け付けは初期状態でオフ
 export const 空: Story = {
-  decorators: [withRemote({ remoteSettings: async () => ({ on: false, peers: [], distros: [] }) }, [sampleLocal])],
+  decorators: [
+    withRemote({ remoteSettings: async () => ({ ready: true, on: false, problem: "", peers: [], distros: [] }) }, [
+      sampleLocal,
+    ]),
+  ],
 };
 
-export const 読み込み中: Story = { decorators: [withRemote({ remoteSettings: pending })] };
+// 受け付けはオンだが、公開できていない
+export const 公開できていない: Story = {
+  decorators: [
+    withRemote({
+      remoteSettings: async () => ({ ...sampleRemoteSettings, problem: "Tailscale につながっていません" }),
+    }),
+  ],
+};
+
+// 受け付けはオフにしたが、公開が残っている
+export const 公開を消せていない: Story = {
+  decorators: [
+    withRemote({
+      remoteSettings: async () => ({
+        ...sampleRemoteSettings,
+        on: false,
+        problem: "公開を消せていません。自動でもう一度試します",
+      }),
+    }),
+  ],
+};
+
+// 受け付けを使えない版で、WSL だけを使える
+export const WSLだけ: Story = {
+  decorators: [withRemote({ remoteSettings: async () => ({ ...sampleRemoteSettings, ready: false }) })],
+};
 
 export const 読み込み失敗: Story = { decorators: [withRemote({ remoteSettings: failing })] };

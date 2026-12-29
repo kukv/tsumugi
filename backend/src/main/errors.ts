@@ -1,3 +1,4 @@
+import { UnavailableError, UnknownOutcomeError } from "../app/remote/errors";
 // サービスのメソッドが投げたエラーを画面に返す形にする。
 // エラーと code の対応はここ 1 か所に置く。
 import type * as settingsService from "../app/settings/service";
@@ -38,7 +39,7 @@ export function marshalError(e: unknown, roots: readonly fspath.Abs[]): ApiError
 }
 
 function classify(e: unknown, roots: readonly fspath.Abs[]): ApiErrorBody {
-  // NeedBaseError と FetchFailedError は ConflictError の子なので、ConflictError より先に見る
+  // NeedBaseError、FetchFailedError、UnavailableError、UnknownOutcomeError は ConflictError の子なので、ConflictError より先に見る
   const needBase = findError(e, NeedBaseError);
   if (needBase !== undefined) {
     return {
@@ -58,6 +59,11 @@ function classify(e: unknown, roots: readonly fspath.Abs[]): ApiErrorBody {
       reasons: fetchFailed.repos.map((_, i) => errorText(fetchFailed.causes[i])),
     };
   }
+  // この 2 つは送ったあとの結果を画面が見分けるためのもので、文は決まっている
+  const unavailable = findError(e, UnavailableError);
+  if (unavailable !== undefined) return { code: "unavailable", message: unavailable.message };
+  const unknownOutcome = findError(e, UnknownOutcomeError);
+  if (unknownOutcome !== undefined) return { code: "unknown_outcome", message: unknownOutcome.message };
   if (findError(e, ValidationError) !== undefined) return { code: "validation", message: errorText(e) };
   if (findError(e, ConflictError) !== undefined) return { code: "conflict", message: errorText(e) };
   if (findError(e, NotFoundError) !== undefined) return { code: "not_found", message: notFoundMessage };

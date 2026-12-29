@@ -27,18 +27,25 @@ export function useViewing() {
   const { apiOf } = useApp();
   const { machines, pending } = useMachines();
   const trees = useTrees(machines);
-  const { lastMachine, seenOf, seeTask, seeWorkspace, leaveWorkspace } = useLastSeen();
+  const { lastMachine, seenOf, seeMachine, seeTask, seeWorkspace, leaveWorkspace } = useLastSeen();
   // 通知から開く会話と確認。その確認まで送り終えるか、自分で会話を選んだら捨てる
-  const [openTarget, setOpenTarget] = useState<OpenTarget | null>(null);
+  const [openTarget, setOpenTarget] = useState<(OpenTarget & { machine: string }) | null>(null);
   const [renamingTaskId, setRenamingTaskId] = useState<string | null>(null);
-  useAgentEvents((target) => {
-    setOpenTarget(target);
+  const openNotice = (machineId: string, target: OpenTarget) => {
+    setOpenTarget({ ...target, machine: machineId });
     // 別のタスクへ移ると名前を変える欄が消えるので、変えている途中の印も外す(⌘1〜⌘5 と同じ)
-    setRenamingTaskId((id) => (id === target.taskId && isLocal(machine) ? id : null));
-  });
+    setRenamingTaskId((id) => (id === target.taskId && machineId === machine.id ? id : null));
+  };
+  useAgentEvents((target) => openNotice(localMachine, target));
   // 手元以外の PC につながった回数
   const [connections, setConnections] = useState(0);
-  useRemoteEvents(() => setConnections((n) => n + 1));
+  useRemoteEvents({
+    onConnected: () => setConnections((n) => n + 1),
+    onOpen: (machineId, target) => {
+      // もうつなぐ相手でない PC の通知は、開くものが無い
+      if (pending || machines.some((m) => m.id === machineId)) openNotice(machineId, target);
+    },
+  });
 
   // 最後に見ていた PC。つながっていなくても別の PC へは移さず、一覧から無くなっていたら手元にする
   const unknown = useMemo(() => unknownMachine(lastMachine), [lastMachine]);
@@ -54,14 +61,17 @@ export function useViewing() {
   );
   const workspaceName = workspace?.name ?? null;
 
-  // 通知の会話に切り替える(通知は手元の PC のもの)。ツリーにまだ無ければ(起動した直後や、増えたばかりのエージェント)、
-  // 取り直して出るまで待つ。開いているダイアログは入力中かもしれないので閉じない
-  const localWorkspaces = trees.find((t) => isLocal(t.machine))?.workspaces;
+  // 通知の会話に切り替える。ツリーにまだ無ければ(起動した直後や、増えたばかりのエージェント)、
+  // 取り直して出るまで待つ。手元以外の PC は切れていて長く待つことがあるので、先にその PC へ移って状態を見せる。
+  // 開いているダイアログは入力中かもしれないので閉じない
+  const targetWorkspaces = trees.find((t) => t.machine.id === openTarget?.machine)?.workspaces;
   useEffect(() => {
-    const t = localWorkspaces?.flatMap((w) => w.tasks).find((x) => x.id === openTarget?.taskId);
-    const a = t?.agents.find((x) => x.id === openTarget?.agentId);
-    if (t && a) seeTask(localMachine, t, a);
-  }, [openTarget, localWorkspaces, seeTask]);
+    if (!openTarget || !targetWorkspaces) return;
+    const t = targetWorkspaces.flatMap((w) => w.tasks).find((x) => x.id === openTarget.taskId);
+    const a = t?.agents.find((x) => x.id === openTarget.agentId);
+    if (t && a) seeTask(openTarget.machine, t, a);
+    else if (openTarget.machine !== localMachine) seeMachine(openTarget.machine);
+  }, [openTarget, targetWorkspaces, seeTask, seeMachine]);
   const clearOpenTarget = useCallback(() => setOpenTarget(null), []);
 
   // 出している会話を、その PC のバックエンドに伝える。失敗や、続けて呼んだときの順の入れ替わりは、通知が 1 つ余分に出るか
@@ -124,7 +134,8 @@ export function useViewing() {
     agent,
     doneTaskIds: doneTasksOf(machine.id),
     // 出している会話で、通知から送る確認
-    focusRequestId: openTarget && local && openTarget.agentId === agent?.id ? openTarget.requestId : null,
+    focusRequestId:
+      openTarget?.machine === machine.id && openTarget.agentId === agent?.id ? openTarget.requestId : null,
     clearOpenTarget,
     openAgent,
     openTask,

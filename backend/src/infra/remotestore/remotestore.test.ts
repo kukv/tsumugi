@@ -25,6 +25,7 @@ function newPeer(name: string): remote.Peer {
 describe("保存", () => {
   test("鍵と相手は、開き直しても同じ", async () => {
     const first = await open(state());
+    await first.identity();
     const [a, b] = [newPeer("a"), newPeer("b")];
     await Promise.all([first.peers.save(a), first.peers.save(b)]);
     const renamed = { ...a, name: remote.newDeviceName("a2") };
@@ -34,18 +35,38 @@ describe("保存", () => {
     await first.machines.save(machine);
 
     const again = await open(state());
-    expect(again.identity.publicKey).toBe(first.identity.publicKey);
-    expect(nodeCrypto.verify(first.identity.publicKey, "x", again.identity.sign("x"))).toBe(true);
+    const [mine, reread] = [await first.identity(), await again.identity()];
+    expect(reread.publicKey).toBe(mine.publicKey);
+    expect(nodeCrypto.verify(mine.publicKey, "x", reread.sign("x"))).toBe(true);
     expect(await again.peers.list()).toEqual([renamed]);
     expect(await again.machines.list()).toEqual([machine]);
   });
 
+  test("開いて読むだけでは何も作らず、同時に頼まれても鍵は 1 つ", async () => {
+    const store = await open(state());
+    expect(await Promise.all([store.peers.list(), store.machines.list(), store.access.load()])).toEqual([
+      [],
+      [],
+      { on: false, exposed: false },
+    ]);
+    expect(readdirSync(dir)).toEqual([]);
+    const [a, b] = await Promise.all([store.identity(), store.identity()]);
+    expect(a.publicKey).toBe(b.publicKey);
+    expect((await (await open(state())).identity()).publicKey).toBe(a.publicKey);
+  });
+
+  test("受け付けの設定は、開き直しても同じ", async () => {
+    await (await open(state())).access.save({ on: true, exposed: true });
+    expect(await (await open(state())).access.load()).toEqual({ on: true, exposed: true });
+  });
+
   test("壊れていたら投げ、鍵を作り直さない。エラーに中身を載せない", async () => {
-    await open(state());
+    await (await open(state())).identity();
     for (const [name, text, message] of [
       ["identity.json", "secret-text", "identity.json が壊れています: JSON として読めません"],
       ["identity.json", '{"privateKey":"c2VjcmV0"}', "identity.json が壊れています: 秘密鍵の形が正しくありません"],
       ["peers.json", '{"items":[{"id":1}]}', "peers.json が壊れています: id がありません"],
+      ["access.json", '{"on":true}', "access.json が壊れています: 設定がありません"],
       ["machines.json", "null", "machines.json が壊れています: 一覧がありません"],
     ] as const) {
       writeFileSync(at(name), text);
@@ -57,7 +78,8 @@ describe("保存", () => {
 
   test("保存に失敗したら、相手の一覧を変えない", async () => {
     const store = await open(state());
-    rmSync(at(), { recursive: true });
+    // フォルダを作れないようにする
+    writeFileSync(at(), "");
     await expect(store.peers.save(newPeer("a"))).rejects.toThrow("リモート接続の情報を保存できません");
     expect(await store.peers.list()).toEqual([]);
   });
@@ -68,8 +90,9 @@ describe("保存", () => {
     // 前に残った、だれでも読める一時ファイル
     writeFileSync(at("identity.json.tmp"), "", { mode: 0o644 });
     const store = await open(state());
-    await store.peers.save(newPeer("a"));
     expect(mode(at())).toBe(0o700);
+    await store.identity();
+    await store.peers.save(newPeer("a"));
     expect(readdirSync(at()).sort()).toEqual(["identity.json", "peers.json"]);
     for (const f of readdirSync(at())) expect(mode(at(f))).toBe(0o600);
 
