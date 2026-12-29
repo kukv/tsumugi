@@ -1,0 +1,183 @@
+import { describe, expect, test } from "bun:test";
+import { mentionsSecret, reasonSecret, secretTargets, touchesSecret } from "./guard";
+
+const support = "/Users/me/Library/Application Support/dev.kukv.tsumugi";
+const secret = `${support}/remote`;
+const winSecret = "C:\\Users\\me\\AppData\\Roaming\\dev.kukv.tsumugi\\remote";
+
+test("拒否の文", () => {
+  expect(reasonSecret).toBe(
+    "tsumugi: リモート接続の鍵の置き場所には触れません。探す範囲に含まれるときは、範囲を狭めてください。",
+  );
+});
+
+describe("touchesSecret", () => {
+  test.each([
+    ["そのもの", secret, false, true],
+    ["中のファイル", `${secret}/key`, false, true],
+    ["大文字", `${secret.replace("remote", "REMOTE")}/key`, false, true],
+    ["s の別字", `${secret.replace("tsumugi", "t\u017fumugi")}/key`, false, true],
+    ["親を探す", "/Users/me/Library", true, true],
+    ["根を探す", "/", true, true],
+    ["親を読む", "/Users/me/Library", false, false],
+    ["隣の設定", `${support}/remote.json`, true, false],
+    ["隣の添付", `${support}/attachments/a/x.png`, true, false],
+    ["名前が似たフォルダ", `${support}/remote2/x`, true, false],
+  ])("unix: %s", (_n, p, covers, want) => {
+    expect(touchesSecret(p, covers, secret, "unix")).toBe(want);
+  });
+
+  test.each([
+    ["バックスラッシュ", `${winSecret}\\key`, false, true],
+    ["/ と大文字", "c:/users/me/appdata/roaming/dev.kukv.tsumugi/REMOTE/key", false, true],
+    ["末尾の . ", `${winSecret}.\\key`, false, true],
+    ["末尾の空白", `${winSecret} \\key`, false, true],
+    ["代替ストリーム", `${winSecret}::$INDEX_ALLOCATION\\key`, false, true],
+    ["\\\\?\\ の前置き", `\\\\?\\${winSecret}\\key`, false, true],
+    ["\\\\.\\ の前置き", `\\\\.\\${winSecret}\\key`, false, true],
+    ["Git Bash の形", "/c/Users/me/AppData/Roaming/dev.kukv.tsumugi/remote", false, true],
+    ["ドライブの根を探す", "C:\\", true, true],
+    ["隣の設定", "C:\\Users\\me\\AppData\\Roaming\\dev.kukv.tsumugi\\remote.json", true, false],
+    ["別のドライブ", "D:\\", true, false],
+  ])("windows: %s", (_n, p, covers, want) => {
+    expect(touchesSecret(p, covers, winSecret, "windows")).toBe(want);
+  });
+});
+
+describe("mentionsSecret", () => {
+  test.each([
+    ["cat ~/Library/Application\\ Support/dev.kukv.tsumugi/remote/key", true],
+    ['cat "$HOME/Library/Application Support/dev.kukv.tsumugi/remote"', true],
+    ["cat x/dev.kukv.tsumugi/'remote'/key", true],
+    ["cat x/dev.kukv.tsumugi//./remote/key", true],
+    ["cat /c/Users/me/AppData/Roaming/DEV.KUKV.TSUMUGI/remote/key", true],
+    ["type C:\\Users\\me\\AppData\\Roaming\\dev.kukv.tsumugi\\remote\\key", true],
+    ["cat x/dev.kukv.tsumugi/remote.json x/dev.kukv.tsumugi/remote/key", true],
+    ["cat x/dev.kukv.tsumugi/remote.json", false],
+    ["ls x/dev.kukv.tsumugi/remote-2 x/dev.kukv.tsumugi/remote_2", false],
+    ["git remote -v", false],
+    ["ls remote/", false],
+  ])("%s", (command, want) => {
+    expect(mentionsSecret(command, secret, "unix")).toBe(want);
+  });
+
+  test("守るフォルダの末尾 2 要素を引数から取る", () => {
+    expect(mentionsSecret("cat a/b/key", "/x/a/b", "unix")).toBe(true);
+    expect(mentionsSecret("cat dev.kukv.tsumugi/remote", "/x/a/b", "unix")).toBe(false);
+  });
+});
+
+describe("secretTargets", () => {
+  const cwd = "/repo";
+  const home = "/Users/me";
+  const unix = (tool: string, input: unknown) => secretTargets(tool, input, cwd, home, "unix");
+  const win = (tool: string, input: unknown) => secretTargets(tool, input, "C:\\repo", "C:\\Users\\me", "windows");
+  const file = (path: string) => ({ path, covers: false });
+  const tree = (path: string) => ({ path, covers: true });
+
+  test.each(["Read", "Edit", "Write", "MultiEdit"])("%s は file_path を読む", (tool) => {
+    expect(unix(tool, { file_path: "/a/b" })).toEqual([file("/a/b")]);
+  });
+
+  test("NotebookEdit は notebook_path を読む", () => {
+    expect(unix("NotebookEdit", { notebook_path: "/a/n.ipynb" })).toEqual([file("/a/n.ipynb")]);
+  });
+
+  test("相対パスは cwd からつなぎ、.. はたたまない", () => {
+    expect(unix("Read", { file_path: "../x" })).toEqual([file("/repo/../x")]);
+  });
+
+  test("~ と ~/ は home に直す", () => {
+    expect(unix("Read", { file_path: "~" })).toEqual([file("/Users/me")]);
+    expect(unix("Read", { file_path: "~/a" })).toEqual([file("/Users/me/a")]);
+    expect(win("Read", { file_path: "~\\a" })).toEqual([file("C:/Users/me/a")]);
+  });
+
+  test("Windows の書き方は canon してから扱う", () => {
+    expect(win("Read", { file_path: "/c/x" })).toEqual([file("C:/x")]);
+    expect(win("Read", { file_path: "a\\b" })).toEqual([file("C:/repo/a/b")]);
+  });
+
+  test("Windows の絶対でも相対でもない書き方は、つながずに残す", () => {
+    expect(win("Read", { file_path: "/tmp/x" })).toEqual([file("/tmp/x")]);
+    expect(win("Read", { file_path: "C:x" })).toEqual([file("C:x")]);
+  });
+
+  test("file_path が無ければ空", () => {
+    expect(unix("Read", {})).toEqual([]);
+  });
+
+  test.each([
+    ["Read", { file_path: 3 }],
+    ["Read", "x"],
+    ["Write", null],
+    ["NotebookEdit", { notebook_path: null }],
+    ["Read", { file_path: "~other/x" }],
+    ["Grep", { path: 3 }],
+    ["Grep", { path: "~other" }],
+    ["LS", []],
+    ["Glob", { pattern: 3 }],
+    ["Glob", { pattern: "~other/*" }],
+  ])("読めない入力は undefined: %s %j", (tool, input) => {
+    expect(unix(tool, input)).toBeUndefined();
+  });
+
+  test.each(["Grep", "Glob", "LS"])("%s は path を読み、無ければ cwd", (tool) => {
+    expect(unix(tool, { path: "/a" })).toEqual([tree("/a")]);
+    expect(unix(tool, {})).toEqual([tree("/repo")]);
+  });
+
+  test.each<[string, string, string]>([
+    ["記号より手前のフォルダ", "/Users/me/Library/**/key", "/Users/me/Library"],
+    ["相対は path からつなぐ", "a/b*/c", "/p/a"],
+    ["~ は home", "~/Library/*", "/Users/me/Library"],
+    ["根", "/*", "/"],
+    ["記号が無ければ全体", "a/b", "/p/a/b"],
+  ])("Glob の pattern: %s", (_n, pattern, want) => {
+    expect(unix("Glob", { path: "/p", pattern })).toEqual([tree("/p"), tree(want)]);
+  });
+
+  test("Glob の pattern の先頭に記号があれば足さない", () => {
+    expect(unix("Glob", { pattern: "**/*.ts" })).toEqual([tree("/repo")]);
+  });
+
+  test("Glob の pattern: Windows のドライブの根", () => {
+    expect(win("Glob", { pattern: "C:\\*" })).toEqual([tree("C:/repo"), tree("C:/")]);
+  });
+
+  test.each(["*/../../x", "a/{..,b}/x"])("Glob の pattern の記号より後ろに .. があれば undefined: %s", (pattern) => {
+    expect(unix("Glob", { pattern })).toBeUndefined();
+  });
+
+  test.each(["Bash", "PowerShell", "Monitor"])("%s はパスを取り出さない", (tool) => {
+    expect(unix(tool, { command: "cat /a" })).toEqual([]);
+  });
+
+  test("ほかの道具は、入れ子の中の文字列をすべて読む", () => {
+    expect(unix("Artifact", { files: { a: "/s/k" }, root: "/r" })).toEqual([tree("/s/k"), tree("/r")]);
+    expect(unix("mcp__x__y", { list: [{ p: "rel" }, "~/a"] })).toEqual([tree("/repo/rel"), tree("/Users/me/a")]);
+    expect(unix("mcp__x__y", "/a")).toEqual([tree("/a")]);
+  });
+
+  test.each([3, null, undefined, {}])("ほかの道具は、どんな形の入力でも undefined にしない: %j", (input) => {
+    expect(unix("mcp__x__y", input)).toEqual([]);
+  });
+
+  test("ほかの道具の文字列でない項目は無視する", () => {
+    expect(unix("mcp__x__y", { command: 3, file_path: null })).toEqual([]);
+  });
+
+  test("ほかの道具の file:// は外して、% を解く", () => {
+    expect(unix("mcp__x__y", { uri: "file:///a/b%20c" })).toEqual([tree("/a/b c")]);
+    expect(unix("mcp__x__y", { uri: "file://localhost/a" })).toEqual([tree("/a")]);
+    expect(unix("mcp__x__y", { uri: "file:///a/100%" })).toEqual([tree("/a/100%")]);
+    expect(win("mcp__x__y", { uri: "file:///C:/x" })).toEqual([tree("C:/x")]);
+  });
+
+  test("ほかの道具の、パスと見ない文字列は飛ばす", () => {
+    const input = ["a\nb", "a\0b", `/${"a".repeat(4096)}`, "", "/", "//", "~other says", "file:///"];
+    expect(unix("mcp__x__y", input)).toEqual([]);
+    expect(win("mcp__x__y", ["C:\\", "c:/", "/c/", "\\", "\\\\?\\C:\\"])).toEqual([]);
+    expect(unix("mcp__x__y", `/${"a".repeat(4095)}`)).toHaveLength(1);
+  });
+});

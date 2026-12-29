@@ -1,0 +1,224 @@
+// 道具の呼び出しが、守るフォルダ(別の PC とつなぐ鍵の置き場所)に触れるかの判定。
+// ファイルシステムには触れない。実パスに解くのは呼び出し側。
+import { dirPrefix } from "./parts";
+import { canon, isAbs, isRelative, key, type PathStyle } from "./pathstyle";
+
+export const reasonSecret =
+  "tsumugi: リモート接続の鍵の置き場所には触れません。探す範囲に含まれるときは、範囲を狭めてください。";
+
+// path は解決する前のパス。covers なら、守るフォルダを含む親を指しても断る。
+export type SecretTarget = { readonly path: string; readonly covers: boolean };
+
+// これより長い文字列は、パスと見ない
+const maxPathLength = 4096;
+
+// 道具の入力から調べるパスを取り出す。undefined は「読めない」(拒否する)。
+// Bash などはコマンドからパスを取り出さず、呼び出し側が mentionsSecret で見る。
+// Windows の /tmp/x や C:x のような絶対でも相対でもない書き方は、cwd につながずに残して呼び出し側の解決に任せる。
+export function secretTargets(
+  tool: string,
+  input: unknown,
+  cwd: string,
+  home: string,
+  style: PathStyle,
+): readonly SecretTarget[] | undefined {
+  switch (tool) {
+    case "Read":
+    case "Edit":
+    case "Write":
+    case "MultiEdit":
+    case "NotebookEdit":
+      return fileTargets(input, cwd, home, style);
+    case "Grep":
+    case "Glob":
+    case "LS":
+      return searchTargets(tool, input, cwd, home, style);
+    case "Bash":
+    case "PowerShell":
+    case "Monitor":
+      return [];
+    default:
+      return stringTargets(input, cwd, home, style);
+  }
+}
+
+// resolved と secret はどちらも実パス。
+export function touchesSecret(resolved: string, covers: boolean, secret: string, style: PathStyle): boolean {
+  const p = comparable(style, resolved);
+  const s = comparable(style, secret);
+  return p === s || p.startsWith(dirPrefix(s)) || (covers && s.startsWith(dirPrefix(p)));
+}
+
+// コマンドなどの文章に、守るフォルダの末尾 2 要素が現れるかを見る(ベストエフォート)。
+export function mentionsSecret(text: string, secret: string, style: PathStyle): boolean {
+  const needle = comparable(style, secret).split("/").slice(-2).join("/");
+  const unquoted = text.replaceAll('"', "").replaceAll("'", "");
+  // \ はシェルのエスケープかもしれず、区切りかもしれないので、両方の形で探す
+  return ["", "/"].some((backslash) => {
+    let t = unquoted.replaceAll("\\", backslash);
+    while (t.includes("//") || t.includes("/./")) {
+      t = t.replaceAll("//", "/").replaceAll("/./", "/");
+    }
+    // 直後に名前の続きがあれば、別の名前(remote.json など)とみなす
+    return foldName(t)
+      .split(needle)
+      .slice(1)
+      .some((rest) => !/^[a-z0-9._-]/.test(rest));
+  });
+}
+
+function fileTargets(input: unknown, cwd: string, home: string, style: PathStyle): SecretTarget[] | undefined {
+  if (!isObject(input)) {
+    return undefined;
+  }
+  const targets: SecretTarget[] = [];
+  for (const value of [input["file_path"], input["notebook_path"]]) {
+    if (value === undefined) {
+      continue;
+    }
+    const path = typeof value === "string" ? expand(value, cwd, home, style) : undefined;
+    if (path === undefined) {
+      return undefined;
+    }
+    targets.push({ path, covers: false });
+  }
+  return targets;
+}
+
+function searchTargets(
+  tool: string,
+  input: unknown,
+  cwd: string,
+  home: string,
+  style: PathStyle,
+): SecretTarget[] | undefined {
+  if (!isObject(input)) {
+    return undefined;
+  }
+  const { path, pattern } = input;
+  if (path !== undefined && typeof path !== "string") {
+    return undefined;
+  }
+  const base = path === undefined ? canon(style, cwd) : expand(path, cwd, home, style);
+  if (base === undefined) {
+    return undefined;
+  }
+  const targets: SecretTarget[] = [{ path: base, covers: true }];
+  // Grep の pattern は中身を探す正規表現なので、パスと見ない
+  if (tool !== "Glob" || pattern === undefined) {
+    return targets;
+  }
+  if (typeof pattern !== "string") {
+    return undefined;
+  }
+  const folder = globFolder(canon(style, pattern));
+  if (folder === undefined) {
+    return undefined;
+  }
+  if (folder !== "") {
+    const added = expand(folder, base, home, style);
+    if (added === undefined) {
+      return undefined;
+    }
+    targets.push({ path: added, covers: true });
+  }
+  return targets;
+}
+
+// Glob の pattern のうち、最初の記号より手前のフォルダを返す。記号が無ければ全体。
+// 記号より後ろに .. があると、どこを探すか分からないので undefined。
+function globFolder(pattern: string): string | undefined {
+  const at = pattern.search(/[*?[{]/);
+  if (at < 0) {
+    return pattern;
+  }
+  if (pattern.slice(at).includes("..")) {
+    return undefined;
+  }
+  const head = pattern.slice(0, pattern.lastIndexOf("/", at) + 1);
+  // 根(/ と C:/)の / は残す
+  return /^([A-Za-z]:)?\/$/.test(head) ? head : head.replace(/\/$/, "");
+}
+
+// 入力の形を知らない道具は、入れ子の中の文字列を 1 つずつパスとみなす。
+function stringTargets(input: unknown, cwd: string, home: string, style: PathStyle): SecretTarget[] {
+  if (typeof input !== "string") {
+    return typeof input === "object" && input !== null
+      ? Object.values(input).flatMap((v) => stringTargets(v, cwd, home, style))
+      : [];
+  }
+  if (input === "" || input.length > maxPathLength || input.includes("\n") || input.includes("\0")) {
+    return [];
+  }
+  const p = fromFileUrl(input, style);
+  // 根そのものは、区切りの文字などとしてよく現れるので飛ばす
+  if (/^(\/+|[A-Za-z]:\/*)$/.test(stripDevicePrefix(style, canon(style, p)))) {
+    return [];
+  }
+  const path = expand(p, cwd, home, style);
+  return path === undefined ? [] : [{ path, covers: true }];
+}
+
+// file:// の URL をパスにする。それ以外はそのまま返す。
+function fromFileUrl(s: string, style: PathStyle): string {
+  const prefix = /^file:\/\/(localhost(?=\/))?/i.exec(s);
+  if (prefix === null) {
+    return s;
+  }
+  let p = s.slice(prefix[0].length);
+  try {
+    p = decodeURIComponent(p);
+  } catch {
+    // % の並びが壊れていれば、解かずに使う
+  }
+  // file:///C:/x の先頭の / を除く
+  return style === "windows" && /^\/[A-Za-z]:/.test(p) ? p.slice(1) : p;
+}
+
+// ~ を home に直し、相対パスは base からつなぐ。.. はたたまない(リンクの先でたどるため)。
+// ~user は展開できないので undefined。
+function expand(p: string, base: string, home: string, style: PathStyle): string | undefined {
+  const c = canon(style, p);
+  if (c === "~") {
+    return canon(style, home);
+  }
+  if (c.startsWith("~/")) {
+    return dirPrefix(canon(style, home)) + c.slice(2);
+  }
+  if (c.startsWith("~")) {
+    return undefined;
+  }
+  return !isAbs(style, c) && isRelative(style, c) ? dirPrefix(canon(style, base)) + c : c;
+}
+
+// 比べるための形。OS を問わず大文字と小文字を区別しない(多く断る側に倒す)。
+function comparable(style: PathStyle, p: string): string {
+  let c = stripDevicePrefix(style, canon(style, p));
+  if (style === "windows") {
+    // Windows は要素の末尾の . と空白、: から後ろ(代替ストリーム)を除いた名前を開く
+    c = c
+      .split("/")
+      .map((name, i) => {
+        if (name === "." || name === ".." || (i === 0 && /^[A-Za-z]:$/.test(name))) {
+          return name;
+        }
+        return name.replace(/:.*$/, "").replace(/[. ]+$/, "");
+      })
+      .join("/");
+  }
+  return foldName(key(style, c));
+}
+
+// Windows の \\?\C:\ と \\.\C:\ を C:\ にする。p は canon した形。
+function stripDevicePrefix(style: PathStyle, p: string): string {
+  return style === "windows" ? p.replace(/^\/\/[?.]\/(?=[A-Za-z]:)/, "") : p;
+}
+
+// ファイルシステムが同じ名前とみなす書き方(大文字と小文字、合成と分解、ſ などの別字)をそろえる。
+function foldName(s: string): string {
+  return s.normalize("NFD").toUpperCase().toLowerCase();
+}
+
+function isObject(v: unknown): v is Record<string, unknown> {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
+}
