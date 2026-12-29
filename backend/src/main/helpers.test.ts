@@ -224,6 +224,7 @@ export function newEnv(
       openedPaths.push(p);
       return true;
     },
+    writeClipboard: () => {},
   };
   return {
     s: new Service(deps),

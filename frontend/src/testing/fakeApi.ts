@@ -88,6 +88,7 @@ export function fakeApi(overrides: Partial<Api> = {}): Api {
     suggestedRepoRoot: async () => "",
     pickFolder: async () => "",
     openUrl: async () => {},
+    copyText: async () => {},
     // 使用率は既定では取れていない
     planUsage: async () => {
       const none = { known: false, percent: 0, resetsAt: "" };

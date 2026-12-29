@@ -56,7 +56,7 @@ const probeTimeoutMs = 30_000;
 // focused は窓が前にあるか。bringToFront は最小化を戻し、窓を出して前に出す。
 // send は画面へメッセージを送る(窓ができる前と閉じたあとは投げてよい。送り出しがログに残して捨てる)。
 // pickFolder はフォルダを 1 つだけ選ばせる(取り消したら空の配列)。openExternal は URL を既定のブラウザで開く。
-// openPath はファイルを既定のアプリで開く。
+// openPath はファイルを既定のアプリで開く。writeClipboard は文字を OS のクリップボードに置く。
 export interface Host {
   readonly notifications: Notifications;
   readonly dock: Dock;
@@ -66,6 +66,7 @@ export interface Host {
   readonly pickFolder: () => Promise<string[]>;
   readonly openExternal: (url: string) => boolean;
   readonly openPath: (path: string) => boolean;
+  readonly writeClipboard: (text: string) => void;
 }
 
 // System は利用者の環境に触れるもの。テストでは、利用者のログ・dotfiles・状態の置き場所・claude に触れないよう差し替える。
@@ -261,6 +262,7 @@ export async function compose(host: Host, sys: System): Promise<Composed> {
     pickFolder: host.pickFolder,
     openExternal: host.openExternal,
     openPath: host.openPath,
+    writeClipboard: host.writeClipboard,
   });
   // エージェントを止めているあいだも状態を発行するので、見張りと送り先は stopAll のあとで外す
   const shutdown = new Shutdown({

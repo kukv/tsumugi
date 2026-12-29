@@ -50,6 +50,7 @@ export function electrobunHost(): ElectrobunHost {
       Utils.openFileDialog({ canChooseFiles: false, canChooseDirectory: true, allowsMultipleSelection: false }),
     openExternal: (url) => Utils.openExternal(url),
     openPath: (path) => Utils.openPath(path),
+    writeClipboard: (text) => Utils.clipboardWriteText(text),
     attach: (w, s) => {
       win = w;
       send = s;

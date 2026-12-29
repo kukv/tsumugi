@@ -53,3 +53,32 @@ export const 描かないもの: Story = {
     ].join("\n"),
   },
 };
+
+// mermaid と SVG は図で出す。書き間違えた図はコードのまま出す。外の画像は読み込まない
+export const 図: Story = {
+  args: {
+    source: [
+      "```mermaid",
+      "flowchart LR",
+      "  A[利用者の依頼を受け取る] -->|承認| B{判断}",
+      "  B --> C[エージェントに任せる]",
+      "```",
+      "",
+      "```mermaid",
+      "sequenceDiagram",
+      "  利用者->>リード: 依頼",
+      "  リード->>エージェント: 指示",
+      "  エージェント-->>リード: 報告",
+      "```",
+      "",
+      "```svg",
+      '<svg viewBox="0 0 200 80"><rect x="10" y="10" width="80" height="60" fill="orange"/><text x="110" y="45">SVG の図</text><image href="https://example.com/a.png" width="20" height="20"/></svg>',
+      "```",
+      "",
+      "```mermaid",
+      "flowchart LR",
+      "  A -->",
+      "```",
+    ].join("\n"),
+  },
+};

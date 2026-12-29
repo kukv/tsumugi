@@ -47,6 +47,8 @@
   /* 危険は字の色と地の色を組で使う */
   --color-danger: #ffb3b3;
   --color-danger-soft: #2a1517;
+  /* エージェントが書いた SVG の地。白い紙に描く前提の、黒い線と字の SVG が多い */
+  --color-paper: #ffffff;
   /* ダイアログの後ろの幕 */
   --color-scrim: rgba(0, 0, 0, 0.6);
 

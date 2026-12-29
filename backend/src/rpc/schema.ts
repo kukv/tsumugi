@@ -95,6 +95,7 @@ export type TsumugiRPC = {
       suggestedRepoRoot: Request<undefined, string>;
       pickFolder: Request<undefined, string>;
       openUrl: Request<{ url: string }, void>;
+      copyText: Request<{ text: string }, void>;
       planUsage: Request<undefined, PlanUsageView>;
       contextUsage: Request<{ agentId: string }, ContextUsageView>;
     };

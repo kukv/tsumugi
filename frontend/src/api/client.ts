@@ -154,6 +154,8 @@ export interface Api {
   pickFolder(): Promise<string>;
   // URL を利用者の既定のブラウザで開く(アプリの画面の中では開かない)
   openUrl(url: string): Promise<void>;
+  // 文字を OS のクリップボードに置く
+  copyText(text: string): Promise<void>;
   // プランの使用率。一度も取れていなければ known が false
   planUsage(): Promise<PlanUsageView>;
   // エージェントのコンテキストの使用率。一度も取れていなければ known が false

@@ -4,6 +4,7 @@ import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
 import { useApp } from "../../app/AppProviders";
 import { Prose } from "../../ui/Prose";
+import { CodeBlock } from "./CodeBlock";
 
 // 会話の本文の Markdown(GFM)。エージェントの文は空行を挟まずに行を分けるので、1 つの改行も改行にする。
 // 生の HTML は描かない(rehype-raw を入れない)。リンクは http(s) だけを、アプリの画面でなく既定のブラウザで開く
@@ -48,6 +49,18 @@ function ImageLink({ src, alt }: { src?: string; alt?: string }) {
 const components: Components = {
   a: ({ href, children }) => <WebLink href={href}>{children}</WebLink>,
   img: ({ src, alt }) => <ImageLink src={typeof src === "string" ? src : undefined} alt={alt} />,
+  pre: ({ node, children }) => {
+    const code = node?.children[0];
+    if (code?.type !== "element") return <pre>{children}</pre>;
+    const text = code.children.map((c) => (c.type === "text" ? c.value : "")).join("");
+    const classes = code.properties.className;
+    const language = Array.isArray(classes) ? String(classes[0]).replace(/^language-/, "") : "";
+    return (
+      <CodeBlock text={text.replace(/\n$/, "")} language={language}>
+        {children}
+      </CodeBlock>
+    );
+  },
   // チェックリストの印は読み取りだけ。名前が無いと読み上げで何の印か分からないので付ける
   input: ({ checked, type }) => (
     <input type={type} checked={checked} disabled aria-label={checked ? "完了" : "未完了"} />

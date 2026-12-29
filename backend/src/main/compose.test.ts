@@ -71,6 +71,7 @@ function fakeHost() {
     pickFolder: async () => [],
     openExternal: () => true,
     openPath: () => true,
+    writeClipboard: () => {},
   };
   return { host, shown, sent, badges, clicks, fronted: () => fronted };
 }
