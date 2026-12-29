@@ -176,11 +176,19 @@ async function issue(pc: PC): Promise<RemoteView> {
   return pc.status();
 }
 
+// 探す文字列。PEM は、ログでも JSON でも改行が 2 文字の \n になりうるので、本文の行ごとに探す。
+// BEGIN と END の行と、短い行(偶然当たる)は除く。
+function needles(secrets: readonly string[]): string[] {
+  return secrets.flatMap((s) =>
+    s.includes("\n") ? s.split(/\r?\n/).filter((line) => line.length >= 16 && !line.startsWith("-----")) : [s],
+  );
+}
+
 // ログに、渡した値がどれも出ていない。
 function expectNotLogged(secrets: readonly string[]): void {
   const logged = logs.flatMap((s) => s.mock.calls).map((call) => Bun.inspect(call));
   for (const line of logged) {
-    for (const secret of secrets) expect(line).not.toContain(secret);
+    for (const needle of needles(secrets)) expect(line).not.toContain(needle);
   }
 }
 
@@ -223,7 +231,7 @@ function flows(open: () => Promise<Net>) {
       expect(after.files.get("remote.json")).toBe(JSON.stringify({ enabled }));
       expect(new Map(after.files).set("remote.json", "")).toEqual(new Map(before.files).set("remote.json", ""));
       for (const [file, text] of after.files) {
-        for (const secret of secrets) expect(text).not.toContain(secret);
+        for (const needle of needles(secrets)) expect(text).not.toContain(needle);
         // 同梱のプラグインは PC の名前と同じ語を含みうる(中身が変わっていないことは上で確かめた)
         if (!file.startsWith("claude-plugin") && name !== "") expect(text).not.toContain(name);
       }
@@ -302,6 +310,14 @@ function flows(open: () => Promise<Net>) {
 
 describe("偽の Transport", () => {
   flows(memory);
+
+  test("接続コードの合言葉は、出すたびに変わる", async () => {
+    const n = await memory();
+    const a = await boot(supportDir(true), n.a);
+    const first = remote.parseCode((await issue(a)).code);
+    const second = remote.parseCode((await issue(a)).code);
+    expect(second.secret).not.toBe(first.secret);
+  });
 });
 
 describe.skipIf(cannotListen)("本物の Tls", () => {
@@ -335,6 +351,7 @@ describe.skipIf(cannotListen)("本物の Tls", () => {
     const port = await freePort();
     const a = await boot(supportDir(true), new Tls({ port, host: "127.0.0.1", confirmMs: 2000 }));
     const offered = await issue(a);
+    const started = performance.now();
     const socket = tls.connect({ ...clientOptions(createIdentity()), port, host: "127.0.0.1" });
     cleanups.push(() => socket.destroy());
     socket.on("error", () => {});
@@ -346,7 +363,9 @@ describe.skipIf(cannotListen)("本物の Tls", () => {
 
     await closed;
 
+    // すぐには切らない(タイマーの誤差があるので、confirmMs より短く見る)
+    expect(performance.now() - started).toBeGreaterThan(1000);
     // コードは有効なままで、相手は増えない
     expect(await a.status()).toEqual(offered);
-  });
+  }, 20_000);
 });
