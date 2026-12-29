@@ -34,7 +34,10 @@ export type FlagSandbox = NonNullable<Parameters<Query["applyFlagSettings"]>[0][
 // sandboxSettings は scope にどの役割にも共通の部分(固定の値、通信を許す先、キャッシュ、ソケット)を足した指定。
 // 書けるのはキャッシュと scope.allowWrite。ソケットは SSH のエージェントのものだけを許す(allowAllUnixSockets は使わない)。
 // enableWeakerNetworkIsolation は gh が証明書を確かめるのに要る。
-export function sandboxSettings(scope: sandbox.Scope, e: SandboxEnv): SandboxSettings & FlagSandbox {
+export function sandboxSettings(given: sandbox.Scope, e: SandboxEnv): SandboxSettings & FlagSandbox {
+  // Linux では、無いファイルを塞ぐと空の身代わりが置かれ、そのあいだ本体の git が全部失敗する
+  const commondirs = e.linux ? [] : (given.commonDirs ?? []).map((p) => p.join("commondir"));
+  const scope = { ...given, denyWrite: [...given.denyWrite, ...commondirs] };
   return {
     enabled: true,
     failIfUnavailable: true,
