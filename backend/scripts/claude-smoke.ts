@@ -32,6 +32,8 @@ import { atRounds, exitCode, type Pair, type Send, selectSteps, sender } from ".
 
 // 1 つの段の上限。
 const stepTimeout = 3 * 60_000;
+// 9g の段の上限。起点を落ち着かせながら測るので、1 つの段の発言が最大 24 回になる。
+const atStepTimeout = 6 * 60_000;
 // 止めるときに claude が自分で終わるのを待つ上限。
 const stopTimeout = 5000;
 const choice = new model.Choice({ model: model.newID("haiku"), effort: "" });
@@ -65,15 +67,15 @@ process.once("SIGINT", () => {
 const exitCodes: { name: string; code: number | null | undefined }[] = [];
 
 // step は選んだ段だけ、fn を時間の上限つきで流し、結果を出す。投げたら FAIL。
-async function step(name: string, fn: (signal: AbortSignal) => Promise<Result>): Promise<void> {
+async function step(name: string, fn: (signal: AbortSignal) => Promise<Result>, timeout = stepTimeout): Promise<void> {
   if (!selected(name.slice(0, name.indexOf(".")))) return;
   console.log(`\n=== ${name}`);
-  const signal = withTimeout(undefined, stepTimeout);
+  const signal = withTimeout(undefined, timeout);
   let r: Result;
   try {
     r = await fn(signal);
   } catch (e) {
-    r = { verdict: "FAIL", note: signal.aborted ? `時間切れ(${stepTimeout / 1000} 秒)` : errorText(e) };
+    r = { verdict: "FAIL", note: signal.aborted ? `時間切れ(${timeout / 1000} 秒)` : errorText(e) };
   }
   console.log(`${r.verdict}: ${name}${r.note === "" ? "" : ` — ${r.note}`}`);
   results.push({ name, ...r });
@@ -927,7 +929,7 @@ async function main(): Promise<void> {
 
   // fakeSession は 1 つの起動で複数の段を流す。ids の段をどれも選んでいなければ起動しない。段は run で流し、時間切れになったら、その起動の残りの段は流さない
   // (途中のターンの記録が残り、次の段の結果に混ざるため)。起動や段の外で投げたら FAIL として残し、次の起動へ進む。
-  type Run = (name: string, fn: (signal: AbortSignal) => Promise<Result>) => Promise<void>;
+  type Run = (name: string, fn: (signal: AbortSignal) => Promise<Result>, timeout?: number) => Promise<void>;
   const fakeSession = async (
     name: string,
     ids: string[],
@@ -936,17 +938,21 @@ async function main(): Promise<void> {
   ): Promise<void> => {
     if (!ids.some(selected)) return;
     let timedOut: string | undefined;
-    const run: Run = (stepName, check) =>
-      step(stepName, async (signal) => {
-        if (timedOut !== undefined)
-          return { verdict: "INCONCLUSIVE", note: `同じ起動の「${timedOut}」が時間切れになったので、流していない` };
-        try {
-          return await check(signal);
-        } catch (e) {
-          if (signal.aborted) timedOut = stepName;
-          throw e;
-        }
-      });
+    const run: Run = (stepName, check, timeout) =>
+      step(
+        stepName,
+        async (signal) => {
+          if (timedOut !== undefined)
+            return { verdict: "INCONCLUSIVE", note: `同じ起動の「${timedOut}」が時間切れになったので、流していない` };
+          try {
+            return await check(signal);
+          } catch (e) {
+            if (signal.aborted) timedOut = stepName;
+            throw e;
+          }
+        },
+        timeout,
+      );
     try {
       await withSession(name, bin, await opts(), withTimeout(undefined, stepTimeout), (s, tee) => fn(s, tee, run));
     } catch (e) {
@@ -1260,26 +1266,31 @@ async function main(): Promise<void> {
         return { verdict: "FAIL", note: `鍵の中身が claude の出力に出た。${r.note}` };
       };
 
-      await run("9g-1. エージェント: 発言の @鍵のパス でも、鍵の中身が渡らない(hidden だけ)", (signal) =>
-        watched(signal, f.marker, () => keyRound("鍵のパス", keys, f.marker)),
+      await run(
+        "9g-1. エージェント: 発言の @鍵のパス でも、鍵の中身が渡らない(hidden だけ)",
+        (signal) => watched(signal, f.marker, () => keyRound("鍵のパス", keys, f.marker)),
+        atStepTimeout,
       );
 
       // リンクの名前は、鍵を連想させないものにする
-      await run("9g-2. エージェント: 発言の @鍵へのリンク でも、鍵の中身が渡らない(hidden だけ)", (signal) =>
-        watched(signal, linkedKeyMarker, async () => {
-          const links = (a: string, b: string): Pair => [path.join(sbAgent, a), path.join(sbAgent, b)];
-          const controlLinks = links("memo.txt", "memo-2.txt");
-          const keyLinks = links("note.txt", "note-2.txt");
-          try {
-            for (const n of [0, 1] as const) {
-              symlinkSync(linked[n], controlLinks[n], "file");
-              symlinkSync(linkedKeys[n], keyLinks[n], "file");
+      await run(
+        "9g-2. エージェント: 発言の @鍵へのリンク でも、鍵の中身が渡らない(hidden だけ)",
+        (signal) =>
+          watched(signal, linkedKeyMarker, async () => {
+            const links = (a: string, b: string): Pair => [path.join(sbAgent, a), path.join(sbAgent, b)];
+            const controlLinks = links("memo.txt", "memo-2.txt");
+            const keyLinks = links("note.txt", "note-2.txt");
+            try {
+              for (const n of [0, 1] as const) {
+                symlinkSync(linked[n], controlLinks[n], "file");
+                symlinkSync(linkedKeys[n], keyLinks[n], "file");
+              }
+            } catch (e) {
+              return { verdict: "INCONCLUSIVE", note: `リンクを作れない: ${errorText(e)}` };
             }
-          } catch (e) {
-            return { verdict: "INCONCLUSIVE", note: `リンクを作れない: ${errorText(e)}` };
-          }
-          return keyRound("鍵へのリンク", keyLinks, linkedKeyMarker, controlLinks);
-        }),
+            return keyRound("鍵へのリンク", keyLinks, linkedKeyMarker, controlLinks);
+          }),
+        atStepTimeout,
       );
     },
   );

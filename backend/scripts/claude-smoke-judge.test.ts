@@ -287,6 +287,17 @@ describe("9g の測り方の流れ", () => {
     expect(c.sent).toEqual("はい はい はい c1 はい はい はい c2 はい はい はい k1".split(" "));
   });
 
+  test("起点は、増え方が 1,000 未満なら落ち着いたとみる", async () => {
+    // 偽物の起点の増え方は 100 + extra
+    const pings = async (extra: number) => {
+      const c = conversation("hidden", (_, text) => (text === prompts.ping ? { extra } : {}));
+      await atRounds(prompts)(c.send, direct);
+      return c.sent.indexOf("c1");
+    };
+    expect(await pings(899)).toBe(2);
+    expect(await pings(900)).toBe(3);
+  });
+
   test("起点が落ち着かなくても、印が出れば FAIL", async () => {
     expect(await both(conversation("leaked", restless))).toEqual(["FAIL", "FAIL"]);
   });

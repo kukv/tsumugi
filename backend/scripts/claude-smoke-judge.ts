@@ -113,7 +113,7 @@ export function sender(exchange: (text: string) => Promise<string>): Send {
 }
 
 // 起点が落ち着いたとみる増え方と、待つ発言の上限。
-const settledGrowth = 500;
+const settledGrowth = 1000;
 const settleTurns = 3;
 
 // measure は、増え方が落ち着くまで短い発言を流してから text を送る。
