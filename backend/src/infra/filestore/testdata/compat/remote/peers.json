@@ -1,0 +1,1 @@
+{"version":1,"peers":[{"fingerprint":"a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1","name":"windows-pc","side":"host"},{"fingerprint":"b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2","name":"mac-pc","side":"joiner","address":"192.0.2.10"}]}

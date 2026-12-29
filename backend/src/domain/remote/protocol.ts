@@ -25,7 +25,7 @@ function decode(line: string): unknown {
 }
 
 // 相手の名前は画面に出すので、見えない文字と前後の空白を除き、重ねる記号を減らして切る。
-function cleanName(raw: string): string {
+export function cleanName(raw: string): string {
   const visible = raw
     // 点字の空白は、表示されない文字の分類に入らないので足す
     .replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Cs}\p{Default_Ignorable_Code_Point}\u2800]/gu, "")

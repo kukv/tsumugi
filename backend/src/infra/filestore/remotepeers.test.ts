@@ -1,0 +1,327 @@
+import { describe, expect, test } from "bun:test";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { ConflictError, DomainError } from "../../domain/errors";
+import * as remote from "../../domain/remote/remote";
+import { createIdentity, fingerprint } from "../remotelink/certificate";
+import { type FileOps, nodeFileOps } from "./files";
+import { RemotePeersRepository } from "./filestore";
+import { abs, setup, tempDir } from "./helpers.test";
+
+setup();
+
+// 鍵はテストの中で作り、ファイルには置かない。
+const own = createIdentity();
+const other = createIdentity();
+
+const fpA = remote.newFingerprint("a1".repeat(32));
+const fpB = remote.newFingerprint("b2".repeat(32));
+const host: remote.KnownPeer = { side: "host", fingerprint: fpA, name: "windows-pc" };
+const joiner: remote.KnownPeer = {
+  side: "joiner",
+  fingerprint: fpB,
+  name: "mac-pc",
+  address: remote.newAddress("192.0.2.10"),
+};
+
+// まだ無い remote/ のパス。
+const remoteDir = () => path.join(tempDir(), "remote");
+const repo = (dir: string, io?: FileOps) => new RemotePeersRepository(abs(dir), io);
+const identityJSON = (i = own) => JSON.stringify({ version: 1, key: i.key, cert: i.cert });
+const peersJSON = (...peers: unknown[]) => JSON.stringify({ version: 1, peers });
+
+function write(files: Record<string, string>): string {
+  const dir = remoteDir();
+  mkdirSync(dir);
+  for (const [name, text] of Object.entries(files)) writeFileSync(path.join(dir, name), text, { mode: 0o600 });
+  return dir;
+}
+
+// dir の中の全部。ディレクトリは undefined。
+function snapshot(dir: string): Map<string, string | undefined> {
+  return new Map(
+    readdirSync(dir)
+      .sort()
+      .map((name) => {
+        const p = path.join(dir, name);
+        return [name, statSync(p).isDirectory() ? undefined : readFileSync(p).toString("base64")];
+      }),
+  );
+}
+
+const rows = (dir: string) =>
+  (JSON.parse(readFileSync(path.join(dir, "peers.json"), "utf8")) as { peers: unknown[] }).peers;
+
+const failure = (p: Promise<unknown>) =>
+  p.then(
+    () => undefined,
+    (e: unknown) => e,
+  );
+
+test("何も無ければ空を返し、フォルダを作らない。消すものが無ければ消しても作らない", async () => {
+  const dir = remoteDir();
+  expect(await repo(dir).load()).toEqual({ identity: undefined, peers: [] });
+  await repo(dir).removePeer(fpA);
+  expect(existsSync(dir)).toBe(false);
+});
+
+test("保存した鍵と相手を、別の実体で読み直せる", async () => {
+  const dir = remoteDir();
+  await repo(dir).saveIdentity(own);
+  await repo(dir).savePeer(host);
+  await repo(dir).savePeer(joiner);
+  const got = await repo(dir).load();
+  expect(got).toEqual({ identity: own, peers: [host, joiner] });
+  expect(got.identity && fingerprint(got.identity)).toBe(fingerprint(own));
+});
+
+test("同じ指紋は置き換え、消せば無くなる", async () => {
+  const dir = remoteDir();
+  await repo(dir).saveIdentity(own);
+  await repo(dir).savePeer(host);
+  await repo(dir).savePeer(joiner);
+  const renamed: remote.KnownPeer = { ...host, name: "new-pc" };
+  await repo(dir).savePeer(renamed);
+  expect((await repo(dir).load()).peers).toEqual([renamed, joiner]);
+  await repo(dir).removePeer(fpA);
+  expect((await repo(dir).load()).peers).toEqual([joiner]);
+});
+
+test("既にある鍵は上書きしない", async () => {
+  const dir = remoteDir();
+  await repo(dir).saveIdentity(own);
+  const before = snapshot(dir);
+  const err = await failure(repo(dir).saveIdentity(other));
+  expect(err).toBeInstanceOf(ConflictError);
+  expect((err as Error).message).toBe("いまの状態ではできません: identity.json は既にあります");
+  expect(snapshot(dir)).toEqual(before);
+});
+
+// Windows では権限の指定が効かない
+test.skipIf(process.platform === "win32")("フォルダは 0700、ファイルは 0600 にする", async () => {
+  const mode = (p: string) => statSync(p).mode & 0o777;
+  const fresh = remoteDir();
+  await repo(fresh).saveIdentity(own);
+  await repo(fresh).savePeer(host);
+  expect(mode(fresh)).toBe(0o700);
+  expect(mode(path.join(fresh, "identity.json"))).toBe(0o600);
+  expect(mode(path.join(fresh, "peers.json"))).toBe(0o600);
+
+  // 前からある広い権限のフォルダと、落ちて残った一時ファイル
+  const old = remoteDir();
+  mkdirSync(old);
+  chmodSync(old, 0o755);
+  for (const name of ["identity.json.tmp", "peers.json.tmp"]) {
+    writeFileSync(path.join(old, name), "x");
+    chmodSync(path.join(old, name), 0o644);
+  }
+  await repo(old).saveIdentity(own);
+  await repo(old).savePeer(host);
+  expect(mode(old)).toBe(0o700);
+  expect(mode(path.join(old, "identity.json"))).toBe(0o600);
+  expect(mode(path.join(old, "peers.json"))).toBe(0o600);
+});
+
+describe("壊れていたら、読むのも保存も削除も投げ、何も書き換えない", () => {
+  const stored = { fingerprint: fpA, name: "windows-pc", side: "joiner", address: "192.0.2.10" };
+  const good = { "identity.json": identityJSON(), "peers.json": peersJSON(stored) };
+  const identity = (text: string) => ({ ...good, "identity.json": text });
+  const peers = (text: string) => ({ ...good, "peers.json": text });
+  const broken = (name: string, what: string) => `${name} が壊れています: ${what}`;
+  const cases: [string, Record<string, string>, string][] = [
+    [
+      "鍵の JSON が途中で切れている",
+      identity(identityJSON().slice(0, -1)),
+      broken("identity.json", "JSON ではありません"),
+    ],
+    ["鍵が JSON でない", identity(own.key), broken("identity.json", "JSON ではありません")],
+    [
+      "鍵の形が違う",
+      identity(`{"version":1,"key":${JSON.stringify(own.key)}}`),
+      broken("identity.json", "形が違います"),
+    ],
+    ["鍵が配列", identity(JSON.stringify([own.key])), broken("identity.json", "形が違います")],
+    [
+      "鍵の version が違う",
+      identity(identityJSON().replace('"version":1', '"version":2')),
+      broken("identity.json", "version が 1 ではありません"),
+    ],
+    [
+      "鍵が PEM でない",
+      identity(identityJSON({ key: own.key.slice(40), cert: own.cert })),
+      broken("identity.json", "鍵か証明書を読めません"),
+    ],
+    [
+      "証明書が PEM でない",
+      identity(identityJSON({ key: own.key, cert: own.cert.slice(40) })),
+      broken("identity.json", "鍵か証明書を読めません"),
+    ],
+    [
+      "鍵と証明書が組でない",
+      identity(identityJSON({ key: own.key, cert: other.cert })),
+      broken("identity.json", "鍵と証明書が組になっていません"),
+    ],
+    ["相手が JSON でない", peers(good["peers.json"].slice(0, -1)), broken("peers.json", "JSON ではありません")],
+    ["相手の一覧が無い", peers('{"version":1}'), broken("peers.json", "形が違います")],
+    ["相手が null", peers("null"), broken("peers.json", "形が違います")],
+    [
+      "相手の version が違う",
+      peers(good["peers.json"].replace('"version":1', '"version":"1"')),
+      broken("peers.json", "version が 1 ではありません"),
+    ],
+    [
+      "相手の記録があるのに鍵が無い",
+      { "peers.json": good["peers.json"] },
+      "peers.json に相手の記録があるのに、identity.json がありません",
+    ],
+  ];
+  // 鍵と証明書の本文の 1 行目と、相手の名前とアドレス
+  const secrets = [own.key, own.cert, other.cert].map((pem) => pem.split("\n")[1] ?? pem);
+  const needles = [...secrets, "windows-pc", "192.0.2.10"];
+
+  async function refuses(dir: string, message: string) {
+    const before = snapshot(dir);
+    const r = repo(dir);
+    for (const op of [
+      () => r.load(),
+      () => r.saveIdentity(other),
+      () => r.savePeer(joiner),
+      () => r.removePeer(fpA),
+      () => r.removePeer(fpB),
+    ]) {
+      const err = await failure(op());
+      expect(err).toBeInstanceOf(Error);
+      expect(err).not.toBeInstanceOf(DomainError);
+      const { message: got, cause } = err as Error;
+      expect(got).toBe(message);
+      for (const needle of needles) {
+        expect(Bun.inspect(err)).not.toContain(needle);
+        expect(Bun.inspect(cause)).not.toContain(needle);
+      }
+    }
+    expect(snapshot(dir)).toEqual(before);
+  }
+
+  test.each(cases)("%s", async (_, files, message) => {
+    await refuses(write(files), message);
+  });
+
+  test.each(["identity.json", "peers.json"])("%s を読めない", async (name) => {
+    const dir = write(Object.fromEntries(Object.entries(good).filter(([file]) => file !== name)));
+    mkdirSync(path.join(dir, name));
+    await refuses(dir, `${name} を読めません`);
+  });
+});
+
+test("相手の一覧が 0 件なら、鍵が無くても空として読む", async () => {
+  const dir = write({ "peers.json": peersJSON() });
+  expect(await repo(dir).load()).toEqual({ identity: undefined, peers: [] });
+});
+
+describe("読めない相手の行", () => {
+  const fpC = remote.newFingerprint("c3".repeat(32));
+  const unreadable = [
+    { fingerprint: "zz", name: "windows-pc", side: "host", extra: 1 },
+    { fingerprint: fpC, name: "windows-pc", side: "viewer" },
+    { fingerprint: fpC, name: "windows-pc", side: "joiner" },
+    { fingerprint: fpC, name: "windows-pc", side: "joiner", address: "192.0.2.10:80" },
+    { fingerprint: fpC, side: "host" },
+    null,
+    "x",
+  ];
+
+  test("除いて返し、ほかの相手の保存と削除でも元のまま残る", async () => {
+    const dir = write({ "identity.json": identityJSON(), "peers.json": peersJSON(...unreadable) });
+    expect((await repo(dir).load()).peers).toEqual([]);
+    await repo(dir).savePeer(host);
+    await repo(dir).savePeer(joiner);
+    await repo(dir).removePeer(fpA);
+    expect(rows(dir)).toEqual([...unreadable, joiner]);
+  });
+
+  test("同じ指紋を保存すれば置き換え、消せば一緒に消える", async () => {
+    const row = { fingerprint: fpA, name: "windows-pc", side: "viewer" };
+    const dir = write({ "identity.json": identityJSON(), "peers.json": peersJSON(row) });
+    await repo(dir).savePeer(host);
+    expect(rows(dir)).toEqual([{ fingerprint: fpA, name: "windows-pc", side: "host" }]);
+    writeFileSync(path.join(dir, "peers.json"), peersJSON(row));
+    await repo(dir).removePeer(fpA);
+    expect(rows(dir)).toEqual([]);
+  });
+});
+
+test("同じ指紋の行が 2 つあれば、あとのものを使い、保存すれば 1 つにする", async () => {
+  const older = { fingerprint: fpA, name: "old-pc", side: "host" };
+  const newer = { fingerprint: fpA, name: "windows-pc", side: "host" };
+  const dir = write({ "identity.json": identityJSON(), "peers.json": peersJSON(older, newer) });
+  expect((await repo(dir).load()).peers).toEqual([host]);
+  await repo(dir).savePeer(host);
+  expect(rows(dir)).toEqual([newer]);
+});
+
+test("書き換えられた名前は、通信で受けたときと同じに整えて読む", async () => {
+  const row = { fingerprint: fpA, name: " win\u202edows-\u200bpc ", side: "host" };
+  const dir = write({ "identity.json": identityJSON(), "peers.json": peersJSON(row) });
+  expect((await repo(dir).load()).peers).toEqual([host]);
+});
+
+test.each(["writeFile", "rename"] as const)("%s に失敗したら投げ、前の中身が残る", async (op) => {
+  const dir = remoteDir();
+  await repo(dir).saveIdentity(own);
+  await repo(dir).savePeer(host);
+  const failing = repo(dir, {
+    ...nodeFileOps,
+    // 書く途中で落ちた形にするため、writeFile は一部を書いてから投げる
+    ...(op === "writeFile"
+      ? {
+          writeFile: async (p: string, data: string, mode: number) => {
+            await nodeFileOps.writeFile(p, data.slice(0, 10), mode);
+            throw new Error("disk full");
+          },
+        }
+      : {
+          rename: async () => {
+            throw new Error("disk full");
+          },
+        }),
+  });
+  const what = { writeFile: "を書けません", rename: "を置き換えられません" }[op];
+  await expect(failing.savePeer(joiner)).rejects.toThrow(new Error(`peers.json ${what}: disk full`));
+  await expect(failing.removePeer(fpA)).rejects.toThrow(new Error(`peers.json ${what}: disk full`));
+  expect(await repo(dir).load()).toEqual({ identity: own, peers: [host] });
+  // 残った一時ファイルがあっても、次の保存は通る
+  await repo(dir).savePeer(joiner);
+  expect((await repo(dir).load()).peers).toEqual([host, joiner]);
+
+  const empty = remoteDir();
+  const first = repo(empty, {
+    ...nodeFileOps,
+    [op]: async () => {
+      throw new Error("disk full");
+    },
+  });
+  await expect(first.saveIdentity(own)).rejects.toThrow(new Error(`identity.json ${what}: disk full`));
+  expect(await repo(empty).load()).toEqual({ identity: undefined, peers: [] });
+});
+
+test("並べて呼んだ保存と削除は、呼んだ順に効く", async () => {
+  const r = repo(remoteDir());
+  const renamed: remote.KnownPeer = { ...host, name: "new-pc" };
+  await Promise.all([
+    r.saveIdentity(own),
+    r.savePeer(host),
+    r.savePeer(joiner),
+    r.removePeer(fpA),
+    r.savePeer(renamed),
+  ]);
+  expect((await r.load()).peers).toEqual([joiner, renamed]);
+});
+
+test("番号 1 の peers.json を読んで書き戻しても、中身が同じ", async () => {
+  const sample = readFileSync(path.join(import.meta.dir, "testdata", "compat", "remote", "peers.json"), "utf8");
+  const dir = write({ "identity.json": identityJSON(), "peers.json": sample });
+  const { peers } = await repo(dir).load();
+  expect(peers).toHaveLength(2);
+  for (const p of peers) await repo(dir).savePeer(p);
+  expect(readFileSync(path.join(dir, "peers.json"), "utf8")).toBe(sample);
+});
