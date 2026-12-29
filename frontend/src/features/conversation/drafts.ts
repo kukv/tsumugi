@@ -6,7 +6,7 @@ export type DraftFile = { key: string; name: string; view: AttachmentView | null
 
 const noFiles: DraftFile[] = [];
 
-// 書きかけの文と添付をエージェントの ID ごとに持つ。Shell が PC ごとに 1 つ作って渡す。
+// 書きかけの文と添付をエージェントの ID ごとに持つ。Shell が 1 つ作って渡す。
 // Shell の state にしないのは、1 文字打つたびに画面全体を描き直さないため。アプリを閉じると消える
 export function createDrafts() {
   const texts = new Map<string, string>();
@@ -61,16 +61,6 @@ export function createDrafts() {
 }
 
 export type Drafts = ReturnType<typeof createDrafts>;
-
-// PC の ID ごとの書きかけ。エージェントの ID は PC をまたぐと重なりうる
-export function createDraftsByMachine(): (machine: string) => Drafts {
-  const all = new Map<string, Drafts>();
-  return (machine) => {
-    const drafts = all.get(machine) ?? createDrafts();
-    all.set(machine, drafts);
-    return drafts;
-  };
-}
 
 export function useDraft(drafts: Drafts, agentId: string): string {
   return useSyncExternalStore(drafts.subscribe, () => drafts.get(agentId));

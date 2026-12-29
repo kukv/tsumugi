@@ -13,7 +13,7 @@ import * as policy from "../domain/workspace/policy";
 import * as workspace from "../domain/workspace/workspace";
 import * as fspathtest from "../fspathtest/fspathtest";
 import { leadTask, soloTask } from "./helpers.test";
-import { spec, type SpecDeps } from "./spec";
+import { spec } from "./spec";
 
 // handlers は ws_ls を呼んだエージェントの ID を callers に残す偽のユースケース。ほかの道具は使わない。
 function handlers(callers: string[]): WsHandlers {
@@ -29,9 +29,6 @@ function handlers(callers: string[]): WsHandlers {
     spawn: unused,
     add: unused,
     branch: unused,
-    push: unused,
-    fetch: unused,
-    deleteRef: unused,
     submitSpec: unused,
     approve: unused,
     close: unused,
@@ -70,7 +67,6 @@ type Opts = {
   read?: ReadPolicy;
   findWorkspace?: FindWorkspace;
   signal?: AbortSignal;
-  signing?: SpecDeps["signing"];
 };
 
 const wsDir = () => fspathtest.abs("/ws/alpha");
@@ -94,7 +90,6 @@ function build(tk: task.Task, a: agent.Member, o: Opts = {}): Promise<StartOptio
       policies: { read: o.read ?? (async () => "") },
       attachments: { dir: (id) => fspathtest.abs("/support/attachments").join(id.toString()) },
       gitDirs: { of: o.gitDirs ?? (async (wt) => fakeGitDirs(wt)) },
-      signing: o.signing,
     },
     o.signal,
   );
@@ -505,7 +500,6 @@ describe("TestSpecSandbox", () => {
       sandbox.forLead(
         own.map((wt) => ({ worktree: wt, dirs: fakeGitDirs(wt) })),
         agents,
-        tk.dir,
       ),
     );
     // エージェントの worktree の git の置き場は引かない(消えていてもリードを起動できる)
@@ -537,32 +531,6 @@ describe("TestSpecSandbox", () => {
         },
       });
       await expect(got).rejects.toBe(boom);
-    }
-  });
-});
-
-describe("署名と push をアプリが代わりにする PC", () => {
-  const requests = fspathtest.abs("/support/signing/a/req");
-  const signing: SpecDeps["signing"] = { prepare: async () => ({ env: ["GIT_CONFIG_COUNT=2"], requests }) };
-
-  test("サンドボックスを使うときだけ、道具・環境変数・ガード・指示を足し、要求の置き場を書けるようにする", async () => {
-    const { tk, o, a } = leadTask();
-    for (const m of [o, a]) {
-      const got = await build(tk, m, { signing });
-      const names = ["ws_push", "ws_fetch", ...(m === o ? ["ws_delete_ref"] : [])];
-      expect(toolNames(got).slice(-names.length)).toEqual(names);
-      expect(got.env.at(-1)).toBe("GIT_CONFIG_COUNT=2");
-      expect(got.guard?.hostGit).toBe(true);
-      expect(strs(got.sandbox?.allowWrite ?? [])).toContain(requests.toString());
-      expect(got.systemPrompt).toContain("## この PC での git");
-      for (const opts of [{ signing, sandbox: false }, {}]) {
-        const off = await build(tk, m, opts);
-        for (const n of names) expect(toolNames(off)).not.toContain(n);
-        expect(off.env).not.toContain("GIT_CONFIG_COUNT=2");
-        expect(off.guard?.hostGit).toBe(false);
-        expect(strs(off.sandbox?.allowWrite ?? [])).not.toContain(requests.toString());
-        expect(off.systemPrompt).not.toContain("## この PC での git");
-      }
     }
   });
 });

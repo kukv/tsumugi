@@ -19,7 +19,6 @@ paths:
 
 - `domain/errors.ts` の `ValidationError`/`NotFoundError`/`ConflictError` だけを使う。承認なしに種類を足さない。
 - `message` は `種類の文: 詳細`。元のエラーは `{ cause }` で持つ。
-- 例外は `UnavailableError` と `UnknownOutcomeError`(ほかの PC への要求)で、前置きを付けず、決まった文にする。前置きの「いまの状態ではできません」が付くと、届いたか分からないのに、できなかったと読めてしまうため。
 - 画面に出る詳細の文は、[web-ui](web-ui.md) の文言の決まり(短い です・ます、現場の言葉)に従う。
 
 | エラー | 使う場面 |
@@ -49,15 +48,12 @@ paths:
 |---|---|---|
 | `NeedBaseError` | `need_base` | 理由。候補を `candidates` に入れる |
 | `FetchFailedError` | `fetch_failed` | 理由。リポを `repos`、理由を同じ順で `reasons` に入れる |
-| `UnavailableError` | `unavailable` | 決まった文。つながっていないので送っていない |
-| `UnknownOutcomeError` | `unknown_outcome` | 決まった文。送ったが、実行されたか分からない |
 | `ValidationError` | `validation` | 理由 |
 | `ConflictError` | `conflict` | 理由 |
 | `NotFoundError` | `not_found` | 決まった文 |
 | それ以外 | `internal` | 決まった文。原因はログにだけ出す |
 
-- `ConflictError` の子(`NeedBaseError`、`FetchFailedError`、`UnavailableError`、`UnknownOutcomeError`)は、先に見る。
-- ほかの PC が返した `Result` は、変換し直さずにそのまま画面に返す。
+- `NeedBaseError` と `FetchFailedError` は `ConflictError` の子なので、先に見る。
 - 承認なしに `code` を足さない。
 
 ## Why

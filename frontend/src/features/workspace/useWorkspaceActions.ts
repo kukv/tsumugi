@@ -1,10 +1,10 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useApp } from "../../app/AppProviders";
 import { showErrorNotice, showNotice } from "../../app/notice";
+import { queryKeys } from "../../app/queryKeys";
 import { useRefreshTree } from "./useTree";
 
-// メニューからすぐ行う操作。失敗は通知に出す。
-// 返事を待つあいだに別の PC へ移っても始めた PC を取り直すよう、refresh は始めたときのものを使う
+// メニューからすぐ行う操作。失敗は通知に出す
 export function useWorkspaceActions() {
   const { api } = useApp();
   const refresh = useRefreshTree();
@@ -14,14 +14,12 @@ export function useWorkspaceActions() {
   });
   const setSpecReview = useMutation({
     mutationFn: ({ name, on }: { name: string; on: boolean }) => api.setSpecReview(name, on),
-    onMutate: () => refresh,
-    onSuccess: (_, __, refreshStarted) => void refreshStarted(),
+    onSuccess: () => void refresh(),
     onError: showErrorNotice,
   });
   const setSandbox = useMutation({
     mutationFn: ({ name, on }: { name: string; on: boolean }) => api.setSandbox(name, on),
-    onMutate: () => refresh,
-    onSuccess: (_, __, refreshStarted) => void refreshStarted(),
+    onSuccess: () => void refresh(),
     onError: showErrorNotice,
   });
   return { openPolicy, setSpecReview, setSandbox };
@@ -55,12 +53,11 @@ export function useRenameWorkspace(name: string, onRenamed: () => void) {
 
 // 途中で失敗しても、そこまでに閉じたタスクは閉じたまま。ツリーと妨げを調べ直す(終わるまで押せないままにする)
 function useRefreshClosing() {
-  const { keys } = useApp();
   const queryClient = useQueryClient();
   return () =>
     Promise.all([
-      queryClient.invalidateQueries({ queryKey: keys.tree }),
-      queryClient.invalidateQueries({ queryKey: keys.closeChecks }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.tree }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.closeChecks }),
     ]);
 }
 

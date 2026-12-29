@@ -19,7 +19,7 @@ type Props = {
   workspace: WorkspaceView | null;
   // ツリーをまだ取れていない(読み込み中・失敗)ときは偽。そのあいだは「まだありません」を出さない
   ready: boolean;
-  // ワークスペース名のボタンと、押して出るメニュー。移る先が無ければ出さない
+  // ワークスペース名のボタンと、押して出るメニュー
   switcher: ReactNode;
   selectedTaskId: string | null;
   selectedAgentId: string | null;
@@ -38,21 +38,21 @@ const focusRing = "outline-none focus-visible:ring-2 focus-visible:ring-accent-i
 // 左のサイドバー(幅 260px)。上から、上端の段(ボタンは Shell が重ねる)、ワークスペース名、タスクの一覧、アーカイブ済み、プランの使用率、設定と版。
 // 窓の地に直接置き、ツリーは受け取るだけで、取得は Shell が行う(プランの使用率は PlanUsage が自分で読む)
 export function Sidebar({ workspace, ready, switcher, onSettings, onRestore, ...rest }: Props) {
-  const { version, machine } = useApp();
+  const { version } = useApp();
   return (
     <nav aria-label="ワークスペースとタスク" className="flex w-[260px] shrink-0 flex-col">
       <div aria-hidden="true" className="h-[52px] shrink-0" style={drag} />
-      {switcher && <div className="px-2">{switcher}</div>}
+      {workspace && <div className="px-2">{switcher}</div>}
       <h2 className="m-0 mt-3 flex h-7 shrink-0 items-center px-4 text-2xs font-semibold text-ink-sub">タスク</h2>
       <ul className="m-0 flex min-h-0 flex-1 list-none flex-col gap-px overflow-y-auto px-2 py-0.5">
         {workspace?.tasks.map((task) => (
-          <TaskRows key={`${machine.id}/${task.id}`} task={task} {...rest} />
+          <TaskRows key={task.id} task={task} {...rest} />
         ))}
         {ready && workspace?.tasks.length === 0 && <li className="px-2 py-1 text-ink-sub">まだありません</li>}
       </ul>
       {workspace && workspace.archivedTasks.length > 0 && (
         <ArchivedTasks
-          key={`${machine.id}/${workspace.name}`}
+          key={workspace.name}
           tasks={workspace.archivedTasks}
           onRestore={onRestore}
           onDelete={rest.onClose}
@@ -91,7 +91,6 @@ function ArchivedTasks({
   onRestore: (task: TaskView) => void;
   onDelete: (task: TaskView) => void;
 }) {
-  const { online } = useApp();
   return (
     <div className="shrink-0 px-2 py-1">
       <Disclosure quiet summary={<span>アーカイブ済み {tasks.length}</span>}>
@@ -105,14 +104,12 @@ function ArchivedTasks({
                 label={`${task.title} を戻す`}
                 title="戻す"
                 icon={<ArchiveRestore aria-hidden="true" className="size-4" strokeWidth={1.8} />}
-                disabled={!online}
                 onClick={() => onRestore(task)}
               />
               <IconButton
                 label={`${task.title} を削除`}
                 title="削除"
                 icon={<Trash2 aria-hidden="true" className="size-4" strokeWidth={1.8} />}
-                disabled={!online}
                 onClick={(e) => {
                   // ダイアログを閉じたときに戻れるよう、自分でフォーカスを当てる(「設定」と同じ)
                   e.currentTarget.focus();

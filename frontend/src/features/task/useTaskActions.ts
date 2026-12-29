@@ -4,33 +4,28 @@ import { useApp } from "../../app/AppProviders";
 import { showErrorNotice } from "../../app/notice";
 import { useRefreshTree } from "../workspace/useTree";
 
-// 確かめずにすぐ行う操作。失敗は通知に出す。
-// 返事を待つあいだに別の PC へ移っても始めた PC を取り直すよう、refresh は始めたときのものを使う
+// 確かめずにすぐ行う操作。失敗は通知に出す
 export function useTaskActions() {
   const { api } = useApp();
   const refresh = useRefreshTree();
   const archive = useMutation({
     mutationFn: (taskId: string) => api.archiveTask(taskId),
-    onMutate: () => refresh,
-    onSuccess: (_, __, refreshStarted) => void refreshStarted(),
+    onSuccess: () => void refresh(),
     onError: showErrorNotice,
   });
   const restore = useMutation({
     mutationFn: (taskId: string) => api.restoreTask(taskId),
-    onMutate: () => refresh,
-    onSuccess: (_, __, refreshStarted) => void refreshStarted(),
+    onSuccess: () => void refresh(),
     onError: showErrorNotice,
   });
   const closeAgent = useMutation({
     mutationFn: (agentId: string) => api.closeAgent(agentId),
-    onMutate: () => refresh,
-    onSuccess: (_, __, refreshStarted) => void refreshStarted(),
+    onSuccess: () => void refresh(),
     onError: showErrorNotice,
   });
   const reopenAgent = useMutation({
     mutationFn: (agentId: string) => api.reopenAgent(agentId),
-    onMutate: () => refresh,
-    onSuccess: (_, __, refreshStarted) => void refreshStarted(),
+    onSuccess: () => void refresh(),
     onError: showErrorNotice,
   });
   return { archive, restore, closeAgent, reopenAgent };

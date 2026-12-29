@@ -17,7 +17,6 @@ export type Env = {
   svc: Service;
   tasks: tasktest.Repository;
   git: tasktest.Git;
-  hostGit: tasktest.HostGit;
   dirs: tasktest.Dirs;
   stopper: tasktest.Stopper;
   sender: tasktest.Sender;
@@ -54,7 +53,6 @@ export function newEnv(): Env {
   const dirs = new tasktest.Dirs();
   const tasks = new tasktest.Repository();
   const git = new tasktest.Git({ dirs, defaultBranch: branch.newName("main") });
-  const hostGit = new tasktest.HostGit();
   const stopper = new tasktest.Stopper();
   const sender = new tasktest.Sender();
   const timeline = new tasktest.Timeline();
@@ -67,7 +65,6 @@ export function newEnv(): Env {
     tasks,
     workspaces: new tasktest.Workspaces([ws]),
     git,
-    hostGit,
     dirs,
     stopper,
     sender,
@@ -86,7 +83,6 @@ export function newEnv(): Env {
     svc: new Service(deps),
     tasks,
     git,
-    hostGit,
     dirs,
     stopper,
     sender,

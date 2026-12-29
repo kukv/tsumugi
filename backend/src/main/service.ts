@@ -3,9 +3,10 @@
 // エラーはそのまま投げ、code への変換は errors.ts の marshalError に任せる。
 // 前の版から変えたところ:
 // - 終了の片づけはサービスに置かず、shutdown.ts に置く(ws のソケットは無い)。
-// - 接続ごとに違うもの(見ている会話)は connection.ts に置く。
-// - 手元の画面だけでできる操作(フォルダ選びのダイアログと、URL やファイルを開くこと)は desktop.ts に置く。
+// - openUrl を足す(前の版は画面が直に URL を開いていた)。
+// - Electrobun に触れるもの(フォルダ選びのダイアログと、URL やファイルを開くこと)は Deps の関数で受ける(main/ で electrobun を import してよいのは electrobun.ts と index.ts だけ)。
 import type { Service as AttachmentService } from "../app/attachment/service";
+import type { Watcher } from "../app/attention/watcher";
 import type { Service as OrchestrationService } from "../app/orchestration/service";
 import type { Service as OutcomeService } from "../app/outcome/service";
 import type { Manager } from "../app/session/manager";
@@ -16,7 +17,7 @@ import type { Service as WorkspaceService } from "../app/workspace/service";
 import * as agent from "../domain/agent/agent";
 import * as attachment from "../domain/attachment/attachment";
 import * as branch from "../domain/branch/branch";
-import { errorText } from "../domain/errors";
+import { ConflictError, errorText, quote, ValidationError } from "../domain/errors";
 import * as fspath from "../domain/fspath/fspath";
 import * as model from "../domain/model/model";
 import * as repo from "../domain/repo/repo";
@@ -70,6 +71,9 @@ import {
 // 版の確かめは窓を出したあとまで続くので、list にはそのあいだも足される。
 // countRepos はフォルダがあるかと、その下のリポジトリの数を返す(infra/reposcan の count)。
 // suggestedRepoRoot はリポジトリの置き場所の候補として出す ghq root(分からなければ undefined)。
+// pickFolder はフォルダを選ぶダイアログを出し、選んだパスを返す(取り消したら空の配列)。
+// openExternal は URL を既定のブラウザで開き、開けたかを返す。
+// openPath はファイルを既定のアプリで開き、開けたかを返す。
 export type Deps = {
   readonly workspaces: WorkspaceService;
   readonly tasks: TaskService;
@@ -78,10 +82,20 @@ export type Deps = {
   readonly outcomes: OutcomeService;
   readonly settings: SettingsService;
   readonly attachments: AttachmentService;
+  readonly attention: Watcher;
   readonly warnings: { readonly list: readonly string[]; readonly ready: Promise<void> };
   readonly countRepos: (root: fspath.Abs) => Promise<{ exists: boolean; repos: number }>;
   readonly suggestedRepoRoot: fspath.Abs | undefined;
+  readonly pickFolder: () => Promise<string[]>;
+  readonly openExternal: (url: string) => boolean;
+  readonly openPath: (path: string) => boolean;
 };
+
+// 空の agent.ID(setViewing で「どの会話も出していない」ときに渡す。undefined なので使われない)。
+const noAgent = agent.parseID("00000000-0000-0000-0000-000000000000");
+
+// openUrl が開いてよい URL の種類。
+const openableProtocols = ["http:", "https:"];
 
 export class Service {
   private readonly d: Deps;
@@ -142,6 +156,14 @@ export class Service {
     const w = await this.d.workspaces.find(n);
     const dirKept = await this.d.workspaces.close(n, removeDir);
     return { dirKept, dir: dirKept ? w.dir.toString() : "" };
+  }
+
+  // openPolicy はワークスペースの方針ファイルを既定のアプリで開く。ファイルが無ければ雛形を書いてから開く。
+  // 開けなければ ConflictError。
+  async openPolicy(name: string): Promise<void> {
+    const n = workspace.newName(name);
+    const p = await this.d.workspaces.preparePolicy(n);
+    if (!this.d.openPath(p.toString())) throw new ConflictError("方針ファイルを開けません");
   }
 
   // policy は編集するワークスペースの方針を返す。ファイルが無ければ雛形を返し、ファイルは作らない。
@@ -289,6 +311,16 @@ export class Service {
     await this.d.sessions.answerQuestion(id, requestId, answerMap(answers));
   }
 
+  // setViewing は画面が出している会話を伝える。空なら、どの会話も出していない。見ている会話の返事待ちは通知しない。
+  async setViewing(agentId: string): Promise<void> {
+    if (agentId === "") {
+      this.d.attention.setViewing(noAgent, false);
+      return;
+    }
+    const id = agent.parseID(agentId);
+    this.d.attention.setViewing(id, true);
+  }
+
   // changes / pullRequest / requestPullRequest は成果欄のメソッド。
   // agentId のエージェントかリードが作業する、名前が worktree のものを調べる(TaskView の outcomes の組)。
   // その worktree が無ければ NotFoundError、まだブランチが無ければ ConflictError。
@@ -384,6 +416,29 @@ export class Service {
   // suggestedRepoRoot はリポジトリの置き場所の候補(ghq root)を返す。分からなければ空。
   suggestedRepoRoot(): string {
     return this.d.suggestedRepoRoot?.toString() ?? "";
+  }
+
+  // pickFolder はフォルダを選ぶダイアログを出し、選んだフォルダの絶対パスを返す。取り消したら空。
+  async pickFolder(): Promise<string> {
+    const picked = await this.d.pickFolder();
+    return picked[0] ?? "";
+  }
+
+  // openUrl は url を既定のブラウザで開く。http と https のほかは、ほかのアプリやファイルを開けるので断る。
+  async openUrl(url: string): Promise<void> {
+    let parsed: URL;
+    try {
+      parsed = new URL(url);
+    } catch (cause) {
+      throw new ValidationError(`URL ${quote(url)} が正しくありません`, { cause });
+    }
+    if (!openableProtocols.includes(parsed.protocol)) {
+      throw new ValidationError(`URL ${quote(url)} は開けません。http か https だけを開けます`);
+    }
+    // 確かめた URL と開く URL を同じにするため、読んだ結果を渡す
+    if (!this.d.openExternal(parsed.href)) {
+      throw new Error(`URL ${quote(url)} を開けませんでした`);
+    }
   }
 }
 

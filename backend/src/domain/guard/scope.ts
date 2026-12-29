@@ -14,8 +14,6 @@ export type AgentGuard = {
   readonly taskDir: fspath.Abs;
   // 今、エージェントの spec が承認済みかを返す。道具が呼ばれるたびに引く。投げたらガードは拒否する。
   readonly approved: (signal?: AbortSignal) => Promise<boolean>;
-  // git の push と取得を、アプリが代わりにする(ws_push と ws_fetch)か。
-  readonly hostGit?: boolean;
 };
 
 // リードが触れてよい範囲。リードの worktree とエージェントの worktree はエージェントを作るたびに変わるので、
@@ -26,8 +24,6 @@ export type LeadGuard = {
   readonly taskDir: fspath.Abs;
   // 今のリードの worktree とエージェントの worktree を返す。投げたらガードは拒否する。
   readonly current: (signal?: AbortSignal) => Promise<LeadWorktrees>;
-  // AgentGuard の hostGit と同じ。
-  readonly hostGit?: boolean;
 };
 
 // リードから見た今の worktree。own はリードの worktree(どのエージェントにも渡していないチェックアウト)、agents はエージェントの worktree。

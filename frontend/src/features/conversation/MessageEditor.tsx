@@ -1,6 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { type AttachmentView, errorMessage } from "../../api/client";
-import { useApp } from "../../app/AppProviders";
 import { Button } from "../../ui/Button";
 import { ErrorText } from "../../ui/ErrorText";
 import { GrowingTextArea } from "../../ui/GrowingTextArea";
@@ -21,13 +20,12 @@ type Props = {
 
 // 自分の発言を書き直す欄。吹き出しの代わりに出す。Enter で送信、Shift+Enter で改行、Esc でキャンセル
 export function MessageEditor({ agentId, messageId, text: original, attachments, onSent, onCancel }: Props) {
-  const { online } = useApp();
   const noteId = useId();
   const box = useRef<HTMLTextAreaElement>(null);
   const [text, setText] = useState(original);
   const rewrite = useRewrite(agentId, messageId, onSent);
   const sending = rewrite.isPending;
-  const canSend = (text.trim() !== "" || attachments.length > 0) && !sending && online;
+  const canSend = (text.trim() !== "" || attachments.length > 0) && !sending;
   const submit = () => {
     if (canSend) rewrite.mutate(text);
   };

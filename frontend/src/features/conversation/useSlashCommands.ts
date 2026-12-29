@@ -2,19 +2,20 @@ import { useQuery } from "@tanstack/react-query";
 import { type KeyboardEvent, useState } from "react";
 import type { CommandView } from "../../api/client";
 import { useApp } from "../../app/AppProviders";
+import { queryKeys } from "../../app/queryKeys";
 import { isPlainEnter } from "../../ui/keys";
 import { matchCommands, slashQuery } from "./slashCommands";
 
 // コマンドの候補。/ で始めてコマンド名を打っているあいだ出す。Esc で閉じたら、文が変わるまで出さない。
 // onPick には、選んだコマンドを入れた文を渡す
 export function useSlashCommands(agentId: string, text: string, onPick: (text: string) => void) {
-  const { api, keys } = useApp();
+  const { api } = useApp();
   const query = slashQuery(text);
   const [dismissed, setDismissed] = useState<string | null>(null);
   const open = query !== null && dismissed !== text;
   // 開くたびに取り直す。取得中・失敗のときは何も出さない
   const commands = useQuery({
-    queryKey: keys.commands(agentId),
+    queryKey: queryKeys.commands(agentId),
     queryFn: () => api.commands(agentId),
     enabled: open,
     staleTime: 0,

@@ -11,7 +11,6 @@ import { specifiers } from "./specifiers.test";
 // - frontend が backend を指すのは、backend/src/rpc の型(import type / export type)だけ
 // - 外のコマンドは infra/proc/proc.ts の run だけで流す: child_process を import するのは proc.ts だけ、
 //   app と infra の本体で Bun のプロセスの起動(Bun.spawn、Bun.spawnSync、Bun.$)を使わない、infra で "bun" を import しない
-// - main/core.ts(コア)は、手元の画面のファイル(窓、通知、メニューなど)を、たどっても読まない
 // - electrobun は main/electrobun.ts と main/index.ts だけが使う
 // - Agent SDK(@anthropic-ai/claude-agent-sdk と、その下の入口)は infra/agent/claude/ の中だけが使う
 // - zod(その下の入口も)は infra/agent/claude/ と infra/filestore/ の中だけが使う
@@ -129,26 +128,6 @@ test("本体を読み落としていない", () => {
     expect.arrayContaining(["main/index.ts", "rpc/schema.ts", "infra/proc/proc.ts", "domain/errors.ts"]) as string[],
   );
   expect(sources(frontendRoot)).toEqual(expect.arrayContaining(["api/contract.ts", "main.tsx"]) as string[]);
-});
-
-// from から始めて、main の中の import(型だけのものも)をたどって着くファイルを返す。
-function reachableInMain(from: string): string[] {
-  const seen = new Set([from]);
-  for (const rel of seen) {
-    for (const { spec } of specifiers(readFileSync(path.join(root, rel), "utf8"))) {
-      if (target(rel, spec) !== "main") continue;
-      seen.add(`${path.posix.join(path.posix.dirname(rel), spec)}.ts`);
-    }
-  }
-  return [...seen];
-}
-
-test("コアは手元の画面のファイルを読まない", () => {
-  const reached = reachableInMain("main/core.ts");
-  expect(reached).toContain("main/service.ts"); // たどれていることの確かめ
-  for (const f of ["compose", "desktop", "electrobun", "index", "menu", "notifier", "window"]) {
-    expect(reached).not.toContain(`main/${f}.ts`);
-  }
 });
 
 // 上は違反が無いことしか見ないので、判定が壊れて何も拾わなくなっても通ってしまう。見本で確かめる。

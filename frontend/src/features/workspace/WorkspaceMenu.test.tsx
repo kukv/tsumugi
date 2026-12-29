@@ -2,10 +2,8 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { expect, test, vi } from "vitest";
-import type { MachineView, WorkspaceView } from "../../api/client";
-import { onlyLocal } from "../../app/machines";
+import type { WorkspaceView } from "../../api/client";
 import type { Platform } from "../../app/platform";
-import { sampleIncompatible, sampleLocal, sampleWindows, sampleWsl } from "../../testing/fakeRemote";
 import { renderWithApi } from "../../testing/render";
 import { sampleManyWorkspaces, sampleTree } from "../../testing/samples";
 import { WorkspaceMenu } from "./WorkspaceMenu";
@@ -26,7 +24,7 @@ function open(workspaces: WorkspaceView[], current: WorkspaceView | null = works
     const [shown, setShown] = useState(true);
     return (
       <WorkspaceMenu
-        machines={[{ machine: onlyLocal, workspaces }]}
+        workspaces={workspaces}
         current={current}
         open={shown}
         onOpenChange={setShown}
@@ -194,83 +192,10 @@ test("行・絞り込み・削除の項目は表示名を使い、選ぶとき�
   expect(rows()[0]).toBe("仕事 ⌘2");
   expect(rows()).toContain("仕事 を削除");
   await user.click(screen.getByRole("button", { name: /^仕事 ⌘2/ }));
-  await waitFor(() => expect(onPick).toHaveBeenCalledWith("local", "task-mgmt"));
+  await waitFor(() => expect(onPick).toHaveBeenCalledWith("task-mgmt"));
 });
 
 test("選んでいるワークスペースが無ければ、名前の変更・方針・spec の承認・サンドボックスの項目は出ない", () => {
   open(sampleTree, null);
   expect(rows()).toEqual(["home-lab 対応待ち 2 ⌘1", "task-mgmt ⌘2", "新しいワークスペース"]);
-});
-
-// machine を触っている PC として、2 台分のメニューを開いて描く
-function openMachines(machine: MachineView, platform?: Platform) {
-  const noop = () => {};
-  const onPick = vi.fn();
-  function Harness() {
-    const [shown, setShown] = useState(true);
-    return (
-      <WorkspaceMenu
-        machines={[
-          { machine: sampleLocal, workspaces: sampleTree },
-          { machine, workspaces: [sampleTree[0]] },
-          { machine: sampleIncompatible, workspaces: [] },
-        ]}
-        current={sampleTree[0]}
-        open={shown}
-        onOpenChange={setShown}
-        trigger={<button>切り替える</button>}
-        onPick={onPick}
-        onNew={noop}
-        onClose={noop}
-        onEditPolicy={noop}
-        onOpenPolicy={noop}
-        onToggleSpecReview={noop}
-        onToggleSandbox={noop}
-        onRename={noop}
-      />
-    );
-  }
-  renderWithApi(<Harness />, { machine, platform });
-  return { user: userEvent.setup(), onPick };
-}
-
-const section = (name: string) => within(screen.getByRole("group", { name }));
-
-test("PC が 2 台以上なら PC ごとに分け、番号は通しで付け、同じ名前でも見ている PC の行だけを選んだ印にする", async () => {
-  const { user, onPick } = openMachines(sampleWindows);
-  expect(section("この PC").getAllByRole("button")).toHaveLength(2);
-  const [remote] = section("win-desktop").getAllByRole("button");
-  expect(remote.textContent).toContain("⌘3");
-  expect(remote.getAttribute("aria-current")).toBe("true");
-  expect(section("この PC").getAllByRole("button")[0].getAttribute("aria-current")).toBeNull();
-  await user.click(remote);
-  await waitFor(() => expect(onPick).toHaveBeenCalledWith(sampleWindows.id, "home-lab"));
-});
-
-test("つながっていない PC は、見出しに状態を出し、対応待ちの件数を出さず、操作を選べない", () => {
-  openMachines({ ...sampleWindows, state: "offline" });
-  const group = section("win-desktop");
-  expect(group.getByText("接続できません")).toBeTruthy();
-  expect(group.queryByText(/対応待ち/)).toBeNull();
-  expect(section("mac-mini").getByText("アップデートが必要です")).toBeTruthy();
-  for (const name of ["名前を変更", "方針を編集", "spec の承認: オン", "home-lab を削除"]) {
-    expect(screen.getByRole("button", { name })).toHaveProperty("disabled", true);
-  }
-  expect(screen.getByRole("button", { name: "新しいワークスペース" })).toHaveProperty("disabled", false);
-});
-
-const ownWsl: MachineView = { ...sampleWsl, name: "Ubuntu(WSL)", via: "" };
-
-test.each([
-  ["手元の Mac", sampleLocal, "mac", "サンドボックス: オン", true],
-  ["手元の Windows", sampleLocal, "windows", "サンドボックスなし", true],
-  ["別の PC", sampleWindows, "mac", null, false],
-  ["手元の Windows から自分の WSL", ownWsl, "windows", "サンドボックス: オン", false],
-  ["手元の Windows から、別の PC の中の WSL", sampleWsl, "windows", null, false],
-  ["手元の Windows から別の PC", sampleWindows, "windows", null, false],
-] as const)("%s では、サンドボックスの項目と「方針を開く」を出し分ける", (_, machine, platform, sandbox, policy) => {
-  openMachines(machine, platform);
-  const items = screen.queryAllByRole("button", { name: /^サンドボックス/ }).map((b) => b.textContent);
-  expect(items).toEqual(sandbox === null ? [] : [sandbox]);
-  expect(screen.queryByRole("button", { name: "方針を開く" }) !== null).toBe(policy);
 });

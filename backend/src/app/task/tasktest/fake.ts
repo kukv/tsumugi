@@ -17,7 +17,6 @@ import type {
   WorkspaceFinder,
 } from "../deps";
 import type { Git as TaskGit } from "../git";
-import type { HostGit as TaskHostGit, Place } from "../publish";
 import type { Repository as TaskRepository } from "../repository";
 
 // Repository は task の Repository のインメモリ実装。
@@ -146,7 +145,7 @@ export type Call = {
   readonly method: string;
   readonly repoDir: fspath.Abs;
   readonly path: fspath.Abs; // worktree のパス
-  // branchExists・switchCreate・undoSwitchCreate・deleteBranchIfMerged のブランチ、addDetachedWorktree・remoteCommit の base
+  // branchExists・switchCreate・undoSwitchCreate・deleteBranchIfMerged のブランチ、addDetachedWorktree・detach の base
   readonly branch: branch.Name | undefined;
   readonly force: boolean; // removeWorktree の force
 };
@@ -156,9 +155,6 @@ export type Ref = {
   readonly repoDir: fspath.Abs;
   readonly branch: branch.Name;
 };
-
-// initialCommit は、remoteCommits に入れていないリポの base の先端。
-const initialCommit = "1".repeat(40);
 
 function refKey(r: Ref): string {
   return `${r.repoDir.toString()}\u0000${r.branch.toString()}`;
@@ -190,11 +186,6 @@ export class Git implements TaskGit {
   readonly dirt = new Map<string, task.Dirtiness>(); // worktree ごと(キーは toString())
   // branchDirt は worktree が無いときの branchDirtiness の結果(キーはブランチ名)。
   readonly branchDirt = new Map<string, task.Dirtiness>();
-
-  // remoteCommits は origin の base の先端の SHA(キーは本体)。無ければ initialCommit。
-  readonly remoteCommits = new Map<string, string>();
-  // headCommits は worktree ごとの HEAD の SHA。addDetachedWorktree が、そのときの origin の先端を入れる。
-  readonly headCommits = new Map<string, string>();
 
   // heads は worktree ごとの本体と今のブランチ(ブランチが undefined なら detached)。
   private readonly heads = new Map<
@@ -262,20 +253,6 @@ export class Git implements TaskGit {
     this.dirs.add(path.dir());
     this.dirs.add(path);
     this.heads.set(path.toString(), { repoDir, branch: undefined });
-    this.headCommits.set(path.toString(), this.remoteCommits.get(repoDir.toString()) ?? initialCommit);
-  }
-
-  async remoteCommit(repoDir: fspath.Abs, base: branch.Name): Promise<string> {
-    await this.record(call({ method: "RemoteCommit", repoDir, branch: base }));
-    return this.remoteCommits.get(repoDir.toString()) ?? initialCommit;
-  }
-
-  // headCommit は worktree が無ければ、本物の git と同じく投げる。
-  async headCommit(worktree: fspath.Abs): Promise<string> {
-    await this.record(call({ method: "HeadCommit", path: worktree }));
-    const sha = this.headCommits.get(worktree.toString());
-    if (sha === undefined) throw new Error(`tasktest: worktree がない: ${worktree.toString()}`);
-    return sha;
   }
 
   // switchCreate は本物の git と同じく、worktree が無いか、同じ名前のブランチがあれば投げる。
@@ -300,6 +277,13 @@ export class Git implements TaskGit {
     this.heads.set(worktree.toString(), { repoDir: h.repoDir, branch: undefined });
   }
 
+  async detach(worktree: fspath.Abs, base: branch.Name): Promise<void> {
+    await this.record(call({ method: "Detach", path: worktree, branch: base }));
+    const h = this.heads.get(worktree.toString());
+    if (h === undefined) throw new Error(`tasktest: worktree がない: ${worktree.toString()}`);
+    this.heads.set(worktree.toString(), { repoDir: h.repoDir, branch: undefined });
+  }
+
   // dirtiness は worktree が無ければ、本物の git と同じく投げる。
   async dirtiness(worktree: fspath.Abs): Promise<task.Dirtiness> {
     await this.record(call({ method: "Dirtiness", path: worktree }));
@@ -318,7 +302,6 @@ export class Git implements TaskGit {
     if (!this.dirs.has(path)) throw new Error(`tasktest: worktree がない: ${path.toString()}`);
     this.dirs.drop(path);
     this.heads.delete(path.toString());
-    this.headCommits.delete(path.toString());
   }
 
   // pruneWorktrees はディレクトリが無くなった worktree の登録を消す。
@@ -327,7 +310,6 @@ export class Git implements TaskGit {
     for (const [p, h] of this.heads) {
       if (h.repoDir.equals(repoDir) && !this.dirs.present.has(p)) {
         this.heads.delete(p);
-        this.headCommits.delete(p);
       }
     }
   }
@@ -451,74 +433,5 @@ export class Attachments implements AgentDataDeleter {
 
   async delete(id: agent.ID): Promise<void> {
     this.deleted.push(id);
-  }
-}
-
-// HostGit は task の HostGit のフェイク。呼ばれた順に calls に残し、outgoing と skippedFiles を返すか、err を投げる。
-export class HostGit implements TaskHostGit {
-  readonly calls: string[] = [];
-  readonly places: Place[] = [];
-  outgoing: task.Outgoing = {
-    sha: "a".repeat(40),
-    remote: undefined,
-    seen: undefined,
-    defaultBranch: "main",
-    unsigned: [],
-    foreign: [],
-    unsignedTag: false,
-    stale: false,
-    prePush: undefined,
-  };
-  kept: readonly string[] = []; // inspectRef に渡された、消してはいけないブランチ
-  foundRef: task.FoundRef = {
-    sha: "a".repeat(40),
-    inUse: [],
-    aimed: [],
-    same: [],
-    origin: { kind: "answered", defaultBranch: "main", merged: true, stale: false },
-  };
-  skippedFiles: string[] = [];
-  sameOrigin: fspath.Abs[] = []; // clones の結果
-  err: unknown; // push と fetch と deleteRef が投げるエラー
-  // 呼び出しの途中で待たせる(順番の決まりを確かめるとき)。
-  wait: (() => Promise<void>) | undefined;
-
-  async inspect(p: Place, target: task.PushTarget): Promise<task.Outgoing> {
-    this.places.push(p);
-    this.calls.push(`inspect ${target.kind} ${target.name.toString()}`);
-    await this.wait?.();
-    return this.outgoing;
-  }
-
-  async clones(_repoDir: fspath.Abs, others: readonly fspath.Abs[]): Promise<fspath.Abs[]> {
-    return others.filter((d) => this.sameOrigin.some((x) => x.equals(d)));
-  }
-
-  async push(_p: Place, target: task.PushTarget, sha: string, lease: string | undefined): Promise<void> {
-    this.calls.push(`push ${target.name.toString()} ${sha.slice(0, 4)} ${lease?.slice(0, 4) ?? "-"}`);
-    if (this.err !== undefined) throw this.err;
-  }
-
-  async fetch(p: Place, remote: string): Promise<void> {
-    this.places.push(p);
-    this.calls.push(`fetch ${remote}`);
-    if (this.err !== undefined) throw this.err;
-  }
-
-  async inspectRef(p: Place, target: task.LocalRef, kept: readonly string[], force: boolean): Promise<task.FoundRef> {
-    this.kept = kept;
-    this.places.push(p);
-    this.calls.push(`inspectRef ${target.kind} ${target.name.toString()}${force ? " force" : ""}`);
-    await this.wait?.();
-    return this.foundRef;
-  }
-
-  async deleteRef(_p: Place, target: task.LocalRef, sha: string): Promise<void> {
-    this.calls.push(`deleteRef ${target.kind} ${target.name.toString()} ${sha.slice(0, 4)}`);
-    if (this.err !== undefined) throw this.err;
-  }
-
-  async skipped(): Promise<string[]> {
-    return this.skippedFiles;
   }
 }

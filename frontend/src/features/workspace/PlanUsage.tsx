@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import type { PlanUsageView } from "../../api/client";
 import { useApp } from "../../app/AppProviders";
+import { queryKeys } from "../../app/queryKeys";
 import { Meter } from "../../ui/Meter";
 import { cliName } from "./agentStatus";
 
@@ -15,9 +16,9 @@ function when(at: string, now: Date): string {
 
 // サイドバーの下に出すプランの使用率(5 時間と週の枠)。取れていなければ何も描かない(通知も出さない)
 export function PlanUsage() {
-  const { api, keys } = useApp();
+  const { api } = useApp();
   const { data, dataUpdatedAt, errorUpdatedAt } = useQuery({
-    queryKey: keys.planUsage,
+    queryKey: queryKeys.planUsage,
     queryFn: () => api.planUsage(),
     refetchInterval: refetchMs,
     // 窓が隠れているあいだは止める

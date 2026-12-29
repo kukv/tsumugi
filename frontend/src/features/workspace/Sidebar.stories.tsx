@@ -146,4 +146,4 @@ export const タスク0件: Story = {
 };
 
 // ツリーを読み込み中(または失敗)。「設定」は押せる
-export const 読み込み中: Story = { args: { ...nothingSelected, workspace: null, ready: false, switcher: null } };
+export const 読み込み中: Story = { args: { ...nothingSelected, workspace: null, ready: false } };

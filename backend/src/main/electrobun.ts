@@ -4,7 +4,7 @@
 import Electrobun, { Dock, Utils } from "electrobun/main";
 import { errorText } from "../domain/errors";
 import type { Host } from "./compose";
-import type { LocalMessages, LocalSend } from "./publisher";
+import type { Messages, Send } from "./publisher";
 import type { QuitEvents } from "./shutdown";
 
 // Win は Electrobun の BrowserWindow のうち、使う分(BrowserWindow の型引数の RPC に関わらず受けるため、形で書く)。
@@ -18,16 +18,15 @@ export type Win = {
 
 // ElectrobunHost は Host に、窓ができたあとで窓と画面への送り先を結ぶ attach を足したもの。
 export type ElectrobunHost = Host & {
-  attach(win: Win, send: LocalSend): void;
+  attach(win: Win, send: Send): void;
 };
 
 // electrobunHost は Host を作る。窓に関わるもの(前にあるか、前に出す、画面へ送る)は attach のあとで効く。
 export function electrobunHost(): ElectrobunHost {
   let win: Win | undefined;
-  let send: LocalSend | undefined;
+  let send: Send | undefined;
   // Electrobun の窓に isFocused が無いので、focus と blur で追う。focus が届くまでは前に無いものとする(通知を出す側に倒す)
   let focused = false;
-  let onFocus = (): void => {};
   return {
     notifications: {
       showNotification: (o) => Utils.showNotification(o),
@@ -35,16 +34,13 @@ export function electrobunHost(): ElectrobunHost {
     },
     dock: { setBadge: (label) => Dock.setBadge(label) },
     focused: () => focused,
-    onFocus: (cb) => {
-      onFocus = cb;
-    },
     bringToFront: () => {
       if (win === undefined) return;
       win.unminimize();
       win.show();
       win.activate();
     },
-    send: <K extends keyof LocalMessages>(name: K, payload: LocalMessages[K]) => {
+    send: <K extends keyof Messages>(name: K, payload: Messages[K]) => {
       // 窓ができる前と閉じたあとは投げる(送り出しがログに残して捨てる)
       if (send === undefined) throw new Error("窓がありません");
       send(name, payload);
@@ -59,7 +55,6 @@ export function electrobunHost(): ElectrobunHost {
       send = s;
       w.on("focus", () => {
         focused = true;
-        onFocus();
       });
       w.on("blur", () => {
         focused = false;

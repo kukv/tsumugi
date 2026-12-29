@@ -4,7 +4,6 @@ import { errorText } from "../../domain/errors";
 import type * as task from "../../domain/task/task";
 import * as timeline from "../../domain/timeline/timeline";
 import type { Event, Publisher } from "../events";
-import { type Ask, Pending } from "./pending";
 
 // closeTimeoutMs は close が見張りの終わりを待つ上限の既定。テストは Deps で短くする。
 export const closeTimeoutMs = 1000;
@@ -45,14 +44,23 @@ export type Deps = {
   readonly notifier: Notifier;
   readonly badge: Badge;
   readonly focused: () => boolean; // アプリの窓が前面か
-  readonly waiting?: readonly Ask[]; // 作る前からの返事待ち。件数にだけ入れ、通知しない
   readonly closeTimeoutMs?: number; // close が待つ上限。省けば closeTimeoutMs
 };
+
+// Ask は返事を待っている許可確認。同じ ID の確認が出直しても別の確認として扱えるよう、オブジェクトの同一性で見分ける。
+type Ask = {
+  readonly agent: agent.ID;
+  readonly event: timeline.PermissionRequestEvent;
+};
+
+function is(a: Ask, id: agent.ID, requestID: string): boolean {
+  return a.agent.equals(id) && a.event.requestID === requestID;
+}
 
 // Handled は見張りが扱い終えた確認。
 type Handled = {
   readonly ask: Ask;
-  // notify を呼んだ(エラーでも)ときの指し方。見ていたとき、タスクが分からなかったとき、作る前からの返事待ちは undefined
+  // notify を呼んだ(エラーでも)ときの指し方。見ていたときと、タスクが分からなかったときは undefined
   readonly notified: Request | undefined;
 };
 
@@ -70,27 +78,54 @@ export class Watcher implements Publisher {
   private wakeUp: (() => void) | undefined; // run が合図を待っているあいだだけある
   private done: Promise<void> = Promise.resolve();
 
-  private readonly pending: Pending;
+  private asks: Ask[] = []; // 届いた順
   private viewing: agent.ID | undefined;
   private cancel: AbortController | undefined; // start するまで無い
   private closed = false;
 
   // ここから下は run だけが触る
   private count = 0;
-  private handled: Handled[];
+  private handled: Handled[] = [];
 
   constructor(d: Deps) {
     this.d = d;
-    const waiting = d.waiting ?? [];
-    this.pending = new Pending(waiting);
-    this.handled = waiting.map((ask) => ({ ask, notified: undefined }));
   }
 
   // publish は返事待ちの一覧を直して、すぐに戻る。
   publish(e: Event): void {
-    const before = this.pending.list();
-    this.pending.publish(e);
-    if (this.pending.list() !== before) this.signal();
+    switch (e.type) {
+      case "AgentEventAppended":
+        if (e.event.kind === "permission_request") {
+          this.add(e.agent, e.event);
+        } else if (e.event.kind === "permission_resolved") {
+          const { requestID } = e.event;
+          this.drop((a) => is(a, e.agent, requestID));
+        }
+        break;
+      case "AgentStatusChanged":
+        // 返事の保存に失敗すると permission_resolved は届かない。止まったエージェントの確認にはもう答えられないので、まとめて外す
+        if (!agent.isRunning(e.status)) {
+          this.drop((a) => a.agent.equals(e.agent));
+        }
+        break;
+      case "TaskChanged":
+        break;
+      default:
+        e satisfies never;
+    }
+  }
+
+  private add(id: agent.ID, ev: timeline.PermissionRequestEvent): void {
+    if (this.asks.some((a) => is(a, id, ev.requestID))) {
+      return;
+    }
+    this.asks.push({ agent: id, event: ev });
+    this.signal();
+  }
+
+  private drop(match: (a: Ask) => boolean): void {
+    this.asks = this.asks.filter((a) => !match(a));
+    this.signal();
   }
 
   private signal(): void {
@@ -174,7 +209,7 @@ export class Watcher implements Publisher {
   // step はいまの一覧と知らせ済みの一覧の差を 1 つだけ反映する。差がなければ false。
   // 通知を 1 件出すのに数秒かかることがあるので、1 つ反映するごとに一覧を見直し、そのあいだに片づいた確認を知らせない。
   private async step(signal: AbortSignal): Promise<boolean> {
-    const asks = this.pending.list();
+    const asks = [...this.asks];
 
     // 時間のかかる通知より、バッジを先に合わせる。失敗しても、件数が次に変わるまで繰り返さない
     const n = asks.length;

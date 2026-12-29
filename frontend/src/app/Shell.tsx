@@ -3,7 +3,7 @@ import { type MouseEvent, type ReactNode, useCallback, useRef, useState } from "
 import { errorMessage } from "../api/client";
 import { ConversationHeader } from "../features/conversation/ConversationHeader";
 import { ConversationPane } from "../features/conversation/ConversationPane";
-import { createDraftsByMachine } from "../features/conversation/drafts";
+import { createDrafts } from "../features/conversation/drafts";
 import { SidePanel } from "../features/conversation/SidePanel";
 import type { AgentActions } from "../features/task/AgentMenu";
 import type { TaskActions } from "../features/task/TaskMenu";
@@ -20,9 +20,7 @@ import { EmptyState } from "../ui/EmptyState";
 import { ErrorState } from "../ui/ErrorState";
 import { PopoverCounter } from "../ui/Popover";
 import { Spinner } from "../ui/Spinner";
-import { MachineScope, useApp } from "./AppProviders";
-import { ConnectionBanner, ConnectionMessage } from "./ConnectionStatus";
-import { isLocal } from "./machines";
+import { useApp } from "./AppProviders";
 import { keyLabel } from "./platform";
 import { ShellDialogs } from "./ShellDialogs";
 import { useBlockFileDrop } from "./useBlockFileDrop";
@@ -34,20 +32,12 @@ import { useWindowFrame } from "./windowFrame";
 import { WorkspaceSwitcher } from "./WorkspaceSwitcher";
 
 // 画面全体の枠。左にサイドバー、中央に会話のカード、右にコンテキストの使用率と成果の欄。
-// 何を出すかは useViewing、開いているダイアログは useShellDialog が決める。中の部品は、見ている PC を触る
+// 何を出すかは useViewing、開いているダイアログは useShellDialog が決める
 export function Shell() {
+  const { platform } = useApp();
   const viewing = useViewing();
-  return (
-    <MachineScope machine={viewing.machine}>
-      <Frame viewing={viewing} />
-    </MachineScope>
-  );
-}
-
-function Frame({ viewing }: { viewing: ReturnType<typeof useViewing> }) {
-  const { platform, machine, online } = useApp();
-  const { trees, tree, workspace, task, agent, openAgent, openTask, selectWorkspace } = viewing;
-  const { dialog, dialogMachine, openDialog, closeDialog } = useShellDialog(trees, machine, workspace);
+  const { tree, workspaces, workspace, task, agent, openAgent, openTask, selectWorkspace } = viewing;
+  const { dialog, openDialog, closeDialog } = useShellDialog(workspaces, workspace);
   const { archive, restore, closeAgent, reopenAgent } = useTaskActions();
   const { fullscreen, covered } = useWindowFrame();
   useBlockFileDrop();
@@ -61,7 +51,7 @@ function Frame({ viewing }: { viewing: ReturnType<typeof useViewing> }) {
   const switcherRef = useRef<HTMLButtonElement>(null);
   // 会話の入力欄
   const composerRef = useRef<HTMLTextAreaElement>(null);
-  const [draftsOf] = useState(createDraftsByMachine);
+  const [drafts] = useState(createDrafts);
   const panelShown = task !== null && (panelChoice ?? true);
 
   const toggleSidebar = useCallback(() => {
@@ -74,20 +64,17 @@ function Frame({ viewing }: { viewing: ReturnType<typeof useViewing> }) {
 
   const toggleSwitcher = useCallback(() => setSwitcherOpen((v) => !v), []);
   const pickWorkspace = useCallback(
-    (machineId: string, name: string) => {
+    (name: string) => {
       setSwitcherOpen(false);
-      selectWorkspace(machineId, name);
+      selectWorkspace(name);
     },
     [selectWorkspace],
   );
   const dialogOpen = dialog !== null;
-  // ほかの PC があれば、見ている PC にワークスペースが無くても、移れるようにする
-  const hasSwitcher = workspace !== null || trees.length > 1;
   useShortcuts({
     busy: dialogOpen || (openMenus > 0 && !switcherOpen),
     menuOpen: openMenus > 0,
-    machines: trees,
-    hasSwitcher,
+    workspaces,
     onToggleSidebar: toggleSidebar,
     onToggleSwitcher: toggleSwitcher,
     onPickWorkspace: pickWorkspace,
@@ -119,9 +106,9 @@ function Frame({ viewing }: { viewing: ReturnType<typeof useViewing> }) {
   };
 
   // サイドバーが開いていればその中に、閉じていれば上端のボタンの列に置く
-  const switcher = hasSwitcher && (
+  const switcher = workspace && (
     <WorkspaceSwitcher
-      machines={trees}
+      workspaces={workspaces}
       current={workspace}
       compact={!sidebarShown}
       open={switcherOpen}
@@ -133,14 +120,7 @@ function Frame({ viewing }: { viewing: ReturnType<typeof useViewing> }) {
   );
 
   let body;
-  if (!online && !tree?.data) {
-    // どの PC を見ていたか確かめているあいだは、名前もまだ分からない
-    body = (
-      <Center>
-        {machine.name === "" ? <Spinner /> : <ConnectionMessage machine={machine} local={trees[0].machine} />}
-      </Center>
-    );
-  } else if (!tree || tree.isPending) {
+  if (tree.isPending) {
     body = (
       <Center>
         <Spinner />
@@ -156,10 +136,10 @@ function Frame({ viewing }: { viewing: ReturnType<typeof useViewing> }) {
   } else if (task && agent) {
     body = (
       <ConversationPane
-        key={`${machine.id}/${agent.id}`}
+        key={agent.id}
         agent={agent}
         task={task}
-        drafts={draftsOf(machine.id)}
+        drafts={drafts}
         composerRef={composerRef}
         focusRequestId={viewing.focusRequestId}
         onFocused={viewing.clearOpenTarget}
@@ -223,19 +203,19 @@ function Frame({ viewing }: { viewing: ReturnType<typeof useViewing> }) {
           className="absolute top-3.5 z-10 flex items-center gap-1"
         >
           <WaitingMenu
-            machines={trees}
-            trigger={<BarButton icon={Inbox} label="対応待ち" badge={waitingMembers(trees).length} />}
-            onPick={(machineId, t, a) => {
-              openAgent(machineId, t, a);
+            workspaces={workspaces}
+            trigger={<BarButton icon={Inbox} label="対応待ち" badge={waitingMembers(workspaces).length} />}
+            onPick={(t, a) => {
+              openAgent(t, a);
               // いま開いている会話は開き直さないので、入力欄が自分でフォーカスを取らない
-              if (machineId === machine.id && a.id === agent?.id) composerRef.current?.focus();
+              if (a.id === agent?.id) composerRef.current?.focus();
             }}
           />
           <BarButton
             icon={SquarePen}
             label="新しいタスク"
             // ワークスペースがあるか分かるまでは、どちらのダイアログを出すか決められない
-            disabled={!tree?.data || (workspace !== null && !online)}
+            disabled={!tree.data}
             onClick={(e) => openDialogFrom(e, { kind: workspace ? "newTask" : "newWorkspace" })}
           />
           {!sidebarShown && switcher}
@@ -244,12 +224,12 @@ function Frame({ viewing }: { viewing: ReturnType<typeof useViewing> }) {
         {sidebarShown && (
           <Sidebar
             workspace={workspace}
-            ready={!!tree?.data}
+            ready={!!tree.data}
             switcher={switcher}
             selectedTaskId={task?.id ?? null}
             selectedAgentId={agent?.id ?? null}
             doneTaskIds={viewing.doneTaskIds}
-            onSelect={(t, a) => openAgent(machine.id, t, a)}
+            onSelect={openAgent}
             onSettings={() => openDialog({ kind: "settings" })}
             onRestore={(t) => restore.mutate(t.id)}
             {...taskActions}
@@ -278,10 +258,9 @@ function Frame({ viewing }: { viewing: ReturnType<typeof useViewing> }) {
             )}
           </div>
           <WarningBanner />
-          {!isLocal(machine) && tree?.data && <ConnectionBanner machine={machine} local={trees[0].machine} />}
           {body}
         </main>
-        {panelShown && <SidePanel key={machine.id} task={task} onOpen={(a) => openAgent(machine.id, task, a)} />}
+        {panelShown && <SidePanel task={task} onOpen={(a) => openAgent(task, a)} />}
         {task && (
           <div className="absolute top-3.5 right-3.5 z-10 flex">
             <BarButton
@@ -295,10 +274,10 @@ function Frame({ viewing }: { viewing: ReturnType<typeof useViewing> }) {
 
         <ShellDialogs
           dialog={dialog}
-          machine={dialogMachine}
-          machines={trees.map((t) => t.machine)}
           onClose={closeDialog}
           onOpenTask={openTask}
+          onArchiveTask={(t) => archive.mutate(t.id)}
+          onCloseAgent={(a) => closeAgent.mutate(a.id)}
           onWorkspaceCreated={selectWorkspace}
           onWorkspaceClosed={viewing.leaveClosedWorkspace}
         />

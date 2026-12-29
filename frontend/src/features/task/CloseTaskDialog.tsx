@@ -1,7 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { type BlockerView, errorMessage, type TaskView } from "../../api/client";
 import { useApp } from "../../app/AppProviders";
-import { withMachine } from "../../app/machines";
 import { Button } from "../../ui/Button";
 import { Card } from "../../ui/Card";
 import { Dialog } from "../../ui/Dialog";
@@ -23,8 +22,8 @@ export function CloseTaskDialog({ task, onOpenChange }: Props) {
 }
 
 function CloseTaskContent({ task, onOpenChange }: Props & { task: TaskView }) {
-  const app = useApp();
-  const check = useQuery(closeCheckQuery(app, task.id));
+  const { api } = useApp();
+  const check = useQuery(closeCheckQuery(api, task.id));
   const close = useCloseTask(task.id, {
     onClosed: () => onOpenChange(false),
     // 確認のあとに変更が増えて断られたときは、その一覧を出す
@@ -61,7 +60,7 @@ function CloseTaskContent({ task, onOpenChange }: Props & { task: TaskView }) {
     <Dialog
       open
       onOpenChange={onOpenChange}
-      title={withMachine("タスクを削除", app.machine)}
+      title="タスクを削除"
       footer={
         <>
           <Button variant="ghost" onClick={() => onOpenChange(false)}>

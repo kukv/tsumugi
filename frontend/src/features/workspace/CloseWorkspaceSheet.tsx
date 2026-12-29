@@ -2,7 +2,6 @@ import { useQueries } from "@tanstack/react-query";
 import { useState } from "react";
 import { errorMessage, type TaskView, type WorkspaceView } from "../../api/client";
 import { useApp } from "../../app/AppProviders";
-import { withMachine } from "../../app/machines";
 import { Button } from "../../ui/Button";
 import { Card } from "../../ui/Card";
 import { CheckboxGroup } from "../../ui/CheckboxGroup";
@@ -39,11 +38,11 @@ function CloseWorkspaceContent({
   onOpenTask,
   onClosed,
 }: Props & { workspace: WorkspaceView }) {
-  const app = useApp();
+  const { api } = useApp();
   const [removeDir, setRemoveDir] = useState(true);
   const [discard, setDiscard] = useState(false);
   const tasks = [...workspace.tasks, ...workspace.archivedTasks];
-  const checks = useQueries({ queries: tasks.map((t) => closeCheckQuery(app, t.id)) });
+  const checks = useQueries({ queries: tasks.map((t) => closeCheckQuery(api, t.id)) });
   const blockers = Object.fromEntries(tasks.map((t, i) => [t.id, checks[i]?.data]));
   const rows = closeRows(tasks, blockers);
   const closable = rows.filter((r) => r.closable);
@@ -63,7 +62,7 @@ function CloseWorkspaceContent({
   };
 
   return (
-    <Sheet open onOpenChange={onSheetOpenChange} title={withMachine(`${workspace.title} を削除しますか?`, app.machine)}>
+    <Sheet open onOpenChange={onSheetOpenChange} title={`${workspace.title} を削除しますか?`}>
       <div className="flex flex-col gap-3">
         <p className="m-0 text-ink-sub">
           削除すると、すべてのエージェントを停止し、worktree

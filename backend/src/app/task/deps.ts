@@ -8,7 +8,6 @@ import type * as task from "../../domain/task/task";
 import type * as workspace from "../../domain/workspace/workspace";
 import type { Publisher } from "../events";
 import type { Git } from "./git";
-import type { HostGit } from "./publish";
 import type { Repository } from "./repository";
 
 // WorkspaceFinder はワークスペースを名前で引く。
@@ -68,8 +67,6 @@ export type Deps = {
   readonly tasks: Repository;
   readonly workspaces: WorkspaceFinder;
   readonly git: Git;
-  // サンドボックスの外で代わりに流す git。エージェントが自分で push できる PC では undefined。
-  readonly hostGit: HostGit | undefined;
   readonly dirs: Dirs;
   readonly stopper: Stopper;
   readonly sender: Sender;

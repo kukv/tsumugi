@@ -9,7 +9,6 @@ import * as timelinetest from "../../timelinetest/timelinetest";
 import { settle } from "../apptest/settle";
 import * as tasktest from "../task/tasktest/fake";
 import * as attentiontest from "./attentiontest/fake";
-import { type Ask, Pending } from "./pending";
 import { type Request, Watcher } from "./watcher";
 
 // テストでの Close の待ちの上限。本番は 1 秒
@@ -84,7 +83,7 @@ type Env = {
 };
 
 // start は呼ばない。テストが終わるときに close する。
-function newEnv(tk: task.Task, timeoutMs = closeTimeoutMs, waiting: readonly Ask[] = []): Env {
+function newEnv(tk: task.Task, timeoutMs = closeTimeoutMs): Env {
   const log = new attentiontest.Log();
   const tasks = new tasktest.Repository();
   tasks.items = [tk];
@@ -102,7 +101,6 @@ function newEnv(tk: task.Task, timeoutMs = closeTimeoutMs, waiting: readonly Ask
     badge: e.badge,
     focused: () => e.focused,
     closeTimeoutMs: timeoutMs,
-    waiting,
   });
   opened.push(e.w);
   return e;
@@ -458,36 +456,5 @@ describe("CloseRightAfterStart", () => {
     } finally {
       warn.mockRestore();
     }
-  });
-});
-
-// 見張りを作る前からの返事待ち。あとからつないだ接続にある
-describe("作る前からの返事待ち", () => {
-  function waitingEnv(): { e: Env; st: agent.ID } {
-    const tk = soloTask();
-    const st = at(tk.agents, 0).id;
-    const before = new Pending();
-    before.publish({
-      type: "AgentEventAppended",
-      agent: st,
-      event: timelinetest.event({ kind: "permission_request", requestID: "r1", toolName: "Bash" }),
-    });
-    return { e: newEnv(tk, closeTimeoutMs, before.list()), st };
-  }
-
-  test("つなぐ前からの返事待ちは、件数にだけ入れて通知しない", async () => {
-    const { e, st } = waitingEnv();
-    e.w.start();
-    await wantCalls(e, count(1));
-    ask(e, st, "r2");
-    await wantCalls(e, count(1), count(2), notify(e, st, stratusTitle, "r2"));
-  });
-
-  test("つなぐ前からの返事待ちに答えると件数が減り、通知は消しにいかない", async () => {
-    const { e, st } = waitingEnv();
-    e.w.start();
-    await wantCalls(e, count(1));
-    resolve(e, st, "r1");
-    await wantCalls(e, count(1), count(0));
   });
 });

@@ -1,21 +1,59 @@
-// コア(core.ts)に手元の画面をつなぐ。
-// Electrobun に触れるもの(Host)は引数で受け、テストでは偽物に差し替える。
-import type * as app from "../app/events";
-import type { Manager } from "../app/session/manager";
-import { localMachine } from "../rpc/remote";
-import { composeCore, type Link, type System } from "./core";
-import { Desktop, desktopHandlers } from "./desktop";
+import { Service as AttachmentService } from "../app/attachment/service";
+import { Watcher } from "../app/attention/watcher";
+// 各層を手で組み立てる。起動の順は compose のコメントに書く。
+// Electrobun に触れるもの(Host)と、利用者の環境に触れるもの(System)は引数で受け、テストでは偽物に差し替える。
+// 前の版から変えたところ:
+// - hook と mcp の入口、ws のソケット、実行ファイルの場所を道具に渡すことは無い(道具とガードはアプリの中で動く)。
+// - filestore.open は ghq root を受けない(前の版からの移行が無い)。ghq root は置き場所の候補にだけ使う。
+// - 窓は compose のあとで index.ts が作る。start で通知の受け手と見張りを始め、イベントの送り先を結ぶ。
+// - 版の確かめ(claude --version)は待たずに窓を出す。警告の欄の要求が、確かめが終わるのを待つ。
+import { Publishers } from "../app/events";
+import { Service as OrchestrationService } from "../app/orchestration/service";
+import { Service as OutcomeService } from "../app/outcome/service";
+import type { Adapter, StartOptions } from "../app/session/cli";
+import { Manager } from "../app/session/manager";
+import type { CommandStore, ModelStore } from "../app/session/repository";
+import { Service as SettingsService } from "../app/settings/service";
+import { type Migration, Service as TaskService } from "../app/task/service";
+import { Service as WorkspaceService } from "../app/workspace/service";
+import * as agent from "../domain/agent/agent";
+import * as attachment from "../domain/attachment/attachment";
+import { errorText } from "../domain/errors";
+import * as fspath from "../domain/fspath/fspath";
+import * as model from "../domain/model/model";
+import * as task from "../domain/task/task";
+import * as workspace from "../domain/workspace/workspace";
+import { ClaudeAdapter } from "../infra/agent/claude/adapter";
+import { checkVersion } from "../infra/agent/claude/version";
+import { Attachments } from "../infra/attachments/attachments";
+import * as config from "../infra/config/config";
+import * as filestore from "../infra/filestore/filestore";
+import { Ghq } from "../infra/ghq/ghq";
+import { Git } from "../infra/git/git";
+import { GitHub } from "../infra/github/github";
+import * as plugin from "../infra/plugin/plugin";
+import { withTimeout } from "../infra/proc/proc";
+import { Scanner } from "../infra/reposcan/reposcan";
+import { importEnv } from "../infra/shellenv/shellenv";
+import { Dirs } from "../infra/workspacedir/workspacedir";
+import { errorMarshaler } from "./errors";
+import { startLog } from "./log";
 import { type Dock, DockBadge, type Notifications, Notifier, requestData } from "./notifier";
-import type { LocalSend, Send } from "./publisher";
-import { Badges } from "./remote/badges";
-import { type RemoteHandlers, RemoteLink } from "./remote/link";
-import type { Distros, Machines } from "./remote/ports";
-import type { RemoteSystem } from "./remote/system";
-import type { Handlers } from "./rpc";
-import type { Shutdown } from "./shutdown";
+import { Publisher, type Send } from "./publisher";
+import { type Handlers, handlers } from "./rpc";
+import { Service } from "./service";
+import { Shutdown } from "./shutdown";
+import { spec } from "./spec";
+
+// claudeBin は PATH から探す claude CLI。起動時にログインシェルの PATH を取り込んでから使う。
+const claudeBin = "claude";
+// versionTimeoutMs は `claude --version` を待つ上限。
+const versionTimeoutMs = 10_000;
+// probeTimeoutMs は、使えるコマンドの一覧を取るために起動した claude を待つ上限。
+const probeTimeoutMs = 30_000;
 
 // Host は Electrobun に触れるもの(実装は electrobun.ts)。
-// focused は窓が前にあるか。onFocus は窓が前に来るたびに cb を呼ぶ(cb は投げない)。bringToFront は最小化を戻し、窓を出して前に出す。
+// focused は窓が前にあるか。bringToFront は最小化を戻し、窓を出して前に出す。
 // send は画面へメッセージを送る(窓ができる前と閉じたあとは投げてよい。送り出しがログに残して捨てる)。
 // pickFolder はフォルダを 1 つだけ選ばせる(取り消したら空の配列)。openExternal は URL を既定のブラウザで開く。
 // openPath はファイルを既定のアプリで開く。
@@ -23,81 +61,355 @@ export interface Host {
   readonly notifications: Notifications;
   readonly dock: Dock;
   readonly focused: () => boolean;
-  readonly onFocus: (cb: () => void) => void;
   readonly bringToFront: () => void;
-  readonly send: LocalSend;
+  readonly send: Send;
   readonly pickFolder: () => Promise<string[]>;
   readonly openExternal: (url: string) => boolean;
   readonly openPath: (path: string) => boolean;
+}
+
+// System は利用者の環境に触れるもの。テストでは、利用者のログ・dotfiles・状態の置き場所・claude に触れないよう差し替える。
+// startLog はログを始める(始められなければ投げる。起動は止めない)。
+// appSupportDir は状態の置き場所(投げたら起動しない)。ghqRoot は `ghq root`(投げたら候補は空)。
+// cli はエージェントを起動するアダプター。checkVersion は claude の版を調べ、違えば warning を返す。
+export type System = {
+  readonly startLog: () => void;
+  readonly importEnv: () => Promise<void>;
+  readonly appSupportDir: () => fspath.Abs;
+  readonly ghqRoot: () => Promise<fspath.Abs>;
+  readonly cli: Adapter;
+  readonly checkVersion: (signal: AbortSignal) => Promise<{ warning: string }>;
+};
+
+// realSystem は本物の System。
+export function realSystem(): System {
+  return {
+    startLog: () => {
+      startLog(config.logDir());
+    },
+    importEnv: () => importEnv(),
+    appSupportDir: () => config.appSupportDir(),
+    ghqRoot: (): Promise<fspath.Abs> => new Ghq().root(),
+    cli: new ClaudeAdapter(claudeBin),
+    checkVersion: (signal) => checkVersion(claudeBin, signal),
+  };
 }
 
 // Composed は組み立てたもの。
 // handlers は画面の要求の受け手(終わり始めたら断る)。start は窓を作ったあとに呼ぶ。
 // sessions と publisher はテストで見るために出す。refreshed は投げっぱなしのコマンドの一覧の取り直し(テストで待つ)。
 export type Composed = {
-  readonly handlers: Handlers & RemoteHandlers;
+  readonly handlers: Handlers;
   readonly shutdown: Shutdown;
   readonly sessions: Manager;
-  readonly publisher: app.Publisher;
+  readonly publisher: Publisher;
   readonly refreshed: Promise<void>;
   start(): void;
 };
 
-// compose はコアを組み立て、手元の画面を接続として 1 つ足す。コアを組み立てられなければ投げる。
-// remote はリモート接続が使う、外に触れるもの。wsl は WSL を扱う部品を作る関数で、無ければ WSL の一覧は空になる。
+// compose は各層を組み立てる。状態の置き場所が分からないか、保存した状態を読めなければ投げる。
+// 起動の順: ログ → ログインシェルの環境変数 → 状態の置き場所 → ghq root と filestore.open → 送り出し(Publisher)
+// → 通知とバッジ → 見張り → Manager → ワークスペース → 設定 → タスク → オーケストレーション → importOnce → ソロのタスクを移す
+// → 同梱プラグインの設置(待つ。コマンドの一覧の取り直しが pluginDir を使うため)と版の確かめ(待たない)
+// → コマンドの一覧の取り直し(投げっぱなし) → サービスと受け手。
 // 窓は compose のあとで index.ts が作り、attach で窓と画面への送り先を結んでから start を呼ぶ。
-export async function compose(
-  host: Host,
-  sys: System,
-  remote: RemoteSystem,
-  wsl?: (machines: Machines) => Link & Distros,
-): Promise<Composed> {
-  const badges = new Badges(new DockBadge(host.dock));
+export async function compose(host: Host, sys: System): Promise<Composed> {
+  // 起動を止めない問題は warnings に集めて画面の帯に出す(Finder から開いた .app は、起動に失敗すると画面に何も出さずに終わるため)
+  const warnings: string[] = [];
+  // このあとの問題をどれも残せるよう、いちばん先に始める
+  try {
+    sys.startLog();
+  } catch (e) {
+    warnings.push(`ログをファイルに残せません: ${errorText(e)}`);
+  }
+  // Finder や Dock から開いた .app でも git、ghq、claude が見つかるよう、最初に取り込む
+  await sys.importEnv();
+
+  const support = sys.appSupportDir();
+  // 置き場所の候補に使う。ghq が無ければ undefined のままにする
+  const ghqRoot = await sys.ghqRoot().catch(() => undefined);
+  const { store, warning } = filestore.open(support);
+  if (warning !== "") warnings.push(warning);
+  warnings.push(
+    ...unreadableWarnings(
+      await store.tasks().unreadable(),
+      await store.workspaces().unreadable(),
+      await store.workspaces().list(),
+      store.statePath(),
+    ),
+  );
+  const pluginDir = support.join("claude-plugin");
+
+  const attachments = new Attachments(support.join("attachments"));
+  const dirs = new Dirs();
+  const git = new Git();
+  // 窓は compose のあとで作る。送り先は start で結ぶので、それより前のイベントは捨てる
+  const publisher = new Publisher();
   const notifier = new Notifier({
     notifications: host.notifications,
-    onOpen: (r, machine) => {
+    onOpen: (r) => {
       host.bringToFront();
-      if (machine === localMachine) host.send("attentionOpen", requestData(r));
-      else link.openAttention(machine, r);
+      host.send("attentionOpen", requestData(r));
     },
   });
-  const link = new RemoteLink({
-    sys: remote,
-    send: host.send,
-    badges,
-    notify: (from, n) => notifier.notifyFrom(from, n),
+  const badge = new DockBadge(host.dock);
+  const watcher = new Watcher({ tasks: store.tasks(), notifier, badge, focused: host.focused });
+  // Manager → spec → orchestration → Manager の循環は、spec が呼ばれるたびに引くことで遅れて結ぶ
+  // oxlint-disable-next-line prefer-const -- 宣言と代入を分けるので const にできない
+  let orchestration: OrchestrationService | undefined;
+  const sessions = new Manager({
+    cli: sys.cli,
+    agents: store.tasks(),
+    timeline: store.timeline(),
+    outbox: store.outbox(),
+    publisher: new Publishers([publisher, watcher]),
+    commands: store.commands(),
+    models: store.models(),
+    attachments,
+    applied: store.applied(),
+    contexts: store.contexts(),
+    spec: (t, a, signal) =>
+      spec(
+        t,
+        a,
+        {
+          pluginDir,
+          handlers: () => {
+            if (orchestration === undefined) throw new Error("オーケストレーションをまだ組み立てていません");
+            return orchestration;
+          },
+          tasks: store.tasks(),
+          workspaces: store.workspaces(),
+          policies: { read: (dir, s) => dirs.readPolicy(dir, s) },
+          attachments,
+          gitDirs: { of: (wt, s) => git.gitDirs(wt, s) },
+        },
+        signal,
+      ),
+    now: () => new Date(),
+    newMessageID: () => crypto.randomUUID(),
+    // 使用率を取るためだけの claude も、一覧を取るときと同じ指定で起動する
+    probe: probeOptions(support, pluginDir),
   });
-  const distros = wsl?.(link.machines);
-  const core = await composeCore(sys, distros === undefined ? [link] : [link, distros]);
-  const closing = (): boolean => core.shutdown.started;
-  const connection = core.connect({
-    // LocalSend は Send より多くの名前を送れるが、総称の関数どうしは名前の組の違いを比べられない
-    send: host.send as Send,
-    focused: host.focused,
-    notifier,
-    badge: badges.of(localMachine),
+  const scanner = new Scanner();
+  const workspaceService = new WorkspaceService({
+    repo: store.workspaces(),
+    dirs,
+    repos: scanner,
+    st: store.settings(),
+    ts: store.tasks(),
   });
-  const desktop = new Desktop({
-    preparePolicy: core.preparePolicy,
+  const settingsService = new SettingsService({ r: store.settings(), d: dirs, importer: workspaceService });
+  const taskService = new TaskService({
+    tasks: store.tasks(),
+    workspaces: store.workspaces(),
+    git,
+    dirs,
+    stopper: sessions,
+    sender: sessions,
+    specReviews: workspaceService,
+    timeline: store.timeline(),
+    outbox: store.outbox(),
+    contexts: store.contexts(),
+    attachments,
+    models: store.models(),
+    repos: workspaceService,
+    publisher,
+    newTaskID: task.newID,
+    newAgentID: agent.newID,
+  });
+  orchestration = new OrchestrationService({
+    tasks: store.tasks(),
+    spawner: taskService,
+    sessions,
+    timeline: store.timeline(),
+    reviews: { required: async (t) => (await store.workspaces().find(t.workspace)).specReview },
+    now: () => new Date(),
+  });
+
+  // 置き場所が決まる前は、importOnce は何もせず、決まったあとの呼び出しで取り込む
+  try {
+    await workspaceService.importOnce();
+  } catch (e) {
+    warnings.push(`既存のワークスペースを取り込めませんでした。次の起動でもう一度試します: ${errorText(e)}`);
+  }
+  await migrateSolo(warnings, taskService, orchestration);
+  installPlugin(warnings, pluginDir, support.join("claude-plugin.manifest.json"));
+  // 答えない claude を待って窓が遅れないよう、版の確かめは待たない(reject しない。終え方も待たない)
+  const checked = checkClaude(sys, warnings);
+  // エージェントを一度も動かしていなくても「/」の候補を出せるよう、プラグインを置いたあとで一覧を取っておく
+  const refreshed = refreshCatalog(sys.cli, support, pluginDir, store.commands(), store.models());
+
+  const service = new Service({
+    workspaces: workspaceService,
+    tasks: taskService,
+    sessions,
+    orchestration,
+    outcomes: new OutcomeService({
+      tasks: store.tasks(),
+      git,
+      gitHub: new GitHub(),
+      sessions,
+      now: () => new Date(),
+    }),
+    settings: settingsService,
+    attachments: new AttachmentService({ store: attachments, tasks: store.tasks(), newID: attachment.newID }),
+    attention: watcher,
+    warnings: { list: warnings, ready: checked },
+    countRepos: (root) => scanner.count(root),
+    suggestedRepoRoot: ghqRoot,
     pickFolder: host.pickFolder,
     openExternal: host.openExternal,
     openPath: host.openPath,
   });
+  // エージェントを止めているあいだも状態を発行するので、見張りと送り先は stopAll のあとで外す
+  const shutdown = new Shutdown({
+    stopAll: () => sessions.stopAll(),
+    closeWatcher: () => watcher.close(),
+    disconnect: () => publisher.disconnect(),
+    killAll: () => sessions.killAll(),
+  });
   return {
-    handlers: {
-      ...connection.handlers,
-      ...desktopHandlers(desktop, core.marshal, closing),
-      ...link.handlers(core.marshal, closing, distros),
-    },
-    shutdown: core.shutdown,
-    sessions: core.sessions,
-    publisher: core.publisher,
-    refreshed: core.refreshed,
+    handlers: handlers(service, errorMarshaler(settingsService), () => shutdown.started),
+    shutdown,
+    sessions,
+    publisher,
+    refreshed,
     start: () => {
+      publisher.connect(host.send);
       notifier.start();
-      host.onFocus(() => link.focused());
-      connection.start();
-      core.start();
+      watcher.start();
     },
+  };
+}
+
+// unreadableWarnings は、保存データが壊れていて表示しないタスクとワークスペースを知らせる文を返す。無ければ空。
+// 読めない理由は画面に出さず、ログに残す。
+export function unreadableWarnings(
+  tasks: readonly task.Unreadable[],
+  workspaces: readonly workspace.Unreadable[],
+  shown: readonly workspace.Workspace[],
+  statePath: fspath.Abs,
+): string[] {
+  const kept = `記録と作業ファイルは残しています。記録: ${statePath.toString()}`;
+  const out: string[] = [];
+  if (tasks.length > 0) {
+    const names = tasks.map((u) => {
+      const name = task.unreadableName(u);
+      const label = name === undefined ? "名前の分からないタスク" : `『${name}』`;
+      const w = shown.find((x) => x.name.toString() === u.workspace);
+      const where = w === undefined ? u.workspace : workspace.displayName(w);
+      return where === undefined ? label : `${label}（${where}）`;
+    });
+    out.push(`保存データが壊れているため、次のタスクを表示していません: ${names.join("、")}。${kept}`);
+  }
+  if (workspaces.length > 0) {
+    const names = workspaces.map((u) => {
+      const name = workspace.unreadableName(u);
+      return name === undefined ? "名前の分からないワークスペース" : `『${name}』`;
+    });
+    out.push(
+      `保存データが壊れているため、次のワークスペースと中のタスクを表示していません: ${names.join("、")}。${kept}`,
+    );
+  }
+  for (const u of tasks) console.warn("タスクの記録を読めません", { name: u.name, err: u.reason });
+  for (const u of workspaces) console.warn("ワークスペースの記録を読めません", { name: u.name, err: u.reason });
+  return out;
+}
+
+// migrateSolo は今あるソロのタスクをリード付きに移し、移したタスクごとに引き継ぎを溜める(起動はしない)。
+// 失敗しても起動は止めず、warnings に足す。移せなかったタスクはソロのまま残るので、次の起動でもう一度試す。
+// 引き継ぎを溜められなかったタスクは移したままなので、リードの会話で続けるよう伝え、残りのタスクは続ける。
+export async function migrateSolo(
+  warnings: string[],
+  tasks: { migrateSolo(): Promise<Migration> },
+  orchestration: { queueHandoff(t: task.Task): Promise<void> },
+): Promise<void> {
+  let m: Migration;
+  try {
+    m = await tasks.migrateSolo();
+  } catch (e) {
+    warnings.push(`ソロのタスクをリード付きに移せませんでした。次の起動でもう一度試します: ${errorText(e)}`);
+    return;
+  }
+  for (const f of m.failed) {
+    warnings.push(
+      `タスク ${f.id.toString()} をリード付きに移せませんでした。次の起動でもう一度試します: ${errorText(f.error)}`,
+    );
+  }
+  for (const t of m.migrated) {
+    try {
+      await orchestration.queueHandoff(t);
+    } catch (e) {
+      warnings.push(
+        `タスク『${t.displayName()}』をリード付きに移しましたが、引き継ぎを溜められませんでした。リードの会話で、続きを指示してください: ${errorText(e)}`,
+      );
+    }
+  }
+}
+
+// installPlugin は同梱のプラグインを置く。置けなければ warnings に足す(起動は止めない)。
+function installPlugin(warnings: string[], pluginDir: fspath.Abs, manifest: fspath.Abs): void {
+  try {
+    plugin.install(pluginDir, manifest);
+  } catch (e) {
+    warnings.push(`同梱プラグインをインストールできませんでした。ガードが効かない可能性があります: ${errorText(e)}`);
+  }
+}
+
+// checkClaude は claude の版を確かめ、問題を warnings に足してから、集めた警告をログに残す。reject しない。
+async function checkClaude(sys: System, warnings: string[]): Promise<void> {
+  try {
+    const { warning } = await sys.checkVersion(withTimeout(undefined, versionTimeoutMs));
+    if (warning !== "") warnings.push(warning);
+  } catch (e) {
+    warnings.push(`Claude Code（claude）を実行できません。インストールと PATH を確認してください: ${errorText(e)}`);
+  }
+  for (const w of warnings) console.warn(w);
+}
+
+// refreshCatalog は claude を一覧を取るためだけに起動し、取れたコマンドとモデルの一覧を最後の一覧として残す。reject しない。
+// 取れなくても起動は止めない(候補は、エージェントが動いたときに届く一覧で出る)。
+async function refreshCatalog(
+  cli: Adapter,
+  cwd: fspath.Abs,
+  pluginDir: fspath.Abs,
+  commands: CommandStore,
+  models: ModelStore,
+): Promise<void> {
+  let got;
+  try {
+    got = await cli.catalog(probeOptions(cwd, pluginDir), withTimeout(undefined, probeTimeoutMs));
+  } catch (e) {
+    console.warn("使えるコマンドの一覧を取れませんでした", { err: errorText(e) });
+    return;
+  }
+  // 取れなかった理由はアダプターがログに残す
+  if (got === undefined) return;
+  try {
+    await commands.saveLast(got.commands);
+    await models.saveLast(got.models);
+  } catch (e) {
+    console.error("コマンドとモデルの一覧を保存できません", { err: errorText(e) });
+  }
+}
+
+// probeOptions は一覧と使用率を取るためだけに起動するときの指定(cwd と pluginDir だけ。ほかは空)。
+function probeOptions(cwd: fspath.Abs, pluginDir: fspath.Abs): StartOptions {
+  return {
+    cwd,
+    systemPrompt: "",
+    choice: model.defaultChoice,
+    resume: undefined,
+    resumeAt: "",
+    pluginDir,
+    env: [],
+    permissionMode: "",
+    allowedTools: [],
+    disallowedTools: [],
+    readable: [],
+    guard: undefined,
+    sandbox: undefined,
+    tools: [],
   };
 }

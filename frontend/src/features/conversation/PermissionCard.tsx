@@ -1,5 +1,4 @@
 import { errorMessage, type ItemView } from "../../api/client";
-import { useApp } from "../../app/AppProviders";
 import { Button } from "../../ui/Button";
 import { Card } from "../../ui/Card";
 import { Disclosure } from "../../ui/Disclosure";
@@ -21,7 +20,6 @@ const networkTool = "SandboxNetworkAccess";
 
 // 許可確認の項目。返事待ち(pending)のときだけ「許可」「拒否」を出す
 export function PermissionCard({ agentId, item }: { agentId: string; item: ItemView }) {
-  const { online } = useApp();
   const respond = useRespondPermission(agentId, item.requestId);
   const pending = item.permission === "pending";
   // 送れたあとは、取り直して項目が済んだ形になるまで押せなくする(2 回目の返事を送らない)
@@ -44,7 +42,7 @@ export function PermissionCard({ agentId, item }: { agentId: string; item: ItemV
             <Button
               variant="primary"
               loading={respond.isPending && respond.variables}
-              disabled={locked || !online}
+              disabled={locked}
               onClick={() => respond.mutate(true)}
             >
               許可
@@ -52,7 +50,7 @@ export function PermissionCard({ agentId, item }: { agentId: string; item: ItemV
             <Button
               variant="secondary"
               loading={respond.isPending && !respond.variables}
-              disabled={locked || !online}
+              disabled={locked}
               onClick={() => respond.mutate(false)}
             >
               拒否

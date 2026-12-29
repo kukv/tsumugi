@@ -4,13 +4,9 @@
 # backend/build/stable-win-x64/tsumugi/ はセットアップの自己展開の exe で、本物のアプリではない。
 # 展開したアプリの木は、更新の仕組み用の backend/artifacts/stable-win-x64-tsumugi.tar.zst に入っている
 # (一番上のフォルダは tsumugi/)。これを展開して zip にかけ直す。
-#
-# -Headless を付けると、WSL の中で動かす画面なしの tsumugi(Linux x64)を作って wsl/ に入れる(zip は 80 MB ほど大きくなる)。
-# 版は、アプリと同じ backend/package.json から入る。WSL を使えるようにするまで(backend/src/main/wsl/wsl.ts)、リリースでは付けない。
 param(
   [Parameter(Mandatory = $true)][string]$Version,
-  [Parameter(Mandatory = $true)][string]$OutDir,
-  [switch]$Headless
+  [Parameter(Mandatory = $true)][string]$OutDir
 )
 
 $ErrorActionPreference = 'Stop'
@@ -37,25 +33,6 @@ try {
   foreach ($required in 'bin\launcher.exe', 'bin\bun.exe', 'Resources\main.js') {
     if (-not (Test-Path (Join-Path $app $required) -PathType Leaf)) {
       throw "展開した木に tsumugi\$required がありません"
-    }
-  }
-
-  if ($Headless) {
-    $entry = Join-Path $root 'backend/src/main/headless.ts'
-    $exe = Join-Path $app 'wsl\tsumugi-headless'
-    New-Item -ItemType Directory -Path (Split-Path $exe) | Out-Null
-    bun build --compile --target=bun-linux-x64 $entry --outfile $exe
-    if ($LASTEXITCODE -ne 0) {
-      throw "画面なしの tsumugi を作れません(終了コード $LASTEXITCODE)"
-    }
-    # 名前に .exe などを付けられていないか、Linux の実行ファイル(ELF)かを確かめる
-    $head = [System.IO.File]::OpenRead($exe)
-    try {
-      if ($head.ReadByte() -ne 0x7F -or $head.ReadByte() -ne 0x45) {
-        throw "$exe が Linux の実行ファイルではありません"
-      }
-    } finally {
-      $head.Dispose()
     }
   }
 

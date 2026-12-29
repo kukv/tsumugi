@@ -1,6 +1,5 @@
 import { useState } from "react";
 import { errorMessage, type ItemView, type QuestionView } from "../../api/client";
-import { useApp } from "../../app/AppProviders";
 import { Button } from "../../ui/Button";
 import { Card } from "../../ui/Card";
 import { CheckboxGroup } from "../../ui/CheckboxGroup";
@@ -39,7 +38,6 @@ export function QuestionCard({ agentId, item }: { agentId: string; item: ItemVie
 
 function QuestionForm({ agentId, item }: { agentId: string; item: ItemView }) {
   const [drafts, setDrafts] = useState<Draft[]>(() => item.questions.map(() => ({ labels: [], other: "" })));
-  const { online } = useApp();
   const answer = useAnswerQuestion(agentId, item.requestId);
   const decline = useRespondPermission(agentId, item.requestId);
   // 送れたあとは、取り直して項目が済んだ形になるまで押せなくする(2 回目の返事を送らない)
@@ -58,7 +56,7 @@ function QuestionForm({ agentId, item }: { agentId: string; item: ItemView }) {
         <Button
           variant="primary"
           loading={answer.isPending}
-          disabled={locked || !online || !drafts.every(answered)}
+          disabled={locked || !drafts.every(answered)}
           onClick={() =>
             answer.mutate(
               item.questions.map((q, i) => ({ question: q.text, labels: drafts[i].labels, other: drafts[i].other })),
@@ -67,12 +65,7 @@ function QuestionForm({ agentId, item }: { agentId: string; item: ItemView }) {
         >
           回答
         </Button>
-        <Button
-          variant="secondary"
-          loading={decline.isPending}
-          disabled={locked || !online}
-          onClick={() => decline.mutate(false)}
-        >
+        <Button variant="secondary" loading={decline.isPending} disabled={locked} onClick={() => decline.mutate(false)}>
           スキップ
         </Button>
       </div>

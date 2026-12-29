@@ -173,7 +173,7 @@ test("タスクが無ければ「まだありません」とだけ出し、作�
 
 test("ワークスペースが無いか、まだ読めていないときは、切り替えも「まだありません」も出さず、設定は押せる", async () => {
   const user = userEvent.setup();
-  const { onSettings } = renderSidebar({ workspace: null, ready: false, switcher: null });
+  const { onSettings } = renderSidebar({ workspace: null, ready: false });
   expect(screen.queryByText("まだありません")).toBeNull();
   expect(screen.queryByRole("button", { name: "切り替える" })).toBeNull();
   await user.click(screen.getByRole("button", { name: "設定" }));

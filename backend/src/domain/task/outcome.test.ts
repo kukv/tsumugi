@@ -10,7 +10,7 @@ function mixedTask(): task.Task {
   const tk = leadTask("kukv/aurora", "kukv/nimbus", "kukv/stratus", "kukv/harbor");
   return task.giveCheckoutBranch(
     task.giveCheckoutBranch(
-      addPlanned(tk, task.planSpawn(tk, mustCheckout(tk, "aurora"), br, true)),
+      addPlanned(tk, task.planSpawn(tk, mustCheckout(tk, "aurora"), br, false)),
       mustName("harbor"),
       br,
     ),

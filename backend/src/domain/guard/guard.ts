@@ -8,9 +8,7 @@ import {
   pathTerminators,
   reasonBranch,
   reasonPowerShell,
-  reasonRemote,
   switchesBranch,
-  usesRemote,
   usesWorktree,
 } from "./parts";
 import { canon, foldCommand, foldKey, key, type PathStyle, spellings, styleOf } from "./pathstyle";
@@ -36,11 +34,9 @@ export type Request = {
 // エージェントが触れてよい範囲。hook が fspath.Abs で検証してから文字列で渡す
 // (fspath.Abs は動いている OS で絶対パスかを決めるので、Mac 上で Windows の書き方を確かめられないため)。
 // taskDir はタスクのディレクトリ。空なら、ほかの worktree を指すかは見ない。
-// hostGit なら、アプリが代わりにする git の push と取得を断り、道具を案内する。
 export type Scope = {
   readonly worktree: string;
   readonly taskDir: string;
-  readonly hostGit?: boolean;
 };
 
 // 判定の結果。deny のときだけ reason に利用者へ見せる理由が入る。
@@ -84,9 +80,6 @@ export function decide(r: Request, s: Scope, resolve: (p: string) => string): De
       }
       if (s.taskDir !== "" && bashTouchesSibling(r.command, s, style)) {
         return { deny: true, reason: reasonSibling };
-      }
-      if (s.hostGit === true && bashRunsGit(r.command, style, usesRemote)) {
-        return { deny: true, reason: reasonRemote };
       }
       if (r.unapproved && bashRunsGit(r.command, style, commits)) {
         return { deny: true, reason: reasonUnapproved };
