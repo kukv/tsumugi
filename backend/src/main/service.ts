@@ -376,6 +376,16 @@ export class Service {
     await this.d.tasks.restore(id);
   }
 
+  // closeAgent は作業中でもエージェントを止めて閉じる(止まることは画面が確かめる)。何も消さない。
+  async closeAgent(agentId: string): Promise<void> {
+    await this.d.tasks.closeAgent(agent.parseID(agentId), true);
+  }
+
+  // reopenAgent は閉じたエージェントを開き直す。次に送ったときに、続きから起動する。
+  async reopenAgent(agentId: string): Promise<void> {
+    await this.d.tasks.reopenAgent(agent.parseID(agentId));
+  }
+
   async settings(): Promise<SettingsView> {
     const st = await this.d.settings.get();
     return {

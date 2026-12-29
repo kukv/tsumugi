@@ -15,6 +15,8 @@ function renderSidebar(props: Partial<React.ComponentProps<typeof Sidebar>> = {}
     onClose: vi.fn(),
     onArchive: vi.fn(),
     onRestore: vi.fn(),
+    onCloseAgent: vi.fn(),
+    onReopenAgent: vi.fn(),
   };
   renderWithApi(
     <Sidebar
@@ -66,6 +68,28 @@ test("表示名のあるエージェントの行は、表示名と worktree の�
     "ログインの修正 aurora 対応待ち",
     "warden-tf 待機中",
   ]);
+});
+
+test("クローズ済みのエージェントはたたんで並べ、開いて会話を見るか再開できる", async () => {
+  const user = userEvent.setup();
+  const agents = sampleTeamTask.agents.map((a) =>
+    a.name === "warden-tf" ? { ...a, status: "stopped" as const, closed: true } : a,
+  );
+  const [, , closed] = agents;
+  const task = { ...sampleTeamTask, agents };
+  const { onSelect, onReopenAgent } = renderSidebar({ workspace: withTasks(task), selectedTaskId: task.id });
+  expect(rowsOf("コールバックを揃える")).toEqual([
+    "コールバックを揃える 対応待ち 1",
+    "aurora 対応待ち",
+    "クローズ済み 1",
+  ]);
+
+  await user.click(screen.getByRole("button", { name: "クローズ済み 1" }));
+  await user.click(screen.getByRole("button", { name: "warden-tf 停止中" }));
+  expect(onSelect).toHaveBeenCalledWith(task, closed);
+  await user.click(screen.getByRole("button", { name: "warden-tf のメニュー" }));
+  await user.click(await screen.findByRole("button", { name: "エージェントを再開" }));
+  await waitFor(() => expect(onReopenAgent).toHaveBeenCalledWith(closed));
 });
 
 test("選んでいないリード付きのタスクには、エージェントの行を出さない", () => {

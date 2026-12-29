@@ -1,5 +1,5 @@
 import { ArchiveRestore, Ellipsis, Settings, Trash2 } from "lucide-react";
-import type { ReactNode } from "react";
+import { type ButtonHTMLAttributes, forwardRef, type ReactNode } from "react";
 import type { AgentStatus, AgentView, TaskView, WorkspaceView } from "../../api/client";
 import { useApp } from "../../app/AppProviders";
 import { cx } from "../../ui/cx";
@@ -7,6 +7,7 @@ import { Disclosure } from "../../ui/Disclosure";
 import { drag } from "../../ui/drag";
 import { IconButton } from "../../ui/IconButton";
 import { StatusGlyph } from "../../ui/StatusGlyph";
+import { type AgentActions, AgentMenu } from "../task/AgentMenu";
 import { type TaskActions, TaskMenu } from "../task/TaskMenu";
 import { statusLabel } from "./agentStatus";
 import { leadOf } from "./lastSeen";
@@ -29,7 +30,8 @@ type Props = {
   onSettings: () => void;
   // アーカイブ済みのタスクを一覧に戻す
   onRestore: (task: TaskView) => void;
-} & TaskActions;
+} & TaskActions &
+  AgentActions;
 
 const focusRing = "outline-none focus-visible:ring-2 focus-visible:ring-accent-ink focus-visible:ring-inset";
 
@@ -124,12 +126,47 @@ function ArchivedTasks({
 
 type TaskRowsProps = Omit<Props, "workspace" | "ready" | "switcher" | "onSettings" | "onRestore"> & { task: TaskView };
 
-function TaskRows({ task, selectedTaskId, selectedAgentId, doneTaskIds, onSelect, ...actions }: TaskRowsProps) {
+function TaskRows({
+  task,
+  selectedTaskId,
+  selectedAgentId,
+  doneTaskIds,
+  onSelect,
+  onCloseAgent,
+  onReopenAgent,
+  ...actions
+}: TaskRowsProps) {
   const counterpart = leadOf(task);
   const lead = counterpart?.role === "lead" ? counterpart : null;
   const selected = task.id === selectedTaskId;
   // エージェントの行を並べるのは、リードのいるタスクを選んでいるときだけ。リードの行は作らない
   const members = lead && selected ? task.agents.filter((a) => a !== lead) : [];
+  const open = members.filter((a) => !a.closed);
+  const closed = members.filter((a) => a.closed);
+  const agentRow = (agent: AgentView, indent: boolean) => (
+    <li key={agent.id}>
+      <Row
+        indent={indent}
+        glyph={<StatusGlyph status={agent.status} />}
+        label={agent.title}
+        // 表示名の無いエージェントは、label がもう worktree の名前
+        sub={agent.title === agent.name ? undefined : agent.name}
+        // 切れた名前を確かめられるようにする
+        tooltip={agent.title === agent.name ? undefined : `${agent.title}（${agent.name}）`}
+        note={<StatusNote status={agent.status} />}
+        selected={agent.id === selectedAgentId}
+        onClick={() => onSelect(task, agent)}
+        menu={
+          <AgentMenu
+            agent={agent}
+            trigger={<MenuButton aria-label={`${agent.title} のメニュー`} />}
+            onCloseAgent={onCloseAgent}
+            onReopenAgent={onReopenAgent}
+          />
+        }
+      />
+    </li>
+  );
   const activity = taskActivity(task);
   // 動き出した直後は、まだ完了の記録が残っていることがある
   const status = activity === "idle" && doneTaskIds.includes(task.id) ? "done" : activity;
@@ -143,48 +180,40 @@ function TaskRows({ task, selectedTaskId, selectedAgentId, doneTaskIds, onSelect
         note={<StatusNote status={status} count={lead ? waitingCount(task) : undefined} />}
         selected={selected && !members.some((a) => a.id === selectedAgentId)}
         onClick={() => onSelect(task, counterpart)}
-        menu={
-          <TaskMenu
-            task={task}
-            trigger={
-              <button
-                type="button"
-                aria-label={`${task.title} のメニュー`}
-                className={cx(
-                  "absolute top-1 right-1 flex size-6 items-center justify-center rounded-control text-ink-sub opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 hover:bg-hover hover:text-ink data-[state=open]:opacity-100",
-                  focusRing,
-                )}
-              >
-                <Ellipsis aria-hidden="true" className="size-4" strokeWidth={2} />
-              </button>
-            }
-            {...actions}
-          />
-        }
+        menu={<TaskMenu task={task} trigger={<MenuButton aria-label={`${task.title} のメニュー`} />} {...actions} />}
       />
-      {members.length > 0 && (
-        <ul className="m-0 flex list-none flex-col gap-px p-0">
-          {members.map((agent) => (
-            <li key={agent.id}>
-              <Row
-                indent
-                glyph={<StatusGlyph status={agent.status} />}
-                label={agent.title}
-                // 表示名の無いエージェントは、label がもう worktree の名前
-                sub={agent.title === agent.name ? undefined : agent.name}
-                // 切れた名前を確かめられるようにする
-                tooltip={agent.title === agent.name ? undefined : `${agent.title}（${agent.name}）`}
-                note={<StatusNote status={agent.status} />}
-                selected={agent.id === selectedAgentId}
-                onClick={() => onSelect(task, agent)}
-              />
-            </li>
-          ))}
-        </ul>
+      {open.length > 0 && (
+        <ul className="m-0 flex list-none flex-col gap-px p-0">{open.map((a) => agentRow(a, true))}</ul>
+      )}
+      {closed.length > 0 && (
+        <div className="pl-5">
+          <Disclosure quiet summary={<span>クローズ済み {closed.length}</span>}>
+            <ul className="m-0 flex list-none flex-col gap-px p-0">{closed.map((a) => agentRow(a, false))}</ul>
+          </Disclosure>
+        </div>
       )}
     </li>
   );
 }
+
+// 行の右端の文言に重ねて出す、メニューのボタン
+const MenuButton = forwardRef<HTMLButtonElement, ButtonHTMLAttributes<HTMLButtonElement>>(
+  function MenuButton(props, ref) {
+    return (
+      <button
+        ref={ref}
+        type="button"
+        {...props}
+        className={cx(
+          "absolute top-1 right-1 flex size-6 items-center justify-center rounded-control text-ink-sub opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 hover:bg-hover hover:text-ink data-[state=open]:opacity-100",
+          focusRing,
+        )}
+      >
+        <Ellipsis aria-hidden="true" className="size-4" strokeWidth={2} />
+      </button>
+    );
+  },
+);
 
 function Row({
   glyph,

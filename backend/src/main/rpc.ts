@@ -73,6 +73,8 @@ export function handlers(
     discardTask: wrap((p) => s.discardTask(p.taskId)),
     archiveTask: wrap((p) => s.archiveTask(p.taskId)),
     restoreTask: wrap((p) => s.restoreTask(p.taskId)),
+    closeAgent: wrap((p) => s.closeAgent(p.agentId)),
+    reopenAgent: wrap((p) => s.reopenAgent(p.agentId)),
     setViewing: wrap((p) => s.setViewing(p.agentId)),
     closeWorkspace: wrap((p) => s.closeWorkspace(p.name, p.removeDir)),
     openPolicy: wrap((p) => s.openPolicy(p.name)),

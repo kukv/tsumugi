@@ -5,6 +5,7 @@ import { ConversationHeader } from "../features/conversation/ConversationHeader"
 import { ConversationPane } from "../features/conversation/ConversationPane";
 import { createDrafts } from "../features/conversation/drafts";
 import { SidePanel } from "../features/conversation/SidePanel";
+import type { AgentActions } from "../features/task/AgentMenu";
 import type { TaskActions } from "../features/task/TaskMenu";
 import { useTaskActions } from "../features/task/useTaskActions";
 import { Sidebar } from "../features/workspace/Sidebar";
@@ -37,7 +38,7 @@ export function Shell() {
   const viewing = useViewing();
   const { tree, workspaces, workspace, task, agent, openAgent, openTask, selectWorkspace } = viewing;
   const { dialog, openDialog, closeDialog } = useShellDialog(workspaces, workspace);
-  const { archive, restore } = useTaskActions();
+  const { archive, restore, closeAgent, reopenAgent } = useTaskActions();
   const { fullscreen, covered } = useWindowFrame();
   useBlockFileDrop();
   const [sidebarShown, setSidebarShown] = useState(true);
@@ -93,6 +94,15 @@ export function Shell() {
       else openDialog({ kind: "archiveTask", taskId: t.id });
     },
     onClose: (t) => openDialog({ kind: "closeTask", taskId: t.id }),
+  };
+
+  const agentActions: AgentActions = {
+    onCloseAgent: (a) => {
+      // 動いているときだけ、止まることを確かめる
+      if (a.status === "idle" || a.status === "stopped") closeAgent.mutate(a.id);
+      else openDialog({ kind: "closeAgent", agentId: a.id });
+    },
+    onReopenAgent: (a) => reopenAgent.mutate(a.id),
   };
 
   // サイドバーが開いていればその中に、閉じていれば上端のボタンの列に置く
@@ -223,6 +233,7 @@ export function Shell() {
             onSettings={() => openDialog({ kind: "settings" })}
             onRestore={(t) => restore.mutate(t.id)}
             {...taskActions}
+            {...agentActions}
           />
         )}
         {/* tabIndex は、ダイアログを開いた元のボタンが消えたときに、フォーカスを受け取るため(ui/useRestoreFocus) */}
@@ -266,6 +277,7 @@ export function Shell() {
           onClose={closeDialog}
           onOpenTask={openTask}
           onArchiveTask={(t) => archive.mutate(t.id)}
+          onCloseAgent={(a) => closeAgent.mutate(a.id)}
           onWorkspaceCreated={selectWorkspace}
           onWorkspaceClosed={viewing.leaveClosedWorkspace}
         />

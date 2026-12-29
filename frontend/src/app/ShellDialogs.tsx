@@ -1,6 +1,7 @@
-import type { TaskView } from "../api/client";
+import type { AgentView, TaskView } from "../api/client";
 import { SettingsDialog } from "../features/settings/SettingsDialog";
 import { ArchiveTaskDialog } from "../features/task/ArchiveTaskDialog";
+import { CloseAgentDialog } from "../features/task/CloseAgentDialog";
 import { CloseTaskDialog } from "../features/task/CloseTaskDialog";
 import { NewTaskDialog } from "../features/task/NewTaskDialog";
 import { CloseWorkspaceSheet } from "../features/workspace/CloseWorkspaceSheet";
@@ -14,6 +15,7 @@ type Props = {
   onClose: () => void;
   onOpenTask: (task: TaskView) => void;
   onArchiveTask: (task: TaskView) => void;
+  onCloseAgent: (agent: AgentView) => void;
   onWorkspaceCreated: (name: string) => void;
   onWorkspaceClosed: (name: string) => void;
 };
@@ -24,6 +26,7 @@ export function ShellDialogs({
   onClose,
   onOpenTask,
   onArchiveTask,
+  onCloseAgent,
   onWorkspaceCreated,
   onWorkspaceClosed,
 }: Props) {
@@ -56,6 +59,17 @@ export function ShellDialogs({
           onArchive={(task) => {
             onClose();
             onArchiveTask(task);
+          }}
+        />
+      );
+    case "closeAgent":
+      return (
+        <CloseAgentDialog
+          agent={dialog.agent}
+          onOpenChange={onOpenChange}
+          onCloseAgent={(agent) => {
+            onClose();
+            onCloseAgent(agent);
           }}
         />
       );

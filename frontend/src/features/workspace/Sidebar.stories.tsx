@@ -24,6 +24,8 @@ const meta: Meta<typeof Sidebar> = {
     onArchive: () => {},
     onClose: () => {},
     onRestore: () => {},
+    onCloseAgent: () => {},
+    onReopenAgent: () => {},
   },
   decorators: [
     (Story) => (
@@ -96,6 +98,27 @@ export const エージェントの表示名: Story = {
         },
       ],
     },
+  },
+};
+
+export const クローズ済みのエージェントあり: Story = {
+  args: {
+    selectedTaskId: sampleTeamTask.id,
+    selectedAgentId: sampleLead.id,
+    workspace: {
+      ...sampleTree[0],
+      tasks: [
+        {
+          ...sampleTeamTask,
+          agents: sampleTeamTask.agents.map((a) =>
+            a.name === "warden-tf" ? { ...a, status: "stopped", closed: true } : a,
+          ),
+        },
+      ],
+    },
+  },
+  play: async ({ canvasElement }) => {
+    await userEvent.click(within(canvasElement).getByRole("button", { name: "クローズ済み 1" }));
   },
 };
 

@@ -72,6 +72,8 @@ const noHandlers: WsHandlers = {
   },
   submitSpec: async () => {},
   approve: async () => ({ approved: true, notified: true }),
+  close: async () => true,
+  reopen: async () => true,
 };
 
 describe("mcpServer", () => {

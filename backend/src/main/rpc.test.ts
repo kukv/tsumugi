@@ -70,6 +70,8 @@ const wiring: { [K in keyof Requests]: Case<K> } = {
   discardTask: { params: { taskId: "task" }, args: ["task"] },
   archiveTask: { params: { taskId: "task" }, args: ["task"] },
   restoreTask: { params: { taskId: "task" }, args: ["task"] },
+  closeAgent: { params: { agentId: "agent" }, args: ["agent"] },
+  reopenAgent: { params: { agentId: "agent" }, args: ["agent"] },
   setViewing: { params: { agentId: "agent" }, args: ["agent"] },
   closeWorkspace: { params: { name: "name", removeDir: true }, args: ["name", true] },
   openPolicy: { params: { name: "name" }, args: ["name"] },

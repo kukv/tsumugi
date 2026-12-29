@@ -18,7 +18,17 @@ export function useTaskActions() {
     onSuccess: () => void refresh(),
     onError: showErrorNotice,
   });
-  return { archive, restore };
+  const closeAgent = useMutation({
+    mutationFn: (agentId: string) => api.closeAgent(agentId),
+    onSuccess: () => void refresh(),
+    onError: showErrorNotice,
+  });
+  const reopenAgent = useMutation({
+    mutationFn: (agentId: string) => api.reopenAgent(agentId),
+    onSuccess: () => void refresh(),
+    onError: showErrorNotice,
+  });
+  return { archive, restore, closeAgent, reopenAgent };
 }
 
 export function useCreateTask() {

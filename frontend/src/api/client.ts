@@ -125,6 +125,9 @@ export interface Api {
   // エージェントを止め、何も消さずに archivedTasks へ移す
   archiveTask(taskId: string): Promise<void>;
   restoreTask(taskId: string): Promise<void>;
+  // エージェントを作業中でも止めて閉じる。worktree も会話も残り、reopenAgent のあとに送ると続きから動く
+  closeAgent(agentId: string): Promise<void>;
+  reopenAgent(agentId: string): Promise<void>;
   // 画面に出している会話を伝える(無ければ "")。見ている会話の返事待ちは通知されない
   setViewing(agentId: string): Promise<void>;
   // removeDir のとき、中がリンクだけのディレクトリを消す。ほかのファイルがあれば残し、dirKept と dir で知らせる
