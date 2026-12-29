@@ -64,9 +64,17 @@ async function put(file: string): Promise<boolean> {
     return true;
   } catch (e) {
     if (code(e) === "EEXIST") return false;
-    throw e;
+    if (code(e) !== "EPERM" && code(e) !== "ENOTSUP" && code(e) !== "EOPNOTSUPP") throw e;
   } finally {
     await rm(tmp, { force: true });
+  }
+  // ハードリンクの無い fs(FAT など)では、じかに書く
+  try {
+    await writeFile(file, self, { flag: "wx", mode: 0o644 });
+    return true;
+  } catch (e) {
+    if (code(e) === "EEXIST") return false;
+    throw e;
   }
 }
 
