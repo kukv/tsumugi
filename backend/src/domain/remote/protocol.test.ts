@@ -1,0 +1,82 @@
+import { describe, expect, test } from "bun:test";
+import { ValidationError } from "../errors";
+import * as remote from "./remote";
+
+const parse = (v: unknown) => remote.parseMessage(JSON.stringify(v));
+
+describe("parseMessage", () => {
+  test("4 種類を読み、知らない項目を落とす", () => {
+    expect(parse({ type: "pair", version: 1, secret: "s", later: 1 })).toEqual({
+      type: "pair",
+      version: 1,
+      secret: "s",
+    });
+    expect(parse({ type: "paired", later: 1 })).toEqual({ type: "paired" });
+    expect(parse({ type: "hello", protocols: [1, 2], name: "pc", later: 1 })).toEqual({
+      type: "hello",
+      protocols: [1, 2],
+      name: "pc",
+    });
+    expect(parse({ type: "ping", later: 1 })).toEqual({ type: "ping" });
+  });
+
+  test("知らない種類は unknown にする", () => {
+    expect(parse({ type: "later" })).toBe("unknown");
+  });
+
+  test("JSON でない行と形の違う行を断り、文に中身を含めない", () => {
+    const lines = [
+      "{",
+      "secret-text",
+      "[]",
+      "null",
+      '"ping"',
+      "{}",
+      '{"type":1}',
+      '{"type":"pair","version":"1","secret":"s"}',
+      '{"type":"pair","version":1}',
+      '{"type":"hello","protocols":"1"}',
+      '{"type":"hello","protocols":["1"],"name":"pc"}',
+      '{"type":"hello","protocols":[1]}',
+    ];
+    for (const line of lines) {
+      let caught: unknown;
+      try {
+        remote.parseMessage(line);
+      } catch (e) {
+        caught = e;
+      }
+      expect({ line, ok: caught instanceof ValidationError }).toEqual({ line, ok: true });
+      expect((caught as Error).message).toBe("入力が正しくありません: 受け取った通信の形が正しくありません");
+      expect((caught as Error).cause).toBeUndefined();
+    }
+  });
+
+  test("相手の名前は、制御文字を除いて 64 文字で切る", () => {
+    const name = (raw: string) => parse({ type: "hello", protocols: [1], name: raw });
+    expect(name("a\u001b\n\u007f\u009fb")).toMatchObject({ name: "ab" });
+    expect(name(`\n${"😀".repeat(65)}`)).toMatchObject({ name: "😀".repeat(64) });
+    expect(name("")).toMatchObject({ name: "名前の分からない PC" });
+    expect(name("\r\n")).toMatchObject({ name: "名前の分からない PC" });
+  });
+
+  test("相手の名前は、見えない文字と前後の空白を除く", () => {
+    const name = (raw: string) => parse({ type: "hello", protocols: [1], name: raw });
+    // 向きを変える文字、幅の無い文字、行と段落の区切り、対になっていないサロゲート
+    expect(name("a\u202e\u2066\u200b\u2028\u2029\ud800b\udc00")).toMatchObject({ name: "ab" });
+    for (const raw of ["   ", "\u00a0", "\u3000\u200b "]) {
+      expect(name(raw)).toMatchObject({ name: "名前の分からない PC" });
+    }
+    expect(name("\u00a0 my PC \u3000")).toMatchObject({ name: "my PC" });
+    // 切ったあとの末尾に空白を残さない
+    expect(name(`  ${"a".repeat(63)} b`)).toMatchObject({ name: "a".repeat(63) });
+  });
+});
+
+test("negotiate は共通で一番大きい番号を選び、無ければ更新する側を示す", () => {
+  expect(remote.negotiate([1, 2, 3], [2, 3, 4])).toEqual({ kind: "ok", protocol: 3 });
+  expect(remote.negotiate([1], [1])).toEqual({ kind: "ok", protocol: 1 });
+  expect(remote.negotiate([1], [2, 3])).toEqual({ kind: "update", who: "self" });
+  expect(remote.negotiate([3, 4], [1, 2])).toEqual({ kind: "update", who: "peer" });
+  expect(remote.negotiate([1], [])).toEqual({ kind: "update", who: "peer" });
+});

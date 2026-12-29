@@ -24,9 +24,11 @@ describe("TestPublisher", () => {
     const { p, sent } = connected();
     p.publish({ type: "AgentEventAppended", agent: id, event: timelinetest.event({ kind: "tool_use" }) });
     p.publish({ type: "AgentStatusChanged", agent: id, status: "working" });
+    p.publish({ type: "RemoteChanged" });
     expect(sent).toEqual([
       { name: "agentEvent", payload: { agentId: id.toString(), kind: "tool_use" } },
       { name: "agentStatus", payload: { agentId: id.toString(), status: "working" } },
+      { name: "remoteChanged", payload: {} },
     ]);
   });
 });
