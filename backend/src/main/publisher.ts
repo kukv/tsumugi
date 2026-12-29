@@ -1,7 +1,6 @@
 // app のイベントを画面(webview)へのメッセージに写して送る。
 import type * as app from "../app/events";
 import { errorText } from "../domain/errors";
-import type { LocalRPC } from "../rpc/remote";
 import type { TsumugiRPC } from "../rpc/schema";
 
 // Messages は bun から画面へのメッセージの名前と中身。
@@ -9,12 +8,6 @@ export type Messages = TsumugiRPC["webview"]["messages"];
 
 // Send は画面へメッセージを 1 つ送る。T6 で Electrobun の rpc.send に結ぶ。
 export type Send = <K extends keyof Messages>(name: K, payload: Messages[K]) => void;
-
-// LocalMessages は手元の画面へのメッセージ。ほかの PC から届いたものも含む。
-export type LocalMessages = LocalRPC["webview"]["messages"];
-
-// LocalSend は手元の画面へメッセージを 1 つ送る。
-export type LocalSend = <K extends keyof LocalMessages>(name: K, payload: LocalMessages[K]) => void;
 
 // Publisher は app.Publisher の実装で、イベントを画面へのメッセージとして送る。
 //

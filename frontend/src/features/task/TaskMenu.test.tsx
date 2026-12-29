@@ -1,8 +1,7 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
 import type { TaskView } from "../../api/client";
-import { renderWithApi } from "../../testing/render";
 import { sampleTask } from "../../testing/samples";
 import { TaskMenu } from "./TaskMenu";
 
@@ -10,7 +9,7 @@ import { TaskMenu } from "./TaskMenu";
 async function open(task: TaskView) {
   const user = userEvent.setup();
   const actions = { onRename: vi.fn(), onArchive: vi.fn(), onClose: vi.fn() };
-  renderWithApi(<TaskMenu task={task} trigger={<button>開く</button>} {...actions} />);
+  render(<TaskMenu task={task} trigger={<button>開く</button>} {...actions} />);
   await user.click(screen.getByRole("button", { name: "開く" }));
   const menu = screen.getByRole("dialog", { name: task.title });
   return {

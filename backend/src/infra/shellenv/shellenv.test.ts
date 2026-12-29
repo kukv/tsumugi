@@ -3,7 +3,7 @@ import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { importEnv, loginShellEnv, missingTools } from "./shellenv";
+import { importEnv, loginShellEnv } from "./shellenv";
 
 const saved = new Map<string, string | undefined>();
 const temps: string[] = [];
@@ -90,19 +90,5 @@ describe("TestImport", () => {
     }
     expect(process.env["PATH"]).toBe("/opt/x:/usr/bin");
     expect(process.env["TSUMUGI_TEST_A"]).toBe("1");
-  });
-});
-
-describe("missingTools", () => {
-  test("見つからない道具だけを知らせる", () => {
-    const only = (found: string) => (cmd: string) => {
-      if (cmd !== found) throw new Error("無い");
-      return cmd;
-    };
-    expect(missingTools((cmd) => cmd)).toEqual([]);
-    expect(missingTools(only("git"))).toEqual([
-      "GitHub CLI（gh）が見つかりません。PR の状態を確認できません。インストールと PATH を確認してください。",
-    ]);
-    expect(missingTools(only("gh"))).toEqual(["Git（git）が見つかりません。インストールと PATH を確認してください。"]);
   });
 });

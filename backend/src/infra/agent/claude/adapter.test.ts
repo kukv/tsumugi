@@ -8,14 +8,11 @@ import * as command from "../../../domain/command/command";
 import { ConflictError } from "../../../domain/errors";
 import * as fspath from "../../../domain/fspath/fspath";
 import * as model from "../../../domain/model/model";
-import { remoteDir } from "../../config/config";
 import { cleanup as cleanupGuard, leadScope, scope, tempDir as guardTempDir } from "../helpers.test";
 import { ClaudeAdapter, findGitBash, probeOptions, windowsOptions } from "./adapter";
 import { type FakeOptions, fakeSpawner } from "./fake.test";
 import { guardMatcher } from "./hook";
-import { readRule } from "./options";
-import { drain, noPrepare, tempToolCache, removeTemps, startOpts, tempDir, waitFor } from "./testutil.test";
-import { envScript } from "./toolcache";
+import { drain, removeTemps, startOpts, tempDir, waitFor } from "./testutil.test";
 
 const onWindows = process.platform === "win32";
 const fakeBin = path.join(path.parse(process.cwd()).root, "tsumugi-fake", "claude");
@@ -225,21 +222,11 @@ const echoTool: ToolSpec = {
 // bun の既定の 5 秒では足りないので、Windows では長く待つ。
 const refusedTimeout = onWindows ? 15_000 : 5_000;
 
-// エージェントの initialize に載るフック。それぞれ、役割の範囲のものと、読ませない場所のもの(全部の道具に掛ける)。
-//スキルの ! のシェル(PreSkillShellCommand)には matcher を付けない。
+// エージェントの initialize に載るフック。スキルの ! のシェル(PreSkillShellCommand)には matcher を付けない。
 const agentHooks = {
-  PreToolUse: [
-    { matcher: guardMatcher, hookCallbackIds: ["hook_0"], onFailure: "block" },
-    { hookCallbackIds: ["hook_1"], onFailure: "block" },
-  ],
-  PreSkillShellCommand: [
-    { hookCallbackIds: ["hook_2"], onFailure: "block" },
-    { hookCallbackIds: ["hook_3"], onFailure: "block" },
-  ],
+  PreToolUse: [{ matcher: guardMatcher, hookCallbackIds: ["hook_0"], onFailure: "block" }],
+  PreSkillShellCommand: [{ hookCallbackIds: ["hook_1"], onFailure: "block" }],
 };
-
-// リモート接続の鍵の置き場所を読ませない決まり。
-const secretRule = readRule(remoteDir());
 
 describe("ガードのフックと道具の配線", () => {
   test("エージェント(範囲が有る)には PreToolUse と PreSkillShellCommand のガードを onFailure: block で付ける", async () => {
@@ -307,12 +294,7 @@ describe("ガードのフックと道具の配線", () => {
     const args = f.last().spawnOptions.args;
     // SDK は --disallowedTools=<, でつないだ名前> の形で渡す
     const arg = args.find((a) => a.startsWith("--disallowedTools="));
-    expect(arg?.slice("--disallowedTools=".length).split(",")).toEqual([
-      "Edit",
-      "EnterWorktree",
-      "ExitWorktree",
-      secretRule,
-    ]);
+    expect(arg?.slice("--disallowedTools=".length).split(",")).toEqual(["Edit", "EnterWorktree", "ExitWorktree"]);
     expect(o.disallowedTools).toEqual(["Edit"]);
   });
 
@@ -322,16 +304,7 @@ describe("ガードのフックと道具の配線", () => {
     const { f, init } = await startFake({}, o);
     expect(init["hooks"]).toEqual(agentHooks);
     const arg = f.last().spawnOptions.args.find((a) => a.startsWith("--disallowedTools="));
-    expect(arg?.slice("--disallowedTools=".length).split(",")).toEqual(["EnterWorktree", "ExitWorktree", secretRule]);
-  });
-
-  test("読ませない場所が分からなければ起動しない", async () => {
-    const f = fakeSpawner({});
-    const err = new Error("ホームディレクトリが分かりません");
-    const a = new ClaudeAdapter(fakeBin, f.spawn, "ssh", () => {
-      throw err;
-    });
-    await expect(a.start(startOpts())).rejects.toBe(err);
+    expect(arg?.slice("--disallowedTools=".length).split(",")).toEqual(["EnterWorktree", "ExitWorktree"]);
   });
 
   test("範囲が無ければフックを付けない", async () => {
@@ -607,9 +580,9 @@ process.exit(${code});
     sandbox: { allowWrite: [], denyWrite: [] },
   });
 
-  async function startWith(ssh: string, o: StartOptions, toolCache = tempToolCache) {
+  async function startWith(ssh: string, o: StartOptions) {
     const f = fakeSpawner({});
-    const a = new ClaudeAdapter(fakeBin, f.spawn, ssh, undefined, noPrepare, toolCache);
+    const a = new ClaudeAdapter(fakeBin, f.spawn, ssh);
     const p = await a.start(o);
     procs.push(p);
     await waitFor(() => f.procs.length > 0, 5000);
@@ -627,7 +600,7 @@ process.exit(${code});
         | {
             sandbox?: {
               network?: { allowUnixSockets?: string[] };
-              filesystem?: { allowWrite?: string[]; denyWrite?: string[]; denyRead?: string[] };
+              filesystem?: { allowWrite?: string[]; denyWrite?: string[] };
             };
           }
         | undefined
@@ -645,41 +618,16 @@ process.exit(${code});
     expect(sb?.network?.allowUnixSockets).toEqual(["/tmp/tsumugi-auth.sock", "/tmp/tsumugi-1p.sock"]);
     // 範囲はキャッシュのあとに続く
     expect(sb?.filesystem?.allowWrite?.at(-1)).toBe(wt);
-    expect(sb?.filesystem?.denyWrite).toEqual([path.join(wt, "x"), remoteDir()]);
-    expect(sb?.filesystem?.denyRead).toEqual([remoteDir()]);
+    expect(sb?.filesystem?.denyWrite).toEqual([path.join(wt, "x")]);
     // 設定はコマンドラインに載せない
     expect(f.last().spawnOptions.args).not.toContain("--settings");
     expect(warn).not.toHaveBeenCalled();
   });
 
-  // WSL の中では、自分のものに加えて、Windows 側の鍵の置き場所も塞ぐ
-  test.skipIf(onWindows)(
-    "読ませない場所が 2 つあれば、拒否の決まりとサンドボックスの両方で、どちらも塞ぐ",
-    async () => {
-      const secrets = [remoteDir(), "/mnt/c/Users/me/AppData/Roaming/dev.kukv.tsumugi/remote"];
-      const f = fakeSpawner({});
-      const ssh = fakeSsh("");
-      procs.push(
-        await new ClaudeAdapter(fakeBin, f.spawn, ssh.bin, () => secrets, noPrepare, tempToolCache).start(sandboxed()),
-      );
-      await waitFor(() => f.procs.length > 0, 5000);
-      const init = await f
-        .last()
-        .waitLine(
-          (l) => l["type"] === "control_request" && (l["request"] as { subtype?: unknown })["subtype"] === "initialize",
-        );
-      const fs = sandboxOf(init["request"] as Record<string, unknown>)?.filesystem;
-      expect(fs?.denyRead).toEqual(secrets);
-      expect(fs?.denyWrite).toEqual(secrets);
-      const denied = f.last().spawnOptions.args.find((a) => a.startsWith("--disallowedTools="));
-      for (const s of secrets) expect(denied).toContain(readRule(s));
-    },
-  );
-
   test.skipIf(onWindows)("ssh -G を流すのは最初の start の 1 回だけ", async () => {
     const ssh = fakeSsh("identityagent /tmp/tsumugi-1p.sock\n");
     const f = fakeSpawner({});
-    const a = new ClaudeAdapter(fakeBin, f.spawn, ssh.bin, undefined, noPrepare, tempToolCache);
+    const a = new ClaudeAdapter(fakeBin, f.spawn, ssh.bin);
     for (let i = 0; i < 2; i++) procs.push(await a.start(sandboxed()));
     expect(ssh.calls()).toBe(1);
   });
@@ -689,42 +637,6 @@ process.exit(${code});
     const { init } = await startWith(ssh.bin, startOpts());
     expect(sandboxOf(init)).toBeUndefined();
     expect(ssh.calls()).toBe(0);
-  });
-
-  test("サンドボックスの支度ができなければ、claude を起動しない。掛けないときは支度をしない", async () => {
-    const f = fakeSpawner({});
-    const err = new ConflictError("bubblewrap が見つかりません");
-    const prepare = () => Promise.reject(err);
-    const a = new ClaudeAdapter(
-      fakeBin,
-      f.spawn,
-      path.join(tempDir(), "ssh-missing"),
-      undefined,
-      prepare,
-      tempToolCache,
-    );
-    await expect(a.start(sandboxed())).rejects.toBe(err);
-    procs.push(await a.start(startOpts()));
-  });
-
-  test.skipIf(onWindows)("書けるキャッシュは専用のものだけにし、そこへ向けるファイルを claude に渡す", async () => {
-    const t = tempToolCache();
-    const o = { ...sandboxed(), env: ["CLAUDE_ENV_FILE=/u/env.sh", "npm_config_cache=/u/npm"] };
-    const { f, init } = await startWith(path.join(tempDir(), "ssh-missing"), o, () => t);
-    expect(sandboxOf(init)?.filesystem?.allowWrite).toEqual([t.dir]);
-    // 道具の置き場の変数そのものは渡さない(フックと MCP サーバーにも渡るため)
-    const { env } = f.last().spawnOptions;
-    expect(env["CLAUDE_ENV_FILE"]).toBe(t.envFile);
-    expect(env["npm_config_cache"]).toBe("/u/npm");
-    expect(readFileSync(t.envFile, "utf8")).toBe(envScript(t.dir, "/u/env.sh"));
-  });
-
-  test("範囲が無ければ、専用のキャッシュを用意せず、利用者のファイルをそのまま渡す", async () => {
-    const t = tempToolCache();
-    const o = { ...startOpts(), env: ["CLAUDE_ENV_FILE=/u/env.sh"] };
-    const { f } = await startWith(path.join(tempDir(), "ssh-missing"), o, () => t);
-    expect(f.last().spawnOptions.env["CLAUDE_ENV_FILE"]).toBe("/u/env.sh");
-    expect(existsSync(t.envFile)).toBe(false);
   });
 
   test("ssh が無ければ SSH_AUTH_SOCK だけで起動する", async () => {

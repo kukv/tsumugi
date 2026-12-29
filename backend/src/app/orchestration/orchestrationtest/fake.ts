@@ -3,11 +3,10 @@
 // Spawner の agent・added・err・addErr・checkErr、Sessions と Timeline の値はテストの準備で入れる。
 import * as agent from "../../../domain/agent/agent";
 import type * as attachment from "../../../domain/attachment/attachment";
-import * as branch from "../../../domain/branch/branch";
+import type * as branch from "../../../domain/branch/branch";
 import type * as task from "../../../domain/task/task";
 import type * as timeline from "../../../domain/timeline/timeline";
 import type { RewriteInput, Rewritten } from "../../session/rewrite";
-import type { Deleted, DeleteRefInput, FetchInput, Pushed, PushInput } from "../../task/publish";
 import type {
   Added,
   Sessions as OrchestrationSessions,
@@ -24,12 +23,7 @@ export type Call = {
     | "Spawn"
     | "CutBranch"
     | "CutLeadBranch"
-    | "Push"
-    | "Fetch"
-    | "DeleteRef"
     | "Approve"
-    | "CloseAgent"
-    | "ReopenAgent"
     | "Deliver"
     | "Enqueue"
     | "Send"
@@ -72,7 +66,6 @@ export class Log {
 // Spawner は orchestration の Spawner のフェイク。spawn は agent、cutBranch と cutLeadBranch は渡された名前を返すか、err を投げる。
 // requireSpawnable は checkErr を投げるか、何もしない。add は added を返すか、addErr を投げる(base は Call の branch に積む)。
 // approve は approved を返すか、err を投げる(名前は Call の worktree に積む)。
-// closeAgent と reopenAgent は changed を返すか、err を投げる(busyToo は Call の review に積む)。
 export class Spawner implements OrchestrationSpawner {
   private readonly log: Log;
   agent: agent.Agent | undefined;
@@ -81,7 +74,6 @@ export class Spawner implements OrchestrationSpawner {
   addErr: unknown;
   checkErr: unknown;
   approved = true;
-  changed = true;
 
   constructor(log: Log) {
     this.log = log;
@@ -118,41 +110,10 @@ export class Spawner implements OrchestrationSpawner {
     return proposed;
   }
 
-  async push(id: task.ID, caller: agent.ID, input: PushInput): Promise<Pushed> {
-    this.log.add({ method: "Push", task: id, agent: caller });
-    if (this.err !== undefined) throw this.err;
-    const name = input.branch ?? branch.newName("feature/login");
-    return { target: { kind: "branch", name, own: true }, sha: "a".repeat(40), skipped: [] };
-  }
-
-  async fetch(id: task.ID, caller: agent.ID, input: FetchInput): Promise<void> {
-    this.log.add({ method: "Fetch", task: id, agent: caller, ref: input.remote });
-    if (this.err !== undefined) throw this.err;
-  }
-
-  async deleteRef(id: task.ID, caller: agent.ID, input: DeleteRefInput): Promise<Deleted> {
-    this.log.add({ method: "DeleteRef", task: id, agent: caller, worktree: input.worktree });
-    if (this.err !== undefined) throw this.err;
-    const name = input.branch ?? branch.newName("old");
-    return { target: { kind: "branch", name }, sha: "a".repeat(40), restore: "git branch", onlyBase: undefined };
-  }
-
   async approve(id: task.ID, name: agent.Name): Promise<boolean> {
     this.log.add({ method: "Approve", task: id, worktree: name });
     if (this.err !== undefined) throw this.err;
     return this.approved;
-  }
-
-  async closeAgent(id: agent.ID, busyToo: boolean): Promise<boolean> {
-    this.log.add({ method: "CloseAgent", agent: id, review: busyToo });
-    if (this.err !== undefined) throw this.err;
-    return this.changed;
-  }
-
-  async reopenAgent(id: agent.ID): Promise<boolean> {
-    this.log.add({ method: "ReopenAgent", agent: id });
-    if (this.err !== undefined) throw this.err;
-    return this.changed;
   }
 
   async cutLeadBranch(id: task.ID, worktree: agent.Name, proposed: branch.Name): Promise<branch.Name> {

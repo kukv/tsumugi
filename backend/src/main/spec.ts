@@ -16,7 +16,6 @@ import * as sandbox from "../domain/sandbox/sandbox";
 import * as task from "../domain/task/task";
 import * as policy from "../domain/workspace/policy";
 import type * as workspace from "../domain/workspace/workspace";
-import type { Ready } from "../infra/signing/signing";
 
 // keepCwd は、Bash のたびに作業場所を起動したディレクトリに戻させる Claude Code の環境変数。
 // リードの作業場所が worktree の中にあるときにサンドボックスの範囲を送り直すと、Claude Code が本体の .git/worktrees を
@@ -39,8 +38,6 @@ export type SpecDeps = {
   readonly attachments: { dir(id: agent.ID): fspath.Abs };
   // worktree の git の置き場の引き方。サンドボックスの範囲を組むときだけ呼ぶ。
   readonly gitDirs: { of(worktree: fspath.Abs, signal?: AbortSignal): Promise<sandbox.GitDirs> };
-  // 署名の取り次ぎの支度。サンドボックスの中から鍵を使えない PC でだけ渡し、サンドボックスを使うときだけ呼ぶ。
-  readonly signing: { prepare(id: string, signal?: AbortSignal): Promise<Ready> } | undefined;
 };
 
 // spec はエージェントかリードを起動するときの指定を組む。resume は session の Manager が入れる。
@@ -49,60 +46,42 @@ export type SpecDeps = {
 export async function spec(t: task.Task, a: agent.Member, d: SpecDeps, signal?: AbortSignal): Promise<StartOptions> {
   const w = await d.workspaces.find(t.workspace, signal);
   const tail = withPolicy(await readPolicy(w.dir, a.role, d, signal));
-  const signing = w.sandbox ? await d.signing?.prepare(a.id.toString(), signal) : undefined;
-  const host = signing !== undefined;
-  const tools = wsTools(a.role, a.id, d.handlers(), w.specReview, host);
+  const tools = wsTools(a.role, a.id, d.handlers(), w.specReview);
   if (a.role === "lead") {
     return {
       cwd: t.dir,
-      systemPrompt: leadPrompt(t) + (host ? hostGitRules : "") + tail,
+      systemPrompt: leadPrompt(t) + tail,
       choice: t.choice,
       resume: undefined,
       resumeAt: "",
       pluginDir: d.pluginDir,
-      env: [...(w.sandbox ? [keepCwd] : []), ...(signing?.env ?? [])],
+      env: w.sandbox ? [keepCwd] : [],
       permissionMode: "",
       allowedTools: [],
       disallowedTools: [],
       readable: [d.attachments.dir(a.id)],
-      guard: { ...leadGuard(t, d), hostGit: host },
-      sandbox: w.sandbox ? withRequests(await leadScope(t, d, signal), signing) : undefined,
+      guard: leadGuard(t, d),
+      sandbox: w.sandbox ? await leadScope(t, d, signal) : undefined,
       tools,
     };
   }
   return {
     cwd: a.worktree,
-    systemPrompt: rolePrompt(t, a, w.specReview) + (host ? hostGitRules : "") + tail,
+    systemPrompt: rolePrompt(t, a, w.specReview) + tail,
     choice: t.choice,
     resume: undefined,
     resumeAt: "",
     pluginDir: d.pluginDir,
-    env: signing?.env ?? [],
+    env: [],
     permissionMode: "",
     allowedTools: [],
     disallowedTools: [],
     readable: [d.attachments.dir(a.id)],
-    guard: { ...agentGuard(t, a, d, w.specReview), hostGit: host },
-    sandbox: w.sandbox
-      ? withRequests(sandbox.forAgent(a.worktree, await d.gitDirs.of(a.worktree, signal)), signing)
-      : undefined,
+    guard: agentGuard(t, a, d, w.specReview),
+    sandbox: w.sandbox ? sandbox.forAgent(a.worktree, await d.gitDirs.of(a.worktree, signal)) : undefined,
     tools,
   };
 }
-
-// withRequests は、署名の要求の置き場を、中から書けるようにする。
-function withRequests(s: sandbox.Scope, signing: Ready | undefined): sandbox.Scope {
-  return signing === undefined ? s : { ...s, allowWrite: [...s.allowWrite, signing.requests] };
-}
-
-// hostGitRules は、サンドボックスの中から鍵を使えない PC での git の使い方。
-const hostGitRules = `
-
-## この PC での git
-- コミット、rebase、merge などは、いつもどおり git を使ってください。署名も付きます。
-- \`git push\`・\`git fetch\`・\`git pull\` は使えません。送るときは \`ws_push\`、取得するときは \`ws_fetch\` を使ってください。rebase や amend のあとに送り直すときは、\`ws_push\` の force に \`lease\` を渡します。
-- PR は、\`ws_push\` のあとに \`gh pr create --head <ブランチ>\` で作ってください。
-- 署名に失敗したら、署名を外して通さず、利用者に 1Password などの承認を頼んでください。`;
 
 // readPolicy は役割の方針の本文を返す。読めなければ(取り消しは除く)ログに残し、雛形の節にする(方針のために起動を止めない)。
 async function readPolicy(dir: fspath.Abs, role: agent.Role, d: SpecDeps, signal?: AbortSignal): Promise<string> {
@@ -152,7 +131,7 @@ async function leadScope(t: task.Task, d: SpecDeps, signal?: AbortSignal): Promi
   const own = await Promise.all(
     task.leadCheckouts(t).map(async (c) => ({ worktree: c.worktree, dirs: await d.gitDirs.of(c.worktree, signal) })),
   );
-  return sandbox.forLead(own, t.agentWorktrees(), t.dir);
+  return sandbox.forLead(own, t.agentWorktrees());
 }
 
 // rolePrompt はエージェントの役割の指示。タスクには必ずリードがいる前提で、報告の宛先を lead にする。
@@ -172,15 +151,6 @@ function rolePrompt(t: task.Task, a: agent.Agent, review: boolean): string {
   return p;
 }
 
-// leadRules はリードに必ず守らせること。スキルは読んだあと会話が長くなると効きが薄れるので、常に届く役割の指示に置く。
-const leadRules = `
-
-## 必ず守ること
-- エージェントの報告は、利用者に転送せず、まず自分で判断してください。自分で決められることは決めて、エージェントに指示してください。
-- 利用者に詳しく伝えるのは、利用者の判断か作業が要るとき、頼まれたことが終わったか進められなくなったとき、前に伝えたことが変わったか間違っていたときだけです。それ以外は 1 行で終えてください。聞かれたことには、いつでも答えてください。
-- 利用者に伝え済みのこと、利用者がエージェントとの会話で知っていること、返事を待っている質問は、繰り返さないでください。
-- 利用者が決めた優先順位や範囲は、利用者に聞かずに変えないでください。`;
-
 // leadPrompt はリードの役割の指示。リポは「名前（フルパス、デフォルトブランチ <base>）」で並べる。
 function leadPrompt(t: task.Task): string {
   const repos = t.checkouts.map(
@@ -190,5 +160,5 @@ function leadPrompt(t: task.Task): string {
     repos.length === 0
       ? "リポはまだありません。要るリポは `ws_add` で足します。"
       : `リポは ${repos.join("、")}で、それぞれ \`${t.dir.toString()}/<名前>\` にあります。`;
-  return `あなたはタスク『${t.name.toString()}』のリードです。${where}リポは途中で \`ws_add\` で足せます。直してよいのは、どのエージェントにも渡していない worktree だけです。直す前に \`ws_branch\` でブランチを切ってください。エージェントは \`ws_spawn\` で作って指示し、\`ws_msg\` でやり取りします。作業を始める前に \`tsumugi:lead\` スキルを使ってください。${leadRules}`;
+  return `あなたはタスク『${t.name.toString()}』のリードです。${where}リポは途中で \`ws_add\` で足せます。直してよいのは、どのエージェントにも渡していない worktree だけです。直す前に \`ws_branch\` でブランチを切ってください。エージェントは \`ws_spawn\` で作って指示し、\`ws_msg\` でやり取りします。作業を始める前に \`tsumugi:lead\` スキルを使ってください。`;
 }

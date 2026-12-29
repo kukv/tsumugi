@@ -1,4 +1,3 @@
-import type * as remote from "../../../backend/src/rpc/remote";
 import type * as rpc from "../../../backend/src/rpc/views";
 
 // 画面が使う型。bun との契約(backend/src/rpc/views.ts)の型を同じ名前で出す
@@ -30,10 +29,6 @@ export type BlockerView = rpc.BlockerView;
 export type PlanUsageView = rpc.PlanUsageView;
 export type AppliedModelView = rpc.AppliedModelView;
 export type ContextUsageView = rpc.ContextUsageView;
-// リモート接続の型(backend/src/rpc/remote.ts)
-export type MachineView = remote.MachineView;
-export type RemoteSettingsView = remote.RemoteSettingsView;
-export type PairingView = remote.PairingView;
 
 const internalMessage = "予期しないエラーが起きました";
 
@@ -49,8 +44,6 @@ type ApiErrorDetails = {
   repos?: string[];
   // fetch_failed: repos と同じ順の、取得できなかった理由
   reasons?: string[];
-  // 手元以外の PC への要求の失敗: その PC の ID(remote.ts の createMachineApi が入れる)
-  machine?: string;
   cause?: unknown;
 };
 
@@ -63,14 +56,13 @@ export class ApiError extends Error {
   readonly candidates: string[];
   readonly repos: string[];
   readonly reasons: string[];
-  readonly machine: string;
   // lib が ES2020 なので Error の cause が型に無い。自分で持つ
   readonly cause?: unknown;
 
   constructor(
     code: string,
     message: string,
-    { repo = "", repoPath = "", candidates = [], repos = [], reasons = [], machine = "", cause }: ApiErrorDetails = {},
+    { repo = "", repoPath = "", candidates = [], repos = [], reasons = [], cause }: ApiErrorDetails = {},
   ) {
     super(message);
     this.name = "ApiError";
@@ -80,7 +72,6 @@ export class ApiError extends Error {
     this.candidates = candidates;
     this.repos = repos;
     this.reasons = reasons;
-    this.machine = machine;
     this.cause = cause;
   }
 }
@@ -88,12 +79,6 @@ export class ApiError extends Error {
 // 画面に出すエラーの文。ApiError なら bun が返した文、それ以外は決まった文にする
 export function errorMessage(e: unknown): string {
   return e instanceof ApiError ? e.message : internalMessage;
-}
-
-// 相手の PC に届かなかったか、届いたか分からない失敗。つなぎ直したら取り直すので、
-// 前に取れたデータがあるなら、失敗を出さずにそのまま見せる
-export function isDisconnected(e: unknown): boolean {
-  return e instanceof ApiError && (e.code === "unavailable" || e.code === "unknown_outcome");
 }
 
 export interface Api {
@@ -140,9 +125,6 @@ export interface Api {
   // エージェントを止め、何も消さずに archivedTasks へ移す
   archiveTask(taskId: string): Promise<void>;
   restoreTask(taskId: string): Promise<void>;
-  // エージェントを作業中でも止めて閉じる。worktree も会話も残り、reopenAgent のあとに送ると続きから動く
-  closeAgent(agentId: string): Promise<void>;
-  reopenAgent(agentId: string): Promise<void>;
   // 画面に出している会話を伝える(無ければ "")。見ている会話の返事待ちは通知されない
   setViewing(agentId: string): Promise<void>;
   // removeDir のとき、中がリンクだけのディレクトリを消す。ほかのファイルがあれば残し、dirKept と dir で知らせる
@@ -191,7 +173,6 @@ export function apiErrorFrom(body: unknown, original: unknown): ApiError {
     candidates: strings(body.candidates),
     repos: strings(body.repos),
     reasons: strings(body.reasons),
-    machine: typeof body.machine === "string" ? body.machine : "",
   });
 }
 

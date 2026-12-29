@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import type { MachineWorkspaces } from "../features/workspace/useTree";
+import type { WorkspaceView } from "../api/client";
 import { shortcutCount } from "../features/workspace/WorkspaceMenu";
 import { isComposing } from "../ui/keys";
 import { useApp } from "./AppProviders";
@@ -10,23 +10,20 @@ type Shortcuts = {
   busy: boolean;
   // どれかのメニューを開いているか
   menuOpen: boolean;
-  machines: MachineWorkspaces[];
-  // ワークスペースのメニューを出すボタンがあるか
-  hasSwitcher: boolean;
+  workspaces: WorkspaceView[];
   onToggleSidebar: () => void;
   onToggleSwitcher: () => void;
-  onPickWorkspace: (machine: string, name: string) => void;
+  onPickWorkspace: (name: string) => void;
 };
 
 // (以下の ⌘ は、Windows では Ctrl)
-// ⌘⇧S でサイドバーの開閉、⌘O でワークスペースのメニュー、⌘1〜⌘5 でメニューの順のワークスペースへ。入力欄にいても効く。
+// ⌘⇧S でサイドバーの開閉、⌘O でワークスペースのメニュー、⌘1〜⌘5 でツリーの順のワークスペースへ。入力欄にいても効く。
 // ダイアログやメニューを開いているあいだは、その上に別のものを重ねないよう何もしない。
 // ワークスペースのメニューだけは、行に出している ⌘1〜⌘5 と、閉じる ⌘O を受ける
 export function useShortcuts({
   busy,
   menuOpen,
-  machines,
-  hasSwitcher,
+  workspaces,
   onToggleSidebar,
   onToggleSwitcher,
   onPickWorkspace,
@@ -43,16 +40,16 @@ export function useShortcuts({
         if (key !== "s" || menuOpen) return;
         onToggleSidebar();
       } else if (key === "o") {
-        if (hasSwitcher) onToggleSwitcher();
+        // ワークスペースが無ければ、メニューを出すボタンも無い
+        if (workspaces.length > 0) onToggleSwitcher();
       } else {
-        const targets = machines.flatMap((m) => m.workspaces.map((w) => ({ machine: m.machine.id, name: w.name })));
-        const target = /^\d$/.test(key) && Number(key) <= shortcutCount ? targets[Number(key) - 1] : undefined;
+        const target = /^\d$/.test(key) && Number(key) <= shortcutCount ? workspaces[Number(key) - 1] : undefined;
         if (!target) return;
-        onPickWorkspace(target.machine, target.name);
+        onPickWorkspace(target.name);
       }
       e.preventDefault();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [busy, menuOpen, machines, hasSwitcher, onToggleSidebar, onToggleSwitcher, onPickWorkspace, platform]);
+  }, [busy, menuOpen, workspaces, onToggleSidebar, onToggleSwitcher, onPickWorkspace, platform]);
 }

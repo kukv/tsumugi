@@ -8,12 +8,12 @@ afterEach(() => vi.restoreAllMocks());
 
 test("見たものをワークスペースごとに覚え、描き直しても残る", () => {
   const { result, unmount } = renderHook(useLastSeen);
-  act(() => result.current.seeTask("local", { ...sampleTeamTask, workspace: "blog" }, null));
-  act(() => result.current.seeTask("local", sampleTask, sampleTask.agents[0]));
-  act(() => result.current.seeWorkspace("local", "blog"));
+  act(() => result.current.seeTask({ ...sampleTeamTask, workspace: "blog" }, null));
+  act(() => result.current.seeTask(sampleTask, sampleTask.agents[0]));
+  act(() => result.current.seeWorkspace("blog"));
   unmount();
 
-  expect(renderHook(useLastSeen).result.current.seenOf("local")).toEqual({
+  expect(renderHook(useLastSeen).result.current.seen).toEqual({
     workspace: "blog",
     tasks: {
       blog: { taskId: sampleTeamTask.id, agentId: null },
@@ -30,6 +30,6 @@ test("localStorage を読み書きできなくても、起動しているあい�
     throw new Error("書けない");
   });
   const { result } = renderHook(useLastSeen);
-  act(() => result.current.seeWorkspace("local", "blog"));
-  expect(result.current.seenOf("local").workspace).toBe("blog");
+  act(() => result.current.seeWorkspace("blog"));
+  expect(result.current.seen.workspace).toBe("blog");
 });

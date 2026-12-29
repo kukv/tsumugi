@@ -1,7 +1,6 @@
 // エージェントの間の宛先。
 import * as agent from "../agent/agent";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
-import { requireReachable } from "./agentclose";
 import type { Task } from "./task";
 
 // caller がこのタスクのリードでなければ ConflictError を投げる。
@@ -19,7 +18,6 @@ export function requireAgent(t: Task, caller: agent.ID): void {
 }
 
 // from が to に送るときの宛先を返す。
-// 閉じたエージェントには送れない(ConflictError)。
 // エージェントが送れる宛先は lead だけ(前の名前 orchestrator も受け付ける)。リードはエージェントの名前で送る。
 export function recipient(t: Task, from: agent.ID, to: agent.Name): agent.Member {
   // オーケストレートされたタスクかに加えて、リードを持っているかも見る
@@ -42,7 +40,6 @@ export function recipient(t: Task, from: agent.ID, to: agent.Name): agent.Member
   if (a === undefined) {
     throw new NotFoundError(`エージェント ${to.toString()} はいません`);
   }
-  requireReachable(t, a.id);
   return a;
 }
 

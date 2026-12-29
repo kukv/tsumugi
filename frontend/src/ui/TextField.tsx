@@ -9,6 +9,7 @@ type Props = InputHTMLAttributes<HTMLInputElement> & {
   hint?: string;
 };
 
+// React 18 は関数の部品の ref を props で渡さないので forwardRef で受ける
 export const TextField = forwardRef<HTMLInputElement, Props>(function TextField(
   { label, error, hint, className, id, onKeyDown, ...rest },
   ref,

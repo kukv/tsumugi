@@ -67,7 +67,6 @@ function PullRequestButton({ pr }: { pr: PullRequestView }) {
 const leadMark = "（リード）";
 
 function OutcomeRow({ row }: { row: OutcomeView }) {
-  const { online } = useApp();
   const { agentId, worktree } = row;
   const changes = useChanges(agentId, worktree);
   const pullRequest = usePullRequest(agentId, worktree);
@@ -110,7 +109,7 @@ function OutcomeRow({ row }: { row: OutcomeView }) {
             size="sm"
             aria-label={requested ? `${name} の PR は依頼済み` : `${name} の PR を作成`}
             loading={lastRequest?.status === "pending"}
-            disabled={requested || !online}
+            disabled={requested}
             onClick={() => request.mutate()}
           >
             {requested ? "依頼済み" : "PR を作成"}

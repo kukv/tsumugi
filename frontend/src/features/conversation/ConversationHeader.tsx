@@ -1,8 +1,6 @@
 import { Ellipsis } from "lucide-react";
 import { type RefObject, useEffect, useRef } from "react";
 import type { AgentView, TaskView } from "../../api/client";
-import { useApp } from "../../app/AppProviders";
-import { isLocal } from "../../app/machines";
 import { BarButton } from "../../ui/BarButton";
 import { noDrag } from "../../ui/drag";
 import { isComposing } from "../../ui/keys";
@@ -17,14 +15,13 @@ type Props = {
   renaming: boolean;
   onRenameEnd: () => void;
   // 会話の入力欄。名前の変更をキーで終えたら、ここへフォーカスを移す
-  composerRef: RefObject<HTMLTextAreaElement | null>;
+  composerRef: RefObject<HTMLTextAreaElement>;
 } & TaskActions;
 
 // 会話の見出し。タスク名と相手、右にメニュー。帯の高さと余白は Shell が決める。
-// エージェントは、リードとの会話になる。サイドバーを閉じていても分かるよう、手元以外の PC の名前も出す
+// エージェントは、リードとの会話になる
 export function ConversationHeader({ task, agent, renaming, onRenameEnd, composerRef, ...actions }: Props) {
   const menuRef = useRef<HTMLButtonElement>(null);
-  const { machine, online } = useApp();
   const counterpart = agent.role === "lead" ? "あなた" : leadLabel;
   return (
     <div className="flex min-w-0 flex-1 items-center gap-1">
@@ -39,7 +36,7 @@ export function ConversationHeader({ task, agent, renaming, onRenameEnd, compose
         <h1
           style={noDrag}
           title={task.name}
-          onDoubleClick={online ? () => actions.onRename(task) : undefined}
+          onDoubleClick={() => actions.onRename(task)}
           className="m-0 min-w-0 cursor-default truncate text-ui font-semibold"
         >
           {task.title}
@@ -47,7 +44,6 @@ export function ConversationHeader({ task, agent, renaming, onRenameEnd, compose
       )}
       <span className="ml-1.5 min-w-0 truncate text-xs text-ink-sub">
         {counterpart} ⇄ {agentLabel(agent)}
-        {!isLocal(machine) && ` ・ ${machine.name}`}
       </span>
       <div className="flex-1" />
       <TaskMenu

@@ -8,7 +8,6 @@ import type * as task from "../../domain/task/task";
 import type * as workspace from "../../domain/workspace/workspace";
 import type { Publisher } from "../events";
 import type { Git } from "./git";
-import type { HostGit } from "./publish";
 import type { Repository } from "./repository";
 
 // WorkspaceFinder はワークスペースを名前で引く。
@@ -21,8 +20,6 @@ export interface Stopper {
   stop(id: agent.ID, signal?: AbortSignal): Promise<void>;
   // retire はプロセスを止め、以後の send と deliver を断る(閉じる途中のタスクのプロセスを起こさないため)。
   retire(id: agent.ID, signal?: AbortSignal): Promise<void>;
-  // retireIdle は手が空いている(待機中か停止中)ときだけ retire して true を返す。そうでなければ何もせずに false を返す。
-  retireIdle(id: agent.ID, signal?: AbortSignal): Promise<boolean>;
   // reinstate は retire で断っていたのをやめる。Manager の reinstate は起動と停止を挟んで持たれる
   // ロック(op)を取るので、空くのを待つ Promise を返す。失敗しない(reject しない)。
   // close の巻き戻しはこれを await し、reject したらそこで止まるので、実装は reject しないこと。
@@ -68,8 +65,6 @@ export type Deps = {
   readonly tasks: Repository;
   readonly workspaces: WorkspaceFinder;
   readonly git: Git;
-  // サンドボックスの外で代わりに流す git。エージェントが自分で push できる PC では undefined。
-  readonly hostGit: HostGit | undefined;
   readonly dirs: Dirs;
   readonly stopper: Stopper;
   readonly sender: Sender;

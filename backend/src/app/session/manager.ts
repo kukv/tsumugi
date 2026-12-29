@@ -88,9 +88,6 @@ export class Manager {
   retire(id: agent.ID): Promise<void> {
     return this.session(id).retire();
   }
-  retireIdle(id: agent.ID): Promise<boolean> {
-    return this.session(id).retireIdle();
-  }
   reinstate(id: agent.ID): Promise<void> {
     return this.session(id).reinstate();
   }

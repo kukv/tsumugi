@@ -1,11 +1,11 @@
 // エージェント 1 体のセッション。画面と道具から届く操作を、1 つずつ順に流す。
 // プロセスは runner.ts、記録と状態は journal.ts、溜め置きの配達は courier.ts、発言の書き直しは rewrite.ts に置く。
-import * as agent from "../../domain/agent/agent";
+import type * as agent from "../../domain/agent/agent";
 import type * as attachment from "../../domain/attachment/attachment";
 import * as command from "../../domain/command/command";
 import { ConflictError, errorText, NotFoundError } from "../../domain/errors";
 import * as model from "../../domain/model/model";
-import * as task from "../../domain/task/task";
+import type * as task from "../../domain/task/task";
 import * as timeline from "../../domain/timeline/timeline";
 import type * as usage from "../../domain/usage/usage";
 import { Serial } from "../internal/serial";
@@ -77,19 +77,13 @@ export class Session {
     return this.journal.mu.run(async () => this.retired);
   }
 
-  // requireReachable は、閉じている途中か、アーカイブしたタスクか、閉じたエージェントなら ConflictError を投げる。op を持って呼ぶ。
-  private async requireReachable(signal?: AbortSignal): Promise<void> {
-    // 閉じたエージェントは retire したままなので、理由の分かる文になるよう、保存した印を先に見る
-    task.requireReachable((await this.journal.find(signal)).t, this.journal.id);
-    if (await this.isRetired()) throw new ConflictError(errRetired);
-  }
-
   // send は利用者のメッセージを保存して送る。プロセスがなければ、セッション ID があれば再開する形で起動する。
   // 起動できなければ保存しない(画面の入力欄に文が残るので、送り直すと会話に 2 つ並ぶ)。
   // 溜まっているメッセージがあれば、先に流してから送る。
   send(text: string, attachments: readonly attachment.Attachment[], signal?: AbortSignal): Promise<void> {
     return this.op.run(async () => {
-      await this.requireReachable(signal);
+      if (await this.isRetired()) throw new ConflictError(errRetired);
+      (await this.journal.find(signal)).t.requireActive();
       const p = await this.courier.startAndFlush(signal);
       const ev: timeline.MessageEvent = {
         kind: "message",
@@ -122,8 +116,9 @@ export class Session {
     const { id } = this.journal;
     const sent = timeline.isReceived(ev) ? { ...ev, messageID: this.deps.newMessageID() } : ev;
     return this.op.run(async () => {
-      // タスクにいないエージェントと、動かさないエージェントの記録を作らないよう、宛先を確かめる
-      await this.requireReachable(signal);
+      if (await this.isRetired()) throw new ConflictError(errRetired);
+      // タスクにいないエージェントと、アーカイブしたタスクの記録を作らないよう、宛先を確かめる
+      (await this.journal.find(signal)).t.requireActive();
       await this.journal.record(sent, signal);
       await this.deps.outbox.push(id, sent, signal);
       try {
@@ -140,8 +135,9 @@ export class Session {
   // 止まっている相手にだけ使う。動いている相手だと、記録した位置と届いた時点がずれ、発言の書き直しで読まれたと誤って判定される。
   enqueue(ev: timeline.MessageEvent, signal?: AbortSignal): Promise<void> {
     return this.op.run(async () => {
-      // タスクにいないエージェントと、動かさないエージェントの記録を作らないよう、宛先を確かめる
-      await this.requireReachable(signal);
+      if (await this.isRetired()) throw new ConflictError(errRetired);
+      // タスクにいないエージェントと、アーカイブしたタスクの記録を作らないよう、宛先を確かめる
+      (await this.journal.find(signal)).t.requireActive();
       await this.journal.record(ev, signal);
       await this.deps.outbox.push(this.journal.id, ev, signal);
     });
@@ -311,20 +307,6 @@ export class Session {
         this.retired = true;
       });
       await this.runner.stop();
-    });
-  }
-
-  // retireIdle は手が空いている(待機中か停止中)ときだけ retire と同じことをして true を返す。作業中か返事待ちなら何もせずに false を返す。
-  // 送信は op の中で状態を作業中に進めるので、見てから止めるまでに新しい作業は始まらない。
-  retireIdle(): Promise<boolean> {
-    return this.op.run(async () => {
-      const idle = await this.journal.mu.run(async () => {
-        if (!agent.isIdle(this.journal.status)) return false;
-        this.retired = true;
-        return true;
-      });
-      if (idle) await this.runner.stop();
-      return idle;
     });
   }
 

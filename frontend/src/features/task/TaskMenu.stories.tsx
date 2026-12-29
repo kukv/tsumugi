@@ -2,7 +2,6 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { Ellipsis } from "lucide-react";
 import { userEvent, within } from "storybook/test";
 import { sampleTask, sampleTeamTask } from "../../testing/samples";
-import { withApi } from "../../testing/StoryProviders";
 import { BarButton } from "../../ui/BarButton";
 import { TaskMenu } from "./TaskMenu";
 
@@ -16,7 +15,6 @@ const meta: Meta<typeof TaskMenu> = {
     onClose: () => {},
   },
   decorators: [
-    withApi(),
     (Story) => (
       <div className="flex p-6">
         <Story />

@@ -70,15 +70,8 @@ const noHandlers: WsHandlers = {
   add: async () => {
     throw new Error("呼ばない");
   },
-  push: async () => {
-    throw new Error("呼ばない");
-  },
-  fetch: async () => {},
-  deleteRef: () => Promise.reject(new Error("呼ばない")),
   submitSpec: async () => {},
   approve: async () => ({ approved: true, notified: true }),
-  close: async () => true,
-  reopen: async () => true,
 };
 
 describe("mcpServer", () => {

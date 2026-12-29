@@ -5,12 +5,10 @@ import * as branch from "../domain/branch/branch";
 import * as workspace from "../domain/workspace/workspace";
 import * as fspathtest from "../fspathtest/fspathtest";
 import { maxRequestTime, type TsumugiRPC } from "../rpc/schema";
-import { type Connection, viewingHandlers } from "./connection";
-import { type Desktop, desktopHandlers } from "./desktop";
 import { errorMarshaler } from "./errors";
 import { newEnv, leadTask, stopLive } from "./helpers.test";
-import { coreHandlers } from "./rpc";
-import type { Service } from "./service";
+import { handlers } from "./rpc";
+import { Service } from "./service";
 
 // 受け手を 1 つずつ書くので、結線と、投げないことを確かめる。
 
@@ -72,8 +70,6 @@ const wiring: { [K in keyof Requests]: Case<K> } = {
   discardTask: { params: { taskId: "task" }, args: ["task"] },
   archiveTask: { params: { taskId: "task" }, args: ["task"] },
   restoreTask: { params: { taskId: "task" }, args: ["task"] },
-  closeAgent: { params: { agentId: "agent" }, args: ["agent"] },
-  reopenAgent: { params: { agentId: "agent" }, args: ["agent"] },
   setViewing: { params: { agentId: "agent" }, args: ["agent"] },
   closeWorkspace: { params: { name: "name", removeDir: true }, args: ["name", true] },
   openPolicy: { params: { name: "name" }, args: ["name"] },
@@ -94,40 +90,26 @@ const wiring: { [K in keyof Requests]: Case<K> } = {
 
 function env(ws: readonly workspace.Workspace[] = []) {
   const e = newEnv(ws, [], []);
-  return { ...e, h: coreHandlers(e.s, errorMarshaler(e.deps.settings)) };
+  return { ...e, h: handlers(e.s, errorMarshaler(e.deps.settings)) };
 }
 
-// wired は、呼ばれたメソッドの名前と引数を calls に残して mark を返す偽物に、全部の受け手を結ぶ。
-function wired(calls: unknown[][], mark: unknown) {
-  const fake: object = new Proxy(
-    {},
-    {
-      get:
-        (_, method) =>
-        (...args: unknown[]) => {
-          calls.push([method, ...args]);
-          return mark;
-        },
-    },
-  );
-  const marshal = () => Promise.reject(new Error("呼ばれないはず"));
-  // どのメソッドも残すだけの偽物なので、どの型としても渡す
-  return {
-    ...coreHandlers(fake as Service, marshal),
-    ...viewingHandlers(fake as Connection, marshal),
-    ...desktopHandlers(fake as Desktop, marshal),
-  };
-}
-
-describe("受け手の結線", () => {
-  test("要求ごとに受け手がちょうど 1 つある", () => {
-    expect(Object.keys(wired([], undefined)).toSorted()).toEqual(Object.keys(wiring).toSorted());
-  });
-
-  test.each(Object.entries(wiring))("%s は同じ名前のメソッドに引数を渡し、結果を返す", async (name, c) => {
+describe("handlers の結線", () => {
+  test.each(Object.entries(wiring))("%s は同じ名前の Service のメソッドに引数を渡し、結果を返す", async (name, c) => {
     const calls: unknown[][] = [];
     const mark = { from: name };
-    const h = wired(calls, mark);
+    // どのメソッドも呼ばれた名前と引数を残すだけの偽物なので、型は Service として渡す
+    const service = new Proxy(
+      {},
+      {
+        get:
+          (_, method) =>
+          (...args: unknown[]) => {
+            calls.push([method, ...args]);
+            return mark;
+          },
+      },
+    ) as Service;
+    const h = handlers(service, () => Promise.reject(new Error("呼ばれないはず")));
 
     const handler = Reflect.get(h, name) as (params: unknown) => Promise<unknown>;
     const got = await handler(c.params);
@@ -139,7 +121,7 @@ describe("受け手の結線", () => {
   });
 });
 
-describe("coreHandlers", () => {
+describe("handlers", () => {
   test("成功は ok と値で返す", async () => {
     const { h } = env();
     expect(await h.warnings(undefined)).toEqual({ ok: true, value: ["版が違います"] });
@@ -186,7 +168,7 @@ describe("coreHandlers", () => {
   // 変換が同期で投げても(決まりを破っても)、受け手は reject せず internal を返し、理由をログに残す
   test("変換そのものが同期で投げても internal を返す", async () => {
     const e = newEnv([], [], []);
-    const h = coreHandlers(e.s, () => {
+    const h = handlers(e.s, () => {
       throw new Error("変換が壊れた");
     });
     expect(await h.timeline({ agentId: "x" })).toEqual({
@@ -208,13 +190,19 @@ describe("coreHandlers", () => {
     const tree = spyOn(s, "tree").mockImplementation(() => {
       throw "壊れた";
     });
+    const pick = spyOn(s, "pickFolder").mockImplementation(() => Promise.reject("取り消せません"));
     try {
       expect(await e.h.tree(undefined)).toEqual({
         ok: false,
         error: { code: "internal", message: "予期しないエラーが起きました" },
       });
+      expect(await e.h.pickFolder(undefined)).toEqual({
+        ok: false,
+        error: { code: "internal", message: "予期しないエラーが起きました" },
+      });
     } finally {
       tree.mockRestore();
+      pick.mockRestore();
     }
   });
 });
@@ -225,7 +213,7 @@ describe("終わり始めたあと", () => {
   test("終わる前の send はエージェントを起動する(下のテストの前提)", async () => {
     const { tk, a } = leadTask();
     const e = newEnv([], [tk], []);
-    const h = coreHandlers(e.s, errorMarshaler(e.deps.settings), () => false);
+    const h = handlers(e.s, errorMarshaler(e.deps.settings), () => false);
     expect(await h.send({ agentId: a.id.toString(), text: "直して", attachments: [] })).toEqual({
       ok: true,
       value: undefined,
@@ -237,7 +225,7 @@ describe("終わり始めたあと", () => {
     const { tk, a } = leadTask();
     const e = newEnv([], [tk], []);
     let closing = false;
-    const h = coreHandlers(e.s, errorMarshaler(e.deps.settings), () => closing);
+    const h = handlers(e.s, errorMarshaler(e.deps.settings), () => closing);
     // 終わり始める(stopAll を流す)
     closing = true;
     await e.sessions.stopAll();

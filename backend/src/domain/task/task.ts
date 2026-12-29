@@ -7,14 +7,12 @@ import * as fspath from "../fspath/fspath";
 import { newUUIDv7, parseUUID } from "../id";
 import * as model from "../model/model";
 import type * as workspace from "../workspace/workspace";
-import { requireReachable } from "./agentclose";
 import { type Checkout, inUse } from "./checkout";
 import type { Unreadable } from "./close";
 import { type Name, newName } from "./name";
 import type { Title } from "./title";
 
 // task.newName や task.planCheckouts のように呼べるようにする
-export { closableNamed, closeAgent, isAgentClosed, reopenAgent, requireReachable } from "./agentclose";
 export { giveBranch, giveCheckoutBranch, repoDirs, resolveBranch, unbranched, withBranch } from "./branch";
 export {
   addCheckouts,
@@ -30,17 +28,6 @@ export { requireNoTasksIn, type Unreadable, unreadableName } from "./close";
 export { migrateSolo } from "./migrate";
 export { Name, newName } from "./name";
 export { branchedWorktree, branchedWorktrees, type OwnedWorktree } from "./outcome";
-export {
-  approveDelete,
-  type Asked,
-  type FoundRef,
-  keptBranches,
-  type LocalRef,
-  onlyRecorded,
-  refToDelete,
-  restoreCommand,
-} from "./deleteref";
-export { approvePush, otherRepos, type Outgoing, type Post, postOf, type PushTarget, pushTarget } from "./publish";
 export { recipient, requireAgent, requireLead, userCopyTo } from "./route";
 export { addAgent, maxAgents, planSpawn, requireSpawnable, type SpawnPlan } from "./spawn";
 export { parseTitle, Title } from "./title";
@@ -274,7 +261,7 @@ export class Task {
     return this.agents.some((a) => a.approval !== "approved");
   }
 
-  // spec を承認する相手を名前で返す。リードの名前(前の名前を含む)と閉じたエージェントは ConflictError、居なければ NotFoundError。
+  // 名前のエージェントを返す。リードの名前(前の名前を含む)は ConflictError、居なければ NotFoundError。
   private agentNamed(name: agent.Name): agent.Agent {
     if (agent.isLeadName(name)) {
       throw new ConflictError("リードの spec は承認しません");
@@ -283,7 +270,6 @@ export class Task {
     if (a === undefined) {
       throw new NotFoundError(`エージェント ${name.toString()} はいません`);
     }
-    requireReachable(this, a.id);
     return a;
   }
 

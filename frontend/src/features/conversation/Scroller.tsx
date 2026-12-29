@@ -21,7 +21,7 @@ type ScrollerProps = {
   // 発言の編集の欄を開いているか。開いているあいだは、項目が増えても動かさない(欄が画面の外へ出る)
   editorOpen: boolean;
   // focusRequestId の確認の枠。時系列に無ければ空
-  focusTarget: RefObject<HTMLDivElement | null>;
+  focusTarget: RefObject<HTMLDivElement>;
   children: ReactNode;
 } & FocusRequest;
 

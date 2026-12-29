@@ -1,5 +1,5 @@
 // タスクのユースケース。使う境界の型は deps.ts に置く。
-// Service のメソッドは、クラスが 1 つのファイルにしか書けないので 1 行で各ファイルの関数に渡し、本体は add.ts・agentclose.ts・branch.ts・close.ts・publish.ts・spawn.ts に置く。
+// Service のメソッドは、クラスが 1 つのファイルにしか書けないので 1 行で各ファイルの関数に渡し、本体は add.ts・branch.ts・close.ts・spawn.ts に置く。
 import * as agent from "../../domain/agent/agent";
 import type * as branch from "../../domain/branch/branch";
 import { ConflictError } from "../../domain/errors";
@@ -11,13 +11,10 @@ import { runAll, undoThenThrow } from "../internal/errors";
 import { Serial } from "../internal/serial";
 import * as addImpl from "./add";
 import type { Added } from "./add";
-import * as agentCloseImpl from "./agentclose";
 import * as branchImpl from "./branch";
 import * as closeImpl from "./close";
 import type { Deps } from "./deps";
 import { pick, type RepoChoice } from "./pick";
-import * as publishImpl from "./publish";
-import type { Deleted, DeleteRefInput, FetchInput, Pushed, PushInput } from "./publish";
 import * as spawnImpl from "./spawn";
 
 export type CreateInput = {
@@ -38,10 +35,8 @@ const taskDirTaken = "同じ名前のタスクのディレクトリがすでに�
 // Service はタスクのユースケース。
 export class Service {
   private readonly deps: Deps;
-  // mu は spawn と cutBranch と cutLeadBranch と close と discard と archive と restore と closeAgent と reopenAgent と add と migrateSolo と approve と approvePendingIn を直列にする(閉じている途中に、retire していないエージェントや worktree が増えないように)。
+  // mu は spawn と cutBranch と cutLeadBranch と close と discard と archive と restore と add と migrateSolo と approve と approvePendingIn を直列にする(閉じている途中に、retire していないエージェントや worktree が増えないように)。
   private readonly mu = new Serial();
-  // publishing は push と fetch と deleteRef を本体のリポごとに直列にする(最後に見た値の記録を取り合わないように)。通信を待つので mu とは分け、中で mu を取らない。
-  private readonly publishing = new Map<string, Serial>();
 
   constructor(deps: Deps) {
     this.deps = deps;
@@ -198,7 +193,7 @@ export class Service {
     ]);
   }
 
-  // 以下、本体は add.ts・agentclose.ts・branch.ts・close.ts・publish.ts・spawn.ts にある。
+  // 以下、本体は add.ts・branch.ts・close.ts・spawn.ts にある。
 
   // close.ts
   checkClose(id: task.ID, signal?: AbortSignal): Promise<readonly task.Blocker[]> {
@@ -217,14 +212,6 @@ export class Service {
     return this.mu.run(() => closeImpl.restore(this.deps, id, signal));
   }
 
-  // agentclose.ts
-  closeAgent(id: agent.ID, busyToo: boolean, signal?: AbortSignal): Promise<boolean> {
-    return this.mu.run(() => agentCloseImpl.closeAgent(this.deps, id, busyToo, signal));
-  }
-  reopenAgent(id: agent.ID, signal?: AbortSignal): Promise<boolean> {
-    return this.mu.run(() => agentCloseImpl.reopenAgent(this.deps, id, signal));
-  }
-
   // branch.ts
   cutBranch(id: task.ID, caller: agent.ID, proposed: branch.Name, signal?: AbortSignal): Promise<branch.Name> {
     return this.mu.run(() => branchImpl.cutBranch(this.deps, id, caller, proposed, signal));
@@ -236,23 +223,6 @@ export class Service {
   // add.ts(mu は fetch のあとで本体が取る)
   add(id: task.ID, ref: string, base: branch.Name | undefined, signal?: AbortSignal): Promise<Added> {
     return addImpl.add(this.deps, this.mu, id, ref, base, signal);
-  }
-
-  // publish.ts
-  push(id: task.ID, caller: agent.ID, input: PushInput, signal?: AbortSignal): Promise<Pushed> {
-    return publishImpl.push(this.deps, (dir) => this.publishLock(dir), id, caller, input, signal);
-  }
-  fetch(id: task.ID, caller: agent.ID, input: FetchInput, signal?: AbortSignal): Promise<void> {
-    return publishImpl.fetch(this.deps, (dir) => this.publishLock(dir), id, caller, input, signal);
-  }
-  deleteRef(id: task.ID, caller: agent.ID, input: DeleteRefInput, signal?: AbortSignal): Promise<Deleted> {
-    return publishImpl.deleteRef(this.deps, (dir) => this.publishLock(dir), id, caller, input, signal);
-  }
-  private publishLock(repoDir: fspath.Abs): Serial {
-    const key = repoDir.toString();
-    const s = this.publishing.get(key) ?? new Serial();
-    this.publishing.set(key, s);
-    return s;
   }
 
   // spawn.ts

@@ -20,14 +20,16 @@ function steps(gate: Promise<void> = Promise.resolve()) {
   return {
     calls,
     steps: {
-      stopAccepting: async () => {},
       stopAll: async () => {
         calls.push("stopAll:start");
         await gate;
         calls.push("stopAll:end");
       },
-      closeConnections: async () => {
-        calls.push("closeConnections");
+      closeWatcher: async () => {
+        calls.push("closeWatcher");
+      },
+      disconnect: () => {
+        calls.push("disconnect");
       },
       killAll: () => {
         calls.push("killAll");
@@ -37,10 +39,10 @@ function steps(gate: Promise<void> = Promise.resolve()) {
 }
 
 describe("Shutdown", () => {
-  test("stopAll が終わってから接続を閉じる", async () => {
+  test("stopAll が終わってから見張りを閉じ、最後に送り先を外す", async () => {
     const { calls, steps: s } = steps();
     await new Shutdown(s).run();
-    expect(calls).toEqual(["stopAll:start", "stopAll:end", "closeConnections"]);
+    expect(calls).toEqual(["stopAll:start", "stopAll:end", "closeWatcher", "disconnect"]);
   });
 
   test("終わりを 2 回求めても、片づけは 1 回だけ走る", async () => {
@@ -54,7 +56,7 @@ describe("Shutdown", () => {
     await Promise.all([first, second]);
     await sd.run();
     expect(calls.filter((c) => c === "stopAll:start")).toHaveLength(1);
-    expect(calls.filter((c) => c === "closeConnections")).toHaveLength(1);
+    expect(calls.filter((c) => c === "disconnect")).toHaveLength(1);
   });
 
   test("stopAll が解決しないときも、上限で終わる", async () => {
@@ -64,22 +66,6 @@ describe("Shutdown", () => {
     expect(performance.now() - started).toBeLessThan(2_000);
     expect(calls).toEqual(["stopAll:start", "killAll"]);
     expect(warned).toHaveBeenCalledWith("片づけが上限の時間までに終わらないまま終了します", { timeoutMs: 50 });
-  });
-
-  test("外からの接続は、stopAll を待たずに止め、終わるまで待つ", async () => {
-    const { calls, steps: s } = steps();
-    const gate = Promise.withResolvers<void>();
-    const stopAccepting = async () => {
-      calls.push("stopAccepting:start");
-      await gate.promise;
-      calls.push("stopAccepting:end");
-    };
-    const run = new Shutdown({ ...s, stopAccepting }).run();
-    await new Promise((r) => setImmediate(r));
-    expect(calls).toEqual(["stopAccepting:start", "stopAll:start", "stopAll:end", "closeConnections"]);
-    gate.resolve();
-    await run;
-    expect(calls.at(-1)).toBe("stopAccepting:end");
   });
 
   test("killAll が投げても、run は reject しない", async () => {
@@ -100,24 +86,24 @@ describe("Shutdown", () => {
   test("片づけの 1 つが投げても、残りを流し、run は reject しない", async () => {
     const calls: string[] = [];
     const sd = new Shutdown({
-      stopAccepting: async () => {
-        throw new Error("止められない");
-      },
       stopAll: async () => {
         calls.push("stopAll");
         throw new Error("止められない");
       },
-      closeConnections: async () => {
-        calls.push("closeConnections");
+      closeWatcher: async () => {
+        calls.push("closeWatcher");
         throw "文字列";
+      },
+      disconnect: () => {
+        calls.push("disconnect");
       },
       killAll: () => {
         calls.push("killAll");
       },
     });
     await sd.run();
-    expect(calls).toEqual(["stopAll", "closeConnections"]);
-    expect(logged).toHaveBeenCalledTimes(3);
+    expect(calls).toEqual(["stopAll", "closeWatcher", "disconnect"]);
+    expect(logged).toHaveBeenCalledTimes(2);
   });
 });
 
@@ -157,7 +143,7 @@ describe("bindQuit", () => {
     expect(sd.started).toBe(true);
     await quitted.promise;
     expect(quits).toBe(1);
-    expect(calls).toEqual(["stopAll:start", "stopAll:end", "closeConnections"]);
+    expect(calls).toEqual(["stopAll:start", "stopAll:end", "closeWatcher", "disconnect"]);
   });
 
   test("片づけの途中にもう一度終わりを求めても止め、片づけも quit も 1 回だけ", async () => {

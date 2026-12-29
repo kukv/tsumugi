@@ -770,29 +770,6 @@ describe("TestApproveTool", () => {
   });
 });
 
-describe("エージェントを閉じる・開き直す", () => {
-  test("リードの依頼は、名前のエージェントを、動いていれば断る形で閉じ、開き直す", async () => {
-    const tk = teamTask();
-    const e = newEnv(tk);
-    const a = at(tk.agents, 0);
-    expect(await e.svc.close(leadOf(tk).id, a.name)).toBe(true);
-    expect(await e.svc.reopen(leadOf(tk).id, a.name)).toBe(true);
-    expect(e.log.calls()).toMatchObject([
-      { method: "CloseAgent", agent: a.id, review: false },
-      { method: "ReopenAgent", agent: a.id },
-    ]);
-  });
-
-  test("リードでない caller は ConflictError で、何もしない", async () => {
-    const tk = teamTask();
-    const e = newEnv(tk);
-    const [a, b] = [at(tk.agents, 0), at(tk.agents, 1)];
-    await expect(e.svc.close(a.id, b.name)).rejects.toBeInstanceOf(ConflictError);
-    await expect(e.svc.reopen(a.id, b.name)).rejects.toBeInstanceOf(ConflictError);
-    expect(e.log.calls()).toEqual([]);
-  });
-});
-
 describe("TestApproveDeliverFails", () => {
   test("承認したあと知らせが溜まっただけなら、ログに残して承認したと返す", async () => {
     const warn = spyOn(console, "warn").mockImplementation(() => {});
@@ -833,24 +810,5 @@ describe("TestApproveDeliverFails", () => {
     c.abort();
     e.sessions.deliverErr = c.signal.reason;
     await expect(e.svc.approve(leadOf(tk).id, at(tk.agents, 0).name, c.signal)).rejects.toBe(c.signal.reason);
-  });
-});
-
-describe("deleteRef", () => {
-  test("リードだけが使える", async () => {
-    const tk = teamTask();
-    const e = newEnv(tk);
-    const input = {
-      worktree: agent.newName("nimbus"),
-      branch: branch.newName("old"),
-      tag: undefined,
-      force: false,
-    };
-    const [a] = tk.agents;
-    if (a === undefined) throw new Error("エージェントがいません");
-    expect(await caught(e.svc.deleteRef(a.id, input))).toEqual(new ConflictError("リードだけが使えます"));
-    expect(e.log.methods()).toEqual([]);
-    await e.svc.deleteRef(leadOf(tk).id, input);
-    expect(e.log.methods()).toEqual(["DeleteRef"]);
   });
 });

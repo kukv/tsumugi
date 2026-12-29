@@ -34,16 +34,7 @@ export const maxRequestTime = Infinity;
 
 // 失敗の中身。code ごとに添える値がある。need_base は repo・repoPath と candidates、fetch_failed は repos と reasons
 export type ApiErrorBody = {
-  code:
-    | "validation"
-    | "not_found"
-    | "conflict"
-    | "need_base"
-    | "fetch_failed"
-    | "internal"
-    // 手元以外の PC への要求だけが返す(remote.ts の remoteCall)
-    | "unavailable"
-    | "unknown_outcome";
+  code: "validation" | "not_found" | "conflict" | "need_base" | "fetch_failed" | "internal";
   message: string;
   repo?: string;
   repoPath?: string;
@@ -88,8 +79,6 @@ export type TsumugiRPC = {
       discardTask: Request<{ taskId: string }, void>;
       archiveTask: Request<{ taskId: string }, void>;
       restoreTask: Request<{ taskId: string }, void>;
-      closeAgent: Request<{ agentId: string }, void>;
-      reopenAgent: Request<{ agentId: string }, void>;
       setViewing: Request<{ agentId: string }, void>;
       closeWorkspace: Request<{ name: string; removeDir: boolean }, WorkspaceClosedView>;
       openPolicy: Request<{ name: string }, void>;

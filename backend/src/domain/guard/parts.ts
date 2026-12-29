@@ -174,32 +174,6 @@ export function switchesBranch(sub: string, args: readonly string[]): boolean {
   return false;
 }
 
-export const reasonRemote =
-  "tsumugi: この PC では、サンドボックスの中から鍵を使えないので、git push・fetch・pull は使えません。送るときは ws_push、取得するときは ws_fetch を使い、取り込みは取得のあとに git merge か git rebase でしてください。";
-
-// git の副コマンドが、鍵の要る origin とのやり取りをするかを見る。
-export function usesRemote(sub: string, _args: readonly string[]): boolean {
-  return sub === "push" || sub === "fetch" || sub === "pull";
-}
-
-export const reasonDeleteRef =
-  "tsumugi: この PC では、サンドボックスの中から参照を消せないので、git branch -d と git tag -d は使えません。手元のブランチとタグは ws_delete_ref で消してください。";
-export const reasonDeleteTracking =
-  "tsumugi: この PC では、サンドボックスの中から参照を消せないので、git branch -dr は使えません。origin で消えたブランチの参照は、ws_fetch で片づきます。";
-
-// git の副コマンドが、手元のブランチかタグ(tracking なら origin/<ブランチ>)を消すかを見る。
-// 1 文字のオプションはまとめて書ける。値(--sort -committerdate や -mdone)と取り違えないよう、値を取らないオプションの字だけの語を見る。
-export function deletesRef(tracking: boolean): (sub: string, args: readonly string[]) => boolean {
-  return (sub, args) => {
-    if (sub !== "branch" && sub !== "tag") return false;
-    const letters = sub === "branch" ? /^-[acdfilmqrtvCDM]+$/ : /^-[adefilnsv]+$/;
-    const flags = args.filter((a) => letters.test(a)).join("");
-    const deletes = /d/i.test(flags) || args.some((a) => /^--d(e(l(e(te?)?)?)?)?$/.test(a));
-    const remotes = sub === "branch" && (flags.includes("r") || args.some((a) => a.startsWith("--rem")));
-    return deletes && remotes === tracking;
-  };
-}
-
 // git の副コマンドがコミットを作るかを見る。
 export function commits(sub: string, args: readonly string[]): boolean {
   switch (sub) {

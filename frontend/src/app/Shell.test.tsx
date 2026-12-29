@@ -1120,49 +1120,6 @@ test("動いているタスクは、止まることを確かめてからアー�
   expect(await heading("コールバックを揃える")).toBeTruthy();
 });
 
-// エージェントのクローズと再開を、ツリーに映す Api
-function closingAgents(): Partial<Api> {
-  let tree = sampleTree;
-  const set = (id: string, closed: boolean) => {
-    tree = tree.map((w) => ({
-      ...w,
-      tasks: w.tasks.map((t) => ({
-        ...t,
-        agents: t.agents.map((a) => (a.id === id ? { ...a, status: "stopped" as const, closed } : a)),
-      })),
-    }));
-  };
-  return {
-    tree: async () => tree,
-    closeAgent: vi.fn(async (id: string) => set(id, true)),
-    reopenAgent: vi.fn(async (id: string) => set(id, false)),
-  };
-}
-
-test("手の空いたエージェントは確かめずにクローズし、会話から再開できる", async () => {
-  const { user } = await start(closingAgents());
-  await user.click(await row(/^コールバックを揃える 対応待ち/));
-  await user.click(await row("warden-tf 待機中"));
-  await pick(user, "warden-tf のメニュー", "エージェントをクローズ");
-
-  expect(await screen.findByText("クローズ済みのエージェントです")).toBeTruthy();
-  expect(screen.queryByRole("textbox")).toBeNull();
-  await user.click(button("エージェントを再開"));
-  expect(await screen.findByRole("textbox", { name: "あなたとして warden-tf に送信" })).toBeTruthy();
-});
-
-test("動いているエージェントは、止まることを確かめてからクローズする", async () => {
-  const api = closingAgents();
-  const { user } = await start(api);
-  await user.click(await row(/^コールバックを揃える 対応待ち/));
-  await pick(user, "aurora のメニュー", "エージェントをクローズ");
-
-  const dialog = await screen.findByRole("dialog", { name: "エージェントをクローズ" });
-  expect(api.closeAgent).not.toHaveBeenCalled();
-  await user.click(within(dialog).getByRole("button", { name: "クローズ" }));
-  expect(await row("クローズ済み 1")).toBeTruthy();
-});
-
 test("アーカイブ済みのタスクを削除できる", async () => {
   const discardTask = vi.fn(async () => {});
   const { user } = await start({

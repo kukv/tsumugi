@@ -6,7 +6,6 @@ import type { Process, StartOptions } from "../../../app/session/cli";
 import * as fspath from "../../../domain/fspath/fspath";
 import * as model from "../../../domain/model/model";
 import * as timeline from "../../../domain/timeline/timeline";
-import type { ToolCache } from "./toolcache";
 
 const temps: string[] = [];
 
@@ -20,12 +19,6 @@ export function tempDir(): string {
   const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "tsumugi-claude-")));
   temps.push(dir);
   return dir;
-}
-
-// 道具の専用のキャッシュの場所。呼ぶたびに別の一時ディレクトリにする。
-export function tempToolCache(): ToolCache {
-  const dir = tempDir();
-  return { dir: path.join(dir, "agent-tools"), envFile: path.join(dir, "state", "agent-env.sh") };
 }
 
 // 起動の指定。作業場所は一時ディレクトリで、環境変数 TSUMUGI_FAKE=env-ok を足す。
@@ -102,6 +95,3 @@ export async function waitFor(cond: () => boolean, ms: number): Promise<boolean>
   }
   return cond();
 }
-
-// サンドボックスの支度をしない(Linux の本物は、道具を探し、利用者のホームにフォルダを作る)。
-export const noPrepare = async (): Promise<readonly string[]> => [];

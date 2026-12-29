@@ -11,7 +11,6 @@ import * as task from "../../domain/task/task";
 import * as timeline from "../../domain/timeline/timeline";
 import { isQueued } from "../session/errors";
 import type { RewriteInput, Rewritten } from "../session/rewrite";
-import type { Deleted, DeleteRefInput, FetchInput, Pushed, PushInput } from "../task/publish";
 import * as handoffImpl from "./handoff";
 import type { AddInput, Approved, Member, SpawnInput, WsHandlers } from "./tools";
 
@@ -27,7 +26,7 @@ export type Added = {
   readonly added: boolean;
 };
 
-// Spawner はタスクにリポを足し、エージェントを 1 体増やし、まだブランチの無いエージェントのブランチを切り、エージェントの spec を承認し、エージェントを閉じて開き直し、アプリが代わりに push と取得と参照の削除をする。
+// Spawner はタスクにリポを足し、エージェントを 1 体増やし、まだブランチの無いエージェントのブランチを切り、エージェントの spec を承認する。
 // 実装は task.Service。
 export interface Spawner {
   // add の ref はリポの名前か本体の絶対パス。base はデフォルトブランチで、渡していなければ undefined。
@@ -50,18 +49,8 @@ export interface Spawner {
   cutBranch(id: task.ID, caller: agent.ID, proposed: branch.Name, signal?: AbortSignal): Promise<branch.Name>;
   // cutLeadBranch はリードの worktree(名前が worktree のチェックアウト)にブランチを切り、切った名前を返す。
   cutLeadBranch(id: task.ID, worktree: agent.Name, proposed: branch.Name, signal?: AbortSignal): Promise<branch.Name>;
-  // push は caller の持ち場のブランチかタグを origin に送る。fetch は caller の持ち場のリポで取得する。
-  push(id: task.ID, caller: agent.ID, input: PushInput, signal?: AbortSignal): Promise<Pushed>;
-  fetch(id: task.ID, caller: agent.ID, input: FetchInput, signal?: AbortSignal): Promise<void>;
-  // deleteRef はリード caller の worktree のリポで、手元のブランチかタグを消す。
-  deleteRef(id: task.ID, caller: agent.ID, input: DeleteRefInput, signal?: AbortSignal): Promise<Deleted>;
   // approve は名前のエージェントの spec を承認済みにして保存する。通したら true、もう承認済みなら何もせず false。
   approve(id: task.ID, name: agent.Name, signal?: AbortSignal): Promise<boolean>;
-  // closeAgent はエージェントを止めて閉じる。閉じたら true、もう閉じていれば何もせず false。
-  // busyToo が偽なら、作業中か返事待ちのエージェントは ConflictError。
-  closeAgent(id: agent.ID, busyToo: boolean, signal?: AbortSignal): Promise<boolean>;
-  // reopenAgent は閉じたエージェントを開き直す。起動はしない。開き直したら true、閉じていなければ何もせず false。
-  reopenAgent(id: agent.ID, signal?: AbortSignal): Promise<boolean>;
 }
 
 // Sessions はエージェントのプロセスに届ける。実装は session.Manager。
@@ -186,25 +175,6 @@ export class Service implements WsHandlers {
     return this.deps.spawner.cutBranch(t.id, caller, name, signal);
   }
 
-  // push は caller の持ち場のブランチかタグを origin に送る。
-  async push(caller: agent.ID, input: PushInput, signal?: AbortSignal): Promise<Pushed> {
-    const t = await this.deps.tasks.findByAgent(caller, signal);
-    return this.deps.spawner.push(t.id, caller, input, signal);
-  }
-
-  // fetch は caller の持ち場のリポで、リモートから取得する。
-  async fetch(caller: agent.ID, input: FetchInput, signal?: AbortSignal): Promise<void> {
-    const t = await this.deps.tasks.findByAgent(caller, signal);
-    await this.deps.spawner.fetch(t.id, caller, input, signal);
-  }
-
-  // deleteRef はリード caller の依頼で、手元のブランチかタグを消す。
-  async deleteRef(caller: agent.ID, input: DeleteRefInput, signal?: AbortSignal): Promise<Deleted> {
-    const t = await this.deps.tasks.findByAgent(caller, signal);
-    task.requireLead(t, caller);
-    return this.deps.spawner.deleteRef(t.id, caller, input, signal);
-  }
-
   // message は caller から to にメッセージを届ける。宛先の決まりは task.recipient に任せる。本文が空なら ValidationError。
   // 記録して溜めたがまだ流していないとき(宛先を起動できなかった)は、QueuedError をそのまま投げる。
   // 受け付けた(次に起動したときに届く)ので、ws_msg はこれを道具のエラーにせず、送り直さないよう伝える。
@@ -255,24 +225,6 @@ export class Service implements WsHandlers {
       return { approved: true, notified: false };
     }
     return { approved: true, notified: true };
-  }
-
-  // close はリード caller の依頼で、名前のエージェントを閉じる。閉じたら true、もう閉じていれば false。
-  // 作業を途中で止めないよう、作業中か返事待ちなら断る(止めて閉じられるのは利用者だけ)。
-  async close(caller: agent.ID, name: agent.Name, signal?: AbortSignal): Promise<boolean> {
-    return this.deps.spawner.closeAgent(await this.managed(caller, name, signal), false, signal);
-  }
-
-  // reopen はリード caller の依頼で、名前の閉じたエージェントを開き直す。開き直したら true、閉じていなければ false。
-  async reopen(caller: agent.ID, name: agent.Name, signal?: AbortSignal): Promise<boolean> {
-    return this.deps.spawner.reopenAgent(await this.managed(caller, name, signal), signal);
-  }
-
-  // managed はリード caller のタスクの、名前のエージェントの ID を返す。
-  private async managed(caller: agent.ID, name: agent.Name, signal?: AbortSignal): Promise<agent.ID> {
-    const t = await this.deps.tasks.findByAgent(caller, signal);
-    task.requireLead(t, caller);
-    return task.closableNamed(t, name).id;
   }
 
   // list は caller と同じタスクのエージェント(リードは含めない)と、それぞれの状態を返す。

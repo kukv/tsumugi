@@ -1,5 +1,5 @@
 import { ArchiveRestore, Ellipsis, Settings, Trash2 } from "lucide-react";
-import { type ButtonHTMLAttributes, forwardRef, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import type { AgentStatus, AgentView, TaskView, WorkspaceView } from "../../api/client";
 import { useApp } from "../../app/AppProviders";
 import { cx } from "../../ui/cx";
@@ -7,7 +7,6 @@ import { Disclosure } from "../../ui/Disclosure";
 import { drag } from "../../ui/drag";
 import { IconButton } from "../../ui/IconButton";
 import { StatusGlyph } from "../../ui/StatusGlyph";
-import { type AgentActions, AgentMenu } from "../task/AgentMenu";
 import { type TaskActions, TaskMenu } from "../task/TaskMenu";
 import { statusLabel } from "./agentStatus";
 import { leadOf } from "./lastSeen";
@@ -19,7 +18,7 @@ type Props = {
   workspace: WorkspaceView | null;
   // ツリーをまだ取れていない(読み込み中・失敗)ときは偽。そのあいだは「まだありません」を出さない
   ready: boolean;
-  // ワークスペース名のボタンと、押して出るメニュー。移る先が無ければ出さない
+  // ワークスペース名のボタンと、押して出るメニュー
   switcher: ReactNode;
   selectedTaskId: string | null;
   selectedAgentId: string | null;
@@ -30,29 +29,28 @@ type Props = {
   onSettings: () => void;
   // アーカイブ済みのタスクを一覧に戻す
   onRestore: (task: TaskView) => void;
-} & TaskActions &
-  AgentActions;
+} & TaskActions;
 
 const focusRing = "outline-none focus-visible:ring-2 focus-visible:ring-accent-ink focus-visible:ring-inset";
 
 // 左のサイドバー(幅 260px)。上から、上端の段(ボタンは Shell が重ねる)、ワークスペース名、タスクの一覧、アーカイブ済み、プランの使用率、設定と版。
 // 窓の地に直接置き、ツリーは受け取るだけで、取得は Shell が行う(プランの使用率は PlanUsage が自分で読む)
 export function Sidebar({ workspace, ready, switcher, onSettings, onRestore, ...rest }: Props) {
-  const { version, machine } = useApp();
+  const { version } = useApp();
   return (
     <nav aria-label="ワークスペースとタスク" className="flex w-[260px] shrink-0 flex-col">
       <div aria-hidden="true" className="h-[52px] shrink-0" style={drag} />
-      {switcher && <div className="px-2">{switcher}</div>}
+      {workspace && <div className="px-2">{switcher}</div>}
       <h2 className="m-0 mt-3 flex h-7 shrink-0 items-center px-4 text-2xs font-semibold text-ink-sub">タスク</h2>
       <ul className="m-0 flex min-h-0 flex-1 list-none flex-col gap-px overflow-y-auto px-2 py-0.5">
         {workspace?.tasks.map((task) => (
-          <TaskRows key={`${machine.id}/${task.id}`} task={task} {...rest} />
+          <TaskRows key={task.id} task={task} {...rest} />
         ))}
         {ready && workspace?.tasks.length === 0 && <li className="px-2 py-1 text-ink-sub">まだありません</li>}
       </ul>
       {workspace && workspace.archivedTasks.length > 0 && (
         <ArchivedTasks
-          key={`${machine.id}/${workspace.name}`}
+          key={workspace.name}
           tasks={workspace.archivedTasks}
           onRestore={onRestore}
           onDelete={rest.onClose}
@@ -91,7 +89,6 @@ function ArchivedTasks({
   onRestore: (task: TaskView) => void;
   onDelete: (task: TaskView) => void;
 }) {
-  const { online } = useApp();
   return (
     <div className="shrink-0 px-2 py-1">
       <Disclosure quiet summary={<span>アーカイブ済み {tasks.length}</span>}>
@@ -105,14 +102,12 @@ function ArchivedTasks({
                 label={`${task.title} を戻す`}
                 title="戻す"
                 icon={<ArchiveRestore aria-hidden="true" className="size-4" strokeWidth={1.8} />}
-                disabled={!online}
                 onClick={() => onRestore(task)}
               />
               <IconButton
                 label={`${task.title} を削除`}
                 title="削除"
                 icon={<Trash2 aria-hidden="true" className="size-4" strokeWidth={1.8} />}
-                disabled={!online}
                 onClick={(e) => {
                   // ダイアログを閉じたときに戻れるよう、自分でフォーカスを当てる(「設定」と同じ)
                   e.currentTarget.focus();
@@ -129,47 +124,12 @@ function ArchivedTasks({
 
 type TaskRowsProps = Omit<Props, "workspace" | "ready" | "switcher" | "onSettings" | "onRestore"> & { task: TaskView };
 
-function TaskRows({
-  task,
-  selectedTaskId,
-  selectedAgentId,
-  doneTaskIds,
-  onSelect,
-  onCloseAgent,
-  onReopenAgent,
-  ...actions
-}: TaskRowsProps) {
+function TaskRows({ task, selectedTaskId, selectedAgentId, doneTaskIds, onSelect, ...actions }: TaskRowsProps) {
   const counterpart = leadOf(task);
   const lead = counterpart?.role === "lead" ? counterpart : null;
   const selected = task.id === selectedTaskId;
   // エージェントの行を並べるのは、リードのいるタスクを選んでいるときだけ。リードの行は作らない
   const members = lead && selected ? task.agents.filter((a) => a !== lead) : [];
-  const open = members.filter((a) => !a.closed);
-  const closed = members.filter((a) => a.closed);
-  const agentRow = (agent: AgentView, indent: boolean) => (
-    <li key={agent.id}>
-      <Row
-        indent={indent}
-        glyph={<StatusGlyph status={agent.status} />}
-        label={agent.title}
-        // 表示名の無いエージェントは、label がもう worktree の名前
-        sub={agent.title === agent.name ? undefined : agent.name}
-        // 切れた名前を確かめられるようにする
-        tooltip={agent.title === agent.name ? undefined : `${agent.title}（${agent.name}）`}
-        note={<StatusNote status={agent.status} />}
-        selected={agent.id === selectedAgentId}
-        onClick={() => onSelect(task, agent)}
-        menu={
-          <AgentMenu
-            agent={agent}
-            trigger={<MenuButton aria-label={`${agent.title} のメニュー`} />}
-            onCloseAgent={onCloseAgent}
-            onReopenAgent={onReopenAgent}
-          />
-        }
-      />
-    </li>
-  );
   const activity = taskActivity(task);
   // 動き出した直後は、まだ完了の記録が残っていることがある
   const status = activity === "idle" && doneTaskIds.includes(task.id) ? "done" : activity;
@@ -183,40 +143,48 @@ function TaskRows({
         note={<StatusNote status={status} count={lead ? waitingCount(task) : undefined} />}
         selected={selected && !members.some((a) => a.id === selectedAgentId)}
         onClick={() => onSelect(task, counterpart)}
-        menu={<TaskMenu task={task} trigger={<MenuButton aria-label={`${task.title} のメニュー`} />} {...actions} />}
+        menu={
+          <TaskMenu
+            task={task}
+            trigger={
+              <button
+                type="button"
+                aria-label={`${task.title} のメニュー`}
+                className={cx(
+                  "absolute top-1 right-1 flex size-6 items-center justify-center rounded-control text-ink-sub opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 hover:bg-hover hover:text-ink data-[state=open]:opacity-100",
+                  focusRing,
+                )}
+              >
+                <Ellipsis aria-hidden="true" className="size-4" strokeWidth={2} />
+              </button>
+            }
+            {...actions}
+          />
+        }
       />
-      {open.length > 0 && (
-        <ul className="m-0 flex list-none flex-col gap-px p-0">{open.map((a) => agentRow(a, true))}</ul>
-      )}
-      {closed.length > 0 && (
-        <div className="pl-5">
-          <Disclosure quiet summary={<span>クローズ済み {closed.length}</span>}>
-            <ul className="m-0 flex list-none flex-col gap-px p-0">{closed.map((a) => agentRow(a, false))}</ul>
-          </Disclosure>
-        </div>
+      {members.length > 0 && (
+        <ul className="m-0 flex list-none flex-col gap-px p-0">
+          {members.map((agent) => (
+            <li key={agent.id}>
+              <Row
+                indent
+                glyph={<StatusGlyph status={agent.status} />}
+                label={agent.title}
+                // 表示名の無いエージェントは、label がもう worktree の名前
+                sub={agent.title === agent.name ? undefined : agent.name}
+                // 切れた名前を確かめられるようにする
+                tooltip={agent.title === agent.name ? undefined : `${agent.title}（${agent.name}）`}
+                note={<StatusNote status={agent.status} />}
+                selected={agent.id === selectedAgentId}
+                onClick={() => onSelect(task, agent)}
+              />
+            </li>
+          ))}
+        </ul>
       )}
     </li>
   );
 }
-
-// 行の右端の文言に重ねて出す、メニューのボタン
-const MenuButton = forwardRef<HTMLButtonElement, ButtonHTMLAttributes<HTMLButtonElement>>(
-  function MenuButton(props, ref) {
-    return (
-      <button
-        ref={ref}
-        type="button"
-        {...props}
-        className={cx(
-          "absolute top-1 right-1 flex size-6 items-center justify-center rounded-control text-ink-sub opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 hover:bg-hover hover:text-ink data-[state=open]:opacity-100",
-          focusRing,
-        )}
-      >
-        <Ellipsis aria-hidden="true" className="size-4" strokeWidth={2} />
-      </button>
-    );
-  },
-);
 
 function Row({
   glyph,

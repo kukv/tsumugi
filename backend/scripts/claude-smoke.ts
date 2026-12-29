@@ -174,25 +174,8 @@ async function main(): Promise<void> {
       calls.push({ tool: "ws_branch", caller: caller.toString(), args: name.toString() });
       throw new Error("スモークの偽の ws_branch なので、ブランチは切りません");
     },
-    async push() {
-      throw new Error("使いません");
-    },
-    async fetch() {
-      throw new Error("使いません");
-    },
-    async deleteRef() {
-      throw new Error("使いません");
-    },
     async submitSpec(caller, text) {
       calls.push({ tool: "ws_spec", caller: caller.toString(), args: text });
-    },
-    async close(caller, name) {
-      calls.push({ tool: "ws_close", caller: caller.toString(), args: name.toString() });
-      return true;
-    },
-    async reopen(caller, name) {
-      calls.push({ tool: "ws_reopen", caller: caller.toString(), args: name.toString() });
-      return true;
     },
     async approve(caller, name) {
       calls.push({ tool: "ws_approve", caller: caller.toString(), args: name.toString() });
@@ -582,7 +565,6 @@ async function main(): Promise<void> {
     sandbox.forLead(
       await Promise.all(sbOwn.map(async (d) => ({ worktree: d, dirs: await gits.gitDirs(d) }))),
       sbAgents,
-      fspath.newAbs(sbTask),
     );
   const sbAgentOpts = async (): Promise<StartOptions> => ({
     ...agentOpts(),

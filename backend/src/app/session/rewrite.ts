@@ -5,7 +5,7 @@ import type * as agent from "../../domain/agent/agent";
 import type * as attachment from "../../domain/attachment/attachment";
 import { ConflictError, errorText, ValidationError } from "../../domain/errors";
 import { trimSpace } from "../../domain/strings";
-import * as task from "../../domain/task/task";
+import type * as task from "../../domain/task/task";
 import * as timeline from "../../domain/timeline/timeline";
 import type { Process } from "./cli";
 import type { Courier } from "./courier";
@@ -100,7 +100,7 @@ async function target(
 }> {
   await s.courier.requeueLost(signal);
   const { t, a } = await s.journal.find(signal);
-  task.requireReachable(t, s.journal.id);
+  t.requireActive();
   const evs = await s.deps.timeline.list(s.journal.id, signal);
   const session = a.session();
   const resumeAt = timeline.rewritable(evs, session?.toString() ?? "").get(messageID);

@@ -12,16 +12,19 @@ const scope: sandbox.Scope = {
   denyWrite: [fspathtest.abs("/r/a/.git/HEAD"), fspathtest.abs("/w/b")],
 };
 
-const toolCache = fspathtest.path("/c/agent-tools");
+const defaultCaches = () => [
+  at(".npm"),
+  at(".bun", "install", "cache"),
+  at("Library", "pnpm", "store"),
+  at("Library", "Caches", "pnpm"),
+  at("Library", "Caches", "Yarn"),
+  at(".yarn", "berry"),
+  at("Library", "Caches", "mise"),
+];
 
 describe("sandboxSettings", () => {
   test("固定の値、通信を許す先、キャッシュのあとに範囲の書ける所、塞ぐ所、ソケットが入る", () => {
-    const got = sandboxSettings(scope, {
-      toolCache,
-      sockets: ["/tmp/agent.sock"],
-      secrets: ["/s/remote"],
-      linux: false,
-    });
+    const got = sandboxSettings(scope, { home, env: {}, sockets: ["/tmp/agent.sock"] });
     expect(got).toEqual({
       enabled: true,
       failIfUnavailable: true,
@@ -41,37 +44,52 @@ describe("sandboxSettings", () => {
         allowUnixSockets: ["/tmp/agent.sock"],
       },
       filesystem: {
-        allowWrite: [toolCache, fspathtest.path("/r/a/.git/worktrees/lead")],
-        denyWrite: [fspathtest.path("/r/a/.git/HEAD"), fspathtest.path("/w/b"), "/s/remote"],
-        denyRead: ["/s/remote"],
+        allowWrite: [...defaultCaches(), fspathtest.path("/r/a/.git/worktrees/lead")],
+        denyWrite: [fspathtest.path("/r/a/.git/HEAD"), fspathtest.path("/w/b")],
       },
     });
   });
 
-  test("鍵が別の道から見える場所は、読ませない場所にだけ足す", () => {
-    const got = sandboxSettings(scope, { toolCache, sockets: [], secrets: ["/s"], hidden: ["/m/s"], linux: true });
-    expect(got.filesystem?.denyRead).toEqual(["/s", "/m/s"]);
-    expect(got.filesystem?.denyWrite).not.toContain("/m/s");
+  test("キャッシュの置き場を環境変数で変えていればそちらを使い、空なら既定のまま", () => {
+    const got = sandboxSettings(
+      { allowWrite: [], denyWrite: [] },
+      {
+        home,
+        env: { npm_config_cache: "/c/npm", BUN_INSTALL_CACHE_DIR: "/c/bun", MISE_CACHE_DIR: "", HOME: "/other" },
+        sockets: [],
+      },
+    );
+    const want = defaultCaches();
+    want[0] = "/c/npm";
+    want[1] = "/c/bun";
+    expect(got.filesystem?.allowWrite).toEqual(want);
+    expect(got.filesystem?.denyWrite).toEqual([]);
+  });
+
+  test("npm のキャッシュは大文字の NPM_CONFIG_CACHE も読み、両方あれば小文字を使う", () => {
+    const empty = { allowWrite: [], denyWrite: [] };
+    const upper = sandboxSettings(empty, { home, env: { NPM_CONFIG_CACHE: "/c/up" }, sockets: [] });
+    expect(upper.filesystem?.allowWrite?.[0]).toBe("/c/up");
+    const both = sandboxSettings(empty, {
+      home,
+      env: { NPM_CONFIG_CACHE: "/c/up", npm_config_cache: "/c/low" },
+      sockets: [],
+    });
+    expect(both.filesystem?.allowWrite?.[0]).toBe("/c/low");
+  });
+
+  test("mise の道具を入れる場所は開けない", () => {
+    const got = sandboxSettings(scope, { home, env: {}, sockets: [] });
+    expect(got.filesystem?.allowWrite).not.toContain(at(".local", "share", "mise"));
   });
 
   test("ソケットが無ければ allowUnixSockets を入れない。allowAllUnixSockets はどちらでも入れない", () => {
-    const without = sandboxSettings(scope, { toolCache, sockets: [], secrets: [], linux: false });
+    const without = sandboxSettings(scope, { home, env: {}, sockets: [] });
     expect(Object.hasOwn(without.network ?? {}, "allowUnixSockets")).toBe(false);
     expect(Object.hasOwn(without.network ?? {}, "allowAllUnixSockets")).toBe(false);
-    const withSock = sandboxSettings(scope, { toolCache, sockets: ["/a.sock"], secrets: [], linux: false });
+    const withSock = sandboxSettings(scope, { home, env: {}, sockets: ["/a.sock"] });
     expect(Object.hasOwn(withSock.network ?? {}, "allowAllUnixSockets")).toBe(false);
   });
-});
-
-test("本体の commondir と rebase-merge を塞ぐ。Linux では、先に置いた commondir だけにする", () => {
-  const commonDirs = [fspathtest.abs("/r/a/.git")];
-  const denied = (linux: boolean, commondirs: string[] = []) =>
-    sandboxSettings({ ...scope, commonDirs }, { toolCache, sockets: [], secrets: [], linux, commondirs }).filesystem
-      ?.denyWrite;
-  expect(denied(false)).toContain(fspathtest.path("/r/a/.git/commondir"));
-  expect(denied(false)).toContain(fspathtest.path("/r/a/.git/rebase-merge"));
-  expect(denied(true)).not.toContain(fspathtest.path("/r/a/.git/commondir"));
-  expect(denied(true, ["/r/a/.git/commondir"])).toContain("/r/a/.git/commondir");
 });
 
 describe("identityAgents", () => {

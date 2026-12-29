@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, type Mock, spyOn, test } from "bun:test";
 import path from "node:path";
-import { UnavailableError, UnknownOutcomeError } from "../app/remote/errors";
 import type * as appsettings from "../app/settings/repository";
 import * as settingsService from "../app/settings/service";
 import { FetchFailedError, NeedBaseError } from "../app/task/errors";
@@ -43,18 +42,6 @@ describe("TestMarshalError", () => {
       err: new ConflictError("同じ名前のブランチがすでにあります"),
       wantCode: "conflict",
       wantContains: "同じ名前のブランチがすでにあります",
-    },
-    {
-      name: "unavailable",
-      err: new UnavailableError(),
-      wantCode: "unavailable",
-      wantMessage: "接続が切れているため、実行できません",
-    },
-    {
-      name: "unknown outcome",
-      err: new Error("x", { cause: new UnknownOutcomeError() }),
-      wantCode: "unknown_outcome",
-      wantMessage: "届いたか分かりません。画面を見て確かめてください",
     },
     { name: "not found", err: new NotFoundError("task 123"), wantCode: "not_found", wantMessage: "見つかりません" },
     {

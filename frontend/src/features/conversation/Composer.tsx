@@ -1,7 +1,6 @@
 import { ArrowUp, Plus, Square } from "lucide-react";
 import { type RefObject, useEffect, useId, useRef } from "react";
 import { type AgentView, errorMessage, type TaskView } from "../../api/client";
-import { useApp } from "../../app/AppProviders";
 import { cx } from "../../ui/cx";
 import { ErrorText } from "../../ui/ErrorText";
 import { GrowingTextArea } from "../../ui/GrowingTextArea";
@@ -23,7 +22,7 @@ type Props = {
   task: TaskView;
   // 書きかけの文と添付。会話を移っても残るよう、外側が持つ
   drafts: Drafts;
-  inputRef: RefObject<HTMLTextAreaElement | null>;
+  inputRef: RefObject<HTMLTextAreaElement>;
 };
 
 const round =
@@ -42,8 +41,6 @@ function canTakeFocus(): boolean {
 
 // 会話の入力欄。Enter で送信、Shift+Enter で改行(macOS と Windows で同じ)。作業中・返事待ちでも送れる
 export function Composer({ agent, task, drafts, inputRef }: Props) {
-  // 切れているあいだも書き続けられる。送信と添付だけを止める
-  const { online } = useApp();
   const text = useDraft(drafts, agent.id);
   const noteId = useId();
   const listId = useId();
@@ -75,7 +72,7 @@ export function Composer({ agent, task, drafts, inputRef }: Props) {
   const active = agent.status !== "idle" && agent.status !== "stopped";
   const hasContent = text.trim() !== "" || files.length > 0;
   // 添付のコピーを置き終わるまでは送れない
-  const ready = hasContent && files.every((f) => f.view !== null) && !sending && online;
+  const ready = hasContent && files.every((f) => f.view !== null) && !sending;
   const submit = () => {
     if (ready) send.mutate({ text, files });
   };
@@ -105,7 +102,7 @@ export function Composer({ agent, task, drafts, inputRef }: Props) {
               attachments.remove(key);
               inputRef.current?.focus();
             }}
-            locked={sending || !online}
+            locked={sending}
           />
         </div>
       )}
@@ -136,7 +133,6 @@ export function Composer({ agent, task, drafts, inputRef }: Props) {
         <IconButton
           label="ファイルを添付"
           title="ファイルを添付"
-          disabled={!online}
           icon={<Plus aria-hidden="true" className="size-4" strokeWidth={1.8} />}
           onClick={() => picker.current?.click()}
         />
@@ -165,9 +161,9 @@ export function Composer({ agent, task, drafts, inputRef }: Props) {
             aria-label="停止"
             title="停止"
             aria-busy={stop.isPending ? true : undefined}
-            disabled={stop.isPending || !online}
+            disabled={stop.isPending}
             onClick={() => stop.mutate()}
-            className={cx(round, online ? "bg-ink text-surface hover:bg-ink/85" : "bg-hover text-ink-sub")}
+            className={cx(round, "bg-ink text-surface hover:bg-ink/85")}
           >
             {stop.isPending ? <Spinner decorative /> : <Square aria-hidden="true" className="size-3 fill-current" />}
           </button>
