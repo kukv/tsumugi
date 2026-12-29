@@ -410,10 +410,10 @@ async function exec(
   return r.stdout;
 }
 
-// gone は dir が無いか。調べられないときは、あるものとして扱う。
+// gone は、本体の dir が無いか、あっても .git が無いか。調べられないときは、あるものとして扱う。
 async function gone(dir: fspath.Abs): Promise<boolean> {
   try {
-    await lstat(dir.toString());
+    await lstat(dir.join(".git").toString());
     return false;
   } catch (e) {
     return (e as NodeJS.ErrnoException).code === "ENOENT";

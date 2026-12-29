@@ -192,7 +192,11 @@ export async function readSettings(
   const places = [...dirs, ...untrusted.map((d) => path.resolve(d))];
   for (const e of entries) {
     if (!/^(core\.sshcommand|credential\.(.+\.)?helper|gpg\.ssh\.program)$/s.test(e.key)) continue;
-    for (const p of commandPaths(e.value)) {
+    const paths = commandPaths(e.value);
+    // 署名のプログラムはシェルを通さず、値の全体を 1 つのパスとして起こす
+    const whole = expandHome(e.value);
+    if (e.key === "gpg.ssh.program" && path.isAbsolute(whole)) paths.push(whole);
+    for (const p of paths) {
       if ([path.resolve(p), await real(p)].some((x) => places.some((d) => within(x, d)))) {
         throw new ConflictError(
           `git の設定 ${e.key} が、エージェントの書ける場所のファイルを使っているため、tsumugi から git を流せません: ${p}`,

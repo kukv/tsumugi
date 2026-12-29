@@ -421,12 +421,16 @@ describe.skipIf(!usable)("HostGit", () => {
         await at("r3", "ssh://git@ssh.github.com:443/kukv/x.git"),
       ];
       const others = [await at("r4", "git@github.com:kukv/y.git"), fspath.newAbs(path.join(e.root, "無い"))];
+      // フォルダだけ残った本体も、消えたものとみなす
+      const left = path.join(e.root, "r7");
+      mkdirSync(left);
+      others.push(fspath.newAbs(left));
       const bare = path.join(e.root, "r5");
       await gitT(e.root, "init", "-q", bare);
       expect(await e.git.clones(own1, [...same, ...others, fspath.newAbs(bare)])).toEqual(same);
       // あるのに読めない本体があれば、確かめられないので断る
       const unreadable = path.join(e.root, "r6");
-      mkdirSync(unreadable);
+      mkdirSync(path.join(unreadable, ".git"), { recursive: true });
       for (const [own2, rest] of [
         [own1, [fspath.newAbs(unreadable)]],
         [fspath.newAbs(unreadable), same],
@@ -841,7 +845,7 @@ describe.skipIf(!usable)("HostGit", () => {
       async () => {
         const script = path.join(e.wt, "my dir", "x");
         const link = path.join(e.root, "link");
-        symlinkSync(e.wt, link);
+        for (const n of ["link", "my link", "it's", "a\\b"]) symlinkSync(e.wt, path.join(e.root, n));
         const at = (key: string, value: string) =>
           gitT(e.root, "config", "--file", path.join(e.root, "gitconfig"), key, value);
         const home = process.env["HOME"];
@@ -856,6 +860,11 @@ describe.skipIf(!usable)("HostGit", () => {
             ["credential.https://example.com.helper", "~/task/app/x"],
             ["credential.helper", `!sh -c 'exec ${e.wt}/x'`],
             ["gpg.ssh.program", `${link}/x`],
+            // シェルを通さないので、空白・引用符・\\ もパスの一部
+            ["gpg.ssh.program", `${e.root}/my link/x`],
+            ["gpg.ssh.program", `${e.root}/it's/x`],
+            ["gpg.ssh.program", `${e.root}/a\\b/x`],
+            ["gpg.ssh.program", "~/my link/x"],
           ] as const) {
             user("");
             await at(key, value);
@@ -872,6 +881,7 @@ describe.skipIf(!usable)("HostGit", () => {
             ["credential.helper", "store --file ~/.git-credentials"],
             ["credential.https://github.com.helper", "!/usr/bin/gh auth git-credential"],
             ["credential.helper", "/mnt/c/Program\\ Files/Git/mingw64/bin/git-credential-manager.exe"],
+            ["gpg.ssh.program", "/mnt/c/Program Files/1Password/op-ssh-sign-wsl.exe"],
             ["gpg.ssh.program", "/mnt/c/Users/x/AppData/Local/Microsoft/WindowsApps/op-ssh-sign-wsl.exe"],
           ] as const) {
             await at(key, value);
