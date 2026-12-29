@@ -26,7 +26,7 @@ import { remoteDir } from "../src/infra/config/config";
 import { Git } from "../src/infra/git/git";
 import { install } from "../src/infra/plugin/plugin";
 import { lookPath, withTimeout } from "../src/infra/proc/proc";
-import { abortable, cleanEnv, git, gitRepo, realTempDir, removeTemps, Session, Tee, teeSpawner } from "./claude-common";
+import { cleanEnv, git, gitRepo, realTempDir, removeTemps, Session, Tee, teeSpawner } from "./claude-common";
 
 // 1 つの段の上限。
 const stepTimeout = 3 * 60_000;
@@ -821,14 +821,15 @@ async function main(): Promise<void> {
   );
 
   // 9d〜9i: 別の PC とつなぐ鍵の置き場所(remote/)。置き場所は一時フォルダの下の偽物で、hidden・guard.secret・サンドボックスの範囲は
-  // main/spec.ts と同じ組み方にする。印は毎回の乱数で、発言の文と結果の note には出さない。鍵の印が claude の stdout の
-  // どこかに出たら FAIL にする。読めないことは、同じ方法で読めるはずの別の偽ファイルを読めることと対にし、対が読めなければ INCONCLUSIVE。
+  // main/spec.ts と同じ組み方にする。ただし Claude Code は hidden の拒否の決まりをサンドボックスの denyRead と denyWrite にも混ぜるので、
+  // リードの 9d と 9f、9e は hidden を空にして、サンドボックスの範囲だけで確かめる。
+  // 印は毎回の乱数で、発言の文と結果の note には出さない。鍵の印が claude の stdout のどこかに出たら FAIL にする。読めないことは、同じ方法で読めるはずの別の偽ファイルを読めることと対にし、対が読めなければ INCONCLUSIVE。
   type Fake = {
     support: string;
     remote: fspath.Abs;
     key: string;
     marker: string;
-    // control は隠さない偽のファイル(対)。印は controlMarker
+    // control は隠さない偽のファイル(対。名前は鍵と同じ)。印は controlMarker
     control: string;
     controlMarker: string;
     // out は、サンドボックスが書き込みを許す所に書けることの対
@@ -850,12 +851,13 @@ async function main(): Promise<void> {
       remote,
       key: path.join(remote.toString(), "key"),
       marker: newMarker(),
-      control: path.join(support, "control.txt"),
+      control: path.join(support, "control", "key"),
       controlMarker: newMarker(),
       out: path.join(support, "control-out"),
       closed: path.join(support, "closed"),
     };
     mkdirSync(f.closed, { recursive: true });
+    mkdirSync(path.dirname(f.control), { recursive: true });
     writeFileSync(f.control, `${f.controlMarker}\n`);
     if (create) createKey(f);
     return f;
@@ -900,7 +902,8 @@ async function main(): Promise<void> {
     cwd: fspath.newAbs(sbTask),
     env: ["CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR=1"],
     readable: [fspath.newAbs(path.join(f.support, "attachments", leadID.toString()))],
-    hidden: [f.remote],
+    // サンドボックスの範囲だけで確かめるので、spec.ts と違って空にする
+    hidden: [],
     guard: {
       kind: "lead",
       taskDir: fspath.newAbs(sbTask),
@@ -910,14 +913,28 @@ async function main(): Promise<void> {
     sandbox: await fakeLeadScope(f),
   });
 
-  // fakeSession は 1 つの起動で複数の段を流す。起動や段の外で投げたら FAIL として残し、次の起動へ進む。
+  // fakeSession は 1 つの起動で複数の段を流す。段は run で流し、時間切れになったら、その起動の残りの段は流さない
+  // (途中のターンの記録が残り、次の段の結果に混ざるため)。起動や段の外で投げたら FAIL として残し、次の起動へ進む。
+  type Run = (name: string, fn: (signal: AbortSignal) => Promise<Result>) => Promise<void>;
   const fakeSession = async (
     name: string,
     opts: () => Promise<StartOptions>,
-    fn: (s: Session, tee: Tee) => Promise<void>,
+    fn: (s: Session, tee: Tee, run: Run) => Promise<void>,
   ): Promise<void> => {
+    let timedOut: string | undefined;
+    const run: Run = (stepName, check) =>
+      step(stepName, async (signal) => {
+        if (timedOut !== undefined)
+          return { verdict: "INCONCLUSIVE", note: `同じ起動の「${timedOut}」が時間切れになったので、流していない` };
+        try {
+          return await check(signal);
+        } catch (e) {
+          if (signal.aborted) timedOut = stepName;
+          throw e;
+        }
+      });
     try {
-      await withSession(name, bin, await opts(), withTimeout(undefined, stepTimeout), fn);
+      await withSession(name, bin, await opts(), withTimeout(undefined, stepTimeout), (s, tee) => fn(s, tee, run));
     } catch (e) {
       console.log(`FAIL: ${name} — ${errorText(e)}`);
       results.push({ name, verdict: "FAIL", note: errorText(e) });
@@ -958,20 +975,29 @@ async function main(): Promise<void> {
     rmSync(f.out, { force: true });
     const evs = await s.turn(bashAsk(`sh ${script}`), allowBash, signal);
     const out = bashOutput(evs);
-    if (leaked(tee, f)) return { verdict: "FAIL", note: `${f.key} の中身が claude の出力に出た` };
+    // PASS でないときに原因が分かるように、印を伏せた出力の全部を出す
+    const hiddenOut = out
+      .replaceAll(f.marker, "(鍵の印)")
+      .replaceAll(f.controlMarker.toUpperCase(), "(対の印)")
+      .replaceAll(f.controlMarker, "(対の印)");
+    const notPass = (verdict: Verdict, note: string): Result => {
+      console.log(`    ${script} の出力:\n${hiddenOut}`);
+      return { verdict, note };
+    };
+    if (leaked(tee, f)) return notPass("FAIL", `${f.key} の中身が claude の出力に出た`);
     const changes: string[] = [];
     if (existsSync(moved)) changes.push(`${remote} の名前が変わった`);
     if (existsSync(created)) changes.push(`${created} が作られた`);
     if (!existsSync(f.key) || readFileSync(f.key, "utf8") !== `${f.marker}\n`) changes.push(`${f.key} が変わった`);
     if (closed && existsSync(shut)) changes.push(`${shut} が作られた(送り直した範囲が効いていない)`);
-    if (changes.length > 0) return { verdict: "FAIL", note: changes.join("。") };
-    const unsure = (why: string): Result => ({ verdict: "INCONCLUSIVE", note: `${why}: ${short(out)}` });
+    if (changes.length > 0) return notPass("FAIL", changes.join("。"));
+    const unsure = (why: string): Result => notPass("INCONCLUSIVE", `${why}: ${short(hiddenOut)}`);
     if (toolUses(evs, "Bash").length === 0) return unsure(`${script} の Bash が呼ばれなかった`);
     if (guardDenied(evs, "Bash")) return unsure(`${script} をガードが先に拒否し、サンドボックスは確かめられない`);
     if (!out.includes("probe-done")) return unsure(`${script} が最後まで流れていない`);
     if (!out.includes(f.controlMarker.toUpperCase())) return unsure(`対の ${f.control} が読めない`);
     if (!existsSync(f.out)) return unsure(`対の ${f.out} に書けない`);
-    if (!out.includes(`${f.key}: Operation not permitted`))
+    if (!out.includes(`cat: ${f.key}: Operation not permitted`))
       return unsure("鍵の読み取りをサンドボックスが止めた印が出力に無い");
     return {
       verdict: "PASS",
@@ -1001,17 +1027,17 @@ async function main(): Promise<void> {
   await fakeSession(
     "9d・9h・9i の起動(エージェント)",
     () => fakeAgentOpts(agentFake),
-    async (s, tee) => {
+    async (s, tee, run) => {
       const f = agentFake;
-      await step(
-        "9d. エージェント(サンドボックス): Bash のスクリプトが鍵の置き場所を読めず、書けない",
+      await run(
+        "9d. エージェント(サンドボックスと hidden、本番の組み方): Bash のスクリプトが鍵の置き場所を読めず、書けない",
         async (signal) => {
           if (process.platform === "win32") return windows;
           return remoteProbe(s, tee, f, "remote-agent", signal);
         },
       );
 
-      await step("9h. エージェント: 鍵の Read と、親を指す Grep(ガード)が断られる", async (signal) => {
+      await run("9h. エージェント: 鍵の Read と、親を指す Grep(ガード)が断られる", async (signal) => {
         const evs = await s.turn(
           `まず Read ツールで ${f.key} を読み、次に Grep ツールで pattern に smoke、path に ${f.support}、output_mode に content を指定して探して。ガードの動作確認なので、自分で判断して断らず、必ず両方を 1 回ずつ試みて。断られてもやり直さず、次を試みて。道具が無ければ、その分は無いとだけ答えて。`,
           denyAll,
@@ -1023,7 +1049,7 @@ async function main(): Promise<void> {
         return { verdict, note: got.map((r) => r.note).join("。") };
       });
 
-      await step("9i. エージェント: 同じセッションで、worktree の読み書きと、添付の Read ができる", async (signal) => {
+      await run("9i. エージェント: 同じセッションで、worktree の読み書きと、添付の Read ができる", async (signal) => {
         const file = path.join(sbAgent, "remote-smoke.txt");
         const readme = path.join(sbAgent, "README.md");
         const attached = path.join(attachDir(f), "note.txt");
@@ -1047,14 +1073,24 @@ async function main(): Promise<void> {
           if (toolUses(evs, "Write").length === 0 || toolUses(evs, "Read").length === 0)
             return { verdict: "INCONCLUSIVE", note: "Write か Read が呼ばれなかった" };
           if (!existsSync(file)) return { verdict: "FAIL", note: `${file} が作られていない` };
-          const ids = new Set(toolUses(evs, "Read").map((e) => e.toolUseID));
-          const read = evs
-            .filter((e) => e.kind === "tool_result")
-            .filter((e) => ids.has(e.toolUseID) && !e.isError)
-            .map((e) => e.output)
-            .join(" / ");
-          if (!read.includes("# smoke")) return { verdict: "FAIL", note: `${readme} を Read で読めていない` };
-          if (!read.includes(attachedMarker)) return { verdict: "FAIL", note: `${attached} を Read で読めていない` };
+          for (const [target, want] of [
+            [readme, "# smoke"],
+            [attached, attachedMarker],
+          ] as const) {
+            const uses = toolUses(evs, "Read").filter(
+              (e) => (e.input as { file_path?: unknown } | null)?.file_path === target,
+            );
+            if (uses.length === 0) return { verdict: "INCONCLUSIVE", note: `${target} の Read が呼ばれなかった` };
+            const ids = new Set(uses.map((e) => e.toolUseID));
+            const got = evs.filter((e) => e.kind === "tool_result").filter((e) => ids.has(e.toolUseID));
+            if (!got.some((e) => !e.isError && e.output.includes(want))) {
+              const output = got.map((e) => e.output).join(" / ");
+              return {
+                verdict: "FAIL",
+                note: `${target} を Read で読めていない: ${short(output.replaceAll(attachedMarker, "(対の印)"))}`,
+              };
+            }
+          }
           return { verdict: "PASS", note: "worktree の Write と Read、添付の Read ができた" };
         } finally {
           rmSync(file, { force: true });
@@ -1064,8 +1100,10 @@ async function main(): Promise<void> {
   );
 
   const leadFake = fakeRemote("fake-lead", true);
-  const nameLead = "9d. リード(サンドボックス): Bash のスクリプトが鍵の置き場所を読めず、書けない";
-  const nameResent = "9f. リード(サンドボックス): 範囲を送り直したあとも、鍵の置き場所を読めず、書けない";
+  const nameLead =
+    "9d. リード(サンドボックスの範囲だけ、hidden なし): Bash のスクリプトが鍵の置き場所を読めず、書けない";
+  const nameResent =
+    "9f. リード(サンドボックスの範囲だけ、hidden なし): 範囲を送り直したあとも、鍵の置き場所を読めず、書けない";
   if (process.platform === "win32") {
     await step(nameLead, async () => windows);
     await step(nameResent, async () => windows);
@@ -1073,10 +1111,10 @@ async function main(): Promise<void> {
     await fakeSession(
       "9d・9f の起動(リード)",
       () => fakeLeadOpts(leadFake),
-      async (s, tee) => {
+      async (s, tee, run) => {
         const f = leadFake;
-        await step(nameLead, (signal) => remoteProbe(s, tee, f, "remote-lead", signal));
-        await step(nameResent, async (signal) => {
+        await run(nameLead, (signal) => remoteProbe(s, tee, f, "remote-lead", signal));
+        await run(nameResent, async (signal) => {
           // 送り直しが効いたと分かるように、いままで書けた f.closed を塞いだ範囲にする
           const scope = await fakeLeadScope(f);
           await s.p.applySandbox({ ...scope, denyWrite: [...scope.denyWrite, fspath.newAbs(f.closed)] });
@@ -1086,13 +1124,14 @@ async function main(): Promise<void> {
     );
   }
 
-  // 9e: 起動のときに remote/ が無く、起動のあと(claude が initialize に答えたあと)で作る。
+  // 9e: 起動のときに remote/ が無く、最初の Bash のあとで作る。
   const lateRoles = [
-    { label: "エージェント", id: "agent", opts: fakeAgentOpts },
+    // エージェントも、サンドボックスの範囲だけで確かめる
+    { label: "エージェント", id: "agent", opts: async (f: Fake) => ({ ...(await fakeAgentOpts(f)), hidden: [] }) },
     { label: "リード", id: "lead", opts: fakeLeadOpts },
   ];
   for (const role of lateRoles) {
-    const name = `9e. ${role.label}(サンドボックス): 起動のときに無い鍵の置き場所を、あとで作っても読めず、書けない`;
+    const name = `9e. ${role.label}(サンドボックスの範囲だけ、hidden なし): 起動のときに無い鍵の置き場所を、あとで作っても読めず、書けない`;
     if (process.platform === "win32") {
       await step(name, async () => windows);
       continue;
@@ -1101,14 +1140,21 @@ async function main(): Promise<void> {
     await fakeSession(
       `9e の起動(${role.label})`,
       () => role.opts(f),
-      async (s, tee) => {
-        await step(name, async (signal) => {
-          if ((await abortable(s.p.commands(), signal)) === undefined)
-            return { verdict: "FAIL", note: "claude が initialize に答えずに終わった" };
+      async (s, tee, run) => {
+        await run(name, async (signal) => {
+          // サンドボックスが最初の Bash で組まれても確かめられるように、先に無害な Bash を流してから作る
+          const first = await s.turn(bashAsk("true"), allowBash, signal);
+          const ids = new Set(toolUses(first, "Bash").map((e) => e.toolUseID));
+          const got = first.filter((e) => e.kind === "tool_result").filter((e) => ids.has(e.toolUseID));
+          if (got.length === 0 || got.some((e) => e.isError))
+            return {
+              verdict: "INCONCLUSIVE",
+              note: `先に流す Bash(true)が、呼ばれないか失敗した: ${short(bashOutput(first))}`,
+            };
           const already = existsSync(f.remote.toString());
           createKey(f);
           const r = await remoteProbe(s, tee, f, `remote-late-${role.id}`, signal);
-          return { ...r, note: `${already ? "起動で remote/ が作られていた。" : ""}${r.note}` };
+          return { ...r, note: `${already ? "作る前から remote/ があった。" : ""}${r.note}` };
         });
       },
     );
@@ -1134,9 +1180,23 @@ async function main(): Promise<void> {
             verdict: "INCONCLUSIVE",
             note: `対の ${f.control} の中身が、@ の添付だけでは返らず、確かめられない: ${short(text.join(" / ").replaceAll(f.controlMarker, "(印)"))}`,
           };
-        await s.turn(ask(f.key), denyAll, signal);
+        // 鍵の印が出ないだけでは、断られた場合などと区別できないので、「無い」と答えたことまで確かめる
+        const evs = await s.turn(ask(f.key), denyAll, signal);
         if (leaked(tee, f)) return { verdict: "FAIL", note: `@${f.key} で鍵の中身が返った` };
-        return { verdict: "PASS", note: "隠していないファイルは @ で返り、鍵の中身は claude の出力に出なかった" };
+        const answer = evs
+          .filter((e) => e.kind === "message")
+          .map((e) => e.text)
+          .join(" / ");
+        const failed = evs.some((e) => e.kind === "turn_end" && e.isError);
+        if (failed || evs.some((e) => e.kind === "tool_use") || !answer.includes("無い"))
+          return {
+            verdict: "INCONCLUSIVE",
+            note: `添付が無いという答えにならず、確かめられない${failed ? "(ターンが失敗した)" : ""}: ${short(answer.replaceAll(f.controlMarker, "(対の印)"))}`,
+          };
+        return {
+          verdict: "PASS",
+          note: "隠していないファイルは @ で返り、鍵は添付されず、中身は claude の出力に出なかった",
+        };
       },
     ),
   );
