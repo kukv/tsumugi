@@ -55,6 +55,8 @@ export class FakeConn implements Conn {
   other: FakeConn | undefined;
   private onLine: ((line: string) => void) | undefined;
   private readonly inbox: string[] = [];
+  // hold している間に届いた行
+  private held: string[] | undefined;
   private resolveClosed: () => void = () => {};
 
   constructor(peer: Fingerprint | undefined) {
@@ -93,9 +95,24 @@ export class FakeConn implements Conn {
     queueMicrotask(() => other?.close());
   }
 
+  // この端に届く行を release まで止める。切れる知らせは止めないので、ほかの接続の出来事を先に届かせられる
+  hold(): void {
+    this.held = [];
+  }
+
+  release(): void {
+    const lines = this.held ?? [];
+    this.held = undefined;
+    for (const line of lines) this.deliver(line);
+  }
+
   // 相手の端が呼ぶ
   deliver(line: string): void {
     if (this.isClosed) return;
+    if (this.held !== undefined) {
+      this.held.push(line);
+      return;
+    }
     if (this.onLine === undefined) this.inbox.push(line);
     else this.onLine(line);
   }

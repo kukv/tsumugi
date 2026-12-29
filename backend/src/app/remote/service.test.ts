@@ -56,6 +56,7 @@ function pc(host: string) {
     after: clock.after,
   });
   service.start();
+  secrets.push(`${host} の名前`);
   return { host, address: remote.newAddress(host), transport, events, service };
 }
 
@@ -121,6 +122,7 @@ const lastLink = () => {
 
 // 手順を持たない、生の相手。テストが 1 行ずつ送る。
 async function raw(to: PC, o: { anonymous?: boolean } = {}) {
+  secrets.push(hello([]).name);
   const transport = new FakeTransport(net, "raw");
   transport.anonymous = o.anonymous ?? false;
   const conn = await transport.dial(transport.createIdentity(), to.address, new AbortController().signal);
@@ -145,7 +147,7 @@ async function rawHost(reply: (type: string, conn: FakeConn) => unknown) {
     });
   });
   const code = remote.newCode(transport.fingerprint(identity), new Uint8Array(16).fill(200));
-  secrets.push(code.secret, remote.formatCode(code));
+  secrets.push(code.secret, remote.formatCode(code), hello([]).name);
   return { code, address: remote.newAddress("raw") };
 }
 
@@ -657,13 +659,14 @@ describe("許可", () => {
 
   type Waiting = Awaited<ReturnType<typeof waiting>>;
 
-  test.each<[string, (w: Waiting) => unknown, string]>([
-    ["断る", ({ a }) => a.service.reject(requestOf(a).id), notApproved],
-    ["90 秒たつ", () => clock.advance(90_000), notApproved],
-    ["相手が切る", ({ b }) => b.service.stop(), off],
-    ["この PC をオフにする", ({ a }) => a.service.stop(), notApproved],
-    ["コードを作り直す", ({ a }) => a.service.issueCode(), notApproved],
-  ])("%s と要求が消え、使ったコードは通らない", async (_, act, message) => {
+  // timers は、残るタイマーの数。作り直すと、新しいコードの期限の 1 つが残る
+  test.each<[string, (w: Waiting) => unknown, string, number]>([
+    ["断る", ({ a }) => a.service.reject(requestOf(a).id), notApproved, 0],
+    ["90 秒たつ", () => clock.advance(90_000), notApproved, 0],
+    ["相手が切る", ({ b }) => b.service.stop(), off, 0],
+    ["この PC をオフにする", ({ a }) => a.service.stop(), notApproved, 0],
+    ["コードを作り直す", ({ a }) => a.service.issueCode(), notApproved, 1],
+  ])("%s と要求が消え、使ったコードは通らない", async (_, act, message, timers) => {
     const w = await waiting();
     const failed = fails(w.done, message);
     const { id } = requestOf(w.a);
@@ -674,6 +677,7 @@ describe("許可", () => {
     expect(w.b.service.status().waitingNumber).toBeUndefined();
     expect([names(w.a), names(w.b)]).toEqual([[], []]);
     expect(net.open).toBe(0);
+    expect(clock.pending).toBe(timers);
     expect(() => w.a.service.approve(id)).toThrow(gone);
     const again = await pc("c")
       .service.connect(w.a.address, w.code)
@@ -835,7 +839,7 @@ describe("2 台が互いのコードを入れる", () => {
     return { small, large, done: [toSmall, toLarge] };
   }
 
-  // 両側が開いたままの接続。hosted はコードを出した側のホスト名
+  // 両側が開いたままの接続
   function alive() {
     return net.links.filter((l) => !l.accepted.isClosed && !l.dialed.isClosed);
   }
@@ -879,6 +883,23 @@ describe("2 台が互いのコードを入れる", () => {
       expect(alive()).toEqual([net.links[first === "small" ? 0 : 1]]);
     },
   );
+
+  test("残らない接続が切れた知らせが、残る接続の hello より先に届いても、残る接続がつながる", async () => {
+    const { small, large, done } = await both();
+    // net.links の 0 本目が small の出した接続で、dialed が large の端
+    const kept = net.links[0];
+    if (kept === undefined) throw new Error("接続が無い");
+    kept.dialed.hold();
+    const ids = [requestOf(small).id, requestOf(large).id];
+    small.service.approve(ids[0]);
+    large.service.approve(ids[1]);
+    await settle();
+    // large は、自分が出した接続が切れて、いったん相手がいなくなる
+    expect(names(large)).toEqual([]);
+    kept.dialed.release();
+    await oneEach(small, large, done);
+    expect(alive()).toEqual([kept]);
+  });
 
   test("つながっているときに、指紋の大きいほうが出した接続を許可しても、前の接続が残る", async () => {
     const { a, b } = await connected();
