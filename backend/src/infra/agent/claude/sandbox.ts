@@ -28,7 +28,7 @@ export type SandboxEnv = {
 export type FlagSandbox = NonNullable<Parameters<Query["applyFlagSettings"]>[0]["sandbox"]>;
 
 // sandboxSettings は scope にどの役割にも共通の部分(固定の値、通信を許す先、キャッシュ、ソケット)を足した指定。
-// 書けるのはキャッシュと scope.allowWrite。ソケットは SSH のエージェントのものだけを許す(allowAllUnixSockets は使わない)。
+// 書けるのはキャッシュと scope.allowWrite。scope.denyRead は読ませない(allowRead は渡さない)。ソケットは SSH のエージェントのものだけを許す(allowAllUnixSockets は使わない)。
 // enableWeakerNetworkIsolation は gh が証明書を確かめるのに要る。
 export function sandboxSettings(scope: sandbox.Scope, e: SandboxEnv): SandboxSettings & FlagSandbox {
   return {
@@ -44,6 +44,7 @@ export function sandboxSettings(scope: sandbox.Scope, e: SandboxEnv): SandboxSet
     filesystem: {
       allowWrite: [...caches(e), ...scope.allowWrite.map((p) => p.toString())],
       denyWrite: scope.denyWrite.map((p) => p.toString()),
+      denyRead: scope.denyRead.map((p) => p.toString()),
     },
   };
 }

@@ -35,6 +35,7 @@ export function startOpts(cwd: string = tempDir()): StartOptions {
     allowedTools: [],
     disallowedTools: [],
     readable: [],
+    hidden: [],
     guard: undefined,
     sandbox: undefined,
     tools: [],

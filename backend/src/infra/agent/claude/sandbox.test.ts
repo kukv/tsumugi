@@ -10,6 +10,7 @@ const at = (...p: string[]) => path.join(home, ...p);
 const scope: sandbox.Scope = {
   allowWrite: [fspathtest.abs("/r/a/.git/worktrees/lead")],
   denyWrite: [fspathtest.abs("/r/a/.git/HEAD"), fspathtest.abs("/w/b")],
+  denyRead: [fspathtest.abs("/support/remote")],
 };
 
 const defaultCaches = () => [
@@ -23,7 +24,7 @@ const defaultCaches = () => [
 ];
 
 describe("sandboxSettings", () => {
-  test("固定の値、通信を許す先、キャッシュのあとに範囲の書ける所、塞ぐ所、ソケットが入る", () => {
+  test("固定の値、通信を許す先、キャッシュのあとに範囲の書ける所、書きと読みを塞ぐ所、ソケットが入る。allowRead は渡さない", () => {
     const got = sandboxSettings(scope, { home, env: {}, sockets: ["/tmp/agent.sock"] });
     expect(got).toEqual({
       enabled: true,
@@ -46,13 +47,14 @@ describe("sandboxSettings", () => {
       filesystem: {
         allowWrite: [...defaultCaches(), fspathtest.path("/r/a/.git/worktrees/lead")],
         denyWrite: [fspathtest.path("/r/a/.git/HEAD"), fspathtest.path("/w/b")],
+        denyRead: [fspathtest.path("/support/remote")],
       },
     });
   });
 
   test("キャッシュの置き場を環境変数で変えていればそちらを使い、空なら既定のまま", () => {
     const got = sandboxSettings(
-      { allowWrite: [], denyWrite: [] },
+      { allowWrite: [], denyWrite: [], denyRead: [] },
       {
         home,
         env: { npm_config_cache: "/c/npm", BUN_INSTALL_CACHE_DIR: "/c/bun", MISE_CACHE_DIR: "", HOME: "/other" },
@@ -67,7 +69,7 @@ describe("sandboxSettings", () => {
   });
 
   test("npm のキャッシュは大文字の NPM_CONFIG_CACHE も読み、両方あれば小文字を使う", () => {
-    const empty = { allowWrite: [], denyWrite: [] };
+    const empty = { allowWrite: [], denyWrite: [], denyRead: [] };
     const upper = sandboxSettings(empty, { home, env: { NPM_CONFIG_CACHE: "/c/up" }, sockets: [] });
     expect(upper.filesystem?.allowWrite?.[0]).toBe("/c/up");
     const both = sandboxSettings(empty, {

@@ -14,6 +14,8 @@ export type AgentGuard = {
   readonly taskDir: fspath.Abs;
   // 今、エージェントの spec が承認済みかを返す。道具が呼ばれるたびに引く。投げたらガードは拒否する。
   readonly approved: (signal?: AbortSignal) => Promise<boolean>;
+  // 道具に触らせないフォルダ(別の PC とつなぐ鍵の置き場所)。
+  readonly secret: fspath.Abs;
 };
 
 // リードが触れてよい範囲。リードの worktree とエージェントの worktree はエージェントを作るたびに変わるので、
@@ -24,6 +26,8 @@ export type LeadGuard = {
   readonly taskDir: fspath.Abs;
   // 今のリードの worktree とエージェントの worktree を返す。投げたらガードは拒否する。
   readonly current: (signal?: AbortSignal) => Promise<LeadWorktrees>;
+  // 道具に触らせないフォルダ(AgentGuard の secret と同じ)。
+  readonly secret: fspath.Abs;
 };
 
 // リードから見た今の worktree。own はリードの worktree(どのエージェントにも渡していないチェックアウト)、agents はエージェントの worktree。

@@ -1,7 +1,8 @@
 // CLI に依存しないガードの入口。
 // 道具の名前と入力を guard.decide(リードは guard.decideLead)で判定する。実パスの解決と、worktree にまだブランチが無いかの判定はここで fs に触れて行う。
 // CLI ごとのフック(claude なら claude/hook.ts)は、これを呼んで拒否の形に直すだけにする。
-import { lstat, readFile, readlink, stat } from "node:fs/promises";
+import { lstat, readFile, readlink, realpath, stat } from "node:fs/promises";
+import { homedir } from "node:os";
 import path from "node:path";
 import * as fspath from "../../domain/fspath/fspath";
 import * as guard from "../../domain/guard/guard";
@@ -18,7 +19,26 @@ export const reasonUnreadable = "tsumugi: ツールの入力が読めません�
 // 判定の途中で投げたとき(fs の失敗・取り消しなど)。
 export const reasonFailed = "tsumugi: ツールの呼び出しを確認できませんでした。";
 
-// checkTool は、エージェントかリードの道具の呼び出しを scope の外に出ないかで判定する。
+// 鍵の置き場所のほかに、範囲の判定も受ける道具。ほかの道具は鍵の判定だけで通す。
+const scopedTools: readonly string[] = [
+  "Edit",
+  "Write",
+  "MultiEdit",
+  "NotebookEdit",
+  "Bash",
+  "PowerShell",
+  "Monitor",
+  "Agent",
+];
+
+// 調べるパスの要素の数の合計の上限。実パスは要素ごとに fs を引くので、多すぎると判定が終わらない。
+// 4096 文字のパスでも 2000 要素ほどで、ふつうの入力はこれに届かない。
+const maxElements = 50_000;
+
+// コマンドを流す道具。パスは取り出せないので、コマンドの字面を見る。
+const shellTools: readonly string[] = ["Bash", "PowerShell", "Monitor"];
+
+// checkTool は、エージェントかリードの道具の呼び出しが、守るフォルダに触れないか、scope の外に出ないかで判定する。
 // input は CLI から届いた道具の入力(形は確かめていない)。cwd は CLI が道具を動かすディレクトリ(相対パスをつなぐのに使う)。
 // リードの範囲は、呼ばれるたびに scope.current で引く。
 // 何が起きても投げず、確かめられなければ拒否を返す(fail closed)。
@@ -33,6 +53,13 @@ export async function checkTool(
     signal?.throwIfAborted();
     if (scope.kind !== "lead" && scope.worktree.isZero()) {
       return { deny: true, reason: reasonNoWorktree };
+    }
+    const reason = await secretDenial(scope.secret, toolName, input, cwd, signal);
+    if (reason !== undefined) {
+      return { deny: true, reason };
+    }
+    if (!scopedTools.includes(toolName)) {
+      return allow;
     }
     if (toolName === "Agent") {
       return checkAgent(input);
@@ -55,6 +82,70 @@ export async function checkTool(
   } catch {
     return { deny: true, reason: reasonFailed };
   }
+}
+
+// 道具の呼び出しが守るフォルダに触れるなら、または確かめられないなら、拒否の理由を返す。
+// 守るフォルダの実パスは覚えない(あとでリンクに替えられたときに外れるため)。
+async function secretDenial(
+  secret: fspath.Abs,
+  toolName: string,
+  input: unknown,
+  cwd: string,
+  signal?: AbortSignal,
+): Promise<string | undefined> {
+  if (!fspath.isAbs(cwd)) {
+    return reasonUnreadable;
+  }
+  const style = guard.styleOf(secret.toString());
+  const targets = guard.secretTargets(toolName, input, cwd, homedir(), style);
+  if (targets === undefined) {
+    return reasonUnreadable;
+  }
+  const real = await canonicalPath(secret.toString());
+  if (real === "") {
+    return reasonFailed;
+  }
+  const secrets = [...new Set([secret.toString(), real])];
+  const mentions = (text: string): boolean => secrets.some((s) => guard.mentionsSecret(text, s, style));
+  if (shellTools.includes(toolName)) {
+    const command = (input as { command?: unknown } | null | undefined)?.command;
+    if (typeof command === "string" && mentions(command)) {
+      return guard.reasonSecret;
+    }
+  }
+
+  // パスごとの covers。cwd は中にいるときだけ断る
+  const paths = new Map<string, boolean>();
+  for (const { path: p, covers } of [{ path: cwd, covers: false }, ...targets]) {
+    // 道具が先に .. をたたむことがあるので、たたんだ形も調べる
+    const forms = p.includes("..") ? [p, path.normalize(p)] : [p];
+    for (const form of forms) {
+      paths.set(form, covers || paths.get(form) === true);
+    }
+  }
+  let elements = 0;
+  for (const p of paths.keys()) {
+    elements += p.split(/[/\\]/).length;
+  }
+  if (elements > maxElements) {
+    return reasonUnreadable;
+  }
+  for (const [p, covers] of paths) {
+    signal?.throwIfAborted();
+    // Windows の /tmp/x や C:x のような絶対でない形は、cwd のドライブから解く
+    const resolved = await canonicalPath(fspath.isAbs(p) ? p : path.resolve(cwd, p));
+    if (resolved === "") {
+      return reasonFailed;
+    }
+    if (secrets.some((s) => guard.touchesSecret(resolved, covers, s, style))) {
+      return guard.reasonSecret;
+    }
+    // 共有名やデバイスのパスは、同じフォルダを指していても前方一致で分からないので、字面も見る
+    if (resolved.startsWith("\\\\") && mentions(resolved)) {
+      return guard.reasonSecret;
+    }
+  }
+  return undefined;
 }
 
 type BaseRequest = Omit<guard.Request, "detached" | "unapproved">;
@@ -261,4 +352,43 @@ export async function resolveRealPath(p: string): Promise<string> {
     todo = [...target.split(sep), ...todo];
   }
   return resolved;
+}
+
+// canonicalPath は p をファイルシステムが同じものとみなす 1 つの書き方にする。
+// ある所は OS の realpath で解く(大文字と小文字、macOS の /.vol/<dev>/<ino>、Windows の短い名前もそろう)。
+// 無い所は resolveRealPath で切れたリンクと .. をたどる。解けなければ ""。
+export async function canonicalPath(p: string): Promise<string> {
+  // Windows の \\?\C:\ は C:\ と同じ
+  if (process.platform === "win32") p = p.replace(/^[\\/]{2}[?.][\\/](?=[A-Za-z]:)/, "");
+  const [real, rest] = await deepestReal(p);
+  if (rest.length === 0) {
+    return real;
+  }
+  // rest の .. は path.join でたたまず、resolveRealPath にたどらせる
+  const resolved = await resolveRealPath([real, ...rest].join(path.sep));
+  if (resolved === "") {
+    return "";
+  }
+  // 切れたリンクの指す先も、ある所までそろえる
+  const [head, tail] = await deepestReal(resolved);
+  return path.join(head, ...tail);
+}
+
+// p の、realpath できる一番深い所の実パスと、残りの要素を返す。
+// 無いほか、長すぎる名前や権限で解けない所も、上に上がって字面で残す。
+async function deepestReal(p: string): Promise<[string, string[]]> {
+  const rest: string[] = [];
+  let head = p;
+  for (;;) {
+    try {
+      return [await realpath(head), rest];
+    } catch {
+      const parent = path.dirname(head);
+      if (parent === head) {
+        return [head, rest];
+      }
+      rest.unshift(path.basename(head));
+      head = parent;
+    }
+  }
 }

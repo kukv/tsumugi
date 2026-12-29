@@ -84,6 +84,7 @@ function build(tk: task.Task, a: agent.Member, o: Opts = {}): Promise<StartOptio
     a,
     {
       pluginDir: plugin(),
+      remoteDir: fspathtest.abs("/support/remote"),
       handlers: () => handlers(o.callers ?? []),
       tasks: { find: tasks },
       workspaces: { find: findWorkspace },
@@ -164,6 +165,7 @@ describe("TestSpec", () => {
     expect(got.permissionMode).toBe("");
     expect(got.allowedTools).toEqual([]);
     expect(got.disallowedTools).toEqual([]);
+    expect(strs(got.hidden)).toEqual([fspathtest.path("/support/remote")]);
     expect(toolNames(got)).toEqual(["ws_msg", "ws_ls", "ws_branch"]);
     expect(await lsCaller(got, callers)).toBe(a.id.toString());
   });
@@ -180,6 +182,7 @@ describe("TestSpecLead", () => {
     expect(got.permissionMode).toBe("");
     expect(got.allowedTools).toEqual([]);
     expect(got.disallowedTools).toEqual([]);
+    expect(strs(got.hidden)).toEqual([fspathtest.path("/support/remote")]);
     expect(leadGuard(got).taskDir.equals(tk.dir)).toBe(true);
     onlyKeepCwd(got);
     const want =
@@ -468,6 +471,21 @@ describe("TestSpecReviewLive", () => {
   });
 });
 
+describe("TestSpecSecret", () => {
+  test("エージェントにもリードにも、サンドボックスを使わなくても、鍵の置き場所を守らせる", async () => {
+    const solo = soloTask();
+    const lead = leadTask();
+    for (const on of [true, false]) {
+      const a = agentGuard(await build(solo.tk, solo.a, { sandbox: on }));
+      const l = leadGuard(await build(lead.tk, lead.o, { sandbox: on }));
+      expect(strs([a.secret, l.secret])).toEqual([
+        fspathtest.path("/support/remote"),
+        fspathtest.path("/support/remote"),
+      ]);
+    }
+  });
+});
+
 // サンドボックスを使うワークスペースでは、役割ごとの書き込みの範囲を、各 worktree の git の置き場から組む。
 describe("TestSpecSandbox", () => {
   test("エージェントは担当の worktree の git の置き場から組む", async () => {
@@ -479,7 +497,9 @@ describe("TestSpecSandbox", () => {
         return fakeGitDirs(wt);
       },
     });
-    expect(got.sandbox).toEqual(sandbox.forAgent(a.worktree, fakeGitDirs(a.worktree)));
+    expect(got.sandbox).toEqual(
+      sandbox.forAgent(a.worktree, fakeGitDirs(a.worktree), fspathtest.abs("/support/remote")),
+    );
     expect(asked).toEqual([a.worktree.toString()]);
   });
 
@@ -500,6 +520,7 @@ describe("TestSpecSandbox", () => {
       sandbox.forLead(
         own.map((wt) => ({ worktree: wt, dirs: fakeGitDirs(wt) })),
         agents,
+        fspathtest.abs("/support/remote"),
       ),
     );
     // エージェントの worktree の git の置き場は引かない(消えていてもリードを起動できる)
@@ -516,6 +537,7 @@ describe("TestSpecSandbox", () => {
         },
       });
       expect(got.sandbox).toBeUndefined();
+      expect(strs(got.hidden)).toEqual([fspathtest.path("/support/remote")]);
       noWsEnv(got);
     }
   });

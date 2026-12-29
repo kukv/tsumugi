@@ -178,6 +178,7 @@ export async function compose(host: Host, sys: System): Promise<Composed> {
         a,
         {
           pluginDir,
+          remoteDir: config.remoteDir(support),
           handlers: () => {
             if (orchestration === undefined) throw new Error("オーケストレーションをまだ組み立てていません");
             return orchestration;
@@ -420,6 +421,8 @@ function probeOptions(cwd: fspath.Abs, pluginDir: fspath.Abs): StartOptions {
     allowedTools: [],
     disallowedTools: [],
     readable: [],
+    // モデルに道具を使わせない起動なので、塞ぐ所は要らない
+    hidden: [],
     guard: undefined,
     sandbox: undefined,
     tools: [],

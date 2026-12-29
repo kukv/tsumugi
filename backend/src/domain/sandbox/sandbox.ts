@@ -1,14 +1,15 @@
-// 役割ごとの、サンドボックスでの Bash の書き込みの範囲。
+// 役割ごとの、サンドボックスでの Bash の書き込みと読み取りの範囲。
 import * as fspath from "../fspath/fspath";
 
 // worktree の git の置き場(gitDir)と、本体と共通の置き場(commonDir)。
 export type GitDirs = { readonly gitDir: fspath.Abs; readonly commonDir: fspath.Abs };
 
 // 役割ごとに開ける所と塞ぐ所。cwd と一時ディレクトリは初めから開いているので含めない。
-// denyWrite は allowWrite と cwd より勝つ。
+// denyWrite は allowWrite と cwd より勝つ。denyRead は読ませない所(読み取りは、ほかは縛らない)。
 export type Scope = {
   readonly allowWrite: readonly fspath.Abs[];
   readonly denyWrite: readonly fspath.Abs[];
+  readonly denyRead: readonly fspath.Abs[];
 };
 
 function unique(paths: readonly fspath.Abs[]): fspath.Abs[] {
@@ -42,10 +43,12 @@ function project(worktree: fspath.Abs): fspath.Abs[] {
 }
 
 // エージェントは cwd が担当の worktree なので、開ける所は足さない。
-export function forAgent(worktree: fspath.Abs, own: GitDirs): Scope {
+// secret は別の PC とつなぐ鍵の置き場所。役割を問わず、読ませず、書かせない。
+export function forAgent(worktree: fspath.Abs, own: GitDirs, secret: fspath.Abs): Scope {
   return {
     allowWrite: [],
-    denyWrite: [...guarded(own.commonDir), ...pointers(own.gitDir), ...project(worktree)],
+    denyWrite: [...guarded(own.commonDir), ...pointers(own.gitDir), ...project(worktree), secret],
+    denyRead: [secret],
   };
 }
 
@@ -66,12 +69,15 @@ function writable(dirs: GitDirs): fspath.Abs[] {
 export function forLead(
   own: readonly { readonly worktree: fspath.Abs; readonly dirs: GitDirs }[],
   agents: readonly fspath.Abs[],
+  secret: fspath.Abs,
 ): Scope {
   return {
     allowWrite: unique(own.flatMap((o) => writable(o.dirs))),
     denyWrite: unique([
       ...agents,
       ...own.flatMap((o) => [...guarded(o.dirs.commonDir), ...pointers(o.dirs.gitDir), ...project(o.worktree)]),
+      secret,
     ]),
+    denyRead: [secret],
   };
 }

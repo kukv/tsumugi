@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import * as fspath from "../../domain/fspath/fspath";
 import * as config from "./config";
 
 // テストの中で変えた環境変数を、元の値(無かったなら無い)に戻す。
@@ -42,6 +43,13 @@ describe("TestDirsOnWindows", () => {
   test.skipIf(process.platform !== "win32")("APPDATA が空なら投げる", () => {
     setenv("APPDATA", "");
     expect(() => config.appSupportDir()).toThrow("アプリの設定の置き場所が分かりません: %AppData% is not defined");
+  });
+});
+
+describe("remoteDir", () => {
+  test("状態の置き場所の直下の remote を返す", () => {
+    const support = fspath.newAbs(path.join(tmpdir(), "support"));
+    expect(config.remoteDir(support).toString()).toBe(path.join(tmpdir(), "support", "remote"));
   });
 });
 

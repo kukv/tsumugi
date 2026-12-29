@@ -15,6 +15,7 @@ import { canon, foldCommand, foldKey, key, type PathStyle, spellings, styleOf } 
 
 export { decideLead, type LeadScope } from "./lead";
 export { reasonBranch } from "./parts";
+export { mentionsSecret, reasonSecret, type SecretTarget, secretTargets, touchesSecret } from "./secret";
 export { type AgentGuard, type GuardScope, type LeadGuard, type LeadWorktrees } from "./scope";
 export { canon, isAbs, key, type PathStyle, styleOf } from "./pathstyle";
 
