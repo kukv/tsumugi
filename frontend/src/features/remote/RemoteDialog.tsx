@@ -19,7 +19,7 @@ export function RemoteDialog({ onOpenChange }: { onOpenChange: (open: boolean) =
       <>
         <Peers peers={status.data.peers} />
         <Offer code={status.data.code} addresses={status.data.addresses} />
-        <Connect />
+        <Connect waitingNumber={status.data.waitingNumber} />
       </>
     );
   } else if (status.isError) {
@@ -71,12 +71,12 @@ function Peers({ peers }: { peers: RemoteView["peers"] }) {
         ) : (
           <ul className="m-0 flex list-none flex-col gap-1 p-0">
             {peers.map((peer) => (
-              <li key={peer.id} className="flex items-center gap-2">
-                {/* 名前は相手が決めた文字。長ければ切り、全体は触れると出る */}
+              <li key={peer.id} className="flex flex-col">
+                {/* 名前は相手が決めた文字。長ければ切り、全体は触れると出る。状態と見間違えないよう、行を分ける */}
                 <span title={peer.name} className="min-w-0 truncate">
                   {peer.name}
-                </span>{" "}
-                <span className="shrink-0 text-xs text-ink-sub">接続中</span>
+                </span>
+                <span className="text-xs text-ink-sub">接続中 確認番号 {peer.number}</span>
               </li>
             ))}
           </ul>
@@ -132,8 +132,8 @@ function Offer({ code, addresses }: Pick<RemoteView, "code" | "addresses">) {
   );
 }
 
-// 接続コードを入れる側。相手の返事まで待つ
-function Connect() {
+// 接続コードを入れる側。相手の返事まで待つ。waitingNumber は、相手の許可を待つ間の、この PC の確認番号
+function Connect({ waitingNumber }: Pick<RemoteView, "waitingNumber">) {
   const [address, setAddress] = useState("");
   const [code, setCode] = useState("");
   const connect = useConnectRemote();
@@ -182,6 +182,15 @@ function Connect() {
           value={code}
           onChange={(e) => change(setCode, e.target.value)}
         />
+        {/* 読み上げの範囲は、待っていないときから置いておく(後から足した範囲は読み上げられない) */}
+        <div aria-live="polite">
+          {waitingNumber && (
+            <>
+              <p className="m-0">相手の PC で 90 秒以内に許可してください</p>
+              <p className="m-0 font-mono text-xs">この PC の確認番号 {waitingNumber}</p>
+            </>
+          )}
+        </div>
         {connect.isError && <ErrorText>{errorMessage(connect.error)}</ErrorText>}
         <Button variant="primary" type="submit" className="self-end" disabled={!ready} loading={connecting}>
           接続

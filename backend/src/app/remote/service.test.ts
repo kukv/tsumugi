@@ -11,6 +11,9 @@ const unreachable =
 const mismatched = "いまの状態ではできません: 接続コードを作成した PC と違います。アドレスを確かめてください";
 const refused = "いまの状態ではできません: 相手の PC に断られました。相手の PC で新しい接続コードを作成してください";
 const off = "いまの状態ではできません: リモート接続がオフです";
+const notApproved =
+  "いまの状態ではできません: 相手の PC で許可されなかったか、通信が切れました。もう一度つなぐには、相手の PC で新しい接続コードを作成してください";
+const gone = "いまの状態ではできません: この要求はもうありません";
 const payload = "届いた中身の目印";
 
 let net: FakeNetwork;
@@ -44,6 +47,9 @@ afterEach(() => {
 function pc(host: string) {
   const transport = new FakeTransport(net, host);
   const events = new Recorder();
+  // 出した OS の通知の id と、窓が前にあるか
+  const notified: string[] = [];
+  const window = { focused: false };
   const service = new Service({
     transport,
     publisher: events,
@@ -51,12 +57,18 @@ function pc(host: string) {
     random: (bytes) => new Uint8Array(bytes).fill(++randoms),
     name: `${host} の名前`,
     after: clock.after,
+    focused: () => window.focused,
+    notify: (id) => notified.push(id),
   });
   service.start();
-  return { host, address: remote.newAddress(host), transport, events, service };
+  secrets.push(`${host} の名前`);
+  return { host, address: remote.newAddress(host), transport, events, service, notified, window };
 }
 
 type PC = ReturnType<typeof pc>;
+
+// コードも相手も要求も無い状態
+const idle = { code: undefined, addresses: [], peers: [], request: undefined, waitingNumber: undefined };
 
 const names = (p: PC) => p.service.status().peers.map((peer) => peer.name);
 
@@ -69,10 +81,32 @@ async function issue(p: PC): Promise<remote.Code> {
   return code;
 }
 
+// つなぎ始める。結果は done で待つ(先に失敗しても、拾い忘れにしない)。
+async function start(from: PC, to: PC, code: remote.Code): Promise<{ done: Promise<void> }> {
+  const done = from.service.connect(to.address, code);
+  done.catch(() => {});
+  await settle();
+  return { done };
+}
+
+function requestOf(p: PC) {
+  const request = p.service.status().request;
+  if (request === undefined) throw new Error("許可を待つ要求が無い");
+  return request;
+}
+
+// 出した側が許可するところまで通してつなぐ。許可を待つ前に終われば、その失敗を返す。
+async function join(from: PC, to: PC, code: remote.Code): Promise<void> {
+  const { done } = await start(from, to, code);
+  const request = to.service.status().request;
+  if (request !== undefined) to.service.approve(request.id);
+  await done;
+}
+
 async function connected(): Promise<{ a: PC; b: PC }> {
   const a = pc("a");
   const b = pc("b");
-  await b.service.connect(a.address, await issue(a));
+  await join(b, a, await issue(a));
   return { a, b };
 }
 
@@ -93,6 +127,7 @@ const lastLink = () => {
 
 // 手順を持たない、生の相手。テストが 1 行ずつ送る。
 async function raw(to: PC, o: { anonymous?: boolean } = {}) {
+  secrets.push(hello([]).name);
   const transport = new FakeTransport(net, "raw");
   transport.anonymous = o.anonymous ?? false;
   const conn = await transport.dial(transport.createIdentity(), to.address, new AbortController().signal);
@@ -117,7 +152,7 @@ async function rawHost(reply: (type: string, conn: FakeConn) => unknown) {
     });
   });
   const code = remote.newCode(transport.fingerprint(identity), new Uint8Array(16).fill(200));
-  secrets.push(code.secret, remote.formatCode(code));
+  secrets.push(code.secret, remote.formatCode(code), hello([]).name);
   return { code, address: remote.newAddress("raw") };
 }
 
@@ -135,7 +170,7 @@ describe("つなぐ", () => {
   test("使ったコードと作り直す前のコードは通らず、出した側は 1 行も送らない", async () => {
     const a = pc("a");
     const first = await issue(a);
-    await pc("b").service.connect(a.address, first);
+    await join(pc("b"), a, first);
     const c = pc("c");
     await fails(c.service.connect(a.address, first), "いまの状態ではできません: 相手の PC に届きません");
 
@@ -146,7 +181,7 @@ describe("つなぐ", () => {
     const third = await issue(a);
     await fails(c.service.connect(a.address, second), refused);
     expect(lastLink().accepted.sent).toEqual([]);
-    await c.service.connect(a.address, third);
+    await join(c, a, third);
     expect(names(a)).toEqual(["b の名前", "c の名前"]);
   });
 
@@ -162,7 +197,10 @@ describe("つなぐ", () => {
     const a = pc("a");
     const code = await issue(a);
     const b_c = [pc("b"), pc("c")];
-    const results = await Promise.allSettled(b_c.map((p) => p.service.connect(a.address, code)));
+    const settled = Promise.allSettled(b_c.map((p) => p.service.connect(a.address, code)));
+    await settle();
+    a.service.approve(requestOf(a).id);
+    const results = await settled;
     expect(results.map((r) => r.status).toSorted()).toEqual(["fulfilled", "rejected"]);
     expect(names(a)).toHaveLength(1);
     const loser = results.findIndex((r) => r.status === "rejected");
@@ -185,7 +223,7 @@ describe("つなぐ", () => {
     expect(peer.accepted.sent).toEqual([]);
     expect(peer.accepted.isClosed).toBe(true);
     expect(names(a)).toEqual([]);
-    await pc("b").service.connect(a.address, code);
+    await join(pc("b"), a, code);
     expect(names(a)).toEqual(["b の名前"]);
   });
 
@@ -195,7 +233,12 @@ describe("つなぐ", () => {
     const peer = await raw(a);
     await peer.send({ type: "pair", version: 1, secret: code.secret });
     await peer.send(hello([2]));
-    expect(peer.received.map((line) => (JSON.parse(line) as { type: string }).type)).toEqual(["paired", "hello"]);
+    expect(peer.received.map((line) => JSON.parse(line) as unknown)).toEqual([
+      { type: "paired" },
+      // 許可していないので、この PC の名前は渡さない
+      { type: "hello", protocols: [1], name: "" },
+    ]);
+    expect(a.service.status().request).toBeUndefined();
     expect(peer.conn.isClosed).toBe(true);
     expect(names(a)).toEqual([]);
   });
@@ -213,6 +256,41 @@ describe("つなぐ", () => {
     expect(peer.conn.isClosed).toBe(true);
     // log, info, debug, warn, error の順
     expect(calls()).toEqual([0, 0, 0, 1, 0]);
+  });
+
+  // 本物の接続は、読み始める前に届いた行を、start の中で渡すことがある
+  test("読み始めた時点で pair が届いていても、許可を待つ", async () => {
+    const a = pc("a");
+    const code = await issue(a);
+    const transport = new FakeTransport(net, "raw");
+    const listener = net.listeners.get("a");
+    if (listener === undefined) throw new Error("待ち受けが無い");
+    const onConn = listener.onConn;
+    net.listeners.set("a", {
+      ...listener,
+      onConn: (conn) => {
+        (conn as FakeConn).deliver(JSON.stringify({ type: "pair", version: 1, secret: code.secret }));
+        onConn(conn);
+      },
+    });
+    const conn = await transport.dial(transport.createIdentity(), a.address, new AbortController().signal);
+    conn.start(() => {});
+    conn.send(JSON.stringify(hello([1])));
+    await settle();
+    expect(a.service.status().request?.name).toBe("生の PC");
+  });
+
+  test("合言葉が合ったあとの失敗は、ログに残して切る", async () => {
+    const a = pc("a");
+    const code = await issue(a);
+    const peer = await raw(a);
+    a.events.publish = () => {
+      throw new Error("知らせに失敗した");
+    };
+    await peer.send({ type: "pair", version: 1, secret: code.secret });
+    expect(peer.conn.isClosed).toBe(true);
+    // log, info, debug, warn, error の順
+    expect(logs.map((l) => l.mock.calls.length)).toEqual([0, 0, 0, 1, 0]);
   });
 
   test("入れた側は、相手の指紋がコードと違えば 1 行も送らない", async () => {
@@ -268,7 +346,7 @@ describe("待ち受け", () => {
     const a = pc("a");
     expect(net.listeners.size).toBe(0);
     expect(net.identities).toEqual([]);
-    expect(a.service.status()).toEqual({ code: undefined, addresses: [], peers: [] });
+    expect(a.service.status()).toEqual(idle);
   });
 
   test("コードを作ると待ち受け、10 分でやめる", async () => {
@@ -280,7 +358,7 @@ describe("待ち受け", () => {
     expect(net.listeners.size).toBe(1);
     await clock.advance(1);
     expect(net.listeners.size).toBe(0);
-    expect(a.service.status()).toEqual({ code: undefined, addresses: [], peers: [] });
+    expect(a.service.status()).toEqual(idle);
   });
 
   test("期限のタイマーが遅れても、切れたコードは出さず、つなぎに来た相手を切って待ち受けをやめる", async () => {
@@ -290,7 +368,7 @@ describe("待ち受け", () => {
     clock.jump(remote.codeLifetimeMs - 1);
     expect(a.service.status().code).toBeDefined();
     clock.jump(1);
-    expect(a.service.status()).toEqual({ code: undefined, addresses: [], peers: [] });
+    expect(a.service.status()).toEqual(idle);
     // status は、状態を変えず、知らせも出さない
     expect(net.listeners.size).toBe(1);
     expect(a.events.events()).toHaveLength(published);
@@ -364,11 +442,8 @@ describe("入れた側の上限", () => {
     expect(names(b)).toEqual([]);
   });
 
-  test.each([
-    ["paired", () => undefined],
-    ["相手の hello", (type: string) => (type === "pair" ? { type: "paired" } : undefined)],
-  ])("%s が 10 秒来なければ接続を閉じ、断られたと伝える", async (_, reply) => {
-    const host = await rawHost(reply);
+  test("paired が 10 秒来なければ接続を閉じ、断られたと伝える", async () => {
+    const host = await rawHost(() => undefined);
     const b = pc("b");
     const failed = fails(b.service.connect(host.address, host.code), refused);
     await clock.advance(9_999);
@@ -426,8 +501,8 @@ describe("つながったあと", () => {
 
   test("置き換えた相手は、つながった順の最後に並ぶ", async () => {
     const { a, b } = await connected();
-    await pc("c").service.connect(a.address, await issue(a));
-    await b.service.connect(a.address, await issue(a));
+    await join(pc("c"), a, await issue(a));
+    await join(b, a, await issue(a));
     await settle();
     expect(names(a)).toEqual(["c の名前", "b の名前"]);
   });
@@ -435,7 +510,7 @@ describe("つながったあと", () => {
   test("同じ相手がつなぎ直すと行は 1 つのままで、古い接続が切れても消えない", async () => {
     const { a, b } = await connected();
     const old = lastLink();
-    await b.service.connect(a.address, await issue(a));
+    await join(b, a, await issue(a));
     await settle();
     expect(old.accepted.isClosed).toBe(true);
     expect(old.dialed.isClosed).toBe(true);
@@ -447,7 +522,7 @@ describe("つながったあと", () => {
 
 describe("オフ", () => {
   function nothingLeft(p: PC) {
-    expect(p.service.status()).toEqual({ code: undefined, addresses: [], peers: [] });
+    expect(p.service.status()).toEqual(idle);
     expect(net.open).toBe(0);
     expect(net.listeners.size).toBe(0);
   }
@@ -516,7 +591,7 @@ describe("オフ", () => {
       await settle();
       expect(sentAtStop).toBeDefined();
       expect(lastLink().dialed.sent).toEqual(sentAtStop!);
-      expect(b.service.status()).toEqual({ code: undefined, addresses: [], peers: [] });
+      expect(b.service.status()).toEqual(idle);
       expect(net.open).toBe(0);
       // pair を送る前に止めたなら、出した側のコードの期限のタイマーだけが残る。送ったあとなら、コードは使われている
       expect(clock.pending).toBe(sentAtStop?.length === 0 ? 1 : 0);
@@ -539,7 +614,7 @@ describe("オフ", () => {
     const { a } = await connected();
     const before = await issue(a);
     a.service.stop();
-    expect(a.service.status()).toEqual({ code: undefined, addresses: [], peers: [] });
+    expect(a.service.status()).toEqual(idle);
     expect(net.listeners.size).toBe(0);
     await settle();
     nothingLeft(a);
@@ -549,18 +624,401 @@ describe("オフ", () => {
   });
 });
 
-test("コード、相手、オフで変わるたびに RemoteChanged を発行する", async () => {
+describe("許可", () => {
+  const sentBy = (lines: readonly string[]) => lines.map((line) => (JSON.parse(line) as { type: string }).type);
+
+  // b が a のコードを入れて、許可を待っている状態
+  async function waiting() {
+    const a = pc("a");
+    const b = pc("b");
+    const code = await issue(a);
+    const { done } = await start(b, a, code);
+    const link = lastLink();
+    return { a, b, code, done, link };
+  }
+
+  test("許可するまで、出した側の名前は渡らず、どちらの一覧にも出ない", async () => {
+    const { a, b, done, link } = await waiting();
+    const number = remote.confirmationNumber(b.transport.fingerprint(net.identities[1]));
+    const { id, ...asked } = requestOf(a);
+    expect(typeof id).toBe("string");
+    expect(asked).toEqual({ name: "b の名前", number });
+    expect(b.service.status().waitingNumber).toBe(number);
+    expect(a.service.status().waitingNumber).toBeUndefined();
+    expect(b.service.status().request).toBeUndefined();
+    await clock.advance(30_000);
+    expect([names(a), names(b)]).toEqual([[], []]);
+    expect(link.accepted.sent.join("")).not.toContain("a の名前");
+    // 待つ間は、両側が ping を送る
+    expect(sentBy(link.accepted.sent)).toEqual(["paired", "ping", "ping"]);
+    expect(sentBy(link.dialed.sent)).toEqual(["pair", "hello", "ping", "ping"]);
+
+    a.service.approve(requestOf(a).id);
+    await done;
+    expect([names(a), names(b)]).toEqual([["b の名前"], ["a の名前"]]);
+    expect(a.service.status().request).toBeUndefined();
+    expect(b.service.status().waitingNumber).toBeUndefined();
+    expect(a.service.status().peers[0]?.number).toBe(number);
+    expect(b.service.status().peers[0]?.number).toBe(
+      remote.confirmationNumber(a.transport.fingerprint(net.identities[0])),
+    );
+  });
+
+  type Waiting = Awaited<ReturnType<typeof waiting>>;
+
+  // timers は、残るタイマーの数。作り直すと、新しいコードの期限の 1 つが残る
+  test.each<[string, (w: Waiting) => unknown, string, number]>([
+    ["断る", ({ a }) => a.service.reject(requestOf(a).id), notApproved, 0],
+    ["90 秒たつ", () => clock.advance(90_000), notApproved, 0],
+    ["相手が切る", ({ b }) => b.service.stop(), off, 0],
+    ["この PC をオフにする", ({ a }) => a.service.stop(), notApproved, 0],
+    ["コードを作り直す", ({ a }) => a.service.issueCode(), notApproved, 1],
+  ])("%s と要求が消え、使ったコードは通らない", async (_, act, message, timers) => {
+    const w = await waiting();
+    const failed = fails(w.done, message);
+    const { id } = requestOf(w.a);
+    await act(w);
+    await failed;
+    await settle();
+    expect(w.a.service.status().request).toBeUndefined();
+    expect(w.b.service.status().waitingNumber).toBeUndefined();
+    expect([names(w.a), names(w.b)]).toEqual([[], []]);
+    expect(net.open).toBe(0);
+    expect(clock.pending).toBe(timers);
+    expect(() => w.a.service.approve(id)).toThrow(gone);
+    const again = await pc("c")
+      .service.connect(w.a.address, w.code)
+      .then(
+        () => "ok",
+        () => "failed",
+      );
+    expect(again).toBe("failed");
+    expect(w.a.service.status().request).toBeUndefined();
+  });
+
+  test("89 秒では許可でき、90 秒では許可できない", async () => {
+    const early = await waiting();
+    await clock.advance(89_000);
+    early.a.service.approve(requestOf(early.a).id);
+    await early.done;
+    expect(names(early.a)).toEqual(["b の名前"]);
+    early.a.service.stop();
+
+    net = new FakeNetwork();
+    const late = await waiting();
+    const failed = fails(late.done, notApproved);
+    const { id } = requestOf(late.a);
+    await clock.advance(90_000);
+    await failed;
+    expect(() => late.a.service.approve(id)).toThrow(gone);
+    expect(names(late.a)).toEqual([]);
+  });
+
+  test.each(["approve", "reject"] as const)(
+    "90 秒のタイマーが遅れていても、過ぎた要求は出さず %s できない",
+    async (method) => {
+      const { a, done } = await waiting();
+      const failed = fails(done, notApproved);
+      const { id } = requestOf(a);
+      clock.jump(89_999);
+      expect(a.service.status().request?.id).toBe(id);
+      clock.jump(1);
+      expect(a.service.status().request).toBeUndefined();
+      expect(() => a.service[method](id)).toThrow(gone);
+      await failed;
+      expect(names(a)).toEqual([]);
+    },
+  );
+
+  test("要求の id は要求ごとに違い、前の要求の id では許可できない", async () => {
+    const { a, b, done } = await waiting();
+    const failed = fails(done, notApproved);
+    const first = requestOf(a).id;
+    const { done: second } = await start(b, a, await issue(a));
+    await failed;
+    expect(requestOf(a).id).not.toBe(first);
+    expect(() => a.service.approve(first)).toThrow(gone);
+    expect(() => a.service.reject(first)).toThrow(gone);
+    expect(names(a)).toEqual([]);
+    a.service.approve(requestOf(a).id);
+    await second;
+  });
+
+  test("コードを作り直すと、合言葉は合ったがまだ hello が来ていない接続も閉じる", async () => {
+    const a = pc("a");
+    const code = await issue(a);
+    const peer = await raw(a);
+    await peer.send({ type: "pair", version: 1, secret: code.secret });
+    await a.service.issueCode();
+    await settle();
+    expect(peer.conn.isClosed).toBe(true);
+    expect(net.open).toBe(0);
+  });
+
+  test("出した側は、何も届かなければ 45 秒で要求を消して切る", async () => {
+    const a = pc("a");
+    const code = await issue(a);
+    const peer = await raw(a);
+    await peer.send({ type: "pair", version: 1, secret: code.secret });
+    await peer.send(hello([1]));
+    await clock.advance(44_999);
+    expect(a.service.status().request).toBeDefined();
+    await clock.advance(1);
+    expect(a.service.status().request).toBeUndefined();
+    expect(net.open).toBe(0);
+    expect(clock.pending).toBe(0);
+  });
+
+  const pairedOnly = (type: string) => (type === "pair" ? { type: "paired" } : undefined);
+
+  test("入れた側は、出した側が hello を返さなければ 100 秒で終わる", async () => {
+    const host = await rawHost(pairedOnly);
+    const b = pc("b");
+    const failed = fails(b.service.connect(host.address, host.code), notApproved);
+    await settle();
+    // 出した側は ping だけを送り続ける
+    for (let i = 0; i < 6; i++) {
+      await clock.advance(15_000);
+      lastLink().accepted.send('{"type":"ping"}');
+    }
+    await clock.advance(9_999);
+    expect(net.open).toBe(2);
+    await clock.advance(1);
+    await failed;
+    expect(net.open).toBe(0);
+    expect(clock.pending).toBe(0);
+    expect(b.service.status()).toEqual(idle);
+  });
+
+  test("入れた側は、paired のあと何も届かなければ 45 秒で切る", async () => {
+    const host = await rawHost(pairedOnly);
+    const b = pc("b");
+    const failed = fails(b.service.connect(host.address, host.code), notApproved);
+    await clock.advance(44_999);
+    expect(net.open).toBe(2);
+    await clock.advance(1);
+    await failed;
+    expect(net.open).toBe(0);
+    expect(clock.pending).toBe(0);
+  });
+
+  test("paired のあとに相手が閉じたら、許可されなかったと伝える", async () => {
+    const host = await rawHost((type, conn) => (type === "pair" ? { type: "paired" } : conn.close()));
+    await fails(pc("b").service.connect(host.address, host.code), notApproved);
+  });
+
+  // v2026.12.30.002 の入れた側は、paired のあと hello を送り、10 秒で返事が無ければ切る。
+  // 逆向き(その版が出した側)は、hello をすぐ返す rawHost のテストで確かめている。
+  test("前の版の入れた側は、許可の前に自分から切り、要求が消える", async () => {
+    const a = pc("a");
+    const code = await issue(a);
+    const peer = await raw(a);
+    await peer.send({ type: "pair", version: 1, secret: code.secret });
+    await peer.send(hello([1]));
+    await clock.advance(10_000);
+    expect(sentBy(peer.received)).toEqual(["paired"]);
+    peer.conn.close();
+    await settle();
+    expect(a.service.status().request).toBeUndefined();
+    expect(clock.pending).toBe(0);
+  });
+
+  test("前の版の出した側とは、許可なしでつながる", async () => {
+    const host = await rawHost(answer);
+    const b = pc("b");
+    await b.service.connect(host.address, host.code);
+    expect(names(b)).toEqual(["生の PC"]);
+    expect(b.service.status().waitingNumber).toBeUndefined();
+  });
+});
+
+describe("OS の通知", () => {
+  // b が a のコードを入れて、許可を待つところまで進める
+  async function ask(b: PC, a: PC) {
+    return start(b, a, await issue(a));
+  }
+
+  test("窓が前に無いときに要求が来たら、要求の id で 1 回だけ知らせる", async () => {
+    const a = pc("a");
+    const b = pc("b");
+    const { done } = await ask(b, a);
+    const { id } = requestOf(a);
+    await clock.advance(60_000);
+    expect(a.notified).toEqual([id]);
+    a.service.approve(id);
+    await done;
+    expect(a.notified).toEqual([id]);
+    // 入れた側は知らせない
+    expect(b.notified).toEqual([]);
+  });
+
+  test("知らせる時点で、要求は状態に出ていて RemoteChanged も出ている", async () => {
+    const a = pc("a");
+    const seen: unknown[] = [];
+    a.notified.push = () => {
+      seen.push([a.service.status().request?.name, a.events.events().length]);
+      return 0;
+    };
+    await ask(pc("b"), a);
+    // コードを作った、使った、要求が来た
+    expect(seen).toEqual([["b の名前", 3]]);
+  });
+
+  test("窓が前にあれば知らせず、そのあと後ろに回っても知らせない", async () => {
+    const a = pc("a");
+    a.window.focused = true;
+    await ask(pc("b"), a);
+    a.window.focused = false;
+    await clock.advance(30_000);
+    expect(a.notified).toEqual([]);
+  });
+
+  test("要求ごとに、違う id で知らせる", async () => {
+    const a = pc("a");
+    const b = pc("b");
+    await ask(b, a);
+    await ask(b, a);
+    expect(a.notified).toHaveLength(2);
+    expect(new Set(a.notified).size).toBe(2);
+  });
+
+  test("番号が合わない相手は、知らせない", async () => {
+    const a = pc("a");
+    const code = await issue(a);
+    const peer = await raw(a);
+    await peer.send({ type: "pair", version: 1, secret: code.secret });
+    await peer.send(hello([2]));
+    expect(a.notified).toEqual([]);
+  });
+
+  test("通知に失敗しても、要求と接続は残り、許可できる", async () => {
+    const a = pc("a");
+    a.notified.push = () => {
+      throw new Error("通知を出せません");
+    };
+    const { done } = await ask(pc("b"), a);
+    a.service.approve(requestOf(a).id);
+    await done;
+    expect(names(a)).toEqual(["b の名前"]);
+    // log, info, debug, warn, error の順
+    expect(logs.map((l) => l.mock.calls.length)).toEqual([0, 0, 0, 1, 0]);
+  });
+});
+
+describe("2 台が互いのコードを入れる", () => {
+  // small が指紋の小さいほう(鍵を先に作る)
+  async function both() {
+    const small = pc("a");
+    const large = pc("b");
+    const smallCode = await issue(small);
+    const largeCode = await issue(large);
+    // 鍵の番号が指紋になる
+    expect(small.transport.fingerprint(net.identities[0]) < large.transport.fingerprint(net.identities[1])).toBe(true);
+    const { done: toSmall } = await start(large, small, smallCode);
+    const { done: toLarge } = await start(small, large, largeCode);
+    return { small, large, done: [toSmall, toLarge] };
+  }
+
+  // 両側が開いたままの接続
+  function alive() {
+    return net.links.filter((l) => !l.accepted.isClosed && !l.dialed.isClosed);
+  }
+
+  async function oneEach(small: PC, large: PC, done: Promise<void>[]) {
+    await Promise.all(done);
+    await settle();
+    expect([names(small), names(large)]).toEqual([["b の名前"], ["a の名前"]]);
+    expect([small.service.status().request, large.service.status().request]).toEqual([undefined, undefined]);
+    expect([small.service.status().waitingNumber, large.service.status().waitingNumber]).toEqual([
+      undefined,
+      undefined,
+    ]);
+    expect(net.open).toBe(2);
+    expect(alive()).toHaveLength(1);
+  }
+
+  test.each(["small", "large"] as const)(
+    "返事が届く前に両方が許可すると(%s が先)、指紋の小さいほうが出した接続が残る",
+    async (first) => {
+      const { small, large, done } = await both();
+      const order = first === "small" ? [small, large] : [large, small];
+      const ids = order.map((p) => requestOf(p).id);
+      order.forEach((p, i) => p.service.approve(ids[i]));
+      await oneEach(small, large, done);
+      // net.links の 0 本目が、small の出した接続
+      expect(alive()).toEqual([net.links[0]]);
+    },
+  );
+
+  test.each(["small", "large"] as const)(
+    "%s の許可が先に届くと、もう片方の要求は消え、許可した接続が残る",
+    async (first) => {
+      const { small, large, done } = await both();
+      const [one, other] = first === "small" ? [small, large] : [large, small];
+      const { id } = requestOf(other);
+      one.service.approve(requestOf(one).id);
+      await settle();
+      expect(() => other.service.approve(id)).toThrow(gone);
+      await oneEach(small, large, done);
+      expect(alive()).toEqual([net.links[first === "small" ? 0 : 1]]);
+    },
+  );
+
+  test("残らない接続が切れた知らせが、残る接続の hello より先に届いても、残る接続がつながる", async () => {
+    const { small, large, done } = await both();
+    // net.links の 0 本目が small の出した接続で、dialed が large の端
+    const kept = net.links[0];
+    if (kept === undefined) throw new Error("接続が無い");
+    kept.dialed.hold();
+    const ids = [requestOf(small).id, requestOf(large).id];
+    small.service.approve(ids[0]);
+    large.service.approve(ids[1]);
+    await settle();
+    // large は、自分が出した接続が切れて、いったん相手がいなくなる
+    expect(names(large)).toEqual([]);
+    kept.dialed.release();
+    await oneEach(small, large, done);
+    expect(alive()).toEqual([kept]);
+  });
+
+  test("つながっているときに、指紋の大きいほうが出した接続を許可しても、前の接続が残る", async () => {
+    const { a, b } = await connected();
+    const before = alive();
+    await join(a, b, await issue(b));
+    await settle();
+    expect(alive()).toEqual(before);
+    expect([names(a), names(b)]).toEqual([["b の名前"], ["a の名前"]]);
+    expect(net.open).toBe(2);
+  });
+});
+
+test("コード、要求、相手、オフで変わるたびに RemoteChanged を発行する", async () => {
   const a = pc("a");
   const b = pc("b");
   const count = (p: PC) => p.events.events().filter((e) => e.type === "RemoteChanged").length;
   const code = await issue(a);
   expect(count(a)).toBe(1);
-  await b.service.connect(a.address, code);
-  // コードを使った、相手が増えた
+  const { done } = await start(b, a, code);
+  // コードを使った、要求が来た
   expect(count(a)).toBe(3);
+  // 許可を待ち始めた
   expect(count(b)).toBe(1);
-  b.service.stop();
-  await settle();
+  a.service.approve(requestOf(a).id);
+  await done;
+  // 相手が増えた
   expect(count(a)).toBe(4);
   expect(count(b)).toBe(2);
+  b.service.stop();
+  await settle();
+  expect(count(a)).toBe(5);
+  expect(count(b)).toBe(3);
+
+  // 要求が消えたことと、待つのが終わったことも知らせる
+  b.service.start();
+  const second = await start(b, a, await issue(a));
+  const failed = fails(second.done, notApproved);
+  const before = [count(a), count(b)];
+  a.service.reject(requestOf(a).id);
+  await failed;
+  expect([count(a), count(b)]).toEqual([before[0] + 1, before[1] + 1]);
 });

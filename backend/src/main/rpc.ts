@@ -89,6 +89,8 @@ export function handlers(
     remoteStatus: wrap(() => s.remoteStatus()),
     issueRemoteCode: wrap(() => s.issueRemoteCode()),
     connectRemote: wrap((p) => s.connectRemote(p.address, p.code)),
+    approveRemote: wrap((p) => s.approveRemote(p.id)),
+    rejectRemote: wrap((p) => s.rejectRemote(p.id)),
     checkLocation: wrap((p) => s.checkLocation(p.path)),
     suggestedRepoRoot: wrap(() => s.suggestedRepoRoot()),
     pickFolder: wrap(() => s.pickFolder()),

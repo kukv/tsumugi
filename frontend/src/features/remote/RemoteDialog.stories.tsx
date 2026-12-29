@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { screen, userEvent } from "storybook/test";
 import { ApiError } from "../../api/client";
 import { failing } from "../../testing/fakeApi";
-import { sampleActiveRemote } from "../../testing/samples";
+import { sampleActiveRemote, sampleRemote } from "../../testing/samples";
 import { withApi } from "../../testing/StoryProviders";
 import { RemoteDialog } from "./RemoteDialog";
 
@@ -20,9 +20,11 @@ export const 通常: Story = {
   decorators: [
     withApi({
       remoteStatus: async () => ({
-        code: "",
-        addresses: [],
-        peers: [...sampleActiveRemote.peers, { id: "peer-2", name: "long-pc-name-".repeat(5).slice(0, 64) }],
+        ...sampleRemote,
+        peers: [
+          ...sampleActiveRemote.peers,
+          { id: "peer-2", name: "long-pc-name-".repeat(5).slice(0, 64), number: "" },
+        ],
       }),
     }),
   ],

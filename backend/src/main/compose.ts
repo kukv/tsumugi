@@ -164,6 +164,8 @@ export async function compose(host: Host, sys: System): Promise<Composed> {
       host.bringToFront();
       host.send("attentionOpen", requestData(r));
     },
+    // ポップアップは画面がもう出しているので、窓を前に出すだけ
+    onOpenRemote: () => host.bringToFront(),
   });
   const badge = new DockBadge(host.dock);
   const watcher = new Watcher({ tasks: store.tasks(), notifier, badge, focused: host.focused });
@@ -230,6 +232,8 @@ export async function compose(host: Host, sys: System): Promise<Composed> {
       const timer = setTimeout(fn, ms);
       return () => clearTimeout(timer);
     },
+    focused: host.focused,
+    notify: (id) => notifier.notifyRemote(id),
   });
   const settingsService = new SettingsService({
     r: store.settings(),

@@ -71,6 +71,30 @@ describe("parseMessage", () => {
     // 切ったあとの末尾に空白を残さない
     expect(name(`  ${"a".repeat(63)} b`)).toMatchObject({ name: "a".repeat(63) });
   });
+
+  test("相手の名前は、表示されない文字だけなら名前が無いものにする", () => {
+    const name = (raw: string) => parse({ type: "hello", protocols: [1], name: raw });
+    // ハングルの埋め草、点字の空白、結合を止める文字
+    for (const raw of ["\u3164", "\u2800\u2800", "\u115f\u1160\uffa0", "\u034f \u3164"]) {
+      expect(name(raw)).toMatchObject({ name: "名前の分からない PC" });
+    }
+    expect(name("a\u3164b\u2800")).toMatchObject({ name: "ab" });
+  });
+
+  test("相手の名前の重ねる記号は、続けて 3 つまでにする", () => {
+    const name = (raw: string) => parse({ type: "hello", protocols: [1], name: raw });
+    const mark = "\u0301";
+    expect(name(`a${mark.repeat(30)}b${mark.repeat(4)}`)).toMatchObject({
+      name: `a${mark.repeat(3)}b${mark.repeat(3)}`,
+    });
+    // 見えない文字を挟んでも、続いているものとして数える
+    expect(name(`a${mark.repeat(3)}\u034f${mark.repeat(3)}`)).toMatchObject({ name: `a${mark.repeat(3)}` });
+  });
+
+  // 「接続中」は一覧の行が足す語なので、名前に含まれていても書き換えない
+  test("相手の名前に「接続中」があっても、そのまま持つ", () => {
+    expect(parse({ type: "hello", protocols: [1], name: "pc 接続中" })).toMatchObject({ name: "pc 接続中" });
+  });
 });
 
 test("negotiate は共通で一番大きい番号を選び、無ければ更新する側を示す", () => {

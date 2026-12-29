@@ -76,3 +76,17 @@ export function useAgentEvents(onOpen: (target: OpenTarget) => void): void {
     };
   }, [events, queryClient]);
 }
+
+// リモート接続の変化だけを受けて取り直す。許可を待つ相手は、シェルを出していないとき(初回の設定画面)にも出すので、
+// useAgentEvents とは別に使う
+export function useRemoteEvents(): void {
+  const { events } = useApp();
+  const queryClient = useQueryClient();
+  useEffect(
+    () =>
+      events((e) => {
+        if (e.type === "remote") void queryClient.invalidateQueries({ queryKey: queryKeys.remote });
+      }),
+    [events, queryClient],
+  );
+}

@@ -3,15 +3,35 @@ import { useEffect, useRef } from "react";
 import { useApp } from "../../app/AppProviders";
 import { showErrorNotice } from "../../app/notice";
 import { queryKeys } from "../../app/queryKeys";
+import { useSettings } from "../settings/useSettings";
 
-// いま有効な接続コード、この PC のアドレス、つながっている相手。変化は remote のイベントで取り直す
-export function useRemoteStatus() {
+// いま有効な接続コード、この PC のアドレス、つながっている相手、許可を待つ相手。変化は remote のイベントで取り直す
+export function useRemoteStatus({ enabled = true } = {}) {
   const { api } = useApp();
   return useQuery({
     queryKey: queryKeys.remote,
     queryFn: () => api.remoteStatus(),
-    // スリープすると期限切れの知らせが遅れ、切れたコードが残りうるので、コードがある間は読み直す
-    refetchInterval: (query) => (query.state.data?.code ? 30_000 : false),
+    enabled,
+    // スリープすると期限切れの知らせが遅れ、切れたコードや要求が残りうるので、どちらかがある間は読み直す
+    refetchInterval: (query) => (query.state.data?.code || query.state.data?.request ? 30_000 : false),
+  });
+}
+
+// この PC の許可を待つ相手。設定がオンのときだけ問い合わせる(読み込み中と読めないときは、オフと同じに扱う)
+export function useRemoteRequest() {
+  const remote = useSettings().data?.remote ?? false;
+  const status = useRemoteStatus({ enabled: remote });
+  return remote ? (status.data?.request ?? null) : null;
+}
+
+// 許可するか断る。要求がもう無くて失敗することもあるので、どちらでも取り直す
+export function useAnswerRemote() {
+  const { api } = useApp();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, approve }: { id: string; approve: boolean }) =>
+      approve ? api.approveRemote(id) : api.rejectRemote(id),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: queryKeys.remote }),
   });
 }
 

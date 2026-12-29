@@ -84,6 +84,8 @@ function RenameField({ task, onEnd, onLeaveByKey }: { task: TaskView; onEnd: () 
       onBlur={(e) => {
         // 窓がフォーカスを失っただけなら、欄は activeElement のまま。まだ決めない
         if (document.activeElement === e.currentTarget) return;
+        // 答えるまで閉じられないダイアログへ移っただけでも、まだ決めない。消えると欄に戻る
+        if (e.relatedTarget instanceof Element && e.relatedTarget.closest("[data-blocking-dialog]")) return;
         const title = e.currentTarget.value.trim();
         if (title !== task.title) rename.mutate(title);
         onEnd();

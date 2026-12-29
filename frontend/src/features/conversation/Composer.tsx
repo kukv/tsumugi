@@ -35,7 +35,7 @@ const focusDelay = 80;
 function canTakeFocus(): boolean {
   return (
     !document.activeElement?.matches("input, textarea, [data-request]") &&
-    document.querySelector('[role="dialog"]') === null
+    document.querySelector('[role="dialog"], [role="alertdialog"]') === null
   );
 }
 

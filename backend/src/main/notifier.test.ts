@@ -62,6 +62,7 @@ function notice(): attention.Notice {
 }
 
 function ignoreOpen(_r: attention.Request): void {}
+function onOpenRemote(): void {}
 
 let infoed: Mock<typeof console.info>;
 let logged: Mock<typeof console.error>;
@@ -79,7 +80,7 @@ afterEach(() => {
 describe("TestNotifierSend", () => {
   test("NotifierSend", async () => {
     const c = new FakeNotifications();
-    const n = new Notifier({ notifications: c, onOpen: ignoreOpen });
+    const n = new Notifier({ notifications: c, onOpen: ignoreOpen, onOpenRemote });
     n.start();
     expect(c.listeners).toHaveLength(1);
     expect(infoed).toHaveBeenCalledTimes(1);
@@ -126,7 +127,7 @@ describe("TestNotifierOpen", () => {
     test(tt.name, () => {
       const c = new FakeNotifications();
       const opened: attention.Request[] = [];
-      const n = new Notifier({ notifications: c, onOpen: (r) => opened.push(r) });
+      const n = new Notifier({ notifications: c, onOpen: (r) => opened.push(r), onOpenRemote });
       n.start();
 
       const click: Click = { id: noticeID, data: userInfo(), actionIdentifier: "default" };
@@ -144,7 +145,7 @@ describe("TestNotifierUnavailable", () => {
   test("NotifierUnavailable", async () => {
     const c = new FakeNotifications();
     c.fail = new Error("通知を出せません");
-    const n = new Notifier({ notifications: c, onOpen: ignoreOpen });
+    const n = new Notifier({ notifications: c, onOpen: ignoreOpen, onOpenRemote });
     n.start();
     await expect(n.notify(notice())).resolves.toBeUndefined();
     await expect(n.withdraw(notice().request)).resolves.toBeUndefined();
@@ -156,7 +157,7 @@ describe("Notifier", () => {
   test("押された通知のデータがオブジェクトでなければ無視する", () => {
     const c = new FakeNotifications();
     const opened: attention.Request[] = [];
-    const n = new Notifier({ notifications: c, onOpen: (r) => opened.push(r) });
+    const n = new Notifier({ notifications: c, onOpen: (r) => opened.push(r), onOpenRemote });
     n.start();
     for (const data of [null, "x", 1, true, [noticeTaskID, noticeAgentID, "r1"]]) {
       c.click({ id: noticeID, data, actionIdentifier: "default" });
@@ -168,7 +169,7 @@ describe("Notifier", () => {
   test("start を 2 度呼んでも受け手は 1 つで、押された通知を 1 度だけ開く", () => {
     const c = new FakeNotifications();
     const opened: attention.Request[] = [];
-    const n = new Notifier({ notifications: c, onOpen: (r) => opened.push(r) });
+    const n = new Notifier({ notifications: c, onOpen: (r) => opened.push(r), onOpenRemote });
     n.start();
     n.start();
     expect(c.listeners).toHaveLength(1);
@@ -181,6 +182,7 @@ describe("Notifier", () => {
     const c = new FakeNotifications();
     const n = new Notifier({
       notifications: c,
+      onOpenRemote,
       // oxlint-disable-next-line typescript/no-misused-promises -- async を渡されたときの振る舞いを確かめる
       onOpen: async () => {
         throw new Error("窓がありません");
@@ -198,6 +200,7 @@ describe("Notifier", () => {
     const c = new FakeNotifications();
     const n = new Notifier({
       notifications: c,
+      onOpenRemote,
       onOpen: () => {
         throw new Error("窓がありません");
       },
@@ -217,7 +220,7 @@ describe("Notifier", () => {
     const c = new FakeNotifications();
     c.fail = new Error("署名がありません");
     const dock = new FakeDock();
-    const n = new Notifier({ notifications: c, onOpen: ignoreOpen });
+    const n = new Notifier({ notifications: c, onOpen: ignoreOpen, onOpenRemote });
     n.start();
     const w = new Watcher({ tasks, notifier: n, badge: new DockBadge(dock), focused: () => false, closeTimeoutMs: 50 });
     try {
@@ -245,6 +248,61 @@ describe("Notifier", () => {
     } finally {
       await w.close();
     }
+  });
+});
+
+describe("リモート接続の通知", () => {
+  function started(onRemote: () => void = () => {}) {
+    const c = new FakeNotifications();
+    const opened: attention.Request[] = [];
+    const n = new Notifier({ notifications: c, onOpen: (r) => opened.push(r), onOpenRemote: onRemote });
+    n.start();
+    return { c, n, opened };
+  }
+
+  test("決まった文だけを出し、ID は要求ごと、起動ごとに違う", () => {
+    const { c, n } = started();
+    n.notifyRemote("1");
+    n.notifyRemote("2");
+    const shown = { title: "別の PC が接続の許可を待っています", body: "", data: { kind: "remote" } } as const;
+    // ID は下で確かめる。残りは丸ごと比べる(相手の名前などの項目が増えたら落ちる)
+    expect(c.shown.map((o) => ({ ...o, id: "" }))).toEqual([
+      { id: "", ...shown },
+      { id: "", ...shown },
+    ]);
+    expect(c.shown[0]?.id).toMatch(/^remote\/.+\/1$/);
+    expect(c.shown[1]?.id).toMatch(/^remote\/.+\/2$/);
+    expect(c.shown[0]?.id).not.toBe(c.shown[1]?.id);
+
+    // 再起動すると要求の番号は 1 に戻る。同じ ID だと、macOS に残っている前の通知を置き換えてしまう
+    const restarted = started();
+    restarted.n.notifyRemote("1");
+    expect(restarted.c.shown[0]?.id).not.toBe(c.shown[0]?.id);
+  });
+
+  test("押すと窓を前に出すだけで、返事待ちとしては開かない", () => {
+    let fronted = 0;
+    const { c, n, opened } = started(() => fronted++);
+    n.notifyRemote("1");
+    // macOS を通って返る形(JSON を読み直したもの)
+    const data: unknown = JSON.parse(JSON.stringify(c.shown[0]?.data));
+    c.click({ id: "remote/1", data, actionIdentifier: "default" });
+    expect(fronted).toBe(1);
+    expect(opened).toEqual([]);
+    expect(logged).not.toHaveBeenCalled();
+  });
+
+  test("通知を出せなくても、窓を出せなくても、投げずにログに残す", () => {
+    const { c, n } = started(() => {
+      throw new Error("窓がありません");
+    });
+    c.fail = new Error("通知を出せません");
+    expect(() => n.notifyRemote("1")).not.toThrow();
+    const id = c.shown[0]?.id;
+    expect(id).toMatch(/\/1$/);
+    expect(logged).toHaveBeenCalledWith("通知を出せません", { id, err: "通知を出せません" });
+    expect(() => c.click({ id: "remote/1", data: { kind: "remote" }, actionIdentifier: "default" })).not.toThrow();
+    expect(logged).toHaveBeenCalledWith("押された通知を開けません", { id: "remote/1", err: "窓がありません" });
   });
 });
 

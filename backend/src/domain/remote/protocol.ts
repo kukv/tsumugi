@@ -24,9 +24,14 @@ function decode(line: string): unknown {
   }
 }
 
-// 相手の名前は画面に出すので、見えない文字と前後の空白を除いて切る。
+// 相手の名前は画面に出すので、見えない文字と前後の空白を除き、重ねる記号を減らして切る。
 function cleanName(raw: string): string {
-  const visible = raw.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Cs}]/gu, "").replace(/^\p{Zs}+/u, "");
+  const visible = raw
+    // 点字の空白は、表示されない文字の分類に入らないので足す
+    .replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Cs}\p{Default_Ignorable_Code_Point}\u2800]/gu, "")
+    // 重ねる記号が続くと、ほかの行にはみ出して表示される
+    .replace(/(\p{M}{3})\p{M}+/gu, "$1")
+    .replace(/^\p{Zs}+/u, "");
   // 切った位置が空白の後ろになることがあるので、末尾は切ってから落とす
   const name = [...visible]
     .slice(0, maxNameLength)

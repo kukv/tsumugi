@@ -12,7 +12,9 @@ import { useSaveLocations, useSetRemote, useSettings } from "./useSettings";
 type Props = { open: boolean; onOpenChange: (open: boolean) => void };
 
 // 設定(置き場所とリモート接続)。保存の失敗は欄の下に出す。
-// どちらも変えたときだけ保存し、置き場所を先にする(置き場所は変えても、すでにあるワークスペースやタスクのファイルは動かさない)
+// 置き場所は変えたときだけ保存する(置き場所は変えても、すでにあるワークスペースやタスクのファイルは動かさない)。
+// リモート接続はチェックを触ったら保存する。失敗のあとに取り直すと画面の値が選んだ値と同じになりうるので、比べない。
+// オフは置き場所より先に送り(置き場所の保存に失敗しても切れるように)、オンは置き場所のあとに送る
 export function SettingsDialog({ open, onOpenChange }: Props) {
   // 閉じている間は描かず、開くたびに保存されている値から始める
   return open ? <SettingsContent onOpenChange={onOpenChange} /> : null;
@@ -35,19 +37,21 @@ function SettingsContent({ onOpenChange }: { onOpenChange: (open: boolean) => vo
   const setRemote = useSetRemote();
   const pending = saveLocations.isPending || setRemote.isPending;
   const error = saveLocations.error ?? setRemote.error;
+  // 欄を変えたときと保存を押し直したときは、前の保存の失敗は消す
+  const resetErrors = () => {
+    if (saveLocations.isError) saveLocations.reset();
+    if (setRemote.isError) setRemote.reset();
+  };
   const submit = async () => {
+    resetErrors();
     try {
+      if (editedRemote === false) await setRemote.mutateAsync(false);
       if (editedLocations) await saveLocations.mutateAsync(editedLocations);
-      if (editedRemote !== null && editedRemote !== settings.data?.remote) await setRemote.mutateAsync(editedRemote);
+      if (editedRemote === true) await setRemote.mutateAsync(true);
       onOpenChange(false);
     } catch {
       // 理由は欄の下に出す
     }
-  };
-  // 欄を変えたら、前の保存の失敗は消す
-  const resetErrors = () => {
-    if (saveLocations.isError) saveLocations.reset();
-    if (setRemote.isError) setRemote.reset();
   };
   const changeLocations = (next: Locations) => {
     setEditedLocations(next);

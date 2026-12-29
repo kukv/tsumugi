@@ -6,7 +6,7 @@ import { clearNotice, useNotice } from "../../app/notice";
 import { Shell } from "../../app/Shell";
 import { failing, fakeApi, pending } from "../../testing/fakeApi";
 import { renderWithApi } from "../../testing/render";
-import { sampleActiveRemote, sampleSettings } from "../../testing/samples";
+import { sampleActiveRemote, sampleRemote, sampleSettings } from "../../testing/samples";
 import { RemoteDialog } from "./RemoteDialog";
 
 afterEach(() => {
@@ -86,7 +86,7 @@ test("オンならサイドバーのボタンからダイアログが開き、�
 });
 
 test("コードを作成すると、コードとアドレスが出てコピーできる", async () => {
-  let status: RemoteView = { code: "", addresses: [], peers: [] };
+  let status: RemoteView = { code: "", addresses: [], peers: [], request: null, waitingNumber: null };
   const issueRemoteCode = vi.fn(async () => {
     status = offer;
   });
@@ -120,7 +120,7 @@ test("コードが無くなったら消える", async () => {
   const { queryClient } = open({ remoteStatus: async () => status });
   expect(await screen.findByText(code)).toBeTruthy();
 
-  status = { code: "", addresses: [], peers: [] };
+  status = { code: "", addresses: [], peers: [], request: null, waitingNumber: null };
   await act(() => queryClient.invalidateQueries({ queryKey: ["remote"] }));
   await waitFor(() => expect(screen.queryByText(code)).toBeNull());
   expect(screen.queryByRole("list", { name: "この PC のアドレス" })).toBeNull();
@@ -287,7 +287,7 @@ test("開いたまま失敗したら、理由はダイアログの中だけに�
 });
 
 test("成功したら「アドレス」の欄へ移り、相手の一覧の変化は読み上げる", async () => {
-  let status: RemoteView = { code: "", addresses: [], peers: [] };
+  let status: RemoteView = { code: "", addresses: [], peers: [], request: null, waitingNumber: null };
   const { user } = open({
     remoteStatus: async () => status,
     connectRemote: async () => {
@@ -315,7 +315,7 @@ test("コードがある間だけ 30 秒ごとに読み直し、期限の切れ�
   expect(screen.getByText(code)).toBeTruthy();
 
   // 知らせが来ないまま、期限が切れる
-  status = { code: "", addresses: [], peers: [] };
+  status = { code: "", addresses: [], peers: [], request: null, waitingNumber: null };
   await advance(29_000);
   expect(remoteStatus).toHaveBeenCalledTimes(1);
   await advance(1_000);
@@ -342,16 +342,22 @@ test("読み直しに失敗しても、出ている内容を消さない", async
   expect(screen.getByText(code)).toBeTruthy();
 });
 
-test("つながっている相手を「接続中」と出す。名前の文字はそのまま出す", async () => {
-  const name = `<b>${"long-pc-name-".repeat(4)}</b>`;
+test("相手は、名前とは別の行に「接続中」と確認番号を出す。名前の文字はそのまま出す", async () => {
+  // 状態に見える文を入れた名前
+  const name = `<b>接続中 ${"long-pc-name-".repeat(4)}</b>`;
   open({
     remoteStatus: async () => ({
       ...sampleActiveRemote,
-      peers: [...sampleActiveRemote.peers, { id: "peer-2", name }],
+      peers: [...sampleActiveRemote.peers, { id: "peer-2", name, number: "0000 1111 2222 3333" }],
     }),
   });
   const peers = within(await region("相手の PC"));
-  expect(peers.getAllByRole("listitem").map((li) => li.textContent)).toEqual(["windows-pc 接続中", `${name} 接続中`]);
+  // 1 行目は相手が決めた名前だけ、2 行目が状態と確認番号
+  expect(peers.getAllByRole("listitem").map((li) => Array.from(li.children, (child) => child.textContent))).toEqual([
+    ["windows-pc", "接続中 確認番号 a1b2 c3d4 e5f6 a7b8"],
+    [name, "接続中 確認番号 0000 1111 2222 3333"],
+  ]);
+  expect(peers.getByText(name).getAttribute("title")).toBe(name);
   expect(peers.queryByText("つながっている PC はありません")).toBeNull();
 });
 
@@ -363,7 +369,7 @@ test("相手がいなければ、そう出す", async () => {
 });
 
 test.each<[string, RemoteView]>([
-  ["相手がいなくても", { code: "", addresses: [], peers: [] }],
+  ["相手がいなくても", { code: "", addresses: [], peers: [], request: null, waitingNumber: null }],
   ["相手がいても", sampleActiveRemote],
 ])("%s、切れたら新しいコードが要ることと、切り方を出す", async (_, status) => {
   open({ remoteStatus: async () => status });
@@ -384,4 +390,30 @@ test("状態を読めなければ理由を出し、再試行で出る", async ()
   expect(await screen.findByText("予期しないエラーが起きました")).toBeTruthy();
   await user.click(button("再試行"));
   expect(await region("相手の PC")).toBeTruthy();
+});
+
+test("相手の許可を待つ間は、この PC の確認番号を読み上げる。閉じて開き直しても出て、終われば消える", async () => {
+  let status: RemoteView = { ...sampleRemote, waitingNumber: null };
+  const api = { remoteStatus: async () => status };
+  const first = open(api);
+  const connect = within(await region("相手の PC につなぐ"));
+  expect(connect.queryByText(/確認番号/)).toBeNull();
+  // 読み上げの範囲は、出す前から置いておく
+  const live = (await region("相手の PC につなぐ")).querySelector('[aria-live="polite"]');
+  expect(live).not.toBeNull();
+
+  status = { ...sampleRemote, waitingNumber: "a1b2 c3d4 e5f6 a7b8" };
+  await act(() => first.queryClient.invalidateQueries({ queryKey: ["remote"] }));
+  const note = await connect.findByText("相手の PC で 90 秒以内に許可してください");
+  expect(live?.contains(note)).toBe(true);
+  expect(live?.contains(connect.getByText("この PC の確認番号 a1b2 c3d4 e5f6 a7b8"))).toBe(true);
+
+  first.unmount();
+  const second = open(api);
+  expect(await screen.findByText("この PC の確認番号 a1b2 c3d4 e5f6 a7b8")).toBeTruthy();
+
+  status = sampleRemote;
+  await act(() => second.queryClient.invalidateQueries({ queryKey: ["remote"] }));
+  await waitFor(() => expect(screen.queryByText(/確認番号/)).toBeNull());
+  expect(screen.queryByText("相手の PC で 90 秒以内に許可してください")).toBeNull();
 });

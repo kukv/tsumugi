@@ -75,6 +75,10 @@ export function Popover({ label, trigger, open, onOpenChange, align = "start", w
           collisionPadding={8}
           onOpenAutoFocus={onOpenAutoFocus}
           onCloseAutoFocus={onCloseAutoFocus}
+          // 答えるまで閉じられないダイアログが手前に出たときは、閉じない。ほかへ移ったときは今までどおり閉じる
+          onFocusOutside={(e) => {
+            if (e.target instanceof Element && e.target.closest("[data-blocking-dialog]")) e.preventDefault();
+          }}
           style={{ ...noDrag, width }}
           className="z-50 flex max-h-[70vh] flex-col overflow-y-auto rounded-card border border-edge bg-surface-3 p-1.5 text-ui text-ink shadow-overlay outline-none motion-safe:animate-pop"
         >

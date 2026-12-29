@@ -14,6 +14,7 @@ import { pcName } from "../infra/remotelink/host";
 import { clientOptions, Tls } from "../infra/remotelink/link";
 import type { RemoteView } from "../rpc/views";
 import { type Composed, compose, type Host, type System } from "./compose";
+import type { NotificationClick, NotificationOptions } from "./notifier";
 
 // 2 台分を compose で組み立て、画面の要求だけで別の PC とつなぐ流れを確かめる。
 // 偽の Transport と、本物の Tls(127.0.0.1)の両方で流す。
@@ -22,7 +23,7 @@ const off = {
   ok: false,
   error: { code: "conflict", message: "いまの状態ではできません: リモート接続がオフです" },
 } as const;
-const empty: RemoteView = { code: "", addresses: [], peers: [] };
+const empty: RemoteView = { code: "", addresses: [], peers: [], request: null, waitingNumber: null };
 
 const dirs: string[] = [];
 const pcs: PC[] = [];
@@ -70,6 +71,11 @@ type PC = {
   readonly dir: string;
   readonly c: Composed;
   readonly transport: Transport;
+  // 出した OS の通知と、それを押す口、窓を前に出した回数、画面に送ったものの名前
+  readonly shown: NotificationOptions[];
+  readonly click: (o: NotificationOptions) => void;
+  readonly fronted: () => number;
+  readonly sent: string[];
   // 画面に送った remoteChanged の数
   readonly changes: () => number;
   readonly status: () => Promise<RemoteView>;
@@ -77,15 +83,31 @@ type PC = {
   readonly until: (ok: (v: RemoteView) => boolean) => Promise<RemoteView>;
 };
 
-async function boot(dir: string, transport: Transport): Promise<PC> {
+async function boot(dir: string, transport: Transport, focused = false): Promise<PC> {
+  const shown: NotificationOptions[] = [];
+  const clicks: ((c: NotificationClick) => void)[] = [];
+  const sent: string[] = [];
+  let fronted = 0;
   let changes = 0;
   const waiting: (() => void)[] = [];
   const host: Host = {
-    notifications: { showNotification: (o) => o.id, onNotificationClick: () => () => {} },
+    notifications: {
+      showNotification: (o) => {
+        shown.push(o);
+        return o.id;
+      },
+      onNotificationClick: (cb) => {
+        clicks.push(cb);
+        return () => {};
+      },
+    },
     dock: { setBadge: () => true },
-    focused: () => false,
-    bringToFront: () => {},
+    focused: () => focused,
+    bringToFront: () => {
+      fronted++;
+    },
     send: (name) => {
+      sent.push(name);
       if (name !== "remoteChanged") return;
       changes++;
       for (const f of waiting.splice(0)) f();
@@ -119,6 +141,12 @@ async function boot(dir: string, transport: Transport): Promise<PC> {
     dir,
     c,
     transport,
+    shown,
+    click: (o) => {
+      for (const cb of clicks) cb({ id: o.id, data: o.data, actionIdentifier: "default" });
+    },
+    fronted: () => fronted,
+    sent,
     changes: () => changes,
     status,
     until: async (ok) => {
@@ -176,6 +204,14 @@ async function issue(pc: PC): Promise<RemoteView> {
   return pc.status();
 }
 
+// b が a のコードでつなぎ、a が許可するところまで通す。
+async function join(a: PC, b: PC, address: string, code: string): Promise<void> {
+  const connecting = b.c.handlers.connectRemote({ address, code });
+  const { request } = await a.until((v) => v.request !== null);
+  expect(await a.c.handlers.approveRemote({ id: request?.id ?? "" })).toEqual({ ok: true, value: undefined });
+  expect(await connecting).toEqual({ ok: true, value: undefined });
+}
+
 // 探す文字列。PEM は、ログでも JSON でも改行が 2 文字の \n になりうるので、本文の行ごとに探す。
 // BEGIN と END の行と、短い行(偶然当たる)は除く。
 function needles(secrets: readonly string[]): string[] {
@@ -193,7 +229,7 @@ function expectNotLogged(secrets: readonly string[]): void {
 }
 
 function flows(open: () => Promise<Net>) {
-  test("オンで起動してコードでつなぐと両方に相手が出て、片方をオフにすると両方から消える。何も保存しない", async () => {
+  test("オンで起動してコードでつなぎ、許可すると両方に相手が出て、片方をオフにすると両方から消える。何も保存しない", async () => {
     const n = await open();
     const identities = [spyOn(n.a, "createIdentity"), spyOn(n.b, "createIdentity")];
     const a = await boot(supportDir(true), n.a);
@@ -204,10 +240,17 @@ function flows(open: () => Promise<Net>) {
     const offered = await issue(a);
     expect(offered.code).toStartWith("tsumugi-1-");
     expect(offered.peers).toEqual([]);
-    expect(await b.c.handlers.connectRemote({ address: n.address, code: offered.code })).toEqual({
-      ok: true,
-      value: undefined,
-    });
+    const connecting = b.c.handlers.connectRemote({ address: n.address, code: offered.code });
+    const asked = await a.until((v) => v.request !== null);
+    const waiting = await b.until((v) => v.waitingNumber !== null);
+    const name = pcName();
+    // 許可するまで、どちらの一覧にも出ない
+    expect([asked.peers, waiting.peers]).toEqual([[], []]);
+    const { id, ...request } = asked.request!;
+    expect(typeof id).toBe("string");
+    expect(request).toEqual({ name, number: waiting.waitingNumber! });
+    expect(await a.c.handlers.approveRemote({ id })).toEqual({ ok: true, value: undefined });
+    expect(await connecting).toEqual({ ok: true, value: undefined });
 
     const code = remote.parseCode(offered.code);
     const keys = identities.flatMap((s) => s.mock.results).flatMap((r) => (r.type === "return" ? [r.value] : []));
@@ -215,11 +258,14 @@ function flows(open: () => Promise<Net>) {
     const fingerprints = keys.map((k) => n.a.fingerprint(k));
     const addresses = [n.address, ...offered.addresses.map((x) => x.address)];
     const secrets = [code.secret, offered.code, ...fingerprints, ...keys.flatMap((k) => [k.key, k.cert]), ...addresses];
-    const name = pcName();
 
     // id は相手の証明書の指紋。keys は a、b の順
     const [fromA, fromB] = [await a.status(), await b.status()];
-    expect([...fromB.peers, ...fromA.peers]).toEqual(fingerprints.map((id) => ({ id, name })));
+    expect([...fromB.peers, ...fromA.peers]).toEqual(
+      fingerprints.map((id) => ({ id, name, number: remote.confirmationNumber(id) })),
+    );
+    expect(asked.request?.number).toBe(remote.confirmationNumber(fingerprints[1]));
+    expect([fromA.request, fromB.waitingNumber]).toEqual([null, null]);
     expect([fromA.peers.length, fromB.peers.length]).toEqual([1, 1]);
     expect([fromA.code, fromB.code]).toEqual(["", ""]);
 
@@ -275,12 +321,66 @@ function flows(open: () => Promise<Net>) {
     const a = await boot(supportDir(true), n.a);
     const b = await boot(supportDir(true), n.b);
     const offered = await issue(a);
-    await b.c.handlers.connectRemote({ address: n.address, code: offered.code });
+    await join(a, b, n.address, offered.code);
     expect((await a.status()).peers).toHaveLength(1);
 
     await a.c.shutdown.run();
 
     expect(await b.until((v) => v.peers.length === 0)).toEqual(empty);
+  });
+
+  test("窓が前に無ければ名前の無い通知を 1 回出し、押すと窓を前に出すだけにする", async () => {
+    const n = await open();
+    const a = await boot(supportDir(true), n.a);
+    const b = await boot(supportDir(true), n.b);
+    const offered = await issue(a);
+    await join(a, b, n.address, offered.code);
+
+    expect(a.shown.map(({ title, body }) => ({ title, body }))).toEqual([
+      { title: "別の PC が接続の許可を待っています", body: "" },
+    ]);
+    expect(b.shown).toEqual([]);
+    const sent = a.sent.length;
+    // 要求が消えたあとに押しても、窓が前に出るだけ
+    a.click(a.shown[0]);
+    expect(a.fronted()).toBe(1);
+    expect(a.sent).toHaveLength(sent);
+  });
+
+  test("窓が前にあれば、通知を出さない", async () => {
+    const n = await open();
+    const a = await boot(supportDir(true), n.a, true);
+    const b = await boot(supportDir(true), n.b);
+    const offered = await issue(a);
+    await join(a, b, n.address, offered.code);
+    expect(a.shown).toEqual([]);
+  });
+
+  test("断ると、入れた側に理由が返り、もう一度は許可できない", async () => {
+    const n = await open();
+    const a = await boot(supportDir(true), n.a);
+    const b = await boot(supportDir(true), n.b);
+    const offered = await issue(a);
+    const connecting = b.c.handlers.connectRemote({ address: n.address, code: offered.code });
+    const { request } = await a.until((v) => v.request !== null);
+    const id = request?.id ?? "";
+
+    expect(await a.c.handlers.rejectRemote({ id })).toEqual({ ok: true, value: undefined });
+
+    expect(await connecting).toEqual({
+      ok: false,
+      error: {
+        code: "conflict",
+        message:
+          "いまの状態ではできません: 相手の PC で許可されなかったか、通信が切れました。もう一度つなぐには、相手の PC で新しい接続コードを作成してください",
+      },
+    });
+    expect(await a.c.handlers.approveRemote({ id })).toEqual({
+      ok: false,
+      error: { code: "conflict", message: "いまの状態ではできません: この要求はもうありません" },
+    });
+    expect((await a.status()).peers).toEqual([]);
+    expectNotLogged([offered.code, remote.parseCode(offered.code).secret, n.address]);
   });
 
   for (const [what, text] of [
