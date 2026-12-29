@@ -19,6 +19,10 @@ export const remote = "origin";
 const fetchTimeout = 60_000;
 // gitDirsTimeout は git の置き場を引く git rev-parse を待つ上限。起動が止まったままにならないようにする。
 const gitDirsTimeout = 10_000;
+// noReplace は refs/replace を無効にする。base の object を別の中身に差し替えられないようにする。
+const noReplace: Readonly<Record<string, string>> = { GIT_NO_REPLACE_OBJECTS: "1" };
+// verifyEnv は object の確かめを言語によらず読めるようにする(LC_ALL=C)。refs/replace も無効にする。
+const verifyEnv: Readonly<Record<string, string>> = { ...noReplace, LC_ALL: "C" };
 // git が終わったあと、子(ssh など)が受け継いだ出力が閉じられるのを待つ上限(2 秒)は proc の run が持つ。
 
 // gh にデフォルトブランチを聞く関数(テストで差し替える)。
@@ -33,18 +37,19 @@ export class Git implements apptask.Git, appoutcome.Git {
     this.gh = gh;
   }
 
+  // fetch は追跡ブランチを更新する。FETCH_HEAD は書かない(--no-write-fetch-head)。
+  // worktree の外で走るあとの git に、FETCH_HEAD をリンクに差し替えて外へ書かせる穴を 1 つ減らす。
   async fetch(repoDir: fspath.Abs, signal?: AbortSignal): Promise<void> {
-    await run(["-C", repoDir.toString(), "fetch", remote], withTimeout(signal, fetchTimeout));
+    await run(["-C", repoDir.toString(), "fetch", "--no-write-fetch-head", remote], withTimeout(signal, fetchTimeout));
   }
 
-  // defaultBranch は origin/HEAD を見て、分からなければ gh に聞く。どちらもだめなら NotFoundError を投げる。
+  // defaultBranch は origin に直に聞いて(ls-remote --symref HEAD)デフォルトブランチを返す。
+  // ローカルの origin/HEAD は改ざんされうるので見ない。symref が取れなければ gh に聞く。どちらもだめなら NotFoundError。
   async defaultBranch(repoDir: fspath.Abs, signal?: AbortSignal): Promise<branch.Name> {
     try {
-      const out = await run(
-        ["-C", repoDir.toString(), "symbolic-ref", "--short", `refs/remotes/${remote}/HEAD`],
-        signal,
-      );
-      return branch.newName(trimPrefix(trimSpace(out), `${remote}/`));
+      const out = await run(["-C", repoDir.toString(), "ls-remote", "--symref", remote, "HEAD"], signal);
+      const name = symrefBranch(out);
+      if (name !== undefined) return branch.newName(name);
     } catch {
       // 取り消されたら gh に聞かずに、取り消しのエラーで終わる
       if (signal?.aborted) throw signal.reason;
@@ -90,17 +95,24 @@ export class Git implements apptask.Git, appoutcome.Git {
     return false;
   }
 
-  // addDetachedWorktree は origin/<base> から detached の worktree を作る。
+  // addDetachedWorktree は base の先端から detached の worktree を作る。
+  // 元にするコミットは、エージェントが書き換えられるローカルの追跡 ref(refs/remotes/origin/*)からでなく、
+  // origin に直に聞いた SHA にする(重い 2)。改ざんされた base を worktree に展開させない。
+  // 手順: ①ls-remote で権威ある SHA を取る ②その SHA の objects を取り寄せ追跡ブランチも更新する
+  // ③展開する object のハッシュを確かめ直す ④SHA から worktree を作る。
+  // 確かめは作る前に流す。差し替えられた tree・commit では worktree add 自体が中途半端に失敗するので、
+  // 展開する前に止めれば、改ざんされた中身は worktree に一度も書かれない。
+  // force push などで SHA が手元に来ていないときも、確かめが bad object で落ちる。
   async addDetachedWorktree(
     repoDir: fspath.Abs,
     path: fspath.Abs,
     base: branch.Name,
     signal?: AbortSignal,
   ): Promise<void> {
-    await run(
-      ["-C", repoDir.toString(), "worktree", "add", "--detach", path.toString(), `${remote}/${base.toString()}`],
-      signal,
-    );
+    const sha = await remoteCommit(repoDir, base, signal);
+    await run(["-C", repoDir.toString(), "fetch", "--no-write-fetch-head", remote, base.toString()], signal);
+    await verifyBaseObjects(repoDir, sha, signal);
+    await runEnv(noReplace, ["-C", repoDir.toString(), "worktree", "add", "--detach", path.toString(), sha], signal);
   }
 
   async switchCreate(worktree: fspath.Abs, b: branch.Name, signal?: AbortSignal): Promise<void> {
@@ -308,6 +320,55 @@ function execGit(
 
 function trimPrefix(s: string, prefix: string): string {
   return s.startsWith(prefix) ? s.slice(prefix.length) : s;
+}
+
+// symrefBranch は ls-remote --symref HEAD の出力から、HEAD の指すブランチ名を取る。
+// 出力は "ref: refs/heads/<name>\tHEAD" の行(detached なら無い)。無ければ undefined。
+function symrefBranch(out: string): string | undefined {
+  const head = "refs/heads/";
+  for (const line of out.split("\n")) {
+    if (!line.startsWith("ref: ")) continue;
+    const ref = line.slice("ref: ".length).split("\t")[0] ?? "";
+    if (ref.startsWith(head)) return ref.slice(head.length);
+  }
+  return undefined;
+}
+
+// remoteCommit は origin に直に聞いて base の先端コミットの SHA を返す。
+// ローカルの追跡 ref は改ざんされうるので使わない。origin に base が無ければ ConflictError。
+async function remoteCommit(repoDir: fspath.Abs, base: branch.Name, signal?: AbortSignal): Promise<string> {
+  const out = await run(["-C", repoDir.toString(), "ls-remote", remote, `refs/heads/${base.toString()}`], signal);
+  // 出力は "<SHA>\t<ref>" の行。先頭の行の SHA を取る。
+  const sha = (trimSpace(out).split("\n")[0] ?? "").split("\t")[0] ?? "";
+  if (!/^[0-9a-f]{40}$|^[0-9a-f]{64}$/.test(sha)) {
+    throw new ConflictError(`${base.toString()} が origin に見つかりません`);
+  }
+  return sha;
+}
+
+// verifyBaseObjects は sha のコミットと、その木・ファイルの object を、ハッシュを確かめ直して読む。
+// 別の中身に差し替えられていれば(loose の差し替え)、rev-list が error:/fatal: を出す。
+// rev-list --verify-objects は、名指しした object は確かめるが、たどる途中で読んだ tree は確かめ直さない。
+// そこで、コミットと root tree と全ての subtree の ID を名指しで渡す(blob は名指しのコミットから列挙されて確かめられる)。
+// tree の ID は ls-tree -r -d で出す(-d で tree だけ、submodule の commit は出ない)。tree が多くても渡せるよう --stdin で渡す。
+// 終了コードと、error:/fatal: で始まる標準エラーの行の両方で見る(食い違いで終了コードが 0 のまま終わることがある)。
+// 普段の warning: では落とさない。LC_ALL=C で文言が言語の設定で変わらないようにする。
+// force push などで sha が手元に無いときも bad object で落ちる。全文はログに出し、画面には載せない。
+async function verifyBaseObjects(repoDir: fspath.Abs, sha: string, signal?: AbortSignal): Promise<void> {
+  const listed = await execGit(verifyEnv, ["-C", repoDir.toString(), "ls-tree", "-r", "-d", sha], signal);
+  // ls-tree の行は "<mode> tree <oid>\t<path>"。oid を取り出す。
+  const treeIds = listed.stdout
+    .split("\n")
+    .map((line) => line.split("\t")[0]?.split(" ")[2] ?? "")
+    .filter((id) => /^[0-9a-f]{40}$|^[0-9a-f]{64}$/.test(id));
+  const stdin = [sha, `${sha}^{tree}`, ...treeIds].join("\n") + "\n";
+  const args = ["-C", repoDir.toString(), "rev-list", "--verify-objects", "--no-walk", "--stdin"];
+  const r = await proc.run("git", args, { env: verifyEnv, signal, stdin });
+  const bad = r.stderr.split("\n").some((l) => l.startsWith("error:") || l.startsWith("fatal:"));
+  if (r.code !== 0 || bad) {
+    console.error("元にするコミットの object を確かめられません", { sha, code: r.code, stderr: r.stderr });
+    throw new ConflictError("元にするコミットの内容を確かめられません");
+  }
 }
 
 // showRef は ref があるかを返す。無ければ(終了コード 1)false、それ以外の失敗は投げる。

@@ -39,12 +39,18 @@ describe("TestDefaultBranchFromSymbolicRef", () => {
   );
 });
 
+// detachOriginHead は origin の HEAD を detached にして、ls-remote --symref が symref を返さないようにする。
+async function detachOriginHead(origin: fspath.Abs): Promise<void> {
+  const sha = await gitT(origin.toString(), "rev-parse", "HEAD");
+  await gitT(origin.toString(), "update-ref", "--no-deref", "HEAD", sha);
+}
+
 describe("TestDefaultBranchFallsBackToGh", () => {
   it(
     "DefaultBranchFallsBackToGh",
     async () => {
-      const { clone } = await newOriginAndClone();
-      await gitT(clone.toString(), "remote", "set-head", "origin", "-d");
+      const { origin, clone } = await newOriginAndClone();
+      await detachOriginHead(origin);
       const g = new Git(ghReturning("trunk\n"));
       expect((await g.defaultBranch(clone)).toString()).toBe("trunk");
     },
@@ -56,8 +62,8 @@ describe("TestDefaultBranchNone", () => {
   it(
     "DefaultBranchNone",
     async () => {
-      const { clone } = await newOriginAndClone();
-      await gitT(clone.toString(), "remote", "set-head", "origin", "-d");
+      const { origin, clone } = await newOriginAndClone();
+      await detachOriginHead(origin);
       const noGh = new Git(async () => {
         throw new Error("gh がない");
       });
@@ -123,6 +129,68 @@ describe("TestWorktreeAddAndSwitch", () => {
     },
     timeout,
   );
+});
+
+// loosePath は sha の loose object のファイルのパス。
+function loosePath(repoDir: fspath.Abs, sha: string): string {
+  return path.join(repoDir.toString(), ".git", "objects", sha.slice(0, 2), sha.slice(2));
+}
+
+// overwriteLoose は target の loose object を、source の中身で上書きする(攻撃者が同じ SHA の場所に違う中身を置くのを真似る)。
+function overwriteLoose(repoDir: fspath.Abs, target: string, source: string): void {
+  const dst = loosePath(repoDir, target);
+  rmSync(dst, { force: true });
+  writeFileSync(dst, readFileSync(loosePath(repoDir, source)));
+}
+
+// base の commit・root tree・subtree・blob の loose object を、形の正しい別の中身に差し替えると、
+// worktree を作る前の object の確かめが気づき、worktree を作らずに失敗することを固定する。
+// subtree は ls-tree で名指ししないと見逃すので、サブディレクトリを持たせて確かめる。
+// 壊れた中身でなく形の正しい別の object で試すので、worktree add が形で弾いたのでなく、すり替えに気づいたと言える。
+// git の版が変わって気づかなくなれば、ここが落ちる。
+describe("TestAddDetachedWorktreeDetectsTamperedObject", () => {
+  // base に root tree・subtree・blob を持たせ、origin/main をそこに進める。
+  async function baseWithSubdir(clone: fspath.Abs): Promise<void> {
+    mkdirSync(path.join(clone.toString(), "sub"));
+    writeFileSync(path.join(clone.toString(), "sub", "f"), "GOOD", { mode: 0o644 });
+    await gitT(clone.toString(), "add", "sub/f");
+    await gitT(clone.toString(), "commit", "-m", "sub");
+    await gitT(clone.toString(), "push", "origin", "main");
+  }
+  for (const kind of ["commit", "roottree", "subtree", "blob"] as const) {
+    it(
+      kind,
+      async () => {
+        const { clone } = await newOriginAndClone();
+        await baseWithSubdir(clone);
+        const base = {
+          commit: await gitT(clone.toString(), "rev-parse", "origin/main"),
+          roottree: await gitT(clone.toString(), "rev-parse", "origin/main^{tree}"),
+          subtree: await gitT(clone.toString(), "rev-parse", "origin/main:sub"),
+          blob: await gitT(clone.toString(), "rev-parse", "origin/main:sub/f"),
+        };
+        // 形の正しい別の commit・tree・blob を作る(origin には push しないので origin/main は動かない)
+        writeFileSync(path.join(clone.toString(), "sub", "f"), "EVIL", { mode: 0o644 });
+        await gitT(clone.toString(), "add", "sub/f");
+        await gitT(clone.toString(), "commit", "-m", "evil");
+        const evil = {
+          commit: await gitT(clone.toString(), "rev-parse", "HEAD"),
+          roottree: await gitT(clone.toString(), "rev-parse", "HEAD^{tree}"),
+          subtree: await gitT(clone.toString(), "rev-parse", "HEAD:sub"),
+          blob: await gitT(clone.toString(), "rev-parse", "HEAD:sub/f"),
+        };
+        overwriteLoose(clone, base[kind], evil[kind]);
+
+        const wt = fspath.newAbs(path.join(tempDir(), "wt"));
+        const e = await rejection(new Git().addDetachedWorktree(clone, wt, name("main")));
+        expect(e).toBeInstanceOf(ConflictError);
+        expect((e as Error).message).toBe("いまの状態ではできません: 元にするコミットの内容を確かめられません");
+        // 差し替えが見つかったら worktree は消えている
+        expect(existsSync(wt.toString())).toBe(false);
+      },
+      timeout,
+    );
+  }
 });
 
 describe("TestDetachThenDeleteBranch", () => {

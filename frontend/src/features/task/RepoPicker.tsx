@@ -35,7 +35,7 @@ type Props = {
   needBase: ApiError | null;
   disabled: boolean;
   // 探す欄。最後のリポジトリを外すときにフォーカスを移すので、ref オブジェクトで受ける
-  searchRef: RefObject<HTMLInputElement>;
+  searchRef: RefObject<HTMLInputElement | null>;
 };
 
 // リポジトリを選ぶ。置き場所の下で見つかったものから見出しで探し、選んだ一覧(need_base のブランチつき)を探す欄の上に置く。

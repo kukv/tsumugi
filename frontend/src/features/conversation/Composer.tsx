@@ -23,7 +23,7 @@ type Props = {
   task: TaskView;
   // 書きかけの文と添付。会話を移っても残るよう、外側が持つ
   drafts: Drafts;
-  inputRef: RefObject<HTMLTextAreaElement>;
+  inputRef: RefObject<HTMLTextAreaElement | null>;
 };
 
 const round =
