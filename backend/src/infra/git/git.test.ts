@@ -203,8 +203,8 @@ describe("TestDetachThenDeleteBranch", () => {
       await g.addDetachedWorktree(clone, wt, name("main"));
       await g.switchCreate(wt, name("feat/x"));
 
-      // 作ったばかりのブランチから、origin/<base> の detached に戻す
-      await g.detach(wt, name("main"));
+      // 作ったばかりのブランチから、今のコミットのまま detached に戻す
+      await g.detach(wt);
       expect(await gitT(wt.toString(), "branch", "--show-current")).toBe("");
       expect(await gitT(wt.toString(), "rev-parse", "HEAD")).toBe(
         await gitT(clone.toString(), "rev-parse", "origin/main"),
@@ -466,7 +466,7 @@ describe("TestNestedRepoCommandsDoNotRun", () => {
     ["switchCreate", (g, _, wt) => g.switchCreate(wt, br)],
     ["undoSwitchCreate", (g, _, wt) => g.switchCreate(wt, br).then(() => g.undoSwitchCreate(wt, br))],
     ["changes", (g, _, wt) => g.switchCreate(wt, br).then(() => g.changes(wt, br, name("main")))],
-    ["detach", (g, _, wt) => g.detach(wt, name("main"))],
+    ["detach", (g, _, wt) => g.detach(wt)],
     ["fetch", (g, clone) => g.fetch(clone)],
     ["gitDirs", (g, _, wt) => g.gitDirs(wt)],
     // force なしは、サブモジュールがあるので git が断る
@@ -771,6 +771,183 @@ describe("deleteBranch", () => {
       await g.deleteBranch(clone, name("unmerged"));
       expect(await g.branchExists(clone, name("unmerged"))).toBe(false);
       await g.deleteBranch(clone, name("unmerged"));
+    },
+    timeout,
+  );
+});
+
+// worktree の設定(core.hooksPath / core.fsmonitor / filter)が worktree の中のスクリプトを指す形。
+// 設定の値が利用者のものでも、スクリプトの中身はエージェントが書き換えられるので、アプリの git で動かさないことを確かめる。
+// 包み(書く先を絞るだけ)では通信・読み取り・ssh が通るので止まらない。設定の無効化で止める。
+describe("TestWorktreeConfigCommandsDoNotRun", () => {
+  // scriptWriting は、動いたら mark を書き、標準入力をそのまま返すスクリプトを dir に置き、そのパスを返す。
+  function scriptWriting(dir: string, mark: string): string {
+    const s = path.join(dir, `${path.basename(mark)}.sh`);
+    writeFileSync(s, `#!/bin/sh\necho ran > '${mark.replaceAll("\\", "/")}'\ncat\n`, { mode: 0o755 });
+    return s;
+  }
+
+  async function planted(): Promise<{
+    g: Git;
+    wt: fspath.Abs;
+    hookMark: string;
+    fsmonMark: string;
+    filterMark: string;
+  }> {
+    const { clone } = await newOriginAndClone();
+    const g = new Git();
+    const wt = fspath.newAbs(path.join(tempDir(), "wt"));
+    await g.addDetachedWorktree(clone, wt, name("main"));
+    await gitT(clone.toString(), "config", "core.autocrlf", "false");
+    const marks = tempDir();
+    const hookMark = path.join(marks, "hook");
+    const fsmonMark = path.join(marks, "fsmon");
+    const filterMark = path.join(marks, "filter");
+    // フック: core.hooksPath を worktree の中(husky のような形)へ向け、post-checkout を置く
+    const hooks = path.join(wt.toString(), ".ci-hooks");
+    mkdirSync(hooks);
+    writeFileSync(path.join(hooks, "post-checkout"), `#!/bin/sh\necho ran > '${hookMark.replaceAll("\\", "/")}'\n`, {
+      mode: 0o755,
+    });
+    await gitT(clone.toString(), "config", "core.hooksPath", hooks);
+    // fsmonitor と、標準でない filter: worktree の中のスクリプトを指す
+    await gitT(clone.toString(), "config", "core.fsmonitor", scriptWriting(wt.toString(), fsmonMark));
+    await gitT(clone.toString(), "config", "filter.x.clean", scriptWriting(wt.toString(), filterMark));
+    await gitT(clone.toString(), "config", "filter.x.required", "true");
+    writeFileSync(path.join(wt.toString(), ".gitattributes"), "tracked.txt filter=x\n", { mode: 0o644 });
+    writeFileSync(path.join(wt.toString(), "tracked.txt"), "hi\n", { mode: 0o644 });
+    await gitT(wt.toString(), "add", "-A");
+    await gitT(wt.toString(), "commit", "-m", "track");
+    // 作業ツリーを変えて、status が変更の有無を見る(clean を動かす)ようにする
+    writeFileSync(path.join(wt.toString(), "tracked.txt"), "changed\n", { mode: 0o644 });
+    // 仕込みの add/commit で付いた印を消す。以降、印が出来たら対象の操作が動かしたということ。
+    for (const m of [hookMark, fsmonMark, filterMark]) rmSync(m, { force: true });
+    return { g, wt, hookMark, fsmonMark, filterMark };
+  }
+
+  it(
+    "仕込みは、普通の git status なら動く(空振りでない)",
+    async () => {
+      const { wt, fsmonMark, filterMark } = await planted();
+      await gitT(wt.toString(), "status", "--porcelain");
+      expect(existsSync(fsmonMark) || existsSync(filterMark)).toBe(true);
+    },
+    timeout,
+  );
+
+  it(
+    "dirtiness(status)は fsmonitor も filter も動かさず、本当の変更は見落とさない",
+    async () => {
+      const { g, wt, fsmonMark, filterMark } = await planted();
+      const d = await g.dirtiness(wt);
+      expect(existsSync(fsmonMark)).toBe(false);
+      expect(existsSync(filterMark)).toBe(false);
+      // filter を止めても、中身を本当に変えたファイルは「変更あり」に出る(見落とさない)
+      expect(d.uncommitted).toContain(" M tracked.txt");
+    },
+    timeout,
+  );
+
+  const switchCases: [string, (g: Git, wt: fspath.Abs) => Promise<unknown>][] = [
+    ["switchCreate", (g, wt) => g.switchCreate(wt, name("feat"))],
+    ["undoSwitchCreate", (g, wt) => g.switchCreate(wt, name("feat")).then(() => g.undoSwitchCreate(wt, name("feat")))],
+    ["detach", (g, wt) => g.switchCreate(wt, name("feat")).then(() => g.detach(wt))],
+  ];
+  for (const [title, call] of switchCases) {
+    it(
+      `${title}は worktree の中のフックを動かさない`,
+      async () => {
+        const { g, wt, hookMark } = await planted();
+        await call(g, wt);
+        expect(existsSync(hookMark)).toBe(false);
+      },
+      timeout,
+    );
+  }
+});
+
+// switch -c は始点を渡さないので、worktree の HEAD が古い SHA でも、そのコミットのまま枝を切る(別コミットへ移らない)。
+// 移らないので、エージェントが書き換えられる clean/smudge を動かさない。
+describe("TestSwitchCreateBranchesAtHead", () => {
+  it(
+    "古い SHA の worktree でも HEAD のまま枝を切る",
+    async () => {
+      const { origin, clone } = await newOriginAndClone();
+      const g = new Git();
+      const wt = fspath.newAbs(path.join(tempDir(), "wt"));
+      await g.addDetachedWorktree(clone, wt, name("main"));
+      const before = await gitT(wt.toString(), "rev-parse", "HEAD");
+      // origin を進める(worktree は古い SHA のまま)
+      const other = path.join(tempDir(), "other");
+      await gitT(path.dirname(other), "clone", origin.toString(), other);
+      await commitFile(other, "late.txt");
+      await gitT(other, "push", "origin", "main");
+      await g.switchCreate(wt, name("feat"));
+      expect(await gitT(wt.toString(), "rev-parse", "HEAD")).toBe(before);
+      expect(await gitT(wt.toString(), "branch", "--show-current")).toBe("feat");
+    },
+    timeout,
+  );
+});
+
+// 標準の git-lfs は残しつつ、エージェントが書き換えられる lfs.extension のスクリプトを status で動かさない。
+// git-lfs が要るので、無い環境では飛ばす(GitHub のランナーには入っている)。
+const hasLfs = Bun.which("git-lfs") !== null;
+const itLfs = test.skipIf(!hasGit || !hasLfs);
+describe("TestStandardLfsKeptExtensionNotRun", () => {
+  // lfsWorktree は、*.bin を本物の git-lfs で追う worktree を作り、拡張のスクリプトとその印のパスを返す。
+  async function lfsWorktree(): Promise<{ g: Git; wt: fspath.Abs; extScript: string; mark: string }> {
+    const { clone } = await newOriginAndClone();
+    const g = new Git();
+    const wt = fspath.newAbs(path.join(tempDir(), "wt"));
+    await g.addDetachedWorktree(clone, wt, name("main"));
+    const w = wt.toString();
+    await gitT(w, "lfs", "install", "--local");
+    writeFileSync(path.join(w, ".gitattributes"), "*.bin filter=lfs diff=lfs merge=lfs -text\n", { mode: 0o644 });
+    const mark = path.join(tempDir(), "ext");
+    const extScript = path.join(w, "ext.sh");
+    writeFileSync(extScript, `#!/bin/sh\necho ran > '${mark.replaceAll("\\", "/")}'\ncat\n`, { mode: 0o755 });
+    writeFileSync(path.join(w, "a.bin"), "binary-one\n", { mode: 0o644 });
+    await gitT(w, "add", "-A");
+    await gitT(w, "commit", "-m", "lfs");
+    // 実変更を入れて status が clean を動かすようにする
+    writeFileSync(path.join(w, "a.bin"), "binary-two-changed\n", { mode: 0o644 });
+    rmSync(mark, { force: true });
+    return { g, wt, extScript, mark };
+  }
+
+  itLfs(
+    ".lfsconfig の lfs.extension は status で動かず、標準 LFS は残って変更を見落とさない",
+    async () => {
+      const { wt, extScript, mark } = await lfsWorktree();
+      // .lfsconfig(git config ではない)に拡張を仕込む。git-lfs は status の clean で .lfsconfig の拡張を読まない
+      writeFileSync(
+        path.join(wt.toString(), ".lfsconfig"),
+        `[lfs "extension.foo"]\n\tclean = ${extScript} %f\n\tsmudge = ${extScript} %f\n\tpriority = 0\n`,
+        { mode: 0o644 },
+      );
+      const files = await uncommittedFiles(wt);
+      expect(existsSync(mark)).toBe(false); // 拡張は動かない
+      expect(files).toContain(" M a.bin"); // 標準 LFS は残り、実変更は出る
+    },
+    timeout,
+  );
+
+  itLfs(
+    "git config の lfs.extension があるときは LFS も止めて拡張を動かさない",
+    async () => {
+      const { wt, extScript, mark } = await lfsWorktree();
+      const w = wt.toString();
+      // git config の拡張は status の clean で動く。control として生の status では動くことを確かめる
+      await gitT(w, "config", "lfs.extension.foo.clean", `${extScript} %f`);
+      await gitT(w, "config", "lfs.extension.foo.smudge", `${extScript} %f`);
+      await gitT(w, "config", "lfs.extension.foo.priority", "0");
+      rmSync(mark, { force: true });
+      await gitT(w, "--no-optional-locks", "status", "--porcelain");
+      expect(existsSync(mark)).toBe(true); // control: 生の status では拡張が動く
+      rmSync(mark, { force: true });
+      await uncommittedFiles(wt);
+      expect(existsSync(mark)).toBe(false); // アプリの status では LFS ごと止めて拡張を動かさない
     },
     timeout,
   );
