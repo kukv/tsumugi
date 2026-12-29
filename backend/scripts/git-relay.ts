@@ -37,7 +37,7 @@ async function step(name: string, fn: () => Promise<string>): Promise<void> {
   }
 }
 
-// 利用者の設定の代わり。中の git に効くよう、取り次ぎの前に環境変数で渡しておく
+// 利用者の設定の代わり。
 const user: [string, string][] = [
   ["gpg.format", "ssh"],
   ["user.signingkey", "ssh-ed25519 AAAA"],
@@ -45,12 +45,13 @@ const user: [string, string][] = [
   ["user.email", "tsumugi@example.invalid"],
   ["commit.gpgsign", "true"],
 ];
-Object.assign(process.env, configEnv(user));
 
 const base = realpathSync(mkdtempSync(path.join(homedir(), ".tsumugi-git-relay-")));
 try {
   const p = await prepare(base, path.join(base, "win"), { short: "/x", cmd: "/x", drive: "", wait: 1 });
   const wt = p.agent.toString();
+  // 中の git に効くよう、取り次ぎの支度の前に環境変数で渡しておく(リポの用意の git には効かせない)
+  Object.assign(process.env, configEnv(user));
   const signer = path.join(base, "signer");
   writeFileSync(
     signer,

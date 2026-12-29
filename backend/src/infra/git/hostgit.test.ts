@@ -432,10 +432,10 @@ describe.skipIf(!usable)("HostGit", () => {
     "利用者の設定のうち、つなぎ方のほかは push に効かない",
     async () => {
       await commit("a");
-      await gitT(e.wt, "tag", "-a", "v1", "-m", "v1");
-      user("[push]\n\tfollowTags = true\n");
+      // 効くと、署名付きの push に対応していない origin には送れない
+      user("[push]\n\tgpgSign = true\n");
       await push();
-      expect(await gitT(e.origin, "tag")).toBe("");
+      expect((await e.git.inspect(e.place, own)).remote?.known).toBe(true);
     },
     timeout,
   );
