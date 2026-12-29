@@ -14,6 +14,7 @@ import { pcName } from "../infra/remotelink/host";
 import { clientOptions, Tls } from "../infra/remotelink/link";
 import type { RemoteView } from "../rpc/views";
 import { type Composed, compose, type Host, type System } from "./compose";
+import type { NotificationClick, NotificationOptions } from "./notifier";
 
 // 2 台分を compose で組み立て、画面の要求だけで別の PC とつなぐ流れを確かめる。
 // 偽の Transport と、本物の Tls(127.0.0.1)の両方で流す。
@@ -70,6 +71,11 @@ type PC = {
   readonly dir: string;
   readonly c: Composed;
   readonly transport: Transport;
+  // 出した OS の通知と、それを押す口、窓を前に出した回数、画面に送ったものの名前
+  readonly shown: NotificationOptions[];
+  readonly click: (o: NotificationOptions) => void;
+  readonly fronted: () => number;
+  readonly sent: string[];
   // 画面に送った remoteChanged の数
   readonly changes: () => number;
   readonly status: () => Promise<RemoteView>;
@@ -77,15 +83,31 @@ type PC = {
   readonly until: (ok: (v: RemoteView) => boolean) => Promise<RemoteView>;
 };
 
-async function boot(dir: string, transport: Transport): Promise<PC> {
+async function boot(dir: string, transport: Transport, focused = false): Promise<PC> {
+  const shown: NotificationOptions[] = [];
+  const clicks: ((c: NotificationClick) => void)[] = [];
+  const sent: string[] = [];
+  let fronted = 0;
   let changes = 0;
   const waiting: (() => void)[] = [];
   const host: Host = {
-    notifications: { showNotification: (o) => o.id, onNotificationClick: () => () => {} },
+    notifications: {
+      showNotification: (o) => {
+        shown.push(o);
+        return o.id;
+      },
+      onNotificationClick: (cb) => {
+        clicks.push(cb);
+        return () => {};
+      },
+    },
     dock: { setBadge: () => true },
-    focused: () => false,
-    bringToFront: () => {},
+    focused: () => focused,
+    bringToFront: () => {
+      fronted++;
+    },
     send: (name) => {
+      sent.push(name);
       if (name !== "remoteChanged") return;
       changes++;
       for (const f of waiting.splice(0)) f();
@@ -119,6 +141,12 @@ async function boot(dir: string, transport: Transport): Promise<PC> {
     dir,
     c,
     transport,
+    shown,
+    click: (o) => {
+      for (const cb of clicks) cb({ id: o.id, data: o.data, actionIdentifier: "default" });
+    },
+    fronted: () => fronted,
+    sent,
     changes: () => changes,
     status,
     until: async (ok) => {
@@ -297,6 +325,33 @@ function flows(open: () => Promise<Net>) {
     await a.c.shutdown.run();
 
     expect(await b.until((v) => v.peers.length === 0)).toEqual(empty);
+  });
+
+  test("窓が前に無ければ名前の無い通知を 1 回出し、押すと窓を前に出すだけにする", async () => {
+    const n = await open();
+    const a = await boot(supportDir(true), n.a);
+    const b = await boot(supportDir(true), n.b);
+    const offered = await issue(a);
+    await join(a, b, n.address, offered.code);
+
+    expect(a.shown.map(({ title, body }) => ({ title, body }))).toEqual([
+      { title: "別の PC が接続の許可を待っています", body: "" },
+    ]);
+    expect(b.shown).toEqual([]);
+    const sent = a.sent.length;
+    // 要求が消えたあとに押しても、窓が前に出るだけ
+    a.click(a.shown[0]!);
+    expect(a.fronted()).toBe(1);
+    expect(a.sent).toHaveLength(sent);
+  });
+
+  test("窓が前にあれば、通知を出さない", async () => {
+    const n = await open();
+    const a = await boot(supportDir(true), n.a, true);
+    const b = await boot(supportDir(true), n.b);
+    const offered = await issue(a);
+    await join(a, b, n.address, offered.code);
+    expect(a.shown).toEqual([]);
   });
 
   test("断ると、入れた側に理由が返り、もう一度は許可できない", async () => {

@@ -3,7 +3,7 @@
 //
 // 待つのは listen と dial と相手の返事だけで、状態は同期の区間で変える。
 // 待ちから戻ったら世代を見て、止められていれば、開いたものを閉じて投げる。
-import { ConflictError, ValidationError } from "../../domain/errors";
+import { ConflictError, errorText, ValidationError } from "../../domain/errors";
 import * as remote from "../../domain/remote/remote";
 import type { Publisher } from "../events";
 import { Serial } from "../internal/serial";
@@ -27,6 +27,9 @@ export type Deps = {
   readonly random: (bytes: number) => Uint8Array;
   readonly name: string; // この PC の名前
   readonly after: (ms: number, fn: () => void) => () => void; // 戻り値で取り消す
+  readonly focused: () => boolean; // アプリの窓が前面か
+  // 許可を待つ要求が来たことを、OS の通知で知らせる。id は要求の id
+  readonly notify: (id: string) => void;
 };
 
 export type Status = {
@@ -275,6 +278,7 @@ export class Service implements RemoteSwitch {
         const id = String(++this.requests);
         this.pending.request = new remote.Request({ id, name, fingerprint, receivedAt: this.d.now() });
         this.changed();
+        this.announce(id);
       },
       onHello: (name) => {
         this.waiting.delete(link);
@@ -343,6 +347,15 @@ export class Service implements RemoteSwitch {
   private ensureIdentity(): Identity {
     this.identity ??= this.d.transport.createIdentity();
     return this.identity;
+  }
+
+  // 窓が前に無ければ通知する。失敗しても、要求と接続はそのままにする。
+  private announce(id: string): void {
+    try {
+      if (!this.d.focused()) this.d.notify(id);
+    } catch (e) {
+      console.warn("リモート接続の通知を出せません", { err: errorText(e) });
+    }
   }
 
   private changed(): void {

@@ -208,6 +208,8 @@ export function newEnv(
     random: (n) => new Uint8Array(n),
     name: "この PC",
     after: clock.after,
+    focused: () => false,
+    notify: () => {},
   });
   const deps: Deps = {
     workspaces,

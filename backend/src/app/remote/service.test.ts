@@ -47,6 +47,9 @@ afterEach(() => {
 function pc(host: string) {
   const transport = new FakeTransport(net, host);
   const events = new Recorder();
+  // 出した OS の通知の id と、窓が前にあるか
+  const notified: string[] = [];
+  const window = { focused: false };
   const service = new Service({
     transport,
     publisher: events,
@@ -54,10 +57,12 @@ function pc(host: string) {
     random: (bytes) => new Uint8Array(bytes).fill(++randoms),
     name: `${host} の名前`,
     after: clock.after,
+    focused: () => window.focused,
+    notify: (id) => notified.push(id),
   });
   service.start();
   secrets.push(`${host} の名前`);
-  return { host, address: remote.newAddress(host), transport, events, service };
+  return { host, address: remote.newAddress(host), transport, events, service, notified, window };
 }
 
 type PC = ReturnType<typeof pc>;
@@ -822,6 +827,79 @@ describe("許可", () => {
     await b.service.connect(host.address, host.code);
     expect(names(b)).toEqual(["生の PC"]);
     expect(b.service.status().waitingNumber).toBeUndefined();
+  });
+});
+
+describe("OS の通知", () => {
+  // b が a のコードを入れて、許可を待つところまで進める
+  async function ask(b: PC, a: PC) {
+    return start(b, a, await issue(a));
+  }
+
+  test("窓が前に無いときに要求が来たら、要求の id で 1 回だけ知らせる", async () => {
+    const a = pc("a");
+    const b = pc("b");
+    const { done } = await ask(b, a);
+    const { id } = requestOf(a);
+    await clock.advance(60_000);
+    expect(a.notified).toEqual([id]);
+    a.service.approve(id);
+    await done;
+    expect(a.notified).toEqual([id]);
+    // 入れた側は知らせない
+    expect(b.notified).toEqual([]);
+  });
+
+  test("知らせる時点で、要求は状態に出ていて RemoteChanged も出ている", async () => {
+    const a = pc("a");
+    const seen: unknown[] = [];
+    a.notified.push = () => {
+      seen.push([a.service.status().request?.name, a.events.events().length]);
+      return 0;
+    };
+    await ask(pc("b"), a);
+    // コードを作った、使った、要求が来た
+    expect(seen).toEqual([["b の名前", 3]]);
+  });
+
+  test("窓が前にあれば知らせず、そのあと後ろに回っても知らせない", async () => {
+    const a = pc("a");
+    a.window.focused = true;
+    await ask(pc("b"), a);
+    a.window.focused = false;
+    await clock.advance(30_000);
+    expect(a.notified).toEqual([]);
+  });
+
+  test("要求ごとに、違う id で知らせる", async () => {
+    const a = pc("a");
+    const b = pc("b");
+    await ask(b, a);
+    await ask(b, a);
+    expect(a.notified).toHaveLength(2);
+    expect(new Set(a.notified).size).toBe(2);
+  });
+
+  test("番号が合わない相手は、知らせない", async () => {
+    const a = pc("a");
+    const code = await issue(a);
+    const peer = await raw(a);
+    await peer.send({ type: "pair", version: 1, secret: code.secret });
+    await peer.send(hello([2]));
+    expect(a.notified).toEqual([]);
+  });
+
+  test("通知に失敗しても、要求と接続は残り、許可できる", async () => {
+    const a = pc("a");
+    a.notified.push = () => {
+      throw new Error("通知を出せません");
+    };
+    const { done } = await ask(pc("b"), a);
+    a.service.approve(requestOf(a).id);
+    await done;
+    expect(names(a)).toEqual(["b の名前"]);
+    // log, info, debug, warn, error の順
+    expect(logs.map((l) => l.mock.calls.length)).toEqual([0, 0, 0, 1, 0]);
   });
 });
 
