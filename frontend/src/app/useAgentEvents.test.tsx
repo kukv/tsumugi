@@ -38,6 +38,7 @@ function Probe({ onOpen }: { onOpen: OnOpen }) {
   useQuery({ queryKey: ["applied-model", "a1", "", ""], queryFn: () => api.appliedModel("a1") });
   useQuery({ queryKey: ["context-usage", "a1"], queryFn: () => api.contextUsage("a1") });
   useQuery({ queryKey: ["context-usage", "a2"], queryFn: () => api.contextUsage("a2") });
+  useQuery({ queryKey: ["activities", "a1"], queryFn: () => api.activities("a1") });
   useQuery({ queryKey: ["remote"], queryFn: () => api.remoteStatus() });
   return null;
 }
@@ -49,13 +50,24 @@ function setup() {
   const pullRequest = vi.fn<(agentId: string) => Promise<PullRequestView>>(async () => samplePullRequest);
   const planUsage = vi.fn(fakeApi().planUsage);
   const contextUsage = vi.fn(fakeApi().contextUsage);
+  const activities = vi.fn(fakeApi().activities);
   const appliedModel = vi.fn(fakeApi().appliedModel);
   const remoteStatus = vi.fn(fakeApi().remoteStatus);
   const { events, emit } = fakeEvents();
   const subscribe = vi.fn(events);
   const onOpen = vi.fn<OnOpen>();
   renderWithApi(<Probe onOpen={onOpen} />, {
-    api: fakeApi({ timeline, tree, changes, pullRequest, planUsage, contextUsage, appliedModel, remoteStatus }),
+    api: fakeApi({
+      timeline,
+      tree,
+      changes,
+      pullRequest,
+      planUsage,
+      contextUsage,
+      activities,
+      appliedModel,
+      remoteStatus,
+    }),
     events: subscribe,
   });
   const calls = (agentId: string) => timeline.mock.calls.filter(([id]) => id === agentId).length;
@@ -68,6 +80,7 @@ function setup() {
     pullRequest,
     planUsage,
     contextCalls,
+    activities,
     appliedModel,
     remoteStatus,
     subscribe,
@@ -91,6 +104,19 @@ test("agent:event で timeline を取り直す", async () => {
   // ほかのエージェントの時系列とツリーは取り直さない
   expect(calls("a2")).toBe(1);
   expect(tree).toHaveBeenCalledTimes(1);
+});
+
+test("activities と、止まったときに、動かしているものを取り直す", async () => {
+  const { tree, emit, activities } = setup();
+  await waitFor(() => expect(activities).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(tree).toHaveBeenCalledTimes(1));
+
+  emit({ type: "activities", agentId: "a1" });
+  await waitFor(() => expect(activities).toHaveBeenCalledTimes(2));
+  expect(tree).toHaveBeenCalledTimes(1);
+
+  emit({ type: "status", agentId: "a1", status: "stopped" });
+  await waitFor(() => expect(activities).toHaveBeenCalledTimes(3));
 });
 
 test("remote でリモート接続の状態を取り直し、ほかは取り直さない", async () => {

@@ -1,4 +1,5 @@
 // エージェントのセッションの登録簿。ID からセッション(session.ts)を引いて操作を渡し、終えるときに全部止める。
+import type * as activity from "../../domain/activity/activity";
 import type * as agent from "../../domain/agent/agent";
 import type * as attachment from "../../domain/attachment/attachment";
 import type * as command from "../../domain/command/command";
@@ -61,6 +62,9 @@ export class Manager {
   }
   commands(id: agent.ID, signal?: AbortSignal): Promise<readonly command.Command[]> {
     return this.session(id).commands(signal);
+  }
+  activities(id: agent.ID): readonly activity.Activity[] {
+    return this.session(id).activities();
   }
   contextUsage(id: agent.ID, signal?: AbortSignal): Promise<usage.Context | undefined> {
     return this.session(id).contextUsage(signal);

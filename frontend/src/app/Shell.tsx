@@ -264,7 +264,7 @@ export function Shell() {
           <WarningBanner />
           {body}
         </main>
-        {panelShown && <SidePanel task={task} onOpen={(a) => openAgent(task, a)} />}
+        {panelShown && <SidePanel task={task} agent={agent} onOpen={(a) => openAgent(task, a)} />}
         {task && (
           <div className="absolute top-3.5 right-3.5 z-10 flex">
             <BarButton

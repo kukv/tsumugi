@@ -93,6 +93,7 @@ const wiring: { [K in keyof Requests]: Case<K> } = {
   copyText: { params: { text: "text" }, args: ["text"] },
   saveSvg: { params: { text: "text" }, args: ["text"] },
   planUsage: { params: undefined, args: [] },
+  activities: { params: { agentId: "agent" }, args: ["agent"] },
   contextUsage: { params: { agentId: "agent" }, args: ["agent"] },
 };
 

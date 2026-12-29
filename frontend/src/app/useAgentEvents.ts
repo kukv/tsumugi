@@ -23,8 +23,12 @@ function keysFor(e: Exclude<AgentEvent, { type: "open" }>): string[][] {
       return [
         queryKeys.tree,
         queryKeys.appliedModelsOf(e.agentId),
+        // プロセスが止まると、動かしていたものも無くなる(activities のイベントは来ない)
+        queryKeys.activities(e.agentId),
         ...(e.status === "idle" ? [queryKeys.planUsage, queryKeys.contextUsage(e.agentId)] : []),
       ];
+    case "activities":
+      return [queryKeys.activities(e.agentId)];
     case "task":
       return [queryKeys.tree];
     case "remote":

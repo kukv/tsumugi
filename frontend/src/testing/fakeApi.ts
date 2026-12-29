@@ -100,6 +100,7 @@ export function fakeApi(overrides: Partial<Api> = {}): Api {
       const none = { known: false, percent: 0, resetsAt: "" };
       return { known: false, fiveHour: none, weekly: none, takenAt: "" };
     },
+    activities: async () => [],
     contextUsage: async () => ({ known: false, percent: 0, tokens: 0, maxTokens: 0, high: false }),
   };
   return { ...base, ...overrides };

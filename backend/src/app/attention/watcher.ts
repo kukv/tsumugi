@@ -108,6 +108,7 @@ export class Watcher implements Publisher {
           this.drop((a) => a.agent.equals(e.agent));
         }
         break;
+      case "AgentActivitiesChanged":
       case "TaskChanged":
       case "RemoteChanged":
         break;

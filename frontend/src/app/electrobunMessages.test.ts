@@ -8,6 +8,7 @@ describe("createMessageHub", () => {
       agentEvent: { agentId: "a1", kind: "message" },
       agentStatus: { agentId: "a1", status: "working" },
       taskChanged: { taskId: "t1" },
+      agentActivities: { agentId: "a1" },
       attentionOpen: { taskId: "t1", agentId: "a1", requestId: "r1" },
       windowFrame: { fullscreen: true },
       remoteChanged: {},

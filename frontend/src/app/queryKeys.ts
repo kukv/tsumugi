@@ -17,6 +17,7 @@ export const queryKeys = {
   timeline: (agentId: string) => ["timeline", agentId],
   commands: (agentId: string) => ["commands", agentId],
   attachment: (attachmentId: string) => ["attachment", attachmentId],
+  activities: (agentId: string) => ["activities", agentId],
   contextUsage: (agentId: string) => ["context-usage", agentId],
   // 選択で中身が変わるので、選択もキーに入れる
   appliedModel: (agentId: string, model: string, effort: string) => ["applied-model", agentId, model, effort],

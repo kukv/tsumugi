@@ -96,6 +96,7 @@ export function handlers(
     copyText: wrap((p) => s.copyText(p.text)),
     saveSvg: wrap((p) => s.saveSvg(p.text)),
     planUsage: wrap(() => s.planUsage()),
+    activities: wrap((p) => s.activities(p.agentId)),
     contextUsage: wrap((p) => s.contextUsage(p.agentId)),
   };
 }

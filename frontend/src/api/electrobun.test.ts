@@ -193,6 +193,11 @@ const wiring: { [K in keyof Api]: Case<K> } = {
     params: undefined,
     value: { known: true, fiveHour: usageWindow, weekly: usageWindow, takenAt: "" },
   },
+  activities: {
+    args: ["agent"],
+    params: { agentId: "agent" },
+    value: [{ id: "id", kind: "job", description: "description", detail: "detail", background: true }],
+  },
   contextUsage: {
     args: ["agent"],
     params: { agentId: "agent" },
