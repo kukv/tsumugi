@@ -134,6 +134,8 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -y -q bubblewrap socat
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          # bubblewrap の中で名前空間を分けることも止める。WSL には無い決まりなので外す
+          for f in /etc/apparmor.d/*bwrap*; do sudo apparmor_parser -R "$f"; done
 
       - name: Test
         run: ../.github/scripts/test-wsl-check.sh "${RUNNER_TEMP}/wsl-check"
