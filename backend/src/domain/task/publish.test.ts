@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import * as agent from "../agent/agent";
 import { ConflictError, ValidationError } from "../errors";
+import type * as fspath from "../fspath/fspath";
 import { mustBranch, mustName, newAgent, newWorkspace } from "./helpers.test";
 import * as task from "./task";
 
@@ -37,6 +38,7 @@ const outgoing = (over: Partial<task.Outgoing> = {}): task.Outgoing => ({
   seen: undefined,
   defaultBranch: "main",
   unsigned: [],
+  foreign: [],
   unsignedTag: false,
   stale: false,
   prePush: undefined,
@@ -53,6 +55,12 @@ function thrown(fn: () => unknown): unknown {
 }
 
 const conflict = (message: string) => new ConflictError(message);
+
+function first<T>(xs: readonly T[]): T {
+  const [x] = xs;
+  if (x === undefined) throw new Error("空");
+  return x;
+}
 
 describe("postOf", () => {
   test("エージェントは担当の worktree、リードは名前で選んだ自分の worktree", () => {
@@ -79,29 +87,29 @@ describe("pushTarget", () => {
   const post = task.postOf(t, a.id, undefined);
 
   test("省けば担当のブランチ。ほかのブランチとタグも選べる", () => {
-    expect(task.pushTarget(post, want({ force: true }), [t])).toEqual({
+    expect(task.pushTarget(post, want({ force: true }), [t], [])).toEqual({
       kind: "branch",
       name: mustBranch("feature/login"),
       own: true,
     });
-    expect(task.pushTarget(post, want({ branch: mustBranch("side") }), [t])).toMatchObject({ own: false });
-    expect(task.pushTarget(post, want({ tag: mustBranch("v1") }), [t])).toMatchObject({ kind: "tag" });
+    expect(task.pushTarget(post, want({ branch: mustBranch("side") }), [t], [])).toMatchObject({ own: false });
+    expect(task.pushTarget(post, want({ tag: mustBranch("v1") }), [t], [])).toMatchObject({ kind: "tag" });
   });
 
   test("デフォルトブランチ、担当でないブランチとタグへの force は断る", () => {
-    expect(thrown(() => task.pushTarget(post, want({ branch: mustBranch("main") }), [t]))).toEqual(
+    expect(thrown(() => task.pushTarget(post, want({ branch: mustBranch("main") }), [t], []))).toEqual(
       conflict("デフォルトブランチ（main）には push できません。ブランチを送って PR を作ってください"),
     );
-    expect(thrown(() => task.pushTarget(post, want({ branch: mustBranch("side"), force: true }), [t]))).toEqual(
+    expect(thrown(() => task.pushTarget(post, want({ branch: mustBranch("side"), force: true }), [t], []))).toEqual(
       conflict("force で送れるのは、担当のブランチだけです"),
     );
-    expect(thrown(() => task.pushTarget(post, want({ tag: mustBranch("v1"), force: true }), [t]))).toEqual(
+    expect(thrown(() => task.pushTarget(post, want({ tag: mustBranch("v1"), force: true }), [t], []))).toEqual(
       conflict("タグは force で送れません"),
     );
     expect(
-      thrown(() => task.pushTarget(post, want({ tag: mustBranch("v1"), branch: mustBranch("side") }), [t])),
+      thrown(() => task.pushTarget(post, want({ tag: mustBranch("v1"), branch: mustBranch("side") }), [t], [])),
     ).toEqual(new ValidationError("branch と tag は、どちらか 1 つだけ渡してください"));
-    expect(thrown(() => task.pushTarget({ ...post, branch: undefined }, want(), [t]))).toEqual(
+    expect(thrown(() => task.pushTarget({ ...post, branch: undefined }, want(), [t], []))).toEqual(
       conflict("まだブランチがありません。ws_branch でブランチを切ってください"),
     );
   });
@@ -111,12 +119,26 @@ describe("pushTarget", () => {
     const same = other.t.with({ agents: [other.a.with({ branch: mustBranch("side") })] });
     const refused = conflict("side は、ほかのエージェントかリードが使っているブランチなので送れません");
     const moved = { ...post, worktree: a.worktree.join("x"), repoDir: a.repoDir };
-    expect(thrown(() => task.pushTarget(moved, want({ branch: mustBranch("side") }), [t, same]))).toEqual(refused);
+    expect(thrown(() => task.pushTarget(moved, want({ branch: mustBranch("side") }), [t, same], []))).toEqual(refused);
     const nimbus = { ...moved, repoDir: newAgent("nimbus").repoDir };
-    expect(task.pushTarget(nimbus, want({ branch: mustBranch("side") }), [t, same]).name).toEqual(mustBranch("side"));
-    expect(thrown(() => task.pushTarget(nimbus, want({ branch: mustBranch("lead-work") }), [t]))).toBeInstanceOf(
+    expect(task.pushTarget(nimbus, want({ branch: mustBranch("side") }), [t, same], []).name).toEqual(
+      mustBranch("side"),
+    );
+    expect(thrown(() => task.pushTarget(nimbus, want({ branch: mustBranch("lead-work") }), [t], []))).toBeInstanceOf(
       ConflictError,
     );
+  });
+
+  test("本体が違っても、origin が同じならほかの持ち場のブランチとみなす", () => {
+    const other = newTask();
+    const nimbus = first(other.t.checkouts.filter((c) => !c.repoDir.equals(a.repoDir)));
+    const side = { ...nimbus, branch: mustBranch("side") };
+    const ts = [t, other.t.with({ agents: [], checkouts: [side] })];
+    expect(task.otherRepos(post, ts).map(String)).toEqual([nimbus.repoDir.toString()]);
+    const go = (clones: readonly fspath.Abs[]) => () =>
+      task.pushTarget(post, want({ branch: mustBranch("side") }), ts, clones);
+    expect(go([])().name).toEqual(mustBranch("side"));
+    expect(thrown(go([nimbus.repoDir]))).toBeInstanceOf(ConflictError);
   });
 });
 
@@ -127,9 +149,8 @@ describe("approvePush", () => {
   const force = { force: true, hooksPassed: false };
 
   test("force は、最後に見た値のままで、手元にもあるときだけ、その値を返す", () => {
-    const remote = { sha: old, known: true };
+    const remote = { sha: old, known: true, merged: false };
     expect(task.approvePush(own, outgoing({ remote, seen: old }), force)).toBe(old);
-    expect(task.approvePush(own, outgoing({ remote, seen: old }), plain)).toBeUndefined();
     // origin にまだ無ければ、上書きしない
     expect(task.approvePush(own, outgoing(), force)).toBeUndefined();
     const refused = conflict(
@@ -138,10 +159,27 @@ describe("approvePush", () => {
     for (const out of [
       outgoing({ remote }),
       outgoing({ remote, seen: sha }),
-      outgoing({ remote: { sha: old, known: false }, seen: old }),
+      outgoing({ remote: { sha: old, known: false, merged: false }, seen: old }),
     ]) {
       expect(thrown(() => task.approvePush(own, out, force))).toEqual(refused);
     }
+  });
+
+  test("force でなければ、早送りになるときだけ、origin の今の値を返す", () => {
+    const at = (merged: boolean) => outgoing({ remote: { sha: old, known: true, merged }, seen: old });
+    expect(task.approvePush(own, at(true), plain)).toBe(old);
+    expect(task.approvePush(own, outgoing(), plain)).toBeUndefined();
+    const text = "origin の work に、送るものに入っていないコミットがあります。ws_fetch で取得して取り込んでください";
+    expect(thrown(() => task.approvePush(own, at(false), plain))).toEqual(
+      conflict(`${text}。rebase や amend のあとに送り直すときは、force に lease を渡してください`),
+    );
+    expect(thrown(() => task.approvePush({ ...own, own: false }, at(false), plain))).toEqual(conflict(text));
+  });
+
+  test("利用者の鍵の署名でないコミットは、理由を分けて断る", () => {
+    expect((thrown(() => task.approvePush(own, outgoing({ foreign: [sha] }), plain)) as Error).message).toStartWith(
+      "いまの状態ではできません: 利用者の鍵で正しく署名されていないコミットがあります。ほかの人や GitHub の画面で作ったコミットは、origin にあるもののほかは送れません（aaaaaaaaaaaa）。",
+    );
   });
 
   test("origin のデフォルトブランチは断る", () => {
@@ -164,12 +202,12 @@ describe("approvePush", () => {
 
   test("署名の無いタグと、origin と違うタグは断る", () => {
     expect(thrown(() => task.approvePush(v1, outgoing({ unsignedTag: true }), plain))).toEqual(
-      conflict("タグに署名がありません。git tag -d で消し、git tag -s で付け直してください"),
+      conflict("タグに、利用者の鍵の署名がありません。git tag -d で消し、git tag -s で付け直してください"),
     );
-    expect(thrown(() => task.approvePush(v1, outgoing({ remote: { sha: old, known: true } }), plain))).toEqual(
-      conflict("タグ v1 は origin に別のものがあります。違う名前にしてください"),
-    );
-    expect(task.approvePush(v1, outgoing({ remote: { sha, known: true } }), plain)).toBeUndefined();
+    expect(
+      thrown(() => task.approvePush(v1, outgoing({ remote: { sha: old, known: true, merged: false } }), plain)),
+    ).toEqual(conflict("タグ v1 は origin に別のものがあります。違う名前にしてください"));
+    expect(task.approvePush(v1, outgoing({ remote: { sha, known: true, merged: true } }), plain)).toBe(sha);
   });
 
   test("pre-push があれば、中で通すまで断る", () => {

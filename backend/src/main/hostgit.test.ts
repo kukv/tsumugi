@@ -8,7 +8,7 @@ import { toolCacheDir } from "../infra/config/config";
 import { Settings } from "../infra/git/hostplace";
 import { composeCore } from "./core";
 import { fakeSystem, leadTask } from "./helpers.test";
-import { composeHostGit, settingsOf } from "./hostgit";
+import { composeHostGit, hostWritable, settingsOf } from "./hostgit";
 
 const usable = process.platform !== "win32";
 let root: string;
@@ -38,6 +38,30 @@ describe.skipIf(!usable)("composeHostGit", () => {
         expect(d.startsWith(toolCacheDir().toString())).toBe(false);
       }
     } finally {
+      await signing.close();
+    }
+  });
+
+  test("署名の要求の置き場にあるファイルを、設定として取り込んでいれば断る", async () => {
+    const { tk, o } = leadTask();
+    const tasks = { list: async () => [tk], findByAgent: async () => tk.with({ agents: [], checkouts: [] }) };
+    const support = path.join(root, "support");
+    const config = path.join(root, "gitconfig");
+    const { signing } = composeHostGit(fspath.newAbs(support), tasks);
+    const before = process.env["GIT_CONFIG_GLOBAL"];
+    process.env["GIT_CONFIG_GLOBAL"] = config;
+    try {
+      const { requests } = await signing.prepare(o.id.toString());
+      // 一時フォルダはテストの置き場そのものなので外す
+      const writable = hostWritable(fspath.newAbs(support)).filter((d) => d.startsWith(support));
+      const of = settingsOf(tasks, { settings: async () => new Settings([]) }, writable);
+      writeFileSync(config, "[a]\n\tb = c\n");
+      expect((await of(o.id.toString(), "")).get("a.b")).toBe("c");
+      writeFileSync(config, `[include]\n\tpath = ${requests.toString()}/x\n`);
+      await expect(of(o.id.toString(), "")).rejects.toThrow("エージェントの書ける場所");
+    } finally {
+      if (before === undefined) delete process.env["GIT_CONFIG_GLOBAL"];
+      else process.env["GIT_CONFIG_GLOBAL"] = before;
       await signing.close();
     }
   });

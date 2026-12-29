@@ -447,11 +447,13 @@ export class HostGit implements TaskHostGit {
     seen: undefined,
     defaultBranch: "main",
     unsigned: [],
+    foreign: [],
     unsignedTag: false,
     stale: false,
     prePush: undefined,
   };
   skippedFiles: string[] = [];
+  sameOrigin: fspath.Abs[] = []; // clones の結果
   err: unknown; // push と fetch が投げるエラー
   // 呼び出しの途中で待たせる(順番の決まりを確かめるとき)。
   wait: (() => Promise<void>) | undefined;
@@ -461,6 +463,10 @@ export class HostGit implements TaskHostGit {
     this.calls.push(`inspect ${target.kind} ${target.name.toString()}`);
     await this.wait?.();
     return this.outgoing;
+  }
+
+  async clones(_repoDir: fspath.Abs, others: readonly fspath.Abs[]): Promise<fspath.Abs[]> {
+    return others.filter((d) => this.sameOrigin.some((x) => x.equals(d)));
   }
 
   async push(_p: Place, target: task.PushTarget, sha: string, lease: string | undefined): Promise<void> {

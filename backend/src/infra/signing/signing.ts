@@ -7,6 +7,7 @@ import { errorText } from "../../domain/errors";
 import * as fspath from "../../domain/fspath/fspath";
 import { excludesText, replaceFile } from "../git/excludes";
 import { configEnv, expandHome, Settings } from "../git/hostplace";
+import { literalKey } from "../git/signature";
 import * as proc from "../proc/proc";
 import { errorName, withTimeout } from "../proc/proc";
 import { relayLimit, relayScript } from "./relay";
@@ -16,12 +17,43 @@ const interval = 100;
 // 返事を消すまでの間。取り次ぎは 50ms ごとに見る。
 const answerLife = 5000;
 const maxSize = 1 << 20;
+// 見出しの 1 行の長さの上限。
+const maxLine = 4096;
 
-// 署名してよい、git のコミットとタグの形。
 const hex = "(?:[0-9a-f]{40}|[0-9a-f]{64})";
-const who = "[^\\n]* <[^\\n]*> \\d+ [+-]\\d{4}";
-const commit = new RegExp(`^tree ${hex}\\n(?:parent ${hex}\\n)*author ${who}\\ncommitter ${who}\\n`);
-const tag = new RegExp(`^object ${hex}\\ntype (?:commit|tree|blob|tag)\\ntag [^\\n]+\\ntagger ${who}\\n`);
+const tree = new RegExp(`^tree ${hex}$`);
+const parent = new RegExp(`^parent ${hex}$`);
+const object = new RegExp(`^object ${hex}$`);
+
+// signable は、署名してよい git のコミットかタグの形か。長い行で時間を使わせないよう、行に切ってから、行ごとに見る。
+function signable(text: string): boolean {
+  let at = 0;
+  // 次の見出しの行。無いか、長すぎれば undefined
+  const next = (): string | undefined => {
+    const end = text.indexOf("\n", at);
+    if (end < 0 || end - at > maxLine) return undefined;
+    const l = text.slice(at, end);
+    at = end + 1;
+    return l;
+  };
+  let l = next() ?? "";
+  if (tree.test(l)) {
+    do l = next() ?? "";
+    while (parent.test(l));
+    return by("author", l) && by("committer", next() ?? "");
+  }
+  return (
+    object.test(l) &&
+    /^type (?:commit|tree|blob|tag)$/.test(next() ?? "") &&
+    /^tag ./.test(next() ?? "") &&
+    by("tagger", next() ?? "")
+  );
+}
+
+// by は「<name> 名前 <メール> 秒 時差」の行か。
+function by(name: string, l: string): boolean {
+  return l.startsWith(`${name} `) && l.includes(" <") && /> \d{1,20} [+-]\d{4}$/.test(l);
+}
 
 // SettingsOf は、id の持ち場で効く利用者の git の設定を読む。cwd は中の git の作業の場所で、持ち場がいくつもあるときに選ぶのに使う
 // (エージェントが書いた値なので、持ち場の外を指していたら使わない)。
@@ -83,20 +115,23 @@ export class Signing {
   }
 
   // watch は要求を 1 つずつ片づける。承認の画面をいくつも出さないよう、並べて署名しない。
+  // 1 つの置き場にたくさん置かれても、ほかの置き場を待たせないよう、置き場ごとに 1 つずつ順に回す。
   private async watch(): Promise<void> {
     while (!this.closing.signal.aborted) {
+      let more = false;
       for (const [id, box] of this.boxes) {
         try {
-          await this.scan(id, box);
+          more = (await this.scan(id, box)) || more;
         } catch (e) {
           if (!this.closing.signal.aborted) console.error("署名の要求を見られません", { agent: id, err: errorText(e) });
         }
       }
-      await Bun.sleep(interval);
+      if (!more) await Bun.sleep(interval);
     }
   }
 
-  private async scan(id: string, box: fspath.Abs): Promise<void> {
+  // scan は box の要求を 1 つ片づける。片づけるものがあれば true。
+  private async scan(id: string, box: fspath.Abs): Promise<boolean> {
     for (const name of await readdir(box.join("req").toString())) {
       const m = /^([A-Za-z0-9]{10})\.req$/.exec(name);
       if (m?.[1] === undefined || this.closing.signal.aborted) continue;
@@ -122,20 +157,22 @@ export class Signing {
       setTimeout(() => {
         rm(out, { force: true }).catch((e) => console.warn("署名の返事を消せません", { err: errorText(e) }));
       }, answerLife).unref();
+      return true;
     }
+    return false;
   }
 
   private async sign(id: string, body: Buffer): Promise<string> {
     const nl = body.indexOf(0x0a);
     const payload = body.subarray(nl + 1);
     const text = payload.toString("latin1");
-    if (nl < 0 || !(commit.test(text) || tag.test(text))) throw new Error("git のコミットでもタグでもありません");
+    if (nl < 0 || !signable(text)) throw new Error("git のコミットでもタグでもありません");
     const s = await this.settingsOf(id, body.subarray(0, nl).toString("utf8"), this.closing.signal);
     if (s.get("gpg.format") !== "ssh") throw new Error("ssh のほかの署名（gpg.format）には対応していません");
     const key = s.get("user.signingkey") ?? "";
     if (key === "") throw new Error("署名の鍵（user.signingkey）が設定されていません");
     // git と同じく、鍵そのものが書いてあればファイルに移して -U を付ける
-    const literal = key.startsWith("key::") ? key.slice("key::".length) : key.startsWith("ssh-") ? key : undefined;
+    const literal = literalKey(key);
     const work = this.dir.join(`work-${crypto.randomUUID()}`);
     await mkdir(work.toString(), { mode: 0o700 });
     try {

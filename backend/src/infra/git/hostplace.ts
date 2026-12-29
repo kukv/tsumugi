@@ -68,11 +68,45 @@ export async function layoutOf(repoDir: fspath.Abs, worktree: fspath.Abs): Promi
     if (!(await lstat(gitDir)).isDirectory()) continue;
     if ((await line(path.join(gitDir, "gitdir"))) !== dotGit) continue;
     const common = await line(path.join(gitDir, "commondir"));
-    if (common === undefined || path.resolve(gitDir, common) !== commonDir) throw bad(path.join(gitDir, "commondir"));
+    // 字面で「..」を畳むと、間にリンクを挟んで別の置き場を指せるので、OS にたどらせて比べる
+    if (common === undefined || (await actual(gitDir, common)) !== commonDir) throw bad(path.join(gitDir, "commondir"));
+    if ((await actual(gitDir, ".")) !== gitDir) throw bad(gitDir);
     if ((await line(dotGit)) !== `gitdir: ${gitDir}`) throw bad(dotGit);
     return { commonDir, gitDir };
   }
   throw bad(root);
+}
+
+// actual は、base から見た p の実パス。無ければ undefined。path.join は「..」を字面で畳むので使わない。
+function actual(base: string, p: string): Promise<string | undefined> {
+  return realpath(under(base, p)).catch(() => undefined);
+}
+
+// checkAlternates は、本体の objects の借り先(利用者が clone --reference などで作る)に、
+// エージェントの書ける場所が無いことを確かめる。借り先の借り先もたどる。
+export async function checkAlternates(commonDir: string, untrusted: readonly string[]): Promise<void> {
+  const denied = [commonDir, ...(await Promise.all(untrusted.map((d) => real(d))))];
+  let from = [path.join(commonDir, "objects")];
+  // git がたどるのも 5 段まで
+  for (let depth = 0; depth < 6 && from.length > 0; depth++) {
+    const next: string[] = [];
+    for (const objects of from) {
+      const file = path.join(objects, "info", "alternates");
+      const st = await lstat(file).catch(() => undefined);
+      if (st === undefined) continue;
+      if (!st.isFile() || st.size > 65536) throw bad(file);
+      for (const l of (await readFile(file, "utf8")).split("\n")) {
+        if (l === "" || l.startsWith("#")) continue;
+        // " で始まるのは、特別な文字を含むパスの書き方。git clone は書かない
+        if (l.startsWith('"')) throw bad(file);
+        const raw = under(objects, l);
+        const to = await real(raw);
+        if ([path.resolve(raw), to].some((p) => denied.some((d) => within(p, d)))) throw bad(file);
+        next.push(to);
+      }
+    }
+    from = next;
+  }
 }
 
 // requireDir は p がリンクでないディレクトリであることを確かめる。missing なら無くてもよい。
@@ -101,7 +135,8 @@ async function line(p: string): Promise<string | undefined> {
 
 // readSettings は worktree で効く利用者の設定を読む。gitDir が undefined なら、リポの外で効くもの。
 // includeIf の gitdir: で分けた名前や鍵も効くよう、worktree の本来の置き場で読む。
-// エージェントが書ける場所(untrusted の下と、本体の .git の設定でないファイル)から来たものが 1 つでもあれば、断る。
+// 読んでよいのは、利用者とシステムの設定、本体の設定と、そこから取り込まれたものだけ。
+// 取り込まれたものでも、エージェントが書ける場所(untrusted の下と、本体の .git の設定でないファイル)にあれば断る。
 export async function readSettings(
   gitDir: string | undefined,
   untrusted: readonly string[],
@@ -109,48 +144,62 @@ export async function readSettings(
 ): Promise<Settings> {
   // 相対の origin が何に対するものかを決めるため、作業の場所を固定する(根はリポではないとみなす)
   const cwd = gitDir ?? path.parse(homedir()).root;
-  const r = await proc.run("git", ["config", "--list", "--includes", "--show-origin", "-z"], {
+  const common = gitDir === undefined ? undefined : path.dirname(path.dirname(gitDir));
+  const r = await proc.run("git", ["config", "--list", "--includes", "--show-scope", "--show-origin", "-z"], {
     cwd,
-    env: gitDir === undefined ? {} : { GIT_DIR: gitDir },
+    // 共通の置き場も渡し、エージェントが書ける commondir を git に読ませない
+    env: gitDir === undefined || common === undefined ? {} : { GIT_DIR: gitDir, GIT_COMMON_DIR: common },
     signal: withTimeout(signal, configTimeout),
   });
   if (r.code !== 0) throw new ConflictError(`git の設定を読めません: ${r.stderr.trimEnd()}`);
-  const entries: Setting[] = [];
+  const entries: (Setting & { readonly scope: string })[] = [];
   const parts = r.stdout.split("\0");
-  for (let i = 0; i + 1 < parts.length; i += 2) {
-    const from = parts[i] ?? "";
-    const body = parts[i + 1] ?? "";
+  for (let i = 0; i + 2 < parts.length; i += 3) {
+    const scope = parts[i] ?? "";
+    const from = parts[i + 1] ?? "";
+    const body = parts[i + 2] ?? "";
     const at = body.indexOf("\n");
     const key = at < 0 ? body : body.slice(0, at);
     // 値の無い項目は真(git と同じ)
     const value = at < 0 ? "true" : body.slice(at + 1);
-    const origin = from.startsWith("file:") ? path.resolve(cwd, from.slice("file:".length)) : "";
-    entries.push({ key, value, origin });
+    const origin = from.startsWith("file:") ? under(cwd, from.slice("file:".length)) : "";
+    entries.push({ scope, key, value, origin });
   }
   const dirs = await Promise.all(untrusted.map((d) => real(d)));
-  const common = gitDir === undefined ? undefined : path.dirname(path.dirname(gitDir));
   const own = common === undefined ? [] : [path.join(common, "config"), path.join(common, "config.worktree")];
   if (gitDir !== undefined) own.push(path.join(gitDir, "config.worktree"));
   if (common !== undefined) dirs.push(common);
+  // リポの設定として読まれてよいファイル。取り込む行は、取り込まれたものより先に並ぶ
+  const local = new Set(await Promise.all(own.map((p) => real(p))));
   for (const e of entries) {
+    if ((e.scope === "local" || e.scope === "worktree") && !local.has(await real(e.origin))) throw refused(e.origin);
     const files = [e.origin];
     // 取り込む先は、条件に合わず読まれていなくても、まだ無くても見る(あとで書かれうる)
     if (e.key === "include.path" || /^includeif\..*\.path$/s.test(e.key)) {
-      files.push(path.resolve(path.dirname(e.origin), expandHome(e.value)));
+      const to = under(path.dirname(e.origin), expandHome(e.value));
+      files.push(to);
+      local.add(await real(to));
     }
     for (const f of files) {
       if (f === "") continue;
       // 字面と実体の両方で見る(リンクで隠されても、リンクそのものがエージェントの書ける場所にあっても断る)
-      for (const p of [f, await real(f)]) {
-        if (!own.includes(p) && dirs.some((d) => within(p, d))) {
-          throw new ConflictError(
-            `git の設定が、エージェントの書ける場所のファイルを読んでいるため、tsumugi から git を流せません: ${f}`,
-          );
-        }
+      for (const p of [path.resolve(f), await real(f)]) {
+        if (!own.includes(p) && dirs.some((d) => within(p, d))) throw refused(f);
       }
     }
   }
   return new Settings(entries);
+}
+
+function refused(file: string): ConflictError {
+  return new ConflictError(
+    `git の設定が、エージェントの書ける場所のファイルを読んでいるため、tsumugi から git を流せません: ${file}`,
+  );
+}
+
+// under は、dir から見た p。「..」は畳まない(間のリンクで、字面と違う所を指しうる)。
+function under(dir: string, p: string): string {
+  return path.isAbsolute(p) ? p : `${dir}/${p}`;
 }
 
 function within(p: string, dir: string): boolean {

@@ -250,12 +250,19 @@ jobs:
           bun build --compile backend/scripts/wsl-check-wsl.ts --outfile "$fake\wsl.exe"
           [IO.File]::WriteAllText("$fake\wslpath", "#!/bin/sh`nprintf '%s\n' `"`$2`"`n")
           $env:PATH = "$fake;C:\Program Files\Git\usr\bin;$env:PATH"
-          Invoke-Expression ((Get-Content -Raw -Encoding utf8 .github/scripts/wsl-check.ps1) -replace 'RUN_ID', $env:RUN_ID)
+          $paste = (Get-Content -Raw -Encoding utf8 .github/scripts/wsl-check.ps1) -replace 'RUN_ID', $env:RUN_ID
+          Invoke-Expression $paste
           $result = Get-Content -Raw -Encoding utf8 "$app\wsl-check-result.txt"
           foreach ($want in 'OK  起動', 'bubblewrap と socat', '情報 OS(') {
             if (-not $result.Contains($want)) { Write-Output "::error::結果に「$want」がありません"; exit 1 }
           }
           if ($result.Contains('途中で切れました')) { Write-Output '::error::途中で切れています'; exit 1 }
+          # 署名と push の確かめ(--git)として貼るときの形。ここも bubblewrap が無いところで止まればよい
+          Invoke-Expression ($paste -replace '--sandbox', '--git')
+          $result = Get-Content -Raw -Encoding utf8 "$app\wsl-check-result.txt"
+          foreach ($want in '試し用のリポを 1 つ作ります', 'OK  起動', 'NG  確かめの途中で失敗しました: bubblewrap と socat') {
+            if (-not $result.Contains($want)) { Write-Output "::error::--git の結果に「$want」がありません"; exit 1 }
+          }
           exit 0
 
   ts:

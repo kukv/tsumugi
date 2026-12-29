@@ -271,6 +271,40 @@ describe.skipIf(!usable)("Signing", () => {
   );
 
   test(
+    "見出しの行がとても長い要求でも、すぐに断る",
+    async () => {
+      const line = `author ${" <".repeat(200_000)}`;
+      const res = path.join(root, "signing", "a", "res");
+      const from = performance.now();
+      writeFileSync(path.join(requests, "aaaaaaaaaa.req"), `/x\ntree ${"a".repeat(40)}\n${line}\n`);
+      while (!existsSync(path.join(res, "aaaaaaaaaa.err")) && performance.now() - from < 20_000) await Bun.sleep(20);
+      expect(performance.now() - from).toBeLessThan(2000);
+      expect(signs()).toEqual([]);
+    },
+    timeout,
+  );
+
+  test(
+    "1 つの置き場に要求が溜まっていても、ほかの置き場は 1 つ待つだけで順が来る",
+    async () => {
+      const order: string[] = [];
+      await start(async (id, cwd) => {
+        if (cwd !== "") order.push(id);
+        return settings();
+      });
+      const other = (await signing.prepare("b")).requests.toString();
+      const who = "t <t@example.com> 1 +0000";
+      const body = `/x\ntree ${"a".repeat(40)}\nauthor ${who}\ncommitter ${who}\n\nx\n`;
+      for (const c of "abcdef") writeFileSync(path.join(requests, `${c.repeat(10)}.req`), body);
+      writeFileSync(path.join(other, "aaaaaaaaaa.req"), body);
+      for (let i = 0; i < 200 && order.length < 7; i++) await Bun.sleep(20);
+      expect(order).toHaveLength(7);
+      expect(order.indexOf("b")).toBeLessThan(3);
+    },
+    timeout,
+  );
+
+  test(
     "置き場ごとに、その持ち場の設定で署名する。中の git の作業の場所も渡る",
     async () => {
       const seen: string[] = [];

@@ -217,14 +217,30 @@ async function trial(
       );
       await Bun.sleep(lockWait);
       const before = await head();
-      const got = await inside(s, "git commit --allow-empty -m check-refused");
-      if ((await head()) === before) say(`OK  承認を断ったときのコミット: 失敗しました: ${got.slice(0, 300)}`);
-      else say("情報 承認を断ったときのコミット: 断られずに署名されました(承認の画面が出たかを教えてください)");
+      // ここが分からなくても、前の段の結果は残す
+      try {
+        const got = await inside(s, "git commit --allow-empty -m check-refused");
+        say(refusal((await head()) !== before, got));
+      } catch (e) {
+        say(refusal(false, errorText(e)));
+      }
       return "";
     });
   } finally {
     await host.signing.close();
   }
+}
+
+// refusal は、承認を断ってもらったときのコミットの結果の行。
+// ロックが間に合わずに署名されたときと、断られたと言い切れないときは、NG にせず「分かりません」にする。
+export function refusal(committed: boolean, got: string): string {
+  const name = "承認を断ったときのコミット";
+  if (committed)
+    return `--  ${name}: 分かりません。署名されました(ロックが間に合わなかったか、承認の画面が出ていません)`;
+  const refused = got.includes("署名できません") && !got.includes("承認を待つ上限を過ぎました");
+  return refused
+    ? `OK  ${name}: 失敗しました: ${got.slice(0, 300)}`
+    : `--  ${name}: 分かりません: ${got.slice(0, 300)}`;
 }
 
 async function inside(s: Session, command: string): Promise<string> {

@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
+import * as agent from "../../domain/agent/agent";
 import * as branch from "../../domain/branch/branch";
 import { ConflictError } from "../../domain/errors";
+import * as task from "../../domain/task/task";
 import { branchedTask, caught, first, newEnv, yieldToOthers } from "./helpers.test";
 import type { PushInput } from "./publish";
 import { Service } from "./service";
@@ -30,9 +32,23 @@ describe("push", () => {
     const e = newEnv();
     const t = await branchedTask(e);
     const old = "b".repeat(40);
-    e.hostGit.outgoing = { ...e.hostGit.outgoing, remote: { sha: old, known: true }, seen: old };
+    e.hostGit.outgoing = { ...e.hostGit.outgoing, remote: { sha: old, known: true, merged: false }, seen: old };
     await e.svc.push(t.id, first(t.agents).id, { ...input, force: true });
     expect(e.hostGit.calls.at(-1)).toBe("push fix-login aaaa bbbb");
+  });
+
+  test("origin が同じ別の本体で、ほかの持ち場が使っているブランチには送らない", async () => {
+    const e = newEnv();
+    const t = await branchedTask(e);
+    const a = first(t.agents);
+    const dir = a.repoDir.dir().join("clone");
+    const other = a.with({ id: agent.newID(), repoDir: dir, worktree: dir.join("wt"), branch: branch.newName("side") });
+    await e.deps.tasks.save(t.with({ id: task.newID(), agents: [other], checkouts: [] }));
+    const side = { ...input, branch: branch.newName("side") };
+    await e.svc.push(t.id, a.id, side);
+    e.hostGit.sameOrigin = [dir];
+    expect(await caught(e.svc.push(t.id, a.id, side))).toBeInstanceOf(ConflictError);
+    expect(e.hostGit.calls.filter((c) => c.startsWith("push"))).toHaveLength(1);
   });
 
   test("判断で断ったら送らない", async () => {

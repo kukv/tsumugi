@@ -1,6 +1,6 @@
 // サンドボックスの中から鍵を使えない PC(WSL の画面なし版)で、署名と push と取得を代わりにする部品を組む。
 import { realpath } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import type { Place } from "../app/task/publish";
 import type { Repository } from "../app/task/repository";
@@ -17,9 +17,22 @@ export function composeHostGit(
   support: fspath.Abs,
   tasks: Pick<Repository, "list" | "findByAgent">,
 ): { git: HostGit; signing: Signing } {
-  const writable = ["/tmp", tmpdir(), toolCacheDir().toString()];
+  const writable = hostWritable(support);
   const git = new HostGit(support.join("host-git"), writable);
   return { git, signing: new Signing(support.join("signing"), settingsOf(tasks, git, writable)) };
+}
+
+// hostWritable は、エージェントが worktree のほかに書ける場所。.npm/_logs と debug は、claude が既定で開ける。
+// ここから来た git の設定と object は使わない。
+export function hostWritable(support: fspath.Abs): string[] {
+  return [
+    "/tmp",
+    tmpdir(),
+    toolCacheDir().toString(),
+    support.join("signing").toString(),
+    path.join(homedir(), ".npm", "_logs"),
+    path.join(process.env["CLAUDE_CONFIG_DIR"] ?? path.join(homedir(), ".claude"), "debug"),
+  ];
 }
 
 // settingsOf は、署名する人の持ち場で効く設定の引き方。リードの持ち場がいくつもあるときは、cwd を含むものを選ぶ。

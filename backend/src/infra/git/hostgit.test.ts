@@ -1,10 +1,11 @@
 // サンドボックスの外で流す git。本物の git と、一時ディレクトリの裸の origin で確かめる。
-import { beforeEach, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import {
   appendFileSync,
   chmodSync,
   existsSync,
   mkdirSync,
+  mkdtempSync,
   readdirSync,
   readFileSync,
   renameSync,
@@ -12,14 +13,19 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
+import { deflateSync } from "node:zlib";
 import type { Place } from "../../app/task/publish";
 import { ConflictError } from "../../domain/errors";
 import * as fspath from "../../domain/fspath/fspath";
 import type * as task from "../../domain/task/task";
+import { run } from "../proc/proc";
 import { standIns } from "./excludes";
 import { gitT, hasGit, name, newOriginAndClone, setup, tempDir, timeout } from "./helpers.test";
+import { History, type Limits } from "./history";
 import { HostGit } from "./hostgit";
+import { readSettings } from "./hostplace";
 
 setup();
 
@@ -47,27 +53,61 @@ type Env = {
 };
 let e: Env;
 
-// 署名が付いているように見えるコミットを作る(鍵は使わない)。
-async function commit(file: string, signed = true): Promise<string> {
+// 署名の鍵。その場で作り、テストが終わったら消す。
+let keys: string;
+const keyOf = (who: "me" | "other") => path.join(keys, who);
+const signs = () =>
+  user(`[commit]\n\tgpgsign = true\n[gpg]\n\tformat = ssh\n[user]\n\tsigningkey = ${keyOf("me")}.pub\n`);
+
+async function sign(text: string, who: "me" | "other"): Promise<string> {
+  const file = path.join(e.root, "payload");
+  rmSync(`${file}.sig`, { force: true });
+  writeFileSync(file, text);
+  const r = await run("ssh-keygen", ["-Y", "sign", "-n", "git", "-f", keyOf(who), file]);
+  if (r.code !== 0) throw new Error(r.stderr);
+  return readFileSync(`${file}.sig`, "utf8");
+}
+
+async function rawObject(type: string, sha: string): Promise<string> {
+  return (await run("git", ["-C", e.wt, "cat-file", type, sha])).stdout;
+}
+
+async function write(type: string, body: string): Promise<string> {
+  const file = path.join(e.root, "obj");
+  writeFileSync(file, body);
+  return gitT(e.wt, "hash-object", "-t", type, "-w", file);
+}
+
+// signature を見出しに足したコミットの中身。
+function withSignature(body: string, signature: string): string {
+  const sig = signature.trimEnd().replaceAll("\n", "\n ");
+  return body.replace("\n\n", `\ngpgsig ${sig}\n\n`);
+}
+
+// コミットを作る。signed が false でなければ、その鍵の署名を付ける。
+async function commit(file: string, signed: "me" | "other" | false = "me"): Promise<string> {
   writeFileSync(path.join(e.wt, file), file);
   await gitT(e.wt, "add", file);
-  await gitT(e.wt, "commit", "-m", file);
-  if (!signed) return gitT(e.wt, "rev-parse", "HEAD");
-  const raw = await gitT(e.wt, "cat-file", "commit", "HEAD");
-  const obj = path.join(e.root, "obj");
-  writeFileSync(
-    obj,
-    `${raw.replace("\n\n", "\ngpgsig -----BEGIN SSH SIGNATURE-----\n AAAA\n -----END SSH SIGNATURE-----\n\n")}\n`,
-  );
-  const sha = await gitT(e.wt, "hash-object", "-t", "commit", "-w", obj);
+  await gitT(e.wt, "-c", "commit.gpgsign=false", "commit", "-m", file);
+  if (signed === false) return gitT(e.wt, "rev-parse", "HEAD");
+  const body = await rawObject("commit", "HEAD");
+  const sha = await write("commit", withSignature(body, await sign(body, signed)));
   await gitT(e.wt, "update-ref", "HEAD", sha);
   return sha;
 }
 
-// 送るまで。送ってよいかの判断(domain)は通さない。
+// forge は、sha の object の中身を、SHA を変えずに body に差し替える(エージェントは objects に書ける)。
+function forge(type: string, sha: string, body: string): void {
+  const file = path.join(e.clone, ".git", "objects", sha.slice(0, 2), sha.slice(2));
+  chmodSync(file, 0o644);
+  writeFileSync(file, deflateSync(Buffer.from(`${type} ${Buffer.byteLength(body)}\0${body}`)));
+}
+
+// 送るまで。送ってよいかの判断(domain)のうち、早送りかだけをまねる。
+// lease を渡さなければ、force でない push。
 async function push(lease?: string): Promise<void> {
   const out = await e.git.inspect(e.place, own);
-  await e.git.push(e.place, own, out.sha, lease);
+  await e.git.push(e.place, own, out.sha, lease ?? (out.remote?.merged === true ? out.remote.sha : undefined));
 }
 
 const user = (text: string) => writeFileSync(path.join(e.root, "gitconfig"), text);
@@ -90,6 +130,15 @@ async function caught(p: Promise<unknown>): Promise<Error> {
 }
 
 describe.skipIf(!usable)("HostGit", () => {
+  beforeAll(async () => {
+    keys = mkdtempSync(path.join(tmpdir(), "tsumugi-keys-"));
+    for (const who of ["me", "other"]) {
+      const r = await run("ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-C", who, "-f", path.join(keys, who)]);
+      if (r.code !== 0) throw new Error(r.stderr);
+    }
+  });
+  afterAll(() => rmSync(keys, { recursive: true, force: true }));
+
   beforeEach(async () => {
     const root = tempDir();
     const { origin, clone } = await newOriginAndClone(root);
@@ -131,7 +180,7 @@ describe.skipIf(!usable)("HostGit", () => {
       await commit("b");
       const c = await commit("日本語のファイル", false);
       expect((await e.git.inspect(e.place, own)).unsigned).toEqual([]);
-      user("[commit]\n\tgpgsign = true\n");
+      signs();
       expect((await e.git.inspect(e.place, own)).unsigned).toEqual([c, a]);
     },
     timeout,
@@ -142,7 +191,7 @@ describe.skipIf(!usable)("HostGit", () => {
     async () => {
       const a = await commit("a", false);
       await commit("b");
-      user("[commit]\n\tgpgsign = true\n");
+      signs();
       // b の親が無いように見せる commit-graph を書く(graft で偽ったまま作る)
       await gitT(e.wt, "-c", "advice.graftFileDeprecated=false", "commit-graph", "write", "--reachable");
       const file = path.join(e.clone, ".git", "objects", "info", "commit-graph");
@@ -160,20 +209,193 @@ describe.skipIf(!usable)("HostGit", () => {
   );
 
   test(
+    "利用者の鍵の署名でないものと、中身と合わない署名を分けて挙げる",
+    async () => {
+      signs();
+      const ok = await commit("a");
+      const other = await commit("b", "other");
+      // 別のコミットの、本物の署名を写したもの
+      const plain = await commit("c", false);
+      const stolen = /\ngpgsig ([^]*?)\n\n/.exec(await rawObject("commit", ok))?.[1]?.replaceAll("\n ", "\n") ?? "";
+      const copied = await write("commit", withSignature(await rawObject("commit", plain), stolen));
+      const junk = await write("commit", withSignature(await rawObject("commit", plain), "だめ"));
+      for (const sha of [copied, junk]) {
+        await gitT(e.wt, "update-ref", "HEAD", sha);
+        expect(await e.git.inspect(e.place, own)).toMatchObject({ unsigned: [], foreign: [sha, other] });
+      }
+      // origin にあるものは見ない
+      await gitT(e.wt, "push", "-q", e.origin, `${other}:refs/heads/x`);
+      await gitT(e.wt, "update-ref", "HEAD", other);
+      await commit("d");
+      expect(await e.git.inspect(e.place, own)).toMatchObject({ unsigned: [], foreign: [] });
+    },
+    timeout,
+  );
+
+  test(
+    "git が作った署名(文字コードの違う説明を含む)は通る。鍵は設定に直に書いてもよい",
+    async () => {
+      const pub = readFileSync(`${keyOf("me")}.pub`, "utf8").trim();
+      await gitT(
+        e.wt,
+        "-c",
+        "gpg.format=ssh",
+        "-c",
+        `user.signingkey=${keyOf("me")}`,
+        "commit",
+        "-S",
+        "--allow-empty",
+        "-m",
+        "日本語",
+      );
+      const file = path.join(e.root, "latin1");
+      writeFileSync(file, Buffer.from("caf\u00e9\n", "latin1"));
+      await gitT(
+        e.wt,
+        "-c",
+        "gpg.format=ssh",
+        "-c",
+        `user.signingkey=${keyOf("me")}`,
+        "-c",
+        "i18n.commitEncoding=latin1",
+        "commit",
+        "-S",
+        "--allow-empty",
+        "-F",
+        file,
+      );
+      for (const key of [pub, `key::${pub}`, keyOf("me")]) {
+        user(`[commit]\n\tgpgsign = true\n[user]\n\tsigningkey = ${key}\n`);
+        expect(await e.git.inspect(e.place, own)).toMatchObject({ unsigned: [], foreign: [] });
+      }
+    },
+    timeout,
+  );
+
+  test(
+    "object の中身を偽って、早送りに見せたり署名の無いコミットを隠したりすると断る",
+    async () => {
+      const broken = "リポジトリの中身が壊れているか、書き換えられているため、送れません";
+      const base = await gitT(e.wt, "rev-parse", "HEAD");
+      const side: task.PushTarget = { kind: "branch", name: name("side"), own: false };
+      const theirs = await commit("a");
+      await gitT(e.wt, "push", "-q", e.origin, `${theirs}:refs/heads/side`);
+      await gitT(e.wt, "reset", "-q", "--hard", base);
+      const mine = await commit("b");
+      await gitT(e.wt, "update-ref", "refs/heads/side", mine);
+      expect((await e.git.inspect(e.place, side)).remote).toEqual({ sha: theirs, known: true, merged: false });
+      const body = await rawObject("commit", mine);
+      forge("commit", mine, body.replace(`parent ${base}`, `parent ${theirs}`));
+      expect((await caught(e.git.inspect(e.place, side))).message).toContain(broken);
+      forge("commit", mine, body);
+      // 署名の無いコミットを飛ばして、origin のコミットを親に見せる
+      const hidden = await commit("c", false);
+      const top = await commit("d");
+      signs();
+      expect((await e.git.inspect(e.place, own)).unsigned).toEqual([hidden]);
+      forge("commit", top, (await rawObject("commit", top)).replace(`parent ${hidden}`, `parent ${base}`));
+      expect((await caught(e.git.inspect(e.place, own))).message).toContain(broken);
+    },
+    timeout,
+  );
+
+  test(
+    "origin のブランチより古い所から分かれていても、取り込んでいても、早送りと新しいコミットを見分ける",
+    async () => {
+      signs();
+      const first = await commit("a");
+      await push();
+      const second = await commit("b");
+      await push();
+      // origin の main が work を取り込んで進む。work は、2 つの古いコミットから分かれたものを合わせる
+      const tree = await gitT(e.wt, "rev-parse", "HEAD^{tree}");
+      const merged = await gitT(e.wt, "commit-tree", "-m", "m", "-p", "main", "-p", second, tree);
+      const later = await gitT(e.wt, "commit-tree", "-m", "n", "-p", merged, tree);
+      await gitT(e.wt, "push", "-q", e.origin, `${later}:refs/heads/main`);
+      await gitT(e.origin, "update-ref", "refs/heads/work", first);
+      const both = await gitT(e.wt, "commit-tree", "-m", "both", "-p", first, "-p", second, tree);
+      await gitT(e.wt, "update-ref", "HEAD", both);
+      const out = await e.git.inspect(e.place, own);
+      expect(out).toMatchObject({ unsigned: [both], remote: { sha: first, merged: true } });
+      // 分かれた所がどちらも origin のブランチの先頭でなく、片方がもう片方の祖先でも、新しいのは 1 つだけ
+      await gitT(e.origin, "update-ref", "-d", "refs/heads/work");
+      expect(await e.git.inspect(e.place, own)).toMatchObject({ unsigned: [both], remote: undefined });
+      await gitT(e.origin, "update-ref", "refs/heads/work", first);
+      // main を取り込んだもの。work の今の値へは、main を通って届く
+      await gitT(e.wt, "update-ref", "HEAD", later);
+      expect(await e.git.inspect(e.place, own)).toMatchObject({ unsigned: [], remote: { sha: first, merged: true } });
+    },
+    timeout,
+  );
+
+  test(
+    "git の一覧から抜けたコミットを見逃さない。読む数と大きさには上限がある",
+    async () => {
+      const top = await commit("a");
+      const next = await commit("b");
+      const git = async (args: readonly string[], stdin: string) =>
+        (
+          await run("git", ["-C", e.wt, ...args], {
+            stdin,
+            decode: (b) => b.toString(args.includes("--batch") ? "latin1" : "utf8"),
+          })
+        ).stdout;
+      const base = await gitT(e.wt, "rev-parse", "main");
+      const of = (over: Partial<Limits>) =>
+        new History(git, { count: 10, size: 10_000, total: 20_000, ...over }).fresh(next, [base]);
+      expect((await of({})).map((c) => c.id)).toEqual([next, top]);
+      // 索引を偽られて、git の一覧からコミットが抜けても、見逃さない
+      const partial = async (args: readonly string[], stdin: string) =>
+        args[0] === "rev-list" ? `${next}\n` : git(args, stdin);
+      expect((await caught(new History(partial).fresh(next, [base]))).message).toContain("書き換えられているため");
+      expect((await caught(of({ count: 1 }))).message).toContain("一度に確かめられるコミットは 1 個までです");
+      for (const over of [{ size: 100 }, { total: 500 }]) {
+        expect((await caught(of(over))).message).toContain("コミットの説明が大きすぎて");
+      }
+    },
+    timeout,
+  );
+
+  test(
+    "origin が同じ本体を、URL の書き方が違っても見分ける",
+    async () => {
+      const at = async (n: string, url: string) => {
+        const dir = path.join(e.root, n);
+        await gitT(e.root, "init", "-q", dir);
+        await gitT(dir, "remote", "add", "origin", url);
+        return fspath.newAbs(dir);
+      };
+      const own1 = await at("r1", "git@github.com:Kukv/x.git");
+      const same = [
+        await at("r2", "https://github.com/kukv/x"),
+        await at("r3", "ssh://git@ssh.github.com:443/kukv/x.git"),
+      ];
+      const others = [await at("r4", "git@github.com:kukv/y.git"), fspath.newAbs(path.join(e.root, "無い"))];
+      expect(await e.git.clones(own1, [...same, ...others])).toEqual(same);
+    },
+    timeout,
+  );
+
+  test(
     "tag.gpgsign が有効なら、署名の無いタグを挙げる",
     async () => {
       await commit("a");
-      user("[commit]\n\tgpgsign = true\n[tag]\n\tgpgsign = true\n");
+      signs();
+      appendFileSync(path.join(e.root, "gitconfig"), "[tag]\n\tgpgsign = true\n");
       await gitT(e.wt, "-c", "tag.gpgsign=false", "tag", "v1");
       const v1: task.PushTarget = { kind: "tag", name: name("v1") };
       expect((await e.git.inspect(e.place, v1)).unsignedTag).toBe(true);
-      const body = path.join(e.root, "tag");
       const head = await gitT(e.wt, "rev-parse", "HEAD");
-      writeFileSync(
-        body,
-        `object ${head}\ntype commit\ntag v2\ntagger t <t@example.com> 1 +0000\n\nv2\n-----BEGIN SSH SIGNATURE-----\nAAAA\n-----END SSH SIGNATURE-----\n`,
-      );
-      await gitT(e.wt, "update-ref", "refs/tags/v2", await gitT(e.wt, "hash-object", "-t", "tag", "-w", body));
+      const body = (n: string) => `object ${head}\ntype commit\ntag ${n}\ntagger t <t@example.com> 1 +0000\n\n${n}\n`;
+      const put = async (n: string, sig: string) =>
+        gitT(e.wt, "update-ref", `refs/tags/${n}`, await write("tag", body(n) + sig));
+      await put("v2", await sign(body("v2"), "me"));
+      // 中身と合わない署名と、ほかの鍵の署名
+      await put("v3", await sign(body("v2"), "me"));
+      await put("v4", await sign(body("v4"), "other"));
+      for (const n of ["v3", "v4"]) {
+        expect((await e.git.inspect(e.place, { kind: "tag", name: name(n) })).unsignedTag).toBe(true);
+      }
       const v2: task.PushTarget = { kind: "tag", name: name("v2") };
       const out = await e.git.inspect(e.place, v2);
       expect(out.unsignedTag).toBe(false);
@@ -188,11 +410,18 @@ describe.skipIf(!usable)("HostGit", () => {
     async () => {
       const first = await commit("a");
       await push();
+      // 早送りになるものでも、origin に無いはずのブランチがあれば送らない
+      const next = await commit("n");
+      await caught(e.git.push(e.place, own, next, undefined));
+      expect(await remoteSha("work")).toBe(first);
+      await gitT(e.wt, "reset", "--hard", "HEAD~1");
       await gitT(e.wt, "reset", "--hard", "HEAD~1");
       const second = await commit("b");
+      // origin に無いはずのブランチがあれば、送らない
       const plain = await caught(push());
       expect(plain).toBeInstanceOf(ConflictError);
       expect(plain.message).toStartWith("いまの状態ではできません: git push に失敗しました: ");
+      expect(await remoteSha("work")).toBe(first);
       await push(first);
       expect(await remoteSha("work")).toBe(second);
       await gitT(e.wt, "reset", "--hard", "HEAD~1");
@@ -387,6 +616,94 @@ describe.skipIf(!usable)("HostGit", () => {
     );
 
     test(
+      "commondir が、字面では本体でも、リンクを挟んで別の置き場を指していれば断る",
+      async () => {
+        const dir = await evil();
+        mkdirSync(path.join(dir, "a", "b", "c"), { recursive: true });
+        const own2 = path.join(gitDir(), "worktrees", "app");
+        symlinkSync(path.join(dir, "a", "b", "c"), path.join(own2, "x"));
+        const file = path.join(own2, "commondir");
+        writeFileSync(file, "x/../../..\n");
+        expect((await caught(e.git.inspect(e.place, own))).message).toEndWith(file);
+      },
+      timeout,
+    );
+
+    test(
+      "worktree の置き場が、リンクで外に移されていれば断る",
+      async () => {
+        const root = path.join(gitDir(), "worktrees");
+        const moved = path.join(e.wt, "moved");
+        renameSync(root, moved);
+        symlinkSync(moved, root);
+        writeFileSync(path.join(moved, "app", "commondir"), `${gitDir()}\n`);
+        expect((await caught(e.git.inspect(e.place, own))).message).toEndWith(path.join(root, "app"));
+      },
+      timeout,
+    );
+
+    test(
+      "設定は、worktree の commondir に頼らずに本体のものを読む",
+      async () => {
+        const dir = await evil();
+        const own2 = path.join(gitDir(), "worktrees", "app");
+        writeFileSync(path.join(own2, "commondir"), `${dir}\n`);
+        // evil をエージェントの書ける場所として渡さなくても、読まない
+        expect((await readSettings(own2, [])).get("remote.origin.url")).toBe(e.origin);
+      },
+      timeout,
+    );
+
+    test(
+      "リポの設定として、本体の設定でも、そこから取り込まれたものでもないファイルが読まれたら断る",
+      async () => {
+        const own2 = path.join(gitDir(), "worktrees", "app");
+        const inc = path.join(e.root, "リポ.inc");
+        writeFileSync(inc, "[a]\n\tb = c\n");
+        await gitT(e.clone, "config", "include.path", inc);
+        expect((await readSettings(own2, [])).get("a.b")).toBe("c");
+        // git が別の置き場を読んだ形の出力を返す
+        const bin = path.join(e.root, "bin");
+        mkdirSync(bin);
+        writeFileSync(path.join(bin, "git"), `#!/bin/sh\nprintf 'local\\0file:/ほか/config\\0a.b\\nc\\0'\n`);
+        chmodSync(path.join(bin, "git"), 0o755);
+        const before = process.env["PATH"];
+        process.env["PATH"] = `${bin}:${before}`;
+        try {
+          expect((await caught(readSettings(own2, []))).message).toEndWith("/ほか/config");
+        } finally {
+          process.env["PATH"] = before;
+        }
+      },
+      timeout,
+    );
+
+    test(
+      "objects の借り先が、エージェントの書ける場所なら断る。利用者が作った借り先は通す",
+      async () => {
+        const sha = await commit("a");
+        const file = path.join(gitDir(), "objects", "info", "alternates");
+        const lender = path.join(e.root, "lender");
+        await gitT(e.root, "clone", "-q", "--bare", e.origin, lender);
+        writeFileSync(file, `${lender}/objects\n`);
+        expect((await e.git.inspect(e.place, own)).sha).toBe(sha);
+        const bad = path.join(e.wt, "objects");
+        mkdirSync(bad);
+        symlinkSync(bad, path.join(e.root, "link"));
+        for (const to of [bad, path.join(e.root, "link"), path.relative(path.dirname(path.dirname(file)), bad)]) {
+          writeFileSync(file, `${to}\n`);
+          expect((await caught(e.git.inspect(e.place, own))).message).toEndWith(file);
+        }
+        // 借り先の借り先
+        writeFileSync(file, `${lender}/objects\n`);
+        const second = path.join(lender, "objects", "info", "alternates");
+        writeFileSync(second, `${bad}\n`);
+        expect((await caught(e.git.inspect(e.place, own))).message).toEndWith(second);
+      },
+      timeout,
+    );
+
+    test(
       "objects・refs・logs がリンクなら断る",
       async () => {
         for (const d of ["objects", "refs", "logs", "refs/remotes"]) {
@@ -531,7 +848,6 @@ describe.skipIf(!usable)("HostGit", () => {
       chmodSync(hook, 0o755);
       const cmd = (await e.git.inspect(e.place, own)).prePush ?? "";
       expect(existsSync(e.ran)).toBe(false);
-      const { run } = await import("../proc/proc");
       expect((await run("sh", ["-c", cmd], { cwd: e.wt })).code).toBe(0);
       expect(readFileSync(e.ran, "utf8")).toBe(
         `origin ${e.origin}\nrefs/heads/work ${sha} refs/heads/work ${"0".repeat(40)}\n`,

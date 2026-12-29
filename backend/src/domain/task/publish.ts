@@ -38,11 +38,12 @@ export type PushTarget =
 
 // 送るものを決める。branch も tag も渡さなければ担当のブランチ。
 // デフォルトブランチ、ほかの持ち場のブランチ、担当のブランチのほかへの force は断る。
-// ts は全部のタスク(同じリポで、ほかの持ち場がブランチを使っていないかを見る)。
+// ts は全部のタスク、clones は origin が同じ、ほかの本体(同じ origin で、ほかの持ち場がブランチを使っていないかを見る)。
 export function pushTarget(
   p: Post,
   want: { readonly branch: branch.Name | undefined; readonly tag: branch.Name | undefined; readonly force: boolean },
   ts: readonly Task[],
+  clones: readonly fspath.Abs[],
 ): PushTarget {
   if (want.tag !== undefined) {
     if (want.branch !== undefined) throw new ValidationError("branch と tag は、どちらか 1 つだけ渡してください");
@@ -53,7 +54,7 @@ export function pushTarget(
   if (name === undefined) throw new ConflictError("まだブランチがありません。ws_branch でブランチを切ってください");
   if (name.equals(p.base)) throw new ConflictError(defaultBranch(name));
   const own = p.branch !== undefined && name.equals(p.branch);
-  if (!own && usedElsewhere(p, name, ts)) {
+  if (!own && usedElsewhere(p, name, ts, clones)) {
     throw new ConflictError(`${name.toString()} は、ほかのエージェントかリードが使っているブランチなので送れません`);
   }
   if (!own && want.force) throw new ConflictError("force で送れるのは、担当のブランチだけです");
@@ -64,10 +65,18 @@ function defaultBranch(name: { toString(): string }): string {
   return `デフォルトブランチ（${name.toString()}）には push できません。ブランチを送って PR を作ってください`;
 }
 
-function usedElsewhere(p: Post, name: branch.Name, ts: readonly Task[]): boolean {
+// otherRepos は、どこかの持ち場が使っている、p とは違う本体。
+export function otherRepos(p: Post, ts: readonly Task[]): fspath.Abs[] {
+  const dirs = ts.flatMap((t) => [...t.agents, ...t.checkouts].map((x) => x.repoDir));
+  return dirs.filter((d, i) => !d.equals(p.repoDir) && dirs.findIndex((x) => x.equals(d)) === i);
+}
+
+function usedElsewhere(p: Post, name: branch.Name, ts: readonly Task[], clones: readonly fspath.Abs[]): boolean {
+  const repos = [p.repoDir, ...clones];
   return ts.some((t) =>
     [...t.agents, ...t.checkouts].some(
-      (x) => x.repoDir.equals(p.repoDir) && !x.worktree.equals(p.worktree) && x.branch?.equals(name) === true,
+      (x) =>
+        repos.some((d) => d.equals(x.repoDir)) && !x.worktree.equals(p.worktree) && x.branch?.equals(name) === true,
     ),
   );
 }
@@ -76,15 +85,17 @@ function usedElsewhere(p: Post, name: branch.Name, ts: readonly Task[]): boolean
 export type Outgoing = {
   // 送るもの(タグは、タグそのもの)。
   readonly sha: string;
-  // origin の今の値。無ければ undefined。known は手元にあるか。
-  readonly remote: { readonly sha: string; readonly known: boolean } | undefined;
+  // origin の今の値。無ければ undefined。known は手元にあるか、merged は送るものの履歴に入っているか(早送りで送れるか)。
+  readonly remote: { readonly sha: string; readonly known: boolean; readonly merged: boolean } | undefined;
   // 最後に取得か push で見た、origin の値。
   readonly seen: string | undefined;
   // origin のデフォルトブランチ。分からなければ undefined。
   readonly defaultBranch: string | undefined;
   // 署名を求めるのに付いていない、origin に無いコミット。求めないなら空。
   readonly unsigned: readonly string[];
-  // 署名を求めるのに付いていないタグか。
+  // 署名を求めるのに、付いている署名が利用者の鍵のものでないか、中身と合わない、origin に無いコミット。求めないなら空。
+  readonly foreign: readonly string[];
+  // 署名を求めるのに、利用者の鍵の正しい署名が付いていないタグか。
   readonly unsignedTag: boolean;
   // origin のブランチに、手元に無いコミットを指すものがあるか。
   readonly stale: boolean;
@@ -93,7 +104,7 @@ export type Outgoing = {
 };
 
 // 送ってよいかを確かめる。だめなら、直し方を書いた ConflictError を投げる。
-// force のときは、origin がその値のままなら上書きする値(lease)を返す。上書きしないなら undefined。
+// 返すのは、送るときに origin がまだそのままであってほしい値(lease)。undefined なら、origin に無いままであってほしい。
 export function approvePush(
   target: PushTarget,
   out: Outgoing,
@@ -106,10 +117,15 @@ export function approvePush(
     throw new ConflictError(`タグ ${target.name.toString()} は origin に別のものがあります。違う名前にしてください`);
   }
   if (out.unsignedTag) {
-    throw new ConflictError("タグに署名がありません。git tag -d で消し、git tag -s で付け直してください");
+    throw new ConflictError("タグに、利用者の鍵の署名がありません。git tag -d で消し、git tag -s で付け直してください");
   }
-  if (out.unsigned.length > 0) throw new ConflictError(unsigned(out));
-  const lease = opts.force ? leaseOf(out) : undefined;
+  if (out.unsigned.length > 0) throw new ConflictError(resign("署名の無いコミットがあります", out.unsigned, out.stale));
+  if (out.foreign.length > 0) {
+    const what =
+      "利用者の鍵で正しく署名されていないコミットがあります。ほかの人や GitHub の画面で作ったコミットは、origin にあるもののほかは送れません";
+    throw new ConflictError(resign(what, out.foreign, out.stale));
+  }
+  const lease = opts.force ? leaseOf(out) : forwardOf(target, out);
   if (out.prePush !== undefined && !opts.hooksPassed) {
     throw new ConflictError(
       `このリポには pre-push フックがあります。worktree の一番上で次を流し、通ったら hooks に passed を渡して、もう一度送ってください: ${out.prePush}`,
@@ -118,14 +134,26 @@ export function approvePush(
   return lease;
 }
 
-function unsigned(out: Outgoing): string {
-  const list = out.unsigned.slice(0, 5).map((s) => s.slice(0, 12));
-  const more = out.unsigned.length > list.length ? ` ほか ${out.unsigned.length - list.length} 個` : "";
-  const oldest = out.unsigned.at(-1) ?? "";
-  const how = out.stale
+// resign は、ids のコミットの署名の付け直し方を添えた断りの文。ids は新しい順。
+function resign(what: string, ids: readonly string[], stale: boolean): string {
+  const list = ids.slice(0, 5).map((s) => s.slice(0, 12));
+  const more = ids.length > list.length ? ` ほか ${ids.length - list.length} 個` : "";
+  const oldest = ids.at(-1) ?? "";
+  const how = stale
     ? "先に ws_fetch で取得して、もう一度送ってください。それでも断られたら、"
     : "次で署名を付け直してから送ってください。";
-  return `署名の無いコミットがあります（${list.join("、")}${more}）。${how}git rebase --exec 'git commit --amend --no-edit' ${oldest.slice(0, 12)}^`;
+  return `${what}（${list.join("、")}${more}）。${how}git rebase --exec 'git commit --amend --no-edit' ${oldest.slice(0, 12)}^`;
+}
+
+// forwardOf は、上書きにならないときだけ、origin の今の値を返す。
+function forwardOf(target: PushTarget, out: Outgoing): string | undefined {
+  if (out.remote === undefined || out.remote.sha === out.sha || out.remote.merged) return out.remote?.sha;
+  const own = target.kind === "branch" && target.own;
+  throw new ConflictError(
+    `origin の ${target.name.toString()} に、送るものに入っていないコミットがあります。ws_fetch で取得して取り込んでください${
+      own ? "。rebase や amend のあとに送り直すときは、force に lease を渡してください" : ""
+    }`,
+  );
 }
 
 function leaseOf(out: Outgoing): string | undefined {

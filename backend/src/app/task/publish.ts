@@ -19,7 +19,10 @@ export type Place = {
 export interface HostGit {
   // inspect は target を送る前に、origin の今の値と、送るコミットを調べる。何も書き換えない。
   inspect(p: Place, target: task.PushTarget, signal?: AbortSignal): Promise<task.Outgoing>;
-  // push は sha を target として送り、origin/<ブランチ> の参照を進める。lease を渡したら、origin がその値のときだけ上書きする。
+  // clones は others のうち、origin が repoDir と同じ本体を返す。
+  clones(repoDir: fspath.Abs, others: readonly fspath.Abs[], signal?: AbortSignal): Promise<readonly fspath.Abs[]>;
+  // push は sha を target として送り、origin/<ブランチ> の参照を進める。
+  // origin が lease の値(undefined なら、まだ無いこと)のままのときだけ送る。早送りかは見ない(approvePush が確かめる)。
   push(p: Place, target: task.PushTarget, sha: string, lease: string | undefined, signal?: AbortSignal): Promise<void>;
   // fetch は remote から取得し、消えたブランチの参照を消す。
   fetch(p: Place, remote: string, signal?: AbortSignal): Promise<void>;
@@ -76,7 +79,9 @@ export async function push(
 ): Promise<Pushed> {
   const git = hostGit(d);
   const { post, place, all } = await find(d, id, caller, input.worktree, signal);
-  const target = task.pushTarget(post, input, all);
+  const others = task.otherRepos(post, all);
+  const same = input.branch === undefined ? [] : await git.clones(post.repoDir, others, signal);
+  const target = task.pushTarget(post, input, all, same);
   return lock(place.repoDir).run(async () => {
     const out = await git.inspect(place, target, signal);
     const lease = task.approvePush(target, out, input);

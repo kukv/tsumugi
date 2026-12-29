@@ -12,11 +12,24 @@ import path from "node:path";
 import type { HostGit as AppHostGit, Place } from "../../app/task/publish";
 import { ConflictError, errorText, NotFoundError, quote, ValidationError } from "../../domain/errors";
 import type * as fspath from "../../domain/fspath/fspath";
+import * as outcome from "../../domain/outcome/outcome";
+import { toLower } from "../../domain/strings";
 import type * as task from "../../domain/task/task";
 import * as proc from "../proc/proc";
 import { errorName, withTimeout } from "../proc/proc";
 import { replaceFile, standIns } from "./excludes";
-import { configEnv, expandHome, type Layout, layoutOf, readSettings, type Setting, type Settings } from "./hostplace";
+import { History } from "./history";
+import {
+  checkAlternates,
+  configEnv,
+  expandHome,
+  type Layout,
+  layoutOf,
+  readSettings,
+  type Setting,
+  type Settings,
+} from "./hostplace";
+import { checkAll, type Signed, splitCommit, splitTag } from "./signature";
 
 const origin = "origin";
 // 手元だけで終わる git を待つ上限。
@@ -69,21 +82,45 @@ export class HostGit implements AppHostGit {
       const sha = await this.resolve(w, ref, signal);
       const remote = await this.lsRemote(w, pushUrl(w.settings), signal);
       const ids = [...new Set(remote.refs.values())];
-      const known = new Set(await this.known(w, ids, signal));
+      const known = await this.known(w, ids, signal);
+      const tips = [...known].flatMap(([id, type]) => (type === "commit" ? [id] : []));
       const old = remote.refs.get(ref);
-      const signs = w.settings.on("commit.gpgsign");
+      const history = new History((args, stdin) => this.git(w.neutral, [], args, signal, stdin));
+      const { commit, tag } = await history.peel(sha);
+      const signs = w.settings.on("commit.gpgsign") && commit !== undefined;
+      const fresh = signs ? await history.fresh(commit, tips) : [];
+      const signed = await checkAll(
+        fresh.map((c) => splitCommit(c.body, c.id.length === 64)),
+        w.settings,
+        w.tmp,
+        signal,
+      );
+      const those = (kind: Signed) => fresh.flatMap((c, i) => (signed[i] === kind ? [c.id] : []));
       const tagged = target.kind === "tag" && w.settings.on("tag.gpgsign");
       return {
         sha,
-        remote: old === undefined ? undefined : { sha: old, known: known.has(old) },
+        remote:
+          old === undefined
+            ? undefined
+            : { sha: old, known: known.has(old), merged: known.has(old) && (await history.descends(sha, old)) },
         seen: (await this.readSeen(p))[ref],
         defaultBranch: remote.head,
-        unsigned: signs ? await this.unsigned(w, sha, [...known], signal) : [],
-        unsignedTag: tagged && !(await this.tagSigned(w, sha, signal)),
+        unsigned: those("none"),
+        foreign: those("foreign"),
+        unsignedTag:
+          tagged && (tag === undefined || (await checkAll([splitTag(tag)], w.settings, w.tmp, signal))[0] !== "good"),
         stale: known.size < ids.length,
         prePush: await prePush(w, p, `${ref} ${sha} ${ref} ${old ?? zeroSha}`),
       };
     });
+  }
+
+  // clones は本体の設定だけを読む。読めない本体(消えたものなど)は、違うものとして扱う。
+  async clones(repoDir: fspath.Abs, others: readonly fspath.Abs[], signal?: AbortSignal): Promise<fspath.Abs[]> {
+    const own = await originOf(repoDir, signal);
+    const found: fspath.Abs[] = [];
+    for (const dir of others) if (own !== undefined && (await originOf(dir, signal)) === own) found.push(dir);
+    return found;
   }
 
   async push(
@@ -95,8 +132,8 @@ export class HostGit implements AppHostGit {
   ): Promise<void> {
     await this.work(p, signal, async (w) => {
       const ref = refOf(target);
-      const args = ["push", "--no-verify", "--recurse-submodules=no"];
-      if (lease !== undefined) args.push(`--force-with-lease=${ref}:${lease}`);
+      // 早送りかどうかを、偽の object にだまされうる手元の git に決めさせず、origin が見た値のままかだけを見させる
+      const args = ["push", "--no-verify", "--recurse-submodules=no", `--force-with-lease=${ref}:${lease ?? ""}`];
       try {
         await this.net(w.neutral, w.settings, [...args, "--", pushUrl(w.settings), `${sha}:${ref}`], signal);
       } catch (e) {
@@ -186,6 +223,7 @@ export class HostGit implements AppHostGit {
     signal?.throwIfAborted();
     const layout = await layoutOf(p.repoDir, p.worktree);
     const settings = await readSettings(layout.gitDir, this.untrusted(p), signal);
+    await checkAlternates(layout.commonDir, this.untrusted(p));
     await mkdir(this.dir, { recursive: true });
     const tmp = await mkdtemp(path.join(this.dir, "work-"));
     try {
@@ -283,46 +321,20 @@ export class HostGit implements AppHostGit {
     return { refs, head };
   }
 
-  // known は ids のうち、手元にあるものを返す。
-  private async known(w: Work, ids: readonly string[], signal?: AbortSignal): Promise<string[]> {
+  // known は ids のうち、手元にあるものと、その種類を返す。
+  private async known(w: Work, ids: readonly string[], signal?: AbortSignal): Promise<Map<string, string>> {
     const out = await this.git(
       w.neutral,
       [],
       ["cat-file", "--batch-check=%(objectname) %(objecttype)"],
       signal,
-      lines(ids),
+      ids.map((id) => `${id}\n`).join(""),
     );
-    return out
-      .split("\n")
-      .filter((l) => /^[0-9a-f]+ (commit|tag|tree|blob)$/.test(l))
-      .map((l) => l.slice(0, l.indexOf(" ")));
-  }
-
-  // unsigned は、sha から届いて known のどれからも届かないコミットのうち、署名の無いものを新しい順に返す。
-  // 見るのは署名が付いているかだけ。正しい鍵かは GitHub が見る。
-  private async unsigned(w: Work, sha: string, known: readonly string[], signal?: AbortSignal): Promise<string[]> {
-    const range = lines([sha, ...known.map((k) => `^${k}`)]);
-    const list = await this.git(w.neutral, [], ["rev-list", "--topo-order", "--stdin"], signal, range);
-    const ids = list.split("\n").filter((l) => l !== "");
-    if (ids.length === 0) return [];
-    const out = await this.git(w.neutral, [], ["cat-file", "--batch"], signal, lines(ids));
-    const found: string[] = [];
-    let at = 0;
-    for (const id of ids) {
-      // <SHA> commit <長さ>\n<中身>\n
-      const end = out.indexOf("\n", at);
-      const size = Number(out.slice(at, end).split(" ")[2]);
-      if (end < 0 || !Number.isSafeInteger(size)) throw new ConflictError("コミットを読めません");
-      const body = out.slice(end + 1, end + 1 + size);
-      if (!/\ngpgsig(-sha256)? /.test(body.slice(0, body.indexOf("\n\n")))) found.push(id);
-      at = end + 1 + size + 1;
-    }
-    return found;
-  }
-
-  private async tagSigned(w: Work, sha: string, signal?: AbortSignal): Promise<boolean> {
-    if ((await this.git(w.neutral, [], ["cat-file", "-t", sha], signal)).trimEnd() !== "tag") return false;
-    return /\n-----BEGIN [A-Z ]*SIGNATURE-----\n/.test(await this.git(w.neutral, [], ["cat-file", "tag", sha], signal));
+    const found = out.split("\n").flatMap((l) => {
+      const m = /^([0-9a-f]+) (commit|tag|tree|blob)$/.exec(l);
+      return m?.[1] === undefined || m[2] === undefined ? [] : [[m[1], m[2]] as const];
+    });
+    return new Map(found);
   }
 
   // usesLfs は、リポの一番上の .gitattributes が LFS を使っているかを返す。読めなければ使っていないとみなす。
@@ -390,8 +402,24 @@ async function exec(
   return r.stdout;
 }
 
-function lines(ids: readonly string[]): string {
-  return ids.map((id) => `${id}\n`).join("");
+// originOf は、本体の origin の、書き方の違いをならした名前。無いか読めなければ undefined。
+async function originOf(repoDir: fspath.Abs, signal?: AbortSignal): Promise<string | undefined> {
+  const dir = repoDir.join(".git").toString();
+  const r = await proc.run("git", ["remote", "get-url", "--push", origin], {
+    cwd: path.parse(dir).root,
+    // エージェントが書ける commondir を読ませない
+    env: { GIT_DIR: dir, GIT_COMMON_DIR: dir },
+    signal: withTimeout(signal, localTimeout),
+  });
+  if (r.code !== 0) return undefined;
+  const url = r.stdout.trimEnd();
+  try {
+    const { host, owner, name } = outcome.parseOriginURL(url);
+    return toLower(`${host.replace(/^ssh\.(github\.com)$/i, "$1")}/${owner}/${name}`);
+  } catch (e) {
+    if (e instanceof ValidationError) return url;
+    throw e;
+  }
 }
 
 function refOf(t: task.PushTarget): string {
