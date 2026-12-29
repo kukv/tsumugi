@@ -16,7 +16,8 @@ import type { SubscribeRemoteMessages } from "./app/remoteEvents";
 import { versionLabel } from "./app/version";
 import "./theme/index.css";
 
-// request は bun への要求、subscribe は bun からのメッセージの購読。remote はリモート接続の要求と購読
+// request は bun への要求、subscribe は bun からのメッセージの購読。remote はリモート接続の要求と購読。
+// 画面を外す関数を返す
 export function mount(
   root: HTMLElement,
   deps: {
@@ -24,9 +25,10 @@ export function mount(
     subscribe: SubscribeMessages;
     remote: { request: RemoteRequest; subscribe: SubscribeRemoteMessages };
   },
-): void {
+): () => void {
   const api = createElectrobunApi(deps.request);
-  ReactDOM.createRoot(root).render(
+  const reactRoot = ReactDOM.createRoot(root);
+  reactRoot.render(
     <React.StrictMode>
       <QueryClientProvider client={createQueryClient()}>
         <AppContextProvider
@@ -42,4 +44,5 @@ export function mount(
       </QueryClientProvider>
     </React.StrictMode>,
   );
+  return () => reactRoot.unmount();
 }
