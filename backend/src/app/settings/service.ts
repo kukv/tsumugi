@@ -1,12 +1,14 @@
 // 設定のユースケース。
+import { errorText } from "../../domain/errors";
 import * as settings from "../../domain/settings/settings";
 import type { Dirs } from "./dirs";
 import type { Importer } from "./importer";
-import type { Repository } from "./repository";
+import type { RemoteRepository, Repository } from "./repository";
 
 // Service が使うもの。
 export type Deps = {
   readonly r: Repository;
+  readonly remote: RemoteRepository;
   readonly d: Dirs;
   readonly importer: Importer;
 };
@@ -22,6 +24,21 @@ export class Service {
   // 保存した設定を返す。
   get(signal?: AbortSignal): Promise<settings.Settings> {
     return this.deps.r.load(signal);
+  }
+
+  // リモート接続がオンかを返す。読めなければ、ログに残してオフにする
+  // (投げると settings の要求ごと失敗し、アプリの最初の画面が開かないため)。
+  async remoteEnabled(signal?: AbortSignal): Promise<boolean> {
+    try {
+      return await this.deps.remote.load(signal);
+    } catch (e) {
+      console.warn("リモート接続の設定を読めないので、オフにします", { err: errorText(e) });
+      return false;
+    }
+  }
+
+  setRemote(on: boolean, signal?: AbortSignal): Promise<void> {
+    return this.deps.remote.save(on, signal);
   }
 
   // ワークスペースの置き場所を作ってから、置き場所だけを変えて保存し、まだなら既存のワークスペースを取り込む。

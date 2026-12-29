@@ -13,7 +13,7 @@ import * as workspace from "../domain/workspace/workspace";
 import * as fspathtest from "../fspathtest/fspathtest";
 import type { CreateTaskInput, RepoInput, RepoOptionView } from "../rpc/views";
 import * as timelinetest from "../timelinetest/timelinetest";
-import { EnsureDirs, InMemorySettings, newEnv, leadTask, soloTask, stopLive } from "./helpers.test";
+import { EnsureDirs, InMemoryRemote, InMemorySettings, newEnv, leadTask, soloTask, stopLive } from "./helpers.test";
 import { createInput, Service } from "./service";
 
 afterEach(stopLive);
@@ -393,7 +393,12 @@ describe("TestServiceSettings", () => {
     const { deps } = newEnv([], [], []);
     const s = new Service({
       ...deps,
-      settings: new SettingsService({ r: new InMemorySettings(), d: new EnsureDirs(), importer: deps.workspaces }),
+      settings: new SettingsService({
+        r: new InMemorySettings(),
+        remote: new InMemoryRemote(),
+        d: new EnsureDirs(),
+        importer: deps.workspaces,
+      }),
     });
     expect(await s.settings()).toEqual({ repoRoots: [], workspaceRoot: "", ready: false });
   });

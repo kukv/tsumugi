@@ -10,7 +10,7 @@ import { Service as OutcomeService } from "../app/outcome/service";
 import { Manager } from "../app/session/manager";
 import * as sessiontest from "../app/session/sessiontest/fake";
 import type { Dirs as SettingsDirs } from "../app/settings/dirs";
-import type { Repository as SettingsRepository } from "../app/settings/repository";
+import type { RemoteRepository, Repository as SettingsRepository } from "../app/settings/repository";
 import { Service as SettingsService } from "../app/settings/service";
 import { Service as TaskService } from "../app/task/service";
 import * as tasktest from "../app/task/tasktest/fake";
@@ -43,6 +43,19 @@ export class InMemorySettings implements SettingsRepository {
 
   async save(s: settings.Settings): Promise<void> {
     this.saved = s;
+  }
+}
+
+// InMemoryRemote はリモート接続のオンオフのインメモリ実装。
+export class InMemoryRemote implements RemoteRepository {
+  on = false;
+
+  async load(): Promise<boolean> {
+    return this.on;
+  }
+
+  async save(on: boolean): Promise<void> {
+    this.on = on;
   }
 }
 
@@ -182,7 +195,7 @@ export function newEnv(
   const openedPaths: string[] = [];
   const deps: Deps = {
     workspaces,
-    settings: new SettingsService({ r: st, d: new EnsureDirs(), importer: workspaces }),
+    settings: new SettingsService({ r: st, remote: new InMemoryRemote(), d: new EnsureDirs(), importer: workspaces }),
     tasks: taskService,
     sessions,
     orchestration: new OrchestrationService({

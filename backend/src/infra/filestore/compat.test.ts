@@ -128,6 +128,18 @@ test("設定と一覧が無いか null の state.json は、空の状態とし�
   }
 });
 
+test.each(["current", "legacy"] as const)(
+  "%s はリモート接続がオフで始まり、オンにしてもほかのファイルは 1 バイトも変わらない",
+  async (name) => {
+    const dir = write(fixture(name));
+    const before = filesIn(dir);
+    const remote = open(abs(dir)).remote();
+    expect(await remote.load()).toBe(false);
+    await remote.save(true);
+    expect(filesIn(dir)).toEqual({ ...before, "remote.json": '{"enabled":true}' });
+  },
+);
+
 describe("壊れたファイルは NotFoundError でない Error にする", () => {
   const id = "019b4a10-0000-7000-8000-000000000011";
   const cutShort = (file: string) => {
