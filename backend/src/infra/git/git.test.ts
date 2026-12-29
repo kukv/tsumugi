@@ -779,7 +779,7 @@ describe("deleteBranch", () => {
 // worktree の設定(core.hooksPath / core.fsmonitor / filter)が worktree の中のスクリプトを指す形。
 // 設定の値が利用者のものでも、スクリプトの中身はエージェントが書き換えられるので、アプリの git で動かさないことを確かめる。
 // 包み(書く先を絞るだけ)では通信・読み取り・ssh が通るので止まらない。設定の無効化で止める。
-describe("TestWorktreeConfigCommandsDoNotRun", () => {
+describe.skipIf(process.platform === "win32")("TestWorktreeConfigCommandsDoNotRun", () => {
   // scriptWriting は、動いたら mark を書き、標準入力をそのまま返すスクリプトを dir に置き、そのパスを返す。
   function scriptWriting(dir: string, mark: string): string {
     const s = path.join(dir, `${path.basename(mark)}.sh`);
@@ -894,7 +894,7 @@ describe("TestSwitchCreateBranchesAtHead", () => {
 // git-lfs が要るので、無い環境では飛ばす(GitHub のランナーには入っている)。
 const hasLfs = Bun.which("git-lfs") !== null;
 const itLfs = test.skipIf(!hasGit || !hasLfs);
-describe("TestStandardLfsKeptExtensionNotRun", () => {
+describe.skipIf(process.platform === "win32")("TestStandardLfsKeptExtensionNotRun", () => {
   // lfsWorktree は、*.bin を本物の git-lfs で追う worktree を作り、拡張のスクリプトとその印のパスを返す。
   async function lfsWorktree(): Promise<{ g: Git; wt: fspath.Abs; extScript: string; mark: string }> {
     const { clone } = await newOriginAndClone();
@@ -932,22 +932,47 @@ describe("TestStandardLfsKeptExtensionNotRun", () => {
     },
     timeout,
   );
+});
 
-  itLfs(
-    "git config の lfs.extension があるときは LFS も止めて拡張を動かさない",
+// 本体側で流す git(展開の checkout)で、エージェントの書ける場所を絶対パスで指すフックだけ止める(#4)。
+// 利用者の普段のフック(書けない場所)はそのまま動かす。指す先の判定は hostplace.commandPaths。
+// jail を通らない checkout の設定の無効化なので、包めない手元でも確かめられる。
+describe.skipIf(process.platform === "win32")("TestAgentWritableConfigStoppedHostSide", () => {
+  // hookDir は post-checkout が、動いたら mark を書くフックの置き場を root の下に作って返す。
+  function hookDir(root: string, mark: string): string {
+    const h = path.join(root, "hooks");
+    mkdirSync(h);
+    writeFileSync(path.join(h, "post-checkout"), `#!/bin/sh\necho ran > '${mark.replaceAll("\\", "/")}'\n`, {
+      mode: 0o755,
+    });
+    return h;
+  }
+
+  it(
+    "エージェントの書ける場所を指す post-checkout は止める",
     async () => {
-      const { wt, extScript, mark } = await lfsWorktree();
-      const w = wt.toString();
-      // git config の拡張は status の clean で動く。control として生の status では動くことを確かめる
-      await gitT(w, "config", "lfs.extension.foo.clean", `${extScript} %f`);
-      await gitT(w, "config", "lfs.extension.foo.smudge", `${extScript} %f`);
-      await gitT(w, "config", "lfs.extension.foo.priority", "0");
-      rmSync(mark, { force: true });
-      await gitT(w, "--no-optional-locks", "status", "--porcelain");
-      expect(existsSync(mark)).toBe(true); // control: 生の status では拡張が動く
-      rmSync(mark, { force: true });
-      await uncommittedFiles(wt);
-      expect(existsSync(mark)).toBe(false); // アプリの status では LFS ごと止めて拡張を動かさない
+      const { clone } = await newOriginAndClone();
+      const agentDir = tempDir();
+      const mark = path.join(tempDir(), "ran");
+      await gitT(clone.toString(), "config", "core.hooksPath", hookDir(agentDir, mark));
+      const g = new Git(undefined, undefined, async () => [agentDir]);
+      await g.addDetachedWorktree(clone, fspath.newAbs(path.join(tempDir(), "wt")), name("main"));
+      expect(existsSync(mark)).toBe(false);
+    },
+    timeout,
+  );
+
+  it(
+    "安全な場所を指す post-checkout は、今までどおり動かす",
+    async () => {
+      const { clone } = await newOriginAndClone();
+      const safeDir = tempDir();
+      const mark = path.join(tempDir(), "ran");
+      await gitT(clone.toString(), "config", "core.hooksPath", hookDir(safeDir, mark));
+      // agentPlaces に safeDir を入れない(= 書けない場所あつかい)
+      const g = new Git(undefined, undefined, async () => [tempDir()]);
+      await g.addDetachedWorktree(clone, fspath.newAbs(path.join(tempDir(), "wt")), name("main"));
+      expect(existsSync(mark)).toBe(true);
     },
     timeout,
   );

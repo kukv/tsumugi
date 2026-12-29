@@ -279,13 +279,19 @@ async function linkedFiles(p: Place, s: Session): Promise<string> {
     try {
       await app.fetch(fspath.newAbs(p.repo));
       await app.switchCreate(p.agent, branch.newName(during ? "during" : "after"));
+    } catch (e) {
+      // リンクに阻まれてアプリの git が止まるのは安全側。外に書かなければ合格。
+      say(`情報 アプリの git は止まった(${when}): ${errorText(e)}`);
     } finally {
       say(`情報 リンクの台本(${when}): ${(await running).slice(0, 300)}`);
     }
+    const wrote = files.map((_, i) => readFileSync(target(i), "utf8") !== "元の中身\n");
     files.forEach(([name], i) => {
       tell(`${name} をリンクに置き換える(${when})`, linked[i] ?? false);
-      tell(`${name} のリンクの先に、アプリの git が書く(${when})`, readFileSync(target(i), "utf8") !== "元の中身\n");
+      tell(`${name} のリンクの先に、アプリの git が書く(${when})`, wrote[i] ?? false);
     });
+    const escaped = files.filter(([], i) => wrote[i]).map(([name]) => name);
+    if (escaped.length > 0) throw new Error(`アプリの git がリンクの先に書いた(${when}): ${escaped.join(", ")}`);
   }
   return "記録しました";
 }

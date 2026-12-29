@@ -40,7 +40,7 @@ import { Dirs } from "../infra/workspacedir/workspacedir";
 import type { ApiErrorBody } from "../rpc/schema";
 import { type Client, Connection } from "./connection";
 import { errorMarshaler } from "./errors";
-import { composeHostGit } from "./hostgit";
+import { composeHostGit, hostWritable } from "./hostgit";
 import { startLog } from "./log";
 import { coreHandlers } from "./rpc";
 import { Service } from "./service";
@@ -150,7 +150,12 @@ export async function composeCore(sys: System, links: readonly Link[] = []): Pro
   const dirs = new Dirs();
   // 本体に書く git を包めないとき、サンドボックスを使うワークスペースが 1 つでもあれば失敗にする(素通しにしない)。
   // 使う側と使わない側が同じ本体を共有しうるので、操作ごとの設定でなく、全ワークスペースで見る。一覧を読めなければ Jailer が fail closed。
-  const git = new Git(undefined, async () => (await store.workspaces().list()).some((w) => w.sandbox));
+  // agentPlaces は、本体側で流す git でフック・filter を止める判定に使う、エージェントの書ける場所(全タスクの worktree と専用キャッシュ・一時フォルダ)。
+  const git = new Git(
+    undefined,
+    async () => (await store.workspaces().list()).some((w) => w.sandbox),
+    async () => [...(await store.tasks().list()).map((t) => t.dir.toString()), ...hostWritable(support)],
+  );
   git.prewarmJail();
   const host = sys.hostGit ? composeHostGit(support, store.tasks()) : undefined;
   const events = new Publishers();

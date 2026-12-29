@@ -13,7 +13,7 @@ import { trimSpace } from "../../domain/strings";
 import * as task from "../../domain/task/task";
 import * as proc from "../proc/proc";
 import { exitStatus, withTimeout } from "../proc/proc";
-import { configEnv } from "./hostplace";
+import { commandPaths, configEnv, expandHome } from "./hostplace";
 import * as jail from "./jail";
 import * as outcomeImpl from "./outcome";
 
@@ -37,16 +37,29 @@ export class Git implements apptask.Git, appoutcome.Git {
   private readonly gh: GhDefaultBranch;
   // jailer は本体に書く git を包む(リンク越しに .git や worktree の外へ書くのを止める)。
   private readonly jailer: jail.Jailer;
+  // agentPlaces は、エージェントが書ける場所(全タスクの worktree と、専用キャッシュや一時フォルダ)。
+  // 本体側で流す git(展開の checkout・fetch・branch -D・worktree add)で、ここを指すフックや filter を止めるのに使う。
+  // main の配線で渡す。空なら何も止めない(配線前・テスト)。
+  private readonly agentPlaces: () => Promise<readonly string[]>;
 
   // jailRequired は、本体の git を包めないときに、素通しにせず失敗にすべきか(サンドボックスを使う
   // ワークスペースが 1 つでもあるか)。main の配線で渡す。包めると分かったら呼ばれない。
   constructor(
     gh: GhDefaultBranch = ghDefaultBranch,
     jailRequired: () => Promise<boolean> = async () => false,
+    agentPlaces: () => Promise<readonly string[]> = async () => [],
     jailer: jail.Jailer = new jail.Jailer(proc.run, jailRequired),
   ) {
     this.gh = gh;
     this.jailer = jailer;
+    this.agentPlaces = agentPlaces;
+  }
+
+  // hostConfigOff は、本体側で流す git で、エージェントの書ける場所を指すフックと filter.smudge/process だけ止める設定を返す。
+  // 利用者の普段のフックと標準 LFS(PATH のコマンドや、書けない場所を指すもの)はそのまま動かす。指す先の判定は hostplace。
+  private async hostConfigOff(dir: fspath.Abs, signal?: AbortSignal): Promise<[string, string][]> {
+    const { commonDir } = await realDirs(dir, signal);
+    return agentWritableConfigOff(dir, commonDir, await this.agentPlaces(), signal);
   }
 
   // prewarmJail は起動時に 1 回、包めるかを試す(理由はログに出る)。エージェントより先に呼ぶ。
@@ -179,7 +192,14 @@ export class Git implements apptask.Git, appoutcome.Git {
     // fetch も本体の .git だけ書ける包みで流す(リンク越しに外へ書くのを止める)。
     const fetchRef = `refs/heads/${base.toString()}`;
     const fetchArgs = ["-C", repoDir.toString(), "fetch", "--no-write-fetch-head", remote, fetchRef];
-    await this.writeGit(await this.commonJail(repoDir, true, signal), {}, fetchArgs, withTimeout(signal, fetchTimeout));
+    // fetch は追跡 ref を更新するので reference-transaction フックが動きうる。エージェントの書ける場所を指すものは止める。
+    const hostOff = configEnv(await this.hostConfigOff(repoDir, signal));
+    await this.writeGit(
+      await this.commonJail(repoDir, true, signal),
+      hostOff,
+      fetchArgs,
+      withTimeout(signal, fetchTimeout),
+    );
     await verifyBaseObjects(repoDir, sha, signal);
     // worktree の admin(共通の置き場の worktrees/<名前>)と .git ファイルの作成だけ包む。
     // 展開(checkout)は包まない: 利用者の LFS・filter・post-checkout フックがキャッシュやホームに書くため。
@@ -194,8 +214,10 @@ export class Git implements apptask.Git, appoutcome.Git {
         denied: [...guardedPaths(commonDir), ...(await worktreePointers(commonDir))],
       };
       const addArgs = ["-C", repoDir.toString(), "worktree", "add", "--no-checkout", "--detach", path.toString(), sha];
-      await this.writeGit(addScope, noReplace, addArgs, signal);
-      await runEnv(noReplace, ["-C", path.toString(), "checkout"], signal);
+      await this.writeGit(addScope, { ...noReplace, ...hostOff }, addArgs, signal);
+      // 展開は、利用者の普段のフック・標準 LFS を動かすが、エージェントの書ける場所を指すフック・smudge/process は止める。
+      const checkoutOff = configEnv(await this.hostConfigOff(path, signal));
+      await runEnv({ ...noReplace, ...checkoutOff }, ["-C", path.toString(), "checkout"], signal);
       // 独自の変換 filter があると、展開直後は racy git で、あとの status(filter を止める)が中身を見直して
       // 「変更あり」に見え続ける。次の秒まで待って index を書き直すと stat が落ち着き、見かけの変更が消える。
       // エージェントの起動より前に済ませる(ここは spawn の最中)。
@@ -266,11 +288,19 @@ export class Git implements apptask.Git, appoutcome.Git {
     return new task.Dirtiness({ uncommitted: [], unpushed });
   }
 
-  // removeWorktree は worktree とその admin(共通の置き場の worktrees/<名前>)を消す。
-  // 消すには worktree 本体(.git のリンクファイルを含む)と admin の両方に書けないといけないので、指し先は塞がない。
-  // 共通の置き場の外やほかの worktree へは、包みが実体のパスで止める。
+  // removeWorktree は worktree とその admin(共通の置き場の worktrees/<名前>)を消す。呼び出し元はいつも force。
+  // Linux: bubblewrap は worktree を bind マウントするので、中から git はマウント点を rmdir できず、親も読み取り専用で消せない。
+  //   そこで worktree 本体は node で消し(根がリンクでもたどらず、リンクそのものを消す)、admin は包んだ prune で消す。
+  //   prune は本体のファイルとブランチに触れず、消えた登録だけを変える。
+  // mac/Windows: 包みは実体のパスで判断する(bind でない)ので、worktree 本体と admin を開けて git worktree remove で消す。
   async removeWorktree(repoDir: fspath.Abs, path: fspath.Abs, force: boolean, signal?: AbortSignal): Promise<void> {
     const { commonDir } = await realDirs(repoDir, signal);
+    if (process.platform === "linux") {
+      await rm(path.toString(), { recursive: true, force: true });
+      const scope: jail.Jail = { writable: [commonDir], denied: guardedPaths(commonDir) };
+      await this.writeGit(scope, {}, ["-C", repoDir.toString(), "worktree", "prune"], signal);
+      return;
+    }
     const scope: jail.Jail = { writable: [commonDir, realNewPath(path)], denied: guardedPaths(commonDir) };
     const args = ["-C", repoDir.toString(), "worktree", "remove"];
     if (force) args.push("--force");
@@ -323,11 +353,12 @@ export class Git implements apptask.Git, appoutcome.Git {
   }
 
   // deleteBranchJailed は本体で branch -D を包んで流す。ref の更新だけなので本体の .git だけ開け、ほかの worktree の指し先も塞ぐ。
-  // 本体の hooksPath は相対なら本体を指し、エージェントは書けないので、ここではフックを止めない(uncommittedFiles と同じ本体側)。
+  // ref の更新で reference-transaction フックが動きうるので、エージェントの書ける場所を絶対パスで指すフックは止める。
   // 私たちのブランチは detached HEAD から切るので branch.<名前> の設定の節は無く、branch -D は config に書かない(塞いでも失敗しない)。
   private async deleteBranchJailed(repoDir: fspath.Abs, b: branch.Name, signal?: AbortSignal): Promise<void> {
     const scope = await this.commonJail(repoDir, true, signal);
-    await this.writeGit(scope, {}, ["-C", repoDir.toString(), "branch", "-D", b.toString()], signal);
+    const off = configEnv(await this.hostConfigOff(repoDir, signal));
+    await this.writeGit(scope, off, ["-C", repoDir.toString(), "branch", "-D", b.toString()], signal);
   }
 
   // gitDirs は worktree の git の置き場と、本体と共通の置き場を絶対パスで返す。
@@ -539,6 +570,60 @@ async function hooksOff(dir: fspath.Abs, signal?: AbortSignal): Promise<[string,
     ["core.hooksPath", "/dev/null"],
     ...[...names].map((n) => [`hook.${n}.enabled`, "false"] as [string, string]),
   ];
+}
+
+// agentWritableConfigOff は、本体側で流す git(展開の checkout・fetch・branch -D・worktree add)で、
+// エージェントの書ける場所を指す core.hooksPath / hook.*.command / filter.*.smudge|process だけ止める設定を返す。
+// 指す先の判定は hostplace.commandPaths を使う(写しを作らない)。値の全体とコマンド中のパスを見て、
+// 実パスか字面のどちらかが、エージェントの書ける場所(全タスクの worktree・キャッシュ・一時フォルダ・本体の .git の書ける所)の
+// 下にあれば止める。利用者の普段のフックと標準 LFS(PATH のコマンドや書けない場所)はそのまま動かす。
+// places が空なら何もしない(配線前・テスト)。
+async function agentWritableConfigOff(
+  dir: fspath.Abs,
+  commonReal: string,
+  places: readonly string[],
+  signal?: AbortSignal,
+): Promise<[string, string][]> {
+  if (places.length === 0) return [];
+  // 本体の .git の、エージェントが書ける置き場も足す(hooks/config/modules は guarded なので入れない)。
+  const writable = [...places.map(realOf), ...["objects", "refs", "logs"].map((n) => realOf(path.join(commonReal, n)))];
+  const hits = (value: string): boolean =>
+    commandPaths(value).some((p) => [path.resolve(p), realOf(p)].some((x) => writable.some((w) => within(x, w))));
+  const pairs: [string, string][] = [];
+  for (const [key, val] of await configEntries(dir, "core", signal)) {
+    if (key === "core.hookspath" && hits(expandHome(val))) {
+      pairs.push(["core.hooksPath", "/dev/null"]);
+      break;
+    }
+  }
+  for (const [key, val] of await configEntries(dir, "hook", signal)) {
+    const m = /^hook\.(.+)\.command$/s.exec(key);
+    if (m?.[1] !== undefined && hits(val)) pairs.push([`hook.${m[1]}.enabled`, "false"]);
+  }
+  const byName = new Map<string, Map<string, string>>();
+  for (const [key, val] of await configEntries(dir, "filter", signal)) {
+    const m = /^filter\.(.+)\.(smudge|process)$/s.exec(key);
+    if (!m?.[1] || !m[2]) continue;
+    let v = byName.get(m[1]);
+    if (v === undefined) {
+      v = new Map();
+      byName.set(m[1], v);
+    }
+    v.set(m[2], val);
+  }
+  for (const [name, v] of byName) {
+    const smudge = v.get("smudge");
+    const procCmd = v.get("process");
+    if (smudge !== undefined && hits(smudge)) pairs.push([`filter.${name}.smudge`, ""]);
+    if (procCmd !== undefined && hits(procCmd)) {
+      pairs.push([`filter.${name}.process`, ""], [`filter.${name}.required`, "false"]);
+    }
+  }
+  return pairs;
+}
+
+function within(p: string, dir: string): boolean {
+  return p === dir || p.startsWith(dir + path.sep);
 }
 
 // 標準の git-lfs の値(git lfs install が書くもの)。これと完全に一致し、lfs.extension.* が無いときだけ LFS を残す。
