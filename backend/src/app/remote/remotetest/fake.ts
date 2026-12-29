@@ -50,6 +50,8 @@ export class FakeConn implements Conn {
   // この端から送った行
   readonly sent: string[] = [];
   trusted = false;
+  // 1 通の上限を広げた回数。偽の通信は上限を持たない
+  widened = 0;
   isClosed = false;
   readonly closed: Promise<void>;
   other: FakeConn | undefined;
@@ -73,6 +75,10 @@ export class FakeConn implements Conn {
 
   trust(): void {
     this.trusted = true;
+  }
+
+  widen(): void {
+    this.widened++;
   }
 
   send(line: string): void {

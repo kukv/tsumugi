@@ -44,7 +44,7 @@ afterEach(() => {
   for (const s of [...secrets, ...net.identities.map((i) => i.key)]) expect(out).not.toContain(s);
 });
 
-function pc(host: string) {
+function pc(host: string, name = `${host} の名前`) {
   const transport = new FakeTransport(net, host);
   const events = new Recorder();
   // 出した OS の通知の id と、窓が前にあるか
@@ -55,13 +55,13 @@ function pc(host: string) {
     publisher: events,
     now: clock.now,
     random: (bytes) => new Uint8Array(bytes).fill(++randoms),
-    name: `${host} の名前`,
+    name,
     after: clock.after,
     focused: () => window.focused,
     notify: (id) => notified.push(id),
   });
   service.start();
-  secrets.push(`${host} の名前`);
+  secrets.push(name);
   return { host, address: remote.newAddress(host), transport, events, service, notified, window };
 }
 
@@ -118,6 +118,9 @@ async function fails(p: Promise<unknown>, message: string): Promise<void> {
   expect(e).toBeInstanceOf(ConflictError);
   expect((e as Error).message).toBe(message);
 }
+
+// それぞれの端で、1 通の上限を広げた回数。[つなぎに行った端, 受けた端]
+const widened = () => net.links.map((l) => [l.dialed.widened, l.accepted.widened]);
 
 const lastLink = () => {
   const link = net.links.at(-1);
@@ -240,6 +243,7 @@ describe("つなぐ", () => {
     ]);
     expect(a.service.status().request).toBeUndefined();
     expect(peer.conn.isClosed).toBe(true);
+    expect(peer.accepted.widened).toBe(0);
     expect(names(a)).toEqual([]);
   });
 
@@ -327,6 +331,7 @@ describe("つなぐ", () => {
     const b = pc("b");
     await fails(b.service.connect(host.address, host.code), message);
     expect(lastLink().dialed.isClosed).toBe(true);
+    expect(lastLink().dialed.widened).toBe(0);
     expect(names(b)).toEqual([]);
   });
 
@@ -643,6 +648,7 @@ describe("許可", () => {
     const { id, ...asked } = requestOf(a);
     expect(typeof id).toBe("string");
     expect(asked).toEqual({ name: "b の名前", number });
+    expect(number).toMatch(/^[0-9a-f]{4}( [0-9a-f]{4}){4}$/);
     expect(b.service.status().waitingNumber).toBe(number);
     expect(a.service.status().waitingNumber).toBeUndefined();
     expect(b.service.status().request).toBeUndefined();
@@ -653,8 +659,11 @@ describe("許可", () => {
     expect(sentBy(link.accepted.sent)).toEqual(["paired", "ping", "ping"]);
     expect(sentBy(link.dialed.sent)).toEqual(["pair", "hello", "ping", "ping"]);
 
+    expect(widened()).toEqual([[0, 0]]);
+
     a.service.approve(requestOf(a).id);
     await done;
+    expect(widened()).toEqual([[1, 1]]);
     expect([names(a), names(b)]).toEqual([["b の名前"], ["a の名前"]]);
     expect(a.service.status().request).toBeUndefined();
     expect(b.service.status().waitingNumber).toBeUndefined();
@@ -662,6 +671,30 @@ describe("許可", () => {
     expect(b.service.status().peers[0]?.number).toBe(
       remote.confirmationNumber(a.transport.fingerprint(net.identities[0])),
     );
+  });
+
+  // hello のすぐ後ろに届く大きい行を読めるように、hello を扱う同じ区間で広げる
+  test("出した側は許可した区間で、入れた側は hello を受けた区間で、上限を広げる", async () => {
+    const { a, done, link } = await waiting();
+    link.dialed.hold();
+    a.service.approve(requestOf(a).id);
+    expect(link.accepted.widened).toBe(1);
+    await settle();
+    expect(link.dialed.widened).toBe(0);
+    link.dialed.release();
+    expect(link.dialed.widened).toBe(1);
+    await done;
+  });
+
+  // 許可の前の上限は 1 KiB。長さは文字数でなくバイト数で数える
+  test("255 文字の日本語の PC 名でも、入れた側の hello は 1 KiB に収まり、つながる", async () => {
+    const a = pc("a");
+    const b = pc("b", "あ".repeat(255));
+    await join(b, a, await issue(a));
+    const hello = lastLink().dialed.sent.find((line) => line.includes('"hello"'));
+    expect(hello).toBeDefined();
+    expect(Buffer.byteLength(hello!)).toBeLessThanOrEqual(1024);
+    expect(names(a)).toEqual(["あ".repeat(64)]);
   });
 
   type Waiting = Awaited<ReturnType<typeof waiting>>;
@@ -683,6 +716,7 @@ describe("許可", () => {
     expect(w.a.service.status().request).toBeUndefined();
     expect(w.b.service.status().waitingNumber).toBeUndefined();
     expect([names(w.a), names(w.b)]).toEqual([[], []]);
+    expect([w.link.dialed.widened, w.link.accepted.widened]).toEqual([0, 0]);
     expect(net.open).toBe(0);
     expect(clock.pending).toBe(timers);
     expect(() => w.a.service.approve(id)).toThrow(gone);

@@ -10,8 +10,10 @@ export interface Conn {
   // 呼ぶまで、届いたものを渡さない。
   // 受けたのと同じ同期の区間で、start するか close する(しないと closed が終わらないことがある)。onLine は投げない。
   start(onLine: (line: string) => void): void;
-  // 照合が済んだ印。未確認の接続の枠と時間の上限から外し、1 通の上限を広げる。
+  // 照合が済んだ印。未確認の接続の枠と時間の上限から外す。
   trust(): void;
+  // 1 通の上限を広げる。つながってから呼ぶ。onLine の中で呼べば、続けて届いた行から効く。
+  widen(): void;
   send(line: string): void;
   // 送ったものを流してから切る。流れなければ諦めて切る。
   finish(): void;

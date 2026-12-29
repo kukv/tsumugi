@@ -15,8 +15,8 @@ const defaultConfirmMs = 10_000;
 // 照合が済んでいない接続の枠。
 const maxUnverified = 8;
 // 1 通の上限(改行を除くバイト数)。
-const unverifiedLine = 1024;
-const trustedLine = 64 * 1024;
+const narrowLine = 1024;
+const wideLine = 64 * 1024;
 // finish が、送り終えるのを待つ上限。
 const finishMs = 1000;
 
@@ -40,7 +40,7 @@ export function clientOptions(i: Identity): tls.ConnectionOptions {
 export function conn(s: tls.TLSSocket): Conn {
   const der = s.getPeerCertificate()?.raw;
   const peer: Fingerprint | undefined = der === undefined ? undefined : fingerprintOf(der);
-  let limit = unverifiedLine;
+  let limit = narrowLine;
   // 切ると決めたら、届いたものを渡さない。
   let done = false;
   let pending = Buffer.alloc(0);
@@ -70,8 +70,10 @@ export function conn(s: tls.TLSSocket): Conn {
         if (pending.length > limit) close();
       });
     },
-    trust() {
-      limit = trustedLine;
+    // 枠と時間の上限は待ち受けが持つので、listen が差し替える
+    trust() {},
+    widen() {
+      limit = wideLine;
     },
     send(line) {
       if (!s.destroyed && !s.writableEnded) s.write(`${line}\n`);

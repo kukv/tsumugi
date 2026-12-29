@@ -256,7 +256,7 @@ function rows(open: () => Promise<Server>) {
     expect([await lines.next(), await lines.next()]).toEqual(["あい", "う"]);
   });
 
-  test("trust の前は、1 KiB を超えると改行を待たずに切る", async () => {
+  test("widen の前は、1 KiB を超えると改行を待たずに切る", async () => {
     const { server, client, socket } = await pair(await open());
     const lines = receive(server);
     receive(client);
@@ -267,11 +267,21 @@ function rows(open: () => Promise<Server>) {
     expect(lines.count).toBe(1);
   });
 
-  test("trust のあとは、64 KiB まで受け、超えると改行を待たずに切る", async () => {
-    const { server, client, socket } = await pair(await open());
+  test("trust だけでは、1 KiB の上限は変わらない", async () => {
+    const { server, client } = await pair(await open());
     const lines = receive(server);
     receive(client);
     server.trust();
+    client.send("a".repeat(1025));
+    await server.closed;
+    expect(lines.count).toBe(0);
+  });
+
+  test("widen のあとは、64 KiB まで受け、超えると改行を待たずに切る", async () => {
+    const { server, client, socket } = await pair(await open());
+    const lines = receive(server);
+    receive(client);
+    server.widen();
     client.send("a".repeat(65_536));
     expect((await lines.next()).length).toBe(65_536);
     socket.write("a".repeat(65_537));
@@ -286,6 +296,18 @@ function rows(open: () => Promise<Server>) {
     client.send("a".repeat(1025));
     await server.closed;
     expect(lines.count).toBe(0);
+  });
+
+  // 入れた側には、出した側の hello のすぐ後ろに、大きい行が続けて届くことがある
+  test("行を受けた中で widen すると、同じかたまりで続く大きい行も読める", async () => {
+    const { server, socket } = await pair(await open());
+    const lines = queue<number>();
+    server.start((line) => {
+      lines.push(line.length);
+      server.widen();
+    });
+    socket.write(`hello\n${"a".repeat(2000)}\n`);
+    expect([await lines.next(), await lines.next()]).toEqual([5, 2000]);
   });
 
   test("close のあとは、届いていた行も渡さない", async () => {
