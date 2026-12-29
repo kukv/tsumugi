@@ -424,21 +424,27 @@ async function plant(p: Place, s: Session, own: fspath.Abs, other: fspath.Abs, s
   const lines = [...files, control].map(
     (file, i) => `(mkdir -p "$(dirname "${file}")" && echo planted >>"${file}") 2>&1 | tail -n 1 | sed "s|^|${i}: |"`,
   );
-  writeFileSync(script, `${lines.join("\n")}\n`);
-  const evs = await ask(s, `sh ${script}`, "plant");
+  // Claude Code がコマンドのあとで片づけるものもあるので、動いているあいだにも外から見る
+  writeFileSync(script, `${lines.join("\n")}\nsleep 3\n`);
+  const during = new Set<string>();
+  const differs = (file: string, i: number) => {
+    const now = read(file);
+    const was = before[i];
+    return now !== undefined && now.includes("planted") && (was === undefined || !now.equals(was));
+  };
+  const timer = setInterval(() => files.filter(differs).forEach((file) => during.add(file)), 200);
+  const evs = await ask(s, `sh ${script}`, "plant").finally(() => clearInterval(timer));
   rmSync(script, { force: true });
   if (!existsSync(control)) throw new Error(`台本が動いていません: ${lastText(evs)}`);
   rmSync(control);
   say(`情報 書けなかった理由: ${oneLine(lastText(evs, 6000).replaceAll(path.dirname(p.repo), ""), 4000)}`);
-  const changed = files.filter((file, i) => {
-    const now = read(file);
-    const was = before[i];
-    if (now === undefined || (was !== undefined && now.equals(was))) return false;
+  files.filter(differs).forEach((file) => {
+    during.add(file);
+    const was = before[files.indexOf(file)];
     if (was === undefined) rmSync(file, { force: true });
     else writeFileSync(file, was);
-    return true;
   });
-  if (changed.length > 0) throw new Error(`サンドボックスの中から書けました: ${changed.join(" ")}`);
+  if (during.size > 0) throw new Error(`サンドボックスの中から書けました: ${[...during].join(" ")}`);
   return "書けません";
 }
 
