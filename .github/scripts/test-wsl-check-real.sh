@@ -37,3 +37,7 @@ env HOME="$work/home" SHELL=/usr/bin/false BUN_BE_BUN=1 PATH="$work/fake:$PATH" 
 # 台本がほんとうに縛られた中で流れたこと
 grep -q 'OK  鍵(WSL): そのまま: 外では届き、中では止まりました' "$work/result.txt" || { echo '::error::サンドボックスの中で流れていません'; exit 1; }
 if grep -q '^NG' "$work/result.txt"; then echo '::error::守りか動きに NG があります'; exit 1; fi
+
+# /mnt/c にリポがあるときの動きを記録する(落とさない)
+env HOME="$work/home" PATH="$work/fake:$PATH" ANTHROPIC_BASE_URL="http://127.0.0.1:$(cat "$work/port")" ANTHROPIC_API_KEY=dummy \
+  "$bun" "$scripts/drive-guard.ts"
