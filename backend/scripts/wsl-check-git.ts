@@ -193,6 +193,8 @@ async function trial(
       });
       await does("rebase -i のあとの force での push", async () => {
         const before = await head();
+        // コミットの日時は秒までなので、同じ 1 秒のうちに作り直すと SHA が変わらない
+        await Bun.sleep(1100);
         const got = await inside(s, `GIT_SEQUENCE_EDITOR=true git rebase -i --no-ff origin/${main.toString()}`);
         if ((await head()) === before) {
           const now = await out("git", ["-C", worktree.toString(), "status"]);

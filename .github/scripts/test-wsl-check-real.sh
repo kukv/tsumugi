@@ -48,6 +48,11 @@ env HOME="$work/home" SHELL=/usr/bin/false BUN_BE_BUN=1 PATH="$work/fake:$PATH" 
 grep -q 'OK  鍵(WSL): そのまま: 外では届き、中では止まりました' "$work/result.txt" || { echo '::error::サンドボックスの中で流れていません'; exit 1; }
 if grep -q '^NG' "$work/result.txt"; then echo '::error::守りか動きに NG があります'; exit 1; fi
 
+# /mnt/c にリポがあるときの動きを記録する(落とさない)
+env HOME="$work/home" PATH="$work/fake:$PATH" ANTHROPIC_BASE_URL="http://127.0.0.1:$(cat "$work/port")" ANTHROPIC_API_KEY=dummy \
+  "$bun" "$scripts/drive-guard.ts"
+
+# 偽の ssh と署名の設定がほかの確かめに混ざらないよう、最後に流す。
 # 署名付きのコミットと push と PR の確かめ(--git)。鍵はその場で作り、gh と ssh は、手元の bare のリポを GitHub に見立てる偽物にする
 mkdir -p "$work/remotes/me" "$work/home/.ssh"
 ssh-keygen -q -t ed25519 -N '' -C check -f "$work/home/.ssh/check"
@@ -106,7 +111,3 @@ grep -E '^(NG|OK  承認)' "$work/git.txt" | sed 's/^/::notice::/' || true
 for want in 'OK  push: ' 'OK  中からの gh pr create' 'OK  rebase -i のあとの force' 'OK  タグの push' 'OK  承認を断ったときのコミット: 失敗しました' '全部通りました'; do
   grep -q -- "$want" "$work/git.txt" || { echo "::error::--git の結果に「$want」がありません"; exit 1; }
 done
-
-# /mnt/c にリポがあるときの動きを記録する(落とさない)
-env HOME="$work/home" PATH="$work/fake:$PATH" ANTHROPIC_BASE_URL="http://127.0.0.1:$(cat "$work/port")" ANTHROPIC_API_KEY=dummy \
-  "$bun" "$scripts/drive-guard.ts"
