@@ -1,6 +1,6 @@
 // git と gh のコマンドを呼ぶ infra。
 import { realpathSync } from "node:fs";
-import { mkdir, readdir, rm } from "node:fs/promises";
+import { mkdir, readdir, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import type * as appoutcome from "../../app/outcome/service";
 import type * as apptask from "../../app/task/git";
@@ -115,9 +115,29 @@ export class Git implements apptask.Git, appoutcome.Git {
   // worktree の外で走るあとの git に、FETCH_HEAD をリンクに差し替えて外へ書かせる穴を 1 つ減らす。
   // 本体の .git だけ書ける包みで流す(リンク越しに .git の外へ書くのを止める)。
   async fetch(repoDir: fspath.Abs, signal?: AbortSignal): Promise<void> {
+    await this.runFetch(repoDir, [], signal);
+  }
+
+  // runFetch は本体の .git だけ書ける包みで fetch を流す。追跡 ref の更新で動くフックや filter のうち、
+  // エージェントの書ける場所を指すものは止める(hostConfigOff)。サブモジュールの中までは見ない
+  // (--no-recurse-submodules。modules を塞ぐので、潜ると失敗する)。ssh は ControlMaster=no を足す
+  // (包みの中では master を新しく張れないため。既につながっている master はそのまま使える)。
+  private async runFetch(repoDir: fspath.Abs, extra: readonly string[], signal?: AbortSignal): Promise<void> {
     const scope = await this.commonJail(repoDir, true, signal);
-    const args = ["-C", repoDir.toString(), "fetch", "--no-write-fetch-head", remote];
-    await this.writeGit(scope, {}, args, withTimeout(signal, fetchTimeout));
+    const env = {
+      ...configEnv(await this.hostConfigOff(repoDir, signal)),
+      ...(await sshControlMasterOff(repoDir, signal)),
+    };
+    const args = [
+      "-C",
+      repoDir.toString(),
+      "fetch",
+      "--no-write-fetch-head",
+      "--no-recurse-submodules",
+      remote,
+      ...extra,
+    ];
+    await this.writeGit(scope, env, args, withTimeout(signal, fetchTimeout));
   }
 
   // defaultBranch は origin に直に聞いて(ls-remote --symref HEAD)デフォルトブランチを返す。
@@ -189,17 +209,8 @@ export class Git implements apptask.Git, appoutcome.Git {
   ): Promise<void> {
     const sha = await remoteCommit(repoDir, base, signal);
     // refs/heads/<base> を取る(同名のタグと取り違えない)。追跡ブランチの更新は今までどおり効く。
-    // fetch も本体の .git だけ書ける包みで流す(リンク越しに外へ書くのを止める)。
     const fetchRef = `refs/heads/${base.toString()}`;
-    const fetchArgs = ["-C", repoDir.toString(), "fetch", "--no-write-fetch-head", remote, fetchRef];
-    // fetch は追跡 ref を更新するので reference-transaction フックが動きうる。エージェントの書ける場所を指すものは止める。
-    const hostOff = configEnv(await this.hostConfigOff(repoDir, signal));
-    await this.writeGit(
-      await this.commonJail(repoDir, true, signal),
-      hostOff,
-      fetchArgs,
-      withTimeout(signal, fetchTimeout),
-    );
+    await this.runFetch(repoDir, [fetchRef], signal);
     await verifyBaseObjects(repoDir, sha, signal);
     // worktree の admin(共通の置き場の worktrees/<名前>)と .git ファイルの作成だけ包む。
     // 展開(checkout)は包まない: 利用者の LFS・filter・post-checkout フックがキャッシュやホームに書くため。
@@ -214,19 +225,73 @@ export class Git implements apptask.Git, appoutcome.Git {
         denied: [...guardedPaths(commonDir), ...(await worktreePointers(commonDir))],
       };
       const addArgs = ["-C", repoDir.toString(), "worktree", "add", "--no-checkout", "--detach", path.toString(), sha];
-      await this.writeGit(addScope, { ...noReplace, ...hostOff }, addArgs, signal);
-      // 展開は、利用者の普段のフック・標準 LFS を動かすが、エージェントの書ける場所を指すフック・smudge/process は止める。
-      const checkoutOff = configEnv(await this.hostConfigOff(path, signal));
+      await this.writeGit(
+        addScope,
+        { ...noReplace, ...configEnv(await this.hostConfigOff(repoDir, signal)) },
+        addArgs,
+        signal,
+      );
+      // 展開(checkout)。包みの外。core.fsmonitor は止める(包みを通らないので writeGit では止まらない)。
+      // worktree add と checkout を分けたので、普通に展開すると post-checkout の第1引数が 0 の並びにならず、
+      // 「新しい worktree のときだけ動く」フックが動かない。git hook run のある git では展開でフックを止め、
+      // index の確定のあとに post-checkout を 0 の並びで自分で流す(普段のフックは動く。1回だけ)。
+      // git hook run の無い古い git(〜2.35)では、フックは止めず git に展開で動かさせる(第1引数は 0 にならない。下でログ)。
+      // どちらの経路でも、エージェントの書ける場所を指す filter と、書ける場所の core.sshCommand/credential は hostConfigOff で
+      // 遮断・拒否する。新しい git ではそれに加えてフックを全部止め(展開での自動の post-checkout を抑え)、あとで自分で流す。
+      const newGit = await hasGitHookRun(signal);
+      const hostOff = await this.hostConfigOff(path, signal);
+      const checkoutHooks = newGit ? [...hostOff, ...(await hooksOff(path, signal))] : hostOff;
+      const checkoutOff = configEnv([["core.fsmonitor", ""], ...checkoutHooks]);
       await runEnv({ ...noReplace, ...checkoutOff }, ["-C", path.toString(), "checkout"], signal);
-      // 独自の変換 filter があると、展開直後は racy git で、あとの status(filter を止める)が中身を見直して
-      // 「変更あり」に見え続ける。次の秒まで待って index を書き直すと stat が落ち着き、見かけの変更が消える。
-      // エージェントの起動より前に済ませる(ここは spawn の最中)。
-      await settleIndex(path, signal);
+      // 独自の変換 filter があると、展開直後は racy git で、あとの status が中身を見直して「変更あり」に見え続ける。
+      // 次の秒まで待って、独自 filter を動かして index を確定させる(エージェントの起動より前。ここは spawn の最中)。
+      await this.settleIndex(path, signal);
+      if (newGit) await this.runPostCheckout(path, sha, signal);
+      else {
+        console.warn(
+          "git hook run の無い古い git なので、post-checkout の第1引数を 0 の並びにできません(普段のフックは動きます)",
+          {
+            worktree: path.toString(),
+          },
+        );
+      }
     } catch (e) {
-      // 自分で作った空フォルダは、失敗したら片づける(登録済みなら呼び出し元の rollback が removeWorktree で消す)。
+      // 展開に失敗したら、自分で作った worktree 本体と、worktree add が書いた .git/worktrees の登録を片づける。
       if (made) await rm(path.toString(), { recursive: true, force: true }).catch(() => {});
+      await this.pruneWorktrees(repoDir, signal).catch(() => {});
       throw e;
     }
+  }
+
+  // runPostCheckout は、展開のあとに post-checkout フックを git worktree add と同じ引数(前=0の並び、後=SHA、flag=1)で流す。
+  // 包みの外(フックはキャッシュ・ホームに書く)。エージェントの書ける場所を指すフックは止める。worktree を作業フォルダにする。
+  // 失敗の扱いは分ける前の git worktree add にそろえる(post-checkout の exit がコマンドの exit になるので、runEnv が投げて
+  // 展開失敗として片づけに回る)。--ignore-missing でフックが無ければ 0 で終わる。
+  private async runPostCheckout(worktree: fspath.Abs, sha: string, signal?: AbortSignal): Promise<void> {
+    const zeros = await zeroOid(worktree, signal);
+    const off = configEnv(await this.hostConfigOff(worktree, signal));
+    const args = ["-C", worktree.toString(), "hook", "run", "--ignore-missing", "post-checkout", "--", zeros, sha, "1"];
+    await runEnv(off, args, signal);
+  }
+
+  // settleIndex は、独自の変換 filter があるとき、展開直後の racy git を落ち着かせる。
+  // 展開で書いたファイルの mtime が index の書き込みと同じ秒だと、あとの status(filter を止める)が中身を見直して
+  // 「変更あり」に見せる。次の秒まで待って index を書き直すと、以降は stat で足りて見直さなくなる。
+  // 確定は独自 filter を動かして行う(変換後の中身で index の stat を更新する)。filter を止めたまま refresh すると、
+  // git は変換前の中身と比べて「違う」とみなし、その項目の大きさを 0 にして要確認の印を付けてしまう(確定にならない)。
+  // 止めるのは本体側 git と同じく、エージェントの書ける場所を指す filter だけ(それらのファイルは「変更あり」に見える。了承済み)。
+  // 独自 filter の無いリポ(標準 LFS だけ・無し)では何もしない。
+  private async settleIndex(worktree: fspath.Abs, signal?: AbortSignal): Promise<void> {
+    if ((await filtersOff(worktree, signal)).length === 0) return;
+    const start = Math.floor(Date.now() / 1000);
+    while (Math.floor(Date.now() / 1000) <= start) {
+      if (signal?.aborted) throw signal.reason;
+      await new Promise((r) => setTimeout(r, 120));
+    }
+    const env = configEnv([["core.fsmonitor", ""], ...(await this.hostConfigOff(worktree, signal))]);
+    // --refresh は落ち着いていない項目があると非 0 で知らせるが、ここは index を書き直すのが目的なので戻り値は見ない。
+    const args = ["--no-optional-locks", "-C", worktree.toString(), "update-index", "--refresh", "--force-write-index"];
+    await execGit(env, args, signal);
   }
 
   // switchCreate は worktree に新しいブランチを切る(同じコミットのまま)。
@@ -302,6 +367,16 @@ export class Git implements apptask.Git, appoutcome.Git {
       if (!force) {
         await this.writeGit(scope, {}, ["-C", repoDir.toString(), "worktree", "remove", path.toString()], signal);
         return;
+      }
+      // git worktree remove --force はロックした worktree を消さない。node で消す前に、同じく断る。
+      const admin = trimSpace(await run(["-C", path.toString(), "rev-parse", "--absolute-git-dir"], signal));
+      if (
+        await stat(`${admin}/locked`).then(
+          () => true,
+          () => false,
+        )
+      ) {
+        throw new ConflictError(`ロックされた worktree は消せません: ${path.toString()}`);
       }
       await rm(path.toString(), { recursive: true, force: true });
       await this.writeGit(scope, {}, ["-C", repoDir.toString(), "worktree", "prune"], signal);
@@ -511,23 +586,40 @@ async function preCreateWorktreeDir(p: fspath.Abs): Promise<boolean> {
   return true;
 }
 
-// settleIndex は、独自の変換 filter があるとき、展開直後の racy git を落ち着かせる。
-// 展開で書いたファイルの mtime が index の書き込みと同じ秒だと、git は中身を見直し、filter を止める status が
-// 「変更あり」に見せてしまう。次の秒まで待ってから index を書き直すと、以降は stat で足りて見直さなくなる。
-// 独自 filter の無いリポでは何もしない(standard LFS だけ・filter 無しなら filtersOff は空)。
-// update-index は stat が変わらないと書き直さないことがあるので --force-write-index を付ける。filter と fsmonitor は止める。
-async function settleIndex(worktree: fspath.Abs, signal?: AbortSignal): Promise<void> {
-  const off = await filtersOff(worktree, signal);
-  if (off.length === 0) return;
-  const start = Math.floor(Date.now() / 1000);
-  while (Math.floor(Date.now() / 1000) <= start) {
-    if (signal?.aborted) throw signal.reason;
-    await new Promise((r) => setTimeout(r, 120));
-  }
-  const env = configEnv([["core.fsmonitor", ""], ...off]);
-  // --refresh は、落ち着いていない項目があると非 0 で知らせる。ここでは index を書き直すのが目的なので、戻り値は見ない。
-  const args = ["--no-optional-locks", "-C", worktree.toString(), "update-index", "--refresh", "--force-write-index"];
-  await execGit(env, args, signal);
+// hasGitHookRun は、この git に `git hook run` があるか(2.36 以降)。展開の post-checkout を自分で流せるかの判定。
+async function hasGitHookRun(signal?: AbortSignal): Promise<boolean> {
+  const r = await execGit({}, ["--version"], signal);
+  const m = /(\d+)\.(\d+)/.exec(r.stdout);
+  if (!m?.[1] || !m[2]) return false;
+  const [major, minor] = [Number(m[1]), Number(m[2])];
+  return major > 2 || (major === 2 && minor >= 36);
+}
+
+// zeroOid は、この worktree の object-format に合わせた全部 0 の oid(sha1=40, sha256=64 桁)。post-checkout の「前の HEAD」。
+async function zeroOid(dir: fspath.Abs, signal?: AbortSignal): Promise<string> {
+  const r = await execGit({}, ["-C", dir.toString(), "rev-parse", "--show-object-format"], signal);
+  return "0".repeat(r.code === 0 && trimSpace(r.stdout) === "sha256" ? 64 : 40);
+}
+
+// sshControlMasterOff は、包んだ fetch の ssh に ` -o ControlMaster=no` を足した GIT_SSH_COMMAND を返す(要らなければ {})。
+// 包みは pid の名前空間などを分けるので、新しく master を張ろうとすると失敗する(既につながっている master は使える)。
+// 既存の GIT_SSH_COMMAND、無ければ本体で効く core.sshCommand、無ければ ssh を土台にし、既存の値は捨てない。
+// GIT_SSH や ssh.variant で OpenSSH でないものを使う設定には、何も足さない(-o の付け方が違う)。
+async function sshControlMasterOff(dir: fspath.Abs, signal?: AbortSignal): Promise<Record<string, string>> {
+  if ((process.env["GIT_SSH"] ?? "") !== "") return {};
+  const variant = await configGet(dir, "ssh.variant", signal);
+  if (variant !== undefined && variant !== "ssh" && variant !== "auto") return {};
+  const fromEnv = process.env["GIT_SSH_COMMAND"] ?? "";
+  const base = fromEnv !== "" ? fromEnv : ((await configGet(dir, "core.sshCommand", signal)) ?? "ssh");
+  return { GIT_SSH_COMMAND: `${base} -o ControlMaster=no` };
+}
+
+// configGet は dir で実効の設定 key の値(include 込み)を返す。未設定は undefined。末尾の改行だけ落とす。
+async function configGet(dir: fspath.Abs, key: string, signal?: AbortSignal): Promise<string | undefined> {
+  const r = await execGit({}, ["-C", dir.toString(), "config", "--get", key], signal);
+  if (r.code === 1) return undefined;
+  if (r.code !== 0) throw new ConflictError(`git の設定を読めません: ${trimSpace(r.stderr)}`);
+  return r.stdout.endsWith("\n") ? r.stdout.slice(0, -1) : r.stdout;
 }
 
 // guardedPaths/projectPaths は、domain/sandbox の「塞ぐエントリ」を実体の commonDir/worktree に当てて返す。
@@ -583,12 +675,13 @@ async function hooksOff(dir: fspath.Abs, signal?: AbortSignal): Promise<[string,
   ];
 }
 
-// agentWritableConfigOff は、本体側で流す git(展開の checkout・fetch・branch -D・worktree add)で、
-// エージェントの書ける場所を指す core.hooksPath / hook.*.command / filter.*.smudge|process だけ止める設定を返す。
-// 指す先の判定は hostplace.commandPaths を使う(写しを作らない)。値の全体とコマンド中のパスを見て、
-// 実パスか字面のどちらかが、エージェントの書ける場所(全タスクの worktree・キャッシュ・一時フォルダ・本体の .git の書ける所)の
-// 下にあれば止める。利用者の普段のフックと標準 LFS(PATH のコマンドや書けない場所)はそのまま動かす。
-// places が空なら何もしない(配線前・テスト)。
+// agentWritableConfigOff は、本体側で流す git(展開の checkout・fetch・branch -D・worktree add・index の確定)で、
+// エージェントの書ける場所を指す core.hooksPath / hook.*.command / filter.*.clean|smudge|process だけ止める設定を返す。
+// core.sshCommand と credential.*.helper は fetch に要って止められないので、書ける場所を指せば名前を出して断る(hostplace と同じ)。
+// 指す先の判定は hostplace.commandPaths を使う(写しを作らない)。値の全体とコマンド中のパスを見て、実パスか字面のどちらかが、
+// エージェントの書ける場所の下にあれば対象にする。書ける場所は、各 place(全タスクの worktree・キャッシュ・一時フォルダ)と、
+// 本体の .git のうち塞いだもの(HEAD/index/hooks/config/config.worktree/modules)でない所(例: .git/info の下)。
+// 利用者の普段のフックと標準 LFS(PATH のコマンドや書けない場所)はそのまま動かす。places が空なら何もしない(配線前・テスト)。
 async function agentWritableConfigOff(
   dir: fspath.Abs,
   commonReal: string,
@@ -596,16 +689,26 @@ async function agentWritableConfigOff(
   signal?: AbortSignal,
 ): Promise<[string, string][]> {
   if (places.length === 0) return [];
-  // 本体の .git の、エージェントが書ける置き場も足す(hooks/config/modules は guarded なので入れない)。
-  const writable = [...places.map(realOf), ...["objects", "refs", "logs"].map((n) => realOf(path.join(commonReal, n)))];
+  const guarded = guardedPaths(commonReal).map(realOf);
+  const commonR = realOf(commonReal);
+  const placesR = places.map(realOf);
+  const agentWritable = (x: string): boolean =>
+    placesR.some((w) => within(x, w)) || (within(x, commonR) && !guarded.some((g) => within(x, g)));
   const hits = (value: string): boolean =>
-    commandPaths(value).some((p) => [path.resolve(p), realOf(p)].some((x) => writable.some((w) => within(x, w))));
+    commandPaths(value).some((p) => [path.resolve(p), realOf(p)].some((x) => agentWritable(x)));
+  const refuse = (key: string, value: string): never => {
+    const p = commandPaths(value).find((cp) => [path.resolve(cp), realOf(cp)].some((x) => agentWritable(x)));
+    throw new ConflictError(
+      `git の設定 ${key} が、エージェントの書ける場所のファイルを使っているため、tsumugi から git を流せません: ${p ?? value}`,
+    );
+  };
   const pairs: [string, string][] = [];
   for (const [key, val] of await configEntries(dir, "core", signal)) {
-    if (key === "core.hookspath" && hits(expandHome(val))) {
-      pairs.push(["core.hooksPath", "/dev/null"]);
-      break;
-    }
+    if (key === "core.sshcommand" && hits(val)) refuse("core.sshCommand", val);
+    if (key === "core.hookspath" && hits(expandHome(val))) pairs.push(["core.hooksPath", "/dev/null"]);
+  }
+  for (const [key, val] of await configEntries(dir, "credential", signal)) {
+    if (key.endsWith(".helper") && hits(val)) refuse(key, val);
   }
   for (const [key, val] of await configEntries(dir, "hook", signal)) {
     const m = /^hook\.(.+)\.command$/s.exec(key);
@@ -613,7 +716,7 @@ async function agentWritableConfigOff(
   }
   const byName = new Map<string, Map<string, string>>();
   for (const [key, val] of await configEntries(dir, "filter", signal)) {
-    const m = /^filter\.(.+)\.(smudge|process)$/s.exec(key);
+    const m = /^filter\.(.+)\.(clean|smudge|process)$/s.exec(key);
     if (!m?.[1] || !m[2]) continue;
     let v = byName.get(m[1]);
     if (v === undefined) {
@@ -623,12 +726,17 @@ async function agentWritableConfigOff(
     v.set(m[2], val);
   }
   for (const [name, v] of byName) {
-    const smudge = v.get("smudge");
-    const procCmd = v.get("process");
-    if (smudge !== undefined && hits(smudge)) pairs.push([`filter.${name}.smudge`, ""]);
-    if (procCmd !== undefined && hits(procCmd)) {
-      pairs.push([`filter.${name}.process`, ""], [`filter.${name}.required`, "false"]);
+    // clean/smudge/process のどれかが書ける場所を指せば、その向きを空にして required=false にする
+    // (required のまま空にすると失敗する)。clean は index の確定で動かすので、書ける場所のものはここで止める。
+    let off = false;
+    for (const d of ["clean", "smudge", "process"] as const) {
+      const cmd = v.get(d);
+      if (cmd !== undefined && hits(cmd)) {
+        pairs.push([`filter.${name}.${d}`, ""]);
+        off = true;
+      }
     }
+    if (off) pairs.push([`filter.${name}.required`, "false"]);
   }
   return pairs;
 }

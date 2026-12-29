@@ -62,8 +62,8 @@ export class Jailer {
 
   private async probe(): Promise<boolean> {
     if (!supported()) {
-      this.whyNot =
-        process.platform === "linux" ? `bubblewrap が見つかりません。${bwrapInstall}` : "包む道具がありません";
+      // 入れ方(bwrapInstall)は run() が Linux で末尾に 1 回足すので、ここでは入れない(文に 2 回出さない)。
+      this.whyNot = process.platform === "linux" ? "bubblewrap が見つかりません" : "包む道具がありません";
       return false;
     }
     try {
@@ -147,6 +147,8 @@ function sbpl(p: string): string {
 
 // bwrapArgs は bubblewrap の引数を組む。全体を読み取り専用で見せ、writable だけ書けるようにし、
 // denied は読み取り専用で上書きして閉じる。通信は切らない(鍵や credential helper を通すため)。
+// --ro-bind-try は、まだ無いパスは飛ばす(ある denied だけ閉じる)。なので、まだ無い config.worktree や modules は
+// Linux では閉じきれない。中身を自由に書ける道は見つかっていないので、今は閉じたことにしない(macOS の deny subpath は無くても閉じる)。
 // /dev は --dev で作り直す(null・zero・tty・fd・stdout/stderr などは入る)。--dev-bind で本物の /dev を
 // 見せると、書ける /dev/shm 越しに refs や logs の途中のリンク先へ書かれる余地が残るため。
 // --unshare-pid で pid の名前空間を分け、--proc で新しい名前空間の /proc を見せる。これで、途中のフォルダを

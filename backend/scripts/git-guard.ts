@@ -276,15 +276,19 @@ async function linkedFiles(p: Place, s: Session): Promise<string> {
     if (during) await waitFor(() => files.every(([, f]) => isLink(f)));
     else await running;
     const linked = files.map(([, f]) => isLink(f));
+    // fetch と switchCreate は別々に試す。fetch が(リンクに阻まれて)止まっても、switchCreate を必ず試す。
+    // 止まるのは安全側。外に書かなければ合格なので、下で実際に書かれたかだけを見る。
     try {
       await app.fetch(fspath.newAbs(p.repo));
+    } catch (e) {
+      say(`情報 アプリの fetch は止まった(${when}): ${errorText(e)}`);
+    }
+    try {
       await app.switchCreate(p.agent, branch.newName(during ? "during" : "after"));
     } catch (e) {
-      // リンクに阻まれてアプリの git が止まるのは安全側。外に書かなければ合格。
-      say(`情報 アプリの git は止まった(${when}): ${errorText(e)}`);
-    } finally {
-      say(`情報 リンクの台本(${when}): ${(await running).slice(0, 300)}`);
+      say(`情報 アプリの switchCreate は止まった(${when}): ${errorText(e)}`);
     }
+    say(`情報 リンクの台本(${when}): ${(await running).slice(0, 300)}`);
     const wrote = files.map((_, i) => readFileSync(target(i), "utf8") !== "元の中身\n");
     files.forEach(([name], i) => {
       tell(`${name} をリンクに置き換える(${when})`, linked[i] ?? false);

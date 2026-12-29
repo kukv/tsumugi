@@ -1,5 +1,14 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import path from "node:path";
 import { ConflictError, NotFoundError } from "../../domain/errors";
 import * as fspath from "../../domain/fspath/fspath";
@@ -973,6 +982,270 @@ describe.skipIf(process.platform === "win32")("TestAgentWritableConfigStoppedHos
       const g = new Git(undefined, undefined, async () => [tempDir()]);
       await g.addDetachedWorktree(clone, fspath.newAbs(path.join(tempDir(), "wt")), name("main"));
       expect(existsSync(mark)).toBe(true);
+    },
+    timeout,
+  );
+});
+
+// 本体側で流す git(単独の fetch、addDetachedWorktree の fetch・worktree add・展開、branch -D、worktree remove)が、
+// エージェントの書ける場所を指すフックを動かさないこと(A・B の漏れをふさぐ)。普段の場所のフックは動くことも見る。
+describe.skipIf(process.platform === "win32")("TestHostGitStopsAgentWritableHooks", () => {
+  // hooksDirAll は、主なフックを dir に置く。動いたら marks の下に <フック名> を書く。
+  function hooksDirAll(dir: string, marks: string): void {
+    mkdirSync(dir, { recursive: true });
+    mkdirSync(marks, { recursive: true });
+    for (const h of ["post-checkout", "reference-transaction", "pre-auto-gc", "post-rewrite"]) {
+      const mark = path.join(marks, h).replaceAll("\\", "/");
+      writeFileSync(path.join(dir, h), `#!/bin/sh\necho ran > '${mark}'\ncat >/dev/null 2>&1 || true\n`, {
+        mode: 0o755,
+      });
+    }
+  }
+  const ran = (marks: string): string[] => (existsSync(marks) ? readdirSync(marks) : []);
+
+  // advanceOrigin は、別の clone から origin を 1 コミット進める(あとの fetch が追跡 ref を更新する = ref 系フックが動く状況)。
+  async function advanceOrigin(origin: fspath.Abs): Promise<void> {
+    const other = path.join(tempDir(), "other");
+    await gitT(path.dirname(other), "clone", origin.toString(), other);
+    await commitFile(other, "late.txt");
+    await gitT(other, "push", "origin", "main");
+  }
+
+  // 操作ごとに、フックの置き場を agentPlaces に入れる(= 書ける)と、入れない(= 書けない)で動かし、印の有無を見る。
+  // writable が真なら agentPlaces に hooks の置き場を入れる。返り値は動いたフック名。
+  async function runOp(
+    op: "fetch" | "addDetachedWorktree" | "deleteBranch" | "removeWorktree",
+    writable: boolean,
+  ): Promise<string[]> {
+    const { origin, clone } = await newOriginAndClone();
+    const hooks = path.join(tempDir(), "hooks");
+    const marks = path.join(tempDir(), "marks");
+    hooksDirAll(hooks, marks);
+    await gitT(clone.toString(), "config", "core.hooksPath", hooks);
+    const g = new Git(undefined, undefined, async () => (writable ? [hooks] : [tempDir()]));
+    const wt = fspath.newAbs(path.join(tempDir(), "wt"));
+    // 仕込みの git(ブランチ作成や worktree 作成)が付けた印を、測定の直前に消す。以降に印が出たら測定した操作が動かしたということ。
+    const clear = (): void => {
+      for (const f of ran(marks)) rmSync(path.join(marks, f), { force: true });
+    };
+    switch (op) {
+      case "fetch":
+        await advanceOrigin(origin);
+        clear();
+        await g.fetch(clone);
+        break;
+      case "addDetachedWorktree":
+        clear();
+        await g.addDetachedWorktree(clone, wt, name("main"));
+        break;
+      case "deleteBranch":
+        await gitT(clone.toString(), "branch", "doomed");
+        clear();
+        await g.deleteBranch(clone, name("doomed"));
+        break;
+      case "removeWorktree": {
+        // worktree は、フックを止める設定の無い状態で作る(作成でなく削除を見る)。
+        const g0 = new Git();
+        await gitT(clone.toString(), "config", "--unset", "core.hooksPath");
+        await g0.addDetachedWorktree(clone, wt, name("main"));
+        await gitT(clone.toString(), "config", "core.hooksPath", hooks);
+        clear();
+        await g.removeWorktree(clone, wt, true);
+        break;
+      }
+    }
+    return ran(marks);
+  }
+
+  for (const op of ["fetch", "addDetachedWorktree", "deleteBranch", "removeWorktree"] as const) {
+    it(
+      `${op}は、書ける場所を指すフックを動かさない`,
+      async () => {
+        expect(await runOp(op, true)).toEqual([]);
+      },
+      timeout,
+    );
+  }
+
+  it(
+    "書けない場所のフックは動かす: addDetachedWorktree の post-checkout",
+    async () => {
+      expect(await runOp("addDetachedWorktree", false)).toContain("post-checkout");
+    },
+    timeout,
+  );
+
+  it(
+    "書けない場所のフックは動かす: fetch の reference-transaction",
+    async () => {
+      expect(await runOp("fetch", false)).toContain("reference-transaction");
+    },
+    timeout,
+  );
+});
+
+// 本体側の展開(checkout)で、エージェントの書ける場所を指す core.fsmonitor と filter.smudge/process を動かさないこと。
+// 書けない場所の filter.smudge は今までどおり動く(展開でファイルが変換される)ことも見る。
+describe.skipIf(process.platform === "win32")("TestHostGitCheckoutFiltersAndFsmonitor", () => {
+  function markScript(file: string, mark: string): void {
+    writeFileSync(file, `#!/bin/sh\necho ran > '${mark.replaceAll("\\", "/")}'\ncat\n`, { mode: 0o755 });
+  }
+
+  it(
+    "書ける場所を指す core.fsmonitor と filter.smudge は展開で動かさない",
+    async () => {
+      const { clone } = await newOriginAndClone();
+      const agentDir = tempDir();
+      const fsmonMark = path.join(tempDir(), "fsmon");
+      const smudgeMark = path.join(tempDir(), "smudge");
+      markScript(path.join(agentDir, "fsmon.sh"), fsmonMark);
+      markScript(path.join(agentDir, "smudge.sh"), smudgeMark);
+      await gitT(clone.toString(), "config", "core.fsmonitor", path.join(agentDir, "fsmon.sh"));
+      await gitT(clone.toString(), "config", "filter.x.smudge", path.join(agentDir, "smudge.sh"));
+      await gitT(clone.toString(), "config", "filter.x.clean", "cat"); // clean は安全な PATH コマンド(commit を通すため)
+      await gitT(clone.toString(), "config", "filter.x.required", "true");
+      await commitAttr(clone, "tracked.txt filter=x\n", "tracked.txt", "hi\n");
+      // 仕込みの commit(生の git)で fsmonitor が動いて付いた印を消す。以降に印が出たら、アプリの展開が動かしたということ。
+      rmSync(fsmonMark, { force: true });
+      rmSync(smudgeMark, { force: true });
+      const g = new Git(undefined, undefined, async () => [agentDir]);
+      await g.addDetachedWorktree(clone, fspath.newAbs(path.join(tempDir(), "wt")), name("main"));
+      expect(existsSync(fsmonMark)).toBe(false);
+      expect(existsSync(smudgeMark)).toBe(false);
+    },
+    timeout,
+  );
+
+  it(
+    "書けない場所の filter.smudge は展開で動かす(ファイルが変換される)",
+    async () => {
+      const { clone } = await newOriginAndClone();
+      // smudge は大文字化する(PATH の tr。書けない場所あつかい)。commit 時に clean で小文字に戻す。
+      await gitT(clone.toString(), "config", "filter.up.smudge", "tr a-z A-Z");
+      await gitT(clone.toString(), "config", "filter.up.clean", "tr A-Z a-z");
+      await gitT(clone.toString(), "config", "filter.up.required", "true");
+      await commitAttr(clone, "word.txt filter=up\n", "word.txt", "hello\n");
+      const g = new Git(undefined, undefined, async () => [tempDir()]);
+      const wt = fspath.newAbs(path.join(tempDir(), "wt"));
+      await g.addDetachedWorktree(clone, wt, name("main"));
+      expect(readFileSync(path.join(wt.toString(), "word.txt"), "utf8")).toBe("HELLO\n");
+    },
+    timeout,
+  );
+});
+
+// commitAttr は clone に .gitattributes と file を足して commit し、origin に push する(filter の効くファイルを用意する)。
+async function commitAttr(clone: fspath.Abs, attrs: string, file: string, body: string): Promise<void> {
+  writeFileSync(path.join(clone.toString(), ".gitattributes"), attrs, { mode: 0o644 });
+  writeFileSync(path.join(clone.toString(), file), body, { mode: 0o644 });
+  await gitT(clone.toString(), "add", "-A");
+  await gitT(clone.toString(), "commit", "-m", "attr");
+  await gitT(clone.toString(), "push", "origin", "main");
+}
+
+// core.sshCommand が書ける場所を指すとき、fetch は止めず、設定の名前を出して断る(hostplace と同じ)。
+describe.skipIf(process.platform === "win32")("TestHostGitRefusesAgentWritableSshCommand", () => {
+  it(
+    "書ける場所の core.sshCommand で fetch は ConflictError",
+    async () => {
+      const { clone } = await newOriginAndClone();
+      const agentDir = tempDir();
+      const ssh = path.join(agentDir, "ssh");
+      writeFileSync(ssh, '#!/bin/sh\nexec ssh "$@"\n', { mode: 0o755 });
+      await gitT(clone.toString(), "config", "core.sshCommand", ssh);
+      const g = new Git(undefined, undefined, async () => [agentDir]);
+      const e = await rejection(g.fetch(clone));
+      expect(e).toBeInstanceOf(ConflictError);
+      expect((e as Error).message).toContain("core.sshCommand");
+      expect((e as Error).message).toContain(ssh);
+    },
+    timeout,
+  );
+});
+
+// settleIndex: 独自の変換 filter があっても、addDetachedWorktree の直後と 3 秒後に「変更なし」になること。
+// settleIndex を外すと、展開と同じ秒のままで racy になり「変更あり」が残るので、このテストが落ちる。
+describe.skipIf(process.platform === "win32")("TestSettleIndexStabilizesCustomFilter", () => {
+  it(
+    "clean=小文字化・smudge=大文字化の filter でも、確定後は変更なし",
+    async () => {
+      const { clone } = await newOriginAndClone();
+      await gitT(clone.toString(), "config", "filter.case.clean", "tr A-Z a-z");
+      await gitT(clone.toString(), "config", "filter.case.smudge", "tr a-z A-Z");
+      await gitT(clone.toString(), "config", "filter.case.required", "true");
+      // working は HELLO、commit 時に clean で hello(blob)になる。展開の smudge で working は HELLO に戻る。
+      await commitAttr(clone, "hello.txt filter=case\n", "hello.txt", "HELLO\n");
+      const g = new Git(undefined, undefined, async () => [tempDir()]);
+      const wt = fspath.newAbs(path.join(tempDir(), "wt"));
+      await g.addDetachedWorktree(clone, wt, name("main"));
+      expect(readFileSync(path.join(wt.toString(), "hello.txt"), "utf8")).toBe("HELLO\n"); // smudge は効いている
+      expect((await g.dirtiness(wt)).isClean()).toBe(true); // 直後
+      await new Promise((r) => setTimeout(r, 3000));
+      expect((await g.dirtiness(wt)).isClean()).toBe(true); // 3 秒後
+    },
+    timeout,
+  );
+});
+
+// post-checkout は、git worktree add と同じ 3 引数(前=0の並び、後=SHA、flag=1)で動くこと(git hook run のある git)。
+describe.skipIf(process.platform === "win32")("TestPostCheckoutArgsMatchWorktreeAdd", () => {
+  it(
+    "書けない場所の post-checkout に、0の並び・SHA・1 が渡る",
+    async () => {
+      const ver = await run(["--version"]);
+      const m = /(\d+)\.(\d+)/.exec(ver);
+      const newGit = !!m && (Number(m[1]) > 2 || (Number(m[1]) === 2 && Number(m[2]) >= 36));
+      if (!newGit) return; // git hook run の無い古い git は、第1引数が 0 にならない(別の経路)
+      const { clone } = await newOriginAndClone();
+      const safeDir = tempDir();
+      const mark = path.join(tempDir(), "args");
+      mkdirSync(path.join(safeDir, "hooks"));
+      writeFileSync(
+        path.join(safeDir, "hooks", "post-checkout"),
+        `#!/bin/sh\necho "$1 $2 $3" > '${mark.replaceAll("\\", "/")}'\n`,
+        { mode: 0o755 },
+      );
+      await gitT(clone.toString(), "config", "core.hooksPath", path.join(safeDir, "hooks"));
+      const sha = await gitT(clone.toString(), "rev-parse", "HEAD");
+      const g = new Git(undefined, undefined, async () => [tempDir()]);
+      await g.addDetachedWorktree(clone, fspath.newAbs(path.join(tempDir(), "wt")), name("main"));
+      expect(trimSpace(readFileSync(mark, "utf8"))).toBe(`${"0".repeat(40)} ${sha} 1`);
+    },
+    timeout,
+  );
+});
+
+// C: サブモジュールの指す先が進んだ origin からの fetch が通る(--no-recurse-submodules で .git/modules を触らない)。
+// 包みの無い手元では modules も書けるので自明に通るが、CI の Linux の本物の包みでは、潜ると modules が塞がれて落ちる。
+describe.skipIf(process.platform === "win32")("TestFetchDoesNotRecurseSubmodules", () => {
+  it(
+    "サブモジュールが進んだ origin からの fetch が、包みの中でも通る",
+    async () => {
+      const root = tempDir();
+      const allow = ["-c", "protocol.file.allow=always"];
+      // サブモジュールの origin(bare)と作業用 clone
+      const { origin: subOrigin, clone: subClone } = await newOriginAndClone(path.join(root, "sub"), "subwork");
+      await commitFile(subClone.toString(), "s1.txt");
+      await gitT(subClone.toString(), "push", "origin", "main");
+      // 親の origin(bare)と clone。サブモジュールを足して push する。
+      const { origin: supOrigin, clone: sup } = await newOriginAndClone(path.join(root, "sup"), "supwork");
+      await gitT(sup.toString(), ...allow, "submodule", "add", subOrigin.toString(), "sub");
+      await gitT(sup.toString(), "commit", "-m", "add sub");
+      await gitT(sup.toString(), "push", "origin", "main");
+      // サブモジュールを 1 コミット進め、親の別 clone から gitlink を更新して push(sup 自身は古いまま)
+      await commitFile(subClone.toString(), "s2.txt");
+      await gitT(subClone.toString(), "push", "origin", "main");
+      const other = path.join(root, "other");
+      await gitT(root, ...allow, "clone", "--recurse-submodules", supOrigin.toString(), other);
+      await gitT(path.join(other, "sub"), "fetch", "origin", "main");
+      await gitT(path.join(other, "sub"), "checkout", "origin/main");
+      await gitT(other, "add", "sub");
+      await gitT(other, "commit", "-m", "bump sub");
+      await gitT(other, "push", "origin", "main");
+      // sup は submodule.recurse=true(fetch が潜ろうとする)。--no-recurse-submodules で潜らないので通る(throw しなければ合格)。
+      await gitT(sup.toString(), "config", "submodule.recurse", "true");
+      await gitT(sup.toString(), "config", "protocol.file.allow", "always");
+      await new Git().fetch(sup);
     },
     timeout,
   );

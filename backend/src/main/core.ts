@@ -153,7 +153,12 @@ export async function composeCore(sys: System, links: readonly Link[] = []): Pro
   // agentPlaces は、本体側で流す git でフック・filter を止める判定に使う、エージェントの書ける場所(全タスクの worktree と専用キャッシュ・一時フォルダ)。
   const git = new Git(
     undefined,
-    async () => (await store.workspaces().list()).some((w) => w.sandbox),
+    async () => {
+      // 読めないワークスペースが 1 つでもあれば、サンドボックスを使う設定か分からないので安全側(要る)に倒す。
+      const ws = store.workspaces();
+      const [list, unreadable] = await Promise.all([ws.list(), ws.unreadable()]);
+      return unreadable.length > 0 || list.some((w) => w.sandbox);
+    },
     async () => [...(await store.tasks().list()).map((t) => t.dir.toString()), ...hostWritable(support)],
   );
   git.prewarmJail();
