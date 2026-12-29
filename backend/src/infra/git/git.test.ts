@@ -1,4 +1,4 @@
-import { describe, expect, spyOn, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import {
   existsSync,
   mkdirSync,
@@ -1313,6 +1313,26 @@ describe.skipIf(process.platform === "win32")("TestNetworkGitRefusesAgentWritabl
     },
     timeout,
   );
+
+  it(
+    "書ける場所の core.sshCommand を仕込んでも、断りが先なので ls-remote のプログラムは動かない(item 1)",
+    async () => {
+      const { clone } = await newOriginAndClone();
+      const agentDir = tempDir();
+      const mark = path.join(tempDir(), "sshran");
+      const prog = path.join(agentDir, "ssh");
+      // 動けば痕跡を残す。断りが先に投げれば ls-remote(ssh)に到達せず、痕跡は残らない。
+      writeFileSync(prog, `#!/bin/sh\ntouch '${mark.replaceAll("\\", "/")}'\nexit 1\n`, { mode: 0o755 });
+      await gitT(clone.toString(), "config", "core.sshCommand", prog);
+      await gitT(clone.toString(), "remote", "set-url", "origin", "ssh://git@127.0.0.1:1/x.git");
+      // gh を呼べば別の結果になるが、断りが先に投げるので gh は呼ばれず、ssh も起きない。
+      const g = new Git(ghReturning("main"), undefined, async () => [agentDir]);
+      const e = await rejection(g.defaultBranch(clone));
+      expect(e).toBeInstanceOf(ConflictError);
+      expect(existsSync(mark)).toBe(false);
+    },
+    timeout,
+  );
 });
 
 // showRefT は、ref があるかをテストから見る補助。
@@ -1399,9 +1419,12 @@ describe.skipIf(process.platform === "win32")("TestAddDetachedWorktreeCleansUpOn
     },
     timeout,
   );
+});
 
-  // item b: 作る場所にもとからフォルダ・ファイルがあれば、先作りの mkdir が失敗して断る。片づけで消すのは自分で作った
-  // フォルダだけなので、もとからのものは残る(全 OS で同じ道。先作りをしない道はもう無い)。取り消した場合も同じ。
+// item b: 作る場所にもとからフォルダ・ファイルがあれば、先作りの mkdir が失敗して断る。片づけで消すのは自分で作った
+// フォルダだけなので、もとからのものは残る(全 OS で同じ道。先作りをしない道はもう無い)。取り消した場合も同じ。
+// Windows でも同じ道を通るので、ここは win32 を飛ばさず流す(item 4)。
+describe("TestAddDetachedWorktreeKeepsExistingDir", () => {
   it(
     "もとからあるフォルダと中のファイルは、展開に失敗しても消さない(item b)",
     async () => {
@@ -1468,11 +1491,10 @@ describe.skipIf(process.platform === "win32")("TestHostGitInvocationsAreGuarded"
     "merge-base": "取り込み済みかを読むだけ",
     "ls-tree": "名指しの tree の object を読んで確かめる(verifyBaseObjects)",
     "rev-list": "コミット数や名指しの object の確かめ(読み取り)",
-    "ls-files": "index の一覧を読むだけ(core.fsmonitor は空にして渡す)",
     "symbolic-ref": "HEAD の指す先を読むだけ",
     diff: "差分の行数を数えるだけ(--no-ext-diff で外部 diff を切る)",
-    "ls-remote":
-      "origin に聞くだけ(読み取り)。通信するので、流す前に guardNetworkConfig で書ける場所の sshCommand/credential/askPass を断る(TestNetworkGitRefusesAgentWritableConfig)。worktree と .git は書かない",
+    // ls-files と ls-remote は無条件には素で流さない。ls-files は core.fsmonitor を空にして渡すときだけ、ls-remote は
+    // 直前に guardNetworkConfig の確かめ(core/credential の設定読み)があるときだけ素で流してよい(下のループで個別に見る)。
   };
 
   type Rec = { via: "raw" | "jail"; cmd: string; args: readonly string[]; env: Record<string, string | undefined> };
@@ -1505,6 +1527,31 @@ describe.skipIf(process.platform === "win32")("TestHostGitInvocationsAreGuarded"
       if (/^filter\..*\.(clean|smudge|process)$/.test(key)) return true;
     }
     return false;
+  }
+
+  // ls-files の env に core.fsmonitor の空指定(独自 fsmonitor の停止)が入っているか(item 2)。
+  function hasFsmonitorOff(env: Record<string, string | undefined>): boolean {
+    const n = Number(env["GIT_CONFIG_COUNT"] ?? "0");
+    for (let i = 0; i < n; i++) if ((env[`GIT_CONFIG_KEY_${i}`] ?? "").toLowerCase() === "core.fsmonitor") return true;
+    return false;
+  }
+  // r が prefix(core/credential)の設定を読む config か(guardNetworkConfig の確かめ。configEntries の --get-regexp -z ^prefix\.)。
+  function readsNetworkConfig(r: Rec, prefix: string): boolean {
+    return subcommandOf(r.args) === "config" && r.args.includes("--get-regexp") && r.args.includes(`^${prefix}\\.`);
+  }
+  // records[i](ls-remote)の直前に、別の通信(ls-remote/fetch)を挟まず core と credential の設定読みが両方あるか(item 2)。
+  function precededByNetworkGuard(recs: readonly Rec[], i: number): boolean {
+    let core = false;
+    let cred = false;
+    for (let j = i - 1; j >= 0; j--) {
+      const rj = recs[j];
+      if (rj === undefined) continue;
+      const s = subcommandOf(rj.args);
+      if (s === "ls-remote" || s === "fetch") break;
+      if (readsNetworkConfig(rj, "core")) core = true;
+      if (readsNetworkConfig(rj, "credential")) cred = true;
+    }
+    return core && cred;
   }
 
   it(
@@ -1558,11 +1605,22 @@ describe.skipIf(process.platform === "win32")("TestHostGitInvocationsAreGuarded"
       }
 
       const bad: string[] = [];
-      for (const r of records) {
-        if (!isGit(r)) continue; // gh や probe(/usr/bin/true)は git ではない
+      for (let i = 0; i < records.length; i++) {
+        const r = records[i];
+        if (r === undefined || !isGit(r)) continue; // gh や probe(/usr/bin/true)は git ではない
         if (r.via === "jail") continue; // 包んである
-        if (envStops(r.env)) continue; // 止めてある
         const sub = subcommandOf(r.args);
+        // ls-files は index を読むだけだが、core.fsmonitor を空にして渡すとき(独自 fsmonitor を動かさない)だけ素で流してよい。
+        if (sub === "ls-files") {
+          if (!hasFsmonitorOff(r.env)) bad.push(`ls-files(fsmonitor 未停止): ${r.args.join(" ")}`);
+          continue;
+        }
+        // ls-remote は通信する。直前に guardNetworkConfig の確かめ(core と credential の設定読み)があるときだけ素で流してよい。
+        if (sub === "ls-remote") {
+          if (!precededByNetworkGuard(records, i)) bad.push(`ls-remote(断りの確かめ無し): ${r.args.join(" ")}`);
+          continue;
+        }
+        if (envStops(r.env)) continue; // 止めてある
         if (sub in safeRaw) continue; // 読み取りの一覧にある
         bad.push(`${sub || "(なし)"}: ${r.args.join(" ")}`);
       }
@@ -1584,7 +1642,7 @@ describe.skipIf(process.platform === "win32")("TestHostGitStopsAgentWritableHook
   }
 
   it(
-    "書ける場所を指す hook.post-checkout.command は展開で動かさない",
+    "書ける場所を指す hook.*.command(event + command)は展開で動かさない",
     async () => {
       const ver = await run(["--version"]);
       const m = /(\d+)\.(\d+)/.exec(ver);
@@ -1594,7 +1652,9 @@ describe.skipIf(process.platform === "win32")("TestHostGitStopsAgentWritableHook
       const agentDir = tempDir();
       const mark = path.join(tempDir(), "hookcmd");
       markScript(path.join(agentDir, "hook.sh"), mark);
-      await gitT(clone.toString(), "config", "hook.post-checkout.command", path.join(agentDir, "hook.sh"));
+      // config のフックは event と command の 2 つで定義する(command だけでは git hook run が動かさない)。
+      await gitT(clone.toString(), "config", "hook.pc.event", "post-checkout");
+      await gitT(clone.toString(), "config", "hook.pc.command", path.join(agentDir, "hook.sh"));
       const g = new Git(undefined, undefined, async () => [agentDir]);
       await g.addDetachedWorktree(clone, fspath.newAbs(path.join(tempDir(), "wt")), name("main"));
       expect(existsSync(mark)).toBe(false);
@@ -1619,6 +1679,65 @@ describe.skipIf(process.platform === "win32")("TestHostGitStopsAgentWritableHook
       writeFileSync(path.join(wt.toString(), "README"), "changed\n", { mode: 0o644 }); // working を変えて status に clean を促す
       await g.dirtiness(wt); // filtersOff で clean を止めるので、仕込みは動かない
       expect(existsSync(mark)).toBe(false);
+    },
+    timeout,
+  );
+});
+
+// item 1(c): 書ける場所を指す core.alternateRefsCommand は、本体で流す git(fetch)で動かさない。
+// agentWritableConfigOff を外す(空にしない)と、fetch が alternate の tips を数えるときに動いてしまう。
+describe.skipIf(process.platform === "win32")("TestHostGitStopsAgentWritableAlternateRefsCommand", () => {
+  it(
+    "書ける場所を指す core.alternateRefsCommand は fetch で動かさない",
+    async () => {
+      const { clone } = await newOriginAndClone();
+      // 別リポの object store を alternate にする(alternateRefsCommand は alternate の tips を数えるときに動く)。
+      const { clone: alt } = await newOriginAndClone(path.join(tempDir(), "alt"), "altclone");
+      const infoDir = path.join(clone.toString(), ".git", "objects", "info");
+      mkdirSync(infoDir, { recursive: true });
+      writeFileSync(path.join(infoDir, "alternates"), `${path.join(alt.toString(), ".git", "objects")}\n`);
+      const agentDir = tempDir();
+      const mark = path.join(tempDir(), "altref");
+      const script = path.join(agentDir, "altref.sh");
+      writeFileSync(script, `#!/bin/sh\ntouch '${mark.replaceAll("\\", "/")}'\n`, { mode: 0o755 });
+      await gitT(clone.toString(), "config", "core.alternateRefsCommand", script);
+      const g = new Git(undefined, undefined, async () => [agentDir]);
+      await g.fetch(clone); // agentWritableConfigOff が core.alternateRefsCommand を空にして止める
+      expect(existsSync(mark)).toBe(false);
+    },
+    timeout,
+  );
+});
+
+// item 1(d): 包む OS の fetch は、既存の ssh を土台にして -o ControlMaster=no を足す(包みの中では master を新しく張れない
+// ため)。fetch の GIT_SSH_COMMAND を見る(実際に ssh へつながなくても env は組み立てられる)。外すと ControlMaster=no が付かない。
+describe.skipIf(process.platform === "win32")("TestFetchSshControlMasterOff", () => {
+  const savedSshCommand = process.env["GIT_SSH_COMMAND"];
+  afterEach(() => {
+    if (savedSshCommand === undefined) delete process.env["GIT_SSH_COMMAND"];
+    else process.env["GIT_SSH_COMMAND"] = savedSshCommand;
+  });
+
+  it(
+    "fetch の GIT_SSH_COMMAND に、既存の ssh を土台にして -o ControlMaster=no が付く",
+    async () => {
+      const { clone } = await newOriginAndClone();
+      // 実行環境の GIT_SSH_COMMAND(土台)の影響を外し、core.sshCommand を土台にさせる(afterEach で戻す)。
+      delete process.env["GIT_SSH_COMMAND"];
+      await gitT(clone.toString(), "config", "core.sshCommand", "ssh -o Foo=bar");
+      let sshEnv: string | undefined;
+      const orig = proc.run;
+      const spy = spyOn(proc, "run").mockImplementation((cmd, args, opts = {}) => {
+        if (args.includes("fetch")) sshEnv = opts.env?.["GIT_SSH_COMMAND"];
+        return orig(cmd, args, opts);
+      });
+      try {
+        await new Git().fetch(clone); // file:// の origin なので ssh は実際には起きないが、env は組み立てられる
+      } finally {
+        spy.mockRestore();
+      }
+      expect(sshEnv).toContain("ssh -o Foo=bar"); // 土台(既存の core.sshCommand)を捨てない
+      expect(sshEnv).toContain("-o ControlMaster=no");
     },
     timeout,
   );

@@ -723,15 +723,25 @@ async function hooksOff(dir: fspath.Abs, signal?: AbortSignal): Promise<[string,
 // agentWritableHits は、設定の値に出てくるパスのうち、エージェントの書ける場所を指す最初のものを返す関数を作る。
 // 書ける場所は、各 place(全タスクの worktree・キャッシュ・一時フォルダ)の実パスと字面(hostplace と同じく両方で見る)と、
 // 本体の .git のうち塞いだもの(HEAD/index/hooks/config/config.worktree/modules)でない所(例: .git/info の下)。
-// 値の全体とコマンド中のパスを、実パスと字面の両方で見る。places が空なら常に undefined(配線前・テスト)。
-function agentWritableHits(commonReal: string, places: readonly string[]): (value: string) => string | undefined {
+// コマンド中のパスを、実パスと字面の両方で見る。wholeToo を渡すと、値の全体(expandHome した絶対パス)も見る
+// (core.askPass など、シェルを通さず値の全体を 1 プログラムとして起こす設定向け。空白を含むパスを見逃さない。
+//  hostplace の gpg.ssh.program と同じ考え方)。places が空なら常に undefined(配線前・テスト)。
+function agentWritableHits(
+  commonReal: string,
+  places: readonly string[],
+): (value: string, wholeToo?: boolean) => string | undefined {
   if (places.length === 0) return () => undefined;
   const guarded = guardedPaths(commonReal).map(realOf);
   const commonR = realOf(commonReal);
   const writable = [...places.map(realOf), ...places.map((p) => path.resolve(p))];
   const agentWritable = (x: string): boolean =>
     writable.some((w) => within(x, w)) || (within(x, commonR) && !guarded.some((g) => within(x, g)));
-  return (value) => commandPaths(value).find((p) => [path.resolve(p), realOf(p)].some((x) => agentWritable(x)));
+  return (value, wholeToo = false) => {
+    const cands = commandPaths(value);
+    const whole = expandHome(value);
+    if (wholeToo && path.isAbsolute(whole)) cands.push(whole);
+    return cands.find((p) => [path.resolve(p), realOf(p)].some((x) => agentWritable(x)));
+  };
 }
 
 function refuseConfig(key: string, p: string): never {
@@ -756,7 +766,8 @@ async function refuseAgentWritableNetworkConfig(
       if (p !== undefined) refuseConfig("core.sshCommand", p);
     }
     if (key === "core.askpass") {
-      const p = hit(val);
+      // askPass はシェルを通さず値の全体を 1 プログラムとして起こすので、値の全体(空白を含むパス)も見る(item 3)。
+      const p = hit(val, true);
       if (p !== undefined) refuseConfig("core.askPass", p);
     }
   }
