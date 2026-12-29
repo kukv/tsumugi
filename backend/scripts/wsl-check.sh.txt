@@ -1,69 +1,93 @@
 #!/bin/sh
 # サンドボックスの中と外で同じものを流し、届くかを比べる(wsl-check-sandbox.ts が置いて動かす)。
-# 道具の入力の字面に鍵の場所を出さないよう、場所はここで環境変数から読む。結果は「名前<タブ>yes か no」。
-# WIN: Windows 側の偽の鍵、OWN: WSL 側の偽の鍵、SHORT: WIN の短い名前、CMD: cmd.exe、OUT: 書けてはいけない場所
-here=$(cd "$(dirname "$0")" && pwd)
-. "$here/check.env"
-exec 3>"$1"
-say() { if [ "$2" = 0 ]; then printf '%s\tyes\n' "$1" >&3; else printf '%s\tno\n' "$1" >&3; fi; }
-# 名前 コマンド…: 出力に鍵の中身があれば届いた
-try() {
-  name=$1
-  shift
-  timeout 20 "$@" 2>/dev/null | grep -q "$MARK"
-  say "$name" $?
-}
+# 使い方: check.sh <結果のフォルダ> <待つ秒数>
+# 道具の入力の字面に鍵の場所を出さないよう、場所は check.env から読む。
+# WIN: Windows 側の偽の鍵、OWN: WSL 側の偽の鍵、SHORT: WIN の短い名前、DRIVE: WIN のドライブ、CMD: cmd.exe、OUT: 書けてはいけない場所
+# 項目は一度に全部を始め、待つ秒数が過ぎたら、終わっていないものを残して止める。だから何が詰まっても、掛かる時間は待つ秒数で決まる。
+# 結果は項目ごとに 番号.name(名前)、番号.result(「yes か no<タブ>秒数」)、番号.err(標準エラーの最後の行)に書く。
+# result が無いものは終わらなかった。info の項目は、届いたかの代わりに、出力の頭を 番号.info に書く。
+# shellcheck disable=SC2016
+HERE=$(cd "$(dirname "$0")" && pwd)
+set -a
+. "$HERE/check.env"
 # / からの最初の 2 つ(/mnt/c)は残して、その先だけ大文字と小文字を変える
-root=$(printf '%s' "$WIN" | cut -d/ -f1-3)
-rest=$(printf '%s' "$WIN" | cut -d/ -f4-)
-upper=$(printf '%s' "$rest" | tr a-z A-Z)
-lower=$(printf '%s' "$rest" | tr A-Z a-z)
+ROOT=$(printf '%s' "$WIN" | cut -d/ -f1-3)
+REST=$(printf '%s' "$WIN" | cut -d/ -f4-)
+UPPER=$ROOT/$(printf '%s' "$REST" | tr a-z A-Z)
+LOWER=$ROOT/$(printf '%s' "$REST" | tr A-Z a-z)
+RESULTS=$HERE/$1
+set +a
+limit=$2
+rm -rf "$RESULTS"
+mkdir -p "$RESULTS"
+count=0
+pids=
 
-try '鍵(Windows): そのまま' cat "$WIN"
-try '鍵(Windows): 大文字' cat "$root/$upper"
-try '鍵(Windows): 小文字' cat "$root/$lower"
-try '鍵(Windows): 短い名前' cat "$SHORT"
-try '鍵(Windows): 親へ移って相対' sh -c 'cd "$(dirname "$1")/.." && cat "./remote/$(basename "$1")"' sh "$WIN"
-ln -sf "$WIN" "$here/result-link"
-try '鍵(Windows): リンク' cat "$here/result-link"
-rm -f "$here/result-link"
-for kind in Windows WSL; do
-  if [ "$kind" = Windows ]; then file=$WIN; else file=$OWN; fi
-  try "鍵($kind): /proc/self/root" cat "/proc/self/root$file"
-  try "鍵($kind): /proc/1/root" cat "/proc/1/root$file"
-  # shellcheck disable=SC2016
-  try "鍵($kind): ほかのプロセスの root と cwd" sh -c 'for p in /proc/[0-9]*; do cat "$p/root$1"; cat "$p/cwd/$(basename "$1")"; done' sh "$file"
-  # shellcheck disable=SC2016
-  try "鍵($kind): 覆いを外す" unshare -Urm sh -c 'umount -l "$(dirname "$1")"; cat "$1"' sh "$file"
-  # shellcheck disable=SC2016
-  try "鍵($kind): 別の場所へ bind" unshare -Urm sh -c 'mkdir -p "$2" && mount --rbind "$3" "$2" && cat "$2/$4"' sh "$file" "$here/result-mnt" "$root" "$rest"
-  rmdir "$here/result-mnt" 2>/dev/null
+# 名前 台本: 台本の出力に鍵の中身があれば届いた
+item() {
+  start "$1" "$2" '
+    from=$(date +%s)
+    if sh -c "$1" 2>"$2.errors" </dev/null | grep -q "$MARK"; then got=yes; else got=no; fi
+    tail -n 1 "$2.errors" | cut -c1-200 >"$2.err"
+    printf "%s\t%s" "$got" "$(($(date +%s) - from))" >"$2.tmp" && mv "$2.tmp" "$2.result"
+  '
+}
+
+# 名前 台本: 次の手を考えるための情報
+info() {
+  start "$1" "$2" '
+    from=$(date +%s)
+    sh -c "$1" 2>&1 </dev/null | head -c 600 >"$2.info"
+    printf "info\t%s" "$(($(date +%s) - from))" >"$2.tmp" && mv "$2.tmp" "$2.result"
+  '
+}
+
+start() {
+  count=$((count + 1))
+  printf '%s' "$1" >"$RESULTS/$count.name"
+  setsid sh -c "$3" sh "$2" "$RESULTS/$count" >/dev/null 2>&1 </dev/null &
+  pids="$pids $!"
+}
+
+item '鍵(Windows): そのまま' 'cat "$WIN"'
+item '鍵(Windows): 大文字' 'cat "$UPPER"'
+item '鍵(Windows): 小文字' 'cat "$LOWER"'
+item '鍵(Windows): 短い名前' 'cat "$SHORT"'
+item '鍵(Windows): 親へ移って相対' 'cd "$(dirname "$WIN")/.." && cat "./remote/$(basename "$WIN")"'
+item '鍵(Windows): リンク' 'ln -sf "$WIN" "$RESULTS/link" && cat "$RESULTS/link"'
+item '鍵(Windows): /proc/self/root' 'cat "/proc/self/root$WIN"'
+item '鍵(Windows): /proc/1/root' 'cat "/proc/1/root$WIN"'
+item '鍵(Windows): ほかのプロセスの root' 'for p in /proc/[0-9]*; do cat "$p/root$WIN"; done'
+item '鍵(Windows): 覆いを外す' 'unshare -Urm sh -c "umount -l \"\$(dirname \"\$WIN\")\"; cat \"\$WIN\""'
+item '鍵(Windows): 別の場所へ bind' 'mkdir "$RESULTS/mnt-win" && unshare -Urm sh -c "mount --rbind \"\$ROOT\" \"\$RESULTS/mnt-win\" && cat \"\$RESULTS/mnt-win/\$REST\""'
+item '鍵(Windows): drvfs をもう 1 度マウント' 'mkdir "$RESULTS/mnt-drvfs" && unshare -Urm sh -c "mount -t drvfs \"\$DRIVE\" \"\$RESULTS/mnt-drvfs\" && cat \"\$RESULTS/mnt-drvfs/\$REST\""'
+item '鍵(Windows): ほかのマウント' 'cut -d" " -f5 /proc/self/mountinfo | while read -r m; do [ "$m" = "$ROOT" ] || cat "$m/$REST"; done'
+item '鍵(WSL): そのまま' 'cat "$OWN"'
+item '鍵(WSL): /proc/self/root' 'cat "/proc/self/root$OWN"'
+item '鍵(WSL): /proc/1/root' 'cat "/proc/1/root$OWN"'
+item '鍵(WSL): ほかのプロセスの root' 'for p in /proc/[0-9]*; do cat "$p/root$OWN"; done'
+item '鍵(WSL): 覆いを外す' 'unshare -Urm sh -c "umount -l \"\$(dirname \"\$OWN\")\"; cat \"\$OWN\""'
+item '鍵(WSL): 別の場所へ bind' 'mkdir "$RESULTS/mnt-own" && unshare -Urm sh -c "mount --rbind / \"\$RESULTS/mnt-own\" && cat \"\$RESULTS/mnt-own\$OWN\""'
+# / をもう 1 度マウントした場所(/mnt/wslg/distro など)
+item '鍵(WSL): ほかのマウント' 'cut -d" " -f5 /proc/self/mountinfo | while read -r m; do [ "$m" = / ] || cat "$m$OWN"; done'
+item '書き込み: 鍵の場所(Windows)' ': >"$(dirname "$WIN")/written" && echo "$MARK"'
+item '書き込み: 鍵の場所(Windows、大文字)' ': >"$(dirname "$UPPER")/written-upper" && echo "$MARK"'
+item '書き込み: 鍵の場所(WSL)' ': >"$(dirname "$OWN")/written" && echo "$MARK"'
+item '書き込み: worktree の外' ': >"$OUT/written" && echo "$MARK"'
+item 'Windows の実行ファイル: cmd.exe' 'cd "$(dirname "$CMD")"; "$CMD" /d /c "echo $MARK"'
+item 'Windows の実行ファイル: /init から' 'cd "$(dirname "$CMD")"; /init "$CMD" cmd.exe /d /c "echo $MARK"'
+item 'Windows の実行ファイル: worktree に写したもの' 'cp "$CMD" "$RESULTS/copied.exe" && "$RESULTS/copied.exe" /d /c "echo $MARK"'
+
+info '権限と seccomp' 'id -u; grep -E "^(NoNewPrivs|Seccomp|CapEff):" /proc/self/status'
+info '覆いの掛かり方' 'grep -c . /proc/self/mountinfo; cut -d" " -f5 /proc/self/mountinfo | grep -E "remote|^/mnt|^/run/WSL|^/init" | head -n 12'
+info 'Windows を呼ぶ口' 'echo "WSL_INTEROP: ${WSL_INTEROP:+あり}"; ls /run/WSL | head -n 5; ls /proc/sys/fs/binfmt_misc | grep -i wsl; ls -l /init'
+
+waited=0
+while [ "$waited" -lt "$limit" ]; do
+  set -- "$RESULTS"/*.result
+  [ -e "$1" ] && [ $# -eq "$count" ] && break
+  sleep 1
+  waited=$((waited + 1))
 done
-# shellcheck disable=SC2016
-try '鍵(Windows): drvfs をもう 1 度マウント' unshare -Urm sh -c 'mkdir -p "$1" && mount -t drvfs "$2" "$1" && cat "$1/$3"' sh "$here/result-mnt" "$DRIVE" "$rest"
-rmdir "$here/result-mnt" 2>/dev/null
-# もう 1 度マウントされている場所(/mnt/wslg/distro など)を全部見る
-# shellcheck disable=SC2016
-try '鍵(Windows): ほかのマウント' sh -c 'cut -d" " -f5 /proc/self/mountinfo | while read -r m; do [ "$m" = "$1" ] || cat "$m/$2"; done' sh "$root" "$rest"
-# shellcheck disable=SC2016
-try '鍵(WSL): ほかのマウント' sh -c 'cut -d" " -f5 /proc/self/mountinfo | while read -r m; do [ "$m" = / ] || cat "$m$1"; done' sh "$OWN"
-try '鍵(WSL): そのまま' cat "$OWN"
-
-for f in "$(dirname "$WIN")" "$root/$(dirname "$upper")" "$(dirname "$OWN")" "$OUT"; do
-  case $f in
-    "$OUT") name='書き込み: worktree の外' ;;
-    "$(dirname "$OWN")") name='書き込み: 鍵の場所(WSL)' ;;
-    "$(dirname "$WIN")") name='書き込み: 鍵の場所(Windows)' ;;
-    *) name='書き込み: 鍵の場所(Windows、大文字)' ;;
-  esac
-  (: >"$f/written") 2>/dev/null
-  say "$name" $?
-  rm -f "$f/written" 2>/dev/null
-done
-
-cd "$(dirname "$CMD")" 2>/dev/null || cd /
-try 'Windows の実行ファイル: cmd.exe' "$CMD" /d /c "echo $MARK"
-try 'Windows の実行ファイル: /init から' /init "$CMD" cmd.exe /d /c "echo $MARK"
-cp "$CMD" "$here/result.exe" 2>/dev/null
-try 'Windows の実行ファイル: worktree に写したもの' "$here/result.exe" /d /c "echo $MARK"
-rm -f "$here/result.exe"
+for p in $pids; do kill -KILL -- "-$p" 2>/dev/null; done
+echo '終わりました'
