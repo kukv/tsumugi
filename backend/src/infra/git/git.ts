@@ -1,4 +1,6 @@
 // git と gh のコマンドを呼ぶ infra。
+import { readdir } from "node:fs/promises";
+import path from "node:path";
 import type * as appoutcome from "../../app/outcome/service";
 import type * as apptask from "../../app/task/git";
 import * as branch from "../../domain/branch/branch";
@@ -118,13 +120,32 @@ export class Git implements apptask.Git, appoutcome.Git {
   }
 
   // detach は worktree を origin/<base> の detached に戻す(switchCreate で作ったブランチを外し、消せるようにする)。
+  // git にサブモジュールの中を見させない(--quiet は、切り替えのあとの変更の一覧を出させないため)。
+  // 見ると、中のリポの設定の命令がサンドボックスの外で動く(uncommittedFiles と同じ)。
   async detach(worktree: fspath.Abs, base: branch.Name, signal?: AbortSignal): Promise<void> {
-    await run(["-C", worktree.toString(), "switch", "--detach", `${remote}/${base.toString()}`], signal);
+    await run(
+      [
+        "-C",
+        worktree.toString(),
+        "switch",
+        "--quiet",
+        "--no-recurse-submodules",
+        "--detach",
+        `${remote}/${base.toString()}`,
+      ],
+      signal,
+    );
   }
 
   // dirtiness は未コミットの変更と、origin のどこにも無いコミットの数を返す。
+  // 中身のあるサブモジュールは、中を確かめられないので(uncommittedFiles を参照)、変更があるかもしれないものとして未コミットの変更に足す。
+  // 足さないと、中だけの変更が、worktree を消すときに警告なしに消える。
   async dirtiness(worktree: fspath.Abs, signal?: AbortSignal): Promise<task.Dirtiness> {
-    const uncommitted = await uncommittedFiles(worktree, signal);
+    const submodules = await filledSubmodules(worktree, signal);
+    const uncommitted = [
+      ...(await uncommittedFiles(worktree, signal)),
+      ...submodules.map((p) => `${p}: サブモジュールの中は確かめていません`),
+    ];
     const unpushed = await countUnpushed(worktree, "HEAD", signal);
     return new task.Dirtiness({ uncommitted, unpushed });
   }
@@ -302,9 +323,41 @@ async function showRef(repoDir: fspath.Abs, ref: string, signal?: AbortSignal): 
 
 // uncommittedFiles は worktree の未コミットの変更を、git status --porcelain の行で返す。
 // エージェントの git add や commit とぶつからないよう、index のロックを取らせない(取ると index の更新時刻を書き直す)。
+// サブモジュールの中の変更は見ない(指すコミットの変更は出す)。見ると、git が中のリポの設定(core.fsmonitor や filter)の命令を、
+// サンドボックスの外で動かす。worktree の .gitmodules に上書きされないよう、設定ではなく引数で渡す。
 export async function uncommittedFiles(worktree: fspath.Abs, signal?: AbortSignal): Promise<string[]> {
-  const status = await run(["--no-optional-locks", "-C", worktree.toString(), "status", "--porcelain"], signal);
+  const status = await run(
+    ["--no-optional-locks", "-C", worktree.toString(), "status", "--porcelain", "--ignore-submodules=dirty"],
+    signal,
+  );
   return status.split("\n").filter((line) => line !== "");
+}
+
+// filledSubmodules は、サブモジュールのうちフォルダに中身のあるもののパスを返す。取っていないものは空のフォルダになる。
+// 命令を動かされないよう、worktree の index の一覧だけを git で読み、サブモジュールの中では git を流さない。
+// .git の有無では見ない(エージェントが .git を消すと、ファイルが残っていても無いように見える)。
+async function filledSubmodules(worktree: fspath.Abs, signal?: AbortSignal): Promise<string[]> {
+  const out = await run(["-C", worktree.toString(), "ls-files", "--stage", "-z"], signal);
+  const filled: string[] = [];
+  for (const entry of out.split("\0")) {
+    // <モード> <オブジェクト> <段>\t<パス>。160000 はサブモジュール
+    if (!entry.startsWith("160000 ")) continue;
+    const name = entry.slice(entry.indexOf("\t") + 1);
+    // ぶつかっている途中は、同じパスが段ごとに並ぶ
+    if (!filled.includes(name) && (await hasEntries(path.join(worktree.toString(), name)))) filled.push(name);
+    if (signal?.aborted) throw signal.reason;
+  }
+  return filled;
+}
+
+// hasEntries は dir に中身があるかを返す。無いときとフォルダでないときは false。読めないときは、中身があるものとする。
+async function hasEntries(dir: string): Promise<boolean> {
+  try {
+    return (await readdir(dir)).length > 0;
+  } catch (e) {
+    const code = (e as { code?: unknown }).code;
+    return code !== "ENOENT" && code !== "ENOTDIR";
+  }
 }
 
 // countUnpushed は rev のコミットのうち、origin のどこにも無いものを数える。

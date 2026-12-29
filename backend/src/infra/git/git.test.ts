@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { ConflictError, NotFoundError } from "../../domain/errors";
 import * as fspath from "../../domain/fspath/fspath";
 import { trimSpace } from "../../domain/strings";
-import { Git, run } from "./git";
+import { Git, run, uncommittedFiles } from "./git";
 import { commitFile, gitT, hasGit, isolate, name, newOriginAndClone, setup, tempDir, timeout } from "./helpers.test";
 
 setup();
@@ -280,6 +280,148 @@ describe("TestDirtiness", () => {
     },
     timeout,
   );
+});
+
+// plantNestedRepo は worktree の中に、設定に命令を仕込んだ入れ子のリポを作り、サブモジュールとして index に載せる。
+// サンドボックスの中のエージェントが書けるのは worktree の中なので、この形は作れる。返すのは、命令が動いたら出来る印。
+async function plantNestedRepo(wt: fspath.Abs): Promise<string> {
+  const nested = path.join(wt.toString(), "nested");
+  const mark = path.join(tempDir(), "ran");
+  mkdirSync(nested);
+  await gitT(nested, "init", "-b", "main");
+  writeFileSync(path.join(nested, ".gitattributes"), "* filter=planted\n", { mode: 0o644 });
+  await commitFile(nested, "a.txt");
+  writeFileSync(path.join(wt.toString(), ".gitmodules"), '[submodule "nested"]\n\tpath = nested\n\turl = ./nested\n', {
+    mode: 0o644,
+  });
+  await gitT(wt.toString(), "-c", "advice.addEmbeddedRepo=false", "add", "nested", ".gitmodules");
+  await gitT(wt.toString(), "commit", "-m", "nested");
+  await gitT(wt.toString(), "push", "origin", "HEAD:main");
+  // 指すコミットが origin/main と違う形にして、切り替えがサブモジュールにも及ぶようにする
+  await commitFile(nested, "b.txt");
+  await gitT(wt.toString(), "commit", "-am", "move nested");
+  const command = `echo ran > '${mark.replaceAll("\\", "/")}' #`;
+  await gitT(nested, "config", "core.fsmonitor", command);
+  await gitT(nested, "config", "filter.planted.clean", command);
+  writeFileSync(path.join(nested, "a.txt"), "変えた", { mode: 0o644 });
+  return mark;
+}
+
+// アプリの git はサンドボックスの外で動くので、入れ子のリポに仕込まれた命令を動かすと、エージェントが縛りの外に出られる。
+describe("TestNestedRepoCommandsDoNotRun", () => {
+  async function planted(): Promise<{ g: Git; clone: fspath.Abs; wt: fspath.Abs; mark: string }> {
+    const { clone } = await newOriginAndClone();
+    const g = new Git();
+    const wt = fspath.newAbs(path.join(tempDir(), "wt"));
+    await g.addDetachedWorktree(clone, wt, name("main"));
+    return { g, clone, wt, mark: await plantNestedRepo(wt) };
+  }
+
+  it(
+    "仕込みは、普通の git status なら動く",
+    async () => {
+      const { wt, mark } = await planted();
+      await gitT(wt.toString(), "status", "--porcelain");
+      expect(existsSync(mark)).toBe(true);
+    },
+    timeout,
+  );
+
+  it(
+    "サブモジュールが指すコミットの変更と、普段の未コミットの変更は出る",
+    async () => {
+      const { wt } = await planted();
+      // 仕込みで変えたサブモジュールの中のファイルは数えない
+      expect(await uncommittedFiles(wt)).toEqual([]);
+      await gitT(wt.toString(), "reset", "--soft", "HEAD~1");
+      writeFileSync(path.join(wt.toString(), "README"), "変えた", { mode: 0o644 });
+      writeFileSync(path.join(wt.toString(), "new.txt"), "x", { mode: 0o644 });
+      expect(await uncommittedFiles(wt)).toEqual([" M README", "M  nested", "?? new.txt"]);
+      // index に載せる前でも、指すコミットの変更は出る
+      await gitT(wt.toString(), "reset", "-q");
+      expect(await uncommittedFiles(wt)).toEqual([" M README", " M nested", "?? new.txt"]);
+    },
+    timeout,
+  );
+
+  // 中を確かめられないので、中身があれば閉じる前に知らせる。知らせないと、中だけの変更が警告なしに消える
+  describe("中身のあるサブモジュールは、確かめていないことを出す", () => {
+    const note = "nested: サブモジュールの中は確かめていません";
+    const nestedOf = (wt: fspath.Abs) => path.join(wt.toString(), "nested");
+    const fills: [string, (nested: string) => void, readonly string[]][] = [
+      ["中身がある", () => {}, [note]],
+      [".git だけ消されている", (n) => rmSync(path.join(n, ".git"), { recursive: true }), [note]],
+      [
+        ".git が別の場所を指すファイル",
+        (n) => {
+          renameSync(path.join(n, ".git"), `${n}-git`);
+          writeFileSync(path.join(n, ".git"), "gitdir: ../nested-git\n", { mode: 0o644 });
+        },
+        ["?? nested-git/", note],
+      ],
+      [
+        "取っていない(空のフォルダ)",
+        (n) => {
+          rmSync(n, { recursive: true });
+          mkdirSync(n);
+        },
+        [],
+      ],
+    ];
+    for (const [title, change, want] of fills) {
+      it(
+        title,
+        async () => {
+          const { g, wt, mark } = await planted();
+          change(nestedOf(wt));
+          expect((await g.dirtiness(wt)).uncommitted).toEqual([...want]);
+          expect(existsSync(mark)).toBe(false);
+        },
+        timeout,
+      );
+    }
+    it(
+      "index から外しても、変更として出る",
+      async () => {
+        const { g, wt, mark } = await planted();
+        await gitT(wt.toString(), "rm", "-q", "--cached", "nested");
+        expect((await g.dirtiness(wt)).uncommitted).toEqual(["D  nested", "?? nested/"]);
+        expect(existsSync(mark)).toBe(false);
+      },
+      timeout,
+    );
+  });
+
+  const br = name("feat/x");
+  const cases: [string, (g: Git, clone: fspath.Abs, wt: fspath.Abs) => Promise<unknown>][] = [
+    ["dirtiness", (g, _, wt) => g.dirtiness(wt)],
+    ["switchCreate", (g, _, wt) => g.switchCreate(wt, br)],
+    ["undoSwitchCreate", (g, _, wt) => g.switchCreate(wt, br).then(() => g.undoSwitchCreate(wt, br))],
+    ["changes", (g, _, wt) => g.switchCreate(wt, br).then(() => g.changes(wt, br, name("main")))],
+    ["detach", (g, _, wt) => g.detach(wt, name("main"))],
+    ["fetch", (g, clone) => g.fetch(clone)],
+    ["gitDirs", (g, _, wt) => g.gitDirs(wt)],
+    // force なしは、サブモジュールがあるので git が断る
+    ["removeWorktree(force なし)", (g, clone, wt) => rejection(g.removeWorktree(clone, wt, false))],
+    ["removeWorktree(force)", (g, clone, wt) => g.removeWorktree(clone, wt, true)],
+  ];
+  // submodule.recurse は利用者がよく入れる設定で、switch や fetch がサブモジュールの中まで動くようになる
+  for (const recurse of ["false", "true"]) {
+    for (const [title, call] of cases) {
+      it(
+        `${title}(submodule.recurse=${recurse})`,
+        async () => {
+          const { g, clone, wt, mark } = await planted();
+          await gitT(clone.toString(), "config", "submodule.recurse", recurse);
+          // 本体で取ってあるサブモジュールと同じ扱い(active)にする
+          await gitT(clone.toString(), "config", "submodule.active", ".");
+          await call(g, clone, wt);
+          expect(existsSync(mark)).toBe(false);
+        },
+        timeout,
+      );
+    }
+  }
 });
 
 // ブランチを切る前にコミットしてしまっても、閉じるときに気づけるよう数える。
