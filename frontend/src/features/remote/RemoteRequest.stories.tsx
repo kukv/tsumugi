@@ -9,7 +9,7 @@ import { RemoteRequest } from "./RemoteRequest";
 const requested = (name: string) =>
   withApi({
     settings: async () => ({ ...sampleSettings, remote: true }),
-    remoteStatus: async () => ({ ...sampleRemote, request: { id: "1", name, number: "a1b2 c3d4 e5f6 a7b8" } }),
+    remoteStatus: async () => ({ ...sampleRemote, request: { id: "1", name, number: "a1b2 c3d4 e5f6 a7b8 c9d0" } }),
   });
 
 const meta: Meta<typeof RemoteRequest> = {

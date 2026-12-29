@@ -348,14 +348,14 @@ test("相手は、名前とは別の行に「接続中」と確認番号を出�
   open({
     remoteStatus: async () => ({
       ...sampleActiveRemote,
-      peers: [...sampleActiveRemote.peers, { id: "peer-2", name, number: "0000 1111 2222 3333" }],
+      peers: [...sampleActiveRemote.peers, { id: "peer-2", name, number: "0000 1111 2222 3333 4444" }],
     }),
   });
   const peers = within(await region("相手の PC"));
   // 1 行目は相手が決めた名前だけ、2 行目が状態と確認番号
   expect(peers.getAllByRole("listitem").map((li) => Array.from(li.children, (child) => child.textContent))).toEqual([
-    ["windows-pc", "接続中 確認番号 a1b2 c3d4 e5f6 a7b8"],
-    [name, "接続中 確認番号 0000 1111 2222 3333"],
+    ["windows-pc", "接続中 確認番号 a1b2 c3d4 e5f6 a7b8 c9d0"],
+    [name, "接続中 確認番号 0000 1111 2222 3333 4444"],
   ]);
   expect(peers.getByText(name).getAttribute("title")).toBe(name);
   expect(peers.queryByText("つながっている PC はありません")).toBeNull();
@@ -402,15 +402,15 @@ test("相手の許可を待つ間は、この PC の確認番号を読み上げ�
   const live = (await region("相手の PC につなぐ")).querySelector('[aria-live="polite"]');
   expect(live).not.toBeNull();
 
-  status = { ...sampleRemote, waitingNumber: "a1b2 c3d4 e5f6 a7b8" };
+  status = { ...sampleRemote, waitingNumber: "a1b2 c3d4 e5f6 a7b8 c9d0" };
   await act(() => first.queryClient.invalidateQueries({ queryKey: ["remote"] }));
   const note = await connect.findByText("相手の PC で 90 秒以内に許可してください");
   expect(live?.contains(note)).toBe(true);
-  expect(live?.contains(connect.getByText("この PC の確認番号 a1b2 c3d4 e5f6 a7b8"))).toBe(true);
+  expect(live?.contains(connect.getByText("この PC の確認番号 a1b2 c3d4 e5f6 a7b8 c9d0"))).toBe(true);
 
   first.unmount();
   const second = open(api);
-  expect(await screen.findByText("この PC の確認番号 a1b2 c3d4 e5f6 a7b8")).toBeTruthy();
+  expect(await screen.findByText("この PC の確認番号 a1b2 c3d4 e5f6 a7b8 c9d0")).toBeTruthy();
 
   status = sampleRemote;
   await act(() => second.queryClient.invalidateQueries({ queryKey: ["remote"] }));

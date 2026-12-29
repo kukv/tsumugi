@@ -3,8 +3,8 @@ import * as remote from "./remote";
 
 const fingerprint = (head: string) => remote.newFingerprint(head.padEnd(64, "0"));
 
-test("確認番号は、指紋の先頭 16 桁を 4 桁ずつ区切る", () => {
-  expect(remote.confirmationNumber(fingerprint("a1b2c3d4e5f6a7b8ffff"))).toBe("a1b2 c3d4 e5f6 a7b8");
+test("確認番号は、指紋の先頭 20 桁を 4 桁ずつ区切る", () => {
+  expect(remote.confirmationNumber(fingerprint("a1b2c3d4e5f6a7b8c9d0ffff"))).toBe("a1b2 c3d4 e5f6 a7b8 c9d0");
 });
 
 describe("Request", () => {
@@ -21,7 +21,7 @@ describe("Request", () => {
   });
 
   test("確認番号は、入れた側の指紋から作る", () => {
-    expect(request.number).toBe("ab00 0000 0000 0000");
+    expect(request.number).toBe("ab00 0000 0000 0000 0000");
   });
 });
 
