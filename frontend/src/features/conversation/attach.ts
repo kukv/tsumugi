@@ -1,9 +1,13 @@
 import { type Api, errorMessage } from "../../api/client";
-import type { Drafts } from "./drafts";
+import type { DraftFile, Drafts } from "./drafts";
 
 // 1 回に付けられる数と、1 つの大きさの上限。判定の正本はバックエンドで、ここでは読み込む前に断るために見る
 const maxCount = 10;
 const maxSize = 20 * 1024 * 1024;
+
+// 貼り付けた文字を添付にする長さ。どちらかに届いたら添付にする
+const longLines = 20;
+const longChars = 2000;
 
 let nextKey = 1;
 
@@ -24,6 +28,22 @@ export function pastesFiles(data: DataTransfer): boolean {
   const { files, folders } = filesOf(data);
   if (files.length === 0 && !folders) return false;
   return data.getData("text/plain") === "" || data.getData("text/html") === "";
+}
+
+// 貼り付けた文字を添付にするか。上限まで付いていて足せなければ、文字のまま貼る
+export function pastesLongText(text: string, attached: DraftFile[]): boolean {
+  if (attached.length >= maxCount) return false;
+  // 末尾の改行は行に数えない
+  const lines = text.replace(/\r?\n$/, "").split("\n").length;
+  return lines >= longLines || text.length >= longChars;
+}
+
+// 付いている添付と重ならない名前
+function pastedName(attached: DraftFile[]): string {
+  const names = new Set(attached.map((f) => f.name));
+  let name = "貼り付けたテキスト.txt";
+  for (let n = 2; names.has(name); n++) name = `貼り付けたテキスト ${n}.txt`;
+  return name;
 }
 
 function base64(file: File): Promise<string> {
@@ -76,6 +96,22 @@ export async function attach(
       onProblem(errorMessage(e));
     }
   }
+}
+
+// 貼り付けた長い文字を、テキストファイルにして付ける。付けられなければ、文字を失わないよう書きかけの文の後ろに入れる
+export function attachText(
+  api: Api,
+  drafts: Drafts,
+  agentId: string,
+  text: string,
+  onProblem: (message: string) => void,
+): Promise<void> {
+  const file = new File([text], pastedName(drafts.files(agentId)), { type: "text/plain" });
+  return attach(api, drafts, agentId, [file], (message) => {
+    const written = drafts.get(agentId);
+    drafts.set(agentId, written === "" ? text : `${written}\n${text}`);
+    onProblem(message);
+  });
 }
 
 // 送る前に外した添付のコピーを消す。残ってもタスクの終了で消えるので、失敗は知らせない
