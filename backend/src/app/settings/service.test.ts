@@ -4,6 +4,7 @@ import * as settings from "../../domain/settings/settings";
 import * as fspathtest from "../../fspathtest/fspathtest";
 import type { Dirs } from "./dirs";
 import type { Importer } from "./importer";
+import type { RemoteSwitch } from "./remoteswitch";
 import type { RemoteRepository, Repository } from "./repository";
 import { Service } from "./service";
 
@@ -40,6 +41,60 @@ class FakeRemote implements RemoteRepository {
   async save(on: boolean): Promise<void> {
     if (this.err !== undefined) throw this.err;
     this.on = on;
+  }
+}
+
+// RemoteSwitch のフェイク。呼ばれた順を log に残し、動いているかを持つ。
+class FakeSwitch implements RemoteSwitch {
+  readonly log: string[];
+  running = false;
+
+  constructor(log: string[] = []) {
+    this.log = log;
+  }
+
+  start(): void {
+    this.running = true;
+    this.log.push("start");
+  }
+
+  stop(): void {
+    this.running = false;
+    this.log.push("stop");
+  }
+}
+
+// save を gate が開くまで待たせる RemoteRepository。呼ばれた順を log に残す。
+class GatedRemote extends FakeRemote {
+  readonly log: string[];
+  private readonly gates: PromiseWithResolvers<void>[] = [];
+  private readonly arrived: PromiseWithResolvers<void>[] = [];
+
+  constructor(log: string[]) {
+    super();
+    this.log = log;
+  }
+
+  override async save(on: boolean): Promise<void> {
+    const gate = Promise.withResolvers<void>();
+    this.gates.push(gate);
+    this.log.push(`save ${on}`);
+    this.arrived.shift()?.resolve();
+    await gate.promise;
+    await super.save(on);
+  }
+
+  // 次の save が呼ばれるまで待つ。
+  nextSave(): Promise<void> {
+    if (this.gates.length > 0) return Promise.resolve();
+    const a = Promise.withResolvers<void>();
+    this.arrived.push(a);
+    return a.promise;
+  }
+
+  async finish(): Promise<void> {
+    await this.nextSave();
+    this.gates.shift()?.resolve();
   }
 }
 
@@ -90,7 +145,7 @@ describe("TestSaveLocationsEnsuresWorkspaceRoot", () => {
     const r = new FakeRepository();
     const d = new FakeDirs(r);
     const importer = new FakeImporter(r);
-    await new Service({ r, remote: new FakeRemote(), d, importer }).saveLocations(l);
+    await new Service({ r, remote: new FakeRemote(), remoteSwitch: new FakeSwitch(), d, importer }).saveLocations(l);
     expect(d.ensured).toEqual([l.workspaceRoot]);
     expect(d.savedAlready).toBe(false);
     expect(r.saved.ready()).toBe(true);
@@ -102,7 +157,13 @@ describe("TestSaveLocationsEnsuresWorkspaceRoot", () => {
     const importer = new FakeImporter(r);
     const fail = new Error("mkdir");
     await expect(
-      new Service({ r, remote: new FakeRemote(), d: new FakeDirs(r, fail), importer }).saveLocations(l),
+      new Service({
+        r,
+        remote: new FakeRemote(),
+        remoteSwitch: new FakeSwitch(),
+        d: new FakeDirs(r, fail),
+        importer,
+      }).saveLocations(l),
     ).rejects.toBe(fail);
     expect(r.ok).toBe(false);
     expect(importer.savedAt).toEqual([]);
@@ -115,6 +176,7 @@ describe("TestSaveLocationsEnsuresWorkspaceRoot", () => {
       new Service({
         r,
         remote: new FakeRemote(),
+        remoteSwitch: new FakeSwitch(),
         d: new FakeDirs(r),
         importer: new FakeImporter(r, fail),
       }).saveLocations(l),
@@ -123,9 +185,9 @@ describe("TestSaveLocationsEnsuresWorkspaceRoot", () => {
   });
 });
 
-function withRemote(remote: RemoteRepository): Service {
+function withRemote(remote: RemoteRepository, remoteSwitch: RemoteSwitch = new FakeSwitch()): Service {
   const r = new FakeRepository();
-  return new Service({ r, remote, d: new FakeDirs(r), importer: new FakeImporter(r) });
+  return new Service({ r, remote, remoteSwitch, d: new FakeDirs(r), importer: new FakeImporter(r) });
 }
 
 describe("remoteEnabled", () => {
@@ -151,7 +213,72 @@ describe("remoteEnabled", () => {
   });
 });
 
-test("setRemote は保存の失敗をそのまま投げる", async () => {
-  const fail = new Error("disk full");
-  await expect(withRemote(new FakeRemote(fail)).setRemote(true)).rejects.toBe(fail);
+describe("setRemote", () => {
+  const gated = () => {
+    const log: string[] = [];
+    const remote = new GatedRemote(log);
+    const sw = new FakeSwitch(log);
+    return { log, remote, sw, service: withRemote(remote, sw) };
+  };
+
+  test("オンは保存してから始める", async () => {
+    const { log, remote, service } = gated();
+    const on = service.setRemote(true);
+    await remote.nextSave();
+    expect(log).toEqual(["save true"]);
+    await remote.finish();
+    await on;
+    expect(log).toEqual(["save true", "start"]);
+  });
+
+  test("オフは保存を待たずに止め、そのあと保存する", async () => {
+    const { log, remote, service } = gated();
+    const off = service.setRemote(false);
+    expect(log).toEqual(["stop"]);
+    await remote.finish();
+    await off;
+    expect(log).toEqual(["stop", "save false"]);
+  });
+
+  test("オンの保存に失敗したら、始めずに投げる", async () => {
+    const sw = new FakeSwitch();
+    const fail = new Error("disk full");
+    await expect(withRemote(new FakeRemote(fail), sw).setRemote(true)).rejects.toBe(fail);
+    expect(sw.log).toEqual([]);
+  });
+
+  test("オフの保存に失敗しても、止まったまま投げる", async () => {
+    const sw = new FakeSwitch();
+    sw.running = true;
+    const fail = new Error("disk full");
+    await expect(withRemote(new FakeRemote(fail), sw).setRemote(false)).rejects.toBe(fail);
+    expect(sw.log).toEqual(["stop"]);
+    expect(sw.running).toBe(false);
+  });
+
+  test("オンの保存を待つ間にオフにしたら、始めずに、オフで保存する", async () => {
+    const { log, remote, sw, service } = gated();
+    const on = service.setRemote(true);
+    await remote.nextSave();
+    const off = service.setRemote(false);
+    expect(log).toEqual(["save true", "stop"]);
+    await remote.finish();
+    await remote.finish();
+    await Promise.all([on, off]);
+    expect(log).toEqual(["save true", "stop", "save false"]);
+    expect(sw.running).toBe(false);
+    expect(await service.remoteEnabled()).toBe(false);
+  });
+
+  test("オン、オフ、オンと続けたら、最後のオンだけが始める", async () => {
+    const { log, remote, sw, service } = gated();
+    const all = [service.setRemote(true), service.setRemote(false), service.setRemote(true)];
+    await remote.finish();
+    await remote.finish();
+    await remote.finish();
+    await Promise.all(all);
+    expect(log).toEqual(["stop", "save true", "save false", "save true", "start"]);
+    expect(sw.running).toBe(true);
+    expect(await service.remoteEnabled()).toBe(true);
+  });
 });

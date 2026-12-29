@@ -11,7 +11,7 @@ test("URL、ポートつき、IPv6、空白を含む入力を断る", () => {
   for (const raw of ["", "http://x", "a b", "1.2.3.4:80", "::1"]) {
     expect(() => remote.newAddress(raw)).toThrow(ValidationError);
     expect(() => remote.newAddress(raw)).toThrow(
-      "入力が正しくありません: アドレスには、IP アドレスか PC の名前だけを入れてください",
+      "入力が正しくありません: アドレスには、相手の PC の画面に出ている IP アドレス(例: 192.168.1.10)を入れてください。PC の名前で使えるのは、英数字、ハイフン、ピリオド、下線だけです",
     );
   }
 });

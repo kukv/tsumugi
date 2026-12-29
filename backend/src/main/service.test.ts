@@ -408,6 +408,7 @@ describe("TestServiceSettings", () => {
       settings: new SettingsService({
         r: new InMemorySettings(),
         remote: new InMemoryRemote(),
+        remoteSwitch: deps.remote,
         d: new EnsureDirs(),
         importer: deps.workspaces,
       }),

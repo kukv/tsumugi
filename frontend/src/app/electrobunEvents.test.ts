@@ -3,7 +3,7 @@ import { connectElectrobunEvents } from "./electrobunEvents";
 import { createMessageHub } from "./electrobunMessages";
 
 describe("connectElectrobunEvents", () => {
-  it("4 種類のメッセージを AgentEvent に写し、やめたら写さない", () => {
+  it("5 種類のメッセージを AgentEvent に写し、やめたら写さない", () => {
     const hub = createMessageHub();
     const onEvent = vi.fn();
     const disconnect = connectElectrobunEvents(hub.subscribe)(onEvent);
@@ -12,11 +12,13 @@ describe("connectElectrobunEvents", () => {
     hub.messages.agentStatus({ agentId: "a1", status: "working" });
     hub.messages.taskChanged({ taskId: "t1" });
     hub.messages.attentionOpen({ taskId: "t1", agentId: "a1", requestId: "r1" });
+    hub.messages.remoteChanged({});
     expect(onEvent.mock.calls).toEqual([
       [{ type: "event", agentId: "a1", kind: "message" }],
       [{ type: "status", agentId: "a1", status: "working" }],
       [{ type: "task", taskId: "t1" }],
       [{ type: "open", taskId: "t1", agentId: "a1", requestId: "r1" }],
+      [{ type: "remote" }],
     ]);
 
     disconnect();
@@ -24,6 +26,7 @@ describe("connectElectrobunEvents", () => {
     hub.messages.agentStatus({ agentId: "a1", status: "idle" });
     hub.messages.taskChanged({ taskId: "t1" });
     hub.messages.attentionOpen({ taskId: "t1", agentId: "a1", requestId: "r1" });
-    expect(onEvent).toHaveBeenCalledTimes(4);
+    hub.messages.remoteChanged({});
+    expect(onEvent).toHaveBeenCalledTimes(5);
   });
 });

@@ -175,6 +175,13 @@ const wiring: { [K in keyof Api]: Case<K> } = {
   },
   saveLocations: { args: [locations], params: { input: locations }, value: undefined },
   setRemote: { args: [true], params: { on: true }, value: undefined },
+  remoteStatus: {
+    args: [],
+    params: undefined,
+    value: { code: "code", addresses: [{ name: "name", address: "address" }], peers: [{ id: "id", name: "name" }] },
+  },
+  issueRemoteCode: { args: [], params: undefined, value: undefined },
+  connectRemote: { args: ["address", "code"], params: { address: "address", code: "code" }, value: undefined },
   checkLocation: { args: ["path"], params: { path: "path" }, value: { exists: true, repos: 2 } },
   suggestedRepoRoot: { args: [], params: undefined, value: "root" },
   pickFolder: { args: [], params: undefined, value: "folder" },

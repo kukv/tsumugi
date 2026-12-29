@@ -1,14 +1,17 @@
 // 設定のユースケース。
 import { errorText } from "../../domain/errors";
 import * as settings from "../../domain/settings/settings";
+import { Serial } from "../internal/serial";
 import type { Dirs } from "./dirs";
 import type { Importer } from "./importer";
+import type { RemoteSwitch } from "./remoteswitch";
 import type { RemoteRepository, Repository } from "./repository";
 
 // Service が使うもの。
 export type Deps = {
   readonly r: Repository;
   readonly remote: RemoteRepository;
+  readonly remoteSwitch: RemoteSwitch;
   readonly d: Dirs;
   readonly importer: Importer;
 };
@@ -16,6 +19,10 @@ export type Deps = {
 // Service は設定のユースケース。
 export class Service {
   private readonly deps: Deps;
+  // リモート接続のオンとオフを、呼んだ順に保存する
+  private readonly switching = new Serial();
+  // setRemote でオフにした回数
+  private remoteStops = 0;
 
   constructor(deps: Deps) {
     this.deps = deps;
@@ -37,8 +44,18 @@ export class Service {
     }
   }
 
+  // リモート接続を切り替える。オフは保存を待たずに止め、オンは保存してから始める。
+  // オンの保存を待つ間にオフにされたら始めない(保存はオフなのに動いている、にしないため)。
   setRemote(on: boolean, signal?: AbortSignal): Promise<void> {
-    return this.deps.remote.save(on, signal);
+    if (!on) {
+      this.remoteStops++;
+      this.deps.remoteSwitch.stop();
+    }
+    const stops = this.remoteStops;
+    return this.switching.run(async () => {
+      await this.deps.remote.save(on, signal);
+      if (on && stops === this.remoteStops) this.deps.remoteSwitch.start();
+    });
   }
 
   // ワークスペースの置き場所を作ってから、置き場所だけを変えて保存し、まだなら既存のワークスペースを取り込む。

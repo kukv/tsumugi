@@ -1,0 +1,352 @@
+import { afterEach, beforeEach, describe, expect, type Mock, spyOn, test } from "bun:test";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import net from "node:net";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import tls from "node:tls";
+import * as remotetest from "../app/remote/remotetest/fake";
+import type { Transport } from "../app/remote/transport";
+import * as sessiontest from "../app/session/sessiontest/fake";
+import * as fspath from "../domain/fspath/fspath";
+import * as remote from "../domain/remote/remote";
+import { createIdentity } from "../infra/remotelink/certificate";
+import { pcName } from "../infra/remotelink/host";
+import { clientOptions, Tls } from "../infra/remotelink/link";
+import type { RemoteView } from "../rpc/views";
+import { type Composed, compose, type Host, type System } from "./compose";
+
+// 2 台分を compose で組み立て、画面の要求だけで別の PC とつなぐ流れを確かめる。
+// 偽の Transport と、本物の Tls(127.0.0.1)の両方で流す。
+
+const off = {
+  ok: false,
+  error: { code: "conflict", message: "いまの状態ではできません: リモート接続がオフです" },
+} as const;
+const empty: RemoteView = { code: "", addresses: [], peers: [] };
+
+const dirs: string[] = [];
+const pcs: PC[] = [];
+const cleanups: (() => void)[] = [];
+let logs: Mock<(...args: unknown[]) => void>[] = [];
+
+beforeEach(() => {
+  logs = (["log", "info", "warn", "error", "debug"] as const).map((m) =>
+    spyOn(console, m).mockImplementation(() => {}),
+  );
+});
+
+afterEach(async () => {
+  for (const pc of pcs.splice(0)) {
+    await pc.c.shutdown.run();
+    await pc.c.refreshed;
+  }
+  for (const f of cleanups.splice(0)) f();
+  for (const s of logs) s.mockRestore();
+  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+});
+
+// 置き場所。enabled があれば、前に保存した remote.json を置く。
+function supportDir(enabled?: boolean): string {
+  const dir = mkdtempSync(path.join(tmpdir(), "tsumugi-remotelink-"));
+  dirs.push(dir);
+  if (enabled !== undefined) writeFileSync(path.join(dir, "remote.json"), JSON.stringify({ enabled }));
+  return dir;
+}
+
+// dir の下の全部のファイル(相対パス → 中身)と、ディレクトリ。
+function snapshot(dir: string): { files: Map<string, string>; directories: string[] } {
+  const files = new Map<string, string>();
+  const directories: string[] = [];
+  for (const name of readdirSync(dir, { recursive: true, encoding: "utf8" }).sort()) {
+    const file = path.join(dir, name);
+    if (statSync(file).isDirectory()) directories.push(name);
+    else files.set(name, readFileSync(file, "utf8"));
+  }
+  return { files, directories };
+}
+
+// 画面の側から見た 1 台。
+type PC = {
+  readonly dir: string;
+  readonly c: Composed;
+  readonly transport: Transport;
+  // 画面に送った remoteChanged の数
+  readonly changes: () => number;
+  readonly status: () => Promise<RemoteView>;
+  // 状態が ok になるまで、remoteChanged が来るたびに取り直す
+  readonly until: (ok: (v: RemoteView) => boolean) => Promise<RemoteView>;
+};
+
+async function boot(dir: string, transport: Transport): Promise<PC> {
+  let changes = 0;
+  const waiting: (() => void)[] = [];
+  const host: Host = {
+    notifications: { showNotification: (o) => o.id, onNotificationClick: () => () => {} },
+    dock: { setBadge: () => true },
+    focused: () => false,
+    bringToFront: () => {},
+    send: (name) => {
+      if (name !== "remoteChanged") return;
+      changes++;
+      for (const f of waiting.splice(0)) f();
+    },
+    pickFolder: async () => [],
+    openExternal: () => true,
+    openPath: () => true,
+    writeClipboard: () => {},
+    pickSaveFolder: async () => [],
+  };
+  const sys: System = {
+    startLog: () => {},
+    importEnv: async () => {},
+    appSupportDir: () => fspath.newAbs(dir),
+    ghqRoot: async () => {
+      throw new Error("ghq: not found");
+    },
+    cli: new sessiontest.Adapter(new sessiontest.Watch()),
+    transport,
+    checkVersion: async () => ({ warning: "" }),
+  };
+  const c = await compose(host, sys);
+  c.start();
+  await c.refreshed;
+  const status = async () => {
+    const got = await c.handlers.remoteStatus(undefined);
+    if (!got.ok) throw new Error(got.error.message);
+    return got.value;
+  };
+  const pc: PC = {
+    dir,
+    c,
+    transport,
+    changes: () => changes,
+    status,
+    until: async (ok) => {
+      for (;;) {
+        const next = new Promise<void>((resolve) => waiting.push(resolve));
+        const v = await status();
+        if (ok(v)) return v;
+        await next;
+      }
+    },
+  };
+  pcs.push(pc);
+  return pc;
+}
+
+// 2 台が使うつなぎ。address は、a を指すアドレス。
+type Net = { a: Transport; b: Transport; address: string };
+
+async function memory(): Promise<Net> {
+  const network = new remotetest.FakeNetwork();
+  return {
+    a: new remotetest.FakeTransport(network, "192.0.2.1"),
+    b: new remotetest.FakeTransport(network, "192.0.2.2"),
+    address: "192.0.2.1",
+  };
+}
+
+// 127.0.0.1 の空きポート。
+function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const s = net.createServer();
+    s.once("error", reject);
+    s.listen(0, "127.0.0.1", () => {
+      const { port } = s.address() as net.AddressInfo;
+      s.close(() => resolve(port));
+    });
+  });
+}
+
+// 待ち受けるのはコードを出した側だけなので、同じポートを 2 台に渡す。
+async function real(): Promise<Net> {
+  const o = { port: await freePort(), host: "127.0.0.1" };
+  return { a: new Tls(o), b: new Tls(o), address: "127.0.0.1" };
+}
+
+const cannotListen =
+  !process.env["CI"] &&
+  !(await freePort().then(
+    () => true,
+    () => false,
+  ));
+
+async function issue(pc: PC): Promise<RemoteView> {
+  expect(await pc.c.handlers.issueRemoteCode(undefined)).toEqual({ ok: true, value: undefined });
+  return pc.status();
+}
+
+// ログに、渡した値がどれも出ていない。
+function expectNotLogged(secrets: readonly string[]): void {
+  const logged = logs.flatMap((s) => s.mock.calls).map((call) => Bun.inspect(call));
+  for (const line of logged) {
+    for (const secret of secrets) expect(line).not.toContain(secret);
+  }
+}
+
+function flows(open: () => Promise<Net>) {
+  test("オンで起動してコードでつなぐと両方に相手が出て、片方をオフにすると両方から消える。何も保存しない", async () => {
+    const n = await open();
+    const identities = [spyOn(n.a, "createIdentity"), spyOn(n.b, "createIdentity")];
+    const a = await boot(supportDir(true), n.a);
+    const b = await boot(supportDir(true), n.b);
+    const beforeA = snapshot(a.dir);
+    const beforeB = snapshot(b.dir);
+
+    const offered = await issue(a);
+    expect(offered.code).toStartWith("tsumugi-1-");
+    expect(offered.peers).toEqual([]);
+    expect(await b.c.handlers.connectRemote({ address: n.address, code: offered.code })).toEqual({
+      ok: true,
+      value: undefined,
+    });
+
+    const code = remote.parseCode(offered.code);
+    const keys = identities.flatMap((s) => s.mock.results).flatMap((r) => (r.type === "return" ? [r.value] : []));
+    expect(keys).toHaveLength(2);
+    const fingerprints = keys.map((k) => n.a.fingerprint(k));
+    const addresses = [n.address, ...offered.addresses.map((x) => x.address)];
+    const secrets = [code.secret, offered.code, ...fingerprints, ...keys.flatMap((k) => [k.key, k.cert]), ...addresses];
+    const name = pcName();
+
+    // id は相手の証明書の指紋。keys は a、b の順
+    const [fromA, fromB] = [await a.status(), await b.status()];
+    expect([...fromB.peers, ...fromA.peers]).toEqual(fingerprints.map((id) => ({ id, name })));
+    expect([fromA.peers.length, fromB.peers.length]).toEqual([1, 1]);
+    expect([fromA.code, fromB.code]).toEqual(["", ""]);
+
+    // remote.json の切り替え以外は、つなぐ前から何も増えも変わりもしない
+    const unchanged = (pc: PC, before: ReturnType<typeof snapshot>, enabled: boolean) => {
+      const after = snapshot(pc.dir);
+      expect(after.directories).toEqual(before.directories);
+      expect(after.directories).not.toContain("remote");
+      expect(after.files.get("remote.json")).toBe(JSON.stringify({ enabled }));
+      expect(new Map(after.files).set("remote.json", "")).toEqual(new Map(before.files).set("remote.json", ""));
+      for (const [file, text] of after.files) {
+        for (const secret of secrets) expect(text).not.toContain(secret);
+        // 同梱のプラグインは PC の名前と同じ語を含みうる(中身が変わっていないことは上で確かめた)
+        if (!file.startsWith("claude-plugin") && name !== "") expect(text).not.toContain(name);
+      }
+    };
+    unchanged(a, beforeA, true);
+    unchanged(b, beforeB, true);
+
+    expect(await a.c.handlers.setRemote({ on: false })).toEqual({ ok: true, value: undefined });
+    expect(await a.status()).toEqual(empty);
+    expect(await b.until((v) => v.peers.length === 0)).toEqual(empty);
+    unchanged(a, beforeA, false);
+    unchanged(b, beforeB, true);
+    expectNotLogged(secrets);
+  });
+
+  test("つながらないときも、コードと合言葉とアドレスをログに出さない", async () => {
+    const n = await open();
+    const a = await boot(supportDir(true), n.a);
+    const b = await boot(supportDir(true), n.b);
+    const offered = await issue(a);
+    const code = remote.parseCode(offered.code);
+    const other = remote.formatCode({ fingerprint: remote.newFingerprint("ab".repeat(32)), secret: code.secret });
+    const connect = async (address: string, text: string) => {
+      const got = await b.c.handlers.connectRemote({ address, code: text });
+      return got.ok ? "ok" : got.error.code;
+    };
+
+    expect(await connect(n.address, other)).toBe("conflict");
+    expect(await connect(`${n.address}:1`, offered.code)).toBe("validation");
+    expect(await connect(n.address, `${offered.code}A`)).toBe("validation");
+    // コードを出した側が止まると、届かない
+    await a.c.shutdown.run();
+    expect(await connect(n.address, offered.code)).toBe("conflict");
+
+    expectNotLogged([code.secret, offered.code, other, n.address]);
+    // Windows は、閉じたポートへの接続が断られるまで数秒かかる
+  }, 20_000);
+
+  test("終了するとリモート接続が切れ、相手の一覧からも消える", async () => {
+    const n = await open();
+    const a = await boot(supportDir(true), n.a);
+    const b = await boot(supportDir(true), n.b);
+    const offered = await issue(a);
+    await b.c.handlers.connectRemote({ address: n.address, code: offered.code });
+    expect((await a.status()).peers).toHaveLength(1);
+
+    await a.c.shutdown.run();
+
+    expect(await b.until((v) => v.peers.length === 0)).toEqual(empty);
+  });
+
+  // 初期値(remote.json が無い)と、オフで保存したあと
+  for (const saved of [undefined, false]) {
+    test(`オフ(保存: ${String(saved)})で起動すると、待ち受けも接続もせず、何も送らず、何も増えない`, async () => {
+      const n = await open();
+      const calls = [spyOn(n.a, "listen"), spyOn(n.a, "dial"), spyOn(n.a, "createIdentity")];
+      const a = await boot(supportDir(saved), n.a);
+      const before = snapshot(a.dir);
+      const code = remote.formatCode({
+        fingerprint: remote.newFingerprint("ab".repeat(32)),
+        secret: "A".repeat(22),
+      });
+
+      expect(await a.c.handlers.issueRemoteCode(undefined)).toEqual(off);
+      expect(await a.c.handlers.connectRemote({ address: n.address, code })).toEqual(off);
+      expect(await a.status()).toEqual(empty);
+
+      for (const spy of calls) expect(spy).not.toHaveBeenCalled();
+      expect(a.changes()).toBe(0);
+      expect(snapshot(a.dir)).toEqual(before);
+      expect(before.files.has("remote.json")).toBe(saved !== undefined);
+      expect(before.directories).not.toContain("remote");
+    });
+  }
+}
+
+describe("偽の Transport", () => {
+  flows(memory);
+});
+
+describe.skipIf(cannotListen)("本物の Tls", () => {
+  flows(real);
+
+  // つながるかを返す。
+  function reach(port: number): Promise<string> {
+    return new Promise((resolve) => {
+      const s = net.connect({ port, host: "127.0.0.1" });
+      s.once("connect", () => {
+        s.destroy();
+        resolve("connected");
+      });
+      s.once("error", (e: NodeJS.ErrnoException) => resolve(e.code ?? "error"));
+    });
+  }
+
+  test("オフにすると、ポートへの接続が断られる", async () => {
+    const port = await freePort();
+    const a = await boot(supportDir(true), new Tls({ port, host: "127.0.0.1" }));
+    await issue(a);
+    expect(await reach(port)).toBe("connected");
+
+    await a.c.handlers.setRemote({ on: false });
+
+    expect(await reach(port)).toBe("ECONNREFUSED");
+    // Windows は、閉じたポートへの接続が断られるまで数秒かかる
+  }, 20_000);
+
+  test("黙ったまま pair を送らない相手は、時間が過ぎると切られる", async () => {
+    const port = await freePort();
+    const a = await boot(supportDir(true), new Tls({ port, host: "127.0.0.1", confirmMs: 2000 }));
+    const offered = await issue(a);
+    const socket = tls.connect({ ...clientOptions(createIdentity()), port, host: "127.0.0.1" });
+    cleanups.push(() => socket.destroy());
+    socket.on("error", () => {});
+    const closed = new Promise<void>((resolve) => socket.once("close", () => resolve()));
+    const connected = new Promise<void>((resolve) => socket.once("secureConnect", () => resolve()));
+    // 読まないと、切られたことに気づけない
+    socket.resume();
+    await connected;
+
+    await closed;
+
+    // コードは有効なままで、相手は増えない
+    expect(await a.status()).toEqual(offered);
+  });
+});

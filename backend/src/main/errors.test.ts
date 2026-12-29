@@ -149,7 +149,13 @@ describe("TestErrorMarshalerUsesCurrentRoots", () => {
   test("ErrorMarshalerUsesCurrentRoots", async () => {
     const st = new FakeSettingsRepository();
     const marshal = errorMarshaler(
-      new settingsService.Service({ r: st, remote: new InMemoryRemote(), d: noDirs, importer: noImporter }),
+      new settingsService.Service({
+        r: st,
+        remote: new InMemoryRemote(),
+        remoteSwitch: { start: () => {}, stop: () => {} },
+        d: noDirs,
+        importer: noImporter,
+      }),
     );
     const err = new NeedBaseError(repo.newPath(fspathtest.path("/ghq/github.com/kukv/aurora")), []);
     // 置き場所が無いときは絶対パス

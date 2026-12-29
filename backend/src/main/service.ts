@@ -9,6 +9,7 @@ import type { Service as AttachmentService } from "../app/attachment/service";
 import type { Watcher } from "../app/attention/watcher";
 import type { Service as OrchestrationService } from "../app/orchestration/service";
 import type { Service as OutcomeService } from "../app/outcome/service";
+import type { Service as RemoteService } from "../app/remote/service";
 import type { Manager } from "../app/session/manager";
 import type { Service as SettingsService } from "../app/settings/service";
 import type { RepoChoice } from "../app/task/pick";
@@ -20,6 +21,7 @@ import * as branch from "../domain/branch/branch";
 import { ConflictError, errorText, quote, ValidationError } from "../domain/errors";
 import * as fspath from "../domain/fspath/fspath";
 import * as model from "../domain/model/model";
+import * as remote from "../domain/remote/remote";
 import * as repo from "../domain/repo/repo";
 import * as settings from "../domain/settings/settings";
 import * as task from "../domain/task/task";
@@ -43,6 +45,7 @@ import type {
   PolicySavedView,
   PolicyView,
   PullRequestView,
+  RemoteView,
   RepoInput,
   RepoOptionView,
   SettingsView,
@@ -61,6 +64,7 @@ import {
   modelViews,
   planUsageView,
   pullRequestView,
+  remoteView,
   repoOptionViews,
   taskView,
   treeView,
@@ -84,6 +88,7 @@ export type Deps = {
   readonly orchestration: OrchestrationService;
   readonly outcomes: OutcomeService;
   readonly settings: SettingsService;
+  readonly remote: RemoteService;
   readonly attachments: AttachmentService;
   readonly attention: Watcher;
   readonly warnings: { readonly list: readonly string[]; readonly ready: Promise<void> };
@@ -415,6 +420,20 @@ export class Service {
 
   async setRemote(on: boolean): Promise<void> {
     await this.d.settings.setRemote(on);
+  }
+
+  remoteStatus(): RemoteView {
+    return remoteView(this.d.remote.status());
+  }
+
+  // issueRemoteCode は新しい接続コードで待ち受ける。コードは remoteStatus で読む。
+  async issueRemoteCode(): Promise<void> {
+    await this.d.remote.issueCode();
+  }
+
+  // connectRemote は相手の PC につなぎ、相手の返事が来るまで待つ。
+  async connectRemote(address: string, code: string): Promise<void> {
+    await this.d.remote.connect(remote.newAddress(address), remote.parseCode(code));
   }
 
   // checkLocation は置き場所の候補のフォルダがあるかと、その下のリポジトリの数を返す。無いフォルダは投げない。

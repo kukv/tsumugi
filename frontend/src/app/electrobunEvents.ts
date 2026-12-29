@@ -11,6 +11,7 @@ export function connectElectrobunEvents(subscribe: SubscribeMessages): ConnectAg
       subscribe("attentionOpen", ({ taskId, agentId, requestId }) =>
         onEvent({ type: "open", taskId, agentId, requestId }),
       ),
+      subscribe("remoteChanged", () => onEvent({ type: "remote" })),
     ];
     return () => {
       for (const off of offs) off();

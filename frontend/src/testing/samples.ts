@@ -8,6 +8,7 @@ import type {
   OutcomeView,
   PolicyView,
   PullRequestView,
+  RemoteView,
   RepoOptionView,
   SettingsView,
   TaskView,
@@ -779,6 +780,9 @@ export const sampleBlockers: BlockerView[] = [
     unpushed: 2,
   },
 ];
+
+// リモート接続の、コードも相手も無い状態
+export const sampleRemote: RemoteView = { code: "", addresses: [], peers: [] };
 
 export const sampleSettings: SettingsView = {
   repoRoots: ["/Users/me/ghq", "/Users/me/src"],

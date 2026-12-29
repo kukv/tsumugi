@@ -7,10 +7,12 @@ import { errorText } from "../domain/errors";
 const shutdownTimeoutMs = 10_000;
 
 // Steps は片づけ。この順で流す。
+// stopRemote は別の PC との接続と待ち受けを止める(いちばん先に切る)。
 // stopAll はエージェントを全部止める(止めているあいだも状態を発行するので、見張りと送り先はまだ外さない)。
 // closeWatcher は返事待ちの見張りを止める。disconnect はイベントの送り先を外す。
 // killAll は片づけが上限に当たったときだけ呼ぶ。残ったエージェントを子孫ごと同期で止める(このあとすぐ終えるので待てない)。
 export type Steps = {
+  readonly stopRemote: () => void;
   readonly stopAll: () => Promise<void>;
   readonly closeWatcher: () => Promise<void>;
   readonly disconnect: () => void;
@@ -60,6 +62,7 @@ export class Shutdown {
   private async all(): Promise<void> {
     const s = this.steps;
     for (const [what, step] of [
+      ["リモート接続を止められません", async () => s.stopRemote()],
       ["エージェントを止められません", s.stopAll],
       ["返事待ちの見張りを止められません", s.closeWatcher],
       ["イベントの送り先を外せません", async () => s.disconnect()],

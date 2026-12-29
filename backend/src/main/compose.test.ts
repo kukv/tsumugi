@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, type Mock, spyOn, test } from 
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import * as remotetest from "../app/remote/remotetest/fake";
 import type { Adapter } from "../app/session/cli";
 import * as sessiontest from "../app/session/sessiontest/fake";
 import * as fspath from "../domain/fspath/fspath";
@@ -77,6 +78,19 @@ function fakeHost() {
   return { host, shown, sent, badges, clicks, fronted: () => fronted };
 }
 
+// 呼ばれたら calls に残して投げる Transport。
+function unusedTransport(calls: string[]): System["transport"] {
+  const transport = new remotetest.FakeTransport(new remotetest.FakeNetwork(), "unused");
+  const used = (name: string) => () => {
+    calls.push(name);
+    throw new Error(`使わないはずの ${name} が呼ばれました`);
+  };
+  transport.createIdentity = used("createIdentity");
+  transport.listen = used("listen");
+  transport.dial = used("dial");
+  return transport;
+}
+
 // fakeSystem は一時ディレクトリを置き場所にし、claude をフェイクにした System。calls に呼ばれた順を残す。
 function fakeSystem(over: Partial<System> = {}) {
   const calls: string[] = [];
@@ -97,6 +111,8 @@ function fakeSystem(over: Partial<System> = {}) {
       throw new Error("ghq: not found");
     },
     cli,
+    // リモート接続はオフなので、待ち受けも接続もしない。呼ばれたら calls に残る
+    transport: unusedTransport(calls),
     checkVersion: async () => {
       calls.push("checkVersion");
       return { warning: "" };
