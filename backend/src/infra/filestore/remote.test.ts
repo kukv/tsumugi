@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { DomainError } from "../../domain/errors";
 import type * as fspath from "../../domain/fspath/fspath";
 import { nodeFileOps } from "./files";
@@ -28,11 +28,31 @@ test.each(["{", "[]", '{"enabled":"yes"}'])(
     const err = await repo.load().catch((e: unknown) => e);
     expect(err).toBeInstanceOf(Error);
     expect(err).not.toBeInstanceOf(DomainError);
-    expect((err as Error).message).toStartWith("remote.json が壊れています: ");
+    const { message, cause } = err as Error;
+    expect(message).toBe(`remote.json が壊れています: ${(cause as Error).message}`);
     await repo.save(true);
     expect(await repo.load()).toBe(true);
   },
 );
+
+test("enabled の無いファイルはオフとして読む", async () => {
+  const dir = abs(tempDir());
+  writeFileSync(file(dir), "{}", { mode: 0o600 });
+  expect(await open(dir).remote().load()).toBe(false);
+});
+
+test("読み取りに失敗したら、理由を添えて投げる", async () => {
+  const dir = abs(tempDir());
+  mkdirSync(file(dir));
+  const err = await open(dir)
+    .remote()
+    .load()
+    .catch((e: unknown) => e);
+  expect(err).toBeInstanceOf(Error);
+  expect(err).not.toBeInstanceOf(DomainError);
+  const { message, cause } = err as Error;
+  expect(message).toBe(`remote.json を読めません: ${(cause as Error).message}`);
+});
 
 test.each(["writeFile", "rename"] as const)("%s に失敗したら投げ、前の値が残る", async (op) => {
   const dir = abs(tempDir());
