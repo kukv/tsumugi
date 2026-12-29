@@ -10,6 +10,7 @@ import * as workspace from "../../../domain/workspace/workspace";
 import type {
   AgentDataDeleter,
   Dirs as TaskDirs,
+  Launches as TaskLaunches,
   RepoFinder,
   Sender as TaskSender,
   SpecReviews as TaskSpecReviews,
@@ -336,6 +337,15 @@ export class Git implements TaskGit {
     }
     this.branches.delete(key);
     return true;
+  }
+}
+
+// Launches は task の Launches のフェイク。止めたタスクを積む。
+export class Launches implements TaskLaunches {
+  readonly stopped: task.ID[] = [];
+
+  async stopTask(id: task.ID): Promise<void> {
+    this.stopped.push(id);
   }
 }
 

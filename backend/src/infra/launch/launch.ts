@@ -1,0 +1,94 @@
+// 利用者が確かめるアプリを、子孫ごと止められるように起動する。
+import type * as applaunch from "../../app/launch/service";
+import { errorText } from "../../domain/errors";
+import type * as fspath from "../../domain/fspath/fspath";
+import { type GroupProcess, lookPath, mergeEnv, spawnGroup } from "../proc/proc";
+
+// 残しておく出力の大きさ。道具の返事に載せるので、エージェントが読める量にする。
+const outputTail = 8 << 10;
+// 止めてから、終わらなければ強く止めるまでの猶予。
+const defaultStopGraceMs = 5000;
+
+// Programs は app/launch の Programs の実装。サンドボックスは掛けず、アプリの環境変数を渡す。
+export class Programs implements applaunch.Programs {
+  readonly #stopGraceMs: number;
+
+  constructor(stopGraceMs = defaultStopGraceMs) {
+    this.#stopGraceMs = stopGraceMs;
+  }
+
+  async start(args: readonly string[], cwd: fspath.Abs): Promise<Program> {
+    const [cmd = "", ...rest] = args;
+    const env = mergeEnv({});
+    // 無いコマンドは、起動のあとの知らせを待たずにここで投げる
+    const p = spawnGroup(lookPath(cmd, env), rest, { cwd: cwd.toString(), env });
+    return new Program(p, this.#stopGraceMs);
+  }
+}
+
+export class Program implements applaunch.Program {
+  readonly #proc: GroupProcess;
+  readonly #stopGraceMs: number;
+  readonly #exited: Promise<void>;
+  #code: number | undefined;
+  #tail: Buffer = Buffer.alloc(0);
+
+  constructor(proc: GroupProcess, stopGraceMs: number) {
+    this.#proc = proc;
+    this.#stopGraceMs = stopGraceMs;
+    // 読み続けないと、パイプが詰まって子が止まる
+    proc.stdout.on("data", (b: Buffer) => this.#append(b));
+    proc.stderr.on("data", (b: Buffer) => this.#append(b));
+    this.#exited = new Promise((resolve) => {
+      proc.on("exit", (code) => {
+        this.#code = code ?? -1;
+        resolve();
+      });
+      proc.on("error", (e) => {
+        // 起動できなかった(pid が無い)ときは exit が来ない
+        if (proc.pid !== undefined) return;
+        this.#append(Buffer.from(errorText(e)));
+        this.#code = -1;
+        resolve();
+      });
+    });
+  }
+
+  exitCode(): number | undefined {
+    return this.#code;
+  }
+
+  // 末尾だけを残すので、先頭で文字が欠けていることがある(壊れた文字は落とす)。
+  output(): string {
+    return this.#tail.toString("utf8").replace(/^\uFFFD+/, "");
+  }
+
+  async settle(ms: number): Promise<void> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([
+      this.#exited,
+      new Promise<void>((r) => {
+        timer = setTimeout(r, ms);
+      }),
+    ]);
+    clearTimeout(timer);
+  }
+
+  async stop(): Promise<void> {
+    if (this.#code !== undefined) return;
+    this.#proc.kill("SIGTERM");
+    await this.settle(this.#stopGraceMs);
+    if (this.#code !== undefined) return;
+    this.#proc.kill("SIGKILL");
+    await this.#exited;
+  }
+
+  kill(): void {
+    this.#proc.killSync();
+  }
+
+  #append(b: Buffer): void {
+    const all = Buffer.concat([this.#tail, b]);
+    this.#tail = all.length > outputTail ? all.subarray(all.length - outputTail) : all;
+  }
+}

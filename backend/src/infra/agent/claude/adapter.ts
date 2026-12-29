@@ -92,7 +92,7 @@ export class ClaudeAdapter implements Adapter {
           sandboxEnv,
           // ガードは範囲が有れば(エージェントにもリードにも)必ず付ける
           hooks: guardHooks(o.guard),
-          ...(o.tools.length > 0 ? { mcpServers: { [serverName]: mcpServer(o.tools) } } : {}),
+          ...(o.tools.length > 0 ? { mcpServers: { [serverName]: mcpServer(o.tools, parts.canUseTool) } } : {}),
         }),
       this.#spawn,
       // 動いているあいだに送り直す範囲も、起動のときと同じ環境で組む。掛けずに起動したもの(Windows と off)には送らない

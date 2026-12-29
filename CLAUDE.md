@@ -17,7 +17,7 @@
 
 | name | 内容 |
 |---|---|
-| `dev` | アプリを開発モードで起動する(先に画面を Electrobun 向けにビルドする) |
+| `dev` | アプリを開発モードで起動する(先に画面を Electrobun 向けにビルドする)。データは、ふだん使うアプリと別の `dev.kukv.tsumugi.dev` に置く |
 | `build` | アプリをビルドする(出力先は `backend/build/`)。配る dmg と zip は、タグの push で `.github/workflows/release.yml` が作る |
 | `test` | バックエンドのテスト(`backend/` で `hutch test`) |
 | `typecheck` | バックエンドの型検査 |

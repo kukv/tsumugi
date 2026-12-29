@@ -181,6 +181,7 @@ export function newEnv(
     git,
     dirs,
     stopper: sessions,
+    launches: new tasktest.Launches(),
     sender: sessions,
     specReviews: workspaces,
     timeline: tl,

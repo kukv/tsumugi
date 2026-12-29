@@ -39,6 +39,7 @@ describe("TestCloseNoRepos", () => {
     const tk = await createdTask(e);
 
     await e.svc.close(tk.id);
+    expect(e.launches.stopped).toEqual([tk.id]);
     expect(e.git.methods()).toEqual([]);
     expect(e.dirs.removed).toEqual([tk.dir]);
     expect(e.tasks.items).toEqual([]);
@@ -401,6 +402,7 @@ describe("TestArchive", () => {
     e.git.calls = [];
 
     await e.svc.archive(tk.id);
+    expect(e.launches.stopped).toEqual([tk.id]);
     expect((await e.tasks.find(tk.id)).archived).toBe(true);
     expect(e.stopper.retired).toEqual(tk.members().map((m) => m.id));
     expect(e.stopper.reinstated).toEqual([]);

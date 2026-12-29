@@ -48,6 +48,14 @@ export const つなぐ先の確認: Story = {
   decorators: [withApi()],
 };
 
+// サンドボックスの外でアプリを起動する前の確認
+export const 起動の確認: Story = {
+  args: {
+    item: { ...item, toolName: "mcp__tsumugi__ws_launch", input: '{"command":"mise run dev","worktree":"aurora"}' },
+  },
+  decorators: [withApi()],
+};
+
 export const 許可した: Story = { args: { item: { ...item, permission: "allow" } }, decorators: [withApi()] };
 
 export const 拒否した: Story = { args: { item: { ...item, permission: "deny" } }, decorators: [withApi()] };

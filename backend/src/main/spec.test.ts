@@ -69,6 +69,10 @@ type Opts = {
   signal?: AbortSignal;
 };
 
+const unused = async (): Promise<never> => {
+  throw new Error("呼ばれないはずです");
+};
+
 const wsDir = () => fspathtest.abs("/ws/alpha");
 
 function build(tk: task.Task, a: agent.Member, o: Opts = {}): Promise<StartOptions> {
@@ -86,6 +90,7 @@ function build(tk: task.Task, a: agent.Member, o: Opts = {}): Promise<StartOptio
       pluginDir: plugin(),
       remoteDir: fspathtest.abs("/support/remote"),
       handlers: () => handlers(o.callers ?? []),
+      launches: { launch: unused, list: unused, stop: unused },
       tasks: { find: tasks },
       workspaces: { find: findWorkspace },
       policies: { read: o.read ?? (async () => "") },
@@ -166,7 +171,7 @@ describe("TestSpec", () => {
     expect(got.allowedTools).toEqual([]);
     expect(got.disallowedTools).toEqual([]);
     expect(strs(got.hidden)).toEqual([fspathtest.path("/support/remote")]);
-    expect(toolNames(got)).toEqual(["ws_msg", "ws_ls", "ws_branch"]);
+    expect(toolNames(got)).toEqual(["ws_msg", "ws_ls", "ws_branch", "ws_launch", "ws_launches", "ws_launch_stop"]);
     expect(await lsCaller(got, callers)).toBe(a.id.toString());
   });
 });
@@ -198,7 +203,18 @@ describe("TestSpecLead", () => {
       "- 利用者に伝え済みのこと、利用者がエージェントとの会話で知っていること、返事を待っている質問は、繰り返さないでください。\n" +
       "- 利用者が決めた優先順位や範囲は、利用者に聞かずに変えないでください。";
     expect(got.systemPrompt).toBe(want);
-    expect(toolNames(got)).toEqual(["ws_msg", "ws_ls", "ws_spawn", "ws_add", "ws_branch", "ws_close", "ws_reopen"]);
+    expect(toolNames(got)).toEqual([
+      "ws_msg",
+      "ws_ls",
+      "ws_spawn",
+      "ws_add",
+      "ws_branch",
+      "ws_close",
+      "ws_reopen",
+      "ws_launch",
+      "ws_launches",
+      "ws_launch_stop",
+    ]);
     expect(await lsCaller(got, callers)).toBe(o.id.toString());
   });
 });
@@ -280,7 +296,7 @@ describe("TestSpecMigratedTask", () => {
     const ag = await build(tk, first, { callers });
     expect(ag.cwd.equals(a.worktree)).toBe(true);
     // エージェントの道具(ws_branch)とガードが渡ること
-    expect(toolNames(ag)).toEqual(["ws_msg", "ws_ls", "ws_branch"]);
+    expect(toolNames(ag)).toEqual(["ws_msg", "ws_ls", "ws_branch", "ws_launch", "ws_launches", "ws_launch_stop"]);
     const g = agentGuard(ag);
     expect(g.worktree.toString()).toBe(fspathtest.path("/ws/alpha/tasks/feature-login/tsumugi"));
     expect(g.taskDir.toString()).toBe(fspathtest.path("/ws/alpha/tasks/feature-login"));

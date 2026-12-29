@@ -1,5 +1,6 @@
-import type { McpSdkServerConfigWithInstance } from "@anthropic-ai/claude-agent-sdk";
+import type { CanUseTool, McpSdkServerConfigWithInstance } from "@anthropic-ai/claude-agent-sdk";
 import { describe, expect, test } from "bun:test";
+import { type LaunchHandlers, launchTools } from "../../../app/launch/tools";
 import { type WsHandlers, wsTools } from "../../../app/orchestration/tools";
 import type { ToolSpec } from "../../../app/session/cli";
 import * as agent from "../../../domain/agent/agent";
@@ -76,20 +77,40 @@ const noHandlers: WsHandlers = {
   reopen: async () => true,
 };
 
+const unused = async (): Promise<never> => {
+  throw new Error("呼ばれないはずです");
+};
+const noLaunches: LaunchHandlers = { launch: unused, list: unused, stop: unused };
+const neverAsked: CanUseTool = unused;
+
 describe("mcpServer", () => {
   test("サーバーの名前は tsumugi で、道具の名前は timeline の toolWs* と並ぶ", async () => {
-    const server = mcpServer([
-      ...wsTools("agent", agent.newID(), noHandlers, false),
-      ...wsTools("lead", agent.newID(), noHandlers, false).filter((t) => t.name === "ws_spawn"),
-    ]);
+    const server = mcpServer(
+      [
+        ...wsTools("agent", agent.newID(), noHandlers, false),
+        ...wsTools("lead", agent.newID(), noHandlers, false).filter((t) => t.name === "ws_spawn"),
+        ...launchTools("agent", agent.newID(), noLaunches),
+      ],
+      neverAsked,
+    );
     const names = (await listTools(server)).map((t) => `mcp__${serverName}__${t.name}`).sort();
-    expect(names).toEqual([timeline.toolWsBranch, timeline.toolWsLs, timeline.toolWsMsg, timeline.toolWsSpawn].sort());
+    expect(names).toEqual(
+      [
+        timeline.toolWsBranch,
+        timeline.toolWsLs,
+        timeline.toolWsMsg,
+        timeline.toolWsSpawn,
+        timeline.toolWsLaunch,
+        timeline.toolWsLaunches,
+        timeline.toolWsLaunchStop,
+      ].sort(),
+    );
     // アダプターが許可リストに足す mcp__tsumugi__* が全部を覆う
     for (const n of names) expect(n.startsWith(wsToolsPattern.slice(0, -1))).toBe(true);
   });
 
   test("入力の形は文字列で、optional でないものが必須になり、説明が付く", async () => {
-    const [t] = await listTools(mcpServer([spec()]));
+    const [t] = await listTools(mcpServer([spec()], neverAsked));
     expect(t?.name).toBe("ws_echo");
     expect(t?.description).toBe("返す");
     expect(t?.inputSchema.properties).toEqual({
@@ -100,20 +121,20 @@ describe("mcpServer", () => {
   });
 
   test("入力の無い道具は引数を持たない", async () => {
-    const [t] = await listTools(mcpServer([spec({ input: {} })]));
+    const [t] = await listTools(mcpServer([spec({ input: {} })], neverAsked));
     expect(t?.inputSchema.properties ?? {}).toEqual({});
     expect(t?.inputSchema.required ?? []).toEqual([]);
   });
 
   test("呼ぶと ToolResult を CallToolResult にして返す", async () => {
-    const call = await connect(mcpServer([spec()]));
+    const call = await connect(mcpServer([spec()], neverAsked));
     const res = await call("tools/call", { name: "ws_echo", arguments: { a: "x" } });
     expect(res.result).toEqual({ content: [{ type: "text", text: '{"a":"x"}' }] });
   });
 
   test("isError の ToolResult は isError の CallToolResult になる", async () => {
     const call = await connect(
-      mcpServer([spec({ handle: async () => ({ text: "エージェントは 5 体までです", isError: true }) })]),
+      mcpServer([spec({ handle: async () => ({ text: "エージェントは 5 体までです", isError: true }) })], neverAsked),
     );
     const res = await call("tools/call", { name: "ws_echo", arguments: { a: "x" } });
     expect(res.result).toEqual({ content: [{ type: "text", text: "エージェントは 5 体までです" }], isError: true });
@@ -122,14 +143,17 @@ describe("mcpServer", () => {
   test("文字列でない引数は道具を呼ばずにエラーになる", async () => {
     let called = false;
     const call = await connect(
-      mcpServer([
-        spec({
-          handle: async () => {
-            called = true;
-            return { text: "", isError: false };
-          },
-        }),
-      ]),
+      mcpServer(
+        [
+          spec({
+            handle: async () => {
+              called = true;
+              return { text: "", isError: false };
+            },
+          }),
+        ],
+        neverAsked,
+      ),
     );
     const res = await call("tools/call", { name: "ws_echo", arguments: { a: 5 } });
     expect((res.result as { isError?: boolean }).isError).toBe(true);
@@ -139,16 +163,48 @@ describe("mcpServer", () => {
   test("取り消しの signal を道具の処理に渡す", async () => {
     let got: AbortSignal | undefined;
     const call = await connect(
-      mcpServer([
-        spec({
-          handle: async (_args, signal) => {
-            got = signal;
-            return { text: "", isError: false };
-          },
-        }),
-      ]),
+      mcpServer(
+        [
+          spec({
+            handle: async (_args, signal) => {
+              got = signal;
+              return { text: "", isError: false };
+            },
+          }),
+        ],
+        neverAsked,
+      ),
     );
     await call("tools/call", { name: "ws_echo", arguments: { a: "x" } });
     expect(got).toBeInstanceOf(AbortSignal);
   });
+
+  // 許可リストにある道具でも、道具が求めたら必ず利用者に確かめる
+  const answers: [string, Awaited<ReturnType<CanUseTool>>, string][] = [
+    ["許可", { behavior: "allow" }, "true"],
+    ["拒否", { behavior: "deny", message: "だめです" }, "false"],
+    ["取り下げ", null, "false"],
+  ];
+  for (const [name, answer, want] of answers) {
+    test(`ask は許可確認を出し、${name}なら ${want} を返す`, async () => {
+      const asked: unknown[] = [];
+      const canUseTool: CanUseTool = async (toolName, input) => {
+        asked.push([toolName, input]);
+        return answer;
+      };
+      const call = await connect(
+        mcpServer(
+          [
+            spec({
+              handle: async (_args, signal, ask) => ({ text: String(await ask?.({ x: "1" }, signal)), isError: false }),
+            }),
+          ],
+          canUseTool,
+        ),
+      );
+      const res = await call("tools/call", { name: "ws_echo", arguments: { a: "x" } });
+      expect(asked).toEqual([["mcp__tsumugi__ws_echo", { x: "1" }]]);
+      expect(res.result).toEqual({ content: [{ type: "text", text: want }] });
+    });
+  }
 });

@@ -2,7 +2,20 @@
 // ディレクトリの名前は Go 版の tsumugi ではなく、アプリの識別子の dev.kukv.tsumugi にする(Go 版と場所をぶつけない)。
 import * as fspath from "../../domain/fspath/fspath";
 
-const dirName = "dev.kukv.tsumugi";
+const appID = "dev.kukv.tsumugi";
+
+// 状態とログの置き場所の名前に足す印を渡す環境変数。開発モードの起動(mise run dev)が dev を渡し、ふだん使うアプリのデータと分ける。
+const profileEnv = "TSUMUGI_PROFILE";
+
+// 状態とログの置き場所のフォルダ名。印が使えない値なら投げる(黙ってふだんのデータを使わない)。
+function dirName(): string {
+  const profile = process.env[profileEnv] ?? "";
+  if (profile === "") return appID;
+  if (!/^[a-z0-9-]+$/.test(profile)) {
+    throw new Error(`環境変数 ${profileEnv} には、英小文字と数字とハイフンだけを使えます`);
+  }
+  return `${appID}.${profile}`;
+}
 
 // Windows で動いているか。
 export function isWindows(): boolean {
@@ -12,9 +25,9 @@ export function isWindows(): boolean {
 // アプリの状態の置き場所を返す。macOS は ~/Library/Application Support/dev.kukv.tsumugi、Windows は %AppData%\dev.kukv.tsumugi。
 export function appSupportDir(): fspath.Abs {
   if (process.platform === "win32") {
-    return under(userConfigDir(), "アプリの設定の置き場所が分かりません", dirName);
+    return under(userConfigDir(), "アプリの設定の置き場所が分かりません", dirName());
   }
-  return underHome("Library", "Application Support", dirName);
+  return underHome("Library", "Application Support", dirName());
 }
 
 // 別の PC とつなぐ鍵と、許した相手の記録を置く場所。エージェントとリードの道具には触らせない。
@@ -29,9 +42,9 @@ export function logDir(): fspath.Abs {
     if (dir === "") {
       throw new Error("環境変数 LOCALAPPDATA が空なので、ログの置き場所が分かりません");
     }
-    return fspath.newAbs(dir).join(dirName, "logs");
+    return fspath.newAbs(dir).join(dirName(), "logs");
   }
-  return underHome("Library", "Logs", dirName);
+  return underHome("Library", "Logs", dirName());
 }
 
 function underHome(...elem: string[]): fspath.Abs {

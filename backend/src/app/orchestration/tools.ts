@@ -4,7 +4,7 @@
 import * as agent from "../../domain/agent/agent";
 import * as branch from "../../domain/branch/branch";
 import { errorText } from "../../domain/errors";
-import type { ToolResult, ToolSpec } from "../session/cli";
+import type { Ask, ToolResult, ToolSpec } from "../session/cli";
 import { isQueued } from "../session/errors";
 import type { Added } from "./service";
 
@@ -96,7 +96,7 @@ export function addedText(a: Added): string {
   return `${head}worktree は ${c.worktree.toString()} にあります。`;
 }
 
-function ok(text: string): ToolResult {
+export function ok(text: string): ToolResult {
   return { text, isError: false };
 }
 
@@ -106,12 +106,12 @@ function failure(e: unknown): ToolResult {
 }
 
 // guarded は処理が投げたものを道具のエラーにする。
-function guarded(
-  fn: (args: Readonly<Record<string, string>>, signal?: AbortSignal) => Promise<ToolResult>,
+export function guarded(
+  fn: (args: Readonly<Record<string, string>>, signal?: AbortSignal, ask?: Ask) => Promise<ToolResult>,
 ): ToolSpec["handle"] {
-  return async (args, signal) => {
+  return async (args, signal, ask) => {
     try {
-      return await fn(args, signal);
+      return await fn(args, signal, ask);
     } catch (e) {
       return failure(e);
     }

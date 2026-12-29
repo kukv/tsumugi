@@ -9,6 +9,7 @@ import { Watcher } from "../app/attention/watcher";
 // - 窓は compose のあとで index.ts が作る。start で通知の受け手と見張りを始め、イベントの送り先を結ぶ。
 // - 版の確かめ(claude --version)は待たずに窓を出す。警告の欄の要求が、確かめが終わるのを待つ。
 import { Publishers } from "../app/events";
+import { Service as LaunchService } from "../app/launch/service";
 import { Service as OrchestrationService } from "../app/orchestration/service";
 import { Service as OutcomeService } from "../app/outcome/service";
 import { Service as RemoteService } from "../app/remote/service";
@@ -34,6 +35,7 @@ import * as filestore from "../infra/filestore/filestore";
 import { Ghq } from "../infra/ghq/ghq";
 import { Git } from "../infra/git/git";
 import { GitHub } from "../infra/github/github";
+import { Programs } from "../infra/launch/launch";
 import * as plugin from "../infra/plugin/plugin";
 import { withTimeout } from "../infra/proc/proc";
 import { pcName } from "../infra/remotelink/host";
@@ -120,7 +122,7 @@ export type Composed = {
 
 // compose は各層を組み立てる。状態の置き場所が分からないか、保存した状態を読めなければ投げる。
 // 起動の順: ログ → ログインシェルの環境変数 → 状態の置き場所 → ghq root と filestore.open → 送り出し(Publisher)
-// → 通知とバッジ → 見張り → Manager → ワークスペース → リモート接続と設定(オンなら受け付けを始める) → タスク → オーケストレーション → importOnce → ソロのタスクを移す
+// → 通知とバッジ → 見張り → 起動 → Manager → ワークスペース → リモート接続と設定(オンなら受け付けを始める) → タスク → オーケストレーション → importOnce → ソロのタスクを移す
 // → 同梱プラグインの設置(待つ。コマンドの一覧の取り直しが pluginDir を使うため)と版の確かめ(待たない)
 // → コマンドの一覧の取り直し(投げっぱなし) → サービスと受け手。
 // 窓は compose のあとで index.ts が作り、attach で窓と画面への送り先を結んでから start を呼ぶ。
@@ -168,6 +170,11 @@ export async function compose(host: Host, sys: System): Promise<Composed> {
   // Manager → spec → orchestration → Manager の循環は、spec が呼ばれるたびに引くことで遅れて結ぶ
   // oxlint-disable-next-line prefer-const -- 宣言と代入を分けるので const にできない
   let orchestration: OrchestrationService | undefined;
+  const launches = new LaunchService({
+    tasks: store.tasks(),
+    approvals: store.launches(),
+    programs: new Programs(),
+  });
   const sessions = new Manager({
     cli: sys.cli,
     agents: store.tasks(),
@@ -190,6 +197,7 @@ export async function compose(host: Host, sys: System): Promise<Composed> {
             if (orchestration === undefined) throw new Error("オーケストレーションをまだ組み立てていません");
             return orchestration;
           },
+          launches,
           tasks: store.tasks(),
           workspaces: store.workspaces(),
           policies: { read: (dir, s) => dirs.readPolicy(dir, s) },
@@ -238,6 +246,7 @@ export async function compose(host: Host, sys: System): Promise<Composed> {
     git,
     dirs,
     stopper: sessions,
+    launches,
     sender: sessions,
     specReviews: workspaceService,
     timeline: store.timeline(),
@@ -301,10 +310,17 @@ export async function compose(host: Host, sys: System): Promise<Composed> {
   // エージェントを止めているあいだも状態を発行するので、見張りと送り先は stopAll のあとで外す
   const shutdown = new Shutdown({
     stopRemote: () => remoteService.stop(),
-    stopAll: () => sessions.stopAll(),
+    // エージェントを先に止める(止める途中に、また起動させない)
+    stopAll: async () => {
+      await sessions.stopAll();
+      await launches.stopAll();
+    },
     closeWatcher: () => watcher.close(),
     disconnect: () => publisher.disconnect(),
-    killAll: () => sessions.killAll(),
+    killAll: () => {
+      sessions.killAll();
+      launches.killAll();
+    },
   });
   return {
     handlers: handlers(service, errorMarshaler(settingsService), () => shutdown.started),

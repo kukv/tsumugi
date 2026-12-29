@@ -113,7 +113,7 @@ async function dismantle(d: Deps, t: task.Task, discard: boolean, signal?: Abort
   await d.tasks.delete(t.id, signal);
 }
 
-// retire はメンバー全員を retire で止め(閉じる途中に届いたメッセージでプロセスを起こさないため)、止めたあとに then を呼ぶ。
+// retire はメンバー全員を retire で止め(閉じる途中に届いたメッセージでプロセスを起こさないため)、起動したアプリも止め、止めたあとに then を呼ぶ。
 // 停止か then が失敗したら、全員を reinstate してから投げる。
 async function retire(d: Deps, t: task.Task, then: () => Promise<void>, signal?: AbortSignal): Promise<void> {
   const members = t.members();
@@ -121,6 +121,8 @@ async function retire(d: Deps, t: task.Task, then: () => Promise<void>, signal?:
     for (const a of members) {
       await d.stopper.retire(a.id, signal);
     }
+    // メンバーのあとに止める(先に止めると、メンバーがまた起動しうる)
+    await d.launches.stopTask(t.id);
     await then();
   } catch (e) {
     for (const a of members) {

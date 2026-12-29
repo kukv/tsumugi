@@ -8,6 +8,7 @@ import { AppliedRepository } from "./applied";
 import { CommandsRepository } from "./commands";
 import { ContextsRepository } from "./contexts";
 import { code, dirPerm, type FileOps, nodeFileOps, replaceFile, wrap } from "./files";
+import { LaunchesRepository } from "./launches";
 import { ModelsRepository } from "./models";
 import { OutboxRepository } from "./outbox";
 import { RemoteRepository } from "./remote";
@@ -40,7 +41,7 @@ function emptyState(): StateRow {
   return schema.parse(stateRow, { version: stateVersion });
 }
 
-// Store は state.json と events/ と commands.json と models.json と applied.json と contexts/ と remote.json を持つ。読み書きは 1 本の Promise の列で直列にする
+// Store は state.json と events/ と commands.json と models.json と applied.json と contexts/ と remote.json と launches.json を持つ。読み書きは 1 本の Promise の列で直列にする
 // (async のメソッドは await のところで入れ替わるので、読んでから書くまでを他の更新と取り合わない)。
 // open で作る。
 export class Store {
@@ -81,6 +82,10 @@ export class Store {
   }
   contexts(): ContextsRepository {
     return new ContextsRepository(this);
+  }
+
+  launches(): LaunchesRepository {
+    return new LaunchesRepository(this);
   }
 
   remote(): RemoteRepository {
