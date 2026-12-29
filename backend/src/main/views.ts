@@ -67,6 +67,7 @@ export function taskView(t: task.Task, status: (id: agent.ID) => agent.Status, r
       branch: isAgent ? (a.branch?.toString() ?? "") : "",
       worktree: a.worktree.toString(),
       status: status(a.id),
+      closed: isAgent && a.closed,
     };
   });
   return {

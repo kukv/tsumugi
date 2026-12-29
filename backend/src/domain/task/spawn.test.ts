@@ -83,10 +83,10 @@ describe("TestPlanSpawnRejects", () => {
     for (let i = 0; i < task.maxAgents; i++) {
       tk = addPlanned(tk, task.planSpawn(tk, c, mustBranch("feature/x"), false));
     }
-    // 6 体目
+    // 上限の次の 1 体
     expect(() => task.planSpawn(tk, c, mustBranch("feature/x"), false)).toThrow(ConflictError);
     expect(() => task.planSpawn(tk, c, mustBranch("feature/x"), false)).toThrow(
-      "いまの状態ではできません: エージェントは 5 体までです",
+      "いまの状態ではできません: エージェントは 10 体までです。終わったエージェントをクローズすると空きます",
     );
 
     const solo = legacySolo(task.newID(), newWorkspace(), mustTaskName("x"), newAgent("tsumugi"));
@@ -110,7 +110,7 @@ describe("TestRequireSpawnable", () => {
     let tk = leadTask("github.com/kukv/aurora");
     for (let i = 0; i < task.maxAgents; i++) tk = task.addAgent(tk, newAgent(`a${i}`));
     expect(() => task.requireSpawnable(tk, mustBranch("align-url"))).toThrow(
-      "いまの状態ではできません: エージェントは 5 体までです",
+      "いまの状態ではできません: エージェントは 10 体までです。終わったエージェントをクローズすると空きます",
     );
   });
 });
@@ -151,10 +151,10 @@ describe("TestAddAgent", () => {
     // リードと同じ名前
     expect(() => task.addAgent(got, newAgent("lead"))).toThrow(ConflictError);
 
-    for (const n of ["b", "c", "d", "e"]) {
-      got = task.addAgent(got, newAgent(n));
+    for (let i = got.agents.length; i < task.maxAgents; i++) {
+      got = task.addAgent(got, newAgent(`a${i}`));
     }
-    // 6 体目
+    // 上限の次の 1 体
     expect(() => task.addAgent(got, newAgent("f"))).toThrow(ConflictError);
   });
 });

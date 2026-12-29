@@ -131,6 +131,14 @@ describe("sandboxSettings", () => {
   });
 });
 
+test("本体の commondir は、無いファイルに身代わりの置かれる Linux のほかで塞ぐ", () => {
+  const commonDirs = [fspathtest.abs("/r/a/.git")];
+  const denied = (linux: boolean) =>
+    sandboxSettings({ ...scope, commonDirs }, { home, env: {}, sockets: [], secrets: [], linux }).filesystem?.denyWrite;
+  expect(denied(false)).toContain(fspathtest.path("/r/a/.git/commondir"));
+  expect(denied(true)).not.toContain(fspathtest.path("/r/a/.git/commondir"));
+});
+
 describe("identityAgents", () => {
   test("~ で始まるパスは home を展開する", () => {
     const out = "host github.com\nidentityagent ~/Library/x/agent.sock\nport 22\n";

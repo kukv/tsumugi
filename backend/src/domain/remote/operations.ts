@@ -40,6 +40,8 @@ const operations: ReadonlyMap<string, Access> = new Map([
   ["discardTask", "once"],
   ["archiveTask", "once"],
   ["restoreTask", "once"],
+  ["closeAgent", "once"],
+  ["reopenAgent", "once"],
   ["closeWorkspace", "once"],
   ["savePolicy", "once"],
   ["setSpecReview", "once"],

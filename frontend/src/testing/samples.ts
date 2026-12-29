@@ -27,6 +27,7 @@ export const sampleAgent: AgentView = {
   branch: "fix-warden-login",
   worktree: "/Users/me/dev/workspaces/home-lab/tasks/fix-warden-login/warden-tf",
   status: "waiting",
+  closed: false,
 };
 
 // エージェントの行。リードの worktree の行は sampleLeadOutcome
@@ -69,6 +70,7 @@ export const sampleLeadTask: TaskView = {
       branch: "",
       worktree: "/Users/me/dev/workspaces/home-lab/tasks/unify-login",
       status: "working",
+      closed: false,
     },
   ],
   outcomes: [],
@@ -93,6 +95,7 @@ const renovateTask: TaskView = {
       branch: "add-renovate",
       worktree: "/Users/me/dev/workspaces/home-lab/tasks/add-renovate/aurora",
       status: "working",
+      closed: false,
     },
   ],
   outcomes: [
@@ -118,6 +121,7 @@ const loginTask: TaskView = {
       branch: "feat/login",
       worktree: "/Users/me/dev/workspaces/task-mgmt/tasks/feat-login/harbor",
       status: "stopped",
+      closed: false,
     },
   ],
   outcomes: [
@@ -136,6 +140,7 @@ export const sampleLead: AgentView = {
   branch: "",
   worktree: "/Users/me/dev/workspaces/home-lab/tasks/unify-callback",
   status: "working",
+  closed: false,
 };
 
 export const sampleTeamAgent: AgentView = {
@@ -148,6 +153,7 @@ export const sampleTeamAgent: AgentView = {
   branch: "unify-callback",
   worktree: "/Users/me/dev/workspaces/home-lab/tasks/unify-callback/aurora",
   status: "waiting",
+  closed: false,
 };
 
 export const sampleTeamOutcome = outcomeOf(sampleTeamAgent);
@@ -180,6 +186,7 @@ export const sampleTeamTask: TaskView = {
       branch: "unify-callback",
       worktree: "/Users/me/dev/workspaces/home-lab/tasks/unify-callback/warden-tf",
       status: "idle",
+      closed: false,
     },
   ],
   outcomes: [

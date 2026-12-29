@@ -412,6 +412,19 @@ test("モデルとエフォートの選択を保存する。無い行(前の版)
   expect((await open(abs(dir)).tasks().find(tk.id)).choice).toEqual(choice);
 });
 
+test("エージェントを閉じたときだけ書き、読み直しても残る", async () => {
+  const dir = tempDir();
+  const repo = open(abs(dir)).tasks();
+  const tk = newLeadTask();
+  await repo.save(tk);
+  expect(readFileSync(path.join(dir, "state.json"), "utf8")).not.toContain(`"closed"`);
+  const [a] = tk.agents;
+  if (a === undefined) throw new Error("エージェントがいない");
+  const closed = task.closeAgent(tk, a.id);
+  await repo.save(closed);
+  expect(await open(abs(dir)).tasks().find(tk.id)).toEqual(closed);
+});
+
 describe("アーカイブの保存", () => {
   test("アーカイブしたときだけ書き、読み直しても残る", async () => {
     const dir = tempDir();

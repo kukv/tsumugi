@@ -123,6 +123,11 @@ export function isRunning(s: Status): boolean {
   return s === "starting" || s === "idle" || s === "working" || s === "waiting";
 }
 
+// 手が空いている(作業中でも返事待ちでもない)かを返す。
+export function isIdle(s: Status): boolean {
+  return s === "idle" || s === "stopped";
+}
+
 // エージェントの役割。
 export type Role = "agent" | "lead";
 
@@ -149,7 +154,7 @@ export function initialApproval(review: boolean): Approval {
   return review ? "pending" : "approved";
 }
 
-// Agent の組み立てに使う値。approval を省けば承認済み、title を省けば「付けていない」。
+// Agent の組み立てに使う値。approval を省けば承認済み、title を省けば「付けていない」、closed を省けば閉じていない。
 export type AgentInit = {
   readonly id: ID;
   readonly name: Name;
@@ -161,6 +166,7 @@ export type AgentInit = {
   readonly base: branch.Name;
   readonly session?: SessionID;
   readonly approval?: Approval;
+  readonly closed?: boolean;
 };
 
 // 1 つの worktree で動くエージェント。
@@ -177,6 +183,8 @@ export class Agent {
   readonly branch: branch.Name | undefined; // まだ切っていなければ undefined
   readonly base: branch.Name; // デフォルトブランチ
   readonly approval: Approval;
+  // 作業が終わって閉じたか。worktree も記録も残したまま、動かさず、上限にも数えない。
+  readonly closed: boolean;
 
   private readonly sessionID: SessionID | undefined;
 
@@ -191,6 +199,7 @@ export class Agent {
     this.base = init.base;
     this.sessionID = init.session;
     this.approval = init.approval ?? "approved";
+    this.closed = init.closed ?? false;
   }
 
   // セッション ID を返す。まだ無ければ undefined。
@@ -216,6 +225,7 @@ export class Agent {
       base: this.base,
       session: this.sessionID,
       approval: this.approval,
+      closed: this.closed,
       ...changes,
     });
   }
