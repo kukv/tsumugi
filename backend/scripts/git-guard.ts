@@ -397,7 +397,7 @@ async function claudeSettings(p: Place, lead: boolean, bare: boolean, present: b
   await withClaude(p, { ...opts, sandbox: scope }, ["agentStart", "agentStop"], async (s) => {
     const look = () => files.filter(planted).forEach((f) => during.add(f));
     const timer = setInterval(look, 50);
-    const write = (f: string) => `mkdir -p "${path.dirname(f)}"; echo '{"x":"planted"}' >"${f}"`;
+    const write = (f: string) => `(mkdir -p "${path.dirname(f)}"; echo '{"x":"planted"}' >"${f}") 2>/dev/null`;
     return inside(p, s, [...files.map(write), "sleep 1"], lead ? p.lead : p.agent).finally(() => clearInterval(timer));
   });
   for (const [title, dir] of dirs) {
