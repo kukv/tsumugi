@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { ConflictError } from "../../domain/errors";
 import * as fspath from "../../domain/fspath/fspath";
-import { saveSvg } from "./downloads";
+import { saveSvg } from "./svgfile";
 
 const temps: string[] = [];
 afterEach(() => {
@@ -12,7 +12,7 @@ afterEach(() => {
 });
 
 function temp(): string {
-  const dir = mkdtempSync(path.join(tmpdir(), "tsumugi-downloads-"));
+  const dir = mkdtempSync(path.join(tmpdir(), "tsumugi-svgfile-"));
   temps.push(dir);
   return dir;
 }
@@ -28,5 +28,5 @@ test("同じ名前があれば上書きせず、番号を付けて置く", async
 test("フォルダに書けなければ、理由の分かる ConflictError を投げる", async () => {
   const err = await saveSvg(fspath.newAbs(path.join(temp(), "none")), "<svg/>").catch((e: unknown) => e);
   expect(err).toBeInstanceOf(ConflictError);
-  expect((err as Error).message).toBe(new ConflictError("ダウンロードフォルダに保存できません").message);
+  expect((err as Error).message).toBe(new ConflictError("選んだフォルダに保存できません").message);
 });

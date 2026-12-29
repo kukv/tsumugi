@@ -413,6 +413,21 @@ describe("PickFolder", () => {
   });
 });
 
+describe("SaveSvg", () => {
+  test("選んだフォルダに置き、付けた名前を返す", async () => {
+    const e = newEnv([], [], []);
+    e.picked.push(fspathtest.path("/pictures"));
+    expect(await e.s.saveSvg("<svg/>")).toBe("diagram.svg");
+    expect(e.savedTo).toEqual([fspathtest.path("/pictures")]);
+  });
+
+  test("取り消したら、置かずに空", async () => {
+    const e = newEnv([], [], []);
+    expect(await e.s.saveSvg("<svg/>")).toBe("");
+    expect(e.savedTo).toEqual([]);
+  });
+});
+
 // http と https だけを通す
 describe("OpenUrl", () => {
   for (const url of ["https://github.com/kukv/tsumugi/pull/1", "http://localhost:3000/"]) {

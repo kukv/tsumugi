@@ -75,7 +75,8 @@ import {
 // openExternal は URL を既定のブラウザで開き、開けたかを返す。
 // openPath はファイルを既定のアプリで開き、開けたかを返す。
 // writeClipboard は文字を OS のクリップボードに置く。
-// saveSvg は SVG を利用者の「ダウンロード」フォルダに置き、付けた名前を返す。
+// pickSaveFolder は pickFolder と同じで、「ダウンロード」フォルダから選び始める。
+// saveSvg は SVG を dir に置き、付けた名前を返す。
 export type Deps = {
   readonly workspaces: WorkspaceService;
   readonly tasks: TaskService;
@@ -92,7 +93,8 @@ export type Deps = {
   readonly openExternal: (url: string) => boolean;
   readonly openPath: (path: string) => boolean;
   readonly writeClipboard: (text: string) => void;
-  readonly saveSvg: (text: string) => Promise<string>;
+  readonly pickSaveFolder: () => Promise<string[]>;
+  readonly saveSvg: (dir: fspath.Abs, text: string) => Promise<string>;
 };
 
 // 空の agent.ID(setViewing で「どの会話も出していない」ときに渡す。undefined なので使われない)。
@@ -451,9 +453,10 @@ export class Service {
     this.d.writeClipboard(text);
   }
 
-  // saveSvg は SVG を利用者の「ダウンロード」フォルダに置き、付けた名前を返す。
+  // saveSvg は保存先のフォルダを選ばせて SVG を置き、付けた名前を返す。取り消したら空。
   async saveSvg(text: string): Promise<string> {
-    return await this.d.saveSvg(text);
+    const [dir] = await this.d.pickSaveFolder();
+    return dir === undefined ? "" : await this.d.saveSvg(fspath.newAbs(dir), text);
   }
 }
 

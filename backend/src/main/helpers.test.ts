@@ -76,6 +76,7 @@ export type Env = {
   picked: string[]; // pickFolder が返すもの
   opened: string[]; // openExternal に渡された URL
   openedPaths: string[]; // openPath に渡されたパス
+  savedTo: string[]; // saveSvg に渡されたフォルダ
 };
 
 // afterEach で stopAll する
@@ -180,6 +181,7 @@ export function newEnv(
   const picked: string[] = [];
   const opened: string[] = [];
   const openedPaths: string[] = [];
+  const savedTo: string[] = [];
   const deps: Deps = {
     workspaces,
     settings: new SettingsService({ r: st, d: new EnsureDirs(), importer: workspaces }),
@@ -225,7 +227,11 @@ export function newEnv(
       return true;
     },
     writeClipboard: () => {},
-    saveSvg: async () => "diagram.svg",
+    pickSaveFolder: async () => picked,
+    saveSvg: async (dir) => {
+      savedTo.push(dir.toString());
+      return "diagram.svg";
+    },
   };
   return {
     s: new Service(deps),
@@ -241,6 +247,7 @@ export function newEnv(
     picked,
     opened,
     openedPaths,
+    savedTo,
   };
 }
 

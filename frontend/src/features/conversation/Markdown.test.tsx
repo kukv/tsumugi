@@ -123,5 +123,5 @@ test("SVG の図はファイルに保存でき、保存した名前を知らせ�
   await screen.findByRole("img", { name: "mermaid の図" }, { timeout: 5000 });
   await user.click(screen.getByRole("button", { name: "ダウンロード" }));
   expect(saveSvg.mock.calls[0]?.[0]).toContain('xmlns="http://www.w3.org/2000/svg"');
-  expect(await screen.findByText("ダウンロードフォルダに diagram-2.svg を保存しました。")).toBeTruthy();
+  expect(await screen.findByText("diagram-2.svg を保存しました。")).toBeTruthy();
 });

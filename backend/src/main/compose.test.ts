@@ -72,7 +72,7 @@ function fakeHost() {
     openExternal: () => true,
     openPath: () => true,
     writeClipboard: () => {},
-    downloadsDir: () => tmpdir(),
+    pickSaveFolder: async () => [],
   };
   return { host, shown, sent, badges, clicks, fronted: () => fronted };
 }

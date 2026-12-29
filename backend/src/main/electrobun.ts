@@ -51,7 +51,14 @@ export function electrobunHost(): ElectrobunHost {
     openExternal: (url) => Utils.openExternal(url),
     openPath: (path) => Utils.openPath(path),
     writeClipboard: (text) => Utils.clipboardWriteText(text),
-    downloadsDir: () => Utils.paths.downloads,
+    // Electrobun 2.0.8 に「名前を付けて保存」のダイアログが無いので、フォルダだけを選ばせる
+    pickSaveFolder: () =>
+      Utils.openFileDialog({
+        startingFolder: Utils.paths.downloads,
+        canChooseFiles: false,
+        canChooseDirectory: true,
+        allowsMultipleSelection: false,
+      }),
     attach: (w, s) => {
       win = w;
       send = s;

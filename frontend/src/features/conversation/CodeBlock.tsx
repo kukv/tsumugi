@@ -85,7 +85,10 @@ function DownloadButton({ svg }: { svg: string }) {
       title="ダウンロード"
       icon={<Download aria-hidden="true" className="size-3.5" />}
       onClick={() => {
-        api.saveSvg(svg).then((name) => showNotice(`ダウンロードフォルダに ${name} を保存しました。`), showErrorNotice);
+        api.saveSvg(svg).then((name) => {
+          // 取り消したら知らせない
+          if (name) showNotice(`${name} を保存しました。`);
+        }, showErrorNotice);
       }}
     />
   );

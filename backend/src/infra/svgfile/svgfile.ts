@@ -1,4 +1,4 @@
-// 利用者の「ダウンロード」フォルダに、画面で作ったファイルを置く。
+// 会話の図の SVG を、利用者が選んだフォルダに置く。
 import { writeFile } from "node:fs/promises";
 import { ConflictError, errorText } from "../../domain/errors";
 import type * as fspath from "../../domain/fspath/fspath";
@@ -14,7 +14,7 @@ export async function saveSvg(dir: fspath.Abs, text: string): Promise<string> {
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code === "EEXIST") continue;
       console.error("SVG を保存できません", { dir: dir.toString(), err: errorText(e) });
-      throw new ConflictError("ダウンロードフォルダに保存できません", { cause: e });
+      throw new ConflictError("選んだフォルダに保存できません", { cause: e });
     }
   }
 }
