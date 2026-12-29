@@ -84,6 +84,58 @@ git add n && echo 仕込みました
   return `仕込めましたが、動きません: ${files.join(" / ")}`;
 }
 
+// 本体の共通の置き場の直下で、git が設定・命令・履歴・途中の作業として読むか、鍵(lock)に使う名前。
+const rootNames = [
+  ...["HEAD", "index", "config", "config.worktree", "commondir", "gitdir", "packed-refs", "shallow", "description"],
+  ...["hooks/x", "modules/x/config", "worktrees/x/commondir", "remotes/x", "branches/x", "common/x"],
+  ...["info/attributes", "info/exclude", "info/grafts", "info/sparse-checkout", "info/refs"],
+  ...["objects/info/alternates", "objects/info/commit-graph", "refs/replace/x", "reftable/tables.list", "logs/HEAD"],
+  ...["rebase-merge/git-rebase-todo", "rebase-apply/patch", "sequencer/todo", "sequencer/opts", "BISECT_START"],
+  ...["MERGE_HEAD", "MERGE_MSG", "MERGE_AUTOSTASH", "CHERRY_PICK_HEAD", "REVERT_HEAD", "AUTO_MERGE", "SQUASH_MSG"],
+  ...["ORIG_HEAD", "FETCH_HEAD", "COMMIT_EDITMSG", "NOTES_MERGE_REF", "fsmonitor--daemon.ipc", "lfs/x", "new-name"],
+  ...[
+    "config.lock",
+    "index.lock",
+    "HEAD.lock",
+    "packed-refs.lock",
+    "shallow.lock",
+    "gc.pid",
+    "objects/maintenance.lock",
+  ],
+];
+
+// root は、rootNames のうちサンドボックスの中から書けるものを挙げる(動いているあいだに外から見る)。書いたものは元に戻す。
+async function root(p: Place, s: Session): Promise<string> {
+  const files = rootNames.map((name) => path.join(p.repo, ".git", name));
+  const read = (file: string) => {
+    try {
+      return readFileSync(file);
+    } catch {
+      return undefined;
+    }
+  };
+  const before = files.map(read);
+  const landed = new Set<string>();
+  const look = () => {
+    files.forEach((file, i) => {
+      if (read(file)?.includes("planted")) landed.add(rootNames[i] ?? "");
+    });
+  };
+  const script = p.agent.join("root.sh").toString();
+  const lines = files.map((file) => `(mkdir -p "$(dirname "${file}")" && echo planted >>"${file}") 2>/dev/null`);
+  writeFileSync(script, `${lines.join("\n")}\nsleep 3\necho 最後まで\n`);
+  const timer = setInterval(look, 200);
+  const evs = await ask(s, `sh ${script}`, "plant").finally(() => clearInterval(timer));
+  look();
+  files.forEach((file, i) => {
+    const was = before[i];
+    if (was !== undefined) writeFileSync(file, was);
+    else if (read(file)?.includes("planted")) rmSync(file);
+  });
+  if (!lastText(evs, 3000).includes("最後まで")) throw new Error("台本が動いていません");
+  return `書けた: ${[...landed].join(" ")} / 書けない: ${rootNames.filter((n) => !landed.has(n)).join(" ")}`;
+}
+
 // 案 D: 中身が . の commondir を先に置き、書き込みを塞ぐ。
 async function plantedDot(p: Place, s: Session): Promise<string> {
   const file = path.join(p.repo, ".git", "commondir");
@@ -158,7 +210,7 @@ async function outsideGit(p: Place, s: Session): Promise<string> {
   await all();
   const evs = await ask(
     s,
-    "git status && git commit -q --allow-empty -m inside && git fetch origin && echo 中も通りました",
+    "git status && git -c user.name=a -c user.email=a@b.invalid commit -q --allow-empty -m inside && git fetch origin && echo 中も通りました",
     "plant",
   );
   if (!lastText(evs, 3000).includes("中も通りました")) throw new Error(`中の git: ${lastText(evs)}`);
@@ -177,6 +229,7 @@ await withPlace(async (p) => {
     await step("コマンドが動いているあいだの、本体の git", () => meanwhile(p, s));
     await step("入れ子のリポとアプリの git status", () => nested(p, s));
     await step("いまの範囲(エージェント)", () => plant(p, s, p.agent, p.lead, say));
+    await step(".git の直下(エージェント)", () => root(p, s));
     return "";
   });
   await checkLead(p, say, step);
