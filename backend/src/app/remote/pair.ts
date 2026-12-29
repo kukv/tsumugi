@@ -1,13 +1,17 @@
-import { ConflictError, errorText } from "../../domain/errors";
+import { ConflictError } from "../../domain/errors";
 import * as remote from "../../domain/remote/remote";
 import type { Dialer } from "./channel";
 import type { Clock, MachineRepository } from "./deps";
 import { dialBox } from "./dial";
 import * as handshake from "./handshake";
+import { errorKind } from "./kind";
 
 const pairLimitMs = 30_000;
 
 const unreachable = "相手の PC につながりません";
+// 相手が許可を記録したあとで切れると、相手の側にだけ許可が残る。どこで切れたかは、こちらからは分からない
+const interrupted =
+  "接続が途中で切れました。やり直さないときは、相手の PC の「この PC を操作できる PC」にこの PC が残っていないか確かめてください";
 
 export type PairDeps = {
   readonly self: handshake.Self;
@@ -24,7 +28,7 @@ export async function pairMachine(d: PairDeps, dialer: Dialer, host: string, raw
   const stopLimit = d.clock.after(pairLimitMs, () => abort.abort());
   try {
     const box = await dialBox(dialer, abort.signal).catch((e: unknown) => {
-      console.warn("ペアリングの相手につながりません", { err: errorText(e) });
+      console.warn("ペアリングの相手につながりません", { kind: errorKind(e) });
       throw new ConflictError(unreachable, { cause: e });
     });
     if (box === undefined) throw new ConflictError(unreachable);
@@ -54,9 +58,9 @@ function failureText(reason: handshake.Failure): string {
     case "malformed":
     case "signature":
     case "wrong_key":
-      return unreachable;
+      return interrupted;
     default:
       reason satisfies never;
-      return unreachable;
+      return interrupted;
   }
 }

@@ -31,7 +31,7 @@ export type DistroView = { name: string; on: boolean };
 
 // RemoteSettingsView は手元の PC のリモート接続の設定。on は、ほかの PC からの接続を受け付けるか。
 // ready は、この版で受け付けを使えるか。false で distros も空なら、画面は欄ごと出さない。
-// problem は、on なのに接続を受けられていない理由か、保存した設定を読めない理由。無ければ ""。
+// problem は、on なのに接続を受けられていない理由か、on でないのに公開を消せていない理由か、保存した設定を読めない理由。無ければ ""。
 export type RemoteSettingsView = {
   ready: boolean;
   on: boolean;
