@@ -6,6 +6,7 @@ import type { Process, StartOptions } from "../../../app/session/cli";
 import * as fspath from "../../../domain/fspath/fspath";
 import * as model from "../../../domain/model/model";
 import * as timeline from "../../../domain/timeline/timeline";
+import type { ToolCache } from "./toolcache";
 
 const temps: string[] = [];
 
@@ -19,6 +20,12 @@ export function tempDir(): string {
   const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "tsumugi-claude-")));
   temps.push(dir);
   return dir;
+}
+
+// 道具の専用のキャッシュの場所。呼ぶたびに別の一時ディレクトリにする。
+export function tempToolCache(): ToolCache {
+  const dir = tempDir();
+  return { dir: path.join(dir, "agent-tools"), envFile: path.join(dir, "state", "agent-env.sh") };
 }
 
 // 起動の指定。作業場所は一時ディレクトリで、環境変数 TSUMUGI_FAKE=env-ok を足す。

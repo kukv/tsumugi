@@ -3,6 +3,7 @@ import type { Options, PermissionMode } from "@anthropic-ai/claude-agent-sdk";
 import type { StartOptions } from "../../../app/session/cli";
 import { mergeEnv } from "../../proc/proc";
 import { type SandboxEnv, sandboxSettings } from "./sandbox";
+import { sandboxedVar } from "./toolcache";
 
 // SdkParts は起動の側(アダプター)が差し込む部品。sdkOptions は sandboxEnv のほかを受け取ってそのまま入れる。
 // sandboxEnv はサンドボックスの指定を組むのに使う(範囲が無ければ使わない)。
@@ -20,16 +21,18 @@ export type SdkParts = Required<Pick<Options, "pathToClaudeCodeExecutable" | "ca
 // 許可モードと道具の縛りは StartOptions に値があるときだけ渡す(空なら利用者の普段の設定に従う)。
 // env は SDK が環境変数の全部を置き換えるので、このプロセスの環境変数に足して渡す。
 // Windows では名前の大文字と小文字を区別せずに上書きする。
+// サンドボックスの中を表す変数は、Claude Code が中のコマンドにだけ付けるものなので、受け継いでいても渡さない。
 // SDK から起動した claude は、CLAUDE_CODE_ARTIFACT=1 が無いと Artifact の道具を出さない。利用者が設定で切っていれば、渡しても出ない。
 // サンドボックスは範囲があるときだけ掛ける。設定(sandbox を含む)はコマンドラインに載せず、stdin の initialize で渡す(2.1.327 以降が要る。minVersion)。
 export function sdkOptions(opts: StartOptions, parts: SdkParts): Options {
   const { sandboxEnv, ...rest } = parts;
+  const { [sandboxedVar]: _, ...env } = mergeEnv({ CLAUDE_CODE_ARTIFACT: "1", ...envOf(opts.env) });
   const o: Options = {
     ...rest,
     cwd: opts.cwd.toString(),
     systemPrompt: { type: "preset", preset: "claude_code", append: opts.systemPrompt, snapshot: false },
     plugins: pluginsOf(opts),
-    env: mergeEnv({ CLAUDE_CODE_ARTIFACT: "1", ...envOf(opts.env) }),
+    env,
     settingsDelivery: "initialize",
   };
   if (opts.sandbox !== undefined) o.sandbox = sandboxSettings(opts.sandbox, sandboxEnv);

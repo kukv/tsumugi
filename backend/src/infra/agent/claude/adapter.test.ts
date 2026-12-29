@@ -14,7 +14,8 @@ import { ClaudeAdapter, findGitBash, probeOptions, windowsOptions } from "./adap
 import { type FakeOptions, fakeSpawner } from "./fake.test";
 import { guardMatcher } from "./hook";
 import { readRule } from "./options";
-import { drain, noPrepare, removeTemps, startOpts, tempDir, waitFor } from "./testutil.test";
+import { drain, noPrepare, tempToolCache, removeTemps, startOpts, tempDir, waitFor } from "./testutil.test";
+import { envScript } from "./toolcache";
 
 const onWindows = process.platform === "win32";
 const fakeBin = path.join(path.parse(process.cwd()).root, "tsumugi-fake", "claude");
@@ -606,9 +607,9 @@ process.exit(${code});
     sandbox: { allowWrite: [], denyWrite: [] },
   });
 
-  async function startWith(ssh: string, o: StartOptions) {
+  async function startWith(ssh: string, o: StartOptions, toolCache = tempToolCache) {
     const f = fakeSpawner({});
-    const a = new ClaudeAdapter(fakeBin, f.spawn, ssh, undefined, noPrepare);
+    const a = new ClaudeAdapter(fakeBin, f.spawn, ssh, undefined, noPrepare, toolCache);
     const p = await a.start(o);
     procs.push(p);
     await waitFor(() => f.procs.length > 0, 5000);
@@ -654,7 +655,7 @@ process.exit(${code});
   test.skipIf(onWindows)("ssh -G を流すのは最初の start の 1 回だけ", async () => {
     const ssh = fakeSsh("identityagent /tmp/tsumugi-1p.sock\n");
     const f = fakeSpawner({});
-    const a = new ClaudeAdapter(fakeBin, f.spawn, ssh.bin, undefined, noPrepare);
+    const a = new ClaudeAdapter(fakeBin, f.spawn, ssh.bin, undefined, noPrepare, tempToolCache);
     for (let i = 0; i < 2; i++) procs.push(await a.start(sandboxed()));
     expect(ssh.calls()).toBe(1);
   });
@@ -670,9 +671,36 @@ process.exit(${code});
     const f = fakeSpawner({});
     const err = new ConflictError("bubblewrap が見つかりません");
     const prepare = () => Promise.reject(err);
-    const a = new ClaudeAdapter(fakeBin, f.spawn, path.join(tempDir(), "ssh-missing"), undefined, prepare);
+    const a = new ClaudeAdapter(
+      fakeBin,
+      f.spawn,
+      path.join(tempDir(), "ssh-missing"),
+      undefined,
+      prepare,
+      tempToolCache,
+    );
     await expect(a.start(sandboxed())).rejects.toBe(err);
     procs.push(await a.start(startOpts()));
+  });
+
+  test.skipIf(onWindows)("書けるキャッシュは専用のものだけにし、そこへ向けるファイルを claude に渡す", async () => {
+    const t = tempToolCache();
+    const o = { ...sandboxed(), env: ["CLAUDE_ENV_FILE=/u/env.sh", "npm_config_cache=/u/npm"] };
+    const { f, init } = await startWith(path.join(tempDir(), "ssh-missing"), o, () => t);
+    expect(sandboxOf(init)?.filesystem?.allowWrite).toEqual([t.dir]);
+    // 道具の置き場の変数そのものは渡さない(フックと MCP サーバーにも渡るため)
+    const { env } = f.last().spawnOptions;
+    expect(env["CLAUDE_ENV_FILE"]).toBe(t.envFile);
+    expect(env["npm_config_cache"]).toBe("/u/npm");
+    expect(readFileSync(t.envFile, "utf8")).toBe(envScript(t.dir, "/u/env.sh"));
+  });
+
+  test("範囲が無ければ、専用のキャッシュを用意せず、利用者のファイルをそのまま渡す", async () => {
+    const t = tempToolCache();
+    const o = { ...startOpts(), env: ["CLAUDE_ENV_FILE=/u/env.sh"] };
+    const { f } = await startWith(path.join(tempDir(), "ssh-missing"), o, () => t);
+    expect(f.last().spawnOptions.env["CLAUDE_ENV_FILE"]).toBe("/u/env.sh");
+    expect(existsSync(t.envFile)).toBe(false);
   });
 
   test("ssh が無ければ SSH_AUTH_SOCK だけで起動する", async () => {
