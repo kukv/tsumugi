@@ -97,6 +97,18 @@ test("既にある鍵は上書きしない", async () => {
   expect(snapshot(dir)).toEqual(before);
 });
 
+test("鍵がまだ無ければ相手を保存せず、フォルダも作らない。鍵を保存したあとは通る", async () => {
+  const dir = remoteDir();
+  const r = repo(dir);
+  const err = await failure(r.savePeer(joiner));
+  expect(err).toBeInstanceOf(ConflictError);
+  expect((err as Error).message).toBe("いまの状態ではできません: identity.json がありません");
+  expect(existsSync(dir)).toBe(false);
+  await r.saveIdentity(own);
+  await r.savePeer(joiner);
+  expect(await r.load()).toEqual({ identity: own, peers: [joiner] });
+});
+
 // Windows では権限の指定が効かない
 test.skipIf(process.platform === "win32")("フォルダは 0700、ファイルは 0600 にする", async () => {
   const mode = (p: string) => statSync(p).mode & 0o777;

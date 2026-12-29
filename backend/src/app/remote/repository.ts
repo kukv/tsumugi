@@ -9,7 +9,7 @@ export interface Repository {
   load(): Promise<Saved>;
   // 初めての鍵を保存する。既にあれば(読めないものも)上書きせずに投げる。
   saveIdentity(i: Identity): Promise<void>;
-  // 1 件を足すか、同じ指紋のものを置き換える。
+  // 1 件を足すか、同じ指紋のものを置き換える。鍵がまだ無ければ、何も書かずに投げる。
   savePeer(p: KnownPeer): Promise<void>;
   // 1 件を消す。無ければ何もしない。
   removePeer(f: Fingerprint): Promise<void>;

@@ -113,7 +113,9 @@ export class RemotePeersRepository implements appremote.Repository {
 
   savePeer(p: remote.KnownPeer): Promise<void> {
     return this.locked(async () => {
-      const { entries } = await this.read();
+      const { identity, entries } = await this.read();
+      // 鍵の無いまま相手を書くと、次から読めなくなる
+      if (identity === undefined) throw new ConflictError(`${identityFile} がありません`);
       // 同じ指紋の行は、読めないものも含めて、最初の位置の 1 行にする
       const same = (e: PeerEntry) => fingerprintOf(e) === p.fingerprint;
       const found = entries.findIndex(same);
