@@ -6,7 +6,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { Serial } from "../src/app/internal/serial";
 import type { Deps } from "../src/app/task/deps";
-import { deleteRef, push, type PushInput } from "../src/app/task/publish";
+import { deleteRef, fetch, push, type PushInput } from "../src/app/task/publish";
 import * as agent from "../src/domain/agent/agent";
 import * as branch from "../src/domain/branch/branch";
 import { errorText } from "../src/domain/errors";
@@ -131,6 +131,13 @@ exec ssh-keygen "$@"
   };
 
   try {
+    // prepare は、clone のあとに origin の main を進めてある
+    await step("取得", async () => {
+      await fetch(deps, () => lock, t.id, a.id, { worktree: undefined, remote: "origin" });
+      const got = (await git(p.repo, "rev-parse", "refs/remotes/origin/main")).trim();
+      if (got !== (await git(p.origin, "rev-parse", "main")).trim()) throw new Error("origin/main が進んでいません");
+      return "できました";
+    });
     const signing = await host.signing.prepare(a.id.toString());
     const scope = sandbox.forAgent(p.agent, await new Git().gitDirs(p.agent));
     const opts = {
