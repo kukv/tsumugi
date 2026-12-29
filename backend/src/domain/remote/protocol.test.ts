@@ -59,6 +59,18 @@ describe("parseMessage", () => {
     expect(name("")).toMatchObject({ name: "名前の分からない PC" });
     expect(name("\r\n")).toMatchObject({ name: "名前の分からない PC" });
   });
+
+  test("相手の名前は、見えない文字と前後の空白を除く", () => {
+    const name = (raw: string) => parse({ type: "hello", protocols: [1], name: raw });
+    // 向きを変える文字、幅の無い文字、行と段落の区切り、対になっていないサロゲート
+    expect(name("a\u202e\u2066\u200b\u2028\u2029\ud800b\udc00")).toMatchObject({ name: "ab" });
+    for (const raw of ["   ", "\u00a0", "\u3000\u200b "]) {
+      expect(name(raw)).toMatchObject({ name: "名前の分からない PC" });
+    }
+    expect(name("\u00a0 my PC \u3000")).toMatchObject({ name: "my PC" });
+    // 切ったあとの末尾に空白を残さない
+    expect(name(`  ${"a".repeat(63)} b`)).toMatchObject({ name: "a".repeat(63) });
+  });
 });
 
 test("negotiate は共通で一番大きい番号を選び、無ければ更新する側を示す", () => {

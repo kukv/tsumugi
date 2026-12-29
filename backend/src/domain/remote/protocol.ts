@@ -24,9 +24,14 @@ function decode(line: string): unknown {
   }
 }
 
-// 相手の名前は画面に出すので、制御文字を除いて切る。
+// 相手の名前は画面に出すので、見えない文字と前後の空白を除いて切る。
 function cleanName(raw: string): string {
-  const name = [...raw.replace(/\p{Cc}/gu, "")].slice(0, maxNameLength).join("");
+  const visible = raw.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Cs}]/gu, "").replace(/^\p{Zs}+/u, "");
+  // 切った位置が空白の後ろになることがあるので、末尾は切ってから落とす
+  const name = [...visible]
+    .slice(0, maxNameLength)
+    .join("")
+    .replace(/\p{Zs}+$/u, "");
   return name === "" ? unnamed : name;
 }
 
