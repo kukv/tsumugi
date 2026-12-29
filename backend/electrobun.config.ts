@@ -5,7 +5,7 @@ import pkg from "./package.json";
 export default {
   app: {
     name: "tsumugi",
-    identifier: "dev.kukv.tsumugi",
+    identifier: "dev.kukv.tsumugi-check",
     version: pkg.version,
   },
   build: {

@@ -17,7 +17,7 @@ if [ $# -gt 0 ]; then
   mount="$(mktemp -d)"
   hdiutil attach "$1" -nobrowse -readonly -mountpoint "$mount" >/dev/null
   trap 'hdiutil detach "$mount" -force >/dev/null; rmdir "$mount"' EXIT
-  ditto "${mount}/tsumugi.app" "$app"
+  ditto "${mount}/tsumugi-check.app" "$app"
 else
   built="${here}/../../backend/build/stable-macos-arm64/tsumugi.app"
   if [ ! -d "$built" ]; then

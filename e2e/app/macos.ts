@@ -17,7 +17,7 @@ const fakeCommands = path.join(dist, "bin");
 const bundle = path.join(dist, "macos/tsumugi.app");
 const ax = path.join(dist, "ax");
 // CI は配るアプリをそのまま動かす。手元は prepare-macos.sh が ID を変えた写し
-const appId = process.env["GITHUB_ACTIONS"] === "true" ? "dev.kukv.tsumugi" : "dev.kukv.tsumugi.e2e";
+const appId = process.env["GITHUB_ACTIONS"] === "true" ? "dev.kukv.tsumugi-check" : "dev.kukv.tsumugi.e2e";
 const library = path.join(userInfo().homedir, "Library");
 const webkitData = path.join(library, "WebKit", appId);
 

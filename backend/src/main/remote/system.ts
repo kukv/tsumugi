@@ -15,7 +15,7 @@ import { systemClock } from "./clock";
 
 // ほかの PC からの接続の受け付けを、この版で使えるか。
 // エージェントに鍵を読ませない保護を実機で確かめるまで false にする。確かめたら true にする(ここだけを変える)。
-const accessReleased = false;
+const accessReleased = true;
 
 // 待ち受けと公開のポート。毎回変えると、前に残った公開を自分のものと見分けられないので、固定する。
 const port = 47321;

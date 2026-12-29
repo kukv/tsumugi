@@ -1,16 +1,16 @@
 // OS ごとに変わる場所を決める(macOS と Windows と Linux)。
-// ディレクトリの名前は Go 版の tsumugi ではなく、アプリの識別子の dev.kukv.tsumugi にする(Go 版と場所をぶつけない)。
+// ディレクトリの名前は Go 版の tsumugi ではなく、アプリの識別子の dev.kukv.tsumugi-check にする(Go 版と場所をぶつけない)。
 import * as fspath from "../../domain/fspath/fspath";
 
-const dirName = "dev.kukv.tsumugi";
+const dirName = "dev.kukv.tsumugi-check";
 
 // Windows で動いているか。
 export function isWindows(): boolean {
   return process.platform === "win32";
 }
 
-// アプリの状態の置き場所を返す。macOS は ~/Library/Application Support/dev.kukv.tsumugi、Windows は %AppData%\dev.kukv.tsumugi、
-// Linux は ~/.local/share/dev.kukv.tsumugi(XDG の環境変数は見ない。場所が起動のしかたで変わらないように)。
+// アプリの状態の置き場所を返す。macOS は ~/Library/Application Support/dev.kukv.tsumugi-check、Windows は %AppData%\dev.kukv.tsumugi-check、
+// Linux は ~/.local/share/dev.kukv.tsumugi-check(XDG の環境変数は見ない。場所が起動のしかたで変わらないように)。
 export function appSupportDir(): fspath.Abs {
   if (process.platform === "win32") {
     return under(userConfigDir(), "アプリの設定の置き場所が分かりません", dirName);
@@ -31,8 +31,8 @@ export function toolCacheDir(): fspath.Abs {
   return underHome(...cache, dirName, "agent-tools");
 }
 
-// ログの置き場所を返す。macOS は ~/Library/Logs/dev.kukv.tsumugi、Windows は %LOCALAPPDATA%\dev.kukv.tsumugi\logs、
-// Linux は ~/.local/state/dev.kukv.tsumugi/logs。
+// ログの置き場所を返す。macOS は ~/Library/Logs/dev.kukv.tsumugi-check、Windows は %LOCALAPPDATA%\dev.kukv.tsumugi-check\logs、
+// Linux は ~/.local/state/dev.kukv.tsumugi-check/logs。
 export function logDir(): fspath.Abs {
   if (process.platform === "win32") {
     const dir = process.env["LOCALAPPDATA"] ?? "";
