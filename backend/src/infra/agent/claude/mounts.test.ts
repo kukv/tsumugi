@@ -1,6 +1,6 @@
 // 同じものが別の場所から見えるマウントの代わりに、リンクを使う。本物のマウントでは .github/scripts/test-wsl-check-real.sh が確かめる。
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { ConflictError } from "../../../domain/errors";
 import { hiddenPlaces, parseMounts } from "./mounts";
@@ -8,12 +8,12 @@ import { removeTemps, tempDir } from "./testutil.test";
 
 afterEach(removeTemps);
 
-// mountinfo は、場所と種類の組から mountinfo のファイルを作る。
-function mountinfo(...mounts: [string, string][]): string {
+// mountinfo は、場所と種類、fs の中の元のフォルダ(省けば /)の組から mountinfo のファイルを作る。どれも同じ fs とする。
+function mountinfo(...mounts: [point: string, type: string, root?: string][]): string {
   const file = path.join(tempDir(), "mountinfo");
   const lines = mounts.map(
-    ([point, type], i) =>
-      `${i + 30} 29 8:1 / ${point.replaceAll(" ", "\\040")} rw,relatime shared:1 - ${type} src rw\n`,
+    ([point, type, root = "/"], i) =>
+      `${i + 30} 29 8:1 ${root} ${point.replaceAll(" ", "\\040")} rw,relatime shared:1 - ${type} src rw\n`,
   );
   writeFileSync(file, lines.join(""));
   return file;
@@ -21,7 +21,7 @@ function mountinfo(...mounts: [string, string][]): string {
 
 test("mountinfo から、逃がした空白と日本語を戻して読む", () => {
   const line = "36 35 98:0 /mnt1 /mnt/a\\040b/\\343\\201\\202 rw master:1 - ext4 /dev/root rw\n";
-  expect(parseMounts(line)).toEqual([{ point: "/mnt/a b/あ", type: "ext4" }]);
+  expect(parseMounts(line)).toEqual([{ device: "98:0", root: "/mnt1", point: "/mnt/a b/あ", type: "ext4" }]);
 });
 
 describe.skipIf(process.platform === "win32")("hiddenPlaces", () => {
@@ -48,6 +48,28 @@ describe.skipIf(process.platform === "win32")("hiddenPlaces", () => {
     expect(await hiddenPlaces([secret], undefined, info)).toEqual([
       path.join(mnt, "whole home", "state", "remote"),
       path.join(mnt, "itself"),
+    ]);
+  });
+
+  test("名前の違うフォルダからのマウントでも、fs の中での位置から見つける", async () => {
+    const root = realpathSync(tempDir());
+    const secret = secretIn(root);
+    // /srv/h を home にマウントした fs の全体が、別の場所 whole にも見える
+    const whole = tempDir();
+    mkdirSync(path.join(whole, "srv"));
+    symlinkSync(path.join(root, "home"), path.join(whole, "srv", "h"));
+    // 鍵の置き場所の中だけを、別の名前でマウントしたもの
+    const inner = path.join(tempDir(), "inner");
+    mkdirSync(path.join(secret, "keys"));
+    symlinkSync(path.join(secret, "keys"), inner);
+    const info = mountinfo(
+      [path.join(root, "home"), "ext4", "/srv/h"],
+      [whole, "ext4"],
+      [inner, "ext4", "/srv/h/state/remote/keys"],
+    );
+    expect(await hiddenPlaces([secret], undefined, info)).toEqual([
+      path.join(whole, "srv", "h", "state", "remote"),
+      inner,
     ]);
   });
 

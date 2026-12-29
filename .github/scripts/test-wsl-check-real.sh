@@ -25,6 +25,16 @@ mkfs.vfat "$work/c.img" >/dev/null
 sudo mount -o "loop,uid=$(id -u),gid=$(id -g),utf8" "$work/c.img" /mnt/c
 mkdir -p /mnt/c/Users/Someone/Temp
 
+# 名前の違うフォルダからのマウントでも、元のフォルダの側にある鍵を見つけること
+mkdir -p "$work/origin/state/remote" "$work/bound"
+sudo mount --bind "$work/origin" "$work/bound"
+"$bun" -e '
+  const [mounts, secret, want] = process.argv.slice(1);
+  const { hiddenPlaces } = await import(mounts);
+  const got = await hiddenPlaces([secret]);
+  if (!got.includes(want)) throw new Error(`${want} が見つかりません: ${got.join(" ")}`);
+' "$scripts/../src/infra/agent/claude/mounts.ts" "$work/bound/state/remote" "$work/origin/state/remote"
+
 "$bun" "$scripts/wsl-check-api.ts" "$work/port" &
 api=$!
 trap 'kill "$api"' EXIT
