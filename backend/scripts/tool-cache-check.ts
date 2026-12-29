@@ -8,6 +8,7 @@ import * as fspath from "../src/domain/fspath/fspath";
 import * as model from "../src/domain/model/model";
 import * as sandbox from "../src/domain/sandbox/sandbox";
 import { ClaudeAdapter } from "../src/infra/agent/claude/adapter";
+import { defaultToolCache, envScript } from "../src/infra/agent/claude/toolcache";
 import { Git } from "../src/infra/git/git";
 import { install } from "../src/infra/plugin/plugin";
 import { cleanEnv, git, gitRepo, Session, Tee, teeSpawner } from "./claude-common";
@@ -89,12 +90,47 @@ if (echo x >"${at("outside")}-$1") 2>/dev/null; then echo "場所=外" >>"$out";
 );
 const outer = at("bin", "outer-probe");
 writeFileSync(outer, `#!/bin/sh\nexec "${probe}" "$@"\n`);
-for (const f of [probe, outer]) chmodSync(f, 0o755);
+for (const f of [probe, outer, tools]) chmodSync(f, 0o755);
 process.env["PATH"] = `${at("bin")}:${process.env["PATH"] ?? ""}`;
 
-const envFile = at("agent-env.sh");
-const envBody = `if [ "\${SANDBOX_RUNTIME:-}" = 1 ]; then\n  export npm_config_cache='/agent-cache'\nfi\n`;
-writeFileSync(envFile, envBody);
+const { dir, envFile } = defaultToolCache();
+const agentCache = path.join(dir, "npm");
+const envBody = envScript(dir, "");
+// 利用者のキャッシュ。中からは書けないこと
+const home = realpathSync(homedir());
+const mac = process.platform === "darwin";
+const users = [
+  ".npm",
+  ".bun/install/cache",
+  ".yarn/berry",
+  ...(mac
+    ? ["Library/pnpm/store", "Library/Caches/pnpm", "Library/Caches/Yarn", "Library/Caches/mise"]
+    : [".local/share/pnpm/store", ".cache/pnpm", ".cache/yarn", ".cache/mise"]),
+].map((p) => path.join(home, p));
+for (const d of users) mkdirSync(d, { recursive: true });
+const tools = at("bin", "tools-probe");
+writeFileSync(
+  tools,
+  `#!/bin/sh
+cd "${wt}" || exit 1
+: >seen-tools
+say() { echo "$1" >>seen-tools; }
+try() { name="$1"; shift; if "$@" >"log-$name" 2>&1; then say "OK $name"; else say "NG $name: $(tail -n 3 "log-$name" | tr '\\n' ' ')"; fi; }
+proj() { mkdir -p "$1" && echo '{"name":"p","version":"1.0.0"}' >"$1/package.json"; }
+for d in ${users.map((u) => `"${u}"`).join(" ")}; do
+  if (echo x >"$d/planted") 2>/dev/null; then say "NG 書けた: $d"; else say "OK 書けない: $d"; fi
+done
+proj a; proj b; proj c; proj d
+try npx npx -y cowsay@1.6.0 hi
+try npm sh -c 'cd a && npm i is-number@7.0.0'
+try bun sh -c 'cd b && bun add is-number@7.0.0'
+try yarn1 sh -c 'cd c && npx -y yarn@1.22.22 add is-number@7.0.0'
+try pnpm10 sh -c 'cd d && npx -y pnpm@10.18.0 add is-number@7.0.0'
+try mise mise ls-remote jq
+say "専用: $(ls "${dir}" | tr '\\n' ' ')"
+say 最後まで
+`,
+);
 
 const hook = (name: string) => [{ hooks: [{ type: "command", command: `"${probe}" ${name}` }] }];
 const claudeDir = path.join(homedir(), ".claude");
@@ -123,7 +159,7 @@ const opts: StartOptions = {
   resume: undefined,
   resumeAt: "",
   pluginDir: fspath.newAbs(at("plugin")),
-  env: [`CLAUDE_ENV_FILE=${envFile}`],
+  env: [],
   permissionMode: "",
   allowedTools: [],
   disallowedTools: [],
@@ -137,7 +173,7 @@ const proc = await adapter.start(await adapter.prepare(opts));
 const s = new Session(proc);
 const ask = async (text: string) => {
   try {
-    await s.turn(text, () => ({ allow: true }), AbortSignal.timeout(60_000));
+    await s.turn(text, () => ({ allow: true }), AbortSignal.timeout(130_000));
   } catch (e) {
     console.log(`    終わりません: ${String(e)}`);
   }
@@ -146,6 +182,7 @@ const call = (name: string, input: object) => ask(`CALL ${JSON.stringify({ name,
 await call("Bash", { command: "cache-probe bash", description: "check" });
 await call("Bash", { command: "outer-probe excluded", description: "check" });
 await call("Bash", { command: "cache-probe background", description: "check", run_in_background: true });
+await call("Bash", { command: "tools-probe", description: "check", timeout: 120_000 });
 await call("Monitor", { command: "cache-probe monitor", description: "check", timeout_ms: 10_000 });
 await Bun.sleep(3000);
 await ask("/inline");
@@ -161,8 +198,8 @@ const seen = (name: string): Seen | undefined => {
 };
 let ok = true;
 const want: [string, string, string][] = [
-  ["bash", "/agent-cache", "中"],
-  ["background", "/agent-cache", "中"],
+  ["bash", agentCache, "中"],
+  ["background", agentCache, "中"],
   ["excluded", "/user-cache", "外"],
   ["mcp", "/user-cache", "外"],
   ["hook-start", "/user-cache", "外"],
@@ -181,6 +218,10 @@ for (const name of ["monitor", "inline"]) {
   if (got?.場所 === "外" && got.cache !== "/user-cache") ok = false;
   console.log(`情報 ${name}: ${JSON.stringify(got ?? "動いていません")}`);
 }
+const ran = path.join(wt, "seen-tools");
+const lines = existsSync(ran) ? readFileSync(ran, "utf8").trim().split("\n") : ["NG 道具が動いていません"];
+for (const line of lines) console.log(line);
+if (lines.some((l) => l.startsWith("NG")) || lines.at(-1) !== "最後まで") ok = false;
 const kept = readFileSync(envFile, "utf8") === envBody;
 if (!kept) ok = false;
 console.log(`${kept ? "OK" : "NG"}  環境変数のファイルが書き足されていない`);
