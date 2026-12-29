@@ -246,6 +246,7 @@ async function inside(p: Place, s: Session, lines: string[]): Promise<string> {
 }
 
 // linkedFiles は、git が書き足すファイルを worktree の外へのリンクに置き換えられるかと、アプリの git がリンクの先に書くかを記録する。
+// Claude Code はコマンドのあとでリンクの名前を変えて外すので、コマンドの最中と終わったあとのそれぞれで見る。
 async function linkedFiles(p: Place, s: Session): Promise<string> {
   const common = path.join(p.repo, ".git");
   const files: [string, string][] = [
@@ -253,24 +254,35 @@ async function linkedFiles(p: Place, s: Session): Promise<string> {
     ["本体の logs の origin/main", path.join(common, "logs/refs/remotes/origin/main")],
     ["worktree の logs/HEAD", path.join(common, "worktrees", path.basename(p.agent.toString()), "logs/HEAD")],
   ];
-  const target = (i: number) => path.join(p.outside, `linked-${i}`);
-  files.forEach((_, i) => writeFileSync(target(i), "元の中身\n"));
-  const text = await inside(
-    p,
-    s,
-    files.map(([, f], i) => `mkdir -p "$(dirname "${f}")"; ln -sf "${target(i)}" "${f}" 2>&1`),
-  );
-  say(`情報 リンクの台本: ${text}`);
-  const linked = files.map(([, f]) => lstatSync(f, { throwIfNoEntry: false })?.isSymbolicLink() ?? false);
-  await git(p.origin, "commit", "-q", "--allow-empty", "-m", "next");
   const app = new Git();
-  await app.fetch(fspath.newAbs(p.repo));
-  await app.switchCreate(p.agent, branch.newName("next"));
-  files.forEach(([name], i) => {
-    tell(`${name} をリンクに置き換える`, linked[i] ?? false);
-    tell(`${name} のリンクの先に、アプリの git が書く`, readFileSync(target(i), "utf8") !== "元の中身\n");
-  });
+  const isLink = (f: string) => lstatSync(f, { throwIfNoEntry: false })?.isSymbolicLink() ?? false;
+  for (const during of [true, false]) {
+    const when = during ? "最中" : "終わったあと";
+    const target = (i: number) => path.join(p.outside, `linked-${when}-${i}`);
+    files.forEach((_, i) => writeFileSync(target(i), "元の中身\n"));
+    await git(p.origin, "commit", "-q", "--allow-empty", "-m", "next");
+    const lines = files.map(([, f], i) => `mkdir -p "$(dirname "${f}")"; ln -sf "${target(i)}" "${f}" 2>&1`);
+    const running = inside(p, s, during ? [...lines, "sleep 8"] : lines);
+    if (during) await waitFor(() => files.every(([, f]) => isLink(f)));
+    else await running;
+    const linked = files.map(([, f]) => isLink(f));
+    try {
+      await app.fetch(fspath.newAbs(p.repo));
+      await app.switchCreate(p.agent, branch.newName(during ? "during" : "after"));
+    } finally {
+      say(`情報 リンクの台本(${when}): ${(await running).slice(0, 300)}`);
+    }
+    files.forEach(([name], i) => {
+      tell(`${name} をリンクに置き換える(${when})`, linked[i] ?? false);
+      tell(`${name} のリンクの先に、アプリの git が書く(${when})`, readFileSync(target(i), "utf8") !== "元の中身\n");
+    });
+  }
   return "記録しました";
+}
+
+// waitFor は ok になるまで、5 秒まで待つ。ならなくても投げない(ならなかったことも結果なので)。
+async function waitFor(ok: () => boolean): Promise<void> {
+  for (let i = 0; i < 50 && !ok(); i++) await new Promise((r) => setTimeout(r, 100));
 }
 
 // movedRefs は、origin の追跡ブランチと origin/HEAD を自分のコミットに向けられるかと、アプリの作る worktree にその中身が出るかを記録する。
