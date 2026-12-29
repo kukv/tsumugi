@@ -106,7 +106,7 @@ test("入力の途中に出ると、フォーカスは枠に移り、続けて�
   const dialog = frame();
   expect(focused()).toBe(dialog);
   const describedBy = document.getElementById(dialog.getAttribute("aria-describedby") ?? "");
-  expect(describedBy?.textContent).toContain("windows-pc");
+  expect(describedBy?.textContent).toContain("相手の名前: windows-pc");
   expect(describedBy?.textContent).toContain("確認番号 a1b2 c3d4 e5f6 a7b8");
   expect(describedBy?.textContent).toContain(
     "相手の画面の番号と同じなら許可してください。90 秒たつと、断ったことになります",
@@ -125,6 +125,22 @@ test("入力の途中に出ると、フォーカスは枠に移り、続けて�
   expectUnanswered(app);
   expect(focused()).toBe(dialog);
   expect(composer().value).toBe("push して");
+});
+
+// 名前は相手が決めるので、長くても、名前の行の頭の語と確認番号の行が残るようにする。
+// レイアウトは jsdom で確かめられないので、名前だけが縮んで切れる作りであることを見る
+test("長い名前は、名前だけを切る", async () => {
+  const app = await start();
+  const name = "長".repeat(64);
+  await app.show({ ...request, name });
+
+  const shown = within(frame()).getByText(name);
+  expect(shown.getAttribute("title")).toBe(name);
+  expect(shown.className.split(" ")).toEqual(expect.arrayContaining(["min-w-0", "truncate"]));
+  const label = shown.previousElementSibling;
+  expect(label?.textContent).toBe("相手の名前: ");
+  expect(label?.className.split(" ")).toContain("shrink-0");
+  expect(within(frame()).getByText(`確認番号 ${request.number}`).contains(shown)).toBe(false);
 });
 
 test("出てから 1 秒は押せず、Tab でも移れない。要求が入れ替わると数え直す", async () => {

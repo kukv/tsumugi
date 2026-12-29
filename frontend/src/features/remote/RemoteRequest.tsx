@@ -95,9 +95,12 @@ function RequestDialog({ request, holdFocus, sending, error, onAnswer }: Props) 
       }
     >
       <div className="flex flex-col gap-2">
-        {/* 名前は相手が決めた文字。長ければ切り、全体は触れると出る */}
-        <p title={request.name} className="m-0 truncate font-semibold">
-          {request.name}
+        {/* 名前は相手が決めた文字なので、ほかの行に見せかけられないように語を添える。長ければ名前だけを切り、全体は触れると出る */}
+        <p className="m-0 flex">
+          <span className="shrink-0 whitespace-pre">相手の名前: </span>
+          <span title={request.name} className="min-w-0 truncate font-semibold">
+            {request.name}
+          </span>
         </p>
         <p className="m-0 font-mono">確認番号 {request.number}</p>
         <p className="m-0 text-xs text-ink-sub">
