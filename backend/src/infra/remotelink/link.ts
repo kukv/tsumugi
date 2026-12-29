@@ -1,5 +1,6 @@
 // 互いの証明書を確かめられる TLS 1.3 の接続。証明書は CA で確かめず、指紋を手順(app/remote)に渡して照合させる。
 // 届いた中身はログに出さない。
+import { constants } from "node:crypto";
 import net from "node:net";
 import os from "node:os";
 import tls from "node:tls";
@@ -27,7 +28,8 @@ const protocol = {
 } as const;
 
 export function serverOptions(i: Identity): tls.TlsOptions {
-  return { ...protocol, key: i.key, cert: i.cert, requestCert: true };
+  // 再開した接続は相手の証明書を確かめ直さず、前の相手の指紋になるので、チケットを配らない
+  return { ...protocol, key: i.key, cert: i.cert, requestCert: true, secureOptions: constants.SSL_OP_NO_TICKET };
 }
 
 export function clientOptions(i: Identity): tls.ConnectionOptions {

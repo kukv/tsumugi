@@ -7,7 +7,7 @@ import type { Conn } from "../../app/remote/transport";
 import { ConflictError } from "../../domain/errors";
 import { newAddress } from "../../domain/remote/remote";
 import { createIdentity, fingerprint } from "./certificate";
-import { impersonate } from "./impostor.test";
+import { impersonate, impersonateServer } from "./impostor.test";
 import { clientOptions, conn, serverOptions, Tls } from "./link";
 
 const serverID = createIdentity();
@@ -187,6 +187,23 @@ function rows(open: () => Promise<Server>) {
     const server = await open();
     const { stream } = await server.wire();
     handshake(stream, clientOptions(otherID));
+    expect((await server.accepted.next()).peer).toBe(fingerprint(otherID));
+  });
+
+  test("前の接続の session を渡されても再開せず、相手の指紋は今の証明書のもの", async () => {
+    const server = await open();
+    let session: Buffer | undefined;
+    const first = handshake((await server.wire()).stream, clientOptions(clientID));
+    first.on("session", (s: Buffer) => (session = s));
+    const firstLines = receive(conn(first));
+    // チケットは中身より先に届くので、行が届けば受け取り終えている
+    (await server.accepted.next()).send("届いた");
+    await firstLines.next();
+
+    const options = { ...clientOptions(otherID), ...(session === undefined ? {} : { session }) };
+    const second = handshake((await server.wire()).stream, options);
+    await new Promise<void>((resolve) => second.once("secureConnect", () => resolve()));
+    expect(second.isSessionReused()).toBe(false);
     expect((await server.accepted.next()).peer).toBe(fingerprint(otherID));
   });
 
@@ -486,6 +503,35 @@ describe("本物の待ち受け", () => {
     },
     20_000,
   );
+});
+
+// サーバーの証明書は、待ち受けにつなげば誰でも取れる。鍵を持たない偽のサーバーに、合言葉を渡さない。
+describe("偽のサーバー", () => {
+  // cert を名乗り signingKey で署名するサーバーに、本体の指定でつなぎ、握手の前から 1 行送っておく。
+  function connectTo(cert: string, signingKey: string) {
+    const [near, far] = duplexPair({ allowHalfOpen: false });
+    const received = queue<string>();
+    impersonateServer(far, cert, signingKey, (data) => received.push(data.toString()));
+    const socket = handshake(near, clientOptions(clientID));
+    let secured = 0;
+    socket.on("secureConnect", () => secured++);
+    socket.write("合言葉\n");
+    return { socket, received, secured: () => secured };
+  }
+
+  test("コードを出した側の証明書を、別の鍵で名乗る相手には、何も送らずに切る", async () => {
+    const { socket, received, secured } = connectTo(serverID.cert, otherID.key);
+    // 通ってしまったときは、中身が届くほうで終わる
+    await Promise.race([closed(socket), received.next()]);
+    expect(secured()).toBe(0);
+    expect(received.count).toBe(0);
+  });
+
+  test("同じ偽のサーバーでも、鍵が合っていれば握手が終わり、中身が届く", async () => {
+    const { received, secured } = connectTo(serverID.cert, serverID.key);
+    expect(await received.next()).toBe("合言葉\n");
+    expect(secured()).toBe(1);
+  });
 });
 
 test("finish は、相手が読まずに先に終わりを送ってきても切る", async () => {
