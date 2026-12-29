@@ -1,0 +1,409 @@
+// サンドボックスの外で、エージェントの代わりに origin とやり取りする git。
+// worktree と本体の refs・objects・index はエージェントが書けるので、そこに仕込まれた命令(hooks、設定、filter など)を動かさない。
+// - 作業ファイルに触れる命令(status・diff・add・commit)は流さない。
+// - 調べるのと push は、hooks も設定も無い空の置き場(neutral)から、objects と index だけを借りて流す。
+// - 参照を書く fetch と update-ref は、HEAD と commondir だけの置き場(linked)から流す。git は commondir を 1 段しかたどらないので、
+//   途中で本体の .git に commondir を仕込まれても、別の置き場には移らない。hooks は切る。
+import { access, constants, lstat, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import path from "node:path";
+import type { HostGit as AppHostGit, Place } from "../../app/task/publish";
+import { ConflictError, errorText, NotFoundError, quote, ValidationError } from "../../domain/errors";
+import type * as fspath from "../../domain/fspath/fspath";
+import type * as task from "../../domain/task/task";
+import * as proc from "../proc/proc";
+import { errorName, withTimeout } from "../proc/proc";
+import { replaceFile, standIns } from "./excludes";
+import { configEnv, expandHome, type Layout, layoutOf, readSettings, type Setting, type Settings } from "./hostplace";
+
+const origin = "origin";
+// 手元だけで終わる git を待つ上限。
+const localTimeout = 60_000;
+// origin とやり取りする git を待つ上限。1Password の承認を待つことがある。
+const networkTimeout = 180_000;
+// 何も指さない SHA。
+const zeroSha = "0".repeat(40);
+// 新しい本物かを見るファイルの数の上限(身代わりの名前のフォルダに、たくさん入っていても待たせない)。
+const maxSkipped = 20;
+
+// 1 回の操作で使う置き場。
+type Work = {
+  readonly layout: Layout;
+  readonly settings: Settings;
+  readonly neutral: Readonly<Record<string, string>>;
+  readonly linked: Readonly<Record<string, string>>;
+};
+
+// origin の参照。
+type Remote = { readonly refs: ReadonlyMap<string, string>; readonly head: string | undefined };
+
+export class HostGit implements AppHostGit {
+  private readonly dir: string;
+  private readonly tools: readonly string[];
+  private readonly protocols: string;
+
+  // dir は tsumugi の置き場(エージェントは書けない)。tools は、worktree のほかにエージェントが書ける場所。
+  // protocols は使ってよいつなぎ方(テストで file を足す)。
+  constructor(dir: fspath.Abs, tools: readonly string[], protocols = "ssh:https") {
+    this.dir = dir.toString();
+    this.tools = tools;
+    this.protocols = protocols;
+  }
+
+  // settings は、worktree で効く利用者の設定を、出どころを確かめて読む。
+  async settings(p: Place, signal?: AbortSignal): Promise<Settings> {
+    const { gitDir } = await layoutOf(p.repoDir, p.worktree);
+    return readSettings(gitDir, this.untrusted(p), signal);
+  }
+
+  async inspect(p: Place, target: task.PushTarget, signal?: AbortSignal): Promise<task.Outgoing> {
+    return this.work(p, signal, async (w) => {
+      const ref = refOf(target);
+      const sha = await this.resolve(w, ref, signal);
+      const remote = await this.lsRemote(w, pushUrl(w.settings), signal);
+      const ids = [...new Set(remote.refs.values())];
+      const known = new Set(await this.known(w, ids, signal));
+      const old = remote.refs.get(ref);
+      const signs = w.settings.on("commit.gpgsign");
+      const tagged = target.kind === "tag" && w.settings.on("tag.gpgsign");
+      return {
+        sha,
+        remote: old === undefined ? undefined : { sha: old, known: known.has(old) },
+        seen: (await this.readSeen(p))[ref],
+        defaultBranch: remote.head,
+        unsigned: signs ? await this.unsigned(w, sha, [...known], signal) : [],
+        unsignedTag: tagged && !(await this.tagSigned(w, sha, signal)),
+        stale: known.size < ids.length,
+        prePush: await prePush(w, p, `${ref} ${sha} ${ref} ${old ?? zeroSha}`),
+      };
+    });
+  }
+
+  async push(
+    p: Place,
+    target: task.PushTarget,
+    sha: string,
+    lease: string | undefined,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    await this.work(p, signal, async (w) => {
+      const ref = refOf(target);
+      const args = ["push", "--no-verify", "--recurse-submodules=no"];
+      if (lease !== undefined) args.push(`--force-with-lease=${ref}:${lease}`);
+      try {
+        await this.net(w.neutral, w.settings, [...args, "--", pushUrl(w.settings), `${sha}:${ref}`], signal);
+      } catch (e) {
+        if (!(e instanceof ConflictError) || !(await this.usesLfs(w, sha))) throw e;
+        throw new ConflictError(
+          `${e.message.replace(/^[^:]*: /, "")}\nこのリポは Git LFS を使っています。LFS のファイルは tsumugi から送れないので、それが原因かもしれません`,
+          { cause: e },
+        );
+      }
+      // 送れたあとは、手元の記録に失敗しても、送れなかったことにしない
+      try {
+        if (target.kind === "branch") {
+          const name = `refs/remotes/${origin}/${target.name.toString()}`;
+          await this.git(w.linked, noHooks(w.settings), ["update-ref", "--no-deref", name, sha]);
+        }
+        await this.writeSeen(p, { ...(await this.readSeen(p)), [ref]: sha });
+      } catch (e) {
+        console.warn("push のあとの記録に失敗しました", { err: errorText(e) });
+      }
+    });
+  }
+
+  async fetch(p: Place, remote: string, signal?: AbortSignal): Promise<void> {
+    await this.work(p, signal, async (w) => {
+      if (!/^[A-Za-z0-9_][A-Za-z0-9_./-]*$/.test(remote)) {
+        throw new ValidationError(`リモートの名前 ${quote(remote)} は使えません`);
+      }
+      const url = w.settings.get(`remote.${remote}.url`);
+      if (url === undefined) throw new NotFoundError(`リモート ${remote} はありません`);
+      requireUrl(url);
+      // 先に聞く。あとで聞くと、取得のあとに進んだ値を「見た」ことにしてしまう
+      const seen = remote === origin ? await this.lsRemote(w, pushUrl(w.settings), signal) : undefined;
+      const args = ["fetch", "--prune", "--no-recurse-submodules", "--no-auto-maintenance", "--no-write-fetch-head"];
+      await this.net(w.linked, w.settings, [...args, "--", remote], signal, noHooks(w.settings));
+      if (seen !== undefined) await this.writeSeen(p, Object.fromEntries(seen.refs));
+    });
+  }
+
+  async skipped(p: Place, signal?: AbortSignal): Promise<string[]> {
+    try {
+      const files = (await Promise.all(standIns.map((n) => filled(p.worktree.toString(), n)))).flat();
+      if (files.length === 0) return [];
+      return await this.work(p, signal, async (w) => {
+        const env = { ...w.neutral, GIT_INDEX_FILE: path.join(w.layout.gitDir, "index") };
+        const listed = await this.git(env, [], ["ls-files", "--cached", "-z", "--", ...standIns], signal);
+        const tracked = new Set(listed.split("\0"));
+        return files.filter((f) => !tracked.has(f)).slice(0, maxSkipped);
+      });
+    } catch (e) {
+      console.warn("git に入っていないファイルを調べられません", { err: errorText(e) });
+      return [];
+    }
+  }
+
+  private untrusted(p: Place): string[] {
+    return [...p.untrusted.map((d) => d.toString()), p.worktree.toString(), ...this.tools];
+  }
+
+  // work は置き場を作って fn を流し、終わったら消す。
+  private async work<T>(p: Place, signal: AbortSignal | undefined, fn: (w: Work) => Promise<T>): Promise<T> {
+    signal?.throwIfAborted();
+    const layout = await layoutOf(p.repoDir, p.worktree);
+    const settings = await readSettings(layout.gitDir, this.untrusted(p), signal);
+    await mkdir(this.dir, { recursive: true });
+    const tmp = await mkdtemp(path.join(this.dir, "work-"));
+    try {
+      const neutral = path.join(tmp, "neutral");
+      const linked = path.join(tmp, "linked");
+      await mkdir(path.join(neutral, "refs"), { recursive: true });
+      await mkdir(path.join(neutral, "objects"));
+      await mkdir(linked);
+      for (const d of [neutral, linked]) await writeFile(path.join(d, "HEAD"), "ref: refs/heads/tsumugi\n");
+      await writeFile(path.join(linked, "commondir"), `${layout.commonDir}\n`);
+      const env = {
+        GIT_CONFIG_GLOBAL: "/dev/null",
+        GIT_CONFIG_NOSYSTEM: "1",
+        GIT_ALLOW_PROTOCOL: this.protocols,
+        GIT_TERMINAL_PROMPT: "0",
+        LC_ALL: "C",
+      };
+      return await fn({
+        layout,
+        settings,
+        neutral: { ...env, GIT_DIR: neutral, GIT_OBJECT_DIRECTORY: path.join(layout.commonDir, "objects") },
+        linked: { ...env, GIT_DIR: linked },
+      });
+    } finally {
+      await rm(tmp, { recursive: true, force: true });
+    }
+  }
+
+  // git は手元だけで終わる git を流す。commit-graph はエージェントが書けて親を偽れるので使わない。
+  private git(
+    env: Readonly<Record<string, string>>,
+    config: readonly (readonly [string, string])[],
+    args: readonly string[],
+    signal?: AbortSignal,
+    stdin?: string,
+  ): Promise<string> {
+    return exec(
+      { ...env, ...configEnv([["core.commitGraph", "false"], ...config]) },
+      args,
+      localTimeout,
+      signal,
+      stdin,
+    );
+  }
+
+  private net(
+    env: Readonly<Record<string, string>>,
+    settings: Settings,
+    args: readonly string[],
+    signal?: AbortSignal,
+    config: readonly (readonly [string, string])[] = [],
+  ): Promise<string> {
+    const pass = settings.transport().map((e: Setting) => [e.key, e.value] as const);
+    return exec({ ...env, ...configEnv([...pass, ...config]) }, args, networkTimeout, signal);
+  }
+
+  private async resolve(w: Work, ref: string, signal?: AbortSignal): Promise<string> {
+    try {
+      return (
+        await this.git(w.linked, noHooks(w.settings), ["rev-parse", "--verify", "--quiet", ref], signal)
+      ).trimEnd();
+    } catch (e) {
+      signal?.throwIfAborted();
+      throw new NotFoundError(`${ref.replace(/^refs\/(heads|tags)\//, "")} はありません`, { cause: e });
+    }
+  }
+
+  private async lsRemote(w: Work, url: string, signal?: AbortSignal): Promise<Remote> {
+    const args = ["ls-remote", "--symref", "--", url, "HEAD", "refs/heads/*", "refs/tags/*"];
+    const refs = new Map<string, string>();
+    let head: string | undefined;
+    for (const l of (await this.net(w.neutral, w.settings, args, signal)).split("\n")) {
+      const [value = "", name = ""] = l.split("\t");
+      if (value.startsWith("ref: ")) {
+        if (name === "HEAD") head = value.slice("ref: ".length).replace(/^refs\/heads\//, "");
+      } else if (name.startsWith("refs/")) {
+        refs.set(name, value);
+      }
+    }
+    return { refs, head };
+  }
+
+  // known は ids のうち、手元にあるものを返す。
+  private async known(w: Work, ids: readonly string[], signal?: AbortSignal): Promise<string[]> {
+    const out = await this.git(
+      w.neutral,
+      [],
+      ["cat-file", "--batch-check=%(objectname) %(objecttype)"],
+      signal,
+      lines(ids),
+    );
+    return out
+      .split("\n")
+      .filter((l) => /^[0-9a-f]+ (commit|tag|tree|blob)$/.test(l))
+      .map((l) => l.slice(0, l.indexOf(" ")));
+  }
+
+  // unsigned は、sha から届いて known のどれからも届かないコミットのうち、署名の無いものを新しい順に返す。
+  // 見るのは署名が付いているかだけ。正しい鍵かは GitHub が見る。
+  private async unsigned(w: Work, sha: string, known: readonly string[], signal?: AbortSignal): Promise<string[]> {
+    const range = lines([sha, ...known.map((k) => `^${k}`)]);
+    const list = await this.git(w.neutral, [], ["rev-list", "--topo-order", "--stdin"], signal, range);
+    const ids = list.split("\n").filter((l) => l !== "");
+    if (ids.length === 0) return [];
+    const out = await this.git(w.neutral, [], ["cat-file", "--batch"], signal, lines(ids));
+    const found: string[] = [];
+    let at = 0;
+    for (const id of ids) {
+      // <SHA> commit <長さ>\n<中身>\n
+      const end = out.indexOf("\n", at);
+      const size = Number(out.slice(at, end).split(" ")[2]);
+      if (end < 0 || !Number.isSafeInteger(size)) throw new ConflictError("コミットを読めません");
+      const body = out.slice(end + 1, end + 1 + size);
+      if (!/\ngpgsig(-sha256)? /.test(body.slice(0, body.indexOf("\n\n")))) found.push(id);
+      at = end + 1 + size + 1;
+    }
+    return found;
+  }
+
+  private async tagSigned(w: Work, sha: string, signal?: AbortSignal): Promise<boolean> {
+    if ((await this.git(w.neutral, [], ["cat-file", "-t", sha], signal)).trimEnd() !== "tag") return false;
+    return /\n-----BEGIN [A-Z ]*SIGNATURE-----\n/.test(await this.git(w.neutral, [], ["cat-file", "tag", sha], signal));
+  }
+
+  // usesLfs は、リポの一番上の .gitattributes が LFS を使っているかを返す。読めなければ使っていないとみなす。
+  private async usesLfs(w: Work, sha: string): Promise<boolean> {
+    try {
+      return (await this.git(w.neutral, [], ["cat-file", "blob", `${sha}:.gitattributes`])).includes("filter=lfs");
+    } catch {
+      return false;
+    }
+  }
+
+  private seenFile(p: Place): string {
+    return path.join(
+      this.dir,
+      "seen",
+      `${new Bun.CryptoHasher("sha256").update(p.repoDir.toString()).digest("hex")}.json`,
+    );
+  }
+
+  // readSeen は、origin の参照ごとの、最後に取得か push で見た値。
+  // refs/remotes はエージェントが書けるので、force の確かめにはこちらを使う。壊れていれば、見ていないものとして扱う。
+  private async readSeen(p: Place): Promise<Record<string, string>> {
+    try {
+      const v: unknown = JSON.parse(await readFile(this.seenFile(p), "utf8"));
+      return typeof v === "object" && v !== null ? (v as Record<string, string>) : {};
+    } catch {
+      return {};
+    }
+  }
+
+  private writeSeen(p: Place, seen: Readonly<Record<string, string>>): Promise<void> {
+    return replaceFile(this.seenFile(p), JSON.stringify(seen), 0o600);
+  }
+}
+
+// exec は git を流して標準出力を返す。0 以外で終わったら、git の理由を ConflictError で投げる。
+// cat-file --batch の出力は、長さをバイトで数えて切り分けるので latin1 で読む。
+async function exec(
+  env: Readonly<Record<string, string>>,
+  args: readonly string[],
+  ms: number,
+  signal: AbortSignal | undefined,
+  stdin?: string,
+): Promise<string> {
+  const batch = args.includes("--batch");
+  let r: proc.RunResult;
+  try {
+    r = await proc.run("git", args, {
+      cwd: env["GIT_DIR"] ?? "/",
+      env,
+      signal: withTimeout(signal, ms),
+      ...(stdin === undefined ? {} : { stdin }),
+      ...(batch ? { decode: (b: Buffer) => b.toString("latin1") } : {}),
+    });
+  } catch (e) {
+    if (signal?.aborted || errorName(e) !== "TimeoutError") throw e;
+    throw new ConflictError(`git ${args[0]} が ${ms / 1000} 秒で終わりませんでした`, { cause: e });
+  }
+  if (r.code !== 0) {
+    console.warn("tsumugi から流した git が失敗しました", { sub: args[0], code: r.code, err: r.stderr });
+    throw new ConflictError(`git ${args[0]} に失敗しました: ${r.stderr.trimEnd()}`);
+  }
+  return r.stdout;
+}
+
+function lines(ids: readonly string[]): string {
+  return ids.map((id) => `${id}\n`).join("");
+}
+
+function refOf(t: task.PushTarget): string {
+  return `refs/${t.kind === "tag" ? "tags" : "heads"}/${t.name.toString()}`;
+}
+
+// pushUrl は origin に送る URL。いくつも書いてあれば最初のもの。
+function pushUrl(s: Settings): string {
+  const url = s.all(`remote.${origin}.pushurl`)[0] ?? s.all(`remote.${origin}.url`)[0];
+  if (url === undefined) throw new NotFoundError(`リモート ${origin} はありません`);
+  requireUrl(url);
+  return url;
+}
+
+// requireUrl は、オプションや、コマンドを動かす書き方(ext:: など)を断る。つなぎ方は GIT_ALLOW_PROTOCOL でも縛る。
+function requireUrl(url: string): void {
+  if (url.startsWith("-") || /^[A-Za-z0-9+.-]+::/.test(url)) {
+    throw new ConflictError(`リモートの URL ${quote(url)} は使えません`);
+  }
+}
+
+// noHooks は、本体の設定を読む git に hooks を動かさせない設定。
+// core.hooksPath だけでは、設定に書いた hooks(hook.<名前>.command)が止まらない。
+function noHooks(s: Settings): (readonly [string, string])[] {
+  const names = new Set<string>(["reference-transaction", "pre-auto-gc", "post-rewrite"]);
+  for (const e of s.entries) {
+    const m = /^hook\.(.+)\.[^.]+$/s.exec(e.key);
+    if (m?.[1] !== undefined) names.add(m[1]);
+  }
+  return [["core.hooksPath", "/dev/null"], ...[...names].map((n) => [`hook.${n}.enabled`, "false"] as const)];
+}
+
+// prePush は、リポに pre-push フックがあれば、サンドボックスの中で流すコマンドを返す。外では流さない。
+async function prePush(w: Work, p: Place, line: string): Promise<string | undefined> {
+  const args = `${origin} ${shellQuote(pushUrl(w.settings))}`;
+  const dir = expandHome(w.settings.get("core.hookspath") ?? path.join(w.layout.commonDir, "hooks"));
+  const file = path.resolve(p.worktree.toString(), dir, "pre-push");
+  const feed = `printf '%s\\n' ${shellQuote(line)}`;
+  try {
+    await access(file, constants.X_OK);
+    return `${feed} | ${shellQuote(file)} ${args}`;
+  } catch {
+    // フックのファイルは無い
+  }
+  const named = w.settings.entries.some((e) => /^hook\..+\.event$/s.test(e.key) && e.value === "pre-push");
+  if (!named) return undefined;
+  return `${feed} > "$TMPDIR/pre-push" && git hook run --to-stdin="$TMPDIR/pre-push" pre-push -- ${args}`;
+}
+
+function shellQuote(s: string): string {
+  return `'${s.replaceAll("'", `'\\''`)}'`;
+}
+
+// filled は、worktree の name が中身のあるファイルならそれを、フォルダなら中のそれらを、worktree からの相対パスで返す。
+// リンクはたどらない。
+async function filled(worktree: string, name: string): Promise<string[]> {
+  const st = await lstat(path.join(worktree, name)).catch(() => undefined);
+  if (st?.isFile()) return st.size > 0 ? [name] : [];
+  if (!st?.isDirectory()) return [];
+  const out: string[] = [];
+  for (const child of await readdir(path.join(worktree, name))) {
+    if (out.length >= maxSkipped) break;
+    out.push(...(await filled(worktree, `${name}/${child}`)));
+  }
+  return out;
+}

@@ -174,6 +174,12 @@ async function main(): Promise<void> {
       calls.push({ tool: "ws_branch", caller: caller.toString(), args: name.toString() });
       throw new Error("スモークの偽の ws_branch なので、ブランチは切りません");
     },
+    async push() {
+      throw new Error("使いません");
+    },
+    async fetch() {
+      throw new Error("使いません");
+    },
     async submitSpec(caller, text) {
       calls.push({ tool: "ws_spec", caller: caller.toString(), args: text });
     },

@@ -1,0 +1,46 @@
+// サンドボックスの中から鍵を使えない PC(WSL の画面なし版)で、署名と push と取得を代わりにする部品を組む。
+import { realpath } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import type { Place } from "../app/task/publish";
+import type { Repository } from "../app/task/repository";
+import * as agent from "../domain/agent/agent";
+import type * as fspath from "../domain/fspath/fspath";
+import * as task from "../domain/task/task";
+import { toolCacheDir } from "../infra/config/config";
+import { HostGit } from "../infra/git/hostgit";
+import { readSettings, type Settings } from "../infra/git/hostplace";
+import { Signing } from "../infra/signing/signing";
+
+// composeHostGit の置き場は、エージェントが書ける専用のキャッシュの下ではなく、アプリの状態の下に置く。
+export function composeHostGit(
+  support: fspath.Abs,
+  tasks: Pick<Repository, "list" | "findByAgent">,
+): { git: HostGit; signing: Signing } {
+  const writable = ["/tmp", tmpdir(), toolCacheDir().toString()];
+  const git = new HostGit(support.join("host-git"), writable);
+  const settingsOf = async (id: string, cwd: string, signal?: AbortSignal): Promise<Settings> => {
+    const t = await tasks.findByAgent(agent.parseID(id), signal);
+    const untrusted = (await tasks.list(signal)).map((x) => x.dir);
+    const places = placesOf(t, agent.parseID(id)).map((c) => ({ ...c, untrusted }));
+    const p = await pick(places, cwd);
+    if (p !== undefined) return git.settings(p, signal);
+    // リポをまだ持たないリード
+    return readSettings(undefined, [...untrusted.map((d) => d.toString()), ...writable], signal);
+  };
+  return { git, signing: new Signing(support.join("signing"), settingsOf) };
+}
+
+function placesOf(t: task.Task, id: agent.ID): readonly Pick<Place, "repoDir" | "worktree">[] {
+  const own = t.isLead(id) ? task.leadCheckouts(t) : t.agents.filter((a) => a.id.equals(id));
+  return own.map(({ repoDir, worktree }) => ({ repoDir, worktree }));
+}
+
+// pick は cwd を含む持ち場を返す。無ければ最初のもの。
+async function pick(places: readonly Place[], cwd: string): Promise<Place | undefined> {
+  for (const p of places) {
+    const dir = await realpath(p.worktree.toString()).catch(() => p.worktree.toString());
+    if (cwd === dir || cwd.startsWith(dir + path.sep)) return p;
+  }
+  return places[0];
+}

@@ -166,6 +166,7 @@ export function newEnv(
     tasks,
     workspaces: new tasktest.Workspaces(ws),
     git,
+    hostGit: undefined,
     dirs,
     stopper: sessions,
     sender: sessions,
@@ -325,6 +326,7 @@ export function fakeSystem(dir: string, over: Partial<System> = {}) {
       calls.push("importEnv");
     },
     missingTools: () => [],
+    hostGit: false,
     appSupportDir: () => {
       calls.push("appSupportDir");
       return fspath.newAbs(dir);

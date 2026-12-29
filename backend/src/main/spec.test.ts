@@ -13,7 +13,7 @@ import * as policy from "../domain/workspace/policy";
 import * as workspace from "../domain/workspace/workspace";
 import * as fspathtest from "../fspathtest/fspathtest";
 import { leadTask, soloTask } from "./helpers.test";
-import { spec } from "./spec";
+import { spec, type SpecDeps } from "./spec";
 
 // handlers は ws_ls を呼んだエージェントの ID を callers に残す偽のユースケース。ほかの道具は使わない。
 function handlers(callers: string[]): WsHandlers {
@@ -29,6 +29,8 @@ function handlers(callers: string[]): WsHandlers {
     spawn: unused,
     add: unused,
     branch: unused,
+    push: unused,
+    fetch: unused,
     submitSpec: unused,
     approve: unused,
     close: unused,
@@ -67,6 +69,7 @@ type Opts = {
   read?: ReadPolicy;
   findWorkspace?: FindWorkspace;
   signal?: AbortSignal;
+  signing?: SpecDeps["signing"];
 };
 
 const wsDir = () => fspathtest.abs("/ws/alpha");
@@ -90,6 +93,7 @@ function build(tk: task.Task, a: agent.Member, o: Opts = {}): Promise<StartOptio
       policies: { read: o.read ?? (async () => "") },
       attachments: { dir: (id) => fspathtest.abs("/support/attachments").join(id.toString()) },
       gitDirs: { of: o.gitDirs ?? (async (wt) => fakeGitDirs(wt)) },
+      signing: o.signing,
     },
     o.signal,
   );

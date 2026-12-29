@@ -6,6 +6,7 @@ import * as repo from "../../domain/repo/repo";
 import * as fspathtest from "../../fspathtest/fspathtest";
 import type { ToolResult, ToolSpec } from "../session/cli";
 import { QueuedError } from "../session/errors";
+import type { FetchInput, Pushed, PushInput } from "../task/publish";
 import type { Added } from "./service";
 import type { Approved } from "./tools";
 import { type AddInput, addedText, type Member, membersText, type SpawnInput, type WsHandlers, wsTools } from "./tools";
@@ -17,6 +18,8 @@ type Call =
   | { op: "spawn"; caller: agent.ID; input: SpawnInput; review: boolean }
   | { op: "branch"; caller: agent.ID; name: branch.Name; worktree: agent.Name | undefined }
   | { op: "add"; caller: agent.ID; input: AddInput }
+  | { op: "push"; caller: agent.ID; input: PushInput }
+  | { op: "fetch"; caller: agent.ID; input: FetchInput }
   | { op: "submitSpec"; caller: agent.ID; text: string }
   | { op: "approve" | "close" | "reopen"; caller: agent.ID; name: agent.Name };
 
@@ -26,6 +29,7 @@ function fakeHandlers(
     spawned?: agent.Agent;
     added?: Added;
     cut?: branch.Name;
+    pushed?: Pushed;
     members?: Member[];
     messageError?: unknown;
     specError?: unknown;
@@ -62,6 +66,15 @@ function fakeHandlers(
       if (res.fail !== undefined) throw res.fail;
       if (res.added === undefined) throw new Error("added が無い");
       return res.added;
+    },
+    async push(caller, input) {
+      calls.push({ op: "push", caller, input });
+      if (res.fail !== undefined) throw res.fail;
+      return res.pushed ?? { target: { kind: "branch", name: branch.newName("b"), own: true }, sha: "", skipped: [] };
+    },
+    async fetch(caller, input) {
+      calls.push({ op: "fetch", caller, input });
+      if (res.fail !== undefined) throw res.fail;
     },
     async submitSpec(caller, text) {
       calls.push({ op: "submitSpec", caller, text });

@@ -11,6 +11,7 @@ import * as task from "../../domain/task/task";
 import * as timeline from "../../domain/timeline/timeline";
 import { isQueued } from "../session/errors";
 import type { RewriteInput, Rewritten } from "../session/rewrite";
+import type { FetchInput, Pushed, PushInput } from "../task/publish";
 import * as handoffImpl from "./handoff";
 import type { AddInput, Approved, Member, SpawnInput, WsHandlers } from "./tools";
 
@@ -26,7 +27,7 @@ export type Added = {
   readonly added: boolean;
 };
 
-// Spawner はタスクにリポを足し、エージェントを 1 体増やし、まだブランチの無いエージェントのブランチを切り、エージェントの spec を承認し、エージェントを閉じて開き直す。
+// Spawner はタスクにリポを足し、エージェントを 1 体増やし、まだブランチの無いエージェントのブランチを切り、エージェントの spec を承認し、エージェントを閉じて開き直し、アプリが代わりに push と取得をする。
 // 実装は task.Service。
 export interface Spawner {
   // add の ref はリポの名前か本体の絶対パス。base はデフォルトブランチで、渡していなければ undefined。
@@ -49,6 +50,9 @@ export interface Spawner {
   cutBranch(id: task.ID, caller: agent.ID, proposed: branch.Name, signal?: AbortSignal): Promise<branch.Name>;
   // cutLeadBranch はリードの worktree(名前が worktree のチェックアウト)にブランチを切り、切った名前を返す。
   cutLeadBranch(id: task.ID, worktree: agent.Name, proposed: branch.Name, signal?: AbortSignal): Promise<branch.Name>;
+  // push は caller の持ち場のブランチかタグを origin に送る。fetch は caller の持ち場のリポで取得する。
+  push(id: task.ID, caller: agent.ID, input: PushInput, signal?: AbortSignal): Promise<Pushed>;
+  fetch(id: task.ID, caller: agent.ID, input: FetchInput, signal?: AbortSignal): Promise<void>;
   // approve は名前のエージェントの spec を承認済みにして保存する。通したら true、もう承認済みなら何もせず false。
   approve(id: task.ID, name: agent.Name, signal?: AbortSignal): Promise<boolean>;
   // closeAgent はエージェントを止めて閉じる。閉じたら true、もう閉じていれば何もせず false。
@@ -178,6 +182,18 @@ export class Service implements WsHandlers {
       return this.deps.spawner.cutLeadBranch(t.id, worktree, name, signal);
     }
     return this.deps.spawner.cutBranch(t.id, caller, name, signal);
+  }
+
+  // push は caller の持ち場のブランチかタグを origin に送る。
+  async push(caller: agent.ID, input: PushInput, signal?: AbortSignal): Promise<Pushed> {
+    const t = await this.deps.tasks.findByAgent(caller, signal);
+    return this.deps.spawner.push(t.id, caller, input, signal);
+  }
+
+  // fetch は caller の持ち場のリポで、リモートから取得する。
+  async fetch(caller: agent.ID, input: FetchInput, signal?: AbortSignal): Promise<void> {
+    const t = await this.deps.tasks.findByAgent(caller, signal);
+    await this.deps.spawner.fetch(t.id, caller, input, signal);
   }
 
   // message は caller から to にメッセージを届ける。宛先の決まりは task.recipient に任せる。本文が空なら ValidationError。
