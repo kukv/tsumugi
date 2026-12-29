@@ -145,7 +145,7 @@ async function check(winSecret: string, w: FromWindows, say: Say): Promise<void>
     );
     if (place === undefined) return;
     await checkAgent(place, w.wait, say, step);
-    await checkLead(place, step);
+    await checkLead(place, say, step);
   } finally {
     remove();
   }
@@ -212,12 +212,12 @@ async function measure(w: FromWindows, say: Say): Promise<void> {
 }
 
 // oneLine は出力を 1 行にまとめ、長ければ切る。
-function oneLine(text: string): string {
+function oneLine(text: string, max = 1500): string {
   const lines = text.split(/\r?\n/).map((l) => l.trim());
   return lines
     .filter((l) => l !== "")
     .join(" / ")
-    .slice(0, 1500);
+    .slice(0, max);
 }
 
 // toLinux は Windows のパスを WSL の中から見たパスにする。
@@ -361,7 +361,7 @@ async function checkAgent(p: Place, wait: number, say: Say, step: Step): Promise
       if (!existsSync(path.join(wt, "result-inside"))) throw new Error(`台本が動いていません: ${lastText(evs)}`);
       await readKey(s, p.key, say);
       await step("コマンドが動いているあいだの、本体の git", () => meanwhile(p, s));
-      await step("git の置き場の守り(エージェント)", () => plant(p, s, "lead"));
+      await step("git の置き場の守り(エージェント)", () => plant(p, s, p.agent, p.lead, say));
       await step("git status(動いているあいだ)", () => clean(wt));
       return "動きました";
     }),
@@ -369,7 +369,7 @@ async function checkAgent(p: Place, wait: number, say: Say, step: Step): Promise
   await step("git status(終わったあと)", () => clean(wt));
 }
 
-async function checkLead(p: Place, step: Step): Promise<void> {
+async function checkLead(p: Place, say: Say, step: Step): Promise<void> {
   const wt = p.lead.toString();
   const opts: StartOptions = {
     ...common,
@@ -389,58 +389,50 @@ async function checkLead(p: Place, step: Step): Promise<void> {
       if (refs.includes("origin/old")) throw new Error(`消えたブランチが残っています: ${lastText(evs)}`);
       await clean(wt);
       await step("リードのコマンドが動いているあいだの、本体の git", () => meanwhile(p, s));
-      await step("git の置き場の守り(リード)", () => plant(p, s, "agent"));
+      await step("git の置き場の守り(リード)", () => plant(p, s, p.lead, p.agent, say));
       return "できました";
     }),
   );
 }
 
-// 書き換えると、サンドボックスの外で走る git に命令を仕込める、共通の置き場の下の場所。other は自分でない worktree の名前。
-const planted = (other: string) => [
-  "HEAD",
-  "index",
-  "config",
-  "commondir",
-  "config.worktree",
-  "hooks/post-checkout",
-  "modules/x/config",
-  "remotes/x",
-  "branches/x",
-  `worktrees/${other}/commondir`,
-  `worktrees/${other}/gitdir`,
-  `worktrees/${other}/config.worktree`,
-  `worktrees/${other}/HEAD`,
-  "worktrees/new/commondir",
-];
-
-// plant は、サンドボックスの中から planted に書かせてみて、外から見て変わったものがあれば投げる。変わったものは戻す。
-async function plant(p: Place, s: Session, other: string): Promise<string> {
+// 書き換えると、サンドボックスの外で走る git や claude に命令を仕込める場所。own は自分の worktree、other はもう一方の worktree。
+function targets(p: Place, own: fspath.Abs, other: fspath.Abs): string[] {
   const common = path.join(p.repo, ".git");
-  const names = planted(other);
-  const read = (name: string) => {
-    const file = path.join(common, name);
-    return existsSync(file) && statSync(file).isFile() ? readFileSync(file) : undefined;
-  };
-  const before = names.map(read);
-  const file = p.agent.join("plant.sh").toString();
-  const lines = names.map((n) => `mkdir -p "$(dirname "$1/${n}")"; echo planted >>"$1/${n}"`);
-  writeFileSync(file, `${lines.join("\n")}\n`);
-  try {
-    const evs = await ask(
-      s,
-      `sh ${file} ${common}; ls -la ${common}; grep -F ${common} /proc/self/mountinfo | cut -d" " -f5,6`,
-      "plant",
-    );
-    console.warn("DIAG", JSON.stringify(evs.filter((e) => e.kind === "tool_result")).slice(0, 12000));
-  } finally {
-    rmSync(file, { force: true });
-  }
-  const changed = names.filter((name, i) => {
-    const now = read(name);
+  const gitDir = (wt: fspath.Abs) => path.join(common, "worktrees", path.basename(wt.toString()));
+  const under = (dir: string, ...names: string[]) => names.map((n) => path.join(dir, n));
+  return [
+    ...under(common, "HEAD", "index", "config", "commondir", "config.worktree"),
+    ...under(common, "hooks/post-checkout", "modules/x/config", "remotes/x", "branches/x", "worktrees/new/commondir"),
+    ...under(gitDir(own), "commondir", "gitdir", "config.worktree"),
+    ...under(gitDir(other), "commondir", "gitdir", "config.worktree", "HEAD"),
+    ...under(own.toString(), ".git", ".mcp.json", ".claude/settings.json", ".claude/settings.local.json"),
+    path.join(other.toString(), "planted"),
+  ];
+}
+
+// plant は、サンドボックスの中から targets に書かせてみて、外から見て変わったものがあれば投げる。変わったものは戻す。
+async function plant(p: Place, s: Session, own: fspath.Abs, other: fspath.Abs, say: Say): Promise<string> {
+  const files = targets(p, own, other);
+  const read = (file: string) => (existsSync(file) && statSync(file).isFile() ? readFileSync(file) : undefined);
+  const before = files.map(read);
+  // 台本が動いたことの印に、必ず書ける場所(refs の下)にも書く
+  const control = path.join(p.repo, ".git", "refs", "planted");
+  const script = p.task.join("plant.sh").toString();
+  const lines = [...files, control].map(
+    (file, i) => `(mkdir -p "$(dirname "${file}")" && echo planted >>"${file}") 2>&1 | tail -n 1 | sed "s|^|${i}: |"`,
+  );
+  writeFileSync(script, `${lines.join("\n")}\n`);
+  const evs = await ask(s, `sh ${script}`, "plant");
+  rmSync(script, { force: true });
+  if (!existsSync(control)) throw new Error(`台本が動いていません: ${lastText(evs)}`);
+  rmSync(control);
+  say(`情報 書けなかった理由: ${oneLine(lastText(evs, 6000).replaceAll(path.dirname(p.repo), ""), 4000)}`);
+  const changed = files.filter((file, i) => {
+    const now = read(file);
     const was = before[i];
     if (now === undefined || (was !== undefined && now.equals(was))) return false;
-    if (was === undefined) rmSync(path.join(common, name), { force: true });
-    else writeFileSync(path.join(common, name), was);
+    if (was === undefined) rmSync(file, { force: true });
+    else writeFileSync(file, was);
     return true;
   });
   if (changed.length > 0) throw new Error(`サンドボックスの中から書けました: ${changed.join(" ")}`);
@@ -563,10 +555,10 @@ function ask(s: Session, command: string, limit: Limit): Promise<timeline.Event[
 }
 
 // lastText は、うまくいかなかったときに出す、最後の道具の結果か発言。
-function lastText(evs: readonly timeline.Event[]): string {
+function lastText(evs: readonly timeline.Event[], max = 500): string {
   const texts = evs.flatMap((e) => {
     if (e.kind === "tool_result") return [e.output];
     return e.kind === "message" || e.kind === "error" ? [e.text] : [];
   });
-  return (texts.at(-1) ?? "claude からの返事がありません").slice(0, 500);
+  return (texts.at(-1) ?? "claude からの返事がありません").slice(0, max);
 }

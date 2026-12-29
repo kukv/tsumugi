@@ -14,7 +14,7 @@ function reply(body: Body): object {
   const result = last.find((b) => b.type === "tool_result");
   if (result !== undefined) {
     const text = blocks(result.content).map((b) => b.text ?? "");
-    return { type: "text", text: `結果: ${text.join("\n").slice(0, 2000)}` };
+    return { type: "text", text: `結果: ${text.join("\n").slice(0, 8000)}` };
   }
   const text = last.map((b) => b.text ?? "").join("\n");
   const has = (name: string) => body.tools?.some((t) => t.name === name) === true;
