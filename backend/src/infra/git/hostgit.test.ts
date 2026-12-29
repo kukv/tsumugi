@@ -25,6 +25,14 @@ setup();
 
 // WSL(Linux)でだけ使う。Windows では動かさない
 const usable = hasGit && process.platform !== "win32";
+// 本体に書く git を包む bubblewrap が動くか。CI では、入れてある job で確かめる
+const jail = ((): boolean => {
+  try {
+    return Bun.spawnSync(["bwrap", "--unshare-net", "--ro-bind", "/", "/", "true"]).exitCode === 0;
+  } catch {
+    return false;
+  }
+})();
 const own: task.PushTarget = { kind: "branch", name: name("work"), own: true };
 
 type Env = {
@@ -96,7 +104,7 @@ describe.skipIf(!usable)("HostGit", () => {
       state,
       ran: path.join(root, "ran"),
       place: { repoDir: clone, worktree: fspath.newAbs(wt), untrusted: [fspath.newAbs(path.join(root, "task"))] },
-      git: new HostGit(fspath.newAbs(state), [], "file"),
+      git: new HostGit(fspath.newAbs(state), [], "file", jail),
     };
     process.env["GIT_CONFIG_GLOBAL"] = path.join(root, "gitconfig");
     user("[commit]\n\tgpgsign = false\n");
@@ -215,12 +223,18 @@ describe.skipIf(!usable)("HostGit", () => {
       await commit("a");
       await push();
       await gitT(e.origin, "branch", "other", "main");
+      await gitT(e.origin, "tag", "v9", "main");
+      await gitT(e.wt, "tag", "-a", "mine", "-m", "手元だけ");
       await gitT(e.origin, "update-ref", "-d", "refs/heads/work");
       await e.git.fetch(e.place, "origin");
       expect(await gitT(e.clone, "for-each-ref", "--format=%(refname)", "refs/remotes")).toBe(
         "refs/remotes/origin/HEAD\nrefs/remotes/origin/main\nrefs/remotes/origin/other",
       );
       expect((await e.git.inspect(e.place, own)).seen).toBeUndefined();
+      // 手元のタグは消さず、本体の .git に置いたものも残さない
+      expect(await gitT(e.clone, "tag")).toBe("mine\nv9");
+      expect(await gitT(e.clone, "symbolic-ref", "refs/remotes/origin/HEAD")).toBe("refs/remotes/origin/main");
+      await gitT(e.clone, "fsck", "--strict");
     },
     timeout,
   );
@@ -387,6 +401,41 @@ describe.skipIf(!usable)("HostGit", () => {
       timeout,
     );
 
+    // 確かめ(layoutOf)のあとで差し替えられた形にする。
+    test.skipIf(!jail)(
+      "参照の置き場が外へのリンクに差し替わっても、外のファイルは変わらない",
+      async () => {
+        const sha = await commit("a");
+        const outside = path.join(e.root, "outside");
+        mkdirSync(outside);
+        const files = { gone: `${sha}\n`, log: "大事\n" };
+        for (const [n, text] of Object.entries(files)) writeFileSync(path.join(outside, n), text);
+        const refs = path.join(gitDir(), "refs", "remotes", "origin");
+        const logs = path.join(gitDir(), "logs", "refs", "remotes", "origin");
+        const swap = (): void => {
+          rmSync(refs, { recursive: true, force: true });
+          symlinkSync(outside, refs);
+          mkdirSync(logs, { recursive: true });
+          rmSync(path.join(logs, "work"), { force: true });
+          symlinkSync(path.join(outside, "log"), path.join(logs, "work"));
+        };
+        const inner = e.git as unknown as { net: (...a: unknown[]) => Promise<string> };
+        const net = inner.net.bind(e.git);
+        inner.net = async (...a) => {
+          swap();
+          return net(...a);
+        };
+        await e.git.push(e.place, own, sha, undefined);
+        await caught(e.git.fetch(e.place, "origin"));
+        expect(await remoteSha("work")).toBe(sha);
+        const left = Object.fromEntries(
+          readdirSync(outside).map((n) => [n, readFileSync(path.join(outside, n), "utf8")]),
+        );
+        expect(left).toEqual(files);
+      },
+      timeout,
+    );
+
     test(
       "エージェントの書ける場所から来た設定は断る。まだ無いファイルでも、条件に合わなくても",
       async () => {
@@ -420,7 +469,7 @@ describe.skipIf(!usable)("HostGit", () => {
         user(`[url "ext::${t} "]\n\tinsteadOf = zz:\n`);
         await caught(e.git.fetch(e.place, "origin"));
         expect(existsSync(e.ran)).toBe(false);
-        const strict = new HostGit(fspath.newAbs(e.state), []);
+        const strict = new HostGit(fspath.newAbs(e.state), [], undefined, jail);
         await gitT(e.clone, "remote", "set-url", "origin", e.origin);
         expect((await caught(strict.fetch(e.place, "origin"))).message).toContain("not allowed");
       },
@@ -459,7 +508,7 @@ describe.skipIf(!usable)("HostGit", () => {
       delete process.env["GIT_SSH_COMMAND"];
       user(`[core]\n\tsshCommand = ${t}\n`);
       await gitT(e.clone, "remote", "set-url", "origin", "git@example.invalid:x/y");
-      const ssh = new HostGit(fspath.newAbs(e.state), []);
+      const ssh = new HostGit(fspath.newAbs(e.state), [], undefined, jail);
       await caught(ssh.inspect(e.place, own));
       await caught(ssh.fetch(e.place, "origin"));
       await caught(ssh.push(e.place, own, await gitT(e.wt, "rev-parse", "HEAD"), undefined));

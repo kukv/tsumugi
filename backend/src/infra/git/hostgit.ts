@@ -2,8 +2,11 @@
 // worktree と本体の refs・objects・index はエージェントが書けるので、そこに仕込まれた命令(hooks、設定、filter など)を動かさない。
 // - 作業ファイルに触れる命令(status・diff・add・commit)は流さない。
 // - 調べるのと push は、hooks も設定も無い空の置き場(neutral)から、objects と index だけを借りて流す。
-// - 参照を書く fetch と update-ref は、HEAD と commondir だけの置き場(linked)から流す。git は commondir を 1 段しかたどらないので、
+// - 本体の参照は、HEAD と commondir だけの置き場(linked)から読み書きする。git は commondir を 1 段しかたどらないので、
 //   途中で本体の .git に commondir を仕込まれても、別の置き場には移らない。hooks は切る。
+// - 本体に書く git(写しと update-ref)は bubblewrap で包み、本体の .git の外に書けなくする。refs・logs・objects の下に
+//   外へのリンクを張られると、git がたどって、外のファイルを書き換えたり消したりするため。
+//   鍵と通信の要る取得は、包まずに tsumugi の置き場(inbox)で済ませ、本体へは手元だけで写す。
 import { access, constants, lstat, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { HostGit as AppHostGit, Place } from "../../app/task/publish";
@@ -20,6 +23,8 @@ const origin = "origin";
 const localTimeout = 60_000;
 // origin とやり取りする git を待つ上限。1Password の承認を待つことがある。
 const networkTimeout = 180_000;
+// 置き場の HEAD。何も指さない。
+const noBranch = "ref: refs/heads/tsumugi\n";
 // 何も指さない SHA。
 const zeroSha = "0".repeat(40);
 // 新しい本物かを見るファイルの数の上限(身代わりの名前のフォルダに、たくさん入っていても待たせない)。
@@ -27,6 +32,7 @@ const maxSkipped = 20;
 
 // 1 回の操作で使う置き場。
 type Work = {
+  readonly tmp: string;
   readonly layout: Layout;
   readonly settings: Settings;
   readonly neutral: Readonly<Record<string, string>>;
@@ -40,13 +46,15 @@ export class HostGit implements AppHostGit {
   private readonly dir: string;
   private readonly tools: readonly string[];
   private readonly protocols: string;
+  private readonly jail: boolean;
 
   // dir は tsumugi の置き場(エージェントは書けない)。tools は、worktree のほかにエージェントが書ける場所。
-  // protocols は使ってよいつなぎ方(テストで file を足す)。
-  constructor(dir: fspath.Abs, tools: readonly string[], protocols = "ssh:https") {
+  // protocols は使ってよいつなぎ方(テストで file を足す)。jail は、本体に書く git を bubblewrap で包むか(bubblewrap の無い所のテストでだけ外す)。
+  constructor(dir: fspath.Abs, tools: readonly string[], protocols = "ssh:https", jail = true) {
     this.dir = dir.toString();
     this.tools = tools;
     this.protocols = protocols;
+    this.jail = jail;
   }
 
   // settings は、worktree で効く利用者の設定を、出どころを確かめて読む。
@@ -102,7 +110,7 @@ export class HostGit implements AppHostGit {
       try {
         if (target.kind === "branch") {
           const name = `refs/remotes/${origin}/${target.name.toString()}`;
-          await this.git(w.linked, noHooks(w.settings), ["update-ref", "--no-deref", name, sha]);
+          await this.write(w, ["update-ref", "--no-deref", name, sha]);
         }
         await this.writeSeen(p, { ...(await this.readSeen(p)), [ref]: sha });
       } catch (e) {
@@ -121,10 +129,36 @@ export class HostGit implements AppHostGit {
       requireUrl(url);
       // 先に聞く。あとで聞くと、取得のあとに進んだ値を「見た」ことにしてしまう
       const seen = remote === origin ? await this.lsRemote(w, pushUrl(w.settings), signal) : undefined;
-      const args = ["fetch", "--prune", "--no-recurse-submodules", "--no-auto-maintenance", "--no-write-fetch-head"];
-      await this.net(w.linked, w.settings, [...args, "--", remote], signal, noHooks(w.settings));
+      await this.receive(w, remote, url, signal);
       if (seen !== undefined) await this.writeSeen(p, Object.fromEntries(seen.refs));
     });
+  }
+
+  // receive は remote から inbox に取得し、本体に写す。
+  // 今ある参照を先に写しておくので、もう手元にあるものは送らせず、消えたブランチも分かる。
+  private async receive(w: Work, remote: string, url: string, signal?: AbortSignal): Promise<void> {
+    const inbox = path.join(w.tmp, "inbox");
+    await mkdir(path.join(inbox, "refs"), { recursive: true });
+    await mkdir(path.join(inbox, "objects", "info"), { recursive: true });
+    await writeFile(path.join(inbox, "HEAD"), noBranch);
+    await writeFile(path.join(inbox, "objects", "info", "alternates"), `${path.join(w.layout.commonDir, "objects")}\n`);
+    // 記号参照(origin/HEAD)は、取得しても消しても変わらないので写さない
+    const format = "--format=%(if)%(symref)%(then)%(else)%(objectname) %(refname)%(end)";
+    const refs = await this.git(w.linked, noHooks(w.settings), ["for-each-ref", format], signal);
+    await writeFile(path.join(inbox, "packed-refs"), refs.replace(/^\n/gm, ""));
+    const { GIT_OBJECT_DIRECTORY: _, ...env } = w.neutral;
+    const specs = w.settings.all(`remote.${remote}.fetch`);
+    const tagOpt = w.settings.get(`remote.${remote}.tagopt`);
+    const args = ["fetch", "--prune", "--no-recurse-submodules", "--no-auto-maintenance", "--no-write-fetch-head"];
+    if (tagOpt === "--no-tags" || tagOpt === "--tags") args.push(tagOpt);
+    await this.net({ ...env, GIT_DIR: inbox }, w.settings, [...args, "--", url, ...specs], signal);
+    // 写すのは取得した先の参照。タグは増えたものだけで、手元のタグは消さない
+    const dests = specs.flatMap((f) => (f.startsWith("^") ? [] : (f.split(":")[1] ?? "")) || []);
+    const copy = ["fetch", "--no-recurse-submodules", "--no-auto-maintenance", "--no-write-fetch-head", "--no-tags"];
+    if (dests.length > 0) {
+      await this.write(w, [...copy, "--prune", "--", inbox, ...dests.map((d) => `+${d}:${d}`)], signal);
+    }
+    await this.write(w, [...copy, "--", inbox, "refs/tags/*:refs/tags/*"], signal);
   }
 
   async skipped(p: Place, signal?: AbortSignal): Promise<string[]> {
@@ -160,7 +194,7 @@ export class HostGit implements AppHostGit {
       await mkdir(path.join(neutral, "refs"), { recursive: true });
       await mkdir(path.join(neutral, "objects"));
       await mkdir(linked);
-      for (const d of [neutral, linked]) await writeFile(path.join(d, "HEAD"), "ref: refs/heads/tsumugi\n");
+      for (const d of [neutral, linked]) await writeFile(path.join(d, "HEAD"), noBranch);
       await writeFile(path.join(linked, "commondir"), `${layout.commonDir}\n`);
       const env = {
         GIT_CONFIG_GLOBAL: "/dev/null",
@@ -170,6 +204,7 @@ export class HostGit implements AppHostGit {
         LC_ALL: "C",
       };
       return await fn({
+        tmp,
         layout,
         settings,
         neutral: { ...env, GIT_DIR: neutral, GIT_OBJECT_DIRECTORY: path.join(layout.commonDir, "objects") },
@@ -178,6 +213,20 @@ export class HostGit implements AppHostGit {
     } finally {
       await rm(tmp, { recursive: true, force: true });
     }
+  }
+
+  // write は、本体の参照と objects を書く git を、本体の .git の外に書けないようにして流す。鍵も通信も要らないものだけにする。
+  // .git の直下は、packed-refs の置き換えのために開け、ほかの git に命令や指し先を読ませるものは塞ぐ。
+  private write(w: Work, args: readonly string[], signal?: AbortSignal): Promise<string> {
+    const env = { ...w.linked, GIT_ALLOW_PROTOCOL: "file", ...configEnv(noHooks(w.settings)) };
+    if (!this.jail) return exec(env, args, localTimeout, signal);
+    const common = w.layout.commonDir;
+    const closed = ["HEAD", "commondir", "config", "config.worktree", "hooks", "index", "modules", "worktrees"].flatMap(
+      (n) => ["--ro-bind-try", path.join(common, n), path.join(common, n)],
+    );
+    const jail = ["--die-with-parent", "--unshare-net", "--ro-bind", "/", "/", "--dev-bind", "/dev", "/dev"];
+    const open = ["--bind", w.tmp, w.tmp, "--bind", common, common];
+    return exec(env, args, localTimeout, signal, undefined, [...jail, ...open, ...closed, "--", "git"]);
   }
 
   // git は手元だけで終わる git を流す。commit-graph はエージェントが書けて親を偽れるので使わない。
@@ -310,6 +359,7 @@ export class HostGit implements AppHostGit {
 }
 
 // exec は git を流して標準出力を返す。0 以外で終わったら、git の理由を ConflictError で投げる。
+// jail は、git を包む bwrap の引数。
 // cat-file --batch の出力は、長さをバイトで数えて切り分けるので latin1 で読む。
 async function exec(
   env: Readonly<Record<string, string>>,
@@ -317,11 +367,12 @@ async function exec(
   ms: number,
   signal: AbortSignal | undefined,
   stdin?: string,
+  jail?: readonly string[],
 ): Promise<string> {
   const batch = args.includes("--batch");
   let r: proc.RunResult;
   try {
-    r = await proc.run("git", args, {
+    r = await proc.run(jail === undefined ? "git" : "bwrap", [...(jail ?? []), ...args], {
       cwd: env["GIT_DIR"] ?? "/",
       env,
       signal: withTimeout(signal, ms),

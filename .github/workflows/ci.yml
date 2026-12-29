@@ -206,6 +206,11 @@ jobs:
           npm pack --silent "${CLAUDE_PACKAGE}@${version}" && tar xzf ./*.tgz
           "${GITHUB_WORKSPACE}/.github/scripts/test-git-guard.sh" "${PWD}/package/claude"
 
+      # 本体に書く git を bubblewrap で包むところは、bubblewrap のあるここでだけ確かめる
+      - name: Test host git with bubblewrap
+        if: always() && runner.os == 'Linux'
+        run: bwrap --unshare-net --ro-bind / / true && bun test src/infra/git/hostgit.test.ts
+
       - name: Test signing relay
         if: always()
         run: ../.github/scripts/test-git-guard.sh "${RUNNER_TEMP}/claude/package/claude" git-relay.ts
