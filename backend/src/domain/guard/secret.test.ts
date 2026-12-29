@@ -168,9 +168,12 @@ describe("secretTargets", () => {
     expect(unix("Glob", { pattern: "*/a..b" })).toEqual([tree("/repo")]);
   });
 
-  test.each(["C:*", "c:x"])("Glob の pattern: Windows のドライブの相対で / が無ければ undefined: %s", (pattern) => {
-    expect(win("Glob", { pattern })).toBeUndefined();
-  });
+  test.each(["C:*", "c:x", "C:**/key", "C:*/x", "C:[a]/x"])(
+    "Glob の pattern: Windows のドライブの相対は undefined: %s",
+    (pattern) => {
+      expect(win("Glob", { pattern })).toBeUndefined();
+    },
+  );
 
   test.each(["*/../../x", "a/{..,b}/x", "a/{b,..}", "*/.."])(
     "Glob の pattern の記号より後ろに .. があれば undefined: %s",

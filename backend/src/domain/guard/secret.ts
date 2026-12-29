@@ -112,7 +112,7 @@ function searchTargets(
     return undefined;
   }
   // C:* のようなドライブの相対は、どこを探すか分からない
-  if (style === "windows" && /^[A-Za-z]:[^/\\]*$/.test(pattern)) {
+  if (style === "windows" && /^[A-Za-z]:(?![/\\])/.test(pattern)) {
     return undefined;
   }
   const folder = globFolder(canon(style, pattern));
