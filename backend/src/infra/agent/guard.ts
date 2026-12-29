@@ -31,6 +31,10 @@ const scopedTools: readonly string[] = [
   "Agent",
 ];
 
+// 調べるパスの要素の数の合計の上限。実パスは要素ごとに fs を引くので、多すぎると判定が終わらない。
+// 4096 文字のパスでも 2000 要素ほどで、ふつうの入力はこれに届かない。
+const maxElements = 50_000;
+
 // コマンドを流す道具。パスは取り出せないので、コマンドの字面を見る。
 const shellTools: readonly string[] = ["Bash", "PowerShell", "Monitor"];
 
@@ -118,6 +122,13 @@ async function secretDenial(
     for (const form of forms) {
       paths.set(form, covers || paths.get(form) === true);
     }
+  }
+  let elements = 0;
+  for (const p of paths.keys()) {
+    elements += p.split(/[/\\]/).length;
+  }
+  if (elements > maxElements) {
+    return reasonUnreadable;
   }
   for (const [p, covers] of paths) {
     signal?.throwIfAborted();

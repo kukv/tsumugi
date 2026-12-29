@@ -5,7 +5,7 @@ import path from "node:path";
 import * as fspath from "../../domain/fspath/fspath";
 import { type GuardScope, reasonSecret } from "../../domain/guard/guard";
 import { run } from "../proc/proc";
-import { canonicalPath, checkTool, detached, resolveRealPath } from "./guard";
+import { canonicalPath, checkTool, detached, reasonUnreadable, resolveRealPath } from "./guard";
 import {
   cannotSymlink,
   cleanup,
@@ -670,6 +670,34 @@ describe.each(secretRoles)("守るフォルダ: %s", (_role, make) => {
   ])("前後に空白のあるパスも拒否: %s", async (_n, calls) => {
     const e = secretSetup();
     await expectDenied(e, calls(e));
+  });
+
+  const relativeKey = path.join("..", "データ", "dev.kukv.tsumugi", "remote", "key");
+  test.each<[string, (e: Setup) => Call]>([
+    ["改行と .. の相対パス", () => ["Artifact", { file_path: `x\n/../${relativeKey}` }]],
+    ["改行と .. の絶対パス", (e) => ["Artifact", { file_path: `${e.support}/x\n/../remote/key` }]],
+    ["NUL と .. の相対パス", () => ["Artifact", { file_path: `x\0/../${relativeKey}` }]],
+    ["/ を重ねた絶対パス", (e) => ["Artifact", { file_path: `${e.support}${"/".repeat(5000)}remote/key` }]],
+    ["./ を重ねた相対パス", () => ["Artifact", { file_path: `${"./".repeat(3000)}${relativeKey}` }]],
+    ["キー名が鍵のパス", (e) => ["mcp__x__y", { files: { [e.key]: "a" } }]],
+  ])("知らない道具の変わった書き方も拒否: %s", async (_n, call) => {
+    const e = secretSetup();
+    await expectDenied(e, [call(e)]);
+  });
+
+  test("知らない道具の、改行のある普通の文章は通る", async () => {
+    const e = secretSetup();
+    const line = "- backend/src/a.ts の // コメントと ../docs/design.md を直す。\n";
+    await expectAllowed(e, [
+      ["mcp__tsumugi__ws_msg", { to: "lead", text: line.repeat(400) }],
+      ["mcp__tsumugi__ws_msg", { to: "lead", text: `直した所:\n${line.repeat(3)}\n以上です。` }],
+    ]);
+  });
+
+  test("調べるパスの要素が多すぎる入力は読めないとして拒否", async () => {
+    const e = secretSetup();
+    const list = Array.from({ length: 30 }, (_, i) => `${"a/".repeat(2000)}${i}`);
+    expect(await checkTool(make(e), "mcp__x__y", { list }, e.wt)).toEqual({ deny: true, reason: reasonUnreadable });
   });
 
   test("cwd が守るフォルダの中なら、どの道具も拒否", async () => {

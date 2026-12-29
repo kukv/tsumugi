@@ -1,7 +1,7 @@
 // 道具の呼び出しが、守るフォルダ(別の PC とつなぐ鍵の置き場所)に触れるかの判定。
 // ファイルシステムには触れない。実パスに解くのは呼び出し側。
 import { dirPrefix } from "./parts";
-import { canon, isAbs, isRelative, key, type PathStyle } from "./pathstyle";
+import { canon, cleanSlash, isAbs, isRelative, key, type PathStyle } from "./pathstyle";
 
 export const reasonSecret =
   "tsumugi: リモート接続の鍵の置き場所には触れません。探す範囲に含まれるときは、範囲を狭めてください。";
@@ -9,7 +9,7 @@ export const reasonSecret =
 // path は解決する前のパス。covers なら、守るフォルダを含む親を指しても断る。
 export type SecretTarget = { readonly path: string; readonly covers: boolean };
 
-// これより長い文字列は、パスと見ない
+// これより長い文字列は、字面でたたんで短くならなければパスと見ない
 const maxPathLength = 4096;
 
 // 道具の入力から調べるパスを取り出す。undefined は「読めない」(拒否する)。
@@ -28,7 +28,7 @@ export function secretTargets(
     case "Write":
     case "MultiEdit":
     case "NotebookEdit":
-      return fileTargets(input, cwd, home, style);
+      return fileTargets(tool, input, cwd, home, style);
     case "Grep":
     case "Glob":
     case "LS":
@@ -67,8 +67,15 @@ export function mentionsSecret(text: string, secret: string, style: PathStyle): 
   });
 }
 
-function fileTargets(input: unknown, cwd: string, home: string, style: PathStyle): SecretTarget[] | undefined {
-  if (!isObject(input)) {
+function fileTargets(
+  tool: string,
+  input: unknown,
+  cwd: string,
+  home: string,
+  style: PathStyle,
+): SecretTarget[] | undefined {
+  // Read はあとの判定が無いので、file_path が無ければ読めないとする。書き込みの道具は、範囲の判定が断る
+  if (!isObject(input) || (tool === "Read" && input["file_path"] === undefined)) {
     return undefined;
   }
   const targets: SecretTarget[] = [];
@@ -165,21 +172,29 @@ function globFolder(pattern: string): string | undefined {
   return /^([A-Za-z]:)?\/$/.test(head) ? head : head.replace(/\/$/, "");
 }
 
-// 入力の形を知らない道具は、入れ子の中の文字列を 1 つずつパスとみなす。
+// 入力の形を知らない道具は、入れ子の中の文字列とキー名を 1 つずつパスとみなす。
 function stringTargets(input: unknown, cwd: string, home: string, style: PathStyle): SecretTarget[] {
-  if (typeof input !== "string") {
-    return typeof input === "object" && input !== null
-      ? Object.values(input).flatMap((v) => stringTargets(v, cwd, home, style))
-      : [];
+  if (typeof input === "string") {
+    return trimForms(input).flatMap((s) => stringTarget(s, cwd, home, style));
   }
-  return trimForms(input).flatMap((s) => stringTarget(s, cwd, home, style));
+  if (Array.isArray(input)) {
+    return input.flatMap((v) => stringTargets(v, cwd, home, style));
+  }
+  return isObject(input) ? Object.entries(input).flatMap((e) => stringTargets(e, cwd, home, style)) : [];
 }
 
 function stringTarget(input: string, cwd: string, home: string, style: PathStyle): SecretTarget[] {
-  if (input === "" || input.length > maxPathLength || input.includes("\n") || input.includes("\0")) {
+  if (input === "") {
     return [];
   }
-  const p = fromCygdrive(style, fromFileUrl(input, style));
+  let p = fromCygdrive(style, fromFileUrl(input, style));
+  // 改行や NUL があっても、.. で打ち消せるので全体を 1 つのパスとする。長いものは、/ の重なりや . と .. をたたんで縮める
+  if (p.length > maxPathLength) {
+    p = cleanSlash(canon(style, p));
+    if (p.length > maxPathLength) {
+      return [];
+    }
+  }
   // 根そのものは、区切りの文字などとしてよく現れるので飛ばす
   if (/^(\/+|[A-Za-z]:\/*)$/.test(stripDevicePrefix(style, canon(style, p)))) {
     return [];

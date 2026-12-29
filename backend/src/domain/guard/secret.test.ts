@@ -118,8 +118,8 @@ describe("secretTargets", () => {
     expect(unix("Write", { file_path: "/s/k\n" })).toEqual([file("/s/k\n"), file("/s/k")]);
     expect(unix("Grep", { path: " /s" })).toEqual([tree("/repo/ /s"), tree("/s")]);
     expect(unix("LS", { path: "/s " })).toEqual([tree("/s "), tree("/s")]);
-    expect(unix("mcp__x__y", { p: " /s/k " })).toEqual([tree("/repo/ /s/k "), tree("/s/k")]);
-    expect(unix("mcp__x__y", { p: "/s/k\n" })).toEqual([tree("/s/k")]);
+    expect(unix("mcp__x__y", { p: " /s/k " })).toEqual([tree("/repo/p"), tree("/repo/ /s/k "), tree("/s/k")]);
+    expect(unix("mcp__x__y", { p: "/s/k\n" })).toEqual([tree("/repo/p"), tree("/s/k\n"), tree("/s/k")]);
     expect(unix("Glob", { path: "/p", pattern: " /s/*" })).toEqual([tree("/p"), tree("/p/ /s"), tree("/s")]);
     expect(unix("Glob", { path: " /p", pattern: "a/*" })).toEqual([
       tree("/repo/ /p"),
@@ -132,7 +132,7 @@ describe("secretTargets", () => {
   test("空白だけの path は、検索の道具では cwd、ほかの道具では飛ばす", () => {
     expect(unix("Grep", { path: "  " })).toEqual([tree("/repo/  "), tree("/repo")]);
     expect(unix("Read", { file_path: "  " })).toEqual([file("/repo/  ")]);
-    expect(unix("mcp__x__y", { p: "\n" })).toEqual([]);
+    expect(unix("mcp__x__y", "\n")).toEqual([tree("/repo/\n")]);
   });
 
   test("空白を除いた形が読めなければ undefined", () => {
@@ -146,14 +146,18 @@ describe("secretTargets", () => {
     expect(win("Read", { file_path: "/cygdrive/c/x" })).toEqual([file("C:/x")]);
     expect(win("Grep", { path: "/cygdrive/c" })).toEqual([tree("C:/")]);
     expect(win("Glob", { pattern: "/cygdrive/c/x/*" })).toEqual([tree("C:/repo"), tree("C:/x")]);
-    expect(win("mcp__x__y", { p: "/cygdrive/D/x" })).toEqual([tree("D:/x")]);
-    expect(win("mcp__x__y", { p: "/cygdrive/c/" })).toEqual([]);
+    expect(win("mcp__x__y", ["/cygdrive/D/x"])).toEqual([tree("D:/x")]);
+    expect(win("mcp__x__y", ["/cygdrive/c/"])).toEqual([]);
     expect(win("Read", { file_path: "/cygdrive/cc/x" })).toEqual([file("/cygdrive/cc/x")]);
     expect(unix("Read", { file_path: "/cygdrive/c/x" })).toEqual([file("/cygdrive/c/x")]);
   });
 
-  test("file_path が無ければ空", () => {
-    expect(unix("Read", {})).toEqual([]);
+  test("Read は file_path が無ければ undefined、書き込みの道具は空", () => {
+    expect(unix("Read", {})).toBeUndefined();
+    expect(unix("Read", { notebook_path: "/a" })).toBeUndefined();
+    for (const tool of ["Edit", "Write", "MultiEdit", "NotebookEdit"]) {
+      expect(unix(tool, {})).toEqual([]);
+    }
   });
 
   test.each([
@@ -226,40 +230,59 @@ describe("secretTargets", () => {
   });
 
   test("ほかの道具は、入れ子の中の文字列をすべて読む", () => {
-    expect(unix("Artifact", { files: { a: "/s/k" }, root: "/r" })).toEqual([tree("/s/k"), tree("/r")]);
-    expect(unix("mcp__x__y", { list: [{ p: "rel" }, "~/a"] })).toEqual([tree("/repo/rel"), tree("/Users/me/a")]);
+    expect(unix("Artifact", { files: { a: "/s/k" }, root: "/r" })).toEqual(
+      ["/repo/files", "/repo/a", "/s/k", "/repo/root", "/r"].map(tree),
+    );
+    expect(unix("mcp__x__y", { list: [{ p: "rel" }, "~/a"] })).toEqual(
+      ["/repo/list", "/repo/p", "/repo/rel", "/Users/me/a"].map(tree),
+    );
     expect(unix("mcp__x__y", "/a")).toEqual([tree("/a")]);
+  });
+
+  test("ほかの道具は、キー名も値と同じに読む", () => {
+    expect(unix("mcp__x__y", { "/s/k": 1, "~/a": null })).toEqual([tree("/s/k"), tree("/Users/me/a")]);
   });
 
   test.each([3, null, undefined, {}])("ほかの道具は、どんな形の入力でも undefined にしない: %j", (input) => {
     expect(unix("mcp__x__y", input)).toEqual([]);
   });
 
-  test("ほかの道具の文字列でない項目は無視する", () => {
-    expect(unix("mcp__x__y", { command: 3, file_path: null })).toEqual([]);
+  test("ほかの道具の文字列でない値は無視する", () => {
+    expect(unix("mcp__x__y", [3, null, true])).toEqual([]);
   });
 
   test("ほかの道具の file:// は外して、% を解く", () => {
-    expect(unix("mcp__x__y", { uri: "file:///a/b%20c" })).toEqual([tree("/a/b c")]);
-    expect(unix("mcp__x__y", { uri: "file://localhost/a" })).toEqual([tree("/a")]);
-    expect(unix("mcp__x__y", { uri: "file:///a/100%" })).toEqual([tree("/a/100%")]);
-    expect(win("mcp__x__y", { uri: "file:///C:/x" })).toEqual([tree("C:/x")]);
-    expect(win("mcp__x__y", { uri: "file://C:/x" })).toEqual([tree("C:/x")]);
-    expect(win("mcp__x__y", { uri: "file:/C:/x" })).toEqual([tree("C:/x")]);
+    expect(unix("mcp__x__y", ["file:///a/b%20c"])).toEqual([tree("/a/b c")]);
+    expect(unix("mcp__x__y", ["file://localhost/a"])).toEqual([tree("/a")]);
+    expect(unix("mcp__x__y", ["file:///a/100%"])).toEqual([tree("/a/100%")]);
+    expect(win("mcp__x__y", ["file:///C:/x"])).toEqual([tree("C:/x")]);
+    expect(win("mcp__x__y", ["file://C:/x"])).toEqual([tree("C:/x")]);
+    expect(win("mcp__x__y", ["file:/C:/x"])).toEqual([tree("C:/x")]);
   });
 
   test("ほかの道具の / が 1 つの file: も外す", () => {
-    expect(unix("mcp__x__y", { uri: "file:/a/b%20c" })).toEqual([tree("/a/b c")]);
+    expect(unix("mcp__x__y", ["file:/a/b%20c"])).toEqual([tree("/a/b c")]);
   });
 
   test("ほかの道具の file: の壊れた % があっても、正しい %XX は解く", () => {
-    expect(unix("mcp__x__y", { uri: "file:///a%20b/100%/%E3%81%82%zz" })).toEqual([tree("/a b/100%/あ%zz")]);
+    expect(unix("mcp__x__y", ["file:///a%20b/100%/%E3%81%82%zz"])).toEqual([tree("/a b/100%/あ%zz")]);
   });
 
   test("ほかの道具の、パスと見ない文字列は飛ばす", () => {
-    const input = ["a\nb", "a\0b", `/${"a".repeat(4096)}`, "", "/", "//", "~other says", "file:///"];
+    const input = [`/${"a".repeat(4096)}`, "", "/", "//", "/".repeat(5000), "~other says", "file:///"];
     expect(unix("mcp__x__y", input)).toEqual([]);
     expect(win("mcp__x__y", ["C:\\", "c:/", "/c/", "\\", "\\\\?\\C:\\"])).toEqual([]);
     expect(unix("mcp__x__y", `/${"a".repeat(4095)}`)).toHaveLength(1);
+  });
+
+  test("ほかの道具は、改行や NUL があっても、全体を 1 つのパスとして読む", () => {
+    expect(unix("mcp__x__y", ["a\nb", "a\0b"])).toEqual([tree("/repo/a\nb"), tree("/repo/a\0b")]);
+  });
+
+  test("ほかの道具の 4096 文字を超える文字列は、字面でたたんで短くなれば読む", () => {
+    expect(unix("mcp__x__y", `${"/".repeat(5000)}s/k`)).toEqual([tree("/s/k")]);
+    expect(unix("mcp__x__y", `${"./".repeat(3000)}../x`)).toEqual([tree("/repo/../x")]);
+    expect(unix("mcp__x__y", `/s/${"a/../".repeat(2000)}k`)).toEqual([tree("/s/k")]);
+    expect(win("mcp__x__y", `C:\\s${"\\".repeat(5000)}k`)).toEqual([tree("C:/s/k")]);
   });
 });
