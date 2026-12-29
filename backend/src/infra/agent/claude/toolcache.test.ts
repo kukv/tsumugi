@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { ConflictError } from "../../../domain/errors";
 import { run } from "../../proc/proc";
 import { removeTemps, tempDir, tempToolCache } from "./testutil.test";
 import { envScript, prepareToolCache } from "./toolcache";
@@ -44,14 +45,35 @@ describe("prepareToolCache", () => {
     expect(readFileSync(t.envFile, "utf8")).toBe(envScript(t.dir, ""));
   });
 
+  test("相対パスの利用者のファイルは読み込ませない", async () => {
+    const t = tempToolCache();
+    await prepareToolCache(t, "env.sh");
+    expect(readFileSync(t.envFile, "utf8")).toBe(envScript(t.dir, ""));
+  });
+
+  test.skipIf(process.platform === "win32")("置き場がリンクなら断る", async () => {
+    const t = tempToolCache();
+    const real = `${t.dir}-real`;
+    mkdirSync(real);
+    symlinkSync(real, t.dir);
+    const err = await prepareToolCache(t, "").catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ConflictError);
+    expect((err as Error).message).toBe(
+      `いまの状態ではできません: エージェント用の道具のキャッシュを用意できません: ${t.dir} がフォルダではありません`,
+    );
+    expect(existsSync(t.envFile)).toBe(false);
+  });
+
   test("置き場を作れなければ投げる", async () => {
     const file = path.join(tempDir(), "file");
     writeFileSync(file, "");
     const err = await prepareToolCache({ dir: path.join(file, "x"), envFile: `${file}.sh` }, "").catch(
       (e: unknown) => e,
     );
-    expect(err).toBeInstanceOf(Error);
+    expect(err).toBeInstanceOf(ConflictError);
     const { cause, message } = err as Error;
-    expect(message).toBe(`エージェント用の道具のキャッシュを用意できません: ${(cause as Error).message}`);
+    expect(message).toBe(
+      `いまの状態ではできません: エージェント用の道具のキャッシュを用意できません: ${(cause as Error).message}`,
+    );
   });
 });
