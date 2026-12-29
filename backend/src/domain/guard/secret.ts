@@ -17,17 +17,21 @@ const expands = /[*?[{$`]/;
 // (~、変数、相対、WSL から見た /mnt/c の下)。大文字と小文字は区別しない。
 // 親そのものを指すものと、親の下をワイルドカード・変数・.. で指すものも、secret に届きうるので指すとみなす。
 // 親の下の別の名前をはっきり書いたもの(attachments/ など)は指さない。
+// 親の名前をワイルドカードで書いたものは、当たりうる形なら指すとみなす(mayExpandTo)。
 // シェルの構文解析はしない(最善努力)。スクリプトや変数で組み立てたパスと、もっと上のフォルダからの再帰は見つけられない。
 export function mentionsSecret(text: string, secret: string): boolean {
-  const elems = secret.split(/[/\\]/).filter((e) => e !== "");
-  const name = toLower(elems.at(-1) ?? "");
-  const parent = toLower(elems.at(-2) ?? "");
+  const elems = toLower(secret)
+    .split(/[/\\]/)
+    .filter((e) => e !== "");
+  const name = elems.at(-1) ?? "";
+  const parent = elems.at(-2) ?? "";
   if (name === "" || parent === "") return true;
   const plain = toLower(text.replaceAll("\\\n", "").replaceAll(/['"]/g, ""));
   // \ は、シェルの逃がしなら消え、Windows のパスなら区切りになる。どちらかは決めずに両方で見る
-  return [plain.replaceAll("\\", ""), plain.replaceAll("\\", "/")].some((t) =>
-    mentions(t.replaceAll(/\/(?:\.?\/)+/g, "/"), parent, name),
-  );
+  return [plain.replaceAll("\\", ""), plain.replaceAll("\\", "/")].some((t) => {
+    const path = t.replaceAll(/\/(?:\.?\/)+/g, "/");
+    return mentions(path, parent, name) || mayExpandTo(path, elems);
+  });
 }
 
 function mentions(text: string, parent: string, name: string): boolean {
@@ -49,6 +53,64 @@ function mentions(text: string, parent: string, name: string): boolean {
     if (before.endsWith("/") ? !before.endsWith("/logs/") : /(?:^|[\s;|&()])(?:cd|pushd)\s+$/.test(before)) return true;
   }
   return false;
+}
+
+// 決まりのとおりなら、鍵の置き場所の親のあるフォルダを指す環境変数。
+const supportVar = /\$(?:env:)?\{?(?:appdata|xdg_(?:data|config|state)_home)\b\}?|%appdata%/g;
+// 何にでも展開されうるもの(ほかの変数、コマンドの置き換え、波かっこ)。ワイルドカードの * とみなす。
+const anything = /\$\([^)]*\)|`[^`]*`|\$\{[^}]*\}|\$\w+|\{[^{}]*\}/g;
+const wildcards = /\[[^\]]*\]|[*?]/g;
+
+// mayExpandTo は、親の名前をワイルドカードで書いたパスが secret(elems はその要素)に当たりうるかを返す。
+// 親の名前の文字がほとんど無いもの(*/remote など)はふだんの書き方と見分けられないので、上のフォルダの並びも合うときだけ当たるとみなす。
+function mayExpandTo(text: string, elems: readonly string[]): boolean {
+  const name = elems.at(-1) ?? "";
+  const parent = elems.at(-2) ?? "";
+  const above = elems.slice(0, -2).map((e) => e.replace(/:$/, ""));
+  const plain = text.replaceAll(supportVar, () => above.at(-1) ?? "").replaceAll(anything, "*");
+  return plain.split(pathEnd).some((word) => {
+    const path = word.split("/");
+    return path.some((e, i) => {
+      if (e.search(wildcards) < 0 || !globMatches(e, parent)) return false;
+      const rest = path.slice(i + 1);
+      const child = (rest[0] ?? "").replace(/\.+$/, "");
+      if (child !== "" && !globMatches(child, name) && !rest.includes("..")) return false;
+      return literals(e) >= 5 || under(path.slice(0, e === "**" ? i + 1 : i), above);
+    });
+  });
+}
+
+// under は、パスの前の側の要素が、above の後ろの側と順に合うかを返す。名前の書いてある要素が 1 つは要る。
+// 空白のある名前は途中で切れているので、先頭の要素は後ろが合えばよい。~ と先頭の / より上は分からないので見ない。
+function under(path: readonly string[], above: readonly string[]): boolean {
+  let named = false;
+  for (let k = 1; k <= path.length && k <= above.length; k++) {
+    const e = path.at(-k) ?? "";
+    const want = above.at(-k) ?? "";
+    if (e === "" || e === "~") break;
+    // ** は何段でもよいので、その上に合う名前があればよい
+    if (e === "**") return above.includes(path.at(-k - 1) ?? "");
+    if (!globMatches(e, want) && !(k === path.length && want.endsWith(` ${e}`))) return false;
+    named ||= literals(e) > 0;
+  }
+  return named;
+}
+
+function literals(glob: string): number {
+  return glob.replaceAll(wildcards, "").length;
+}
+
+function globMatches(glob: string, name: string): boolean {
+  const source = glob
+    .replaceAll(/\*+/g, "*")
+    .split(/(\[[^\]]*\]|[*?])/)
+    .map((part) => {
+      if (part === "*") return ".*";
+      if (part === "?") return ".";
+      // かっこの中は、読み違えて通さないよう、どの 1 文字にも当たるとみなす
+      return /^\[.*\]$/.test(part) ? "." : part.replaceAll(/[.+^${}()|[\]\\]/g, "\\$&");
+    });
+  return new RegExp(`^${source.join("")}$`, "u").test(name);
 }
 
 // s の、end に当たる最初の文字より前を返す。
