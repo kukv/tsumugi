@@ -90,7 +90,7 @@ if (echo x >"${at("outside")}-$1") 2>/dev/null; then echo "場所=外" >>"$out";
 );
 const outer = at("bin", "outer-probe");
 writeFileSync(outer, `#!/bin/sh\nexec "${probe}" "$@"\n`);
-for (const f of [probe, outer, tools]) chmodSync(f, 0o755);
+for (const f of [probe, outer]) chmodSync(f, 0o755);
 process.env["PATH"] = `${at("bin")}:${process.env["PATH"] ?? ""}`;
 
 const { dir, envFile } = defaultToolCache();
@@ -131,6 +131,7 @@ say "専用: $(ls "${dir}" | tr '\\n' ' ')"
 say 最後まで
 `,
 );
+chmodSync(tools, 0o755);
 
 const hook = (name: string) => [{ hooks: [{ type: "command", command: `"${probe}" ${name}` }] }];
 const claudeDir = path.join(homedir(), ".claude");
