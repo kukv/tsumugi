@@ -1,16 +1,17 @@
 import { useId, useState } from "react";
 import { errorMessage } from "../../api/client";
 import { Button } from "../../ui/Button";
+import { CheckboxGroup } from "../../ui/CheckboxGroup";
 import { Dialog } from "../../ui/Dialog";
 import { ErrorState } from "../../ui/ErrorState";
 import { ErrorText } from "../../ui/ErrorText";
 import { Spinner } from "../../ui/Spinner";
 import { type Locations, LocationsFields, useLocationsReady } from "./LocationsFields";
-import { useSaveLocations, useSettings } from "./useSettings";
+import { useSaveLocations, useSetRemote, useSettings } from "./useSettings";
 
 type Props = { open: boolean; onOpenChange: (open: boolean) => void };
 
-// 設定(置き場所)。保存の失敗は欄の下に出す。
+// 設定(置き場所と、開発中の機能のオンオフ)。保存の失敗は欄の下に出す。
 // 置き場所は変えたときだけ保存する(変えても、すでにあるワークスペースやタスクのファイルは動かさない)
 export function SettingsDialog({ open, onOpenChange }: Props) {
   // 閉じている間は描かず、開くたびに保存されている値から始める
@@ -26,12 +27,19 @@ function SettingsContent({ onOpenChange }: { onOpenChange: (open: boolean) => vo
     repoRoots: settings.data?.repoRoots ?? [],
     workspaceRoot: settings.data?.workspaceRoot ?? "",
   };
+  // リモート接続も、変えるまでは null
+  const [editedRemote, setEditedRemote] = useState<boolean | null>(null);
+  const savedRemote = settings.data?.remote ?? false;
+  const remote = editedRemote ?? savedRemote;
   const locationsReady = useLocationsReady(locations);
   const saveLocations = useSaveLocations({ refreshOnError: true });
-  const pending = saveLocations.isPending;
+  const setRemote = useSetRemote();
+  const pending = saveLocations.isPending || setRemote.isPending;
+  const failed = saveLocations.error ?? setRemote.error;
   const submit = async () => {
     try {
       if (editedLocations) await saveLocations.mutateAsync(editedLocations);
+      if (remote !== savedRemote) await setRemote.mutateAsync(remote);
       onOpenChange(false);
     } catch {
       // 理由は欄の下に出す
@@ -73,7 +81,23 @@ function SettingsContent({ onOpenChange }: { onOpenChange: (open: boolean) => vo
           createNote="保存時に作成します"
           disabled={pending}
         />
-        {saveLocations.isError && <ErrorText>{errorMessage(saveLocations.error)}</ErrorText>}
+        <CheckboxGroup
+          label="開発中の機能"
+          options={[
+            {
+              value: "remote",
+              label: "リモート接続",
+              description: "別の PC の tsumugi とつなぐ機能です。まだ使えません",
+            },
+          ]}
+          value={remote ? ["remote"] : []}
+          onValueChange={(value) => {
+            setEditedRemote(value.includes("remote"));
+            if (setRemote.isError) setRemote.reset();
+          }}
+          disabled={pending}
+        />
+        {failed && <ErrorText>{errorMessage(failed)}</ErrorText>}
       </form>
     );
   }

@@ -88,12 +88,49 @@ test("設定のダイアログでは、ワークスペースの置き場所が�
 test("何も変えずに保存すると、何も保存せずに閉じる", async () => {
   const user = userEvent.setup();
   const saveLocations = vi.fn(async () => {});
+  const setRemote = vi.fn(async () => {});
   const onOpenChange = vi.fn();
-  renderWithApi(<SettingsDialog open onOpenChange={onOpenChange} />, { api: fakeApi({ saveLocations }) });
+  renderWithApi(<SettingsDialog open onOpenChange={onOpenChange} />, { api: fakeApi({ saveLocations, setRemote }) });
   const dialog = await screen.findByRole("dialog", { name: "設定" });
   // 読み込み中は「保存」が押せないので、中身が出てから押す
   await within(dialog).findByRole("list", { name: "リポジトリの置き場所" });
   await user.click(within(dialog).getByRole("button", { name: "保存" }));
   await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
   expect(saveLocations).not.toHaveBeenCalled();
+  expect(setRemote).not.toHaveBeenCalled();
+});
+
+test.each([
+  ["オン", false, true],
+  ["オフ", true, false],
+])("リモート接続を%sにして保存できる", async (_, saved, on) => {
+  const user = userEvent.setup();
+  const saveLocations = vi.fn(async () => {});
+  const setRemote = vi.fn(async () => {});
+  const onOpenChange = vi.fn();
+  renderWithApi(<SettingsDialog open onOpenChange={onOpenChange} />, {
+    api: fakeApi({ settings: async () => ({ ...sampleSettings, remote: saved }), saveLocations, setRemote }),
+  });
+  const checkbox = await screen.findByRole("checkbox", { name: "リモート接続" });
+  expect(checkbox).toHaveProperty("checked", saved);
+
+  await user.click(checkbox);
+  await user.click(screen.getByRole("button", { name: "保存" }));
+
+  await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+  expect(setRemote).toHaveBeenCalledWith(on);
+  expect(saveLocations).not.toHaveBeenCalled();
+});
+
+test("リモート接続を保存できなければ、理由を出して閉じない", async () => {
+  const user = userEvent.setup();
+  const onOpenChange = vi.fn();
+  renderWithApi(<SettingsDialog open onOpenChange={onOpenChange} />, {
+    api: fakeApi({ setRemote: () => Promise.reject(new ApiError("internal", "予期しないエラーが起きました")) }),
+  });
+  await user.click(await screen.findByRole("checkbox", { name: "リモート接続" }));
+  await user.click(screen.getByRole("button", { name: "保存" }));
+
+  expect((await screen.findByRole("alert")).textContent).toBe("予期しないエラーが起きました");
+  expect(onOpenChange).not.toHaveBeenCalled();
 });

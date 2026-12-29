@@ -392,6 +392,7 @@ export class Service {
       repoRoots: st.locations?.repoRoots.map((r) => r.toString()) ?? [],
       workspaceRoot: st.locations?.workspaceRoot.toString() ?? "",
       ready: st.ready(),
+      remote: await this.d.settings.remoteEnabled(),
     };
   }
 
@@ -404,6 +405,11 @@ export class Service {
     const wsRoot = input.workspaceRoot === "" ? undefined : fspath.newAbs(input.workspaceRoot);
     const l = settings.newLocations(roots, wsRoot);
     await this.d.settings.saveLocations(l);
+  }
+
+  // setRemote はリモート接続のオンオフを保存する。
+  async setRemote(on: boolean): Promise<void> {
+    await this.d.settings.setRemote(on);
   }
 
   // checkLocation は置き場所の候補のフォルダがあるかと、その下のリポジトリの数を返す。無いフォルダは投げない。

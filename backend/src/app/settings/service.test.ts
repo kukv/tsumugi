@@ -4,6 +4,7 @@ import * as settings from "../../domain/settings/settings";
 import * as fspathtest from "../../fspathtest/fspathtest";
 import type { Dirs } from "./dirs";
 import type { Importer } from "./importer";
+import type { RemoteSwitch } from "./remote";
 import type { Repository } from "./repository";
 import { Service } from "./service";
 
@@ -42,6 +43,9 @@ class FakeDirs implements Dirs {
   }
 }
 
+// 置き場所のテストでは使わない。
+const remote: RemoteSwitch = { enabled: async () => false, save: async () => {} };
+
 function locations(): settings.Locations {
   return settings.newLocations([fspathtest.abs("/src")], fspathtest.abs("/w"));
 }
@@ -70,7 +74,7 @@ describe("TestSaveLocationsEnsuresWorkspaceRoot", () => {
     const r = new FakeRepository();
     const d = new FakeDirs(r);
     const importer = new FakeImporter(r);
-    await new Service({ r, d, importer }).saveLocations(l);
+    await new Service({ r, d, importer, remote }).saveLocations(l);
     expect(d.ensured).toEqual([l.workspaceRoot]);
     expect(d.savedAlready).toBe(false);
     expect(r.saved.ready()).toBe(true);
@@ -81,7 +85,7 @@ describe("TestSaveLocationsEnsuresWorkspaceRoot", () => {
     const r = new FakeRepository();
     const importer = new FakeImporter(r);
     const fail = new Error("mkdir");
-    await expect(new Service({ r, d: new FakeDirs(r, fail), importer }).saveLocations(l)).rejects.toBe(fail);
+    await expect(new Service({ r, d: new FakeDirs(r, fail), importer, remote }).saveLocations(l)).rejects.toBe(fail);
     expect(r.ok).toBe(false);
     expect(importer.savedAt).toEqual([]);
   });
@@ -90,7 +94,7 @@ describe("TestSaveLocationsEnsuresWorkspaceRoot", () => {
     const r = new FakeRepository();
     const fail = new Error("scan");
     await expect(
-      new Service({ r, d: new FakeDirs(r), importer: new FakeImporter(r, fail) }).saveLocations(l),
+      new Service({ r, d: new FakeDirs(r), importer: new FakeImporter(r, fail), remote }).saveLocations(l),
     ).rejects.toBe(fail);
     expect(r.saved.locations).toEqual(l);
   });

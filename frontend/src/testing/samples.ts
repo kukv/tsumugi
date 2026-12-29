@@ -769,6 +769,7 @@ export const sampleSettings: SettingsView = {
   repoRoots: ["/Users/me/ghq", "/Users/me/src"],
   workspaceRoot: "/Users/me/dev/workspaces",
   ready: true,
+  remote: false,
 };
 
 // 置き場所がまだ決まっていない(初回の設定画面を出す)

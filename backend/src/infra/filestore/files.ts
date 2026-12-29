@@ -6,7 +6,7 @@ import { errorText } from "../../domain/errors";
 export const dirPerm = 0o750;
 export const filePerm = 0o600;
 
-// FileOps は state.json・commands.json・models.json・applied.json・contexts/ を書くファイルの操作。テストで、一時ファイルを書いたあとの失敗を起こすために差し替える。
+// FileOps は state.json・commands.json・models.json・applied.json・remote.json・contexts/ を書くファイルの操作。テストで、一時ファイルを書いたあとの失敗を起こすために差し替える。
 export type FileOps = {
   readonly writeFile: (path: string, data: string, mode: number) => Promise<void>;
   readonly rename: (from: string, to: string) => Promise<void>;

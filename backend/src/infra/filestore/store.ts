@@ -10,6 +10,7 @@ import { ContextsRepository } from "./contexts";
 import { code, dirPerm, type FileOps, nodeFileOps, replaceFile, wrap } from "./files";
 import { ModelsRepository } from "./models";
 import { OutboxRepository } from "./outbox";
+import { RemoteRepository } from "./remote";
 import * as schema from "./schema";
 import { settingsRow, SettingsRepository } from "./settings";
 import { taskEntries, TaskRepository } from "./task";
@@ -39,7 +40,7 @@ function emptyState(): StateRow {
   return schema.parse(stateRow, { version: stateVersion });
 }
 
-// Store は state.json と events/ と commands.json と models.json と applied.json と contexts/ を持つ。読み書きは 1 本の Promise の列で直列にする
+// Store は state.json と events/ と commands.json と models.json と applied.json と remote.json と contexts/ を持つ。読み書きは 1 本の Promise の列で直列にする
 // (async のメソッドは await のところで入れ替わるので、読んでから書くまでを他の更新と取り合わない)。
 // open で作る。
 export class Store {
@@ -77,6 +78,9 @@ export class Store {
   }
   applied(): AppliedRepository {
     return new AppliedRepository(this);
+  }
+  remote(): RemoteRepository {
+    return new RemoteRepository(this);
   }
   contexts(): ContextsRepository {
     return new ContextsRepository(this);
