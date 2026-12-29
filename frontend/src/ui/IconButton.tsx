@@ -7,7 +7,7 @@ type Props = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "children"> & {
 };
 
 // 枠の無い 26px のボタン(閉じる など)。
-// React 18 は関数の部品の ref を props で渡さないので forwardRef で受ける(フォーカスを移す側と、Radix の asChild が使う)
+// ref は、フォーカスを移す側と、Radix の asChild が使う
 export const IconButton = forwardRef<HTMLButtonElement, Props>(function IconButton(
   { label, icon, type = "button", className, ...rest },
   ref,

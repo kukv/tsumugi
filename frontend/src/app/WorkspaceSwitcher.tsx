@@ -23,7 +23,7 @@ type Props = {
   onOpenChange: (open: boolean) => void;
   onPick: (machine: string, name: string) => void;
   onOpenDialog: (target: DialogTarget) => void;
-  buttonRef: RefObject<HTMLButtonElement>;
+  buttonRef: RefObject<HTMLButtonElement | null>;
 };
 
 const focusRing = "outline-none focus-visible:ring-2 focus-visible:ring-accent-ink";

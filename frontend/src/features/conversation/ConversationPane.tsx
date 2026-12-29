@@ -19,7 +19,7 @@ type Props = {
   task: TaskView;
   // 書きかけの文と添付。会話を移っても残るよう、外側が持つ
   drafts: Drafts;
-  composerRef: RefObject<HTMLTextAreaElement>;
+  composerRef: RefObject<HTMLTextAreaElement | null>;
 } & FocusRequest;
 
 // 選んだエージェントとの会話。上に時系列、下に入力欄。クローズ済みなら、入力欄の代わりに再開のボタンを出す
