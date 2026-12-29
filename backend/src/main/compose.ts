@@ -421,6 +421,8 @@ function probeOptions(cwd: fspath.Abs, pluginDir: fspath.Abs): StartOptions {
     allowedTools: [],
     disallowedTools: [],
     readable: [],
+    // モデルに道具を使わせない起動なので、塞ぐ所は要らない
+    hidden: [],
     guard: undefined,
     sandbox: undefined,
     tools: [],

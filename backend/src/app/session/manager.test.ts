@@ -1047,7 +1047,7 @@ describe("TestContextUsagePersists", () => {
 });
 
 describe("TestRefreshSandbox", () => {
-  const scope = (p: string): sandbox.Scope => ({ allowWrite: [fspathtest.abs(p)], denyWrite: [] });
+  const scope = (p: string): sandbox.Scope => ({ allowWrite: [fspathtest.abs(p)], denyWrite: [], denyRead: [] });
 
   test("動いていれば、いまのタスクで組み直した範囲を送る", async () => {
     const e = newEnv("");

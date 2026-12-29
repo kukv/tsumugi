@@ -46,14 +46,25 @@ export function sdkOptions(opts: StartOptions, parts: SdkParts): Options {
   if (opts.permissionMode !== "") o.permissionMode = opts.permissionMode as PermissionMode;
   const allowed = [...opts.allowedTools, ...opts.readable.map((d) => readRule(d.toString()))];
   if (allowed.length > 0) o.allowedTools = allowed;
-  if (opts.disallowedTools.length > 0) o.disallowedTools = [...opts.disallowedTools];
+  const disallowed = [...opts.disallowedTools, ...opts.hidden.flatMap((d) => denyRules(d.toString()))];
+  if (disallowed.length > 0) o.disallowedTools = disallowed;
   return o;
 }
 
-// readRule は dir の下のファイルを確認なしで読ませる許可の決まり。絶対パスは // で始め、Windows の C:\a は //c/a と書く。
-export function readRule(dir: string): string {
+// under は許可と拒否の決まりに書く「dir の下の全部」。絶対パスは // で始め、Windows の C:\a は //c/a と書く。
+function under(dir: string): string {
   const posix = dir.replace(/^([A-Za-z]):/, (_, drive: string) => `/${drive.toLowerCase()}`).replaceAll("\\", "/");
-  return `Read(/${posix}/**)`;
+  return `/${posix}/**`;
+}
+
+// readRule は dir の下のファイルを確認なしで読ませる許可の決まり。
+export function readRule(dir: string): string {
+  return `Read(${under(dir)})`;
+}
+
+// denyRules は dir の下を読ませず、書き換えさせない拒否の決まり(Edit は書き換える道具の全部に効く)。
+export function denyRules(dir: string): string[] {
+  return [`Read(${under(dir)})`, `Edit(${under(dir)})`];
 }
 
 // pluginsOf は同梱のプラグインを読ませる指定。

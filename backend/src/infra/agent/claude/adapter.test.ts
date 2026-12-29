@@ -52,7 +52,7 @@ const conflict = (detail: string) => `いまの状態ではできません: ${de
 
 describe("TestWindowsOptions", () => {
   test("WindowsOptions", () => {
-    const sb = { allowWrite: [], denyWrite: [] };
+    const sb = { allowWrite: [], denyWrite: [], denyRead: [] };
     const orig: StartOptions = {
       ...startOpts(),
       env: ["A=1"],
@@ -576,7 +576,7 @@ process.exit(${code});
 
   const sandboxed = (): StartOptions => ({
     ...startOpts(),
-    sandbox: { allowWrite: [], denyWrite: [] },
+    sandbox: { allowWrite: [], denyWrite: [], denyRead: [] },
   });
 
   async function startWith(ssh: string, o: StartOptions) {
@@ -610,7 +610,7 @@ process.exit(${code});
     const wt = tempDir();
     const o: StartOptions = {
       ...startOpts(wt),
-      sandbox: { allowWrite: [fspath.newAbs(wt)], denyWrite: [fspath.newAbs(path.join(wt, "x"))] },
+      sandbox: { allowWrite: [fspath.newAbs(wt)], denyWrite: [fspath.newAbs(path.join(wt, "x"))], denyRead: [] },
     };
     const { f, init } = await startWith(ssh.bin, o);
     const sb = sandboxOf(init);
@@ -663,7 +663,7 @@ process.exit(${code});
       const { f } = await startWith(path.join(tempDir(), "ssh-missing"), o);
       const p = procs.at(-1);
       if (p === undefined) throw new Error("起動していません");
-      await p.applySandbox({ allowWrite: [fspath.newAbs(tempDir())], denyWrite: [] });
+      await p.applySandbox({ allowWrite: [fspath.newAbs(tempDir())], denyWrite: [], denyRead: [] });
       // 送っていれば、答えを待って返るので、もう届いている
       const sent = f
         .last()

@@ -5,7 +5,7 @@ import * as agent from "../../../domain/agent/agent";
 import * as model from "../../../domain/model/model";
 import { toLower } from "../../../domain/strings";
 import * as fspathtest from "../../../fspathtest/fspathtest";
-import { type SdkParts, readRule, sdkOptions } from "./options";
+import { type SdkParts, denyRules, readRule, sdkOptions } from "./options";
 import { sandboxSettings } from "./sandbox";
 
 function opts(): StartOptions {
@@ -21,6 +21,7 @@ function opts(): StartOptions {
     allowedTools: [],
     disallowedTools: [],
     readable: [],
+    hidden: [],
     guard: undefined,
     sandbox: undefined,
     tools: [],
@@ -127,7 +128,11 @@ describe("sdkOptions のサンドボックス", () => {
   });
 
   test("範囲が有れば、共通の部分を足した sandbox を入れる", () => {
-    const scope = { allowWrite: [fspathtest.abs("/r/a/.git/worktrees/lead")], denyWrite: [fspathtest.abs("/w/b")] };
+    const scope = {
+      allowWrite: [fspathtest.abs("/r/a/.git/worktrees/lead")],
+      denyWrite: [fspathtest.abs("/w/b")],
+      denyRead: [],
+    };
     const got = sdkOptions({ ...opts(), sandbox: scope }, parts());
     expect(got.sandbox).toEqual(sandboxSettings(scope, sandboxEnv));
     expect(got.settingsDelivery).toBe("initialize");
@@ -146,5 +151,26 @@ describe("readRule", () => {
     const dir = fspathtest.abs("/att/1");
     const got = sdkOptions({ ...opts(), allowedTools: ["mcp__tsumugi__*"], readable: [dir] }, parts());
     expect(got.allowedTools).toEqual(["mcp__tsumugi__*", readRule(dir.toString())]);
+  });
+});
+
+describe("sdkOptions の触らせないフォルダ", () => {
+  const rules = (dir: string) => [`Read(${dir}/**)`, `Edit(${dir}/**)`];
+
+  test("読み取りと書き換えの拒否の決まりを、渡された禁止のあとに足す。元の指定は変えない", () => {
+    const hidden = fspathtest.abs("/s/a b/remote");
+    const o = { ...opts(), disallowedTools: ["EnterWorktree"], hidden: [hidden] };
+    const got = sdkOptions(o, parts());
+    const posix = hidden.toString().replace(/^([A-Za-z]):/, (_, d: string) => `/${d.toLowerCase()}`);
+    expect(got.disallowedTools).toEqual(["EnterWorktree", ...rules(`/${posix.replaceAll("\\", "/")}`)]);
+    expect(o.disallowedTools).toEqual(["EnterWorktree"]);
+    expect(Object.hasOwn(got, "allowedTools")).toBe(false);
+  });
+});
+
+describe("denyRules", () => {
+  test("絶対パスは // で始め、Windows のドライブは /c の形にする", () => {
+    expect(denyRules("/s/a b/remote")).toEqual(["Read(//s/a b/remote/**)", "Edit(//s/a b/remote/**)"]);
+    expect(denyRules("C:\\s\\remote")).toEqual(["Read(//c/s/remote/**)", "Edit(//c/s/remote/**)"]);
   });
 });

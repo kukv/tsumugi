@@ -209,6 +209,7 @@ async function main(): Promise<void> {
     allowedTools: [],
     disallowedTools: [],
     readable: [],
+    hidden: [],
     guard: {
       kind: "agent",
       worktree: fspath.newAbs(wt),
@@ -233,6 +234,7 @@ async function main(): Promise<void> {
     allowedTools: [],
     disallowedTools: [],
     readable: [],
+    hidden: [],
     guard: {
       kind: "lead",
       taskDir: fspath.newAbs(taskDir),
@@ -577,6 +579,7 @@ async function main(): Promise<void> {
     sandbox.forLead(
       await Promise.all(sbOwn.map(async (d) => ({ worktree: d, dirs: await gits.gitDirs(d) }))),
       sbAgents,
+      secret,
     );
   const sbAgentOpts = async (): Promise<StartOptions> => ({
     ...agentOpts(),
@@ -588,7 +591,7 @@ async function main(): Promise<void> {
       approved: async () => true,
       secret,
     },
-    sandbox: sandbox.forAgent(fspath.newAbs(sbAgent), await gits.gitDirs(fspath.newAbs(sbAgent))),
+    sandbox: sandbox.forAgent(fspath.newAbs(sbAgent), await gits.gitDirs(fspath.newAbs(sbAgent)), secret),
   });
   const sbLeadOpts = async (): Promise<StartOptions> => ({
     ...leadOpts(),

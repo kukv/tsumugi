@@ -5,7 +5,7 @@
 // - エージェントには guard(担当の worktree とタスクのディレクトリ)を渡す。
 // - リードには許可のモードと許可・拒否の一覧を渡さず、guard(リードの worktree とエージェントの worktree を、道具が呼ばれるたびに引く)で縛る。
 // - 起動のたびに、ワークスペースの承認の設定と方針ファイルを読み、指示と道具とガードに反映する。
-// - サンドボックスを使うワークスペースでは、起動のたびに各 worktree の git の置き場を引き、書き込みの範囲を組む。
+// - サンドボックスを使うワークスペースでは、起動のたびに各 worktree の git の置き場を引き、書き込みと読み取りの範囲を組む。
 import { type WsHandlers, wsTools } from "../app/orchestration/tools";
 import type { StartOptions } from "../app/session/cli";
 import * as agent from "../domain/agent/agent";
@@ -26,7 +26,7 @@ const keepCwd = "CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR=1";
 export type SpecDeps = {
   // 同梱のプラグインのディレクトリ(状態の置き場所の claude-plugin)。
   readonly pluginDir: fspath.Abs;
-  // エージェントとリードの道具に触らせないフォルダ(状態の置き場所の remote)。
+  // エージェントとリードに読ませず、書かせないフォルダ(状態の置き場所の remote)。
   readonly remoteDir: fspath.Abs;
   // ws の道具のユースケース。Manager → spec → orchestration → Manager の循環を起動のときに遅れて結ぶため、関数で受け、spec を呼ぶたびに引く。
   readonly handlers: () => WsHandlers;
@@ -62,6 +62,7 @@ export async function spec(t: task.Task, a: agent.Member, d: SpecDeps, signal?: 
       allowedTools: [],
       disallowedTools: [],
       readable: [d.attachments.dir(a.id)],
+      hidden: [d.remoteDir],
       guard: leadGuard(t, d),
       sandbox: w.sandbox ? await leadScope(t, d, signal) : undefined,
       tools,
@@ -79,8 +80,9 @@ export async function spec(t: task.Task, a: agent.Member, d: SpecDeps, signal?: 
     allowedTools: [],
     disallowedTools: [],
     readable: [d.attachments.dir(a.id)],
+    hidden: [d.remoteDir],
     guard: agentGuard(t, a, d, w.specReview),
-    sandbox: w.sandbox ? sandbox.forAgent(a.worktree, await d.gitDirs.of(a.worktree, signal)) : undefined,
+    sandbox: w.sandbox ? sandbox.forAgent(a.worktree, await d.gitDirs.of(a.worktree, signal), d.remoteDir) : undefined,
     tools,
   };
 }
@@ -134,7 +136,7 @@ async function leadScope(t: task.Task, d: SpecDeps, signal?: AbortSignal): Promi
   const own = await Promise.all(
     task.leadCheckouts(t).map(async (c) => ({ worktree: c.worktree, dirs: await d.gitDirs.of(c.worktree, signal) })),
   );
-  return sandbox.forLead(own, t.agentWorktrees());
+  return sandbox.forLead(own, t.agentWorktrees(), d.remoteDir);
 }
 
 // rolePrompt はエージェントの役割の指示。タスクには必ずリードがいる前提で、報告の宛先を lead にする。
