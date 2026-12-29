@@ -48,6 +48,65 @@ env HOME="$work/home" SHELL=/usr/bin/false BUN_BE_BUN=1 PATH="$work/fake:$PATH" 
 grep -q 'OK  鍵(WSL): そのまま: 外では届き、中では止まりました' "$work/result.txt" || { echo '::error::サンドボックスの中で流れていません'; exit 1; }
 if grep -q '^NG' "$work/result.txt"; then echo '::error::守りか動きに NG があります'; exit 1; fi
 
+# 署名付きのコミットと push と PR の確かめ(--git)。鍵はその場で作り、gh と ssh は、手元の bare のリポを GitHub に見立てる偽物にする
+mkdir -p "$work/remotes/me" "$work/home/.ssh"
+ssh-keygen -q -t ed25519 -N '' -C check -f "$work/home/.ssh/check"
+echo "check@example.invalid $(cat "$work/home/.ssh/check.pub")" >"$work/signers"
+cat >"$work/signer" <<'FAKE'
+#!/bin/sh
+for f; do :; done
+if grep -q check-refused "$f"; then echo '承認が断られました' >&2; exit 1; fi
+exec ssh-keygen "$@"
+FAKE
+cat >"$work/fake/ssh" <<FAKE
+#!/bin/sh
+for c; do :; done
+cd "$work/remotes" && exec sh -c "\$c"
+FAKE
+cat >"$work/fake/gh" <<FAKE
+#!/bin/sh
+remotes="$work/remotes/me"
+case "\$1 \$2" in
+  'auth status') ;;
+  'repo create')
+    git init -q --bare -b main "\$remotes/\$3.git" && cd "\$remotes/\$3.git" &&
+      git update-ref refs/heads/main "\$(git commit-tree -m init "\$(git hash-object -w -t tree /dev/null)")" ;;
+  'repo view') echo "me/\$3" ;;
+  'repo clone') git clone -q "git@github.com:me/\$3.git" "\$4" ;;
+  # サンドボックスの中で動くので、worktree に印を残す
+  'pr create') echo made >made-pr && echo https://github.com/me/x/pull/1 ;;
+  'pr list') if find "$work/home" -name made-pr | grep -q .; then echo '[{"number":1}]'; else echo '[]'; fi ;;
+  'api '*/commits/*)
+    name="\${2#repos/me/}"
+    if git -C "\$remotes/\${name%%/*}.git" -c gpg.ssh.allowedSignersFile="$work/signers" verify-commit "\${2##*/}"; then echo 'true valid'; else echo 'false unsigned'; fi ;;
+  'api '*/git/ref/*)
+    name="\${2#repos/me/}"
+    git -C "\$remotes/\${name%%/*}.git" show-ref --verify "refs/\${2#*/git/ref/}" ;;
+  *) echo "知らない呼び出し: \$*" >&2; exit 1 ;;
+esac
+FAKE
+chmod +x "$work/signer" "$work/fake/ssh" "$work/fake/gh"
+cat >"$work/home/.gitconfig" <<CONFIG
+[user]
+  name = check
+  email = check@example.invalid
+  signingkey = $work/home/.ssh/check.pub
+[gpg]
+  format = ssh
+[gpg "ssh"]
+  program = $work/signer
+[commit]
+  gpgsign = true
+CONFIG
+env HOME="$work/home" SHELL=/usr/bin/false BUN_BE_BUN=1 PATH="$work/fake:$PATH" TMPDIR=/mnt/c/Users/Someone/Temp \
+  ANTHROPIC_BASE_URL="http://127.0.0.1:$(cat "$work/port")" ANTHROPIC_API_KEY=dummy \
+  "$work/app/wsl-check" "$work/app/wsl-check.js" --distro fake --git | tee "$work/git.txt" || true
+# 実行の要約にも出す(ログを開かなくても、落ちた理由が分かるように)
+grep -E '^(NG|OK  承認)' "$work/git.txt" | sed 's/^/::notice::/' || true
+for want in 'OK  push: ' 'OK  中からの gh pr create' 'OK  rebase -i のあとの force' 'OK  タグの push' 'OK  承認を断ったときのコミット: 失敗しました' '全部通りました'; do
+  grep -q -- "$want" "$work/git.txt" || { echo "::error::--git の結果に「$want」がありません"; exit 1; }
+done
+
 # /mnt/c にリポがあるときの動きを記録する(落とさない)
 env HOME="$work/home" PATH="$work/fake:$PATH" ANTHROPIC_BASE_URL="http://127.0.0.1:$(cat "$work/port")" ANTHROPIC_API_KEY=dummy \
   "$bun" "$scripts/drive-guard.ts"
