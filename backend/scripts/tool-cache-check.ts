@@ -1,0 +1,187 @@
+// 一時的な確かめ(マージの前に外す): 道具のキャッシュを専用の場所に分ける環境変数が、どこに届くかを、本物の claude と偽の API で見る。
+// 使い方: bun scripts/tool-cache-check.ts(HOME は空のフォルダ、PATH に claude)
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import path from "node:path";
+import type { StartOptions } from "../src/app/session/cli";
+import * as fspath from "../src/domain/fspath/fspath";
+import * as model from "../src/domain/model/model";
+import * as sandbox from "../src/domain/sandbox/sandbox";
+import { ClaudeAdapter } from "../src/infra/agent/claude/adapter";
+import { Git } from "../src/infra/git/git";
+import { install } from "../src/infra/plugin/plugin";
+import { cleanEnv, git, gitRepo, Session, Tee, teeSpawner } from "./claude-common";
+
+cleanEnv();
+
+// モデルの代わり。「CALL <JSON>」で頼まれた道具を 1 回だけ呼ぶ
+type Block = { type: string; text?: string };
+type Body = { model: string; tools?: { name: string }[]; messages: { role: string; content: string | Block[] }[] };
+const api = Bun.serve({
+  hostname: "127.0.0.1",
+  port: 0,
+  async fetch(req) {
+    const { pathname } = new URL(req.url);
+    if (pathname === "/v1/messages/count_tokens") return Response.json({ input_tokens: 1 });
+    if (pathname !== "/v1/messages") return Response.json({}, { status: 404 });
+    const body = (await req.json()) as Body;
+    const content = body.messages.findLast((m) => m.role === "user")?.content ?? "";
+    const last: Block[] = typeof content === "string" ? [{ type: "text", text: content }] : content;
+    const call = /CALL (\{.*\})/.exec(last.map((b) => b.text ?? "").join("\n"))?.[1];
+    let block: { type: string; name?: string; input?: object; text?: string } = { type: "text", text: "ok" };
+    if (call !== undefined && !last.some((b) => b.type === "tool_result")) {
+      const want = JSON.parse(call) as { name: string; input: object };
+      if (body.tools?.some((t) => t.name === want.name) === true) {
+        block = { type: "tool_use", ...{ id: `toolu_${crypto.randomUUID()}` }, ...want };
+      } else {
+        block = { type: "text", text: `道具がありません: ${want.name}` };
+      }
+    }
+    const usage = { input_tokens: 1, output_tokens: 1 };
+    const tool = block.type === "tool_use";
+    const message = { id: `msg_${crypto.randomUUID()}`, type: "message", role: "assistant", model: body.model };
+    const events = [
+      { type: "message_start", message: { ...message, content: [], usage, stop_reason: null, stop_sequence: null } },
+      {
+        type: "content_block_start",
+        index: 0,
+        content_block: tool ? { ...block, input: {} } : { type: "text", text: "" },
+      },
+      {
+        type: "content_block_delta",
+        index: 0,
+        delta: tool
+          ? { type: "input_json_delta", partial_json: JSON.stringify(block.input) }
+          : { type: "text_delta", text: block.text ?? "" },
+      },
+      { type: "content_block_stop", index: 0 },
+      { type: "message_delta", delta: { stop_reason: tool ? "tool_use" : "end_turn", stop_sequence: null }, usage },
+      { type: "message_stop" },
+    ];
+    return new Response(events.map((e) => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`).join(""), {
+      headers: { "content-type": "text/event-stream" },
+    });
+  },
+});
+process.env["ANTHROPIC_BASE_URL"] = `http://127.0.0.1:${api.port}`;
+process.env["ANTHROPIC_API_KEY"] = "dummy";
+process.env["npm_config_cache"] = "/user-cache";
+
+const base = path.join(realpathSync(homedir()), "check");
+const at = (...p: string[]) => path.join(base, ...p);
+const wt = at("task", "agent");
+mkdirSync(at("repo"), { recursive: true });
+mkdirSync(at("task"), { recursive: true });
+mkdirSync(at("bin"), { recursive: true });
+await gitRepo(at("repo"));
+await git(at("repo"), "worktree", "add", "-q", "-b", "agent", wt);
+install(fspath.newAbs(at("plugin")), fspath.newAbs(at("plugin.manifest.json")));
+
+// 見つけた値を worktree に書く。outside は、サンドボックスの外でだけ書ける場所
+const probe = at("bin", "cache-probe");
+writeFileSync(
+  probe,
+  `#!/bin/sh
+out="${wt}/seen-$1"
+{ echo "cache=\${npm_config_cache-なし}"; echo "sandbox=\${SANDBOX_RUNTIME-なし}"; echo "envfile=\${CLAUDE_ENV_FILE-なし}"; } >"$out"
+if (echo x >"${at("outside")}-$1") 2>/dev/null; then echo "場所=外" >>"$out"; else echo "場所=中" >>"$out"; fi
+`,
+);
+const outer = at("bin", "outer-probe");
+writeFileSync(outer, `#!/bin/sh\nexec "${probe}" "$@"\n`);
+for (const f of [probe, outer]) chmodSync(f, 0o755);
+process.env["PATH"] = `${at("bin")}:${process.env["PATH"] ?? ""}`;
+
+const envFile = at("agent-env.sh");
+const envBody = `if [ "\${SANDBOX_RUNTIME:-}" = 1 ]; then\n  export npm_config_cache='/agent-cache'\nfi\n`;
+writeFileSync(envFile, envBody);
+
+const hook = (name: string) => [{ hooks: [{ type: "command", command: `"${probe}" ${name}` }] }];
+const claudeDir = path.join(homedir(), ".claude");
+mkdirSync(path.join(claudeDir, "commands"), { recursive: true });
+writeFileSync(
+  path.join(claudeDir, "settings.json"),
+  JSON.stringify({
+    hooks: { SessionStart: hook("hook-start"), PreToolUse: hook("hook-pre"), Stop: hook("hook-stop") },
+    sandbox: { excludedCommands: ["outer-probe *"] },
+  }),
+);
+writeFileSync(path.join(claudeDir, "commands", "inline.md"), "結果: !`cache-probe inline`\n");
+writeFileSync(
+  path.join(homedir(), ".claude.json"),
+  JSON.stringify({
+    hasCompletedOnboarding: true,
+    mcpServers: { probe: { type: "stdio", command: probe, args: ["mcp"] } },
+  }),
+);
+
+const agent = fspath.newAbs(wt);
+const opts: StartOptions = {
+  cwd: agent,
+  systemPrompt: "動作確認",
+  choice: new model.Choice({ model: model.newID("haiku"), effort: "" }),
+  resume: undefined,
+  resumeAt: "",
+  pluginDir: fspath.newAbs(at("plugin")),
+  env: [`CLAUDE_ENV_FILE=${envFile}`],
+  permissionMode: "",
+  allowedTools: [],
+  disallowedTools: [],
+  readable: [],
+  tools: [],
+  guard: { kind: "agent", worktree: agent, taskDir: fspath.newAbs(at("task")), approved: async () => true },
+  sandbox: sandbox.forAgent(agent, await new Git().gitDirs(agent)),
+};
+const adapter = new ClaudeAdapter("claude", teeSpawner(new Tee()), undefined, () => []);
+const proc = await adapter.start(await adapter.prepare(opts));
+const s = new Session(proc);
+const ask = async (text: string) => {
+  try {
+    await s.turn(text, () => ({ allow: true }), AbortSignal.timeout(60_000));
+  } catch (e) {
+    console.log(`    終わりません: ${String(e)}`);
+  }
+};
+const call = (name: string, input: object) => ask(`CALL ${JSON.stringify({ name, input })}`);
+await call("Bash", { command: "cache-probe bash", description: "check" });
+await call("Bash", { command: "outer-probe excluded", description: "check" });
+await call("Bash", { command: "cache-probe background", description: "check", run_in_background: true });
+await call("Monitor", { command: "cache-probe monitor", description: "check", timeout_ms: 10_000 });
+await Bun.sleep(3000);
+await ask("/inline");
+await proc.stop(5000);
+await api.stop(true);
+
+type Seen = { cache: string; sandbox: string; envfile: string; 場所: string };
+const seen = (name: string): Seen | undefined => {
+  const file = path.join(wt, `seen-${name}`);
+  if (!existsSync(file)) return undefined;
+  const lines = readFileSync(file, "utf8").trim().split("\n");
+  return Object.fromEntries(lines.map((l) => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1)])) as Seen;
+};
+let ok = true;
+const want: [string, string, string][] = [
+  ["bash", "/agent-cache", "中"],
+  ["background", "/agent-cache", "中"],
+  ["excluded", "/user-cache", "外"],
+  ["mcp", "/user-cache", "外"],
+  ["hook-start", "/user-cache", "外"],
+  ["hook-pre", "/user-cache", "外"],
+  ["hook-stop", "/user-cache", "外"],
+];
+for (const [name, cache, where] of want) {
+  const got = seen(name);
+  const good = got?.cache === cache && got.場所 === where;
+  if (!good) ok = false;
+  console.log(`${good ? "OK" : "NG"}  ${name}: ${JSON.stringify(got ?? "動いていません")}`);
+}
+for (const name of ["monitor", "inline"]) {
+  const got = seen(name);
+  // 中で利用者のキャッシュを指すのは、書けずに失敗するだけなのでよい。外で専用のものを指すのだけが困る
+  if (got?.場所 === "外" && got.cache !== "/user-cache") ok = false;
+  console.log(`情報 ${name}: ${JSON.stringify(got ?? "動いていません")}`);
+}
+const kept = readFileSync(envFile, "utf8") === envBody;
+if (!kept) ok = false;
+console.log(`${kept ? "OK" : "NG"}  環境変数のファイルが書き足されていない`);
+process.exit(ok ? 0 : 1);
