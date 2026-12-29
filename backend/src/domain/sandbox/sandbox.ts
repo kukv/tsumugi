@@ -19,7 +19,7 @@ function unique(paths: readonly fspath.Abs[]): fspath.Abs[] {
 // hooks と config は、サンドボックスの外で走る git に命令を仕込める。
 // refs はコミットに要るので塞がない。
 function guarded(commonDir: fspath.Abs): fspath.Abs[] {
-  return ["HEAD", "index", "hooks", "config", "modules"].map((name) => commonDir.join(name));
+  return ["HEAD", "index", "hooks", "config"].map((name) => commonDir.join(name));
 }
 
 // worktree の git の置き場で塞ぐ所。書き換えると、サンドボックスの外で走る git に
