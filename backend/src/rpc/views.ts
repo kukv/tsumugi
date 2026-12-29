@@ -294,6 +294,16 @@ export type PlanUsageView = {
   takenAt: string;
 };
 
+// ActivityView はエージェントがいま動かしているサブエージェントかプロセス。id は同じエージェントの中で重ならない。
+// detail はサブエージェントの種類か、シェルのコマンド(分からなければ "")。background は終わるのを待たずに動かしているか。
+export type ActivityView = {
+  id: string;
+  kind: "subagent" | "job";
+  description: string;
+  detail: string;
+  background: boolean;
+};
+
 // ContextUsageView はエージェントのコンテキストの使用率。known が false なら一度も取れていない(ほかはゼロ値)。
 // percent は上限を超えると 100 を超える。maxTokens は自動圧縮の枠。high は色を変える閾値を超えたか。
 export type ContextUsageView = {

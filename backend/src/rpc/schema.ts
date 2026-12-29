@@ -3,6 +3,7 @@
 // Electrobun の形に当てはめるには、interface ではなく type で書く必要がある。
 
 import type {
+  ActivityView,
   AgentStatus,
   AnswerInput,
   AppliedModelView,
@@ -103,6 +104,7 @@ export type TsumugiRPC = {
       copyText: Request<{ text: string }, void>;
       saveSvg: Request<{ text: string }, string>;
       planUsage: Request<undefined, PlanUsageView>;
+      activities: Request<{ agentId: string }, ActivityView[]>;
       contextUsage: Request<{ agentId: string }, ContextUsageView>;
     };
     // 画面から bun へのメッセージは無い
@@ -111,7 +113,7 @@ export type TsumugiRPC = {
   webview: {
     // bun から画面への要求は無い
     requests: Record<never, never>;
-    // agentEvent・agentStatus・taskChanged は Publisher(main/publisher.ts)が app の出来事として送る。ID と種類だけを載せ、画面はクエリを無効化して取り直す。
+    // agentEvent・agentStatus・agentActivities・taskChanged は Publisher(main/publisher.ts)が app の出来事として送る。ID と種類だけを載せ、画面はクエリを無効化して取り直す。
     // taskChanged はエージェントが増えた・ブランチを切った・ソロから移した・表示名の変更で、画面はツリーを取り直す。
     // attentionOpen は OS の通知が押されたとき(main/compose.ts。窓を前に出してから送る)で、画面はその確認の位置を開く。
     // remoteChanged はリモート接続の接続コードかつながっている相手が変わったことで、画面は状態を取り直す。
@@ -119,6 +121,7 @@ export type TsumugiRPC = {
     messages: {
       agentEvent: { agentId: string; kind: string };
       agentStatus: { agentId: string; status: AgentStatus };
+      agentActivities: { agentId: string };
       taskChanged: { taskId: string };
       attentionOpen: { taskId: string; agentId: string; requestId: string };
       windowFrame: { fullscreen: boolean };

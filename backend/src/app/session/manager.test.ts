@@ -971,6 +971,26 @@ describe("TestContextUsageKeepsLastAfterStop", () => {
   });
 });
 
+describe("TestActivities", () => {
+  test("動いているプロセスの値を返し、変わったら知らせ、止まったら空にする", async () => {
+    const e = newEnv("");
+    expect(e.m.activities(e.id)).toEqual([]);
+    await send(e, "hello");
+    const running = {
+      id: "t1",
+      kind: "job",
+      description: "テスト",
+      detail: "bun test",
+      background: false,
+    } as const;
+    e.cli.last().setActivities([running]);
+    expect(e.m.activities(e.id)).toEqual([running]);
+    expect(e.rec.events().at(-1)).toEqual({ type: "AgentActivitiesChanged", agent: e.id });
+    await e.m.stop(e.id);
+    expect(e.m.activities(e.id)).toEqual([]);
+  });
+});
+
 describe("TestContextUsagePersists", () => {
   const ctx = new usage.Context({ percent: 42, tokens: 84000, maxTokens: 200000 });
 

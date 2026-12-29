@@ -382,6 +382,30 @@ describe("許可確認の取り下げ", () => {
   });
 });
 
+describe("TestActivities", () => {
+  test("SDK のメッセージで変わったことを知らせ、許可確認を待つあいだは数えない", async () => {
+    const { p, f } = await startFake();
+    const fp = await started(f);
+    let notified = 0;
+    p.onActivities(() => notified++);
+    fp.write({
+      type: "assistant",
+      parent_tool_use_id: null,
+      message: { content: [{ type: "tool_use", id: "toolu_1", name: "Bash", input: { command: "ls" } }] },
+    });
+    await waitFor(() => p.activities().length === 1, 5000);
+    expect(notified).toBe(1);
+    void fp.request(
+      { subtype: "can_use_tool", tool_name: "Bash", input: { command: "ls" }, tool_use_id: "toolu_1" },
+      "req-1",
+    );
+    await waitFor(() => p.activities().length === 0, 5000);
+    await p.respondPermission("req-1", true, { command: "ls" }, "");
+    expect(p.activities().map((a) => a.id)).toEqual(["toolu_1"]);
+    expect(notified).toBe(3);
+  });
+});
+
 // --- 実プロセス ---
 
 // 偽の claude のスクリプト。環境変数 TSUMUGI_FAKE_CLAUDE の役を務める(pid のファイルは作業場所に書く)。

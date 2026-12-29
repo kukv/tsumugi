@@ -1,5 +1,6 @@
 // エージェント 1 体のセッション。画面と道具から届く操作を、1 つずつ順に流す。
 // プロセスは runner.ts、記録と状態は journal.ts、溜め置きの配達は courier.ts、発言の書き直しは rewrite.ts に置く。
+import type * as activity from "../../domain/activity/activity";
 import * as agent from "../../domain/agent/agent";
 import type * as attachment from "../../domain/attachment/attachment";
 import * as command from "../../domain/command/command";
@@ -179,6 +180,11 @@ export class Session {
       console.warn("最後のコマンドの一覧を読めません", { agent: this.journal.id.toString(), err: errorText(err) });
     }
     return command.usable(command.prefer(own, last));
+  }
+
+  // activities はいま動いているサブエージェントとプロセスを返す。
+  activities(): readonly activity.Activity[] {
+    return this.runner.activities();
   }
 
   // contextUsage はコンテキストの使用率を返す。動いていれば問い合わせ、取れたら覚えて保存し、返す。

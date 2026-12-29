@@ -17,6 +17,12 @@ export type AgentStatusChanged = {
   readonly status: agent.Status;
 };
 
+// エージェントが動かしているサブエージェントかプロセスが変わったことを表す。
+export type AgentActivitiesChanged = {
+  readonly type: "AgentActivitiesChanged";
+  readonly agent: agent.ID;
+};
+
 // タスクの形(エージェントの増減、ブランチ)か表示名が変わって保存されたことを表す。
 export type TaskChanged = {
   readonly type: "TaskChanged";
@@ -30,7 +36,7 @@ export type RemoteChanged = {
 
 // 画面に知らせる出来事。type はイベントの型の名前。
 // 種類を足すときは、画面へ流す側(段階 6 の main/)のイベント名と、画面の無効化も合わせて足す。
-export type Event = AgentEventAppended | AgentStatusChanged | TaskChanged | RemoteChanged;
+export type Event = AgentEventAppended | AgentStatusChanged | AgentActivitiesChanged | TaskChanged | RemoteChanged;
 
 // Publisher はイベントの発行先。保存が成功した後にだけ呼ぶ。
 export interface Publisher {

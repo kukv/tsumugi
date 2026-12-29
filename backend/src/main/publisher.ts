@@ -37,6 +37,9 @@ export class Publisher implements app.Publisher {
         // 画面はツリーを取り直す
         this.emit("agentStatus", { agentId: e.agent.toString(), status: e.status });
         return;
+      case "AgentActivitiesChanged":
+        this.emit("agentActivities", { agentId: e.agent.toString() });
+        return;
       case "TaskChanged":
         // タスクの形(エージェントの増減)か表示名が変わったので、画面はツリーを取り直す
         this.emit("taskChanged", { taskId: e.task.toString() });

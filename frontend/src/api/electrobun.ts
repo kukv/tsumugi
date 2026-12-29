@@ -84,6 +84,7 @@ export function createElectrobunApi(request: Request): Api {
     copyText: (text) => call(request, "copyText", { text }),
     saveSvg: (text) => call(request, "saveSvg", { text }),
     planUsage: () => call(request, "planUsage", undefined),
+    activities: (agentId) => call(request, "activities", { agentId }),
     contextUsage: (agentId) => call(request, "contextUsage", { agentId }),
   };
 }
