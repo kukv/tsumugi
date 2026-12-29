@@ -129,7 +129,7 @@ describe("つなぐ", () => {
     const { a, b } = await connected();
     expect(names(a)).toEqual(["b の名前"]);
     expect(names(b)).toEqual(["a の名前"]);
-    expect(a.service.status().peers[0]?.fingerprint).toBe(b.transport.fingerprint(net.identities[1]!));
+    expect(a.service.status().peers[0]?.fingerprint).toBe(b.transport.fingerprint(net.identities[1]));
   });
 
   test("使ったコードと作り直す前のコードは通らず、出した側は 1 行も送らない", async () => {
@@ -166,7 +166,7 @@ describe("つなぐ", () => {
     expect(results.map((r) => r.status).toSorted()).toEqual(["fulfilled", "rejected"]);
     expect(names(a)).toHaveLength(1);
     const loser = results.findIndex((r) => r.status === "rejected");
-    const loserFingerprint = b_c[loser]!.transport.fingerprint(net.identities[loser + 1]!);
+    const loserFingerprint = b_c[loser].transport.fingerprint(net.identities[loser + 1]);
     expect(net.links.find((l) => l.accepted.peer === loserFingerprint)?.accepted.sent).toEqual([]);
   });
 
