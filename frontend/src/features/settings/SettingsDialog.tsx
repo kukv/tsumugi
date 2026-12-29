@@ -37,7 +37,13 @@ function SettingsContent({ onOpenChange }: { onOpenChange: (open: boolean) => vo
   const setRemote = useSetRemote();
   const pending = saveLocations.isPending || setRemote.isPending;
   const error = saveLocations.error ?? setRemote.error;
+  // 欄を変えたときと保存を押し直したときは、前の保存の失敗は消す
+  const resetErrors = () => {
+    if (saveLocations.isError) saveLocations.reset();
+    if (setRemote.isError) setRemote.reset();
+  };
   const submit = async () => {
+    resetErrors();
     try {
       if (editedRemote === false) await setRemote.mutateAsync(false);
       if (editedLocations) await saveLocations.mutateAsync(editedLocations);
@@ -46,11 +52,6 @@ function SettingsContent({ onOpenChange }: { onOpenChange: (open: boolean) => vo
     } catch {
       // 理由は欄の下に出す
     }
-  };
-  // 欄を変えたら、前の保存の失敗は消す
-  const resetErrors = () => {
-    if (saveLocations.isError) saveLocations.reset();
-    if (setRemote.isError) setRemote.reset();
   };
   const changeLocations = (next: Locations) => {
     setEditedLocations(next);

@@ -1,5 +1,6 @@
-import type * as attention from "../app/attention/watcher";
 // 返事待ちを OS の通知と Dock のバッジで知らせる。リモート接続の許可待ちも OS の通知で知らせる。
+import { randomUUID } from "node:crypto";
+import type * as attention from "../app/attention/watcher";
 import * as agent from "../domain/agent/agent";
 import { errorText } from "../domain/errors";
 import * as task from "../domain/task/task";
@@ -43,6 +44,9 @@ export type Deps = {
 export class Notifier implements attention.Notifier {
   private readonly d: Deps;
   private unsubscribe: (() => void) | undefined; // start するまで無い
+  // リモート接続の要求の番号は起動のたびに 1 に戻る。通知の ID が同じだと、macOS に残っている前の通知を置き換え、
+  // 新しい要求に気づけないことがあるので、起動ごとに違う値を混ぜる
+  private readonly launch = randomUUID();
 
   constructor(d: Deps) {
     this.d = d;
@@ -95,7 +99,7 @@ export class Notifier implements attention.Notifier {
   // OS の通知の一覧に残るので、相手の名前などは入れない。
   notifyRemote(requestID: string): void {
     this.show({
-      id: `remote/${requestID}`,
+      id: `remote/${this.launch}/${requestID}`,
       title: "別の PC が接続の許可を待っています",
       body: "",
       data: { kind: "remote" },

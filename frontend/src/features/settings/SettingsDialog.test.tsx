@@ -212,6 +212,30 @@ test("オフの保存に失敗して画面の値がオフになっても、も�
   expect(setRemote).toHaveBeenLastCalledWith(false);
 });
 
+test("保存を押し直すと、前の失敗の理由は消えて、今回の理由が出る", async () => {
+  const user = userEvent.setup();
+  const saveLocations = vi.fn(async () => {
+    throw new ApiError("validation", "置き場所を保存できませんでした");
+  });
+  // 1 回目はオフが成功して置き場所が失敗、2 回目はオフが失敗する
+  const setRemote = vi.fn(async () => {});
+  setRemote
+    .mockResolvedValueOnce(undefined)
+    .mockRejectedValue(new ApiError("internal", "予期しないエラーが起きました"));
+  renderWithApi(<SettingsDialog open onOpenChange={vi.fn()} />, {
+    api: fakeApi({ settings: async () => ({ ...sampleSettings, remote: true }), saveLocations, setRemote }),
+  });
+  const { dialog, checkbox } = await findRemote();
+
+  await user.click(within(dialog).getByRole("button", { name: "/Users/me/src を外す" }));
+  await user.click(checkbox);
+  await user.click(within(dialog).getByRole("button", { name: "保存" }));
+  expect((await within(dialog).findByRole("alert")).textContent).toBe("置き場所を保存できませんでした");
+
+  await user.click(within(dialog).getByRole("button", { name: "保存" }));
+  await waitFor(() => expect(within(dialog).getByRole("alert").textContent).toBe("予期しないエラーが起きました"));
+});
+
 test("置き場所の保存に失敗したら、リモート接続は保存しない", async () => {
   const user = userEvent.setup();
   const saveLocations = vi.fn(async () => {
