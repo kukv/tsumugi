@@ -188,13 +188,15 @@ export const reasonDeleteTracking =
   "tsumugi: この PC では、サンドボックスの中から参照を消せないので、git branch -dr は使えません。origin で消えたブランチの参照は、ws_fetch で片づきます。";
 
 // git の副コマンドが、手元のブランチかタグ(tracking なら origin/<ブランチ>)を消すかを見る。
-// 1 文字のオプションはまとめて書けて、値を取るもの(-u、-m、-F)の後ろは値になる。
+// 1 文字のオプションはまとめて書ける。値(--sort -committerdate や -mdone)と取り違えないよう、値を取らないオプションの字だけの語を見る。
 export function deletesRef(tracking: boolean): (sub: string, args: readonly string[]) => boolean {
   return (sub, args) => {
     if (sub !== "branch" && sub !== "tag") return false;
-    const deletes = sub === "branch" ? /^(-[^-u]*[dD]|--d(e(l(e(te?)?)?)?)?$)/ : /^(-[^-umF]*d|--d(e(l(e(te?)?)?)?)?$)/;
-    const remotes = sub === "branch" && args.some((a) => /^(-[^-u]*r|--rem)/.test(a));
-    return args.some((a) => deletes.test(a)) && remotes === tracking;
+    const letters = sub === "branch" ? /^-[acdfilmqrtvCDM]+$/ : /^-[adefilnsv]+$/;
+    const flags = args.filter((a) => letters.test(a)).join("");
+    const deletes = /d/i.test(flags) || args.some((a) => /^--d(e(l(e(te?)?)?)?)?$/.test(a));
+    const remotes = sub === "branch" && (flags.includes("r") || args.some((a) => a.startsWith("--rem")));
+    return deletes && remotes === tracking;
   };
 }
 

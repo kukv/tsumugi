@@ -557,6 +557,8 @@ describe("参照を消す git の案内", () => {
     ["git branch -uorigin/dev", undefined],
     ["git branch --set-upstream-to=origin/dev", undefined],
     ["git branch -r", undefined],
+    ["git branch --sort -committerdate", undefined],
+    ["git tag --sort -creatordate", undefined],
     ["git tag -a v1 -mdone", undefined],
     ["git update-ref -d refs/tags/v1", undefined],
     ["rm -d x", undefined],
