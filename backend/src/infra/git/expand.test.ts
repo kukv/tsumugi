@@ -376,7 +376,13 @@ describe.skipIf(!process.env["TSUMUGI_SMALL_FS"])("空き容量が足りない�
         try {
           const got = where === "置き場" ? await expand(repo, dir) : await expand(repo, undefined, undefined, dir);
           expect(got.error).toBeInstanceOf(ConflictError);
-          expect((got.error as Error).message).toBe(full);
+          const { message } = got.error as Error;
+          if (where === "置き場") expect(message).toBe(full);
+          // git が理由を出さないので、書けなかったファイルを添えて、空き容量の不足かもしれないと知らせる
+          else
+            expect(message).toMatch(
+              /書けなかったファイルがあります: "big\d+".*。空き容量が足りないおそれがあります。空きを/,
+            );
         } finally {
           rmSync(dir, { recursive: true, force: true });
         }

@@ -990,15 +990,17 @@ async function requireWritten(worktree: fspath.Abs, stderr: string, signal?: Abo
   const lost = basestore.noSpace(stderr);
   if (lost !== undefined) throw lost;
   const args = ["--no-optional-locks", "-C", worktree.toString(), "ls-files", "--deleted", "-z"];
-  const missing = (await runEnv(configEnv([["core.fsmonitor", ""]]), args, signal)).split("\0").filter((f) => f !== "");
-  const partly = /^error: unable to write file /m.test(stderr);
-  if (missing.length === 0 && !partly) return;
+  const listed = await runEnv(configEnv([["core.fsmonitor", ""]]), args, signal);
+  const missing = listed.split("\0").filter((f) => f !== "");
+  const partly = [...stderr.matchAll(/^error: unable to write file (.+)$/gm)].map((m) => m[1] ?? "");
+  if (missing.length === 0 && partly.length === 0) return;
   console.error("worktree に書けなかったファイルがあります", { worktree: worktree.toString(), missing, stderr });
-  const names = missing.slice(0, 3).map((f) => quote(f));
-  const more = missing.length > names.length ? ` ほか ${missing.length - names.length} 件` : "";
-  throw new ConflictError(
-    `worktree に書けなかったファイルがあります${names.length > 0 ? `: ${names.join("、")}${more}` : ""}`,
-  );
+  const files = partly.length > 0 ? partly : missing;
+  const names = files.slice(0, 3).map((f) => quote(f));
+  const more = files.length > names.length ? ` ほか ${files.length - names.length} 件` : "";
+  // git は、途中で書けなくなった理由を出さない。ほとんどは空き容量の不足なので、そう気づけるようにする
+  const hint = partly.length > 0 ? "。空き容量が足りないおそれがあります。空きを増やしてから、やり直してください" : "";
+  throw new ConflictError(`worktree に書けなかったファイルがあります: ${names.join("、")}${more}${hint}`);
 }
 
 // showRef は ref があるかを返す。無ければ(終了コード 1)false、それ以外の失敗は投げる。
