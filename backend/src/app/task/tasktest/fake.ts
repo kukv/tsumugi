@@ -453,9 +453,17 @@ export class HostGit implements TaskHostGit {
     stale: false,
     prePush: undefined,
   };
+  kept: readonly string[] = []; // inspectRef に渡された、消してはいけないブランチ
+  foundRef: task.FoundRef = {
+    sha: "a".repeat(40),
+    inUse: [],
+    aimed: [],
+    same: [],
+    origin: { kind: "answered", defaultBranch: "main", merged: true, stale: false },
+  };
   skippedFiles: string[] = [];
   sameOrigin: fspath.Abs[] = []; // clones の結果
-  err: unknown; // push と fetch が投げるエラー
+  err: unknown; // push と fetch と deleteRef が投げるエラー
   // 呼び出しの途中で待たせる(順番の決まりを確かめるとき)。
   wait: (() => Promise<void>) | undefined;
 
@@ -478,6 +486,19 @@ export class HostGit implements TaskHostGit {
   async fetch(p: Place, remote: string): Promise<void> {
     this.places.push(p);
     this.calls.push(`fetch ${remote}`);
+    if (this.err !== undefined) throw this.err;
+  }
+
+  async inspectRef(p: Place, target: task.LocalRef, kept: readonly string[], force: boolean): Promise<task.FoundRef> {
+    this.kept = kept;
+    this.places.push(p);
+    this.calls.push(`inspectRef ${target.kind} ${target.name.toString()}${force ? " force" : ""}`);
+    await this.wait?.();
+    return this.foundRef;
+  }
+
+  async deleteRef(_p: Place, target: task.LocalRef, sha: string): Promise<void> {
+    this.calls.push(`deleteRef ${target.kind} ${target.name.toString()} ${sha.slice(0, 4)}`);
     if (this.err !== undefined) throw this.err;
   }
 

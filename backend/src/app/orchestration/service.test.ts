@@ -835,3 +835,22 @@ describe("TestApproveDeliverFails", () => {
     await expect(e.svc.approve(leadOf(tk).id, at(tk.agents, 0).name, c.signal)).rejects.toBe(c.signal.reason);
   });
 });
+
+describe("deleteRef", () => {
+  test("リードだけが使える", async () => {
+    const tk = teamTask();
+    const e = newEnv(tk);
+    const input = {
+      worktree: agent.newName("nimbus"),
+      branch: branch.newName("old"),
+      tag: undefined,
+      force: false,
+    };
+    const [a] = tk.agents;
+    if (a === undefined) throw new Error("エージェントがいません");
+    expect(await caught(e.svc.deleteRef(a.id, input))).toEqual(new ConflictError("リードだけが使えます"));
+    expect(e.log.methods()).toEqual([]);
+    await e.svc.deleteRef(leadOf(tk).id, input);
+    expect(e.log.methods()).toEqual(["DeleteRef"]);
+  });
+});

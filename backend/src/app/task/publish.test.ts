@@ -88,3 +88,58 @@ describe("push", () => {
     );
   });
 });
+
+describe("deleteRef", () => {
+  // リードのチェックアウト(nimbus)を足したタスク。
+  async function leadTask(e: ReturnType<typeof newEnv>) {
+    const t = await branchedTask(e);
+    const a = first(t.agents);
+    const name = agent.newName("nimbus");
+    const c = { ...a, name, worktree: a.worktree.dir().join("nimbus"), branch: undefined };
+    const lead = agent.newLead(agent.newID(), t.dir);
+    const next = t.with({ lead, checkouts: [c] });
+    await e.deps.tasks.save(next);
+    return { t: next, lead: lead.id, a, input: { worktree: name, tag: undefined, force: false } };
+  }
+  const old = branch.newName("old");
+
+  test("調べてから、確かめた値を条件に消し、戻し方を返す", async () => {
+    const e = newEnv();
+    const { t, lead, input } = await leadTask(e);
+    const got = await e.svc.deleteRef(t.id, lead, { ...input, branch: old });
+    expect(e.hostGit.calls).toEqual(["inspectRef branch old", "deleteRef branch old aaaa"]);
+    expect(got).toMatchObject({ sha: "a".repeat(40), onlyBase: undefined });
+    expect(e.hostGit.kept).toEqual(["main", "fix-login"]);
+    expect(got.restore).toEndWith(` branch old ${"a".repeat(40)}`);
+  });
+
+  test("判断で断ったら消さない。担当ブランチは、調べもしない", async () => {
+    const e = newEnv();
+    const { t, lead, a, input } = await leadTask(e);
+    e.hostGit.foundRef = { ...e.hostGit.foundRef, inUse: ["old"] };
+    expect(await caught(e.svc.deleteRef(t.id, lead, { ...input, branch: old, force: true }))).toBeInstanceOf(
+      ConflictError,
+    );
+    expect(await caught(e.svc.deleteRef(t.id, lead, { ...input, branch: a.branch }))).toBeInstanceOf(ConflictError);
+    expect(e.hostGit.calls).toEqual(["inspectRef branch old force"]);
+  });
+
+  test("origin に聞けずに消したら、記録だけで見たことを返す", async () => {
+    const e = newEnv();
+    const { t, lead, a, input } = await leadTask(e);
+    e.hostGit.foundRef = { ...e.hostGit.foundRef, origin: { kind: "unreachable", reason: "x" } };
+    expect(await caught(e.svc.deleteRef(t.id, lead, { ...input, branch: old }))).toBeInstanceOf(ConflictError);
+    expect((await e.svc.deleteRef(t.id, lead, { ...input, branch: old, force: true })).onlyBase).toEqual(a.base);
+  });
+
+  test("同じリポの取得と並べて流さない", async () => {
+    const e = newEnv();
+    const { t, lead, input } = await leadTask(e);
+    e.hostGit.wait = () => yieldToOthers();
+    await Promise.all([
+      e.svc.deleteRef(t.id, lead, { ...input, branch: old }),
+      e.svc.fetch(t.id, lead, { worktree: input.worktree, remote: "origin" }),
+    ]);
+    expect(e.hostGit.calls).toEqual(["inspectRef branch old", "deleteRef branch old aaaa", "fetch origin"]);
+  });
+});

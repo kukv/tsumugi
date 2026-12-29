@@ -11,7 +11,7 @@ import * as task from "../../domain/task/task";
 import * as timeline from "../../domain/timeline/timeline";
 import { isQueued } from "../session/errors";
 import type { RewriteInput, Rewritten } from "../session/rewrite";
-import type { FetchInput, Pushed, PushInput } from "../task/publish";
+import type { Deleted, DeleteRefInput, FetchInput, Pushed, PushInput } from "../task/publish";
 import * as handoffImpl from "./handoff";
 import type { AddInput, Approved, Member, SpawnInput, WsHandlers } from "./tools";
 
@@ -27,7 +27,7 @@ export type Added = {
   readonly added: boolean;
 };
 
-// Spawner はタスクにリポを足し、エージェントを 1 体増やし、まだブランチの無いエージェントのブランチを切り、エージェントの spec を承認し、エージェントを閉じて開き直し、アプリが代わりに push と取得をする。
+// Spawner はタスクにリポを足し、エージェントを 1 体増やし、まだブランチの無いエージェントのブランチを切り、エージェントの spec を承認し、エージェントを閉じて開き直し、アプリが代わりに push と取得と参照の削除をする。
 // 実装は task.Service。
 export interface Spawner {
   // add の ref はリポの名前か本体の絶対パス。base はデフォルトブランチで、渡していなければ undefined。
@@ -53,6 +53,8 @@ export interface Spawner {
   // push は caller の持ち場のブランチかタグを origin に送る。fetch は caller の持ち場のリポで取得する。
   push(id: task.ID, caller: agent.ID, input: PushInput, signal?: AbortSignal): Promise<Pushed>;
   fetch(id: task.ID, caller: agent.ID, input: FetchInput, signal?: AbortSignal): Promise<void>;
+  // deleteRef はリード caller の worktree のリポで、手元のブランチかタグを消す。
+  deleteRef(id: task.ID, caller: agent.ID, input: DeleteRefInput, signal?: AbortSignal): Promise<Deleted>;
   // approve は名前のエージェントの spec を承認済みにして保存する。通したら true、もう承認済みなら何もせず false。
   approve(id: task.ID, name: agent.Name, signal?: AbortSignal): Promise<boolean>;
   // closeAgent はエージェントを止めて閉じる。閉じたら true、もう閉じていれば何もせず false。
@@ -194,6 +196,13 @@ export class Service implements WsHandlers {
   async fetch(caller: agent.ID, input: FetchInput, signal?: AbortSignal): Promise<void> {
     const t = await this.deps.tasks.findByAgent(caller, signal);
     await this.deps.spawner.fetch(t.id, caller, input, signal);
+  }
+
+  // deleteRef はリード caller の依頼で、手元のブランチかタグを消す。
+  async deleteRef(caller: agent.ID, input: DeleteRefInput, signal?: AbortSignal): Promise<Deleted> {
+    const t = await this.deps.tasks.findByAgent(caller, signal);
+    task.requireLead(t, caller);
+    return this.deps.spawner.deleteRef(t.id, caller, input, signal);
   }
 
   // message は caller から to にメッセージを届ける。宛先の決まりは task.recipient に任せる。本文が空なら ValidationError。

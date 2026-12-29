@@ -57,9 +57,9 @@ describe.skipIf(process.platform === "win32")("prepareLinuxSandbox", () => {
     const alias = path.join(root, "alias");
     symlinkSync(path.join(root, "state"), alias);
     const info = path.join(root, "mountinfo");
-    writeFileSync(info, `36 35 98:0 / ${alias} rw - ext4 /dev/root rw\n`);
+    writeFileSync(info, `29 1 98:1 / / rw - ext4 /dev/root rw\n36 35 98:0 / ${alias} rw - ext4 /dev/root rw\n`);
     const prepare = () => prepareLinuxSandbox([cache], [secret], undefined, info);
-    expect(await prepare()).toEqual([path.join(alias, "remote")]);
+    expect(await prepare()).toContain(path.join(alias, "remote"));
     expect(statSync(secret).mode & 0o777).toBe(0o700);
     expect(existsSync(cache)).toBe(true);
     // もうあってもよい

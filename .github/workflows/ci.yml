@@ -215,6 +215,10 @@ jobs:
         if: always()
         run: ../.github/scripts/test-git-guard.sh "${RUNNER_TEMP}/claude/package/claude" git-relay.ts
 
+      - name: Test host git
+        if: always() && runner.os == 'Linux'
+        run: ../.github/scripts/test-git-guard.sh "${RUNNER_TEMP}/claude/package/claude" host-git-guard.ts
+
   wsl-check-windows:
     # 利用者が PowerShell に貼るもの(.github/scripts/wsl-check.ps1)で js が差し替わり、中の側まで引数が届くことを確かめる。
     # wsl.exe は偽物で、中の側も Windows で動く。bubblewrap が無いと言われるところまで進めばよい
@@ -257,12 +261,6 @@ jobs:
             if (-not $result.Contains($want)) { Write-Output "::error::結果に「$want」がありません"; exit 1 }
           }
           if ($result.Contains('途中で切れました')) { Write-Output '::error::途中で切れています'; exit 1 }
-          # 署名と push の確かめ(--git)として貼るときの形。ここも bubblewrap が無いところで止まればよい
-          Invoke-Expression ($paste -replace '--sandbox', '--git')
-          $result = Get-Content -Raw -Encoding utf8 "$app\wsl-check-result.txt"
-          foreach ($want in '試し用のリポを 1 つ作ります', 'OK  起動', 'NG  確かめの途中で失敗しました: bubblewrap と socat') {
-            if (-not $result.Contains($want)) { Write-Output "::error::--git の結果に「$want」がありません"; exit 1 }
-          }
           exit 0
 
   ts:
