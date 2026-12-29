@@ -148,7 +148,10 @@ export async function composeCore(sys: System, links: readonly Link[] = []): Pro
 
   const attachments = new Attachments(support.join("attachments"));
   const dirs = new Dirs();
-  const git = new Git();
+  // 本体に書く git を包めないとき、サンドボックスを使うワークスペースが 1 つでもあれば失敗にする(素通しにしない)。
+  // 使う側と使わない側が同じ本体を共有しうるので、操作ごとの設定でなく、全ワークスペースで見る。一覧を読めなければ Jailer が fail closed。
+  const git = new Git(undefined, async () => (await store.workspaces().list()).some((w) => w.sandbox));
+  git.prewarmJail();
   const host = sys.hostGit ? composeHostGit(support, store.tasks()) : undefined;
   const events = new Publishers();
   // あとからつなぐ画面に渡す返事待ち。接続より先に足し、つなぐまでの分を漏らさない

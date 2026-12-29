@@ -1,9 +1,17 @@
 // 本体に書く git を、リンクを解いた実体のパスだけに書けるように包む。
 // 防ぐのはリンク越しに外へ書くことだけなので、読み取り・通信・Unix ソケット・Mach は今までどおり許す。
 // これで ssh・1Password・credential helper はそのまま通り、fetch も 1 本のまま包める。
-// macOS=sandbox-exec、Linux=bubblewrap。掛けられない環境では包まずに流す(Jailer が決める)。
+// macOS=sandbox-exec、Linux=bubblewrap。掛けられない環境では、サンドボックスを使うワークスペースが
+// あれば失敗にし、無ければ(と Windows では)包まずに流す(Jailer が決める)。
+import { ConflictError } from "../../domain/errors";
 import * as proc from "../proc/proc";
-import { lookPath } from "../proc/proc";
+import { lookPath, withTimeout } from "../proc/proc";
+
+// bubblewrap の入れ方。prepareLinuxSandbox と同じ案内。
+const bwrapInstall =
+  "ターミナルで `sudo apt-get install bubblewrap socat` を実行してから、やり直してください（Ubuntu と Debian の場合）。";
+// probe(包めるかの試し)を待つ上限。
+const probeTimeout = 5000;
 
 // Jail は 1 回の git で開ける場所。
 // writable は書ける実体のパス(リンクを解いたもの)。denied は writable の下でも書かせない実体のパス
@@ -29,60 +37,101 @@ export function wrap(jail: Jail): readonly string[] {
 }
 
 // Jailer は、包めるかを起動のあと 1 回だけ試して覚え、以後は毎回同じ判断で包む。
+// 包めると決まった(true)ら覚える。包めない(code 付きで失敗)も覚える。例外や時間切れは覚えず、次に試し直す。
 // 包めると分かったあとの失敗は、包まずにやり直さず、そのまま失敗として返す。
-// 包めない環境(入れ子のサンドボックスなど)では、ログに残して包まずに流す。
+// 包めないとき、サンドボックスを使うワークスペースがあれば失敗にし、無ければ(と Windows では)ログに残して包まずに流す。
 export class Jailer {
   private decided: Promise<boolean> | undefined;
+  // probe が最後に失敗した理由(包めないときの失敗の文に出す)。
+  private whyNot = "";
 
   // exec はコマンドを流す関数(テストで差し替える)。既定は proc.run。
-  constructor(private readonly exec: typeof proc.run = proc.run) {}
+  // jailRequired は、包めないときに失敗にすべきか(サンドボックスを使うワークスペースがあるか)。
+  // 読めなければ true(fail closed)。包めないと分かったときだけ呼ぶ。
+  constructor(
+    private readonly exec: typeof proc.run = proc.run,
+    private readonly jailRequired: () => Promise<boolean> = async () => false,
+  ) {}
 
   // works は包めるかを返す。初回だけ無害な命令で試し、結果を覚える。
-  // 試しに使うのは「すべて許す」包みで /usr/bin/true を流すだけなので、エージェントが書けるもの
-  // (リポの中身・.git・キャッシュ)では結果が変わらない。
+  // 試しに使うのは、本番と同じ形(Linux は --bind も付ける)の包みで /usr/bin/true を流すだけなので、
+  // エージェントが書けるもの(リポの中身・.git・キャッシュ)では結果が変わらない。
   works(): Promise<boolean> {
     return (this.decided ??= this.probe());
   }
 
   private async probe(): Promise<boolean> {
-    if (!supported()) return false;
+    if (!supported()) {
+      this.whyNot =
+        process.platform === "linux" ? `bubblewrap が見つかりません。${bwrapInstall}` : "包む道具がありません";
+      return false;
+    }
     try {
       const [cmd, args] = probeCommand();
-      const r = await this.exec(cmd, args);
+      const r = await this.exec(cmd, args, { signal: withTimeout(undefined, probeTimeout) });
       if (r.code === 0) return true;
-      console.warn("本体の git を包めないので包まずに流します", { code: r.code, stderr: r.stderr.slice(0, 200) });
+      this.whyNot = (r.stderr.trim() || `exit ${r.code}`).slice(0, 300);
+      console.warn("本体の git を包めません", { code: r.code, stderr: this.whyNot });
+      return false;
     } catch (e) {
-      console.warn("本体の git を包めないので包まずに流します", { err: errText(e) });
+      // 例外・時間切れは覚えない。次の呼び出しで試し直せるよう、決定を捨てる。
+      this.decided = undefined;
+      console.warn("本体の git を包めるか試せませんでした(次に試し直します)", { err: errText(e) });
+      throw e;
     }
-    return false;
   }
 
-  // run は jail で cmd/args を包んで流す。包めなければ包まずに流す。
-  run(jail: Jail, cmd: string, args: readonly string[], opts: proc.RunOptions = {}): Promise<proc.RunResult> {
-    return this.works().then((ok) => {
-      if (!ok) return this.exec(cmd, args, opts);
+  // run は jail で cmd/args を包んで流す。包めないとき、サンドボックスが要るなら失敗、要らなければ包まずに流す。
+  async run(jail: Jail, cmd: string, args: readonly string[], opts: proc.RunOptions = {}): Promise<proc.RunResult> {
+    if (await this.works()) {
       const [file = "", ...prefix] = wrap(jail);
       return this.exec(file, [...prefix, cmd, ...args], opts);
-    });
+    }
+    if (await this.required()) {
+      const tail = process.platform === "linux" ? ` ${bwrapInstall}` : "";
+      throw new ConflictError(`本体の git をサンドボックスで包めないため、実行できません: ${this.whyNot}${tail}`);
+    }
+    return this.exec(cmd, args, opts);
+  }
+
+  private async required(): Promise<boolean> {
+    try {
+      return await this.jailRequired();
+    } catch {
+      return true; // ワークスペースの一覧を読めなければ、安全側に倒して失敗にする
+    }
   }
 }
 
-// probeCommand は、包めるかを試すための「すべて許す」包みと、害の無い命令を返す。
+// probeCommand は、包めるかを試すための包みと、害の無い命令を返す。本番と同じ形にする。
 function probeCommand(): readonly [string, readonly string[]] {
-  if (process.platform === "darwin") return ["sandbox-exec", ["-p", "(version 1)(allow default)", "/usr/bin/true"]];
-  // linux: すべて読み取りで見せるだけの包みで true を流す
-  return ["bwrap", ["--ro-bind", "/", "/", "--dev-bind", "/dev", "/dev", "--proc", "/proc", "--", "true"]];
+  if (process.platform === "darwin") {
+    return ["sandbox-exec", ["-p", macProfile({ writable: [], denied: [] }), "/usr/bin/true"]];
+  }
+  // linux: 本番と同じく --bind を付けた形で true を流す($TMPDIR を書けるようにして試す)
+  const tmp = process.env["TMPDIR"] ?? "/tmp";
+  return ["bwrap", [...bwrapArgs({ writable: [tmp], denied: [] }), "--", "true"]];
 }
 
-// macProfile は sandbox-exec の profile を組む。あとの規則が勝つので、全部断ってから writable を開け、
-// 最後に denied をもう一度断る(writable に commonDir を丸ごと入れても、denied のエントリは閉じる)。
+// macProfile は sandbox-exec の profile を組む。あとの規則が勝つので、全部断ってから、まず要る device を開け、
+// 次に writable を開け、最後に denied をもう一度断る(writable に commonDir を丸ごと入れても、denied のエントリは閉じる)。
 // seatbelt はリンクを解いた先で判断するので、外向きのリンクも、.git の中で hooks などへ向けたリンクも、
 // 実体のパスで writable の外か denied なら止まる。
+// devWritable: git と ssh などが書く device。これを開けないと、全部断ったあとに /dev/null への書き込みまで落ちて git が動かない。
+const devWritable = ["/dev/null", "/dev/tty", "/dev/stdout", "/dev/stderr", "/dev/dtracehelper", "/dev/fd"];
 function macProfile(jail: Jail): string {
-  const block = (verb: string, paths: readonly string[]) =>
+  const subpaths = (verb: string, paths: readonly string[]) =>
     paths.length === 0 ? "" : `(${verb} file-write*\n${paths.map((p) => `  (subpath ${sbpl(p)})`).join("\n")})`;
+  const devs = `(allow file-write*\n${devWritable.map((p) => `  (literal ${sbpl(p)})`).join("\n")})`;
   return (
-    ["(version 1)", "(allow default)", "(deny file-write*)", block("allow", jail.writable), block("deny", jail.denied)]
+    [
+      "(version 1)",
+      "(allow default)",
+      "(deny file-write*)",
+      devs,
+      subpaths("allow", jail.writable),
+      subpaths("deny", jail.denied),
+    ]
       .filter((s) => s !== "")
       .join("\n") + "\n"
   );

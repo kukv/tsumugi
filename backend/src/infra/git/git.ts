@@ -1,6 +1,6 @@
 // git と gh のコマンドを呼ぶ infra。
 import { realpathSync } from "node:fs";
-import { readdir } from "node:fs/promises";
+import { mkdir, readdir, rm } from "node:fs/promises";
 import path from "node:path";
 import type * as appoutcome from "../../app/outcome/service";
 import type * as apptask from "../../app/task/git";
@@ -13,6 +13,7 @@ import { trimSpace } from "../../domain/strings";
 import * as task from "../../domain/task/task";
 import * as proc from "../proc/proc";
 import { exitStatus, withTimeout } from "../proc/proc";
+import { configEnv } from "./hostplace";
 import * as jail from "./jail";
 import * as outcomeImpl from "./outcome";
 
@@ -37,22 +38,36 @@ export class Git implements apptask.Git, appoutcome.Git {
   // jailer は本体に書く git を包む(リンク越しに .git や worktree の外へ書くのを止める)。
   private readonly jailer: jail.Jailer;
 
-  constructor(gh: GhDefaultBranch = ghDefaultBranch, jailer: jail.Jailer = new jail.Jailer()) {
+  // jailRequired は、本体の git を包めないときに、素通しにせず失敗にすべきか(サンドボックスを使う
+  // ワークスペースが 1 つでもあるか)。main の配線で渡す。包めると分かったら呼ばれない。
+  constructor(
+    gh: GhDefaultBranch = ghDefaultBranch,
+    jailRequired: () => Promise<boolean> = async () => false,
+    jailer: jail.Jailer = new jail.Jailer(proc.run, jailRequired),
+  ) {
     this.gh = gh;
     this.jailer = jailer;
   }
 
+  // prewarmJail は起動時に 1 回、包めるかを試す(理由はログに出る)。エージェントより先に呼ぶ。
+  // 失敗や時間切れは覚えないので、あとの git で試し直される。
+  prewarmJail(): void {
+    void this.jailer.works().catch(() => {});
+  }
+
   // writeGit は、書き込みのある git を jail(書ける場所を絞ったサンドボックス)で包んで流す。
-  // 包めない環境では jail.Jailer が包まずに流す。投げ方と戻りは runEnv と同じ。
+  // 包めない環境では jail.Jailer が、サンドボックスが要るなら失敗、要らなければ包まずに流す。投げ方と戻りは runEnv と同じ。
+  // core.fsmonitor は、どの本体側の git でも止める(エージェントの書ける場所のスクリプトを指しても動かさない)。
   private async writeGit(
     scope: jail.Jail,
     env: Readonly<Record<string, string>>,
     args: readonly string[],
     signal?: AbortSignal,
   ): Promise<string> {
+    const withFsmon = { ...env, ...configEnv([["core.fsmonitor", ""]], env) };
     let r: proc.RunResult;
     try {
-      r = await this.jailer.run(scope, "git", args, { env, signal });
+      r = await this.jailer.run(scope, "git", args, { env: withFsmon, signal });
     } catch (e) {
       if (signal?.aborted) throw e;
       throw new Error(`git ${args.join(" ")}: ${errorText(e)}: `, { cause: e });
@@ -161,21 +176,35 @@ export class Git implements apptask.Git, appoutcome.Git {
   ): Promise<void> {
     const sha = await remoteCommit(repoDir, base, signal);
     // refs/heads/<base> を取る(同名のタグと取り違えない)。追跡ブランチの更新は今までどおり効く。
+    // fetch も本体の .git だけ書ける包みで流す(リンク越しに外へ書くのを止める)。
     const fetchRef = `refs/heads/${base.toString()}`;
     const fetchArgs = ["-C", repoDir.toString(), "fetch", "--no-write-fetch-head", remote, fetchRef];
-    await run(fetchArgs, withTimeout(signal, fetchTimeout));
+    await this.writeGit(await this.commonJail(repoDir, true, signal), {}, fetchArgs, withTimeout(signal, fetchTimeout));
     await verifyBaseObjects(repoDir, sha, signal);
     // worktree の admin(共通の置き場の worktrees/<名前>)と .git ファイルの作成だけ包む。
     // 展開(checkout)は包まない: 利用者の LFS・filter・post-checkout フックがキャッシュやホームに書くため。
     // 新しい worktree の中身は origin で確かめたコミットのものなので、展開でそれらを今までどおり動かしてよい。
-    const { commonDir } = await realDirs(repoDir, signal);
-    const addScope: jail.Jail = {
-      writable: [commonDir, realNewPath(path)],
-      denied: [...guardedPaths(commonDir), ...(await worktreePointers(commonDir))],
-    };
-    const addArgs = ["-C", repoDir.toString(), "worktree", "add", "--no-checkout", "--detach", path.toString(), sha];
-    await this.writeGit(addScope, noReplace, addArgs, signal);
-    await runEnv(noReplace, ["-C", path.toString(), "checkout"], signal);
+    // Linux の bubblewrap は --bind の元が無いと落ちるので、作る worktree の空フォルダを先に作って実パスを確かめる。
+    // 先回りでリンクを置かれても、mkdir(すでにあれば失敗)で弾き、片づけてから投げる。
+    const made = await ensureBindDir(path);
+    try {
+      const { commonDir } = await realDirs(repoDir, signal);
+      const addScope: jail.Jail = {
+        writable: [commonDir, realNewPath(path)],
+        denied: [...guardedPaths(commonDir), ...(await worktreePointers(commonDir))],
+      };
+      const addArgs = ["-C", repoDir.toString(), "worktree", "add", "--no-checkout", "--detach", path.toString(), sha];
+      await this.writeGit(addScope, noReplace, addArgs, signal);
+      await runEnv(noReplace, ["-C", path.toString(), "checkout"], signal);
+      // 独自の変換 filter があると、展開直後は racy git で、あとの status(filter を止める)が中身を見直して
+      // 「変更あり」に見え続ける。次の秒まで待って index を書き直すと stat が落ち着き、見かけの変更が消える。
+      // エージェントの起動より前に済ませる(ここは spawn の最中)。
+      await settleIndex(path, signal);
+    } catch (e) {
+      // 自分で作った空フォルダは、失敗したら片づける(登録済みなら呼び出し元の rollback が removeWorktree で消す)。
+      if (made) await rm(path.toString(), { recursive: true, force: true }).catch(() => {});
+      throw e;
+    }
   }
 
   // switchCreate は worktree に新しいブランチを切る(同じコミットのまま)。
@@ -427,6 +456,38 @@ function realNewPath(p: fspath.Abs): string {
   return path.join(realOf(path.dirname(s)), path.basename(s));
 }
 
+// ensureBindDir は、Linux で作る worktree の空フォルダを先に用意し、実パスが期待どおりかを確かめる。
+// Linux の bubblewrap は --bind の元が無いと落ちるため。mac/Windows は包みが実パスで判断するので何もしない(false)。
+// すでに何か(先回りのリンクも)あれば mkdir が失敗するので弾く。作ったときだけ true を返す(片づけの目印)。
+async function ensureBindDir(p: fspath.Abs): Promise<boolean> {
+  if (process.platform !== "linux") return false;
+  await mkdir(p.toString(), { recursive: false });
+  if (realOf(p.toString()) !== realNewPath(p)) {
+    await rm(p.toString(), { recursive: true, force: true }).catch(() => {});
+    throw new ConflictError(`worktree を作る場所の実パスが想定と違います: ${p.toString()}`);
+  }
+  return true;
+}
+
+// settleIndex は、独自の変換 filter があるとき、展開直後の racy git を落ち着かせる。
+// 展開で書いたファイルの mtime が index の書き込みと同じ秒だと、git は中身を見直し、filter を止める status が
+// 「変更あり」に見せてしまう。次の秒まで待ってから index を書き直すと、以降は stat で足りて見直さなくなる。
+// 独自 filter の無いリポでは何もしない(standard LFS だけ・filter 無しなら filtersOff は空)。
+// update-index は stat が変わらないと書き直さないことがあるので --force-write-index を付ける。filter と fsmonitor は止める。
+async function settleIndex(worktree: fspath.Abs, signal?: AbortSignal): Promise<void> {
+  const off = await filtersOff(worktree, signal);
+  if (off.length === 0) return;
+  const start = Math.floor(Date.now() / 1000);
+  while (Math.floor(Date.now() / 1000) <= start) {
+    if (signal?.aborted) throw signal.reason;
+    await new Promise((r) => setTimeout(r, 120));
+  }
+  const env = configEnv([["core.fsmonitor", ""], ...off]);
+  // --refresh は、落ち着いていない項目があると非 0 で知らせる。ここでは index を書き直すのが目的なので、戻り値は見ない。
+  const args = ["--no-optional-locks", "-C", worktree.toString(), "update-index", "--refresh", "--force-write-index"];
+  await execGit(env, args, signal);
+}
+
 // guardedPaths/projectPaths は、domain/sandbox の「塞ぐエントリ」を実体の commonDir/worktree に当てて返す。
 // Bash のサンドボックスと同じ一覧を使い、ずれないようにする。
 function guardedPaths(commonReal: string): string[] {
@@ -447,16 +508,6 @@ async function worktreePointers(commonReal: string): Promise<string[]> {
     return [];
   }
   return names.flatMap((n) => sandbox.pointers(fspath.newAbs(path.join(base, n))).map((p) => p.toString()));
-}
-
-// configEnv は、git に -c の代わりに環境変数で設定を渡す(名前に = や . が入っても壊れない。-c は最初の = で切れる)。
-function configEnv(pairs: readonly (readonly [string, string])[]): Record<string, string> {
-  const env: Record<string, string> = { GIT_CONFIG_COUNT: String(pairs.length) };
-  pairs.forEach(([k, v], i) => {
-    env[`GIT_CONFIG_KEY_${i}`] = k;
-    env[`GIT_CONFIG_VALUE_${i}`] = v;
-  });
-  return env;
 }
 
 // configEntries は、その worktree で実効の設定(include/includeIf 込み)から prefix. で始まる [キー, 値] を返す。
@@ -497,8 +548,9 @@ const lfsStdProcess = new Set(["git-lfs filter-process", "git-lfs filter-process
 
 // filtersOff は、status で独自の filter(clean/process)を動かさないための設定。
 // 独自の変換 filter の命令は worktree の中のスクリプトを指しうるので(中身はエージェントが書き換えられる)、
-// 変更の有無を見るだけの status では動かさない。clean/process を空にし、required=true のものは false にする
-// (required のまま空にすると status が失敗する)。smudge は status に関わらないので触らない(展開で LFS に要る)。
+// 変更の有無を見るだけの status では動かさない。clean/process を空にし、required は値を見ずいつも false にする
+// (required のまま空にすると status が失敗する。もとが未設定でも、空にした clean を required と誤読しないよう false を明示)。
+// smudge は status に関わらないので触らない(展開で LFS に要る)。
 // 標準の git-lfs(名前が lfs、値が標準どおり、lfs.extension.* が無い)はそのまま動かす。
 // 設定の列挙に失敗したら投げ、呼び出し元が status を流さずエラーにする。
 async function filtersOff(dir: fspath.Abs, signal?: AbortSignal): Promise<[string, string][]> {
@@ -517,9 +569,10 @@ async function filtersOff(dir: fspath.Abs, signal?: AbortSignal): Promise<[strin
   const pairs: [string, string][] = [];
   for (const [name, v] of byName) {
     if (!hasLfsExtension && isStandardLfs(name, v)) continue;
+    if (!v.has("clean") && !v.has("process")) continue;
     if (v.has("clean")) pairs.push([`filter.${name}.clean`, ""]);
     if (v.has("process")) pairs.push([`filter.${name}.process`, ""]);
-    if (v.get("required") === "true") pairs.push([`filter.${name}.required`, "false"]);
+    pairs.push([`filter.${name}.required`, "false"]);
   }
   return pairs;
 }
