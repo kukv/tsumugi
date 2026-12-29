@@ -43,14 +43,13 @@ export class Git implements apptask.Git, appoutcome.Git {
     await run(["-C", repoDir.toString(), "fetch", "--no-write-fetch-head", remote], withTimeout(signal, fetchTimeout));
   }
 
-  // defaultBranch は origin/HEAD を見て、分からなければ gh に聞く。どちらもだめなら NotFoundError を投げる。
+  // defaultBranch は origin に直に聞いて(ls-remote --symref HEAD)デフォルトブランチを返す。
+  // ローカルの origin/HEAD は改ざんされうるので見ない。symref が取れなければ gh に聞く。どちらもだめなら NotFoundError。
   async defaultBranch(repoDir: fspath.Abs, signal?: AbortSignal): Promise<branch.Name> {
     try {
-      const out = await run(
-        ["-C", repoDir.toString(), "symbolic-ref", "--short", `refs/remotes/${remote}/HEAD`],
-        signal,
-      );
-      return branch.newName(trimPrefix(trimSpace(out), `${remote}/`));
+      const out = await run(["-C", repoDir.toString(), "ls-remote", "--symref", remote, "HEAD"], signal);
+      const name = symrefBranch(out);
+      if (name !== undefined) return branch.newName(name);
     } catch {
       // 取り消されたら gh に聞かずに、取り消しのエラーで終わる
       if (signal?.aborted) throw signal.reason;
@@ -321,6 +320,18 @@ function execGit(
 
 function trimPrefix(s: string, prefix: string): string {
   return s.startsWith(prefix) ? s.slice(prefix.length) : s;
+}
+
+// symrefBranch は ls-remote --symref HEAD の出力から、HEAD の指すブランチ名を取る。
+// 出力は "ref: refs/heads/<name>\tHEAD" の行(detached なら無い)。無ければ undefined。
+function symrefBranch(out: string): string | undefined {
+  const head = "refs/heads/";
+  for (const line of out.split("\n")) {
+    if (!line.startsWith("ref: ")) continue;
+    const ref = line.slice("ref: ".length).split("\t")[0] ?? "";
+    if (ref.startsWith(head)) return ref.slice(head.length);
+  }
+  return undefined;
 }
 
 // remoteCommit は origin に直に聞いて base の先端コミットの SHA を返す。

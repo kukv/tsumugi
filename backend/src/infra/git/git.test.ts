@@ -39,12 +39,18 @@ describe("TestDefaultBranchFromSymbolicRef", () => {
   );
 });
 
+// detachOriginHead は origin の HEAD を detached にして、ls-remote --symref が symref を返さないようにする。
+async function detachOriginHead(origin: fspath.Abs): Promise<void> {
+  const sha = await gitT(origin.toString(), "rev-parse", "HEAD");
+  await gitT(origin.toString(), "update-ref", "--no-deref", "HEAD", sha);
+}
+
 describe("TestDefaultBranchFallsBackToGh", () => {
   it(
     "DefaultBranchFallsBackToGh",
     async () => {
-      const { clone } = await newOriginAndClone();
-      await gitT(clone.toString(), "remote", "set-head", "origin", "-d");
+      const { origin, clone } = await newOriginAndClone();
+      await detachOriginHead(origin);
       const g = new Git(ghReturning("trunk\n"));
       expect((await g.defaultBranch(clone)).toString()).toBe("trunk");
     },
@@ -56,8 +62,8 @@ describe("TestDefaultBranchNone", () => {
   it(
     "DefaultBranchNone",
     async () => {
-      const { clone } = await newOriginAndClone();
-      await gitT(clone.toString(), "remote", "set-head", "origin", "-d");
+      const { origin, clone } = await newOriginAndClone();
+      await detachOriginHead(origin);
       const noGh = new Git(async () => {
         throw new Error("gh がない");
       });
