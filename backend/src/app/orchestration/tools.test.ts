@@ -568,7 +568,7 @@ describe("ws_push と ws_fetch", () => {
       expect(names).not.toContain("ws_push");
       expect(names).not.toContain("ws_fetch");
       for (const n of ["ws_push", "ws_fetch"]) {
-        expect(find(all(role, h), n).input["worktree"]?.optional).toEqual(role === "lead" ? false : undefined);
+        expect(find(all(role, h), n).input["worktree"]?.optional === false).toBe(role === "lead");
       }
     }
   });

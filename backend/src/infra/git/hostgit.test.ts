@@ -201,7 +201,10 @@ describe.skipIf(!usable)("HostGit", () => {
       const sha = await commit("a");
       await push();
       await gitT(e.wt, "update-ref", "refs/remotes/origin/work", "main");
+      // origin が、見ていないあいだに進んだ
+      await gitT(e.origin, "update-ref", "refs/heads/work", "main");
       expect((await e.git.inspect(e.place, own)).seen).toBe(sha);
+      expect((await e.git.inspect(e.place, own)).remote?.sha).not.toBe(sha);
     },
     timeout,
   );
@@ -424,6 +427,18 @@ describe.skipIf(!usable)("HostGit", () => {
       timeout,
     );
   });
+
+  test(
+    "利用者の設定のうち、つなぎ方のほかは push に効かない",
+    async () => {
+      await commit("a");
+      await gitT(e.wt, "tag", "-a", "v1", "-m", "v1");
+      user("[push]\n\tfollowTags = true\n");
+      await push();
+      expect(await gitT(e.origin, "tag")).toBe("");
+    },
+    timeout,
+  );
 
   test(
     "includeIf で分けた設定が効く",
