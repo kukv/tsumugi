@@ -28,6 +28,10 @@ export const toolWsSpec = "mcp__tsumugi__ws_spec";
 // リードがエージェントを閉じる道具と、開き直す道具。
 export const toolWsClose = "mcp__tsumugi__ws_close";
 export const toolWsReopen = "mcp__tsumugi__ws_reopen";
+// サンドボックスの外で起動する道具と、起動したものを見る道具、止める道具。
+export const toolWsLaunch = "mcp__tsumugi__ws_launch";
+export const toolWsLaunches = "mcp__tsumugi__ws_launches";
+export const toolWsLaunchStop = "mcp__tsumugi__ws_launch_stop";
 // 道具ではなく、リードに届いたエージェントの文の行。
 export const toolReceived = "tsumugi:received";
 // 道具ではなく、アプリがリードに届けた知らせ(昇格の引き継ぎ、PR の依頼など)の行。名前は最初に作った引き継ぎのまま。
@@ -42,6 +46,9 @@ const toolLabels: ReadonlyMap<string, string> = new Map([
   [toolWsBranch, "ブランチを作成"],
   [toolWsClose, "エージェントをクローズ"],
   [toolWsReopen, "エージェントを再開"],
+  [toolWsLaunch, "アプリを起動"],
+  [toolWsLaunches, "起動したアプリの確認"],
+  [toolWsLaunchStop, "アプリを停止"],
   [toolReceived, "メッセージを受信"],
   [toolHandoff, "アプリからの知らせ"],
 ]);

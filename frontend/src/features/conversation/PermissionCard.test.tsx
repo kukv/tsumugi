@@ -73,3 +73,20 @@ test("サンドボックスのつなぐ先の確認は、道具の名前でな�
   expect(screen.getByText("ネットワーク example.com")).toBeTruthy();
   expect(screen.queryByText(/SandboxNetworkAccess/)).toBeNull();
 });
+
+test("アプリの起動の確認は、コマンドと、次から確認しないことを出す", () => {
+  const launch = {
+    ...item,
+    toolName: "mcp__tsumugi__ws_launch",
+    input: '{"command":"mise run dev","worktree":"aurora"}',
+  };
+  const { unmount } = renderWithApi(<PermissionCard agentId={sampleAgent.id} item={launch} />);
+
+  expect(screen.getByText("サンドボックスの外でアプリを起動する許可を求めています")).toBeTruthy();
+  expect(screen.getByText("起動 mise run dev")).toBeTruthy();
+  expect(screen.getByText("許可すると、このリポジトリの同じコマンドは次から確認なしで起動します")).toBeTruthy();
+  unmount();
+
+  renderWithApi(<PermissionCard agentId={sampleAgent.id} item={{ ...launch, permission: "deny" }} />);
+  expect(screen.queryByText(/次から確認なしで/)).toBeNull();
+});

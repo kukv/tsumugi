@@ -28,6 +28,12 @@ export interface Stopper {
   reinstate(id: agent.ID): Promise<void>;
 }
 
+// Launches は、タスクの worktree で起動したアプリを止める。実装は launch.Service。
+export interface Launches {
+  // stopTask は id のタスクで起動したものを全部止め、終わるまで待つ。
+  stopTask(id: task.ID): Promise<void>;
+}
+
 // Sender は利用者のメッセージをエージェントに送る。実装は session.Manager。
 export interface Sender {
   send(id: agent.ID, text: string, attachments: readonly attachment.Attachment[], signal?: AbortSignal): Promise<void>;
@@ -69,6 +75,7 @@ export type Deps = {
   readonly git: Git;
   readonly dirs: Dirs;
   readonly stopper: Stopper;
+  readonly launches: Launches;
   readonly sender: Sender;
   readonly specReviews: SpecReviews;
   readonly timeline: AgentDataDeleter; // エージェントの記録

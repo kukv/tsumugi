@@ -6,6 +6,7 @@
 // - リードには許可のモードと許可・拒否の一覧を渡さず、guard(リードの worktree とエージェントの worktree を、道具が呼ばれるたびに引く)で縛る。
 // - 起動のたびに、ワークスペースの承認の設定と方針ファイルを読み、指示と道具とガードに反映する。
 // - サンドボックスを使うワークスペースでは、起動のたびに各 worktree の git の置き場を引き、書き込みと読み取りの範囲を組む。
+import { type LaunchHandlers, launchTools } from "../app/launch/tools";
 import { type WsHandlers, wsTools } from "../app/orchestration/tools";
 import type { StartOptions } from "../app/session/cli";
 import * as agent from "../domain/agent/agent";
@@ -30,6 +31,8 @@ export type SpecDeps = {
   readonly remoteDir: fspath.Abs;
   // ws の道具のユースケース。Manager → spec → orchestration → Manager の循環を起動のときに遅れて結ぶため、関数で受け、spec を呼ぶたびに引く。
   readonly handlers: () => WsHandlers;
+  // 動作の確認のための起動のユースケース。
+  readonly launches: LaunchHandlers;
   // 今のタスクの引き方。ガードが、道具が呼ばれるたびに引く。見つからなければ NotFoundError を投げる。
   readonly tasks: { find(id: task.ID, signal?: AbortSignal): Promise<task.Task> };
   // タスクのワークスペースの引き方。承認の設定と方針のディレクトリを、起動のたびに読む。
@@ -48,7 +51,7 @@ export type SpecDeps = {
 export async function spec(t: task.Task, a: agent.Member, d: SpecDeps, signal?: AbortSignal): Promise<StartOptions> {
   const w = await d.workspaces.find(t.workspace, signal);
   const tail = withPolicy(await readPolicy(w.dir, a.role, d, signal));
-  const tools = wsTools(a.role, a.id, d.handlers(), w.specReview);
+  const tools = [...wsTools(a.role, a.id, d.handlers(), w.specReview), ...launchTools(a.role, a.id, d.launches)];
   if (a.role === "lead") {
     return {
       cwd: t.dir,

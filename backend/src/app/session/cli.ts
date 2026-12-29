@@ -16,6 +16,10 @@ export type ToolResult = {
   readonly isError: boolean;
 };
 
+// Ask は、道具が動く前に利用者に許可を求める。input は確認に見せる中身。
+// 許可のときだけ true。拒否、取り消し、プロセスの終わりはどれも false。
+export type Ask = (input: Readonly<Record<string, string>>, signal?: AbortSignal) => Promise<boolean>;
+
 // CLI に渡す道具(ws_msg など)。入力は文字列だけ(今の ws_* の入力は全部文字列)。
 export type ToolSpec = {
   // 道具の名前(ws_msg など)。CLI からは mcp__tsumugi__<name> に見える。
@@ -24,7 +28,8 @@ export type ToolSpec = {
   // 入力の名前ごとの説明と、省いてよいか。
   readonly input: Readonly<Record<string, { readonly description: string; readonly optional: boolean }>>;
   // 呼ばれたときの処理。args には input の名前で文字列が入る(optional のものは無いこともある)。
-  handle(args: Readonly<Record<string, string>>, signal?: AbortSignal): Promise<ToolResult>;
+  // ask は、Claude の許可の設定によらず、必ず利用者に確かめる道具だけが使う。
+  handle(args: Readonly<Record<string, string>>, signal?: AbortSignal, ask?: Ask): Promise<ToolResult>;
 };
 
 // CLI を起動するときの指定。

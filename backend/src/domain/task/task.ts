@@ -27,6 +27,7 @@ export {
   planCheckouts,
 } from "./checkout";
 export { requireNoTasksIn, type Unreadable, unreadableName } from "./close";
+export { type LaunchTarget, launchTarget, launchTargets } from "./launch";
 export { migrateSolo } from "./migrate";
 export { Name, newName } from "./name";
 export { branchedWorktree, branchedWorktrees, type OwnedWorktree } from "./outcome";

@@ -13,6 +13,12 @@ describe("TestAskText", () => {
       input: `{"host":"example.com"}`,
       want: "ネットワーク接続の許可を求めています",
     },
+    {
+      name: "起動の許可確認は、アプリの起動の許可の文にする",
+      tool: "mcp__tsumugi__ws_launch",
+      input: `{"command":"mise run dev"}`,
+      want: "アプリの起動の許可を求めています",
+    },
     { name: "質問は 1 つ目の文を出す", tool: "AskUserQuestion", input: twoQuestions, want: "質問があります: 色は？" },
     {
       name: "読めない質問",
