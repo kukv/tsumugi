@@ -14,8 +14,10 @@ import {
   pathTerminators,
   reasonBranch,
   reasonPowerShell,
+  reasonRemote,
   replaceSeparators,
   switchesBranch,
+  usesRemote,
   usesWorktree,
 } from "./parts";
 import {
@@ -33,11 +35,12 @@ import {
 
 // リードが触れてよい範囲。パスはどれも絶対パスの文字列。
 // own はリードの worktree(どのエージェントにも渡していないチェックアウト)で、detached はその worktree にまだブランチが無いか。
-// agents はエージェントの worktree。
+// agents はエージェントの worktree。hostGit は guard.ts の Scope と同じ。
 export type LeadScope = {
   readonly taskDir: string;
   readonly own: readonly { readonly dir: string; readonly detached: boolean }[];
   readonly agents: readonly string[];
+  readonly hostGit?: boolean;
 };
 
 const reasonLeadOutside = "tsumugi: リードの worktree の外のファイルは編集できません。";
@@ -123,6 +126,9 @@ type OwnWorktree = Worktree & { readonly detached: boolean };
 function decideLeadBash(r: Request, s: LeadScope, style: PathStyle): Decision {
   if (bashRunsGit(r.command, style, usesWorktree) || bashRunsGit(r.command, style, switchesBranch)) {
     return { deny: true, reason: reasonBranch };
+  }
+  if (s.hostGit === true && bashRunsGit(r.command, style, usesRemote)) {
+    return { deny: true, reason: reasonRemote };
   }
   const fold = (p: string) => foldKey(style, p);
   const name = (p: string) => lastElement(style, fold(p));

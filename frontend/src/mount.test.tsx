@@ -1,5 +1,5 @@
 import { act, screen, waitFor } from "@testing-library/react";
-import { beforeEach, expect, test } from "vitest";
+import { beforeEach, expect, onTestFinished, test } from "vitest";
 import type { Request } from "./api/electrobun";
 import type { RemoteRequest } from "./api/remote";
 import { createMessageHub } from "./app/electrobunMessages";
@@ -27,13 +27,16 @@ test("ほかの PC の一覧と要求と通知を、bun との 1 本のつなぎ
   const request = async (method: string, params: unknown) => ({ ok: true, value: await answer(method, params) });
 
   const root = document.body.appendChild(document.createElement("div"));
-  act(() =>
-    mount(root, {
+  let unmount = () => {};
+  act(() => {
+    unmount = mount(root, {
       request: request as unknown as Request,
       subscribe: hub.subscribe,
       remote: { request: request as unknown as RemoteRequest, subscribe: hub.subscribe },
-    }),
-  );
+    });
+  });
+  // 外さないと、画面のタイマーが、テストの環境が片づいたあとに動いて落ちる
+  onTestFinished(() => act(() => unmount()));
   await screen.findByRole("heading", { level: 1, name: "fix-warden-login" });
 
   machines = [sampleLocal, sampleWindows];

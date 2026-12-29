@@ -154,7 +154,7 @@ async function check(winSecret: string, w: FromWindows, say: Say): Promise<void>
 }
 
 // loginShell はログインシェルの環境変数を取り込む。取り込めなければ、認証や PATH が足りないことがあるので知らせて続ける。
-async function loginShell(say: Say): Promise<void> {
+export async function loginShell(say: Say): Promise<void> {
   const { warn } = console;
   let failed = "";
   console.warn = (...args: unknown[]) => {
@@ -228,7 +228,7 @@ async function toLinux(win: string): Promise<string> {
   return r.stdout.trim();
 }
 
-async function loggedIn(signal: AbortSignal): Promise<string> {
+export async function loggedIn(signal: AbortSignal): Promise<string> {
   // 出力には利用者のメールアドレスなどが入るので、終了コードだけを見る
   const r = await run("claude", ["auth", "status"], { signal });
   if (r.code !== 0) {
@@ -325,7 +325,7 @@ export const common = {
 
 // withClaude は claude を起動して fn に渡し、終わったら止める。
 export async function withClaude(
-  p: Place,
+  p: Pick<Place, "secrets" | "toolCache">,
   opts: StartOptions,
   [start, stop]: readonly [Limit, Limit],
   fn: (s: Session) => Promise<string>,

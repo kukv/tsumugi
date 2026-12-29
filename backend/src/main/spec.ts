@@ -16,6 +16,7 @@ import * as sandbox from "../domain/sandbox/sandbox";
 import * as task from "../domain/task/task";
 import * as policy from "../domain/workspace/policy";
 import type * as workspace from "../domain/workspace/workspace";
+import type { Ready } from "../infra/signing/signing";
 
 // keepCwd は、Bash のたびに作業場所を起動したディレクトリに戻させる Claude Code の環境変数。
 // リードの作業場所が worktree の中にあるときにサンドボックスの範囲を送り直すと、Claude Code が本体の .git/worktrees を
@@ -38,6 +39,8 @@ export type SpecDeps = {
   readonly attachments: { dir(id: agent.ID): fspath.Abs };
   // worktree の git の置き場の引き方。サンドボックスの範囲を組むときだけ呼ぶ。
   readonly gitDirs: { of(worktree: fspath.Abs, signal?: AbortSignal): Promise<sandbox.GitDirs> };
+  // 署名の取り次ぎの支度。サンドボックスの中から鍵を使えない PC でだけ渡し、サンドボックスを使うときだけ呼ぶ。
+  readonly signing: { prepare(id: string, signal?: AbortSignal): Promise<Ready> } | undefined;
 };
 
 // spec はエージェントかリードを起動するときの指定を組む。resume は session の Manager が入れる。
@@ -46,42 +49,60 @@ export type SpecDeps = {
 export async function spec(t: task.Task, a: agent.Member, d: SpecDeps, signal?: AbortSignal): Promise<StartOptions> {
   const w = await d.workspaces.find(t.workspace, signal);
   const tail = withPolicy(await readPolicy(w.dir, a.role, d, signal));
-  const tools = wsTools(a.role, a.id, d.handlers(), w.specReview);
+  const signing = w.sandbox ? await d.signing?.prepare(a.id.toString(), signal) : undefined;
+  const host = signing !== undefined;
+  const tools = wsTools(a.role, a.id, d.handlers(), w.specReview, host);
   if (a.role === "lead") {
     return {
       cwd: t.dir,
-      systemPrompt: leadPrompt(t) + tail,
+      systemPrompt: leadPrompt(t) + (host ? hostGitRules : "") + tail,
       choice: t.choice,
       resume: undefined,
       resumeAt: "",
       pluginDir: d.pluginDir,
-      env: w.sandbox ? [keepCwd] : [],
+      env: [...(w.sandbox ? [keepCwd] : []), ...(signing?.env ?? [])],
       permissionMode: "",
       allowedTools: [],
       disallowedTools: [],
       readable: [d.attachments.dir(a.id)],
-      guard: leadGuard(t, d),
-      sandbox: w.sandbox ? await leadScope(t, d, signal) : undefined,
+      guard: { ...leadGuard(t, d), hostGit: host },
+      sandbox: w.sandbox ? withRequests(await leadScope(t, d, signal), signing) : undefined,
       tools,
     };
   }
   return {
     cwd: a.worktree,
-    systemPrompt: rolePrompt(t, a, w.specReview) + tail,
+    systemPrompt: rolePrompt(t, a, w.specReview) + (host ? hostGitRules : "") + tail,
     choice: t.choice,
     resume: undefined,
     resumeAt: "",
     pluginDir: d.pluginDir,
-    env: [],
+    env: signing?.env ?? [],
     permissionMode: "",
     allowedTools: [],
     disallowedTools: [],
     readable: [d.attachments.dir(a.id)],
-    guard: agentGuard(t, a, d, w.specReview),
-    sandbox: w.sandbox ? sandbox.forAgent(a.worktree, await d.gitDirs.of(a.worktree, signal)) : undefined,
+    guard: { ...agentGuard(t, a, d, w.specReview), hostGit: host },
+    sandbox: w.sandbox
+      ? withRequests(sandbox.forAgent(a.worktree, await d.gitDirs.of(a.worktree, signal)), signing)
+      : undefined,
     tools,
   };
 }
+
+// withRequests は、署名の要求の置き場を、中から書けるようにする。
+function withRequests(s: sandbox.Scope, signing: Ready | undefined): sandbox.Scope {
+  return signing === undefined ? s : { ...s, allowWrite: [...s.allowWrite, signing.requests] };
+}
+
+// hostGitRules は、サンドボックスの中から鍵を使えない PC での git の使い方。
+const hostGitRules = `
+
+## この PC での git
+- コミット、rebase、merge などは、いつもどおり git を使ってください。署名も付きます。
+- \`git push\`・\`git fetch\`・\`git pull\` は使えません。送るときは \`ws_push\`、取得するときは \`ws_fetch\` を使ってください。rebase や amend のあとに送り直すときは、\`ws_push\` の force に \`lease\` を渡します。
+- PR は、\`ws_push\` のあとに \`gh pr create --head <ブランチ>\` で作ってください。
+- 署名に失敗したら、署名を外して通さず、利用者に 1Password などの承認を頼んでください。`;
 
 // readPolicy は役割の方針の本文を返す。読めなければ(取り消しは除く)ログに残し、雛形の節にする(方針のために起動を止めない)。
 async function readPolicy(dir: fspath.Abs, role: agent.Role, d: SpecDeps, signal?: AbortSignal): Promise<string> {

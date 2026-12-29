@@ -2,9 +2,10 @@
 // 使い方(PowerShell。wsl-check.exe と wsl-check-linux-x64 と wsl-check.js を同じフォルダに置き、そこで流す):
 //   $env:BUN_BE_BUN='1'; .\wsl-check.exe .\wsl-check.js            wsl.exe の標準入出力の往復と長い接続(--minutes <分>)
 //   $env:BUN_BE_BUN='1'; .\wsl-check.exe .\wsl-check.js --sandbox  サンドボックス、偽の鍵への道、git、claude(利用枠を少し使う)
+//   $env:BUN_BE_BUN='1'; .\wsl-check.exe .\wsl-check.js --git      署名付きのコミット、push、PR(GitHub に試し用のリポを作る)
 //   WSL が複数あるときは --distro <名前>
 // 2 つの実行ファイルは Bun の代わりに使うだけで(BUN_BE_BUN)、確かめの中身は wsl-check.js にある。直したときは js だけを差し替える。
-// tsumugi の状態にも、利用者のリポジトリにも触れない。
+// tsumugi の状態にも、今ある利用者のリポジトリにも触れない。
 import { mkdirSync, mkdtempSync, appendFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -14,6 +15,7 @@ import { errorText } from "../src/domain/errors";
 import { run } from "../src/infra/proc/proc";
 import { maxMessage, openStdio } from "../src/infra/stdio/stdio";
 import { listDistros, WslDialer } from "../src/infra/wsl/wsl";
+import { checkGit, gitTimeout } from "./wsl-check-git";
 import {
   checkSandbox,
   type FromWindows,
@@ -50,12 +52,14 @@ function insideCommand(exe: string, js: string, secret: string, ...args: readonl
 function serve(): void {
   const ch = openStdio();
   ch.onMessage((text) => {
-    if (!process.argv.includes("--sandbox")) {
+    const git = process.argv.includes("--git");
+    if (!git && !process.argv.includes("--sandbox")) {
       ch.send(text);
       return;
     }
     // 想定外の失敗でも、そこまでの結果を残して終わる
-    void checkSandbox(process.argv[2] ?? "", JSON.parse(text) as FromWindows, (line) => ch.send(line))
+    const say = (line: string) => ch.send(line);
+    void (git ? checkGit(say) : checkSandbox(process.argv[2] ?? "", JSON.parse(text) as FromWindows, say))
       .catch((e) => ch.send(redact(`NG  確かめの途中で失敗しました: ${errorText(e)}`)))
       .then(() => ch.send(finished));
   });
@@ -80,10 +84,10 @@ async function fromWindows(key: string, wait: number): Promise<FromWindows> {
 }
 
 // sandboxed は中の側に確かめを頼み、届いた行を出す。NG が無ければ true。
-async function sandboxed(ch: Channel, w: FromWindows): Promise<boolean> {
+async function sandboxed(ch: Channel, w: FromWindows, timeout: number): Promise<boolean> {
   let ok = true;
   await new Promise<void>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error("確かめが終わりません")), sandboxTimeout);
+    const timer = setTimeout(() => reject(new Error("確かめが終わりません")), timeout);
     ch.onClose(() => reject(new Error("途中で切れました")));
     ch.onMessage((line) => {
       if (line === finished) {
@@ -145,6 +149,7 @@ async function outside(): Promise<boolean> {
       distro: { type: "string" },
       minutes: { type: "string", default: "10" },
       sandbox: { type: "boolean", default: false },
+      git: { type: "boolean", default: false },
       // 台本の待つ秒数(道具の確かめのため)
       wait: { type: "string", default: `${waitSeconds}` },
     },
@@ -153,9 +158,12 @@ async function outside(): Promise<boolean> {
   if (!Number.isFinite(minutes) || minutes < 0) throw new Error("--minutes には分を数で渡してください");
   const distro = values.distro ?? (await listDistros())[0];
   if (distro === undefined) throw new Error("WSL 2 のディストリビューションがありません");
-  console.log(
-    `${distro} で確かめます。${values.sandbox ? `最長で ${Math.ceil(longestSeconds / 60)} 分です(段ごとの上限の合計)。` : `長い接続は ${minutes} 分です。`}`,
-  );
+  const about = values.git
+    ? "GitHub に非公開の試し用のリポを 1 つ作ります。5〜10 分です。"
+    : values.sandbox
+      ? `最長で ${Math.ceil(longestSeconds / 60)} 分です(段ごとの上限の合計)。`
+      : `長い接続は ${minutes} 分です。`;
+  console.log(`${distro} で確かめます。${about}`);
 
   const exe = path.join(path.dirname(process.execPath), "wsl-check-linux-x64");
   const js = path.join(path.dirname(process.execPath), "wsl-check.js");
@@ -166,7 +174,13 @@ async function outside(): Promise<boolean> {
   writeFileSync(path.join(secret, keyFile), mark);
   // 鍵でないファイルも、ドライブごと読めないことを見る
   writeFileSync(path.join(base, "plain.txt"), mark);
-  const command = insideCommand(exe, js, secret, inside, ...(values.sandbox ? ["--sandbox"] : []));
+  const command = insideCommand(
+    exe,
+    js,
+    secret,
+    inside,
+    ...(values.git ? ["--git"] : values.sandbox ? ["--sandbox"] : []),
+  );
   const dialer = new WslDialer({ distro, command });
   try {
     let ch: Channel | undefined;
@@ -176,9 +190,10 @@ async function outside(): Promise<boolean> {
       return `${((performance.now() - from) / 1000).toFixed(1)} 秒`;
     });
     if (!started || ch === undefined) return false;
-    if (values.sandbox) {
+    if (values.git || values.sandbox) {
       try {
-        return await sandboxed(ch, await fromWindows(path.join(secret, keyFile), Number(values.wait)));
+        const w = await fromWindows(path.join(secret, keyFile), Number(values.wait));
+        return await sandboxed(ch, w, values.git ? gitTimeout : sandboxTimeout);
       } finally {
         ch.close();
         await dialer.ended();

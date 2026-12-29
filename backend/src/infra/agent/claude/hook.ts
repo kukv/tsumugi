@@ -80,7 +80,22 @@ function guardHook(event: GuardEvent, check: Check): HookCallback {
   };
 }
 
+// 鍵を使えずに失敗したときに git と ssh が出す文。
+const keyFailures: readonly string[] = ["Permission denied (publickey)", "Could not read from remote repository"];
+const keyNote =
+  "tsumugi: サンドボックスの中では鍵を使えません。このリポの取得と push は ws_fetch と ws_push を使ってください。ssh の submodule と Git LFS、ほかのリポの ssh での取得は、ここではできません。要るなら、利用者に頼んでください。";
+
+// keyFailureHook は、Bash の結果に鍵を使えなかった文があれば、できることを足して知らせるフックを返す。止めも許しもしない。
+export function keyFailureHook(event: "PostToolUse" | "PostToolUseFailure"): HookCallback {
+  return async (input) => {
+    const text = JSON.stringify(input) ?? "";
+    if (!keyFailures.some((f) => text.includes(f))) return {};
+    return { hookSpecificOutput: { hookEventName: event, additionalContext: keyNote } };
+  };
+}
+
 // guardHooks は Options.hooks に入れるフック。範囲があれば(エージェントにもリードにも)付け、無ければ付けない。
+// アプリが git の push と取得を代わりにするとき(hostGit)は、鍵を使えなかった結果に案内を足す。
 // 読ませない場所のフックは matcher を付けず、全部の道具に掛ける(読む道具にも、利用者の MCP の道具にも)。
 // onFailure は "block" にする(既定の "continue" だと、フックが投げたり変な値を返したりしたときに道具が動く)。
 export function guardHooks(
@@ -100,5 +115,11 @@ export function guardHooks(
       { hooks: [preSkillShellCommandHook(guard)], onFailure: "block" },
       { hooks: [secretHook("PreSkillShellCommand", secrets)], onFailure: "block" },
     ],
+    ...(guard.hostGit === true
+      ? {
+          PostToolUse: [{ matcher: "Bash", hooks: [keyFailureHook("PostToolUse")] }],
+          PostToolUseFailure: [{ matcher: "Bash", hooks: [keyFailureHook("PostToolUseFailure")] }],
+        }
+      : {}),
   };
 }

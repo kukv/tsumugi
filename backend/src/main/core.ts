@@ -40,6 +40,7 @@ import { Dirs } from "../infra/workspacedir/workspacedir";
 import type { ApiErrorBody } from "../rpc/schema";
 import { type Client, Connection } from "./connection";
 import { errorMarshaler } from "./errors";
+import { composeHostGit } from "./hostgit";
 import { startLog } from "./log";
 import { coreHandlers } from "./rpc";
 import { Service } from "./service";
@@ -57,6 +58,7 @@ const probeTimeoutMs = 30_000;
 // startLog はログを始める(始められなければ投げる。起動は止めない)。
 // appSupportDir は状態の置き場所(投げたら起動しない)。ghqRoot は `ghq root`(投げたら候補は空)。
 // missingTools は、要る道具が無いことを知らせる文を返す(揃っていれば空)。
+// hostGit は、サンドボックスの中から鍵を使えないので、署名と push と取得をアプリが代わりにするか(WSL の画面なし版だけ)。
 // cli はエージェントを起動するアダプター。checkVersion は claude の版を調べ、違えば warning を返す。
 export type System = {
   readonly startLog: () => void;
@@ -66,6 +68,7 @@ export type System = {
   readonly ghqRoot: () => Promise<fspath.Abs>;
   readonly cli: Adapter;
   readonly checkVersion: (signal: AbortSignal) => Promise<{ warning: string }>;
+  readonly hostGit: boolean;
 };
 
 // realSystem は本物の System。
@@ -81,6 +84,7 @@ export function realSystem(): System {
     ghqRoot: (): Promise<fspath.Abs> => new Ghq().root(),
     cli: new ClaudeAdapter(claudeBin),
     checkVersion: (signal) => checkVersion(claudeBin, signal),
+    hostGit: false,
   };
 }
 
@@ -145,6 +149,7 @@ export async function composeCore(sys: System, links: readonly Link[] = []): Pro
   const attachments = new Attachments(support.join("attachments"));
   const dirs = new Dirs();
   const git = new Git();
+  const host = sys.hostGit ? composeHostGit(support, store.tasks()) : undefined;
   const events = new Publishers();
   // あとからつなぐ画面に渡す返事待ち。接続より先に足し、つなぐまでの分を漏らさない
   const pending = new Pending();
@@ -178,6 +183,7 @@ export async function composeCore(sys: System, links: readonly Link[] = []): Pro
           policies: { read: (dir, s) => dirs.readPolicy(dir, s) },
           attachments,
           gitDirs: { of: (wt, s) => git.gitDirs(wt, s) },
+          signing: host?.signing,
         },
         signal,
       ),
@@ -199,6 +205,7 @@ export async function composeCore(sys: System, links: readonly Link[] = []): Pro
     tasks: store.tasks(),
     workspaces: store.workspaces(),
     git,
+    hostGit: host?.git,
     dirs,
     stopper: sessions,
     sender: sessions,
@@ -264,7 +271,11 @@ export async function composeCore(sys: System, links: readonly Link[] = []): Pro
     },
     stopAll: () => sessions.stopAll(),
     closeConnections: async () => {
-      await Promise.allSettled([...links.map(closeLink), ...[...connections].map((c) => c.close())]);
+      await Promise.allSettled([
+        ...links.map(closeLink),
+        ...[...connections].map((c) => c.close()),
+        host?.signing.close(),
+      ]);
     },
     killAll: () => sessions.killAll(),
   });

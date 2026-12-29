@@ -69,6 +69,7 @@ async function run(): Promise<void> {
   core = await composeCore({
     ...realSystem(),
     missingTools: () => missingTools(),
+    hostGit: true,
     cli: stoppable(new ClaudeAdapter(undefined, undefined, undefined, () => [config.remoteDir(), secret])),
   });
   if (closing.signal.aborted) return;

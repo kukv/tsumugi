@@ -69,7 +69,11 @@ async function decideAgentAsync(
     detached: await detached(scope.worktree, signal),
     unapproved: !(await scope.approved(signal)),
   };
-  const s: guard.Scope = { worktree: scope.worktree.toString(), taskDir: scope.taskDir.toString() };
+  const s: guard.Scope = {
+    worktree: scope.worktree.toString(),
+    taskDir: scope.taskDir.toString(),
+    hostGit: scope.hostGit === true,
+  };
   return decideAsync((resolve) => guard.decide(r, s, resolve), signal);
 }
 
@@ -85,7 +89,12 @@ async function decideLeadAsync(
   for (const dir of w.own) {
     own.push({ dir: dir.toString(), detached: await detached(dir, signal) });
   }
-  const s: guard.LeadScope = { taskDir: scope.taskDir.toString(), own, agents: w.agents.map((d) => d.toString()) };
+  const s: guard.LeadScope = {
+    taskDir: scope.taskDir.toString(),
+    own,
+    agents: w.agents.map((d) => d.toString()),
+    hostGit: scope.hostGit === true,
+  };
   const r: guard.Request = { ...req, detached: false, unapproved: false };
   return decideAsync((resolve) => guard.decideLead(r, s, resolve), signal);
 }

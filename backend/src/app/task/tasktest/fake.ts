@@ -17,6 +17,7 @@ import type {
   WorkspaceFinder,
 } from "../deps";
 import type { Git as TaskGit } from "../git";
+import type { HostGit as TaskHostGit, Place } from "../publish";
 import type { Repository as TaskRepository } from "../repository";
 
 // Repository は task の Repository のインメモリ実装。
@@ -434,5 +435,53 @@ export class Attachments implements AgentDataDeleter {
 
   async delete(id: agent.ID): Promise<void> {
     this.deleted.push(id);
+  }
+}
+
+// HostGit は task の HostGit のフェイク。呼ばれた順に calls に残し、outgoing と skippedFiles を返すか、err を投げる。
+export class HostGit implements TaskHostGit {
+  readonly calls: string[] = [];
+  readonly places: Place[] = [];
+  outgoing: task.Outgoing = {
+    sha: "a".repeat(40),
+    remote: undefined,
+    seen: undefined,
+    defaultBranch: "main",
+    unsigned: [],
+    foreign: [],
+    unsignedTag: false,
+    stale: false,
+    prePush: undefined,
+  };
+  skippedFiles: string[] = [];
+  sameOrigin: fspath.Abs[] = []; // clones の結果
+  err: unknown; // push と fetch が投げるエラー
+  // 呼び出しの途中で待たせる(順番の決まりを確かめるとき)。
+  wait: (() => Promise<void>) | undefined;
+
+  async inspect(p: Place, target: task.PushTarget): Promise<task.Outgoing> {
+    this.places.push(p);
+    this.calls.push(`inspect ${target.kind} ${target.name.toString()}`);
+    await this.wait?.();
+    return this.outgoing;
+  }
+
+  async clones(_repoDir: fspath.Abs, others: readonly fspath.Abs[]): Promise<fspath.Abs[]> {
+    return others.filter((d) => this.sameOrigin.some((x) => x.equals(d)));
+  }
+
+  async push(_p: Place, target: task.PushTarget, sha: string, lease: string | undefined): Promise<void> {
+    this.calls.push(`push ${target.name.toString()} ${sha.slice(0, 4)} ${lease?.slice(0, 4) ?? "-"}`);
+    if (this.err !== undefined) throw this.err;
+  }
+
+  async fetch(p: Place, remote: string): Promise<void> {
+    this.places.push(p);
+    this.calls.push(`fetch ${remote}`);
+    if (this.err !== undefined) throw this.err;
+  }
+
+  async skipped(): Promise<string[]> {
+    return this.skippedFiles;
   }
 }
