@@ -393,7 +393,7 @@ test("もうつなぐ相手でない PC の通知では、何も変えない。�
 });
 
 // 描くたびに変わる Radix と React の ID を除いた画面
-const drawn = () => document.body.innerHTML.replace(/(radix-)?:r[0-9a-z]+:/g, "ID");
+const drawn = () => document.body.innerHTML.replace(/(radix-)?_r_[0-9a-z]+_/g, "ID");
 
 test("つなぐ相手が無ければ、画面も localStorage に書くものも、リモートの依存が無いときと同じ", async () => {
   const record = async (remote: Remote | undefined) => {

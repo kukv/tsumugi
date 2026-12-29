@@ -17,7 +17,7 @@ type Props = {
   renaming: boolean;
   onRenameEnd: () => void;
   // 会話の入力欄。名前の変更をキーで終えたら、ここへフォーカスを移す
-  composerRef: RefObject<HTMLTextAreaElement>;
+  composerRef: RefObject<HTMLTextAreaElement | null>;
 } & TaskActions;
 
 // 会話の見出し。タスク名と相手、右にメニュー。帯の高さと余白は Shell が決める。

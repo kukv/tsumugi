@@ -49,7 +49,8 @@ test("コードを出しているあいだだけ許可した PC を取り直し�
   expect(await screen.findByText("K7QM2X9R")).toBeTruthy();
   peers = [...peers, { id: "p2", name: "mac-mini" }];
   await act(() => vi.advanceTimersByTimeAsync(3000));
-  expect(screen.getByText("mac-mini")).toBeTruthy();
+  // 取り直した結果が画面に出るのは、間隔のタイマーのさらに後
+  expect(await screen.findByText("mac-mini")).toBeTruthy();
   expect(screen.queryByText("K7QM2X9R")).toBeNull();
 
   const calls = remoteSettings.mock.calls.length;
