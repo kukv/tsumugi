@@ -147,7 +147,8 @@ test("オンのリモート接続を外して保存できる", async () => {
   expect(setRemote).toHaveBeenCalledWith(false);
 });
 
-test("リモート接続を入れてから外して保存しても、保存しない", async () => {
+// 失敗のあとに取り直すと、画面の値が選んだ値と同じになりうるので、触ったら同じでも送る
+test("リモート接続を入れてから外して保存すると、オフを保存する", async () => {
   const user = userEvent.setup();
   const setRemote = vi.fn(async () => {});
   const onOpenChange = vi.fn();
@@ -159,7 +160,56 @@ test("リモート接続を入れてから外して保存しても、保存し�
   await user.click(within(dialog).getByRole("button", { name: "保存" }));
 
   await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
-  expect(setRemote).not.toHaveBeenCalled();
+  expect(setRemote).toHaveBeenCalledTimes(1);
+  expect(setRemote).toHaveBeenCalledWith(false);
+});
+
+test("置き場所の保存に失敗しても、オフは送られている", async () => {
+  const user = userEvent.setup();
+  const saveLocations = vi.fn(async () => {
+    throw new ApiError("validation", "置き場所を保存できませんでした");
+  });
+  const setRemote = vi.fn(async () => {});
+  const onOpenChange = vi.fn();
+  renderWithApi(<SettingsDialog open onOpenChange={onOpenChange} />, {
+    api: fakeApi({ settings: async () => ({ ...sampleSettings, remote: true }), saveLocations, setRemote }),
+  });
+  const { dialog, checkbox } = await findRemote();
+
+  await user.click(within(dialog).getByRole("button", { name: "/Users/me/src を外す" }));
+  await user.click(checkbox);
+  await user.click(within(dialog).getByRole("button", { name: "保存" }));
+
+  expect((await within(dialog).findByRole("alert")).textContent).toBe("置き場所を保存できませんでした");
+  expect(setRemote).toHaveBeenCalledWith(false);
+  expect(onOpenChange).not.toHaveBeenCalled();
+});
+
+test("オフの保存に失敗して画面の値がオフになっても、もう一度保存すると送られる", async () => {
+  const user = userEvent.setup();
+  let remote = true;
+  // 切断は済んで、保存だけが失敗する
+  const setRemote = vi.fn(async () => {});
+  setRemote.mockImplementationOnce(async () => {
+    remote = false;
+    throw new ApiError("internal", "予期しないエラーが起きました");
+  });
+  const settings = vi.fn(async () => ({ ...sampleSettings, remote }));
+  const onOpenChange = vi.fn();
+  renderWithApi(<SettingsDialog open onOpenChange={onOpenChange} />, { api: fakeApi({ settings, setRemote }) });
+  const { dialog, checkbox } = await findRemote();
+
+  await user.click(checkbox);
+  const before = settings.mock.calls.length;
+  await user.click(within(dialog).getByRole("button", { name: "保存" }));
+
+  expect((await within(dialog).findByRole("alert")).textContent).toBe("予期しないエラーが起きました");
+  await waitFor(() => expect(settings.mock.calls.length).toBeGreaterThan(before));
+  await user.click(within(dialog).getByRole("button", { name: "保存" }));
+
+  await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+  expect(setRemote).toHaveBeenCalledTimes(2);
+  expect(setRemote).toHaveBeenLastCalledWith(false);
 });
 
 test("置き場所の保存に失敗したら、リモート接続は保存しない", async () => {
@@ -183,17 +233,21 @@ test("置き場所の保存に失敗したら、リモート接続は保存し�
   expect(onOpenChange).not.toHaveBeenCalled();
 });
 
-test("置き場所とリモート接続を変えたら、置き場所を先に保存する", async () => {
+test.each([
+  ["オン", false, ["saveLocations", "setRemote true"]],
+  ["オフ", true, ["setRemote false", "saveLocations"]],
+])("置き場所と一緒に%sにすると、オフは置き場所の前、オンはあとに保存する", async (_, remote, order) => {
   const user = userEvent.setup();
   const calls: string[] = [];
   const onOpenChange = vi.fn();
   renderWithApi(<SettingsDialog open onOpenChange={onOpenChange} />, {
     api: fakeApi({
+      settings: async () => ({ ...sampleSettings, remote }),
       saveLocations: async () => {
         calls.push("saveLocations");
       },
-      setRemote: async () => {
-        calls.push("setRemote");
+      setRemote: async (on) => {
+        calls.push(`setRemote ${on}`);
       },
     }),
   });
@@ -204,7 +258,7 @@ test("置き場所とリモート接続を変えたら、置き場所を先に�
   await user.click(within(dialog).getByRole("button", { name: "保存" }));
 
   await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
-  expect(calls).toEqual(["saveLocations", "setRemote"]);
+  expect(calls).toEqual(order);
 });
 
 test("リモート接続の保存に失敗したら理由を出して閉じず、もう一度押せば保存できる", async () => {

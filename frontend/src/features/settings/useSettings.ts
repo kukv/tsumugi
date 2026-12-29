@@ -27,11 +27,12 @@ export function useSaveLocations({ refreshOnError }: { refreshOnError: boolean }
   });
 }
 
+// 失敗しても切り替わっていることがある(オフは止めてから保存する)ので、そのときも取り直す
 export function useSetRemote() {
   const { api } = useApp();
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (on: boolean) => api.setRemote(on),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.settings }),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: queryKeys.settings }),
   });
 }
