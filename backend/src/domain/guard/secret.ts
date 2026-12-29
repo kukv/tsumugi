@@ -76,11 +76,20 @@ function fileTargets(input: unknown, cwd: string, home: string, style: PathStyle
     if (value === undefined) {
       continue;
     }
-    const path = typeof value === "string" ? expand(value, cwd, home, style) : undefined;
-    if (path === undefined) {
+    if (typeof value !== "string") {
       return undefined;
     }
-    targets.push({ path, covers: false });
+    for (const form of trimForms(value)) {
+      // 除いて空になった形は、開くファイルが無い
+      if (form === "" && value !== "") {
+        continue;
+      }
+      const path = expand(form, cwd, home, style);
+      if (path === undefined) {
+        return undefined;
+      }
+      targets.push({ path, covers: false });
+    }
   }
   return targets;
 }
@@ -99,11 +108,17 @@ function searchTargets(
   if (path !== undefined && typeof path !== "string") {
     return undefined;
   }
-  const base = path === undefined ? canon(style, cwd) : expand(path, cwd, home, style);
-  if (base === undefined) {
-    return undefined;
+  const bases: string[] = [];
+  for (const form of path === undefined ? [undefined] : trimForms(path)) {
+    // 除いて空になった形は cwd を探す
+    const base =
+      form === undefined || (form === "" && path !== "") ? canon(style, cwd) : expand(form, cwd, home, style);
+    if (base === undefined) {
+      return undefined;
+    }
+    bases.push(base);
   }
-  const targets: SecretTarget[] = [{ path: base, covers: true }];
+  const targets: SecretTarget[] = bases.map((base) => ({ path: base, covers: true }));
   // Grep の pattern は中身を探す正規表現なので、パスと見ない
   if (tool !== "Glob" || pattern === undefined) {
     return targets;
@@ -111,20 +126,25 @@ function searchTargets(
   if (typeof pattern !== "string") {
     return undefined;
   }
-  // C:* のようなドライブの相対は、どこを探すか分からない
-  if (style === "windows" && /^[A-Za-z]:(?![/\\])/.test(pattern)) {
-    return undefined;
-  }
-  const folder = globFolder(canon(style, pattern));
-  if (folder === undefined) {
-    return undefined;
-  }
-  if (folder !== "") {
-    const added = expand(folder, base, home, style);
-    if (added === undefined) {
+  for (const form of trimForms(pattern)) {
+    // C:* のようなドライブの相対は、どこを探すか分からない
+    if (style === "windows" && /^[A-Za-z]:(?![/\\])/.test(form)) {
       return undefined;
     }
-    targets.push({ path: added, covers: true });
+    const folder = globFolder(canon(style, fromCygdrive(style, form)));
+    if (folder === undefined) {
+      return undefined;
+    }
+    if (folder === "") {
+      continue;
+    }
+    for (const base of bases) {
+      const added = expand(folder, base, home, style);
+      if (added === undefined) {
+        return undefined;
+      }
+      targets.push({ path: added, covers: true });
+    }
   }
   return targets;
 }
@@ -152,16 +172,34 @@ function stringTargets(input: unknown, cwd: string, home: string, style: PathSty
       ? Object.values(input).flatMap((v) => stringTargets(v, cwd, home, style))
       : [];
   }
+  return trimForms(input).flatMap((s) => stringTarget(s, cwd, home, style));
+}
+
+function stringTarget(input: string, cwd: string, home: string, style: PathStyle): SecretTarget[] {
   if (input === "" || input.length > maxPathLength || input.includes("\n") || input.includes("\0")) {
     return [];
   }
-  const p = fromFileUrl(input, style);
+  const p = fromCygdrive(style, fromFileUrl(input, style));
   // 根そのものは、区切りの文字などとしてよく現れるので飛ばす
   if (/^(\/+|[A-Za-z]:\/*)$/.test(stripDevicePrefix(style, canon(style, p)))) {
     return [];
   }
   const path = expand(p, cwd, home, style);
   return path === undefined ? [] : [{ path, covers: true }];
+}
+
+// 道具が前後の空白を除いて開くことがあるので、書かれたままの形と、除いた形(違うときだけ)を返す。
+// 空白で始まる本当の名前もあるので、両方を調べる。
+function trimForms(s: string): string[] {
+  const t = s.trim();
+  return t === s ? [s] : [s, t];
+}
+
+// Windows の Cygwin の /cygdrive/c/ を C:/ にする。ほかの判定の canon は変えず、鍵の判定だけで使う。
+function fromCygdrive(style: PathStyle, p: string): string {
+  return style === "windows"
+    ? p.replace(/^\/cygdrive\/([a-z])(?=$|[/\\])\/?/i, (_, drive: string) => `${drive.toUpperCase()}:/`)
+    : p;
 }
 
 // file:// と file:/ の URL をパスにする。それ以外はそのまま返す。
@@ -185,7 +223,7 @@ function fromFileUrl(s: string, style: PathStyle): string {
 // ~ を home に直し、相対パスは base からつなぐ。.. はたたまない(リンクの先でたどるため)。
 // ~user は展開できないので undefined。
 function expand(p: string, base: string, home: string, style: PathStyle): string | undefined {
-  const c = canon(style, p);
+  const c = canon(style, fromCygdrive(style, p));
   if (c === "~") {
     return canon(style, home);
   }

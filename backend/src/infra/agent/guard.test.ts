@@ -635,6 +635,43 @@ describe.each(secretRoles)("守るフォルダ: %s", (_role, make) => {
     ]);
   });
 
+  test.each<[string, (e: Setup) => Call[]]>([
+    [
+      "ファイル",
+      (e) => [
+        ["Read", { file_path: ` ${e.key}` }],
+        ["Write", { file_path: `\t${e.key}\n`, content: "x" }],
+      ],
+    ],
+    [
+      "Grep",
+      (e) => [
+        ["Grep", { pattern: "x", path: ` ${e.remote}` }],
+        ["Grep", { pattern: "x", path: `${e.remote} ` }],
+        ["Grep", { pattern: "x", path: `${e.support} ` }],
+      ],
+    ],
+    [
+      "Glob",
+      (e) => [
+        ["Glob", { pattern: "*", path: ` ${e.remote}` }],
+        ["Glob", { pattern: ` ${path.join(e.support, "*")}` }],
+        ["Glob", { pattern: `${e.remote} ` }],
+      ],
+    ],
+    [
+      "ほかの道具",
+      (e) => [
+        ["mcp__fs__read", { path: ` ${e.key}` }],
+        ["mcp__fs__read", { path: `${e.key}\n` }],
+        ["mcp__fs__list", { path: `${e.support} ` }],
+      ],
+    ],
+  ])("前後に空白のあるパスも拒否: %s", async (_n, calls) => {
+    const e = secretSetup();
+    await expectDenied(e, calls(e));
+  });
+
   test("cwd が守るフォルダの中なら、どの道具も拒否", async () => {
     const e = secretSetup();
     await expectDenied(
@@ -715,6 +752,18 @@ describe.each(secretRoles)("守るフォルダ: %s", (_role, make) => {
     ]);
   });
 
+  test.skipIf(process.platform !== "win32")("Windows の共有名、ドライブの無い形、デバイスの形も拒否", async () => {
+    const e = secretSetup();
+    // e.key は一時フォルダの下なので C:\... の形。管理共有が使えなくても、字面で断る
+    const unc = `\\\\localhost\\${e.key.slice(0, 1)}$${e.key.slice(2)}`;
+    await expectDenied(e, [
+      ["Read", { file_path: unc }],
+      // cwd(e.wt)と同じドライブの根からのパス
+      ["Read", { file_path: e.key.slice(2) }],
+      ["Grep", { pattern: "x", path: `\\\\?\\${e.support}` }],
+    ]);
+  });
+
   test.skipIf(noShortName)("Windows の短い名前も拒否", async () => {
     const e = secretSetup();
     await expectDenied(e, [["Read", { file_path: e.key.replace("dev.kukv.tsumugi", "DEVKUK~1.TSU") }]]);
@@ -724,6 +773,9 @@ describe.each(secretRoles)("守るフォルダ: %s", (_role, make) => {
     const e = secretSetup();
     await expectAllowed(e, [
       ["Read", { file_path: path.join(e.wt, "a.txt") }],
+      ["Read", { file_path: `${path.join(e.wt, "a.txt")} ` }],
+      ["Grep", { pattern: "x", path: `${e.wt} ` }],
+      ["mcp__fs__read", { path: `${path.join(e.wt, "a.txt")} ` }],
       ["Grep", { pattern: "x", path: e.wt }],
       ["Grep", { pattern: "remote/key" }],
       ["Glob", { pattern: "**/*.ts" }],

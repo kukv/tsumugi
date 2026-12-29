@@ -113,6 +113,45 @@ describe("secretTargets", () => {
     expect(win("Read", { file_path: "C:x" })).toEqual([file("C:x")]);
   });
 
+  test("前後の空白があれば、書かれたままと除いた形の両方を読む", () => {
+    expect(unix("Read", { file_path: " /s/k" })).toEqual([file("/repo/ /s/k"), file("/s/k")]);
+    expect(unix("Write", { file_path: "/s/k\n" })).toEqual([file("/s/k\n"), file("/s/k")]);
+    expect(unix("Grep", { path: " /s" })).toEqual([tree("/repo/ /s"), tree("/s")]);
+    expect(unix("LS", { path: "/s " })).toEqual([tree("/s "), tree("/s")]);
+    expect(unix("mcp__x__y", { p: " /s/k " })).toEqual([tree("/repo/ /s/k "), tree("/s/k")]);
+    expect(unix("mcp__x__y", { p: "/s/k\n" })).toEqual([tree("/s/k")]);
+    expect(unix("Glob", { path: "/p", pattern: " /s/*" })).toEqual([tree("/p"), tree("/p/ /s"), tree("/s")]);
+    expect(unix("Glob", { path: " /p", pattern: "a/*" })).toEqual([
+      tree("/repo/ /p"),
+      tree("/p"),
+      tree("/repo/ /p/a"),
+      tree("/p/a"),
+    ]);
+  });
+
+  test("空白だけの path は、検索の道具では cwd、ほかの道具では飛ばす", () => {
+    expect(unix("Grep", { path: "  " })).toEqual([tree("/repo/  "), tree("/repo")]);
+    expect(unix("Read", { file_path: "  " })).toEqual([file("/repo/  ")]);
+    expect(unix("mcp__x__y", { p: "\n" })).toEqual([]);
+  });
+
+  test("空白を除いた形が読めなければ undefined", () => {
+    expect(unix("Read", { file_path: " ~other/x" })).toBeUndefined();
+    expect(unix("Grep", { path: " ~other" })).toBeUndefined();
+    expect(win("Glob", { pattern: " C:*" })).toBeUndefined();
+    expect(unix("Glob", { pattern: " ~other/*" })).toBeUndefined();
+  });
+
+  test("Windows の /cygdrive/c/ は C:/ とみなす", () => {
+    expect(win("Read", { file_path: "/cygdrive/c/x" })).toEqual([file("C:/x")]);
+    expect(win("Grep", { path: "/cygdrive/c" })).toEqual([tree("C:/")]);
+    expect(win("Glob", { pattern: "/cygdrive/c/x/*" })).toEqual([tree("C:/repo"), tree("C:/x")]);
+    expect(win("mcp__x__y", { p: "/cygdrive/D/x" })).toEqual([tree("D:/x")]);
+    expect(win("mcp__x__y", { p: "/cygdrive/c/" })).toEqual([]);
+    expect(win("Read", { file_path: "/cygdrive/cc/x" })).toEqual([file("/cygdrive/cc/x")]);
+    expect(unix("Read", { file_path: "/cygdrive/c/x" })).toEqual([file("/cygdrive/c/x")]);
+  });
+
   test("file_path が無ければ空", () => {
     expect(unix("Read", {})).toEqual([]);
   });

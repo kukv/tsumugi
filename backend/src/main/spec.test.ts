@@ -469,7 +469,6 @@ describe("TestSpecReviewLive", () => {
   });
 });
 
-// サンドボックスを使うワークスペースでは、役割ごとの書き込みの範囲を、各 worktree の git の置き場から組む。
 describe("TestSpecSecret", () => {
   test("エージェントにもリードにも、サンドボックスを使わなくても、鍵の置き場所を守らせる", async () => {
     const solo = soloTask();
@@ -485,6 +484,7 @@ describe("TestSpecSecret", () => {
   });
 });
 
+// サンドボックスを使うワークスペースでは、役割ごとの書き込みの範囲を、各 worktree の git の置き場から組む。
 describe("TestSpecSandbox", () => {
   test("エージェントは担当の worktree の git の置き場から組む", async () => {
     const { tk, a } = leadTask();
