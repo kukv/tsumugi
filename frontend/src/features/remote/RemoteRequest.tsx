@@ -104,7 +104,7 @@ function RequestDialog({ request, holdFocus, sending, error, onAnswer }: Props) 
         </p>
         <p className="m-0 font-mono">確認番号 {request.number}</p>
         <p className="m-0 text-xs text-ink-sub">
-          相手の画面の番号と同じなら許可してください。90 秒たつと、断ったことになります
+          16 桁すべてが相手の画面の番号と同じなら許可してください。90 秒たつと、断ったことになります
         </p>
         {error && <ErrorText>{error}</ErrorText>}
       </div>

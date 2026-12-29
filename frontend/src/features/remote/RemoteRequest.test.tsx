@@ -109,7 +109,7 @@ test("入力の途中に出ると、フォーカスは枠に移り、続けて�
   expect(describedBy?.textContent).toContain("相手の名前: windows-pc");
   expect(describedBy?.textContent).toContain("確認番号 a1b2 c3d4 e5f6 a7b8");
   expect(describedBy?.textContent).toContain(
-    "相手の画面の番号と同じなら許可してください。90 秒たつと、断ったことになります",
+    "16 桁すべてが相手の画面の番号と同じなら許可してください。90 秒たつと、断ったことになります",
   );
   expect(within(dialog).getByText("windows-pc").getAttribute("title")).toBe("windows-pc");
   // 押す順は「断る」「許可」
