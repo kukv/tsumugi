@@ -41,6 +41,7 @@ type Status = {
   readonly BackendState?: string;
   readonly Self?: { readonly DNSName?: string } | null;
   readonly CertDomains?: readonly string[] | null;
+  readonly Peer?: Readonly<Record<string, { readonly DNSName?: unknown } | null>> | null;
 };
 
 export class Tailscale {
@@ -73,6 +74,32 @@ export class Tailscale {
     }
     await this.#call(["serve", "--bg", `--https=${port}`, `http://127.0.0.1:${target}`], signal);
     return name;
+  }
+
+  // fullName は PC の名前だけの short から、証明書の効く長い名前(….ts.net)を引く。short は小文字で渡す。
+  // 見つからないか、2 台に当たるか、出力を読めなければ、選ばずに、長い名前を入れるよう促す ConflictError にする。
+  // status --json の Peer の形は実機で確かめていない。
+  async fullName(short: string, signal?: AbortSignal): Promise<string> {
+    const out = await this.#call(["status", "--json"], signal);
+    let names: string[];
+    try {
+      const status = JSON.parse(out) as Status;
+      names = Object.values(status.Peer ?? {}).flatMap((p) =>
+        typeof p?.DNSName === "string" ? [p.DNSName.replace(/\.$/, "").toLowerCase()] : [],
+      );
+    } catch {
+      names = [];
+    }
+    const [found, ...others] = names.filter((n) => n.startsWith(`${short}.`) && n.endsWith(".ts.net"));
+    if (found === undefined) {
+      throw new ConflictError(
+        `${short} が tailnet に見つかりません。長い名前(例: ${short}.xxxx.ts.net)で入れてください`,
+      );
+    }
+    if (others.length > 0) {
+      throw new ConflictError(`${short} が 2 台以上あります。長い名前(例: ${short}.xxxx.ts.net)で入れてください`);
+    }
+    return found;
   }
 
   // unexpose は expose で足した分だけを消す。ほかの設定に変わっていれば触らない。

@@ -8,11 +8,11 @@ import * as task from "../domain/task/task";
 import * as workspace from "../domain/workspace/workspace";
 import * as fspathtest from "../fspathtest/fspathtest";
 import * as filestore from "../infra/filestore/filestore";
-import { type Composed, compose, type Host } from "./compose";
+import { type Composed, compose } from "./compose";
 import type { Link, System } from "./core";
-import { fakeSystem, soloTask } from "./helpers.test";
-import type { NotificationClick, NotificationOptions } from "./notifier";
-import type { Messages } from "./publisher";
+import { fakeHost, fakeSystem, soloTask } from "./helpers.test";
+import { fakeRemote } from "./remote/helpers.test";
+import type { Distros } from "./remote/ports";
 
 // Electrobun に触れるもの(Host)と、
 // 利用者の環境に触れるもの(System: ログ、ログインシェル、状態の置き場所、ghq、claude)を差し替えて組み立てる。
@@ -35,50 +35,10 @@ afterEach(async () => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-type Sent = { name: keyof Messages; payload: unknown };
-
-// FakeHost は Electrobun の偽物。出した通知、前に出した回数、画面へ送ったものを残す。
-function fakeHost() {
-  const shown: NotificationOptions[] = [];
-  const sent: Sent[] = [];
-  const badges: string[] = [];
-  const clicks: ((c: NotificationClick) => void)[] = [];
-  let fronted = 0;
-  const host: Host = {
-    notifications: {
-      showNotification: (o) => {
-        shown.push(o);
-        return o.id;
-      },
-      onNotificationClick: (cb) => {
-        clicks.push(cb);
-        return () => {};
-      },
-    },
-    dock: {
-      setBadge: (label) => {
-        badges.push(label);
-        return true;
-      },
-    },
-    focused: () => false,
-    bringToFront: () => {
-      fronted++;
-    },
-    send: (name, payload) => {
-      sent.push({ name, payload });
-    },
-    pickFolder: async () => [],
-    openExternal: () => true,
-    openPath: () => true,
-  };
-  return { host, shown, sent, badges, clicks, fronted: () => fronted };
-}
-
 async function build(over: Partial<System> = {}) {
   const h = fakeHost();
   const s = fakeSystem(dir, over);
-  composed = await compose(h.host, s.sys);
+  composed = await compose(h.host, s.sys, fakeRemote());
   return { ...h, ...s, c: composed };
 }
 
@@ -92,7 +52,7 @@ describe("compose", () => {
       s.calls.push(`catalog(プラグイン${existsSync(plugin) ? "あり" : "なし"})`);
       return undefined;
     });
-    composed = await compose(h.host, s.sys);
+    composed = await compose(h.host, s.sys, fakeRemote());
     expect(s.calls).toEqual([
       "startLog",
       "importEnv",
@@ -170,7 +130,7 @@ describe("compose", () => {
     const h = fakeHost();
     const s = fakeSystem(dir);
     const probe = spyOn(s.cli, "catalog");
-    composed = await compose(h.host, s.sys);
+    composed = await compose(h.host, s.sys, fakeRemote());
     await composed.refreshed;
     expect(probe).toHaveBeenCalledTimes(1);
     // フェイクの catalog は引数を取らないので、本物の Adapter の引数の形として読む
@@ -229,12 +189,14 @@ describe("compose", () => {
 
   test("外の相手とつなぐ部品は、手元の画面をつないだあとに始める", async () => {
     const h = fakeHost();
-    const publishOnStart: Link = {
+    const publishOnStart: Link & Distros = {
       start: (core) =>
         core.publisher.publish({ type: "TaskChanged", task: task.parseID("0193f3a0-0000-7000-8000-000000000001") }),
       close: async () => {},
+      list: async () => [],
+      set: async () => {},
     };
-    composed = await compose(h.host, fakeSystem(dir).sys, [publishOnStart]);
+    composed = await compose(h.host, fakeSystem(dir).sys, fakeRemote(), () => publishOnStart);
     composed.start();
     expect(h.sent.map((s) => s.name)).toEqual(["taskChanged"]);
   });
@@ -246,7 +208,7 @@ describe("compose", () => {
         throw new Error("ホームディレクトリが分かりません: $HOME is not defined");
       },
     });
-    await expect(compose(h.host, s.sys)).rejects.toThrow("ホームディレクトリが分かりません");
+    await expect(compose(h.host, s.sys, fakeRemote())).rejects.toThrow("ホームディレクトリが分かりません");
   });
 
   test("起動のときに、今あるソロのタスクをリード付きに移し、引き継ぎを溜める(起動はしない)", async () => {
