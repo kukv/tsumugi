@@ -118,8 +118,21 @@ export class Git implements apptask.Git, appoutcome.Git {
   }
 
   // detach は worktree を origin/<base> の detached に戻す(switchCreate で作ったブランチを外し、消せるようにする)。
+  // git にサブモジュールの中を見させない(--quiet は、切り替えのあとの変更の一覧を出させないため)。
+  // 見ると、中のリポの設定の命令がサンドボックスの外で動く(uncommittedFiles と同じ)。
   async detach(worktree: fspath.Abs, base: branch.Name, signal?: AbortSignal): Promise<void> {
-    await run(["-C", worktree.toString(), "switch", "--detach", `${remote}/${base.toString()}`], signal);
+    await run(
+      [
+        "-C",
+        worktree.toString(),
+        "switch",
+        "--quiet",
+        "--no-recurse-submodules",
+        "--detach",
+        `${remote}/${base.toString()}`,
+      ],
+      signal,
+    );
   }
 
   // dirtiness は未コミットの変更と、origin のどこにも無いコミットの数を返す。
@@ -302,8 +315,13 @@ async function showRef(repoDir: fspath.Abs, ref: string, signal?: AbortSignal): 
 
 // uncommittedFiles は worktree の未コミットの変更を、git status --porcelain の行で返す。
 // エージェントの git add や commit とぶつからないよう、index のロックを取らせない(取ると index の更新時刻を書き直す)。
+// サブモジュールの中の変更は見ない(指すコミットの変更は出す)。見ると、git が中のリポの設定(core.fsmonitor や filter)の命令を、
+// サンドボックスの外で動かす。worktree の .gitmodules に上書きされないよう、設定ではなく引数で渡す。
 export async function uncommittedFiles(worktree: fspath.Abs, signal?: AbortSignal): Promise<string[]> {
-  const status = await run(["--no-optional-locks", "-C", worktree.toString(), "status", "--porcelain"], signal);
+  const status = await run(
+    ["--no-optional-locks", "-C", worktree.toString(), "status", "--porcelain", "--ignore-submodules=dirty"],
+    signal,
+  );
   return status.split("\n").filter((line) => line !== "");
 }
 
