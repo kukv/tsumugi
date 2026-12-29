@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { ConflictError, NotFoundError } from "../../domain/errors";
 import * as fspath from "../../domain/fspath/fspath";
@@ -343,6 +343,54 @@ describe("TestNestedRepoCommandsDoNotRun", () => {
     },
     timeout,
   );
+
+  // 中を確かめられないので、中身があれば閉じる前に知らせる。知らせないと、中だけの変更が警告なしに消える
+  describe("中身のあるサブモジュールは、確かめていないことを出す", () => {
+    const note = "nested: サブモジュールの中は確かめていません";
+    const nestedOf = (wt: fspath.Abs) => path.join(wt.toString(), "nested");
+    const fills: [string, (nested: string) => void, readonly string[]][] = [
+      ["中身がある", () => {}, [note]],
+      [".git だけ消されている", (n) => rmSync(path.join(n, ".git"), { recursive: true }), [note]],
+      [
+        ".git が別の場所を指すファイル",
+        (n) => {
+          renameSync(path.join(n, ".git"), `${n}-git`);
+          writeFileSync(path.join(n, ".git"), "gitdir: ../nested-git\n", { mode: 0o644 });
+        },
+        ["?? nested-git/", note],
+      ],
+      [
+        "取っていない(空のフォルダ)",
+        (n) => {
+          rmSync(n, { recursive: true });
+          mkdirSync(n);
+        },
+        [],
+      ],
+    ];
+    for (const [title, change, want] of fills) {
+      it(
+        title,
+        async () => {
+          const { g, wt, mark } = await planted();
+          change(nestedOf(wt));
+          expect((await g.dirtiness(wt)).uncommitted).toEqual([...want]);
+          expect(existsSync(mark)).toBe(false);
+        },
+        timeout,
+      );
+    }
+    it(
+      "index から外しても、変更として出る",
+      async () => {
+        const { g, wt, mark } = await planted();
+        await gitT(wt.toString(), "rm", "-q", "--cached", "nested");
+        expect((await g.dirtiness(wt)).uncommitted).toEqual(["D  nested", "?? nested/"]);
+        expect(existsSync(mark)).toBe(false);
+      },
+      timeout,
+    );
+  });
 
   const br = name("feat/x");
   const cases: [string, (g: Git, clone: fspath.Abs, wt: fspath.Abs) => Promise<unknown>][] = [

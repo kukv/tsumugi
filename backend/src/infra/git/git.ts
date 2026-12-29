@@ -1,4 +1,6 @@
 // git と gh のコマンドを呼ぶ infra。
+import { readdir } from "node:fs/promises";
+import path from "node:path";
 import type * as appoutcome from "../../app/outcome/service";
 import type * as apptask from "../../app/task/git";
 import * as branch from "../../domain/branch/branch";
@@ -136,8 +138,14 @@ export class Git implements apptask.Git, appoutcome.Git {
   }
 
   // dirtiness は未コミットの変更と、origin のどこにも無いコミットの数を返す。
+  // 中身のあるサブモジュールは、中を確かめられないので(uncommittedFiles を参照)、変更があるかもしれないものとして未コミットの変更に足す。
+  // 足さないと、中だけの変更が、worktree を消すときに警告なしに消える。
   async dirtiness(worktree: fspath.Abs, signal?: AbortSignal): Promise<task.Dirtiness> {
-    const uncommitted = await uncommittedFiles(worktree, signal);
+    const submodules = await filledSubmodules(worktree, signal);
+    const uncommitted = [
+      ...(await uncommittedFiles(worktree, signal)),
+      ...submodules.map((p) => `${p}: サブモジュールの中は確かめていません`),
+    ];
     const unpushed = await countUnpushed(worktree, "HEAD", signal);
     return new task.Dirtiness({ uncommitted, unpushed });
   }
@@ -323,6 +331,33 @@ export async function uncommittedFiles(worktree: fspath.Abs, signal?: AbortSigna
     signal,
   );
   return status.split("\n").filter((line) => line !== "");
+}
+
+// filledSubmodules は、サブモジュールのうちフォルダに中身のあるもののパスを返す。取っていないものは空のフォルダになる。
+// 命令を動かされないよう、worktree の index の一覧だけを git で読み、サブモジュールの中では git を流さない。
+// .git の有無では見ない(エージェントが .git を消すと、ファイルが残っていても無いように見える)。
+async function filledSubmodules(worktree: fspath.Abs, signal?: AbortSignal): Promise<string[]> {
+  const out = await run(["-C", worktree.toString(), "ls-files", "--stage", "-z"], signal);
+  const filled: string[] = [];
+  for (const entry of out.split("\0")) {
+    // <モード> <オブジェクト> <段>\t<パス>。160000 はサブモジュール
+    if (!entry.startsWith("160000 ")) continue;
+    const name = entry.slice(entry.indexOf("\t") + 1);
+    // ぶつかっている途中は、同じパスが段ごとに並ぶ
+    if (!filled.includes(name) && (await hasEntries(path.join(worktree.toString(), name)))) filled.push(name);
+    if (signal?.aborted) throw signal.reason;
+  }
+  return filled;
+}
+
+// hasEntries は dir に中身があるかを返す。無いときとフォルダでないときは false。読めないときは、中身があるものとする。
+async function hasEntries(dir: string): Promise<boolean> {
+  try {
+    return (await readdir(dir)).length > 0;
+  } catch (e) {
+    const code = (e as { code?: unknown }).code;
+    return code !== "ENOENT" && code !== "ENOTDIR";
+  }
 }
 
 // countUnpushed は rev のコミットのうち、origin のどこにも無いものを数える。
