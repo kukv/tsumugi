@@ -9,7 +9,7 @@ import * as jail from "./jail";
 // sandbox-exec はサンドボックスの入れ子を許さないので、包みの実機テストは macOS の CI でだけ流す。
 // 手元(サンドボックスの中)では、何もしない包みを試して落ちるので skip される。
 async function jailWorks(): Promise<boolean> {
-  if (process.platform !== "darwin" || !jail.available()) return false;
+  if (process.platform !== "darwin" || !jail.supported()) return false;
   try {
     const r = await procRun("sandbox-exec", ["-p", "(version 1)(allow default)", "/usr/bin/true"]);
     return r.code === 0;
@@ -107,5 +107,52 @@ describe.skipIf(!onMac)("TestJailBlocksWritesMac", () => {
     } finally {
       server.close();
     }
+  });
+});
+
+// Jailer のロジックは実機の包みなしに確かめる。exec を差し替え、流したコマンドを記録する。
+// supported() が真の環境(包む道具がある)でだけ流す。probe は supported() が偽だと exec を呼ばないため。
+describe.skipIf(!jail.supported())("TestJailer", () => {
+  type Call = { cmd: string; args: readonly string[] };
+  function fakeExec(code: number): { exec: typeof procRun; calls: Call[] } {
+    const calls: Call[] = [];
+    const exec = ((
+      cmd: string,
+      args: readonly string[] = [],
+    ): Promise<{ code: number; stdout: string; stderr: string }> => {
+      calls.push({ cmd, args });
+      return Promise.resolve({ code, stdout: "", stderr: "" });
+    }) as typeof procRun;
+    return { exec, calls };
+  }
+  const j: jail.Jail = { writable: ["/w"], denied: [] };
+
+  test("works は初回だけ試して結果を覚える", async () => {
+    const { exec, calls } = fakeExec(0);
+    const jr = new jail.Jailer(exec);
+    expect(await jr.works()).toBe(true);
+    expect(await jr.works()).toBe(true);
+    expect(await jr.works()).toBe(true);
+    expect(calls.length).toBe(1);
+  });
+
+  test("包めるときは wrap で前置きして流す", async () => {
+    const { exec, calls } = fakeExec(0);
+    const jr = new jail.Jailer(exec);
+    await jr.run(j, "git", ["status"]);
+    expect(calls.length).toBe(2); // probe と本番
+    const real = calls[1]!;
+    const [wrapFile] = jail.wrap(j);
+    expect(real.cmd).toBe(wrapFile);
+    expect(real.args).toContain("git");
+    expect(real.args).toContain("status");
+  });
+
+  test("包めないときは包まずにそのまま流す", async () => {
+    const { exec, calls } = fakeExec(1); // probe が失敗する
+    const jr = new jail.Jailer(exec);
+    await jr.run(j, "git", ["status"]);
+    expect(calls.length).toBe(2);
+    expect(calls[1]).toEqual({ cmd: "git", args: ["status"] });
   });
 });
