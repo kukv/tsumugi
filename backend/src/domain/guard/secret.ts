@@ -58,26 +58,46 @@ function mentions(text: string, parent: string, name: string): boolean {
 // 決まりのとおりなら、鍵の置き場所の親のあるフォルダを指す環境変数。
 const supportVar = /\$(?:env:)?\{?(?:appdata|xdg_(?:data|config|state)_home)\b\}?|%appdata%/g;
 // 何にでも展開されうるもの(ほかの変数、コマンドの置き換え、波かっこ)。ワイルドカードの * とみなす。
-const anything = /\$\([^)]*\)|`[^`]*`|\$\{[^}]*\}|\$\w+|\{[^{}]*\}/g;
-const wildcards = /\[[^\]]*\]|[*?]/g;
+const anything = /\$\([^()]*\)|`[^`]*`|\$\{[^{}]*\}|\$\w+|\{[^{}]*\}/g;
+const wildcards = /[*?]/g;
+// かっこの中の 1 文字([abc]、[!a]、[[:alpha:]])。読み違えて通さないよう、どの 1 文字にも当たる ? とみなす。
+const bracket = /\[[!^]?\]?(?:\[[:.=][^\s/\]]*\]|[^\s/\]])*\]/g;
 
 // mayExpandTo は、親の名前をワイルドカードで書いたパスが secret(elems はその要素)に当たりうるかを返す。
 // 親の名前の文字がほとんど無いもの(*/remote など)はふだんの書き方と見分けられないので、上のフォルダの並びも合うときだけ当たるとみなす。
+// 親の名前の終わりの語(tsumugi)だけを挟んだもの(*tsumugi*)は、ブランチやリポの名前を探すふだんの書き方なので、
+// その下の名前を書いていなければ、鍵の置き場所の上のフォルダも出てくるときだけ当たるとみなす。
 function mayExpandTo(text: string, elems: readonly string[]): boolean {
   const name = elems.at(-1) ?? "";
   const parent = elems.at(-2) ?? "";
   const above = elems.slice(0, -2).map((e) => e.replace(/:$/, ""));
-  const plain = text.replaceAll(supportVar, () => above.at(-1) ?? "").replaceAll(anything, "*");
-  return plain.split(pathEnd).some((word) => {
-    const path = word.split("/");
-    return path.some((e, i) => {
-      if (e.search(wildcards) < 0 || !globMatches(e, parent)) return false;
-      const rest = path.slice(i + 1);
-      const child = (rest[0] ?? "").replace(/\.+$/, "");
-      if (child !== "" && !globMatches(child, name) && !rest.includes("..")) return false;
-      return literals(e) >= 5 || under(path.slice(0, e === "**" ? i + 1 : i), above);
-    });
-  });
+  const folder = above.at(-1) ?? "";
+  const lastWord = parent.split(".").at(-1) ?? "";
+  const plain = text.replaceAll(supportVar, () => folder).replaceAll(bracket, "?");
+  const words = ` ${plain.split(elementEnd).join(" ")} `;
+  const inFolder = folder !== "" && words.includes(` ${folder} `);
+  return stages(plain).some((stage) =>
+    stage.split(pathEnd).some((word) => {
+      const path = word.split("/");
+      return path.some((e, i) => {
+        if (e.search(wildcards) < 0 || !globMatches(e, parent)) return false;
+        const rest = path.slice(i + 1);
+        const child = (rest[0] ?? "").replace(/\.+$/, "");
+        if (child !== "" && !globMatches(child, name) && !rest.includes("..")) return false;
+        const upper = under(path.slice(0, e === "**" ? i + 1 : i), above);
+        const vague = lastWord.includes(e.replaceAll(wildcards, "")) && literals(child) === 0 && !rest.includes("..");
+        return upper || (literals(e) >= 5 && (!vague || inFolder));
+      });
+    }),
+  );
+}
+
+// stages は、変数や波かっこを内側から順に * に置き換えていった、それぞれの段の文を返す。
+// 置き換えると中に書いてあるパスが消えるので、置き換える前の文も見る。
+function stages(text: string): string[] {
+  const all = [text];
+  for (let t = text.replaceAll(anything, "*"); t !== all.at(-1); t = t.replaceAll(anything, "*")) all.push(t);
+  return all;
 }
 
 // under は、パスの前の側の要素が、above の後ろの側と順に合うかを返す。名前の書いてある要素が 1 つは要る。
@@ -103,12 +123,11 @@ function literals(glob: string): number {
 function globMatches(glob: string, name: string): boolean {
   const source = glob
     .replaceAll(/\*+/g, "*")
-    .split(/(\[[^\]]*\]|[*?])/)
+    .split(/([*?])/)
     .map((part) => {
       if (part === "*") return ".*";
       if (part === "?") return ".";
-      // かっこの中は、読み違えて通さないよう、どの 1 文字にも当たるとみなす
-      return /^\[.*\]$/.test(part) ? "." : part.replaceAll(/[.+^${}()|[\]\\]/g, "\\$&");
+      return part.replaceAll(/[.+^${}()|[\]\\]/g, "\\$&");
     });
   return new RegExp(`^${source.join("")}$`, "u").test(name);
 }

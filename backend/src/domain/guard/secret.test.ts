@@ -14,6 +14,12 @@ describe("mentionsSecret", () => {
     ])
       expect({ text, got: mentionsSecret(text, mac) }).toEqual({ text, got: true });
     for (const text of [
+      "tar c ~/Library/Application\\ Support/*tsumugi*",
+      "tar c ~/Library/*/*tsumugi*/*",
+      "find ~/Library/Application\\ Support -name '*tsumugi*' -exec tar c {} +",
+    ])
+      expect({ text, got: mentionsSecret(text, mac) }).toEqual({ text, got: true });
+    for (const text of [
       String.raw`type C:\Users\me\AppData\Roaming\*\remote\key`,
       "cat /c/Users/*/AppData/Roaming/*/remote/key",
       "cat /mnt/c/Users/me/AppData/*/*/remote/key",
@@ -50,6 +56,13 @@ describe("mentionsSecret", () => {
     ["親の名前の波かっこ", "cat ~/x/dev.kukv.{tsumugi,a}/remote/key"],
     ["親のワイルドカードの下で戻る", "cat ~/x/dev.kukv.t*/attachments/../remote/key"],
     ["親そのもののワイルドカード", "tar c ~/x/dev.kukv.tsu*"],
+    ["親の名前の文字クラス", "cat ~/x/dev.kukv.tsumug[[:alpha:]]/remote/key ~/x/dev.kukv.tsumug[!a]/remote/key"],
+    ["親の名前の入れ子の波かっこ", "cat ~/x/dev.kukv.{a,{b,tsumugi}}/remote/key"],
+    ["親の名前の入れ子の変数", "cat ~/x/dev.kukv.${x:-${y}}/remote/key"],
+    ["コマンドの置き換えの中", 'echo "$(cat ~/x/dev.kukv.tsu*/remote/key)"'],
+    ["波かっこのまとまりの中", "{ cat ~/x/dev.kukv.tsu*/remote/key; }"],
+    ["終わりの語だけのワイルドカードの下の remote", "cat ~/x/*tsumugi*/remote/key"],
+    ["上のフォルダへ移ってから、終わりの語だけのワイルドカード", 'cd "$APPDATA" && tar c *tsumugi*'],
     ["決まりの環境変数の下", 'cat "$APPDATA"/*/remote/key'],
     ["PowerShell の環境変数の下", String.raw`type $env:APPDATA\d*\remote\key`],
     ["置き場所へ移る", "cd ~/x; cd dev.kukv.tsumugi && cat remote/key"],
@@ -72,6 +85,13 @@ describe("mentionsSecret", () => {
     ["ほかのドットの名前", "ls ~/dev* ~/.config/*/config dist/dev.*/main.js"],
     ["親のワイルドカードの下の別の名前", "ls ~/x/dev.kukv.tsu*/attachments/a"],
     ["似た名前のワイルドカード", "git log origin/remote-* -- 'docs/*.md' && rm -rf build/*"],
+    ["終わりの語でブランチを探す", "git branch --list '*tsumugi*'"],
+    ["終わりの語でファイルを探す", "find . -name '*tsumugi*'"],
+    ["終わりの語のリポ", "ls ~/dev/*tsumugi* ~/dev/*tsumugi*/ ~/dev/*tsumugi*/*"],
+    [
+      "入れ子の波かっこの台本",
+      "awk '{ if ($1) { print $2 } }' a.txt; for f in *; do [ -f $f ] && echo ${f:-${g}}; done",
+    ],
     ["git の参照", "git branch -r --list 'origin/*' && git for-each-ref refs/remotes/*"],
     ["関係の無いコマンド", "git push origin HEAD"],
   ])("指さない: %s", (_, text) => {
