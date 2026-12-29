@@ -187,6 +187,11 @@ export class Host {
     if (!pairing.consume()) return refuse("no_code");
     const peer = remote.newPeer({ id: self.crypto.peerID(v.key), name: got.proof.name, key: v.key, login });
     await peers.save(peer);
+    // 保存を待つあいだに、受け付けをやめたか、許可を取り消したか、相手が切れた。許可を残さない
+    if (box.closed) {
+      await peers.delete(peer.id);
+      return this.refuse(visit, "closed");
+    }
     console.info("ほかの PC を許可しました", { peer: peer.id, name: peer.name });
     confirm(box, name);
     box.close();

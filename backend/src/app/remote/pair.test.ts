@@ -166,6 +166,51 @@ describe("ペアリング", () => {
     const silent = pair("ABCDEFGH", { dial: () => Promise.resolve(channels().client) });
     const got = silent.catch((e: Error) => e.message);
     await w.clock.advance(30_000);
-    expect(await got).toBe(unreachable);
+    expect(await got).toContain("接続が途中で切れました");
+  });
+
+  test("相手が許可したあとで切れたら、相手の PC の一覧も確かめるよう知らせる", async () => {
+    // 最後の返事だけを落として切る
+    w.tap.down = (t) => {
+      if ((JSON.parse(t) as { t: string }).t !== "paired") return [t];
+      w.cut();
+      return [];
+    };
+    const e = await pair(w.host.startPairing().code.toString()).catch((err: Error) => err.message);
+    expect(e).toBe(
+      "いまの状態ではできません: 接続が途中で切れました。やり直さないときは、相手の PC の「この PC を操作できる PC」にこの PC が残っていないか確かめてください",
+    );
+    expect(w.peers.items).toHaveLength(1);
+    expect(w.machines.items).toEqual([]);
+  });
+
+  test.each([
+    ["受け付けをオフにした", () => w.host.setAccepting(false)],
+    ["許可を取り消した", (id: remote.PeerID) => w.host.revoke(id)],
+    ["相手が切れた", () => w.cut()],
+  ])("許可の保存を待つあいだに%sら、許可を残さない", async (_name, during) => {
+    const gate = Promise.withResolvers<void>();
+    const saving = Promise.withResolvers<remote.PeerID>();
+    const save = w.peers.save.bind(w.peers);
+    w.peers.save = async (peer) => {
+      saving.resolve(peer.id);
+      await gate.promise;
+      await save(peer);
+    };
+    const got = pair(w.host.startPairing().code.toString()).catch(() => "failed");
+    await during(await saving.promise);
+    gate.resolve();
+    expect(await got).toBe("failed");
+    await settle();
+    expect(w.peers.items).toEqual([]);
+  });
+
+  test("つながらない理由の文には相手の名前が入りうるので、ログには種類だけを残す", async () => {
+    const dialer: Dialer = { dial: () => Promise.reject(new Error("wss://himitsu.example.ts.net につなげません")) };
+    await expect(pair("ABCDEFGH", dialer)).rejects.toThrow(unreachable);
+    w.connector({ dialer }).start();
+    await settle();
+    expect(logs()).toContain("PC につながっていません");
+    expect(logs()).not.toContain("himitsu");
   });
 });

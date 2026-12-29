@@ -1,6 +1,7 @@
 // リモート接続が使う、外に触れるもの。テストでは偽物に差し替える。
 import { hostname } from "node:os";
 import packageJSON from "../../../package.json";
+import type { AccessDeps } from "../../app/remote/access";
 import type { Channel, Dialer } from "../../app/remote/channel";
 import type { Crypto } from "../../app/remote/crypto";
 import type { Clock, Greeting } from "../../app/remote/deps";
@@ -32,8 +33,8 @@ export type RemoteSystem = {
     onChannel: (channel: Channel, login: string | undefined) => void,
   ) => Promise<{ close(): Promise<void> }>;
   // 待ち受けを tailnet に出す・消す
-  readonly expose: (signal: AbortSignal) => Promise<void>;
-  readonly unexpose: () => Promise<void>;
+  readonly expose: AccessDeps["expose"];
+  readonly unexpose: AccessDeps["unexpose"];
   // PC の名前だけから、証明書の効く長い名前を引く
   readonly fullName: (short: string) => Promise<string>;
   readonly dialer: (host: string) => Dialer;
@@ -59,8 +60,8 @@ export function realRemote(): RemoteSystem {
         });
       }
     },
-    expose: async (signal) => {
-      await tailscale.expose(port, port, signal);
+    expose: async (mark, signal) => {
+      await tailscale.expose(port, port, mark, signal);
     },
     unexpose: () => tailscale.unexpose(port, port),
     fullName: (short) => tailscale.fullName(short),

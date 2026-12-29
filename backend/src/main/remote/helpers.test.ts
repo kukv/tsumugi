@@ -39,13 +39,15 @@ export class Net {
           },
         };
       },
-      expose: async () => {
+      expose: async (mark) => {
         this.commands++;
+        await mark();
         this.exposed.add(host);
       },
       unexpose: async () => {
         this.commands++;
         this.exposed.delete(host);
+        return true;
       },
       fullName: async (short) => {
         this.commands++;

@@ -51,6 +51,7 @@ export class RemoteLink implements Link {
   // どちらも、失敗したら次に使うときに作り直す
   private readonly parts = lazy(() => this.open());
   private readonly newHost = lazy(() => this.openHost());
+  private stopping: Promise<void> | undefined;
   private closed: Promise<void> | undefined;
 
   constructor(private readonly d: RemoteLinkDeps) {
@@ -84,7 +85,17 @@ export class RemoteLink implements Link {
     void this.resume().catch((e: unknown) => console.error("リモート接続を始められません", { err: errorText(e) }));
   }
 
-  // つながりを切り、公開を消し、待ち受けを閉じる。
+  // ほかの PC からの接続を切り、公開を消し、待ち受けを閉じる。
+  stopAccepting(): Promise<void> {
+    this.stopping ??= this.parts().then(
+      ({ access }) => access.close(),
+      // 保存したものを読めなければ、受け付けてもいない
+      () => undefined,
+    );
+    return this.stopping;
+  }
+
+  // つないだ相手とのつながりも切る。
   close(): Promise<void> {
     this.closed ??= this.shut();
     return this.closed;
@@ -225,8 +236,7 @@ export class RemoteLink implements Link {
 
   private async shut(): Promise<void> {
     this.machines.close();
-    const parts = await this.parts().catch(() => undefined);
-    await parts?.access.close();
+    await this.stopAccepting();
   }
 
   // 保存データが壊れていたら、理由の分かる文にする(素通しすると internal になり、利用者が手を打てないため)。
