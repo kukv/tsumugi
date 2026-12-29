@@ -42,7 +42,7 @@ paths:
 - エージェントには `EnterWorktree`/`ExitWorktree` を `disallowedTools` で禁じる。`Agent` の `isolation: "worktree"` は拒否する。
 - 道具の名前と種類に `,` を入れない(SDK が `,` でつないで CLI に渡す)。
 - パスはリンクをたどった本当のパスで判断する(Windows の junction もリンクとみなす)。リンクの先を読めないときと、たどるリンクが多すぎるときは拒否する。
-- パスの書き方は、OS ではなく worktree のパスの形で `domain/guard` が選ぶ。
+- パスの書き方は、OS ではなく worktree(鍵の判定では鍵の置き場所)のパスの形で `domain/guard` が選ぶ。
 
 ### サンドボックス
 
