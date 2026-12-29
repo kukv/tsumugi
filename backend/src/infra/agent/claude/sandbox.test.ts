@@ -29,7 +29,6 @@ describe("sandboxSettings", () => {
       env: {},
       sockets: ["/tmp/agent.sock"],
       secrets: ["/s/remote"],
-      hidden: [],
       linux: false,
     });
     expect(got).toEqual({
@@ -72,7 +71,6 @@ describe("sandboxSettings", () => {
         env: { npm_config_cache: "/c/npm", BUN_INSTALL_CACHE_DIR: "/c/bun", MISE_CACHE_DIR: "", HOME: "/other" },
         sockets: [],
         secrets: [],
-        hidden: [],
         linux: false,
       },
     );
@@ -90,7 +88,6 @@ describe("sandboxSettings", () => {
       env: { NPM_CONFIG_CACHE: "/c/up" },
       sockets: [],
       secrets: [],
-      hidden: [],
       linux: false,
     });
     expect(upper.filesystem?.allowWrite?.[0]).toBe("/c/up");
@@ -99,7 +96,6 @@ describe("sandboxSettings", () => {
       env: { NPM_CONFIG_CACHE: "/c/up", npm_config_cache: "/c/low" },
       sockets: [],
       secrets: [],
-      hidden: [],
       linux: false,
     });
     expect(both.filesystem?.allowWrite?.[0]).toBe("/c/low");
@@ -107,10 +103,8 @@ describe("sandboxSettings", () => {
 
   test("Linux では、キャッシュの既定の置き場を XDG の場所にする", () => {
     const linux = (env: Record<string, string>) =>
-      sandboxSettings(
-        { allowWrite: [], denyWrite: [] },
-        { home, env, sockets: [], secrets: [], hidden: [], linux: true },
-      ).filesystem?.allowWrite;
+      sandboxSettings({ allowWrite: [], denyWrite: [] }, { home, env, sockets: [], secrets: [], linux: true })
+        .filesystem?.allowWrite;
     expect(linux({ XDG_DATA_HOME: "relative" })).toEqual([
       at(".npm"),
       at(".bun", "install", "cache"),
@@ -130,12 +124,12 @@ describe("sandboxSettings", () => {
   });
 
   test("mise の道具を入れる場所は開けない", () => {
-    const got = sandboxSettings(scope, { home, env: {}, sockets: [], secrets: [], hidden: [], linux: false });
+    const got = sandboxSettings(scope, { home, env: {}, sockets: [], secrets: [], linux: false });
     expect(got.filesystem?.allowWrite).not.toContain(at(".local", "share", "mise"));
   });
 
   test("ソケットが無ければ allowUnixSockets を入れない。allowAllUnixSockets はどちらでも入れない", () => {
-    const without = sandboxSettings(scope, { home, env: {}, sockets: [], secrets: [], hidden: [], linux: false });
+    const without = sandboxSettings(scope, { home, env: {}, sockets: [], secrets: [], linux: false });
     expect(Object.hasOwn(without.network ?? {}, "allowUnixSockets")).toBe(false);
     expect(Object.hasOwn(without.network ?? {}, "allowAllUnixSockets")).toBe(false);
     const withSock = sandboxSettings(scope, {
@@ -143,7 +137,6 @@ describe("sandboxSettings", () => {
       env: {},
       sockets: ["/a.sock"],
       secrets: [],
-      hidden: [],
       linux: false,
     });
     expect(Object.hasOwn(withSock.network ?? {}, "allowAllUnixSockets")).toBe(false);

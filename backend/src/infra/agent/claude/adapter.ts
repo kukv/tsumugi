@@ -105,7 +105,7 @@ export class ClaudeAdapter implements Adapter {
       if (signal?.aborted) throw signal.reason;
     }
     const linux = process.platform === "linux";
-    const base: SandboxEnv = { home: homedir(), env: mergeEnv(envOf(o.env)), sockets, secrets, hidden: [], linux };
+    const base: SandboxEnv = { home: homedir(), env: mergeEnv(envOf(o.env)), sockets, secrets, linux };
     const hidden = o.sandbox === undefined ? [] : await this.#prepareSandbox(caches(base), secrets, signal);
     const sandboxEnv: SandboxEnv = { ...base, hidden };
     return new ClaudeProcess(

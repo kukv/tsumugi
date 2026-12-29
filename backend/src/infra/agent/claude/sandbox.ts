@@ -23,7 +23,7 @@ export type SandboxEnv = {
   readonly env: Readonly<Record<string, string>>;
   readonly sockets: readonly string[];
   readonly secrets: readonly string[];
-  readonly hidden: readonly string[];
+  readonly hidden?: readonly string[];
   readonly linux: boolean;
 };
 
@@ -48,7 +48,7 @@ export function sandboxSettings(scope: sandbox.Scope, e: SandboxEnv): SandboxSet
     filesystem: {
       allowWrite: [...caches(e), ...scope.allowWrite.map((p) => p.toString())],
       denyWrite: [...scope.denyWrite.map((p) => p.toString()), ...e.secrets],
-      denyRead: [...e.secrets, ...e.hidden],
+      denyRead: [...e.secrets, ...(e.hidden ?? [])],
     },
   };
 }

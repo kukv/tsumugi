@@ -850,7 +850,7 @@ describe("TestApplySandbox", () => {
 
   test("組み立てに渡した範囲の指定を、flag の設定の sandbox として送る", async () => {
     const f = fakeSpawner({});
-    const env: SandboxEnv = { home: tempDir(), env: {}, sockets: [], secrets: [], hidden: [], linux: false };
+    const env: SandboxEnv = { home: tempDir(), env: {}, sockets: [], secrets: [], linux: false };
     const p = new ClaudeProcess((parts) => ({ ...parts, pathToClaudeCodeExecutable: fakeBin }), f.spawn, {
       sandboxSettings: (s) => sandboxSettings(s, env),
     });
@@ -879,7 +879,7 @@ describe("TestApplySandbox", () => {
 
   test("上限の時間のうちに答えが無ければ投げる", async () => {
     const f = fakeSpawner({ controls: { apply_flag_settings: { silent: true } } });
-    const env: SandboxEnv = { home: tempDir(), env: {}, sockets: [], secrets: [], hidden: [], linux: false };
+    const env: SandboxEnv = { home: tempDir(), env: {}, sockets: [], secrets: [], linux: false };
     const p = new ClaudeProcess((parts) => ({ ...parts, pathToClaudeCodeExecutable: fakeBin }), f.spawn, {
       sandboxSettings: (s) => sandboxSettings(s, env),
       applyTimeoutMs: 50,
