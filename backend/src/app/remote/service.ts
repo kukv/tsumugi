@@ -66,6 +66,10 @@ export class Service implements RemoteSwitch {
     this.on = true;
   }
 
+  isOn(): boolean {
+    return this.on;
+  }
+
   // 待ち受け、接続、タイマー、コード、鍵を全部捨てる。
   stop(): void {
     this.on = false;

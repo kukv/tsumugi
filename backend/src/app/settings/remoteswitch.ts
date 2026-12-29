@@ -2,4 +2,6 @@
 export interface RemoteSwitch {
   start(): void;
   stop(): void;
+  // いまオンか。
+  isOn(): boolean;
 }

@@ -22,6 +22,7 @@ import type {
   PolicySavedView,
   PolicyView,
   PullRequestView,
+  RemoteView,
   RepoOptionView,
   SettingsView,
   TaskView,
@@ -92,6 +93,9 @@ export type TsumugiRPC = {
       settings: Request<undefined, SettingsView>;
       saveLocations: Request<{ input: LocationsInput }, void>;
       setRemote: Request<{ on: boolean }, void>;
+      remoteStatus: Request<undefined, RemoteView>;
+      issueRemoteCode: Request<undefined, void>;
+      connectRemote: Request<{ address: string; code: string }, void>;
       checkLocation: Request<{ path: string }, LocationView>;
       suggestedRepoRoot: Request<undefined, string>;
       pickFolder: Request<undefined, string>;

@@ -489,6 +489,68 @@ test("貼り付けた画像とファイルは添付にし、書式つきの文�
   await removeButton("b.png");
 });
 
+const pasteText = (text: string) =>
+  fireEvent.paste(textbox(), { clipboardData: { ...data([], { "text/plain": text }), types: ["text/plain"] } });
+const lines = (n: number) => Array.from({ length: n }, (_, i) => `${i + 1} 行目`).join("\n");
+
+test.each([
+  ["19 行", lines(19)],
+  ["末尾に改行のある 19 行", `${lines(19)}\n`],
+  ["1,999 文字", "a".repeat(1999)],
+])("%s の貼り付けは、文字として貼る", (_, text) => {
+  renderWithApi(<Written agent={idle} />);
+  // 既定の動き(文字の貼り付け)を止めなければ true が返る
+  expect(pasteText(text)).toBe(true);
+  expect(screen.queryByRole("list", { name: "添付ファイル" })).toBeNull();
+});
+
+test.each([
+  ["20 行", lines(20)],
+  ["CRLF の 20 行", lines(20).replace(/\n/g, "\r\n")],
+  ["2,000 文字", "a".repeat(2000)],
+])("%s の貼り付けは、中身をそのままテキストファイルにして付ける", async (_, text) => {
+  const addAttachment = vi.fn(fakeApi().addAttachment);
+  renderWithApi(<Written agent={idle} initial="原因を調べて" />, { api: fakeApi({ addAttachment }) });
+  expect(pasteText(text)).toBe(false);
+
+  await waitFor(() => expect(sendButton().disabled).toBe(false));
+  const base64 = Buffer.from(text, "utf8").toString("base64");
+  expect(addAttachment).toHaveBeenCalledWith(sampleAgent.id, "貼り付けたテキスト.txt", base64);
+  expect(textbox().value).toBe("原因を調べて");
+});
+
+test("長い文字を続けて貼ると、付いているものと重ならない名前にする", async () => {
+  const user = userEvent.setup();
+  renderWithApi(<Written agent={idle} />);
+  pasteText(lines(20));
+  pasteText(lines(20));
+  await user.click(await removeButton("貼り付けたテキスト.txt"));
+  await removeButton("貼り付けたテキスト 2.txt");
+  pasteText(lines(20));
+  await removeButton("貼り付けたテキスト.txt");
+});
+
+test("添付が上限まであれば、長い文字も文字として貼る", async () => {
+  renderWithApi(<Written agent={idle} />);
+  fireEvent.drop(textbox(), { dataTransfer: data(Array.from({ length: 10 }, (_, i) => png(`${i}.png`))) });
+  await removeButton("9.png");
+  expect(pasteText(lines(20))).toBe(true);
+});
+
+test("長い文字のコピーを置けなければ、書きかけの文の後ろに入れて、理由を出す", async () => {
+  renderWithApi(
+    <>
+      <Written agent={idle} initial="原因を調べて" />
+      <NoticeHost />
+    </>,
+    { api: fakeApi({ addAttachment: failing }) },
+  );
+  pasteText(lines(20));
+  await waitFor(() => expect(textbox().value).toBe(`原因を調べて\n${lines(20)}`));
+  expect(notice()).toContain("予期しないエラーが起きました");
+  expect(screen.queryByRole("list", { name: "添付ファイル" })).toBeNull();
+});
+
 test("ドロップしたファイルを付け、フォルダは断る", async () => {
   renderWithApi(
     <>

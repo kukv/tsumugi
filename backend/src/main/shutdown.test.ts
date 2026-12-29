@@ -20,6 +20,9 @@ function steps(gate: Promise<void> = Promise.resolve()) {
   return {
     calls,
     steps: {
+      stopRemote: () => {
+        calls.push("stopRemote");
+      },
       stopAll: async () => {
         calls.push("stopAll:start");
         await gate;
@@ -39,10 +42,10 @@ function steps(gate: Promise<void> = Promise.resolve()) {
 }
 
 describe("Shutdown", () => {
-  test("stopAll が終わってから見張りを閉じ、最後に送り先を外す", async () => {
+  test("リモート接続を止め、stopAll が終わってから見張りを閉じ、最後に送り先を外す", async () => {
     const { calls, steps: s } = steps();
     await new Shutdown(s).run();
-    expect(calls).toEqual(["stopAll:start", "stopAll:end", "closeWatcher", "disconnect"]);
+    expect(calls).toEqual(["stopRemote", "stopAll:start", "stopAll:end", "closeWatcher", "disconnect"]);
   });
 
   test("終わりを 2 回求めても、片づけは 1 回だけ走る", async () => {
@@ -64,7 +67,7 @@ describe("Shutdown", () => {
     const started = performance.now();
     await new Shutdown(s, 50).run();
     expect(performance.now() - started).toBeLessThan(2_000);
-    expect(calls).toEqual(["stopAll:start", "killAll"]);
+    expect(calls).toEqual(["stopRemote", "stopAll:start", "killAll"]);
     expect(warned).toHaveBeenCalledWith("片づけが上限の時間までに終わらないまま終了します", { timeoutMs: 50 });
   });
 
@@ -86,6 +89,10 @@ describe("Shutdown", () => {
   test("片づけの 1 つが投げても、残りを流し、run は reject しない", async () => {
     const calls: string[] = [];
     const sd = new Shutdown({
+      stopRemote: () => {
+        calls.push("stopRemote");
+        throw new Error("切れない");
+      },
       stopAll: async () => {
         calls.push("stopAll");
         throw new Error("止められない");
@@ -102,8 +109,9 @@ describe("Shutdown", () => {
       },
     });
     await sd.run();
-    expect(calls).toEqual(["stopAll", "closeWatcher", "disconnect"]);
-    expect(logged).toHaveBeenCalledTimes(2);
+    expect(calls).toEqual(["stopRemote", "stopAll", "closeWatcher", "disconnect"]);
+    expect(logged).toHaveBeenCalledTimes(3);
+    expect(logged).toHaveBeenCalledWith("リモート接続を止められません", { err: "切れない" });
   });
 });
 
@@ -143,7 +151,7 @@ describe("bindQuit", () => {
     expect(sd.started).toBe(true);
     await quitted.promise;
     expect(quits).toBe(1);
-    expect(calls).toEqual(["stopAll:start", "stopAll:end", "closeWatcher", "disconnect"]);
+    expect(calls).toEqual(["stopRemote", "stopAll:start", "stopAll:end", "closeWatcher", "disconnect"]);
   });
 
   test("片づけの途中にもう一度終わりを求めても止め、片づけも quit も 1 回だけ", async () => {

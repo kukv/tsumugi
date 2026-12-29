@@ -303,3 +303,11 @@ export type ContextUsageView = {
   maxTokens: number;
   high: boolean;
 };
+
+// 別の PC の tsumugi とつなぐ機能の状態。code はいま有効な接続コードで、無ければ "" と addresses は 0 件。
+// addresses はこの PC の IPv4 のアドレス。peers はつながっている相手で、つながった順(id は相手を見分ける値)。
+export type RemoteView = {
+  code: string;
+  addresses: { name: string; address: string }[];
+  peers: { id: string; name: string }[];
+};

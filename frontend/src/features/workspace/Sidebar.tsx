@@ -1,4 +1,4 @@
-import { ArchiveRestore, Ellipsis, Settings, Trash2 } from "lucide-react";
+import { ArchiveRestore, Ellipsis, type LucideIcon, MonitorSmartphone, Settings, Trash2 } from "lucide-react";
 import { type ButtonHTMLAttributes, forwardRef, type ReactNode } from "react";
 import type { AgentStatus, AgentView, TaskView, WorkspaceView } from "../../api/client";
 import { useApp } from "../../app/AppProviders";
@@ -28,6 +28,8 @@ type Props = {
   // タスクを押したときは、リードがいればリード、ソロなら唯一のエージェントを選ぶ
   onSelect: (task: TaskView, agent: AgentView | null) => void;
   onSettings: () => void;
+  // リモート接続を開く。設定がオフなら渡さず、行も出さない
+  onRemote?: () => void;
   // アーカイブ済みのタスクを一覧に戻す
   onRestore: (task: TaskView) => void;
 } & TaskActions &
@@ -35,9 +37,9 @@ type Props = {
 
 const focusRing = "outline-none focus-visible:ring-2 focus-visible:ring-accent-ink focus-visible:ring-inset";
 
-// 左のサイドバー(幅 260px)。上から、上端の段(ボタンは Shell が重ねる)、ワークスペース名、タスクの一覧、アーカイブ済み、プランの使用率、設定と版。
+// 左のサイドバー(幅 260px)。上から、上端の段(ボタンは Shell が重ねる)、ワークスペース名、タスクの一覧、アーカイブ済み、プランの使用率、リモート接続(設定がオンのときだけ)、設定と版。
 // 窓の地に直接置き、ツリーは受け取るだけで、取得は Shell が行う(プランの使用率は PlanUsage が自分で読む)
-export function Sidebar({ workspace, ready, switcher, onSettings, onRestore, ...rest }: Props) {
+export function Sidebar({ workspace, ready, switcher, onSettings, onRemote, onRestore, ...rest }: Props) {
   const { version } = useApp();
   return (
     <nav aria-label="ワークスペースとタスク" className="flex w-[260px] shrink-0 flex-col">
@@ -59,25 +61,37 @@ export function Sidebar({ workspace, ready, switcher, onSettings, onRestore, ...
         />
       )}
       <PlanUsage />
+      {onRemote && (
+        <div className="flex px-2 pt-2">
+          <FootButton icon={MonitorSmartphone} label="リモート接続" onClick={onRemote} />
+        </div>
+      )}
       <div className="flex items-center gap-2 p-2">
-        <button
-          type="button"
-          onClick={(e) => {
-            // macOS の WebKit は、ボタンをマウスで押してもフォーカスを当てない。設定を閉じたときに戻れるよう、自分で当てる
-            e.currentTarget.focus();
-            onSettings();
-          }}
-          className={cx(
-            "flex h-8 min-w-0 flex-1 items-center gap-2 rounded-control px-2 text-left text-ink-sub hover:bg-hover hover:text-ink",
-            focusRing,
-          )}
-        >
-          <Settings aria-hidden="true" className="size-4" strokeWidth={1.8} />
-          設定
-        </button>
+        <FootButton icon={Settings} label="設定" onClick={onSettings} />
         <span className="shrink-0 pr-2 text-2xs text-ink-sub">{version}</span>
       </div>
     </nav>
+  );
+}
+
+// サイドバーの下の、ダイアログを開く行
+function FootButton({ icon: Icon, label, onClick }: { icon: LucideIcon; label: string; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={(e) => {
+        // macOS の WebKit は、ボタンをマウスで押してもフォーカスを当てない。ダイアログを閉じたときに戻れるよう、自分で当てる
+        e.currentTarget.focus();
+        onClick();
+      }}
+      className={cx(
+        "flex h-8 min-w-0 flex-1 items-center gap-2 rounded-control px-2 text-left text-ink-sub hover:bg-hover hover:text-ink",
+        focusRing,
+      )}
+    >
+      <Icon aria-hidden="true" className="size-4" strokeWidth={1.8} />
+      {label}
+    </button>
   );
 }
 
@@ -111,7 +125,7 @@ function ArchivedTasks({
                 title="削除"
                 icon={<Trash2 aria-hidden="true" className="size-4" strokeWidth={1.8} />}
                 onClick={(e) => {
-                  // ダイアログを閉じたときに戻れるよう、自分でフォーカスを当てる(「設定」と同じ)
+                  // ダイアログを閉じたときに戻れるよう、自分でフォーカスを当てる(FootButton と同じ)
                   e.currentTarget.focus();
                   onDelete(task);
                 }}
@@ -124,7 +138,9 @@ function ArchivedTasks({
   );
 }
 
-type TaskRowsProps = Omit<Props, "workspace" | "ready" | "switcher" | "onSettings" | "onRestore"> & { task: TaskView };
+type TaskRowsProps = Omit<Props, "workspace" | "ready" | "switcher" | "onSettings" | "onRemote" | "onRestore"> & {
+  task: TaskView;
+};
 
 function TaskRows({
   task,

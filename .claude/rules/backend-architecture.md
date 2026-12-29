@@ -43,7 +43,7 @@ rpc(画面との契約の型)← main と frontend が読む
 
 - 配線は `main/compose.ts` の手で書いたコンストラクタ注入だけ。DI コンテナも、モジュールの一番外の共有の状態も持たない。
 - `now`・`newTaskID`・`newAgentID` は注入する。app は `Date.now()`・既定の時計・`process.platform` に頼らず、待ちの上限は引数で受ける。
-- 利用者の環境(ログ・ログインシェル・状態の置き場所・`ghq root`・claude)は `System` で受け、本物は `realSystem()`。状態の置き場所は `appSupportDir()` で、`Utils.paths.userData` は使わない。
+- 利用者の環境(ログ・ログインシェル・状態の置き場所・`ghq root`・claude・別の PC とつなぐ通信)は `System` で受け、本物は `realSystem()`。状態の置き場所は `appSupportDir()` で、`Utils.paths.userData` は使わない。
 
 ### Service と Manager
 
@@ -98,7 +98,7 @@ rpc(画面との契約の型)← main と frontend が読む
 
 ### 終わり方
 
-- 片づけ(`main/shutdown.ts`)は `stopAll` → 見張りを閉じる → publisher を切る、の順で 1 回だけ、上限つきで流す。1 つが投げても残りを流し、reject しない。
+- 片づけ(`main/shutdown.ts`)はリモート接続を止める → `stopAll` → 見張りを閉じる → publisher を切る、の順で 1 回だけ、上限つきで流す。1 つが投げても残りを流し、reject しない。
 - 上限に当たったら `killAll` で claude を子孫ごと同期で止める。op が詰まっている前提なので、op も mu も取らない(Serial の例外)。
 - `before-quit` は同期で、片づけを待てない。最初の 1 回を止めて片づけを流し、終わったら `quit` で改めて終える。片づけの途中の `before-quit` も止める。
 
