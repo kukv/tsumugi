@@ -212,10 +212,15 @@ export class Git implements apptask.Git, appoutcome.Git {
   // 通信するので、書ける場所の sshCommand/helper/askPass を外で動かさないよう、流す前に断る。
   async remoteCommit(repoDir: fspath.Abs, base: branch.Name, signal?: AbortSignal): Promise<string> {
     await this.guardNetworkConfig(repoDir, signal);
-    const args = ["-C", repoDir.toString(), "ls-remote", remote, `refs/heads/${base.toString()}`];
+    const ref = `refs/heads/${base.toString()}`;
+    const args = ["-C", repoDir.toString(), "ls-remote", remote, ref];
     const out = await run(args, withTimeout(signal, fetchTimeout));
-    // 出力は "<SHA>\t<ref>" の行。先頭の行の SHA を取る。
-    const sha = (trimSpace(out).split("\n")[0] ?? "").split("\t")[0] ?? "";
+    // 出力は "<SHA>\t<ref>" の行。参照の名前を完全な一致で選ぶ。
+    const [sha = ""] =
+      out
+        .split("\n")
+        .map((line) => trimSpace(line).split("\t"))
+        .find(([, got]) => got === ref) ?? [];
     if (!/^[0-9a-f]{40}$|^[0-9a-f]{64}$/.test(sha)) {
       throw new ConflictError(`${base.toString()} が origin に見つかりません`);
     }
@@ -340,10 +345,32 @@ export class Git implements apptask.Git, appoutcome.Git {
   // 同じコミットなので git は clean/smudge を動かさないが、エージェントが書き換えられるフックは動かさない
   // (core.hooksPath が worktree の中を指すと、アプリの switch がそのフックをサンドボックスの外で動かすため)。
   // 本体の .git だけ書ける包みで流す(worktree 本体は開けない。作業ファイルは変わらない)。
+  // 途中で取り消されるなどして失敗したら、この呼び出しで切れたブランチを残さずに投げる(同じ名前でやり直せるように)。
   async switchCreate(worktree: fspath.Abs, b: branch.Name, signal?: AbortSignal): Promise<void> {
+    const existed = await localBranchExists(worktree, b, signal);
     const scope = await this.worktreeJail(worktree, false, signal);
     const env = configEnv(await hooksOff(worktree, signal));
-    await this.writeGit(scope, env, ["-C", worktree.toString(), "switch", "-c", b.toString()], signal);
+    try {
+      await this.writeGit(scope, env, ["-C", worktree.toString(), "switch", "-c", b.toString()], signal);
+    } catch (e) {
+      if (!existed) {
+        await this.dropHalfCreated(worktree, b).catch((err: unknown) => {
+          console.error("切りかけのブランチを片づけられません", { branch: b.toString(), err: errorText(err) });
+        });
+      }
+      throw e;
+    }
+  }
+
+  // dropHalfCreated は、失敗した switchCreate が b を切っていれば取り消す。片づけは取り消さない。
+  // b が HEAD と違うコミットを指していれば、ほかで作られたものとみなして残す。
+  private async dropHalfCreated(worktree: fspath.Abs, b: branch.Name): Promise<void> {
+    if (!(await localBranchExists(worktree, b))) return;
+    const ref = `refs/heads/${b.toString()}`;
+    const head = trimSpace(await run(["-C", worktree.toString(), "rev-parse", "--symbolic-full-name", "HEAD"]));
+    if (head === ref) return this.undoSwitchCreate(worktree, b);
+    const tip = trimSpace(await run(["-C", worktree.toString(), "rev-parse", "--verify", ref]));
+    if (tip === (await this.headCommit(worktree))) await this.deleteBranchJailed(worktree, b);
   }
 
   // undoSwitchCreate は worktree を今のコミットのまま detached にして、b を消す。
@@ -884,14 +911,14 @@ function trimPrefix(s: string, prefix: string): string {
   return s.startsWith(prefix) ? s.slice(prefix.length) : s;
 }
 
-// symrefBranch は ls-remote --symref HEAD の出力から、HEAD の指すブランチ名を取る。
+// symrefBranch は ls-remote --symref HEAD の出力から、HEAD の指すブランチ名を取る。参照の名前を完全な一致で選ぶ。
 // 出力は "ref: refs/heads/<name>\tHEAD" の行(detached なら無い)。無ければ undefined。
 function symrefBranch(out: string): string | undefined {
   const head = "refs/heads/";
   for (const line of out.split("\n")) {
     if (!line.startsWith("ref: ")) continue;
-    const ref = line.slice("ref: ".length).split("\t")[0] ?? "";
-    if (ref.startsWith(head)) return ref.slice(head.length);
+    const [ref = "", got] = trimSpace(line.slice("ref: ".length)).split("\t");
+    if (got === "HEAD" && ref.startsWith(head)) return ref.slice(head.length);
   }
   return undefined;
 }
@@ -943,11 +970,12 @@ async function showRef(repoDir: fspath.Abs, ref: string, signal?: AbortSignal): 
 // 変更の有無を見るだけの status で、エージェントが書き換えられるスクリプトを動かさない:
 //   - core.fsmonitor にスクリプトを指すと status が動かすので空にする。
 //   - 独自の変換 filter の clean/process も動かすので、filtersOff で空にする(標準の git-lfs は残す)。
+// refs/replace も無効にする(HEAD と違う中身を「変更なし」に見せない)。
 // これらは包みの外で任意コードを動かす道で、包み(書く先を絞るだけ)では止まらない。設定の列挙に失敗したら status を流さず投げる。
 export async function uncommittedFiles(worktree: fspath.Abs, signal?: AbortSignal): Promise<string[]> {
   const pairs: [string, string][] = [["core.fsmonitor", ""], ...(await filtersOff(worktree, signal))];
   const status = await runEnv(
-    configEnv(pairs),
+    { ...noReplace, ...configEnv(pairs) },
     ["--no-optional-locks", "-C", worktree.toString(), "status", "--porcelain", "--ignore-submodules=dirty"],
     signal,
   );

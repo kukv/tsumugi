@@ -94,20 +94,22 @@ describe("TestSpawnReusesCheckoutThenAddsWorktree", () => {
   });
 });
 
-describe("TestSpawnBranchExists", () => {
-  test("SpawnBranchExists", async () => {
+describe("TestSpawnSkipsTakenNumbers", () => {
+  test("ブランチか worktree の置き場が使われていれば、両方が空いている番号まで進む", async () => {
     const e = newEnv();
     const tk = await leadTask(e);
     await spawn(e, tk.id, "aurora");
     e.git.calls = [];
     e.git.addBranch(abs("/ghq/github.com/kukv/aurora"), branch.newName("fix-login-2"));
+    const left = tk.dir.join("aurora-3");
+    e.dirs.add(left);
 
-    const err = await caught(e.svc.spawn(tk.id, "aurora", fixLogin, title, true));
-    expect(err).toBeInstanceOf(ConflictError);
-    expect(messageOf(err)).toBe("いまの状態ではできません: 同じ名前のブランチがすでにあります: fix-login-2");
-    expect(e.git.methods()).toEqual(["BranchExists"]);
-    expect((await e.tasks.find(tk.id)).agents.length).toBe(1);
-    expect(e.pub.events().length).toBe(1);
+    const a = await spawn(e, tk.id, "aurora");
+    expect(a.name.toString()).toBe("aurora-4");
+    expect(a.branch).toEqual(branch.newName("fix-login-4"));
+    expect(a.worktree).toEqual(tk.dir.join("aurora-4"));
+    expect(e.git.called("AddDetachedWorktree").map((c) => c.path)).toEqual([a.worktree]);
+    expect(e.dirs.has(left)).toBe(true);
   });
 });
 

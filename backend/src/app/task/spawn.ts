@@ -11,7 +11,6 @@ import { existingCheckout } from "./add";
 import { hintRename, requireBranchFree } from "./branch";
 import type { Deps } from "./deps";
 
-const branchTaken = "同じ名前のブランチがすでにあります: ";
 const hintRetry = "。もう一度 ws_spawn してください";
 
 // spawn は ref(チェックアウトの名前かリポのフルパス)のリポにエージェントを 1 体増やして保存し、TaskChanged を発行する。
@@ -36,7 +35,7 @@ export async function spawn(
   const name = task.requireSpawnable(t, proposed);
   await requireDecidable(d, t, name, task.repoDirs(t), signal);
   const start = await reusableCommit(d, t, c, signal);
-  const plan = task.planSpawn(t, c, name, start !== undefined);
+  const plan = await freePlan(d, t, c, name, start !== undefined, signal);
   const a = await spawnPlan(d, id, name, plan, start, title, agent.initialApproval(review), signal);
   d.publisher.publish({ type: "TaskChanged", task: id });
   return a;
@@ -95,6 +94,26 @@ async function reusableCommit(
   return uncommitted.length === 0 ? latest : undefined;
 }
 
+// freePlan は、worktree の置き場とブランチが両方とも空いている計画を返す。どちらかが使われていれば、次の番号に進む。
+async function freePlan(
+  d: Deps,
+  t: task.Task,
+  c: task.Checkout,
+  name: branch.Name,
+  reusable: boolean,
+  signal?: AbortSignal,
+): Promise<task.SpawnPlan> {
+  const taken: agent.Name[] = [];
+  for (;;) {
+    const plan = task.planSpawn(t, c, name, reusable, taken);
+    if (!plan.newWorktree) return plan;
+    const used =
+      (await d.git.branchExists(c.repoDir, plan.branch, signal)) || (await d.dirs.exists(plan.worktree, signal));
+    if (!used) return plan;
+    taken.push(plan.name);
+  }
+}
+
 // spawnPlan は plan の worktree とブランチを用意し、表示名 title と承認の状態 approval のエージェントをタスクに足して保存する。
 // タスクのブランチ名 name も同じ保存で決める(失敗したら決まらないまま残る)。片づけは取り消さない。
 // 使い回すときは、確かめてからブランチを切るまでにリードの git が HEAD を動かせるので、切ったあとに start のままかを確かめ直す。
@@ -110,7 +129,7 @@ async function spawnPlan(
 ): Promise<agent.Agent> {
   const c = plan.checkout;
   if (plan.newWorktree) {
-    await addSpawnWorktree(d, plan, signal);
+    await d.git.addDetachedWorktree(c.repoDir, plan.worktree, c.base, signal);
   }
   try {
     await d.git.switchCreate(plan.worktree, plan.branch, signal);
@@ -129,15 +148,6 @@ async function spawnPlan(
     return undoThenThrow(e, () => rollback(d, plan, true));
   }
   return a;
-}
-
-// addSpawnWorktree は plan の worktree を detached で作る。plan のブランチがもうあれば ConflictError。
-async function addSpawnWorktree(d: Deps, plan: task.SpawnPlan, signal?: AbortSignal): Promise<void> {
-  const c = plan.checkout;
-  if (await d.git.branchExists(c.repoDir, plan.branch, signal)) {
-    throw new ConflictError(branchTaken + plan.branch.toString());
-  }
-  await d.git.addDetachedWorktree(c.repoDir, plan.worktree, c.base, signal);
 }
 
 // rollback は spawn が作ったものを片づける。branched は plan のブランチを切ったあとか。

@@ -69,6 +69,20 @@ describe("TestDefaultBranchFallsBackToGh", () => {
   );
 });
 
+describe("TestDefaultBranchMatchesHeadExactly", () => {
+  it(
+    "HEAD がブランチを指していなければ、ほかの参照を使わずに gh に聞く",
+    async () => {
+      const { origin, clone } = await newOriginAndClone();
+      await detachOriginHead(origin);
+      await gitT(origin.toString(), "symbolic-ref", "refs/heads/x/HEAD", "refs/heads/main");
+      const g = new Git(ghReturning("trunk\n"));
+      expect((await g.defaultBranch(clone)).toString()).toBe("trunk");
+    },
+    timeout,
+  );
+});
+
 describe("TestDefaultBranchNone", () => {
   it(
     "DefaultBranchNone",
@@ -235,6 +249,48 @@ describe("TestRemoteCommit", () => {
   );
 });
 
+describe("TestRemoteCommitMatchesRefExactly", () => {
+  // main と、main とは違うコミットを指す別のブランチを origin に置く。
+  async function withOtherBranch(): Promise<{ clone: fspath.Abs; main: string }> {
+    const { clone } = await newOriginAndClone();
+    const main = await gitT(clone.toString(), "rev-parse", "origin/main");
+    await commitFile(clone.toString(), "other.txt");
+    await gitT(clone.toString(), "push", "origin", "HEAD:refs/heads/a/refs/heads/main");
+    await gitT(clone.toString(), "push", "origin", "HEAD:refs/heads/a/refs/heads/gone");
+    return { clone, main };
+  }
+
+  it(
+    "参照の名前が完全に一致するブランチの先端を返す",
+    async () => {
+      const { clone, main } = await withOtherBranch();
+      expect(await new Git().remoteCommit(clone, name("main"))).toBe(main);
+    },
+    timeout,
+  );
+
+  it(
+    "完全に一致するブランチが無ければ ConflictError",
+    async () => {
+      const { clone } = await withOtherBranch();
+      expect(await rejection(new Git().remoteCommit(clone, name("gone")))).toBeInstanceOf(ConflictError);
+    },
+    timeout,
+  );
+
+  it(
+    "addDetachedWorktree も、完全に一致するブランチの先端から作る",
+    async () => {
+      const { clone, main } = await withOtherBranch();
+      const g = new Git();
+      const wt = fspath.newAbs(path.join(tempDir(), "wt"));
+      await g.addDetachedWorktree(clone, wt, name("main"));
+      expect(await g.headCommit(wt)).toBe(main);
+    },
+    timeout,
+  );
+});
+
 describe("TestHeadCommit", () => {
   it(
     "detached でもブランチの上でも、今のコミットを返す",
@@ -288,6 +344,58 @@ describe("TestSwitchCreateKeepsUncommitted", () => {
       await g.switchCreate(wt, name("align-url"));
       requireUncommittedKept(wt);
       expect(await gitT(wt.toString(), "symbolic-ref", "HEAD")).toBe("refs/heads/align-url");
+    },
+    timeout,
+  );
+});
+
+// 切っている途中で取り消されても、ブランチを残さず、同じ名前でやり直せる。
+describe("TestSwitchCreateLeavesNoBranchOnFailure", () => {
+  const br = name("align-url");
+  // run を流してから、取り消されたとして投げる Git。ブランチを切る命令だけに効く。
+  function interrupted(run: (real: () => Promise<unknown>) => Promise<unknown>): Git {
+    let done = false;
+    const exec: typeof proc.run = async (cmd, args, opts) => {
+      if (done || !args.includes("-c")) return proc.run(cmd, args, opts);
+      done = true;
+      await run(() => proc.run(cmd, args, opts));
+      throw new Error("取り消し");
+    };
+    return new Git(undefined, undefined, undefined, new jail.Jailer(exec, async () => false));
+  }
+
+  for (const [title, moved] of [
+    ["ブランチに移ったあと", true],
+    ["ブランチを作っただけ", false],
+  ] as const) {
+    it(
+      title,
+      async () => {
+        const { clone } = await newOriginAndClone();
+        const wt = await dirtyDetachedWorktree(new Git(), clone);
+        const before = await gitT(wt.toString(), "rev-parse", "HEAD");
+        const g = interrupted((real) => (moved ? real() : gitT(wt.toString(), "branch", br.toString())));
+
+        expect(((await rejection(g.switchCreate(wt, br))) as Error).message).toContain("取り消し");
+        expect(await g.branchExists(clone, br)).toBe(false);
+        expect(await gitT(wt.toString(), "branch", "--show-current")).toBe("");
+        expect(await gitT(wt.toString(), "rev-parse", "HEAD")).toBe(before);
+        requireUncommittedKept(wt);
+        await g.switchCreate(wt, br);
+      },
+      timeout,
+    );
+  }
+
+  it(
+    "もとからあるブランチは消さない",
+    async () => {
+      const { clone } = await newOriginAndClone();
+      const g = new Git();
+      const wt = await dirtyDetachedWorktree(g, clone);
+      await gitT(clone.toString(), "branch", br.toString());
+      expect(await rejection(g.switchCreate(wt, br))).toBeInstanceOf(Error);
+      expect(await g.branchExists(clone, br)).toBe(true);
     },
     timeout,
   );
@@ -529,6 +637,25 @@ describe("TestNestedRepoCommandsDoNotRun", () => {
       );
     }
   }
+});
+
+describe("TestDirtinessIgnoresReplaceRefs", () => {
+  it(
+    "refs/replace があっても、HEAD との違いを変更として出す",
+    async () => {
+      const { clone } = await newOriginAndClone();
+      const g = new Git();
+      const wt = fspath.newAbs(path.join(tempDir(), "wt"));
+      await g.addDetachedWorktree(clone, wt, name("main"));
+      writeFileSync(path.join(wt.toString(), "README"), "別の中身", { mode: 0o644 });
+      await gitT(wt.toString(), "add", "README");
+      const tree = await gitT(wt.toString(), "write-tree");
+      const other = await gitT(wt.toString(), "commit-tree", tree, "-m", "other");
+      await gitT(wt.toString(), "replace", "HEAD", other);
+      expect((await g.dirtiness(wt)).uncommitted).toEqual(["M  README"]);
+    },
+    timeout,
+  );
 });
 
 // ブランチを切る前にコミットしてしまっても、閉じるときに気づけるよう数える。

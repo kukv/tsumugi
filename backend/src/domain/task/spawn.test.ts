@@ -66,6 +66,17 @@ describe("TestPlanSpawnSkipsTakenNames", () => {
   });
 });
 
+describe("TestPlanSpawnSkipsTaken", () => {
+  test("選べない名前を飛ばし、名前と worktree とブランチの番号をそろえる", () => {
+    const tk = leadTask("github.com/kukv/aurora");
+    const taken = [agent.newName("aurora-2"), agent.newName("Aurora-3")];
+    const p = task.planSpawn(tk, mustCheckout(tk, "aurora"), mustBranch("feature/x"), false, taken);
+    expect(p.name.toString()).toBe("aurora-4");
+    expect(p.branch.toString()).toBe("feature/x-4");
+    expect(p.worktree).toEqual(tk.dir.join("aurora-4"));
+  });
+});
+
 describe("TestPlanSpawnSkipsNamesIgnoringCase", () => {
   test("PlanSpawnSkipsNamesIgnoringCase", () => {
     // macOS のファイルシステムは大文字と小文字を区別しないので、Aurora-2 があれば aurora-2 も使えない
