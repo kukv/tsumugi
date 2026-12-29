@@ -20,7 +20,7 @@ import * as task from "./task";
 function teamTask(): { tk: task.Task; br: agent.Agent; zt: agent.Agent } {
   let tk = leadTask("github.com/kukv/aurora", "github.com/kukv/warden-tf");
   for (const ref of ["aurora", "warden-tf"]) {
-    tk = addPlanned(tk, task.planSpawn(tk, mustCheckout(tk, ref), mustBranch("feature/x"), false));
+    tk = addPlanned(tk, task.planSpawn(tk, mustCheckout(tk, ref), mustBranch("feature/x"), true));
   }
   return { tk, br: agentAt(tk, 0), zt: agentAt(tk, 1) };
 }

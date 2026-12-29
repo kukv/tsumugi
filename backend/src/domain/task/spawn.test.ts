@@ -21,7 +21,7 @@ describe("TestPlanSpawn", () => {
     tk = tk.with({ name: mustTaskName("feature/login") });
     const br = mustBranch("align-url");
     const c = mustCheckout(tk, "aurora");
-    const p = task.planSpawn(tk, c, br, false);
+    const p = task.planSpawn(tk, c, br, true);
     // 1 体目
     expect(p.newWorktree).toBe(false);
     expect(p.name.toString()).toBe("aurora");
@@ -30,7 +30,7 @@ describe("TestPlanSpawn", () => {
     expect(p.checkout).toEqual(c);
 
     tk = addPlanned(tk, p);
-    const p2 = task.planSpawn(tk, mustCheckout(tk, fspathtest.path("/ghq/github.com/kukv/aurora")), br, false);
+    const p2 = task.planSpawn(tk, mustCheckout(tk, fspathtest.path("/ghq/github.com/kukv/aurora")), br, true);
     // 2 体目
     expect(p2.newWorktree).toBe(true);
     expect(p2.name.toString()).toBe("aurora-2");
@@ -39,14 +39,14 @@ describe("TestPlanSpawn", () => {
     expect(p2.checkout).toEqual(c);
 
     tk = addPlanned(tk, p2);
-    const p3 = task.planSpawn(tk, c, br, false);
+    const p3 = task.planSpawn(tk, c, br, true);
     // 3 体目
     expect(p3.name.toString()).toBe("aurora-3");
     expect(p3.branch.toString()).toBe("align-url-3");
 
     // 別のチェックアウトはまだ誰も使っていない
     const z = mustCheckout(tk, "warden-tf");
-    const pz = task.planSpawn(tk, z, br, false);
+    const pz = task.planSpawn(tk, z, br, true);
     expect(pz.newWorktree).toBe(false);
     expect(pz.name.toString()).toBe("warden-tf");
     expect(pz.worktree).toEqual(z.worktree);
@@ -58,11 +58,22 @@ describe("TestPlanSpawnSkipsTakenNames", () => {
     // aurora-2 という名前のリポがあれば、2 体目は aurora-3 にする
     let tk = leadTask("github.com/kukv/aurora", "github.com/kukv/aurora-2");
     const c = mustCheckout(tk, "aurora");
-    tk = addPlanned(tk, task.planSpawn(tk, c, mustBranch("feature/x"), false));
-    const p2 = task.planSpawn(tk, c, mustBranch("feature/x"), false);
+    tk = addPlanned(tk, task.planSpawn(tk, c, mustBranch("feature/x"), true));
+    const p2 = task.planSpawn(tk, c, mustBranch("feature/x"), true);
     expect(p2.name.toString()).toBe("aurora-3");
     expect(p2.branch.toString()).toBe("feature/x-3");
     expect(p2.worktree).toEqual(tk.dir.join("aurora-3"));
+  });
+});
+
+describe("TestPlanSpawnSkipsTaken", () => {
+  test("選べない名前を飛ばし、名前と worktree とブランチの番号をそろえる", () => {
+    const tk = leadTask("github.com/kukv/aurora");
+    const taken = [agent.newName("aurora-2"), agent.newName("Aurora-3")];
+    const p = task.planSpawn(tk, mustCheckout(tk, "aurora"), mustBranch("feature/x"), false, taken);
+    expect(p.name.toString()).toBe("aurora-4");
+    expect(p.branch.toString()).toBe("feature/x-4");
+    expect(p.worktree).toEqual(tk.dir.join("aurora-4"));
   });
 });
 
@@ -71,8 +82,8 @@ describe("TestPlanSpawnSkipsNamesIgnoringCase", () => {
     // macOS のファイルシステムは大文字と小文字を区別しないので、Aurora-2 があれば aurora-2 も使えない
     let tk = leadTask("github.com/kukv/aurora", "github.com/kukv/Aurora-2");
     const c = mustCheckout(tk, "aurora");
-    tk = addPlanned(tk, task.planSpawn(tk, c, mustBranch("feature/x"), false));
-    expect(task.planSpawn(tk, c, mustBranch("feature/x"), false).name.toString()).toBe("aurora-3");
+    tk = addPlanned(tk, task.planSpawn(tk, c, mustBranch("feature/x"), true));
+    expect(task.planSpawn(tk, c, mustBranch("feature/x"), true).name.toString()).toBe("aurora-3");
   });
 });
 
@@ -81,17 +92,17 @@ describe("TestPlanSpawnRejects", () => {
     let tk = leadTask("github.com/kukv/aurora");
     const c = mustCheckout(tk, "aurora");
     for (let i = 0; i < task.maxAgents; i++) {
-      tk = addPlanned(tk, task.planSpawn(tk, c, mustBranch("feature/x"), false));
+      tk = addPlanned(tk, task.planSpawn(tk, c, mustBranch("feature/x"), true));
     }
     // 上限の次の 1 体
-    expect(() => task.planSpawn(tk, c, mustBranch("feature/x"), false)).toThrow(ConflictError);
-    expect(() => task.planSpawn(tk, c, mustBranch("feature/x"), false)).toThrow(
+    expect(() => task.planSpawn(tk, c, mustBranch("feature/x"), true)).toThrow(ConflictError);
+    expect(() => task.planSpawn(tk, c, mustBranch("feature/x"), true)).toThrow(
       "いまの状態ではできません: エージェントは 10 体までです。終わったエージェントをクローズすると空きます",
     );
 
     const solo = legacySolo(task.newID(), newWorkspace(), mustTaskName("x"), newAgent("tsumugi"));
-    expect(() => task.planSpawn(solo, c, mustBranch("feature/x"), false)).toThrow(ConflictError);
-    expect(() => task.planSpawn(solo, c, mustBranch("feature/x"), false)).toThrow(
+    expect(() => task.planSpawn(solo, c, mustBranch("feature/x"), true)).toThrow(ConflictError);
+    expect(() => task.planSpawn(solo, c, mustBranch("feature/x"), true)).toThrow(
       "いまの状態ではできません: ソロのタスクにはエージェントを増やせません",
     );
   });
@@ -118,7 +129,7 @@ describe("TestRequireSpawnable", () => {
 describe("TestAddAgent", () => {
   test("AddAgent", () => {
     const tk = leadTask("github.com/kukv/aurora");
-    const p = task.planSpawn(tk, mustCheckout(tk, "aurora"), mustBranch("feature/x"), false);
+    const p = task.planSpawn(tk, mustCheckout(tk, "aurora"), mustBranch("feature/x"), true);
     const a = agent.newAgent(
       agent.newID(),
       p.name,
@@ -159,11 +170,11 @@ describe("TestAddAgent", () => {
   });
 });
 
-describe("TestSpawnSkipsTouchedCheckout", () => {
-  test("リードが触ったチェックアウトは、使われていなくても渡さない", () => {
+describe("TestPlanSpawnSkipsUnusableCheckout", () => {
+  test("渡せない状態のチェックアウトは、使われていなくても渡さない", () => {
     const tk = leadTask("github.com/kukv/aurora", "github.com/kukv/nimbus");
     const c = mustCheckout(tk, "nimbus");
-    const p = task.planSpawn(tk, c, mustBranch("fix-login"), true);
+    const p = task.planSpawn(tk, c, mustBranch("fix-login"), false);
     expect(p.newWorktree).toBe(true);
     expect(p.name.toString()).toBe("nimbus-2");
     expect(p.branch.toString()).toBe("fix-login-2");
