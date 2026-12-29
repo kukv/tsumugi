@@ -1333,6 +1333,25 @@ describe.skipIf(process.platform === "win32")("TestNetworkGitRefusesAgentWritabl
     },
     timeout,
   );
+
+  it(
+    "空白を含むパスの core.askPass で fetch は ConflictError(値の全体で見る。item 3)",
+    async () => {
+      const { clone } = await newOriginAndClone();
+      // 書ける場所自体が空白を含む。commandPaths は空白で割るので、値の全体でも見ないと見逃す。
+      const spaced = path.join(tempDir(), "sp ace");
+      mkdirSync(spaced);
+      const ask = path.join(spaced, "askpass");
+      writeFileSync(ask, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+      await gitT(clone.toString(), "config", "core.askPass", ask);
+      const g = new Git(undefined, undefined, async () => [spaced]);
+      const e = await rejection(g.fetch(clone));
+      expect(e).toBeInstanceOf(ConflictError);
+      expect((e as Error).message).toContain("core.askPass");
+      expect((e as Error).message).toContain(ask);
+    },
+    timeout,
+  );
 });
 
 // showRefT は、ref があるかをテストから見る補助。
@@ -1697,7 +1716,9 @@ describe.skipIf(process.platform === "win32")("TestHostGitStopsAgentWritableAlte
       mkdirSync(infoDir, { recursive: true });
       writeFileSync(path.join(infoDir, "alternates"), `${path.join(alt.toString(), ".git", "objects")}\n`);
       const agentDir = tempDir();
-      const mark = path.join(tempDir(), "altref");
+      // 印は clone の .git の下(包みが書ける場所)に置く。fetch は包みの中で流れるので、tempDir の下だと
+      // 動いても印を書けず「動いていない」と誤判定する(1024 行と同じ)。
+      const mark = path.join(clone.toString(), ".git", "altref-ran");
       const script = path.join(agentDir, "altref.sh");
       writeFileSync(script, `#!/bin/sh\ntouch '${mark.replaceAll("\\", "/")}'\n`, { mode: 0o755 });
       await gitT(clone.toString(), "config", "core.alternateRefsCommand", script);
@@ -1712,18 +1733,26 @@ describe.skipIf(process.platform === "win32")("TestHostGitStopsAgentWritableAlte
 // item 1(d): 包む OS の fetch は、既存の ssh を土台にして -o ControlMaster=no を足す(包みの中では master を新しく張れない
 // ため)。fetch の GIT_SSH_COMMAND を見る(実際に ssh へつながなくても env は組み立てられる)。外すと ControlMaster=no が付かない。
 describe.skipIf(process.platform === "win32")("TestFetchSshControlMasterOff", () => {
-  const savedSshCommand = process.env["GIT_SSH_COMMAND"];
+  const savedSsh: Record<string, string | undefined> = {
+    GIT_SSH_COMMAND: process.env["GIT_SSH_COMMAND"],
+    GIT_SSH: process.env["GIT_SSH"],
+    GIT_SSH_VARIANT: process.env["GIT_SSH_VARIANT"],
+  };
   afterEach(() => {
-    if (savedSshCommand === undefined) delete process.env["GIT_SSH_COMMAND"];
-    else process.env["GIT_SSH_COMMAND"] = savedSshCommand;
+    for (const [k, v] of Object.entries(savedSsh)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
   });
 
   it(
     "fetch の GIT_SSH_COMMAND に、既存の ssh を土台にして -o ControlMaster=no が付く",
     async () => {
       const { clone } = await newOriginAndClone();
-      // 実行環境の GIT_SSH_COMMAND(土台)の影響を外し、core.sshCommand を土台にさせる(afterEach で戻す)。
+      // 実行環境の ssh 系(土台や variant の指定)の影響を外し、core.sshCommand を土台にさせる(afterEach で戻す)。
       delete process.env["GIT_SSH_COMMAND"];
+      delete process.env["GIT_SSH"];
+      delete process.env["GIT_SSH_VARIANT"];
       await gitT(clone.toString(), "config", "core.sshCommand", "ssh -o Foo=bar");
       let sshEnv: string | undefined;
       const orig = proc.run;
