@@ -35,8 +35,8 @@ function DiffStat({ changes }: { changes: ChangesView }) {
     <span className="relative shrink-0 text-2xs tabular-nums">
       <span className="sr-only">{`${changes.files} ファイル、${changes.added} 行追加、${changes.deleted} 行削除`}</span>
       <span aria-hidden="true" className="flex gap-1.5">
-        <span>{`+${changes.added}`}</span>
-        <span>{`−${changes.deleted}`}</span>
+        <span className="text-done">{`+${changes.added}`}</span>
+        <span className="text-danger">{`−${changes.deleted}`}</span>
         <span className="text-ink-sub">{`${changes.files} 件`}</span>
       </span>
     </span>
