@@ -33,6 +33,7 @@ const activities = async (agentId: string): Promise<ActivityView[]> => {
   if (agentId === sampleLead.id)
     return [
       { id: "1", kind: "subagent", description: "コールバックの呼び出し元を調査", detail: "Explore", background: true },
+      { id: "2", kind: "job", description: "型検査", detail: "bun run typecheck", background: false },
     ];
   if (agentId === sampleTeamAgent.id)
     return [

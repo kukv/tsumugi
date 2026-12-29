@@ -86,7 +86,7 @@ test("100% を超えたら割合はそのまま、棒は満タン。行を押す
   expect(onOpen).toHaveBeenCalledWith(sampleTeamAgent);
 });
 
-test("全員のサブエージェントとプロセスを種類ごとに出し、行を押すと動かしている会話を開く", async () => {
+test("実行中のサブエージェントとプロセスを人ごとに分けて出し、行を押すとその会話を開く", async () => {
   const user = userEvent.setup();
   const onOpen = vi.fn();
   const activities = async (id: string): Promise<ActivityView[]> => {
@@ -98,12 +98,15 @@ test("全員のサブエージェントとプロセスを種類ごとに出し�
   };
   renderWithApi(<SidePanel task={task} onOpen={onOpen} />, { api: fakeApi({ activities }) });
 
-  const subagents = within(await screen.findByRole("list", { name: "サブエージェント" }));
-  expect(subagents.getAllByRole("button").map((r) => r.textContent)).toEqual(["調査リードExplore"]);
-  const processes = within(screen.getByRole("list", { name: "プロセス" }));
-  const row = processes.getByRole("button");
-  expect(row.textContent).toBe("テストauroraバックグラウンド");
-  expect(row.title).toBe("テスト\nbun run test");
+  const lead = within(await screen.findByRole("list", { name: "リード の実行中" }));
+  // サブエージェントには「バックグラウンド」を付けない
+  expect(lead.getByRole("button", { name: "サブエージェント 調査 Explore" })).toBeTruthy();
+  const row = within(await screen.findByRole("list", { name: "aurora の実行中" })).getByRole("button", {
+    name: "プロセス テスト バックグラウンド",
+  });
+  expect(row.title).toBe("プロセス\nテスト\nbun run test");
+  // 何も動かしていない人は出さない
+  expect(screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["リード", "aurora"]);
   await user.click(row);
   expect(onOpen).toHaveBeenCalledWith(sampleTeamAgent);
 });

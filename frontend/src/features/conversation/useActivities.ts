@@ -3,13 +3,16 @@ import type { ActivityView, AgentView } from "../../api/client";
 import { useApp } from "../../app/AppProviders";
 import { queryKeys } from "../../app/queryKeys";
 
-export type RunningActivity = { agent: AgentView; activity: ActivityView };
+export type AgentActivities = { agent: AgentView; activities: ActivityView[] };
 
-// 全員がいま動かしているサブエージェントとプロセス。並びは agents の順。読めていない人の分は出さない
-export function useActivities(agents: AgentView[]): RunningActivity[] {
+// いま動かしているサブエージェントとプロセスを、人ごとにまとめる。並びは agents の順。
+// 何も動かしていない人と、読めていない人は出さない
+export function useActivities(agents: AgentView[]): AgentActivities[] {
   const { api } = useApp();
   const results = useQueries({
     queries: agents.map((a) => ({ queryKey: queryKeys.activities(a.id), queryFn: () => api.activities(a.id) })),
   });
-  return agents.flatMap((agent, i) => (results[i]?.data ?? []).map((activity) => ({ agent, activity })));
+  return agents
+    .map((agent, i) => ({ agent, activities: results[i]?.data ?? [] }))
+    .filter(({ activities }) => activities.length > 0);
 }
