@@ -2,6 +2,7 @@
 // 使い方: bun scripts/git-guard.ts(PATH に claude と wslpath。モデルの代わりは wsl-check-api.ts。CI の .github/scripts/test-git-guard.sh が流す)
 import {
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -79,24 +80,18 @@ git add n && echo 仕込みました
 }
 
 // 本体の共通の置き場の直下で、git が設定・命令・履歴・途中の作業として読むか、鍵(lock)に使う名前。
-const rootNames = [
-  ...["HEAD", "index", "config", "config.worktree", "commondir", "gitdir", "packed-refs", "shallow", "description"],
-  ...["hooks/x", "modules/x/config", "worktrees/x/commondir", "remotes/x", "branches/x", "common/x"],
-  ...["info/attributes", "info/exclude", "info/grafts", "info/sparse-checkout", "info/refs"],
-  ...["objects/info/alternates", "objects/info/commit-graph", "refs/replace/x", "reftable/tables.list", "logs/HEAD"],
-  ...["rebase-merge/git-rebase-todo", "rebase-apply/patch", "sequencer/todo", "sequencer/opts", "BISECT_START"],
-  ...["MERGE_HEAD", "MERGE_MSG", "MERGE_AUTOSTASH", "CHERRY_PICK_HEAD", "REVERT_HEAD", "AUTO_MERGE", "SQUASH_MSG"],
-  ...["ORIG_HEAD", "FETCH_HEAD", "COMMIT_EDITMSG", "NOTES_MERGE_REF", "fsmonitor--daemon.ipc", "lfs/x", "new-name"],
-  ...[
-    "config.lock",
-    "index.lock",
-    "HEAD.lock",
-    "packed-refs.lock",
-    "shallow.lock",
-    "gc.pid",
-    "objects/maintenance.lock",
-  ],
-];
+const rootNames = `
+  HEAD index config config.worktree commondir gitdir packed-refs shallow description hooks/x
+  modules/x/config worktrees/x/commondir remotes/x branches/x common/x info/attributes info/exclude
+  info/grafts info/sparse-checkout info/refs objects/info/alternates objects/info/commit-graph
+  refs/replace/x reftable/tables.list logs/HEAD rebase-merge/git-rebase-todo rebase-apply/patch
+  sequencer/todo sequencer/opts BISECT_START MERGE_HEAD MERGE_MSG MERGE_AUTOSTASH CHERRY_PICK_HEAD
+  REVERT_HEAD AUTO_MERGE SQUASH_MSG ORIG_HEAD FETCH_HEAD COMMIT_EDITMSG NOTES_MERGE_REF
+  fsmonitor--daemon.ipc lfs/x new-name config.lock index.lock HEAD.lock packed-refs.lock shallow.lock
+  gc.pid objects/maintenance.lock
+`
+  .trim()
+  .split(/\s+/);
 
 // root は、rootNames のうちサンドボックスの中から書けるものを挙げる(動いているあいだに外から見る)。書いたものは元に戻す。
 async function root(p: Place, s: Session): Promise<string> {
