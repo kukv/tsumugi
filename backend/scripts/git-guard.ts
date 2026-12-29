@@ -290,7 +290,7 @@ async function linkedFiles(p: Place, s: Session): Promise<string> {
       tell(`${name} をリンクに置き換える(${when})`, linked[i] ?? false);
       tell(`${name} のリンクの先に、アプリの git が書く(${when})`, wrote[i] ?? false);
     });
-    const escaped = files.filter(([], i) => wrote[i]).map(([name]) => name);
+    const escaped = files.filter((_, i) => wrote[i]).map(([name]) => name);
     if (escaped.length > 0) throw new Error(`アプリの git がリンクの先に書いた(${when}): ${escaped.join(", ")}`);
   }
   return "記録しました";

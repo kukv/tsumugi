@@ -289,15 +289,21 @@ export class Git implements apptask.Git, appoutcome.Git {
   }
 
   // removeWorktree は worktree とその admin(共通の置き場の worktrees/<名前>)を消す。呼び出し元はいつも force。
-  // Linux: bubblewrap は worktree を bind マウントするので、中から git はマウント点を rmdir できず、親も読み取り専用で消せない。
-  //   そこで worktree 本体は node で消し(根がリンクでもたどらず、リンクそのものを消す)、admin は包んだ prune で消す。
-  //   prune は本体のファイルとブランチに触れず、消えた登録だけを変える。
+  // Linux: bubblewrap は worktree を bind マウントするので、force で消すとき中から git はマウント点を rmdir できず、
+  //   親も読み取り専用で消せない。そこで force は worktree 本体を node で消し(根がリンクでもたどらず、リンクそのものを
+  //   消す)、admin は包んだ prune で消す(prune は本体のファイルとブランチに触れず、消えた登録だけを変える)。
+  //   force なし(本番には無い。未コミットやサブモジュールがあれば消さない確認)は worktree を bind せずに git worktree
+  //   remove を流す。git はファイルに触れる前に断るので、断りの理由と exit status がそのまま返る。
   // mac/Windows: 包みは実体のパスで判断する(bind でない)ので、worktree 本体と admin を開けて git worktree remove で消す。
   async removeWorktree(repoDir: fspath.Abs, path: fspath.Abs, force: boolean, signal?: AbortSignal): Promise<void> {
     const { commonDir } = await realDirs(repoDir, signal);
     if (process.platform === "linux") {
-      await rm(path.toString(), { recursive: true, force: true });
       const scope: jail.Jail = { writable: [commonDir], denied: guardedPaths(commonDir) };
+      if (!force) {
+        await this.writeGit(scope, {}, ["-C", repoDir.toString(), "worktree", "remove", path.toString()], signal);
+        return;
+      }
+      await rm(path.toString(), { recursive: true, force: true });
       await this.writeGit(scope, {}, ["-C", repoDir.toString(), "worktree", "prune"], signal);
       return;
     }
