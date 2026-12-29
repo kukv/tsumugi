@@ -16,7 +16,7 @@ paths:
 
 ### git と gh
 
-- 本体の checkout を書き換えない。読むほかにしてよいのは `fetch`・`worktree add`/`worktree remove`・`branch -D` と、worktree のフォルダがもう無いときだけの `worktree prune`。
+- 本体の checkout を書き換えない。読むほかにしてよいのは `fetch`・`worktree add`/`worktree remove`・`branch -D` と、worktree のフォルダがもう無いときだけの `worktree prune`。例外は、Linux でサンドボックスを掛ける前に、中身が `.` の `commondir` を本体の `.git` に置くことだけ。
 - エージェントの worktree では、読むほかに、`ws_branch`/`ws_spawn` の `switch -c`(保存に失敗したら戻す)だけ。push はアプリがせず、エージェントに任せる。
 - 未コミットの変更は `git --no-optional-locks status` で見る。
 - `gh` は読むだけ。PR はエージェントが作る。
