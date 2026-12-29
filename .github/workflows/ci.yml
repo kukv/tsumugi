@@ -164,6 +164,48 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  git-guard:
+    # サンドボックスの中から、外で走る git に命令を仕込めないことを、本物の claude と OS のサンドボックスで確かめる。モデルの代わりは偽物
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, claude: linux-x64 }
+          - { os: macos-latest, claude: darwin-arm64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+        with:
+          persist-credentials: false
+
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          install_args: bun
+
+      - name: Install
+        run: bun install --frozen-lockfile
+
+      - name: Install bubblewrap
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q bubblewrap socat
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          for f in /etc/apparmor.d/*bwrap*; do sudo apparmor_parser -R "$f"; done
+
+      - name: Test
+        env:
+          CLAUDE_PACKAGE: "@anthropic-ai/claude-agent-sdk-${{ matrix.claude }}"
+        run: |
+          version="$(bun -p 'require("./package.json").dependencies["@anthropic-ai/claude-agent-sdk"]')"
+          mkdir "${RUNNER_TEMP}/claude" && cd "${RUNNER_TEMP}/claude"
+          npm pack --silent "${CLAUDE_PACKAGE}@${version}" && tar xzf ./*.tgz
+          "${GITHUB_WORKSPACE}/.github/scripts/test-git-guard.sh" "${PWD}/package/claude"
+
   wsl-check-windows:
     # 利用者が PowerShell に貼るもの(.github/scripts/wsl-check.ps1)で js が差し替わり、中の側まで引数が届くことを確かめる。
     # wsl.exe は偽物で、中の側も Windows で動く。bubblewrap が無いと言われるところまで進めばよい

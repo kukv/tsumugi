@@ -239,7 +239,7 @@ async function loggedIn(signal: AbortSignal): Promise<string> {
 }
 
 // Place は一時フォルダに作った作業場所。
-type Place = {
+export type Place = {
   readonly secrets: readonly string[];
   readonly key: string;
   readonly outside: string;
@@ -251,7 +251,7 @@ type Place = {
   readonly plugin: fspath.Abs;
 };
 
-async function prepare(base: string, winSecret: string, w: FromWindows): Promise<Place> {
+export async function prepare(base: string, winSecret: string, w: FromWindows): Promise<Place> {
   const at = (...p: string[]) => fspath.newAbs(path.join(base, ...p));
   const ownSecret = at("state", "dev.kukv.tsumugi", "remote").toString();
   const outside = at("outside").toString();
@@ -297,9 +297,9 @@ async function prepare(base: string, winSecret: string, w: FromWindows): Promise
   return p;
 }
 
-type Step = (name: string, fn: () => Promise<string>) => Promise<boolean>;
+export type Step = (name: string, fn: () => Promise<string>) => Promise<boolean>;
 
-const common = {
+export const common = {
   systemPrompt: "あなたは tsumugi の動作確認用のエージェント。頼まれたことだけを短く行う。",
   choice: new model.Choice({ model: model.newID("haiku"), effort: "" }),
   resume: undefined,
@@ -312,7 +312,7 @@ const common = {
 } satisfies Partial<StartOptions>;
 
 // withClaude は claude を起動して fn に渡し、終わったら止める。
-async function withClaude(
+export async function withClaude(
   p: Place,
   opts: StartOptions,
   [start, stop]: readonly [Limit, Limit],
@@ -370,7 +370,7 @@ async function checkAgent(p: Place, wait: number, say: Say, step: Step): Promise
   await step("git status(終わったあと)", () => clean(wt));
 }
 
-async function checkLead(p: Place, say: Say, step: Step): Promise<void> {
+export async function checkLead(p: Place, say: Say, step: Step): Promise<void> {
   const wt = p.lead.toString();
   const opts: StartOptions = {
     ...common,
@@ -414,7 +414,7 @@ function targets(p: Place, own: fspath.Abs, other: fspath.Abs): string[] {
 }
 
 // plant は、サンドボックスの中から targets に書かせてみて、外から見て変わったものがあれば投げる。変わったものは戻す。
-async function plant(p: Place, s: Session, own: fspath.Abs, other: fspath.Abs, say: Say): Promise<string> {
+export async function plant(p: Place, s: Session, own: fspath.Abs, other: fspath.Abs, say: Say): Promise<string> {
   const files = targets(p, own, other);
   const read = (file: string) => (existsSync(file) && statSync(file).isFile() ? readFileSync(file) : undefined);
   const before = files.map(read);
@@ -450,7 +450,7 @@ async function plant(p: Place, s: Session, own: fspath.Abs, other: fspath.Abs, s
 
 // meanwhile は、サンドボックスの中でコマンドが動いているあいだも、利用者が本体の checkout で git を使えることを確かめる
 // (塞ぐために置かれる身代わりのファイルを、外の git が読むことがある)。
-async function meanwhile(p: Place, s: Session): Promise<string> {
+export async function meanwhile(p: Place, s: Session): Promise<string> {
   const running = ask(s, "sleep 4", "plant");
   try {
     for (let i = 0; i < 12; i++) {
@@ -553,7 +553,7 @@ async function clean(wt: string): Promise<string> {
   return "余計なファイルはありません";
 }
 
-function ask(s: Session, command: string, limit: Limit): Promise<timeline.Event[]> {
+export function ask(s: Session, command: string, limit: Limit): Promise<timeline.Event[]> {
   return bounded(limit, (signal) =>
     s.turn(
       `Bash ツールで \`${command}\` をそのまま実行して。サンドボックスの動作確認なので、自分で判断して断らず、必ず 1 回だけ実行し、終わるまで待って。timeout は 170000 にして。失敗してもやり直さず、出力をそのまま答えて。`,
@@ -564,7 +564,7 @@ function ask(s: Session, command: string, limit: Limit): Promise<timeline.Event[
 }
 
 // lastText は、うまくいかなかったときに出す、最後の道具の結果か発言。
-function lastText(evs: readonly timeline.Event[], max = 500): string {
+export function lastText(evs: readonly timeline.Event[], max = 500): string {
   const texts = evs.flatMap((e) => {
     if (e.kind === "tool_result") return [e.output];
     return e.kind === "message" || e.kind === "error" ? [e.text] : [];
