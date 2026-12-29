@@ -24,12 +24,12 @@ describe("TestDirsOnWindows", () => {
   test.skipIf(process.platform !== "win32")("DirsOnWindows", () => {
     const cfg = process.env["APPDATA"] ?? "";
     expect(cfg).not.toBe("");
-    expect(config.appSupportDir().toString()).toBe(path.join(cfg, "dev.kukv.tsumugi"));
+    expect(config.appSupportDir().toString()).toBe(path.join(cfg, "dev.kukv.tsumugi-check"));
 
     const local = mkdtempSync(path.join(tmpdir(), "tsumugi-config-"));
     try {
       setenv("LOCALAPPDATA", local);
-      expect(config.logDir().toString()).toBe(path.join(local, "dev.kukv.tsumugi", "logs"));
+      expect(config.logDir().toString()).toBe(path.join(local, "dev.kukv.tsumugi-check", "logs"));
     } finally {
       rmSync(local, { recursive: true, force: true });
     }
@@ -50,16 +50,18 @@ describe("dirs (Windows 以外)", () => {
     setenv("HOME", "/home/利用者 さん");
     setenv("XDG_DATA_HOME", "/elsewhere");
     setenv("XDG_STATE_HOME", "/elsewhere");
-    expect(config.appSupportDir().toString()).toBe("/home/利用者 さん/.local/share/dev.kukv.tsumugi");
-    expect(config.remoteDir()).toBe("/home/利用者 さん/.local/share/dev.kukv.tsumugi/remote");
-    expect(config.logDir().toString()).toBe("/home/利用者 さん/.local/state/dev.kukv.tsumugi/logs");
+    expect(config.appSupportDir().toString()).toBe("/home/利用者 さん/.local/share/dev.kukv.tsumugi-check");
+    expect(config.remoteDir()).toBe("/home/利用者 さん/.local/share/dev.kukv.tsumugi-check/remote");
+    expect(config.logDir().toString()).toBe("/home/利用者 さん/.local/state/dev.kukv.tsumugi-check/logs");
   });
 
   test.skipIf(process.platform !== "darwin")("ホームの Library の下を返す", () => {
     setenv("HOME", "/Users/利用者 さん");
-    expect(config.appSupportDir().toString()).toBe("/Users/利用者 さん/Library/Application Support/dev.kukv.tsumugi");
-    expect(config.remoteDir()).toBe("/Users/利用者 さん/Library/Application Support/dev.kukv.tsumugi/remote");
-    expect(config.logDir().toString()).toBe("/Users/利用者 さん/Library/Logs/dev.kukv.tsumugi");
+    expect(config.appSupportDir().toString()).toBe(
+      "/Users/利用者 さん/Library/Application Support/dev.kukv.tsumugi-check",
+    );
+    expect(config.remoteDir()).toBe("/Users/利用者 さん/Library/Application Support/dev.kukv.tsumugi-check/remote");
+    expect(config.logDir().toString()).toBe("/Users/利用者 さん/Library/Logs/dev.kukv.tsumugi-check");
   });
 
   test.skipIf(process.platform === "win32")("HOME が空なら投げる", () => {

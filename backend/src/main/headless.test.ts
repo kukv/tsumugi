@@ -68,7 +68,7 @@ describe.skipIf(process.platform === "win32")("画面なしの入口", () => {
     return { ...started, ch: ch as StreamChannel };
   }
 
-  const secret = () => path.join(home, "windows", "dev.kukv.tsumugi", "remote");
+  const secret = () => path.join(home, "windows", "dev.kukv.tsumugi-check", "remote");
   const until = async (ok: () => boolean) => {
     while (!ok()) await Bun.sleep(20);
   };

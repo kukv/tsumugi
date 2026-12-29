@@ -129,7 +129,7 @@ async function outside(): Promise<boolean> {
   const exe = path.join(path.dirname(process.execPath), "wsl-check-linux-x64");
   const base = mkdtempSync(path.join(tmpdir(), "tsumugi-wsl-check-"));
   // 本物の鍵の置き場所と同じ名前にし、中身は偽物を置く
-  const secret = path.join(base, "dev.kukv.tsumugi", "remote");
+  const secret = path.join(base, "dev.kukv.tsumugi-check", "remote");
   mkdirSync(secret, { recursive: true });
   writeFileSync(path.join(secret, keyFile), mark);
   const command = headlessCommand(exe, secret, inside, ...(values.sandbox ? ["--sandbox"] : []));

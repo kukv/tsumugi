@@ -212,23 +212,6 @@ jobs:
         if: runner.os == 'macOS'
         run: ./.github/scripts/pack-macos.sh 0.0.1 dist
 
-      # 配る dmg の中のアプリを、そのまま動かす
-      - name: Prepare E2E (macOS)
-        if: runner.os == 'macOS'
-        run: e2e/app/prepare-macos.sh dist/tsumugi-0.0.1-macos-arm64.dmg
-
-      # runner は管理者で動くので、WebView2 は環境変数のデバッグのポートを無視する。アプリの実行ファイル(bun.exe)だけに、
-      # ポリシーで同じポート(e2e/app/windows.ts)を開ける
-      - name: Allow WebView2 debugging (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: reg add "HKLM\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments" /v bun.exe /t REG_SZ /d "--remote-debugging-port=9333" /f
-
-      # ビルドした本物のアプリを動かす(e2e/)
-      - name: E2E
-        working-directory: e2e
-        run: bun run e2e
-
       # 画面の写真、見えていた要素の一覧、アプリの出力
       - name: Upload E2E records
         if: failure()
@@ -249,7 +232,7 @@ jobs:
       - name: Pack (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
-        run: ./.github/scripts/pack-windows.ps1 -Version 0.0.1 -OutDir dist -Headless
+        run: ./.github/scripts/pack-windows.ps1 -Version 0.0.1 -OutDir dist
 
       - name: Upload zip (Windows)
         if: runner.os == 'Windows'

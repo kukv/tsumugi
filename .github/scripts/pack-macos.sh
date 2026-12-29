@@ -24,9 +24,9 @@ staging="$(mktemp -d)"
 trap 'rm -rf "$staging"' EXIT
 
 # build/ の .app は書き換えず、写しに署名する
-ditto "$app" "${staging}/tsumugi.app"
-codesign --force --deep --sign - "${staging}/tsumugi.app"
-codesign --verify --deep --strict --verbose=2 "${staging}/tsumugi.app"
+ditto "$app" "${staging}/tsumugi-check.app"
+codesign --force --deep --sign - "${staging}/tsumugi-check.app"
+codesign --verify --deep --strict --verbose=2 "${staging}/tsumugi-check.app"
 
 # 入れる先として、/Applications への別名を並べる
 ln -s /Applications "${staging}/Applications"

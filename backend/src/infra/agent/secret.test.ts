@@ -14,7 +14,7 @@ const allowed = { deny: false } as const;
 // root/home の下に、状態の置き場所と担当の worktree を作る。exists が false なら鍵の置き場所はまだ作らない。
 function setup(exists = true) {
   const home = path.join(tempDir(), "home");
-  const support = path.join(home, "Application Support", "dev.kukv.tsumugi");
+  const support = path.join(home, "Application Support", "dev.kukv.tsumugi-check");
   const remote = path.join(support, "remote");
   const wt = path.join(home, "work", "wt");
   mkdirSync(path.join(support, "attachments"), { recursive: true });

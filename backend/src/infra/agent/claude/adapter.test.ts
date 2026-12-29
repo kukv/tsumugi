@@ -655,7 +655,7 @@ process.exit(${code});
   test.skipIf(onWindows)(
     "読ませない場所が 2 つあれば、拒否の決まりとサンドボックスの両方で、どちらも塞ぐ",
     async () => {
-      const secrets = [remoteDir(), "/mnt/c/Users/me/AppData/Roaming/dev.kukv.tsumugi/remote"];
+      const secrets = [remoteDir(), "/mnt/c/Users/me/AppData/Roaming/dev.kukv.tsumugi-check/remote"];
       const f = fakeSpawner({});
       const ssh = fakeSsh("");
       procs.push(await new ClaudeAdapter(fakeBin, f.spawn, ssh.bin, () => secrets, noPrepare).start(sandboxed()));

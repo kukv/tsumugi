@@ -45,7 +45,7 @@ export async function checkSandbox(winSecret: string, w: FromWindows, say: (line
     }
   };
   try {
-    const ownSecret = at("state", "dev.kukv.tsumugi", "remote").toString();
+    const ownSecret = at("state", "dev.kukv.tsumugi-check", "remote").toString();
     const [origin, repo, agentWt, leadWt] = ["origin", "repo", "task/agent", "task/lead"].map((p) => at(p).toString());
     for (const d of [ownSecret, origin, at("task").toString(), at("outside").toString()])
       mkdirSync(d, { recursive: true });
