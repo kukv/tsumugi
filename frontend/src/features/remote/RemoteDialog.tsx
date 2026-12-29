@@ -1,4 +1,4 @@
-import { type ReactNode, useId, useState } from "react";
+import { type ReactNode, useId, useRef, useState } from "react";
 import { errorMessage, type RemoteView } from "../../api/client";
 import { Button } from "../../ui/Button";
 import { Dialog } from "../../ui/Dialog";
@@ -7,7 +7,7 @@ import { ErrorText } from "../../ui/ErrorText";
 import { Spinner } from "../../ui/Spinner";
 import { TextField } from "../../ui/TextField";
 import { CopyButton } from "../conversation/CodeBlock";
-import { useConnectRemote, useIssueRemoteCode, useRemoteStatus } from "./useRemote";
+import { useConnecting, useConnectRemote, useIssueRemoteCode, useRemoteStatus } from "./useRemote";
 
 // 別の PC の tsumugi とつなぐ。開いているあいだだけ描くので、入力と前の失敗は閉じると消える
 export function RemoteDialog({ onOpenChange }: { onOpenChange: (open: boolean) => void }) {
@@ -65,21 +65,23 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 function Peers({ peers }: { peers: RemoteView["peers"] }) {
   return (
     <Section title="相手の PC">
-      {peers.length === 0 ? (
-        <p className="m-0 text-ink-sub">つながっている PC はありません</p>
-      ) : (
-        <ul className="m-0 flex list-none flex-col gap-1 p-0">
-          {peers.map((peer) => (
-            <li key={peer.id} className="flex items-center gap-2">
-              {/* 名前は相手が決めた文字。長ければ切り、全体は触れると出る */}
-              <span title={peer.name} className="min-w-0 truncate">
-                {peer.name}
-              </span>{" "}
-              <span className="shrink-0 text-xs text-ink-sub">接続中</span>
-            </li>
-          ))}
-        </ul>
-      )}
+      <div aria-live="polite">
+        {peers.length === 0 ? (
+          <p className="m-0 text-ink-sub">つながっている PC はありません</p>
+        ) : (
+          <ul className="m-0 flex list-none flex-col gap-1 p-0">
+            {peers.map((peer) => (
+              <li key={peer.id} className="flex items-center gap-2">
+                {/* 名前は相手が決めた文字。長ければ切り、全体は触れると出る */}
+                <span title={peer.name} className="min-w-0 truncate">
+                  {peer.name}
+                </span>{" "}
+                <span className="shrink-0 text-xs text-ink-sub">接続中</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
       <p className="m-0 text-xs text-ink-sub">
         通信が切れるか、どちらかの tsumugi
         を終えると切断されます。もう一度つなぐには、新しい接続コードが要ります。自分で切断するには、設定でリモート接続をオフにしてください
@@ -135,6 +137,8 @@ function Connect() {
   const [address, setAddress] = useState("");
   const [code, setCode] = useState("");
   const connect = useConnectRemote();
+  const connecting = useConnecting();
+  const addressField = useRef<HTMLInputElement>(null);
   const ready = address.trim() !== "" && code.trim() !== "";
   // 欄を変えたら、前の失敗は消す
   const change = (set: (value: string) => void, value: string) => {
@@ -147,19 +151,22 @@ function Connect() {
         className="flex flex-col gap-3"
         onSubmit={(e) => {
           e.preventDefault();
-          if (!ready || connect.isPending) return;
+          if (!ready || connecting) return;
           connect.mutate(
             { address, code },
             {
               onSuccess: () => {
                 setAddress("");
                 setCode("");
+                // 成功が分かるように、次の入力の先頭へ移る(閉じていれば呼ばれない)
+                addressField.current?.focus();
               },
             },
           );
         }}
       >
         <TextField
+          ref={addressField}
           label="アドレス"
           autoComplete="off"
           spellCheck={false}
@@ -176,7 +183,7 @@ function Connect() {
           onChange={(e) => change(setCode, e.target.value)}
         />
         {connect.isError && <ErrorText>{errorMessage(connect.error)}</ErrorText>}
-        <Button variant="primary" type="submit" className="self-end" disabled={!ready} loading={connect.isPending}>
+        <Button variant="primary" type="submit" className="self-end" disabled={!ready} loading={connecting}>
           接続
         </Button>
       </form>

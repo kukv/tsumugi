@@ -1,12 +1,19 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { type Api, ApiError, type RemoteView } from "../../api/client";
+import { clearNotice, useNotice } from "../../app/notice";
 import { Shell } from "../../app/Shell";
 import { failing, fakeApi, pending } from "../../testing/fakeApi";
 import { renderWithApi } from "../../testing/render";
 import { sampleActiveRemote, sampleSettings } from "../../testing/samples";
 import { RemoteDialog } from "./RemoteDialog";
+
+afterEach(() => {
+  vi.useRealTimers();
+  // 通知はアプリ全体で 1 つのストアなので、テストごとに消す
+  clearNotice();
+});
 
 const code = sampleActiveRemote.code;
 const offer: RemoteView = { ...sampleActiveRemote, peers: [] };
@@ -185,23 +192,154 @@ test("日本語の変換中の Enter では送らない", async () => {
   expect(connectRemote).not.toHaveBeenCalled();
 });
 
-test.each(["成功", "失敗"])("待っているあいだに閉じて、あとから%sしても、何も起こさない", async (result) => {
-  const { connectRemote, resolve, reject } = held();
+function NoticeProbe() {
+  return <p data-testid="notice">{useNotice()?.message}</p>;
+}
+const notice = () => screen.getByTestId("notice").textContent;
+
+// 接続を送ってダイアログを閉じ、返事は呼び出し側で終わらせる
+async function sendAndClose() {
+  const connection = held();
   const user = userEvent.setup();
-  renderWithApi(<Shell />, {
-    api: fakeApi({ settings: async () => ({ ...sampleSettings, remote: true }), connectRemote }),
-  });
+  let remote = true;
+  const settings = vi.fn(async () => ({ ...sampleSettings, remote }));
+  renderWithApi(
+    <>
+      <Shell />
+      <NoticeProbe />
+    </>,
+    { api: fakeApi({ settings, connectRemote: connection.connectRemote }) },
+  );
   await sidebarReady();
   await user.click(await screen.findByRole("button", { name: "リモート接続" }));
   await fill(user, "192.168.1.20", code);
   await user.click(button("接続"));
   await user.click(button("閉じる"));
-  await user.click(screen.getByRole("button", { name: "設定" }));
-  const settings = await screen.findByRole("dialog", { name: "設定" });
+  const turnOff = () => {
+    remote = false;
+  };
+  return { ...connection, user, settings, turnOff };
+}
 
-  await (result === "成功" ? resolve() : reject(new ApiError("conflict", "相手の PC に届きません")));
-  expect(screen.getByRole("dialog", { name: "設定" })).toBe(settings);
+const unreachable = "いまの状態ではできません: 相手の PC に届きません";
+
+test("閉じたあとに成功しても、何も起こさない", async () => {
+  const { user, resolve } = await sendAndClose();
+  await user.click(screen.getByRole("button", { name: "設定" }));
+  const dialog = await screen.findByRole("dialog", { name: "設定" });
+  await resolve();
+  expect(screen.getByRole("dialog", { name: "設定" })).toBe(dialog);
   expect(screen.queryByRole("alert")).toBeNull();
+  expect(notice()).toBe("");
+});
+
+test("閉じたあとに失敗したら、理由を通知に出す。開いているダイアログは変えない", async () => {
+  const { user, reject } = await sendAndClose();
+  await user.click(screen.getByRole("button", { name: "設定" }));
+  const dialog = await screen.findByRole("dialog", { name: "設定" });
+  await reject(new ApiError("conflict", unreachable));
+  await waitFor(() => expect(notice()).toBe(unreachable));
+  expect(screen.getByRole("dialog", { name: "設定" })).toBe(dialog);
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("設定をオフにして打ち切られた分は、通知しない", async () => {
+  const { reject, settings, turnOff } = await sendAndClose();
+  // 画面が持っている設定は、まだオンのまま
+  turnOff();
+  const reads = settings.mock.calls.length;
+  await reject(new ApiError("conflict", "いまの状態ではできません: リモート接続がオフです"));
+  await waitFor(() => expect(settings.mock.calls.length).toBeGreaterThan(reads));
+  await act(() => new Promise((done) => setTimeout(done, 10)));
+  expect(notice()).toBe("");
+});
+
+test("閉じて開き直しても、返事を待つあいだは送れない。そのあとの失敗は通知に出す", async () => {
+  const { user, connectRemote, reject } = await sendAndClose();
+  await user.click(screen.getByRole("button", { name: "リモート接続" }));
+  await fill(user, "192.168.1.30", code);
+  expect(button("接続").disabled).toBe(true);
+  expect(button("接続").getAttribute("aria-busy")).toBe("true");
+  await user.click(button("接続"));
+  await user.type(field("接続コード"), "{Enter}");
+  expect(connectRemote).toHaveBeenCalledTimes(1);
+
+  await reject(new ApiError("conflict", unreachable));
+  await waitFor(() => expect(notice()).toBe(unreachable));
+  await waitFor(() => expect(button("接続").disabled).toBe(false));
+  expect(field("アドレス").value).toBe("192.168.1.30");
+});
+
+test("開いたまま失敗したら、理由はダイアログの中だけに出す", async () => {
+  const user = userEvent.setup();
+  renderWithApi(
+    <>
+      <RemoteDialog onOpenChange={() => {}} />
+      <NoticeProbe />
+    </>,
+    { api: fakeApi({ connectRemote: () => Promise.reject(new ApiError("conflict", unreachable)) }) },
+  );
+  await fill(user, "192.168.1.20", code);
+  await user.click(button("接続"));
+  expect((await screen.findByRole("alert")).textContent).toBe(unreachable);
+  await act(() => new Promise((done) => setTimeout(done, 10)));
+  expect(notice()).toBe("");
+});
+
+test("成功したら「アドレス」の欄へ移り、相手の一覧の変化は読み上げる", async () => {
+  let status: RemoteView = { code: "", addresses: [], peers: [] };
+  const { user } = open({
+    remoteStatus: async () => status,
+    connectRemote: async () => {
+      status = { ...sampleActiveRemote, code: "" };
+    },
+  });
+  const peers = within(await region("相手の PC"));
+  const live = peers.getByText("つながっている PC はありません").closest('[aria-live="polite"]');
+  expect(live).not.toBeNull();
+  await fill(user, "192.168.1.20", code);
+  await user.click(button("接続"));
+  await waitFor(() => expect(document.activeElement).toBe(field("アドレス")));
+  expect(live?.contains(peers.getByText("windows-pc"))).toBe(true);
+});
+
+// 偽の時計では findBy と waitFor が進まないので、時計を進めて流し切る
+const advance = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+
+test("コードがある間だけ 30 秒ごとに読み直し、期限の切れたコードを消す", async () => {
+  vi.useFakeTimers();
+  let status = offer;
+  const remoteStatus = vi.fn(async () => status);
+  open({ remoteStatus });
+  await advance(0);
+  expect(screen.getByText(code)).toBeTruthy();
+
+  // 知らせが来ないまま、期限が切れる
+  status = { code: "", addresses: [], peers: [] };
+  await advance(29_000);
+  expect(remoteStatus).toHaveBeenCalledTimes(1);
+  await advance(1_000);
+  // 取り直した結果の描き直しは、次のタイマーで届く
+  await advance(1);
+  expect(screen.queryByText(code)).toBeNull();
+  expect(remoteStatus).toHaveBeenCalledTimes(2);
+
+  await advance(90_000);
+  expect(remoteStatus).toHaveBeenCalledTimes(2);
+});
+
+test("読み直しに失敗しても、出ている内容を消さない", async () => {
+  vi.useFakeTimers();
+  const remoteStatus = vi
+    .fn<Api["remoteStatus"]>()
+    .mockResolvedValueOnce(sampleActiveRemote)
+    .mockRejectedValue(new ApiError("internal", "予期しないエラーが起きました"));
+  open({ remoteStatus });
+  await advance(0);
+  await advance(30_000);
+  expect(remoteStatus).toHaveBeenCalledTimes(2);
+  expect(screen.getByText("windows-pc")).toBeTruthy();
+  expect(screen.getByText(code)).toBeTruthy();
 });
 
 test("つながっている相手を「接続中」と出す。名前の文字はそのまま出す", async () => {
