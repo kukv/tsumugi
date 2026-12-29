@@ -204,9 +204,9 @@ export class Git implements apptask.Git, appoutcome.Git {
     // worktree の admin(共通の置き場の worktrees/<名前>)と .git ファイルの作成だけ包む。
     // 展開(checkout)は包まない: 利用者の LFS・filter・post-checkout フックがキャッシュやホームに書くため。
     // 新しい worktree の中身は origin で確かめたコミットのものなので、展開でそれらを今までどおり動かしてよい。
-    // Linux の bubblewrap は --bind の元が無いと落ちるので、作る worktree の空フォルダを先に作って実パスを確かめる。
+    // 包む OS では、作る worktree の空フォルダを先に作って実パスを確かめる(git に親を作らせないため。下の関数参照)。
     // 先回りでリンクを置かれても、mkdir(すでにあれば失敗)で弾き、片づけてから投げる。
-    const made = await ensureBindDir(path);
+    const made = await preCreateWorktreeDir(path);
     try {
       const { commonDir } = await realDirs(repoDir, signal);
       const addScope: jail.Jail = {
@@ -493,11 +493,13 @@ function realNewPath(p: fspath.Abs): string {
   return path.join(realOf(path.dirname(s)), path.basename(s));
 }
 
-// ensureBindDir は、Linux で作る worktree の空フォルダを先に用意し、実パスが期待どおりかを確かめる。
-// Linux の bubblewrap は --bind の元が無いと落ちるため。mac/Windows は包みが実パスで判断するので何もしない(false)。
+// preCreateWorktreeDir は、包む OS(mac/Linux)で作る worktree の空フォルダを先に用意し、実パスが期待どおりかを確かめる。
+// 包みの writable は worktree のパスそのものだけなので、git にフォルダを mkdir させると、その親(writable の外)への
+// 書き込みが要って拒否される。先に空フォルダを作れば、git は中の .git を書くだけで済む。Linux の bubblewrap も
+// --bind の元が無いと落ちるので、どちらでも先作りが要る。Windows は包まないので何もしない(false)。
 // すでに何か(先回りのリンクも)あれば mkdir が失敗するので弾く。作ったときだけ true を返す(片づけの目印)。
-async function ensureBindDir(p: fspath.Abs): Promise<boolean> {
-  if (process.platform !== "linux") return false;
+async function preCreateWorktreeDir(p: fspath.Abs): Promise<boolean> {
+  if (process.platform !== "linux" && process.platform !== "darwin") return false;
   await mkdir(p.toString(), { recursive: false });
   if (realOf(p.toString()) !== realNewPath(p)) {
     await rm(p.toString(), { recursive: true, force: true }).catch(() => {});

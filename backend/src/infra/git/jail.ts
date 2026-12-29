@@ -82,11 +82,14 @@ export class Jailer {
   }
 
   // run は jail で cmd/args を包んで流す。包めないとき、サンドボックスが要るなら失敗、要らなければ包まずに流す。
+  // Windows には包む仕組みが無い(sandbox-exec も bubblewrap も無い)ので、サンドボックスを使うワークスペースが
+  // あっても失敗にはできない。ここは包まずに流し、本体 git の守りはガード(字面)に委ねる(backend-external の方針)。
   async run(jail: Jail, cmd: string, args: readonly string[], opts: proc.RunOptions = {}): Promise<proc.RunResult> {
     if (await this.works()) {
       const [file = "", ...prefix] = wrap(jail);
       return this.exec(file, [...prefix, cmd, ...args], opts);
     }
+    if (process.platform !== "darwin" && process.platform !== "linux") return this.exec(cmd, args, opts);
     if (await this.required()) {
       const tail = process.platform === "linux" ? ` ${bwrapInstall}` : "";
       throw new ConflictError(`本体の git をサンドボックスで包めないため、実行できません: ${this.whyNot}${tail}`);
@@ -144,8 +147,10 @@ function sbpl(p: string): string {
 
 // bwrapArgs は bubblewrap の引数を組む。全体を読み取り専用で見せ、writable だけ書けるようにし、
 // denied は読み取り専用で上書きして閉じる。通信は切らない(鍵や credential helper を通すため)。
+// /dev は --dev で作り直す(null・zero・tty・fd・stdout/stderr などは入る)。--dev-bind で本物の /dev を
+// 見せると、書ける /dev/shm 越しに refs や logs の途中のリンク先へ書かれる余地が残るため。
 function bwrapArgs(jail: Jail): string[] {
-  const base = ["--die-with-parent", "--ro-bind", "/", "/", "--dev-bind", "/dev", "/dev", "--proc", "/proc"];
+  const base = ["--die-with-parent", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc"];
   const open = jail.writable.flatMap((p) => ["--bind", p, p]);
   const closed = jail.denied.flatMap((p) => ["--ro-bind-try", p, p]);
   return [...base, ...open, ...closed];

@@ -19,6 +19,20 @@ async function jailWorks(): Promise<boolean> {
 }
 const onMac = await jailWorks();
 
+// bubblewrap の実機テストは Linux の CI でだけ流す。手元(サンドボックスの中)では入れ子で落ちるので skip される。
+async function bwrapWorks(): Promise<boolean> {
+  if (process.platform !== "linux" || !jail.supported()) return false;
+  try {
+    const tmp = process.env["TMPDIR"] ?? "/tmp";
+    const [file = "", ...prefix] = jail.wrap({ writable: [tmp], denied: [] });
+    const r = await procRun(file, [...prefix, "true"]);
+    return r.code === 0;
+  } catch {
+    return false;
+  }
+}
+const onLinux = await bwrapWorks();
+
 const temps: string[] = [];
 afterEach(() => {
   for (const d of temps.splice(0)) rmSync(d, { recursive: true, force: true });
@@ -107,6 +121,38 @@ describe.skipIf(!onMac)("TestJailBlocksWritesMac", () => {
     } finally {
       server.close();
     }
+  });
+});
+
+describe.skipIf(!onLinux)("TestJailBlocksWritesLinux", () => {
+  test("writable の下には書ける", async () => {
+    const w = tempDir();
+    const r = await writeUnder({ writable: [w], denied: [] }, path.join(w, "ok"));
+    expect(r.code).toBe(0);
+    expect(r.wrote).toBe(true);
+  });
+
+  test("writable の外には書けない", async () => {
+    const w = tempDir();
+    const outside = tempDir();
+    const r = await writeUnder({ writable: [w], denied: [] }, path.join(outside, "bad"));
+    expect(r.code).not.toBe(0);
+    expect(r.wrote).toBe(false);
+  });
+
+  test("/dev/null には書ける(包んだ git や ssh が動く)", async () => {
+    const w = tempDir();
+    const [file = "", ...prefix] = jail.wrap({ writable: [w], denied: [] });
+    const r = await procRun(file, [...prefix, "/bin/sh", "-c", "printf x > /dev/null"]);
+    expect(r.code).toBe(0);
+  });
+
+  test("本物の /dev/shm には書けない(--dev で作り直すので bind されない)", async () => {
+    const w = tempDir();
+    const target = path.join("/dev/shm", `tsumugi-jail-${process.pid}-${Date.now()}`);
+    const r = await writeUnder({ writable: [w], denied: [] }, target);
+    expect(r.code).not.toBe(0);
+    expect(existsSync(target)).toBe(false);
   });
 });
 
