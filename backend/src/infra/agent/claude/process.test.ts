@@ -822,7 +822,11 @@ describe("TestUsageSyncThrow", () => {
 });
 
 describe("TestApplySandbox", () => {
-  const sb = (p: string): sandbox.Scope => ({ allowWrite: [fspath.newAbs(p)], denyWrite: [] });
+  const sb = (p: string): sandbox.Scope => ({
+    allowWrite: [fspath.newAbs(p)],
+    denyWrite: [],
+    denyRead: [fspath.newAbs(path.join(p, "remote"))],
+  });
 
   // flag の設定を送る要求(apply_flag_settings)が運ぶ sandbox を待つ。
   async function applied(fp: FakeProcess): Promise<unknown> {
@@ -859,6 +863,7 @@ describe("TestApplySandbox", () => {
     const wt = tempDir();
     await p.applySandbox(sb(wt));
     expect(await applied(fp)).toEqual(sandboxSettings(sb(wt), env));
+    expect(await applied(fp)).toMatchObject({ filesystem: { denyRead: [path.join(wt, "remote")] } });
   });
 
   test("アダプターは起動のときと同じ環境で組む", async () => {
@@ -869,11 +874,15 @@ describe("TestApplySandbox", () => {
     );
     const atStart = (init["request"] as { settings: { sandbox: SandboxSettings } }).settings.sandbox;
     await p.applySandbox(sb(next));
-    // 範囲はキャッシュのあとに続くので、最後の 1 つだけが替わる
+    // 範囲はキャッシュのあとに続くので、書ける所は最後の 1 つだけが替わる。読ませない所は丸ごと替わる
     const allow = atStart.filesystem?.allowWrite ?? [];
     expect(await applied(fp)).toEqual({
       ...atStart,
-      filesystem: { ...atStart.filesystem, allowWrite: [...allow.slice(0, -1), next] },
+      filesystem: {
+        ...atStart.filesystem,
+        allowWrite: [...allow.slice(0, -1), next],
+        denyRead: [path.join(next, "remote")],
+      },
     });
   });
 

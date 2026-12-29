@@ -11,7 +11,6 @@ import * as model from "../../../domain/model/model";
 import { cleanup as cleanupGuard, leadScope, scope, tempDir as guardTempDir } from "../helpers.test";
 import { ClaudeAdapter, findGitBash, probeOptions, windowsOptions } from "./adapter";
 import { type FakeOptions, fakeSpawner } from "./fake.test";
-import { guardMatcher } from "./hook";
 import { drain, removeTemps, startOpts, tempDir, waitFor } from "./testutil.test";
 
 const onWindows = process.platform === "win32";
@@ -53,17 +52,20 @@ const conflict = (detail: string) => `いまの状態ではできません: ${de
 
 describe("TestWindowsOptions", () => {
   test("WindowsOptions", () => {
-    const sb = { allowWrite: [], denyWrite: [] };
+    const sb = { allowWrite: [], denyWrite: [], denyRead: [] };
     const orig: StartOptions = {
       ...startOpts(),
       env: ["A=1"],
       disallowedTools: ["Edit"],
+      hidden: [fspath.newAbs(path.resolve("remote"))],
       sandbox: sb,
     };
     const bash = String.raw`C:\Program Files\Git\bin\bash.exe`;
     const got = windowsOptions(orig, bash);
     // Windows ではサンドボックスを渡さない
     expect(got.sandbox).toBeUndefined();
+    // 鍵の置き場所を塞ぐ指定は、組み替えても残る
+    expect(got.hidden).toEqual(orig.hidden);
     expect(got.env).toEqual(["A=1", `CLAUDE_CODE_GIT_BASH_PATH=${bash}`, "CLAUDE_CODE_USE_POWERSHELL_TOOL=0"]);
     expect(got.disallowedTools).toEqual(["Edit", "PowerShell"]);
     // PowerShell を重ねない
@@ -222,9 +224,9 @@ const echoTool: ToolSpec = {
 // bun の既定の 5 秒では足りないので、Windows では長く待つ。
 const refusedTimeout = onWindows ? 15_000 : 5_000;
 
-// エージェントの initialize に載るフック。スキルの ! のシェル(PreSkillShellCommand)には matcher を付けない。
+// エージェントの initialize に載るフック。どちらにも matcher を付けない(全部の道具を見る)。
 const agentHooks = {
-  PreToolUse: [{ matcher: guardMatcher, hookCallbackIds: ["hook_0"], onFailure: "block" }],
+  PreToolUse: [{ hookCallbackIds: ["hook_0"], onFailure: "block" }],
   PreSkillShellCommand: [{ hookCallbackIds: ["hook_1"], onFailure: "block" }],
 };
 
@@ -577,7 +579,7 @@ process.exit(${code});
 
   const sandboxed = (): StartOptions => ({
     ...startOpts(),
-    sandbox: { allowWrite: [], denyWrite: [] },
+    sandbox: { allowWrite: [], denyWrite: [], denyRead: [] },
   });
 
   async function startWith(ssh: string, o: StartOptions) {
@@ -611,7 +613,7 @@ process.exit(${code});
     const wt = tempDir();
     const o: StartOptions = {
       ...startOpts(wt),
-      sandbox: { allowWrite: [fspath.newAbs(wt)], denyWrite: [fspath.newAbs(path.join(wt, "x"))] },
+      sandbox: { allowWrite: [fspath.newAbs(wt)], denyWrite: [fspath.newAbs(path.join(wt, "x"))], denyRead: [] },
     };
     const { f, init } = await startWith(ssh.bin, o);
     const sb = sandboxOf(init);
@@ -664,7 +666,7 @@ process.exit(${code});
       const { f } = await startWith(path.join(tempDir(), "ssh-missing"), o);
       const p = procs.at(-1);
       if (p === undefined) throw new Error("起動していません");
-      await p.applySandbox({ allowWrite: [fspath.newAbs(tempDir())], denyWrite: [] });
+      await p.applySandbox({ allowWrite: [fspath.newAbs(tempDir())], denyWrite: [], denyRead: [] });
       // 送っていれば、答えを待って返るので、もう届いている
       const sent = f
         .last()

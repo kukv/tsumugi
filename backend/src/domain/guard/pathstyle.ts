@@ -141,7 +141,7 @@ function isLetter(b: number): boolean {
 // Go の path.Clean(/ で区切る書き方。OS に依らない)を 1 行ずつ移したもの。
 // 最短の同じパスを返す: / の重なりを 1 つにし、. を除き、.. を手前の要素とたたみ、根の直後の .. を除く。
 // 結果が空なら "." を返す。
-function cleanSlash(path: string): string {
+export function cleanSlash(path: string): string {
   if (path === "") {
     return ".";
   }

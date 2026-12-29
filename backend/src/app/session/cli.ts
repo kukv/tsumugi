@@ -49,9 +49,11 @@ export type StartOptions = {
   readonly disallowedTools: readonly string[];
   // 中のファイルを、確認なしで読ませるディレクトリ(まだ無くてもよい)。
   readonly readable: readonly fspath.Abs[];
+  // 読ませず、書かせないフォルダ(まだ無くてもよい)。
+  readonly hidden: readonly fspath.Abs[];
   // ガードの範囲。エージェントにもリードにも有る。
   readonly guard: GuardScope | undefined;
-  // サンドボックスでの Bash の書き込みの範囲。undefined なら縛らない。
+  // サンドボックスでの Bash の書き込みと読み取りの範囲。undefined なら縛らない。
   readonly sandbox: sandbox.Scope | undefined;
   // CLI に渡す道具。呼び出し元(このセッションを起動したエージェント)は、各道具が閉包に持つ(app/orchestration の wsTools)。
   readonly tools: readonly ToolSpec[];

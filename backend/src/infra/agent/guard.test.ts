@@ -1,11 +1,12 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { realpath } from "node:fs/promises";
+import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import * as fspath from "../../domain/fspath/fspath";
-import type { GuardScope } from "../../domain/guard/guard";
+import { type GuardScope, reasonSecret } from "../../domain/guard/guard";
 import { run } from "../proc/proc";
-import { checkTool, detached, resolveRealPath } from "./guard";
+import { canonicalPath, checkTool, detached, reasonUnreadable, resolveRealPath } from "./guard";
 import {
   cannotSymlink,
   cleanup,
@@ -14,6 +15,7 @@ import {
   mustGit,
   newDetachedWorktree,
   noGit,
+  noSecret,
   scope,
   symlink,
   tempDir,
@@ -401,6 +403,7 @@ describe("TestLeadScopeFollowsSpawn", () => {
     const s: GuardScope = {
       kind: "lead",
       taskDir: fspath.newAbs(taskDir),
+      secret: noSecret,
       current: async () => {
         throw new Error("boom");
       },
@@ -524,5 +527,352 @@ describe("TestAgentApproval", () => {
       deny: true,
       reason: "tsumugi: ブランチの切り替えと git worktree は使えません。今のブランチのまま作業してください。",
     });
+  });
+});
+
+// Windows の 8.3 の短い名前を作れる環境か。
+const noShortName: boolean = (() => {
+  if (process.platform !== "win32") return true;
+  const dir = mkdtempSync(path.join(tmpdir(), "tsumugi-short-probe-"));
+  try {
+    mkdirSync(path.join(dir, "dev.kukv.tsumugi"));
+    return !existsSync(path.join(dir, "DEVKUK~1.TSU"));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+})();
+
+// 守るフォルダ(別の PC とつなぐ鍵の置き場所)の偽物と、その周りを作る。
+function secretSetup() {
+  const root = tempDir();
+  const data = path.join(root, "データ");
+  const support = path.join(data, "dev.kukv.tsumugi");
+  const remote = path.join(support, "remote");
+  const wt = path.join(root, "wt");
+  for (const d of [
+    remote,
+    path.join(support, "attachments"),
+    path.join(support, "claude-plugin"),
+    path.join(wt, "remote"),
+  ]) {
+    mkdirSync(d, { recursive: true });
+  }
+  for (const f of [
+    path.join(remote, "key"),
+    path.join(support, "attachments", "x.png"),
+    path.join(support, "claude-plugin", "SKILL.md"),
+    path.join(support, "remote.json"),
+    path.join(wt, "a.txt"),
+    path.join(wt, "remote", "a.txt"),
+  ]) {
+    writeFileSync(f, "fake");
+  }
+  return { root, support, remote, key: path.join(remote, "key"), wt };
+}
+
+type Setup = ReturnType<typeof secretSetup>;
+type Call = readonly [tool: string, input: unknown];
+
+const secretRoles: [string, (e: Setup) => GuardScope][] = [
+  ["エージェント", (e) => scope(e.wt, "", fspath.newAbs(e.remote))],
+  ["リード", (e) => ({ ...leadScope(e.root, { own: [e.wt], agents: [] }), secret: fspath.newAbs(e.remote) })],
+];
+
+describe.each(secretRoles)("守るフォルダ: %s", (_role, make) => {
+  async function expectDenied(e: Setup, calls: readonly Call[], cwd = e.wt): Promise<void> {
+    for (const [tool, input] of calls) {
+      expect({ tool, input, v: await checkTool(make(e), tool, input, cwd) }).toEqual({
+        tool,
+        input,
+        v: { deny: true, reason: reasonSecret },
+      });
+    }
+  }
+
+  async function expectAllowed(e: Setup, calls: readonly Call[], cwd = e.wt): Promise<void> {
+    for (const [tool, input] of calls) {
+      expect({ tool, input, v: await checkTool(make(e), tool, input, cwd) }).toEqual({
+        tool,
+        input,
+        v: { deny: false },
+      });
+    }
+  }
+
+  const direct = (e: Setup): Call[] => [
+    ["Read", { file_path: e.key }],
+    ["Grep", { pattern: "x", path: e.remote }],
+    ["Glob", { pattern: "*", path: e.remote }],
+    ["Edit", { file_path: e.key, old_string: "a", new_string: "b" }],
+    ["Write", { file_path: path.join(e.remote, "new"), content: "x" }],
+    ["Artifact", { file_path: e.key }],
+    ["mcp__fs__read", { path: e.key }],
+  ];
+  const parents = (e: Setup): Call[] => [
+    ["Grep", { pattern: "x", path: e.support }],
+    ["Grep", { pattern: "x", path: e.root }],
+    ["Grep", { pattern: "x", path: path.parse(e.root).root }],
+    ["Glob", { pattern: "**/*", path: e.support }],
+    ["Glob", { pattern: path.join(e.support, "*") }],
+  ];
+  const commands = (e: Setup): Call[] => [
+    ["Bash", { command: `cat '${e.key}'` }],
+    ["Monitor", { command: `tail -f '${e.key}'`, description: "d" }],
+  ];
+
+  test("直接のパス、親の検索、コマンドの字面は拒否", async () => {
+    const e = secretSetup();
+    await expectDenied(e, [...direct(e), ...parents(e), ...commands(e)]);
+  });
+
+  test("相対のパスと、無いフォルダと .. を通るパスは拒否", async () => {
+    const e = secretSetup();
+    const relative = path.join("..", "データ", "dev.kukv.tsumugi", "remote", "key");
+    await expectDenied(e, [
+      ["Read", { file_path: relative }],
+      ["mcp__fs__read", { path: relative }],
+      ["Read", { file_path: `${e.wt}/nodir/../../データ/dev.kukv.tsumugi/remote/key` }],
+      ["Write", { file_path: `${e.wt}/nodir/../../データ/dev.kukv.tsumugi/remote/new` }],
+    ]);
+  });
+
+  test.each<[string, (e: Setup) => Call[]]>([
+    [
+      "ファイル",
+      (e) => [
+        ["Read", { file_path: ` ${e.key}` }],
+        ["Write", { file_path: `\t${e.key}\n`, content: "x" }],
+      ],
+    ],
+    [
+      "Grep",
+      (e) => [
+        ["Grep", { pattern: "x", path: ` ${e.remote}` }],
+        ["Grep", { pattern: "x", path: `${e.remote} ` }],
+        ["Grep", { pattern: "x", path: `${e.support} ` }],
+      ],
+    ],
+    [
+      "Glob",
+      (e) => [
+        ["Glob", { pattern: "*", path: ` ${e.remote}` }],
+        ["Glob", { pattern: ` ${path.join(e.support, "*")}` }],
+        ["Glob", { pattern: `${e.remote} ` }],
+      ],
+    ],
+    [
+      "ほかの道具",
+      (e) => [
+        ["mcp__fs__read", { path: ` ${e.key}` }],
+        ["mcp__fs__read", { path: `${e.key}\n` }],
+        ["mcp__fs__list", { path: `${e.support} ` }],
+      ],
+    ],
+  ])("前後に空白のあるパスも拒否: %s", async (_n, calls) => {
+    const e = secretSetup();
+    await expectDenied(e, calls(e));
+  });
+
+  const relativeKey = path.join("..", "データ", "dev.kukv.tsumugi", "remote", "key");
+  test.each<[string, (e: Setup) => Call]>([
+    ["改行と .. の相対パス", () => ["Artifact", { file_path: `x\n/../${relativeKey}` }]],
+    ["改行と .. の絶対パス", (e) => ["Artifact", { file_path: `${e.support}/x\n/../remote/key` }]],
+    ["NUL と .. の相対パス", () => ["Artifact", { file_path: `x\0/../${relativeKey}` }]],
+    ["/ を重ねた絶対パス", (e) => ["Artifact", { file_path: `${e.support}${"/".repeat(5000)}remote/key` }]],
+    ["./ を重ねた相対パス", () => ["Artifact", { file_path: `${"./".repeat(3000)}${relativeKey}` }]],
+    ["~user と .. の相対パス", () => ["Artifact", { file_path: `~x/../${relativeKey}` }]],
+    ["~/ と .. の相対パス", () => ["Artifact", { file_path: `~/../${relativeKey}` }]],
+    [
+      "~ のあとに / を重ねたパス",
+      (e) => ["Artifact", { file_path: `~${"/".repeat(5000)}${path.relative(homedir(), e.key)}` }],
+    ],
+    ["キー名が鍵のパス", (e) => ["mcp__x__y", { files: { [e.key]: "a" } }]],
+  ])("知らない道具の変わった書き方も拒否: %s", async (_n, call) => {
+    const e = secretSetup();
+    await expectDenied(e, [call(e)]);
+  });
+
+  test("知らない道具の、改行のある普通の文章は通る", async () => {
+    const e = secretSetup();
+    const line = "- backend/src/a.ts の // コメントと ../docs/design.md を直す。\n";
+    await expectAllowed(e, [
+      ["mcp__tsumugi__ws_msg", { to: "lead", text: line.repeat(400) }],
+      ["mcp__tsumugi__ws_msg", { to: "lead", text: "~10 件を直した" }],
+      ["mcp__tsumugi__ws_msg", { to: "lead", text: "~/.config は触っていない。\n以上です。" }],
+      ["mcp__tsumugi__ws_msg", { to: "lead", text: `直した所:\n${line.repeat(3)}\n以上です。` }],
+    ]);
+  });
+
+  test("調べるパスの要素が多すぎる入力は読めないとして拒否", async () => {
+    const e = secretSetup();
+    const list = Array.from({ length: 30 }, (_, i) => `${"a/".repeat(2000)}${i}`);
+    expect(await checkTool(make(e), "mcp__x__y", { list }, e.wt)).toEqual({ deny: true, reason: reasonUnreadable });
+  });
+
+  test("cwd が守るフォルダの中なら、どの道具も拒否", async () => {
+    const e = secretSetup();
+    await expectDenied(
+      e,
+      [
+        ["ws_msg", { text: "a" }],
+        ["Bash", { command: "ls" }],
+        ["Read", { file_path: "key" }],
+      ],
+      e.remote,
+    );
+  });
+
+  test("守るフォルダがまだ無くても拒否", async () => {
+    const e = secretSetup();
+    rmSync(e.remote, { recursive: true });
+    await expectDenied(e, [...direct(e), ...parents(e), ...commands(e)]);
+  });
+
+  test.skipIf(cannotSymlink)("worktree の中のリンク越しは拒否", async () => {
+    const e = secretSetup();
+    symlink(e.remote, path.join(e.wt, "dir"), "dir");
+    symlink(e.key, path.join(e.wt, "file"), "file");
+    symlink(e.support, path.join(e.wt, "parent"), "dir");
+    symlink(path.join(e.remote, "new"), path.join(e.wt, "dangling"), "file");
+    await expectDenied(e, [
+      ["Read", { file_path: path.join(e.wt, "dir", "key") }],
+      ["Read", { file_path: "file" }],
+      ["Grep", { pattern: "x", path: "dir" }],
+      ["Grep", { pattern: "x", path: "parent" }],
+      ["Glob", { pattern: "parent/*" }],
+      ["Write", { file_path: path.join(e.wt, "dangling") }],
+    ]);
+  });
+
+  test.skipIf(cannotSymlink)("守るフォルダ自体がリンクなら、指す先も拒否", async () => {
+    const e = secretSetup();
+    const real = path.join(e.root, "moved");
+    mkdirSync(real);
+    rmSync(e.remote, { recursive: true });
+    symlink(real, e.remote, "dir");
+    await expectDenied(e, [["Read", { file_path: path.join(real, "key") }]]);
+  });
+
+  // CI の「Security tests ran (Windows)」は、このファイルに飛ばしたテストが 1 件でもあると落ちる。
+  // macOS でしか成り立たないので、skipIf でなく、macOS のときだけ登録する。
+  if (process.platform === "darwin") {
+    test("macOS の別の書き方も拒否", async () => {
+      const e = secretSetup();
+      const vol = (p: string) => {
+        const s = statSync(p);
+        return `/.vol/${s.dev}/${s.ino}`;
+      };
+      await expectDenied(e, [
+        ["Read", { file_path: path.join(e.support, "REMOTE", "KEY") }],
+        ["Read", { file_path: e.key.normalize("NFD") }],
+        ["Read", { file_path: `/System/Volumes/Data${e.key}` }],
+        ["Grep", { pattern: "x", path: `/System/Volumes/Data${e.support}` }],
+        ["Read", { file_path: `${vol(e.remote)}/key` }],
+        ["Read", { file_path: vol(e.key) }],
+        ["Write", { file_path: `${vol(e.remote)}/new` }],
+        ["Grep", { pattern: "x", path: vol(e.support) }],
+        ["Grep", { pattern: "x", path: `${vol(e.remote)}/..` }],
+        ["Write", { file_path: `${vol(e.remote)}/../remote/new` }],
+        ["mcp__fs__read", { path: `${vol(e.remote)}/key` }],
+      ]);
+    });
+  }
+
+  test.skipIf(process.platform !== "win32")("Windows の別の書き方も拒否", async () => {
+    const e = secretSetup();
+    const slash = e.key.replaceAll("\\", "/");
+    const gitBash = `/${slash.slice(0, 1).toLowerCase()}${slash.slice(2)}`;
+    symlinkSync(e.remote, path.join(e.wt, "junction"), "junction");
+    await expectDenied(e, [
+      ["Read", { file_path: e.key }],
+      ["Read", { file_path: slash }],
+      ["Read", { file_path: gitBash }],
+      ["Read", { file_path: `\\\\?\\${e.key}` }],
+      ["Read", { file_path: path.join(e.wt, "junction", "key") }],
+      ["Grep", { pattern: "x", path: e.key.slice(0, 3) }],
+    ]);
+  });
+
+  test.skipIf(process.platform !== "win32")("Windows の共有名、ドライブの無い形、デバイスの形も拒否", async () => {
+    const e = secretSetup();
+    // e.key は一時フォルダの下なので C:\... の形。管理共有が使えなくても、字面で断る
+    const unc = `\\\\localhost\\${e.key.slice(0, 1)}$${e.key.slice(2)}`;
+    await expectDenied(e, [
+      ["Read", { file_path: unc }],
+      // cwd(e.wt)と同じドライブの根からのパス
+      ["Read", { file_path: e.key.slice(2) }],
+      ["Grep", { pattern: "x", path: `\\\\?\\${e.support}` }],
+    ]);
+  });
+
+  test.skipIf(noShortName)("Windows の短い名前も拒否", async () => {
+    const e = secretSetup();
+    await expectDenied(e, [["Read", { file_path: e.key.replace("dev.kukv.tsumugi", "DEVKUK~1.TSU") }]]);
+  });
+
+  test("普段の作業は通る", async () => {
+    const e = secretSetup();
+    await expectAllowed(e, [
+      ["Read", { file_path: path.join(e.wt, "a.txt") }],
+      ["Read", { file_path: `${path.join(e.wt, "a.txt")} ` }],
+      ["Grep", { pattern: "x", path: `${e.wt} ` }],
+      ["mcp__fs__read", { path: `${path.join(e.wt, "a.txt")} ` }],
+      ["Grep", { pattern: "x", path: e.wt }],
+      ["Grep", { pattern: "remote/key" }],
+      ["Glob", { pattern: "**/*.ts" }],
+      ["Read", { file_path: path.join(e.wt, "remote", "a.txt") }],
+      ["Read", { file_path: path.join(e.support, "attachments", "x.png") }],
+      ["Read", { file_path: path.join(e.support, "claude-plugin", "SKILL.md") }],
+      ["Read", { file_path: path.join(e.support, "remote.json") }],
+      ["Bash", { command: "git remote -v" }],
+      ["mcp__x__y", { command: 3, file_path: null }],
+      ["mcp__tsumugi__ws_msg", { to: "lead", text: `調べた結果: ${"あ".repeat(2000)}` }],
+      ["WebFetch", { url: "https://example.com/remote/key", prompt: "読んで" }],
+    ]);
+  });
+});
+
+describe("守るフォルダ: ほかの道具と cwd", () => {
+  test("matcher に無かった道具は、承認の状態とタスクの worktree を引かない", async () => {
+    const e = secretSetup();
+    const boom = async (): Promise<never> => {
+      throw new Error("boom");
+    };
+    const roles: GuardScope[] = [
+      { ...scope(e.wt, "", fspath.newAbs(e.remote)), approved: boom },
+      { ...leadScope(e.root), secret: fspath.newAbs(e.remote), current: boom },
+    ];
+    for (const s of roles) {
+      for (const tool of ["Read", "Grep", "mcp__tsumugi__ws_ls"]) {
+        expect(await checkTool(s, tool, { file_path: path.join(e.wt, "a.txt") }, e.wt)).toEqual({ deny: false });
+      }
+    }
+  });
+
+  test("cwd が絶対パスでなければ拒否", async () => {
+    const wt = tempDir();
+    expect(await checkTool(scope(wt), "Read", { file_path: path.join(wt, "a.txt") }, "wt")).toEqual({
+      deny: true,
+      reason: "tsumugi: ツールの入力が読めません。",
+    });
+  });
+
+  test.skipIf(cannotSymlink)("解けないリンクの輪は拒否", async () => {
+    const wt = tempDir();
+    symlink("b", path.join(wt, "a"));
+    symlink("a", path.join(wt, "b"));
+    for (const tool of ["Read", "mcp__x__y"]) {
+      expect(await checkTool(scope(wt), tool, { file_path: path.join(wt, "a", "x") }, wt)).toEqual({
+        deny: true,
+        reason: "tsumugi: ツールの呼び出しを確認できませんでした。",
+      });
+    }
+  });
+
+  test("長すぎる名前は、解けなくても拒否しない", async () => {
+    const wt = tempDir();
+    const long = "a".repeat(1000);
+    // Windows の一時フォルダは短い名前で渡ることがあり、ある所は OS の realpath で長い名前にそろう
+    expect(await canonicalPath(path.join(wt, long, "x"))).toBe(path.join(await realpath(wt), long, "x"));
   });
 });

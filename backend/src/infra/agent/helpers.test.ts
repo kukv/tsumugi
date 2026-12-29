@@ -81,13 +81,17 @@ export async function newDetachedWorktree(): Promise<fspath.Abs> {
   return wt;
 }
 
+// 守るフォルダの既定の場所(作らない)。
+export const noSecret = fspath.newAbs(path.join(tmpdir(), "tsumugi-guard-none", "remote"));
+
 // worktree と taskDir の範囲を作る。空はゼロ値。spec は承認済みとする。
-export function scope(worktree: string, taskDir = ""): AgentGuard {
+export function scope(worktree: string, taskDir = "", secret = noSecret): AgentGuard {
   return {
     kind: "agent",
     worktree: worktree === "" ? fspath.zeroAbs : fspath.newAbs(worktree),
     taskDir: taskDir === "" ? fspath.zeroAbs : fspath.newAbs(taskDir),
     approved: async () => true,
+    secret,
   };
 }
 
@@ -97,6 +101,7 @@ export function leadScope(taskDir: string, ...worktrees: { own: string[]; agents
   return {
     kind: "lead",
     taskDir: fspath.newAbs(taskDir),
+    secret: noSecret,
     current: async (): Promise<LeadWorktrees> => {
       const w = worktrees[Math.min(i, worktrees.length - 1)];
       i++;
