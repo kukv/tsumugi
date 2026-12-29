@@ -278,8 +278,9 @@ export class Git implements TaskGit {
     this.heads.set(worktree.toString(), { repoDir: h.repoDir, branch: undefined });
   }
 
-  async detach(worktree: fspath.Abs, base: branch.Name): Promise<void> {
-    await this.record(call({ method: "Detach", path: worktree, branch: base }));
+  // detach は worktree を今のコミットのまま detached に戻す(ブランチから降りる)。
+  async detach(worktree: fspath.Abs): Promise<void> {
+    await this.record(call({ method: "Detach", path: worktree }));
     const h = this.heads.get(worktree.toString());
     if (h === undefined) throw new Error(`tasktest: worktree がない: ${worktree.toString()}`);
     this.heads.set(worktree.toString(), { repoDir: h.repoDir, branch: undefined });
