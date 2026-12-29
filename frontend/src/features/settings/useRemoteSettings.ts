@@ -21,7 +21,8 @@ export function useRemoteActions(api: RemoteApi) {
       [remoteKeys.settings, remoteKeys.machines].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
     );
   return {
-    setAccess: useMutation({ mutationFn: (on: boolean) => api.setRemoteAccess(on), onSuccess }),
+    // オンにできなくても、途中までの公開が残ることがあるので、失敗しても取り直す
+    setAccess: useMutation({ mutationFn: (on: boolean) => api.setRemoteAccess(on), onSettled: onSuccess }),
     startPairing: useMutation({ mutationFn: () => api.startPairing() }),
     pair: useMutation({
       mutationFn: ({ host, code }: { host: string; code: string }) => api.pairMachine(host, code),

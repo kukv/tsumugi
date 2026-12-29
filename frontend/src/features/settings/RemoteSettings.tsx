@@ -4,6 +4,7 @@ import type { RemoteApi } from "../../api/remote";
 import { useApp } from "../../app/AppProviders";
 import { machineStateLabel } from "../../app/machines";
 import { useMachines } from "../../app/useMachines";
+import { Banner } from "../../ui/Banner";
 import { Button } from "../../ui/Button";
 import { Card } from "../../ui/Card";
 import { CheckboxGroup } from "../../ui/CheckboxGroup";
@@ -93,7 +94,7 @@ function Fields({
               }}
               disabled={setAccess.isPending}
             />
-            {settings.problem !== "" && <ErrorText>{settings.problem}</ErrorText>}
+            {settings.problem !== "" && <Problem on={settings.on}>{settings.problem}</Problem>}
             {setAccess.isError && <ErrorText>{errorMessage(setAccess.error)}</ErrorText>}
           </div>
 
@@ -149,6 +150,17 @@ function Fields({
         </div>
       )}
     </>
+  );
+}
+
+// 受け付けについての知らせ。オンなら、接続を受けられない失敗として赤い字で出す。
+// オフなら、オンにできない失敗と取り違えないよう、注意の帯にする(オフにはなっているが、公開が残っているなど)
+function Problem({ on, children }: { on: boolean; children: string }) {
+  if (on) return <ErrorText>{children}</ErrorText>;
+  return (
+    <div role="alert">
+      <Banner tone="warning">{children}</Banner>
+    </div>
   );
 }
 

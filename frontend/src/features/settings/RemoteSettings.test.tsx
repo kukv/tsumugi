@@ -137,10 +137,38 @@ test("受け付けを使えない版では、WSL だけを出す。WSL も無け
   expect(screen.queryByText("リモート接続")).toBeNull();
 });
 
-// 保存した設定を読めないときは、オフでも理由が入る
-test.each([true, false])("接続を受けられない理由があれば、受け付けのオンとオフによらず出す: %s", async (on) => {
+test("受け付けはオンなのに接続を受けられていなければ、理由を出す", async () => {
   const problem = "Tailscale につながっていません";
-  open({ remoteSettings: async () => ({ ...sampleRemoteSettings, on, problem }) });
-  expect(await screen.findByText(problem)).toBeTruthy();
-  expect(screen.getByRole("checkbox", { name: "ほかの PC からの接続を許可" })).toHaveProperty("checked", on);
+  open({ remoteSettings: async () => ({ ...sampleRemoteSettings, problem }) });
+  expect((await screen.findByRole("alert")).textContent).toBe(problem);
+  expect(screen.getByRole("checkbox", { name: "ほかの PC からの接続を許可" })).toHaveProperty("checked", true);
+});
+
+test("オフにしても公開が残っていれば、オフのまま理由を出す", async () => {
+  const problem = "公開を消せていません。自動でもう一度試します";
+  let settings = sampleRemoteSettings;
+  const setRemoteAccess = async (on: boolean) => void (settings = { ...settings, on, problem });
+  const user = open({ remoteSettings: async () => settings, setRemoteAccess });
+  const access = await screen.findByRole("checkbox", { name: "ほかの PC からの接続を許可" });
+  expect(screen.queryByRole("alert")).toBeNull();
+  await user.click(access);
+  expect((await screen.findByRole("alert")).textContent).toBe(problem);
+  expect(access).toHaveProperty("checked", false);
+});
+
+test("オンにできず公開も残ったら、できなかった理由と残っている理由を分けて出す", async () => {
+  const refused = "Tailscale の HTTPS が無効です";
+  const problem = "同じポートに別の公開設定があるため、公開を消せていません。Tailscale の設定を確かめてください";
+  let settings: RemoteSettingsView = { ...sampleRemoteSettings, on: false };
+  const user = open({
+    remoteSettings: async () => settings,
+    setRemoteAccess: async () => {
+      settings = { ...settings, problem };
+      throw new ApiError("conflict", refused);
+    },
+  });
+  const access = await screen.findByRole("checkbox", { name: "ほかの PC からの接続を許可" });
+  await user.click(access);
+  await waitFor(() => expect(screen.getAllByRole("alert").map((e) => e.textContent)).toEqual([problem, refused]));
+  expect(access).toHaveProperty("checked", false);
 });

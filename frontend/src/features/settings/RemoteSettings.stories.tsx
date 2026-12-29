@@ -53,6 +53,19 @@ export const 公開できていない: Story = {
   ],
 };
 
+// 受け付けはオフにしたが、公開が残っている
+export const 公開を消せていない: Story = {
+  decorators: [
+    withRemote({
+      remoteSettings: async () => ({
+        ...sampleRemoteSettings,
+        on: false,
+        problem: "公開を消せていません。自動でもう一度試します",
+      }),
+    }),
+  ],
+};
+
 // 受け付けを使えない版で、WSL だけを使える
 export const WSLだけ: Story = {
   decorators: [withRemote({ remoteSettings: async () => ({ ...sampleRemoteSettings, ready: false }) })],
