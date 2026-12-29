@@ -497,9 +497,12 @@ function realNewPath(p: fspath.Abs): string {
 // 包みの writable は worktree のパスそのものだけなので、git にフォルダを mkdir させると、その親(writable の外)への
 // 書き込みが要って拒否される。先に空フォルダを作れば、git は中の .git を書くだけで済む。Linux の bubblewrap も
 // --bind の元が無いと落ちるので、どちらでも先作りが要る。Windows は包まないので何もしない(false)。
-// すでに何か(先回りのリンクも)あれば mkdir が失敗するので弾く。作ったときだけ true を返す(片づけの目印)。
+// 以前は git worktree add が親(タスクのフォルダ)ごと作っていたので、親はここで recursive に用意する。
+// worktree のパス自体は recursive を付けずに作り、すでに何か(先回りのリンクも)あれば mkdir を失敗させて弾く。
+// 作ったときだけ true を返す(片づけの目印)。
 async function preCreateWorktreeDir(p: fspath.Abs): Promise<boolean> {
   if (process.platform !== "linux" && process.platform !== "darwin") return false;
+  await mkdir(path.dirname(p.toString()), { recursive: true });
   await mkdir(p.toString(), { recursive: false });
   if (realOf(p.toString()) !== realNewPath(p)) {
     await rm(p.toString(), { recursive: true, force: true }).catch(() => {});

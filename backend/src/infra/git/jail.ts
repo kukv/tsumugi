@@ -149,8 +149,11 @@ function sbpl(p: string): string {
 // denied は読み取り専用で上書きして閉じる。通信は切らない(鍵や credential helper を通すため)。
 // /dev は --dev で作り直す(null・zero・tty・fd・stdout/stderr などは入る)。--dev-bind で本物の /dev を
 // 見せると、書ける /dev/shm 越しに refs や logs の途中のリンク先へ書かれる余地が残るため。
+// --unshare-pid で pid の名前空間を分け、--proc で新しい名前空間の /proc を見せる。これで、途中のフォルダを
+// /proc/<外のプロセス>/root/… へのリンクにして外へ書く手が塞がる。bwrap が新しい名前空間の pid 1 になるので、
+// 取り消しや時間切れで bwrap を SIGKILL すると、中の git や ssh も名前空間ごと kernel に巻き取られて残らない。
 function bwrapArgs(jail: Jail): string[] {
-  const base = ["--die-with-parent", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc"];
+  const base = ["--die-with-parent", "--unshare-pid", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc"];
   const open = jail.writable.flatMap((p) => ["--bind", p, p]);
   const closed = jail.denied.flatMap((p) => ["--ro-bind-try", p, p]);
   return [...base, ...open, ...closed];

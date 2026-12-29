@@ -150,9 +150,37 @@ describe.skipIf(!onLinux)("TestJailBlocksWritesLinux", () => {
   test("本物の /dev/shm には書けない(--dev で作り直すので bind されない)", async () => {
     const w = tempDir();
     const target = path.join("/dev/shm", `tsumugi-jail-${process.pid}-${Date.now()}`);
-    const r = await writeUnder({ writable: [w], denied: [] }, target);
-    expect(r.code).not.toBe(0);
+    // 包みの中では使い捨ての /dev/shm に書けてしまう(成功しうる)が、それは jail の中だけ。
+    // 本物(ホスト)の /dev/shm には現れないことが守りの本質。--dev-bind なら現れてしまう。
+    await writeUnder({ writable: [w], denied: [] }, target);
     expect(existsSync(target)).toBe(false);
+  });
+
+  test("外のプロセスは /proc から見えない(pid の名前空間を分ける)", async () => {
+    const w = tempDir();
+    const [file = "", ...prefix] = jail.wrap({ writable: [w], denied: [] });
+    // 外のプロセス(テストランナー)の pid が、分けた名前空間の /proc に無ければ、/proc/<外>/root 越しの外書きも塞がる
+    const r = await procRun(file, [
+      ...prefix,
+      "/bin/sh",
+      "-c",
+      `test -e /proc/${process.pid} && echo FOUND || echo GONE`,
+    ]);
+    expect(r.stdout.trim()).toBe("GONE");
+  });
+
+  test("取り消すと、包んだ中のプロセスも残らない", async () => {
+    const w = tempDir();
+    const marker = path.join(w, "survived");
+    const ac = new AbortController();
+    const [file = "", ...prefix] = jail.wrap({ writable: [w], denied: [] });
+    // 中で sleep したあとに marker を書く。取り消しで中まで止まれば、marker は書かれない。
+    const p = procRun(file, [...prefix, "/bin/sh", "-c", `sleep 3; printf x > ${marker}`], { signal: ac.signal });
+    await new Promise((r) => setTimeout(r, 500)); // 中の sleep が走り出すのを待つ
+    ac.abort();
+    await p.catch(() => {}); // 取り消しで reject する
+    await new Promise((r) => setTimeout(r, 3500)); // sleep が終わっていたはずの時間を過ぎるまで待つ
+    expect(existsSync(marker)).toBe(false); // bwrap を止めると名前空間ごと巻き取られ、中の sleep は marker を書けない
   });
 });
 
