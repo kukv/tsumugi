@@ -136,7 +136,7 @@ function rollback(d: Deps, plan: task.SpawnPlan, branched: boolean): Promise<voi
   if (plan.newWorktree) {
     steps.push(() => d.git.removeWorktree(c.repoDir, plan.worktree, true));
   } else if (branched) {
-    steps.push(() => d.git.detach(plan.worktree, c.base));
+    steps.push(() => d.git.detach(plan.worktree));
   }
   if (branched) {
     steps.push(() => d.git.deleteBranchIfMerged(c.repoDir, plan.branch, c.base));

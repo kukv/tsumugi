@@ -16,8 +16,8 @@ export interface Git {
   // undoSwitchCreate は worktree で切ったばかりの b を取り消す。HEAD のコミットとファイルは動かさず、b だけを消す。
   // worktree が b にいなければ、何も変えずに投げる。
   undoSwitchCreate(worktree: fspath.Abs, b: branch.Name, signal?: AbortSignal): Promise<void>;
-  // detach は worktree を origin/<base> の detached に戻す。誰も使っていないチェックアウトの switchCreate を取り消すときに使う。
-  detach(worktree: fspath.Abs, base: branch.Name, signal?: AbortSignal): Promise<void>;
+  // detach は worktree を今のコミットのまま detached に戻す。誰も使っていないチェックアウトの switchCreate を取り消すときに使う。
+  detach(worktree: fspath.Abs, signal?: AbortSignal): Promise<void>;
   dirtiness(worktree: fspath.Abs, signal?: AbortSignal): Promise<task.Dirtiness>;
   // branchDirtiness は worktree が無いときの dirtiness。未コミットは無しとし、b のコミットのうち origin に無いものを数える。
   // b が無ければ 0。
