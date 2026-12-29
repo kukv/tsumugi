@@ -26,9 +26,21 @@ function under(...mounts: Parameters<typeof mountinfo>): string {
   return file;
 }
 
-test("mountinfo から、逃がした空白と日本語を戻して読む", () => {
-  const text = "36 35 98:0 /mnt1 /mnt/a\\040b/\\343\\201\\202 rw master:1 - ext4 /dev/root rw\n";
-  expect(parseMounts(text)).toEqual([{ device: "98:0", root: "/mnt1", point: "/mnt/a b/あ", type: "ext4" }]);
+describe("parseMounts", () => {
+  // カーネルが逃がすのは空白・タブ・改行・\ などだけで、ほかはバイトのまま出す
+  const names: [string, string, string][] = [
+    ["逃がした空白と \\", String.raw`/mnt/a\040b\134040`, String.raw`/mnt/a b\040`],
+    ["生の日本語", "/mnt/共有/絵文字😀", "/mnt/共有/絵文字😀"],
+    ["日本語と逃がした空白", String.raw`/mnt/共有\040フォルダ`, "/mnt/共有 フォルダ"],
+    ["逃がした日本語", String.raw`/mnt/\343\201\202`, "/mnt/あ"],
+    ["先頭の BOM", "\uFEFF/mnt", "\uFEFF/mnt"],
+  ];
+  for (const [title, raw, want] of names) {
+    test(`${title}を戻して読む`, () => {
+      const text = Buffer.from(`36 35 98:0 ${raw} ${raw} rw master:1 - ext4 /dev/root rw\n`).toString("latin1");
+      expect(parseMounts(text)).toEqual([{ device: "98:0", root: want, point: want, type: "ext4" }]);
+    });
+  }
 });
 
 describe.skipIf(process.platform === "win32")("hiddenPlaces", () => {
@@ -125,6 +137,27 @@ describe.skipIf(process.platform === "win32")("hiddenPlaces", () => {
       const got = await hiddenPlaces([secret], undefined, mountinfo(["/", "ext4"], [whole, "ext4"]));
       expect(got).toContain(whole);
       expect(got).toContain(path.join(whole, realpathSync(secret)));
+    });
+
+    test("日本語と空白を含む名前でも、その場所を返す", async () => {
+      const whole = path.join(tempDir(), "全体 を見せる");
+      symlinkSync("/", whole);
+      expect(await hiddenPlaces([], undefined, mountinfo(["/", "ext4"], [whole, "ext4"]))).toEqual([whole]);
+    });
+
+    test("UTF-8 として読めない名前があれば、起動させない", async () => {
+      for (const name of [Buffer.from([0x2f, 0x82, 0xa0]), Buffer.from(String.raw`/\202\240`)]) {
+        const file = mountinfo(["/", "ext4"]);
+        writeFileSync(
+          file,
+          Buffer.concat([readFileSync(file), Buffer.from("36 29 8:1 / "), name, Buffer.from(" rw - ext4 src rw\n")]),
+        );
+        const e = await hiddenPlaces([], undefined, file).catch((err: unknown) => err);
+        expect(e).toBeInstanceOf(ConflictError);
+        expect((e as Error).message).toBe(
+          "いまの状態ではできません: サンドボックスで隠す場所が別のマウントから見えないかを確かめられないため、エージェントを起動できません: UTF-8 として読めない名前のマウントがあります",
+        );
+      }
     });
 
     test("一覧に / が無ければ、起動させない", async () => {

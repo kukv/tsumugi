@@ -32,14 +32,14 @@ export async function hiddenPlaces(
   } catch (e) {
     if (signal?.aborted) throw signal.reason;
     throw new ConflictError(
-      `リモート接続の鍵が別の場所から見えないかを確かめられないため、エージェントを起動できません: ${errorText(e)}`,
+      `サンドボックスで隠す場所が別のマウントから見えないかを確かめられないため、エージェントを起動できません: ${errorText(e)}`,
       { cause: e },
     );
   }
 }
 
 async function look(secrets: readonly string[], mountinfo: string): Promise<string[]> {
-  const mounts = parseMounts(await readFile(mountinfo, "utf8"));
+  const mounts = parseMounts(await readFile(mountinfo, "latin1"));
   if (mounts.length === 0) throw new Error(`${mountinfo} にマウントがありません`);
   const found = await Promise.all(secrets.flatMap((s) => mounts.map((m) => seenIn(m, s, mounts))));
   const out = [...new Set([...(await wholeRoots(mounts, mountinfo)), ...found.flat()])];
@@ -67,7 +67,8 @@ async function wholeRoots(mounts: readonly Mount[], mountinfo: string): Promise<
   return found.flat();
 }
 
-// parseMounts は mountinfo の行(番号 親の番号 装置 元のフォルダ マウントした場所 … - 種類 …)を読む。空白などは \040 の形で入っている。
+// parseMounts は mountinfo の行(番号 親の番号 装置 元のフォルダ マウントした場所 … - 種類 …)を読む。text はバイトのまま(latin1)で渡す。
+// 場所は、空白などだけが \040 の形で、ほかはバイトのまま入っている。UTF-8 として読めなければ投げる(違う場所を隠さないため)。
 export function parseMounts(text: string): Mount[] {
   return text.split("\n").flatMap((line) => {
     const [before = "", after = ""] = line.split(" - ");
@@ -79,7 +80,11 @@ export function parseMounts(text: string): Mount[] {
 
 function unescape(v: string): string {
   const plain = v.replaceAll(/\\([0-7]{3})/g, (_, oct: string) => String.fromCharCode(Number.parseInt(oct, 8)));
-  return Buffer.from(plain, "latin1").toString("utf8");
+  try {
+    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(Buffer.from(plain, "latin1"));
+  } catch (e) {
+    throw new Error("UTF-8 として読めない名前のマウントがあります", { cause: e });
+  }
 }
 
 // below は、at が dir か dir の下なら、dir からの続き(dir そのものは空)を返す。
