@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { linkSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { linkSync, mkdirSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { ConflictError } from "../../../domain/errors";
 import * as fspath from "../../../domain/fspath/fspath";
@@ -32,6 +32,7 @@ describe.skipIf(process.platform === "win32")("plantCommondirs", () => {
 
   const others: [string, (file: string) => void][] = [
     ["別の場所を指す", (f) => writeFileSync(f, "/evil\n")],
+    ["空白の付いた .", (f) => writeFileSync(f, " .")],
     ["空のファイル", (f) => writeFileSync(f, "")],
     ["フォルダ", (f) => mkdirSync(f)],
     [
@@ -42,13 +43,6 @@ describe.skipIf(process.platform === "win32")("plantCommondirs", () => {
       },
     ],
     ["行き先の無いリンク", (f) => symlinkSync(`${f}-none`, f)],
-    [
-      "ほかの名前からも書けるハードリンク",
-      (f) => {
-        writeFileSync(`${f}-real`, ".\n");
-        linkSync(`${f}-real`, f);
-      },
-    ],
   ];
   for (const [title, make] of others) {
     test(`${title}なら、触らずに断る`, async () => {
@@ -61,6 +55,31 @@ describe.skipIf(process.platform === "win32")("plantCommondirs", () => {
       expect(readdirSync(dir)).toEqual(before);
     });
   }
+
+  test("置く途中で落ちた起動の、一時の名前が残っていても、片づけて続ける", async () => {
+    const dir = tempDir();
+    const file = path.join(dir, "commondir");
+    writeFileSync(`${file}.tsumugi-left`, ".\n");
+    linkSync(`${file}.tsumugi-left`, file);
+    await plantCommondirs([fspath.newAbs(dir)]);
+    expect(readdirSync(dir)).toEqual(["commondir"]);
+    expect(statSync(file).nlink).toBe(1);
+  });
+
+  test("ほかの名前からも書けるハードリンクなら、触らずに、理由を出して断る", async () => {
+    const dir = tempDir();
+    const file = path.join(dir, "commondir");
+    writeFileSync(`${file}-real`, ".\n");
+    linkSync(`${file}-real`, file);
+    const e = await plantCommondirs([fspath.newAbs(dir)]).catch((err: unknown) => err);
+    expect(e).toBeInstanceOf(ConflictError);
+    expect((e as Error).message).toBe(
+      new ConflictError(
+        `リポジトリの .git の commondir が、ほかの名前のファイルとつながっているため、エージェントを起動できません。消してから、やり直してください: ${file}`,
+      ).message,
+    );
+    expect(readdirSync(dir).toSorted()).toEqual(["commondir", "commondir-real"]);
+  });
 
   test("置いても、本体の git はふだんどおり動く", async () => {
     isolate();

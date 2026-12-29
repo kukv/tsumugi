@@ -2,10 +2,10 @@
 // commondir は git に別の置き場(hooks や設定)を読ませられるが、本体にはふだん無い。無いまま書き込みを塞ぐと、
 // Claude Code が空の身代わりを置き、そのあいだ本体の git が全部失敗する。そこで、自分自身を指す . を先に置く。
 // 指す先は変わらないが、git rev-parse --git-common-dir は、本体でも相対でなく絶対パスを返すようになる。
-import { link, lstat, readFile, rm, writeFile } from "node:fs/promises";
+import { link, lstat, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import path from "node:path";
 import { ConflictError, errorText } from "../../../domain/errors";
 import type * as fspath from "../../../domain/fspath/fspath";
-import { trimSpace } from "../../../domain/strings";
 
 const self = ".\n";
 // 同時に始まったほかの起動が置き終わるのを待つ回数と間(ミリ秒)。
@@ -31,33 +31,66 @@ export async function plantCommondirs(commonDirs: readonly fspath.Abs[], signal?
 }
 
 async function plant(file: string): Promise<void> {
+  let found: Found = "none";
   for (let i = 0; i < attempts; i++) {
-    const found = await look(file);
+    found = await look(file);
     if (found === "self") return;
+    // 置く途中で落ちた起動が残した、一時の名前を片づける
+    if (found === "linked" && (await dropTemps(file))) continue;
     // 途中の中身を本体の git に見せないよう、書き終えたものを link で置く(もうあれば失敗する)
     if (found === "none" && (await put(file))) continue;
     await Bun.sleep(interval);
+  }
+  if (found === "linked") {
+    throw new ConflictError(
+      `リポジトリの .git の commondir が、ほかの名前のファイルとつながっているため、エージェントを起動できません。消してから、やり直してください: ${file}`,
+    );
   }
   throw new ConflictError(
     `リポジトリの .git に見慣れない commondir があるため、エージェントを起動できません。確認してください: ${file}`,
   );
 }
 
-async function look(file: string): Promise<"none" | "self" | "other"> {
+// linked は、中身は自分の置いたものと同じでも、ほかの名前からも書けるもの(ハードリンク)。
+type Found = "none" | "self" | "linked" | "other";
+
+async function look(file: string): Promise<Found> {
   try {
     const st = await lstat(file);
     // 大きなファイルを読まないよう、長さも見る
-    if (!st.isFile() || st.nlink !== 1 || st.size > self.length) return "other";
-    return trimSpace(await readFile(file, "utf8")) === "." ? "self" : "other";
+    if (!st.isFile() || st.size > self.length) return "other";
+    // git は空白も名前の一部として読むので、丸ごと比べる
+    if (![".", self].includes(await readFile(file, "utf8"))) return "other";
+    return st.nlink === 1 ? "self" : "linked";
   } catch (e) {
     if (code(e) === "ENOENT") return "none";
     throw e;
   }
 }
 
+// dropTemps は、file とつながった一時の名前を消し、消したかを返す。
+async function dropTemps(file: string): Promise<boolean> {
+  const dir = path.dirname(file);
+  const { ino } = await lstat(file, { bigint: true });
+  let dropped = false;
+  for (const name of await readdir(dir)) {
+    if (!name.startsWith(tempPrefix(file))) continue;
+    const at = path.join(dir, name);
+    const st = await lstat(at, { bigint: true }).catch(() => undefined);
+    if (st?.ino !== ino) continue;
+    await rm(at, { force: true });
+    dropped = true;
+  }
+  return dropped;
+}
+
+function tempPrefix(file: string): string {
+  return `${path.basename(file)}.tsumugi-`;
+}
+
 // put は file を置いて true を返す。先に置かれていたら false。
 async function put(file: string): Promise<boolean> {
-  const tmp = `${file}.tsumugi-${crypto.randomUUID()}`;
+  const tmp = path.join(path.dirname(file), tempPrefix(file) + crypto.randomUUID());
   try {
     await writeFile(tmp, self, { flag: "wx", mode: 0o644 });
     await link(tmp, file);
