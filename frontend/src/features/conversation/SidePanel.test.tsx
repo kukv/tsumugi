@@ -31,7 +31,7 @@ function contextList() {
 }
 
 test("見出し「コンテキスト」の下に、全員をツリーの順に名前、割合、棒で 1 行ずつ出す", async () => {
-  renderWithApi(<SidePanel task={task} onOpen={() => {}} />, {
+  renderWithApi(<SidePanel task={task} agent={sampleLead} onOpen={() => {}} />, {
     api: fakeApi({ contextUsage: async () => usage({}) }),
   });
 
@@ -47,7 +47,7 @@ test("見出し「コンテキスト」の下に、全員をツリーの順に�
 });
 
 test("high の行の棒は注意の色にする", async () => {
-  renderWithApi(<SidePanel task={task} onOpen={() => {}} />, {
+  renderWithApi(<SidePanel task={task} agent={sampleLead} onOpen={() => {}} />, {
     api: fakeApi({
       contextUsage: async (id) => usage(id === sampleTeamAgent.id ? { percent: 85, high: true } : {}),
     }),
@@ -63,7 +63,7 @@ test("一度も取れていない行は名前だけを出し、割合と棒を�
   const contextUsage = vi.fn(async (id: string) =>
     id === sampleLead.id ? usage({}) : { known: false, percent: 0, tokens: 0, maxTokens: 0, high: false },
   );
-  renderWithApi(<SidePanel task={task} onOpen={() => {}} />, { api: fakeApi({ contextUsage }) });
+  renderWithApi(<SidePanel task={task} agent={sampleLead} onOpen={() => {}} />, { api: fakeApi({ contextUsage }) });
 
   const list = contextList();
   expect(await list.findByText("42%")).toBeTruthy();
@@ -75,7 +75,7 @@ test("一度も取れていない行は名前だけを出し、割合と棒を�
 test("100% を超えたら割合はそのまま、棒は満タン。行を押すとその会話を開く", async () => {
   const user = userEvent.setup();
   const onOpen = vi.fn();
-  renderWithApi(<SidePanel task={task} onOpen={onOpen} />, {
+  renderWithApi(<SidePanel task={task} agent={sampleLead} onOpen={onOpen} />, {
     api: fakeApi({ contextUsage: async (id) => usage(id === sampleTeamAgent.id ? { percent: 112, high: true } : {}) }),
   });
 
@@ -86,33 +86,27 @@ test("100% を超えたら割合はそのまま、棒は満タン。行を押す
   expect(onOpen).toHaveBeenCalledWith(sampleTeamAgent);
 });
 
-test("実行中のサブエージェントとプロセスを人ごとに分けて出し、行を押すとその会話を開く", async () => {
-  const user = userEvent.setup();
-  const onOpen = vi.fn();
-  const activities = async (id: string): Promise<ActivityView[]> => {
-    if (id === sampleLead.id)
-      return [{ id: "1", kind: "subagent", description: "調査", detail: "Explore", background: true }];
-    if (id === sampleTeamAgent.id)
-      return [{ id: "1", kind: "job", description: "テスト", detail: "bun run test", background: true }];
-    return [];
-  };
-  renderWithApi(<SidePanel task={task} onOpen={onOpen} />, { api: fakeApi({ activities }) });
+test("開いている会話のサブエージェントとプロセスだけを、種類ごとに出す", async () => {
+  const activities = async (id: string): Promise<ActivityView[]> =>
+    id === sampleTeamAgent.id
+      ? [
+          { id: "1", kind: "subagent", description: "調査", detail: "Explore", background: true },
+          { id: "2", kind: "job", description: "テスト", detail: "bun run test", background: true },
+        ]
+      : [{ id: "1", kind: "job", description: "ほかの会話のもの", detail: "ls", background: false }];
+  renderWithApi(<SidePanel task={task} agent={sampleTeamAgent} onOpen={() => {}} />, { api: fakeApi({ activities }) });
 
-  const lead = within(await screen.findByRole("list", { name: "リード の実行中" }));
+  const rows = (name: string) => within(screen.getByRole("list", { name })).getAllByRole("listitem");
+  await screen.findByRole("list", { name: "プロセス" });
   // サブエージェントには「バックグラウンド」を付けない
-  expect(lead.getByRole("button", { name: "サブエージェント 調査 Explore" })).toBeTruthy();
-  const row = within(await screen.findByRole("list", { name: "aurora の実行中" })).getByRole("button", {
-    name: "プロセス テスト バックグラウンド",
-  });
-  expect(row.title).toBe("プロセス\nテスト\nbun run test");
-  // 何も動かしていない人は出さない
-  expect(screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["リード", "aurora"]);
-  await user.click(row);
-  expect(onOpen).toHaveBeenCalledWith(sampleTeamAgent);
+  expect(rows("サブエージェント").map((r) => r.textContent)).toEqual(["調査Explore"]);
+  expect(rows("プロセス").map((r) => r.textContent)).toEqual(["テストバックグラウンド"]);
+  expect(rows("プロセス")[0]?.title).toBe("テスト\nbun run test");
+  expect(screen.queryByText("ほかの会話のもの")).toBeNull();
 });
 
 test("コンテキストの下に、見出し「成果」と成果の行を出す", async () => {
-  renderWithApi(<SidePanel task={task} onOpen={() => {}} />);
+  renderWithApi(<SidePanel task={task} agent={sampleLead} onOpen={() => {}} />);
 
   const panel = screen.getByRole("complementary", { name: "タスクの様子" });
   expect(
@@ -125,7 +119,7 @@ test("コンテキストの下に、見出し「成果」と成果の行を出�
 });
 
 test("ブランチを切った worktree が無いタスクでは、見出し「成果」を出さない", () => {
-  renderWithApi(<SidePanel task={sampleLeadTask} onOpen={() => {}} />);
+  renderWithApi(<SidePanel task={sampleLeadTask} agent={sampleLead} onOpen={() => {}} />);
 
   expect(screen.getByRole("heading", { name: "コンテキスト" })).toBeTruthy();
   expect(screen.queryByRole("heading", { name: "成果" })).toBeNull();
