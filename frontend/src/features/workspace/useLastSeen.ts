@@ -55,6 +55,11 @@ export function useLastSeen() {
     [],
   );
 
+  // PC だけを移る。その PC で最後に見ていたものを出す
+  const seeMachine = useCallback(
+    (machine: string) => setState((prev) => (prev.machine === machine ? prev : { ...prev, machine })),
+    [],
+  );
   const seeTask = useCallback(
     (machine: string, task: TaskView, agent: AgentView | null) =>
       update(machine, machine, (seen) => ({
@@ -80,6 +85,7 @@ export function useLastSeen() {
   return {
     lastMachine: state.machine,
     seenOf: (machine: string) => state.seen[machine] ?? load(machine),
+    seeMachine,
     seeTask,
     seeWorkspace,
     leaveWorkspace,

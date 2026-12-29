@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 import { ApiError, type MachineView, type RemoteSettingsView } from "../../api/client";
 import type { RemoteApi } from "../../api/remote";
+import { pending } from "../../testing/fakeApi";
 import { fakeRemote, sampleLocal, sampleRemoteSettings, sampleWindows, sampleWsl } from "../../testing/fakeRemote";
 import { renderWithApi } from "../../testing/render";
 import { RemoteSettings } from "./RemoteSettings";
@@ -10,8 +11,8 @@ import { RemoteSettings } from "./RemoteSettings";
 afterEach(() => vi.useRealTimers());
 
 function open(api: Partial<RemoteApi> = {}, machines: MachineView[] = [sampleLocal, sampleWindows, sampleWsl]) {
-  renderWithApi(<RemoteSettings />, { remote: fakeRemote({ machines, api }) });
-  return userEvent.setup();
+  const { unmount } = renderWithApi(<RemoteSettings />, { remote: fakeRemote({ machines, api }) });
+  return { ...userEvent.setup(), unmount };
 }
 
 const button = (name: string) => screen.findByRole("button", { name });
@@ -112,4 +113,34 @@ test("ディストリビューションが無ければ WSL の欄を出さない
   open({ remoteSettings: async () => ({ ...sampleRemoteSettings, distros: [] }) });
   await button("PC を追加");
   expect(screen.queryByRole("group", { name: "WSL" })).toBeNull();
+});
+
+test("読み込み中は、欄を出すかがまだ分からないので何も出さない", async () => {
+  const remoteSettings = vi.fn<RemoteApi["remoteSettings"]>(pending);
+  open({ remoteSettings });
+  await waitFor(() => expect(remoteSettings).toHaveBeenCalled());
+  expect(screen.queryByText("リモート接続")).toBeNull();
+});
+
+test("受け付けを使えない版では、WSL だけを出す。WSL も無ければ欄ごと出さない", async () => {
+  const wslOnly = open({ remoteSettings: async () => ({ ...sampleRemoteSettings, ready: false }) });
+  expect(await screen.findByRole("checkbox", { name: "Ubuntu" })).toBeTruthy();
+  expect(screen.queryByRole("checkbox", { name: "ほかの PC からの接続を許可" })).toBeNull();
+  expect(screen.queryByText("この PC を操作できる PC")).toBeNull();
+  expect(screen.queryByText("この PC から操作する PC")).toBeNull();
+  wslOnly.unmount();
+
+  const remoteSettings = vi.fn(async () => ({ ...sampleRemoteSettings, ready: false, distros: [] }));
+  open({ remoteSettings });
+  await waitFor(() => expect(remoteSettings).toHaveBeenCalled());
+  await act(async () => {});
+  expect(screen.queryByText("リモート接続")).toBeNull();
+});
+
+// 保存した設定を読めないときは、オフでも理由が入る
+test.each([true, false])("接続を受けられない理由があれば、受け付けのオンとオフによらず出す: %s", async (on) => {
+  const problem = "Tailscale につながっていません";
+  open({ remoteSettings: async () => ({ ...sampleRemoteSettings, on, problem }) });
+  expect(await screen.findByText(problem)).toBeTruthy();
+  expect(screen.getByRole("checkbox", { name: "ほかの PC からの接続を許可" })).toHaveProperty("checked", on);
 });
