@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import path from "node:path";
 import { settle } from "../app/apptest/settle";
 import * as attentiontest from "../app/attention/attentiontest/fake";
@@ -132,6 +132,25 @@ describe("setRemote", () => {
 
     await e.s.setRemote(false);
     expect((await e.s.settings()).remote).toBe(false);
+  });
+
+  test("オフの保存に失敗しても、止まっているので settings はオフ", async () => {
+    const e = newEnv([], [], []);
+    const saved = new InMemoryRemote();
+    const st = new SettingsService({
+      r: e.settings,
+      remote: saved,
+      remoteSwitch: e.deps.remote,
+      d: new EnsureDirs(),
+      importer: e.deps.workspaces,
+    });
+    const s = new Service({ ...e.deps, settings: st });
+    await s.setRemote(true);
+    spyOn(saved, "save").mockRejectedValue(new Error("disk full"));
+
+    await expect(s.setRemote(false)).rejects.toThrow("disk full");
+
+    expect((await s.settings()).remote).toBe(false);
   });
 });
 

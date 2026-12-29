@@ -62,6 +62,10 @@ class FakeSwitch implements RemoteSwitch {
     this.running = false;
     this.log.push("stop");
   }
+
+  isOn(): boolean {
+    return this.running;
+  }
 }
 
 // save を gate が開くまで待たせる RemoteRepository。呼ばれた順を log に残す。

@@ -33,8 +33,8 @@ export class Service {
     return this.deps.r.load(signal);
   }
 
-  // リモート接続がオンかを返す。読めなければ、ログに残してオフにする
-  // (投げると settings の要求ごと失敗し、アプリの最初の画面が開かないため)。
+  // 保存したオンオフを返す。起動のときに、始めるかを決めるのに使う。
+  // 読めなければ、ログに残してオフにする(投げると起動に失敗するため)。
   async remoteEnabled(signal?: AbortSignal): Promise<boolean> {
     try {
       return await this.deps.remote.load(signal);
@@ -42,6 +42,12 @@ export class Service {
       console.warn("リモート接続の設定を読めないので、オフにします", { err: errorText(e) });
       return false;
     }
+  }
+
+  // リモート接続がいまオンか。保存した値ではなく、動いているかを返す
+  // (動かすあいだにファイルが変わることも、オフの保存に失敗することもあるため)。
+  remoteOn(): boolean {
+    return this.deps.remoteSwitch.isOn();
   }
 
   // リモート接続を切り替える。オフは保存を待たずに止め、オンは保存してから始める。

@@ -244,7 +244,7 @@ function flows(open: () => Promise<Net>) {
     expect(await b.until((v) => v.peers.length === 0)).toEqual(empty);
     unchanged(a, beforeA, false);
     unchanged(b, beforeB, true);
-    expectNotLogged(secrets);
+    expectNotLogged(name === "" ? secrets : [...secrets, name]);
   });
 
   test("つながらないときも、コードと合言葉とアドレスをログに出さない", async () => {
@@ -282,6 +282,31 @@ function flows(open: () => Promise<Net>) {
 
     expect(await b.until((v) => v.peers.length === 0)).toEqual(empty);
   });
+
+  for (const [what, text] of [
+    ["オフに書き換わって", JSON.stringify({ enabled: false })],
+    ["壊れて", "x"],
+  ] as const) {
+    test(`オンの間に remote.json が${what}も、settings は動いているかを返し、オフにすると止まる`, async () => {
+      const n = await open();
+      const a = await boot(supportDir(true), n.a);
+      const b = await boot(supportDir(true), n.b);
+      const offered = await issue(a);
+      writeFileSync(path.join(a.dir, "remote.json"), text);
+      const shown = async () => {
+        const got = await a.c.handlers.settings(undefined);
+        return got.ok ? got.value.remote : got.error.message;
+      };
+
+      expect(await shown()).toBe(true);
+      expect(await a.c.handlers.setRemote({ on: false })).toEqual({ ok: true, value: undefined });
+
+      expect(await shown()).toBe(false);
+      const got = await b.c.handlers.connectRemote({ address: n.address, code: offered.code });
+      expect(got.ok ? "ok" : got.error.code).toBe("conflict");
+      // Windows は、閉じたポートへの接続が断られるまで数秒かかる
+    }, 20_000);
+  }
 
   // 初期値(remote.json が無い)と、オフで保存したあと
   for (const saved of [undefined, false]) {

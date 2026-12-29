@@ -403,7 +403,7 @@ export class Service {
       repoRoots: st.locations?.repoRoots.map((r) => r.toString()) ?? [],
       workspaceRoot: st.locations?.workspaceRoot.toString() ?? "",
       ready: st.ready(),
-      remote: await this.d.settings.remoteEnabled(),
+      remote: this.d.settings.remoteOn(),
     };
   }
 

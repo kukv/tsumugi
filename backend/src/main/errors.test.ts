@@ -152,7 +152,7 @@ describe("TestErrorMarshalerUsesCurrentRoots", () => {
       new settingsService.Service({
         r: st,
         remote: new InMemoryRemote(),
-        remoteSwitch: { start: () => {}, stop: () => {} },
+        remoteSwitch: { start: () => {}, stop: () => {}, isOn: () => false },
         d: noDirs,
         importer: noImporter,
       }),
