@@ -91,6 +91,7 @@ export type TsumugiRPC = {
       renameWorkspace: Request<{ name: string; title: string }, void>;
       settings: Request<undefined, SettingsView>;
       saveLocations: Request<{ input: LocationsInput }, void>;
+      setRemote: Request<{ on: boolean }, void>;
       checkLocation: Request<{ path: string }, LocationView>;
       suggestedRepoRoot: Request<undefined, string>;
       pickFolder: Request<undefined, string>;

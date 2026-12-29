@@ -123,6 +123,18 @@ describe("saveLocations", () => {
   });
 });
 
+describe("setRemote", () => {
+  test("切り替えた値が settings に出る", async () => {
+    const e = newEnv([], [], []);
+
+    await e.s.setRemote(true);
+    expect((await e.s.settings()).remote).toBe(true);
+
+    await e.s.setRemote(false);
+    expect((await e.s.settings()).remote).toBe(false);
+  });
+});
+
 // エージェントの repo は置き場所からの見出し、repoPath は本体の絶対パス
 describe("TestServiceTreeUsesLabel", () => {
   test("ServiceTreeUsesLabel", async () => {
@@ -400,7 +412,7 @@ describe("TestServiceSettings", () => {
         importer: deps.workspaces,
       }),
     });
-    expect(await s.settings()).toEqual({ repoRoots: [], workspaceRoot: "", ready: false });
+    expect(await s.settings()).toEqual({ repoRoots: [], workspaceRoot: "", ready: false, remote: false });
   });
 });
 

@@ -73,6 +73,7 @@ export function createElectrobunApi(request: Request): Api {
     renameWorkspace: (name, title) => call(request, "renameWorkspace", { name, title }),
     settings: () => call(request, "settings", undefined),
     saveLocations: (input) => call(request, "saveLocations", { input }),
+    setRemote: (on) => call(request, "setRemote", { on }),
     checkLocation: (path) => call(request, "checkLocation", { path }),
     suggestedRepoRoot: () => call(request, "suggestedRepoRoot", undefined),
     pickFolder: () => call(request, "pickFolder", undefined),

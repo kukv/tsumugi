@@ -231,10 +231,12 @@ export type PullRequestView = {
 // SettingsView は設定。
 // repoRoots と workspaceRoot は置き場所(未設定なら空)、ready は置き場所が決まっていて、ワークスペースとタスクを作れるか。
 // ready が false の間、画面は初回の設定画面だけを出す。
+// remote は別の PC の tsumugi とつなぐ機能(開発中)がオンか。
 export type SettingsView = {
   repoRoots: string[];
   workspaceRoot: string;
   ready: boolean;
+  remote: boolean;
 };
 
 // LocationsInput は置き場所を保存するときの入力。どれも絶対パス。

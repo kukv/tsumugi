@@ -171,9 +171,10 @@ const wiring: { [K in keyof Api]: Case<K> } = {
   settings: {
     args: [],
     params: undefined,
-    value: { repoRoots: ["repoRoot"], workspaceRoot: "workspaceRoot", ready: true },
+    value: { repoRoots: ["repoRoot"], workspaceRoot: "workspaceRoot", ready: true, remote: true },
   },
   saveLocations: { args: [locations], params: { input: locations }, value: undefined },
+  setRemote: { args: [true], params: { on: true }, value: undefined },
   checkLocation: { args: ["path"], params: { path: "path" }, value: { exists: true, repos: 2 } },
   suggestedRepoRoot: { args: [], params: undefined, value: "root" },
   pickFolder: { args: [], params: undefined, value: "folder" },
