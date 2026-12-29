@@ -1019,7 +1019,9 @@ describe.skipIf(process.platform === "win32")("TestHostGitStopsAgentWritableHook
   ): Promise<string[]> {
     const { origin, clone } = await newOriginAndClone();
     const hooks = path.join(tempDir(), "hooks");
-    const marks = path.join(tempDir(), "marks");
+    // 印の置き場は clone の .git の下(包みが書ける場所)に置く。fetch は包みの中で流れるので、
+    // tempDir の下だと、動いたフックが印を書けず「動いていない」と誤判定する。
+    const marks = path.join(clone.toString(), ".git", "marks");
     hooksDirAll(hooks, marks);
     await gitT(clone.toString(), "config", "core.hooksPath", hooks);
     const g = new Git(undefined, undefined, async () => (writable ? [hooks] : [tempDir()]));
