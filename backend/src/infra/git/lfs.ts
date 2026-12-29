@@ -5,10 +5,13 @@ import { lstat, open } from "node:fs/promises";
 import path from "node:path";
 import { ConflictError, quote } from "../../domain/errors";
 import type * as fspath from "../../domain/fspath/fspath";
+import { equalFold } from "../../domain/strings";
 
 // ポインタの大きさの上限。git-lfs は、これより大きいファイルをポインタとして読まない。
 const maxPointer = 1024;
 
+// 元にするコミットのファイル 1 つ。LFS でなければ pointer は undefined。
+type Entry = { readonly file: string; readonly pointer: Pointer | undefined };
 type Pointer = { readonly oid: string; readonly size: number; readonly text: string };
 
 // checkLfs は、store にあるポインタを全部読み、worktree の同じパスのファイルの大きさと sha256 を比べる。違えば投げる。
@@ -24,25 +27,45 @@ export async function checkLfs(
   const pointers = await readPointers(git);
   if (pointers.size === 0) return;
   const skipped: string[] = [];
-  const wrong: string[] = [];
-  for (const entry of (await git(["ls-tree", "-r", "-z", sha])).split("\0")) {
+  const wrong: Entry[] = [];
+  const entries = (await git(["ls-tree", "-r", "-z", sha])).split("\0").flatMap((line): Entry[] => {
+    // <モード> <種類> <object>\t<パス>
+    const m = /^(\d+) blob ([0-9a-f]+)\t(.+)$/s.exec(line);
+    if (m?.[1] === undefined || m[2] === undefined || m[3] === undefined) return [];
+    // リンク(120000)は LFS にならない
+    const pointer = m[1].startsWith("100") ? pointers.get(m[2]) : undefined;
+    return [{ file: Buffer.from(m[3], "latin1").toString("utf8"), pointer }];
+  });
+  const at = (e: Entry) => path.join(worktree.toString(), e.file);
+  for (const e of entries) {
     signal?.throwIfAborted();
-    // <モード> <種類> <object>\t<パス>。リンク(120000)は LFS にならない
-    const m = /^100\d{3} blob ([0-9a-f]+)\t(.+)$/s.exec(entry);
-    const pointer = pointers.get(m?.[1] ?? "");
-    if (pointer === undefined || m?.[2] === undefined) continue;
-    const file = Buffer.from(m[2], "latin1").toString("utf8");
-    if (/^ext-\d/m.test(pointer.text)) skipped.push(file);
-    else if (!(await matches(path.join(worktree.toString(), file), pointer, signal))) wrong.push(file);
+    if (e.pointer === undefined) continue;
+    if (/^ext-\d/m.test(e.pointer.text)) skipped.push(e.file);
+    else if (!(await matches(at(e), e.pointer, signal))) wrong.push(e);
+  }
+  // 大文字と小文字などだけが違うパスは、区別しないファイルシステムでは同じ 1 つのファイルになり、どれか 1 つの中身だけが残る
+  const failed: string[] = [];
+  for (const e of wrong) {
+    const same: Entry[] = [];
+    for (const o of entries) {
+      if (o !== e && equalFold(o.file.normalize("NFC"), e.file.normalize("NFC")) && (await sameFile(at(o), at(e))))
+        same.push(o);
+    }
+    let ok = false;
+    for (const o of same) ok ||= o.pointer !== undefined && (await matches(at(o), o.pointer, signal));
+    if (ok) continue;
+    // 重なる相手が LFS でなければ、残った中身がどちらのものかを比べられない
+    if (same.some((o) => o.pointer === undefined)) skipped.push(e.file);
+    else failed.push(e.file);
   }
   if (skipped.length > 0) {
-    console.warn("lfs.extension を使うファイルは、中身を確かめられません", { sha, files: skipped.slice(0, 20) });
+    console.warn("中身を確かめられない LFS のファイルがあります", { sha, files: skipped.slice(0, 20) });
   }
-  if (wrong.length === 0) return;
-  console.error("LFS のファイルの中身が、元にするコミットと違います", { sha, files: wrong });
-  const more = wrong.length > 1 ? ` ほか ${wrong.length - 1} 件` : "";
+  if (failed.length === 0) return;
+  console.error("LFS のファイルの中身が、元にするコミットと違います", { sha, files: failed });
+  const more = failed.length > 1 ? ` ほか ${failed.length - 1} 件` : "";
   throw new ConflictError(
-    `LFS のファイルの中身が、元にするコミットと違います: ${quote(wrong[0] ?? "")}${more}。リポジトリの本体で git lfs fsck を実行してから、やり直してください`,
+    `LFS のファイルの中身が、元にするコミットと違います: ${quote(failed[0] ?? "")}${more}。リポジトリの本体で git lfs fsck を実行してから、やり直してください`,
   );
 }
 
@@ -74,6 +97,12 @@ async function readPointers(git: (args: readonly string[], stdin?: string) => Pr
     if (oid !== undefined && bytes !== undefined) found.set(id, { oid, size: Number(bytes), text });
   }
   return found;
+}
+
+// sameFile は、a と b が同じ 1 つのファイルかを返す。
+async function sameFile(a: string, b: string): Promise<boolean> {
+  const [x, y] = await Promise.all([lstat(a, { bigint: true }), lstat(b, { bigint: true })]);
+  return x.dev === y.dev && x.ino === y.ino;
 }
 
 // matches は、file の中身がポインタの指すものか、ポインタそのものかを返す。リンクはたどらず、大きさが合ったときだけ全部を読む。

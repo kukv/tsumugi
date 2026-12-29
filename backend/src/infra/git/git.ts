@@ -22,6 +22,8 @@ import * as outcomeImpl from "./outcome";
 export const remote = "origin";
 // fetchTimeout は git fetch を待つ上限。ネットワークが詰まってもタスクの作成が終わるようにする。
 const fetchTimeout = 60_000;
+// missingTimeout は、部分 clone で足りないファイルの中身を取るのを待つ上限。全部のファイルを取ることがあるので、fetchTimeout より長くする。
+const missingTimeout = 300_000;
 // gitDirsTimeout は git の置き場を引く git rev-parse を待つ上限。起動が止まったままにならないようにする。
 const gitDirsTimeout = 10_000;
 // noReplace は refs/replace を無効にする。base の object を別の中身に差し替えられないようにする。
@@ -98,11 +100,16 @@ export class Git implements apptask.Git, appoutcome.Git {
     env: Readonly<Record<string, string>>,
     args: readonly string[],
     signal?: AbortSignal,
+    stdin?: string,
   ): Promise<string> {
     const withFsmon = { ...env, ...configEnv([["core.fsmonitor", ""]], env) };
     let r: proc.RunResult;
     try {
-      r = await this.jailer.run(scope, "git", args, { env: withFsmon, signal });
+      r = await this.jailer.run(scope, "git", args, {
+        env: withFsmon,
+        signal,
+        ...(stdin === undefined ? {} : { stdin }),
+      });
     } catch (e) {
       if (signal?.aborted) throw e;
       throw new Error(`git ${args.join(" ")}: ${errorText(e)}: `, { cause: e });
@@ -144,11 +151,17 @@ export class Git implements apptask.Git, appoutcome.Git {
   // エージェントの書ける場所を指すものは止める(hostConfigOff)。サブモジュールの中までは見ない
   // (--no-recurse-submodules。modules を塞ぐので、潜ると失敗する)。ssh は ControlMaster=no を足す
   // (包みの中では master を新しく張れないため。既につながっている master はそのまま使える)。
-  private async runFetch(repoDir: fspath.Abs, extra: readonly string[], signal?: AbortSignal): Promise<void> {
+  // more は、足りない object を取るときに足す設定と標準入力。
+  private async runFetch(
+    repoDir: fspath.Abs,
+    extra: readonly string[],
+    signal: AbortSignal | undefined,
+    more?: { readonly config: readonly [string, string][]; readonly stdin: string },
+  ): Promise<void> {
     await this.guardNetworkConfig(repoDir, signal);
     const scope = await this.commonJail(repoDir, true, signal);
     const env = {
-      ...configEnv(await this.hostConfigOff(repoDir, signal)),
+      ...configEnv([...(await this.hostConfigOff(repoDir, signal)), ...(more?.config ?? [])]),
       ...(await sshControlMasterOff(repoDir, signal)),
     };
     const args = [
@@ -160,7 +173,8 @@ export class Git implements apptask.Git, appoutcome.Git {
       remote,
       ...extra,
     ];
-    await this.writeGit(scope, env, args, withTimeout(signal, fetchTimeout));
+    // more のときの上限は、呼ぶ側が signal に付ける
+    await this.writeGit(scope, env, args, more === undefined ? withTimeout(signal, fetchTimeout) : signal, more?.stdin);
   }
 
   // defaultBranch は origin に直に聞いて(ls-remote --symref HEAD)デフォルトブランチを返す。
@@ -275,23 +289,39 @@ export class Git implements apptask.Git, appoutcome.Git {
   }
 
   // fillStore は、本体から sha のコミット 1 つ分を store に写す。store だけを書ける包みで流す。
-  // 部分 clone では、写す元の git が足りない分を origin から取って本体に書くので、fetch と同じだけ開ける。
   private async fillStore(store: string, repoDir: fspath.Abs, sha: string, signal?: AbortSignal): Promise<void> {
     const partial = (await configEntries(repoDir, "remote", signal)).some(([key]) => key.endsWith(".promisor"));
-    const own: jail.Jail = { writable: [realOf(store)], denied: [] };
-    let scope = own;
-    let ssh = {};
-    if (partial) {
-      // 写す元の git は origin とつなぐので、始めの断りに頼らず、流す直前にも見る
-      await this.guardNetworkConfig(repoDir, signal);
-      const common = await this.commonJail(repoDir, true, signal);
-      scope = { writable: [...own.writable, ...common.writable], denied: common.denied };
-      ssh = await sshControlMasterOff(repoDir, signal);
-    }
+    if (partial) await this.fetchMissing(repoDir, sha, signal);
+    const scope: jail.Jail = { writable: [realOf(store)], denied: [] };
     const off: [string, string][] = [["core.fsmonitor", ""], ...(await hooksOff(repoDir, signal))];
-    await basestore.fill(store, repoDir, sha, partial, off, (env, args) =>
-      this.jailer.run(scope, "git", args, { env: { ...env, ...ssh }, signal }),
-    );
+    await basestore.fill(store, repoDir, sha, off, (env, args) => this.jailer.run(scope, "git", args, { env, signal }));
+  }
+
+  // fetchMissing は、部分 clone の本体に、sha のコミット 1 つ分で足りない object を origin から取っておく。
+  // git に任せて途中で取らせると、フックを止める設定が届かない git が取りに行くので、ほかの fetch と同じ守りで先に取る。
+  // tree が無いとその先が分からないので、足りないものが無くなるまでくり返す。残れば、あとの写しが失敗する。
+  private async fetchMissing(repoDir: fspath.Abs, sha: string, signal?: AbortSignal): Promise<void> {
+    const limited = withTimeout(signal, missingTimeout);
+    for (let round = 0; round < 10; round++) {
+      const list = ["-C", repoDir.toString(), "rev-list", "--objects", "--no-walk", "--missing=print", sha];
+      const out = await runEnv({ ...noReplace, GIT_NO_LAZY_FETCH: "1" }, list, signal);
+      const missing = out.split("\n").flatMap((line) => (line.startsWith("?") ? [line.slice(1)] : []));
+      if (missing.length === 0) return;
+      try {
+        await this.runFetch(repoDir, ["--no-filter", "--no-tags", "--no-auto-maintenance", "--stdin"], limited, {
+          config: [["fetch.negotiationAlgorithm", "noop"]],
+          stdin: missing.map((id) => `${id}\n`).join(""),
+        });
+      } catch (e) {
+        if (signal?.aborted || e instanceof ConflictError) throw e;
+        console.error("部分 clone で足りない object を取れません", { sha, count: missing.length, err: errorText(e) });
+        const late = limited.aborted ? `(${missingTimeout / 60_000} 分で終わりませんでした)` : "";
+        throw (
+          basestore.noSpace(e) ??
+          new ConflictError(`足りないファイルの中身を origin から取れません${late}`, { cause: e })
+        );
+      }
+    }
   }
 
   // expand は、store の object だけを読んで、path に sha の detached の worktree を作る。
@@ -302,13 +332,12 @@ export class Git implements apptask.Git, appoutcome.Git {
     store: string,
     signal?: AbortSignal,
   ): Promise<void> {
-    // LC_MESSAGES は、空き容量の不足を標準エラーから見分けるため。filter の文字の扱いを変えないよう、LC_ALL は使わない。
     // 部分 clone でも、展開の途中で origin に取りに行かせない(要る object は置き場にそろっている)。
     const fromStore = {
       ...noReplace,
       GIT_OBJECT_DIRECTORY: `${store}/objects`,
       GIT_NO_LAZY_FETCH: "1",
-      LC_MESSAGES: "C",
+      ...plainMessages(),
     };
     // worktree の admin(共通の置き場の worktrees/<名前>)と .git ファイルの作成だけ包む。
     // 展開(checkout)は包まない: 利用者の LFS・filter・post-checkout フックがキャッシュやホームに書くため。
@@ -989,6 +1018,15 @@ function symrefBranch(out: string): string | undefined {
   return undefined;
 }
 
+// plainMessages は、git の文だけを英語にする環境変数。標準エラーから、書けなかった理由を見分けるため。
+// filter の文字の扱いは変えない。LC_ALL はほかの LC_* より強いので、あれば空にして、値をほかの LC_* に移す。
+function plainMessages(): Record<string, string> {
+  const all = process.env["LC_ALL"] ?? "";
+  if (all === "") return { LC_MESSAGES: "C" };
+  const rest = ["LC_CTYPE", "LC_COLLATE", "LC_TIME", "LC_NUMERIC", "LC_MONETARY"].map((k) => [k, all] as const);
+  return { LC_ALL: "", ...Object.fromEntries(rest), LC_MESSAGES: "C" };
+}
+
 // readStore は、展開に使った置き場の中を読む git を流して、標準出力を latin1 で返す(cat-file --batch を長さで切り分けるため)。
 async function readStore(
   store: string,
@@ -996,7 +1034,7 @@ async function readStore(
   stdin: string | undefined,
   signal?: AbortSignal,
 ): Promise<string> {
-  const r = await proc.run("git", ["-C", store, ...args], {
+  const r = await proc.run("git", [`--git-dir=${store}`, ...args], {
     env: noReplace,
     signal,
     ...(stdin === undefined ? {} : { stdin }),
@@ -1009,14 +1047,14 @@ async function readStore(
 // requireWritten は、展開で全部のファイルが書けたことを確かめる。書けないファイルがあっても、checkout は終了コード 0 で終わる。
 // 途中まで書けたファイルは一覧に出ないので、checkout の標準エラー(stderr)で見分ける。filter も標準エラーに書くので、git の文だけを見る。
 async function requireWritten(worktree: fspath.Abs, stderr: string, signal?: AbortSignal): Promise<void> {
-  const lost = basestore.noSpace(stderr);
-  if (lost !== undefined) throw lost;
   const args = ["--no-optional-locks", "-C", worktree.toString(), "ls-files", "--deleted", "-z"];
   const listed = await runEnv(configEnv([["core.fsmonitor", ""]]), args, signal);
   const missing = listed.split("\0").filter((f) => f !== "");
   const partly = [...stderr.matchAll(/^error: unable to write file (.+)$/gm)].map((m) => m[1] ?? "");
   if (missing.length === 0 && partly.length === 0) return;
   console.error("worktree に書けなかったファイルがあります", { worktree: worktree.toString(), missing, stderr });
+  const lost = basestore.noSpace(stderr);
+  if (lost !== undefined) throw lost;
   const files = partly.length > 0 ? partly : missing;
   const names = files.slice(0, 3).map((f) => quote(f));
   const more = files.length > names.length ? ` ほか ${files.length - names.length} 件` : "";

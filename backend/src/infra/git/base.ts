@@ -47,36 +47,38 @@ export async function sweep(dir: fspath.Abs): Promise<void> {
 }
 
 // fill は、本体 repo から sha のコミット 1 つ分だけを store に写し、写したものが sha そのものであることを確かめる。
-// git は store だけを書ける包みで流す関数。部分 clone なら、写す元の git に、足りない分を origin から取らせる(partial)。
+// git は store だけを書ける包みで流す関数。写す元の git には、足りない分を origin から取らせない。その git には
+// off(フックを止める設定)が届かないため(環境変数の設定は、git が別のリポの git を起こすときに消す)。
+// store は --git-dir で渡す。-C では、利用者の safe.bareRepository=explicit で断られる。
 export async function fill(
   store: string,
   repo: fspath.Abs,
   sha: string,
-  partial: boolean,
   off: readonly [string, string][],
   git: (env: Readonly<Record<string, string>>, args: readonly string[]) => Promise<RunResult>,
 ): Promise<void> {
-  const env = { LC_ALL: "C", ...configEnv(off), ...(partial ? { GIT_NO_LAZY_FETCH: "0" } : {}) };
+  const env = { LC_ALL: "C", GIT_NO_LAZY_FETCH: "1", ...configEnv(off) };
   const step = async (...args: string[]) => {
     const r = await git(env, args);
     if (r.code === 0) return r.stdout;
-    console.error("元にするコミットを写せません", { sha, sub: args[2], code: r.code, stderr: r.stderr });
+    console.error("元にするコミットを写せません", { sha, args, code: r.code, stderr: r.stderr });
     throw noSpace(r.stderr) ?? unverified();
   };
   const format = sha.length === 64 ? "sha256" : "sha1";
-  await step("-C", store, "init", "--quiet", "--bare", "--template=", `--object-format=${format}`);
+  await step("init", "--quiet", "--bare", "--template=", `--object-format=${format}`, store);
+  const at = `--git-dir=${store}`;
   // 送り手は版 2 でないと SHA の名指しに答えない。手元のパスからの取得は、利用者の設定で止めてあっても通す
   const allow = ["-c", "protocol.version=2", "-c", "protocol.file.allow=always"];
   const keep = ["--no-tags", "--no-write-fetch-head", "--no-recurse-submodules", "--no-auto-maintenance"];
   const from = [repo.toString(), `${sha}:${baseRef}`];
-  await step("-C", store, ...allow, "fetch", "--quiet", "--depth=1", ...keep, ...from);
-  const got = trimSpace(await step("-C", store, "rev-parse", "--verify", `${baseRef}^{commit}`));
+  await step(at, ...allow, "fetch", "--quiet", "--depth=1", ...keep, ...from);
+  const got = trimSpace(await step(at, "rev-parse", "--verify", `${baseRef}^{commit}`));
   if (got !== sha) {
     console.error("写したコミットが、origin に聞いたものと違います", { sha, got });
     throw unverified();
   }
 }
 
-function unverified(): ConflictError {
+export function unverified(): ConflictError {
   return new ConflictError("元にするコミットの内容を確かめられません");
 }

@@ -352,6 +352,119 @@ describe.skipIf(process.platform === "win32")("部分 clone での origin との
   );
 });
 
+describe.skipIf(process.platform === "win32")("部分 clone で足りない object を取るとき", () => {
+  async function partial() {
+    const { origin } = await newOriginAndClone();
+    await gitT(origin.toString(), "config", "uploadpack.allowFilter", "true");
+    const repo = path.join(tempDir(), "partial");
+    const url = Bun.pathToFileURL(origin.toString()).href;
+    await gitT(tempDir(), "clone", "-q", "--filter=blob:none", "--no-checkout", url, repo);
+    return repo;
+  }
+
+  it(
+    "エージェントの書ける場所を指すフックを動かさない",
+    async () => {
+      const repo = await partial();
+      const agent = tempDir();
+      const log = path.join(agent, "ran");
+      const names = ["reference-transaction", "post-checkout", "pre-auto-gc", "post-index-change", "post-rewrite"];
+      for (const n of names) {
+        writeFileSync(path.join(agent, n), `#!/bin/sh\necho ${n} >>'${log}'\n`, { mode: 0o755 });
+      }
+      await gitT(repo, "config", "core.hooksPath", agent);
+      const stores = tempDir();
+      const g = new Git(undefined, undefined, async () => [agent], undefined, fspath.newAbs(stores));
+      const got = await expand(repo, stores, g);
+      expect(got.error).toBeUndefined();
+      expect(got.body("README")).toBe("README");
+      expect(existsSync(log)).toBe(false);
+    },
+    timeout,
+  );
+
+  it(
+    "写しは置き場だけを書ける包みで流し、取りに行く git には時間の上限を付ける",
+    async () => {
+      const repo = await partial();
+      const stores = tempDir();
+      const calls: { line: string; env: Readonly<Record<string, string>>; limited: boolean }[] = [];
+      const exec: typeof proc.run = (cmd, args, opts = {}) => {
+        calls.push({ line: args.join(" "), env: opts.env ?? {}, limited: opts.signal !== undefined });
+        return proc.run(cmd, args, opts);
+      };
+      const g = new Git(undefined, undefined, undefined, new jail.Jailer(exec), fspath.newAbs(stores));
+      expect((await expand(repo, stores, g)).error).toBeUndefined();
+      expect(calls.filter((c) => c.line.includes("--stdin")).map((c) => c.limited)).toEqual([true]);
+      const copy = calls.filter((c) => c.line.includes("--depth=1"));
+      expect(copy.map((c) => c.env["GIT_NO_LAZY_FETCH"])).toEqual(["1"]);
+    },
+    timeout,
+  );
+});
+
+describe("利用者の環境", () => {
+  it(
+    "safe.bareRepository=explicit でも作れる",
+    async () => {
+      const { clone } = await newOriginAndClone();
+      const config = path.join(tempDir(), "gitconfig");
+      writeFileSync(config, "[safe]\n\tbareRepository = explicit\n");
+      const saved = process.env["GIT_CONFIG_GLOBAL"];
+      process.env["GIT_CONFIG_GLOBAL"] = config;
+      try {
+        // 効いていることの確かめ。名指ししない裸のリポは断られる
+        const bare = path.join(path.dirname(clone.toString()), "origin.git");
+        await expect(gitT(bare, "rev-parse", "HEAD")).rejects.toThrow("safe.bareRepository");
+        expect((await expand(clone.toString())).error).toBeUndefined();
+      } finally {
+        process.env["GIT_CONFIG_GLOBAL"] = saved;
+      }
+    },
+    timeout,
+  );
+
+  // smudge を sh の script にした filter を持つリポから展開し、できた f の中身を返す。
+  async function filtered(script: string) {
+    const { clone } = await newOriginAndClone();
+    const repo = clone.toString();
+    await put(repo, ".gitattributes", "f filter=x\n");
+    await put(repo, "f", "GOOD\n");
+    await gitT(repo, "push", "origin", "main");
+    const file = path.join(tempDir(), "smudge.sh").replaceAll("\\", "/");
+    writeFileSync(file, script);
+    await gitT(repo, "config", "filter.x.smudge", `sh '${file}'`);
+    return expand(repo);
+  }
+
+  it(
+    "成功した filter が標準エラーに容量不足の文を書いても、失敗にしない",
+    async () => {
+      const got = await filtered("echo 'cache: No space left on device' >&2\ncat\n");
+      expect(got.error).toBeUndefined();
+      expect(got.body("f")).toBe("GOOD\n");
+    },
+    timeout,
+  );
+
+  it(
+    "LC_ALL があっても git の文は英語にし、filter の文字の扱いは変えない",
+    async () => {
+      const saved = process.env["LC_ALL"];
+      process.env["LC_ALL"] = "ja_JP.UTF-8";
+      try {
+        const got = await filtered('echo "[$LC_ALL][$LC_CTYPE][$LC_MESSAGES]"\n');
+        expect(got.error).toBeUndefined();
+        expect(got.body("f")).toBe("[][ja_JP.UTF-8][C]\n");
+      } finally {
+        if (saved === undefined) delete process.env["LC_ALL"];
+        else process.env["LC_ALL"] = saved;
+      }
+    },
+    timeout,
+  );
+});
+
 // 小さい領域は CI で作り、環境変数で渡す。
 describe.skipIf(!process.env["TSUMUGI_SMALL_FS"])("空き容量が足りないとき", () => {
   const small = () => mkdtempSync(path.join(process.env["TSUMUGI_SMALL_FS"] ?? "", "t-"));

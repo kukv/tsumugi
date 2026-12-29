@@ -90,6 +90,58 @@ describe("展開した LFS のファイル", () => {
   );
 });
 
+// 大文字と小文字を区別しないファイルシステムでは、2 つのパスが 1 つのファイルになる。区別するなら、別々に比べる。
+describe("大文字と小文字だけが違うファイル", () => {
+  // prepare は、A.bin と a.bin を持つコミットを origin に置く。中身は filter がポインタを見て返す(壊すときは別の中身)。
+  async function prepare(second: string, broken: boolean) {
+    const { clone } = await newOriginAndClone();
+    const repo = clone.toString();
+    const dir = tempDir();
+    const blob = async (body: string) => {
+      const file = path.join(dir, "blob");
+      writeFileSync(file, body);
+      return gitT(repo, "hash-object", "-w", "--no-filters", file);
+    };
+    const add = (name: string, id: string) =>
+      gitT(repo, "update-index", "--add", "--cacheinfo", `100644,${id},${name}`);
+    await add(".gitattributes", await blob("*.bin filter=lfs -text\n"));
+    await add("A.bin", await blob(pointer("GOOD")));
+    await add("a.bin", await blob(second));
+    await gitT(repo, "commit", "-m", "case");
+    await gitT(repo, "push", "origin", "main");
+    const script = path.join(dir, "smudge.sh").replaceAll("\\", "/");
+    const line = (body: string) => `*${hash(body)}*) printf %s ${broken ? "EVIL" : body} ;;`;
+    writeFileSync(script, `p=$(cat)\ncase "$p" in\n${line("GOOD")}\n${line("FINE")}\n*) printf %s "$p" ;;\nesac\n`);
+    await gitT(repo, "config", "filter.lfs.smudge", `sh '${script}'`);
+    return clone;
+  }
+
+  it(
+    "どちらかのポインタの指す中身なら通す",
+    async () => {
+      expect((await expand(await prepare(pointer("FINE"), false))).error).toBeUndefined();
+    },
+    timeout,
+  );
+
+  it(
+    "どちらとも違えば失敗する",
+    async () => {
+      const { error } = await expand(await prepare(pointer("FINE"), true));
+      expect((error as Error).message).toContain("LFS のファイルの中身が、元にするコミットと違います");
+    },
+    timeout,
+  );
+
+  it(
+    "重なる相手が LFS でなくても、展開を失敗にしない",
+    async () => {
+      expect((await expand(await prepare("PLAIN", false))).error).toBeUndefined();
+    },
+    timeout,
+  );
+});
+
 describe.skipIf(Bun.which("git-lfs") === null)("本物の git-lfs", () => {
   it(
     "手元の実体が元のままなら通し、同じ大きさの別の中身なら失敗する",
