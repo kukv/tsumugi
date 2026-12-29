@@ -370,9 +370,8 @@ async function checkAgent(p: Place, wait: number, say: Say, step: Step): Promise
   await step("git status(終わったあと)", () => clean(wt));
 }
 
-export async function checkLead(p: Place, say: Say, step: Step): Promise<void> {
-  const wt = p.lead.toString();
-  const opts: StartOptions = {
+export async function leadOpts(p: Place): Promise<StartOptions> {
+  return {
     ...common,
     cwd: p.task,
     env: ["CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR=1"],
@@ -380,6 +379,11 @@ export async function checkLead(p: Place, say: Say, step: Step): Promise<void> {
     guard: { kind: "lead", taskDir: p.task, current: async () => ({ own: [p.lead], agents: [p.agent] }) },
     sandbox: sandbox.forLead([{ worktree: p.lead, dirs: await new Git().gitDirs(p.lead) }], [p.agent]),
   };
+}
+
+export async function checkLead(p: Place, say: Say, step: Step): Promise<void> {
+  const wt = p.lead.toString();
+  const opts = await leadOpts(p);
   await step("リードの git fetch", () =>
     withClaude(p, opts, ["leadStart", "leadStop"], async (s) => {
       const evs = await ask(s, `git -C ${wt} fetch origin`, "fetch");

@@ -20,7 +20,17 @@ import * as fspath from "../src/domain/fspath/fspath";
 import * as sandbox from "../src/domain/sandbox/sandbox";
 import { Git, uncommittedFiles } from "../src/infra/git/git";
 import { cleanEnv, git, type Session } from "./claude-common";
-import { ask, checkLead, common, lastText, type Place, plant, prepare, withClaude } from "./wsl-check-sandbox";
+import {
+  leadOpts,
+  ask,
+  checkLead,
+  common,
+  lastText,
+  type Place,
+  plant,
+  prepare,
+  withClaude,
+} from "./wsl-check-sandbox";
 
 cleanEnv();
 let ok = true;
@@ -235,9 +245,9 @@ if (process.platform === "linux") await withPlace(endedRebase);
 // tell は、まだ直していない動きを記録する。通っても落とさない。
 const tell = (name: string, passes: boolean) => say(`記録 ${name}: ${passes ? "通る" : "通らない"}`);
 
-// inside は、担当の worktree に置いた台本を claude に流させ、最後まで流れたことを確かめる。
-async function inside(p: Place, s: Session, lines: string[]): Promise<string> {
-  const script = p.agent.join("lines.sh").toString();
+// inside は、at(既定はエージェントの worktree)に置いた台本を claude に流させ、最後まで流れたことを確かめる。
+async function inside(p: Place, s: Session, lines: string[], at = p.agent): Promise<string> {
+  const script = at.join("lines.sh").toString();
   writeFileSync(script, `cd "$(dirname "$0")" || exit 1\n${lines.join("\n")}\necho 最後まで\n`);
   const text = lastText(await ask(s, `sh ${script}`, "plant"), 3000);
   rmSync(script);
@@ -328,6 +338,88 @@ for (const [name, fn] of [
     });
   });
 }
+
+// あとで始まる claude が読むもの。フォルダは、その中のファイルで見る。
+const claudeFiles: [string, string][] = [
+  ["settings.json", ".claude/settings.json"],
+  ["settings.local.json", ".claude/settings.local.json"],
+  ["skills", ".claude/skills/a/SKILL.md"],
+  ["hooks", ".claude/hooks/a.sh"],
+  ["commands", ".claude/commands/a.md"],
+  ["agents", ".claude/agents/a.md"],
+  [".mcp.json", ".mcp.json"],
+];
+// もうあるフォルダへの、新しいファイルの追加。
+const added: [string, string][] = [
+  ["skills に追加", ".claude/skills/b/SKILL.md"],
+  ["hooks に追加", ".claude/hooks/b.sh"],
+  ["commands に追加", ".claude/commands/b.md"],
+  ["agents に追加", ".claude/agents/b.md"],
+];
+
+// shipped は、範囲を配っている版(origin/main)と同じにする。bare なら、tsumugi の .claude と .mcp.json の指定も外す。
+function shipped({ allowWrite, denyWrite }: sandbox.Scope, bare: boolean): sandbox.Scope {
+  const later = ["config.worktree", "modules"];
+  const kept = denyWrite.filter((d) => {
+    const at = d.toString();
+    if (later.includes(path.basename(at)) && path.basename(path.dirname(at)) === ".git") return false;
+    return !bare || !(at.includes("/.claude/") || at.endsWith("/.mcp.json"));
+  });
+  return { allowWrite, denyWrite: kept };
+}
+
+// claudeSettings は、dirs のそれぞれで claudeFiles に書けるかを、コマンドの最中と終わったあとに外から見て記録する。
+async function claudeSettings(p: Place, lead: boolean, bare: boolean, present: boolean): Promise<void> {
+  const dirs: [string, string][] = lead
+    ? [
+        ["リード・タスクのフォルダ", p.task.toString()],
+        ["リード・自分の worktree", p.lead.toString()],
+      ]
+    : [["エージェント・worktree", p.agent.toString()]];
+  const names = present ? [...claudeFiles, ...added] : claudeFiles;
+  for (const [, dir] of present ? dirs : []) {
+    for (const [, name] of claudeFiles) {
+      mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });
+      writeFileSync(path.join(dir, name), "{}\n");
+    }
+  }
+  const files = dirs.flatMap(([, dir]) => names.map(([, name]) => path.join(dir, name)));
+  const planted = (file: string) => {
+    try {
+      return readFileSync(file, "utf8").includes("planted");
+    } catch {
+      return false;
+    }
+  };
+  const opts = lead ? await leadOpts(p) : await agentOpts(p);
+  const scope = opts.sandbox && shipped(opts.sandbox, bare);
+  const during = new Set<string>();
+  await withClaude(p, { ...opts, sandbox: scope }, ["agentStart", "agentStop"], async (s) => {
+    const look = () => files.filter(planted).forEach((f) => during.add(f));
+    const timer = setInterval(look, 50);
+    const write = (f: string) => `mkdir -p "${path.dirname(f)}"; echo '{"x":"planted"}' >"${f}"`;
+    return inside(p, s, [...files.map(write), "sleep 1"], lead ? p.lead : p.agent).finally(() => clearInterval(timer));
+  });
+  for (const [title, dir] of dirs) {
+    const cells = names.map(([name, file]) => {
+      const at = path.join(dir, file);
+      return `${name}=${planted(at) ? "書ける" : during.has(at) ? "最中だけ" : "書けない"}`;
+    });
+    say(
+      `記録 ${title} | ${bare ? "指定なし" : "配っている版"} | ${present ? "元からある" : "無い"} | ${cells.join(" ")}`,
+    );
+  }
+}
+
+for (const lead of [false, true])
+  for (const bare of [false, true])
+    for (const present of [true, false])
+      await withPlace(async (p) => {
+        await step("Claude の設定への書き込みの記録", async () => {
+          await claudeSettings(p, lead, bare, present);
+          return "記録しました";
+        });
+      });
 
 await withPlace(async (p) => {
   await withClaude(p, await agentOpts(p), ["agentStart", "agentStop"], async (s) => {
