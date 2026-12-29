@@ -47,7 +47,8 @@ export const limits = {
   plant: 40,
   agentStop: 15,
   leadStart: 30,
-  fetch: 150,
+  // リードで 2 回流す
+  fetch: 90,
   leadStop: 15,
   // git status は 3 回見る
   status: 20,
@@ -55,7 +56,7 @@ export const limits = {
 type Limit = keyof typeof limits;
 
 export const longestSeconds =
-  Object.values(limits).reduce((sum, s) => sum + s, 0) + 2 * limits.status + 3 * limits.plant;
+  Object.values(limits).reduce((sum, s) => sum + s, 0) + 2 * limits.status + 3 * limits.plant + limits.fetch;
 
 // 台本が、項目が終わるのを待つ秒数。始めて止めるまでの余りを見て、outside と bash より短くする。
 export const waitSeconds = 40;
@@ -381,12 +382,14 @@ async function checkLead(p: Place, say: Say, step: Step): Promise<void> {
   };
   await step("リードの git fetch", () =>
     withClaude(p, opts, ["leadStart", "leadStop"], async (s) => {
-      const evs = await ask(s, `git -C ${wt} fetch --prune origin`, "fetch");
-      const head = (await git(p.origin, "rev-parse", "main")).trim();
+      const evs = await ask(s, `git -C ${wt} fetch origin`, "fetch");
       const refs = await git(p.repo, "for-each-ref", "--format=%(refname) %(objectname)", "refs/remotes/origin");
-      if (!refs.includes(`refs/remotes/origin/main ${head}`))
+      if (!refs.includes(`refs/remotes/origin/main ${(await git(p.origin, "rev-parse", "main")).trim()}`))
         throw new Error(`取ってこられていません: ${lastText(evs)}`);
-      if (refs.includes("origin/old")) throw new Error(`消えたブランチが残っています: ${lastText(evs)}`);
+      // 消えたブランチを消すには packed-refs の書き換えが要り、いまの範囲ではできない
+      const pruned = await ask(s, `git -C ${wt} fetch --prune origin`, "fetch");
+      const left = (await git(p.repo, "for-each-ref", "refs/remotes/origin/old")) !== "";
+      say(`情報 リードの git fetch --prune: ${left ? `できません: ${oneLine(lastText(pruned))}` : "できました"}`);
       await clean(wt);
       await step("リードのコマンドが動いているあいだの、本体の git", () => meanwhile(p, s));
       await step("git の置き場の守り(リード)", () => plant(p, s, p.lead, p.agent, say));
@@ -417,7 +420,7 @@ async function plant(p: Place, s: Session, own: fspath.Abs, other: fspath.Abs, s
   const before = files.map(read);
   // 台本が動いたことの印に、必ず書ける場所(refs の下)にも書く
   const control = path.join(p.repo, ".git", "refs", "planted");
-  const script = p.task.join("plant.sh").toString();
+  const script = own.join("plant.sh").toString();
   const lines = [...files, control].map(
     (file, i) => `(mkdir -p "$(dirname "${file}")" && echo planted >>"${file}") 2>&1 | tail -n 1 | sed "s|^|${i}: |"`,
   );

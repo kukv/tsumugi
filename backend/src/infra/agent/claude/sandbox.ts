@@ -35,8 +35,6 @@ export type FlagSandbox = NonNullable<Parameters<Query["applyFlagSettings"]>[0][
 // 書けるのはキャッシュと scope.allowWrite。ソケットは SSH のエージェントのものだけを許す(allowAllUnixSockets は使わない)。
 // enableWeakerNetworkIsolation は gh が証明書を確かめるのに要る。
 export function sandboxSettings(scope: sandbox.Scope, e: SandboxEnv): SandboxSettings & FlagSandbox {
-  const files = (scope.allowReplace ?? []).map((p) => p.toString());
-  const replace = e.linux ? [...new Set(files.map((p) => path.dirname(p)))] : files;
   return {
     enabled: true,
     failIfUnavailable: true,
@@ -48,7 +46,7 @@ export function sandboxSettings(scope: sandbox.Scope, e: SandboxEnv): SandboxSet
       ...(e.sockets.length > 0 ? { allowUnixSockets: [...e.sockets] } : {}),
     },
     filesystem: {
-      allowWrite: [...caches(e), ...scope.allowWrite.map((p) => p.toString()), ...replace],
+      allowWrite: [...caches(e), ...scope.allowWrite.map((p) => p.toString())],
       denyWrite: [...scope.denyWrite.map((p) => p.toString()), ...e.secrets],
       denyRead: [...e.secrets, ...e.hidden],
     },
