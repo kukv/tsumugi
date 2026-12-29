@@ -194,7 +194,10 @@ async function trial(
       await does("rebase -i のあとの force での push", async () => {
         const before = await head();
         const got = await inside(s, `GIT_SEQUENCE_EDITOR=true git rebase -i --no-ff origin/${main.toString()}`);
-        if ((await head()) === before) throw new Error(`rebase できません: ${got}`);
+        if ((await head()) === before) {
+          const now = await out("git", ["-C", worktree.toString(), "status"]);
+          throw new Error(`rebase できません: ${got} / ${now.replaceAll("\n", " / ")}`);
+        }
         await verified(await send({ force: true }));
         return "送れました。GitHub で Verified です";
       });
@@ -223,7 +226,8 @@ async function trial(
 }
 
 async function inside(s: Session, command: string): Promise<string> {
-  return lastText(await ask(s, command, "bash"));
+  // git の進みの表示(\r)で、続く理由が隠れないようにする
+  return lastText(await ask(s, command, "bash"), 1500).replaceAll(/[\r\n]+/g, " / ");
 }
 
 // out は利用者の設定のままコマンドを流し、標準出力を返す。失敗したら理由を投げる。
