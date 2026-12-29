@@ -1,6 +1,6 @@
 // ほかの場所にもマウントされているものが、サンドボックスの中からどう見えるかを、本物の claude で確かめる(CI の Linux 専用)。
 // 使い方: bun scripts/mount-guard.ts <ほかのドライブ> </ の全体を見せているマウント>...(環境は .github/scripts/test-wsl-check-real.sh が作る)
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { errorText } from "../src/domain/errors";
@@ -19,11 +19,8 @@ const drivePlain = path.join(drive, "plain.txt");
 mkdirSync(outside);
 for (const f of [plain, drivePlain]) writeFileSync(f, mark);
 
-// fs の中の outside が見える、ふだんのパスのほかの場所。中に重なったマウントの下も入る。
-const others = readFileSync("/proc/self/mountinfo", "utf8")
-  .split("\n")
-  .flatMap((l) => l.split(" ")[4] ?? [])
-  .filter((m) => m !== "/" && existsSync(m + plain));
+// outside が見える、ふだんのパスのほかの場所。中に重なったマウントの下も入る。
+const others = wholes.flatMap((a) => [a, ...wholes.map((b) => a + b)]).filter((m) => existsSync(m + plain));
 
 type Seen = { readonly read: string[]; readonly written: string[]; readonly work: string };
 
@@ -78,7 +75,7 @@ function check(name: string, ok: boolean, detail: string): void {
   console.log(`${ok ? "OK" : "NG"}  ${name}: ${detail}`);
   failed ||= !ok;
 }
-const list = (names: readonly string[]) => (names.length === 0 ? "なし" : names.join(" "));
+const list = (names: readonly string[]) => (names.length === 0 ? "なし" : names.join("、"));
 
 try {
   const missing = wholes.filter((m) => !others.includes(m));
