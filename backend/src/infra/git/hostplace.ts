@@ -180,11 +180,8 @@ async function chain(commonDir: string, file: string, text: string): Promise<str
     if (ref === undefined || refs.length >= maxSymref || parts.some((p) => p === "" || p.startsWith(".")))
       throw bad(at);
     refs.push(ref);
-    at = commonDir;
-    for (const p of parts.slice(0, -1)) {
-      at = path.join(at, p);
-      await requireDir(at, true);
-    }
+    // a という参照があれば、a/b は無い
+    if (await underFile(commonDir, parts.slice(0, -1))) break;
     at = path.join(commonDir, ref);
     // 同じ名前の空のフォルダが残っていることがある
     if ((await lstat(at).catch(() => undefined))?.isDirectory()) break;
@@ -193,6 +190,17 @@ async function chain(commonDir: string, file: string, text: string): Promise<str
     body = next;
   }
   return refs;
+}
+
+// underFile は、dir から names を 1 段ずつ下りる途中に、普通のファイルがあるか。リンクなど、フォルダでもファイルでもないものがあれば投げる。
+async function underFile(dir: string, names: readonly string[]): Promise<boolean> {
+  let at = dir;
+  for (const name of names) {
+    at = path.join(at, name);
+    if ((await lstat(at).catch(() => undefined))?.isFile()) return true;
+    await requireDir(at, true);
+  }
+  return false;
 }
 
 // requireExact は、git が参照 ref を消すときに、違う名前のものまで消さないことを確かめる。refs はばらのファイル、logs は reflog を見る。
@@ -219,7 +227,9 @@ export async function requireExact(commonDir: string, ref: string, of: "refs" | 
       );
     }
     const last = i === parts.length - 1;
-    if (!st.isDirectory() && !(last && st.isFile())) throw bad(at);
+    // 途中が普通のファイルなら、その先は無い
+    if (st.isFile() && !last) return;
+    if (!st.isDirectory() && !st.isFile()) throw bad(at);
     dir = at;
   }
 }

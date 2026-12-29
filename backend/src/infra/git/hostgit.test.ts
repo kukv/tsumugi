@@ -1339,6 +1339,25 @@ describe.skipIf(!usable)("HostGit", () => {
       timeout,
     );
 
+    test(
+      "守る名前や HEAD の途中に普通のブランチがあれば、その名前は無いものとして続ける",
+      async () => {
+        for (const b of ["old", "feature"]) await gitT(e.clone, "branch", b, "main");
+        const kept = async () => (await e.git.inspectRef(e.place, old, ["feature/login"], true)).aimed.toSorted();
+        expect(await kept()).toEqual(["feature/login", "main"]);
+        writeFileSync(path.join(gitDir(), "worktrees", "app", "HEAD"), "ref: refs/heads/feature/x\n");
+        expect((await look(true)).inUse).toContain("feature/x");
+        const none: task.LocalRef = { kind: "branch", name: name("feature/login") };
+        expect(await caught(e.git.inspectRef(e.place, none, [], true))).toBeInstanceOf(NotFoundError);
+        // リンクは、指す先が普通のファイルでも断る
+        const at = path.join(gitDir(), "refs", "heads", "feature");
+        renameSync(at, `${at}2`);
+        symlinkSync(`${at}2`, at);
+        expect((await caught(kept())).message).toContain("いつもと違うため");
+      },
+      timeout,
+    );
+
     test.skipIf(!caseless)(
       "守る名前のほうの書き方が違っても、同じファイルなら挙げる",
       async () => {
@@ -1372,6 +1391,51 @@ describe.skipIf(!usable)("HostGit", () => {
         rmSync(path.join(heads, "b"));
         symlinkSync(path.join(e.root, "gitconfig"), path.join(heads, "b"));
         expect((await caught(look(true))).message).toContain("いつもと違うため");
+      },
+      timeout,
+    );
+
+    // 本体に書く git の代わりに、外のプロセスが見えるかを書き残してから、子に待たせる偽物。ほかの git は本物を流す。
+    test.skipIf(!jail).each(["取り消し", "時間切れ"])(
+      "包んだ git から外のプロセスは見えず、%sで子孫まで残らない",
+      async (how) => {
+        await gitT(e.clone, "branch", "old", "main");
+        const { sha } = await look(true);
+        const wait = `300.${crypto.getRandomValues(new Uint32Array(1))[0]}`;
+        const seen = path.join(gitDir(), "seen");
+        const bin = path.join(e.root, "bin");
+        mkdirSync(bin);
+        writeFileSync(
+          path.join(bin, "git"),
+          `#!/bin/sh
+case " $* " in
+  *" update-ref "*) if [ -e /proc/${process.pid} ]; then echo 見える; else echo 見えない; fi >'${seen}'; sleep ${wait}; exit 1 ;;
+esac
+exec '${Bun.which("git") ?? ""}' "$@"
+`,
+        );
+        chmodSync(path.join(bin, "git"), 0o755);
+        const left = () => Bun.spawnSync(["pgrep", "-f", `^sleep ${wait}$`]).exitCode === 0;
+        const until = async (want: boolean) => {
+          for (let i = 0; i < 100 && left() !== want; i++) await Bun.sleep(50);
+          return left();
+        };
+        const before = process.env["PATH"];
+        process.env["PATH"] = `${bin}:${before}`;
+        try {
+          const stop = new AbortController();
+          const signal = how === "取り消し" ? stop.signal : AbortSignal.timeout(2000);
+          const done = caught(e.git.deleteRef(e.place, old, sha, signal));
+          expect(await until(true)).toBe(true);
+          stop.abort(new Error("やめ"));
+          const err = await done;
+          expect(how === "取り消し" ? err.message : err.name).toBe(how === "取り消し" ? "やめ" : "TimeoutError");
+          expect(await until(false)).toBe(false);
+          expect(readFileSync(seen, "utf8")).toBe("見えない\n");
+        } finally {
+          process.env["PATH"] = before;
+          Bun.spawnSync(["pkill", "-f", `^sleep ${wait}$`]);
+        }
       },
       timeout,
     );
