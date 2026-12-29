@@ -116,10 +116,7 @@ describe.skipIf(!jail.supported())("TestJailer", () => {
   type Call = { cmd: string; args: readonly string[] };
   function fakeExec(code: number): { exec: typeof procRun; calls: Call[] } {
     const calls: Call[] = [];
-    const exec = ((
-      cmd: string,
-      args: readonly string[] = [],
-    ): Promise<{ code: number; stdout: string; stderr: string }> => {
+    const exec = ((cmd: string, args: readonly string[]): Promise<{ code: number; stdout: string; stderr: string }> => {
       calls.push({ cmd, args });
       return Promise.resolve({ code, stdout: "", stderr: "" });
     }) as typeof procRun;
@@ -141,7 +138,7 @@ describe.skipIf(!jail.supported())("TestJailer", () => {
     const jr = new jail.Jailer(exec);
     await jr.run(j, "git", ["status"]);
     expect(calls.length).toBe(2); // probe と本番
-    const real = calls[1]!;
+    const real = calls[1];
     const [wrapFile] = jail.wrap(j);
     expect(real.cmd).toBe(wrapFile);
     expect(real.args).toContain("git");
