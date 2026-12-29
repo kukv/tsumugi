@@ -70,7 +70,7 @@ export function conn(s: tls.TLSSocket): Conn {
         if (pending.length > limit) close();
       });
     },
-    // 枠と時間の上限は待ち受けが持つので、listen が差し替える
+    // dial した接続には外すものが無い。受けた接続は listen が差し替える
     trust() {},
     widen() {
       limit = wideLine;
@@ -137,14 +137,7 @@ export class Tls implements Transport {
       unverified.add(drop);
       s.once("close", release);
       s.once("secure", () => {
-        const c = conn(s);
-        onConn({
-          ...c,
-          trust: () => {
-            release();
-            c.trust();
-          },
-        });
+        onConn({ ...conn(s), trust: release });
       });
     });
     const failed = (cause: unknown) =>

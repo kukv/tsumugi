@@ -2,14 +2,14 @@
 // 投げるエラーの文と cause に、鍵、証明書、相手の名前とアドレス、ファイルの中身を入れない。
 // JSON.parse、zod、node:crypto のエラーは入力を含みうるので、cause にしない。
 import { createPrivateKey, X509Certificate } from "node:crypto";
-import { chmod, mkdir, readFile, rm } from "node:fs/promises";
+import { chmod, lstat, mkdir, readFile, rm } from "node:fs/promises";
 import { z } from "zod";
 import type * as appremote from "../../app/remote/repository";
 import type { Identity } from "../../app/remote/transport";
 import { ConflictError } from "../../domain/errors";
 import type * as fspath from "../../domain/fspath/fspath";
 import * as remote from "../../domain/remote/remote";
-import { code, type FileOps, nodeFileOps, replaceFile } from "./files";
+import { code, type FileOps, nodeFileOps, replaceFile, wrap } from "./files";
 import * as schema from "./schema";
 
 const identityFile = "identity.json";
@@ -144,13 +144,18 @@ export class RemotePeersRepository implements appremote.Repository {
     return this.dir.join(name).toString();
   }
 
-  // ファイルが無ければ undefined。
+  // ファイルが無ければ undefined。行き先の無いリンクは「無い」にしない(新しい鍵や記録で置き換えてしまう)。
   private async readText(name: string): Promise<string | undefined> {
     try {
       return await readFile(this.path(name), "utf8");
     } catch (e) {
-      if (code(e) === "ENOENT") return undefined;
-      throw new Error(`${name} を読めません`, { cause: e });
+      const absent = () =>
+        lstat(this.path(name)).then(
+          () => false,
+          (l: unknown) => code(l) === "ENOENT",
+        );
+      if (code(e) === "ENOENT" && (await absent())) return undefined;
+      throw new Error(`${name} を読めません: ${String(code(e))}`, { cause: e });
     }
   }
 
@@ -177,10 +182,14 @@ export class RemotePeersRepository implements appremote.Repository {
   // Windows では権限の指定が効かない。
   private async write(name: string, value: unknown): Promise<void> {
     const dir = this.dir.toString();
-    await mkdir(dir, { recursive: true, mode: 0o700 });
-    await chmod(dir, 0o700);
-    // 前に落ちて残った一時ファイルは権限が広いことがあるので、消してから作る
-    await rm(`${this.path(name)}.tmp`, { force: true });
+    try {
+      await mkdir(dir, { recursive: true, mode: 0o700 });
+      await chmod(dir, 0o700);
+      // 前に落ちて残った一時ファイルは権限が広いことがあるので、消してから作る
+      await rm(`${this.path(name)}.tmp`, { force: true });
+    } catch (e) {
+      throw wrap(`${name} を書けません`, e);
+    }
     await replaceFile(this.io, this.path(name), JSON.stringify(value), name);
   }
 }

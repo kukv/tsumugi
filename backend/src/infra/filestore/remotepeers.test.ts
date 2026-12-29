@@ -1,5 +1,19 @@
 import { describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  readlinkSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { ConflictError, DomainError } from "../../domain/errors";
 import * as remote from "../../domain/remote/remote";
@@ -37,14 +51,51 @@ function write(files: Record<string, string>): string {
   return dir;
 }
 
-// dir の中の全部。ディレクトリは undefined。
+// 試せるかどうかを、読み込むときに確かめる。作ったフォルダは消す。
+function probe(attempt: (dir: string) => void): boolean {
+  const dir = mkdtempSync(path.join(tmpdir(), "tsumugi-filestore-"));
+  try {
+    attempt(dir);
+    return true;
+  } catch {
+    return false;
+  } finally {
+    chmodSync(dir, 0o700);
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+const canLink = probe((dir) => symlinkSync(path.join(dir, "none"), path.join(dir, "link"), "file"));
+// 親の権限で mkdir を止められるか(Windows と root では止まらない)
+const canDeny = probe((dir) => {
+  chmodSync(dir, 0o500);
+  let made = false;
+  try {
+    mkdirSync(path.join(dir, "x"));
+    made = true;
+  } catch {}
+  if (made) throw new Error("止められない");
+});
+
+// p を読んだときに OS が返すコード。
+function readCode(p: string): string {
+  try {
+    readFileSync(p);
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code ?? "";
+  }
+  throw new Error("読めてしまった");
+}
+
+// dir の中の全部。ディレクトリは undefined。リンクは行き先。
 function snapshot(dir: string): Map<string, string | undefined> {
   return new Map(
     readdirSync(dir)
       .sort()
       .map((name) => {
         const p = path.join(dir, name);
-        return [name, statSync(p).isDirectory() ? undefined : readFileSync(p).toString("base64")];
+        const info = lstatSync(p);
+        if (info.isSymbolicLink()) return [name, `link:${readlinkSync(p)}`];
+        return [name, info.isDirectory() ? undefined : readFileSync(p).toString("base64")];
       }),
   );
 }
@@ -221,7 +272,17 @@ describe("壊れていたら、読むのも保存も削除も投げ、何も書�
   test.each(["identity.json", "peers.json"])("%s を読めない", async (name) => {
     const dir = write(Object.fromEntries(Object.entries(good).filter(([file]) => file !== name)));
     mkdirSync(path.join(dir, name));
-    await refuses(dir, `${name} を読めません`);
+    await refuses(dir, `${name} を読めません: ${readCode(path.join(dir, name))}`);
+  });
+
+  // 「無い」とみなすと、saveIdentity と savePeer がリンクを新しいファイルで置き換える
+  test.skipIf(!canLink).each(["identity.json", "peers.json"])("%s が行き先の無いリンク", async (name) => {
+    const dir = write(name === "peers.json" ? { "identity.json": good["identity.json"] } : {});
+    const link = path.join(dir, name);
+    const target = path.join(dir, "..", "gone");
+    symlinkSync(target, link, "file");
+    await refuses(dir, `${name} を読めません: ${readCode(link)}`);
+    expect(existsSync(target)).toBe(false);
   });
 });
 
@@ -314,6 +375,33 @@ test.each(["writeFile", "rename"] as const)("%s に失敗したら投げ、前�
   });
   await expect(first.saveIdentity(own)).rejects.toThrow(new Error(`identity.json ${what}: disk full`));
   expect(await repo(empty).load()).toEqual({ identity: undefined, peers: [] });
+});
+
+// フォルダの用意と、残った一時ファイルの掃除の失敗。chmod の失敗は起こせないが、同じ包みの中にある
+async function cannotWrite(dir: string) {
+  const err = await failure(repo(dir).saveIdentity(own));
+  expect(err).toBeInstanceOf(Error);
+  expect(err).not.toBeInstanceOf(DomainError);
+  const { message, cause } = err as Error;
+  expect(cause).toBeInstanceOf(Error);
+  expect(message).toBe(`identity.json を書けません: ${(cause as Error).message}`);
+}
+
+test.skipIf(!canDeny)("フォルダを作れなければ、書けないと投げる", async () => {
+  const dir = remoteDir();
+  const parent = path.dirname(dir);
+  chmodSync(parent, 0o500);
+  try {
+    await cannotWrite(dir);
+  } finally {
+    chmodSync(parent, 0o700);
+  }
+});
+
+test("残った一時ファイルを消せなければ、書けないと投げる", async () => {
+  const dir = remoteDir();
+  mkdirSync(path.join(dir, "identity.json.tmp"), { recursive: true });
+  await cannotWrite(dir);
 });
 
 test("並べて呼んだ保存と削除は、呼んだ順に効く", async () => {

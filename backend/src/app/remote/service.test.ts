@@ -691,9 +691,9 @@ describe("許可", () => {
     const a = pc("a");
     const b = pc("b", "あ".repeat(255));
     await join(b, a, await issue(a));
-    const hello = lastLink().dialed.sent.find((line) => line.includes('"hello"'));
-    expect(hello).toBeDefined();
-    expect(Buffer.byteLength(hello!)).toBeLessThanOrEqual(1024);
+    const helloLine = lastLink().dialed.sent.find((line) => line.includes('"hello"'));
+    expect(helloLine).toBeDefined();
+    expect(Buffer.byteLength(helloLine!)).toBeLessThanOrEqual(1024);
     expect(names(a)).toEqual(["あ".repeat(64)]);
   });
 
