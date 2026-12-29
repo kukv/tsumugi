@@ -74,7 +74,7 @@ describe("postOf", () => {
   test("リードは、エージェントが使っている worktree からは送れない", () => {
     const { t, lead } = newTask();
     expect(thrown(() => task.postOf(t, lead, mustName("aurora")))).toEqual(
-      conflict("aurora はエージェントが使っています。push はそのエージェントに頼んでください"),
+      conflict("aurora はエージェントが使っています。そのエージェントに頼んでください"),
     );
     expect(thrown(() => task.postOf(t, lead, undefined))).toEqual(
       new ValidationError("worktree の名前を渡してください"),

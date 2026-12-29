@@ -1,10 +1,10 @@
 // サンドボックスの外で、エージェントの worktree の git を流すための下調べ。
 // 本体の .git の objects・refs・logs と、worktree の git の置き場は、エージェントが書ける。
 // 指し先を差し替えて、別の置き場(hooks や設定)を読ませられないよう、git を流す前に形を確かめ、設定は出どころを確かめてから使う。
-import { lstat, readdir, readFile, readlink, realpath } from "node:fs/promises";
+import { constants, lstat, open, readdir, readFile, readlink, realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
-import { ConflictError } from "../../domain/errors";
+import { ConflictError, NotFoundError } from "../../domain/errors";
 import type * as fspath from "../../domain/fspath/fspath";
 import { toLower } from "../../domain/strings";
 import * as proc from "../proc/proc";
@@ -130,6 +130,155 @@ async function line(p: string): Promise<string | undefined> {
     return (await readFile(p, "utf8")).replace(/\n$/, "");
   } catch {
     return undefined;
+  }
+}
+
+// 読む HEAD などの大きさの上限。update-refs は、途中の rebase が動かすブランチの分だけ行がある。
+const maxHead = 1 << 20;
+// 記号参照をたどる段の上限(git と同じ)。
+const maxSymref = 5;
+
+// usedBranches は、本体と全部の worktree で、チェックアウト中か、rebase か bisect の途中のブランチを返す(git branch -d が断るものと同じ)。
+// ブランチが記号参照なら、指す先も、途中のものも全部入れる。
+// git に聞くと、エージェントが書ける指し先をたどるので、本体の .git の決まった場所だけを直に読む。1 つでも読めなければ投げる。
+export async function usedBranches(commonDir: string): Promise<string[]> {
+  const root = path.join(commonDir, "worktrees");
+  const refs = new Set<string>();
+  for (const dir of [commonDir, ...(await readdir(root)).map((n) => path.join(root, n))]) {
+    await requireDir(dir);
+    const file = path.join(dir, "HEAD");
+    const head = await small(file);
+    if (head === undefined) throw bad(file);
+    for (const ref of await chain(commonDir, file, head)) refs.add(ref);
+    for (const name of ["rebase-merge", "rebase-apply"]) await requireDir(path.join(dir, name), true);
+    for (const name of ["rebase-merge/head-name", "rebase-merge/update-refs", "rebase-apply/head-name"]) {
+      const text = (await small(path.join(dir, name))) ?? "";
+      for (const l of text.split("\n")) if (l.startsWith("refs/heads/")) refs.add(l.trimEnd());
+    }
+    // ここだけは refs/heads/ を付けずに書いてある。SHA のこともあるが、同じ名前のブランチを断るだけになる
+    const bisect = (await small(path.join(dir, "BISECT_START"))) ?? "";
+    if (bisect !== "") refs.add(`refs/heads/${bisect.trimEnd().replace(/^refs\/heads\//, "")}`);
+  }
+  return [...refs].map((r) => r.slice("refs/heads/".length));
+}
+
+// followed は、names のブランチと、それが記号参照のときに指す先を、途中のものも全部返す。
+export async function followed(commonDir: string, names: readonly string[]): Promise<string[]> {
+  const refs = await Promise.all(names.map((n) => chain(commonDir, commonDir, `ref: refs/heads/${n}`)));
+  return [...new Set(refs.flat())].map(shortRef);
+}
+
+// chain は、file に書いてある text から記号参照をたどり、通った参照を返す。SHA か、ばらのファイルの無い参照で終わる
+// (packed-refs に記号参照は入らない)。refs/heads/ の外に出るか、段が多すぎれば、たどれないので投げる。
+async function chain(commonDir: string, file: string, text: string): Promise<string[]> {
+  const refs: string[] = [];
+  let [at, body] = [file, text];
+  while (!/^[0-9a-f]{40}([0-9a-f]{24})?\s*$/.test(body)) {
+    const ref = /^ref:\s*(refs\/heads\/\S+)\s*$/.exec(body)?.[1];
+    const parts = ref?.split("/") ?? [];
+    // reftable のリポでは、HEAD に本当のブランチが書かれない(refs/heads/.invalid)
+    if (ref === undefined || refs.length >= maxSymref || parts.some((p) => p === "" || p.startsWith(".")))
+      throw bad(at);
+    refs.push(ref);
+    // a という参照があれば、a/b は無い
+    if (await underFile(commonDir, parts.slice(0, -1))) break;
+    at = path.join(commonDir, ref);
+    // 同じ名前の空のフォルダが残っていることがある
+    if ((await lstat(at).catch(() => undefined))?.isDirectory()) break;
+    const next = await small(at);
+    if (next === undefined) break;
+    body = next;
+  }
+  return refs;
+}
+
+// underFile は、dir から names を 1 段ずつ下りる途中に、普通のファイルがあるか。リンクなど、フォルダでもファイルでもないものがあれば投げる。
+async function underFile(dir: string, names: readonly string[]): Promise<boolean> {
+  let at = dir;
+  for (const name of names) {
+    at = path.join(at, name);
+    if ((await lstat(at).catch(() => undefined))?.isFile()) return true;
+    await requireDir(at, true);
+  }
+  return false;
+}
+
+// requireExact は、git が参照 ref を消すときに、違う名前のものまで消さないことを確かめる。refs はばらのファイル、logs は reflog を見る。
+// 途中のフォルダがリンクでなく、ファイルシステムが別の書き方の名前(大文字と小文字の違いなど)を同じとみなしていないこと。
+// ばらのファイルが無ければ(packed-refs だけにあれば)、git は名前を文字どおりに比べる。
+export async function requireExact(commonDir: string, ref: string, of: "refs" | "logs"): Promise<void> {
+  let dir = of === "logs" ? path.join(commonDir, "logs") : commonDir;
+  const parts = ref.split("/");
+  for (const [i, part] of parts.entries()) {
+    const at = path.join(dir, part);
+    const st = await lstat(at).catch(() => undefined);
+    if (st === undefined) return;
+    const names = await readdir(dir);
+    if (!names.includes(part)) {
+      const real = (await sameFile(dir, names, at))[0] ?? part;
+      if (of === "logs") {
+        throw new ConflictError(
+          `${shortRef(ref)} を消すと、違う名前の reflog まで消えるので消せません。確認してください: ${path.join(dir, real)}`,
+        );
+      }
+      const similar = shortRef([...parts.slice(0, i), real, ...parts.slice(i + 1)].join("/"));
+      throw new NotFoundError(
+        `${shortRef(ref)} はありません${real === part ? "" : `。似た名前の ${similar} があります`}`,
+      );
+    }
+    const last = i === parts.length - 1;
+    // 途中が普通のファイルなら、その先は無い
+    if (st.isFile() && !last) return;
+    if (!st.isDirectory() && !st.isFile()) throw bad(at);
+    dir = at;
+  }
+}
+
+// sameRef は、names のブランチのうち、書き方は違うが、ブランチ name と同じファイルになるものを返す。
+export function sameRef(commonDir: string, name: string, names: readonly string[]): Promise<string[]> {
+  const heads = path.join(commonDir, "refs", "heads");
+  return sameFile(
+    heads,
+    names.filter((n) => n !== name),
+    path.join(heads, name),
+  );
+}
+
+async function sameFile(dir: string, names: readonly string[], file: string): Promise<string[]> {
+  const id = async (p: string) => {
+    const st = await lstat(p, { bigint: true }).catch(() => undefined);
+    return st === undefined ? undefined : `${st.dev}:${st.ino}`;
+  };
+  const want = await id(file);
+  if (want === undefined) return [];
+  const ids = await Promise.all(names.map((n) => id(path.join(dir, n))));
+  return names.filter((_, i) => ids[i] === want);
+}
+
+export function shortRef(ref: string): string {
+  return ref.replace(/^refs\/(heads|tags)\//, "");
+}
+
+// small は小さいファイルの中身。無ければ undefined。リンクか、普通のファイルでないか、大きすぎれば投げる。
+// 確かめてから読むまでに差し替えられないよう、開いたものを確かめて、上限までだけ読む。
+async function small(p: string): Promise<string | undefined> {
+  let f: Awaited<ReturnType<typeof open>>;
+  try {
+    f = await open(p, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw bad(p);
+  }
+  try {
+    const buf = Buffer.alloc(maxHead + 1);
+    if (!(await f.stat()).isFile()) throw bad(p);
+    let size = 0;
+    for (let n = -1; n !== 0 && size < buf.length; size += n)
+      n = (await f.read(buf, size, buf.length - size)).bytesRead;
+    if (size > maxHead) throw bad(p);
+    return buf.toString("utf8", 0, size);
+  } finally {
+    await f.close();
   }
 }
 

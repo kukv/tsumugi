@@ -1,4 +1,4 @@
-// push してよいかの判断(アプリがサンドボックスの外で代わりに送る ws_push と ws_fetch)。
+// push してよいかの判断と、代わりに git を流す持ち場(アプリがサンドボックスの外で流す ws_push・ws_fetch・ws_delete_ref)。
 import type * as agent from "../agent/agent";
 import type * as branch from "../branch/branch";
 import { ConflictError, ValidationError } from "../errors";
@@ -24,9 +24,7 @@ export function postOf(t: Task, caller: agent.ID, worktree: agent.Name | undefin
   if (worktree === undefined) throw new ValidationError("worktree の名前を渡してください");
   const c = findCheckout(t, worktree.toString());
   if (inUse(t, c)) {
-    throw new ConflictError(
-      `${c.name.toString()} はエージェントが使っています。push はそのエージェントに頼んでください`,
-    );
+    throw new ConflictError(`${c.name.toString()} はエージェントが使っています。そのエージェントに頼んでください`);
   }
   return { repoDir: c.repoDir, worktree: c.worktree, base: c.base, branch: c.branch };
 }

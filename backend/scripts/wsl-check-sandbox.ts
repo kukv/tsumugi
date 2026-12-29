@@ -154,7 +154,7 @@ async function check(winSecret: string, w: FromWindows, say: Say): Promise<void>
 }
 
 // loginShell はログインシェルの環境変数を取り込む。取り込めなければ、認証や PATH が足りないことがあるので知らせて続ける。
-export async function loginShell(say: Say): Promise<void> {
+async function loginShell(say: Say): Promise<void> {
   const { warn } = console;
   let failed = "";
   console.warn = (...args: unknown[]) => {
@@ -228,7 +228,7 @@ async function toLinux(win: string): Promise<string> {
   return r.stdout.trim();
 }
 
-export async function loggedIn(signal: AbortSignal): Promise<string> {
+async function loggedIn(signal: AbortSignal): Promise<string> {
   // 出力には利用者のメールアドレスなどが入るので、終了コードだけを見る
   const r = await run("claude", ["auth", "status"], { signal });
   if (r.code !== 0) {

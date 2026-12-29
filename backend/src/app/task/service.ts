@@ -17,7 +17,7 @@ import * as closeImpl from "./close";
 import type { Deps } from "./deps";
 import { pick, type RepoChoice } from "./pick";
 import * as publishImpl from "./publish";
-import type { FetchInput, Pushed, PushInput } from "./publish";
+import type { Deleted, DeleteRefInput, FetchInput, Pushed, PushInput } from "./publish";
 import * as spawnImpl from "./spawn";
 
 export type CreateInput = {
@@ -40,7 +40,7 @@ export class Service {
   private readonly deps: Deps;
   // mu は spawn と cutBranch と cutLeadBranch と close と discard と archive と restore と closeAgent と reopenAgent と add と migrateSolo と approve と approvePendingIn を直列にする(閉じている途中に、retire していないエージェントや worktree が増えないように)。
   private readonly mu = new Serial();
-  // publishing は push と fetch を本体のリポごとに直列にする(最後に見た値の記録を取り合わないように)。通信を待つので mu とは分け、中で mu を取らない。
+  // publishing は push と fetch と deleteRef を本体のリポごとに直列にする(最後に見た値の記録を取り合わないように)。通信を待つので mu とは分け、中で mu を取らない。
   private readonly publishing = new Map<string, Serial>();
 
   constructor(deps: Deps) {
@@ -244,6 +244,9 @@ export class Service {
   }
   fetch(id: task.ID, caller: agent.ID, input: FetchInput, signal?: AbortSignal): Promise<void> {
     return publishImpl.fetch(this.deps, (dir) => this.publishLock(dir), id, caller, input, signal);
+  }
+  deleteRef(id: task.ID, caller: agent.ID, input: DeleteRefInput, signal?: AbortSignal): Promise<Deleted> {
+    return publishImpl.deleteRef(this.deps, (dir) => this.publishLock(dir), id, caller, input, signal);
   }
   private publishLock(repoDir: fspath.Abs): Serial {
     const key = repoDir.toString();

@@ -5,6 +5,7 @@ import {
   bashRunsGit,
   commandStart,
   commits,
+  deletesRef,
   dirPrefix,
   editTarget,
   fields,
@@ -13,6 +14,8 @@ import {
   isAssignment,
   pathTerminators,
   reasonBranch,
+  reasonDeleteRef,
+  reasonDeleteTracking,
   reasonPowerShell,
   reasonRemote,
   replaceSeparators,
@@ -129,6 +132,12 @@ function decideLeadBash(r: Request, s: LeadScope, style: PathStyle): Decision {
   }
   if (s.hostGit === true && bashRunsGit(r.command, style, usesRemote)) {
     return { deny: true, reason: reasonRemote };
+  }
+  if (s.hostGit === true && bashRunsGit(r.command, style, deletesRef(false))) {
+    return { deny: true, reason: reasonDeleteRef };
+  }
+  if (s.hostGit === true && bashRunsGit(r.command, style, deletesRef(true))) {
+    return { deny: true, reason: reasonDeleteTracking };
   }
   const fold = (p: string) => foldKey(style, p);
   const name = (p: string) => lastElement(style, fold(p));

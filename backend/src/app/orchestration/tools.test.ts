@@ -6,7 +6,7 @@ import * as repo from "../../domain/repo/repo";
 import * as fspathtest from "../../fspathtest/fspathtest";
 import type { ToolResult, ToolSpec } from "../session/cli";
 import { QueuedError } from "../session/errors";
-import type { FetchInput, Pushed, PushInput } from "../task/publish";
+import type { Deleted, DeleteRefInput, FetchInput, Pushed, PushInput } from "../task/publish";
 import type { Added } from "./service";
 import type { Approved } from "./tools";
 import { type AddInput, addedText, type Member, membersText, type SpawnInput, type WsHandlers, wsTools } from "./tools";
@@ -20,6 +20,7 @@ type Call =
   | { op: "add"; caller: agent.ID; input: AddInput }
   | { op: "push"; caller: agent.ID; input: PushInput }
   | { op: "fetch"; caller: agent.ID; input: FetchInput }
+  | { op: "deleteRef"; caller: agent.ID; input: DeleteRefInput }
   | { op: "submitSpec"; caller: agent.ID; text: string }
   | { op: "approve" | "close" | "reopen"; caller: agent.ID; name: agent.Name };
 
@@ -30,6 +31,7 @@ function fakeHandlers(
     added?: Added;
     cut?: branch.Name;
     pushed?: Pushed;
+    deleted?: Deleted;
     members?: Member[];
     messageError?: unknown;
     specError?: unknown;
@@ -75,6 +77,12 @@ function fakeHandlers(
     async fetch(caller, input) {
       calls.push({ op: "fetch", caller, input });
       if (res.fail !== undefined) throw res.fail;
+    },
+    async deleteRef(caller, input) {
+      calls.push({ op: "deleteRef", caller, input });
+      if (res.fail !== undefined) throw res.fail;
+      if (res.deleted === undefined) throw new Error("deleted を入れていません");
+      return res.deleted;
     },
     async submitSpec(caller, text) {
       calls.push({ op: "submitSpec", caller, text });
@@ -619,5 +627,54 @@ describe("ws_push と ws_fetch", () => {
     expect((await callTool(all("agent", h), "ws_push", {})).text).toBe(
       "ブランチ work を origin に送りました（aaaaaaaaaaaa）。次のファイルは、サンドボックスの都合で git add -A では入りません。コミットに要るなら git add -f <ファイル> で足してください: .mcp.json",
     );
+  });
+});
+
+describe("ws_delete_ref", () => {
+  const lead = (h: WsHandlers) => wsTools("lead", agent.newID(), h, false, true);
+  const sha = "a".repeat(40);
+  const deleted: Deleted = {
+    target: { kind: "branch", name: branch.newName("old") },
+    sha,
+    restore: `git -C /t/nimbus branch old ${sha}`,
+    onlyBase: undefined,
+  };
+
+  test("アプリが代わりにする PC の、リードにだけ出す", () => {
+    const { h } = fakeHandlers();
+    const names = (role: agent.Role, host: boolean) =>
+      wsTools(role, agent.newID(), h, false, host)
+        .map((t) => t.name)
+        .includes("ws_delete_ref");
+    expect([names("lead", true), names("agent", true), names("lead", false)]).toEqual([true, false, false]);
+    expect(find(lead(h), "ws_delete_ref").input["worktree"]?.optional).toBe(false);
+  });
+
+  test("渡した値を取り違えず、消した SHA と戻し方を返す", async () => {
+    const { h, calls } = fakeHandlers({ deleted });
+    const got = await callTool(lead(h), "ws_delete_ref", { worktree: "nimbus", branch: "old", force: "unmerged" });
+    expect(got).toEqual({
+      text: `手元のブランチ old を消しました（${sha}）。戻すときは、次を流してください:\ngit -C /t/nimbus branch old ${sha}`,
+      isError: false,
+    });
+    expect(calls.map((c) => ("input" in c ? c.input : undefined))).toEqual([
+      { worktree: agent.newName("nimbus"), branch: branch.newName("old"), tag: undefined, force: true },
+    ]);
+  });
+
+  test("origin のデフォルトブランチが分からなかったことを知らせる", async () => {
+    const { h } = fakeHandlers({ deleted: { ...deleted, onlyBase: branch.newName("main") } });
+    expect((await callTool(lead(h), "ws_delete_ref", { worktree: "nimbus", branch: "old" })).text).toContain(
+      "origin のデフォルトブランチが分からなかったので、タスクの記録（main）だけで見ました",
+    );
+  });
+
+  test("決まった値でない force と、worktree の無いものは、消さずに断る", async () => {
+    const { h, calls } = fakeHandlers({ deleted });
+    const bad: Record<string, string>[] = [{ worktree: "nimbus", branch: "old", force: "yes" }, { branch: "old" }];
+    for (const args of bad) {
+      expect((await callTool(lead(h), "ws_delete_ref", args)).isError).toBe(true);
+    }
+    expect(calls).toEqual([]);
   });
 });

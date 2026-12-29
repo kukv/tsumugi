@@ -7,7 +7,7 @@ import * as branch from "../../../domain/branch/branch";
 import type * as task from "../../../domain/task/task";
 import type * as timeline from "../../../domain/timeline/timeline";
 import type { RewriteInput, Rewritten } from "../../session/rewrite";
-import type { FetchInput, Pushed, PushInput } from "../../task/publish";
+import type { Deleted, DeleteRefInput, FetchInput, Pushed, PushInput } from "../../task/publish";
 import type {
   Added,
   Sessions as OrchestrationSessions,
@@ -26,6 +26,7 @@ export type Call = {
     | "CutLeadBranch"
     | "Push"
     | "Fetch"
+    | "DeleteRef"
     | "Approve"
     | "CloseAgent"
     | "ReopenAgent"
@@ -127,6 +128,13 @@ export class Spawner implements OrchestrationSpawner {
   async fetch(id: task.ID, caller: agent.ID, input: FetchInput): Promise<void> {
     this.log.add({ method: "Fetch", task: id, agent: caller, ref: input.remote });
     if (this.err !== undefined) throw this.err;
+  }
+
+  async deleteRef(id: task.ID, caller: agent.ID, input: DeleteRefInput): Promise<Deleted> {
+    this.log.add({ method: "DeleteRef", task: id, agent: caller, worktree: input.worktree });
+    if (this.err !== undefined) throw this.err;
+    const name = input.branch ?? branch.newName("old");
+    return { target: { kind: "branch", name }, sha: "a".repeat(40), restore: "git branch", onlyBase: undefined };
   }
 
   async approve(id: task.ID, name: agent.Name): Promise<boolean> {

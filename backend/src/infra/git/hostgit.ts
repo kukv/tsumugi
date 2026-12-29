@@ -1,4 +1,4 @@
-// サンドボックスの外で、エージェントの代わりに origin とやり取りする git。
+// サンドボックスの外で、エージェントの代わりに origin とやり取りし、手元の参照を消す git。
 // worktree と本体の refs・objects・index はエージェントが書けるので、そこに仕込まれた命令(hooks、設定、filter など)を動かさない。
 // - 作業ファイルに触れる命令(status・diff・add・commit)は流さない。
 // - 調べるのと push は、hooks も設定も無い空の置き場(neutral)から、objects と index だけを借りて流す。
@@ -23,11 +23,16 @@ import {
   checkAlternates,
   configEnv,
   expandHome,
+  followed,
   type Layout,
   layoutOf,
   readSettings,
+  requireExact,
+  sameRef,
   type Setting,
   type Settings,
+  shortRef,
+  usedBranches,
 } from "./hostplace";
 import { checkAll, type Signed, splitCommit, splitTag } from "./signature";
 
@@ -203,6 +208,58 @@ export class HostGit implements AppHostGit {
     await this.write(w, [...copy, "--", inbox, "refs/tags/*:refs/tags/*"], signal);
   }
 
+  async inspectRef(
+    p: Place,
+    target: task.LocalRef,
+    kept: readonly string[],
+    force: boolean,
+    signal?: AbortSignal,
+  ): Promise<task.FoundRef> {
+    return this.work(p, signal, async (w) => {
+      const { commonDir } = w.layout;
+      await requireExact(commonDir, refOf(target), "refs");
+      const sha = await this.resolve(w, refOf(target), signal);
+      await requireExact(commonDir, refOf(target), "logs");
+      const origin = target.kind === "tag" ? undefined : await this.ask(w, sha, force, signal);
+      // 通信で待つことがあるので、使っている所は最後に見る
+      const inUse = await usedBranches(commonDir);
+      const main = origin?.kind === "answered" ? (origin.defaultBranch ?? []) : [];
+      const aimed = target.kind === "tag" ? [] : await followed(commonDir, [...kept].concat(main));
+      const names = target.kind === "tag" ? [] : [...inUse, ...aimed];
+      return { sha, inUse, aimed, origin, same: await sameRef(commonDir, target.name.toString(), names) };
+    });
+  }
+
+  // ask は origin に、デフォルトブランチと、sha がどれかのブランチに入っているかを聞く。
+  // git の失敗(つながらない、鍵を断られた、時間切れ)と origin が無いことは、投げずに、聞けなかった理由にする(手元だけでも消せるように)。
+  private async ask(w: Work, sha: string, force: boolean, signal?: AbortSignal): Promise<task.Asked> {
+    let remote: Remote;
+    try {
+      remote = await this.lsRemote(w, pushUrl(w.settings), signal);
+    } catch (e) {
+      if (!(e instanceof ConflictError || e instanceof NotFoundError)) throw e;
+      return { kind: "unreachable", reason: e.message.replace(/^[^:]*: /, "") };
+    }
+    const heads = [...remote.refs].flatMap(([name, id]) => (name.startsWith("refs/heads/") ? [id] : []));
+    const ids = [...new Set(heads)];
+    const known = await this.known(w, ids, signal);
+    const answered = { kind: "answered", defaultBranch: remote.head, stale: known.size < ids.length } as const;
+    if (force) return { ...answered, merged: undefined };
+    const history = new History((args, stdin) => this.git(w.neutral, [], args, signal, stdin));
+    const { commit } = await history.peel(sha);
+    const tips = [...known].flatMap(([id, type]) => (type === "commit" ? [id] : []));
+    const merged = commit !== undefined && tips.length > 0 && (await history.fresh(commit, tips)).length === 0;
+    return { ...answered, merged };
+  }
+
+  async deleteRef(p: Place, target: task.LocalRef, sha: string, signal?: AbortSignal): Promise<void> {
+    await this.work(p, signal, async (w) => {
+      // 調べたあとに置き換えられていないかを、消す直前にもう 1 度見る
+      for (const of of ["refs", "logs"] as const) await requireExact(w.layout.commonDir, refOf(target), of);
+      await this.write(w, ["update-ref", "--no-deref", "-d", refOf(target), sha], signal);
+    });
+  }
+
   async skipped(p: Place, signal?: AbortSignal): Promise<string[]> {
     try {
       const files = (await Promise.all(standIns.map((n) => filled(p.worktree.toString(), n)))).flat();
@@ -267,7 +324,10 @@ export class HostGit implements AppHostGit {
     const closed = ["HEAD", "commondir", "config", "config.worktree", "hooks", "index", "modules", "worktrees"].flatMap(
       (n) => ["--ro-bind-try", path.join(common, n), path.join(common, n)],
     );
-    const jail = ["--die-with-parent", "--unshare-net", "--ro-bind", "/", "/", "--dev-bind", "/dev", "/dev"];
+    // /dev は新しく作る。本物を見せると /dev/shm に書ける
+    // pid も分ける。外のプロセスの /proc/<pid>/root を通って外に書けず、止めたときに中の子孫も残らない
+    const jail = ["--die-with-parent", "--unshare-net", "--unshare-pid"];
+    jail.push("--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc");
     const open = ["--bind", w.tmp, w.tmp, "--bind", common, common];
     return exec(env, args, localTimeout, signal, undefined, [...jail, ...open, ...closed, "--", "git"]);
   }
@@ -307,7 +367,7 @@ export class HostGit implements AppHostGit {
       ).trimEnd();
     } catch (e) {
       signal?.throwIfAborted();
-      throw new NotFoundError(`${ref.replace(/^refs\/(heads|tags)\//, "")} はありません`, { cause: e });
+      throw new NotFoundError(`${shortRef(ref)} はありません`, { cause: e });
     }
   }
 
@@ -446,7 +506,7 @@ async function originOf(repoDir: fspath.Abs, signal?: AbortSignal): Promise<stri
   }
 }
 
-function refOf(t: task.PushTarget): string {
+function refOf(t: task.LocalRef): string {
   return `refs/${t.kind === "tag" ? "tags" : "heads"}/${t.name.toString()}`;
 }
 
