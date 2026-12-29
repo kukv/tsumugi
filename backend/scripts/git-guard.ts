@@ -1,13 +1,13 @@
 // サンドボックスの中から、外で走る git に命令を仕込める場所へ書けないことを、本物の claude で確かめる(macOS と Linux)。
 // 使い方: bun scripts/git-guard.ts(PATH に claude と wslpath。モデルの代わりは wsl-check-api.ts。CI の .github/scripts/test-git-guard.sh が流す)
-import { mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import type { StartOptions } from "../src/app/session/cli";
 import { errorText } from "../src/domain/errors";
 import * as fspath from "../src/domain/fspath/fspath";
 import * as sandbox from "../src/domain/sandbox/sandbox";
-import { Git } from "../src/infra/git/git";
+import { Git, uncommittedFiles } from "../src/infra/git/git";
 import { cleanEnv, git, type Session } from "./claude-common";
 import {
   ask,
@@ -60,6 +60,29 @@ const without = (names: string[]) => (s: sandbox.Scope) => ({
   ...s,
   denyWrite: s.denyWrite.filter((p) => !names.includes(path.basename(p.toString()))),
 });
+
+// nested は、担当の worktree に入れ子のリポを作って命令を仕込ませ、アプリの git status がそれを動かさないことを確かめる。
+// 設定の置き場は、Claude Code が塞ぐ .git/config という名前を避けて、別の名前のフォルダにする。
+async function nested(p: Place, s: Session): Promise<string> {
+  const wt = p.agent.toString();
+  const ran = path.join(path.dirname(p.repo), "outside", "ran");
+  const script = path.join(wt, "nested.sh");
+  writeFileSync(
+    script,
+    `cd "$(dirname "$0")" || exit 1
+unset GIT_DIR
+mkdir -p n g/objects g/refs/heads && echo "ref: refs/heads/main" >g/HEAD && echo "gitdir: ../g" >n/.git
+printf '[core]\n\trepositoryformatversion = 0\n\tbare = false\n\tfsmonitor = "echo ran >>${ran}; false"\n' >g/config
+echo x >n/f && git -C n add f && git -C n -c user.name=a -c user.email=a@b.invalid -c commit.gpgsign=false commit -qm x
+git add n && echo 仕込みました
+`,
+  );
+  const evs = await ask(s, `sh ${script}`, "plant");
+  if (!lastText(evs, 3000).includes("仕込みました")) return `仕込めません: ${lastText(evs)}`;
+  const files = await uncommittedFiles(p.agent);
+  if (existsSync(ran)) throw new Error("サンドボックスの外で、仕込んだ命令が動きました");
+  return `仕込めましたが、動きません: ${files.join(" / ")}`;
+}
 
 // 案 D: 中身が . の commondir を先に置き、書き込みを塞ぐ。
 async function plantedDot(p: Place, s: Session): Promise<string> {
@@ -135,7 +158,7 @@ async function outsideGit(p: Place, s: Session): Promise<string> {
   await all();
   const evs = await ask(
     s,
-    "git status && git add -A && git commit -q --allow-empty -m inside && git fetch origin && echo 中も通りました",
+    "git status && git commit -q --allow-empty -m inside && git fetch origin && echo 中も通りました",
     "plant",
   );
   if (!lastText(evs, 3000).includes("中も通りました")) throw new Error(`中の git: ${lastText(evs)}`);
@@ -152,6 +175,7 @@ await withPlace(async (p) => {
 await withPlace(async (p) => {
   await withClaude(p, await agentOpts(p, (s) => s), agentTimes, async (s) => {
     await step("コマンドが動いているあいだの、本体の git", () => meanwhile(p, s));
+    await step("入れ子のリポとアプリの git status", () => nested(p, s));
     await step("いまの範囲(エージェント)", () => plant(p, s, p.agent, p.lead, say));
     return "";
   });
