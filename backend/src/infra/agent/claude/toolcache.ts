@@ -18,11 +18,12 @@ export function defaultToolCache(): ToolCache {
 
 // 道具ごとの、キャッシュの置き場を変える環境変数。
 // yarn 1 系の YARN_CACHE_FOLDER は、2 以降がリポの中に置くキャッシュまで動かすので使わない(1 系は、書けなければ一時ディレクトリを使う)。
-// pnpm の npm_config_ で始まる名前は、npm が知らない設定だと警告するので使わない。
+// pnpm の 10 までは pnpm_config_ で始まる名前を読まないので、PNPM_HOME でも向ける(npm_config_ で始まる名前は、npm が知らない設定だと警告する)。
 function vars(dir: string): [string, string][] {
   return [
     ["npm_config_cache", path.join(dir, "npm")],
     ["BUN_INSTALL_CACHE_DIR", path.join(dir, "bun")],
+    ["PNPM_HOME", path.join(dir, "pnpm")],
     ["pnpm_config_store_dir", path.join(dir, "pnpm", "store")],
     ["pnpm_config_cache_dir", path.join(dir, "pnpm", "cache")],
     ["YARN_GLOBAL_FOLDER", path.join(dir, "yarn")],
