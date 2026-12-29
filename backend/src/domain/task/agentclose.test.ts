@@ -24,11 +24,11 @@ describe("閉じたエージェント", () => {
   test("worktree は渡したままで、次のエージェントには新しい worktree を作る", () => {
     let tk = leadTask("github.com/kukv/aurora");
     const c = mustCheckout(tk, "aurora");
-    tk = addPlanned(tk, task.planSpawn(tk, c, mustBranch("feature/x"), false));
+    tk = addPlanned(tk, task.planSpawn(tk, c, mustBranch("feature/x"), true));
     const closed = task.closeAgent(tk, agentAt(tk, 0).id);
     expect(task.leadCheckouts(closed)).toEqual([]);
     expect(closed.worktrees()).toEqual(tk.worktrees());
-    const next = task.planSpawn(closed, c, mustBranch("feature/x"), false);
+    const next = task.planSpawn(closed, c, mustBranch("feature/x"), true);
     expect([next.name.toString(), next.newWorktree]).toEqual(["aurora-2", true]);
   });
 

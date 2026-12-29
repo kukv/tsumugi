@@ -20,16 +20,16 @@ export type SpawnPlan = {
 };
 
 // c のリポにエージェントを 1 体増やす計画を返す。
-// b は resolveBranch を通したブランチ名。c をまだ誰も使っておらず、リードも触っていなければ(touched が false)、
-// c の worktree とブランチ b を使う。リードの作業を消さないよう、触っていれば使われていなくても渡さない。
+// b は resolveBranch を通したブランチ名。c をまだ誰も使っておらず、渡してよい状態なら(reusable)、c の worktree とブランチ b を使う。
+// リードが触ったか、コミットが古くて渡せないときは、使われていなくても渡さない。
 // 渡さないときは、空いている最小の i ≥ 2 で、名前 <c.name>-<i>、worktree <タスク>/<c.name>-<i>、ブランチ <b>-<i> を新しく作る。
 // ソロのタスクと、閉じていないエージェントが maxAgents 体いるときは ConflictError。
-export function planSpawn(t: Task, c: Checkout, b: branch.Name, touched: boolean): SpawnPlan {
+export function planSpawn(t: Task, c: Checkout, b: branch.Name, reusable: boolean): SpawnPlan {
   if (t.mode !== "lead") {
     throw new ConflictError("ソロのタスクにはエージェントを増やせません");
   }
   requireRoom(t);
-  if (!inUse(t, c) && !touched) {
+  if (!inUse(t, c) && reusable) {
     return { name: c.name, checkout: c, worktree: c.worktree, branch: b, newWorktree: false };
   }
   for (let i = 2; ; i++) {

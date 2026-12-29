@@ -146,7 +146,7 @@ export type Call = {
   readonly method: string;
   readonly repoDir: fspath.Abs;
   readonly path: fspath.Abs; // worktree のパス
-  // branchExists・switchCreate・undoSwitchCreate・deleteBranchIfMerged のブランチ、addDetachedWorktree・detach の base
+  // branchExists・switchCreate・undoSwitchCreate・deleteBranchIfMerged のブランチ、addDetachedWorktree・remoteCommit の base
   readonly branch: branch.Name | undefined;
   readonly force: boolean; // removeWorktree の force
 };
@@ -156,6 +156,9 @@ export type Ref = {
   readonly repoDir: fspath.Abs;
   readonly branch: branch.Name;
 };
+
+// initialCommit は、remoteCommits に入れていないリポの base の先端。
+const initialCommit = "1".repeat(40);
 
 function refKey(r: Ref): string {
   return `${r.repoDir.toString()}\u0000${r.branch.toString()}`;
@@ -187,6 +190,11 @@ export class Git implements TaskGit {
   readonly dirt = new Map<string, task.Dirtiness>(); // worktree ごと(キーは toString())
   // branchDirt は worktree が無いときの branchDirtiness の結果(キーはブランチ名)。
   readonly branchDirt = new Map<string, task.Dirtiness>();
+
+  // remoteCommits は origin の base の先端の SHA(キーは本体)。無ければ initialCommit。
+  readonly remoteCommits = new Map<string, string>();
+  // headCommits は worktree ごとの HEAD の SHA。addDetachedWorktree が、そのときの origin の先端を入れる。
+  readonly headCommits = new Map<string, string>();
 
   // heads は worktree ごとの本体と今のブランチ(ブランチが undefined なら detached)。
   private readonly heads = new Map<
@@ -254,6 +262,20 @@ export class Git implements TaskGit {
     this.dirs.add(path.dir());
     this.dirs.add(path);
     this.heads.set(path.toString(), { repoDir, branch: undefined });
+    this.headCommits.set(path.toString(), this.remoteCommits.get(repoDir.toString()) ?? initialCommit);
+  }
+
+  async remoteCommit(repoDir: fspath.Abs, base: branch.Name): Promise<string> {
+    await this.record(call({ method: "RemoteCommit", repoDir, branch: base }));
+    return this.remoteCommits.get(repoDir.toString()) ?? initialCommit;
+  }
+
+  // headCommit は worktree が無ければ、本物の git と同じく投げる。
+  async headCommit(worktree: fspath.Abs): Promise<string> {
+    await this.record(call({ method: "HeadCommit", path: worktree }));
+    const sha = this.headCommits.get(worktree.toString());
+    if (sha === undefined) throw new Error(`tasktest: worktree がない: ${worktree.toString()}`);
+    return sha;
   }
 
   // switchCreate は本物の git と同じく、worktree が無いか、同じ名前のブランチがあれば投げる。
@@ -278,14 +300,6 @@ export class Git implements TaskGit {
     this.heads.set(worktree.toString(), { repoDir: h.repoDir, branch: undefined });
   }
 
-  // detach は worktree を今のコミットのまま detached に戻す(ブランチから降りる)。
-  async detach(worktree: fspath.Abs): Promise<void> {
-    await this.record(call({ method: "Detach", path: worktree }));
-    const h = this.heads.get(worktree.toString());
-    if (h === undefined) throw new Error(`tasktest: worktree がない: ${worktree.toString()}`);
-    this.heads.set(worktree.toString(), { repoDir: h.repoDir, branch: undefined });
-  }
-
   // dirtiness は worktree が無ければ、本物の git と同じく投げる。
   async dirtiness(worktree: fspath.Abs): Promise<task.Dirtiness> {
     await this.record(call({ method: "Dirtiness", path: worktree }));
@@ -304,6 +318,7 @@ export class Git implements TaskGit {
     if (!this.dirs.has(path)) throw new Error(`tasktest: worktree がない: ${path.toString()}`);
     this.dirs.drop(path);
     this.heads.delete(path.toString());
+    this.headCommits.delete(path.toString());
   }
 
   // pruneWorktrees はディレクトリが無くなった worktree の登録を消す。
@@ -312,6 +327,7 @@ export class Git implements TaskGit {
     for (const [p, h] of this.heads) {
       if (h.repoDir.equals(repoDir) && !this.dirs.present.has(p)) {
         this.heads.delete(p);
+        this.headCommits.delete(p);
       }
     }
   }

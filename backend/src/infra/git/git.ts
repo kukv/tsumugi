@@ -207,6 +207,26 @@ export class Git implements apptask.Git, appoutcome.Git {
     return false;
   }
 
+  // remoteCommit は origin に直に聞いて base の先端コミットの SHA を返す。
+  // ローカルの追跡 ref は改ざんされうるので使わない。origin に base が無ければ ConflictError。
+  // 通信するので、書ける場所の sshCommand/helper/askPass を外で動かさないよう、流す前に断る。
+  async remoteCommit(repoDir: fspath.Abs, base: branch.Name, signal?: AbortSignal): Promise<string> {
+    await this.guardNetworkConfig(repoDir, signal);
+    const args = ["-C", repoDir.toString(), "ls-remote", remote, `refs/heads/${base.toString()}`];
+    const out = await run(args, withTimeout(signal, fetchTimeout));
+    // 出力は "<SHA>\t<ref>" の行。先頭の行の SHA を取る。
+    const sha = (trimSpace(out).split("\n")[0] ?? "").split("\t")[0] ?? "";
+    if (!/^[0-9a-f]{40}$|^[0-9a-f]{64}$/.test(sha)) {
+      throw new ConflictError(`${base.toString()} が origin に見つかりません`);
+    }
+    return sha;
+  }
+
+  // headCommit は worktree の HEAD のコミットの SHA を返す(ブランチの上でも detached でも)。
+  async headCommit(worktree: fspath.Abs, signal?: AbortSignal): Promise<string> {
+    return trimSpace(await run(["-C", worktree.toString(), "rev-parse", "--verify", "HEAD"], signal));
+  }
+
   // addDetachedWorktree は base の先端から detached の worktree を作る。
   // 元にするコミットは、エージェントが書き換えられるローカルの追跡 ref(refs/remotes/origin/*)からでなく、
   // origin に直に聞いた SHA にする(重い 2)。改ざんされた base を worktree に展開させない。
@@ -221,9 +241,7 @@ export class Git implements apptask.Git, appoutcome.Git {
     base: branch.Name,
     signal?: AbortSignal,
   ): Promise<void> {
-    // ls-remote は通信する。書ける場所の sshCommand/helper/askPass を外で動かさないよう、流す前に断る。
-    await this.guardNetworkConfig(repoDir, signal);
-    const sha = await remoteCommit(repoDir, base, signal);
+    const sha = await this.remoteCommit(repoDir, base, signal);
     // refs/heads/<base> を取る(同名のタグと取り違えない)。追跡ブランチの更新は今までどおり効く。
     const fetchRef = `refs/heads/${base.toString()}`;
     await this.runFetch(repoDir, [fetchRef], signal);
@@ -332,7 +350,7 @@ export class Git implements apptask.Git, appoutcome.Git {
   // HEAD が b と同じコミットを指したまま残るので、b を消してもコミットは失わない。
   // 同じコミットへの detach なのでファイルは変わらず clean/smudge は動かないが、エージェントが書き換えられるフック
   // (core.hooksPath が worktree の中を指す場合)と、branch -D の reference-transaction フックは動かさない。包みで流す。
-  // detach と同じく --quiet --no-recurse-submodules を付け、submodule.recurse の設定でも git にサブモジュールの中を
+  // --quiet --no-recurse-submodules を付け、submodule.recurse の設定でも git にサブモジュールの中を
   // 見させない(中のリポの設定の命令が動く。--quiet は切り替えのあとの変更の一覧を出させない)。
   async undoSwitchCreate(worktree: fspath.Abs, b: branch.Name, signal?: AbortSignal): Promise<void> {
     const head = await run(["-C", worktree.toString(), "symbolic-ref", "HEAD"], signal);
@@ -345,16 +363,6 @@ export class Git implements apptask.Git, appoutcome.Git {
     const detachArgs = ["-C", worktree.toString(), "switch", "--quiet", "--no-recurse-submodules", "--detach"];
     await this.writeGit(scope, env, detachArgs, signal);
     await this.writeGit(scope, env, ["-C", worktree.toString(), "branch", "-D", b.toString()], signal);
-  }
-
-  // detach は worktree を今のコミットのまま detached に戻す(switchCreate で作ったブランチから降り、消せるようにする)。
-  // 別のコミットへは移さないので、エージェントが書き換えられる clean/smudge を動かさない(移すと動く)。フックも動かさない。
-  // git にサブモジュールの中を見させない(--quiet は切り替えのあとの変更の一覧を出させないため)。見ると、中のリポの設定の命令が動く。
-  async detach(worktree: fspath.Abs, signal?: AbortSignal): Promise<void> {
-    const scope = await this.worktreeJail(worktree, false, signal);
-    const env = configEnv(await hooksOff(worktree, signal));
-    const args = ["-C", worktree.toString(), "switch", "--quiet", "--no-recurse-submodules", "--detach"];
-    await this.writeGit(scope, env, args, signal);
   }
 
   // dirtiness は未コミットの変更と、origin のどこにも無いコミットの数を返す。
@@ -886,19 +894,6 @@ function symrefBranch(out: string): string | undefined {
     if (ref.startsWith(head)) return ref.slice(head.length);
   }
   return undefined;
-}
-
-// remoteCommit は origin に直に聞いて base の先端コミットの SHA を返す。
-// ローカルの追跡 ref は改ざんされうるので使わない。origin に base が無ければ ConflictError。
-async function remoteCommit(repoDir: fspath.Abs, base: branch.Name, signal?: AbortSignal): Promise<string> {
-  const args = ["-C", repoDir.toString(), "ls-remote", remote, `refs/heads/${base.toString()}`];
-  const out = await run(args, withTimeout(signal, fetchTimeout));
-  // 出力は "<SHA>\t<ref>" の行。先頭の行の SHA を取る。
-  const sha = (trimSpace(out).split("\n")[0] ?? "").split("\t")[0] ?? "";
-  if (!/^[0-9a-f]{40}$|^[0-9a-f]{64}$/.test(sha)) {
-    throw new ConflictError(`${base.toString()} が origin に見つかりません`);
-  }
-  return sha;
 }
 
 // verifyBaseObjects は sha のコミットと、その木・ファイルの object を、ハッシュを確かめ直して読む。

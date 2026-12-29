@@ -204,25 +204,54 @@ describe("TestAddDetachedWorktreeDetectsTamperedObject", () => {
   }
 });
 
-describe("TestDetachThenDeleteBranch", () => {
+describe("TestRemoteCommit", () => {
   it(
-    "DetachThenDeleteBranch",
+    "手元の origin/* が古くても、origin の先端を返す",
+    async () => {
+      const { clone } = await newOriginAndClone();
+      const g = new Git();
+      const old = await gitT(clone.toString(), "rev-parse", "origin/main");
+      await commitFile(clone.toString(), "moved.txt");
+      await gitT(clone.toString(), "push", "origin", "HEAD:main");
+      await gitT(clone.toString(), "update-ref", "refs/remotes/origin/main", old);
+
+      const got = await g.remoteCommit(clone, name("main"));
+      expect(got).toBe(await gitT(clone.toString(), "rev-parse", "HEAD"));
+      expect(got).not.toBe(old);
+    },
+    timeout,
+  );
+
+  it(
+    "origin に base が無ければ ConflictError、origin につながらなければ投げる",
+    async () => {
+      const { clone } = await newOriginAndClone();
+      const g = new Git();
+      expect(await rejection(g.remoteCommit(clone, name("none")))).toBeInstanceOf(ConflictError);
+      await gitT(clone.toString(), "remote", "set-url", "origin", path.join(tempDir(), "gone"));
+      expect(await rejection(g.remoteCommit(clone, name("main")))).toBeInstanceOf(Error);
+    },
+    timeout,
+  );
+});
+
+describe("TestHeadCommit", () => {
+  it(
+    "detached でもブランチの上でも、今のコミットを返す",
     async () => {
       const { clone } = await newOriginAndClone();
       const g = new Git();
       const wt = fspath.newAbs(path.join(tempDir(), "wt"));
       await g.addDetachedWorktree(clone, wt, name("main"));
-      await g.switchCreate(wt, name("feat/x"));
+      const base = await g.remoteCommit(clone, name("main"));
+      expect(await g.headCommit(wt)).toBe(base);
 
-      // 作ったばかりのブランチから、今のコミットのまま detached に戻す
-      await g.detach(wt);
-      expect(await gitT(wt.toString(), "branch", "--show-current")).toBe("");
-      expect(await gitT(wt.toString(), "rev-parse", "HEAD")).toBe(
-        await gitT(clone.toString(), "rev-parse", "origin/main"),
-      );
-      // どの worktree も使っていないので消せ、同じ名前でもう一度作れる
-      expect(await g.deleteBranchIfMerged(clone, name("feat/x"), name("main"))).toBe(true);
       await g.switchCreate(wt, name("feat/x"));
+      expect(await g.headCommit(wt)).toBe(base);
+      await commitFile(wt.toString(), "extra.txt");
+      const moved = await g.headCommit(wt);
+      expect(moved).toBe(await gitT(clone.toString(), "rev-parse", "refs/heads/feat/x"));
+      expect(moved).not.toBe(base);
     },
     timeout,
   );
@@ -477,7 +506,6 @@ describe("TestNestedRepoCommandsDoNotRun", () => {
     ["switchCreate", (g, _, wt) => g.switchCreate(wt, br)],
     ["undoSwitchCreate", (g, _, wt) => g.switchCreate(wt, br).then(() => g.undoSwitchCreate(wt, br))],
     ["changes", (g, _, wt) => g.switchCreate(wt, br).then(() => g.changes(wt, br, name("main")))],
-    ["detach", (g, _, wt) => g.detach(wt)],
     ["fetch", (g, clone) => g.fetch(clone)],
     ["gitDirs", (g, _, wt) => g.gitDirs(wt)],
     // force なしは、サブモジュールがあるので git が断る
@@ -862,7 +890,6 @@ describe.skipIf(process.platform === "win32")("TestWorktreeConfigCommandsDoNotRu
   const switchCases: [string, (g: Git, wt: fspath.Abs) => Promise<unknown>][] = [
     ["switchCreate", (g, wt) => g.switchCreate(wt, name("feat"))],
     ["undoSwitchCreate", (g, wt) => g.switchCreate(wt, name("feat")).then(() => g.undoSwitchCreate(wt, name("feat")))],
-    ["detach", (g, wt) => g.switchCreate(wt, name("feat")).then(() => g.detach(wt))],
   ];
   for (const [title, call] of switchCases) {
     it(
@@ -1289,6 +1316,18 @@ describe.skipIf(process.platform === "win32")("TestNetworkGitRefusesAgentWritabl
     );
 
     it(
+      `書ける場所の ${label} で remoteCommit は ConflictError`,
+      async () => {
+        const { clone, agentDir } = await withAgentConfig(key);
+        const g = new Git(undefined, undefined, async () => [agentDir]);
+        const e = await rejection(g.remoteCommit(clone, name("main")));
+        expect(e).toBeInstanceOf(ConflictError);
+        expect((e as Error).message).toContain(label);
+      },
+      timeout,
+    );
+
+    it(
       `書ける場所の ${label} で addDetachedWorktree は ConflictError`,
       async () => {
         const { clone, agentDir } = await withAgentConfig(key);
@@ -1512,6 +1551,7 @@ describe.skipIf(process.platform === "win32")("TestHostGitInvocationsAreGuarded"
     async () => {
       // 下ごしらえ(origin/clone の用意)は spy の前に済ませる(セットアップの git を記録しない)。
       const { clone } = await newOriginAndClone();
+      await gitT(clone.toString(), "branch", "doomed");
       const place = tempDir();
       const wt = fspath.newAbs(path.join(tempDir(), "wt"));
 
@@ -1540,14 +1580,14 @@ describe.skipIf(process.platform === "win32")("TestHostGitInvocationsAreGuarded"
         await g.remoteBranches(clone);
         await g.branchExists(clone, name("main"));
         await g.addDetachedWorktree(clone, wt, name("main"));
+        await g.remoteCommit(clone, name("main"));
+        await g.headCommit(wt);
         await g.gitDirs(wt);
         await g.dirtiness(wt);
         await g.switchCreate(wt, name("feat"));
         await g.changes(wt, name("feat"), name("main"));
         await g.undoSwitchCreate(wt, name("feat"));
-        await g.switchCreate(wt, name("feat2"));
-        await g.detach(wt);
-        await g.deleteBranch(clone, name("feat2"));
+        await g.deleteBranch(clone, name("doomed"));
         await g.branchDirtiness(clone, name("none"));
         await g.deleteBranchIfMerged(clone, name("none"), name("main"));
         await g.fetch(clone);

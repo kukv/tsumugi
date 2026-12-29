@@ -12,6 +12,7 @@ import { hintRename, requireBranchFree } from "./branch";
 import type { Deps } from "./deps";
 
 const branchTaken = "同じ名前のブランチがすでにあります: ";
+const hintRetry = "。もう一度 ws_spawn してください";
 
 // spawn は ref(チェックアウトの名前かリポのフルパス)のリポにエージェントを 1 体増やして保存し、TaskChanged を発行する。
 // プロセスは起動しない。
@@ -34,8 +35,9 @@ export async function spawn(
   const c = task.findCheckout(t, ref);
   const name = task.requireSpawnable(t, proposed);
   await requireDecidable(d, t, name, task.repoDirs(t), signal);
-  const plan = task.planSpawn(t, c, name, await touched(d, t, c, signal));
-  const a = await spawnPlan(d, id, name, plan, title, agent.initialApproval(review), signal);
+  const start = await reusableCommit(d, t, c, signal);
+  const plan = task.planSpawn(t, c, name, start !== undefined);
+  const a = await spawnPlan(d, id, name, plan, start, title, agent.initialApproval(review), signal);
   d.publisher.publish({ type: "TaskChanged", task: id });
   return a;
 }
@@ -75,25 +77,33 @@ async function requireDecidable(
   }
 }
 
-// touched はリードがチェックアウト c を触ったか(ブランチを切ったか、未コミット・未 push がある)を返す。
+// reusableCommit は、チェックアウト c をそのままエージェントに渡してよければ、その HEAD の SHA を返す。渡せなければ undefined。
+// 渡せるのは、リードが触っておらず(ブランチも未コミットの変更も無い)、HEAD が origin の base の先端と同じときだけ。
+// 手元の origin/* はエージェントが書き換えられるので、先端は origin に直に聞く。つながらなければ投げる。
+// 先端と同じなら未 push のコミットは無いので、dirtiness の unpushed(手元の origin/* で数える)は見ない。
 // エージェントが使っているチェックアウトは planSpawn が渡さないので調べない(worktree が消えていても増やせるように)。
-async function touched(d: Deps, t: task.Task, c: task.Checkout, signal?: AbortSignal): Promise<boolean> {
-  if (task.inUse(t, c)) {
-    return false;
-  }
-  if (c.branch !== undefined) {
-    return true;
-  }
-  return !(await d.git.dirtiness(c.worktree, signal)).isClean();
+async function reusableCommit(
+  d: Deps,
+  t: task.Task,
+  c: task.Checkout,
+  signal?: AbortSignal,
+): Promise<string | undefined> {
+  if (task.inUse(t, c) || c.branch !== undefined) return undefined;
+  const latest = await d.git.remoteCommit(c.repoDir, c.base, signal);
+  if ((await d.git.headCommit(c.worktree, signal)) !== latest) return undefined;
+  const { uncommitted } = await d.git.dirtiness(c.worktree, signal);
+  return uncommitted.length === 0 ? latest : undefined;
 }
 
 // spawnPlan は plan の worktree とブランチを用意し、表示名 title と承認の状態 approval のエージェントをタスクに足して保存する。
 // タスクのブランチ名 name も同じ保存で決める(失敗したら決まらないまま残る)。片づけは取り消さない。
+// 使い回すときは、確かめてからブランチを切るまでにリードの git が HEAD を動かせるので、切ったあとに start のままかを確かめ直す。
 async function spawnPlan(
   d: Deps,
   id: task.ID,
   name: branch.Name,
   plan: task.SpawnPlan,
+  start: string | undefined,
   title: agent.Title,
   approval: agent.Approval,
   signal?: AbortSignal,
@@ -111,6 +121,9 @@ async function spawnPlan(
     .newAgent(d.newAgentID(), plan.name, c.repo, c.repoDir, plan.worktree, plan.branch, c.base, approval)
     .with({ title });
   try {
+    if (!plan.newWorktree && (await d.git.headCommit(plan.worktree, signal)) !== start) {
+      throw new ConflictError(`${plan.name.toString()} の worktree の状態が途中で変わりました${hintRetry}`);
+    }
     await d.tasks.update(id, (cur) => task.addAgent(task.withBranch(cur, name), a), signal);
   } catch (e) {
     return undoThenThrow(e, () => rollback(d, plan, true));
@@ -127,19 +140,17 @@ async function addSpawnWorktree(d: Deps, plan: task.SpawnPlan, signal?: AbortSig
   await d.git.addDetachedWorktree(c.repoDir, plan.worktree, c.base, signal);
 }
 
-// rollback は spawn が作ったものを片づける。新しい worktree は消し、使い回したチェックアウトは誰も使っていない元の形
-// (origin/<base> の detached)に戻す。branched なら、作ったばかりのブランチも消す(同じ名前でやり直せるように)。
-// 作ったばかりのブランチにはコミットが無く base に取り込み済みなので、deleteBranchIfMerged が利用者の変更を消すことはない。
-function rollback(d: Deps, plan: task.SpawnPlan, branched: boolean): Promise<void> {
+// rollback は spawn が作ったものを片づける。branched は plan のブランチを切ったあとか。
+// 新しい worktree は、作ったばかりのブランチごと消す(同じ名前でやり直せるように)。そのブランチにはコミットが無く
+// base に取り込み済みなので、deleteBranchIfMerged が利用者の変更を消すことはない。
+// 使い回したチェックアウトは、今のコミットのまま detached に戻してブランチを消す(割り込んだコミットも HEAD に残る)。
+async function rollback(d: Deps, plan: task.SpawnPlan, branched: boolean): Promise<void> {
   const c = plan.checkout;
-  const steps: (() => Promise<unknown>)[] = [];
-  if (plan.newWorktree) {
-    steps.push(() => d.git.removeWorktree(c.repoDir, plan.worktree, true));
-  } else if (branched) {
-    steps.push(() => d.git.detach(plan.worktree));
+  if (!plan.newWorktree) {
+    if (branched) await d.git.undoSwitchCreate(plan.worktree, plan.branch);
+    return;
   }
-  if (branched) {
-    steps.push(() => d.git.deleteBranchIfMerged(c.repoDir, plan.branch, c.base));
-  }
-  return runAll(steps);
+  const steps: (() => Promise<unknown>)[] = [() => d.git.removeWorktree(c.repoDir, plan.worktree, true)];
+  if (branched) steps.push(() => d.git.deleteBranchIfMerged(c.repoDir, plan.branch, c.base));
+  await runAll(steps);
 }

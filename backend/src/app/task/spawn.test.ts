@@ -29,6 +29,9 @@ import {
 import { Service } from "./service";
 import * as tasktest from "./tasktest/fake";
 
+// 使い回すときに SwitchCreate まで呼ぶもの(タスクのリポは 2 つ)。
+const reuseCalls = ["BranchExists", "BranchExists", "RemoteCommit", "HeadCommit", "Dirtiness", "SwitchCreate"];
+
 describe("TestSpawnFindsCheckoutByAbsolutePath", () => {
   test("SpawnFindsCheckoutByAbsolutePath", async () => {
     const e = newEnv();
@@ -53,9 +56,9 @@ describe("TestSpawnReusesCheckoutThenAddsWorktree", () => {
     // 1 回目: 誰も使っていないチェックアウトを使い、渡した名前のブランチを作る
     const a1 = await spawn(e, tk.id, "aurora");
     // 名前を決める 1 回目は、全部のリポに同じ名前のブランチが無いことを確かめる。リードが触っていないかも確かめる
-    expect(e.git.methods()).toEqual(["BranchExists", "BranchExists", "Dirtiness", "SwitchCreate"]);
-    expect(at(e.git.calls, 2).path.toString()).toBe(path("/ws/alpha/tasks/fix-login/aurora"));
-    const sw1 = at(e.git.calls, 3);
+    expect(e.git.methods()).toEqual([...reuseCalls, "HeadCommit"]);
+    expect(at(e.git.calls, 3).path.toString()).toBe(path("/ws/alpha/tasks/fix-login/aurora"));
+    const sw1 = at(e.git.calls, 5);
     expect(sw1.path.toString()).toBe(path("/ws/alpha/tasks/fix-login/aurora"));
     expect(sw1.branch).toEqual(fixLogin);
     expect(a1.name.toString()).toBe("aurora");
@@ -119,19 +122,10 @@ describe("TestSpawnRollsBackReusedCheckoutOnSaveFailure", () => {
 
     expect(await caught(e.svc.spawn(tk.id, "aurora", fixLogin, title, true))).toBe(updateErr);
     // チェックアウトは消さず、今のコミットのまま detached に戻してから、作ったブランチを消す
-    expect(e.git.methods()).toEqual([
-      "BranchExists",
-      "BranchExists",
-      "Dirtiness",
-      "SwitchCreate",
-      "Detach",
-      "DeleteBranchIfMerged",
-    ]);
-    const d = at(e.git.calls, 4);
-    expect(d.path).toEqual(checkout);
-    const del = at(e.git.calls, 5);
-    expect(del.repoDir).toEqual(repoDir);
-    expect(del.branch).toEqual(fixLogin);
+    expect(e.git.methods()).toEqual([...reuseCalls, "HeadCommit", "UndoSwitchCreate"]);
+    const undo = first(e.git.called("UndoSwitchCreate"));
+    expect(undo.path).toEqual(checkout);
+    expect(undo.branch).toEqual(fixLogin);
     expect(e.git.hasBranch(repoDir, fixLogin)).toBe(false);
     expect(e.dirs.has(checkout)).toBe(true);
     expect(e.pub.events()).toEqual([]);
@@ -210,7 +204,7 @@ describe("TestSpawnReusedCheckoutSwitchFailureTouchesNothing", () => {
 
     expect(await caught(e.svc.spawn(tk.id, "aurora", fixLogin, title, true))).toBe(boom);
     // 何も作れていないので、チェックアウトもブランチも触らない
-    expect(e.git.methods()).toEqual(["BranchExists", "BranchExists", "Dirtiness", "SwitchCreate"]);
+    expect(e.git.methods()).toEqual(reuseCalls);
     expect(e.dirs.has(abs("/ws/alpha/tasks/fix-login/aurora"))).toBe(true);
   });
 });
@@ -364,6 +358,16 @@ describe("TestSpawnSkipsTouchedCheckout", () => {
       },
       reused: false,
     },
+    {
+      name: "手元の origin/* で数えた未 push だけなら、origin の先端と同じなのでチェックアウトを渡す",
+      touch: async (e, tk) => {
+        e.git.dirt.set(
+          task.findCheckout(tk, "aurora").worktree.toString(),
+          new task.Dirtiness({ uncommitted: [], unpushed: 1 }),
+        );
+      },
+      reused: true,
+    },
   ];
   for (const tc of cases) {
     test(tc.name, async () => {
@@ -378,6 +382,62 @@ describe("TestSpawnSkipsTouchedCheckout", () => {
       expect(a.name.toString()).toBe(tc.reused ? "aurora" : "aurora-2");
     });
   }
+});
+
+describe("TestSpawnStartsFromLatest", () => {
+  const repoDir = abs("/ghq/github.com/kukv/aurora");
+  const checkout = abs("/ws/alpha/tasks/fix-login/aurora");
+  const moved = "2".repeat(40);
+
+  test("base が進んでいれば、元の worktree をリードに残して、新しい worktree を作る", async () => {
+    const e = newEnv();
+    const tk = await leadTask(e);
+    e.git.remoteCommits.set(repoDir.toString(), moved);
+
+    const a = await spawn(e, tk.id, "aurora");
+    expect(a.name.toString()).toBe("aurora-2");
+    expect(a.branch?.toString()).toBe("fix-login-2");
+    expect(await e.git.headCommit(a.worktree)).toBe(moved);
+    expect(e.git.called("SwitchCreate").map((c) => c.path)).toEqual([a.worktree]);
+    const saved = await e.tasks.find(tk.id);
+    expect(task.leadCheckouts(saved).some((c) => c.worktree.equals(checkout))).toBe(true);
+
+    expect((await spawn(e, tk.id, "aurora")).name.toString()).toBe("aurora-3");
+  });
+
+  test("origin に聞けなければ、何も作らずに投げる", async () => {
+    const e = newEnv();
+    const tk = await leadTask(e);
+    const offline = new Error("offline");
+    e.git.errs.set("RemoteCommit", offline);
+
+    expect(await caught(e.svc.spawn(tk.id, "aurora", fixLogin, title, true))).toBe(offline);
+    expect(e.git.methods()).toEqual(["BranchExists", "BranchExists", "RemoteCommit"]);
+    const saved = await e.tasks.find(tk.id);
+    expect(saved.agents).toEqual([]);
+    expect(saved.branch).toBeUndefined();
+    expect(e.pub.events()).toEqual([]);
+  });
+
+  test("ブランチを切るあいだに HEAD が動いたら、ブランチを消して投げ、やり直せる", async () => {
+    const e = newEnv();
+    const tk = await leadTask(e);
+    e.git.fail = (c) => {
+      if (c.method === "SwitchCreate") e.git.headCommits.set(checkout.toString(), moved);
+      return undefined;
+    };
+
+    const err = await caught(e.svc.spawn(tk.id, "aurora", fixLogin, title, true));
+    expect(err).toBeInstanceOf(ConflictError);
+    expect(messageOf(err)).toContain("もう一度 ws_spawn してください");
+    expect(e.git.hasBranch(repoDir, fixLogin)).toBe(false);
+    expect((await e.tasks.find(tk.id)).agents).toEqual([]);
+    expect(e.pub.events()).toEqual([]);
+
+    // HEAD はもう先端と違うので、やり直すと新しい worktree になる
+    e.git.fail = undefined;
+    expect((await spawn(e, tk.id, "aurora")).name.toString()).toBe("aurora-2");
+  });
 });
 
 describe("TestSpawnApprovalFollowsLeadSession", () => {

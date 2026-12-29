@@ -12,12 +12,14 @@ export interface Git {
   branchExists(repoDir: fspath.Abs, b: branch.Name, signal?: AbortSignal): Promise<boolean>;
   // addDetachedWorktree は base の先端から detached の worktree を作る。元にするコミットは origin に直に聞いた SHA にする。
   addDetachedWorktree(repoDir: fspath.Abs, path: fspath.Abs, base: branch.Name, signal?: AbortSignal): Promise<void>;
+  // remoteCommit は origin に直に聞いた base の先端コミットの SHA を返す。つながらないか、base が無ければ投げる。
+  remoteCommit(repoDir: fspath.Abs, base: branch.Name, signal?: AbortSignal): Promise<string>;
+  // headCommit は worktree の HEAD のコミットの SHA を返す。
+  headCommit(worktree: fspath.Abs, signal?: AbortSignal): Promise<string>;
   switchCreate(worktree: fspath.Abs, b: branch.Name, signal?: AbortSignal): Promise<void>;
   // undoSwitchCreate は worktree で切ったばかりの b を取り消す。HEAD のコミットとファイルは動かさず、b だけを消す。
   // worktree が b にいなければ、何も変えずに投げる。
   undoSwitchCreate(worktree: fspath.Abs, b: branch.Name, signal?: AbortSignal): Promise<void>;
-  // detach は worktree を今のコミットのまま detached に戻す。誰も使っていないチェックアウトの switchCreate を取り消すときに使う。
-  detach(worktree: fspath.Abs, signal?: AbortSignal): Promise<void>;
   dirtiness(worktree: fspath.Abs, signal?: AbortSignal): Promise<task.Dirtiness>;
   // branchDirtiness は worktree が無いときの dirtiness。未コミットは無しとし、b のコミットのうち origin に無いものを数える。
   // b が無ければ 0。
