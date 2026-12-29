@@ -265,7 +265,11 @@ describe("リモート接続の通知", () => {
     n.notifyRemote("1");
     n.notifyRemote("2");
     const shown = { title: "別の PC が接続の許可を待っています", body: "", data: { kind: "remote" } } as const;
-    expect(c.shown.map(({ title, body, data }) => ({ title, body, data }))).toEqual([shown, shown]);
+    // ID は下で確かめる。残りは丸ごと比べる(相手の名前などの項目が増えたら落ちる)
+    expect(c.shown.map((o) => ({ ...o, id: "" }))).toEqual([
+      { id: "", ...shown },
+      { id: "", ...shown },
+    ]);
     expect(c.shown[0]?.id).toMatch(/^remote\/.+\/1$/);
     expect(c.shown[1]?.id).toMatch(/^remote\/.+\/2$/);
     expect(c.shown[0]?.id).not.toBe(c.shown[1]?.id);
