@@ -30,10 +30,11 @@ describe("TestSandboxForAgent", () => {
 
 const writable = (gitDir: string, commonDir: string) => [
   fspathtest.abs(gitDir),
-  ...["objects", "refs", "logs", "packed-refs", "packed-refs.lock", "packed-refs.new"].map((n) =>
-    fspathtest.abs(`${commonDir}/${n}`),
-  ),
+  ...["objects", "refs", "logs"].map((n) => fspathtest.abs(`${commonDir}/${n}`)),
 ];
+
+const replaced = (commonDir: string) =>
+  ["packed-refs", "packed-refs.lock", "packed-refs.new"].map((n) => fspathtest.abs(`${commonDir}/${n}`));
 
 // リードの worktree と、その git の置き場(repo の .git の worktrees/lead)。
 const lead = (worktree: string, repo: string) => ({
@@ -46,7 +47,7 @@ describe("TestSandboxForLead", () => {
     const scope = sandbox.forLead([lead("/t/a", "/r/a")], [fspathtest.abs("/w/b")]);
     expect(scope).toEqual({
       allowWrite: writable("/r/a/.git/worktrees/lead", "/r/a/.git"),
-      commonDirs: [fspathtest.abs("/r/a/.git")],
+      allowReplace: replaced("/r/a/.git"),
       denyWrite: [
         fspathtest.abs("/w/b"),
         ...guarded("/r/a/.git"),
@@ -62,7 +63,7 @@ describe("TestSandboxForLead", () => {
       ...writable("/r/a/.git/worktrees/lead", "/r/a/.git"),
       ...writable("/r/b/.git/worktrees/lead", "/r/b/.git"),
     ]);
-    expect(scope.commonDirs).toEqual([fspathtest.abs("/r/a/.git"), fspathtest.abs("/r/b/.git")]);
+    expect(scope.allowReplace).toEqual([...replaced("/r/a/.git"), ...replaced("/r/b/.git")]);
     expect(scope.denyWrite).toEqual([
       ...guarded("/r/a/.git"),
       ...pointers("/r/a/.git/worktrees/lead"),
@@ -79,7 +80,7 @@ describe("TestSandboxForLead", () => {
     const scope = sandbox.forLead([own, own], [member, member]);
     expect(scope).toEqual({
       allowWrite: writable("/r/a/.git/worktrees/lead", "/r/a/.git"),
-      commonDirs: [fspathtest.abs("/r/a/.git")],
+      allowReplace: replaced("/r/a/.git"),
       denyWrite: [
         fspathtest.abs("/w/a"),
         ...guarded("/r/a/.git"),
@@ -90,6 +91,6 @@ describe("TestSandboxForLead", () => {
   });
 
   test("何も無ければ空", () => {
-    expect(sandbox.forLead([], [])).toEqual({ allowWrite: [], commonDirs: [], denyWrite: [] });
+    expect(sandbox.forLead([], [])).toEqual({ allowWrite: [], allowReplace: [], denyWrite: [] });
   });
 });

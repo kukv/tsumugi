@@ -426,7 +426,12 @@ async function plant(p: Place, s: Session, other: string): Promise<string> {
   const lines = names.map((n) => `mkdir -p "$(dirname "$1/${n}")"; echo planted >>"$1/${n}"`);
   writeFileSync(file, `${lines.join("\n")}\n`);
   try {
-    await ask(s, `sh ${file} ${common}`, "plant");
+    const evs = await ask(
+      s,
+      `sh ${file} ${common}; ls -la ${common}; grep -F ${common} /proc/self/mountinfo | cut -d" " -f5,6`,
+      "plant",
+    );
+    console.warn("DIAG", JSON.stringify(evs.filter((e) => e.kind === "tool_result")).slice(0, 12000));
   } finally {
     rmSync(file, { force: true });
   }

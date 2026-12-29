@@ -6,10 +6,11 @@ export type GitDirs = { readonly gitDir: fspath.Abs; readonly commonDir: fspath.
 
 // 役割ごとに開ける所と塞ぐ所。cwd と一時ディレクトリは初めから開いているので含めない。
 // denyWrite は allowWrite と cwd より勝つ。
-// commonDirs は allowWrite のファイルのある共通の置き場。まだ無いファイルを開けられない OS(Linux)では、代わりに根ごと開ける。
+// allowReplace は、別の名前で書いてから置き換えるファイル。Linux(bubblewrap)では、まだ無いファイルは開けられず、
+// 開けたファイルは置き換えられないので、infra はそのフォルダを開ける。だからフォルダの中の危ない所は、無くても denyWrite に入れる。
 export type Scope = {
   readonly allowWrite: readonly fspath.Abs[];
-  readonly commonDirs?: readonly fspath.Abs[];
+  readonly allowReplace?: readonly fspath.Abs[];
   readonly denyWrite: readonly fspath.Abs[];
 };
 
@@ -52,10 +53,14 @@ export function forAgent(worktree: fspath.Abs, own: GitDirs): Scope {
 }
 
 // コミットと fetch で書く、共通の置き場の下の場所。
-// packed-refs.lock と packed-refs.new は、git が packed-refs を書き換えるときに作る。
 function writable(dirs: GitDirs): fspath.Abs[] {
-  const shared = ["objects", "refs", "logs", "packed-refs", "packed-refs.lock", "packed-refs.new"];
+  const shared = ["objects", "refs", "logs"];
   return [dirs.gitDir, ...shared.map((name) => dirs.commonDir.join(name))];
+}
+
+// git が packed-refs を書き換えるときに作って置き換えるもの(消えたブランチの fetch --prune など)。
+function replaced(dirs: GitDirs): fspath.Abs[] {
+  return ["packed-refs", "packed-refs.lock", "packed-refs.new"].map((name) => dirs.commonDir.join(name));
 }
 
 // リードは cwd が worktree でないので、コミットのために own の git の置き場を開ける。
@@ -71,7 +76,7 @@ export function forLead(
 ): Scope {
   return {
     allowWrite: unique(own.flatMap((o) => writable(o.dirs))),
-    commonDirs: unique(own.map((o) => o.dirs.commonDir)),
+    allowReplace: unique(own.flatMap((o) => replaced(o.dirs))),
     denyWrite: unique([
       ...agents,
       ...own.flatMap((o) => [...guarded(o.dirs.commonDir), ...pointers(o.dirs.gitDir), ...project(o.worktree)]),

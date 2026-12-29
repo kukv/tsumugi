@@ -64,13 +64,13 @@ describe("sandboxSettings", () => {
     expect(got.filesystem?.denyWrite).not.toContain("/m/s");
   });
 
-  test("共通の置き場の根は、まだ無いファイルを開けられない Linux でだけ開ける", () => {
-    const root = fspathtest.abs("/r/a/.git");
+  test("置き換えるファイルは、Linux ではそのフォルダを開け、ほかではファイルだけを開ける", () => {
+    const files = [fspathtest.abs("/r/a/.git/packed-refs"), fspathtest.abs("/r/a/.git/packed-refs.lock")];
     const allowed = (linux: boolean) =>
-      sandboxSettings({ ...scope, commonDirs: [root] }, { home, env: {}, sockets: [], secrets: [], hidden: [], linux })
+      sandboxSettings({ ...scope, allowReplace: files }, { home, env: {}, sockets: [], secrets: [], hidden: [], linux })
         .filesystem?.allowWrite;
-    expect(allowed(true)).toContain(root.toString());
-    expect(allowed(false)).not.toContain(root.toString());
+    expect(allowed(true)?.slice(-2)).toEqual([scope.allowWrite.at(-1)?.toString() ?? "", fspathtest.path("/r/a/.git")]);
+    expect(allowed(false)?.slice(-2)).toEqual(files.map((p) => p.toString()));
   });
 
   test("キャッシュの置き場を環境変数で変えていればそちらを使い、空なら既定のまま", () => {

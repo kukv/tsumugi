@@ -40,7 +40,6 @@ describe.skipIf(process.platform === "win32")("hiddenPlaces", () => {
     symlinkSync(secret, path.join(mnt, "itself"));
     mkdirSync(path.join(mnt, "other", "state", "remote"), { recursive: true });
     const info = mountinfo(
-      ["/", "ext4"],
       [path.join(mnt, "whole home"), "ext4"],
       [path.join(mnt, "itself"), "ext4"],
       [path.join(mnt, "other"), "ext4"],
