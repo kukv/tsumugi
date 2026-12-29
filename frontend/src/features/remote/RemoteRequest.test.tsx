@@ -8,11 +8,25 @@ import { fakeApi } from "../../testing/fakeApi";
 import { renderWithApi } from "../../testing/render";
 import { sampleBlockers, sampleRemote, sampleSettings, sampleUnreadySettings } from "../../testing/samples";
 
+// 窓が前にあるか。jsdom には窓の前後が無いので、document.hasFocus を差し替える
+let front = true;
+
 beforeEach(() => {
   localStorage.clear();
+  front = true;
+  vi.spyOn(document, "hasFocus").mockImplementation(() => front);
   vi.useFakeTimers({ shouldAdvanceTime: true });
 });
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+// 窓を前に出すか後ろへ回して、画面に知らせる
+function moveWindow(toFront: boolean) {
+  front = toFront;
+  fireEvent(window, new Event(toFront ? "focus" : "blur"));
+}
 
 type Request = NonNullable<RemoteView["request"]>;
 const request: Request = { id: "1", name: "windows-pc", number: "a1b2 c3d4 e5f6 a7b8" };
@@ -286,6 +300,124 @@ test("出ている間に元の入力欄が消えたら、フォーカスは main
   input.remove();
   await app.show(null);
   await waitFor(() => expect(focused()).toBe(screen.getByRole("main")));
+});
+
+describe("窓が後ろにあるとき", () => {
+  test("何秒たっても押せず、前に来てから 1 秒で押せる", async () => {
+    const app = await start();
+    front = false;
+    await app.show();
+    await advance(5000);
+    expect(disabled()).toEqual([true, true]);
+    tab();
+    expect(focused()).toBe(frame());
+
+    await act(async () => moveWindow(true));
+    expect(disabled()).toEqual([true, true]);
+    await advance(500);
+    expect(disabled()).toEqual([true, true]);
+    await advance(500);
+    expect(disabled()).toEqual([false, false]);
+    expectUnanswered(app);
+  });
+
+  test("途中で後ろに回ると、すぐ押せなくなり、次に前に来てから数え直す", async () => {
+    const app = await start();
+    await app.show();
+    await advance(700);
+    await act(async () => moveWindow(false));
+    await advance(5000);
+    expect(disabled()).toEqual([true, true]);
+    await act(async () => moveWindow(true));
+    await advance(700);
+    expect(disabled()).toEqual([true, true]);
+    await advance(300);
+    expect(disabled()).toEqual([false, false]);
+
+    await act(async () => moveWindow(false));
+    expect(disabled()).toEqual([true, true]);
+  });
+
+  test("「許可」にフォーカスを置いて後ろに回り、戻ってすぐの Enter では送らない", async () => {
+    const app = await start();
+    await app.show();
+    await arm();
+    tab();
+    tab();
+    expect(focused()).toBe(answer("許可"));
+    await act(async () => moveWindow(false));
+    await act(async () => moveWindow(true));
+    await app.user.keyboard("{Enter}");
+    await arm();
+    await app.user.keyboard("{Enter}");
+    expect(focused()).toBe(frame());
+    expectUnanswered(app);
+  });
+
+  // 窓が前に来たことを受け取れないことがある。押せないままにならないよう、中を一度押せば数え始める
+  test.each<[string, () => Element]>([
+    ["枠", frame],
+    ["「許可」", () => answer("許可")],
+    ["「断る」", () => answer("断る")],
+    // 本物の画面では、押せないボタンは押した先にならず、下の欄が受ける
+    ["ボタンの欄", () => answer("許可").parentElement!],
+  ])("知らせが無いまま%sを一度押すと、送らずに数え始める", async (_, target) => {
+    const app = await start();
+    front = false;
+    await app.show();
+    await advance(5000);
+    await app.user.click(target());
+    expectUnanswered(app);
+    expect(disabled()).toEqual([true, true]);
+    await advance(500);
+    expect(disabled()).toEqual([true, true]);
+    await advance(500);
+    expect(disabled()).toEqual([false, false]);
+    expectUnanswered(app);
+    await app.user.click(answer("許可"));
+    expect(app.approveRemote).toHaveBeenCalledExactlyOnceWith("1");
+    expect(app.rejectRemote).not.toHaveBeenCalled();
+  });
+
+  test("中を押して数え始めたあとで後ろに回ると、また押せなくなる", async () => {
+    const app = await start();
+    front = false;
+    await app.show();
+    await app.user.click(frame());
+    await arm();
+    expect(disabled()).toEqual([false, false]);
+    await act(async () => moveWindow(false));
+    expect(disabled()).toEqual([true, true]);
+  });
+
+  // WebKit は、押せないボタンの上で押したことを親へ知らせないことがある
+  test("押せない間のボタンは、押した先にならないようにする", async () => {
+    const app = await start();
+    await app.show();
+    for (const name of ["許可", "断る"] as const) {
+      expect(answer(name).className.split(" ")).toContain("disabled:pointer-events-none");
+    }
+  });
+
+  test("変換を待って出したときも、前に来てから 1 秒を数え、フォーカスは入力欄に残る", async () => {
+    const app = await start();
+    front = false;
+    fireEvent.compositionStart(composer());
+    await app.show();
+    await advance(10_000);
+    expect(disabled()).toEqual([true, true]);
+    expect(focused()).toBe(composer());
+    await act(async () => moveWindow(true));
+    await arm();
+    expect(disabled()).toEqual([false, false]);
+    await act(async () => moveWindow(false));
+    expect(disabled()).toEqual([true, true]);
+    expect(focused()).toBe(composer());
+    fireEvent.compositionEnd(composer());
+    await advance(1);
+    expect(focused()).toBe(frame());
+    expectUnanswered(app);
+  });
 });
 
 describe("日本語の変換", () => {

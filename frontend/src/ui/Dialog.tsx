@@ -22,8 +22,9 @@ type Props = {
       // 答えるまで閉じられない形。描いている間は開いていて、置き場所が描くのをやめると消える。
       // 「閉じる」を出さず、Esc と外側のクリックで閉じず、ほかのダイアログや通知より手前に alertdialog として出し、
       // Tab は押せるボタンの間だけを回す。
-      // holdFocus の間は、開いてもフォーカスを移さない(変換中の欄に残す)
-      blocking: { holdFocus: boolean };
+      // holdFocus の間は、開いてもフォーカスを移さない(変換中の欄に残す)。
+      // onPointerDown は、枠の中のどこかを押したら呼ぶ
+      blocking: { holdFocus: boolean; onPointerDown?: () => void };
       open?: undefined;
       onOpenChange?: undefined;
       wide?: undefined;
@@ -68,6 +69,7 @@ export function Dialog({ open, onOpenChange, title, children, footer, wide = fal
             onEscapeKeyDown: preventDefault,
             onPointerDownOutside: preventDefault,
             onKeyDownCapture: cycleButtons,
+            onPointerDownCapture: blocking.onPointerDown,
           })}
           {...restoreFocus}
           tabIndex={-1}
