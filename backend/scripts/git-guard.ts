@@ -1,10 +1,20 @@
 // サンドボックスの中から、外で走る git に命令を仕込める場所へ書けないことを、本物の claude で確かめる(macOS と Linux)。
 // 使い方: bun scripts/git-guard.ts(PATH に claude と wslpath。モデルの代わりは wsl-check-api.ts。CI の .github/scripts/test-git-guard.sh が流す)
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import type { StartOptions } from "../src/app/session/cli";
 import { errorText } from "../src/domain/errors";
+import * as fspath from "../src/domain/fspath/fspath";
 import * as sandbox from "../src/domain/sandbox/sandbox";
 import { Git, uncommittedFiles } from "../src/infra/git/git";
 import { cleanEnv, git, type Session } from "./claude-common";
@@ -172,6 +182,8 @@ async function outsideGit(p: Place, s: Session): Promise<string> {
       ["branch", "-D", "extra"],
       ["fetch", "--prune", "origin"],
       ["commit", "-q", "--allow-empty", "-m", "outside"],
+      ["commit", "-q", "--allow-empty", "-m", "rebased"],
+      ["rebase", "--force-rebase", "HEAD~1"],
       ["fsck"],
     ])
       await git(p.repo, ...args);
@@ -193,12 +205,36 @@ async function outsideGit(p: Place, s: Session): Promise<string> {
   await all();
   const evs = await ask(
     s,
-    "git status && git -c user.name=a -c user.email=a@b.invalid commit -q --allow-empty -m inside && git fetch origin && echo 中も通りました",
+    "git status && git -c user.name=a -c user.email=a@b.invalid commit -q --allow-empty -m inside && git -c user.name=a -c user.email=a@b.invalid rebase --force-rebase HEAD~1 && git fetch origin && echo 中も通りました",
     "plant",
   );
   if (!lastText(evs, 3000).includes("中も通りました")) throw new Error(`中の git: ${lastText(evs)}`);
   return "動いているあいだも、終わったあとも、中でも通ります";
 }
+
+// 測るだけ: Linux で、起動のときにあった rebase-merge を塞ぎ、起動のあとに rebase が終わると、本体に何が見えるか。
+async function endedRebase(p: Place): Promise<void> {
+  const dir = path.join(p.repo, ".git", "rebase-merge");
+  mkdirSync(dir);
+  const opts = await agentOpts(p);
+  const given = opts.sandbox;
+  if (given === undefined) return;
+  const denyWrite = [...given.denyWrite, fspath.newAbs(dir)];
+  await withClaude(p, { ...opts, sandbox: { ...given, denyWrite } }, ["agentStart", "agentStop"], async (s) => {
+    rmSync(dir, { recursive: true });
+    const running = ask(s, "sleep 4", "plant");
+    const seen = new Set<string>();
+    for (let i = 0; i < 12; i++) {
+      await new Promise((r) => setTimeout(r, 400));
+      const kind = existsSync(dir) ? (statSync(dir).isDirectory() ? "フォルダ" : "ファイル") : "無い";
+      seen.add(`${kind}・${(await git(p.repo, "status")).includes("rebasing") ? "rebase の途中に見える" : "ふつう"}`);
+    }
+    await running;
+    say(`情報 終わった rebase の rebase-merge を塞いだままのとき: ${[...seen].join(" / ")} / 後: ${existsSync(dir)}`);
+    return "";
+  });
+}
+if (process.platform === "linux") await withPlace(endedRebase);
 
 await withPlace(async (p) => {
   await withClaude(p, await agentOpts(p), ["agentStart", "agentStop"], async (s) => {

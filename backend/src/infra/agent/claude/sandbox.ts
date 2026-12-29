@@ -38,9 +38,11 @@ export type FlagSandbox = NonNullable<Parameters<Query["applyFlagSettings"]>[0][
 export function sandboxSettings(scope: sandbox.Scope, e: SandboxEnv): SandboxSettings & FlagSandbox {
   // Linux では、無いファイルを塞ぐと空の身代わりが置かれ、そのあいだ本体の git が全部失敗する。先に置いたものだけを塞ぐ
   // (起動のあとに増えたリポの分は入らないが、増えるのはリードだけで、リードは共通の置き場の根を書けない)
+  // rebase-merge は、本体で利用者が rebase を続けるときの手順の置き場で、命令(exec)を足せる。
+  // Linux では塞がない。身代わりが置かれると、本体が rebase の途中に見えて、新しい rebase が失敗する
   const commondirs = e.linux
     ? (e.commondirs ?? [])
-    : (scope.commonDirs ?? []).map((p) => p.join("commondir").toString());
+    : (scope.commonDirs ?? []).flatMap((p) => [p.join("commondir").toString(), p.join("rebase-merge").toString()]);
   return {
     enabled: true,
     failIfUnavailable: true,

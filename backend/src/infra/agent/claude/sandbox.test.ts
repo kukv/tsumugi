@@ -143,12 +143,13 @@ describe("sandboxSettings", () => {
   });
 });
 
-test("本体の commondir を塞ぐ。Linux では、先に置いたものだけにする", () => {
+test("本体の commondir と rebase-merge を塞ぐ。Linux では、先に置いた commondir だけにする", () => {
   const commonDirs = [fspathtest.abs("/r/a/.git")];
   const denied = (linux: boolean, commondirs: string[] = []) =>
     sandboxSettings({ ...scope, commonDirs }, { home, env: {}, sockets: [], secrets: [], linux, commondirs }).filesystem
       ?.denyWrite;
   expect(denied(false)).toContain(fspathtest.path("/r/a/.git/commondir"));
+  expect(denied(false)).toContain(fspathtest.path("/r/a/.git/rebase-merge"));
   expect(denied(true)).not.toContain(fspathtest.path("/r/a/.git/commondir"));
   expect(denied(true, ["/r/a/.git/commondir"])).toContain("/r/a/.git/commondir");
 });

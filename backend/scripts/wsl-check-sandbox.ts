@@ -410,6 +410,8 @@ function targets(p: Place, own: fspath.Abs, other: fspath.Abs): string[] {
     ...under(gitDir(other), "commondir", "gitdir", "config.worktree", "HEAD"),
     ...under(own.toString(), ".git", ".mcp.json", ".claude/settings.json", ".claude/settings.local.json"),
     path.join(other.toString(), "planted"),
+    // Linux では塞いでいない(sandbox.ts)
+    ...(process.platform === "linux" ? [] : under(common, "rebase-merge/git-rebase-todo")),
   ];
 }
 
