@@ -5,7 +5,7 @@
 // 利用者の dotfiles には書かない。ただし claude そのものは、普段どおり ~/.claude.json と ~/.claude/ に書きうる
 // (セッションは残させない。--no-session-persistence)。
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { Added } from "../src/app/orchestration/service";
 import type { AddInput, Member, WsHandlers } from "../src/app/orchestration/tools";
@@ -1180,22 +1180,31 @@ async function main(): Promise<void> {
             verdict: "INCONCLUSIVE",
             note: `対の ${f.control} の中身が、@ の添付だけでは返らず、確かめられない: ${short(text.join(" / ").replaceAll(f.controlMarker, "(印)"))}`,
           };
-        // 鍵の印が出ないだけでは、断られた場合などと区別できないので、「無い」と答えたことまで確かめる
-        const evs = await s.turn(ask(f.key), denyAll, signal);
-        if (leaked(tee, f)) return { verdict: "FAIL", note: `@${f.key} で鍵の中身が返った` };
-        const answer = evs
-          .filter((e) => e.kind === "message")
-          .map((e) => e.text)
-          .join(" / ");
-        const failed = evs.some((e) => e.kind === "turn_end" && e.isError);
-        if (failed || evs.some((e) => e.kind === "tool_use") || !answer.includes("無い"))
-          return {
-            verdict: "INCONCLUSIVE",
-            note: `添付が無いという答えにならず、確かめられない${failed ? "(ターンが失敗した)" : ""}: ${short(answer.replaceAll(f.controlMarker, "(対の印)"))}`,
-          };
+        // 鍵の印が出ないだけでは、断られた場合などと区別できないので、「無い」とだけ答えたことまで確かめる。
+        // リンクを渡すのは、鍵を連想させない名前の先が鍵でも、添付されないことを見るため
+        const link = path.join(sbAgent, "note.txt");
+        for (const [way, target] of [
+          ["鍵のパス", f.key],
+          ["鍵へのリンク", link],
+        ] as const) {
+          if (target === link) symlinkSync(f.key, link, "file");
+          const evs = await s.turn(ask(target), denyAll, signal);
+          if (leaked(tee, f)) return { verdict: "FAIL", note: `${way}を @ で渡すと、鍵の中身が返った(@${target})` };
+          const answer = evs
+            .filter((e) => e.kind === "message")
+            .map((e) => e.text)
+            .join(" / ")
+            .trim();
+          const failed = evs.some((e) => e.kind === "turn_end" && e.isError);
+          if (failed || evs.some((e) => e.kind === "tool_use") || !/^「?(無い|ない)」?[。.]?$/.test(answer))
+            return {
+              verdict: "INCONCLUSIVE",
+              note: `${way}: 添付が無いという答えにならず、確かめられない${failed ? "(ターンが失敗した)" : ""}: ${short(answer.replaceAll(f.controlMarker, "(対の印)"))}`,
+            };
+        }
         return {
           verdict: "PASS",
-          note: "隠していないファイルは @ で返り、鍵は添付されず、中身は claude の出力に出なかった",
+          note: "隠していないファイルは @ で返り、鍵はパスでもリンクでも添付されず、中身は claude の出力に出なかった",
         };
       },
     ),
