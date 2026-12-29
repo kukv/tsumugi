@@ -31,7 +31,7 @@ describe("parseMounts", () => {
   const names: [string, string, string][] = [
     ["逃がした空白と \\", String.raw`/mnt/a\040b\134040`, String.raw`/mnt/a b\040`],
     ["生の日本語", "/mnt/共有/絵文字😀", "/mnt/共有/絵文字😀"],
-    ["日本語と逃がした空白", String.raw`/mnt/共有\040フォルダ`, "/mnt/共有 フォルダ"],
+    ["日本語と逃がした空白", "/mnt/共有\\040フォルダ", "/mnt/共有 フォルダ"],
     ["逃がした日本語", String.raw`/mnt/\343\201\202`, "/mnt/あ"],
     ["先頭の BOM", "\uFEFF/mnt", "\uFEFF/mnt"],
   ];
