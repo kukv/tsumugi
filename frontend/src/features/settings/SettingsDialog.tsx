@@ -95,7 +95,8 @@ function SettingsContent({ onOpenChange }: { onOpenChange: (open: boolean) => vo
             {
               value: "remote",
               label: "リモート接続",
-              description: "別の PC の tsumugi とつなぐ機能です。まだ使えません",
+              description:
+                "別の PC の tsumugi とつなぐ機能です。オンにすると、サイドバーに「リモート接続」が出ます。オフにすると、すぐに切断します",
             },
           ]}
           value={remote ? ["remote"] : []}

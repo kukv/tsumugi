@@ -784,6 +784,16 @@ export const sampleBlockers: BlockerView[] = [
 // リモート接続の、コードも相手も無い状態
 export const sampleRemote: RemoteView = { code: "", addresses: [], peers: [] };
 
+// 接続コードを作成し、相手が 1 台つながっている状態。コードとアドレスは形だけをそろえた架空のもの
+export const sampleActiveRemote: RemoteView = {
+  code: `tsumugi-1-${"Ab3_".repeat(16)}`,
+  addresses: [
+    { name: "en0", address: "192.168.1.10" },
+    { name: "en1", address: "10.0.0.5" },
+  ],
+  peers: [{ id: "peer-1", name: "windows-pc" }],
+};
+
 export const sampleSettings: SettingsView = {
   repoRoots: ["/Users/me/ghq", "/Users/me/src"],
   workspaceRoot: "/Users/me/dev/workspaces",

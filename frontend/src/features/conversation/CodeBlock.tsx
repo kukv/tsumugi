@@ -94,7 +94,8 @@ function DownloadButton({ svg }: { svg: string }) {
   );
 }
 
-function CopyButton({ text }: { text: string }) {
+// text をクリップボードに置くボタン。置いたら少しのあいだ「コピー済み」にする
+export function CopyButton({ text }: { text: string }) {
   const { api } = useApp();
   const [copied, setCopied] = useState(false);
   useEffect(() => {

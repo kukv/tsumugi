@@ -1,0 +1,185 @@
+import { type ReactNode, useId, useState } from "react";
+import { errorMessage, type RemoteView } from "../../api/client";
+import { Button } from "../../ui/Button";
+import { Dialog } from "../../ui/Dialog";
+import { ErrorState } from "../../ui/ErrorState";
+import { ErrorText } from "../../ui/ErrorText";
+import { Spinner } from "../../ui/Spinner";
+import { TextField } from "../../ui/TextField";
+import { CopyButton } from "../conversation/CodeBlock";
+import { useConnectRemote, useIssueRemoteCode, useRemoteStatus } from "./useRemote";
+
+// 別の PC の tsumugi とつなぐ。開いているあいだだけ描くので、入力と前の失敗は閉じると消える
+export function RemoteDialog({ onOpenChange }: { onOpenChange: (open: boolean) => void }) {
+  const status = useRemoteStatus();
+
+  let body;
+  if (status.data) {
+    body = (
+      <>
+        <Peers peers={status.data.peers} />
+        <Offer code={status.data.code} addresses={status.data.addresses} />
+        <Connect />
+      </>
+    );
+  } else if (status.isError) {
+    body = (
+      <ErrorState
+        message={errorMessage(status.error)}
+        onRetry={() => void status.refetch()}
+        retrying={status.isFetching}
+      />
+    );
+  } else {
+    body = (
+      <div className="flex justify-center p-6 text-ink-sub">
+        <Spinner />
+      </div>
+    );
+  }
+  return (
+    <Dialog open onOpenChange={onOpenChange} title="リモート接続">
+      <div className="flex flex-col gap-5">
+        <p className="m-0 text-xs text-ink-sub">
+          自分の PC
+          だけをつないでください。ほかの人からもらった接続コードは入れないでください。できるのは、つながったことの確認だけです
+        </p>
+        {body}
+      </div>
+    </Dialog>
+  );
+}
+
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  const titleId = useId();
+  return (
+    <section aria-labelledby={titleId} className="flex flex-col gap-2">
+      <h3 id={titleId} className="m-0 text-xs font-semibold text-ink">
+        {title}
+      </h3>
+      {children}
+    </section>
+  );
+}
+
+function Peers({ peers }: { peers: RemoteView["peers"] }) {
+  return (
+    <Section title="相手の PC">
+      {peers.length === 0 ? (
+        <p className="m-0 text-ink-sub">つながっている PC はありません</p>
+      ) : (
+        <ul className="m-0 flex list-none flex-col gap-1 p-0">
+          {peers.map((peer) => (
+            <li key={peer.id} className="flex items-center gap-2">
+              {/* 名前は相手が決めた文字。長ければ切り、全体は触れると出る */}
+              <span title={peer.name} className="min-w-0 truncate">
+                {peer.name}
+              </span>{" "}
+              <span className="shrink-0 text-xs text-ink-sub">接続中</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="m-0 text-xs text-ink-sub">
+        通信が切れるか、どちらかの tsumugi
+        を終えると切断されます。もう一度つなぐには、新しい接続コードが要ります。自分で切断するには、設定でリモート接続をオフにしてください
+      </p>
+    </Section>
+  );
+}
+
+// 接続コードを作る側。コードは期限が切れるか使われると空になり、欄ごと消える
+function Offer({ code, addresses }: Pick<RemoteView, "code" | "addresses">) {
+  const issue = useIssueRemoteCode();
+  const addressesId = useId();
+  return (
+    <Section title="この PC につなぐ">
+      {code && (
+        <>
+          <div className="flex items-start gap-2">
+            <code className="min-w-0 flex-1 font-mono text-xs break-all">{code}</code>
+            {/* 作り直したら「コピー済み」を持ち越さない */}
+            <CopyButton key={code} text={code} />
+          </div>
+          <p className="m-0 text-xs text-ink-sub">10 分以内に、相手の PC で入力してください。使えるのは 1 回だけです</p>
+          {addresses.length > 0 && (
+            <div className="flex flex-col gap-1">
+              <p id={addressesId} className="m-0 text-xs font-medium">
+                この PC のアドレス
+              </p>
+              <ul aria-labelledby={addressesId} className="m-0 flex list-none flex-col p-0">
+                {addresses.map(({ name, address }) => (
+                  <li key={`${name} ${address}`}>
+                    <span className="font-mono text-xs">{address}</span>{" "}
+                    <span className="text-xs text-ink-sub">{name}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          <p className="m-0 text-xs text-ink-sub">
+            つながらないときは、ファイアウォールで tsumugi の受信を許可するか、相手の PC で接続コードを作成してください
+          </p>
+        </>
+      )}
+      <Button variant="secondary" className="self-start" loading={issue.isPending} onClick={() => issue.mutate()}>
+        {code ? "接続コードを再作成" : "接続コードを作成"}
+      </Button>
+      {issue.isError && <ErrorText>{errorMessage(issue.error)}</ErrorText>}
+    </Section>
+  );
+}
+
+// 接続コードを入れる側。相手の返事まで待つ
+function Connect() {
+  const [address, setAddress] = useState("");
+  const [code, setCode] = useState("");
+  const connect = useConnectRemote();
+  const ready = address.trim() !== "" && code.trim() !== "";
+  // 欄を変えたら、前の失敗は消す
+  const change = (set: (value: string) => void, value: string) => {
+    set(value);
+    if (connect.isError) connect.reset();
+  };
+  return (
+    <Section title="相手の PC につなぐ">
+      <form
+        className="flex flex-col gap-3"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!ready || connect.isPending) return;
+          connect.mutate(
+            { address, code },
+            {
+              onSuccess: () => {
+                setAddress("");
+                setCode("");
+              },
+            },
+          );
+        }}
+      >
+        <TextField
+          label="アドレス"
+          autoComplete="off"
+          spellCheck={false}
+          readOnly={connect.isPending}
+          value={address}
+          onChange={(e) => change(setAddress, e.target.value)}
+        />
+        <TextField
+          label="接続コード"
+          autoComplete="off"
+          spellCheck={false}
+          readOnly={connect.isPending}
+          value={code}
+          onChange={(e) => change(setCode, e.target.value)}
+        />
+        {connect.isError && <ErrorText>{errorMessage(connect.error)}</ErrorText>}
+        <Button variant="primary" type="submit" className="self-end" disabled={!ready} loading={connect.isPending}>
+          接続
+        </Button>
+      </form>
+    </Section>
+  );
+}
