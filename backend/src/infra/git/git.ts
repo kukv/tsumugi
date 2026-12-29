@@ -259,6 +259,8 @@ export class Git implements apptask.Git, appoutcome.Git {
     let scope = own;
     let ssh = {};
     if (partial) {
+      // 写す元の git は origin とつなぐので、始めの断りに頼らず、流す直前にも見る
+      await this.guardNetworkConfig(repoDir, signal);
       const common = await this.commonJail(repoDir, true, signal);
       scope = { writable: [...own.writable, ...common.writable], denied: common.denied };
       ssh = await sshControlMasterOff(repoDir, signal);
@@ -278,7 +280,13 @@ export class Git implements apptask.Git, appoutcome.Git {
     signal?: AbortSignal,
   ): Promise<void> {
     // LC_MESSAGES は、空き容量の不足を標準エラーから見分けるため。filter の文字の扱いを変えないよう、LC_ALL は使わない。
-    const fromStore = { ...noReplace, GIT_OBJECT_DIRECTORY: `${store}/objects`, LC_MESSAGES: "C" };
+    // 部分 clone でも、展開の途中で origin に取りに行かせない(要る object は置き場にそろっている)。
+    const fromStore = {
+      ...noReplace,
+      GIT_OBJECT_DIRECTORY: `${store}/objects`,
+      GIT_NO_LAZY_FETCH: "1",
+      LC_MESSAGES: "C",
+    };
     // worktree の admin(共通の置き場の worktrees/<名前>)と .git ファイルの作成だけ包む。
     // 展開(checkout)は包まない: 利用者の LFS・filter・post-checkout フックがキャッシュやホームに書くため。
     // 新しい worktree の中身は origin で確かめたコミットのものなので、展開でそれらを今までどおり動かしてよい。

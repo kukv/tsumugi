@@ -1,5 +1,5 @@
 // worktree を、本体の objects でなく tsumugi の置き場の object だけから展開することを、本物の git で確かめる。
-import { describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
   existsSync,
   mkdirSync,
@@ -256,6 +256,97 @@ describe("リポの形", () => {
       expect(got.error).toBeUndefined();
       expect(got.body("sub/f")).toBe("GOOD");
       expect(existsSync(path.join(got.wt, "other"))).toBe(false);
+    },
+    timeout,
+  );
+});
+
+// 部分 clone では、足りない object を取る git が、本体の設定の sshCommand などを外で動かす。
+describe.skipIf(process.platform === "win32")("部分 clone での origin とのやり取り", () => {
+  // 環境変数の GIT_SSH_COMMAND は core.sshCommand より優先されるので、あれば外す
+  const saved = process.env["GIT_SSH_COMMAND"];
+  beforeEach(() => {
+    delete process.env["GIT_SSH_COMMAND"];
+  });
+  afterEach(() => {
+    if (saved !== undefined) process.env["GIT_SSH_COMMAND"] = saved;
+  });
+
+  // prepare は、つながった回数を calls に残す sshCommand を使う、blob の無い部分 clone を作る。
+  async function prepare() {
+    const { origin } = await newOriginAndClone();
+    await gitT(origin.toString(), "config", "uploadpack.allowFilter", "true");
+    await gitT(origin.toString(), "config", "uploadpack.allowAnySHA1InWant", "true");
+    const tools = tempDir();
+    const log = path.join(tools, "log");
+    const ssh = path.join(tools, "ssh.sh");
+    writeFileSync(log, "");
+    writeFileSync(ssh, `#!/bin/sh\necho x >>'${log}'\nfor last; do :; done\nexec sh -c "$last"\n`, { mode: 0o755 });
+    const repo = path.join(tempDir(), "partial");
+    const config = ["-c", `core.sshCommand=${ssh}`, "-c", "ssh.variant=ssh"];
+    const args = ["clone", "-q", "--filter=blob:none", "--no-checkout", `ssh://host.invalid${origin.toString()}`, repo];
+    await gitT(tools, ...config, ...args);
+    await gitT(repo, "config", "core.sshCommand", ssh);
+    await gitT(repo, "config", "ssh.variant", "ssh");
+    return { repo, tools, calls: () => readFileSync(log, "utf8").length };
+  }
+
+  it(
+    "写すときだけ取りに行き、展開では取りに行かない",
+    async () => {
+      const e = await prepare();
+      const stores = tempDir();
+      let copied = 0;
+      const got = await expand(
+        e.repo,
+        stores,
+        gitWith(stores, "写したあと", () => (copied = e.calls())),
+      );
+      expect(got.error).toBeUndefined();
+      expect(got.body("README")).toBe("README");
+      expect(copied).toBeGreaterThan(0);
+      expect(e.calls()).toBe(copied);
+    },
+    timeout,
+  );
+
+  it(
+    "置き場に足りないものがあっても、展開では取りに行かずに失敗する",
+    async () => {
+      const e = await prepare();
+      const blob = await gitT(e.repo, "rev-parse", "HEAD:README");
+      const stores = tempDir();
+      let copied = 0;
+      const g = gitWith(stores, "写したあと", (store) => {
+        copied = e.calls();
+        rmSync(loose(path.join(store, "objects"), blob));
+      });
+      expect((await expand(e.repo, stores, g)).error).toBeInstanceOf(ConflictError);
+      expect(e.calls()).toBe(copied);
+    },
+    timeout,
+  );
+
+  it(
+    "写す直前に、つなぐ設定がエージェントの書ける場所を指していれば、取りに行かずに断る",
+    async () => {
+      const e = await prepare();
+      const stores = tempDir();
+      let fetched = 0;
+      let places: string[] = [];
+      const exec: typeof proc.run = async (cmd, args, opts = {}) => {
+        const r = await proc.run(cmd, args, opts);
+        if (args.includes("fetch") && !args.includes("--depth=1")) {
+          fetched = e.calls();
+          places = [e.tools];
+        }
+        return r;
+      };
+      const g = new Git(undefined, undefined, async () => places, new jail.Jailer(exec), fspath.newAbs(stores));
+      const { error } = await expand(e.repo, stores, g);
+      expect((error as Error).message).toContain("git の設定 core.sshCommand が、エージェントの書ける場所の");
+      expect(fetched).toBeGreaterThan(0);
+      expect(e.calls()).toBe(fetched);
     },
     timeout,
   );
