@@ -76,8 +76,9 @@ export function conn(s: tls.TLSSocket): Conn {
     },
     finish() {
       done = true;
-      if (s.destroyed || s.writableEnded) return;
-      s.end();
+      if (s.destroyed) return;
+      // 相手が先に終わりを送ると、こちらも終わり始めている。流しきれないと閉じないので、時間の上限は付ける
+      if (!s.writableEnded) s.end();
       // 相手の終わりまで読まないと、閉じない
       s.resume();
       const timer = setTimeout(close, finishMs);
@@ -119,6 +120,8 @@ export class Tls implements Transport {
       const s = new tls.TLSSocket(raw, { isServer: true, ...serverOptions(i) });
       s.on("error", () => {});
       const drop = () => {
+        // close を待たずに枠を戻す
+        release();
         s.destroy();
         raw.destroy();
       };
@@ -149,8 +152,9 @@ export class Tls implements Transport {
       const onError = (e: Error) => reject(failed(e));
       server.once("error", onError);
       try {
-        // exclusive は、Windows でほかのプロセスが同じポートに重ねて待ち受けるのを断る
-        server.listen({ port: this.port, host: this.host, exclusive: true }, () => {
+        // exclusive を付けない。Windows では、受けた接続が生きている間、閉じたあとに同じポートで
+        // 待ち受け直せなくなる。付けなくても、待ち受け中のポートへの重ねての待ち受けは断られる
+        server.listen({ port: this.port, host: this.host }, () => {
           server.off("error", onError);
           server.on("error", (e) => console.warn("リモート接続の待ち受けでエラー", { err: errorText(e) }));
           resolve({

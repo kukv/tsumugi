@@ -425,6 +425,45 @@ describe("本物の待ち受け", () => {
   });
 
   test.skipIf(cannotListen)(
+    "時間が過ぎて切った接続の枠は空き、新しい接続を受ける",
+    async () => {
+      const { port, accepted } = await listening(2000);
+      const gone: Promise<void>[] = [];
+      for (let i = 0; i < 8; i++) {
+        const raw = await connectTCP(port);
+        raw.resume();
+        gone.push(closed(raw));
+      }
+      await Promise.all(gone);
+
+      handshake(await connectTCP(port), clientOptions(clientID));
+      expect((await accepted.next()).peer).toBe(fingerprint(clientID));
+    },
+    20_000,
+  );
+
+  test.skipIf(cannotListen)("つながった相手がいるまま、同じポートで待ち受け直せる", async () => {
+    const { port, link, accepted, handle } = await listening();
+    const first = handshake(await connectTCP(port), clientOptions(clientID));
+    const server = await accepted.next();
+    server.trust();
+    handle.close();
+
+    const again = queue<Conn>();
+    const second = await link.listen(serverID, (c) => {
+      cleanups.push(() => c.close());
+      again.push(c);
+    });
+    cleanups.push(() => second.close());
+    handshake(await connectTCP(port), clientOptions(otherID));
+    expect((await again.next()).peer).toBe(fingerprint(otherID));
+
+    const lines = receive(server);
+    first.write("まだ使える\n");
+    expect(await lines.next()).toBe("まだ使える");
+  });
+
+  test.skipIf(cannotListen)(
     "close は、待ち受けと trust していない接続を閉じ、trust した接続は残す",
     async () => {
       const { port, accepted, handle } = await listening();
@@ -447,6 +486,24 @@ describe("本物の待ち受け", () => {
     },
     20_000,
   );
+});
+
+test("finish は、相手が読まずに先に終わりを送ってきても切る", async () => {
+  const [near, far] = duplexPair({ allowHalfOpen: false });
+  const s = new tls.TLSSocket(far, { isServer: true, ...serverOptions(serverID) });
+  const c = handshake(near, clientOptions(clientID));
+  cleanups.push(() => s.destroy());
+  await new Promise<void>((resolve) => c.once("secureConnect", () => resolve()));
+  const server = conn(s);
+  const ended = new Promise<void>((resolve) => s.once("end", () => resolve()));
+  server.start(() => {});
+  // 相手は暗号文を読まないので、流しきれない
+  near.pause();
+  server.send("a".repeat(20_000_000));
+  c.end();
+  await ended;
+  server.finish();
+  await server.closed;
 });
 
 test("取り消し済みの signal では、つながずに理由を投げる", async () => {
