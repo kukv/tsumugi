@@ -17,11 +17,15 @@ const allowedDomains = [
 
 // SandboxEnv はサンドボックスの指定を組むのに要る、このマシンの値。
 // toolCache は道具の専用のキャッシュの置き場(toolcache.ts)。利用者のキャッシュは、サンドボックスの外でも使うので開けない。
-// sockets は SSH のエージェントのソケットのパス。secrets は読ませない場所(リモート接続の鍵の置き場所)。linux は Linux で動いているか。
+// sockets は SSH のエージェントのソケットのパス。
+// secrets は読ませない場所(リモート接続の鍵の置き場所)。hidden は、それが別の道から見えるので Bash にだけ見せない場所(mounts.ts)。
+// commondirs は、Linux で書き込みを塞ぐ commondir(commondir.ts が先に置いたもの)。linux は Linux で動いているか。
 export type SandboxEnv = {
   readonly toolCache: string;
   readonly sockets: readonly string[];
   readonly secrets: readonly string[];
+  readonly hidden?: readonly string[];
+  readonly commondirs?: readonly string[];
   readonly linux: boolean;
 };
 
@@ -32,10 +36,14 @@ export type FlagSandbox = NonNullable<Parameters<Query["applyFlagSettings"]>[0][
 // sandboxSettings は scope にどの役割にも共通の部分(固定の値、通信を許す先、キャッシュ、ソケット)を足した指定。
 // 書けるのは toolCache と scope.allowWrite。ソケットは SSH のエージェントのものだけを許す(allowAllUnixSockets は使わない)。
 // enableWeakerNetworkIsolation は gh が証明書を確かめるのに要る。
-export function sandboxSettings(given: sandbox.Scope, e: SandboxEnv): SandboxSettings & FlagSandbox {
-  // Linux では、無いファイルを塞ぐと空の身代わりが置かれ、そのあいだ本体の git が全部失敗する
-  const commondirs = e.linux ? [] : (given.commonDirs ?? []).map((p) => p.join("commondir"));
-  const scope = { ...given, denyWrite: [...given.denyWrite, ...commondirs] };
+export function sandboxSettings(scope: sandbox.Scope, e: SandboxEnv): SandboxSettings & FlagSandbox {
+  // Linux では、無いファイルを塞ぐと空の身代わりが置かれ、そのあいだ本体の git が全部失敗する。先に置いたものだけを塞ぐ
+  // (起動のあとに増えたリポの分は入らないが、増えるのはリードだけで、リードは共通の置き場の根を書けない)
+  // rebase-merge は、本体で利用者が rebase を続けるときの手順の置き場で、命令(exec)を足せる。
+  // Linux では塞がない。身代わりが置かれると、本体が rebase の途中に見えて、新しい rebase が失敗する
+  const commondirs = e.linux
+    ? (e.commondirs ?? [])
+    : (scope.commonDirs ?? []).flatMap((p) => [p.join("commondir").toString(), p.join("rebase-merge").toString()]);
   return {
     enabled: true,
     failIfUnavailable: true,
@@ -48,8 +56,8 @@ export function sandboxSettings(given: sandbox.Scope, e: SandboxEnv): SandboxSet
     },
     filesystem: {
       allowWrite: [e.toolCache, ...scope.allowWrite.map((p) => p.toString())],
-      denyWrite: [...scope.denyWrite.map((p) => p.toString()), ...e.secrets],
-      denyRead: [...e.secrets],
+      denyWrite: [...scope.denyWrite.map((p) => p.toString()), ...commondirs, ...e.secrets],
+      denyRead: [...e.secrets, ...(e.hidden ?? [])],
     },
   };
 }

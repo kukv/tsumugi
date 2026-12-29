@@ -93,13 +93,161 @@ jobs:
       - name: Test
         run: bun test
 
-      # 画面なしの入口はまだ無いので、届いた 1 通を返すだけの見本で、Agent SDK を含めて 1 つにまとまることを確かめる
-      - name: Build headless sample
-        run: ../.github/scripts/build-headless.sh src/infra/stdio/testdata/echo.ts "${RUNNER_TEMP}/headless"
+      # Agent SDK を含めて 1 つにまとめ、起動して tree を読み、入力を閉じると claude を残さずに終わることを確かめる
+      - name: Build headless
+        run: ../.github/scripts/build-headless.sh src/main/headless.ts "${RUNNER_TEMP}/headless"
 
-      # まとめた実行ファイルと、上限に近い大きさの 1 通を往復する
-      - name: Test headless sample
-        run: TSUMUGI_HEADLESS_BIN="${RUNNER_TEMP}/headless" bun test src/infra/stdio
+      - name: Test headless
+        run: TSUMUGI_HEADLESS_BIN="${RUNNER_TEMP}/headless" bun test src/main/headless.test.ts
+
+  wsl-check:
+    # WSL を使えるようにする前に、Windows の実機で確かめる道具(配布物には入れない)。
+    # 偽の wsl.exe と claude で最後まで流れることを見てから、利用者が落とせるように置く。
+    # 実行ファイルは Bun の代わりに使うだけなので、確かめを直したときは js だけを落とし直せばよい
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+        with:
+          persist-credentials: false
+
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          install_args: bun
+
+      - name: Install
+        run: bun install --frozen-lockfile
+
+      - name: Build
+        run: |
+          mkdir -p "${RUNNER_TEMP}/wsl-check"
+          ../.github/scripts/build-headless.sh scripts/wsl-check.ts "${RUNNER_TEMP}/wsl-check/wsl-check-linux-x64"
+          bun build --compile --target=bun-windows-x64 scripts/wsl-check.ts --outfile "${RUNNER_TEMP}/wsl-check/wsl-check.exe"
+          bun build --target=bun scripts/wsl-check.ts --outfile "${RUNNER_TEMP}/wsl-check/wsl-check.js"
+
+      # 起動の前の確かめ(bubblewrap と socat)を通すために入れる。ランナーは、名前空間を分けることを AppArmor で止めている
+      - name: Install bubblewrap
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q bubblewrap socat
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          # bubblewrap の中で名前空間を分けることも止める。WSL には無い決まりなので外す
+          for f in /etc/apparmor.d/*bwrap*; do sudo apparmor_parser -R "$f"; done
+
+      - name: Test
+        run: ../.github/scripts/test-wsl-check.sh "${RUNNER_TEMP}/wsl-check"
+
+      # SDK に付く Linux 版の claude。版は package.json の SDK にそろえる
+      - name: Test with real claude and bubblewrap
+        run: |
+          version="$(bun -p 'require("./package.json").dependencies["@anthropic-ai/claude-agent-sdk"]')"
+          mkdir "${RUNNER_TEMP}/claude" && cd "${RUNNER_TEMP}/claude"
+          npm pack --silent "@anthropic-ai/claude-agent-sdk-linux-x64@${version}" && tar xzf ./*.tgz
+          "${GITHUB_WORKSPACE}/.github/scripts/test-wsl-check-real.sh" "${RUNNER_TEMP}/wsl-check" "${PWD}/package/claude"
+
+      - name: Upload js
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: wsl-check-js
+          path: ${{ runner.temp }}/wsl-check/wsl-check.js
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload all
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: wsl-check
+          path: ${{ runner.temp }}/wsl-check
+          if-no-files-found: error
+          retention-days: 14
+
+  git-guard:
+    # サンドボックスの中から、外で走る git に命令を仕込めないことを、本物の claude と OS のサンドボックスで確かめる。モデルの代わりは偽物
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, claude: linux-x64 }
+          - { os: macos-latest, claude: darwin-arm64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+        with:
+          persist-credentials: false
+
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          install_args: bun
+
+      - name: Install
+        run: bun install --frozen-lockfile
+
+      - name: Install bubblewrap
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q bubblewrap socat
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          for f in /etc/apparmor.d/*bwrap*; do sudo apparmor_parser -R "$f"; done
+
+      - name: Test
+        env:
+          CLAUDE_PACKAGE: "@anthropic-ai/claude-agent-sdk-${{ matrix.claude }}"
+        run: |
+          version="$(bun -p 'require("./package.json").dependencies["@anthropic-ai/claude-agent-sdk"]')"
+          mkdir "${RUNNER_TEMP}/claude" && cd "${RUNNER_TEMP}/claude"
+          npm pack --silent "${CLAUDE_PACKAGE}@${version}" && tar xzf ./*.tgz
+          "${GITHUB_WORKSPACE}/.github/scripts/test-git-guard.sh" "${PWD}/package/claude"
+
+  wsl-check-windows:
+    # 利用者が PowerShell に貼るもの(.github/scripts/wsl-check.ps1)で js が差し替わり、中の側まで引数が届くことを確かめる。
+    # wsl.exe は偽物で、中の側も Windows で動く。bubblewrap が無いと言われるところまで進めばよい
+    needs: wsl-check
+    runs-on: windows-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+        with:
+          persist-credentials: false
+
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          install_args: bun
+
+      - name: Run the pasted script
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          $env:USERPROFILE = Join-Path $env:RUNNER_TEMP 'user'
+          $app = Join-Path $env:USERPROFILE 'Downloads\wsl check'
+          $fake = Join-Path $env:RUNNER_TEMP 'fake'
+          New-Item -ItemType Directory -Path $app, $fake | Out-Null
+          gh run download $env:RUN_ID -R kukv/tsumugi -n wsl-check -D $app
+          Remove-Item "$app\wsl-check.js"
+          # 中の側も Windows で動かすので、Linux の実行ファイルの代わりに同じものを置く
+          Copy-Item "$app\wsl-check.exe" "$app\wsl-check-linux-x64" -Force
+          bun build --compile backend/scripts/wsl-check-wsl.ts --outfile "$fake\wsl.exe"
+          [IO.File]::WriteAllText("$fake\wslpath", "#!/bin/sh`nprintf '%s\n' `"`$2`"`n")
+          $env:PATH = "$fake;C:\Program Files\Git\usr\bin;$env:PATH"
+          Invoke-Expression ((Get-Content -Raw -Encoding utf8 .github/scripts/wsl-check.ps1) -replace 'RUN_ID', $env:RUN_ID)
+          $result = Get-Content -Raw -Encoding utf8 "$app\wsl-check-result.txt"
+          foreach ($want in 'OK  起動', 'bubblewrap と socat', '情報 OS(') {
+            if (-not $result.Contains($want)) { Write-Output "::error::結果に「$want」がありません"; exit 1 }
+          }
+          if ($result.Contains('途中で切れました')) { Write-Output '::error::途中で切れています'; exit 1 }
+          exit 0
 
   ts:
     # TS 版(backend/)の型検査とテストとビルド。配る OS の両方で流す。
@@ -226,11 +374,12 @@ jobs:
         if: runner.os == 'Windows'
         run: mise run web-test
 
-      # Scoop で配る置くだけの zip を作る。中身を一覧し、bin\launcher.exe が無ければ落ちる
+      # Scoop で配る置くだけの zip を作る。中身を一覧し、bin\launcher.exe が無ければ落ちる。
+      # WSL の中で動かす実行ファイルは、使えるようにするまでリリースには入れず、ここでだけ入れて確かめる
       - name: Pack (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
-        run: ./.github/scripts/pack-windows.ps1 -Version 0.0.1 -OutDir dist
+        run: ./.github/scripts/pack-windows.ps1 -Version 0.0.1 -OutDir dist -Headless
 
       - name: Upload zip (Windows)
         if: runner.os == 'Windows'

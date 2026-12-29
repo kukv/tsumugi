@@ -426,7 +426,7 @@ describe("読ませない場所のフック", () => {
   test("どの道具にも(matcher 無しで)掛かり、触れる呼び出しを拒否する", async () => {
     const wt = tempDir();
     const dir = path.join(tempDir(), "dev.kukv.tsumugi", "remote");
-    const m = guardHooks(scope(wt), { paths: [dir], home: wt }).PreToolUse?.[1];
+    const m = guardHooks(scope(wt), { paths: [path.join(wt, "ほかの場所", "remote"), dir], home: wt }).PreToolUse?.[1];
     const hook = m?.hooks[0];
     if (m === undefined || hook === undefined) throw new Error("フックが無い");
     expect(m.matcher).toBeUndefined();
