@@ -4,8 +4,8 @@ import { type RunningActivity, useActivities } from "./useActivities";
 
 function ActivityRow({ agent, activity, onOpen }: RunningActivity & { onOpen: (agent: AgentView) => void }) {
   const { kind, description, detail, background } = activity;
-  // コマンドは長いので、触れたときの説明にだけ出す
-  const notes = [kind === "subagent" ? detail : "", background ? "バックグラウンド" : ""].filter((s) => s !== "");
+  // サブエージェントは種類を、プロセスは裏で動いているかを出す。コマンドは長いので、触れたときの説明にだけ出す
+  const note = kind === "subagent" ? detail : background ? "バックグラウンド" : "";
   return (
     <li>
       <button
@@ -17,7 +17,7 @@ function ActivityRow({ agent, activity, onOpen }: RunningActivity & { onOpen: (a
         <span className="w-full truncate">{description}</span>
         <span className="flex w-full justify-between gap-2 text-2xs text-ink-sub group-hover:text-ink">
           <span className="min-w-0 truncate">{agentLabel(agent)}</span>
-          <span className="max-w-2/3 shrink-0 truncate">{notes.join(" ・ ")}</span>
+          <span className="max-w-2/3 shrink-0 truncate">{note}</span>
         </span>
       </button>
     </li>

@@ -93,16 +93,16 @@ test("全員のサブエージェントとプロセスを種類ごとに出し�
     if (id === sampleLead.id)
       return [{ id: "1", kind: "subagent", description: "調査", detail: "Explore", background: true }];
     if (id === sampleTeamAgent.id)
-      return [{ id: "1", kind: "job", description: "テスト", detail: "bun run test", background: false }];
+      return [{ id: "1", kind: "job", description: "テスト", detail: "bun run test", background: true }];
     return [];
   };
   renderWithApi(<SidePanel task={task} onOpen={onOpen} />, { api: fakeApi({ activities }) });
 
   const subagents = within(await screen.findByRole("list", { name: "サブエージェント" }));
-  expect(subagents.getAllByRole("button").map((r) => r.textContent)).toEqual(["調査リードExplore ・ バックグラウンド"]);
+  expect(subagents.getAllByRole("button").map((r) => r.textContent)).toEqual(["調査リードExplore"]);
   const processes = within(screen.getByRole("list", { name: "プロセス" }));
   const row = processes.getByRole("button");
-  expect(row.textContent).toBe("テストaurora");
+  expect(row.textContent).toBe("テストauroraバックグラウンド");
   expect(row.title).toBe("テスト\nbun run test");
   await user.click(row);
   expect(onOpen).toHaveBeenCalledWith(sampleTeamAgent);
