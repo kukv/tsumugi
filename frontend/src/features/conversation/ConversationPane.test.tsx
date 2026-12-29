@@ -100,20 +100,23 @@ test.each([
   expect(document.activeElement).toBe(other);
 });
 
-test("ダイアログが開いているあいだは、会話を開いても入力欄へフォーカスを移さない", async () => {
-  renderWithApi(
-    <>
-      <div role="dialog" aria-label="新しいタスク">
-        <button>閉じる</button>
-      </div>
-      <Pane agent={sampleAgent} />
-    </>,
-  );
-  const close = screen.getByRole("button", { name: "閉じる" });
-  act(() => close.focus());
-  await settle();
-  expect(document.activeElement).toBe(close);
-});
+test.each(["dialog", "alertdialog"])(
+  "%s が開いているあいだは、会話を開いても入力欄へフォーカスを移さない",
+  async (role) => {
+    renderWithApi(
+      <>
+        <div role={role} aria-label="新しいタスク">
+          <button>閉じる</button>
+        </div>
+        <Pane agent={sampleAgent} />
+      </>,
+    );
+    const close = screen.getByRole("button", { name: "閉じる" });
+    act(() => close.focus());
+    await settle();
+    expect(document.activeElement).toBe(close);
+  },
+);
 
 test.each([
   ["下端にいるときは、下端に付いて行く", 600, 700],

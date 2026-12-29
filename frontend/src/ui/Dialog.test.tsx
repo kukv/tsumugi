@@ -62,6 +62,18 @@ test("Tab は自分で、押せるボタンの間を回す。Shift+Tab は逆", 
   expect(order(true)).toEqual(["はい", "いいえ", "はい"]);
 });
 
+test("Tab の押しっぱなしでは、移らない", async () => {
+  render(<Blocking />);
+  await waitFor(() => expect(document.activeElement).toBe(frame()));
+  tab();
+  tab();
+  // 端のボタンで繰り返しても、既定の動きを止め、Radix の折り返しも効かせない
+  for (const shiftKey of [false, true]) {
+    expect(fireEvent.keyDown(button("はい"), { key: "Tab", shiftKey, repeat: true })).toBe(false);
+    expect(document.activeElement).toBe(button("はい"));
+  }
+});
+
 test("押せるボタンが無ければ、Tab は枠に留める", async () => {
   render(<Blocking disabled />);
   await waitFor(() => expect(document.activeElement).toBe(frame()));

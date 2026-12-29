@@ -103,6 +103,8 @@ function cycleButtons(e: KeyboardEvent<HTMLDivElement>) {
   e.preventDefault();
   // Radix の回し方(端で折り返す)を重ねない
   e.stopPropagation();
+  // 押しっぱなしでは移さない(ボタンの間を行き来して、どれを選んでいるか分からなくなる)
+  if (e.repeat) return;
   const buttons = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>("button:not(:disabled)"));
   const at = buttons.indexOf(document.activeElement as HTMLButtonElement);
   // 枠からは、Tab なら最初、Shift+Tab なら最後へ
