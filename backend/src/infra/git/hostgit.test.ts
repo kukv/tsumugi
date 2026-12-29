@@ -1349,10 +1349,14 @@ describe.skipIf(!usable)("HostGit", () => {
         expect((await look(true)).inUse).toContain("feature/x");
         const none: task.LocalRef = { kind: "branch", name: name("feature/login") };
         expect(await caught(e.git.inspectRef(e.place, none, [], true))).toBeInstanceOf(NotFoundError);
-        // リンクは、指す先が普通のファイルでも断る
+        // リンクは、指す先がファイルでもフォルダでも断る
         const at = path.join(gitDir(), "refs", "heads", "feature");
         renameSync(at, `${at}2`);
         symlinkSync(`${at}2`, at);
+        expect((await caught(kept())).message).toContain("いつもと違うため");
+        rmSync(at);
+        mkdirSync(path.join(e.root, "dir"));
+        symlinkSync(path.join(e.root, "dir"), at);
         expect((await caught(kept())).message).toContain("いつもと違うため");
       },
       timeout,
