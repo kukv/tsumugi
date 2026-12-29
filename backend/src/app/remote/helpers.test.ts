@@ -257,7 +257,7 @@ export class World {
       greeting: { version: "1", boot: "client-boot" },
       newID: () => `req-${++this.ids}`,
       restricted: true,
-      label: "server-pc",
+      label: "server-id",
       onState: (state, version) => this.states.push(version === "" ? state : `${state} ${version}`),
       onPush: (name, payload) => this.pushes.push({ name, payload }),
       ...over,

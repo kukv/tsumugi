@@ -55,6 +55,9 @@ describe("ペアリング", () => {
     expect(w.states).toEqual(["connecting", "online 1"]);
     expect(logs()).not.toContain(code.toString());
     expect(logs()).not.toContain(login);
+    // つながった記録は残るが、PC の名前は残さない
+    expect(logs()).toContain("ほかの PC がつながりました");
+    expect(logs()).not.toMatch(/client-pc|server-pc/);
   });
 
   test("使ったコードは、もう使えない", async () => {

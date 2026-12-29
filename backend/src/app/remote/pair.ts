@@ -40,7 +40,7 @@ export async function pairMachine(d: PairDeps, dialer: Dialer, host: string, raw
     if (got.key === d.self.identity.publicKey) throw new ConflictError("この PC 自身は追加できません");
     const machine = remote.newMachine({ id: d.self.crypto.peerID(got.key), name: got.name, key: got.key, host });
     await d.machines.save(machine);
-    console.info("つなぐ PC を追加しました", { peer: machine.id, name: machine.name });
+    console.info("つなぐ PC を追加しました", { peer: machine.id });
     return machine;
   } finally {
     stopLimit();

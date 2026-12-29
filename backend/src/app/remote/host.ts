@@ -157,8 +157,8 @@ export class Host {
     // 相手が切れたことに先に気づいてつなぎ直してきたとき、こちらに残っている古い接続を切る
     this.cut((o) => o.online && o.id === visit.id);
     visit.online = true;
-    console.info("ほかの PC がつながりました", { peer: peer.id, name: peer.name });
-    wire.onClose(() => console.info("ほかの PC との接続が切れました", { peer: peer.id, name: peer.name }));
+    console.info("ほかの PC がつながりました", { peer: peer.id });
+    wire.onClose(() => console.info("ほかの PC との接続が切れました", { peer: peer.id }));
     serve(wire, { endpoint, receipts: this.receipts, owner: peer.id, restricted: true });
     return true;
   }
@@ -192,7 +192,7 @@ export class Host {
       await peers.delete(peer.id);
       return this.refuse(visit, "closed");
     }
-    console.info("ほかの PC を許可しました", { peer: peer.id, name: peer.name });
+    console.info("ほかの PC を許可しました", { peer: peer.id });
     confirm(box, name);
     box.close();
   }
