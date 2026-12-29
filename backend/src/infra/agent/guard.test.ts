@@ -716,26 +716,30 @@ describe.each(secretRoles)("守るフォルダ: %s", (_role, make) => {
     await expectDenied(e, [["Read", { file_path: path.join(real, "key") }]]);
   });
 
-  test.skipIf(process.platform !== "darwin")("macOS の別の書き方も拒否", async () => {
-    const e = secretSetup();
-    const vol = (p: string) => {
-      const s = statSync(p);
-      return `/.vol/${s.dev}/${s.ino}`;
-    };
-    await expectDenied(e, [
-      ["Read", { file_path: path.join(e.support, "REMOTE", "KEY") }],
-      ["Read", { file_path: e.key.normalize("NFD") }],
-      ["Read", { file_path: `/System/Volumes/Data${e.key}` }],
-      ["Grep", { pattern: "x", path: `/System/Volumes/Data${e.support}` }],
-      ["Read", { file_path: `${vol(e.remote)}/key` }],
-      ["Read", { file_path: vol(e.key) }],
-      ["Write", { file_path: `${vol(e.remote)}/new` }],
-      ["Grep", { pattern: "x", path: vol(e.support) }],
-      ["Grep", { pattern: "x", path: `${vol(e.remote)}/..` }],
-      ["Write", { file_path: `${vol(e.remote)}/../remote/new` }],
-      ["mcp__fs__read", { path: `${vol(e.remote)}/key` }],
-    ]);
-  });
+  // CI の「Security tests ran (Windows)」は、このファイルに飛ばしたテストが 1 件でもあると落ちる。
+  // macOS でしか成り立たないので、skipIf でなく、macOS のときだけ登録する。
+  if (process.platform === "darwin") {
+    test("macOS の別の書き方も拒否", async () => {
+      const e = secretSetup();
+      const vol = (p: string) => {
+        const s = statSync(p);
+        return `/.vol/${s.dev}/${s.ino}`;
+      };
+      await expectDenied(e, [
+        ["Read", { file_path: path.join(e.support, "REMOTE", "KEY") }],
+        ["Read", { file_path: e.key.normalize("NFD") }],
+        ["Read", { file_path: `/System/Volumes/Data${e.key}` }],
+        ["Grep", { pattern: "x", path: `/System/Volumes/Data${e.support}` }],
+        ["Read", { file_path: `${vol(e.remote)}/key` }],
+        ["Read", { file_path: vol(e.key) }],
+        ["Write", { file_path: `${vol(e.remote)}/new` }],
+        ["Grep", { pattern: "x", path: vol(e.support) }],
+        ["Grep", { pattern: "x", path: `${vol(e.remote)}/..` }],
+        ["Write", { file_path: `${vol(e.remote)}/../remote/new` }],
+        ["mcp__fs__read", { path: `${vol(e.remote)}/key` }],
+      ]);
+    });
+  }
 
   test.skipIf(process.platform !== "win32")("Windows の別の書き方も拒否", async () => {
     const e = secretSetup();

@@ -57,12 +57,15 @@ describe("TestWindowsOptions", () => {
       ...startOpts(),
       env: ["A=1"],
       disallowedTools: ["Edit"],
+      hidden: [fspath.newAbs(path.resolve("remote"))],
       sandbox: sb,
     };
     const bash = String.raw`C:\Program Files\Git\bin\bash.exe`;
     const got = windowsOptions(orig, bash);
     // Windows ではサンドボックスを渡さない
     expect(got.sandbox).toBeUndefined();
+    // 鍵の置き場所を塞ぐ指定は、組み替えても残る
+    expect(got.hidden).toEqual(orig.hidden);
     expect(got.env).toEqual(["A=1", `CLAUDE_CODE_GIT_BASH_PATH=${bash}`, "CLAUDE_CODE_USE_POWERSHELL_TOOL=0"]);
     expect(got.disallowedTools).toEqual(["Edit", "PowerShell"]);
     // PowerShell を重ねない
