@@ -1,10 +1,10 @@
-import { Check, Code, Copy, Workflow } from "lucide-react";
+import { Check, Code, Copy, Download, Workflow } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { useApp } from "../../app/AppProviders";
-import { showErrorNotice } from "../../app/notice";
+import { showErrorNotice, showNotice } from "../../app/notice";
 import { cx } from "../../ui/cx";
 import { IconButton } from "../../ui/IconButton";
-import { type DiagramKind, diagramKind, diagramUrl } from "./diagram";
+import { type DiagramKind, diagramKind, drawDiagram, svgUrl } from "./diagram";
 
 type Props = {
   text: string;
@@ -14,19 +14,20 @@ type Props = {
   children: ReactNode;
 };
 
-// 会話の本文のコードブロック。右上のボタンで中身をコピーできる。mermaid と SVG は図で出し、コードに切り替えられる
+// 会話の本文のコードブロック。右上のボタンで中身をコピーできる。mermaid と SVG は図で出し、コードに切り替えられる。
+// SVG はファイルに保存できる
 export function CodeBlock({ text, language, children }: Props) {
   const kind = diagramKind(language, text);
   const diagram = useDiagram(kind, text);
   const [showCode, setShowCode] = useState(false);
-  const drawn = diagram.url !== "" && !diagram.failed;
+  const drawn = diagram.svg !== "" && !diagram.failed;
 
   return (
     <div className="group/code relative">
       {drawn && !showCode ? (
         <div className={cx("rounded-control p-3", kind === "svg" ? "bg-paper" : "bg-ground")}>
           <img
-            src={diagram.url}
+            src={svgUrl(diagram.svg)}
             alt={kind === "svg" ? "SVG の図" : "mermaid の図"}
             className="mx-auto block h-auto max-w-full"
             onError={diagram.fail}
@@ -35,7 +36,7 @@ export function CodeBlock({ text, language, children }: Props) {
       ) : (
         <pre>{children}</pre>
       )}
-      {diagram.failed && <p className="mt-1 text-2xs text-ink-sub">図を表示できません。</p>}
+      {diagram.failed && <p className="mt-1 text-2xs text-danger">図を表示できません。</p>}
       {/* 中身に重なるので、触れたときとキーボードで移ったときだけ見せる */}
       <div className="absolute top-1 right-1 flex rounded-control bg-surface-3 opacity-0 group-focus-within/code:opacity-100 group-hover/code:opacity-100">
         {drawn && (
@@ -52,27 +53,42 @@ export function CodeBlock({ text, language, children }: Props) {
             onClick={() => setShowCode(!showCode)}
           />
         )}
+        {drawn && kind === "svg" && <DownloadButton svg={diagram.svg} />}
         <CopyButton text={text} />
       </div>
     </div>
   );
 }
 
-// 図の data URL。描き終わるまで url は ""
+// 図の SVG。描き終わるまで svg は ""
 function useDiagram(kind: DiagramKind | undefined, text: string) {
-  const [state, setState] = useState({ url: "", failed: false });
+  const [state, setState] = useState({ svg: "", failed: false });
   useEffect(() => {
     if (!kind) return;
     let stale = false;
-    diagramUrl(kind, text).then(
-      (url) => !stale && setState({ url, failed: false }),
-      () => !stale && setState({ url: "", failed: true }),
+    drawDiagram(kind, text).then(
+      (svg) => !stale && setState({ svg, failed: false }),
+      () => !stale && setState({ svg: "", failed: true }),
     );
     return () => {
       stale = true;
     };
   }, [kind, text]);
-  return { ...state, fail: () => setState({ url: "", failed: true }) };
+  return { ...state, fail: () => setState({ svg: "", failed: true }) };
+}
+
+function DownloadButton({ svg }: { svg: string }) {
+  const { api } = useApp();
+  return (
+    <IconButton
+      label="ダウンロード"
+      title="ダウンロード"
+      icon={<Download aria-hidden="true" className="size-3.5" />}
+      onClick={() => {
+        api.saveSvg(svg).then((name) => showNotice(`ダウンロードフォルダに ${name} を保存しました。`), showErrorNotice);
+      }}
+    />
+  );
 }
 
 function CopyButton({ text }: { text: string }) {

@@ -179,6 +179,7 @@ const wiring: { [K in keyof Api]: Case<K> } = {
   pickFolder: { args: [], params: undefined, value: "folder" },
   openUrl: { args: ["url"], params: { url: "url" }, value: undefined },
   copyText: { args: ["text"], params: { text: "text" }, value: undefined },
+  saveSvg: { args: ["text"], params: { text: "text" }, value: "diagram.svg" },
   planUsage: {
     args: [],
     params: undefined,

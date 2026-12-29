@@ -156,6 +156,8 @@ export interface Api {
   openUrl(url: string): Promise<void>;
   // 文字を OS のクリップボードに置く
   copyText(text: string): Promise<void>;
+  // SVG を「ダウンロード」フォルダに保存し、付けた名前を返す
+  saveSvg(text: string): Promise<string>;
   // プランの使用率。一度も取れていなければ known が false
   planUsage(): Promise<PlanUsageView>;
   // エージェントのコンテキストの使用率。一度も取れていなければ known が false

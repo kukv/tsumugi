@@ -51,6 +51,7 @@ export function electrobunHost(): ElectrobunHost {
     openExternal: (url) => Utils.openExternal(url),
     openPath: (path) => Utils.openPath(path),
     writeClipboard: (text) => Utils.clipboardWriteText(text),
+    downloadsDir: () => Utils.paths.downloads,
     attach: (w, s) => {
       win = w;
       send = s;

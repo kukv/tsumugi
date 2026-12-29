@@ -89,6 +89,7 @@ export function fakeApi(overrides: Partial<Api> = {}): Api {
     pickFolder: async () => "",
     openUrl: async () => {},
     copyText: async () => {},
+    saveSvg: async () => "diagram.svg",
     // 使用率は既定では取れていない
     planUsage: async () => {
       const none = { known: false, percent: 0, resetsAt: "" };

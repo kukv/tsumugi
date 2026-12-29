@@ -75,6 +75,7 @@ import {
 // openExternal は URL を既定のブラウザで開き、開けたかを返す。
 // openPath はファイルを既定のアプリで開き、開けたかを返す。
 // writeClipboard は文字を OS のクリップボードに置く。
+// saveSvg は SVG を利用者の「ダウンロード」フォルダに置き、付けた名前を返す。
 export type Deps = {
   readonly workspaces: WorkspaceService;
   readonly tasks: TaskService;
@@ -91,6 +92,7 @@ export type Deps = {
   readonly openExternal: (url: string) => boolean;
   readonly openPath: (path: string) => boolean;
   readonly writeClipboard: (text: string) => void;
+  readonly saveSvg: (text: string) => Promise<string>;
 };
 
 // 空の agent.ID(setViewing で「どの会話も出していない」ときに渡す。undefined なので使われない)。
@@ -447,6 +449,11 @@ export class Service {
   // 画面の navigator.clipboard は views:// で使えるかが WebView しだいなので、bun の側で置く。
   async copyText(text: string): Promise<void> {
     this.d.writeClipboard(text);
+  }
+
+  // saveSvg は SVG を利用者の「ダウンロード」フォルダに置き、付けた名前を返す。
+  async saveSvg(text: string): Promise<string> {
+    return await this.d.saveSvg(text);
   }
 }
 

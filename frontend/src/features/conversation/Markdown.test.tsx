@@ -1,6 +1,8 @@
 import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
+import type { Api } from "../../api/client";
+import { NoticeHost } from "../../app/NoticeHost";
 import { fakeApi } from "../../testing/fakeApi";
 import { renderWithApi } from "../../testing/render";
 import { Markdown } from "./Markdown";
@@ -103,4 +105,23 @@ test("SVG は画面に埋め込まず、画像として出す(スクリプトと
   const img = await screen.findByRole("img", { name: "SVG の図" });
   expect(img.getAttribute("src")).toMatch(/^data:image\/svg\+xml/);
   expect(container.querySelector("image")).toBeNull();
+});
+
+test("SVG の図はファイルに保存でき、保存した名前を知らせる。mermaid には出さない", async () => {
+  const user = userEvent.setup();
+  const saveSvg = vi.fn<Api["saveSvg"]>(async () => "diagram-2.svg");
+  const source = '```svg\n<svg viewBox="0 0 40 20"/>\n```\n\n```mermaid\nflowchart LR\n  A --> B\n```';
+  renderWithApi(
+    <>
+      <Markdown source={source} />
+      <NoticeHost />
+    </>,
+    { api: fakeApi({ saveSvg }) },
+  );
+
+  await screen.findByRole("img", { name: "SVG の図" });
+  await screen.findByRole("img", { name: "mermaid の図" }, { timeout: 5000 });
+  await user.click(screen.getByRole("button", { name: "ダウンロード" }));
+  expect(saveSvg.mock.calls[0]?.[0]).toContain('xmlns="http://www.w3.org/2000/svg"');
+  expect(await screen.findByText("ダウンロードフォルダに diagram-2.svg を保存しました。")).toBeTruthy();
 });

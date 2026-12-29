@@ -225,6 +225,7 @@ export function newEnv(
       return true;
     },
     writeClipboard: () => {},
+    saveSvg: async () => "diagram.svg",
   };
   return {
     s: new Service(deps),

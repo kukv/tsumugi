@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { diagramKind, diagramUrl } from "./diagram";
+import { diagramKind, drawDiagram } from "./diagram";
 
 test.each([
   ["mermaid", "flowchart LR", "mermaid"],
@@ -13,8 +13,7 @@ test.each([
 });
 
 async function root(text: string) {
-  const url = await diagramUrl("svg", text);
-  const svg = decodeURIComponent(url.slice(url.indexOf(",") + 1));
+  const svg = await drawDiagram("svg", text);
   return new DOMParser().parseFromString(svg, "image/svg+xml").documentElement;
 }
 
@@ -30,5 +29,5 @@ test("書かれた大きさは変えない", async () => {
 });
 
 test.each(["<svg><g></svg>", "ただの文"])("SVG として読めなければ投げる: %s", async (text) => {
-  await expect(diagramUrl("svg", text)).rejects.toThrow("SVG を読めません");
+  await expect(drawDiagram("svg", text)).rejects.toThrow("SVG を読めません");
 });

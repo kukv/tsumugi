@@ -1,4 +1,4 @@
-// コードブロックの図(mermaid と SVG)を <img> に渡す data URL にする。
+// コードブロックの図(mermaid と SVG)を、<img> で出せる SVG にする。
 // 図は必ず <img> で出し、SVG を画面に直に埋め込まない。<img> の中の SVG は、スクリプトを動かさず、外の画像や CSS も
 // 読み込まない(開いただけで中身が外へ送られない。Markdown.tsx の画像と同じ理由)
 
@@ -19,9 +19,14 @@ export function diagramKind(language: string, text: string): DiagramKind | undef
   }
 }
 
-// 図の data URL を返す。描けなければ投げる
-export async function diagramUrl(kind: DiagramKind, text: string): Promise<string> {
-  return svgUrl(kind === "mermaid" ? await renderMermaid(text) : text);
+// 図を SVG の文字で返す。描けなければ投げる
+export async function drawDiagram(kind: DiagramKind, text: string): Promise<string> {
+  return standaloneSvg(kind === "mermaid" ? await renderMermaid(text) : text);
+}
+
+// <img> に渡す data URL
+export function svgUrl(svg: string): string {
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
 
 async function renderMermaid(text: string): Promise<string> {
@@ -33,7 +38,7 @@ async function renderMermaid(text: string): Promise<string> {
   return (await mermaid.render("mermaid", text)).svg;
 }
 
-function svgUrl(text: string): string {
+function standaloneSvg(text: string): string {
   // <img> の SVG には xmlns が要るが、HTML に埋め込む形で書かれた SVG には無い
   const source = text.trim().replace(/<svg(?![^>]*\sxmlns=)/, '<svg xmlns="http://www.w3.org/2000/svg"');
   const doc = new DOMParser().parseFromString(source, "image/svg+xml");
@@ -46,5 +51,5 @@ function svgUrl(text: string): string {
     root.setAttribute("width", width);
     root.setAttribute("height", height);
   }
-  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(new XMLSerializer().serializeToString(doc))}`;
+  return new XMLSerializer().serializeToString(doc);
 }
