@@ -10,6 +10,7 @@ export interface Git {
   defaultBranch(repoDir: fspath.Abs, signal?: AbortSignal): Promise<branch.Name>;
   remoteBranches(repoDir: fspath.Abs, signal?: AbortSignal): Promise<branch.Name[]>;
   branchExists(repoDir: fspath.Abs, b: branch.Name, signal?: AbortSignal): Promise<boolean>;
+  // addDetachedWorktree は base の先端から detached の worktree を作る。元にするコミットは origin に直に聞いた SHA にする。
   addDetachedWorktree(repoDir: fspath.Abs, path: fspath.Abs, base: branch.Name, signal?: AbortSignal): Promise<void>;
   switchCreate(worktree: fspath.Abs, b: branch.Name, signal?: AbortSignal): Promise<void>;
   // undoSwitchCreate は worktree で切ったばかりの b を取り消す。HEAD のコミットとファイルは動かさず、b だけを消す。
