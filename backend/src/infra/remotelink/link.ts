@@ -1,0 +1,212 @@
+// 互いの証明書を確かめられる TLS 1.3 の接続。証明書は CA で確かめず、指紋を手順(app/remote)に渡して照合させる。
+// 届いた中身はログに出さない。
+import net from "node:net";
+import os from "node:os";
+import tls from "node:tls";
+import type { Conn, Identity, Transport } from "../../app/remote/transport";
+import { ConflictError, errorText } from "../../domain/errors";
+import type { Address, Fingerprint } from "../../domain/remote/remote";
+import { createIdentity, fingerprint, fingerprintOf } from "./certificate";
+
+const defaultPort = 28_460;
+const defaultHost = "0.0.0.0";
+const defaultConfirmMs = 10_000;
+// 照合が済んでいない接続の枠。
+const maxUnverified = 8;
+// 1 通の上限(改行を除くバイト数)。
+const unverifiedLine = 1024;
+const trustedLine = 64 * 1024;
+// finish が、送り終えるのを待つ上限。
+const finishMs = 1000;
+
+const protocol = {
+  minVersion: "TLSv1.3",
+  maxVersion: "TLSv1.3",
+  // 相手の証明書を受け取り、CA での確かめの結果では切らない(照合は自前)
+  rejectUnauthorized: false,
+} as const;
+
+export function serverOptions(i: Identity): tls.TlsOptions {
+  return { ...protocol, key: i.key, cert: i.cert, requestCert: true };
+}
+
+export function clientOptions(i: Identity): tls.ConnectionOptions {
+  return { ...protocol, key: i.key, cert: i.cert };
+}
+
+// ハンドシェイクが済んだ接続を包む。
+export function conn(s: tls.TLSSocket): Conn {
+  const der = s.getPeerCertificate()?.raw;
+  const peer: Fingerprint | undefined = der === undefined ? undefined : fingerprintOf(der);
+  let limit = unverifiedLine;
+  // 切ると決めたら、届いたものを渡さない。
+  let done = false;
+  let pending = Buffer.alloc(0);
+  // 切れた理由は close で分かる。受けないと、処理されない例外になる。
+  s.on("error", () => {});
+  const closed = new Promise<void>((resolve) => s.once("close", () => resolve()));
+  const close = () => {
+    done = true;
+    s.destroy();
+  };
+  return {
+    peer,
+    closed,
+    close,
+    // 読み始めるまで、届いた分はソケットが持つ(いっぱいになれば、相手の送信が止まる)
+    start(onLine) {
+      s.on("data", (chunk: Buffer) => {
+        if (done) return;
+        pending = Buffer.concat([pending, chunk]);
+        for (let end = pending.indexOf("\n"); end >= 0; end = pending.indexOf("\n")) {
+          if (end > limit) return close();
+          const line = pending.toString("utf8", 0, end);
+          pending = pending.subarray(end + 1);
+          onLine(line);
+          if (done) return;
+        }
+        if (pending.length > limit) close();
+      });
+    },
+    trust() {
+      limit = trustedLine;
+    },
+    send(line) {
+      if (!s.destroyed && !s.writableEnded) s.write(`${line}\n`);
+    },
+    finish() {
+      done = true;
+      if (s.destroyed || s.writableEnded) return;
+      s.end();
+      // 相手の終わりまで読まないと、閉じない
+      s.resume();
+      const timer = setTimeout(close, finishMs);
+      s.once("close", () => clearTimeout(timer));
+    },
+  };
+}
+
+export class Tls implements Transport {
+  private readonly port: number;
+  private readonly host: string;
+  private readonly confirmMs: number;
+
+  constructor(o: { port?: number; host?: string; confirmMs?: number } = {}) {
+    this.port = o.port ?? defaultPort;
+    this.host = o.host ?? defaultHost;
+    this.confirmMs = o.confirmMs ?? defaultConfirmMs;
+  }
+
+  createIdentity(): Identity {
+    return createIdentity();
+  }
+
+  fingerprint(i: Identity): Fingerprint {
+    return fingerprint(i);
+  }
+
+  // 未確認の枠と時間の上限は、TCP の接続を受けた時から数える。そのため tls.Server を使わず、
+  // TCP の接続を自分で TLS に包む。
+  listen(i: Identity, onConn: (c: Conn) => void): Promise<{ close(): void }> {
+    // 未確認の接続を切る関数
+    const unverified = new Set<() => void>();
+    const server = net.createServer((raw) => {
+      raw.on("error", () => {});
+      if (unverified.size >= maxUnverified) {
+        raw.destroy();
+        return;
+      }
+      const s = new tls.TLSSocket(raw, { isServer: true, ...serverOptions(i) });
+      s.on("error", () => {});
+      const drop = () => {
+        s.destroy();
+        raw.destroy();
+      };
+      const timer = setTimeout(drop, this.confirmMs);
+      const release = () => {
+        clearTimeout(timer);
+        unverified.delete(drop);
+      };
+      unverified.add(drop);
+      s.once("close", release);
+      s.once("secure", () => {
+        const c = conn(s);
+        onConn({
+          ...c,
+          trust: () => {
+            release();
+            c.trust();
+          },
+        });
+      });
+    });
+    const failed = (cause: unknown) =>
+      new ConflictError(
+        `ポート ${this.port} で待ち受けられません。ほかのアプリか、もう 1 つの tsumugi が使っていないか確かめてください`,
+        { cause },
+      );
+    return new Promise((resolve, reject) => {
+      const onError = (e: Error) => reject(failed(e));
+      server.once("error", onError);
+      try {
+        // exclusive は、Windows でほかのプロセスが同じポートに重ねて待ち受けるのを断る
+        server.listen({ port: this.port, host: this.host, exclusive: true }, () => {
+          server.off("error", onError);
+          server.on("error", (e) => console.warn("リモート接続の待ち受けでエラー", { err: errorText(e) }));
+          resolve({
+            close() {
+              server.close();
+              for (const drop of unverified) drop();
+            },
+          });
+        });
+      } catch (e) {
+        reject(failed(e));
+      }
+    });
+  }
+
+  dial(i: Identity, to: Address, signal: AbortSignal): Promise<Conn> {
+    return new Promise((resolve, reject) => {
+      // 取り消し済みなら、signal.reason で reject する
+      signal.throwIfAborted();
+      // 待ち受けが IPv4 なので、名前も IPv4 で引く
+      const options = { ...clientOptions(i), host: to, port: this.port, family: 4 };
+      const s = tls.connect(options);
+      const abort = () => {
+        s.destroy();
+        reject(signal.reason);
+      };
+      const fail = (cause?: Error) => {
+        signal.removeEventListener("abort", abort);
+        s.destroy();
+        reject(
+          new ConflictError(
+            "相手の PC に届きません。アドレスと、相手の PC の接続コードがまだ有効かを確かめてください",
+            {
+              cause: cause ?? new Error("TLS の接続ができる前に切れた"),
+            },
+          ),
+        );
+      };
+      const closedEarly = () => fail();
+      s.on("error", fail);
+      s.once("close", closedEarly);
+      s.once("secureConnect", () => {
+        signal.removeEventListener("abort", abort);
+        s.off("close", closedEarly);
+        s.off("error", fail);
+        resolve(conn(s));
+      });
+      signal.addEventListener("abort", abort, { once: true });
+    });
+  }
+
+  addresses(): { name: string; address: string }[] {
+    return Object.entries(os.networkInterfaces()).flatMap(([name, infos]) =>
+      (infos ?? [])
+        .filter((a) => a.family === "IPv4" && !a.internal && !a.address.startsWith("169.254."))
+        .map((a) => ({ name, address: a.address })),
+    );
+  }
+}
