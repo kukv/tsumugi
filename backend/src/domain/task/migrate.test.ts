@@ -36,7 +36,7 @@ describe("TestMigrateSolo", () => {
 describe("TestMigratedTaskPlansSecondAgent", () => {
   test("MigratedTaskPlansSecondAgent", () => {
     const got = migrated(soloTask("github.com/kukv/stratus"));
-    const p = task.planSpawn(got, mustCheckout(got, "stratus"), mustBranch("feature/x"), false);
+    const p = task.planSpawn(got, mustCheckout(got, "stratus"), mustBranch("feature/x"), true);
     expect(p.newWorktree).toBe(true);
     expect(p.name.toString()).toBe("stratus-2");
     expect(p.branch.toString()).toBe("feature/x-2");

@@ -88,7 +88,7 @@ describe("TestRepoDirs", () => {
   test("RepoDirs", () => {
     // 昇格したタスクのように、エージェントとチェックアウトが同じ本体を指しても 1 回だけ返す
     let tk = leadTask("github.com/kukv/aurora", "github.com/kukv/warden-tf");
-    const p = task.planSpawn(tk, mustCheckout(tk, "warden-tf"), mustBranch("align-url"), false);
+    const p = task.planSpawn(tk, mustCheckout(tk, "warden-tf"), mustBranch("align-url"), true);
     tk = addPlanned(tk, p);
     const want = [tk.checkouts[1]?.repoDir, tk.checkouts[0]?.repoDir];
     expect(task.repoDirs(tk)).toEqual(want);
