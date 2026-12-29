@@ -1,14 +1,13 @@
 import { memo, type ReactNode, type RefObject, useRef, useState } from "react";
 import { type AgentView, errorMessage, type ItemView, type TaskView } from "../../api/client";
 import { Button } from "../../ui/Button";
-import { cx } from "../../ui/cx";
 import { ErrorState } from "../../ui/ErrorState";
 import { Spinner } from "../../ui/Spinner";
 import { useTaskActions } from "../task/useTaskActions";
 import { agentLabel } from "../workspace/agentStatus";
 import { Composer } from "./Composer";
 import type { Drafts } from "./drafts";
-import { column, type FocusRequest, Scroller } from "./Scroller";
+import { type FocusRequest, Scroller } from "./Scroller";
 import { TimelineItem } from "./TimelineItem";
 import { useTimeline } from "./useTimeline";
 
@@ -26,7 +25,7 @@ export function ConversationPane({ agent, task, drafts, composerRef, ...focus }:
   return (
     <section aria-label="会話" className="flex min-h-0 flex-1 flex-col">
       <Timeline agent={agent} agents={task.agents} {...focus} />
-      <div className={cx(column, "shrink-0 pb-5")}>
+      <div className="mx-auto w-full max-w-[780px] shrink-0 px-6 pb-5">
         {agent.closed ? (
           <ClosedBar agent={agent} />
         ) : (
