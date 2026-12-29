@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { realpath } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import * as fspath from "../../domain/fspath/fspath";
@@ -871,6 +872,7 @@ describe("守るフォルダ: ほかの道具と cwd", () => {
   test("長すぎる名前は、解けなくても拒否しない", async () => {
     const wt = tempDir();
     const long = "a".repeat(1000);
-    expect(await canonicalPath(path.join(wt, long, "x"))).toBe(path.join(wt, long, "x"));
+    // Windows の一時フォルダは短い名前で渡ることがあり、ある所は OS の realpath で長い名前にそろう
+    expect(await canonicalPath(path.join(wt, long, "x"))).toBe(path.join(await realpath(wt), long, "x"));
   });
 });
