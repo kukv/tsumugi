@@ -308,6 +308,8 @@ export class Git implements apptask.Git, appoutcome.Git {
   // HEAD が b と同じコミットを指したまま残るので、b を消してもコミットは失わない。
   // 同じコミットへの detach なのでファイルは変わらず clean/smudge は動かないが、エージェントが書き換えられるフック
   // (core.hooksPath が worktree の中を指す場合)と、branch -D の reference-transaction フックは動かさない。包みで流す。
+  // detach と同じく --quiet --no-recurse-submodules を付け、submodule.recurse の設定でも git にサブモジュールの中を
+  // 見させない(中のリポの設定の命令が動く。--quiet は切り替えのあとの変更の一覧を出させない)。
   async undoSwitchCreate(worktree: fspath.Abs, b: branch.Name, signal?: AbortSignal): Promise<void> {
     const head = await run(["-C", worktree.toString(), "symbolic-ref", "HEAD"], signal);
     const got = trimSpace(head);
@@ -316,7 +318,8 @@ export class Git implements apptask.Git, appoutcome.Git {
     }
     const scope = await this.worktreeJail(worktree, false, signal);
     const env = configEnv(await hooksOff(worktree, signal));
-    await this.writeGit(scope, env, ["-C", worktree.toString(), "switch", "--detach"], signal);
+    const detachArgs = ["-C", worktree.toString(), "switch", "--quiet", "--no-recurse-submodules", "--detach"];
+    await this.writeGit(scope, env, detachArgs, signal);
     await this.writeGit(scope, env, ["-C", worktree.toString(), "branch", "-D", b.toString()], signal);
   }
 
