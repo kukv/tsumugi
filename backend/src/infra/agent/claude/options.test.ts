@@ -30,8 +30,7 @@ function opts(): StartOptions {
 const canUseTool: CanUseTool = async () => ({ behavior: "allow" });
 
 const sandboxEnv = {
-  home: fspathtest.path("/Users/me"),
-  env: {},
+  toolCache: fspathtest.path("/c/agent-tools"),
   sockets: ["/tmp/agent.sock"],
   secrets: [],
   linux: false,
