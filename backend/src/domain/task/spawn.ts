@@ -8,7 +8,7 @@ import { type Checkout, inUse, sameDir } from "./checkout";
 import type { Task } from "./task";
 
 // 1 タスクのエージェントの上限。リードは数えない。
-export const maxAgents = 5;
+export const maxAgents = 10;
 
 // エージェントを 1 体増やす計画。newWorktree が true なら、worktree と branch を新しく作る。
 export type SpawnPlan = {
