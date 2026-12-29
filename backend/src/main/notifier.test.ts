@@ -265,10 +265,9 @@ describe("リモート接続の通知", () => {
     n.notifyRemote("1");
     n.notifyRemote("2");
     const shown = { title: "別の PC が接続の許可を待っています", body: "", data: { kind: "remote" } } as const;
-    expect(c.shown).toEqual([
-      { id: expect.stringMatching(/^remote\/.+\/1$/), ...shown },
-      { id: expect.stringMatching(/^remote\/.+\/2$/), ...shown },
-    ]);
+    expect(c.shown.map(({ title, body, data }) => ({ title, body, data }))).toEqual([shown, shown]);
+    expect(c.shown[0]?.id).toMatch(/^remote\/.+\/1$/);
+    expect(c.shown[1]?.id).toMatch(/^remote\/.+\/2$/);
     expect(c.shown[0]?.id).not.toBe(c.shown[1]?.id);
 
     // 再起動すると要求の番号は 1 に戻る。同じ ID だと、macOS に残っている前の通知を置き換えてしまう
@@ -295,10 +294,9 @@ describe("リモート接続の通知", () => {
     });
     c.fail = new Error("通知を出せません");
     expect(() => n.notifyRemote("1")).not.toThrow();
-    expect(logged).toHaveBeenCalledWith("通知を出せません", {
-      id: expect.stringMatching(/\/1$/),
-      err: "通知を出せません",
-    });
+    const id = c.shown[0]?.id;
+    expect(id).toMatch(/\/1$/);
+    expect(logged).toHaveBeenCalledWith("通知を出せません", { id, err: "通知を出せません" });
     expect(() => c.click({ id: "remote/1", data: { kind: "remote" }, actionIdentifier: "default" })).not.toThrow();
     expect(logged).toHaveBeenCalledWith("押された通知を開けません", { id: "remote/1", err: "窓がありません" });
   });

@@ -246,8 +246,10 @@ function flows(open: () => Promise<Net>) {
     const name = pcName();
     // 許可するまで、どちらの一覧にも出ない
     expect([asked.peers, waiting.peers]).toEqual([[], []]);
-    expect(asked.request).toEqual({ id: expect.any(String), name, number: waiting.waitingNumber! });
-    expect(await a.c.handlers.approveRemote({ id: asked.request!.id })).toEqual({ ok: true, value: undefined });
+    const { id, ...request } = asked.request!;
+    expect(typeof id).toBe("string");
+    expect(request).toEqual({ name, number: waiting.waitingNumber! });
+    expect(await a.c.handlers.approveRemote({ id })).toEqual({ ok: true, value: undefined });
     expect(await connecting).toEqual({ ok: true, value: undefined });
 
     const code = remote.parseCode(offered.code);
@@ -340,7 +342,7 @@ function flows(open: () => Promise<Net>) {
     expect(b.shown).toEqual([]);
     const sent = a.sent.length;
     // 要求が消えたあとに押しても、窓が前に出るだけ
-    a.click(a.shown[0]!);
+    a.click(a.shown[0]);
     expect(a.fronted()).toBe(1);
     expect(a.sent).toHaveLength(sent);
   });

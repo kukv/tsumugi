@@ -640,7 +640,9 @@ describe("許可", () => {
   test("許可するまで、出した側の名前は渡らず、どちらの一覧にも出ない", async () => {
     const { a, b, done, link } = await waiting();
     const number = remote.confirmationNumber(b.transport.fingerprint(net.identities[1]));
-    expect(requestOf(a)).toEqual({ id: expect.any(String), name: "b の名前", number });
+    const { id, ...asked } = requestOf(a);
+    expect(typeof id).toBe("string");
+    expect(asked).toEqual({ name: "b の名前", number });
     expect(b.service.status().waitingNumber).toBe(number);
     expect(a.service.status().waitingNumber).toBeUndefined();
     expect(b.service.status().request).toBeUndefined();
