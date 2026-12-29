@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { Service as AttachmentService } from "../app/attachment/service";
 import { Watcher } from "../app/attention/watcher";
 // 各層を手で組み立てる。起動の順は compose のコメントに書く。
@@ -10,6 +11,8 @@ import { Watcher } from "../app/attention/watcher";
 import { Publishers } from "../app/events";
 import { Service as OrchestrationService } from "../app/orchestration/service";
 import { Service as OutcomeService } from "../app/outcome/service";
+import { Service as RemoteService } from "../app/remote/service";
+import type { Transport } from "../app/remote/transport";
 import type { Adapter, StartOptions } from "../app/session/cli";
 import { Manager } from "../app/session/manager";
 import type { CommandStore, ModelStore } from "../app/session/repository";
@@ -33,6 +36,8 @@ import { Git } from "../infra/git/git";
 import { GitHub } from "../infra/github/github";
 import * as plugin from "../infra/plugin/plugin";
 import { withTimeout } from "../infra/proc/proc";
+import { pcName } from "../infra/remotelink/host";
+import { Tls } from "../infra/remotelink/link";
 import { Scanner } from "../infra/reposcan/reposcan";
 import { importEnv } from "../infra/shellenv/shellenv";
 import { saveSvg } from "../infra/svgfile/svgfile";
@@ -75,13 +80,14 @@ export interface Host {
 // System は利用者の環境に触れるもの。テストでは、利用者のログ・dotfiles・状態の置き場所・claude に触れないよう差し替える。
 // startLog はログを始める(始められなければ投げる。起動は止めない)。
 // appSupportDir は状態の置き場所(投げたら起動しない)。ghqRoot は `ghq root`(投げたら候補は空)。
-// cli はエージェントを起動するアダプター。checkVersion は claude の版を調べ、違えば warning を返す。
+// cli はエージェントを起動するアダプター。transport は別の PC とつなぐ通信。checkVersion は claude の版を調べ、違えば warning を返す。
 export type System = {
   readonly startLog: () => void;
   readonly importEnv: () => Promise<void>;
   readonly appSupportDir: () => fspath.Abs;
   readonly ghqRoot: () => Promise<fspath.Abs>;
   readonly cli: Adapter;
+  readonly transport: Transport;
   readonly checkVersion: (signal: AbortSignal) => Promise<{ warning: string }>;
 };
 
@@ -95,6 +101,7 @@ export function realSystem(): System {
     appSupportDir: () => config.appSupportDir(),
     ghqRoot: (): Promise<fspath.Abs> => new Ghq().root(),
     cli: new ClaudeAdapter(claudeBin),
+    transport: new Tls(),
     checkVersion: (signal) => checkVersion(claudeBin, signal),
   };
 }
@@ -113,7 +120,7 @@ export type Composed = {
 
 // compose は各層を組み立てる。状態の置き場所が分からないか、保存した状態を読めなければ投げる。
 // 起動の順: ログ → ログインシェルの環境変数 → 状態の置き場所 → ghq root と filestore.open → 送り出し(Publisher)
-// → 通知とバッジ → 見張り → Manager → ワークスペース → 設定 → タスク → オーケストレーション → importOnce → ソロのタスクを移す
+// → 通知とバッジ → 見張り → Manager → ワークスペース → リモート接続と設定(オンなら受け付けを始める) → タスク → オーケストレーション → importOnce → ソロのタスクを移す
 // → 同梱プラグインの設置(待つ。コマンドの一覧の取り直しが pluginDir を使うため)と版の確かめ(待たない)
 // → コマンドの一覧の取り直し(投げっぱなし) → サービスと受け手。
 // 窓は compose のあとで index.ts が作り、attach で窓と画面への送り先を結んでから start を呼ぶ。
@@ -204,12 +211,27 @@ export async function compose(host: Host, sys: System): Promise<Composed> {
     st: store.settings(),
     ts: store.tasks(),
   });
+  const remoteService = new RemoteService({
+    transport: sys.transport,
+    publisher,
+    now: () => new Date(),
+    // 接続コードの合言葉の元なので、暗号用の乱数にする
+    random: (bytes) => randomBytes(bytes),
+    name: pcName(),
+    after: (ms, fn) => {
+      const timer = setTimeout(fn, ms);
+      return () => clearTimeout(timer);
+    },
+  });
   const settingsService = new SettingsService({
     r: store.settings(),
     remote: store.remote(),
+    remoteSwitch: remoteService,
     d: dirs,
     importer: workspaceService,
   });
+  // オフ(初期値)なら始めない。始めるだけでは、待ち受けも鍵の用意もしない
+  if (await settingsService.remoteEnabled()) remoteService.start();
   const taskService = new TaskService({
     tasks: store.tasks(),
     workspaces: store.workspaces(),
@@ -263,6 +285,7 @@ export async function compose(host: Host, sys: System): Promise<Composed> {
       now: () => new Date(),
     }),
     settings: settingsService,
+    remote: remoteService,
     attachments: new AttachmentService({ store: attachments, tasks: store.tasks(), newID: attachment.newID }),
     attention: watcher,
     warnings: { list: warnings, ready: checked },
@@ -277,6 +300,7 @@ export async function compose(host: Host, sys: System): Promise<Composed> {
   });
   // エージェントを止めているあいだも状態を発行するので、見張りと送り先は stopAll のあとで外す
   const shutdown = new Shutdown({
+    stopRemote: () => remoteService.stop(),
     stopAll: () => sessions.stopAll(),
     closeWatcher: () => watcher.close(),
     disconnect: () => publisher.disconnect(),

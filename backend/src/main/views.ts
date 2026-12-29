@@ -1,5 +1,6 @@
 // app と domain の値を画面向けの型(rpc/views.ts)に詰め替える。
 // 一覧は空でも [] にする(JSON で null にならないように)。
+import type { Status as RemoteStatus } from "../app/remote/service";
 import * as agent from "../domain/agent/agent";
 import type * as attachment from "../domain/attachment/attachment";
 import type * as command from "../domain/command/command";
@@ -25,6 +26,7 @@ import type {
   PlanUsageView,
   PullRequestView,
   QuestionView,
+  RemoteView,
   RepoOptionView,
   TaskView,
   ToolView,
@@ -284,4 +286,13 @@ function windowView(w: usage.Window | undefined): WindowView {
 export function contextUsageView(c: usage.Context | undefined): ContextUsageView {
   if (c === undefined) return { known: false, percent: 0, tokens: 0, maxTokens: 0, high: false };
   return { known: true, percent: c.percent, tokens: c.tokens, maxTokens: c.maxTokens, high: c.isHigh() };
+}
+
+// remoteView はリモート接続の状態を画面向けにする。コードが無ければ "" にする。
+export function remoteView(s: RemoteStatus): RemoteView {
+  return {
+    code: s.code ?? "",
+    addresses: s.addresses.map(({ name, address }) => ({ name, address })),
+    peers: s.peers.map(({ fingerprint, name }) => ({ id: fingerprint, name })),
+  };
 }

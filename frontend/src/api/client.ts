@@ -11,6 +11,7 @@ export type ToolView = rpc.ToolView;
 export type CommandView = rpc.CommandView;
 export type CreateTaskInput = rpc.CreateTaskInput;
 export type SettingsView = rpc.SettingsView;
+export type RemoteView = rpc.RemoteView;
 export type WorkspaceClosedView = rpc.WorkspaceClosedView;
 export type PolicyView = rpc.PolicyView;
 export type PolicySavedView = rpc.PolicySavedView;
@@ -148,6 +149,12 @@ export interface Api {
   saveLocations(input: LocationsInput): Promise<void>;
   // 別の PC の tsumugi とつなぐ機能のオンオフを保存する
   setRemote(on: boolean): Promise<void>;
+  // いま有効な接続コード、この PC のアドレス、つながっている相手
+  remoteStatus(): Promise<RemoteView>;
+  // 新しい接続コードで待ち受ける。コードは remoteStatus で読む
+  issueRemoteCode(): Promise<void>;
+  // 相手の PC に接続コードでつなぐ
+  connectRemote(address: string, code: string): Promise<void>;
   // 置き場所の候補のフォルダがあるかと、その下のリポジトリの数
   checkLocation(path: string): Promise<LocationView>;
   // リポジトリの置き場所の候補(ghq root)。分からなければ ""

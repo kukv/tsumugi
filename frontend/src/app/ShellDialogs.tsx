@@ -1,4 +1,5 @@
 import type { AgentView, TaskView } from "../api/client";
+import { RemoteDialog } from "../features/remote/RemoteDialog";
 import { SettingsDialog } from "../features/settings/SettingsDialog";
 import { ArchiveTaskDialog } from "../features/task/ArchiveTaskDialog";
 import { CloseAgentDialog } from "../features/task/CloseAgentDialog";
@@ -49,6 +50,8 @@ export function ShellDialogs({
       return <NewWorkspaceDialog open onOpenChange={onOpenChange} onCreated={onWorkspaceCreated} />;
     case "settings":
       return <SettingsDialog open onOpenChange={onOpenChange} />;
+    case "remote":
+      return <RemoteDialog onOpenChange={onOpenChange} />;
     case "closeTask":
       return <CloseTaskDialog task={dialog.task} onOpenChange={onOpenChange} />;
     case "archiveTask":

@@ -27,6 +27,8 @@ function keysFor(e: Exclude<AgentEvent, { type: "open" }>): string[][] {
       ];
     case "task":
       return [queryKeys.tree];
+    case "remote":
+      return [queryKeys.remote];
   }
 }
 

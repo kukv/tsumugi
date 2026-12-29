@@ -5,6 +5,7 @@ import { ConversationHeader } from "../features/conversation/ConversationHeader"
 import { ConversationPane } from "../features/conversation/ConversationPane";
 import { createDrafts } from "../features/conversation/drafts";
 import { SidePanel } from "../features/conversation/SidePanel";
+import { useSettings } from "../features/settings/useSettings";
 import type { AgentActions } from "../features/task/AgentMenu";
 import type { TaskActions } from "../features/task/TaskMenu";
 import { useTaskActions } from "../features/task/useTaskActions";
@@ -37,7 +38,9 @@ export function Shell() {
   const { platform } = useApp();
   const viewing = useViewing();
   const { tree, workspaces, workspace, task, agent, openAgent, openTask, selectWorkspace } = viewing;
-  const { dialog, openDialog, closeDialog } = useShellDialog(workspaces, workspace);
+  // 読み込み中と読めないときは、オフと同じに扱う
+  const remote = useSettings().data?.remote ?? false;
+  const { dialog, openDialog, closeDialog } = useShellDialog(workspaces, workspace, remote);
   const { archive, restore, closeAgent, reopenAgent } = useTaskActions();
   const { fullscreen, covered } = useWindowFrame();
   useBlockFileDrop();
@@ -231,6 +234,7 @@ export function Shell() {
             doneTaskIds={viewing.doneTaskIds}
             onSelect={openAgent}
             onSettings={() => openDialog({ kind: "settings" })}
+            onRemote={remote ? () => openDialog({ kind: "remote" }) : undefined}
             onRestore={(t) => restore.mutate(t.id)}
             {...taskActions}
             {...agentActions}

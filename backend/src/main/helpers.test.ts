@@ -7,6 +7,8 @@ import { Watcher } from "../app/attention/watcher";
 import { Service as OrchestrationService } from "../app/orchestration/service";
 import * as outcometest from "../app/outcome/outcometest/fake";
 import { Service as OutcomeService } from "../app/outcome/service";
+import * as remotetest from "../app/remote/remotetest/fake";
+import { Service as RemoteService } from "../app/remote/service";
 import { Manager } from "../app/session/manager";
 import * as sessiontest from "../app/session/sessiontest/fake";
 import type { Dirs as SettingsDirs } from "../app/settings/dirs";
@@ -197,9 +199,25 @@ export function newEnv(
   const opened: string[] = [];
   const openedPaths: string[] = [];
   const savedTo: string[] = [];
+  const clock = new remotetest.FakeClock();
+  const remote = new RemoteService({
+    transport: new remotetest.FakeTransport(new remotetest.FakeNetwork(), "192.0.2.1"),
+    publisher: new Recorder(),
+    now: clock.now,
+    random: (n) => new Uint8Array(n),
+    name: "この PC",
+    after: clock.after,
+  });
   const deps: Deps = {
     workspaces,
-    settings: new SettingsService({ r: st, remote: new InMemoryRemote(), d: new EnsureDirs(), importer: workspaces }),
+    settings: new SettingsService({
+      r: st,
+      remote: new InMemoryRemote(),
+      remoteSwitch: remote,
+      d: new EnsureDirs(),
+      importer: workspaces,
+    }),
+    remote,
     tasks: taskService,
     sessions,
     orchestration: new OrchestrationService({

@@ -3,21 +3,28 @@ import type { AgentView, TaskView, WorkspaceView } from "../api/client";
 
 // 開くダイアログ。対象は ID か名前で持ち、描くたびにツリーから引く
 export type DialogTarget =
-  | { kind: "newTask" | "newWorkspace" | "settings" }
+  | { kind: "newTask" | "newWorkspace" | "settings" | "remote" }
   | { kind: "closeTask" | "archiveTask"; taskId: string }
   | { kind: "closeAgent"; agentId: string }
   | { kind: "closeWorkspace" | "renameWorkspace" | "editPolicy"; name: string };
 
 // 開いているダイアログと、その対象
 export type OpenDialog =
-  | { kind: "newWorkspace" | "settings" }
+  | { kind: "newWorkspace" | "settings" | "remote" }
   | { kind: "closeTask" | "archiveTask"; task: TaskView }
   | { kind: "closeAgent"; agent: AgentView }
   | { kind: "newTask" | "closeWorkspace" | "renameWorkspace" | "editPolicy"; workspace: WorkspaceView };
 
-// 対象を引く。もうツリーに無ければ null
-function resolve(target: DialogTarget, workspaces: WorkspaceView[], current: WorkspaceView | null): OpenDialog | null {
+// 対象を引く。もうツリーに無ければ null。リモート接続のダイアログは、設定がオフなら null
+function resolve(
+  target: DialogTarget,
+  workspaces: WorkspaceView[],
+  current: WorkspaceView | null,
+  remote: boolean,
+): OpenDialog | null {
   switch (target.kind) {
+    case "remote":
+      return remote ? { kind: target.kind } : null;
     case "newWorkspace":
     case "settings":
       return { kind: target.kind };
@@ -51,9 +58,9 @@ function resolve(target: DialogTarget, workspaces: WorkspaceView[], current: Wor
 }
 
 // シェルのダイアログ。同時に開くのは 1 つだけ
-export function useShellDialog(workspaces: WorkspaceView[], current: WorkspaceView | null) {
+export function useShellDialog(workspaces: WorkspaceView[], current: WorkspaceView | null, remote: boolean) {
   const [target, setTarget] = useState<DialogTarget | null>(null);
   // このとき開いていたものだけを閉じる。処理の途中で閉じて別のダイアログを開いても、遅れて終わった処理がそちらを閉じない
   const close = useCallback(() => setTarget((now) => (now === target ? null : now)), [target]);
-  return { dialog: target && resolve(target, workspaces, current), openDialog: setTarget, closeDialog: close };
+  return { dialog: target && resolve(target, workspaces, current, remote), openDialog: setTarget, closeDialog: close };
 }

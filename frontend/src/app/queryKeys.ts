@@ -3,6 +3,7 @@
 export const queryKeys = {
   tree: ["tree"],
   settings: ["settings"],
+  remote: ["remote"],
   repos: ["repos"],
   warnings: ["warnings"],
   models: ["models"],

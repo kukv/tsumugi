@@ -9,6 +9,7 @@ import {
   samplePixel,
   samplePolicy,
   samplePullRequest,
+  sampleRemote,
   sampleRepos,
   sampleSettings,
   sampleTask,
@@ -81,6 +82,9 @@ export function fakeApi(overrides: Partial<Api> = {}): Api {
     settings: async () => sampleSettings,
     saveLocations: async () => {},
     setRemote: async () => {},
+    remoteStatus: async () => sampleRemote,
+    issueRemoteCode: async () => {},
+    connectRemote: async () => {},
     // 置き場所の数は sampleRepos から数える。ほかのフォルダはあるがリポジトリが無い
     checkLocation: async (path) => ({
       exists: true,
