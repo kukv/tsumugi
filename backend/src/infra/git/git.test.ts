@@ -1477,6 +1477,7 @@ describe.skipIf(process.platform === "win32")("TestHostGitInvocationsAreGuarded"
     "for-each-ref": "ローカルの ref を名前順に読むだけ",
     "show-ref": "ref の有無を読むだけ",
     "merge-base": "取り込み済みかを読むだけ",
+    "cat-file": "展開に使った、エージェントの書けない置き場の object を読むだけ(LFS のポインタを探す)",
     "rev-list": "コミット数を数えるだけ",
     "ls-files": "index の一覧を読むだけ(core.fsmonitor は空にして渡す)",
     "symbolic-ref": "HEAD の指す先を読むだけ",

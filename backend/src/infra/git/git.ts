@@ -16,6 +16,7 @@ import { exitStatus, withTimeout } from "../proc/proc";
 import * as basestore from "./base";
 import { commandPaths, configEnv, expandHome } from "./hostplace";
 import * as jail from "./jail";
+import { checkLfs } from "./lfs";
 import * as outcomeImpl from "./outcome";
 
 export const remote = "origin";
@@ -319,6 +320,7 @@ export class Git implements apptask.Git, appoutcome.Git {
         throw new ExitError(`git ${checkoutArgs.join(" ")}: ${why}`, checkout.code);
       }
       await requireWritten(path, checkout.stderr, signal);
+      await checkLfs(path, sha, (args, stdin) => readStore(store, args, stdin, signal), signal);
       // 独自の変換 filter があると、展開直後は racy git で、あとの status が中身を見直して「変更あり」に見え続ける。
       // 次の秒まで待って、独自 filter を動かして index を確定させる(エージェントの起動より前。ここは spawn の最中)。
       await this.settleIndex(path, signal);
@@ -955,6 +957,23 @@ async function remoteCommit(repoDir: fspath.Abs, base: branch.Name, signal?: Abo
     throw new ConflictError(`${base.toString()} が origin に見つかりません`);
   }
   return sha;
+}
+
+// readStore は、展開に使った置き場の中を読む git を流して、標準出力を latin1 で返す(cat-file --batch を長さで切り分けるため)。
+async function readStore(
+  store: string,
+  args: readonly string[],
+  stdin: string | undefined,
+  signal?: AbortSignal,
+): Promise<string> {
+  const r = await proc.run("git", ["-C", store, ...args], {
+    env: noReplace,
+    signal,
+    ...(stdin === undefined ? {} : { stdin }),
+    decode: (b) => b.toString("latin1"),
+  });
+  if (r.code !== 0) throw new ExitError(`git ${args.join(" ")}: ${exitStatus(r.code)}: ${trimSpace(r.stderr)}`, r.code);
+  return r.stdout;
 }
 
 // requireWritten は、展開で全部のファイルが書けたことを確かめる。書けないファイルがあっても、checkout は終了コード 0 で終わる。
