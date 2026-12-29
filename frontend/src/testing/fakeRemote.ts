@@ -31,7 +31,9 @@ export const sampleIncompatible = machine("m-old", "remote", "mac-mini", {
 });
 
 export const sampleRemoteSettings: RemoteSettingsView = {
+  ready: true,
   on: true,
+  problem: "",
   peers: [{ id: "p1", name: "win-desktop" }],
   distros: [
     { name: "Ubuntu", on: true },

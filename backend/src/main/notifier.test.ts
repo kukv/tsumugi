@@ -177,6 +177,25 @@ describe("Notifier", () => {
     expect(opened).toEqual([notice().request]);
   });
 
+  test("ほかの PC の通知は、題に PC の名前を付け、押されたらその PC の ID を渡す", async () => {
+    const c = new FakeNotifications();
+    const opened: [string, string][] = [];
+    const n = new Notifier({ notifications: c, onOpen: (r, machine) => opened.push([r.requestID, machine]) });
+    n.start();
+    await n.notify(notice());
+    n.notifyFrom({ id: "m1", name: "win-desktop" }, notice());
+    const [local, other] = c.shown;
+    expect(other?.title).toBe(`win-desktop: ${local?.title}`);
+    expect(other?.id).toBe(`m1/${local?.id}`);
+    c.click({ id: "a", data: other?.data, actionIdentifier: "" });
+    c.click({ id: "b", data: local?.data, actionIdentifier: "" });
+    const id = notice().request.requestID;
+    expect(opened).toEqual([
+      [id, "m1"],
+      [id, "local"],
+    ]);
+  });
+
   test("async の onOpen が reject してもログに残し、捕まえ損ねた rejection を残さない", async () => {
     const c = new FakeNotifications();
     const n = new Notifier({

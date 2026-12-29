@@ -2,23 +2,25 @@
 import { ApplicationMenu, BrowserView, BrowserWindow, type ElectrobunRPCSchema } from "electrobun/main";
 import { errorText } from "../domain/errors";
 import * as config from "../infra/config/config";
-import { maxRequestTime, type TsumugiRPC } from "../rpc/schema";
+import type { LocalRPC } from "../rpc/remote";
+import { maxRequestTime } from "../rpc/schema";
 import { compose } from "./compose";
 import { realSystem } from "./core";
 import { electrobunHost, exitWithError, quit, quitEvents } from "./electrobun";
 import { applicationMenu } from "./menu";
+import { realRemote } from "./remote/system";
 import { bindQuit } from "./shutdown";
 import { mainWindowOptions } from "./window";
 
 // rpc/ は electrobun を import できないので、契約が Electrobun の RPC の形に合うことはここで確かめる(型だけ)
 type AssertRPCSchema<T extends ElectrobunRPCSchema> = T;
-export type CheckedRPC = AssertRPCSchema<TsumugiRPC>;
+export type CheckedRPC = AssertRPCSchema<LocalRPC>;
 
 const host = electrobunHost();
 try {
-  const app = await compose(host, realSystem());
-  // 受け手の型が BrowserView.defineRPC<TsumugiRPC> に合うことも、ここで型で確かめる
-  const rpc = BrowserView.defineRPC<TsumugiRPC>({ maxRequestTime, handlers: { requests: app.handlers } });
+  const app = await compose(host, realSystem(), realRemote());
+  // 受け手の型が BrowserView.defineRPC<LocalRPC> に合うことも、ここで型で確かめる
+  const rpc = BrowserView.defineRPC<LocalRPC>({ maxRequestTime, handlers: { requests: app.handlers } });
   const menu = applicationMenu(config.isWindows());
   if (menu.length > 0) ApplicationMenu.setApplicationMenu(menu);
   const win = new BrowserWindow({ ...mainWindowOptions(config.isWindows()), rpc });

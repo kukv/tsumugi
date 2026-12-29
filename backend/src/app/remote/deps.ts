@@ -23,5 +23,15 @@ export interface MachineRepository {
   delete(id: remote.PeerID): Promise<void>;
 }
 
+// AccessState は、ほかの PC からの接続の受け付け。on は受け付けるか。
+// exposed は tailnet への公開を足したかもしれない印。消せたと分かるまで外さず、残っていれば次の起動で消す。
+export type AccessState = { readonly on: boolean; readonly exposed: boolean };
+
+// AccessRepository は受け付けの設定。まだ保存していなければ、load はどちらも false を返す。
+export interface AccessRepository {
+  load(): Promise<AccessState>;
+  save(state: AccessState): Promise<void>;
+}
+
 // Greeting はつながったあとに交わす、アプリの版と起動ごとの ID。
 export type Greeting = { readonly version: string; readonly boot: string };
