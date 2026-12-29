@@ -346,6 +346,8 @@ export class Stopper implements TaskStopper {
   readonly reinstated: agent.ID[] = [];
   // retireErrs は retire が ID ごとに投げるエラー(止めるのに失敗した、を再現する。キーは toString())。
   readonly retireErrs = new Map<string, unknown>();
+  // busy は作業中のエージェント(キーは toString())。retireIdle は止めずに false を返す。
+  readonly busy = new Set<string>();
   // onStop は止めるとき(stop と retire)に呼ぶ(止まる直前にエージェントがファイルを書いた、を再現する)。
   onStop: ((id: agent.ID) => void) | undefined;
 
@@ -359,6 +361,12 @@ export class Stopper implements TaskStopper {
     this.onStop?.(id);
     const err = this.retireErrs.get(id.toString());
     if (err !== undefined) throw err;
+  }
+
+  async retireIdle(id: agent.ID): Promise<boolean> {
+    if (this.busy.has(id.toString())) return false;
+    await this.retire(id);
+    return true;
   }
 
   async reinstate(id: agent.ID): Promise<void> {

@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 import { ApiError, type MachineView, type RemoteSettingsView } from "../../api/client";
 import type { RemoteApi } from "../../api/remote";
+import { pending } from "../../testing/fakeApi";
 import { fakeRemote, sampleLocal, sampleRemoteSettings, sampleWindows, sampleWsl } from "../../testing/fakeRemote";
 import { renderWithApi } from "../../testing/render";
 import { RemoteSettings } from "./RemoteSettings";
@@ -10,8 +11,8 @@ import { RemoteSettings } from "./RemoteSettings";
 afterEach(() => vi.useRealTimers());
 
 function open(api: Partial<RemoteApi> = {}, machines: MachineView[] = [sampleLocal, sampleWindows, sampleWsl]) {
-  renderWithApi(<RemoteSettings />, { remote: fakeRemote({ machines, api }) });
-  return userEvent.setup();
+  const { unmount } = renderWithApi(<RemoteSettings />, { remote: fakeRemote({ machines, api }) });
+  return { ...userEvent.setup(), unmount };
 }
 
 const button = (name: string) => screen.findByRole("button", { name });
@@ -112,4 +113,62 @@ test("ディストリビューションが無ければ WSL の欄を出さない
   open({ remoteSettings: async () => ({ ...sampleRemoteSettings, distros: [] }) });
   await button("PC を追加");
   expect(screen.queryByRole("group", { name: "WSL" })).toBeNull();
+});
+
+test("読み込み中は、欄を出すかがまだ分からないので何も出さない", async () => {
+  const remoteSettings = vi.fn<RemoteApi["remoteSettings"]>(pending);
+  open({ remoteSettings });
+  await waitFor(() => expect(remoteSettings).toHaveBeenCalled());
+  expect(screen.queryByText("リモート接続")).toBeNull();
+});
+
+test("受け付けを使えない版では、WSL だけを出す。WSL も無ければ欄ごと出さない", async () => {
+  const wslOnly = open({ remoteSettings: async () => ({ ...sampleRemoteSettings, ready: false }) });
+  expect(await screen.findByRole("checkbox", { name: "Ubuntu" })).toBeTruthy();
+  expect(screen.queryByRole("checkbox", { name: "ほかの PC からの接続を許可" })).toBeNull();
+  expect(screen.queryByText("この PC を操作できる PC")).toBeNull();
+  expect(screen.queryByText("この PC から操作する PC")).toBeNull();
+  wslOnly.unmount();
+
+  const remoteSettings = vi.fn(async () => ({ ...sampleRemoteSettings, ready: false, distros: [] }));
+  open({ remoteSettings });
+  await waitFor(() => expect(remoteSettings).toHaveBeenCalled());
+  await act(async () => {});
+  expect(screen.queryByText("リモート接続")).toBeNull();
+});
+
+test("受け付けはオンなのに接続を受けられていなければ、理由を出す", async () => {
+  const problem = "Tailscale につながっていません";
+  open({ remoteSettings: async () => ({ ...sampleRemoteSettings, problem }) });
+  expect((await screen.findByRole("alert")).textContent).toBe(problem);
+  expect(screen.getByRole("checkbox", { name: "ほかの PC からの接続を許可" })).toHaveProperty("checked", true);
+});
+
+test("オフにしても公開が残っていれば、オフのまま理由を出す", async () => {
+  const problem = "公開を消せていません。自動でもう一度試します";
+  let settings = sampleRemoteSettings;
+  const setRemoteAccess = async (on: boolean) => void (settings = { ...settings, on, problem });
+  const user = open({ remoteSettings: async () => settings, setRemoteAccess });
+  const access = await screen.findByRole("checkbox", { name: "ほかの PC からの接続を許可" });
+  expect(screen.queryByRole("alert")).toBeNull();
+  await user.click(access);
+  expect((await screen.findByRole("alert")).textContent).toBe(problem);
+  expect(access).toHaveProperty("checked", false);
+});
+
+test("オンにできず公開も残ったら、できなかった理由と残っている理由を分けて出す", async () => {
+  const refused = "Tailscale の HTTPS が無効です";
+  const problem = "同じポートに別の公開設定があるため、公開を消せていません。Tailscale の設定を確かめてください";
+  let settings: RemoteSettingsView = { ...sampleRemoteSettings, on: false };
+  const user = open({
+    remoteSettings: async () => settings,
+    setRemoteAccess: async () => {
+      settings = { ...settings, problem };
+      throw new ApiError("conflict", refused);
+    },
+  });
+  const access = await screen.findByRole("checkbox", { name: "ほかの PC からの接続を許可" });
+  await user.click(access);
+  await waitFor(() => expect(screen.getAllByRole("alert").map((e) => e.textContent)).toEqual([problem, refused]));
+  expect(access).toHaveProperty("checked", false);
 });

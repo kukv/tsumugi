@@ -6,9 +6,12 @@ export type GitDirs = { readonly gitDir: fspath.Abs; readonly commonDir: fspath.
 
 // 役割ごとに開ける所と塞ぐ所。cwd と一時ディレクトリは初めから開いているので含めない。
 // denyWrite は allowWrite と cwd より勝つ。
+// commonDirs は本体の共通の置き場。その下の commondir は git に別の置き場(hooks や設定)を読ませられるが、ふだんは無い。
+// 塞ぐと空の身代わりを置く OS では本体の git が壊れるので、denyWrite に入れず、どう塞ぐかは infra が決める。
 export type Scope = {
   readonly allowWrite: readonly fspath.Abs[];
   readonly denyWrite: readonly fspath.Abs[];
+  readonly commonDirs?: readonly fspath.Abs[];
 };
 
 function unique(paths: readonly fspath.Abs[]): fspath.Abs[] {
@@ -16,10 +19,10 @@ function unique(paths: readonly fspath.Abs[]): fspath.Abs[] {
 }
 
 // 本体の共通の置き場で塞ぐ所。HEAD と index は本体のチェックアウトのもの。
-// hooks と config は、サンドボックスの外で走る git に命令を仕込める。
-// refs はコミットに要るので塞がない。
+// hooks と config、サブモジュールの置き場(modules)は、サンドボックスの外で走る git に命令を仕込める。
+// config.worktree は extensions.worktreeConfig が有効なら読まれる。refs はコミットに要るので塞がない。
 function guarded(commonDir: fspath.Abs): fspath.Abs[] {
-  return ["HEAD", "index", "hooks", "config"].map((name) => commonDir.join(name));
+  return ["HEAD", "index", "hooks", "config", "config.worktree", "modules"].map((name) => commonDir.join(name));
 }
 
 // worktree の git の置き場で塞ぐ所。書き換えると、サンドボックスの外で走る git に
@@ -29,10 +32,10 @@ function pointers(gitDir: fspath.Abs): fspath.Abs[] {
 }
 
 // worktree の中で塞ぐ所。.git(git の置き場を指すファイル)を書き換えると、アプリが走らせる git status に
-// 別の置き場(hooks や設定)を読ませられる。Claude の設定・.mcp.json・コマンドとサブエージェントの定義を書き換えると、
-// あとでそこで始まるセッションのフックや MCP サーバー、スラッシュコマンド、サブエージェントとして、サンドボックスの外でコードが走る。
-// commands と agents は Claude Code の既定(claude-agent-sdk)も塞ぐが、古い版と既定の変化に備え、既定に頼らず塞ぐ。
-// skills と hooks は既定が塞がず、リポで管理するものを Edit や merge で直す普段の作業を止めてしまうので、足さない。
+// 別の置き場(hooks や設定)を読ませられる。Claude の設定・.mcp.json・コマンド・サブエージェント・スキル・フックの定義を書き換えると、
+// あとでそこで始まるセッションのフックや MCP サーバー、スラッシュコマンド、サブエージェント、スキルとして、サンドボックスの外でコードが走る。
+// これらは Claude Code の既定(claude-agent-sdk)も塞ぐが、既定が効かない版・OS(Linux では元から無いと効かない)と既定の変化に備え、
+// 既定に頼らず塞ぐ。これらを更新する merge/checkout は通らなくなるが、Edit/Write は guard が別に見るので普段の作業は止まらない。
 function project(worktree: fspath.Abs): fspath.Abs[] {
   return [
     worktree.join(".git"),
@@ -40,6 +43,8 @@ function project(worktree: fspath.Abs): fspath.Abs[] {
     worktree.join(".claude", "settings.local.json"),
     worktree.join(".claude", "commands"),
     worktree.join(".claude", "agents"),
+    worktree.join(".claude", "skills"),
+    worktree.join(".claude", "hooks"),
     worktree.join(".mcp.json"),
   ];
 }
@@ -49,6 +54,7 @@ export function forAgent(worktree: fspath.Abs, own: GitDirs): Scope {
   return {
     allowWrite: [],
     denyWrite: [...guarded(own.commonDir), ...pointers(own.gitDir), ...project(worktree)],
+    commonDirs: [own.commonDir],
   };
 }
 
@@ -66,7 +72,7 @@ function writable(dirs: GitDirs): fspath.Abs[] {
 // エージェントの worktree は塞ぐ。エージェントの git の置き場(共通の置き場の worktrees の下)は、根を開けず cwd の外でもあるので
 // もともと書けない。塞ぐのに引かずに済むので、エージェントの worktree が消えていてもリードを起動できる。
 // 自分の git の置き場は、指し先と設定だけ塞ぐ。自分の worktree は .git と Claude の設定を塞ぐ。
-// taskDir はリードの cwd(タスクのフォルダ)。cwd は初めから開いているので、その下の Claude の設定を塞ぐ(既定は settings.json を塞がない)。
+// taskDir はリードの cwd(タスクのフォルダ)。cwd は初めから開いているので、その下の Claude の設定を塞ぐ(既定に頼らない)。
 export function forLead(
   own: readonly { readonly worktree: fspath.Abs; readonly dirs: GitDirs }[],
   agents: readonly fspath.Abs[],
@@ -79,5 +85,6 @@ export function forLead(
       ...project(taskDir),
       ...own.flatMap((o) => [...guarded(o.dirs.commonDir), ...pointers(o.dirs.gitDir), ...project(o.worktree)]),
     ]),
+    commonDirs: unique(own.map((o) => o.dirs.commonDir)),
   };
 }

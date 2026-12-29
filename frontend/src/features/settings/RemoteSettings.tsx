@@ -4,17 +4,17 @@ import type { RemoteApi } from "../../api/remote";
 import { useApp } from "../../app/AppProviders";
 import { machineStateLabel } from "../../app/machines";
 import { useMachines } from "../../app/useMachines";
+import { Banner } from "../../ui/Banner";
 import { Button } from "../../ui/Button";
 import { Card } from "../../ui/Card";
 import { CheckboxGroup } from "../../ui/CheckboxGroup";
 import { ErrorState } from "../../ui/ErrorState";
 import { ErrorText } from "../../ui/ErrorText";
-import { Spinner } from "../../ui/Spinner";
 import { TextField } from "../../ui/TextField";
 import { useRemoteActions, useRemoteSettings } from "./useRemoteSettings";
 
 // 設定の「リモート接続」の欄。いつも手元の PC の設定で、変えるとすぐ効く。
-// つなぐ相手ができるまで、設定のダイアログには出さない
+// 出すかどうかが分かるまで(読み込み中)は、何も出さない
 export function RemoteSettings() {
   const { remote } = useApp();
   return remote ? <RemoteSettingsSection api={remote.api} /> : null;
@@ -28,6 +28,8 @@ function RemoteSettingsSection({ api }: { api: RemoteApi }) {
 
   let body;
   if (settings.data) {
+    // この版で使えるものが無い
+    if (!settings.data.ready && settings.data.distros.length === 0) return null;
     // コードが使われて PC が増えたら、コードはもう使えないのでしまう
     if (shown && settings.data.peers.some((p) => !shown.peers.includes(p.id))) setShown(null);
     body = (
@@ -47,17 +49,16 @@ function RemoteSettingsSection({ api }: { api: RemoteApi }) {
       />
     );
   } else {
-    body = (
-      <div className="flex justify-center p-6 text-ink-sub">
-        <Spinner />
-      </div>
-    );
+    return null;
   }
   return (
-    <section aria-labelledby={titleId} className="flex flex-col gap-5">
-      <h2 id={titleId} className="m-0 text-ui font-semibold">
-        リモート接続
-      </h2>
+    <section aria-labelledby={titleId} className="mt-5 flex flex-col gap-5 border-t border-line pt-5">
+      <div className="flex flex-col gap-1">
+        <h2 id={titleId} className="m-0 text-ui font-semibold">
+          リモート接続
+        </h2>
+        <p className="m-0 text-xs text-ink-sub">変更はすぐに反映されます</p>
+      </div>
       {body}
     </section>
   );
@@ -79,54 +80,59 @@ function Fields({
   const { setAccess, startPairing, revoke, setDistro } = useRemoteActions(api);
   return (
     <>
-      <div className="flex flex-col gap-1.5">
-        <CheckboxGroup
-          label="受け付け"
-          options={[{ value: accessValue, label: "ほかの PC からの接続を許可" }]}
-          value={settings.on ? [accessValue] : []}
-          onValueChange={(v) => {
-            // 受け付けを止めると、出しているコードも使えない
-            onPairing(null);
-            setAccess.mutate(v.includes(accessValue));
-          }}
-          disabled={setAccess.isPending}
-        />
-        {setAccess.isError && <ErrorText>{errorMessage(setAccess.error)}</ErrorText>}
-      </div>
+      {settings.ready && (
+        <>
+          <div className="flex flex-col gap-1.5">
+            <CheckboxGroup
+              label="受け付け"
+              options={[{ value: accessValue, label: "ほかの PC からの接続を許可" }]}
+              value={settings.on ? [accessValue] : []}
+              onValueChange={(v) => {
+                // 受け付けを止めると、出しているコードも使えない
+                onPairing(null);
+                setAccess.mutate(v.includes(accessValue));
+              }}
+              disabled={setAccess.isPending}
+            />
+            {settings.problem !== "" && <Problem on={settings.on}>{settings.problem}</Problem>}
+            {setAccess.isError && <ErrorText>{errorMessage(setAccess.error)}</ErrorText>}
+          </div>
 
-      <Group label="この PC を操作できる PC">
-        {settings.peers.length === 0 && <p className="m-0 text-ink-sub">まだありません</p>}
-        {settings.peers.map((peer) => (
-          <Row key={peer.id} name={peer.name}>
-            <Button
-              variant="ghost"
-              size="sm"
-              aria-label={`${peer.name} の許可を取り消し`}
-              loading={revoke.isPending && revoke.variables === peer.id}
-              disabled={revoke.isPending}
-              onClick={() => revoke.mutate(peer.id)}
-            >
-              許可を取り消し
-            </Button>
-          </Row>
-        ))}
-        {revoke.isError && <ErrorText>{errorMessage(revoke.error)}</ErrorText>}
-        {pairing && <PairingCode key={pairing.code} pairing={pairing} onExpire={() => onPairing(null)} />}
-        <div>
-          <Button
-            variant="secondary"
-            size="sm"
-            disabled={!settings.on}
-            loading={startPairing.isPending}
-            onClick={() => startPairing.mutate(undefined, { onSuccess: onPairing })}
-          >
-            {pairing ? "コードを再発行" : "PC を追加"}
-          </Button>
-        </div>
-        {startPairing.isError && <ErrorText>{errorMessage(startPairing.error)}</ErrorText>}
-      </Group>
+          <Group label="この PC を操作できる PC">
+            {settings.peers.length === 0 && <p className="m-0 text-ink-sub">まだありません</p>}
+            {settings.peers.map((peer) => (
+              <Row key={peer.id} name={peer.name}>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  aria-label={`${peer.name} の許可を取り消し`}
+                  loading={revoke.isPending && revoke.variables === peer.id}
+                  disabled={revoke.isPending}
+                  onClick={() => revoke.mutate(peer.id)}
+                >
+                  許可を取り消し
+                </Button>
+              </Row>
+            ))}
+            {revoke.isError && <ErrorText>{errorMessage(revoke.error)}</ErrorText>}
+            {pairing && <PairingCode key={pairing.code} pairing={pairing} onExpire={() => onPairing(null)} />}
+            <div>
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={!settings.on}
+                loading={startPairing.isPending}
+                onClick={() => startPairing.mutate(undefined, { onSuccess: onPairing })}
+              >
+                {pairing ? "コードを再発行" : "PC を追加"}
+              </Button>
+            </div>
+            {startPairing.isError && <ErrorText>{errorMessage(startPairing.error)}</ErrorText>}
+          </Group>
 
-      <Machines api={api} />
+          <Machines api={api} />
+        </>
+      )}
 
       {settings.distros.length > 0 && (
         <div className="flex flex-col gap-1.5">
@@ -144,6 +150,17 @@ function Fields({
         </div>
       )}
     </>
+  );
+}
+
+// 受け付けについての知らせ。オンなら、接続を受けられない失敗として赤い字で出す。
+// オフなら、オンにできない失敗と取り違えないよう、注意の帯にする(オフにはなっているが、公開が残っているなど)
+function Problem({ on, children }: { on: boolean; children: string }) {
+  if (on) return <ErrorText>{children}</ErrorText>;
+  return (
+    <div role="alert">
+      <Banner tone="warning">{children}</Banner>
+    </div>
   );
 }
 

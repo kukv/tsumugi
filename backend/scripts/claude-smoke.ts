@@ -177,6 +177,14 @@ async function main(): Promise<void> {
     async submitSpec(caller, text) {
       calls.push({ tool: "ws_spec", caller: caller.toString(), args: text });
     },
+    async close(caller, name) {
+      calls.push({ tool: "ws_close", caller: caller.toString(), args: name.toString() });
+      return true;
+    },
+    async reopen(caller, name) {
+      calls.push({ tool: "ws_reopen", caller: caller.toString(), args: name.toString() });
+      return true;
+    },
     async approve(caller, name) {
       calls.push({ tool: "ws_approve", caller: caller.toString(), args: name.toString() });
       return { approved: true, notified: true };

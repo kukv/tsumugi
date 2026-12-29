@@ -121,3 +121,35 @@ test("手元以外の PC を見ているときは、題にその PC の名前を
   await waitFor(() => expect(saveLocations).toHaveBeenCalledTimes(1));
   expect(local).not.toHaveBeenCalled();
 });
+
+test("手元の PC の設定にだけ「リモート接続」の欄を出す", async () => {
+  const remote = fakeRemote({ machines: [sampleLocal, sampleWindows] });
+  const local = renderWithApi(<SettingsDialog open onOpenChange={() => {}} />, { remote });
+  expect(await screen.findByRole("region", { name: "リモート接続" })).toBeTruthy();
+  local.unmount();
+
+  const remoteSettings = vi.fn(remote.api.remoteSettings);
+  renderWithApi(<SettingsDialog open onOpenChange={() => {}} />, {
+    remote: { ...remote, api: { ...remote.api, remoteSettings } },
+    machine: sampleWindows,
+  });
+  await screen.findByRole("list", { name: "リポジトリの置き場所" });
+  expect(screen.queryByRole("region", { name: "リモート接続" })).toBeNull();
+  expect(remoteSettings).not.toHaveBeenCalled();
+});
+
+test("リモート接続の設定を読めなければ欄の中に理由を出し、置き場所は保存できる", async () => {
+  const user = userEvent.setup();
+  const saveLocations = vi.fn(async () => {});
+  const remote = fakeRemote({
+    machines: [sampleLocal],
+    api: { remoteSettings: () => Promise.reject(new ApiError("conflict", "設定のファイルが壊れています")) },
+  });
+  renderWithApi(<SettingsDialog open onOpenChange={() => {}} />, { api: fakeApi({ saveLocations }), remote });
+  const section = await screen.findByRole("region", { name: "リモート接続" });
+  expect(within(section).getByText("設定のファイルが壊れています")).toBeTruthy();
+
+  await user.click(await screen.findByRole("button", { name: "/Users/me/src を外す" }));
+  await user.click(screen.getByRole("button", { name: "保存" }));
+  await waitFor(() => expect(saveLocations).toHaveBeenCalledOnce());
+});

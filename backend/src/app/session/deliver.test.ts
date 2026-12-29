@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import * as agent from "../../domain/agent/agent";
 import { ConflictError, NotFoundError } from "../../domain/errors";
+import * as task from "../../domain/task/task";
 import * as timeline from "../../domain/timeline/timeline";
 import * as timelinetest from "../../timelinetest/timelinetest";
 import { isQueued, QueuedError } from "./errors";
@@ -111,6 +112,37 @@ describe("TestDeliverWhileWaitingKeepsWaiting", () => {
 
     await e.m.respondPermission(e.id, "r1", true);
     expect(e.m.status(e.id) === "working").toBe(true);
+  });
+});
+
+describe("retireIdle", () => {
+  test("作業中は止めずに false を返し、手が空いてからは止めて断る。戻すと同じセッションの続きから起動する", async () => {
+    const e = newEnv("s1");
+    await send(e, "hello");
+    const p = e.cli.last();
+    expect(await e.m.retireIdle(e.id)).toBe(false);
+    expect(p.stops()).toBe(0);
+
+    p.emit(turnEnd());
+    await waitStatus(e, "idle");
+    expect(await e.m.retireIdle(e.id)).toBe(true);
+    expect(p.stops()).toBe(1);
+    await expect(e.m.send(e.id, "閉じたあと", [])).rejects.toBeInstanceOf(ConflictError);
+
+    await e.m.reinstate(e.id);
+    await send(e, "続き");
+    expect(e.cli.starts().map((o) => o.resume?.toString())).toEqual(["s1", "s1"]);
+  });
+
+  test("閉じたと保存されたエージェントには、アプリを開き直したあとも送れず、何も記録しない", async () => {
+    const tk = newTask("tsumugi", "s1");
+    const [a] = tk.agents;
+    if (a === undefined) throw new Error("エージェントがいない");
+    const e = newEnvWith(task.closeAgent(tk, a.id));
+    await expect(e.m.send(e.id, "閉じたあと", [])).rejects.toBeInstanceOf(ConflictError);
+    await expect(e.m.deliver(e.id, fromEvent("lead", "閉じたあと"))).rejects.toBeInstanceOf(ConflictError);
+    expect(e.cli.starts()).toEqual([]);
+    expect(await events(e)).toEqual([]);
   });
 });
 

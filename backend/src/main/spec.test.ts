@@ -31,6 +31,8 @@ function handlers(callers: string[]): WsHandlers {
     branch: unused,
     submitSpec: unused,
     approve: unused,
+    close: unused,
+    reopen: unused,
   };
 }
 
@@ -193,7 +195,7 @@ describe("TestSpecLead", () => {
       "- 利用者に伝え済みのこと、利用者がエージェントとの会話で知っていること、返事を待っている質問は、繰り返さないでください。\n" +
       "- 利用者が決めた優先順位や範囲は、利用者に聞かずに変えないでください。";
     expect(got.systemPrompt).toBe(want);
-    expect(toolNames(got)).toEqual(["ws_msg", "ws_ls", "ws_spawn", "ws_add", "ws_branch"]);
+    expect(toolNames(got)).toEqual(["ws_msg", "ws_ls", "ws_spawn", "ws_add", "ws_branch", "ws_close", "ws_reopen"]);
     expect(await lsCaller(got, callers)).toBe(o.id.toString());
   });
 });

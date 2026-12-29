@@ -150,6 +150,8 @@ const wiring: { [K in keyof Api]: Case<K> } = {
   discardTask: { args: ["task"], params: { taskId: "task" }, value: undefined },
   archiveTask: { args: ["task"], params: { taskId: "task" }, value: undefined },
   restoreTask: { args: ["task"], params: { taskId: "task" }, value: undefined },
+  closeAgent: { args: ["agent"], params: { agentId: "agent" }, value: undefined },
+  reopenAgent: { args: ["agent"], params: { agentId: "agent" }, value: undefined },
   setViewing: { args: ["agent"], params: { agentId: "agent" }, value: undefined },
   closeWorkspace: {
     args: ["name", true],

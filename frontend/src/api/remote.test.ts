@@ -27,7 +27,11 @@ const wiring: { [K in keyof RemoteApi]: Case<K> } = {
     params: undefined,
     value: [{ id: "local", kind: "local", name: "macbook", via: "", state: "online", version: "1" }],
   },
-  remoteSettings: { args: [], params: undefined, value: { on: true, peers: [], distros: [] } },
+  remoteSettings: {
+    args: [],
+    params: undefined,
+    value: { ready: true, on: true, problem: "", peers: [], distros: [] },
+  },
   setRemoteAccess: { args: [true], params: { on: true }, value: undefined },
   startPairing: { args: [], params: undefined, value: { code: "K7QM2X9R", expiresAt: "2026-12-29T00:05:00Z" } },
   pairMachine: {

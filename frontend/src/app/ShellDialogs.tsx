@@ -1,6 +1,7 @@
 import type { MachineView, TaskView } from "../api/client";
 import { SettingsDialog } from "../features/settings/SettingsDialog";
 import { ArchiveTaskDialog } from "../features/task/ArchiveTaskDialog";
+import { CloseAgentDialog } from "../features/task/CloseAgentDialog";
 import { CloseTaskDialog } from "../features/task/CloseTaskDialog";
 import { NewTaskDialog } from "../features/task/NewTaskDialog";
 import { useTaskActions } from "../features/task/useTaskActions";
@@ -41,7 +42,7 @@ function CurrentDialog({
   onWorkspaceCreated,
   onWorkspaceClosed,
 }: Props) {
-  const { archive } = useTaskActions();
+  const { archive, closeAgent } = useTaskActions();
   if (!dialog) return null;
   const onOpenChange = (open: boolean) => {
     if (!open) onClose();
@@ -71,6 +72,17 @@ function CurrentDialog({
           onArchive={(task) => {
             onClose();
             archive.mutate(task.id);
+          }}
+        />
+      );
+    case "closeAgent":
+      return (
+        <CloseAgentDialog
+          agent={dialog.agent}
+          onOpenChange={onOpenChange}
+          onCloseAgent={(agent) => {
+            onClose();
+            closeAgent.mutate(agent.id);
           }}
         />
       );

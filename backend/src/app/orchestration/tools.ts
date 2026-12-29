@@ -1,4 +1,4 @@
-// エージェントに渡す道具 ws_msg・ws_ls・ws_spawn・ws_add・ws_branch・ws_spec・ws_approve。
+// エージェントに渡す道具 ws_msg・ws_ls・ws_spawn・ws_add・ws_branch・ws_spec・ws_approve・ws_close・ws_reopen。
 // 道具はアプリの中の関数で、呼び出し元は閉包に持つ。
 // 名前・説明・入力の形と、返す文と失敗の扱いは、前の版から引き継いだもの(返す文は tools.test.ts が確かめる)。
 import * as agent from "../../domain/agent/agent";
@@ -55,6 +55,10 @@ export interface WsHandlers {
   submitSpec(caller: agent.ID, text: string, signal?: AbortSignal): Promise<void>;
   // approve はリード caller の依頼で名前のエージェントの spec を承認し、承認したかと知らせを届けたかを返す。
   approve(caller: agent.ID, name: agent.Name, signal?: AbortSignal): Promise<Approved>;
+  // close はリード caller の依頼でエージェントを閉じる。閉じたら true、もう閉じていれば false。
+  close(caller: agent.ID, name: agent.Name, signal?: AbortSignal): Promise<boolean>;
+  // reopen はリード caller の依頼で閉じたエージェントを開き直す。開き直したら true、閉じていなければ false。
+  reopen(caller: agent.ID, name: agent.Name, signal?: AbortSignal): Promise<boolean>;
 }
 
 // Approved は approve の結果。approved はこの呼び出しで承認したか(もう承認済みなら偽)。
@@ -69,7 +73,7 @@ const queuedNote =
   "受け付けました。相手を起動できなかったので溜めてあり、次に起動したときに届きます。送り直さないでください。";
 
 // membersText は ws_ls の結果と、ソロから移したときの引き継ぎに載せる一覧の文。
-// 1 体 1 行で、エージェントがいなければそう書く。
+// 1 体 1 行で、エージェントがいなければそう書く。閉じたエージェントの状態は closed。
 export function membersText(ms: readonly Member[]): string {
   if (ms.length === 0) {
     return "エージェントはいません";
@@ -78,7 +82,7 @@ export function membersText(ms: readonly Member[]): string {
     .map((m) => {
       const br = m.agent.branch === undefined ? "ブランチなし" : `ブランチ ${m.agent.branch.toString()}`;
       const title = m.agent.title === undefined ? "" : `表示名「${m.agent.title.toString()}」、`;
-      return `${m.agent.name.toString()}: ${title}リポ ${m.agent.repo.toString()}、${br}、状態 ${m.status}`;
+      return `${m.agent.name.toString()}: ${title}リポ ${m.agent.repo.toString()}、${br}、状態 ${m.agent.closed ? "closed" : m.status}`;
     })
     .join("\n");
 }
@@ -114,7 +118,7 @@ function guarded(
   };
 }
 
-// wsTools は役割 role のセッションに渡す道具を返す。ws_spawn と ws_add はリードだけに出す。
+// wsTools は役割 role のセッションに渡す道具を返す。ws_spawn と ws_add と ws_close と ws_reopen はリードだけに出す。
 // ws_branch は両方に出すが、リードのものは切る worktree の名前も受ける。
 // review(ワークスペースが spec の承認を求める)なら、エージェントに ws_spec、リードに ws_approve を足す。
 // 道具の処理には、閉包に持った caller(このセッションを起動したエージェント)を渡す。CLI から届く値で呼び出し元を決めない。
@@ -151,7 +155,8 @@ export function wsTools(role: agent.Role, caller: agent.ID, h: WsHandlers, revie
     },
     {
       name: "ws_ls",
-      description: "同じタスクのエージェント(リードは含めない)の名前、表示名、リポ、ブランチ、状態を一覧する。",
+      description:
+        "同じタスクのエージェント(リードは含めない)の名前、表示名、リポ、ブランチ、状態を一覧する。状態が closed のものは閉じたエージェント。",
       input: {},
       handle: guarded(async (_args, signal) => ok(membersText(await h.list(caller, signal)))),
     },
@@ -227,6 +232,32 @@ export function wsTools(role: agent.Role, caller: agent.ID, h: WsHandlers, revie
         const worktree = agent.newName(args["worktree"] ?? "");
         const cut = await h.branch(caller, name, worktree, signal);
         return ok(`ブランチ ${cut.toString()} を切りました。このブランチで作業してください`);
+      }),
+    });
+  }
+  if (role === "lead") {
+    tools.push({
+      name: "ws_close",
+      description:
+        "作業が終わったエージェントを閉じる。プロセスを止め(裏で動かしているコマンドも止まる)、エージェントの上限の枠を 1 つ空ける。worktree、ブランチ、会話は残り、ws_reopen で続きから使える。作業中か利用者の返事待ちのエージェントは閉じられない",
+      input: { name: { description: "閉じるエージェントの名前", optional: false } },
+      handle: guarded(async (args, signal) => {
+        const raw = args["name"] ?? "";
+        const closed = await h.close(caller, agent.newName(raw), signal);
+        return ok(
+          closed ? `${raw} を閉じました。続きを頼むときは ws_reopen で開き直します` : `${raw} はもう閉じています`,
+        );
+      }),
+    });
+    tools.push({
+      name: "ws_reopen",
+      description:
+        "閉じたエージェントを開き直す。同じ worktree とブランチで、会話の続きから使える。開き直しただけでは動かないので、続けて ws_msg で指示を送る。エージェントが上限までいれば使えない",
+      input: { name: { description: "開き直すエージェントの名前", optional: false } },
+      handle: guarded(async (args, signal) => {
+        const raw = args["name"] ?? "";
+        const reopened = await h.reopen(caller, agent.newName(raw), signal);
+        return ok(reopened ? `${raw} を開き直しました。ws_msg で指示を送ってください` : `${raw} は閉じていません`);
       }),
     });
   }
