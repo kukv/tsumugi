@@ -14,6 +14,7 @@ type Mount = { readonly device: string; readonly root: string; readonly point: s
 
 // hiddenPlaces は、secrets のほかに読ませない場所を返す。secrets は、もうあるフォルダの絶対パス。
 // - 同じものが見える別の場所(WSL は / を /mnt/wslg/distro にも見せる)。
+// - / の全体を見せるマウント(ほかの道具がふだんのパスの側で隠したものも、そこから見えるため)。
 // - secrets の見えるマウントが exactFs でなければ、その全体(WSL から見た Windows のドライブ)。
 // マウントは /proc/self/mountinfo から探し、確かめられなければ ConflictError を投げる。呼び出し元の取り消しは signal.reason で投げる。
 export async function hiddenPlaces(
@@ -38,13 +39,32 @@ export async function hiddenPlaces(
 }
 
 async function look(secrets: readonly string[], mountinfo: string): Promise<string[]> {
-  if (secrets.length === 0) return [];
   const mounts = parseMounts(await readFile(mountinfo, "utf8"));
   if (mounts.length === 0) throw new Error(`${mountinfo} にマウントがありません`);
   const found = await Promise.all(secrets.flatMap((s) => mounts.map((m) => seenIn(m, s, mounts))));
-  const out = [...new Set(found.flat())];
+  const out = [...new Set([...(await wholeRoots(mounts, mountinfo)), ...found.flat()])];
   if (out.includes("/")) throw new Error("鍵が、大文字と小文字を区別しない / にあります");
   return out;
+}
+
+// wholeRoots は、/ の全体が中に見えるマウントの場所を返す。中に重なったマウントも一緒に隠れるよう、マウントの場所ごと返す。
+// 上に別のものが重なって見えないマウントは除く。確かめられないものは除かない。
+async function wholeRoots(mounts: readonly Mount[], mountinfo: string): Promise<string[]> {
+  const tops = mounts.filter((m) => m.point === "/");
+  if (tops.length === 0) throw new Error(`${mountinfo} に / のマウントがありません`);
+  const want = await idOf("/");
+  if (want === undefined) throw new Error("/ を調べられません");
+  const found = await Promise.all(
+    tops.flatMap((top) =>
+      mounts.map(async (m) => {
+        const rest = m.device === top.device ? below(m.root, top.root) : undefined;
+        if (m.point === "/" || rest === undefined) return [];
+        const id = await idOf(path.join(m.point, rest));
+        return id === undefined || id === want || !exactFs.has(m.type) ? [m.point] : [];
+      }),
+    ),
+  );
+  return found.flat();
 }
 
 // parseMounts は mountinfo の行(番号 親の番号 装置 元のフォルダ マウントした場所 … - 種類 …)を読む。空白などは \040 の形で入っている。
