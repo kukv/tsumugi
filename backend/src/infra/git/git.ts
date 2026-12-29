@@ -62,6 +62,16 @@ export class Git implements apptask.Git, appoutcome.Git {
     return agentWritableConfigOff(dir, commonDir, await this.agentPlaces(), signal);
   }
 
+  // guardNetworkConfig は、通信する git(fetch・ls-remote)を流す前に呼ぶ。外で動くコマンドの設定
+  // (core.sshCommand・credential.*.helper・core.askPass)が、エージェントの書ける場所を指していれば断る。
+  // 通信に要るので止められない(止める代わりに断る)。包まない ls-remote でも、書ける場所のプログラムを外で動かさないため。
+  private async guardNetworkConfig(dir: fspath.Abs, signal?: AbortSignal): Promise<void> {
+    const places = await this.agentPlaces();
+    if (places.length === 0) return;
+    const { commonDir } = await realDirs(dir, signal);
+    await refuseAgentWritableNetworkConfig(dir, commonDir, places, signal);
+  }
+
   // prewarmJail は起動時に 1 回、包めるかを試す(理由はログに出る)。エージェントより先に呼ぶ。
   // 失敗や時間切れは覚えないので、あとの git で試し直される。
   prewarmJail(): void {
@@ -123,6 +133,7 @@ export class Git implements apptask.Git, appoutcome.Git {
   // (--no-recurse-submodules。modules を塞ぐので、潜ると失敗する)。ssh は ControlMaster=no を足す
   // (包みの中では master を新しく張れないため。既につながっている master はそのまま使える)。
   private async runFetch(repoDir: fspath.Abs, extra: readonly string[], signal?: AbortSignal): Promise<void> {
+    await this.guardNetworkConfig(repoDir, signal);
     const scope = await this.commonJail(repoDir, true, signal);
     const env = {
       ...configEnv(await this.hostConfigOff(repoDir, signal)),
@@ -143,6 +154,9 @@ export class Git implements apptask.Git, appoutcome.Git {
   // defaultBranch は origin に直に聞いて(ls-remote --symref HEAD)デフォルトブランチを返す。
   // ローカルの origin/HEAD は改ざんされうるので見ない。symref が取れなければ gh に聞く。どちらもだめなら NotFoundError。
   async defaultBranch(repoDir: fspath.Abs, signal?: AbortSignal): Promise<branch.Name> {
+    // ls-remote も通信する(書ける場所の sshCommand/helper/askPass を外で動かしうる)。流す前に断る。
+    // 断りは try の外で投げる(try の catch は ls-remote の失敗を飲んで gh に回すので、中で投げると握り潰される)。
+    await this.guardNetworkConfig(repoDir, signal);
     try {
       const lsArgs = ["-C", repoDir.toString(), "ls-remote", "--symref", remote, "HEAD"];
       const out = await run(lsArgs, withTimeout(signal, fetchTimeout));
@@ -207,6 +221,8 @@ export class Git implements apptask.Git, appoutcome.Git {
     base: branch.Name,
     signal?: AbortSignal,
   ): Promise<void> {
+    // ls-remote は通信する。書ける場所の sshCommand/helper/askPass を外で動かさないよう、流す前に断る。
+    await this.guardNetworkConfig(repoDir, signal);
     const sha = await remoteCommit(repoDir, base, signal);
     // refs/heads/<base> を取る(同名のタグと取り違えない)。追跡ブランチの更新は今までどおり効く。
     const fetchRef = `refs/heads/${base.toString()}`;
@@ -217,7 +233,7 @@ export class Git implements apptask.Git, appoutcome.Git {
     // 新しい worktree の中身は origin で確かめたコミットのものなので、展開でそれらを今までどおり動かしてよい。
     // 包む OS では、作る worktree の空フォルダを先に作って実パスを確かめる(git に親を作らせないため。下の関数参照)。
     // 先回りでリンクを置かれても、mkdir(すでにあれば失敗)で弾き、片づけてから投げる。
-    const made = await preCreateWorktreeDir(path);
+    await preCreateWorktreeDir(path);
     try {
       const { commonDir } = await realDirs(repoDir, signal);
       const addScope: jail.Jail = {
@@ -242,7 +258,10 @@ export class Git implements apptask.Git, appoutcome.Git {
       const hostOff = await this.hostConfigOff(path, signal);
       const checkoutHooks = newGit ? [...hostOff, ...(await hooksOff(path, signal))] : hostOff;
       const checkoutOff = configEnv([["core.fsmonitor", ""], ...checkoutHooks]);
-      await runEnv({ ...noReplace, ...checkoutOff }, ["-C", path.toString(), "checkout"], signal);
+      // --no-recurse-submodules: submodule.recurse=true のとき、取得済みのサブモジュールを展開で潜って
+      // 中のリポの設定の命令を動かさないため(modules を塞ぐので潜ると失敗する退行もふせぐ。item 2)。
+      const checkoutArgs = ["-C", path.toString(), "checkout", "--no-recurse-submodules"];
+      await runEnv({ ...noReplace, ...checkoutOff }, checkoutArgs, signal);
       // 独自の変換 filter があると、展開直後は racy git で、あとの status が中身を見直して「変更あり」に見え続ける。
       // 次の秒まで待って、独自 filter を動かして index を確定させる(エージェントの起動より前。ここは spawn の最中)。
       await this.settleIndex(path, signal);
@@ -256,9 +275,12 @@ export class Git implements apptask.Git, appoutcome.Git {
         );
       }
     } catch (e) {
-      // 展開に失敗したら、自分で作った worktree 本体と、worktree add が書いた .git/worktrees の登録を片づける。
-      if (made) await rm(path.toString(), { recursive: true, force: true }).catch(() => {});
-      await this.pruneWorktrees(repoDir, signal).catch(() => {});
+      // 展開に失敗したら、worktree 本体と、worktree add が書いた .git/worktrees の登録を片づける。
+      // Windows は worktree add が親ごとフォルダを作るので、先作りの有無(made)によらず消す(main では git が消していた。item b)。
+      // 片づけの prune には、取り消し済みの signal を渡さない(渡すと writeGit が即 abort で片づかない)。
+      // 代わりに時間の上限だけ付ける(詰まっても tasks の片づけが止まらないように。item a)。
+      await rm(path.toString(), { recursive: true, force: true }).catch(() => {});
+      await this.pruneWorktrees(repoDir, withTimeout(undefined, fetchTimeout)).catch(() => {});
       throw e;
     }
   }
@@ -269,7 +291,8 @@ export class Git implements apptask.Git, appoutcome.Git {
   // 展開失敗として片づけに回る)。--ignore-missing でフックが無ければ 0 で終わる。
   private async runPostCheckout(worktree: fspath.Abs, sha: string, signal?: AbortSignal): Promise<void> {
     const zeros = await zeroOid(worktree, signal);
-    const off = configEnv(await this.hostConfigOff(worktree, signal));
+    // 包みの外で流すので、ほかの本体側 git と同じく core.fsmonitor も空にする(書ける場所のスクリプトを動かさない。item e)。
+    const off = configEnv([["core.fsmonitor", ""], ...(await this.hostConfigOff(worktree, signal))]);
     const args = ["-C", worktree.toString(), "hook", "run", "--ignore-missing", "post-checkout", "--", zeros, sha, "1"];
     await runEnv(off, args, signal);
   }
@@ -574,19 +597,17 @@ function realNewPath(p: fspath.Abs): string {
 // preCreateWorktreeDir は、包む OS(mac/Linux)で作る worktree の空フォルダを先に用意し、実パスが期待どおりかを確かめる。
 // 包みの writable は worktree のパスそのものだけなので、git にフォルダを mkdir させると、その親(writable の外)への
 // 書き込みが要って拒否される。先に空フォルダを作れば、git は中の .git を書くだけで済む。Linux の bubblewrap も
-// --bind の元が無いと落ちるので、どちらでも先作りが要る。Windows は包まないので何もしない(false)。
+// --bind の元が無いと落ちるので、どちらでも先作りが要る。Windows は包まないので何もしない。
 // 以前は git worktree add が親(タスクのフォルダ)ごと作っていたので、親はここで recursive に用意する。
 // worktree のパス自体は recursive を付けずに作り、すでに何か(先回りのリンクも)あれば mkdir を失敗させて弾く。
-// 作ったときだけ true を返す(片づけの目印)。
-async function preCreateWorktreeDir(p: fspath.Abs): Promise<boolean> {
-  if (process.platform !== "linux" && process.platform !== "darwin") return false;
+async function preCreateWorktreeDir(p: fspath.Abs): Promise<void> {
+  if (process.platform !== "linux" && process.platform !== "darwin") return;
   await mkdir(path.dirname(p.toString()), { recursive: true });
   await mkdir(p.toString(), { recursive: false });
   if (realOf(p.toString()) !== realNewPath(p)) {
     await rm(p.toString(), { recursive: true, force: true }).catch(() => {});
     throw new ConflictError(`worktree を作る場所の実パスが想定と違います: ${p.toString()}`);
   }
-  return true;
 }
 
 // hasGitHookRun は、この git に `git hook run` があるか(2.36 以降)。展開の post-checkout を自分で流せるかの判定。
@@ -607,14 +628,29 @@ async function zeroOid(dir: fspath.Abs, signal?: AbortSignal): Promise<string> {
 // sshControlMasterOff は、包んだ fetch の ssh に ` -o ControlMaster=no` を足した GIT_SSH_COMMAND を返す(要らなければ {})。
 // 包みは pid の名前空間などを分けるので、新しく master を張ろうとすると失敗する(既につながっている master は使える)。
 // 既存の GIT_SSH_COMMAND、無ければ本体で効く core.sshCommand、無ければ ssh を土台にし、既存の値は捨てない。
-// GIT_SSH や ssh.variant で OpenSSH でないものを使う設定には、何も足さない(-o の付け方が違う)。
+// 足すのは包む OS(mac・Linux)でだけ。Windows は包まないので master を張れて、ControlMaster を触る必要が無い(item c)。
+// OpenSSH でないもの(-o の付け方が違う)には何も足さない: GIT_SSH、GIT_SSH_VARIANT か ssh.variant が ssh/auto 以外、
+// 土台のプログラムが plink/putty 系(git の auto 判定と同じ)のとき。
 async function sshControlMasterOff(dir: fspath.Abs, signal?: AbortSignal): Promise<Record<string, string>> {
+  if (process.platform !== "darwin" && process.platform !== "linux") return {};
   if ((process.env["GIT_SSH"] ?? "") !== "") return {};
-  const variant = await configGet(dir, "ssh.variant", signal);
-  if (variant !== undefined && variant !== "ssh" && variant !== "auto") return {};
+  const variant = (process.env["GIT_SSH_VARIANT"] ?? "") || ((await configGet(dir, "ssh.variant", signal)) ?? "");
+  if (variant !== "" && variant !== "ssh" && variant !== "auto") return {};
   const fromEnv = process.env["GIT_SSH_COMMAND"] ?? "";
   const base = fromEnv !== "" ? fromEnv : ((await configGet(dir, "core.sshCommand", signal)) ?? "ssh");
+  if (looksLikePutty(base)) return {};
   return { GIT_SSH_COMMAND: `${base} -o ControlMaster=no` };
+}
+
+// looksLikePutty は、ssh のコマンドが plink/putty 系か(git の variant auto 判定と同じく、プログラム名で見る)。
+// 先頭の語(プログラム)の、拡張子を除いた名前で判断する。
+function looksLikePutty(command: string): boolean {
+  const prog = command.trim().split(/\s+/)[0] ?? "";
+  const name = path
+    .basename(prog)
+    .toLowerCase()
+    .replace(/\.exe$/, "");
+  return name.includes("plink") || name.includes("putty");
 }
 
 // configGet は dir で実効の設定 key の値(include 込み)を返す。未設定は undefined。末尾の改行だけ落とす。
@@ -678,12 +714,59 @@ async function hooksOff(dir: fspath.Abs, signal?: AbortSignal): Promise<[string,
   ];
 }
 
-// agentWritableConfigOff は、本体側で流す git(展開の checkout・fetch・branch -D・worktree add・index の確定)で、
-// エージェントの書ける場所を指す core.hooksPath / hook.*.command / filter.*.clean|smudge|process だけ止める設定を返す。
-// core.sshCommand と credential.*.helper は fetch に要って止められないので、書ける場所を指せば名前を出して断る(hostplace と同じ)。
-// 指す先の判定は hostplace.commandPaths を使う(写しを作らない)。値の全体とコマンド中のパスを見て、実パスか字面のどちらかが、
-// エージェントの書ける場所の下にあれば対象にする。書ける場所は、各 place(全タスクの worktree・キャッシュ・一時フォルダ)と、
+// agentWritableHits は、設定の値に出てくるパスのうち、エージェントの書ける場所を指す最初のものを返す関数を作る。
+// 書ける場所は、各 place(全タスクの worktree・キャッシュ・一時フォルダ)の実パスと字面(hostplace と同じく両方で見る)と、
 // 本体の .git のうち塞いだもの(HEAD/index/hooks/config/config.worktree/modules)でない所(例: .git/info の下)。
+// 値の全体とコマンド中のパスを、実パスと字面の両方で見る。places が空なら常に undefined(配線前・テスト)。
+function agentWritableHits(commonReal: string, places: readonly string[]): (value: string) => string | undefined {
+  if (places.length === 0) return () => undefined;
+  const guarded = guardedPaths(commonReal).map(realOf);
+  const commonR = realOf(commonReal);
+  const writable = [...places.map(realOf), ...places.map((p) => path.resolve(p))];
+  const agentWritable = (x: string): boolean =>
+    writable.some((w) => within(x, w)) || (within(x, commonR) && !guarded.some((g) => within(x, g)));
+  return (value) => commandPaths(value).find((p) => [path.resolve(p), realOf(p)].some((x) => agentWritable(x)));
+}
+
+function refuseConfig(key: string, p: string): never {
+  throw new ConflictError(
+    `git の設定 ${key} が、エージェントの書ける場所のファイルを使っているため、tsumugi から git を流せません: ${p}`,
+  );
+}
+
+// refuseAgentWritableNetworkConfig は、通信する git(fetch・ls-remote)の前に、外で動くコマンドの設定が
+// エージェントの書ける場所を指していれば、名前を出して断る(通信に要るので止められない。止める代わりに断る。item f/h)。
+// 対象は core.sshCommand・credential.*.helper・core.askPass(hostplace の readSettings と同じ考え方)。places が空なら何もしない。
+async function refuseAgentWritableNetworkConfig(
+  dir: fspath.Abs,
+  commonReal: string,
+  places: readonly string[],
+  signal?: AbortSignal,
+): Promise<void> {
+  const hit = agentWritableHits(commonReal, places);
+  for (const [key, val] of await configEntries(dir, "core", signal)) {
+    if (key === "core.sshcommand") {
+      const p = hit(val);
+      if (p !== undefined) refuseConfig("core.sshCommand", p);
+    }
+    if (key === "core.askpass") {
+      const p = hit(val);
+      if (p !== undefined) refuseConfig("core.askPass", p);
+    }
+  }
+  for (const [key, val] of await configEntries(dir, "credential", signal)) {
+    if (key.endsWith(".helper")) {
+      const p = hit(val);
+      if (p !== undefined) refuseConfig(key, p);
+    }
+  }
+}
+
+// agentWritableConfigOff は、本体側で流す git(展開の checkout・branch -D・worktree add・index の確定・post-checkout)で、
+// エージェントの書ける場所を指す core.hooksPath / hook.*.command / filter.*.clean|smudge|process /
+// core.alternateRefsCommand だけ止める設定を返す。通信の設定(core.sshCommand・credential.*.helper・core.askPass)は
+// ここでは断らない(通信しない git は流してよい。断るのは refuseAgentWritableNetworkConfig で通信する git だけ。item f)。
+// 指す先の判定は agentWritableHits(hostplace.commandPaths を使う。写しを作らない)。
 // 利用者の普段のフックと標準 LFS(PATH のコマンドや書けない場所)はそのまま動かす。places が空なら何もしない(配線前・テスト)。
 async function agentWritableConfigOff(
   dir: fspath.Abs,
@@ -692,30 +775,16 @@ async function agentWritableConfigOff(
   signal?: AbortSignal,
 ): Promise<[string, string][]> {
   if (places.length === 0) return [];
-  const guarded = guardedPaths(commonReal).map(realOf);
-  const commonR = realOf(commonReal);
-  const placesR = places.map(realOf);
-  const agentWritable = (x: string): boolean =>
-    placesR.some((w) => within(x, w)) || (within(x, commonR) && !guarded.some((g) => within(x, g)));
-  const hits = (value: string): boolean =>
-    commandPaths(value).some((p) => [path.resolve(p), realOf(p)].some((x) => agentWritable(x)));
-  const refuse = (key: string, value: string): never => {
-    const p = commandPaths(value).find((cp) => [path.resolve(cp), realOf(cp)].some((x) => agentWritable(x)));
-    throw new ConflictError(
-      `git の設定 ${key} が、エージェントの書ける場所のファイルを使っているため、tsumugi から git を流せません: ${p ?? value}`,
-    );
-  };
+  const hit = agentWritableHits(commonReal, places);
   const pairs: [string, string][] = [];
   for (const [key, val] of await configEntries(dir, "core", signal)) {
-    if (key === "core.sshcommand" && hits(val)) refuse("core.sshCommand", val);
-    if (key === "core.hookspath" && hits(expandHome(val))) pairs.push(["core.hooksPath", "/dev/null"]);
-  }
-  for (const [key, val] of await configEntries(dir, "credential", signal)) {
-    if (key.endsWith(".helper") && hits(val)) refuse(key, val);
+    if (key === "core.hookspath" && hit(expandHome(val)) !== undefined) pairs.push(["core.hooksPath", "/dev/null"]);
+    // alternateRefsCommand は本体で流す git が alternate の ref を数えるときに動く。書ける場所を指せば空にして止める(item h)。
+    if (key === "core.alternaterefscommand" && hit(val) !== undefined) pairs.push(["core.alternateRefsCommand", ""]);
   }
   for (const [key, val] of await configEntries(dir, "hook", signal)) {
     const m = /^hook\.(.+)\.command$/s.exec(key);
-    if (m?.[1] !== undefined && hits(val)) pairs.push([`hook.${m[1]}.enabled`, "false"]);
+    if (m?.[1] !== undefined && hit(val) !== undefined) pairs.push([`hook.${m[1]}.enabled`, "false"]);
   }
   const byName = new Map<string, Map<string, string>>();
   for (const [key, val] of await configEntries(dir, "filter", signal)) {
@@ -734,7 +803,7 @@ async function agentWritableConfigOff(
     let off = false;
     for (const d of ["clean", "smudge", "process"] as const) {
       const cmd = v.get(d);
-      if (cmd !== undefined && hits(cmd)) {
+      if (cmd !== undefined && hit(cmd) !== undefined) {
         pairs.push([`filter.${name}.${d}`, ""]);
         off = true;
       }
@@ -830,16 +899,21 @@ async function remoteCommit(repoDir: fspath.Abs, base: branch.Name, signal?: Abo
 // 別の中身に差し替えられていれば(loose の差し替え)、rev-list が error:/fatal: を出す。
 // rev-list --verify-objects は、名指しした object は確かめるが、たどる途中で読んだ tree は確かめ直さない。
 // そこで、コミットと root tree と全ての subtree の ID を名指しで渡す(blob は名指しのコミットから列挙されて確かめられる)。
-// tree の ID は ls-tree -r -d で出す(-d で tree だけ、submodule の commit は出ない)。tree が多くても渡せるよう --stdin で渡す。
+// tree の ID は ls-tree -r -d で出す。tree が多くても渡せるよう --stdin で渡す。
+// ls-tree -r -d は tree のほかにサブモジュールの gitlink(mode 160000, type commit)も出すので、type が tree の行だけを採る。
+// gitlink のコミットは本体の object 置き場に無い(サブモジュール側にある)ので、名指しで渡すと bad object で落ちてしまう。
+// サブモジュールの中身は展開で潜らない(--no-recurse-submodules)ので、ここで確かめる対象でもない。
 // 終了コードと、error:/fatal: で始まる標準エラーの行の両方で見る(食い違いで終了コードが 0 のまま終わることがある)。
 // 普段の warning: では落とさない。LC_ALL=C で文言が言語の設定で変わらないようにする。
 // force push などで sha が手元に無いときも bad object で落ちる。全文はログに出し、画面には載せない。
 async function verifyBaseObjects(repoDir: fspath.Abs, sha: string, signal?: AbortSignal): Promise<void> {
   const listed = await execGit(verifyEnv, ["-C", repoDir.toString(), "ls-tree", "-r", "-d", sha], signal);
-  // ls-tree の行は "<mode> tree <oid>\t<path>"。oid を取り出す。
+  // ls-tree の行は "<mode> <type> <oid>\t<path>"。type が tree の行の oid だけを取り出す(gitlink の commit は除く)。
   const treeIds = listed.stdout
     .split("\n")
-    .map((line) => line.split("\t")[0]?.split(" ")[2] ?? "")
+    .map((line) => line.split("\t")[0]?.split(" ") ?? [])
+    .filter((f) => f[1] === "tree")
+    .map((f) => f[2] ?? "")
     .filter((id) => /^[0-9a-f]{40}$|^[0-9a-f]{64}$/.test(id));
   const stdin = [sha, `${sha}^{tree}`, ...treeIds].join("\n") + "\n";
   const args = ["-C", repoDir.toString(), "rev-list", "--verify-objects", "--no-walk", "--stdin"];

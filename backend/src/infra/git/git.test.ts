@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import {
   existsSync,
   mkdirSync,
@@ -13,8 +13,10 @@ import path from "node:path";
 import { ConflictError, NotFoundError } from "../../domain/errors";
 import * as fspath from "../../domain/fspath/fspath";
 import { trimSpace } from "../../domain/strings";
+import * as proc from "../proc/proc";
 import { Git, run, uncommittedFiles } from "./git";
 import { commitFile, gitT, hasGit, isolate, name, newOriginAndClone, setup, tempDir, timeout } from "./helpers.test";
+import * as jail from "./jail";
 
 setup();
 
@@ -1248,6 +1250,341 @@ describe.skipIf(process.platform === "win32")("TestFetchDoesNotRecurseSubmodules
       await gitT(sup.toString(), "config", "submodule.recurse", "true");
       await gitT(sup.toString(), "config", "protocol.file.allow", "always");
       await new Git().fetch(sup);
+    },
+    timeout,
+  );
+});
+
+// item 1/f/h: 通信する git(fetch・ls-remote)の前に、外で動くコマンドの設定がエージェントの書ける場所を指せば断る。
+// 通信しない git(branch -D など)は断らない(item f)。対象は core.sshCommand・credential.*.helper・core.askPass(item h)。
+describe.skipIf(process.platform === "win32")("TestNetworkGitRefusesAgentWritableConfig", () => {
+  // agentDir に書ける場所を作り、key に agentDir のプログラムを指す値を入れた clone を返す。
+  async function withAgentConfig(key: string): Promise<{ clone: fspath.Abs; agentDir: string; prog: string }> {
+    const { clone } = await newOriginAndClone();
+    const agentDir = tempDir();
+    const prog = path.join(agentDir, "prog");
+    writeFileSync(prog, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+    await gitT(clone.toString(), "config", key, prog);
+    return { clone, agentDir, prog };
+  }
+
+  // key ごとに、defaultBranch(ls-remote)と addDetachedWorktree(ls-remote/fetch)の両方で断ることを見る。
+  for (const [key, label] of [
+    ["core.sshCommand", "core.sshCommand"],
+    ["credential.helper", "credential.helper"],
+    ["core.askPass", "core.askPass"],
+  ] as const) {
+    it(
+      `書ける場所の ${label} で defaultBranch は ConflictError(gh に回さず try の外で投げる)`,
+      async () => {
+        const { clone, agentDir, prog } = await withAgentConfig(key);
+        // gh を呼べば別の結果になるが、断りが先に投げるので gh は呼ばれない
+        const g = new Git(ghReturning("main"), undefined, async () => [agentDir]);
+        const e = await rejection(g.defaultBranch(clone));
+        expect(e).toBeInstanceOf(ConflictError);
+        expect((e as Error).message).toContain(label);
+        expect((e as Error).message).toContain(prog);
+      },
+      timeout,
+    );
+
+    it(
+      `書ける場所の ${label} で addDetachedWorktree は ConflictError`,
+      async () => {
+        const { clone, agentDir } = await withAgentConfig(key);
+        const g = new Git(undefined, undefined, async () => [agentDir]);
+        const e = await rejection(
+          g.addDetachedWorktree(clone, fspath.newAbs(path.join(tempDir(), "wt")), name("main")),
+        );
+        expect(e).toBeInstanceOf(ConflictError);
+      },
+      timeout,
+    );
+  }
+
+  it(
+    "書ける場所の core.sshCommand でも、通信しない deleteBranch は断らない(item f)",
+    async () => {
+      const { clone, agentDir } = await withAgentConfig("core.sshCommand");
+      await gitT(clone.toString(), "branch", "doomed");
+      const g = new Git(undefined, undefined, async () => [agentDir]);
+      await g.deleteBranch(clone, name("doomed")); // throw しなければ合格
+      expect(await showRefT(clone, "refs/heads/doomed")).toBe(false);
+    },
+    timeout,
+  );
+});
+
+// showRefT は、ref があるかをテストから見る補助。
+async function showRefT(repoDir: fspath.Abs, ref: string): Promise<boolean> {
+  const { code } = await proc.run("git", ["-C", repoDir.toString(), "show-ref", "--verify", "--quiet", ref]);
+  return code === 0;
+}
+
+// item 2: submodule.recurse=true で、取得済みのサブモジュールを持つ本体から worktree を作れる(展開が潜らない)。
+describe.skipIf(process.platform === "win32")("TestAddDetachedWorktreeDoesNotRecurseSubmodules", () => {
+  it(
+    "submodule.recurse=true でも addDetachedWorktree が通る",
+    async () => {
+      const root = tempDir();
+      const allow = ["-c", "protocol.file.allow=always"];
+      const { origin: subOrigin, clone: subClone } = await newOriginAndClone(path.join(root, "sub"), "subwork");
+      await commitFile(subClone.toString(), "s1.txt");
+      await gitT(subClone.toString(), "push", "origin", "main");
+      const { clone: sup } = await newOriginAndClone(path.join(root, "sup"), "supwork");
+      await gitT(sup.toString(), ...allow, "submodule", "add", subOrigin.toString(), "sub");
+      await gitT(sup.toString(), "commit", "-m", "add sub");
+      await gitT(sup.toString(), "push", "origin", "main");
+      // 取得済みにして、recurse を入れる(展開が潜ろうとする状況)
+      await gitT(sup.toString(), ...allow, "submodule", "update", "--init");
+      await gitT(sup.toString(), "config", "submodule.recurse", "true");
+      await gitT(sup.toString(), "config", "protocol.file.allow", "always");
+      // --no-recurse-submodules が無いと、CI の Linux の本物の包みで modules が塞がれて落ちる。throw しなければ合格。
+      const wt = fspath.newAbs(path.join(root, "wt"));
+      await new Git().addDetachedWorktree(sup, wt, name("main"));
+      expect(existsSync(path.join(wt.toString(), "README"))).toBe(true);
+    },
+    timeout,
+  );
+});
+
+// item a/b: 展開に失敗・取り消しのとき、worktree 本体と .git/worktrees の登録を片づける。
+describe.skipIf(process.platform === "win32")("TestAddDetachedWorktreeCleansUpOnFailure", () => {
+  // registered は、本体の .git/worktrees に登録が残っているかを返す。
+  async function registered(clone: fspath.Abs): Promise<string> {
+    return gitT(clone.toString(), "worktree", "list", "--porcelain");
+  }
+
+  it(
+    "展開が失敗したら、worktree 本体も登録も残さない(item b)",
+    async () => {
+      const { clone } = await newOriginAndClone();
+      // required な filter の clean/smudge を、書けない場所(PATH に無い)で失敗させ、展開を落とす。
+      // 書ける場所を指さないので止められず、展開で動いて非 0 で落ちる。
+      await gitT(clone.toString(), "config", "filter.boom.smudge", "sh -c 'exit 3'");
+      await gitT(clone.toString(), "config", "filter.boom.clean", "cat");
+      await gitT(clone.toString(), "config", "filter.boom.required", "true");
+      await commitAttr(clone, "boom.txt filter=boom\n", "boom.txt", "x\n");
+      const wt = fspath.newAbs(path.join(tempDir(), "wt"));
+      const g = new Git(undefined, undefined, async () => [tempDir()]);
+      const e = await rejection(g.addDetachedWorktree(clone, wt, name("main")));
+      expect(e).toBeInstanceOf(Error);
+      expect(existsSync(wt.toString())).toBe(false);
+      expect(await registered(clone)).not.toContain(wt.toString());
+    },
+    timeout,
+  );
+
+  it(
+    "展開の途中で取り消されても、登録を片づける(item a。取り消し済みの signal を prune に渡さない)",
+    async () => {
+      const { clone } = await newOriginAndClone();
+      const wt = fspath.newAbs(path.join(tempDir(), "wt"));
+      const g = new Git(undefined, undefined, async () => [tempDir()]);
+      const ctrl = new AbortController();
+      const orig = proc.run;
+      // 展開(checkout)が始まる直前に取り消す。worktree add は済んでいるので、登録の片づけが要る。
+      const spy = spyOn(proc, "run").mockImplementation((cmd, args, opts = {}) => {
+        if (args.includes("checkout") && !ctrl.signal.aborted) ctrl.abort(new Error("取り消し"));
+        return orig(cmd, args, opts);
+      });
+      try {
+        const e = await rejection(g.addDetachedWorktree(clone, wt, name("main"), ctrl.signal));
+        expect(e).toBeInstanceOf(Error);
+      } finally {
+        spy.mockRestore();
+      }
+      expect(existsSync(wt.toString())).toBe(false);
+      expect(await registered(clone)).not.toContain(wt.toString());
+    },
+    timeout,
+  );
+});
+
+// item 5: ロックした worktree は、強制でも消さない。
+describe.skipIf(process.platform === "win32")("TestRemoveWorktreeKeepsLocked", () => {
+  it(
+    "ロックした worktree は removeWorktree(force)でも消さない",
+    async () => {
+      const { clone } = await newOriginAndClone();
+      const wt = fspath.newAbs(path.join(tempDir(), "wt"));
+      const g = new Git();
+      await g.addDetachedWorktree(clone, wt, name("main"));
+      await gitT(clone.toString(), "worktree", "lock", wt.toString());
+      const e = await rejection(g.removeWorktree(clone, wt, true));
+      expect(e).toBeInstanceOf(Error);
+      expect(existsSync(wt.toString())).toBe(true);
+    },
+    timeout,
+  );
+});
+
+// 仕組みで漏れを防ぐ: Git のメソッドを一通り流し、起動した git を全部記録して、
+// 「包む(jail)・止める(フック/filter/fsmonitor を無効にする設定を渡す)」のどれかが付いているか、
+// 下の「素で流してよい」一覧(読み取りだけ・利用者のコードを動かさない。通信する ls-remote は guardNetworkConfig で断る)に
+// 入っているかを確かめる。どちらでもない git が素で流れたら落ちる。新しく素の変更・通信の git を足したら気づける。
+describe.skipIf(process.platform === "win32")("TestHostGitInvocationsAreGuarded", () => {
+  // 素(包まず・止めず)で流してよい git の下位コマンドと、その理由(1 行ずつ)。
+  const safeRaw: Record<string, string> = {
+    "rev-parse": "置き場やコミットの SHA を読むだけ",
+    config: "設定を読むだけ(--get/--get-regexp)。書き込みの config は流さない",
+    version: "git の版を読むだけ(--version)",
+    "for-each-ref": "ローカルの ref を名前順に読むだけ",
+    "show-ref": "ref の有無を読むだけ",
+    "merge-base": "取り込み済みかを読むだけ",
+    "ls-tree": "名指しの tree の object を読んで確かめる(verifyBaseObjects)",
+    "rev-list": "コミット数や名指しの object の確かめ(読み取り)",
+    "ls-files": "index の一覧を読むだけ(core.fsmonitor は空にして渡す)",
+    "symbolic-ref": "HEAD の指す先を読むだけ",
+    diff: "差分の行数を数えるだけ(--no-ext-diff で外部 diff を切る)",
+    "ls-remote":
+      "origin に聞くだけ(読み取り)。通信するので、流す前に guardNetworkConfig で書ける場所の sshCommand/credential/askPass を断る(TestNetworkGitRefusesAgentWritableConfig)。worktree と .git は書かない",
+  };
+
+  type Rec = { via: "raw" | "jail"; cmd: string; args: readonly string[]; env: Record<string, string | undefined> };
+
+  // git の呼び出しか(包むと cmd は bwrap/sandbox-exec で args に "git" が混じる。素と、包めない手元では cmd が "git")。
+  const isGit = (r: Rec): boolean => r.cmd === "git" || r.args.includes("git");
+
+  // 素の git の下位コマンド(先頭の -C/-c とフラグを飛ばして最初の素の語。--version は version)。
+  function subcommandOf(argv: readonly string[]): string {
+    for (let i = 0; i < argv.length; i++) {
+      const a = argv[i] ?? "";
+      if (a === "--version") return "version";
+      if (a === "-C" || a === "-c") {
+        i++;
+        continue;
+      }
+      if (a.startsWith("-")) continue;
+      return a;
+    }
+    return "";
+  }
+
+  // 渡した設定に、フック/filter/fsmonitor/alternateRefsCommand を無効にするものが入っているか(= 止めてある)。
+  function envStops(env: Record<string, string | undefined>): boolean {
+    const n = Number(env["GIT_CONFIG_COUNT"] ?? "0");
+    for (let i = 0; i < n; i++) {
+      const key = (env[`GIT_CONFIG_KEY_${i}`] ?? "").toLowerCase();
+      if (key === "core.fsmonitor" || key === "core.hookspath" || key === "core.alternaterefscommand") return true;
+      if (/^hook\..*\.enabled$/.test(key)) return true;
+      if (/^filter\..*\.(clean|smudge|process)$/.test(key)) return true;
+    }
+    return false;
+  }
+
+  it(
+    "素で流れる git は、読み取りの一覧にあるものだけ",
+    async () => {
+      // 下ごしらえ(origin/clone の用意)は spy の前に済ませる(セットアップの git を記録しない)。
+      const { clone } = await newOriginAndClone();
+      const place = tempDir();
+      const wt = fspath.newAbs(path.join(tempDir(), "wt"));
+
+      const records: Rec[] = [];
+      const orig = proc.run;
+      // 包む経路: 記録して素の proc.run(spy の外)に流す。手元では包めず素通しになるが、Git が jail 経由で呼んだことは記録される。
+      const jailExec: typeof proc.run = (cmd, args, opts = {}) => {
+        records.push({ via: "jail", cmd, args, env: { ...opts.env } });
+        return orig(cmd, args, opts);
+      };
+      const jailer = new jail.Jailer(jailExec, async () => false);
+      const g = new Git(
+        ghReturning("main"),
+        async () => false,
+        async () => [place],
+        jailer,
+      );
+      // 素の経路: proc.run を spy して記録(包む経路は orig を使うので二重に記録されない)。
+      const spy = spyOn(proc, "run").mockImplementation((cmd, args, opts = {}) => {
+        records.push({ via: "raw", cmd, args, env: { ...opts.env } });
+        return orig(cmd, args, opts);
+      });
+      try {
+        // 代表的なメソッドを一通り流す(読み取り・展開・ブランチ・worktree・通信・取り込み済み判定)。
+        await g.defaultBranch(clone);
+        await g.remoteBranches(clone);
+        await g.branchExists(clone, name("main"));
+        await g.addDetachedWorktree(clone, wt, name("main"));
+        await g.gitDirs(wt);
+        await g.dirtiness(wt);
+        await g.switchCreate(wt, name("feat"));
+        await g.changes(wt, name("feat"), name("main"));
+        await g.undoSwitchCreate(wt, name("feat"));
+        await g.switchCreate(wt, name("feat2"));
+        await g.detach(wt);
+        await g.deleteBranch(clone, name("feat2"));
+        await g.branchDirtiness(clone, name("none"));
+        await g.deleteBranchIfMerged(clone, name("none"), name("main"));
+        await g.fetch(clone);
+        await g.removeWorktree(clone, wt, true);
+        await g.pruneWorktrees(clone);
+      } finally {
+        spy.mockRestore();
+      }
+
+      const bad: string[] = [];
+      for (const r of records) {
+        if (!isGit(r)) continue; // gh や probe(/usr/bin/true)は git ではない
+        if (r.via === "jail") continue; // 包んである
+        if (envStops(r.env)) continue; // 止めてある
+        const sub = subcommandOf(r.args);
+        if (sub in safeRaw) continue; // 読み取りの一覧にある
+        bad.push(`${sub || "(なし)"}: ${r.args.join(" ")}`);
+      }
+      expect(bad).toEqual([]);
+      // 流したことの確認(記録の仕組みが効いていること): 包んだ git と、素の読み取りの両方が出ている。
+      expect(records.some((r) => isGit(r) && r.via === "jail")).toBe(true);
+      expect(records.some((r) => isGit(r) && r.via === "raw" && subcommandOf(r.args) === "ls-remote")).toBe(true);
+    },
+    timeout,
+  );
+});
+
+// 表テストの補い: 本体側で流す git で、エージェントの書ける場所を指す hook.*.command と filter.*.clean を動かさないこと。
+// (core.fsmonitor・filter.*.smudge は TestHostGitCheckoutFiltersAndFsmonitor、credential.*.helper と core.sshCommand/askPass は
+//  TestNetworkGitRefusesAgentWritableConfig が見る。filter の clean/smudge/process は同じループなので、clean と smudge で代表する。)
+describe.skipIf(process.platform === "win32")("TestHostGitStopsAgentWritableHookCommandAndCleanFilter", () => {
+  function markScript(file: string, mark: string): void {
+    writeFileSync(file, `#!/bin/sh\necho ran > '${mark.replaceAll("\\", "/")}'\ncat\n`, { mode: 0o755 });
+  }
+
+  it(
+    "書ける場所を指す hook.post-checkout.command は展開で動かさない",
+    async () => {
+      const ver = await run(["--version"]);
+      const m = /(\d+)\.(\d+)/.exec(ver);
+      const newGit = !!m && (Number(m[1]) > 2 || (Number(m[1]) === 2 && Number(m[2]) >= 36));
+      if (!newGit) return; // hook.*.command(設定で定義するフック)は git 2.36 以降だけ
+      const { clone } = await newOriginAndClone();
+      const agentDir = tempDir();
+      const mark = path.join(tempDir(), "hookcmd");
+      markScript(path.join(agentDir, "hook.sh"), mark);
+      await gitT(clone.toString(), "config", "hook.post-checkout.command", path.join(agentDir, "hook.sh"));
+      const g = new Git(undefined, undefined, async () => [agentDir]);
+      await g.addDetachedWorktree(clone, fspath.newAbs(path.join(tempDir(), "wt")), name("main"));
+      expect(existsSync(mark)).toBe(false);
+    },
+    timeout,
+  );
+
+  it(
+    "書ける場所を指す filter.*.clean は status(dirtiness)で動かさない",
+    async () => {
+      const { clone } = await newOriginAndClone();
+      const agentDir = tempDir();
+      const mark = path.join(tempDir(), "cleanmark");
+      markScript(path.join(agentDir, "clean.sh"), mark);
+      // まず filter 無しで worktree を作り(展開は普通に済ませる)、そのあとに書ける場所の clean を仕込む。
+      const g = new Git(undefined, undefined, async () => [agentDir]);
+      const wt = fspath.newAbs(path.join(tempDir(), "wt"));
+      await g.addDetachedWorktree(clone, wt, name("main"));
+      writeFileSync(path.join(wt.toString(), ".gitattributes"), "README filter=c\n", { mode: 0o644 });
+      await gitT(wt.toString(), "config", "filter.c.clean", path.join(agentDir, "clean.sh"));
+      await gitT(wt.toString(), "config", "filter.c.required", "true");
+      writeFileSync(path.join(wt.toString(), "README"), "changed\n", { mode: 0o644 }); // working を変えて status に clean を促す
+      await g.dirtiness(wt); // filtersOff で clean を止めるので、仕込みは動かない
+      expect(existsSync(mark)).toBe(false);
     },
     timeout,
   );
