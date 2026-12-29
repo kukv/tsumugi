@@ -84,6 +84,7 @@ function build(tk: task.Task, a: agent.Member, o: Opts = {}): Promise<StartOptio
     a,
     {
       pluginDir: plugin(),
+      remoteDir: fspathtest.abs("/support/remote"),
       handlers: () => handlers(o.callers ?? []),
       tasks: { find: tasks },
       workspaces: { find: findWorkspace },
@@ -469,6 +470,21 @@ describe("TestSpecReviewLive", () => {
 });
 
 // サンドボックスを使うワークスペースでは、役割ごとの書き込みの範囲を、各 worktree の git の置き場から組む。
+describe("TestSpecSecret", () => {
+  test("エージェントにもリードにも、サンドボックスを使わなくても、鍵の置き場所を守らせる", async () => {
+    const solo = soloTask();
+    const lead = leadTask();
+    for (const on of [true, false]) {
+      const a = agentGuard(await build(solo.tk, solo.a, { sandbox: on }));
+      const l = leadGuard(await build(lead.tk, lead.o, { sandbox: on }));
+      expect(strs([a.secret, l.secret])).toEqual([
+        fspathtest.path("/support/remote"),
+        fspathtest.path("/support/remote"),
+      ]);
+    }
+  });
+});
+
 describe("TestSpecSandbox", () => {
   test("エージェントは担当の worktree の git の置き場から組む", async () => {
     const { tk, a } = leadTask();

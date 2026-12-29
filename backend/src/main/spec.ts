@@ -26,6 +26,8 @@ const keepCwd = "CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR=1";
 export type SpecDeps = {
   // 同梱のプラグインのディレクトリ(状態の置き場所の claude-plugin)。
   readonly pluginDir: fspath.Abs;
+  // エージェントとリードの道具に触らせないフォルダ(状態の置き場所の remote)。
+  readonly remoteDir: fspath.Abs;
   // ws の道具のユースケース。Manager → spec → orchestration → Manager の循環を起動のときに遅れて結ぶため、関数で受け、spec を呼ぶたびに引く。
   readonly handlers: () => WsHandlers;
   // 今のタスクの引き方。ガードが、道具が呼ばれるたびに引く。見つからなければ NotFoundError を投げる。
@@ -110,7 +112,7 @@ function agentGuard(t: task.Task, a: agent.Agent, d: SpecDeps, review: boolean):
         return now.role === "agent" && now.approval === "approved";
       }
     : async () => true;
-  return { kind: "agent", worktree: a.worktree, taskDir: t.dir, approved };
+  return { kind: "agent", worktree: a.worktree, taskDir: t.dir, approved, secret: d.remoteDir };
 }
 
 // leadGuard はリードのガードの範囲を組む。エージェントを作るたびに変わるので、起動した時点のタスクを覚えず、呼ばれるたびに引き直す。
@@ -118,6 +120,7 @@ function leadGuard(t: task.Task, d: SpecDeps): LeadGuard {
   return {
     kind: "lead",
     taskDir: t.dir,
+    secret: d.remoteDir,
     current: async (signal) => {
       const now = await d.tasks.find(t.id, signal);
       return { own: task.leadCheckouts(now).map((c) => c.worktree), agents: now.agentWorktrees() };

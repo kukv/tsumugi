@@ -11,7 +11,6 @@ import * as model from "../../../domain/model/model";
 import { cleanup as cleanupGuard, leadScope, scope, tempDir as guardTempDir } from "../helpers.test";
 import { ClaudeAdapter, findGitBash, probeOptions, windowsOptions } from "./adapter";
 import { type FakeOptions, fakeSpawner } from "./fake.test";
-import { guardMatcher } from "./hook";
 import { drain, removeTemps, startOpts, tempDir, waitFor } from "./testutil.test";
 
 const onWindows = process.platform === "win32";
@@ -222,9 +221,9 @@ const echoTool: ToolSpec = {
 // bun の既定の 5 秒では足りないので、Windows では長く待つ。
 const refusedTimeout = onWindows ? 15_000 : 5_000;
 
-// エージェントの initialize に載るフック。スキルの ! のシェル(PreSkillShellCommand)には matcher を付けない。
+// エージェントの initialize に載るフック。どちらにも matcher を付けない(全部の道具を見る)。
 const agentHooks = {
-  PreToolUse: [{ matcher: guardMatcher, hookCallbackIds: ["hook_0"], onFailure: "block" }],
+  PreToolUse: [{ hookCallbackIds: ["hook_0"], onFailure: "block" }],
   PreSkillShellCommand: [{ hookCallbackIds: ["hook_1"], onFailure: "block" }],
 };
 

@@ -4,15 +4,11 @@ import type { HookCallback, HookCallbackMatcher, HookEvent, HookJSONOutput } fro
 import type { GuardScope } from "../../../domain/guard/guard";
 import { checkTool, reasonFailed, reasonUnreadable } from "../guard";
 
-// フックを掛ける道具(編集とシェルの道具に、任意のシェルのコマンドを流す Monitor と、
-// isolation: "worktree" で worktree を作れる Agent を足したもの)。
-export const guardMatcher = "Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell|Monitor|Agent";
-
 // ガードを掛ける出来事。PreSkillShellCommand は、スキルの本文の ! のシェルのコマンド(道具の呼び出しを通らない)。
 type GuardEvent = "PreToolUse" | "PreSkillShellCommand";
 
 // スキルの ! のシェルを動かす道具(SDK の PreSkillShellCommandHookInput の tool_name)。matcher を付けないので、
-// ほかの名前が来ても checkTool に渡さず拒否する(checkTool は知らない道具を通すため)。
+// ほかの名前が来ても checkTool に渡さず拒否する(checkTool は知らない道具を、守るフォルダに触れなければ通すため)。
 const skillShellTools: readonly string[] = ["Bash", "PowerShell"];
 
 function deny(event: GuardEvent, reason: string): HookJSONOutput {
@@ -68,9 +64,9 @@ export function guardHooks(guard: GuardScope | undefined): Partial<Record<HookEv
   if (guard === undefined) {
     return {};
   }
-  // スキルの ! のシェルには matcher を付けず、道具の名前を問わず全部を見る
+  // matcher は付けず、全部の道具を見る(パスを受け取る道具は増えるので、名前で絞らない)
   return {
-    PreToolUse: [{ matcher: guardMatcher, hooks: [preToolUseHook(guard)], onFailure: "block" }],
+    PreToolUse: [{ hooks: [preToolUseHook(guard)], onFailure: "block" }],
     PreSkillShellCommand: [{ hooks: [preSkillShellCommandHook(guard)], onFailure: "block" }],
   };
 }

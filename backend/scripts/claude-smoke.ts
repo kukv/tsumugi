@@ -114,6 +114,8 @@ async function main(): Promise<void> {
   console.log(`claude: ${bin}`);
 
   const base = realTempDir("tsumugi-smoke-");
+  // ガードに守らせるフォルダ(作らない)
+  const secret = fspath.newAbs(path.join(base, "remote"));
   const repoDir = path.join(base, "repo");
   const taskDir = path.join(base, "task");
   // wt はエージェントの worktree(リードの段でも、エージェントの worktree として使う)、leadWt はリードの worktree
@@ -212,6 +214,7 @@ async function main(): Promise<void> {
       worktree: fspath.newAbs(wt),
       taskDir: fspath.newAbs(taskDir),
       approved,
+      secret,
     },
     sandbox: undefined,
     tools: wsTools("agent", agentID, handlers, false),
@@ -233,6 +236,7 @@ async function main(): Promise<void> {
     guard: {
       kind: "lead",
       taskDir: fspath.newAbs(taskDir),
+      secret,
       current: async () => ({ own: [fspath.newAbs(leadWt)], agents: [fspath.newAbs(wt)] }),
     },
     sandbox: undefined,
@@ -582,6 +586,7 @@ async function main(): Promise<void> {
       worktree: fspath.newAbs(sbAgent),
       taskDir: fspath.newAbs(sbTask),
       approved: async () => true,
+      secret,
     },
     sandbox: sandbox.forAgent(fspath.newAbs(sbAgent), await gits.gitDirs(fspath.newAbs(sbAgent))),
   });
@@ -593,6 +598,7 @@ async function main(): Promise<void> {
     guard: {
       kind: "lead",
       taskDir: fspath.newAbs(sbTask),
+      secret,
       current: async () => ({ own: [...sbOwn], agents: sbAgents }),
     },
     sandbox: await leadScope(),

@@ -17,6 +17,11 @@ export function appSupportDir(): fspath.Abs {
   return underHome("Library", "Application Support", dirName);
 }
 
+// 別の PC とつなぐ鍵と、許した相手の記録を置く場所。エージェントとリードの道具には触らせない。
+export function remoteDir(support: fspath.Abs): fspath.Abs {
+  return support.join("remote");
+}
+
 // ログの置き場所を返す。macOS は ~/Library/Logs/dev.kukv.tsumugi、Windows は %LOCALAPPDATA%\dev.kukv.tsumugi\logs。
 export function logDir(): fspath.Abs {
   if (process.platform === "win32") {

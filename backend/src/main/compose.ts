@@ -178,6 +178,7 @@ export async function compose(host: Host, sys: System): Promise<Composed> {
         a,
         {
           pluginDir,
+          remoteDir: config.remoteDir(support),
           handlers: () => {
             if (orchestration === undefined) throw new Error("オーケストレーションをまだ組み立てていません");
             return orchestration;

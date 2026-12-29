@@ -3,7 +3,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 import * as fspath from "../../../domain/fspath/fspath";
-import type { GuardScope } from "../../../domain/guard/guard";
+import { type GuardScope, reasonSecret } from "../../../domain/guard/guard";
 import {
   cannotSymlink,
   cleanup,
@@ -11,12 +11,13 @@ import {
   mustGit,
   newDetachedWorktree,
   noGit,
+  noSecret,
   scope,
   symlink,
   tempDir,
   timeout,
 } from "../helpers.test";
-import { guardHooks, guardMatcher, preSkillShellCommandHook, preToolUseHook } from "./hook";
+import { guardHooks, preSkillShellCommandHook, preToolUseHook } from "./hook";
 
 afterEach(cleanup);
 
@@ -146,7 +147,10 @@ describe("TestRunDeniesEditWithoutBranch", () => {
       const wt = await newDetachedWorktree();
       const input = pre("Edit", { file_path: wt.toString() + "/a.txt" }, wt.toString());
       expect(
-        await call({ kind: "agent", worktree: wt, taskDir: fspath.zeroAbs, approved: async () => true }, input),
+        await call(
+          { kind: "agent", worktree: wt, taskDir: fspath.zeroAbs, approved: async () => true, secret: noSecret },
+          input,
+        ),
       ).toEqual(
         deny(
           "tsumugi: まだブランチがありません。変更の内容に合う名前を付けて ws_branch を呼び、ブランチを切ってからやり直してください。",
@@ -155,7 +159,10 @@ describe("TestRunDeniesEditWithoutBranch", () => {
       await mustGit(wt.toString(), "switch", "-c", "x");
       // ブランチを切ったあとは何も書かない
       expect(
-        await call({ kind: "agent", worktree: wt, taskDir: fspath.zeroAbs, approved: async () => true }, input),
+        await call(
+          { kind: "agent", worktree: wt, taskDir: fspath.zeroAbs, approved: async () => true, secret: noSecret },
+          input,
+        ),
       ).toEqual({});
     },
     timeout,
@@ -177,7 +184,7 @@ describe("TestRunLeadGuarded", () => {
     const { taskDir, own, member } = setup();
     const hooks = guardHooks(leadScope(taskDir, { own: [own], agents: [member] }));
     // 付け方はエージェントと同じ
-    expect(hooks.PreToolUse?.[0]?.matcher).toBe(guardMatcher);
+    expect(hooks.PreToolUse?.[0]?.matcher).toBeUndefined();
     expect(hooks.PreToolUse?.[0]?.onFailure).toBe("block");
     expect(hooks.PreSkillShellCommand?.[0]?.onFailure).toBe("block");
     const hook = hooks.PreToolUse?.[0]?.hooks[0];
@@ -217,19 +224,22 @@ describe("TestRunLeadGuarded", () => {
 });
 
 describe("guardHooks", () => {
-  test("範囲があれば PreToolUse に決まった matcher で付け、失敗したら止める", () => {
+  test("範囲があれば PreToolUse に matcher 無し(全ツール)で付け、失敗したら止める", () => {
     const wt = tempDir();
     const got = guardHooks(scope(wt));
     expect(Object.keys(got)).toEqual(["PreToolUse", "PreSkillShellCommand"]);
     const matchers = got.PreToolUse ?? [];
     expect(matchers).toHaveLength(1);
-    // 編集とシェルの道具に、任意のシェルのコマンドを流す Monitor と Agent を足したもの
-    // Agent は isolation: "worktree" で worktree を作らせないために見る
-    expect(matchers[0]?.matcher).toBe("Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell|Monitor|Agent");
-    expect(guardMatcher.split("|")).toContain("Monitor");
-    expect(guardMatcher.split("|")).toContain("Agent");
+    expect(matchers[0]?.matcher).toBeUndefined();
     expect(matchers[0]?.onFailure).toBe("block");
     expect(matchers[0]?.hooks).toHaveLength(1);
+  });
+
+  test("守るフォルダの Read は deny で返す", async () => {
+    const wt = tempDir();
+    const secret = fspath.newAbs(path.join(tempDir(), "remote"));
+    const s = scope(wt, "", secret);
+    expect(await call(s, pre("Read", { file_path: secret.join("key").toString() }, wt))).toEqual(deny(reasonSecret));
   });
 
   test("範囲があれば PreSkillShellCommand にも matcher 無しで付け、失敗したら止める", () => {
