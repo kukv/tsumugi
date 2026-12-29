@@ -10,6 +10,12 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-29-direct-remote-session-design.md`(「出し方」の 2-1)
 
+**PR の分け方:** 大きくなったので 2 つに分ける。どちらも、全体レビュー、安全面だけのレビュー、CI の macOS と Windows の両方が通ってから出す。
+| | 範囲 | 条件 |
+|---|---|---|
+| 2-1a つなぐ仕組み | Task 0〜3 | アプリのどこからも呼ばれず、待ち受けも接続も始まらないことを確かめる |
+| 2-1b 画面と配線 | Task 4〜5 | 2-1a が main に入ってから始める。「ディスクに何も書かない」の通しのテスト(Task 4)と、実機 2 台での確認 |
+
 **実行方法:** `superpowers:subagent-driven-development`。Task は並べない。実装と直しは Sonnet、Task ごとのレビューは別の Opus。最後に全体レビューと、それとは別の安全面だけのレビュー(どちらも Opus、実装していない者)。
 
 ## Global Constraints
@@ -297,21 +303,22 @@ readonly transport: Transport;
 - [ ] **Step 5:** `docs/design.md` 6.7 節の設定の行の「まだ何も起きない」を直し、「リモート接続のダイアログ」の行を足す。
 - [ ] **Step 6:** Commit `feat: リモート接続の画面で 2 台をつなぎ、接続中かを見られるようにする`。
 
-### Task 6: 確かめて PR を作る
+### Task 6: 確かめて PR を作る(2-1a と 2-1b のそれぞれで行う)
+- [ ] 2-1a だけ: `src/main/index.ts` から束ねたコードに、`app/remote/service.ts` と `infra/remotelink` が入らないことを確かめる。
 - [ ] 手元で流せるコマンドを全部流す。差分に `package.json`・`bun.lock`・`.github/`・`mise.toml`・`testdata/`・`domain/guard`・`domain/sandbox`・`infra/agent`・`infra/filestore` が出ないこと、鍵の実物と個人情報が無いことを確かめる。
 - [ ] 全体レビュー(Opus)と、安全面だけのレビュー(別の Opus)。後者の観点は、照合の前に渡るもの、オフのあとの復活、ディスクとログ、上限、待ち受けの範囲。直しは Sonnet がテストを先に足して行う。採らない指摘は理由を報告する。
 - [ ] push して PR を作る。マージはしない。
-- [ ] **終わりの条件:** CI の全部の job が通り、macOS と Windows の両方のログで、待ち受けのテスト(`infra/remotelink` と `main/remotelink.test.ts`)が飛ばずに流れたことを確かめてから、実機の手順を添えて報告する。
+- [ ] **終わりの条件:** CI の全部の job が通り、macOS と Windows の両方のログで、待ち受けのテスト(`infra/remotelink`、2-1b では `main/remotelink.test.ts` も)が飛ばずに流れたことを確かめてから報告する。2-1b では実機の手順を添える。
 
 ## 2-2 と 2-3(範囲だけ。計画は前の PR がマージされてから作り、`ws_spec` で送る)
 | | 範囲 | 条件 | 引き継ぐ型 |
 |---|---|---|---|
-| 2-2 | 鍵と相手を `remote/` に保存する。コードなしで自動でつなぎ直す。相手ごとの状態を出し、取り消せる | 2-1 と保護の PR が main に入っていること | `Identity`、`Transport`、`Conn`、`Code`、`Offer`、`Message`(番号 1 のまま)、`negotiate`、`Service` |
+| 2-2 | 鍵と相手を `remote/` に保存する。コードなしで自動でつなぎ直す。相手ごとの状態を出し、取り消せる | 2-1b と保護の PR が main に入っていること | `Identity`、`Transport`、`Conn`、`Code`、`Offer`、`Message`(番号 1 のまま)、`negotiate`、`Service` |
 | 2-3 | アドレスだけを直せる。鍵を作り直せる | 2-2 が main に入っていること | 2-2 の保存の境界と相手の記録 |
 
 2-2 で捨てるのは、切れたら忘れる処理とそのテスト、「新しい接続コードが要ります」の文、「ディスクに書かない」テスト。
 
-## 実機 2 台での確認(報告に添える下書き)
+## 実機 2 台での確認(2-1b の報告に添える下書き)
 ふだんの tsumugi のデータのままでよい。
 1. 両方に新しい版を入れ、「設定」で「リモート接続」をオンにする。OS が通信の許可を聞いたら許す。
 2. Mac でコードを作成し、Windows でアドレスとコードを入れる。両方に相手の名前と「接続中」が出る。
