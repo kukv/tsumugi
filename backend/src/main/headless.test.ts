@@ -45,7 +45,10 @@ describe.skipIf(process.platform === "win32")("画面なしの入口", () => {
   });
 
   function start(...args: string[]) {
-    const [cmd = "", ...rest] = [...command, ...args];
+    return launch([...command, ...args]);
+  }
+
+  function launch([cmd = "", ...rest]: string[]) {
     // SHELL を動かないものにして、利用者のログインシェルの設定を読ませない(PATH も偽の claude のまま残る)
     const env = { HOME: home, PATH: `${home}/bin:/usr/bin:/bin`, SHELL: "/usr/bin/false" };
     const p = spawnGroup(cmd, rest, { env });
@@ -59,7 +62,10 @@ describe.skipIf(process.platform === "win32")("画面なしの入口", () => {
   }
 
   async function connect(...args: string[]) {
-    const started = start(...args);
+    return ready(start(...args));
+  }
+
+  async function ready(started: ReturnType<typeof launch>) {
     let ch: StreamChannel | undefined;
     await new Promise<void>((resolve, reject) => {
       ch = new StreamChannel(started.p.stdout, started.p.stdin, { onReady: resolve });
@@ -113,6 +119,34 @@ describe.skipIf(process.platform === "win32")("画面なしの入口", () => {
     expect(await exited).toBe(0);
     expect(running()).toEqual([]);
   }, 20_000);
+
+  // まとめた実行ファイルには、失敗を起こす台本を足せない
+  test.skipIf(bin !== "")(
+    "受け手のない Promise の失敗でも、片づけてから 1 で終わる",
+    async () => {
+      const preload = path.join(home, "reject.ts");
+      const go = path.join(home, "go");
+      writeFileSync(
+        preload,
+        `import { existsSync } from "node:fs";
+const timer = setInterval(() => {
+  if (!existsSync(${JSON.stringify(go)})) return;
+  clearInterval(timer);
+  void Promise.reject(new Error("受け手がない"));
+}, 20);
+`,
+      );
+      const { exited, stderr } = await ready(
+        launch([process.execPath, "--preload", preload, path.join(import.meta.dir, "headless.ts"), secret()]),
+      );
+      await until(() => running().length > 0);
+      writeFileSync(go, "");
+      expect(await exited).toBe(1);
+      expect(stderr()).toContain("受け手がない");
+      expect(running()).toEqual([]);
+    },
+    20_000,
+  );
 
   test("前に起動したものが終わるまで、次は始めない", async () => {
     const first = await connect(secret());

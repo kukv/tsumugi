@@ -51,7 +51,12 @@ process.stderr.on("error", () => {});
 const running = run();
 void closed.then(() => finish(0));
 for (const signal of ["SIGTERM", "SIGHUP", "SIGINT"] as const) process.on(signal, () => void finish(0));
-process.on("uncaughtException", () => void finish(1));
+for (const event of ["uncaughtException", "unhandledRejection"] as const) {
+  process.on(event, (e: unknown) => {
+    console.error("予期しない失敗のため、tsumugi を終えます", { event, err: errorText(e) });
+    void finish(1);
+  });
+}
 running.catch((e: unknown) => {
   if (!closing.signal.aborted) console.error("tsumugi を起動できません", { err: errorText(e) });
   void finish(1);
