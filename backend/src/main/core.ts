@@ -56,10 +56,12 @@ const probeTimeoutMs = 30_000;
 // System は利用者の環境に触れるもの。テストでは、利用者のログ・dotfiles・状態の置き場所・claude に触れないよう差し替える。
 // startLog はログを始める(始められなければ投げる。起動は止めない)。
 // appSupportDir は状態の置き場所(投げたら起動しない)。ghqRoot は `ghq root`(投げたら候補は空)。
+// missingTools は、要る道具が無いことを知らせる文を返す(揃っていれば空)。
 // cli はエージェントを起動するアダプター。checkVersion は claude の版を調べ、違えば warning を返す。
 export type System = {
   readonly startLog: () => void;
   readonly importEnv: () => Promise<void>;
+  readonly missingTools: () => string[];
   readonly appSupportDir: () => fspath.Abs;
   readonly ghqRoot: () => Promise<fspath.Abs>;
   readonly cli: Adapter;
@@ -73,6 +75,8 @@ export function realSystem(): System {
       startLog(config.logDir());
     },
     importEnv: () => importEnv(),
+    // 手元の画面では知らせない(知らせるのは、道具を利用者が WSL の中に入れる画面なし版だけ)
+    missingTools: () => [],
     appSupportDir: () => config.appSupportDir(),
     ghqRoot: (): Promise<fspath.Abs> => new Ghq().root(),
     cli: new ClaudeAdapter(claudeBin),
@@ -119,6 +123,7 @@ export async function composeCore(sys: System, links: readonly Link[] = []): Pro
   }
   // Finder や Dock から開いた .app でも git、ghq、claude が見つかるよう、最初に取り込む
   await sys.importEnv();
+  warnings.push(...sys.missingTools());
 
   const support = sys.appSupportDir();
   // 置き場所の候補に使う。ghq が無ければ undefined のままにする

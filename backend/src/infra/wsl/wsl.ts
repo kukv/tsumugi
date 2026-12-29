@@ -14,7 +14,8 @@ const listTimeout = 10_000;
 // 起動した tsumugi の準備の合図を待つ上限。止まっているディストリビューションは、起動に時間が掛かる。
 const readyTimeout = 60_000;
 // 閉じたあと、エージェントを止めて自分から終わるのを待つ上限。
-const stopTimeout = 10_000;
+// WSL の中の片づけの上限(10 秒)より長くし、片づけの途中で切らない。
+const stopTimeout = 12_000;
 // エラーに添える出力の末尾の大きさ。
 const stderrTail = 8 << 10;
 
@@ -58,6 +59,14 @@ export async function listDistros(signal?: AbortSignal, runFn: typeof run = run)
   return [];
 }
 
+// headlessCommand は、Windows のパスで渡した画面なしの実行ファイル exe を、ディストリビューションの中で起動するコマンドを返す。
+// exe と secret(読ませない場所)は、中から見たパスに wslpath で直す。直せなければ起動しない。secret は最初の引数になる。
+// wsl.exe が引数の " と \ を崩しうるので、" を使わず(IFS を空にして、空白で分けさせない)、パスの区切りは / で渡す。
+export function headlessCommand(exe: string, secret: string, ...args: readonly string[]): string[] {
+  const script = "IFS=; set -f; e=$(wslpath -a $1) && s=$(wslpath -a $2) && shift 2 && exec $e $s $@";
+  return ["/bin/sh", "-c", script, "tsumugi", ...[exe, secret].map((p) => p.replaceAll("\\", "/")), ...args];
+}
+
 export type WslOptions = {
   readonly distro: string;
   // ディストリビューションの中で起動するコマンド(実行ファイルと引数)。シェルを通さない。
@@ -72,9 +81,15 @@ export type WslOptions = {
 // 通信路を閉じると標準入力が閉じ、相手は自分で片づけて終わる。待っても終わらなければ止める。
 export class WslDialer implements Dialer {
   readonly #opts: WslOptions;
+  readonly #running = new Set<Promise<void>>();
 
   constructor(opts: WslOptions) {
     this.#opts = opts;
+  }
+
+  // ended は、起動したものが全部終わるのを待つ。
+  async ended(): Promise<void> {
+    await Promise.all(this.#running);
   }
 
   // dial は相手の準備の合図まで待つ。合図の前に終わったか、待つ上限を過ぎたら、出力の末尾を添えて投げる。
@@ -96,6 +111,12 @@ export class WslDialer implements Dialer {
     } catch (e) {
       throw failed(errorText(e), e);
     }
+    const running = new Promise<void>((resolve) => {
+      p.on("exit", () => resolve());
+      p.on("error", () => resolve());
+    });
+    this.#running.add(running);
+    void running.then(() => this.#running.delete(running));
     // 読まないと相手が書けずに止まるので、読み続けて末尾だけを残す
     let tail = Buffer.alloc(0);
     p.stderr.on("data", (b: Buffer) => {

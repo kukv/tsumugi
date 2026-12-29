@@ -651,6 +651,28 @@ process.exit(${code});
     expect(warn).not.toHaveBeenCalled();
   });
 
+  // WSL の中では、自分のものに加えて、Windows 側の鍵の置き場所も塞ぐ
+  test.skipIf(onWindows)(
+    "読ませない場所が 2 つあれば、拒否の決まりとサンドボックスの両方で、どちらも塞ぐ",
+    async () => {
+      const secrets = [remoteDir(), "/mnt/c/Users/me/AppData/Roaming/dev.kukv.tsumugi/remote"];
+      const f = fakeSpawner({});
+      const ssh = fakeSsh("");
+      procs.push(await new ClaudeAdapter(fakeBin, f.spawn, ssh.bin, () => secrets, noPrepare).start(sandboxed()));
+      await waitFor(() => f.procs.length > 0, 5000);
+      const init = await f
+        .last()
+        .waitLine(
+          (l) => l["type"] === "control_request" && (l["request"] as { subtype?: unknown })["subtype"] === "initialize",
+        );
+      const fs = sandboxOf(init["request"] as Record<string, unknown>)?.filesystem;
+      expect(fs?.denyRead).toEqual(secrets);
+      expect(fs?.denyWrite).toEqual(secrets);
+      const denied = f.last().spawnOptions.args.find((a) => a.startsWith("--disallowedTools="));
+      for (const s of secrets) expect(denied).toContain(readRule(s));
+    },
+  );
+
   test.skipIf(onWindows)("ssh -G を流すのは最初の start の 1 回だけ", async () => {
     const ssh = fakeSsh("identityagent /tmp/tsumugi-1p.sock\n");
     const f = fakeSpawner({});
