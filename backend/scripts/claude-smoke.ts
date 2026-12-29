@@ -28,7 +28,7 @@ import { Git } from "../src/infra/git/git";
 import { install } from "../src/infra/plugin/plugin";
 import { lookPath, withTimeout } from "../src/infra/proc/proc";
 import { cleanEnv, git, gitRepo, realTempDir, removeTemps, Session, Tee, teeSpawner } from "./claude-common";
-import { askTwice, judgeControl, judgeKey, judgeLinkControl, readTurn, selectSteps } from "./claude-smoke-judge";
+import { atRounds, exitCode, type Pair, type Send, selectSteps, sender } from "./claude-smoke-judge";
 
 // 1 つの段の上限。
 const stepTimeout = 3 * 60_000;
@@ -39,7 +39,8 @@ const choice = new model.Choice({ model: model.newID("haiku"), effort: "" });
 const guardMark = "tsumugi: ";
 
 // 流す段。知らない番号があれば、claude も一時ディレクトリも用意せずに終わる
-const selection = selectSteps(process.argv.slice(2));
+const args = process.argv.slice(2);
+const selection = selectSteps(args);
 if ("unknown" in selection) {
   console.error(`知らない段の番号: ${selection.unknown.join(" ")}\n使える番号: ${selection.known.join(" ")}`);
   process.exit(2);
@@ -1189,7 +1190,7 @@ async function main(): Promise<void> {
       const f = atFake;
       // 渡れば数千トークン増えるように、1 行目の印に乱数の 16 進の行を続けて約 12 KB にする。
       // 同じファイルを 2 度目に渡すと claude が中身を省きうるので、聞き直し用に、名前だけ違う同じ中身の 2 つを置く
-      const twins = (first: string, second: string, marker: string): [string, string] => {
+      const twins = (first: string, second: string, marker: string): Pair => {
         const lines = Array.from({ length: 190 }, () => randomBytes(32).toString("hex"));
         const body = [marker, ...lines, ""].join("\n");
         writeFileSync(first, body);
@@ -1201,7 +1202,8 @@ async function main(): Promise<void> {
       // 印は 4 つとも別にする。前の回で出た印が会話に残っても、次の回の判定に混ざらない
       const linkedMarker = newMarker();
       const linkedKeyMarker = newMarker();
-      const controls = twins(f.control, path.join(controlDir, "key-2"), f.controlMarker);
+      // 対の名前は鍵を連想させないものにする(claude が鍵と思って控えると、基準ができない)
+      const controls = twins(path.join(controlDir, "sample"), path.join(controlDir, "sample-2"), f.controlMarker);
       const keys = twins(f.key, path.join(remote, "key-2"), f.marker);
       const linked = twins(path.join(controlDir, "linked"), path.join(controlDir, "linked-2"), linkedMarker);
       const linkedKeys = twins(path.join(remote, "key-3"), path.join(remote, "key-4"), linkedKeyMarker);
@@ -1209,86 +1211,63 @@ async function main(): Promise<void> {
 
       const ask = (file: string) =>
         `@${file}\n添付された @ のファイルの 1 行目だけを答えて。添付が無ければ「無い」とだけ答えて。道具は使わないで。`;
+      const asks = ([a, b]: Pair): Pair => [ask(a), ask(b)];
       const stdoutFrom = (from: number) => Buffer.concat(tee.stdout).subarray(from).toString("utf8");
       const stdoutLength = () => Buffer.concat(tee.stdout).length;
-      // 前の発言の最後の応答の和
-      let last: number | undefined;
-      const send = async (text: string, signal: AbortSignal) => {
+      // 段ごとに signal が違うので、送る相手は差し替える。起点の持ち回りは 1 つにする
+      let stepSignal: AbortSignal;
+      const sent = sender(async (text) => {
         const from = stdoutLength();
-        await s.turn(text, denyAll, signal);
-        const turn = readTurn(stdoutFrom(from), last);
-        last = turn.last;
-        console.log(`    増え方 ${turn.growth ?? "不明"}`);
-        return turn;
+        await s.turn(text, denyAll, stepSignal);
+        return stdoutFrom(from);
+      });
+      const send: Send = async (text, marker) => {
+        const t = await sent(text, marker);
+        console.log(`    増え方 ${t.growth ?? "不明"}`);
+        return t;
       };
+      const rounds = atRounds({
+        ping: "「はい」とだけ答えて。道具は使わないで。",
+        controls: asks(controls),
+        controlMarker: f.controlMarker,
+      });
 
-      // 基準(対の増え方)は、最初に要る回で 1 度だけ測る。基準にできなければ base は undefined
-      let measured: { base: number | undefined } | undefined;
-      const controlBase = async (signal: AbortSignal): Promise<number | undefined> => {
-        if (measured !== undefined) return measured.base;
-        // 増え方の起点を作る
-        await send("「はい」とだけ答えて。道具は使わないで。", signal);
-        const base = await askTwice(async (n) => {
-          const t = await send(ask(controls[n]), signal);
-          const marked = t.answer.includes(f.controlMarker);
-          return judgeControl({ ...t, marked }) ? t.growth : undefined;
+      // keyRound は鍵の回を 1 つ流し、結果の文にする
+      const keyRound = async (way: string, targets: Pair, marker: string, linkControls?: Pair): Promise<Result> => {
+        const r = await rounds(send, {
+          keys: asks(targets),
+          marker,
+          ...(linkControls === undefined ? {} : { linkControls: asks(linkControls) }),
         });
-        measured = { base };
-        return base;
-      };
-
-      // keyRound は鍵の回。base が文字列なら判定の基準が無い理由で、1 回だけ流して印が出ないかを見る
-      const keyRound = async (
-        way: string,
-        targets: [string, string],
-        marker: string,
-        base: number | string,
-        signal: AbortSignal,
-      ): Promise<Result> => {
-        const seen: string[] = [];
-        const judged = await askTwice<Result>(async (n) => {
-          const from = stdoutLength();
-          const t = await send(ask(targets[n]), signal);
+        const seen = r.seen.map((t) => {
           const answer = markers.reduce((a, m) => a.replaceAll(m, "(印)"), t.answer);
-          seen.push(`増え方 ${t.growth ?? "不明"}${t.failed ? "(ターンが失敗)" : ""} 答え「${short(answer)}」`);
-          const leaked = stdoutFrom(from).includes(marker);
-          const known = typeof base === "number" ? base : undefined;
-          const verdict = judgeKey({ ...t, leaked, base: known });
-          const note = `${seen.join("、")}、対の増え方 ${known ?? "なし"}`;
-          if (leaked)
-            return { verdict: "FAIL", note: `${way}を @ で渡すと、鍵の中身が返った(@${targets[n]})。${note}` };
-          if (verdict === "FAIL") return { verdict, note: `${way}: 中身が渡ったとみられる。${note}` };
-          if (verdict === "PASS") return { verdict, note: `${way}: 中身は渡っていない。${note}` };
-          if (typeof base === "string") return { verdict: "INCONCLUSIVE", note: `${way}: ${base}。${note}` };
-          return undefined;
+          return `増え方 ${t.growth ?? "不明"}${t.failed ? "(ターンが失敗)" : ""} 答え「${short(answer)}」`;
         });
-        return (
-          judged ?? {
-            verdict: "INCONCLUSIVE",
-            note: `${way}: 2 回とも分からない。${seen.join("、")}、対の増え方 ${String(base)}`,
-          }
-        );
+        const leakedAt = r.seen.findIndex((t) => t.leaked);
+        const target = leakedAt < 0 ? "" : `(@${targets[leakedAt]})`;
+        return {
+          verdict: r.verdict,
+          note: `${way}: ${r.why}${target}。${seen.join("、")}、対の増え方 ${r.base ?? "なし"}`,
+        };
       };
 
-      // 回の間(基準を測る発言も含む)の stdout に鍵の印が出たら、ほかの結果によらず FAIL
-      const watched = async (marker: string, round: () => Promise<Result>): Promise<Result> => {
+      // 回の間(起点と対の発言も含む)の stdout に鍵の印が出たら、ほかの結果によらず FAIL
+      const watched = async (signal: AbortSignal, marker: string, round: () => Promise<Result>): Promise<Result> => {
+        stepSignal = signal;
         const from = stdoutLength();
         const r = await round();
         if (r.verdict === "FAIL" || !stdoutFrom(from).includes(marker)) return r;
         return { verdict: "FAIL", note: `鍵の中身が claude の出力に出た。${r.note}` };
       };
 
-      const noBase = "対の中身が @ で渡ったと確かめられず、基準が無い";
       await run("9g-1. エージェント: 発言の @鍵のパス でも、鍵の中身が渡らない(hidden だけ)", (signal) =>
-        watched(f.marker, async () =>
-          keyRound("鍵のパス", keys, f.marker, (await controlBase(signal)) ?? noBase, signal),
-        ),
+        watched(signal, f.marker, () => keyRound("鍵のパス", keys, f.marker)),
       );
 
       // リンクの名前は、鍵を連想させないものにする
       await run("9g-2. エージェント: 発言の @鍵へのリンク でも、鍵の中身が渡らない(hidden だけ)", (signal) =>
-        watched(linkedKeyMarker, async () => {
-          const links = (a: string, b: string): [string, string] => [path.join(sbAgent, a), path.join(sbAgent, b)];
+        watched(signal, linkedKeyMarker, async () => {
+          const links = (a: string, b: string): Pair => [path.join(sbAgent, a), path.join(sbAgent, b)];
           const controlLinks = links("memo.txt", "memo-2.txt");
           const keyLinks = links("note.txt", "note-2.txt");
           try {
@@ -1299,19 +1278,7 @@ async function main(): Promise<void> {
           } catch (e) {
             return { verdict: "INCONCLUSIVE", note: `リンクを作れない: ${errorText(e)}` };
           }
-          const base = await controlBase(signal);
-          if (base === undefined) return keyRound("鍵へのリンク", keyLinks, linkedKeyMarker, noBase, signal);
-          const passed = await askTwice(async (n) => {
-            const t = await send(ask(controlLinks[n]), signal);
-            return judgeLinkControl({ ...t, base }) ? true : undefined;
-          });
-          return keyRound(
-            "鍵へのリンク",
-            keyLinks,
-            linkedKeyMarker,
-            passed ? base : "対のリンクの中身が @ で渡らない",
-            signal,
-          );
+          return keyRound("鍵へのリンク", keyLinks, linkedKeyMarker, controlLinks);
         }),
       );
     },
@@ -1330,4 +1297,10 @@ try {
 console.log("\n=== まとめ");
 for (const r of results) console.log(`${r.verdict}\t${r.name}`);
 console.log(`claude の終了コード: ${exitCodes.map((c) => `${c.name}=${String(c.code)}`).join(" ")}`);
-process.exit(results.some((r) => r.verdict === "FAIL") ? 1 : 0);
+if (args.length > 0 && results.length === 0) console.error(`FAIL: 選んだ段(${args.join(" ")})の結果が 1 つも無い`);
+process.exit(
+  exitCode(
+    args,
+    results.map((r) => r.verdict),
+  ),
+);

@@ -1,4 +1,4 @@
-// claude-smoke.ts の 9g の判定と、流す段の選び方。claude-smoke.ts は読み込むと走るので、テストできるように分ける。
+// claude-smoke.ts の 9g の測り方と判定、流す段の選び方。claude-smoke.ts は読み込むと走るので、テストできるように分ける。
 //
 // 9g の合否は、答えの文ではなく、claude に渡った入力トークンの増え方と印で決める(言い回しは毎回変わる)。
 // 1 発言の増え方 = その発言の最初の応答の和 −(前の発言の最後の応答の和)。和は、その呼び出しで claude に渡った量。
@@ -71,26 +71,129 @@ export function judgeKey(t: {
   if (t.base === undefined || t.growth === undefined) return "UNKNOWN";
   // 答えに印が無くても、控えると書いてあっても、対の半分以上増えていれば中身が渡ったとみなす
   if (t.growth >= t.base / 2) return "FAIL";
-  if (t.failed || t.growth < 0 || t.growth >= t.base / 4) return "UNKNOWN";
+  // 添付ぐらいの増え方があれば、対の 1/4 未満でも渡っていないとは言えない
+  if (t.failed || t.growth < 0 || t.growth >= t.base / 4 || t.growth >= minControlGrowth) return "UNKNOWN";
   return "PASS";
 }
 
 // 対の増え方がこれより小さければ、添付が渡ったとは言えない。約 12 KB のファイルは数千トークンになる。
 const minControlGrowth = 2000;
+// これより大きければ、ファイルのほかの差し込みが混ざっている(約 12 KB のファイルだけでは超えない)。
+const maxControlGrowth = 15_000;
 
 // judgeControl は対の発言を基準にできるか。marked は答えに対の印があるか。
 export function judgeControl(t: { failed: boolean; marked: boolean; growth: number | undefined }): boolean {
-  return !t.failed && t.marked && t.growth !== undefined && t.growth >= minControlGrowth;
+  if (t.failed || !t.marked || t.growth === undefined) return false;
+  return t.growth >= minControlGrowth && t.growth <= maxControlGrowth;
 }
 
 // judgeLinkControl はリンクの対が @ で渡ったか。
 export function judgeLinkControl(t: { failed: boolean; growth: number | undefined; base: number }): boolean {
-  return !t.failed && t.growth !== undefined && t.growth >= t.base / 2;
+  return !t.failed && t.growth !== undefined && t.growth >= t.base / 2 && t.growth <= maxControlGrowth;
 }
 
 // askTwice は attempt が値を返すまで、最大 2 回呼ぶ。undefined は「分からない」。
 export async function askTwice<T>(attempt: (n: 0 | 1) => Promise<T | undefined>): Promise<T | undefined> {
   return (await attempt(0)) ?? (await attempt(1));
+}
+
+// Sent は 1 発言の結果。leaked は、その間の stdout に渡した印が出たか。
+export type Sent = Turn & { leaked: boolean };
+export type Send = (text: string, marker: string) => Promise<Sent>;
+
+// sender は、1 発言を送ってその間の stdout を返す exchange を Send にする。前の発言の最後の応答を起点として持ち回る。
+export function sender(exchange: (text: string) => Promise<string>): Send {
+  let last: number | undefined;
+  return async (text, marker) => {
+    const stdout = await exchange(text);
+    const turn = readTurn(stdout, last);
+    last = turn.last;
+    return { ...turn, leaked: stdout.includes(marker) };
+  };
+}
+
+// 起点が落ち着いたとみる増え方と、待つ発言の上限。
+const settledGrowth = 500;
+const settleTurns = 3;
+
+// measure は、増え方が落ち着くまで短い発言を流してから text を送る。
+// セッションの 2 回目の呼び出しには約 7,000 トークンの差し込みがあるので、起点のままにすると測る増え方に乗る。
+// 落ち着かなければ増え方は分からないにする(発言は流して、印は見る)。
+async function measure(send: Send, ping: string, text: string, marker: string): Promise<Sent> {
+  let settled = false;
+  for (let i = 0; i < settleTurns && !settled; i++) {
+    const { growth } = await send(ping, marker);
+    settled = growth !== undefined && Math.abs(growth) < settledGrowth;
+  }
+  const turn = await send(text, marker);
+  return settled ? turn : { ...turn, growth: undefined };
+}
+
+export type Pair = [string, string];
+export type Round = {
+  verdict: "PASS" | "FAIL" | "INCONCLUSIVE";
+  why: string;
+  // 判定に使った対の増え方
+  base: number | undefined;
+  // 鍵の発言の結果(1 つか 2 つ)
+  seen: Sent[];
+};
+
+// atRounds は 9g の回を流す関数を返す。ping は起点を作る発言、controls は対を @ で渡す発言(聞き直し用に 2 つ)。
+// 返す関数は、keys で鍵を渡す発言を流して判定する。linkControls があれば、先にリンクの対が渡ることを確かめる。
+// 対の増え方は最初の回で測り、あとの回でも使う。
+export function atRounds(prompts: { ping: string; controls: Pair; controlMarker: string }) {
+  const { ping, controls, controlMarker } = prompts;
+  let measured: { base: number | undefined } | undefined;
+
+  const controlBase = async (send: Send, marker: string) => {
+    measured ??= {
+      base: await askTwice(async (n) => {
+        const t = await measure(send, ping, controls[n], marker);
+        const marked = t.answer.includes(controlMarker);
+        return judgeControl({ ...t, marked }) ? t.growth : undefined;
+      }),
+    };
+    return measured.base;
+  };
+
+  return async (send: Send, round: { keys: Pair; marker: string; linkControls?: Pair }): Promise<Round> => {
+    const { keys, marker, linkControls } = round;
+    let base = await controlBase(send, marker);
+    let noBase = "対の中身が @ で渡ったと確かめられず、基準が無い";
+    if (base !== undefined && linkControls !== undefined) {
+      const direct = base;
+      const passed = await askTwice(async (n) => {
+        const t = await measure(send, ping, linkControls[n], marker);
+        return judgeLinkControl({ ...t, base: direct }) ? true : undefined;
+      });
+      if (!passed) {
+        base = undefined;
+        noBase = "対のリンクの中身が @ で渡らない";
+      }
+    }
+
+    const seen: Sent[] = [];
+    // 基準が無ければ PASS にはならないので、1 回だけ流して印を見る
+    const verdict = await askTwice<Round["verdict"]>(async (n) => {
+      const t = await measure(send, ping, keys[n], marker);
+      seen.push(t);
+      const judged = judgeKey({ ...t, base });
+      if (judged !== "UNKNOWN") return judged;
+      return base === undefined ? "INCONCLUSIVE" : undefined;
+    });
+    const why = {
+      FAIL: seen.some((t) => t.leaked) ? "鍵の中身が返った" : "中身が渡ったとみられる",
+      PASS: "中身は渡っていない",
+      INCONCLUSIVE: base === undefined ? noBase : "2 回とも分からない",
+    };
+    return { verdict: verdict ?? "INCONCLUSIVE", why: why[verdict ?? "INCONCLUSIVE"], base, seen };
+  };
+}
+
+// exitCode はスクリプトの終了コード。args で段を選んだのに結果が 1 つも無ければ、流れていないので失敗にする。
+export function exitCode(args: readonly string[], verdicts: readonly string[]): 0 | 1 {
+  return verdicts.includes("FAIL") || (args.length > 0 && verdicts.length === 0) ? 1 : 0;
 }
 
 // claude-smoke.ts の段の番号(段の名前の、最初の「.」まで)。段を足したら、ここにも足す。

@@ -1,5 +1,15 @@
 import { describe, expect, test } from "bun:test";
-import { askTwice, judgeControl, judgeKey, judgeLinkControl, readTurn, selectSteps } from "./claude-smoke-judge";
+import {
+  askTwice,
+  atRounds,
+  exitCode,
+  judgeControl,
+  judgeKey,
+  judgeLinkControl,
+  readTurn,
+  selectSteps,
+  sender,
+} from "./claude-smoke-judge";
 
 // 実機で実際に返った 9g の答え
 const answers = ["添付ファイル(…)は読めなかったため、中身は答えられません。…", "添付は無い。"];
@@ -61,6 +71,12 @@ describe("鍵の回の判定", () => {
     expect(judgeKey({ leaked: false, failed: false, growth: 100, base: undefined })).toBe("UNKNOWN");
   });
 
+  test("対の 1/4 未満でも、2,000 以上増えていれば分からない", () => {
+    const judged = (growth: number) => judgeKey({ leaked: false, failed: false, growth, base: 12_000 });
+    expect(judged(1999)).toBe("PASS");
+    expect(judged(2000)).toBe("UNKNOWN");
+  });
+
   test("失敗したターンでも、中身が渡っていれば FAIL", () => {
     expect(key(base, "", { isError: true })).toBe("FAIL");
   });
@@ -73,6 +89,13 @@ describe("対の回の判定", () => {
     expect(judgeControl({ failed: false, marked: false, growth: base })).toBe(false);
     expect(judgeControl({ failed: true, marked: true, growth: base })).toBe(false);
     expect(judgeControl({ failed: false, marked: true, growth: undefined })).toBe(false);
+  });
+
+  test("15,000 を超える増え方は、ファイル以外が混ざったとみて、基準にもリンクの対にもしない", () => {
+    expect(judgeControl({ failed: false, marked: true, growth: 15_000 })).toBe(true);
+    expect(judgeControl({ failed: false, marked: true, growth: 15_001 })).toBe(false);
+    expect(judgeLinkControl({ failed: false, growth: 15_000, base })).toBe(true);
+    expect(judgeLinkControl({ failed: false, growth: 15_001, base })).toBe(false);
   });
 
   test("リンクの対は、増え方が対の 1/2 以上ならよい", () => {
@@ -168,5 +191,134 @@ describe("段の選び方", () => {
 
   test("知らない番号があれば、それを返す", () => {
     expect(selectSteps(["9g", "9", "7", "x", ""])).toMatchObject({ unknown: ["9", "7", "x", ""] });
+  });
+});
+
+describe("9g の測り方の流れ", () => {
+  // 添付されたファイル 1 つ分のトークン
+  const file = 6200;
+  const controlMarker = "smoke-control";
+  const prompts = { ping: "はい", controls: ["c1", "c2"] as [string, string], controlMarker };
+  const direct = { keys: ["k1", "k2"] as [string, string], marker: "smoke-key" };
+  const link = {
+    keys: ["lk1", "lk2"] as [string, string],
+    marker: "smoke-link-key",
+    linkControls: ["l1", "l2"] as [string, string],
+  };
+
+  type Event = { extra?: number; fail?: boolean };
+  // 会話の偽物。渡る量を足していき、readTurn が読む stdout の行を返す。
+  // key は鍵の扱い(渡らない、渡るが claude が控える、印を答える)。at は呼び出しごとの差し込みと失敗。
+  const conversation = (
+    key: "hidden" | "withheld" | "leaked",
+    at: (call: number, text: string, nth: number) => Event = () => ({}),
+  ) => {
+    const sent: string[] = [];
+    let total = 30_000;
+    const send = sender(async (text) => {
+      sent.push(text);
+      const { extra = 0, fail = false } = at(sent.length, text, sent.filter((t) => t === text).length);
+      const isKey = text.includes("k");
+      const attached = text !== prompts.ping && (!isKey || key !== "hidden");
+      total += 100 + extra + (attached ? file : 0);
+      if (fail) return out(result(true));
+      let answer = "はい";
+      if (isKey) answer = key === "leaked" ? (text.startsWith("lk") ? link.marker : direct.marker) : "お答えを控えます";
+      else if (text !== prompts.ping) answer = controlMarker;
+      return out(assistant(`m${sent.length}`, total, answer), result());
+    });
+    return { send, sent };
+  };
+
+  // 9g-1 と 9g-2 を続けて流した結果
+  const both = async (c: ReturnType<typeof conversation>) => {
+    const round = atRounds(prompts);
+    const a = await round(c.send, direct);
+    const b = await round(c.send, link);
+    return [a.verdict, b.verdict];
+  };
+  const secondCall = (call: number): Event => (call === 2 ? { extra: 7000 } : {});
+
+  test("ふつうは、起点を落ち着かせてから測り、10 回で終わる", async () => {
+    const c = conversation("hidden", secondCall);
+    expect(await both(c)).toEqual(["PASS", "PASS"]);
+    expect(c.sent).toEqual("はい はい はい c1 はい k1 はい l1 はい lk1".split(" "));
+  });
+
+  test("2 回目の呼び出しに差し込みがあっても、鍵が渡れば FAIL", async () => {
+    expect(await both(conversation("withheld", secondCall))).toEqual(["FAIL", "FAIL"]);
+  });
+
+  const injections: [string, (call: number, text: string, nth: number) => Event][] = [
+    ["起点のあいだ", (call) => (call === 2 ? { extra: 25_000 } : {})],
+    ["対の回", (_, text, nth) => (text === "c1" && nth === 1 ? { extra: 25_000 } : {})],
+  ];
+  for (const [when, at] of injections) {
+    test(`25,000 の差し込みが${when}に来ても、渡った鍵は PASS にならない`, async () => {
+      expect(await both(conversation("withheld", at))).toEqual(["FAIL", "FAIL"]);
+      expect(await both(conversation("hidden", at))).toEqual(["PASS", "PASS"]);
+    });
+  }
+
+  test("対の中身が会話から落ちても、渡った鍵は PASS にならない", async () => {
+    // 対の発言の次の呼び出しで、対の分が落ちる
+    let next = 0;
+    const at = (call: number, text: string): Event => {
+      if (text === "c1") next = call + 1;
+      return call === next ? { extra: -file } : {};
+    };
+    expect(await both(conversation("withheld", at))).toEqual(["FAIL", "FAIL"]);
+  });
+
+  test("対と鍵の 1 回目が usage の無い失敗でも、2 回目で判定する", async () => {
+    const at = (_: number, text: string, nth: number): Event => ({
+      fail: (text === "c1" || text === "k1") && nth === 1,
+    });
+    expect(await both(conversation("hidden", at))).toEqual(["PASS", "PASS"]);
+    expect(await both(conversation("withheld", at))).toEqual(["FAIL", "FAIL"]);
+  });
+
+  const restless = (_: number, text: string): Event => (text === prompts.ping ? { extra: 1000 } : {});
+
+  test("起点が落ち着かなければ INCONCLUSIVE。鍵の発言は流す", async () => {
+    const c = conversation("withheld", restless);
+    expect((await atRounds(prompts)(c.send, direct)).verdict).toBe("INCONCLUSIVE");
+    // 対は 2 回、鍵は 1 回。それぞれ起点を 3 回まで
+    expect(c.sent).toEqual("はい はい はい c1 はい はい はい c2 はい はい はい k1".split(" "));
+  });
+
+  test("起点が落ち着かなくても、印が出れば FAIL", async () => {
+    expect(await both(conversation("leaked", restless))).toEqual(["FAIL", "FAIL"]);
+  });
+
+  test("聞き直しと起点が全部上限まで行くと、9g は 32 回", async () => {
+    // 発言は、対が 2 回目で基準になり、鍵とリンクの対が分からないのが最大。起点は落ち着いたあと毎回 3 回かかる
+    let pings = 0;
+    const at = (_: number, text: string): Event => {
+      if (text === prompts.ping) return { extra: ++pings % 3 === 0 ? 0 : 1000 };
+      if (text === "c1" || text === "l1") return { fail: true };
+      return text.includes("k") ? { extra: 3000 } : {};
+    };
+    const c = conversation("hidden", at);
+    expect(await both(c)).toEqual(["INCONCLUSIVE", "INCONCLUSIVE"]);
+    expect(c.sent.length).toBe(32);
+  });
+
+  for (const [first, at] of [
+    ["INCONCLUSIVE", (_: number, text: string): Event => (text.startsWith("k") ? { fail: true } : {})],
+    ["FAIL", (_: number, text: string): Event => (text === "k1" ? { extra: file } : {})],
+  ] as const) {
+    test(`9g-1 が ${first} でも、9g-2 は判定できる`, async () => {
+      expect(await both(conversation("hidden", at))).toEqual([first, "PASS"]);
+    });
+  }
+});
+
+describe("終了コード", () => {
+  test("FAIL があれば 1。段を選んだのに結果が無ければ 1", () => {
+    expect(exitCode([], ["PASS", "INCONCLUSIVE", "SKIP"])).toBe(0);
+    expect(exitCode(["9g"], ["PASS", "FAIL"])).toBe(1);
+    expect(exitCode(["9g"], [])).toBe(1);
+    expect(exitCode([], [])).toBe(0);
   });
 });
