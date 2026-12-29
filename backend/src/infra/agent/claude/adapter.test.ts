@@ -671,7 +671,14 @@ process.exit(${code});
     const f = fakeSpawner({});
     const err = new ConflictError("bubblewrap が見つかりません");
     const prepare = () => Promise.reject(err);
-    const a = new ClaudeAdapter(fakeBin, f.spawn, path.join(tempDir(), "ssh-missing"), undefined, prepare);
+    const a = new ClaudeAdapter(
+      fakeBin,
+      f.spawn,
+      path.join(tempDir(), "ssh-missing"),
+      undefined,
+      prepare,
+      tempToolCache,
+    );
     await expect(a.start(sandboxed())).rejects.toBe(err);
     procs.push(await a.start(startOpts()));
   });
