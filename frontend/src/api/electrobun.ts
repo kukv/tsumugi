@@ -66,6 +66,8 @@ export function createElectrobunApi(request: Request): Api {
     discardTask: (taskId) => call(request, "discardTask", { taskId }),
     archiveTask: (taskId) => call(request, "archiveTask", { taskId }),
     restoreTask: (taskId) => call(request, "restoreTask", { taskId }),
+    closeAgent: (agentId) => call(request, "closeAgent", { agentId }),
+    reopenAgent: (agentId) => call(request, "reopenAgent", { agentId }),
     setViewing: (agentId) => call(request, "setViewing", { agentId }),
     closeWorkspace: (name, removeDir) => call(request, "closeWorkspace", { name, removeDir }),
     openPolicy: (name) => call(request, "openPolicy", { name }),

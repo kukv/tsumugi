@@ -5,6 +5,7 @@ import { ConversationHeader } from "../features/conversation/ConversationHeader"
 import { ConversationPane } from "../features/conversation/ConversationPane";
 import { createDraftsByMachine } from "../features/conversation/drafts";
 import { SidePanel } from "../features/conversation/SidePanel";
+import type { AgentActions } from "../features/task/AgentMenu";
 import type { TaskActions } from "../features/task/TaskMenu";
 import { useTaskActions } from "../features/task/useTaskActions";
 import { Sidebar } from "../features/workspace/Sidebar";
@@ -47,7 +48,7 @@ function Frame({ viewing }: { viewing: ReturnType<typeof useViewing> }) {
   const { platform, machine, online } = useApp();
   const { trees, tree, workspace, task, agent, openAgent, openTask, selectWorkspace } = viewing;
   const { dialog, dialogMachine, openDialog, closeDialog } = useShellDialog(trees, machine, workspace);
-  const { archive, restore } = useTaskActions();
+  const { archive, restore, closeAgent, reopenAgent } = useTaskActions();
   const { fullscreen, covered } = useWindowFrame();
   useBlockFileDrop();
   const [sidebarShown, setSidebarShown] = useState(true);
@@ -106,6 +107,15 @@ function Frame({ viewing }: { viewing: ReturnType<typeof useViewing> }) {
       else openDialog({ kind: "archiveTask", taskId: t.id });
     },
     onClose: (t) => openDialog({ kind: "closeTask", taskId: t.id }),
+  };
+
+  const agentActions: AgentActions = {
+    onCloseAgent: (a) => {
+      // 動いているときだけ、止まることを確かめる
+      if (a.status === "idle" || a.status === "stopped") closeAgent.mutate(a.id);
+      else openDialog({ kind: "closeAgent", agentId: a.id });
+    },
+    onReopenAgent: (a) => reopenAgent.mutate(a.id),
   };
 
   // サイドバーが開いていればその中に、閉じていれば上端のボタンの列に置く
@@ -243,6 +253,7 @@ function Frame({ viewing }: { viewing: ReturnType<typeof useViewing> }) {
             onSettings={() => openDialog({ kind: "settings" })}
             onRestore={(t) => restore.mutate(t.id)}
             {...taskActions}
+            {...agentActions}
           />
         )}
         {/* tabIndex は、ダイアログを開いた元のボタンが消えたときに、フォーカスを受け取るため(ui/useRestoreFocus) */}

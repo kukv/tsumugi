@@ -17,7 +17,8 @@ const allowedDomains = [
 
 // SandboxEnv はサンドボックスの指定を組むのに要る、このマシンの値。
 // env はキャッシュの置き場を変える環境変数を読む。sockets は SSH のエージェントのソケットのパス。
-// secrets は読ませない場所(リモート接続の鍵の置き場所)。commondirs は、Linux で書き込みを塞ぐ commondir(commondir.ts が先に置いたもの)。hidden は、それが別の道から見えるので Bash にだけ見せない場所(mounts.ts)。linux はキャッシュの既定の置き場を Linux のものにするか。
+// secrets は読ませない場所(リモート接続の鍵の置き場所)。hidden は、それが別の道から見えるので Bash にだけ見せない場所(mounts.ts)。
+// commondirs は、Linux で書き込みを塞ぐ commondir(commondir.ts が先に置いたもの)。linux はキャッシュの既定の置き場を Linux のものにするか。
 export type SandboxEnv = {
   readonly home: string;
   readonly env: Readonly<Record<string, string>>;

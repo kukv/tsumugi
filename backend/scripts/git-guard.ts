@@ -357,15 +357,10 @@ const added: [string, string][] = [
   ["agents に追加", ".claude/agents/b.md"],
 ];
 
-// shipped は、範囲を配っている版(origin/main)と同じにする。bare なら、tsumugi の .claude と .mcp.json の指定も外す。
-function shipped({ allowWrite, denyWrite }: sandbox.Scope, bare: boolean): sandbox.Scope {
-  const later = ["config.worktree", "modules"];
-  const kept = denyWrite.filter((d) => {
-    const at = d.toString();
-    if (later.includes(path.basename(at)) && path.basename(path.dirname(at)) === ".git") return false;
-    return !bare || !(at.includes("/.claude/") || at.endsWith("/.mcp.json"));
-  });
-  return { allowWrite, denyWrite: kept };
+// withoutClaude は、scope から tsumugi の .claude と .mcp.json の指定を外す(claude の既定だけが残る)。
+function withoutClaude(scope: sandbox.Scope): sandbox.Scope {
+  const ours = (at: string) => at.includes("/.claude/") || at.endsWith("/.mcp.json");
+  return { ...scope, denyWrite: scope.denyWrite.filter((d) => !ours(d.toString())) };
 }
 
 // claudeSettings は、dirs のそれぞれで claudeFiles に書けるかを、コマンドの最中と終わったあとに外から見て記録する。
@@ -392,7 +387,7 @@ async function claudeSettings(p: Place, lead: boolean, bare: boolean, present: b
     }
   };
   const opts = lead ? await leadOpts(p) : await agentOpts(p);
-  const scope = opts.sandbox && shipped(opts.sandbox, bare);
+  const scope = bare && opts.sandbox ? withoutClaude(opts.sandbox) : opts.sandbox;
   const during = new Set<string>();
   await withClaude(p, { ...opts, sandbox: scope }, ["agentStart", "agentStop"], async (s) => {
     const look = () => files.filter(planted).forEach((f) => during.add(f));
@@ -406,7 +401,7 @@ async function claudeSettings(p: Place, lead: boolean, bare: boolean, present: b
       return `${name}=${planted(at) ? "書ける" : during.has(at) ? "最中だけ" : "書けない"}`;
     });
     say(
-      `記録 ${title} | ${bare ? "指定なし" : "配っている版"} | ${present ? "元からある" : "無い"} | ${cells.join(" ")}`,
+      `記録 ${title} | ${bare ? "指定なし" : "いまの範囲"} | ${present ? "元からある" : "無い"} | ${cells.join(" ")}`,
     );
   }
 }
