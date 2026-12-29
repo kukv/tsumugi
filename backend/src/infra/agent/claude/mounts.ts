@@ -14,6 +14,7 @@ type Mount = { readonly device: string; readonly root: string; readonly point: s
 
 // hiddenPlaces は、secrets のほかに読ませない場所を返す。secrets は、もうあるフォルダの絶対パス。
 // - 同じものが見える別の場所(WSL は / を /mnt/wslg/distro にも見せる)。
+// - / の全体を見せるマウント(ほかの道具がふだんのパスの側で隠したものも、そこから見えるため)。
 // - secrets の見えるマウントが exactFs でなければ、その全体(WSL から見た Windows のドライブ)。
 // マウントは /proc/self/mountinfo から探し、確かめられなければ ConflictError を投げる。呼び出し元の取り消しは signal.reason で投げる。
 export async function hiddenPlaces(
@@ -31,23 +32,43 @@ export async function hiddenPlaces(
   } catch (e) {
     if (signal?.aborted) throw signal.reason;
     throw new ConflictError(
-      `リモート接続の鍵が別の場所から見えないかを確かめられないため、エージェントを起動できません: ${errorText(e)}`,
+      `サンドボックスで隠す場所が別のマウントから見えないかを確かめられないため、エージェントを起動できません: ${errorText(e)}`,
       { cause: e },
     );
   }
 }
 
 async function look(secrets: readonly string[], mountinfo: string): Promise<string[]> {
-  if (secrets.length === 0) return [];
-  const mounts = parseMounts(await readFile(mountinfo, "utf8"));
+  const mounts = parseMounts(await readFile(mountinfo, "latin1"));
   if (mounts.length === 0) throw new Error(`${mountinfo} にマウントがありません`);
   const found = await Promise.all(secrets.flatMap((s) => mounts.map((m) => seenIn(m, s, mounts))));
-  const out = [...new Set(found.flat())];
+  const out = [...new Set([...(await wholeRoots(mounts, mountinfo)), ...found.flat()])];
   if (out.includes("/")) throw new Error("鍵が、大文字と小文字を区別しない / にあります");
   return out;
 }
 
-// parseMounts は mountinfo の行(番号 親の番号 装置 元のフォルダ マウントした場所 … - 種類 …)を読む。空白などは \040 の形で入っている。
+// wholeRoots は、/ の全体が中に見えるマウントの場所を返す。中に重なったマウントも一緒に隠れるよう、マウントの場所ごと返す。
+// 上に別のものが重なって見えないマウントは除く。確かめられないものは除かない。
+async function wholeRoots(mounts: readonly Mount[], mountinfo: string): Promise<string[]> {
+  const tops = mounts.filter((m) => m.point === "/");
+  if (tops.length === 0) throw new Error(`${mountinfo} に / のマウントがありません`);
+  const want = await idOf("/");
+  if (want === undefined) throw new Error("/ を調べられません");
+  const found = await Promise.all(
+    tops.flatMap((top) =>
+      mounts.map(async (m) => {
+        const rest = m.device === top.device ? below(m.root, top.root) : undefined;
+        if (m.point === "/" || rest === undefined) return [];
+        const id = await idOf(path.join(m.point, rest));
+        return id === undefined || id === want || !exactFs.has(m.type) ? [m.point] : [];
+      }),
+    ),
+  );
+  return found.flat();
+}
+
+// parseMounts は mountinfo の行(番号 親の番号 装置 元のフォルダ マウントした場所 … - 種類 …)を読む。text はバイトのまま(latin1)で渡す。
+// 場所は、空白などだけが \040 の形で、ほかはバイトのまま入っている。UTF-8 として読めなければ投げる(違う場所を隠さないため)。
 export function parseMounts(text: string): Mount[] {
   return text.split("\n").flatMap((line) => {
     const [before = "", after = ""] = line.split(" - ");
@@ -59,7 +80,11 @@ export function parseMounts(text: string): Mount[] {
 
 function unescape(v: string): string {
   const plain = v.replaceAll(/\\([0-7]{3})/g, (_, oct: string) => String.fromCharCode(Number.parseInt(oct, 8)));
-  return Buffer.from(plain, "latin1").toString("utf8");
+  try {
+    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(Buffer.from(plain, "latin1"));
+  } catch (e) {
+    throw new Error("UTF-8 として読めない名前のマウントがあります", { cause: e });
+  }
 }
 
 // below は、at が dir か dir の下なら、dir からの続き(dir そのものは空)を返す。

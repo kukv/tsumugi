@@ -52,6 +52,29 @@ if grep -q '^NG' "$work/result.txt"; then echo '::error::守りか動きに NG �
 env HOME="$work/home" PATH="$work/fake:$PATH" ANTHROPIC_BASE_URL="http://127.0.0.1:$(cat "$work/port")" ANTHROPIC_API_KEY=dummy \
   "$bun" "$scripts/drive-guard.ts"
 
+# 別の名前でも見つけることと、中に重なったマウントも隠れることを見るため、/ をもう 1 か所に見せる。/mnt/d は、鍵の無いドライブの代わり
+whole='/srv/全体 を見せる'
+sudo mkdir -p "$whole" /mnt/d
+sudo mount --bind / "$whole"
+truncate -s 64M "$work/d.img"
+mkfs.vfat "$work/d.img" >/dev/null
+sudo mount -o "loop,uid=$(id -u),gid=$(id -g),utf8" "$work/d.img" /mnt/d
+# 確かめられないマウント(上に重ねられて無いように見えるものと、届かないもの)があっても、エージェントが動くことも見る
+sudo mkdir -p /srv/covered/whole /srv/closed/whole
+sudo mount --bind / /srv/covered/whole
+sudo mount -t tmpfs none /srv/covered
+sudo mount --bind / /srv/closed/whole
+sudo chmod 700 /srv/closed
+"$bun" -e '
+  const [mounts, ...wants] = process.argv.slice(1);
+  const { hiddenPlaces } = await import(mounts);
+  const got = await hiddenPlaces([]);
+  const missing = wants.filter((w) => !got.includes(w));
+  if (missing.length > 0) throw new Error(`${missing.join("、")} が見つかりません: ${got.join("、")}`);
+' "$scripts/../src/infra/agent/claude/mounts.ts" "$whole" /srv/covered/whole /srv/closed/whole
+env HOME="$work/home" PATH="$work/fake:$PATH" ANTHROPIC_BASE_URL="http://127.0.0.1:$(cat "$work/port")" ANTHROPIC_API_KEY=dummy \
+  "$bun" "$scripts/mount-guard.ts" /mnt/d /mnt/wslg/distro "$whole" || { echo '::error::ほかのマウントの守りに NG があります'; exit 1; }
+
 # 偽の ssh と署名の設定がほかの確かめに混ざらないよう、最後に流す。
 # 署名付きのコミットと push と PR の確かめ(--git)。鍵はその場で作り、gh と ssh は、手元の bare のリポを GitHub に見立てる偽物にする
 mkdir -p "$work/remotes/me" "$work/home/.ssh"

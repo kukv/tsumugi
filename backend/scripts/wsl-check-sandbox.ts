@@ -323,19 +323,20 @@ export const common = {
   tools: [],
 } satisfies Partial<StartOptions>;
 
-// withClaude は claude を起動して fn に渡し、終わったら止める。
+// withClaude は claude を起動して fn に渡し、終わったら止める。prepareSandbox は、守りを外した場合を試すときだけ渡す。
 export async function withClaude(
   p: Pick<Place, "secrets" | "toolCache">,
   opts: StartOptions,
   [start, stop]: readonly [Limit, Limit],
   fn: (s: Session) => Promise<string>,
+  prepareSandbox?: ConstructorParameters<typeof ClaudeAdapter>[4],
 ): Promise<string> {
   const adapter = new ClaudeAdapter(
     "claude",
     teeSpawner(new Tee()),
     undefined,
     () => p.secrets,
-    undefined,
+    prepareSandbox,
     () => p.toolCache,
   );
   const proc = await bounded(start, async (signal) => adapter.start(await adapter.prepare(opts, signal), signal));
