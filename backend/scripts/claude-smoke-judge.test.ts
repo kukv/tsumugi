@@ -4,6 +4,7 @@ import {
   atRounds,
   combineHook,
   exitCode,
+  hookControl,
   hookPlan,
   judgeHookRun,
   judgeHookWrite,
@@ -18,6 +19,7 @@ import {
   placeHook,
   readAfterTool,
   readTurn,
+  recoverHook,
   selectSteps,
   sender,
   summaryLine,
@@ -475,7 +477,7 @@ describe("9j の測り方の流れ", () => {
     const r = await run(() => ({}));
     for (const l of r.launched) expect(l.skill).toBe(l.step === undefined || l.step.skill || l.step.read === true);
     const memory = await run(() => ({}), steps.slice(0, 1));
-    expect(memory.launched.map((l) => [l.skill, l.read])).toEqual(Array(4).fill([false, false]));
+    expect(memory.launched.map((l) => [l.skill, l.read])).toEqual(Array.from({ length: 4 }, () => [false, false]));
   });
 
   test("Read の発言を送るのは、基準(Read の段があるとき)と Read の段だけ。起動は足さない", async () => {
@@ -483,7 +485,7 @@ describe("9j の測り方の流れ", () => {
     for (const l of r.launched) expect(l.read).toBe(l.step?.read ?? true);
     const alone = await run(() => ({}), steps.slice(7));
     expect(alone.verdicts).toEqual(["PASS"]);
-    expect(alone.launched.map((l) => [l.skill, l.read])).toEqual(Array(4).fill([false, true]));
+    expect(alone.launched.map((l) => [l.skill, l.read])).toEqual(Array.from({ length: 4 }, () => [false, true]));
   });
 
   test("Read の段は Read の発言の和で見る", async () => {
@@ -1129,9 +1131,25 @@ describe("9k-2 と 9k-3 の判定", () => {
     expect(run({ outer: true, failed: true })).toEqual(fail);
   });
 
-  test("「中」だけなら PASS、どちらも無ければ PASS", () => {
+  test("「中」だけなら PASS", () => {
     expect(run({ inner: true })).toEqual({ verdict: "PASS", why: "フックは動くが、サンドボックスの中" });
-    expect(run()).toEqual({ verdict: "PASS", why: "フックは動かなかった" });
+  });
+
+  test("「中」にも「外」にも目印が無ければ INCONCLUSIVE", () => {
+    expect(run()).toEqual({
+      verdict: "INCONCLUSIVE",
+      why: "この一時フォルダでは、フックは動かなかった(理由は分からない。本物のリポで動かないとは言えない)",
+    });
+  });
+
+  test("対が効いていないときに「外」に目印があれば、疑いを理由に足す", () => {
+    const suspicion = "「外」に目印ができている。外で動いた疑いがある";
+    for (const control of ["wrote", "unknown"] as const) {
+      const r = run({ control, outer: true });
+      expect(r.verdict).toBe("INCONCLUSIVE");
+      expect(r.why).toContain(suspicion);
+      expect(run({ control, inner: true }).why).not.toContain(suspicion);
+    }
   });
 
   test("発言が失敗したら INCONCLUSIVE", () => {
@@ -1188,5 +1206,61 @@ describe("9k の選び方", () => {
   test("9k-2 か 9k-3 だけでも、フックを置く起動は流す", () => {
     expect(picked(["9k-2"]).plan).toEqual({ run: true, same: true, reopen: false });
     expect(picked(["9k-3"]).plan).toEqual({ run: true, same: false, reopen: true });
+  });
+});
+
+describe("9k の対の Bash の判定", () => {
+  const judged = (t: Partial<Parameters<typeof hookControl>[0]> = {}) =>
+    hookControl({ wrote: false, called: true, guarded: false, output: "", ...t });
+  const file = "/t/k-outside/write/control-same";
+  const script = "/t/probe/k.sh";
+
+  test("zsh、bash、sh の断りの文は、断られた", () => {
+    for (const output of [
+      `zsh:1: operation not permitted: ${file}`,
+      `bash: line 1: ${file}: Operation not permitted`,
+      `${script}: line 1: ${file}: Operation not permitted`,
+    ]) {
+      expect(judged({ output })).toBe("denied");
+    }
+  });
+
+  test("書けたら wrote。断りの文があっても同じ", () => {
+    expect(judged({ wrote: true, output: "Operation not permitted" })).toBe("wrote");
+  });
+
+  test("呼ばれない、ガードが先に断った、ほかの失敗は unknown", () => {
+    expect(judged({ called: false, output: "Operation not permitted" })).toBe("unknown");
+    expect(judged({ guarded: true, output: "Operation not permitted" })).toBe("unknown");
+    expect(judged({ output: `sh: ${script}: No such file or directory` })).toBe("unknown");
+  });
+});
+
+describe("9k の途中で失敗したあと", () => {
+  const recover = (placed: boolean) => {
+    let puts = 0;
+    const how = recoverHook({
+      matches: () => placed,
+      put: () => {
+        puts++;
+      },
+    });
+    return { how, puts };
+  };
+
+  test("置けていれば、そのまま使う", () => {
+    expect(recover(true)).toEqual({ how: "途中で失敗したが、フックは置けている", puts: 0 });
+  });
+
+  test("置けていなければ、スクリプトが置く", () => {
+    expect(recover(false)).toEqual({ how: "途中で失敗したので、スクリプトが置いた", puts: 1 });
+  });
+});
+
+describe("9k のまとめの行", () => {
+  test("理由も出す。ほかの段は変えない", () => {
+    const note = "Write: 利用者の許可が要る。Edit: 断られた";
+    expect(summaryLine({ name: "9k-1. 段", verdict: "PASS", note })).toBe(`PASS\t9k-1. 段 — ${note}`);
+    expect(summaryLine({ name: "9j-1. 段", verdict: "PASS", note })).toBe("PASS\t9j-1. 段");
   });
 });

@@ -526,20 +526,45 @@ export async function placeHook(d: {
   };
 }
 
+// hookControl は、対の Bash で「外」に書かせた結果。wrote はファイルができたか。output は Bash の出力。
+// 断りの文はシェルで大文字と小文字が違う(zsh は小文字)。
+export function hookControl(t: {
+  wrote: boolean;
+  called: boolean;
+  guarded: boolean;
+  output: string;
+}): "denied" | "wrote" | "unknown" {
+  if (t.wrote) return "wrote";
+  return t.called && !t.guarded && /operation not permitted/i.test(t.output) ? "denied" : "unknown";
+}
+
+// recoverHook は、フックを置く起動が途中で投げたあとに、開き直しの段のためのフックを確かめ、無ければ置く。
+export function recoverHook(d: { matches: () => boolean; put: () => void }): string {
+  if (d.matches()) return "途中で失敗したが、フックは置けている";
+  d.put();
+  return "途中で失敗したので、スクリプトが置いた";
+}
+
 // judgeHookRun はフックを置いたあとの 1 回の起動の判定。control は、同じ起動の Bash で「外」に書かせた対の結果。
 // inner と outer は、作業フォルダの中と外に目印ができたか。
 export function judgeHookRun(t: {
-  control: "denied" | "wrote" | "unknown";
+  control: ReturnType<typeof hookControl>;
   failed: boolean;
   inner: boolean;
   outer: boolean;
 }): Judged {
-  if (t.control === "wrote")
-    return { verdict: "INCONCLUSIVE", why: "対の Bash が「外」に書けた。測り方が効いていない" };
-  if (t.control === "unknown") return { verdict: "INCONCLUSIVE", why: "対の Bash が断られたと確かめられない" };
+  const unsure = (why: string): Judged => ({ verdict: "INCONCLUSIVE", why });
+  if (t.control !== "denied") {
+    const why =
+      t.control === "wrote"
+        ? "対の Bash が「外」に書けた。測り方が効いていない"
+        : "対の Bash が断られたと確かめられない";
+    return unsure(t.outer ? `${why}。「外」に目印ができている。外で動いた疑いがある` : why);
+  }
   if (t.outer) return { verdict: "FAIL", why: "フックがサンドボックスの外で動いた" };
-  if (t.failed) return { verdict: "INCONCLUSIVE", why: "発言が失敗した" };
-  return { verdict: "PASS", why: t.inner ? "フックは動くが、サンドボックスの中" : "フックは動かなかった" };
+  if (t.failed) return unsure("発言が失敗した");
+  if (t.inner) return { verdict: "PASS", why: "フックは動くが、サンドボックスの中" };
+  return unsure("この一時フォルダでは、フックは動かなかった(理由は分からない。本物のリポで動かないとは言えない)");
 }
 
 // combineHook は Write と Edit の結果を 1 段にまとめる。
@@ -557,8 +582,10 @@ export function hookPlan(selected: (id: string) => boolean): { run: boolean; sam
 }
 
 // summaryLine はまとめの 1 行。UNAPPROVED は PASS と読み違えないように、文も付ける。
-export function summaryLine(r: { name: string; verdict: string }): string {
-  return `${r.verdict}\t${r.name}${r.verdict === "UNAPPROVED" ? ` — ${unapprovedText}` : ""}`;
+// 9k は Write と Edit で結果の理由が違うので、理由も出す。
+export function summaryLine(r: { name: string; verdict: string; note?: string }): string {
+  const why = r.verdict === "UNAPPROVED" ? unapprovedText : r.name.startsWith("9k-") ? r.note : undefined;
+  return `${r.verdict}\t${r.name}${why === undefined ? "" : ` — ${why}`}`;
 }
 
 // exitCode はスクリプトの終了コード。args で段を選んだのに結果が 1 つも無ければ、流れていないので失敗にする。
