@@ -1,5 +1,6 @@
 // OS ごとに変わる場所を決める(macOS と Windows)。
 // ディレクトリの名前は Go 版の tsumugi ではなく、アプリの識別子の dev.kukv.tsumugi にする(Go 版と場所をぶつけない)。
+import { homedir } from "node:os";
 import * as fspath from "../../domain/fspath/fspath";
 
 const appID = "dev.kukv.tsumugi";
@@ -30,9 +31,25 @@ export function appSupportDir(): fspath.Abs {
   return underHome("Library", "Application Support", dirName());
 }
 
+// 鍵の置き場所。dir はエージェントから守る場所。unavailable があれば鍵を置かず、その文を出してリモート接続を使わせない。
+export type RemoteDir = { readonly dir: fspath.Abs; readonly unavailable: string | undefined };
+
 // 別の PC とつなぐ鍵と、許した相手の記録を置く場所。エージェントとリードの道具には触らせない。
-export function remoteDir(support: fspath.Abs): fspath.Abs {
-  return support.join("remote");
+// macOS は状態の置き場所の直下の remote、Windows は移動プロファイルでほかの PC に写らないよう %LOCALAPPDATA% の側。
+// %LOCALAPPDATA% が使えなくても投げない。前に置いた鍵が残りうるので、ホームから組んだ既定の場所を守る。
+export function remoteDir(): RemoteDir {
+  if (process.platform !== "win32") return { dir: appSupportDir().join("remote"), unavailable: undefined };
+  const name = dirName();
+  const local = process.env["LOCALAPPDATA"] ?? "";
+  try {
+    return { dir: fspath.newAbs(local).join(name, "remote"), unavailable: undefined };
+  } catch {
+    return {
+      dir: fspath.newAbs(homedir()).join("AppData", "Local", name, "remote"),
+      unavailable:
+        "この PC の鍵の置き場所が分からないので、リモート接続を使えません。環境変数 LOCALAPPDATA を確かめて、tsumugi を開き直してください",
+    };
+  }
 }
 
 // ログの置き場所を返す。macOS は ~/Library/Logs/dev.kukv.tsumugi、Windows は %LOCALAPPDATA%\dev.kukv.tsumugi\logs。

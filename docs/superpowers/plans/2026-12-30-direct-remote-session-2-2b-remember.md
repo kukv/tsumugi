@@ -3,6 +3,7 @@
 **目的:** 一度許可した相手を両方の PC が覚え、切断や再起動のあとも、コードも許可もなしで自動でつなぎ直す。どちらの PC からでも取り消せる。
 **元の設計:** `docs/superpowers/specs/2026-12-29-direct-remote-session-design.md`
 **進め方:** superpowers:subagent-driven-development。Task ごとに実装とレビューを分ける。
+**続き:** Task 3 からは `2026-12-30-direct-remote-session-2-2b-2-prepare.md` で直した(PR の分け方、Windows の置き場所、錠)。食い違う所は、そちらに従う。
 
 ## 1. 利用者が決めたこと
 - **A. 確認番号は 20 桁**(例 `a1b2 c3d4 e5f6 a7b8 c9d0`)。文は「20 桁すべてが相手の画面の番号と同じなら…」。

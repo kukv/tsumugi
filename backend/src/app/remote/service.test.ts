@@ -44,7 +44,7 @@ afterEach(() => {
   for (const s of [...secrets, ...net.identities.map((i) => i.key)]) expect(out).not.toContain(s);
 });
 
-function pc(host: string, name = `${host} の名前`) {
+function pc(host: string, name = `${host} の名前`, unavailable?: string) {
   const transport = new FakeTransport(net, host);
   const events = new Recorder();
   // 出した OS の通知の id と、窓が前にあるか
@@ -59,6 +59,7 @@ function pc(host: string, name = `${host} の名前`) {
     after: clock.after,
     focused: () => window.focused,
     notify: (id) => notified.push(id),
+    unavailable,
   });
   service.start();
   secrets.push(name);
@@ -343,6 +344,30 @@ describe("つなぐ", () => {
     await fails(b.service.issueCode(), off);
     await fails(b.service.connect(a.address, code), off);
     expect(b.transport.dials).toBe(0);
+  });
+});
+
+describe("鍵の置き場所が使えないとき", () => {
+  const unavailable = "置き場所が分かりません";
+  const refusal = new ConflictError(unavailable);
+
+  test("オンでは、状態もコードの作成も接続も同じ理由で断り、待ち受けも接続も鍵の用意もしない", async () => {
+    const a = pc("192.0.2.1", "a", unavailable);
+    const calls = [spyOn(a.transport, "createIdentity"), spyOn(a.transport, "listen"), spyOn(a.transport, "dial")];
+    const code = remote.newCode(remote.newFingerprint("ab".repeat(32)), new Uint8Array(16));
+
+    expect(() => a.service.status()).toThrow(refusal);
+    await expect(a.service.issueCode()).rejects.toThrow(refusal);
+    await expect(a.service.connect(remote.newAddress("192.0.2.2"), code)).rejects.toThrow(refusal);
+    for (const call of calls) expect(call).not.toHaveBeenCalled();
+    expect(a.events.events()).toEqual([]);
+  });
+
+  test("オフにすると、ほかのオフと同じになる", async () => {
+    const a = pc("192.0.2.1", "a", unavailable);
+    a.service.stop();
+    expect(a.service.status()).toEqual(idle);
+    await expect(a.service.issueCode()).rejects.toThrow(off);
   });
 });
 

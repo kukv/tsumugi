@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, type Mock, spyOn, test } from "bun:test";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -69,6 +69,8 @@ function snapshot(dir: string): { files: Map<string, string>; directories: strin
 // 画面の側から見た 1 台。
 type PC = {
   readonly dir: string;
+  // System.remoteDir に渡した鍵の置き場所
+  readonly keyDir: string;
   readonly c: Composed;
   readonly transport: Transport;
   // 出した OS の通知と、それを押す口、窓を前に出した回数、画面に送ったものの名前
@@ -118,10 +120,12 @@ async function boot(dir: string, transport: Transport, focused = false): Promise
     writeClipboard: () => {},
     pickSaveFolder: async () => [],
   };
+  const keyDir = path.join(supportDir(), "keys");
   const sys: System = {
     startLog: () => {},
     importEnv: async () => {},
     appSupportDir: () => fspath.newAbs(dir),
+    remoteDir: () => ({ dir: fspath.newAbs(keyDir), unavailable: undefined }),
     ghqRoot: async () => {
       throw new Error("ghq: not found");
     },
@@ -139,6 +143,7 @@ async function boot(dir: string, transport: Transport, focused = false): Promise
   };
   const pc: PC = {
     dir,
+    keyDir,
     c,
     transport,
     shown,
@@ -274,6 +279,7 @@ function flows(open: () => Promise<Net>) {
       const after = snapshot(pc.dir);
       expect(after.directories).toEqual(before.directories);
       expect(after.directories).not.toContain("remote");
+      expect(existsSync(pc.keyDir)).toBe(false);
       expect(after.files.get("remote.json")).toBe(JSON.stringify({ enabled }));
       expect(new Map(after.files).set("remote.json", "")).toEqual(new Map(before.files).set("remote.json", ""));
       for (const [file, text] of after.files) {
@@ -428,6 +434,7 @@ function flows(open: () => Promise<Net>) {
       expect(a.changes()).toBe(0);
       expect(snapshot(a.dir)).toEqual(before);
       expect(before.files.has("remote.json")).toBe(saved !== undefined);
+      expect(existsSync(a.keyDir)).toBe(false);
       expect(before.directories).not.toContain("remote");
     });
   }

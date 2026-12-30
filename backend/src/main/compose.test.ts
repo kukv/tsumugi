@@ -6,12 +6,13 @@ import * as remotetest from "../app/remote/remotetest/fake";
 import type { Adapter } from "../app/session/cli";
 import * as sessiontest from "../app/session/sessiontest/fake";
 import * as fspath from "../domain/fspath/fspath";
+import * as remote from "../domain/remote/remote";
 import * as task from "../domain/task/task";
 import * as workspace from "../domain/workspace/workspace";
 import * as fspathtest from "../fspathtest/fspathtest";
 import * as filestore from "../infra/filestore/filestore";
 import { type Composed, compose, type Host, migrateSolo, type System, unreadableWarnings } from "./compose";
-import { soloTask } from "./helpers.test";
+import { leadTask, soloTask } from "./helpers.test";
 import type { NotificationClick, NotificationOptions } from "./notifier";
 import type { Messages } from "./publisher";
 
@@ -91,6 +92,8 @@ function unusedTransport(calls: string[]): System["transport"] {
   return transport;
 }
 
+const keysDir = () => path.join(dir, "local", "keys");
+
 // fakeSystem は一時ディレクトリを置き場所にし、claude をフェイクにした System。calls に呼ばれた順を残す。
 function fakeSystem(over: Partial<System> = {}) {
   const calls: string[] = [];
@@ -105,6 +108,11 @@ function fakeSystem(over: Partial<System> = {}) {
     appSupportDir: () => {
       calls.push("appSupportDir");
       return fspath.newAbs(dir);
+    },
+    // 状態の置き場所とは別の親を渡す(Windows の形)
+    remoteDir: () => {
+      calls.push("remoteDir");
+      return { dir: fspath.newAbs(keysDir()), unavailable: undefined };
     },
     ghqRoot: async () => {
       calls.push("ghqRoot");
@@ -144,6 +152,7 @@ describe("compose", () => {
       "startLog",
       "importEnv",
       "appSupportDir",
+      "remoteDir",
       "ghqRoot",
       "checkVersion",
       "catalog(プラグインあり)",
@@ -282,6 +291,81 @@ describe("compose", () => {
       },
     });
     await expect(compose(h.host, s.sys)).rejects.toThrow("ホームディレクトリが分かりません");
+  });
+
+  test("鍵の置き場所が分からなければ投げる", async () => {
+    const h = fakeHost();
+    const s = fakeSystem({
+      remoteDir: () => {
+        throw new Error("ホームディレクトリが分かりません: $HOME is not defined");
+      },
+    });
+    await expect(compose(h.host, s.sys)).rejects.toThrow("ホームディレクトリが分かりません");
+  });
+
+  test("エージェントの起動の指定に、System の鍵の置き場所が渡る", async () => {
+    const { tk, a } = leadTask();
+    const { store } = filestore.open(fspath.newAbs(dir));
+    // git の置き場を引かないよう、サンドボックスはオフにする
+    const ws = workspace.open(tk.workspace, fspath.newAbs(path.join(dir, "ws")), [], false, false);
+    await store.workspaces().save(ws);
+    await store.tasks().save(tk);
+    const watch = new sessiontest.Watch();
+    const cli = new sessiontest.Adapter(watch);
+    const { c } = await build({ cli });
+
+    expect(await c.handlers.send({ agentId: a.id.toString(), text: "直して", attachments: [] })).toEqual({
+      ok: true,
+      value: undefined,
+    });
+    // 同じ送信で、リードも起きる
+    const mine = () => cli.starts().find((o) => o.cwd.equals(a.worktree));
+    await watch.until("エージェントの起動", () => mine() !== undefined);
+    const opts = mine();
+    expect(opts?.hidden.map(String)).toEqual([keysDir()]);
+    expect(opts?.guard?.kind === "agent" ? opts.guard.secret.toString() : "").toBe(keysDir());
+  });
+
+  test("鍵の置き場所が使えなくても起動し、ガードは掛けたまま、リモート接続だけを理由を出して断る", async () => {
+    // 前にオンにした人
+    writeFileSync(path.join(dir, "remote.json"), JSON.stringify({ enabled: true }));
+    const unavailable = "置き場所が分かりません";
+    const { tk, a } = leadTask();
+    const { store } = filestore.open(fspath.newAbs(dir));
+    const ws = workspace.open(tk.workspace, fspath.newAbs(path.join(dir, "ws")), [], false, false);
+    await store.workspaces().save(ws);
+    await store.tasks().save(tk);
+    const watch = new sessiontest.Watch();
+    const cli = new sessiontest.Adapter(watch);
+    const { c, calls } = await build({
+      cli,
+      remoteDir: () => ({ dir: fspath.newAbs(keysDir()), unavailable }),
+    });
+
+    const refused = {
+      ok: false,
+      error: { code: "conflict", message: `いまの状態ではできません: ${unavailable}` },
+    } as const;
+    const code = remote.formatCode({ fingerprint: remote.newFingerprint("ab".repeat(32)), secret: "A".repeat(22) });
+    expect(await c.handlers.remoteStatus(undefined)).toEqual(refused);
+    expect(await c.handlers.issueRemoteCode(undefined)).toEqual(refused);
+    expect(await c.handlers.connectRemote({ address: "192.0.2.1", code })).toEqual(refused);
+
+    expect(await c.handlers.send({ agentId: a.id.toString(), text: "直して", attachments: [] })).toEqual({
+      ok: true,
+      value: undefined,
+    });
+    const mine = () => cli.starts().find((o) => o.cwd.equals(a.worktree));
+    await watch.until("エージェントの起動", () => mine() !== undefined);
+    const opts = mine();
+    expect(opts?.hidden.map(String)).toEqual([keysDir()]);
+    expect(opts?.guard?.kind === "agent" ? opts.guard.secret.toString() : "").toBe(keysDir());
+
+    expect(await c.handlers.setRemote({ on: false })).toEqual({ ok: true, value: undefined });
+    expect(await c.handlers.remoteStatus(undefined)).toMatchObject({ ok: true, value: { code: "", peers: [] } });
+    // 待ち受けも接続も鍵の用意もせず(呼べば calls に残る)、フォルダもできない
+    expect(calls.filter((n) => ["createIdentity", "listen", "dial"].includes(n))).toEqual([]);
+    expect(existsSync(keysDir())).toBe(false);
   });
 
   test("起動のときに、今あるソロのタスクをリード付きに移し、引き継ぎを溜める(起動はしない)", async () => {

@@ -12,7 +12,7 @@ paths:
 
 - `~/.claude/` の下に書かない。同梱のプラグインは、アプリが起こしたセッションにだけ Agent SDK の `plugins` で渡す。
 - エージェントにもリードにも許可のモードを渡さない。
-- アプリの状態は `infra/config` の `appSupportDir()` の下だけに置く。リポジトリの中にアプリのファイルを書かない。
+- アプリの状態は `infra/config` の `appSupportDir()` の下だけに置く。リポジトリの中にアプリのファイルを書かない。例外は鍵の置き場所で、`config.remoteDir()` の先に置く(Windows では別の親)。
 
 ### git と gh
 
