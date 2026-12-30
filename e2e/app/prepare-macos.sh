@@ -15,8 +15,32 @@ mkdir -p "${dist}/macos"
 
 if [ $# -gt 0 ]; then
   mount="$(mktemp -d)"
-  hdiutil attach "$1" -nobrowse -readonly -mountpoint "$mount" >/dev/null
-  trap 'hdiutil detach "$mount" -force >/dev/null; rmdir "$mount"' EXIT
+  # mktemp は /var/... を返すが、attach の出力は /private/var/... になる
+  resolved="$(cd "$mount" && pwd -P)"
+  attached="$(hdiutil attach "$1" -nobrowse -readonly -mountpoint "$mount")"
+
+  # CI で Resource busy で外せないことがあるので、間をおいてやり直す。外せるかどうかで終了コードは変えない
+  detach() {
+    local status=$? target attempt
+    # ボリュームだけ外れて装置の取り出しに失敗すると、次からはマウント先で指せないので、装置を指す。
+    # 装置は、自分の attach だと分かる行(マウント先が自分の作ったもの)からだけ取る
+    target="$(awk -F '\t' -v mount="$mount" -v resolved="$resolved" \
+      '($NF == mount || $NF == resolved) && match($1, /^\/dev\/disk[0-9]+/) { print substr($1, 1, RLENGTH); exit }' \
+      <<<"$attached")" || true
+    target="${target:-$mount}"
+    for attempt in 1 2 3 4 5; do
+      if hdiutil detach "$target" -force >/dev/null; then
+        break
+      elif [ "$attempt" -lt 5 ]; then
+        sleep 3
+      else
+        echo "警告: ${target} を外せませんでした。手で外すには: hdiutil detach '${target}' -force" >&2
+      fi
+    done
+    rmdir "$mount" || true
+    exit "$status"
+  }
+  trap detach EXIT
   ditto "${mount}/tsumugi.app" "$app"
 else
   built="${here}/../../backend/build/stable-macos-arm64/tsumugi.app"

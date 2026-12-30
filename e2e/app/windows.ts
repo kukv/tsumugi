@@ -53,6 +53,19 @@ async function waitForPort(home: string): Promise<void> {
   }
 }
 
+// 画面の読み込みが expect の既定の 15 秒より遅いことがあるので、ここで長めに待つ。
+// 出なくても投げない。投げると Connection が返らず、画面の写真と要素の一覧が残らない(シナリオの最初の確認が落とす)
+async function waitForScreen(page: Page, connected: number): Promise<void> {
+  const log = (what: string) => console.log(`つないでから ${((Date.now() - connected) / 1000).toFixed(1)} 秒: ${what}`);
+  try {
+    // main は初回の設定の画面とふだんの画面にあり、読み込み中とエラーの表示には無い
+    await expect(page.getByRole("main")).toBeVisible({ timeout: startTimeoutMs });
+    log("画面が出た");
+  } catch (e) {
+    log(`画面が出ない: ${e instanceof Error ? e.message : String(e)}`);
+  }
+}
+
 function appEnv(home: string): Record<string, string> {
   const env = isolatedEnv(home);
   const inherited = Object.keys(env).filter((key) => key.toUpperCase() === "PATH");
@@ -114,8 +127,10 @@ export const windows: Platform = {
   connect: async (pid, home) => {
     await waitForPort(home);
     const browser = await chromium.connectOverCDP(endpoint);
+    const connected = Date.now();
     const context = browser.contexts()[0];
     const page = context.pages()[0] ?? (await context.waitForEvent("page"));
+    await waitForScreen(page, connected);
     return {
       screen: screenOf(page),
       quit: async () => {
