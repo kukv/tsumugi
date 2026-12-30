@@ -14,3 +14,11 @@ export interface Repository {
   // 1 件を消す。無ければ何もしない。
   removePeer(f: Fingerprint): Promise<void>;
 }
+
+// 鍵の置き場所を使ってよいのは、同時に 1 つの tsumugi だけにする錠。
+export interface Lock {
+  // 取れたら true。別の tsumugi が持っていれば false。すでに持っていれば true。
+  acquire(): Promise<boolean>;
+  // 外す。持っていなければ何もしない。
+  release(): Promise<void>;
+}
