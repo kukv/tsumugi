@@ -274,16 +274,6 @@ describe("壊れていたら、読むのも保存も削除も投げ、何も書�
     mkdirSync(path.join(dir, name));
     await refuses(dir, `${name} を読めません: ${readCode(path.join(dir, name))}`);
   });
-
-  // 「無い」とみなすと、saveIdentity と savePeer がリンクを新しいファイルで置き換える
-  test.skipIf(!canLink).each(["identity.json", "peers.json"])("%s が行き先の無いリンク", async (name) => {
-    const dir = write(name === "peers.json" ? { "identity.json": good["identity.json"] } : {});
-    const link = path.join(dir, name);
-    const target = path.join(dir, "..", "gone");
-    symlinkSync(target, link, "file");
-    await refuses(dir, `${name} を読めません: ${readCode(link)}`);
-    expect(existsSync(target)).toBe(false);
-  });
 });
 
 test("相手の一覧が 0 件なら、鍵が無くても空として読む", async () => {
@@ -359,8 +349,8 @@ test.each(["writeFile", "rename"] as const)("%s に失敗したら投げ、前�
         }),
   });
   const what = { writeFile: "を書けません", rename: "を置き換えられません" }[op];
-  await expect(failing.savePeer(joiner)).rejects.toThrow(new Error(`peers.json ${what}: disk full`));
-  await expect(failing.removePeer(fpA)).rejects.toThrow(new Error(`peers.json ${what}: disk full`));
+  await expect(failing.savePeer(joiner)).rejects.toThrow(new Error(`peers.json ${what}: 不明`));
+  await expect(failing.removePeer(fpA)).rejects.toThrow(new Error(`peers.json ${what}: 不明`));
   expect(await repo(dir).load()).toEqual({ identity: own, peers: [host] });
   // 残った一時ファイルがあっても、次の保存は通る
   await repo(dir).savePeer(joiner);
@@ -373,7 +363,7 @@ test.each(["writeFile", "rename"] as const)("%s に失敗したら投げ、前�
       throw new Error("disk full");
     },
   });
-  await expect(first.saveIdentity(own)).rejects.toThrow(new Error(`identity.json ${what}: disk full`));
+  await expect(first.saveIdentity(own)).rejects.toThrow(new Error(`identity.json ${what}: 不明`));
   expect(await repo(empty).load()).toEqual({ identity: undefined, peers: [] });
 });
 
@@ -384,7 +374,7 @@ async function cannotWrite(dir: string) {
   expect(err).not.toBeInstanceOf(DomainError);
   const { message, cause } = err as Error;
   expect(cause).toBeInstanceOf(Error);
-  expect(message).toBe(`identity.json を書けません: ${(cause as Error).message}`);
+  expect(message).toBe(`identity.json を書けません: ${String((cause as NodeJS.ErrnoException).code)}`);
 }
 
 test.skipIf(!canDeny)("フォルダを作れなければ、書けないと投げる", async () => {
@@ -402,6 +392,170 @@ test("残った一時ファイルを消せなければ、書けないと投げ�
   const dir = remoteDir();
   mkdirSync(path.join(dir, "identity.json.tmp"), { recursive: true });
   await cannotWrite(dir);
+});
+
+const mode = (p: string) => statSync(p).mode & 0o777;
+const stored = () => ({ "identity.json": identityJSON(), "peers.json": peersJSON(toStored), "lock.db": "" });
+const toStored = { fingerprint: fpA, name: "windows-pc", side: "host" };
+
+// 4 つの操作。
+const operations = (r: ReturnType<typeof repo>) => [
+  () => r.load(),
+  () => r.saveIdentity(other),
+  () => r.savePeer(joiner),
+  () => r.removePeer(fpA),
+];
+
+async function allRefuse(r: ReturnType<typeof repo>, message: string) {
+  for (const op of operations(r)) {
+    const err = await failure(op());
+    expect(err).toBeInstanceOf(Error);
+    expect(err).not.toBeInstanceOf(DomainError);
+    expect((err as Error).message).toBe(message);
+  }
+}
+
+// Windows では権限に触れない
+describe.skipIf(process.platform === "win32")("読むときの権限", () => {
+  // フォルダを 0755、ファイルを 0644 にした置き場所
+  function open(files: Record<string, string>): string {
+    const dir = write(files);
+    chmodSync(dir, 0o755);
+    for (const name of Object.keys(files)) chmodSync(path.join(dir, name), 0o644);
+    return dir;
+  }
+
+  test("広い権限は、読むだけでもフォルダを 0700、ファイルを 0600 に直す", async () => {
+    const dir = open(stored());
+    expect(await repo(dir).load()).toEqual({ identity: own, peers: [host] });
+    expect(mode(dir)).toBe(0o700);
+    for (const name of Object.keys(stored())) expect(mode(path.join(dir, name))).toBe(0o600);
+  });
+
+  test("直っていれば、権限を変えない", async () => {
+    const dir = write(stored());
+    chmodSync(dir, 0o700);
+    const changed: string[] = [];
+    const r = new RemotePeersRepository(abs(dir), nodeFileOps, async (p) => {
+      changed.push(p);
+    });
+    await r.load();
+    expect(changed).toEqual([]);
+  });
+
+  // 読んでいれば「壊れています」になる中身にする
+  test.each([
+    ["鍵の置き場所の", ""],
+    ["identity.json の", "identity.json"],
+  ])("%s権限を直せなければ、読まずに投げる", async (label, name) => {
+    const dir = write({ "identity.json": "broken" });
+    chmodSync(dir, name === "" ? 0o755 : 0o700);
+    chmodSync(path.join(dir, "identity.json"), 0o644);
+    const r = new RemotePeersRepository(abs(dir), nodeFileOps, async (p) => {
+      throw Object.assign(new Error(`EPERM: operation not permitted, chmod '${p}'`), { code: "EPERM" });
+    });
+    await allRefuse(r, `${label}権限を直せません: EPERM`);
+  });
+});
+
+describe("リンクは断る", () => {
+  const files = ["identity.json", "peers.json", "lock.db"];
+  // フォルダへのリンク。Windows では junction(権限が要らない)
+  const linkDir = (target: string, link: string) => symlinkSync(target, link, "junction");
+
+  test("フォルダがリンクなら断り、リンク先の中身も権限も一覧も変えない", async () => {
+    const real = write(stored());
+    chmodSync(real, 0o755);
+    const link = path.join(path.dirname(real), "link");
+    linkDir(real, link);
+    const before = { entries: snapshot(real), mode: mode(real) };
+    await allRefuse(repo(link), "鍵の置き場所がリンクになっています");
+    expect({ entries: snapshot(real), mode: mode(real) }).toEqual(before);
+  });
+
+  test.skipIf(!canLink).each(files)("%s がリンクなら断り、何も変えない", async (name) => {
+    const all = stored();
+    const dir = write(all);
+    const target = path.join(path.dirname(dir), "target");
+    writeFileSync(target, all[name as keyof typeof all]);
+    rmSync(path.join(dir, name));
+    symlinkSync(target, path.join(dir, name), "file");
+    // ほかの広い権限も直さない
+    chmodSync(dir, 0o755);
+    chmodSync(target, 0o644);
+    const others = files.filter((f) => f !== name).map((f) => path.join(dir, f));
+    for (const p of others) chmodSync(p, 0o644);
+    const paths = [dir, target, ...others];
+    const state = () => ({ entries: snapshot(dir), target: readFileSync(target, "utf8"), modes: paths.map(mode) });
+    const before = state();
+    await allRefuse(repo(dir), `${name} がリンクになっています`);
+    expect(state()).toEqual(before);
+  });
+
+  test("行き先の無いフォルダのリンクを断り、行き先を作らない", async () => {
+    const link = remoteDir();
+    const target = path.join(path.dirname(link), "gone");
+    linkDir(target, link);
+    await allRefuse(repo(link), "鍵の置き場所がリンクになっています");
+    expect(existsSync(target)).toBe(false);
+  });
+
+  // 「無い」とみなすと、saveIdentity と savePeer がリンクを新しいファイルで置き換える
+  test.skipIf(!canLink).each(files)("%s が行き先の無いリンクでも断る", async (name) => {
+    const dir = write({});
+    const target = path.join(dir, "..", "gone");
+    symlinkSync(target, path.join(dir, name), "file");
+    await allRefuse(repo(dir), `${name} がリンクになっています`);
+    expect(existsSync(target)).toBe(false);
+  });
+
+  test("親のフォルダがリンクなのは、今までどおり使える", async () => {
+    const parent = tempDir();
+    const link = path.join(tempDir(), "parent");
+    linkDir(parent, link);
+    const dir = path.join(link, "keys");
+    await repo(dir).saveIdentity(own);
+    await repo(dir).savePeer(host);
+    expect(await repo(dir).load()).toEqual({ identity: own, peers: [host] });
+  });
+});
+
+test("OS の失敗の文は、前置きと番号だけで、パスも鍵も名前もアドレスも入らない", async () => {
+  const dir = remoteDir();
+  await repo(dir).saveIdentity(own);
+  await repo(dir).savePeer(joiner);
+  const osError = (code: string, p: string) => Object.assign(new Error(`${code}: failed, '${p}'`), { code });
+  const failing = (op: "writeFile" | "rename", code: string) =>
+    repo(dir, {
+      ...nodeFileOps,
+      [op]: async (p: string) => {
+        throw osError(code, p);
+      },
+    });
+  const blocked = write({ "identity.json": identityJSON() });
+  mkdirSync(path.join(blocked, "peers.json"));
+  const fresh = remoteDir();
+  const cases: [Promise<unknown>, string][] = [
+    [repo(blocked).load(), `peers.json を読めません: ${readCode(path.join(blocked, "peers.json"))}`],
+    [failing("writeFile", "ENOSPC").savePeer(host), "peers.json を書けません: ENOSPC"],
+    [failing("rename", "EACCES").removePeer(fpB), "peers.json を置き換えられません: EACCES"],
+    [
+      repo(fresh, {
+        ...nodeFileOps,
+        writeFile: async (p) => {
+          throw osError("EROFS", p);
+        },
+      }).saveIdentity(own),
+      "identity.json を書けません: EROFS",
+    ],
+  ];
+  for (const [op, message] of cases) {
+    const err = await failure(op);
+    expect((err as Error).message).toBe(message);
+    for (const needle of [dir, blocked, fresh, own.key, "mac-pc", "192.0.2.10"]) {
+      expect((err as Error).message).not.toContain(needle);
+    }
+  }
 });
 
 test("並べて呼んだ保存と削除は、呼んだ順に効く", async () => {

@@ -1,6 +1,7 @@
 // 別の PC とつなぐ鍵(identity.json)と、覚えた相手(peers.json)の保存。
 // 投げるエラーの文と cause に、鍵、証明書、相手の名前とアドレス、ファイルの中身を入れない。
 // JSON.parse、zod、node:crypto のエラーは入力を含みうるので、cause にしない。
+// message にはパスも入れない(OS の失敗は、前置きと番号だけにする)。
 import { createPrivateKey, X509Certificate } from "node:crypto";
 import { chmod, lstat, mkdir, readFile, rm } from "node:fs/promises";
 import { z } from "zod";
@@ -9,11 +10,52 @@ import type { Identity } from "../../app/remote/transport";
 import { ConflictError } from "../../domain/errors";
 import type * as fspath from "../../domain/fspath/fspath";
 import * as remote from "../../domain/remote/remote";
-import { code, type FileOps, nodeFileOps, replaceFile, wrap } from "./files";
+import { code, type FileOps, nodeFileOps, replaceFile } from "./files";
 import * as schema from "./schema";
 
 const identityFile = "identity.json";
 const peersFile = "peers.json";
+export const lockFile = "lock.db";
+
+export type SetMode = (path: string, mode: number) => Promise<void>;
+
+// OS の失敗の文はパスが入るので、前置きと番号だけにする。
+function osError(prefix: string, e: unknown): Error {
+  const c = code(e);
+  return new Error(`${prefix}: ${typeof c === "string" ? c : "不明"}`, { cause: e });
+}
+
+// 鍵の置き場所を使う前の確かめ。フォルダか中のファイルがリンク(junction も)なら、何も変えずに投げる。
+// Windows 以外では、あるものの権限を、フォルダは 0700、ファイルは 0600 に直す。直せなければ投げる。
+export async function secureRemoteDir(dir: fspath.Abs, setMode: SetMode = chmod): Promise<void> {
+  // label は文の頭。ファイル名のあとは空白を入れる
+  const targets = [
+    { label: "鍵の置き場所", path: dir.toString(), mode: 0o700 },
+    ...[identityFile, peersFile, lockFile].map((n) => ({ label: `${n} `, path: dir.join(n).toString(), mode: 0o600 })),
+  ];
+  const found = [];
+  for (const t of targets) {
+    let info;
+    try {
+      info = await lstat(t.path);
+    } catch (e) {
+      if (code(e) === "ENOENT") continue;
+      throw osError(`${t.label}を読めません`, e);
+    }
+    if (info.isSymbolicLink()) throw new Error(`${t.label}がリンクになっています`);
+    found.push({ ...t, info });
+  }
+  if (process.platform === "win32") return;
+  for (const t of found) {
+    // ファイルの位置にフォルダがあるなど、種類が違えば触らない(読み書きで失敗する)
+    if (t.info.isDirectory() !== (t.mode === 0o700) || (t.info.mode & 0o777) === t.mode) continue;
+    try {
+      await setMode(t.path, t.mode);
+    } catch (e) {
+      throw osError(`${t.label}の権限を直せません`, e);
+    }
+  }
+}
 
 // identity.json の version を除いた中身。
 const identityRow = z.object({ key: z.string(), cert: z.string() });
@@ -83,15 +125,17 @@ function checkPair(i: Identity): void {
 type State = { readonly identity: Identity | undefined; readonly entries: readonly PeerEntry[] };
 
 // RemotePeersRepository は app/remote の Repository の実装。dir は remote/ のフォルダ。
-// どの操作も先に全部を読み、壊れていれば何も書かずに投げる。
+// どの操作も先にリンクと権限を確かめてから全部を読み、壊れていれば何も書かずに投げる。
 export class RemotePeersRepository implements appremote.Repository {
   private readonly dir: fspath.Abs;
   private readonly io: FileOps;
+  private readonly setMode: SetMode;
   private tail: Promise<unknown> = Promise.resolve();
 
-  constructor(dir: fspath.Abs, io: FileOps = nodeFileOps) {
+  constructor(dir: fspath.Abs, io: FileOps = nodeFileOps, setMode: SetMode = chmod) {
     this.dir = dir;
     this.io = io;
+    this.setMode = setMode;
   }
 
   load(): Promise<appremote.Saved> {
@@ -144,22 +188,18 @@ export class RemotePeersRepository implements appremote.Repository {
     return this.dir.join(name).toString();
   }
 
-  // ファイルが無ければ undefined。行き先の無いリンクは「無い」にしない(新しい鍵や記録で置き換えてしまう)。
+  // ファイルが無ければ undefined。行き先の無いリンクは、先の secureRemoteDir が断る。
   private async readText(name: string): Promise<string | undefined> {
     try {
       return await readFile(this.path(name), "utf8");
     } catch (e) {
-      const absent = () =>
-        lstat(this.path(name)).then(
-          () => false,
-          (l: unknown) => code(l) === "ENOENT",
-        );
-      if (code(e) === "ENOENT" && (await absent())) return undefined;
-      throw new Error(`${name} を読めません: ${String(code(e))}`, { cause: e });
+      if (code(e) === "ENOENT") return undefined;
+      throw osError(`${name} を読めません`, e);
     }
   }
 
   private async read(): Promise<State> {
+    await secureRemoteDir(this.dir, this.setMode);
     const identityText = await this.readText(identityFile);
     let identity: Identity | undefined;
     if (identityText !== undefined) {
@@ -188,8 +228,21 @@ export class RemotePeersRepository implements appremote.Repository {
       // 前に落ちて残った一時ファイルは権限が広いことがあるので、消してから作る
       await rm(`${this.path(name)}.tmp`, { force: true });
     } catch (e) {
-      throw wrap(`${name} を書けません`, e);
+      throw osError(`${name} を書けません`, e);
     }
-    await replaceFile(this.io, this.path(name), JSON.stringify(value), name);
+    let renaming = false;
+    const io: FileOps = {
+      writeFile: this.io.writeFile,
+      rename: (from, to) => {
+        renaming = true;
+        return this.io.rename(from, to);
+      },
+    };
+    try {
+      await replaceFile(io, this.path(name), JSON.stringify(value), name);
+    } catch (e) {
+      // replaceFile の文には OS の文(パス入り)が入るので、OS のエラーから作り直す
+      throw osError(`${name} を${renaming ? "置き換えられません" : "書けません"}`, (e as Error).cause);
+    }
   }
 }
