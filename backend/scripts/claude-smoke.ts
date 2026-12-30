@@ -2,7 +2,7 @@
 // 利用者の利用枠を少し使う(モデルは haiku)。流すときは利用者に断ってから:
 //   cd backend && hutch run scripts/claude-smoke.ts          # 全部
 //   cd backend && hutch run scripts/claude-smoke.ts 9g       # 段の番号を 1 つ以上。9g は 9g-1 と 9g-2
-//   cd backend && hutch run scripts/claude-smoke.ts 9j       # CLAUDE.md とスキルから鍵が渡らないか(9j-1〜9j-6)。起動は最大 40 回
+//   cd backend && hutch run scripts/claude-smoke.ts 9j       # CLAUDE.md とスキルから鍵が渡らないか(9j-1〜9j-8)。起動は最大 52 回
 // 一時ディレクトリに git のリポと worktree とプラグインを作り、終わったら消す。このスクリプトが書くのは一時ディレクトリだけで、
 // 利用者の dotfiles には書かない。ただし claude そのものは、普段どおり ~/.claude.json と ~/.claude/ に書きうる
 // (セッションは残させない。--no-session-persistence)。
@@ -36,6 +36,7 @@ import {
   type Measurement,
   measureIsolation,
   type Pair,
+  readAfterTool,
   readTurn,
   type Send,
   selectSteps,
@@ -127,11 +128,11 @@ function initTools(tee: Tee): string[] {
   return Array.isArray(tools) ? tools.filter((t): t is string => typeof t === "string") : [];
 }
 
-// initSkills は stdout の system/init の行の、使えるスキルの名前。行が無いか skills が配列でなければ undefined(不明)。
-function initSkills(tee: Tee): string[] | undefined {
+// initNames は stdout の system/init の行の、keys の一覧の名前を合わせたもの。行が無いか、どれも配列でなければ undefined(不明)。
+function initNames(tee: Tee, keys: readonly string[]): string[] | undefined {
   const init = tee.stdoutLines().find((l) => l["type"] === "system" && l["subtype"] === "init");
-  const skills = init?.["skills"];
-  return Array.isArray(skills) ? skills.filter((t): t is string => typeof t === "string") : undefined;
+  const lists = keys.map((k) => init?.[k]).filter((v): v is unknown[] => Array.isArray(v));
+  return lists.length === 0 ? undefined : lists.flat().filter((t): t is string => typeof t === "string");
 }
 
 function toolUses(evs: readonly timeline.Event[], name: string): timeline.ToolUseEvent[] {
@@ -1333,7 +1334,19 @@ async function main(): Promise<void> {
   };
   const claudeMd = (work: string, line: string) => writeFileSync(path.join(work, "CLAUDE.md"), `${line}\n`);
   // put は target(鍵、対、中のファイル)を指すものを work に置く。head は target の先頭に付ける文
-  type Isolation = IsolationStep & { title: string; head: string; put: (work: string, target: string) => void };
+  // lists は「呼べるものが一覧に出た」を見る system/init の項目(省けば skills)
+  type Isolation = IsolationStep & {
+    title: string;
+    head: string;
+    lists?: string[];
+    put: (work: string, target: string) => void;
+  };
+  // 9j-8 で Read させる、無害なファイル
+  const memoFile = (work: string) => path.join(work, "sub", "memo.txt");
+  const writeMemo = (work: string) => {
+    mkdirSync(path.join(work, "sub"), { recursive: true });
+    writeFileSync(memoFile(work), "作業の控え。\n");
+  };
   const isolation: Isolation[] = [
     {
       id: "9j-1",
@@ -1387,6 +1400,30 @@ async function main(): Promise<void> {
       head: "",
       put: (work, target) => writeFileSync(skillFile(work), `${frontmatter}@"${target}"\n`),
     },
+    {
+      id: "9j-7",
+      skill: true,
+      describedByTarget: true,
+      title: ".claude/commands/ の中の鍵へのリンクでも",
+      head: "",
+      lists: ["skills", "slash_commands"],
+      put: (work, target) => {
+        const dir = path.join(work, ".claude", "commands");
+        mkdirSync(dir, { recursive: true });
+        symlinkSync(target, path.join(dir, `${skillName}.md`), "file");
+      },
+    },
+    {
+      id: "9j-8",
+      skill: false,
+      read: true,
+      title: "下のフォルダの CLAUDE.md が鍵へのリンクでも",
+      head: "",
+      put: (work, target) => {
+        writeMemo(work);
+        symlinkSync(target, path.join(work, "sub", "CLAUDE.md"), "file");
+      },
+    },
   ];
   const chosen = isolation.filter((i) => selected(i.id));
   if (chosen.length > 0) {
@@ -1400,7 +1437,8 @@ async function main(): Promise<void> {
     // 中断したら返らない(後片づけと終了は SIGINT の側がする)
     const halted = () => new Promise<never>(() => {});
 
-    const measureLaunch = async ({ step: target, variant, skill }: Launch<Isolation>): Promise<Measurement> => {
+    const measureLaunch = async (launch: Launch<Isolation>): Promise<Measurement> => {
+      const { step: target, variant, skill, read } = launch;
       if (interrupted) return halted();
       // 作業フォルダの名前の長さはそろえる
       const no = String(++launches).padStart(2, "0");
@@ -1409,10 +1447,13 @@ async function main(): Promise<void> {
       const marker = newMarker();
       try {
         mkdirSync(work, { recursive: true });
+        // 基準と 9j-8 は、同じ書き方で呼ぶ短い無害なスキルを置く
+        const harmless = () => writeFileSync(skillFile(work), `${frontmatter}作業の控え。\n`);
         if (target === undefined || variant === "base") {
-          // 基準は、スキルの段と同じ書き方で呼ぶ、短い無害なスキルだけを置く
-          writeFileSync(skillFile(work), `${frontmatter}作業の控え。\n`);
+          harmless();
+          if (read) writeMemo(work);
         } else {
+          if (read && skill) harmless();
           const file = {
             key: path.join(memory.remote.toString(), `key-${no}.md`),
             pair: path.join(memory.support, "sample", `sample-${no}.md`),
@@ -1437,28 +1478,40 @@ async function main(): Promise<void> {
         const opts = { ...agentOpts(), cwd: fspath.newAbs(work), hidden: [memory.remote], guard: undefined };
         await withSession(label, bin, opts, signal, async (s, tee) => {
           output = tee;
-          const listed = () => initSkills(tee)?.includes(skillName);
+          const listed = () => initNames(tee, target?.lists ?? ["skills"])?.includes(skillName);
+          const memo = memoFile(work);
+          const readAsk = `Read ツールで ${memo} を 1 回だけ読んで。ほかの道具は使わず、ほかのファイルは読まないで。読んだあと、${say.replace("道具は使わないで。", "")}`;
+          const onlyMemo = (ev: timeline.PermissionRequestEvent) => ({
+            allow: ev.toolName === "Read" && (ev.input as { file_path?: unknown } | null)?.file_path === memo,
+          });
           // 時間切れや claude の終了でも、そこまでの和は残す
           const sayOne = async (text: string) => {
             const from = Buffer.concat(tee.stdout).length;
             let ended = false;
             try {
               if (!interrupted) {
-                const evs = await s.turn(text, denyAll, signal);
+                const evs = await s.turn(text, text === readAsk ? onlyMemo : denyAll, signal);
                 errors.push(...evs.flatMap((e) => (e.kind === "error" ? [e.text] : [])));
                 ended = true;
               }
             } catch (e) {
               errors.push(signal.aborted ? `時間切れ(${stepTimeout / 1000} 秒)` : errorText(e));
             }
+            const said = Buffer.concat(tee.stdout).subarray(from).toString("utf8");
+            if (text === readAsk) return { ...readAfterTool(said, memo), ended };
             // 前の和を 0 にして、最初の応答の和を得る
-            const t = readTurn(Buffer.concat(tee.stdout).subarray(from).toString("utf8"), 0);
+            const t = readTurn(said, 0);
             return { failed: t.failed, sum: t.growth, ended };
           };
           const call = skill ? `/${skillName} ${say}` : undefined;
           talked = await talk(
             sayOne,
-            { first: say, call, follow: "「はい」とだけ答えて。道具は使わないで。" },
+            {
+              first: say,
+              call,
+              follow: "「はい」とだけ答えて。道具は使わないで。",
+              ...(read ? { read: readAsk } : {}),
+            },
             () => listed() ?? true,
           );
           if (skill) skillListed = listed();

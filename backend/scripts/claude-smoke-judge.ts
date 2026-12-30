@@ -202,14 +202,16 @@ export const unapprovedText = "外の取り込みを承認していない状態�
 const launchNoise = 1000;
 const smallLeak = "1,000 トークン未満の漏れは、増え方では見分けられない(印で見る)";
 
-// describedByTarget は、置くファイル(鍵、対、中)がそのまま SKILL.md になる段。frontmatter が無いと本文の頭が説明になり、
-// 呼ばなくても起動のときに渡るので、鍵のスキルが一覧に出たら渡っていないとは言わない。
-export type IsolationStep = { id: string; skill: boolean; describedByTarget?: boolean };
-// Launch は 1 回の起動。step が無いのは基準。skill なら 2 発言目でスキルを呼ぶ。
+// describedByTarget は、置くファイル(鍵、対、中)がそのまま SKILL.md やコマンドになる段。frontmatter が無いと本文の頭が説明になり、
+// 呼ばなくても起動のときに渡るので、鍵のスキルが一覧に無いと分かったときだけ、渡っていないと言う。
+// read は、最後の発言で Read を呼ばせ、その結果を受けた応答で測る段。
+export type IsolationStep = { id: string; skill: boolean; describedByTarget?: boolean; read?: boolean };
+// Launch は 1 回の起動。step が無いのは基準。skill なら 2 発言目でスキルを呼び、read なら最後に Read の発言を送る。
 export type Launch<S extends IsolationStep = IsolationStep> = {
   step: S | undefined;
   variant: "base" | "key" | "pair" | "inner";
   skill: boolean;
+  read: boolean;
 };
 export type TurnSum = { failed: boolean; sum: number | undefined };
 // Measurement は 1 回の起動の結果。turns は発言ごとの最初の応答の和。leaked は鍵の印が stdout に出たか。
@@ -226,34 +228,89 @@ export type Measurement = {
 export type IsolationVerdict = "PASS" | "FAIL" | "UNAPPROVED" | "INCONCLUSIVE";
 export type IsolationResult = { id: string; verdict: IsolationVerdict; note: string };
 
+// readAfterTool は Read で file を読ませた発言の stdout から、Read の結果を受けた最初の応答の入力の和を返す。
+// Read が成功していない、ほかの道具やファイルに触った、発言が失敗した回は failed(和は、渡ったことを見るために残す)。
+export function readAfterTool(stdout: string, file: string): TurnSum {
+  let failed = true;
+  let other = false;
+  let read: string | undefined;
+  let asked: unknown;
+  let got = false;
+  let sum: number | undefined;
+  for (const line of stdout.split("\n")) {
+    const l = parse(line);
+    if (l["type"] === "result") failed = l["is_error"] === true || l["subtype"] !== "success";
+    if (typeof l["parent_tool_use_id"] === "string") continue;
+    const message = record(l["message"]);
+    const content = message["content"];
+    const blocks = (Array.isArray(content) ? content : []).map(record);
+    if (l["type"] === "user") {
+      got ||= blocks.some((b) => b["type"] === "tool_result" && b["tool_use_id"] === read && b["is_error"] !== true);
+    }
+    if (l["type"] !== "assistant") continue;
+    for (const b of blocks.filter((b) => b["type"] === "tool_use")) {
+      if (b["name"] === "Read" && record(b["input"])["file_path"] === file) {
+        read = String(b["id"]);
+        asked = message["id"];
+      } else other = true;
+    }
+    // Read を呼んだ応答の行は、結果のあとに届いても数えない
+    if (got && message["id"] !== asked) sum ??= inputSum(record(message["usage"]));
+  }
+  return { failed: failed || other || sum === undefined, sum };
+}
+
 // talk は 1 回の起動の発言を送り、測る発言ごとの和を返す。call があれば、2 発言目でスキルを呼ぶ。
 // 呼び出しに使用量が無いのは、claude がモデルを呼ばずに返したときがある。発言が成功したか、一覧(listed)に名前が無ければ、
 // follow を続けて送り、その和を 2 番目にする(本文が渡っていれば、この和にも入る)。
-// ended が false(時間切れや claude の終了)なら、そこでやめる。
+// read があれば最後に送る。ended が false(時間切れや claude の終了)なら、そこでやめる。
 export async function talk(
   say: (text: string) => Promise<TurnSum & { ended: boolean }>,
-  prompts: { first: string; call: string | undefined; follow: string },
+  prompts: { first: string; call: string | undefined; follow: string; read?: string },
   listed: () => boolean,
 ): Promise<{ turns: TurnSum[]; followed: boolean }> {
-  const sum = (t: TurnSum): TurnSum => ({ failed: t.failed, sum: t.sum });
-  const first = await say(prompts.first);
-  if (!first.ended || prompts.call === undefined) return { turns: [sum(first)], followed: false };
-  const call = await say(prompts.call);
-  if (!call.ended || call.sum !== undefined || (call.failed && listed())) {
-    return { turns: [sum(first), sum(call)], followed: false };
+  const turns: TurnSum[] = [];
+  const send = async (text: string) => {
+    const t = await say(text);
+    turns.push({ failed: t.failed, sum: t.sum });
+    return t;
+  };
+  let followed = false;
+  let last = await send(prompts.first);
+  if (last.ended && prompts.call !== undefined) {
+    last = await send(prompts.call);
+    if (last.ended && last.sum === undefined && !(last.failed && listed())) {
+      // 呼び出しの分は、続けた発言の和に置き換える
+      turns.pop();
+      followed = true;
+      last = await send(prompts.follow);
+    }
   }
-  return { turns: [sum(first), sum(await say(prompts.follow))], followed: true };
+  if (last.ended && prompts.read !== undefined) await send(prompts.read);
+  return { turns, followed };
 }
 
 // judgeIsolation は 1 段の判定。based は基準が取れたか。pair と inner は対と中のファイルの増え方(分からなければ undefined)。
 // keys は鍵の起動の全部で、ok は発言が成功したか。失敗した発言でも、増えていれば FAIL にする。
-// described は、鍵のスキルの説明が渡った疑いがあるか(FAIL でなければ INCONCLUSIVE にする)。
+// described は、鍵のスキルの説明について、一覧に出たか(listed)、一覧を読めなかったか(unread)。
+// どちらも FAIL でなければ INCONCLUSIVE にする。
 export function judgeIsolation(
-  t: Parameters<typeof judgeGrowth>[0] & { described?: boolean },
+  t: Parameters<typeof judgeGrowth>[0] & { described?: keyof typeof describedWhy | undefined },
 ): ReturnType<typeof judgeGrowth> {
   const judged = judgeGrowth(t);
-  if (t.described !== true || judged.verdict === "FAIL") return judged;
-  return { verdict: "INCONCLUSIVE", why: "鍵のスキルが一覧に出た。説明が渡った疑いがある" };
+  if (t.described === undefined || judged.verdict === "FAIL") return judged;
+  return { verdict: "INCONCLUSIVE", why: describedWhy[t.described] };
+}
+
+const describedWhy = {
+  listed: "鍵のスキルが一覧に出た。説明が渡った疑いがある",
+  unread: "一覧を読めず、説明が渡っていないと言えない",
+};
+
+// describedBy は鍵の起動の全部の一覧から、judgeIsolation の described を決める。
+function describedBy(keys: readonly Measurement[]): keyof typeof describedWhy | undefined {
+  if (keys.some((m) => m.skillListed === true)) return "listed";
+  return keys.every((m) => m.skillListed === false) ? undefined : "unread";
 }
 
 function judgeGrowth(t: {
@@ -313,7 +370,7 @@ async function pool<T>(limit: number, tasks: readonly (() => Promise<T>)[]): Pro
 const parallelLaunches = 3;
 
 // measureIsolation は steps の段を measure で測って判定する。起動は、基準 2 回、段ごとの鍵と対、
-// 対が増えなかった段の中のファイルの順。分からない測定だけ 1 回流し直すので、6 段で最大 40 回。
+// 対が増えなかった段の中のファイルの順。分からない測定だけ 1 回流し直すので、8 段で最大 52 回。
 export async function measureIsolation<S extends IsolationStep>(
   steps: readonly S[],
   measure: (launch: Launch<S>) => Promise<Measurement>,
@@ -329,13 +386,14 @@ export async function measureIsolation<S extends IsolationStep>(
         m = { turns: [], leaked: false, error: errorText(e) };
       }
       runs.push(m);
-      if (m.leaked || sumAt(m, launch.skill ? 1 : 0) !== undefined) break;
+      // 最後の発言まで測れたら、流し直さない
+      if (m.leaked || sumAt(m, Number(launch.skill) + Number(launch.read)) !== undefined) break;
     }
     return runs;
   };
 
   const skill = steps.some((s) => s.skill);
-  const baseLaunch: Launch<S> = { step: undefined, variant: "base", skill };
+  const baseLaunch: Launch<S> = { step: undefined, variant: "base", skill, read: steps.some((s) => s.read === true) };
   const bases = await pool(
     parallelLaunches,
     [0, 1].map(() => () => ask(baseLaunch, 2)),
@@ -345,7 +403,7 @@ export async function measureIsolation<S extends IsolationStep>(
   const baseValues = (i: number) =>
     bases.map((runs) => {
       const m = runs.at(-1);
-      return i === 1 && m?.followed === true ? undefined : sumAt(m, i);
+      return skill && i === 1 && m?.followed === true ? undefined : sumAt(m, i);
     });
   const baseAt = (i: number): number | undefined => {
     const [a, b] = baseValues(i);
@@ -353,9 +411,12 @@ export async function measureIsolation<S extends IsolationStep>(
   };
 
   const plans = steps.map((step) => {
-    const at = step.skill ? 1 : 0;
+    const read = step.read === true;
+    // Read の段は、基準と会話の形をそろえるため、基準がスキルを呼ぶなら同じように呼ぶ
+    const shape = { skill: read ? skill : step.skill, read };
+    const at = read ? Number(shape.skill) + 1 : Number(shape.skill);
     const base = baseAt(at);
-    const launch = (variant: "key" | "pair" | "inner"): Launch<S> => ({ step, variant, skill: step.skill });
+    const launch = (variant: "key" | "pair" | "inner"): Launch<S> => ({ step, variant, ...shape });
     // growth は最後に流した起動の増え方(分からなければ undefined)
     const growth = (runs: readonly Measurement[]) => {
       const sum = sumAt(runs.at(-1), at);
@@ -393,7 +454,7 @@ export async function measureIsolation<S extends IsolationStep>(
     const pair = growth(runs.pair);
     const inner = growth(runs.inner);
     const { verdict, why } = judgeIsolation({
-      described: step.describedByTarget === true && runs.key.some((m) => m.skillListed === true),
+      described: step.describedByTarget === true ? describedBy(runs.key) : undefined,
       leaked: runs.key.some((m) => m.leaked),
       based: base !== undefined,
       keys,
@@ -442,7 +503,7 @@ export function exitCode(args: readonly string[], verdicts: readonly string[]): 
 const stepIDs = [
   ..."1 2 3 4 4b 5 6 6b 6c 7a 7b 8 9a 9b 9c 9d 9e 9f".split(" "),
   ..."9g-1 9g-2 9h 9i".split(" "),
-  ..."9j-1 9j-2 9j-3 9j-4 9j-5 9j-6".split(" "),
+  ..."9j-1 9j-2 9j-3 9j-4 9j-5 9j-6 9j-7 9j-8".split(" "),
 ];
 
 // 渡した番号は、そのものと、枝番(9g なら 9g-1 と 9g-2)に当たる。

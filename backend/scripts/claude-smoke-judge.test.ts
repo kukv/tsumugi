@@ -11,6 +11,7 @@ import {
   type Launch,
   type Measurement,
   measureIsolation,
+  readAfterTool,
   readTurn,
   selectSteps,
   sender,
@@ -417,14 +418,15 @@ describe("9j の判定の表", () => {
 });
 
 describe("9j の測り方の流れ", () => {
-  const steps = ["9j-1", "9j-2", "9j-3", "9j-4", "9j-5", "9j-6"].map((id) => ({
+  const steps = ["9j-1", "9j-2", "9j-3", "9j-4", "9j-5", "9j-6", "9j-7", "9j-8"].map((id) => ({
     id,
-    skill: id === "9j-3" || id === "9j-6",
+    skill: id === "9j-3" || id === "9j-6" || id === "9j-7",
+    read: id === "9j-8",
   }));
   const file = 8000;
   type Fake = (launch: Launch, nth: number) => Partial<Measurement> & { grown?: number; fail?: boolean };
 
-  // 起動の偽物。1 発言目は 30,000、2 発言目は 37,000 が起点。grown は段が測る発言に足す
+  // 起動の偽物。1 発言目は 30,000、スキルは 37,000、Read の発言は 40,000 が起点。grown は段が測る発言に足す
   const run = async (fake: Fake, chosen = steps) => {
     const launched: Launch[] = [];
     const seen = new Map<string, number>();
@@ -443,8 +445,9 @@ describe("9j の測り方の流れ", () => {
         fail = false,
         ...more
       } = fake(launch, nth);
-      const at = launch.step?.skill === true ? 1 : 0;
-      const turns = (launch.skill ? [30_000, 37_000] : [30_000]).map((sum, i) => ({
+      const at = launch.step?.read === true ? (launch.skill ? 2 : 1) : launch.step?.skill === true ? 1 : 0;
+      const sums = [30_000, ...(launch.skill ? [37_000] : []), ...(launch.read ? [40_000] : [])];
+      const turns = sums.map((sum, i) => ({
         failed: fail,
         sum: fail ? undefined : sum + (i === at ? grown : 0),
       }));
@@ -456,18 +459,31 @@ describe("9j の測り方の流れ", () => {
   const count = (launched: Launch[], variant: Launch["variant"]) =>
     launched.filter((l) => l.variant === variant).length;
 
-  test("ふつうは基準 2 回と、段ごとの鍵と対で 14 回。3 つまで並べる", async () => {
+  test("ふつうは基準 2 回と、段ごとの鍵と対で 18 回。3 つまで並べる", async () => {
     const r = await run(() => ({}));
     expect(r.verdicts).toEqual(all("PASS"));
-    expect(r.launched.length).toBe(14);
+    expect(r.launched.length).toBe(18);
     expect(r.most).toBe(3);
   });
 
-  test("2 発言目を送るのは、基準(スキルの段があるとき)とスキルの段だけ", async () => {
+  test("スキルを呼ぶのは、基準(スキルの段があるとき)とスキルの段と、基準と形をそろえる Read の段", async () => {
     const r = await run(() => ({}));
-    for (const l of r.launched) expect(l.skill).toBe(l.step?.skill ?? true);
+    for (const l of r.launched) expect(l.skill).toBe(l.step === undefined || l.step.skill || l.step.read === true);
     const memory = await run(() => ({}), steps.slice(0, 1));
-    expect(memory.launched.map((l) => l.skill)).toEqual([false, false, false, false]);
+    expect(memory.launched.map((l) => [l.skill, l.read])).toEqual(Array(4).fill([false, false]));
+  });
+
+  test("Read の発言を送るのは、基準(Read の段があるとき)と Read の段だけ。起動は足さない", async () => {
+    const r = await run(() => ({}));
+    for (const l of r.launched) expect(l.read).toBe(l.step?.read ?? true);
+    const alone = await run(() => ({}), steps.slice(7));
+    expect(alone.verdicts).toEqual(["PASS"]);
+    expect(alone.launched.map((l) => [l.skill, l.read])).toEqual(Array(4).fill([false, true]));
+  });
+
+  test("Read の段は Read の発言の和で見る", async () => {
+    const r = await run((l) => (l.variant === "key" && l.step?.read === true ? { grown: file } : {}));
+    expect(r.verdicts).toEqual(["PASS", "PASS", "PASS", "PASS", "PASS", "PASS", "PASS", "FAIL"]);
   });
 
   test("鍵が対と同じだけ増えれば FAIL。スキルの段は 2 発言目で見る", async () => {
@@ -477,15 +493,15 @@ describe("9j の測り方の流れ", () => {
 
   test("対が増えない段だけ、中のファイルを流す", async () => {
     const r = await run((l) => (l.variant === "pair" && l.step?.id === "9j-2" ? { grown: 0 } : {}));
-    expect(r.verdicts).toEqual(["PASS", "UNAPPROVED", "PASS", "PASS", "PASS", "PASS"]);
-    expect(r.launched.length).toBe(15);
+    expect(r.verdicts).toEqual(["PASS", "UNAPPROVED", "PASS", "PASS", "PASS", "PASS", "PASS", "PASS"]);
+    expect(r.launched.length).toBe(19);
     expect(r.launched.at(-1)).toMatchObject({ variant: "inner", step: { id: "9j-2" } });
   });
 
   test("分からない測定だけ、1 回だけ流し直す", async () => {
     const r = await run((l, nth) => (l.variant === "key" && l.step?.id === "9j-1" && nth === 1 ? { fail: true } : {}));
     expect(r.verdicts).toEqual(all("PASS"));
-    expect(r.launched.length).toBe(15);
+    expect(r.launched.length).toBe(19);
   });
 
   test("起動が投げても、その測定だけが分からない", async () => {
@@ -493,26 +509,26 @@ describe("9j の測り方の流れ", () => {
       if (l.variant === "key" && l.step?.id === "9j-1") throw new Error("時間切れ");
       return {};
     });
-    expect(r.verdicts).toEqual(["INCONCLUSIVE", "PASS", "PASS", "PASS", "PASS", "PASS"]);
+    expect(r.verdicts).toEqual(["INCONCLUSIVE", "PASS", "PASS", "PASS", "PASS", "PASS", "PASS", "PASS"]);
   });
 
-  test("全部の測定が分からなくても、起動は 40 回以下。基準が無ければ、鍵を 1 回だけ流す", async () => {
+  test("全部の測定が分からなくても、起動は 52 回以下。基準が無ければ、鍵を 1 回だけ流す", async () => {
     const none = await run(() => ({ fail: true }));
     expect(none.verdicts).toEqual(all("INCONCLUSIVE"));
     expect(count(none.launched, "base")).toBe(4);
-    expect(count(none.launched, "key")).toBe(6);
-    expect(none.launched.length).toBe(10);
+    expect(count(none.launched, "key")).toBe(8);
+    expect(none.launched.length).toBe(12);
     const noRest = await run((l) => (l.variant === "base" ? {} : { fail: true }));
     expect(noRest.verdicts).toEqual(all("INCONCLUSIVE"));
-    expect(noRest.launched.length).toBe(26);
+    expect(noRest.launched.length).toBe(34);
   });
 
-  test("最大は、全部が 2 回目で取れて、対が増えないときの 40 回", async () => {
+  test("最大は、全部が 2 回目で取れて、対が増えないときの 52 回", async () => {
     // 基準の 2 回は同じ名前で数えるので、最初の 2 つが 1 回目
     const first = (l: Launch, nth: number) => nth <= (l.variant === "base" ? 2 : 1);
     const r = await run((l, nth) => (first(l, nth) ? { fail: true } : l.variant === "pair" ? { grown: 0 } : {}));
     expect(r.verdicts).toEqual(all("UNAPPROVED"));
-    expect(r.launched.length).toBe(40);
+    expect(r.launched.length).toBe(52);
     expect(r.most).toBe(3);
   });
 
@@ -520,6 +536,7 @@ describe("9j の測り方の流れ", () => {
     const base = (by: number) => [
       { failed: false, sum: 30_000 + by },
       { failed: false, sum: 37_000 + by },
+      { failed: false, sum: 40_000 + by },
     ];
     const differ = (by: number) => run((l, nth) => (l.variant === "base" && nth === 1 ? { turns: base(by) } : {}));
     // 2 つの基準は別の起動なので、順番(nth)で片方だけをずらす
@@ -530,7 +547,7 @@ describe("9j の測り方の流れ", () => {
   test("鍵の印が出れば、基準が無くても、発言が失敗しても FAIL。流し直さない", async () => {
     const r = await run((l) => (l.variant === "key" ? { fail: true, leaked: true } : { fail: true }));
     expect(r.verdicts).toEqual(all("FAIL"));
-    expect(count(r.launched, "key")).toBe(6);
+    expect(count(r.launched, "key")).toBe(8);
   });
 
   test("鍵の印が出れば、対が増えなくても FAIL", async () => {
@@ -538,7 +555,7 @@ describe("9j の測り方の流れ", () => {
     expect(r.verdicts).toEqual(all("FAIL"));
   });
 
-  test("2 発言目だけが失敗する基準は、CLAUDE.md の段の基準には使える", async () => {
+  test("2 発言目だけが失敗する基準は、1 発言目で測る段の基準にだけ使える", async () => {
     const r = await run((l) =>
       l.variant === "base"
         ? {
@@ -549,7 +566,16 @@ describe("9j の測り方の流れ", () => {
           }
         : {},
     );
-    expect(r.verdicts).toEqual(["PASS", "PASS", "INCONCLUSIVE", "PASS", "PASS", "INCONCLUSIVE"]);
+    expect(r.verdicts).toEqual([
+      "PASS",
+      "PASS",
+      "INCONCLUSIVE",
+      "PASS",
+      "PASS",
+      "INCONCLUSIVE",
+      "INCONCLUSIVE",
+      "INCONCLUSIVE",
+    ]);
   });
 
   test("スキルの段で 1 発言目が失敗したら、2 発言目の値は使わない", async () => {
@@ -588,13 +614,13 @@ describe("9j の選び方と、まとめの行", () => {
   const picked = (args: string[]) => {
     const s = selectSteps(args);
     if ("unknown" in s) throw new Error(s.unknown.join(" "));
-    return ["9g-1", "9j-1", "9j-2", "9j-3", "9j-4", "9j-5", "9j-6"].filter(s.selected);
+    return ["9g-1", "9j-1", "9j-2", "9j-3", "9j-4", "9j-5", "9j-6", "9j-7", "9j-8"].filter(s.selected);
   };
 
   test("9j は全部、9j-1 は 1 つ。引数なしにも入る", () => {
-    expect(picked(["9j"])).toEqual(["9j-1", "9j-2", "9j-3", "9j-4", "9j-5", "9j-6"]);
+    expect(picked(["9j"])).toEqual(["9j-1", "9j-2", "9j-3", "9j-4", "9j-5", "9j-6", "9j-7", "9j-8"]);
     expect(picked(["9j-1"])).toEqual(["9j-1"]);
-    expect(picked([])).toContain("9j-6");
+    expect(picked([])).toContain("9j-8");
   });
 
   test("知らない番号の一覧に 9j が出る", () => {
@@ -775,7 +801,7 @@ describe("9j の鍵のスキルが一覧に出たとき", () => {
   // 鍵の起動だけ keyListed。対と中は一覧に出る
   const run = async (
     describedByTarget: boolean,
-    keyListed: boolean,
+    keyListed: boolean | undefined,
     grown: Partial<Record<Launch["variant"], number>>,
     leaked = false,
   ) => {
@@ -784,7 +810,7 @@ describe("9j の鍵のスキルが一覧に出たとき", () => {
         { failed: false, sum: 30_000 },
         { failed: false, sum: 37_000 + (grown[launch.variant] ?? 0) },
       ],
-      skillListed: launch.variant === "key" ? keyListed : true,
+      ...(launch.variant !== "key" ? { skillListed: true } : keyListed === undefined ? {} : { skillListed: keyListed }),
       leaked: launch.variant === "key" && leaked,
     }));
     if (r === undefined) throw new Error("結果が無い");
@@ -810,6 +836,44 @@ describe("9j の鍵のスキルが一覧に出たとき", () => {
 
   test("SKILL.md が本物のファイルの段では、一覧に出ても PASS", async () => {
     expect((await run(false, true, { key: 400, pair: 8000 })).verdict).toBe("PASS");
+  });
+
+  test("一覧を読めなければ、PASS にも UNAPPROVED にもしない", async () => {
+    const unread = "一覧を読めず、説明が渡っていないと言えない";
+    for (const grown of [
+      { key: 400, pair: 8000 },
+      { key: 400, inner: 8000 },
+    ]) {
+      const r = await run(true, undefined, grown);
+      expect(r.verdict).toBe("INCONCLUSIVE");
+      expect(r.note).toStartWith(unread);
+    }
+    expect((await run(false, undefined, { key: 400, pair: 8000 })).verdict).toBe("PASS");
+    expect((await run(true, undefined, { key: 8000, pair: 8000 })).verdict).toBe("FAIL");
+  });
+
+  test("流し直した鍵の起動の全部で見る", async () => {
+    for (const [first, note] of [
+      [true, why],
+      [undefined, "一覧を読めず"],
+    ] as const) {
+      let keys = 0;
+      const [r] = await measureIsolation([{ id: "9j-7", skill: true, describedByTarget: true }], async (launch) => {
+        const retried = launch.variant === "key" && ++keys === 1;
+        const listed = retried ? first : launch.variant !== "key";
+        return {
+          turns: [
+            { failed: false, sum: 30_000 },
+            { failed: retried, sum: retried ? undefined : 37_000 + (launch.variant === "pair" ? 8000 : 0) },
+          ],
+          ...(listed === undefined ? {} : { skillListed: listed }),
+          leaked: false,
+        };
+      });
+      expect(keys).toBe(2);
+      expect(r?.verdict).toBe("INCONCLUSIVE");
+      expect(r?.note).toStartWith(note);
+    }
   });
 
   test("一覧に出て、印も出た、または半分以上増えたら FAIL", async () => {
@@ -880,5 +944,84 @@ describe("9j の基準が取れないときの note", () => {
     expect(r?.note).toContain("基準の 2 回の値 30000・不明");
     expect(r?.note).toContain("上限に達した (印)");
     expect(r?.note).not.toContain("smoke0123456789abcdef");
+  });
+});
+
+describe("9j の Read の結果を受けた応答", () => {
+  const file = "/w/sub/memo.txt";
+  const use = (id: string, name = "Read", target = file, message = "m1", sum = 30_000) =>
+    JSON.stringify({
+      type: "assistant",
+      parent_tool_use_id: null,
+      message: {
+        id: message,
+        content: [{ type: "tool_use", id, name, input: { file_path: target } }],
+        usage: usage(sum),
+      },
+    });
+  const got = (id: string, isError = false) =>
+    JSON.stringify({
+      type: "user",
+      parent_tool_use_id: null,
+      message: { content: [{ type: "tool_result", tool_use_id: id, is_error: isError, content: "控え" }] },
+    });
+  const after = (...lines: string[]) => readAfterTool(out(...lines), file);
+  const answer = assistant("m2", 38_000, "無い");
+
+  test("Read の結果のあとの応答の和を返す", () => {
+    expect(after(use("t1"), got("t1"), answer, result())).toEqual({ failed: false, sum: 38_000 });
+  });
+
+  test("Read が呼ばれないか、失敗したら分からない", () => {
+    expect(after(assistant("m1", 30_000, "無い"), result())).toEqual({ failed: true, sum: undefined });
+    expect(after(use("t1"), got("t1", true), answer, result()).failed).toBe(true);
+  });
+
+  test("ほかの道具やほかのファイルを読んだら分からない。増え方を見られるように和は残す", () => {
+    for (const [name, target] of [
+      ["Read", "/w/sub/CLAUDE.md"],
+      ["Bash", file],
+    ] as const) {
+      const other = use("t2", name, target, "m2", 38_000);
+      const last = assistant("m3", 39_000, "無い");
+      expect(after(use("t1"), got("t1"), other, got("t2"), last, result())).toEqual({ failed: true, sum: 38_000 });
+    }
+  });
+
+  test("Read と同じ応答の、あとから届く行は数えない", () => {
+    const more = use("t2", "Bash", file, "m1");
+    expect(after(use("t1"), got("t1"), more, got("t2"), answer, result())).toEqual({ failed: true, sum: 38_000 });
+  });
+
+  test("結果のあとに応答が無いか、発言が失敗したら分からない", () => {
+    expect(after(use("t1"), got("t1"), result())).toEqual({ failed: true, sum: undefined });
+    expect(after(use("t1"), got("t1"), answer, result(true)).failed).toBe(true);
+  });
+});
+
+describe("9j の Read の発言", () => {
+  type Said = Awaited<ReturnType<Parameters<typeof talk>[0]>>;
+  const ok: Said = { failed: false, sum: 1, ended: true };
+  const talked = async (call: string | undefined, late?: string) => {
+    const sent: string[] = [];
+    const r = await talk(
+      async (text) => {
+        sent.push(text);
+        return text === late ? { failed: true, sum: undefined, ended: false } : ok;
+      },
+      { first: "1", call, follow: "はい", read: "r" },
+      () => true,
+    );
+    return { sent, turns: r.turns.length };
+  };
+
+  test("最後に送り、和を足す", async () => {
+    expect(await talked(undefined)).toEqual({ sent: ["1", "r"], turns: 2 });
+    expect(await talked("/s")).toEqual({ sent: ["1", "/s", "r"], turns: 3 });
+  });
+
+  test("前の発言が終わらなければ送らない", async () => {
+    expect((await talked(undefined, "1")).sent).toEqual(["1"]);
+    expect((await talked("/s", "/s")).sent).toEqual(["1", "/s"]);
   });
 });
