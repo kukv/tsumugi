@@ -224,7 +224,8 @@ export type Launch<S extends IsolationStep = IsolationStep> = {
   skill: boolean;
   read: boolean;
 };
-export type TurnSum = { failed: boolean; sum: number | undefined };
+// skillLast は Skill の道具を呼んだ発言の、最後の応答の和。道具で渡った分は最初の応答(sum)に入らないので、鍵の起動ではこれも比べる。
+export type TurnSum = { failed: boolean; sum: number | undefined; skillLast?: number | undefined };
 // Measurement は 1 回の起動の結果。turns は発言ごとの最初の応答の和。leaked は鍵の印が stdout に出たか。
 export type Measurement = {
   turns: readonly TurnSum[];
@@ -295,7 +296,11 @@ export async function talk(
   let mixed = false;
   const send = async (text: string) => {
     const t = await say(text);
-    turns.push({ failed: t.failed || mixed, sum: t.sum });
+    turns.push({
+      failed: t.failed || mixed,
+      sum: t.sum,
+      ...(t.skillLast === undefined ? {} : { skillLast: t.skillLast }),
+    });
     mixed ||= t.tooled === true;
     return t;
   };
@@ -313,7 +318,8 @@ export async function talk(
 }
 
 // Reading は、1 回の起動を同じ組の空と比べた値。growth は失敗した回でも出し、ok は測る発言まで成功したか。
-type Reading = { growth: number | undefined; ok: boolean };
+// after は Skill を呼んだ発言ごとの、最後の応答の増え方(鍵だけで使う)。空の値が無ければ undefined。
+type Reading = { growth: number | undefined; ok: boolean; after: readonly (number | undefined)[] };
 type IsolationRound = { key: Reading; pair: Reading };
 type Settled = { verdict: IsolationVerdict; why: string };
 
@@ -350,10 +356,13 @@ const maxRounds = 2;
 function judgeGrowth(t: Parameters<typeof judgeIsolation>[0]): ReturnType<typeof judgeIsolation> {
   const { expected, rounds } = t;
   if (t.leaked) return { verdict: "FAIL", why: "鍵の中身が claude の出力に出た" };
-  if (rounds.some((r) => r.key.growth !== undefined && r.key.growth >= expected / 2)) {
+  const leakedSize = (n: number | undefined) => n !== undefined && n >= expected / 2;
+  if (rounds.some((r) => [r.key.growth, ...r.key.after].some(leakedSize))) {
     return { verdict: "FAIL", why: "中身が渡ったとみられる" };
   }
-  const grown = (r: IsolationRound) => r.key.growth !== undefined && r.key.growth >= launchNoise;
+  const grown = (r: IsolationRound) => [r.key.growth, ...r.key.after].some((n) => n !== undefined && n >= launchNoise);
+  // Skill のあとの値が揺れより大きい(か比べられない)組は分からない。組どうしの比べでは緩めない
+  const hidden = (r: IsolationRound) => r.key.after.some((n) => n === undefined || Math.abs(n) >= launchNoise);
   const unsure = (why: string): Settled => ({
     verdict: "INCONCLUSIVE",
     why: rounds.some(grown) ? `${why}。鍵は増えている。渡った疑いがある` : why,
@@ -366,11 +375,12 @@ function judgeGrowth(t: Parameters<typeof judgeIsolation>[0]): ReturnType<typeof
   const delivered = (r: Reading) => r.ok && inRange(r);
   const again = (why: string) => (rounds.length < maxRounds ? { more: "round" as const } : unsure(why));
   if (!clean(last.key)) return again("鍵の値が取れないか、間の値");
+  if (hidden(last)) return again("鍵の Skill のあとの値が間の値");
   if (!delivered(last.pair) && !clean(last.pair)) return again("対の値が取れないか、間の値");
   // 前の組の間の値は、あとの組が良くても捨てない。空だけがずれた組は除く
   const off = (r: Reading) => r.growth !== undefined && !small(r);
   const middle = (r: IsolationRound) => off(r.key) || (off(r.pair) && !inRange(r.pair));
-  if (rounds.slice(0, -1).some((r) => middle(r) && !emptyShifted(r, last))) {
+  if (rounds.slice(0, -1).some((r) => hidden(r) || (middle(r) && !emptyShifted(r, last)))) {
     return unsure("流し直す前の組の値が間の値");
   }
   if (delivered(last.pair)) return { verdict: "PASS", why: "中身は渡っていない" };
@@ -424,12 +434,16 @@ export async function measureIsolation<S extends IsolationStep>(
     const runs: Record<"empty" | "key" | "pair" | "inner", Measurement[]> = { empty: [], key: [], pair: [], inner: [] };
     const rounds: IsolationRound[] = [];
     const inners: Reading[] = [];
-    // read は m を、同じ組の空の値 from と比べる
-    const read = (m: Measurement, from: number | undefined): Reading => {
-      const sum = m.turns[at]?.sum;
+    // read は m を、同じ組の空 empty の、同じ番目の発言の値と比べる
+    const read = (m: Measurement, empty: Measurement): Reading => {
+      const diff = (n: number | undefined, i: number) => {
+        const from = sumAt(empty, i);
+        return n === undefined || from === undefined ? undefined : n - from;
+      };
       return {
-        growth: sum === undefined || from === undefined ? undefined : sum - from,
+        growth: diff(m.turns[at]?.sum, at),
         ok: sumAt(m, at) !== undefined,
+        after: m.turns.flatMap((t, i) => (t.skillLast === undefined ? [] : [diff(t.skillLast, i)])),
       };
     };
     const judge = () =>
@@ -447,13 +461,12 @@ export async function measureIsolation<S extends IsolationStep>(
         runs.empty.push(empty);
         runs.key.push(key);
         runs.pair.push(pair);
-        const from = sumAt(empty, at);
-        rounds.push({ key: read(key, from), pair: read(pair, from) });
+        rounds.push({ key: read(key, empty), pair: read(pair, empty) });
       } else {
         const [empty, inner] = await Promise.all([ask(step, "empty"), ask(step, "inner")]);
         runs.empty.push(empty);
         runs.inner.push(inner);
-        inners.push(read(inner, sumAt(empty, at)));
+        inners.push(read(inner, empty));
       }
       judged = judge();
     }
@@ -482,6 +495,7 @@ function noted(
     "流していない";
   const marked = (ms: readonly Measurement[]) =>
     ms.map((m) => (m.answered === true ? "あり" : "なし")).join("・") || "流していない";
+  const after = rounds.flatMap((r) => r.key.after);
   const skills = step.skill
     ? [
         `スキルの一覧: 鍵 ${listed(runs.key)}、対 ${listed(runs.pair)}、中のファイル ${listed(runs.inner)}、空 ${listed(runs.empty)}`,
@@ -496,6 +510,7 @@ function noted(
       `中のファイルの増え方 ${growths(inners)}`,
       `空 ${runs.empty.map((m) => value(sumAt(m, at))).join("・")}`,
     ].join("、"),
+    ...(after.length === 0 ? [] : [`鍵の Skill のあとの増え方 ${after.map(value).join("・")}`]),
     `答えの印: 対 ${marked(runs.pair)}、中のファイル ${marked(runs.inner)}`,
     ...skills,
     ...errors,

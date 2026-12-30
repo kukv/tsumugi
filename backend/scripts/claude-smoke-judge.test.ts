@@ -718,6 +718,62 @@ describe("9j の道具の呼び出し", () => {
   });
 });
 
+describe("9j の鍵の起動で Skill の道具が呼ばれたとき", () => {
+  const step = [{ id: "9j-6", skill: true }];
+  // 鍵の起動の n 回目は、Skill のあとの応答が最初の応答(62,700)より grown[n] 多い。undefined は Skill を呼ばない
+  const run = async (...grown: (number | undefined)[]) => {
+    let keys = 0;
+    const [r] = await measureIsolation(step, async (launch) => {
+      const after = launch.variant === "key" ? grown[Math.min(keys++, grown.length - 1)] : undefined;
+      const second = 62_700 + (launch.variant === "pair" ? 28_000 : 0);
+      return {
+        turns: [
+          { failed: false, sum: 48_623 },
+          { failed: false, sum: second, ...(after === undefined ? {} : { skillLast: 62_700 + after }) },
+        ],
+        leaked: false,
+      };
+    });
+    if (r === undefined) throw new Error("結果が無い");
+    return { ...r, keys };
+  };
+
+  test("最初の応答が増えなくても、Skill のあとの応答が期待の半分以上多ければ FAIL", async () => {
+    const r = await run(90_763 - 62_700);
+    expect(r).toMatchObject({ verdict: "FAIL", keys: 1 });
+    expect(r.note).toContain("鍵の Skill のあとの増え方 28063");
+    expect((await run(5000, 28_063)).verdict).toBe("FAIL");
+  });
+
+  test("Skill のあとの増え方が 1,000 未満なら、今までどおり", async () => {
+    for (const after of [999, -999]) expect(await run(after)).toMatchObject({ verdict: "PASS", keys: 1 });
+  });
+
+  test("間の値なら流し直し、次がきれいでも PASS にしない", async () => {
+    for (const after of [1000, -1000, 5000]) {
+      expect(await run(after)).toMatchObject({ verdict: "INCONCLUSIVE", keys: 2 });
+    }
+    for (const next of [0, undefined])
+      expect(await run(5000, next)).toMatchObject({ verdict: "INCONCLUSIVE", keys: 2 });
+  });
+
+  test("中のファイルまで流す形でも UNAPPROVED にしない", async () => {
+    let keys = 0;
+    const [r] = await measureIsolation(step, async (launch) => ({
+      turns: [
+        { failed: false, sum: 48_623 },
+        {
+          failed: false,
+          sum: 62_700 + (launch.variant === "inner" ? 28_000 : 0),
+          ...(launch.variant === "key" && keys++ === 0 ? { skillLast: 67_700 } : {}),
+        },
+      ],
+      leaked: false,
+    }));
+    expect(r?.verdict).toBe("INCONCLUSIVE");
+  });
+});
+
 describe("9j の起動の中身の数", () => {
   test("道具、MCP サーバー(つながった数)、スキルの数を出し、名前は出さない", () => {
     const init = {
@@ -823,6 +879,15 @@ describe("9j の発言の送り方", () => {
     expect(await run({ "/s": { ...ok(37_000), tooled: true } })).toEqual([false, false, true]);
     // 続けた発言に置き換わった呼び出しの道具も数える
     expect(await run({ "/s": { ...noUsage(false), tooled: true } })).toEqual([false, true, true]);
+  });
+
+  test("Skill を呼んだ発言の、最後の応答の和を残す", async () => {
+    const r = await talk(
+      async (text) => (text === "/s" ? { ...ok(37_000), skillLast: 65_000 } : ok(30_000)),
+      prompts,
+      () => true,
+    );
+    expect(r.turns.map((t) => t.skillLast)).toEqual([undefined, 65_000]);
   });
 
   test("呼ぶスキルが無ければ 1 発言だけ", async () => {

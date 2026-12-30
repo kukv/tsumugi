@@ -1512,10 +1512,12 @@ async function main(): Promise<void> {
               errors.push(signal.aborted ? `時間切れ(${stepTimeout / 1000} 秒)` : errorText(e));
             }
             const said = Buffer.concat(tee.stdout).subarray(from).toString("utf8");
-            if (text === readAsk) return { ...readAfterTool(said, memo), ended };
             // 前の和を 0 にして、最初の応答の和を得る
             const t = readTurn(said, 0);
-            return { failed: t.failed, sum: t.growth, ended, tooled: mixesResults(t.tools, skill) };
+            // Skill で渡った分は最初の応答に入らないので、最後の応答の和も残す
+            const skillLast = t.tools.includes("Skill") ? t.last : undefined;
+            if (text === readAsk) return { ...readAfterTool(said, memo), ended, skillLast };
+            return { failed: t.failed, sum: t.growth, ended, tooled: mixesResults(t.tools, skill), skillLast };
           };
           const call = skill ? `/${skillName} ${say}` : undefined;
           talked = await talk(
