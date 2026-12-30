@@ -1,11 +1,11 @@
 {
-  "version": "2026.12.30.003",
+  "version": "2026.12.30.004",
   "description": "複数リポのタスクを、リポごとの Claude Code のエージェントで進めるアプリ",
   "homepage": "https://github.com/kukv/tsumugi",
   "license": "MIT",
   "notes": "Git for Windows と Claude Code(claude)と WebView2 が要ります。",
-  "url": "https://github.com/kukv/tsumugi/releases/download/v2026.12.30.003/tsumugi-2026.12.30.003-windows-x64.zip",
-  "hash": "d4441b4f743be51c3ae19090fe81474fd80b3fed404fe56ec67fd4e74741bf19",
+  "url": "https://github.com/kukv/tsumugi/releases/download/v2026.12.30.004/tsumugi-2026.12.30.004-windows-x64.zip",
+  "hash": "2e6d7ac4057e9830fb027824c3da914f525236950cd0f54ca42a9c408bd1271c",
   "extract_dir": "tsumugi",
   "shortcuts": [
     [
