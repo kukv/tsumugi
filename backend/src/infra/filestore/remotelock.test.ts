@@ -81,7 +81,20 @@ test("別のプロセスが持つ間は取れず、持ち主を強制終了す�
   const lock = lockOf(dir);
   expect(await lock.acquire()).toBe(false);
   await holder.kill();
-  expect(await lock.acquire()).toBe(true);
+  // Windows では、OS が錠を外すのが少し遅れることがある
+  const deadline = Date.now() + 5000;
+  let taken = await lock.acquire();
+  while (!taken && Date.now() < deadline) {
+    await Bun.sleep(50);
+    taken = await lock.acquire();
+  }
+  expect(taken).toBe(true);
+}, 10_000);
+
+test("持っている間、フォルダには lock.db だけがある", async () => {
+  const dir = keyDir();
+  expect(await lockOf(dir).acquire()).toBe(true);
+  expect(readdirSync(dir)).toEqual(["lock.db"]);
 });
 
 test("外すと、別のプロセスが取れる。持っている間は取れない", async () => {

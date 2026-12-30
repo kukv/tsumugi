@@ -21,6 +21,8 @@ function failed(e: unknown): Error {
   return new Error(`${lockFile} を使えません: ${what}`, { cause: e });
 }
 
+// 取った側は、この実体への参照もアプリが終わるまで持ち続ける(消えると、GC で錠が黙って外れる)。
+// 持っている間に lock.db かフォルダを消すと、別の tsumugi も取れてしまう。
 export class RemoteDirLock implements appremote.Lock {
   private readonly dir: fspath.Abs;
   // 参照が消えると錠が黙って外れることがあるので、持っている間はここに置く
@@ -60,7 +62,8 @@ export class RemoteDirLock implements appremote.Lock {
     }
     const db = new DatabaseSync(file);
     try {
-      db.exec("PRAGMA locking_mode=EXCLUSIVE; BEGIN EXCLUSIVE;");
+      // journal をメモリに置き、横に lock.db-journal を作らせない
+      db.exec("PRAGMA journal_mode=MEMORY; PRAGMA locking_mode=EXCLUSIVE; BEGIN EXCLUSIVE;");
     } catch (e) {
       db.close();
       if (errcode(e) === busy) return false;
