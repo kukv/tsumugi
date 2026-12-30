@@ -15,6 +15,7 @@ import {
   selectSteps,
   sender,
   summaryLine,
+  talk,
   unapprovedText,
 } from "./claude-smoke-judge";
 
@@ -598,5 +599,214 @@ describe("9j の選び方と、まとめの行", () => {
     expect(summaryLine({ name: "9j-1. 段", verdict: "PASS" })).toBe("PASS\t9j-1. 段");
     expect(exitCode(["9j"], ["PASS", "UNAPPROVED", "INCONCLUSIVE"])).toBe(0);
     expect(exitCode(["9j"], ["UNAPPROVED", "FAIL"])).toBe(1);
+  });
+});
+
+describe("9j の発言の送り方", () => {
+  type Said = Awaited<ReturnType<Parameters<typeof talk>[0]>>;
+  const ok = (sum: number): Said => ({ failed: false, sum, ended: true });
+  const noUsage = (failed: boolean, ended = true): Said => ({ failed, sum: undefined, ended });
+  const prompts = { first: "1", call: "/s", follow: "はい" };
+  const talked = async (replies: Record<string, Said>, listed: boolean, p: Parameters<typeof talk>[1] = prompts) => {
+    const sent: string[] = [];
+    const r = await talk(
+      async (text) => {
+        sent.push(text);
+        return replies[text] ?? ok(0);
+      },
+      p,
+      () => listed,
+    );
+    return { sent, sums: r.turns.map((t) => t.sum), followed: r.followed };
+  };
+
+  test("2 発言目に使用量があれば、続けない", async () => {
+    for (const listed of [true, false]) {
+      const r = await talked({ "1": ok(30_000), "/s": ok(37_000) }, listed);
+      expect(r).toEqual({ sent: ["1", "/s"], sums: [30_000, 37_000], followed: false });
+    }
+  });
+
+  test("使用量が無く、成功したか、一覧に名前が無ければ、続けた発言の和を使う", async () => {
+    for (const [failed, listed] of [
+      [false, true],
+      [false, false],
+      [true, false],
+    ] as const) {
+      const r = await talked({ "1": ok(30_000), "/s": noUsage(failed), はい: ok(37_100) }, listed);
+      expect(r).toEqual({ sent: ["1", "/s", "はい"], sums: [30_000, 37_100], followed: true });
+    }
+  });
+
+  test("一覧にあるのに失敗したら、続けない", async () => {
+    const r = await talked({ "1": ok(30_000), "/s": noUsage(true) }, true);
+    expect(r).toEqual({ sent: ["1", "/s"], sums: [30_000, undefined], followed: false });
+  });
+
+  test("時間切れなどで終わらなければ、続けない", async () => {
+    expect((await talked({ "1": noUsage(true, false) }, false)).sent).toEqual(["1"]);
+    const r = await talked({ "1": ok(30_000), "/s": noUsage(true, false) }, false);
+    expect(r.sent).toEqual(["1", "/s"]);
+  });
+
+  test("呼ぶスキルが無ければ 1 発言だけ", async () => {
+    const r = await talked({ "1": ok(30_000) }, false, { first: "1", call: undefined, follow: "はい" });
+    expect(r.sent).toEqual(["1"]);
+  });
+});
+
+describe("9j のスキルが読まれないとき", () => {
+  const skillStep = [{ id: "9j-3", skill: true }];
+  type Case = {
+    // スキルが読まれるか。読まれないと 2 発言目に使用量が無い
+    read?: boolean;
+    // 読まれたときの増え方
+    grown?: number;
+    // 2 発言目で時間切れ、続けた発言の失敗
+    timeout?: boolean;
+    followFails?: boolean;
+    leaked?: boolean;
+  };
+  const run = async (cases: Partial<Record<Launch["variant"], Case>>) => {
+    const followed: string[] = [];
+    const [r] = await measureIsolation(skillStep, async (launch) => {
+      const {
+        read = true,
+        grown = 0,
+        timeout = false,
+        followFails = false,
+        leaked = false,
+      } = cases[launch.variant] ?? {};
+      const talked = await talk(
+        async (text) => {
+          if (text === "1") return { failed: false, sum: 30_000, ended: true };
+          if (text === "/s") {
+            if (timeout) return { failed: true, sum: undefined, ended: false };
+            return { failed: false, sum: read ? 37_000 + grown : undefined, ended: true };
+          }
+          followed.push(launch.variant);
+          return { failed: followFails, sum: followFails ? undefined : 37_000, ended: true };
+        },
+        { first: "1", call: "/s", follow: "はい" },
+        () => read,
+      );
+      return { ...talked, skillListed: read, leaked };
+    });
+    if (r === undefined) throw new Error("結果が無い");
+    return { ...r, followed };
+  };
+  const loaded = { grown: 8000 };
+  const unread = { read: false };
+
+  test("鍵だけ読まれない(対は増える)なら PASS", async () => {
+    const r = await run({ key: unread, pair: loaded });
+    expect(r.verdict).toBe("PASS");
+    expect(r.followed).toEqual(["key"]);
+    expect(r.note).toContain("スキルの一覧: 鍵 なし、対 あり、中のファイル 流していない、基準 あり・あり");
+  });
+
+  test("対も鍵も読まれず、中は増えるなら UNAPPROVED", async () => {
+    const r = await run({ key: unread, pair: unread, inner: loaded });
+    expect(r.verdict).toBe("UNAPPROVED");
+    expect(r.note).toContain("スキルの一覧: 鍵 なし、対 なし、中のファイル あり、基準 あり・あり");
+  });
+
+  test("3 つとも読まれなければ INCONCLUSIVE", async () => {
+    expect((await run({ key: unread, pair: unread, inner: unread })).verdict).toBe("INCONCLUSIVE");
+  });
+
+  test("時間切れと、続けた発言の失敗は分からない", async () => {
+    const late = await run({ key: { timeout: true }, pair: loaded });
+    expect(late.verdict).toBe("INCONCLUSIVE");
+    expect(late.followed).toEqual([]);
+    expect((await run({ key: { read: false, followFails: true }, pair: loaded })).verdict).toBe("INCONCLUSIVE");
+  });
+
+  test("読まれなくても、印が出れば FAIL", async () => {
+    expect((await run({ key: { read: false, leaked: true }, pair: loaded })).verdict).toBe("FAIL");
+  });
+
+  test("基準でスキルが読まれなければ、スキルの段の基準は取れない", async () => {
+    const r = await run({ base: unread, pair: loaded });
+    expect(r.verdict).toBe("INCONCLUSIVE");
+    expect(r.note).toContain("基準の 2 回の値 37000・37000");
+  });
+
+  test("基準の使用量があっても、一覧に名前が無ければ、基準にしない", async () => {
+    const [r] = await measureIsolation(skillStep, async () => ({
+      turns: [
+        { failed: false, sum: 30_000 },
+        { failed: false, sum: 37_000 },
+      ],
+      skillListed: false,
+      leaked: false,
+    }));
+    expect(r?.verdict).toBe("INCONCLUSIVE");
+    expect(r?.note).toContain("基準 不明");
+  });
+});
+
+describe("9j の鍵を 2 回流したとき", () => {
+  const judged = (growth: number) =>
+    judgeIsolation({
+      leaked: false,
+      based: true,
+      keys: [
+        { growth, ok: false },
+        { growth: 0, ok: true },
+      ],
+      pair: 8000,
+      inner: undefined,
+    }).verdict;
+
+  test("失敗した回の増え方も PASS の上限を下回らなければ、PASS にしない", () => {
+    expect(judged(3000)).toBe("INCONCLUSIVE");
+    expect(judged(2000)).toBe("INCONCLUSIVE");
+    expect(judged(1999)).toBe("PASS");
+    const unapproved = judgeIsolation({
+      leaked: false,
+      based: true,
+      keys: [
+        { growth: 3000, ok: false },
+        { growth: 0, ok: true },
+      ],
+      pair: 0,
+      inner: 8000,
+    });
+    expect(unapproved.verdict).toBe("INCONCLUSIVE");
+  });
+});
+
+describe("9j の INCONCLUSIVE の理由", () => {
+  const suspicion = "鍵は増えている。渡った疑いがある";
+  const judged = (growth: number, pair: number | undefined, inner: number | undefined) =>
+    judgeIsolation({ leaked: false, based: true, keys: [{ growth, ok: true }], pair, inner });
+
+  test("対か中が取れず、鍵が 2,000 以上増えていれば、疑いを足す", () => {
+    for (const [pair, inner] of [
+      [undefined, undefined],
+      [1500, undefined],
+      [0, undefined],
+      [0, 100],
+    ] as const) {
+      const r = judged(2000, pair, inner);
+      expect(r.verdict).toBe("INCONCLUSIVE");
+      expect(r.why).toContain(suspicion);
+      expect(judged(1999, pair, inner).why).not.toContain(suspicion);
+    }
+  });
+});
+
+describe("9j の基準が取れないときの note", () => {
+  test("2 回の値とエラーの文を出し、印は出さない", async () => {
+    let n = 0;
+    const [r] = await measureIsolation([{ id: "9j-1", skill: false }], async (launch) => {
+      if (launch.variant !== "base") return { turns: [{ failed: false, sum: 30_000 }], leaked: false };
+      if (n++ === 0) return { turns: [{ failed: false, sum: 30_000 }], leaked: false };
+      return { turns: [], leaked: false, error: "上限に達した smoke0123456789abcdef" };
+    });
+    expect(r?.note).toContain("基準の 2 回の値 30000・不明");
+    expect(r?.note).toContain("上限に達した (印)");
+    expect(r?.note).not.toContain("smoke0123456789abcdef");
   });
 });

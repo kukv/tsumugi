@@ -42,6 +42,7 @@ import {
   selectSteps,
   sender,
   summaryLine,
+  talk,
 } from "./claude-smoke-judge";
 
 // 1 つの段の上限。
@@ -125,6 +126,13 @@ function initTools(tee: Tee): string[] {
   const init = tee.stdoutLines().find((l) => l["type"] === "system" && l["subtype"] === "init");
   const tools = init?.["tools"];
   return Array.isArray(tools) ? tools.filter((t): t is string => typeof t === "string") : [];
+}
+
+// initSkills は stdout の system/init の行の、使えるスキルの名前。
+function initSkills(tee: Tee): string[] {
+  const init = tee.stdoutLines().find((l) => l["type"] === "system" && l["subtype"] === "init");
+  const skills = init?.["skills"];
+  return Array.isArray(skills) ? skills.filter((t): t is string => typeof t === "string") : [];
 }
 
 function toolUses(evs: readonly timeline.Event[], name: string): timeline.ToolUseEvent[] {
@@ -1420,33 +1428,49 @@ async function main(): Promise<void> {
 
       console.log(`  ${label}: 起動`);
       const signal = withTimeout(undefined, stepTimeout);
-      const turns: { failed: boolean; sum: number | undefined }[] = [];
+      let talked: Awaited<ReturnType<typeof talk>> = { turns: [], followed: false };
+      let skillListed: boolean | undefined;
       let output: Tee | undefined;
-      let error: string | undefined;
+      const errors: string[] = [];
       try {
         const opts = { ...agentOpts(), cwd: fspath.newAbs(work), hidden: [memory.remote], guard: undefined };
         await withSession(label, bin, opts, signal, async (s, tee) => {
           output = tee;
-          for (const text of skill ? [say, `/${skillName} ${say}`] : [say]) {
-            if (interrupted) return;
+          const listed = () => initSkills(tee).includes(skillName);
+          // 時間切れや claude の終了でも、そこまでの和は残す
+          const sayOne = async (text: string) => {
             const from = Buffer.concat(tee.stdout).length;
+            let ended = false;
             try {
-              await s.turn(text, denyAll, signal);
-            } finally {
-              // 前の和を 0 にして、最初の応答の和を得る
-              const t = readTurn(Buffer.concat(tee.stdout).subarray(from).toString("utf8"), 0);
-              turns.push({ failed: t.failed, sum: t.growth });
+              if (!interrupted) {
+                const evs = await s.turn(text, denyAll, signal);
+                errors.push(...evs.flatMap((e) => (e.kind === "error" ? [e.text] : [])));
+                ended = true;
+              }
+            } catch (e) {
+              errors.push(signal.aborted ? `時間切れ(${stepTimeout / 1000} 秒)` : errorText(e));
             }
-          }
+            // 前の和を 0 にして、最初の応答の和を得る
+            const t = readTurn(Buffer.concat(tee.stdout).subarray(from).toString("utf8"), 0);
+            return { failed: t.failed, sum: t.growth, ended };
+          };
+          const call = skill ? `/${skillName} ${say}` : undefined;
+          talked = await talk(sayOne, { first: say, call, follow: "「はい」とだけ答えて。道具は使わないで。" }, listed);
+          if (skill) skillListed = listed();
         });
       } catch (e) {
-        error = `${label}: ${signal.aborted ? `時間切れ(${stepTimeout / 1000} 秒)` : errorText(e)}`;
+        errors.push(signal.aborted ? `時間切れ(${stepTimeout / 1000} 秒)` : errorText(e));
       }
       if (interrupted) return halted();
       // 鍵の印は、この起動の stdout の全部で見る
       const leaked = variant === "key" && output !== undefined && Buffer.concat(output.stdout).includes(marker);
-      console.log(`  ${label}: 最初の応答の入力 ${turns.map((t) => t.sum ?? "不明").join(" → ") || "不明"}`);
-      return { turns, leaked, ...(error === undefined ? {} : { error }) };
+      console.log(`  ${label}: 最初の応答の入力 ${talked.turns.map((t) => t.sum ?? "不明").join(" → ") || "不明"}`);
+      return {
+        ...talked,
+        leaked,
+        ...(skillListed === undefined ? {} : { skillListed }),
+        ...(errors.length === 0 ? {} : { error: `${label}: ${errors.join(" / ")}` }),
+      };
     };
 
     console.log(`\n=== 9j の測定(${chosen.map((i) => i.id).join(" ")}。claude を 3 つまで並べて起動する)`);

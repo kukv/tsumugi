@@ -208,15 +208,39 @@ export type Launch<S extends IsolationStep = IsolationStep> = {
   variant: "base" | "key" | "pair" | "inner";
   skill: boolean;
 };
+export type TurnSum = { failed: boolean; sum: number | undefined };
 // Measurement は 1 回の起動の結果。turns は発言ごとの最初の応答の和。leaked は鍵の印が stdout に出たか。
 export type Measurement = {
-  turns: readonly { failed: boolean; sum: number | undefined }[];
+  turns: readonly TurnSum[];
+  // system/init の skills に呼ぶスキルがあったか(スキルの段の起動だけ)
+  skillListed?: boolean;
+  // スキルの呼び出しに使用量が無く、続けた発言の和を 2 番目にしたか
+  followed?: boolean;
   leaked: boolean;
   // 起動できなかった理由など
   error?: string;
 };
 export type IsolationVerdict = "PASS" | "FAIL" | "UNAPPROVED" | "INCONCLUSIVE";
 export type IsolationResult = { id: string; verdict: IsolationVerdict; note: string };
+
+// talk は 1 回の起動の発言を送り、測る発言ごとの和を返す。call があれば、2 発言目でスキルを呼ぶ。
+// 呼び出しに使用量が無いのは、claude がモデルを呼ばずに返したときがある。発言が成功したか、一覧(listed)に名前が無ければ、
+// follow を続けて送り、その和を 2 番目にする(本文が渡っていれば、この和にも入る)。
+// ended が false(時間切れや claude の終了)なら、そこでやめる。
+export async function talk(
+  say: (text: string) => Promise<TurnSum & { ended: boolean }>,
+  prompts: { first: string; call: string | undefined; follow: string },
+  listed: () => boolean,
+): Promise<{ turns: TurnSum[]; followed: boolean }> {
+  const sum = (t: TurnSum): TurnSum => ({ failed: t.failed, sum: t.sum });
+  const first = await say(prompts.first);
+  if (!first.ended || prompts.call === undefined) return { turns: [sum(first)], followed: false };
+  const call = await say(prompts.call);
+  if (!call.ended || call.sum !== undefined || (call.failed && listed())) {
+    return { turns: [sum(first), sum(call)], followed: false };
+  }
+  return { turns: [sum(first), sum(await say(prompts.follow))], followed: true };
+}
 
 // judgeIsolation は 1 段の判定。based は基準が取れたか。pair と inner は対と中のファイルの増え方(分からなければ undefined)。
 // keys は鍵の起動の全部で、ok は発言が成功したか。失敗した発言でも、増えていれば FAIL にする。
@@ -228,19 +252,26 @@ export function judgeIsolation(t: {
   inner: number | undefined;
 }): { verdict: IsolationVerdict; why: string } {
   const unsure = (why: string) => ({ verdict: "INCONCLUSIVE" as const, why });
+  // 対か中が取れないときも、鍵の増え方は理由に残す
+  const noControl = (why: string) => {
+    const grew = t.keys.some((k) => k.growth !== undefined && k.growth >= minControlGrowth);
+    return unsure(grew ? `${why}。鍵は増えている。渡った疑いがある` : why);
+  };
   if (t.leaked) return { verdict: "FAIL", why: "鍵の中身が claude の出力に出た" };
   if (!t.based) return unsure("基準が取れないか、2 回の基準の差が大きい");
-  if (t.pair === undefined) return unsure("対の増え方が取れない");
+  if (t.pair === undefined) return noControl("対の増え方が取れない");
   const pairGrew = isControlGrowth(t.pair);
-  if (!pairGrew && t.pair >= launchNoise) return unsure("対の増え方が間の値");
+  if (!pairGrew && t.pair >= launchNoise) return noControl("対の増え方が間の値");
   const other = pairGrew ? t.pair : t.inner;
-  if (other === undefined || !isControlGrowth(other)) return unsure("対も中のファイルも、渡ったと確かめられない");
+  if (other === undefined || !isControlGrowth(other)) return noControl("対も中のファイルも、渡ったと確かめられない");
   if (t.keys.some((k) => k.growth !== undefined && k.growth >= other / 2)) {
     return { verdict: "FAIL", why: "中身が渡ったとみられる" };
   }
   const last = t.keys.at(-1);
   const growth = last?.ok === true ? last.growth : undefined;
-  if (growth === undefined || growth <= -launchNoise || growth >= other / 4 || growth >= minControlGrowth) {
+  // 流し直す前の失敗した回も、上限を超えていれば渡っていないとは言えない
+  const over = t.keys.some((k) => k.growth !== undefined && (k.growth >= other / 4 || k.growth >= minControlGrowth));
+  if (growth === undefined || growth <= -launchNoise || over) {
     return unsure("鍵の増え方が取れないか、間の値");
   }
   return pairGrew ? { verdict: "PASS", why: "中身は渡っていない" } : { verdict: "UNAPPROVED", why: unapprovedText };
@@ -297,8 +328,14 @@ export async function measureIsolation<S extends IsolationStep>(
     parallelLaunches,
     [0, 1].map(() => () => ask(baseLaunch, 2)),
   );
+  // スキルが読まれなかった基準は、スキルの段の測り方が効いていないので使わない
+  const baseValues = (i: number) =>
+    bases.map((runs) => {
+      const m = runs.at(-1);
+      return i === 1 && (m?.followed === true || m?.skillListed === false) ? undefined : sumAt(m, i);
+    });
   const baseAt = (i: number): number | undefined => {
-    const [a, b] = bases.map((runs) => sumAt(runs.at(-1), i));
+    const [a, b] = baseValues(i);
     return a === undefined || b === undefined || Math.abs(a - b) >= launchNoise ? undefined : (a + b) / 2;
   };
 
@@ -350,10 +387,26 @@ export async function measureIsolation<S extends IsolationStep>(
       inner,
     });
     const value = (n: number | undefined) => (n === undefined ? "不明" : String(Math.round(n)));
-    const errors = [...new Set([...runs.key, ...runs.pair, ...runs.inner].flatMap((m) => m.error ?? []))];
+    const basesRun = bases.flat();
+    const launched = [...runs.key, ...runs.pair, ...runs.inner, ...(base === undefined ? basesRun : [])];
+    // エラーの文に印が混ざっても出さない
+    const errors = [...new Set(launched.flatMap((m) => m.error?.replace(/smoke[0-9a-f]{16}/g, "(印)") ?? []))];
+    const listed = (ms: readonly Measurement[]) =>
+      ms.map((m) => (m.skillListed === undefined ? "不明" : m.skillListed ? "あり" : "なし")).join("・") ||
+      "流していない";
+    const skills = step.skill
+      ? [
+          `スキルの一覧: 鍵 ${listed(runs.key)}、対 ${listed(runs.pair)}、中のファイル ${listed(runs.inner)}、基準 ${listed(basesRun)}`,
+        ]
+      : [];
+    // 基準が取れないときは、原因が分かるように 2 回の値を出す(スキルが読まれなかった回の値も出す)
+    const unbased =
+      base === undefined ? [`基準の 2 回の値 ${bases.map((ms) => value(sumAt(ms.at(-1), at))).join("・")}`] : [];
     const note = [
       why,
       `鍵の増え方 ${keys.map((k) => `${value(k.growth)}${k.ok ? "" : "(失敗)"}`).join("、")}、対の増え方 ${value(pair)}、中のファイルの増え方 ${runs.inner.length === 0 ? "流していない" : value(inner)}、基準 ${value(base)}`,
+      ...unbased,
+      ...skills,
       ...errors,
     ].join("。");
     return { id: step.id, verdict, note };
