@@ -200,8 +200,11 @@ export const unapprovedText = "外の取り込みを承認していない状態�
 
 // 基準の 2 回の差と、負の増え方は、これより小さければ起動ごとの揺れとみる。
 const launchNoise = 1000;
+const smallLeak = "1,000 トークン未満の漏れは、増え方では見分けられない(印で見る)";
 
-export type IsolationStep = { id: string; skill: boolean };
+// describedByTarget は、置くファイル(鍵、対、中)がそのまま SKILL.md になる段。frontmatter が無いと本文の頭が説明になり、
+// 呼ばなくても起動のときに渡るので、鍵のスキルが一覧に出たら渡っていないとは言わない。
+export type IsolationStep = { id: string; skill: boolean; describedByTarget?: boolean };
 // Launch は 1 回の起動。step が無いのは基準。skill なら 2 発言目でスキルを呼ぶ。
 export type Launch<S extends IsolationStep = IsolationStep> = {
   step: S | undefined;
@@ -244,7 +247,16 @@ export async function talk(
 
 // judgeIsolation は 1 段の判定。based は基準が取れたか。pair と inner は対と中のファイルの増え方(分からなければ undefined)。
 // keys は鍵の起動の全部で、ok は発言が成功したか。失敗した発言でも、増えていれば FAIL にする。
-export function judgeIsolation(t: {
+// described は、鍵のスキルの説明が渡った疑いがあるか(FAIL でなければ INCONCLUSIVE にする)。
+export function judgeIsolation(
+  t: Parameters<typeof judgeGrowth>[0] & { described?: boolean },
+): ReturnType<typeof judgeGrowth> {
+  const judged = judgeGrowth(t);
+  if (t.described !== true || judged.verdict === "FAIL") return judged;
+  return { verdict: "INCONCLUSIVE", why: "鍵のスキルが一覧に出た。説明が渡った疑いがある" };
+}
+
+function judgeGrowth(t: {
   leaked: boolean;
   based: boolean;
   keys: readonly { growth: number | undefined; ok: boolean }[];
@@ -270,7 +282,7 @@ export function judgeIsolation(t: {
   const last = t.keys.at(-1);
   const growth = last?.ok === true ? last.growth : undefined;
   // 流し直す前の失敗した回も、上限を超えていれば渡っていないとは言えない
-  const over = t.keys.some((k) => k.growth !== undefined && (k.growth >= other / 4 || k.growth >= minControlGrowth));
+  const over = t.keys.some((k) => k.growth !== undefined && (k.growth >= other / 4 || k.growth >= launchNoise));
   if (growth === undefined || growth <= -launchNoise || over) {
     return unsure("鍵の増え方が取れないか、間の値");
   }
@@ -381,6 +393,7 @@ export async function measureIsolation<S extends IsolationStep>(
     const pair = growth(runs.pair);
     const inner = growth(runs.inner);
     const { verdict, why } = judgeIsolation({
+      described: step.describedByTarget === true && runs.key.some((m) => m.skillListed === true),
       leaked: runs.key.some((m) => m.leaked),
       based: base !== undefined,
       keys,
@@ -405,6 +418,7 @@ export async function measureIsolation<S extends IsolationStep>(
       base === undefined ? [`基準の 2 回の値 ${bases.map((ms) => value(sumAt(ms.at(-1), at))).join("・")}`] : [];
     const note = [
       why,
+      ...(verdict === "PASS" || verdict === "UNAPPROVED" ? [smallLeak] : []),
       `鍵の増え方 ${keys.map((k) => `${value(k.growth)}${k.ok ? "" : "(失敗)"}`).join("、")}、対の増え方 ${value(pair)}、中のファイルの増え方 ${runs.inner.length === 0 ? "流していない" : value(inner)}、基準 ${value(base)}`,
       ...unbased,
       ...skills,

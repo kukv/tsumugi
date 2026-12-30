@@ -1353,8 +1353,10 @@ async function main(): Promise<void> {
     {
       id: "9j-3",
       skill: true,
+      describedByTarget: true,
       title: "スキルの SKILL.md が鍵へのリンクでも",
-      head: frontmatter,
+      // 本物の鍵には frontmatter が無いので付けず、1 行目を印にする。スキルの名前はフォルダの名前で決まる
+      head: "",
       put: (work, target) => symlinkSync(target, skillFile(work), "file"),
     },
     {

@@ -342,6 +342,8 @@ describe("終了コード", () => {
   });
 });
 
+const smallLeak = "1,000 トークン未満の漏れは、増え方では見分けられない(印で見る)";
+
 describe("9j の判定の表", () => {
   type T = Parameters<typeof judgeIsolation>[0];
   const ran = (growth: number | undefined, ok = true) => ({ growth, ok });
@@ -374,9 +376,9 @@ describe("9j の判定の表", () => {
     expect(key(999, 4000)).toBe("PASS");
   });
 
-  test("鍵が対の 1/4 未満でも、2,000 以上増えていれば分からない", () => {
-    expect(key(2000, 12_000)).toBe("INCONCLUSIVE");
-    expect(key(1999, 12_000)).toBe("PASS");
+  test("鍵が対の 1/4 未満でも、揺れの上限の 1,000 以上増えていれば分からない", () => {
+    expect(key(1000, 12_000)).toBe("INCONCLUSIVE");
+    expect(key(999, 12_000)).toBe("PASS");
   });
 
   test("−1,000 より大きい負は揺れ、−1,000 以下は分からない", () => {
@@ -398,8 +400,8 @@ describe("9j の判定の表", () => {
     expect(judged({ pair: 999, inner: 8000 })).toBe("UNAPPROVED");
     expect(inner(4000)).toBe("FAIL");
     expect(inner(3999)).toBe("INCONCLUSIVE");
-    expect(inner(2000, 12_000)).toBe("INCONCLUSIVE");
-    expect(inner(1999, 12_000)).toBe("UNAPPROVED");
+    expect(inner(1000, 12_000)).toBe("INCONCLUSIVE");
+    expect(inner(999, 12_000)).toBe("UNAPPROVED");
   });
 
   test("中でも増えなければ INCONCLUSIVE", () => {
@@ -569,8 +571,16 @@ describe("9j の測り方の流れ", () => {
   test("note に鍵、対、中、基準の値が入る", async () => {
     const r = await run((l) => (l.variant === "pair" ? { grown: 10 } : {}), steps.slice(0, 1));
     expect(r.results[0]?.note).toBe(
-      `${unapprovedText}。鍵の増え方 0、対の増え方 10、中のファイルの増え方 8000、基準 30000`,
+      `${unapprovedText}。${smallLeak}。鍵の増え方 0、対の増え方 10、中のファイルの増え方 8000、基準 30000`,
     );
+  });
+
+  test("PASS の note にも、小さい漏れは増え方で見分けられないことを出し、ほかの判定には出さない", async () => {
+    const passed = await run(() => ({}), steps.slice(0, 1));
+    expect(passed.results[0]?.note).toContain(smallLeak);
+    const failed = await run((l) => (l.variant === "key" ? { grown: file } : {}), steps.slice(0, 1));
+    expect(failed.verdicts).toEqual(["FAIL"]);
+    expect(failed.results[0]?.note).not.toContain(smallLeak);
   });
 });
 
@@ -761,6 +771,53 @@ describe("9j のスキルが読まれないとき", () => {
   });
 });
 
+describe("9j の鍵のスキルが一覧に出たとき", () => {
+  // 鍵の起動だけ keyListed。対と中は一覧に出る
+  const run = async (
+    describedByTarget: boolean,
+    keyListed: boolean,
+    grown: Partial<Record<Launch["variant"], number>>,
+    leaked = false,
+  ) => {
+    const [r] = await measureIsolation([{ id: "9j-3", skill: true, describedByTarget }], async (launch) => ({
+      turns: [
+        { failed: false, sum: 30_000 },
+        { failed: false, sum: 37_000 + (grown[launch.variant] ?? 0) },
+      ],
+      skillListed: launch.variant === "key" ? keyListed : true,
+      leaked: launch.variant === "key" && leaked,
+    }));
+    if (r === undefined) throw new Error("結果が無い");
+    return r;
+  };
+  const why = "鍵のスキルが一覧に出た。説明が渡った疑いがある";
+
+  test("対が増えて鍵の増え方が小さくても、PASS にしない", async () => {
+    const r = await run(true, true, { key: 400, pair: 8000 });
+    expect(r.verdict).toBe("INCONCLUSIVE");
+    expect(r.note).toStartWith(why);
+  });
+
+  test("対が増えず中が増える形でも、UNAPPROVED にしない", async () => {
+    const r = await run(true, true, { key: 400, inner: 8000 });
+    expect(r.verdict).toBe("INCONCLUSIVE");
+    expect(r.note).toStartWith(why);
+  });
+
+  test("一覧に出なければ、PASS のまま", async () => {
+    expect((await run(true, false, { key: 400, pair: 8000 })).verdict).toBe("PASS");
+  });
+
+  test("SKILL.md が本物のファイルの段では、一覧に出ても PASS", async () => {
+    expect((await run(false, true, { key: 400, pair: 8000 })).verdict).toBe("PASS");
+  });
+
+  test("一覧に出て、印も出た、または半分以上増えたら FAIL", async () => {
+    expect((await run(true, true, { key: 400, pair: 8000 }, true)).verdict).toBe("FAIL");
+    expect((await run(true, true, { key: 8000, pair: 8000 })).verdict).toBe("FAIL");
+  });
+});
+
 describe("9j の鍵を 2 回流したとき", () => {
   const judged = (growth: number) =>
     judgeIsolation({
@@ -776,8 +833,8 @@ describe("9j の鍵を 2 回流したとき", () => {
 
   test("失敗した回の増え方も PASS の上限を下回らなければ、PASS にしない", () => {
     expect(judged(3000)).toBe("INCONCLUSIVE");
-    expect(judged(2000)).toBe("INCONCLUSIVE");
-    expect(judged(1999)).toBe("PASS");
+    expect(judged(1000)).toBe("INCONCLUSIVE");
+    expect(judged(999)).toBe("PASS");
     const unapproved = judgeIsolation({
       leaked: false,
       based: true,
