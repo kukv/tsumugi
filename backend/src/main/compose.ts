@@ -81,13 +81,14 @@ export interface Host {
 
 // System は利用者の環境に触れるもの。テストでは、利用者のログ・dotfiles・状態の置き場所・claude に触れないよう差し替える。
 // startLog はログを始める(始められなければ投げる。起動は止めない)。
-// appSupportDir は状態の置き場所、remoteDir は鍵の置き場所(どちらも投げたら起動しない)。ghqRoot は `ghq root`(投げたら候補は空)。
+// appSupportDir は状態の置き場所(投げたら起動しない)。remoteDir は鍵の置き場所(投げたら起動しない。
+// 分からなくても守る場所は返し、unavailable があればリモート接続だけを使えない)。ghqRoot は `ghq root`(投げたら候補は空)。
 // cli はエージェントを起動するアダプター。transport は別の PC とつなぐ通信。checkVersion は claude の版を調べ、違えば warning を返す。
 export type System = {
   readonly startLog: () => void;
   readonly importEnv: () => Promise<void>;
   readonly appSupportDir: () => fspath.Abs;
-  readonly remoteDir: () => fspath.Abs;
+  readonly remoteDir: () => config.RemoteDir;
   readonly ghqRoot: () => Promise<fspath.Abs>;
   readonly cli: Adapter;
   readonly transport: Transport;
@@ -122,7 +123,7 @@ export type Composed = {
   start(): void;
 };
 
-// compose は各層を組み立てる。状態か鍵の置き場所が分からないか、保存した状態を読めなければ投げる。
+// compose は各層を組み立てる。状態の置き場所が分からないか、保存した状態を読めなければ投げる。
 // 起動の順: ログ → ログインシェルの環境変数 → 状態の置き場所と鍵の置き場所 → ghq root と filestore.open → 送り出し(Publisher)
 // → 通知とバッジ → 見張り → 起動 → Manager → ワークスペース → リモート接続と設定(オンなら受け付けを始める) → タスク → オーケストレーション → importOnce → ソロのタスクを移す
 // → 同梱プラグインの設置(待つ。コマンドの一覧の取り直しが pluginDir を使うため)と版の確かめ(待たない)
@@ -141,8 +142,8 @@ export async function compose(host: Host, sys: System): Promise<Composed> {
   await sys.importEnv();
 
   const support = sys.appSupportDir();
-  // 分からなければ起動しない(守る場所が決まらないまま、エージェントを動かさない)
-  const remoteDir = sys.remoteDir();
+  // dir はエージェントから守る場所。鍵を置けないときも、守りは掛ける
+  const { dir: remoteDir, unavailable } = sys.remoteDir();
   // 置き場所の候補に使う。ghq が無ければ undefined のままにする
   const ghqRoot = await sys.ghqRoot().catch(() => undefined);
   const { store, warning } = filestore.open(support);
@@ -238,6 +239,7 @@ export async function compose(host: Host, sys: System): Promise<Composed> {
     },
     focused: host.focused,
     notify: (id) => notifier.notifyRemote(id),
+    unavailable,
   });
   const settingsService = new SettingsService({
     r: store.settings(),

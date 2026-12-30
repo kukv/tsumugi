@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import * as config from "./config";
 
@@ -30,15 +30,28 @@ describe("TestDirsOnWindows", () => {
     try {
       setenv("LOCALAPPDATA", local);
       expect(config.logDir().toString()).toBe(path.join(local, "dev.kukv.tsumugi", "logs"));
-      expect(config.remoteDir().toString()).toBe(path.join(local, "dev.kukv.tsumugi", "remote"));
+      expect(config.remoteDir().dir.toString()).toBe(path.join(local, "dev.kukv.tsumugi", "remote"));
+      expect(config.remoteDir().unavailable).toBeUndefined();
     } finally {
       rmSync(local, { recursive: true, force: true });
     }
 
     setenv("LOCALAPPDATA", "");
     expect(() => config.logDir()).toThrow("環境変数 LOCALAPPDATA が空なので、ログの置き場所が分かりません");
-    expect(() => config.remoteDir()).toThrow("環境変数 LOCALAPPDATA が空なので、鍵の置き場所が分かりません");
   });
+
+  // 前に置いた鍵が残っていることがありうるので、守りは既定の場所に掛けたままにする
+  test.skipIf(process.platform !== "win32").each(["", "relative\\local"])(
+    "LOCALAPPDATA が使えない(%p)なら、ホームの下の既定の場所と理由を返す",
+    (local) => {
+      setenv("LOCALAPPDATA", local);
+      const got = config.remoteDir();
+      expect(got.dir.toString()).toBe(path.join(homedir(), "AppData", "Local", "dev.kukv.tsumugi", "remote"));
+      expect(got.unavailable).toBe(
+        "この PC の鍵の置き場所が分からないので、リモート接続を使えません。環境変数 LOCALAPPDATA を確かめて、tsumugi を開き直してください",
+      );
+    },
+  );
 
   // %AppData% が空のときは、置き場所が分からないので投げる
   test.skipIf(process.platform !== "win32")("APPDATA が空なら投げる", () => {
@@ -52,7 +65,8 @@ describe("dirs (Windows 以外)", () => {
     setenv("HOME", "/Users/利用者 さん");
     expect(config.appSupportDir().toString()).toBe("/Users/利用者 さん/Library/Application Support/dev.kukv.tsumugi");
     expect(config.logDir().toString()).toBe("/Users/利用者 さん/Library/Logs/dev.kukv.tsumugi");
-    expect(config.remoteDir().toString()).toBe(path.join(config.appSupportDir().toString(), "remote"));
+    expect(config.remoteDir().dir.toString()).toBe(path.join(config.appSupportDir().toString(), "remote"));
+    expect(config.remoteDir().unavailable).toBeUndefined();
   });
 
   test.skipIf(process.platform === "win32")("HOME が空なら投げる", () => {
@@ -80,12 +94,12 @@ describe("TSUMUGI_PROFILE", () => {
     at("dev");
     expect(path.basename(config.appSupportDir().toString())).toBe("dev.kukv.tsumugi.dev");
     expect(config.logDir().toString()).toContain("dev.kukv.tsumugi.dev");
-    expect(config.remoteDir().toString()).toContain("dev.kukv.tsumugi.dev");
+    expect(config.remoteDir().dir.toString()).toContain("dev.kukv.tsumugi.dev");
   });
 
   test("鍵の置き場所は、ログの置き場所と同じでも中でもなく、ログも鍵の置き場所の中でない", () => {
     at("");
-    const keys = config.remoteDir().toString() + path.sep;
+    const keys = config.remoteDir().dir.toString() + path.sep;
     const log = config.logDir().toString() + path.sep;
     expect(keys.startsWith(log)).toBe(false);
     expect(log.startsWith(keys)).toBe(false);

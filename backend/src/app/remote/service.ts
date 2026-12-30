@@ -30,6 +30,8 @@ export type Deps = {
   readonly focused: () => boolean; // アプリの窓が前面か
   // 許可を待つ要求が来たことを、OS の通知で知らせる。id は要求の id
   readonly notify: (id: string) => void;
+  // 鍵を置けない理由。あれば、オンでも待ち受けも接続も鍵の用意もせず、この文で断る
+  readonly unavailable: string | undefined;
 };
 
 export type Status = {
@@ -103,6 +105,8 @@ export class Service implements RemoteSwitch {
   }
 
   status(): Status {
+    // 画面が理由を出せるよう、空の状態を返さずに投げる
+    if (this.on) this.checkAvailable();
     // スリープなどで期限のタイマーが遅れるので、時刻でも見る
     const offer = this.offering?.offer;
     const code = offer === undefined || offer.expired(this.d.now()) ? undefined : remote.formatCode(offer.code);
@@ -337,7 +341,12 @@ export class Service implements RemoteSwitch {
   // いまの世代。オフなら投げる。
   private generationIfOn(): number {
     if (!this.on) throw off();
+    this.checkAvailable();
     return this.generation;
+  }
+
+  private checkAvailable(): void {
+    if (this.d.unavailable !== undefined) throw new ConflictError(this.d.unavailable);
   }
 
   private check(generation: number): void {

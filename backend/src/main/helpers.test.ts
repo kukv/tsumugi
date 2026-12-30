@@ -210,6 +210,7 @@ export function newEnv(
     after: clock.after,
     focused: () => false,
     notify: () => {},
+    unavailable: undefined,
   });
   const deps: Deps = {
     workspaces,

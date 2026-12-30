@@ -125,7 +125,7 @@ async function boot(dir: string, transport: Transport, focused = false): Promise
     startLog: () => {},
     importEnv: async () => {},
     appSupportDir: () => fspath.newAbs(dir),
-    remoteDir: () => fspath.newAbs(keyDir),
+    remoteDir: () => ({ dir: fspath.newAbs(keyDir), unavailable: undefined }),
     ghqRoot: async () => {
       throw new Error("ghq: not found");
     },
