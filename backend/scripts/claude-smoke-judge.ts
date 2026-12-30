@@ -328,11 +328,12 @@ export async function measureIsolation<S extends IsolationStep>(
     parallelLaunches,
     [0, 1].map(() => () => ask(baseLaunch, 2)),
   );
-  // スキルが読まれなかった基準は、スキルの段の測り方が効いていないので使わない
+  // スキルの呼び出しに使用量が無かった基準は、スキルの段の測り方が効いていないので使わない。
+  // 一覧(skillListed)は名前の形が違いうるので、note に出すだけにする
   const baseValues = (i: number) =>
     bases.map((runs) => {
       const m = runs.at(-1);
-      return i === 1 && (m?.followed === true || m?.skillListed === false) ? undefined : sumAt(m, i);
+      return i === 1 && m?.followed === true ? undefined : sumAt(m, i);
     });
   const baseAt = (i: number): number | undefined => {
     const [a, b] = baseValues(i);
@@ -399,7 +400,7 @@ export async function measureIsolation<S extends IsolationStep>(
           `スキルの一覧: 鍵 ${listed(runs.key)}、対 ${listed(runs.pair)}、中のファイル ${listed(runs.inner)}、基準 ${listed(basesRun)}`,
         ]
       : [];
-    // 基準が取れないときは、原因が分かるように 2 回の値を出す(スキルが読まれなかった回の値も出す)
+    // 基準が取れないときは、原因が分かるように 2 回の値を出す(使わなかった回の値も出す)
     const unbased =
       base === undefined ? [`基準の 2 回の値 ${bases.map((ms) => value(sumAt(ms.at(-1), at))).join("・")}`] : [];
     const note = [

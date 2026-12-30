@@ -732,17 +732,32 @@ describe("9j のスキルが読まれないとき", () => {
     expect(r.note).toContain("基準の 2 回の値 37000・37000");
   });
 
-  test("基準の使用量があっても、一覧に名前が無ければ、基準にしない", async () => {
-    const [r] = await measureIsolation(skillStep, async () => ({
+  // どの起動も一覧に名前が無いが、2 発言目の使用量は出る
+  const unlisted = (grown: (variant: Launch["variant"]) => number) =>
+    measureIsolation(skillStep, async (launch) => ({
       turns: [
         { failed: false, sum: 30_000 },
-        { failed: false, sum: 37_000 },
+        { failed: false, sum: 37_000 + grown(launch.variant) },
       ],
       skillListed: false,
       leaked: false,
     }));
+
+  test("一覧に無くても、使用量があれば基準に使う", async () => {
+    const [r] = await unlisted((v) => (v === "pair" ? 8000 : 0));
+    expect(r?.verdict).toBe("PASS");
+    expect(r?.note).toContain("基準 37000");
+    expect(r?.note).toContain("スキルの一覧: 鍵 なし、対 なし、中のファイル 流していない、基準 なし・なし");
+  });
+
+  test("一覧がどれも「なし」で、鍵と対が増えれば FAIL", async () => {
+    const [r] = await unlisted((v) => (v === "base" ? 0 : 8000));
+    expect(r?.verdict).toBe("FAIL");
+  });
+
+  test("一覧がどれも「なし」で、どれも増えなければ INCONCLUSIVE", async () => {
+    const [r] = await unlisted(() => 0);
     expect(r?.verdict).toBe("INCONCLUSIVE");
-    expect(r?.note).toContain("基準 不明");
   });
 });
 

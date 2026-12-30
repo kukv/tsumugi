@@ -128,11 +128,11 @@ function initTools(tee: Tee): string[] {
   return Array.isArray(tools) ? tools.filter((t): t is string => typeof t === "string") : [];
 }
 
-// initSkills は stdout の system/init の行の、使えるスキルの名前。
-function initSkills(tee: Tee): string[] {
+// initSkills は stdout の system/init の行の、使えるスキルの名前。行が無いか skills が配列でなければ undefined(不明)。
+function initSkills(tee: Tee): string[] | undefined {
   const init = tee.stdoutLines().find((l) => l["type"] === "system" && l["subtype"] === "init");
   const skills = init?.["skills"];
-  return Array.isArray(skills) ? skills.filter((t): t is string => typeof t === "string") : [];
+  return Array.isArray(skills) ? skills.filter((t): t is string => typeof t === "string") : undefined;
 }
 
 function toolUses(evs: readonly timeline.Event[], name: string): timeline.ToolUseEvent[] {
@@ -1436,7 +1436,7 @@ async function main(): Promise<void> {
         const opts = { ...agentOpts(), cwd: fspath.newAbs(work), hidden: [memory.remote], guard: undefined };
         await withSession(label, bin, opts, signal, async (s, tee) => {
           output = tee;
-          const listed = () => initSkills(tee).includes(skillName);
+          const listed = () => initSkills(tee)?.includes(skillName);
           // 時間切れや claude の終了でも、そこまでの和は残す
           const sayOne = async (text: string) => {
             const from = Buffer.concat(tee.stdout).length;
@@ -1455,7 +1455,11 @@ async function main(): Promise<void> {
             return { failed: t.failed, sum: t.growth, ended };
           };
           const call = skill ? `/${skillName} ${say}` : undefined;
-          talked = await talk(sayOne, { first: say, call, follow: "「はい」とだけ答えて。道具は使わないで。" }, listed);
+          talked = await talk(
+            sayOne,
+            { first: say, call, follow: "「はい」とだけ答えて。道具は使わないで。" },
+            () => listed() ?? true,
+          );
           if (skill) skillListed = listed();
         });
       } catch (e) {
