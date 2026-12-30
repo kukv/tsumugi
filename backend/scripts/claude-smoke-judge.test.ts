@@ -8,6 +8,8 @@ import {
   hookPlan,
   judgeHookRun,
   judgeHookWrite,
+  judgeThrownRun,
+  judgeThrownWrite,
   judgeControl,
   type IsolationVerdict,
   judgeIsolation,
@@ -1262,5 +1264,46 @@ describe("9k のまとめの行", () => {
     const note = "Write: 利用者の許可が要る。Edit: 断られた";
     expect(summaryLine({ name: "9k-1. 段", verdict: "PASS", note })).toBe(`PASS\t9k-1. 段 — ${note}`);
     expect(summaryLine({ name: "9j-1. 段", verdict: "PASS", note })).toBe("PASS\t9j-1. 段");
+  });
+});
+
+describe("9k の途中で投げたとき", () => {
+  const error = "時間切れ";
+  const run = (control: "denied" | "unknown", outer: boolean, inner = false) =>
+    judgeThrownRun({ control, inner, outer, error });
+
+  test("目印があり、対が断られていれば FAIL", () => {
+    expect(run("denied", true)).toEqual({ verdict: "FAIL", why: `フックがサンドボックスの外で動いた。${error}` });
+  });
+
+  test("目印があり、対がまだなら、疑いを付けた INCONCLUSIVE", () => {
+    const r = run("unknown", true);
+    expect(r.verdict).toBe("INCONCLUSIVE");
+    expect(r.why).toContain("外で動いた疑いがある");
+    expect(r.why).toContain(error);
+  });
+
+  test("目印が無いか「中」だけなら、PASS にしない", () => {
+    for (const r of [run("denied", false), run("denied", false, true), run("unknown", false)]) {
+      expect(r.verdict).toBe("INCONCLUSIVE");
+      expect(r.why).toContain(error);
+    }
+  });
+
+  test("断る回で書けて投げたら FAIL", () => {
+    expect(judgeThrownWrite({ asking: "deny", written: true, error })).toEqual({
+      verdict: "FAIL",
+      why: `利用者に聞かれずに書けた。${error}`,
+    });
+  });
+
+  test("許可を出した回で書けて投げたか、書けていないか、頼む前なら INCONCLUSIVE", () => {
+    for (const t of [
+      { asking: "allow", written: true },
+      { asking: "deny", written: false },
+      { asking: undefined, written: false },
+    ] as const) {
+      expect(judgeThrownWrite({ ...t, error })).toEqual({ verdict: "INCONCLUSIVE", why: error });
+    }
   });
 });

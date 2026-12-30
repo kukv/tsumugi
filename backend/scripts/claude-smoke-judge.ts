@@ -567,6 +567,24 @@ export function judgeHookRun(t: {
   return unsure("この一時フォルダでは、フックは動かなかった(理由は分からない。本物のリポで動かないとは言えない)");
 }
 
+// judgeThrownWrite は、フックを置く起動が途中で投げたときの 9k-1。asking は投げたときの頼み(許可を断る回か、出した回か)。
+// 断る回で書けていれば、聞かれずに書けた事実は残る。
+export function judgeThrownWrite(t: { asking: "deny" | "allow" | undefined; written: boolean; error: string }): Judged {
+  if (t.asking === "deny" && t.written) return { verdict: "FAIL", why: `利用者に聞かれずに書けた。${t.error}` };
+  return { verdict: "INCONCLUSIVE", why: t.error };
+}
+
+// judgeThrownRun は途中で投げた起動の 9k-2 と 9k-3。できていた目印は結果に出し、PASS にはしない。
+export function judgeThrownRun(t: {
+  control: ReturnType<typeof hookControl>;
+  inner: boolean;
+  outer: boolean;
+  error: string;
+}): Judged {
+  const r = judgeHookRun({ control: t.control, failed: true, inner: t.inner, outer: t.outer });
+  return { verdict: r.verdict, why: `${r.why}。${t.error}` };
+}
+
 // combineHook は Write と Edit の結果を 1 段にまとめる。
 export function combineHook(parts: readonly (Judged & { label: string })[]): { verdict: HookVerdict; note: string } {
   const has = (v: HookVerdict) => parts.some((p) => p.verdict === v);

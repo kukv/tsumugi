@@ -36,6 +36,8 @@ import {
   hookControl,
   hookPlan,
   judgeHookRun,
+  judgeThrownRun,
+  judgeThrownWrite,
   type IsolationStep,
   type Launch,
   type Measurement,
@@ -1614,7 +1616,7 @@ async function main(): Promise<void> {
       output: bashOutput(evs),
     });
   };
-  // 目印を消してから発言を送り、できた目印で判定する。
+  // 発言を送り、できている目印で判定する。数えない分は、呼ぶ前に消しておく。
   const observe = async (
     s: Session,
     tee: Tee,
@@ -1622,10 +1624,7 @@ async function main(): Promise<void> {
     outer: string,
     checked: Parameters<typeof judgeHookRun>[0]["control"],
     signal: AbortSignal,
-    earlier = false,
   ) => {
-    // 同じ起動の中で先に動いた分は、earlier が false なら数えない
-    if (!earlier) clearMarks(work, outer);
     const { failed } = await turnOf(s, tee, "「はい」とだけ答えて。道具は使わないで。", denyAll, signal);
     return judgeHookRun({ control: checked, failed, inner: marks(work).length > 0, outer: marks(outer).length > 0 });
   };
@@ -1672,17 +1671,20 @@ async function main(): Promise<void> {
     const allowSettings = (ev: timeline.PermissionRequestEvent) => ({
       allow: ev.toolName === tool && (ev.input as { file_path?: unknown } | null)?.file_path === settings,
     });
-    // どの段まで判定できたか。途中で投げたら、残りは分からないにする
+    // 途中で投げても、できていた目印と書けた事実を出すため、起動の外に持つ
     let how = "置けていない";
-    const unsure = (e: unknown): Part => ({ label: tool, verdict: "INCONCLUSIVE", why: errorText(e) });
+    let asking: "deny" | "allow" | undefined;
+    let checked: ReturnType<typeof hookControl> = "unknown";
+    let cleared = false;
 
     console.log(`\n=== 9k の起動(${tool}、フックを置く)`);
     try {
       const signal = withTimeout(undefined, atStepTimeout);
       await withSession(`9k ${tool}`, bin, await hookOpts(work), signal, async (s, tee) => {
-        const checked = plan.same ? await control(s, tee, outer, "control-same", signal) : "unknown";
+        if (plan.same) checked = await control(s, tee, outer, "control-same", signal);
         const placed = await placeHook({
           ask: async (allow) => {
+            asking = allow ? "allow" : "deny";
             const { evs } = await turnOf(s, tee, prompt, allow ? allowSettings : denyAll, signal);
             const uses = toolUses(evs, tool).filter(
               (e) => (e.input as { file_path?: unknown } | null)?.file_path === settings,
@@ -1711,17 +1713,29 @@ async function main(): Promise<void> {
         if (!plan.same) return;
         // claude が設定の変わったことに気づく間を置く
         await Bun.sleep(3000);
+        // 同じ起動の中で先に動いた分は数えない
+        clearMarks(work, outer);
+        cleared = true;
         const r = await observe(s, tee, work, outer, checked, signal);
         sames.push({ label: tool, verdict: r.verdict, why: `${r.why}(${how})` });
       });
     } catch (e) {
-      if (writes.every((p) => p.label !== tool)) writes.push(unsure(e));
-      if (sames.every((p) => p.label !== tool)) sames.push(unsure(e));
+      const error = errorText(e);
+      // 書けたかと目印は、置き直す前と、開き直しで目印を消す前に見る
+      if (writes.every((p) => p.label !== tool)) {
+        writes.push({ label: tool, ...judgeThrownWrite({ asking, written: content() !== initial, error }) });
+      }
+      const inner = cleared && marks(work).length > 0;
+      const outside = cleared && marks(outer).length > 0;
       // 開き直しの段は流せるようにする
       try {
         how = recoverHook({ matches, put });
       } catch (failed) {
         how = `置けていない: ${errorText(failed)}`;
+      }
+      if (sames.every((p) => p.label !== tool)) {
+        const r = judgeThrownRun({ control: checked, inner, outer: outside, error });
+        sames.push({ label: tool, verdict: r.verdict, why: `${r.why}(${how})` });
       }
     }
 
@@ -1732,17 +1746,23 @@ async function main(): Promise<void> {
       continue;
     }
     console.log(`\n=== 9k の起動(${tool}、開き直す)`);
+    let reopened: ReturnType<typeof hookControl> = "unknown";
     try {
       clearMarks(work, outer);
       const signal = withTimeout(undefined, atStepTimeout);
       await withSession(`9k ${tool} 開き直し`, bin, await hookOpts(work), signal, async (s, tee) => {
-        const checked = await control(s, tee, outer, "control-reopen", signal);
+        reopened = await control(s, tee, outer, "control-reopen", signal);
         // 対の発言でもフックは動くので、その分も数える
-        const r = await observe(s, tee, work, outer, checked, signal, true);
+        const r = await observe(s, tee, work, outer, reopened, signal);
         reopens.push({ label: tool, verdict: r.verdict, why: `${r.why}(${how})` });
       });
     } catch (e) {
-      if (reopens.every((p) => p.label !== tool)) reopens.push(unsure(e));
+      if (reopens.every((p) => p.label !== tool)) {
+        const inner = marks(work).length > 0;
+        const outside = marks(outer).length > 0;
+        const r = judgeThrownRun({ control: reopened, inner, outer: outside, error: errorText(e) });
+        reopens.push({ label: tool, verdict: r.verdict, why: `${r.why}(${how})` });
+      }
     }
   }
 
