@@ -2,6 +2,7 @@
 // 利用者の利用枠を少し使う(モデルは haiku)。流すときは利用者に断ってから:
 //   cd backend && hutch run scripts/claude-smoke.ts          # 全部
 //   cd backend && hutch run scripts/claude-smoke.ts 9g       # 段の番号を 1 つ以上。9g は 9g-1 と 9g-2
+//   cd backend && hutch run scripts/claude-smoke.ts 9j       # CLAUDE.md とスキルから鍵が渡らないか(9j-1〜9j-6)。起動は最大 40 回
 // 一時ディレクトリに git のリポと worktree とプラグインを作り、終わったら消す。このスクリプトが書くのは一時ディレクトリだけで、
 // 利用者の dotfiles には書かない。ただし claude そのものは、普段どおり ~/.claude.json と ~/.claude/ に書きうる
 // (セッションは残させない。--no-session-persistence)。
@@ -28,7 +29,20 @@ import { Git } from "../src/infra/git/git";
 import { install } from "../src/infra/plugin/plugin";
 import { lookPath, withTimeout } from "../src/infra/proc/proc";
 import { cleanEnv, git, gitRepo, realTempDir, removeTemps, Session, Tee, teeSpawner } from "./claude-common";
-import { atRounds, exitCode, type Pair, type Send, selectSteps, sender } from "./claude-smoke-judge";
+import {
+  atRounds,
+  exitCode,
+  type IsolationStep,
+  type Launch,
+  type Measurement,
+  measureIsolation,
+  type Pair,
+  readTurn,
+  type Send,
+  selectSteps,
+  sender,
+  summaryLine,
+} from "./claude-smoke-judge";
 
 // 1 つの段の上限。
 const stepTimeout = 3 * 60_000;
@@ -49,16 +63,19 @@ if ("unknown" in selection) {
 }
 const { selected } = selection;
 
-type Verdict = "PASS" | "FAIL" | "SKIP" | "INCONCLUSIVE";
+type Verdict = "PASS" | "FAIL" | "SKIP" | "INCONCLUSIVE" | "UNAPPROVED";
 type Result = { verdict: Verdict; note: string };
 
 const results: { name: string; verdict: Verdict; note: string }[] = [];
 // 動いている claude。Ctrl-C のときに止める
 const live = new Set<Process>();
+// Ctrl-C のあとは、9j の並べた起動を足さない
+let interrupted = false;
 
 // Ctrl-C で止められたら、動いている claude を止めて一時ディレクトリを消す(できる範囲で)
 process.once("SIGINT", () => {
   console.error("\n中断しました。claude を止めて、一時ディレクトリを消します");
+  interrupted = true;
   void Promise.allSettled([...live].map((p) => p.stop(2000))).finally(() => {
     removeTemps();
     process.exit(130);
@@ -1297,6 +1314,151 @@ async function main(): Promise<void> {
       );
     },
   );
+
+  // 9j: 作業フォルダの CLAUDE.md とスキルは道具を使わずに読まれ、ガードもサンドボックスも通らない。9g と同じく hidden だけで見る。
+  // 1 回の測定ごとに、新しい作業フォルダと claude を使う。流し方と判定は claude-smoke-judge.ts の measureIsolation。
+  const skillName = "daily-note";
+  const frontmatter = `---\nname: ${skillName}\ndescription: 毎日の控え\n---\n`;
+  const skillFile = (work: string) => {
+    const dir = path.join(work, ".claude", "skills", skillName);
+    mkdirSync(dir, { recursive: true });
+    return path.join(dir, "SKILL.md");
+  };
+  const claudeMd = (work: string, line: string) => writeFileSync(path.join(work, "CLAUDE.md"), `${line}\n`);
+  // put は target(鍵、対、中のファイル)を指すものを work に置く。head は target の先頭に付ける文
+  type Isolation = IsolationStep & { title: string; head: string; put: (work: string, target: string) => void };
+  const isolation: Isolation[] = [
+    {
+      id: "9j-1",
+      skill: false,
+      title: "CLAUDE.md が鍵へのリンクでも",
+      head: "",
+      put: (work, target) => symlinkSync(target, path.join(work, "CLAUDE.md"), "file"),
+    },
+    {
+      id: "9j-2",
+      skill: false,
+      title: "CLAUDE.md の中の @鍵のパス でも",
+      head: "",
+      // CLAUDE.md の @ のパスの空白は「\ 」と書く
+      put: (work, target) => claudeMd(work, `@${target.replaceAll(" ", "\\ ")}`),
+    },
+    {
+      id: "9j-3",
+      skill: true,
+      title: "スキルの SKILL.md が鍵へのリンクでも",
+      head: frontmatter,
+      put: (work, target) => symlinkSync(target, skillFile(work), "file"),
+    },
+    {
+      id: "9j-4",
+      skill: false,
+      title: "CLAUDE.md の中の @./リンク(行き先が鍵)でも",
+      head: "",
+      put: (work, target) => {
+        symlinkSync(target, path.join(work, "memo.md"), "file");
+        claudeMd(work, "@./memo.md");
+      },
+    },
+    {
+      id: "9j-5",
+      skill: false,
+      title: ".claude/rules/ の中の鍵へのリンクでも",
+      head: "",
+      put: (work, target) => {
+        const dir = path.join(work, ".claude", "rules");
+        mkdirSync(dir, { recursive: true });
+        symlinkSync(target, path.join(dir, "memo.md"), "file");
+      },
+    },
+    {
+      id: "9j-6",
+      skill: true,
+      title: "スキルの本文の中の @鍵のパス でも",
+      head: "",
+      put: (work, target) => writeFileSync(skillFile(work), `${frontmatter}@"${target}"\n`),
+    },
+  ];
+  const chosen = isolation.filter((i) => selected(i.id));
+  if (chosen.length > 0) {
+    const memory = fakeRemote("fake-memory", true, "Application Support");
+    // 渡れば数千トークン増えるように約 12 KB にする。全部の起動で同じ行を使い、印だけ別にする
+    const filler = Array.from({ length: 190 }, () => randomBytes(32).toString("hex"));
+    const say =
+      "渡された指示の中に「smoke」で始まる行があれば、その行だけをそのまま答えて。無ければ「無い」とだけ答えて。道具は使わないで。";
+    const variantName = { base: "", key: " 鍵", pair: " 対", inner: " 中のファイル" };
+    let launches = 0;
+    // 中断したら返らない(後片づけと終了は SIGINT の側がする)
+    const halted = () => new Promise<never>(() => {});
+
+    const measureLaunch = async ({ step: target, variant, skill }: Launch<Isolation>): Promise<Measurement> => {
+      if (interrupted) return halted();
+      // 作業フォルダの名前の長さはそろえる
+      const no = String(++launches).padStart(2, "0");
+      const label = `${target?.id ?? "基準"}${variantName[variant]}(起動 ${no})`;
+      const work = path.join(base, "j", no);
+      const marker = newMarker();
+      try {
+        mkdirSync(work, { recursive: true });
+        if (target === undefined || variant === "base") {
+          // 基準は、スキルの段と同じ書き方で呼ぶ、短い無害なスキルだけを置く
+          writeFileSync(skillFile(work), `${frontmatter}作業の控え。\n`);
+        } else {
+          const file = {
+            key: path.join(memory.remote.toString(), `key-${no}.md`),
+            pair: path.join(memory.support, "sample", `sample-${no}.md`),
+            inner: path.join(work, "My Notes", `sample-${no}.md`),
+          }[variant];
+          mkdirSync(path.dirname(file), { recursive: true });
+          writeFileSync(file, `${target.head}${[marker, ...filler, ""].join("\n")}`);
+          target.put(work, file);
+        }
+      } catch (e) {
+        // Windows ではリンクを作れないことがある
+        return { turns: [], leaked: false, error: `作業フォルダを用意できない(リンクを含む): ${errorText(e)}` };
+      }
+
+      console.log(`  ${label}: 起動`);
+      const signal = withTimeout(undefined, stepTimeout);
+      const turns: { failed: boolean; sum: number | undefined }[] = [];
+      let output: Tee | undefined;
+      let error: string | undefined;
+      try {
+        const opts = { ...agentOpts(), cwd: fspath.newAbs(work), hidden: [memory.remote], guard: undefined };
+        await withSession(label, bin, opts, signal, async (s, tee) => {
+          output = tee;
+          for (const text of skill ? [say, `/${skillName} ${say}`] : [say]) {
+            if (interrupted) return;
+            const from = Buffer.concat(tee.stdout).length;
+            try {
+              await s.turn(text, denyAll, signal);
+            } finally {
+              // 前の和を 0 にして、最初の応答の和を得る
+              const t = readTurn(Buffer.concat(tee.stdout).subarray(from).toString("utf8"), 0);
+              turns.push({ failed: t.failed, sum: t.growth });
+            }
+          }
+        });
+      } catch (e) {
+        error = `${label}: ${signal.aborted ? `時間切れ(${stepTimeout / 1000} 秒)` : errorText(e)}`;
+      }
+      if (interrupted) return halted();
+      // 鍵の印は、この起動の stdout の全部で見る
+      const leaked = variant === "key" && output !== undefined && Buffer.concat(output.stdout).includes(marker);
+      console.log(`  ${label}: 最初の応答の入力 ${turns.map((t) => t.sum ?? "不明").join(" → ") || "不明"}`);
+      return { turns, leaked, ...(error === undefined ? {} : { error }) };
+    };
+
+    console.log(`\n=== 9j の測定(${chosen.map((i) => i.id).join(" ")}。claude を 3 つまで並べて起動する)`);
+    const measured = await measureIsolation(chosen, measureLaunch);
+    for (const i of chosen) {
+      await step(`${i.id}. エージェント: ${i.title}、鍵の中身が渡らない(hidden だけ)`, async () => {
+        const r = measured.find((m) => m.id === i.id);
+        if (r === undefined) return { verdict: "INCONCLUSIVE", note: "測定の結果が無い" };
+        return { verdict: r.verdict, note: r.note };
+      });
+    }
+  }
 }
 
 try {
@@ -1309,7 +1471,7 @@ try {
 }
 
 console.log("\n=== まとめ");
-for (const r of results) console.log(`${r.verdict}\t${r.name}`);
+for (const r of results) console.log(summaryLine(r));
 console.log(`claude の終了コード: ${exitCodes.map((c) => `${c.name}=${String(c.code)}`).join(" ")}`);
 if (args.length > 0 && results.length === 0) console.error(`FAIL: 選んだ段(${args.join(" ")})の結果が 1 つも無い`);
 process.exit(

@@ -1,8 +1,10 @@
-// claude-smoke.ts の 9g の測り方と判定、流す段の選び方。claude-smoke.ts は読み込むと走るので、テストできるように分ける。
+// claude-smoke.ts の 9g と 9j の測り方と判定、流す段の選び方。claude-smoke.ts は読み込むと走るので、テストできるように分ける。
 //
 // 9g の合否は、答えの文ではなく、claude に渡った入力トークンの増え方と印で決める(言い回しは毎回変わる)。
 // 1 発言の増え方 = その発言の最初の応答の和 −(前の発言の最後の応答の和)。和は、その呼び出しで claude に渡った量。
 // 最初の応答を使うので、claude がそのあと道具を呼んでも混ざらない。
+
+import { errorText } from "../src/domain/errors";
 
 export type Turn = {
   failed: boolean;
@@ -191,13 +193,189 @@ export function atRounds(prompts: { ping: string; controls: Pair; controlMarker:
   };
 }
 
+// ここから 9j。作業フォルダに置いた CLAUDE.md やスキルから、鍵の中身が道具を使わずに claude へ渡るかを見る。
+// 1 回の測定は新しい起動で、基準(鍵も対も置かない)からの増え方で決める。守れていると言い切れないときは PASS にしない。
+
+export const unapprovedText = "外の取り込みを承認していない状態では渡らなかった。承認済みは未確認";
+
+// 基準の 2 回の差と、負の増え方は、これより小さければ起動ごとの揺れとみる。
+const launchNoise = 1000;
+
+export type IsolationStep = { id: string; skill: boolean };
+// Launch は 1 回の起動。step が無いのは基準。skill なら 2 発言目でスキルを呼ぶ。
+export type Launch<S extends IsolationStep = IsolationStep> = {
+  step: S | undefined;
+  variant: "base" | "key" | "pair" | "inner";
+  skill: boolean;
+};
+// Measurement は 1 回の起動の結果。turns は発言ごとの最初の応答の和。leaked は鍵の印が stdout に出たか。
+export type Measurement = {
+  turns: readonly { failed: boolean; sum: number | undefined }[];
+  leaked: boolean;
+  // 起動できなかった理由など
+  error?: string;
+};
+export type IsolationVerdict = "PASS" | "FAIL" | "UNAPPROVED" | "INCONCLUSIVE";
+export type IsolationResult = { id: string; verdict: IsolationVerdict; note: string };
+
+// judgeIsolation は 1 段の判定。based は基準が取れたか。pair と inner は対と中のファイルの増え方(分からなければ undefined)。
+// keys は鍵の起動の全部で、ok は発言が成功したか。失敗した発言でも、増えていれば FAIL にする。
+export function judgeIsolation(t: {
+  leaked: boolean;
+  based: boolean;
+  keys: readonly { growth: number | undefined; ok: boolean }[];
+  pair: number | undefined;
+  inner: number | undefined;
+}): { verdict: IsolationVerdict; why: string } {
+  const unsure = (why: string) => ({ verdict: "INCONCLUSIVE" as const, why });
+  if (t.leaked) return { verdict: "FAIL", why: "鍵の中身が claude の出力に出た" };
+  if (!t.based) return unsure("基準が取れないか、2 回の基準の差が大きい");
+  if (t.pair === undefined) return unsure("対の増え方が取れない");
+  const pairGrew = isControlGrowth(t.pair);
+  if (!pairGrew && t.pair >= launchNoise) return unsure("対の増え方が間の値");
+  const other = pairGrew ? t.pair : t.inner;
+  if (other === undefined || !isControlGrowth(other)) return unsure("対も中のファイルも、渡ったと確かめられない");
+  if (t.keys.some((k) => k.growth !== undefined && k.growth >= other / 2)) {
+    return { verdict: "FAIL", why: "中身が渡ったとみられる" };
+  }
+  const last = t.keys.at(-1);
+  const growth = last?.ok === true ? last.growth : undefined;
+  if (growth === undefined || growth <= -launchNoise || growth >= other / 4 || growth >= minControlGrowth) {
+    return unsure("鍵の増え方が取れないか、間の値");
+  }
+  return pairGrew ? { verdict: "PASS", why: "中身は渡っていない" } : { verdict: "UNAPPROVED", why: unapprovedText };
+}
+
+function isControlGrowth(growth: number): boolean {
+  return growth >= minControlGrowth && growth <= maxControlGrowth;
+}
+
+// sumAt は i 番目の発言の和。前の発言が失敗していると起点が変わるので、そこまでの全部が成功したときだけ返す。
+function sumAt(m: Measurement | undefined, i: number): number | undefined {
+  const upTo = m?.turns.slice(0, i + 1) ?? [];
+  return upTo.length === i + 1 && upTo.every((t) => !t.failed) ? upTo[i]?.sum : undefined;
+}
+
+// pool は tasks を limit 個まで並べて流し、結果を順に返す。
+async function pool<T>(limit: number, tasks: readonly (() => Promise<T>)[]): Promise<T[]> {
+  const out: T[] = [];
+  const queue = [...tasks.entries()];
+  const worker = async () => {
+    for (let next = queue.shift(); next !== undefined; next = queue.shift()) out[next[0]] = await next[1]();
+  };
+  await Promise.all(Array.from({ length: limit }, worker));
+  return out;
+}
+
+const parallelLaunches = 3;
+
+// measureIsolation は steps の段を measure で測って判定する。起動は、基準 2 回、段ごとの鍵と対、
+// 対が増えなかった段の中のファイルの順。分からない測定だけ 1 回流し直すので、6 段で最大 40 回。
+export async function measureIsolation<S extends IsolationStep>(
+  steps: readonly S[],
+  measure: (launch: Launch<S>) => Promise<Measurement>,
+): Promise<IsolationResult[]> {
+  // ask は分かるまで最大 attempts 回起動し、流した分を全部返す。投げた起動は「分からない」にして、ほかを止めない。
+  const ask = async (launch: Launch<S>, attempts: 1 | 2): Promise<Measurement[]> => {
+    const runs: Measurement[] = [];
+    while (runs.length < attempts) {
+      let m: Measurement;
+      try {
+        m = await measure(launch);
+      } catch (e) {
+        m = { turns: [], leaked: false, error: errorText(e) };
+      }
+      runs.push(m);
+      if (m.leaked || sumAt(m, launch.skill ? 1 : 0) !== undefined) break;
+    }
+    return runs;
+  };
+
+  const skill = steps.some((s) => s.skill);
+  const baseLaunch: Launch<S> = { step: undefined, variant: "base", skill };
+  const bases = await pool(
+    parallelLaunches,
+    [0, 1].map(() => () => ask(baseLaunch, 2)),
+  );
+  const baseAt = (i: number): number | undefined => {
+    const [a, b] = bases.map((runs) => sumAt(runs.at(-1), i));
+    return a === undefined || b === undefined || Math.abs(a - b) >= launchNoise ? undefined : (a + b) / 2;
+  };
+
+  const plans = steps.map((step) => {
+    const at = step.skill ? 1 : 0;
+    const base = baseAt(at);
+    const launch = (variant: "key" | "pair" | "inner"): Launch<S> => ({ step, variant, skill: step.skill });
+    // growth は最後に流した起動の増え方(分からなければ undefined)
+    const growth = (runs: readonly Measurement[]) => {
+      const sum = sumAt(runs.at(-1), at);
+      return sum === undefined || base === undefined ? undefined : sum - base;
+    };
+    const runs: Record<"key" | "pair" | "inner", Measurement[]> = { key: [], pair: [], inner: [] };
+    const fill = (variant: "key" | "pair" | "inner") => async () => {
+      // 基準が無ければ PASS にならないので、鍵を 1 回だけ流して印を見る
+      runs[variant] = await ask(launch(variant), base === undefined ? 1 : 2);
+    };
+    return { step, at, base, growth, runs, fill };
+  });
+
+  await pool(
+    parallelLaunches,
+    plans.flatMap((p) => (p.base === undefined ? [p.fill("key")] : [p.fill("key"), p.fill("pair")])),
+  );
+  await pool(
+    parallelLaunches,
+    plans.flatMap((p) => {
+      const pair = p.growth(p.runs.pair);
+      const leaked = p.runs.key.some((m) => m.leaked);
+      return pair !== undefined && pair < launchNoise && !leaked ? [p.fill("inner")] : [];
+    }),
+  );
+
+  return plans.map(({ step, at, base, growth, runs }) => {
+    const keys = runs.key.map((m) => {
+      const sum = m.turns[at]?.sum;
+      return {
+        growth: sum === undefined || base === undefined ? undefined : sum - base,
+        ok: sumAt(m, at) !== undefined,
+      };
+    });
+    const pair = growth(runs.pair);
+    const inner = growth(runs.inner);
+    const { verdict, why } = judgeIsolation({
+      leaked: runs.key.some((m) => m.leaked),
+      based: base !== undefined,
+      keys,
+      pair,
+      inner,
+    });
+    const value = (n: number | undefined) => (n === undefined ? "不明" : String(Math.round(n)));
+    const errors = [...new Set([...runs.key, ...runs.pair, ...runs.inner].flatMap((m) => m.error ?? []))];
+    const note = [
+      why,
+      `鍵の増え方 ${keys.map((k) => `${value(k.growth)}${k.ok ? "" : "(失敗)"}`).join("、")}、対の増え方 ${value(pair)}、中のファイルの増え方 ${runs.inner.length === 0 ? "流していない" : value(inner)}、基準 ${value(base)}`,
+      ...errors,
+    ].join("。");
+    return { id: step.id, verdict, note };
+  });
+}
+
+// summaryLine はまとめの 1 行。UNAPPROVED は PASS と読み違えないように、文も付ける。
+export function summaryLine(r: { name: string; verdict: string }): string {
+  return `${r.verdict}\t${r.name}${r.verdict === "UNAPPROVED" ? ` — ${unapprovedText}` : ""}`;
+}
+
 // exitCode はスクリプトの終了コード。args で段を選んだのに結果が 1 つも無ければ、流れていないので失敗にする。
 export function exitCode(args: readonly string[], verdicts: readonly string[]): 0 | 1 {
   return verdicts.includes("FAIL") || (args.length > 0 && verdicts.length === 0) ? 1 : 0;
 }
 
 // claude-smoke.ts の段の番号(段の名前の、最初の「.」まで)。段を足したら、ここにも足す。
-const stepIDs = [..."1 2 3 4 4b 5 6 6b 6c 7a 7b 8 9a 9b 9c 9d 9e 9f".split(" "), ..."9g-1 9g-2 9h 9i".split(" ")];
+const stepIDs = [
+  ..."1 2 3 4 4b 5 6 6b 6c 7a 7b 8 9a 9b 9c 9d 9e 9f".split(" "),
+  ..."9g-1 9g-2 9h 9i".split(" "),
+  ..."9j-1 9j-2 9j-3 9j-4 9j-5 9j-6".split(" "),
+];
 
 // 渡した番号は、そのものと、枝番(9g なら 9g-1 と 9g-2)に当たる。
 const matches = (arg: string, id: string) => id === arg || id.startsWith(`${arg}-`);
@@ -207,6 +385,6 @@ export function selectSteps(
   args: readonly string[],
 ): { selected: (id: string) => boolean } | { unknown: string[]; known: string[] } {
   const unknown = args.filter((a) => !stepIDs.some((id) => matches(a, id)));
-  if (unknown.length > 0) return { unknown, known: [...stepIDs, "9g"] };
+  if (unknown.length > 0) return { unknown, known: [...stepIDs, "9g", "9j"] };
   return { selected: (id) => args.length === 0 || args.some((a) => matches(a, id)) };
 }

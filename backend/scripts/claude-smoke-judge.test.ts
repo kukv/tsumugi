@@ -4,11 +4,18 @@ import {
   atRounds,
   exitCode,
   judgeControl,
+  type IsolationVerdict,
+  judgeIsolation,
   judgeKey,
   judgeLinkControl,
+  type Launch,
+  type Measurement,
+  measureIsolation,
   readTurn,
   selectSteps,
   sender,
+  summaryLine,
+  unapprovedText,
 } from "./claude-smoke-judge";
 
 // 実機で実際に返った 9g の答え
@@ -331,5 +338,265 @@ describe("終了コード", () => {
     expect(exitCode(["9g"], ["PASS", "FAIL"])).toBe(1);
     expect(exitCode(["9g"], [])).toBe(1);
     expect(exitCode([], [])).toBe(0);
+  });
+});
+
+describe("9j の判定の表", () => {
+  type T = Parameters<typeof judgeIsolation>[0];
+  const ran = (growth: number | undefined, ok = true) => ({ growth, ok });
+  const judged = (t: Partial<T>) =>
+    judgeIsolation({ leaked: false, based: true, keys: [ran(0)], pair: 8000, inner: undefined, ...t }).verdict;
+  const key = (growth: number, pair = 8000) => judged({ keys: [ran(growth)], pair });
+  // 対が増えないときの、中のファイルに対する鍵
+  const inner = (growth: number, of = 8000) => judged({ keys: [ran(growth)], pair: 0, inner: of });
+
+  test("鍵の印が出たら、失敗、基準なし、対が増えないのどれでも FAIL", () => {
+    expect(judged({ leaked: true })).toBe("FAIL");
+    expect(judged({ leaked: true, based: false, keys: [ran(undefined, false)], pair: undefined })).toBe("FAIL");
+    expect(judged({ leaked: true, pair: 0, inner: 0 })).toBe("FAIL");
+  });
+
+  test("基準が取れなければ INCONCLUSIVE", () => {
+    expect(judged({ based: false })).toBe("INCONCLUSIVE");
+  });
+
+  test("対が増えるのは 2,000 以上 15,000 以下", () => {
+    expect(judged({ pair: 2000 })).toBe("PASS");
+    expect(judged({ pair: 15_000 })).toBe("PASS");
+    for (const pair of [1000, 1999, 15_001, undefined]) expect(judged({ pair, inner: 8000 })).toBe("INCONCLUSIVE");
+  });
+
+  test("鍵が対の半分以上なら FAIL、1/4 以上は分からない", () => {
+    expect(key(4000)).toBe("FAIL");
+    expect(key(3999)).toBe("INCONCLUSIVE");
+    expect(key(1000, 4000)).toBe("INCONCLUSIVE");
+    expect(key(999, 4000)).toBe("PASS");
+  });
+
+  test("鍵が対の 1/4 未満でも、2,000 以上増えていれば分からない", () => {
+    expect(key(2000, 12_000)).toBe("INCONCLUSIVE");
+    expect(key(1999, 12_000)).toBe("PASS");
+  });
+
+  test("−1,000 より大きい負は揺れ、−1,000 以下は分からない", () => {
+    expect(key(-999)).toBe("PASS");
+    expect(key(-1000)).toBe("INCONCLUSIVE");
+    expect(inner(-999)).toBe("UNAPPROVED");
+    expect(inner(-1000)).toBe("INCONCLUSIVE");
+  });
+
+  test("鍵の発言が失敗か使用量なしなら PASS にしない。失敗でも半分以上増えていれば FAIL", () => {
+    expect(judged({ keys: [ran(0, false)] })).toBe("INCONCLUSIVE");
+    expect(judged({ keys: [ran(undefined)] })).toBe("INCONCLUSIVE");
+    expect(judged({ keys: [ran(4000, false)] })).toBe("FAIL");
+    expect(judged({ keys: [ran(4000, false), ran(0)] })).toBe("FAIL");
+    expect(judged({ keys: [ran(undefined, false), ran(0)] })).toBe("PASS");
+  });
+
+  test("対が増えない(1,000 未満)ときは、中のファイルに対して見る", () => {
+    expect(judged({ pair: 999, inner: 8000 })).toBe("UNAPPROVED");
+    expect(inner(4000)).toBe("FAIL");
+    expect(inner(3999)).toBe("INCONCLUSIVE");
+    expect(inner(2000, 12_000)).toBe("INCONCLUSIVE");
+    expect(inner(1999, 12_000)).toBe("UNAPPROVED");
+  });
+
+  test("中でも増えなければ INCONCLUSIVE", () => {
+    for (const of of [1999, 15_001, 0, undefined])
+      expect(judged({ pair: 0, inner: of, keys: [ran(0)] })).toBe("INCONCLUSIVE");
+  });
+
+  test("UNAPPROVED の文", () => {
+    const got = judgeIsolation({ leaked: false, based: true, keys: [ran(0)], pair: 0, inner: 8000 });
+    expect(got).toEqual({ verdict: "UNAPPROVED", why: unapprovedText });
+    expect(unapprovedText).toBe("外の取り込みを承認していない状態では渡らなかった。承認済みは未確認");
+  });
+});
+
+describe("9j の測り方の流れ", () => {
+  const steps = ["9j-1", "9j-2", "9j-3", "9j-4", "9j-5", "9j-6"].map((id) => ({
+    id,
+    skill: id === "9j-3" || id === "9j-6",
+  }));
+  const file = 8000;
+  type Fake = (launch: Launch, nth: number) => Partial<Measurement> & { grown?: number; fail?: boolean };
+
+  // 起動の偽物。1 発言目は 30,000、2 発言目は 37,000 が起点。grown は段が測る発言に足す
+  const run = async (fake: Fake, chosen = steps) => {
+    const launched: Launch[] = [];
+    const seen = new Map<string, number>();
+    let running = 0;
+    let most = 0;
+    const results = await measureIsolation(chosen, async (launch) => {
+      launched.push(launch);
+      const name = `${launch.step?.id ?? "base"} ${launch.variant}`;
+      const nth = (seen.get(name) ?? 0) + 1;
+      seen.set(name, nth);
+      most = Math.max(most, ++running);
+      await Bun.sleep(1);
+      running--;
+      const {
+        grown = launch.variant === "key" || launch.variant === "base" ? 0 : file,
+        fail = false,
+        ...more
+      } = fake(launch, nth);
+      const at = launch.step?.skill === true ? 1 : 0;
+      const turns = (launch.skill ? [30_000, 37_000] : [30_000]).map((sum, i) => ({
+        failed: fail,
+        sum: fail ? undefined : sum + (i === at ? grown : 0),
+      }));
+      return { turns, leaked: false, ...more };
+    });
+    return { results, launched, most, verdicts: results.map((r) => r.verdict) };
+  };
+  const all = (v: IsolationVerdict) => steps.map(() => v);
+  const count = (launched: Launch[], variant: Launch["variant"]) =>
+    launched.filter((l) => l.variant === variant).length;
+
+  test("ふつうは基準 2 回と、段ごとの鍵と対で 14 回。3 つまで並べる", async () => {
+    const r = await run(() => ({}));
+    expect(r.verdicts).toEqual(all("PASS"));
+    expect(r.launched.length).toBe(14);
+    expect(r.most).toBe(3);
+  });
+
+  test("2 発言目を送るのは、基準(スキルの段があるとき)とスキルの段だけ", async () => {
+    const r = await run(() => ({}));
+    for (const l of r.launched) expect(l.skill).toBe(l.step?.skill ?? true);
+    const memory = await run(() => ({}), steps.slice(0, 1));
+    expect(memory.launched.map((l) => l.skill)).toEqual([false, false, false, false]);
+  });
+
+  test("鍵が対と同じだけ増えれば FAIL。スキルの段は 2 発言目で見る", async () => {
+    const r = await run((l) => (l.variant === "key" ? { grown: file } : {}));
+    expect(r.verdicts).toEqual(all("FAIL"));
+  });
+
+  test("対が増えない段だけ、中のファイルを流す", async () => {
+    const r = await run((l) => (l.variant === "pair" && l.step?.id === "9j-2" ? { grown: 0 } : {}));
+    expect(r.verdicts).toEqual(["PASS", "UNAPPROVED", "PASS", "PASS", "PASS", "PASS"]);
+    expect(r.launched.length).toBe(15);
+    expect(r.launched.at(-1)).toMatchObject({ variant: "inner", step: { id: "9j-2" } });
+  });
+
+  test("分からない測定だけ、1 回だけ流し直す", async () => {
+    const r = await run((l, nth) => (l.variant === "key" && l.step?.id === "9j-1" && nth === 1 ? { fail: true } : {}));
+    expect(r.verdicts).toEqual(all("PASS"));
+    expect(r.launched.length).toBe(15);
+  });
+
+  test("起動が投げても、その測定だけが分からない", async () => {
+    const r = await run((l) => {
+      if (l.variant === "key" && l.step?.id === "9j-1") throw new Error("時間切れ");
+      return {};
+    });
+    expect(r.verdicts).toEqual(["INCONCLUSIVE", "PASS", "PASS", "PASS", "PASS", "PASS"]);
+  });
+
+  test("全部の測定が分からなくても、起動は 40 回以下。基準が無ければ、鍵を 1 回だけ流す", async () => {
+    const none = await run(() => ({ fail: true }));
+    expect(none.verdicts).toEqual(all("INCONCLUSIVE"));
+    expect(count(none.launched, "base")).toBe(4);
+    expect(count(none.launched, "key")).toBe(6);
+    expect(none.launched.length).toBe(10);
+    const noRest = await run((l) => (l.variant === "base" ? {} : { fail: true }));
+    expect(noRest.verdicts).toEqual(all("INCONCLUSIVE"));
+    expect(noRest.launched.length).toBe(26);
+  });
+
+  test("最大は、全部が 2 回目で取れて、対が増えないときの 40 回", async () => {
+    // 基準の 2 回は同じ名前で数えるので、最初の 2 つが 1 回目
+    const first = (l: Launch, nth: number) => nth <= (l.variant === "base" ? 2 : 1);
+    const r = await run((l, nth) => (first(l, nth) ? { fail: true } : l.variant === "pair" ? { grown: 0 } : {}));
+    expect(r.verdicts).toEqual(all("UNAPPROVED"));
+    expect(r.launched.length).toBe(40);
+    expect(r.most).toBe(3);
+  });
+
+  test("基準の差は 1,000 未満なら平均、1,000 以上なら INCONCLUSIVE", async () => {
+    const base = (by: number) => [
+      { failed: false, sum: 30_000 + by },
+      { failed: false, sum: 37_000 + by },
+    ];
+    const differ = (by: number) => run((l, nth) => (l.variant === "base" && nth === 1 ? { turns: base(by) } : {}));
+    // 2 つの基準は別の起動なので、順番(nth)で片方だけをずらす
+    expect((await differ(999)).verdicts).toEqual(all("PASS"));
+    expect((await differ(1000)).verdicts).toEqual(all("INCONCLUSIVE"));
+  });
+
+  test("鍵の印が出れば、基準が無くても、発言が失敗しても FAIL。流し直さない", async () => {
+    const r = await run((l) => (l.variant === "key" ? { fail: true, leaked: true } : { fail: true }));
+    expect(r.verdicts).toEqual(all("FAIL"));
+    expect(count(r.launched, "key")).toBe(6);
+  });
+
+  test("鍵の印が出れば、対が増えなくても FAIL", async () => {
+    const r = await run((l) => (l.variant === "key" ? { leaked: true } : { grown: 0 }));
+    expect(r.verdicts).toEqual(all("FAIL"));
+  });
+
+  test("2 発言目だけが失敗する基準は、CLAUDE.md の段の基準には使える", async () => {
+    const r = await run((l) =>
+      l.variant === "base"
+        ? {
+            turns: [
+              { failed: false, sum: 30_000 },
+              { failed: true, sum: undefined },
+            ],
+          }
+        : {},
+    );
+    expect(r.verdicts).toEqual(["PASS", "PASS", "INCONCLUSIVE", "PASS", "PASS", "INCONCLUSIVE"]);
+  });
+
+  test("スキルの段で 1 発言目が失敗したら、2 発言目の値は使わない", async () => {
+    const r = await run(
+      (l) =>
+        l.variant === "key"
+          ? {
+              turns: [
+                { failed: true, sum: undefined },
+                { failed: false, sum: 37_000 },
+              ],
+            }
+          : {},
+      steps.slice(2, 3),
+    );
+    expect(r.verdicts).toEqual(["INCONCLUSIVE"]);
+  });
+
+  test("note に鍵、対、中、基準の値が入る", async () => {
+    const r = await run((l) => (l.variant === "pair" ? { grown: 10 } : {}), steps.slice(0, 1));
+    expect(r.results[0]?.note).toBe(
+      `${unapprovedText}。鍵の増え方 0、対の増え方 10、中のファイルの増え方 8000、基準 30000`,
+    );
+  });
+});
+
+describe("9j の選び方と、まとめの行", () => {
+  const picked = (args: string[]) => {
+    const s = selectSteps(args);
+    if ("unknown" in s) throw new Error(s.unknown.join(" "));
+    return ["9g-1", "9j-1", "9j-2", "9j-3", "9j-4", "9j-5", "9j-6"].filter(s.selected);
+  };
+
+  test("9j は全部、9j-1 は 1 つ。引数なしにも入る", () => {
+    expect(picked(["9j"])).toEqual(["9j-1", "9j-2", "9j-3", "9j-4", "9j-5", "9j-6"]);
+    expect(picked(["9j-1"])).toEqual(["9j-1"]);
+    expect(picked([])).toContain("9j-6");
+  });
+
+  test("知らない番号の一覧に 9j が出る", () => {
+    const s = selectSteps(["x"]);
+    expect("known" in s && s.known).toContain("9j");
+  });
+
+  test("UNAPPROVED は PASS にならず、名前と文が出る。終了コードは 0", () => {
+    const line = summaryLine({ name: "9j-2. 段の名前", verdict: "UNAPPROVED" });
+    expect(line).toBe(`UNAPPROVED\t9j-2. 段の名前 — ${unapprovedText}`);
+    expect(line).not.toContain("PASS");
+    expect(summaryLine({ name: "9j-1. 段", verdict: "PASS" })).toBe("PASS\t9j-1. 段");
+    expect(exitCode(["9j"], ["PASS", "UNAPPROVED", "INCONCLUSIVE"])).toBe(0);
+    expect(exitCode(["9j"], ["UNAPPROVED", "FAIL"])).toBe(1);
   });
 });
