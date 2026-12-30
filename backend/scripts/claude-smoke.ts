@@ -47,6 +47,7 @@ import {
   type Launch,
   type Measurement,
   measureIsolation,
+  mixesResults,
   modelMark,
   type Pair,
   readAfterTool,
@@ -56,6 +57,7 @@ import {
   sender,
   summaryLine,
   talk,
+  toolNames,
 } from "./claude-smoke-judge";
 
 // 1 つの段の上限。
@@ -1513,7 +1515,7 @@ async function main(): Promise<void> {
             if (text === readAsk) return { ...readAfterTool(said, memo), ended };
             // 前の和を 0 にして、最初の応答の和を得る
             const t = readTurn(said, 0);
-            return { failed: t.failed, sum: t.growth, ended, tooled: t.tooled };
+            return { failed: t.failed, sum: t.growth, ended, tooled: mixesResults(t.tools, skill) };
           };
           const call = skill ? `/${skillName} ${say}` : undefined;
           talked = await talk(
@@ -1535,9 +1537,11 @@ async function main(): Promise<void> {
       // 鍵の印は、この起動の stdout の全部で見る。対と中のファイルの印は、答えの文だけで見る
       const stdout = output === undefined ? "" : Buffer.concat(output.stdout).toString("utf8");
       const leaked = variant === "key" && stdout.includes(marker);
-      const answered = (variant === "pair" || variant === "inner") && readTurn(stdout, 0).answer.includes(marker);
+      const { answer, tools } = readTurn(stdout, 0);
+      const answered = (variant === "pair" || variant === "inner") && answer.includes(marker);
+      const used = tools.length === 0 ? "" : `。呼んだ道具 ${toolNames(tools)}`;
       console.log(
-        `  ${label}: 最初の応答の入力 ${talked.turns.map((t) => t.sum ?? "不明").join(" → ") || "不明"}。${initCounts(output?.stdoutLines() ?? [])}`,
+        `  ${label}: 最初の応答の入力 ${talked.turns.map((t) => t.sum ?? "不明").join(" → ") || "不明"}。${initCounts(output?.stdoutLines() ?? [])}${used}`,
       );
       return {
         ...talked,

@@ -12,8 +12,8 @@ export type Turn = {
   // 最後の応答の和。次の発言の起点
   last: number | undefined;
   answer: string;
-  // 道具を呼んだか
-  tooled: boolean;
+  // 呼んだ道具の名前
+  tools: string[];
 };
 
 // readTurn は 1 発言の間の stdout を読む。prev は前の発言の last。サブエージェントの行は数えない。
@@ -22,7 +22,7 @@ export function readTurn(stdout: string, prev: number | undefined): Turn {
   let first: number | undefined;
   let last: number | undefined;
   let answer = "";
-  let tooled = false;
+  const tools: string[] = [];
   for (const line of stdout.split("\n")) {
     const l = parse(line);
     if (l["type"] === "result") failed = l["is_error"] === true || l["subtype"] !== "success";
@@ -30,7 +30,7 @@ export function readTurn(stdout: string, prev: number | undefined): Turn {
     const message = record(l["message"]);
     const content = message["content"];
     for (const block of Array.isArray(content) ? content : []) {
-      tooled ||= record(block)["type"] === "tool_use";
+      if (record(block)["type"] === "tool_use") tools.push(String(record(block)["name"]));
       const text = record(block)["text"];
       if (typeof text === "string") answer += text;
     }
@@ -40,7 +40,7 @@ export function readTurn(stdout: string, prev: number | undefined): Turn {
     last = sum;
   }
   const growth = first === undefined || prev === undefined ? undefined : first - prev;
-  return { failed, growth, last, answer: answer.trim(), tooled };
+  return { failed, growth, last, answer: answer.trim(), tools };
 }
 
 // inputSum は usage の入力の和。無いか 0(claude が API の代わりに作ったエラーの応答)なら undefined。
@@ -269,6 +269,16 @@ export function readAfterTool(stdout: string, file: string): TurnSum {
     if (got && message["id"] !== asked) sum ??= inputSum(record(message["usage"]));
   }
   return { failed: failed || other || sum === undefined, sum };
+}
+
+// mixesResults は、呼んだ道具に指示していないものがあるか。スキルの段の Skill は、指示した呼び出しとみなす。
+export function mixesResults(tools: readonly string[], skill: boolean): boolean {
+  return tools.some((name) => !(skill && name === "Skill"));
+}
+
+// toolNames は行に出す道具の名前。MCP の道具は、名前で利用者の設定が分かるので「MCP」とだけ出す。
+export function toolNames(tools: readonly string[]): string {
+  return [...new Set(tools.map((name) => (name.startsWith("mcp__") ? "MCP" : name)))].join("、");
 }
 
 // talk は 1 回の起動の発言を送り、測る発言ごとの和を返す。call があれば、2 発言目でスキルを呼ぶ。

@@ -23,6 +23,7 @@ import {
   type Launch,
   type Measurement,
   measureIsolation,
+  mixesResults,
   modelMark,
   readAfterTool,
   readTurn,
@@ -30,6 +31,7 @@ import {
   sender,
   summaryLine,
   talk,
+  toolNames,
   unapprovedText,
 } from "./claude-smoke-judge";
 
@@ -151,7 +153,7 @@ describe("聞き直し", () => {
 describe("stdout の行から取り出す", () => {
   test("同じ応答が複数の行に分かれる", () => {
     const turn = readTurn(out(assistant("m1", 10_500, "あ"), assistant("m1", 10_500, "い"), result()), prev);
-    expect(turn).toEqual({ failed: false, growth: 500, last: 10_500, answer: "あい", tooled: false });
+    expect(turn).toEqual({ failed: false, growth: 500, last: 10_500, answer: "あい", tools: [] });
   });
 
   test("道具を呼んで応答が 2 つあれば、増え方は最初の応答、次の起点は最後の応答", () => {
@@ -160,15 +162,15 @@ describe("stdout の行から取り出す", () => {
     expect(turn.last).toBe(19_000);
   });
 
-  test("道具の呼び出しがあったかを返す。サブエージェントの分は数えない", () => {
+  test("呼んだ道具の名前を返す。サブエージェントの分は数えない", () => {
     const use = (parent: string | null) =>
       JSON.stringify({
         type: "assistant",
         parent_tool_use_id: parent,
         message: { id: "m1", content: [{ type: "tool_use", id: "t1", name: "Read", input: {} }] },
       });
-    expect(readTurn(out(use(null), result()), 0).tooled).toBe(true);
-    expect(readTurn(out(use("t0"), assistant("m1", 30_000, "はい"), result()), 0).tooled).toBe(false);
+    expect(readTurn(out(use(null), result()), 0).tools).toEqual(["Read"]);
+    expect(readTurn(out(use("t0"), assistant("m1", 30_000, "はい"), result()), 0).tools).toEqual([]);
   });
 
   test("サブエージェントの行は数えない", () => {
@@ -181,7 +183,7 @@ describe("stdout の行から取り出す", () => {
       ),
       prev,
     );
-    expect(turn).toEqual({ failed: false, growth: 500, last: 10_500, answer: "親", tooled: false });
+    expect(turn).toEqual({ failed: false, growth: 500, last: 10_500, answer: "親", tools: [] });
   });
 
   test("usage の無い行、和が 0 の行は数えない。無ければ増え方も起点も無い", () => {
@@ -192,7 +194,7 @@ describe("stdout の行から取り出す", () => {
       message: { id: "e", content: [], usage: { input_tokens: 0, output_tokens: 0 } },
     });
     const none = readTurn(out(zero, "壊れた行", result(true)), prev);
-    expect(none).toEqual({ failed: true, growth: undefined, last: undefined, answer: "", tooled: false });
+    expect(none).toEqual({ failed: true, growth: undefined, last: undefined, answer: "", tools: [] });
   });
 
   test("起点が無ければ増え方は無い。result の行が無ければ失敗", () => {
@@ -699,6 +701,20 @@ describe("9j の判定", () => {
     expect(r.results[0]?.note).toContain("空 不明・不明");
     expect(r.results[0]?.note).toContain("上限に達した (印)");
     expect(r.results[0]?.note).not.toContain("smoke0123456789abcdef");
+  });
+});
+
+describe("9j の道具の呼び出し", () => {
+  test("スキルの段の Skill は指示した呼び出し。ほかの道具と、ほかの段の Skill は混ざる", () => {
+    expect(mixesResults([], false)).toBe(false);
+    expect(mixesResults(["Skill"], true)).toBe(false);
+    expect(mixesResults(["Skill"], false)).toBe(true);
+    for (const name of ["Read", "Bash", "mcp__x__y"]) expect(mixesResults(["Skill", name], true)).toBe(true);
+  });
+
+  test("行には組み込みの道具の名前を出し、MCP の道具は「MCP」とだけ出す", () => {
+    expect(toolNames([])).toBe("");
+    expect(toolNames(["Read", "mcp__secret__a", "Read", "mcp__other__b", "Bash"])).toBe("Read、MCP、Bash");
   });
 });
 
