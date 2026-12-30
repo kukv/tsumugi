@@ -31,20 +31,23 @@ export function appSupportDir(): fspath.Abs {
 }
 
 // 別の PC とつなぐ鍵と、許した相手の記録を置く場所。エージェントとリードの道具には触らせない。
-export function remoteDir(support: fspath.Abs): fspath.Abs {
-  return support.join("remote");
+// macOS は状態の置き場所の直下の remote、Windows は移動プロファイルでほかの PC に写らないよう %LOCALAPPDATA% の側。
+export function remoteDir(): fspath.Abs {
+  if (process.platform === "win32") return underLocalAppData("鍵", "remote");
+  return appSupportDir().join("remote");
 }
 
 // ログの置き場所を返す。macOS は ~/Library/Logs/dev.kukv.tsumugi、Windows は %LOCALAPPDATA%\dev.kukv.tsumugi\logs。
 export function logDir(): fspath.Abs {
-  if (process.platform === "win32") {
-    const dir = process.env["LOCALAPPDATA"] ?? "";
-    if (dir === "") {
-      throw new Error("環境変数 LOCALAPPDATA が空なので、ログの置き場所が分かりません");
-    }
-    return fspath.newAbs(dir).join(dirName(), "logs");
-  }
+  if (process.platform === "win32") return underLocalAppData("ログ", "logs");
   return underHome("Library", "Logs", dirName());
+}
+
+// Windows の %LOCALAPPDATA% のアプリのフォルダの下。what は、分からないときの文に入れる。
+function underLocalAppData(what: string, leaf: string): fspath.Abs {
+  const dir = process.env["LOCALAPPDATA"] ?? "";
+  if (dir === "") throw new Error(`環境変数 LOCALAPPDATA が空なので、${what}の置き場所が分かりません`);
+  return fspath.newAbs(dir).join(dirName(), leaf);
 }
 
 function underHome(...elem: string[]): fspath.Abs {

@@ -27,7 +27,7 @@ const keepCwd = "CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR=1";
 export type SpecDeps = {
   // 同梱のプラグインのディレクトリ(状態の置き場所の claude-plugin)。
   readonly pluginDir: fspath.Abs;
-  // エージェントとリードに読ませず、書かせないフォルダ(状態の置き場所の remote)。
+  // エージェントとリードに読ませず、書かせないフォルダ(鍵の置き場所)。
   readonly remoteDir: fspath.Abs;
   // ws の道具のユースケース。Manager → spec → orchestration → Manager の循環を起動のときに遅れて結ぶため、関数で受け、spec を呼ぶたびに引く。
   readonly handlers: () => WsHandlers;

@@ -11,7 +11,7 @@ import * as workspace from "../domain/workspace/workspace";
 import * as fspathtest from "../fspathtest/fspathtest";
 import * as filestore from "../infra/filestore/filestore";
 import { type Composed, compose, type Host, migrateSolo, type System, unreadableWarnings } from "./compose";
-import { soloTask } from "./helpers.test";
+import { leadTask, soloTask } from "./helpers.test";
 import type { NotificationClick, NotificationOptions } from "./notifier";
 import type { Messages } from "./publisher";
 
@@ -91,6 +91,8 @@ function unusedTransport(calls: string[]): System["transport"] {
   return transport;
 }
 
+const keysDir = () => path.join(dir, "local", "keys");
+
 // fakeSystem は一時ディレクトリを置き場所にし、claude をフェイクにした System。calls に呼ばれた順を残す。
 function fakeSystem(over: Partial<System> = {}) {
   const calls: string[] = [];
@@ -105,6 +107,11 @@ function fakeSystem(over: Partial<System> = {}) {
     appSupportDir: () => {
       calls.push("appSupportDir");
       return fspath.newAbs(dir);
+    },
+    // 状態の置き場所とは別の親を渡す(Windows の形)
+    remoteDir: () => {
+      calls.push("remoteDir");
+      return fspath.newAbs(keysDir());
     },
     ghqRoot: async () => {
       calls.push("ghqRoot");
@@ -144,6 +151,7 @@ describe("compose", () => {
       "startLog",
       "importEnv",
       "appSupportDir",
+      "remoteDir",
       "ghqRoot",
       "checkVersion",
       "catalog(プラグインあり)",
@@ -282,6 +290,39 @@ describe("compose", () => {
       },
     });
     await expect(compose(h.host, s.sys)).rejects.toThrow("ホームディレクトリが分かりません");
+  });
+
+  test("鍵の置き場所が分からなければ投げる", async () => {
+    const h = fakeHost();
+    const s = fakeSystem({
+      remoteDir: () => {
+        throw new Error("環境変数 LOCALAPPDATA が空なので、鍵の置き場所が分かりません");
+      },
+    });
+    await expect(compose(h.host, s.sys)).rejects.toThrow("鍵の置き場所が分かりません");
+  });
+
+  test("エージェントの起動の指定に、System の鍵の置き場所が渡る", async () => {
+    const { tk, a } = leadTask();
+    const { store } = filestore.open(fspath.newAbs(dir));
+    // git の置き場を引かないよう、サンドボックスはオフにする
+    const ws = workspace.open(tk.workspace, fspath.newAbs(path.join(dir, "ws")), [], false, false);
+    await store.workspaces().save(ws);
+    await store.tasks().save(tk);
+    const watch = new sessiontest.Watch();
+    const cli = new sessiontest.Adapter(watch);
+    const { c } = await build({ cli });
+
+    expect(await c.handlers.send({ agentId: a.id.toString(), text: "直して", attachments: [] })).toEqual({
+      ok: true,
+      value: undefined,
+    });
+    // 同じ送信で、リードも起きる
+    const mine = () => cli.starts().find((o) => o.cwd.equals(a.worktree));
+    await watch.until("エージェントの起動", () => mine() !== undefined);
+    const opts = mine();
+    expect(opts?.hidden.map(String)).toEqual([keysDir()]);
+    expect(opts?.guard?.kind === "agent" ? opts.guard.secret.toString() : "").toBe(keysDir());
   });
 
   test("起動のときに、今あるソロのタスクをリード付きに移し、引き継ぎを溜める(起動はしない)", async () => {

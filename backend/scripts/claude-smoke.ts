@@ -24,7 +24,6 @@ import * as sandbox from "../src/domain/sandbox/sandbox";
 import * as timeline from "../src/domain/timeline/timeline";
 import { ClaudeAdapter } from "../src/infra/agent/claude/adapter";
 import { checkVersion } from "../src/infra/agent/claude/version";
-import { remoteDir } from "../src/infra/config/config";
 import { Git } from "../src/infra/git/git";
 import { install } from "../src/infra/plugin/plugin";
 import { lookPath, withTimeout } from "../src/infra/proc/proc";
@@ -885,7 +884,7 @@ async function main(): Promise<void> {
   // folder はアプリの置き場所の親の名前。
   const fakeRemote = (name: string, create: boolean, folder = "support"): Fake => {
     const support = path.join(base, name, folder, "dev.kukv.tsumugi");
-    const remote = remoteDir(fspath.newAbs(support));
+    const remote = fspath.newAbs(path.join(support, "remote"));
     const f: Fake = {
       support,
       remote,
