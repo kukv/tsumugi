@@ -876,3 +876,35 @@ describe("守るフォルダ: ほかの道具と cwd", () => {
     expect(await canonicalPath(path.join(wt, long, "x"))).toBe(path.join(await realpath(wt), long, "x"));
   });
 });
+
+// いまは通す。塞ぐと決めたら、このテストを変える。
+describe("Claude の設定への書き込み", () => {
+  const files = [
+    ".claude/settings.json",
+    ".claude/settings.local.json",
+    ".mcp.json",
+    ".claude/skills/x/SKILL.md",
+    ".claude/commands/x.md",
+  ];
+
+  test("承認済みのエージェントは、自分の worktree の Claude の設定に Write と Edit ができる(いまは通す)", async () => {
+    const wt = tempDir();
+    for (const file of files) {
+      for (const tool of ["Write", "Edit"]) {
+        expect(await checkTool(scope(wt), tool, { file_path: path.join(wt, file) }, wt)).toEqual({ deny: false });
+      }
+    }
+  });
+
+  test("リードも、自分の worktree の Claude の設定に Write と Edit ができる(いまは通す)", async () => {
+    const taskDir = tempDir();
+    const own = path.join(taskDir, "nimbus");
+    mkdirSync(own);
+    for (const file of files) {
+      for (const tool of ["Write", "Edit"]) {
+        const s = leadScope(taskDir, { own: [own], agents: [] });
+        expect(await checkTool(s, tool, { file_path: path.join(own, file) }, taskDir)).toEqual({ deny: false });
+      }
+    }
+  });
+});
