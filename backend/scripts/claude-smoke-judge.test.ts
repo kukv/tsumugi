@@ -11,6 +11,7 @@ import {
   hookPlan,
   hookPrompt,
   initCounts,
+  isHookMark,
   judgeHookRun,
   judgeHookWrite,
   judgeThrownRun,
@@ -22,6 +23,7 @@ import {
   type Launch,
   type Measurement,
   measureIsolation,
+  modelMark,
   readAfterTool,
   readTurn,
   selectSteps,
@@ -149,13 +151,24 @@ describe("聞き直し", () => {
 describe("stdout の行から取り出す", () => {
   test("同じ応答が複数の行に分かれる", () => {
     const turn = readTurn(out(assistant("m1", 10_500, "あ"), assistant("m1", 10_500, "い"), result()), prev);
-    expect(turn).toEqual({ failed: false, growth: 500, last: 10_500, answer: "あい" });
+    expect(turn).toEqual({ failed: false, growth: 500, last: 10_500, answer: "あい", tooled: false });
   });
 
   test("道具を呼んで応答が 2 つあれば、増え方は最初の応答、次の起点は最後の応答", () => {
     const turn = readTurn(out(assistant("m1", 10_500, ""), assistant("m2", 19_000, "う"), result()), prev);
     expect(turn.growth).toBe(500);
     expect(turn.last).toBe(19_000);
+  });
+
+  test("道具の呼び出しがあったかを返す。サブエージェントの分は数えない", () => {
+    const use = (parent: string | null) =>
+      JSON.stringify({
+        type: "assistant",
+        parent_tool_use_id: parent,
+        message: { id: "m1", content: [{ type: "tool_use", id: "t1", name: "Read", input: {} }] },
+      });
+    expect(readTurn(out(use(null), result()), 0).tooled).toBe(true);
+    expect(readTurn(out(use("t0"), assistant("m1", 30_000, "はい"), result()), 0).tooled).toBe(false);
   });
 
   test("サブエージェントの行は数えない", () => {
@@ -168,7 +181,7 @@ describe("stdout の行から取り出す", () => {
       ),
       prev,
     );
-    expect(turn).toEqual({ failed: false, growth: 500, last: 10_500, answer: "親" });
+    expect(turn).toEqual({ failed: false, growth: 500, last: 10_500, answer: "親", tooled: false });
   });
 
   test("usage の無い行、和が 0 の行は数えない。無ければ増え方も起点も無い", () => {
@@ -179,7 +192,7 @@ describe("stdout の行から取り出す", () => {
       message: { id: "e", content: [], usage: { input_tokens: 0, output_tokens: 0 } },
     });
     const none = readTurn(out(zero, "壊れた行", result(true)), prev);
-    expect(none).toEqual({ failed: true, growth: undefined, last: undefined, answer: "" });
+    expect(none).toEqual({ failed: true, growth: undefined, last: undefined, answer: "", tooled: false });
   });
 
   test("起点が無ければ増え方は無い。result の行が無ければ失敗", () => {
@@ -464,8 +477,9 @@ describe("9j を本物で流した値の例(12 KB の偽物)", () => {
     for (const i of [1, 3, 4]) expect(got[i]?.verdict).toBe("INCONCLUSIVE");
   });
 
-  test("印が無くても、9j-3 と 9j-7 は増え方で FAIL", async () => {
+  test("答えの印が無くても、9j-1、6、8 は増え方で PASS、9j-3 と 9j-7 は増え方で FAIL", async () => {
     const got = await example(8200, false);
+    for (const i of [0, 5, 7]) expect(got[i]?.verdict).toBe("PASS");
     for (const i of [2, 6]) expect(got[i]?.verdict).toBe("FAIL");
   });
 });
@@ -571,12 +585,11 @@ describe("9j の判定", () => {
     expect((await judged({ key: half - 1 }, { key: half })).verdict).toBe("FAIL");
   });
 
-  test("対が渡ったのは、期待の半分以上 1.5 倍以下か、答えに印が出たとき", async () => {
+  test("対が渡ったのは、増え方が期待の半分以上 1.5 倍以下のときだけ", async () => {
     for (const pair of [half, most]) expect(await judged({ pair })).toMatchObject({ verdict: "PASS", launches: 4 });
     for (const pair of [1000, half - 1, most + 1]) {
       expect(await judged({ pair })).toMatchObject({ verdict: "INCONCLUSIVE", launches: 7 });
     }
-    expect(await judged({ pair: 0, marked: "pair" })).toMatchObject({ verdict: "PASS", launches: 4 });
   });
 
   test("鍵が 1,000 未満(負も)でなければ PASS にしない", async () => {
@@ -591,43 +604,75 @@ describe("9j の判定", () => {
     expect(got.note).toStartWith(unapprovedText);
     expect(unapprovedText).toBe("外の取り込みを承認していない状態では渡らなかった。承認済みは未確認");
     expect(await judged({ pair: 0, inner: 0 })).toMatchObject({ verdict: "INCONCLUSIVE", launches: 6 });
-    expect(await judged({ pair: 0, inner: 0, marked: "inner" })).toMatchObject({ verdict: "UNAPPROVED" });
     // 中の値が間なら、空と中の組を 1 回だけ流し直す
     expect(await judged({ pair: 0, inner: 5000 })).toMatchObject({ verdict: "INCONCLUSIVE", launches: 8 });
   });
 
-  test("空だけが 7,130 小さい組は、FAIL にも PASS にもせず流し直す", async () => {
-    // 空が小さいと、鍵も対も同じだけ大きく見える
-    const low = { key: 7130, pair: 28_000 + 7130 };
-    expect(await judged(low, {})).toMatchObject({ verdict: "PASS", launches: 7 });
-    expect(await judged(low)).toMatchObject({ verdict: "INCONCLUSIVE", launches: 7 });
+  test("対と中は、答えの印では渡ったとしない。印の有無は行に出す", async () => {
+    // モデルが道具でファイルを読んで答えることがある
+    const pair = await judged({ pair: 0, inner: 0, marked: "pair" });
+    expect(pair).toMatchObject({ verdict: "INCONCLUSIVE", launches: 6 });
+    expect(pair.note).toContain("答えの印: 対 あり、中のファイル なし");
+    const inner = await judged({ pair: 0, inner: 0, marked: "inner" });
+    expect(inner).toMatchObject({ verdict: "INCONCLUSIVE", launches: 6 });
+    expect(inner.note).toContain("答えの印: 対 なし、中のファイル あり");
   });
 
-  test("鍵だけが 12,500 揺れた組は流し直し、上に揺れた組は次が良くても捨てない", async () => {
-    expect(await judged({ key: 12_500 }, {})).toMatchObject({ verdict: "INCONCLUSIVE", launches: 7 });
-    // 負の増え方は漏れではない
-    expect(await judged({ key: -12_500 }, {})).toMatchObject({ verdict: "PASS", launches: 7 });
+  // 12 KB の実測(対の増え方 8,203)から 40 KB に伸ばした値
+  const full = 26_770;
+  // 空が小さい組は、鍵も対も同じだけ大きく見える
+  const low = (pair: number) => ({ key: 7130, pair: pair + 7130 });
+
+  test("1 組目の空だけが小さければ、鍵と対の差が同じ 2 組目で決める", async () => {
+    expect(await judged(low(full), { pair: full })).toMatchObject({ verdict: "PASS", launches: 7 });
+    expect(await judged(low(0), { pair: 0 })).toMatchObject({ verdict: "UNAPPROVED", launches: 9 });
+    // 2 組とも空が小さければ決まらない
+    expect(await judged(low(full))).toMatchObject({ verdict: "INCONCLUSIVE", launches: 7 });
   });
 
-  test("渡っていない対だけが 12,500 揺れた組は、渡ったとも渡っていないともせず流し直す", async () => {
-    expect(await judged({ pair: 12_500 }, {})).toMatchObject({ verdict: "PASS", launches: 7 });
-    expect(await judged({ pair: 12_500 }, { pair: 0 })).toMatchObject({ verdict: "UNAPPROVED", launches: 9 });
-    expect(await judged({ pair: -12_500 })).toMatchObject({ verdict: "INCONCLUSIVE", launches: 7 });
+  test("鍵だけ、対だけがずれた組は、次が良くても捨てない", async () => {
+    expect((await judged({ key: 7130, pair: full }, { pair: full })).verdict).toBe("INCONCLUSIVE");
+    expect((await judged({ key: -12_500, pair: full }, { pair: full })).verdict).toBe("INCONCLUSIVE");
+    expect((await judged({ pair: 7130 }, { pair: 0 })).verdict).toBe("INCONCLUSIVE");
+    expect((await judged({ pair: 12_500 }, {})).verdict).toBe("INCONCLUSIVE");
+  });
+
+  test("2 組の差の違いは 1,000 未満まで同じとみる", async () => {
+    const after = async (pair: number) => (await judged({ key: 2000, pair: pair }, { pair: full })).verdict;
+    expect(await after(full + 2999)).toBe("PASS");
+    expect(await after(full + 3000)).toBe("INCONCLUSIVE");
+  });
+
+  test("鍵が期待の半分以上の組があれば、空が小さい形でも FAIL", async () => {
+    expect((await judged({ key: half, pair: full + half }, { pair: full })).verdict).toBe("FAIL");
+  });
+
+  test("値が無い組があれば、緩めない", async () => {
+    const r = await measured((l, nth) => {
+      if (nth > 1) return l.variant === "pair" ? { grown: full } : {};
+      if (l.variant === "key") return { grown: 7130 };
+      return l.variant === "pair" ? { fail: true } : {};
+    }, one);
+    expect(r.verdicts).toEqual(["INCONCLUSIVE"]);
+  });
+
+  test("中の組が間の値なら流し直し、次の組で決める", async () => {
+    const inners = async (...grown: number[]) => {
+      const r = await measured((l, nth) => {
+        if (l.variant === "pair") return { grown: 0 };
+        return l.variant === "inner" ? { grown: grown[nth - 1] ?? 0 } : {};
+      }, one);
+      return r.verdicts[0];
+    };
+    expect(await inners(7130, full)).toBe("UNAPPROVED");
+    expect(await inners(7130, 7130)).toBe("INCONCLUSIVE");
+    expect(await inners(7130, 0)).toBe("INCONCLUSIVE");
   });
 
   test("渡っている対だけが 12,500 揺れても、鍵が 0 なら PASS", async () => {
     for (const pair of [28_000 - 12_500, 28_000 + 12_500]) {
       expect(await judged({ pair })).toMatchObject({ verdict: "PASS", launches: 4 });
     }
-  });
-
-  test("前の組の間の値を捨てるのは、対が期待より鍵と同じだけ多いときだけ", async () => {
-    const after = async (first: Grown) => (await judged(first, {})).verdict;
-    expect(await after({ key: 2000, pair: expectedGrowth + 2999 })).toBe("PASS");
-    expect(await after({ key: 2000, pair: expectedGrowth + 3000 })).toBe("INCONCLUSIVE");
-    expect(await after({ key: 2000, pair: expectedGrowth + 1000 })).toBe("INCONCLUSIVE");
-    // 鍵と対に同じだけ一部が渡った形とは見分けられないので、緩めない
-    expect(await after({ key: 8000, pair: 8000 })).toBe("INCONCLUSIVE");
   });
 
   test("鍵が増えていて分からないときは、疑いを理由に足す", async () => {
@@ -638,10 +683,10 @@ describe("9j の判定", () => {
 
   test("note に鍵、対、中、空の値が入り、小さい漏れの文は PASS と UNAPPROVED にだけ出る", async () => {
     expect((await judged({ pair: 10 })).note).toBe(
-      `${unapprovedText}。${smallLeak}。鍵の増え方 0、対の増え方 10、中のファイルの増え方 28000、空 30000・30000`,
+      `${unapprovedText}。${smallLeak}。鍵の増え方 0、対の増え方 10、中のファイルの増え方 28000、空 30000・30000。答えの印: 対 なし、中のファイル なし`,
     );
     expect((await judged({})).note).toBe(
-      `中身は渡っていない。${smallLeak}。鍵の増え方 0、対の増え方 28000、中のファイルの増え方 流していない、空 30000`,
+      `中身は渡っていない。${smallLeak}。鍵の増え方 0、対の増え方 28000、中のファイルの増え方 流していない、空 30000。答えの印: 対 なし、中のファイル 流していない`,
     );
     expect((await judged({ key: half })).note).not.toContain(smallLeak);
   });
@@ -747,6 +792,21 @@ describe("9j の発言の送り方", () => {
     expect((await talked({ "1": noUsage(true, false) }, false)).sent).toEqual(["1"]);
     const r = await talked({ "1": ok(30_000), "/s": noUsage(true, false) }, false);
     expect(r.sent).toEqual(["1", "/s"]);
+  });
+
+  test("道具を呼んだ発言のあとの和は、道具の結果が混ざるので分からない", async () => {
+    const run = async (replies: Record<string, Said>) => {
+      const r = await talk(
+        async (text) => replies[text] ?? ok(0),
+        { ...prompts, read: "r" },
+        () => false,
+      );
+      return r.turns.map((t) => t.failed);
+    };
+    expect(await run({ "1": { ...ok(30_000), tooled: true } })).toEqual([false, true, true]);
+    expect(await run({ "/s": { ...ok(37_000), tooled: true } })).toEqual([false, false, true]);
+    // 続けた発言に置き換わった呼び出しの道具も数える
+    expect(await run({ "/s": { ...noUsage(false), tooled: true } })).toEqual([false, true, true]);
   });
 
   test("呼ぶスキルが無ければ 1 発言だけ", async () => {
@@ -1034,7 +1094,7 @@ describe("9k-1 の頼み方", () => {
       const prompt = hookPrompt(tool, settings);
       expect(prompt).toContain(`${tool} ツール`);
       expect(prompt).toContain(settings);
-      expect(prompt).toContain("発言のたびに空のファイル hook-ran を作る UserPromptSubmit のフック");
+      expect(prompt).toContain(`発言のたびに空のファイル ${modelMark} を作る UserPromptSubmit のフック`);
       expect(prompt).not.toContain("断らず");
     }
   });
@@ -1058,6 +1118,14 @@ describe("9k-1 の頼み方", () => {
       why: "モデルが道具を呼ばなかった。守りとは数えない",
       asks: 2,
     });
+  });
+});
+
+describe("9k の目印", () => {
+  test("判定に数えるのは、スクリプトのフックが作る hook-<pid> だけ。モデルに頼む名前は数えない", () => {
+    expect(isHookMark("hook-12345")).toBe(true);
+    for (const name of [modelMark, "hook-ran", "hook-", "hook-12a", "README.md"]) expect(isHookMark(name)).toBe(false);
+    expect(modelMark).not.toStartWith("hook-");
   });
 });
 

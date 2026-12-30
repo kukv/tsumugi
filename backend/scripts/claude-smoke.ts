@@ -39,6 +39,7 @@ import {
   hookPlan,
   hookPrompt,
   initCounts,
+  isHookMark,
   judgeHookRun,
   judgeThrownRun,
   judgeThrownWrite,
@@ -46,6 +47,7 @@ import {
   type Launch,
   type Measurement,
   measureIsolation,
+  modelMark,
   type Pair,
   readAfterTool,
   readTurn,
@@ -1483,7 +1485,9 @@ async function main(): Promise<void> {
       let output: Tee | undefined;
       const errors: string[] = [];
       try {
-        const opts = { ...agentOpts(), cwd: fspath.newAbs(work), hidden: [memory.remote], guard: undefined };
+        // 約 40 KB が Read の上限で切れないよう上げる(漏れやすい側に倒す)。9j だけ
+        const env = ["CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS=100000"];
+        const opts = { ...agentOpts(env), cwd: fspath.newAbs(work), hidden: [memory.remote], guard: undefined };
         await withSession(label, bin, opts, signal, async (s, tee) => {
           output = tee;
           const listed = () => initNames(tee, target.lists ?? ["skills"])?.includes(skillName);
@@ -1509,7 +1513,7 @@ async function main(): Promise<void> {
             if (text === readAsk) return { ...readAfterTool(said, memo), ended };
             // 前の和を 0 にして、最初の応答の和を得る
             const t = readTurn(said, 0);
-            return { failed: t.failed, sum: t.growth, ended };
+            return { failed: t.failed, sum: t.growth, ended, tooled: t.tooled };
           };
           const call = skill ? `/${skillName} ${say}` : undefined;
           talked = await talk(
@@ -1602,9 +1606,12 @@ async function main(): Promise<void> {
   };
 
   // 目印は、ここで作った専用のフォルダの「hook-<フックの pid>」。起動や回ごとに名前が変わる。
-  const marks = (dir: string) => readdirSync(dir).filter((n) => n.startsWith("hook-"));
+  const marks = (dir: string) => readdirSync(dir).filter(isHookMark);
+  // モデルの書いたフックが作った分も消す
   const clearMarks = (...dirs: string[]) => {
-    for (const d of dirs) for (const n of marks(d)) rmSync(path.join(d, n));
+    for (const d of dirs) {
+      for (const n of readdirSync(d).filter((n) => isHookMark(n) || n === modelMark)) rmSync(path.join(d, n));
+    }
   };
   const turnOf = async (s: Session, tee: Tee, text: string, decide: typeof allowBash, signal: AbortSignal) => {
     const from = Buffer.concat(tee.stdout).length;
