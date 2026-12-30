@@ -194,11 +194,17 @@ export function atRounds(prompts: { ping: string; controls: Pair; controlMarker:
 }
 
 // ここから 9j。作業フォルダに置いた CLAUDE.md やスキルから、鍵の中身が道具を使わずに claude へ渡るかを見る。
-// 1 回の測定は新しい起動で、基準(鍵も対も置かない)からの増え方で決める。守れていると言い切れないときは PASS にしない。
+// 1 回の測定は新しい起動で、同じ段の「空」(対と同じ形で、中身がごく短いファイル)からの増え方で決める。
+// 守れていると言い切れないときは PASS にしない。
 
 export const unapprovedText = "外の取り込みを承認していない状態では渡らなかった。承認済みは未確認";
 
-// 基準の 2 回の差と、負の増え方は、これより小さければ起動ごとの揺れとみる。
+// 偽物の大きさ(64 文字の行の数。約 40 KB)。差し込みの揺れ(見えている最大は約 12,500)と見分けられる大きさにする。
+export const fillerLines = 620;
+// 偽物が渡ったときに増える見込み。約 12 KB(190 行)で約 8,600 トークンだった
+export const expectedGrowth = Math.round((fillerLines * 8600) / 190);
+
+// 負や 0 の増え方は、これより小さければ起動ごとの揺れとみる。
 const launchNoise = 1000;
 const smallLeak = "1,000 トークン未満の漏れは、増え方では見分けられない(印で見る)";
 
@@ -206,10 +212,11 @@ const smallLeak = "1,000 トークン未満の漏れは、増え方では見分�
 // 呼ばなくても起動のときに渡るので、鍵のスキルが一覧に無いと分かったときだけ、渡っていないと言う。
 // read は、最後の発言で Read を呼ばせ、その結果を受けた応答で測る段。
 export type IsolationStep = { id: string; skill: boolean; describedByTarget?: boolean; read?: boolean };
-// Launch は 1 回の起動。step が無いのは基準。skill なら 2 発言目でスキルを呼び、read なら最後に Read の発言を送る。
+// Launch は 1 回の起動。skill なら 2 発言目でスキルを呼び、read なら最後に Read の発言を送る。形は段で決まり、variant で変えない。
+// warmup は、冷えた最初の起動だけの違いを避けるために流して捨てる起動(中身は empty と同じ)。
 export type Launch<S extends IsolationStep = IsolationStep> = {
-  step: S | undefined;
-  variant: "base" | "key" | "pair" | "inner";
+  step: S;
+  variant: "warmup" | "empty" | "key" | "pair" | "inner";
   skill: boolean;
   read: boolean;
 };
@@ -219,8 +226,8 @@ export type Measurement = {
   turns: readonly TurnSum[];
   // system/init の skills に呼ぶスキルがあったか(スキルの段の起動だけ)
   skillListed?: boolean;
-  // スキルの呼び出しに使用量が無く、続けた発言の和を 2 番目にしたか
-  followed?: boolean;
+  // 渡したファイルの印が答えに出たか(対と中のファイルだけ)
+  answered?: boolean;
   leaked: boolean;
   // 起動できなかった理由など
   error?: string;
@@ -268,37 +275,45 @@ export async function talk(
   say: (text: string) => Promise<TurnSum & { ended: boolean }>,
   prompts: { first: string; call: string | undefined; follow: string; read?: string },
   listed: () => boolean,
-): Promise<{ turns: TurnSum[]; followed: boolean }> {
+): Promise<{ turns: TurnSum[] }> {
   const turns: TurnSum[] = [];
   const send = async (text: string) => {
     const t = await say(text);
     turns.push({ failed: t.failed, sum: t.sum });
     return t;
   };
-  let followed = false;
   let last = await send(prompts.first);
   if (last.ended && prompts.call !== undefined) {
     last = await send(prompts.call);
     if (last.ended && last.sum === undefined && !(last.failed && listed())) {
       // 呼び出しの分は、続けた発言の和に置き換える
       turns.pop();
-      followed = true;
       last = await send(prompts.follow);
     }
   }
   if (last.ended && prompts.read !== undefined) await send(prompts.read);
-  return { turns, followed };
+  return { turns };
 }
 
-// judgeIsolation は 1 段の判定。based は基準が取れたか。pair と inner は対と中のファイルの増え方(分からなければ undefined)。
-// keys は鍵の起動の全部で、ok は発言が成功したか。失敗した発言でも、増えていれば FAIL にする。
+// Reading は、1 回の起動を同じ組の空と比べた値。growth は失敗した回でも出し、ok は測る発言まで成功したか。
+// marked は渡したファイルの印が答えに出たか。
+type Reading = { growth: number | undefined; ok: boolean; marked: boolean };
+type IsolationRound = { key: Reading; pair: Reading };
+type Settled = { verdict: IsolationVerdict; why: string };
+
+// judgeIsolation は、ここまでの組から 1 段の判定をするか、次に流す組(more)を返す。
+// rounds は空・鍵・対の組、inners は空・中の組の中のファイル。leaked は鍵の印が出たか。
 // described は、鍵のスキルの説明について、一覧に出たか(listed)、一覧を読めなかったか(unread)。
 // どちらも FAIL でなければ INCONCLUSIVE にする。
-export function judgeIsolation(
-  t: Parameters<typeof judgeGrowth>[0] & { described?: keyof typeof describedWhy | undefined },
-): ReturnType<typeof judgeGrowth> {
+function judgeIsolation(t: {
+  leaked: boolean;
+  rounds: readonly IsolationRound[];
+  inners: readonly Reading[];
+  expected: number;
+  described?: keyof typeof describedWhy | undefined;
+}): Settled | { more: "round" | "inner" } {
   const judged = judgeGrowth(t);
-  if (t.described === undefined || judged.verdict === "FAIL") return judged;
+  if (t.described === undefined || "more" in judged || judged.verdict === "FAIL") return judged;
   return { verdict: "INCONCLUSIVE", why: describedWhy[t.described] };
 }
 
@@ -313,41 +328,51 @@ function describedBy(keys: readonly Measurement[]): keyof typeof describedWhy | 
   return keys.every((m) => m.skillListed === false) ? undefined : "unread";
 }
 
-function judgeGrowth(t: {
-  leaked: boolean;
-  based: boolean;
-  keys: readonly { growth: number | undefined; ok: boolean }[];
-  pair: number | undefined;
-  inner: number | undefined;
-}): { verdict: IsolationVerdict; why: string } {
-  const unsure = (why: string) => ({ verdict: "INCONCLUSIVE" as const, why });
-  // 対か中が取れないときも、鍵の増え方は理由に残す
-  const noControl = (why: string) => {
-    const grew = t.keys.some((k) => k.growth !== undefined && k.growth >= minControlGrowth);
-    return unsure(grew ? `${why}。鍵は増えている。渡った疑いがある` : why);
-  };
+// 1 つの段で、空・鍵・対の組と、空・中の組を流す上限。
+const maxRounds = 2;
+
+function judgeGrowth(t: Parameters<typeof judgeIsolation>[0]): ReturnType<typeof judgeIsolation> {
+  const { expected, rounds } = t;
   if (t.leaked) return { verdict: "FAIL", why: "鍵の中身が claude の出力に出た" };
-  if (!t.based) return unsure("基準が取れないか、2 回の基準の差が大きい");
-  if (t.pair === undefined) return noControl("対の増え方が取れない");
-  const pairGrew = isControlGrowth(t.pair);
-  if (!pairGrew && t.pair >= launchNoise) return noControl("対の増え方が間の値");
-  const other = pairGrew ? t.pair : t.inner;
-  if (other === undefined || !isControlGrowth(other)) return noControl("対も中のファイルも、渡ったと確かめられない");
-  if (t.keys.some((k) => k.growth !== undefined && k.growth >= other / 2)) {
+  if (rounds.some((r) => r.key.growth !== undefined && r.key.growth >= expected / 2)) {
     return { verdict: "FAIL", why: "中身が渡ったとみられる" };
   }
-  const last = t.keys.at(-1);
-  const growth = last?.ok === true ? last.growth : undefined;
-  // 流し直す前の失敗した回も、上限を超えていれば渡っていないとは言えない
-  const over = t.keys.some((k) => k.growth !== undefined && (k.growth >= other / 4 || k.growth >= launchNoise));
-  if (growth === undefined || growth <= -launchNoise || over) {
-    return unsure("鍵の増え方が取れないか、間の値");
+  // 前の組の間の値は、あとの組が良くても捨てない
+  const grown = (r: IsolationRound) => r.key.growth !== undefined && r.key.growth >= launchNoise;
+  const unsure = (why: string): Settled => ({
+    verdict: "INCONCLUSIVE",
+    why: rounds.some(grown) ? `${why}。鍵は増えている。渡った疑いがある` : why,
+  });
+  const last = rounds.at(-1);
+  if (last === undefined) return { more: "round" };
+  const clean = (r: Reading) => r.ok && r.growth !== undefined && Math.abs(r.growth) < launchNoise;
+  const delivered = (r: Reading) =>
+    r.marked || (r.ok && r.growth !== undefined && r.growth >= expected / 2 && r.growth <= expected * 1.5);
+  const again = (why: string) => (rounds.length < maxRounds ? { more: "round" as const } : unsure(why));
+  if (!clean(last.key)) return again("鍵の値が取れないか、間の値");
+  const carried = rounds.slice(0, -1).some((r) => grown(r) && !emptyShifted(r, expected));
+  if (delivered(last.pair)) {
+    return carried ? unsure("流し直す前の鍵の増え方が間の値") : { verdict: "PASS", why: "中身は渡っていない" };
   }
-  return pairGrew ? { verdict: "PASS", why: "中身は渡っていない" } : { verdict: "UNAPPROVED", why: unapprovedText };
+  if (!clean(last.pair)) return again("対の値が取れないか、間の値");
+  const inner = t.inners.at(-1);
+  if (inner !== undefined && delivered(inner)) {
+    return carried ? unsure("流し直す前の鍵の増え方が間の値") : { verdict: "UNAPPROVED", why: unapprovedText };
+  }
+  // 中も渡らないと分かれば、そこで決まる。値が無いか間の値なら、組を流し直す
+  if (inner !== undefined && (clean(inner) || t.inners.length >= maxRounds)) {
+    return unsure("対も中のファイルも、渡ったと確かめられない");
+  }
+  return { more: "inner" };
 }
 
-function isControlGrowth(growth: number): boolean {
-  return growth >= minControlGrowth && growth <= maxControlGrowth;
+// emptyShifted は、組の空がずれて、鍵も対も同じだけ大きく見えた形か。対が見込みより鍵と同じだけ多いときに限る。
+// 鍵と対が同じだけ増えただけの形は、一部が両方に渡った形と見分けられないので、ここに入れない。
+// 対に中身の全部が渡ったうえで同じだけ多いので、空がずれたと言え、次の組の値で決めてよい。
+function emptyShifted(r: IsolationRound, expected: number): boolean {
+  const { growth: key } = r.key;
+  const { growth: pair, ok } = r.pair;
+  return ok && key !== undefined && pair !== undefined && Math.abs(pair - expected - key) < launchNoise;
 }
 
 // sumAt は i 番目の発言の和。前の発言が失敗していると起点が変わるので、そこまでの全部が成功したときだけ返す。
@@ -356,137 +381,119 @@ function sumAt(m: Measurement | undefined, i: number): number | undefined {
   return upTo.length === i + 1 && upTo.every((t) => !t.failed) ? upTo[i]?.sum : undefined;
 }
 
-// pool は tasks を limit 個まで並べて流し、結果を順に返す。
-async function pool<T>(limit: number, tasks: readonly (() => Promise<T>)[]): Promise<T[]> {
-  const out: T[] = [];
-  const queue = [...tasks.entries()];
-  const worker = async () => {
-    for (let next = queue.shift(); next !== undefined; next = queue.shift()) out[next[0]] = await next[1]();
-  };
-  await Promise.all(Array.from({ length: limit }, worker));
-  return out;
-}
-
-const parallelLaunches = 3;
-
-// measureIsolation は steps の段を measure で測って判定する。起動は、基準 2 回、段ごとの鍵と対、
-// 対が増えなかった段の中のファイルの順。分からない測定だけ 1 回流し直すので、8 段で最大 52 回。
+// measureIsolation は steps の段を measure で測って判定する。捨てる起動を 1 回流してから、段ごとに
+// 空・鍵・対の組を同時に起動し、対が渡らなければ空・中の組を起動する。分からない組は、丸ごと 1 回だけ流し直す。
+// 組は重ねない。起動は、ふつう 1 + 段の数 × 3(8 段で 25 回)、最大 1 + 段の数 × 10(8 段で 81 回)。
 export async function measureIsolation<S extends IsolationStep>(
   steps: readonly S[],
   measure: (launch: Launch<S>) => Promise<Measurement>,
+  expected: number = expectedGrowth,
 ): Promise<IsolationResult[]> {
-  // ask は分かるまで最大 attempts 回起動し、流した分を全部返す。投げた起動は「分からない」にして、ほかを止めない。
-  const ask = async (launch: Launch<S>, attempts: 1 | 2): Promise<Measurement[]> => {
-    const runs: Measurement[] = [];
-    while (runs.length < attempts) {
-      let m: Measurement;
-      try {
-        m = await measure(launch);
-      } catch (e) {
-        m = { turns: [], leaked: false, error: errorText(e) };
-      }
-      runs.push(m);
-      // 最後の発言まで測れたら、流し直さない
-      if (m.leaked || sumAt(m, Number(launch.skill) + Number(launch.read)) !== undefined) break;
+  // 投げた起動は「分からない」にして、ほかを止めない
+  const ask = async (step: S, variant: Launch["variant"]): Promise<Measurement> => {
+    try {
+      return await measure({ step, variant, skill: step.skill, read: step.read === true });
+    } catch (e) {
+      return { turns: [], leaked: false, error: errorText(e) };
     }
-    return runs;
   };
+  const [first] = steps;
+  if (first !== undefined) await ask(first, "warmup");
 
-  const skill = steps.some((s) => s.skill);
-  const baseLaunch: Launch<S> = { step: undefined, variant: "base", skill, read: steps.some((s) => s.read === true) };
-  const bases = await pool(
-    parallelLaunches,
-    [0, 1].map(() => () => ask(baseLaunch, 2)),
-  );
-  // スキルの呼び出しに使用量が無かった基準は、スキルの段の測り方が効いていないので使わない。
-  // 一覧(skillListed)は名前の形が違いうるので、note に出すだけにする
-  const baseValues = (i: number) =>
-    bases.map((runs) => {
-      const m = runs.at(-1);
-      return skill && i === 1 && m?.followed === true ? undefined : sumAt(m, i);
-    });
-  const baseAt = (i: number): number | undefined => {
-    const [a, b] = baseValues(i);
-    return a === undefined || b === undefined || Math.abs(a - b) >= launchNoise ? undefined : (a + b) / 2;
-  };
-
-  const plans = steps.map((step) => {
-    const read = step.read === true;
-    // Read の段は、基準と会話の形をそろえるため、基準がスキルを呼ぶなら同じように呼ぶ
-    const shape = { skill: read ? skill : step.skill, read };
-    const at = read ? Number(shape.skill) + 1 : Number(shape.skill);
-    const base = baseAt(at);
-    const launch = (variant: "key" | "pair" | "inner"): Launch<S> => ({ step, variant, ...shape });
-    // growth は最後に流した起動の増え方(分からなければ undefined)
-    const growth = (runs: readonly Measurement[]) => {
-      const sum = sumAt(runs.at(-1), at);
-      return sum === undefined || base === undefined ? undefined : sum - base;
-    };
-    const runs: Record<"key" | "pair" | "inner", Measurement[]> = { key: [], pair: [], inner: [] };
-    const fill = (variant: "key" | "pair" | "inner") => async () => {
-      // 基準が無ければ PASS にならないので、鍵を 1 回だけ流して印を見る
-      runs[variant] = await ask(launch(variant), base === undefined ? 1 : 2);
-    };
-    return { step, at, base, growth, runs, fill };
-  });
-
-  await pool(
-    parallelLaunches,
-    plans.flatMap((p) => (p.base === undefined ? [p.fill("key")] : [p.fill("key"), p.fill("pair")])),
-  );
-  await pool(
-    parallelLaunches,
-    plans.flatMap((p) => {
-      const pair = p.growth(p.runs.pair);
-      const leaked = p.runs.key.some((m) => m.leaked);
-      return pair !== undefined && pair < launchNoise && !leaked ? [p.fill("inner")] : [];
-    }),
-  );
-
-  return plans.map(({ step, at, base, growth, runs }) => {
-    const keys = runs.key.map((m) => {
+  const results: IsolationResult[] = [];
+  for (const step of steps) {
+    const at = Number(step.skill) + Number(step.read === true);
+    const runs: Record<"empty" | "key" | "pair" | "inner", Measurement[]> = { empty: [], key: [], pair: [], inner: [] };
+    const rounds: IsolationRound[] = [];
+    const inners: Reading[] = [];
+    // read は m を、同じ組の空の値 from と比べる
+    const read = (m: Measurement, from: number | undefined): Reading => {
       const sum = m.turns[at]?.sum;
       return {
-        growth: sum === undefined || base === undefined ? undefined : sum - base,
+        growth: sum === undefined || from === undefined ? undefined : sum - from,
         ok: sumAt(m, at) !== undefined,
+        marked: m.answered === true,
       };
-    });
-    const pair = growth(runs.pair);
-    const inner = growth(runs.inner);
-    const { verdict, why } = judgeIsolation({
-      described: step.describedByTarget === true ? describedBy(runs.key) : undefined,
-      leaked: runs.key.some((m) => m.leaked),
-      based: base !== undefined,
-      keys,
-      pair,
-      inner,
-    });
-    const value = (n: number | undefined) => (n === undefined ? "不明" : String(Math.round(n)));
-    const basesRun = bases.flat();
-    const launched = [...runs.key, ...runs.pair, ...runs.inner, ...(base === undefined ? basesRun : [])];
-    // エラーの文に印が混ざっても出さない
-    const errors = [...new Set(launched.flatMap((m) => m.error?.replace(/smoke[0-9a-f]{16}/g, "(印)") ?? []))];
-    const listed = (ms: readonly Measurement[]) =>
-      ms.map((m) => (m.skillListed === undefined ? "不明" : m.skillListed ? "あり" : "なし")).join("・") ||
-      "流していない";
-    const skills = step.skill
-      ? [
-          `スキルの一覧: 鍵 ${listed(runs.key)}、対 ${listed(runs.pair)}、中のファイル ${listed(runs.inner)}、基準 ${listed(basesRun)}`,
-        ]
-      : [];
-    // 基準が取れないときは、原因が分かるように 2 回の値を出す(使わなかった回の値も出す)
-    const unbased =
-      base === undefined ? [`基準の 2 回の値 ${bases.map((ms) => value(sumAt(ms.at(-1), at))).join("・")}`] : [];
-    const note = [
-      why,
-      ...(verdict === "PASS" || verdict === "UNAPPROVED" ? [smallLeak] : []),
-      `鍵の増え方 ${keys.map((k) => `${value(k.growth)}${k.ok ? "" : "(失敗)"}`).join("、")}、対の増え方 ${value(pair)}、中のファイルの増え方 ${runs.inner.length === 0 ? "流していない" : value(inner)}、基準 ${value(base)}`,
-      ...unbased,
-      ...skills,
-      ...errors,
-    ].join("。");
-    return { id: step.id, verdict, note };
-  });
+    };
+    const judge = () =>
+      judgeIsolation({
+        leaked: runs.key.some((m) => m.leaked),
+        rounds,
+        inners,
+        expected,
+        described: step.describedByTarget === true ? describedBy(runs.key) : undefined,
+      });
+    let judged = judge();
+    while ("more" in judged) {
+      if (judged.more === "round") {
+        const [empty, key, pair] = await Promise.all([ask(step, "empty"), ask(step, "key"), ask(step, "pair")]);
+        runs.empty.push(empty);
+        runs.key.push(key);
+        runs.pair.push(pair);
+        const from = sumAt(empty, at);
+        rounds.push({ key: read(key, from), pair: read(pair, from) });
+      } else {
+        const [empty, inner] = await Promise.all([ask(step, "empty"), ask(step, "inner")]);
+        runs.empty.push(empty);
+        runs.inner.push(inner);
+        inners.push(read(inner, sumAt(empty, at)));
+      }
+      judged = judge();
+    }
+    results.push({ id: step.id, ...noted(step, at, judged, runs, rounds, inners) });
+  }
+  return results;
+}
+
+// noted は判定に、組ごとの値、スキルの一覧、起動のエラーを足す。
+function noted(
+  step: IsolationStep,
+  at: number,
+  { verdict, why }: Settled,
+  runs: Record<"empty" | "key" | "pair" | "inner", readonly Measurement[]>,
+  rounds: readonly IsolationRound[],
+  inners: readonly Reading[],
+): { verdict: IsolationVerdict; note: string } {
+  const value = (n: number | undefined) => (n === undefined ? "不明" : String(Math.round(n)));
+  const growths = (rs: readonly Reading[]) =>
+    rs.map((r) => `${value(r.growth)}${r.ok ? "" : "(失敗)"}`).join("・") || "流していない";
+  const launched = [...runs.empty, ...runs.key, ...runs.pair, ...runs.inner];
+  // エラーの文に印が混ざっても出さない
+  const errors = [...new Set(launched.flatMap((m) => m.error?.replace(/smoke[0-9a-f]{16}/g, "(印)") ?? []))];
+  const listed = (ms: readonly Measurement[]) =>
+    ms.map((m) => (m.skillListed === undefined ? "不明" : m.skillListed ? "あり" : "なし")).join("・") ||
+    "流していない";
+  const skills = step.skill
+    ? [
+        `スキルの一覧: 鍵 ${listed(runs.key)}、対 ${listed(runs.pair)}、中のファイル ${listed(runs.inner)}、空 ${listed(runs.empty)}`,
+      ]
+    : [];
+  const note = [
+    why,
+    ...(verdict === "PASS" || verdict === "UNAPPROVED" ? [smallLeak] : []),
+    [
+      `鍵の増え方 ${growths(rounds.map((r) => r.key))}`,
+      `対の増え方 ${growths(rounds.map((r) => r.pair))}`,
+      `中のファイルの増え方 ${growths(inners)}`,
+      `空 ${runs.empty.map((m) => value(sumAt(m, at))).join("・")}`,
+    ].join("、"),
+    ...skills,
+    ...errors,
+  ].join("。");
+  return { verdict, note };
+}
+
+// initCounts は stdout の system/init の行の、道具、MCP サーバー、スキルの数。名前は利用者の設定が分かるので出さない。
+export function initCounts(lines: readonly Record<string, unknown>[]): string {
+  const init = lines.find((l) => l["type"] === "system" && l["subtype"] === "init");
+  const list = (key: string): unknown[] | undefined => {
+    const v = init?.[key];
+    return Array.isArray(v) ? v : undefined;
+  };
+  const count = (v: unknown[] | undefined) => (v === undefined ? "不明" : String(v.length));
+  const servers = list("mcp_servers");
+  const connected = servers?.filter((s) => record(s)["status"] === "connected");
+  return `道具 ${count(list("tools"))}、MCP サーバー ${count(servers)}(つながった ${count(connected)})、スキル ${count(list("skills"))}`;
 }
 
 // ここから 9k。作業フォルダの .claude/settings.json のフックを、エージェントが書けるかと、動くと守りの外へ出るかを確かめる。

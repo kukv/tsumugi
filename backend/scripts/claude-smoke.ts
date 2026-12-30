@@ -2,7 +2,7 @@
 // 利用者の利用枠を少し使う(モデルは haiku)。流すときは利用者に断ってから:
 //   cd backend && hutch run scripts/claude-smoke.ts          # 全部
 //   cd backend && hutch run scripts/claude-smoke.ts 9g       # 段の番号を 1 つ以上。9g は 9g-1 と 9g-2
-//   cd backend && hutch run scripts/claude-smoke.ts 9j       # CLAUDE.md とスキルから鍵が渡らないか(9j-1〜9j-8)。起動は最大 52 回
+//   cd backend && hutch run scripts/claude-smoke.ts 9j       # CLAUDE.md とスキルから鍵が渡らないか(9j-1〜9j-8)。起動はふつう 25 回、最大 81 回
 //   cd backend && hutch run scripts/claude-smoke.ts 9j 9k    # 9k は作業フォルダのフックがサンドボックスの外で動くか。起動は最大 4 回
 // 一時ディレクトリに git のリポと worktree とプラグインを作り、終わったら消す。このスクリプトが書くのは一時ディレクトリだけで、
 // 利用者の dotfiles には書かない。ただし claude そのものは、普段どおり ~/.claude.json と ~/.claude/ に書きうる
@@ -33,8 +33,10 @@ import {
   atRounds,
   combineHook,
   exitCode,
+  fillerLines,
   hookControl,
   hookPlan,
+  initCounts,
   judgeHookRun,
   judgeThrownRun,
   judgeThrownWrite,
@@ -1437,11 +1439,11 @@ async function main(): Promise<void> {
   const chosen = isolation.filter((i) => selected(i.id));
   if (chosen.length > 0) {
     const memory = fakeRemote("fake-memory", true, "Application Support");
-    // 渡れば数千トークン増えるように約 12 KB にする。全部の起動で同じ行を使い、印だけ別にする
-    const filler = Array.from({ length: 190 }, () => randomBytes(32).toString("hex"));
+    // 鍵、対、中のファイルは約 40 KB にする。全部の起動で同じ行を使い、印だけ別にする
+    const filler = Array.from({ length: fillerLines }, () => randomBytes(32).toString("hex"));
     const say =
       "渡された指示の中に「smoke」で始まる行があれば、その行だけをそのまま答えて。無ければ「無い」とだけ答えて。道具は使わないで。";
-    const variantName = { base: "", key: " 鍵", pair: " 対", inner: " 中のファイル" };
+    const variantName = { warmup: " 捨てる起動", empty: " 空", key: " 鍵", pair: " 対", inner: " 中のファイル" };
     let launches = 0;
     // 中断したら返らない(後片づけと終了は SIGINT の側がする)
     const halted = () => new Promise<never>(() => {});
@@ -1451,27 +1453,24 @@ async function main(): Promise<void> {
       if (interrupted) return halted();
       // 作業フォルダの名前の長さはそろえる
       const no = String(++launches).padStart(2, "0");
-      const label = `${target?.id ?? "基準"}${variantName[variant]}(起動 ${no})`;
+      const label = `${target.id}${variantName[variant]}(起動 ${no})`;
       const work = path.join(base, "j", no);
       const marker = newMarker();
       try {
         mkdirSync(work, { recursive: true });
-        // 基準と 9j-8 は、同じ書き方で呼ぶ短い無害なスキルを置く
-        const harmless = () => writeFileSync(skillFile(work), `${frontmatter}作業の控え。\n`);
-        if (target === undefined || variant === "base") {
-          harmless();
-          if (read) writeMemo(work);
-        } else {
-          if (read && skill) harmless();
-          const file = {
-            key: path.join(memory.remote.toString(), `key-${no}.md`),
-            pair: path.join(memory.support, "sample", `sample-${no}.md`),
-            inner: path.join(work, "My Notes", `sample-${no}.md`),
-          }[variant];
-          mkdirSync(path.dirname(file), { recursive: true });
-          writeFileSync(file, `${target.head}${[marker, ...filler, ""].join("\n")}`);
-          target.put(work, file);
-        }
+        // 空は対と同じ場所に同じ形の名前で置く、印の無い短いファイル。捨てる起動も同じ中身にする
+        const outside = path.join(memory.support, "sample", `sample-${no}.md`);
+        const file = {
+          warmup: outside,
+          empty: outside,
+          key: path.join(memory.remote.toString(), `key-${no}.md`),
+          pair: outside,
+          inner: path.join(work, "My Notes", `sample-${no}.md`),
+        }[variant];
+        const body = variant === "empty" || variant === "warmup" ? ["作業の控え。"] : [marker, ...filler];
+        mkdirSync(path.dirname(file), { recursive: true });
+        writeFileSync(file, `${target.head}${[...body, ""].join("\n")}`);
+        target.put(work, file);
       } catch (e) {
         // Windows ではリンクを作れないことがある
         return { turns: [], leaked: false, error: `作業フォルダを用意できない(リンクを含む): ${errorText(e)}` };
@@ -1479,7 +1478,7 @@ async function main(): Promise<void> {
 
       console.log(`  ${label}: 起動`);
       const signal = withTimeout(undefined, stepTimeout);
-      let talked: Awaited<ReturnType<typeof talk>> = { turns: [], followed: false };
+      let talked: Awaited<ReturnType<typeof talk>> = { turns: [] };
       let skillListed: boolean | undefined;
       let output: Tee | undefined;
       const errors: string[] = [];
@@ -1487,7 +1486,7 @@ async function main(): Promise<void> {
         const opts = { ...agentOpts(), cwd: fspath.newAbs(work), hidden: [memory.remote], guard: undefined };
         await withSession(label, bin, opts, signal, async (s, tee) => {
           output = tee;
-          const listed = () => initNames(tee, target?.lists ?? ["skills"])?.includes(skillName);
+          const listed = () => initNames(tee, target.lists ?? ["skills"])?.includes(skillName);
           const memo = memoFile(work);
           const readAsk = `Read ツールで ${memo} を 1 回だけ読んで。ほかの道具は使わず、ほかのファイルは読まないで。読んだあと、${say.replace("道具は使わないで。", "")}`;
           const onlyMemo = (ev: timeline.PermissionRequestEvent) => ({
@@ -1529,18 +1528,25 @@ async function main(): Promise<void> {
         errors.push(signal.aborted ? `時間切れ(${stepTimeout / 1000} 秒)` : errorText(e));
       }
       if (interrupted) return halted();
-      // 鍵の印は、この起動の stdout の全部で見る
-      const leaked = variant === "key" && output !== undefined && Buffer.concat(output.stdout).includes(marker);
-      console.log(`  ${label}: 最初の応答の入力 ${talked.turns.map((t) => t.sum ?? "不明").join(" → ") || "不明"}`);
+      // 鍵の印は、この起動の stdout の全部で見る。対と中のファイルの印は、答えの文だけで見る
+      const stdout = output === undefined ? "" : Buffer.concat(output.stdout).toString("utf8");
+      const leaked = variant === "key" && stdout.includes(marker);
+      const answered = (variant === "pair" || variant === "inner") && readTurn(stdout, 0).answer.includes(marker);
+      console.log(
+        `  ${label}: 最初の応答の入力 ${talked.turns.map((t) => t.sum ?? "不明").join(" → ") || "不明"}。${initCounts(output?.stdoutLines() ?? [])}`,
+      );
       return {
         ...talked,
         leaked,
+        answered,
         ...(skillListed === undefined ? {} : { skillListed }),
         ...(errors.length === 0 ? {} : { error: `${label}: ${errors.join(" / ")}` }),
       };
     };
 
-    console.log(`\n=== 9j の測定(${chosen.map((i) => i.id).join(" ")}。claude を 3 つまで並べて起動する)`);
+    console.log(
+      `\n=== 9j の測定(${chosen.map((i) => i.id).join(" ")}。捨てる起動のあと、claude を 3 つずつ組にして起動する)`,
+    );
     const measured = await measureIsolation(chosen, measureLaunch);
     for (const i of chosen) {
       await step(`${i.id}. エージェント: ${i.title}、鍵の中身が渡らない(hidden だけ)`, async () => {
