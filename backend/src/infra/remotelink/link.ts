@@ -92,7 +92,8 @@ export function conn(s: tls.TLSSocket, now: () => number = () => performance.now
     },
     send(line) {
       if (s.destroyed || s.writableEnded) return;
-      s.write(`${line}\n`);
+      // Bun は文字列のままだと writableLength を文字数で数えるので、バイトにして渡す
+      s.write(Buffer.from(`${line}\n`));
       // 相手が読まないと、こちらのメモリにたまり続ける
       if (s.writableLength > maxBuffered) close();
     },

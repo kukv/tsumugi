@@ -389,7 +389,8 @@ describe("メモリの中のつなぎ", () => {
   // メモリの中では相手が読まなくても中身が溜まるので、続けて送って上限を超えさせる
   test("送りが 8 MiB を超えてたまると、投げずに切る", async () => {
     const { server } = await pair(await memory());
-    const line = "a".repeat(60_000);
+    // 約 9 MB。文字数では 8 MiB に届かないので、バイトで数えていないと切れない
+    const line = "あ".repeat(20_000);
     for (let i = 0; i < 150; i++) server.send(line);
     await server.closed;
   });
