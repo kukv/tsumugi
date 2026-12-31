@@ -5,12 +5,14 @@ import path from "node:path";
 import * as remotetest from "../app/remote/remotetest/fake";
 import type { Adapter } from "../app/session/cli";
 import * as sessiontest from "../app/session/sessiontest/fake";
+import type * as agent from "../domain/agent/agent";
 import * as fspath from "../domain/fspath/fspath";
 import * as remote from "../domain/remote/remote";
 import * as task from "../domain/task/task";
 import * as workspace from "../domain/workspace/workspace";
 import * as fspathtest from "../fspathtest/fspathtest";
 import * as filestore from "../infra/filestore/filestore";
+import * as gittest from "../infra/git/helpers.test";
 import { type Composed, compose, type Host, migrateSolo, type System, unreadableWarnings } from "./compose";
 import { leadTask, soloTask } from "./helpers.test";
 import type { NotificationClick, NotificationOptions } from "./notifier";
@@ -19,6 +21,8 @@ import type { Messages } from "./publisher";
 // Electrobun に触れるもの(Host)と、
 // 利用者の環境に触れるもの(System: ログ、ログインシェル、状態の置き場所、ghq、claude)を差し替えて組み立てる。
 // 状態の置き場所は一時ディレクトリにし、本物の claude は起動しない。
+
+gittest.setup();
 
 let dir: string;
 let composed: Composed | undefined;
@@ -38,6 +42,13 @@ afterEach(async () => {
 });
 
 type Sent = { name: keyof Messages; payload: unknown };
+
+// withRepo はエージェントの本体を、一時ディレクトリの本物のリポにする(起動の前に、本体から設定の写しを作るため)。
+async function withRepo(tk: task.Task, a: agent.Agent): Promise<{ tk: task.Task; a: agent.Agent }> {
+  const { clone } = await gittest.newOriginAndClone(path.join(dir, "repos"));
+  const moved = a.with({ repoDir: clone });
+  return { tk: tk.with({ agents: tk.agents.map((x) => (x.id.equals(a.id) ? moved : x)) }), a: moved };
+}
 
 // FakeHost は Electrobun の偽物。出した通知、前に出した回数、画面へ送ったものを残す。
 function fakeHost() {
@@ -303,70 +314,80 @@ describe("compose", () => {
     await expect(compose(h.host, s.sys)).rejects.toThrow("ホームディレクトリが分かりません");
   });
 
-  test("エージェントの起動の指定に、System の鍵の置き場所が渡る", async () => {
-    const { tk, a } = leadTask();
-    const { store } = filestore.open(fspath.newAbs(dir));
-    // git の置き場を引かないよう、サンドボックスはオフにする
-    const ws = workspace.open(tk.workspace, fspath.newAbs(path.join(dir, "ws")), [], false, false);
-    await store.workspaces().save(ws);
-    await store.tasks().save(tk);
-    const watch = new sessiontest.Watch();
-    const cli = new sessiontest.Adapter(watch);
-    const { c } = await build({ cli });
+  test.skipIf(!gittest.hasGit)(
+    "エージェントの起動の指定に、System の鍵の置き場所が渡る",
+    async () => {
+      const lead = leadTask();
+      const { tk, a } = await withRepo(lead.tk, lead.a);
+      const { store } = filestore.open(fspath.newAbs(dir));
+      // git の置き場を引かないよう、サンドボックスはオフにする
+      const ws = workspace.open(tk.workspace, fspath.newAbs(path.join(dir, "ws")), [], false, false);
+      await store.workspaces().save(ws);
+      await store.tasks().save(tk);
+      const watch = new sessiontest.Watch();
+      const cli = new sessiontest.Adapter(watch);
+      const { c } = await build({ cli });
 
-    expect(await c.handlers.send({ agentId: a.id.toString(), text: "直して", attachments: [] })).toEqual({
-      ok: true,
-      value: undefined,
-    });
-    // 同じ送信で、リードも起きる
-    const mine = () => cli.starts().find((o) => o.cwd.equals(a.worktree));
-    await watch.until("エージェントの起動", () => mine() !== undefined);
-    const opts = mine();
-    expect(opts?.hidden.map(String)).toEqual([keysDir()]);
-    expect(opts?.guard?.kind === "agent" ? opts.guard.secret.toString() : "").toBe(keysDir());
-  });
+      expect(await c.handlers.send({ agentId: a.id.toString(), text: "直して", attachments: [] })).toEqual({
+        ok: true,
+        value: undefined,
+      });
+      // 同じ送信で、リードも起きる
+      const mine = () => cli.starts().find((o) => o.cwd.equals(a.worktree));
+      await watch.until("エージェントの起動", () => mine() !== undefined);
+      const opts = mine();
+      expect(opts?.hidden.map(String)).toEqual([keysDir()]);
+      expect(opts?.guard?.kind === "agent" ? opts.guard.secret.toString() : "").toBe(keysDir());
+    },
+    gittest.timeout,
+  );
 
-  test("鍵の置き場所が使えなくても起動し、ガードは掛けたまま、リモート接続だけを理由を出して断る", async () => {
-    // 前にオンにした人
-    writeFileSync(path.join(dir, "remote.json"), JSON.stringify({ enabled: true }));
-    const unavailable = "置き場所が分かりません";
-    const { tk, a } = leadTask();
-    const { store } = filestore.open(fspath.newAbs(dir));
-    const ws = workspace.open(tk.workspace, fspath.newAbs(path.join(dir, "ws")), [], false, false);
-    await store.workspaces().save(ws);
-    await store.tasks().save(tk);
-    const watch = new sessiontest.Watch();
-    const cli = new sessiontest.Adapter(watch);
-    const { c, calls } = await build({
-      cli,
-      remoteDir: () => ({ dir: fspath.newAbs(keysDir()), unavailable }),
-    });
+  test.skipIf(!gittest.hasGit)(
+    "鍵の置き場所が使えなくても起動し、ガードは掛けたまま、リモート接続だけを理由を出して断る",
+    async () => {
+      // 前にオンにした人
+      writeFileSync(path.join(dir, "remote.json"), JSON.stringify({ enabled: true }));
+      const unavailable = "置き場所が分かりません";
+      const lead = leadTask();
+      const { tk, a } = await withRepo(lead.tk, lead.a);
+      const { store } = filestore.open(fspath.newAbs(dir));
+      const ws = workspace.open(tk.workspace, fspath.newAbs(path.join(dir, "ws")), [], false, false);
+      await store.workspaces().save(ws);
+      await store.tasks().save(tk);
+      const watch = new sessiontest.Watch();
+      const cli = new sessiontest.Adapter(watch);
+      const { c, calls } = await build({
+        cli,
+        remoteDir: () => ({ dir: fspath.newAbs(keysDir()), unavailable }),
+      });
 
-    const refused = {
-      ok: false,
-      error: { code: "conflict", message: `いまの状態ではできません: ${unavailable}` },
-    } as const;
-    const code = remote.formatCode({ fingerprint: remote.newFingerprint("ab".repeat(32)), secret: "A".repeat(22) });
-    expect(await c.handlers.remoteStatus(undefined)).toEqual(refused);
-    expect(await c.handlers.issueRemoteCode(undefined)).toEqual(refused);
-    expect(await c.handlers.connectRemote({ address: "192.0.2.1", code })).toEqual(refused);
+      const refused = {
+        ok: false,
+        error: { code: "conflict", message: `いまの状態ではできません: ${unavailable}` },
+      } as const;
+      const code = remote.formatCode({ fingerprint: remote.newFingerprint("ab".repeat(32)), secret: "A".repeat(22) });
+      expect(await c.handlers.remoteStatus(undefined)).toEqual(refused);
+      expect(await c.handlers.issueRemoteCode(undefined)).toEqual(refused);
+      expect(await c.handlers.connectRemote({ address: "192.0.2.1", code })).toEqual(refused);
 
-    expect(await c.handlers.send({ agentId: a.id.toString(), text: "直して", attachments: [] })).toEqual({
-      ok: true,
-      value: undefined,
-    });
-    const mine = () => cli.starts().find((o) => o.cwd.equals(a.worktree));
-    await watch.until("エージェントの起動", () => mine() !== undefined);
-    const opts = mine();
-    expect(opts?.hidden.map(String)).toEqual([keysDir()]);
-    expect(opts?.guard?.kind === "agent" ? opts.guard.secret.toString() : "").toBe(keysDir());
+      expect(await c.handlers.send({ agentId: a.id.toString(), text: "直して", attachments: [] })).toEqual({
+        ok: true,
+        value: undefined,
+      });
+      const mine = () => cli.starts().find((o) => o.cwd.equals(a.worktree));
+      await watch.until("エージェントの起動", () => mine() !== undefined);
+      const opts = mine();
+      expect(opts?.hidden.map(String)).toEqual([keysDir()]);
+      expect(opts?.guard?.kind === "agent" ? opts.guard.secret.toString() : "").toBe(keysDir());
 
-    expect(await c.handlers.setRemote({ on: false })).toEqual({ ok: true, value: undefined });
-    expect(await c.handlers.remoteStatus(undefined)).toMatchObject({ ok: true, value: { code: "", peers: [] } });
-    // 待ち受けも接続も鍵の用意もせず(呼べば calls に残る)、フォルダもできない
-    expect(calls.filter((n) => ["createIdentity", "listen", "dial"].includes(n))).toEqual([]);
-    expect(existsSync(keysDir())).toBe(false);
-  });
+      expect(await c.handlers.setRemote({ on: false })).toEqual({ ok: true, value: undefined });
+      expect(await c.handlers.remoteStatus(undefined)).toMatchObject({ ok: true, value: { code: "", peers: [] } });
+      // 待ち受けも接続も鍵の用意もせず(呼べば calls に残る)、フォルダもできない
+      expect(calls.filter((n) => ["createIdentity", "listen", "dial"].includes(n))).toEqual([]);
+      expect(existsSync(keysDir())).toBe(false);
+    },
+    gittest.timeout,
+  );
 
   test("起動のときに、今あるソロのタスクをリード付きに移し、引き継ぎを溜める(起動はしない)", async () => {
     const { tk, a } = soloTask();

@@ -13,6 +13,7 @@ import type * as task from "../../../domain/task/task";
 import type * as timeline from "../../../domain/timeline/timeline";
 import type * as usage from "../../../domain/usage/usage";
 import type { Adapter as SessionAdapter, Catalog, Process as SessionProcess, StartOptions } from "../cli";
+import type { ConfigRoots as SessionConfigRoots } from "../deps";
 import type {
   AgentStore as SessionAgentStore,
   AppliedStore as SessionAppliedStore,
@@ -67,6 +68,17 @@ export class Watch {
       clearTimeout(timer);
       this.listeners.delete(listener);
     }
+  }
+}
+
+// ConfigRoots は ConfigRoots のフェイク。calls に、用意した相手を順に残す(テストは起動の指定を組んだ順もここに足す)。
+export class ConfigRoots implements SessionConfigRoots {
+  readonly calls: string[] = [];
+  err: unknown;
+
+  async prepare(a: agent.Agent): Promise<void> {
+    this.calls.push(`prepare ${a.id.toString()}`);
+    if (this.err !== undefined) throw this.err;
   }
 }
 

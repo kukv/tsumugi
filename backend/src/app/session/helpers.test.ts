@@ -53,6 +53,7 @@ export type Env = {
   files: attachmenttest.Store;
   ctxs: sessiontest.ContextStore;
   applied: sessiontest.AppliedStore;
+  roots: sessiontest.ConfigRoots;
   watch: sessiontest.Watch;
   id: agent.ID;
   a: agent.Member;
@@ -118,6 +119,7 @@ export function newEnvWith(tk: task.Task, ctxs: sessiontest.ContextStore = new s
     files: new attachmenttest.Store(fspathtest.abs("/app/attachments")),
     ctxs,
     applied: new sessiontest.AppliedStore(),
+    roots: new sessiontest.ConfigRoots(),
     watch,
     id: first.id,
     a: first,
@@ -143,7 +145,9 @@ export function newEnvWith(tk: task.Task, ctxs: sessiontest.ContextStore = new s
     attachments: e.files,
     applied: e.applied,
     contexts: e.ctxs,
+    configRoots: e.roots,
     spec: async (t, a) => {
+      e.roots.calls.push(`spec ${a.id.toString()}`);
       if (specErr !== undefined) throw specErr;
       return {
         cwd: a.worktree,

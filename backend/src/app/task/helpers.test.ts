@@ -25,6 +25,7 @@ export type Env = {
   outbox: tasktest.Outbox;
   contexts: tasktest.Contexts;
   attachments: tasktest.Attachments;
+  configRoots: tasktest.ConfigRoots;
   repos: tasktest.Repos;
   pub: Recorder;
   in: CreateInput;
@@ -61,6 +62,7 @@ export function newEnv(): Env {
   const outbox = new tasktest.Outbox();
   const contexts = new tasktest.Contexts();
   const attachments = new tasktest.Attachments();
+  const configRoots = new tasktest.ConfigRoots();
   const repos = new tasktest.Repos();
   const pub = new Recorder();
   const deps: Deps = {
@@ -76,6 +78,7 @@ export function newEnv(): Env {
     outbox,
     contexts,
     attachments,
+    configRoots,
     models: { last: async () => [opus] },
     repos,
     publisher: pub,
@@ -94,6 +97,7 @@ export function newEnv(): Env {
     outbox,
     contexts,
     attachments,
+    configRoots,
     repos,
     pub,
     in: { workspace: wsName, name: task.newName("fix-login"), repos: choices(soloRepoDir) },

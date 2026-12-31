@@ -128,6 +128,7 @@ export function newEnv(
     attachments: files,
     applied: new sessiontest.AppliedStore(),
     contexts: new sessiontest.ContextStore(),
+    configRoots: new sessiontest.ConfigRoots(),
     spec: async (_t, a) => ({
       cwd: a.worktree,
       systemPrompt: "",
@@ -188,6 +189,7 @@ export function newEnv(
     outbox: new tasktest.Outbox(),
     contexts: new tasktest.Contexts(),
     attachments: new tasktest.Attachments(),
+    configRoots: new tasktest.ConfigRoots(),
     models,
     repos: new tasktest.Repos(),
     publisher: new Recorder(),

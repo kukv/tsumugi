@@ -31,6 +31,7 @@ import { ClaudeAdapter } from "../infra/agent/claude/adapter";
 import { checkVersion } from "../infra/agent/claude/version";
 import { Attachments } from "../infra/attachments/attachments";
 import * as config from "../infra/config/config";
+import { ConfigRoots } from "../infra/configroot/configroot";
 import * as filestore from "../infra/filestore/filestore";
 import { Ghq } from "../infra/ghq/ghq";
 import { Git } from "../infra/git/git";
@@ -161,6 +162,7 @@ export async function compose(host: Host, sys: System): Promise<Composed> {
   const attachments = new Attachments(support.join("attachments"));
   const dirs = new Dirs();
   const git = new Git();
+  const configRoots = new ConfigRoots(support.join("config-roots"));
   // 窓は compose のあとで作る。送り先は start で結ぶので、それより前のイベントは捨てる
   const publisher = new Publisher();
   const notifier = new Notifier({
@@ -193,6 +195,7 @@ export async function compose(host: Host, sys: System): Promise<Composed> {
     attachments,
     applied: store.applied(),
     contexts: store.contexts(),
+    configRoots,
     spec: (t, a, signal) =>
       spec(
         t,
@@ -263,6 +266,7 @@ export async function compose(host: Host, sys: System): Promise<Composed> {
     outbox: store.outbox(),
     contexts: store.contexts(),
     attachments,
+    configRoots,
     models: store.models(),
     repos: workspaceService,
     publisher,

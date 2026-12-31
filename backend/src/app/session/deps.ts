@@ -18,6 +18,12 @@ import type {
 // 投げたら起動せず、prepare の失敗と同じく stopped に戻して投げ直す。
 export type SpecFunc = (t: task.Task, a: agent.Member, signal?: AbortSignal) => Promise<StartOptions>;
 
+// ConfigRoots はエージェントの Claude Code に設定を読ませる「設定の写し」を用意する。実装は infra/configroot。
+export interface ConfigRoots {
+  // prepare は a の写しを無ければ作り、あれば origin/<ベース> の中身に戻す。
+  prepare(a: agent.Agent, signal?: AbortSignal): Promise<void>;
+}
+
 export type Deps = {
   readonly cli: Adapter;
   readonly agents: AgentStore;
@@ -29,6 +35,7 @@ export type Deps = {
   readonly attachments: AttachmentStore;
   readonly applied: AppliedStore;
   readonly contexts: ContextStore;
+  readonly configRoots: ConfigRoots;
   readonly spec: SpecFunc;
   readonly now: () => Date;
   // 利用者の発言に付ける ID(UUID)を採番する。

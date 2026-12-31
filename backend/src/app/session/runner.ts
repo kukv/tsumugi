@@ -194,6 +194,8 @@ export class Runner {
     let resumption = planned;
     try {
       if (resumption === undefined) resumption = timeline.resumption(await this.deps.timeline.list(id, signal));
+      // リードは作業フォルダがリポでないので、写しは無い
+      if (a.role === "agent") await this.deps.configRoots.prepare(a, signal);
       const opts = await this.deps.cli.prepare(await this.spec(t, a, resumption, signal), signal);
       started = { ok: true, p: await this.deps.cli.start(opts, signal) };
     } catch (err) {
