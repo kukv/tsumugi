@@ -688,8 +688,11 @@ export class Service implements RemoteSwitch {
     } catch (e) {
       if (generation !== this.generation) return;
       console.warn("リモート接続の相手を保存できません", { err: errorText(e) });
-      // 保存を待つ間に断るか取り消した相手には、理由を残さない(覚え直したときに出てしまう)
-      if (this.cutSince(fingerprint, before) === undefined) this.problems.set(fingerprint, notSavedOnConnect);
+      // 保存を待つ間に断るか取り消した相手には、理由を残さない(覚え直したときに出てしまう)。
+      // 前からの接続が生きている相手にも出さない
+      if (this.cutSince(fingerprint, before) === undefined && !this.connected.has(fingerprint)) {
+        this.problems.set(fingerprint, notSavedOnConnect);
+      }
       pending.link.close();
       this.changed();
       return;
@@ -810,7 +813,8 @@ export class Service implements RemoteSwitch {
     const finish = (problem: string | undefined) => {
       if (rejoin.cancel !== cancel) return;
       rejoin.cancel = undefined;
-      if (problem === undefined) this.problems.delete(fingerprint);
+      // 相手から来た接続で、先につながっていることがある
+      if (problem === undefined || this.connected.has(fingerprint)) this.problems.delete(fingerprint);
       else this.problems.set(fingerprint, problem);
       this.maintain();
       this.changed();

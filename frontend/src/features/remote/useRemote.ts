@@ -5,7 +5,7 @@ import { showErrorNotice } from "../../app/notice";
 import { queryKeys } from "../../app/queryKeys";
 import { useSettings } from "../settings/useSettings";
 
-// いま有効な接続コード、この PC のアドレス、つながっている相手、許可を待つ相手。変化は remote のイベントで取り直す
+// いま有効な接続コード、この PC のアドレス、覚えた相手、許可を待つ相手。変化は remote のイベントで取り直す
 export function useRemoteStatus({ enabled = true } = {}) {
   const { api } = useApp();
   return useQuery({

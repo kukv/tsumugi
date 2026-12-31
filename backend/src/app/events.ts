@@ -35,7 +35,7 @@ export type TaskListChanged = {
   readonly type: "TaskListChanged";
 };
 
-// 別の PC とつなぐ機能の、接続コード、許可を待つ相手、つながっている相手のどれかが変わったことを表す。
+// 別の PC とつなぐ機能の、接続コード、許可を待つ相手、覚えた相手のどれかが変わったことを表す。
 // 入れた側が相手の許可を待ち始めたときと、待つのを終えたときも出る。
 export type RemoteChanged = {
   readonly type: "RemoteChanged";

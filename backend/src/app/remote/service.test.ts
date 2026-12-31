@@ -1321,6 +1321,30 @@ describe("覚えて、つなぎ直す", () => {
     expect(problems(b)).toEqual([undefined]);
   });
 
+  // どちらも、前からの接続か、相手から来た接続で「接続中」のまま
+  test("つながっている相手の行には、別の道での失敗の文を出さない", async () => {
+    const { a, b } = await connected();
+    a.store.repository.failPeer = true;
+    await b.service.connect(a.address, await issue(a));
+    expect([online(a), problems(a)]).toEqual([[b.name], [undefined]]);
+
+    a.store.repository.failPeer = false;
+    await join(a, b, await issue(b));
+    a.service.close();
+    await a.service.settled();
+    await settle();
+    // b がつなぎに行くアドレスには別の PC がいて、a は別のアドレスから b につなぐ
+    await issue(pc("a", "別の PC"));
+    const gate = new Gate();
+    b.transport.dialGate = gate;
+    await clock.advance(1000);
+    pc("a2", a.name, { store: a.store });
+    await settle();
+    gate.open();
+    await settle();
+    expect([online(b), problems(b)]).toEqual([[a.name], [undefined]]);
+  });
+
   test.each<[string, (type: string, conn: FakeConn) => unknown, string | undefined]>([
     ["hello の前に切る", (_, conn) => conn.close(), maybeRevoked],
     ["番号の合わない hello を返す", () => hello([2]), "この PC の tsumugi を更新してください"],
