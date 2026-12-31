@@ -38,10 +38,7 @@ export class Git implements apptask.Git, appoutcome.Git {
     // サブモジュールは取りに行かない(取りに行くと、その中の設定のコマンドが動く)
     const args = ["-C", repoDir.toString(), "fetch", "--no-write-fetch-head", "--no-recurse-submodules", remote];
     const s = withTimeout(signal, fetchTimeout);
-    // git は今ある記録に、リンクの先でも書き足す
-    if (await hasLink(repoDir.join(".git", "logs").toString(), s)) {
-      throw new ConflictError(`${rewritten}(logs の中にリンクがあります)`);
-    }
+    await this.rejectLinkedRefs(repoDir, s);
     await run(args, s);
   }
 
@@ -114,12 +111,14 @@ export class Git implements apptask.Git, appoutcome.Git {
   }
 
   async switchCreate(worktree: fspath.Abs, b: branch.Name, signal?: AbortSignal): Promise<void> {
+    await this.rejectLinkedRefs(worktree, signal);
     await run(["-C", worktree.toString(), "switch", "-c", b.toString()], signal);
   }
 
   // undoSwitchCreate は worktree を今のコミットのまま detached にして、b を消す。
   // HEAD が b と同じコミットを指したまま残るので、b を消してもコミットは失わない。
   async undoSwitchCreate(worktree: fspath.Abs, b: branch.Name, signal?: AbortSignal): Promise<void> {
+    await this.rejectLinkedRefs(worktree, signal);
     const head = await run(["-C", worktree.toString(), "symbolic-ref", "HEAD"], signal);
     const got = trimSpace(head);
     if (got !== `refs/heads/${b.toString()}`) {
@@ -131,6 +130,7 @@ export class Git implements apptask.Git, appoutcome.Git {
 
   // detach は worktree を origin/<base> の detached に戻す(switchCreate で作ったブランチを外し、消せるようにする)。
   async detach(worktree: fspath.Abs, base: branch.Name, signal?: AbortSignal): Promise<void> {
+    await this.rejectLinkedRefs(worktree, signal);
     await run(["-C", worktree.toString(), "switch", "--detach", `${remote}/${base.toString()}`], signal);
   }
 
@@ -212,6 +212,7 @@ export class Git implements apptask.Git, appoutcome.Git {
       r = await execGit({}, args, withTimeout(signal, gitDirsTimeout));
     } catch (e) {
       if (signal?.aborted) throw signal.reason;
+      if (e instanceof ConflictError) throw e;
       console.error("git の置き場を引けません", { args, err: errorText(e) });
       throw new ConflictError(`git ディレクトリを取得できません: ${errorText(e)}`, { cause: e });
     }
@@ -222,6 +223,16 @@ export class Git implements apptask.Git, appoutcome.Git {
       throw new ConflictError(`git ディレクトリを取得できません: ${reason}`);
     }
     return { gitDir: fspath.newAbs(gitDir), commonDir: fspath.newAbs(commonDir) };
+  }
+
+  // rejectLinkedRefs は、参照とその記録を置く所にリンクがあれば投げる。git はリンクの先にも書く。dir は本体か worktree。
+  // 見てから git を流すまでに置かれたリンクは防げない。
+  private async rejectLinkedRefs(dir: fspath.Abs, signal?: AbortSignal): Promise<void> {
+    const { gitDir, commonDir } = await this.gitDirs(dir, signal);
+    const places = [commonDir.join("logs"), commonDir.join("refs"), gitDir.join("logs")];
+    for (const p of new Set(places.map((place) => place.toString()))) {
+      if (await hasLink(p, signal)) throw new ConflictError(`${rewritten}(logs か refs の中にリンクがあります)`);
+    }
   }
 
   // 以下、本体は outcome.ts にある。
@@ -312,16 +323,23 @@ async function lstatIfAny(p: string) {
     return await lstat(p);
   } catch (e) {
     if (code(e) === "ENOENT" || code(e) === "ENOTDIR") return undefined;
-    throw new ConflictError("リポジトリの本体の .git を確かめられません", { cause: e });
+    return unreadable(e);
   }
 }
 
+// unreadable は置き場を確かめられないことを投げる。
+function unreadable(e: unknown): never {
+  throw new ConflictError("リポジトリの本体の .git を確かめられません", { cause: e });
+}
+
 // hasLink は p 自身か、その下にリンクがあるかを返す。リンクはたどらない。
-async function hasLink(p: string, signal: AbortSignal): Promise<boolean> {
-  signal.throwIfAborted();
+async function hasLink(p: string, signal?: AbortSignal): Promise<boolean> {
+  signal?.throwIfAborted();
   const st = await lstatIfAny(p);
   if (!st?.isDirectory()) return st?.isSymbolicLink() ?? false;
-  for (const entry of await readdir(p)) {
+  // 並んで動く git が空のフォルダを消すことがあるので、無くなっていれば空とみなす
+  const entries = await readdir(p).catch((e: unknown) => (code(e) === "ENOENT" ? [] : unreadable(e)));
+  for (const entry of entries) {
     if (await hasLink(path.join(p, entry), signal)) return true;
   }
   return false;

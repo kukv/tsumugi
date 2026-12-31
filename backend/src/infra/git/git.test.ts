@@ -1,8 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import {
   appendFileSync,
+  chmodSync,
   existsSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   renameSync,
@@ -25,6 +27,10 @@ const it = test.skipIf(!hasGit);
 function ghReturning(s: string) {
   return async () => s;
 }
+
+// git を流さずに断るときの文(ConflictError の前置きを入れた全体)。
+const refused = "いまの状態ではできません: リポジトリの本体の .git";
+const linked = `${refused} が書き換えられています(logs か refs の中にリンクがあります)`;
 
 // テストが投げた値を返す。
 async function rejection(p: Promise<unknown>): Promise<unknown> {
@@ -728,7 +734,7 @@ it(
     for (const call of calls) {
       const e = await rejection(call());
       expect(e).toBeInstanceOf(ConflictError);
-      expect((e as Error).message).toEndWith("(commondir があります)");
+      expect((e as Error).message).toBe(`${refused} が書き換えられています(commondir があります)`);
     }
     expect(existsSync(marker)).toBe(false);
     expect((await g.dirtiness(wt)).isClean()).toBe(true);
@@ -736,15 +742,23 @@ it(
   timeout,
 );
 
-// フォルダのリンクは、Windows でも作れる junction にする
-for (const [rel, isFile] of [
-  ["logs/refs/remotes", false],
-  ["logs/refs/remotes/origin/main", true],
+// フォルダのリンクは、Windows でも作れる junction にする。列は、.git の中でリンクにする所、ファイルか、断る操作
+for (const [rel, isFile, op] of [
+  ["logs/refs/remotes", false, "fetch"],
+  ["logs/refs/remotes/origin/main", true, "fetch"],
+  ["refs/remotes/origin", false, "fetch"],
+  ["logs/refs/heads", false, "switchCreate"],
+  ["worktrees/wt/logs/HEAD", true, "switchCreate"],
 ] as const) {
   test.skipIf(!hasGit || (isFile && cannotSymlink))(
-    `fetch は、.git/${rel} がリンクなら断り、その先を書き換えない`,
+    `${op} は、.git/${rel} がリンクなら断り、その先を変えない`,
     async () => {
-      const { clone } = await newOriginAndClone();
+      const { origin, clone } = await newOriginAndClone();
+      const g = new Git();
+      const wt = fspath.newAbs(path.join(tempDir(), "wt"));
+      await g.addDetachedWorktree(clone, wt, name("main"));
+      // fetch が記録と参照を書くように、origin にブランチを足す
+      await gitT(origin.toString(), "branch", "new", "main");
       const link = path.join(clone.toString(), ".git", rel);
       const moved = path.join(tempDir(), "moved");
       mkdirSync(path.dirname(link), { recursive: true });
@@ -752,10 +766,31 @@ for (const [rel, isFile] of [
       else renameSync(link, moved);
       rmSync(link, { force: true });
       symlinkSync(moved, link, isFile ? "file" : "junction");
+      const content = () => (isFile ? readFileSync(moved, "utf8") : readdirSync(moved, { recursive: true }).toSorted());
+      const before = content();
 
-      expect(((await rejection(new Git().fetch(clone))) as Error).message).toEndWith("(logs の中にリンクがあります)");
-      if (isFile) expect(readFileSync(moved, "utf8")).toBe("x");
+      const e = await rejection(op === "fetch" ? g.fetch(clone) : g.switchCreate(wt, name("feat/x")));
+      expect((e as Error).message).toBe(linked);
+      expect(content()).toEqual(before);
+      expect(await gitT(clone.toString(), "branch", "--list", "feat/x")).toBe("");
     },
     timeout,
   );
 }
+
+// root と Windows では、読めないフォルダを作れない
+test.skipIf(!hasGit || process.platform === "win32" || process.getuid?.() === 0)(
+  "本体の .git を確かめられなければ、パスを出さずに断る",
+  async () => {
+    const { clone } = await newOriginAndClone();
+    const logs = clone.join(".git", "logs").toString();
+    chmodSync(logs, 0);
+    try {
+      const e = await rejection(new Git().fetch(clone));
+      expect((e as Error).message).toBe(`${refused} を確かめられません`);
+    } finally {
+      chmodSync(logs, 0o755);
+    }
+  },
+  timeout,
+);
