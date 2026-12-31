@@ -159,8 +159,9 @@ export class FakeCatalog implements Catalog {
       agent.newAgent(
         agent.newID(),
         agent.newName(`a${i}`),
-        repo.newPath("//w/repo"),
-        fspath.newAbs("//w/repo"),
+        // 2 つ目までが Windows の共有の名前になるので、フォルダは 3 つ目に置く
+        repo.newPath("//w/repos/repo"),
+        fspath.newAbs("//w/repos/repo"),
         lead.worktree,
         branch.newName("work"),
         branch.newName("main"),
