@@ -265,6 +265,19 @@ function flows(open: () => Promise<Net>) {
     expect(titles(closed)).toEqual(["変えた名前"]);
   }, 20_000);
 
+  test("片方を組み立て直して自動で戻ったあとも、両方向に一覧が取れる", async () => {
+    const n = await open();
+    const { a, b, sa, sb, aId, bId } = await connected(n);
+
+    await b.c.shutdown.run();
+    await a.until((v) => v.peers[0]?.connected === false);
+    const reopened = await boot(b.dir, n.b, false, b.keyDir);
+    for (const pc of [a, reopened]) await pc.until((v) => v.peers[0]?.connected === true);
+
+    expect(await tasksOf(reopened, aId)).toEqual(expected("a", sa));
+    expect(await tasksOf(a, bId)).toEqual(expected("b", sb));
+  }, 30_000);
+
   test("切ると、相手の一覧は取れない", async () => {
     const n = await open();
     const { a, b, bId } = await connected(n);

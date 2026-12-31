@@ -3211,3 +3211,178 @@ describe("相手のタスクの一覧", () => {
     expect(lastLink().dialed.sent).toHaveLength(sent);
   });
 });
+
+// 覚える、つなぎ直す、取り消すと合わせて、一覧を渡す相手
+describe("一覧を渡すのは、覚えてつながっている相手だけ", () => {
+  // 一覧の返事と、変化の知らせ
+  const shares = (sent: readonly string[]) =>
+    sent
+      .map((line) => (JSON.parse(line) as { type: string }).type)
+      .filter((type) => type === "response" || type === "changed");
+
+  const request = { type: "request", id: 1, operation: "tasks" } as const;
+
+  const taskChanged = (p: PC) => p.service.publish({ type: "TaskListChanged" });
+
+  test.each(["出した側", "入れた側"] as const)(
+    "%sを開き直して自動でつなぎ直したあとも、一覧が渡り、変化の知らせも届く",
+    async (which) => {
+      const first = await connected();
+      let { a, b } = first;
+      if (which === "出した側") a = await reopen(a);
+      else b = await reopen(b);
+      await clock.advance(1000);
+      a.catalog.add("a のタスク");
+      b.catalog.add("b のタスク");
+
+      expect(await askTasks(a).done).toEqual(await shared(b));
+      expect(await askTasks(b).done).toEqual(await shared(a));
+
+      a.events.clear();
+      b.events.clear();
+      taskChanged(a);
+      taskChanged(b);
+      await clock.advance(1000);
+      expect([tasksChanged(a).length, tasksChanged(b).length]).toEqual([1, 1]);
+    },
+  );
+
+  test("許可を待つ相手と断った相手には、タスクが変わっても、何も渡さない", async () => {
+    const a = pc("a");
+    a.catalog.add(payload);
+    const code = await issue(a);
+    const peer = await raw(a);
+    await peer.send({ type: "pair", version: 1, secret: code.secret });
+    await peer.send({ ...hello([1]), operations: ["tasks"] });
+    await peer.send(request);
+    taskChanged(a);
+    await clock.advance(1000);
+
+    a.service.reject(requestOf(a).id);
+    await peer.send(request);
+    taskChanged(a);
+    await clock.advance(1000);
+
+    expect(lines(peer.accepted).map((m) => m.type)).toEqual(["paired"]);
+  });
+
+  test("入れた側は、出した側の許可を待つ間に頼まれても、何も渡さない", async () => {
+    const host = await rawHost((type) =>
+      type === "pair" ? { type: "paired" } : type === "hello" ? request : undefined,
+    );
+    const b = pc("b");
+    b.catalog.add(payload);
+    const done = b.service.connect(host.address, host.code);
+    done.catch(() => {});
+    await settle();
+    taskChanged(b);
+    await clock.advance(1000);
+
+    expect(lines(lastLink().dialed).map((m) => m.type)).toEqual(["pair", "hello"]);
+  });
+
+  // 入れた側の相手の保存を止めたまま、出した側が許可して一覧を頼む
+  async function savingJoiner() {
+    const a = pc("a");
+    const b = pc("b");
+    b.catalog.add("b のタスク");
+    const { done } = await start(b, a, await issue(a));
+    const save = new Gate();
+    b.store.repository.saveGate = save;
+    await a.service.approve(requestOf(a).id);
+    await settle();
+    const asked = askTasks(a);
+    taskChanged(b);
+    await clock.advance(1000);
+    const conn = lastLink().dialed;
+    return { a, b, done, save, asked, conn };
+  }
+
+  test("入れた側は、相手を覚え終わってから、待たせた頼みに答える", async () => {
+    const w = await savingJoiner();
+    expect(shares(w.conn.sent)).toEqual([]);
+
+    w.save.open();
+    await w.done;
+    expect(await w.asked.done).toEqual(await shared(w.b));
+  });
+
+  test("入れた側で相手を保存できなければ、待たせた頼みに何も渡さない", async () => {
+    const w = await savingJoiner();
+    w.b.store.repository.failPeer = true;
+    w.save.open();
+
+    await expect(w.done).rejects.toThrow("保存できなかった");
+    await fails(w.asked.done, notConnected);
+    expect(shares(w.conn.sent)).toEqual([]);
+  });
+
+  // a が答える側。どれも a の接続を終わらせる
+  const cuts: [string, (a: PC, b: PC) => unknown][] = [
+    ["取り消し", (a) => a.service.revoke(peerOf(a).fingerprint)],
+    ["オフ", (a) => a.service.stop()],
+    ["切断", () => lastLink().dialed.close()],
+    ["相手からの revoked", (_, b) => b.service.revoke(peerOf(b).fingerprint)],
+  ];
+
+  test.each(cuts)("一覧を作っている途中に%sがあると、返事も知らせも送らない", async (_, cut) => {
+    const { a, b } = await connected();
+    const conn = lastLink().accepted;
+    const gate = new Gate();
+    a.catalog.gate = gate;
+    askTasks(b);
+    await settle();
+    void cut(a, b);
+    // 取り消しとオフは、呼んだ区間で止まる。切断と revoked は、届くのを待つ
+    await settle();
+    gate.open();
+    taskChanged(a);
+    await clock.advance(1000);
+
+    expect(shares(conn.sent)).toEqual([]);
+  });
+
+  test.each(cuts)("知らせを送るまでの間に%sがあると、知らせを送らない", async (_, cut) => {
+    const { a, b } = await connected();
+    const conn = lastLink().accepted;
+    await askTasks(b).done;
+    taskChanged(a);
+    void cut(a, b);
+    await settle();
+    taskChanged(a);
+    await clock.advance(1000);
+
+    expect(shares(conn.sent)).toEqual(["response"]);
+  });
+
+  test("取り消した相手が同じ鍵でつなぎ直してきても、何も渡さない", async () => {
+    const { a, b } = await connected();
+    a.catalog.add(payload);
+    b.service.stop();
+    await settle();
+    const identity = b.store.repository.identity;
+    if (identity === undefined) throw new Error("鍵が無い");
+    const comeBack = async () => {
+      const transport = new FakeTransport(net, "raw");
+      const conn = await transport.dial(identity, a.address, new AbortController().signal);
+      const received: string[] = [];
+      conn.start((line) => received.push(line));
+      conn.send(JSON.stringify({ ...hello([1]), operations: ["tasks"] }));
+      conn.send(JSON.stringify(request));
+      await settle();
+      return received;
+    };
+    // 取り消す前は渡る
+    expect(shares(await comeBack())).toEqual(["response"]);
+
+    await a.service.revoke(peerOf(a).fingerprint);
+    // 別の覚えた相手がいて、待ち受けは開いたまま
+    const c = pc("c");
+    await join(c, a, await issue(a));
+    const received = await comeBack();
+    taskChanged(a);
+    await clock.advance(1000);
+
+    expect(received).toEqual([]);
+  });
+});
