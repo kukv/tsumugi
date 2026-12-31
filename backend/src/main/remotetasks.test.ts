@@ -55,6 +55,7 @@ const wsMarker = "wsdir-marker";
 const repoMarker = "repodir-marker";
 
 const title = (label: string) => `秘密の表示名-${label}`;
+const wsTitle = (label: string) => `秘密の作業場-${label}`;
 
 // 保存済みのタスクを持つ置き場所。表示名のあるタスク(リードとエージェント)と、アーカイブしたタスクがある。
 async function seeded(label: string) {
@@ -67,7 +68,7 @@ async function seeded(label: string) {
     [],
     false,
     false,
-    workspace.newTitle(`作業場-${label}`),
+    workspace.newTitle(wsTitle(label)),
   );
   const make = (name: string) => {
     const taskName = task.newName(name);
@@ -110,7 +111,7 @@ type Seeded = Awaited<ReturnType<typeof seeded>>;
 function expected(label: string, s: Seeded): RemoteWorkspaceView[] {
   return [
     {
-      title: `作業場-${label}`,
+      title: wsTitle(label),
       tasks: [
         {
           id: s.shown.id.toString(),
@@ -153,9 +154,8 @@ async function connected(n: Net) {
   const a = await boot(sa.dir, recording(n.a, lines));
   const b = await boot(sb.dir, recording(n.b, lines));
   await join(a, b, n.address, (await issue(a)).code);
-  // 入れた側が許可を知るより前に、出した側の一覧に相手が出るとは限らない
-  const aId = (await b.until((v) => v.peers.length === 1)).peers[0]?.id ?? "";
-  const bId = (await a.until((v) => v.peers.length === 1)).peers[0]?.id ?? "";
+  const aId = (await b.status()).peers[0]?.id ?? "";
+  const bId = (await a.status()).peers[0]?.id ?? "";
   return { a, b, sa, sb, aId, bId, lines };
 }
 
@@ -207,12 +207,16 @@ function flows(open: () => Promise<Net>) {
     }
 
     const logged = logs.flatMap((s) => s.mock.calls).map((call) => Bun.inspect(call));
-    for (const line of logged) expect(line).not.toContain("秘密の表示名");
+    for (const line of logged) {
+      for (const shared of ["秘密の表示名", "秘密の作業場"]) expect(line).not.toContain(shared);
+    }
     for (const [pc, other] of [
       [a, "b"],
       [b, "a"],
     ] as const) {
-      for (const text of snapshot(pc.dir).files.values()) expect(text).not.toContain(title(other));
+      for (const text of snapshot(pc.dir).files.values()) {
+        for (const shared of [title(other), wsTitle(other)]) expect(text).not.toContain(shared);
+      }
     }
   });
 
