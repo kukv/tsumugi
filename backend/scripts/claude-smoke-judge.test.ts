@@ -198,7 +198,8 @@ describe("段の選び方", () => {
 
   test("知らない番号の一覧に、まとめて選ぶ 9g と 9k が出る", () => {
     const s = selectSteps(["x"]);
-    expect("known" in s && s.known).toEqual(expect.arrayContaining(["9g", "9k"]));
+    const known = "known" in s ? s.known : [];
+    expect(["9g", "9k"].filter((id) => !known.includes(id))).toEqual([]);
   });
 });
 

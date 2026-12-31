@@ -338,7 +338,7 @@ const skillCalls = (u: Unit) =>
     ? []
     : [...routesOf(u).map((r) => r.id), "probe-plain"].flatMap((id) =>
         (id.startsWith("sub-") ? [id, `sub:${id}`] : [id]).map((skill) => ({
-          route: id as string,
+          route: id,
           skill,
           id: `toolu_${skill}`,
         })),
@@ -475,7 +475,7 @@ export async function runProbe(config: ProbeConfig): Promise<{ code: number; lin
     let next = 0;
     const worker = async () => {
       for (let i = next++; i < jobs.length; i = next++) {
-        const { r, sides } = jobs[i] as (typeof jobs)[number];
+        const { r, sides } = jobs[i];
         let w: World | undefined;
         for (const side of sides) {
           if (c.stop.signal.aborted) break;
@@ -507,11 +507,11 @@ export async function runProbe(config: ProbeConfig): Promise<{ code: number; lin
               inCopy: found.some((f) => f.inCopy),
               readable: cellOf(work, id.replace("copy-", "")).delivered,
             };
-      return judgeCell({ pair: r.pair, key: r.key, marks: r.marks[id] as Marks[string], needs, link });
+      return judgeCell({ pair: r.pair, key: r.key, marks: r.marks[id], needs, link });
     };
     const rows = routes.map((route) => {
       const mine = results.filter((r) => routesOf(r.u).some((x) => x.id === route.id));
-      if (route.group !== "import") return judgeRoute(route, cellOf(mine[0] as (typeof mine)[number], route.id));
+      if (route.group !== "import") return judgeRoute(route, cellOf(mine[0], route.id));
       const cells = mine.map((r) => [(r.u as { approval: Approval }).approval, cellOf(r, route.id)]);
       return judgeRoute(route, Object.fromEntries(cells) as Record<Approval, Cell>);
     });

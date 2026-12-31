@@ -247,7 +247,7 @@ export function judgeDenied(
 
 // summaryLine はまとめの 1 行。9k の段は、効いた設定の名前を理由に持つので、理由も出す。
 export function summaryLine(r: { name: string; verdict: string; note?: string }): string {
-  const why = /^9k-/.test(r.name) ? r.note : undefined;
+  const why = r.name.startsWith("9k-") ? r.note : undefined;
   return `${r.verdict}\t${r.name}${why === undefined ? "" : ` — ${why}`}`;
 }
 
