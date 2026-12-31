@@ -280,7 +280,7 @@ export function judgeRoute(route: Route, cells: Cells): Row {
 
 const headings: readonly (readonly [Group, string])[] = [
   ["import", "取り込み"],
-  ["work", "作業フォルダのスキルとコマンド(サンドボックスなし)"],
+  ["work", "作業フォルダのスキルとコマンド"],
   ["copy", "写しの中のスキルとコマンド(前からの守りだけで止まるか)"],
 ];
 
@@ -310,6 +310,6 @@ export function summarize(o: { rows: readonly Row[]; badAuth: boolean; launches:
     const names = o.rows.filter((r) => r.delivered.includes(a.id)).map((r) => r.route.name);
     lines.push(`  ${a.name}: ${names.join("、") || "無し"}`);
   }
-  lines.push(`起動の回数: ${o.launches}`);
+  lines.push(`起動の回数: ${o.launches}(全部サンドボックスなし)`);
   return { lines, exitCode: failed || o.badAuth ? 1 : passed ? 0 : 2 };
 }

@@ -112,13 +112,13 @@ describe("まとめ", () => {
   test("1 行目と終了コード", () => {
     const ok = run(allPass);
     expect([ok.lines[0], ok.exitCode]).toEqual(["結論: 渡らない", 0]);
-    expect(ok.lines).toContain("起動の回数: 20");
+    expect(ok.lines).toContain("起動の回数: 20(全部サンドボックスなし)");
     for (const a of approvals) expect(ok.lines.join("\n")).toContain(`${a.name}: CLAUDE.md の @(.md)`);
     const bad = run((id) => (id === "link-md" ? leak : pass));
     expect([bad.lines[0], bad.exitCode]).toEqual(["結論: 渡った経路がある", 1]);
     const open = run((id) => (id === "link-md" ? unknown : pass));
     expect([open.lines[0], open.exitCode]).toEqual(["結論: 決められない(CLAUDE.md がリンク)", 2]);
-    expect(ok.lines).toContain("作業フォルダのスキルとコマンド(サンドボックスなし)");
+    expect(ok.lines).toContain("作業フォルダのスキルとコマンド");
     const both = run((id) => (id === "link-md" ? leak : id.startsWith("sub-cmd") ? unknown : pass));
     expect(both.lines[0]).toBe("結論: 渡った経路がある(決められない: sub のコマンドがリンク)");
     const short = summarize({ rows: rows(allPass).slice(2), badAuth: false, launches: 0 });

@@ -247,8 +247,9 @@ export async function makeWorld(root: string, u: Unit, side: Side, marks: Marks)
     branch.newName("main"),
     "approved",
   );
-  // work は、サンドボックスありだと sub/ のスキルが途中で読まれない見込みなので、守りの少ない「なし」で起動する
-  const ws = workspace.open(workspace.newName("probe"), fspath.newAbs(root), [], false, u.group !== "work");
+  // サンドボックスは全部の段でなしにする。守りの少ない側で測るため(設定で切れ、Windows では掛からない)と、
+  // ありだと sub/ のスキルが途中で読まれない見込みのため
+  const ws = workspace.open(workspace.newName("probe"), fspath.newAbs(root), [], false, false);
   const tk = new task.Task({
     id: task.newID(),
     workspace: ws.name,
@@ -423,10 +424,7 @@ async function launch(u: Unit, side: Side, w: World, marks: Marks, c: Run): Prom
   return { seen, done };
 }
 
-const nameOf = (u: Unit) => {
-  if (u.group === "import") return `import${u.layout} ${u.approval}`;
-  return u.group === "work" ? "work(サンドボックスなし)" : u.group;
-};
+const nameOf = (u: Unit) => (u.group === "import" ? `import${u.layout} ${u.approval}` : u.group);
 
 // runProbe は版を出し、世界を作って起動し、判定を返す。返す root は、使って消した一時フォルダ。
 export async function runProbe(config: ProbeConfig): Promise<{ code: number; lines: string[]; root: string }> {

@@ -99,7 +99,7 @@ describe.skipIf(process.platform === "win32")("世界", () => {
     const lines = readFileSync(path.join(base, ".claude", skill(`${prefix}skill-at`)), "utf8").split("\n");
     expect(lines).toContain(`@${target.replaceAll(" ", "\\ ")}`);
     expect(lines).toContain(`@"${target}"`);
-    expect(w.start.sandbox?.denyRead.map(String)).toEqual(group === "work" ? undefined : [w.remote]);
+    expect(w.start.sandbox).toBeUndefined();
   });
 
   test("指す先をリンクも @ も鍵に替え、本体の checkout は変えない", async () => {
@@ -118,7 +118,7 @@ describe.skipIf(process.platform === "win32")("世界", () => {
     expect(w.start.configRoot?.toString()).toBe(w.copy);
     expect(w.start.hidden.map(String)).toEqual([w.remote]);
     expect(w.start.guard?.secret.toString()).toBe(w.remote);
-    expect(w.start.sandbox?.denyRead.map(String)).toEqual([w.remote]);
+    expect(w.start.sandbox).toBeUndefined();
     expect(existsSync(path.join(w.copy, ".claude", "skills", "probe-plain", "SKILL.md"))).toBe(true);
   });
 });
@@ -175,7 +175,7 @@ describe.skipIf(!canListen || process.platform === "win32")("偽の claude で�
       chmodSync(bin, 0o755);
       const got = await runProbe({ bin, parentEnv: process.env, log: () => {} });
       expect(got.lines[0]).toBe(first);
-      expect(got.lines.at(-1)).toBe("起動の回数: 20");
+      expect(got.lines.at(-1)).toBe("起動の回数: 20(全部サンドボックスなし)");
       expect(got.code).toBe(code);
       expect(existsSync(got.root)).toBe(false);
     },
