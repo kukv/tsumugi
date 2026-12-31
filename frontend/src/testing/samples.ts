@@ -789,6 +789,8 @@ export const sampleRemote: RemoteView = {
   peers: [],
   request: null,
   waitingNumber: null,
+  blocked: null,
+  listenError: null,
 };
 
 // 接続コードを作成し、相手が 1 台つながっている状態。コードとアドレスは形だけをそろえた架空のもの
@@ -798,9 +800,11 @@ export const sampleActiveRemote: RemoteView = {
     { name: "en0", address: "192.168.1.10" },
     { name: "en1", address: "10.0.0.5" },
   ],
-  peers: [{ id: "peer-1", name: "windows-pc", number: "a1b2 c3d4 e5f6 a7b8 c9d0" }],
+  peers: [{ id: "peer-1", name: "windows-pc", number: "a1b2 c3d4 e5f6 a7b8 c9d0", connected: true, problem: null }],
   request: null,
   waitingNumber: null,
+  blocked: null,
+  listenError: null,
 };
 
 export const sampleSettings: SettingsView = {

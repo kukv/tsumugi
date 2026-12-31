@@ -33,6 +33,8 @@ import { Attachments } from "../infra/attachments/attachments";
 import * as config from "../infra/config/config";
 import { ConfigRoots } from "../infra/configroot/configroot";
 import * as filestore from "../infra/filestore/filestore";
+import { RemoteDirLock } from "../infra/filestore/remotelock";
+import { RemotePeersRepository } from "../infra/filestore/remotepeers";
 import { Ghq } from "../infra/ghq/ghq";
 import { Git } from "../infra/git/git";
 import { GitHub } from "../infra/github/github";
@@ -245,6 +247,9 @@ export async function compose(host: Host, sys: System): Promise<Composed> {
     focused: host.focused,
     notify: (id) => notifier.notifyRemote(id),
     unavailable,
+    repository: new RemotePeersRepository(remoteDir),
+    // 錠の実体は、終わるまで remoteService が持ち続ける(消えると、GC で錠が黙って外れる)
+    lock: new RemoteDirLock(remoteDir),
   });
   const settingsService = new SettingsService({
     r: store.settings(),
@@ -253,7 +258,7 @@ export async function compose(host: Host, sys: System): Promise<Composed> {
     d: dirs,
     importer: workspaceService,
   });
-  // オフ(初期値)なら始めない。始めるだけでは、待ち受けも鍵の用意もしない
+  // オフ(初期値)なら始めない。始めても、鍵は作らない(覚えた相手がいれば、待ち受けるかつなぎに行く)
   if (await settingsService.remoteEnabled()) remoteService.start();
   const taskService = new TaskService({
     tasks: store.tasks(),
@@ -325,7 +330,7 @@ export async function compose(host: Host, sys: System): Promise<Composed> {
   });
   // エージェントを止めているあいだも状態を発行するので、見張りと送り先は stopAll のあとで外す
   const shutdown = new Shutdown({
-    stopRemote: () => remoteService.stop(),
+    stopRemote: () => remoteService.close(),
     // エージェントを先に止める(止める途中に、また起動させない)
     stopAll: async () => {
       await sessions.stopAll();

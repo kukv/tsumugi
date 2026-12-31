@@ -1,7 +1,7 @@
 // 別の PC の tsumugi とつなぐ通信の境界。手順(合言葉、番号、切るかどうか)は持たない。実装は infra/remotelink。
 import type { Address, Fingerprint } from "../../domain/remote/remote";
 
-// PEM。メモリにだけ持つ。
+// PEM。保存は Repository に任せる。
 export type Identity = { readonly key: string; readonly cert: string };
 
 export interface Conn {

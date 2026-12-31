@@ -1,15 +1,27 @@
 import { afterEach, beforeEach, describe, expect, type Mock, spyOn, test } from "bun:test";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import net from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import tls from "node:tls";
+import { settle } from "../app/apptest/settle";
 import * as remotetest from "../app/remote/remotetest/fake";
-import type { Transport } from "../app/remote/transport";
+import type { Identity, Transport } from "../app/remote/transport";
 import * as sessiontest from "../app/session/sessiontest/fake";
 import * as fspath from "../domain/fspath/fspath";
 import * as remote from "../domain/remote/remote";
-import { createIdentity } from "../infra/remotelink/certificate";
+import { RemoteDirLock } from "../infra/filestore/remotelock";
+import { RemotePeersRepository } from "../infra/filestore/remotepeers";
+import { createIdentity, fingerprint } from "../infra/remotelink/certificate";
 import { pcName } from "../infra/remotelink/host";
 import { clientOptions, Tls } from "../infra/remotelink/link";
 import type { RemoteView } from "../rpc/views";
@@ -23,7 +35,15 @@ const off = {
   ok: false,
   error: { code: "conflict", message: "いまの状態ではできません: リモート接続がオフです" },
 } as const;
-const empty: RemoteView = { code: "", addresses: [], peers: [], request: null, waitingNumber: null };
+const empty: RemoteView = {
+  code: "",
+  addresses: [],
+  peers: [],
+  request: null,
+  waitingNumber: null,
+  blocked: null,
+  listenError: null,
+};
 
 const dirs: string[] = [];
 const pcs: PC[] = [];
@@ -85,7 +105,13 @@ type PC = {
   readonly until: (ok: (v: RemoteView) => boolean) => Promise<RemoteView>;
 };
 
-async function boot(dir: string, transport: Transport, focused = false): Promise<PC> {
+// keyDir を渡すと、前と同じ鍵の置き場所で組み立てる(開き直し)。
+async function boot(
+  dir: string,
+  transport: Transport,
+  focused = false,
+  keyDir = path.join(supportDir(), "keys"),
+): Promise<PC> {
   const shown: NotificationOptions[] = [];
   const clicks: ((c: NotificationClick) => void)[] = [];
   const sent: string[] = [];
@@ -120,7 +146,6 @@ async function boot(dir: string, transport: Transport, focused = false): Promise
     writeClipboard: () => {},
     pickSaveFolder: async () => [],
   };
-  const keyDir = path.join(supportDir(), "keys");
   const sys: System = {
     startLog: () => {},
     importEnv: async () => {},
@@ -167,14 +192,25 @@ async function boot(dir: string, transport: Transport, focused = false): Promise
   return pc;
 }
 
+// 鍵の部品は、保存する前に鍵と証明書の組を確かめるので、偽の通信でも本物の鍵を使う。
+class KeyedTransport extends remotetest.FakeTransport {
+  override createIdentity() {
+    return createIdentity();
+  }
+
+  override fingerprint(i: Identity) {
+    return fingerprint(i);
+  }
+}
+
 // 2 台が使うつなぎ。address は、a を指すアドレス。
 type Net = { a: Transport; b: Transport; address: string };
 
 async function memory(): Promise<Net> {
   const network = new remotetest.FakeNetwork();
   return {
-    a: new remotetest.FakeTransport(network, "192.0.2.1"),
-    b: new remotetest.FakeTransport(network, "192.0.2.2"),
+    a: new KeyedTransport(network, "192.0.2.1"),
+    b: new KeyedTransport(network, "192.0.2.2"),
     address: "192.0.2.1",
   };
 }
@@ -234,7 +270,7 @@ function expectNotLogged(secrets: readonly string[]): void {
 }
 
 function flows(open: () => Promise<Net>) {
-  test("オンで起動してコードでつなぎ、許可すると両方に相手が出て、片方をオフにすると両方から消える。何も保存しない", async () => {
+  test("コードでつなぎ、許可すると両方が覚える。鍵の置き場所の外には書かず、合言葉とコードはどこにも書かない", async () => {
     const n = await open();
     const identities = [spyOn(n.a, "createIdentity"), spyOn(n.b, "createIdentity")];
     const a = await boot(supportDir(true), n.a);
@@ -267,7 +303,13 @@ function flows(open: () => Promise<Net>) {
     // id は相手の証明書の指紋。keys は a、b の順
     const [fromA, fromB] = [await a.status(), await b.status()];
     expect([...fromB.peers, ...fromA.peers]).toEqual(
-      fingerprints.map((id) => ({ id, name, number: remote.confirmationNumber(id) })),
+      fingerprints.map((id) => ({
+        id,
+        name,
+        number: remote.confirmationNumber(id),
+        connected: true,
+        problem: null,
+      })),
     );
     expect(asked.request?.number).toBe(remote.confirmationNumber(fingerprints[1]));
     expect([fromA.request, fromB.waitingNumber]).toEqual([null, null]);
@@ -279,7 +321,6 @@ function flows(open: () => Promise<Net>) {
       const after = snapshot(pc.dir);
       expect(after.directories).toEqual(before.directories);
       expect(after.directories).not.toContain("remote");
-      expect(existsSync(pc.keyDir)).toBe(false);
       expect(after.files.get("remote.json")).toBe(JSON.stringify({ enabled }));
       expect(new Map(after.files).set("remote.json", "")).toEqual(new Map(before.files).set("remote.json", ""));
       for (const [file, text] of after.files) {
@@ -290,14 +331,50 @@ function flows(open: () => Promise<Net>) {
     };
     unchanged(a, beforeA, true);
     unchanged(b, beforeB, true);
+    for (const pc of [a, b]) {
+      // lock.db は、同じプロセスで開いて閉じると錠が外れうるので、大きさだけ見る
+      expect(statSync(path.join(pc.keyDir, "lock.db")).size).toBe(0);
+      const names = readdirSync(pc.keyDir).sort();
+      expect(names).toEqual(["identity.json", "lock.db", "peers.json"]);
+      for (const file of names.filter((n) => n !== "lock.db")) {
+        const text = readFileSync(path.join(pc.keyDir, file), "utf8");
+        for (const needle of [code.secret, offered.code]) expect(text).not.toContain(needle);
+      }
+    }
 
     expect(await a.c.handlers.setRemote({ on: false })).toEqual({ ok: true, value: undefined });
     expect(await a.status()).toEqual(empty);
-    expect(await b.until((v) => v.peers.length === 0)).toEqual(empty);
+    const left = await b.until((v) => v.peers[0]?.connected === false);
+    expect(left).toEqual({ ...empty, peers: [{ ...fromB.peers[0], connected: false }] });
     unchanged(a, beforeA, false);
     unchanged(b, beforeB, true);
-    expectNotLogged(name === "" ? secrets : [...secrets, name]);
+    expectNotLogged([...secrets, a.keyDir, b.keyDir, ...(name === "" ? [] : [name])]);
   });
+
+  test.each(["出した側", "入れた側"] as const)(
+    "%sを組み立て直すと、コードも許可もなしで自動で戻る",
+    async (which) => {
+      const n = await open();
+      const a = await boot(supportDir(true), n.a);
+      const b = await boot(supportDir(true), n.b);
+      const offered = await issue(a);
+      await join(a, b, n.address, offered.code);
+      const [target, other, transport] = which === "出した側" ? [a, b, n.a] : [b, a, n.b];
+
+      await target.c.shutdown.run();
+      await other.until((v) => v.peers[0]?.connected === false);
+      const reopened = await boot(target.dir, transport, false, target.keyDir);
+
+      for (const pc of [reopened, other]) {
+        const view = await pc.until((v) => v.peers[0]?.connected === true);
+        expect([view.peers.length, view.request, view.waitingNumber, view.blocked]).toEqual([1, null, null, null]);
+      }
+      expect(reopened.shown).toEqual([]);
+      expectNotLogged([offered.code, remote.parseCode(offered.code).secret, n.address, a.keyDir, b.keyDir]);
+      // つなぎ直しの間隔は実際の時間で延びる
+    },
+    30_000,
+  );
 
   test("つながらないときも、コードと合言葉とアドレスをログに出さない", async () => {
     const n = await open();
@@ -322,7 +399,7 @@ function flows(open: () => Promise<Net>) {
     // Windows は、閉じたポートへの接続が断られるまで数秒かかる
   }, 20_000);
 
-  test("終了するとリモート接続が切れ、相手の一覧からも消える", async () => {
+  test("終了するとリモート接続が切れて相手は切断中になり、錠も外れる", async () => {
     const n = await open();
     const a = await boot(supportDir(true), n.a);
     const b = await boot(supportDir(true), n.b);
@@ -332,10 +409,14 @@ function flows(open: () => Promise<Net>) {
 
     await a.c.shutdown.run();
 
-    expect(await b.until((v) => v.peers.length === 0)).toEqual(empty);
-    // 終了したあとも、鍵の置き場所は作られていない
+    const left = await b.until((v) => v.peers[0]?.connected === false);
+    expect(left.peers).toHaveLength(1);
     await b.c.shutdown.run();
-    expect([existsSync(a.keyDir), existsSync(b.keyDir)]).toEqual([false, false]);
+    for (const pc of [a, b]) {
+      const lock = new RemoteDirLock(fspath.newAbs(pc.keyDir));
+      expect(await lock.acquire()).toBe(true);
+      await lock.release();
+    }
   });
 
   test("窓が前に無ければ名前の無い通知を 1 回出し、押すと窓を前に出すだけにする", async () => {
@@ -445,6 +526,54 @@ function flows(open: () => Promise<Net>) {
 
 describe("偽の Transport", () => {
   flows(memory);
+
+  test("覚えた記録が壊れていたら、理由を出して断り、ログに手元のパスを出さない", async () => {
+    const n = await memory();
+    const keyDir = path.join(supportDir(), "keys");
+    mkdirSync(keyDir);
+    writeFileSync(path.join(keyDir, "peers.json"), "x");
+    const a = await boot(supportDir(true), n.a, false, keyDir);
+
+    const view = await a.until((v) => v.blocked !== null);
+
+    expect(view.blocked).toBe(
+      "この PC の鍵か、覚えた相手の記録を読めないので、リモート接続を使えません。ほかの機能は使えます",
+    );
+    expect(Bun.inspect(logs.flatMap((s) => s.mock.calls))).toContain("peers.json が壊れています");
+    expectNotLogged([keyDir]);
+  });
+
+  test("終了は、相手の保存と錠の解放が終わるまで待つ", async () => {
+    const n = await memory();
+    const a = await boot(supportDir(true), n.a);
+    const b = await boot(supportDir(true), n.b);
+    const offered = await issue(a);
+    const connecting = b.c.handlers.connectRemote({ address: n.address, code: offered.code });
+    const { request } = await a.until((v) => v.request !== null);
+    const gate = new remotetest.Gate();
+    // 保存は、開くまで返らないものに差し替える
+    const slow = spyOn(RemotePeersRepository.prototype, "savePeer").mockImplementation(() => gate.opened);
+    cleanups.push(() => slow.mockRestore());
+    const approving = a.c.handlers.approveRemote({ id: request?.id ?? "" });
+    await settle();
+
+    let finished = false;
+    const run = a.c.shutdown.run().then(() => {
+      finished = true;
+    });
+    // 同じ片づけをする b が終わるころには、待たない a も終わっている
+    await b.c.shutdown.run();
+    expect(finished).toBe(false);
+    gate.open();
+    await run;
+
+    expect((await approving).ok).toBe(false);
+    expect((await connecting).ok).toBe(false);
+    expect(slow).toHaveBeenCalledTimes(1);
+    const lock = new RemoteDirLock(fspath.newAbs(a.keyDir));
+    expect(await lock.acquire()).toBe(true);
+    await lock.release();
+  });
 
   test("接続コードの合言葉は、出すたびに変わる", async () => {
     const n = await memory();

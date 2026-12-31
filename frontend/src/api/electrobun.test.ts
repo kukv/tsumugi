@@ -181,9 +181,11 @@ const wiring: { [K in keyof Api]: Case<K> } = {
     value: {
       code: "code",
       addresses: [{ name: "name", address: "address" }],
-      peers: [{ id: "id", name: "name", number: "number" }],
+      peers: [{ id: "id", name: "name", number: "number", connected: true, problem: null }],
       request: { id: "id", name: "name", number: "number" },
       waitingNumber: null,
+      blocked: null,
+      listenError: null,
     },
   },
   issueRemoteCode: { args: [], params: undefined, value: undefined },
