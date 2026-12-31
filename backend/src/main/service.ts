@@ -447,7 +447,7 @@ export class Service {
 
   // approveRemote は許可を待つ相手を通して、つなぐ。
   async approveRemote(id: string): Promise<void> {
-    this.d.remote.approve(id);
+    await this.d.remote.approve(id);
   }
 
   // rejectRemote は許可を待つ相手を断る。

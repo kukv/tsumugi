@@ -177,15 +177,18 @@ function canLinkFile(): boolean {
   }
 }
 
-test.skipIf(!canLinkFile())("lock.db がリンクなら断り、行き先を変えない", async () => {
-  const dir = keyDir();
-  mkdirSync(dir);
-  const target = path.join(path.dirname(dir), "target");
-  writeFileSync(target, "x");
-  symlinkSync(target, path.join(dir, "lock.db"), "file");
-  await expect(lockOf(dir).acquire()).rejects.toThrow(new Error("lock.db がリンクになっています"));
-  expect(readFileSync(target, "utf8")).toBe("x");
-});
+test.skipIf(!canLinkFile()).each(["lock.db", "identity.json.tmp", "peers.json.tmp"])(
+  "%s がリンクなら断り、行き先を変えない",
+  async (name) => {
+    const dir = keyDir();
+    mkdirSync(dir);
+    const target = path.join(path.dirname(dir), "target");
+    writeFileSync(target, "x");
+    symlinkSync(target, path.join(dir, name), "file");
+    await expect(lockOf(dir).acquire()).rejects.toThrow(new Error(`${name} がリンクになっています`));
+    expect(readFileSync(target, "utf8")).toBe("x");
+  },
+);
 
 test("SQLite でない中身の lock.db は、パスの無い文で投げ、開いたものは閉じる", async () => {
   const dir = keyDir();

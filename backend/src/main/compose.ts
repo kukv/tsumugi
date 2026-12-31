@@ -337,6 +337,7 @@ export async function compose(host: Host, sys: System): Promise<Composed> {
       await sessions.stopAll();
       await launches.stopAll();
     },
+    settleRemote: () => remoteService.settled(),
     closeWatcher: () => watcher.close(),
     disconnect: () => publisher.disconnect(),
     killAll: () => {

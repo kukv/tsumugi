@@ -14,8 +14,9 @@ afterEach(() => {
   logged.mockRestore();
 });
 
-// steps は呼ばれた順を calls に残す片づけ。stopAll は gate が決まるまで待つ。killAll は上限に当たったときだけ呼ばれる。
-function steps(gate: Promise<void> = Promise.resolve()) {
+// steps は呼ばれた順を calls に残す片づけ。stopAll は gate が、settleRemote は remote が決まるまで待つ。
+// killAll は上限に当たったときだけ呼ばれる。
+function steps(gate: Promise<void> = Promise.resolve(), remote: Promise<void> = Promise.resolve()) {
   const calls: string[] = [];
   return {
     calls,
@@ -27,6 +28,10 @@ function steps(gate: Promise<void> = Promise.resolve()) {
         calls.push("stopAll:start");
         await gate;
         calls.push("stopAll:end");
+      },
+      settleRemote: async () => {
+        calls.push("settleRemote");
+        await remote;
       },
       closeWatcher: async () => {
         calls.push("closeWatcher");
@@ -42,10 +47,47 @@ function steps(gate: Promise<void> = Promise.resolve()) {
 }
 
 describe("Shutdown", () => {
-  test("リモート接続を止め、stopAll が終わってから見張りを閉じ、最後に送り先を外す", async () => {
+  test("リモート接続を止め、stopAll、リモート接続の後始末、見張りの順に終え、最後に送り先を外す", async () => {
     const { calls, steps: s } = steps();
     await new Shutdown(s).run();
+    expect(calls).toEqual(["stopRemote", "stopAll:start", "stopAll:end", "settleRemote", "closeWatcher", "disconnect"]);
+  });
+
+  test("リモート接続の後始末が遅くても stopAll は待たずに流れ、後始末が終わってから見張りを閉じる", async () => {
+    const remote = Promise.withResolvers<void>();
+    const { calls, steps: s } = steps(undefined, remote.promise);
+    const waiting = Promise.withResolvers<void>();
+    const running = new Shutdown({
+      ...s,
+      settleRemote: () => {
+        const settling = s.settleRemote();
+        waiting.resolve();
+        return settling;
+      },
+    }).run();
+    await waiting.promise;
+    expect(calls).toEqual(["stopRemote", "stopAll:start", "stopAll:end", "settleRemote"]);
+    remote.resolve();
+    await running;
+    expect(calls.slice(4)).toEqual(["closeWatcher", "disconnect"]);
+  });
+
+  test("リモート接続の後始末が投げても、残りを流す", async () => {
+    const { calls, steps: s } = steps();
+    await new Shutdown({
+      ...s,
+      settleRemote: async () => {
+        throw new Error("終わらせられない");
+      },
+    }).run();
     expect(calls).toEqual(["stopRemote", "stopAll:start", "stopAll:end", "closeWatcher", "disconnect"]);
+    expect(logged).toHaveBeenCalledWith("リモート接続の後始末ができません", { err: "終わらせられない" });
+  });
+
+  test("リモート接続の後始末が終わらなくても、上限で終わる", async () => {
+    const { calls, steps: s } = steps(undefined, new Promise<void>(() => {}));
+    await new Shutdown(s, 50).run();
+    expect(calls).toEqual(["stopRemote", "stopAll:start", "stopAll:end", "settleRemote", "killAll"]);
   });
 
   test("終わりを 2 回求めても、片づけは 1 回だけ走る", async () => {
@@ -97,6 +139,9 @@ describe("Shutdown", () => {
         calls.push("stopAll");
         throw new Error("止められない");
       },
+      settleRemote: async () => {
+        calls.push("settleRemote");
+      },
       closeWatcher: async () => {
         calls.push("closeWatcher");
         throw "文字列";
@@ -109,7 +154,7 @@ describe("Shutdown", () => {
       },
     });
     await sd.run();
-    expect(calls).toEqual(["stopRemote", "stopAll", "closeWatcher", "disconnect"]);
+    expect(calls).toEqual(["stopRemote", "stopAll", "settleRemote", "closeWatcher", "disconnect"]);
     expect(logged).toHaveBeenCalledTimes(3);
     expect(logged).toHaveBeenCalledWith("リモート接続を止められません", { err: "切れない" });
   });
@@ -151,7 +196,7 @@ describe("bindQuit", () => {
     expect(sd.started).toBe(true);
     await quitted.promise;
     expect(quits).toBe(1);
-    expect(calls).toEqual(["stopRemote", "stopAll:start", "stopAll:end", "closeWatcher", "disconnect"]);
+    expect(calls).toEqual(["stopRemote", "stopAll:start", "stopAll:end", "settleRemote", "closeWatcher", "disconnect"]);
   });
 
   test("片づけの途中にもう一度終わりを求めても止め、片づけも quit も 1 回だけ", async () => {
