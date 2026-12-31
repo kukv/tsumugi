@@ -1,9 +1,11 @@
 // メモリの中の Transport と、進められる時計。app/remote のテストで使う。
 // テストを持たない補助。テストのファイルからだけ import する。どれもマイクロタスクだけで届く。
 import * as agent from "../../../domain/agent/agent";
+import * as branch from "../../../domain/branch/branch";
 import { ConflictError } from "../../../domain/errors";
 import * as fspath from "../../../domain/fspath/fspath";
 import { type Address, type Fingerprint, newFingerprint } from "../../../domain/remote/remote";
+import * as repo from "../../../domain/repo/repo";
 import * as task from "../../../domain/task/task";
 import * as workspace from "../../../domain/workspace/workspace";
 import { settle } from "../../apptest/settle";
@@ -149,11 +151,26 @@ export class FakeCatalog implements Catalog {
   gate: Gate | undefined;
   error: Error | undefined;
 
-  // 表示名が title の、リードだけのタスクを足す。
-  add(title: string): task.Task {
+  // 表示名が title の、リードとエージェント members 体のタスクを足す。
+  add(title: string, members = 0): task.Task {
     const name = task.newName(`t${this.items.length}`);
     const lead = agent.newLead(agent.newID(), task.dirFor(this.ws, name));
-    const t = task.createWithLead(task.newID(), this.ws, name, lead, []).rename(task.parseTitle(title));
+    const agents = Array.from({ length: members }, (_, i) =>
+      agent.newAgent(
+        agent.newID(),
+        agent.newName(`a${i}`),
+        repo.newPath("//w/repo"),
+        fspath.newAbs("//w/repo"),
+        lead.worktree,
+        branch.newName("work"),
+        branch.newName("main"),
+        "approved",
+      ),
+    );
+    const t = task
+      .createWithLead(task.newID(), this.ws, name, lead, [])
+      .with({ agents })
+      .rename(task.parseTitle(title));
     this.items.push(t);
     return t;
   }

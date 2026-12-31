@@ -200,7 +200,7 @@ const wiring: { [K in keyof Api]: Case<K> } = {
           {
             id: "task",
             title: "title",
-            agents: [{ id: "agent", role: "lead", name: "lead", title: "title", status: "unknown", closed: false }],
+            agents: [{ id: "agent", role: "lead", status: "unknown", closed: false }],
           },
         ],
       },

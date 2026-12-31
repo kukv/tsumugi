@@ -1,20 +1,23 @@
 // つないだ相手に渡すタスクの一覧。
 // パス、リポ、ブランチ、モデル、セッション、アーカイブしたタスクは渡さないので、項目は 1 つずつ選んで詰める。
 // 集約を丸ごと写してから消す作りや spread は、項目が増えたときに漏れるので使わない。
+// エージェントの名前と表示名は、名前がリポのフォルダ名から付くので渡さない。
 import type * as agent from "../agent/agent";
-import { ValidationError } from "../errors";
+import { ConflictError, ValidationError } from "../errors";
 import type * as task from "../task/task";
 import * as workspace from "../workspace/workspace";
 import { visibleText } from "./protocol";
 
 // 届いた名前を切る長さ(コードポイント)。
 const maxLabelLength = 200;
+// 届いた一覧のタスクの上限。多すぎる一覧を描くと画面が固まる。
+const maxTasks = 2_000;
+// 届いた ID の長さの上限(UTF-16)。
+const maxIDLength = 128;
 
 export type SharedAgent = {
   readonly id: string;
   readonly role: agent.Role;
-  readonly name: string;
-  readonly title: string;
   // unknown は、この版の知らない状態
   readonly status: agent.Status | "unknown";
   readonly closed: boolean;
@@ -40,8 +43,6 @@ export function shareTasks(
   const shareAgent = (a: agent.Member): SharedAgent => ({
     id: a.id.toString(),
     role: a.role,
-    name: a.name.toString(),
-    title: a.displayName(),
     status: status(a.id),
     closed: a.role === "agent" && a.closed,
   });
@@ -57,7 +58,8 @@ export function formatTasks(ws: readonly SharedWorkspace[]): string {
   return JSON.stringify(ws);
 }
 
-// 届いた一覧を読む。知らない項目は落とし、形が違えば ValidationError(文にも cause にも中身を入れない)。
+// 届いた一覧を読む。知らない項目は落とし、形が違えば ValidationError、タスクが多すぎれば ConflictError
+// (文にも cause にも中身を入れない)。
 export function parseTasks(text: string): SharedWorkspace[] {
   let value: unknown;
   try {
@@ -66,9 +68,13 @@ export function parseTasks(text: string): SharedWorkspace[] {
     // JSON.parse のエラーの文は入力を含むので、cause にしない
     throw malformed();
   }
+  let count = 0;
   return list(value).map((w) => {
     const { title, tasks } = record(w);
-    return { title: label(title), tasks: list(tasks).map(parseTask) };
+    const items = list(tasks);
+    count += items.length;
+    if (count > maxTasks) throw new ConflictError("タスクが多すぎて表示できません");
+    return { title: label(title), tasks: items.map(parseTask) };
   });
 }
 
@@ -78,14 +84,12 @@ function parseTask(value: unknown): SharedTask {
 }
 
 function parseAgent(value: unknown): SharedAgent {
-  const { id, role, name, title, status, closed = false } = record(value);
+  const { id, role, status, closed = false } = record(value);
   if (typeof closed !== "boolean") throw malformed();
   return {
     id: sharedID(id),
     // 新しい版が足した役割は、ふつうのエージェントとして出す
     role: string(role) === "lead" ? "lead" : "agent",
-    name: label(name),
-    title: label(title),
     status: parseStatus(string(status)),
     closed,
   };
@@ -126,7 +130,7 @@ function string(v: unknown): string {
 // ID は相手への頼みに使うので、変えずに持つ。
 function sharedID(v: unknown): string {
   const id = string(v);
-  if (id === "") throw malformed();
+  if (id === "" || id.length > maxIDLength) throw malformed();
   return id;
 }
 

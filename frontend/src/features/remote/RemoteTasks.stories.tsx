@@ -27,7 +27,7 @@ const onePeer = async () => ({ ...sampleRemote, peers: [{ ...peer, name: "WIN-PC
 const task = (title: string, status: AgentStatus | "unknown") => ({
   id: title,
   title,
-  agents: [{ id: title, role: "agent" as const, name: "solo", title: "solo", status, closed: false }],
+  agents: [{ id: title, role: "agent" as const, status, closed: false }],
 });
 
 const list: RemoteWorkspaceView[] = [

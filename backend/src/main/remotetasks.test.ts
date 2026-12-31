@@ -119,8 +119,6 @@ function expected(label: string, s: Seeded): RemoteWorkspaceView[] {
           agents: s.shown.members().map((m) => ({
             id: m.id.toString(),
             role: m.role,
-            name: m.name.toString(),
-            title: m.displayName(),
             status: "stopped",
             closed: false,
           })),
@@ -256,6 +254,15 @@ function flows(open: () => Promise<Net>) {
       (v) => statusOf(v) === "working",
     );
     expect(statusOf(working)).toBe("working");
+
+    const doomed = created[0]?.tasks[1]?.id ?? "";
+    const closed = await after(
+      b,
+      aId,
+      () => a.c.handlers.closeTask({ taskId: doomed }),
+      (v) => !titles(v).includes("added"),
+    );
+    expect(titles(closed)).toEqual(["変えた名前"]);
   }, 20_000);
 
   test("切ると、相手の一覧は取れない", async () => {
@@ -289,6 +296,32 @@ describe("偽の Transport", () => {
 
     for (const spy of calls) expect(spy).not.toHaveBeenCalled();
     expect(lines).toEqual([]);
+  });
+
+  test("タスクの作成と削除では、手元の画面へ taskChanged を送らない", async () => {
+    const n = await memory();
+    const dir = supportDir(true);
+    const wsDir = path.join(dir, wsMarker);
+    mkdirSync(wsDir);
+    const ws = workspace.open(workspace.newName("work"), fspath.newAbs(wsDir), []);
+    await filestore.open(fspath.newAbs(dir)).store.workspaces().save(ws);
+    const a = await boot(dir, n.a);
+    const ok = async (got: Promise<{ ok: boolean }>) => expect(await got).toMatchObject({ ok: true });
+    const create = async (name: string, firstMessage: string) => {
+      const got = await a.c.handlers.createTask({ input: { workspace: "work", name, repos: [], firstMessage } });
+      if (!got.ok) throw new Error(got.error.message);
+      return got.value.id;
+    };
+
+    const first = await create("one", "");
+    const second = await create("two", "直して");
+    const third = await create("three", "");
+    // ワークスペースの削除は、画面がタスクを 1 つずつ閉じるか捨ててから呼ぶ
+    await ok(a.c.handlers.closeTask({ taskId: first }));
+    await ok(a.c.handlers.discardTask({ taskId: second }));
+    await ok(a.c.handlers.closeTask({ taskId: third }));
+    await ok(a.c.handlers.closeWorkspace({ name: "work", removeDir: false }));
+    expect(a.sent).not.toContain("taskChanged");
   });
 
   test("peerId の形が違えば断り、渡した値を文に出さない", async () => {

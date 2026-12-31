@@ -1110,7 +1110,8 @@ describe("相手のタスクの一覧", () => {
     const { a, b } = await connected();
     expect(peerOf(a).canListTasks).toBe(true);
     for (let i = 0; remote.formatTasks(await shared(b)).length < remote.maxBodyLength - 1000; i++) {
-      b.catalog.add(`${payload}${i} ${"あ".repeat(80)}`);
+      // 件数の上限より先に文字数が届くように、エージェントを持たせる
+      b.catalog.add(`${payload}${i} ${"あ".repeat(80)}`, 9);
     }
     a.catalog.add(`${payload} a`);
 
@@ -1181,6 +1182,7 @@ describe("相手のタスクの一覧", () => {
     const lead = task.members()[0];
     if (lead === undefined) throw new Error("リードがいない");
     const taskChanged = () => b.service.publish({ type: "TaskChanged", task: task.id });
+    const listChanged = () => b.service.publish({ type: "TaskListChanged" });
     const statusChanged = () => b.service.publish({ type: "AgentStatusChanged", agent: lead.id, status: "working" });
     const changed = { type: "RemoteTasksChanged", peer: peerOf(a).fingerprint } as const;
 
@@ -1196,10 +1198,34 @@ describe("相手のタスクの一覧", () => {
     statusChanged();
     await clock.advance(1000);
     expect(tasksChanged(a)).toEqual([changed, changed, changed]);
+    listChanged();
+    await clock.advance(1000);
+    expect(tasksChanged(a)).toEqual([changed, changed, changed, changed]);
     // b は一度も頼んでいないので、a の変化は届かない
     a.service.publish({ type: "TaskChanged", task: task.id });
     await clock.advance(1000);
     expect(tasksChanged(b)).toEqual([]);
+  });
+
+  test("一覧を頼んでいない相手には、changed を送らない", async () => {
+    const a = pc("a");
+    const b = pc("b");
+    await join(b, a, await issue(a));
+    const toB = lastLink().accepted;
+    const c = pc("c");
+    await join(c, a, await issue(a));
+    const toC = lastLink().accepted;
+    await askTasks(b).done;
+    b.events.clear();
+    c.events.clear();
+
+    const task = a.catalog.add("a のタスク");
+    a.service.publish({ type: "TaskChanged", task: task.id });
+    await clock.advance(1000);
+    expect(lines(toB).filter((m) => m.type === "changed")).toHaveLength(1);
+    expect(lines(toC).filter((m) => m.type === "changed")).toEqual([]);
+    expect(tasksChanged(b)).toHaveLength(1);
+    expect(tasksChanged(c)).toEqual([]);
   });
 
   // 画面は相手の id が同じだと取り直さないので、接続ごとに知らせる

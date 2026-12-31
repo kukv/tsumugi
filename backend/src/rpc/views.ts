@@ -332,8 +332,6 @@ export type RemoteTaskView = {
 export type RemoteAgentView = {
   id: string;
   role: AgentRole;
-  name: string;
-  title: string;
   status: AgentStatus | "unknown";
   closed: boolean;
 };

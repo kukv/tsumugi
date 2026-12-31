@@ -325,8 +325,6 @@ export function remoteWorkspaceViews(ws: readonly remote.SharedWorkspace[]): Rem
       agents: t.agents.map((a) => ({
         id: a.id,
         role: a.role,
-        name: a.name,
-        title: a.title,
         status: a.status,
         closed: a.closed,
       })),

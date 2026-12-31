@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import * as fspathtest from "../../fspathtest/fspathtest";
 import * as agent from "../agent/agent";
 import * as branch from "../branch/branch";
-import { ValidationError } from "../errors";
+import { ConflictError, ValidationError } from "../errors";
 import * as model from "../model/model";
 import * as repo from "../repo/repo";
 import * as task from "../task/task";
@@ -84,8 +84,6 @@ describe("shareTasks", () => {
     const lead = (x: task.Task) => ({
       id: String(x.lead?.id),
       role: "lead" as const,
-      name: "lead",
-      title: "lead",
       status: "working" as const,
       closed: false,
     });
@@ -101,8 +99,6 @@ describe("shareTasks", () => {
               {
                 id: a.id.toString(),
                 role: "agent" as const,
-                name: "impl",
-                title: "実装",
                 status: "working" as const,
                 closed: true,
               },
@@ -118,16 +114,39 @@ describe("shareTasks", () => {
   test("渡さない項目とアーカイブ済みのタスクは JSON に出ない", () => {
     const json = remote.formatTasks(shared);
     expect(json).not.toContain(mark);
-    expect([...keys(JSON.parse(json))].sort()).toEqual([
-      "agents",
-      "closed",
-      "id",
-      "name",
-      "role",
-      "status",
-      "tasks",
-      "title",
-    ]);
+    expect([...keys(JSON.parse(json))].sort()).toEqual(["agents", "closed", "id", "role", "status", "tasks", "title"]);
+  });
+
+  test("エージェントの名前に付くリポのフォルダ名は、JSON に出ない", () => {
+    const folder = "himitsu-folder";
+    const repoDir = fspathtest.abs(`/ghq/owner/${folder}`);
+    const base = branch.newName("main");
+    let planned = newTask("work", "planned", {
+      checkouts: task.planCheckouts(abs("planned"), [{ repo: repo.newPath(repoDir.toString()), repoDir, base }]),
+    });
+    const checkout = planned.checkouts[0];
+    if (checkout === undefined) throw new Error("チェックアウトが無い");
+    // 2 体目は、フォルダ名に番号を付けた名前になる
+    for (const touched of [false, true]) {
+      const plan = task.planSpawn(planned, checkout, branch.newName("feature/x"), touched);
+      expect(plan.name.toString()).toStartWith(folder);
+      planned = task.addAgent(
+        planned,
+        agent.newAgent(
+          agent.newID(),
+          plan.name,
+          checkout.repo,
+          checkout.repoDir,
+          plan.worktree,
+          plan.branch,
+          base,
+          "approved",
+        ),
+      );
+    }
+    const sent = remote.shareTasks([open("work")], [planned], statusOf);
+    expect(sent[0]?.tasks[0]?.agents).toHaveLength(3);
+    expect(remote.formatTasks(sent)).not.toContain(folder);
   });
 
   test("状態は ID ごとに引き、ワークスペースの表示名を使う", () => {
@@ -147,9 +166,7 @@ const sample = (agentFields: object = {}, extra: object = {}) =>
         {
           id: "t1",
           title: "task",
-          agents: [
-            { id: "a1", role: "agent", name: "impl", title: "実装", status: "idle", closed: true, ...agentFields },
-          ],
+          agents: [{ id: "a1", role: "agent", status: "idle", closed: true, ...agentFields }],
         },
       ],
     },
@@ -164,11 +181,18 @@ describe("parseTasks", () => {
     expect(shared[0]?.tasks[0]?.agents[0]).toEqual({
       id: "a1",
       role: "agent",
-      name: "impl",
-      title: "実装",
       status: "idle",
       closed: true,
     });
+  });
+
+  test("エージェントの名前と表示名は、届いても落とす", () => {
+    expect(Object.keys(firstAgent({ name: mark, title: mark }) ?? {}).sort()).toEqual([
+      "closed",
+      "id",
+      "role",
+      "status",
+    ]);
   });
 
   test("知らない項目は落とす", () => {
@@ -195,7 +219,7 @@ describe("parseTasks", () => {
             {
               id: " t\u200b1",
               title: "😀".repeat(201),
-              agents: [{ id: "a1", role: "agent", name: dirty, title: "\u200b\u3164", status: "idle" }],
+              agents: [],
             },
           ],
         },
@@ -204,11 +228,36 @@ describe("parseTasks", () => {
     expect(got[0]?.title).toBe(clean);
     expect(got[0]?.tasks[0]?.id).toBe(" t\u200b1");
     expect(got[0]?.tasks[0]?.title).toBe("😀".repeat(200));
-    expect(got[0]?.tasks[0]?.agents[0]).toMatchObject({ name: clean, title: "" });
+  });
+
+  const many = (...counts: number[]) =>
+    JSON.stringify(
+      counts.map((n) => ({
+        title: "work",
+        tasks: Array.from({ length: n }, (_, i) => ({ id: `t${i}`, title: mark, agents: [] })),
+      })),
+    );
+
+  test("タスクは全部のワークスペースで 2,000 件まで。超えたら理由の分かる文で断る", () => {
+    expect(remote.parseTasks(many(1500, 500)).flatMap((w) => w.tasks)).toHaveLength(2000);
+    for (const text of [many(1500, 501), many(2001)]) {
+      expect(() => remote.parseTasks(text)).toThrow(ConflictError);
+      expect(() => remote.parseTasks(text)).toThrow(/^いまの状態ではできません: タスクが多すぎて表示できません$/);
+    }
+  });
+
+  test("タスクとエージェントの ID は UTF-16 で 128 文字まで", () => {
+    const longest = "a".repeat(128);
+    const taskWith = (id: string) => JSON.stringify([{ title: "w", tasks: [{ id, title: "t", agents: [] }] }]);
+    expect(remote.parseTasks(taskWith(longest))[0]?.tasks[0]?.id).toBe(longest);
+    expect(firstAgent({ id: longest })?.id).toBe(longest);
+    for (const text of [taskWith(`${longest}a`), sample({ id: `${longest}a` }), taskWith("😀".repeat(65))]) {
+      expect(() => remote.parseTasks(text)).toThrow(ValidationError);
+    }
   });
 
   test("形が違えば固定の文で断り、文と cause に中身を入れない", () => {
-    const agentText = (fields: object) => sample({ name: mark, ...fields });
+    const agentText = (fields: object) => sample({ extra: mark, ...fields });
     const bad = [
       mark,
       `{"${mark}":`,
@@ -225,8 +274,6 @@ describe("parseTasks", () => {
       agentText({ id: "" }),
       agentText({ id: 1 }),
       agentText({ role: 1 }),
-      agentText({ name: undefined, title: mark }),
-      agentText({ title: null }),
       agentText({ status: 1 }),
       agentText({ closed: mark }),
     ];
