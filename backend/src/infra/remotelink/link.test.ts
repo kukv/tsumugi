@@ -58,7 +58,7 @@ type Server = {
 };
 
 // メモリの中のつなぎ。本体と同じ指定と包み方を使う。
-async function memory(): Promise<Server> {
+async function memory(now?: () => number): Promise<Server> {
   const accepted = queue<Conn>();
   return {
     accepted,
@@ -67,7 +67,7 @@ async function memory(): Promise<Server> {
       const [near, far] = duplexPair({ allowHalfOpen: false });
       const s = new tls.TLSSocket(far, { isServer: true, ...serverOptions(serverID) });
       s.on("error", () => {});
-      s.once("secure", () => accepted.push(conn(s)));
+      s.once("secure", () => accepted.push(conn(s, now)));
       near.on("error", () => {});
       cleanups.push(() => {
         s.destroy();
@@ -322,6 +322,25 @@ function rows(open: () => Promise<Server>) {
     expect(lines.count).toBe(1);
   });
 
+  test("10 秒の区切りの中で 1,000 通までは全部届き、1,001 通目は渡さずに切る", async () => {
+    const { server, client } = await pair(await open());
+    const lines = receive(server);
+    receive(client);
+    for (let i = 0; i < 1001; i++) client.send(String(i));
+    await server.closed;
+    expect(lines.count).toBe(1000);
+  });
+
+  test("6 MB をまとめて送っても、読む相手なら切れずに全部届く", async () => {
+    const { server, client } = await pair(await open());
+    server.widen();
+    const lines = receive(server);
+    receive(client);
+    const line = "a".repeat(60_000);
+    for (let i = 0; i < 100; i++) client.send(line);
+    for (let i = 0; i < 100; i++) expect((await lines.next()).length).toBe(60_000);
+  });
+
   test("finish は、直前に送った行を届けてから切る", async () => {
     const { server, client } = await pair(await open());
     receive(server);
@@ -343,6 +362,37 @@ function rows(open: () => Promise<Server>) {
 
 describe("メモリの中のつなぎ", () => {
   rows(memory);
+
+  test("通数は、区切りの最初の行から 10 秒がたつと数え直す", async () => {
+    let time = 0;
+    const { server, client } = await pair(await memory(() => time));
+    const lines = receive(server);
+    receive(client);
+    async function deliver(n: number) {
+      for (let i = 0; i < n; i++) client.send("x");
+      for (let i = 0; i < n; i++) await lines.next();
+    }
+
+    await deliver(1);
+    // 次の区切りは、10 秒の倍数ではなく、ここから始まる
+    time = 15_000;
+    await deliver(1000);
+    time = 25_000;
+    await deliver(1);
+    time = 34_999;
+    await deliver(999);
+    client.send("x");
+    await server.closed;
+    expect(lines.count).toBe(2001);
+  });
+
+  // メモリの中では相手が読まなくても中身が溜まるので、続けて送って上限を超えさせる
+  test("送りが 8 MiB を超えてたまると、投げずに切る", async () => {
+    const { server } = await pair(await memory());
+    const line = "a".repeat(60_000);
+    for (let i = 0; i < 150; i++) server.send(line);
+    await server.closed;
+  });
 });
 
 describe("本物の待ち受け", () => {
@@ -361,6 +411,23 @@ describe("本物の待ち受け", () => {
     const lines = receive(server);
     client.send("いち");
     expect(await lines.next()).toBe("いち");
+  });
+
+  test.skipIf(cannotListen)("読まない相手に送り続けると、投げずに切る", async () => {
+    const { server, socket } = await pair(await real());
+    // 照合の時間切れで切れないようにする
+    server.trust();
+    let gone = false;
+    void server.closed.then(() => (gone = true));
+    const line = "a".repeat(60_000);
+    // カーネルのバッファにも数 MB たまるので、余裕を持たせる
+    for (let sent = 0; !gone && sent < 64 * 1024 * 1024; sent += line.length) {
+      server.send(line);
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+    // 相手は一度も読み始めていない
+    expect(socket.readableFlowing).not.toBe(true);
+    await server.closed;
   });
 
   test.skipIf(cannotListen)("使われているポートでは待ち受けられない", async () => {
@@ -567,7 +634,8 @@ test("finish は、相手が読まずに先に終わりを送ってきても切�
   server.start(() => {});
   // 相手は暗号文を読まないので、流しきれない
   near.pause();
-  server.send("a".repeat(20_000_000));
+  // 送りの上限(8 MiB)に当たらない量
+  server.send("a".repeat(8_000_000));
   c.end();
   await ended;
   server.finish();
