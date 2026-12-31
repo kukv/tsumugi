@@ -1318,7 +1318,7 @@ describe("相手のタスクの一覧", () => {
     await peer.send({ ...hello([1]), operations: ["tasks"] });
     await peer.send({ type: "request", id: 1, operation: "tasks" });
     expect(lines(peer.accepted).map((m) => m.type)).toEqual(["paired"]);
-    a.service.approve(requestOf(a).id);
+    await a.service.approve(requestOf(a).id);
     await settle();
     expect(lines(peer.accepted).map((m) => m.type)).toEqual(["paired", "hello"]);
 
