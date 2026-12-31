@@ -52,4 +52,11 @@ describe("split と Parts", () => {
     expect(() => all.add("b")).toThrow(ConflictError);
     expect(() => all.add("b")).toThrow(/^いまの状態ではできません: 相手の PC からの返事が大きすぎます$/);
   });
+
+  test("空の返事でも 40 通までで、41 通目は ConflictError にする", () => {
+    const all = new remote.Parts();
+    for (let i = 0; i < 40; i++) all.add("");
+    expect(() => all.add("")).toThrow(ConflictError);
+    expect(() => all.add("")).toThrow(/^いまの状態ではできません: 相手の PC からの返事が大きすぎます$/);
+  });
 });

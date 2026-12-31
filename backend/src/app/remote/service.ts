@@ -5,9 +5,11 @@
 // 待ちから戻ったら世代を見て、止められていれば、開いたものを閉じて投げる。
 import { ConflictError, errorText, ValidationError } from "../../domain/errors";
 import * as remote from "../../domain/remote/remote";
-import type { Publisher } from "../events";
+import type { Event, Publisher } from "../events";
 import { Serial } from "../internal/serial";
 import type { RemoteSwitch } from "../settings/remoteswitch";
+import type { Catalog } from "./catalog";
+import { Exchange, notConnected } from "./exchange";
 import { Link, type Side } from "./link";
 import type { Conn, Identity, Transport } from "./transport";
 
@@ -22,6 +24,7 @@ const gone = () => new ConflictError("この要求はもうありません");
 
 export type Deps = {
   readonly transport: Transport;
+  readonly catalog: Catalog;
   readonly publisher: Publisher;
   readonly now: () => Date;
   readonly random: (bytes: number) => Uint8Array;
@@ -41,6 +44,7 @@ export type Status = {
     readonly fingerprint: remote.Fingerprint;
     readonly name: string;
     readonly number: string; // 相手の確認番号
+    readonly canListTasks: boolean; // 相手のタスクの一覧を頼めるか
   }[]; // つながった順
   // この PC の許可を待つ要求
   readonly request: { readonly id: string; readonly name: string; readonly number: string } | undefined;
@@ -56,7 +60,12 @@ type Offering = {
 };
 
 // host は、この接続のコードを出した側の指紋
-type Peer = { readonly name: string; readonly link: Link; readonly host: remote.Fingerprint };
+type Peer = {
+  readonly name: string;
+  readonly link: Link;
+  readonly host: remote.Fingerprint;
+  readonly exchange: Exchange;
+};
 
 // 出した側で、合言葉が合ってからつながるまでの接続。request は、入れた側の hello を受けたあとにある。
 type Pending = { readonly link: Link; readonly fingerprint: remote.Fingerprint; request?: remote.Request };
@@ -118,6 +127,7 @@ export class Service implements RemoteSwitch {
         fingerprint,
         name: p.name,
         number: remote.confirmationNumber(fingerprint),
+        canListTasks: p.exchange.canListTasks,
       })),
       request:
         request === undefined || request.expired(this.d.now())
@@ -128,6 +138,30 @@ export class Service implements RemoteSwitch {
           ? undefined
           : remote.confirmationNumber(this.d.transport.fingerprint(this.identity)),
     };
+  }
+
+  // つながっている相手のタスクの一覧を頼む。
+  async tasks(fingerprint: remote.Fingerprint): Promise<remote.SharedWorkspace[]> {
+    const peer = this.peers.get(fingerprint);
+    if (peer === undefined) throw notConnected();
+    return peer.exchange.tasks();
+  }
+
+  // この PC の出来事を受けて、一覧が変わったことを相手に知らせる。待たず、投げない。
+  publish(e: Event): void {
+    switch (e.type) {
+      case "TaskChanged":
+      case "AgentStatusChanged":
+        for (const p of this.peers.values()) p.exchange.markTasks();
+        return;
+      case "AgentEventAppended":
+      case "AgentActivitiesChanged":
+      case "RemoteChanged":
+      case "RemoteTasksChanged":
+        return;
+      default:
+        e satisfies never;
+    }
   }
 
   // 許可を待つ要求を通して、つなぐ。
@@ -270,6 +304,8 @@ export class Service implements RemoteSwitch {
               side.consume();
             },
           };
+    // つながるまでは無い
+    let exchange: Exchange | undefined;
     const link: Link = new Link(conn, watched, {
       name: this.d.name,
       after: this.d.after,
@@ -284,13 +320,24 @@ export class Service implements RemoteSwitch {
         this.changed();
         this.announce(id);
       },
-      onHello: (name) => {
+      onHello: (name, operations) => {
         this.waiting.delete(link);
         if (this.pending?.link === link) this.pending = undefined;
-        this.add(fingerprint, { name, link, host: side.kind === "host" ? own : fingerprint });
+        exchange = new Exchange(
+          {
+            send: (m) => link.tell(m),
+            after: this.d.after,
+            catalog: this.d.catalog,
+            onChanged: () => this.d.publisher.publish({ type: "RemoteTasksChanged", peer: fingerprint }),
+          },
+          operations,
+        );
+        this.add(fingerprint, { name, link, host: side.kind === "host" ? own : fingerprint, exchange });
         onOpen?.();
       },
+      onMessage: (m) => exchange?.receive(m),
       onEnd: (reason) => {
+        exchange?.close();
         this.links.delete(link);
         let changed = this.waiting.delete(link);
         if (this.pending?.link === link) {

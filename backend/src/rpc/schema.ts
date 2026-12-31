@@ -119,6 +119,7 @@ export type TsumugiRPC = {
     // taskChanged はエージェントが増えた・ブランチを切った・ソロから移した・表示名の変更で、画面はツリーを取り直す。
     // attentionOpen は OS の通知が押されたとき(main/compose.ts。窓を前に出してから送る)で、画面はその確認の位置を開く。
     // remoteChanged はリモート接続の接続コード、許可を待つ相手、つながっている相手のどれかが変わったことで、画面は状態を取り直す。
+    // remoteTasksChanged はつないだ相手のタスクの一覧が変わったことで、画面はその相手の一覧を取り直す。
     // windowFrame は窓の大きさが変わるたびに送る全画面かどうか(main/electrobun.ts)。
     messages: {
       agentEvent: { agentId: string; kind: string };
@@ -128,6 +129,7 @@ export type TsumugiRPC = {
       attentionOpen: { taskId: string; agentId: string; requestId: string };
       windowFrame: { fullscreen: boolean };
       remoteChanged: Record<string, never>;
+      remoteTasksChanged: { peerId: string };
     };
   };
 };

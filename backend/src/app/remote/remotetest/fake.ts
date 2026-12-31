@@ -1,8 +1,13 @@
 // メモリの中の Transport と、進められる時計。app/remote のテストで使う。
 // テストを持たない補助。テストのファイルからだけ import する。どれもマイクロタスクだけで届く。
+import * as agent from "../../../domain/agent/agent";
 import { ConflictError } from "../../../domain/errors";
+import * as fspath from "../../../domain/fspath/fspath";
 import { type Address, type Fingerprint, newFingerprint } from "../../../domain/remote/remote";
+import * as task from "../../../domain/task/task";
+import * as workspace from "../../../domain/workspace/workspace";
 import { settle } from "../../apptest/settle";
+import type { Catalog } from "../catalog";
 import type { Conn, Identity, Transport } from "../transport";
 
 export class FakeClock {
@@ -133,6 +138,38 @@ export class Gate {
     this.opened = new Promise((resolve) => {
       this.open = resolve;
     });
+  }
+}
+
+export class FakeCatalog implements Catalog {
+  // app からは fspathtest を読めないので、どちらの OS でも絶対パスになる書き方にする
+  private readonly ws = workspace.open(workspace.newName("work"), fspath.newAbs("//w/work"), []);
+  readonly items: task.Task[] = [];
+  // 開くまで tasks を返さない
+  gate: Gate | undefined;
+  error: Error | undefined;
+
+  // 表示名が title の、リードだけのタスクを足す。
+  add(title: string): task.Task {
+    const name = task.newName(`t${this.items.length}`);
+    const lead = agent.newLead(agent.newID(), task.dirFor(this.ws, name));
+    const t = task.createWithLead(task.newID(), this.ws, name, lead, []).rename(task.parseTitle(title));
+    this.items.push(t);
+    return t;
+  }
+
+  async workspaces(): Promise<workspace.Workspace[]> {
+    return [this.ws];
+  }
+
+  async tasks(): Promise<task.Task[]> {
+    await this.gate?.opened;
+    if (this.error !== undefined) throw this.error;
+    return [...this.items];
+  }
+
+  status(): agent.Status {
+    return "idle";
   }
 }
 

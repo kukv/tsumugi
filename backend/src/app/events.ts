@@ -1,5 +1,6 @@
 // 画面に知らせるイベントと、その発行先の境界の型。
 import type * as agent from "../domain/agent/agent";
+import type * as remote from "../domain/remote/remote";
 import type * as task from "../domain/task/task";
 import type * as timeline from "../domain/timeline/timeline";
 
@@ -35,9 +36,21 @@ export type RemoteChanged = {
   readonly type: "RemoteChanged";
 };
 
+// つないだ相手のタスクの一覧が変わったことを表す。
+export type RemoteTasksChanged = {
+  readonly type: "RemoteTasksChanged";
+  readonly peer: remote.Fingerprint;
+};
+
 // 画面に知らせる出来事。type はイベントの型の名前。
 // 種類を足すときは、画面へ流す側(段階 6 の main/)のイベント名と、画面の無効化も合わせて足す。
-export type Event = AgentEventAppended | AgentStatusChanged | AgentActivitiesChanged | TaskChanged | RemoteChanged;
+export type Event =
+  | AgentEventAppended
+  | AgentStatusChanged
+  | AgentActivitiesChanged
+  | TaskChanged
+  | RemoteChanged
+  | RemoteTasksChanged;
 
 // Publisher はイベントの発行先。保存が成功した後にだけ呼ぶ。
 export interface Publisher {

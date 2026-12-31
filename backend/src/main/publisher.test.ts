@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, type Mock, spyOn, test } from "bun:test";
 import type { Event } from "../app/events";
 import * as agent from "../domain/agent/agent";
+import * as remote from "../domain/remote/remote";
 import * as task from "../domain/task/task";
 import * as timelinetest from "../timelinetest/timelinetest";
 import { type Messages, Publisher } from "./publisher";
@@ -26,11 +27,14 @@ describe("TestPublisher", () => {
     p.publish({ type: "AgentStatusChanged", agent: id, status: "working" });
     p.publish({ type: "AgentActivitiesChanged", agent: id });
     p.publish({ type: "RemoteChanged" });
+    const peer = remote.newFingerprint("1".repeat(64));
+    p.publish({ type: "RemoteTasksChanged", peer });
     expect(sent).toEqual([
       { name: "agentEvent", payload: { agentId: id.toString(), kind: "tool_use" } },
       { name: "agentStatus", payload: { agentId: id.toString(), status: "working" } },
       { name: "agentActivities", payload: { agentId: id.toString() } },
       { name: "remoteChanged", payload: {} },
+      { name: "remoteTasksChanged", payload: { peerId: peer } },
     ]);
   });
 });

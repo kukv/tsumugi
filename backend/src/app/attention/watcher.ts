@@ -111,6 +111,7 @@ export class Watcher implements Publisher {
       case "AgentActivitiesChanged":
       case "TaskChanged":
       case "RemoteChanged":
+      case "RemoteTasksChanged":
         break;
       default:
         e satisfies never;

@@ -233,6 +233,11 @@ export async function compose(host: Host, sys: System): Promise<Composed> {
   });
   const remoteService = new RemoteService({
     transport: sys.transport,
+    catalog: {
+      workspaces: () => store.workspaces().list(),
+      tasks: () => store.tasks().list(),
+      status: (id) => sessions.status(id),
+    },
     publisher,
     now: () => new Date(),
     // 接続コードの合言葉の元なので、暗号用の乱数にする

@@ -19,9 +19,11 @@ export class Parts {
   private readonly bodies: string[] = [];
   private length = 0;
 
-  // 合計が上限を超えるなら ConflictError。
+  // 合計か通数が上限を超えるなら ConflictError。空の本文は長さが増えないので、通数も数える。
   add(body: string): void {
-    if (this.length + body.length > maxBodyLength) throw new ConflictError("相手の PC からの返事が大きすぎます");
+    if (this.length + body.length > maxBodyLength || this.bodies.length >= maxBodyLength / partLength) {
+      throw new ConflictError("相手の PC からの返事が大きすぎます");
+    }
     this.length += body.length;
     this.bodies.push(body);
   }
