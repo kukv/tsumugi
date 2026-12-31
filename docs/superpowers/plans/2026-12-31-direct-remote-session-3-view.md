@@ -37,6 +37,7 @@
 5. 相手の会話に書かれた外の画像を自動で読みに行かないことを、3-2 のテストで示す。
 6. 会話に書かれた秘密が相手に見えること（3-2）と、ワークスペースの名前が見えること（3-1）を、PR の本文に書く。
 7. 2-2b-3 の下ごしらえの PR が先に main に入ったら、3-1 の Task 2 の前に取り込む。
+8. 返事 1 件の本文は 80 万字まで（はじめの案は 200 万字。会話の取り直しが続くと、通数の上限に届くため）。道具の行が多い会話で古い項目が早めに省かれることを、3-2 の PR の本文に書く。一番忙しい会話でも通数の上限に届かないことを、数字で確かめる。
 
 ## 1. PR の分け方
 
@@ -63,8 +64,8 @@
 
 | 上限 | 値 | 超えたら | 理由 |
 |---|---|---|---|
-| 届く通数 | 10 秒の区切りごとに 1,000 通 | すぐ切る | 一番多い正しい使い方は、返事 1 件の 100 通（200 万字 ÷ 2 万字）と、毎秒 1 通までの `changed`、15 秒ごとの `ping`。約 9 倍の余裕がある |
-| 送る側でたまる量 | `write` のあとの `writableLength` が 8 MiB を超えたら | すぐ切る | 返事 1 件の最大は 60,065 バイト × 100 通 = 約 6.0 MB。まるごとたまっても切れない |
+| 届く通数 | 10 秒の区切りごとに 1,000 通 | すぐ切る | 一番多い正しい使い方は、`changed` のたびに会話を取り直すとき。返事 1 件は 40 通まで（80 万字 ÷ 2 万字）で、10 秒に 10 件でも 400 通。`changed` と `ping` を足しても半分に届かない |
+| 送る側でたまる量 | `write` のあとの `writableLength` が 8 MiB を超えたら | すぐ切る | 返事 1 件の最大は 60,065 バイト × 40 通 = 約 2.4 MB。まるごとたまっても切れない |
 
 - 大きさの上限を超えたときと同じく、ログは出さない（つながる前の相手は誰でも来られるので、ログを増やさせない）。
 - つながる前にも同じ通数の上限を掛ける。今は、照合前に知らない種類の通信を時間切れまで送り続けられる。
@@ -87,8 +88,9 @@ hello に足す      "operations":["tasks"]           3-2 で "timeline" を足�
 ```
 
 - `body` は UTF-16 で 20,000 字ずつ。日本語、絵文字、制御文字など 7 種で計り、最大 60,065 バイトで 64 KiB に収まった。
-- 頼む側: 1 台につき 1 件ずつ順に頼む。**30 秒のあいだ何も届かなければ**諦める（1 通届くたびに延ばすので、遅い回線で大きい返事を捨てない）。つないだ本文が 200 万字を超えたら失敗にする。遅れた返事は `id` で捨てる。
-- 答える側: 1 件ずつ答え、途中に来た頼みは `busy`。本文が 200 万字を超えるなら、会話は古い項目を減らし、一覧は `failed`。
+- 頼む側: 1 台につき 1 件ずつ順に頼む。**30 秒のあいだ何も届かなければ**諦める（1 通届くたびに延ばすので、遅い回線で大きい返事を捨てない）。つないだ本文が 80 万字を超えたら失敗にする。遅れた返事は `id` で捨てる。
+- 取り直しは、前の取り直しが終わるまで次を始めない。その間に来た `changed` は 1 回の取り直しにまとめる（遅い回線で積み重ならないように）。
+- 答える側: 1 件ずつ答え、途中に来た頼みは `busy`。本文が 80 万字を超えるなら、会話は古い項目を減らし、一覧は `failed`。
 - `changed` は中身を載せず、1 秒ぶんを 1 通にまとめる。送るのは、一度 `tasks` を取った相手と、最後に `timeline` を取った 1 体の分だけ。
 - `operations` が無い、配列でない、知らない値を含むときは、知っている値だけを残す（切らない）。`reason` が知らない値なら `failed`。
 - 扱うのは `open` のときだけ。許可を待つ間に届いた `request` には答えない。
@@ -153,7 +155,7 @@ hello に足す      "operations":["tasks"]           3-2 で "timeline" を足�
 
 **Task 1: 通信とタスクの形（domain）** — `domain/remote/protocol.ts`、新しい `parts.ts`、`tasks.ts`、入口 `remote.ts`
 - `Message` に `request`、`response`、`refused`、`changed`。`hello` に `operations: readonly Operation[]`。
-- `parts.ts`: `partLength = 20_000`、`split(text)`、`Parts`（つなぐ。200 万字を超えたら `ConflictError`）。
+- `parts.ts`: `partLength = 20_000`、`split(text)`、`Parts`（つなぐ。80 万字を超えたら `ConflictError`）。
 - `tasks.ts`: `SharedAgent { id, role, name, title, status | "unknown", closed }`、`SharedTask { id, title, agents }`、`SharedWorkspace { title, tasks }`、`shareTasks`、`formatTasks`、`parseTasks`。届いた名前からは見えない文字を除き、200 文字で切る。知らない状態は `"unknown"`。
 - `remote.Request`（許可を待つ要求）は使用済みなので、同じ名前の型は作らない。
 - テスト: 5 節の渡さない項目が JSON に出ない／知らない項目・種類・状態で壊れない／形が違うときの文と `cause` に中身が入らない／`hello` が 1 KiB に収まる／分けてつなぐと元に戻る（片割れのサロゲートも）。
@@ -183,7 +185,7 @@ hello に足す      "operations":["tasks"]           3-2 で "timeline" を足�
 
 **Task 1: 会話の形（domain）** — 新しい `domain/remote/timeline.ts`
 - `SharedItem`（7 種類と `unsupported`）、`SharedTimeline { omitted, items }`。200 項目、合計 20 万字、1 文 2 万字。文字はコードポイントで数え、切った末尾に「…（以下略）」。最低 1 項目は残す。作業は道具 100 件か 50,000 字ごとに分ける。
-- テスト: 上限の境目、長すぎる 1 項目、渡さない項目が出ない、知らない種類は `unsupported`、道具だけの長い会話でも JSON が 200 万字に収まる。
+- テスト: 上限の境目、長すぎる 1 項目、渡さない項目が出ない、知らない種類は `unsupported`、道具だけの長い会話でも JSON が 80 万字に収まる。
 
 **Task 2: 手順と契約** — `exchange.ts`、`catalog.ts`、`service.ts`、`rpc/*`、`main/*`
 - `Service.timeline(fingerprint, agentId)`、`RemoteTimelineChanged { peer, agent }`、`remoteTimeline({ peerId, agentId }) → { omitted, items }`、`remoteTimelineChanged`、`canReadTimeline`、`ItemKind` に `"unsupported"`。
