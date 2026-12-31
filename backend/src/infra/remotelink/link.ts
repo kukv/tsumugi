@@ -17,6 +17,10 @@ const maxUnverified = 8;
 // 1 通の上限(改行を除くバイト数)。
 const narrowLine = 1024;
 const wideLine = 64 * 1024;
+// 区切りごとに届いてよい通数と、送る側でたまってよいバイト数。1 件の返事は最大で約 6 MB・100 通になる。
+const windowMs = 10_000;
+const maxLines = 1000;
+const maxBuffered = 8 * 1024 * 1024;
 // finish が、送り終えるのを待つ上限。
 const finishMs = 1000;
 
@@ -37,13 +41,24 @@ export function clientOptions(i: Identity): tls.ConnectionOptions {
 }
 
 // ハンドシェイクが済んだ接続を包む。
-export function conn(s: tls.TLSSocket): Conn {
+export function conn(s: tls.TLSSocket, now: () => number = () => performance.now()): Conn {
   const der = s.getPeerCertificate()?.raw;
   const peer: Fingerprint | undefined = der === undefined ? undefined : fingerprintOf(der);
   let limit = narrowLine;
   // 切ると決めたら、届いたものを渡さない。
   let done = false;
   let pending = Buffer.alloc(0);
+  // 今の区切りが始まった時刻と、その中で届いた通数
+  let windowStart: number | undefined;
+  let count = 0;
+  const tooMany = () => {
+    const at = now();
+    if (windowStart === undefined || at - windowStart >= windowMs) {
+      windowStart = at;
+      count = 0;
+    }
+    return ++count > maxLines;
+  };
   // 切れた理由は close で分かる。受けないと、処理されない例外になる。
   s.on("error", () => {});
   const closed = new Promise<void>((resolve) => s.once("close", () => resolve()));
@@ -61,7 +76,7 @@ export function conn(s: tls.TLSSocket): Conn {
         if (done) return;
         pending = Buffer.concat([pending, chunk]);
         for (let end = pending.indexOf("\n"); end >= 0; end = pending.indexOf("\n")) {
-          if (end > limit) return close();
+          if (end > limit || tooMany()) return close();
           const line = pending.toString("utf8", 0, end);
           pending = pending.subarray(end + 1);
           onLine(line);
@@ -76,7 +91,11 @@ export function conn(s: tls.TLSSocket): Conn {
       limit = wideLine;
     },
     send(line) {
-      if (!s.destroyed && !s.writableEnded) s.write(`${line}\n`);
+      if (s.destroyed || s.writableEnded) return;
+      // Bun は文字列のままだと writableLength を文字数で数えるので、バイトにして渡す
+      s.write(Buffer.from(`${line}\n`));
+      // 相手が読まないと、こちらのメモリにたまり続ける
+      if (s.writableLength > maxBuffered) close();
     },
     finish() {
       done = true;
