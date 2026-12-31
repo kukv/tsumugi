@@ -15,7 +15,7 @@ import {
 import path from "node:path";
 import { ConflictError, NotFoundError } from "../../domain/errors";
 import * as fspath from "../../domain/fspath/fspath";
-import { trimSpace } from "../../domain/strings";
+import { compare, trimSpace } from "../../domain/strings";
 import { cannotSymlink } from "../agent/helpers.test";
 import { Git, run } from "./git";
 import { commitFile, gitT, hasGit, isolate, name, newOriginAndClone, setup, tempDir, timeout } from "./helpers.test";
@@ -792,7 +792,10 @@ for (const [rel, isFile, op] of [
       else writeFileSync(moved, "x");
       rmSync(link, { force: true });
       symlinkSync(moved, link, isFile ? "file" : "junction");
-      const content = () => (isFile ? readFileSync(moved, "utf8") : readdirSync(moved, { recursive: true }).toSorted());
+      const content = () =>
+        isFile
+          ? readFileSync(moved, "utf8")
+          : readdirSync(moved, { recursive: true, encoding: "utf8" }).toSorted(compare);
       const before = [content(), await state()];
 
       const e = await rejection(ops[op]());
