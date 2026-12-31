@@ -14,6 +14,7 @@ import type * as fspath from "../../domain/fspath/fspath";
 import { toLower, trimSpace } from "../../domain/strings";
 import { fetchTimeout } from "../git/git";
 import * as proc from "../proc/proc";
+import { dropOutsideLinks } from "./links";
 
 // LFS の大きな実体は取らない(読ませるのは設定だけ)。置き換えの参照で別の中身にしない。
 const gitEnv = { GIT_LFS_SKIP_SMUDGE: "1", GIT_NO_REPLACE_OBJECTS: "1", GIT_TERMINAL_PROMPT: "0" };
@@ -88,6 +89,11 @@ export class ConfigRoots implements appsession.ConfigRoots, apptask.ConfigRootRe
       try {
         await this.checkout(a, commit, signal);
         await this.copyLocalSettings(repoDir, dir);
+        // 写しの外のファイルを、設定として読ませない
+        const links = await dropOutsideLinks(dir, signal);
+        if (links.length > 0) {
+          console.warn("設定の写しから、リポの中で完結しないリンクを外しました", { agent: a.id.toString(), links });
+        }
         if (pin) await writePin(this.pin(a.id), commit);
       } catch (e) {
         // 作りかけを残さない

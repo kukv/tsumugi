@@ -8,7 +8,6 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
-  readlinkSync,
   realpathSync,
   renameSync,
   rmSync,
@@ -903,6 +902,35 @@ describe.skipIf(!hasGit)("ConfigRoots.prepare", () => {
     },
     timeout,
   );
+
+  test.skipIf(win)(
+    "リポの外を指すリンクは写しから外し、リポの中の場所だけをログに出す",
+    async () => {
+      const e = await newEnv();
+      const outside = path.join(e.dir, "外");
+      write(outside, "SKILL.md", "outside");
+      const rel = ".claude/skills/x";
+      mkdirSync(path.dirname(path.join(e.clone, rel)), { recursive: true });
+      symlinkSync(outside, path.join(e.clone, rel));
+      await gitT(e.clone, "add", "-f", rel);
+      await commitAndPush(e.clone, ".claude/settings.json", "{}");
+
+      await e.roots.prepare(e.a);
+      const first = read(pin(e));
+      await e.roots.prepare(e.a);
+
+      expect(lstatSync(path.join(e.copy, rel), { throwIfNoEntry: false })).toBeUndefined();
+      expect(read(e.copy, ".claude/settings.json")).toBe("{}");
+      expect(read(pin(e))).toBe(first);
+      expect(read(e.clone, rel, "SKILL.md")).toBe("outside");
+      const call = [
+        "設定の写しから、リポの中で完結しないリンクを外しました",
+        { agent: e.a.id.toString(), links: [rel] },
+      ];
+      expect(spies[0]?.mock.calls).toEqual([call, call]);
+    },
+    timeout,
+  );
 });
 
 describe.skipIf(!hasGit)("ConfigRoots.prepare の settings.local.json", () => {
@@ -1009,7 +1037,7 @@ describe.skipIf(!hasGit)("ConfigRoots.prepare の settings.local.json", () => {
 
       await e.roots.prepare(e.a);
 
-      expect(readlinkSync(path.join(e.copy, ".claude"))).toBe(outside);
+      expect(existsSync(path.join(e.copy, ".claude"))).toBe(false);
       expect(readdirSync(outside)).toEqual([]);
     },
     timeout,
