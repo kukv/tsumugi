@@ -19,7 +19,9 @@ paths:
 - 本体の checkout を書き換えない。読むほかにしてよいのは `fetch`・`worktree add`/`worktree remove`・`branch -D` と、worktree のフォルダがもう無いときだけの `worktree prune`。
 - 設定の写しは `worktree add --detach` でアプリのデータの置き場所に作る。元にするのは、origin で確かめて控えたコミットの、ID のとおりと確かめた中身だけにする。手元の参照やオブジェクトはエージェントも書けるため。例外は、控えがまだ無く、origin に聞けないときだけ(手元の参照から作り、控えない)。
 - エージェントの worktree では、読むほかに、`ws_branch`/`ws_spawn` の `switch -c`(保存に失敗したら戻す)だけ。push はアプリがせず、エージェントに任せる。
-- 未コミットの変更は `git --no-optional-locks status` で見る。
+- 未コミットの変更は `git --no-optional-locks status --ignore-submodules=dirty` で見る。アプリの git に、作業フォルダの中の別のリポやサブモジュールの設定を読ませない(`fetch` は `--no-recurse-submodules`。設定で渡すと `.gitmodules` に負けることがあるので、引数で渡す)。
+- `fetch` には `--no-write-fetch-head` を付ける(`FETCH_HEAD` がリンクだと、その先を書き換える)。
+- 本体の `.git` に `commondir` があれば、どの git も流さずに断る。参照を書くか消す操作(`fetch`、`switch`、`branch -D`)と、worktree の作成と片付けは、git の置き場の `logs`、`refs`、`packed-refs` にリンクがあるときも断る。
 - `gh` は読むだけ。PR はエージェントが作る。
 
 ### 外のコマンド

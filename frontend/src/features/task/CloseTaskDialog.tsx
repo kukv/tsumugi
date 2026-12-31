@@ -7,7 +7,7 @@ import { Dialog } from "../../ui/Dialog";
 import { ErrorState } from "../../ui/ErrorState";
 import { ErrorText } from "../../ui/ErrorText";
 import { Spinner } from "../../ui/Spinner";
-import { closeCheckQuery } from "./closeCheck";
+import { closeCheckQuery, hasChanges, submoduleWarning } from "./closeCheck";
 import { useCloseTask } from "./useTaskActions";
 
 type Props = {
@@ -16,7 +16,8 @@ type Props = {
   onOpenChange: (open: boolean) => void;
 };
 
-// タスクを消す。未コミット・未 push があれば失うものの一覧を出し、破棄を選んだときだけ消す。無ければ確かめてから消す
+// タスクを消す。未コミット・未 push があれば失うものの一覧を出し、破棄を選んだときだけ消す。無ければ確かめてから消す。
+// 中を確かめていないサブモジュールがあれば、どちらの場合も worktree ごとに注意を出す
 export function CloseTaskDialog({ task, onOpenChange }: Props) {
   return task ? <CloseTaskContent key={task.id} task={task} onOpenChange={onOpenChange} /> : null;
 }
@@ -29,7 +30,9 @@ function CloseTaskContent({ task, onOpenChange }: Props & { task: TaskView }) {
     // 確認のあとに変更が増えて断られたときは、その一覧を出す
     onError: () => check.refetch(),
   });
-  const dirty = check.isSuccess && check.data.length > 0;
+  const changed = check.data?.filter(hasChanges) ?? [];
+  const noteOnly = check.data?.filter((b) => !hasChanges(b)) ?? [];
+  const dirty = changed.length > 0;
 
   let body;
   if (check.isPending) {
@@ -46,14 +49,25 @@ function CloseTaskContent({ task, onOpenChange }: Props & { task: TaskView }) {
         retrying={check.isFetching}
       />
     );
-  } else if (dirty) {
-    body = <Blockers blockers={check.data} />;
   } else {
     body = (
-      <p className="m-0">
-        {task.title} を削除します。エージェントを停止し、worktree とタスクのディレクトリを削除します。push
-        済みのブランチと PR は残ります。
-      </p>
+      <>
+        {dirty ? (
+          <>
+            <p className="m-0">
+              次の未コミットの変更と未 push のコミットを、ローカルブランチごと破棄します。元に戻せません。push
+              済みのブランチと PR は残ります。
+            </p>
+            <Blockers blockers={changed} />
+          </>
+        ) : (
+          <p className="m-0">
+            {task.title} を削除します。エージェントを停止し、worktree とタスクのディレクトリを削除します。push
+            済みのブランチと PR は残ります。
+          </p>
+        )}
+        {noteOnly.length > 0 && <Blockers blockers={noteOnly} />}
+      </>
     );
   }
   return (
@@ -84,36 +98,31 @@ function CloseTaskContent({ task, onOpenChange }: Props & { task: TaskView }) {
 
 function Blockers({ blockers }: { blockers: BlockerView[] }) {
   return (
-    <>
-      <p className="m-0">
-        次の未コミットの変更と未 push のコミットを、ローカルブランチごと破棄します。元に戻せません。push
-        済みのブランチと PR は残ります。
-      </p>
-      <ul className="m-0 flex list-none flex-col gap-3 p-0">
-        {blockers.map((b) => (
-          <li key={b.worktree}>
-            <Card>
-              <div className="flex flex-col gap-1">
-                <span className="font-semibold">{b.agent}</span>
-                <span className="font-mono text-xs break-all text-ink-sub">{b.worktree}</span>
-                {b.uncommitted.length > 0 && (
-                  <>
-                    <span className="text-xs text-ink-sub">未コミットのファイル</span>
-                    <ul className="m-0 flex list-none flex-col p-0 font-mono text-xs">
-                      {b.uncommitted.map((file) => (
-                        <li key={file} className="break-all">
-                          {file}
-                        </li>
-                      ))}
-                    </ul>
-                  </>
-                )}
-                {b.unpushed > 0 && <span className="text-xs">未 push のコミット {b.unpushed} 件</span>}
-              </div>
-            </Card>
-          </li>
-        ))}
-      </ul>
-    </>
+    <ul className="m-0 flex list-none flex-col gap-3 p-0">
+      {blockers.map((b) => (
+        <li key={b.worktree}>
+          <Card>
+            <div className="flex flex-col gap-1">
+              <span className="font-semibold">{b.agent}</span>
+              <span className="font-mono text-xs break-all text-ink-sub">{b.worktree}</span>
+              {b.uncommitted.length > 0 && (
+                <>
+                  <span className="text-xs text-ink-sub">未コミットのファイル</span>
+                  <ul className="m-0 flex list-none flex-col p-0 font-mono text-xs">
+                    {b.uncommitted.map((file) => (
+                      <li key={file} className="break-all">
+                        {file}
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
+              {b.unpushed > 0 && <span className="text-xs">未 push のコミット {b.unpushed} 件</span>}
+              {b.submodules && <span className="text-xs">{submoduleWarning}</span>}
+            </div>
+          </Card>
+        </li>
+      ))}
+    </ul>
   );
 }

@@ -1,4 +1,6 @@
 // git と gh のコマンドを呼ぶ infra。
+import { lstat, readdir } from "node:fs/promises";
+import path from "node:path";
 import type * as appoutcome from "../../app/outcome/service";
 import type * as apptask from "../../app/task/git";
 import * as branch from "../../domain/branch/branch";
@@ -8,6 +10,7 @@ import type * as outcome from "../../domain/outcome/outcome";
 import type * as sandbox from "../../domain/sandbox/sandbox";
 import { trimSpace } from "../../domain/strings";
 import * as task from "../../domain/task/task";
+import { code } from "../filestore/files";
 import * as proc from "../proc/proc";
 import { exitStatus, withTimeout } from "../proc/proc";
 import * as outcomeImpl from "./outcome";
@@ -32,7 +35,11 @@ export class Git implements apptask.Git, appoutcome.Git {
   }
 
   async fetch(repoDir: fspath.Abs, signal?: AbortSignal): Promise<void> {
-    await run(["-C", repoDir.toString(), "fetch", "--no-write-fetch-head", remote], withTimeout(signal, fetchTimeout));
+    // サブモジュールは取りに行かない(取りに行くと、その中の設定のコマンドが動く)
+    const args = ["-C", repoDir.toString(), "fetch", "--no-write-fetch-head", "--no-recurse-submodules", remote];
+    const s = withTimeout(signal, fetchTimeout);
+    await this.rejectLinkedRefs(repoDir, s);
+    await run(args, s);
   }
 
   // defaultBranch は origin/HEAD を見て、分からなければ gh に聞く。どちらもだめなら NotFoundError を投げる。
@@ -43,9 +50,11 @@ export class Git implements apptask.Git, appoutcome.Git {
         signal,
       );
       return branch.newName(trimPrefix(trimSpace(out), `${remote}/`));
-    } catch {
+    } catch (e) {
       // 取り消されたら gh に聞かずに、取り消しのエラーで終わる
       if (signal?.aborted) throw signal.reason;
+      // git を流さなかった理由は、そのまま届ける
+      if (e instanceof ConflictError) throw e;
     }
     let out: string;
     try {
@@ -89,12 +98,14 @@ export class Git implements apptask.Git, appoutcome.Git {
   }
 
   // addDetachedWorktree は origin/<base> から detached の worktree を作る。
+  // リンクがあると次の switchCreate も片付けも断られて残るので、何も作らないうちに断る。
   async addDetachedWorktree(
     repoDir: fspath.Abs,
     path: fspath.Abs,
     base: branch.Name,
     signal?: AbortSignal,
   ): Promise<void> {
+    await this.rejectLinkedRefs(repoDir, signal);
     await run(
       ["-C", repoDir.toString(), "worktree", "add", "--detach", path.toString(), `${remote}/${base.toString()}`],
       signal,
@@ -102,12 +113,14 @@ export class Git implements apptask.Git, appoutcome.Git {
   }
 
   async switchCreate(worktree: fspath.Abs, b: branch.Name, signal?: AbortSignal): Promise<void> {
+    await this.rejectLinkedRefs(worktree, signal);
     await run(["-C", worktree.toString(), "switch", "-c", b.toString()], signal);
   }
 
   // undoSwitchCreate は worktree を今のコミットのまま detached にして、b を消す。
   // HEAD が b と同じコミットを指したまま残るので、b を消してもコミットは失わない。
   async undoSwitchCreate(worktree: fspath.Abs, b: branch.Name, signal?: AbortSignal): Promise<void> {
+    await this.rejectLinkedRefs(worktree, signal);
     const head = await run(["-C", worktree.toString(), "symbolic-ref", "HEAD"], signal);
     const got = trimSpace(head);
     if (got !== `refs/heads/${b.toString()}`) {
@@ -119,6 +132,7 @@ export class Git implements apptask.Git, appoutcome.Git {
 
   // detach は worktree を origin/<base> の detached に戻す(switchCreate で作ったブランチを外し、消せるようにする)。
   async detach(worktree: fspath.Abs, base: branch.Name, signal?: AbortSignal): Promise<void> {
+    await this.rejectLinkedRefs(worktree, signal);
     await run(["-C", worktree.toString(), "switch", "--detach", `${remote}/${base.toString()}`], signal);
   }
 
@@ -126,7 +140,8 @@ export class Git implements apptask.Git, appoutcome.Git {
   async dirtiness(worktree: fspath.Abs, signal?: AbortSignal): Promise<task.Dirtiness> {
     const uncommitted = await uncommittedFiles(worktree, signal);
     const unpushed = await countUnpushed(worktree, "HEAD", signal);
-    return new task.Dirtiness({ uncommitted, unpushed });
+    const submodules = await hasFilledSubmodule(worktree, signal);
+    return new task.Dirtiness({ uncommitted, unpushed, submodules });
   }
 
   // branchDirtiness は worktree が無いときに、本体の checkout で b のコミットのうち origin のどこにも無いものを数える。
@@ -139,7 +154,9 @@ export class Git implements apptask.Git, appoutcome.Git {
     return new task.Dirtiness({ uncommitted: [], unpushed });
   }
 
+  // --force が無いと、git は消す前に中のリポの status を見る(その中の設定のコマンドが動く)。
   async removeWorktree(repoDir: fspath.Abs, path: fspath.Abs, force: boolean, signal?: AbortSignal): Promise<void> {
+    await this.rejectLinkedRefs(repoDir, signal);
     const args = ["-C", repoDir.toString(), "worktree", "remove"];
     if (force) args.push("--force");
     await run([...args, path.toString()], signal);
@@ -148,6 +165,7 @@ export class Git implements apptask.Git, appoutcome.Git {
   // pruneWorktrees はディレクトリが無くなった worktree の登録を消す。.git/worktrees の登録だけを変え、本体のファイルとブランチには触れない。
   // 同じリポの、ほかの消えた worktree の登録も一緒に消える。
   async pruneWorktrees(repoDir: fspath.Abs, signal?: AbortSignal): Promise<void> {
+    await this.rejectLinkedRefs(repoDir, signal);
     await run(["-C", repoDir.toString(), "worktree", "prune"], signal);
   }
 
@@ -159,6 +177,7 @@ export class Git implements apptask.Git, appoutcome.Git {
     base: branch.Name,
     signal?: AbortSignal,
   ): Promise<boolean> {
+    await this.rejectLinkedRefs(repoDir, signal);
     if (b.equals(base)) return false;
     if (!(await localBranchExists(repoDir, b, signal))) return false;
     // タグなど同名の ref と取り違えないよう、完全な ref 名で比べる
@@ -184,6 +203,7 @@ export class Git implements apptask.Git, appoutcome.Git {
 
   // deleteBranch は取り込み済みかを見ずに b を消す。b がすでに無ければ何もしない。
   async deleteBranch(repoDir: fspath.Abs, b: branch.Name, signal?: AbortSignal): Promise<void> {
+    await this.rejectLinkedRefs(repoDir, signal);
     if (!(await localBranchExists(repoDir, b, signal))) return;
     await run(["-C", repoDir.toString(), "branch", "-D", b.toString()], signal);
   }
@@ -198,6 +218,7 @@ export class Git implements apptask.Git, appoutcome.Git {
       r = await execGit({}, args, withTimeout(signal, gitDirsTimeout));
     } catch (e) {
       if (signal?.aborted) throw signal.reason;
+      if (e instanceof ConflictError) throw e;
       console.error("git の置き場を引けません", { args, err: errorText(e) });
       throw new ConflictError(`git ディレクトリを取得できません: ${errorText(e)}`, { cause: e });
     }
@@ -208,6 +229,17 @@ export class Git implements apptask.Git, appoutcome.Git {
       throw new ConflictError(`git ディレクトリを取得できません: ${reason}`);
     }
     return { gitDir: fspath.newAbs(gitDir), commonDir: fspath.newAbs(commonDir) };
+  }
+
+  // rejectLinkedRefs は、参照とその記録を置く所にリンクがあれば投げる。git はリンクの先にも書き、消すときは先の記録も消す。dir は本体か worktree。
+  // 見てから git を流すまでに置かれたリンクは防げない。
+  private async rejectLinkedRefs(dir: fspath.Abs, signal?: AbortSignal): Promise<void> {
+    const { gitDir, commonDir } = await this.gitDirs(dir, signal);
+    const places = [commonDir.join("logs"), commonDir.join("refs"), commonDir.join("packed-refs"), gitDir.join("logs")];
+    for (const p of new Set(places.map((place) => place.toString()))) {
+      if (await hasLink(p, signal))
+        throw new ConflictError(`${rewritten}(logs、refs、packed-refs のどれかがリンクか、中にリンクがあります)`);
+    }
   }
 
   // 以下、本体は outcome.ts にある。
@@ -266,7 +298,7 @@ export async function runEnv(
   try {
     r = await execGit(env, args, signal);
   } catch (e) {
-    if (signal?.aborted) throw e;
+    if (signal?.aborted || e instanceof ConflictError) throw e;
     throw new Error(`git ${args.join(" ")}: ${errorText(e)}: `, { cause: e });
   }
   if (r.code !== 0) {
@@ -277,12 +309,47 @@ export async function runEnv(
 
 // execGit は git を実行して、標準出力、標準エラー、終了コードをそのまま返す。
 // 子が出力を持ったまま残っても、proc の run が 2 秒で待つのをやめて成功として返す。
-function execGit(
+async function execGit(
   env: Readonly<Record<string, string>>,
   args: readonly string[],
   signal?: AbortSignal,
 ): Promise<proc.RunResult> {
+  // 本体の .git に commondir があると、git は別の置き場の設定を読む。worktree の .git はファイルなので当たらない
+  const dir = args.includes("-C") ? args[args.indexOf("-C") + 1] : undefined;
+  if (dir !== undefined && (await lstatIfAny(path.join(dir, ".git", "commondir")))) {
+    throw new ConflictError(`${rewritten}(commondir があります)`);
+  }
   return proc.run("git", args, { env, signal });
+}
+
+const rewritten = "リポジトリの本体の .git が書き換えられています";
+
+// lstatIfAny は p が無ければ undefined を返す。確かめられなければ投げる(文にパスを載せない)。
+async function lstatIfAny(p: string) {
+  try {
+    return await lstat(p);
+  } catch (e) {
+    if (code(e) === "ENOENT" || code(e) === "ENOTDIR") return undefined;
+    return unreadable(e);
+  }
+}
+
+// unreadable は置き場を確かめられないことを投げる。
+function unreadable(e: unknown): never {
+  throw new ConflictError("リポジトリの本体の .git を確かめられません", { cause: e });
+}
+
+// hasLink は p 自身か、その下にリンクがあるかを返す。リンクはたどらない。
+async function hasLink(p: string, signal?: AbortSignal): Promise<boolean> {
+  signal?.throwIfAborted();
+  const st = await lstatIfAny(p);
+  if (!st?.isDirectory()) return st?.isSymbolicLink() ?? false;
+  // 並んで動く git が空のフォルダを消すことがあるので、無くなっていれば空とみなす
+  const entries = await readdir(p).catch((e: unknown) => (code(e) === "ENOENT" ? [] : unreadable(e)));
+  for (const entry of entries) {
+    if (await hasLink(path.join(p, entry), signal)) return true;
+  }
+  return false;
 }
 
 function trimPrefix(s: string, prefix: string): string {
@@ -302,9 +369,32 @@ async function showRef(repoDir: fspath.Abs, ref: string, signal?: AbortSignal): 
 
 // uncommittedFiles は worktree の未コミットの変更を、git status --porcelain の行で返す。
 // エージェントの git add や commit とぶつからないよう、index のロックを取らせない(取ると index の更新時刻を書き直す)。
+// サブモジュールの中は見ない(見ると、その中の設定のコマンドが動く)。指すコミットの変化は出る。
 export async function uncommittedFiles(worktree: fspath.Abs, signal?: AbortSignal): Promise<string[]> {
-  const status = await run(["--no-optional-locks", "-C", worktree.toString(), "status", "--porcelain"], signal);
+  const args = ["--no-optional-locks", "-C", worktree.toString(), "status", "--porcelain", "--ignore-submodules=dirty"];
+  const status = await run(args, signal);
   return status.split("\n").filter((line) => line !== "");
+}
+
+// hasFilledSubmodule は中身のあるサブモジュールがあるかを、フォルダの一覧だけで見る。分からなければ true(注意を出す側)。
+async function hasFilledSubmodule(worktree: fspath.Abs, signal?: AbortSignal): Promise<boolean> {
+  try {
+    const index = await run(["-C", worktree.toString(), "ls-files", "--stage", "-z"], signal);
+    for (const entry of index.split("\0")) {
+      if (!entry.startsWith("160000 ")) continue;
+      const names = await readdir(worktree.join(entry.slice(entry.indexOf("\t") + 1)).toString()).catch(
+        (e: unknown) => {
+          if (code(e) === "ENOENT") return [];
+          throw e;
+        },
+      );
+      if (names.length > 0) return true;
+    }
+    return false;
+  } catch {
+    if (signal?.aborted) throw signal.reason;
+    return true;
+  }
 }
 
 // countUnpushed は rev のコミットのうち、origin のどこにも無いものを数える。

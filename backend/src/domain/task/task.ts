@@ -299,22 +299,22 @@ export class Task {
     return this.agents.map((a) => a.worktree);
   }
 
-  // clean でない worktree を worktrees の順に返す。
+  // 閉じる前に知らせる worktree(clean でないか、中身のあるサブモジュールがある)を worktrees の順に返す。
   // d は worktree のディレクトリごとの状況で、キーは fspath.Abs の toString()。
   blockers(d: ReadonlyMap<string, Dirtiness>): readonly Blocker[] {
     const blockers: Blocker[] = [];
     for (const w of this.worktrees()) {
       const dirt = d.get(w.dir.toString()) ?? zeroDirtiness;
-      if (!dirt.isClean()) {
+      if (!dirt.isClean() || dirt.submodules) {
         blockers.push({ name: w.name, worktree: w.dir, dirtiness: dirt });
       }
     }
     return blockers;
   }
 
-  // blockers があれば ConflictError を投げる。d のキーは fspath.Abs の toString()。
+  // clean でない worktree があれば ConflictError を投げる。d のキーは fspath.Abs の toString()。
   requireClosable(d: ReadonlyMap<string, Dirtiness>): void {
-    const blockers = this.blockers(d);
+    const blockers = this.blockers(d).filter((b) => !b.dirtiness.isClean());
     const first = blockers[0];
     if (first === undefined) return;
     throw new ConflictError(
@@ -380,9 +380,13 @@ export class Dirtiness {
   readonly uncommitted: readonly string[];
   readonly unpushed: number;
 
-  constructor(init: { readonly uncommitted?: readonly string[]; readonly unpushed?: number }) {
+  // 中身のあるサブモジュールがある。その中の変更は確かめていない(isClean には入れない)。
+  readonly submodules: boolean;
+
+  constructor(init: { uncommitted?: readonly string[]; unpushed?: number; submodules?: boolean }) {
     this.uncommitted = init.uncommitted ?? [];
     this.unpushed = init.unpushed ?? 0;
+    this.submodules = init.submodules ?? false;
   }
 
   isClean(): boolean {

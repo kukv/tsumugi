@@ -8,7 +8,7 @@ import { CheckboxGroup } from "../../ui/CheckboxGroup";
 import { ErrorState } from "../../ui/ErrorState";
 import { ErrorText } from "../../ui/ErrorText";
 import { Sheet } from "../../ui/Sheet";
-import { closeCheckQuery } from "../task/closeCheck";
+import { closeCheckQuery, hasChanges } from "../task/closeCheck";
 import { agentLabel } from "./agentStatus";
 import { closeRows } from "./closeWorkspace";
 import { useCloseTasks, useCloseWorkspace } from "./useWorkspaceActions";
@@ -47,7 +47,7 @@ function CloseWorkspaceContent({
   const rows = closeRows(tasks, blockers);
   const closable = rows.filter((r) => r.closable);
   // 調べ終えて、変更が残っていたタスク
-  const isDirty = (t: TaskView) => (blockers[t.id]?.length ?? 0) > 0;
+  const isDirty = (t: TaskView) => blockers[t.id]?.some(hasChanges) ?? false;
   const dirty = tasks.filter(isDirty);
   const removable = rows.every((r) => r.closable || (discard && isDirty(r.task)));
   const failedCheck = checks.find((c) => c.isError);
@@ -90,6 +90,11 @@ function CloseWorkspaceContent({
                             ))}
                           </ul>
                         )}
+                        {row.notes.map((note) => (
+                          <span key={note} className="text-xs">
+                            {note}
+                          </span>
+                        ))}
                         {working.map((a) => (
                           <span key={a.id} className="text-xs text-ink-sub">
                             {agentLabel(a)} が作業中です。削除すると停止します

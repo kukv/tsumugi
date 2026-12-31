@@ -196,7 +196,9 @@ describe("TestBlockerView", () => {
     const blockers = tk.blockers(new Map([[a.worktree.toString(), new task.Dirtiness({ unpushed: 2 })]]));
 
     const got = blockerViews(blockers);
-    expect(got).toEqual([{ agent: "tsumugi", worktree: a.worktree.toString(), uncommitted: [], unpushed: 2 }]);
+    expect(got).toEqual([
+      { agent: "tsumugi", worktree: a.worktree.toString(), uncommitted: [], unpushed: 2, submodules: false },
+    ]);
   });
 });
 
