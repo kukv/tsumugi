@@ -138,8 +138,8 @@ export class Service implements RemoteSwitch {
   // 手でコードを入れてつないでいる数。その間、同じ相手には自動でつなぎに行かない
   private readonly manual = new Map<remote.Fingerprint, number>();
   // 許可の保存中に断った相手。記録が消えるまで、覚えていないのと同じに扱う。
-  // 消せなければ、アプリを終えるまで残す(stop では消さない)
-  private readonly distrusted = new Set<remote.Fingerprint>();
+  // 消せなければ、アプリを終えるまで残す(stop では消さない)。値は、最後に断ったときの印
+  private readonly distrusted = new Map<remote.Fingerprint, symbol>();
   // 相手ごとの、断った回数。断る前に始めた接続を見分ける
   private readonly rejections = new Map<remote.Fingerprint, number>();
   // コードは 1 回しか使えず、作り直すと閉じるので、1 つだけ
@@ -308,11 +308,13 @@ export class Service implements RemoteSwitch {
   // 許可の保存中に断った。その場で覚えていない扱いにして接続を全部閉じ、記録を役ごと消す。reject しない。
   private distrust(fingerprint: remote.Fingerprint): Promise<void> {
     this.rejections.set(fingerprint, (this.rejections.get(fingerprint) ?? 0) + 1);
-    this.distrusted.add(fingerprint);
+    const mark = Symbol();
+    this.distrusted.set(fingerprint, mark);
     // 走っている保存の後ろに並ぶ。このあとオフにしても、錠を外す前に消える
     const removal = this.keeper.remove(fingerprint).then(
       () => {
-        this.distrusted.delete(fingerprint);
+        // あとでもう一度断っていれば、その消去が外す
+        if (this.distrusted.get(fingerprint) === mark) this.distrusted.delete(fingerprint);
       },
       (e: unknown) => console.warn("リモート接続の相手の記録を消せません", { err: errorText(e) }),
     );

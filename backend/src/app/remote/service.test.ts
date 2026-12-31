@@ -2274,6 +2274,44 @@ describe("許可の保存中に断る", () => {
     expect(a.transport.dials).toBe(dials);
   });
 
+  test("1 回目の断りの記録が消えても、2 回目の断りは、記録が消えるまで覚えていないまま", async () => {
+    const a = pc("a");
+    const b = pc("b");
+    const c = pc("c");
+    // 覚えた相手がもう 1 台いて、a は待ち受けたまま
+    await join(c, a, await issue(a));
+    const gates = { save1: new Gate(), remove1: new Gate(), save2: new Gate(), remove2: new Gate() };
+    await start(b, a, await issue(a));
+    a.store.repository.saveGate = gates.save1;
+    const first = requestOf(a).id;
+    const approved1 = a.service.approve(first);
+    approved1.catch(() => {});
+    await settle();
+    // 次のコードの用意は、1 回目の保存と消去の間に並ぶ
+    const issuing = a.service.issueCode();
+    await settle();
+    a.service.reject(first);
+    a.store.repository.saveGate = gates.remove1;
+    gates.save1.open();
+    await issuing;
+    await start(b, a, remote.parseCode(a.service.status().code!));
+    const second = requestOf(a).id;
+    const approved2 = a.service.approve(second);
+    approved2.catch(() => {});
+    await settle();
+    a.service.reject(second);
+    a.store.repository.saveGate = gates.save2;
+    gates.remove1.open();
+    await settle();
+    a.store.repository.saveGate = gates.remove2;
+    gates.save2.open();
+    await settle();
+    const { conn, received } = await helloAs(b, a);
+    expect([received, conn.isClosed]).toEqual([[], true]);
+    gates.remove2.open();
+    await fails(approved2, gone);
+  });
+
   // 断った相手とはつながらず、記録も残らない
   async function expectNever(a: PC, b: PC) {
     await clock.advance(10 * 60_000);
