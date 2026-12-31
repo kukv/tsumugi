@@ -11,6 +11,9 @@ export const queryKeys = {
   suggestedRepoRoot: ["suggested-repo-root"],
   location: (path: string) => ["location", path],
   policy: (workspace: string) => ["policy", workspace],
+  // 全部の相手の分
+  allRemoteTasks: ["remote-tasks"],
+  remoteTasks: (peerId: string) => ["remote-tasks", peerId],
   // 全部のタスクの分
   closeChecks: ["close-check"],
   closeCheck: (taskId: string) => ["close-check", taskId],

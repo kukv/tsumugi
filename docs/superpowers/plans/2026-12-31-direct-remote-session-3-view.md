@@ -9,24 +9,24 @@
 
 ### 利用者向けの要約
 
-つないだ相手の PC で、どのタスクが動いていて、どれが返事待ちかを、手元の tsumugi で見られるようにする。会話も読める。見るだけで、送信、許可、質問への返答はできない（PR 4）。
+つないだ相手の PC で、どのタスクが動いていて、どれが対応待ちかを、手元の tsumugi で見られるようにする。会話も読める。見るだけで、送信、許可、質問への返答はできない（PR 4）。
 
 つなぐと、**相手からもこの PC のタスクと会話が読める**。設定がオフの人には何も変わらない。
 
 ```
  タスク
   ログイン画面の修正            ← 手元のタスク（今のまま）
-  請求書の出力        返事待ち
+  請求書の出力        対応待ち
  相手の PC: WIN-PC              ← ここから足す（つながっている間だけ）
-  在庫の集計     仕事用  返事待ち
+  在庫の集計     仕事用  対応待ち
   README の更新  個人
 ```
 
-3-1 ではタスクの行と返事待ちの印だけを出し、行は押せない。3-2 で行を選ぶとエージェントが下に出て、会話が開く。会話の見出しに PC 名の札、入力欄の場所に「WIN-PC の会話です。表示だけできます」の帯を出す。
+3-1 ではタスクの行と対応待ちの印だけを出し、行は押せない。3-2 で行を選ぶとエージェントが下に出て、会話が開く。会話の見出しに PC 名の札、入力欄の場所に「WIN-PC の会話です。表示だけできます」の帯を出す。
 
 ### 決定済み（変えない）
 
-案 A の並べ方／会話は新しいほうから 200 項目、合計 20 万字、1 文 2 万字まで／アーカイブしていない全タスクを見せる／通信の番号は 1 のまま／オフの人には何も変わらない／3-1 と 3-2 に分ける／更新後に確かめ直さない／作成と削除に `TaskChanged` を足す（3-1 に入れ、PR の本文にも書く）。
+案 A の並べ方／会話は新しいほうから 200 項目、合計 20 万字、1 文 2 万字まで／アーカイブしていない全タスクを見せる／通信の番号は 1 のまま／オフの人には何も変わらない／3-1 と 3-2 に分ける／更新後に確かめ直さない／作成と削除で、アプリの中だけの `TaskListChanged` を出す（手元の画面へは流さない。3-1 に入れ、PR の本文にも書く）。
 
 ### 決まったこと（承認のとき）
 
@@ -37,6 +37,7 @@
 5. 相手の会話に書かれた外の画像を自動で読みに行かないことを、3-2 のテストで示す。
 6. 会話に書かれた秘密が相手に見えること（3-2）と、ワークスペースの名前が見えること（3-1）を、PR の本文に書く。
 7. 2-2b-3 の下ごしらえの PR が先に main に入ったら、3-1 の Task 2 の前に取り込む。
+8. 返事 1 件の本文は 80 万字まで（はじめの案は 200 万字。会話の取り直しが続くと、通数の上限に届くため）。道具の行が多い会話で古い項目が早めに省かれることを、3-2 の PR の本文に書く。一番忙しい会話でも通数の上限に届かないことを、数字で確かめる。
 
 ## 1. PR の分け方
 
@@ -63,8 +64,8 @@
 
 | 上限 | 値 | 超えたら | 理由 |
 |---|---|---|---|
-| 届く通数 | 10 秒の区切りごとに 1,000 通 | すぐ切る | 一番多い正しい使い方は、返事 1 件の 100 通（200 万字 ÷ 2 万字）と、毎秒 1 通までの `changed`、15 秒ごとの `ping`。約 9 倍の余裕がある |
-| 送る側でたまる量 | `write` のあとの `writableLength` が 8 MiB を超えたら | すぐ切る | 返事 1 件の最大は 60,065 バイト × 100 通 = 約 6.0 MB。まるごとたまっても切れない |
+| 届く通数 | 10 秒の区切りごとに 1,000 通 | すぐ切る | 一番多い正しい使い方は、`changed` のたびに会話を取り直すとき。返事 1 件は 40 通まで（80 万字 ÷ 2 万字）で、10 秒に 10 件でも 400 通。`changed` と `ping` を足しても半分に届かない |
+| 送る側でたまる量 | `write` のあとの `writableLength` が 8 MiB を超えたら | すぐ切る | 返事 1 件の最大は 60,065 バイト × 40 通 = 約 2.4 MB。まるごとたまっても切れない |
 
 - 大きさの上限を超えたときと同じく、ログは出さない（つながる前の相手は誰でも来られるので、ログを増やさせない）。
 - つながる前にも同じ通数の上限を掛ける。今は、照合前に知らない種類の通信を時間切れまで送り続けられる。
@@ -81,15 +82,17 @@ hello に足す      "operations":["tasks"]           3-2 で "timeline" を足�
 頼む              {"type":"request","id":1,"operation":"tasks"}
                   {"type":"request","id":2,"operation":"timeline","agent":"<ID>"}
 返す              {"type":"response","id":1,"body":"<JSON の一部>","last":false}
-断る              {"type":"refused","id":1,"reason":"unsupported|not_found|busy|failed"}
+断る              {"type":"refused","id":1,"reason":"unsupported|busy|failed"}
 変わった          {"type":"changed","operation":"tasks"}
                   {"type":"changed","operation":"timeline","agent":"<ID>"}
 ```
 
 - `body` は UTF-16 で 20,000 字ずつ。日本語、絵文字、制御文字など 7 種で計り、最大 60,065 バイトで 64 KiB に収まった。
-- 頼む側: 1 台につき 1 件ずつ順に頼む。**30 秒のあいだ何も届かなければ**諦める（1 通届くたびに延ばすので、遅い回線で大きい返事を捨てない）。つないだ本文が 200 万字を超えたら失敗にする。遅れた返事は `id` で捨てる。
-- 答える側: 1 件ずつ答え、途中に来た頼みは `busy`。本文が 200 万字を超えるなら、会話は古い項目を減らし、一覧は `failed`。
+- 頼む側: 1 台につき 1 件ずつ順に頼む。**30 秒のあいだ何も届かなければ**諦める（1 通届くたびに延ばすので、遅い回線で大きい返事を捨てない）。つないだ本文が 80 万字を超えたら失敗にする。遅れた返事は `id` で捨てる。
+- 取り直しは、前の取り直しが終わるまで次を始めない。その間に来た `changed` は 1 回の取り直しにまとめる（遅い回線で積み重ならないように）。
+- 答える側: 1 件ずつ答え、途中に来た頼みは `busy`。本文が 80 万字を超えるなら、会話は古い項目を減らし、一覧は `failed`。
 - `changed` は中身を載せず、1 秒ぶんを 1 通にまとめる。送るのは、一度 `tasks` を取った相手と、最後に `timeline` を取った 1 体の分だけ。
+- 届いた一覧のタスクは全部で 2,000 件まで（超えたら「タスクが多すぎて表示できません」）。ID は UTF-16 で 128 文字まで。届いた `changed` を画面へ伝えるのは 1 秒に 1 回までで、間に届いた分は 1 秒後に 1 回伝える。
 - `operations` が無い、配列でない、知らない値を含むときは、知っている値だけを残す（切らない）。`reason` が知らない値なら `failed`。
 - 扱うのは `open` のときだけ。許可を待つ間に届いた `request` には答えない。
 - `hello` は、一番長い名前（日本語 255 文字）で今 807 バイト、`tasks` を足して 830 バイト、もう 2 つ足しても 848 バイト（計測済み）。1 KiB に収まる。同じことをテストにする。
@@ -111,11 +114,13 @@ hello に足す      "operations":["tasks"]           3-2 で "timeline" を足�
 
 | | 渡す | 渡さない |
 |---|---|---|
-| 一覧 | ワークスペースの表示名、タスクの ID と表示名、エージェントの ID・役割・名前・表示名・状態・クローズ済みか | パス、リポ、ブランチ、モデル、使用率、設定、方針、成果、アーカイブ済み、動かしているサブエージェントとプロセス |
+| 一覧 | ワークスペースの表示名、タスクの ID と表示名、エージェントの ID・役割・状態・クローズ済みか | エージェントの名前（リポのフォルダ名から付く）と表示名、パス、リポ、ブランチ、モデル、使用率、設定、方針、成果、アーカイブ済み、動かしているサブエージェントとプロセス |
 | 発言 | 時刻、話し手、本文、送り手、宛先、送れなかった理由、添付の名前 | 発言の ID、書き直せるか、添付の ID・大きさ・中身 |
 | 作業 | 道具の名前と表示名、入力の要約 200 字、結果の 1 行目 200 字、成否、相手と本文 | 入出力の全体 |
 | 許可確認と質問 | 道具名、入力の要約 2,000 字、状態、質問・選択肢・答え | 許可確認の ID、入力の全体 |
 | そのほか | エラー、圧縮とクリアの目印 | |
+
+3-2 でエージェントの名前を見せてよいかは、利用者に確かめる。
 
 **弱い点**: 本文やコマンドに書かれたパスや秘密は、そのまま相手に見える。`RemoteDialog` の説明に「会話に書かれた内容はそのまま見えます」と書く（3-2）。
 
@@ -153,8 +158,8 @@ hello に足す      "operations":["tasks"]           3-2 で "timeline" を足�
 
 **Task 1: 通信とタスクの形（domain）** — `domain/remote/protocol.ts`、新しい `parts.ts`、`tasks.ts`、入口 `remote.ts`
 - `Message` に `request`、`response`、`refused`、`changed`。`hello` に `operations: readonly Operation[]`。
-- `parts.ts`: `partLength = 20_000`、`split(text)`、`Parts`（つなぐ。200 万字を超えたら `ConflictError`）。
-- `tasks.ts`: `SharedAgent { id, role, name, title, status | "unknown", closed }`、`SharedTask { id, title, agents }`、`SharedWorkspace { title, tasks }`、`shareTasks`、`formatTasks`、`parseTasks`。届いた名前からは見えない文字を除き、200 文字で切る。知らない状態は `"unknown"`。
+- `parts.ts`: `partLength = 20_000`、`split(text)`、`Parts`（つなぐ。80 万字を超えたら `ConflictError`）。
+- `tasks.ts`: `SharedAgent { id, role, status | "unknown", closed }`、`SharedTask { id, title, agents }`、`SharedWorkspace { title, tasks }`、`shareTasks`、`formatTasks`、`parseTasks`。届いた名前からは見えない文字を除き、200 文字で切る。知らない状態は `"unknown"`。
 - `remote.Request`（許可を待つ要求）は使用済みなので、同じ名前の型は作らない。
 - テスト: 5 節の渡さない項目が JSON に出ない／知らない項目・種類・状態で壊れない／形が違うときの文と `cause` に中身が入らない／`hello` が 1 KiB に収まる／分けてつなぐと元に戻る（片割れのサロゲートも）。
 
@@ -163,8 +168,8 @@ hello に足す      "operations":["tasks"]           3-2 で "timeline" を足�
 - `Catalog { workspaces(), tasks(), status(id) }`。`Service.tasks(fingerprint)`、`Service.publish(e)`。
 - `Link` に `tell(m)` と `LinkDeps.onMessage(m)`、`onHello(name, operations)`。
 - イベント `RemoteTasksChanged { peer }`。`Event` を網羅する `attention/watcher.ts` と `main/publisher.ts` にも足す。
-- タスクの作成と削除で `TaskChanged` を発行する。手元のほかの画面もこれで取り直すが、見た目は変わらない。
-- テスト: 答え、`busy`、`unsupported`、`failed`／30 秒の無応答と、届くたびに延びること／遅れた返事を捨てる／切断とオフで、待っている頼みがすぐ終わる／1 秒ぶんの `changed` が 1 通になる／一度も取っていない相手には `changed` を送らない／許可の前の `request` に答えない／前の版の相手に 1 通も頼まない／作成と削除で `TaskChanged` が 1 回ずつ出る。
+- タスクの作成と削除で `TaskListChanged`（アプリの中だけ）を発行する。手元の画面へは流さないので、届く知らせは今と同じ。
+- テスト: 答え、`busy`、`unsupported`、`failed`／30 秒の無応答と、届くたびに延びること／遅れた返事を捨てる／切断とオフで、待っている頼みがすぐ終わる／1 秒ぶんの `changed` が 1 通になる／一度も取っていない相手には `changed` を送らない／許可の前の `request` に答えない／前の版の相手に 1 通も頼まない／作成と削除で `TaskListChanged` が 1 回ずつ出る。
 
 **Task 3: 契約と配線** — `rpc/schema.ts`、`rpc/views.ts`、`main/{compose,service,views,publisher}.ts`、`rpc.test.ts`、`frontend/src/api/`、新しい `main/remotetasks.test.ts`
 - `remoteTasks({ peerId }) → RemoteWorkspaceView[]`、message `remoteTasksChanged { peerId }`、`RemoteView.peers[].canListTasks`。
@@ -172,7 +177,7 @@ hello に足す      "operations":["tasks"]           3-2 で "timeline" を足�
 - テスト: 2 台を組み、偽の `Transport` と本物の `Tls` の両方で、一覧が見え、状態の変化が届き、切ると読めなくなる。ログとファイルに、届いたタスク名が出ない。オフでは何も送らない。
 
 **Task 4: 画面** — 新しい `features/remote/RemoteTasks.tsx`（Story とテスト）、`useRemoteTasks.ts`、`Sidebar.tsx`、`useAgentEvents.ts`、`queryKeys.ts`、`RemoteDialog.tsx`、`RemoteRequest.tsx`
-- 状態ごとの表示: 読み込み中、0 件「まだありません」、失敗、前の版「相手の tsumugi では使えません」、返事待ち（読み上げは「相手の PC で返事待ち」）、「状態不明」。
+- 状態ごとの表示: 読み込み中、0 件「まだありません」、失敗、前の版「相手の tsumugi では使えません」、対応待ち（読み上げは「相手の PC で対応待ち」）、「状態不明」。
 - 行はボタンにしない。いなくなった相手のクエリは `removeQueries` で捨てる。
 - 失敗の文: 「相手の PC とつながっていません」「相手の PC から返事がありません」「相手の PC で読み込めませんでした」。
 - 説明文の「できるのは、つながったことの確認だけです」を「つなぐと、互いのタスクの一覧が見えます」に直す。
@@ -183,11 +188,11 @@ hello に足す      "operations":["tasks"]           3-2 で "timeline" を足�
 
 **Task 1: 会話の形（domain）** — 新しい `domain/remote/timeline.ts`
 - `SharedItem`（7 種類と `unsupported`）、`SharedTimeline { omitted, items }`。200 項目、合計 20 万字、1 文 2 万字。文字はコードポイントで数え、切った末尾に「…（以下略）」。最低 1 項目は残す。作業は道具 100 件か 50,000 字ごとに分ける。
-- テスト: 上限の境目、長すぎる 1 項目、渡さない項目が出ない、知らない種類は `unsupported`、道具だけの長い会話でも JSON が 200 万字に収まる。
+- テスト: 上限の境目、長すぎる 1 項目、渡さない項目が出ない、知らない種類は `unsupported`、道具だけの長い会話でも JSON が 80 万字に収まる。
 
 **Task 2: 手順と契約** — `exchange.ts`、`catalog.ts`、`service.ts`、`rpc/*`、`main/*`
 - `Service.timeline(fingerprint, agentId)`、`RemoteTimelineChanged { peer, agent }`、`remoteTimeline({ peerId, agentId }) → { omitted, items }`、`remoteTimelineChanged`、`canReadTimeline`、`ItemKind` に `"unsupported"`。
-- アーカイブ済みのタスクのエージェントは `not_found`（ID を知っていても読めない）。
+- アーカイブ済みのタスクのエージェントは `not_found`（ID を知っていても読めない）。断る理由の `not_found` は、ここで足す。
 
 **Task 3: 画面** — `RemoteTasks.tsx`（行をボタンにし、エージェントを出す）、新しい `RemoteConversation.tsx`、`TimelineItem` と `PermissionCard` と `QuestionCard` に `readOnly`、`useViewing`
 - 操作のボタンは、押せない形で並べず、出さない。相手の会話を開いている間は、手元の右の欄を出さない。選んだ相手の会話は保存しない。

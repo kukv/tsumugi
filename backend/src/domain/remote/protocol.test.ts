@@ -16,6 +16,7 @@ describe("parseMessage", () => {
       type: "hello",
       protocols: [1, 2],
       name: "pc",
+      operations: [],
     });
     expect(parse({ type: "ping", later: 1 })).toEqual({ type: "ping" });
   });
@@ -94,6 +95,97 @@ describe("parseMessage", () => {
   // 「接続中」は一覧の行が足す語なので、名前に含まれていても書き換えない
   test("相手の名前に「接続中」があっても、そのまま持つ", () => {
     expect(parse({ type: "hello", protocols: [1], name: "pc 接続中" })).toMatchObject({ name: "pc 接続中" });
+  });
+});
+
+describe("タスクと会話のやり取りの 1 通", () => {
+  test("頼み、返事、断り、変わった、を読み、知らない項目を落とす", () => {
+    expect(parse({ type: "request", id: 0, operation: "tasks", later: 1 })).toEqual({
+      type: "request",
+      id: 0,
+      operation: "tasks",
+    });
+    expect(parse({ type: "response", id: 1, body: "[", last: false, later: 1 })).toEqual({
+      type: "response",
+      id: 1,
+      body: "[",
+      last: false,
+    });
+    expect(parse({ type: "refused", id: 2, reason: "busy", later: 1 })).toEqual({
+      type: "refused",
+      id: 2,
+      reason: "busy",
+    });
+    expect(parse({ type: "changed", operation: "tasks", later: 1 })).toEqual({ type: "changed", operation: "tasks" });
+  });
+
+  test("知らない operation は通す(答える側が断る)", () => {
+    expect(parse({ type: "request", id: 1, operation: "later" })).toMatchObject({ operation: "later" });
+    expect(parse({ type: "changed", operation: "later" })).toMatchObject({ operation: "later" });
+  });
+
+  test("知らない reason は failed にする", () => {
+    for (const reason of ["unsupported", "busy", "failed"]) {
+      expect(parse({ type: "refused", id: 1, reason })).toMatchObject({ reason });
+    }
+    for (const reason of ["later", "not_found"]) {
+      expect(parse({ type: "refused", id: 1, reason })).toMatchObject({ reason: "failed" });
+    }
+  });
+
+  test("形の違う行を断り、文にも cause にも中身を入れない", () => {
+    const bad = [
+      { type: "request", operation: "tasks" },
+      { type: "request", id: "1", operation: "tasks" },
+      { type: "request", id: -1, operation: "tasks" },
+      { type: "request", id: 1.5, operation: "tasks" },
+      { type: "request", id: 2 ** 53, operation: "tasks" },
+      { type: "request", id: 1 },
+      { type: "response", id: 1, body: 1, last: true },
+      { type: "response", id: 1, body: "secret-text" },
+      { type: "response", id: -1, body: "secret-text", last: true },
+      { type: "refused", id: 1 },
+      { type: "refused", reason: "busy" },
+      { type: "changed" },
+      { type: "changed", operation: 1 },
+    ];
+    for (const value of bad) {
+      let caught: unknown;
+      try {
+        parse(value);
+      } catch (e) {
+        caught = e;
+      }
+      expect({ value, ok: caught instanceof ValidationError }).toEqual({ value, ok: true });
+      expect((caught as Error).message).toBe("入力が正しくありません: 受け取った通信の形が正しくありません");
+      expect((caught as Error).cause).toBeUndefined();
+    }
+  });
+});
+
+describe("hello の operations", () => {
+  const operations = (value: unknown) => parse({ type: "hello", protocols: [1], name: "pc", operations: value });
+
+  test("知っている値だけを、重ねずに残す", () => {
+    expect(operations(["tasks", "later", 1, null, "tasks"])).toMatchObject({ operations: ["tasks"] });
+    expect(operations(["later"])).toMatchObject({ operations: [] });
+  });
+
+  // 前の版の相手は operations を送らない
+  test("無いか配列でなければ 0 件にし、断らない", () => {
+    for (const value of [undefined, null, "tasks", 1, { tasks: true }]) {
+      expect(operations(value)).toMatchObject({ operations: [] });
+    }
+  });
+
+  test("一番長い名前を付けても、hello は 1 KiB に収まる", () => {
+    const line = JSON.stringify({
+      type: "hello",
+      protocols: remote.protocols,
+      name: "あ".repeat(255),
+      operations: remote.operations,
+    });
+    expect(Buffer.byteLength(line)).toBeLessThanOrEqual(1024);
   });
 });
 

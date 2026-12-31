@@ -1,4 +1,4 @@
-import { useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { releasePullRequestRequest } from "../features/conversation/useOutcome";
 import type { AgentEvent, OpenTarget } from "./agentEvents";
@@ -9,7 +9,7 @@ import { queryKeys } from "./queryKeys";
 const coalesceMs = 150;
 
 // イベントごとに無効にするクエリのキー。バックエンドの変更で古くなるクエリを足したらここにも足す
-function keysFor(e: Exclude<AgentEvent, { type: "open" }>): string[][] {
+function keysFor(e: Exclude<AgentEvent, { type: "open" | "remoteTasks" }>): string[][] {
   switch (e.type) {
     case "event":
       // 差分と PR はターンの中で変わるので、行ごとではなくターンの終わりに取り直す
@@ -36,6 +36,18 @@ function keysFor(e: Exclude<AgentEvent, { type: "open" }>): string[][] {
   }
 }
 
+// クエリの取得が進んでいなければ解ける
+function fetched(queryClient: QueryClient, queryKey: string[]): Promise<void> {
+  return new Promise((resolve) => {
+    if (!queryClient.isFetching({ queryKey })) return resolve();
+    const off = queryClient.getQueryCache().subscribe(() => {
+      if (queryClient.isFetching({ queryKey })) return;
+      off();
+      resolve();
+    });
+  });
+}
+
 // bun からのイベントを受けて、該当するクエリを無効にする(取り直す)。open は onOpen に渡す。シェルで 1 回だけ使う
 export function useAgentEvents(onOpen: (target: OpenTarget) => void): void {
   const { events } = useApp();
@@ -49,7 +61,22 @@ export function useAgentEvents(onOpen: (target: OpenTarget) => void): void {
   useEffect(() => {
     // キーごとに、最初のイベントから coalesceMs 後に 1 回だけ無効にする
     const timers = new Map<string, ReturnType<typeof setTimeout>>();
+    // 相手の一覧は遅い回線で届くので、進行中の取得は捨てない。変わる前の中身かもしれないので、終わってから取り直す。
+    // 待っている間の知らせは、その 1 回にまとめる
+    const waiting = new Set<string>();
+    const refetchInTurn = async (peerId: string) => {
+      if (waiting.has(peerId)) return;
+      waiting.add(peerId);
+      const queryKey = queryKeys.remoteTasks(peerId);
+      await fetched(queryClient, queryKey);
+      waiting.delete(peerId);
+      await queryClient.invalidateQueries({ queryKey }, { cancelRefetch: false });
+    };
     const off = events((e) => {
+      if (e.type === "remoteTasks") {
+        void refetchInTurn(e.peerId);
+        return;
+      }
       if (e.type === "open") {
         onOpenRef.current({ taskId: e.taskId, agentId: e.agentId, requestId: e.requestId });
         return;

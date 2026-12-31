@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { createMessageHub } from "./electrobunMessages";
 
 describe("createMessageHub", () => {
-  it("bun からのメッセージ 6 種類を、それぞれの購読者に配り、やめたら配らない", () => {
+  it("bun からのメッセージ 8 種類を、それぞれの購読者に配り、やめたら配らない", () => {
     const hub = createMessageHub();
     const payloads = {
       agentEvent: { agentId: "a1", kind: "message" },
@@ -12,6 +12,7 @@ describe("createMessageHub", () => {
       attentionOpen: { taskId: "t1", agentId: "a1", requestId: "r1" },
       windowFrame: { fullscreen: true },
       remoteChanged: {},
+      remoteTasksChanged: { peerId: "p1" },
     } as const;
     const names = Object.keys(payloads) as (keyof typeof payloads)[];
     expect(Object.keys(hub.messages).sort()).toEqual([...names].sort());

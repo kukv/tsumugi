@@ -17,7 +17,7 @@ const maxUnverified = 8;
 // 1 通の上限(改行を除くバイト数)。
 const narrowLine = 1024;
 const wideLine = 64 * 1024;
-// 区切りごとに届いてよい通数と、送る側でたまってよいバイト数。1 件の返事は最大で約 6 MB・100 通になる。
+// 区切りごとに届いてよい通数と、送る側でたまってよいバイト数。1 件の返事は最大で約 2.4 MB・40 通になる。
 const windowMs = 10_000;
 const maxLines = 1000;
 const maxBuffered = 8 * 1024 * 1024;
