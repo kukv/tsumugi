@@ -1,5 +1,6 @@
 // 画面に知らせるイベントと、その発行先の境界の型。
 import type * as agent from "../domain/agent/agent";
+import type * as remote from "../domain/remote/remote";
 import type * as task from "../domain/task/task";
 import type * as timeline from "../domain/timeline/timeline";
 
@@ -29,15 +30,33 @@ export type TaskChanged = {
   readonly task: task.ID;
 };
 
+// タスクが作られたか消えた。手元の画面は自分で取り直すので流さない。
+export type TaskListChanged = {
+  readonly type: "TaskListChanged";
+};
+
 // 別の PC とつなぐ機能の、接続コード、許可を待つ相手、つながっている相手のどれかが変わったことを表す。
 // 入れた側が相手の許可を待ち始めたときと、待つのを終えたときも出る。
 export type RemoteChanged = {
   readonly type: "RemoteChanged";
 };
 
+// つないだ相手のタスクの一覧が変わったことを表す。
+export type RemoteTasksChanged = {
+  readonly type: "RemoteTasksChanged";
+  readonly peer: remote.Fingerprint;
+};
+
 // 画面に知らせる出来事。type はイベントの型の名前。
 // 種類を足すときは、画面へ流す側(段階 6 の main/)のイベント名と、画面の無効化も合わせて足す。
-export type Event = AgentEventAppended | AgentStatusChanged | AgentActivitiesChanged | TaskChanged | RemoteChanged;
+export type Event =
+  | AgentEventAppended
+  | AgentStatusChanged
+  | AgentActivitiesChanged
+  | TaskChanged
+  | TaskListChanged
+  | RemoteChanged
+  | RemoteTasksChanged;
 
 // Publisher はイベントの発行先。保存が成功した後にだけ呼ぶ。
 export interface Publisher {

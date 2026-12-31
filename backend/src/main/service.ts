@@ -47,6 +47,7 @@ import type {
   PolicyView,
   PullRequestView,
   RemoteView,
+  RemoteWorkspaceView,
   RepoInput,
   RepoOptionView,
   SettingsView,
@@ -67,6 +68,7 @@ import {
   planUsageView,
   pullRequestView,
   remoteView,
+  remoteWorkspaceViews,
   repoOptionViews,
   taskView,
   treeView,
@@ -456,6 +458,11 @@ export class Service {
   // revokeRemote は覚えた相手を取り消す。id は一覧の相手の id。
   async revokeRemote(id: string): Promise<void> {
     await this.d.remote.revoke(remote.newFingerprint(id));
+  }
+
+  // remoteTasks はつないだ相手のタスクの一覧を相手に頼んで返す。peerId は remoteStatus の peers の id。
+  async remoteTasks(peerId: string): Promise<RemoteWorkspaceView[]> {
+    return remoteWorkspaceViews(await this.d.remote.tasks(remote.newFingerprint(peerId)));
   }
 
   // checkLocation は置き場所の候補のフォルダがあるかと、その下のリポジトリの数を返す。無いフォルダは投げない。

@@ -4,6 +4,7 @@ import * as remote from "../../domain/remote/remote";
 import { Recorder } from "../apptest/recorder";
 import { settle } from "../apptest/settle";
 import {
+  FakeCatalog,
   type FakeConn,
   FakeClock,
   FakeNetwork,
@@ -67,7 +68,9 @@ function pc(
   // 出した OS の通知の id と、窓が前にあるか
   const notified: string[] = [];
   const window = { focused: false };
+  const catalog = new FakeCatalog();
   const service = new Service({
+    catalog,
     transport,
     publisher: events,
     now: clock.now,
@@ -82,7 +85,7 @@ function pc(
   });
   if (o.started !== false) service.start();
   secrets.push(name);
-  return { host, name, store, address: remote.newAddress(host), transport, events, service, notified, window };
+  return { host, name, store, address: remote.newAddress(host), transport, events, service, notified, window, catalog };
 }
 
 type PC = ReturnType<typeof pc>;
@@ -285,7 +288,7 @@ describe("つなぐ", () => {
     expect(peer.received.map((line) => JSON.parse(line) as unknown)).toEqual([
       { type: "paired" },
       // 許可していないので、この PC の名前は渡さない
-      { type: "hello", protocols: [1], name: "" },
+      { type: "hello", protocols: [1], name: "", operations: ["tasks"] },
     ]);
     expect(a.service.status().request).toBeUndefined();
     expect(peer.conn.isClosed).toBe(true);
@@ -2981,5 +2984,230 @@ describe("相手から届く revoked", () => {
     secrets.push(made.secret);
     await fails(b.service.connect(a.address, made), refused);
     expect([names(b), records(b)]).toEqual([[a.name], 1]);
+  });
+});
+
+const notConnected = "いまの状態ではできません: 相手の PC とつながっていません";
+
+function peerOf(p: PC) {
+  const peer = p.service.status().peers[0];
+  if (peer === undefined) throw new Error("相手がいない");
+  return peer;
+}
+
+const shared = async (p: PC) => remote.shareTasks(await p.catalog.workspaces(), p.catalog.items, () => "idle");
+
+// 相手の一覧を頼む。結果は done で待つ(先に失敗しても、拾い忘れにしない)。
+function askTasks(p: PC, fingerprint = peerOf(p).fingerprint) {
+  const done = p.service.tasks(fingerprint);
+  done.catch(() => {});
+  return { done };
+}
+
+const tasksChanged = (p: PC) => p.events.events().filter((e) => e.type === "RemoteTasksChanged");
+
+const lines = (conn: FakeConn) => conn.sent.map((line) => JSON.parse(line) as { type: string });
+
+describe("相手のタスクの一覧", () => {
+  test("どちらからも相手の一覧が見え、80 万字近くは分かれて届いても元に戻る", async () => {
+    const { a, b } = await connected();
+    expect(peerOf(a).canListTasks).toBe(true);
+    for (let i = 0; remote.formatTasks(await shared(b)).length < remote.maxBodyLength - 1000; i++) {
+      // 件数の上限より先に文字数が届くように、エージェントを持たせる
+      b.catalog.add(`${payload}${i} ${"あ".repeat(80)}`, 9);
+    }
+    a.catalog.add(`${payload} a`);
+
+    expect(await askTasks(a).done).toEqual(await shared(b));
+    expect(await askTasks(b).done).toEqual(await shared(a));
+    const fromB = lines(lastLink().dialed).filter((m) => m.type === "response");
+    expect(fromB).toHaveLength(40);
+  });
+
+  test("つながっていない相手は断る", async () => {
+    const { a, b } = await connected();
+    await fails(a.service.tasks(a.transport.fingerprint(net.identities[0])), notConnected);
+    b.service.stop();
+    await settle();
+    await fails(a.service.tasks(b.transport.fingerprint(net.identities[1])), notConnected);
+  });
+
+  test.each([
+    ["相手が切る", (_: PC, b: PC) => b.service.stop()],
+    ["この PC をオフにする", (a: PC) => a.service.stop()],
+  ])("%s と、進行中と順番待ちの頼みがすぐ終わる", async (_, cut) => {
+    const { a, b } = await connected();
+    b.catalog.gate = new Gate();
+    const first = askTasks(a);
+    const second = askTasks(a);
+    await settle();
+    cut(a, b);
+    await fails(first.done, notConnected);
+    await fails(second.done, notConnected);
+    // 覚えた相手へのつなぎ直しのタイマーは、オフにして止める
+    a.service.stop();
+    b.service.stop();
+    await settle();
+    expect(clock.pending).toBe(0);
+  });
+
+  test("同じ相手の接続に置き換わると、古い接続の頼みは終わり、新しい接続で頼める", async () => {
+    const { a, b } = await connected();
+    b.catalog.gate = new Gate();
+    const first = askTasks(a);
+    const second = askTasks(a);
+    await settle();
+    await join(b, a, await issue(a));
+    await fails(first.done, notConnected);
+    await fails(second.done, notConnected);
+
+    b.catalog.gate = undefined;
+    b.catalog.add("b のタスク");
+    expect(await askTasks(a).done).toEqual(await shared(b));
+    a.service.stop();
+    b.service.stop();
+    await settle();
+    expect(clock.pending).toBe(0);
+  });
+
+  test("変化は 1 通にまとめて、頼んできた相手にだけ知らせる", async () => {
+    const { a, b } = await connected();
+    // つながったときの分は数えない
+    a.events.clear();
+    b.events.clear();
+    const task = b.catalog.add("b のタスク");
+    b.service.publish({ type: "TaskChanged", task: task.id });
+    await clock.advance(1000);
+    expect(tasksChanged(a)).toEqual([]);
+
+    await askTasks(a).done;
+    b.service.publish({ type: "RemoteChanged" });
+    await clock.advance(1000);
+    expect(tasksChanged(a)).toEqual([]);
+
+    const lead = task.members()[0];
+    if (lead === undefined) throw new Error("リードがいない");
+    const taskChanged = () => b.service.publish({ type: "TaskChanged", task: task.id });
+    const listChanged = () => b.service.publish({ type: "TaskListChanged" });
+    const statusChanged = () => b.service.publish({ type: "AgentStatusChanged", agent: lead.id, status: "working" });
+    const changed = { type: "RemoteTasksChanged", peer: peerOf(a).fingerprint } as const;
+
+    // どちらの出来事も、単独で 1 通になる
+    taskChanged();
+    await clock.advance(1000);
+    expect(tasksChanged(a)).toEqual([changed]);
+    statusChanged();
+    await clock.advance(1000);
+    expect(tasksChanged(a)).toEqual([changed, changed]);
+
+    taskChanged();
+    statusChanged();
+    await clock.advance(1000);
+    expect(tasksChanged(a)).toEqual([changed, changed, changed]);
+    listChanged();
+    await clock.advance(1000);
+    expect(tasksChanged(a)).toEqual([changed, changed, changed, changed]);
+    // b は一度も頼んでいないので、a の変化は届かない
+    a.service.publish({ type: "TaskChanged", task: task.id });
+    await clock.advance(1000);
+    expect(tasksChanged(b)).toEqual([]);
+  });
+
+  test("一覧を頼んでいない相手には、changed を送らない", async () => {
+    const a = pc("a");
+    const b = pc("b");
+    await join(b, a, await issue(a));
+    const toB = lastLink().accepted;
+    const c = pc("c");
+    await join(c, a, await issue(a));
+    const toC = lastLink().accepted;
+    await askTasks(b).done;
+    b.events.clear();
+    c.events.clear();
+
+    const task = a.catalog.add("a のタスク");
+    a.service.publish({ type: "TaskChanged", task: task.id });
+    await clock.advance(1000);
+    expect(lines(toB).filter((m) => m.type === "changed")).toHaveLength(1);
+    expect(lines(toC).filter((m) => m.type === "changed")).toEqual([]);
+    expect(tasksChanged(b)).toHaveLength(1);
+    expect(tasksChanged(c)).toEqual([]);
+  });
+
+  // 画面は相手の id が同じだと取り直さないので、接続ごとに知らせる
+  describe("つながったことで、相手の一覧の取り直しを促す", () => {
+    // 1 回だけ、相手の一覧が変わった知らせのあとに出ている
+    function toldOnce(p: PC): void {
+      expect(tasksChanged(p)).toEqual([{ type: "RemoteTasksChanged", peer: peerOf(p).fingerprint }]);
+      expect(
+        p.events
+          .events()
+          .slice(-2)
+          .map((e) => e.type),
+      ).toEqual(["RemoteChanged", "RemoteTasksChanged"]);
+    }
+
+    test("初めてつながったとき", async () => {
+      const { a, b } = await connected();
+      await settle();
+      toldOnce(a);
+      toldOnce(b);
+    });
+
+    test.each<[string, () => unknown]>([
+      ["同じ相手の接続が置き換わったとき", () => {}],
+      ["切れてつなぎ直したとき", () => lastLink().dialed.close()],
+    ])("%s", async (_, cut) => {
+      const { a, b } = await connected();
+      cut();
+      await settle();
+      a.events.clear();
+      b.events.clear();
+      await join(b, a, await issue(a));
+      await settle();
+      toldOnce(a);
+      toldOnce(b);
+    });
+
+    test("置き換えで負けた接続では出ない", async () => {
+      const { a, b } = await connected();
+      a.events.clear();
+      b.events.clear();
+      // 指紋の大きいほうが出した接続は残らない
+      await join(a, b, await issue(b));
+      await settle();
+      expect(net.open).toBe(2);
+      expect(tasksChanged(a)).toEqual([]);
+      expect(tasksChanged(b)).toEqual([]);
+    });
+  });
+
+  test("許可の前の request には、許可のあとも切れたあとも答えない", async () => {
+    const a = pc("a");
+    a.catalog.add(payload);
+    const code = await issue(a);
+    const peer = await raw(a);
+    await peer.send({ type: "pair", version: 1, secret: code.secret });
+    await peer.send({ ...hello([1]), operations: ["tasks"] });
+    await peer.send({ type: "request", id: 1, operation: "tasks" });
+    expect(lines(peer.accepted).map((m) => m.type)).toEqual(["paired"]);
+    await a.service.approve(requestOf(a).id);
+    await settle();
+    expect(lines(peer.accepted).map((m) => m.type)).toEqual(["paired", "hello"]);
+
+    a.service.stop();
+    await peer.send({ type: "request", id: 2, operation: "tasks" });
+    await clock.advance(1000);
+    expect(lines(peer.accepted).map((m) => m.type)).toEqual(["paired", "hello"]);
+  });
+
+  test("前の版の相手には 1 通も頼まない", async () => {
+    const host = await rawHost(answer);
+    const b = pc("b");
+    await b.service.connect(host.address, host.code);
+    expect(peerOf(b).canListTasks).toBe(false);
+    const sent = lastLink().dialed.sent.length;
+    await fails(b.service.tasks(peerOf(b).fingerprint), "いまの状態ではできません: 相手の tsumugi では使えません");
+    expect(lastLink().dialed.sent).toHaveLength(sent);
   });
 });

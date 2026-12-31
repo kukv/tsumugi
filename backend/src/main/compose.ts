@@ -192,7 +192,8 @@ export async function compose(host: Host, sys: System): Promise<Composed> {
     agents: store.tasks(),
     timeline: store.timeline(),
     outbox: store.outbox(),
-    publisher: new Publishers([publisher, watcher]),
+    // remoteService は sessions を読むので後で作る。発行はエージェントが動いてからなので、呼ぶ時点ではもうある
+    publisher: new Publishers([publisher, watcher, { publish: (e) => remoteService.publish(e) }]),
     commands: store.commands(),
     models: store.models(),
     attachments,
@@ -235,6 +236,11 @@ export async function compose(host: Host, sys: System): Promise<Composed> {
   });
   const remoteService = new RemoteService({
     transport: sys.transport,
+    catalog: {
+      workspaces: () => store.workspaces().list(),
+      tasks: () => store.tasks().list(),
+      status: (id) => sessions.status(id),
+    },
     publisher,
     now: () => new Date(),
     // 接続コードの合言葉の元なので、暗号用の乱数にする
@@ -276,7 +282,7 @@ export async function compose(host: Host, sys: System): Promise<Composed> {
     configRoots,
     models: store.models(),
     repos: workspaceService,
-    publisher,
+    publisher: new Publishers([publisher, remoteService]),
     newTaskID: task.newID,
     newAgentID: agent.newID,
   });

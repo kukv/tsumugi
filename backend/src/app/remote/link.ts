@@ -40,6 +40,9 @@ export type Side =
   // 相手の指紋が覚えたものと同じと確かめてから使う
   | { readonly kind: "rejoin" };
 
+// つながったあとに、外へ渡す通信。
+export type ExchangeMessage = Extract<remote.Message, { type: "request" | "response" | "refused" | "changed" }>;
+
 export type LinkDeps = {
   readonly name: string; // この PC の名前
   readonly after: (ms: number, fn: () => void) => () => void;
@@ -47,8 +50,10 @@ export type LinkDeps = {
   readonly onPaired: () => void;
   // 出した側で、入れた側の hello を受けて許可を待ち始めた
   readonly onRequest: (name: string) => void;
-  // つながった
-  readonly onHello: (name: string) => void;
+  // つながった。operations は相手に頼めること
+  readonly onHello: (name: string, operations: readonly remote.Operation[]) => void;
+  // つながったあとに届いた。投げない
+  readonly onMessage: (m: ExchangeMessage) => void;
   // つながった相手が、この PC を取り消した
   readonly onRevoked: () => void;
   // 接続が終わった。1 回だけ呼ぶ。problem は、相手の行に出す文があるとき
@@ -73,8 +78,9 @@ export class Link {
   // 許可を待つ全体の上限。何か届いても延びない
   private cancelLimit: () => void = () => {};
   private cancelPing: () => void = () => {};
-  // 許可を待っている相手の名前
+  // 許可を待っている相手の名前と、頼めること
   private peerName = "";
+  private peerOperations: readonly remote.Operation[] = [];
 
   constructor(conn: Conn, side: Side, d: LinkDeps) {
     this.conn = conn;
@@ -115,7 +121,12 @@ export class Link {
   approve(): void {
     if (this.over || this.phase !== "approval") return;
     this.sendHello(this.d.name);
-    this.opened(this.peerName);
+    this.opened(this.peerName, this.peerOperations);
+  }
+
+  // つながっていれば送る。
+  tell(m: remote.Message): void {
+    if (!this.ended && this.phase === "open") this.send(m);
   }
 
   // 相手を取り消す。つながっていれば相手にも伝え、流してから切る。
@@ -197,10 +208,14 @@ export class Link {
       case "hello":
         if (m.type === "hello") this.handleHello(m);
         return;
+      // 許可の前の頼みには答えない
       case "approval":
         return;
       case "open":
         if (m.type === "revoked") this.d.onRevoked();
+        else if (m.type === "request" || m.type === "response" || m.type === "refused" || m.type === "changed") {
+          this.d.onMessage(m);
+        }
         return;
       default:
         this.phase satisfies never;
@@ -240,29 +255,30 @@ export class Link {
       this.conn.finish();
       return;
     }
-    if (this.side.kind === "joiner") return this.opened(m.name);
+    if (this.side.kind === "joiner") return this.opened(m.name, m.operations);
     if (this.side.kind === "rejoin" || this.returning) {
       if (this.returning) this.sendHello(this.d.name);
       this.keepAlive();
-      return this.opened(m.name);
+      return this.opened(m.name, m.operations);
     }
     this.peerName = m.name;
+    this.peerOperations = m.operations;
     this.phase = "approval";
     this.limit(remote.approvalMs);
     this.keepAlive();
     this.d.onRequest(m.name);
   }
 
-  private opened(name: string): void {
+  private opened(name: string, operations: readonly remote.Operation[]): void {
     // 相手の大きい行が続けて届いていても読めるように、hello を扱う同じ区間で広げる
     this.conn.widen();
     this.cancelLimit();
     this.phase = "open";
-    this.d.onHello(name);
+    this.d.onHello(name, operations);
   }
 
   private sendHello(name: string): void {
-    this.send({ type: "hello", protocols: remote.protocols, name });
+    this.send({ type: "hello", protocols: remote.protocols, name, operations: remote.operations });
   }
 
   private schedulePing(): void {

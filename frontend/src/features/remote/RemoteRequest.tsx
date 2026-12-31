@@ -106,6 +106,7 @@ function RequestDialog({ request, holdFocus, sending, error, onAnswer }: Props) 
         <p className="m-0 text-xs text-ink-sub">
           20 桁すべてが相手の画面の番号と同じなら許可してください。90 秒たつと、断ったことになります
         </p>
+        <p className="m-0 text-xs text-ink-sub">許可すると、互いのタスクの一覧が見えます</p>
         {error && <ErrorText>{error}</ErrorText>}
       </div>
     </Dialog>

@@ -23,7 +23,14 @@ export const 通常: Story = {
         ...sampleRemote,
         peers: [
           ...sampleActiveRemote.peers,
-          { id: "peer-2", name: "long-pc-name-".repeat(5).slice(0, 64), number: "", connected: true, problem: null },
+          {
+            id: "peer-2",
+            name: "long-pc-name-".repeat(5).slice(0, 64),
+            number: "",
+            connected: true,
+            problem: null,
+            canListTasks: false,
+          },
         ],
       }),
     }),

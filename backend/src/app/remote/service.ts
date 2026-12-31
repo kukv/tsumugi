@@ -5,12 +5,14 @@
 // 待ちから戻ったら世代を見て、止められていれば、開いたものを閉じて投げる。
 import { ConflictError, errorText, ValidationError } from "../../domain/errors";
 import * as remote from "../../domain/remote/remote";
-import type { Publisher } from "../events";
+import type { Event, Publisher } from "../events";
 import { Serial } from "../internal/serial";
 import type { RemoteSwitch } from "../settings/remoteswitch";
 import { Backoff } from "./backoff";
+import type { Catalog } from "./catalog";
+import { Exchange, notConnected } from "./exchange";
 import { Keeper } from "./keeper";
-import { Link, refused, type Side } from "./link";
+import { type ExchangeMessage, Link, refused, type Side } from "./link";
 import type { Lock, Repository } from "./repository";
 import type { Conn, Identity, Transport } from "./transport";
 
@@ -36,6 +38,7 @@ const moved =
 
 export type Deps = {
   readonly transport: Transport;
+  readonly catalog: Catalog;
   readonly publisher: Publisher;
   readonly now: () => Date;
   readonly random: (bytes: number) => Uint8Array;
@@ -59,6 +62,7 @@ export type Status = {
     readonly number: string; // 相手の確認番号
     readonly connected: boolean;
     readonly problem: string | undefined; // つながらない理由
+    readonly canListTasks: boolean; // 相手のタスクの一覧を頼めるか。切れていれば false
   }[]; // 覚えた順
   // この PC の許可を待つ要求
   readonly request: { readonly id: string; readonly name: string; readonly number: string } | undefined;
@@ -91,6 +95,7 @@ type Connected = {
   readonly link: Link;
   readonly host: remote.Fingerprint;
   readonly since: number;
+  readonly exchange: Exchange;
 };
 
 // 出した側で、合言葉が合ってからつながるまでの接続。request は、入れた側の hello を受けたあとにある。
@@ -113,8 +118,11 @@ type Distrust = {
 // 覚えた相手へのつなぎ直し。cancel は、いま待っているタイマーか、つなぎかけを止める(無ければ何もしていない)
 type Rejoin = { readonly backoff: Backoff; cancel?: (() => void) | undefined };
 
+// つながった接続の、頼む側と答える側を作る
+type Attach = () => Exchange;
+
 type Events = {
-  readonly hello: (link: Link, name: string) => void;
+  readonly hello: (link: Link, name: string, attach: Attach) => void;
   readonly end?: (reason: ConflictError, problem: string | undefined) => void;
 };
 
@@ -233,6 +241,7 @@ export class Service implements RemoteSwitch {
         number: remote.confirmationNumber(fingerprint),
         connected: this.connected.has(fingerprint),
         problem: this.distrusts.get(fingerprint)?.state === "failed" ? notRemoved : this.problems.get(fingerprint),
+        canListTasks: this.connected.get(fingerprint)?.exchange.canListTasks ?? false,
       })),
       request:
         request === undefined || request.expired(this.d.now())
@@ -245,6 +254,31 @@ export class Service implements RemoteSwitch {
       blocked: this.blocked,
       listenError: this.listenError,
     };
+  }
+
+  // つながっている相手のタスクの一覧を頼む。
+  async tasks(fingerprint: remote.Fingerprint): Promise<remote.SharedWorkspace[]> {
+    const peer = this.connected.get(fingerprint);
+    if (peer === undefined) throw notConnected();
+    return peer.exchange.tasks();
+  }
+
+  // この PC の出来事を受けて、一覧が変わったことを相手に知らせる。待たず、投げない。
+  publish(e: Event): void {
+    switch (e.type) {
+      case "TaskChanged":
+      case "TaskListChanged":
+      case "AgentStatusChanged":
+        for (const p of this.connected.values()) p.exchange.markTasks();
+        return;
+      case "AgentEventAppended":
+      case "AgentActivitiesChanged":
+      case "RemoteChanged":
+      case "RemoteTasksChanged":
+        return;
+      default:
+        e satisfies never;
+    }
   }
 
   // 許可を待つ要求の相手を覚えてから、つなぐ。保存を待つ間にもう一度呼ぶと、同じ結果を待つ。
@@ -456,9 +490,9 @@ export class Service implements RemoteSwitch {
         fingerprint,
         { kind: "joiner", secret: code.secret },
         {
-          hello: (link, name) => {
+          hello: (link, name, attach) => {
             greeted = true;
-            this.paired(generation, link, { fingerprint, name, address: to }, before).then(resolve, reject);
+            this.paired(generation, link, { fingerprint, name, address: to, attach }, before).then(resolve, reject);
           },
           end: (reason) => {
             if (greeted) return;
@@ -479,10 +513,15 @@ export class Service implements RemoteSwitch {
   private async paired(
     generation: number,
     link: Link,
-    peer: { readonly fingerprint: remote.Fingerprint; readonly name: string; readonly address: remote.Address },
+    peer: {
+      readonly fingerprint: remote.Fingerprint;
+      readonly name: string;
+      readonly address: remote.Address;
+      readonly attach: Attach;
+    },
     before: Distrust | undefined,
   ): Promise<void> {
-    const { fingerprint, name, address } = peer;
+    const { fingerprint, name, address, attach } = peer;
     try {
       await this.keeper.save(fingerprint, (old) =>
         remote.withAddress(this.distrusted(fingerprint) ? undefined : old, fingerprint, name, address),
@@ -502,7 +541,7 @@ export class Service implements RemoteSwitch {
     this.trustAgain(fingerprint);
     // 保存を待つ間に切れても、覚えたので、あとはつなぎ直す
     if (link.ended) this.changed();
-    else this.add(fingerprint, link, fingerprint);
+    else this.add(fingerprint, link, fingerprint, attach);
   }
 
   private async dial(
@@ -556,9 +595,9 @@ export class Service implements RemoteSwitch {
       known: () => this.known(fingerprint)?.issued === true,
     };
     this.open(conn, fingerprint, side, {
-      hello: (link) => {
+      hello: (link, _, attach) => {
         if (this.pending?.link === link) this.pending = undefined;
-        this.add(fingerprint, link, own);
+        this.add(fingerprint, link, own, attach);
       },
     });
   }
@@ -575,6 +614,26 @@ export class Service implements RemoteSwitch {
               side.consume();
             },
           };
+    // つながった相手にするまでは無い
+    let exchange: Exchange | undefined;
+    let operations: readonly remote.Operation[] = [];
+    // 入れた側は、相手を覚えてからつながった相手にする。その間に届いた頼みは、覚えるまで答えない。
+    // 相手は頼みを 1 つずつ送るので、持つのは 1 つ
+    let early: ExchangeMessage | undefined;
+    const attach: Attach = () => {
+      const made = new Exchange(
+        {
+          send: (m) => link.tell(m),
+          after: this.d.after,
+          catalog: this.d.catalog,
+          onChanged: () => this.d.publisher.publish({ type: "RemoteTasksChanged", peer: fingerprint }),
+        },
+        operations,
+      );
+      exchange = made;
+      if (early !== undefined) made.receive(early);
+      return made;
+    };
     const link: Link = new Link(conn, watched, {
       name: this.d.name,
       after: this.d.after,
@@ -594,10 +653,18 @@ export class Service implements RemoteSwitch {
         this.changed();
         this.announce(id);
       },
-      onHello: (name) => events.hello(link, name),
+      onHello: (name, offered) => {
+        operations = offered;
+        events.hello(link, name, attach);
+      },
+      onMessage: (m) => {
+        if (exchange !== undefined) exchange.receive(m);
+        else if (m.type === "request") early = m;
+      },
       // 消すのは、この接続の指紋の相手だけ
       onRevoked: () => void this.distrust(fingerprint, refused, (l) => l.close(refused())),
       onEnd: (reason, problem) => {
+        exchange?.close();
         this.links.delete(link);
         this.waiting.delete(link);
         if (this.pending?.link === link) this.pending = undefined;
@@ -633,13 +700,13 @@ export class Service implements RemoteSwitch {
   }
 
   // つながった相手にする。同じ相手の接続があれば、片方を閉じる。host はコードを出した側の指紋。
-  private add(fingerprint: remote.Fingerprint, link: Link, host: remote.Fingerprint): void {
+  private add(fingerprint: remote.Fingerprint, link: Link, host: remote.Fingerprint, attach: Attach): void {
     const old = this.connected.get(fingerprint);
     const since = this.d.now().getTime();
     if (old !== undefined && !remote.replaces(old.host, host, since - old.since)) {
       link.close();
     } else {
-      this.connected.set(fingerprint, { link, host, since });
+      this.connected.set(fingerprint, { link, host, since, exchange: attach() });
       old?.link.close();
       this.problems.delete(fingerprint);
       this.rejoinOf(fingerprint).backoff.reset();
@@ -647,6 +714,10 @@ export class Service implements RemoteSwitch {
       if (this.pending?.fingerprint === fingerprint) this.pending.link.close();
     }
     this.changed();
+    // 接続が入れ替わっても相手の id は同じで、こちらが頼むまで changed も来ないので、画面に一覧を取り直させる
+    if (this.connected.get(fingerprint)?.link === link) {
+      this.d.publisher.publish({ type: "RemoteTasksChanged", peer: fingerprint });
+    }
   }
 
   // 錠を取って読み込み、覚えた相手を待ち受け、つなぎに行く。reject しない。
@@ -757,8 +828,8 @@ export class Service implements RemoteSwitch {
             fingerprint,
             { kind: "rejoin" },
             {
-              hello: (opened) => {
-                this.add(fingerprint, opened, fingerprint);
+              hello: (opened, _, attach) => {
+                this.add(fingerprint, opened, fingerprint, attach);
                 finish(undefined);
               },
               end: (_, problem) => finish(problem),

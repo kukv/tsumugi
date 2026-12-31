@@ -12,6 +12,9 @@ export type CommandView = rpc.CommandView;
 export type CreateTaskInput = rpc.CreateTaskInput;
 export type SettingsView = rpc.SettingsView;
 export type RemoteView = rpc.RemoteView;
+export type RemoteWorkspaceView = rpc.RemoteWorkspaceView;
+export type RemoteTaskView = rpc.RemoteTaskView;
+export type RemoteAgentView = rpc.RemoteAgentView;
 export type WorkspaceClosedView = rpc.WorkspaceClosedView;
 export type PolicyView = rpc.PolicyView;
 export type PolicySavedView = rpc.PolicySavedView;
@@ -162,6 +165,8 @@ export interface Api {
   rejectRemote(id: string): Promise<void>;
   // 覚えた相手を取り消す。id は一覧の相手の id
   revokeRemote(id: string): Promise<void>;
+  // つながっている相手のタスクの一覧。peerId は RemoteView.peers の id で、返る id は相手の PC のもの
+  remoteTasks(peerId: string): Promise<RemoteWorkspaceView[]>;
   // 置き場所の候補のフォルダがあるかと、その下のリポジトリの数
   checkLocation(path: string): Promise<LocationView>;
   // リポジトリの置き場所の候補(ghq root)。分からなければ ""

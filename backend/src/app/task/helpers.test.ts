@@ -134,6 +134,7 @@ export function messageOf(e: unknown): string {
 export async function createdTask(e: Env): Promise<task.Task> {
   const got = await e.svc.create(e.in);
   e.git.calls = [];
+  e.pub.clear();
   return got;
 }
 

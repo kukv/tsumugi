@@ -1,8 +1,15 @@
 // メモリの中の Transport、保存、錠と、進められる時計。app/remote のテストで使う。
 // テストを持たない補助。テストのファイルからだけ import する。どれもマイクロタスクだけで届く。
+import * as agent from "../../../domain/agent/agent";
+import * as branch from "../../../domain/branch/branch";
 import { ConflictError } from "../../../domain/errors";
+import * as fspath from "../../../domain/fspath/fspath";
 import { type Address, type Fingerprint, type KnownPeer, newFingerprint } from "../../../domain/remote/remote";
+import * as repo from "../../../domain/repo/repo";
+import * as task from "../../../domain/task/task";
+import * as workspace from "../../../domain/workspace/workspace";
 import { settle } from "../../apptest/settle";
+import type { Catalog } from "../catalog";
 import type { Lock, Repository, Saved } from "../repository";
 import type { Conn, Identity, Transport } from "../transport";
 
@@ -207,6 +214,54 @@ export class MemoryLock implements Lock {
   async release(): Promise<void> {
     this.releases++;
     this.held = false;
+  }
+}
+
+export class FakeCatalog implements Catalog {
+  // app からは fspathtest を読めないので、どちらの OS でも絶対パスになる書き方にする
+  private readonly ws = workspace.open(workspace.newName("work"), fspath.newAbs("//w/work"), []);
+  readonly items: task.Task[] = [];
+  // 開くまで tasks を返さない
+  gate: Gate | undefined;
+  error: Error | undefined;
+
+  // 表示名が title の、リードとエージェント members 体のタスクを足す。
+  add(title: string, members = 0): task.Task {
+    const name = task.newName(`t${this.items.length}`);
+    const lead = agent.newLead(agent.newID(), task.dirFor(this.ws, name));
+    const agents = Array.from({ length: members }, (_, i) =>
+      agent.newAgent(
+        agent.newID(),
+        agent.newName(`a${i}`),
+        // 2 つ目までが Windows の共有の名前になるので、フォルダは 3 つ目に置く
+        repo.newPath("//w/repos/repo"),
+        fspath.newAbs("//w/repos/repo"),
+        lead.worktree,
+        branch.newName("work"),
+        branch.newName("main"),
+        "approved",
+      ),
+    );
+    const t = task
+      .createWithLead(task.newID(), this.ws, name, lead, [])
+      .with({ agents })
+      .rename(task.parseTitle(title));
+    this.items.push(t);
+    return t;
+  }
+
+  async workspaces(): Promise<workspace.Workspace[]> {
+    return [this.ws];
+  }
+
+  async tasks(): Promise<task.Task[]> {
+    await this.gate?.opened;
+    if (this.error !== undefined) throw this.error;
+    return [...this.items];
+  }
+
+  status(): agent.Status {
+    return "idle";
   }
 }
 

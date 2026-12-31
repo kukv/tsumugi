@@ -207,6 +207,7 @@ export function newEnv(
   const clock = new remotetest.FakeClock();
   const remote = new RemoteService({
     transport: new remotetest.FakeTransport(new remotetest.FakeNetwork(), "192.0.2.1"),
+    catalog: new remotetest.FakeCatalog(),
     publisher: new Recorder(),
     now: clock.now,
     random: (n) => new Uint8Array(n),
