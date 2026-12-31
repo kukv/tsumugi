@@ -9,13 +9,16 @@ const dirs = (gitDir: string, commonDir: string): sandbox.GitDirs => ({
 });
 
 const guarded = (commonDir: string) =>
-  ["HEAD", "index", "hooks", "config", "config.worktree", "info"].map((n) => fspathtest.abs(`${commonDir}/${n}`));
+  ["HEAD", "index", "hooks", "config", "config.worktree", "info/attributes"].map((n) =>
+    fspathtest.abs(`${commonDir}/${n}`),
+  );
 
 const pointers = (gitDir: string) =>
   ["commondir", "gitdir", "config.worktree"].map((n) => fspathtest.abs(`${gitDir}/${n}`));
 
-const settings = (dir: string) =>
+const project = (worktree: string) =>
   [
+    ".git",
     ".claude/settings.json",
     ".claude/settings.local.json",
     ".claude/skills",
@@ -23,9 +26,7 @@ const settings = (dir: string) =>
     ".claude/agents",
     ".claude/hooks",
     ".mcp.json",
-  ].map((n) => fspathtest.abs(`${dir}/${n}`));
-
-const project = (worktree: string) => [fspathtest.abs(`${worktree}/.git`), ...settings(worktree)];
+  ].map((n) => fspathtest.abs(`${worktree}/${n}`));
 
 const copies = fspathtest.abs("/support/config-roots");
 
@@ -76,7 +77,7 @@ describe("TestSandboxForLead", () => {
     sandbox.forLead({ own, agents, taskDir: fspathtest.abs("/t"), copies, secret });
   const main = (repo: string) => fspathtest.abs(`${repo}/.claude`);
   // タスクのフォルダの設定と、設定の写し。どのリードにも塞ぐ
-  const common = [...settings("/t"), copies];
+  const common = [fspathtest.abs("/t/.claude"), fspathtest.abs("/t/.mcp.json"), copies];
 
   test("自分の git の置き場の要る所だけを開け、エージェントの worktree、本体の git の置き場と .claude、自分の worktree とタスクのフォルダの設定、設定の写しを塞ぐ", () => {
     const scope = forLead([lead("/t/a", "/r/a")], [fspathtest.abs("/w/b")]);
