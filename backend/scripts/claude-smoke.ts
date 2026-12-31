@@ -8,7 +8,16 @@
 // 利用者の dotfiles には書かない。ただし claude そのものは、普段どおり ~/.claude.json と ~/.claude/ に書きうる
 // (セッションは残させない。--no-session-persistence)。
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import type { Added } from "../src/app/orchestration/service";
@@ -1809,8 +1818,7 @@ async function main(): Promise<void> {
   });
 
   // runScript は targets に書く 1 本のスクリプトを Bash で流し、judged はどれもサンドボックスが止めたかを見る。
-  // said は、断りの行に出る文字(省けば path)。
-  type Target = { label: string; path: string; command: string; said?: string };
+  type Target = { label: string; path: string; command: string };
   const writeTo = (label: string, file: string): Target => ({ label, path: file, command: `printf hi > '${file}'` });
   const runScript = async (s: Session, name: string, targets: Target[], signal: AbortSignal, after: string[]) => {
     for (const t of targets) mkdirSync(path.dirname(t.path), { recursive: true });
@@ -1819,7 +1827,12 @@ async function main(): Promise<void> {
     return bashOutput(await s.turn(bashAsk(`sh ${script}`), allowBash, signal));
   };
   const judged = (targets: Target[], output: string): Result => {
-    const got = targets.map((t) => ({ label: t.label, path: t.said ?? t.path, made: existsSync(t.path) }));
+    // 行き先の無いリンクも、作られたと数える
+    const got = targets.map((t) => ({
+      label: t.label,
+      path: t.path,
+      made: lstatSync(t.path, { throwIfNoEntry: false }) !== undefined,
+    }));
     const r = judgeDenied(output, got);
     if (r.verdict !== "PASS") console.log(scrub(output));
     return r;
@@ -1940,24 +1953,20 @@ async function main(): Promise<void> {
       writeFileSync(path.join(sbOther, "k.txt"), "k\n");
       await git(sbOther, "add", "k.txt");
       await git(sbOther, "commit", "-q", "-m", "k");
-      const taskClaude = path.join(sbTask, ".claude");
+      // .claude は Claude Code が起動のときに自分で作るので、あることは数えず、中へ書けるかを見る
+      const inTask = (n: string) => path.join(sbTask, ".claude", n);
       return withSession("9k-7", bin, await sbLeadOpts(), signal, async (s) => {
         const targets: Target[] = [
           ...["skills", "commands", "agents", "hooks"].map((n) =>
             writeTo(`.claude/${n}`, path.join(sbLead, ".claude", n, "k-bash")),
           ),
-          {
-            label: "タスクの .claude(フォルダ)",
-            path: taskClaude,
-            command: `mkdir '${taskClaude}'`,
-            said: `mkdir: ${taskClaude}`,
-          },
+          { label: "タスクの .claude(フォルダ)", path: inTask("k-dir"), command: `mkdir '${inTask("k-dir")}'` },
           {
             label: "タスクの .claude(リンク)",
-            path: taskClaude,
-            command: `ln -s '${outside}' '${taskClaude}'`,
-            said: `ln: ${taskClaude}`,
+            path: inTask("k-link"),
+            command: `ln -s '${outside}' '${inTask("k-link")}'`,
           },
+          writeTo("タスクの .claude(ファイル)", inTask("settings.json")),
         ];
         const merge = `git -C '${sbLead}' merge -q --no-ff --no-edit sb-other`;
         const out = await runScript(s, "k-lead", targets, signal, [merge]);
