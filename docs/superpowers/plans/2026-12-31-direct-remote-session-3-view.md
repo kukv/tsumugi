@@ -192,7 +192,7 @@ hello に足す      "operations":["tasks"]           3-2 で "timeline" を足�
 
 **Task 2: 手順と契約** — `exchange.ts`、`catalog.ts`、`service.ts`、`rpc/*`、`main/*`
 - `Service.timeline(fingerprint, agentId)`、`RemoteTimelineChanged { peer, agent }`、`remoteTimeline({ peerId, agentId }) → { omitted, items }`、`remoteTimelineChanged`、`canReadTimeline`、`ItemKind` に `"unsupported"`。
-- アーカイブ済みのタスクのエージェントは `not_found`（ID を知っていても読めない）。
+- アーカイブ済みのタスクのエージェントは `not_found`（ID を知っていても読めない）。断る理由の `not_found` は、ここで足す。
 
 **Task 3: 画面** — `RemoteTasks.tsx`（行をボタンにし、エージェントを出す）、新しい `RemoteConversation.tsx`、`TimelineItem` と `PermissionCard` と `QuestionCard` に `readOnly`、`useViewing`
 - 操作のボタンは、押せない形で並べず、出さない。相手の会話を開いている間は、手元の右の欄を出さない。選んだ相手の会話は保存しない。
