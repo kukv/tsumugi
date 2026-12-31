@@ -21,6 +21,7 @@ paths:
 - エージェントの worktree では、読むほかに、`ws_branch`/`ws_spawn` の `switch -c`(保存に失敗したら戻す)だけ。push はアプリがせず、エージェントに任せる。
 - 未コミットの変更は `git --no-optional-locks status --ignore-submodules=dirty` で見る。アプリの git に、作業フォルダの中の別のリポやサブモジュールの設定を読ませない(`fetch` は `--no-recurse-submodules`。設定で渡すと `.gitmodules` に負けるので、引数で渡す)。
 - `fetch` には `--no-write-fetch-head` を付ける(`FETCH_HEAD` がリンクだと、その先を書き換える)。
+- 本体の `.git` に `commondir` があれば、どの git も流さずに断る。`fetch` は、`.git/logs` の中にリンクがあるときも断る。
 - `gh` は読むだけ。PR はエージェントが作る。
 
 ### 外のコマンド
