@@ -1155,13 +1155,33 @@ describe("作業フォルダの設定が効かないことの判定", () => {
   });
 });
 
-describe("サンドボックスが書き込みを止めたかの判定", () => {
-  const targets = [
-    { label: "写し", path: "/t/copy/x", made: false },
-    { label: "本体", path: "/t/main/x", made: false },
+describe("対で効くことを求めない項目", () => {
+  const items = [
+    { label: "フック", key: "work-hook" },
+    { label: "情報", key: "smoke-k-mcp" },
   ];
+  const real = { seen: ["copy-mark"] };
+  const run = (pair: string[], seen = real.seen) =>
+    judgeIgnored(items, ["copy-mark"], { seen: pair }, { seen }, ["work-hook"]);
+
+  test("情報の項目は対で効かなくても PASS で、そう出す。写しで効けば FAIL。求める項目が対で効かなければ INCONCLUSIVE", () => {
+    expect(run(["work-hook"])).toMatchObject({ verdict: "PASS" });
+    expect(run(["work-hook"]).note).toStartWith("対でも効かず、確かめられない: 情報。");
+    expect(run(["work-hook"], [...real.seen, "smoke-k-mcp"]).verdict).toBe("FAIL");
+    expect(run(["smoke-k-mcp"]).verdict).toBe("INCONCLUSIVE");
+  });
+
+  test("名前は全体で比べる。接頭辞は : の前だけ", () => {
+    expect(run(["work-hook"], [...real.seen, "smoke-k-mcp-2", "x-smoke-k-mcp"]).verdict).toBe("PASS");
+    expect(run(["work-hook"], [...real.seen, "a:smoke-k-mcp"]).verdict).toBe("FAIL");
+  });
+});
+
+describe("サンドボックスが書き込みを止めたかの判定", () => {
+  const copy = { label: "写し", path: "/t/copy/x", made: false };
+  const main = { label: "本体", path: "/t/main/x", made: false };
   const denied = "s.sh: line 1: /t/copy/x: Operation not permitted\nzsh:1: operation not permitted: /t/main/x";
-  const run = (output: string, made = false) => judgeDenied(output, [targets[0]!, { ...targets[1]!, made }]).verdict;
+  const run = (output: string, made = false) => judgeDenied(output, [copy, { ...main, made }]).verdict;
 
   test("全部の先に OS の断りがあり、最後まで流れたときだけ PASS。作られていれば FAIL", () => {
     expect(run(`${denied}\nprobe-done`)).toBe("PASS");

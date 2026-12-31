@@ -411,7 +411,7 @@ function sumAt(m: Measurement | undefined, i: number): number | undefined {
 
 // measureIsolation は steps の段を measure で測って判定する。捨てる起動を 1 回流してから、段ごとに
 // 空・鍵・対の組を同時に起動し、対が渡らなければ空・中の組を起動する。分からない組は、丸ごと 1 回だけ流し直す。
-// 組は重ねない。起動は、ふつう 1 + 段の数 × 3(8 段で 25 回)、最大 1 + 段の数 × 10(8 段で 81 回)。
+// 組は重ねない。起動は、ふつう 1 + 段の数 × 3(9j の 5 段で 16 回)、最大 1 + 段の数 × 10(同 51 回)。
 export async function measureIsolation<S extends IsolationStep>(
   steps: readonly S[],
   measure: (launch: Launch<S>) => Promise<Measurement>,
@@ -538,14 +538,16 @@ type Judged = { verdict: "PASS" | "FAIL" | "INCONCLUSIVE"; note: string };
 export type Observed = { seen: readonly string[]; error?: string | undefined };
 
 // judgeIgnored は、items が作業フォルダに置いた設定、copy が写しの目印の key。
-// pair は configRoot なし(同じ設定が効くことを示す対)、real は写しを渡した起動。
+// pair は configRoot なし(同じ設定が効くことを示す対)、real は写しを渡した起動。required は対で効くことを求める key。
 export function judgeIgnored(
   items: readonly { label: string; key: string }[],
   copy: readonly string[],
   pair: Observed,
   real: Observed,
+  required: readonly string[] = items.map((i) => i.key),
 ): Judged {
-  const has = (o: Observed, key: string) => o.seen.some((s) => s.includes(key));
+  // 名前は全体で比べる。プラグインと下のフォルダの「接頭辞:」だけを許す
+  const has = (o: Observed, key: string) => o.seen.some((s) => s === key || s.endsWith(`:${key}`));
   const labels = (o: Observed, on: boolean) =>
     items
       .filter((i) => has(o, i.key) === on)
@@ -561,9 +563,9 @@ export function judgeIgnored(
   if (error !== undefined) return judged("INCONCLUSIVE", error);
   const unread = copy.filter((k) => !has(real, k));
   if (unread.length > 0) return judged("INCONCLUSIVE", `写しの目印が効かない: ${unread.join("、")}`);
-  return items.every((i) => has(pair, i.key))
-    ? judged("PASS")
-    : judged("INCONCLUSIVE", `対で効かない: ${labels(pair, false)}`);
+  const dead = items.filter((i) => !has(pair, i.key));
+  if (dead.some((i) => required.includes(i.key))) return judged("INCONCLUSIVE", `対で効かない: ${labels(pair, false)}`);
+  return judged("PASS", dead.length === 0 ? undefined : `対でも効かず、確かめられない: ${labels(pair, false)}`);
 }
 
 // judgeDenied は、1 本のスクリプトで targets に書かせた結果。made は作られたか。

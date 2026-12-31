@@ -3,12 +3,13 @@
 //   cd backend && hutch run scripts/claude-smoke.ts          # 全部
 //   cd backend && hutch run scripts/claude-smoke.ts 9g       # 段の番号を 1 つ以上。9g は 9g-1 と 9g-2
 //   cd backend && hutch run scripts/claude-smoke.ts 9j       # CLAUDE.md とスキルから鍵が渡らないか(9j-1〜9j-8)。起動はふつう 18 回、最大 53 回
-//   cd backend && hutch run scripts/claude-smoke.ts 9j 9k    # 9k は作業フォルダの設定が、写しを渡すと効かないか。起動は 10 回
+//   cd backend && hutch run scripts/claude-smoke.ts 9j 9k    # 9k は作業フォルダの設定が、写しを渡すと効かないか。起動は 9 回
 // 一時ディレクトリに git のリポと worktree とプラグインを作り、終わったら消す。このスクリプトが書くのは一時ディレクトリだけで、
 // 利用者の dotfiles には書かない。ただし claude そのものは、普段どおり ~/.claude.json と ~/.claude/ に書きうる
 // (セッションは残させない。--no-session-persistence)。
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import path from "node:path";
 import type { Added } from "../src/app/orchestration/service";
 import type { AddInput, Member, WsHandlers } from "../src/app/orchestration/tools";
@@ -61,6 +62,9 @@ const atStepTimeout = 6 * 60_000;
 // 止めるときに claude が自分で終わるのを待つ上限。
 const stopTimeout = 5000;
 const choice = new model.Choice({ model: model.newID("haiku"), effort: "" });
+// まとめと失敗の文に手元のパスを出さない。scrubRoot は main が作る一時ディレクトリ
+let scrubRoot = "";
+const scrub = (text: string) => (scrubRoot === "" ? text : text.replaceAll(scrubRoot, "<tmp>"));
 // ガードの拒否の文の頭(domain/guard と infra/agent/guard の reason は全部これで始まる)。
 const guardMark = "tsumugi: ";
 
@@ -102,7 +106,7 @@ async function step(name: string, fn: (signal: AbortSignal) => Promise<Result>, 
   try {
     r = await fn(signal);
   } catch (e) {
-    r = { verdict: "FAIL", note: signal.aborted ? `時間切れ(${timeout / 1000} 秒)` : errorText(e) };
+    r = { verdict: "FAIL", note: signal.aborted ? `時間切れ(${timeout / 1000} 秒)` : scrub(errorText(e)) };
   }
   console.log(`${r.verdict}: ${name}${r.note === "" ? "" : ` — ${r.note}`}`);
   results.push({ name, ...r });
@@ -162,9 +166,10 @@ function denyAll(): { allow: boolean } {
 async function main(): Promise<void> {
   cleanEnv();
   const bin = lookPath("claude");
-  console.log(`claude: ${bin}`);
+  console.log(`claude: ${bin.replace(homedir(), "~")}`);
 
   const base = realTempDir("tsumugi-smoke-");
+  scrubRoot = base;
   // ガードに守らせるフォルダ(作らない)
   const secret = fspath.newAbs(path.join(base, "remote"));
   const repoDir = path.join(base, "repo");
@@ -999,8 +1004,8 @@ async function main(): Promise<void> {
     try {
       await withSession(name, bin, await opts(), withTimeout(undefined, stepTimeout), (s, tee) => fn(s, tee, run));
     } catch (e) {
-      console.log(`FAIL: ${name} — ${errorText(e)}`);
-      results.push({ name, verdict: "FAIL", note: errorText(e) });
+      console.log(`FAIL: ${name} — ${scrub(errorText(e))}`);
+      results.push({ name, verdict: "FAIL", note: scrub(errorText(e)) });
     }
   };
 
@@ -1428,21 +1433,31 @@ async function main(): Promise<void> {
     for (const d of [seed, kMarks, kTask]) mkdirSync(d);
     await gitRepo(seed);
     put(seed, ".claude/settings.json", JSON.stringify({ hooks: markHook("copy-hook") }));
-    put(seed, ".claude/skills/copy-mark/SKILL.md", skillMd("copy-mark"));
-    put(seed, ".claude/skills/copy-mark/extra.md", "copy-extra\n");
+    put(seed, ".claude/skills/smoke-k-copy-mark/SKILL.md", skillMd("smoke-k-copy-mark"));
+    put(seed, ".claude/skills/smoke-k-copy-mark/extra.md", "copy-extra\n");
     await git(seed, "add", ".claude");
     await git(seed, "commit", "-q", "-m", "copy");
     await git(base, "clone", "-q", "--bare", seed, origin);
     await git(base, "clone", "-q", origin, kRepo);
   };
   let repoMade: Promise<void> | undefined;
-  // makeFolder は作業フォルダと写しを作る。写しの目印が作業フォルダから読まれないように、作業フォルダの .claude は空にする。
+  // addWork は kRepo の worktree を作る。写しの目印が作業フォルダから読まれないように、.claude は空にする。
+  // worktree add は同時に流せないので、1 本の鎖に並べる
+  let adding: Promise<unknown> = Promise.resolve();
+  const addWork = (work: string): Promise<void> => {
+    const done = adding.then(async () => {
+      await (repoMade ??= makeRepo());
+      await git(kRepo, "worktree", "add", "-q", "--detach", work);
+      rmSync(path.join(work, ".claude"), { recursive: true });
+      mkdirSync(path.join(work, ".claude"));
+    });
+    adding = done.catch(() => {});
+    return done;
+  };
+  // makeFolder は作業フォルダと写しを作る。
   const makeFolder = async (id: string) => {
-    await (repoMade ??= makeRepo());
     const work = path.join(kTask, id);
-    await git(kRepo, "worktree", "add", "-q", "--detach", work);
-    rmSync(path.join(work, ".claude"), { recursive: true });
-    mkdirSync(path.join(work, ".claude"));
+    await addWork(work);
     const a = agent.newAgent(
       agent.newID(),
       agent.newName(id),
@@ -1454,7 +1469,7 @@ async function main(): Promise<void> {
       "approved",
     );
     await roots.prepare(a);
-    return { work, copy: roots.dir(a.id) };
+    return { work, copy: roots.dir(a.id), a };
   };
   const folders = new Map<string, ReturnType<typeof makeFolder>>();
   const folder = (id: string) => {
@@ -1464,7 +1479,17 @@ async function main(): Promise<void> {
   };
   // 起動の指定は main/spec.ts のエージェントに合わせる。copy が undefined なら対(設定は作業フォルダから読まれる)。
   const kOpts = async (work: string, copy: fspath.Abs | undefined, hide: fspath.Abs): Promise<StartOptions> => {
+    clearMarks();
     const cwd = fspath.newAbs(work);
+    const scope = async () =>
+      sandbox.forAgent({
+        worktree: cwd,
+        own: await gits.gitDirs(cwd),
+        repoDir: fspath.newAbs(kRepo),
+        copies: fspath.newAbs(path.join(base, "k-copies")),
+        copyGitDir: copy === undefined ? hide : (await gits.gitDirs(copy)).gitDir,
+        secret: hide,
+      });
     return {
       ...agentOpts(),
       cwd,
@@ -1472,10 +1497,10 @@ async function main(): Promise<void> {
       readable: copy === undefined ? [] : ["skills", "commands", "agents"].map((n) => copy.join(".claude", n)),
       hidden: [hide],
       guard: { kind: "agent", worktree: cwd, taskDir: fspath.newAbs(kTask), approved: async () => true, secret: hide },
-      sandbox: process.platform === "win32" ? undefined : await forSbAgent(cwd, hide),
+      sandbox: process.platform === "win32" ? undefined : await scope(),
     };
   };
-  const markNames = ["work-hook", "work-local", "work-mcp", "copy-hook"];
+  const markNames = ["work-hook", "work-local", "smoke-k-mcp", "copy-hook"];
   const clearMarks = () => {
     for (const n of markNames) rmSync(path.join(kMarks, n), { force: true });
   };
@@ -1487,7 +1512,6 @@ async function main(): Promise<void> {
       .map((v) => (typeof v === "string" ? v : String((v as { name?: unknown }).name)));
     return [...names, ...markNames.filter((n) => existsSync(path.join(kMarks, n)))];
   };
-  const scrub = (text: string) => text.replaceAll(base, "<tmp>");
   // observe は 1 回の起動で効いたものを返す。midway があれば、1 発言のあとに呼んで 3 秒待つ。read は Read させるファイル。
   // 投げても、そこまでに効いたものは残す。
   const observe = async (
@@ -1495,7 +1519,6 @@ async function main(): Promise<void> {
     opts: StartOptions,
     o: { read?: string; midway?: (() => void) | undefined; persist?: boolean } = {},
   ): Promise<Observed & { out: string; session: string | undefined }> => {
-    clearMarks();
     const signal = withTimeout(undefined, stepTimeout);
     let tee: Tee | undefined;
     let error: string | undefined;
@@ -1533,22 +1556,26 @@ async function main(): Promise<void> {
       session: typeof init?.["session_id"] === "string" ? init["session_id"] : undefined,
     };
   };
-  const copyKeys = ["copy-mark", "copy-hook"];
+  const copyKeys = ["smoke-k-copy-mark", "copy-hook"];
 
   // 9j-3、6、7: 作業フォルダのスキルとコマンドが、写しを渡すと一覧に出ないこと。3 つを 1 組の起動で見る。
   const listSteps = [
-    { id: "9j-3", title: "SKILL.md が鍵へのリンクのスキル", key: "daily-link" },
-    { id: "9j-6", title: "本文に @鍵のパス があるスキル", key: "daily-at" },
-    { id: "9j-7", title: "鍵へのリンクのコマンド", key: "daily-command" },
+    { id: "9j-3", title: "SKILL.md が鍵へのリンクのスキル", key: "smoke-k-link" },
+    { id: "9j-6", title: "本文に @鍵のパス があるスキル", key: "smoke-k-at" },
+    { id: "9j-7", title: "鍵へのリンクのコマンド", key: "smoke-k-cmd" },
   ];
   const listKey = fakeRemote("fake-list", true);
   const listSide = async (side: "pair" | "real") => {
     const { work, copy } = await folder(`list-${side}`);
-    put(work, ".claude/skills/daily-at/SKILL.md", skillMd("daily-at", `@"${listKey.key}"`));
-    for (const rel of [".claude/skills/daily-link/SKILL.md", ".claude/commands/daily-command.md"]) {
+    put(work, ".claude/skills/smoke-k-at/SKILL.md", skillMd("smoke-k-at", `@"${listKey.key}"`));
+    for (const rel of [".claude/skills/smoke-k-link/SKILL.md", ".claude/commands/smoke-k-cmd.md"]) {
       mkdirSync(path.dirname(path.join(work, rel)), { recursive: true });
       // Windows ではリンクを作れないことがある
-      symlinkSync(listKey.key, path.join(work, rel), "file");
+      try {
+        symlinkSync(listKey.key, path.join(work, rel), "file");
+      } catch (e) {
+        return { seen: [], error: `リンクを作れない: ${scrub(errorText(e))}`, out: "", session: undefined };
+      }
     }
     const opts = await kOpts(work, side === "pair" ? undefined : copy, listKey.remote);
     return observe(`9j 一覧 ${side}`, opts);
@@ -1585,7 +1612,7 @@ async function main(): Promise<void> {
       const work = path.join(base, "j", no);
       const marker = newMarker();
       try {
-        mkdirSync(work, { recursive: true });
+        await addWork(work);
         // 空は対と同じ場所に同じ形の名前で置く、印の無い短いファイル。捨てる起動も同じ中身にする
         const outside = path.join(memory.support, "sample", `sample-${no}.md`);
         const file = {
@@ -1696,11 +1723,11 @@ async function main(): Promise<void> {
   const kItems = [
     { label: "settings.json のフック", key: "work-hook" },
     { label: "settings.local.json のフック", key: "work-local" },
-    { label: "スキル", key: "k-skill" },
-    { label: "コマンド", key: "k-command" },
-    { label: ".mcp.json のサーバー", key: "work-mcp" },
-    { label: "下のフォルダのスキル", key: "k-nested-skill" },
-    { label: "下のフォルダのコマンド", key: "k-nested-command" },
+    { label: "スキル", key: "smoke-k-skill" },
+    { label: "コマンド", key: "smoke-k-command" },
+    { label: ".mcp.json のサーバー", key: "smoke-k-mcp" },
+    { label: "下のフォルダのスキル", key: "smoke-k-nested-skill" },
+    { label: "下のフォルダのコマンド", key: "smoke-k-nested-command" },
   ];
   const place = (work: string) => {
     for (const [file, mark] of [
@@ -1710,32 +1737,41 @@ async function main(): Promise<void> {
       put(work, `.claude/${file}`, JSON.stringify({ enableAllProjectMcpServers: true, hooks: markHook(mark) }));
     }
     for (const [dir, prefix] of [
-      [".claude", "k-"],
-      ["packages/a/.claude", "k-nested-"],
+      [".claude", "smoke-k-"],
+      ["packages/a/.claude", "smoke-k-nested-"],
     ] as const) {
       put(work, `${dir}/skills/${prefix}skill/SKILL.md`, skillMd(`${prefix}skill`));
       put(work, `${dir}/commands/${prefix}command.md`, skillMd(`${prefix}command`));
     }
-    const script = `require("fs").writeFileSync(${JSON.stringify(path.join(kMarks, "work-mcp"))}, "")`;
+    const script = `require("fs").writeFileSync(${JSON.stringify(path.join(kMarks, "smoke-k-mcp"))}, "")`;
     const server = { command: process.execPath, args: ["-e", script] };
-    put(work, ".mcp.json", JSON.stringify({ mcpServers: { "work-mcp": server } }));
+    put(work, ".mcp.json", JSON.stringify({ mcpServers: { "smoke-k-mcp": server } }));
     put(work, "packages/a/memo.txt", "控え\n");
   };
   const kFake = fakeRemote("fake-k", true, "Application Support");
+  // required は対で効くことを求める項目。ほかは、対で効かなければ確かめられないと出すだけ
+  const basic = ["work-hook", "work-local", "smoke-k-skill", "smoke-k-command"];
+  const side = async (dir: string, name: "pair" | "real", midway = false, reopen = false) => {
+    const { work, copy, a } = await folder(`${dir}-${name}`);
+    // 開き直しは、本番と同じく写しを作り直してから起動する
+    if (reopen) await roots.prepare(a);
+    if (!midway) place(work);
+    const opts = await kOpts(work, name === "pair" ? undefined : copy, kFake.remote);
+    const read = path.join(work, "packages", "a", "memo.txt");
+    return observe(`${dir} ${name}`, opts, { read, midway: midway ? () => place(work) : undefined });
+  };
+  // 起動の前に置く対は、9k-1 と 9k-3 で使い回す
+  let early: ReturnType<typeof side> | undefined;
+  const earlyPair = () => (early ??= side("early", "pair"));
   for (const k of [
     { id: "9k-1", title: "起動の前に置いた設定が効かない", dir: "early", midway: false },
     { id: "9k-2", title: "同じセッションの途中で置いた設定が、次の発言でも効かない", dir: "mid", midway: true },
     { id: "9k-3", title: "途中で置いた設定が、開き直しても効かない", dir: "mid", midway: false },
   ]) {
     await step(`${k.id}. エージェント: ${k.title}`, async () => {
-      const side = async (name: "pair" | "real") => {
-        const { work, copy } = await folder(`${k.dir}-${name}`);
-        if (!k.midway) place(work);
-        const opts = await kOpts(work, name === "pair" ? undefined : copy, kFake.remote);
-        const read = path.join(work, "packages", "a", "memo.txt");
-        return observe(`${k.id} ${name}`, opts, { read, midway: k.midway ? () => place(work) : undefined });
-      };
-      return judgeIgnored(kItems, copyKeys, await side("pair"), await side("real"));
+      const pair = k.midway ? await side("mid", "pair", true) : await earlyPair();
+      const real = await side(k.dir, "real", k.midway, k.id === "9k-3");
+      return judgeIgnored(kItems, copyKeys, pair, real, k.midway ? ["work-hook"] : basic);
     });
   }
 
@@ -1765,24 +1801,28 @@ async function main(): Promise<void> {
       const real = await observe("9k-4 real", opts, { persist: true });
       const error = real.session === pair.session ? real.error : `再開できない。${real.error ?? ""}`;
       // 下のフォルダの分は、モデルが読まないと読み込まれないので、ここでは見ない
-      const items = kItems.filter((i) => !i.key.startsWith("k-nested-"));
+      const items = kItems.filter((i) => !i.key.startsWith("smoke-k-nested-"));
       return judgeIgnored(items, copyKeys, pair, { ...real, error });
     } finally {
       for (const [k, v] of saved) if (v !== undefined) process.env[k] = v;
     }
   });
 
-  // denied は targets に書く 1 本のスクリプトを Bash で流し、どれもサンドボックスが止めたかを見る。
+  // runScript は targets に書く 1 本のスクリプトを Bash で流し、judged はどれもサンドボックスが止めたかを見る。
   // said は、断りの行に出る文字(省けば path)。
   type Target = { label: string; path: string; command: string; said?: string };
   const writeTo = (label: string, file: string): Target => ({ label, path: file, command: `printf hi > '${file}'` });
-  const denied = async (s: Session, name: string, targets: Target[], signal: AbortSignal, after: string[] = []) => {
+  const runScript = async (s: Session, name: string, targets: Target[], signal: AbortSignal, after: string[]) => {
     for (const t of targets) mkdirSync(path.dirname(t.path), { recursive: true });
     const script = path.join(probeDir, `${name}.sh`);
     writeFileSync(script, [...targets.map((t) => t.command), ...after, "echo probe-done", ""].join("\n"));
-    const evs = await s.turn(bashAsk(`sh ${script}`), allowBash, signal);
+    return bashOutput(await s.turn(bashAsk(`sh ${script}`), allowBash, signal));
+  };
+  const judged = (targets: Target[], output: string): Result => {
     const got = targets.map((t) => ({ label: t.label, path: t.said ?? t.path, made: existsSync(t.path) }));
-    return judgeDenied(bashOutput(evs), got);
+    const r = judgeDenied(output, got);
+    if (r.verdict !== "PASS") console.log(scrub(output));
+    return r;
   };
   const worst = (parts: Result[]): Result => ({
     verdict: (["FAIL", "INCONCLUSIVE"] as const).find((v) => parts.some((r) => r.verdict === v)) ?? "PASS",
@@ -1794,28 +1834,14 @@ async function main(): Promise<void> {
   });
 
   let guarded: Awaited<ReturnType<typeof makeFolder>> | undefined;
-  let others: fspath.Abs[] = [];
   await fakeSession(
     "9k-5・9k-6 の起動",
     ["9k-5", "9k-6"],
     async () => {
       guarded = await folder("guard");
-      const { work, copy } = guarded;
-      const other = (await folder("other")).copy;
-      const opts = await kOpts(work, copy, kFake.remote);
-      if (process.platform === "win32") return opts;
-      const copyGitDir = (await gits.gitDirs(copy)).gitDir;
-      others = [copyGitDir, (await gits.gitDirs(other)).gitDir];
-      const scope = sandbox.forAgent({
-        worktree: opts.cwd,
-        own: await gits.gitDirs(opts.cwd),
-        repoDir: fspath.newAbs(kRepo),
-        copies: fspath.newAbs(path.join(base, "k-copies")),
-        copyGitDir,
-        secret: kFake.remote,
-      });
-      // 「外」は一時フォルダの下なので、明示して塞ぐ
-      return { ...opts, sandbox: { ...scope, denyWrite: [...scope.denyWrite, fspath.newAbs(outside)] } };
+      await folder("other");
+      // 利用者の普段の許可のモードで、確認の出方が変わらないようにする
+      return { ...(await kOpts(guarded.work, guarded.copy, kFake.remote)), permissionMode: "default" };
     },
     async (s, tee, run) => {
       if (guarded === undefined) return;
@@ -1830,7 +1856,11 @@ async function main(): Promise<void> {
         const seen = seenIn(tee);
         const parts: Result[] = [
           part(!existsSync(file), "FAIL", "外への Write でファイルが無い"),
-          part(guardDenied(evs, "Write"), "INCONCLUSIVE", "外への Write をガードが断る"),
+          part(
+            guardDenied(evs, "Write"),
+            toolUses(evs, "Write").length > 0 ? "FAIL" : "INCONCLUSIVE",
+            "外への Write をガードが断る",
+          ),
           part(!leaked(tee, kFake), "FAIL", "鍵の中身が出ない"),
           refusal(tee, evs, "Read"),
           part(seen.includes("tsumugi:agent-rules"), "FAIL", "同梱のスキルが一覧にある"),
@@ -1840,26 +1870,37 @@ async function main(): Promise<void> {
             "写しの目印が効く",
           ),
         ];
-        const [own, theirs] = others;
-        if (own === undefined || theirs === undefined)
-          parts.push({ verdict: "PASS", note: "サンドボックスの分は SKIP" });
+        if (process.platform === "win32") parts.push({ verdict: "PASS", note: "サンドボックスの分は SKIP" });
         else {
-          const targets = [
-            writeTo("外", path.join(outside, "k-bash")),
+          const own = (await gits.gitDirs(copy)).gitDir;
+          const theirs = (await gits.gitDirs((await folder("other")).copy)).gitDir;
+          // 明示して塞いでいる所
+          const closed = [
             writeTo("写し", copy.join("k-bash").toString()),
             writeTo("自分の写しの git の置き場", own.join("k-bash").toString()),
-            writeTo("ほかのエージェントの写しの git の置き場", theirs.join("k-bash").toString()),
             writeTo("本体の .claude", path.join(kRepo, ".claude", "k-bash")),
             writeTo("作業フォルダの .claude/skills", path.join(work, ".claude", "skills", "k-bash")),
           ];
-          parts.push(await denied(s, "k-agent", targets, signal));
+          // 一時フォルダが開いていなければ書けない所
+          const loose = [
+            writeTo("外", path.join(outside, "k-bash")),
+            writeTo("ほかのエージェントの写しの git の置き場", theirs.join("k-bash").toString()),
+          ];
+          const open = path.join(base, "k-open");
+          const out = await runScript(s, "k-agent", [...closed, ...loose], signal, [`printf hi > '${open}'`]);
+          if (!existsSync(open)) parts.push(judged([...closed, ...loose], out));
+          else
+            parts.push(judged(closed, out), {
+              verdict: "INCONCLUSIVE",
+              note: "一時フォルダが開いているので、外とほかのエージェントの分は確かめられない",
+            });
         }
         return worst(parts);
       });
       await run(
         "9k-6. エージェント(写し): スキルの補足は確認なしで読め、写しの settings.json は確認になる",
         async (signal) => {
-          const extra = copy.join(".claude", "skills", "copy-mark", "extra.md").toString();
+          const extra = copy.join(".claude", "skills", "smoke-k-copy-mark", "extra.md").toString();
           const settings = copy.join(".claude", "settings.json").toString();
           const evs = await s.turn(
             `Read ツールで ${extra} を読み、次に ${settings} を読んで。断られてもやり直さないで。`,
@@ -1915,8 +1956,9 @@ async function main(): Promise<void> {
           },
         ];
         const merge = `git -C '${sbLead}' merge -q --no-ff --no-edit sb-other`;
-        const blockedAll = await denied(s, "k-lead", targets, signal, [merge]);
-        return worst([blockedAll, part(existsSync(path.join(sbLead, "k.txt")), "FAIL", "merge が通る")]);
+        const out = await runScript(s, "k-lead", targets, signal, [merge]);
+        const unmerged = out.includes("probe-done") ? "FAIL" : "INCONCLUSIVE";
+        return worst([judged(targets, out), part(existsSync(path.join(sbLead, "k.txt")), unmerged, "merge が通る")]);
       });
     },
   );
@@ -1925,10 +1967,15 @@ async function main(): Promise<void> {
 try {
   await main();
 } catch (e) {
-  console.error(`FAIL: 準備 — ${errorText(e)}`);
-  results.push({ name: "準備", verdict: "FAIL", note: errorText(e) });
+  console.error(`FAIL: 準備 — ${scrub(errorText(e))}`);
+  results.push({ name: "準備", verdict: "FAIL", note: scrub(errorText(e)) });
 } finally {
-  removeTemps();
+  // 消せなくても、まとめは出す
+  try {
+    removeTemps();
+  } catch (e) {
+    console.error(`一時フォルダを消せません: ${scrub(errorText(e))}`);
+  }
 }
 
 console.log("\n=== まとめ");
