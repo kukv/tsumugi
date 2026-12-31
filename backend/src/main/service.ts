@@ -453,6 +453,11 @@ export class Service {
     this.d.remote.reject(id);
   }
 
+  // revokeRemote は覚えた相手を取り消す。id は一覧の相手の id。
+  async revokeRemote(id: string): Promise<void> {
+    await this.d.remote.revoke(remote.newFingerprint(id));
+  }
+
   // checkLocation は置き場所の候補のフォルダがあるかと、その下のリポジトリの数を返す。無いフォルダは投げない。
   async checkLocation(path: string): Promise<LocationView> {
     const root = fspath.newAbs(path);

@@ -160,6 +160,8 @@ export interface Api {
   approveRemote(id: string): Promise<void>;
   // 許可を待つ相手を断る
   rejectRemote(id: string): Promise<void>;
+  // 覚えた相手を取り消す。id は一覧の相手の id
+  revokeRemote(id: string): Promise<void>;
   // 置き場所の候補のフォルダがあるかと、その下のリポジトリの数
   checkLocation(path: string): Promise<LocationView>;
   // リポジトリの置き場所の候補(ghq root)。分からなければ ""

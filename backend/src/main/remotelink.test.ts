@@ -376,6 +376,32 @@ function flows(open: () => Promise<Net>) {
     30_000,
   );
 
+  test.each(["出した側", "入れた側"] as const)(
+    "%sから取り消すと両方から消え、片方を組み立て直しても戻らない",
+    async (which) => {
+      const n = await open();
+      const a = await boot(supportDir(true), n.a);
+      const b = await boot(supportDir(true), n.b);
+      await join(a, b, n.address, (await issue(a)).code);
+      const [from, to, transport] = which === "出した側" ? [a, b, n.b] : [b, a, n.a];
+      const id = (await from.status()).peers[0]?.id ?? "";
+
+      expect(await from.c.handlers.revokeRemote({ id })).toEqual({ ok: true, value: undefined });
+
+      for (const pc of [a, b]) await pc.until((v) => v.peers.length === 0);
+      await to.c.shutdown.run();
+      const reopened = await boot(to.dir, transport, false, to.keyDir);
+      // コードの作成は、読み込みが終わるのを待つ
+      await issue(reopened);
+      for (const pc of [reopened, from]) {
+        expect((await pc.status()).peers).toEqual([]);
+        expect(JSON.parse(readFileSync(path.join(pc.keyDir, "peers.json"), "utf8"))).toEqual({ version: 1, peers: [] });
+      }
+      expectNotLogged([id, n.address, a.keyDir, b.keyDir]);
+    },
+    30_000,
+  );
+
   test("つながらないときも、コードと合言葉とアドレスをログに出さない", async () => {
     const n = await open();
     const a = await boot(supportDir(true), n.a);
@@ -574,6 +600,26 @@ describe("偽の Transport", () => {
     expect(await lock.acquire()).toBe(true);
     await lock.release();
   });
+
+  test("同じ鍵の置き場所の 2 つ目は使えず、1 つ目で取り消して終えたあとも、記録が戻らない", async () => {
+    const n = await memory();
+    const a = await boot(supportDir(true), n.a);
+    const b = await boot(supportDir(true), n.b);
+    await join(a, b, n.address, (await issue(a)).code);
+    const second = await boot(supportDir(true), n.a, false, a.keyDir);
+    await second.until((v) => v.blocked !== null);
+    const id = (await a.status()).peers[0]?.id ?? "";
+
+    expect(await a.c.handlers.revokeRemote({ id })).toEqual({ ok: true, value: undefined });
+    await a.c.shutdown.run();
+
+    // 錠の試し直しは、実際の時間で待つ
+    const view = await second.until((v) => v.blocked === null);
+    expect(view.peers).toEqual([]);
+    await issue(second);
+    expect([(await second.status()).peers, (await b.status()).peers]).toEqual([[], []]);
+    expect(JSON.parse(readFileSync(path.join(a.keyDir, "peers.json"), "utf8"))).toEqual({ version: 1, peers: [] });
+  }, 30_000);
 
   test("接続コードの合言葉は、出すたびに変わる", async () => {
     const n = await memory();

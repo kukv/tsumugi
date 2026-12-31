@@ -192,6 +192,7 @@ const wiring: { [K in keyof Api]: Case<K> } = {
   connectRemote: { args: ["address", "code"], params: { address: "address", code: "code" }, value: undefined },
   approveRemote: { args: ["id"], params: { id: "id" }, value: undefined },
   rejectRemote: { args: ["id"], params: { id: "id" }, value: undefined },
+  revokeRemote: { args: ["id"], params: { id: "id" }, value: undefined },
   checkLocation: { args: ["path"], params: { path: "path" }, value: { exists: true, repos: 2 } },
   suggestedRepoRoot: { args: [], params: undefined, value: "root" },
   pickFolder: { args: [], params: undefined, value: "folder" },

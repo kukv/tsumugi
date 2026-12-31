@@ -99,6 +99,7 @@ export type TsumugiRPC = {
       connectRemote: Request<{ address: string; code: string }, void>;
       approveRemote: Request<{ id: string }, void>;
       rejectRemote: Request<{ id: string }, void>;
+      revokeRemote: Request<{ id: string }, void>;
       checkLocation: Request<{ path: string }, LocationView>;
       suggestedRepoRoot: Request<undefined, string>;
       pickFolder: Request<undefined, string>;
