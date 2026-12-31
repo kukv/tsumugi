@@ -195,7 +195,8 @@ export class ConfigRoots implements appsession.ConfigRoots, apptask.ConfigRootRe
       .split("\n")
       .filter((l) => l.startsWith(prefix))
       .map((l) => l.slice(prefix.length))
-      .filter((p) => samePath(p, want));
+      // 登録は短い名前(Windows)やリンク越しの置き場所で書かれることもあるので、git に渡すパスそのものとも比べる
+      .filter((p) => samePath(p, want) || samePath(p, dir));
     // フォルダはもう無いので、git は写しの中を見ずに登録だけを消す。prune はほかの消えた worktree の登録も消すので使わない。
     // --force を 2 つ付けると、作っている途中で止まって locked が残った登録も消える。
     // ほかの登録の指し先が書き換えられると同じパスが 2 つ並ぶので、全部消す
