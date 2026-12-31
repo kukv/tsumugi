@@ -56,6 +56,9 @@ const fakeGitDirs = (worktree: fspath.Abs): sandbox.GitDirs => ({
   commonDir: fspathtest.abs("/git").join(worktree.base()),
 });
 
+const copies = fspathtest.abs("/support/config-roots");
+const copyDir = (id: agent.ID) => copies.join(id.toString());
+
 // build の省ける指定。review は、タスクのワークスペースが spec の承認を求めるか(省けば求めない)。
 // sandbox は、ワークスペースがサンドボックスを使うか(省けば使う)。signal は spec に渡す。
 type Opts = {
@@ -95,6 +98,7 @@ function build(tk: task.Task, a: agent.Member, o: Opts = {}): Promise<StartOptio
       workspaces: { find: findWorkspace },
       policies: { read: o.read ?? (async () => "") },
       attachments: { dir: (id) => fspathtest.abs("/support/attachments").join(id.toString()) },
+      configRoots: { root: copies, dir: copyDir },
       gitDirs: { of: o.gitDirs ?? (async (wt) => fakeGitDirs(wt)) },
     },
     o.signal,
@@ -164,8 +168,14 @@ describe("TestSpec", () => {
     // resume は Manager が入れる。モデルとエフォートはタスクの選択
     expect(got.resume).toBeUndefined();
     expect(got.choice).toEqual(tk.choice);
-    // 自分の会話の添付だけを、確認なしで読める
-    expect(strs(got.readable)).toEqual([fspathtest.path(`/support/attachments/${a.id.toString()}`)]);
+    // 設定は自分の写しから読む。確認なしで読めるのは、自分の会話の添付と、写しの 3 つのフォルダだけ
+    expect(got.configRoot).toEqual(copyDir(a.id));
+    expect(strs(got.readable)).toEqual([
+      fspathtest.path(`/support/attachments/${a.id.toString()}`),
+      ...["skills", "commands", "agents"].map((n) =>
+        fspathtest.path(`/support/config-roots/${a.id.toString()}/.claude/${n}`),
+      ),
+    ]);
     // ws の道具の許可はアダプターが足すので、ここでは空
     expect(got.permissionMode).toBe("");
     expect(got.allowedTools).toEqual([]);
@@ -183,6 +193,8 @@ describe("TestSpecLead", () => {
     const got = await build(tk, o, { callers });
 
     expect(got.cwd.equals(tk.dir)).toBe(true);
+    expect(got.configRoot).toBeUndefined();
+    expect(strs(got.readable)).toEqual([fspathtest.path(`/support/attachments/${o.id.toString()}`)]);
     // 許可のモードと許可・拒否の一覧は渡さず、ガードで縛る(ws の道具の許可はアダプターが足す)
     expect(got.permissionMode).toBe("");
     expect(got.allowedTools).toEqual([]);
@@ -504,7 +516,7 @@ describe("TestSpecSecret", () => {
 
 // サンドボックスを使うワークスペースでは、役割ごとの書き込みの範囲を、各 worktree の git の置き場から組む。
 describe("TestSpecSandbox", () => {
-  test("エージェントは担当の worktree の git の置き場から組む", async () => {
+  test("エージェントは担当の worktree と設定の写しの git の置き場から組む", async () => {
     const { tk, a } = leadTask();
     const asked: string[] = [];
     const got = await build(tk, a, {
@@ -514,9 +526,16 @@ describe("TestSpecSandbox", () => {
       },
     });
     expect(got.sandbox).toEqual(
-      sandbox.forAgent(a.worktree, fakeGitDirs(a.worktree), fspathtest.abs("/support/remote")),
+      sandbox.forAgent({
+        worktree: a.worktree,
+        own: fakeGitDirs(a.worktree),
+        repoDir: a.repoDir,
+        copies,
+        copyGitDir: fakeGitDirs(copyDir(a.id)).gitDir,
+        secret: fspathtest.abs("/support/remote"),
+      }),
     );
-    expect(asked).toEqual([a.worktree.toString()]);
+    expect(asked).toEqual([a.worktree.toString(), copyDir(a.id).toString()]);
   });
 
   test("リードは自分の worktree の git の置き場とエージェントの worktree のパスから組む", async () => {
@@ -533,11 +552,13 @@ describe("TestSpecSandbox", () => {
     // 確かめる前提: リードの worktree もエージェントの worktree もある
     expect([own.length > 0, agents.length > 0]).toEqual([true, true]);
     expect(got.sandbox).toEqual(
-      sandbox.forLead(
-        own.map((wt) => ({ worktree: wt, dirs: fakeGitDirs(wt) })),
+      sandbox.forLead({
+        own: task.leadCheckouts(tk).map((c) => ({ ...c, dirs: fakeGitDirs(c.worktree) })),
         agents,
-        fspathtest.abs("/support/remote"),
-      ),
+        taskDir: tk.dir,
+        copies,
+        secret: fspathtest.abs("/support/remote"),
+      }),
     );
     // エージェントの worktree の git の置き場は引かない(消えていてもリードを起動できる)
     expect(asked).toEqual(strs(own));
@@ -553,9 +574,22 @@ describe("TestSpecSandbox", () => {
         },
       });
       expect(got.sandbox).toBeUndefined();
+      expect(got.configRoot).toEqual(ag.role === "agent" ? copyDir(ag.id) : undefined);
       expect(strs(got.hidden)).toEqual([fspathtest.path("/support/remote")]);
       noWsEnv(got);
     }
+  });
+
+  test("設定の写しの git の置き場を引けなければ、起動せず投げる", async () => {
+    const { tk, a } = leadTask();
+    const boom = new Error("boom");
+    const got = build(tk, a, {
+      gitDirs: async (wt) => {
+        if (wt.equals(copyDir(a.id))) throw boom;
+        return fakeGitDirs(wt);
+      },
+    });
+    await expect(got).rejects.toBe(boom);
   });
 
   // リードが引くのは自分の worktree の置き場だけなので、リードではそれが投げた場合になる

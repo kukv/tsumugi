@@ -43,6 +43,8 @@ export type SpecDeps = {
   readonly attachments: { dir(id: agent.ID): fspath.Abs };
   // worktree の git の置き場の引き方。サンドボックスの範囲を組むときだけ呼ぶ。
   readonly gitDirs: { of(worktree: fspath.Abs, signal?: AbortSignal): Promise<sandbox.GitDirs> };
+  // エージェントに設定を読ませる写し。root は全員の写しと控えの置き場所、dir は 1 人の写し。
+  readonly configRoots: { readonly root: fspath.Abs; dir(id: agent.ID): fspath.Abs };
 };
 
 // spec はエージェントかリードを起動するときの指定を組む。resume は session の Manager が入れる。
@@ -59,6 +61,7 @@ export async function spec(t: task.Task, a: agent.Member, d: SpecDeps, signal?: 
       choice: t.choice,
       resume: undefined,
       resumeAt: "",
+      configRoot: undefined,
       pluginDir: d.pluginDir,
       env: w.sandbox ? [keepCwd] : [],
       permissionMode: "",
@@ -71,21 +74,24 @@ export async function spec(t: task.Task, a: agent.Member, d: SpecDeps, signal?: 
       tools,
     };
   }
+  const configRoot = d.configRoots.dir(a.id);
   return {
     cwd: a.worktree,
     systemPrompt: rolePrompt(t, a, w.specReview) + tail,
     choice: t.choice,
     resume: undefined,
     resumeAt: "",
+    configRoot,
     pluginDir: d.pluginDir,
     env: [],
     permissionMode: "",
     allowedTools: [],
     disallowedTools: [],
-    readable: [d.attachments.dir(a.id)],
+    // 写しのスキルなどの補足のファイルは、作業フォルダにあるときと同じく確認なしで読ませる
+    readable: [d.attachments.dir(a.id), ...["skills", "commands", "agents"].map((n) => configRoot.join(".claude", n))],
     hidden: [d.remoteDir],
     guard: agentGuard(t, a, d, w.specReview),
-    sandbox: w.sandbox ? sandbox.forAgent(a.worktree, await d.gitDirs.of(a.worktree, signal), d.remoteDir) : undefined,
+    sandbox: w.sandbox ? await agentScope(a, d, signal) : undefined,
     tools,
   };
 }
@@ -133,13 +139,37 @@ function leadGuard(t: task.Task, d: SpecDeps): LeadGuard {
   };
 }
 
+// agentScope はエージェントのサンドボックスの範囲を組む。写しは起動の前に用意してあるので、git の置き場を引ける。
+async function agentScope(a: agent.Agent, d: SpecDeps, signal?: AbortSignal): Promise<sandbox.Scope> {
+  const own = await d.gitDirs.of(a.worktree, signal);
+  const copy = await d.gitDirs.of(d.configRoots.dir(a.id), signal);
+  return sandbox.forAgent({
+    worktree: a.worktree,
+    own,
+    repoDir: a.repoDir,
+    copies: d.configRoots.root,
+    copyGitDir: copy.gitDir,
+    secret: d.remoteDir,
+  });
+}
+
 // leadScope はリードのサンドボックスの範囲を組む。ガードと違い、起動した時点のタスクの worktree で決める。
 // git の置き場を引くのはリードの worktree だけ(エージェントの worktree はパスだけで塞ぐ)。
 async function leadScope(t: task.Task, d: SpecDeps, signal?: AbortSignal): Promise<sandbox.Scope> {
   const own = await Promise.all(
-    task.leadCheckouts(t).map(async (c) => ({ worktree: c.worktree, dirs: await d.gitDirs.of(c.worktree, signal) })),
+    task.leadCheckouts(t).map(async (c) => ({
+      worktree: c.worktree,
+      repoDir: c.repoDir,
+      dirs: await d.gitDirs.of(c.worktree, signal),
+    })),
   );
-  return sandbox.forLead(own, t.agentWorktrees(), d.remoteDir);
+  return sandbox.forLead({
+    own,
+    agents: t.agentWorktrees(),
+    taskDir: t.dir,
+    copies: d.configRoots.root,
+    secret: d.remoteDir,
+  });
 }
 
 // rolePrompt はエージェントの役割の指示。タスクには必ずリードがいる前提で、報告の宛先を lead にする。

@@ -491,3 +491,44 @@ describe("TestDiscard", () => {
     expect(e.tasks.items.length).toBe(1);
   });
 });
+
+describe("閉じるときの、設定の写しの片づけ", () => {
+  async function twoAgents(e: Env) {
+    const tk = await leadTask(e);
+    await spawn(e, tk.id, "aurora");
+    await spawn(e, tk.id, "stratus");
+    return e.tasks.find(tk.id);
+  }
+
+  test.each(["close", "discard"] as const)("%s はエージェント全員の分を、閉じた分も含めて消す", async (how) => {
+    const e = newEnv();
+    const tk = await twoAgents(e);
+    await e.svc.closeAgent(first(tk.agents).id, true);
+
+    await e.svc[how](tk.id);
+    expect(e.configRoots.removed).toEqual(tk.agents.map((a) => a.id));
+  });
+
+  test("消せなければタスクを残し、もう一度閉じれば残りを消せる", async () => {
+    const e = newEnv();
+    const tk = await twoAgents(e);
+    spyOn(e.configRoots, "remove").mockRejectedValueOnce(new Error("boom"));
+
+    expect(await caught(e.svc.close(tk.id))).toBeInstanceOf(ConflictError);
+    expect(e.tasks.items.length).toBe(1);
+    // ブランチより先に消すので、失敗したらブランチは残る
+    expect(e.git.methods()).not.toContain("DeleteBranchIfMerged");
+
+    await e.svc.close(tk.id);
+    expect(e.tasks.items).toEqual([]);
+    expect(e.configRoots.removed).toEqual(tk.agents.map((a) => a.id));
+  });
+
+  test("アーカイブとエージェントのクローズでは消さない", async () => {
+    const e = newEnv();
+    const tk = await twoAgents(e);
+    await e.svc.closeAgent(first(tk.agents).id, true);
+    await e.svc.archive(tk.id);
+    expect(e.configRoots.removed).toEqual([]);
+  });
+});

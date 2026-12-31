@@ -84,10 +84,11 @@ function jsonLines(text: string): Record<string, unknown>[] {
 }
 
 // teeSpawner は claude を spawnGroup で起動し、stdin と stdout を tee に写す Spawner を返す。
-// セッションは残さない(--no-session-persistence。~/.claude/projects に記録を書かせない)。
-export function teeSpawner(tee: Tee): Spawner {
+// セッションは残さない(--no-session-persistence。~/.claude/projects に記録を書かせない)。persist は CLAUDE_CONFIG_DIR を一時フォルダに向けた起動だけ。
+export function teeSpawner(tee: Tee, persist = false): Spawner {
   return (o: SpawnOptions): Spawned => {
-    const args = o.args.includes("--no-session-persistence") ? o.args : [...o.args, "--no-session-persistence"];
+    const args =
+      persist || o.args.includes("--no-session-persistence") ? o.args : [...o.args, "--no-session-persistence"];
     const p = spawnGroup(o.command, args, { cwd: o.cwd, env: o.env, signal: o.signal });
     const out = new PassThrough();
     p.stdout.on("data", (c: Buffer) => {

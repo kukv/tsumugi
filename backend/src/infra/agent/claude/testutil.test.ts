@@ -29,6 +29,7 @@ export function startOpts(cwd: string = tempDir()): StartOptions {
     choice: model.defaultChoice,
     resume: undefined,
     resumeAt: "",
+    configRoot: undefined,
     pluginDir: fspath.newAbs(cwd),
     env: ["TSUMUGI_FAKE=env-ok"],
     permissionMode: "",

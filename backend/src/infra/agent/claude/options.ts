@@ -32,6 +32,7 @@ export function sdkOptions(opts: StartOptions, parts: SdkParts): Options {
     env: mergeEnv({ CLAUDE_CODE_ARTIFACT: "1", ...envOf(opts.env) }),
     settingsDelivery: "initialize",
   };
+  if (opts.configRoot !== undefined) o.projectConfigRoot = opts.configRoot.toString();
   if (opts.sandbox !== undefined) o.sandbox = sandboxSettings(opts.sandbox, sandboxEnv);
   if (opts.resume !== undefined) {
     o.resume = opts.resume.toString();

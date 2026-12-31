@@ -188,6 +188,7 @@ async function record(sc: Scenario, bin: string, pluginDir: string): Promise<voi
     choice: new model.Choice({ model: model.newID("haiku"), effort: "" }),
     resume: undefined,
     resumeAt: "",
+    configRoot: undefined,
     pluginDir: fspath.newAbs(pluginDir),
     env: [],
     permissionMode: sc.permissionMode,

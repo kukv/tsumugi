@@ -43,6 +43,8 @@ export type StartOptions = {
   readonly resume: agent.SessionID | undefined;
   // 再開するとき、この ID の記録までを覚えた状態で始める(時系列の messageID)。空なら最後まで。resume が無ければ使わない。
   readonly resumeAt: string;
+  // 設定(フック、スキル、.mcp.json など)を cwd の代わりに読ませる場所。undefined なら cwd。
+  readonly configRoot: fspath.Abs | undefined;
   // スキルだけを入れたプラグインのディレクトリ。
   readonly pluginDir: fspath.Abs;
   // "K=V"。このプロセスの環境変数に足す分。

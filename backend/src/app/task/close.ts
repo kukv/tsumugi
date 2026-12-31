@@ -89,13 +89,16 @@ async function remove(d: Deps, t: task.Task, discard: boolean, signal?: AbortSig
   }
 }
 
-// dismantle は worktree とタスクのディレクトリ、ローカルブランチ(discard でなければ取り込み済みだけ)、メンバーの記録を消し、タスクを消す。
+// dismantle は worktree とタスクのディレクトリ、エージェントの設定の写し、ローカルブランチ(discard でなければ取り込み済みだけ)、メンバーの記録を消し、タスクを消す。
 // タスクが先に消えるとやり直せないので、タスクは最後に消す。git の失敗で会話を先に失わないよう、メンバーの記録はブランチのあとに消す。
 async function dismantle(d: Deps, t: task.Task, discard: boolean, signal?: AbortSignal): Promise<void> {
   for (const w of t.worktrees()) {
     await removeWorktree(d, w, signal);
   }
   await d.dirs.removeAll(t.dir, signal);
+  for (const a of t.agents) {
+    await d.configRoots.remove(a, signal);
+  }
   for (const { repoDir, branch: b, base } of [...t.agents, ...t.checkouts]) {
     if (b === undefined) continue;
     if (!discard) {

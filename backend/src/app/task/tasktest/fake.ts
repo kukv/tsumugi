@@ -14,6 +14,7 @@ import type {
   RepoFinder,
   Sender as TaskSender,
   SpecReviews as TaskSpecReviews,
+  ConfigRootRemover,
   Stopper as TaskStopper,
   WorkspaceFinder,
 } from "../deps";
@@ -346,6 +347,15 @@ export class Launches implements TaskLaunches {
 
   async stopTask(id: task.ID): Promise<void> {
     this.stopped.push(id);
+  }
+}
+
+// ConfigRoots は ConfigRootRemover のフェイク。
+export class ConfigRoots implements ConfigRootRemover {
+  readonly removed: agent.ID[] = [];
+
+  async remove(a: agent.Agent): Promise<void> {
+    this.removed.push(a.id);
   }
 }
 

@@ -50,6 +50,11 @@ export interface AgentDataDeleter {
   delete(id: agent.ID, signal?: AbortSignal): Promise<void>;
 }
 
+// ConfigRootRemover はエージェントの「設定の写し」を消す。無ければ何もしない。実装は infra/configroot。
+export interface ConfigRootRemover {
+  remove(a: agent.Agent, signal?: AbortSignal): Promise<void>;
+}
+
 // ModelLister は最後に取れたモデルの一覧を返す(取れていなければ空)。
 export interface ModelLister {
   last(signal?: AbortSignal): Promise<readonly model.Model[]>;
@@ -82,6 +87,7 @@ export type Deps = {
   readonly outbox: AgentDataDeleter; // 溜め置きのメッセージ
   readonly contexts: AgentDataDeleter; // 最後に取れたコンテキストの使用率
   readonly attachments: AgentDataDeleter; // 会話に添付したファイルのコピー
+  readonly configRoots: ConfigRootRemover;
   readonly models: ModelLister;
   readonly repos: RepoFinder;
   readonly publisher: Publisher;
