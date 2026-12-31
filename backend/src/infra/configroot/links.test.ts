@@ -71,6 +71,7 @@ describe("dropOutsideLinks", () => {
     ["外へ出て戻る", [[".claude/x", "../../copy/shared"]]],
     ["a/../b", [[".claude/x", "../shared/../shared"]]],
     ["行き先が無い", [[".claude/x", "../nothing"]]],
+    ["名前が長すぎる", [[".claude/x", `../${"a".repeat(300)}`]]],
     ["途中がファイル", [[".claude/x", "../shared/x/SKILL.md/y"]]],
     ["自分を指す輪", [[".claude/x", "x"]]],
     [

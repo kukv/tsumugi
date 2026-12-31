@@ -69,9 +69,9 @@ async function follow(
     let st;
     try {
       st = await lstat(p);
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code === "ENOENT") return undefined;
-      throw e;
+    } catch {
+      // 名前が長すぎるなど、どの失敗もたどれないとみなす(リンクは消えるので安全で、起動は断らない)
+      return undefined;
     }
     if (st.isSymbolicLink()) {
       if (++links > maxLinks) return undefined;
