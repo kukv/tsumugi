@@ -8,6 +8,7 @@ import { drag } from "../../ui/drag";
 import { IconButton } from "../../ui/IconButton";
 import { StatusGlyph } from "../../ui/StatusGlyph";
 import { RemoteTasks } from "../remote/RemoteTasks";
+import { useRemoteStatus } from "../remote/useRemote";
 import { type AgentActions, AgentMenu } from "../task/AgentMenu";
 import { type TaskActions, TaskMenu } from "../task/TaskMenu";
 import { statusLabel } from "./agentStatus";
@@ -65,7 +66,7 @@ export function Sidebar({ workspace, ready, switcher, onSettings, onRemote, onRe
       <PlanUsage />
       {onRemote && (
         <div className="flex px-2 pt-2">
-          <FootButton icon={MonitorSmartphone} label="リモート接続" onClick={onRemote} />
+          <RemoteButton onClick={onRemote} />
         </div>
       )}
       <div className="flex items-center gap-2 p-2">
@@ -76,8 +77,26 @@ export function Sidebar({ workspace, ready, switcher, onSettings, onRemote, onRe
   );
 }
 
+// リモート接続を開く行。つながっている相手がいる間だけ、右に印を出す。
+// 設定がオンのときだけ描くので、オフでは状態を問い合わせない
+function RemoteButton({ onClick }: { onClick: () => void }) {
+  const connected = useRemoteStatus().data?.peers.filter((peer) => peer.connected).length ?? 0;
+  const note = connected === 0 ? undefined : connected === 1 ? "接続中" : `${connected} 台接続中`;
+  return <FootButton icon={MonitorSmartphone} label="リモート接続" note={note} onClick={onClick} />;
+}
+
 // サイドバーの下の、ダイアログを開く行
-function FootButton({ icon: Icon, label, onClick }: { icon: LucideIcon; label: string; onClick: () => void }) {
+function FootButton({
+  icon: Icon,
+  label,
+  note,
+  onClick,
+}: {
+  icon: LucideIcon;
+  label: string;
+  note?: string;
+  onClick: () => void;
+}) {
   return (
     <button
       type="button"
@@ -93,6 +112,12 @@ function FootButton({ icon: Icon, label, onClick }: { icon: LucideIcon; label: s
     >
       <Icon aria-hidden="true" className="size-4" strokeWidth={1.8} />
       {label}
+      {note && (
+        <>
+          {/* 読み上げの名前が「名前 文言」になるよう間を空ける */}{" "}
+          <span className="ml-auto shrink-0 text-2xs">{note}</span>
+        </>
+      )}
     </button>
   );
 }

@@ -1,7 +1,14 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { userEvent, within } from "storybook/test";
 import type { AgentStatus } from "../../api/client";
-import { sampleLead, sampleTask, sampleTeamAgent, sampleTeamTask, sampleTree } from "../../testing/samples";
+import {
+  sampleActiveRemote,
+  sampleLead,
+  sampleTask,
+  sampleTeamAgent,
+  sampleTeamTask,
+  sampleTree,
+} from "../../testing/samples";
 import { withApi } from "../../testing/StoryProviders";
 import { Sidebar } from "./Sidebar";
 
@@ -147,3 +154,24 @@ export const タスク0件: Story = {
 
 // ツリーを読み込み中(または失敗)。「設定」は押せる
 export const 読み込み中: Story = { args: { ...nothingSelected, workspace: null, ready: false } };
+
+// 「リモート接続」の行の印。つながっている相手の数で変わる
+const connected = (count: number): Story => ({
+  args: { onRemote: () => {} },
+  decorators: [
+    withApi({
+      remoteStatus: async () => ({
+        ...sampleActiveRemote,
+        peers: Array.from({ length: count }, (_, i) => ({
+          ...sampleActiveRemote.peers[0]!,
+          id: `peer-${i}`,
+          canListTasks: false,
+        })),
+      }),
+    }),
+  ],
+});
+
+export const 相手が1台接続中: Story = connected(1);
+
+export const 相手が2台接続中: Story = connected(2);

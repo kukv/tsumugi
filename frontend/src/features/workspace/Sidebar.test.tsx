@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
 import type { AgentView, Api, RemoteWorkspaceView, TaskView } from "../../api/client";
@@ -250,4 +250,38 @@ test("同じ ID の相手のタスクがあっても、選んでいる行は手�
   expect(await screen.findByText("在庫の集計")).toBeTruthy();
   const current = document.querySelectorAll('[aria-current="true"]');
   expect([...current].map((n) => n.textContent)).toEqual(["fix-warden-login 対応待ち"]);
+});
+
+// 相手を connected の数だけ並べた状態を返す Api。切れている相手も 1 台覚えている
+function badgeApi(connected: number) {
+  const peer = sampleActiveRemote.peers[0]!;
+  const peers = [
+    ...Array.from({ length: connected }, (_, i) => ({ ...peer, id: `peer-${i}`, canListTasks: false })),
+    { ...peer, id: "lost", connected: false, canListTasks: false },
+  ];
+  const remoteStatus = vi.fn(async () => ({ ...sampleActiveRemote, peers }));
+  return { api: fakeApi({ remoteStatus }), remoteStatus };
+}
+
+test.each<[number, string]>([
+  [1, "リモート接続 接続中"],
+  [2, "リモート接続 2 台接続中"],
+])("つながっている相手が %i 台なら、「リモート接続」のボタンに印を付ける", async (count, name) => {
+  renderSidebar({ onRemote: () => {} }, badgeApi(count).api);
+  expect(await screen.findByRole("button", { name })).toBeTruthy();
+});
+
+test("つながっている相手がいなければ、印を出さない", async () => {
+  const { api, remoteStatus } = badgeApi(0);
+  renderSidebar({ onRemote: () => {} }, api);
+  await waitFor(() => expect(remoteStatus).toHaveBeenCalled());
+  await act(async () => {});
+  expect(screen.getByRole("button", { name: "リモート接続" }).textContent?.trim()).toBe("リモート接続");
+});
+
+test("リモート接続の行が無ければ、状態を問い合わせない", async () => {
+  const { api, remoteStatus } = badgeApi(1);
+  renderSidebar({}, api);
+  await act(async () => {});
+  expect(remoteStatus).not.toHaveBeenCalled();
 });
