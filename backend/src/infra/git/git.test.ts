@@ -567,13 +567,17 @@ describe("deleteBranch", () => {
   );
 });
 
-test.skipIf(!hasGit || cannotSymlink)("fetch は、FETCH_HEAD がリンクでも、その先を書き換えない", async () => {
-  const { clone } = await newOriginAndClone();
-  const [dir, other] = [clone.toString(), clone.join("other").toString()];
-  writeFileSync(other, "x");
-  symlinkSync(other, path.join(dir, ".git", "FETCH_HEAD"));
-  await gitT(dir, "update-ref", "-d", "refs/remotes/origin/main");
-  await new Git().fetch(clone);
-  expect(readFileSync(other, "utf8")).toBe("x");
-  expect(await gitT(dir, "rev-parse", "origin/main")).toBe(await gitT(dir, "rev-parse", "HEAD"));
-});
+test.skipIf(!hasGit || cannotSymlink)(
+  "fetch は、FETCH_HEAD がリンクでも、その先を書き換えない",
+  async () => {
+    const { clone } = await newOriginAndClone();
+    const [dir, other] = [clone.toString(), clone.join("other").toString()];
+    writeFileSync(other, "x");
+    symlinkSync(other, path.join(dir, ".git", "FETCH_HEAD"));
+    await gitT(dir, "update-ref", "-d", "refs/remotes/origin/main");
+    await new Git().fetch(clone);
+    expect(readFileSync(other, "utf8")).toBe("x");
+    expect(await gitT(dir, "rev-parse", "origin/main")).toBe(await gitT(dir, "rev-parse", "HEAD"));
+  },
+  timeout,
+);
