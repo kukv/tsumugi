@@ -1,7 +1,8 @@
 // エージェントの Claude Code に設定を読ませる「設定の写し」(configRoot)を作り、起動のたびに戻し、閉じるときに消す infra。
 // 写しは origin/<ベース> の detached の worktree で、エージェントごとに root/<エージェントの ID> に置く。
-// 本体に対しては worktree add と worktree remove だけを使い、checkout・reset・clean は写しの中だけで流す。
-import { lstat, mkdir, readFile, realpath, rm, unlink, writeFile } from "node:fs/promises";
+// 起動のたびに消して作り直し、前の写しの中身も git の置き場も信じない。git は本体に対してだけ流し、
+// 使うのは worktree add・list・remove と rev-parse だけ。
+import { chmod, lstat, mkdir, readdir, readFile, realpath, rm, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type * as appsession from "../../app/session/deps";
 import type * as apptask from "../../app/task/deps";
@@ -12,25 +13,37 @@ import { toLower, trimSpace } from "../../domain/strings";
 import { exitCode, runEnv } from "../git/git";
 import { exitStatus } from "../proc/proc";
 
-// LFS の大きな実体は取らない(読ませるのは設定だけ)。
-const gitEnv = { GIT_LFS_SKIP_SMUDGE: "1" };
+// LFS の大きな実体は取らない(読ませるのは設定だけ)。置き換えの参照で別の中身にしない。
+const gitEnv = { GIT_LFS_SKIP_SMUDGE: "1", GIT_NO_REPLACE_OBJECTS: "1" };
 
-// git の失敗。reason は git の標準エラーだけで、流したコマンドは含めない(message はログ用の全文)。
-class GitError extends Error {
+// 写しは設定を読むためだけなので、本体のフック・fsmonitor・サブモジュールの取り出しは動かさない。
+// longpaths は Windows の深いパスのため。
+const gitConfig = [
+  `core.hooksPath=${process.platform === "win32" ? "NUL" : "/dev/null"}`,
+  "core.fsmonitor=false",
+  "core.longpaths=true",
+  "submodule.recurse=false",
+].flatMap((c) => ["-c", c]);
+
+// 画面に出せる理由を持つ失敗(git の標準エラーか決まった文。流したコマンドは含めない)。message はログ用の全文。
+class Failure extends Error {
   readonly reason: string;
+  // git の終了コード。git 以外の失敗は -1。
+  readonly code: number;
 
-  constructor(reason: string, cause: unknown) {
-    super(errorText(cause), { cause });
-    this.name = "GitError";
+  constructor(reason: string, code = -1, cause?: unknown) {
+    super(cause === undefined ? reason : errorText(cause), { cause });
+    this.name = "Failure";
     this.reason = reason;
+    this.code = code;
   }
 }
 
 export class ConfigRoots implements appsession.ConfigRoots, apptask.ConfigRootRemover {
   private readonly root: fspath.Abs;
   private readonly platform: NodeJS.Platform;
-  // 呼び出しを直列にする(同じリポで、作ると消すがぶつからないように)。
-  private tail: Promise<unknown> = Promise.resolve();
+  // 本体の場所ごとの、呼び出しの列の末尾(同じリポの worktree の操作をぶつけない)。
+  private readonly tails = new Map<string, Promise<void>>();
 
   constructor(root: fspath.Abs, platform: NodeJS.Platform = process.platform) {
     this.root = root;
@@ -41,17 +54,26 @@ export class ConfigRoots implements appsession.ConfigRoots, apptask.ConfigRootRe
     return this.root.join(id.toString());
   }
 
-  // prepare は a の写しを origin/<ベース> の中身にする(無ければ作る)。fetch はしない。
-  // origin/<ベース> が無ければ、今ある写しのコミットに戻して使う。
+  // prepare は a の写しを消して、origin/<ベース> の中身で作り直す。fetch はしない。
+  // 本体かベースが無ければ、今の写しを消さずに断る。
   // 失敗は、起動できない理由を画面に出せるよう ConflictError で包む。取り消しは signal.reason をそのまま投げる。
   prepare(a: agent.Agent, signal?: AbortSignal): Promise<void> {
-    return this.serial(async () => {
-      signal?.throwIfAborted();
+    return this.run(a, "エージェントに読ませる設定を用意できません", signal, async () => {
+      const repoDir = a.repoDir.toString();
+      if (!(await hasRepo(repoDir))) throw new Failure("リポジトリの本体が見つかりません");
+      const start = await startPoint(a, signal);
+      await this.discard(a, signal);
+      await mkdir(this.root.toString(), { recursive: true, mode: 0o700 });
+      const dir = this.dir(a.id).toString();
       try {
-        await this.prepareLocked(a, signal);
+        await git(repoDir, ["worktree", "add", "--detach", dir, start], signal);
+        await this.copyLocalSettings(repoDir, dir);
       } catch (e) {
-        if (signal?.aborted) throw signal.reason;
-        throw await this.wrap("エージェントに読ませる設定を用意できません", a, e);
+        // 作りかけを残さない
+        await this.discard(a).catch((err: unknown) =>
+          console.error("作りかけの設定の写しを消せません", { agent: a.id.toString(), err: errorText(err) }),
+        );
+        throw e;
       }
     });
   }
@@ -59,90 +81,65 @@ export class ConfigRoots implements appsession.ConfigRoots, apptask.ConfigRootRe
   // remove は a の写しのフォルダと本体の登録を消す。どちらも無ければ何もしない。
   // 失敗は prepare と同じ理由で ConflictError で包む。
   remove(a: agent.Agent, signal?: AbortSignal): Promise<void> {
-    return this.serial(async () => {
+    return this.run(a, "エージェントに読ませる設定を消せません", signal, () => this.discard(a, signal));
+  }
+
+  // run は f を本体ごとの列に並べて流し、失敗を包む。並んでいるあいだに取り消されたら、順番を待たずに投げる
+  // (前の仕事は止めず、後ろは抜けた分を飛ばして続く)。
+  private run(a: agent.Agent, what: string, signal: AbortSignal | undefined, f: () => Promise<void>): Promise<void> {
+    const key = a.repoDir.toString();
+    let started = false;
+    const turn = (this.tails.get(key) ?? Promise.resolve()).then(async () => {
+      started = true;
       signal?.throwIfAborted();
       try {
-        await this.removeLocked(a, signal);
+        await f();
       } catch (e) {
         if (signal?.aborted) throw signal.reason;
-        throw await this.wrap("エージェントに読ませる設定を消せません", a, e);
+        throw await this.wrap(what, a, e);
       }
+    });
+    // 1 つの失敗や取り消しで、後ろを止めない
+    const tail = turn.catch(() => {});
+    this.tails.set(key, tail);
+    void tail.then(() => {
+      if (this.tails.get(key) === tail) this.tails.delete(key);
+    });
+    if (signal === undefined) return turn;
+    return new Promise((resolve, reject) => {
+      const leave = () => {
+        if (!started) reject(signal.reason);
+      };
+      signal.addEventListener("abort", leave, { once: true });
+      if (signal.aborted) leave();
+      void turn.then(resolve, reject).finally(() => signal.removeEventListener("abort", leave));
     });
   }
 
-  private serial<T>(f: () => Promise<T>): Promise<T> {
-    const result = this.tail.then(f);
-    // 1 つの失敗や取り消しで、後ろを止めない
-    this.tail = result.catch(() => {});
-    return result;
-  }
-
-  private async prepareLocked(a: agent.Agent, signal?: AbortSignal): Promise<void> {
-    const dir = this.dir(a.id).toString();
-    await mkdir(this.root.toString(), { recursive: true, mode: 0o700 });
-    const st = await lstatIfExists(dir);
-    // リンクやファイルは、それ自体だけを消す(行き先は消さない)
-    if (st !== undefined && !st.isDirectory()) await unlink(dir);
-    if (st?.isDirectory() !== true || !(await this.restore(a, dir, signal))) {
-      await this.add(a, dir, signal);
-    }
-    await this.copyLocalSettings(a.repoDir.toString(), dir);
-  }
-
-  // restore は今ある写しを戻して true を返す。写しが壊れているなどで戻せなければ false を返す。
-  private async restore(a: agent.Agent, dir: string, signal?: AbortSignal): Promise<boolean> {
-    try {
-      const repoDir = a.repoDir.toString();
-      const admin = await adminDir(repoDir, dir, signal);
-      if (admin === undefined) return false;
-      // git の置き場と作業ツリーを指定して、ほかのリポを探させない
-      const inCopy = (...args: string[]) => git(["-C", dir, "--git-dir", admin, "--work-tree", dir, ...args], signal);
-      const base = baseRef(a);
-      if (await hasCommit(repoDir, base, signal)) await inCopy("checkout", "--force", "--detach", base);
-      else await inCopy("reset", "--hard");
-      // -ff はネストしたリポも消す
-      await inCopy("clean", "-ffdx");
-      return true;
-    } catch (e) {
-      if (signal?.aborted) throw signal.reason;
-      console.warn("設定の写しを戻せないので作り直します", { agent: a.id.toString(), err: errorText(e) });
-      return false;
-    }
-  }
-
-  // add は dir の古い写しを消してから作る。失敗か取り消しなら、作りかけを消す。
-  private async add(a: agent.Agent, dir: string, signal?: AbortSignal): Promise<void> {
-    await this.removeLocked(a, signal);
-    try {
-      await git(["-C", a.repoDir.toString(), "worktree", "add", "--detach", dir, baseRef(a)], signal);
-    } catch (e) {
-      try {
-        await this.removeLocked(a);
-      } catch (err) {
-        console.error("作りかけの設定の写しを消せません", { agent: a.id.toString(), err: errorText(err) });
-      }
-      throw e;
-    }
-  }
-
-  private async removeLocked(a: agent.Agent, signal?: AbortSignal): Promise<void> {
+  // discard はフォルダと、本体の worktree の一覧にあるこの写しの登録を消す。本体が無ければフォルダだけ消す。
+  private async discard(a: agent.Agent, signal?: AbortSignal): Promise<void> {
     const dir = this.dir(a.id).toString();
     const st = await lstatIfExists(dir);
-    if (st !== undefined) {
+    if (st?.isDirectory() === true) {
+      await makeWritable(dir);
       // rm はリンク(junction も)をたどらず、リンクだけを消す
-      if (st.isDirectory()) await rm(dir, { recursive: true, force: true });
-      else await unlink(dir);
+      await rm(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
+    } else if (st !== undefined) {
+      await unlink(dir);
     }
     const repoDir = a.repoDir.toString();
-    if ((await lstatIfExists(path.join(repoDir, ".git"))) === undefined) return;
-    const root = await realpathIfExists(this.root.toString());
-    const want = path.join(root, a.id.toString());
-    const list = await git(["-C", repoDir, "worktree", "list", "--porcelain"], signal);
+    if (!(await hasRepo(repoDir))) return;
+    const want = path.join(await realpathIfExists(this.root.toString()), a.id.toString());
+    const list = await git(repoDir, ["worktree", "list", "--porcelain"], signal);
     const prefix = "worktree ";
-    if (!list.split("\n").some((l) => l.startsWith(prefix) && samePath(l.slice(prefix.length), want))) return;
-    // prune はほかの消えた worktree の登録も消すので、この写しの登録だけを消す。
+    const found = list
+      .split("\n")
+      .filter((l) => l.startsWith(prefix))
+      .map((l) => l.slice(prefix.length))
+      .find((p) => samePath(p, want));
+    // フォルダはもう無いので、git は写しの中を見ずに登録だけを消す。prune はほかの消えた worktree の登録も消すので使わない。
     // --force を 2 つ付けると、作っている途中で止まって locked が残った登録も消える
-    await git(["-C", repoDir, "worktree", "remove", "--force", "--force", want], signal);
+    if (found !== undefined) await git(repoDir, ["worktree", "remove", "--force", "--force", found], signal);
   }
 
   // copyLocalSettings は、本体の個人の設定(.claude/settings.local.json)を写しに置く。
@@ -168,14 +165,17 @@ export class ConfigRoots implements appsession.ConfigRoots, apptask.ConfigRootRe
   // 全文はログに出す。
   private async wrap(what: string, a: agent.Agent, e: unknown): Promise<ConflictError> {
     console.error(what, { agent: a.id.toString(), err: errorText(e) });
-    let reason = e instanceof GitError ? e.reason : ((e as NodeJS.ErrnoException).code ?? "原因はログを見てください");
+    let reason = e instanceof Failure ? e.reason : ((e as NodeJS.ErrnoException).code ?? "原因はログを見てください");
+    // macOS では濁点の分かれた形(NFD)とまとまった形が混ざるので、そろえてから伏せる
+    reason = reason.normalize("NFC");
     const hidden: [string, string][] = [
       [this.dir(a.id).toString(), "写し"],
       [path.join(await realpathIfExists(this.root.toString()), a.id.toString()), "写し"],
       [a.repoDir.toString(), "本体"],
       [await realpathIfExists(a.repoDir.toString()), "本体"],
     ];
-    for (const [dir, label] of hidden) {
+    for (const [p, label] of hidden) {
+      const dir = p.normalize("NFC");
       // git は Windows でも / で書く
       reason = reason.replaceAll(dir, label).replaceAll(dir.replaceAll("\\", "/"), label);
     }
@@ -183,54 +183,50 @@ export class ConfigRoots implements appsession.ConfigRoots, apptask.ConfigRootRe
   }
 }
 
-function baseRef(a: agent.Agent): string {
-  return `refs/remotes/origin/${a.base.toString()}`;
-}
-
-// git を流す。失敗は GitError、取り消しは signal.reason をそのまま投げる。
-async function git(args: readonly string[], signal?: AbortSignal): Promise<string> {
+// startPoint は写しを作り始めるコミットを返す。
+async function startPoint(a: agent.Agent, signal?: AbortSignal): Promise<string> {
+  const ref = `refs/remotes/origin/${a.base.toString()}^{commit}`;
   try {
-    return await runEnv(gitEnv, args, signal);
+    return trimSpace(await git(a.repoDir.toString(), ["rev-parse", "--verify", "--quiet", ref], signal));
   } catch (e) {
-    if (signal?.aborted) throw signal.reason;
-    const code = exitCode(e);
-    // runEnv の文は「git <引数>: exit status N: <標準エラー>」
-    const head = `git ${args.join(" ")}: ${exitStatus(code)}: `;
-    throw new GitError(code < 0 ? "git を実行できません" : errorText(e).slice(head.length), e);
-  }
-}
-
-async function hasCommit(repoDir: string, ref: string, signal?: AbortSignal): Promise<boolean> {
-  try {
-    await git(["-C", repoDir, "rev-parse", "--verify", "--quiet", `${ref}^{commit}`], signal);
-    return true;
-  } catch (e) {
-    if (e instanceof GitError && exitCode(e.cause) === 1) return false;
+    if (e instanceof Failure && e.code === 1) throw new Failure(`origin/${a.base.toString()} が見つかりません`, 1, e);
     throw e;
   }
 }
 
-// adminDir は、dir が本体 repoDir の worktree なら、その git の置き場を返す。違えば undefined。
-// 確かめずに dir で git を流すと、.git が壊れているときに親のフォルダのリポを見つけて書き換えうる。
-async function adminDir(repoDir: string, dir: string, signal?: AbortSignal): Promise<string | undefined> {
-  const out = await git(["-C", repoDir, "rev-parse", "--path-format=absolute", "--git-common-dir"], signal);
-  const worktrees = path.join(await realpath(trimSpace(out)), "worktrees");
-  const dotGit = path.join(dir, ".git");
-  if ((await lstatIfExists(dotGit))?.isFile() !== true) return undefined;
-  const target = /^gitdir: ([^\r\n]+)/.exec(await readFile(dotGit, "utf8"))?.[1];
-  if (target === undefined) return undefined;
-  const admin = await realpathIfExists(path.resolve(dir, target));
-  if (!samePath(path.dirname(admin), worktrees)) return undefined;
-  // 置き場の側も、この写しを指していること
-  const back = trimSpace(await readFile(path.join(admin, "gitdir"), "utf8"));
-  if (!samePath(await realpathIfExists(path.resolve(admin, back)), await realpath(dotGit))) return undefined;
-  return admin;
+async function hasRepo(repoDir: string): Promise<boolean> {
+  return (await lstatIfExists(path.join(repoDir, ".git"))) !== undefined;
+}
+
+// git は本体 repoDir に対して git を流す。置き場を指定して、親のフォルダのリポを探させない。
+// 失敗は Failure、取り消しは signal.reason をそのまま投げる。
+async function git(repoDir: string, args: readonly string[], signal?: AbortSignal): Promise<string> {
+  const full = [...gitConfig, "-C", repoDir, "--git-dir", path.join(repoDir, ".git"), ...args];
+  try {
+    return await runEnv(gitEnv, full, signal);
+  } catch (e) {
+    if (signal?.aborted) throw signal.reason;
+    const code = exitCode(e);
+    // runEnv の文は「git <引数>: exit status N: <標準エラー>」
+    const head = `git ${full.join(" ")}: ${exitStatus(code)}: `;
+    throw new Failure(code < 0 ? "git を実行できません" : errorText(e).slice(head.length), code, e);
+  }
+}
+
+// makeWritable はフォルダに持ち主の書き込みの権限を付ける(読み取り専用が残ると消せない)。リンクはたどらない。
+async function makeWritable(dir: string): Promise<void> {
+  await chmod(dir, 0o700);
+  for (const entry of await readdir(dir, { withFileTypes: true })) {
+    if (entry.isDirectory()) await makeWritable(path.join(dir, entry.name));
+  }
 }
 
 function samePath(a: string, b: string): boolean {
-  const x = path.resolve(a);
-  const y = path.resolve(b);
-  return process.platform === "win32" ? toLower(x) === toLower(y) : x === y;
+  const norm = (p: string) => {
+    const x = path.resolve(p).normalize("NFC");
+    return process.platform === "win32" ? toLower(x) : x;
+  };
+  return norm(a) === norm(b);
 }
 
 async function lstatIfExists(p: string): Promise<Awaited<ReturnType<typeof lstat>> | undefined> {
