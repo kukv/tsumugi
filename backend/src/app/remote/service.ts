@@ -453,7 +453,6 @@ export class Service implements RemoteSwitch {
       let greeted = false;
       this.open(
         conn,
-        identity,
         fingerprint,
         { kind: "joiner", secret: code.secret },
         {
@@ -463,8 +462,11 @@ export class Service implements RemoteSwitch {
           },
           end: (reason) => {
             if (greeted) return;
+            // 取り消しは接続を 1 本ずつ閉じるので、残りがまだつながって見えても失敗にする
+            const cut = this.cutSince(fingerprint, before);
+            if (cut !== undefined) reject(cut);
             // 2 台が同時に入れると片方は閉じられるので、その相手とつながっていれば失敗にしない
-            if (this.connected.has(fingerprint)) resolve();
+            else if (this.connected.has(fingerprint)) resolve();
             else reject(reason);
           },
         },
@@ -553,7 +555,7 @@ export class Service implements RemoteSwitch {
       consume: () => this.dropOffer(),
       known: () => this.known(fingerprint)?.issued === true,
     };
-    this.open(conn, identity, fingerprint, side, {
+    this.open(conn, fingerprint, side, {
       hello: (link) => {
         if (this.pending?.link === link) this.pending = undefined;
         this.add(fingerprint, link, own);
@@ -561,7 +563,7 @@ export class Service implements RemoteSwitch {
     });
   }
 
-  private open(conn: Conn, identity: Identity, fingerprint: remote.Fingerprint, side: Side, events: Events): Link {
+  private open(conn: Conn, fingerprint: remote.Fingerprint, side: Side, events: Events): Link {
     // 合言葉が合ったら、許可を待つ接続として覚える。start の中で呼ばれることもあるので、ここで包む
     const watched: Side =
       side.kind !== "host"
@@ -613,12 +615,14 @@ export class Service implements RemoteSwitch {
   // 覚えている相手が新しいコードで来た。許可は聞かず、覚え直してからつなぐ。
   private async welcome(pending: Pending, name: string, generation: number): Promise<void> {
     const fingerprint = pending.fingerprint;
+    const before = this.distrusts.get(fingerprint);
     try {
       await this.saveIssued(fingerprint, name);
     } catch (e) {
       if (generation !== this.generation) return;
       console.warn("リモート接続の相手を保存できません", { err: errorText(e) });
-      this.problems.set(fingerprint, notSavedOnConnect);
+      // 保存を待つ間に断るか取り消した相手には、理由を残さない(覚え直したときに出てしまう)
+      if (this.cutSince(fingerprint, before) === undefined) this.problems.set(fingerprint, notSavedOnConnect);
       pending.link.close();
       this.changed();
       return;
@@ -750,7 +754,6 @@ export class Service implements RemoteSwitch {
           }
           link = this.open(
             conn,
-            identity,
             fingerprint,
             { kind: "rejoin" },
             {
