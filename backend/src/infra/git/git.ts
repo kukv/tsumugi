@@ -154,6 +154,7 @@ export class Git implements apptask.Git, appoutcome.Git {
 
   // --force が無いと、git は消す前に中のリポの status を見る(その中の設定のコマンドが動く)。
   async removeWorktree(repoDir: fspath.Abs, path: fspath.Abs, force: boolean, signal?: AbortSignal): Promise<void> {
+    await this.rejectLinkedRefs(repoDir, signal);
     const args = ["-C", repoDir.toString(), "worktree", "remove"];
     if (force) args.push("--force");
     await run([...args, path.toString()], signal);
@@ -162,6 +163,7 @@ export class Git implements apptask.Git, appoutcome.Git {
   // pruneWorktrees はディレクトリが無くなった worktree の登録を消す。.git/worktrees の登録だけを変え、本体のファイルとブランチには触れない。
   // 同じリポの、ほかの消えた worktree の登録も一緒に消える。
   async pruneWorktrees(repoDir: fspath.Abs, signal?: AbortSignal): Promise<void> {
+    await this.rejectLinkedRefs(repoDir, signal);
     await run(["-C", repoDir.toString(), "worktree", "prune"], signal);
   }
 
@@ -173,6 +175,7 @@ export class Git implements apptask.Git, appoutcome.Git {
     base: branch.Name,
     signal?: AbortSignal,
   ): Promise<boolean> {
+    await this.rejectLinkedRefs(repoDir, signal);
     if (b.equals(base)) return false;
     if (!(await localBranchExists(repoDir, b, signal))) return false;
     // タグなど同名の ref と取り違えないよう、完全な ref 名で比べる
@@ -198,6 +201,7 @@ export class Git implements apptask.Git, appoutcome.Git {
 
   // deleteBranch は取り込み済みかを見ずに b を消す。b がすでに無ければ何もしない。
   async deleteBranch(repoDir: fspath.Abs, b: branch.Name, signal?: AbortSignal): Promise<void> {
+    await this.rejectLinkedRefs(repoDir, signal);
     if (!(await localBranchExists(repoDir, b, signal))) return;
     await run(["-C", repoDir.toString(), "branch", "-D", b.toString()], signal);
   }
@@ -225,13 +229,14 @@ export class Git implements apptask.Git, appoutcome.Git {
     return { gitDir: fspath.newAbs(gitDir), commonDir: fspath.newAbs(commonDir) };
   }
 
-  // rejectLinkedRefs は、参照とその記録を置く所にリンクがあれば投げる。git はリンクの先にも書く。dir は本体か worktree。
+  // rejectLinkedRefs は、参照とその記録を置く所にリンクがあれば投げる。git はリンクの先にも書き、消すときは先の記録も消す。dir は本体か worktree。
   // 見てから git を流すまでに置かれたリンクは防げない。
   private async rejectLinkedRefs(dir: fspath.Abs, signal?: AbortSignal): Promise<void> {
     const { gitDir, commonDir } = await this.gitDirs(dir, signal);
-    const places = [commonDir.join("logs"), commonDir.join("refs"), gitDir.join("logs")];
+    const places = [commonDir.join("logs"), commonDir.join("refs"), commonDir.join("packed-refs"), gitDir.join("logs")];
     for (const p of new Set(places.map((place) => place.toString()))) {
-      if (await hasLink(p, signal)) throw new ConflictError(`${rewritten}(logs か refs の中にリンクがあります)`);
+      if (await hasLink(p, signal))
+        throw new ConflictError(`${rewritten}(logs、refs、packed-refs のどれかがリンクか、中にリンクがあります)`);
     }
   }
 

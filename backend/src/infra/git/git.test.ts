@@ -30,7 +30,7 @@ function ghReturning(s: string) {
 
 // git を流さずに断るときの文(ConflictError の前置きを入れた全体)。
 const refused = "いまの状態ではできません: リポジトリの本体の .git";
-const linked = `${refused} が書き換えられています(logs か refs の中にリンクがあります)`;
+const linked = `${refused} が書き換えられています(logs、refs、packed-refs のどれかがリンクか、中にリンクがあります)`;
 
 // テストが投げた値を返す。
 async function rejection(p: Promise<unknown>): Promise<unknown> {
@@ -749,6 +749,10 @@ for (const [rel, isFile, op] of [
   ["refs/remotes/origin", false, "fetch"],
   ["logs/refs/heads", false, "switchCreate"],
   ["worktrees/wt/logs/HEAD", true, "switchCreate"],
+  ["logs/refs/heads", false, "undoSwitchCreate"],
+  ["logs/refs/heads", false, "deleteBranch"],
+  ["logs/refs/heads", false, "removeWorktree"],
+  ["packed-refs", true, "fetch"],
 ] as const) {
   test.skipIf(!hasGit || (isFile && cannotSymlink))(
     `${op} は、.git/${rel} がリンクなら断り、その先を変えない`,
@@ -759,20 +763,35 @@ for (const [rel, isFile, op] of [
       await g.addDetachedWorktree(clone, wt, name("main"));
       // fetch が記録と参照を書くように、origin にブランチを足す
       await gitT(origin.toString(), "branch", "new", "main");
+      const b = name("feat/x");
+      if (op === "undoSwitchCreate") await g.switchCreate(wt, b);
+      else if (op !== "switchCreate") await gitT(clone.toString(), "branch", b.toString());
+      if (rel === "packed-refs") await gitT(clone.toString(), "pack-refs", "--all");
+      const ops = {
+        fetch: () => g.fetch(clone),
+        switchCreate: () => g.switchCreate(wt, b),
+        undoSwitchCreate: () => g.undoSwitchCreate(wt, b),
+        deleteBranch: () => g.deleteBranch(clone, b),
+        removeWorktree: () => g.removeWorktree(clone, wt, true),
+      };
+      // ブランチの有無と、作業フォルダの HEAD(消えていれば投げる)
+      const state = async () => [
+        await gitT(clone.toString(), "branch", "--list", b.toString()),
+        await gitT(wt.toString(), "rev-parse", "--abbrev-ref", "HEAD"),
+      ];
       const link = path.join(clone.toString(), ".git", rel);
       const moved = path.join(tempDir(), "moved");
       mkdirSync(path.dirname(link), { recursive: true });
-      if (isFile) writeFileSync(moved, "x");
-      else renameSync(link, moved);
+      if (existsSync(link)) renameSync(link, moved);
+      else writeFileSync(moved, "x");
       rmSync(link, { force: true });
       symlinkSync(moved, link, isFile ? "file" : "junction");
       const content = () => (isFile ? readFileSync(moved, "utf8") : readdirSync(moved, { recursive: true }).toSorted());
-      const before = content();
+      const before = [content(), await state()];
 
-      const e = await rejection(op === "fetch" ? g.fetch(clone) : g.switchCreate(wt, name("feat/x")));
+      const e = await rejection(ops[op]());
       expect((e as Error).message).toBe(linked);
-      expect(content()).toEqual(before);
-      expect(await gitT(clone.toString(), "branch", "--list", "feat/x")).toBe("");
+      expect([content(), await state()]).toEqual(before);
     },
     timeout,
   );
