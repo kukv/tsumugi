@@ -108,6 +108,50 @@ describe("覚えた相手", () => {
     await keeper.save(fingerprint, addIssued);
     expect([keeper.find(fingerprint), repository.peers.get(fingerprint)]).toEqual([peer, peer]);
   });
+
+  test("開くと、置き場所の相手と役を引き継ぎ、閉じるとその場で空になる", async () => {
+    const { repository, create, keeper } = setup();
+    repository.identity = create();
+    repository.peers.set(fingerprint, peer);
+    await keeper.open();
+    expect(keeper.peers()).toEqual([peer]);
+    await keeper.save(fingerprint, addAddress);
+    expect(keeper.find(fingerprint)).toEqual(both);
+    keeper.close();
+    expect([keeper.peers(), keeper.find(fingerprint)]).toEqual([[], undefined]);
+  });
+
+  test("閉じている間に置き場所から消えた相手の役は、開き直したあとの保存で戻らない", async () => {
+    const { repository, create, keeper } = setup();
+    await keeper.open();
+    await keeper.ensureIdentity(create);
+    await keeper.save(fingerprint, addAddress);
+    keeper.close();
+    await keeper.settled();
+    repository.peers.delete(fingerprint);
+    await keeper.open();
+    await keeper.save(fingerprint, addIssued);
+    expect(repository.peers.get(fingerprint)).toEqual(peer);
+  });
+
+  test("保存も消去も、できるまでは前のまま", async () => {
+    const { repository, create, keeper } = setup();
+    await keeper.open();
+    await keeper.ensureIdentity(create);
+    repository.failPeer = true;
+    await expect(keeper.save(fingerprint, addIssued)).rejects.toThrow("peers.json を書けません: ENOSPC");
+    expect(keeper.find(fingerprint)).toBeUndefined();
+    repository.failPeer = false;
+    await keeper.save(fingerprint, addAddress);
+    expect(keeper.find(fingerprint)?.issued).toBe(false);
+
+    repository.failRemove = true;
+    await expect(keeper.remove(fingerprint)).rejects.toThrow("peers.json を書けません: ENOSPC");
+    expect(keeper.find(fingerprint)?.address).toBe(address);
+    repository.failRemove = false;
+    await keeper.remove(fingerprint);
+    expect(keeper.find(fingerprint)).toBeUndefined();
+  });
 });
 
 describe("錠", () => {
@@ -123,6 +167,14 @@ describe("錠", () => {
     repository.failLoad = true;
     await expect(keeper.open()).rejects.toThrow("peers.json が壊れています");
     expect(lock.held).toBe(false);
+  });
+
+  test("開いたままもう一度開いても、読み直さず、錠を外さない", async () => {
+    const { repository, lock, keeper } = setup();
+    await keeper.open();
+    repository.failLoad = true;
+    expect(await keeper.open()).toBe("open");
+    expect(lock.held).toBe(true);
   });
 
   test("錠を待つ間に閉じたら、読まずに外す", async () => {

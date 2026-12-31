@@ -184,7 +184,11 @@ export class RemotePeersRepository implements appremote.Repository {
   // 読み書きを呼んだ順に 1 本で並べる。
   private locked<T>(fn: () => Promise<T>): Promise<T> {
     const result = this.tail.then(fn);
-    this.tail = result.catch(() => {});
+    // 結果を残すと、読んだ秘密鍵を持ち続ける
+    this.tail = result.then(
+      () => undefined,
+      () => undefined,
+    );
     return result;
   }
 

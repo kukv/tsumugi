@@ -44,6 +44,8 @@ export class Keeper {
     const epoch = this.epoch;
     return this.serial.run(async () => {
       if (epoch !== this.epoch) return "busy";
+      // もう一度読んで失敗すると、錠を外したのに書けてしまう
+      if (this.held) return "open";
       try {
         if (!(await this.lock.acquire())) return "busy";
         if (epoch !== this.epoch) return "busy";

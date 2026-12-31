@@ -185,24 +185,18 @@ export class MemoryRepository implements Repository {
 
 export class MemoryLock implements Lock {
   held = false;
-  attempts = 0;
-  releases = 0;
   // 別の tsumugi が持っている
   busy = false;
-  fail = false;
   gate: Gate | undefined;
 
   async acquire(): Promise<boolean> {
-    this.attempts++;
     await this.gate?.opened;
-    if (this.fail) throw new Error("lock.db を使えません: 14");
     if (this.busy) return false;
     this.held = true;
     return true;
   }
 
   async release(): Promise<void> {
-    this.releases++;
     this.held = false;
   }
 }
