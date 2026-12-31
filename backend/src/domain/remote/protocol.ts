@@ -2,11 +2,29 @@
 // 1 通は JSON 1 行。届いた中身は、エラーの文と cause に入れない。
 import { ValidationError } from "../errors";
 
+// 相手に頼めること。
+export const operations = ["tasks"] as const;
+export type Operation = (typeof operations)[number];
+
+const refusedReasons = ["unsupported", "busy", "failed"] as const;
+export type RefusedReason = (typeof refusedReasons)[number];
+
 export type Message =
   | { readonly type: "pair"; readonly version: number; readonly secret: string }
   | { readonly type: "paired" }
-  | { readonly type: "hello"; readonly protocols: readonly number[]; readonly name: string }
-  | { readonly type: "ping" };
+  | {
+      readonly type: "hello";
+      readonly protocols: readonly number[];
+      readonly name: string;
+      readonly operations: readonly Operation[];
+    }
+  | { readonly type: "ping" }
+  // operation は知らない値も通す。答える側が unsupported で断るため
+  | { readonly type: "request"; readonly id: number; readonly operation: string }
+  // body は返事の JSON を split したもの。last が最後の 1 通
+  | { readonly type: "response"; readonly id: number; readonly body: string; readonly last: boolean }
+  | { readonly type: "refused"; readonly id: number; readonly reason: RefusedReason }
+  | { readonly type: "changed"; readonly operation: string };
 
 const maxNameLength = 64;
 const unnamed = "名前の分からない PC";
@@ -24,8 +42,9 @@ function decode(line: string): unknown {
   }
 }
 
-// 相手の名前は画面に出すので、見えない文字と前後の空白を除き、重ねる記号を減らして切る。
-export function cleanName(raw: string): string {
+// 相手から届いた文字列は画面に出すので、見えない文字と前後の空白を除き、重ねる記号を減らして、
+// max 文字(コードポイント)で切る。
+export function visibleText(raw: string, max: number): string {
   const visible = raw
     // 点字の空白は、表示されない文字の分類に入らないので足す
     .replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Cs}\p{Default_Ignorable_Code_Point}\u2800]/gu, "")
@@ -33,18 +52,27 @@ export function cleanName(raw: string): string {
     .replace(/(\p{M}{3})\p{M}+/gu, "$1")
     .replace(/^\p{Zs}+/u, "");
   // 切った位置が空白の後ろになることがあるので、末尾は切ってから落とす
-  const name = [...visible]
-    .slice(0, maxNameLength)
+  return [...visible]
+    .slice(0, max)
     .join("")
     .replace(/\p{Zs}+$/u, "");
-  return name === "" ? unnamed : name;
+}
+
+// 相手の PC の名前。
+export function cleanName(raw: string): string {
+  return visibleText(raw, maxNameLength) || unnamed;
+}
+
+function isID(v: unknown): v is number {
+  return typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
 }
 
 // 新しい版が足した種類と項目で切れないように、知らない type は "unknown"、知らない項目は落とす。
 export function parseMessage(line: string): Message | "unknown" {
   const value = decode(line);
   if (typeof value !== "object" || value === null || Array.isArray(value)) throw malformed();
-  const { type, version, secret, protocols, name } = value as Record<string, unknown>;
+  const fields = value as Record<string, unknown>;
+  const { type, version, secret, protocols, name, id, operation, body, last, reason } = fields;
   if (typeof type !== "string") throw malformed();
   switch (type) {
     case "pair":
@@ -56,7 +84,26 @@ export function parseMessage(line: string): Message | "unknown" {
     case "hello":
       if (!Array.isArray(protocols) || !protocols.every((p): p is number => Number.isInteger(p))) throw malformed();
       if (typeof name !== "string") throw malformed();
-      return { type, protocols, name: cleanName(name) };
+      // 前の版の相手は送らないので、知っている値だけを残し、断らない
+      const theirs: unknown = fields["operations"];
+      return {
+        type,
+        protocols,
+        name: cleanName(name),
+        operations: operations.filter((o) => Array.isArray(theirs) && theirs.includes(o)),
+      };
+    case "request":
+      if (!isID(id) || typeof operation !== "string") throw malformed();
+      return { type, id, operation };
+    case "response":
+      if (!isID(id) || typeof body !== "string" || typeof last !== "boolean") throw malformed();
+      return { type, id, body, last };
+    case "refused":
+      if (!isID(id) || typeof reason !== "string") throw malformed();
+      return { type, id, reason: refusedReasons.find((r) => r === reason) ?? "failed" };
+    case "changed":
+      if (typeof operation !== "string") throw malformed();
+      return { type, operation };
     default:
       return "unknown";
   }

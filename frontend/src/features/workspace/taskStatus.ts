@@ -1,9 +1,10 @@
-import type { TaskView } from "../../api/client";
+import type { AgentStatus, TaskView } from "../../api/client";
 
 export type TaskActivity = "waiting" | "working" | "idle";
 
 // タスクの状態。リードが待っていても、エージェントが動いていれば作業中
-export function taskActivity(task: TaskView): TaskActivity {
+// 相手の PC のタスクにも使うので、状態だけを受ける
+export function taskActivity(task: { agents: { status: AgentStatus | "unknown" }[] }): TaskActivity {
   const statuses = task.agents.map((a) => a.status);
   if (statuses.includes("waiting")) return "waiting";
   return statuses.some((s) => s === "working" || s === "starting") ? "working" : "idle";

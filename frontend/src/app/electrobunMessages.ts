@@ -28,7 +28,7 @@ export function createMessageHub(): {
       }
     };
   return {
-    // 型で 7 種類すべてを書かせる。足し忘れると tsc が落ちる
+    // 型で 8 種類すべてを書かせる。足し忘れると tsc が落ちる
     messages: {
       agentEvent: emit("agentEvent"),
       agentStatus: emit("agentStatus"),
@@ -37,6 +37,7 @@ export function createMessageHub(): {
       attentionOpen: emit("attentionOpen"),
       windowFrame: emit("windowFrame"),
       remoteChanged: emit("remoteChanged"),
+      remoteTasksChanged: emit("remoteTasksChanged"),
     },
     subscribe: (name, listener) => {
       const set = listeners.get(name) ?? new Set();

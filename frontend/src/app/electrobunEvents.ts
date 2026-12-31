@@ -13,6 +13,7 @@ export function connectElectrobunEvents(subscribe: SubscribeMessages): ConnectAg
         onEvent({ type: "open", taskId, agentId, requestId }),
       ),
       subscribe("remoteChanged", () => onEvent({ type: "remote" })),
+      subscribe("remoteTasksChanged", ({ peerId }) => onEvent({ type: "remoteTasks", peerId })),
     ];
     return () => {
       for (const off of offs) off();

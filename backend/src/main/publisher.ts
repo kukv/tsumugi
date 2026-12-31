@@ -44,8 +44,14 @@ export class Publisher implements app.Publisher {
         // タスクの形(エージェントの増減)か表示名が変わったので、画面はツリーを取り直す
         this.emit("taskChanged", { taskId: e.task.toString() });
         return;
+      case "TaskListChanged":
+        // 手元の画面は、作成と削除のあとに自分で取り直す
+        return;
       case "RemoteChanged":
         this.emit("remoteChanged", {});
+        return;
+      case "RemoteTasksChanged":
+        this.emit("remoteTasksChanged", { peerId: e.peer });
         return;
       default:
         // 戻り値が void なので、種類を足し忘れても型では落ちない。ここで網羅を確かめて型で気づき、実行時はログに残して捨てる

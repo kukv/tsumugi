@@ -1,10 +1,17 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
-import type { AgentView, Api, TaskView } from "../../api/client";
+import type { AgentView, Api, RemoteWorkspaceView, TaskView } from "../../api/client";
 import { fakeApi } from "../../testing/fakeApi";
 import { renderWithApi } from "../../testing/render";
-import { sampleLead, sampleTask, sampleTeamAgent, sampleTeamTask, sampleTree } from "../../testing/samples";
+import {
+  sampleActiveRemote,
+  sampleLead,
+  sampleTask,
+  sampleTeamAgent,
+  sampleTeamTask,
+  sampleTree,
+} from "../../testing/samples";
 import { Sidebar } from "./Sidebar";
 
 function renderSidebar(props: Partial<React.ComponentProps<typeof Sidebar>> = {}, api?: Api, version?: string) {
@@ -214,4 +221,33 @@ test("アーカイブ済みのタスクが無ければ、その段を出さな�
 test("設定の隣に、アプリの版を出す", () => {
   renderSidebar({}, undefined, "v2026.12.27.002");
   expect(screen.getByText("v2026.12.27.002")).toBeTruthy();
+});
+
+const remoteApi = () => {
+  const remoteStatus = vi.fn(async () => sampleActiveRemote);
+  const remoteTasks = vi.fn(async (): Promise<RemoteWorkspaceView[]> => [
+    {
+      title: "仕事用",
+      // 手元のタスクと同じ ID の、相手のタスク
+      tasks: [{ id: sampleTask.id, title: "在庫の集計", agents: [] }],
+    },
+  ]);
+  return { api: fakeApi({ remoteStatus, remoteTasks }), remoteStatus, remoteTasks };
+};
+
+test("リモート接続の設定がオフなら、相手のタスクを出さず、問い合わせもしない", async () => {
+  const { api, remoteStatus, remoteTasks } = remoteApi();
+  renderSidebar({}, api);
+  await new Promise((r) => setTimeout(r, 20));
+  expect(remoteStatus).not.toHaveBeenCalled();
+  expect(remoteTasks).not.toHaveBeenCalled();
+  expect(screen.queryByText("在庫の集計")).toBeNull();
+});
+
+test("同じ ID の相手のタスクがあっても、選んでいる行は手元のものだけ", async () => {
+  const { api } = remoteApi();
+  renderSidebar({ onRemote: () => {}, selectedTaskId: sampleTask.id }, api);
+  expect(await screen.findByText("在庫の集計")).toBeTruthy();
+  const current = document.querySelectorAll('[aria-current="true"]');
+  expect([...current].map((n) => n.textContent)).toEqual(["fix-warden-login 対応待ち"]);
 });

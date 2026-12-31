@@ -7,6 +7,7 @@ import { Disclosure } from "../../ui/Disclosure";
 import { drag } from "../../ui/drag";
 import { IconButton } from "../../ui/IconButton";
 import { StatusGlyph } from "../../ui/StatusGlyph";
+import { RemoteTasks } from "../remote/RemoteTasks";
 import { type AgentActions, AgentMenu } from "../task/AgentMenu";
 import { type TaskActions, TaskMenu } from "../task/TaskMenu";
 import { statusLabel } from "./agentStatus";
@@ -51,6 +52,7 @@ export function Sidebar({ workspace, ready, switcher, onSettings, onRemote, onRe
           <TaskRows key={task.id} task={task} {...rest} />
         ))}
         {ready && workspace?.tasks.length === 0 && <li className="px-2 py-1 text-ink-sub">まだありません</li>}
+        {onRemote && <RemoteTasks />}
       </ul>
       {workspace && workspace.archivedTasks.length > 0 && (
         <ArchivedTasks
