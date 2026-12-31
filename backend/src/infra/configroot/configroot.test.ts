@@ -207,6 +207,8 @@ describe.skipIf(!hasGit)("ConfigRoots.prepare", () => {
       expect(existsSync(path.join(e.copy, "local-only"))).toBe(false);
       expect(await gitT(e.copy, "rev-parse", "HEAD")).toBe(await gitT(e.clone, "rev-parse", "origin/main"));
       expect(await gitT(e.copy, "rev-parse", "--abbrev-ref", "HEAD")).toBe("HEAD");
+      // reflog があると、写しの git の置き場を書けないエージェントの git gc が止まる
+      expect(existsSync(path.join(await adminDir(e.copy), "logs", "HEAD"))).toBe(false);
       expect(await snapshot(e.clone)).toEqual(before);
     },
     timeout,

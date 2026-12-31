@@ -33,6 +33,8 @@ const gitConfig = [
   "pack.packSizeLimit=0",
   // info/sparse-checkout で、設定のファイルを写しから抜かせない
   "core.sparseCheckout=false",
+  // 写しの git の置き場は Bash から書けないので、reflog があると git gc の整理が止まる
+  "core.logAllRefUpdates=false",
 ].flatMap((c) => ["-c", c]);
 
 // 画面に出せる理由を持つ失敗(git の標準エラーか決まった文。流したコマンドは含めない)。message はログ用の全文。
