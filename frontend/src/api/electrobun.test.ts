@@ -144,7 +144,7 @@ const wiring: { [K in keyof Api]: Case<K> } = {
   checkClose: {
     args: ["task"],
     params: { taskId: "task" },
-    value: [{ agent: "agent", worktree: "worktree", uncommitted: ["file"], unpushed: 1 }],
+    value: [{ agent: "agent", worktree: "worktree", uncommitted: ["file"], unpushed: 1, submodules: false }],
   },
   closeTask: { args: ["task"], params: { taskId: "task" }, value: undefined },
   discardTask: { args: ["task"], params: { taskId: "task" }, value: undefined },

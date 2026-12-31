@@ -202,3 +202,15 @@ test("変更の残るタスクが無ければ、破棄のチェックを出さ�
   expect((await within(sheet()).findAllByText("削除できます")).length).toBe(3);
   expect(within(sheet()).queryByRole("checkbox", { name: /破棄/ })).toBeNull();
 });
+
+test("注意だけのタスクは、注意を出したまま削除でき、変更ありにしない", async () => {
+  const blockers = [{ agent: "docs", worktree: "/w", uncommitted: [], unpushed: 0, submodules: true }];
+  const api = fakeApi({ checkClose: async (taskId) => (taskId === sampleTask.id ? blockers : []) });
+  const { sheet } = renderSheet(homeLab, api);
+
+  expect(await within(sheet()).findByText(/^docs: サブモジュールの中の変更は確かめていません。/)).toBeTruthy();
+  expect(within(sheet()).getAllByText("削除できます").length).toBe(3);
+  expect(within(sheet()).queryByRole("button", { name: /そのタスクを開く/ })).toBeNull();
+  expect(within(sheet()).queryByRole("checkbox", { name: /破棄/ })).toBeNull();
+  expect(within(sheet()).getByRole("button", { name: "ワークスペースを削除" })).toHaveProperty("disabled", false);
+});

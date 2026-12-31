@@ -778,6 +778,7 @@ export const sampleBlockers: BlockerView[] = [
     worktree: "/Users/me/dev/workspaces/home-lab/tasks/fix-warden-login/warden-tf",
     uncommitted: ["main.tf", "variables.tf"],
     unpushed: 2,
+    submodules: false,
   },
 ];
 

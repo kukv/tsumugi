@@ -205,6 +205,7 @@ export type BlockerView = {
   worktree: string;
   uncommitted: string[];
   unpushed: number;
+  submodules: boolean; // 中を確かめていないサブモジュールがある
 };
 
 // ChangesView はエージェントかリードのブランチの変更の量。files / added / deleted はコミット済みの差分、uncommitted は未コミットのファイルの数。
