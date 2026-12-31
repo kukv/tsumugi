@@ -7,6 +7,7 @@ import { ErrorText } from "../../ui/ErrorText";
 import { Spinner } from "../../ui/Spinner";
 import { TextField } from "../../ui/TextField";
 import { CopyButton } from "../conversation/CodeBlock";
+import { RevokeDialog } from "./RevokeDialog";
 import { useConnecting, useConnectRemote, useIssueRemoteCode, useRemoteStatus } from "./useRemote";
 
 // 別の PC の tsumugi とつなぐ。開いているあいだだけ描くので、入力と前の失敗は閉じると消える
@@ -17,9 +18,18 @@ export function RemoteDialog({ onOpenChange }: { onOpenChange: (open: boolean) =
   if (status.data) {
     body = (
       <>
-        <Peers peers={status.data.peers} />
-        <Offer code={status.data.code} addresses={status.data.addresses} />
-        <Connect waitingNumber={status.data.waitingNumber} />
+        {/* 使えない間は相手を読めていないので、「覚えている PC はありません」と出さない */}
+        {(!status.data.blocked || status.data.peers.length > 0) && (
+          <Peers peers={status.data.peers} listenError={status.data.listenError} />
+        )}
+        {status.data.blocked ? (
+          <ErrorText>{status.data.blocked}</ErrorText>
+        ) : (
+          <>
+            <Offer code={status.data.code} addresses={status.data.addresses} />
+            <Connect waitingNumber={status.data.waitingNumber} />
+          </>
+        )}
       </>
     );
   } else if (status.isError) {
@@ -62,31 +72,61 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-function Peers({ peers }: { peers: RemoteView["peers"] }) {
+function Peers({ peers, listenError }: Pick<RemoteView, "peers" | "listenError">) {
+  // 取り消しを確かめている相手
+  const [revokingId, setRevokingId] = useState<string | null>(null);
+  const revoking = peers.find((peer) => peer.id === revokingId);
+  // 消えた相手が同じ id で戻っても、確かめを開き直さない
+  if (revokingId !== null && !revoking) setRevokingId(null);
   return (
     <Section title="相手の PC">
       <div aria-live="polite">
         {peers.length === 0 ? (
-          <p className="m-0 text-ink-sub">つながっている PC はありません</p>
+          <p className="m-0 text-ink-sub">覚えている PC はありません</p>
         ) : (
-          <ul className="m-0 flex list-none flex-col gap-1 p-0">
+          <ul className="m-0 flex list-none flex-col gap-2 p-0">
             {peers.map((peer) => (
-              <li key={peer.id} className="flex flex-col">
-                {/* 名前は相手が決めた文字。長ければ切り、全体は触れると出る。状態と見間違えないよう、行を分ける */}
-                <span title={peer.name} className="min-w-0 truncate">
-                  {peer.name}
-                </span>
-                <span className="text-xs text-ink-sub">接続中 確認番号 {peer.number}</span>
-              </li>
+              <PeerRow key={peer.id} peer={peer} onRevoke={() => setRevokingId(peer.id)} />
             ))}
           </ul>
         )}
       </div>
+      {listenError && <ErrorText>{listenError}</ErrorText>}
       <p className="m-0 text-xs text-ink-sub">
-        通信が切れるか、どちらかの tsumugi
-        を終えると切断されます。もう一度つなぐには、新しい接続コードが要ります。自分で切断するには、設定でリモート接続をオフにしてください
+        切断されても、両方の tsumugi
+        が動いていてリモート接続がオンなら、自動でつなぎ直します。つながらないようにするには、「取り消す」を押してください
       </p>
+      {revoking && <RevokeDialog key={revoking.id} peer={revoking} onClose={() => setRevokingId(null)} />}
     </Section>
+  );
+}
+
+function PeerRow({ peer, onRevoke }: { peer: RemoteView["peers"][number]; onRevoke: () => void }) {
+  const nameId = useId();
+  return (
+    <li className="flex flex-col">
+      {/* 名前は相手が決めた文字。長ければ切り、全体は触れると出る。状態と見間違えないよう、行を分ける */}
+      <span id={nameId} title={peer.name} className="min-w-0 truncate">
+        {peer.name}
+      </span>
+      <span className="text-xs text-ink-sub">
+        {peer.connected ? "接続中" : "切断中"} 確認番号 {peer.number}
+      </span>
+      {peer.problem && <span className="text-xs text-danger">{peer.problem}</span>}
+      <Button
+        variant="secondary"
+        size="sm"
+        className="mt-1 self-start"
+        aria-describedby={nameId}
+        onClick={(e) => {
+          // macOS の WebKit は、ボタンをマウスで押してもフォーカスを当てない。確かめを閉じたときに戻れるよう、自分で当てる
+          e.currentTarget.focus();
+          onRevoke();
+        }}
+      >
+        取り消す
+      </Button>
+    </li>
   );
 }
 

@@ -5,9 +5,10 @@ import net from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import * as remotetest from "../app/remote/remotetest/fake";
-import type { Transport } from "../app/remote/transport";
+import type { Identity, Transport } from "../app/remote/transport";
 import * as sessiontest from "../app/session/sessiontest/fake";
 import * as fspath from "../domain/fspath/fspath";
+import { createIdentity, fingerprint } from "../infra/remotelink/certificate";
 import { Tls } from "../infra/remotelink/link";
 import type { RemoteView } from "../rpc/views";
 import { type Composed, compose, type Host, type System } from "./compose";
@@ -58,7 +59,13 @@ export type PC = {
   readonly until: (ok: (v: RemoteView) => boolean) => Promise<RemoteView>;
 };
 
-export async function boot(dir: string, transport: Transport, focused = false): Promise<PC> {
+// keyDir を渡すと、前と同じ鍵の置き場所で組み立てる(開き直し)。
+export async function boot(
+  dir: string,
+  transport: Transport,
+  focused = false,
+  keyDir = path.join(supportDir(), "keys"),
+): Promise<PC> {
   const shown: NotificationOptions[] = [];
   const clicks: ((c: NotificationClick) => void)[] = [];
   const sent: string[] = [];
@@ -97,7 +104,6 @@ export async function boot(dir: string, transport: Transport, focused = false): 
     writeClipboard: () => {},
     pickSaveFolder: async () => [],
   };
-  const keyDir = path.join(supportDir(), "keys");
   const sys: System = {
     startLog: () => {},
     importEnv: async () => {},
@@ -146,14 +152,25 @@ export async function boot(dir: string, transport: Transport, focused = false): 
   return pc;
 }
 
+// 鍵の部品は、保存する前に鍵と証明書の組を確かめるので、偽の通信でも本物の鍵を使う。
+class KeyedTransport extends remotetest.FakeTransport {
+  override createIdentity() {
+    return createIdentity();
+  }
+
+  override fingerprint(i: Identity) {
+    return fingerprint(i);
+  }
+}
+
 // 2 台が使うつなぎ。address は、a を指すアドレス。
 export type Net = { a: Transport; b: Transport; address: string };
 
 export async function memory(): Promise<Net> {
   const network = new remotetest.FakeNetwork();
   return {
-    a: new remotetest.FakeTransport(network, "192.0.2.1"),
-    b: new remotetest.FakeTransport(network, "192.0.2.2"),
+    a: new KeyedTransport(network, "192.0.2.1"),
+    b: new KeyedTransport(network, "192.0.2.2"),
     address: "192.0.2.1",
   };
 }

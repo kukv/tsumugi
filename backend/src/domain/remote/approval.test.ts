@@ -25,12 +25,20 @@ describe("Request", () => {
   });
 });
 
-test("replaces は、指紋の小さい PC が出した接続を残し、同じ向きなら新しいほうを残す", () => {
+describe("replaces", () => {
   const small = fingerprint("1");
   const large = fingerprint("2");
+
   // 引数は、今の接続と新しい接続の、それぞれコードを出した側
-  expect(remote.replaces(large, small)).toBe(true);
-  expect(remote.replaces(small, large)).toBe(false);
-  expect(remote.replaces(small, small)).toBe(true);
-  expect(remote.replaces(large, large)).toBe(true);
+  test("指紋の小さい PC が出した接続を残し、同じ向きなら新しいほうを残す", () => {
+    expect(remote.replaces(large, small, 0)).toBe(true);
+    expect(remote.replaces(small, large, 0)).toBe(false);
+    expect(remote.replaces(small, small, 0)).toBe(true);
+    expect(remote.replaces(large, large, 0)).toBe(true);
+  });
+
+  test("今の接続がつながってから 30 秒を超えていれば、向きに関わらず新しいほうに替える", () => {
+    expect(remote.replaces(small, large, 30_000)).toBe(false);
+    expect(remote.replaces(small, large, 30_001)).toBe(true);
+  });
 });

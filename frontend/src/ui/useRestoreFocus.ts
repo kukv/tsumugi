@@ -26,8 +26,11 @@ export function useRestoreFocus({ blocking = false, holdFocus = false }: Options
     },
     onCloseAutoFocus: (event: Event) => {
       event.preventDefault();
-      // 開いた元がもう無い(閉じたタスクの行のボタンなど)ときは、どこにも無くならないよう画面の本体へ移す
-      const target = previous.current?.isConnected ? previous.current : document.querySelector<HTMLElement>("main");
+      // 開いた元がもう無い(閉じたタスクの行のボタンなど)ときは、どこにも無くならないよう、残っている一番手前のダイアログか画面の本体へ移す
+      const target = previous.current?.isConnected
+        ? previous.current
+        : (Array.from(document.querySelectorAll<HTMLElement>('[role="dialog"]')).pop() ??
+          document.querySelector<HTMLElement>("main"));
       target?.focus();
     },
   };

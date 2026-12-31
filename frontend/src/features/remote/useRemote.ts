@@ -5,7 +5,7 @@ import { showErrorNotice } from "../../app/notice";
 import { queryKeys } from "../../app/queryKeys";
 import { useSettings } from "../settings/useSettings";
 
-// いま有効な接続コード、この PC のアドレス、つながっている相手、許可を待つ相手。変化は remote のイベントで取り直す
+// いま有効な接続コード、この PC のアドレス、覚えた相手、許可を待つ相手。変化は remote のイベントで取り直す
 export function useRemoteStatus({ enabled = true } = {}) {
   const { api } = useApp();
   return useQuery({
@@ -42,6 +42,20 @@ export function useIssueRemoteCode() {
     mutationFn: () => api.issueRemoteCode(),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.remote }),
   });
+}
+
+// 覚えた相手を取り消す。失敗しても切れていることがあるので、どちらでも取り直す。
+// revoking は、確かめを閉じて開き直したあとも、返事を待っているか(二重に送らない)
+export function useRevokeRemote(id: string) {
+  const { api } = useApp();
+  const queryClient = useQueryClient();
+  const mutationKey = ["revoke-remote", id];
+  const revoke = useMutation({
+    mutationKey,
+    mutationFn: () => api.revokeRemote(id),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: queryKeys.remote }),
+  });
+  return { revoke, revoking: useIsMutating({ mutationKey }) > 0 };
 }
 
 const connectKey = ["connect-remote"];

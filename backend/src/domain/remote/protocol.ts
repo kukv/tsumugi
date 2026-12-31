@@ -19,6 +19,8 @@ export type Message =
       readonly operations: readonly Operation[];
     }
   | { readonly type: "ping" }
+  // 送った PC が、受けた PC を取り消した
+  | { readonly type: "revoked" }
   // operation は知らない値も通す。答える側が unsupported で断るため
   | { readonly type: "request"; readonly id: number; readonly operation: string }
   // body は返事の JSON を split したもの。last が最後の 1 通
@@ -80,6 +82,7 @@ export function parseMessage(line: string): Message | "unknown" {
       return { type, version, secret };
     case "paired":
     case "ping":
+    case "revoked":
       return { type };
     case "hello":
       if (!Array.isArray(protocols) || !protocols.every((p): p is number => Number.isInteger(p))) throw malformed();

@@ -86,7 +86,7 @@ test("オンならサイドバーのボタンからダイアログが開き、�
 });
 
 test("コードを作成すると、コードとアドレスが出てコピーできる", async () => {
-  let status: RemoteView = { code: "", addresses: [], peers: [], request: null, waitingNumber: null };
+  let status: RemoteView = sampleRemote;
   const issueRemoteCode = vi.fn(async () => {
     status = offer;
   });
@@ -120,7 +120,7 @@ test("コードが無くなったら消える", async () => {
   const { queryClient } = open({ remoteStatus: async () => status });
   expect(await screen.findByText(code)).toBeTruthy();
 
-  status = { code: "", addresses: [], peers: [], request: null, waitingNumber: null };
+  status = sampleRemote;
   await act(() => queryClient.invalidateQueries({ queryKey: ["remote"] }));
   await waitFor(() => expect(screen.queryByText(code)).toBeNull());
   expect(screen.queryByRole("list", { name: "この PC のアドレス" })).toBeNull();
@@ -287,7 +287,7 @@ test("開いたまま失敗したら、理由はダイアログの中だけに�
 });
 
 test("成功したら「アドレス」の欄へ移り、相手の一覧の変化は読み上げる", async () => {
-  let status: RemoteView = { code: "", addresses: [], peers: [], request: null, waitingNumber: null };
+  let status: RemoteView = sampleRemote;
   const { user } = open({
     remoteStatus: async () => status,
     connectRemote: async () => {
@@ -295,7 +295,7 @@ test("成功したら「アドレス」の欄へ移り、相手の一覧の変�
     },
   });
   const peers = within(await region("相手の PC"));
-  const live = peers.getByText("つながっている PC はありません").closest('[aria-live="polite"]');
+  const live = peers.getByText("覚えている PC はありません").closest('[aria-live="polite"]');
   expect(live).not.toBeNull();
   await fill(user, "192.168.1.20", code);
   await user.click(button("接続"));
@@ -315,7 +315,7 @@ test("コードがある間だけ 30 秒ごとに読み直し、期限の切れ�
   expect(screen.getByText(code)).toBeTruthy();
 
   // 知らせが来ないまま、期限が切れる
-  status = { code: "", addresses: [], peers: [], request: null, waitingNumber: null };
+  status = sampleRemote;
   await advance(29_000);
   expect(remoteStatus).toHaveBeenCalledTimes(1);
   await advance(1_000);
@@ -350,36 +350,36 @@ test("相手は、名前とは別の行に「接続中」と確認番号を出�
       ...sampleActiveRemote,
       peers: [
         ...sampleActiveRemote.peers,
-        { id: "peer-2", name, number: "0000 1111 2222 3333 4444", canListTasks: true },
+        { id: "peer-2", name, number: "0000 1111 2222 3333 4444", connected: true, problem: null, canListTasks: true },
       ],
     }),
   });
   const peers = within(await region("相手の PC"));
-  // 1 行目は相手が決めた名前だけ、2 行目が状態と確認番号
+  // 1 行目は相手が決めた名前だけ、2 行目が状態と確認番号、そのあとに操作
   expect(peers.getAllByRole("listitem").map((li) => Array.from(li.children, (child) => child.textContent))).toEqual([
-    ["windows-pc", "接続中 確認番号 a1b2 c3d4 e5f6 a7b8 c9d0"],
-    [name, "接続中 確認番号 0000 1111 2222 3333 4444"],
+    ["windows-pc", "接続中 確認番号 a1b2 c3d4 e5f6 a7b8 c9d0", "取り消す"],
+    [name, "接続中 確認番号 0000 1111 2222 3333 4444", "取り消す"],
   ]);
   expect(peers.getByText(name).getAttribute("title")).toBe(name);
-  expect(peers.queryByText("つながっている PC はありません")).toBeNull();
+  expect(peers.queryByText("覚えている PC はありません")).toBeNull();
 });
 
 test("相手がいなければ、そう出す", async () => {
   open();
   const peers = within(await region("相手の PC"));
-  expect(peers.getByText("つながっている PC はありません")).toBeTruthy();
+  expect(peers.getByText("覚えている PC はありません")).toBeTruthy();
   expect(peers.queryByRole("listitem")).toBeNull();
 });
 
 test.each<[string, RemoteView]>([
-  ["相手がいなくても", { code: "", addresses: [], peers: [], request: null, waitingNumber: null }],
+  ["相手がいなくても", sampleRemote],
   ["相手がいても", sampleActiveRemote],
-])("%s、切れたら新しいコードが要ることと、切り方を出す", async (_, status) => {
+])("%s、自動でつなぎ直すことと、止め方を出す", async (_, status) => {
   open({ remoteStatus: async () => status });
   const peers = within(await region("相手の PC"));
   expect(
     peers.getByText(
-      "通信が切れるか、どちらかの tsumugi を終えると切断されます。もう一度つなぐには、新しい接続コードが要ります。自分で切断するには、設定でリモート接続をオフにしてください",
+      "切断されても、両方の tsumugi が動いていてリモート接続がオンなら、自動でつなぎ直します。つながらないようにするには、「取り消す」を押してください",
     ),
   ).toBeTruthy();
 });
@@ -419,4 +419,178 @@ test("相手の許可を待つ間は、この PC の確認番号を読み上げ�
   await act(() => second.queryClient.invalidateQueries({ queryKey: ["remote"] }));
   await waitFor(() => expect(screen.queryByText(/確認番号/)).toBeNull());
   expect(screen.queryByText("相手の PC で 90 秒以内に許可してください")).toBeNull();
+});
+
+const connectedPeer = sampleActiveRemote.peers[0]!;
+const lostPeer: RemoteView["peers"][number] = {
+  id: "peer-2",
+  name: "mac-mini",
+  number: "0000 1111 2222 3333 4444",
+  connected: false,
+  problem: null,
+  canListTasks: false,
+};
+const remembered = (...peers: RemoteView["peers"]): RemoteView => ({ ...sampleRemote, peers });
+
+test("切れている相手は「切断中」と出し、理由があればそのまま出す", async () => {
+  const problem = "相手の PC で取り消された可能性があります";
+  open({ remoteStatus: async () => remembered(connectedPeer, { ...lostPeer, problem }) });
+  const [first, second] = within(await region("相手の PC")).getAllByRole("listitem");
+  expect(within(second!).getByText("切断中 確認番号 0000 1111 2222 3333 4444")).toBeTruthy();
+  expect(within(second!).getByText(problem)).toBeTruthy();
+  expect(first!.textContent).not.toContain(problem);
+});
+
+test("待ち受けられない理由を出し、コードの作成と接続の欄は残す", async () => {
+  const listenError = "ポート 28460 で待ち受けられません";
+  open({ remoteStatus: async () => ({ ...remembered(lostPeer), listenError }) });
+  expect((await screen.findByRole("alert")).textContent).toBe(listenError);
+  expect(button("接続コードを作成")).toBeTruthy();
+  expect(field("アドレス")).toBeTruthy();
+});
+
+test("使えないときは理由を出し、コードの作成と接続の欄を出さない", async () => {
+  const blocked = "この PC で、別の tsumugi がリモート接続を使っています";
+  open({ remoteStatus: async () => ({ ...sampleRemote, blocked }) });
+  expect((await screen.findByRole("alert")).textContent).toBe(blocked);
+  expect(screen.queryByRole("button", { name: "接続コードを作成" })).toBeNull();
+  expect(screen.queryByRole("textbox")).toBeNull();
+  expect(screen.queryByText("覚えている PC はありません")).toBeNull();
+});
+
+const confirmName = "相手の取り消し";
+const confirm = () => screen.getByRole("dialog", { name: confirmName });
+const confirmShown = () => screen.queryByRole("dialog", { name: confirmName });
+const inConfirm = (name: string) => within(confirm()).getByRole<HTMLButtonElement>("button", { name });
+const alsoThere = "相手の PC でも取り消してください";
+
+// 覚えた相手を持ち、取り消すと一覧から消える
+function openRemembered(peers: RemoteView["peers"], overrides: Partial<Api> = {}) {
+  let status = remembered(...peers);
+  const set = (...next: RemoteView["peers"]) => {
+    status = remembered(...next);
+  };
+  const revokeRemote = vi.fn<Api["revokeRemote"]>(async (id) => set(...status.peers.filter((p) => p.id !== id)));
+  const result = open({ remoteStatus: async () => status, revokeRemote, ...overrides });
+  const reload = () => act(() => result.queryClient.invalidateQueries({ queryKey: ["remote"] }));
+  return { ...result, revokeRemote, set, reload };
+}
+
+async function askRevoke(user: ReturnType<typeof userEvent.setup>, name: string) {
+  const row = within(await region("相手の PC"))
+    .getByText(name)
+    .closest("li");
+  await user.click(within(row!).getByRole("button", { name: "取り消す" }));
+}
+
+test.each<[string, RemoteView["peers"][number], boolean]>([
+  ["接続中の", connectedPeer, false],
+  ["切れている", lostPeer, true],
+])("%s相手の確かめ", async (_, peer, lost) => {
+  const { user, revokeRemote } = openRemembered([peer]);
+  await askRevoke(user, peer.name);
+  expect(confirm().textContent).toContain(
+    `${peer.name} を取り消しますか? すぐに切断し、もう一度つなぐには新しい接続コードと許可が要ります`,
+  );
+  expect(within(confirm()).queryByText(alsoThere) !== null).toBe(lost);
+  expect(revokeRemote).not.toHaveBeenCalled();
+});
+
+test("切れていて理由の無い相手も取り消せて、一覧から消える", async () => {
+  const { user, revokeRemote } = openRemembered([connectedPeer, lostPeer]);
+  await askRevoke(user, lostPeer.name);
+  await user.click(inConfirm("取り消す"));
+  expect(revokeRemote).toHaveBeenCalledExactlyOnceWith("peer-2");
+  await waitFor(() => expect(confirmShown()).toBeNull());
+  expect(screen.queryByText(lostPeer.name)).toBeNull();
+  expect(screen.getByText(connectedPeer.name)).toBeTruthy();
+  // 押した行は消えたので、フォーカスは下のダイアログの中に残る
+  const below = screen.getByRole("dialog", { name: "リモート接続" });
+  await waitFor(() => expect(below.contains(document.activeElement)).toBe(true));
+});
+
+test("取り消しをやめると、呼ばない", async () => {
+  const { user, revokeRemote } = openRemembered([connectedPeer]);
+  await askRevoke(user, connectedPeer.name);
+  await user.click(inConfirm("キャンセル"));
+  await waitFor(() => expect(confirmShown()).toBeNull());
+  await askRevoke(user, connectedPeer.name);
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(confirmShown()).toBeNull());
+  expect(screen.getByRole("dialog", { name: "リモート接続" })).toBeTruthy();
+  expect(revokeRemote).not.toHaveBeenCalled();
+});
+
+test("取り消せなければ理由を確かめの中に出し、状態を取り直して、もう一度押せる", async () => {
+  const reason = "切断しましたが、取り消しを保存できませんでした。もう一度「取り消す」を押してください";
+  const revokeRemote = vi
+    .fn<Api["revokeRemote"]>()
+    .mockRejectedValueOnce(new ApiError("conflict", reason))
+    .mockResolvedValue(undefined);
+  const remoteStatus = vi.fn(async () => remembered(connectedPeer));
+  const { user } = open({ remoteStatus, revokeRemote });
+  await askRevoke(user, connectedPeer.name);
+  const reads = remoteStatus.mock.calls.length;
+  await user.click(inConfirm("取り消す"));
+  expect((await within(confirm()).findByRole("alert")).textContent).toBe(reason);
+  expect(remoteStatus.mock.calls.length).toBeGreaterThan(reads);
+  await user.click(inConfirm("取り消す"));
+  expect(revokeRemote).toHaveBeenCalledTimes(2);
+});
+
+test("つながっていた相手への取り消しは、送ったあとに切れても失敗しても、相手の PC での操作を求めない", async () => {
+  let fail: (e: unknown) => void = () => {};
+  const revokeRemote = () => new Promise<void>((_, reject) => (fail = reject));
+  const { user, set, reload } = openRemembered([connectedPeer], { revokeRemote });
+  await askRevoke(user, connectedPeer.name);
+  await user.click(inConfirm("取り消す"));
+  set({ ...connectedPeer, connected: false });
+  await reload();
+  expect(await screen.findByText(/^切断中/)).toBeTruthy();
+  expect(within(confirm()).queryByText(alsoThere)).toBeNull();
+
+  fail(new ApiError("conflict", "保存できませんでした"));
+  expect(await within(confirm()).findByRole("alert")).toBeTruthy();
+  expect(within(confirm()).queryByText(alsoThere)).toBeNull();
+});
+
+test("送っている間は、開き直しても二重に送らない", async () => {
+  const revokeRemote = vi.fn<Api["revokeRemote"]>(() => new Promise<void>(() => {}));
+  const { user } = openRemembered([connectedPeer], { revokeRemote });
+  await askRevoke(user, connectedPeer.name);
+  await user.click(inConfirm("取り消す"));
+  await waitFor(() => expect(inConfirm("取り消す").disabled).toBe(true));
+  await user.click(inConfirm("取り消す"));
+
+  await user.click(inConfirm("キャンセル"));
+  await askRevoke(user, connectedPeer.name);
+  expect(inConfirm("取り消す").disabled).toBe(true);
+  expect(revokeRemote).toHaveBeenCalledTimes(1);
+});
+
+test("確かめの文は接続の状態に合わせて変わり、相手が消えたら閉じて、戻っても開かない", async () => {
+  const { user, set, reload, revokeRemote } = openRemembered([connectedPeer]);
+  await askRevoke(user, connectedPeer.name);
+  expect(within(confirm()).queryByText(alsoThere)).toBeNull();
+
+  set({ ...connectedPeer, connected: false });
+  await reload();
+  expect(await within(confirm()).findByText(alsoThere)).toBeTruthy();
+
+  set();
+  await reload();
+  await waitFor(() => expect(confirmShown()).toBeNull());
+  set(connectedPeer);
+  await reload();
+  expect(await screen.findByText(connectedPeer.name)).toBeTruthy();
+  expect(confirmShown()).toBeNull();
+  expect(revokeRemote).not.toHaveBeenCalled();
+});
+
+// レイアウトは jsdom で確かめられないので、折り返せる作りであることを見る
+test("確かめの中の長い名前は、途中で折り返す", async () => {
+  const name = "n".repeat(64);
+  const { user } = openRemembered([{ ...connectedPeer, name }]);
+  await askRevoke(user, name);
+  expect(within(confirm()).getByText(name).closest("p")?.className.split(" ")).toContain("break-words");
 });

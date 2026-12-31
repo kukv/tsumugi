@@ -153,7 +153,7 @@ export interface Api {
   saveLocations(input: LocationsInput): Promise<void>;
   // 別の PC の tsumugi とつなぐ機能のオンオフを保存する
   setRemote(on: boolean): Promise<void>;
-  // いま有効な接続コード、この PC のアドレス、つながっている相手、許可を待つ相手と確認番号
+  // いま有効な接続コード、この PC のアドレス、覚えた相手、許可を待つ相手と確認番号
   remoteStatus(): Promise<RemoteView>;
   // 新しい接続コードで待ち受ける。コードは remoteStatus で読む
   issueRemoteCode(): Promise<void>;
@@ -163,6 +163,8 @@ export interface Api {
   approveRemote(id: string): Promise<void>;
   // 許可を待つ相手を断る
   rejectRemote(id: string): Promise<void>;
+  // 覚えた相手を取り消す。id は一覧の相手の id
+  revokeRemote(id: string): Promise<void>;
   // つながっている相手のタスクの一覧。peerId は RemoteView.peers の id で、返る id は相手の PC のもの
   remoteTasks(peerId: string): Promise<RemoteWorkspaceView[]>;
   // 置き場所の候補のフォルダがあるかと、その下のリポジトリの数

@@ -9,10 +9,17 @@ export function confirmationNumber(fingerprint: Fingerprint): string {
   return [0, 4, 8, 12, 16].map((i) => fingerprint.slice(i, i + 4)).join(" ");
 }
 
-// 同じ相手との接続が 2 本になったとき、新しいほうに替えるか。引数は、それぞれコードを出した側の指紋。
+// 今の接続がこれより長くつながっていれば、新しい接続は同時につないだものではない。
+// つなぐのに最長 20 秒かかるので、余裕を見る。
+const staleMs = 30_000;
+
+// 同じ相手との接続が 2 本になったとき、新しいほうに替えるか。引数は、それぞれコードを出した側の指紋と、
+// 今の接続がつながってからの長さ(ミリ秒)。
 // 両側で同じ 1 本が残るように、指紋の小さい PC が出した接続を残し、同じ向きなら新しいほうを残す。
-export function replaces(oldHost: Fingerprint, newHost: Fingerprint): boolean {
-  return newHost <= oldHost;
+// 相手がつなぎに来るのは相手の側でつながっていないときだけなので、古い接続は、切れたのに
+// 気づいていないだけとみなして、向きに関わらず替える。
+export function replaces(oldHost: Fingerprint, newHost: Fingerprint, oldAgeMs: number): boolean {
+  return oldAgeMs > staleMs || newHost <= oldHost;
 }
 
 // 許可を待つ要求 1 つ。

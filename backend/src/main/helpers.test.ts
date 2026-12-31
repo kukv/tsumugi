@@ -216,6 +216,8 @@ export function newEnv(
     focused: () => false,
     notify: () => {},
     unavailable: undefined,
+    repository: new remotetest.MemoryRepository(),
+    lock: new remotetest.MemoryLock(),
   });
   const deps: Deps = {
     workspaces,

@@ -100,6 +100,7 @@ export type TsumugiRPC = {
       connectRemote: Request<{ address: string; code: string }, void>;
       approveRemote: Request<{ id: string }, void>;
       rejectRemote: Request<{ id: string }, void>;
+      revokeRemote: Request<{ id: string }, void>;
       remoteTasks: Request<{ peerId: string }, RemoteWorkspaceView[]>;
       checkLocation: Request<{ path: string }, LocationView>;
       suggestedRepoRoot: Request<undefined, string>;
@@ -120,7 +121,7 @@ export type TsumugiRPC = {
     // agentEvent・agentStatus・agentActivities・taskChanged は Publisher(main/publisher.ts)が app の出来事として送る。ID と種類だけを載せ、画面はクエリを無効化して取り直す。
     // taskChanged はエージェントが増えた・ブランチを切った・ソロから移した・表示名の変更で、画面はツリーを取り直す。
     // attentionOpen は OS の通知が押されたとき(main/compose.ts。窓を前に出してから送る)で、画面はその確認の位置を開く。
-    // remoteChanged はリモート接続の接続コード、許可を待つ相手、つながっている相手のどれかが変わったことで、画面は状態を取り直す。
+    // remoteChanged はリモート接続の接続コード、許可を待つ相手、覚えた相手のどれかが変わったことで、画面は状態を取り直す。
     // remoteTasksChanged はつないだ相手のタスクの一覧が変わったことで、画面はその相手の一覧を取り直す。
     // windowFrame は窓の大きさが変わるたびに送る全画面かどうか(main/electrobun.ts)。
     messages: {

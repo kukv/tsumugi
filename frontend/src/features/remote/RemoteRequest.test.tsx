@@ -6,7 +6,13 @@ import App from "../../App";
 import type { AgentEvent, ConnectAgentEvents } from "../../app/agentEvents";
 import { fakeApi } from "../../testing/fakeApi";
 import { renderWithApi } from "../../testing/render";
-import { sampleBlockers, sampleRemote, sampleSettings, sampleUnreadySettings } from "../../testing/samples";
+import {
+  sampleActiveRemote,
+  sampleBlockers,
+  sampleRemote,
+  sampleSettings,
+  sampleUnreadySettings,
+} from "../../testing/samples";
 
 // 窓が前にあるか。jsdom には窓の前後が無いので、document.hasFocus を差し替える
 let front = true;
@@ -35,9 +41,9 @@ const title = "別の PC が接続の許可を待っています";
 const advance = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
 
 // 要求を出し入れできる Api でアプリを描く。許可と拒否は、成功すると要求が消える
-function setup(overrides: Partial<Api> = {}) {
+function setup(overrides: Partial<Api> = {}, initial: RemoteView = sampleRemote) {
   const user = userEvent.setup({ advanceTimers: (ms) => vi.advanceTimersByTime(ms) });
-  let status: RemoteView = sampleRemote;
+  let status = initial;
   const settle = async () => {
     status = { ...status, request: null };
   };
@@ -60,8 +66,8 @@ function setup(overrides: Partial<Api> = {}) {
   });
   const { queryClient } = renderWithApi(<App />, { api, events });
   // 要求を差し替えて、画面に取り直させる
-  const show = async (next: Request | null = request) => {
-    status = { ...status, request: next };
+  const show = async (next: Request | null = request, changes: Partial<RemoteView> = {}) => {
+    status = { ...status, ...changes, request: next };
     await act(() => queryClient.invalidateQueries({ queryKey: ["remote"] }));
     await advance(1);
   };
@@ -75,8 +81,8 @@ function setup(overrides: Partial<Api> = {}) {
 const composerName = "あなたとして warden-tf に送信";
 const composer = () => screen.getByRole<HTMLTextAreaElement>("textbox", { name: composerName, hidden: true });
 // 起動して、会話の入力欄にフォーカスが移るのを待つ
-async function start(overrides: Partial<Api> = {}) {
-  const app = setup(overrides);
+async function start(overrides: Partial<Api> = {}, initial?: RemoteView) {
+  const app = setup(overrides, initial);
   await screen.findByRole("textbox", { name: composerName });
   await advance(100);
   await waitFor(() => expect(document.activeElement).toBe(composer()));
@@ -720,4 +726,44 @@ describe("ほかのものが開いているとき", () => {
     // 戻り先は、あとから開いたものの中
     await waitFor(() => expect(opened().contains(focused())).toBe(true));
   });
+});
+
+test.each<["許可" | "断る"]>([["許可"], ["断る"]])(
+  "取り消しの確かめの間に出ても取り消さず、「%s」のあとは確かめに戻る",
+  async (name) => {
+    const revokeRemote = vi.fn<Api["revokeRemote"]>(async () => {});
+    const app = await start({ revokeRemote }, sampleActiveRemote);
+    await app.user.click(await screen.findByRole("button", { name: /^リモート接続/ }));
+    await app.user.click(await screen.findByRole("button", { name: "取り消す" }));
+    const confirm = await screen.findByRole("dialog", { name: "相手の取り消し" });
+    const revoke = within(confirm).getByRole<HTMLButtonElement>("button", { name: "取り消す" });
+    // 「取り消す」にフォーカスを置いたところで出る
+    act(() => revoke.focus());
+    await app.show();
+    expect(focused()).toBe(frame());
+    await app.user.keyboard("{Enter} {Escape}");
+    await arm();
+    await app.user.keyboard("{Enter}");
+    await app.user.click(answer(name));
+    await advance(10);
+    expect(popup()).toBeNull();
+    expect(confirm.isConnected).toBe(true);
+    await waitFor(() => expect(confirm.contains(focused())).toBe(true));
+    expect(revokeRemote).not.toHaveBeenCalled();
+  },
+);
+
+test("出ている間に下の確かめが閉じたら、答えたあとはリモート接続のダイアログに戻る", async () => {
+  const app = await start({}, sampleActiveRemote);
+  await app.user.click(await screen.findByRole("button", { name: /^リモート接続/ }));
+  await app.user.click(await screen.findByRole("button", { name: "取り消す" }));
+  await app.show();
+  // 相手の側で取り消されて、一覧から消える
+  await app.show(request, { peers: [] });
+  await arm();
+  await app.user.click(answer("許可"));
+  await advance(10);
+  expect(popup()).toBeNull();
+  expect(screen.queryByRole("dialog", { name: "相手の取り消し" })).toBeNull();
+  await waitFor(() => expect(screen.getByRole("dialog", { name: "リモート接続" }).contains(focused())).toBe(true));
 });

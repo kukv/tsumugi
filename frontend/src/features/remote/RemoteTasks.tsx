@@ -13,7 +13,8 @@ import { useDropGoneRemoteTasks, useRemoteTasks } from "./useRemoteTasks";
 export function RemoteTasks() {
   const peers = useRemoteStatus().data?.peers;
   useDropGoneRemoteTasks(peers);
-  return peers?.map((peer) => <PeerTasks key={peer.id} peer={peer} />);
+  // 覚えた相手は切れても peers に残る。出すのは、つながっている相手だけ
+  return peers?.filter((peer) => peer.connected).map((peer) => <PeerTasks key={peer.id} peer={peer} />);
 }
 
 function PeerTasks({ peer }: { peer: RemoteView["peers"][number] }) {

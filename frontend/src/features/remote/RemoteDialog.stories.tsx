@@ -23,7 +23,14 @@ export const 通常: Story = {
         ...sampleRemote,
         peers: [
           ...sampleActiveRemote.peers,
-          { id: "peer-2", name: "long-pc-name-".repeat(5).slice(0, 64), number: "", canListTasks: false },
+          {
+            id: "peer-2",
+            name: "long-pc-name-".repeat(5).slice(0, 64),
+            number: "",
+            connected: true,
+            problem: null,
+            canListTasks: false,
+          },
         ],
       }),
     }),
@@ -55,4 +62,63 @@ export const つながらない: Story = {
     await userEvent.type(screen.getByRole("textbox", { name: "接続コード" }), sampleActiveRemote.code);
     await userEvent.click(screen.getByRole("button", { name: "接続" }));
   },
+};
+
+const connectedPeer = sampleActiveRemote.peers[0]!;
+const lostPeer = {
+  id: "peer-3",
+  name: "mac-mini",
+  number: "0000 1111 2222 3333 4444",
+  connected: false,
+  problem: null,
+  canListTasks: false,
+};
+const remembered = (...peers: (typeof sampleRemote)["peers"]) =>
+  withApi({ remoteStatus: async () => ({ ...sampleRemote, peers }) });
+
+export const 接続中と切断中: Story = { decorators: [remembered(connectedPeer, lostPeer)] };
+
+export const 理由のある相手: Story = {
+  decorators: [
+    remembered({
+      ...lostPeer,
+      problem: "相手の PC で取り消された可能性があります。つなぐ必要が無ければ、この PC でも取り消してください",
+    }),
+  ],
+};
+
+const askRevoke: Story["play"] = async () => {
+  await userEvent.click(await screen.findByRole("button", { name: "取り消す" }));
+};
+
+export const 取り消しの確かめ_接続中: Story = { decorators: [remembered(connectedPeer)], play: askRevoke };
+
+// 切れている相手には、相手の PC でも取り消すように添える。名前は 64 文字で、途中で折り返す
+export const 取り消しの確かめ_切断中: Story = {
+  decorators: [remembered({ ...lostPeer, name: "long-pc-name-".repeat(5).slice(0, 64) })],
+  play: askRevoke,
+};
+
+export const 使えない: Story = {
+  decorators: [
+    withApi({
+      remoteStatus: async () => ({
+        ...sampleRemote,
+        blocked:
+          "この PC で、別の tsumugi がリモート接続を使っています。そちらを終えると、1 分ほどで使えるようになります",
+      }),
+    }),
+  ],
+};
+
+export const 待ち受けられない: Story = {
+  decorators: [
+    withApi({
+      remoteStatus: async () => ({
+        ...sampleRemote,
+        peers: [lostPeer],
+        listenError: "ポート 28460 で待ち受けられません",
+      }),
+    }),
+  ],
 };

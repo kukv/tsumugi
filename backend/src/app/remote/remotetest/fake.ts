@@ -57,10 +57,14 @@ export class FakeConn implements Conn {
   readonly peer: Fingerprint | undefined;
   // この端から送った行
   readonly sent: string[] = [];
+  // 閉じたあとに送ろうとした行
+  readonly late: string[] = [];
   trusted = false;
   // 1 通の上限を広げた回数。偽の通信は上限を持たない
   widened = 0;
   isClosed = false;
+  // 送ったものを流してから切った
+  finished = false;
   readonly closed: Promise<void>;
   other: FakeConn | undefined;
   private onLine: ((line: string) => void) | undefined;
@@ -90,7 +94,10 @@ export class FakeConn implements Conn {
   }
 
   send(line: string): void {
-    if (this.isClosed) return;
+    if (this.isClosed) {
+      this.late.push(line);
+      return;
+    }
     this.sent.push(line);
     const other = this.other;
     queueMicrotask(() => other?.deliver(line));
@@ -98,6 +105,7 @@ export class FakeConn implements Conn {
 
   // 先に送った行は、切れる知らせより前に届く
   finish(): void {
+    this.finished = true;
     this.close();
   }
 
@@ -192,18 +200,24 @@ export class MemoryRepository implements Repository {
 
 export class MemoryLock implements Lock {
   held = false;
+  attempts = 0;
+  releases = 0;
   // 別の tsumugi が持っている
   busy = false;
+  fail = false;
   gate: Gate | undefined;
 
   async acquire(): Promise<boolean> {
+    this.attempts++;
     await this.gate?.opened;
+    if (this.fail) throw new Error("lock.db を使えません: 14");
     if (this.busy) return false;
     this.held = true;
     return true;
   }
 
   async release(): Promise<void> {
+    this.releases++;
     this.held = false;
   }
 }
@@ -263,6 +277,8 @@ export class FakeNetwork {
   // つないだ順。dialed はつなぎに行った端、accepted は受けた端
   readonly links: { readonly dialed: FakeConn; readonly accepted: FakeConn }[] = [];
   readonly identities: Identity[] = [];
+  // 立てている間につないだ接続は、両端とも届く行を release まで止める
+  holdNew = false;
 
   // まだ閉じていない端の数。
   get open(): number {
@@ -331,6 +347,10 @@ export class FakeTransport implements Transport {
     const accepted = new FakeConn(this.anonymous ? undefined : this.fingerprint(i));
     dialed.other = accepted;
     accepted.other = dialed;
+    if (this.net.holdNew) {
+      dialed.hold();
+      accepted.hold();
+    }
     listener.accepted.push(accepted);
     this.net.links.push({ dialed, accepted });
     listener.onConn(accepted);

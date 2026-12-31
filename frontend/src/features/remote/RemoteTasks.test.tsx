@@ -10,7 +10,7 @@ import { sampleActiveRemote, sampleRemote } from "../../testing/samples";
 import { RemoteTasks } from "./RemoteTasks";
 
 type Peer = RemoteView["peers"][number];
-const peer: Peer = { id: "peer-1", name: "WIN-PC", number: "", canListTasks: true };
+const peer: Peer = { id: "peer-1", name: "WIN-PC", number: "", connected: true, problem: null, canListTasks: true };
 
 const agent = (status: RemoteAgentView["status"], extra: Partial<RemoteAgentView> = {}): RemoteAgentView => ({
   id: `agent-${status}`,
@@ -243,6 +243,29 @@ test("相手がいなくなったら一覧を捨て、戻ったら取り直す",
   expect(screen.queryByText("前の内容")).toBeNull();
   await answer(workspaces(["今の内容", "idle"]));
   expect(await screen.findByText("今の内容")).toBeTruthy();
+});
+
+test("切れている相手は見出しも出さず、一覧を頼まず、前の一覧も残さない", async () => {
+  const offline: Peer = { ...peer, connected: false, canListTasks: false };
+  const { remoteTasks, answer } = held();
+  const { setPeers, queryClient, remoteStatus } = setup({ remoteTasks }, [offline]);
+  await waitFor(() => expect(remoteStatus).toHaveBeenCalled());
+  await act(async () => {});
+  expect(screen.queryByRole("heading")).toBeNull();
+  expect(remoteTasks).not.toHaveBeenCalled();
+
+  setPeers([peer]);
+  await waitFor(() => expect(remoteTasks).toHaveBeenCalledTimes(1));
+  await answer(workspaces(["前の内容", "idle"]));
+  await screen.findByText("前の内容");
+
+  setPeers([offline]);
+  await waitFor(() => expect(screen.queryByRole("heading")).toBeNull());
+  await waitFor(() => expect(queryClient.getQueryCache().findAll({ queryKey: ["remote-tasks"] })).toEqual([]));
+
+  setPeers([peer]);
+  await waitFor(() => expect(remoteTasks).toHaveBeenCalledTimes(2));
+  expect(screen.queryByText("前の内容")).toBeNull();
 });
 
 test("相手が 2 台なら、それぞれの一覧を出す", async () => {

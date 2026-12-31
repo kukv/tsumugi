@@ -376,7 +376,10 @@ describe("compose", () => {
         error: { code: "conflict", message: `いまの状態ではできません: ${unavailable}` },
       } as const;
       const code = remote.formatCode({ fingerprint: remote.newFingerprint("ab".repeat(32)), secret: "A".repeat(22) });
-      expect(await c.handlers.remoteStatus(undefined)).toEqual(refused);
+      expect(await c.handlers.remoteStatus(undefined)).toMatchObject({
+        ok: true,
+        value: { peers: [], blocked: unavailable },
+      });
       expect(await c.handlers.issueRemoteCode(undefined)).toEqual(refused);
       expect(await c.handlers.connectRemote({ address: "192.0.2.1", code })).toEqual(refused);
 

@@ -455,6 +455,11 @@ export class Service {
     this.d.remote.reject(id);
   }
 
+  // revokeRemote は覚えた相手を取り消す。id は一覧の相手の id。
+  async revokeRemote(id: string): Promise<void> {
+    await this.d.remote.revoke(remote.newFingerprint(id));
+  }
+
   // remoteTasks はつないだ相手のタスクの一覧を相手に頼んで返す。peerId は remoteStatus の peers の id。
   async remoteTasks(peerId: string): Promise<RemoteWorkspaceView[]> {
     return remoteWorkspaceViews(await this.d.remote.tasks(remote.newFingerprint(peerId)));
