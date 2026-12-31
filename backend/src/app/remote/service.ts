@@ -132,7 +132,7 @@ export class Service implements RemoteSwitch {
   }
 
   // 許可を待つ要求を通して、つなぐ。
-  approve(id: string): void {
+  async approve(id: string): Promise<void> {
     this.requested(id).approve();
   }
 
