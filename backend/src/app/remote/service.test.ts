@@ -240,7 +240,7 @@ describe("つなぐ", () => {
     expect(peer.received.map((line) => JSON.parse(line) as unknown)).toEqual([
       { type: "paired" },
       // 許可していないので、この PC の名前は渡さない
-      { type: "hello", protocols: [1], name: "" },
+      { type: "hello", protocols: [1], name: "", operations: ["tasks"] },
     ]);
     expect(a.service.status().request).toBeUndefined();
     expect(peer.conn.isClosed).toBe(true);

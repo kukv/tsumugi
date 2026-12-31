@@ -211,7 +211,7 @@ export class Link {
   }
 
   private sendHello(name: string): void {
-    this.send({ type: "hello", protocols: remote.protocols, name });
+    this.send({ type: "hello", protocols: remote.protocols, name, operations: remote.operations });
   }
 
   private schedulePing(): void {
