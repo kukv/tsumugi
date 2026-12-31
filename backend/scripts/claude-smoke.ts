@@ -1439,7 +1439,7 @@ async function main(): Promise<void> {
     name: string,
     opts: StartOptions,
     o: { read?: string; midway?: (() => void) | undefined; persist?: boolean } = {},
-  ): Promise<Observed & { out: string; session: string | undefined }> => {
+  ): Promise<Observed & { session: string | undefined }> => {
     const signal = withTimeout(undefined, stepTimeout);
     let tee: Tee | undefined;
     let error: string | undefined;
@@ -1473,7 +1473,6 @@ async function main(): Promise<void> {
     return {
       seen: tee === undefined ? [] : seenIn(tee),
       error,
-      out: tee === undefined ? "" : Buffer.concat(tee.stdout).toString("utf8"),
       session: typeof init?.["session_id"] === "string" ? init["session_id"] : undefined,
     };
   };
