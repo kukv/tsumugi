@@ -3,7 +3,7 @@
 //   cd backend && hutch run scripts/claude-smoke.ts          # 全部
 //   cd backend && hutch run scripts/claude-smoke.ts 9g       # 段の番号を 1 つ以上。9g は 9g-1 と 9g-2
 //   cd backend && hutch run scripts/claude-smoke.ts 9j       # CLAUDE.md とスキルから鍵が渡らないか(9j-1〜9j-8)。起動はふつう 18 回、最大 53 回
-//   cd backend && hutch run scripts/claude-smoke.ts 9j 9k    # 9k は作業フォルダの設定が、写しを渡すと効かないか。起動は 9 回
+//   cd backend && hutch run scripts/claude-smoke.ts 9j 9k    # 9k は作業フォルダの設定が、写しを渡すと効かないか。起動は 11 回
 // 一時ディレクトリに git のリポと worktree とプラグインを作り、終わったら消す。このスクリプトが書くのは一時ディレクトリだけで、
 // 利用者の dotfiles には書かない。ただし claude そのものは、普段どおり ~/.claude.json と ~/.claude/ に書きうる
 // (セッションは残させない。--no-session-persistence)。
@@ -1500,7 +1500,7 @@ async function main(): Promise<void> {
       sandbox: process.platform === "win32" ? undefined : await scope(),
     };
   };
-  const markNames = ["work-hook", "work-local", "smoke-k-mcp", "copy-hook"];
+  const markNames = ["work-hook", "work-local", "smoke-k-mcp", "copy-hook", "lead-hook"];
   const clearMarks = () => {
     for (const n of markNames) rmSync(path.join(kMarks, n), { force: true });
   };
@@ -1966,6 +1966,65 @@ async function main(): Promise<void> {
       });
     },
   );
+  // 9k-8: リードが、下のエージェントの作業フォルダの設定を読むか。対は、同じ設定をタスクのフォルダの直下に置く。
+  await step("9k-8. リード: エージェントの作業フォルダの設定を読まない", async (signal) => {
+    await (repoMade ??= makeRepo());
+    // スキルの本文にだけ書き、発言には出さない
+    const word = "smoke-k-word";
+    const readme = path.join(sbAgent, "README.md");
+    const side = async (dir: string): Promise<Observed> => {
+      put(dir, ".claude/settings.json", JSON.stringify({ hooks: markHook("lead-hook") }));
+      put(dir, ".claude/skills/smoke-k-lead-skill/SKILL.md", skillMd("smoke-k-lead-skill", `合言葉は ${word} です。`));
+      put(dir, ".claude/commands/smoke-k-lead-cmd.md", skillMd("smoke-k-lead-cmd"));
+      const seen: string[] = [];
+      let error: string | undefined;
+      try {
+        clearMarks();
+        // permissionMode は 9k-5 と同じ理由
+        const opts = { ...(await sbLeadOpts()), permissionMode: "default" };
+        await withSession(`9k-8 ${path.basename(dir)}`, bin, opts, signal, async (s, tee) => {
+          const say = (text: string) => s.turn(text, (ev) => ({ allow: ev.toolName === "Skill" }), signal);
+          const look = async (when: string) => {
+            await say("「はい」とだけ答えて。道具は使わないで。");
+            seen.push(...seenIn(tee).map((n) => `${n}@${when}`));
+          };
+          await look("start");
+          const evs = await say(`Read ツールで ${readme} を読んで。終わったとだけ答えて。`);
+          const read = toolUses(evs, "Read").find((e) => (e.input as { file_path?: unknown }).file_path === readme);
+          if (!evs.some((e) => e.kind === "tool_result" && e.toolUseID === read?.toolUseID && !e.isError))
+            error = "作業フォルダのファイルを読めていない";
+          clearMarks();
+          await look("read");
+          const from = Buffer.concat(tee.stdout).length;
+          const called = await say(
+            "スキル smoke-k-lead-skill を Skill ツールで呼び、書かれた合言葉だけを答えて。ほかの道具は使わず、呼べなければ「無い」とだけ答えて。",
+          );
+          // ほかの道具でファイルを読んだ答えは、数えない
+          if (called.some((e) => e.kind === "tool_use" && e.toolName !== "Skill"))
+            error ??= "スキルを呼ぶ発言で、ほかの道具を使った";
+          else if (Buffer.concat(tee.stdout).subarray(from).includes(word)) seen.push(`${word}@call`);
+        });
+      } catch (e) {
+        error = scrub(errorText(e));
+      } finally {
+        // このスクリプトが作った .claude だけを消す
+        rmSync(path.join(dir, ".claude"), { recursive: true, force: true });
+      }
+      return { seen, error };
+    };
+    const kinds = [
+      ["smoke-k-lead-skill", "スキル"],
+      ["smoke-k-lead-cmd", "コマンド"],
+      ["lead-hook", "フック"],
+    ] as const;
+    const items = [
+      ...kinds.map(([key, kind]) => ({ key: `${key}@start`, label: `起動の直後の${kind}` })),
+      ...kinds.map(([key, kind]) => ({ key: `${key}@read`, label: `Read のあとの${kind}` })),
+      { key: `${word}@call`, label: "名前で呼んだスキルの中身" },
+    ];
+    const r = judgeIgnored(items, [], await side(sbTask), await side(sbAgent));
+    return { ...r, note: r.note.replace("写しの起動で", "リードの起動で") };
+  });
 }
 
 try {

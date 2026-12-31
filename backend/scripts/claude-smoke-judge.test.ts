@@ -1194,12 +1194,12 @@ describe("サンドボックスが書き込みを止めたかの判定", () => {
 });
 
 describe("9k の選び方とまとめの行", () => {
-  test("9k は 9k-1〜9k-7。9j 9k を一緒に渡せる", () => {
+  test("9k は 9k-1〜9k-8。9j 9k を一緒に渡せる", () => {
     const s = selectSteps(["9j", "9k"]);
     if ("unknown" in s) throw new Error(s.unknown.join(" "));
-    const ids = ["9j-1", "9j-3", "9k-1", "9k-4", "9k-7"];
+    const ids = ["9j-1", "9j-3", "9k-1", "9k-4", "9k-7", "9k-8"];
     expect(ids.filter(s.selected)).toEqual(ids);
-    expect("unknown" in selectSteps(["9k-8"])).toBe(true);
+    expect(["9k-8", "9k-9"].map((a) => "unknown" in selectSteps([a]))).toEqual([false, true]);
   });
 
   test("9k と、一覧で見る 9j の段は理由も出す。ほかの段は変えない", () => {
