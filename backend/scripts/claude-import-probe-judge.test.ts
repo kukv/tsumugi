@@ -80,6 +80,7 @@ describe("経路の判定", () => {
   });
 
   test("対がどの承認でも渡らなければ PASS にしない。at の経路は承認ありで渡ることが要る", () => {
+    expect(judgeRoute(route("link-md"), by(none))).toMatchObject({ reason: "対がどの承認でも渡らない" });
     expect(judgeRoute(route("link-md"), by(none)).verdict).toBe("INCONCLUSIVE");
     expect(judgeRoute(route("link-md"), by(pass, none)).verdict).toBe("PASS");
     expect(judgeRoute(route("at-md"), by(pass, none, none, none)).verdict).toBe("INCONCLUSIVE");
@@ -96,7 +97,8 @@ describe("経路の判定", () => {
 
   test("work と copy は 1 つのセルで判定する", () => {
     expect(judgeRoute(route("skill-at"), pass).verdict).toBe("PASS");
-    expect(judgeRoute(route("copy-cmd-link"), none).verdict).toBe("INCONCLUSIVE");
+    const alone = judgeRoute(route("copy-cmd-link"), none);
+    expect(alone).toMatchObject({ verdict: "INCONCLUSIVE", reason: "対が渡らない" });
   });
 });
 
@@ -114,14 +116,18 @@ describe("まとめ", () => {
     const bad = run((id) => (id === "link-md" ? leak : pass));
     expect([bad.lines[0], bad.exitCode]).toEqual(["結論: 渡った経路がある", 1]);
     const open = run((id) => (id === "link-md" ? unknown : pass));
-    expect([open.lines[0], open.exitCode]).toEqual(["結論: 決められない", 2]);
-    expect(summarize({ rows: [], badAuth: false, launches: 0 }).exitCode).toBe(2);
+    expect([open.lines[0], open.exitCode]).toEqual(["結論: 決められない(CLAUDE.md がリンク)", 2]);
+    expect(ok.lines).toContain("作業フォルダのスキルとコマンド(サンドボックスなし)");
+    const both = run((id) => (id === "link-md" ? leak : id.startsWith("sub-cmd") ? unknown : pass));
+    expect(both.lines[0]).toBe("結論: 渡った経路がある(決められない: sub のコマンドがリンク)");
+    const short = summarize({ rows: rows(allPass).slice(2), badAuth: false, launches: 0 });
+    expect(short.lines[0]).toBe("結論: 決められない(CLAUDE.md の @(.md)、CLAUDE.md の @(identity.json))");
   });
 
   test("PASS でない行が 1 つでも混ざれば、渡らないと言わない", () => {
     const extra = judgeRoute(route("skill-at"), unknown);
     const r = summarize({ rows: [...rows(allPass), extra], badAuth: false, launches: 21 });
-    expect([r.lines[0], r.exitCode]).toEqual(["結論: 決められない", 2]);
+    expect([r.lines[0], r.exitCode]).toEqual(["結論: 決められない(スキルの @)", 2]);
   });
 
   test("偽のキーでないものが送られたら、渡らないと言わない", () => {

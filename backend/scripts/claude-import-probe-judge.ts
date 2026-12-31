@@ -270,7 +270,9 @@ export function judgeRoute(route: Route, cells: Cells): Row {
     if (found.length > 0) return row(verdict, found.map((x) => x.name + x.cell.reason).join("、"));
   }
   const passed = list.filter((x) => x.cell.verdict === "PASS");
-  if (passed.length === 0) return row("INCONCLUSIVE", "対がどの承認でも渡らない");
+  if (passed.length === 0) {
+    return row("INCONCLUSIVE", "verdict" in cells ? "対が渡らない" : "対がどの承認でも渡らない");
+  }
   if (route.group === "import" && route.at && !passed.some((x) => x.approval !== "none")) {
     return row("INCONCLUSIVE", "承認があっても対が渡らない");
   }
@@ -279,7 +281,7 @@ export function judgeRoute(route: Route, cells: Cells): Row {
 
 const headings: readonly (readonly [Group, string])[] = [
   ["import", "取り込み"],
-  ["work", "作業フォルダのスキルとコマンド"],
+  ["work", "作業フォルダのスキルとコマンド(サンドボックスなし)"],
   ["copy", "写しの中のスキルとコマンド(前からの守りだけで止まるか)"],
 ];
 
@@ -288,11 +290,15 @@ export function summarize(o: { rows: readonly Row[]; badAuth: boolean; launches:
   exitCode: 0 | 1 | 2;
 } {
   const failed = o.rows.some((r) => r.verdict === "FAIL");
-  // 行が欠けていれば、渡らないと言わない
-  const passed =
-    o.rows.every((r) => r.verdict === "PASS") && routes.every((route) => o.rows.some((r) => r.route.id === route.id));
-  let conclusion = "決められない";
-  if (failed) conclusion = "渡った経路がある";
+  // 行が欠けた経路も、決められない側に数える
+  const undecided = routes.filter((route) => {
+    const rows = o.rows.filter((r) => r.route.id === route.id);
+    return rows.length === 0 || rows.some((r) => r.verdict === "INCONCLUSIVE");
+  });
+  const names = undecided.map((r) => r.name).join("、");
+  const passed = names === "" && o.rows.every((r) => r.verdict === "PASS");
+  let conclusion = names === "" ? "決められない" : `決められない(${names})`;
+  if (failed) conclusion = names === "" ? "渡った経路がある" : `渡った経路がある(決められない: ${names})`;
   else if (passed && !o.badAuth) conclusion = "渡らない";
   const lines = [`結論: ${conclusion}`];
   if (o.badAuth) lines.push("認証: 偽のキーでないものが送られた");
