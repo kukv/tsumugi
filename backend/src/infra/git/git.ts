@@ -1,5 +1,6 @@
 // git と gh のコマンドを呼ぶ infra。
-import { readdir } from "node:fs/promises";
+import { lstat, readdir } from "node:fs/promises";
+import path from "node:path";
 import type * as appoutcome from "../../app/outcome/service";
 import type * as apptask from "../../app/task/git";
 import * as branch from "../../domain/branch/branch";
@@ -36,7 +37,12 @@ export class Git implements apptask.Git, appoutcome.Git {
   async fetch(repoDir: fspath.Abs, signal?: AbortSignal): Promise<void> {
     // サブモジュールは取りに行かない(取りに行くと、その中の設定のコマンドが動く)
     const args = ["-C", repoDir.toString(), "fetch", "--no-write-fetch-head", "--no-recurse-submodules", remote];
-    await run(args, withTimeout(signal, fetchTimeout));
+    const s = withTimeout(signal, fetchTimeout);
+    // git は今ある記録に、リンクの先でも書き足す
+    if (await hasLink(repoDir.join(".git", "logs").toString(), s)) {
+      throw new ConflictError(`${rewritten}(logs の中にリンクがあります)`);
+    }
+    await run(args, s);
   }
 
   // defaultBranch は origin/HEAD を見て、分からなければ gh に聞く。どちらもだめなら NotFoundError を投げる。
@@ -47,9 +53,11 @@ export class Git implements apptask.Git, appoutcome.Git {
         signal,
       );
       return branch.newName(trimPrefix(trimSpace(out), `${remote}/`));
-    } catch {
+    } catch (e) {
       // 取り消されたら gh に聞かずに、取り消しのエラーで終わる
       if (signal?.aborted) throw signal.reason;
+      // git を流さなかった理由は、そのまま届ける
+      if (e instanceof ConflictError) throw e;
     }
     let out: string;
     try {
@@ -272,7 +280,7 @@ export async function runEnv(
   try {
     r = await execGit(env, args, signal);
   } catch (e) {
-    if (signal?.aborted) throw e;
+    if (signal?.aborted || e instanceof ConflictError) throw e;
     throw new Error(`git ${args.join(" ")}: ${errorText(e)}: `, { cause: e });
   }
   if (r.code !== 0) {
@@ -283,12 +291,40 @@ export async function runEnv(
 
 // execGit は git を実行して、標準出力、標準エラー、終了コードをそのまま返す。
 // 子が出力を持ったまま残っても、proc の run が 2 秒で待つのをやめて成功として返す。
-function execGit(
+async function execGit(
   env: Readonly<Record<string, string>>,
   args: readonly string[],
   signal?: AbortSignal,
 ): Promise<proc.RunResult> {
+  // 本体の .git に commondir があると、git は別の置き場の設定を読む。worktree の .git はファイルなので当たらない
+  const dir = args.includes("-C") ? args[args.indexOf("-C") + 1] : undefined;
+  if (dir !== undefined && (await lstatIfAny(path.join(dir, ".git", "commondir")))) {
+    throw new ConflictError(`${rewritten}(commondir があります)`);
+  }
   return proc.run("git", args, { env, signal });
+}
+
+const rewritten = "リポジトリの本体の .git が書き換えられています";
+
+// lstatIfAny は p が無ければ undefined を返す。確かめられなければ投げる(文にパスを載せない)。
+async function lstatIfAny(p: string) {
+  try {
+    return await lstat(p);
+  } catch (e) {
+    if (code(e) === "ENOENT" || code(e) === "ENOTDIR") return undefined;
+    throw new ConflictError("リポジトリの本体の .git を確かめられません", { cause: e });
+  }
+}
+
+// hasLink は p 自身か、その下にリンクがあるかを返す。リンクはたどらない。
+async function hasLink(p: string, signal: AbortSignal): Promise<boolean> {
+  signal.throwIfAborted();
+  const st = await lstatIfAny(p);
+  if (!st?.isDirectory()) return st?.isSymbolicLink() ?? false;
+  for (const entry of await readdir(p)) {
+    if (await hasLink(path.join(p, entry), signal)) return true;
+  }
+  return false;
 }
 
 function trimPrefix(s: string, prefix: string): string {

@@ -1,5 +1,15 @@
 import { describe, expect, test } from "bun:test";
-import { appendFileSync, existsSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import path from "node:path";
 import { ConflictError, NotFoundError } from "../../domain/errors";
 import * as fspath from "../../domain/fspath/fspath";
@@ -699,3 +709,53 @@ describe("中身のあるサブモジュールを見分け、その worktree も
     );
   }
 });
+
+it(
+  "本体の .git に commondir があれば git を流さず、worktree は今までどおり調べる",
+  async () => {
+    const { clone } = await newOriginAndClone();
+    const g = new Git(async () => {
+      throw new Error("gh を呼んではいけない");
+    });
+    const wt = fspath.newAbs(path.join(tempDir(), "wt"));
+    await g.addDetachedWorktree(clone, wt, name("main"));
+    const [other, marker] = [path.join(tempDir(), "other"), path.join(tempDir(), "marker")];
+    await gitT(clone.toString(), "init", "-b", "main", other);
+    await gitT(other, "config", "core.fsmonitor", markerCommand(marker));
+    writeFileSync(path.join(clone.toString(), ".git", "commondir"), path.join(other, ".git"));
+
+    const calls = [() => g.fetch(clone), () => g.branchDirtiness(clone, name("main")), () => g.defaultBranch(clone)];
+    for (const call of calls) {
+      const e = await rejection(call());
+      expect(e).toBeInstanceOf(ConflictError);
+      expect((e as Error).message).toEndWith("(commondir があります)");
+    }
+    expect(existsSync(marker)).toBe(false);
+    expect((await g.dirtiness(wt)).isClean()).toBe(true);
+  },
+  timeout,
+);
+
+// フォルダのリンクは、Windows でも作れる junction にする
+for (const [rel, isFile] of [
+  ["logs/refs/remotes", false],
+  ["logs/refs/remotes/origin/main", true],
+] as const) {
+  test.skipIf(!hasGit || (isFile && cannotSymlink))(
+    `fetch は、.git/${rel} がリンクなら断り、その先を書き換えない`,
+    async () => {
+      const { clone } = await newOriginAndClone();
+      const link = path.join(clone.toString(), ".git", rel);
+      const moved = path.join(tempDir(), "moved");
+      mkdirSync(path.dirname(link), { recursive: true });
+      if (isFile) writeFileSync(moved, "x");
+      else renameSync(link, moved);
+      rmSync(link, { force: true });
+      symlinkSync(moved, link, isFile ? "file" : "junction");
+
+      expect(((await rejection(new Git().fetch(clone))) as Error).message).toEndWith("(logs の中にリンクがあります)");
+      if (isFile) expect(readFileSync(moved, "utf8")).toBe("x");
+    },
+    timeout,
+  );
+}
