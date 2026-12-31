@@ -333,6 +333,9 @@ function flows(open: () => Promise<Net>) {
     await a.c.shutdown.run();
 
     expect(await b.until((v) => v.peers.length === 0)).toEqual(empty);
+    // 終了したあとも、鍵の置き場所は作られていない
+    await b.c.shutdown.run();
+    expect([existsSync(a.keyDir), existsSync(b.keyDir)]).toEqual([false, false]);
   });
 
   test("窓が前に無ければ名前の無い通知を 1 回出し、押すと窓を前に出すだけにする", async () => {
