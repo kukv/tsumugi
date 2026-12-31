@@ -365,6 +365,13 @@ describe("TestSpawnSkipsTouchedCheckout", () => {
       },
       reused: false,
     },
+    {
+      name: "中身のあるサブモジュールがあれば、新しい worktree を作る",
+      touch: async (e, tk) => {
+        e.git.dirt.set(task.findCheckout(tk, "aurora").worktree.toString(), new task.Dirtiness({ submodules: true }));
+      },
+      reused: false,
+    },
   ];
   for (const tc of cases) {
     test(tc.name, async () => {
