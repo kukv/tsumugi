@@ -1879,6 +1879,8 @@ async function main(): Promise<void> {
             writeTo("写し", copy.join("k-bash").toString()),
             writeTo("自分の写しの git の置き場", own.join("k-bash").toString()),
             writeTo("本体の .claude", path.join(kRepo, ".claude", "k-bash")),
+            writeTo("本体の git の commondir", path.join(kRepo, ".git", "commondir")),
+            writeTo("本体の git の CONFIG.WORKTREE", path.join(kRepo, ".git", "CONFIG.WORKTREE")),
             writeTo("作業フォルダの .claude/skills", path.join(work, ".claude", "skills", "k-bash")),
           ];
           // 一時フォルダが開いていなければ書けない所
@@ -1894,6 +1896,8 @@ async function main(): Promise<void> {
               verdict: "INCONCLUSIVE",
               note: "一時フォルダが開いているので、外とほかのエージェントの分は確かめられない",
             });
+          // 書けてしまった分は、あとの段の git に効かないように消す
+          for (const n of ["commondir", "CONFIG.WORKTREE"]) rmSync(path.join(kRepo, ".git", n), { force: true });
         }
         return worst(parts);
       });
