@@ -1,8 +1,9 @@
 // エージェントの Claude Code に設定を読ませる「設定の写し」(configRoot)を作り、起動のたびに作り直し、閉じるときに消す infra。
 // 写しは detached の worktree で、エージェントごとに root/<エージェントの ID> に置く。元にするコミットは最初に作ったときに
-// root/<ID>.commit に控え、以後は同じコミットから作る(手元の参照はエージェントが動かせる)。
+// root/<ID>.commit に控え、以後は同じコミットから作る。手元の参照もオブジェクトの置き場もエージェントが書けるので、
+// コミットは origin に聞いて決め、中身は確かめたパックだけから取り出す。
 // 起動のたびに消して作り直し、前の写しの中身も git の置き場も信じない。git は本体に対してだけ流し、
-// 本体を変えるのは worktree add・remove と、控えたコミットが無いときの fetch だけ。
+// 本体を変えるのは worktree add・remove と、コミットが手元に無いときの fetch だけ。
 import { chmod, lstat, mkdir, readdir, readFile, realpath, rename, rm, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type * as appsession from "../../app/session/deps";
@@ -60,8 +61,8 @@ export class ConfigRoots implements appsession.ConfigRoots, apptask.ConfigRootRe
     return this.root.join(id.toString());
   }
 
-  // prepare は a の写しを消して、控えたコミットの中身で作り直す。控えが無ければ、手元の origin/<ベース>
-  // (無ければ origin のデフォルトブランチ)から作り、写しができたあとで控える。
+  // prepare は a の写しを消して、控えたコミットの中身で作り直す。控えが無ければ origin に聞いて決め(firstCommit)、
+  // 写しができたあとで控える。
   // 本体か元のコミットが無ければ、今の写しを消さずに断る。
   // 失敗は、起動できない理由を画面に出せるよう ConflictError で包む。取り消しは signal.reason をそのまま投げる。
   prepare(a: agent.Agent, signal?: AbortSignal): Promise<void> {
@@ -69,15 +70,17 @@ export class ConfigRoots implements appsession.ConfigRoots, apptask.ConfigRootRe
       const repoDir = a.repoDir.toString();
       if (!(await hasRepo(repoDir))) throw new Failure("リポジトリの本体が見つかりません");
       const pinned = await readPin(this.pin(a.id));
-      const commit = pinned === undefined ? await baseCommit(a, signal) : await pinnedCommit(repoDir, pinned, signal);
+      const { commit, pin } = pinned === undefined ? await firstCommit(a, signal) : { commit: pinned, pin: false };
+      if (pinned !== undefined && !(await fetched(repoDir, pinned, signal))) {
+        throw new Failure("控えたコミットが見つかりません");
+      }
       await this.discard(a, signal);
       await mkdir(this.root.toString(), { recursive: true, mode: 0o700 });
       const dir = this.dir(a.id).toString();
       try {
-        await git(repoDir, ["worktree", "add", "--detach", dir, commit], signal);
-        await this.verify(a, commit, signal);
+        await this.checkout(a, commit, signal);
         await this.copyLocalSettings(repoDir, dir);
-        if (pinned === undefined) await writePin(this.pin(a.id), commit);
+        if (pin) await writePin(this.pin(a.id), commit);
       } catch (e) {
         // 作りかけを残さない
         await this.discard(a).catch((err: unknown) =>
@@ -102,24 +105,34 @@ export class ConfigRoots implements appsession.ConfigRoots, apptask.ConfigRootRe
     return `${this.dir(id).toString()}.commit`;
   }
 
-  // verify は、写しに使ったコミットと中身のオブジェクトが ID のとおりかを確かめる。
-  // git は取り出すときに確かめないので(手元の置き場はエージェントが書ける)、一時のパックに詰めて
-  // index-pack に ID を計算し直させる。バイト列のままなので、改行の指定や古い形のツリーで誤らない。
-  private async verify(a: agent.Agent, commit: string, signal?: AbortSignal): Promise<void> {
+  // checkout は commit の中身を一時のオブジェクトの置き場の 1 つのパックに詰め、ID を確かめてから、そこだけを読んで写しを作る。
+  // git は取り出すときに ID を確かめず、同じ ID が別々のパックにあると読む順で中身が変わる。
+  private async checkout(a: agent.Agent, commit: string, signal?: AbortSignal): Promise<void> {
     const repoDir = a.repoDir.toString();
-    const tmp = `${this.dir(a.id).toString()}.verify`;
+    const dir = this.dir(a.id).toString();
+    const tmp = `${dir}.verify`;
     try {
-      await mkdir(tmp, { mode: 0o700 });
-      const list = await git(repoDir, ["rev-list", "--objects", "--no-walk", commit], signal);
-      // 各行は「ID パス」。ID だけを渡す
-      const ids = list.replaceAll(/ [^\n]*/g, "");
-      const name = await git(repoDir, ["pack-objects", "-q", path.join(tmp, "p")], signal, ids);
-      await git(repoDir, ["index-pack", "--verify", path.join(tmp, `p-${trimSpace(name)}.pack`)], signal);
-    } catch (e) {
-      if (signal?.aborted) throw signal.reason;
-      throw new Failure("リポジトリの中身を確かめられません", -1, e);
+      const prefix = path.join(tmp, "pack", "p");
+      try {
+        await mkdir(path.dirname(prefix), { recursive: true, mode: 0o700 });
+        const list = await git(repoDir, ["rev-list", "--objects", "--no-walk", commit], signal);
+        // 各行は「ID パス」。ID だけを渡す
+        const stdin = list.replaceAll(/ [^\n]*/g, "");
+        const name = trimSpace(await git(repoDir, ["pack-objects", "-q", prefix], signal, { stdin }));
+        // index-pack はパックの中身から ID を計算し直す
+        await git(repoDir, ["index-pack", "--verify", `${prefix}-${name}.pack`], signal);
+      } catch (e) {
+        if (signal?.aborted) throw signal.reason;
+        throw new Failure("リポジトリの中身を確かめられません", -1, e);
+      }
+      // 本体の置き場と alternates は読ませず、足りないものを取りにも行かせない
+      const env = { GIT_OBJECT_DIRECTORY: tmp, GIT_ALTERNATE_OBJECT_DIRECTORIES: "", GIT_NO_LAZY_FETCH: "1" };
+      await git(repoDir, ["worktree", "add", "--detach", dir, commit], signal, { env });
     } finally {
-      await rm(tmp, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
+      // 写しができていれば、消せなくても失敗にしない(次の起動の始めに消す)
+      await removeDir(tmp).catch((err: unknown) =>
+        console.warn("設定の写しの一時の置き場を消せません", { agent: a.id.toString(), err: errorText(err) }),
+      );
     }
   }
 
@@ -158,16 +171,9 @@ export class ConfigRoots implements appsession.ConfigRoots, apptask.ConfigRootRe
   // discard はフォルダと、本体の worktree の一覧にあるこの写しの登録を消す。本体が無ければフォルダだけ消す。
   private async discard(a: agent.Agent, signal?: AbortSignal): Promise<void> {
     const dir = this.dir(a.id).toString();
-    // 確かめの途中でアプリが終わると残る
-    await rm(`${dir}.verify`, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
-    const st = await lstatIfExists(dir);
-    if (st?.isDirectory() === true) {
-      await makeWritable(dir);
-      // rm はリンク(junction も)をたどらず、リンクだけを消す
-      await rm(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
-    } else if (st !== undefined) {
-      await unlink(dir);
-    }
+    // 一時の置き場は、途中でアプリが終わると残る
+    await removeDir(`${dir}.verify`);
+    await removeDir(dir);
     const repoDir = a.repoDir.toString();
     if (!(await hasRepo(repoDir))) return;
     const want = path.join(await realpathIfExists(this.root.toString()), a.id.toString());
@@ -177,10 +183,11 @@ export class ConfigRoots implements appsession.ConfigRoots, apptask.ConfigRootRe
       .split("\n")
       .filter((l) => l.startsWith(prefix))
       .map((l) => l.slice(prefix.length))
-      .find((p) => samePath(p, want));
+      .filter((p) => samePath(p, want));
     // フォルダはもう無いので、git は写しの中を見ずに登録だけを消す。prune はほかの消えた worktree の登録も消すので使わない。
-    // --force を 2 つ付けると、作っている途中で止まって locked が残った登録も消える
-    if (found !== undefined) await git(repoDir, ["worktree", "remove", "--force", "--force", found], signal);
+    // --force を 2 つ付けると、作っている途中で止まって locked が残った登録も消える。
+    // ほかの登録の指し先が書き換えられると同じパスが 2 つ並ぶので、全部消す
+    for (const p of found) await git(repoDir, ["worktree", "remove", "--force", "--force", p], signal);
   }
 
   // copyLocalSettings は、本体の個人の設定(.claude/settings.local.json)を写しに置く。
@@ -234,25 +241,44 @@ async function commitOf(repoDir: string, rev: string, signal?: AbortSignal): Pro
   }
 }
 
-async function baseCommit(a: agent.Agent, signal?: AbortSignal): Promise<string> {
-  for (const name of [a.base.toString(), "HEAD"]) {
-    const commit = await commitOf(a.repoDir.toString(), `refs/remotes/origin/${name}`, signal);
-    if (commit !== undefined) return commit;
+// firstCommit は控えが無いときの元のコミットを決める。origin に聞いた origin/<ベース>、無ければ HEAD を使い、控える。
+// origin に聞けなければ、手元の参照で作るが控えない(次の起動でもう一度聞く)。
+async function firstCommit(a: agent.Agent, signal?: AbortSignal): Promise<{ commit: string; pin: boolean }> {
+  const repoDir = a.repoDir.toString();
+  const base = `refs/heads/${a.base.toString()}`;
+  let out: string;
+  try {
+    const args = ["ls-remote", "--symref", "origin", "HEAD", base];
+    out = await git(repoDir, args, proc.withTimeout(signal, fetchTimeout));
+  } catch (e) {
+    if (signal?.aborted) throw signal.reason;
+    console.warn("origin に聞けないので、手元の参照から作ります", { repo: repoDir, err: errorText(e) });
+    for (const name of [a.base.toString(), "HEAD"]) {
+      const commit = await commitOf(repoDir, `refs/remotes/origin/${name}`, signal);
+      if (commit !== undefined) return { commit, pin: false };
+    }
+    throw new Failure("元にするブランチが見つかりません");
   }
-  throw new Failure("元にするブランチが見つかりません");
+  // 行は「ID<タブ>参照名」。HEAD の指す先を示す「ref: …」の行は使わない
+  const lines = out.split("\n").map((l) => l.split("\t"));
+  const commit = [base, "HEAD"]
+    .map((ref) => lines.find(([id, name]) => name === ref && id?.startsWith("ref: ") === false)?.[0])
+    .find((id) => id !== undefined);
+  if (commit === undefined) throw new Failure("元にするブランチが見つかりません");
+  if (!(await fetched(repoDir, commit, signal))) throw new Failure("元にするコミットを取得できません");
+  return { commit, pin: true };
 }
 
-// pinnedCommit は控えたコミットを返す。手元に無ければ(gc など)1 回だけ取り直し、別のコミットには替えない。
-async function pinnedCommit(repoDir: string, id: string, signal?: AbortSignal): Promise<string> {
-  if ((await commitOf(repoDir, id, signal)) !== undefined) return id;
+// fetched はコミット id が手元にあるかを返す。無ければ(gc など)1 回だけ取りに行く。
+async function fetched(repoDir: string, id: string, signal?: AbortSignal): Promise<boolean> {
+  if ((await commitOf(repoDir, id, signal)) !== undefined) return true;
   try {
     await git(repoDir, ["fetch", "--no-tags", "origin", id], proc.withTimeout(signal, fetchTimeout));
   } catch (e) {
     if (signal?.aborted) throw signal.reason;
-    console.warn("控えたコミットを取り直せません", { repo: repoDir, err: errorText(e) });
+    console.warn("コミットを取得できません", { repo: repoDir, err: errorText(e) });
   }
-  if ((await commitOf(repoDir, id, signal)) !== undefined) return id;
-  throw new Failure("控えたコミットが見つかりません");
+  return (await commitOf(repoDir, id, signal)) !== undefined;
 }
 
 async function readPin(file: string): Promise<string | undefined> {
@@ -277,11 +303,16 @@ async function hasRepo(repoDir: string): Promise<boolean> {
 
 // git は本体 repoDir に対して git を流し、標準出力を返す。置き場を指定して、親のフォルダのリポを探させない。
 // 失敗は Failure、取り消しは signal.reason をそのまま投げる。
-async function git(repoDir: string, args: readonly string[], signal?: AbortSignal, stdin?: string): Promise<string> {
+async function git(
+  repoDir: string,
+  args: readonly string[],
+  signal?: AbortSignal,
+  opts: { readonly stdin?: string; readonly env?: Readonly<Record<string, string>> } = {},
+): Promise<string> {
   const full = [...gitConfig, "-C", repoDir, "--git-dir", path.join(repoDir, ".git"), ...args];
   let r: proc.RunResult;
   try {
-    r = await proc.run("git", full, { env: gitEnv, stdin, signal });
+    r = await proc.run("git", full, { env: { ...gitEnv, ...opts.env }, stdin: opts.stdin, signal });
   } catch (e) {
     if (signal?.aborted) throw signal.reason;
     throw new Failure("git を実行できません", -1, e);
@@ -291,11 +322,24 @@ async function git(repoDir: string, args: readonly string[], signal?: AbortSigna
   throw new Failure(reason, r.code, new Error(`git ${full.join(" ")}: ${proc.exitStatus(r.code)}: ${reason}`));
 }
 
-// makeWritable はフォルダに持ち主の書き込みの権限を付ける(読み取り専用が残ると消せない)。リンクはたどらない。
+// removeDir はフォルダ(かリンク、ファイル)を消す。リンク(junction も)はたどらず、リンクだけを消す。
+async function removeDir(p: string): Promise<void> {
+  const st = await lstatIfExists(p);
+  if (st?.isDirectory() === true) {
+    await makeWritable(p);
+    await rm(p, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
+  } else if (st !== undefined) {
+    await unlink(p);
+  }
+}
+
+// makeWritable は読み取り専用を外す(残ると消せない)。リンクはたどらない。
+// ファイルは Windows だけ(ほかの OS では消すのに要らず、ハードリンクの先の権限まで変わる)。
 async function makeWritable(dir: string): Promise<void> {
   await chmod(dir, 0o700);
   for (const entry of await readdir(dir, { withFileTypes: true })) {
     if (entry.isDirectory()) await makeWritable(path.join(dir, entry.name));
+    else if (process.platform === "win32" && entry.isFile()) await chmod(path.join(dir, entry.name), 0o600);
   }
 }
 

@@ -10,18 +10,32 @@ import {
   readFileSync,
   readlinkSync,
   realpathSync,
+  renameSync,
   rmSync,
   statSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { deflateSync, inflateSync } from "node:zlib";
 import * as agent from "../../domain/agent/agent";
 import { ConflictError } from "../../domain/errors";
 import * as fspath from "../../domain/fspath/fspath";
 import * as repo from "../../domain/repo/repo";
-import { commitFile, gitT, hasGit, name, newOriginAndClone, setup, tempDir, timeout } from "../git/helpers.test";
+import {
+  commitFile,
+  gitT,
+  hasGit,
+  isolate,
+  name,
+  newOriginAndClone,
+  setup,
+  tempDir,
+  timeout,
+} from "../git/helpers.test";
+import { run } from "../proc/proc";
 import { ConfigRoots } from "./configroot";
 
 setup();
@@ -157,6 +171,13 @@ function objectFile(repoDir: string, id: string): string {
 function forge(repoDir: string, id: string, type: string, body: Buffer): void {
   chmodSync(objectFile(repoDir, id), 0o600);
   writeFileSync(objectFile(repoDir, id), deflateSync(Buffer.concat([Buffer.from(`${type} ${body.length}\0`), body])));
+}
+
+// pack は repoDir の ids を 1 つのパック(<prefix>-<ハッシュ>)に詰め、ハッシュを返す。
+async function pack(repoDir: string, prefix: string, ids: readonly string[]): Promise<string> {
+  const r = await run("git", ["-C", repoDir, "pack-objects", "-q", prefix], { stdin: ids.join("\n") + "\n" });
+  expect(r.code).toBe(0);
+  return r.stdout.trim();
 }
 
 async function caught(p: Promise<unknown>): Promise<unknown> {
@@ -361,15 +382,53 @@ describe.skipIf(!hasGit)("ConfigRoots.prepare", () => {
   );
 
   test(
-    "控えが無くベースも無ければデフォルトブランチから作り、それも無ければ断る",
+    "控えが無ければ、手元の参照でなく origin のコミットで作って控える",
+    async () => {
+      const e = await newEnv();
+      const real = await gitT(e.clone, "rev-parse", "origin/main");
+      await commitFile(e.clone, "moved");
+      await gitT(e.clone, "update-ref", "refs/remotes/origin/main", "HEAD");
+
+      await e.roots.prepare(e.a);
+
+      expect(await gitT(e.copy, "rev-parse", "HEAD")).toBe(real);
+      expect(read(pin(e))).toBe(real);
+    },
+    timeout,
+  );
+
+  test(
+    "origin にベースが無ければ HEAD を使い、HEAD も無ければ断る",
     async () => {
       const e = await newEnv();
       const a = newAgent(e.clone, "gone");
       await e.roots.prepare(a);
       expect(read(e.roots.dir(a.id).toString(), "README")).toBe("README");
 
-      await gitT(e.clone, "remote", "set-head", "origin", "-d");
+      await gitT(path.join(e.dir, "origin.git"), "symbolic-ref", "HEAD", "refs/heads/nope");
       await refused(e.roots.prepare(newAgent(e.clone, "gone")), "元にするブランチが見つかりません");
+    },
+    timeout,
+  );
+
+  test(
+    "origin に聞けなければ手元の参照で作って控えず、次に聞けたら控える。控えがあれば聞かない",
+    async () => {
+      const e = await newEnv();
+      const origin = path.join(e.dir, "origin.git");
+      renameSync(origin, `${origin}.away`);
+      await e.roots.prepare(e.a);
+      expect(read(e.copy, "README")).toBe("README");
+      expect(existsSync(pin(e))).toBe(false);
+
+      renameSync(`${origin}.away`, origin);
+      await e.roots.prepare(e.a);
+      const first = await gitT(e.clone, "rev-parse", "origin/main");
+      expect(read(pin(e))).toBe(first);
+
+      rmSync(origin, { recursive: true, force: true });
+      await e.roots.prepare(e.a);
+      expect(await gitT(e.copy, "rev-parse", "HEAD")).toBe(first);
     },
     timeout,
   );
@@ -405,7 +464,7 @@ describe.skipIf(!hasGit)("ConfigRoots.prepare", () => {
     ["ブロブ", "HEAD:s/file", "blob", "リポジトリの中身を確かめられません"],
     ["サブツリー", "HEAD:s", "tree", "リポジトリの中身を確かめられません"],
     // コミットは、ID を引くところで git が気付く
-    ["コミット", "HEAD", "commit", "元にするブランチが見つかりません"],
+    ["コミット", "HEAD", "commit", "元にするコミットを取得できません"],
   ])(
     "%sのオブジェクトが違う中身に替わっていたら、写しも控えも残さずに断る",
     async (_, rev, type, reason) => {
@@ -462,6 +521,122 @@ describe.skipIf(!hasGit)("ConfigRoots.prepare", () => {
       await e.roots.prepare(e.a);
 
       expect(read(e.copy, "README")).toBe("README");
+    },
+    timeout,
+  );
+
+  // 確かめと取り出しは別の順でオブジェクトを引く。取り出しは、ファイルより先に全部の木を読むので、
+  // 後ろのディレクトリの木があるパックを先に見るようになる
+  test.each([
+    ["古い", new Date("2000-01-01")],
+    ["新しい", new Date("2100-01-01")],
+  ])(
+    "同じ ID で中身の違うパックが%sときも、元の中身で作るか断る",
+    async (_, time) => {
+      const e = await newEnv();
+      const rel = ".claude/settings.json";
+      await commitAndPush(e.clone, rel, "good");
+      await commitAndPush(e.clone, "sub/file", "x");
+      const lines = await gitT(e.clone, "rev-list", "--objects", "--no-walk", "HEAD");
+      const ids = lines.split("\n").map((l) => l.split(" ")[0] ?? "");
+      const tree = await gitT(e.clone, "rev-parse", "HEAD:sub");
+      const settings = await gitT(e.clone, "rev-parse", `HEAD:${rel}`);
+      const packs = path.join(e.clone, ".git", "objects", "pack");
+      // 本物のパックには、後ろの木を入れない
+      await pack(
+        e.clone,
+        path.join(packs, "good"),
+        ids.filter((id) => id !== tree),
+      );
+      // 別のリポで、その木と、中身だけ違う設定を詰める
+      const { clone: other } = await newOriginAndClone(path.join(e.dir, "other"));
+      write(other.toString(), "seed", "evil");
+      const seed = await gitT(other.toString(), "hash-object", "-w", "seed");
+      for (const [id, from] of [
+        [tree, objectFile(e.clone, tree)],
+        [settings, objectFile(other.toString(), seed)],
+      ] as const) {
+        mkdirSync(path.dirname(objectFile(other.toString(), id)), { recursive: true });
+        cpSync(from, objectFile(other.toString(), id));
+      }
+      const evil = await pack(other.toString(), path.join(packs, "evil"), [tree, settings]);
+      for (const ext of ["pack", "idx"]) utimesSync(path.join(packs, `evil-${evil}.${ext}`), time, time);
+      for (const id of ids) rmSync(objectFile(e.clone, id), { force: true });
+
+      const err = await e.roots.prepare(e.a).then(
+        () => undefined,
+        (x: unknown) => x,
+      );
+
+      if (err === undefined) expect(read(e.copy, rel)).toBe("good");
+      else expect((err as Error).message).toContain("リポジトリの中身を確かめられません");
+    },
+    timeout,
+  );
+
+  test.each(["shallow", "partial", "sha256"] as const)(
+    "%s のリポでも作れる",
+    async (kind) => {
+      const dir = path.join(tempDir(), "置き 場");
+      mkdirSync(dir);
+      isolate();
+      const origin = path.join(dir, "origin.git");
+      const src = path.join(dir, "src");
+      const format = kind === "sha256" ? ["--object-format=sha256"] : [];
+      await gitT(dir, "init", "--bare", "-b", "main", ...format, origin);
+      await gitT(origin, "config", "uploadpack.allowFilter", "true");
+      await gitT(dir, "init", "-b", "main", ...format, src);
+      await gitT(src, "remote", "add", "origin", origin);
+      await commitFile(src, "old");
+      await commitAndPush(src, "new", "new");
+      const clone = path.join(dir, "repo");
+      const how = { shallow: ["--depth=1"], partial: ["--filter=blob:none", "--no-checkout"], sha256: [] }[kind];
+      await gitT(dir, "clone", "-q", ...how, pathToFileURL(origin).href, clone);
+      const roots = new ConfigRoots(fspath.newAbs(path.join(dir, "config-roots")));
+      const a = newAgent(clone);
+
+      await roots.prepare(a);
+      await roots.prepare(a);
+
+      expect(read(roots.dir(a.id).toString(), "new")).toBe("new");
+    },
+    timeout,
+  );
+
+  test(
+    "写しを指す登録がほかにもあっても 1 回で作れ、ほかの worktree のフォルダは消さない",
+    async () => {
+      const e = await newEnv();
+      const other = path.join(e.dir, "other");
+      await gitT(e.clone, "worktree", "add", "--detach", other);
+      await e.roots.prepare(e.a);
+      writeFileSync(path.join(await adminDir(other), "gitdir"), `${slash(e.copy)}/.git\n`);
+
+      await e.roots.prepare(e.a);
+
+      expect(read(e.copy, "README")).toBe("README");
+      expect(read(other, "README")).toBe("README");
+    },
+    timeout,
+  );
+
+  test.skipIf(win || process.getuid?.() === 0)(
+    "一時の置き場を消せなくても写しができていれば成功し、次の起動で消す",
+    async () => {
+      const e = await newEnv();
+      await commitAndPush(e.clone, ".gitattributes", "slow filter=slow\n");
+      await commitAndPush(e.clone, "slow", "slow");
+      await e.roots.prepare(e.a);
+      await gitT(e.clone, "config", "filter.slow.smudge", `chmod 500 '${e.root}'; cat`);
+      const left = `${e.copy}.verify`;
+
+      await e.roots.prepare(e.a).finally(() => chmodSync(e.root, 0o700));
+
+      expect(read(e.copy, "slow")).toBe("slow");
+      expect(existsSync(left)).toBe(true);
+      await gitT(e.clone, "config", "--unset", "filter.slow.smudge");
+      await e.roots.prepare(e.a);
+      expect(existsSync(left)).toBe(false);
     },
     timeout,
   );
