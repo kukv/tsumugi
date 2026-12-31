@@ -148,7 +148,7 @@ export class Service {
     }
   }
 
-  // createTask はタスクを組んで保存し、TaskChanged を発行する。リードだけを置き、エージェントはリードの依頼(spawn)で増やす。
+  // createTask はタスクを組んで保存し、TaskListChanged を発行する。リードだけを置き、エージェントはリードの依頼(spawn)で増やす。
   private async createTask(
     ws: workspace.Workspace,
     name: task.Name,
@@ -158,7 +158,7 @@ export class Service {
     const o = agent.newLead(this.deps.newAgentID(), task.dirFor(ws, name));
     const t = task.createWithLead(this.deps.newTaskID(), ws, name, o, cs);
     await this.deps.tasks.save(t, signal);
-    this.deps.publisher.publish({ type: "TaskChanged", task: t.id });
+    this.deps.publisher.publish({ type: "TaskListChanged" });
     return t;
   }
 

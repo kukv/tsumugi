@@ -44,6 +44,9 @@ export class Publisher implements app.Publisher {
         // タスクの形(エージェントの増減)か表示名が変わったので、画面はツリーを取り直す
         this.emit("taskChanged", { taskId: e.task.toString() });
         return;
+      case "TaskListChanged":
+        // 手元の画面は、作成と削除のあとに自分で取り直す
+        return;
       case "RemoteChanged":
         this.emit("remoteChanged", {});
         return;

@@ -27,6 +27,8 @@ describe("TestPublisher", () => {
     p.publish({ type: "AgentStatusChanged", agent: id, status: "working" });
     p.publish({ type: "AgentActivitiesChanged", agent: id });
     p.publish({ type: "RemoteChanged" });
+    // 手元の画面は自分で取り直すので、流さない
+    p.publish({ type: "TaskListChanged" });
     const peer = remote.newFingerprint("1".repeat(64));
     p.publish({ type: "RemoteTasksChanged", peer });
     expect(sent).toEqual([

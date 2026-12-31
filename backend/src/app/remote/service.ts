@@ -151,6 +151,7 @@ export class Service implements RemoteSwitch {
   publish(e: Event): void {
     switch (e.type) {
       case "TaskChanged":
+      case "TaskListChanged":
       case "AgentStatusChanged":
         for (const p of this.peers.values()) p.exchange.markTasks();
         return;

@@ -88,12 +88,12 @@ describe("TestCloseClean", () => {
 });
 
 describe("消したことの知らせ", () => {
-  test.each(["close", "discard"] as const)("%s はタスクを消してから TaskChanged を 1 回出す", async (how) => {
+  test.each(["close", "discard"] as const)("%s はタスクを消してから TaskListChanged を 1 回出す", async (how) => {
     const e = newEnv();
     const tk = await branchedTask(e);
     const published = e.pub.events().length;
     await e.svc[how](tk.id);
-    expect(e.pub.events().slice(published)).toEqual([{ type: "TaskChanged", task: tk.id }]);
+    expect(e.pub.events().slice(published)).toEqual([{ type: "TaskListChanged" }]);
   });
 });
 

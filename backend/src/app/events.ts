@@ -24,11 +24,15 @@ export type AgentActivitiesChanged = {
   readonly agent: agent.ID;
 };
 
-// タスクを作ったか消した、または形(エージェントの増減、ブランチ)か表示名が変わって保存されたことを表す。
-// 消したあとは、task の ID で引けない。
+// タスクの形(エージェントの増減、ブランチ)か表示名が変わって保存されたことを表す。
 export type TaskChanged = {
   readonly type: "TaskChanged";
   readonly task: task.ID;
+};
+
+// タスクが作られたか消えた。手元の画面は自分で取り直すので流さない。
+export type TaskListChanged = {
+  readonly type: "TaskListChanged";
 };
 
 // 別の PC とつなぐ機能の、接続コード、許可を待つ相手、つながっている相手のどれかが変わったことを表す。
@@ -50,6 +54,7 @@ export type Event =
   | AgentStatusChanged
   | AgentActivitiesChanged
   | TaskChanged
+  | TaskListChanged
   | RemoteChanged
   | RemoteTasksChanged;
 

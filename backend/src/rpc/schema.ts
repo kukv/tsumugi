@@ -118,8 +118,7 @@ export type TsumugiRPC = {
     // bun から画面への要求は無い
     requests: Record<never, never>;
     // agentEvent・agentStatus・agentActivities・taskChanged は Publisher(main/publisher.ts)が app の出来事として送る。ID と種類だけを載せ、画面はクエリを無効化して取り直す。
-    // taskChanged はタスクを作った・消した、エージェントが増えた・ブランチを切った・ソロから移した・表示名の変更で、画面はツリーを取り直す。
-    // 消したあとは、taskId でタスクを引けない。
+    // taskChanged はエージェントが増えた・ブランチを切った・ソロから移した・表示名の変更で、画面はツリーを取り直す。
     // attentionOpen は OS の通知が押されたとき(main/compose.ts。窓を前に出してから送る)で、画面はその確認の位置を開く。
     // remoteChanged はリモート接続の接続コード、許可を待つ相手、つながっている相手のどれかが変わったことで、画面は状態を取り直す。
     // remoteTasksChanged はつないだ相手のタスクの一覧が変わったことで、画面はその相手の一覧を取り直す。
