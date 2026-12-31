@@ -1,9 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { ConflictError, NotFoundError } from "../../domain/errors";
 import * as fspath from "../../domain/fspath/fspath";
 import { trimSpace } from "../../domain/strings";
+import { cannotSymlink } from "../agent/helpers.test";
 import { Git, run } from "./git";
 import { commitFile, gitT, hasGit, isolate, name, newOriginAndClone, setup, tempDir, timeout } from "./helpers.test";
 
@@ -564,4 +565,15 @@ describe("deleteBranch", () => {
     },
     timeout,
   );
+});
+
+test.skipIf(!hasGit || cannotSymlink)("fetch は、FETCH_HEAD がリンクでも、その先を書き換えない", async () => {
+  const { clone } = await newOriginAndClone();
+  const [dir, other] = [clone.toString(), clone.join("other").toString()];
+  writeFileSync(other, "x");
+  symlinkSync(other, path.join(dir, ".git", "FETCH_HEAD"));
+  await gitT(dir, "update-ref", "-d", "refs/remotes/origin/main");
+  await new Git().fetch(clone);
+  expect(readFileSync(other, "utf8")).toBe("x");
+  expect(await gitT(dir, "rev-parse", "origin/main")).toBe(await gitT(dir, "rev-parse", "HEAD"));
 });

@@ -32,7 +32,7 @@ export class Git implements apptask.Git, appoutcome.Git {
   }
 
   async fetch(repoDir: fspath.Abs, signal?: AbortSignal): Promise<void> {
-    await run(["-C", repoDir.toString(), "fetch", remote], withTimeout(signal, fetchTimeout));
+    await run(["-C", repoDir.toString(), "fetch", "--no-write-fetch-head", remote], withTimeout(signal, fetchTimeout));
   }
 
   // defaultBranch は origin/HEAD を見て、分からなければ gh に聞く。どちらもだめなら NotFoundError を投げる。
