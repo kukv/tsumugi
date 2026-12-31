@@ -67,7 +67,8 @@ const peersRow = z.object({ peers: z.array(z.unknown()) });
 
 const peerFields = { fingerprint: z.string(), name: z.string() };
 const peerRow = z.discriminatedUnion("side", [
-  z.object({ ...peerFields, side: z.literal("host") }),
+  // host はコードを出した側の役がある行。コードを入れた役もあれば address を持つ
+  z.object({ ...peerFields, side: z.literal("host"), address: z.string().optional() }),
   z.object({ ...peerFields, side: z.literal("joiner"), address: z.string() }),
 ]);
 type PeerRow = z.infer<typeof peerRow>;
@@ -78,16 +79,17 @@ type PeerEntry = schema.Entry<PeerRow>;
 function toPeer(row: PeerRow): remote.KnownPeer {
   const fingerprint = remote.newFingerprint(row.fingerprint);
   const name = remote.cleanName(row.name);
-  return row.side === "host"
-    ? { side: row.side, fingerprint, name }
-    : { side: row.side, fingerprint, name, address: remote.newAddress(row.address) };
+  if (row.side === "joiner") return { fingerprint, name, issued: false, address: remote.newAddress(row.address) };
+  const address = row.address === undefined ? undefined : remote.newAddress(row.address);
+  return { fingerprint, name, issued: true, address };
 }
 
 function toRow(p: remote.KnownPeer): PeerRow {
   const { fingerprint, name } = p;
-  return p.side === "host"
-    ? { fingerprint, name, side: p.side }
-    : { fingerprint, name, side: p.side, address: p.address };
+  if (!p.issued) return { fingerprint, name, side: "joiner", address: p.address };
+  return p.address === undefined
+    ? { fingerprint, name, side: "host" }
+    : { fingerprint, name, side: "host", address: p.address };
 }
 
 // 行の指紋。読めない行も、指紋の文字列があれば返す。
@@ -182,7 +184,11 @@ export class RemotePeersRepository implements appremote.Repository {
   // 読み書きを呼んだ順に 1 本で並べる。
   private locked<T>(fn: () => Promise<T>): Promise<T> {
     const result = this.tail.then(fn);
-    this.tail = result.catch(() => {});
+    // 結果を残すと、読んだ秘密鍵を持ち続ける
+    this.tail = result.then(
+      () => undefined,
+      () => undefined,
+    );
     return result;
   }
 

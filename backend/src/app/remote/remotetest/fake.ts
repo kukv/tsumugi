@@ -1,15 +1,16 @@
-// メモリの中の Transport と、進められる時計。app/remote のテストで使う。
+// メモリの中の Transport、保存、錠と、進められる時計。app/remote のテストで使う。
 // テストを持たない補助。テストのファイルからだけ import する。どれもマイクロタスクだけで届く。
 import * as agent from "../../../domain/agent/agent";
 import * as branch from "../../../domain/branch/branch";
 import { ConflictError } from "../../../domain/errors";
 import * as fspath from "../../../domain/fspath/fspath";
-import { type Address, type Fingerprint, newFingerprint } from "../../../domain/remote/remote";
+import { type Address, type Fingerprint, type KnownPeer, newFingerprint } from "../../../domain/remote/remote";
 import * as repo from "../../../domain/repo/repo";
 import * as task from "../../../domain/task/task";
 import * as workspace from "../../../domain/workspace/workspace";
 import { settle } from "../../apptest/settle";
 import type { Catalog } from "../catalog";
+import type { Lock, Repository, Saved } from "../repository";
 import type { Conn, Identity, Transport } from "../transport";
 
 export class FakeClock {
@@ -140,6 +141,70 @@ export class Gate {
     this.opened = new Promise((resolve) => {
       this.open = resolve;
     });
+  }
+}
+
+// 鍵の置き場所の中身。サービスを作り直しても残るので、同じ実体を渡せば開き直しになる。
+export class MemoryRepository implements Repository {
+  identity: Identity | undefined;
+  readonly peers = new Map<Fingerprint, KnownPeer>();
+  loads = 0;
+  // 鍵と相手を書いた回数
+  identitySaves = 0;
+  peerSaves = 0;
+  // 開くまで、load と書き込みを返さない
+  loadGate: Gate | undefined;
+  saveGate: Gate | undefined;
+  failLoad = false;
+  failIdentity = false;
+  failPeer = false;
+  failRemove = false;
+
+  async load(): Promise<Saved> {
+    this.loads++;
+    await this.loadGate?.opened;
+    if (this.failLoad) throw new Error("peers.json が壊れています: JSON ではありません");
+    return { identity: this.identity, peers: [...this.peers.values()] };
+  }
+
+  async saveIdentity(i: Identity): Promise<void> {
+    await this.saveGate?.opened;
+    if (this.failIdentity) throw new Error("identity.json を書けません: ENOSPC");
+    if (this.identity !== undefined) throw new ConflictError("identity.json は既にあります");
+    this.identitySaves++;
+    this.identity = i;
+  }
+
+  async savePeer(p: KnownPeer): Promise<void> {
+    await this.saveGate?.opened;
+    if (this.failPeer) throw new Error("peers.json を書けません: ENOSPC");
+    if (this.identity === undefined) throw new ConflictError("identity.json がありません");
+    this.peerSaves++;
+    this.peers.set(p.fingerprint, p);
+  }
+
+  async removePeer(f: Fingerprint): Promise<void> {
+    await this.saveGate?.opened;
+    if (this.failRemove) throw new Error("peers.json を書けません: ENOSPC");
+    this.peers.delete(f);
+  }
+}
+
+export class MemoryLock implements Lock {
+  held = false;
+  // 別の tsumugi が持っている
+  busy = false;
+  gate: Gate | undefined;
+
+  async acquire(): Promise<boolean> {
+    await this.gate?.opened;
+    if (this.busy) return false;
+    this.held = true;
+    return true;
+  }
+
+  async release(): Promise<void> {
+    this.held = false;
   }
 }
 

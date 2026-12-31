@@ -30,13 +30,16 @@ const other = createIdentity();
 
 const fpA = remote.newFingerprint("a1".repeat(32));
 const fpB = remote.newFingerprint("b2".repeat(32));
-const host: remote.KnownPeer = { side: "host", fingerprint: fpA, name: "windows-pc" };
+const host: remote.KnownPeer = { fingerprint: fpA, name: "windows-pc", issued: true, address: undefined };
 const joiner: remote.KnownPeer = {
-  side: "joiner",
+  issued: false,
   fingerprint: fpB,
   name: "mac-pc",
   address: remote.newAddress("192.0.2.10"),
 };
+
+// peers.json に書く行
+const joinerRow = { fingerprint: fpB, name: "mac-pc", side: "joiner", address: "192.0.2.10" };
 
 // まだ無い remote/ のパス。
 const remoteDir = () => path.join(tempDir(), "remote");
@@ -299,7 +302,7 @@ describe("読めない相手の行", () => {
     await repo(dir).savePeer(host);
     await repo(dir).savePeer(joiner);
     await repo(dir).removePeer(fpA);
-    expect(rows(dir)).toEqual([...unreadable, joiner]);
+    expect(rows(dir)).toEqual([...unreadable, joinerRow]);
   });
 
   test("同じ指紋を保存すれば置き換え、消せば一緒に消える", async () => {
@@ -575,6 +578,24 @@ test("並べて呼んだ保存と削除は、呼んだ順に効く", async () =>
     r.savePeer(renamed),
   ]);
   expect((await r.load()).peers).toEqual([joiner, renamed]);
+});
+
+test("両方の役を持つ相手は、コードを出した側の行にアドレスを足して残す", async () => {
+  const dir = remoteDir();
+  const address = remote.newAddress("192.0.2.10");
+  const both: remote.KnownPeer = { fingerprint: fpA, name: "windows-pc", issued: true, address };
+  await repo(dir).saveIdentity(own);
+  await repo(dir).savePeer(both);
+  expect(rows(dir)).toEqual([{ fingerprint: fpA, name: "windows-pc", side: "host", address }]);
+  expect((await repo(dir).load()).peers).toEqual([both]);
+});
+
+test("アドレスが読めないコードを出した側の行は、読まずに残す", async () => {
+  const bad = { fingerprint: fpA, name: "windows-pc", side: "host", address: "http://x" };
+  const dir = write({ "identity.json": identityJSON(), "peers.json": peersJSON(bad) });
+  expect((await repo(dir).load()).peers).toEqual([]);
+  await repo(dir).savePeer(joiner);
+  expect(rows(dir)[0]).toEqual(bad);
 });
 
 test("番号 1 の peers.json を読んで書き戻しても、中身が同じ", async () => {

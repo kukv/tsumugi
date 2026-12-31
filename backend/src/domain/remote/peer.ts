@@ -2,7 +2,30 @@
 import type { Address } from "./address";
 import type { Fingerprint } from "./code";
 
-// host は、この PC がコードを出した相手。joiner は、この PC がコードを入れた相手で、つなぎに行くアドレスを持つ。
-export type KnownPeer =
-  | { readonly side: "host"; readonly fingerprint: Fingerprint; readonly name: string }
-  | { readonly side: "joiner"; readonly fingerprint: Fingerprint; readonly name: string; readonly address: Address };
+// issued は、この PC がコードを出して許した(相手を待ち受ける)。address は、この PC がコードを入れたときの
+// つなぎ先(相手につなぎに行く)。両方持つことがある。どちらも無い相手は、型で作れない。
+export type KnownPeer = {
+  readonly fingerprint: Fingerprint;
+  readonly name: string;
+} & (
+  | { readonly issued: true; readonly address: Address | undefined }
+  | { readonly issued: false; readonly address: Address }
+);
+
+// 役は足すだけで消さない。片方を消すと、途中の切断や保存の失敗で 2 台の記録が食い違い、
+// どちらからもつながらなくなる。
+
+export function withIssued(old: KnownPeer | undefined, fingerprint: Fingerprint, name: string): KnownPeer {
+  return { fingerprint, name, issued: true, address: old?.address };
+}
+
+export function withAddress(
+  old: KnownPeer | undefined,
+  fingerprint: Fingerprint,
+  name: string,
+  address: Address,
+): KnownPeer {
+  return old?.issued === true
+    ? { fingerprint, name, issued: true, address }
+    : { fingerprint, name, issued: false, address };
+}
