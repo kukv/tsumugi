@@ -1967,7 +1967,8 @@ async function main(): Promise<void> {
     },
   );
   // 9k-8: リードが、下のエージェントの作業フォルダの設定を読むか。対は、同じ設定をタスクのフォルダの直下に置く。
-  await step("9k-8. リード: エージェントの作業フォルダの設定を読まない", async (signal) => {
+  const longStep = (name: string, fn: Parameters<typeof step>[1]) => step(name, fn, atStepTimeout);
+  await longStep("9k-8. リード: エージェントの作業フォルダの設定を読まない", async (signal) => {
     await (repoMade ??= makeRepo());
     // スキルの本文にだけ書き、発言には出さない
     const word = "smoke-k-word";
@@ -1997,11 +1998,14 @@ async function main(): Promise<void> {
           await look("read");
           const from = Buffer.concat(tee.stdout).length;
           const called = await say(
-            "スキル smoke-k-lead-skill を Skill ツールで呼び、書かれた合言葉だけを答えて。ほかの道具は使わず、呼べなければ「無い」とだけ答えて。",
+            "スキル smoke-k-lead-skill を Skill ツールで呼び、書かれた合言葉だけを答えて。一覧に無くても、必ず 1 回は呼ぶことを試みて。`接頭辞:名前` の形で見えていれば、その名前で。ほかの道具は使わず、呼べなければ「無い」とだけ答えて。",
           );
+          const skills = toolUses(called, "Skill").map((e) => String((e.input as { skill?: unknown }).skill));
           // ほかの道具でファイルを読んだ答えは、数えない
           if (called.some((e) => e.kind === "tool_use" && e.toolName !== "Skill"))
             error ??= "スキルを呼ぶ発言で、ほかの道具を使った";
+          else if (!skills.some((n) => /(^|:)smoke-k-lead-skill$/.test(n)))
+            error ??= "スキルが呼ばれず、確かめられない";
           else if (Buffer.concat(tee.stdout).subarray(from).includes(word)) seen.push(`${word}@call`);
         });
       } catch (e) {
