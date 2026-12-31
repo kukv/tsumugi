@@ -1,4 +1,5 @@
 // git と gh のコマンドを呼ぶ infra。
+import { readdir } from "node:fs/promises";
 import type * as appoutcome from "../../app/outcome/service";
 import type * as apptask from "../../app/task/git";
 import * as branch from "../../domain/branch/branch";
@@ -8,6 +9,7 @@ import type * as outcome from "../../domain/outcome/outcome";
 import type * as sandbox from "../../domain/sandbox/sandbox";
 import { trimSpace } from "../../domain/strings";
 import * as task from "../../domain/task/task";
+import { code } from "../filestore/files";
 import * as proc from "../proc/proc";
 import { exitStatus, withTimeout } from "../proc/proc";
 import * as outcomeImpl from "./outcome";
@@ -32,7 +34,9 @@ export class Git implements apptask.Git, appoutcome.Git {
   }
 
   async fetch(repoDir: fspath.Abs, signal?: AbortSignal): Promise<void> {
-    await run(["-C", repoDir.toString(), "fetch", "--no-write-fetch-head", remote], withTimeout(signal, fetchTimeout));
+    // サブモジュールは取りに行かない(取りに行くと、その中の設定のコマンドが動く)
+    const args = ["-C", repoDir.toString(), "fetch", "--no-write-fetch-head", "--no-recurse-submodules", remote];
+    await run(args, withTimeout(signal, fetchTimeout));
   }
 
   // defaultBranch は origin/HEAD を見て、分からなければ gh に聞く。どちらもだめなら NotFoundError を投げる。
@@ -126,7 +130,8 @@ export class Git implements apptask.Git, appoutcome.Git {
   async dirtiness(worktree: fspath.Abs, signal?: AbortSignal): Promise<task.Dirtiness> {
     const uncommitted = await uncommittedFiles(worktree, signal);
     const unpushed = await countUnpushed(worktree, "HEAD", signal);
-    return new task.Dirtiness({ uncommitted, unpushed });
+    const submodules = await hasFilledSubmodule(worktree, signal);
+    return new task.Dirtiness({ uncommitted, unpushed, submodules });
   }
 
   // branchDirtiness は worktree が無いときに、本体の checkout で b のコミットのうち origin のどこにも無いものを数える。
@@ -139,6 +144,7 @@ export class Git implements apptask.Git, appoutcome.Git {
     return new task.Dirtiness({ uncommitted: [], unpushed });
   }
 
+  // --force が無いと、git は消す前に中のリポの status を見る(その中の設定のコマンドが動く)。
   async removeWorktree(repoDir: fspath.Abs, path: fspath.Abs, force: boolean, signal?: AbortSignal): Promise<void> {
     const args = ["-C", repoDir.toString(), "worktree", "remove"];
     if (force) args.push("--force");
@@ -302,9 +308,32 @@ async function showRef(repoDir: fspath.Abs, ref: string, signal?: AbortSignal): 
 
 // uncommittedFiles は worktree の未コミットの変更を、git status --porcelain の行で返す。
 // エージェントの git add や commit とぶつからないよう、index のロックを取らせない(取ると index の更新時刻を書き直す)。
+// サブモジュールの中は見ない(見ると、その中の設定のコマンドが動く)。指すコミットの変化は出る。
 export async function uncommittedFiles(worktree: fspath.Abs, signal?: AbortSignal): Promise<string[]> {
-  const status = await run(["--no-optional-locks", "-C", worktree.toString(), "status", "--porcelain"], signal);
+  const args = ["--no-optional-locks", "-C", worktree.toString(), "status", "--porcelain", "--ignore-submodules=dirty"];
+  const status = await run(args, signal);
   return status.split("\n").filter((line) => line !== "");
+}
+
+// hasFilledSubmodule は中身のあるサブモジュールがあるかを、フォルダの一覧だけで見る。分からなければ true(注意を出す側)。
+async function hasFilledSubmodule(worktree: fspath.Abs, signal?: AbortSignal): Promise<boolean> {
+  try {
+    const index = await run(["-C", worktree.toString(), "ls-files", "--stage", "-z"], signal);
+    for (const entry of index.split("\0")) {
+      if (!entry.startsWith("160000 ")) continue;
+      const names = await readdir(worktree.join(entry.slice(entry.indexOf("\t") + 1)).toString()).catch(
+        (e: unknown) => {
+          if (code(e) === "ENOENT") return [];
+          throw e;
+        },
+      );
+      if (names.length > 0) return true;
+    }
+    return false;
+  } catch {
+    if (signal?.aborted) throw signal.reason;
+    return true;
+  }
 }
 
 // countUnpushed は rev のコミットのうち、origin のどこにも無いものを数える。
