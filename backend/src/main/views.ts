@@ -214,6 +214,7 @@ export function blockerViews(bs: readonly task.Blocker[]): BlockerView[] {
     worktree: b.worktree.toString(),
     uncommitted: [...b.dirtiness.uncommitted],
     unpushed: b.dirtiness.unpushed,
+    submodules: b.dirtiness.submodules,
   }));
 }
 

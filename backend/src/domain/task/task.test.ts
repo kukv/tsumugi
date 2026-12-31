@@ -56,6 +56,10 @@ describe("TestTaskBlockers", () => {
     );
     // 全部 clean
     expect(() => tk.requireClosable(new Map())).not.toThrow();
+    // 中身のあるサブモジュールは知らせるが、閉じるのは断らない
+    const sub = new Map([[b.worktree.toString(), new task.Dirtiness({ submodules: true })]]);
+    expect(tk.blockers(sub).map((x) => x.name)).toEqual([b.name]);
+    expect(() => tk.requireClosable(sub)).not.toThrow();
   });
 });
 

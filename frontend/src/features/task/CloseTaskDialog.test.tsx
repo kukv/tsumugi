@@ -65,3 +65,30 @@ test("確かめる文には表示名を出す", async () => {
 
   expect(await screen.findByText(/コールバックを揃える を削除します/)).toBeTruthy();
 });
+
+const warning = "サブモジュールの中の変更は確かめていません。コミットや push をしていない変更があると、失われます。";
+const noteOnly = { agent: "docs", worktree: "/w/docs", uncommitted: [], unpushed: 0, submodules: true };
+
+test("注意だけなら、注意を出して closeTask を呼ぶ", async () => {
+  const user = userEvent.setup();
+  const closeTask = vi.fn(async () => {});
+  renderWithApi(<CloseTaskDialog task={sampleTask} onOpenChange={() => {}} />, {
+    api: fakeApi({ checkClose: async () => [noteOnly], closeTask }),
+  });
+
+  expect(await screen.findByText(warning)).toBeTruthy();
+  expect(screen.getByText("docs")).toBeTruthy();
+  expect(screen.queryByText(/破棄します/)).toBeNull();
+  await user.click(screen.getByRole("button", { name: "タスクを削除" }));
+  expect(closeTask).toHaveBeenCalledWith(sampleTask.id);
+});
+
+test("変更もあれば、一覧と注意の両方を出して「破棄して削除」", async () => {
+  renderWithApi(<CloseTaskDialog task={sampleTask} onOpenChange={() => {}} />, {
+    api: fakeApi({ checkClose: async () => [...sampleBlockers, noteOnly] }),
+  });
+
+  expect(await screen.findByText(warning)).toBeTruthy();
+  expect(screen.getByText("main.tf")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "破棄して削除" })).toBeTruthy();
+});

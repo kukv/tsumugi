@@ -76,6 +76,7 @@ async function requireDecidable(
 }
 
 // touched はリードがチェックアウト c を触ったか(ブランチを切ったか、未コミット・未 push がある)を返す。
+// サブモジュールの中の変更は数えられないので、中身のあるサブモジュールがあれば触ったとみなす。
 // エージェントが使っているチェックアウトは planSpawn が渡さないので調べない(worktree が消えていても増やせるように)。
 async function touched(d: Deps, t: task.Task, c: task.Checkout, signal?: AbortSignal): Promise<boolean> {
   if (task.inUse(t, c)) {
@@ -84,7 +85,8 @@ async function touched(d: Deps, t: task.Task, c: task.Checkout, signal?: AbortSi
   if (c.branch !== undefined) {
     return true;
   }
-  return !(await d.git.dirtiness(c.worktree, signal)).isClean();
+  const dirt = await d.git.dirtiness(c.worktree, signal);
+  return !dirt.isClean() || dirt.submodules;
 }
 
 // spawnPlan は plan の worktree とブランチを用意し、表示名 title と承認の状態 approval のエージェントをタスクに足して保存する。

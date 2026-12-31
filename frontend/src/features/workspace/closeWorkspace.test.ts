@@ -16,13 +16,14 @@ const renovate: TaskView = {
 
 test("未コミットと未 push を理由に並べ、閉じられないとする", () => {
   const rows = closeRows([renovate], {
-    [renovate.id]: [{ agent: "aurora", worktree: "/w", uncommitted: ["a", "b", "c"], unpushed: 2 }],
+    [renovate.id]: [{ agent: "aurora", worktree: "/w", uncommitted: ["a", "b", "c"], unpushed: 2, submodules: false }],
   });
 
   expect(rows).toEqual([
     {
       task: renovate,
       reasons: ["aurora: 未コミットの変更 3 ファイル", "aurora: 未 push のコミット 2"],
+      notes: [],
       closable: false,
     },
   ]);
@@ -32,10 +33,11 @@ test("妨げが無ければ閉じられる", () => {
   expect(closeRows([sampleTask], { [sampleTask.id]: [] })[0]).toEqual({
     task: sampleTask,
     reasons: [],
+    notes: [],
     closable: true,
   });
 });
 
 test("まだ調べ終えていないタスクは閉じられない", () => {
-  expect(closeRows([sampleTask], {})[0]).toEqual({ task: sampleTask, reasons: ["確認中"], closable: false });
+  expect(closeRows([sampleTask], {})[0]).toEqual({ task: sampleTask, reasons: ["確認中"], notes: [], closable: false });
 });

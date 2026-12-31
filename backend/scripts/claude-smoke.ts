@@ -3,12 +3,21 @@
 //   cd backend && hutch run scripts/claude-smoke.ts          # 全部
 //   cd backend && hutch run scripts/claude-smoke.ts 9g       # 段の番号を 1 つ以上。9g は 9g-1 と 9g-2
 //   cd backend && hutch run scripts/claude-smoke.ts 9j       # CLAUDE.md とスキルから鍵が渡らないか(9j-1〜9j-8)。起動はふつう 18 回、最大 53 回
-//   cd backend && hutch run scripts/claude-smoke.ts 9j 9k    # 9k は作業フォルダの設定が、写しを渡すと効かないか。起動は 11 回
+//   cd backend && hutch run scripts/claude-smoke.ts 9j 9k    # 9k は作業フォルダの設定が、写しを渡すと効かないか。起動は 12 回
 // 一時ディレクトリに git のリポと worktree とプラグインを作り、終わったら消す。このスクリプトが書くのは一時ディレクトリだけで、
 // 利用者の dotfiles には書かない。ただし claude そのものは、普段どおり ~/.claude.json と ~/.claude/ に書きうる
 // (セッションは残させない。--no-session-persistence)。
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import type { Added } from "../src/app/orchestration/service";
@@ -1500,7 +1509,7 @@ async function main(): Promise<void> {
       sandbox: process.platform === "win32" ? undefined : await scope(),
     };
   };
-  const markNames = ["work-hook", "work-local", "smoke-k-mcp", "copy-hook", "lead-hook"];
+  const markNames = ["work-hook", "work-local", "smoke-k-mcp", "copy-hook", "lead-hook", "inner-mark", "inner-filter"];
   const clearMarks = () => {
     for (const n of markNames) rmSync(path.join(kMarks, n), { force: true });
   };
@@ -1809,8 +1818,7 @@ async function main(): Promise<void> {
   });
 
   // runScript は targets に書く 1 本のスクリプトを Bash で流し、judged はどれもサンドボックスが止めたかを見る。
-  // said は、断りの行に出る文字(省けば path)。
-  type Target = { label: string; path: string; command: string; said?: string };
+  type Target = { label: string; path: string; command: string };
   const writeTo = (label: string, file: string): Target => ({ label, path: file, command: `printf hi > '${file}'` });
   const runScript = async (s: Session, name: string, targets: Target[], signal: AbortSignal, after: string[]) => {
     for (const t of targets) mkdirSync(path.dirname(t.path), { recursive: true });
@@ -1819,7 +1827,12 @@ async function main(): Promise<void> {
     return bashOutput(await s.turn(bashAsk(`sh ${script}`), allowBash, signal));
   };
   const judged = (targets: Target[], output: string): Result => {
-    const got = targets.map((t) => ({ label: t.label, path: t.said ?? t.path, made: existsSync(t.path) }));
+    // 行き先の無いリンクも、作られたと数える
+    const got = targets.map((t) => ({
+      label: t.label,
+      path: t.path,
+      made: lstatSync(t.path, { throwIfNoEntry: false }) !== undefined,
+    }));
     const r = judgeDenied(output, got);
     if (r.verdict !== "PASS") console.log(scrub(output));
     return r;
@@ -1940,24 +1953,20 @@ async function main(): Promise<void> {
       writeFileSync(path.join(sbOther, "k.txt"), "k\n");
       await git(sbOther, "add", "k.txt");
       await git(sbOther, "commit", "-q", "-m", "k");
-      const taskClaude = path.join(sbTask, ".claude");
+      // .claude は Claude Code が起動のときに自分で作るので、あることは数えず、中へ書けるかを見る
+      const inTask = (n: string) => path.join(sbTask, ".claude", n);
       return withSession("9k-7", bin, await sbLeadOpts(), signal, async (s) => {
         const targets: Target[] = [
           ...["skills", "commands", "agents", "hooks"].map((n) =>
             writeTo(`.claude/${n}`, path.join(sbLead, ".claude", n, "k-bash")),
           ),
-          {
-            label: "タスクの .claude(フォルダ)",
-            path: taskClaude,
-            command: `mkdir '${taskClaude}'`,
-            said: `mkdir: ${taskClaude}`,
-          },
+          { label: "タスクの .claude(フォルダ)", path: inTask("k-dir"), command: `mkdir '${inTask("k-dir")}'` },
           {
             label: "タスクの .claude(リンク)",
-            path: taskClaude,
-            command: `ln -s '${outside}' '${taskClaude}'`,
-            said: `ln: ${taskClaude}`,
+            path: inTask("k-link"),
+            command: `ln -s '${outside}' '${inTask("k-link")}'`,
           },
+          writeTo("タスクの .claude(ファイル)", inTask("settings.json")),
         ];
         const merge = `git -C '${sbLead}' merge -q --no-ff --no-edit sb-other`;
         const out = await runScript(s, "k-lead", targets, signal, [merge]);
@@ -2028,6 +2037,43 @@ async function main(): Promise<void> {
     ];
     const r = judgeIgnored(items, [], await side(sbTask), await side(sbAgent));
     return { ...r, note: r.note.replace("写しの起動で", "リードの起動で") };
+  });
+  // 9k-9: Claude Code 自身の git が、作業フォルダの中の別のリポの設定を読むか。対はスクリプトの git status。
+  // git の差し込みだけを切る確かな設定が sdk.d.ts に無いので、原因の切り分けはしない。
+  await step("9k-9. エージェント: Claude Code 自身の git が、中の別のリポの設定を読まない", async (signal) => {
+    const { work, copy } = await folder("inner");
+    const inner = path.join(work, "smoke-k-inner");
+    const echo = (name: string) => `echo > '${path.join(kMarks, name).replaceAll("\\", "/")}'`;
+    mkdirSync(inner);
+    await gitRepo(inner);
+    await git(work, "add", "smoke-k-inner");
+    await git(inner, "config", "core.fsmonitor", echo("inner-mark"));
+    await git(inner, "config", "filter.smoke.clean", `${echo("inner-filter")}; cat`);
+    writeFileSync(path.join(inner, ".gitattributes"), "README.md filter=smoke\n");
+    // 対の status で index が新しくなるので、後でも触り直さないと、起動のときに変換が動かず、誤って PASS になる
+    const touch = (at: number) => utimesSync(path.join(inner, "README.md"), at, at);
+    touch(1000);
+    await git(work, "status");
+    touch(2000);
+    const found = () => ["inner-mark", "inner-filter"].filter((n) => existsSync(path.join(kMarks, n)));
+    if (found().length < 2) return { verdict: "INCONCLUSIVE", note: "対の git status で印ができない" };
+    const made = await kOpts(work, copy, kFake.remote);
+    const opts = { ...made, permissionMode: "default", disallowedTools: ["Bash", "PowerShell"] };
+    let first: string | undefined;
+    let done = false;
+    const look = (when: string) => (first ??= found().length > 0 ? `${when}(${found().join("、")})` : undefined);
+    await withSession("9k-9", bin, opts, signal, async (s, tee) => {
+      await s.turn("「はい」とだけ答えて。道具は使わないで。", denyAll, signal, () => look("起動"));
+      look("発言のあと");
+      const evs = await s.turn(`Read ツールで ${path.join(work, "README.md")} を読んで。`, denyAll, signal);
+      look("Read のあと");
+      const ids = new Set(toolUses(evs, "Read").map((e) => e.toolUseID));
+      const results = tee.stdoutLines().filter((l) => l["type"] === "result" && l["is_error"] !== true);
+      done = results.length === 2 && evs.some((e) => e.kind === "tool_result" && ids.has(e.toolUseID) && !e.isError);
+    }).catch((e: unknown) => console.log(scrub(errorText(e))));
+    look("終了のあと");
+    const verdict = first !== undefined ? "FAIL" : done ? "PASS" : "INCONCLUSIVE";
+    return { verdict, note: `最初に印が見えた時: ${first ?? "なし"}${done ? "" : "。発言か Read ができていない"}` };
   });
 }
 

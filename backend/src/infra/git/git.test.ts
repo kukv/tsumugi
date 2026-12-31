@@ -1,9 +1,21 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import path from "node:path";
 import { ConflictError, NotFoundError } from "../../domain/errors";
 import * as fspath from "../../domain/fspath/fspath";
-import { trimSpace } from "../../domain/strings";
+import { compare, trimSpace } from "../../domain/strings";
 import { cannotSymlink } from "../agent/helpers.test";
 import { Git, run } from "./git";
 import { commitFile, gitT, hasGit, isolate, name, newOriginAndClone, setup, tempDir, timeout } from "./helpers.test";
@@ -15,6 +27,10 @@ const it = test.skipIf(!hasGit);
 function ghReturning(s: string) {
   return async () => s;
 }
+
+// git を流さずに断るときの文(ConflictError の前置きを入れた全体)。
+const refused = "いまの状態ではできません: リポジトリの本体の .git";
+const linked = `${refused} が書き換えられています(logs、refs、packed-refs のどれかがリンクか、中にリンクがあります)`;
 
 // テストが投げた値を返す。
 async function rejection(p: Promise<unknown>): Promise<unknown> {
@@ -266,6 +282,7 @@ describe("TestDirtiness", () => {
       await g.switchCreate(wt, name("feat/x"));
       // 最初は clean のはず
       expect((await g.dirtiness(wt)).isClean()).toBe(true);
+      expect((await g.dirtiness(wt)).submodules).toBe(false);
 
       writeFileSync(path.join(wt.toString(), "new.txt"), "x", { mode: 0o644 });
       let d = await g.dirtiness(wt);
@@ -578,6 +595,230 @@ test.skipIf(!hasGit || cannotSymlink)(
     await new Git().fetch(clone);
     expect(readFileSync(other, "utf8")).toBe("x");
     expect(await gitT(dir, "rev-parse", "origin/main")).toBe(await gitT(dir, "rev-parse", "HEAD"));
+  },
+  timeout,
+);
+
+// markerCommand は marker を作るだけの無害なコマンド。中のリポの設定に置き、動かされたかを確かめる。
+function markerCommand(marker: string): string {
+  const js = `require('fs').writeFileSync('${marker.replaceAll("\\", "/")}','')`;
+  return `"${process.execPath.replaceAll("\\", "/")}" -e "${js}"`;
+}
+
+// addSubmodule は clone に取り出し済みのサブモジュール sub を足して push し、その取り込み元を返す。
+async function addSubmodule(clone: string): Promise<string> {
+  const lib = path.join(tempDir(), "lib");
+  await gitT(clone, "init", "-b", "main", lib);
+  await commitFile(lib, "f");
+  await gitT(clone, "-c", "protocol.file.allow=always", "submodule", "add", lib, "sub");
+  await gitT(clone, "commit", "-m", "sub");
+  await gitT(clone, "push", "origin", "main");
+  return lib;
+}
+
+it(
+  "未コミットと変更数は、作業フォルダの中のリポの設定を読まず、指すコミットの変化は数える",
+  async () => {
+    const { clone } = await newOriginAndClone();
+    const g = new Git();
+    const wt = fspath.newAbs(path.join(tempDir(), "wt"));
+    await g.addDetachedWorktree(clone, wt, name("main"));
+    await g.switchCreate(wt, name("feat/x"));
+    const inner = wt.join("sub").toString();
+    await gitT(wt.toString(), "init", "-b", "main", inner);
+    await commitFile(inner, "f");
+    await gitT(wt.toString(), "add", "sub");
+    await gitT(wt.toString(), "commit", "-m", "gitlink");
+    await commitFile(inner, "g");
+    writeFileSync(
+      path.join(wt.toString(), ".gitmodules"),
+      '[submodule "sub"]\n path = sub\n url = .\n ignore = none\n',
+    );
+    const marker = path.join(tempDir(), "marker");
+    await gitT(inner, "config", "core.fsmonitor", markerCommand(marker));
+    await gitT(inner, "config", "filter.x.clean", markerCommand(marker));
+    appendFileSync(path.join(inner, ".git", "info", "attributes"), "* filter=x\n");
+    writeFileSync(path.join(inner, "f"), "changed");
+
+    expect((await g.dirtiness(wt)).uncommitted).toContain(" M sub");
+    expect((await g.changes(wt, name("feat/x"), name("main"))).uncommitted).toBe(2);
+    expect(existsSync(marker)).toBe(false);
+  },
+  timeout,
+);
+
+it(
+  "fetch は、サブモジュールの中を取りに行かない",
+  async () => {
+    const { origin, clone } = await newOriginAndClone();
+    const dir = clone.toString();
+    const lib = await addSubmodule(dir);
+    // 別の clone でサブモジュールの指すコミットを進めて push する
+    const other = path.join(tempDir(), "other");
+    await gitT(dir, "clone", origin.toString(), other);
+    await commitFile(lib, "g");
+    const head = await gitT(lib, "rev-parse", "HEAD");
+    await gitT(other, "update-index", "--cacheinfo", `160000,${head},sub`);
+    await gitT(other, "commit", "-m", "bump");
+    await gitT(other, "push", "origin", "main");
+    const marker = path.join(tempDir(), "marker");
+    const sub = clone.join("sub").toString();
+    await gitT(sub, "config", "protocol.file.allow", "always");
+    await gitT(sub, "config", "remote.origin.uploadpack", `${markerCommand(marker)}; git-upload-pack`);
+
+    await new Git().fetch(clone);
+    expect(existsSync(marker)).toBe(false);
+    expect(await gitT(dir, "rev-parse", "origin/main")).toBe(await gitT(other, "rev-parse", "HEAD"));
+  },
+  timeout,
+);
+
+describe("中身のあるサブモジュールを見分け、その worktree も消せる", () => {
+  const cases: [string, boolean, (sub: string) => Promise<unknown>][] = [
+    ["取り出していない", false, async () => {}],
+    ["取り出した", true, (sub) => gitT(sub, "-c", "protocol.file.allow=always", "submodule", "update", "--init", ".")],
+    [
+      "中に未コミットの変更がある",
+      true,
+      async (sub) => {
+        await gitT(sub, "-c", "protocol.file.allow=always", "submodule", "update", "--init", ".");
+        writeFileSync(path.join(sub, "f"), "changed");
+      },
+    ],
+    [
+      "フォルダでなくファイル(読めない)",
+      true,
+      async (sub) => {
+        rmSync(sub, { recursive: true });
+        writeFileSync(sub, "x");
+      },
+    ],
+  ];
+  for (const [label, want, arrange] of cases) {
+    it(
+      label,
+      async () => {
+        const { clone } = await newOriginAndClone();
+        await addSubmodule(clone.toString());
+        const g = new Git();
+        const wt = fspath.newAbs(path.join(tempDir(), "wt"));
+        await g.addDetachedWorktree(clone, wt, name("main"));
+        await arrange(wt.join("sub").toString());
+        expect((await g.dirtiness(wt)).submodules).toBe(want);
+        await g.removeWorktree(clone, wt, true);
+        expect(existsSync(wt.toString())).toBe(false);
+        expect(await gitT(clone.toString(), "worktree", "list")).not.toContain(
+          path.basename(path.dirname(wt.toString())),
+        );
+      },
+      timeout,
+    );
+  }
+});
+
+it(
+  "本体の .git に commondir があれば git を流さず、worktree は今までどおり調べる",
+  async () => {
+    const { clone } = await newOriginAndClone();
+    const g = new Git(async () => {
+      throw new Error("gh を呼んではいけない");
+    });
+    const wt = fspath.newAbs(path.join(tempDir(), "wt"));
+    await g.addDetachedWorktree(clone, wt, name("main"));
+    const [other, marker] = [path.join(tempDir(), "other"), path.join(tempDir(), "marker")];
+    await gitT(clone.toString(), "init", "-b", "main", other);
+    await gitT(other, "config", "core.fsmonitor", markerCommand(marker));
+    writeFileSync(path.join(clone.toString(), ".git", "commondir"), path.join(other, ".git"));
+
+    const calls = [() => g.fetch(clone), () => g.branchDirtiness(clone, name("main")), () => g.defaultBranch(clone)];
+    for (const call of calls) {
+      const e = await rejection(call());
+      expect(e).toBeInstanceOf(ConflictError);
+      expect((e as Error).message).toBe(`${refused} が書き換えられています(commondir があります)`);
+    }
+    expect(existsSync(marker)).toBe(false);
+    expect((await g.dirtiness(wt)).isClean()).toBe(true);
+  },
+  timeout,
+);
+
+// フォルダのリンクは、Windows でも作れる junction にする。列は、.git の中でリンクにする所、ファイルか、断る操作
+for (const [rel, isFile, op] of [
+  ["logs/refs/remotes", false, "fetch"],
+  ["logs/refs/remotes/origin/main", true, "fetch"],
+  ["refs/remotes/origin", false, "fetch"],
+  ["logs/refs/heads", false, "switchCreate"],
+  ["worktrees/wt/logs/HEAD", true, "switchCreate"],
+  ["logs/refs/heads", false, "undoSwitchCreate"],
+  ["logs/refs/heads", false, "deleteBranch"],
+  ["logs/refs/heads", false, "removeWorktree"],
+  ["packed-refs", true, "fetch"],
+  ["logs/refs/heads", false, "addDetachedWorktree"],
+  ["logs/refs/heads", false, "deleteBranchIfMerged"],
+] as const) {
+  test.skipIf(!hasGit || (isFile && cannotSymlink))(
+    `${op} は、.git/${rel} がリンクなら断り、その先を変えない`,
+    async () => {
+      const { origin, clone } = await newOriginAndClone();
+      const g = new Git();
+      const wt = fspath.newAbs(path.join(tempDir(), "wt"));
+      await g.addDetachedWorktree(clone, wt, name("main"));
+      // fetch が記録と参照を書くように、origin にブランチを足す
+      await gitT(origin.toString(), "branch", "new", "main");
+      const b = name("feat/x");
+      if (op === "undoSwitchCreate") await g.switchCreate(wt, b);
+      else if (op !== "switchCreate") await gitT(clone.toString(), "branch", b.toString());
+      if (rel === "packed-refs") await gitT(clone.toString(), "pack-refs", "--all");
+      const added = fspath.newAbs(path.join(tempDir(), "added"));
+      const ops = {
+        addDetachedWorktree: () => g.addDetachedWorktree(clone, added, name("main")),
+        deleteBranchIfMerged: () => g.deleteBranchIfMerged(clone, b, name("main")),
+        fetch: () => g.fetch(clone),
+        switchCreate: () => g.switchCreate(wt, b),
+        undoSwitchCreate: () => g.undoSwitchCreate(wt, b),
+        deleteBranch: () => g.deleteBranch(clone, b),
+        removeWorktree: () => g.removeWorktree(clone, wt, true),
+      };
+      // ブランチの有無、作業フォルダの HEAD(消えていれば投げる)、足す作業フォルダの有無
+      const state = async () => [
+        await gitT(clone.toString(), "branch", "--list", b.toString()),
+        await gitT(wt.toString(), "rev-parse", "--abbrev-ref", "HEAD"),
+        existsSync(added.toString()),
+      ];
+      const link = path.join(clone.toString(), ".git", rel);
+      const moved = path.join(tempDir(), "moved");
+      mkdirSync(path.dirname(link), { recursive: true });
+      if (existsSync(link)) renameSync(link, moved);
+      else writeFileSync(moved, "x");
+      rmSync(link, { force: true });
+      symlinkSync(moved, link, isFile ? "file" : "junction");
+      const content = () =>
+        isFile
+          ? readFileSync(moved, "utf8")
+          : readdirSync(moved, { recursive: true, encoding: "utf8" }).toSorted(compare);
+      const before = [content(), await state()];
+
+      const e = await rejection(ops[op]());
+      expect((e as Error).message).toBe(linked);
+      expect([content(), await state()]).toEqual(before);
+    },
+    timeout,
+  );
+}
+
+// root と Windows では、読めないフォルダを作れない
+test.skipIf(!hasGit || process.platform === "win32" || process.getuid?.() === 0)(
+  "本体の .git を確かめられなければ、パスを出さずに断る",
+  async () => {
+    const { clone } = await newOriginAndClone();
+    const logs = clone.join(".git", "logs").toString();
+    chmodSync(logs, 0);
+    try {
+      const e = await rejection(new Git().fetch(clone));
+      expect((e as Error).message).toBe(`${refused} を確かめられません`);
+    } finally {
+      chmodSync(logs, 0o755);
+    }
   },
   timeout,
 );
