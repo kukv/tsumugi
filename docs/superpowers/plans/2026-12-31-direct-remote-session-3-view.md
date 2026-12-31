@@ -26,7 +26,7 @@
 
 ### 決定済み（変えない）
 
-案 A の並べ方／会話は新しいほうから 200 項目、合計 20 万字、1 文 2 万字まで／アーカイブしていない全タスクを見せる／通信の番号は 1 のまま／オフの人には何も変わらない／3-1 と 3-2 に分ける／更新後に確かめ直さない／作成と削除に `TaskChanged` を足す（3-1 に入れ、PR の本文にも書く）。
+案 A の並べ方／会話は新しいほうから 200 項目、合計 20 万字、1 文 2 万字まで／アーカイブしていない全タスクを見せる／通信の番号は 1 のまま／オフの人には何も変わらない／3-1 と 3-2 に分ける／更新後に確かめ直さない／作成と削除で、アプリの中だけの `TaskListChanged` を出す（手元の画面へは流さない。3-1 に入れ、PR の本文にも書く）。
 
 ### 決まったこと（承認のとき）
 
@@ -82,7 +82,7 @@ hello に足す      "operations":["tasks"]           3-2 で "timeline" を足�
 頼む              {"type":"request","id":1,"operation":"tasks"}
                   {"type":"request","id":2,"operation":"timeline","agent":"<ID>"}
 返す              {"type":"response","id":1,"body":"<JSON の一部>","last":false}
-断る              {"type":"refused","id":1,"reason":"unsupported|not_found|busy|failed"}
+断る              {"type":"refused","id":1,"reason":"unsupported|busy|failed"}
 変わった          {"type":"changed","operation":"tasks"}
                   {"type":"changed","operation":"timeline","agent":"<ID>"}
 ```
@@ -92,6 +92,7 @@ hello に足す      "operations":["tasks"]           3-2 で "timeline" を足�
 - 取り直しは、前の取り直しが終わるまで次を始めない。その間に来た `changed` は 1 回の取り直しにまとめる（遅い回線で積み重ならないように）。
 - 答える側: 1 件ずつ答え、途中に来た頼みは `busy`。本文が 80 万字を超えるなら、会話は古い項目を減らし、一覧は `failed`。
 - `changed` は中身を載せず、1 秒ぶんを 1 通にまとめる。送るのは、一度 `tasks` を取った相手と、最後に `timeline` を取った 1 体の分だけ。
+- 届いた一覧のタスクは全部で 2,000 件まで（超えたら「タスクが多すぎて表示できません」）。ID は UTF-16 で 128 文字まで。届いた `changed` を画面へ伝えるのは 1 秒に 1 回までで、間に届いた分は 1 秒後に 1 回伝える。
 - `operations` が無い、配列でない、知らない値を含むときは、知っている値だけを残す（切らない）。`reason` が知らない値なら `failed`。
 - 扱うのは `open` のときだけ。許可を待つ間に届いた `request` には答えない。
 - `hello` は、一番長い名前（日本語 255 文字）で今 807 バイト、`tasks` を足して 830 バイト、もう 2 つ足しても 848 バイト（計測済み）。1 KiB に収まる。同じことをテストにする。
@@ -113,11 +114,13 @@ hello に足す      "operations":["tasks"]           3-2 で "timeline" を足�
 
 | | 渡す | 渡さない |
 |---|---|---|
-| 一覧 | ワークスペースの表示名、タスクの ID と表示名、エージェントの ID・役割・名前・表示名・状態・クローズ済みか | パス、リポ、ブランチ、モデル、使用率、設定、方針、成果、アーカイブ済み、動かしているサブエージェントとプロセス |
+| 一覧 | ワークスペースの表示名、タスクの ID と表示名、エージェントの ID・役割・状態・クローズ済みか | エージェントの名前（リポのフォルダ名から付く）と表示名、パス、リポ、ブランチ、モデル、使用率、設定、方針、成果、アーカイブ済み、動かしているサブエージェントとプロセス |
 | 発言 | 時刻、話し手、本文、送り手、宛先、送れなかった理由、添付の名前 | 発言の ID、書き直せるか、添付の ID・大きさ・中身 |
 | 作業 | 道具の名前と表示名、入力の要約 200 字、結果の 1 行目 200 字、成否、相手と本文 | 入出力の全体 |
 | 許可確認と質問 | 道具名、入力の要約 2,000 字、状態、質問・選択肢・答え | 許可確認の ID、入力の全体 |
 | そのほか | エラー、圧縮とクリアの目印 | |
+
+3-2 でエージェントの名前を見せてよいかは、利用者に確かめる。
 
 **弱い点**: 本文やコマンドに書かれたパスや秘密は、そのまま相手に見える。`RemoteDialog` の説明に「会話に書かれた内容はそのまま見えます」と書く（3-2）。
 
@@ -156,7 +159,7 @@ hello に足す      "operations":["tasks"]           3-2 で "timeline" を足�
 **Task 1: 通信とタスクの形（domain）** — `domain/remote/protocol.ts`、新しい `parts.ts`、`tasks.ts`、入口 `remote.ts`
 - `Message` に `request`、`response`、`refused`、`changed`。`hello` に `operations: readonly Operation[]`。
 - `parts.ts`: `partLength = 20_000`、`split(text)`、`Parts`（つなぐ。80 万字を超えたら `ConflictError`）。
-- `tasks.ts`: `SharedAgent { id, role, name, title, status | "unknown", closed }`、`SharedTask { id, title, agents }`、`SharedWorkspace { title, tasks }`、`shareTasks`、`formatTasks`、`parseTasks`。届いた名前からは見えない文字を除き、200 文字で切る。知らない状態は `"unknown"`。
+- `tasks.ts`: `SharedAgent { id, role, status | "unknown", closed }`、`SharedTask { id, title, agents }`、`SharedWorkspace { title, tasks }`、`shareTasks`、`formatTasks`、`parseTasks`。届いた名前からは見えない文字を除き、200 文字で切る。知らない状態は `"unknown"`。
 - `remote.Request`（許可を待つ要求）は使用済みなので、同じ名前の型は作らない。
 - テスト: 5 節の渡さない項目が JSON に出ない／知らない項目・種類・状態で壊れない／形が違うときの文と `cause` に中身が入らない／`hello` が 1 KiB に収まる／分けてつなぐと元に戻る（片割れのサロゲートも）。
 
@@ -165,8 +168,8 @@ hello に足す      "operations":["tasks"]           3-2 で "timeline" を足�
 - `Catalog { workspaces(), tasks(), status(id) }`。`Service.tasks(fingerprint)`、`Service.publish(e)`。
 - `Link` に `tell(m)` と `LinkDeps.onMessage(m)`、`onHello(name, operations)`。
 - イベント `RemoteTasksChanged { peer }`。`Event` を網羅する `attention/watcher.ts` と `main/publisher.ts` にも足す。
-- タスクの作成と削除で `TaskChanged` を発行する。手元のほかの画面もこれで取り直すが、見た目は変わらない。
-- テスト: 答え、`busy`、`unsupported`、`failed`／30 秒の無応答と、届くたびに延びること／遅れた返事を捨てる／切断とオフで、待っている頼みがすぐ終わる／1 秒ぶんの `changed` が 1 通になる／一度も取っていない相手には `changed` を送らない／許可の前の `request` に答えない／前の版の相手に 1 通も頼まない／作成と削除で `TaskChanged` が 1 回ずつ出る。
+- タスクの作成と削除で `TaskListChanged`（アプリの中だけ）を発行する。手元の画面へは流さないので、届く知らせは今と同じ。
+- テスト: 答え、`busy`、`unsupported`、`failed`／30 秒の無応答と、届くたびに延びること／遅れた返事を捨てる／切断とオフで、待っている頼みがすぐ終わる／1 秒ぶんの `changed` が 1 通になる／一度も取っていない相手には `changed` を送らない／許可の前の `request` に答えない／前の版の相手に 1 通も頼まない／作成と削除で `TaskListChanged` が 1 回ずつ出る。
 
 **Task 3: 契約と配線** — `rpc/schema.ts`、`rpc/views.ts`、`main/{compose,service,views,publisher}.ts`、`rpc.test.ts`、`frontend/src/api/`、新しい `main/remotetasks.test.ts`
 - `remoteTasks({ peerId }) → RemoteWorkspaceView[]`、message `remoteTasksChanged { peerId }`、`RemoteView.peers[].canListTasks`。
