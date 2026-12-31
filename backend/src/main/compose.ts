@@ -190,7 +190,8 @@ export async function compose(host: Host, sys: System): Promise<Composed> {
     agents: store.tasks(),
     timeline: store.timeline(),
     outbox: store.outbox(),
-    publisher: new Publishers([publisher, watcher]),
+    // remoteService は sessions を読むので後で作る。発行はエージェントが動いてからなので、呼ぶ時点ではもうある
+    publisher: new Publishers([publisher, watcher, { publish: (e) => remoteService.publish(e) }]),
     commands: store.commands(),
     models: store.models(),
     attachments,
@@ -276,7 +277,7 @@ export async function compose(host: Host, sys: System): Promise<Composed> {
     configRoots,
     models: store.models(),
     repos: workspaceService,
-    publisher,
+    publisher: new Publishers([publisher, remoteService]),
     newTaskID: task.newID,
     newAgentID: agent.newID,
   });

@@ -181,7 +181,7 @@ const wiring: { [K in keyof Api]: Case<K> } = {
     value: {
       code: "code",
       addresses: [{ name: "name", address: "address" }],
-      peers: [{ id: "id", name: "name", number: "number" }],
+      peers: [{ id: "id", name: "name", number: "number", canListTasks: true }],
       request: { id: "id", name: "name", number: "number" },
       waitingNumber: null,
     },
@@ -190,6 +190,22 @@ const wiring: { [K in keyof Api]: Case<K> } = {
   connectRemote: { args: ["address", "code"], params: { address: "address", code: "code" }, value: undefined },
   approveRemote: { args: ["id"], params: { id: "id" }, value: undefined },
   rejectRemote: { args: ["id"], params: { id: "id" }, value: undefined },
+  remoteTasks: {
+    args: ["peer"],
+    params: { peerId: "peer" },
+    value: [
+      {
+        title: "title",
+        tasks: [
+          {
+            id: "task",
+            title: "title",
+            agents: [{ id: "agent", role: "lead", name: "lead", title: "title", status: "unknown", closed: false }],
+          },
+        ],
+      },
+    ],
+  },
   checkLocation: { args: ["path"], params: { path: "path" }, value: { exists: true, repos: 2 } },
   suggestedRepoRoot: { args: [], params: undefined, value: "root" },
   pickFolder: { args: [], params: undefined, value: "folder" },

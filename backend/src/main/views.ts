@@ -8,6 +8,7 @@ import type * as command from "../domain/command/command";
 import type * as fspath from "../domain/fspath/fspath";
 import type * as model from "../domain/model/model";
 import * as outcome from "../domain/outcome/outcome";
+import type * as remote from "../domain/remote/remote";
 import * as repo from "../domain/repo/repo";
 import { trimSpace } from "../domain/strings";
 import * as task from "../domain/task/task";
@@ -29,6 +30,7 @@ import type {
   PullRequestView,
   QuestionView,
   RemoteView,
+  RemoteWorkspaceView,
   RepoOptionView,
   TaskView,
   ToolView,
@@ -301,8 +303,33 @@ export function remoteView(s: RemoteStatus): RemoteView {
   return {
     code: s.code ?? "",
     addresses: s.addresses.map(({ name, address }) => ({ name, address })),
-    peers: s.peers.map(({ fingerprint, name, number }) => ({ id: fingerprint, name, number })),
+    peers: s.peers.map(({ fingerprint, name, number, canListTasks }) => ({
+      id: fingerprint,
+      name,
+      number,
+      canListTasks,
+    })),
     request: s.request === undefined ? null : { ...s.request },
     waitingNumber: s.waitingNumber ?? null,
   };
+}
+
+// remoteWorkspaceViews はつないだ相手のタスクの一覧を画面向けにする。
+// 相手から届いた値なので、項目は 1 つずつ選んで詰める。
+export function remoteWorkspaceViews(ws: readonly remote.SharedWorkspace[]): RemoteWorkspaceView[] {
+  return ws.map((w) => ({
+    title: w.title,
+    tasks: w.tasks.map((t) => ({
+      id: t.id,
+      title: t.title,
+      agents: t.agents.map((a) => ({
+        id: a.id,
+        role: a.role,
+        name: a.name,
+        title: a.title,
+        status: a.status,
+        closed: a.closed,
+      })),
+    })),
+  }));
 }

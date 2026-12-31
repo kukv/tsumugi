@@ -24,6 +24,7 @@ import type {
   PolicyView,
   PullRequestView,
   RemoteView,
+  RemoteWorkspaceView,
   RepoOptionView,
   SettingsView,
   TaskView,
@@ -99,6 +100,7 @@ export type TsumugiRPC = {
       connectRemote: Request<{ address: string; code: string }, void>;
       approveRemote: Request<{ id: string }, void>;
       rejectRemote: Request<{ id: string }, void>;
+      remoteTasks: Request<{ peerId: string }, RemoteWorkspaceView[]>;
       checkLocation: Request<{ path: string }, LocationView>;
       suggestedRepoRoot: Request<undefined, string>;
       pickFolder: Request<undefined, string>;

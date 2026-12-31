@@ -348,7 +348,10 @@ test("相手は、名前とは別の行に「接続中」と確認番号を出�
   open({
     remoteStatus: async () => ({
       ...sampleActiveRemote,
-      peers: [...sampleActiveRemote.peers, { id: "peer-2", name, number: "0000 1111 2222 3333 4444" }],
+      peers: [
+        ...sampleActiveRemote.peers,
+        { id: "peer-2", name, number: "0000 1111 2222 3333 4444", canListTasks: true },
+      ],
     }),
   });
   const peers = within(await region("相手の PC"));
