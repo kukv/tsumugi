@@ -115,6 +115,11 @@ async function registered(clone: string): Promise<string[]> {
     .map((l) => path.resolve(l.slice("worktree ".length)));
 }
 
+// Windows の git は長い名前を出すので、期待する側もそろえる(Bun の realpathSync は短い名前を展開しない)
+function long(p: string): string {
+  return realpathSync.native(p);
+}
+
 async function adminDir(copy: string): Promise<string> {
   return gitT(copy, "rev-parse", "--path-format=absolute", "--git-dir");
 }
@@ -514,7 +519,7 @@ describe.skipIf(!hasGit)("ConfigRoots.prepare", () => {
       await refused(e.roots.prepare(e.a), reason);
 
       expect(existsSync(e.root) ? readdirSync(e.root) : []).toEqual([]);
-      expect(await registered(e.clone)).toEqual([path.resolve(e.clone)]);
+      expect(await registered(e.clone)).toEqual([long(e.clone)]);
     },
     timeout,
   );
@@ -541,7 +546,7 @@ describe.skipIf(!hasGit)("ConfigRoots.prepare", () => {
       expect(read(other, "README")).toBe("README");
       expect(read(e.clone, "README")).toBe("README");
       expect(await gitT(e.clone, "status", "--porcelain")).toBe("");
-      expect(await registered(e.clone)).toContain(realpathSync(other));
+      expect(await registered(e.clone)).toContain(long(other));
       expect(existsSync(e.copy)).toBe(false);
     },
     timeout,
@@ -742,7 +747,7 @@ describe.skipIf(!hasGit)("ConfigRoots.prepare", () => {
       await e.roots.remove(e.a);
 
       expect(existsSync(path.join(e.dir, "ran"))).toBe(false);
-      expect(await registered(e.clone)).toEqual([path.resolve(e.clone)]);
+      expect(await registered(e.clone)).toEqual([long(e.clone)]);
     },
     timeout,
   );
@@ -777,7 +782,7 @@ describe.skipIf(!hasGit)("ConfigRoots.prepare", () => {
       await gitT(e.dir, "update-ref", "refs/remotes/origin/main", "HEAD");
       await e.roots.prepare(e.a);
       await e.roots.remove(e.a);
-      expect(await registered(e.clone)).toEqual([path.resolve(e.clone)]);
+      expect(await registered(e.clone)).toEqual([long(e.clone)]);
       rmSync(path.join(e.clone, ".git", "HEAD"));
 
       const err = await caught(e.roots.prepare(e.a));
@@ -829,13 +834,14 @@ describe.skipIf(!hasGit)("ConfigRoots.prepare", () => {
       await slowCheckout(e, "sleep 2");
       const c = new AbortController();
       const reason = new Error("取り消し");
-      const rejected = expect(e.roots.prepare(e.a, c.signal)).rejects.toBe(reason);
+      // bun 1.4.4 は expect().rejects を書いた行で終わりを待ち、下の abort が間に合わないので、先に caught で受ける
+      const err = caught(e.roots.prepare(e.a, c.signal));
       await until(() => existsSync(path.join(e.dir, "checking-out")));
       c.abort(reason);
-      await rejected;
+      expect(await err).toBe(reason);
 
       expect(existsSync(e.copy)).toBe(false);
-      expect(await registered(e.clone)).toEqual([path.resolve(e.clone)]);
+      expect(await registered(e.clone)).toEqual([long(e.clone)]);
       await gitT(e.clone, "config", "--unset", "filter.slow.smudge");
       await e.roots.prepare(e.a);
       expect(read(e.copy, "slow")).toBe("slow");
@@ -1017,7 +1023,7 @@ describe.skipIf(!hasGit)("ConfigRoots.remove", () => {
       const e = await newEnv();
       const other = path.join(e.dir, "ほかの作業場所");
       await gitT(e.clone, "worktree", "add", "--detach", other);
-      const otherReal = realpathSync(other);
+      const otherReal = long(other);
       rmSync(other, { recursive: true, force: true });
       await e.roots.prepare(e.a);
       appendFileSync(path.join(e.copy, "README"), "変更");
@@ -1027,7 +1033,7 @@ describe.skipIf(!hasGit)("ConfigRoots.remove", () => {
       await e.roots.remove(e.a);
 
       expect(existsSync(e.copy)).toBe(false);
-      expect(await registered(e.clone)).toEqual([path.resolve(e.clone), otherReal]);
+      expect(await registered(e.clone)).toEqual([long(e.clone), otherReal]);
     },
     timeout,
   );
@@ -1039,7 +1045,7 @@ describe.skipIf(!hasGit)("ConfigRoots.remove", () => {
       await e.roots.prepare(e.a);
       rmSync(e.copy, { recursive: true, force: true });
       await e.roots.remove(e.a);
-      expect(await registered(e.clone)).toEqual([path.resolve(e.clone)]);
+      expect(await registered(e.clone)).toEqual([long(e.clone)]);
     },
     timeout,
   );
