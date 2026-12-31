@@ -76,7 +76,7 @@ export class ConfigRoots implements appsession.ConfigRoots, apptask.ConfigRootRe
       if (!(await hasRepo(repoDir))) throw new Failure("リポジトリの本体が見つかりません");
       const pinned = await readPin(this.pin(a.id));
       const { commit, pin } = pinned === undefined ? await firstCommit(a, signal) : { commit: pinned, pin: false };
-      if (pinned !== undefined && !(await fetched(repoDir, pinned, signal))) {
+      if (pinned !== undefined && !(await fetched(a, pinned, signal))) {
         throw new Failure("控えたコミットが見つかりません");
       }
       await this.discard(a, signal);
@@ -261,7 +261,7 @@ async function firstCommit(a: agent.Agent, signal?: AbortSignal): Promise<{ comm
     out = await git(repoDir, args, proc.withTimeout(signal, lsRemoteTimeout));
   } catch (e) {
     if (signal?.aborted) throw signal.reason;
-    console.warn("origin に聞けないので、手元の参照から作ります", { repo: repoDir, err: errorText(e) });
+    console.warn("origin に聞けないので、手元の参照から作ります", { agent: a.id.toString(), err: brief(e) });
     for (const name of [a.base.toString(), "HEAD"]) {
       const commit = await commitOf(repoDir, `refs/remotes/origin/${name}`, signal);
       if (commit !== undefined) return { commit, pin: false };
@@ -274,18 +274,24 @@ async function firstCommit(a: agent.Agent, signal?: AbortSignal): Promise<{ comm
     .map((ref) => lines.find(([id, name]) => name === ref && id?.startsWith("ref: ") === false)?.[0])
     .find((id) => id !== undefined);
   if (commit === undefined) throw new Failure("元にするブランチが見つかりません");
-  if (!(await fetched(repoDir, commit, signal))) throw new Failure("元にするコミットを取得できません");
+  if (!(await fetched(a, commit, signal))) throw new Failure("元にするコミットを取得できません");
   return { commit, pin: true };
 }
 
+// brief はログに出す短い理由。git の標準エラーにはパスや origin の URL が入るので、終了コードか種類(TimeoutError など)だけにする。
+function brief(e: unknown): string {
+  return e instanceof Failure ? proc.exitStatus(e.code) : (e as Error).name;
+}
+
 // fetched はコミット id が手元にあるかを返す。無ければ(gc など)1 回だけ取りに行く。
-async function fetched(repoDir: string, id: string, signal?: AbortSignal): Promise<boolean> {
+async function fetched(a: agent.Agent, id: string, signal?: AbortSignal): Promise<boolean> {
+  const repoDir = a.repoDir.toString();
   if ((await commitOf(repoDir, id, signal)) !== undefined) return true;
   try {
     await git(repoDir, ["fetch", "--no-tags", "origin", id], proc.withTimeout(signal, fetchTimeout));
   } catch (e) {
     if (signal?.aborted) throw signal.reason;
-    console.warn("コミットを取得できません", { repo: repoDir, err: errorText(e) });
+    console.warn("コミットを取得できません", { agent: a.id.toString(), err: brief(e) });
   }
   return (await commitOf(repoDir, id, signal)) !== undefined;
 }

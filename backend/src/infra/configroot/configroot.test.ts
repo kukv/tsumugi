@@ -422,6 +422,10 @@ describe.skipIf(!hasGit)("ConfigRoots.prepare", () => {
       await e.roots.prepare(e.a);
       expect(read(e.copy, "README")).toBe("README");
       expect(existsSync(pin(e))).toBe(false);
+      // 警告は 1 回で、エージェントの ID と終了コードだけ(本体、写し、origin の場所は出さない)
+      expect(spies[0]?.mock.calls).toEqual([
+        ["origin に聞けないので、手元の参照から作ります", { agent: e.a.id.toString(), err: "exit status 128" }],
+      ]);
 
       renameSync(`${origin}.away`, origin);
       await e.roots.prepare(e.a);
@@ -429,6 +433,9 @@ describe.skipIf(!hasGit)("ConfigRoots.prepare", () => {
       expect(read(pin(e))).toBe(first);
 
       rmSync(origin, { recursive: true, force: true });
+      // 控えがあれば、手元の参照が動いていても使わない
+      await commitFile(e.clone, "local");
+      await gitT(e.clone, "update-ref", "refs/remotes/origin/main", "HEAD");
       await e.roots.prepare(e.a);
       expect(await gitT(e.copy, "rev-parse", "HEAD")).toBe(first);
     },
