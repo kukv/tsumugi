@@ -57,6 +57,8 @@ export class FakeConn implements Conn {
   readonly peer: Fingerprint | undefined;
   // この端から送った行
   readonly sent: string[] = [];
+  // 閉じたあとに送ろうとした行
+  readonly late: string[] = [];
   trusted = false;
   // 1 通の上限を広げた回数。偽の通信は上限を持たない
   widened = 0;
@@ -92,7 +94,10 @@ export class FakeConn implements Conn {
   }
 
   send(line: string): void {
-    if (this.isClosed) return;
+    if (this.isClosed) {
+      this.late.push(line);
+      return;
+    }
     this.sent.push(line);
     const other = this.other;
     queueMicrotask(() => other?.deliver(line));

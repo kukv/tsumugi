@@ -618,8 +618,8 @@ export class Service implements RemoteSwitch {
     let exchange: Exchange | undefined;
     let operations: readonly remote.Operation[] = [];
     // 入れた側は、相手を覚えてからつながった相手にする。その間に届いた頼みは、覚えるまで答えない。
-    // 相手は頼みを 1 つずつ送るので、持つのは 1 つ
-    let early: ExchangeMessage | undefined;
+    // 相手は頼みを 1 つずつ送り、待ちきれないと次を送るので、持つのは最後の 1 つ
+    let early: Extract<ExchangeMessage, { type: "request" }> | undefined;
     const attach: Attach = () => {
       const made = new Exchange(
         {

@@ -3307,6 +3307,19 @@ describe("一覧を渡すのは、覚えてつながっている相手だけ", (
     expect(await w.asked.done).toEqual(await shared(w.b));
   });
 
+  test("覚え終わる前に相手が待ちきれずに頼み直したら、あとの頼みに答える", async () => {
+    const w = await savingJoiner();
+    const first = fails(w.asked.done, "いまの状態ではできません: 相手の PC から返事がありません");
+    await clock.advance(30_000);
+    await first;
+    const again = askTasks(w.a);
+    await settle();
+
+    w.save.open();
+    await w.done;
+    expect(await again.done).toEqual(await shared(w.b));
+  });
+
   test("入れた側で相手を保存できなければ、待たせた頼みに何も渡さない", async () => {
     const w = await savingJoiner();
     w.b.store.repository.failPeer = true;
@@ -3340,6 +3353,7 @@ describe("一覧を渡すのは、覚えてつながっている相手だけ", (
     await clock.advance(1000);
 
     expect(shares(conn.sent)).toEqual([]);
+    expect(conn.late).toEqual([]);
   });
 
   test.each(cuts)("知らせを送るまでの間に%sがあると、知らせを送らない", async (_, cut) => {
